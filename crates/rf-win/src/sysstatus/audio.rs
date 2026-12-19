@@ -39,10 +39,13 @@ use std::time::Duration;
 
 use windows::Win32::Devices::FunctionDiscovery::PKEY_Device_FriendlyName;
 use windows::Win32::Foundation::PROPERTYKEY;
-use windows::Win32::Media::Audio::Endpoints::{IAudioEndpointVolume, IAudioEndpointVolumeCallback, IAudioEndpointVolumeCallback_Impl};
+use windows::Win32::Media::Audio::Endpoints::{
+    IAudioEndpointVolume, IAudioEndpointVolumeCallback, IAudioEndpointVolumeCallback_Impl,
+};
 use windows::Win32::Media::Audio::{
-    AUDIO_VOLUME_NOTIFICATION_DATA, DEVICE_STATE, DEVICE_STATE_ACTIVE, EDataFlow, ERole, IMMDevice, IMMDeviceEnumerator, IMMNotificationClient, IMMNotificationClient_Impl,
-    MMDeviceEnumerator, eCapture, eConsole, eMultimedia, eRender,
+    AUDIO_VOLUME_NOTIFICATION_DATA, DEVICE_STATE, DEVICE_STATE_ACTIVE, EDataFlow, ERole, IMMDevice,
+    IMMDeviceEnumerator, IMMNotificationClient, IMMNotificationClient_Impl, MMDeviceEnumerator,
+    eCapture, eConsole, eMultimedia, eRender,
 };
 use windows::Win32::System::Com::StructuredStorage::PropVariantToStringAlloc;
 use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance, CoTaskMemFree, STGM_READ};
@@ -87,7 +90,11 @@ pub fn volume_to_slider(volume: f32) -> f32 {
 /// An endpoint with `steps` positions (`GetVolumeStepInfo`) takes `steps - 1` equal parts; one that did not say, or has more than
 /// a hundred, is taken in whole percent (Windows shows whole percent).
 pub fn slider_to_volume(fraction: f32, steps: u32) -> f32 {
-    let parts = if steps >= 2 { (steps - 1).min(100) } else { 100 };
+    let parts = if steps >= 2 {
+        (steps - 1).min(100)
+    } else {
+        100
+    };
     let f = clamp01(fraction);
     (f * parts as f32).round() / parts as f32
 }
@@ -191,12 +198,19 @@ fn engine_of(flow: Flow) -> &'static Engine {
         let (tx, rx) = channel::<Msg>();
         let (volume, mute) = (Shared::new(), Shared::new());
         let (h, t, v, m) = (hub.clone(), tx.clone(), volume.clone(), mute.clone());
-        let started = std::thread::Builder::new().name(name.into()).spawn(move || run(flow, rx, t, h, v, m));
+        let started = std::thread::Builder::new()
+            .name(name.into())
+            .spawn(move || run(flow, rx, t, h, v, m));
         if let Err(e) = started {
             log::warn!("audio: the thread did not start: {e}");
             hub.publish(AudioSnapshot::default());
         }
-        Engine { hub, tx, volume, mute }
+        Engine {
+            hub,
+            tx,
+            volume,
+            mute,
+        }
     })
 }
 
@@ -289,7 +303,11 @@ pub fn set_default_input(id: &str) {
 /// Reads the state once on the calling thread (a probe; the panel follows with [`subscribe`]). Blocks.
 pub fn read_once() -> AudioSnapshot {
     init_mta();
-    let Ok(en) = (unsafe { CoCreateInstance::<_, IMMDeviceEnumerator>(&MMDeviceEnumerator, None, CLSCTX_ALL) }) else { return AudioSnapshot::default() };
+    let Ok(en) = (unsafe {
+        CoCreateInstance::<_, IMMDeviceEnumerator>(&MMDeviceEnumerator, None, CLSCTX_ALL)
+    }) else {
+        return AudioSnapshot::default();
+    };
     let (tx, _rx) = channel::<Msg>();
     let ep = Endpoint::attach(Flow::Output, &en, &tx);
     build(Flow::Output, &en, ep.as_ref())
@@ -298,7 +316,11 @@ pub fn read_once() -> AudioSnapshot {
 /// The microphone's state read once on the calling thread (a probe). Blocks.
 pub fn read_input_once() -> AudioSnapshot {
     init_mta();
-    let Ok(en) = (unsafe { CoCreateInstance::<_, IMMDeviceEnumerator>(&MMDeviceEnumerator, None, CLSCTX_ALL) }) else { return AudioSnapshot::default() };
+    let Ok(en) = (unsafe {
+        CoCreateInstance::<_, IMMDeviceEnumerator>(&MMDeviceEnumerator, None, CLSCTX_ALL)
+    }) else {
+        return AudioSnapshot::default();
+    };
     let (tx, _rx) = channel::<Msg>();
     let ep = Endpoint::attach(Flow::Input, &en, &tx);
     build(Flow::Input, &en, ep.as_ref())
@@ -321,18 +343,32 @@ impl Endpoint {
             if let Err(e) = volume.RegisterControlChangeNotify(&callback) {
                 log::debug!("audio: no volume notifications: {e}");
             }
-            Some(Endpoint { id: device_id(&dev).unwrap_or_default(), name: friendly_name(&dev).unwrap_or_default(), volume, callback })
+            Some(Endpoint {
+                id: device_id(&dev).unwrap_or_default(),
+                name: friendly_name(&dev).unwrap_or_default(),
+                volume,
+                callback,
+            })
         }
     }
 
     fn level(&self) -> (f32, bool) {
-        unsafe { (self.volume.GetMasterVolumeLevelScalar().unwrap_or(0.0), self.volume.GetMute().map(|b| b.as_bool()).unwrap_or(false)) }
+        unsafe {
+            (
+                self.volume.GetMasterVolumeLevelScalar().unwrap_or(0.0),
+                self.volume.GetMute().map(|b| b.as_bool()).unwrap_or(false),
+            )
+        }
     }
 
     fn steps(&self) -> u32 {
         let (mut step, mut count) = (0u32, 0u32);
         unsafe {
-            if self.volume.GetVolumeStepInfo(&mut step, &mut count).is_ok() { count } else { 0 }
+            if self.volume.GetVolumeStepInfo(&mut step, &mut count).is_ok() {
+                count
+            } else {
+                0
+            }
         }
     }
 }
@@ -369,12 +405,18 @@ pub(crate) unsafe fn friendly_name(dev: &IMMDevice) -> Option<String> {
 fn list_devices(flow: Flow, en: &IMMDeviceEnumerator, default_id: &str) -> Vec<Device> {
     let mut out = Vec::new();
     unsafe {
-        let Ok(coll) = en.EnumAudioEndpoints(flow.data(), DEVICE_STATE_ACTIVE) else { return out };
+        let Ok(coll) = en.EnumAudioEndpoints(flow.data(), DEVICE_STATE_ACTIVE) else {
+            return out;
+        };
         for i in 0..coll.GetCount().unwrap_or(0) {
             let Ok(dev) = coll.Item(i) else { continue };
             let id = device_id(&dev).unwrap_or_default();
             let name = friendly_name(&dev).unwrap_or_else(|| id.clone());
-            out.push(Device { default: !default_id.is_empty() && id == default_id, id, name });
+            out.push(Device {
+                default: !default_id.is_empty() && id == default_id,
+                id,
+                name,
+            });
         }
     }
     out
@@ -384,20 +426,43 @@ fn build(flow: Flow, en: &IMMDeviceEnumerator, ep: Option<&Endpoint>) -> AudioSn
     match ep {
         Some(ep) => {
             let (volume, muted) = ep.level();
-            AudioSnapshot { available: true, volume, muted, steps: ep.steps(), device: ep.name.clone(), devices: list_devices(flow, en, &ep.id) }
+            AudioSnapshot {
+                available: true,
+                volume,
+                muted,
+                steps: ep.steps(),
+                device: ep.name.clone(),
+                devices: list_devices(flow, en, &ep.id),
+            }
         }
-        None => AudioSnapshot { devices: list_devices(flow, en, ""), ..AudioSnapshot::default() },
+        None => AudioSnapshot {
+            devices: list_devices(flow, en, ""),
+            ..AudioSnapshot::default()
+        },
     }
 }
 
-fn run(flow: Flow, rx: Receiver<Msg>, tx: Sender<Msg>, hub: Hub<AudioSnapshot>, volume_q: Arc<Shared<f32>>, mute_q: Arc<Shared<bool>>) {
+fn run(
+    flow: Flow,
+    rx: Receiver<Msg>,
+    tx: Sender<Msg>,
+    hub: Hub<AudioSnapshot>,
+    volume_q: Arc<Shared<f32>>,
+    mute_q: Arc<Shared<bool>>,
+) {
     init_mta();
-    let Ok(en) = (unsafe { CoCreateInstance::<_, IMMDeviceEnumerator>(&MMDeviceEnumerator, None, CLSCTX_ALL) }) else {
+    let Ok(en) = (unsafe {
+        CoCreateInstance::<_, IMMDeviceEnumerator>(&MMDeviceEnumerator, None, CLSCTX_ALL)
+    }) else {
         log::warn!("audio: no device enumerator");
         hub.publish(AudioSnapshot::default());
         return;
     };
-    let events: IMMNotificationClient = DeviceEvents { tx: tx.clone(), flow: flow.data() }.into();
+    let events: IMMNotificationClient = DeviceEvents {
+        tx: tx.clone(),
+        flow: flow.data(),
+    }
+    .into();
     if let Err(e) = unsafe { en.RegisterEndpointNotificationCallback(&events) } {
         log::debug!("audio: no device notifications: {e}");
     }
@@ -487,15 +552,41 @@ fn run(flow: Flow, rx: Receiver<Msg>, tx: Sender<Msg>, hub: Hub<AudioSnapshot>, 
 #[windows::core::interface("f8679f50-850a-41cf-9c72-430f290290c8")]
 unsafe trait IPolicyConfig: windows::core::IUnknown {
     fn GetMixFormat(&self, id: *const u16, format: *mut *mut c_void) -> windows::core::HRESULT;
-    fn GetDeviceFormat(&self, id: *const u16, default: i32, format: *mut *mut c_void) -> windows::core::HRESULT;
+    fn GetDeviceFormat(
+        &self,
+        id: *const u16,
+        default: i32,
+        format: *mut *mut c_void,
+    ) -> windows::core::HRESULT;
     fn ResetDeviceFormat(&self, id: *const u16) -> windows::core::HRESULT;
-    fn SetDeviceFormat(&self, id: *const u16, endpoint: *mut c_void, mix: *mut c_void) -> windows::core::HRESULT;
-    fn GetProcessingPeriod(&self, id: *const u16, default: i32, usual: *mut i64, least: *mut i64) -> windows::core::HRESULT;
+    fn SetDeviceFormat(
+        &self,
+        id: *const u16,
+        endpoint: *mut c_void,
+        mix: *mut c_void,
+    ) -> windows::core::HRESULT;
+    fn GetProcessingPeriod(
+        &self,
+        id: *const u16,
+        default: i32,
+        usual: *mut i64,
+        least: *mut i64,
+    ) -> windows::core::HRESULT;
     fn SetProcessingPeriod(&self, id: *const u16, period: *mut i64) -> windows::core::HRESULT;
     fn GetShareMode(&self, id: *const u16, mode: *mut c_void) -> windows::core::HRESULT;
     fn SetShareMode(&self, id: *const u16, mode: *mut c_void) -> windows::core::HRESULT;
-    fn GetPropertyValue(&self, id: *const u16, key: *const PROPERTYKEY, value: *mut c_void) -> windows::core::HRESULT;
-    fn SetPropertyValue(&self, id: *const u16, key: *const PROPERTYKEY, value: *mut c_void) -> windows::core::HRESULT;
+    fn GetPropertyValue(
+        &self,
+        id: *const u16,
+        key: *const PROPERTYKEY,
+        value: *mut c_void,
+    ) -> windows::core::HRESULT;
+    fn SetPropertyValue(
+        &self,
+        id: *const u16,
+        key: *const PROPERTYKEY,
+        value: *mut c_void,
+    ) -> windows::core::HRESULT;
     fn SetDefaultEndpoint(&self, id: *const u16, role: i32) -> windows::core::HRESULT;
     fn SetEndpointVisibility(&self, id: *const u16, visible: i32) -> windows::core::HRESULT;
 }
@@ -510,7 +601,8 @@ const OUTPUT_ROLES: [ERole; 2] = [eMultimedia, eConsole];
 
 /// Makes the device the default output. On the calling thread, which must be in a COM apartment.
 fn make_default(id: &str) -> windows::core::Result<()> {
-    let policy: IPolicyConfig = unsafe { CoCreateInstance(&POLICY_CONFIG_CLIENT, None, CLSCTX_ALL)? };
+    let policy: IPolicyConfig =
+        unsafe { CoCreateInstance(&POLICY_CONFIG_CLIENT, None, CLSCTX_ALL)? };
     let w = crate::wide::wide(id);
     for role in OUTPUT_ROLES {
         unsafe { policy.SetDefaultEndpoint(w.as_ptr(), role.0).ok()? };
@@ -529,7 +621,11 @@ struct DeviceEvents {
 
 #[allow(non_snake_case)]
 impl IMMNotificationClient_Impl for DeviceEvents_Impl {
-    fn OnDeviceStateChanged(&self, _id: &PCWSTR, _state: DEVICE_STATE) -> windows::core::Result<()> {
+    fn OnDeviceStateChanged(
+        &self,
+        _id: &PCWSTR,
+        _state: DEVICE_STATE,
+    ) -> windows::core::Result<()> {
         let _ = self.tx.send(Msg::Devices);
         Ok(())
     }
@@ -541,14 +637,23 @@ impl IMMNotificationClient_Impl for DeviceEvents_Impl {
         let _ = self.tx.send(Msg::Devices);
         Ok(())
     }
-    fn OnDefaultDeviceChanged(&self, flow: EDataFlow, role: ERole, _id: &PCWSTR) -> windows::core::Result<()> {
+    fn OnDefaultDeviceChanged(
+        &self,
+        flow: EDataFlow,
+        role: ERole,
+        _id: &PCWSTR,
+    ) -> windows::core::Result<()> {
         if flow == self.flow && role == eConsole {
             let _ = self.tx.send(Msg::Devices);
         }
         Ok(())
     }
     // (fires for every property of every device, all the time: nothing we show depends on them)
-    fn OnPropertyValueChanged(&self, _id: &PCWSTR, _key: &PROPERTYKEY) -> windows::core::Result<()> {
+    fn OnPropertyValueChanged(
+        &self,
+        _id: &PCWSTR,
+        _key: &PROPERTYKEY,
+    ) -> windows::core::Result<()> {
         Ok(())
     }
 }
@@ -567,7 +672,10 @@ impl IAudioEndpointVolumeCallback_Impl for VolumeEvents_Impl {
         // SAFETY: Windows hands the callback a valid notification for the duration of the call
         let d = unsafe { &*notify };
         if d.guidEventContext != OWN_CONTEXT {
-            let _ = self.tx.send(Msg::Level { volume: d.fMasterVolume, muted: d.bMuted.as_bool() });
+            let _ = self.tx.send(Msg::Level {
+                volume: d.fMasterVolume,
+                muted: d.bMuted.as_bool(),
+            });
         }
         Ok(())
     }
@@ -578,13 +686,30 @@ mod tests {
     use super::*;
 
     fn snap(available: bool, volume: f32, muted: bool) -> AudioSnapshot {
-        AudioSnapshot { available, volume, muted, ..Default::default() }
+        AudioSnapshot {
+            available,
+            volume,
+            muted,
+            ..Default::default()
+        }
     }
 
     #[test]
     fn the_default_output_is_switched_only_to_another_device_of_the_list() {
-        let dev = |id: &str, default: bool| Device { id: id.into(), name: id.to_uppercase(), default };
-        let s = AudioSnapshot { available: true, devices: vec![dev("speakers", true), dev("headset", false), dev("monitor", false)], ..Default::default() };
+        let dev = |id: &str, default: bool| Device {
+            id: id.into(),
+            name: id.to_uppercase(),
+            default,
+        };
+        let s = AudioSnapshot {
+            available: true,
+            devices: vec![
+                dev("speakers", true),
+                dev("headset", false),
+                dev("monitor", false),
+            ],
+            ..Default::default()
+        };
         assert!(can_switch_to(&s, "headset"));
         assert!(can_switch_to(&s, "monitor"));
         assert!(!can_switch_to(&s, "speakers"), "the default one already is");
@@ -592,7 +717,11 @@ mod tests {
         assert!(!can_switch_to(&s, ""));
         assert!(!can_switch_to(&AudioSnapshot::default(), "headset"));
         // no default at all (the last one was unplugged): any device of the list is a choice
-        let none = AudioSnapshot { available: false, devices: vec![dev("headset", false)], ..Default::default() };
+        let none = AudioSnapshot {
+            available: false,
+            devices: vec![dev("headset", false)],
+            ..Default::default()
+        };
         assert!(can_switch_to(&none, "headset"));
         // what plays, with the role this module follows as the last
         assert_eq!(OUTPUT_ROLES, [eMultimedia, eConsole]);
@@ -603,7 +732,15 @@ mod tests {
     #[ignore = "reads the input devices of the PC it runs on; run by hand"]
     fn what_this_pc_says_about_its_microphone() {
         let s = read_input_once();
-        println!("available {} volume {:.2} muted {} steps {} inputs {} default among them {}", s.available, s.volume, s.muted, s.steps, s.devices.len(), s.devices.iter().any(|d| d.default));
+        println!(
+            "available {} volume {:.2} muted {} steps {} inputs {} default among them {}",
+            s.available,
+            s.volume,
+            s.muted,
+            s.steps,
+            s.devices.len(),
+            s.devices.iter().any(|d| d.default)
+        );
     }
 
     /// On the PC it is run on: the audio service's policy client answers for the interface, and takes, for each role, the device
@@ -612,16 +749,26 @@ mod tests {
     #[ignore = "talks to the audio service of the PC it runs on; run by hand"]
     fn the_policy_client_takes_the_default_output_it_already_has() {
         init_mta();
-        let en: IMMDeviceEnumerator = unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL) }.expect("a device enumerator");
-        let policy: IPolicyConfig = unsafe { CoCreateInstance(&POLICY_CONFIG_CLIENT, None, CLSCTX_ALL) }.expect("the policy client answers for IPolicyConfig");
+        let en: IMMDeviceEnumerator =
+            unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL) }
+                .expect("a device enumerator");
+        let policy: IPolicyConfig =
+            unsafe { CoCreateInstance(&POLICY_CONFIG_CLIENT, None, CLSCTX_ALL) }
+                .expect("the policy client answers for IPolicyConfig");
         for role in OUTPUT_ROLES {
             // (a PC without a sound device has nothing to ask about)
-            let Ok(dev) = (unsafe { en.GetDefaultAudioEndpoint(eRender, role) }) else { return };
+            let Ok(dev) = (unsafe { en.GetDefaultAudioEndpoint(eRender, role) }) else {
+                return;
+            };
             let id = unsafe { device_id(&dev) }.expect("the device has an id");
             let w = crate::wide::wide(&id);
             let hr = unsafe { policy.SetDefaultEndpoint(w.as_ptr(), role.0) };
             assert!(hr.is_ok(), "role {}: {hr:?}", role.0);
-            let after = unsafe { en.GetDefaultAudioEndpoint(eRender, role).ok().and_then(|d| device_id(&d)) };
+            let after = unsafe {
+                en.GetDefaultAudioEndpoint(eRender, role)
+                    .ok()
+                    .and_then(|d| device_id(&d))
+            };
             assert_eq!(after.as_deref(), Some(id.as_str()), "role {}", role.0);
         }
     }
@@ -660,14 +807,26 @@ mod tests {
     #[test]
     fn the_symbol_follows_the_state_in_steps() {
         assert_eq!(glyph(&AudioSnapshot::default()), VolumeGlyph::Unavailable);
-        assert_eq!(glyph(&snap(true, 0.8, true)), VolumeGlyph::Muted, "muted wins over the level");
+        assert_eq!(
+            glyph(&snap(true, 0.8, true)),
+            VolumeGlyph::Muted,
+            "muted wins over the level"
+        );
         assert_eq!(glyph(&snap(true, 0.0, false)), VolumeGlyph::Silent);
-        assert_eq!(glyph(&snap(true, 0.004, false)), VolumeGlyph::Silent, "rounds to 0 %");
+        assert_eq!(
+            glyph(&snap(true, 0.004, false)),
+            VolumeGlyph::Silent,
+            "rounds to 0 %"
+        );
         assert_eq!(glyph(&snap(true, 0.01, false)), VolumeGlyph::Low);
         assert_eq!(glyph(&snap(true, 0.50, false)), VolumeGlyph::Low);
         assert_eq!(glyph(&snap(true, 0.51, false)), VolumeGlyph::High);
         assert_eq!(glyph(&snap(true, 1.0, false)), VolumeGlyph::High);
-        assert_eq!(glyph(&snap(false, 1.0, false)), VolumeGlyph::Unavailable, "a level without a device means nothing");
+        assert_eq!(
+            glyph(&snap(false, 1.0, false)),
+            VolumeGlyph::Unavailable,
+            "a level without a device means nothing"
+        );
     }
 
     #[test]
@@ -688,9 +847,21 @@ mod tests {
     fn volume_feedback_plays_only_for_an_audible_output() {
         assert!(should_play_feedback(Flow::Output, &snap(true, 0.4, false)));
         assert!(!should_play_feedback(Flow::Output, &snap(true, 0.0, false)));
-        assert!(!should_play_feedback(Flow::Output, &snap(true, 0.004, false)), "rounds to 0 %");
-        assert!(!should_play_feedback(Flow::Output, &snap(true, 0.5, true)), "muted stays silent");
-        assert!(!should_play_feedback(Flow::Output, &snap(false, 0.5, false)), "no device");
-        assert!(!should_play_feedback(Flow::Input, &snap(true, 0.5, false)), "microphone never beeps");
+        assert!(
+            !should_play_feedback(Flow::Output, &snap(true, 0.004, false)),
+            "rounds to 0 %"
+        );
+        assert!(
+            !should_play_feedback(Flow::Output, &snap(true, 0.5, true)),
+            "muted stays silent"
+        );
+        assert!(
+            !should_play_feedback(Flow::Output, &snap(false, 0.5, false)),
+            "no device"
+        );
+        assert!(
+            !should_play_feedback(Flow::Input, &snap(true, 0.5, false)),
+            "microphone never beeps"
+        );
     }
 }

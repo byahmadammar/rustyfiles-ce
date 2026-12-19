@@ -36,7 +36,10 @@ impl QuickCommand {
     pub(crate) fn name(&self) -> &str {
         self.button_label().unwrap_or_else(|| {
             let program = self.program.trim().trim_matches('"');
-            Path::new(program).file_stem().and_then(OsStr::to_str).unwrap_or(program)
+            Path::new(program)
+                .file_stem()
+                .and_then(OsStr::to_str)
+                .unwrap_or(program)
         })
     }
 
@@ -59,10 +62,24 @@ impl QuickCommand {
         for token in split_arguments(&self.arguments)? {
             match token.to_str() {
                 Some("{folder}") => {
-                    arguments.push(Arg::Path(folder.ok_or_else(|| anyhow::anyhow!("{}", tx("Önce bir klasör açın.", "Open a folder first.")))?.as_os_str().to_owned()));
+                    arguments.push(Arg::Path(
+                        folder
+                            .ok_or_else(|| {
+                                anyhow::anyhow!(
+                                    "{}",
+                                    tx("Önce bir klasör açın.", "Open a folder first.")
+                                )
+                            })?
+                            .as_os_str()
+                            .to_owned(),
+                    ));
                 }
                 Some("{selection}" | "%sel%") => {
-                    anyhow::ensure!(!selected.is_empty(), "{}", tx("Önce dosyaları seçin.", "Select files first."));
+                    anyhow::ensure!(
+                        !selected.is_empty(),
+                        "{}",
+                        tx("Önce dosyaları seçin.", "Select files first.")
+                    );
                     arguments.extend(selected.iter().map(|p| Arg::Path(p.as_os_str().to_owned())));
                 }
                 _ => arguments.push(Arg::Text(token)),
@@ -73,15 +90,24 @@ impl QuickCommand {
 }
 
 fn expand_path(text: &str) -> String {
-    rf_core::addrcmd::expand_vars(text.trim().trim_matches('"'), &|key| std::env::var(key).ok())
+    rf_core::addrcmd::expand_vars(text.trim().trim_matches('"'), &|key| {
+        std::env::var(key).ok()
+    })
 }
 
 fn valid_program(program: &str) -> bool {
     let expanded = expand_path(program);
-    !expanded.is_empty() && (!rf_core::addrcmd::has_dir_part(&expanded) || Path::new(&expanded).is_absolute())
+    !expanded.is_empty()
+        && (!rf_core::addrcmd::has_dir_part(&expanded) || Path::new(&expanded).is_absolute())
 }
 
-pub(crate) fn run(command: QuickCommand, folder: Option<PathBuf>, selection: Vec<PathBuf>, window: &mut Window, cx: &mut App) {
+pub(crate) fn run(
+    command: QuickCommand,
+    folder: Option<PathBuf>,
+    selection: Vec<PathBuf>,
+    window: &mut Window,
+    cx: &mut App,
+) {
     let arguments = match command.arguments(folder.as_deref(), &selection) {
         Ok(args) => args,
         Err(err) => return launch_error(err, window, cx),
@@ -95,9 +121,15 @@ pub(crate) fn run(command: QuickCommand, folder: Option<PathBuf>, selection: Vec
             let exe = if path.is_absolute() && accepts_program(&path) {
                 path
             } else {
-                let line = rf_core::addrcmd::CommandLine { program, args: String::new() };
+                let line = rf_core::addrcmd::CommandLine {
+                    program,
+                    args: String::new(),
+                };
                 rf_win::runfind::find(&[line], Path::new(""))
-                    .ok_or_else(|| anyhow::anyhow!("{}", tx("Program bulunamadı.", "Program not found.")))?.exe
+                    .ok_or_else(|| {
+                        anyhow::anyhow!("{}", tx("Program bulunamadı.", "Program not found."))
+                    })?
+                    .exe
             };
             launch(exe, arguments, folder)
         };
@@ -105,27 +137,55 @@ pub(crate) fn run(command: QuickCommand, folder: Option<PathBuf>, selection: Vec
     });
     cx.spawn(async move |cx| match result.await {
         Ok(Ok(Some(folder))) => {
-            cx.update(|cx| crate::workspace::route_ipc_shown(folder.to_string_lossy().into_owned(), cx));
+            cx.update(|cx| {
+                crate::workspace::route_ipc_shown(folder.to_string_lossy().into_owned(), cx)
+            });
         }
         Ok(Err(err)) => {
             let _ = window.update(cx, |_, window, cx| launch_error(err, window, cx));
         }
         _ => {}
-    }).detach();
+    })
+    .detach();
 }
 
 pub(crate) fn edit(index: Option<usize>, window: &mut Window, cx: &mut App) {
-    let current = index.and_then(|i| cx.global::<Settings>().toolbar_commands.get(i)).cloned();
+    let current = index
+        .and_then(|i| cx.global::<Settings>().toolbar_commands.get(i))
+        .cloned();
     let initial = current.clone().unwrap_or(QuickCommand {
-        label: String::new(), program: String::new(), arguments: String::new(), icon: None, tooltip: String::new(), in_menu: false,
+        label: String::new(),
+        program: String::new(),
+        arguments: String::new(),
+        icon: None,
+        tooltip: String::new(),
+        in_menu: false,
     });
-    let label = cx.new(|cx| InputState::new(window, cx).default_value(initial.label).placeholder(tx("Düğme adı", "Button label")));
-    let tooltip = cx.new(|cx| InputState::new(window, cx).default_value(initial.tooltip)
-        .placeholder(tx("Düğme veya program adı", "Button or program name")));
-    let program = cx.new(|cx| InputState::new(window, cx).default_value(initial.program).placeholder(r"C:\Tools\tool.exe"));
-    let args = cx.new(|cx| InputState::new(window, cx).default_value(initial.arguments).placeholder("--input {selection}"));
-    let icon = cx.new(|cx| InputState::new(window, cx).default_value(initial.icon.unwrap_or_default())
-        .placeholder(tx("Program simgesini kullan", "Use the program's icon")));
+    let label = cx.new(|cx| {
+        InputState::new(window, cx)
+            .default_value(initial.label)
+            .placeholder(tx("Düğme adı", "Button label"))
+    });
+    let tooltip = cx.new(|cx| {
+        InputState::new(window, cx)
+            .default_value(initial.tooltip)
+            .placeholder(tx("Düğme veya program adı", "Button or program name"))
+    });
+    let program = cx.new(|cx| {
+        InputState::new(window, cx)
+            .default_value(initial.program)
+            .placeholder(r"C:\Tools\tool.exe")
+    });
+    let args = cx.new(|cx| {
+        InputState::new(window, cx)
+            .default_value(initial.arguments)
+            .placeholder("--input {selection}")
+    });
+    let icon = cx.new(|cx| {
+        InputState::new(window, cx)
+            .default_value(initial.icon.unwrap_or_default())
+            .placeholder(tx("Program simgesini kullan", "Use the program's icon"))
+    });
     let error: Entity<Option<String>> = cx.new(|_| None);
     let in_menu = cx.new(|_| initial.in_menu);
     let initial_focus = std::cell::Cell::new(true);
@@ -220,28 +280,52 @@ fn pick_icon(input: Entity<InputState>, window: &Window, cx: &mut App) {
     let title = tx("Simge seçin", "Choose an icon");
     let files = tx("Simge dosyaları", "Icon files");
     rf_win::sta::run(move |owner| {
-        let _ = send.send(rf_win::dialogs::pick(owner, title, rf_win::dialogs::Pick::File { filters: &[(files, "*.ico;*.png;*.exe;*.lnk")] }));
+        let _ = send.send(rf_win::dialogs::pick(
+            owner,
+            title,
+            rf_win::dialogs::Pick::File {
+                filters: &[(files, "*.ico;*.png;*.exe;*.lnk")],
+            },
+        ));
     });
     cx.spawn(async move |cx| {
         if let Ok(Some(path)) = receive.await {
-            let _ = window.update(cx, |_, window, cx| input.update(cx, |input, cx| {
-                input.set_value(path.to_string_lossy().into_owned(), window, cx);
-            }));
+            let _ = window.update(cx, |_, window, cx| {
+                input.update(cx, |input, cx| {
+                    input.set_value(path.to_string_lossy().into_owned(), window, cx);
+                })
+            });
         }
-    }).detach();
+    })
+    .detach();
 }
 
-pub(crate) fn controls(index: usize, command: QuickCommand, p: &crate::theme::Palette) -> impl IntoElement {
+pub(crate) fn controls(
+    index: usize,
+    command: QuickCommand,
+    p: &crate::theme::Palette,
+) -> impl IntoElement {
     use crate::settings_view::button;
-    h_flex().gap_2()
-        .child(button(("edit-quick-command", index), p, tx("Düzenle", "Edit"), move |window, cx| edit(Some(index), window, cx)))
-        .child(button(("remove-quick-command", index), p, tx("Kaldır", "Remove"), move |_, cx| {
-            settings::update(cx, |s| {
-                if s.toolbar_commands.get(index) == Some(&command) {
-                    s.toolbar_commands.remove(index);
-                }
-            });
-        }))
+    h_flex()
+        .gap_2()
+        .child(button(
+            ("edit-quick-command", index),
+            p,
+            tx("Düzenle", "Edit"),
+            move |window, cx| edit(Some(index), window, cx),
+        ))
+        .child(button(
+            ("remove-quick-command", index),
+            p,
+            tx("Kaldır", "Remove"),
+            move |_, cx| {
+                settings::update(cx, |s| {
+                    if s.toolbar_commands.get(index) == Some(&command) {
+                        s.toolbar_commands.remove(index);
+                    }
+                });
+            },
+        ))
 }
 
 #[cfg(test)]
@@ -253,7 +337,10 @@ mod tests {
 
     #[test]
     fn an_icon_only_command_does_not_require_a_button_label() {
-        let mut command: QuickCommand = serde_json::from_str(r#"{"program":"C:\\Tools\\update_all.bat","tooltip":"Update tools"}"#).unwrap();
+        let mut command: QuickCommand = serde_json::from_str(
+            r#"{"program":"C:\\Tools\\update_all.bat","tooltip":"Update tools"}"#,
+        )
+        .unwrap();
         assert_eq!(command.button_label(), None);
         assert_eq!(command.name(), "update_all");
         assert_eq!(command.tooltip_text(), "Update tools");
@@ -264,38 +351,65 @@ mod tests {
 
     #[test]
     fn toolbar_accepts_environment_paths_and_commands_saved_before_icons() {
-        let command: QuickCommand = serde_json::from_str(r#"{"label":"Editor","program":"%SystemRoot%\\notepad.exe","arguments":"\"%sel%\""}"#).unwrap();
+        let command: QuickCommand = serde_json::from_str(
+            r#"{"label":"Editor","program":"%SystemRoot%\\notepad.exe","arguments":"\"%sel%\""}"#,
+        )
+        .unwrap();
         assert!(valid_program(&command.program));
         assert!(!valid_program(r"relative\tool.exe"));
         assert!(command.icon.is_none());
         assert_eq!(command.button_label(), Some("Editor"));
         assert_eq!(command.tooltip_text(), "Editor");
         assert!(!command.in_menu);
-        assert_eq!(command.icon_path(), Some(format!(r"{}\notepad.exe", std::env::var("SystemRoot").unwrap())));
+        assert_eq!(
+            command.icon_path(),
+            Some(format!(
+                r"{}\notepad.exe",
+                std::env::var("SystemRoot").unwrap()
+            ))
+        );
         let path = Path::new(r"C:\A folder\file.txt").to_path_buf();
-        assert_eq!(command.arguments(None, std::slice::from_ref(&path)).unwrap(), vec![Arg::Path(path.into_os_string())]);
+        assert_eq!(
+            command
+                .arguments(None, std::slice::from_ref(&path))
+                .unwrap(),
+            vec![Arg::Path(path.into_os_string())]
+        );
     }
 
     #[test]
     fn placeholders_keep_spaces_and_expand_to_separate_arguments() {
-        let command = QuickCommand { label: "Tool".into(), program: "tool.exe".into(), arguments: r#"--name "two words" {folder} {selection}"#.into(), icon: None, tooltip: String::new(), in_menu: false };
+        let command = QuickCommand {
+            label: "Tool".into(),
+            program: "tool.exe".into(),
+            arguments: r#"--name "two words" {folder} {selection}"#.into(),
+            icon: None,
+            tooltip: String::new(),
+            in_menu: false,
+        };
         let folder = Path::new(r"C:\A folder\");
         let files = [folder.join("one & two.txt"), folder.join("три.txt")];
         let arguments = command.arguments(Some(folder), &files).unwrap();
-        assert_eq!(arguments, [
-            Arg::Text(OsString::from("--name")),
-            Arg::Text(OsString::from("two words")),
-            Arg::Path(folder.as_os_str().to_owned()),
-            Arg::Path(files[0].clone().into_os_string()),
-            Arg::Path(files[1].clone().into_os_string()),
-        ]);
+        assert_eq!(
+            arguments,
+            [
+                Arg::Text(OsString::from("--name")),
+                Arg::Text(OsString::from("two words")),
+                Arg::Path(folder.as_os_str().to_owned()),
+                Arg::Path(files[0].clone().into_os_string()),
+                Arg::Path(files[1].clone().into_os_string()),
+            ]
+        );
         assert!(command.arguments(Some(folder), &[]).is_err());
         assert!(command.arguments(None, &files).is_err());
     }
 
     #[test]
     fn putting_a_command_in_the_menu_survives_a_settings_round_trip() {
-        let command: QuickCommand = toml::from_str("label = 'My tool'\nprogram = 'tool.exe'\ntooltip = 'Run the tool'\nin_menu = true").unwrap();
+        let command: QuickCommand = toml::from_str(
+            "label = 'My tool'\nprogram = 'tool.exe'\ntooltip = 'Run the tool'\nin_menu = true",
+        )
+        .unwrap();
         let saved = toml::to_string(&command).unwrap();
         let restored: QuickCommand = toml::from_str(&saved).unwrap();
         assert_eq!(command, restored);

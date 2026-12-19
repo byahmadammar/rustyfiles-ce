@@ -14,13 +14,19 @@ use std::io::BufWriter;
 use std::time::Duration;
 
 use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT};
-use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute};
-use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTOPRIMARY, MONITORINFO, MonitorFromPoint};
+use windows::Win32::Graphics::Dwm::{
+    DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute,
+};
+use windows::Win32::Graphics::Gdi::{
+    GetMonitorInfoW, MONITOR_DEFAULTTOPRIMARY, MONITORINFO, MonitorFromPoint,
+};
 use windows::Win32::System::Threading::GetCurrentProcessId;
-use windows::Win32::UI::HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext};
+use windows::Win32::UI::HiDpi::{
+    DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext,
+};
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GWL_EXSTYLE, GetClassNameW, GetWindowDisplayAffinity, GetWindowLongPtrW, GetWindowThreadProcessId, IsIconic, IsWindowVisible,
-    WS_EX_TOOLWINDOW,
+    EnumWindows, GWL_EXSTYLE, GetClassNameW, GetWindowDisplayAffinity, GetWindowLongPtrW,
+    GetWindowThreadProcessId, IsIconic, IsWindowVisible, WS_EX_TOOLWINDOW,
 };
 use windows::core::BOOL;
 
@@ -53,7 +59,10 @@ fn candidates() -> Vec<Cand> {
                 return BOOL(1);
             }
             let mut cloaked = 0u32;
-            if DwmGetWindowAttribute(h, DWMWA_CLOAKED, &mut cloaked as *mut u32 as *mut c_void, 4).is_ok() && cloaked != 0 {
+            if DwmGetWindowAttribute(h, DWMWA_CLOAKED, &mut cloaked as *mut u32 as *mut c_void, 4)
+                .is_ok()
+                && cloaked != 0
+            {
                 return BOOL(1);
             }
             let mut aff = 0u32;
@@ -62,21 +71,42 @@ fn candidates() -> Vec<Cand> {
             }
             let mut pid = 0u32;
             GetWindowThreadProcessId(h, Some(&mut pid));
-            if pid == GetCurrentProcessId() || GetWindowLongPtrW(h, GWL_EXSTYLE) as u32 & WS_EX_TOOLWINDOW.0 != 0 {
+            if pid == GetCurrentProcessId()
+                || GetWindowLongPtrW(h, GWL_EXSTYLE) as u32 & WS_EX_TOOLWINDOW.0 != 0
+            {
                 return BOOL(1);
             }
             let mut name = [0u16; 128];
             let n = GetClassNameW(h, &mut name).max(0) as usize;
             let class = String::from_utf16_lossy(&name[..n]);
             // the desktop and the shell's own surfaces are not "a window" for this check
-            if ["Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd", "Windows.UI.Core.CoreWindow"].contains(&class.as_str()) {
+            if [
+                "Progman",
+                "WorkerW",
+                "Shell_TrayWnd",
+                "Shell_SecondaryTrayWnd",
+                "Windows.UI.Core.CoreWindow",
+            ]
+            .contains(&class.as_str())
+            {
                 return BOOL(1);
             }
             let mut r = RECT::default();
-            if DwmGetWindowAttribute(h, DWMWA_EXTENDED_FRAME_BOUNDS, &mut r as *mut RECT as *mut c_void, size_of::<RECT>() as u32).is_err() {
+            if DwmGetWindowAttribute(
+                h,
+                DWMWA_EXTENDED_FRAME_BOUNDS,
+                &mut r as *mut RECT as *mut c_void,
+                size_of::<RECT>() as u32,
+            )
+            .is_err()
+            {
                 return BOOL(1);
             }
-            v.push(Cand { hwnd: h.0 as isize, class, rect: r });
+            v.push(Cand {
+                hwnd: h.0 as isize,
+                class,
+                rect: r,
+            });
         }
         BOOL(1)
     }
@@ -92,7 +122,12 @@ fn area(r: &RECT) -> i64 {
 }
 
 fn inter(a: &RECT, b: &RECT) -> RECT {
-    RECT { left: a.left.max(b.left), top: a.top.max(b.top), right: a.right.min(b.right), bottom: a.bottom.min(b.bottom) }
+    RECT {
+        left: a.left.max(b.left),
+        top: a.top.max(b.top),
+        right: a.right.min(b.right),
+        bottom: a.bottom.min(b.bottom),
+    }
 }
 
 fn save(path: &str, w: u32, h: u32, bgra: &[u8]) -> Result<(), Box<dyn std::error::Error>> {
@@ -127,26 +162,45 @@ fn main() {
     // the monitor that contains a point, as a rectangle
     let monitor_at = |x: i32, y: i32| unsafe {
         let hm = MonitorFromPoint(POINT { x, y }, MONITOR_DEFAULTTOPRIMARY);
-        let mut mi = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+        let mut mi = MONITORINFO {
+            cbSize: size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
         let _ = GetMonitorInfoW(hm, &mut mi);
         mi.rcMonitor
     };
     let primary = monitor_at(0, 0);
     let all = candidates();
-    println!("{} eligible top-level windows (visible, uncloaked, not minimised, affinity 0, not ours)", all.len());
+    println!(
+        "{} eligible top-level windows (visible, uncloaked, not minimised, affinity 0, not ours)",
+        all.len()
+    );
     for c in &all {
-        println!("  eligible: class '{}' rect ({},{})-({},{})", c.class, c.rect.left, c.rect.top, c.rect.right, c.rect.bottom);
+        println!(
+            "  eligible: class '{}' rect ({},{})-({},{})",
+            c.class, c.rect.left, c.rect.top, c.rect.right, c.rect.bottom
+        );
     }
     // the largest one on the primary monitor (at least 1 % of it); when there is none there, the largest on any monitor
     let on_primary = |c: &Cand| area(&inter(&c.rect, &primary));
-    let mut pick = all.iter().filter(|c| on_primary(c) * 100 >= area(&primary)).max_by_key(|c| on_primary(c));
+    let mut pick = all
+        .iter()
+        .filter(|c| on_primary(c) * 100 >= area(&primary))
+        .max_by_key(|c| on_primary(c));
     if pick.is_none() {
         pick = all.iter().max_by_key(|c| area(&c.rect));
         if pick.is_some() {
-            println!("no eligible window on the primary monitor: the largest one on another monitor is used, and that monitor is captured");
+            println!(
+                "no eligible window on the primary monitor: the largest one on another monitor is used, and that monitor is captured"
+            );
         }
     }
-    let at = pick.map_or((0, 0), |c| ((c.rect.left + c.rect.right) / 2, (c.rect.top + c.rect.bottom) / 2));
+    let at = pick.map_or((0, 0), |c| {
+        (
+            (c.rect.left + c.rect.right) / 2,
+            (c.rect.top + c.rect.bottom) / 2,
+        )
+    });
     let mon = monitor_at(at.0, at.1);
     let (list, window): (Vec<isize>, Option<&Cand>) = match pick {
         Some(c) => {
@@ -177,7 +231,12 @@ fn main() {
     };
     println!(
         "captured monitor ({},{})-({},{}), picture {}x{}",
-        with_list.monitor.0, with_list.monitor.1, with_list.monitor.2, with_list.monitor.3, with_list.width, with_list.height
+        with_list.monitor.0,
+        with_list.monitor.1,
+        with_list.monitor.2,
+        with_list.monitor.3,
+        with_list.width,
+        with_list.height
     );
     println!(
         "timings: session made and started {:.1} ms; SetWindowExclusionList call {:.2} ms; first picture made with the list {:.1} ms after the start; {} frames delivered meanwhile; session reports {:?} windows in its list",
@@ -199,14 +258,29 @@ fn main() {
     if let Some(c) = window {
         match rf_win::glass::check::run(&[], Duration::from_secs(5), at) {
             Ok(plain) if (plain.width, plain.height) == (with_list.width, with_list.height) => {
-                let r = inter(&RECT { left: c.rect.left - mon.left, top: c.rect.top - mon.top, right: c.rect.right - mon.left, bottom: c.rect.bottom - mon.top }, &RECT { left: 0, top: 0, right: plain.width as i32, bottom: plain.height as i32 });
+                let r = inter(
+                    &RECT {
+                        left: c.rect.left - mon.left,
+                        top: c.rect.top - mon.top,
+                        right: c.rect.right - mon.left,
+                        bottom: c.rect.bottom - mon.top,
+                    },
+                    &RECT {
+                        left: 0,
+                        top: 0,
+                        right: plain.width as i32,
+                        bottom: plain.height as i32,
+                    },
+                );
                 let (mut inside, mut differ) = (0u64, 0u64);
                 let w = plain.width as usize;
                 for y in r.top.max(0)..r.bottom {
                     for x in r.left.max(0)..r.right {
                         let i = (y as usize * w + x as usize) * 4;
                         inside += 1;
-                        if (0..3).any(|k| (plain.bgra[i + k] as i32 - with_list.bgra[i + k] as i32).abs() > 8) {
+                        if (0..3).any(|k| {
+                            (plain.bgra[i + k] as i32 - with_list.bgra[i + k] as i32).abs() > 8
+                        }) {
                             differ += 1;
                         }
                     }

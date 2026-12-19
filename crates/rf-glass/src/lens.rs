@@ -10,9 +10,9 @@
 //! - none: the lens fades out over `FADE_SECS` (`animate = false`: gone at once). A lens that is asked for again while it fades out
 //!   comes back from where it is (with another key it slides on from there).
 
+use super::gpu::{LensDraw, LensList};
 use super::spring::{MAX_STEP, RectSpring};
 use super::{LensSpec, MAX_LENSES};
-use super::gpu::{LensDraw, LensList};
 
 /// Fade in and fade out.
 pub(super) const FADE_SECS: f32 = 0.12;
@@ -42,12 +42,21 @@ fn smooth(x: f32) -> f32 {
 
 /// Whether a spec can be drawn at all (a NaN or an empty rectangle is ignored, not drawn).
 fn usable(s: &LensSpec) -> bool {
-    s.rect.iter().chain(&s.clip).chain([&s.radius]).all(|v| v.is_finite()) && s.rect[2] > 0.0 && s.rect[3] > 0.0 && s.radius >= 0.0
+    s.rect
+        .iter()
+        .chain(&s.clip)
+        .chain([&s.radius])
+        .all(|v| v.is_finite())
+        && s.rect[2] > 0.0
+        && s.rect[3] > 0.0
+        && s.radius >= 0.0
 }
 
 impl LensSet {
     pub(super) fn new() -> LensSet {
-        LensSet { slots: std::array::from_fn(|_| None) }
+        LensSet {
+            slots: std::array::from_fn(|_| None),
+        }
     }
 
     #[cfg(test)]
@@ -56,13 +65,23 @@ impl LensSet {
     }
 
     pub(super) fn set(&mut self, slot: usize, lens: Option<LensSpec>, animate: bool) {
-        let Some(place) = self.slots.get_mut(slot) else { return };
+        let Some(place) = self.slots.get_mut(slot) else {
+            return;
+        };
         // A spec that cannot be drawn (NaN, no size) is no lens: for an occupied slot that means the lens is gone, not that the old one
         // stays behind at its last place with its last clip.
         match (place.as_mut(), lens.filter(usable)) {
             (None, Some(s)) => {
                 let v = if animate { 0.0 } else { 1.0 };
-                *place = Some(Slot { key: s.key, rect: RectSpring::at(s.rect), clip: s.clip, radius: s.radius, fade: v, fade_to: 1.0, grow: v });
+                *place = Some(Slot {
+                    key: s.key,
+                    rect: RectSpring::at(s.rect),
+                    clip: s.clip,
+                    radius: s.radius,
+                    fade: v,
+                    fade_to: 1.0,
+                    grow: v,
+                });
             }
             (Some(sl), Some(s)) => {
                 sl.clip = s.clip;
@@ -105,17 +124,28 @@ impl LensSet {
 
     /// Whether anything is still moving or fading:the engine redraws at the display's rate while it is, and not at all when it is not.
     pub(super) fn animating(&self) -> bool {
-        self.slots.iter().flatten().any(|s| !s.rect.settled() || s.fade != s.fade_to || s.grow < 1.0)
+        self.slots
+            .iter()
+            .flatten()
+            .any(|s| !s.rect.settled() || s.fade != s.fade_to || s.grow < 1.0)
     }
 
     /// Advances by `dt` seconds (cut to `MAX_STEP`).
     pub(super) fn advance(&mut self, dt: f32) {
-        let dt = if dt.is_finite() { dt.clamp(0.0, MAX_STEP) } else { 0.0 };
+        let dt = if dt.is_finite() {
+            dt.clamp(0.0, MAX_STEP)
+        } else {
+            0.0
+        };
         let d = dt / FADE_SECS;
         for place in &mut self.slots {
             let Some(s) = place else { continue };
             s.rect.step(dt);
-            s.fade = if s.fade < s.fade_to { (s.fade + d).min(s.fade_to) } else { (s.fade - d).max(s.fade_to) };
+            s.fade = if s.fade < s.fade_to {
+                (s.fade + d).min(s.fade_to)
+            } else {
+                (s.fade - d).max(s.fade_to)
+            };
             s.grow = (s.grow + d).min(1.0);
             if s.fade_to == 0.0 && s.fade <= 0.0 {
                 *place = None;
@@ -129,7 +159,12 @@ impl LensSet {
             let [x, y, w, h] = s.rect.rect();
             let k = GROW_FROM + (1.0 - GROW_FROM) * smooth(s.grow);
             let (nw, nh) = (w * k, h * k);
-            LensDraw { rect: [x + (w - nw) * 0.5, y + (h - nh) * 0.5, nw, nh], clip: s.clip, radius: s.radius * k, opacity: smooth(s.fade) }
+            LensDraw {
+                rect: [x + (w - nw) * 0.5, y + (h - nh) * 0.5, nw, nh],
+                clip: s.clip,
+                radius: s.radius * k,
+                opacity: smooth(s.fade),
+            }
         }))
     }
 }
@@ -139,7 +174,12 @@ mod tests {
     use super::*;
 
     fn spec(key: u64, y: f32) -> LensSpec {
-        LensSpec { key, rect: [16.0, y, 220.0, 36.0], clip: [0.0, 0.0, 260.0, 600.0], radius: 18.0 }
+        LensSpec {
+            key,
+            rect: [16.0, y, 220.0, 36.0],
+            clip: [0.0, 0.0, 260.0, 600.0],
+            radius: 18.0,
+        }
     }
 
     fn settle(l: &mut LensSet) -> usize {
@@ -163,11 +203,25 @@ mod tests {
         let early = l.draw_list();
         assert_eq!(early.n, 1);
         assert!(early.l[0].opacity > 0.0 && early.l[0].opacity < 0.2);
-        assert!(early.l[0].rect[2] < 220.0 && early.l[0].rect[2] > 220.0 * GROW_FROM - 0.01, "it grows from 92 % of its size");
+        assert!(
+            early.l[0].rect[2] < 220.0 && early.l[0].rect[2] > 220.0 * GROW_FROM - 0.01,
+            "it grows from 92 % of its size"
+        );
         let steps = settle(&mut l);
-        assert!((12..=16).contains(&steps), "about 120 ms at 120 Hz, took {steps} steps");
+        assert!(
+            (12..=16).contains(&steps),
+            "about 120 ms at 120 Hz, took {steps} steps"
+        );
         let done = l.draw_list();
-        assert_eq!(done.l[0], LensDraw { rect: [16.0, 100.0, 220.0, 36.0], clip: [0.0, 0.0, 260.0, 600.0], radius: 18.0, opacity: 1.0 });
+        assert_eq!(
+            done.l[0],
+            LensDraw {
+                rect: [16.0, 100.0, 220.0, 36.0],
+                clip: [0.0, 0.0, 260.0, 600.0],
+                radius: 18.0,
+                opacity: 1.0
+            }
+        );
         assert!(!l.animating(), "a lens at rest asks for no redraw");
     }
 
@@ -228,11 +282,29 @@ mod tests {
         l.set(3, Some(spec(1, 10.0)), false);
         l.set(0, Some(spec(2, 60.0)), false);
         l.set(MAX_LENSES, Some(spec(3, 60.0)), false); // no such slot
-        l.set(1, Some(LensSpec { rect: [f32::NAN, 0.0, 10.0, 10.0], ..spec(4, 0.0) }), false);
-        l.set(1, Some(LensSpec { rect: [0.0, 0.0, 0.0, 10.0], ..spec(5, 0.0) }), false);
+        l.set(
+            1,
+            Some(LensSpec {
+                rect: [f32::NAN, 0.0, 10.0, 10.0],
+                ..spec(4, 0.0)
+            }),
+            false,
+        );
+        l.set(
+            1,
+            Some(LensSpec {
+                rect: [0.0, 0.0, 0.0, 10.0],
+                ..spec(5, 0.0)
+            }),
+            false,
+        );
         let d = l.draw_list();
         assert_eq!(d.n, 2);
-        assert_eq!((d.l[0].rect[1], d.l[1].rect[1]), (60.0, 10.0), "in slot order");
+        assert_eq!(
+            (d.l[0].rect[1], d.l[1].rect[1]),
+            (60.0, 10.0),
+            "in slot order"
+        );
         l.set(0, None, false);
         assert_eq!(l.draw_list().n, 1);
         // a huge or non-finite step does not hurt
@@ -248,11 +320,25 @@ mod tests {
         l.set(0, Some(spec(1, 40.0)), false);
         assert!(l.occupied());
         // a collapsed rectangle is "no lens": it fades out like None, it does not leave a ghost at the last good place
-        l.set(0, Some(LensSpec { rect: [16.0, 40.0, 0.0, 36.0], ..spec(1, 40.0) }), true);
+        l.set(
+            0,
+            Some(LensSpec {
+                rect: [16.0, 40.0, 0.0, 36.0],
+                ..spec(1, 40.0)
+            }),
+            true,
+        );
         settle(&mut l);
         assert!(l.is_empty() && !l.occupied());
         l.set(0, Some(spec(1, 40.0)), false);
-        l.set(0, Some(LensSpec { radius: f32::NAN, ..spec(1, 40.0) }), false);
+        l.set(
+            0,
+            Some(LensSpec {
+                radius: f32::NAN,
+                ..spec(1, 40.0)
+            }),
+            false,
+        );
         assert!(l.is_empty(), "without animation it is gone at once");
     }
 }

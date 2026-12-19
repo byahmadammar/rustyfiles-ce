@@ -17,16 +17,26 @@ use windows::Win32::System::Threading::{EVENT_MODIFY_STATE, OpenEventW, SetEvent
 use windows::core::PCWSTR;
 
 fn name(tag: &str) -> String {
-    format!("Local\\rf-shellguard-test-escape-{}-{tag}", std::process::id())
+    format!(
+        "Local\\rf-shellguard-test-escape-{}-{tag}",
+        std::process::id()
+    )
 }
 
 fn session_for(escape: &str, ack_ms: u64) -> RealSession {
-    RealSession::new(Names { shell_ready: format!("{escape}-unused-ready"), escape: escape.to_string() }).with_panic_ack_ms(ack_ms)
+    RealSession::new(Names {
+        shell_ready: format!("{escape}-unused-ready"),
+        escape: escape.to_string(),
+    })
+    .with_panic_ack_ms(ack_ms)
 }
 
 /// What the hook thread does on a press: signal the named event.
 fn press(event_name: &str) {
-    let wide: Vec<u16> = event_name.encode_utf16().chain(std::iter::once(0)).collect();
+    let wide: Vec<u16> = event_name
+        .encode_utf16()
+        .chain(std::iter::once(0))
+        .collect();
     // SAFETY: opens the event this test created, signals it, closes it.
     unsafe {
         let h = OpenEventW(EVENT_MODIFY_STATE, false, PCWSTR(wide.as_ptr())).unwrap();
@@ -53,7 +63,11 @@ fn a_press_survives_the_wait_that_woke_the_runner() {
     assert!(hk.take_pressed(), "the wait must not use the press up");
     // Taken once: gone.
     assert!(!hk.take_pressed());
-    assert_eq!(procs.wait(hk.waitable(), Some(50)), Wait::Timeout, "and the wait does not fire again for the same press");
+    assert_eq!(
+        procs.wait(hk.waitable(), Some(50)),
+        Wait::Timeout,
+        "and the wait does not fire again for the same press"
+    );
 }
 
 #[test]
@@ -84,7 +98,10 @@ fn a_running_guard_that_takes_the_request_up_answers_the_panic_process() {
         }
         false
     });
-    assert!(session_for(&n, 5_000).signal_running_guard_panic(), "handed over");
+    assert!(
+        session_for(&n, 5_000).signal_running_guard_panic(),
+        "handed over"
+    );
     assert!(guard.join().unwrap(), "and the guard saw it");
 }
 
@@ -96,7 +113,10 @@ fn a_hung_guard_does_not_count_as_handed_over() {
     hk.create_event_only().unwrap();
     let t = Instant::now();
     assert!(!session_for(&n, 300).signal_running_guard_panic());
-    assert!(t.elapsed() >= Duration::from_millis(250), "it waited for an answer first");
+    assert!(
+        t.elapsed() >= Duration::from_millis(250),
+        "it waited for an answer first"
+    );
     // The request is still pending for a guard that wakes up later.
     assert!(hk.take_pressed());
 }

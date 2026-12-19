@@ -13,7 +13,15 @@ use rustdecoder::mp4::{Codec, Kind, Track};
 
 fn compare_track(clip: &std::path::Path, t: &Track, stream: &str) {
     let want = ffprobe_packets(clip, stream);
-    let got: Vec<Packet> = t.samples.iter().map(|s| Packet { pts: s.pts, size: s.size, key: s.key }).collect();
+    let got: Vec<Packet> = t
+        .samples
+        .iter()
+        .map(|s| Packet {
+            pts: s.pts,
+            size: s.size,
+            key: s.key,
+        })
+        .collect();
     assert_eq!(got.len(), want.len(), "{}: packet count", clip.display());
     for (i, (g, w)) in got.iter().zip(&want).enumerate() {
         assert_eq!(g, w, "{}: packet {i}", clip.display());
@@ -29,22 +37,38 @@ fn check_nal_lengths(t: &Track, clip: &std::path::Path, len_size: usize) {
         let mut p = 0usize;
         while p < buf.len() {
             assert!(p + len_size <= buf.len(), "sample {i}: cut length");
-            let n = buf[p..p + len_size].iter().fold(0usize, |a, &b| a << 8 | b as usize);
+            let n = buf[p..p + len_size]
+                .iter()
+                .fold(0usize, |a, &b| a << 8 | b as usize);
             p += len_size + n;
         }
         assert_eq!(p, buf.len(), "sample {i}: NAL units do not fill the sample");
     }
 }
 
-fn check_clip(name: &str, video: &[&str], audio: &[&str], mux: &[&str], a_codec: fn(&Codec) -> bool) {
+fn check_clip(
+    name: &str,
+    video: &[&str],
+    audio: &[&str],
+    mux: &[&str],
+    a_codec: fn(&Codec) -> bool,
+) {
     if !have_ffmpeg() {
         eprintln!("skipped: ffmpeg not found");
         return;
     }
     let clip = make_mkv(name, video, audio, mux);
     let movie = rustdecoder::container::read(&mut File::open(&clip).unwrap()).unwrap();
-    let v = movie.tracks.iter().find(|t| t.kind == Kind::Video).expect("video track");
-    let a = movie.tracks.iter().find(|t| t.kind == Kind::Audio).expect("audio track");
+    let v = movie
+        .tracks
+        .iter()
+        .find(|t| t.kind == Kind::Video)
+        .expect("video track");
+    let a = movie
+        .tracks
+        .iter()
+        .find(|t| t.kind == Kind::Audio)
+        .expect("audio track");
     assert!(a_codec(&a.codec), "{name}: audio codec {:?}", a.codec);
     assert_eq!((v.width, v.height), (640, 360));
     assert_eq!((a.sample_rate, a.channels), (48000, 1));
@@ -63,20 +87,71 @@ fn check_clip(name: &str, video: &[&str], audio: &[&str], mux: &[&str], a_codec:
         }
         c => panic!("{c:?}"),
     }
-    assert!((movie.duration_secs() - 3.0).abs() < 0.1, "duration {}", movie.duration_secs());
+    assert!(
+        (movie.duration_secs() - 3.0).abs() < 0.1,
+        "duration {}",
+        movie.duration_secs()
+    );
     let keys = v.samples.iter().filter(|s| s.key).count();
-    eprintln!("{name}: {} video + {} audio packets match ffprobe ({keys} sync samples, timescale {})", v.samples.len(), a.samples.len(), v.timescale);
+    eprintln!(
+        "{name}: {} video + {} audio packets match ffprobe ({keys} sync samples, timescale {})",
+        v.samples.len(),
+        a.samples.len(),
+        v.timescale
+    );
 }
 
-const H264: &[&str] = &["-c:v", "libx264", "-pix_fmt", "yuv420p", "-preset", "veryfast", "-x264-params", "log-level=error:keyint=30:bframes=3"];
-const HEVC: &[&str] = &["-c:v", "libx265", "-pix_fmt", "yuv420p", "-preset", "ultrafast", "-x265-params", "log-level=error:keyint=30"];
-const VP9: &[&str] = &["-c:v", "libvpx-vp9", "-pix_fmt", "yuv420p", "-deadline", "good", "-cpu-used", "5", "-lag-in-frames", "25", "-auto-alt-ref", "1", "-g", "45", "-b:v", "1M"];
+const H264: &[&str] = &[
+    "-c:v",
+    "libx264",
+    "-pix_fmt",
+    "yuv420p",
+    "-preset",
+    "veryfast",
+    "-x264-params",
+    "log-level=error:keyint=30:bframes=3",
+];
+const HEVC: &[&str] = &[
+    "-c:v",
+    "libx265",
+    "-pix_fmt",
+    "yuv420p",
+    "-preset",
+    "ultrafast",
+    "-x265-params",
+    "log-level=error:keyint=30",
+];
+const VP9: &[&str] = &[
+    "-c:v",
+    "libvpx-vp9",
+    "-pix_fmt",
+    "yuv420p",
+    "-deadline",
+    "good",
+    "-cpu-used",
+    "5",
+    "-lag-in-frames",
+    "25",
+    "-auto-alt-ref",
+    "1",
+    "-g",
+    "45",
+    "-b:v",
+    "1M",
+];
 
 fn is_aac(c: &Codec) -> bool {
     matches!(c, Codec::Aac { .. })
 }
 fn is_pcm(c: &Codec) -> bool {
-    matches!(c, Codec::Pcm { bits: 16, float: false, big_endian: false })
+    matches!(
+        c,
+        Codec::Pcm {
+            bits: 16,
+            float: false,
+            big_endian: false
+        }
+    )
 }
 fn is_opus(c: &Codec) -> bool {
     matches!(c, Codec::Opus { .. })
@@ -87,27 +162,64 @@ fn is_vorbis(c: &Codec) -> bool {
 
 #[test]
 fn h264_aac_in_mkv() {
-    check_clip("mkv_h264_aac.mkv", H264, &["-c:a", "aac", "-b:a", "96k"], &[], is_aac);
+    check_clip(
+        "mkv_h264_aac.mkv",
+        H264,
+        &["-c:a", "aac", "-b:a", "96k"],
+        &[],
+        is_aac,
+    );
 }
 
 #[test]
 fn hevc_pcm_in_mkv() {
-    check_clip("mkv_hevc_pcm.mkv", HEVC, &["-c:a", "pcm_s16le"], &[], is_pcm);
+    check_clip(
+        "mkv_hevc_pcm.mkv",
+        HEVC,
+        &["-c:a", "pcm_s16le"],
+        &[],
+        is_pcm,
+    );
 }
 
 #[test]
 fn vp9_opus_in_webm() {
-    check_clip("webm_vp9_opus.webm", VP9, &["-c:a", "libopus", "-b:a", "64k"], &[], is_opus);
+    check_clip(
+        "webm_vp9_opus.webm",
+        VP9,
+        &["-c:a", "libopus", "-b:a", "64k"],
+        &[],
+        is_opus,
+    );
 }
 
 #[test]
 fn vp9_vorbis_in_webm() {
-    check_clip("webm_vp9_vorbis.webm", VP9, &["-c:a", "libvorbis", "-b:a", "64k"], &[], is_vorbis);
+    check_clip(
+        "webm_vp9_vorbis.webm",
+        VP9,
+        &["-c:a", "libvorbis", "-b:a", "64k"],
+        &[],
+        is_vorbis,
+    );
 }
 
 #[test]
 fn small_clusters_and_reserved_index() {
-    check_clip("mkv_h264_clusters.mkv", H264, &["-c:a", "aac"], &["-cluster_size_limit", "30000", "-cluster_time_limit", "300", "-reserve_index_space", "4000"], is_aac);
+    check_clip(
+        "mkv_h264_clusters.mkv",
+        H264,
+        &["-c:a", "aac"],
+        &[
+            "-cluster_size_limit",
+            "30000",
+            "-cluster_time_limit",
+            "300",
+            "-reserve_index_space",
+            "4000",
+        ],
+        is_aac,
+    );
 }
 
 /// Issue 2116: the head-only reading (thumbnails) indexes the first clusters only, and what it has is the start of the full table.
@@ -117,11 +229,21 @@ fn head_only_reading_stops_after_the_first_clusters() {
         eprintln!("skipped: ffmpeg not found");
         return;
     }
-    let clip = make_mkv("mkv_h264_head.mkv", H264, &["-c:a", "aac"], &["-cluster_size_limit", "30000", "-cluster_time_limit", "300"]);
+    let clip = make_mkv(
+        "mkv_h264_head.mkv",
+        H264,
+        &["-c:a", "aac"],
+        &["-cluster_size_limit", "30000", "-cluster_time_limit", "300"],
+    );
     let full = mkv::read(&mut File::open(&clip).unwrap()).unwrap();
     let head = mkv::with_head_only(|| mkv::read(&mut File::open(&clip).unwrap()).unwrap());
     let (fv, hv) = (full.video().unwrap(), head.video().unwrap());
-    assert!(!hv.samples.is_empty() && hv.samples.len() < fv.samples.len(), "{} of {}", hv.samples.len(), fv.samples.len());
+    assert!(
+        !hv.samples.is_empty() && hv.samples.len() < fv.samples.len(),
+        "{} of {}",
+        hv.samples.len(),
+        fv.samples.len()
+    );
     for (h, f) in hv.samples.iter().zip(&fv.samples) {
         assert_eq!((h.offset, h.size, h.key), (f.offset, f.size, f.key));
     }
@@ -132,12 +254,24 @@ fn head_only_reading_stops_after_the_first_clusters() {
 
 #[test]
 fn live_stream_unknown_sizes() {
-    check_clip("mkv_h264_live.mkv", H264, &["-c:a", "aac"], &["-live", "1"], is_aac);
+    check_clip(
+        "mkv_h264_live.mkv",
+        H264,
+        &["-c:a", "aac"],
+        &["-live", "1"],
+        is_aac,
+    );
 }
 
 #[test]
 fn live_webm_unknown_sizes() {
-    check_clip("webm_vp9_live.webm", VP9, &["-c:a", "libopus"], &["-live", "1", "-cluster_time_limit", "500"], is_opus);
+    check_clip(
+        "webm_vp9_live.webm",
+        VP9,
+        &["-c:a", "libopus"],
+        &["-live", "1", "-cluster_time_limit", "500"],
+        is_opus,
+    );
 }
 
 #[test]
@@ -147,14 +281,26 @@ fn colour_and_default_flag() {
     }
     let clip = make_mkv(
         "mkv_h264_bt2020b.mkv",
-        &["-c:v", "libx264", "-pix_fmt", "yuv420p", "-preset", "veryfast", "-vf", "setparams=color_primaries=bt2020:color_trc=smpte2084:colorspace=bt2020nc:range=tv"],
+        &[
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+            "-preset",
+            "veryfast",
+            "-vf",
+            "setparams=color_primaries=bt2020:color_trc=smpte2084:colorspace=bt2020nc:range=tv",
+        ],
         &["-c:a", "aac"],
         &[],
     );
     let m = mkv::read(&mut File::open(clip).unwrap()).unwrap();
     let v = m.video().unwrap();
     let c = v.colour.expect("Colour element");
-    assert_eq!((c.matrix, c.transfer, c.primaries, c.full_range), (9, 16, 9, Some(false)));
+    assert_eq!(
+        (c.matrix, c.transfer, c.primaries, c.full_range),
+        (9, 16, 9, Some(false))
+    );
     eprintln!("FlagDefault of the video track: {}", v.default);
 }
 
@@ -198,7 +344,14 @@ fn block(track: u8, rel: i16, flags: u8, body: &[u8]) -> Vec<u8> {
 fn laced_file() -> (Vec<u8>, Vec<(i64, u32)>) {
     let mut f = el(&[0x1A, 0x45, 0xDF, 0xA3], &el(&[0x42, 0x82], b"matroska"));
     f.extend(el_unknown(&[0x18, 0x53, 0x80, 0x67]));
-    f.extend(el(&[0x15, 0x49, 0xA9, 0x66], &[uint_el(&[0x2A, 0xD7, 0xB1], 1_000_000), el(&[0x44, 0x89], &10_000f32.to_be_bytes())].concat()));
+    f.extend(el(
+        &[0x15, 0x49, 0xA9, 0x66],
+        &[
+            uint_el(&[0x2A, 0xD7, 0xB1], 1_000_000),
+            el(&[0x44, 0x89], &10_000f32.to_be_bytes()),
+        ]
+        .concat(),
+    ));
     let audio = el(
         &[0xAE],
         &[
@@ -206,13 +359,30 @@ fn laced_file() -> (Vec<u8>, Vec<(i64, u32)>) {
             uint_el(&[0x83], 2),
             uint_el(&[0x23, 0xE3, 0x83], 10_000_000),
             el(&[0x86], b"A_PCM/INT/LIT"),
-            el(&[0xE1], &[el(&[0xB5], &48000f32.to_be_bytes()), uint_el(&[0x9F], 1), uint_el(&[0x62, 0x64], 16)].concat()),
+            el(
+                &[0xE1],
+                &[
+                    el(&[0xB5], &48000f32.to_be_bytes()),
+                    uint_el(&[0x9F], 1),
+                    uint_el(&[0x62, 0x64], 16),
+                ]
+                .concat(),
+            ),
         ]
         .concat(),
     );
     let video = el(
         &[0xAE],
-        &[uint_el(&[0xD7], 2), uint_el(&[0x83], 1), el(&[0x86], b"V_VP9"), el(&[0xE0], &[uint_el(&[0xB0], 64), uint_el(&[0xBA], 48)].concat())].concat(),
+        &[
+            uint_el(&[0xD7], 2),
+            uint_el(&[0x83], 1),
+            el(&[0x86], b"V_VP9"),
+            el(
+                &[0xE0],
+                &[uint_el(&[0xB0], 64), uint_el(&[0xBA], 48)].concat(),
+            ),
+        ]
+        .concat(),
     );
     f.extend(el(&[0x16, 0x54, 0xAE, 0x6B], &[audio, video].concat()));
 
@@ -240,7 +410,15 @@ fn laced_file() -> (Vec<u8>, Vec<(i64, u32)>) {
     want.extend([(1080, 8), (1090, 8), (1100, 8), (1110, 8), (1120, 8)]);
     // a video key frame, a block group delta frame with a reference, a block group without one
     f.extend(el(&[0xA3], &block(2, 0, 0x80, &[0x82; 33])));
-    f.extend(el(&[0xA0], &[el(&[0xA1], &block(2, 33, 0, &[0x82; 21])), uint_el(&[0x9B], 33), el(&[0xFB], &[0xDF])].concat()));
+    f.extend(el(
+        &[0xA0],
+        &[
+            el(&[0xA1], &block(2, 33, 0, &[0x82; 21])),
+            uint_el(&[0x9B], 33),
+            el(&[0xFB], &[0xDF]),
+        ]
+        .concat(),
+    ));
     f.extend(el(&[0xA0], &el(&[0xA1], &block(2, 66, 0, &[0x82; 17]))));
 
     // cluster 2 at 2000 ms, known size, after the unknown-size one
@@ -261,7 +439,14 @@ fn lacing_block_groups_and_unknown_sizes() {
     assert_eq!(m.timescale, 1000);
     assert_eq!(m.duration, 10_000);
     let a = m.audio().unwrap();
-    assert!(matches!(a.codec, Codec::Pcm { bits: 16, float: false, big_endian: false }));
+    assert!(matches!(
+        a.codec,
+        Codec::Pcm {
+            bits: 16,
+            float: false,
+            big_endian: false
+        }
+    ));
     assert_eq!((a.sample_rate, a.channels), (48000, 1));
     let got: Vec<(i64, u32)> = a.samples.iter().map(|s| (s.pts, s.size)).collect();
     assert_eq!(got, want);
@@ -276,13 +461,19 @@ fn lacing_block_groups_and_unknown_sizes() {
             1080..=1199 => 5,
             _ => 7,
         };
-        assert!(body.iter().all(|&b| b == expect), "frame {i} points at the wrong bytes");
+        assert!(
+            body.iter().all(|&b| b == expect),
+            "frame {i} points at the wrong bytes"
+        );
     }
     let v = m.video().unwrap();
     assert!(matches!(v.codec, Codec::Vp9 { .. }));
     assert_eq!((v.width, v.height), (64, 48));
     let got: Vec<(i64, u32, bool)> = v.samples.iter().map(|s| (s.pts, s.size, s.key)).collect();
-    assert_eq!(got, vec![(1000, 33, true), (1033, 21, false), (1066, 17, true)]);
+    assert_eq!(
+        got,
+        vec![(1000, 33, true), (1033, 21, false), (1066, 17, true)]
+    );
     if have_ffmpeg() {
         let p = temp_dir().join("handbuilt_lacing.mkv");
         std::fs::write(&p, &bytes).unwrap();

@@ -69,7 +69,16 @@ pub struct Machine<K> {
 
 impl<K> Default for Machine<K> {
     fn default() -> Self {
-        Machine { shown: None, dwell: None, on_icon: None, in_preview: false, away_since: None, blocked: false, suppressed: None, swap: None }
+        Machine {
+            shown: None,
+            dwell: None,
+            on_icon: None,
+            in_preview: false,
+            away_since: None,
+            blocked: false,
+            suppressed: None,
+            swap: None,
+        }
     }
 }
 
@@ -92,7 +101,11 @@ impl<K: Clone + PartialEq> Machine<K> {
         self.away_since = None;
         self.in_preview = false;
         self.swap = None;
-        if self.shown.take().is_some() { Output::Close } else { Output::Nothing }
+        if self.shown.take().is_some() {
+            Output::Close
+        } else {
+            Output::Nothing
+        }
     }
 
     /// Closes the preview now, whatever the pointer is doing (the dock hid, the monitor changed, its windows are gone), and forgets what
@@ -205,9 +218,17 @@ impl<K: Clone + PartialEq> Machine<K> {
 
     /// When the next tick is due (ms on the caller's clock), if anything is waiting.
     pub fn deadline(&self) -> Option<u64> {
-        let dwell = self.dwell.as_ref().filter(|_| !self.blocked).map(|(_, since)| since + DWELL_MS);
+        let dwell = self
+            .dwell
+            .as_ref()
+            .filter(|_| !self.blocked)
+            .map(|(_, since)| since + DWELL_MS);
         let away = self.away_since.map(|since| since + GRACE_MS);
-        let swap = self.swap.as_ref().filter(|_| !self.blocked).map(|(_, since)| since + SWAP_MS);
+        let swap = self
+            .swap
+            .as_ref()
+            .filter(|_| !self.blocked)
+            .map(|(_, since)| since + SWAP_MS);
         [dwell, away, swap].into_iter().flatten().min()
     }
 }
@@ -233,7 +254,14 @@ pub fn icon_gap(dock: f32) -> f32 {
 /// edge) and is centred on an icon (`icon_center`, device px), kept inside the monitor's `work` area. A pop-up wider than the work
 /// area is narrowed to it; one taller than the room above the dock is shortened to that room. `scale` is the monitor's (the pop-up's
 /// own contents do not follow the dock's size); `dock` is the dock's size factor, which only moves the pop-up higher.
-pub fn above_icon(icon_center: i32, glass_top: i32, size: (f32, f32), scale: f32, dock: f32, work: Rect) -> Rect {
+pub fn above_icon(
+    icon_center: i32,
+    glass_top: i32,
+    size: (f32, f32),
+    scale: f32,
+    dock: f32,
+    work: Rect,
+) -> Rect {
     let w = px(size.0, scale).clamp(1, work.width().max(1));
     let gap = px(icon_gap(dock), scale);
     let room = (glass_top - gap - work.top).max(1);
@@ -245,8 +273,17 @@ pub fn above_icon(icon_center: i32, glass_top: i32, size: (f32, f32), scale: f32
 }
 
 /// Place an upright pop-up inward from a vertical dock, centred on its icon.
-pub fn beside_icon(icon_center: i32, glass_left: i32, size: (f32, f32), scale: f32, dock: f32, work: Rect) -> Rect {
-    let right = (glass_left - px(icon_gap(dock), scale)).min(work.right).max(work.left + 1);
+pub fn beside_icon(
+    icon_center: i32,
+    glass_left: i32,
+    size: (f32, f32),
+    scale: f32,
+    dock: f32,
+    work: Rect,
+) -> Rect {
+    let right = (glass_left - px(icon_gap(dock), scale))
+        .min(work.right)
+        .max(work.left + 1);
     let w = px(size.0, scale).clamp(1, right - work.left);
     let h = px(size.1, scale).clamp(1, work.height().max(1));
     let top = (icon_center - h / 2).clamp(work.top, (work.bottom - h).max(work.top));
@@ -263,7 +300,11 @@ pub fn at_pointer(cursor: (i32, i32), size: (f32, f32), scale: f32, work: Rect) 
     let w = px(size.0, scale).clamp(1, work.width().max(1));
     let bottom = cursor.1.max(work.top + 1);
     let h = px(size.1, scale).clamp(1, bottom - work.top);
-    let left = if cursor.0 + w <= work.right { cursor.0 } else { cursor.0 - w };
+    let left = if cursor.0 + w <= work.right {
+        cursor.0
+    } else {
+        cursor.0 - w
+    };
     let left = left.clamp(work.left, (work.right - w).max(work.left));
     Rect::from_xywh(left, bottom - h, w, h)
 }
@@ -281,7 +322,12 @@ pub fn room_above(glass_top: i32, scale: f32, dock: f32, work: Rect) -> f32 {
 /// this while a preview is open and, when it is true, tells the machine that the pointer left both. Inside the dock's glass the toolkit's
 /// own events are reliable (the pointer moves inside that window), so the glass counts as "not away" whatever icon is under it.
 pub fn pointer_away(cursor: (i32, i32), preview: Rect, glass: Rect, scale: f32, dock: f32) -> bool {
-    let dock = Rect::new(glass.left, glass.top - px(ICON_GROW * super::size::sane(dock), scale), glass.right, glass.bottom);
+    let dock = Rect::new(
+        glass.left,
+        glass.top - px(ICON_GROW * super::size::sane(dock), scale),
+        glass.right,
+        glass.bottom,
+    );
     !preview.contains(cursor.0, cursor.1) && !dock.contains(cursor.0, cursor.1)
 }
 
@@ -305,7 +351,10 @@ static SIZE_BITS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::n
 
 /// Sets the cards' size factor (0.6 to 2).
 pub fn set_size(factor: f32) {
-    SIZE_BITS.store(factor.clamp(0.6, 2.0).to_bits(), std::sync::atomic::Ordering::Relaxed);
+    SIZE_BITS.store(
+        factor.clamp(0.6, 2.0).to_bits(),
+        std::sync::atomic::Ordering::Relaxed,
+    );
 }
 
 /// A card's width, logical px: the normal one times the size setting.
@@ -364,12 +413,18 @@ pub struct Grid {
 /// The grid for `windows` windows in a room `room_w` logical px wide (the most the window may be). Few windows make one row; more wrap
 /// into rows of the widest size that fits, evened out (7 windows in rows of 4 and 3, not 6 and 1).
 pub fn grid(windows: usize, room_w: f32) -> Grid {
-    let fit = (((room_w - 2.0 * OUTER_PAD + CARD_GAP) / (card_w() + CARD_GAP)).floor() as usize).clamp(1, MAX_COLS);
+    let fit = (((room_w - 2.0 * OUTER_PAD + CARD_GAP) / (card_w() + CARD_GAP)).floor() as usize)
+        .clamp(1, MAX_COLS);
     let capacity = fit * MAX_ROWS;
     let shown = windows.min(capacity);
     let rows = shown.div_ceil(fit).max(1);
     let cols = shown.div_ceil(rows).max(1);
-    Grid { cols, rows, shown, hidden: windows - shown }
+    Grid {
+        cols,
+        rows,
+        shown,
+        hidden: windows - shown,
+    }
 }
 
 /// What one card is made of: three rectangles (x, y, width, height), logical px in the preview window.
@@ -421,7 +476,9 @@ pub fn layout_in(sources: &[Option<(i32, i32)>], room_w: f32, room_h: f32) -> La
 
 /// The window's height, logical px, for rows whose picture boxes are this high.
 fn window_height(rows: impl Iterator<Item = f32>) -> f32 {
-    let (n, sum) = rows.fold((0usize, 0.0f32), |(n, sum), h| (n + 1, sum + card_height(h)));
+    let (n, sum) = rows.fold((0usize, 0.0f32), |(n, sum), h| {
+        (n + 1, sum + card_height(h))
+    });
     2.0 * OUTER_PAD + sum + n.saturating_sub(1) as f32 * CARD_GAP
 }
 
@@ -430,7 +487,10 @@ fn layout_unbounded(sources: &[Option<(i32, i32)>], room_w: f32) -> Layout {
     let pic_h = (0..g.rows)
         .map(|r| {
             let row = &sources[(r * g.cols).min(g.shown)..((r + 1) * g.cols).min(g.shown)];
-            row.iter().map(|s| pic_height(*s)).fold(None::<f32>, |a, h| Some(a.map_or(h, |a| a.max(h)))).unwrap_or_else(|| pic_height(None))
+            row.iter()
+                .map(|s| pic_height(*s))
+                .fold(None::<f32>, |a, h| Some(a.map_or(h, |a| a.max(h))))
+                .unwrap_or_else(|| pic_height(None))
         })
         .collect();
     Layout { grid: g, pic_h }
@@ -443,25 +503,40 @@ impl Layout {
 
     /// The picture boxes' height in row `row`.
     pub fn row_pic_height(&self, row: usize) -> f32 {
-        self.pic_h.get(row).copied().unwrap_or_else(|| pic_height(None))
+        self.pic_h
+            .get(row)
+            .copied()
+            .unwrap_or_else(|| pic_height(None))
     }
 
     /// The window's size, logical px.
     pub fn size(&self) -> (f32, f32) {
         let g = &self.grid;
-        let w = 2.0 * OUTER_PAD + g.cols as f32 * card_w() + (g.cols.saturating_sub(1)) as f32 * CARD_GAP;
-        (w, window_height((0..g.rows).map(|r| self.row_pic_height(r))))
+        let w = 2.0 * OUTER_PAD
+            + g.cols as f32 * card_w()
+            + (g.cols.saturating_sub(1)) as f32 * CARD_GAP;
+        (
+            w,
+            window_height((0..g.rows).map(|r| self.row_pic_height(r))),
+        )
     }
 
     /// Card `i`'s rectangles. Cards fill the rows left to right; the last row is centred.
     pub fn card(&self, i: usize) -> CardBox {
         let g = &self.grid;
         let (row, col) = (i / g.cols, i % g.cols);
-        let in_row = if row + 1 == g.rows { g.shown - row * g.cols } else { g.cols };
+        let in_row = if row + 1 == g.rows {
+            g.shown - row * g.cols
+        } else {
+            g.cols
+        };
         let full = g.cols as f32 * card_w() + (g.cols.saturating_sub(1)) as f32 * CARD_GAP;
         let this = in_row as f32 * card_w() + (in_row.saturating_sub(1)) as f32 * CARD_GAP;
         let x = OUTER_PAD + (full - this) / 2.0 + col as f32 * (card_w() + CARD_GAP);
-        let y = OUTER_PAD + (0..row).map(|r| card_height(self.row_pic_height(r)) + CARD_GAP).sum::<f32>();
+        let y = OUTER_PAD
+            + (0..row)
+                .map(|r| card_height(self.row_pic_height(r)) + CARD_GAP)
+                .sum::<f32>();
         let pic_h = self.row_pic_height(row);
         CardBox {
             card: [x, y, card_w(), card_height(pic_h)],
@@ -579,7 +654,11 @@ mod tests {
         m.tick(400);
         assert_eq!(on(&mut m, 500, "b"), Output::Nothing);
         assert_eq!(on(&mut m, 560, "c"), Output::Nothing);
-        assert_eq!(off(&mut m, 620), Output::Nothing, "above the icons, not yet in the preview");
+        assert_eq!(
+            off(&mut m, 620),
+            Output::Nothing,
+            "above the icons, not yet in the preview"
+        );
         assert_eq!(m.input(660, Input::Preview(true)), Output::Nothing);
         assert_eq!(m.shown(), Some(&"a"));
         assert_eq!(m.deadline(), None, "nothing waits: no swap, no closing");
@@ -606,7 +685,11 @@ mod tests {
         assert_eq!(m.shown(), Some(&"a"));
         on(&mut m, 1_000, "b");
         assert_eq!(m.input(1_050, Input::Click), Output::Close);
-        assert_eq!(m.tick(1_000 + SWAP_MS), Output::Nothing, "a click is an answer: nothing opens under it");
+        assert_eq!(
+            m.tick(1_000 + SWAP_MS),
+            Output::Nothing,
+            "a click is an answer: nothing opens under it"
+        );
         assert_eq!(m.shown(), None);
     }
 
@@ -619,7 +702,11 @@ mod tests {
         assert_eq!(off(&mut m, 500), Output::Nothing);
         assert_eq!(m.deadline(), Some(500 + GRACE_MS));
         assert_eq!(on(&mut m, 540, "b"), Output::Nothing);
-        assert_eq!(m.deadline(), Some(540 + SWAP_MS), "the grace was cancelled by the icon; the swap waits for the pointer to rest");
+        assert_eq!(
+            m.deadline(),
+            Some(540 + SWAP_MS),
+            "the grace was cancelled by the icon; the swap waits for the pointer to rest"
+        );
         assert_eq!(m.tick(540 + SWAP_MS), Output::Swap("b"));
         assert_eq!(m.tick(5_000), Output::Nothing);
     }
@@ -645,7 +732,11 @@ mod tests {
         off(&mut m, 1_000);
         assert_eq!(m.input(1_050, Input::Preview(true)), Output::Nothing);
         assert_eq!(m.deadline(), None);
-        assert_eq!(m.tick(3_000), Output::Nothing, "open for as long as the pointer is in it");
+        assert_eq!(
+            m.tick(3_000),
+            Output::Nothing,
+            "open for as long as the pointer is in it"
+        );
         assert_eq!(m.shown(), Some(&"a"));
         // the other order: the preview's enter arrives before the icon's leave
         let mut m = M::new();
@@ -710,7 +801,11 @@ mod tests {
     fn a_click_before_the_preview_opened_cancels_the_dwell() {
         let mut m = M::new();
         on(&mut m, 0, "a");
-        assert_eq!(m.input(100, Input::Click), Output::Nothing, "nothing was open");
+        assert_eq!(
+            m.input(100, Input::Click),
+            Output::Nothing,
+            "nothing was open"
+        );
         assert_eq!(m.deadline(), None);
         assert_eq!(m.tick(1_000), Output::Nothing);
     }
@@ -816,10 +911,24 @@ mod tests {
 
     #[test]
     fn a_tall_popup_is_cut_to_the_room_above_the_dock_and_scaled_with_the_monitor() {
-        let r = above_icon(500, 200, (200.0, 900.0), 1.0, 1.0, Rect::new(0, 0, 1_000, 1_000));
+        let r = above_icon(
+            500,
+            200,
+            (200.0, 900.0),
+            1.0,
+            1.0,
+            Rect::new(0, 0, 1_000, 1_000),
+        );
         assert_eq!(r.top, 0);
         assert_eq!(r.bottom, 184);
-        let r = above_icon(900, 1_500, (200.0, 100.0), 1.5, 1.0, Rect::new(0, 0, 2_880, 1_548));
+        let r = above_icon(
+            900,
+            1_500,
+            (200.0, 100.0),
+            1.5,
+            1.0,
+            Rect::new(0, 0, 2_880, 1_548),
+        );
         assert_eq!((r.width(), r.height()), (300, 150));
         assert_eq!(r.bottom, 1_500 - 24, "16 px at 150 %");
     }
@@ -843,15 +952,22 @@ mod tests {
     // ---- the cards
 
     #[test]
-    fn a_pointer_that_is_on_neither_the_preview_nor_the_dock_is_away_and_the_edges_count_as_inside() {
+    fn a_pointer_that_is_on_neither_the_preview_nor_the_dock_is_away_and_the_edges_count_as_inside()
+    {
         let preview = Rect::new(1000, 900, 1400, 1100);
         let glass = Rect::new(900, 1134, 1500, 1206);
         // on a card, on the dock's glass, on an icon grown over the glass's top edge (8 px at 100 %)
         assert!(!pointer_away((1200, 1000), preview, glass, 1.0, 1.0));
         assert!(!pointer_away((1200, 1170), preview, glass, 1.0, 1.0));
-        assert!(!pointer_away((1200, 1127), preview, glass, 1.0, 1.0), "the grown icon is the dock");
+        assert!(
+            !pointer_away((1200, 1127), preview, glass, 1.0, 1.0),
+            "the grown icon is the dock"
+        );
         // the 16 px gap between them, beside the preview, above it, on another island, off the screen's work area
-        assert!(pointer_away((1200, 1115), preview, glass, 1.0, 1.0), "the gap is neither");
+        assert!(
+            pointer_away((1200, 1115), preview, glass, 1.0, 1.0),
+            "the gap is neither"
+        );
         assert!(pointer_away((1450, 1000), preview, glass, 1.0, 1.0));
         assert!(pointer_away((1200, 850), preview, glass, 1.0, 1.0));
         assert!(pointer_away((300, 1170), preview, glass, 1.0, 1.0));
@@ -891,7 +1007,10 @@ mod tests {
     #[test]
     fn windows_beyond_what_fits_are_counted_not_drawn() {
         let g = grid(40, 1_900.0);
-        assert_eq!((g.shown, g.hidden), (MAX_COLS * MAX_ROWS, 40 - MAX_COLS * MAX_ROWS));
+        assert_eq!(
+            (g.shown, g.hidden),
+            (MAX_COLS * MAX_ROWS, 40 - MAX_COLS * MAX_ROWS)
+        );
         assert!(g.rows <= MAX_ROWS && g.cols <= MAX_COLS);
     }
 
@@ -948,7 +1067,10 @@ mod tests {
             let c = l.card(i);
             assert_eq!(c.picture[3], tall, "card {i}");
             assert_eq!(c.card[3], CARD_PAD + tall + TITLE_H + CARD_PAD);
-            assert_eq!(c.card[1], OUTER_PAD, "one row: every card starts at the same y");
+            assert_eq!(
+                c.card[1], OUTER_PAD,
+                "one row: every card starts at the same y"
+            );
         }
         // two rows: a low row above a tall one; the second starts where the first ends plus the gap
         let mut src = vec![Some((3000, 600)); 4];
@@ -956,7 +1078,11 @@ mod tests {
         let l = layout(&src, 1_900.0);
         assert_eq!((l.grid().cols, l.grid().rows), (4, 2));
         assert_eq!(l.row_pic_height(0), pic_height(Some((3000, 600))));
-        assert_eq!(l.row_pic_height(1), pic_height(Some((500, 900))), "the row of 3 is as tall as its tallest");
+        assert_eq!(
+            l.row_pic_height(1),
+            pic_height(Some((500, 900))),
+            "the row of 3 is as tall as its tallest"
+        );
         let (a, b) = (l.card(0), l.card(4));
         assert_eq!(b.card[1], a.card[1] + a.card[3] + CARD_GAP);
         assert_eq!(a.picture[3], l.row_pic_height(0));
@@ -976,7 +1102,10 @@ mod tests {
     fn a_source_that_is_not_known_yet_is_sixteen_to_ten() {
         let l = layout(&[None, None], 1_900.0);
         assert_eq!(l.card(0).picture[3], pic_height(None));
-        assert!((l.card(0).picture[2] / l.card(0).picture[3] - 1.6).abs() < 0.02, "16:10");
+        assert!(
+            (l.card(0).picture[2] / l.card(0).picture[3] - 1.6).abs() < 0.02,
+            "16:10"
+        );
         // one known and one unknown share the taller of the two
         let l = layout(&[None, Some((800, 1000))], 1_900.0);
         assert_eq!(l.card(0).picture[3], pic_height(Some((800, 1000))));
@@ -984,22 +1113,40 @@ mod tests {
 
     #[test]
     fn the_window_is_exactly_as_big_as_its_cards() {
-        for src in [vec![SRC_169; 3], vec![Some((600, 900)), None, Some((2560, 700))], vec![SRC_169; 9], vec![Some((500, 900)); 1]] {
+        for src in [
+            vec![SRC_169; 3],
+            vec![Some((600, 900)), None, Some((2560, 700))],
+            vec![SRC_169; 9],
+            vec![Some((500, 900)); 1],
+        ] {
             let l = layout(&src, 1_900.0);
             let (w, h) = l.size();
             let g = *l.grid();
             let last = l.card(g.shown - 1);
-            assert_eq!(last.card[1] + last.card[3] + OUTER_PAD, h, "the last row ends one padding before the bottom edge");
+            assert_eq!(
+                last.card[1] + last.card[3] + OUTER_PAD,
+                h,
+                "the last row ends one padding before the bottom edge"
+            );
             // the widest row reaches both sides' padding exactly
             let first = l.card(0);
-            assert_eq!(first.card[0].min(l.card(g.cols - 1).card[0]), OUTER_PAD, "{src:?}");
-            let right = (0..g.shown).map(|i| l.card(i).card[0] + l.card(i).card[2]).fold(0.0, f32::max);
+            assert_eq!(
+                first.card[0].min(l.card(g.cols - 1).card[0]),
+                OUTER_PAD,
+                "{src:?}"
+            );
+            let right = (0..g.shown)
+                .map(|i| l.card(i).card[0] + l.card(i).card[2])
+                .fold(0.0, f32::max);
             assert_eq!(right + OUTER_PAD, w);
         }
         let l = layout(&[SRC_169; 3], 1_900.0);
         let (w, h) = l.size();
         assert_eq!(w, 2.0 * OUTER_PAD + 3.0 * card_w() + 2.0 * CARD_GAP);
-        assert_eq!(h, 2.0 * OUTER_PAD + CARD_PAD + pic_height(SRC_169) + TITLE_H + CARD_PAD);
+        assert_eq!(
+            h,
+            2.0 * OUTER_PAD + CARD_PAD + pic_height(SRC_169) + TITLE_H + CARD_PAD
+        );
     }
 
     #[test]
@@ -1010,9 +1157,17 @@ mod tests {
         let c = layout(&[SRC_169], 1_900.0).card(0);
         assert_eq!(c.card[0], OUTER_PAD);
         assert_eq!(c.picture[0] - c.card[0], CARD_PAD);
-        assert_eq!(c.title[1] - c.card[1], CARD_PAD, "the title row is the card's top");
+        assert_eq!(
+            c.title[1] - c.card[1],
+            CARD_PAD,
+            "the title row is the card's top"
+        );
         assert_eq!(c.picture[1] - c.card[1], CARD_PAD + TITLE_H);
-        assert_eq!(c.card[0] + c.card[2] - (c.picture[0] + c.picture[2]), CARD_PAD, "the same on the right");
+        assert_eq!(
+            c.card[0] + c.card[2] - (c.picture[0] + c.picture[2]),
+            CARD_PAD,
+            "the same on the right"
+        );
     }
 
     #[test]
@@ -1027,17 +1182,31 @@ mod tests {
         let b = l.card(8).card;
         let left_gap = a[0];
         let right_gap = w - (b[0] + b[2]);
-        assert!((left_gap - right_gap).abs() < 0.01, "{left_gap} vs {right_gap}");
+        assert!(
+            (left_gap - right_gap).abs() < 0.01,
+            "{left_gap} vs {right_gap}"
+        );
         for i in 0..9 {
             let c = l.card(i);
-            let inside = |p: [f32; 4]| p[0] >= c.card[0] && p[1] >= c.card[1] && p[0] + p[2] <= c.card[0] + c.card[2] && p[1] + p[3] <= c.card[1] + c.card[3];
+            let inside = |p: [f32; 4]| {
+                p[0] >= c.card[0]
+                    && p[1] >= c.card[1]
+                    && p[0] + p[2] <= c.card[0] + c.card[2]
+                    && p[1] + p[3] <= c.card[1] + c.card[3]
+            };
             assert!(inside(c.picture) && inside(c.title), "card {i}");
-            assert!(c.title[1] + c.title[3] <= c.picture[1], "the title row is above the box");
+            assert!(
+                c.title[1] + c.title[3] <= c.picture[1],
+                "the title row is above the box"
+            );
         }
         for i in 0..9 {
             for j in (i + 1)..9 {
                 let (a, b) = (l.card(i).card, l.card(j).card);
-                let apart = a[0] + a[2] <= b[0] || b[0] + b[2] <= a[0] || a[1] + a[3] <= b[1] || b[1] + b[3] <= a[1];
+                let apart = a[0] + a[2] <= b[0]
+                    || b[0] + b[2] <= a[0]
+                    || a[1] + a[3] <= b[1]
+                    || b[1] + b[3] <= a[1];
                 assert!(apart, "{i} and {j} overlap");
             }
         }
@@ -1049,7 +1218,11 @@ mod tests {
         let src = vec![Some((900, 1000)); MAX_COLS * MAX_ROWS];
         let free = layout(&src, 1_900.0);
         assert_eq!(free.grid().rows, 3);
-        assert_eq!(free.size().1, 745.0, "what the old code asked of a short screen");
+        assert_eq!(
+            free.size().1,
+            745.0,
+            "what the old code asked of a short screen"
+        );
         for room in [640.0f32, 560.0, 450.0] {
             let l = layout_in(&src, 1_900.0, room);
             assert!(l.size().1 <= room, "room {room}: {}", l.size().1);
@@ -1057,11 +1230,16 @@ mod tests {
             let h = l.size().1;
             for i in 0..l.grid().shown {
                 let c = l.card(i).card;
-                assert!(c[1] + c[3] + OUTER_PAD <= h + 0.001, "card {i} at room {room}");
+                assert!(
+                    c[1] + c[3] + OUTER_PAD <= h + 0.001,
+                    "card {i} at room {room}"
+                );
             }
             // the cap is the highest that fits: one more px on every row would not
             let one_more = l.row_pic_height(0) + 1.0;
-            assert!(window_height((0..3).map(|_| one_more)) > room || one_more > free.row_pic_height(0));
+            assert!(
+                window_height((0..3).map(|_| one_more)) > room || one_more > free.row_pic_height(0)
+            );
         }
         // a room that already holds the rows changes nothing
         assert_eq!(layout_in(&src, 1_900.0, 745.0), free);
@@ -1074,20 +1252,46 @@ mod tests {
         mixed.extend(vec![Some((900, 1000)); MAX_COLS * 2]);
         let l = layout_in(&mixed, 1_900.0, 480.0);
         assert!(l.size().1 <= 480.0);
-        assert_eq!(l.row_pic_height(0), pic_height(Some((3000, 600))), "the low row keeps its shape");
+        assert_eq!(
+            l.row_pic_height(0),
+            pic_height(Some((3000, 600))),
+            "the low row keeps its shape"
+        );
         assert!(l.row_pic_height(1) < pic_height(Some((900, 1000))));
     }
 
     #[test]
     fn what_the_toolkit_places_inside_a_card_is_the_same_place_as_what_dwm_is_given() {
-        let src = [Some((2560, 1392)), Some((900, 1400)), None, Some((3440, 600)), SRC_169, SRC_169, None];
+        let src = [
+            Some((2560, 1392)),
+            Some((900, 1400)),
+            None,
+            Some((3440, 600)),
+            SRC_169,
+            SRC_169,
+            None,
+        ];
         let l = layout(&src, 1_900.0);
         for i in 0..l.grid().shown {
             let c = l.card(i);
             // the child offsets plus the card's own corner give back the rectangles DWM is computed from (exactly: both are sums of the
             // same constants and the card's x, y)
-            assert_eq!([c.card[0] + c.picture_in_card[0], c.card[1] + c.picture_in_card[1]], [c.picture[0], c.picture[1]], "{i}");
-            assert_eq!([c.card[0] + c.title_in_card[0], c.card[1] + c.title_in_card[1]], [c.title[0], c.title[1]], "{i}");
+            assert_eq!(
+                [
+                    c.card[0] + c.picture_in_card[0],
+                    c.card[1] + c.picture_in_card[1]
+                ],
+                [c.picture[0], c.picture[1]],
+                "{i}"
+            );
+            assert_eq!(
+                [
+                    c.card[0] + c.title_in_card[0],
+                    c.card[1] + c.title_in_card[1]
+                ],
+                [c.title[0], c.title[1]],
+                "{i}"
+            );
             assert_eq!(c.picture_in_card[2..], c.picture[2..], "{i}: same size");
             assert_eq!(c.title_in_card[2..], c.title[2..], "{i}: same size");
         }
@@ -1097,7 +1301,12 @@ mod tests {
     /// fitted into the device box lies inside what the toolkit painted.
     #[test]
     fn the_box_the_toolkit_paints_and_the_one_dwm_draws_in_are_the_same_rectangle() {
-        let src = [Some((2560, 1392)), Some((900, 1400)), None, Some((3440, 600))];
+        let src = [
+            Some((2560, 1392)),
+            Some((900, 1400)),
+            None,
+            Some((3440, 600)),
+        ];
         let l = layout(&src, 1_900.0);
         for scale in [1.0f32, 1.25, 1.5, 2.0] {
             for (i, source) in src.iter().enumerate() {
@@ -1108,8 +1317,12 @@ mod tests {
                 assert_eq!(dev.top, px(painted[1], scale));
                 assert_eq!(dev.right, px(painted[0] + painted[2], scale));
                 assert_eq!(dev.bottom, px(painted[1] + painted[3], scale));
-                let fitted = crate::switcher::layout::fit_picture(source.unwrap_or((1600, 1000)), dev);
-                assert!(dev.covers(&fitted), "{i} at {scale}: {fitted:?} not inside {dev:?}");
+                let fitted =
+                    crate::switcher::layout::fit_picture(source.unwrap_or((1600, 1000)), dev);
+                assert!(
+                    dev.covers(&fitted),
+                    "{i} at {scale}: {fitted:?} not inside {dev:?}"
+                );
             }
         }
     }
@@ -1128,7 +1341,11 @@ mod tests {
     #[test]
     fn the_windows_of_an_app_keep_the_order_they_were_first_seen_in() {
         let mut order = Vec::new();
-        assert_eq!(keep_order(&mut order, &[30, 10, 20]), [30, 10, 20], "the first look gives the order");
+        assert_eq!(
+            keep_order(&mut order, &[30, 10, 20]),
+            [30, 10, 20],
+            "the first look gives the order"
+        );
         // another window came to the front: the list is told in another order, the cards stay where they are
         assert_eq!(keep_order(&mut order, &[10, 20, 30]), [30, 10, 20]);
         assert_eq!(keep_order(&mut order, &[20, 30, 10]), [30, 10, 20]);
@@ -1148,7 +1365,11 @@ mod tests {
             assert_eq!(l.card_at((x, y)), Some(i), "its own corner");
         }
         let a = l.card(0).card;
-        assert_eq!(l.card_at((a[0] + a[2] + CARD_GAP / 2.0, a[1] + 5.0)), None, "between two cards");
+        assert_eq!(
+            l.card_at((a[0] + a[2] + CARD_GAP / 2.0, a[1] + 5.0)),
+            None,
+            "between two cards"
+        );
         assert_eq!(l.card_at((1.0, 1.0)), None, "the window's own padding");
         assert_eq!(l.card_at((-5.0, 10.0)), None);
     }

@@ -16,7 +16,8 @@ use rf_core::desktop::geom::{Rect, Rgb};
 use rf_core::desktop::placement::Position;
 use rf_core::desktop::registry::RegRead;
 use rf_core::desktop::wallpaper::{
-    BackgroundKind, FileStamp, KEY_WALLPAPERS, MonitorWallpaper, SlideshowInfo, Source, Stamper, Wallpaper, read_registry, virtual_desktops,
+    BackgroundKind, FileStamp, KEY_WALLPAPERS, MonitorWallpaper, SlideshowInfo, Source, Stamper,
+    Wallpaper, read_registry, virtual_desktops,
 };
 use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance, CoTaskMemFree};
 use windows::Win32::UI::Shell::{DesktopWallpaper, IDesktopWallpaper};
@@ -40,27 +41,53 @@ pub trait DesktopWallpaperApi {
 
 /// Builds the data from the API. `registry` supplies what the COM object does not know (the kind of background, the per-desktop
 /// values) and the position when `GetPosition` fails.
-pub fn read_from_api(api: &dyn DesktopWallpaperApi, registry: &dyn RegRead) -> anyhow::Result<Wallpaper> {
+pub fn read_from_api(
+    api: &dyn DesktopWallpaperApi,
+    registry: &dyn RegRead,
+) -> anyhow::Result<Wallpaper> {
     let n = api.monitor_count().context("GetMonitorDevicePathCount")?;
     let mut monitors = Vec::new();
     for i in 0..n {
-        let path = api.monitor_path(i).with_context(|| format!("GetMonitorDevicePathAt({i})"))?;
+        let path = api
+            .monitor_path(i)
+            .with_context(|| format!("GetMonitorDevicePathAt({i})"))?;
         // A disconnected or disabled monitor entry can remain in COM with no valid rect; skipping it keeps the active monitors' own
         // wallpapers instead of dropping the whole COM read to the single-wallpaper registry fallback.
-        let Ok(rect) = api.monitor_rect(&path) else { continue };
+        let Ok(rect) = api.monitor_rect(&path) else {
+            continue;
+        };
         // a monitor whose picture cannot be read is shown as having none rather than failing the whole read
-        let picture = api.wallpaper(&path).ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).map(PathBuf::from);
-        monitors.push(MonitorWallpaper { device: path, rect, picture });
+        let picture = api
+            .wallpaper(&path)
+            .ok()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .map(PathBuf::from);
+        monitors.push(MonitorWallpaper {
+            device: path,
+            rect,
+            picture,
+        });
     }
-    anyhow::ensure!(n == 0 || !monitors.is_empty(), "GetMonitorRECT failed for all {n} monitor(s)");
+    anyhow::ensure!(
+        n == 0 || !monitors.is_empty(),
+        "GetMonitorRECT failed for all {n} monitor(s)"
+    );
     let fallback = read_registry(registry, &[]);
     let (position, position_assumed) = match api.position().ok().and_then(Position::from_dwpos) {
         Some(p) => (p, false),
         None => (fallback.position, fallback.position_assumed),
     };
     inherit_span_pictures(&mut monitors, position);
-    let slideshow = api.slideshow().ok().map(|(state, options, tick)| SlideshowInfo::from_com(state, options, tick));
-    let mut kind = BackgroundKind::from_registry(registry.dword(rf_core::desktop::registry::Hive::CurrentUser, KEY_WALLPAPERS, "BackgroundType"));
+    let slideshow = api
+        .slideshow()
+        .ok()
+        .map(|(state, options, tick)| SlideshowInfo::from_com(state, options, tick));
+    let mut kind = BackgroundKind::from_registry(registry.dword(
+        rf_core::desktop::registry::Hive::CurrentUser,
+        KEY_WALLPAPERS,
+        "BackgroundType",
+    ));
     if kind == BackgroundKind::Picture && slideshow.is_some_and(|s| s.running) {
         kind = BackgroundKind::Slideshow;
     }
@@ -69,7 +96,10 @@ pub fn read_from_api(api: &dyn DesktopWallpaperApi, registry: &dyn RegRead) -> a
         monitors,
         position,
         position_assumed,
-        background: api.background().map(Rgb::from_colorref).unwrap_or(fallback.background),
+        background: api
+            .background()
+            .map(Rgb::from_colorref)
+            .unwrap_or(fallback.background),
         kind,
         slideshow,
         per_desktop: virtual_desktops(registry),
@@ -108,7 +138,9 @@ impl DesktopWallpaperApi for ComApi {
         Ok(unsafe { self.0.GetMonitorDevicePathCount()? })
     }
     fn monitor_path(&self, index: u32) -> anyhow::Result<String> {
-        Ok(take_string(unsafe { self.0.GetMonitorDevicePathAt(index)? }))
+        Ok(take_string(unsafe {
+            self.0.GetMonitorDevicePathAt(index)?
+        }))
     }
     fn monitor_rect(&self, path: &str) -> anyhow::Result<Rect> {
         let w = crate::wide::wide(path);
@@ -117,7 +149,9 @@ impl DesktopWallpaperApi for ComApi {
     }
     fn wallpaper(&self, path: &str) -> anyhow::Result<String> {
         let w = crate::wide::wide(path);
-        Ok(take_string(unsafe { self.0.GetWallpaper(PCWSTR(w.as_ptr()))? }))
+        Ok(take_string(unsafe {
+            self.0.GetWallpaper(PCWSTR(w.as_ptr()))?
+        }))
     }
     fn position(&self) -> anyhow::Result<i32> {
         Ok(unsafe { self.0.GetPosition()? }.0)
@@ -140,13 +174,20 @@ pub fn next_slideshow_picture() -> anyhow::Result<()> {
     use windows::Win32::UI::Shell::DSD_FORWARD;
     super::COM_ACTIVATION
         .call(super::SHELL_LIMIT, move || -> anyhow::Result<()> {
-            let obj: IDesktopWallpaper = unsafe { CoCreateInstance(&DesktopWallpaper, None, CLSCTX_ALL) }.context("CoCreateInstance(DesktopWallpaper)")?;
-            unsafe { obj.AdvanceSlideshow(windows::core::PCWSTR::null(), DSD_FORWARD) }.context("AdvanceSlideshow")?;
+            let obj: IDesktopWallpaper =
+                unsafe { CoCreateInstance(&DesktopWallpaper, None, CLSCTX_ALL) }
+                    .context("CoCreateInstance(DesktopWallpaper)")?;
+            unsafe { obj.AdvanceSlideshow(windows::core::PCWSTR::null(), DSD_FORWARD) }
+                .context("AdvanceSlideshow")?;
             Ok(())
         })
         .map_err(|e| match e {
-            super::GateError::Busy => anyhow::anyhow!("an earlier COM activation has not come back yet"),
-            super::GateError::TimedOut => anyhow::anyhow!("the shell thread did not answer in time"),
+            super::GateError::Busy => {
+                anyhow::anyhow!("an earlier COM activation has not come back yet")
+            }
+            super::GateError::TimedOut => {
+                anyhow::anyhow!("the shell thread did not answer in time")
+            }
         })?
 }
 
@@ -156,18 +197,27 @@ pub fn next_slideshow_picture() -> anyhow::Result<()> {
 pub fn read_com(registry: std::sync::Arc<dyn RegRead + Send + Sync>) -> anyhow::Result<Wallpaper> {
     super::COM_ACTIVATION
         .call(super::SHELL_LIMIT, move || -> anyhow::Result<Wallpaper> {
-            let obj: IDesktopWallpaper = unsafe { CoCreateInstance(&DesktopWallpaper, None, CLSCTX_ALL) }.context("CoCreateInstance(DesktopWallpaper)")?;
+            let obj: IDesktopWallpaper =
+                unsafe { CoCreateInstance(&DesktopWallpaper, None, CLSCTX_ALL) }
+                    .context("CoCreateInstance(DesktopWallpaper)")?;
             read_from_api(&ComApi(obj), registry.as_ref())
         })
         .map_err(|e| match e {
-            super::GateError::Busy => anyhow::anyhow!("an earlier COM activation has not come back yet"),
-            super::GateError::TimedOut => anyhow::anyhow!("the shell thread did not answer in time"),
+            super::GateError::Busy => {
+                anyhow::anyhow!("an earlier COM activation has not come back yet")
+            }
+            super::GateError::TimedOut => {
+                anyhow::anyhow!("the shell thread did not answer in time")
+            }
         })?
 }
 
 /// The wallpaper: COM when it answers, the registry otherwise. `monitors` are `(device key, rect)` of the connected monitors, used by the
 /// registry fallback (see [`super::monitors`]).
-pub fn current(registry: std::sync::Arc<dyn RegRead + Send + Sync>, monitors: &[(String, Rect)]) -> Wallpaper {
+pub fn current(
+    registry: std::sync::Arc<dyn RegRead + Send + Sync>,
+    monitors: &[(String, Rect)],
+) -> Wallpaper {
     match read_com(registry.clone()) {
         Ok(w) if !w.monitors.is_empty() => w,
         Ok(_) => read_registry(registry.as_ref(), monitors),
@@ -180,7 +230,11 @@ pub fn current(registry: std::sync::Arc<dyn RegRead + Send + Sync>, monitors: &[
 
 /// [`current`] for a chosen route (`rf_core::desktop::cover::bare::route_for`): with no shell desktop window the registry alone is read,
 /// without waiting for a COM activation that may not come back (see [`read_com`]).
-pub fn current_via(route: rf_core::desktop::cover::bare::Route, registry: std::sync::Arc<dyn RegRead + Send + Sync>, monitors: &[(String, Rect)]) -> Wallpaper {
+pub fn current_via(
+    route: rf_core::desktop::cover::bare::Route,
+    registry: std::sync::Arc<dyn RegRead + Send + Sync>,
+    monitors: &[(String, Rect)],
+) -> Wallpaper {
     use rf_core::desktop::cover::bare::Route;
     match route {
         Route::ComThenRegistry => current(registry, monitors),
@@ -194,8 +248,16 @@ pub struct DiskStamper;
 impl Stamper for DiskStamper {
     fn stamp(&self, path: &Path) -> Option<FileStamp> {
         let md = std::fs::metadata(path).ok()?;
-        let ms = md.modified().ok()?.duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0);
-        Some(FileStamp { modified_ms: ms, size: md.len() })
+        let ms = md
+            .modified()
+            .ok()?
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis() as i64)
+            .unwrap_or(0);
+        Some(FileStamp {
+            modified_ms: ms,
+            size: md.len(),
+        })
     }
 }
 
@@ -229,7 +291,13 @@ mod tests {
             Ok(self.pics.iter().find(|x| x.0 == p).unwrap().1)
         }
         fn wallpaper(&self, p: &str) -> anyhow::Result<String> {
-            self.pics.iter().find(|x| x.0 == p).unwrap().2.map(|s| s.to_string()).map_err(|_| anyhow::anyhow!("E_FAIL"))
+            self.pics
+                .iter()
+                .find(|x| x.0 == p)
+                .unwrap()
+                .2
+                .map(|s| s.to_string())
+                .map_err(|_| anyhow::anyhow!("E_FAIL"))
         }
         fn position(&self) -> anyhow::Result<i32> {
             self.position.map_err(|_| anyhow::anyhow!("E_POINTER"))
@@ -243,13 +311,27 @@ mod tests {
     }
 
     fn reg() -> MemRegistry {
-        MemRegistry::new().cu_string(rf_core::desktop::wallpaper::KEY_DESKTOP, "WallpaperStyle", "6").cu_string(rf_core::desktop::wallpaper::KEY_DESKTOP, "TileWallpaper", "0")
+        MemRegistry::new()
+            .cu_string(
+                rf_core::desktop::wallpaper::KEY_DESKTOP,
+                "WallpaperStyle",
+                "6",
+            )
+            .cu_string(
+                rf_core::desktop::wallpaper::KEY_DESKTOP,
+                "TileWallpaper",
+                "0",
+            )
     }
 
     #[test]
     fn per_monitor_pictures_and_the_empty_string_of_s_false() {
         let api = Fake {
-            pics: vec![("\\\\?\\M1", Rect::new(0, 0, 1920, 1080), Ok(r"D:\a.png")), ("\\\\?\\M2", Rect::new(-1440, -560, 0, 2000), Ok("")), ("\\\\?\\M3", Rect::new(1920, 0, 3840, 1080), Err(()))],
+            pics: vec![
+                ("\\\\?\\M1", Rect::new(0, 0, 1920, 1080), Ok(r"D:\a.png")),
+                ("\\\\?\\M2", Rect::new(-1440, -560, 0, 2000), Ok("")),
+                ("\\\\?\\M3", Rect::new(1920, 0, 3840, 1080), Err(())),
+            ],
             position: Ok(4),
             color: Ok(0x0052_00C3),
             slideshow: Ok((1, 0, 0)),
@@ -257,11 +339,24 @@ mod tests {
         let w = read_from_api(&api, &reg()).unwrap();
         assert_eq!(w.source, Source::DesktopWallpaperCom);
         assert_eq!(w.monitors.len(), 3);
-        assert_eq!(w.monitors[0].picture.as_deref(), Some(Path::new(r"D:\a.png")));
-        assert_eq!(w.monitors[1].picture, None, "S_FALSE / empty string: no picture on this monitor");
-        assert_eq!(w.monitors[2].picture, None, "an error for one monitor does not fail the read");
+        assert_eq!(
+            w.monitors[0].picture.as_deref(),
+            Some(Path::new(r"D:\a.png"))
+        );
+        assert_eq!(
+            w.monitors[1].picture, None,
+            "S_FALSE / empty string: no picture on this monitor"
+        );
+        assert_eq!(
+            w.monitors[2].picture, None,
+            "an error for one monitor does not fail the read"
+        );
         assert_eq!(w.monitors[1].rect, Rect::new(-1440, -560, 0, 2000));
-        assert_eq!(w.position, Position::Fill, "the COM value wins over the registry's style 6 (fit)");
+        assert_eq!(
+            w.position,
+            Position::Fill,
+            "the COM value wins over the registry's style 6 (fit)"
+        );
         assert!(!w.position_assumed);
         assert_eq!(w.background, Rgb(195, 0, 82));
         assert_eq!(w.kind, BackgroundKind::Picture);
@@ -270,16 +365,42 @@ mod tests {
 
     #[test]
     fn failures_fall_back_to_the_registry_values() {
-        let api = Fake { pics: vec![("M", Rect::new(0, 0, 10, 10), Ok(r"D:\a.png"))], position: Err(()), color: Err(()), slideshow: Err(()) };
-        let w = read_from_api(&api, &reg().cu_string(rf_core::desktop::wallpaper::KEY_COLORS, "Background", "1 2 3")).unwrap();
-        assert_eq!(w.position, Position::Fit, "GetPosition failed: the registry's 6/0");
+        let api = Fake {
+            pics: vec![("M", Rect::new(0, 0, 10, 10), Ok(r"D:\a.png"))],
+            position: Err(()),
+            color: Err(()),
+            slideshow: Err(()),
+        };
+        let w = read_from_api(
+            &api,
+            &reg().cu_string(
+                rf_core::desktop::wallpaper::KEY_COLORS,
+                "Background",
+                "1 2 3",
+            ),
+        )
+        .unwrap();
+        assert_eq!(
+            w.position,
+            Position::Fit,
+            "GetPosition failed: the registry's 6/0"
+        );
         assert_eq!(w.background, Rgb(1, 2, 3));
         assert!(w.slideshow.is_none());
         // an unknown position number from COM is not trusted either
-        let api = Fake { pics: vec![("M", Rect::new(0, 0, 10, 10), Ok(""))], position: Ok(77), color: Ok(0), slideshow: Ok((3, 1, 60_000)) };
+        let api = Fake {
+            pics: vec![("M", Rect::new(0, 0, 10, 10), Ok(""))],
+            position: Ok(77),
+            color: Ok(0),
+            slideshow: Ok((3, 1, 60_000)),
+        };
         let w = read_from_api(&api, &reg()).unwrap();
         assert_eq!(w.position, Position::Fit);
-        assert_eq!(w.kind, BackgroundKind::Slideshow, "a running slideshow is reported as such");
+        assert_eq!(
+            w.kind,
+            BackgroundKind::Slideshow,
+            "a running slideshow is reported as such"
+        );
         assert!(w.slideshow.unwrap().shuffle);
     }
 
@@ -335,18 +456,37 @@ mod tests {
     #[test]
     fn span_inherits_shared_picture_for_monitors_with_empty_path() {
         let mut monitors = vec![
-            MonitorWallpaper { device: "A".into(), rect: Rect::new(0, 0, 1920, 1080), picture: Some(PathBuf::from(r"C:\span.jpg")) },
-            MonitorWallpaper { device: "B".into(), rect: Rect::new(1920, 0, 3000, 1600), picture: None },
+            MonitorWallpaper {
+                device: "A".into(),
+                rect: Rect::new(0, 0, 1920, 1080),
+                picture: Some(PathBuf::from(r"C:\span.jpg")),
+            },
+            MonitorWallpaper {
+                device: "B".into(),
+                rect: Rect::new(1920, 0, 3000, 1600),
+                picture: None,
+            },
         ];
         inherit_span_pictures(&mut monitors, Position::Span);
         assert_eq!(monitors[1].picture, Some(PathBuf::from(r"C:\span.jpg")));
 
         let mut fill = vec![
-            MonitorWallpaper { device: "A".into(), rect: Rect::new(0, 0, 1920, 1080), picture: Some(PathBuf::from(r"C:\a.jpg")) },
-            MonitorWallpaper { device: "B".into(), rect: Rect::new(1920, 0, 3000, 1600), picture: None },
+            MonitorWallpaper {
+                device: "A".into(),
+                rect: Rect::new(0, 0, 1920, 1080),
+                picture: Some(PathBuf::from(r"C:\a.jpg")),
+            },
+            MonitorWallpaper {
+                device: "B".into(),
+                rect: Rect::new(1920, 0, 3000, 1600),
+                picture: None,
+            },
         ];
         inherit_span_pictures(&mut fill, Position::Fill);
-        assert_eq!(fill[1].picture, None, "non-Span modes keep per-monitor emptiness");
+        assert_eq!(
+            fill[1].picture, None,
+            "non-Span modes keep per-monitor emptiness"
+        );
     }
 
     #[test]
@@ -386,7 +526,13 @@ mod tests {
         let w = read_from_api(&WithStaleMonitor, &reg()).unwrap();
         assert_eq!(w.source, Source::DesktopWallpaperCom);
         assert_eq!(w.monitors.len(), 2);
-        assert_eq!(w.monitors[0].picture.as_deref(), Some(Path::new(r"D:\one.jpg")));
-        assert_eq!(w.monitors[1].picture.as_deref(), Some(Path::new(r"D:\two.png")));
+        assert_eq!(
+            w.monitors[0].picture.as_deref(),
+            Some(Path::new(r"D:\one.jpg"))
+        );
+        assert_eq!(
+            w.monitors[1].picture.as_deref(),
+            Some(Path::new(r"D:\two.png"))
+        );
     }
 }

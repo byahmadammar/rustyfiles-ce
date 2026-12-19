@@ -29,7 +29,9 @@ pub struct Found {
 /// Is `p` a file a program can be started from? App execution aliases (`wt.exe`, `python.exe` stubs in `WindowsApps`) are
 /// reparse points that `std::fs::metadata` (and so `Path::exists`) refuses to follow, so the link itself is looked at.
 pub fn is_program_file(p: &Path) -> bool {
-    std::fs::symlink_metadata(p).map(|m| !m.is_dir()).unwrap_or(false)
+    std::fs::symlink_metadata(p)
+        .map(|m| !m.is_dir())
+        .unwrap_or(false)
 }
 
 /// The folders a bare program name is searched in, in order: System32, the Windows folder, `PATH`, the app execution aliases.
@@ -48,7 +50,9 @@ pub fn search_dirs() -> Vec<PathBuf> {
         for d in std::env::split_paths(&path) {
             // an entry may be quoted or hold a %VAR%
             let s = d.to_string_lossy().trim_matches('"').to_string();
-            add(PathBuf::from(addrcmd::expand_vars(&s, &|n| std::env::var(n).ok())));
+            add(PathBuf::from(addrcmd::expand_vars(&s, &|n| {
+                std::env::var(n).ok()
+            })));
         }
     }
     if let Some(local) = std::env::var_os("LOCALAPPDATA").map(PathBuf::from) {
@@ -58,13 +62,18 @@ pub fn search_dirs() -> Vec<PathBuf> {
 }
 
 fn same_path(a: &Path, b: &Path) -> bool {
-    a.to_string_lossy().trim_end_matches(['\\', '/']).eq_ignore_ascii_case(b.to_string_lossy().trim_end_matches(['\\', '/']))
+    a.to_string_lossy()
+        .trim_end_matches(['\\', '/'])
+        .eq_ignore_ascii_case(b.to_string_lossy().trim_end_matches(['\\', '/']))
 }
 
 /// The `App Paths` entry of `exe_name` (`wt.exe`): its default value, current user first. Read-only.
 fn app_paths_lookup(exe_name: &str) -> Option<PathBuf> {
     let key = format!(r"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\{exe_name}");
-    for root in [windows_registry::CURRENT_USER, windows_registry::LOCAL_MACHINE] {
+    for root in [
+        windows_registry::CURRENT_USER,
+        windows_registry::LOCAL_MACHINE,
+    ] {
         let Ok(k) = root.open(&key) else { continue };
         let Ok(v) = k.get_string("") else { continue };
         let v = addrcmd::expand_vars(v.trim().trim_matches('"'), &|n| std::env::var(n).ok());
@@ -78,7 +87,13 @@ fn app_paths_lookup(exe_name: &str) -> Option<PathBuf> {
 /// Looks for the program of the first reading of `readings` that names one. `work_dir` is the folder a relative program is
 /// taken from.
 pub fn find(readings: &[CommandLine], work_dir: &Path) -> Option<Found> {
-    find_with(readings, work_dir, &search_dirs(), &app_paths_lookup, &is_program_file)
+    find_with(
+        readings,
+        work_dir,
+        &search_dirs(),
+        &app_paths_lookup,
+        &is_program_file,
+    )
 }
 
 /// [`find`] with the world passed in (tests use folders they made themselves).
@@ -95,9 +110,16 @@ pub fn find_with(
             continue;
         }
         let hit = if addrcmd::has_dir_part(&program) {
-            let base = if addrcmd::is_absolute(&program) { PathBuf::from(&program) } else { work_dir.join(&program) };
+            let base = if addrcmd::is_absolute(&program) {
+                PathBuf::from(&program)
+            } else {
+                work_dir.join(&program)
+            };
             let base = base.to_string_lossy().into_owned();
-            addrcmd::candidate_names(&base).into_iter().map(PathBuf::from).find(|p| is_file(p))
+            addrcmd::candidate_names(&base)
+                .into_iter()
+                .map(PathBuf::from)
+                .find(|p| is_file(p))
         } else {
             let names = addrcmd::candidate_names(&program);
             dirs.iter()
@@ -106,7 +128,10 @@ pub fn find_with(
                 .or_else(|| app_paths(&addrcmd::app_paths_name(&program)).filter(|p| is_file(p)))
         };
         if let Some(exe) = hit {
-            return Some(Found { exe, args: r.args.clone() });
+            return Some(Found {
+                exe,
+                args: r.args.clone(),
+            });
         }
     }
     None
@@ -143,11 +168,17 @@ type ExecError = (u32, String);
 /// the dock, the desktop and the context menus all queue behind that thread. Call this from a worker thread, never from the UI
 /// thread (it waits up to [`START_WAIT`]).
 pub fn start(found: &Found, work_dir: &Path) -> Started {
-    let (exe, args, dir) = (found.exe.clone(), found.args.clone(), work_dir.to_path_buf());
+    let (exe, args, dir) = (
+        found.exe.clone(),
+        found.args.clone(),
+        work_dir.to_path_buf(),
+    );
     let (tx, rx) = std::sync::mpsc::sync_channel(1);
-    let spawned = std::thread::Builder::new().name("rf-runcmd".into()).spawn(move || {
-        let _ = tx.send(exec(&exe, &args, &dir));
-    });
+    let spawned = std::thread::Builder::new()
+        .name("rf-runcmd".into())
+        .spawn(move || {
+            let _ = tx.send(exec(&exe, &args, &dir));
+        });
     if let Err(e) = spawned {
         return Started::Failed(e.to_string());
     }
@@ -155,7 +186,10 @@ pub fn start(found: &Found, work_dir: &Path) -> Started {
 }
 
 /// Turns the answer of the starting thread (or its absence) into a [`Started`].
-pub fn wait_for_start(rx: &std::sync::mpsc::Receiver<Result<(), ExecError>>, limit: Duration) -> Started {
+pub fn wait_for_start(
+    rx: &std::sync::mpsc::Receiver<Result<(), ExecError>>,
+    limit: Duration,
+) -> Started {
     use std::sync::mpsc::RecvTimeoutError;
     match rx.recv_timeout(limit) {
         Ok(Ok(())) => Started::Yes,
@@ -165,12 +199,16 @@ pub fn wait_for_start(rx: &std::sync::mpsc::Receiver<Result<(), ExecError>>, lim
             log::warn!("address command: the shell had not answered after {limit:?}");
             Started::Pending
         }
-        Err(RecvTimeoutError::Disconnected) => Started::Failed("the thread that starts programs ended without an answer".into()),
+        Err(RecvTimeoutError::Disconnected) => {
+            Started::Failed("the thread that starts programs ended without an answer".into())
+        }
     }
 }
 
 fn exec(exe: &Path, args: &str, dir: &Path) -> Result<(), ExecError> {
-    use windows::Win32::UI::Shell::{SEE_MASK_FLAG_NO_UI, SEE_MASK_NOASYNC, SHELLEXECUTEINFOW, ShellExecuteExW};
+    use windows::Win32::UI::Shell::{
+        SEE_MASK_FLAG_NO_UI, SEE_MASK_NOASYNC, SHELLEXECUTEINFOW, ShellExecuteExW,
+    };
     use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
     use windows::core::PCWSTR;
 
@@ -184,7 +222,11 @@ fn exec(exe: &Path, args: &str, dir: &Path) -> Result<(), ExecError> {
         // no verb: the default one, "open", exactly as a double click; the error boxes are ours to show
         fMask: mon_mask | SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI,
         lpFile: PCWSTR(file.as_ptr()),
-        lpParameters: if args.is_empty() { PCWSTR::null() } else { PCWSTR(params.as_ptr()) },
+        lpParameters: if args.is_empty() {
+            PCWSTR::null()
+        } else {
+            PCWSTR(params.as_ptr())
+        },
         lpDirectory: PCWSTR(cwd.as_ptr()),
         nShow: SW_SHOWNORMAL.0,
         Anonymous: monitor,
@@ -199,7 +241,10 @@ mod tests {
     use super::*;
 
     fn cl(p: &str, a: &str) -> CommandLine {
-        CommandLine { program: p.into(), args: a.into() }
+        CommandLine {
+            program: p.into(),
+            args: a.into(),
+        }
     }
 
     /// A folder of this test's own, removed at the end. Nothing in it is ever run.
@@ -229,22 +274,52 @@ mod tests {
         let t = Temp::new("bare");
         let (a, b) = (t.0.join("a"), t.0.join("b"));
         let in_b = t.file(r"b\tool.exe");
-        let found = find_with(&[cl("tool", "/x y")], &t.0, &[a.clone(), b.clone()], &|_| None, &is_program_file);
-        assert_eq!(found, Some(Found { exe: in_b.clone(), args: "/x y".into() }));
+        let found = find_with(
+            &[cl("tool", "/x y")],
+            &t.0,
+            &[a.clone(), b.clone()],
+            &|_| None,
+            &is_program_file,
+        );
+        assert_eq!(
+            found,
+            Some(Found {
+                exe: in_b.clone(),
+                args: "/x y".into()
+            })
+        );
         // the first folder that has it wins
         let in_a = t.file(r"a\tool.cmd");
-        let found = find_with(&[cl("tool", "")], &t.0, &[a, b], &|_| None, &is_program_file);
+        let found = find_with(
+            &[cl("tool", "")],
+            &t.0,
+            &[a, b],
+            &|_| None,
+            &is_program_file,
+        );
         assert_eq!(found.map(|f| f.exe), Some(in_a));
         // a folder named like the program is not a program
         std::fs::create_dir_all(t.0.join(r"c\dir.exe")).unwrap();
-        assert_eq!(find_with(&[cl("dir", "")], &t.0, &[t.0.join("c")], &|_| None, &is_program_file), None);
+        assert_eq!(
+            find_with(
+                &[cl("dir", "")],
+                &t.0,
+                &[t.0.join("c")],
+                &|_| None,
+                &is_program_file
+            ),
+            None
+        );
     }
 
     #[test]
     fn the_open_folder_is_not_searched_for_a_bare_name() {
         let t = Temp::new("planted");
         t.file("cmd.exe");
-        assert_eq!(find_with(&[cl("cmd", "")], &t.0, &[], &|_| None, &is_program_file), None);
+        assert_eq!(
+            find_with(&[cl("cmd", "")], &t.0, &[], &|_| None, &is_program_file),
+            None
+        );
     }
 
     #[test]
@@ -252,17 +327,64 @@ mod tests {
         let t = Temp::new("dirpart");
         let exe = t.file(r"My Tools\a b.exe");
         let abs = exe.to_string_lossy().into_owned();
-        assert_eq!(find_with(&[cl(&abs, "-q")], Path::new("Z:\\nowhere"), &[], &|_| None, &is_program_file), Some(Found { exe: exe.clone(), args: "-q".into() }));
+        assert_eq!(
+            find_with(
+                &[cl(&abs, "-q")],
+                Path::new("Z:\\nowhere"),
+                &[],
+                &|_| None,
+                &is_program_file
+            ),
+            Some(Found {
+                exe: exe.clone(),
+                args: "-q".into()
+            })
+        );
         // without the extension
         let no_ext = abs.trim_end_matches(".exe").to_string();
-        assert_eq!(find_with(&[cl(&no_ext, "")], Path::new("Z:\\nowhere"), &[], &|_| None, &is_program_file).map(|f| f.exe), Some(exe.clone()));
+        assert_eq!(
+            find_with(
+                &[cl(&no_ext, "")],
+                Path::new("Z:\\nowhere"),
+                &[],
+                &|_| None,
+                &is_program_file
+            )
+            .map(|f| f.exe),
+            Some(exe.clone())
+        );
         // relative: from the folder that is open
-        assert_eq!(find_with(&[cl(r"My Tools\a b", "")], &t.0, &[], &|_| None, &is_program_file).map(|f| f.exe), Some(exe.clone()));
-        assert_eq!(find_with(&[cl(r"My Tools\a b", "")], &t.0.join("My Tools"), &[], &|_| None, &is_program_file), None);
+        assert_eq!(
+            find_with(
+                &[cl(r"My Tools\a b", "")],
+                &t.0,
+                &[],
+                &|_| None,
+                &is_program_file
+            )
+            .map(|f| f.exe),
+            Some(exe.clone())
+        );
+        assert_eq!(
+            find_with(
+                &[cl(r"My Tools\a b", "")],
+                &t.0.join("My Tools"),
+                &[],
+                &|_| None,
+                &is_program_file
+            ),
+            None
+        );
         // an unquoted full path with spaces: the later reading is the one that exists
         let readings = rf_core::addrcmd::split_command(&format!("{abs} status"));
         assert!(readings.len() >= 2);
-        assert_eq!(find_with(&readings, &t.0, &[], &|_| None, &is_program_file), Some(Found { exe, args: "status".into() }));
+        assert_eq!(
+            find_with(&readings, &t.0, &[], &|_| None, &is_program_file),
+            Some(Found {
+                exe,
+                args: "status".into()
+            })
+        );
     }
 
     #[test]
@@ -271,13 +393,38 @@ mod tests {
         let reg = t.file(r"Reg\prog.exe");
         let on_path = t.file(r"Path\prog.exe");
         let ask = |n: &str| (n == "prog.exe").then(|| reg.clone());
-        assert_eq!(find_with(&[cl("prog", "")], &t.0, &[t.0.join("Path")], &ask, &is_program_file).map(|f| f.exe), Some(on_path));
-        assert_eq!(find_with(&[cl("prog", "")], &t.0, &[], &ask, &is_program_file).map(|f| f.exe), Some(reg));
+        assert_eq!(
+            find_with(
+                &[cl("prog", "")],
+                &t.0,
+                &[t.0.join("Path")],
+                &ask,
+                &is_program_file
+            )
+            .map(|f| f.exe),
+            Some(on_path)
+        );
+        assert_eq!(
+            find_with(&[cl("prog", "")], &t.0, &[], &ask, &is_program_file).map(|f| f.exe),
+            Some(reg)
+        );
         // an entry that points at nothing is no program
         let gone = |_: &str| Some(t.0.join("gone.exe"));
-        assert_eq!(find_with(&[cl("prog", "")], &t.0, &[], &gone, &is_program_file), None);
+        assert_eq!(
+            find_with(&[cl("prog", "")], &t.0, &[], &gone, &is_program_file),
+            None
+        );
         // not found at all
-        assert_eq!(find_with(&[cl("nothing-like-this", "")], &t.0, &[], &|_| None, &is_program_file), None);
+        assert_eq!(
+            find_with(
+                &[cl("nothing-like-this", "")],
+                &t.0,
+                &[],
+                &|_| None,
+                &is_program_file
+            ),
+            None
+        );
     }
 
     #[test]
@@ -286,7 +433,13 @@ mod tests {
         let exe = t.file("x.exe");
         // SAFETY of the test: the variable is this test's own and only this test reads it
         unsafe { std::env::set_var("RF_RUNCMD_TEST_DIR", &t.0) };
-        let found = find_with(&[cl(r"%RF_RUNCMD_TEST_DIR%\x", "")], Path::new("Z:\\"), &[], &|_| None, &is_program_file);
+        let found = find_with(
+            &[cl(r"%RF_RUNCMD_TEST_DIR%\x", "")],
+            Path::new("Z:\\"),
+            &[],
+            &|_| None,
+            &is_program_file,
+        );
         assert_eq!(found.map(|f| f.exe), Some(exe));
     }
 
@@ -299,12 +452,20 @@ mod tests {
         assert_eq!(wait_for_start(&rx, short), Started::Yes);
         // the user said no at the consent prompt of a program that elevates itself: not an error
         let (tx, rx) = sync_channel(1);
-        tx.send(Err((0x8007_04C7, "The operation was canceled by the user.".to_string()))).unwrap();
+        tx.send(Err((
+            0x8007_04C7,
+            "The operation was canceled by the user.".to_string(),
+        )))
+        .unwrap();
         assert_eq!(wait_for_start(&rx, short), Started::Declined);
         // any other refusal is shown
         let (tx, rx) = sync_channel(1);
-        tx.send(Err((0x8007_0005, "Access is denied.".to_string()))).unwrap();
-        assert_eq!(wait_for_start(&rx, short), Started::Failed("Access is denied.".into()));
+        tx.send(Err((0x8007_0005, "Access is denied.".to_string())))
+            .unwrap();
+        assert_eq!(
+            wait_for_start(&rx, short),
+            Started::Failed("Access is denied.".into())
+        );
         // no answer in time is not a success
         let (tx, rx) = sync_channel::<Result<(), ExecError>>(1);
         assert_eq!(wait_for_start(&rx, short), Started::Pending);
@@ -317,11 +478,33 @@ mod tests {
     /// (a folder of the search path or an App Paths entry). Files are looked for, never started.
     #[test]
     fn probe_well_known_programs() {
-        for name in ["cmd", "powershell", "pwsh", "wt", "notepad", "calc", "code", "no-such-program-rustyfiles-test"] {
+        for name in [
+            "cmd",
+            "powershell",
+            "pwsh",
+            "wt",
+            "notepad",
+            "calc",
+            "code",
+            "no-such-program-rustyfiles-test",
+        ] {
             let r = [cl(name, "")];
-            let via_dirs = find_with(&r, Path::new("C:\\"), &search_dirs(), &|_| None, &is_program_file).is_some();
+            let via_dirs = find_with(
+                &r,
+                Path::new("C:\\"),
+                &search_dirs(),
+                &|_| None,
+                &is_program_file,
+            )
+            .is_some();
             let via_any = find(&r, Path::new("C:\\")).is_some();
-            let way = if via_dirs { "search path" } else if via_any { "App Paths" } else { "not found" };
+            let way = if via_dirs {
+                "search path"
+            } else if via_any {
+                "App Paths"
+            } else {
+                "not found"
+            };
             println!("probe: {name:<34} {way}");
         }
         assert!(find(&[cl("powershell", "")], Path::new("C:\\")).is_some());
@@ -331,8 +514,22 @@ mod tests {
     #[test]
     fn cmd_is_found_in_the_system_folder() {
         let found = find(&[cl("cmd", "/k dir")], Path::new("C:\\")).expect("cmd should be found");
-        assert!(found.exe.to_string_lossy().to_lowercase().ends_with(r"\system32\cmd.exe"), "{:?}", found.exe);
+        assert!(
+            found
+                .exe
+                .to_string_lossy()
+                .to_lowercase()
+                .ends_with(r"\system32\cmd.exe"),
+            "{:?}",
+            found.exe
+        );
         assert_eq!(found.args, "/k dir");
-        assert!(find(&[cl("no-such-program-rustyfiles-test", "")], Path::new("C:\\")).is_none());
+        assert!(
+            find(
+                &[cl("no-such-program-rustyfiles-test", "")],
+                Path::new("C:\\")
+            )
+            .is_none()
+        );
     }
 }

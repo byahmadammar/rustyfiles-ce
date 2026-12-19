@@ -17,8 +17,9 @@ use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::Graphics::Dwm::{DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, MSG, NCCALCSIZE_PARAMS, PM_REMOVE, PeekMessageW, RegisterClassExW, WM_NCCALCSIZE, WNDCLASSEXW, WS_CAPTION, WS_CLIPCHILDREN,
-    WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOPMOST,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, MSG, NCCALCSIZE_PARAMS,
+    PM_REMOVE, PeekMessageW, RegisterClassExW, WM_NCCALCSIZE, WNDCLASSEXW, WS_CAPTION,
+    WS_CLIPCHILDREN, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOPMOST,
 };
 use windows::core::w;
 
@@ -45,30 +46,72 @@ fn main() {
             return;
         }
     };
-    let source = args.get(2).and_then(|s| isize::from_str_radix(s.trim_start_matches("0x"), 16).ok()).unwrap_or(0);
+    let source = args
+        .get(2)
+        .and_then(|s| isize::from_str_radix(s.trim_start_matches("0x"), 16).ok())
+        .unwrap_or(0);
     let num = |i: usize, d: i32| args.get(i).and_then(|s| s.parse().ok()).unwrap_or(d);
     let client = Rect::from_xywh(num(3, 100), num(4, 100), 204, 164);
     let ms = num(5, 2500).max(0) as u64;
     // SAFETY: a window of this thread, made, shown and destroyed here; its messages are served below
     unsafe {
         let hinst = GetModuleHandleW(None).expect("the module");
-        let wc = WNDCLASSEXW { cbSize: size_of::<WNDCLASSEXW>() as u32, lpfnWndProc: Some(proc), hInstance: hinst.into(), lpszClassName: w!("rustyfiles.PopupFrameProbe"), ..Default::default() };
+        let wc = WNDCLASSEXW {
+            cbSize: size_of::<WNDCLASSEXW>() as u32,
+            lpfnWndProc: Some(proc),
+            hInstance: hinst.into(),
+            lpszClassName: w!("rustyfiles.PopupFrameProbe"),
+            ..Default::default()
+        };
         RegisterClassExW(&wc);
-        let h = CreateWindowExW(WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOPMOST, wc.lpszClassName, w!(""), WS_CAPTION | WS_CLIPCHILDREN, client.left, client.top, 220, 172, None, None, Some(hinst.into()), None)
-            .expect("the window");
+        let h = CreateWindowExW(
+            WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOPMOST,
+            wc.lpszClassName,
+            w!(""),
+            WS_CAPTION | WS_CLIPCHILDREN,
+            client.left,
+            client.top,
+            220,
+            172,
+            None,
+            None,
+            Some(hinst.into()),
+            None,
+        )
+        .expect("the window");
         let key = h.0 as isize;
-        let made = if frameless { island::make_popup(key) } else { island::make_island(key) };
+        let made = if frameless {
+            island::make_popup(key)
+        } else {
+            island::make_island(key)
+        };
         made.expect("styled");
         rf_win::window::set_round_corners(key);
         panel::show_at(key, client);
         let origin = panel::client_origin_in_window(key);
         let mut set = ThumbSet::new(Dwm, key).with_origin(origin);
-        let pictures = set.show(&[(source, false, Rect::from_xywh(0, 0, client.width(), client.height()))]);
+        let pictures = set.show(&[(
+            source,
+            false,
+            Rect::from_xywh(0, 0, client.width(), client.height()),
+        )]);
         let mut f = RECT::default();
-        let _ = DwmGetWindowAttribute(h, DWMWA_EXTENDED_FRAME_BOUNDS, &mut f as *mut RECT as *mut _, size_of::<RECT>() as u32);
+        let _ = DwmGetWindowAttribute(
+            h,
+            DWMWA_EXTENDED_FRAME_BOUNDS,
+            &mut f as *mut RECT as *mut _,
+            size_of::<RECT>() as u32,
+        );
         println!("asked for the client area {client:?}");
-        println!("window {:?}, frame insets {:?}, client area starts at {origin:?} in the window", island::rect(key), panel::frame_insets(key));
-        println!("DWM's frame ({}, {})-({}, {}); the picture: {pictures:?}", f.left, f.top, f.right, f.bottom);
+        println!(
+            "window {:?}, frame insets {:?}, client area starts at {origin:?} in the window",
+            island::rect(key),
+            panel::frame_insets(key)
+        );
+        println!(
+            "DWM's frame ({}, {})-({}, {}); the picture: {pictures:?}",
+            f.left, f.top, f.right, f.bottom
+        );
         let until = Instant::now() + Duration::from_millis(ms);
         let mut msg = MSG::default();
         while Instant::now() < until {

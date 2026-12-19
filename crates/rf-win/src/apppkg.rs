@@ -42,12 +42,20 @@ pub struct AppInfo {
 /// The package icon, decoded and at most `max` pixels on a side.
 pub fn icon(bytes: &[u8], max: u32) -> Option<crate::thumbs::Bgra> {
     let img = image::load_from_memory(bytes).ok()?;
-    let img = if img.width() > max || img.height() > max { img.resize(max, max, image::imageops::FilterType::Triangle) } else { img };
+    let img = if img.width() > max || img.height() > max {
+        img.resize(max, max, image::imageops::FilterType::Triangle)
+    } else {
+        img
+    };
     let mut rgba = img.into_rgba8();
     for px in rgba.chunks_exact_mut(4) {
         px.swap(0, 2);
     }
-    Some(crate::thumbs::Bgra { width: rgba.width(), height: rgba.height(), data: rgba.into_raw() })
+    Some(crate::thumbs::Bgra {
+        width: rgba.width(),
+        height: rgba.height(),
+        data: rgba.into_raw(),
+    })
 }
 
 fn is_picture(v: &[u8]) -> bool {
@@ -99,7 +107,9 @@ fn member_up_to(zip: &mut Zip, name: &str, max: u64) -> Option<Vec<u8>> {
 }
 
 fn names(zip: &Zip) -> Vec<String> {
-    zip.file_names().filter_map(|n| n.ok().map(|n| n.into_owned())).collect()
+    zip.file_names()
+        .filter_map(|n| n.ok().map(|n| n.into_owned()))
+        .collect()
 }
 
 // ------------------------------------------------------------------ XML, the little needed
@@ -148,7 +158,9 @@ fn attrs(s: &str) -> Vec<(String, String)> {
             continue;
         }
         let v0 = i + 1;
-        let Some(len) = s[v0..].find(q as char) else { break };
+        let Some(len) = s[v0..].find(q as char) else {
+            break;
+        };
         let key = key.rsplit(':').next().unwrap_or(key).to_string();
         out.push((key, unescape(&s[v0..v0 + len])));
         i = v0 + len + 1;
@@ -157,7 +169,10 @@ fn attrs(s: &str) -> Vec<(String, String)> {
 }
 
 fn attr<'a>(a: &'a [(String, String)], key: &str) -> Option<&'a str> {
-    a.iter().find(|(k, _)| k == key).map(|(_, v)| v.as_str()).filter(|v| !v.is_empty())
+    a.iter()
+        .find(|(k, _)| k == key)
+        .map(|(_, v)| v.as_str())
+        .filter(|v| !v.is_empty())
 }
 
 /// The text of the first `<tag>…</tag>`.
@@ -198,7 +213,9 @@ fn unescape(s: &str) -> String {
             "gt" => Some('>'),
             "quot" => Some('"'),
             "apos" => Some('\''),
-            e if e.starts_with("#x") => u32::from_str_radix(&e[2..], 16).ok().and_then(char::from_u32),
+            e if e.starts_with("#x") => u32::from_str_radix(&e[2..], 16)
+                .ok()
+                .and_then(char::from_u32),
             e if e.starts_with('#') => e[1..].parse().ok().and_then(char::from_u32),
             _ => None,
         };
@@ -230,16 +247,21 @@ fn msix(zip: &mut Zip) -> Option<AppInfo> {
     let mut i = AppInfo {
         id: attr(&id, "Name").map(str::to_string),
         version: attr(&id, "Version").map(str::to_string),
-        arch: attr(&id, "ProcessorArchitecture").map(|a| vec![a.to_string()]).unwrap_or_default(),
+        arch: attr(&id, "ProcessorArchitecture")
+            .map(|a| vec![a.to_string()])
+            .unwrap_or_default(),
         name: plain(tag_text(&xml, "DisplayName")),
-        publisher: plain(tag_text(&xml, "PublisherDisplayName")).or_else(|| attr(&id, "Publisher").map(publisher_cn)),
+        publisher: plain(tag_text(&xml, "PublisherDisplayName"))
+            .or_else(|| attr(&id, "Publisher").map(publisher_cn)),
         description: plain(tag_text(&xml, "Description")),
         ..Default::default()
     };
     if let Some(dev) = tag_attrs(&xml, "TargetDeviceFamily") {
         i.min_os = attr(&dev, "MinVersion").map(|v| format!("Windows {v}"));
     }
-    i.permissions = xml.matches("<Capability ").count() + xml.matches("<rescap:Capability ").count() + xml.matches("<DeviceCapability ").count();
+    i.permissions = xml.matches("<Capability ").count()
+        + xml.matches("<rescap:Capability ").count()
+        + xml.matches("<DeviceCapability ").count();
     // the logo: "Assets\StoreLogo.png" is stored with a scale in its name (StoreLogo.scale-200.png)
     if let Some(logo) = tag_text(&xml, "Logo") {
         let logo = logo.replace('\\', "/");
@@ -247,7 +269,14 @@ fn msix(zip: &mut Zip) -> Option<AppInfo> {
         let all = names(zip);
         let best = all
             .iter()
-            .filter(|n| n.eq_ignore_ascii_case(&logo) || (n.to_lowercase().starts_with(&format!("{}.", stem.to_lowercase())) && n.to_lowercase().ends_with(&format!(".{}", ext.to_lowercase()))))
+            .filter(|n| {
+                n.eq_ignore_ascii_case(&logo)
+                    || (n
+                        .to_lowercase()
+                        .starts_with(&format!("{}.", stem.to_lowercase()))
+                        && n.to_lowercase()
+                            .ends_with(&format!(".{}", ext.to_lowercase())))
+            })
             .max_by_key(|n| scale_of(n))
             .cloned();
         if let Some(b) = best {
@@ -260,12 +289,33 @@ fn msix(zip: &mut Zip) -> Option<AppInfo> {
 /// "scale-200" → 200 (a larger, sharper logo first; the plain name counts as 100).
 fn scale_of(name: &str) -> u32 {
     let l = name.to_lowercase();
-    l.find("scale-").and_then(|i| l[i + 6..].split(|c: char| !c.is_ascii_digit()).next()?.parse().ok()).or_else(|| l.find("targetsize-").and_then(|i| l[i + 11..].split(|c: char| !c.is_ascii_digit()).next()?.parse().ok())).unwrap_or(100)
+    l.find("scale-")
+        .and_then(|i| {
+            l[i + 6..]
+                .split(|c: char| !c.is_ascii_digit())
+                .next()?
+                .parse()
+                .ok()
+        })
+        .or_else(|| {
+            l.find("targetsize-").and_then(|i| {
+                l[i + 11..]
+                    .split(|c: char| !c.is_ascii_digit())
+                    .next()?
+                    .parse()
+                    .ok()
+            })
+        })
+        .unwrap_or(100)
 }
 
 /// "CN=Microsoft Corporation, O=…" → "Microsoft Corporation".
 fn publisher_cn(p: &str) -> String {
-    p.split(',').find_map(|part| part.trim().strip_prefix("CN=")).unwrap_or(p).trim_matches('"').to_string()
+    p.split(',')
+        .find_map(|part| part.trim().strip_prefix("CN="))
+        .unwrap_or(p)
+        .trim_matches('"')
+        .to_string()
 }
 
 fn bundle(zip: &mut Zip) -> Option<AppInfo> {
@@ -298,14 +348,17 @@ fn bundle(zip: &mut Zip) -> Option<AppInfo> {
 // ------------------------------------------------------------------ NuGet
 
 fn nuget(zip: &mut Zip) -> Option<AppInfo> {
-    let spec = names(zip).into_iter().find(|n| !n.contains('/') && n.to_lowercase().ends_with(".nuspec"))?;
+    let spec = names(zip)
+        .into_iter()
+        .find(|n| !n.contains('/') && n.to_lowercase().ends_with(".nuspec"))?;
     let xml = String::from_utf8(member(zip, &spec)?).ok()?;
     Some(AppInfo {
         id: tag_text(&xml, "id"),
         version: tag_text(&xml, "version"),
         name: tag_text(&xml, "title"),
         publisher: tag_text(&xml, "authors"),
-        description: tag_text(&xml, "description").map(|d| d.split_whitespace().collect::<Vec<_>>().join(" ")),
+        description: tag_text(&xml, "description")
+            .map(|d| d.split_whitespace().collect::<Vec<_>>().join(" ")),
         ..Default::default()
     })
 }
@@ -337,10 +390,16 @@ fn apk(zip: &mut Zip) -> Option<AppInfo> {
         _ => {}
     })?;
     // the name and the icon are usually references into resources.arsc
-    let arsc = (label_ref.is_some() || icon_ref.is_some()).then(|| member_up_to(zip, "resources.arsc", 64 << 20)).flatten();
+    let arsc = (label_ref.is_some() || icon_ref.is_some())
+        .then(|| member_up_to(zip, "resources.arsc", 64 << 20))
+        .flatten();
     if let (Some(arsc), Some(id)) = (&arsc, label_ref) {
         if i.name.is_none() {
-            i.name = arsc_values(arsc, id).into_iter().filter_map(|v| Some((v.language, v.string?))).min_by_key(|(lang, _)| *lang != [0, 0]).map(|(_, s)| s);
+            i.name = arsc_values(arsc, id)
+                .into_iter()
+                .filter_map(|v| Some((v.language, v.string?)))
+                .min_by_key(|(lang, _)| *lang != [0, 0])
+                .map(|(_, s)| s);
         }
     }
     if let (Some(arsc), Some(id)) = (&arsc, icon_ref) {
@@ -361,10 +420,22 @@ fn apk(zip: &mut Zip) -> Option<AppInfo> {
     }
     // the launcher icon, by the usual names (its real name hides in resources.arsc): the
     // densest picture
-    let density = |n: &str| ["xxxhdpi", "xxhdpi", "xhdpi", "hdpi", "mdpi"].iter().position(|d| n.contains(d)).map_or(9, |p| p);
+    let density = |n: &str| {
+        ["xxxhdpi", "xxhdpi", "xhdpi", "hdpi", "mdpi"]
+            .iter()
+            .position(|d| n.contains(d))
+            .map_or(9, |p| p)
+    };
     let icon = all
         .iter()
-        .filter(|n| n.starts_with("res/") && n.ends_with(".png") && n.contains("ic_launcher") && !n.contains("foreground") && !n.contains("background") && !n.contains("monochrome"))
+        .filter(|n| {
+            n.starts_with("res/")
+                && n.ends_with(".png")
+                && n.contains("ic_launcher")
+                && !n.contains("foreground")
+                && !n.contains("background")
+                && !n.contains("monochrome")
+        })
         .min_by_key(|n| (density(n), n.contains("round")))
         .cloned();
     if i.icon_png.is_none() {
@@ -383,9 +454,18 @@ fn res_id(s: &str) -> Option<u32> {
 /// The icon resource `id`: the densest bitmap among its versions; an adaptive icon (XML) gives
 /// its foreground's.
 fn apk_icon(zip: &mut Zip, arsc: &[u8], id: u32, depth: u8) -> Option<Vec<u8>> {
-    let mut files: Vec<(u16, String)> = arsc_values(arsc, id).into_iter().filter_map(|v| Some((v.density, v.string?))).filter(|(_, f)| f.starts_with("res/")).collect();
+    let mut files: Vec<(u16, String)> = arsc_values(arsc, id)
+        .into_iter()
+        .filter_map(|v| Some((v.density, v.string?)))
+        .filter(|(_, f)| f.starts_with("res/"))
+        .collect();
     // densest first ("any density" 0xfffe / 0xffff is a vector or adaptive XML: last)
-    files.sort_by_key(|(d, f)| (f.ends_with(".xml"), std::cmp::Reverse(if *d >= 0xfffe { 0 } else { *d })));
+    files.sort_by_key(|(d, f)| {
+        (
+            f.ends_with(".xml"),
+            std::cmp::Reverse(if *d >= 0xfffe { 0 } else { *d }),
+        )
+    });
     for (_, f) in &files {
         if f.ends_with(".xml") {
             // a vector or an adaptive icon (its layers): drawn here
@@ -436,7 +516,11 @@ fn arsc_values_inner(b: &[u8], id: u32) -> Option<Vec<ResValue>> {
     if u16_at(0)? != 0x0002 {
         return None;
     }
-    let (want_pkg, want_type, want_entry) = ((id >> 24) as u32, ((id >> 16) & 0xff) as u8, (id & 0xffff) as usize);
+    let (want_pkg, want_type, want_entry) = (
+        (id >> 24) as u32,
+        ((id >> 16) & 0xff) as u8,
+        (id & 0xffff) as usize,
+    );
     let mut out = Vec::new();
     let mut strings: Vec<String> = Vec::new();
     let mut o = u16_at(2)? as usize;
@@ -465,12 +549,20 @@ fn arsc_values_inner(b: &[u8], id: u32) -> Option<Vec<ResValue>> {
                         let header = p + u16_at(p + 2)? as usize;
                         // where the entry is: sparse tables list (index, offset / 4) pairs
                         let off = if flags & 0x01 != 0 {
-                            (0..count).find_map(|k| (u16_at(header + k * 4)? as usize == want_entry).then(|| u16_at(header + k * 4 + 2).map(|v| v as usize * 4)).flatten())
+                            (0..count).find_map(|k| {
+                                (u16_at(header + k * 4)? as usize == want_entry)
+                                    .then(|| u16_at(header + k * 4 + 2).map(|v| v as usize * 4))
+                                    .flatten()
+                            })
                         } else if want_entry < count {
                             if flags & 0x02 != 0 {
-                                u16_at(header + want_entry * 2).filter(|&v| v != 0xffff).map(|v| v as usize * 4)
+                                u16_at(header + want_entry * 2)
+                                    .filter(|&v| v != 0xffff)
+                                    .map(|v| v as usize * 4)
                             } else {
-                                u32_at(header + want_entry * 4).filter(|&v| v != u32::MAX).map(|v| v as usize)
+                                u32_at(header + want_entry * 4)
+                                    .filter(|&v| v != u32::MAX)
+                                    .map(|v| v as usize)
                             }
                         } else {
                             None
@@ -485,8 +577,16 @@ fn arsc_values_inner(b: &[u8], id: u32) -> Option<Vec<ResValue>> {
                             } else {
                                 (0, 0) // a map (style, plural…): not a single value
                             };
-                            let string = (dtype == 0x03).then(|| strings.get(data as usize).cloned()).flatten();
-                            out.push(ResValue { density, language, string, dtype, data });
+                            let string = (dtype == 0x03)
+                                .then(|| strings.get(data as usize).cloned())
+                                .flatten();
+                            out.push(ResValue {
+                                density,
+                                language,
+                                string,
+                                dtype,
+                                data,
+                            });
                         }
                     }
                     p += psize;
@@ -524,7 +624,10 @@ fn android_version(api: u32) -> Option<&'static str> {
 /// Walks Android's binary XML: calls `on_tag(name, attributes)` for each start tag. Attribute
 /// values are strings as written, numbers in decimal, references as "@0x7f…", colours as
 /// "#aarrggbb", dimensions as "12dp", fractions as "16%".
-fn axml(b: &[u8], on_tag: &mut dyn FnMut(&str, &std::collections::HashMap<String, String>)) -> Option<()> {
+fn axml(
+    b: &[u8],
+    on_tag: &mut dyn FnMut(&str, &std::collections::HashMap<String, String>),
+) -> Option<()> {
     axml_events(b, &mut |ev| {
         if let Some((tag, a)) = ev {
             on_tag(tag, a);
@@ -534,12 +637,20 @@ fn axml(b: &[u8], on_tag: &mut dyn FnMut(&str, &std::collections::HashMap<String
 
 /// A compiled dimension or fraction's number.
 fn complex(data: u32) -> f32 {
-    const MULT: [f32; 4] = [1.0 / 256.0, 1.0 / 32768.0, 1.0 / 8388608.0, 1.0 / 2147483648.0];
+    const MULT: [f32; 4] = [
+        1.0 / 256.0,
+        1.0 / 32768.0,
+        1.0 / 8388608.0,
+        1.0 / 2147483648.0,
+    ];
     ((data & 0xffff_ff00) as i32) as f32 * MULT[((data >> 4) & 3) as usize]
 }
 
 /// [`axml`] with the end tags too (`None`), for nested drawables.
-fn axml_events(b: &[u8], on: &mut dyn FnMut(Option<(&str, &std::collections::HashMap<String, String>)>)) -> Option<()> {
+fn axml_events(
+    b: &[u8],
+    on: &mut dyn FnMut(Option<(&str, &std::collections::HashMap<String, String>)>),
+) -> Option<()> {
     let u16_at = |o: usize| Some(u16::from_le_bytes(b.get(o..o + 2)?.try_into().ok()?));
     let u32_at = |o: usize| Some(u32::from_le_bytes(b.get(o..o + 4)?.try_into().ok()?));
     if u16_at(0)? != 0x0003 {
@@ -564,7 +675,12 @@ fn axml_events(b: &[u8], on: &mut dyn FnMut(Option<(&str, &std::collections::Has
                 let mut attrs = std::collections::HashMap::new();
                 for k in 0..count {
                     let a = o + 16 + attr_start + k * attr_size.max(20);
-                    let (an, raw, dtype, data) = (u32_at(a + 4)? as usize, u32_at(a + 8)?, *b.get(a + 15)?, u32_at(a + 16)?);
+                    let (an, raw, dtype, data) = (
+                        u32_at(a + 4)? as usize,
+                        u32_at(a + 8)?,
+                        *b.get(a + 15)?,
+                        u32_at(a + 16)?,
+                    );
                     let Some(key) = strings.get(an) else { continue };
                     let value = match dtype {
                         0x03 => strings.get(data as usize).cloned().unwrap_or_default(),
@@ -574,14 +690,23 @@ fn axml_events(b: &[u8], on: &mut dyn FnMut(Option<(&str, &std::collections::Has
                         0x12 => (data != 0).to_string(),
                         0x04 => f32::from_bits(data).to_string(),
                         0x05 => {
-                            let unit = ["px", "dp", "sp", "pt", "in", "mm"].get((data & 0xf) as usize).copied().unwrap_or("");
+                            let unit = ["px", "dp", "sp", "pt", "in", "mm"]
+                                .get((data & 0xf) as usize)
+                                .copied()
+                                .unwrap_or("");
                             format!("{}{unit}", complex(data))
                         }
-                        0x06 => format!("{}%{}", complex(data) * 100.0, if data & 0xf == 1 { "p" } else { "" }),
+                        0x06 => format!(
+                            "{}%{}",
+                            complex(data) * 100.0,
+                            if data & 0xf == 1 { "p" } else { "" }
+                        ),
                         0x1c | 0x1e => format!("#{data:08x}"),
                         0x1d | 0x1f => format!("#{:08x}", data | 0xff00_0000),
                         0x02 => format!("?0x{data:08x}"),
-                        _ if raw != u32::MAX => strings.get(raw as usize).cloned().unwrap_or_default(),
+                        _ if raw != u32::MAX => {
+                            strings.get(raw as usize).cloned().unwrap_or_default()
+                        }
                         _ => data.to_string(),
                     };
                     attrs.insert(key.clone(), value);
@@ -648,11 +773,19 @@ fn ipa(zip: &mut Zip) -> Option<AppInfo> {
     // Payload/Name.app/Info.plist (not the plists of frameworks and extensions deeper down)
     let plist_name = names(zip).into_iter().find(|n| {
         let parts: Vec<&str> = n.split('/').collect();
-        parts.len() == 3 && parts[0] == "Payload" && parts[1].ends_with(".app") && parts[2] == "Info.plist"
+        parts.len() == 3
+            && parts[0] == "Payload"
+            && parts[1].ends_with(".app")
+            && parts[2] == "Info.plist"
     })?;
     let data = member(zip, &plist_name)?;
     let d = plist_strings(&data)?;
-    let get = |k: &str| d.iter().find(|(key, _)| key == k).map(|(_, v)| v.clone()).filter(|v| !v.is_empty());
+    let get = |k: &str| {
+        d.iter()
+            .find(|(key, _)| key == k)
+            .map(|(_, v)| v.clone())
+            .filter(|v| !v.is_empty())
+    };
     let version = match (get("CFBundleShortVersionString"), get("CFBundleVersion")) {
         (Some(a), Some(b)) if a != b => Some(format!("{a} ({b})")),
         (a, b) => a.or(b),
@@ -712,7 +845,9 @@ fn bplist(b: &[u8]) -> Option<Vec<(String, String)>> {
     if off_size == 0 || ref_size == 0 || count > 1 << 20 {
         return None;
     }
-    let offset = |obj: usize| -> Option<usize> { Some(be(b.get(table + obj * off_size..table + (obj + 1) * off_size)?) as usize) };
+    let offset = |obj: usize| -> Option<usize> {
+        Some(be(b.get(table + obj * off_size..table + (obj + 1) * off_size)?) as usize)
+    };
     // an object's (type, length, where its data starts)
     let head = |o: usize| -> Option<(u8, usize, usize)> {
         let m = *b.get(o)?;
@@ -730,7 +865,13 @@ fn bplist(b: &[u8]) -> Option<Vec<(String, String)>> {
         match ty {
             0x5 => Some(String::from_utf8_lossy(b.get(at..at + len)?).into_owned()),
             0x6 => {
-                let units: Vec<u16> = (0..len).map(|k| Some(u16::from_be_bytes(b.get(at + k * 2..at + k * 2 + 2)?.try_into().ok()?))).collect::<Option<_>>()?;
+                let units: Vec<u16> = (0..len)
+                    .map(|k| {
+                        Some(u16::from_be_bytes(
+                            b.get(at + k * 2..at + k * 2 + 2)?.try_into().ok()?,
+                        ))
+                    })
+                    .collect::<Option<_>>()?;
                 Some(String::from_utf16_lossy(&units))
             }
             0x1 => {
@@ -744,10 +885,14 @@ fn bplist(b: &[u8]) -> Option<Vec<(String, String)>> {
     if ty != 0xd {
         return None;
     }
-    let r = |k: usize| -> Option<usize> { Some(be(b.get(at + k * ref_size..at + (k + 1) * ref_size)?) as usize) };
+    let r = |k: usize| -> Option<usize> {
+        Some(be(b.get(at + k * ref_size..at + (k + 1) * ref_size)?) as usize)
+    };
     let mut out = Vec::new();
     for k in 0..n.min(4096) {
-        let (Some(kr), Some(vr)) = (r(k), r(n + k)) else { break };
+        let (Some(kr), Some(vr)) = (r(k), r(n + k)) else {
+            break;
+        };
         if let (Some(key), Some(v)) = (string(kr), string(vr)) {
             out.push((key, v));
         }
@@ -847,7 +992,8 @@ mod tests {
     pub(super) fn zip_of(path: &Path, members: &[(&str, &[u8])]) {
         let mut z = zip::ZipWriter::new(File::create(path).unwrap());
         for (name, data) in members {
-            z.start_file(*name, zip::write::SimpleFileOptions::default()).unwrap();
+            z.start_file(*name, zip::write::SimpleFileOptions::default())
+                .unwrap();
             z.write_all(data).unwrap();
         }
         z.finish().unwrap();
@@ -865,7 +1011,14 @@ mod tests {
   <Dependencies><TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.17763.0" MaxVersionTested="10.0.22621.0" /></Dependencies>
   <Capabilities><rescap:Capability Name="runFullTrust" /><Capability Name="internetClient" /></Capabilities>
 </Package>"#;
-        zip_of(&p, &[("AppxManifest.xml", manifest), ("Assets/StoreLogo.scale-100.png", b"\x89PNG small"), ("Assets/StoreLogo.scale-200.png", b"\x89PNG big")]);
+        zip_of(
+            &p,
+            &[
+                ("AppxManifest.xml", manifest),
+                ("Assets/StoreLogo.scale-100.png", b"\x89PNG small"),
+                ("Assets/StoreLogo.scale-200.png", b"\x89PNG big"),
+            ],
+        );
         let (k, i) = info(&p).unwrap();
         assert_eq!(k, Kind::Msix);
         assert_eq!(i.name.as_deref(), Some("Hesap Makinesi"));
@@ -876,7 +1029,10 @@ mod tests {
         assert_eq!(i.min_os.as_deref(), Some("Windows 10.0.17763.0"));
         assert_eq!(i.permissions, 2);
         assert_eq!(i.icon_png.as_deref(), Some(&b"\x89PNG big"[..]));
-        assert_eq!(publisher_cn("CN=Contoso & Ortaklar, O=Contoso"), "Contoso & Ortaklar");
+        assert_eq!(
+            publisher_cn("CN=Contoso & Ortaklar, O=Contoso"),
+            "Contoso & Ortaklar"
+        );
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -920,30 +1076,49 @@ mod tests {
         b.extend(0u64.to_be_bytes());
         b.extend((table as u64).to_be_bytes());
         let d = plist_strings(&b).unwrap();
-        assert_eq!(d, [("CFBundleName".into(), "Örnek".into()), ("CFBundleVersion".into(), "42".into())]);
+        assert_eq!(
+            d,
+            [
+                ("CFBundleName".into(), "Örnek".into()),
+                ("CFBundleVersion".into(), "42".into())
+            ]
+        );
     }
 
     /// Prints what real packages say: `RF_PACKAGES="a.apk;b.msix" cargo test -p rf-win --lib real_packages -- --ignored --nocapture`.
     #[test]
     #[ignore]
     fn real_packages() {
-        for p in std::env::var("RF_PACKAGES").unwrap_or_default().split(';').filter(|p| !p.is_empty()) {
+        for p in std::env::var("RF_PACKAGES")
+            .unwrap_or_default()
+            .split(';')
+            .filter(|p| !p.is_empty())
+        {
             let r = info(Path::new(p)).map(|(k, mut i)| {
                 // RF_ICON_OUT=folder: the icons are saved there to look at
                 if let (Ok(dir), Some(png)) = (std::env::var("RF_ICON_OUT"), &i.icon_png) {
-                    let name = Path::new(p).file_stem().unwrap().to_string_lossy().into_owned();
+                    let name = Path::new(p)
+                        .file_stem()
+                        .unwrap()
+                        .to_string_lossy()
+                        .into_owned();
                     std::fs::write(Path::new(&dir).join(format!("{name}.png")), png).unwrap();
                 }
                 let icon = i.icon_png.take().map(|v| v.len());
                 (k, i, icon)
             });
-            println!("{p}
-  {r:?}");
+            println!(
+                "{p}
+  {r:?}"
+            );
         }
     }
 
     #[test]
     fn unescapes_entities() {
-        assert_eq!(unescape("A &amp; B &lt;x&gt; &#252;&#x131; &bogus; &"), "A & B <x> üı &bogus; &");
+        assert_eq!(
+            unescape("A &amp; B &lt;x&gt; &#252;&#x131; &bogus; &"),
+            "A & B <x> üı &bogus; &"
+        );
     }
 }

@@ -5,7 +5,10 @@
 //! quiet, the notifications still collect in the list. The change applies at once and Settings shows the same state.
 //! (Writing `NOC_GLOBAL_SETTING_TOASTS_ENABLED` in the registry does not work: banners keep showing.)
 
-use windows::Win32::System::Com::{CLSCTX_LOCAL_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize};
+use windows::Win32::System::Com::{
+    CLSCTX_LOCAL_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree,
+    CoUninitialize,
+};
 use windows::core::{GUID, HRESULT, IUnknown, IUnknown_Vtbl, PCWSTR, PWSTR, w};
 
 const CLSID_QUIET_HOURS: GUID = GUID::from_u128(0xf53321fa_34f8_4b7f_b9a3_361877cb94cf);
@@ -20,11 +23,18 @@ unsafe trait IQuietHoursSettings: IUnknown {
 }
 
 /// Runs `f` with the settings object, with COM ready on this thread.
-fn with_settings<T>(f: impl FnOnce(&IQuietHoursSettings) -> windows::core::Result<T>) -> windows::core::Result<T> {
+fn with_settings<T>(
+    f: impl FnOnce(&IQuietHoursSettings) -> windows::core::Result<T>,
+) -> windows::core::Result<T> {
     unsafe {
         // a thread that already has another apartment answers with an error: COM is ready there all the same
         let init = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
-        let result = CoCreateInstance::<_, IQuietHoursSettings>(&CLSID_QUIET_HOURS, None, CLSCTX_LOCAL_SERVER).and_then(|s| f(&s));
+        let result = CoCreateInstance::<_, IQuietHoursSettings>(
+            &CLSID_QUIET_HOURS,
+            None,
+            CLSCTX_LOCAL_SERVER,
+        )
+        .and_then(|s| f(&s));
         if init.is_ok() {
             CoUninitialize();
         }

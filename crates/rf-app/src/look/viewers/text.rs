@@ -14,18 +14,116 @@ use gpui_kit::*;
 use parking_lot::RwLock;
 use rf_core::textload::TextFile;
 
-use crate::look::viewer::{Prepared, Probe, Viewer, looks_like_text};
-use crate::look::config::LookSettings;
 use super::text_select::{self, Pos, Selection};
+use crate::look::config::LookSettings;
+use crate::look::viewer::{Prepared, Probe, Viewer, looks_like_text};
 
 /// Bilinen metin uzantıları; bunların dışında içerik metne benziyorsa da açılır.
 pub const EXTENSIONS: &[&str] = &[
-    "txt", "md", "markdown", "log", "ini", "cfg", "conf", "toml", "yaml", "yml", "json", "jsonc", "json5", "xml", "csv", "tsv", "rs", "c",
-    "h", "cpp", "hpp", "cc", "cs", "java", "kt", "go", "py", "rb", "php", "js", "mjs", "cjs", "ts", "tsx", "jsx", "css", "scss", "less",
-    "html", "htm", "vue", "svelte", "sh", "bash", "zsh", "ps1", "psm1", "bat", "cmd", "sql", "lua", "pl", "r", "swift", "dart", "gradle",
-    "cmake", "make", "mk", "dockerfile", "gitignore", "gitattributes", "editorconfig", "env", "srt", "vtt", "ass", "nfo", "reg", "inf",
-    "properties", "lock", "diff", "patch", "tex", "rst", "adoc", "asm", "s", "hlsl", "glsl", "wgsl", "zig", "nim", "ex", "exs", "erl",
-    "hs", "ml", "fs", "clj", "scala", "groovy", "vb", "vbs", "tcl", "awk", "sed", "csproj", "sln", "props", "targets", "xaml", "plist",
+    "txt",
+    "md",
+    "markdown",
+    "log",
+    "ini",
+    "cfg",
+    "conf",
+    "toml",
+    "yaml",
+    "yml",
+    "json",
+    "jsonc",
+    "json5",
+    "xml",
+    "csv",
+    "tsv",
+    "rs",
+    "c",
+    "h",
+    "cpp",
+    "hpp",
+    "cc",
+    "cs",
+    "java",
+    "kt",
+    "go",
+    "py",
+    "rb",
+    "php",
+    "js",
+    "mjs",
+    "cjs",
+    "ts",
+    "tsx",
+    "jsx",
+    "css",
+    "scss",
+    "less",
+    "html",
+    "htm",
+    "vue",
+    "svelte",
+    "sh",
+    "bash",
+    "zsh",
+    "ps1",
+    "psm1",
+    "bat",
+    "cmd",
+    "sql",
+    "lua",
+    "pl",
+    "r",
+    "swift",
+    "dart",
+    "gradle",
+    "cmake",
+    "make",
+    "mk",
+    "dockerfile",
+    "gitignore",
+    "gitattributes",
+    "editorconfig",
+    "env",
+    "srt",
+    "vtt",
+    "ass",
+    "nfo",
+    "reg",
+    "inf",
+    "properties",
+    "lock",
+    "diff",
+    "patch",
+    "tex",
+    "rst",
+    "adoc",
+    "asm",
+    "s",
+    "hlsl",
+    "glsl",
+    "wgsl",
+    "zig",
+    "nim",
+    "ex",
+    "exs",
+    "erl",
+    "hs",
+    "ml",
+    "fs",
+    "clj",
+    "scala",
+    "groovy",
+    "vb",
+    "vbs",
+    "tcl",
+    "awk",
+    "sed",
+    "csproj",
+    "sln",
+    "props",
+    "targets",
+    "xaml",
+    "plist",
 ];
 
 /// Metin sezgisi yalnız bu boyuta kadar denenir (büyük ikili dosyalar metin sanılmasın).
@@ -70,7 +168,10 @@ impl Viewer for TextViewer {
         Prepared::new((900.0, 700.0), name)
     }
     fn render(&mut self, _window: &mut Window, _cx: &mut App) -> AnyElement {
-        self.view.as_ref().map_or_else(|| div().into_any_element(), |v| v.clone().into_any_element())
+        self.view.as_ref().map_or_else(
+            || div().into_any_element(),
+            |v| v.clone().into_any_element(),
+        )
     }
     fn on_key(&mut self, key: &str, mods: &Modifiers, _window: &mut Window, cx: &mut App) -> bool {
         // Ctrl+A selects the whole file, Ctrl+C copies what is selected
@@ -126,20 +227,26 @@ pub struct TextView {
 }
 
 fn syntax_highlight(path: &Path, text: &str, dark: bool) -> Option<Spans> {
+    use std::sync::OnceLock;
     use syntect::easy::HighlightLines;
     use syntect::highlighting::ThemeSet;
     use syntect::parsing::SyntaxSet;
-    use std::sync::OnceLock;
     static SS: OnceLock<SyntaxSet> = OnceLock::new();
     static TS: OnceLock<ThemeSet> = OnceLock::new();
     let ss = SS.get_or_init(SyntaxSet::load_defaults_newlines);
     let ts = TS.get_or_init(ThemeSet::load_defaults);
     let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
-    let syntax = ss.find_syntax_by_extension(ext).or_else(|| ss.find_syntax_by_first_line(text.lines().next().unwrap_or("")))?;
+    let syntax = ss
+        .find_syntax_by_extension(ext)
+        .or_else(|| ss.find_syntax_by_first_line(text.lines().next().unwrap_or("")))?;
     if syntax.name == "Plain Text" {
         return None;
     }
-    let theme = &ts.themes[if dark { "base16-ocean.dark" } else { "InspiredGitHub" }];
+    let theme = &ts.themes[if dark {
+        "base16-ocean.dark"
+    } else {
+        "InspiredGitHub"
+    }];
     let mut h = HighlightLines::new(syntax, theme);
     let mut out = Vec::new();
     for line in syntect::util::LinesWithEndings::from(text) {
@@ -150,7 +257,10 @@ fn syntax_highlight(path: &Path, text: &str, dark: bool) -> Option<Spans> {
             let c = style.foreground;
             let end = pos + piece.trim_end_matches(['\n', '\r']).len();
             if end > pos {
-                spans.push((pos..end, (c.r as u32) << 16 | (c.g as u32) << 8 | c.b as u32));
+                spans.push((
+                    pos..end,
+                    (c.r as u32) << 16 | (c.g as u32) << 8 | c.b as u32,
+                ));
             }
             pos += piece.len();
         }
@@ -162,7 +272,19 @@ fn syntax_highlight(path: &Path, text: &str, dark: bool) -> Option<Spans> {
 impl TextView {
     fn new(path: &Path, cx: &mut Context<Self>) -> Self {
         let list = ListState::new(0, ListAlignment::Top, px(400.));
-        let mut v = Self { file: None, error: None, list, spans: Default::default(), _tasks: Vec::new(), hoff: 0., cols: Default::default(), view_w: Default::default(), sel: None, dragging: false, copying: None };
+        let mut v = Self {
+            file: None,
+            error: None,
+            list,
+            spans: Default::default(),
+            _tasks: Vec::new(),
+            hoff: 0.,
+            cols: Default::default(),
+            view_w: Default::default(),
+            sel: None,
+            dragging: false,
+            copying: None,
+        };
         match TextFile::open(path) {
             Ok(f) => {
                 let f = Arc::new(f);
@@ -253,9 +375,21 @@ impl TextView {
     /// A left press at `pos` of a line drawn as `drawn`: one click starts a selection (Shift extends the one there is), two take
     /// the word, three the line.
     fn press(&mut self, pos: Pos, drawn: &str, clicks: usize, shift: bool, cx: &mut Context<Self>) {
-        let line = |a: usize, b: usize| Selection { anchor: Pos { line: pos.line, off: a }, cursor: Pos { line: pos.line, off: b } };
+        let line = |a: usize, b: usize| Selection {
+            anchor: Pos {
+                line: pos.line,
+                off: a,
+            },
+            cursor: Pos {
+                line: pos.line,
+                off: b,
+            },
+        };
         self.sel = Some(match (clicks, self.sel) {
-            (1, Some(s)) if shift => Selection { anchor: s.anchor, cursor: pos },
+            (1, Some(s)) if shift => Selection {
+                anchor: s.anchor,
+                cursor: pos,
+            },
             (2, _) => {
                 let w = text_select::word_at(drawn, pos.off);
                 line(w.start, w.end)
@@ -293,7 +427,9 @@ impl TextView {
     /// Puts the selected text on the clipboard; false when nothing is selected. The text is read from the file on a background
     /// thread: a selection can be the whole of a large log.
     fn copy(&mut self, cx: &mut Context<Self>) -> bool {
-        let (Some(file), Some(sel)) = (self.file.clone(), self.sel) else { return false };
+        let (Some(file), Some(sel)) = (self.file.clone(), self.sel) else {
+            return false;
+        };
         if sel.is_empty() {
             return false;
         }
@@ -309,7 +445,10 @@ impl TextView {
             Some(text) => {
                 let _ = cx.update(|cx| cx.write_to_clipboard(ClipboardItem::new_string(text)));
             }
-            None => log::warn!("look: the selection is over {} MB: not copied", COPY_MAX >> 20),
+            None => log::warn!(
+                "look: the selection is over {} MB: not copied",
+                COPY_MAX >> 20
+            ),
         }));
         true
     }
@@ -330,14 +469,24 @@ fn links(line: &str) -> Vec<Range<usize>> {
     let lower = line.to_ascii_lowercase();
     let mut at = 0;
     while at < line.len() {
-        let next = ["https://", "http://", "www."].iter().filter_map(|m| lower[at..].find(m).map(|i| (at + i, m.len()))).min_by_key(|(i, _)| *i);
+        let next = ["https://", "http://", "www."]
+            .iter()
+            .filter_map(|m| lower[at..].find(m).map(|i| (at + i, m.len())))
+            .min_by_key(|(i, _)| *i);
         let Some((start, prefix)) = next else { break };
         // "www." inside a word ("awww.") is not a link
-        if prefix == 4 && line[..start].chars().next_back().is_some_and(|c| c.is_alphanumeric() || c == '/' || c == '.') {
+        if prefix == 4
+            && line[..start]
+                .chars()
+                .next_back()
+                .is_some_and(|c| c.is_alphanumeric() || c == '/' || c == '.')
+        {
             at = start + prefix;
             continue;
         }
-        let mut end = line[start..].find(|c: char| c.is_whitespace() || matches!(c, '"' | '\'' | '<' | '>' | '`')).map_or(line.len(), |i| start + i);
+        let mut end = line[start..]
+            .find(|c: char| c.is_whitespace() || matches!(c, '"' | '\'' | '<' | '>' | '`'))
+            .map_or(line.len(), |i| start + i);
         loop {
             let tail = line[start..end].chars().next_back();
             let opened = line[start..end].matches('(').count();
@@ -359,17 +508,28 @@ fn links(line: &str) -> Vec<Range<usize>> {
 
 /// What a click on a link opens: `www.` gets its https.
 fn link_target(text: &str) -> String {
-    if text.len() >= 4 && text[..4].eq_ignore_ascii_case("www.") { format!("https://{text}") } else { text.to_string() }
+    if text.len() >= 4 && text[..4].eq_ignore_ascii_case("www.") {
+        format!("https://{text}")
+    } else {
+        text.to_string()
+    }
 }
 
 /// A line of text as an element: its highlights, and its links as places to click.
-fn line_text(id: ElementId, styled: StyledText, found: Vec<Range<usize>>, targets: Vec<String>) -> AnyElement {
+fn line_text(
+    id: ElementId,
+    styled: StyledText,
+    found: Vec<Range<usize>>,
+    targets: Vec<String>,
+) -> AnyElement {
     if targets.is_empty() {
         return styled.into_any_element();
     }
     InteractiveText::new(id, styled)
         .on_click(found, move |k, _, _| {
-            let Some(url) = targets.get(k).cloned() else { return };
+            let Some(url) = targets.get(k).cloned() else {
+                return;
+            };
             // (the shell may take a moment to start the browser: not on the interface thread)
             std::thread::spawn(move || {
                 if let Err(e) = rf_win::shell::open(Path::new(&url)) {
@@ -391,9 +551,16 @@ const PDF: &str = "\u{202C}";
 /// the left of its box as if the row were not aligned, and from where its first letter (drawn at the right) starts, so its
 /// places run below that; the leftmost of them is where the drawn row begins.
 fn row_offset(layout: &TextLayout) -> Pixels {
-    let width = layout.line_layouts().first().map(|l| l.width()).unwrap_or_default();
+    let width = layout
+        .line_layouts()
+        .first()
+        .map(|l| l.width())
+        .unwrap_or_default();
     let bounds = layout.bounds();
-    let left = (0..=layout.len()).filter_map(|k| layout.position_for_index(k).map(|p| p.x)).min_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal)).unwrap_or(bounds.origin.x);
+    let left = (0..=layout.len())
+        .filter_map(|k| layout.position_for_index(k).map(|p| p.x))
+        .min_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal))
+        .unwrap_or(bounds.origin.x);
     bounds.origin.x + (bounds.size.width - width).max(px(0.)) - left
 }
 
@@ -403,13 +570,35 @@ fn row_offset(layout: &TextLayout) -> Pixels {
 fn rtl_index_at(layout: &TextLayout, x: Pixels, is_place: impl Fn(usize) -> bool) -> usize {
     let len = layout.len();
     // (only the places between letters: a Hebrew letter is two bytes, and a place inside it is no place)
-    let places: Vec<(usize, Pixels)> = (0..=len).filter(|&k| is_place(k)).filter_map(|k| layout.position_for_index(k).map(|p| (k, p.x))).collect();
-    let Some(&(k, kx)) = places.iter().min_by(|a, b| (a.1 - x).abs().partial_cmp(&(b.1 - x).abs()).unwrap_or(std::cmp::Ordering::Equal)) else { return 0 };
+    let places: Vec<(usize, Pixels)> = (0..=len)
+        .filter(|&k| is_place(k))
+        .filter_map(|k| layout.position_for_index(k).map(|p| (k, p.x)))
+        .collect();
+    let Some(&(k, kx)) = places.iter().min_by(|a, b| {
+        (a.1 - x)
+            .abs()
+            .partial_cmp(&(b.1 - x).abs())
+            .unwrap_or(std::cmp::Ordering::Equal)
+    }) else {
+        return 0;
+    };
     // the next letter's place: to the left of this one in a right-to-left run
     let next = places.iter().find(|(j, _)| *j > k);
     match next {
-        Some(&(j, jx)) if jx < kx => if x >= kx { k } else { j },
-        Some(&(j, _)) => if x < kx { k } else { j },
+        Some(&(j, jx)) if jx < kx => {
+            if x >= kx {
+                k
+            } else {
+                j
+            }
+        }
+        Some(&(j, _)) => {
+            if x < kx {
+                k
+            } else {
+                j
+            }
+        }
         None => k,
     }
 }
@@ -439,24 +628,46 @@ fn rtl_row(
     row: Range<usize>,
     highlights: &[(Range<usize>, HighlightStyle)],
     links: &[Range<usize>],
-) -> (String, Vec<(Range<usize>, HighlightStyle)>, Vec<(usize, Range<usize>)>) {
+) -> (
+    String,
+    Vec<(Range<usize>, HighlightStyle)>,
+    Vec<(usize, Range<usize>)>,
+) {
     let inside = |r: &Range<usize>| {
         let (start, end) = (r.start.max(row.start), r.end.min(row.end));
         (start < end).then(|| start - row.start + RLE.len()..end - row.start + RLE.len())
     };
     let text = format!("{RLE}{}{PDF}", &line[row.clone()]);
-    let highlights = highlights.iter().filter_map(|(r, h)| inside(r).map(|r| (r, *h))).collect();
-    let links = links.iter().enumerate().filter_map(|(k, r)| inside(r).map(|r| (k, r))).collect();
+    let highlights = highlights
+        .iter()
+        .filter_map(|(r, h)| inside(r).map(|r| (r, *h)))
+        .collect();
+    let links = links
+        .iter()
+        .enumerate()
+        .filter_map(|(k, r)| inside(r).map(|r| (k, r)))
+        .collect();
     (text, highlights, links)
 }
 
 /// Sekmeleri dört boşluğa açar; renk aralıklarını (özgün satırdaki bayt konumları) buna göre kaydırır.
-pub(crate) fn expand_tabs(line: &str, spans: &[(Range<usize>, u32)]) -> (String, Vec<(Range<usize>, u32)>) {
+pub(crate) fn expand_tabs(
+    line: &str,
+    spans: &[(Range<usize>, u32)],
+) -> (String, Vec<(Range<usize>, u32)>) {
     if !line.contains('\t') {
         return (line.to_string(), spans.to_vec());
     }
-    let shift = |pos: usize| pos + 3 * line.as_bytes()[..pos.min(line.len())].iter().filter(|b| **b == b'\t').count();
-    let spans = spans.iter().map(|(r, c)| (shift(r.start)..shift(r.end), *c)).collect();
+    let shift = |pos: usize| {
+        pos + 3 * line.as_bytes()[..pos.min(line.len())]
+            .iter()
+            .filter(|b| **b == b'\t')
+            .count()
+    };
+    let spans = spans
+        .iter()
+        .map(|(r, c)| (shift(r.start)..shift(r.end), *c))
+        .collect();
     (line.replace('\t', "    "), spans)
 }
 
@@ -466,7 +677,10 @@ trait DarkAppearance {
 
 impl DarkAppearance for App {
     fn window_appearance_dark(&self) -> bool {
-        matches!(self.window_appearance(), WindowAppearance::Dark | WindowAppearance::VibrantDark)
+        matches!(
+            self.window_appearance(),
+            WindowAppearance::Dark | WindowAppearance::VibrantDark
+        )
     }
 }
 
@@ -476,9 +690,18 @@ impl Render for TextView {
         let s = cx.global::<LookSettings>();
         let (numbers, wrap) = (s.look_text_line_numbers, s.look_text_wrap);
         let font_size = s.look_text_font_size.clamp(6.0, 72.0);
-        let font: SharedString = if s.look_text_font.trim().is_empty() { "Cascadia Mono".into() } else { s.look_text_font.clone().into() };
+        let font: SharedString = if s.look_text_font.trim().is_empty() {
+            "Cascadia Mono".into()
+        } else {
+            s.look_text_font.clone().into()
+        };
         let Some(file) = self.file.clone() else {
-            return div().size_full().p_4().text_color(p.danger).child(self.error.clone().unwrap_or_default()).into_any_element();
+            return div()
+                .size_full()
+                .p_4()
+                .text_color(p.danger)
+                .child(self.error.clone().unwrap_or_default())
+                .into_any_element();
         };
         let digits = (file.line_count().max(1) as f64).log10().floor() as usize + 1;
         let gutter = px(font_size * 0.62 * digits.max(3) as f32 + 16.0);
@@ -488,7 +711,11 @@ impl Render for TextView {
         let char_w = font_size * 0.6;
         let total_w = self.cols.get() as f32 * char_w + f32::from(gutter) + 32.0;
         let view_w = self.view_w.get();
-        let max_off = if wrap { 0.0 } else { (total_w - view_w).max(0.0) };
+        let max_off = if wrap {
+            0.0
+        } else {
+            (total_w - view_w).max(0.0)
+        };
         self.hoff = self.hoff.clamp(0.0, max_off);
         let hoff = self.hoff;
         let cols = self.cols.clone();
@@ -505,14 +732,27 @@ impl Render for TextView {
                     return;
                 }
                 let d = ev.delta.pixel_delta(px(font_size * 1.45));
-                let sideways = if ev.modifiers.shift { f32::from(d.y) } else { f32::from(d.x) };
+                let sideways = if ev.modifiers.shift {
+                    f32::from(d.y)
+                } else {
+                    f32::from(d.x)
+                };
                 if sideways != 0.0 {
                     this.hoff = (this.hoff - sideways).clamp(0.0, max_off);
                     cx.notify();
                     cx.stop_propagation();
                 }
             }))
-            .child(canvas(move |b, _, _| vw.set(f32::from(b.size.width)), |_, _, _, _| {}).absolute().top_0().left_0().size_full())
+            .child(
+                canvas(
+                    move |b, _, _| vw.set(f32::from(b.size.width)),
+                    |_, _, _, _| {},
+                )
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full(),
+            )
             .font_family(font)
             .text_size(px(font_size))
             .line_height(px(font_size * 1.45))
@@ -527,27 +767,62 @@ impl Render for TextView {
                         line.truncate(cut);
                         line.push('…');
                     }
-                    let raw: Vec<(Range<usize>, u32)> = spans.read().as_ref().and_then(|s| s.get(i)).cloned().unwrap_or_default();
+                    let raw: Vec<(Range<usize>, u32)> = spans
+                        .read()
+                        .as_ref()
+                        .and_then(|s| s.get(i))
+                        .cloned()
+                        .unwrap_or_default();
                     let (line, raw) = expand_tabs(&line, &raw);
                     let found = links(&line);
                     // (a colour of the highlighter under a link gives way to the link's: the highlights must not overlap)
                     let mut highlights: Vec<(Range<usize>, HighlightStyle)> = raw
                         .into_iter()
-                        .filter(|(r, _)| r.end <= line.len() && line.is_char_boundary(r.start) && line.is_char_boundary(r.end))
+                        .filter(|(r, _)| {
+                            r.end <= line.len()
+                                && line.is_char_boundary(r.start)
+                                && line.is_char_boundary(r.end)
+                        })
                         .filter(|(r, _)| !found.iter().any(|l| r.start < l.end && l.start < r.end))
-                        .map(|(r, c)| (r, HighlightStyle { color: Some(rgb(c).into()), ..Default::default() }))
+                        .map(|(r, c)| {
+                            (
+                                r,
+                                HighlightStyle {
+                                    color: Some(rgb(c).into()),
+                                    ..Default::default()
+                                },
+                            )
+                        })
                         .collect();
-                    let underline = UnderlineStyle { thickness: px(1.), color: Some(link_c), wavy: false };
-                    highlights.extend(found.iter().map(|r| (r.clone(), HighlightStyle { color: Some(link_c), underline: Some(underline), ..Default::default() })));
+                    let underline = UnderlineStyle {
+                        thickness: px(1.),
+                        color: Some(link_c),
+                        wavy: false,
+                    };
+                    highlights.extend(found.iter().map(|r| {
+                        (
+                            r.clone(),
+                            HighlightStyle {
+                                color: Some(link_c),
+                                underline: Some(underline),
+                                ..Default::default()
+                            },
+                        )
+                    }));
                     highlights.sort_by_key(|(r, _)| r.start);
-                    let sel_range = sel.and_then(|s| s.on_line(i, line.len())).filter(|r| line.is_char_boundary(r.start) && line.is_char_boundary(r.end));
+                    let sel_range = sel
+                        .and_then(|s| s.on_line(i, line.len()))
+                        .filter(|r| line.is_char_boundary(r.start) && line.is_char_boundary(r.end));
                     if let Some(r) = sel_range.clone() {
                         highlights = text_select::with_selection(highlights, r, sel_bg);
                     }
                     if !wrap && line.len() > cols.get() {
                         cols.set(line.chars().count());
                     }
-                    let targets: Vec<String> = found.iter().map(|r| link_target(&line[r.clone()])).collect();
+                    let targets: Vec<String> = found
+                        .iter()
+                        .map(|r| link_target(&line[r.clone()]))
+                        .collect();
                     // A line that starts in Hebrew, Arabic or Persian is laid out right to left and stands at the right edge
                     // (the first strong letter decides, as in Unicode's rule for a paragraph). Wrapped, it is cut into rows here
                     // in reading order: the toolkit wraps by the drawn order, which would put the end of the sentence first.
@@ -561,10 +836,22 @@ impl Render for TextView {
                         layout = Some(styled.layout().clone());
                         line_text(("look-text-line", i).into(), styled, found, targets)
                     } else {
-                        let room = view_w - 16.0 - if numbers { f32::from(gutter) } else { 0.0 } - font_size;
+                        let room = view_w
+                            - 16.0
+                            - if numbers { f32::from(gutter) } else { 0.0 }
+                            - font_size;
                         let rows = if wrap && room > font_size * 4.0 {
-                            let mut wrapper = window.text_system().line_wrapper(gpui_kit::font(family.clone()), px(font_size));
-                            let ends: Vec<usize> = wrapper.wrap_line(&[LineFragment::text(&line)], px(room), IndentAdjustment::NoIndent).map(|b| b.ix).collect();
+                            let mut wrapper = window
+                                .text_system()
+                                .line_wrapper(gpui_kit::font(family.clone()), px(font_size));
+                            let ends: Vec<usize> = wrapper
+                                .wrap_line(
+                                    &[LineFragment::text(&line)],
+                                    px(room),
+                                    IndentAdjustment::NoIndent,
+                                )
+                                .map(|b| b.ix)
+                                .collect();
                             rows_between(&line, &ends)
                         } else {
                             vec![0..line.len()]
@@ -574,7 +861,8 @@ impl Render for TextView {
                             .flex_col()
                             .w_full()
                             .children(rows.into_iter().enumerate().map(|(r, row)| {
-                                let (piece, mut row_highlights, row_links) = rtl_row(&line, row.clone(), &highlights, &found);
+                                let (piece, mut row_highlights, row_links) =
+                                    rtl_row(&line, row.clone(), &highlights, &found);
                                 // (a link keeps its colour but not its underline: the toolkit draws an underline by walking the glyphs
                                 // left to right, and inside a right-to-left line it came out as a dot beside the link)
                                 // (the selection's background too, for the same reason: it is painted below from the glyphs' places)
@@ -582,18 +870,32 @@ impl Render for TextView {
                                     h.underline = None;
                                     h.background_color = None;
                                 });
-                                let row_sel = sel_range.clone().map(|s| s.start.max(row.start)..s.end.min(row.end)).filter(|s| s.start < s.end);
-                                let row_targets = row_links.iter().map(|(k, _)| targets[*k].clone()).collect();
+                                let row_sel = sel_range
+                                    .clone()
+                                    .map(|s| s.start.max(row.start)..s.end.min(row.end))
+                                    .filter(|s| s.start < s.end);
+                                let row_targets =
+                                    row_links.iter().map(|(k, _)| targets[*k].clone()).collect();
                                 let row_links = row_links.into_iter().map(|(_, l)| l).collect();
                                 let styled = StyledText::new(piece).with_highlights(row_highlights);
                                 let row_layout = styled.layout().clone();
-                                let text = line_text(("look-text-line", i).into(), styled, row_links, row_targets);
+                                let text = line_text(
+                                    ("look-text-line", i).into(),
+                                    styled,
+                                    row_links,
+                                    row_targets,
+                                );
                                 // a place in the row's text (after its RLE) back to a place in the line
                                 let at_row = {
                                     let (row, len) = (row.clone(), line.len());
-                                    let piece_text: SharedString = format!("{RLE}{}{PDF}", &line[row.clone()]).into();
+                                    let piece_text: SharedString =
+                                        format!("{RLE}{}{PDF}", &line[row.clone()]).into();
                                     move |layout: &TextLayout, at: Point<Pixels>| {
-                                        let k = rtl_index_at(layout, at.x - row_offset(layout), |k| k >= RLE.len() && piece_text.is_char_boundary(k)).saturating_sub(RLE.len());
+                                        let k =
+                                            rtl_index_at(layout, at.x - row_offset(layout), |k| {
+                                                k >= RLE.len() && piece_text.is_char_boundary(k)
+                                            })
+                                            .saturating_sub(RLE.len());
                                         let off = (row.start + k).min(row.end);
                                         if off >= len { text_select::END } else { off }
                                     }
@@ -606,32 +908,95 @@ impl Render for TextView {
                                     .whitespace_nowrap()
                                     .when(!wrap, |d| d.ml(px(hoff)).mr(px(-hoff)))
                                     .on_mouse_down(MouseButton::Left, {
-                                        let (this, layout, drawn, at_row) = (this.clone(), row_layout.clone(), drawn.clone(), at_row.clone());
+                                        let (this, layout, drawn, at_row) = (
+                                            this.clone(),
+                                            row_layout.clone(),
+                                            drawn.clone(),
+                                            at_row.clone(),
+                                        );
                                         move |ev: &MouseDownEvent, _, cx| {
-                                            let pos = Pos { line: i, off: at_row(&layout, ev.position) };
-                                            let _ = this.update(cx, |v, cx| v.press(pos, &drawn, ev.click_count, ev.modifiers.shift, cx));
+                                            let pos = Pos {
+                                                line: i,
+                                                off: at_row(&layout, ev.position),
+                                            };
+                                            let _ = this.update(cx, |v, cx| {
+                                                v.press(
+                                                    pos,
+                                                    &drawn,
+                                                    ev.click_count,
+                                                    ev.modifiers.shift,
+                                                    cx,
+                                                )
+                                            });
                                             cx.stop_propagation();
                                         }
                                     })
                                     .on_mouse_move({
                                         let (this, layout) = (this.clone(), row_layout.clone());
                                         move |ev: &MouseMoveEvent, _, cx| {
-                                            let pos = Pos { line: i, off: at_row(&layout, ev.position) };
-                                            let _ = this.update(cx, |v, cx| v.drag_to(pos, ev.pressed_button == Some(MouseButton::Left), cx));
+                                            let pos = Pos {
+                                                line: i,
+                                                off: at_row(&layout, ev.position),
+                                            };
+                                            let _ = this.update(cx, |v, cx| {
+                                                v.drag_to(
+                                                    pos,
+                                                    ev.pressed_button == Some(MouseButton::Left),
+                                                    cx,
+                                                )
+                                            });
                                         }
                                     })
                                     .when_some(row_sel, |d, s| {
-                                        let (layout, piece_start, font_w) = (row_layout.clone(), row.start, font_size * 0.6);
-                                        let chars: Vec<usize> = line[s.clone()].char_indices().map(|(k, _)| s.start + k).collect();
+                                        let (layout, piece_start, font_w) =
+                                            (row_layout.clone(), row.start, font_size * 0.6);
+                                        let chars: Vec<usize> = line[s.clone()]
+                                            .char_indices()
+                                            .map(|(k, _)| s.start + k)
+                                            .collect();
                                         d.relative().child(
-                                            canvas(|_, _, _| {}, move |_, _, window, _| {
-                                                // the selected letters' places: a right-to-left run puts them right to left, so take the span of them all
-                                                let shift = row_offset(&layout);
-                                                let xs: Vec<Pixels> = chars.iter().filter_map(|&k| layout.position_for_index(k - piece_start + RLE.len()).map(|p| p.x + shift)).collect();
-                                                let (Some(&lo), Some(&hi)) = (xs.iter().min_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal)), xs.iter().max_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal))) else { return };
-                                                let top = layout.bounds().origin.y;
-                                                window.paint_quad(fill(Bounds::new(point(lo, top), size(hi - lo + px(font_w), layout.line_height())), sel_bg));
-                                            })
+                                            canvas(
+                                                |_, _, _| {},
+                                                move |_, _, window, _| {
+                                                    // the selected letters' places: a right-to-left run puts them right to left, so take the span of them all
+                                                    let shift = row_offset(&layout);
+                                                    let xs: Vec<Pixels> = chars
+                                                        .iter()
+                                                        .filter_map(|&k| {
+                                                            layout
+                                                                .position_for_index(
+                                                                    k - piece_start + RLE.len(),
+                                                                )
+                                                                .map(|p| p.x + shift)
+                                                        })
+                                                        .collect();
+                                                    let (Some(&lo), Some(&hi)) = (
+                                                        xs.iter().min_by(|a, b| {
+                                                            a.partial_cmp(b).unwrap_or(
+                                                                std::cmp::Ordering::Equal,
+                                                            )
+                                                        }),
+                                                        xs.iter().max_by(|a, b| {
+                                                            a.partial_cmp(b).unwrap_or(
+                                                                std::cmp::Ordering::Equal,
+                                                            )
+                                                        }),
+                                                    ) else {
+                                                        return;
+                                                    };
+                                                    let top = layout.bounds().origin.y;
+                                                    window.paint_quad(fill(
+                                                        Bounds::new(
+                                                            point(lo, top),
+                                                            size(
+                                                                hi - lo + px(font_w),
+                                                                layout.line_height(),
+                                                            ),
+                                                        ),
+                                                        sel_bg,
+                                                    ));
+                                                },
+                                            )
                                             .absolute()
                                             .top_0()
                                             .left_0()
@@ -649,10 +1014,16 @@ impl Render for TextView {
                         .cursor_text()
                         .when_some(layout, |d, layout| {
                             d.on_mouse_down(MouseButton::Left, {
-                                let (this, layout, drawn) = (this.clone(), layout.clone(), drawn.clone());
+                                let (this, layout, drawn) =
+                                    (this.clone(), layout.clone(), drawn.clone());
                                 move |ev: &MouseDownEvent, _, cx| {
-                                    let pos = Pos { line: i, off: offset_at(&layout, ev.position, drawn.len()) };
-                                    let _ = this.update(cx, |v, cx| v.press(pos, &drawn, ev.click_count, ev.modifiers.shift, cx));
+                                    let pos = Pos {
+                                        line: i,
+                                        off: offset_at(&layout, ev.position, drawn.len()),
+                                    };
+                                    let _ = this.update(cx, |v, cx| {
+                                        v.press(pos, &drawn, ev.click_count, ev.modifiers.shift, cx)
+                                    });
                                     // a press on the text selects: it does not also drag the file out of the window, as a press elsewhere does
                                     cx.stop_propagation();
                                 }
@@ -660,8 +1031,17 @@ impl Render for TextView {
                             .on_mouse_move({
                                 let (this, len) = (this.clone(), drawn.len());
                                 move |ev: &MouseMoveEvent, _, cx| {
-                                    let pos = Pos { line: i, off: offset_at(&layout, ev.position, len) };
-                                    let _ = this.update(cx, |v, cx| v.drag_to(pos, ev.pressed_button == Some(MouseButton::Left), cx));
+                                    let pos = Pos {
+                                        line: i,
+                                        off: offset_at(&layout, ev.position, len),
+                                    };
+                                    let _ = this.update(cx, |v, cx| {
+                                        v.drag_to(
+                                            pos,
+                                            ev.pressed_button == Some(MouseButton::Left),
+                                            cx,
+                                        )
+                                    });
                                 }
                             })
                         })
@@ -672,15 +1052,26 @@ impl Render for TextView {
                             }
                         })
                         .when(numbers, |d| {
-                            d.child(div().w(gutter).flex_shrink_0().pr_3().text_right().text_color(num_c).child((i + 1).to_string()))
+                            d.child(
+                                div()
+                                    .w(gutter)
+                                    .flex_shrink_0()
+                                    .pr_3()
+                                    .text_right()
+                                    .text_color(num_c)
+                                    .child((i + 1).to_string()),
+                            )
                         })
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .text_color(text_c)
-                                .map(|d| if rtl { d.overflow_hidden().child(text) } else if wrap { d.whitespace_normal().child(text) } else { d.overflow_hidden().child(div().whitespace_nowrap().ml(px(-hoff)).child(text)) }),
-                        )
+                        .child(div().flex_1().min_w_0().text_color(text_c).map(|d| {
+                            if rtl {
+                                d.overflow_hidden().child(text)
+                            } else if wrap {
+                                d.whitespace_normal().child(text)
+                            } else {
+                                d.overflow_hidden()
+                                    .child(div().whitespace_nowrap().ml(px(-hoff)).child(text))
+                            }
+                        }))
                         .into_any_element()
                 })
                 .size_full(),
@@ -689,7 +1080,17 @@ impl Render for TextView {
             .when(!wrap && max_off > 0.0 && view_w > 0.0, |d| {
                 let thumb = (view_w * view_w / total_w).max(24.0);
                 let left = (view_w - thumb) * (hoff / max_off);
-                d.child(div().absolute().bottom(px(2.)).left(px(left)).w(px(thumb)).h(px(4.)).rounded_full().bg(num_c).opacity(0.7))
+                d.child(
+                    div()
+                        .absolute()
+                        .bottom(px(2.))
+                        .left(px(left))
+                        .w(px(thumb))
+                        .h(px(4.))
+                        .rounded_full()
+                        .bg(num_c)
+                        .opacity(0.7),
+                )
             })
             .into_any_element()
     }
@@ -702,13 +1103,27 @@ mod tests {
 
     #[test]
     fn web_links_are_found_without_the_punctuation_around_them() {
-        let pick = |l: &str| links(l).into_iter().map(|r| l[r].to_string()).collect::<Vec<_>>();
-        assert_eq!(pick("see https://example.com/a?b=1."), ["https://example.com/a?b=1"]);
-        assert_eq!(pick("(docs at http://x.org/wiki/Foo_(bar)) and www.rust-lang.org, ok"), ["http://x.org/wiki/Foo_(bar)", "www.rust-lang.org"]);
+        let pick = |l: &str| {
+            links(l)
+                .into_iter()
+                .map(|r| l[r].to_string())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            pick("see https://example.com/a?b=1."),
+            ["https://example.com/a?b=1"]
+        );
+        assert_eq!(
+            pick("(docs at http://x.org/wiki/Foo_(bar)) and www.rust-lang.org, ok"),
+            ["http://x.org/wiki/Foo_(bar)", "www.rust-lang.org"]
+        );
         assert_eq!(pick("<a href=\"https://e.com/x\">"), ["https://e.com/x"]);
         assert_eq!(pick("HTTPS://UPPER.CASE/Path"), ["HTTPS://UPPER.CASE/Path"]);
         assert!(pick("file:///C:/Windows/notepad.exe awww.x https:// ftp://a.b").is_empty());
-        assert_eq!(pick("ğüş https://ü.example/ş — next"), ["https://ü.example/ş"]);
+        assert_eq!(
+            pick("ğüş https://ü.example/ş — next"),
+            ["https://ü.example/ş"]
+        );
         assert_eq!(link_target("www.a.b"), "https://www.a.b");
         assert_eq!(link_target("http://a.b"), "http://a.b");
     }
@@ -730,7 +1145,10 @@ mod tests {
         let a = "שלום ".len();
         let b = a + "עולם ".len();
         let rows = rows_between(line, &[a, b]);
-        assert_eq!(rows.iter().map(|r| &line[r.clone()]).collect::<Vec<_>>(), ["שלום", "עולם", "ומה שלומך"]);
+        assert_eq!(
+            rows.iter().map(|r| &line[r.clone()]).collect::<Vec<_>>(),
+            ["שלום", "עולם", "ומה שלומך"]
+        );
         assert_eq!(rows_between(line, &[]), vec![0..line.len()]);
         assert_eq!(rows_between("", &[]), vec![0..0]);
     }
@@ -742,7 +1160,8 @@ mod tests {
         let h = HighlightStyle::default();
         // a row that ends inside the link: the link is cut there, and keeps its number
         let row = 0..link.start + "https://".len();
-        let (text, highlights, links) = rtl_row(line, row.clone(), &[(link.clone(), h)], &[link.clone()]);
+        let (text, highlights, links) =
+            rtl_row(line, row.clone(), &[(link.clone(), h)], &[link.clone()]);
         assert!(text.starts_with(RLE) && text.ends_with(PDF));
         assert_eq!(&text[RLE.len()..text.len() - PDF.len()], &line[row]);
         let (k, piece) = links[0].clone();

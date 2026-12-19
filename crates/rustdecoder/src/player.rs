@@ -30,11 +30,11 @@ use std::time::{Duration, Instant};
 
 use windows::Win32::Graphics::Direct3D11::*;
 use windows::Win32::Graphics::Dxgi::Common::DXGI_SAMPLE_DESC;
-use windows::core::{Interface};
+use windows::core::Interface;
 
 use crate::decoder::StreamInfo;
-use crate::video::VideoDecoder;
 use crate::present::Source;
+use crate::video::VideoDecoder;
 use crate::{Error, Result};
 
 // ---------------------------------------------------------------------------------------------
@@ -100,12 +100,21 @@ impl Clock {
     /// A paused clock at movie time 0.
     pub fn new(source: Arc<dyn TimeSource>) -> Self {
         let wall = source.now();
-        Clock { source, media: 0.0, wall, running: false }
+        Clock {
+            source,
+            media: 0.0,
+            wall,
+            running: false,
+        }
     }
 
     /// Movie time now.
     pub fn time(&self) -> f64 {
-        if self.running { self.media + (self.source.now() - self.wall) } else { self.media }
+        if self.running {
+            self.media + (self.source.now() - self.wall)
+        } else {
+            self.media
+        }
     }
 
     pub fn is_running(&self) -> bool {
@@ -163,7 +172,12 @@ pub fn plan_seek(pts: &[i64], keys: &[usize], target: i64) -> SeekPlan {
             landing = Some(i);
         }
     }
-    let Some(l) = landing.or(first) else { return SeekPlan { start_sample: 0, landing_pts: 0 } };
+    let Some(l) = landing.or(first) else {
+        return SeekPlan {
+            start_sample: 0,
+            landing_pts: 0,
+        };
+    };
     // last sync sample at or before the landing sample in decode order, then one more back:
     // the RASL pictures of a CRA picture need the pictures before it
     let at = keys.partition_point(|&k| k <= l);
@@ -172,7 +186,10 @@ pub fn plan_seek(pts: &[i64], keys: &[usize], target: i64) -> SeekPlan {
         1 => keys[0],
         n => keys[n - 2],
     };
-    SeekPlan { start_sample, landing_pts: pts[l] }
+    SeekPlan {
+        start_sample,
+        landing_pts: pts[l],
+    }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -197,7 +214,11 @@ enum Msg {
 }
 
 enum Cmd {
-    Seek { epoch: u64, start: usize, skip_until: i64 },
+    Seek {
+        epoch: u64,
+        start: usize,
+        skip_until: i64,
+    },
 }
 
 #[derive(Default)]
@@ -219,14 +240,21 @@ fn make_ring(dec: &VideoDecoder, like: &ID3D11Texture2D, slots: usize) -> Result
     unsafe { like.GetDesc(&mut d) };
     // NV12 / P010 arrays: some drivers only accept the combinations they can decode into
     let mut last = String::new();
-    for binds in [D3D11_BIND_SHADER_RESOURCE.0, D3D11_BIND_SHADER_RESOURCE.0 | D3D11_BIND_DECODER.0, D3D11_BIND_DECODER.0] {
+    for binds in [
+        D3D11_BIND_SHADER_RESOURCE.0,
+        D3D11_BIND_SHADER_RESOURCE.0 | D3D11_BIND_DECODER.0,
+        D3D11_BIND_DECODER.0,
+    ] {
         let desc = D3D11_TEXTURE2D_DESC {
             Width: d.Width,
             Height: d.Height,
             MipLevels: 1,
             ArraySize: slots as u32,
             Format: d.Format,
-            SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+            SampleDesc: DXGI_SAMPLE_DESC {
+                Count: 1,
+                Quality: 0,
+            },
             Usage: D3D11_USAGE_DEFAULT,
             BindFlags: binds as u32,
             CPUAccessFlags: 0,
@@ -236,7 +264,12 @@ fn make_ring(dec: &VideoDecoder, like: &ID3D11Texture2D, slots: usize) -> Result
         match unsafe { dec.gpu().device.CreateTexture2D(&desc, None, Some(&mut t)) } {
             Ok(()) if t.is_some() => return Ok(t.unwrap()),
             Ok(()) => {}
-            Err(e) => last = format!("{e} (binds {binds:#x}, format {}, {}x{}, {slots} slices)", d.Format.0, d.Width, d.Height),
+            Err(e) => {
+                last = format!(
+                    "{e} (binds {binds:#x}, format {}, {}x{}, {slots} slices)",
+                    d.Format.0, d.Width, d.Height
+                )
+            }
         }
     }
     Err(Error::Gpu(format!("ring texture: {last}")))
@@ -271,7 +304,12 @@ impl Worker {
                     Err(_) => return,
                 }
             }
-            if let Some(Cmd::Seek { epoch: g, start, skip_until: s }) = seek {
+            if let Some(Cmd::Seek {
+                epoch: g,
+                start,
+                skip_until: s,
+            }) = seek
+            {
                 epoch = g;
                 skip_until = s;
                 self.dec.seek_to_sample(start);
@@ -279,7 +317,11 @@ impl Worker {
             }
             if idle {
                 match self.cmd_rx.recv_timeout(Duration::from_millis(5)) {
-                    Ok(Cmd::Seek { epoch: g, start, skip_until: s }) => {
+                    Ok(Cmd::Seek {
+                        epoch: g,
+                        start,
+                        skip_until: s,
+                    }) => {
                         epoch = g;
                         skip_until = s;
                         self.dec.seek_to_sample(start);
@@ -327,7 +369,9 @@ impl Worker {
             if self.shared.stop.load(Ordering::Relaxed) {
                 return Ok(false);
             }
-            let Some(f) = self.dec.next_frame()? else { return Ok(false) };
+            let Some(f) = self.dec.next_frame()? else {
+                return Ok(false);
+            };
             self.shared.decoded.fetch_add(1, Ordering::Relaxed);
             if f.pts < skip_until {
                 self.shared.skipped.fetch_add(1, Ordering::Relaxed);
@@ -343,9 +387,30 @@ impl Worker {
             if *ring_key != key {
                 return Err(Error::Unsupported("picture size change inside a stream"));
             }
-            unsafe { self.dec.gpu().context.CopySubresourceRegion(ring, slot as u32, 0, 0, 0, &f.texture, f.index, None) };
+            unsafe {
+                self.dec.gpu().context.CopySubresourceRegion(
+                    ring,
+                    slot as u32,
+                    0,
+                    0,
+                    0,
+                    &f.texture,
+                    f.index,
+                    None,
+                )
+            };
             let ts = self.dec.info().timescale.max(1) as f64;
-            let ready = Ready { epoch, slot, pts: f.pts as f64 / ts, texture: ring.clone(), left: f.crop.0, top: f.crop.2, width: f.width, height: f.height, bit_depth: f.bit_depth };
+            let ready = Ready {
+                epoch,
+                slot,
+                pts: f.pts as f64 / ts,
+                texture: ring.clone(),
+                left: f.crop.0,
+                top: f.crop.2,
+                width: f.width,
+                height: f.height,
+                bit_depth: f.bit_depth,
+            };
             if self.msg_tx.send(Msg::Frame(ready)).is_err() {
                 return Ok(false);
             }
@@ -376,7 +441,15 @@ pub struct Shown {
 
 impl Shown {
     pub fn source(&self) -> Source {
-        Source { texture: self.texture.clone(), slice: self.slice, left: self.left, top: self.top, width: self.width, height: self.height, bit_depth: self.bit_depth }
+        Source {
+            texture: self.texture.clone(),
+            slice: self.slice,
+            left: self.left,
+            top: self.top,
+            width: self.width,
+            height: self.height,
+            bit_depth: self.bit_depth,
+        }
     }
 }
 
@@ -455,10 +528,20 @@ impl Player {
         let track = dec.track();
         let timescale = track.timescale.max(1) as f64;
         let pts: Vec<i64> = track.samples.iter().map(|s| s.pts).collect();
-        let keys: Vec<usize> = track.samples.iter().enumerate().filter(|(_, s)| s.key).map(|(i, _)| i).collect();
+        let keys: Vec<usize> = track
+            .samples
+            .iter()
+            .enumerate()
+            .filter(|(_, s)| s.key)
+            .map(|(i, _)| i)
+            .collect();
         let first = pts.iter().copied().min().unwrap_or(0);
         let last = pts.iter().copied().max().unwrap_or(0);
-        let frame_duration = if info.frame_rate > 0.0 { 1.0 / info.frame_rate } else { 1.0 / 30.0 };
+        let frame_duration = if info.frame_rate > 0.0 {
+            1.0 / info.frame_rate
+        } else {
+            1.0 / 30.0
+        };
         let shared = Arc::new(Shared::default());
         let (msg_tx, msg_rx) = channel();
         let (cmd_tx, cmd_rx) = channel();
@@ -466,7 +549,16 @@ impl Player {
         for s in 0..ring {
             let _ = free_tx.send(s);
         }
-        let worker = Worker { dec, slots: ring, shared: shared.clone(), msg_tx, cmd_rx, free_rx, free_tx: free_tx.clone(), ring: None };
+        let worker = Worker {
+            dec,
+            slots: ring,
+            shared: shared.clone(),
+            msg_tx,
+            cmd_rx,
+            free_rx,
+            free_tx: free_tx.clone(),
+            ring: None,
+        };
         let boxed = SendBox(worker);
         let thread = std::thread::Builder::new()
             .name("rustdecoder-decode".into())
@@ -619,7 +711,10 @@ impl Player {
                 }
                 self.release(old.ready.slot);
             }
-            self.current = Some(Current { ready: next, returned: false });
+            self.current = Some(Current {
+                ready: next,
+                returned: false,
+            });
         }
         let cur = self.current.as_mut()?;
         if !cur.returned {
@@ -631,7 +726,17 @@ impl Player {
             }
         }
         let r = &cur.ready;
-        Some(Shown { serial: self.serial, texture: r.texture.clone(), slice: r.slot as u32, pts: r.pts, left: r.left, top: r.top, width: r.width, height: r.height, bit_depth: r.bit_depth })
+        Some(Shown {
+            serial: self.serial,
+            texture: r.texture.clone(),
+            slice: r.slot as u32,
+            pts: r.pts,
+            left: r.left,
+            top: r.top,
+            width: r.width,
+            height: r.height,
+            bit_depth: r.bit_depth,
+        })
     }
 
     /// [`Player::frame_for`] at the clock's time.
@@ -644,7 +749,11 @@ impl Player {
     /// whose time is the largest not after `t` becomes the first one in the queue.
     pub fn seek(&mut self, t: f64) {
         let t = t.clamp(self.start_time, self.end_time);
-        let plan = plan_seek(&self.pts, &self.keys, (t * self.timescale + 1e-6).floor() as i64);
+        let plan = plan_seek(
+            &self.pts,
+            &self.keys,
+            (t * self.timescale + 1e-6).floor() as i64,
+        );
         self.epoch += 1;
         self.ended = false;
         self.failed = None;
@@ -654,7 +763,11 @@ impl Player {
         while let Some(r) = self.pending.pop_front() {
             self.release(r.slot);
         }
-        let _ = self.cmd_tx.send(Cmd::Seek { epoch: self.epoch, start: plan.start_sample, skip_until: plan.landing_pts });
+        let _ = self.cmd_tx.send(Cmd::Seek {
+            epoch: self.epoch,
+            start: plan.start_sample,
+            skip_until: plan.landing_pts,
+        });
         self.clock.seek(t);
     }
 }
@@ -699,15 +812,45 @@ mod tests {
         let pts = [0, 3, 1, 2, 4, 7, 5, 6];
         let keys = [0, 4];
         // target 5.5: lands on pts 5 (sample 6), key at or before is 4, one back is 0
-        assert_eq!(plan_seek(&pts, &keys, 5), SeekPlan { start_sample: 0, landing_pts: 5 });
+        assert_eq!(
+            plan_seek(&pts, &keys, 5),
+            SeekPlan {
+                start_sample: 0,
+                landing_pts: 5
+            }
+        );
         // target inside the first GOP: only one key
-        assert_eq!(plan_seek(&pts, &keys, 2), SeekPlan { start_sample: 0, landing_pts: 2 });
+        assert_eq!(
+            plan_seek(&pts, &keys, 2),
+            SeekPlan {
+                start_sample: 0,
+                landing_pts: 2
+            }
+        );
         // before the start lands on the first picture
-        assert_eq!(plan_seek(&pts, &keys, -10), SeekPlan { start_sample: 0, landing_pts: 0 });
+        assert_eq!(
+            plan_seek(&pts, &keys, -10),
+            SeekPlan {
+                start_sample: 0,
+                landing_pts: 0
+            }
+        );
         // past the end lands on the last
-        assert_eq!(plan_seek(&pts, &keys, 100), SeekPlan { start_sample: 0, landing_pts: 7 });
+        assert_eq!(
+            plan_seek(&pts, &keys, 100),
+            SeekPlan {
+                start_sample: 0,
+                landing_pts: 7
+            }
+        );
         let keys3 = [0, 4, 8];
         let pts3 = [0, 3, 1, 2, 4, 7, 5, 6, 8, 11, 9, 10];
-        assert_eq!(plan_seek(&pts3, &keys3, 9), SeekPlan { start_sample: 4, landing_pts: 9 });
+        assert_eq!(
+            plan_seek(&pts3, &keys3, 9),
+            SeekPlan {
+                start_sample: 4,
+                landing_pts: 9
+            }
+        );
     }
 }

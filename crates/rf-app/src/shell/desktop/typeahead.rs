@@ -19,11 +19,19 @@ impl TypeSelect {
     /// A typed character (`ch` is the key's text). `items`: id and shown name in reading order; `cursor`: the item the keyboard is on.
     /// Returns the item to select, or `None` when nothing matches (the typed text is still kept, as it is in the file list).
     /// (Generic over the id: the sidebar's folder tree uses the same rules with its node ids, Discord 2026-12-09.)
-    pub fn key<T: PartialEq + Clone>(&mut self, ch: &str, now_ms: u64, items: &[(T, String)], cursor: Option<&T>) -> Option<T> {
+    pub fn key<T: PartialEq + Clone>(
+        &mut self,
+        ch: &str,
+        now_ms: u64,
+        items: &[(T, String)],
+        cursor: Option<&T>,
+    ) -> Option<T> {
         if ch.is_empty() || ch.chars().any(char::is_control) || items.is_empty() {
             return None;
         }
-        let fresh = self.last_ms.is_none_or(|t| now_ms.saturating_sub(t) > WINDOW_MS);
+        let fresh = self
+            .last_ms
+            .is_none_or(|t| now_ms.saturating_sub(t) > WINDOW_MS);
         if fresh {
             self.text.clear();
         }
@@ -32,7 +40,11 @@ impl TypeSelect {
         let first = self.text.chars().next()?;
         // one letter typed again and again cycles
         let single_repeat = self.text.chars().count() > 1 && self.text.chars().all(|c| c == first);
-        let needle = if single_repeat { first.to_string() } else { self.text.clone() };
+        let needle = if single_repeat {
+            first.to_string()
+        } else {
+            self.text.clone()
+        };
         let at = cursor.and_then(|c| items.iter().position(|(id, _)| id == c));
         let n = items.len();
         let start = match at {
@@ -40,12 +52,18 @@ impl TypeSelect {
             Some(c) => c,
             None => 0,
         };
-        (0..n).map(|k| &items[(start + k) % n]).find(|(_, name)| fold_case(name).starts_with(&needle)).map(|(id, _)| id.clone())
+        (0..n)
+            .map(|k| &items[(start + k) % n])
+            .find(|(_, name)| fold_case(name).starts_with(&needle))
+            .map(|(id, _)| id.clone())
     }
 
     /// Typing is in progress (the Space key then belongs to the name, not to the previewer).
     pub fn typing(&self, now_ms: u64) -> bool {
-        !self.text.is_empty() && self.last_ms.is_some_and(|t| now_ms.saturating_sub(t) <= WINDOW_MS)
+        !self.text.is_empty()
+            && self
+                .last_ms
+                .is_some_and(|t| now_ms.saturating_sub(t) <= WINDOW_MS)
     }
 
     pub fn reset(&mut self) {
@@ -60,7 +78,10 @@ mod tests {
     use rf_core::desktop::items::ItemId;
 
     fn items(names: &[&str]) -> Vec<(ItemId, String)> {
-        names.iter().map(|n| (ItemId::user(n), n.to_string())).collect()
+        names
+            .iter()
+            .map(|n| (ItemId::user(n), n.to_string()))
+            .collect()
     }
 
     #[test]
@@ -69,21 +90,44 @@ mod tests {
         let mut t = TypeSelect::default();
         assert_eq!(t.key("b", 0, &it, None), Some(ItemId::user("Beta")));
         // "br" within the window: from the cursor (on Beta) the first that starts with "br"
-        assert_eq!(t.key("r", 300, &it, Some(&ItemId::user("Beta"))), Some(ItemId::user("Bravo")));
-        assert_eq!(t.key("a", 500, &it, Some(&ItemId::user("Bravo"))), Some(ItemId::user("Bravo")), "\"bra\" still matches the cursor item");
-        assert_eq!(t.key("v", 600, &it, Some(&ItemId::user("Bravo"))), Some(ItemId::user("Bravo")));
-        assert_eq!(t.key("e", 700, &it, Some(&ItemId::user("Bravo"))), Some(ItemId::user("Brave new.txt")));
+        assert_eq!(
+            t.key("r", 300, &it, Some(&ItemId::user("Beta"))),
+            Some(ItemId::user("Bravo"))
+        );
+        assert_eq!(
+            t.key("a", 500, &it, Some(&ItemId::user("Bravo"))),
+            Some(ItemId::user("Bravo")),
+            "\"bra\" still matches the cursor item"
+        );
+        assert_eq!(
+            t.key("v", 600, &it, Some(&ItemId::user("Bravo"))),
+            Some(ItemId::user("Bravo"))
+        );
+        assert_eq!(
+            t.key("e", 700, &it, Some(&ItemId::user("Bravo"))),
+            Some(ItemId::user("Brave new.txt"))
+        );
         // nothing matches
-        assert_eq!(t.key("z", 800, &it, Some(&ItemId::user("Brave new.txt"))), None);
+        assert_eq!(
+            t.key("z", 800, &it, Some(&ItemId::user("Brave new.txt"))),
+            None
+        );
     }
 
     #[test]
     fn a_pause_starts_a_new_text_and_the_search_begins_after_the_cursor() {
         let it = items(&["apple", "avocado", "banana"]);
         let mut t = TypeSelect::default();
-        assert_eq!(t.key("a", 0, &it, Some(&ItemId::user("apple"))), Some(ItemId::user("avocado")), "fresh: after the cursor");
+        assert_eq!(
+            t.key("a", 0, &it, Some(&ItemId::user("apple"))),
+            Some(ItemId::user("avocado")),
+            "fresh: after the cursor"
+        );
         // 1.5 s later: new text, after the cursor again (which wraps to apple)
-        assert_eq!(t.key("a", 1500, &it, Some(&ItemId::user("avocado"))), Some(ItemId::user("apple")));
+        assert_eq!(
+            t.key("a", 1500, &it, Some(&ItemId::user("avocado"))),
+            Some(ItemId::user("apple"))
+        );
         assert!(t.typing(1600));
         assert!(!t.typing(1500 + WINDOW_MS + 1));
     }
@@ -105,7 +149,11 @@ mod tests {
     fn turkish_dotted_and_dotless_i_meet_and_control_characters_are_ignored() {
         let it = items(&["Işık", "ilke", "İnek"]);
         let mut t = TypeSelect::default();
-        assert_eq!(t.key("i", 0, &it, None), Some(ItemId::user("Işık")), "ı and i fold together");
+        assert_eq!(
+            t.key("i", 0, &it, None),
+            Some(ItemId::user("Işık")),
+            "ı and i fold together"
+        );
         t.reset();
         assert_eq!(t.key("\u{8}", 10, &it, None), None);
         assert_eq!(t.key("", 20, &it, None), None);

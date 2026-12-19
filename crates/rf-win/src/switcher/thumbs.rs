@@ -47,7 +47,12 @@ pub fn usable_size(size: Option<(i32, i32)>, minimized: bool) -> Option<(i32, i3
 /// the shape must be known first): the source is registered to `dest` for a moment, asked, and given back. Falls back to the window's
 /// own rectangle when DWM will not register it (a minimized window has no such fallback: its rectangle is the stub). Nothing stays
 /// registered and nothing is drawn.
-pub fn probe_size<A: ThumbApi>(api: &mut A, dest: isize, source: isize, minimized: bool) -> Option<(i32, i32)> {
+pub fn probe_size<A: ThumbApi>(
+    api: &mut A,
+    dest: isize,
+    source: isize,
+    minimized: bool,
+) -> Option<(i32, i32)> {
     if source == 0 {
         return None;
     }
@@ -56,7 +61,16 @@ pub fn probe_size<A: ThumbApi>(api: &mut A, dest: isize, source: isize, minimize
         api.unregister(t);
         size
     });
-    usable_size(via_dwm.or_else(|| if minimized { None } else { api.window_size(source) }), minimized)
+    usable_size(
+        via_dwm.or_else(|| {
+            if minimized {
+                None
+            } else {
+                api.window_size(source)
+            }
+        }),
+        minimized,
+    )
 }
 
 /// What a card shows in its picture box.
@@ -83,7 +97,12 @@ pub const MIN_SOURCE: i32 = 64;
 
 impl<A: ThumbApi> ThumbSet<A> {
     pub fn new(api: A, dest: isize) -> ThumbSet<A> {
-        ThumbSet { api, dest, origin: (0, 0), registered: Vec::new() }
+        ThumbSet {
+            api,
+            dest,
+            origin: (0, 0),
+            registered: Vec::new(),
+        }
     }
 
     /// A set whose destination rectangles are moved by `origin` (device px) on their way to DWM, for a destination window whose client
@@ -122,7 +141,12 @@ impl<A: ThumbApi> ThumbSet<A> {
                 }
                 self.registered.push(thumb);
                 let at = fit_picture(size, boxr);
-                let sent = Rect::new(at.left + self.origin.0, at.top + self.origin.1, at.right + self.origin.0, at.bottom + self.origin.1);
+                let sent = Rect::new(
+                    at.left + self.origin.0,
+                    at.top + self.origin.1,
+                    at.right + self.origin.0,
+                    at.bottom + self.origin.1,
+                );
                 match self.api.place(thumb, sent) {
                     Ok(()) => Picture::Live(at),
                     Err(e) => {
@@ -166,16 +190,25 @@ impl ThumbApi for Dwm {
 
     fn source_size(&mut self, thumb: isize) -> Option<(i32, i32)> {
         use windows::Win32::Graphics::Dwm::DwmQueryThumbnailSourceSize;
-        unsafe { DwmQueryThumbnailSourceSize(thumb) }.ok().map(|s| (s.cx, s.cy))
+        unsafe { DwmQueryThumbnailSourceSize(thumb) }
+            .ok()
+            .map(|s| (s.cx, s.cy))
     }
 
     fn place(&mut self, thumb: isize, r: Rect) -> anyhow::Result<()> {
         use windows::Win32::Foundation::RECT;
-        use windows::Win32::Graphics::Dwm::{DWM_THUMBNAIL_PROPERTIES, DwmUpdateThumbnailProperties};
+        use windows::Win32::Graphics::Dwm::{
+            DWM_THUMBNAIL_PROPERTIES, DwmUpdateThumbnailProperties,
+        };
         // RECTDESTINATION 0x1 | OPACITY 0x4 | VISIBLE 0x8 (the whole window, not only its client area: SOURCECLIENTAREAONLY stays off)
         let props = DWM_THUMBNAIL_PROPERTIES {
             dwFlags: 0x1 | 0x4 | 0x8,
-            rcDestination: RECT { left: r.left, top: r.top, right: r.right, bottom: r.bottom },
+            rcDestination: RECT {
+                left: r.left,
+                top: r.top,
+                right: r.right,
+                bottom: r.bottom,
+            },
             opacity: 255,
             fVisible: true.into(),
             ..Default::default()
@@ -259,10 +292,18 @@ mod tests {
         fn source_size(&mut self, thumb: isize) -> Option<(i32, i32)> {
             self.log.borrow_mut().calls.push(format!("size {thumb}"));
             let source = self.of.iter().find(|(t, _)| *t == thumb).map(|(_, s)| *s);
-            Some(self.sizes.iter().find(|(s, _)| Some(*s) == source).map_or(self.size, |(_, z)| *z))
+            Some(
+                self.sizes
+                    .iter()
+                    .find(|(s, _)| Some(*s) == source)
+                    .map_or(self.size, |(_, z)| *z),
+            )
         }
         fn place(&mut self, thumb: isize, r: Rect) -> anyhow::Result<()> {
-            self.log.borrow_mut().calls.push(format!("place {thumb} {}x{}", r.width(), r.height()));
+            self.log
+                .borrow_mut()
+                .calls
+                .push(format!("place {thumb} {}x{}", r.width(), r.height()));
             self.placed.borrow_mut().push(r);
             if self.fail_place {
                 anyhow::bail!("bad rect");
@@ -287,11 +328,24 @@ mod tests {
         // the dock's pop-up: its client area starts 8 px right of the window's own left edge
         let mut set = ThumbSet::new(api, 1).with_origin((8, 0));
         let pics = set.show(&[(0x10, false, BOX)]);
-        let Picture::Live(kept) = pics[0] else { panic!("live") };
-        assert!(BOX.covers(&kept), "the card keeps the client rectangle {kept:?}");
+        let Picture::Live(kept) = pics[0] else {
+            panic!("live")
+        };
+        assert!(
+            BOX.covers(&kept),
+            "the card keeps the client rectangle {kept:?}"
+        );
         let sent = placed.borrow()[0];
-        assert_eq!((sent.left, sent.top), (kept.left + 8, kept.top), "DWM gets it moved by the origin");
-        assert_eq!((sent.width(), sent.height()), (kept.width(), kept.height()), "moved, not resized");
+        assert_eq!(
+            (sent.left, sent.top),
+            (kept.left + 8, kept.top),
+            "DWM gets it moved by the origin"
+        );
+        assert_eq!(
+            (sent.width(), sent.height()),
+            (kept.width(), kept.height()),
+            "moved, not resized"
+        );
         // no origin: DWM gets exactly the client rectangle
         let api = Fake::new(&log);
         let placed = api.placed.clone();
@@ -306,7 +360,10 @@ mod tests {
         let mut api = Fake::new(&log);
         api.sizes = vec![(0x10, (1000, 400))];
         assert_eq!(probe_size(&mut api, 7, 0x10, false), Some((1000, 400)));
-        assert_eq!(log.borrow().calls, vec!["register 0x7 0x10", "size 1", "unregister 1"]);
+        assert_eq!(
+            log.borrow().calls,
+            vec!["register 0x7 0x10", "size 1", "unregister 1"]
+        );
         assert!(log.borrow().live.is_empty());
         assert!(api.placed.borrow().is_empty(), "nothing was placed");
     }
@@ -318,7 +375,11 @@ mod tests {
         api.refuse = vec![0x10];
         api.window = Some((800, 600));
         assert_eq!(probe_size(&mut api, 7, 0x10, false), Some((800, 600)));
-        assert_eq!(probe_size(&mut api, 7, 0x10, true), None, "a minimized window's rectangle is its stub");
+        assert_eq!(
+            probe_size(&mut api, 7, 0x10, true),
+            None,
+            "a minimized window's rectangle is its stub"
+        );
         assert_eq!(probe_size(&mut api, 7, 0, false), None, "no window");
     }
 
@@ -329,8 +390,16 @@ mod tests {
         assert_eq!(usable_size(Some((0, 0)), false), None);
         assert_eq!(usable_size(Some((-3, 20)), false), None);
         assert_eq!(usable_size(Some((160, 28)), true), None, "a minimized stub");
-        assert_eq!(usable_size(Some((160, 28)), false), Some((160, 28)), "a small tool window is a picture");
-        assert_eq!(usable_size(Some((800, 600)), true), Some((800, 600)), "the last picture DWM keeps");
+        assert_eq!(
+            usable_size(Some((160, 28)), false),
+            Some((160, 28)),
+            "a small tool window is a picture"
+        );
+        assert_eq!(
+            usable_size(Some((800, 600)), true),
+            Some((800, 600)),
+            "the last picture DWM keeps"
+        );
     }
 
     const BOX: Rect = Rect::new(10, 10, 214, 134);
@@ -343,7 +412,14 @@ mod tests {
         assert!(matches!(pics[0], Picture::Live(r) if r.width() == 204 && BOX.covers(&r)));
         assert_eq!(
             log.borrow().calls,
-            vec!["register 0xd 0x10", "size 1", "place 1 204x115", "register 0xd 0x20", "size 2", "place 2 204x115"]
+            vec![
+                "register 0xd 0x10",
+                "size 1",
+                "place 1 204x115",
+                "register 0xd 0x20",
+                "size 2",
+                "place 2 204x115"
+            ]
         );
         assert_eq!(set.count(), 2);
     }
@@ -353,7 +429,11 @@ mod tests {
         let log = Rc::new(RefCell::new(Log::default()));
         let mut set = ThumbSet::new(Fake::new(&log), 1);
         let pics = set.show(&[(0x10, true, BOX), (0x20, false, BOX)]);
-        assert!(matches!(pics[0], Picture::Live(_)), "what the taskbar's own preview shows: {:?}", pics[0]);
+        assert!(
+            matches!(pics[0], Picture::Live(_)),
+            "what the taskbar's own preview shows: {:?}",
+            pics[0]
+        );
         assert!(matches!(pics[1], Picture::Live(_)));
         assert_eq!(set.count(), 2);
     }
@@ -369,14 +449,28 @@ mod tests {
         assert_eq!(pics[0], Picture::Icon);
         assert!(matches!(pics[1], Picture::Live(_)));
         assert_eq!(pics[2], Picture::Icon);
-        assert_eq!(set.count(), 1, "the two without a picture were given back at once");
-        assert_eq!(log.borrow().calls.iter().filter(|c| c.starts_with("unregister")).count(), 2);
+        assert_eq!(
+            set.count(),
+            1,
+            "the two without a picture were given back at once"
+        );
+        assert_eq!(
+            log.borrow()
+                .calls
+                .iter()
+                .filter(|c| c.starts_with("unregister"))
+                .count(),
+            2
+        );
         // a window that is NOT minimized is shown whatever its size (a small tool window is a picture too)
         let log2 = Rc::new(RefCell::new(Log::default()));
         let mut api2 = Fake::new(&log2);
         api2.sizes = vec![(0x10, (40, 40))];
         let mut set2 = ThumbSet::new(api2, 1);
-        assert!(matches!(set2.show(&[(0x10, false, BOX)])[0], Picture::Live(_)));
+        assert!(matches!(
+            set2.show(&[(0x10, false, BOX)])[0],
+            Picture::Live(_)
+        ));
     }
 
     #[test]

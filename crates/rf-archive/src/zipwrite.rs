@@ -57,19 +57,26 @@ fn dos_time(t: Option<SystemTime>) -> (u16, u16) {
     match t.and_then(timeconv::systemtime_to_local_fields) {
         Some((y, mo, d, h, mi, s)) if y >= 1980 => {
             let y = (y - 1980).min(127);
-            ((u16::from(h) << 11) | (u16::from(mi) << 5) | (u16::from(s) / 2), (y << 9) | (u16::from(mo) << 5) | u16::from(d))
+            (
+                (u16::from(h) << 11) | (u16::from(mi) << 5) | (u16::from(s) / 2),
+                (y << 9) | (u16::from(mo) << 5) | u16::from(d),
+            )
         }
         _ => (0, (1 << 5) | 1), // 1980-01-01
     }
 }
 
 fn unix_secs(t: Option<SystemTime>) -> Option<u32> {
-    t?.duration_since(SystemTime::UNIX_EPOCH).ok().and_then(|d| u32::try_from(d.as_secs()).ok())
+    t?.duration_since(SystemTime::UNIX_EPOCH)
+        .ok()
+        .and_then(|d| u32::try_from(d.as_secs()).ok())
 }
 
 /// Reads and compresses one file in memory (stored when Deflate doesn't help).
 fn pack(path: &Path, level: u32) -> Result<Packed> {
-    let raw = std::fs::read(path).with_context(|| crate::tr::tr("Dosya okunamadı: {path}").replace("{path}", &path.display().to_string()))?;
+    let raw = std::fs::read(path).with_context(|| {
+        crate::tr::tr("Dosya okunamadı: {path}").replace("{path}", &path.display().to_string())
+    })?;
     pack_bytes(raw, level)
 }
 
@@ -77,15 +84,33 @@ fn pack_bytes(raw: Vec<u8>, level: u32) -> Result<Packed> {
     let crc = crc32fast::hash(&raw);
     let size = raw.len() as u64;
     if level == 0 || raw.is_empty() {
-        return Ok(Packed { method: STORED, crc, size, data: raw });
+        return Ok(Packed {
+            method: STORED,
+            crc,
+            size,
+            data: raw,
+        });
     }
-    let mut enc = DeflateEncoder::new(Vec::with_capacity(raw.len() / 2 + 64), Compression::new(level.min(9)));
+    let mut enc = DeflateEncoder::new(
+        Vec::with_capacity(raw.len() / 2 + 64),
+        Compression::new(level.min(9)),
+    );
     enc.write_all(&raw)?;
     let data = enc.finish()?;
     if data.len() as u64 >= size {
-        Ok(Packed { method: STORED, crc, size, data: raw })
+        Ok(Packed {
+            method: STORED,
+            crc,
+            size,
+            data: raw,
+        })
     } else {
-        Ok(Packed { method: DEFLATE, crc, size, data })
+        Ok(Packed {
+            method: DEFLATE,
+            crc,
+            size,
+            data,
+        })
     }
 }
 
@@ -110,7 +135,10 @@ impl<'a, T> Pool<'a, T> {
         Pool {
             items,
             work,
-            dispatch: Mutex::new(Dispatch { next: 0, reserved: 0 }),
+            dispatch: Mutex::new(Dispatch {
+                next: 0,
+                reserved: 0,
+            }),
             room: Condvar::new(),
             done: Mutex::new(BTreeMap::new()),
             ready: Condvar::new(),
@@ -168,7 +196,12 @@ impl<'a, T> Pool<'a, T> {
 }
 
 /// Waits for result `i` in `done`, polling `cancelled` meanwhile; `None` when cancelled.
-fn wait_for<T>(done: &Mutex<BTreeMap<usize, Result<T>>>, ready: &Condvar, i: usize, cancelled: &dyn Fn() -> bool) -> Option<Result<T>> {
+fn wait_for<T>(
+    done: &Mutex<BTreeMap<usize, Result<T>>>,
+    ready: &Condvar,
+    i: usize,
+    cancelled: &dyn Fn() -> bool,
+) -> Option<Result<T>> {
     let mut done = done.lock().unwrap();
     loop {
         if let Some(r) = done.remove(&i) {
@@ -177,7 +210,10 @@ fn wait_for<T>(done: &Mutex<BTreeMap<usize, Result<T>>>, ready: &Condvar, i: usi
         if cancelled() {
             return None;
         }
-        done = ready.wait_timeout(done, std::time::Duration::from_millis(25)).unwrap().0;
+        done = ready
+            .wait_timeout(done, std::time::Duration::from_millis(25))
+            .unwrap()
+            .0;
     }
 }
 
@@ -306,12 +342,23 @@ fn central_entry(w: &Written, force64: bool) -> Vec<u8> {
 }
 
 /// Writes `items` as a ZIP to `part`. `force64` (tests) writes every ZIP64 record.
-pub(crate) fn write(items: &[Item], part: &mut crate::Part, level: u32, ctx: &mut CompressCtx, force64: bool) -> Result<()> {
-    let threads = std::thread::available_parallelism().map_or(4, |n| n.get()).clamp(1, 32);
+pub(crate) fn write(
+    items: &[Item],
+    part: &mut crate::Part,
+    level: u32,
+    ctx: &mut CompressCtx,
+    force64: bool,
+) -> Result<()> {
+    let threads = std::thread::available_parallelism()
+        .map_or(4, |n| n.get())
+        .clamp(1, 32);
     let pack_one = |item: &Item| pack(&item.path, level);
     let pool = Pool::new(items, &pack_one);
     let shown = part.path().display().to_string();
-    let mut out = Out { w: BufWriter::with_capacity(1 << 20, part), pos: 0 };
+    let mut out = Out {
+        w: BufWriter::with_capacity(1 << 20, part),
+        pos: 0,
+    };
     let mut written: Vec<Written> = Vec::with_capacity(items.len());
     let res = std::thread::scope(|s| -> Result<()> {
         for _ in 0..threads {
@@ -323,7 +370,11 @@ pub(crate) fn write(items: &[Item], part: &mut crate::Part, level: u32, ctx: &mu
                     ctx.was_cancelled = true;
                     bail!("iptal");
                 }
-                let name = if item.is_dir { format!("{}/", item.name.trim_end_matches('/')) } else { item.name.clone() };
+                let name = if item.is_dir {
+                    format!("{}/", item.name.trim_end_matches('/'))
+                } else {
+                    item.name.clone()
+                };
                 let mut w = Written {
                     name: name.into_bytes(),
                     method: STORED,
@@ -344,16 +395,29 @@ pub(crate) fn write(items: &[Item], part: &mut crate::Part, level: u32, ctx: &mu
                         bail!("iptal");
                     };
                     let p = p?;
-                    (w.method, w.crc, w.size, w.packed) = (p.method, p.crc, p.size, p.data.len() as u64);
+                    (w.method, w.crc, w.size, w.packed) =
+                        (p.method, p.crc, p.size, p.data.len() as u64);
                     let zip64 = force64 || w.size >= U32_MAX || w.packed >= U32_MAX;
                     out.put(&local_header(&w, zip64))?;
-                    out.put(&p.data).with_context(|| crate::tr::tr("Yazılamadı: {path}").replace("{path}", &shown))?;
+                    out.put(&p.data).with_context(|| {
+                        crate::tr::tr("Yazılamadı: {path}").replace("{path}", &shown)
+                    })?;
                     drop(p);
                     pool.release(i);
                     ctx.done += w.size;
                 } else {
-                    let mut src = File::open(&item.path).with_context(|| crate::tr::tr("Dosya açılamadı: {path}").replace("{path}", &item.path.display().to_string()))?;
-                    stream_big(&mut out, &mut w, &mut src, &item.path.display().to_string(), level, ctx)?;
+                    let mut src = File::open(&item.path).with_context(|| {
+                        crate::tr::tr("Dosya açılamadı: {path}")
+                            .replace("{path}", &item.path.display().to_string())
+                    })?;
+                    stream_big(
+                        &mut out,
+                        &mut w,
+                        &mut src,
+                        &item.path.display().to_string(),
+                        level,
+                        ctx,
+                    )?;
                 }
                 ctx.emit(false);
                 written.push(w);
@@ -370,27 +434,43 @@ pub(crate) fn write(items: &[Item], part: &mut crate::Part, level: u32, ctx: &mu
 }
 
 /// A conversion's members as a ZIP: the small ones compressed in memory by a pool, written in order; big ones streamed.
-pub(crate) fn write_stream(s: &mut crate::convert::Stream, part: &mut crate::Part, level: u32, ctx: &mut CompressCtx) -> Result<()> {
-    let threads = std::thread::available_parallelism().map_or(4, |n| n.get()).clamp(1, 32);
+pub(crate) fn write_stream(
+    s: &mut crate::convert::Stream,
+    part: &mut crate::Part,
+    level: u32,
+    ctx: &mut CompressCtx,
+) -> Result<()> {
+    let threads = std::thread::available_parallelism()
+        .map_or(4, |n| n.get())
+        .clamp(1, 32);
     let (jobs, inbox) = std::sync::mpsc::channel::<(usize, Vec<u8>)>();
     let inbox = Mutex::new(inbox);
     let done = Mutex::new(BTreeMap::new());
     let ready = Condvar::new();
     let stop = AtomicBool::new(false);
     let shown = part.path().display().to_string();
-    let mut out = Out { w: BufWriter::with_capacity(1 << 20, part), pos: 0 };
-    let mut q = Queue { waiting: VecDeque::new(), held: 0, written: Vec::new() };
+    let mut out = Out {
+        w: BufWriter::with_capacity(1 << 20, part),
+        pos: 0,
+    };
+    let mut q = Queue {
+        waiting: VecDeque::new(),
+        held: 0,
+        written: Vec::new(),
+    };
     std::thread::scope(|sc| -> Result<()> {
         for _ in 0..threads {
-            sc.spawn(|| loop {
-                let job = inbox.lock().unwrap().recv();
-                let Ok((i, raw)) = job else { return };
-                if stop.load(Ordering::Relaxed) {
-                    return;
+            sc.spawn(|| {
+                loop {
+                    let job = inbox.lock().unwrap().recv();
+                    let Ok((i, raw)) = job else { return };
+                    if stop.load(Ordering::Relaxed) {
+                        return;
+                    }
+                    let r = pack_bytes(raw, level);
+                    done.lock().unwrap().insert(i, r);
+                    ready.notify_all();
                 }
-                let r = pack_bytes(raw, level);
-                done.lock().unwrap().insert(i, r);
-                ready.notify_all();
             });
         }
         // dropped however the loop ends, so that the workers end
@@ -401,8 +481,22 @@ pub(crate) fn write_stream(s: &mut crate::convert::Stream, part: &mut crate::Par
                 while q.put(&mut out, &done, &ready, &shown, ctx, false)? {}
                 let Some(m) = s.next_member()? else { break };
                 let t = Some(m.mtime.unwrap_or_else(SystemTime::now));
-                let name = if m.is_dir { format!("{}/", m.name) } else { m.name.clone() };
-                let mut w = Written { name: name.into_bytes(), method: STORED, crc: 0, size: 0, packed: 0, offset: 0, dos: dos_time(t), unix: unix_secs(t), is_dir: m.is_dir };
+                let name = if m.is_dir {
+                    format!("{}/", m.name)
+                } else {
+                    m.name.clone()
+                };
+                let mut w = Written {
+                    name: name.into_bytes(),
+                    method: STORED,
+                    crc: 0,
+                    size: 0,
+                    packed: 0,
+                    offset: 0,
+                    dos: dos_time(t),
+                    unix: unix_secs(t),
+                    is_dir: m.is_dir,
+                };
                 if m.is_dir {
                     q.waiting.push_back((w, None));
                 } else if m.size <= IN_MEMORY {
@@ -412,7 +506,8 @@ pub(crate) fn write_stream(s: &mut crate::convert::Stream, part: &mut crate::Par
                     while q.held > 0 && q.held + need > BUDGET {
                         q.put(&mut out, &done, &ready, &shown, ctx, true)?;
                     }
-                    jobs.send((next, raw)).map_err(|e| io::Error::other(e.to_string()))?;
+                    jobs.send((next, raw))
+                        .map_err(|e| io::Error::other(e.to_string()))?;
                     q.held += need;
                     q.waiting.push_back((w, Some((next, need))));
                     next += 1;
@@ -451,7 +546,9 @@ impl Queue {
         ctx: &mut CompressCtx,
         wait: bool,
     ) -> Result<bool> {
-        let Some(job) = self.waiting.front().map(|(_, job)| *job) else { return Ok(false) };
+        let Some(job) = self.waiting.front().map(|(_, job)| *job) else {
+            return Ok(false);
+        };
         let packed = match job {
             None => None,
             Some((i, _)) if !wait && !done.lock().unwrap().contains_key(&i) => return Ok(false),
@@ -469,9 +566,12 @@ impl Queue {
         match packed {
             None => out.put(&local_header(&w, false))?,
             Some(p) => {
-                (w.method, w.crc, w.size, w.packed) = (p.method, p.crc, p.size, p.data.len() as u64);
+                (w.method, w.crc, w.size, w.packed) =
+                    (p.method, p.crc, p.size, p.data.len() as u64);
                 out.put(&local_header(&w, w.size >= U32_MAX || w.packed >= U32_MAX))?;
-                out.put(&p.data).with_context(|| crate::tr::tr("Yazılamadı: {path}").replace("{path}", shown))?;
+                out.put(&p.data).with_context(|| {
+                    crate::tr::tr("Yazılamadı: {path}").replace("{path}", shown)
+                })?;
             }
         }
         self.written.push(w);
@@ -490,21 +590,56 @@ fn central<W: Write + Seek>(out: &mut Out<W>, written: &[Written], force64: bool
     if force64 || n >= 0xFFFF || cd_start >= U32_MAX || cd_size >= U32_MAX {
         let z64 = out.pos;
         let mut e = Le::default();
-        e.u32(0x0606_4b50).u64(44).u16(45).u16(45).u32(0).u32(0).u64(n).u64(n).u64(cd_size).u64(cd_start);
+        e.u32(0x0606_4b50)
+            .u64(44)
+            .u16(45)
+            .u16(45)
+            .u32(0)
+            .u32(0)
+            .u64(n)
+            .u64(n)
+            .u64(cd_size)
+            .u64(cd_start);
         e.u32(0x0706_4b50).u32(0).u64(z64).u32(1);
         out.put(&e.0)?;
     }
     let mut e = Le::default();
-    let c16 = |v: u64| if force64 || v >= 0xFFFF { 0xFFFF } else { v as u16 };
-    let c32 = |v: u64| if force64 || v >= U32_MAX { U32_MAX as u32 } else { v as u32 };
-    e.u32(0x0605_4b50).u16(0).u16(0).u16(c16(n)).u16(c16(n)).u32(c32(cd_size)).u32(c32(cd_start)).u16(0);
+    let c16 = |v: u64| {
+        if force64 || v >= 0xFFFF {
+            0xFFFF
+        } else {
+            v as u16
+        }
+    };
+    let c32 = |v: u64| {
+        if force64 || v >= U32_MAX {
+            U32_MAX as u32
+        } else {
+            v as u32
+        }
+    };
+    e.u32(0x0605_4b50)
+        .u16(0)
+        .u16(0)
+        .u16(c16(n))
+        .u16(c16(n))
+        .u32(c32(cd_size))
+        .u32(c32(cd_start))
+        .u16(0);
     out.put(&e.0)?;
     out.w.flush()?;
     Ok(())
 }
 
 /// A big file: Deflate-streamed by the writer, then its local header patched in place.
-fn stream_big<W: Write + Seek>(out: &mut Out<W>, w: &mut Written, src: &mut dyn Read, shown: &str, level: u32, ctx: &mut CompressCtx) -> Result<()> {
+fn stream_big<W: Write + Seek>(
+    out: &mut Out<W>,
+    w: &mut Written,
+    src: &mut dyn Read,
+    shown: &str,
+    level: u32,
+    ctx: &mut CompressCtx,
+) -> Result<()> {
     // ZIP64 header layout from the start, so the patch has room for any size
     w.method = if level == 0 { STORED } else { DEFLATE };
     let header = local_header(w, true);
@@ -519,7 +654,9 @@ fn stream_big<W: Write + Seek>(out: &mut Out<W>, w: &mut Written, src: &mut dyn 
                 ctx.was_cancelled = true;
                 bail!("iptal");
             }
-            let k = src.read(&mut buf).with_context(|| crate::tr::tr("Okunamadı: {path}").replace("{path}", shown))?;
+            let k = src
+                .read(&mut buf)
+                .with_context(|| crate::tr::tr("Okunamadı: {path}").replace("{path}", shown))?;
             if k == 0 {
                 return Ok(());
             }
@@ -551,8 +688,16 @@ fn stream_big<W: Write + Seek>(out: &mut Out<W>, w: &mut Written, src: &mut dyn 
 }
 
 /// A ZIP with WinZip AES-256: the pool seals small files alone, this thread merges them in order.
-pub(crate) fn write_aes(items: &[Item], part: &mut crate::Part, level: u32, password: &str, ctx: &mut CompressCtx) -> Result<()> {
-    let threads = std::thread::available_parallelism().map_or(4, |n| n.get()).clamp(1, 32);
+pub(crate) fn write_aes(
+    items: &[Item],
+    part: &mut crate::Part,
+    level: u32,
+    password: &str,
+    ctx: &mut CompressCtx,
+) -> Result<()> {
+    let threads = std::thread::available_parallelism()
+        .map_or(4, |n| n.get())
+        .clamp(1, 32);
     let seal_one = |item: &Item| seal(item, level, password);
     let pool = Pool::new(items, &seal_one);
     let mut zw = zip::ZipWriter::new(BufWriter::with_capacity(crate::CHUNK, part));
@@ -594,10 +739,19 @@ pub(crate) fn write_aes(items: &[Item], part: &mut crate::Part, level: u32, pass
 
 /// One file as a one-entry archive in memory, with a salt of its own; and the bytes read.
 fn seal(item: &Item, level: u32, password: &str) -> Result<(Vec<u8>, u64)> {
-    let src = File::open(&item.path).with_context(|| crate::tr::tr("Dosya açılamadı: {path}").replace("{path}", &item.path.display().to_string()))?;
+    let src = File::open(&item.path).with_context(|| {
+        crate::tr::tr("Dosya açılamadı: {path}").replace("{path}", &item.path.display().to_string())
+    })?;
     let mut zw = zip::ZipWriter::new(io::Cursor::new(Vec::new()));
-    zw.start_file(item.name.clone(), crate::zip_options(item, level).with_aes_encryption(zip::AesMode::Aes256, password))?;
-    let n = io::copy(&mut io::BufReader::with_capacity(crate::CHUNK, src), &mut zw).with_context(|| format!("Eklenemedi: {}", item.path.display()))?;
+    zw.start_file(
+        item.name.clone(),
+        crate::zip_options(item, level).with_aes_encryption(zip::AesMode::Aes256, password),
+    )?;
+    let n = io::copy(
+        &mut io::BufReader::with_capacity(crate::CHUNK, src),
+        &mut zw,
+    )
+    .with_context(|| format!("Eklenemedi: {}", item.path.display()))?;
     Ok((zw.finish()?.into_inner(), n))
 }
 
@@ -610,14 +764,28 @@ mod tests {
     fn tree(root: &Path) {
         let _ = fs::remove_dir_all(root);
         fs::create_dir_all(root.join("alt klasör/boş")).unwrap();
-        fs::write(root.join("şiir.txt"), "Gökyüzü ışıl ışıl
-".repeat(500)).unwrap();
+        fs::write(
+            root.join("şiir.txt"),
+            "Gökyüzü ışıl ışıl
+"
+            .repeat(500),
+        )
+        .unwrap();
         fs::write(root.join("boş.dat"), b"").unwrap();
-        let rnd: Vec<u8> = (0..300_000u32).map(|i| (i.wrapping_mul(2654435761) >> 13) as u8).collect();
+        let rnd: Vec<u8> = (0..300_000u32)
+            .map(|i| (i.wrapping_mul(2654435761) >> 13) as u8)
+            .collect();
         fs::write(root.join("alt klasör/büyük-rastgele.bin"), &rnd).unwrap(); // > test threshold: streamed
         for i in 0..200 {
-            fs::write(root.join(format!("alt klasör/f{i:03}.txt")), format!("satır {i}
-").repeat(i + 1)).unwrap();
+            fs::write(
+                root.join(format!("alt klasör/f{i:03}.txt")),
+                format!(
+                    "satır {i}
+"
+                )
+                .repeat(i + 1),
+            )
+            .unwrap();
         }
     }
 
@@ -625,13 +793,36 @@ mod tests {
         super::super::collect(&[root.to_path_buf()], &[]).unwrap()
     }
 
-    fn ctx<'a>(p: &'a mut dyn FnMut(super::super::Progress), c: &'a dyn Fn() -> bool) -> CompressCtx<'a> {
-        CompressCtx { progress: p, cancelled: c, done: 0, total: 0, last_emit: 0, was_cancelled: false, current: String::new() }
+    fn ctx<'a>(
+        p: &'a mut dyn FnMut(super::super::Progress),
+        c: &'a dyn Fn() -> bool,
+    ) -> CompressCtx<'a> {
+        CompressCtx {
+            progress: p,
+            cancelled: c,
+            done: 0,
+            total: 0,
+            last_emit: 0,
+            was_cancelled: false,
+            current: String::new(),
+        }
     }
 
     /// [`write`] into `arch` itself.
-    fn write_at(items: &[Item], arch: &Path, level: u32, cx: &mut CompressCtx, force64: bool) -> Result<()> {
-        write(items, &mut crate::Part::One(crate::create_part(arch).unwrap(), arch.to_path_buf()), level, cx, force64)
+    fn write_at(
+        items: &[Item],
+        arch: &Path,
+        level: u32,
+        cx: &mut CompressCtx,
+        force64: bool,
+    ) -> Result<()> {
+        write(
+            items,
+            &mut crate::Part::One(crate::create_part(arch).unwrap(), arch.to_path_buf()),
+            level,
+            cx,
+            force64,
+        )
     }
 
     /// Reads the archive back with the zip crate (an independent reader) and compares.
@@ -659,7 +850,10 @@ mod tests {
         let _ = fs::remove_dir_all(&out);
         super::super::extract(arch, &out, &mut |_| {}, &|| false).unwrap();
         let a = out.join(&base).join("alt klasör/büyük-rastgele.bin");
-        assert_eq!(fs::read(a).unwrap(), fs::read(root.join("alt klasör/büyük-rastgele.bin")).unwrap());
+        assert_eq!(
+            fs::read(a).unwrap(),
+            fs::read(root.join("alt klasör/büyük-rastgele.bin")).unwrap()
+        );
         assert!(out.join(&base).join("alt klasör/boş").is_dir());
         let _ = fs::remove_dir_all(&out);
     }
@@ -704,10 +898,13 @@ mod tests {
         tree(&root);
         let arch = b.join("c.zip");
         let n = std::cell::Cell::new(0);
-        let (mut p, c) = (|_| {}, || {
-            n.set(n.get() + 1);
-            n.get() > 20
-        });
+        let (mut p, c) = (
+            |_| {},
+            || {
+                n.set(n.get() + 1);
+                n.get() > 20
+            },
+        );
         let mut cx = ctx(&mut p, &c);
         assert!(write_at(&items(&root), &arch, 6, &mut cx, false).is_err());
         assert!(cx.was_cancelled);
@@ -718,7 +915,13 @@ mod tests {
 
     /// [`write_aes`] into `arch` itself.
     fn write_aes_at(items: &[Item], arch: &Path, level: u32, cx: &mut CompressCtx) -> Result<()> {
-        write_aes(items, &mut crate::Part::One(crate::create_part(arch).unwrap(), arch.to_path_buf()), level, PW, cx)
+        write_aes(
+            items,
+            &mut crate::Part::One(crate::create_part(arch).unwrap(), arch.to_path_buf()),
+            level,
+            PW,
+            cx,
+        )
     }
 
     /// The zip crate writing every entry itself, one after the other.
@@ -739,15 +942,23 @@ mod tests {
         let root = b.join("kaynak");
         tree(&root);
         // incompressible and under the test threshold: sealed on the pool
-        let rnd: Vec<u8> = (0..100_000u32).map(|i| (i.wrapping_mul(2246822519).rotate_left(13) >> 7) as u8).collect();
+        let rnd: Vec<u8> = (0..100_000u32)
+            .map(|i| (i.wrapping_mul(2246822519).rotate_left(13) >> 7) as u8)
+            .collect();
         fs::write(root.join("rastgele küçük.bin"), &rnd[..40_000]).unwrap();
         // over it, streamed between sealed files
         fs::write(root.join("zz büyük.bin"), &rnd).unwrap();
         let items = items(&root);
-        let z = items.iter().position(|i| i.name.ends_with("zz büyük.bin")).unwrap();
+        let z = items
+            .iter()
+            .position(|i| i.name.ends_with("zz büyük.bin"))
+            .unwrap();
         assert!(!items[z - 1].is_dir && !items[z + 1].is_dir);
         for level in [0, 5, 9] {
-            let (ours, alone) = (b.join(format!("p{level}.zip")), b.join(format!("s{level}.zip")));
+            let (ours, alone) = (
+                b.join(format!("p{level}.zip")),
+                b.join(format!("s{level}.zip")),
+            );
             let (mut p, c) = (|_| {}, || false);
             write_aes_at(&items, &ours, level, &mut ctx(&mut p, &c)).unwrap();
             write_aes_alone(&items, &alone, level);
@@ -760,11 +971,24 @@ mod tests {
             let mut salts = std::collections::HashSet::new();
             for i in 0..zx.len() {
                 let (fx, fy) = (zx.by_index_raw(i).unwrap(), zy.by_index_raw(i).unwrap());
-                let at = |f: &zip::read::ZipFile<_>| (f.name_raw().to_vec(), f.header_start(), f.data_start(), f.compressed_size());
+                let at = |f: &zip::read::ZipFile<_>| {
+                    (
+                        f.name_raw().to_vec(),
+                        f.header_start(),
+                        f.data_start(),
+                        f.compressed_size(),
+                    )
+                };
                 assert_eq!(at(&fx), at(&fy), "level {level}, #{i}");
-                let (s, n) = (fx.data_start().unwrap() as usize, fx.compressed_size() as usize);
+                let (s, n) = (
+                    fx.data_start().unwrap() as usize,
+                    fx.compressed_size() as usize,
+                );
                 if fx.encrypted() {
-                    assert!(salts.insert(x[s..s + 16].to_vec()), "level {level}: salt used twice");
+                    assert!(
+                        salts.insert(x[s..s + 16].to_vec()),
+                        "level {level}: salt used twice"
+                    );
                     assert_ne!(x[s..s + 16], y[s..s + 16]);
                 }
                 mx[s..s + n].fill(0);
@@ -791,7 +1015,9 @@ mod tests {
         write_at(&items, &plain, 5, &mut ctx(&mut p, &c), false).unwrap();
         let names = |a: &Path| {
             let mut z = zip::ZipArchive::new(fs::File::open(a).unwrap()).unwrap();
-            (0..z.len()).map(|i| z.by_index_raw(i).unwrap().name().unwrap().to_string()).collect::<Vec<_>>()
+            (0..z.len())
+                .map(|i| z.by_index_raw(i).unwrap().name().unwrap().to_string())
+                .collect::<Vec<_>>()
         };
         assert_eq!(names(&arch), names(&plain));
 
@@ -805,7 +1031,11 @@ mod tests {
                 assert!(on_disk.is_dir(), "{name}");
                 continue;
             }
-            assert_eq!(f.get_metadata().aes_settings().map(|a| a.0), Some(zip::AesMode::Aes256), "{name}");
+            assert_eq!(
+                f.get_metadata().aes_settings().map(|a| a.0),
+                Some(zip::AesMode::Aes256),
+                "{name}"
+            );
             let mut got = Vec::new();
             f.read_to_end(&mut got).unwrap();
             assert_eq!(got, fs::read(&on_disk).unwrap(), "{name}");
@@ -815,15 +1045,26 @@ mod tests {
         for i in 0..za.len() {
             // the 2-byte check value can pass a wrong password by chance; the MAC then fails
             if let Ok(mut f) = za.by_index_decrypt(i, "gizli şifre".as_bytes()) {
-                assert!(f.is_dir() || f.read_to_end(&mut Vec::new()).is_err(), "#{i}");
+                assert!(
+                    f.is_dir() || f.read_to_end(&mut Vec::new()).is_err(),
+                    "#{i}"
+                );
             }
         }
 
-        let opts = |p: &str| crate::Options { password: Some(p.into()), ..Default::default() };
+        let opts = |p: &str| crate::Options {
+            password: Some(p.into()),
+            ..Default::default()
+        };
         let e = crate::check_password(&arch, &opts("gizli şifre")).unwrap_err();
-        assert_eq!(e.downcast_ref::<crate::PasswordError>(), Some(&crate::PasswordError::Wrong));
+        assert_eq!(
+            e.downcast_ref::<crate::PasswordError>(),
+            Some(&crate::PasswordError::Wrong)
+        );
         let out = b.join("out");
-        assert!(crate::extract_with(&arch, &out, &opts("gizli şifre"), &mut |_| {}, &|| false).is_err());
+        assert!(
+            crate::extract_with(&arch, &out, &opts("gizli şifre"), &mut |_| {}, &|| false).is_err()
+        );
         crate::check_password(&arch, &opts(PW)).unwrap();
         let listed = crate::list_with(&arch, &opts(PW)).unwrap();
         assert_eq!(listed.len(), items.len());
@@ -831,7 +1072,12 @@ mod tests {
         let st = crate::extract_with(&arch, &out, &opts(PW), &mut |_| {}, &|| false).unwrap();
         assert_eq!(st.files, 203);
         for item in items.iter().filter(|i| !i.is_dir) {
-            assert_eq!(fs::read(out.join(&item.name)).unwrap(), fs::read(&item.path).unwrap(), "{}", item.name);
+            assert_eq!(
+                fs::read(out.join(&item.name)).unwrap(),
+                fs::read(&item.path).unwrap(),
+                "{}",
+                item.name
+            );
         }
         assert!(out.join("kaynak/alt klasör/boş").is_dir());
         let _ = fs::remove_dir_all(&b);
@@ -844,10 +1090,13 @@ mod tests {
         tree(&root);
         let arch = b.join("c.zip");
         let n = std::cell::Cell::new(0);
-        let (mut p, c) = (|_| {}, || {
-            n.set(n.get() + 1);
-            n.get() > 20
-        });
+        let (mut p, c) = (
+            |_| {},
+            || {
+                n.set(n.get() + 1);
+                n.get() > 20
+            },
+        );
         let mut cx = ctx(&mut p, &c);
         assert!(write_aes_at(&items(&root), &arch, 6, &mut cx).is_err());
         assert!(cx.was_cancelled);
@@ -863,9 +1112,16 @@ mod tests {
         fs::create_dir_all(root.join("sonra")).unwrap();
         // zeros without writing them: NTFS reads past a file's written data as zeros
         let big = (4u64 << 30) + 12_345;
-        fs::File::create(root.join("büyük.bin")).unwrap().set_len(big).unwrap();
+        fs::File::create(root.join("büyük.bin"))
+            .unwrap()
+            .set_len(big)
+            .unwrap();
         for i in 0..20 {
-            fs::write(root.join(format!("sonra/f{i:02}.txt")), format!("satır {i}\n").repeat(i + 1)).unwrap();
+            fs::write(
+                root.join(format!("sonra/f{i:02}.txt")),
+                format!("satır {i}\n").repeat(i + 1),
+            )
+            .unwrap();
         }
         let items = items(&root);
         let arch = b.join("z64.zip");
@@ -888,12 +1144,21 @@ mod tests {
                 assert_eq!(got, fs::read(&item.path).unwrap(), "{}", item.name);
             }
         }
-        let opts = crate::Options { password: Some(PW.into()), only: vec!["kaynak/sonra".into()], ..Default::default() };
+        let opts = crate::Options {
+            password: Some(PW.into()),
+            only: vec!["kaynak/sonra".into()],
+            ..Default::default()
+        };
         let out = b.join("out");
         let st = crate::extract_with(&arch, &out, &opts, &mut |_| {}, &|| false).unwrap();
         assert_eq!(st.files, 20);
         for item in items.iter().filter(|i| !i.is_dir && i.size != big) {
-            assert_eq!(fs::read(out.join(&item.name)).unwrap(), fs::read(&item.path).unwrap(), "{}", item.name);
+            assert_eq!(
+                fs::read(out.join(&item.name)).unwrap(),
+                fs::read(&item.path).unwrap(),
+                "{}",
+                item.name
+            );
         }
         let _ = fs::remove_dir_all(&b);
     }

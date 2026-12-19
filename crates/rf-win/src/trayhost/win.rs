@@ -36,34 +36,49 @@ use std::thread::JoinHandle;
 
 use crossbeam_channel::Receiver;
 use windows::Win32::Foundation::{CloseHandle, HANDLE, HWND, LPARAM, LRESULT, RECT, WPARAM};
-use windows::Win32::Graphics::Gdi::{BI_RGB, BITMAP, BITMAPINFO, BITMAPINFOHEADER, DIB_RGB_COLORS, DeleteObject, GetDC, GetDIBits, GetObjectW, HBITMAP, HGDIOBJ, ReleaseDC};
+use windows::Win32::Graphics::Gdi::{
+    BI_RGB, BITMAP, BITMAPINFO, BITMAPINFOHEADER, DIB_RGB_COLORS, DeleteObject, GetDC, GetDIBits,
+    GetObjectW, HBITMAP, HGDIOBJ, ReleaseDC,
+};
 use windows::Win32::System::DataExchange::{COPYDATASTRUCT, GlobalGetAtomNameW};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows::Win32::System::Threading::{OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW};
-use windows::Win32::UI::HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetThreadDpiAwarenessContext};
+use windows::Win32::System::Threading::{
+    OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
+};
+use windows::Win32::UI::HiDpi::{
+    DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetThreadDpiAwarenessContext,
+};
 use windows::Win32::UI::Shell::SHFreeShared;
 use windows::Win32::UI::WindowsAndMessaging::{
-    AllowSetForegroundWindow, CS_DBLCLKS, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, EnumPropsExW, EnumWindows, FindWindowExW, GWL_EXSTYLE,
-    FindWindowW, GetClassNameW, GetMessageW, GetPropW, GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId, HICON, HWND_BROADCAST, HWND_MESSAGE, HWND_TOPMOST, ICONINFO, IsWindow, KillTimer,
-    LWA_ALPHA, MSG, PM_REMOVE, PeekMessageW, PostMessageW, PostQuitMessage, RegisterClassExW, RegisterWindowMessageW, RemovePropW, SMTO_ABORTIFHUNG, SW_SHOWNOACTIVATE, SWP_NOACTIVATE,
-    SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SendMessageTimeoutW, SendNotifyMessageW, SetLayeredWindowAttributes, SetPropW, SetTimer, SetWindowLongPtrW, SetWindowPos,
-    ShowWindow, TranslateMessage, UnregisterClassW, WM_CLOSE, WM_COPYDATA, WM_DESTROY, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_ENDSESSION, WM_QUERYENDSESSION, WM_SETTINGCHANGE,
-    WM_TIMER, WNDCLASSEXW, WS_CHILD, WS_CLIPCHILDREN, WS_CLIPSIBLINGS, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
-    GetIconInfo, InSendMessage,
+    AllowSetForegroundWindow, CS_DBLCLKS, CreateWindowExW, DefWindowProcW, DestroyWindow,
+    DispatchMessageW, EnumPropsExW, EnumWindows, FindWindowExW, FindWindowW, GWL_EXSTYLE,
+    GetClassNameW, GetIconInfo, GetMessageW, GetPropW, GetWindowLongPtrW, GetWindowRect,
+    GetWindowThreadProcessId, HICON, HWND_BROADCAST, HWND_MESSAGE, HWND_TOPMOST, ICONINFO,
+    InSendMessage, IsWindow, KillTimer, LWA_ALPHA, MSG, PM_REMOVE, PeekMessageW, PostMessageW,
+    PostQuitMessage, RegisterClassExW, RegisterWindowMessageW, RemovePropW, SMTO_ABORTIFHUNG,
+    SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SendMessageTimeoutW,
+    SendNotifyMessageW, SetLayeredWindowAttributes, SetPropW, SetTimer, SetWindowLongPtrW,
+    SetWindowPos, ShowWindow, TranslateMessage, UnregisterClassW, WM_CLOSE, WM_COPYDATA,
+    WM_DESTROY, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_ENDSESSION, WM_QUERYENDSESSION,
+    WM_SETTINGCHANGE, WM_TIMER, WNDCLASSEXW, WS_CHILD, WS_CLIPCHILDREN, WS_CLIPSIBLINGS,
+    WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
 };
 use windows::core::{BOOL, PCWSTR, PWSTR, w};
 
 use super::core::{Core, CoreConfig};
-use super::host::TrayHostConfig;
 use super::handshake::Handshake;
+use super::host::TrayHostConfig;
 use super::lifecycle::{Lifecycle, TICK_MS, props_to_remove, should_mirror_prop};
 use super::model::IconBitmap;
 use super::pixels;
 use super::relay::{MsgSender, RelayCore, TrayFinder};
 use super::shared::{Shared, bump};
 use super::traits::{Broadcast, IconPixels, OwnerSend, Raw, SystemClock, TrayWindow};
-use crate::tray_wire::forward::{Method, Outcome, SelfIdentity, WM_TRAY_LOAD_IN_PROC, WindowInfo, method_for, shared_atom_owner_pid};
 use crate::tray_wire::TRAY_CLASS;
+use crate::tray_wire::forward::{
+    Method, Outcome, SelfIdentity, WM_TRAY_LOAD_IN_PROC, WindowInfo, method_for,
+    shared_atom_owner_pid,
+};
 
 /// How long a message passed on may wait for Explorer. The same 4 s as shell32's own wait for the taskbar: a shorter limit would fail
 /// calls that would have succeeded, and Explorer would still process the message afterwards (a program that tries again adds twice).
@@ -85,7 +100,10 @@ fn exe_file_name(pid: u32) -> Option<String> {
         let r = QueryFullProcessImageNameW(h, PROCESS_NAME_WIN32, PWSTR(buf.as_mut_ptr()), &mut n);
         let _ = CloseHandle(h);
         r.ok()?;
-        String::from_utf16_lossy(&buf[..n as usize]).rsplit(['\\', '/']).next().map(str::to_string)
+        String::from_utf16_lossy(&buf[..n as usize])
+            .rsplit(['\\', '/'])
+            .next()
+            .map(str::to_string)
     }
 }
 
@@ -106,7 +124,12 @@ impl TrayFinder for Win32Finder {
             {
                 let mut pid = 0u32;
                 unsafe { GetWindowThreadProcessId(h, Some(&mut pid)) };
-                out.push(WindowInfo { hwnd: h.0 as isize, class, pid, exe: exe_file_name(pid) });
+                out.push(WindowInfo {
+                    hwnd: h.0 as isize,
+                    class,
+                    pid,
+                    exe: exe_file_name(pid),
+                });
             }
             BOOL(1)
         }
@@ -119,7 +142,10 @@ impl TrayFinder for Win32Finder {
 
     fn is_tray_window(&self, hwnd: isize) -> bool {
         let h = hwnd_of(hwnd);
-        unsafe { IsWindow(Some(h)).as_bool() }.then(|| class_of(h)).flatten().is_some_and(|c| c == TRAY_CLASS)
+        unsafe { IsWindow(Some(h)).as_bool() }
+            .then(|| class_of(h))
+            .flatten()
+            .is_some_and(|c| c == TRAY_CLASS)
     }
 }
 
@@ -143,7 +169,15 @@ impl MsgSender for Win32Sender {
                 return Outcome::TargetGone;
             }
             let mut result = 0usize;
-            let r = SendMessageTimeoutW(h, raw.msg, WPARAM(raw.wparam), LPARAM(raw.lparam), SMTO_ABORTIFHUNG, self.timeout_ms, Some(&mut result));
+            let r = SendMessageTimeoutW(
+                h,
+                raw.msg,
+                WPARAM(raw.wparam),
+                LPARAM(raw.lparam),
+                SMTO_ABORTIFHUNG,
+                self.timeout_ms,
+                Some(&mut result),
+            );
             if r.0 != 0 {
                 Outcome::Delivered(result as isize)
             } else if IsWindow(Some(h)).as_bool() {
@@ -161,7 +195,15 @@ impl MsgSender for Win32Sender {
                 return Outcome::TargetGone;
             }
             // A time limit of 0: the message is queued with its data copied and nothing is waited for; no answer is read.
-            let _ = SendMessageTimeoutW(h, raw.msg, WPARAM(raw.wparam), LPARAM(raw.lparam), SMTO_ABORTIFHUNG, 0, None);
+            let _ = SendMessageTimeoutW(
+                h,
+                raw.msg,
+                WPARAM(raw.wparam),
+                LPARAM(raw.lparam),
+                SMTO_ABORTIFHUNG,
+                0,
+                None,
+            );
             if IsWindow(Some(h)).as_bool() {
                 Outcome::Posted
             } else {
@@ -171,7 +213,15 @@ impl MsgSender for Win32Sender {
     }
 
     fn post(&self, target: isize, raw: Raw) -> bool {
-        unsafe { PostMessageW(Some(hwnd_of(target)), raw.msg, WPARAM(raw.wparam), LPARAM(raw.lparam)) }.is_ok()
+        unsafe {
+            PostMessageW(
+                Some(hwnd_of(target)),
+                raw.msg,
+                WPARAM(raw.wparam),
+                LPARAM(raw.lparam),
+            )
+        }
+        .is_ok()
     }
 }
 
@@ -205,9 +255,12 @@ impl OwnerSend for Win32Owners {
                 // Said once, with Windows' reason and no name: a report of "the icon does nothing" then has a line to go by (access
                 // denied is a program that runs as administrator and does not let the message in). Once, because the pointer
                 // moving over such an icon sends a message at every move.
-                static SAID: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+                static SAID: std::sync::atomic::AtomicBool =
+                    std::sync::atomic::AtomicBool::new(false);
                 if !SAID.swap(true, std::sync::atomic::Ordering::Relaxed) {
-                    log::warn!("tray host: a message for an icon's program could not be sent (said once in a run): {e}");
+                    log::warn!(
+                        "tray host: a message for an icon's program could not be sent (said once in a run): {e}"
+                    );
                 }
                 false
             }
@@ -225,7 +278,8 @@ impl Broadcast for Win32Broadcast {
     fn taskbar_created(&mut self) {
         if self.taskbar_created != 0 {
             unsafe {
-                let _ = SendNotifyMessageW(HWND_BROADCAST, self.taskbar_created, WPARAM(0), LPARAM(0));
+                let _ =
+                    SendNotifyMessageW(HWND_BROADCAST, self.taskbar_created, WPARAM(0), LPARAM(0));
             }
             let told = tell_message_only_windows(self.taskbar_created);
             log::info!("tray host: TaskbarCreated also sent to {told} message-only windows");
@@ -243,14 +297,26 @@ fn tell_message_only_windows(msg: u32) -> usize {
     let mut after = HWND::default();
     // (bounded: a system has some hundreds; the list cannot loop, but a cap keeps a changing list from running long)
     for _ in 0..4096 {
-        let Ok(h) = (unsafe { FindWindowExW(Some(HWND_MESSAGE), Some(after), PCWSTR::null(), PCWSTR::null()) }) else { break };
+        let Ok(h) = (unsafe {
+            FindWindowExW(
+                Some(HWND_MESSAGE),
+                Some(after),
+                PCWSTR::null(),
+                PCWSTR::null(),
+            )
+        }) else {
+            break;
+        };
         if h.0.is_null() {
             break;
         }
         after = h;
         let mut pid = 0u32;
         unsafe { GetWindowThreadProcessId(h, Some(&mut pid)) };
-        if pid != 0 && pid != own && unsafe { SendNotifyMessageW(h, msg, WPARAM(0), LPARAM(0)) }.is_ok() {
+        if pid != 0
+            && pid != own
+            && unsafe { SendNotifyMessageW(h, msg, WPARAM(0), LPARAM(0)) }.is_ok()
+        {
             told += 1;
         }
     }
@@ -263,7 +329,13 @@ pub struct Win32Pixels;
 
 fn bitmap_size(h: HBITMAP) -> Option<(u32, u32)> {
     let mut bm = BITMAP::default();
-    let n = unsafe { GetObjectW(HGDIOBJ(h.0), size_of::<BITMAP>() as i32, Some(&mut bm as *mut _ as *mut _)) };
+    let n = unsafe {
+        GetObjectW(
+            HGDIOBJ(h.0),
+            size_of::<BITMAP>() as i32,
+            Some(&mut bm as *mut _ as *mut _),
+        )
+    };
     (n != 0 && bm.bmWidth > 0 && bm.bmHeight > 0).then_some((bm.bmWidth as u32, bm.bmHeight as u32))
 }
 
@@ -284,7 +356,15 @@ fn dib32(bmp: HBITMAP, w: u32, rows: u32) -> Option<Vec<u8>> {
     };
     unsafe {
         let dc = GetDC(None);
-        let lines = GetDIBits(dc, bmp, 0, rows, Some(data.as_mut_ptr() as *mut _), &mut bmi, DIB_RGB_COLORS);
+        let lines = GetDIBits(
+            dc,
+            bmp,
+            0,
+            rows,
+            Some(data.as_mut_ptr() as *mut _),
+            &mut bmi,
+            DIB_RGB_COLORS,
+        );
         ReleaseDC(None, dc);
         (lines as u32 == rows).then_some(data)
     }
@@ -301,7 +381,11 @@ fn read_icon(hicon: isize) -> Option<IconBitmap> {
                 return None;
             }
             let color = dib32(ii.hbmColor, w, h)?;
-            let mask = if ii.hbmMask.is_invalid() { None } else { dib32(ii.hbmMask, w, h) };
+            let mask = if ii.hbmMask.is_invalid() {
+                None
+            } else {
+                dib32(ii.hbmMask, w, h)
+            };
             let bgra = pixels::from_color_and_mask(&color, mask.as_deref(), w, h)?;
             pixels::to_icon_bitmap(bgra, w, h)
         } else {
@@ -397,7 +481,10 @@ pub fn read_only_facts(hwnd: isize) -> TrayWindowFacts {
             }
         }
     }
-    f.props = explorer_props(h).into_iter().map(|(name, _)| String::from_utf16_lossy(&name[..name.len().saturating_sub(1)])).collect();
+    f.props = explorer_props(h)
+        .into_iter()
+        .map(|(name, _)| String::from_utf16_lossy(&name[..name.len().saturating_sub(1)]))
+        .collect();
     f
 }
 
@@ -420,7 +507,14 @@ pub struct Win32Window {
 
 impl Win32Window {
     pub fn new(visible: bool) -> Win32Window {
-        Win32Window { hwnd: None, child: None, band: None, visible, props: Vec::new(), class_registered: false }
+        Win32Window {
+            hwnd: None,
+            child: None,
+            band: None,
+            visible,
+            props: Vec::new(),
+            class_registered: false,
+        }
     }
 
     /// Removes the properties, forgets the handle, destroys the window. Called by the window procedure for `WM_CLOSE` (so the handle
@@ -432,7 +526,15 @@ impl Win32Window {
                 // Drain any queued `SHEnableServiceObject` (`WM_USER + 238`) messages before `DestroyWindow` discards them,
                 // so their `SHAllocShared` global atoms and section handles do not leak past process exit.
                 let mut qmsg = MSG::default();
-                while PeekMessageW(&mut qmsg, Some(h), WM_TRAY_LOAD_IN_PROC, WM_TRAY_LOAD_IN_PROC, PM_REMOVE).as_bool() {
+                while PeekMessageW(
+                    &mut qmsg,
+                    Some(h),
+                    WM_TRAY_LOAD_IN_PROC,
+                    WM_TRAY_LOAD_IN_PROC,
+                    PM_REMOVE,
+                )
+                .as_bool()
+                {
                     reclaim_own_shared_handle(qmsg.lParam.0);
                 }
                 // (a property set on a window is removed before the window goes, or its name's atom stays behind)
@@ -461,29 +563,98 @@ impl TrayWindow for Win32Window {
         unsafe {
             let hinst = GetModuleHandleW(None).map_err(|e| format!("module handle: {e}"))?;
             let class = w!("Shell_TrayWnd");
-            let wc = WNDCLASSEXW { cbSize: size_of::<WNDCLASSEXW>() as u32, style: CS_DBLCLKS, lpfnWndProc: Some(wndproc), hInstance: hinst.into(), lpszClassName: class, ..Default::default() };
-            if RegisterClassExW(&wc) == 0 && windows::Win32::Foundation::GetLastError() != windows::Win32::Foundation::ERROR_CLASS_ALREADY_EXISTS {
-                return Err(format!("RegisterClassExW: {}", windows::core::Error::from_thread()));
+            let wc = WNDCLASSEXW {
+                cbSize: size_of::<WNDCLASSEXW>() as u32,
+                style: CS_DBLCLKS,
+                lpfnWndProc: Some(wndproc),
+                hInstance: hinst.into(),
+                lpszClassName: class,
+                ..Default::default()
+            };
+            if RegisterClassExW(&wc) == 0
+                && windows::Win32::Foundation::GetLastError()
+                    != windows::Win32::Foundation::ERROR_CLASS_ALREADY_EXISTS
+            {
+                return Err(format!(
+                    "RegisterClassExW: {}",
+                    windows::core::Error::from_thread()
+                ));
             }
             let child_class = w!("TrayNotifyWnd");
-            let cc = WNDCLASSEXW { cbSize: size_of::<WNDCLASSEXW>() as u32, lpfnWndProc: Some(child_proc), hInstance: hinst.into(), lpszClassName: child_class, ..Default::default() };
+            let cc = WNDCLASSEXW {
+                cbSize: size_of::<WNDCLASSEXW>() as u32,
+                lpfnWndProc: Some(child_proc),
+                hInstance: hinst.into(),
+                lpszClassName: child_class,
+                ..Default::default()
+            };
             let _ = RegisterClassExW(&cc);
             self.class_registered = true;
             // 1x1 and hidden; `mirror` gives it Explorer's rectangle
-            let hwnd = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, class, w!(""), WS_POPUP | WS_CLIPCHILDREN | WS_CLIPSIBLINGS, 0, 0, 1, 1, None, None, Some(hinst.into()), None)
-                .map_err(|e| format!("CreateWindowExW: {e}"))?;
+            let hwnd = CreateWindowExW(
+                WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+                class,
+                w!(""),
+                WS_POPUP | WS_CLIPCHILDREN | WS_CLIPSIBLINGS,
+                0,
+                0,
+                1,
+                1,
+                None,
+                None,
+                Some(hinst.into()),
+                None,
+            )
+            .map_err(|e| format!("CreateWindowExW: {e}"))?;
             self.hwnd = Some(hwnd);
-            self.child = CreateWindowExW(Default::default(), child_class, w!(""), WS_CHILD, 0, 0, 1, 1, Some(hwnd), None, Some(hinst.into()), None).ok();
-            let bc = WNDCLASSEXW { cbSize: size_of::<WNDCLASSEXW>() as u32, lpfnWndProc: Some(band_proc), hInstance: hinst.into(), lpszClassName: BAND_CLASS_W, ..Default::default() };
+            self.child = CreateWindowExW(
+                Default::default(),
+                child_class,
+                w!(""),
+                WS_CHILD,
+                0,
+                0,
+                1,
+                1,
+                Some(hwnd),
+                None,
+                Some(hinst.into()),
+                None,
+            )
+            .ok();
+            let bc = WNDCLASSEXW {
+                cbSize: size_of::<WNDCLASSEXW>() as u32,
+                lpfnWndProc: Some(band_proc),
+                hInstance: hinst.into(),
+                lpszClassName: BAND_CLASS_W,
+                ..Default::default()
+            };
             let _ = RegisterClassExW(&bc);
             // (no band window, no badges: the taskband stays Explorer's)
-            self.band = CreateWindowExW(Default::default(), BAND_CLASS_W, w!(""), Default::default(), 0, 0, 0, 0, Some(HWND_MESSAGE), None, Some(hinst.into()), None)
-                .map_err(|e| log::warn!("tray host: no taskband window, so no badges: {e}"))
-                .ok();
+            self.band = CreateWindowExW(
+                Default::default(),
+                BAND_CLASS_W,
+                w!(""),
+                Default::default(),
+                0,
+                0,
+                0,
+                0,
+                Some(HWND_MESSAGE),
+                None,
+                Some(hinst.into()),
+                None,
+            )
+            .map_err(|e| log::warn!("tray host: no taskband window, so no badges: {e}"))
+            .ok();
             if self.visible {
                 // click-through and almost invisible: the taskbar underneath keeps working
                 let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
-                SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex | (WS_EX_LAYERED.0 | WS_EX_TRANSPARENT.0) as isize);
+                SetWindowLongPtrW(
+                    hwnd,
+                    GWL_EXSTYLE,
+                    ex | (WS_EX_LAYERED.0 | WS_EX_TRANSPARENT.0) as isize,
+                );
                 let _ = SetLayeredWindowAttributes(hwnd, Default::default(), 1, LWA_ALPHA);
                 let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
             }
@@ -506,29 +677,59 @@ impl TrayWindow for Win32Window {
     }
 
     fn is_first(&mut self) -> bool {
-        self.hwnd.is_some_and(|h| first_tray_hwnd() == Some(h.0 as isize))
+        self.hwnd
+            .is_some_and(|h| first_tray_hwnd() == Some(h.0 as isize))
     }
 
     fn raise(&mut self) {
         if let Some(h) = self.hwnd {
             // OUR window only; Explorer's is never touched
             unsafe {
-                let _ = SetWindowPos(h, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+                let _ = SetWindowPos(
+                    h,
+                    Some(HWND_TOPMOST),
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+                );
             }
         }
     }
 
     fn mirror(&mut self, explorer_tray: Option<isize>) {
-        let (Some(me), Some(t)) = (self.hwnd, explorer_tray) else { return };
+        let (Some(me), Some(t)) = (self.hwnd, explorer_tray) else {
+            return;
+        };
         let ex = hwnd_of(t);
         unsafe {
             let mut r = RECT::default();
             if GetWindowRect(ex, &mut r).is_ok() {
-                let _ = SetWindowPos(me, None, r.left, r.top, (r.right - r.left).max(1), (r.bottom - r.top).max(1), SWP_NOZORDER | SWP_NOACTIVATE);
-                if let (Some(child), Ok(ec)) = (self.child, FindWindowExW(Some(ex), None, w!("TrayNotifyWnd"), PCWSTR::null())) {
+                let _ = SetWindowPos(
+                    me,
+                    None,
+                    r.left,
+                    r.top,
+                    (r.right - r.left).max(1),
+                    (r.bottom - r.top).max(1),
+                    SWP_NOZORDER | SWP_NOACTIVATE,
+                );
+                if let (Some(child), Ok(ec)) = (
+                    self.child,
+                    FindWindowExW(Some(ex), None, w!("TrayNotifyWnd"), PCWSTR::null()),
+                ) {
                     let mut cr = RECT::default();
                     if GetWindowRect(ec, &mut cr).is_ok() {
-                        let _ = SetWindowPos(child, None, cr.left - r.left, cr.top - r.top, (cr.right - cr.left).max(1), (cr.bottom - cr.top).max(1), SWP_NOZORDER | SWP_NOACTIVATE);
+                        let _ = SetWindowPos(
+                            child,
+                            None,
+                            cr.left - r.left,
+                            cr.top - r.top,
+                            (cr.right - cr.left).max(1),
+                            (cr.bottom - cr.top).max(1),
+                            SWP_NOZORDER | SWP_NOACTIVATE,
+                        );
                     }
                 }
             }
@@ -542,20 +743,34 @@ impl TrayWindow for Win32Window {
             for (name, value) in theirs {
                 // (only the properties that state a fact about the taskbar; the OLE, accessibility and edge-docking ones belong to
                 // Explorer's own window and mean nothing on ours)
-                if !should_mirror_prop(&String::from_utf16_lossy(&name[..name.len().saturating_sub(1)])) {
+                if !should_mirror_prop(&String::from_utf16_lossy(
+                    &name[..name.len().saturating_sub(1)],
+                )) {
                     continue;
                 }
                 // (programs send their taskbar buttons' badges and progress to the window this names: ours while the dock wants the
                 // badges, which passes everything on to Explorer's; Explorer's own otherwise)
                 let value = if name[..name.len().saturating_sub(1)] == *TASKBAND_W {
                     EXPLORER_BAND.with(|e| e.set(value));
-                    crate::dock::badges::taskband(crate::dock::badges::enabled(), self.band.map_or(0, |b| b.0 as isize), value)
+                    crate::dock::badges::taskband(
+                        crate::dock::badges::enabled(),
+                        self.band.map_or(0, |b| b.0 as isize),
+                        value,
+                    )
                 } else {
                     value
                 };
                 // (read back first: only a property that differs is written)
                 let now = GetPropW(me, PCWSTR(name.as_ptr()));
-                if now.0 as isize != value && SetPropW(me, PCWSTR(name.as_ptr()), Some(HANDLE(value as *mut c_void))).is_ok() && !self.props.contains(&name) {
+                if now.0 as isize != value
+                    && SetPropW(
+                        me,
+                        PCWSTR(name.as_ptr()),
+                        Some(HANDLE(value as *mut c_void)),
+                    )
+                    .is_ok()
+                    && !self.props.contains(&name)
+                {
                     self.props.push(name);
                 }
             }
@@ -591,7 +806,15 @@ unsafe extern "system" fn band_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
     if explorer != 0 {
         unsafe {
             if InSendMessage().as_bool() || msg == WM_COPYDATA {
-                let _ = SendMessageTimeoutW(hwnd_of(explorer), msg, wp, lp, SMTO_ABORTIFHUNG, FORWARD_TIMEOUT_MS, Some(&mut answer));
+                let _ = SendMessageTimeoutW(
+                    hwnd_of(explorer),
+                    msg,
+                    wp,
+                    lp,
+                    SMTO_ABORTIFHUNG,
+                    FORWARD_TIMEOUT_MS,
+                    Some(&mut answer),
+                );
             } else {
                 let _ = PostMessageW(Some(hwnd_of(explorer)), msg, wp, lp);
             }
@@ -600,7 +823,9 @@ unsafe extern "system" fn band_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
     if msg == crate::dock::badges::MSG_OVERLAY && crate::dock::badges::enabled() {
         let _ = catch_unwind(|| {
             let picture = if lp.0 == 0 { None } else { read_icon(lp.0) };
-            crate::dock::badges::overlay(wp.0 as isize, picture, |h| unsafe { IsWindow(Some(hwnd_of(h))).as_bool() });
+            crate::dock::badges::overlay(wp.0 as isize, picture, |h| unsafe {
+                IsWindow(Some(hwnd_of(h))).as_bool()
+            });
         });
     }
     LRESULT(answer as isize)
@@ -626,7 +851,9 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
     match catch_unwind(AssertUnwindSafe(|| wndproc_inner(hwnd, msg, wp, lp))) {
         Ok(r) => r,
         Err(_) => {
-            log::error!("tray host: the window procedure panicked (message {msg:#x}); the message is dropped");
+            log::error!(
+                "tray host: the window procedure panicked (message {msg:#x}); the message is dropped"
+            );
             match msg {
                 WM_COPYDATA => LRESULT(0),
                 _ => unsafe { DefWindowProcW(hwnd, msg, wp, lp) },
@@ -639,18 +866,44 @@ fn wndproc_inner(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     let tc = TASKBAR_CREATED.with(Cell::get);
     match msg {
         WM_COPYDATA => {
-            let Some(core) = core_rc() else { return LRESULT(0) };
+            let Some(core) = core_rc() else {
+                return LRESULT(0);
+            };
             // the COPYDATASTRUCT and its data are valid until this returns
             let cds = lp.0 as *const COPYDATASTRUCT;
             if cds.is_null() {
                 return LRESULT(0);
             }
-            let (dw_data, cb, ptr) = unsafe { ((*cds).dwData, (*cds).cbData as usize, (*cds).lpData as *const u8) };
-            let bytes: &[u8] = if cb == 0 || ptr.is_null() { &[] } else { unsafe { std::slice::from_raw_parts(ptr, cb) } };
-            let answer = core.on_copydata(dw_data, bytes, Raw { msg, wparam: wp.0, lparam: lp.0 });
+            let (dw_data, cb, ptr) = unsafe {
+                (
+                    (*cds).dwData,
+                    (*cds).cbData as usize,
+                    (*cds).lpData as *const u8,
+                )
+            };
+            let bytes: &[u8] = if cb == 0 || ptr.is_null() {
+                &[]
+            } else {
+                unsafe { std::slice::from_raw_parts(ptr, cb) }
+            };
+            let answer = core.on_copydata(
+                dw_data,
+                bytes,
+                Raw {
+                    msg,
+                    wparam: wp.0,
+                    lparam: lp.0,
+                },
+            );
             // Explorer had the request and raised its own window meanwhile: ours goes back in front BEFORE the sender gets its
             // answer, or its next call finds Explorer's window first (see `Lifecycle::keep_first`). The tick alone came too late.
-            let raised = LIFE.with(|l| l.try_borrow_mut().ok().and_then(|mut g| g.as_mut().map(|life| life.keep_first()))).unwrap_or(false);
+            let raised = LIFE
+                .with(|l| {
+                    l.try_borrow_mut()
+                        .ok()
+                        .and_then(|mut g| g.as_mut().map(|life| life.keep_first()))
+                })
+                .unwrap_or(false);
             if raised {
                 bump(&core.shared.counters.raised);
             }
@@ -711,7 +964,14 @@ fn wndproc_inner(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             }
             m => {
                 let ans = match core_rc() {
-                    Some(core) => core.on_other(Raw { msg, wparam: wp.0, lparam: lp.0 }, m),
+                    Some(core) => core.on_other(
+                        Raw {
+                            msg,
+                            wparam: wp.0,
+                            lparam: lp.0,
+                        },
+                        m,
+                    ),
                     None => 0,
                 };
                 if msg == WM_TRAY_LOAD_IN_PROC {
@@ -788,7 +1048,11 @@ fn tick() {
     core.shared.beat();
     // (Explorer's window is asked for outside the lifecycle's cell: the lookup can enumerate windows)
     let explorer = core.explorer_tray();
-    let work = LIFE.with(|l| l.try_borrow_mut().ok().and_then(|mut g| g.as_mut().map(|life| life.tick(explorer))));
+    let work = LIFE.with(|l| {
+        l.try_borrow_mut()
+            .ok()
+            .and_then(|mut g| g.as_mut().map(|life| life.tick(explorer)))
+    });
     if let Some(work) = work
         && work.raised
     {
@@ -813,24 +1077,35 @@ static RUNNING: AtomicBool = AtomicBool::new(false);
 /// Starts the host thread and waits (at most 5 s) for it to say that its window exists. Returns the thread and a channel that gets a
 /// message when the thread has ended. If the host is too slow, the starter gives up through `hs` and the host closes the window it
 /// makes late (see `handshake`): a start that reported an error leaves no window behind.
-pub(crate) fn spawn(cfg: &TrayHostConfig, shared: Arc<Shared>, hs: Arc<Handshake>) -> Result<(JoinHandle<()>, Receiver<()>), String> {
-    if RUNNING.compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst).is_err() {
+pub(crate) fn spawn(
+    cfg: &TrayHostConfig,
+    shared: Arc<Shared>,
+    hs: Arc<Handshake>,
+) -> Result<(JoinHandle<()>, Receiver<()>), String> {
+    if RUNNING
+        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+        .is_err()
+    {
         return Err("a tray host is already running in this process".into());
     }
     let (ready_tx, ready_rx) = crossbeam_channel::bounded::<Result<(), String>>(1);
     let (done_tx, done_rx) = crossbeam_channel::bounded::<()>(1);
     let cfg = cfg.clone();
     let hs_thread = hs.clone();
-    let spawned = std::thread::Builder::new().name("rf-tray-host".into()).spawn(move || {
-        let r = catch_unwind(AssertUnwindSafe(|| host_thread(&cfg, shared, &hs_thread, &ready_tx)));
-        if r.is_err() {
-            let _ = ready_tx.send(Err("the tray host thread panicked".into()));
-        }
-        // (thread-local destructors run after this: the lifecycle drops there, which destroys the window and broadcasts)
-        hs_thread.cleared();
-        RUNNING.store(false, Ordering::SeqCst);
-        let _ = done_tx.send(());
-    });
+    let spawned = std::thread::Builder::new()
+        .name("rf-tray-host".into())
+        .spawn(move || {
+            let r = catch_unwind(AssertUnwindSafe(|| {
+                host_thread(&cfg, shared, &hs_thread, &ready_tx)
+            }));
+            if r.is_err() {
+                let _ = ready_tx.send(Err("the tray host thread panicked".into()));
+            }
+            // (thread-local destructors run after this: the lifecycle drops there, which destroys the window and broadcasts)
+            hs_thread.cleared();
+            RUNNING.store(false, Ordering::SeqCst);
+            let _ = done_tx.send(());
+        });
     let handle = match spawned {
         Ok(h) => h,
         Err(e) => {
@@ -858,7 +1133,12 @@ pub(crate) fn request_close(hwnd: isize) {
     }
 }
 
-fn host_thread(cfg: &TrayHostConfig, shared: Arc<Shared>, hs: &Handshake, ready: &crossbeam_channel::Sender<Result<(), String>>) {
+fn host_thread(
+    cfg: &TrayHostConfig,
+    shared: Arc<Shared>,
+    hs: &Handshake,
+    ready: &crossbeam_channel::Sender<Result<(), String>>,
+) {
     unsafe {
         // physical pixels: the rectangles copied from Explorer's windows must match what programs compute from them
         let _ = SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
@@ -869,17 +1149,44 @@ fn host_thread(cfg: &TrayHostConfig, shared: Arc<Shared>, hs: &Handshake, ready:
     }
     let tc = unsafe { RegisterWindowMessageW(w!("TaskbarCreated")) };
     TASKBAR_CREATED.with(|c| c.set(tc));
-    let exe = std::env::current_exe().ok().and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned())).unwrap_or_else(|| "rustyfiles.exe".into());
-    let relay = RelayCore::new(Win32Finder, Win32Sender { timeout_ms: FORWARD_TIMEOUT_MS }, SelfIdentity { hwnd: 0, pid: std::process::id(), exe });
+    let exe = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
+        .unwrap_or_else(|| "rustyfiles.exe".into());
+    let relay = RelayCore::new(
+        Win32Finder,
+        Win32Sender {
+            timeout_ms: FORWARD_TIMEOUT_MS,
+        },
+        SelfIdentity {
+            hwnd: 0,
+            pid: std::process::id(),
+            exe,
+        },
+    );
     let core_cfg = CoreConfig {
         log_only: cfg.log_only,
         rect_packing: if cfg.log_only { None } else { cfg.rect_packing },
-        answer_first_add_as_explorer: std::env::var("RUSTYFILES_TRAY_ANSWER_AS_EXPLORER").is_ok_and(|v| v.trim() == "1"),
+        answer_first_add_as_explorer: std::env::var("RUSTYFILES_TRAY_ANSWER_AS_EXPLORER")
+            .is_ok_and(|v| v.trim() == "1"),
     };
-    let core = Rc::new(Core::new(shared, core_cfg, Box::new(relay), Box::new(Win32Pixels), Arc::new(Win32Owners), Box::new(SystemClock)));
+    let core = Rc::new(Core::new(
+        shared,
+        core_cfg,
+        Box::new(relay),
+        Box::new(Win32Pixels),
+        Arc::new(Win32Owners),
+        Box::new(SystemClock),
+    ));
     // the procedure needs the core and the lifecycle BEFORE the window exists (messages arrive during creation)
     CORE.with(|c| *c.borrow_mut() = Some(core.clone()));
-    let mut life = Lifecycle::new(Win32Window::new(cfg.visible), Win32Broadcast { taskbar_created: tc }, cfg.broadcast_on_start);
+    let mut life = Lifecycle::new(
+        Win32Window::new(cfg.visible),
+        Win32Broadcast {
+            taskbar_created: tc,
+        },
+        cfg.broadcast_on_start,
+    );
     let explorer = core.explorer_tray();
     if let Err(e) = life.start(explorer) {
         let _ = ready.send(Err(e));
@@ -892,8 +1199,16 @@ fn host_thread(cfg: &TrayHostConfig, shared: Arc<Shared>, hs: &Handshake, ready:
     let closed_meanwhile = hs.published(me);
     log::info!(
         "tray host: window made{}; Explorer's tray window {}",
-        if cfg.log_only { " (log-only: no picture or label is read)" } else { "" },
-        if explorer.is_some() { "found" } else { "not found" }
+        if cfg.log_only {
+            " (log-only: no picture or label is read)"
+        } else {
+            ""
+        },
+        if explorer.is_some() {
+            "found"
+        } else {
+            "not found"
+        }
     );
     unsafe {
         SetTimer(Some(hwnd_of(me)), TIMER_TICK, TICK_MS, None);
@@ -930,14 +1245,25 @@ mod gdi_tests {
     use windows::Win32::Graphics::Gdi::CreateBitmap;
     use windows::Win32::UI::WindowsAndMessaging::{CreateIconIndirect, DestroyIcon};
 
-    unsafe fn make_icon(color: Option<(&[u8], i32, i32)>, mask_bits: &[u8], mask_w: i32, mask_h: i32) -> HICON {
+    unsafe fn make_icon(
+        color: Option<(&[u8], i32, i32)>,
+        mask_bits: &[u8],
+        mask_w: i32,
+        mask_h: i32,
+    ) -> HICON {
         unsafe {
             let hbm_mask = CreateBitmap(mask_w, mask_h, 1, 1, Some(mask_bits.as_ptr() as *const _));
             let hbm_color = match color {
                 Some((px, w, h)) => CreateBitmap(w, h, 1, 32, Some(px.as_ptr() as *const _)),
                 None => HBITMAP::default(),
             };
-            let ii = ICONINFO { fIcon: BOOL(1), xHotspot: 0, yHotspot: 0, hbmMask: hbm_mask, hbmColor: hbm_color };
+            let ii = ICONINFO {
+                fIcon: BOOL(1),
+                xHotspot: 0,
+                yHotspot: 0,
+                hbmMask: hbm_mask,
+                hbmColor: hbm_color,
+            };
             let icon = CreateIconIndirect(&ii).expect("an icon from two bitmaps");
             let _ = DeleteObject(HGDIOBJ(hbm_mask.0));
             if !hbm_color.is_invalid() {
@@ -1043,10 +1369,16 @@ mod gdi_tests {
         assert!(!reclaim_own_shared_handle(-1));
         let atom = unsafe { GlobalAddAtomW(w!("rustyfiles_test_non_marc_atom")) };
         assert!(atom >= 0xC000);
-        assert!(!reclaim_own_shared_handle(atom as isize), "unrelated global atoms must never be freed");
+        assert!(
+            !reclaim_own_shared_handle(atom as isize),
+            "unrelated global atoms must never be freed"
+        );
         let mut buf = [0u16; 64];
         let len = unsafe { GlobalGetAtomNameW(atom, &mut buf) } as usize;
-        assert_eq!(String::from_utf16_lossy(&buf[..len]), "rustyfiles_test_non_marc_atom");
+        assert_eq!(
+            String::from_utf16_lossy(&buf[..len]),
+            "rustyfiles_test_non_marc_atom"
+        );
         unsafe {
             GlobalDeleteAtom(atom);
         }

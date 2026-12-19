@@ -129,7 +129,11 @@ impl Grid {
             return None;
         }
         let (x, y) = (p.0 - self.origin.0, p.1 - self.origin.1);
-        if x < 0.0 || y < 0.0 || x >= self.cell.0 * self.cols as f32 || y >= self.cell.1 * self.rows as f32 {
+        if x < 0.0
+            || y < 0.0
+            || x >= self.cell.0 * self.cols as f32
+            || y >= self.cell.1 * self.rows as f32
+        {
             return None;
         }
         let (col, row) = ((x / self.cell.0) as usize, (y / self.cell.1) as usize);
@@ -149,7 +153,12 @@ impl Grid {
         let (col, row) = ((x / self.cell.0) as usize, (y / self.cell.1) as usize);
         let (fx, fy) = (x / self.cell.0 - col as f32, y / self.cell.1 - row as f32);
         let cell = row * self.cols + col;
-        (col < self.cols && row < self.rows && cell < self.count && (0.22..=0.78).contains(&fx) && (0.06..=0.66).contains(&fy)).then_some(self.first + cell)
+        (col < self.cols
+            && row < self.rows
+            && cell < self.count
+            && (0.22..=0.78).contains(&fx)
+            && (0.06..=0.66).contains(&fy))
+        .then_some(self.first + cell)
     }
 
     /// The cell (column, row) of the tile at page position `local`, in cells.
@@ -186,9 +195,15 @@ pub struct Scene {
 /// Where the pointer is. `panel` is the pointer in panel pixels (they run on outside the window while the window holds the mouse),
 /// `screen` the same pointer in screen device px. The panel wins over the island where they overlap (they do not on a real screen).
 pub fn where_is(panel: (f32, f32), screen: (i32, i32), scene: &Scene) -> Where {
-    let inside = panel.0 >= 0.0 && panel.1 >= 0.0 && panel.0 < scene.viewport.0 && panel.1 < scene.viewport.1;
+    let inside = panel.0 >= 0.0
+        && panel.1 >= 0.0
+        && panel.0 < scene.viewport.0
+        && panel.1 < scene.viewport.1;
     if inside {
-        return scene.grid.and_then(|g| g.slot_at(panel)).map_or(Where::Panel, Where::Grid);
+        return scene
+            .grid
+            .and_then(|g| g.slot_at(panel))
+            .map_or(Where::Panel, Where::Grid);
     }
     if scene.island.is_some_and(|r| r.contains(screen.0, screen.1)) {
         return Where::Island;
@@ -217,11 +232,23 @@ pub fn drop_for(item: Item, at: Where, from: Option<usize>, system_ok: bool) -> 
     match (item, at) {
         // a file is a real drag from the first moment
         (Item::Recommended, _) => Drop::HandToSystem,
-        (Item::Pinned | Item::Folder, Where::Grid(slot)) => if from == Some(slot) { Drop::Nothing } else { Drop::Reorder { to: slot } },
+        (Item::Pinned | Item::Folder, Where::Grid(slot)) => {
+            if from == Some(slot) {
+                Drop::Nothing
+            } else {
+                Drop::Reorder { to: slot }
+            }
+        }
         (Item::Folder, Where::Island | Where::Outside) => Drop::NotAllowed,
         (Item::Listed, Where::Grid(_)) | (_, Where::Panel) => Drop::Nothing,
         (_, Where::Island) => Drop::PinToDock,
-        (_, Where::Outside) => if system_ok { Drop::HandToSystem } else { Drop::NotAllowed },
+        (_, Where::Outside) => {
+            if system_ok {
+                Drop::HandToSystem
+            } else {
+                Drop::NotAllowed
+            }
+        }
     }
 }
 
@@ -291,7 +318,10 @@ pub fn cells_while_held(len: usize, from: usize, over: Option<usize>) -> Vec<usi
 /// The tile drawn in `cell` while the tile `from` is held over slot `over` (as [`cells_while_held`]); `None` for the held tile's own
 /// cell, where nothing else stands.
 pub fn tile_in_cell(len: usize, from: usize, over: Option<usize>, cell: usize) -> Option<usize> {
-    cells_while_held(len, from, over).iter().position(|&c| c == cell).filter(|&t| t != from)
+    cells_while_held(len, from, over)
+        .iter()
+        .position(|&c| c == cell)
+        .filter(|&t| t != from)
 }
 
 /// The slot of a shown pin as a position on the page that is on the screen (`first`: the first slot of the page, `count`: its tiles).
@@ -308,12 +338,18 @@ pub fn clamped_local_slot(slot: usize, first: usize, count: usize) -> usize {
 /// The positions in the pin file of the pins whose app is among `apps`: the pins the panel shows, in the file's order. The same
 /// choice as `PinFile::resolve` makes for the grid, so a slot of the grid is an index into this list.
 pub fn shown_in(file: &super::startpins::PinFile, apps: &[App]) -> Vec<usize> {
-    shown_positions(&file.pins, |p| apps.iter().any(|a| super::startpins::same_id(&a.id, &p.id)))
+    shown_positions(&file.pins, |p| {
+        apps.iter().any(|a| super::startpins::same_id(&a.id, &p.id))
+    })
 }
 
 /// The positions in the pin file of the pins that are shown (those whose app is installed), in the file's order.
 pub fn shown_positions(pins: &[Pin], installed: impl Fn(&Pin) -> bool) -> Vec<usize> {
-    pins.iter().enumerate().filter(|(_, p)| installed(p)).map(|(i, _)| i).collect()
+    pins.iter()
+        .enumerate()
+        .filter(|(_, p)| installed(p))
+        .map(|(i, _)| i)
+        .collect()
 }
 
 /// The new order of the pin FILE after the shown pin `from` is dropped at the shown slot `to`: `new[i]` is the old position of the pin
@@ -360,7 +396,12 @@ pub fn tiles(pins: &[Pin], shown: &[usize]) -> Vec<Vec<usize>> {
 
 /// The new order of the pin FILE after tile `from` is dropped at tile slot `to`: the shown pins take the places shown pins had, tile
 /// after tile (a folder's pins together), and a pin that is not shown stays exactly where it was. As [`apply_move`] with tiles.
-pub fn apply_tile_move(file_len: usize, tiles: &[Vec<usize>], from: usize, to: usize) -> Vec<usize> {
+pub fn apply_tile_move(
+    file_len: usize,
+    tiles: &[Vec<usize>],
+    from: usize,
+    to: usize,
+) -> Vec<usize> {
     let mut out: Vec<usize> = (0..file_len).collect();
     if from >= tiles.len() {
         return out;
@@ -368,7 +409,10 @@ pub fn apply_tile_move(file_len: usize, tiles: &[Vec<usize>], from: usize, to: u
     let order = move_to(tiles.len(), from, to);
     let mut places: Vec<usize> = tiles.iter().flatten().copied().collect();
     places.sort_unstable();
-    let members: Vec<usize> = order.iter().flat_map(|&t| tiles[t].iter().copied()).collect();
+    let members: Vec<usize> = order
+        .iter()
+        .flat_map(|&t| tiles[t].iter().copied())
+        .collect();
     for (&place, &old) in places.iter().zip(&members) {
         if place < file_len && old < file_len {
             out[place] = old;
@@ -383,12 +427,21 @@ pub fn fresh_folder_name(pins: &[Pin], base: &str) -> String {
     if !taken(base) {
         return base.to_string();
     }
-    (2..).map(|i| format!("{base} {i}")).find(|n| !taken(n)).unwrap_or_else(|| base.to_string())
+    (2..)
+        .map(|i| format!("{base} {i}"))
+        .find(|n| !taken(n))
+        .unwrap_or_else(|| base.to_string())
 }
 
 /// Puts the pins of tile `from` into tile `onto`'s folder (a new one named `new_name` when `onto` is a single app). Nothing happens
 /// for a tile dropped on itself or out of range, or for a folder dropped on something (a folder is moved, not nested).
-pub fn group_onto(pins: &mut Vec<Pin>, tiles: &[Vec<usize>], from: usize, onto: usize, new_name: &str) -> bool {
+pub fn group_onto(
+    pins: &mut Vec<Pin>,
+    tiles: &[Vec<usize>],
+    from: usize,
+    onto: usize,
+    new_name: &str,
+) -> bool {
     if from == onto || from >= tiles.len() || onto >= tiles.len() || tiles[from].len() != 1 {
         return false;
     }
@@ -427,7 +480,11 @@ pub fn tidy_folders(pins: &mut [Pin]) {
     let names: Vec<Option<String>> = pins.iter().map(|p| p.folder.clone()).collect();
     for p in pins.iter_mut() {
         if let Some(n) = &p.folder
-            && names.iter().filter(|m| m.as_deref() == Some(n.as_str())).count() < 2
+            && names
+                .iter()
+                .filter(|m| m.as_deref() == Some(n.as_str()))
+                .count()
+                < 2
         {
             p.folder = None;
         }
@@ -437,8 +494,15 @@ pub fn tidy_folders(pins: &mut [Pin]) {
 /// Takes the pin at file position `pos` out of its folder: it stands right after the folder. A folder left with one pin is no folder
 /// any more.
 pub fn take_out_of_folder(pins: &mut Vec<Pin>, pos: usize) {
-    let Some(name) = pins.get_mut(pos).and_then(|p| p.folder.take()) else { return };
-    let left: Vec<usize> = pins.iter().enumerate().filter(|(_, p)| p.folder.as_deref() == Some(name.as_str())).map(|(i, _)| i).collect();
+    let Some(name) = pins.get_mut(pos).and_then(|p| p.folder.take()) else {
+        return;
+    };
+    let left: Vec<usize> = pins
+        .iter()
+        .enumerate()
+        .filter(|(_, p)| p.folder.as_deref() == Some(name.as_str()))
+        .map(|(i, _)| i)
+        .collect();
     if let Some(&last) = left.last() {
         move_pin_after(pins, pos, last);
     }
@@ -500,7 +564,17 @@ pub struct Slides {
 impl Slides {
     /// Every tile at rest in its cell. `duration_ms` is [`SLIDE_MS`], or 0 for no animation.
     pub fn at_rest(cells: &[(f32, f32)], duration_ms: u32) -> Slides {
-        Slides { tiles: cells.iter().map(|&c| Slide { from: c, to: c, started_ms: 0 }).collect(), duration_ms }
+        Slides {
+            tiles: cells
+                .iter()
+                .map(|&c| Slide {
+                    from: c,
+                    to: c,
+                    started_ms: 0,
+                })
+                .collect(),
+            duration_ms,
+        }
     }
 
     fn pos_of(&self, s: &Slide, now_ms: u64) -> (f32, f32) {
@@ -509,12 +583,17 @@ impl Slides {
             return s.to;
         }
         let t = super::spring::curve(elapsed / self.duration_ms as f32);
-        (s.from.0 + (s.to.0 - s.from.0) * t, s.from.1 + (s.to.1 - s.from.1) * t)
+        (
+            s.from.0 + (s.to.0 - s.from.0) * t,
+            s.from.1 + (s.to.1 - s.from.1) * t,
+        )
     }
 
     /// Where tile `i` is drawn at `now_ms`, in cells.
     pub fn pos(&self, i: usize, now_ms: u64) -> (f32, f32) {
-        self.tiles.get(i).map_or((0.0, 0.0), |s| self.pos_of(s, now_ms))
+        self.tiles
+            .get(i)
+            .map_or((0.0, 0.0), |s| self.pos_of(s, now_ms))
     }
 
     /// New cells for the tiles; only a tile whose cell changed starts a slide (from where it is drawn now).
@@ -527,14 +606,21 @@ impl Slides {
             let s = self.tiles[i];
             if s.to != cell {
                 let here = self.pos_of(&s, now_ms);
-                self.tiles[i] = Slide { from: here, to: cell, started_ms: now_ms };
+                self.tiles[i] = Slide {
+                    from: here,
+                    to: cell,
+                    started_ms: now_ms,
+                };
             }
         }
     }
 
     /// Every tile has arrived: no more frames are needed.
     pub fn settled(&self, now_ms: u64) -> bool {
-        self.duration_ms == 0 || self.tiles.iter().all(|s| s.from == s.to || now_ms.saturating_sub(s.started_ms) >= self.duration_ms as u64)
+        self.duration_ms == 0
+            || self.tiles.iter().all(|s| {
+                s.from == s.to || now_ms.saturating_sub(s.started_ms) >= self.duration_ms as u64
+            })
     }
 }
 
@@ -542,7 +628,11 @@ impl Slides {
 
 /// The folders of the Start menu's programs: the all-users one and the user's own.
 pub fn start_menu_dirs() -> Vec<PathBuf> {
-    ["ProgramData", "APPDATA"].iter().filter_map(std::env::var_os).map(|d| PathBuf::from(d).join(r"Microsoft\Windows\Start Menu\Programs")).collect()
+    ["ProgramData", "APPDATA"]
+        .iter()
+        .filter_map(std::env::var_os)
+        .map(|d| PathBuf::from(d).join(r"Microsoft\Windows\Start Menu\Programs"))
+        .collect()
 }
 
 /// A shortcut file of the Start menu and the name Windows shows for it when that is not its file name (a folder's `desktop.ini` can give
@@ -568,14 +658,22 @@ pub fn pick_shortcut(files: &[Listed], name: &str) -> Option<PathBuf> {
     files
         .iter()
         .rev()
-        .find(|f| f.path.file_stem().is_some_and(|s| fold(&s.to_string_lossy()) == want) || f.shown.as_deref().is_some_and(|n| fold(n) == want))
+        .find(|f| {
+            f.path
+                .file_stem()
+                .is_some_and(|s| fold(&s.to_string_lossy()) == want)
+                || f.shown.as_deref().is_some_and(|n| fold(n) == want)
+        })
         .map(|f| f.path.clone())
 }
 
 /// The `file=value` lines of the `[LocalizedFileNames]` section of a folder's `desktop.ini`: the shortcut's file name (as written) and
 /// the name it is shown as, either plain text or a resource reference (`@%SystemRoot%\system32\shell32.dll,-22042`) that `resolve` turns
 /// into text. Names `resolve` cannot give are left out.
-pub fn localized_names(ini: &str, resolve: impl Fn(&str) -> Option<String>) -> Vec<(String, String)> {
+pub fn localized_names(
+    ini: &str,
+    resolve: impl Fn(&str) -> Option<String>,
+) -> Vec<(String, String)> {
     let mut in_section = false;
     let mut out = Vec::new();
     for line in ini.lines().map(str::trim) {
@@ -586,12 +684,18 @@ pub fn localized_names(ini: &str, resolve: impl Fn(&str) -> Option<String>) -> V
         if !in_section {
             continue;
         }
-        let Some((file, value)) = line.split_once('=') else { continue };
+        let Some((file, value)) = line.split_once('=') else {
+            continue;
+        };
         let (file, value) = (file.trim(), value.trim());
         if file.is_empty() || value.is_empty() {
             continue;
         }
-        let shown = if value.starts_with('@') { resolve(value) } else { Some(value.to_string()) };
+        let shown = if value.starts_with('@') {
+            resolve(value)
+        } else {
+            Some(value.to_string())
+        };
         if let Some(shown) = shown.filter(|s| !s.trim().is_empty()) {
             out.push((file.to_string(), shown));
         }
@@ -603,7 +707,12 @@ pub fn localized_names(ini: &str, resolve: impl Fn(&str) -> Option<String>) -> V
 /// right for the section names and the plain ASCII file names the names are looked up by).
 fn ini_text(bytes: &[u8]) -> String {
     if let [0xFF, 0xFE, rest @ ..] = bytes {
-        let units: Vec<u16> = rest.as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes(*c)).collect();
+        let units: Vec<u16> = rest
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|c| u16::from_le_bytes(*c))
+            .collect();
         return String::from_utf16_lossy(&units);
     }
     String::from_utf8_lossy(bytes).into_owned()
@@ -620,13 +729,22 @@ fn resolve_resource(reference: &str) -> Option<String> {
 }
 
 fn collect_shortcuts(dir: &Path, depth: u32, out: &mut Vec<Listed>) {
-    let Ok(rd) = std::fs::read_dir(dir) else { return };
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return;
+    };
     let mut here: Vec<Listed> = Vec::new();
     for e in rd.flatten() {
         let p = e.path();
         match e.file_type() {
             Ok(t) if t.is_dir() && depth > 0 => collect_shortcuts(&p, depth - 1, out),
-            Ok(t) if t.is_file() && p.extension().is_some_and(|x| x.eq_ignore_ascii_case("lnk")) => here.push(Listed { path: p, shown: None }),
+            Ok(t)
+                if t.is_file() && p.extension().is_some_and(|x| x.eq_ignore_ascii_case("lnk")) =>
+            {
+                here.push(Listed {
+                    path: p,
+                    shown: None,
+                })
+            }
             _ => {}
         }
     }
@@ -636,8 +754,14 @@ fn collect_shortcuts(dir: &Path, depth: u32, out: &mut Vec<Listed>) {
     {
         let names = localized_names(&ini_text(&bytes), resolve_resource);
         for l in &mut here {
-            let file = l.path.file_name().map(|n| n.to_string_lossy().to_lowercase());
-            l.shown = names.iter().find(|(f, _)| Some(f.to_lowercase()) == file).map(|(_, s)| s.clone());
+            let file = l
+                .path
+                .file_name()
+                .map(|n| n.to_string_lossy().to_lowercase());
+            l.shown = names
+                .iter()
+                .find(|(f, _)| Some(f.to_lowercase()) == file)
+                .map(|(_, s)| s.clone());
         }
     }
     out.extend(here);
@@ -689,7 +813,10 @@ pub fn link_for(app: &App, cache: &Path) -> Option<PathBuf> {
     match crate::shortcut::create_for_item(&link, &format!("shell:AppsFolder\\{}", app.id)) {
         Ok(()) => Some(link),
         Err(e) => {
-            log::warn!("start: no shortcut could be made for the packaged app {}: {e:#}", app.id);
+            log::warn!(
+                "start: no shortcut could be made for the packaged app {}: {e:#}",
+                app.id
+            );
             None
         }
     }
@@ -698,7 +825,17 @@ pub fn link_for(app: &App, cache: &Path) -> Option<PathBuf> {
 /// The file name (without `.lnk`) of a shortcut for an app called `name`: the name with the characters Windows does not allow in a file
 /// name taken out, or the app's id when nothing is left. Pure.
 pub fn link_file_name(name: &str, id: &str) -> String {
-    let clean = |s: &str| s.chars().filter(|c| !matches!(c, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*') && !c.is_control()).collect::<String>().trim().trim_end_matches('.').to_string();
+    let clean = |s: &str| {
+        s.chars()
+            .filter(|c| {
+                !matches!(c, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*')
+                    && !c.is_control()
+            })
+            .collect::<String>()
+            .trim()
+            .trim_end_matches('.')
+            .to_string()
+    };
     let n = clean(name);
     if n.is_empty() { clean(id) } else { n }
 }
@@ -708,10 +845,14 @@ pub fn link_file_name(name: &str, id: &str) -> String {
 /// the Start menu, and a move from the all-users folder asks for administrator rights. The copy is the target's to move or copy; the
 /// original is never touched. Old copies are removed by [`sweep`].
 pub fn drag_copy(link: &Path, root: &Path) -> std::io::Result<PathBuf> {
-    let name = link.file_name().ok_or_else(|| std::io::Error::other("a shortcut with no name"))?;
+    let name = link
+        .file_name()
+        .ok_or_else(|| std::io::Error::other("a shortcut with no name"))?;
     // (a folder of its own for each drag: two drags of the same app never meet, and the file keeps its real name)
     static COUNT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    let stamp = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
+    let stamp = SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
     let n = COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let dir = root.join(format!("{stamp:x}-{}-{n}", std::process::id()));
     std::fs::create_dir_all(&dir)?;
@@ -727,11 +868,21 @@ pub fn drag_copy(link: &Path, root: &Path) -> std::io::Result<PathBuf> {
 /// Removes the drag copies under `root` that are older than `older_than` (a target may still be copying a recent one). Returns how many
 /// folders went. Only folders directly under `root` are looked at.
 pub fn sweep(root: &Path, older_than: Duration) -> usize {
-    let Ok(rd) = std::fs::read_dir(root) else { return 0 };
+    let Ok(rd) = std::fs::read_dir(root) else {
+        return 0;
+    };
     let mut gone = 0;
     for e in rd.flatten() {
-        let old = e.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|age| age >= older_than);
-        if old && e.file_type().is_ok_and(|t| t.is_dir()) && std::fs::remove_dir_all(e.path()).is_ok() {
+        let old = e
+            .metadata()
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|t| t.elapsed().ok())
+            .is_some_and(|age| age >= older_than);
+        if old
+            && e.file_type().is_ok_and(|t| t.is_dir())
+            && std::fs::remove_dir_all(e.path()).is_ok()
+        {
             gone += 1;
         }
     }
@@ -755,16 +906,24 @@ pub fn dock_pin_of(app: &App, shortcut: Option<&Path>) -> Option<PinnedApp> {
     }
     if let Some(link) = shortcut {
         let (link, name) = (link.to_path_buf(), app.name.clone());
-        if let Some(p) = crate::sta::call(Duration::from_secs(15), move || super::pins::pinned_from_shortcut(&link, &name)).flatten() {
+        if let Some(p) = crate::sta::call(Duration::from_secs(15), move || {
+            super::pins::pinned_from_shortcut(&link, &name)
+        })
+        .flatten()
+        {
             return Some(p);
         }
     }
-    let target = super::startapps::location(app).filter(|t| t.extension().is_some_and(|e| e.eq_ignore_ascii_case("exe")) && t.is_file())?;
+    let target = super::startapps::location(app)
+        .filter(|t| t.extension().is_some_and(|e| e.eq_ignore_ascii_case("exe")) && t.is_file())?;
     Some(PinnedApp {
         name: app.name.clone(),
         aumid: None,
         exe: Some(target.to_string_lossy().to_lowercase()),
-        launch: Launch::Exe { path: target.clone(), args: String::new() },
+        launch: Launch::Exe {
+            path: target.clone(),
+            args: String::new(),
+        },
         icon: IconSource::File(target),
     })
 }
@@ -773,7 +932,11 @@ pub fn dock_pin_of(app: &App, shortcut: Option<&Path>) -> Option<PinnedApp> {
 /// asked about, so that "already on the dock" means what it means for the dock's menu.
 fn as_dock_app(p: &PinnedApp) -> DockApp {
     DockApp {
-        key: p.aumid.clone().or_else(|| p.exe.clone()).unwrap_or_default(),
+        key: p
+            .aumid
+            .clone()
+            .or_else(|| p.exe.clone())
+            .unwrap_or_default(),
         name: p.name.clone(),
         pinned: false,
         launch: Some(p.launch.clone()),
@@ -792,7 +955,11 @@ pub fn already_on_dock(file: &PinFile, p: &PinnedApp) -> bool {
 
 /// Adds the app to the end of the dock's list unless it is on it. `keep` is given the pin (the caller copies the shortcut into the
 /// dock's own folder there, so that the pin does not depend on the Start menu's file) and returns what is stored. False: nothing changed.
-pub fn add_to_dock(file: &mut PinFile, p: &PinnedApp, keep: impl FnOnce(PinnedApp) -> PinnedApp) -> bool {
+pub fn add_to_dock(
+    file: &mut PinFile,
+    p: &PinnedApp,
+    keep: impl FnOnce(PinnedApp) -> PinnedApp,
+) -> bool {
     if already_on_dock(file, p) {
         return false;
     }
@@ -804,10 +971,17 @@ pub fn add_to_dock(file: &mut PinFile, p: &PinnedApp, keep: impl FnOnce(PinnedAp
 /// a file that is there (it may be another pin's own shortcut). `None` when it cannot be copied.
 pub fn copy_link_unique(from: &Path, dir: &Path) -> Option<PathBuf> {
     let stem = from.file_stem()?.to_string_lossy().into_owned();
-    let ext = from.extension().map(|e| e.to_string_lossy().into_owned()).unwrap_or_else(|| "lnk".into());
+    let ext = from
+        .extension()
+        .map(|e| e.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "lnk".into());
     std::fs::create_dir_all(dir).ok()?;
     for n in 1..100 {
-        let name = if n == 1 { format!("{stem}.{ext}") } else { format!("{stem} ({n}).{ext}") };
+        let name = if n == 1 {
+            format!("{stem}.{ext}")
+        } else {
+            format!("{stem} ({n}).{ext}")
+        };
         let to = dir.join(name);
         if to.exists() {
             continue;
@@ -822,7 +996,10 @@ pub fn copy_link_unique(from: &Path, dir: &Path) -> Option<PathBuf> {
 pub fn localized(p: PinnedApp, dir: &Path) -> PinnedApp {
     match &p.launch {
         Launch::Link(original) => match copy_link_unique(original, dir) {
-            Some(own) => PinnedApp { launch: Launch::Link(own), ..p },
+            Some(own) => PinnedApp {
+                launch: Launch::Link(own),
+                ..p
+            },
             None => p,
         },
         _ => p,
@@ -834,12 +1011,22 @@ mod folder_tests {
     use super::*;
 
     fn pin(id: &str, folder: Option<&str>) -> Pin {
-        Pin { id: id.into(), name: id.into(), folder: folder.map(String::from) }
+        Pin {
+            id: id.into(),
+            name: id.into(),
+            folder: folder.map(String::from),
+        }
     }
 
     #[test]
     fn a_folders_pins_are_one_tile_where_the_first_stands() {
-        let pins = vec![pin("a", None), pin("b", Some("Work")), pin("gone", None), pin("c", None), pin("d", Some("Work"))];
+        let pins = vec![
+            pin("a", None),
+            pin("b", Some("Work")),
+            pin("gone", None),
+            pin("c", None),
+            pin("d", Some("Work")),
+        ];
         // "gone" is not installed: not shown
         let shown = vec![0, 1, 3, 4];
         assert_eq!(tiles(&pins, &shown), vec![vec![0], vec![1, 4], vec![3]]);
@@ -847,12 +1034,22 @@ mod folder_tests {
 
     #[test]
     fn a_tile_moves_with_all_its_pins_and_a_hidden_pin_stays() {
-        let pins = vec![pin("a", None), pin("b", Some("Work")), pin("gone", None), pin("c", None), pin("d", Some("Work"))];
+        let pins = vec![
+            pin("a", None),
+            pin("b", Some("Work")),
+            pin("gone", None),
+            pin("c", None),
+            pin("d", Some("Work")),
+        ];
         let t = tiles(&pins, &[0, 1, 3, 4]);
         // the folder (tile 1) to the front
         let moved = permuted(&pins, &apply_tile_move(pins.len(), &t, 1, 0));
         let ids: Vec<&str> = moved.iter().map(|p| p.id.as_str()).collect();
-        assert_eq!(ids, ["b", "d", "gone", "a", "c"], "the folder's pins together, the hidden pin in its place");
+        assert_eq!(
+            ids,
+            ["b", "d", "gone", "a", "c"],
+            "the folder's pins together, the hidden pin in its place"
+        );
     }
 
     #[test]
@@ -862,10 +1059,18 @@ mod folder_tests {
         let name = fresh_folder_name(&pins, "Folder");
         assert!(group_onto(&mut pins, &t, 2, 0, &name));
         // c joined a's folder and stands right after a in the file
-        assert_eq!(pins.iter().map(|p| (p.id.as_str(), p.folder.as_deref())).collect::<Vec<_>>(), [("a", Some("Folder")), ("c", Some("Folder")), ("b", None)]);
+        assert_eq!(
+            pins.iter()
+                .map(|p| (p.id.as_str(), p.folder.as_deref()))
+                .collect::<Vec<_>>(),
+            [("a", Some("Folder")), ("c", Some("Folder")), ("b", None)]
+        );
         let t = tiles(&pins, &[0, 1, 2]);
         assert_eq!(t, vec![vec![0, 1], vec![2]]);
-        assert!(group_onto(&mut pins, &t, 1, 0, "unused"), "b joins the folder");
+        assert!(
+            group_onto(&mut pins, &t, 1, 0, "unused"),
+            "b joins the folder"
+        );
         assert!(pins.iter().all(|p| p.folder.as_deref() == Some("Folder")));
         let t = tiles(&pins, &[0, 1, 2]);
         assert!(!group_onto(&mut pins, &t, 0, 0, "x"), "a tile on itself");
@@ -877,9 +1082,17 @@ mod folder_tests {
         take_out_of_folder(&mut pins, 1);
         assert!(pins.iter().all(|p| p.folder.is_none()));
         // taken out of a folder of three: it stands after the folder
-        let mut pins = vec![pin("a", Some("F")), pin("b", Some("F")), pin("c", Some("F")), pin("d", None)];
+        let mut pins = vec![
+            pin("a", Some("F")),
+            pin("b", Some("F")),
+            pin("c", Some("F")),
+            pin("d", None),
+        ];
         take_out_of_folder(&mut pins, 0);
-        assert_eq!(pins.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(), ["b", "c", "a", "d"]);
+        assert_eq!(
+            pins.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(),
+            ["b", "c", "a", "d"]
+        );
         assert!(pins[2].folder.is_none() && pins[0].folder.is_some());
         // an unpin leaves one: it is tidied
         let mut pins = vec![pin("a", Some("F")), pin("x", None)];
@@ -889,11 +1102,26 @@ mod folder_tests {
 
     #[test]
     fn the_middle_of_a_cell_is_on_the_tile_and_its_edges_are_between_tiles() {
-        let g = Grid { origin: (0.0, 0.0), cell: (100.0, 100.0), cols: 6, rows: 2, first: 6, count: 8 };
+        let g = Grid {
+            origin: (0.0, 0.0),
+            cell: (100.0, 100.0),
+            cols: 6,
+            rows: 2,
+            first: 6,
+            count: 8,
+        };
         assert_eq!(g.middle_at((150.0, 30.0)), Some(7));
         assert_eq!(g.middle_at((105.0, 30.0)), None, "near the left edge");
-        assert_eq!(g.middle_at((150.0, 90.0)), None, "the name, low in the tile");
-        assert_eq!(g.middle_at((350.0, 130.0)), None, "beyond the last tile (cell 9 of 8)");
+        assert_eq!(
+            g.middle_at((150.0, 90.0)),
+            None,
+            "the name, low in the tile"
+        );
+        assert_eq!(
+            g.middle_at((350.0, 130.0)),
+            None,
+            "beyond the last tile (cell 9 of 8)"
+        );
         assert_eq!(g.middle_at((150.0, 130.0)), Some(13));
         // tile 0 held over slot 2: tiles 1 and 2 moved one cell back, the held tile's cell is empty
         assert_eq!(tile_in_cell(4, 0, Some(2), 0), Some(1));
@@ -903,14 +1131,28 @@ mod folder_tests {
 
     #[test]
     fn a_folder_moves_in_the_grid_and_goes_nowhere_else() {
-        assert_eq!(drop_for(Item::Folder, Where::Grid(3), Some(1), false), Drop::Reorder { to: 3 });
-        assert_eq!(drop_for(Item::Folder, Where::Island, Some(1), true), Drop::NotAllowed);
-        assert_eq!(drop_for(Item::Folder, Where::Outside, Some(1), true), Drop::NotAllowed);
+        assert_eq!(
+            drop_for(Item::Folder, Where::Grid(3), Some(1), false),
+            Drop::Reorder { to: 3 }
+        );
+        assert_eq!(
+            drop_for(Item::Folder, Where::Island, Some(1), true),
+            Drop::NotAllowed
+        );
+        assert_eq!(
+            drop_for(Item::Folder, Where::Outside, Some(1), true),
+            Drop::NotAllowed
+        );
     }
 
     #[test]
     fn a_new_folders_name_is_free_and_a_rename_needs_a_free_name() {
-        let mut pins = vec![pin("a", Some("Folder")), pin("b", Some("Folder")), pin("c", Some("Folder 2")), pin("d", Some("Folder 2"))];
+        let mut pins = vec![
+            pin("a", Some("Folder")),
+            pin("b", Some("Folder")),
+            pin("c", Some("Folder 2")),
+            pin("d", Some("Folder 2")),
+        ];
         assert_eq!(fresh_folder_name(&pins, "Folder"), "Folder 3");
         assert!(!rename_folder(&mut pins, "Folder", "Folder 2"), "taken");
         assert!(!rename_folder(&mut pins, "Folder", "  "), "empty");
@@ -926,13 +1168,24 @@ mod tests {
 
     #[test]
     fn a_packaged_apps_shortcut_is_named_after_the_app() {
-        assert_eq!(link_file_name("Claude", "Claude_pzs8sxrjxfjjc!Claude"), "Claude");
+        assert_eq!(
+            link_file_name("Claude", "Claude_pzs8sxrjxfjjc!Claude"),
+            "Claude"
+        );
         assert_eq!(link_file_name("Paint 3D: Edit?", "x!y"), "Paint 3D Edit");
-        assert_eq!(link_file_name("  ...  ", "Microsoft.App_8wekyb3d8bbwe!App"), "Microsoft.App_8wekyb3d8bbwe!App", "nothing left of the name");
+        assert_eq!(
+            link_file_name("  ...  ", "Microsoft.App_8wekyb3d8bbwe!App"),
+            "Microsoft.App_8wekyb3d8bbwe!App",
+            "nothing left of the name"
+        );
     }
 
     fn pin(id: &str) -> Pin {
-        Pin { id: id.into(), name: id.into(), folder: None }
+        Pin {
+            id: id.into(),
+            name: id.into(),
+            folder: None,
+        }
     }
 
     fn ids(v: &[Pin]) -> Vec<&str> {
@@ -941,14 +1194,24 @@ mod tests {
 
     fn grid() -> Grid {
         // 6 columns of 100 x 90 cells at (28, 60), 3 rows, 14 tiles on this page, the page starting at the 19th shown pin
-        Grid { origin: (28.0, 60.0), cell: (100.0, 90.0), cols: 6, rows: 3, first: 18, count: 14 }
+        Grid {
+            origin: (28.0, 60.0),
+            cell: (100.0, 90.0),
+            cols: 6,
+            rows: 3,
+            first: 18,
+            count: 14,
+        }
     }
 
     #[test]
     fn a_press_is_a_click_until_it_has_moved_more_than_the_drag_distance() {
         let limit = (4.0, 4.0);
         assert!(!moved_enough(0.0, 0.0, limit));
-        assert!(!moved_enough(4.0, -4.0, limit), "exactly the distance is still a click");
+        assert!(
+            !moved_enough(4.0, -4.0, limit),
+            "exactly the distance is still a click"
+        );
         assert!(moved_enough(4.5, 0.0, limit));
         assert!(moved_enough(0.0, -5.0, limit));
         assert!(moved_enough(-9.0, 9.0, limit));
@@ -982,23 +1245,53 @@ mod tests {
 
     #[test]
     fn where_the_pointer_is_comes_from_the_rectangles() {
-        let scene = Scene { viewport: (642.0, 720.0), grid: Some(grid()), island: Some(Rect::new(800, 1300, 1700, 1380)) };
+        let scene = Scene {
+            viewport: (642.0, 720.0),
+            grid: Some(grid()),
+            island: Some(Rect::new(800, 1300, 1700, 1380)),
+        };
         // inside the panel: over a cell, or elsewhere in the panel
         assert_eq!(where_is((40.0, 70.0), (40, 70), &scene), Where::Grid(18));
         assert_eq!(where_is((40.0, 400.0), (40, 400), &scene), Where::Panel);
         // outside the panel: over the island's rectangle (screen px), or anywhere else
-        assert_eq!(where_is((900.0, 600.0), (1000, 1340), &scene), Where::Island);
-        assert_eq!(where_is((900.0, 600.0), (1000, 1200), &scene), Where::Outside);
-        assert_eq!(where_is((-5.0, 100.0), (-5, 100), &scene), Where::Outside, "left of the window");
-        assert_eq!(where_is((300.0, 720.0), (300, 720), &scene), Where::Outside, "the window's bottom edge is outside it");
+        assert_eq!(
+            where_is((900.0, 600.0), (1000, 1340), &scene),
+            Where::Island
+        );
+        assert_eq!(
+            where_is((900.0, 600.0), (1000, 1200), &scene),
+            Where::Outside
+        );
+        assert_eq!(
+            where_is((-5.0, 100.0), (-5, 100), &scene),
+            Where::Outside,
+            "left of the window"
+        );
+        assert_eq!(
+            where_is((300.0, 720.0), (300, 720), &scene),
+            Where::Outside,
+            "the window's bottom edge is outside it"
+        );
         // the all-apps page has no grid
-        let list = Scene { grid: None, ..scene };
+        let list = Scene {
+            grid: None,
+            ..scene
+        };
         assert_eq!(where_is((40.0, 70.0), (40, 70), &list), Where::Panel);
         // a screen with no island known
-        let none = Scene { island: None, ..scene };
-        assert_eq!(where_is((900.0, 600.0), (1000, 1340), &none), Where::Outside);
+        let none = Scene {
+            island: None,
+            ..scene
+        };
+        assert_eq!(
+            where_is((900.0, 600.0), (1000, 1340), &none),
+            Where::Outside
+        );
         // the panel wins where the two overlap
-        let over = Scene { island: Some(Rect::new(0, 0, 2000, 2000)), ..scene };
+        let over = Scene {
+            island: Some(Rect::new(0, 0, 2000, 2000)),
+            ..scene
+        };
         assert_eq!(where_is((40.0, 400.0), (40, 400), &over), Where::Panel);
     }
 
@@ -1007,12 +1300,30 @@ mod tests {
         use super::Drop::*;
         use super::Item::*;
         // a pinned app: reordered in the grid, on the dock, and as a file out in the open when it has a shortcut
-        assert_eq!(drop_for(Pinned, Where::Grid(5), Some(2), true), Reorder { to: 5 });
-        assert_eq!(drop_for(Pinned, Where::Grid(2), Some(2), true), Nothing, "onto itself");
+        assert_eq!(
+            drop_for(Pinned, Where::Grid(5), Some(2), true),
+            Reorder { to: 5 }
+        );
+        assert_eq!(
+            drop_for(Pinned, Where::Grid(2), Some(2), true),
+            Nothing,
+            "onto itself"
+        );
         assert_eq!(drop_for(Pinned, Where::Panel, Some(2), true), Nothing);
-        assert_eq!(drop_for(Pinned, Where::Island, Some(2), false), PinToDock, "a packaged app can go to the dock");
-        assert_eq!(drop_for(Pinned, Where::Outside, Some(2), true), HandToSystem);
-        assert_eq!(drop_for(Pinned, Where::Outside, Some(2), false), NotAllowed, "a packaged app can go nowhere else");
+        assert_eq!(
+            drop_for(Pinned, Where::Island, Some(2), false),
+            PinToDock,
+            "a packaged app can go to the dock"
+        );
+        assert_eq!(
+            drop_for(Pinned, Where::Outside, Some(2), true),
+            HandToSystem
+        );
+        assert_eq!(
+            drop_for(Pinned, Where::Outside, Some(2), false),
+            NotAllowed,
+            "a packaged app can go nowhere else"
+        );
         // an app of the list: no grid to reorder
         assert_eq!(drop_for(Listed, Where::Grid(0), None, true), Nothing);
         assert_eq!(drop_for(Listed, Where::Island, None, false), PinToDock);
@@ -1029,27 +1340,57 @@ mod tests {
         let island = Some(Rect::new(800, 1300, 1700, 1380));
         assert!(dropped_on_island(Some((1000, 1340)), island));
         assert!(!dropped_on_island(Some((1000, 1200)), island));
-        assert!(!dropped_on_island(Some((1700, 1340)), island), "the right edge is outside");
-        assert!(!dropped_on_island(None, island), "a pointer that could not be read is nowhere");
-        assert!(!dropped_on_island(Some((1000, 1340)), None), "no island known");
+        assert!(
+            !dropped_on_island(Some((1700, 1340)), island),
+            "the right edge is outside"
+        );
+        assert!(
+            !dropped_on_island(None, island),
+            "a pointer that could not be read is nowhere"
+        );
+        assert!(
+            !dropped_on_island(Some((1000, 1340)), None),
+            "no island known"
+        );
     }
 
     #[test]
     fn a_drop_the_system_ran_is_on_the_dock_only_when_the_island_itself_is_the_window_there() {
         assert!(is_island_window(Some(0x1234), Some(0x1234)));
-        assert!(!is_island_window(Some(0x1234), Some(0x9999)), "another program's window is under the island's rectangle");
+        assert!(
+            !is_island_window(Some(0x1234), Some(0x9999)),
+            "another program's window is under the island's rectangle"
+        );
         assert!(!is_island_window(None, Some(0x1234)));
-        assert!(!is_island_window(Some(0x1234), None), "the island's window is not known");
+        assert!(
+            !is_island_window(Some(0x1234), None),
+            "the island's window is not known"
+        );
         assert!(!is_island_window(None, None));
     }
 
     #[test]
     fn the_feedback_follows_the_drop() {
-        assert_eq!(feedback(Item::Pinned, Where::Island, Some(0), false), Feedback::DockTakes);
-        assert_eq!(feedback(Item::Pinned, Where::Outside, Some(0), false), Feedback::NotAllowed);
-        assert_eq!(feedback(Item::Pinned, Where::Outside, Some(0), true), Feedback::Plain);
-        assert_eq!(feedback(Item::Pinned, Where::Grid(3), Some(0), true), Feedback::Plain);
-        assert_eq!(feedback(Item::Listed, Where::Panel, None, false), Feedback::Plain);
+        assert_eq!(
+            feedback(Item::Pinned, Where::Island, Some(0), false),
+            Feedback::DockTakes
+        );
+        assert_eq!(
+            feedback(Item::Pinned, Where::Outside, Some(0), false),
+            Feedback::NotAllowed
+        );
+        assert_eq!(
+            feedback(Item::Pinned, Where::Outside, Some(0), true),
+            Feedback::Plain
+        );
+        assert_eq!(
+            feedback(Item::Pinned, Where::Grid(3), Some(0), true),
+            Feedback::Plain
+        );
+        assert_eq!(
+            feedback(Item::Listed, Where::Panel, None, false),
+            Feedback::Plain
+        );
     }
 
     #[test]
@@ -1076,13 +1417,24 @@ mod tests {
         assert_eq!(cells_while_held(4, 1, Some(3)), [0, 3, 1, 2]);
         // tile 3 held over slot 0: the others shift forward
         assert_eq!(cells_while_held(4, 3, Some(0)), [1, 2, 3, 0]);
-        assert_eq!(cells_while_held(4, 2, Some(2)), [0, 1, 2, 3], "over itself nothing moves");
+        assert_eq!(
+            cells_while_held(4, 2, Some(2)),
+            [0, 1, 2, 3],
+            "over itself nothing moves"
+        );
     }
 
     #[test]
     fn a_pin_of_an_app_that_is_not_installed_keeps_its_place_in_the_file() {
         // file: a, GONE, b, c, GONE2, d; shown: a b c d at 0 2 3 5
-        let file = [pin("a"), pin("GONE"), pin("b"), pin("c"), pin("GONE2"), pin("d")];
+        let file = [
+            pin("a"),
+            pin("GONE"),
+            pin("b"),
+            pin("c"),
+            pin("GONE2"),
+            pin("d"),
+        ];
         let shown = shown_positions(&file, |p| !p.id.starts_with("GONE"));
         assert_eq!(shown, [0, 2, 3, 5]);
         // d (3rd shown) dropped first: d takes a's place, the others move up through the shown places; the missing ones stay put
@@ -1093,12 +1445,22 @@ mod tests {
         let out = permuted(&file, &apply_move(file.len(), &shown, 0, 3));
         assert_eq!(ids(&out), ["b", "GONE", "c", "d", "GONE2", "a"]);
         // onto itself and an unknown pin: no change
-        assert_eq!(permuted(&file, &apply_move(file.len(), &shown, 1, 1)), file.to_vec());
-        assert_eq!(permuted(&file, &apply_move(file.len(), &shown, 9, 0)), file.to_vec());
+        assert_eq!(
+            permuted(&file, &apply_move(file.len(), &shown, 1, 1)),
+            file.to_vec()
+        );
+        assert_eq!(
+            permuted(&file, &apply_move(file.len(), &shown, 9, 0)),
+            file.to_vec()
+        );
         // nothing is lost or repeated, whatever is moved where
         for from in 0..4 {
             for to in 0..6 {
-                let mut got: Vec<String> = permuted(&file, &apply_move(file.len(), &shown, from, to)).into_iter().map(|p| p.id).collect();
+                let mut got: Vec<String> =
+                    permuted(&file, &apply_move(file.len(), &shown, from, to))
+                        .into_iter()
+                        .map(|p| p.id)
+                        .collect();
                 got.sort();
                 let mut want: Vec<String> = file.iter().map(|p| p.id.clone()).collect();
                 want.sort();
@@ -1118,11 +1480,23 @@ mod tests {
         assert_eq!(to, 18);
         assert_eq!(local_slot(to, g.first, g.count), Some(0));
         assert_eq!(local_slot(31, g.first, g.count), Some(13));
-        assert_eq!(local_slot(32, g.first, g.count), None, "the next page's first tile is not on this one");
-        assert_eq!(local_slot(3, g.first, g.count), None, "an earlier page's tile is not on this one");
+        assert_eq!(
+            local_slot(32, g.first, g.count),
+            None,
+            "the next page's first tile is not on this one"
+        );
+        assert_eq!(
+            local_slot(3, g.first, g.count),
+            None,
+            "an earlier page's tile is not on this one"
+        );
         assert_eq!(clamped_local_slot(3, g.first, g.count), 0);
         assert_eq!(clamped_local_slot(99, g.first, g.count), 13);
-        assert_eq!(clamped_local_slot(20, g.first, 0), 0, "a page with no tiles is not a division by nothing");
+        assert_eq!(
+            clamped_local_slot(20, g.first, 0),
+            0,
+            "a page with no tiles is not a division by nothing"
+        );
         // the 21st pin (slot 20) dropped on the page's first cell takes the 19th's place; the file's order is the one the grid shows
         let out = permuted(&file, &apply_move(file.len(), &shown, 20, to));
         assert_eq!(out[18].id, "p20");
@@ -1134,16 +1508,30 @@ mod tests {
 
     #[test]
     fn the_shown_pins_are_the_ones_the_grid_resolves_in_the_same_order() {
-        let app = |id: &str| App { name: id.into(), id: id.into() };
+        let app = |id: &str| App {
+            name: id.into(),
+            id: id.into(),
+        };
         let apps = [app("A"), app("b"), app("C"), app("d")];
         // (ids differ in case from the apps' ids: a packaged app's id is written either way)
         let file = super::super::startpins::PinFile {
             version: 1,
             seeded: true,
-            pins: vec![pin("D"), pin("GONE"), pin("B"), pin("a"), pin("GONE2"), pin("c")],
+            pins: vec![
+                pin("D"),
+                pin("GONE"),
+                pin("B"),
+                pin("a"),
+                pin("GONE2"),
+                pin("c"),
+            ],
         };
         let shown = shown_in(&file, &apps);
-        let resolved: Vec<&str> = file.resolve(&apps).into_iter().map(|(_, p)| p.id.as_str()).collect();
+        let resolved: Vec<&str> = file
+            .resolve(&apps)
+            .into_iter()
+            .map(|(_, p)| p.id.as_str())
+            .collect();
         let by_positions: Vec<&str> = shown.iter().map(|&i| file.pins[i].id.as_str()).collect();
         assert_eq!(by_positions, resolved);
         assert_eq!(shown, [0, 2, 3, 5]);
@@ -1212,17 +1600,28 @@ mod tests {
         assert_eq!(s.pos(0, 1000), at(0), "it starts where it was");
         let mid = s.pos(0, 1000 + u64::from(SLIDE_MS) / 2);
         // (a spring: half the time is nine tenths of the way, and it never passes its cell)
-        assert!(mid.0 > 1.7 && mid.0 < 2.0, "half the time is most of the way: {mid:?}");
+        assert!(
+            mid.0 > 1.7 && mid.0 < 2.0,
+            "half the time is most of the way: {mid:?}"
+        );
         assert!((0..=SLIDE_MS).all(|t| (0.0..=2.0).contains(&s.pos(0, 1000 + u64::from(t)).0)));
         assert_eq!(s.pos(0, 1000 + u64::from(SLIDE_MS)), at(2));
         assert!(s.settled(1000 + u64::from(SLIDE_MS)));
-        assert_eq!(s.pos(1, 1010), at(1), "a tile whose cell did not change does not move");
+        assert_eq!(
+            s.pos(1, 1010),
+            at(1),
+            "a tile whose cell did not change does not move"
+        );
         // turned round in the middle: from where it is
         let mut t = Slides::at_rest(&[at(0)], SLIDE_MS);
         t.retarget(&[at(4)], 0);
         let here = t.pos(0, u64::from(SLIDE_MS) / 2);
         t.retarget(&[at(0)], u64::from(SLIDE_MS) / 2);
-        assert_eq!(t.pos(0, u64::from(SLIDE_MS) / 2), here, "no jump when the target turns");
+        assert_eq!(
+            t.pos(0, u64::from(SLIDE_MS) / 2),
+            here,
+            "no jump when the target turns"
+        );
         assert_eq!(t.pos(0, u64::from(SLIDE_MS) * 2), at(0));
         // animations off: at once
         let mut off = Slides::at_rest(&[at(0)], 0);
@@ -1236,21 +1635,44 @@ mod tests {
     }
 
     fn listed(path: &str, shown: Option<&str>) -> Listed {
-        Listed { path: PathBuf::from(path), shown: shown.map(str::to_string) }
+        Listed {
+            path: PathBuf::from(path),
+            shown: shown.map(str::to_string),
+        }
     }
 
     #[test]
     fn a_shortcut_is_found_by_the_apps_name_without_regard_to_case_and_the_users_own_wins() {
         let files = vec![
-            listed(r"C:\ProgramData\Microsoft\Windows\Start Menu\Programs\Paint.lnk", None),
-            listed(r"C:\ProgramData\Microsoft\Windows\Start Menu\Programs\Accessories\Notepad.lnk", Some("Not Defteri")),
-            listed(r"C:\Users\u\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\PAINT.LNK", None),
-            listed(r"C:\ProgramData\Microsoft\Windows\Start Menu\Programs\Işık Ayarları.lnk", None),
+            listed(
+                r"C:\ProgramData\Microsoft\Windows\Start Menu\Programs\Paint.lnk",
+                None,
+            ),
+            listed(
+                r"C:\ProgramData\Microsoft\Windows\Start Menu\Programs\Accessories\Notepad.lnk",
+                Some("Not Defteri"),
+            ),
+            listed(
+                r"C:\Users\u\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\PAINT.LNK",
+                None,
+            ),
+            listed(
+                r"C:\ProgramData\Microsoft\Windows\Start Menu\Programs\Işık Ayarları.lnk",
+                None,
+            ),
         ];
         let at = |i: usize| Some(files[i].path.clone());
-        assert_eq!(pick_shortcut(&files, "paint"), at(2), "the later (the user's own) folder wins");
+        assert_eq!(
+            pick_shortcut(&files, "paint"),
+            at(2),
+            "the later (the user's own) folder wins"
+        );
         assert_eq!(pick_shortcut(&files, "Notepad"), at(1), "by the file name");
-        assert_eq!(pick_shortcut(&files, "Not Defteri"), at(1), "by the name Windows shows for it");
+        assert_eq!(
+            pick_shortcut(&files, "Not Defteri"),
+            at(1),
+            "by the name Windows shows for it"
+        );
         assert_eq!(pick_shortcut(&files, "  not defteri "), at(1));
         assert_eq!(pick_shortcut(&files, "Işık Ayarları"), at(3));
         assert_eq!(pick_shortcut(&files, "Calculator"), None);
@@ -1261,16 +1683,27 @@ mod tests {
     #[test]
     fn the_names_a_folder_gives_its_shortcuts_are_read_from_its_desktop_ini() {
         let ini = "[.ShellClassInfo]\r\nLocalizedResourceName=@x.dll,-1\r\n\r\n[LocalizedFileNames]\r\nNotepad.lnk=@%SystemRoot%\\system32\\shell32.dll,-22042\r\nPaint.lnk=Boyama\r\nBroken.lnk=@nothing,-1\r\n=empty\r\nNoValue.lnk=\r\n\r\n[Other]\r\nX.lnk=Not this one\r\n";
-        let resolve = |r: &str| (r == "@%SystemRoot%\\system32\\shell32.dll,-22042").then(|| "Not Defteri".to_string());
+        let resolve = |r: &str| {
+            (r == "@%SystemRoot%\\system32\\shell32.dll,-22042").then(|| "Not Defteri".to_string())
+        };
         let got = localized_names(ini, resolve);
-        assert_eq!(got, vec![("Notepad.lnk".to_string(), "Not Defteri".to_string()), ("Paint.lnk".to_string(), "Boyama".to_string())]);
+        assert_eq!(
+            got,
+            vec![
+                ("Notepad.lnk".to_string(), "Not Defteri".to_string()),
+                ("Paint.lnk".to_string(), "Boyama".to_string())
+            ]
+        );
         assert!(localized_names("no sections at all", resolve).is_empty());
         // Windows writes the file in UTF-16 with a byte order mark
         let mut bytes = vec![0xFF, 0xFE];
         for u in "[LocalizedFileNames]\r\nA.lnk=Işık\r\n".encode_utf16() {
             bytes.extend(u.to_le_bytes());
         }
-        assert_eq!(localized_names(&ini_text(&bytes), resolve), vec![("A.lnk".to_string(), "Işık".to_string())]);
+        assert_eq!(
+            localized_names(&ini_text(&bytes), resolve),
+            vec![("A.lnk".to_string(), "Işık".to_string())]
+        );
         assert_eq!(ini_text(b"[LocalizedFileNames]"), "[LocalizedFileNames]");
     }
 
@@ -1283,10 +1716,24 @@ mod tests {
 
     #[test]
     fn a_packaged_app_has_no_shortcut_to_drag_and_a_classic_one_may() {
-        let store = App { name: "Calculator".into(), id: "Microsoft.WindowsCalculator_8wekyb3d8bbwe!App".into() };
-        assert_eq!(shortcut_of(&store), None, "no folder is even looked at for a package");
-        let classic = App { name: "Zzz-no-such-app-1f3a9".into(), id: r"{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\notepad.exe".into() };
-        assert_eq!(shortcut_of(&classic), None, "nothing in the Start menu has this name");
+        let store = App {
+            name: "Calculator".into(),
+            id: "Microsoft.WindowsCalculator_8wekyb3d8bbwe!App".into(),
+        };
+        assert_eq!(
+            shortcut_of(&store),
+            None,
+            "no folder is even looked at for a package"
+        );
+        let classic = App {
+            name: "Zzz-no-such-app-1f3a9".into(),
+            id: r"{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\notepad.exe".into(),
+        };
+        assert_eq!(
+            shortcut_of(&classic),
+            None,
+            "nothing in the Start menu has this name"
+        );
     }
 
     fn tmp(name: &str) -> PathBuf {
@@ -1319,25 +1766,60 @@ mod tests {
     }
 
     fn pinned(name: &str, aumid: Option<&str>, exe: Option<&str>, launch: Launch) -> PinnedApp {
-        PinnedApp { name: name.into(), aumid: aumid.map(str::to_lowercase), exe: exe.map(str::to_lowercase), launch, icon: IconSource::File(PathBuf::from("x.exe")) }
+        PinnedApp {
+            name: name.into(),
+            aumid: aumid.map(str::to_lowercase),
+            exe: exe.map(str::to_lowercase),
+            launch,
+            icon: IconSource::File(PathBuf::from("x.exe")),
+        }
     }
 
     #[test]
     fn an_app_already_on_the_dock_is_not_added_again_and_a_new_one_goes_to_the_end() {
-        let chrome_from_taskbar = pinned("Chrome", None, Some(r"C:\a\chrome.exe"), Launch::Link(PathBuf::from(r"C:\cfg\dock-pins\Chrome.lnk")));
-        let store = pinned("Hesap", Some("Microsoft.WindowsCalculator_8wekyb3d8bbwe!App"), None, Launch::Packaged("Microsoft.WindowsCalculator_8wekyb3d8bbwe!App".into()));
+        let chrome_from_taskbar = pinned(
+            "Chrome",
+            None,
+            Some(r"C:\a\chrome.exe"),
+            Launch::Link(PathBuf::from(r"C:\cfg\dock-pins\Chrome.lnk")),
+        );
+        let store = pinned(
+            "Hesap",
+            Some("Microsoft.WindowsCalculator_8wekyb3d8bbwe!App"),
+            None,
+            Launch::Packaged("Microsoft.WindowsCalculator_8wekyb3d8bbwe!App".into()),
+        );
         let mut file = PinFile::default();
         file.seed(&[chrome_from_taskbar, store]);
         // the same program through the Start menu's shortcut: found by the program
-        let chrome_start = pinned("Google Chrome", None, Some(r"C:\a\Chrome.exe"), Launch::Link(PathBuf::from(r"C:\ProgramData\Start Menu\Programs\Google Chrome.lnk")));
+        let chrome_start = pinned(
+            "Google Chrome",
+            None,
+            Some(r"C:\a\Chrome.exe"),
+            Launch::Link(PathBuf::from(
+                r"C:\ProgramData\Start Menu\Programs\Google Chrome.lnk",
+            )),
+        );
         assert!(already_on_dock(&file, &chrome_start));
         assert!(!add_to_dock(&mut file, &chrome_start, |p| p));
         // the same package, other letter case
-        let store_again = pinned("Calculator", Some("microsoft.windowscalculator_8wekyb3d8bbwe!app"), None, Launch::Packaged("microsoft.windowscalculator_8wekyb3d8bbwe!app".into()));
+        let store_again = pinned(
+            "Calculator",
+            Some("microsoft.windowscalculator_8wekyb3d8bbwe!app"),
+            None,
+            Launch::Packaged("microsoft.windowscalculator_8wekyb3d8bbwe!app".into()),
+        );
         assert!(!add_to_dock(&mut file, &store_again, |p| p));
         assert_eq!(file.pins.len(), 2);
         // something new goes to the end, through `keep`
-        let paint = pinned("Paint", None, Some(r"C:\w\mspaint.exe"), Launch::Link(PathBuf::from(r"C:\ProgramData\Start Menu\Programs\Paint.lnk")));
+        let paint = pinned(
+            "Paint",
+            None,
+            Some(r"C:\w\mspaint.exe"),
+            Launch::Link(PathBuf::from(
+                r"C:\ProgramData\Start Menu\Programs\Paint.lnk",
+            )),
+        );
         assert!(add_to_dock(&mut file, &paint, |mut p| {
             p.launch = Launch::Link(PathBuf::from(r"C:\cfg\dock-pins\Paint.lnk"));
             p
@@ -1345,7 +1827,11 @@ mod tests {
         assert_eq!(file.pins.len(), 3);
         assert_eq!(file.pins[2].name, "Paint");
         assert_eq!(file.pins[2].exe.as_deref(), Some(r"c:\w\mspaint.exe"));
-        assert_eq!(file.pins[2].to_pinned().launch, Launch::Link(PathBuf::from(r"C:\cfg\dock-pins\Paint.lnk")), "the stored pin is what `keep` made");
+        assert_eq!(
+            file.pins[2].to_pinned().launch,
+            Launch::Link(PathBuf::from(r"C:\cfg\dock-pins\Paint.lnk")),
+            "the stored pin is what `keep` made"
+        );
         // and once it is there it is there
         assert!(!add_to_dock(&mut file, &paint, |p| p));
         assert_eq!(file.pins.len(), 3);
@@ -1353,7 +1839,15 @@ mod tests {
 
     #[test]
     fn a_pin_with_no_identity_is_not_added() {
-        let nameless = pinned("???", None, None, Launch::Exe { path: PathBuf::new(), args: String::new() });
+        let nameless = pinned(
+            "???",
+            None,
+            None,
+            Launch::Exe {
+                path: PathBuf::new(),
+                args: String::new(),
+            },
+        );
         let mut file = PinFile::default();
         assert!(!add_to_dock(&mut file, &nameless, |p| p));
         assert!(file.pins.is_empty());
@@ -1361,9 +1855,15 @@ mod tests {
 
     #[test]
     fn a_packaged_app_becomes_a_package_pin_without_asking_the_shell() {
-        let app = App { name: "Hesap Makinesi".into(), id: "Microsoft.WindowsCalculator_8wekyb3d8bbwe!App".into() };
+        let app = App {
+            name: "Hesap Makinesi".into(),
+            id: "Microsoft.WindowsCalculator_8wekyb3d8bbwe!App".into(),
+        };
         let p = dock_pin_of(&app, None).unwrap();
-        assert_eq!(p.aumid.as_deref(), Some("microsoft.windowscalculator_8wekyb3d8bbwe!app"));
+        assert_eq!(
+            p.aumid.as_deref(),
+            Some("microsoft.windowscalculator_8wekyb3d8bbwe!app")
+        );
         assert_eq!(p.launch, Launch::Packaged(app.id.clone()));
         assert_eq!(p.icon, IconSource::Packaged(app.id));
         assert!(p.exe.is_none());
@@ -1379,19 +1879,41 @@ mod tests {
         std::fs::write(own.join("Start Paint.lnk"), b"taskbar's own copy").unwrap();
         let got = copy_link_unique(&from, &own).unwrap();
         assert_eq!(got.file_name().unwrap(), "Start Paint (2).lnk");
-        assert_eq!(std::fs::read(own.join("Start Paint.lnk")).unwrap(), b"taskbar's own copy", "the one that was there is untouched");
+        assert_eq!(
+            std::fs::read(own.join("Start Paint.lnk")).unwrap(),
+            b"taskbar's own copy",
+            "the one that was there is untouched"
+        );
         assert_eq!(std::fs::read(&got).unwrap(), b"new");
         let again = copy_link_unique(&from, &own).unwrap();
         assert_eq!(again.file_name().unwrap(), "Start Paint (3).lnk");
         assert!(copy_link_unique(&dir.join("missing.lnk"), &own).is_none());
         // the pin follows its copy; a program pin, a package pin and a pin whose copy fails are left as they are
-        let link_pin = pinned("Paint", None, Some("c:\\w\\mspaint.exe"), Launch::Link(from.clone()));
+        let link_pin = pinned(
+            "Paint",
+            None,
+            Some("c:\\w\\mspaint.exe"),
+            Launch::Link(from.clone()),
+        );
         let kept = localized(link_pin.clone(), &own);
         assert_eq!(kept.launch, Launch::Link(own.join("Start Paint (4).lnk")));
         assert_eq!(kept.exe, link_pin.exe);
-        let exe_pin = pinned("Exe", None, Some("c:\\w\\x.exe"), Launch::Exe { path: PathBuf::from("c:\\w\\x.exe"), args: String::new() });
+        let exe_pin = pinned(
+            "Exe",
+            None,
+            Some("c:\\w\\x.exe"),
+            Launch::Exe {
+                path: PathBuf::from("c:\\w\\x.exe"),
+                args: String::new(),
+            },
+        );
         assert_eq!(localized(exe_pin.clone(), &own), exe_pin);
-        let gone = pinned("Gone", None, Some("c:\\w\\g.exe"), Launch::Link(dir.join("missing.lnk")));
+        let gone = pinned(
+            "Gone",
+            None,
+            Some("c:\\w\\g.exe"),
+            Launch::Link(dir.join("missing.lnk")),
+        );
         assert_eq!(localized(gone.clone(), &own), gone);
         let _ = std::fs::remove_dir_all(&dir);
     }

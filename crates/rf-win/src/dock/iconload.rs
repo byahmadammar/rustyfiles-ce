@@ -25,8 +25,13 @@ use std::sync::{Mutex, OnceLock};
 use std::time::SystemTime;
 
 use windows::Win32::Foundation::{FreeLibrary, HMODULE};
-use windows::Win32::System::LibraryLoader::{EnumResourceNamesW, FindResourceW, LOAD_LIBRARY_AS_DATAFILE, LoadLibraryExW, LoadResource, LockResource, SizeofResource};
-use windows::Win32::UI::WindowsAndMessaging::{CreateIconFromResourceEx, DestroyIcon, IMAGE_FLAGS, RT_GROUP_ICON, RT_ICON};
+use windows::Win32::System::LibraryLoader::{
+    EnumResourceNamesW, FindResourceW, LOAD_LIBRARY_AS_DATAFILE, LoadLibraryExW, LoadResource,
+    LockResource, SizeofResource,
+};
+use windows::Win32::UI::WindowsAndMessaging::{
+    CreateIconFromResourceEx, DestroyIcon, IMAGE_FLAGS, RT_GROUP_ICON, RT_ICON,
+};
 use windows::core::{BOOL, PCWSTR};
 
 use super::iconpick::{self, AssetVariant, FrameInfo};
@@ -88,14 +93,27 @@ pub fn load_levels(srcs: &[IconSource], sizes: &[u32]) -> anyhow::Result<Loaded>
 
 /// [`load_levels`] with the reading of one source given (a test passes its own, so the order the sources are tried in is checked
 /// without a window, a disk or the shell).
-fn load_levels_with(srcs: &[IconSource], sizes: &[u32], get: impl Fn(&IconSource, u32) -> anyhow::Result<(Bgra, Used)>) -> anyhow::Result<Loaded> {
-    let need = sizes.iter().copied().max().ok_or_else(|| anyhow::anyhow!("no size asked for"))?;
+fn load_levels_with(
+    srcs: &[IconSource],
+    sizes: &[u32],
+    get: impl Fn(&IconSource, u32) -> anyhow::Result<(Bgra, Used)>,
+) -> anyhow::Result<Loaded> {
+    let need = sizes
+        .iter()
+        .copied()
+        .max()
+        .ok_or_else(|| anyhow::anyhow!("no size asked for"))?;
     let mut first_error = None;
     for i in order(srcs) {
         match get(&srcs[i], need) {
             Ok((raw, used)) => {
                 let native_px = raw.width.max(raw.height);
-                return Ok(Loaded { levels: super::resample::levels(&raw, sizes), used, native_px, source: i });
+                return Ok(Loaded {
+                    levels: super::resample::levels(&raw, sizes),
+                    used,
+                    native_px,
+                    source: i,
+                });
             }
             Err(e) => {
                 log::debug!("dock icon: {:?} failed: {e:#}", srcs[i]);
@@ -126,8 +144,14 @@ pub fn order(srcs: &[IconSource]) -> Vec<usize> {
 /// focus), while a lone window can be another app in a runtime's window (a WeChat mini program). A pin's chosen picture (issue 785)
 /// and a package's logo keep their place, and a web app's own icon resource is what its window sets too.
 fn own_window_icon(srcs: &[IconSource]) -> Option<usize> {
-    let windows: Vec<usize> = srcs.iter().enumerate().filter_map(|(i, s)| matches!(s, IconSource::Window(_)).then_some(i)).collect();
-    let [window] = windows.as_slice() else { return None };
+    let windows: Vec<usize> = srcs
+        .iter()
+        .enumerate()
+        .filter_map(|(i, s)| matches!(s, IconSource::Window(_)).then_some(i))
+        .collect();
+    let [window] = windows.as_slice() else {
+        return None;
+    };
     let program = match srcs.first() {
         Some(IconSource::File(p)) if is_program(p) => p,
         _ => return None,
@@ -142,19 +166,24 @@ fn own_window_icon(srcs: &[IconSource]) -> Option<usize> {
 /// Whether the icon a window sets for itself is a different picture from its program's. A window with no icon of its own, or a
 /// program whose icon cannot be read, answers no (the program's frames are used as before).
 fn window_icon_differs(program: &Path, window: isize) -> bool {
-    let Some(own) = super::icons::window_icon(window, COMPARE_PX) else { return false };
+    let Some(own) = super::icons::window_icon(window, COMPARE_PX) else {
+        return false;
+    };
     differs_from_program(&own, |px| program_frame(program, 0, px))
 }
 
 // At 125 % a window can have a 40 px icon drawn like the program's 48 px frame, while its 32 px
 // frame is a different drawing (#2245). Only ask again when the first comparison would put the window first.
 fn differs_from_program(own: &Bgra, frame: impl Fn(u32) -> Option<Bgra>) -> bool {
-    let Some(app) = frame(COMPARE_PX) else { return false };
+    let Some(app) = frame(COMPARE_PX) else {
+        return false;
+    };
     if !replaced_logo(own, &app) {
         return false;
     }
     let need = own.width.max(own.height);
-    need <= app.width.max(app.height) || frame(need).is_none_or(|larger| replaced_logo(own, &larger))
+    need <= app.width.max(app.height)
+        || frame(need).is_none_or(|larger| replaced_logo(own, &larger))
 }
 
 /// Whether a window's icon is ANOTHER app's logo, not a variant of its program's: most of its pixels differ at [`COMPARE_PX`]. A
@@ -163,8 +192,16 @@ fn differs_from_program(own: &Bgra, frame: impl Fn(u32) -> Option<Bgra>) -> bool
 /// pixels, so a lone Chrome or Brave window drew its 48 px icon, blurred, until a second window brought the program's back:
 /// reported on Discord on 2026-12-13; a mini program's logo against its runtime's icon differed on 95 %). Pure.
 fn replaced_logo(a: &Bgra, b: &Bgra) -> bool {
-    let (a, b) = (super::resample::square(a, COMPARE_PX), super::resample::square(b, COMPARE_PX));
-    let differing = a.data.chunks_exact(4).zip(b.data.chunks_exact(4)).filter(|(p, q)| p.iter().zip(q.iter()).any(|(x, y)| x.abs_diff(*y) > 24)).count();
+    let (a, b) = (
+        super::resample::square(a, COMPARE_PX),
+        super::resample::square(b, COMPARE_PX),
+    );
+    let differing = a
+        .data
+        .chunks_exact(4)
+        .zip(b.data.chunks_exact(4))
+        .filter(|(p, q)| p.iter().zip(q.iter()).any(|(x, y)| x.abs_diff(*y) > 24))
+        .count();
     // more than six pixels in ten
     differing * 10 > 6 * (COMPARE_PX * COMPARE_PX) as usize
 }
@@ -174,7 +211,10 @@ fn replaced_logo(a: &Bgra, b: &Bgra) -> bool {
 /// 95 %.) Pure.
 #[cfg(test)]
 fn same_picture(a: &Bgra, b: &Bgra) -> bool {
-    let (a, b) = (super::resample::square(a, COMPARE_PX), super::resample::square(b, COMPARE_PX));
+    let (a, b) = (
+        super::resample::square(a, COMPARE_PX),
+        super::resample::square(b, COMPARE_PX),
+    );
     let mut differing = 0usize;
     for (p, q) in a.data.chunks_exact(4).zip(b.data.chunks_exact(4)) {
         if p.iter().zip(q).any(|(x, y)| x.abs_diff(*y) > 24) {
@@ -187,7 +227,10 @@ fn same_picture(a: &Bgra, b: &Bgra) -> bool {
 
 /// Whether a path names a program or a library whose icon is its own (not a picture chosen for a shortcut).
 fn is_program(p: &Path) -> bool {
-    matches!(ext_of(p).as_str(), "exe" | "dll" | "scr" | "cpl" | "ocx" | "mui")
+    matches!(
+        ext_of(p).as_str(),
+        "exe" | "dll" | "scr" | "cpl" | "ocx" | "mui"
+    )
 }
 
 /// One picture at exactly `px`, from the best source (the Start panel's tiles and the app menu, which draw an icon at one size).
@@ -214,10 +257,12 @@ pub fn fetch(src: &IconSource, need: u32) -> anyhow::Result<(Bgra, Used)> {
             Some(r) => Ok(r),
             None => shell(Used::Shell),
         },
-        IconSource::Resource { file, index } if need > SHELL_OK_PX => match from_file(file, *index, need) {
-            Some(r) => Ok(r),
-            None => shell(Used::Shell),
-        },
+        IconSource::Resource { file, index } if need > SHELL_OK_PX => {
+            match from_file(file, *index, need) {
+                Some(r) => Ok(r),
+                None => shell(Used::Shell),
+            }
+        }
         IconSource::Resource { .. } => shell(Used::ResourceApi),
         IconSource::Window(_) => shell(Used::WindowIcon),
         IconSource::File(_) | IconSource::Shell(_) => shell(Used::Shell),
@@ -229,16 +274,26 @@ pub fn fetch(src: &IconSource, need: u32) -> anyhow::Result<(Bgra, Used)> {
 /// shell route needs the shell thread's window and is not worth starting to count. The size is the picture's own side.
 pub fn fetch_without_shell(src: &IconSource, need: u32) -> Option<(Used, u32)> {
     match src {
-        IconSource::Packaged(id) => package_logo(id, need).map(|l| (Used::PackageAsset, l.bgra.width)),
-        IconSource::File(p) if need > SHELL_OK_PX => from_file(p, 0, need).map(|(b, u)| (u, b.width.max(b.height))),
-        IconSource::Resource { file, index } if need > SHELL_OK_PX => from_file(file, *index, need).map(|(b, u)| (u, b.width.max(b.height))),
-        IconSource::Window(_) => super::icons::raw_icon(src, need).ok().map(|b| (Used::WindowIcon, b.width.max(b.height))),
+        IconSource::Packaged(id) => {
+            package_logo(id, need).map(|l| (Used::PackageAsset, l.bgra.width))
+        }
+        IconSource::File(p) if need > SHELL_OK_PX => {
+            from_file(p, 0, need).map(|(b, u)| (u, b.width.max(b.height)))
+        }
+        IconSource::Resource { file, index } if need > SHELL_OK_PX => {
+            from_file(file, *index, need).map(|(b, u)| (u, b.width.max(b.height)))
+        }
+        IconSource::Window(_) => super::icons::raw_icon(src, need)
+            .ok()
+            .map(|b| (Used::WindowIcon, b.width.max(b.height))),
         _ => None,
     }
 }
 
 fn ext_of(p: &Path) -> String {
-    p.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default()
+    p.extension()
+        .map(|e| e.to_string_lossy().to_ascii_lowercase())
+        .unwrap_or_default()
 }
 
 /// The icon of a program, a library or an `.ico` file at the frame that fits `need`; `None` when the file has no icon of its own that
@@ -246,22 +301,36 @@ fn ext_of(p: &Path) -> String {
 fn from_file(p: &Path, index: i32, need: u32) -> Option<(Bgra, Used)> {
     match ext_of(p).as_str() {
         "ico" => ico_file(p).map(|b| (b, Used::IconFile)),
-        "exe" | "dll" | "scr" | "cpl" | "ocx" | "mui" => program_frame(p, index, need).map(|b| (b, Used::ProgramFrame)),
+        "exe" | "dll" | "scr" | "cpl" | "ocx" | "mui" => {
+            program_frame(p, index, need).map(|b| (b, Used::ProgramFrame))
+        }
         _ => None,
     }
 }
 
 fn ico_file(p: &Path) -> Option<Bgra> {
     // (the decoder takes the biggest frame of the file)
-    let img = image::ImageReader::open(p).ok()?.with_guessed_format().ok()?.decode().ok()?;
+    let img = image::ImageReader::open(p)
+        .ok()?
+        .with_guessed_format()
+        .ok()?
+        .decode()
+        .ok()?;
     Some(rgba_to_bgra(img.to_rgba8()))
 }
 
 fn rgba_to_bgra(img: image::RgbaImage) -> Bgra {
     let (width, height) = img.dimensions();
     let mut data = img.into_raw();
-    data.as_chunks_mut::<4>().0.iter_mut().for_each(|p| p.swap(0, 2));
-    Bgra { width, height, data }
+    data.as_chunks_mut::<4>()
+        .0
+        .iter_mut()
+        .for_each(|p| p.swap(0, 2));
+    Bgra {
+        width,
+        height,
+        data,
+    }
 }
 
 // ---- the frames of a program
@@ -291,14 +360,23 @@ unsafe extern "system" fn collect_name(_: HMODULE, _: PCWSTR, name: PCWSTR, lpar
     // SAFETY: `lparam` is the address of the vector `group_names` passes, alive for the whole enumeration.
     let names = unsafe { &mut *(lparam as *mut Vec<ResName>) };
     let raw = name.0 as usize;
-    names.push(if raw >> 16 == 0 { ResName::Id(raw as u16) } else { ResName::Text(unsafe { name.as_wide() }.to_vec()) });
+    names.push(if raw >> 16 == 0 {
+        ResName::Id(raw as u16)
+    } else {
+        ResName::Text(unsafe { name.as_wide() }.to_vec())
+    });
     BOOL(1)
 }
 
 fn group_names(module: HMODULE) -> Vec<ResName> {
     let mut names: Vec<ResName> = Vec::new();
     unsafe {
-        let _ = EnumResourceNamesW(Some(module), RT_GROUP_ICON, Some(collect_name), &mut names as *mut Vec<ResName> as isize);
+        let _ = EnumResourceNamesW(
+            Some(module),
+            RT_GROUP_ICON,
+            Some(collect_name),
+            &mut names as *mut Vec<ResName> as isize,
+        );
     }
     names
 }
@@ -314,7 +392,8 @@ fn resource_bytes(module: HMODULE, name: &ResName, kind: PCWSTR) -> Option<Vec<u
         let size = SizeofResource(Some(module), res) as usize;
         let global = LoadResource(Some(module), res).ok()?;
         let ptr = LockResource(global) as *const u8;
-        (!ptr.is_null() && size > 0 && size < 64 << 20).then(|| std::slice::from_raw_parts(ptr, size).to_vec())
+        (!ptr.is_null() && size > 0 && size < 64 << 20)
+            .then(|| std::slice::from_raw_parts(ptr, size).to_vec())
     }
 }
 
@@ -334,7 +413,11 @@ fn parse_group(bytes: &[u8]) -> Vec<GroupEntry> {
         .filter_map(|i| {
             let e = bytes.get(6 + i * 14..6 + i * 14 + 14)?;
             Some(GroupEntry {
-                info: FrameInfo { width: e[0] as u32, height: e[1] as u32, bpp: u16::from_le_bytes([e[6], e[7]]) },
+                info: FrameInfo {
+                    width: e[0] as u32,
+                    height: e[1] as u32,
+                    bpp: u16::from_le_bytes([e[6], e[7]]),
+                },
                 id: u16::from_le_bytes([e[12], e[13]]),
             })
         })
@@ -348,7 +431,10 @@ fn pick_group(names: &[ResName], index: i32) -> Option<ResName> {
         names.get(index as usize).cloned()
     } else {
         let id = index.unsigned_abs();
-        u16::try_from(id).ok().map(ResName::Id).filter(|n| names.contains(n))
+        u16::try_from(id)
+            .ok()
+            .map(ResName::Id)
+            .filter(|n| names.contains(n))
     }
 }
 
@@ -356,7 +442,12 @@ fn pick_group(names: &[ResName], index: i32) -> Option<ResName> {
 pub fn program_frames(p: &Path, index: i32) -> Option<Vec<FrameInfo>> {
     with_module(p, |module| {
         let group = pick_group(&group_names(module), index)?;
-        Some(parse_group(&resource_bytes(module, &group, RT_GROUP_ICON)?).into_iter().map(|e| e.info).collect())
+        Some(
+            parse_group(&resource_bytes(module, &group, RT_GROUP_ICON)?)
+                .into_iter()
+                .map(|e| e.info)
+                .collect(),
+        )
     })
 }
 
@@ -373,7 +464,11 @@ pub fn has_own_icon(p: &Path) -> bool {
 
 /// Whether `p` names a picture (an `.ico`, `.png`, ...) rather than a program or a shortcut: an icon somebody chose for a pin.
 pub fn is_picture_file(p: &Path) -> bool {
-    p.extension().is_some_and(|e| ["ico", "png", "bmp", "jpg", "jpeg", "gif", "webp"].iter().any(|x| e.eq_ignore_ascii_case(x)))
+    p.extension().is_some_and(|e| {
+        ["ico", "png", "bmp", "jpg", "jpeg", "gif", "webp"]
+            .iter()
+            .any(|x| e.eq_ignore_ascii_case(x))
+    })
 }
 
 /// What the remembered answer belongs to: the file and the time it was last changed, so an updated launcher is probed again.
@@ -415,7 +510,8 @@ pub fn has_own_icon_cached(p: &Path) -> bool {
 
 fn with_module<T>(p: &Path, f: impl FnOnce(HMODULE) -> Option<T>) -> Option<T> {
     let w = crate::wide::wide(p);
-    let module = unsafe { LoadLibraryExW(PCWSTR(w.as_ptr()), None, LOAD_LIBRARY_AS_DATAFILE) }.ok()?;
+    let module =
+        unsafe { LoadLibraryExW(PCWSTR(w.as_ptr()), None, LOAD_LIBRARY_AS_DATAFILE) }.ok()?;
     let r = f(module);
     unsafe {
         let _ = FreeLibrary(module);
@@ -442,7 +538,15 @@ fn decode_frame(bytes: &[u8], side: u32) -> Option<Bgra> {
         return Some(rgba_to_bgra(img.to_rgba8()));
     }
     unsafe {
-        let icon = CreateIconFromResourceEx(bytes, true, 0x0003_0000, side as i32, side as i32, IMAGE_FLAGS(0)).ok()?;
+        let icon = CreateIconFromResourceEx(
+            bytes,
+            true,
+            0x0003_0000,
+            side as i32,
+            side as i32,
+            IMAGE_FLAGS(0),
+        )
+        .ok()?;
         let r = super::icons::hicon_to_bgra(icon);
         let _ = DestroyIcon(icon);
         r
@@ -454,7 +558,13 @@ fn decode_frame(bytes: &[u8], side: u32) -> Option<Bgra> {
 // kernel32 has had these since Windows 8, the same way as `identity`'s call: the `windows` crate feature that wraps them is not
 // enabled here. Both only read.
 unsafe extern "system" {
-    fn GetPackagesByPackageFamily(family: *const u16, count: *mut u32, full_names: *mut *mut u16, buffer_len: *mut u32, buffer: *mut u16) -> u32;
+    fn GetPackagesByPackageFamily(
+        family: *const u16,
+        count: *mut u32,
+        full_names: *mut *mut u16,
+        buffer_len: *mut u32,
+        buffer: *mut u16,
+    ) -> u32;
     fn GetPackagePathByFullName(full_name: *const u16, len: *mut u32, path: *mut u16) -> u32;
 }
 
@@ -476,13 +586,34 @@ pub fn package_dir(family: &str) -> Option<PathBuf> {
 pub fn package_full_names(family: &str) -> Vec<String> {
     let family = wide_nul(family);
     let (mut count, mut buf_len) = (0u32, 0u32);
-    let r = unsafe { GetPackagesByPackageFamily(family.as_ptr(), &mut count, std::ptr::null_mut(), &mut buf_len, std::ptr::null_mut()) };
-    if r != ERROR_INSUFFICIENT_BUFFER || count == 0 || buf_len == 0 || count > 64 || buf_len > 1 << 16 {
+    let r = unsafe {
+        GetPackagesByPackageFamily(
+            family.as_ptr(),
+            &mut count,
+            std::ptr::null_mut(),
+            &mut buf_len,
+            std::ptr::null_mut(),
+        )
+    };
+    if r != ERROR_INSUFFICIENT_BUFFER
+        || count == 0
+        || buf_len == 0
+        || count > 64
+        || buf_len > 1 << 16
+    {
         return Vec::new();
     }
     let mut names: Vec<*mut u16> = vec![std::ptr::null_mut(); count as usize];
     let mut buffer = vec![0u16; buf_len as usize];
-    let r = unsafe { GetPackagesByPackageFamily(family.as_ptr(), &mut count, names.as_mut_ptr(), &mut buf_len, buffer.as_mut_ptr()) };
+    let r = unsafe {
+        GetPackagesByPackageFamily(
+            family.as_ptr(),
+            &mut count,
+            names.as_mut_ptr(),
+            &mut buf_len,
+            buffer.as_mut_ptr(),
+        )
+    };
     if r != 0 {
         return Vec::new();
     }
@@ -510,7 +641,8 @@ pub fn package_path(full: &str) -> Option<PathBuf> {
     }
     let mut path = vec![0u16; len as usize];
     let r = unsafe { GetPackagePathByFullName(wide.as_ptr(), &mut len, path.as_mut_ptr()) };
-    (r == 0 && len > 1).then(|| PathBuf::from(String::from_utf16_lossy(&path[..(len - 1) as usize])))
+    (r == 0 && len > 1)
+        .then(|| PathBuf::from(String::from_utf16_lossy(&path[..(len - 1) as usize])))
 }
 
 /// What the dock found of a package's logo files.
@@ -529,7 +661,11 @@ pub fn package_assets(aumid: &str) -> Option<PackageAssets> {
     let xml = std::fs::read_to_string(dir.join("AppxManifest.xml")).ok()?;
     let logo = iconpick::manifest_logo(&xml, app_id)?;
     let (folder, stem, ext) = iconpick::split_logo_path(&logo.relative)?;
-    let assets = if folder.is_empty() { dir.clone() } else { dir.join(folder.replace('/', "\\")) };
+    let assets = if folder.is_empty() {
+        dir.clone()
+    } else {
+        dir.join(folder.replace('/', "\\"))
+    };
     let mut files = Vec::new();
     for entry in std::fs::read_dir(&assets).ok()?.flatten() {
         let name = entry.file_name().to_string_lossy().into_owned();
@@ -558,8 +694,14 @@ pub fn package_logo(aumid: &str, need: u32) -> Option<PackageLogo> {
         let pool: Vec<AssetVariant> = left.iter().map(|&i| variants[i].clone()).collect();
         let pick = left[iconpick::choose_asset(&pool, need)?];
         let (path, variant) = &found.files[pick];
-        if let Some(img) = std::fs::read(path).ok().and_then(|b| image::load_from_memory_with_format(&b, image::ImageFormat::Png).ok()) {
-            return Some(PackageLogo { bgra: rgba_to_bgra(img.to_rgba8()), variant: variant.clone() });
+        if let Some(img) = std::fs::read(path)
+            .ok()
+            .and_then(|b| image::load_from_memory_with_format(&b, image::ImageFormat::Png).ok())
+        {
+            return Some(PackageLogo {
+                bgra: rgba_to_bgra(img.to_rgba8()),
+                variant: variant.clone(),
+            });
         }
         left.retain(|&i| i != pick);
     }
@@ -572,7 +714,11 @@ pub fn package_logo(aumid: &str, need: u32) -> Option<PackageLogo> {
 pub fn package_unplated_file(family: &str, relative: &str, px: u32) -> Option<Bgra> {
     let dir = package_dir(family)?;
     let (folder, stem, ext) = iconpick::split_logo_path(relative)?;
-    let assets = if folder.is_empty() { dir } else { dir.join(folder.replace('/', "\\")) };
+    let assets = if folder.is_empty() {
+        dir
+    } else {
+        dir.join(folder.replace('/', "\\"))
+    };
     // (44: the app-list logo's plain size. Only a `scale-` name uses it, and the unplated files are named by `targetsize-`.)
     let files: Vec<(PathBuf, AssetVariant)> = std::fs::read_dir(&assets)
         .ok()?
@@ -584,7 +730,9 @@ pub fn package_unplated_file(family: &str, relative: &str, px: u32) -> Option<Bg
         .collect();
     let variants: Vec<AssetVariant> = files.iter().map(|(_, v)| v.clone()).collect();
     let (path, _) = &files[iconpick::choose_asset(&variants, px)?];
-    let img = image::load_from_memory_with_format(&std::fs::read(path).ok()?, image::ImageFormat::Png).ok()?;
+    let img =
+        image::load_from_memory_with_format(&std::fs::read(path).ok()?, image::ImageFormat::Png)
+            .ok()?;
     Some(super::resample::square(&rgba_to_bgra(img.to_rgba8()), px))
 }
 
@@ -594,7 +742,13 @@ mod tests {
 
     #[test]
     fn the_chain_is_tried_with_the_package_first_and_the_windows_last() {
-        let srcs = [IconSource::File("a.exe".into()), IconSource::Window(1), IconSource::Window(2), IconSource::Packaged("p_x!a".into()), IconSource::Shell("s".into())];
+        let srcs = [
+            IconSource::File("a.exe".into()),
+            IconSource::Window(1),
+            IconSource::Window(2),
+            IconSource::Packaged("p_x!a".into()),
+            IconSource::Shell("s".into()),
+        ];
         assert_eq!(rank(&srcs), vec![3, 0, 4, 1, 2], "stable inside each class");
         assert_eq!(rank(&[]), Vec::<usize>::new());
         // an item with only its own icon keeps it
@@ -615,7 +769,11 @@ mod tests {
 
     #[test]
     fn a_group_directory_is_read_as_the_system_writes_it() {
-        let g = parse_group(&group_bytes(&[(16, 16, 32, 1), (48, 48, 32, 2), (0, 0, 32, 3)]));
+        let g = parse_group(&group_bytes(&[
+            (16, 16, 32, 1),
+            (48, 48, 32, 2),
+            (0, 0, 32, 3),
+        ]));
         assert_eq!(g.len(), 3);
         assert_eq!((g[1].info.side(), g[1].id), (48, 2));
         assert_eq!((g[2].info.side(), g[2].id, g[2].info.bpp), (256, 3, 32));
@@ -648,23 +806,52 @@ mod tests {
     fn the_same_logo_from_two_sources_is_the_same_picture() {
         // (measured on Windows 11 10.0.26300: one logo from a program's 32 px frame and from a window's 48 px icon differed on 3 % of
         // the pixels; a mini program's logo and its runtime's file icon on 95 %)
-        let a = Bgra { width: 32, height: 32, data: vec![200; 32 * 32 * 4] };
-        let b = Bgra { width: 48, height: 48, data: vec![200; 48 * 48 * 4] };
+        let a = Bgra {
+            width: 32,
+            height: 32,
+            data: vec![200; 32 * 32 * 4],
+        };
+        let b = Bgra {
+            width: 48,
+            height: 48,
+            data: vec![200; 48 * 48 * 4],
+        };
         assert!(same_picture(&a, &b), "the same plain picture at two sizes");
         let mut colour = a.clone();
         colour.data.chunks_exact_mut(4).for_each(|p| p[0] = 10);
-        assert!(!same_picture(&a, &colour), "another colour is another picture");
+        assert!(
+            !same_picture(&a, &colour),
+            "another colour is another picture"
+        );
         let mut edges = a.clone();
-        edges.data.chunks_exact_mut(4).take(100).for_each(|p| p[1] = 0);
-        assert!(same_picture(&a, &edges), "10 % of the pixels may differ: 3 % did");
+        edges
+            .data
+            .chunks_exact_mut(4)
+            .take(100)
+            .for_each(|p| p[1] = 0);
+        assert!(
+            same_picture(&a, &edges),
+            "10 % of the pixels may differ: 3 % did"
+        );
         let mut other = a.clone();
-        other.data.chunks_exact_mut(4).take(400).for_each(|p| p[1] = 0);
-        assert!(!same_picture(&a, &other), "more than 10 % is a different picture");
+        other
+            .data
+            .chunks_exact_mut(4)
+            .take(400)
+            .for_each(|p| p[1] = 0);
+        assert!(
+            !same_picture(&a, &other),
+            "more than 10 % is a different picture"
+        );
     }
 
     #[test]
     fn a_window_can_match_the_larger_drawing_of_the_program_icon() {
-        let solid = |side: u32, value: u8| Bgra { width: side, height: side, data: [value, 0, 0, 255].repeat((side * side) as usize) };
+        let solid = |side: u32, value: u8| Bgra {
+            width: side,
+            height: side,
+            data: [value, 0, 0, 255].repeat((side * side) as usize),
+        };
         let window = solid(40, 200);
         let program = |need| match need {
             32 => Some(solid(32, 10)),
@@ -672,7 +859,10 @@ mod tests {
             _ => panic!("unexpected frame request: {need}"),
         };
         assert!(!differs_from_program(&window, program));
-        assert!(differs_from_program(&solid(40, 100), program), "a different logo still leads");
+        assert!(
+            differs_from_program(&solid(40, 100), program),
+            "a different logo still leads"
+        );
         assert!(!differs_from_program(&window, |need| {
             assert_eq!(need, 32, "a match needs only one read");
             Some(solid(32, 200))
@@ -682,7 +872,11 @@ mod tests {
     #[test]
     fn only_another_apps_logo_on_a_window_leads_not_a_badged_variant() {
         let n = (COMPARE_PX * COMPARE_PX) as usize;
-        let plain = Bgra { width: COMPARE_PX, height: COMPARE_PX, data: [40u8, 80, 160, 255].repeat(n) };
+        let plain = Bgra {
+            width: COMPARE_PX,
+            height: COMPARE_PX,
+            data: [40u8, 80, 160, 255].repeat(n),
+        };
         let with = |share: usize| {
             let mut b = plain.clone();
             for px in b.data.chunks_exact_mut(4).take(n * share / 100) {
@@ -690,8 +884,14 @@ mod tests {
             }
             b
         };
-        assert!(!replaced_logo(&plain, &with(36)), "a browser's profile badge (36 % measured on Chrome) keeps the program's sharp frames");
-        assert!(replaced_logo(&plain, &with(95)), "a mini program's logo in its runtime's window (95 %) leads");
+        assert!(
+            !replaced_logo(&plain, &with(36)),
+            "a browser's profile badge (36 % measured on Chrome) keeps the program's sharp frames"
+        );
+        assert!(
+            replaced_logo(&plain, &with(95)),
+            "a mini program's logo in its runtime's window (95 %) leads"
+        );
         assert!(!replaced_logo(&plain, &plain));
     }
 
@@ -700,7 +900,13 @@ mod tests {
         assert!(is_program(Path::new(r"C:\x\a.exe")) && is_program(Path::new(r"C:\x\a.dll")));
         assert!(!is_program(Path::new(r"C:\x\a.ico")) && !is_program(Path::new(r"C:\x\a.png")));
         // a pin's chosen picture (a shortcut's icon location) is a Resource, and a package's logo a Packaged: neither is compared
-        let picture = [IconSource::Resource { file: r"C:\x\a.ico".into(), index: 0 }, IconSource::Window(1)];
+        let picture = [
+            IconSource::Resource {
+                file: r"C:\x\a.ico".into(),
+                index: 0,
+            },
+            IconSource::Window(1),
+        ];
         assert_eq!(order(&picture), vec![0, 1]);
         let package = [IconSource::Packaged("p_x!a".into()), IconSource::Window(1)];
         assert_eq!(order(&package), vec![0, 1]);
@@ -710,15 +916,24 @@ mod tests {
     fn a_group_of_several_windows_keeps_the_app_s_icon() {
         // (QQ: the main window, the mini-program center and each mini program set different icons; the group stands for QQ, so the
         // program's icon is drawn whatever is in front)
-        let srcs = [IconSource::File(r"C:\Windows\explorer.exe".into()), IconSource::Window(1), IconSource::Window(2)];
-        assert_eq!(order(&srcs), vec![0, 1, 2], "the program first: no window of a group lends its icon to the whole");
+        let srcs = [
+            IconSource::File(r"C:\Windows\explorer.exe".into()),
+            IconSource::Window(1),
+            IconSource::Window(2),
+        ];
+        assert_eq!(
+            order(&srcs),
+            vec![0, 1, 2],
+            "the program first: no window of a group lends its icon to the whole"
+        );
     }
 
     #[test]
     fn a_window_that_sets_its_own_icon_leads_the_chain() {
         use windows::Win32::Foundation::{LPARAM, WPARAM};
         use windows::Win32::UI::WindowsAndMessaging::{
-            CreateWindowExW, DestroyWindow, ICON_BIG, IDI_APPLICATION, LoadIconW, SendMessageW, ShowWindow, SW_SHOWNOACTIVATE, WINDOW_EX_STYLE, WM_SETICON,
+            CreateWindowExW, DestroyWindow, ICON_BIG, IDI_APPLICATION, LoadIconW,
+            SW_SHOWNOACTIVATE, SendMessageW, ShowWindow, WINDOW_EX_STYLE, WM_SETICON,
             WS_OVERLAPPEDWINDOW,
         };
         let class = crate::wide::wide("STATIC");
@@ -741,9 +956,17 @@ mod tests {
             .unwrap();
             let _ = ShowWindow(h, SW_SHOWNOACTIVATE);
             let own = LoadIconW(None, IDI_APPLICATION).unwrap();
-            SendMessageW(h, WM_SETICON, Some(WPARAM(ICON_BIG as usize)), Some(LPARAM(own.0 as isize)));
+            SendMessageW(
+                h,
+                WM_SETICON,
+                Some(WPARAM(ICON_BIG as usize)),
+                Some(LPARAM(own.0 as isize)),
+            );
             // explorer's icon is not the generic application one: the window's own picture is asked for first
-            let srcs = [IconSource::File(r"C:\Windows\explorer.exe".into()), IconSource::Window(h.0 as isize)];
+            let srcs = [
+                IconSource::File(r"C:\Windows\explorer.exe".into()),
+                IconSource::Window(h.0 as isize),
+            ];
             assert_eq!(order(&srcs), vec![1, 0]);
             let _ = DestroyWindow(h);
         }
@@ -756,15 +979,37 @@ mod tests {
         let src = IconSource::File(r"C:\Windows\explorer.exe".into());
         let sizes = [44, 55, 69];
         let got = load_levels(&[src], &sizes).expect("explorer has an icon");
-        assert_eq!(got.levels.iter().map(|b| (b.width, b.height)).collect::<Vec<_>>(), vec![(44, 44), (55, 55), (69, 69)]);
-        assert_eq!(got.used, Used::ProgramFrame, "above 48 px the frame is chosen by us");
-        assert!(got.native_px >= 69, "a frame with enough pixels of its own: {}", got.native_px);
-        assert!(got.levels[2].data.as_chunks::<4>().0.iter().any(|p| p[3] == 255));
+        assert_eq!(
+            got.levels
+                .iter()
+                .map(|b| (b.width, b.height))
+                .collect::<Vec<_>>(),
+            vec![(44, 44), (55, 55), (69, 69)]
+        );
+        assert_eq!(
+            got.used,
+            Used::ProgramFrame,
+            "above 48 px the frame is chosen by us"
+        );
+        assert!(
+            got.native_px >= 69,
+            "a frame with enough pixels of its own: {}",
+            got.native_px
+        );
+        assert!(
+            got.levels[2]
+                .data
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .any(|p| p[3] == 255)
+        );
     }
 
     #[test]
     fn the_frames_of_a_program_are_listed_and_a_missing_file_has_none() {
-        let frames = program_frames(Path::new(r"C:\Windows\explorer.exe"), 0).expect("explorer's icon group");
+        let frames = program_frames(Path::new(r"C:\Windows\explorer.exe"), 0)
+            .expect("explorer's icon group");
         assert!(!frames.is_empty() && frames.iter().all(|f| f.side() >= 16));
         assert!(program_frames(Path::new(r"C:\no\such\file.exe"), 0).is_none());
         assert!(program_frames(Path::new(r"C:\Windows\explorer.exe"), 9999).is_none());
@@ -779,7 +1024,8 @@ mod tests {
     #[test]
     fn an_icon_answer_is_remembered_until_the_file_changes() {
         use std::cell::Cell;
-        let p = std::env::temp_dir().join(format!("rustyfiles-own-icon-{}.exe", std::process::id()));
+        let p =
+            std::env::temp_dir().join(format!("rustyfiles-own-icon-{}.exe", std::process::id()));
         let _ = std::fs::remove_file(&p);
         let calls = Cell::new(0);
         let probe = |_: &Path| {
@@ -806,7 +1052,11 @@ mod tests {
 
     /// A bitmap of `side` px, to stand for what a source gives.
     fn bitmap(side: u32) -> Bgra {
-        Bgra { width: side, height: side, data: vec![255; (side * side * 4) as usize] }
+        Bgra {
+            width: side,
+            height: side,
+            data: vec![255; (side * side * 4) as usize],
+        }
     }
 
     #[test]
@@ -825,18 +1075,33 @@ mod tests {
         .unwrap();
         assert_eq!(got.source, 1, "the file, not the window");
         assert_eq!((got.used, got.native_px), (Used::ProgramFrame, 256));
-        assert_eq!(asked.borrow().len(), 1, "the window is not even asked while a better source gives a picture");
-        assert_eq!(asked.borrow()[0].1, 69, "the biggest size is what the source is asked for");
+        assert_eq!(
+            asked.borrow().len(),
+            1,
+            "the window is not even asked while a better source gives a picture"
+        );
+        assert_eq!(
+            asked.borrow()[0].1,
+            69,
+            "the biggest size is what the source is asked for"
+        );
         // the file fails: the window's small icon is better than nothing
         let got = load_levels_with(&srcs, &[44], |src, _| match src {
             IconSource::Window(_) => Ok((bitmap(32), Used::WindowIcon)),
             _ => Err(anyhow::anyhow!("unreadable")),
         })
         .unwrap();
-        assert_eq!((got.source, got.used, got.native_px), (0, Used::WindowIcon, 32));
+        assert_eq!(
+            (got.source, got.used, got.native_px),
+            (0, Used::WindowIcon, 32)
+        );
         assert_eq!(got.levels[0].width, 44, "enlarged to the size by us");
         // nothing gives one: the first source's error
-        let err = load_levels_with(&srcs, &[44], |src, _| Err(anyhow::anyhow!("{src:?} failed"))).err().unwrap();
+        let err = load_levels_with(&srcs, &[44], |src, _| {
+            Err(anyhow::anyhow!("{src:?} failed"))
+        })
+        .err()
+        .unwrap();
         assert!(err.to_string().contains("File"), "{err}");
     }
 

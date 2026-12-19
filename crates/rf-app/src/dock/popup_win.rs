@@ -19,7 +19,10 @@ pub fn open_hidden<V: Render + 'static>(
 ) -> Option<WindowHandle<V>> {
     let (x, y, _, _) = super::plan::logical(near, scale);
     let opts = WindowOptions {
-        window_bounds: Some(WindowBounds::Windowed(Bounds::new(point(px(x), px(y)), size(px(initial.0), px(initial.1))))),
+        window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+            point(px(x), px(y)),
+            size(px(initial.0), px(initial.1)),
+        ))),
         display_id: display,
         titlebar: None,
         focus: false,

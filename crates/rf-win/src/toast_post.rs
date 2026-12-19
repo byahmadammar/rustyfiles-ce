@@ -14,7 +14,9 @@ use std::sync::Mutex;
 
 use windows::Data::Xml::Dom::XmlDocument;
 use windows::Foundation::TypedEventHandler;
-use windows::UI::Notifications::{NotificationSetting, ToastActivatedEventArgs, ToastNotification, ToastNotificationManager};
+use windows::UI::Notifications::{
+    NotificationSetting, ToastActivatedEventArgs, ToastNotification, ToastNotificationManager,
+};
 use windows::core::{HSTRING, IInspectable, Interface};
 
 const GROUP: &str = "rustyfiles";
@@ -42,7 +44,11 @@ pub struct Toast<'a> {
 }
 
 /// Shows a toast. `on_activate` (called on a thread of Windows') gets the argument of the button pressed, or `launch`.
-pub fn show(app_id: &str, toast: &Toast, on_activate: impl Fn(String) + Send + Sync + 'static) -> windows::core::Result<()> {
+pub fn show(
+    app_id: &str,
+    toast: &Toast,
+    on_activate: impl Fn(String) + Send + Sync + 'static,
+) -> windows::core::Result<()> {
     // The calls below go out to the notification service. Made from the interface's thread (a single-threaded apartment) COM waits
     // for them in a loop that hands out that thread's window messages, and a GPUI window's frame requests arrived while the app was
     // busy (inside its start, or a settings update) and were dropped with "RefCell already borrowed": 13 of them at a start that showed
@@ -52,36 +58,54 @@ pub fn show(app_id: &str, toast: &Toast, on_activate: impl Fn(String) + Send + S
         scope
             .spawn(|| {
                 unsafe {
-                    let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED);
+                    let _ = windows::Win32::System::Com::CoInitializeEx(
+                        None,
+                        windows::Win32::System::Com::COINIT_MULTITHREADED,
+                    );
                 }
                 show_here(app_id, toast, on_activate)
             })
             .join()
-            .unwrap_or_else(|_| Err(windows::core::Error::from_hresult(windows::Win32::Foundation::E_UNEXPECTED)))
+            .unwrap_or_else(|_| {
+                Err(windows::core::Error::from_hresult(
+                    windows::Win32::Foundation::E_UNEXPECTED,
+                ))
+            })
     })
 }
 
-fn show_here(app_id: &str, toast: &Toast, on_activate: impl Fn(String) + Send + Sync + 'static) -> windows::core::Result<()> {
+fn show_here(
+    app_id: &str,
+    toast: &Toast,
+    on_activate: impl Fn(String) + Send + Sync + 'static,
+) -> windows::core::Result<()> {
     let notifier = ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(app_id))?;
     if notifier.Setting()? != NotificationSetting::Enabled {
-        return Err(windows::core::Error::from_hresult(windows::Win32::Foundation::E_ACCESSDENIED));
+        return Err(windows::core::Error::from_hresult(
+            windows::Win32::Foundation::E_ACCESSDENIED,
+        ));
     }
     let doc = XmlDocument::new()?;
     doc.LoadXml(&HSTRING::from(xml(toast)))?;
     let n = ToastNotification::CreateToastNotification(&doc)?;
     n.SetTag(&HSTRING::from(toast.tag))?;
     n.SetGroup(&HSTRING::from(GROUP))?;
-    n.Activated(&TypedEventHandler::<ToastNotification, IInspectable>::new(move |_, args| {
-        if let Some(args) = args.as_ref()
-            && let Ok(args) = args.cast::<ToastActivatedEventArgs>()
-            && let Ok(a) = args.Arguments()
-        {
-            on_activate(a.to_string());
-        }
-        Ok(())
-    }))?;
+    n.Activated(&TypedEventHandler::<ToastNotification, IInspectable>::new(
+        move |_, args| {
+            if let Some(args) = args.as_ref()
+                && let Ok(args) = args.cast::<ToastActivatedEventArgs>()
+                && let Ok(a) = args.Arguments()
+            {
+                on_activate(a.to_string());
+            }
+            Ok(())
+        },
+    ))?;
     notifier.Show(&n)?;
-    LIVE.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(HashMap::new).insert(toast.tag.to_string(), n);
+    LIVE.lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get_or_insert_with(HashMap::new)
+        .insert(toast.tag.to_string(), n);
     Ok(())
 }
 
@@ -91,7 +115,11 @@ pub fn remove(app_id: &str, tag: &str) {
         live.remove(tag);
     }
     if let Ok(history) = ToastNotificationManager::History() {
-        let _ = history.RemoveGroupedTagWithId(&HSTRING::from(tag), &HSTRING::from(GROUP), &HSTRING::from(app_id));
+        let _ = history.RemoveGroupedTagWithId(
+            &HSTRING::from(tag),
+            &HSTRING::from(GROUP),
+            &HSTRING::from(app_id),
+        );
     }
 }
 
@@ -111,7 +139,11 @@ pub fn xml(t: &Toast) -> String {
     if !t.buttons.is_empty() {
         s.push_str("<actions>");
         for b in t.buttons.iter().take(5) {
-            s.push_str(&format!(r#"<action content="{}" arguments="{}" activationType="foreground"/>"#, escape(&b.label), escape(&b.argument)));
+            s.push_str(&format!(
+                r#"<action content="{}" arguments="{}" activationType="foreground"/>"#,
+                escape(&b.label),
+                escape(&b.argument)
+            ));
         }
         s.push_str("</actions>");
     }
@@ -149,13 +181,19 @@ mod tests {
             title: evil,
             lines: &["a & b <c>", "it's"],
             launch: "ferry:open:q",
-            buttons: &[Button { label: "Kabul et".into(), argument: "ferry:yes:q".into() }],
+            buttons: &[Button {
+                label: "Kabul et".into(),
+                argument: "ferry:yes:q".into(),
+            }],
             stays: true,
         };
         let x = xml(&t);
         assert_eq!(x.matches("<action ").count(), 1, "{x}");
         assert!(x.contains("Mac&quot;/&gt;&lt;action"), "{x}");
-        assert!(x.contains("a &amp; b &lt;c&gt;") && x.contains("it&apos;s"), "{x}");
+        assert!(
+            x.contains("a &amp; b &lt;c&gt;") && x.contains("it&apos;s"),
+            "{x}"
+        );
         assert!(x.contains(r#"scenario="reminder""#));
         // and Windows' own parser takes it
         let doc = XmlDocument::new().unwrap();

@@ -68,9 +68,19 @@ fn same(a: &Source, b: &Source) -> bool {
 
 /// The entries to show: the newest first, each thing once, only what `exists`, at most `limit`. `now_ms` is the clock, `day_of` turns a
 /// time (Unix ms) into a local calendar day count (so that "dün" is the day before today, not the last 24 to 48 hours).
-pub fn choose(mut candidates: Vec<Candidate>, now_ms: i64, limit: usize, day_of: impl Fn(i64) -> i64, exists: impl Fn(&Candidate) -> bool) -> Vec<Pick> {
+pub fn choose(
+    mut candidates: Vec<Candidate>,
+    now_ms: i64,
+    limit: usize,
+    day_of: impl Fn(i64) -> i64,
+    exists: impl Fn(&Candidate) -> bool,
+) -> Vec<Pick> {
     // newest first; the same moment is told apart by the name so that the order does not change from one reading to the next
-    candidates.sort_by(|a, b| b.at_ms.cmp(&a.at_ms).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())));
+    candidates.sort_by(|a, b| {
+        b.at_ms
+            .cmp(&a.at_ms)
+            .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+    });
     let today = day_of(now_ms);
     let mut out: Vec<Pick> = Vec::new();
     for c in candidates {
@@ -78,14 +88,27 @@ pub fn choose(mut candidates: Vec<Candidate>, now_ms: i64, limit: usize, day_of:
             break;
         }
         // (a moment that was never recorded is no time at all: it is not "1 January 1970")
-        if c.name.trim().is_empty() || c.at_ms <= 0 || out.iter().any(|p| same(&p.source, &c.source)) || !exists(&c) {
+        if c.name.trim().is_empty()
+            || c.at_ms <= 0
+            || out.iter().any(|p| same(&p.source, &c.source))
+            || !exists(&c)
+        {
             continue;
         }
         let when = match c.source {
             Source::App(_) => When::Added,
-            Source::File(_) => When::Ago(toasts::ago((now_ms - c.at_ms) / 1000, today, day_of(c.at_ms))),
+            Source::File(_) => When::Ago(toasts::ago(
+                (now_ms - c.at_ms) / 1000,
+                today,
+                day_of(c.at_ms),
+            )),
         };
-        out.push(Pick { name: c.name, source: c.source, at_ms: c.at_ms, when });
+        out.push(Pick {
+            name: c.name,
+            source: c.source,
+            at_ms: c.at_ms,
+            when,
+        });
     }
     out
 }
@@ -94,12 +117,24 @@ pub fn choose(mut candidates: Vec<Candidate>, now_ms: i64, limit: usize, day_of:
 
 /// The newest `.lnk` files of `dir` with their modification times (Unix ms), newest first, at most `scan`. Disk: a worker thread.
 pub fn list_links(dir: &Path, scan: usize) -> Vec<(i64, PathBuf)> {
-    let Ok(rd) = std::fs::read_dir(dir) else { return Vec::new() };
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
     let mut links: Vec<(i64, PathBuf)> = rd
         .filter_map(Result::ok)
-        .filter(|e| e.path().extension().is_some_and(|x| x.eq_ignore_ascii_case("lnk")))
+        .filter(|e| {
+            e.path()
+                .extension()
+                .is_some_and(|x| x.eq_ignore_ascii_case("lnk"))
+        })
         .filter_map(|e| {
-            let t = e.metadata().ok()?.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?;
+            let t = e
+                .metadata()
+                .ok()?
+                .modified()
+                .ok()?
+                .duration_since(std::time::UNIX_EPOCH)
+                .ok()?;
             Some((t.as_millis() as i64, e.path()))
         })
         .collect();
@@ -109,16 +144,27 @@ pub fn list_links(dir: &Path, scan: usize) -> Vec<(i64, PathBuf)> {
 }
 
 /// The candidates behind `links`, as far as `resolve` (a shortcut's target) can tell: each target once, named by its file name.
-pub fn candidates_from(links: &[(i64, PathBuf)], mut resolve: impl FnMut(&Path) -> Option<PathBuf>) -> Vec<Candidate> {
+pub fn candidates_from(
+    links: &[(i64, PathBuf)],
+    mut resolve: impl FnMut(&Path) -> Option<PathBuf>,
+) -> Vec<Candidate> {
     let mut out: Vec<Candidate> = Vec::new();
     for (at_ms, link) in links {
-        let Some(target) = resolve(link).filter(|t| !t.as_os_str().is_empty()) else { continue };
-        let Some(name) = target.file_name().map(|n| n.to_string_lossy().into_owned()) else { continue };
+        let Some(target) = resolve(link).filter(|t| !t.as_os_str().is_empty()) else {
+            continue;
+        };
+        let Some(name) = target.file_name().map(|n| n.to_string_lossy().into_owned()) else {
+            continue;
+        };
         let source = Source::File(target);
         if out.iter().any(|c| same(&c.source, &source)) {
             continue;
         }
-        out.push(Candidate { name, source, at_ms: *at_ms });
+        out.push(Candidate {
+            name,
+            source,
+            at_ms: *at_ms,
+        });
     }
     out
 }
@@ -137,7 +183,10 @@ pub fn is_local(path: &Path) -> bool {
     }
     let root = crate::wide::wide(format!("{}:\\", b[0] as char));
     // DRIVE_FIXED 3, DRIVE_REMOVABLE 2, DRIVE_RAMDISK 6 are local and quick; a network (4), an optical drive (5) and the unknown (0, 1) are not
-    matches!(unsafe { GetDriveTypeW(windows::core::PCWSTR(root.as_ptr())) }, 2 | 3 | 6)
+    matches!(
+        unsafe { GetDriveTypeW(windows::core::PCWSTR(root.as_ptr())) },
+        2 | 3 | 6
+    )
 }
 
 /// Whether the candidate is a file that is still there (a folder is not recommended).
@@ -150,7 +199,12 @@ pub fn still_there(c: &Candidate) -> bool {
 
 /// The folder Windows keeps the recent-file shortcuts in.
 pub fn recent_dir() -> Option<PathBuf> {
-    std::env::var_os("APPDATA").map(|a| PathBuf::from(a).join("Microsoft").join("Windows").join("Recent"))
+    std::env::var_os("APPDATA").map(|a| {
+        PathBuf::from(a)
+            .join("Microsoft")
+            .join("Windows")
+            .join("Recent")
+    })
 }
 
 /// Whether Windows writes recent items at all: off when "Show recently opened items in Start, Jump Lists and File Explorer" is
@@ -162,16 +216,32 @@ pub fn recent_tracking_on() -> bool {
         let (key, value) = (crate::wide::wide(key), crate::wide::wide(value));
         let mut v = 0u32;
         let mut len = 4u32;
-        unsafe { RegGetValueW(hive, windows::core::PCWSTR(key.as_ptr()), windows::core::PCWSTR(value.as_ptr()), RRF_RT_REG_DWORD, None, Some((&mut v as *mut u32).cast()), Some(&mut len)) }
-            .is_ok()
-            .then_some(v)
+        unsafe {
+            RegGetValueW(
+                hive,
+                windows::core::PCWSTR(key.as_ptr()),
+                windows::core::PCWSTR(value.as_ptr()),
+                RRF_RT_REG_DWORD,
+                None,
+                Some((&mut v as *mut u32).cast()),
+                Some(&mut len),
+            )
+        }
+        .is_ok()
+        .then_some(v)
     };
     use windows::Win32::System::Registry::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
     let policy = r"Software\Microsoft\Windows\CurrentVersion\Policies\Explorer";
-    if dword(HKEY_CURRENT_USER, policy, "NoRecentDocsHistory") == Some(1) || dword(HKEY_LOCAL_MACHINE, policy, "NoRecentDocsHistory") == Some(1) {
+    if dword(HKEY_CURRENT_USER, policy, "NoRecentDocsHistory") == Some(1)
+        || dword(HKEY_LOCAL_MACHINE, policy, "NoRecentDocsHistory") == Some(1)
+    {
         return false;
     }
-    dword(HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced", "Start_TrackDocs") != Some(0)
+    dword(
+        HKEY_CURRENT_USER,
+        r"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced",
+        "Start_TrackDocs",
+    ) != Some(0)
 }
 
 /// How many shortcuts one job on the shell thread resolves. That thread serves every shell request of the dock, the icon extraction
@@ -182,11 +252,19 @@ pub const BATCH: usize = 6;
 /// Resolves `links` batch by batch until `want` of the candidates pass `exists`. `resolve_batch` resolves one batch of shortcuts (it
 /// runs on the shell thread; `None`: it did not answer in time, which ends the reading with what there is). A target is listed once,
 /// the newest shortcut's reading kept. Returns the candidates found, newest first.
-pub fn gather(links: &[(i64, PathBuf)], batch: usize, want: usize, mut resolve_batch: impl FnMut(&[(i64, PathBuf)]) -> Option<Vec<Candidate>>, exists: impl Fn(&Candidate) -> bool) -> Vec<Candidate> {
+pub fn gather(
+    links: &[(i64, PathBuf)],
+    batch: usize,
+    want: usize,
+    mut resolve_batch: impl FnMut(&[(i64, PathBuf)]) -> Option<Vec<Candidate>>,
+    exists: impl Fn(&Candidate) -> bool,
+) -> Vec<Candidate> {
     let mut found: Vec<Candidate> = Vec::new();
     let mut there = 0usize;
     for chunk in links.chunks(batch.max(1)) {
-        let Some(got) = resolve_batch(chunk) else { break };
+        let Some(got) = resolve_batch(chunk) else {
+            break;
+        };
         for c in got {
             if found.iter().any(|f| same(&f.source, &c.source)) {
                 continue;
@@ -207,7 +285,9 @@ pub fn gather(links: &[(i64, PathBuf)], batch: usize, want: usize, mut resolve_b
 /// The shortcuts are read on the one shell thread (`sta::call`) a few at a time (see [`BATCH`]), within [`RESOLVE_LIMIT`] in all; a
 /// reading that does not come in time leaves what was found, or nothing, which hides the section.
 pub fn recent_candidates() -> Vec<Candidate> {
-    let Some(dir) = recent_dir() else { return Vec::new() };
+    let Some(dir) = recent_dir() else {
+        return Vec::new();
+    };
     let links = list_links(&dir, SCAN);
     if links.is_empty() {
         return Vec::new();
@@ -220,7 +300,11 @@ pub fn recent_candidates() -> Vec<Candidate> {
         |chunk| {
             let left = RESOLVE_LIMIT.checked_sub(started.elapsed())?;
             let chunk = chunk.to_vec();
-            crate::sta::call(left, move || candidates_from(&chunk, |p| crate::shortcut::resolve(p).ok().map(|i| i.target)))
+            crate::sta::call(left, move || {
+                candidates_from(&chunk, |p| {
+                    crate::shortcut::resolve(p).ok().map(|i| i.target)
+                })
+            })
         },
         still_there,
     )
@@ -237,11 +321,19 @@ mod tests {
     }
 
     fn file(name: &str, at_ms: i64) -> Candidate {
-        Candidate { name: name.into(), source: Source::File(PathBuf::from(format!(r"C:\Docs\{name}"))), at_ms }
+        Candidate {
+            name: name.into(),
+            source: Source::File(PathBuf::from(format!(r"C:\Docs\{name}"))),
+            at_ms,
+        }
     }
 
     fn app(name: &str, at_ms: i64) -> Candidate {
-        Candidate { name: name.into(), source: Source::App(format!("{name}!App")), at_ms }
+        Candidate {
+            name: name.into(),
+            source: Source::App(format!("{name}!App")),
+            at_ms,
+        }
     }
 
     /// 20 days in, noon.
@@ -253,19 +345,39 @@ mod tests {
 
     #[test]
     fn the_newest_come_first_and_at_most_six_are_chosen() {
-        let c: Vec<Candidate> = (0..10).map(|i| file(&format!("f{i}.txt"), NOW - 1_000 * i)).collect();
+        let c: Vec<Candidate> = (0..10)
+            .map(|i| file(&format!("f{i}.txt"), NOW - 1_000 * i))
+            .collect();
         let got = pick(c);
         assert_eq!(got.len(), LIMIT);
         let names: Vec<&str> = got.iter().map(|p| p.name.as_str()).collect();
-        assert_eq!(names, ["f0.txt", "f1.txt", "f2.txt", "f3.txt", "f4.txt", "f5.txt"]);
+        assert_eq!(
+            names,
+            ["f0.txt", "f1.txt", "f2.txt", "f3.txt", "f4.txt", "f5.txt"]
+        );
         // a different limit
-        assert_eq!(choose((0..10).map(|i| file(&format!("f{i}"), NOW - i)).collect(), NOW, 2, day_of, |_| true).len(), 2);
-        assert!(pick(Vec::new()).is_empty(), "nothing to recommend: an empty list, which hides the section");
+        assert_eq!(
+            choose(
+                (0..10).map(|i| file(&format!("f{i}"), NOW - i)).collect(),
+                NOW,
+                2,
+                day_of,
+                |_| true
+            )
+            .len(),
+            2
+        );
+        assert!(
+            pick(Vec::new()).is_empty(),
+            "nothing to recommend: an empty list, which hides the section"
+        );
     }
 
     #[test]
     fn a_file_that_is_gone_is_not_recommended_and_the_next_one_takes_its_place() {
-        let c: Vec<Candidate> = (0..8).map(|i| file(&format!("f{i}"), NOW - 1_000 * i)).collect();
+        let c: Vec<Candidate> = (0..8)
+            .map(|i| file(&format!("f{i}"), NOW - 1_000 * i))
+            .collect();
         let got = choose(c, NOW, LIMIT, day_of, |c| c.name != "f1" && c.name != "f2");
         let names: Vec<&str> = got.iter().map(|p| p.name.as_str()).collect();
         assert_eq!(names, ["f0", "f3", "f4", "f5", "f6", "f7"]);
@@ -274,25 +386,47 @@ mod tests {
     #[test]
     fn each_thing_once_whatever_the_case_of_its_path() {
         let a = file("Report.docx", NOW - 10_000);
-        let b = Candidate { source: Source::File(PathBuf::from(r"c:\docs\REPORT.DOCX")), ..file("REPORT.DOCX", NOW - 5_000) };
+        let b = Candidate {
+            source: Source::File(PathBuf::from(r"c:\docs\REPORT.DOCX")),
+            ..file("REPORT.DOCX", NOW - 5_000)
+        };
         let got = pick(vec![a, b, file("other.txt", NOW - 20_000)]);
         assert_eq!(got.len(), 2);
-        assert_eq!(got[0].name, "REPORT.DOCX", "the newer reading is the one kept");
+        assert_eq!(
+            got[0].name, "REPORT.DOCX",
+            "the newer reading is the one kept"
+        );
     }
 
     #[test]
     fn a_time_that_was_never_recorded_and_a_blank_name_are_left_out() {
-        let got = pick(vec![file("zero.txt", 0), file("negative.txt", -5), file("  ", NOW - 1), file("fine.txt", NOW - 1)]);
+        let got = pick(vec![
+            file("zero.txt", 0),
+            file("negative.txt", -5),
+            file("  ", NOW - 1),
+            file("fine.txt", NOW - 1),
+        ]);
         assert_eq!(got.len(), 1);
         assert_eq!(got[0].name, "fine.txt");
     }
 
     #[test]
     fn the_same_moment_keeps_a_steady_order() {
-        let a = pick(vec![file("b.txt", NOW - 5), file("A.txt", NOW - 5), file("c.txt", NOW - 5)]);
-        let b = pick(vec![file("c.txt", NOW - 5), file("b.txt", NOW - 5), file("A.txt", NOW - 5)]);
+        let a = pick(vec![
+            file("b.txt", NOW - 5),
+            file("A.txt", NOW - 5),
+            file("c.txt", NOW - 5),
+        ]);
+        let b = pick(vec![
+            file("c.txt", NOW - 5),
+            file("b.txt", NOW - 5),
+            file("A.txt", NOW - 5),
+        ]);
         assert_eq!(a, b);
-        assert_eq!(a.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), ["A.txt", "b.txt", "c.txt"]);
+        assert_eq!(
+            a.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(),
+            ["A.txt", "b.txt", "c.txt"]
+        );
     }
 
     #[test]
@@ -320,17 +454,31 @@ mod tests {
 
     #[test]
     fn a_clock_that_is_behind_the_file_says_now_and_an_app_says_it_was_added() {
-        let got = pick(vec![file("future", NOW + 90_000), app("Paint", NOW - 2 * DAY)]);
+        let got = pick(vec![
+            file("future", NOW + 90_000),
+            app("Paint", NOW - 2 * DAY),
+        ]);
         assert_eq!(got[0].name, "future");
         assert_eq!(got[0].when, When::Ago(Ago::Now));
-        assert_eq!(got[1].when, When::Added, "an app's second line is 'Son eklenen', whatever its age");
+        assert_eq!(
+            got[1].when,
+            When::Added,
+            "an app's second line is 'Son eklenen', whatever its age"
+        );
         assert_eq!(got[1].source, Source::App("Paint!App".into()));
     }
 
     #[test]
     fn files_and_apps_are_ordered_together_by_their_time() {
-        let got = pick(vec![file("old.txt", NOW - 3 * DAY), app("New App", NOW - 1_000), file("mid.txt", NOW - DAY)]);
-        assert_eq!(got.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), ["New App", "mid.txt", "old.txt"]);
+        let got = pick(vec![
+            file("old.txt", NOW - 3 * DAY),
+            app("New App", NOW - 1_000),
+            file("mid.txt", NOW - DAY),
+        ]);
+        assert_eq!(
+            got.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(),
+            ["New App", "mid.txt", "old.txt"]
+        );
     }
 
     // ---- reading
@@ -341,21 +489,32 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let t0 = std::time::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
-        for (i, name) in ["old.lnk", "new.LNK", "mid.lnk", "notes.txt", "another.lnk"].iter().enumerate() {
+        for (i, name) in ["old.lnk", "new.LNK", "mid.lnk", "notes.txt", "another.lnk"]
+            .iter()
+            .enumerate()
+        {
             let f = std::fs::File::create(dir.join(name)).unwrap();
-            f.set_modified(t0 + Duration::from_secs([10u64, 300, 100, 999, 200][i])).unwrap();
+            f.set_modified(t0 + Duration::from_secs([10u64, 300, 100, 999, 200][i]))
+                .unwrap();
         }
         let got = list_links(&dir, 10);
-        let names: Vec<String> = got.iter().map(|(_, p)| p.file_name().unwrap().to_string_lossy().into_owned()).collect();
+        let names: Vec<String> = got
+            .iter()
+            .map(|(_, p)| p.file_name().unwrap().to_string_lossy().into_owned())
+            .collect();
         assert_eq!(names, ["new.LNK", "another.lnk", "mid.lnk", "old.lnk"]);
         assert_eq!(got[0].0, 1_700_000_300_000);
         assert_eq!(list_links(&dir, 2).len(), 2, "the scan is cut");
-        assert!(list_links(&dir.join("nothing here"), 10).is_empty(), "a folder that is not there is an empty list");
+        assert!(
+            list_links(&dir.join("nothing here"), 10).is_empty(),
+            "a folder that is not there is an empty list"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
-    fn a_shortcut_that_cannot_be_read_or_points_at_nothing_is_skipped_and_a_target_is_listed_once() {
+    fn a_shortcut_that_cannot_be_read_or_points_at_nothing_is_skipped_and_a_target_is_listed_once()
+    {
         let links = vec![
             (300, PathBuf::from("a.lnk")),
             (200, PathBuf::from("broken.lnk")),
@@ -377,7 +536,9 @@ mod tests {
 
     #[test]
     fn the_reading_goes_a_batch_at_a_time_and_stops_when_there_are_enough_files() {
-        let links: Vec<(i64, PathBuf)> = (0..40).map(|i| (1_000 - i, PathBuf::from(format!("l{i}.lnk")))).collect();
+        let links: Vec<(i64, PathBuf)> = (0..40)
+            .map(|i| (1_000 - i, PathBuf::from(format!("l{i}.lnk"))))
+            .collect();
         let mut batches = 0;
         let got = gather(
             &links,
@@ -385,12 +546,23 @@ mod tests {
             LIMIT,
             |chunk| {
                 batches += 1;
-                assert!(chunk.len() <= 6, "a job on the shell thread is a few shortcuts, not forty");
-                Some(candidates_from(chunk, |p| Some(PathBuf::from(format!(r"C:\Docs\{}.txt", p.file_stem().unwrap().to_string_lossy())))))
+                assert!(
+                    chunk.len() <= 6,
+                    "a job on the shell thread is a few shortcuts, not forty"
+                );
+                Some(candidates_from(chunk, |p| {
+                    Some(PathBuf::from(format!(
+                        r"C:\Docs\{}.txt",
+                        p.file_stem().unwrap().to_string_lossy()
+                    )))
+                }))
             },
             |_| true,
         );
-        assert_eq!(batches, 1, "six files are there after the first batch of six");
+        assert_eq!(
+            batches, 1,
+            "six files are there after the first batch of six"
+        );
         assert_eq!(got.len(), 6);
         // some are gone: more batches are read until six are there
         let mut batches = 0;
@@ -400,11 +572,19 @@ mod tests {
             LIMIT,
             |chunk| {
                 batches += 1;
-                Some(candidates_from(chunk, |p| Some(PathBuf::from(format!(r"C:\Docs\{}.txt", p.file_stem().unwrap().to_string_lossy())))))
+                Some(candidates_from(chunk, |p| {
+                    Some(PathBuf::from(format!(
+                        r"C:\Docs\{}.txt",
+                        p.file_stem().unwrap().to_string_lossy()
+                    )))
+                }))
             },
             still_there_fake,
         );
-        assert!(batches > 1 && batches < 7, "{batches}: not all forty at once");
+        assert!(
+            batches > 1 && batches < 7,
+            "{batches}: not all forty at once"
+        );
         assert!(got.len() < 40);
         assert!(got.iter().filter(|c| still_there_fake(c)).count() >= LIMIT);
     }
@@ -414,8 +594,11 @@ mod tests {
     }
 
     #[test]
-    fn a_batch_that_does_not_answer_ends_the_reading_with_what_there_is_and_a_target_is_kept_once_across_batches() {
-        let links: Vec<(i64, PathBuf)> = (0..12).map(|i| (100 - i, PathBuf::from(format!("l{i}.lnk")))).collect();
+    fn a_batch_that_does_not_answer_ends_the_reading_with_what_there_is_and_a_target_is_kept_once_across_batches()
+     {
+        let links: Vec<(i64, PathBuf)> = (0..12)
+            .map(|i| (100 - i, PathBuf::from(format!("l{i}.lnk"))))
+            .collect();
         let mut n = 0;
         let got = gather(
             &links,
@@ -428,17 +611,36 @@ mod tests {
                 }
                 // every batch points at the same two documents plus one of its own
                 Some(candidates_from(chunk, |p| {
-                    let i: usize = p.file_stem().unwrap().to_string_lossy()[1..].parse().unwrap();
-                    Some(PathBuf::from(if i.is_multiple_of(4) { r"C:\Docs\same-a.txt".to_string() } else if i % 4 == 1 { r"c:\docs\SAME-B.txt".to_string() } else { format!(r"C:\Docs\own{i}.txt") }))
+                    let i: usize = p.file_stem().unwrap().to_string_lossy()[1..]
+                        .parse()
+                        .unwrap();
+                    Some(PathBuf::from(if i.is_multiple_of(4) {
+                        r"C:\Docs\same-a.txt".to_string()
+                    } else if i % 4 == 1 {
+                        r"c:\docs\SAME-B.txt".to_string()
+                    } else {
+                        format!(r"C:\Docs\own{i}.txt")
+                    }))
                 }))
             },
             |_| false,
         );
-        assert_eq!(n, 3, "the third batch did not answer: nothing after it is asked");
+        assert_eq!(
+            n, 3,
+            "the third batch did not answer: nothing after it is asked"
+        );
         // batch 1: same-a, same-b, own2, own3; batch 2: (same-a, same-b again, dropped), own6, own7
         assert_eq!(got.len(), 6, "{got:?}");
-        assert_eq!(got.iter().filter(|c| c.name.eq_ignore_ascii_case("same-a.txt")).count(), 1);
-        assert_eq!(got[0].at_ms, 100, "the newest shortcut's reading is the one kept");
+        assert_eq!(
+            got.iter()
+                .filter(|c| c.name.eq_ignore_ascii_case("same-a.txt"))
+                .count(),
+            1
+        );
+        assert_eq!(
+            got[0].at_ms, 100,
+            "the newest shortcut's reading is the one kept"
+        );
     }
 
     #[test]
@@ -447,7 +649,10 @@ mod tests {
         assert!(!is_local(Path::new("relative.txt")));
         assert!(!is_local(Path::new("")));
         assert!(!still_there(&file("x", NOW)), "a file that does not exist");
-        assert!(still_there(&app("Paint", NOW)), "an app is checked by whoever knows it");
+        assert!(
+            still_there(&app("Paint", NOW)),
+            "an app is checked by whoever knows it"
+        );
     }
 
     #[test]
@@ -456,7 +661,11 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("sub")).unwrap();
         std::fs::write(dir.join("doc.txt"), b"x").unwrap();
-        let c = |p: PathBuf| Candidate { name: "x".into(), source: Source::File(p), at_ms: 1 };
+        let c = |p: PathBuf| Candidate {
+            name: "x".into(),
+            source: Source::File(p),
+            at_ms: 1,
+        };
         assert!(still_there(&c(dir.join("doc.txt"))));
         assert!(!still_there(&c(dir.join("sub"))));
         assert!(!still_there(&c(dir.join("gone.txt"))));
@@ -470,7 +679,10 @@ mod tests {
         let candidates = recent_candidates();
         let n = candidates.len();
         let there = choose(candidates, 1_000_000_000_000_000, LIMIT, |_| 0, still_there).len();
-        eprintln!("recent documents: {n} candidates, {there} chosen, in {} ms", t.elapsed().as_millis());
+        eprintln!(
+            "recent documents: {n} candidates, {there} chosen, in {} ms",
+            t.elapsed().as_millis()
+        );
         assert!(there <= LIMIT);
     }
 }

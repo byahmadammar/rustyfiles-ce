@@ -34,24 +34,33 @@ pub struct BackupManifest {
 }
 
 fn sha256_hex(bytes: &[u8]) -> String {
-    Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
+    Sha256::digest(bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
 }
 
 /// Verifies that `slot` holds a complete, unmodified `RustyFilesCE` backup manifest and every
 /// referenced file matches its recorded byte length and SHA-256 hash.
 pub fn verify_snapshot(slot: &Path) -> Result<BackupManifest, String> {
     let mp = slot.join(MANIFEST_FILE);
-    let raw = std::fs::read_to_string(&mp).map_err(|e| format!("missing/unreadable manifest: {e}"))?;
-    let m: BackupManifest = serde_json::from_str(&raw).map_err(|e| format!("invalid manifest JSON: {e}"))?;
+    let raw =
+        std::fs::read_to_string(&mp).map_err(|e| format!("missing/unreadable manifest: {e}"))?;
+    let m: BackupManifest =
+        serde_json::from_str(&raw).map_err(|e| format!("invalid manifest JSON: {e}"))?;
     if m.app != APP_TAG || !m.complete || m.files.is_empty() {
         return Err("manifest is not a complete RustyFilesCE snapshot".into());
     }
     for entry in &m.files {
         if !TRACKED_FILES.contains(&entry.name.as_str()) {
-            return Err(format!("unexpected file in backup manifest: {}", entry.name));
+            return Err(format!(
+                "unexpected file in backup manifest: {}",
+                entry.name
+            ));
         }
         let fp = slot.join(&entry.name);
-        let bytes = std::fs::read(&fp).map_err(|e| format!("missing backup file '{}': {e}", entry.name))?;
+        let bytes =
+            std::fs::read(&fp).map_err(|e| format!("missing backup file '{}': {e}", entry.name))?;
         if bytes.len() as u64 != entry.bytes || sha256_hex(&bytes) != entry.sha256 {
             return Err(format!("backup integrity mismatch for '{}'", entry.name));
         }
@@ -84,7 +93,11 @@ pub fn snapshot_into(
         .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
         .take(24)
         .collect();
-    let suffix = if safe_label.is_empty() { "auto" } else { &safe_label };
+    let suffix = if safe_label.is_empty() {
+        "auto"
+    } else {
+        &safe_label
+    };
     let mut slot = backups_dir.join(format!("snap-{ms}-{suffix}"));
     let mut n = 1u32;
     while slot.exists() {
@@ -151,7 +164,10 @@ pub fn list_snapshots(backups_dir: &Path) -> Vec<PathBuf> {
         .filter(|p| p.is_dir())
         .filter_map(|p| verify_snapshot(&p).ok().map(|m| (m.created_unix_ms, p)))
         .collect();
-    slots.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| b.1.file_name().cmp(&a.1.file_name())));
+    slots.sort_by(|a, b| {
+        b.0.cmp(&a.0)
+            .then_with(|| b.1.file_name().cmp(&a.1.file_name()))
+    });
     slots.into_iter().map(|(_, p)| p).collect()
 }
 
@@ -174,7 +190,8 @@ pub fn restore_snapshot(slot: &Path, data_dir: &Path, backups_dir: &Path) -> Res
     let mut restored = 0usize;
     for entry in &manifest.files {
         let src = slot.join(&entry.name);
-        let bytes = std::fs::read(&src).map_err(|e| format!("failed reading '{}': {e}", entry.name))?;
+        let bytes =
+            std::fs::read(&src).map_err(|e| format!("failed reading '{}': {e}", entry.name))?;
         let dst = data_dir.join(&entry.name);
         let tmp = data_dir.join(format!("{}.restore-tmp", entry.name));
         let mut f = std::fs::File::create(&tmp).map_err(|e| e.to_string())?;
@@ -213,16 +230,29 @@ mod tests {
             assert!(made.is_some());
         }
         let slots = list_snapshots(&backups);
-        assert_eq!(slots.len(), MAX_SLOTS, "ring must retain exactly 5 newest verified slots");
+        assert_eq!(
+            slots.len(),
+            MAX_SLOTS,
+            "ring must retain exactly 5 newest verified slots"
+        );
         assert!(verify_snapshot(&slots[0]).is_ok());
-        assert!(foreign.join("notes.txt").is_file(), "foreign folder must never be pruned");
-        assert!(incomplete.join("settings.toml").is_file(), "incomplete folder must never be pruned");
+        assert!(
+            foreign.join("notes.txt").is_file(),
+            "foreign folder must never be pruned"
+        );
+        assert!(
+            incomplete.join("settings.toml").is_file(),
+            "incomplete folder must never be pruned"
+        );
 
         // Verify restore_snapshot takes a pre-restore snapshot and restores original contents.
         std::fs::write(data.join("settings.toml"), "theme = \"corrupted-new\"\n").unwrap();
         let restored = restore_snapshot(&slots[0], &data, &backups).unwrap();
         assert_eq!(restored, 2);
-        assert_eq!(std::fs::read_to_string(data.join("settings.toml")).unwrap(), "theme = \"dark\"\n");
+        assert_eq!(
+            std::fs::read_to_string(data.join("settings.toml")).unwrap(),
+            "theme = \"dark\"\n"
+        );
         let _ = std::fs::remove_dir_all(&root);
     }
 }

@@ -80,7 +80,13 @@ pub enum Blocked {
 /// The grown glass of a panel (`panel` is its content's rectangle, placed above `island` by `panel::place`), or why it must not grow:
 /// the island's anchored `corner` must be a corner of it, and it must keep `margin` device px clear of every island in `others`
 /// (empty rectangles are no island).
-pub fn grown_if_clear(island: Rect, panel: Rect, corner: Corner, others: &[Rect], margin: i32) -> Result<Rect, Blocked> {
+pub fn grown_if_clear(
+    island: Rect,
+    panel: Rect,
+    corner: Corner,
+    others: &[Rect],
+    margin: i32,
+) -> Result<Rect, Blocked> {
     let grown = grown_rect(island, panel);
     let fixed = match corner {
         Corner::BottomLeft => grown.left == island.left,
@@ -89,7 +95,10 @@ pub fn grown_if_clear(island: Rect, panel: Rect, corner: Corner, others: &[Rect]
     if !fixed {
         return Err(Blocked::CornerMoves);
     }
-    match others.iter().position(|o| reaches_other_island(grown, *o, margin)) {
+    match others
+        .iter()
+        .position(|o| reaches_other_island(grown, *o, margin))
+    {
         Some(i) => Err(Blocked::ReachesIsland(i)),
         None => Ok(grown),
     }
@@ -134,7 +143,10 @@ pub struct Seen {
 /// (it opens when the one leaving has gone) or takes a queued one back did something too: a caller that takes "nothing happened" to
 /// mean "could not open" (the Windows key, which then also asks Windows for its own Start) must not count those as failures.
 pub fn took_effect(before: Seen, after: Seen, asked: PanelId) -> bool {
-    before.open == Some(asked) || before.waiting == Some(asked) || after.open == Some(asked) || after.waiting == Some(asked)
+    before.open == Some(asked)
+        || before.waiting == Some(asked)
+        || after.open == Some(asked)
+        || after.waiting == Some(asked)
 }
 
 /// Whether the window that had the keyboard before the closing panel is NOT given it back when that panel is hidden: only when another
@@ -168,7 +180,10 @@ impl CloseSeqs {
 
     /// Whether the task that kept `mine` is still the latest close of `id`.
     pub fn is_latest(&self, id: PanelId, mine: u64) -> bool {
-        self.0.iter().find(|e| e.0 == id).is_some_and(|e| e.1 == mine)
+        self.0
+            .iter()
+            .find(|e| e.0 == id)
+            .is_some_and(|e| e.1 == mine)
     }
 }
 
@@ -179,15 +194,59 @@ mod tests {
         // the control centre (360) in a glass as wide as an island that grew to 400: no empty band at the left
         let grown = Rect::from_xywh(2160, 900, 400, 540);
         let panel = Rect::from_xywh(2200, 900, 360, 470);
-        assert_eq!(content_rect_in(grown, panel, Corner::BottomRight, true), Rect::from_xywh(2160, 900, 400, 470));
+        assert_eq!(
+            content_rect_in(grown, panel, Corner::BottomRight, true),
+            Rect::from_xywh(2160, 900, 400, 470)
+        );
         // exactly a quarter wider still fills; the same glass and panel: nothing changes
-        assert_eq!(content_rect_in(Rect::from_xywh(0, 0, 450, 500), Rect::from_xywh(90, 0, 360, 400), Corner::BottomRight, true).width(), 450);
-        assert_eq!(content_rect_in(Rect::from_xywh(0, 0, 360, 500), Rect::from_xywh(0, 0, 360, 400), Corner::BottomRight, true), Rect::from_xywh(0, 0, 360, 400));
+        assert_eq!(
+            content_rect_in(
+                Rect::from_xywh(0, 0, 450, 500),
+                Rect::from_xywh(90, 0, 360, 400),
+                Corner::BottomRight,
+                true
+            )
+            .width(),
+            450
+        );
+        assert_eq!(
+            content_rect_in(
+                Rect::from_xywh(0, 0, 360, 500),
+                Rect::from_xywh(0, 0, 360, 400),
+                Corner::BottomRight,
+                true
+            ),
+            Rect::from_xywh(0, 0, 360, 400)
+        );
         // the overflow panel never fills, however little wider its glass is
-        assert_eq!(content_rect_in(Rect::from_xywh(0, 0, 272, 300), Rect::from_xywh(40, 0, 232, 230), Corner::BottomRight, false), Rect::from_xywh(40, 0, 232, 230));
+        assert_eq!(
+            content_rect_in(
+                Rect::from_xywh(0, 0, 272, 300),
+                Rect::from_xywh(40, 0, 232, 230),
+                Corner::BottomRight,
+                false
+            ),
+            Rect::from_xywh(40, 0, 232, 230)
+        );
         // a narrow panel in a much wider glass keeps its size at the island's corner
-        assert_eq!(content_rect_in(Rect::from_xywh(2160, 900, 400, 300), Rect::from_xywh(2400, 900, 160, 230), Corner::BottomRight, true), Rect::from_xywh(2400, 900, 160, 230));
-        assert_eq!(content_rect_in(Rect::from_xywh(0, 900, 400, 300), Rect::from_xywh(0, 900, 160, 230), Corner::BottomLeft, true), Rect::from_xywh(0, 900, 160, 230));
+        assert_eq!(
+            content_rect_in(
+                Rect::from_xywh(2160, 900, 400, 300),
+                Rect::from_xywh(2400, 900, 160, 230),
+                Corner::BottomRight,
+                true
+            ),
+            Rect::from_xywh(2400, 900, 160, 230)
+        );
+        assert_eq!(
+            content_rect_in(
+                Rect::from_xywh(0, 900, 400, 300),
+                Rect::from_xywh(0, 900, 160, 230),
+                Corner::BottomLeft,
+                true
+            ),
+            Rect::from_xywh(0, 900, 160, 230)
+        );
     }
 
     #[test]
@@ -198,7 +257,10 @@ mod tests {
             let grown = Rect::from_xywh(1000, 700, glass_width, 600);
             let panel = Rect::from_xywh(grown.right - panel_width, 700, panel_width, 500);
             let content = content_rect_full_width(grown, panel);
-            assert_eq!(content, Rect::from_xywh(grown.left, panel.top, glass_width, panel.height()));
+            assert_eq!(
+                content,
+                Rect::from_xywh(grown.left, panel.top, glass_width, panel.height())
+            );
         }
     }
 
@@ -214,8 +276,18 @@ mod tests {
     const NOTIF: PanelId = PanelId("notifications");
     const OVF: PanelId = PanelId("tray-overflow");
 
-    fn st(open: Option<PanelId>, open_grown: bool, leaving: Option<PanelId>, waiting: Option<PanelId>) -> PressState {
-        PressState { open, open_grown, leaving, waiting }
+    fn st(
+        open: Option<PanelId>,
+        open_grown: bool,
+        leaving: Option<PanelId>,
+        waiting: Option<PanelId>,
+    ) -> PressState {
+        PressState {
+            open,
+            open_grown,
+            leaving,
+            waiting,
+        }
     }
 
     #[test]
@@ -227,10 +299,19 @@ mod tests {
     #[test]
     fn a_press_on_another_button_hands_over_to_that_panel() {
         // grown: the open one shrinks into the island first, then the pressed one grows out of it
-        assert_eq!(press(&st(Some(CC), true, None, None), CAL), Press::CloseThenOpen);
-        assert_eq!(press(&st(Some(OVF), true, None, None), NOTIF), Press::CloseThenOpen);
+        assert_eq!(
+            press(&st(Some(CC), true, None, None), CAL),
+            Press::CloseThenOpen
+        );
+        assert_eq!(
+            press(&st(Some(OVF), true, None, None), NOTIF),
+            Press::CloseThenOpen
+        );
         // not grown (the setting is off, or the screen has no room for it): the old way, the first goes at once
-        assert_eq!(press(&st(Some(CC), false, None, None), CAL), Press::SwitchNow);
+        assert_eq!(
+            press(&st(Some(CC), false, None, None), CAL),
+            Press::SwitchNow
+        );
     }
 
     #[test]
@@ -242,15 +323,27 @@ mod tests {
     #[test]
     fn a_press_while_a_panel_shrinks_waits_for_it_or_turns_it_round() {
         // CC is on its way back into the island: the calendar's button waits for it to be gone
-        assert_eq!(press(&st(None, false, Some(CC), None), CAL), Press::OpenWhenHome);
+        assert_eq!(
+            press(&st(None, false, Some(CC), None), CAL),
+            Press::OpenWhenHome
+        );
         // the button of the one that is shrinking turns the motion round
         assert_eq!(press(&st(None, false, Some(CC), None), CC), Press::OpenNow);
         // a third button while one waits: it takes the waiting one's place
-        assert_eq!(press(&st(None, false, Some(CC), Some(CAL)), NOTIF), Press::OpenWhenHome);
+        assert_eq!(
+            press(&st(None, false, Some(CC), Some(CAL)), NOTIF),
+            Press::OpenWhenHome
+        );
         // the waiting one's own button takes it back
-        assert_eq!(press(&st(None, false, Some(CC), Some(CAL)), CAL), Press::Withdraw);
+        assert_eq!(
+            press(&st(None, false, Some(CC), Some(CAL)), CAL),
+            Press::Withdraw
+        );
         // and the shrinking one's button, with another waiting, turns it round (the caller drops the waiting one)
-        assert_eq!(press(&st(None, false, Some(CC), Some(CAL)), CC), Press::OpenNow);
+        assert_eq!(
+            press(&st(None, false, Some(CC), Some(CAL)), CC),
+            Press::OpenNow
+        );
     }
 
     #[test]
@@ -258,14 +351,35 @@ mod tests {
         // CC open and grown; the calendar's button: CloseThenOpen, the caller now records the calendar as waiting and CC is leaving
         let first = press(&st(Some(CC), true, None, None), CAL);
         assert_eq!(first, Press::CloseThenOpen);
-        assert_eq!(press(&st(None, false, Some(CC), Some(CAL)), CAL), Press::Withdraw);
+        assert_eq!(
+            press(&st(None, false, Some(CC), Some(CAL)), CAL),
+            Press::Withdraw
+        );
     }
 
     /// A 2560 x 1440 monitor with the taskbar's 48 px, at this scale and dock size: the three islands and the work area.
-    fn screen(width: i32, height: i32, dpi: f32, factor: f32, right_w: f32) -> (Rect, layout::Islands, f32) {
+    fn screen(
+        width: i32,
+        height: i32,
+        dpi: f32,
+        factor: f32,
+        right_w: f32,
+    ) -> (Rect, layout::Islands, f32) {
         let work = Rect::new(0, 0, width, height - (48.0 * dpi).round() as i32);
         let unit = size::unit(dpi, factor);
-        (work, layout::islands(work, unit, Widths { left: 330.0, middle: 600.0, right: right_w }), unit)
+        (
+            work,
+            layout::islands(
+                work,
+                unit,
+                Widths {
+                    left: 330.0,
+                    middle: 600.0,
+                    right: right_w,
+                },
+            ),
+            unit,
+        )
     }
 
     /// The four panels' sizes (logical px): the control centre, the calendar, the notifications and the overflow with 0, 3 and 14 icons;
@@ -287,7 +401,8 @@ mod tests {
     const RIGHT_WIDTHS: [f32; 4] = [207.0, 250.0, 320.0, 420.0];
 
     #[test]
-    fn the_grown_rectangle_of_each_panel_holds_the_island_and_the_content_and_keeps_the_bottom_right_corner() {
+    fn the_grown_rectangle_of_each_panel_holds_the_island_and_the_content_and_keeps_the_bottom_right_corner()
+     {
         for dpi in [1.0, 1.25, 1.5] {
             for f in DockSize::ALL.map(DockSize::factor) {
                 for rw in RIGHT_WIDTHS {
@@ -295,33 +410,82 @@ mod tests {
                     for (name, size) in panel_sizes() {
                         let panel_rect = panel::place(isl.right, size, dpi, Side::Right, work);
                         let ctx = format!("{name} {size:?} at {dpi} {f} {rw}");
-                        let grown = match grown_if_clear(isl.right, panel_rect, Corner::BottomRight, &[isl.left, isl.middle], layout::px(GAP, dpi)) {
+                        let grown = match grown_if_clear(
+                            isl.right,
+                            panel_rect,
+                            Corner::BottomRight,
+                            &[isl.left, isl.middle],
+                            layout::px(GAP, dpi),
+                        ) {
                             Ok(g) => g,
                             // (the largest dock at 150 % on this screen squeezes the middle island up to the right one: the panel
                             // opens the ordinary way there, which is the other test's business)
                             Err(Blocked::ReachesIsland(_)) => continue,
                             Err(e) => panic!("{ctx}: {e:?}"),
                         };
-                        assert!(grown.covers(&isl.right) && grown.covers(&panel_rect), "{ctx}");
-                        assert_eq!(grown.right, isl.right.right, "{ctx}: the right edge is the island's");
-                        assert_eq!(grown.bottom, isl.right.bottom, "{ctx}: the bottom edge is the island's");
+                        assert!(
+                            grown.covers(&isl.right) && grown.covers(&panel_rect),
+                            "{ctx}"
+                        );
+                        assert_eq!(
+                            grown.right, isl.right.right,
+                            "{ctx}: the right edge is the island's"
+                        );
+                        assert_eq!(
+                            grown.bottom, isl.right.bottom,
+                            "{ctx}: the bottom edge is the island's"
+                        );
                         assert_eq!(grown.top, panel_rect.top, "{ctx}");
-                        assert_eq!(grown.width(), panel_rect.width().max(isl.right.width()), "{ctx}");
-                        assert_eq!(grown.height(), panel_rect.height() + layout::px(GAP, dpi) + isl.right.height(), "{ctx}: the gap is inside the glass");
+                        assert_eq!(
+                            grown.width(),
+                            panel_rect.width().max(isl.right.width()),
+                            "{ctx}"
+                        );
+                        assert_eq!(
+                            grown.height(),
+                            panel_rect.height() + layout::px(GAP, dpi) + isl.right.height(),
+                            "{ctx}: the gap is inside the glass"
+                        );
                         // it grows to the left and up from the corner, so the spec's own check agrees
-                        let spec = Spec::new(isl.right, panel_rect, Corner::BottomRight, layout::radius() * unit, 8.0 * dpi);
+                        let spec = Spec::new(
+                            isl.right,
+                            panel_rect,
+                            Corner::BottomRight,
+                            layout::radius() * unit,
+                            8.0 * dpi,
+                        );
                         assert!(spec.corner_is_fixed(), "{ctx}");
                         assert_eq!(spec.grown, grown, "{ctx}");
                         // it never touches another island, with the margin the host keeps
-                        assert!(!reaches_other_island(grown, isl.left, layout::px(GAP, dpi)) && !reaches_other_island(grown, isl.middle, layout::px(GAP, dpi)), "{ctx}");
+                        assert!(
+                            !reaches_other_island(grown, isl.left, layout::px(GAP, dpi))
+                                && !reaches_other_island(grown, isl.middle, layout::px(GAP, dpi)),
+                            "{ctx}"
+                        );
                         // the content stands inside the glass, above the island's row and the gap, lined up with the island's right edge
                         let c = content_rect(grown, panel_rect, Corner::BottomRight);
-                        assert!(grown.covers(&c) && c.bottom <= isl.right.top - layout::px(GAP, dpi), "{ctx}");
-                        assert_eq!((c.width(), c.height(), c.top), (panel_rect.width(), panel_rect.height(), panel_rect.top), "{ctx}");
-                        assert_eq!(c.right, grown.right, "{ctx}: lined up with the island's right edge, where the ordinary panel stands");
-                        assert_eq!(c, panel_rect, "{ctx}: the same place as with the setting off");
+                        assert!(
+                            grown.covers(&c) && c.bottom <= isl.right.top - layout::px(GAP, dpi),
+                            "{ctx}"
+                        );
+                        assert_eq!(
+                            (c.width(), c.height(), c.top),
+                            (panel_rect.width(), panel_rect.height(), panel_rect.top),
+                            "{ctx}"
+                        );
+                        assert_eq!(
+                            c.right, grown.right,
+                            "{ctx}: lined up with the island's right edge, where the ordinary panel stands"
+                        );
+                        assert_eq!(
+                            c, panel_rect,
+                            "{ctx}: the same place as with the setting off"
+                        );
                         if panel_rect.width() >= isl.right.width() {
-                            assert_eq!(c, panel_rect, "{ctx}: a panel as wide as the glass is where it always was");
+                            assert_eq!(
+                                c, panel_rect,
+                                "{ctx}: a panel as wide as the glass is where it always was"
+                            );
                         }
                     }
                 }
@@ -335,7 +499,14 @@ mod tests {
         // which one it would have reached. A narrow or scaled screen is the common cause (a laptop at 125 % and 1920 px).
         let mut grown_count = 0;
         let mut blocked_count = 0;
-        for (w, h) in [(1366, 768), (1600, 900), (1920, 1080), (2560, 1440), (3440, 1440), (3840, 2160)] {
+        for (w, h) in [
+            (1366, 768),
+            (1600, 900),
+            (1920, 1080),
+            (2560, 1440),
+            (3440, 1440),
+            (3840, 2160),
+        ] {
             for dpi in [1.0, 1.25, 1.5] {
                 for f in DockSize::ALL.map(DockSize::factor) {
                     for rw in RIGHT_WIDTHS {
@@ -343,22 +514,38 @@ mod tests {
                         let margin = layout::px(GAP, dpi);
                         for (name, size) in panel_sizes() {
                             let panel_rect = panel::place(isl.right, size, dpi, Side::Right, work);
-                            match grown_if_clear(isl.right, panel_rect, Corner::BottomRight, &[isl.left, isl.middle], margin) {
+                            match grown_if_clear(
+                                isl.right,
+                                panel_rect,
+                                Corner::BottomRight,
+                                &[isl.left, isl.middle],
+                                margin,
+                            ) {
                                 Ok(grown) => {
                                     grown_count += 1;
                                     for o in [isl.left, isl.middle] {
-                                        assert!(!reaches_other_island(grown, o, margin), "{name} {w}x{h} at {dpi} {f} {rw}");
+                                        assert!(
+                                            !reaches_other_island(grown, o, margin),
+                                            "{name} {w}x{h} at {dpi} {f} {rw}"
+                                        );
                                     }
                                 }
                                 Err(Blocked::ReachesIsland(i)) => {
                                     blocked_count += 1;
                                     let other = [isl.left, isl.middle][i];
                                     let grown = grown_rect(isl.right, panel_rect);
-                                    assert!(reaches_other_island(grown, other, margin), "{name} {w}x{h} at {dpi} {f} {rw}");
+                                    assert!(
+                                        reaches_other_island(grown, other, margin),
+                                        "{name} {w}x{h} at {dpi} {f} {rw}"
+                                    );
                                 }
                                 Err(Blocked::CornerMoves) => {
                                     blocked_count += 1;
-                                    assert!(panel_rect.right != isl.right.right || panel_rect.bottom > isl.right.top, "{name} {w}x{h}: the corner moved for no reason");
+                                    assert!(
+                                        panel_rect.right != isl.right.right
+                                            || panel_rect.bottom > isl.right.top,
+                                        "{name} {w}x{h}: the corner moved for no reason"
+                                    );
                                 }
                             }
                         }
@@ -366,7 +553,10 @@ mod tests {
                 }
             }
         }
-        assert!(grown_count > 0 && blocked_count > 0, "both verdicts happen across these screens: {grown_count} grow, {blocked_count} do not");
+        assert!(
+            grown_count > 0 && blocked_count > 0,
+            "both verdicts happen across these screens: {grown_count} grow, {blocked_count} do not"
+        );
     }
 
     #[test]
@@ -377,7 +567,17 @@ mod tests {
                 let (work, isl, _) = screen(2560, 1440, 1.0, f, rw);
                 for (name, size) in panel_sizes() {
                     let panel_rect = panel::place(isl.right, size, 1.0, Side::Right, work);
-                    assert!(grown_if_clear(isl.right, panel_rect, Corner::BottomRight, &[isl.left, isl.middle], layout::px(GAP, 1.0)).is_ok(), "{name} {size:?} {f} {rw}");
+                    assert!(
+                        grown_if_clear(
+                            isl.right,
+                            panel_rect,
+                            Corner::BottomRight,
+                            &[isl.left, isl.middle],
+                            layout::px(GAP, 1.0)
+                        )
+                        .is_ok(),
+                        "{name} {size:?} {f} {rw}"
+                    );
                 }
             }
         }
@@ -387,7 +587,17 @@ mod tests {
                 let (work, isl, _) = screen(2560, 1440, dpi, f, 207.0);
                 for (name, size) in panel_sizes() {
                     let panel_rect = panel::place(isl.right, size, dpi, Side::Right, work);
-                    assert!(grown_if_clear(isl.right, panel_rect, Corner::BottomRight, &[isl.left, isl.middle], layout::px(GAP, dpi)).is_ok(), "{name} {size:?} {dpi} {f}");
+                    assert!(
+                        grown_if_clear(
+                            isl.right,
+                            panel_rect,
+                            Corner::BottomRight,
+                            &[isl.left, isl.middle],
+                            layout::px(GAP, dpi)
+                        )
+                        .is_ok(),
+                        "{name} {size:?} {dpi} {f}"
+                    );
                 }
             }
         }
@@ -400,8 +610,19 @@ mod tests {
         assert_eq!(isl.right, Rect::new(2218, 1340, 2548, 1388));
         let panel_rect = panel::place(isl.right, (360.0, 400.0), 1.0, Side::Right, work);
         assert_eq!(panel_rect, Rect::new(2188, 932, 2548, 1332));
-        let grown = grown_if_clear(isl.right, panel_rect, Corner::BottomRight, &[isl.left, isl.middle], 8).unwrap();
-        assert_eq!(grown, Rect::new(2188, 932, 2548, 1388), "the panel's top to the island's bottom; the island's 330 wide row stands in its bottom right");
+        let grown = grown_if_clear(
+            isl.right,
+            panel_rect,
+            Corner::BottomRight,
+            &[isl.left, isl.middle],
+            8,
+        )
+        .unwrap();
+        assert_eq!(
+            grown,
+            Rect::new(2188, 932, 2548, 1388),
+            "the panel's top to the island's bottom; the island's 330 wide row stands in its bottom right"
+        );
         let spec = Spec::new(isl.right, panel_rect, Corner::BottomRight, 24.0, 8.0);
         assert_eq!(spec.at(0.0).rect, [2218.0, 1340.0, 330.0, 48.0]);
         assert_eq!(spec.at(1.0).rect, [2188.0, 932.0, 360.0, 456.0]);
@@ -418,16 +639,45 @@ mod tests {
     #[ignore]
     fn probe_the_grown_rectangles_on_a_2560_by_1440_monitor() {
         for dpi in [1.0, 1.25, 1.5] {
-            for (dname, f) in [("Kucuk", 0.85), ("Orta", 1.0), ("Buyuk", 1.2), ("CokBuyuk", 1.4)] {
+            for (dname, f) in [
+                ("Kucuk", 0.85),
+                ("Orta", 1.0),
+                ("Buyuk", 1.2),
+                ("CokBuyuk", 1.4),
+            ] {
                 let (work, isl, _) = screen(2560, 1440, dpi, f, 207.0);
                 let margin = layout::px(GAP, dpi);
-                println!("-- {}% {dname}: right island {:?} (w {}), middle {:?}", (dpi * 100.0) as i32, isl.right, isl.right.width(), isl.middle);
-                for (name, size) in [("control centre", (360.0, 420.0)), ("calendar", (340.0, 440.0)), ("notifications", (380.0, 600.0)), ("overflow x3", tray_strip::ovf_size(3))] {
+                println!(
+                    "-- {}% {dname}: right island {:?} (w {}), middle {:?}",
+                    (dpi * 100.0) as i32,
+                    isl.right,
+                    isl.right.width(),
+                    isl.middle
+                );
+                for (name, size) in [
+                    ("control centre", (360.0, 420.0)),
+                    ("calendar", (340.0, 440.0)),
+                    ("notifications", (380.0, 600.0)),
+                    ("overflow x3", tray_strip::ovf_size(3)),
+                ] {
                     let panel_rect = panel::place(isl.right, size, dpi, Side::Right, work);
-                    match grown_if_clear(isl.right, panel_rect, Corner::BottomRight, &[isl.left, isl.middle], margin) {
+                    match grown_if_clear(
+                        isl.right,
+                        panel_rect,
+                        Corner::BottomRight,
+                        &[isl.left, isl.middle],
+                        margin,
+                    ) {
                         Ok(g) => {
                             let c = content_rect(g, panel_rect, Corner::BottomRight);
-                            println!("   {name:15} grows: glass {:?} ({}x{}), content {:?}, gap to the middle island {}", g, g.width(), g.height(), c, g.left - isl.middle.right);
+                            println!(
+                                "   {name:15} grows: glass {:?} ({}x{}), content {:?}, gap to the middle island {}",
+                                g,
+                                g.width(),
+                                g.height(),
+                                c,
+                                g.left - isl.middle.right
+                            );
                         }
                         Err(e) => println!("   {name:15} opens the ordinary way: {e:?}"),
                     }
@@ -441,7 +691,10 @@ mod tests {
         // a screen so narrow that the panel is shifted right of where it lines up with: the island's corner is not a corner of the glass
         let island = Rect::new(60, 700, 300, 748);
         let panel_rect = Rect::new(0, 300, 360, 692);
-        assert_eq!(grown_if_clear(island, panel_rect, Corner::BottomRight, &[], 8), Err(Blocked::CornerMoves));
+        assert_eq!(
+            grown_if_clear(island, panel_rect, Corner::BottomRight, &[], 8),
+            Err(Blocked::CornerMoves)
+        );
         // the same panel lined up with the island's right edge grows
         let lined = Rect::new(-60, 300, 300, 692);
         assert!(grown_if_clear(island, lined, Corner::BottomRight, &[], 8).is_ok());
@@ -453,12 +706,21 @@ mod tests {
     fn the_narrow_overflow_panel_stays_where_it_stands_with_the_setting_off() {
         let grown = Rect::new(2218, 900, 2548, 1382);
         let panel_rect = Rect::new(2412, 900, 2548, 1326); // 136 wide, lined up with the island's right edge
-        assert_eq!(content_rect(grown, panel_rect, Corner::BottomRight), panel_rect);
+        assert_eq!(
+            content_rect(grown, panel_rect, Corner::BottomRight),
+            panel_rect
+        );
         // a panel as wide as the glass is where it was
-        assert_eq!(content_rect(grown, Rect::new(2218, 900, 2548, 1326), Corner::BottomRight), Rect::new(2218, 900, 2548, 1326));
+        assert_eq!(
+            content_rect(grown, Rect::new(2218, 900, 2548, 1326), Corner::BottomRight),
+            Rect::new(2218, 900, 2548, 1326)
+        );
         // the left corner lines up with the island's left edge
         let left = Rect::new(12, 900, 342, 1382);
-        assert_eq!(content_rect(left, Rect::new(12, 900, 148, 1326), Corner::BottomLeft), Rect::new(12, 900, 148, 1326));
+        assert_eq!(
+            content_rect(left, Rect::new(12, 900, 148, 1326), Corner::BottomLeft),
+            Rect::new(12, 900, 148, 1326)
+        );
     }
 
     const START: PanelId = PanelId::START;
@@ -481,28 +743,51 @@ mod tests {
     fn a_press_that_only_queues_or_takes_back_a_queued_panel_counts_as_taking_effect() {
         // the Windows-key tap with the control centre grown: Start is queued behind the shrinking panel (reported as failure before)
         let s = st(Some(CC), true, None, None);
-        assert!(took_effect(seen(Some(CC), None), apply(&s, START, true), START));
+        assert!(took_effect(
+            seen(Some(CC), None),
+            apply(&s, START, true),
+            START
+        ));
         // a tap while another panel is already shrinking
         let s = st(None, false, Some(CC), None);
         assert!(took_effect(seen(None, None), apply(&s, START, true), START));
         // a second tap while Start waits takes it back
         let s = st(None, false, Some(CC), Some(START));
-        assert!(took_effect(seen(None, Some(START)), apply(&s, START, true), START));
+        assert!(took_effect(
+            seen(None, Some(START)),
+            apply(&s, START, true),
+            START
+        ));
         // Start open and pressed: closes
         let s = st(Some(START), true, None, None);
-        assert!(took_effect(seen(Some(START), None), apply(&s, START, true), START));
+        assert!(took_effect(
+            seen(Some(START), None),
+            apply(&s, START, true),
+            START
+        ));
         // the ordinary opening, and the one that could not open (a full-screen program): the only failure
         let s = st(None, false, None, None);
         assert!(took_effect(seen(None, None), apply(&s, START, true), START));
-        assert!(!took_effect(seen(None, None), apply(&s, START, false), START));
+        assert!(!took_effect(
+            seen(None, None),
+            apply(&s, START, false),
+            START
+        ));
         // a press on another panel's button is not Start's business
-        assert!(!took_effect(seen(Some(CC), None), seen(Some(CC), None), START));
+        assert!(!took_effect(
+            seen(Some(CC), None),
+            seen(Some(CC), None),
+            START
+        ));
     }
 
     #[test]
     fn the_keyboard_is_handed_on_only_to_a_panel_that_really_opened() {
         assert!(hands_keyboard_on(true, true));
-        assert!(!hands_keyboard_on(true, false), "the waiting panel could not open: the closing one gives the keyboard back");
+        assert!(
+            !hands_keyboard_on(true, false),
+            "the waiting panel could not open: the closing one gives the keyboard back"
+        );
         assert!(!hands_keyboard_on(false, false));
         assert!(!hands_keyboard_on(false, true));
     }
@@ -530,8 +815,34 @@ mod tests {
         let (work, narrow, _) = screen(1920, 1080, 1.0, 1.0, 207.0);
         let panel_rect = panel::place(narrow.right, (340.0, 440.0), 1.0, Side::Right, work);
         let margin = layout::px(GAP, 1.0);
-        assert!(grown_if_clear(narrow.right, panel_rect, Corner::BottomRight, &[narrow.left, narrow.middle], margin).is_ok());
-        let wide = layout::islands(work, size::unit(1.0, 1.0), Widths { left: 330.0, middle: 1300.0, right: 207.0 });
-        assert!(matches!(grown_if_clear(wide.right, panel_rect, Corner::BottomRight, &[wide.left, wide.middle], margin), Err(Blocked::ReachesIsland(1))));
+        assert!(
+            grown_if_clear(
+                narrow.right,
+                panel_rect,
+                Corner::BottomRight,
+                &[narrow.left, narrow.middle],
+                margin
+            )
+            .is_ok()
+        );
+        let wide = layout::islands(
+            work,
+            size::unit(1.0, 1.0),
+            Widths {
+                left: 330.0,
+                middle: 1300.0,
+                right: 207.0,
+            },
+        );
+        assert!(matches!(
+            grown_if_clear(
+                wide.right,
+                panel_rect,
+                Corner::BottomRight,
+                &[wide.left, wide.middle],
+                margin
+            ),
+            Err(Blocked::ReachesIsland(1))
+        ));
     }
 }

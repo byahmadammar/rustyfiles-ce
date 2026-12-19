@@ -103,8 +103,16 @@ pub fn pic_params(p: &PicInfo) -> PicParams {
     PicParams {
         decoded_picture_index: p.surface as u16,
         deblocked_picture_index: 0,
-        forward_ref_picture_index: if pic.coding_type == PicType::I { none } else { p.forward.map_or(none, |s| s as u16) },
-        backward_ref_picture_index: if pic.coding_type == PicType::B { p.backward.map_or(none, |s| s as u16) } else { none },
+        forward_ref_picture_index: if pic.coding_type == PicType::I {
+            none
+        } else {
+            p.forward.map_or(none, |s| s as u16)
+        },
+        backward_ref_picture_index: if pic.coding_type == PicType::B {
+            p.backward.map_or(none, |s| s as u16)
+        } else {
+            none
+        },
         pic_width_in_mb_minus1: p.seq.mb_width() as u16 - 1,
         pic_height_in_mb_minus1: p.seq.mb_height() as u16 - 1,
         macroblock_width_minus1: 15,
@@ -133,7 +141,10 @@ pub fn pic_params(p: &PicInfo) -> PicParams {
         pic_bin_pb: 0,
         mv_rps: 0,
         reserved_bits: 0,
-        bitstream_fcodes: (fc[0][0] as u16) << 12 | (fc[0][1] as u16) << 8 | (fc[1][0] as u16) << 4 | fc[1][1] as u16,
+        bitstream_fcodes: (fc[0][0] as u16) << 12
+            | (fc[0][1] as u16) << 8
+            | (fc[1][0] as u16) << 4
+            | fc[1][1] as u16,
         bitstream_pce_elements: pce,
         bitstream_concealment_need: 0,
         bitstream_concealment_method: 0,
@@ -141,7 +152,10 @@ pub fn pic_params(p: &PicInfo) -> PicParams {
 }
 
 pub fn qmatrix(m: &Matrices) -> QMatrix {
-    let mut q = QMatrix { new_qmatrix: [1; 4], qmatrix: [[0; 64]; 4] };
+    let mut q = QMatrix {
+        new_qmatrix: [1; 4],
+        qmatrix: [[0; 64]; 4],
+    };
     for k in 0..4 {
         for j in 0..64 {
             q.qmatrix[k][j] = m.0[k][j] as u16;
@@ -183,7 +197,10 @@ mod tests {
     #[test]
     fn layouts_match_dxva_h() {
         assert_eq!(std::mem::size_of::<PicParams>(), 12 + 26 + 4 + 2);
-        assert_eq!(std::mem::size_of::<SliceInfoDxva>(), 2 + 2 + 4 + 4 + 1 + 1 + 2 + 2 + 2 + 2);
+        assert_eq!(
+            std::mem::size_of::<SliceInfoDxva>(),
+            2 + 2 + 4 + 4 + 1 + 1 + 2 + 2 + 2 + 2
+        );
         assert_eq!(std::mem::size_of::<QMatrix>(), 4 + 512);
     }
 }

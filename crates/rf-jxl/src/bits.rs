@@ -15,7 +15,10 @@ impl BitWriter {
     /// Puts the low `n` bits of `v` (n up to 32).
     #[inline]
     pub fn put(&mut self, v: u64, n: u32) {
-        debug_assert!(n <= 32 && (n == 0 || v >> n == 0), "value {v} does not fit {n} bits");
+        debug_assert!(
+            n <= 32 && (n == 0 || v >> n == 0),
+            "value {v} does not fit {n} bits"
+        );
         self.acc |= v << self.nbits;
         self.nbits += n;
         if self.nbits >= 32 {
@@ -97,7 +100,10 @@ pub fn f16_bits(v: f32) -> u16 {
     let sign = if v < 0.0 { 0x8000u16 } else { 0 };
     let b = v.abs().to_bits();
     let exp = ((b >> 23) & 0xff) as i32 - 127 + 15;
-    debug_assert!((1..31).contains(&exp), "{v} is out of the 16-bit float's normal range");
+    debug_assert!(
+        (1..31).contains(&exp),
+        "{v} is out of the 16-bit float's normal range"
+    );
     let man = b & 0x7f_ffff;
     // round the 23-bit mantissa to 10 bits; a carry moves into the exponent by itself
     let rounded = ((exp as u32) << 10) + ((man + 0x1000) >> 13);
@@ -116,7 +122,11 @@ pub fn f16_value(bits: u16) -> f32 {
 }
 
 pub fn ceil_log2(v: usize) -> u32 {
-    if v <= 1 { 0 } else { usize::BITS - (v - 1).leading_zeros() }
+    if v <= 1 {
+        0
+    } else {
+        usize::BITS - (v - 1).leading_zeros()
+    }
 }
 
 #[cfg(test)]
@@ -152,16 +162,37 @@ mod tests {
 
     #[test]
     fn sixteen_bit_floats_round_trip() {
-        for v in [0.0f32, 1.0, -1.0, 0.25, 3150.0 / 64.0, -0.4, 84.0, 0.0078125] {
+        for v in [
+            0.0f32,
+            1.0,
+            -1.0,
+            0.25,
+            3150.0 / 64.0,
+            -0.4,
+            84.0,
+            0.0078125,
+        ] {
             let back = f16_value(f16_bits(v));
-            assert!((back - v).abs() <= v.abs() * 1e-3, "{v} came back as {back}");
+            assert!(
+                (back - v).abs() <= v.abs() * 1e-3,
+                "{v} came back as {back}"
+            );
         }
     }
 
     #[test]
     fn u32_forms_pick_the_first_that_fits() {
         let mut w = BitWriter::new();
-        put_u32(&mut w, 5, [U32Form::Bits(2), U32Form::BitsOffset(4, 4), U32Form::Bits(8), U32Form::Bits(30)]);
+        put_u32(
+            &mut w,
+            5,
+            [
+                U32Form::Bits(2),
+                U32Form::BitsOffset(4, 4),
+                U32Form::Bits(8),
+                U32Form::Bits(30),
+            ],
+        );
         // selector 1 (the first form is too small), then 5 - 4 in 4 bits
         assert_eq!(w.finish(), vec![0b0000_0101]);
     }

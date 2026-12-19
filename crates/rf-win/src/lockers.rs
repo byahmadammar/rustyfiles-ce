@@ -7,14 +7,27 @@
 
 use std::path::{Path, PathBuf};
 
-use windows::Win32::Foundation::{CloseHandle, ERROR_MORE_DATA, ERROR_SUCCESS, HANDLE, HWND, LPARAM, WPARAM};
+use windows::Win32::Foundation::{
+    CloseHandle, ERROR_MORE_DATA, ERROR_SUCCESS, HANDLE, HWND, LPARAM, WPARAM,
+};
 use windows::Win32::System::Diagnostics::Debug::ReadProcessMemory;
-use windows::Win32::System::Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS};
-use windows::Win32::System::Threading::{GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE, PROCESS_VM_READ, TerminateProcess};
-use windows::Win32::UI::WindowsAndMessaging::{EnumWindows, GW_OWNER, GetWindow, GetWindowThreadProcessId, IsWindowVisible, PostMessageW, WM_CLOSE};
-use windows_core::BOOL;
-use windows::Win32::System::RestartManager::{CCH_RM_SESSION_KEY, RM_PROCESS_INFO, RmEndSession, RmGetList, RmRegisterResources, RmStartSession};
+use windows::Win32::System::Diagnostics::ToolHelp::{
+    CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
+};
+use windows::Win32::System::RestartManager::{
+    CCH_RM_SESSION_KEY, RM_PROCESS_INFO, RmEndSession, RmGetList, RmRegisterResources,
+    RmStartSession,
+};
+use windows::Win32::System::Threading::{
+    GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE,
+    PROCESS_VM_READ, TerminateProcess,
+};
+use windows::Win32::UI::WindowsAndMessaging::{
+    EnumWindows, GW_OWNER, GetWindow, GetWindowThreadProcessId, IsWindowVisible, PostMessageW,
+    WM_CLOSE,
+};
 use windows::core::{PCWSTR, PWSTR};
+use windows_core::BOOL;
 
 use crate::wide::wide;
 
@@ -64,7 +77,11 @@ const ONE_BY_ONE_FILES: usize = 64;
 /// WHY (measured 2026-12-17 on the 39 files of `%TEMP%` that programs held open): for 10 of them Restart Manager gives no list
 /// ("6", an invalid handle: files a protected system program holds), and one such file in the set made the whole question fail,
 /// so the "in use" window named no program although Chrome held 29 of the files.
-fn holders_with(files: &[PathBuf], until: std::time::Instant, ask: &dyn Fn(&[PathBuf]) -> anyhow::Result<Vec<Locker>>) -> anyhow::Result<Vec<Locker>> {
+fn holders_with(
+    files: &[PathBuf],
+    until: std::time::Instant,
+    ask: &dyn Fn(&[PathBuf]) -> anyhow::Result<Vec<Locker>>,
+) -> anyhow::Result<Vec<Locker>> {
     let refused = match ask(files) {
         Ok(found) => return Ok(found),
         Err(e) if files.len() < 2 => return Err(e),
@@ -100,18 +117,27 @@ pub fn who_holds_within(paths: &[PathBuf], limit: std::time::Duration) -> Vec<Lo
     match within(limit, move || who_holds(&owned)) {
         Some(Ok(found)) => found,
         Some(Err(e)) => {
-            log::info!("in use: the programs holding {} item(s) could not be told: {e:#}", paths.len());
+            log::info!(
+                "in use: the programs holding {} item(s) could not be told: {e:#}",
+                paths.len()
+            );
             Vec::new()
         }
         None => {
-            log::warn!("in use: Windows did not name the programs holding {} item(s) within {limit:?}; asking without the list", paths.len());
+            log::warn!(
+                "in use: Windows did not name the programs holding {} item(s) within {limit:?}; asking without the list",
+                paths.len()
+            );
             Vec::new()
         }
     }
 }
 
 /// Runs `job` on a thread of its own and gives its result if it comes within `limit` (the thread is left to end by itself).
-fn within<T: Send + 'static>(limit: std::time::Duration, job: impl FnOnce() -> T + Send + 'static) -> Option<T> {
+fn within<T: Send + 'static>(
+    limit: std::time::Duration,
+    job: impl FnOnce() -> T + Send + 'static,
+) -> Option<T> {
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::Builder::new()
         .name("rf-lockers".into())
@@ -141,18 +167,30 @@ fn list(session: u32, files: &[PathBuf]) -> anyhow::Result<Vec<Locker>> {
     // (registered in parts: one call with thousands of names is refused on some systems)
     for part in names.chunks(256) {
         let r = unsafe { RmRegisterResources(session, Some(part), None, None) };
-        anyhow::ensure!(r == ERROR_SUCCESS, "Restart Manager did not take the files: {}", r.0);
+        anyhow::ensure!(
+            r == ERROR_SUCCESS,
+            "Restart Manager did not take the files: {}",
+            r.0
+        );
     }
     let mut infos: Vec<RM_PROCESS_INFO> = Vec::new();
     for _ in 0..4 {
         let (mut needed, mut count, mut reasons) = (0u32, infos.len() as u32, 0u32);
-        let ptr = if infos.is_empty() { None } else { Some(infos.as_mut_ptr()) };
+        let ptr = if infos.is_empty() {
+            None
+        } else {
+            Some(infos.as_mut_ptr())
+        };
         let r = unsafe { RmGetList(session, &mut needed, &mut count, ptr, &mut reasons) };
         if r == ERROR_SUCCESS {
             infos.truncate(count as usize);
             return Ok(lockers_of(&infos));
         }
-        anyhow::ensure!(r == ERROR_MORE_DATA, "Restart Manager gave no list: {}", r.0);
+        anyhow::ensure!(
+            r == ERROR_MORE_DATA,
+            "Restart Manager gave no list: {}",
+            r.0
+        );
         // (programs may open the files meanwhile: room for a few more)
         infos = vec![RM_PROCESS_INFO::default(); needed as usize + 4];
     }
@@ -162,7 +200,11 @@ fn list(session: u32, files: &[PathBuf]) -> anyhow::Result<Vec<Locker>> {
 fn lockers_of(infos: &[RM_PROCESS_INFO]) -> Vec<Locker> {
     let mut out: Vec<Locker> = Vec::new();
     for i in infos {
-        let n = i.strAppName.iter().position(|&c| c == 0).unwrap_or(i.strAppName.len());
+        let n = i
+            .strAppName
+            .iter()
+            .position(|&c| c == 0)
+            .unwrap_or(i.strAppName.len());
         let name = String::from_utf16_lossy(&i.strAppName[..n]);
         let pid = i.Process.dwProcessId;
         if !out.iter().any(|l| l.pid == pid) {
@@ -191,7 +233,9 @@ fn files_of(paths: &[PathBuf]) -> Vec<PathBuf> {
 }
 
 fn walk(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) {
-    let Ok(rd) = std::fs::read_dir(dir) else { return };
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return;
+    };
     let mut sub = Vec::new();
     for e in rd.flatten() {
         if out.len() >= MAX_FILES {
@@ -217,7 +261,13 @@ fn walk(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) {
 // (from ntdll: the documented way to find a process's PEB, where its working folder is kept)
 #[link(name = "ntdll")]
 unsafe extern "system" {
-    fn NtQueryInformationProcess(process: HANDLE, class: u32, info: *mut core::ffi::c_void, len: u32, ret: *mut u32) -> i32;
+    fn NtQueryInformationProcess(
+        process: HANDLE,
+        class: u32,
+        info: *mut core::ffi::c_void,
+        len: u32,
+        ret: *mut u32,
+    ) -> i32;
 }
 
 /// The programs whose working folder is one of `dirs` or inside one (a terminal or an editor opened there): Windows won't rename,
@@ -228,7 +278,10 @@ pub fn working_in(dirs: &[PathBuf]) -> Vec<Locker> {
     if dirs.is_empty() {
         return out;
     }
-    let dirs: Vec<String> = dirs.iter().map(|d| d.to_string_lossy().trim_end_matches('\\').to_lowercase()).collect();
+    let dirs: Vec<String> = dirs
+        .iter()
+        .map(|d| d.to_string_lossy().trim_end_matches('\\').to_lowercase())
+        .collect();
     for (pid, name) in processes() {
         if pid <= 4 {
             continue;
@@ -245,7 +298,10 @@ pub fn working_in(dirs: &[PathBuf]) -> Vec<Locker> {
 /// Whether the folder `cwd` is `dir` (lower case, no trailing backslash) or inside it.
 fn inside(cwd: &str, dir: &str) -> bool {
     let cwd = cwd.trim_end_matches('\\').to_lowercase();
-    cwd == dir || cwd.strip_prefix(dir).is_some_and(|rest| rest.starts_with('\\'))
+    cwd == dir
+        || cwd
+            .strip_prefix(dir)
+            .is_some_and(|rest| rest.starts_with('\\'))
 }
 
 /// Every process with its program's file name.
@@ -253,11 +309,20 @@ fn processes() -> Vec<(u32, String)> {
     let mut out = Vec::new();
     // SAFETY: the snapshot handle is used and closed here; `dwSize` is set as the API asks.
     unsafe {
-        let Ok(snap) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else { return out };
-        let mut e = PROCESSENTRY32W { dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
+        let Ok(snap) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else {
+            return out;
+        };
+        let mut e = PROCESSENTRY32W {
+            dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32,
+            ..Default::default()
+        };
         let mut more = Process32FirstW(snap, &mut e).is_ok();
         while more {
-            let n = e.szExeFile.iter().position(|&c| c == 0).unwrap_or(e.szExeFile.len());
+            let n = e
+                .szExeFile
+                .iter()
+                .position(|&c| c == 0)
+                .unwrap_or(e.szExeFile.len());
             out.push((e.th32ProcessID, String::from_utf16_lossy(&e.szExeFile[..n])));
             more = Process32NextW(snap, &mut e).is_ok();
         }
@@ -281,7 +346,12 @@ fn working_folder(pid: u32) -> Option<String> {
     }
     // SAFETY: plain reads of another process's memory into buffers of the given sizes; the handle is closed here.
     unsafe {
-        let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_VM_READ, false, pid).ok()?;
+        let h = OpenProcess(
+            PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_VM_READ,
+            false,
+            pid,
+        )
+        .ok()?;
         let read = |at: usize, buf: *mut core::ffi::c_void, len: usize| {
             let mut got = 0usize;
             ReadProcessMemory(h, at as *const _, buf, len, Some(&mut got)).is_ok() && got == len
@@ -289,7 +359,15 @@ fn working_folder(pid: u32) -> Option<String> {
         let r = (|| {
             let mut b = Basic::default();
             let mut ret = 0u32;
-            if NtQueryInformationProcess(h, 0, &mut b as *mut _ as *mut _, std::mem::size_of::<Basic>() as u32, &mut ret) != 0 || b.peb == 0 {
+            if NtQueryInformationProcess(
+                h,
+                0,
+                &mut b as *mut _ as *mut _,
+                std::mem::size_of::<Basic>() as u32,
+                &mut ret,
+            ) != 0
+                || b.peb == 0
+            {
                 return None;
             }
             let mut params = 0usize;
@@ -297,11 +375,17 @@ fn working_folder(pid: u32) -> Option<String> {
                 return None;
             }
             let (mut len, mut buf) = (0u16, 0usize);
-            if !read(params + 0x38, &mut len as *mut _ as *mut _, 2) || !read(params + 0x40, &mut buf as *mut _ as *mut _, 8) || len == 0 || len % 2 != 0 || buf == 0 {
+            if !read(params + 0x38, &mut len as *mut _ as *mut _, 2)
+                || !read(params + 0x40, &mut buf as *mut _ as *mut _, 8)
+                || len == 0
+                || len % 2 != 0
+                || buf == 0
+            {
                 return None;
             }
             let mut text = vec![0u16; (len / 2) as usize];
-            read(buf, text.as_mut_ptr() as *mut _, len as usize).then(|| String::from_utf16_lossy(&text))
+            read(buf, text.as_mut_ptr() as *mut _, len as usize)
+                .then(|| String::from_utf16_lossy(&text))
         })();
         let _ = CloseHandle(h);
         r
@@ -311,8 +395,18 @@ fn working_folder(pid: u32) -> Option<String> {
 /// Whether the app offers to close `l`: not this program, not Windows' own shell (closing explorer.exe takes the taskbar and the
 /// desktop with it), not the system's processes.
 pub fn can_close(l: &Locker) -> bool {
-    const NEVER: [&str; 10] =
-        ["explorer.exe", "windows explorer", "csrss.exe", "wininit.exe", "winlogon.exe", "services.exe", "lsass.exe", "svchost.exe", "dwm.exe", "system"];
+    const NEVER: [&str; 10] = [
+        "explorer.exe",
+        "windows explorer",
+        "csrss.exe",
+        "wininit.exe",
+        "winlogon.exe",
+        "services.exe",
+        "lsass.exe",
+        "svchost.exe",
+        "dwm.exe",
+        "system",
+    ];
     l.pid != std::process::id() && l.pid > 4 && !NEVER.contains(&l.name.to_lowercase().as_str())
 }
 
@@ -327,7 +421,8 @@ pub fn ask_to_close(pid: u32) -> usize {
             GetWindowThreadProcessId(h, Some(&mut pid));
             // (a window owned by a hidden one counts as the program's own: a Windows Forms dialog's owner is a hidden "parking"
             // window, so the form people see has an owner)
-            let free = GetWindow(h, GW_OWNER).map_or(true, |o| o.is_invalid() || !IsWindowVisible(o).as_bool());
+            let free = GetWindow(h, GW_OWNER)
+                .map_or(true, |o| o.is_invalid() || !IsWindowVisible(o).as_bool());
             if pid == st.0 && IsWindowVisible(h).as_bool() && free {
                 let _ = PostMessageW(Some(h), WM_CLOSE, WPARAM(0), LPARAM(0));
                 st.1 += 1;
@@ -359,7 +454,9 @@ pub fn end(pid: u32) -> anyhow::Result<()> {
 pub fn running(pid: u32) -> bool {
     // SAFETY: the handle is closed here.
     unsafe {
-        let Ok(h) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else { return false };
+        let Ok(h) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else {
+            return false;
+        };
         let mut code = 0u32;
         let alive = GetExitCodeProcess(h, &mut code).is_ok() && code == 259;
         let _ = CloseHandle(h);
@@ -383,11 +480,17 @@ mod tests {
         assert!(held.iter().any(|l| l.pid == std::process::id()), "{held:?}");
         drop(f);
         let free = super::who_holds(&[path.clone()]).unwrap();
-        assert!(!free.iter().any(|l| l.pid == std::process::id()), "{free:?}");
+        assert!(
+            !free.iter().any(|l| l.pid == std::process::id()),
+            "{free:?}"
+        );
         // a folder is asked about through its files
         let f2 = std::fs::File::open(&path).unwrap();
         let by_folder = super::who_holds(&[dir.clone()]).unwrap();
-        assert!(by_folder.iter().any(|l| l.pid == std::process::id()), "{by_folder:?}");
+        assert!(
+            by_folder.iter().any(|l| l.pid == std::process::id()),
+            "{by_folder:?}"
+        );
         drop(f2);
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -403,13 +506,22 @@ mod tests {
         std::fs::create_dir_all(base.join("worker")).unwrap();
         // (a program that waits in the folder; CREATE_NO_WINDOW)
         let mut child = std::process::Command::new("powershell")
-            .args(["-NoProfile", "-NonInteractive", "-Command", "Start-Sleep 20"])
+            .args([
+                "-NoProfile",
+                "-NonInteractive",
+                "-Command",
+                "Start-Sleep 20",
+            ])
             .current_dir(&inner)
             .creation_flags(0x08000000)
             .spawn()
             .unwrap();
         let pid = child.id();
-        let held = |d: &std::path::Path| super::working_in(&[d.to_path_buf()]).iter().any(|l| l.pid == pid);
+        let held = |d: &std::path::Path| {
+            super::working_in(&[d.to_path_buf()])
+                .iter()
+                .any(|l| l.pid == pid)
+        };
         let seen = (0..100).any(|_| {
             std::thread::sleep(std::time::Duration::from_millis(50));
             held(&inner)
@@ -434,31 +546,61 @@ mod tests {
     #[test]
     fn the_shell_and_this_program_are_not_closed() {
         use super::{Locker, can_close};
-        assert!(!can_close(&Locker { pid: 1234, name: "explorer.exe".into() }));
-        assert!(!can_close(&Locker { pid: std::process::id(), name: "rustyfiles.exe".into() }));
-        assert!(can_close(&Locker { pid: 1234, name: "Code.exe".into() }));
+        assert!(!can_close(&Locker {
+            pid: 1234,
+            name: "explorer.exe".into()
+        }));
+        assert!(!can_close(&Locker {
+            pid: std::process::id(),
+            name: "rustyfiles.exe".into()
+        }));
+        assert!(can_close(&Locker {
+            pid: 1234,
+            name: "Code.exe".into()
+        }));
     }
     /// One file Restart Manager refuses must not hide the programs that hold the others.
     #[test]
     fn a_refused_file_does_not_hide_the_holders_of_the_others() {
         use std::path::PathBuf;
         use std::time::{Duration, Instant};
-        let files: Vec<PathBuf> = ["a.tmp", "bad.tmp", "b.tmp"].iter().map(PathBuf::from).collect();
+        let files: Vec<PathBuf> = ["a.tmp", "bad.tmp", "b.tmp"]
+            .iter()
+            .map(PathBuf::from)
+            .collect();
         let ask = |set: &[PathBuf]| -> anyhow::Result<Vec<super::Locker>> {
-            anyhow::ensure!(!set.iter().any(|f| f.ends_with("bad.tmp")), "gave no list: 6");
-            Ok(vec![super::Locker { pid: 7, name: "Chrome".into() }])
+            anyhow::ensure!(
+                !set.iter().any(|f| f.ends_with("bad.tmp")),
+                "gave no list: 6"
+            );
+            Ok(vec![super::Locker {
+                pid: 7,
+                name: "Chrome".into(),
+            }])
         };
         let far = Instant::now() + Duration::from_secs(60);
         let found = super::holders_with(&files, far, &ask).unwrap();
-        assert_eq!(found, vec![super::Locker { pid: 7, name: "Chrome".into() }], "told once, though two files name it");
+        assert_eq!(
+            found,
+            vec![super::Locker {
+                pid: 7,
+                name: "Chrome".into()
+            }],
+            "told once, though two files name it"
+        );
         // nothing can be told: the refusal is the answer; and a single refused file is not asked twice
         let bad = vec![PathBuf::from("bad.tmp"), PathBuf::from("x/bad.tmp")];
         assert!(super::holders_with(&bad, far, &ask).is_err());
         assert!(super::holders_with(&bad[..1], far, &ask).is_err());
         // the time is up before the first file: nothing was told
-        assert!(super::holders_with(&files, Instant::now() - Duration::from_millis(1), &ask).is_err());
+        assert!(
+            super::holders_with(&files, Instant::now() - Duration::from_millis(1), &ask).is_err()
+        );
         // a set that is taken whole is asked once
-        assert_eq!(super::holders_with(&files[..1], far, &ask).unwrap().len(), 1);
+        assert_eq!(
+            super::holders_with(&files[..1], far, &ask).unwrap().len(),
+            1
+        );
     }
 
     /// The wait for the holders' names has an end: a question that does not come back gives nothing, one that does gives its answer.
@@ -466,8 +608,17 @@ mod tests {
     fn the_wait_for_an_answer_has_an_end() {
         use std::time::{Duration, Instant};
         let t = Instant::now();
-        assert_eq!(super::within(Duration::from_millis(50), || { std::thread::sleep(Duration::from_secs(3)); 1 }), None);
-        assert!(t.elapsed() < Duration::from_secs(2), "the caller went on without the answer");
+        assert_eq!(
+            super::within(Duration::from_millis(50), || {
+                std::thread::sleep(Duration::from_secs(3));
+                1
+            }),
+            None
+        );
+        assert!(
+            t.elapsed() < Duration::from_secs(2),
+            "the caller went on without the answer"
+        );
         assert_eq!(super::within(Duration::from_secs(5), || 2), Some(2));
     }
 }

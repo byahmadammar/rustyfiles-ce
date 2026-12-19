@@ -21,18 +21,77 @@ pub const GAP: &str = "gap";
 /// The left group in the ordinary look, as it always stood.
 /// (the three selection commands, issue 406, and the View menu's switches, issue 405, are off unless asked for, as Undo and Redo)
 pub const DEFAULT: [&str; 28] = [
-    "new", "newfolder", SEP, "cut", "copy", "paste", "rename", "share", "ferry", "delete", "props", "edit", "terminal", "terminaladmin", "hidden", "extensions", "dual", "shelf", "refresh",
-    "undo", "redo", "selectall", "selectnone", "invertsel", "selectsame", "compress", "extract", "more",
+    "new",
+    "newfolder",
+    SEP,
+    "cut",
+    "copy",
+    "paste",
+    "rename",
+    "share",
+    "ferry",
+    "delete",
+    "props",
+    "edit",
+    "terminal",
+    "terminaladmin",
+    "hidden",
+    "extensions",
+    "dual",
+    "shelf",
+    "refresh",
+    "undo",
+    "redo",
+    "selectall",
+    "selectnone",
+    "invertsel",
+    "selectsame",
+    "compress",
+    "extract",
+    "more",
 ];
 
 /// The left group in the Windows File Explorer look (Sort and View stand in it there, Properties at its end).
 pub const DEFAULT_EXPLORER: [&str; 31] = [
-    "new", "newfolder", SEP, "cut", "copy", "paste", "rename", "share", "ferry", "delete", "edit", "terminal", "terminaladmin", "hidden", "extensions", "dual", "shelf", "refresh", "undo",
-    "redo", "selectall", "selectnone", "invertsel", "selectsame", "compress", "extract", SEP, "sort", "view", "more", "props",
+    "new",
+    "newfolder",
+    SEP,
+    "cut",
+    "copy",
+    "paste",
+    "rename",
+    "share",
+    "ferry",
+    "delete",
+    "edit",
+    "terminal",
+    "terminaladmin",
+    "hidden",
+    "extensions",
+    "dual",
+    "shelf",
+    "refresh",
+    "undo",
+    "redo",
+    "selectall",
+    "selectnone",
+    "invertsel",
+    "selectsame",
+    "compress",
+    "extract",
+    SEP,
+    "sort",
+    "view",
+    "more",
+    "props",
 ];
 
 fn default_of(explorer: bool) -> &'static [&'static str] {
-    if explorer { &DEFAULT_EXPLORER } else { &DEFAULT }
+    if explorer {
+        &DEFAULT_EXPLORER
+    } else {
+        &DEFAULT
+    }
 }
 
 /// The left group's order for this look: the saved names that the look has (each button once, lines as saved), then the buttons the
@@ -40,7 +99,11 @@ fn default_of(explorer: bool) -> &'static [&'static str] {
 pub fn order(saved: &[String], explorer: bool) -> Vec<String> {
     let default = default_of(explorer);
     if saved.is_empty() {
-        return default.iter().map(|s| s.to_string()).chain(Some(GAP.to_string())).collect();
+        return default
+            .iter()
+            .map(|s| s.to_string())
+            .chain(Some(GAP.to_string()))
+            .collect();
     }
     let mut out: Vec<String> = Vec::new();
     for name in saved {
@@ -51,7 +114,11 @@ pub fn order(saved: &[String], explorer: bool) -> Vec<String> {
     }
     // (a button the saved list does not name goes to the left side, before the gap)
     let gap_at = out.iter().position(|o| o == GAP).unwrap_or(out.len());
-    let missing: Vec<String> = default.iter().filter(|n| **n != SEP && !out.iter().any(|o| o == *n)).map(|n| n.to_string()).collect();
+    let missing: Vec<String> = default
+        .iter()
+        .filter(|n| **n != SEP && !out.iter().any(|o| o == *n))
+        .map(|n| n.to_string())
+        .collect();
     out.splice(gap_at..gap_at, missing);
     if !out.iter().any(|o| o == GAP) {
         out.push(GAP.to_string());
@@ -67,7 +134,11 @@ const RIGHT_EXPLORER: [&str; 2] = ["filter", "preview"];
 /// has, each once, then the ones the saved list does not name in their default order.
 pub fn right_order(saved: &[String], explorer: bool) -> Vec<String> {
     let all: &[&str] = if explorer { &RIGHT_EXPLORER } else { &RIGHT };
-    let mut out: Vec<String> = saved.iter().filter(|n| all.contains(&n.as_str())).cloned().collect();
+    let mut out: Vec<String> = saved
+        .iter()
+        .filter(|n| all.contains(&n.as_str()))
+        .cloned()
+        .collect();
     out.dedup();
     for n in all {
         if !out.iter().any(|o| o == n) {
@@ -171,7 +242,11 @@ pub fn look_of(saved: &[String], name: &str) -> Look {
 
 /// The saved looks with button `name` set to `look` (Auto takes it out).
 pub fn with_look(saved: &[String], name: &str, look: Look) -> Vec<String> {
-    let mut v: Vec<String> = saved.iter().filter(|e| e.split_once('=').is_none_or(|(n, _)| n != name)).cloned().collect();
+    let mut v: Vec<String> = saved
+        .iter()
+        .filter(|e| e.split_once('=').is_none_or(|(n, _)| n != name))
+        .cloned()
+        .collect();
     if let Some(w) = look.word() {
         v.push(format!("{name}={w}"));
     }
@@ -194,10 +269,19 @@ mod right_order_tests {
     #[test]
     fn the_right_group_keeps_its_saved_order_and_gets_the_missing_buttons() {
         let s = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<_>>();
-        assert_eq!(right_order(&[], false), s(&["filter", "sort", "view", "preview"]));
-        assert_eq!(right_order(&s(&["preview", "filter"]), false), s(&["preview", "filter", "sort", "view"]));
+        assert_eq!(
+            right_order(&[], false),
+            s(&["filter", "sort", "view", "preview"])
+        );
+        assert_eq!(
+            right_order(&s(&["preview", "filter"]), false),
+            s(&["preview", "filter", "sort", "view"])
+        );
         // a name the look has not is left out (Sort stands in the left group of the Explorer look)
-        assert_eq!(right_order(&s(&["sort", "preview"]), true), s(&["preview", "filter"]));
+        assert_eq!(
+            right_order(&s(&["sort", "preview"]), true),
+            s(&["preview", "filter"])
+        );
     }
 }
 
@@ -211,15 +295,30 @@ mod tests {
 
     #[test]
     fn an_empty_list_is_the_default_order_and_a_saved_one_keeps_every_button_once() {
-        let with_gap = |d: &[&str]| d.iter().chain(Some(&GAP)).map(|x| x.to_string()).collect::<Vec<_>>();
+        let with_gap = |d: &[&str]| {
+            d.iter()
+                .chain(Some(&GAP))
+                .map(|x| x.to_string())
+                .collect::<Vec<_>>()
+        };
         assert_eq!(order(&[], false), with_gap(&DEFAULT));
         assert_eq!(order(&[], true), with_gap(&DEFAULT_EXPLORER));
-        let o = order(&s(&["delete", "sep", "cut", "cut", "nonsense", "sort"]), false);
-        assert_eq!(&o[..3], &s(&["delete", "sep", "cut"])[..], "the saved part, each button once, unknown names and Sort (not in this look) out");
+        let o = order(
+            &s(&["delete", "sep", "cut", "cut", "nonsense", "sort"]),
+            false,
+        );
+        assert_eq!(
+            &o[..3],
+            &s(&["delete", "sep", "cut"])[..],
+            "the saved part, each button once, unknown names and Sort (not in this look) out"
+        );
         for name in DEFAULT.iter().filter(|n| **n != SEP) {
             assert_eq!(o.iter().filter(|x| x == name).count(), 1, "{name} once");
         }
-        assert!(order(&s(&["sort"]), true).starts_with(&s(&["sort"])), "Sort is the Explorer look's");
+        assert!(
+            order(&s(&["sort"]), true).starts_with(&s(&["sort"])),
+            "Sort is the Explorer look's"
+        );
     }
 
     /// Issue 405: buttons moved past the gap stand at the right; a button the saved list misses goes to the left side.
@@ -228,8 +327,15 @@ mod tests {
         let o = order(&s(&["cut", "gap", "dual", "shelf", "gap"]), false);
         assert_eq!(o.iter().filter(|x| *x == GAP).count(), 1);
         let gap = o.iter().position(|x| x == GAP).unwrap();
-        assert_eq!(&o[gap + 1..], &s(&["dual", "shelf"])[..], "what was after it stays after it");
-        assert!(o[..gap].iter().any(|x| x == "copy"), "a button not named goes to the left");
+        assert_eq!(
+            &o[gap + 1..],
+            &s(&["dual", "shelf"])[..],
+            "what was after it stays after it"
+        );
+        assert!(
+            o[..gap].iter().any(|x| x == "copy"),
+            "a button not named goes to the left"
+        );
     }
 
     #[test]

@@ -41,13 +41,18 @@ fn main() {
     let started = Instant::now();
     let worker = {
         let (sources, dst, tracker) = (sources.clone(), dst.clone(), tracker.clone());
-        std::thread::spawn(move || rf_win::fastcopy::transfer(Transfer::Copy, &sources, &dst, tracker).unwrap())
+        std::thread::spawn(move || {
+            rf_win::fastcopy::transfer(Transfer::Copy, &sources, &dst, tracker).unwrap()
+        })
     };
 
     let mut stats = OpStats::default();
     let (mut units, mut was_paused) = ((0u32, 0u32), false);
     let mut next_print = 0.0;
-    println!("{:>5}  {:>6}  {:>9}  {:>10}  {:>7}  {:<16}  {:<9}  {}", "t", "done", "bytes", "speed", "eta", "ring", "card", "strip fits (text/speed/eta/buttons)");
+    println!(
+        "{:>5}  {:>6}  {:>9}  {:>10}  {:>7}  {:<16}  {:<9}  {}",
+        "t", "done", "bytes", "speed", "eta", "ring", "card", "strip fits (text/speed/eta/buttons)"
+    );
     loop {
         let now = started.elapsed().as_secs_f64();
         // the pause: from 1.5 s to 3.0 s
@@ -60,7 +65,10 @@ fn main() {
                 stats.resume(now);
             }
             was_paused = want_pause;
-            println!("       -- {} --", if want_pause { "paused" } else { "resumed" });
+            println!(
+                "       -- {} --",
+                if want_pause { "paused" } else { "resumed" }
+            );
         }
         while let Ok((t, d)) = rx.try_recv() {
             if t > 0 {
@@ -72,15 +80,33 @@ fn main() {
         if now >= next_print || finished {
             next_print = now + 0.5;
             let b = bytes.get();
-            let pace = if was_paused { Default::default() } else { stats.pace(now, units, b) };
+            let pace = if was_paused {
+                Default::default()
+            } else {
+                stats.pace(now, units, b)
+            };
             let frac = (units.1 > 0).then(|| units.0 as f32 / units.1 as f32);
-            let ring = xfer::ring(!finished, frac, finished.then_some(0), true, (now * 1000.0) as u64);
+            let ring = xfer::ring(
+                !finished,
+                frac,
+                finished.then_some(0),
+                true,
+                (now * 1000.0) as u64,
+            );
             let ring = match ring {
-                xfer::Ring::Arc { steps, alpha } => format!("arc {steps}/{} a={alpha:.1}", xfer::RING_STEPS),
+                xfer::Ring::Arc { steps, alpha } => {
+                    format!("arc {steps}/{} a={alpha:.1}", xfer::RING_STEPS)
+                }
                 xfer::Ring::Spin { start } => format!("spin from {start}"),
                 other => format!("{other:?}"),
             };
-            let card = xfer::card_stage(&xfer::CardIn { outcome: finished.then_some(xfer::Outcome::Done), ran_ms: (now * 1000.0) as u64, since_end_ms: 0, asking: false, dismissed: false });
+            let card = xfer::card_stage(&xfer::CardIn {
+                outcome: finished.then_some(xfer::Outcome::Done),
+                ran_ms: (now * 1000.0) as u64,
+                since_end_ms: 0,
+                asking: false,
+                dismissed: false,
+            });
             let card = match card {
                 Stage::Hidden => "hidden".to_string(),
                 other => format!("{other:?}"),
@@ -91,8 +117,10 @@ fn main() {
                 frac.unwrap_or(0.0) * 100.0,
                 b.0 >> 20,
                 b.1 >> 20,
-                pace.speed.map_or("-".to_string(), |v| format!("{:.1} MB/s", v / 1048576.0)),
-                pace.eta_secs.map_or("-".to_string(), |v| format!("{v:.1} s")),
+                pace.speed
+                    .map_or("-".to_string(), |v| format!("{:.1} MB/s", v / 1048576.0)),
+                pace.eta_secs
+                    .map_or("-".to_string(), |v| format!("{v:.1} s")),
                 fit.text as u8,
                 fit.speed as u8,
                 fit.eta as u8,
@@ -105,6 +133,10 @@ fn main() {
         std::thread::sleep(Duration::from_millis(40));
     }
     let ok = worker.join().unwrap();
-    println!("finished: ok={ok}, bytes={:?}, history bars (0..1): {:?}", bytes.get(), stats.bars(started.elapsed().as_secs_f64()));
+    println!(
+        "finished: ok={ok}, bytes={:?}, history bars (0..1): {:?}",
+        bytes.get(),
+        stats.bars(started.elapsed().as_secs_f64())
+    );
     let _ = std::fs::remove_dir_all(&base);
 }

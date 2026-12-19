@@ -31,10 +31,16 @@ fn main() {
     rf_win::shell::ensure_com();
     // (the shell takes no forward slashes in a path)
     let folder = args[2].replace('/', "\\");
-    let mut files: Vec<PathBuf> = std::fs::read_dir(&folder).expect("folder").flatten().map(|e| e.path()).filter(|p| rf_win::embedded_thumb::handles(p)).collect();
+    let mut files: Vec<PathBuf> = std::fs::read_dir(&folder)
+        .expect("folder")
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| rf_win::embedded_thumb::handles(p))
+        .collect();
     files.sort();
     files.truncate(count);
-    let (mut ours_ms, mut shell_ms, mut made, mut none, mut turned) = (0.0f64, 0.0f64, 0usize, 0usize, 0usize);
+    let (mut ours_ms, mut shell_ms, mut made, mut none, mut turned) =
+        (0.0f64, 0.0f64, 0usize, 0usize, 0usize);
     for (i, p) in files.iter().enumerate() {
         let name = p.file_name().unwrap().to_string_lossy().into_owned();
         let t = Instant::now();
@@ -46,12 +52,20 @@ fn main() {
         let shell = get_image(Path::new(p), size, Kind::ThumbnailOnly).ok();
         let s_ms = t.elapsed().as_secs_f64() * 1000.0;
         rf_win::embedded_thumb::set_enabled(true);
-        let dims = |b: &Option<Bgra>| b.as_ref().map_or("none".to_string(), |b| format!("{}x{}", b.width, b.height));
+        let dims = |b: &Option<Bgra>| {
+            b.as_ref()
+                .map_or("none".to_string(), |b| format!("{}x{}", b.width, b.height))
+        };
         let same_way = match (&ours, &shell) {
             (Some(a), Some(b)) => (a.width >= a.height) == (b.width >= b.height),
             _ => true,
         };
-        println!("{name:<28} ours {o_ms:6.1} ms {:<9} shell {s_ms:7.1} ms {:<9}{}", dims(&ours), dims(&shell), if same_way { "" } else { "  TURNED DIFFERENTLY" });
+        println!(
+            "{name:<28} ours {o_ms:6.1} ms {:<9} shell {s_ms:7.1} ms {:<9}{}",
+            dims(&ours),
+            dims(&shell),
+            if same_way { "" } else { "  TURNED DIFFERENTLY" }
+        );
         match &ours {
             Some(_) => {
                 made += 1;
@@ -65,15 +79,27 @@ fn main() {
         }
         if let (Some(dir), Some(a), Some(b), true) = (&save, &ours, &shell, i < 6) {
             let (a, b) = (rgba(a), rgba(b));
-            let mut both = image::RgbaImage::from_pixel(a.width() + b.width() + 8, a.height().max(b.height()), image::Rgba([40, 40, 40, 255]));
+            let mut both = image::RgbaImage::from_pixel(
+                a.width() + b.width() + 8,
+                a.height().max(b.height()),
+                image::Rgba([40, 40, 40, 255]),
+            );
             image::imageops::overlay(&mut both, &a, 0, 0);
             image::imageops::overlay(&mut both, &b, a.width() as i64 + 8, 0);
             let _ = std::fs::create_dir_all(dir);
             let _ = both.save(dir.join(format!("pair-{i}.png")));
         }
     }
-    println!("\n{} files: {made} from their own preview, {none} left to the shell, {turned} turned differently", files.len());
+    println!(
+        "\n{} files: {made} from their own preview, {none} left to the shell, {turned} turned differently",
+        files.len()
+    );
     if made > 0 {
-        println!("where ours was used: ours {:.1} ms a file, the shell {:.1} ms a file ({:.0} times)", ours_ms / made as f64, shell_ms / made as f64, shell_ms / ours_ms.max(0.001));
+        println!(
+            "where ours was used: ours {:.1} ms a file, the shell {:.1} ms a file ({:.0} times)",
+            ours_ms / made as f64,
+            shell_ms / made as f64,
+            shell_ms / ours_ms.max(0.001)
+        );
     }
 }

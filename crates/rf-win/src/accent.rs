@@ -35,7 +35,9 @@ pub fn parse_palette(raw: &[u8]) -> Option<AccentPalette> {
 
 /// Windows' own palette, read from HKCU; `None` if unavailable (then use Fluent's default blue).
 pub fn system_palette() -> Option<AccentPalette> {
-    let key = windows_registry::CURRENT_USER.open(r"Software\Microsoft\Windows\CurrentVersion\Explorer\Accent").ok()?;
+    let key = windows_registry::CURRENT_USER
+        .open(r"Software\Microsoft\Windows\CurrentVersion\Explorer\Accent")
+        .ok()?;
     let raw = key.get_value("AccentPalette").ok()?;
     parse_palette(&raw)
 }
@@ -50,7 +52,10 @@ const NO_OVERRIDE: u32 = u32::MAX;
 /// WHY (a user on Threads, 2026-11-15: "could u also add an option to change the orange accent"). The accent was Windows' and nothing
 /// else: whoever did not want that colour in a file manager had to change it for the whole system.
 pub fn set_override(color: Option<u32>) {
-    OVERRIDE.store(color.map_or(NO_OVERRIDE, |c| c & 0xFF_FFFF), std::sync::atomic::Ordering::Relaxed);
+    OVERRIDE.store(
+        color.map_or(NO_OVERRIDE, |c| c & 0xFF_FFFF),
+        std::sync::atomic::Ordering::Relaxed,
+    );
 }
 
 /// The user's own accent colour, when they chose one.
@@ -80,7 +85,15 @@ fn mix(a: u32, b: u32, t: f32) -> u32 {
 pub fn from_color(base: u32) -> AccentPalette {
     let base = base & 0xFF_FFFF;
     AccentPalette {
-        shades: [mix(base, 0xFF_FFFF, 0.54), mix(base, 0xFF_FFFF, 0.36), mix(base, 0xFF_FFFF, 0.18), base, mix(base, 0, 0.15), mix(base, 0, 0.30), mix(base, 0, 0.45)],
+        shades: [
+            mix(base, 0xFF_FFFF, 0.54),
+            mix(base, 0xFF_FFFF, 0.36),
+            mix(base, 0xFF_FFFF, 0.18),
+            base,
+            mix(base, 0, 0.15),
+            mix(base, 0, 0.30),
+            mix(base, 0, 0.45),
+        ],
     }
 }
 
@@ -119,7 +132,9 @@ pub fn dark_from_value(light_theme: Option<u32>) -> bool {
 }
 
 fn theme_value(name: &str) -> Option<u32> {
-    let key = windows_registry::CURRENT_USER.open(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize").ok()?;
+    let key = windows_registry::CURRENT_USER
+        .open(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize")
+        .ok()?;
     key.get_u32(name).ok()
 }
 
@@ -144,11 +159,17 @@ mod tests {
         assert_eq!(parse_hex("  1a2b3c "), Some(0x1A2B3C));
         assert_eq!(parse_hex("#abc"), Some(0xAABBCC));
         assert_eq!(parse_hex("#000000"), Some(0));
-        for bad in ["", "#", "#12345", "#1234567", "turuncu", "#GGGGGG", "12 34 56"] {
+        for bad in [
+            "", "#", "#12345", "#1234567", "turuncu", "#GGGGGG", "12 34 56",
+        ] {
             assert_eq!(parse_hex(bad), None, "{bad:?}");
         }
         assert_eq!(to_hex(0x1A2B3C), "#1A2B3C");
-        assert_eq!(to_hex(0xFF_0000_0A), "#00000A", "only the colour's three bytes");
+        assert_eq!(
+            to_hex(0xFF_0000_0A),
+            "#00000A",
+            "only the colour's three bytes"
+        );
         assert_eq!(parse_hex(&to_hex(0xF7630C)), Some(0xF7630C));
     }
 
@@ -158,7 +179,12 @@ mod tests {
         assert_eq!(p.base(), 0xF7630C);
         let light = |c: u32| ((c >> 16) & 0xFF) + ((c >> 8) & 0xFF) + (c & 0xFF);
         for w in p.shades.windows(2) {
-            assert!(light(w[0]) > light(w[1]), "{:06X} is not lighter than {:06X}", w[0], w[1]);
+            assert!(
+                light(w[0]) > light(w[1]),
+                "{:06X} is not lighter than {:06X}",
+                w[0],
+                w[1]
+            );
         }
         // the ends are still colours, not white and black
         assert!(p.shades[0] != 0xFF_FFFF && p.shades[6] != 0);
@@ -197,8 +223,8 @@ mod tests {
     #[test]
     fn parses_shades() {
         let raw = [
-            0xF0, 0xC0, 0xF4, 0, 0xDB, 0x9E, 0xE5, 0, 0xB7, 0x63, 0xCB, 0, 0xA9, 0x4D, 0xC1, 0, 0x8E, 0x3A, 0xA7, 0, 0x69, 0x27, 0x82, 0, 0x40, 0x0E,
-            0x59, 0, 0x88, 0x17, 0x98, 0,
+            0xF0, 0xC0, 0xF4, 0, 0xDB, 0x9E, 0xE5, 0, 0xB7, 0x63, 0xCB, 0, 0xA9, 0x4D, 0xC1, 0,
+            0x8E, 0x3A, 0xA7, 0, 0x69, 0x27, 0x82, 0, 0x40, 0x0E, 0x59, 0, 0x88, 0x17, 0x98, 0,
         ];
         let p = parse_palette(&raw).unwrap();
         assert_eq!(p.light2(), 0xDB9EE5);

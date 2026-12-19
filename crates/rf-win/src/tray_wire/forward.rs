@@ -16,7 +16,7 @@
 //!   `TaskbarCreated` (broadcasts that Explorer's window gets by itself; the spy logs each distinct one once) and the window's own
 //!   housekeeping messages are not.
 
-use super::{TrayRequest, WireError, parse_copydata, TRAY_CLASS};
+use super::{TRAY_CLASS, TrayRequest, WireError, parse_copydata};
 
 /// A top-level window as the caller enumerated it (in z-order, top first).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -60,7 +60,12 @@ pub enum Verdict {
 }
 
 fn same_exe(a: &str, b: &str) -> bool {
-    let name = |s: &str| s.rsplit(['\\', '/']).next().unwrap_or("").to_ascii_lowercase();
+    let name = |s: &str| {
+        s.rsplit(['\\', '/'])
+            .next()
+            .unwrap_or("")
+            .to_ascii_lowercase()
+    };
     !name(a).is_empty() && name(a) == name(b)
 }
 
@@ -68,7 +73,10 @@ pub fn judge(w: &WindowInfo, me: &SelfIdentity) -> Verdict {
     if w.class != TRAY_CLASS {
         return Verdict::WrongClass;
     }
-    if w.hwnd == me.hwnd || w.pid == me.pid || w.exe.as_deref().is_some_and(|e| same_exe(e, &me.exe)) {
+    if w.hwnd == me.hwnd
+        || w.pid == me.pid
+        || w.exe.as_deref().is_some_and(|e| same_exe(e, &me.exe))
+    {
         return Verdict::Ours;
     }
     match w.exe.as_deref() {
@@ -88,7 +96,11 @@ pub enum Action {
 }
 
 /// The best window to forward to, from `candidates` in z-order (first is topmost). The first window of the best verdict wins.
-pub fn pick_real_tray(candidates: &[WindowInfo], me: &SelfIdentity, policy: PickPolicy) -> Option<isize> {
+pub fn pick_real_tray(
+    candidates: &[WindowInfo],
+    me: &SelfIdentity,
+    policy: PickPolicy,
+) -> Option<isize> {
     let mut best: Option<(u8, isize)> = None;
     for w in candidates {
         let rank = match judge(w, me) {
@@ -118,8 +130,17 @@ pub struct Plan {
     pub action: Action,
 }
 
-pub fn plan(dw_data: usize, bytes: &[u8], candidates: &[WindowInfo], me: &SelfIdentity, policy: PickPolicy) -> Plan {
-    Plan { parsed: parse_copydata(dw_data, bytes), action: decide(candidates, me, policy) }
+pub fn plan(
+    dw_data: usize,
+    bytes: &[u8],
+    candidates: &[WindowInfo],
+    me: &SelfIdentity,
+    policy: PickPolicy,
+) -> Plan {
+    Plan {
+        parsed: parse_copydata(dw_data, bytes),
+        action: decide(candidates, me, policy),
+    }
 }
 
 /// How a message other than `WM_COPYDATA` is passed on, by number.
@@ -209,8 +230,15 @@ pub fn method_for(msg: u32, taskbar_created: u32) -> Method {
 
 /// Whether a message that stayed local should be written to the log now: a registered message other than `TaskbarCreated` that has not
 /// been logged yet. Records it in `seen` (at most [`LOCAL_LOG_LIMIT`] ids).
-pub fn should_log_local(msg: u32, taskbar_created: u32, seen: &mut std::collections::HashSet<u32>) -> bool {
-    if !is_registered_message(msg) || (msg == taskbar_created && taskbar_created != 0) || seen.len() >= LOCAL_LOG_LIMIT {
+pub fn should_log_local(
+    msg: u32,
+    taskbar_created: u32,
+    seen: &mut std::collections::HashSet<u32>,
+) -> bool {
+    if !is_registered_message(msg)
+        || (msg == taskbar_created && taskbar_created != 0)
+        || seen.len() >= LOCAL_LOG_LIMIT
+    {
         return false;
     }
     seen.insert(msg)
@@ -256,18 +284,32 @@ mod tests {
     use crate::tray_wire::notify::tests_support::golden_full;
 
     fn me() -> SelfIdentity {
-        SelfIdentity { hwnd: 100, pid: 5000, exe: "tray_spy.exe".into() }
+        SelfIdentity {
+            hwnd: 100,
+            pid: 5000,
+            exe: "tray_spy.exe".into(),
+        }
     }
 
     fn win(hwnd: isize, pid: u32, exe: Option<&str>) -> WindowInfo {
-        WindowInfo { hwnd, class: TRAY_CLASS.into(), pid, exe: exe.map(str::to_string) }
+        WindowInfo {
+            hwnd,
+            class: TRAY_CLASS.into(),
+            pid,
+            exe: exe.map(str::to_string),
+        }
     }
 
-    const P: PickPolicy = PickPolicy { accept_other_hosts: false };
+    const P: PickPolicy = PickPolicy {
+        accept_other_hosts: false,
+    };
 
     #[test]
     fn explorers_window_is_picked() {
-        let c = [win(100, 5000, Some("tray_spy.exe")), win(200, 1234, Some("explorer.exe"))];
+        let c = [
+            win(100, 5000, Some("tray_spy.exe")),
+            win(200, 1234, Some("explorer.exe")),
+        ];
         assert_eq!(pick_real_tray(&c, &me(), P), Some(200));
         assert_eq!(decide(&c, &me(), P), Action::Forward { target: 200 });
     }
@@ -289,11 +331,23 @@ mod tests {
     #[test]
     fn a_second_copy_of_the_same_program_is_not_a_target() {
         // two spies stacked in front of Explorer would otherwise forward to each other forever
-        let c = [win(300, 6000, Some(r"C:\x\TRAY_SPY.EXE")), win(200, 1234, Some("explorer.exe"))];
+        let c = [
+            win(300, 6000, Some(r"C:\x\TRAY_SPY.EXE")),
+            win(200, 1234, Some("explorer.exe")),
+        ];
         assert_eq!(judge(&c[0], &me()), Verdict::Ours);
         assert_eq!(pick_real_tray(&c, &me(), P), Some(200));
         let only = [win(300, 6000, Some("tray_spy.exe"))];
-        assert_eq!(pick_real_tray(&only, &me(), PickPolicy { accept_other_hosts: true }), None);
+        assert_eq!(
+            pick_real_tray(
+                &only,
+                &me(),
+                PickPolicy {
+                    accept_other_hosts: true
+                }
+            ),
+            None
+        );
     }
 
     #[test]
@@ -301,13 +355,27 @@ mod tests {
         let other = win(10, 1, Some("retrobar.exe"));
         let unknown = win(20, 2, None);
         let real = win(30, 3, Some("Explorer.EXE"));
-        let all = PickPolicy { accept_other_hosts: true };
-        assert_eq!(pick_real_tray(&[other.clone(), unknown.clone(), real.clone()], &me(), all), Some(30));
-        assert_eq!(pick_real_tray(&[other.clone(), unknown.clone()], &me(), all), Some(20));
-        assert_eq!(pick_real_tray(std::slice::from_ref(&other), &me(), all), Some(10));
+        let all = PickPolicy {
+            accept_other_hosts: true,
+        };
+        assert_eq!(
+            pick_real_tray(&[other.clone(), unknown.clone(), real.clone()], &me(), all),
+            Some(30)
+        );
+        assert_eq!(
+            pick_real_tray(&[other.clone(), unknown.clone()], &me(), all),
+            Some(20)
+        );
+        assert_eq!(
+            pick_real_tray(std::slice::from_ref(&other), &me(), all),
+            Some(10)
+        );
         // without the policy other hosts are refused
         assert_eq!(pick_real_tray(std::slice::from_ref(&other), &me(), P), None);
-        assert_eq!(pick_real_tray(&[other, unknown.clone()], &me(), P), Some(20));
+        assert_eq!(
+            pick_real_tray(&[other, unknown.clone()], &me(), P),
+            Some(20)
+        );
         // the first of equal rank wins
         let real2 = win(31, 4, Some("explorer.exe"));
         assert_eq!(pick_real_tray(&[real, real2], &me(), P), Some(30));
@@ -319,7 +387,11 @@ mod tests {
         w.class = "Shell_SecondaryTrayWnd".into();
         assert_eq!(judge(&w, &me()), Verdict::WrongClass);
         w.class = "shell_traywnd".into();
-        assert_eq!(judge(&w, &me()), Verdict::WrongClass, "class names compare exactly");
+        assert_eq!(
+            judge(&w, &me()),
+            Verdict::WrongClass,
+            "class names compare exactly"
+        );
         assert_eq!(pick_real_tray(&[w], &me(), P), None);
     }
 
@@ -370,7 +442,10 @@ mod tests {
             let n = rng.below(1500) as usize;
             let bytes = rng.bytes(n);
             let dw = rng.below(8) as usize;
-            assert_eq!(plan(dw, &bytes, &c, &me(), P).action, Action::Forward { target: 200 });
+            assert_eq!(
+                plan(dw, &bytes, &c, &me(), P).action,
+                Action::Forward { target: 200 }
+            );
         }
     }
 
@@ -381,10 +456,18 @@ mod tests {
         assert_eq!(method_for(0x004A, TC), Method::Send, "WM_COPYDATA");
         assert_eq!(method_for(0x0111, TC), Method::Send, "WM_COMMAND");
         assert_eq!(method_for(0x001C, TC), Method::Send, "WM_ACTIVATEAPP");
-        assert_eq!(method_for(0x0400 + 50, TC), Method::Send, "taskbar button messages");
+        assert_eq!(
+            method_for(0x0400 + 50, TC),
+            Method::Send,
+            "taskbar button messages"
+        );
         assert_eq!(method_for(0x0400 + 372, TC), Method::Post);
         assert_eq!(method_for(0x0400, TC), Method::Send);
-        assert_eq!(method_for(0x7FFF, TC), Method::Send, "the last WM_USER-range message");
+        assert_eq!(
+            method_for(0x7FFF, TC),
+            Method::Send,
+            "the last WM_USER-range message"
+        );
     }
 
     #[test]
@@ -392,7 +475,11 @@ mod tests {
         // WM_APP messages are never broadcast, so a program that sends one to the tray window means it for Explorer's
         assert_eq!(method_for(0x8000, TC), Method::Send);
         assert_eq!(method_for(0xBFFF, TC), Method::Send);
-        assert_eq!(method_for(0x9123, 0), Method::Send, "also when TaskbarCreated could not be registered");
+        assert_eq!(
+            method_for(0x9123, 0),
+            Method::Send,
+            "also when TaskbarCreated could not be registered"
+        );
     }
 
     #[test]
@@ -402,7 +489,11 @@ mod tests {
         assert_eq!(method_for(0xFFFF, TC), Method::Local);
         assert_eq!(method_for(u32::MAX, TC), Method::Local);
         assert!(is_registered_message(0xC000) && is_registered_message(0xFFFF));
-        assert!(!is_registered_message(0xBFFF) && !is_registered_message(0x0400) && !is_registered_message(u32::MAX));
+        assert!(
+            !is_registered_message(0xBFFF)
+                && !is_registered_message(0x0400)
+                && !is_registered_message(u32::MAX)
+        );
         // every distinct one is written to the log the first time it arrives (the probe must show what was not relayed), not again
         let mut seen = std::collections::HashSet::new();
         assert!(should_log_local(0xC123, TC, &mut seen));
@@ -434,7 +525,10 @@ mod tests {
     #[test]
     fn taskbar_created_and_housekeeping_stay_local() {
         assert_eq!(method_for(TC, TC), Method::Local);
-        for m in [0x0001u32, 0x0002, 0x0005, 0x000F, 0x0010, 0x0014, 0x001A, 0x0046, 0x0047, 0x0113, 0x007E, 0x0214, 0x0081, 0x0083, 0x0085, 0x00FF] {
+        for m in [
+            0x0001u32, 0x0002, 0x0005, 0x000F, 0x0010, 0x0014, 0x001A, 0x0046, 0x0047, 0x0113,
+            0x007E, 0x0214, 0x0081, 0x0083, 0x0085, 0x00FF,
+        ] {
             // WM_CREATE, DESTROY, SIZE, PAINT, CLOSE, ERASEBKGND, SETTINGCHANGE, WINDOWPOSCHANGING/ED, TIMER, DISPLAYCHANGE, SIZING, NCCREATE, NCCALCSIZE, NCPAINT, INPUT
             assert_eq!(method_for(m, TC), Method::Local, "{m:#x}");
         }
@@ -453,22 +547,46 @@ mod tests {
         assert_eq!(reply_for(Outcome::TargetGone), 0);
         assert_eq!(reply_for(Outcome::Posted), 0);
         assert!(should_retry(Outcome::TargetGone));
-        assert!(!should_retry(Outcome::TimedOut), "a hung target is not asked twice: the sender is waiting");
+        assert!(
+            !should_retry(Outcome::TimedOut),
+            "a hung target is not asked twice: the sender is waiting"
+        );
         assert!(!should_retry(Outcome::Delivered(0)));
     }
 
     #[test]
     fn shared_atom_owner_pid_decodes_real_shcore_marc_atoms_and_rejects_others() {
         // Real `shcore!SHAllocShared` atom strings captured on Windows 11 26200:
-        assert_eq!(shared_atom_owner_pid("-%D4#!`````B8````````0Y6````````"), Some(23444));
-        assert_eq!(shared_atom_owner_pid("-%D4#!`````$0````````@+6````````"), Some(22712));
-        assert_eq!(shared_atom_owner_pid("-%D4#!`````#C````````P4)````````"), Some(9548));
+        assert_eq!(
+            shared_atom_owner_pid("-%D4#!`````B8````````0Y6````````"),
+            Some(23444)
+        );
+        assert_eq!(
+            shared_atom_owner_pid("-%D4#!`````$0````````@+6````````"),
+            Some(22712)
+        );
+        assert_eq!(
+            shared_atom_owner_pid("-%D4#!`````#C````````P4)````````"),
+            Some(9548)
+        );
         // Unrelated atom names, wrong length, wrong magic, or non-ASCII characters are rejected:
         assert_eq!(shared_atom_owner_pid("TaskbarCreated"), None);
         assert_eq!(shared_atom_owner_pid(""), None);
-        assert_eq!(shared_atom_owner_pid("-%D4#!`````B8````````0Y6```````"), None);
-        assert_eq!(shared_atom_owner_pid("-%D4#!`````B8````````0Y6`````````"), None);
-        assert_eq!(shared_atom_owner_pid("`````````B8````````0Y6``````````"), None);
-        assert_eq!(shared_atom_owner_pid("-%D4#!`````B8````````0Y6```````~"), None);
+        assert_eq!(
+            shared_atom_owner_pid("-%D4#!`````B8````````0Y6```````"),
+            None
+        );
+        assert_eq!(
+            shared_atom_owner_pid("-%D4#!`````B8````````0Y6`````````"),
+            None
+        );
+        assert_eq!(
+            shared_atom_owner_pid("`````````B8````````0Y6``````````"),
+            None
+        );
+        assert_eq!(
+            shared_atom_owner_pid("-%D4#!`````B8````````0Y6```````~"),
+            None
+        );
     }
 }

@@ -36,22 +36,42 @@ pub struct Profile {
 }
 
 /// The package families of Windows Terminal, the release first.
-const FAMILIES: &[&str] = &["Microsoft.WindowsTerminal_8wekyb3d8bbwe", "Microsoft.WindowsTerminalPreview_8wekyb3d8bbwe"];
+const FAMILIES: &[&str] = &[
+    "Microsoft.WindowsTerminal_8wekyb3d8bbwe",
+    "Microsoft.WindowsTerminalPreview_8wekyb3d8bbwe",
+];
 
 /// The profiles of the Windows Terminal `wt.exe` starts, in the order of its menu, with their icons at `px` px. Empty when Windows
 /// Terminal has no settings to read.
 pub fn profiles(px: u32) -> Vec<Profile> {
-    let Some((text, family)) = settings_text() else { return Vec::new() };
-    let package = family.and_then(crate::dock::iconload::package_dir).or_else(|| crate::dock::iconload::package_dir(FAMILIES[0]));
-    let defaults = package.as_ref().and_then(|d| std::fs::read_to_string(d.join("defaults.json")).ok()).map(|t| parse_list(&t).0).unwrap_or_default();
+    let Some((text, family)) = settings_text() else {
+        return Vec::new();
+    };
+    let package = family
+        .and_then(crate::dock::iconload::package_dir)
+        .or_else(|| crate::dock::iconload::package_dir(FAMILIES[0]));
+    let defaults = package
+        .as_ref()
+        .and_then(|d| std::fs::read_to_string(d.join("defaults.json")).ok())
+        .map(|t| parse_list(&t).0)
+        .unwrap_or_default();
     let (mut list, disabled) = parse_list(&text);
     merge_fragments(&mut list, &fragments());
     let installed = Installed::look();
     let repeated = repeated_names(&list);
     list.into_iter()
-        .filter(|p| !p.hidden && !p.name.trim().is_empty() && !disabled.iter().any(|d| Some(d) == p.source.as_ref()) && installed.shows(p))
+        .filter(|p| {
+            !p.hidden
+                && !p.name.trim().is_empty()
+                && !disabled.iter().any(|d| Some(d) == p.source.as_ref())
+                && installed.shows(p)
+        })
         .map(|p| {
-            let built_in = p.guid.as_ref().and_then(|g| defaults.iter().find(|d| d.guid.as_ref().is_some_and(|dg| dg.eq_ignore_ascii_case(g))));
+            let built_in = p.guid.as_ref().and_then(|g| {
+                defaults
+                    .iter()
+                    .find(|d| d.guid.as_ref().is_some_and(|dg| dg.eq_ignore_ascii_case(g)))
+            });
             let icon = p
                 .icon
                 .clone()
@@ -59,11 +79,19 @@ pub fn profiles(px: u32) -> Vec<Profile> {
                 .or_else(|| generated_icon(&p).map(str::to_string))
                 .and_then(|i| icon_picture(&i, package.as_deref(), px))
                 .or_else(|| {
-                    let line = p.commandline.clone().or_else(|| built_in.and_then(|d| d.commandline.clone()))?;
+                    let line = p
+                        .commandline
+                        .clone()
+                        .or_else(|| built_in.and_then(|d| d.commandline.clone()))?;
                     program_icon(&line, px)
                 });
             let unique_name = !repeated.contains(&p.name);
-            Profile { id: p.guid.clone().unwrap_or_else(|| p.name.clone()), name: p.name, unique_name, icon }
+            Profile {
+                id: p.guid.clone().unwrap_or_else(|| p.name.clone()),
+                name: p.name,
+                unique_name,
+                icon,
+            }
         })
         .collect()
 }
@@ -71,18 +99,28 @@ pub fn profiles(px: u32) -> Vec<Profile> {
 /// The names more than one profile has, the hidden ones counted.
 fn repeated_names(list: &[Raw]) -> std::collections::HashSet<String> {
     let mut seen = std::collections::HashSet::new();
-    list.iter().filter(|p| !seen.insert(p.name.as_str())).map(|p| p.name.clone()).collect()
+    list.iter()
+        .filter(|p| !seen.insert(p.name.as_str()))
+        .map(|p| p.name.clone())
+        .collect()
 }
 
 /// `settings.json`'s text and the package family it belongs to (`None`: the unpackaged build).
 fn settings_text() -> Option<(String, Option<&'static str>)> {
     let local = PathBuf::from(std::env::var_os("LOCALAPPDATA")?);
     for family in FAMILIES {
-        if let Ok(t) = std::fs::read_to_string(local.join("Packages").join(family).join(r"LocalState\settings.json")) {
+        if let Ok(t) = std::fs::read_to_string(
+            local
+                .join("Packages")
+                .join(family)
+                .join(r"LocalState\settings.json"),
+        ) {
             return Some((t, Some(family)));
         }
     }
-    std::fs::read_to_string(local.join(r"Microsoft\Windows Terminal\settings.json")).ok().map(|t| (t, None))
+    std::fs::read_to_string(local.join(r"Microsoft\Windows Terminal\settings.json"))
+        .ok()
+        .map(|t| (t, None))
 }
 
 /// A profile as a settings file writes it.
@@ -101,13 +139,25 @@ struct Raw {
 /// The profiles of a settings file (`profiles.list`, or `profiles` as the list itself in old files) and its
 /// `disabledProfileSources`. A file that does not read gives nothing.
 fn parse_list(text: &str) -> (Vec<Raw>, Vec<String>) {
-    let Ok(v) = serde_json::from_str::<Value>(&plain_json(text)) else { return (Vec::new(), Vec::new()) };
+    let Ok(v) = serde_json::from_str::<Value>(&plain_json(text)) else {
+        return (Vec::new(), Vec::new());
+    };
     let list = match v.get("profiles") {
         Some(Value::Array(a)) => a.as_slice(),
-        Some(Value::Object(o)) => o.get("list").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default(),
+        Some(Value::Object(o)) => o
+            .get("list")
+            .and_then(Value::as_array)
+            .map(Vec::as_slice)
+            .unwrap_or_default(),
         _ => &[],
     };
-    let s = |p: &Value, k: &str| p.get(k).and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).map(str::to_string);
+    let s = |p: &Value, k: &str| {
+        p.get(k)
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+    };
     let raws = list
         .iter()
         .map(|p| Raw {
@@ -120,7 +170,16 @@ fn parse_list(text: &str) -> (Vec<Raw>, Vec<String>) {
             updates: s(p, "updates"),
         })
         .collect();
-    let disabled = v.get("disabledProfileSources").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect()).unwrap_or_default();
+    let disabled = v
+        .get("disabledProfileSources")
+        .and_then(Value::as_array)
+        .map(|a| {
+            a.iter()
+                .filter_map(Value::as_str)
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default();
     (raws, disabled)
 }
 
@@ -183,15 +242,27 @@ fn plain_json(text: &str) -> String {
 /// The fragments' profiles, each with the name of the folder it is in as its source (that is what Windows Terminal writes as the
 /// profile's `source`). The user's own folder first, then the machine's.
 fn fragments() -> Vec<Raw> {
-    let roots = [std::env::var_os("LOCALAPPDATA"), std::env::var_os("ProgramData")];
+    let roots = [
+        std::env::var_os("LOCALAPPDATA"),
+        std::env::var_os("ProgramData"),
+    ];
     let mut out = Vec::new();
     for root in roots.into_iter().flatten() {
-        let Ok(apps) = std::fs::read_dir(PathBuf::from(root).join(r"Microsoft\Windows Terminal\Fragments")) else { continue };
+        let Ok(apps) =
+            std::fs::read_dir(PathBuf::from(root).join(r"Microsoft\Windows Terminal\Fragments"))
+        else {
+            continue;
+        };
         for app in apps.flatten() {
             let source = app.file_name().to_string_lossy().into_owned();
-            let Ok(files) = std::fs::read_dir(app.path()) else { continue };
+            let Ok(files) = std::fs::read_dir(app.path()) else {
+                continue;
+            };
             for f in files.flatten() {
-                if f.path().extension().is_some_and(|e| e.eq_ignore_ascii_case("json")) {
+                if f.path()
+                    .extension()
+                    .is_some_and(|e| e.eq_ignore_ascii_case("json"))
+                {
                     let text = std::fs::read_to_string(f.path()).unwrap_or_default();
                     out.extend(parse_list(&text).0.into_iter().map(|mut p| {
                         p.source = Some(source.clone());
@@ -210,7 +281,9 @@ fn merge_fragments(list: &mut Vec<Raw>, fragments: &[Raw]) {
     let same = |a: &Option<String>, b: &Option<String>| matches!((a, b), (Some(a), Some(b)) if a.eq_ignore_ascii_case(b));
     for f in fragments {
         let target = f.updates.clone().or_else(|| f.guid.clone());
-        let found = list.iter_mut().find(|p| same(&p.guid, &target) || (target.is_none() && p.name == f.name && p.source == f.source));
+        let found = list.iter_mut().find(|p| {
+            same(&p.guid, &target) || (target.is_none() && p.name == f.name && p.source == f.source)
+        });
         match found {
             Some(p) => {
                 p.icon = p.icon.take().or_else(|| f.icon.clone());
@@ -233,13 +306,22 @@ struct Installed {
 
 impl Installed {
     fn look() -> Self {
-        Self { vs: visual_studios(), wsl: wsl_distributions(), pwsh: pwsh_installed() }
+        Self {
+            vs: visual_studios(),
+            wsl: wsl_distributions(),
+            pwsh: pwsh_installed(),
+        }
     }
 
     fn shows(&self, p: &Raw) -> bool {
         match p.source.as_deref() {
-            Some("Windows.Terminal.VisualStudio") => self.vs.as_ref().is_none_or(|vs| vs.iter().any(|v| names_version(&p.name, v))),
-            Some("Windows.Terminal.Wsl" | "Microsoft.WSL") => self.wsl.iter().any(|d| d.eq_ignore_ascii_case(&p.name)),
+            Some("Windows.Terminal.VisualStudio") => self
+                .vs
+                .as_ref()
+                .is_none_or(|vs| vs.iter().any(|v| names_version(&p.name, v))),
+            Some("Windows.Terminal.Wsl" | "Microsoft.WSL") => {
+                self.wsl.iter().any(|d| d.eq_ignore_ascii_case(&p.name))
+            }
             Some("Windows.Terminal.PowershellCore") => self.pwsh,
             _ => true,
         }
@@ -249,19 +331,28 @@ impl Installed {
 /// Whether a Visual Studio profile's name ("Developer PowerShell for VS 2022") is for the product line `version`.
 fn names_version(name: &str, version: &str) -> bool {
     let needle = format!("VS {version}");
-    name.match_indices(&needle).any(|(i, _)| !name[i + needle.len()..].starts_with(|c: char| c.is_ascii_digit()))
+    name.match_indices(&needle)
+        .any(|(i, _)| !name[i + needle.len()..].starts_with(|c: char| c.is_ascii_digit()))
 }
 
 /// The product line versions of the Visual Studios that are installed, from the installer's own records
 /// (`%ProgramData%\Microsoft\VisualStudio\Packages\_Instances\<id>\state.json`, which `vswhere` reads).
 fn visual_studios() -> Option<Vec<String>> {
-    let dir = PathBuf::from(std::env::var_os("ProgramData")?).join(r"Microsoft\VisualStudio\Packages\_Instances");
+    let dir = PathBuf::from(std::env::var_os("ProgramData")?)
+        .join(r"Microsoft\VisualStudio\Packages\_Instances");
     let entries = std::fs::read_dir(dir).ok()?;
     let mut out = Vec::new();
     for e in entries.flatten() {
-        let Ok(text) = std::fs::read_to_string(e.path().join("state.json")) else { continue };
-        let Ok(v) = serde_json::from_str::<Value>(&text) else { continue };
-        if let Some(line) = v.pointer("/catalogInfo/productLineVersion").and_then(Value::as_str) {
+        let Ok(text) = std::fs::read_to_string(e.path().join("state.json")) else {
+            continue;
+        };
+        let Ok(v) = serde_json::from_str::<Value>(&text) else {
+            continue;
+        };
+        if let Some(line) = v
+            .pointer("/catalogInfo/productLineVersion")
+            .and_then(Value::as_str)
+        {
             out.push(line.to_string());
         }
     }
@@ -269,32 +360,57 @@ fn visual_studios() -> Option<Vec<String>> {
 }
 
 fn wsl_distributions() -> Vec<String> {
-    let Ok(lxss) = windows_registry::CURRENT_USER.open(r"Software\Microsoft\Windows\CurrentVersion\Lxss") else { return Vec::new() };
-    let Ok(keys) = lxss.keys() else { return Vec::new() };
-    keys.filter_map(|k| lxss.open(&k).ok()?.get_string("DistributionName").ok()).collect()
+    let Ok(lxss) =
+        windows_registry::CURRENT_USER.open(r"Software\Microsoft\Windows\CurrentVersion\Lxss")
+    else {
+        return Vec::new();
+    };
+    let Ok(keys) = lxss.keys() else {
+        return Vec::new();
+    };
+    keys.filter_map(|k| lxss.open(&k).ok()?.get_string("DistributionName").ok())
+        .collect()
 }
 
 /// PowerShell 7 where Windows Terminal looks for it: Program Files, the Store's alias, a .NET tool.
 fn pwsh_installed() -> bool {
     let env = |k: &str| std::env::var_os(k).map(PathBuf::from);
-    let in_versions = |root: PathBuf| std::fs::read_dir(root.join("PowerShell")).is_ok_and(|d| d.flatten().any(|v| v.path().join("pwsh.exe").is_file()));
-    if ["ProgramFiles", "ProgramFiles(x86)", "ProgramW6432"].into_iter().filter_map(env).any(in_versions) {
+    let in_versions = |root: PathBuf| {
+        std::fs::read_dir(root.join("PowerShell"))
+            .is_ok_and(|d| d.flatten().any(|v| v.path().join("pwsh.exe").is_file()))
+    };
+    if ["ProgramFiles", "ProgramFiles(x86)", "ProgramW6432"]
+        .into_iter()
+        .filter_map(env)
+        .any(in_versions)
+    {
         return true;
     }
     let alias = env("LOCALAPPDATA").map(|l| l.join(r"Microsoft\WindowsApps\pwsh.exe"));
     let tool = env("USERPROFILE").map(|u| u.join(r".dotnet\tools\pwsh.exe"));
-    [alias, tool].into_iter().flatten().any(|p| std::fs::symlink_metadata(p).is_ok())
+    [alias, tool]
+        .into_iter()
+        .flatten()
+        .any(|p| std::fs::symlink_metadata(p).is_ok())
 }
 
 /// The icon Windows Terminal's own code gives a profile it generated (they name none in the settings).
 fn generated_icon(p: &Raw) -> Option<&'static str> {
     Some(match p.source.as_deref()? {
-        "Windows.Terminal.PowershellCore" if p.name.contains("Preview") => "ms-appx:///ProfileIcons/pwsh-preview.png",
+        "Windows.Terminal.PowershellCore" if p.name.contains("Preview") => {
+            "ms-appx:///ProfileIcons/pwsh-preview.png"
+        }
         "Windows.Terminal.PowershellCore" => "ms-appx:///ProfileIcons/pwsh.png",
-        "Windows.Terminal.Azure" => "ms-appx:///ProfileIcons/{b453ae62-4e3d-5e58-b989-0a998ec441b8}.png",
-        "Windows.Terminal.VisualStudio" if p.name.contains("PowerShell") => "ms-appx:///ProfileIcons/vs-powershell.png",
+        "Windows.Terminal.Azure" => {
+            "ms-appx:///ProfileIcons/{b453ae62-4e3d-5e58-b989-0a998ec441b8}.png"
+        }
+        "Windows.Terminal.VisualStudio" if p.name.contains("PowerShell") => {
+            "ms-appx:///ProfileIcons/vs-powershell.png"
+        }
         "Windows.Terminal.VisualStudio" => "ms-appx:///ProfileIcons/vs-cmd.png",
-        "Windows.Terminal.Wsl" | "Microsoft.WSL" => "ms-appx:///ProfileIcons/{9acb9455-ca41-5af7-950f-6bca1bc9722f}.png",
+        "Windows.Terminal.Wsl" | "Microsoft.WSL" => {
+            "ms-appx:///ProfileIcons/{9acb9455-ca41-5af7-950f-6bca1bc9722f}.png"
+        }
         _ => return None,
     })
 }
@@ -313,7 +429,10 @@ fn icon_location(icon: &str, package: Option<&Path>) -> Option<(PathBuf, i32)> {
         let family = package?.file_name()?.to_string_lossy().into_owned();
         // (the folder's name is the full name: family = name + "_" + publisher id, its last part)
         let (name, publisher) = (family.split('_').next()?, family.rsplit('_').next()?);
-        let local = PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join("Packages").join(format!("{name}_{publisher}")).join("LocalState");
+        let local = PathBuf::from(std::env::var_os("LOCALAPPDATA")?)
+            .join("Packages")
+            .join(format!("{name}_{publisher}"))
+            .join("LocalState");
         return Some((local.join(rel.replace('/', "\\")), 0));
     }
     // a path: a drive, a share, or a variable; anything else (an emoji, a glyph) is not a file
@@ -323,7 +442,9 @@ fn icon_location(icon: &str, package: Option<&Path>) -> Option<(PathBuf, i32)> {
         return None;
     }
     let (path, index) = match expanded.rsplit_once(',') {
-        Some((p, i)) if i.trim().parse::<i32>().is_ok() => (p.to_string(), i.trim().parse().unwrap_or(0)),
+        Some((p, i)) if i.trim().parse::<i32>().is_ok() => {
+            (p.to_string(), i.trim().parse().unwrap_or(0))
+        }
         _ => (expanded, 0),
     };
     Some((PathBuf::from(path.replace('/', "\\")), index))
@@ -332,32 +453,59 @@ fn icon_location(icon: &str, package: Option<&Path>) -> Option<(PathBuf, i32)> {
 /// The picture of a profile's `icon` at `px` px.
 fn icon_picture(icon: &str, package: Option<&Path>, px: u32) -> Option<Bgra> {
     let (path, index) = icon_location(icon, package)?;
-    let ext = path.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
+    let ext = path
+        .extension()
+        .map(|e| e.to_string_lossy().to_ascii_lowercase())
+        .unwrap_or_default();
     match ext.as_str() {
-        "ico" | "exe" | "dll" => crate::dock::icons::extract_resource(&path, index, px).map(|b| crate::dock::resample::square(&b, px)),
-        _ => scaled_files(&path, px).into_iter().find_map(|p| picture_file(&p, px)),
+        "ico" | "exe" | "dll" => crate::dock::icons::extract_resource(&path, index, px)
+            .map(|b| crate::dock::resample::square(&b, px)),
+        _ => scaled_files(&path, px)
+            .into_iter()
+            .find_map(|p| picture_file(&p, px)),
     }
 }
 
 /// The files an app package's picture `x.png` may be stored as, best first for `px` px (the plain name is drawn at 16 px, `scale-200`
 /// is 32): the smallest scale that has enough pixels, then the bigger ones, then the smaller ones, the file as named last.
 fn scaled_files(path: &Path, px: u32) -> Vec<PathBuf> {
-    let (Some(stem), Some(ext)) = (path.file_stem(), path.extension()) else { return vec![path.to_path_buf()] };
+    let (Some(stem), Some(ext)) = (path.file_stem(), path.extension()) else {
+        return vec![path.to_path_buf()];
+    };
     let (stem, ext) = (stem.to_string_lossy(), ext.to_string_lossy());
     let mut scales = [100u32, 125, 150, 200, 400].to_vec();
     let need = px * 100 / 16;
     scales.sort_by_key(|&s| (s < need, if s < need { u32::MAX - s } else { s }));
-    let mut out: Vec<PathBuf> = scales.into_iter().map(|s| path.with_file_name(format!("{stem}.scale-{s}.{ext}"))).collect();
+    let mut out: Vec<PathBuf> = scales
+        .into_iter()
+        .map(|s| path.with_file_name(format!("{stem}.scale-{s}.{ext}")))
+        .collect();
     out.push(path.to_path_buf());
     out
 }
 
 fn picture_file(path: &Path, px: u32) -> Option<Bgra> {
-    let img = image::ImageReader::open(path).ok()?.with_guessed_format().ok()?.decode().ok()?.to_rgba8();
+    let img = image::ImageReader::open(path)
+        .ok()?
+        .with_guessed_format()
+        .ok()?
+        .decode()
+        .ok()?
+        .to_rgba8();
     let (width, height) = img.dimensions();
     let mut data = img.into_raw();
-    data.as_chunks_mut::<4>().0.iter_mut().for_each(|p| p.swap(0, 2));
-    Some(crate::dock::resample::square(&Bgra { width, height, data }, px))
+    data.as_chunks_mut::<4>()
+        .0
+        .iter_mut()
+        .for_each(|p| p.swap(0, 2));
+    Some(crate::dock::resample::square(
+        &Bgra {
+            width,
+            height,
+            data,
+        },
+        px,
+    ))
 }
 
 /// The icon of the program a profile's command line starts (when it names it by a path that is there).
@@ -368,7 +516,10 @@ fn program_icon(commandline: &str, px: u32) -> Option<Bgra> {
         None => line.split_whitespace().next()?.to_string(),
     };
     let path = PathBuf::from(program.replace('/', "\\"));
-    (path.is_absolute() && path.is_file()).then(|| crate::dock::icons::extract_resource(&path, 0, px).map(|b| crate::dock::resample::square(&b, px)))?
+    (path.is_absolute() && path.is_file()).then(|| {
+        crate::dock::icons::extract_resource(&path, 0, px)
+            .map(|b| crate::dock::resample::square(&b, px))
+    })?
 }
 
 #[cfg(test)]
@@ -389,26 +540,60 @@ mod tests {
         let new = r#"{"disabledProfileSources": ["Windows.Terminal.Azure"], "profiles": {"defaults": {}, "list": [{"name": "Windows PowerShell", "guid": "{61c54bbd-c2c6-5271-96e7-009a87ff44bf}", "hidden": false}, {"name": "Old", "hidden": true}]}}"#;
         let (list, disabled) = parse_list(new);
         assert_eq!(list.len(), 2);
-        assert_eq!(list[0].guid.as_deref(), Some("{61c54bbd-c2c6-5271-96e7-009a87ff44bf}"));
+        assert_eq!(
+            list[0].guid.as_deref(),
+            Some("{61c54bbd-c2c6-5271-96e7-009a87ff44bf}")
+        );
         assert!(list[1].hidden);
         assert_eq!(disabled, ["Windows.Terminal.Azure"]);
         let twice = r#"{"profiles": [{"name": "Ubuntu", "hidden": true}, {"name": "Ubuntu"}, {"name": "cmd"}]}"#;
-        assert_eq!(repeated_names(&parse_list(twice).0), ["Ubuntu".to_string()].into(), "a hidden one takes the name too");
+        assert_eq!(
+            repeated_names(&parse_list(twice).0),
+            ["Ubuntu".to_string()].into(),
+            "a hidden one takes the name too"
+        );
         let old = r#"{"profiles": [{"name": "cmd", "icon": "ms-appx:///ProfileIcons/x.png"}]}"#;
-        assert_eq!(parse_list(old).0[0].icon.as_deref(), Some("ms-appx:///ProfileIcons/x.png"));
+        assert_eq!(
+            parse_list(old).0[0].icon.as_deref(),
+            Some("ms-appx:///ProfileIcons/x.png")
+        );
         assert!(parse_list("not json").0.is_empty());
     }
 
     #[test]
     fn a_fragment_fills_its_stub_and_adds_what_is_missing() {
-        let mut list = vec![Raw { name: "Git Bash".into(), guid: Some("{2ece5bfe-50ed-5f3a-ab87-5cd4baafed2b}".into()), source: Some("Git".into()), ..Default::default() }];
+        let mut list = vec![Raw {
+            name: "Git Bash".into(),
+            guid: Some("{2ece5bfe-50ed-5f3a-ab87-5cd4baafed2b}".into()),
+            source: Some("Git".into()),
+            ..Default::default()
+        }];
         let fragments = [
-            Raw { name: "Git Bash".into(), guid: Some("{2ECE5BFE-50ed-5f3a-ab87-5cd4baafed2b}".into()), icon: Some("C:/Git/git.ico".into()), commandline: Some("bash.exe".into()), source: Some("Git".into()), ..Default::default() },
-            Raw { name: "Tool".into(), source: Some("Tool".into()), ..Default::default() },
-            Raw { updates: Some("{nothing}".into()), icon: Some("x.ico".into()), ..Default::default() },
+            Raw {
+                name: "Git Bash".into(),
+                guid: Some("{2ECE5BFE-50ed-5f3a-ab87-5cd4baafed2b}".into()),
+                icon: Some("C:/Git/git.ico".into()),
+                commandline: Some("bash.exe".into()),
+                source: Some("Git".into()),
+                ..Default::default()
+            },
+            Raw {
+                name: "Tool".into(),
+                source: Some("Tool".into()),
+                ..Default::default()
+            },
+            Raw {
+                updates: Some("{nothing}".into()),
+                icon: Some("x.ico".into()),
+                ..Default::default()
+            },
         ];
         merge_fragments(&mut list, &fragments);
-        assert_eq!(list.len(), 2, "the update of a profile that is not there adds nothing");
+        assert_eq!(
+            list.len(),
+            2,
+            "the update of a profile that is not there adds nothing"
+        );
         assert_eq!(list[0].icon.as_deref(), Some("C:/Git/git.ico"));
         assert_eq!(list[0].commandline.as_deref(), Some("bash.exe"));
         assert_eq!(list[1].name, "Tool");
@@ -417,39 +602,99 @@ mod tests {
     #[test]
     fn visual_studio_profiles_are_matched_to_their_version() {
         assert!(names_version("Developer PowerShell for VS 18", "18"));
-        assert!(names_version("Developer Command Prompt for VS 2022", "2022"));
+        assert!(names_version(
+            "Developer Command Prompt for VS 2022",
+            "2022"
+        ));
         assert!(!names_version("Developer Command Prompt for VS 2022", "18"));
         assert!(!names_version("Developer Command Prompt for VS 180", "18"));
-        assert!(names_version("Developer PowerShell for VS 18 (Preview)", "18"));
-        let installed = Installed { vs: Some(vec!["18".into()]), wsl: vec!["Ubuntu".into()], pwsh: false };
-        let vs = |name: &str| Raw { name: name.into(), source: Some("Windows.Terminal.VisualStudio".into()), ..Default::default() };
+        assert!(names_version(
+            "Developer PowerShell for VS 18 (Preview)",
+            "18"
+        ));
+        let installed = Installed {
+            vs: Some(vec!["18".into()]),
+            wsl: vec!["Ubuntu".into()],
+            pwsh: false,
+        };
+        let vs = |name: &str| Raw {
+            name: name.into(),
+            source: Some("Windows.Terminal.VisualStudio".into()),
+            ..Default::default()
+        };
         assert!(installed.shows(&vs("Developer PowerShell for VS 18")));
-        assert!(!installed.shows(&vs("Developer PowerShell for VS 2022")), "an orphan of a removed Visual Studio");
-        assert!(installed.shows(&Raw { name: "ubuntu".into(), source: Some("Windows.Terminal.Wsl".into()), ..Default::default() }));
-        assert!(!installed.shows(&Raw { name: "PowerShell".into(), source: Some("Windows.Terminal.PowershellCore".into()), ..Default::default() }));
-        assert!(installed.shows(&Raw { name: "Git Bash".into(), source: Some("Git".into()), ..Default::default() }));
-        let unknown = Installed { vs: None, wsl: Vec::new(), pwsh: true };
-        assert!(unknown.shows(&vs("Developer PowerShell for VS 2022")), "kept when the installed ones cannot be read");
+        assert!(
+            !installed.shows(&vs("Developer PowerShell for VS 2022")),
+            "an orphan of a removed Visual Studio"
+        );
+        assert!(installed.shows(&Raw {
+            name: "ubuntu".into(),
+            source: Some("Windows.Terminal.Wsl".into()),
+            ..Default::default()
+        }));
+        assert!(!installed.shows(&Raw {
+            name: "PowerShell".into(),
+            source: Some("Windows.Terminal.PowershellCore".into()),
+            ..Default::default()
+        }));
+        assert!(installed.shows(&Raw {
+            name: "Git Bash".into(),
+            source: Some("Git".into()),
+            ..Default::default()
+        }));
+        let unknown = Installed {
+            vs: None,
+            wsl: Vec::new(),
+            pwsh: true,
+        };
+        assert!(
+            unknown.shows(&vs("Developer PowerShell for VS 2022")),
+            "kept when the installed ones cannot be read"
+        );
     }
 
     #[test]
     fn icons_are_found_in_the_package_or_on_disk() {
-        let pkg = Path::new(r"C:\Program Files\WindowsApps\Microsoft.WindowsTerminal_1.25.3131.0_x64__8wekyb3d8bbwe");
-        assert_eq!(icon_location("ms-appx:///ProfileIcons/pwsh.png", Some(pkg)), Some((pkg.join(r"ProfileIcons\pwsh.png"), 0)));
+        let pkg = Path::new(
+            r"C:\Program Files\WindowsApps\Microsoft.WindowsTerminal_1.25.3131.0_x64__8wekyb3d8bbwe",
+        );
+        assert_eq!(
+            icon_location("ms-appx:///ProfileIcons/pwsh.png", Some(pkg)),
+            Some((pkg.join(r"ProfileIcons\pwsh.png"), 0))
+        );
         assert_eq!(icon_location("ms-appx:///x.png", None), None);
-        assert_eq!(icon_location("C:/Program Files/Git/git.ico", None), Some((PathBuf::from(r"C:\Program Files\Git\git.ico"), 0)));
-        assert_eq!(icon_location(r"C:\Windows\System32\shell32.dll,3", None), Some((PathBuf::from(r"C:\Windows\System32\shell32.dll"), 3)));
+        assert_eq!(
+            icon_location("C:/Program Files/Git/git.ico", None),
+            Some((PathBuf::from(r"C:\Program Files\Git\git.ico"), 0))
+        );
+        assert_eq!(
+            icon_location(r"C:\Windows\System32\shell32.dll,3", None),
+            Some((PathBuf::from(r"C:\Windows\System32\shell32.dll"), 3))
+        );
         assert_eq!(icon_location("🐧", None), None);
         assert_eq!(icon_location("\u{E756}", None), None);
         assert_eq!(icon_location("none", None), None);
-        let local = icon_location("ms-appdata:///Local/me.png", Some(pkg)).unwrap().0;
-        assert!(local.ends_with(r"Packages\Microsoft.WindowsTerminal_8wekyb3d8bbwe\LocalState\me.png"), "{local:?}");
+        let local = icon_location("ms-appdata:///Local/me.png", Some(pkg))
+            .unwrap()
+            .0;
+        assert!(
+            local.ends_with(r"Packages\Microsoft.WindowsTerminal_8wekyb3d8bbwe\LocalState\me.png"),
+            "{local:?}"
+        );
     }
 
     #[test]
     fn the_scaled_file_with_enough_pixels_comes_first() {
-        let names = |px| scaled_files(Path::new(r"C:\p\x.png"), px).iter().map(|p| p.file_name().unwrap().to_string_lossy().into_owned()).collect::<Vec<_>>();
-        assert_eq!(names(32)[..3], ["x.scale-200.png", "x.scale-400.png", "x.scale-150.png"]);
+        let names = |px| {
+            scaled_files(Path::new(r"C:\p\x.png"), px)
+                .iter()
+                .map(|p| p.file_name().unwrap().to_string_lossy().into_owned())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            names(32)[..3],
+            ["x.scale-200.png", "x.scale-400.png", "x.scale-150.png"]
+        );
         assert_eq!(names(16)[0], "x.scale-100.png");
         assert_eq!(names(24)[0], "x.scale-150.png");
         assert_eq!(names(32).last().unwrap(), "x.png");
@@ -457,10 +702,32 @@ mod tests {
 
     #[test]
     fn generated_profiles_get_windows_terminals_own_icons() {
-        let raw = |name: &str, source: &str| Raw { name: name.into(), source: Some(source.into()), ..Default::default() };
-        assert_eq!(generated_icon(&raw("Developer PowerShell for VS 18", "Windows.Terminal.VisualStudio")), Some("ms-appx:///ProfileIcons/vs-powershell.png"));
-        assert_eq!(generated_icon(&raw("Developer Command Prompt for VS 18", "Windows.Terminal.VisualStudio")), Some("ms-appx:///ProfileIcons/vs-cmd.png"));
-        assert_eq!(generated_icon(&raw("PowerShell 7 Preview", "Windows.Terminal.PowershellCore")), Some("ms-appx:///ProfileIcons/pwsh-preview.png"));
+        let raw = |name: &str, source: &str| Raw {
+            name: name.into(),
+            source: Some(source.into()),
+            ..Default::default()
+        };
+        assert_eq!(
+            generated_icon(&raw(
+                "Developer PowerShell for VS 18",
+                "Windows.Terminal.VisualStudio"
+            )),
+            Some("ms-appx:///ProfileIcons/vs-powershell.png")
+        );
+        assert_eq!(
+            generated_icon(&raw(
+                "Developer Command Prompt for VS 18",
+                "Windows.Terminal.VisualStudio"
+            )),
+            Some("ms-appx:///ProfileIcons/vs-cmd.png")
+        );
+        assert_eq!(
+            generated_icon(&raw(
+                "PowerShell 7 Preview",
+                "Windows.Terminal.PowershellCore"
+            )),
+            Some("ms-appx:///ProfileIcons/pwsh-preview.png")
+        );
         assert_eq!(generated_icon(&raw("Git Bash", "Git")), None);
     }
 }

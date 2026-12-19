@@ -27,7 +27,15 @@ pub enum FileKind {
 }
 
 impl FileKind {
-    pub const ALL: [FileKind; 7] = [FileKind::Image, FileKind::Video, FileKind::Audio, FileKind::Document, FileKind::Archive, FileKind::Program, FileKind::Other];
+    pub const ALL: [FileKind; 7] = [
+        FileKind::Image,
+        FileKind::Video,
+        FileKind::Audio,
+        FileKind::Document,
+        FileKind::Archive,
+        FileKind::Program,
+        FileKind::Other,
+    ];
 
     pub fn index(self) -> usize {
         self as usize
@@ -85,14 +93,28 @@ pub enum TimeField {
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Condition {
     /// On the whole file name, case-insensitive (Turkish i / ı / İ / I are one letter here).
-    Name { op: NameOp, text: String },
+    Name {
+        op: NameOp,
+        text: String,
+    },
     /// Extensions without the dot ("jpg", "png").
-    Extension { list: Vec<String> },
-    Kind { kinds: Vec<FileKind> },
+    Extension {
+        list: Vec<String>,
+    },
+    Kind {
+        kinds: Vec<FileKind>,
+    },
     /// Bytes.
-    Size { cmp: Cmp, bytes: u64 },
+    Size {
+        cmp: Cmp,
+        bytes: u64,
+    },
     /// The time field is more / less than `days` days ago.
-    Age { field: TimeField, cmp: Cmp, days: u32 },
+    Age {
+        field: TimeField,
+        cmp: Cmp,
+        days: u32,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -161,10 +183,28 @@ pub struct FileFact {
 }
 
 impl FileFact {
-    pub fn new(path: impl Into<PathBuf>, size: u64, modified_ms: i64, created_ms: i64, kind: FileKind) -> Self {
+    pub fn new(
+        path: impl Into<PathBuf>,
+        size: u64,
+        modified_ms: i64,
+        created_ms: i64,
+        kind: FileKind,
+    ) -> Self {
         let path = path.into();
-        let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        Self { path, name, size, modified_ms, created_ms, kind, hidden: false, link_target: None }
+        let name = path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        Self {
+            path,
+            name,
+            size,
+            modified_ms,
+            created_ms,
+            kind,
+            hidden: false,
+            link_target: None,
+        }
     }
 }
 
@@ -192,7 +232,10 @@ pub fn clean_ext(raw: &str) -> String {
 
 /// An extension list typed in one box: "jpg, png; .gif" -> ["jpg", "png", "gif"].
 pub fn parse_ext_list(text: &str) -> Vec<String> {
-    text.split(|c: char| c == ',' || c == ';' || c.is_whitespace()).map(clean_ext).filter(|e| !e.is_empty()).collect()
+    text.split(|c: char| c == ',' || c == ';' || c.is_whitespace())
+        .map(clean_ext)
+        .filter(|e| !e.is_empty())
+        .collect()
 }
 
 impl Condition {
@@ -270,19 +313,36 @@ impl RuleProblem {
         match self {
             RuleProblem::NoName => T!("Kurala bir ad verin"),
             RuleProblem::FolderNotAbsolute => T!("İzlenecek klasörü seçin"),
-            RuleProblem::EmptyCondition(_) => T!("Boş bir koşul var: değerini yazın ya da koşulu kaldırın"),
+            RuleProblem::EmptyCondition(_) => {
+                T!("Boş bir koşul var: değerini yazın ya da koşulu kaldırın")
+            }
             RuleProblem::NoDestination => T!("Hedefi belirtin"),
             RuleProblem::UnknownVariable(_) => T!("Bilinmeyen değişken"),
-            RuleProblem::BadTemplate => T!("Hedef şablonu geçersiz: yasak karakter ya da \"..\" var"),
-            RuleProblem::RenameNeedsName => T!("Yeni ad şablonu bir dosya adı olmalı: klasör ayracı içeremez"),
-            RuleProblem::RecycleNeedsCondition => T!("Geri Dönüşüm Kutusu'na göndermek için en az bir koşul ekleyin"),
+            RuleProblem::BadTemplate => {
+                T!("Hedef şablonu geçersiz: yasak karakter ya da \"..\" var")
+            }
+            RuleProblem::RenameNeedsName => {
+                T!("Yeni ad şablonu bir dosya adı olmalı: klasör ayracı içeremez")
+            }
+            RuleProblem::RecycleNeedsCondition => {
+                T!("Geri Dönüşüm Kutusu'na göndermek için en az bir koşul ekleyin")
+            }
         }
     }
 }
 
 /// Characters a file name cannot hold become `_` (values that go into a template).
 pub fn clean_value(s: &str) -> String {
-    s.chars().map(|c| if matches!(c, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*') || (c as u32) < 32 { '_' } else { c }).collect()
+    s.chars()
+        .map(|c| {
+            if matches!(c, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*') || (c as u32) < 32
+            {
+                '_'
+            } else {
+                c
+            }
+        })
+        .collect()
 }
 
 /// Windows drops trailing dots and spaces from a name; so do we, before checking it.
@@ -346,7 +406,15 @@ impl Rule {
     /// from another drive, moved in) keeps its old dates, so the rule would take files the user
     /// has only just put there. Such a rule runs by hand only.
     pub fn needs_manual_run(&self) -> bool {
-        self.conditions.iter().any(|c| matches!(c, Condition::Age { cmp: Cmp::Greater, .. }))
+        self.conditions.iter().any(|c| {
+            matches!(
+                c,
+                Condition::Age {
+                    cmp: Cmp::Greater,
+                    ..
+                }
+            )
+        })
     }
 
     pub fn validate(&self) -> Result<(), RuleProblem> {
@@ -364,7 +432,10 @@ impl Rule {
                 if folder.as_os_str().is_empty() {
                     return Err(RuleProblem::NoDestination);
                 }
-                if folder.components().any(|c| matches!(c, Component::ParentDir)) {
+                if folder
+                    .components()
+                    .any(|c| matches!(c, Component::ParentDir))
+                {
                     return Err(RuleProblem::BadTemplate);
                 }
             }
@@ -395,19 +466,38 @@ mod tests {
     use super::*;
 
     fn fact(name: &str) -> FileFact {
-        FileFact::new(PathBuf::from(r"C:\Downloads").join(name), 1000, 0, 0, FileKind::Other)
+        FileFact::new(
+            PathBuf::from(r"C:\Downloads").join(name),
+            1000,
+            0,
+            0,
+            FileKind::Other,
+        )
     }
     fn name(op: NameOp, text: &str) -> Condition {
-        Condition::Name { op, text: text.into() }
+        Condition::Name {
+            op,
+            text: text.into(),
+        }
     }
 
     #[test]
     fn age_rules_that_look_back_do_not_run_by_themselves() {
-        let age = |cmp| Condition::Age { field: TimeField::Modified, cmp, days: 30 };
-        let mut r = Rule { conditions: vec![age(Cmp::Greater)], ..Rule::default() };
+        let age = |cmp| Condition::Age {
+            field: TimeField::Modified,
+            cmp,
+            days: 30,
+        };
+        let mut r = Rule {
+            conditions: vec![age(Cmp::Greater)],
+            ..Rule::default()
+        };
         assert!(r.needs_manual_run());
         r.conditions = vec![age(Cmp::Less)];
-        assert!(!r.needs_manual_run(), "files that are new are what a watcher sees");
+        assert!(
+            !r.needs_manual_run(),
+            "files that are new are what a watcher sees"
+        );
         r.conditions = vec![name(NameOp::Contains, "x"), age(Cmp::Greater)];
         assert!(r.needs_manual_run());
         r.conditions = vec![];
@@ -422,7 +512,10 @@ mod tests {
         assert_eq!(ext_of("a.tar.gz"), "gz");
         assert_eq!(stem_of("a.tar.gz"), "a.tar");
         assert_eq!(stem_of(".gitignore"), ".gitignore");
-        assert_eq!(parse_ext_list("JPG, .png;*.gif  webp"), ["jpg", "png", "gif", "webp"]);
+        assert_eq!(
+            parse_ext_list("JPG, .png;*.gif  webp"),
+            ["jpg", "png", "gif", "webp"]
+        );
     }
 
     #[test]
@@ -445,13 +538,20 @@ mod tests {
     fn empty_conditions_never_match() {
         assert!(!name(NameOp::Contains, "  ").matches(&fact("a"), 0));
         assert!(!Condition::Extension { list: vec![] }.matches(&fact("a.txt"), 0));
-        assert!(!Condition::Extension { list: vec!["".into(), " . ".into()] }.matches(&fact("a.txt"), 0));
+        assert!(
+            !Condition::Extension {
+                list: vec!["".into(), " . ".into()]
+            }
+            .matches(&fact("a.txt"), 0)
+        );
         assert!(!Condition::Kind { kinds: vec![] }.matches(&fact("a"), 0));
     }
 
     #[test]
     fn extension_condition() {
-        let c = Condition::Extension { list: vec!["jpg".into(), ".PNG".into()] };
+        let c = Condition::Extension {
+            list: vec!["jpg".into(), ".PNG".into()],
+        };
         assert!(c.matches(&fact("a.JPG"), 0));
         assert!(c.matches(&fact("a.png"), 0));
         assert!(!c.matches(&fact("a.gif"), 0));
@@ -467,27 +567,106 @@ mod tests {
         f.modified_ms = 1_000_000_000_000;
         f.created_ms = 1_000_000_000_000 + 20 * DAY_MS;
         let now = 1_000_000_000_000 + 40 * DAY_MS;
-        assert!(Condition::Size { cmp: Cmp::Greater, bytes: 4_000_000 }.matches(&f, now));
-        assert!(!Condition::Size { cmp: Cmp::Greater, bytes: 5_000_000 }.matches(&f, now));
-        assert!(Condition::Size { cmp: Cmp::Less, bytes: 5_000_001 }.matches(&f, now));
+        assert!(
+            Condition::Size {
+                cmp: Cmp::Greater,
+                bytes: 4_000_000
+            }
+            .matches(&f, now)
+        );
+        assert!(
+            !Condition::Size {
+                cmp: Cmp::Greater,
+                bytes: 5_000_000
+            }
+            .matches(&f, now)
+        );
+        assert!(
+            Condition::Size {
+                cmp: Cmp::Less,
+                bytes: 5_000_001
+            }
+            .matches(&f, now)
+        );
         // modified 40 days ago, created 20
-        assert!(Condition::Age { field: TimeField::Modified, cmp: Cmp::Greater, days: 30 }.matches(&f, now));
-        assert!(!Condition::Age { field: TimeField::Modified, cmp: Cmp::Less, days: 30 }.matches(&f, now));
-        assert!(Condition::Age { field: TimeField::Created, cmp: Cmp::Less, days: 30 }.matches(&f, now));
-        assert!(!Condition::Age { field: TimeField::Created, cmp: Cmp::Greater, days: 30 }.matches(&f, now));
+        assert!(
+            Condition::Age {
+                field: TimeField::Modified,
+                cmp: Cmp::Greater,
+                days: 30
+            }
+            .matches(&f, now)
+        );
+        assert!(
+            !Condition::Age {
+                field: TimeField::Modified,
+                cmp: Cmp::Less,
+                days: 30
+            }
+            .matches(&f, now)
+        );
+        assert!(
+            Condition::Age {
+                field: TimeField::Created,
+                cmp: Cmp::Less,
+                days: 30
+            }
+            .matches(&f, now)
+        );
+        assert!(
+            !Condition::Age {
+                field: TimeField::Created,
+                cmp: Cmp::Greater,
+                days: 30
+            }
+            .matches(&f, now)
+        );
         // exactly on the limit is neither more nor less
-        assert!(!Condition::Age { field: TimeField::Modified, cmp: Cmp::Greater, days: 40 }.matches(&f, now));
-        assert!(!Condition::Age { field: TimeField::Modified, cmp: Cmp::Less, days: 40 }.matches(&f, now));
+        assert!(
+            !Condition::Age {
+                field: TimeField::Modified,
+                cmp: Cmp::Greater,
+                days: 40
+            }
+            .matches(&f, now)
+        );
+        assert!(
+            !Condition::Age {
+                field: TimeField::Modified,
+                cmp: Cmp::Less,
+                days: 40
+            }
+            .matches(&f, now)
+        );
         // unknown time: no answer is a "no"
         f.modified_ms = 0;
-        assert!(!Condition::Age { field: TimeField::Modified, cmp: Cmp::Greater, days: 1 }.matches(&f, now));
-        assert!(!Condition::Age { field: TimeField::Modified, cmp: Cmp::Less, days: 1 }.matches(&f, now));
+        assert!(
+            !Condition::Age {
+                field: TimeField::Modified,
+                cmp: Cmp::Greater,
+                days: 1
+            }
+            .matches(&f, now)
+        );
+        assert!(
+            !Condition::Age {
+                field: TimeField::Modified,
+                cmp: Cmp::Less,
+                days: 1
+            }
+            .matches(&f, now)
+        );
     }
 
     #[test]
     fn all_and_any() {
         let mut r = Rule {
-            conditions: vec![name(NameOp::Contains, "rapor"), Condition::Extension { list: vec!["pdf".into()] }],
+            conditions: vec![
+                name(NameOp::Contains, "rapor"),
+                Condition::Extension {
+                    list: vec!["pdf".into()],
+                },
+            ],
             ..Rule::default()
         };
         assert!(r.matches(&fact("rapor.pdf"), 0));
@@ -501,20 +680,43 @@ mod tests {
     }
 
     #[test]
-
-    #[cfg_attr(not(windows), ignore = "Windows paths and APIs; a Unix test comes when the Mac port uses this")]
+    #[cfg_attr(
+        not(windows),
+        ignore = "Windows paths and APIs; a Unix test comes when the Mac port uses this"
+    )]
     fn templates_are_checked() {
         assert!(check_template(r"C:\Users\ali\Pictures\{year}\{month}", true).is_ok());
         assert!(check_template(r"Sıralı\{kind}", true).is_ok());
-        assert_eq!(check_template(r"C:\x\{yıl}", true), Err(RuleProblem::UnknownVariable("yıl".into())));
-        assert_eq!(check_template(r"C:\x\..\y", true), Err(RuleProblem::BadTemplate));
-        assert_eq!(check_template(r"C:\x\a|b", true), Err(RuleProblem::BadTemplate));
+        assert_eq!(
+            check_template(r"C:\x\{yıl}", true),
+            Err(RuleProblem::UnknownVariable("yıl".into()))
+        );
+        assert_eq!(
+            check_template(r"C:\x\..\y", true),
+            Err(RuleProblem::BadTemplate)
+        );
+        assert_eq!(
+            check_template(r"C:\x\a|b", true),
+            Err(RuleProblem::BadTemplate)
+        );
         // a brace that never closes
-        assert_eq!(check_template(r"C:\x\{year", true), Err(RuleProblem::BadTemplate));
-        assert_eq!(check_template(r"C:\x\con", true), Err(RuleProblem::BadTemplate));
+        assert_eq!(
+            check_template(r"C:\x\{year", true),
+            Err(RuleProblem::BadTemplate)
+        );
+        assert_eq!(
+            check_template(r"C:\x\con", true),
+            Err(RuleProblem::BadTemplate)
+        );
         assert_eq!(check_template("{year}-{name}.{ext}", false), Ok(()));
-        assert_eq!(check_template(r"a\{name}", false), Err(RuleProblem::RenameNeedsName));
-        assert_eq!(check_template("a/{name}", false), Err(RuleProblem::RenameNeedsName));
+        assert_eq!(
+            check_template(r"a\{name}", false),
+            Err(RuleProblem::RenameNeedsName)
+        );
+        assert_eq!(
+            check_template("a/{name}", false),
+            Err(RuleProblem::RenameNeedsName)
+        );
         assert_eq!(check_template("", false), Err(RuleProblem::BadTemplate));
         assert_eq!(check_template("   ", false), Err(RuleProblem::BadTemplate));
         assert_eq!(check_template("nul", false), Err(RuleProblem::BadTemplate));
@@ -523,14 +725,20 @@ mod tests {
     }
 
     #[test]
-
-    #[cfg_attr(not(windows), ignore = "Windows paths and APIs; a Unix test comes when the Mac port uses this")]
+    #[cfg_attr(
+        not(windows),
+        ignore = "Windows paths and APIs; a Unix test comes when the Mac port uses this"
+    )]
     fn rules_are_validated() {
         let ok = Rule {
             name: "Resimler".into(),
             folder: PathBuf::from(r"C:\Users\ali\Downloads"),
-            conditions: vec![Condition::Extension { list: vec!["jpg".into()] }],
-            action: Action::MoveTo { folder: PathBuf::from(r"C:\Users\ali\Pictures") },
+            conditions: vec![Condition::Extension {
+                list: vec!["jpg".into()],
+            }],
+            action: Action::MoveTo {
+                folder: PathBuf::from(r"C:\Users\ali\Pictures"),
+            },
             ..Rule::default()
         };
         assert_eq!(ok.validate(), Ok(()));
@@ -548,10 +756,17 @@ mod tests {
         r.conditions.clear();
         assert_eq!(r.validate(), Err(RuleProblem::RecycleNeedsCondition));
         let mut r = ok.clone();
-        r.action = Action::MoveTo { folder: PathBuf::new() };
+        r.action = Action::MoveTo {
+            folder: PathBuf::new(),
+        };
         assert_eq!(r.validate(), Err(RuleProblem::NoDestination));
         let mut r = ok;
-        r.action = Action::Rename { template: "{foo}".into() };
-        assert_eq!(r.validate(), Err(RuleProblem::UnknownVariable("foo".into())));
+        r.action = Action::Rename {
+            template: "{foo}".into(),
+        };
+        assert_eq!(
+            r.validate(),
+            Err(RuleProblem::UnknownVariable("foo".into()))
+        );
     }
 }

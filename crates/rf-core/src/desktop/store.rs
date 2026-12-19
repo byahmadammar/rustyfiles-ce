@@ -103,7 +103,11 @@ pub struct SortPref {
 
 impl SortPref {
     pub fn dir(self) -> SortDir {
-        if self.descending { SortDir::Desc } else { SortDir::Asc }
+        if self.descending {
+            SortDir::Desc
+        } else {
+            SortDir::Asc
+        }
     }
 }
 
@@ -122,11 +126,18 @@ pub enum LoadOutcome {
     NoFile,
     Loaded,
     /// The file could not be parsed. It was renamed to `aside` (when the rename worked) and a fresh store is in use.
-    Recovered { aside: Option<PathBuf>, reason: String },
+    Recovered {
+        aside: Option<PathBuf>,
+        reason: String,
+    },
     /// A newer version wrote the file; it is untouched and the store is blocked.
-    Newer { found: u32 },
+    Newer {
+        found: u32,
+    },
     /// The file could not be read; it is untouched and the store is blocked.
-    Unreadable { reason: String },
+    Unreadable {
+        reason: String,
+    },
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -269,11 +280,18 @@ impl Store {
     pub fn load(path: &Path) -> (Store, LoadOutcome) {
         let text = match crate::read_config(path) {
             Ok(t) => t,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return (Store::default(), LoadOutcome::NoFile),
-            Err(e) if e.kind() == std::io::ErrorKind::InvalidData => return Self::corrupt(path, format!("not text: {e}")),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                return (Store::default(), LoadOutcome::NoFile);
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::InvalidData => {
+                return Self::corrupt(path, format!("not text: {e}"));
+            }
             Err(e) => {
                 let reason = e.to_string();
-                let s = Store { blocked: Some(Blocked::Unreadable(reason.clone())), ..Store::default() };
+                let s = Store {
+                    blocked: Some(Blocked::Unreadable(reason.clone())),
+                    ..Store::default()
+                };
                 return (s, LoadOutcome::Unreadable { reason });
             }
         };
@@ -286,7 +304,10 @@ impl Store {
         };
         if version > STORE_VERSION as u64 {
             let found = version.min(u32::MAX as u64) as u32;
-            let s = Store { blocked: Some(Blocked::NewerVersion(found)), ..Store::default() };
+            let s = Store {
+                blocked: Some(Blocked::NewerVersion(found)),
+                ..Store::default()
+            };
             return (s, LoadOutcome::Newer { found });
         }
         if version == 0 {
@@ -306,7 +327,11 @@ impl Store {
     fn sanitise(&mut self) {
         self.clock = self.clock.min(CLOCK_LIMIT);
         let clock = self.clock;
-        for l in self.layouts.values_mut().flat_map(|by_key| by_key.values_mut()) {
+        for l in self
+            .layouts
+            .values_mut()
+            .flat_map(|by_key| by_key.values_mut())
+        {
             for s in l.items.values_mut().chain(l.provisional.values_mut()) {
                 s.at = s.at.min(clock);
             }
@@ -354,10 +379,17 @@ impl Store {
 }
 
 fn aside_names(path: &Path) -> Vec<PathBuf> {
-    let (Some(dir), Some(name)) = (path.parent(), path.file_name().and_then(|n| n.to_str())) else { return Vec::new() };
+    let (Some(dir), Some(name)) = (path.parent(), path.file_name().and_then(|n| n.to_str())) else {
+        return Vec::new();
+    };
     let prefix = format!("{name}.bozuk-");
     std::fs::read_dir(dir)
-        .map(|rd| rd.flatten().filter(|e| e.file_name().to_string_lossy().starts_with(&prefix)).map(|e| e.path()).collect())
+        .map(|rd| {
+            rd.flatten()
+                .filter(|e| e.file_name().to_string_lossy().starts_with(&prefix))
+                .map(|e| e.path())
+                .collect()
+        })
         .unwrap_or_default()
 }
 
@@ -366,19 +398,68 @@ mod tests {
     use super::*;
 
     fn temp(tag: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("rf-layout-{tag}-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0)));
+        let d = std::env::temp_dir().join(format!(
+            "rf-layout-{tag}-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
         std::fs::create_dir_all(&d).unwrap();
         d
     }
 
     fn sample() -> Store {
-        let mut s = Store { icon_size: 96, auto_arrange: true, align_to_grid: false, show_icons: false, clock: 7, imported_from_explorer: true, ..Store::default() };
-        s.sort = SortPref { key: SortName::Modified, descending: true };
+        let mut s = Store {
+            icon_size: 96,
+            auto_arrange: true,
+            align_to_grid: false,
+            show_icons: false,
+            clock: 7,
+            imported_from_explorer: true,
+            ..Store::default()
+        };
+        s.sort = SortPref {
+            key: SortName::Modified,
+            descending: true,
+        };
         let mut l = MonitorLayout::default();
-        l.items.insert("u:notes.txt".into(), Slot { col: 3, row: 4, dx: 5, dy: 6, at: 7 });
-        l.items.insert("::{20D04FE0-3AEA-1069-A2D8-08002B30309D}".into(), Slot { col: 0, row: 0, dx: 0, dy: 0, at: 1 });
-        l.removed.insert("p:old.lnk".into(), Removed { col: 1, row: 1, dx: 0, dy: 0, at: 2, gone_ms: 1_700_000_000_000 });
-        s.layouts.entry(r"\\?\DISPLAY#X#1&2".into()).or_default().insert("2560x1440@125".into(), l);
+        l.items.insert(
+            "u:notes.txt".into(),
+            Slot {
+                col: 3,
+                row: 4,
+                dx: 5,
+                dy: 6,
+                at: 7,
+            },
+        );
+        l.items.insert(
+            "::{20D04FE0-3AEA-1069-A2D8-08002B30309D}".into(),
+            Slot {
+                col: 0,
+                row: 0,
+                dx: 0,
+                dy: 0,
+                at: 1,
+            },
+        );
+        l.removed.insert(
+            "p:old.lnk".into(),
+            Removed {
+                col: 1,
+                row: 1,
+                dx: 0,
+                dy: 0,
+                at: 2,
+                gone_ms: 1_700_000_000_000,
+            },
+        );
+        s.layouts
+            .entry(r"\\?\DISPLAY#X#1&2".into())
+            .or_default()
+            .insert("2560x1440@125".into(), l);
         s
     }
 
@@ -390,12 +471,21 @@ mod tests {
         s.save(&path).unwrap();
         assert!(!s.is_dirty());
         let text = std::fs::read_to_string(&path).unwrap();
-        assert!(text.contains("\"version\": 1") && text.contains("\"key\": \"modified\"") && text.contains("2560x1440@125"), "{text}");
+        assert!(
+            text.contains("\"version\": 1")
+                && text.contains("\"key\": \"modified\"")
+                && text.contains("2560x1440@125"),
+            "{text}"
+        );
         let (back, outcome) = Store::load(&path);
         assert_eq!(outcome, LoadOutcome::Loaded);
         assert_eq!(back, s);
         // no temporary file is left next to it
-        let left: Vec<_> = std::fs::read_dir(&dir).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+        let left: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect();
         assert_eq!(left, ["desktop-layout.json"]);
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -422,24 +512,57 @@ mod tests {
         std::fs::write(&path, r#"{ "version": 1, "future_field": [1,2,3], "layouts": { "m": { "1x1@100": { "items": { "u:a": { "col": 1, "row": 2 } }, "extra": 1 } } } }"#).unwrap();
         let (s, outcome) = Store::load(&path);
         assert_eq!(outcome, LoadOutcome::Loaded);
-        assert_eq!((s.icon_size, s.align_to_grid, s.show_icons, s.auto_arrange), (48, true, true, false));
-        assert_eq!(s.layouts["m"]["1x1@100"].items["u:a"], Slot { col: 1, row: 2, dx: 0, dy: 0, at: 0 });
+        assert_eq!(
+            (s.icon_size, s.align_to_grid, s.show_icons, s.auto_arrange),
+            (48, true, true, false)
+        );
+        assert_eq!(
+            s.layouts["m"]["1x1@100"].items["u:a"],
+            Slot {
+                col: 1,
+                row: 2,
+                dx: 0,
+                dy: 0,
+                at: 0
+            }
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn a_broken_file_is_renamed_aside_never_replaced_by_an_empty_layout() {
-        for (tag, junk) in [("garbage", "this is not json {{{"), ("noversion", r#"{"layouts":{}}"#), ("wrongshape", r#"{"version":1,"layouts":[1,2]}"#), ("array", "[1,2,3]"), ("zero", r#"{"version":0}"#)] {
+        for (tag, junk) in [
+            ("garbage", "this is not json {{{"),
+            ("noversion", r#"{"layouts":{}}"#),
+            ("wrongshape", r#"{"version":1,"layouts":[1,2]}"#),
+            ("array", "[1,2,3]"),
+            ("zero", r#"{"version":0}"#),
+        ] {
             let dir = temp(tag);
             let path = dir.join("desktop-layout.json");
             std::fs::write(&path, junk).unwrap();
             let (mut s, outcome) = Store::load(&path);
-            let LoadOutcome::Recovered { aside, reason } = outcome else { panic!("{tag}: {outcome:?}") };
+            let LoadOutcome::Recovered { aside, reason } = outcome else {
+                panic!("{tag}: {outcome:?}")
+            };
             assert!(!reason.is_empty());
             let aside = aside.unwrap_or_else(|| panic!("{tag}: no aside path"));
-            assert_eq!(std::fs::read_to_string(&aside).unwrap(), junk, "{tag}: the user's bytes are kept");
-            assert!(aside.file_name().unwrap().to_string_lossy().starts_with("desktop-layout.json.bozuk-"));
-            assert!(!path.exists(), "{tag}: the broken file no longer sits where the next save would overwrite it");
+            assert_eq!(
+                std::fs::read_to_string(&aside).unwrap(),
+                junk,
+                "{tag}: the user's bytes are kept"
+            );
+            assert!(
+                aside
+                    .file_name()
+                    .unwrap()
+                    .to_string_lossy()
+                    .starts_with("desktop-layout.json.bozuk-")
+            );
+            assert!(
+                !path.exists(),
+                "{tag}: the broken file no longer sits where the next save would overwrite it"
+            );
             assert_eq!(s, Store::default());
             // the fresh store can be saved, and the aside copy is still there afterwards
             s.set_show_icons(false);
@@ -461,10 +584,21 @@ mod tests {
         assert_eq!(s.blocked(), Some(&Blocked::NewerVersion(2)));
         // using the empty store in memory is fine, but it can not be written over the newer file
         s.set_auto_arrange(true);
-        assert!(matches!(s.save(&path), Err(SaveError::Blocked(Blocked::NewerVersion(2)))));
+        assert!(matches!(
+            s.save(&path),
+            Err(SaveError::Blocked(Blocked::NewerVersion(2)))
+        ));
         assert!(matches!(s.save_if_dirty(&path), Err(SaveError::Blocked(_))));
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), newer, "byte for byte as the newer version left it");
-        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1, "nothing renamed aside either");
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            newer,
+            "byte for byte as the newer version left it"
+        );
+        assert_eq!(
+            std::fs::read_dir(&dir).unwrap().count(),
+            1,
+            "nothing renamed aside either"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -475,7 +609,10 @@ mod tests {
         let path = dir.join("desktop-layout.json");
         std::fs::create_dir_all(&path).unwrap();
         let (mut s, outcome) = Store::load(&path);
-        assert!(matches!(outcome, LoadOutcome::Unreadable { .. }), "{outcome:?}");
+        assert!(
+            matches!(outcome, LoadOutcome::Unreadable { .. }),
+            "{outcome:?}"
+        );
         assert!(matches!(s.blocked(), Some(Blocked::Unreadable(_))));
         assert!(matches!(s.save(&path), Err(SaveError::Blocked(_))));
         assert!(path.is_dir());
@@ -490,11 +627,21 @@ mod tests {
         s.set_show_icons(true);
         s.set_sort(SortPref::default());
         assert!(!s.is_dirty());
-        s.set_sort(SortPref { key: SortName::Size, descending: false });
+        s.set_sort(SortPref {
+            key: SortName::Size,
+            descending: false,
+        });
         assert!(s.is_dirty());
         assert_eq!(s.sort.key.key(), SortKey::Size);
         assert_eq!(s.sort.dir(), SortDir::Asc);
-        assert_eq!(Store { icon_size: 96, ..Store::default() }.icon_size_step(), IconSize::Large);
+        assert_eq!(
+            Store {
+                icon_size: 96,
+                ..Store::default()
+            }
+            .icon_size_step(),
+            IconSize::Large
+        );
     }
 
     #[test]
@@ -505,9 +652,16 @@ mod tests {
         let (mut s, outcome) = Store::load(&path);
         assert_eq!(outcome, LoadOutcome::Loaded);
         assert_eq!(s.clock, CLOCK_LIMIT);
-        assert_eq!(s.layouts["m"]["1x1@100"].items["u:a"].at, CLOCK_LIMIT, "no slot is newer than the counter");
+        assert_eq!(
+            s.layouts["m"]["1x1@100"].items["u:a"].at, CLOCK_LIMIT,
+            "no slot is newer than the counter"
+        );
         assert_eq!(s.layouts["m"]["1x1@100"].removed["u:b"].at, CLOCK_LIMIT);
-        assert_eq!(s.tick(), CLOCK_LIMIT + 1, "and the next placement is newer than all of them");
+        assert_eq!(
+            s.tick(),
+            CLOCK_LIMIT + 1,
+            "and the next placement is newer than all of them"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -515,15 +669,46 @@ mod tests {
     fn provisional_places_round_trip_and_are_left_out_when_empty() {
         let dir = temp("prov");
         let path = dir.join("desktop-layout.json");
-        let mut s = Store { clock: 1, ..Store::default() };
+        let mut s = Store {
+            clock: 1,
+            ..Store::default()
+        };
         let mut l = MonitorLayout::default();
-        l.items.insert("u:a".into(), Slot { col: 1, row: 2, dx: 0, dy: 0, at: 1 });
-        s.layouts.entry("m".into()).or_default().insert("100x100@100".into(), l.clone());
+        l.items.insert(
+            "u:a".into(),
+            Slot {
+                col: 1,
+                row: 2,
+                dx: 0,
+                dy: 0,
+                at: 1,
+            },
+        );
+        s.layouts
+            .entry("m".into())
+            .or_default()
+            .insert("100x100@100".into(), l.clone());
         s.set_show_icons(false);
         s.save(&path).unwrap();
-        assert!(!std::fs::read_to_string(&path).unwrap().contains("provisional"));
-        l.provisional.insert("u:b".into(), Slot { col: 0, row: 0, dx: 0, dy: 0, at: 0 });
-        s.layouts.get_mut("m").unwrap().insert("100x100@100".into(), l);
+        assert!(
+            !std::fs::read_to_string(&path)
+                .unwrap()
+                .contains("provisional")
+        );
+        l.provisional.insert(
+            "u:b".into(),
+            Slot {
+                col: 0,
+                row: 0,
+                dx: 0,
+                dy: 0,
+                at: 0,
+            },
+        );
+        s.layouts
+            .get_mut("m")
+            .unwrap()
+            .insert("100x100@100".into(), l);
         s.set_show_icons(true);
         s.save(&path).unwrap();
         let (back, outcome) = Store::load(&path);

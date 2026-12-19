@@ -5,7 +5,10 @@
 //! name appears in either.
 
 use windows::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_SUCCESS};
-use windows::Win32::System::Registry::{HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_QUERY_VALUE, REG_DWORD, REG_EXPAND_SZ, REG_SZ, REG_VALUE_TYPE, RegCloseKey, RegOpenKeyExW, RegQueryValueExW};
+use windows::Win32::System::Registry::{
+    HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_QUERY_VALUE, REG_DWORD, REG_EXPAND_SZ, REG_SZ,
+    REG_VALUE_TYPE, RegCloseKey, RegOpenKeyExW, RegQueryValueExW,
+};
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_SHIFT};
 use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_CLEANBOOT};
 use windows::core::PCWSTR;
@@ -19,12 +22,24 @@ fn wide(s: &str) -> Vec<u16> {
 }
 
 /// Reads one value with the query right only. `Ok(None)`: the key or the value is not there.
-fn read_value(root: HKEY, sub: &str, name: &str) -> Result<Option<(REG_VALUE_TYPE, Vec<u8>)>, String> {
+fn read_value(
+    root: HKEY,
+    sub: &str,
+    name: &str,
+) -> Result<Option<(REG_VALUE_TYPE, Vec<u8>)>, String> {
     let sub_w = wide(sub);
     let name_w = wide(name);
     let mut key = HKEY::default();
     // SAFETY: both strings are NUL-terminated and outlive the calls; `key` is a valid out-pointer.
-    let opened = unsafe { RegOpenKeyExW(root, PCWSTR(sub_w.as_ptr()), None, KEY_QUERY_VALUE, &mut key) };
+    let opened = unsafe {
+        RegOpenKeyExW(
+            root,
+            PCWSTR(sub_w.as_ptr()),
+            None,
+            KEY_QUERY_VALUE,
+            &mut key,
+        )
+    };
     if opened == ERROR_FILE_NOT_FOUND {
         return Ok(None);
     }
@@ -34,7 +49,16 @@ fn read_value(root: HKEY, sub: &str, name: &str) -> Result<Option<(REG_VALUE_TYP
     let mut ty = REG_VALUE_TYPE::default();
     let mut size = 0u32;
     // SAFETY: first call only asks for type and size.
-    let probe = unsafe { RegQueryValueExW(key, PCWSTR(name_w.as_ptr()), None, Some(&mut ty), None, Some(&mut size)) };
+    let probe = unsafe {
+        RegQueryValueExW(
+            key,
+            PCWSTR(name_w.as_ptr()),
+            None,
+            Some(&mut ty),
+            None,
+            Some(&mut size),
+        )
+    };
     let result = if probe == ERROR_FILE_NOT_FOUND {
         Ok(None)
     } else if probe != ERROR_SUCCESS {
@@ -45,7 +69,16 @@ fn read_value(root: HKEY, sub: &str, name: &str) -> Result<Option<(REG_VALUE_TYP
         let mut buf = vec![0u8; size as usize];
         let mut got = size;
         // SAFETY: `buf` holds `got` bytes.
-        let r = unsafe { RegQueryValueExW(key, PCWSTR(name_w.as_ptr()), None, Some(&mut ty), Some(buf.as_mut_ptr()), Some(&mut got)) };
+        let r = unsafe {
+            RegQueryValueExW(
+                key,
+                PCWSTR(name_w.as_ptr()),
+                None,
+                Some(&mut ty),
+                Some(buf.as_mut_ptr()),
+                Some(&mut got),
+            )
+        };
         if r != ERROR_SUCCESS {
             Err(format!("reading the value failed ({})", r.0))
         } else {
@@ -84,14 +117,20 @@ pub fn read_shell_value() -> Result<Option<String>, String> {
 
 /// `WindowsLogon/OverrideShellProgram` from the policy store.
 pub fn read_override_policy() -> Result<Option<u32>, String> {
-    Ok(read_value(HKEY_LOCAL_MACHINE, POLICY, "OverrideShellProgram")?.and_then(|(t, b)| as_dword(t, &b)))
+    Ok(
+        read_value(HKEY_LOCAL_MACHINE, POLICY, "OverrideShellProgram")?
+            .and_then(|(t, b)| as_dword(t, &b)),
+    )
 }
 
 /// "26300.9974": the build number and the update revision.
 pub fn build() -> Option<String> {
     let (t, b) = read_value(HKEY_LOCAL_MACHINE, CURRENT_VERSION, "CurrentBuildNumber").ok()??;
     let number = as_string(t, &b)?;
-    let ubr = read_value(HKEY_LOCAL_MACHINE, CURRENT_VERSION, "UBR").ok().flatten().and_then(|(t, b)| as_dword(t, &b));
+    let ubr = read_value(HKEY_LOCAL_MACHINE, CURRENT_VERSION, "UBR")
+        .ok()
+        .flatten()
+        .and_then(|(t, b)| as_dword(t, &b));
     Some(match ubr {
         Some(u) => format!("{number}.{u}"),
         None => number,

@@ -16,8 +16,8 @@ use std::time::{Duration, Instant};
 use windows::Win32::Foundation::{CloseHandle, HANDLE, WAIT_ABANDONED, WAIT_OBJECT_0};
 use windows::Win32::Graphics::Dwm::DwmFlush;
 use windows::Win32::System::Threading::{
-    CreateEventW, CreateMutexW, GetCurrentProcessId, INFINITE, OpenEventW, ReleaseMutex, ResetEvent, SetEvent,
-    SYNCHRONIZATION_SYNCHRONIZE, WaitForMultipleObjects, WaitForSingleObject,
+    CreateEventW, CreateMutexW, GetCurrentProcessId, INFINITE, OpenEventW, ReleaseMutex,
+    ResetEvent, SYNCHRONIZATION_SYNCHRONIZE, SetEvent, WaitForMultipleObjects, WaitForSingleObject,
 };
 use windows::core::PCWSTR;
 
@@ -79,10 +79,20 @@ impl AffinityReveal {
         let reveal_name = wide_z(REVEAL_EVENT);
         let done_name = wide_z(REVEAL_DONE_EVENT);
         let ack_name = ack_event_name(unsafe { GetCurrentProcessId() });
-        Self::start_with_names(&reveal_name, &done_name, &ack_name, REVEAL_TIMEOUT, |start| {
-            let cmd = if start { super::Cmd::RevealStart } else { super::Cmd::RevealEnd };
-            super::send_if_running(cmd);
-        })
+        Self::start_with_names(
+            &reveal_name,
+            &done_name,
+            &ack_name,
+            REVEAL_TIMEOUT,
+            |start| {
+                let cmd = if start {
+                    super::Cmd::RevealStart
+                } else {
+                    super::Cmd::RevealEnd
+                };
+                super::send_if_running(cmd);
+            },
+        )
     }
 
     fn start_with_names(
@@ -92,7 +102,8 @@ impl AffinityReveal {
         timeout: Duration,
         on_event: impl Fn(bool) + Send + 'static,
     ) -> Option<Self> {
-        let reveal = match unsafe { CreateEventW(None, true, false, PCWSTR(reveal_name.as_ptr())) } {
+        let reveal = match unsafe { CreateEventW(None, true, false, PCWSTR(reveal_name.as_ptr())) }
+        {
             Ok(h) => RawHandle::from_handle(h),
             Err(e) => {
                 log::warn!("glass: cannot create reveal event: {e}");
@@ -155,12 +166,22 @@ impl AffinityReveal {
             })
             .ok()?;
 
-        Some(Self { reveal, done, ack, stop, watcher: Some(watcher) })
+        Some(Self {
+            reveal,
+            done,
+            ack,
+            stop,
+            watcher: Some(watcher),
+        })
     }
 
     pub(super) fn set_acknowledged(&self, on: bool) {
         unsafe {
-            let _ = if on { SetEvent(self.ack.as_handle()) } else { ResetEvent(self.ack.as_handle()) };
+            let _ = if on {
+                SetEvent(self.ack.as_handle())
+            } else {
+                ResetEvent(self.ack.as_handle())
+            };
         }
     }
 }
@@ -193,7 +214,11 @@ pub struct RevealGuard {
 
 impl RevealGuard {
     fn noop() -> Self {
-        Self { reveal: None, done: None, mutex: None }
+        Self {
+            reveal: None,
+            done: None,
+            mutex: None,
+        }
     }
 }
 
@@ -228,7 +253,9 @@ fn open_ack_handles(pids: impl IntoIterator<Item = u32>) -> Vec<RawHandle> {
             break;
         }
         let name = ack_event_name(pid);
-        if let Ok(h) = unsafe { OpenEventW(SYNCHRONIZATION_SYNCHRONIZE, false, PCWSTR(name.as_ptr())) } {
+        if let Ok(h) =
+            unsafe { OpenEventW(SYNCHRONIZATION_SYNCHRONIZE, false, PCWSTR(name.as_ptr())) }
+        {
             out.push(RawHandle::from_handle(h));
         }
     }
@@ -280,7 +307,9 @@ pub fn reveal_for_capture() -> RevealGuard {
     // Wait briefly only if an ack event is still clearing from a capture milliseconds earlier.
     let settle_start = Instant::now();
     while settle_start.elapsed() < Duration::from_millis(100) {
-        let still_set = ack_handles.iter().any(|h| unsafe { WaitForSingleObject(h.as_handle(), 0) == WAIT_OBJECT_0 });
+        let still_set = ack_handles
+            .iter()
+            .any(|h| unsafe { WaitForSingleObject(h.as_handle(), 0) == WAIT_OBJECT_0 });
         if !still_set {
             break;
         }
@@ -288,7 +317,8 @@ pub fn reveal_for_capture() -> RevealGuard {
     }
 
     let done_name = wide_z(REVEAL_DONE_EVENT);
-    let Ok(done_h) = (unsafe { CreateEventW(None, true, false, PCWSTR(done_name.as_ptr())) }) else {
+    let Ok(done_h) = (unsafe { CreateEventW(None, true, false, PCWSTR(done_name.as_ptr())) })
+    else {
         close_handles(ack_handles);
         unsafe {
             let _ = ReleaseMutex(mutex.as_handle());
@@ -299,7 +329,8 @@ pub fn reveal_for_capture() -> RevealGuard {
     let done = RawHandle::from_handle(done_h);
 
     let reveal_name = wide_z(REVEAL_EVENT);
-    let Ok(reveal_h) = (unsafe { CreateEventW(None, true, false, PCWSTR(reveal_name.as_ptr())) }) else {
+    let Ok(reveal_h) = (unsafe { CreateEventW(None, true, false, PCWSTR(reveal_name.as_ptr())) })
+    else {
         close_handles(ack_handles);
         done.close();
         unsafe {
@@ -334,7 +365,11 @@ pub fn reveal_for_capture() -> RevealGuard {
         let _ = DwmFlush();
     }
 
-    RevealGuard { reveal: Some(reveal), done: Some(done), mutex: Some(mutex) }
+    RevealGuard {
+        reveal: Some(reveal),
+        done: Some(done),
+        mutex: Some(mutex),
+    }
 }
 
 #[cfg(test)]
@@ -344,11 +379,20 @@ mod tests {
 
     fn unique_names(tag: &str) -> (Vec<u16>, Vec<u16>, Vec<u16>) {
         let pid = unsafe { GetCurrentProcessId() };
-        let suffix = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(1);
+        let suffix = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(1);
         (
-            wide_z(&format!("Local\\rustyfiles.glass.test.{tag}.reveal.{pid}.{suffix}")),
-            wide_z(&format!("Local\\rustyfiles.glass.test.{tag}.done.{pid}.{suffix}")),
-            wide_z(&format!("Local\\rustyfiles.glass.test.{tag}.ack.{pid}.{suffix}")),
+            wide_z(&format!(
+                "Local\\rustyfiles.glass.test.{tag}.reveal.{pid}.{suffix}"
+            )),
+            wide_z(&format!(
+                "Local\\rustyfiles.glass.test.{tag}.done.{pid}.{suffix}"
+            )),
+            wide_z(&format!(
+                "Local\\rustyfiles.glass.test.{tag}.ack.{pid}.{suffix}"
+            )),
         )
     }
 
@@ -356,17 +400,37 @@ mod tests {
     fn watcher_wakes_on_reveal_and_ends_immediately_on_done() {
         let (reveal_name, done_name, ack_name) = unique_names("ok");
         let (tx, rx) = mpsc::channel();
-        let state = AffinityReveal::start_with_names(&reveal_name, &done_name, &ack_name, Duration::from_secs(2), move |start| {
-            let _ = tx.send(start);
-        })
+        let state = AffinityReveal::start_with_names(
+            &reveal_name,
+            &done_name,
+            &ack_name,
+            Duration::from_secs(2),
+            move |start| {
+                let _ = tx.send(start);
+            },
+        )
         .expect("start affinity reveal");
 
         // Idle: nothing fires without a reveal event.
         assert!(rx.recv_timeout(Duration::from_millis(40)).is_err());
 
-        let req = RawHandle::from_handle(unsafe { CreateEventW(None, true, false, PCWSTR(reveal_name.as_ptr())) }.expect("reveal"));
-        let done = RawHandle::from_handle(unsafe { CreateEventW(None, true, false, PCWSTR(done_name.as_ptr())) }.expect("done"));
-        let ack = RawHandle::from_handle(unsafe { OpenEventW(SYNCHRONIZATION_SYNCHRONIZE, false, PCWSTR(ack_name.as_ptr())) }.expect("ack"));
+        let req = RawHandle::from_handle(
+            unsafe { CreateEventW(None, true, false, PCWSTR(reveal_name.as_ptr())) }
+                .expect("reveal"),
+        );
+        let done = RawHandle::from_handle(
+            unsafe { CreateEventW(None, true, false, PCWSTR(done_name.as_ptr())) }.expect("done"),
+        );
+        let ack = RawHandle::from_handle(
+            unsafe {
+                OpenEventW(
+                    SYNCHRONIZATION_SYNCHRONIZE,
+                    false,
+                    PCWSTR(ack_name.as_ptr()),
+                )
+            }
+            .expect("ack"),
+        );
 
         unsafe {
             let _ = ResetEvent(done.as_handle());
@@ -375,7 +439,10 @@ mod tests {
         assert_eq!(rx.recv_timeout(Duration::from_millis(200)), Ok(true));
 
         state.set_acknowledged(true);
-        assert_eq!(unsafe { WaitForSingleObject(ack.as_handle(), 100) }, WAIT_OBJECT_0);
+        assert_eq!(
+            unsafe { WaitForSingleObject(ack.as_handle(), 100) },
+            WAIT_OBJECT_0
+        );
 
         let t0 = Instant::now();
         unsafe {
@@ -383,10 +450,16 @@ mod tests {
             SetEvent(done.as_handle()).expect("signal done");
         }
         assert_eq!(rx.recv_timeout(Duration::from_millis(200)), Ok(false));
-        assert!(t0.elapsed() < Duration::from_millis(150), "end notification must wake immediately, not wait for timeout");
+        assert!(
+            t0.elapsed() < Duration::from_millis(150),
+            "end notification must wake immediately, not wait for timeout"
+        );
 
         state.set_acknowledged(false);
-        assert_ne!(unsafe { WaitForSingleObject(ack.as_handle(), 0) }, WAIT_OBJECT_0);
+        assert_ne!(
+            unsafe { WaitForSingleObject(ack.as_handle(), 0) },
+            WAIT_OBJECT_0
+        );
 
         ack.close();
         done.close();
@@ -397,18 +470,31 @@ mod tests {
     fn watcher_times_out_and_clears_stuck_request() {
         let (reveal_name, done_name, ack_name) = unique_names("timeout");
         let (tx, rx) = mpsc::channel();
-        let _state = AffinityReveal::start_with_names(&reveal_name, &done_name, &ack_name, Duration::from_millis(80), move |start| {
-            let _ = tx.send(start);
-        })
+        let _state = AffinityReveal::start_with_names(
+            &reveal_name,
+            &done_name,
+            &ack_name,
+            Duration::from_millis(80),
+            move |start| {
+                let _ = tx.send(start);
+            },
+        )
         .expect("start affinity reveal");
 
-        let req = RawHandle::from_handle(unsafe { CreateEventW(None, true, false, PCWSTR(reveal_name.as_ptr())) }.expect("reveal"));
+        let req = RawHandle::from_handle(
+            unsafe { CreateEventW(None, true, false, PCWSTR(reveal_name.as_ptr())) }
+                .expect("reveal"),
+        );
         unsafe {
             SetEvent(req.as_handle()).expect("signal reveal");
         }
         assert_eq!(rx.recv_timeout(Duration::from_millis(200)), Ok(true));
         assert_eq!(rx.recv_timeout(Duration::from_millis(300)), Ok(false));
-        assert_ne!(unsafe { WaitForSingleObject(req.as_handle(), 0) }, WAIT_OBJECT_0, "timed-out reveal event must be cleared");
+        assert_ne!(
+            unsafe { WaitForSingleObject(req.as_handle(), 0) },
+            WAIT_OBJECT_0,
+            "timed-out reveal event must be cleared"
+        );
         // No second spurious start after timeout cleared the request.
         assert!(rx.recv_timeout(Duration::from_millis(50)).is_err());
 

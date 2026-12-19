@@ -46,7 +46,9 @@ const CHUNK: usize = 1 << 16;
 /// Whether `head` (the first bytes of a file, at least 12) starts an MXF file: a partition pack
 /// key at 0, or (after a run-in) the header partition key within the first 64 KiB.
 pub fn is_mxf(head: &[u8]) -> bool {
-    const PACK: [u8; 11] = [0x06, 0x0e, 0x2b, 0x34, 0x02, 0x05, 0x01, 0x01, 0x0d, 0x01, 0x02];
+    const PACK: [u8; 11] = [
+        0x06, 0x0e, 0x2b, 0x34, 0x02, 0x05, 0x01, 0x01, 0x0d, 0x01, 0x02,
+    ];
     if head.len() < PACK.len() {
         return false;
     }
@@ -54,10 +56,17 @@ pub fn is_mxf(head: &[u8]) -> bool {
         return true;
     }
     // a run-in is never an ISO base media or EBML file
-    if head.len() >= 8 && matches!(&head[4..8], b"ftyp" | b"moov" | b"mdat" | b"free" | b"wide" | b"skip" | b"pnot") {
+    if head.len() >= 8
+        && matches!(
+            &head[4..8],
+            b"ftyp" | b"moov" | b"mdat" | b"free" | b"wide" | b"skip" | b"pnot"
+        )
+    {
         return false;
     }
-    head.windows(PACK.len()).take(RUN_IN_MAX + 1).any(|w| w == PACK)
+    head.windows(PACK.len())
+        .take(RUN_IN_MAX + 1)
+        .any(|w| w == PACK)
 }
 
 /// [`is_mxf`] on the start of `r`; the position goes back to 0.
@@ -104,7 +113,10 @@ pub struct Partition {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OperationalPattern {
     /// OP1a, OP1b, OP2a, … : (item complexity 1..3, package complexity 'a'..'c' as 1..3).
-    Generic { item: u8, package: u8 },
+    Generic {
+        item: u8,
+        package: u8,
+    },
     /// OP-Atom: one essence in the file.
     Atom,
     Other,
@@ -117,12 +129,19 @@ impl OperationalPattern {
         }
         match ul[12] {
             0x10 => Self::Atom,
-            item @ 1..=3 if (1..=3).contains(&ul[13]) => Self::Generic { item, package: ul[13] },
+            item @ 1..=3 if (1..=3).contains(&ul[13]) => Self::Generic {
+                item,
+                package: ul[13],
+            },
             _ => Self::Other,
         }
     }
     pub fn is_op1a(&self) -> bool {
-        *self == Self::Generic { item: 1, package: 1 }
+        *self
+            == Self::Generic {
+                item: 1,
+                package: 1,
+            }
     }
 }
 
@@ -241,7 +260,12 @@ struct Src<R> {
 impl<R: Read + Seek> Src<R> {
     fn new(mut r: R) -> Result<Self> {
         let len = r.seek(SeekFrom::End(0))?;
-        Ok(Self { r, len, buf: Vec::new(), start: 0 })
+        Ok(Self {
+            r,
+            len,
+            buf: Vec::new(),
+            start: 0,
+        })
     }
 
     /// Up to `n` bytes at `pos` (fewer at the end of the file).
@@ -283,7 +307,10 @@ fn ber(b: &[u8]) -> Option<(u64, usize)> {
     if n == 0 || n > 8 || b.len() < 1 + n {
         return None;
     }
-    Some((b[1..=n].iter().fold(0u64, |a, &x| (a << 8) | x as u64), 1 + n))
+    Some((
+        b[1..=n].iter().fold(0u64, |a, &x| (a << 8) | x as u64),
+        1 + n,
+    ))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -314,7 +341,10 @@ fn classify(k: &[u8]) -> KeyKind {
             _ => {}
         }
     }
-    if k[4..8] == [0x02, 0x53, 0x01, 0x01] && k[8..13] == [0x0d, 0x01, 0x02, 0x01, 0x01] && k[13] == 0x10 {
+    if k[4..8] == [0x02, 0x53, 0x01, 0x01]
+        && k[8..13] == [0x0d, 0x01, 0x02, 0x01, 0x01]
+        && k[13] == 0x10
+    {
         return KeyKind::Index;
     }
     if k[4] == 0x02 && k[5] == 0x53 && k[8..14] == [0x0d, 0x01, 0x01, 0x01, 0x01, 0x01] {
@@ -368,7 +398,10 @@ struct Set {
 
 impl Set {
     fn get(&self, tag: u16) -> Option<&[u8]> {
-        self.props.iter().find(|p| p.0 == tag).map(|p| p.1.as_slice())
+        self.props
+            .iter()
+            .find(|p| p.0 == tag)
+            .map(|p| p.1.as_slice())
     }
     fn u8(&self, tag: u16) -> Option<u8> {
         self.get(tag)?.first().copied()
@@ -397,12 +430,18 @@ impl Set {
     }
     /// A batch / array of 16-byte references.
     fn refs(&self, tag: u16) -> Vec<[u8; 16]> {
-        let Some(b) = self.get(tag) else { return Vec::new() };
-        let (Some(n), Some(sz)) = (u32be(b, 0), u32be(b, 4)) else { return Vec::new() };
+        let Some(b) = self.get(tag) else {
+            return Vec::new();
+        };
+        let (Some(n), Some(sz)) = (u32be(b, 0), u32be(b, 4)) else {
+            return Vec::new();
+        };
         if sz != 16 {
             return Vec::new();
         }
-        (0..n as usize).filter_map(|i| b.get(8 + i * 16..8 + i * 16 + 16)?.try_into().ok()).collect()
+        (0..n as usize)
+            .filter_map(|i| b.get(8 + i * 16..8 + i * 16 + 16)?.try_into().ok())
+            .collect()
     }
 }
 
@@ -431,11 +470,20 @@ struct Meta {
 }
 
 fn parse_primer(v: &[u8]) -> Vec<(u16, [u8; 16])> {
-    let (Some(n), Some(sz)) = (u32be(v, 0), u32be(v, 4)) else { return Vec::new() };
+    let (Some(n), Some(sz)) = (u32be(v, 0), u32be(v, 4)) else {
+        return Vec::new();
+    };
     if sz != 18 {
         return Vec::new();
     }
-    (0..n as usize).filter_map(|i| Some((u16be(v, 8 + i * 18)?, v.get(10 + i * 18..26 + i * 18)?.try_into().ok()?))).collect()
+    (0..n as usize)
+        .filter_map(|i| {
+            Some((
+                u16be(v, 8 + i * 18)?,
+                v.get(10 + i * 18..26 + i * 18)?.try_into().ok()?,
+            ))
+        })
+        .collect()
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -500,7 +548,11 @@ fn sound_desc(s: &Set) -> Option<SoundDesc> {
 fn resolve(m: &Meta) -> Option<Resolved> {
     let preface = m.sets.values().find(|s| s.kind == 0x2f)?;
     let storage = m.sets.get(&preface.uid(0x3b03)?)?;
-    let packages: Vec<&Set> = storage.refs(0x1901).iter().filter_map(|u| m.sets.get(u)).collect();
+    let packages: Vec<&Set> = storage
+        .refs(0x1901)
+        .iter()
+        .filter_map(|u| m.sets.get(u))
+        .collect();
     let mut containers = Vec::new();
     let mut linked: Vec<[u8; 32]> = Vec::new();
     for u in storage.refs(0x1902) {
@@ -516,14 +568,29 @@ fn resolve(m: &Meta) -> Option<Resolved> {
     // (the ones the essence container data names first)
     let mut cands: Vec<(&Set, Vec<&Set>)> = Vec::new();
     for p in packages.iter().filter(|p| p.kind == 0x37) {
-        let Some(d) = p.uid(0x4701).and_then(|u| m.sets.get(&u)) else { continue };
-        let descs: Vec<&Set> = if d.kind == 0x44 { d.refs(0x3f01).iter().filter_map(|u| m.sets.get(u)).collect() } else { vec![d] };
-        let descs: Vec<&Set> = descs.into_iter().filter(|d| d.get(0x3203).is_some() || d.get(0x3d07).is_some()).collect();
+        let Some(d) = p.uid(0x4701).and_then(|u| m.sets.get(&u)) else {
+            continue;
+        };
+        let descs: Vec<&Set> = if d.kind == 0x44 {
+            d.refs(0x3f01)
+                .iter()
+                .filter_map(|u| m.sets.get(u))
+                .collect()
+        } else {
+            vec![d]
+        };
+        let descs: Vec<&Set> = descs
+            .into_iter()
+            .filter(|d| d.get(0x3203).is_some() || d.get(0x3d07).is_some())
+            .collect();
         if !descs.is_empty() {
             cands.push((p, descs));
         }
     }
-    let pick = cands.iter().position(|(p, _)| p.umid(0x4401).is_some_and(|id| linked.contains(&id))).or(if cands.is_empty() { None } else { Some(0) });
+    let pick = cands
+        .iter()
+        .position(|(p, _)| p.umid(0x4401).is_some_and(|id| linked.contains(&id)))
+        .or(if cands.is_empty() { None } else { Some(0) });
     let (pkg, descs) = pick.map(|i| cands.swap_remove(i))?;
     let mut tracks = Vec::new();
     for tu in pkg.refs(0x4403) {
@@ -531,7 +598,9 @@ fn resolve(m: &Meta) -> Option<Resolved> {
         if t.kind != 0x3b {
             continue;
         }
-        let Some(seq) = t.uid(0x4803).and_then(|u| m.sets.get(&u)) else { continue };
+        let Some(seq) = t.uid(0x4803).and_then(|u| m.sets.get(&u)) else {
+            continue;
+        };
         let def = seq.ul(0x0201).map_or(Def::Other, |u| data_def(&u));
         if !matches!(def, Def::Picture | Def::Sound) {
             continue;
@@ -553,7 +622,11 @@ fn resolve(m: &Meta) -> Option<Resolved> {
             track_id,
             track_number: t.u32(0x4804).unwrap_or(0),
             kind: if want_pic { Kind::Video } else { Kind::Audio },
-            edit_rate: t.rational(0x4b01).filter(|r| r.0 > 0 && r.1 > 0).or_else(|| desc.rational(0x3001)).unwrap_or((25, 1)),
+            edit_rate: t
+                .rational(0x4b01)
+                .filter(|r| r.0 > 0 && r.1 > 0)
+                .or_else(|| desc.rational(0x3001))
+                .unwrap_or((25, 1)),
             origin: t.i64(0x4b02).unwrap_or(0),
             duration: seq.i64(0x0202).unwrap_or(0),
             essence_container: ec,
@@ -570,7 +643,14 @@ fn resolve(m: &Meta) -> Option<Resolved> {
     let mut related = Vec::new();
     if let Some(mp) = material {
         for tu in mp.refs(0x4403) {
-            let Some(seq) = m.sets.get(&tu).and_then(|t| t.uid(0x4803)).and_then(|u| m.sets.get(&u)) else { continue };
+            let Some(seq) = m
+                .sets
+                .get(&tu)
+                .and_then(|t| t.uid(0x4803))
+                .and_then(|u| m.sets.get(&u))
+            else {
+                continue;
+            };
             for cu in seq.refs(0x1001) {
                 if let Some(id) = m.sets.get(&cu).and_then(|c| c.umid(0x1101)) {
                     if id != [0; 32] && !related.contains(&id) {
@@ -580,7 +660,13 @@ fn resolve(m: &Meta) -> Option<Resolved> {
             }
         }
     }
-    Some(Resolved { tracks, file_package: pkg.umid(0x4401), material_package: material.and_then(|p| p.umid(0x4401)), related, containers })
+    Some(Resolved {
+        tracks,
+        file_package: pkg.umid(0x4401),
+        material_package: material.and_then(|p| p.umid(0x4401)),
+        related,
+        containers,
+    })
 }
 
 /// The codec from the picture essence coding label, then the essence container label.
@@ -670,7 +756,12 @@ fn parse_index(v: &[u8]) -> Option<IndexSeg> {
         }
         for i in 0..n.min(b.len().saturating_sub(8) / sz) {
             let e = &b[8 + i * sz..];
-            seg.entries.push(IdxEntry { temporal_offset: e[0] as i8, key_frame_offset: e[1] as i8, flags: e[2], stream_offset: u64be(e, 3)? });
+            seg.entries.push(IdxEntry {
+                temporal_offset: e[0] as i8,
+                key_frame_offset: e[1] as i8,
+                flags: e[2],
+                stream_offset: u64be(e, 3)?,
+            });
         }
     }
     Some(seg)
@@ -707,7 +798,11 @@ impl<'a> Stream<'a> {
             starts.push(t);
             t += e.len;
         }
-        Self { elems, starts, total: t }
+        Self {
+            elems,
+            starts,
+            total: t,
+        }
     }
     /// File position of stream byte `s` and how many bytes follow contiguously in the file.
     fn at(&self, s: u64) -> Option<(u64, u64)> {
@@ -725,9 +820,15 @@ fn gcd(a: u64, b: u64) -> u64 {
 /// Sniffs the picture type of one Annex B / MPEG-2 frame for key frames without an index.
 fn sniff_key(codec: PictureCodec, data: &[u8]) -> bool {
     match codec {
-        PictureCodec::Avc => annexb::nal_ranges(data).iter().any(|&(s, _)| matches!(annexb::h264_type(&data[s..]), 5)),
-        PictureCodec::Hevc => annexb::nal_ranges(data).iter().any(|&(s, _)| (16..=21).contains(&annexb::hevc_type(&data[s..]))),
-        PictureCodec::Mpeg2 => data.windows(4).any(|w| w == [0, 0, 1, 0xb3] || w == [0, 0, 1, 0xb8]),
+        PictureCodec::Avc => annexb::nal_ranges(data)
+            .iter()
+            .any(|&(s, _)| matches!(annexb::h264_type(&data[s..]), 5)),
+        PictureCodec::Hevc => annexb::nal_ranges(data)
+            .iter()
+            .any(|&(s, _)| (16..=21).contains(&annexb::hevc_type(&data[s..]))),
+        PictureCodec::Mpeg2 => data
+            .windows(4)
+            .any(|w| w == [0, 0, 1, 0xb3] || w == [0, 0, 1, 0xb8]),
         _ => true,
     }
 }
@@ -740,8 +841,12 @@ pub fn parse<R: Read + Seek>(r: &mut R) -> Result<Mxf> {
     let run_in = if head.len() >= 4 && head[..4] == KLV {
         0
     } else {
-        const PACK: [u8; 11] = [0x06, 0x0e, 0x2b, 0x34, 0x02, 0x05, 0x01, 0x01, 0x0d, 0x01, 0x02];
-        head.windows(PACK.len()).position(|w| w == PACK).ok_or(Error::Invalid("no MXF partition pack"))? as u64
+        const PACK: [u8; 11] = [
+            0x06, 0x0e, 0x2b, 0x34, 0x02, 0x05, 0x01, 0x01, 0x0d, 0x01, 0x02,
+        ];
+        head.windows(PACK.len())
+            .position(|w| w == PACK)
+            .ok_or(Error::Invalid("no MXF partition pack"))? as u64
     };
     drop(head);
 
@@ -777,7 +882,10 @@ pub fn parse<R: Read + Seek>(r: &mut R) -> Result<Mxf> {
                 if !matches!(key[12], 0x04 | 0x14) {
                     let k: [u8; 4] = key[12..16].try_into().unwrap();
                     let gi = *group_at.entry(k).or_insert_with(|| {
-                        groups.push(Group { key: k, elems: Vec::new() });
+                        groups.push(Group {
+                            key: k,
+                            elems: Vec::new(),
+                        });
                         groups.len() - 1
                     });
                     if groups[gi].elems.len() < SAMPLES_MAX {
@@ -805,7 +913,10 @@ pub fn parse<R: Read + Seek>(r: &mut R) -> Result<Mxf> {
                 let v = src.get(vstart, len as usize)?.to_vec();
                 match kind {
                     KeyKind::Primer => {
-                        if !gens.last().is_some_and(|g| g.sets.is_empty() && g.primer.is_empty()) {
+                        if !gens
+                            .last()
+                            .is_some_and(|g| g.sets.is_empty() && g.primer.is_empty())
+                        {
                             gens.push(Meta::default());
                         }
                         gens.last_mut().unwrap().primer = parse_primer(&v);
@@ -840,10 +951,17 @@ pub fn parse<R: Read + Seek>(r: &mut R) -> Result<Mxf> {
             break;
         }
     }
-    let Some(res) = resolved else { return Err(Error::Invalid("MXF: no track with an essence descriptor")) };
+    let Some(res) = resolved else {
+        return Err(Error::Invalid("MXF: no track with an essence descriptor"));
+    };
 
-    let pattern = partitions.first().map_or(OperationalPattern::Other, |p| OperationalPattern::from_label(&p.operational_pattern));
-    let essence_containers = partitions.first().map(|p| p.essence_containers.clone()).unwrap_or_default();
+    let pattern = partitions.first().map_or(OperationalPattern::Other, |p| {
+        OperationalPattern::from_label(&p.operational_pattern)
+    });
+    let essence_containers = partitions
+        .first()
+        .map(|p| p.essence_containers.clone())
+        .unwrap_or_default();
 
     // index segments of the essence container that has the most entries
     let mut by_sid: HashMap<u32, usize> = HashMap::new();
@@ -854,7 +972,11 @@ pub fn parse<R: Read + Seek>(r: &mut R) -> Result<Mxf> {
     let mut segs: Vec<&IndexSeg> = index.iter().filter(|s| Some(s.sid) == sid).collect();
     segs.sort_by_key(|s| s.start);
     let index_rate = segs.first().map(|s| s.rate).unwrap_or((0, 0));
-    let ebc = segs.iter().map(|s| s.edit_unit_byte_count).find(|&e| e > 0).unwrap_or(0);
+    let ebc = segs
+        .iter()
+        .map(|s| s.edit_unit_byte_count)
+        .find(|&e| e > 0)
+        .unwrap_or(0);
     let mut entries: Vec<Option<IdxEntry>> = Vec::new();
     for s in &segs {
         for (i, e) in s.entries.iter().enumerate() {
@@ -877,7 +999,11 @@ pub fn parse<R: Read + Seek>(r: &mut R) -> Result<Mxf> {
     let mut assigned: Vec<Option<usize>> = vec![None; tracks.len()];
     for (ti, t) in tracks.iter().enumerate() {
         if t.track_number != 0 {
-            if let Some(gi) = groups.iter().enumerate().position(|(gi, g)| !used[gi] && u32::from_be_bytes(g.key) == t.track_number) {
+            if let Some(gi) = groups
+                .iter()
+                .enumerate()
+                .position(|(gi, g)| !used[gi] && u32::from_be_bytes(g.key) == t.track_number)
+            {
                 used[gi] = true;
                 assigned[ti] = Some(gi);
             }
@@ -887,14 +1013,25 @@ pub fn parse<R: Read + Seek>(r: &mut R) -> Result<Mxf> {
         if assigned[ti].is_some() {
             continue;
         }
-        let items: &[u8] = if t.kind == Kind::Video { &[0x05, 0x15] } else { &[0x06, 0x16] };
-        if let Some(gi) = groups.iter().enumerate().position(|(gi, g)| !used[gi] && items.contains(&g.key[0])) {
+        let items: &[u8] = if t.kind == Kind::Video {
+            &[0x05, 0x15]
+        } else {
+            &[0x06, 0x16]
+        };
+        if let Some(gi) = groups
+            .iter()
+            .enumerate()
+            .position(|(gi, g)| !used[gi] && items.contains(&g.key[0]))
+        {
             used[gi] = true;
             assigned[ti] = Some(gi);
         }
     }
 
-    let video_rate = tracks.iter().find(|t| t.kind == Kind::Video).map(|t| t.edit_rate);
+    let video_rate = tracks
+        .iter()
+        .find(|t| t.kind == Kind::Video)
+        .map(|t| t.edit_rate);
     let mut out_tracks: Vec<Track> = Vec::new();
     let mut movie_timescale = 0u32;
     let mut movie_duration = 0u64;
@@ -902,17 +1039,30 @@ pub fn parse<R: Read + Seek>(r: &mut R) -> Result<Mxf> {
         let Some(gi) = assigned[ti] else { continue };
         let g = &groups[gi];
         let rate = (t.edit_rate.0.max(1) as u64, t.edit_rate.1.max(1) as u64);
-        let index_matches = have_entries > 0 && index_rate.0 as i64 * rate.1 as i64 == rate.0 as i64 * index_rate.1 as i64;
+        let index_matches = have_entries > 0
+            && index_rate.0 as i64 * rate.1 as i64 == rate.0 as i64 * index_rate.1 as i64;
         let (samples, codec, fourcc, timescale) = if t.kind == Kind::Video {
             let pd = t.picture.clone().unwrap_or_default();
             let pc = t.codec.unwrap_or(PictureCodec::Other);
             // wrapping
-            let label_clip = t.essence_container[8..13] == [0x0d, 0x01, 0x03, 0x01, 0x02] && matches!(t.essence_container[13], 0x0c | 0x11) && t.essence_container[14] == 2;
+            let label_clip = t.essence_container[8..13] == [0x0d, 0x01, 0x03, 0x01, 0x02]
+                && matches!(t.essence_container[13], 0x0c | 0x11)
+                && t.essence_container[14] == 2;
             let single = g.elems.len() == 1 && (ebc > 0 || have_entries >= 2);
             let clip = (label_clip || single) && !g.elems.is_empty();
-            t.wrapping = if clip { Wrapping::Clip } else { Wrapping::Frame };
+            t.wrapping = if clip {
+                Wrapping::Clip
+            } else {
+                Wrapping::Frame
+            };
             let den = rate.1 as i64;
-            let intra = matches!(pc, PictureCodec::Vc3 | PictureCodec::ProRes(_) | PictureCodec::Uncompressed | PictureCodec::Jpeg2000);
+            let intra = matches!(
+                pc,
+                PictureCodec::Vc3
+                    | PictureCodec::ProRes(_)
+                    | PictureCodec::Uncompressed
+                    | PictureCodec::Jpeg2000
+            );
             // a frame: where it is, how big, and whether it is a key frame
             let mut frames: Vec<(u64, u32, bool)> = Vec::new();
             if clip {
@@ -920,7 +1070,9 @@ pub fn parse<R: Read + Seek>(r: &mut R) -> Result<Mxf> {
                 if ebc > 0 {
                     let n = (st.total / ebc as u64) as usize;
                     for i in 0..n.min(SAMPLES_MAX) {
-                        let Some((off, _)) = st.at(i as u64 * ebc as u64) else { break };
+                        let Some((off, _)) = st.at(i as u64 * ebc as u64) else {
+                            break;
+                        };
                         frames.push((off, ebc, true));
                     }
                 } else {
@@ -940,7 +1092,11 @@ pub fn parse<R: Read + Seek>(r: &mut R) -> Result<Mxf> {
                     if e.len > u32::MAX as u64 {
                         break;
                     }
-                    let entry = if index_matches { entries.get(n).copied().flatten() } else { None };
+                    let entry = if index_matches {
+                        entries.get(n).copied().flatten()
+                    } else {
+                        None
+                    };
                     let key = match entry {
                         Some(x) => intra || entry_key(&x),
                         None => match pc {
@@ -981,14 +1137,32 @@ pub fn parse<R: Read + Seek>(r: &mut R) -> Result<Mxf> {
                     delay = 0;
                 }
             }
-            let samples: Vec<Sample> = frames.iter().enumerate().map(|(n, f)| Sample { offset: f.0, size: f.1, dts: (n as i64 - delay) * den, pts: shown[n] * den, key: f.2 }).collect();
+            let samples: Vec<Sample> = frames
+                .iter()
+                .enumerate()
+                .map(|(n, f)| Sample {
+                    offset: f.0,
+                    size: f.1,
+                    dts: (n as i64 - delay) * den,
+                    pts: shown[n] * den,
+                    key: f.2,
+                })
+                .collect();
             let (codec, fourcc) = video_codec(&mut src, pc, &pd, &samples)?;
             (samples, codec, fourcc, rate.0 as u32)
         } else {
             let sd = t.sound.clone().unwrap_or_default();
-            let sr = if sd.sample_rate.0 > 0 && sd.sample_rate.1 > 0 { (sd.sample_rate.0 as f64 / sd.sample_rate.1 as f64).round() as u32 } else { 48000 };
+            let sr = if sd.sample_rate.0 > 0 && sd.sample_rate.1 > 0 {
+                (sd.sample_rate.0 as f64 / sd.sample_rate.1 as f64).round() as u32
+            } else {
+                48000
+            };
             let ch = sd.channels.max(1) as usize;
-            let bytes = if sd.block_align >= sd.channels && sd.channels > 0 { (sd.block_align / sd.channels).clamp(1, 4) } else { sd.bits.div_ceil(8).clamp(1, 4) } as usize;
+            let bytes = if sd.block_align >= sd.channels && sd.channels > 0 {
+                (sd.block_align / sd.channels).clamp(1, 4)
+            } else {
+                sd.bits.div_ceil(8).clamp(1, 4)
+            } as usize;
             let key_type = g.key[2];
             let clip_key = matches!(key_type, 2 | 4);
             // AES3 elements carry a 4-byte header with the sample count (D-10, SMPTE 386M); some
@@ -997,11 +1171,18 @@ pub fn parse<R: Read + Seek>(r: &mut R) -> Result<Mxf> {
             let mut aes3 = !clip_key && !g.elems.is_empty();
             for e in g.elems.iter().take(3) {
                 let h = src.get(e.off, 3)?;
-                aes3 &= h.len() == 3 && aes3_count(e.len as usize, u16::from_le_bytes([h[1], h[2]])).is_some();
+                aes3 &= h.len() == 3
+                    && aes3_count(e.len as usize, u16::from_le_bytes([h[1], h[2]])).is_some();
             }
-            let pcm_ok = sd.coding[..8] == [0x06, 0x0e, 0x2b, 0x34, 0x04, 0x01, 0x01, 0x01] && sd.coding[8..12] != [0x04, 0x02, 0x02, 0x02] || sd.coding == [0; 16];
+            let pcm_ok = sd.coding[..8] == [0x06, 0x0e, 0x2b, 0x34, 0x04, 0x01, 0x01, 0x01]
+                && sd.coding[8..12] != [0x04, 0x02, 0x02, 0x02]
+                || sd.coding == [0; 16];
             let clip = clip_key;
-            t.wrapping = if clip { Wrapping::Clip } else { Wrapping::Frame };
+            t.wrapping = if clip {
+                Wrapping::Clip
+            } else {
+                Wrapping::Frame
+            };
             let mut samples = Vec::new();
             let mut codec = Codec::Other;
             let mut fourcc = *b"mxfs";
@@ -1019,21 +1200,37 @@ pub fn parse<R: Read + Seek>(r: &mut R) -> Result<Mxf> {
                             continue;
                         }
                         let head = src.get(e.off, 3)?;
-                        let Some((n, s)) = aes3_count(e.len as usize, u16::from_le_bytes([head[1], head[2]])) else { continue };
+                        let Some((n, s)) =
+                            aes3_count(e.len as usize, u16::from_le_bytes([head[1], head[2]]))
+                        else {
+                            continue;
+                        };
                         if sub == 0 {
                             sub = s;
                         }
-                        samples.push(Sample { offset: e.off, size: e.len as u32, dts: sample_pos, pts: sample_pos, key: true });
+                        samples.push(Sample {
+                            offset: e.off,
+                            size: e.len as u32,
+                            dts: sample_pos,
+                            pts: sample_pos,
+                            key: true,
+                        });
                         sample_pos += n as i64;
                     }
                     out_channels = ch.min(sub.max(1));
-                    codec = Codec::Pcm { bits, float: false, big_endian: false };
+                    codec = Codec::Pcm {
+                        bits,
+                        float: false,
+                        big_endian: false,
+                    };
                     aes3_fourcc = true;
                 } else if clip {
                     let st = Stream::new(&g.elems);
                     let frame_bytes = (bytes * ch) as u64;
                     let total = st.total / frame_bytes;
-                    let per = if t.edit_rate.0 > 0 && (t.edit_rate.0 as u64) <= 1000 * t.edit_rate.1.max(1) as u64 {
+                    let per = if t.edit_rate.0 > 0
+                        && (t.edit_rate.0 as u64) <= 1000 * t.edit_rate.1.max(1) as u64
+                    {
                         (sr as u64 * rate.1 / rate.0).max(1)
                     } else if let Some(vr) = video_rate {
                         (sr as u64 * vr.1.max(1) as u64 / vr.0.max(1) as u64).max(1)
@@ -1044,15 +1241,27 @@ pub fn parse<R: Read + Seek>(r: &mut R) -> Result<Mxf> {
                     while at < total && samples.len() < SAMPLES_MAX {
                         let n = per.min(total - at);
                         // a block may span two elements: cut it at the element end
-                        let Some((off, run)) = st.at(at * frame_bytes) else { break };
+                        let Some((off, run)) = st.at(at * frame_bytes) else {
+                            break;
+                        };
                         let n = n.min(run / frame_bytes);
                         if n == 0 {
                             break;
                         }
-                        samples.push(Sample { offset: off, size: (n * frame_bytes) as u32, dts: at as i64, pts: at as i64, key: true });
+                        samples.push(Sample {
+                            offset: off,
+                            size: (n * frame_bytes) as u32,
+                            dts: at as i64,
+                            pts: at as i64,
+                            key: true,
+                        });
                         at += n;
                     }
-                    codec = Codec::Pcm { bits, float: false, big_endian: false };
+                    codec = Codec::Pcm {
+                        bits,
+                        float: false,
+                        big_endian: false,
+                    };
                 } else {
                     let fb = (bytes * ch) as u64;
                     let mut at = 0i64;
@@ -1061,18 +1270,41 @@ pub fn parse<R: Read + Seek>(r: &mut R) -> Result<Mxf> {
                         if n == 0 || e.len > u32::MAX as u64 {
                             continue;
                         }
-                        samples.push(Sample { offset: e.off, size: (n * fb) as u32, dts: at, pts: at, key: true });
+                        samples.push(Sample {
+                            offset: e.off,
+                            size: (n * fb) as u32,
+                            dts: at,
+                            pts: at,
+                            key: true,
+                        });
                         at += n as i64;
                     }
-                    codec = Codec::Pcm { bits, float: false, big_endian: false };
+                    codec = Codec::Pcm {
+                        bits,
+                        float: false,
+                        big_endian: false,
+                    };
                 }
-                fourcc = if aes3_fourcc { crate::mp4::AES3 } else { *b"lpcm" };
+                fourcc = if aes3_fourcc {
+                    crate::mp4::AES3
+                } else {
+                    *b"lpcm"
+                };
             } else {
                 for (n, e) in g.elems.iter().enumerate() {
-                    samples.push(Sample { offset: e.off, size: e.len.min(u32::MAX as u64) as u32, dts: n as i64, pts: n as i64, key: true });
+                    samples.push(Sample {
+                        offset: e.off,
+                        size: e.len.min(u32::MAX as u64) as u32,
+                        dts: n as i64,
+                        pts: n as i64,
+                        key: true,
+                    });
                 }
             }
-            t.sound = Some(SoundDesc { channels: out_channels as u32, ..sd });
+            t.sound = Some(SoundDesc {
+                channels: out_channels as u32,
+                ..sd
+            });
             (samples, codec, fourcc, sr)
         };
         t.samples = samples.len();
@@ -1115,10 +1347,18 @@ pub fn parse<R: Read + Seek>(r: &mut R) -> Result<Mxf> {
     }
     if movie_timescale == 0 {
         movie_timescale = out_tracks[0].timescale;
-        movie_duration = out_tracks[0].samples.last().map_or(0, |s| (s.pts + 1).max(0) as u64);
+        movie_duration = out_tracks[0]
+            .samples
+            .last()
+            .map_or(0, |s| (s.pts + 1).max(0) as u64);
     }
     // ordered like the tracks of the file package, with the unmatched ones left out
-    let kept: Vec<MxfTrack> = tracks.into_iter().zip(assigned).filter(|(_, a)| a.is_some()).map(|(t, _)| t).collect();
+    let kept: Vec<MxfTrack> = tracks
+        .into_iter()
+        .zip(assigned)
+        .filter(|(_, a)| a.is_some())
+        .map(|(t, _)| t)
+        .collect();
     Ok(Mxf {
         run_in,
         partitions,
@@ -1127,34 +1367,65 @@ pub fn parse<R: Read + Seek>(r: &mut R) -> Result<Mxf> {
         primer,
         tracks: kept,
         index_segments: index.len(),
-        index_entries: (have_entries, entries.iter().flatten().filter(|e| e.temporal_offset != 0).count(), entries.iter().flatten().filter(|e| e.flags & 0x80 != 0).count()),
+        index_entries: (
+            have_entries,
+            entries
+                .iter()
+                .flatten()
+                .filter(|e| e.temporal_offset != 0)
+                .count(),
+            entries
+                .iter()
+                .flatten()
+                .filter(|e| e.flags & 0x80 != 0)
+                .count(),
+        ),
         edit_unit_byte_count: ebc,
         file_package: res.file_package,
         material_package: res.material_package,
         related_packages: res.related,
         incomplete,
-        movie: Movie { timescale: movie_timescale, duration: movie_duration, tracks: out_tracks },
+        movie: Movie {
+            timescale: movie_timescale,
+            duration: movie_duration,
+            tracks: out_tracks,
+        },
     })
 }
 
 /// Coded size, and the pixel aspect ratio the descriptor's display aspect ratio implies.
 fn picture_size(p: &PictureDesc) -> (u32, u32, Option<(u32, u32)>) {
     // the picture shown (display size), in frame lines when the fields are stored apart
-    let w = p.display_width.filter(|&v| v > 0 && v <= p.stored_width).unwrap_or(p.stored_width);
+    let w = p
+        .display_width
+        .filter(|&v| v > 0 && v <= p.stored_width)
+        .unwrap_or(p.stored_width);
     let fields = if p.frame_layout == 1 { 2 } else { 1 };
-    let h = p.display_height.filter(|&v| v > 0 && v <= p.stored_height).unwrap_or(p.stored_height) * fields;
-    let par = p.aspect.filter(|a| a.0 > 0 && a.1 > 0).and_then(|(an, ad)| {
-        if w == 0 || h == 0 {
-            return None;
-        }
-        let (n, d) = (an as u64 * h as u64, ad as u64 * w as u64);
-        let g = gcd(n, d).max(1);
-        Some(((n / g) as u32, (d / g) as u32))
-    });
+    let h = p
+        .display_height
+        .filter(|&v| v > 0 && v <= p.stored_height)
+        .unwrap_or(p.stored_height)
+        * fields;
+    let par = p
+        .aspect
+        .filter(|a| a.0 > 0 && a.1 > 0)
+        .and_then(|(an, ad)| {
+            if w == 0 || h == 0 {
+                return None;
+            }
+            let (n, d) = (an as u64 * h as u64, ad as u64 * w as u64);
+            let g = gcd(n, d).max(1);
+            Some(((n / g) as u32, (d / g) as u32))
+        });
     (w, h, par)
 }
 
-fn video_codec<R: Read + Seek>(src: &mut Src<R>, pc: PictureCodec, pd: &PictureDesc, samples: &[Sample]) -> Result<(Codec, [u8; 4])> {
+fn video_codec<R: Read + Seek>(
+    src: &mut Src<R>,
+    pc: PictureCodec,
+    pd: &PictureDesc,
+    samples: &[Sample],
+) -> Result<(Codec, [u8; 4])> {
     let pcoding = pd.coding;
     Ok(match pc {
         PictureCodec::Avc | PictureCodec::Hevc => {
@@ -1165,11 +1436,22 @@ fn video_codec<R: Read + Seek>(src: &mut Src<R>, pc: PictureCodec, pd: &PictureD
             for s in samples.iter().take(64) {
                 let d = src.get(s.offset, (s.size as usize).min(1 << 20))?;
                 // the label says AVC for some HEVC writers: the first parameter set tells
-                if kind == PictureCodec::Avc && annexb::nal_ranges(d).iter().any(|&(a, _)| annexb::hevc_type(&d[a..]) == 32 && d[a] & 0x81 == 0 && d.get(a + 1).is_some_and(|b| b & 7 == 1) && annexb::h264_type(&d[a..]) != 7) {
+                if kind == PictureCodec::Avc
+                    && annexb::nal_ranges(d).iter().any(|&(a, _)| {
+                        annexb::hevc_type(&d[a..]) == 32
+                            && d[a] & 0x81 == 0
+                            && d.get(a + 1).is_some_and(|b| b & 7 == 1)
+                            && annexb::h264_type(&d[a..]) != 7
+                    })
+                {
                     kind = PictureCodec::Hevc;
                 }
                 acc.extend_from_slice(d);
-                let cfg = if kind == PictureCodec::Avc { annexb::avcc_from(&acc) } else { annexb::hvcc_from(&acc) };
+                let cfg = if kind == PictureCodec::Avc {
+                    annexb::avcc_from(&acc)
+                } else {
+                    annexb::hvcc_from(&acc)
+                };
                 if cfg.is_some() {
                     found = cfg;
                     break;
@@ -1199,7 +1481,11 @@ fn video_codec<R: Read + Seek>(src: &mut Src<R>, pc: PictureCodec, pd: &PictureD
                 5 => *b"ap4h",
                 6 => *b"ap4x",
                 _ => {
-                    if pd.h_subsampling == 1 { *b"ap4h" } else { *b"apch" }
+                    if pd.h_subsampling == 1 {
+                        *b"ap4h"
+                    } else {
+                        *b"apch"
+                    }
                 }
             };
             (Codec::Other, f)
@@ -1227,29 +1513,55 @@ mod tests {
 
     #[test]
     fn detection_with_and_without_run_in() {
-        let mut pack = vec![0x06, 0x0e, 0x2b, 0x34, 0x02, 0x05, 0x01, 0x01, 0x0d, 0x01, 0x02, 0x01, 0x01, 0x02, 0x04, 0x00];
+        let mut pack = vec![
+            0x06, 0x0e, 0x2b, 0x34, 0x02, 0x05, 0x01, 0x01, 0x0d, 0x01, 0x02, 0x01, 0x01, 0x02,
+            0x04, 0x00,
+        ];
         assert!(is_mxf(&pack));
         let mut run = vec![0xaa; 300];
         run.append(&mut pack);
         assert!(is_mxf(&run));
-        assert!(!is_mxf(&[0, 0, 0, 0x18, b'f', b't', b'y', b'p', 0x06, 0x0e, 0x2b, 0x34, 0x02, 0x05, 0x01, 0x01, 0x0d, 0x01, 0x02]));
+        assert!(!is_mxf(&[
+            0, 0, 0, 0x18, b'f', b't', b'y', b'p', 0x06, 0x0e, 0x2b, 0x34, 0x02, 0x05, 0x01, 0x01,
+            0x0d, 0x01, 0x02
+        ]));
         assert!(!is_mxf(&[0x1a, 0x45, 0xdf, 0xa3, 0, 0, 0, 0, 0, 0, 0, 0]));
         assert!(!is_mxf(&[1, 2, 3]));
     }
 
     #[test]
     fn labels() {
-        let atom = [0x06, 0x0e, 0x2b, 0x34, 0x04, 0x01, 0x01, 0x01, 0x0d, 0x01, 0x02, 0x01, 0x10, 0, 0, 0];
-        assert_eq!(OperationalPattern::from_label(&atom), OperationalPattern::Atom);
-        let op1a = [0x06, 0x0e, 0x2b, 0x34, 0x04, 0x01, 0x01, 0x01, 0x0d, 0x01, 0x02, 0x01, 0x01, 0x01, 0x09, 0];
+        let atom = [
+            0x06, 0x0e, 0x2b, 0x34, 0x04, 0x01, 0x01, 0x01, 0x0d, 0x01, 0x02, 0x01, 0x10, 0, 0, 0,
+        ];
+        assert_eq!(
+            OperationalPattern::from_label(&atom),
+            OperationalPattern::Atom
+        );
+        let op1a = [
+            0x06, 0x0e, 0x2b, 0x34, 0x04, 0x01, 0x01, 0x01, 0x0d, 0x01, 0x02, 0x01, 0x01, 0x01,
+            0x09, 0,
+        ];
         assert!(OperationalPattern::from_label(&op1a).is_op1a());
-        let vc3 = [0x06, 0x0e, 0x2b, 0x34, 0x04, 0x01, 0x01, 0x0a, 0x04, 0x01, 0x02, 0x02, 0x71, 0x26, 0, 0];
+        let vc3 = [
+            0x06, 0x0e, 0x2b, 0x34, 0x04, 0x01, 0x01, 0x0a, 0x04, 0x01, 0x02, 0x02, 0x71, 0x26, 0,
+            0,
+        ];
         assert_eq!(classify_picture(&vc3, &[0; 16]), PictureCodec::Vc3);
-        let prores = [0x06, 0x0e, 0x2b, 0x34, 0x04, 0x01, 0x01, 0x0d, 0x04, 0x01, 0x02, 0x02, 0x03, 0x06, 0x04, 0];
+        let prores = [
+            0x06, 0x0e, 0x2b, 0x34, 0x04, 0x01, 0x01, 0x0d, 0x04, 0x01, 0x02, 0x02, 0x03, 0x06,
+            0x04, 0,
+        ];
         assert_eq!(classify_picture(&prores, &[0; 16]), PictureCodec::ProRes(4));
-        let mpeg2 = [0x06, 0x0e, 0x2b, 0x34, 0x04, 0x01, 0x01, 0x03, 0x04, 0x01, 0x02, 0x02, 0x01, 0x01, 0x11, 0];
+        let mpeg2 = [
+            0x06, 0x0e, 0x2b, 0x34, 0x04, 0x01, 0x01, 0x03, 0x04, 0x01, 0x02, 0x02, 0x01, 0x01,
+            0x11, 0,
+        ];
         assert_eq!(classify_picture(&mpeg2, &[0; 16]), PictureCodec::Mpeg2);
-        let avc_container = [0x06, 0x0e, 0x2b, 0x34, 0x04, 0x01, 0x01, 0x0a, 0x0d, 0x01, 0x03, 0x01, 0x02, 0x10, 0x60, 0x01];
+        let avc_container = [
+            0x06, 0x0e, 0x2b, 0x34, 0x04, 0x01, 0x01, 0x0a, 0x0d, 0x01, 0x03, 0x01, 0x02, 0x10,
+            0x60, 0x01,
+        ];
         assert_eq!(classify_picture(&mpeg2, &avc_container), PictureCodec::Avc);
     }
 
@@ -1260,7 +1572,14 @@ mod tests {
         let mut raw = vec![0, 2, 0, 0x0f];
         for s in 0..2 {
             for ch in 0..4u32 {
-                raw.extend_from_slice(&sub(if ch < 2 { (s + 1) * 256 * (ch as i32 + 1) * if s == 1 { -1 } else { 1 } } else { 0 }, ch));
+                raw.extend_from_slice(&sub(
+                    if ch < 2 {
+                        (s + 1) * 256 * (ch as i32 + 1) * if s == 1 { -1 } else { 1 }
+                    } else {
+                        0
+                    },
+                    ch,
+                ));
             }
         }
         assert_eq!(aes3_count(raw.len(), 2), Some((2, 4)));
@@ -1300,11 +1619,24 @@ pub fn aes3_to_pcm(raw: &[u8], channels: usize, bits: u16, out: &mut Vec<u8>) {
     }
     let n = u16::from_le_bytes([raw[1], raw[2]]) as usize;
     let body = &raw[4..];
-    let sub = if n > 0 { (body.len() / 4 / n).max(1) } else { channels };
+    let sub = if n > 0 {
+        (body.len() / 4 / n).max(1)
+    } else {
+        channels
+    };
     let keep = channels.min(sub);
     for frame in body.chunks_exact(4 * sub) {
         for c in 0..channels {
-            let v = if c < keep { u32::from_le_bytes([frame[c * 4], frame[c * 4 + 1], frame[c * 4 + 2], frame[c * 4 + 3]]) } else { 0 };
+            let v = if c < keep {
+                u32::from_le_bytes([
+                    frame[c * 4],
+                    frame[c * 4 + 1],
+                    frame[c * 4 + 2],
+                    frame[c * 4 + 3],
+                ])
+            } else {
+                0
+            };
             // 24-bit sample in bits 4..28
             let s24 = (v >> 4) & 0xff_ffff;
             if bits <= 16 {

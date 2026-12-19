@@ -29,9 +29,17 @@ pub const SEED_MAX: usize = 32;
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub enum LaunchRec {
-    Link { path: PathBuf },
-    Exe { path: PathBuf, #[serde(default)] args: String },
-    Packaged { id: String },
+    Link {
+        path: PathBuf,
+    },
+    Exe {
+        path: PathBuf,
+        #[serde(default)]
+        args: String,
+    },
+    Packaged {
+        id: String,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -64,16 +72,24 @@ impl OwnPin {
             exe: p.exe.clone(),
             launch: match &p.launch {
                 Launch::Link(path) => LaunchRec::Link { path: path.clone() },
-                Launch::Exe { path, args } => LaunchRec::Exe { path: path.clone(), args: args.clone() },
+                Launch::Exe { path, args } => LaunchRec::Exe {
+                    path: path.clone(),
+                    args: args.clone(),
+                },
                 Launch::Packaged(id) => LaunchRec::Packaged { id: id.clone() },
             },
             icon: match &p.icon {
                 IconSource::File(path) => IconRec::File { path: path.clone() },
-                IconSource::Resource { file, index } => IconRec::Resource { file: file.clone(), index: *index },
+                IconSource::Resource { file, index } => IconRec::Resource {
+                    file: file.clone(),
+                    index: *index,
+                },
                 IconSource::Packaged(id) => IconRec::Packaged { id: id.clone() },
                 IconSource::Shell(name) => IconRec::Shell { name: name.clone() },
                 // (a pin made from a running window never gets a window's own icon: it is gone with the window; see `pin_from_app`)
-                IconSource::Window(_) => IconRec::Shell { name: String::new() },
+                IconSource::Window(_) => IconRec::Shell {
+                    name: String::new(),
+                },
             },
         }
     }
@@ -85,12 +101,18 @@ impl OwnPin {
             exe: self.exe.clone(),
             launch: match &self.launch {
                 LaunchRec::Link { path } => Launch::Link(path.clone()),
-                LaunchRec::Exe { path, args } => Launch::Exe { path: path.clone(), args: args.clone() },
+                LaunchRec::Exe { path, args } => Launch::Exe {
+                    path: path.clone(),
+                    args: args.clone(),
+                },
                 LaunchRec::Packaged { id } => Launch::Packaged(id.clone()),
             },
             icon: match &self.icon {
                 IconRec::File { path } => IconSource::File(path.clone()),
-                IconRec::Resource { file, index } => IconSource::Resource { file: file.clone(), index: *index },
+                IconRec::Resource { file, index } => IconSource::Resource {
+                    file: file.clone(),
+                    index: *index,
+                },
                 IconRec::Packaged { id } => IconSource::Packaged(id.clone()),
                 IconRec::Shell { name } => IconSource::Shell(name.clone()),
             },
@@ -100,7 +122,9 @@ impl OwnPin {
     /// The program this pin starts, lower case, when it names one.
     fn program(&self) -> Option<String> {
         self.exe.clone().or_else(|| match &self.launch {
-            LaunchRec::Exe { path, .. } | LaunchRec::Link { path } => Some(path.to_string_lossy().to_lowercase()),
+            LaunchRec::Exe { path, .. } | LaunchRec::Link { path } => {
+                Some(path.to_string_lossy().to_lowercase())
+            }
             LaunchRec::Packaged { .. } => None,
         })
     }
@@ -112,13 +136,27 @@ pub fn pin_from_app(app: &DockApp) -> Option<OwnPin> {
     let launch = app.launch.as_ref()?;
     let (launch_rec, exe, aumid) = match launch {
         Launch::Link(path) => (LaunchRec::Link { path: path.clone() }, None, None),
-        Launch::Exe { path, args } => (LaunchRec::Exe { path: path.clone(), args: args.clone() }, Some(path.to_string_lossy().to_lowercase()), looks_packaged(&app.key).then(|| app.key.to_lowercase())),
-        Launch::Packaged(id) => (LaunchRec::Packaged { id: id.clone() }, None, Some(id.to_lowercase())),
+        Launch::Exe { path, args } => (
+            LaunchRec::Exe {
+                path: path.clone(),
+                args: args.clone(),
+            },
+            Some(path.to_string_lossy().to_lowercase()),
+            looks_packaged(&app.key).then(|| app.key.to_lowercase()),
+        ),
+        Launch::Packaged(id) => (
+            LaunchRec::Packaged { id: id.clone() },
+            None,
+            Some(id.to_lowercase()),
+        ),
     };
     // the icon: the app's own; a running window's own icon cannot be kept, so the program's (or the package's) is used
     let icon = match &app.icon {
         IconSource::File(path) => IconRec::File { path: path.clone() },
-        IconSource::Resource { file, index } => IconRec::Resource { file: file.clone(), index: *index },
+        IconSource::Resource { file, index } => IconRec::Resource {
+            file: file.clone(),
+            index: *index,
+        },
         IconSource::Packaged(id) => IconRec::Packaged { id: id.clone() },
         IconSource::Shell(name) => IconRec::Shell { name: name.clone() },
         IconSource::Window(_) => match launch {
@@ -126,7 +164,13 @@ pub fn pin_from_app(app: &DockApp) -> Option<OwnPin> {
             Launch::Packaged(id) => IconRec::Packaged { id: id.clone() },
         },
     };
-    Some(OwnPin { name: app.name.clone(), aumid, exe, launch: launch_rec, icon })
+    Some(OwnPin {
+        name: app.name.clone(),
+        aumid,
+        exe,
+        launch: launch_rec,
+        icon,
+    })
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -139,7 +183,11 @@ pub struct PinFile {
 
 impl Default for PinFile {
     fn default() -> Self {
-        PinFile { version: 1, seeded: false, pins: Vec::new() }
+        PinFile {
+            version: 1,
+            seeded: false,
+            pins: Vec::new(),
+        }
     }
 }
 
@@ -155,7 +203,12 @@ impl PinFile {
         let pins = obj
             .get("pins")
             .and_then(|p| p.as_array())
-            .map(|a| a.iter().filter_map(|e| serde_json::from_value::<OwnPin>(e.clone()).ok()).filter(|p| !p.name.trim().is_empty()).collect())
+            .map(|a| {
+                a.iter()
+                    .filter_map(|e| serde_json::from_value::<OwnPin>(e.clone()).ok())
+                    .filter(|p| !p.name.trim().is_empty())
+                    .collect()
+            })
             .unwrap_or_default();
         Some(PinFile {
             version: obj.get("version").and_then(|x| x.as_u64()).unwrap_or(1) as u32,
@@ -170,7 +223,11 @@ impl PinFile {
             return;
         }
         if self.pins.is_empty() {
-            self.pins = taskbar.iter().take(SEED_MAX).map(OwnPin::from_pinned).collect();
+            self.pins = taskbar
+                .iter()
+                .take(SEED_MAX)
+                .map(OwnPin::from_pinned)
+                .collect();
         }
         self.seeded = true;
     }
@@ -185,7 +242,9 @@ impl PinFile {
             .or_else(|| same(&|p| p.exe.as_deref() == Some(key.as_str())))
             .or_else(|| {
                 let theirs = match &app.launch {
-                    Some(Launch::Exe { path, .. }) | Some(Launch::Link(path)) => Some(path.to_string_lossy().to_lowercase()),
+                    Some(Launch::Exe { path, .. }) | Some(Launch::Link(path)) => {
+                        Some(path.to_string_lossy().to_lowercase())
+                    }
                     _ => None,
                 }?;
                 same(&|p| p.program().as_deref() == Some(theirs.as_str()))
@@ -195,7 +254,9 @@ impl PinFile {
                 // must not count as pinned. It is used only for an app the dock itself already shows as pinned (the dock matched it
                 // to a pin by rules this file cannot see, such as "any of its windows' programs"), to find which pin that was.
                 let name = app.name.trim().to_lowercase();
-                (app.pinned && !name.is_empty()).then(|| same(&|p| p.name.trim().to_lowercase() == name)).flatten()
+                (app.pinned && !name.is_empty())
+                    .then(|| same(&|p| p.name.trim().to_lowercase() == name))
+                    .flatten()
             })
     }
 
@@ -245,11 +306,20 @@ impl PinFile {
             (pin.aumid.is_some() && p.aumid == pin.aumid)
                 || (pin.exe.is_some() && p.exe == pin.exe)
                 || match (&p.launch, &pin.launch) {
-                    (LaunchRec::Link { path: a }, LaunchRec::Link { path: b }) => a.to_string_lossy().eq_ignore_ascii_case(&b.to_string_lossy()),
-                    (LaunchRec::Exe { path: pa, args: aa }, LaunchRec::Exe { path: pb, args: ab }) => {
-                        pa.to_string_lossy().eq_ignore_ascii_case(&pb.to_string_lossy()) && aa == ab
+                    (LaunchRec::Link { path: a }, LaunchRec::Link { path: b }) => a
+                        .to_string_lossy()
+                        .eq_ignore_ascii_case(&b.to_string_lossy()),
+                    (
+                        LaunchRec::Exe { path: pa, args: aa },
+                        LaunchRec::Exe { path: pb, args: ab },
+                    ) => {
+                        pa.to_string_lossy()
+                            .eq_ignore_ascii_case(&pb.to_string_lossy())
+                            && aa == ab
                     }
-                    (LaunchRec::Packaged { id: a }, LaunchRec::Packaged { id: b }) => a.eq_ignore_ascii_case(b),
+                    (LaunchRec::Packaged { id: a }, LaunchRec::Packaged { id: b }) => {
+                        a.eq_ignore_ascii_case(b)
+                    }
                     _ => false,
                 }
         });
@@ -274,7 +344,10 @@ impl PinFile {
     /// The pins as the island shows them: those whose program or shortcut still exists (`exists`), in the file's order. A pin whose
     /// program is gone stays in the file (it may come back) and out of the island.
     pub fn alive(&self, exists: impl Fn(&Path) -> bool) -> Vec<PinnedApp> {
-        self.alive_indices(exists).into_iter().map(|i| self.pins[i].to_pinned()).collect()
+        self.alive_indices(exists)
+            .into_iter()
+            .map(|i| self.pins[i].to_pinned())
+            .collect()
     }
 
     /// The file's indices of the pins `alive` returns, in the same order: the island's n-th pinned app is the pin at the n-th index.
@@ -296,7 +369,10 @@ impl PinFile {
 /// Windows would silently take the dock's pin away too. So at the seeding each shortcut is COPIED (`copy` is given the file and returns
 /// the copy's path, or `None` when it cannot copy) and the pin starts the copy. A pin whose copy failed keeps pointing at the original (it
 /// still works, it just stays tied to Windows' folder). Other kinds of pin are returned as they are.
-pub fn localize_links(pins: Vec<PinnedApp>, mut copy: impl FnMut(&Path) -> Option<PathBuf>) -> Vec<PinnedApp> {
+pub fn localize_links(
+    pins: Vec<PinnedApp>,
+    mut copy: impl FnMut(&Path) -> Option<PathBuf>,
+) -> Vec<PinnedApp> {
     pins.into_iter()
         .map(|mut p| {
             if let Launch::Link(original) = &p.launch
@@ -365,7 +441,11 @@ pub fn effective(path: &Path, exists: impl Fn(&Path) -> bool) -> Effective {
 /// Moves an unreadable pin file out of the way (`dock-pins.json.broken`, then `.broken2` ... never over an earlier one).
 pub fn set_aside(path: &Path) -> std::io::Result<PathBuf> {
     for n in 1..100 {
-        let name = if n == 1 { "broken".to_string() } else { format!("broken{n}") };
+        let name = if n == 1 {
+            "broken".to_string()
+        } else {
+            format!("broken{n}")
+        };
         let to = path.with_extension(format!("json.{name}"));
         if !to.exists() {
             std::fs::rename(path, &to)?;
@@ -398,7 +478,11 @@ pub fn save(path: &Path, file: &PinFile) -> std::io::Result<()> {
 /// WHY (reported on Reddit after 0.8.7: "Twice now, apps I pinned to the Dock have disappeared, and I had to re-add them"): a pin made
 /// from a running app keeps the program's path, and apps that update themselves (Discord, Slack, Teams and the like) move to a new
 /// version folder; the island leaves out a pin whose program is gone (`alive`), so the pin vanished at the app's next update.
-pub fn relocated(path: &Path, list_dirs: impl Fn(&Path) -> Vec<PathBuf>, exists: impl Fn(&Path) -> bool) -> Option<PathBuf> {
+pub fn relocated(
+    path: &Path,
+    list_dirs: impl Fn(&Path) -> Vec<PathBuf>,
+    exists: impl Fn(&Path) -> bool,
+) -> Option<PathBuf> {
     let file = path.file_name()?;
     let folder = path.parent()?;
     let base = folder.parent()?;
@@ -407,7 +491,11 @@ pub fn relocated(path: &Path, list_dirs: impl Fn(&Path) -> Vec<PathBuf>, exists:
     list_dirs(base)
         .into_iter()
         .filter(|d| d.as_path() != folder)
-        .filter(|d| d.file_name().is_some_and(|n| version_stem(&n.to_string_lossy()).as_deref() == Some(stem.as_str())))
+        .filter(|d| {
+            d.file_name().is_some_and(|n| {
+                version_stem(&n.to_string_lossy()).as_deref() == Some(stem.as_str())
+            })
+        })
         .map(|d| d.join(file))
         .filter(|f| exists(f))
         .max_by(|a, b| version_key(a).cmp(&version_key(b)))
@@ -422,8 +510,15 @@ fn version_stem(name: &str) -> Option<String> {
 
 /// The numbers of the version folder a program is in, for comparing ("app-1.0.10" is newer than "app-1.0.9").
 fn version_key(program: &Path) -> Vec<u64> {
-    let name = program.parent().and_then(|d| d.file_name()).map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-    name.split(|c: char| !c.is_ascii_digit()).filter(|s| !s.is_empty()).filter_map(|s| s.parse().ok()).collect()
+    let name = program
+        .parent()
+        .and_then(|d| d.file_name())
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_default();
+    name.split(|c: char| !c.is_ascii_digit())
+        .filter(|s| !s.is_empty())
+        .filter_map(|s| s.parse().ok())
+        .collect()
 }
 
 /// A Firefox pin saved before issue 2003 was fixed can keep a site picture from the taskbartabs icons folder.
@@ -435,7 +530,9 @@ fn repair_taskbar_tab_icon(pin: &mut OwnPin) -> bool {
     };
     let Some(program) = program.filter(|p| {
         let text = p.to_string_lossy().replace('/', "\\");
-        text.rsplit('\\').next().is_some_and(|n| n.eq_ignore_ascii_case("firefox.exe"))
+        text.rsplit('\\')
+            .next()
+            .is_some_and(|n| n.eq_ignore_ascii_case("firefox.exe"))
     }) else {
         return false;
     };
@@ -459,9 +556,18 @@ fn repair_taskbar_tab_icon(pin: &mut OwnPin) -> bool {
 /// Returns how many pins changed.
 pub fn heal(path: &Path) -> usize {
     let _guard = LOCK.lock().unwrap_or_else(|p| p.into_inner());
-    let Loaded::Found(mut file) = load_checked(path) else { return 0 };
+    let Loaded::Found(mut file) = load_checked(path) else {
+        return 0;
+    };
     let list_dirs = |d: &Path| -> Vec<PathBuf> {
-        std::fs::read_dir(d).map(|r| r.flatten().filter(|e| e.path().is_dir()).map(|e| e.path()).collect()).unwrap_or_default()
+        std::fs::read_dir(d)
+            .map(|r| {
+                r.flatten()
+                    .filter(|e| e.path().is_dir())
+                    .map(|e| e.path())
+                    .collect()
+            })
+            .unwrap_or_default()
     };
     let mut changed = 0;
     for pin in &mut file.pins {
@@ -469,11 +575,15 @@ pub fn heal(path: &Path) -> usize {
             log::info!("dock: the pin of {} got its own icon back", pin.name);
             changed += 1;
         }
-        let LaunchRec::Exe { path: old, .. } = &pin.launch else { continue };
+        let LaunchRec::Exe { path: old, .. } = &pin.launch else {
+            continue;
+        };
         if old.exists() {
             continue;
         }
-        let Some(new) = relocated(old, list_dirs, |f| f.exists()) else { continue };
+        let Some(new) = relocated(old, list_dirs, |f| f.exists()) else {
+            continue;
+        };
         let old = old.clone();
         if let LaunchRec::Exe { path, .. } = &mut pin.launch {
             *path = new.clone();
@@ -487,7 +597,11 @@ pub fn heal(path: &Path) -> usize {
             IconRec::Resource { file, .. } if *file == old => *file = new.clone(),
             _ => {}
         }
-        log::info!("dock: the pin of {} moved to {} (the app updated itself)", pin.name, new.display());
+        log::info!(
+            "dock: the pin of {} moved to {} (the app updated itself)",
+            pin.name,
+            new.display()
+        );
         changed += 1;
     }
     if changed > 0
@@ -563,7 +677,13 @@ pub fn change(
         return Ok(Changed::Same);
     }
     // the seeded shortcuts become the dock's own copies (a pin the edit removed is not copied; one it added is left as it is)
-    let at: Vec<usize> = file.pins.iter().enumerate().filter(|(_, p)| seeded_now.contains(p)).map(|(i, _)| i).collect();
+    let at: Vec<usize> = file
+        .pins
+        .iter()
+        .enumerate()
+        .filter(|(_, p)| seeded_now.contains(p))
+        .map(|(i, _)| i)
+        .collect();
     if !at.is_empty() {
         let local = copy_links(at.iter().map(|&i| file.pins[i].to_pinned()).collect());
         for (&i, l) in at.iter().zip(local) {
@@ -599,7 +719,15 @@ mod tests {
     }
 
     fn dock_app(name: &str, key: &str, launch: Option<Launch>, pinned: bool) -> DockApp {
-        DockApp { key: key.into(), name: name.into(), pinned, launch, icon: IconSource::Window(7), windows: vec![7], active: false }
+        DockApp {
+            key: key.into(),
+            name: name.into(),
+            pinned,
+            launch,
+            icon: IconSource::Window(7),
+            windows: vec![7],
+            active: false,
+        }
     }
 
     fn tmp(name: &str) -> PathBuf {
@@ -612,8 +740,14 @@ mod tests {
     fn a_pin_survives_the_round_trip_through_json() {
         let p = pinned("Paint", Some("Microsoft.Paint_8wekyb3d8bbwe!App"), None);
         let mut p2 = pinned("Chrome", None, Some(r"C:\a\chrome.exe"));
-        p2.launch = Launch::Exe { path: PathBuf::from(r"C:\a\chrome.exe"), args: "--x".into() };
-        p2.icon = IconSource::Resource { file: PathBuf::from(r"C:\a\chrome.exe"), index: 3 };
+        p2.launch = Launch::Exe {
+            path: PathBuf::from(r"C:\a\chrome.exe"),
+            args: "--x".into(),
+        };
+        p2.icon = IconSource::Resource {
+            file: PathBuf::from(r"C:\a\chrome.exe"),
+            index: 3,
+        };
         let mut f = PinFile::default();
         f.seed(&[p.clone(), p2.clone()]);
         let back = PinFile::parse(&f.to_json()).unwrap();
@@ -625,25 +759,45 @@ mod tests {
     #[test]
     fn seeded_shortcuts_are_copies_so_that_unpinning_in_windows_does_not_take_the_docks_pin_away() {
         let mut exe_pin = pinned("Moved", None, Some("m.exe"));
-        exe_pin.launch = Launch::Exe { path: PathBuf::from("m.exe"), args: "--a".into() };
+        exe_pin.launch = Launch::Exe {
+            path: PathBuf::from("m.exe"),
+            args: "--a".into(),
+        };
         let mut pkg = pinned("Store", Some("a_b!c"), None);
         pkg.launch = Launch::Packaged("a_b!c".into());
-        let taskbar = vec![pinned("A", None, Some("a.exe")), exe_pin.clone(), pkg.clone(), pinned("NoCopy", None, Some("n.exe"))];
+        let taskbar = vec![
+            pinned("A", None, Some("a.exe")),
+            exe_pin.clone(),
+            pkg.clone(),
+            pinned("NoCopy", None, Some("n.exe")),
+        ];
         let mut asked: Vec<PathBuf> = Vec::new();
         let local = localize_links(taskbar, |f| {
             asked.push(f.to_path_buf());
-            (!f.to_string_lossy().contains("NoCopy")).then(|| PathBuf::from(r"D:\cfg\dock-pins").join(f.file_name().unwrap()))
+            (!f.to_string_lossy().contains("NoCopy"))
+                .then(|| PathBuf::from(r"D:\cfg\dock-pins").join(f.file_name().unwrap()))
         });
         assert_eq!(asked.len(), 2, "only shortcuts are copied");
-        assert_eq!(local[0].launch, Launch::Link(PathBuf::from(r"D:\cfg\dock-pins\A.lnk")));
+        assert_eq!(
+            local[0].launch,
+            Launch::Link(PathBuf::from(r"D:\cfg\dock-pins\A.lnk"))
+        );
         assert_eq!(local[1], exe_pin, "a program pin is left alone");
         assert_eq!(local[2], pkg, "a package pin is left alone");
-        assert_eq!(local[3].launch, Launch::Link(PathBuf::from(r"C:\pins\NoCopy.lnk")), "a failed copy keeps the original");
+        assert_eq!(
+            local[3].launch,
+            Launch::Link(PathBuf::from(r"C:\pins\NoCopy.lnk")),
+            "a failed copy keeps the original"
+        );
         // and the copies are what the island checks for existence
         let mut f = PinFile::default();
         f.seed(&local);
         let shown = f.alive(|p| p.starts_with(r"D:\cfg\dock-pins"));
-        assert_eq!(shown.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), vec!["A", "Store"], "the copy exists; the original and the program pin do not; a package pin always does");
+        assert_eq!(
+            shown.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(),
+            vec!["A", "Store"],
+            "the copy exists; the original and the program pin do not; a package pin always does"
+        );
     }
 
     #[test]
@@ -670,17 +824,25 @@ mod tests {
     #[test]
     fn seeding_happens_once_and_an_empty_list_after_it_is_the_users_choice() {
         let mut f = PinFile::default();
-        f.seed(&[pinned("A", None, Some("a.exe")), pinned("B", None, Some("b.exe"))]);
+        f.seed(&[
+            pinned("A", None, Some("a.exe")),
+            pinned("B", None, Some("b.exe")),
+        ]);
         assert!(f.seeded);
         assert_eq!(f.pins.len(), 2);
         f.pins.clear();
         f.seed(&[pinned("C", None, Some("c.exe"))]);
-        assert!(f.pins.is_empty(), "the user took them all off; the taskbar does not refill the list");
+        assert!(
+            f.pins.is_empty(),
+            "the user took them all off; the taskbar does not refill the list"
+        );
     }
 
     #[test]
     fn the_seed_is_capped() {
-        let many: Vec<PinnedApp> = (0..SEED_MAX + 10).map(|i| pinned(&format!("A{i}"), None, Some(&format!("a{i}.exe")))).collect();
+        let many: Vec<PinnedApp> = (0..SEED_MAX + 10)
+            .map(|i| pinned(&format!("A{i}"), None, Some(&format!("a{i}.exe"))))
+            .collect();
         let mut f = PinFile::default();
         f.seed(&many);
         assert_eq!(f.pins.len(), SEED_MAX);
@@ -691,54 +853,121 @@ mod tests {
         let mut f = PinFile::default();
         f.seed(&[
             pinned("Chrome", None, Some(r"C:\a\chrome.exe")),
-            pinned("Code", Some("Microsoft.VisualStudioCode"), Some(r"C:\b\code.exe")),
+            pinned(
+                "Code",
+                Some("Microsoft.VisualStudioCode"),
+                Some(r"C:\b\code.exe"),
+            ),
             pinned("Notepad", None, Some(r"C:\n\notepad.exe")),
         ]);
         // by AppUserModelID (the group key of a running window)
-        assert_eq!(f.find(&dock_app("x", "microsoft.visualstudiocode", None, true)), Some(1));
+        assert_eq!(
+            f.find(&dock_app("x", "microsoft.visualstudiocode", None, true)),
+            Some(1)
+        );
         // by program (the group key is the program path)
-        assert_eq!(f.find(&dock_app("x", r"c:\a\chrome.exe", None, true)), Some(0));
+        assert_eq!(
+            f.find(&dock_app("x", r"c:\a\chrome.exe", None, true)),
+            Some(0)
+        );
         // by the program the app starts (a window that names itself at run time)
-        let a = dock_app("x", "some.other.id", Some(Launch::Exe { path: PathBuf::from(r"C:\N\Notepad.exe"), args: String::new() }), true);
+        let a = dock_app(
+            "x",
+            "some.other.id",
+            Some(Launch::Exe {
+                path: PathBuf::from(r"C:\N\Notepad.exe"),
+                args: String::new(),
+            }),
+            true,
+        );
         assert_eq!(f.find(&a), Some(2));
         // by name, last, and only for an app the dock shows as pinned
         assert_eq!(f.find(&dock_app("chrome", "unknown", None, true)), Some(0));
-        assert_eq!(f.find(&dock_app("chrome", "unknown", None, false)), None, "another program with the same name is not the pinned one");
+        assert_eq!(
+            f.find(&dock_app("chrome", "unknown", None, false)),
+            None,
+            "another program with the same name is not the pinned one"
+        );
         assert_eq!(f.find(&dock_app("Unknown", "unknown", None, false)), None);
-        assert_eq!(f.find(&dock_app("", "", None, false)), None, "an empty name matches nothing");
+        assert_eq!(
+            f.find(&dock_app("", "", None, false)),
+            None,
+            "an empty name matches nothing"
+        );
     }
 
     #[test]
     fn a_pin_whose_shortcut_is_gone_is_replaced_when_the_app_is_pinned_again() {
-        let mut f = PinFile { seeded: true, ..PinFile::default() };
+        let mut f = PinFile {
+            seeded: true,
+            ..PinFile::default()
+        };
         let old_link = PathBuf::from(r"C:\cfg\pins\Firefox (3).lnk");
         f.pins.push(OwnPin {
             name: "Firefox".into(),
             aumid: None,
             exe: Some(r"c:\program files\mozilla firefox\firefox.exe".into()),
-            launch: LaunchRec::Link { path: old_link.clone() },
-            icon: IconRec::File { path: old_link.clone() },
+            launch: LaunchRec::Link {
+                path: old_link.clone(),
+            },
+            icon: IconRec::File {
+                path: old_link.clone(),
+            },
         });
         let firefox = PathBuf::from(r"C:\Program Files\Mozilla Firefox\firefox.exe");
-        let app = dock_app("Firefox", r"c:\program files\mozilla firefox\firefox.exe", Some(Launch::Exe { path: firefox.clone(), args: String::new() }), false);
+        let app = dock_app(
+            "Firefox",
+            r"c:\program files\mozilla firefox\firefox.exe",
+            Some(Launch::Exe {
+                path: firefox.clone(),
+                args: String::new(),
+            }),
+            false,
+        );
         let gone = |p: &Path| p != old_link.as_path();
-        assert!(f.alive_indices(gone).is_empty(), "the dock no longer shows it");
-        assert!(f.pin_with(&app, gone), "pinned again: the dead pin is replaced");
+        assert!(
+            f.alive_indices(gone).is_empty(),
+            "the dock no longer shows it"
+        );
+        assert!(
+            f.pin_with(&app, gone),
+            "pinned again: the dead pin is replaced"
+        );
         assert_eq!(f.pins.len(), 1, "replaced, not added beside it");
         assert_eq!(f.alive_indices(gone), vec![0]);
-        assert!(!f.pin_with(&app, gone), "now alive: a second pin does nothing");
+        assert!(
+            !f.pin_with(&app, gone),
+            "now alive: a second pin does nothing"
+        );
     }
 
     #[test]
     fn pinning_a_running_app_makes_a_pin_that_starts_it_and_a_second_pin_does_nothing() {
-        let mut f = PinFile { seeded: true, ..PinFile::default() };
-        let app = dock_app("Notepad", r"c:\n\notepad.exe", Some(Launch::Exe { path: PathBuf::from(r"C:\N\notepad.exe"), args: String::new() }), false);
+        let mut f = PinFile {
+            seeded: true,
+            ..PinFile::default()
+        };
+        let app = dock_app(
+            "Notepad",
+            r"c:\n\notepad.exe",
+            Some(Launch::Exe {
+                path: PathBuf::from(r"C:\N\notepad.exe"),
+                args: String::new(),
+            }),
+            false,
+        );
         assert!(f.pin(&app));
         assert!(!f.pin(&app), "already on the list");
         let p = f.pins[0].to_pinned();
         assert_eq!(p.name, "Notepad");
         assert_eq!(p.exe.as_deref(), Some(r"c:\n\notepad.exe"));
-        assert_eq!(p.launch, Launch::Exe { path: PathBuf::from(r"C:\N\notepad.exe"), args: String::new() });
+        assert_eq!(
+            p.launch,
+            Launch::Exe {
+                path: PathBuf::from(r"C:\N\notepad.exe"),
+                args: String::new()
+            }
+        );
         // a window's own icon is not kept: the program's is
         assert_eq!(p.icon, IconSource::File(PathBuf::from(r"C:\N\notepad.exe")));
         // and it is found again as a running app with the same key
@@ -747,13 +976,24 @@ mod tests {
 
     #[test]
     fn a_packaged_app_is_pinned_by_its_package_id() {
-        let mut f = PinFile { seeded: true, ..PinFile::default() };
+        let mut f = PinFile {
+            seeded: true,
+            ..PinFile::default()
+        };
         let id = "Microsoft.Paint_8wekyb3d8bbwe!App";
-        let mut app = dock_app("Paint", &id.to_lowercase(), Some(Launch::Packaged(id.into())), false);
+        let mut app = dock_app(
+            "Paint",
+            &id.to_lowercase(),
+            Some(Launch::Packaged(id.into())),
+            false,
+        );
         app.icon = IconSource::Packaged(id.into());
         assert!(f.pin(&app));
         let p = &f.pins[0];
-        assert_eq!(p.aumid.as_deref(), Some("microsoft.paint_8wekyb3d8bbwe!app"));
+        assert_eq!(
+            p.aumid.as_deref(),
+            Some("microsoft.paint_8wekyb3d8bbwe!app")
+        );
         assert_eq!(p.launch, LaunchRec::Packaged { id: id.into() });
         assert!(f.unpin(&app));
         assert!(f.pins.is_empty());
@@ -761,7 +1001,10 @@ mod tests {
 
     #[test]
     fn an_app_that_cannot_be_started_is_not_pinned() {
-        let mut f = PinFile { seeded: true, ..PinFile::default() };
+        let mut f = PinFile {
+            seeded: true,
+            ..PinFile::default()
+        };
         assert!(!f.pin(&dock_app("Mystery", "pid:5", None, false)));
         assert!(f.pins.is_empty());
         assert!(pin_from_app(&dock_app("Mystery", "pid:5", None, false)).is_none());
@@ -770,7 +1013,10 @@ mod tests {
     #[test]
     fn unpinning_takes_the_one_pin_and_says_when_there_was_none() {
         let mut f = PinFile::default();
-        f.seed(&[pinned("A", None, Some("a.exe")), pinned("B", None, Some("b.exe"))]);
+        f.seed(&[
+            pinned("A", None, Some("a.exe")),
+            pinned("B", None, Some("b.exe")),
+        ]);
         assert!(f.unpin(&dock_app("B", "b.exe", None, true)));
         assert_eq!(f.pins.len(), 1);
         assert!(!f.unpin(&dock_app("B", "b.exe", None, true)));
@@ -779,10 +1025,22 @@ mod tests {
     #[test]
     fn pins_whose_program_is_gone_stay_in_the_file_and_out_of_the_island() {
         let mut f = PinFile::default();
-        f.seed(&[pinned("Here", None, Some("here.exe")), pinned("Gone", None, Some("gone.exe"))]);
-        f.pins.push(OwnPin { name: "Store".into(), aumid: Some("a_b!c".into()), exe: None, launch: LaunchRec::Packaged { id: "a_b!c".into() }, icon: IconRec::Packaged { id: "a_b!c".into() } });
+        f.seed(&[
+            pinned("Here", None, Some("here.exe")),
+            pinned("Gone", None, Some("gone.exe")),
+        ]);
+        f.pins.push(OwnPin {
+            name: "Store".into(),
+            aumid: Some("a_b!c".into()),
+            exe: None,
+            launch: LaunchRec::Packaged { id: "a_b!c".into() },
+            icon: IconRec::Packaged { id: "a_b!c".into() },
+        });
         let shown = f.alive(|p| p.to_string_lossy().contains("Here"));
-        assert_eq!(shown.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), vec!["Here", "Store"]);
+        assert_eq!(
+            shown.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(),
+            vec!["Here", "Store"]
+        );
         assert_eq!(f.pins.len(), 3);
     }
 
@@ -793,11 +1051,20 @@ mod tests {
         assert_eq!(effective(&path, |_| true), Effective::Taskbar, "no file");
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(&path, "{ broken").unwrap();
-        assert_eq!(effective(&path, |_| true), Effective::Unreadable, "an unreadable file is not the list, nor the taskbar's");
+        assert_eq!(
+            effective(&path, |_| true),
+            Effective::Unreadable,
+            "an unreadable file is not the list, nor the taskbar's"
+        );
         let mut f = PinFile::default();
-        f.pins.push(OwnPin::from_pinned(&pinned("A", None, Some("a.exe"))));
+        f.pins
+            .push(OwnPin::from_pinned(&pinned("A", None, Some("a.exe"))));
         save(&path, &f).unwrap();
-        assert_eq!(effective(&path, |_| true), Effective::Taskbar, "a file that was never seeded is not in force");
+        assert_eq!(
+            effective(&path, |_| true),
+            Effective::Taskbar,
+            "a file that was never seeded is not in force"
+        );
         f.seeded = true;
         save(&path, &f).unwrap();
         assert_eq!(own(effective(&path, |_| true)).len(), 1);
@@ -808,8 +1075,19 @@ mod tests {
     fn the_first_change_seeds_from_the_taskbar_and_applies_the_edit() {
         let dir = tmp("first");
         let path = dir.join(FILE);
-        let taskbar = vec![pinned("A", None, Some("a.exe")), pinned("B", None, Some("b.exe"))];
-        let app = dock_app("Notepad", "n.exe", Some(Launch::Exe { path: PathBuf::from("n.exe"), args: String::new() }), false);
+        let taskbar = vec![
+            pinned("A", None, Some("a.exe")),
+            pinned("B", None, Some("b.exe")),
+        ];
+        let app = dock_app(
+            "Notepad",
+            "n.exe",
+            Some(Launch::Exe {
+                path: PathBuf::from("n.exe"),
+                args: String::new(),
+            }),
+            false,
+        );
         let out = change(&path, || Some(taskbar.clone()), |p| p, |f| f.pin(&app));
         assert_eq!(out, Ok(Changed::Written));
         let f = match load_checked(&path) {
@@ -817,9 +1095,17 @@ mod tests {
             other => panic!("{other:?}"),
         };
         assert!(f.seeded);
-        assert_eq!(f.pins.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), vec!["A", "B", "Notepad"]);
+        assert_eq!(
+            f.pins.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(),
+            vec!["A", "B", "Notepad"]
+        );
         // the second change does not ask the taskbar again
-        let out = change(&path, || panic!("seeded already"), |p| p, |f| f.unpin(&dock_app("A", "a.exe", None, true)));
+        let out = change(
+            &path,
+            || panic!("seeded already"),
+            |p| p,
+            |f| f.unpin(&dock_app("A", "a.exe", None, true)),
+        );
         assert_eq!(out, Ok(Changed::Written));
         assert_eq!(own(effective(&path, |_| true)).len(), 2);
         let _ = std::fs::remove_dir_all(&dir);
@@ -829,7 +1115,22 @@ mod tests {
     fn a_change_whose_taskbar_read_failed_writes_nothing() {
         let dir = tmp("failed");
         let path = dir.join(FILE);
-        let out = change(&path, || None, |p| p, |f| f.pin(&dock_app("X", "x.exe", Some(Launch::Exe { path: PathBuf::from("x.exe"), args: String::new() }), false)));
+        let out = change(
+            &path,
+            || None,
+            |p| p,
+            |f| {
+                f.pin(&dock_app(
+                    "X",
+                    "x.exe",
+                    Some(Launch::Exe {
+                        path: PathBuf::from("x.exe"),
+                        args: String::new(),
+                    }),
+                    false,
+                ))
+            },
+        );
         assert_eq!(out, Err(ChangeError::TaskbarUnavailable));
         assert!(!path.exists() && !dir.exists(), "not even the folder");
     }
@@ -840,10 +1141,18 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join(FILE);
         std::fs::write(&path, "{ the user's own words, damaged").unwrap();
-        let out = change(&path, || Some(vec![pinned("A", None, Some("a.exe"))]), |p| p, |f| f.unpin(&dock_app("A", "a.exe", None, true)));
+        let out = change(
+            &path,
+            || Some(vec![pinned("A", None, Some("a.exe"))]),
+            |p| p,
+            |f| f.unpin(&dock_app("A", "a.exe", None, true)),
+        );
         assert_eq!(out, Ok(Changed::Written));
         let kept = std::fs::read_to_string(dir.join(format!("{FILE}.broken"))).unwrap();
-        assert!(kept.contains("damaged"), "the old file is still there, under another name");
+        assert!(
+            kept.contains("damaged"),
+            "the old file is still there, under another name"
+        );
         assert!(own(effective(&path, |_| true)).is_empty());
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -852,9 +1161,20 @@ mod tests {
     fn unpinning_what_is_not_pinned_changes_nothing_on_disk() {
         let dir = tmp("same");
         let path = dir.join(FILE);
-        change(&path, || Some(vec![pinned("A", None, Some("a.exe"))]), |p| p, |_| true).unwrap();
+        change(
+            &path,
+            || Some(vec![pinned("A", None, Some("a.exe"))]),
+            |p| p,
+            |_| true,
+        )
+        .unwrap();
         let before = std::fs::read_to_string(&path).unwrap();
-        let out = change(&path, || None, |p| p, |f| f.unpin(&dock_app("Nope", "nope.exe", None, false)));
+        let out = change(
+            &path,
+            || None,
+            |p| p,
+            |f| f.unpin(&dock_app("Nope", "nope.exe", None, false)),
+        );
         assert_eq!(out, Ok(Changed::Same));
         assert_eq!(std::fs::read_to_string(&path).unwrap(), before);
         let _ = std::fs::remove_dir_all(&dir);
@@ -869,7 +1189,12 @@ mod tests {
         let copies = std::cell::Cell::new(0usize);
         let out = change(
             &path,
-            || Some(vec![pinned("A", None, Some("a.exe")), pinned("B", None, Some("b.exe"))]),
+            || {
+                Some(vec![
+                    pinned("A", None, Some("a.exe")),
+                    pinned("B", None, Some("b.exe")),
+                ])
+            },
             |p| {
                 copies.set(copies.get() + p.len());
                 p
@@ -888,29 +1213,68 @@ mod tests {
         let asked: std::cell::RefCell<Vec<String>> = Default::default();
         let out = change(
             &path,
-            || Some(vec![pinned("A", None, Some("a.exe")), pinned("B", None, Some("b.exe"))]),
+            || {
+                Some(vec![
+                    pinned("A", None, Some("a.exe")),
+                    pinned("B", None, Some("b.exe")),
+                ])
+            },
             |p| {
                 asked.borrow_mut().extend(p.iter().map(|x| x.name.clone()));
-                localize_links(p, |f| Some(PathBuf::from(r"D:\cfg\dock-pins").join(f.file_name().unwrap())))
+                localize_links(p, |f| {
+                    Some(PathBuf::from(r"D:\cfg\dock-pins").join(f.file_name().unwrap()))
+                })
             },
             |f| f.unpin(&dock_app("A", "a.exe", None, true)),
         );
         assert_eq!(out, Ok(Changed::Written));
-        assert_eq!(*asked.borrow(), vec!["B".to_string()], "only the pin that stays is copied");
+        assert_eq!(
+            *asked.borrow(),
+            vec!["B".to_string()],
+            "only the pin that stays is copied"
+        );
         let shown = own(effective(&path, |_| true));
         assert_eq!(shown.len(), 1);
-        assert_eq!(shown[0].launch, Launch::Link(PathBuf::from(r"D:\cfg\dock-pins\B.lnk")));
+        assert_eq!(
+            shown[0].launch,
+            Launch::Link(PathBuf::from(r"D:\cfg\dock-pins\B.lnk"))
+        );
         // a later change does not copy again
-        let again = change(&path, || panic!("seeded already"), |_| panic!("not seeded by this change"), |f| f.pin(&dock_app("C", "c.exe", Some(Launch::Exe { path: PathBuf::from("c.exe"), args: String::new() }), false)));
+        let again = change(
+            &path,
+            || panic!("seeded already"),
+            |_| panic!("not seeded by this change"),
+            |f| {
+                f.pin(&dock_app(
+                    "C",
+                    "c.exe",
+                    Some(Launch::Exe {
+                        path: PathBuf::from("c.exe"),
+                        args: String::new(),
+                    }),
+                    false,
+                ))
+            },
+        );
         assert_eq!(again, Ok(Changed::Written));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
-    fn an_empty_taskbar_read_is_believed_only_when_the_folder_was_listed_and_no_shortcut_was_unreadable() {
-        assert!(empty_read_is_believable(true, 0), "a folder with no pins in it, or none at all");
-        assert!(!empty_read_is_believable(false, 0), "the folder could not be listed: not 'no pins'");
-        assert!(!empty_read_is_believable(true, 2), "shortcuts were there and could not be read");
+    fn an_empty_taskbar_read_is_believed_only_when_the_folder_was_listed_and_no_shortcut_was_unreadable()
+     {
+        assert!(
+            empty_read_is_believable(true, 0),
+            "a folder with no pins in it, or none at all"
+        );
+        assert!(
+            !empty_read_is_believable(false, 0),
+            "the folder could not be listed: not 'no pins'"
+        );
+        assert!(
+            !empty_read_is_believable(true, 2),
+            "shortcuts were there and could not be read"
+        );
     }
 
     #[test]
@@ -918,7 +1282,11 @@ mod tests {
         let dir = tmp("tmp");
         let path = dir.join(FILE);
         save(&path, &PinFile::default()).unwrap();
-        let names: Vec<String> = std::fs::read_dir(&dir).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+        let names: Vec<String> = std::fs::read_dir(&dir)
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect();
         assert_eq!(names, vec![FILE.to_string()]);
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -932,21 +1300,49 @@ mod relocate_tests {
     #[test]
     fn a_program_that_moved_to_a_newer_version_folder_is_found_there() {
         let base = Path::new(r"C:\Users\u\AppData\Local\Discord");
-        let dirs = vec![base.join("app-1.0.9120"), base.join("app-1.0.9130"), base.join("app-1.0.10"), base.join("packages")];
-        let have = |f: &Path| f.ends_with("Discord.exe") && !f.starts_with(base.join("app-1.0.9120"));
-        let found = relocated(&base.join(r"app-1.0.9120\Discord.exe"), |_| dirs.clone(), have);
-        assert_eq!(found, Some(base.join(r"app-1.0.9130\Discord.exe")), "the newest, numbers compared as numbers");
+        let dirs = vec![
+            base.join("app-1.0.9120"),
+            base.join("app-1.0.9130"),
+            base.join("app-1.0.10"),
+            base.join("packages"),
+        ];
+        let have =
+            |f: &Path| f.ends_with("Discord.exe") && !f.starts_with(base.join("app-1.0.9120"));
+        let found = relocated(
+            &base.join(r"app-1.0.9120\Discord.exe"),
+            |_| dirs.clone(),
+            have,
+        );
+        assert_eq!(
+            found,
+            Some(base.join(r"app-1.0.9130\Discord.exe")),
+            "the newest, numbers compared as numbers"
+        );
         // not a versioned folder: nothing is guessed
         let plain = Path::new(r"C:\Program Files\App\bin\app.exe");
-        assert_eq!(relocated(plain, |_| vec![PathBuf::from(r"C:\Program Files\App\bin2")], |_| true), None);
+        assert_eq!(
+            relocated(
+                plain,
+                |_| vec![PathBuf::from(r"C:\Program Files\App\bin2")],
+                |_| true
+            ),
+            None
+        );
         // another kind of folder beside it is not taken for a version of it
         let other = vec![base.join("packages"), base.join("tools-2.0")];
-        assert_eq!(relocated(&base.join(r"app-1.0.9120\Discord.exe"), |_| other.clone(), |_| true), None);
+        assert_eq!(
+            relocated(
+                &base.join(r"app-1.0.9120\Discord.exe"),
+                |_| other.clone(),
+                |_| true
+            ),
+            None
+        );
     }
 
     #[test]
     fn heal_points_a_pin_at_the_new_version_and_writes_the_file() {
-        use super::{IconRec, LaunchRec, OwnPin, PinFile, heal, load_checked, save, Loaded};
+        use super::{IconRec, LaunchRec, Loaded, OwnPin, PinFile, heal, load_checked, save};
         let root = std::env::temp_dir().join(format!("rf-heal-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let new_dir = root.join("App").join("app-2.0.1");
@@ -958,15 +1354,34 @@ mod relocate_tests {
             name: "App".into(),
             aumid: None,
             exe: Some(old.to_string_lossy().to_lowercase()),
-            launch: LaunchRec::Exe { path: old.clone(), args: String::new() },
+            launch: LaunchRec::Exe {
+                path: old.clone(),
+                args: String::new(),
+            },
             icon: IconRec::File { path: old.clone() },
         };
         let file_path = root.join("dock-pins.json");
-        save(&file_path, &PinFile { version: 1, seeded: true, pins: vec![pin] }).unwrap();
+        save(
+            &file_path,
+            &PinFile {
+                version: 1,
+                seeded: true,
+                pins: vec![pin],
+            },
+        )
+        .unwrap();
         assert_eq!(heal(&file_path), 1);
-        let Loaded::Found(f) = load_checked(&file_path) else { panic!("the file is gone") };
+        let Loaded::Found(f) = load_checked(&file_path) else {
+            panic!("the file is gone")
+        };
         let want = new_dir.join("App.exe");
-        assert_eq!(f.pins[0].launch, LaunchRec::Exe { path: want.clone(), args: String::new() });
+        assert_eq!(
+            f.pins[0].launch,
+            LaunchRec::Exe {
+                path: want.clone(),
+                args: String::new()
+            }
+        );
         assert_eq!(f.pins[0].exe, Some(want.to_string_lossy().to_lowercase()));
         assert_eq!(f.pins[0].icon, IconRec::File { path: want });
         assert_eq!(heal(&file_path), 0, "nothing more to move");
@@ -980,24 +1395,50 @@ mod relocate_tests {
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).unwrap();
         let firefox = PathBuf::from(r"C:\Program Files\Mozilla Firefox\firefox.exe");
-        let site = PathBuf::from(r"C:\Users\u\AppData\Roaming\Mozilla\Firefox\Profiles\abc\taskbartabs\icons\site.ico");
+        let site = PathBuf::from(
+            r"C:\Users\u\AppData\Roaming\Mozilla\Firefox\Profiles\abc\taskbartabs\icons\site.ico",
+        );
         let pin = |name: &str, program: PathBuf, icon: PathBuf| OwnPin {
             name: name.into(),
             aumid: None,
             exe: Some(program.to_string_lossy().to_lowercase()),
-            launch: LaunchRec::Exe { path: program, args: String::new() },
+            launch: LaunchRec::Exe {
+                path: program,
+                args: String::new(),
+            },
             icon: IconRec::File { path: icon },
         };
         let custom = PathBuf::from(r"C:\icons\mine.ico");
         let other = PathBuf::from(r"C:\Apps\Other\other.exe");
-        let pins = vec![pin("Firefox", firefox.clone(), site.clone()), pin("Firefox custom", firefox.clone(), custom.clone()), pin("Other", other, site)];
+        let pins = vec![
+            pin("Firefox", firefox.clone(), site.clone()),
+            pin("Firefox custom", firefox.clone(), custom.clone()),
+            pin("Other", other, site),
+        ];
         let file_path = root.join("dock-pins.json");
-        save(&file_path, &PinFile { version: 1, seeded: true, pins }).unwrap();
+        save(
+            &file_path,
+            &PinFile {
+                version: 1,
+                seeded: true,
+                pins,
+            },
+        )
+        .unwrap();
         assert_eq!(heal(&file_path), 1);
-        let Loaded::Found(f) = load_checked(&file_path) else { panic!("the file is gone") };
+        let Loaded::Found(f) = load_checked(&file_path) else {
+            panic!("the file is gone")
+        };
         assert_eq!(f.pins[0].icon, IconRec::File { path: firefox });
-        assert_eq!(f.pins[1].icon, IconRec::File { path: custom }, "a chosen picture stays");
-        assert!(matches!(&f.pins[2].icon, IconRec::File { path } if path.to_string_lossy().ends_with("site.ico")), "another program is left alone");
+        assert_eq!(
+            f.pins[1].icon,
+            IconRec::File { path: custom },
+            "a chosen picture stays"
+        );
+        assert!(
+            matches!(&f.pins[2].icon, IconRec::File { path } if path.to_string_lossy().ends_with("site.ico")),
+            "another program is left alone"
+        );
         assert_eq!(heal(&file_path), 0, "nothing more to repair");
         let _ = std::fs::remove_dir_all(&root);
     }
@@ -1007,13 +1448,22 @@ mod relocate_tests {
         use super::{IconRec, LaunchRec, OwnPin, PinFile};
         use std::path::{Path, PathBuf};
 
-        let mut f = PinFile { version: 1, seeded: true, pins: Vec::new() };
+        let mut f = PinFile {
+            version: 1,
+            seeded: true,
+            pins: Vec::new(),
+        };
         let this_pc = OwnPin {
             name: "This PC".into(),
             aumid: Some("rustyfiles:virtual:::{20d04fe0-3aea-1069-a2d8-08002b30309d}".into()),
             exe: None,
-            launch: LaunchRec::Exe { path: PathBuf::from(r"C:\app\rustyfiles.exe"), args: "::{20D04FE0-3AEA-1069-A2D8-08002B30309D}".into() },
-            icon: IconRec::Shell { name: "::{20D04FE0-3AEA-1069-A2D8-08002B30309D}".into() },
+            launch: LaunchRec::Exe {
+                path: PathBuf::from(r"C:\app\rustyfiles.exe"),
+                args: "::{20D04FE0-3AEA-1069-A2D8-08002B30309D}".into(),
+            },
+            icon: IconRec::Shell {
+                name: "::{20D04FE0-3AEA-1069-A2D8-08002B30309D}".into(),
+            },
         };
         assert!(f.pin_custom(this_pc.clone()));
         assert!(!f.pin_custom(this_pc));

@@ -20,8 +20,8 @@ use anyhow::{Context, Result, bail};
 use windows::Win32::Foundation::ERROR_SUCCESS;
 #[cfg(windows)]
 use windows::Win32::System::Registry::{
-    HKEY, HKEY_LOCAL_MACHINE, KEY_QUERY_VALUE, KEY_WOW64_32KEY, KEY_WOW64_64KEY, REG_SAM_FLAGS, RegCloseKey,
-    RegOpenKeyExW, RegQueryValueExW,
+    HKEY, HKEY_LOCAL_MACHINE, KEY_QUERY_VALUE, KEY_WOW64_32KEY, KEY_WOW64_64KEY, REG_SAM_FLAGS,
+    RegCloseKey, RegOpenKeyExW, RegQueryValueExW,
 };
 #[cfg(windows)]
 use windows::core::PCWSTR;
@@ -42,24 +42,44 @@ fn reg_string(subkey: &str, value: Option<&str>, view: REG_SAM_FLAGS) -> Option<
     unsafe {
         let sub = wide(subkey);
         let mut key = HKEY::default();
-        if RegOpenKeyExW(HKEY_LOCAL_MACHINE, PCWSTR(sub.as_ptr()), None, KEY_QUERY_VALUE | view, &mut key)
-            != ERROR_SUCCESS
+        if RegOpenKeyExW(
+            HKEY_LOCAL_MACHINE,
+            PCWSTR(sub.as_ptr()),
+            None,
+            KEY_QUERY_VALUE | view,
+            &mut key,
+        ) != ERROR_SUCCESS
         {
             return None;
         }
         let name = value.map(wide);
-        let name_ptr = name.as_ref().map(|n| PCWSTR(n.as_ptr())).unwrap_or(PCWSTR::null());
+        let name_ptr = name
+            .as_ref()
+            .map(|n| PCWSTR(n.as_ptr()))
+            .unwrap_or(PCWSTR::null());
         let mut size = 0u32;
         let mut out = None;
-        if RegQueryValueExW(key, name_ptr, None, None, None, Some(&mut size)) == ERROR_SUCCESS && size >= 2 {
+        if RegQueryValueExW(key, name_ptr, None, None, None, Some(&mut size)) == ERROR_SUCCESS
+            && size >= 2
+        {
             let mut buf = vec![0u16; size as usize / 2 + 1];
             let mut got = size;
-            if RegQueryValueExW(key, name_ptr, None, None, Some(buf.as_mut_ptr().cast()), Some(&mut got))
-                == ERROR_SUCCESS
+            if RegQueryValueExW(
+                key,
+                name_ptr,
+                None,
+                None,
+                Some(buf.as_mut_ptr().cast()),
+                Some(&mut got),
+            ) == ERROR_SUCCESS
             {
                 let n = (got as usize / 2).min(buf.len());
                 let s = String::from_utf16_lossy(&buf[..n]);
-                let s = s.trim_end_matches('\0').trim().trim_matches('"').to_string();
+                let s = s
+                    .trim_end_matches('\0')
+                    .trim()
+                    .trim_matches('"')
+                    .to_string();
                 if !s.is_empty() {
                     out = Some(s);
                 }
@@ -82,7 +102,11 @@ fn candidates() -> Vec<PathBuf> {
     for view in [KEY_WOW64_64KEY, KEY_WOW64_32KEY] {
         push_exe(reg_string(r"SOFTWARE\WinRAR", Some("exe64"), view));
         push_exe(reg_string(r"SOFTWARE\WinRAR", Some("exe32"), view));
-        push_exe(reg_string(r"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\WinRAR.exe", None, view));
+        push_exe(reg_string(
+            r"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\WinRAR.exe",
+            None,
+            view,
+        ));
     }
     for var in ["ProgramFiles", "ProgramFiles(x86)"] {
         if let Some(pf) = std::env::var_os(var) {
@@ -96,8 +120,15 @@ fn candidates() -> Vec<PathBuf> {
 /// (a GUI app's `PATH` is only `/usr/bin:/bin:/usr/sbin:/sbin`, so those are listed by hand).
 #[cfg(not(windows))]
 fn candidates() -> Vec<PathBuf> {
-    let mut dirs: Vec<PathBuf> = std::env::var_os("PATH").map(|p| std::env::split_paths(&p).collect()).unwrap_or_default();
-    for d in ["/opt/homebrew/bin", "/usr/local/bin", "/usr/local/rar", "/opt/local/bin"] {
+    let mut dirs: Vec<PathBuf> = std::env::var_os("PATH")
+        .map(|p| std::env::split_paths(&p).collect())
+        .unwrap_or_default();
+    for d in [
+        "/opt/homebrew/bin",
+        "/usr/local/bin",
+        "/usr/local/rar",
+        "/opt/local/bin",
+    ] {
         dirs.push(PathBuf::from(d));
     }
     if let Some(home) = std::env::var_os("HOME") {
@@ -120,7 +151,10 @@ fn method(level: u32) -> u32 {
 /// Arguments (without the program) of `Rar.exe a -ep1 -r -idq -y -m<n> [-hp<pw>] -- dest sources...`.
 /// `-hp` encrypts file data and names. Every item is a separate argv entry.
 fn rar_args(sources: &[PathBuf], dest: &Path, level: u32, password: Option<&str>) -> Vec<OsString> {
-    let mut a: Vec<OsString> = ["a", "-ep1", "-r", "-idq", "-y"].iter().map(OsString::from).collect();
+    let mut a: Vec<OsString> = ["a", "-ep1", "-r", "-idq", "-y"]
+        .iter()
+        .map(OsString::from)
+        .collect();
     a.push(format!("-m{}", method(level)).into());
     if let Some(pw) = password.filter(|p| !p.is_empty()) {
         a.push(format!("-hp{pw}").into());
@@ -190,12 +224,18 @@ fn run_rar(
         total,
         last_emit: 0,
         was_cancelled: false,
-        current: dest.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
+        current: dest
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default(),
     };
     ctx.emit(true);
 
     let mut cmd = Command::new(exe);
-    cmd.args(rar_args(sources, dest, level, password)).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    cmd.args(rar_args(sources, dest, level, password))
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
     #[cfg(windows)]
     cmd.creation_flags(CREATE_NO_WINDOW);
     let mut child = cmd
@@ -241,14 +281,33 @@ mod tests {
 
     #[test]
     fn args_are_separate_items() {
-        let a = rar_args(&[PathBuf::from(r"C:\a b\x.txt"), PathBuf::from(r"C:\d")], Path::new(r"C:\o\o.rar"), 5, Some("p w"));
+        let a = rar_args(
+            &[PathBuf::from(r"C:\a b\x.txt"), PathBuf::from(r"C:\d")],
+            Path::new(r"C:\o\o.rar"),
+            5,
+            Some("p w"),
+        );
         let s: Vec<String> = a.iter().map(|x| x.to_string_lossy().into_owned()).collect();
         assert_eq!(
             s,
-            ["a", "-ep1", "-r", "-idq", "-y", "-m3", "-hpp w", "--", r"C:\o\o.rar", r"C:\a b\x.txt", r"C:\d"]
+            [
+                "a",
+                "-ep1",
+                "-r",
+                "-idq",
+                "-y",
+                "-m3",
+                "-hpp w",
+                "--",
+                r"C:\o\o.rar",
+                r"C:\a b\x.txt",
+                r"C:\d"
+            ]
         );
-        let s: Vec<String> =
-            rar_args(&[PathBuf::from("x")], Path::new("o.rar"), 0, None).iter().map(|x| x.to_string_lossy().into_owned()).collect();
+        let s: Vec<String> = rar_args(&[PathBuf::from("x")], Path::new("o.rar"), 0, None)
+            .iter()
+            .map(|x| x.to_string_lossy().into_owned())
+            .collect();
         assert!(s.contains(&"-m0".to_string()) && !s.iter().any(|x| x.starts_with("-hp")));
         assert_eq!(method(9), 5);
         assert_eq!(method(99), 5);
@@ -278,7 +337,16 @@ mod tests {
         std::fs::write(&dest, b"x").unwrap();
         let src = d.join("s.txt");
         std::fs::write(&src, b"s").unwrap();
-        let e = run_rar(Path::new("nonexistent-rar.exe"), &[src], &dest, 3, None, &mut |_| {}, &|| false).unwrap_err();
+        let e = run_rar(
+            Path::new("nonexistent-rar.exe"),
+            &[src],
+            &dest,
+            3,
+            None,
+            &mut |_| {},
+            &|| false,
+        )
+        .unwrap_err();
         assert!(format!("{e:#}").contains("Dosya zaten var"));
         assert_eq!(std::fs::read(&dest).unwrap(), b"x");
         let _ = std::fs::remove_dir_all(&d);
@@ -290,7 +358,18 @@ mod tests {
         let src = d.join("s.txt");
         std::fs::write(&src, b"s").unwrap();
         let dest = d.join("y.rar");
-        assert!(run_rar(Path::new("nonexistent-rar.exe"), &[src], &dest, 3, None, &mut |_| {}, &|| false).is_err());
+        assert!(
+            run_rar(
+                Path::new("nonexistent-rar.exe"),
+                &[src],
+                &dest,
+                3,
+                None,
+                &mut |_| {},
+                &|| false
+            )
+            .is_err()
+        );
         assert!(!dest.exists());
         let _ = std::fs::remove_dir_all(&d);
     }
@@ -304,9 +383,17 @@ mod tests {
         std::fs::create_dir_all(d.join("p")).unwrap();
         std::fs::write(d.join("p/a.txt"), b"merhaba").unwrap();
         let dest = d.join("o.rar");
-        let st = compress_rar(&[d.join("p")], &dest, 5, Some("pw"), &mut |_| {}, &|| false).unwrap();
+        let st =
+            compress_rar(&[d.join("p")], &dest, 5, Some("pw"), &mut |_| {}, &|| false).unwrap();
         assert_eq!(st.files, 1);
-        let l = crate::list_with(&dest, &crate::Options { password: Some("pw".into()), ..Default::default() }).unwrap();
+        let l = crate::list_with(
+            &dest,
+            &crate::Options {
+                password: Some("pw".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
         assert!(l.iter().any(|e| e.path.ends_with("a.txt")));
         let _ = std::fs::remove_dir_all(&d);
     }

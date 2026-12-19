@@ -13,7 +13,11 @@ use gpui_kit::*;
 
 /// The kept rows of `key`, when there are `n` of them (a dialog whose rows changed since does not get stale ones).
 pub fn rows(cx: &App, key: &str, n: usize) -> Option<Vec<usize>> {
-    cx.global::<crate::settings::Settings>().convert_defaults.get(key).filter(|v| v.len() == n).cloned()
+    cx.global::<crate::settings::Settings>()
+        .convert_defaults
+        .get(key)
+        .filter(|v| v.len() == n)
+        .cloned()
 }
 
 /// Puts the kept rows of `key` into a dialog's cells as it opens.
@@ -36,8 +40,17 @@ pub fn save(cx: &mut App, key: &str, cells: &[&Rc<Cell<usize>>]) {
 
 /// A dialog's defaults in one call: the rows set from the kept ones, the "keep" check box and its cell, and the "reset" side button
 /// (only when something is kept), which forgets the kept rows and puts the rows back as the dialog first had them.
-pub fn prepare(cx: &App, key: &str, cells: &[&Rc<Cell<usize>>]) -> (crate::prompt::Check, Rc<Cell<bool>>, Option<crate::prompt::SideButton>) {
-    let first: Vec<(Rc<Cell<usize>>, usize)> = cells.iter().map(|c| ((*c).clone(), c.get())).collect();
+pub fn prepare(
+    cx: &App,
+    key: &str,
+    cells: &[&Rc<Cell<usize>>],
+) -> (
+    crate::prompt::Check,
+    Rc<Cell<bool>>,
+    Option<crate::prompt::SideButton>,
+) {
+    let first: Vec<(Rc<Cell<usize>>, usize)> =
+        cells.iter().map(|c| ((*c).clone(), c.get())).collect();
     let kept = rows(cx, key, cells.len()).is_some();
     apply(cx, key, cells);
     let (check, keep) = check();
@@ -62,5 +75,12 @@ pub fn prepare(cx: &App, key: &str, cells: &[&Rc<Cell<usize>>]) -> (crate::promp
 /// The dialog's check box, and the cell that says whether it is ticked.
 pub fn check() -> (crate::prompt::Check, Rc<Cell<bool>>) {
     let on = Rc::new(Cell::new(false));
-    (crate::prompt::Check { label: crate::t!("Bu ayarlar varsayılan olsun").into(), note: crate::t!("Tek tıkla dönüştürmede de").into(), on: on.clone() }, on)
+    (
+        crate::prompt::Check {
+            label: crate::t!("Bu ayarlar varsayılan olsun").into(),
+            note: crate::t!("Tek tıkla dönüştürmede de").into(),
+            on: on.clone(),
+        },
+        on,
+    )
 }

@@ -29,7 +29,9 @@
 //! until a guard is confirmed again.
 
 use crate::statefile::ShellStateFile;
-use crate::tbmodel::{self, Gate, GuardStatus, HideRecord, LiveWindow, MonitorGeom, Refusal, Target, Backoff};
+use crate::tbmodel::{
+    self, Backoff, Gate, GuardStatus, HideRecord, LiveWindow, MonitorGeom, Refusal, Target,
+};
 use crate::tbwork::{self, Verdict};
 
 /// How long the host waits for the guard to say it is armed.
@@ -66,7 +68,10 @@ impl Fight {
     /// May the window be hidden again at `now` (ms on any clock that only goes forward)? Counts the re-hide when it may.
     fn may(&mut self, now: u64) -> bool {
         if now.saturating_sub(self.since) >= FIGHT_WINDOW_MS {
-            *self = Fight { since: now, count: 0 };
+            *self = Fight {
+                since: now,
+                count: 0,
+            };
         }
         if self.count >= FIGHT_MOST {
             return false;
@@ -107,18 +112,28 @@ pub trait HideWorld {
     /// The monitors, with the work area each has NOW. `primary` marks the one the dock sits on.
     fn monitors(&mut self) -> Vec<MonitorGeom>;
     /// Explorer may park taskbars on other monitors while any display is in full screen.
-    fn any_fullscreen(&mut self) -> bool { false }
+    fn any_fullscreen(&mut self) -> bool {
+        false
+    }
     /// The rectangles of the monitors that have a full-screen program in front. The default says "all of them" while
     /// [`HideWorld::any_fullscreen`] is true: a world that cannot tell the monitors apart leaves every taskbar alone, as before.
     fn fullscreen_rects(&mut self) -> Vec<[i32; 4]> {
-        if self.any_fullscreen() { self.monitors().into_iter().map(|m| m.rect).collect() } else { Vec::new() }
+        if self.any_fullscreen() {
+            self.monitors().into_iter().map(|m| m.rect).collect()
+        } else {
+            Vec::new()
+        }
     }
     /// Does Explorer's taskbar hide itself (its own auto-hide is on)? Then it reserves no strip, and a band that is registered with
     /// Explorer is the whole reservation - kept by Explorer through every recomputation of the work area. (A work area set behind
     /// Explorer's back is lost at each of them: measured, it came back seconds to a minute later, and never on a second monitor.)
-    fn explorer_keeps_bands(&mut self) -> bool { false }
+    fn explorer_keeps_bands(&mut self) -> bool {
+        false
+    }
     /// Whether Explorer's taskbar hides itself now (`None`: not known), for putting the work areas back.
-    fn taskbar_autohides(&mut self) -> Option<bool> { None }
+    fn taskbar_autohides(&mut self) -> Option<bool> {
+        None
+    }
     /// The docks on the other monitors register these bands with Explorer themselves (monitor id, thickness in device px), as the
     /// dock on the primary monitor does with its own. An empty list: none, the registrations are given back. Does not wait.
     fn dock_other_bands(&mut self, bands: &[(String, i32)]) {
@@ -344,7 +359,9 @@ impl Controller {
         if stale {
             w.warn("taskbar: a record of hidden windows from an earlier run was found; showing them first");
             if let Err(e) = self.restore(w) {
-                w.warn(&format!("taskbar: the earlier run's windows could not all be shown: {e}"));
+                w.warn(&format!(
+                    "taskbar: the earlier run's windows could not all be shown: {e}"
+                ));
             }
         }
     }
@@ -391,7 +408,8 @@ impl Controller {
             && !self.hidden.is_empty()
             && let Ok(live) = w.list_taskbars()
         {
-            self.hidden.retain(|t| tbmodel::judge(t, &live) == tbmodel::Verdict::Valid);
+            self.hidden
+                .retain(|t| tbmodel::judge(t, &live) == tbmodel::Verdict::Valid);
             self.refresh_bars(&live);
         }
         self.reconcile(w);
@@ -402,7 +420,12 @@ impl Controller {
         self.set_band_on(w, band_px, tbwork::DockEdge::Bottom);
     }
 
-    pub fn set_band_on(&mut self, w: &mut dyn HideWorld, band_px: Option<i32>, position: tbwork::DockEdge) {
+    pub fn set_band_on(
+        &mut self,
+        w: &mut dyn HideWorld,
+        band_px: Option<i32>,
+        position: tbwork::DockEdge,
+    ) {
         if band_px == self.band_px && position == self.position && self.band_known {
             return;
         }
@@ -519,7 +542,9 @@ impl Controller {
         // Do not take work areas while Explorer is handling full screen on ANY monitor.
         if w.any_fullscreen() {
             if matches!(self.edge, Edge::Releasing { .. }) {
-                self.edge = Edge::Releasing { since_ms: w.now_ms() };
+                self.edge = Edge::Releasing {
+                    since_ms: w.now_ms(),
+                };
             }
             // (Discord report of 2026-12-16, 1.3.0-beta.1: a taskbar of ANOTHER monitor that Explorer shows meanwhile is hidden again; leaving all of them alone
             // made it come up at the bottom edge or at a notification for as long as the video played)
@@ -578,7 +603,11 @@ impl Controller {
         let mons: Vec<[i32; 4]> = w.monitors().into_iter().map(|m| m.rect).collect();
         let to_hide: Vec<Target> = tbmodel::windows_to_hide(&live)
             .into_iter()
-            .filter(|t| live.iter().find(|l| l.handle == t.handle).is_some_and(|l| !tbmodel::on_monitor_of(l.rect, &mons, &fs)))
+            .filter(|t| {
+                live.iter()
+                    .find(|l| l.handle == t.handle)
+                    .is_some_and(|l| !tbmodel::on_monitor_of(l.rect, &mons, &fs))
+            })
             .collect();
         let to_hide = self.cap_fights(w, &live, to_hide);
         if !to_hide.is_empty() {
@@ -608,7 +637,11 @@ impl Controller {
 
     /// The rectangles of the taskbar windows we hid, as they are now (a monitor may have changed).
     fn refresh_bars(&mut self, live: &[LiveWindow]) {
-        self.bars = self.hidden.iter().filter_map(|t| live.iter().find(|l| l.handle == t.handle).map(|l| l.rect)).collect();
+        self.bars = self
+            .hidden
+            .iter()
+            .filter_map(|t| live.iter().find(|l| l.handle == t.handle).map(|l| l.rect))
+            .collect();
     }
 
     fn ensure_guard(&mut self, w: &mut dyn HideWorld) -> Result<(), Refusal> {
@@ -657,7 +690,10 @@ impl Controller {
         }
         let mut adopted = 0;
         for (t, rect) in std::mem::take(&mut self.late) {
-            match live.iter().find(|l| l.handle == t.handle && l.pid == t.pid && l.start == t.start) {
+            match live
+                .iter()
+                .find(|l| l.handle == t.handle && l.pid == t.pid && l.start == t.start)
+            {
                 Some(l) if !l.visible => {
                     if !self.hidden.iter().any(|h| h.handle == t.handle) {
                         self.hidden.push(t.clone());
@@ -673,14 +709,21 @@ impl Controller {
         }
         if adopted > 0 {
             self.refusal = None;
-            w.log(&format!("taskbar: {adopted} taskbar window(s) hidden a moment late are taken on as ours"));
+            w.log(&format!(
+                "taskbar: {adopted} taskbar window(s) hidden a moment late are taken on as ours"
+            ));
         }
     }
 
     /// Windows hidden by us that are visible again are counted as re-shows of Explorer (see [`FIGHT_MOST`]); a window whose budget
     /// is used up is left visible: it is taken out of `hidden`, `late` and the bars, and out of the record on disk, so nothing
     /// counts it as ours any more — its strip is Explorer's again (`release_unheld_edge`, or the plan of the next pass).
-    fn cap_fights(&mut self, w: &mut dyn HideWorld, live: &[LiveWindow], to_hide: Vec<Target>) -> Vec<Target> {
+    fn cap_fights(
+        &mut self,
+        w: &mut dyn HideWorld,
+        live: &[LiveWindow],
+        to_hide: Vec<Target>,
+    ) -> Vec<Target> {
         let now = w.now_ms();
         let mut kept = Vec::with_capacity(to_hide.len());
         for t in to_hide {
@@ -688,7 +731,8 @@ impl Controller {
                 continue;
             }
             // A first hide is never a fight: only a window we already asked for (hidden, or asked and still visible) is one.
-            let ours = self.hidden.iter().any(|h| h.handle == t.handle) || self.late.iter().any(|(x, _)| x.handle == t.handle);
+            let ours = self.hidden.iter().any(|h| h.handle == t.handle)
+                || self.late.iter().any(|(x, _)| x.handle == t.handle);
             if !ours {
                 kept.push(t);
                 continue;
@@ -730,17 +774,30 @@ impl Controller {
         // The record first: it must be on disk before any window is hidden.
         let now = w.now_ms();
         let mut st = w.load_state();
-        let rec: HideRecord = tbmodel::merge_record(st.hidden_taskbar().as_ref(), &to_hide, self.host_pid, self.host_start, now);
+        let rec: HideRecord = tbmodel::merge_record(
+            st.hidden_taskbar().as_ref(),
+            &to_hide,
+            self.host_pid,
+            self.host_start,
+            now,
+        );
         st.set_hidden_taskbar(&rec);
         st.set_pending_restore(true);
         let saved = match w.save_state(&st) {
             Ok(()) => true,
             Err(e) => {
-                w.warn(&format!("taskbar: the state file could not be written: {e}"));
+                w.warn(&format!(
+                    "taskbar: the state file could not be written: {e}"
+                ));
                 false
             }
         };
-        let gate = Gate { setting_on: self.want, explorer_shell: true, guard: self.guard, record_saved: saved };
+        let gate = Gate {
+            setting_on: self.want,
+            explorer_shell: true,
+            guard: self.guard,
+            record_saved: saved,
+        };
         if let Err(r) = tbmodel::may_hide(&gate) {
             self.refusal = Some(r);
             return;
@@ -755,7 +812,11 @@ impl Controller {
         }
         // The hide counts once it is CONFIRMED: the windows are hidden. Nothing else (the dock's edge, the work areas) is touched
         // for a window that was only asked to hide.
-        let still_visible = if asked.is_empty() { Vec::new() } else { w.wait_hidden(&asked) };
+        let still_visible = if asked.is_empty() {
+            Vec::new()
+        } else {
+            w.wait_hidden(&asked)
+        };
         let mut done = 0;
         for t in &asked {
             if still_visible.iter().any(|v| v.handle == t.handle) {
@@ -782,7 +843,9 @@ impl Controller {
         }
         if done > 0 {
             self.refusal = None;
-            w.log(&format!("taskbar: {done} Explorer taskbar window(s) hidden"));
+            w.log(&format!(
+                "taskbar: {done} Explorer taskbar window(s) hidden"
+            ));
         }
         if !self.hidden.is_empty() {
             self.drive_edge(w);
@@ -817,7 +880,8 @@ impl Controller {
                 }
                 let mons = w.monitors();
                 let plan = self.plan(&mons);
-                if !self.foreign_said && plan.monitors.iter().any(|m| m.verdict == Verdict::Foreign) {
+                if !self.foreign_said && plan.monitors.iter().any(|m| m.verdict == Verdict::Foreign)
+                {
                     self.foreign_said = true;
                     w.warn("taskbar: another toolbar reserves room on a monitor (or the taskbar edge is ambiguous); its work area is left alone and the taskbar's strip stays there");
                 }
@@ -896,7 +960,9 @@ impl Controller {
     /// host's window. A removal that Explorer did not take would leave its band in the work area, and a work area set on top of it
     /// would be a second strip. So the work area is read, too: while it still is the monitor less the strip less a band, nothing is set.
     fn continue_release(&mut self, w: &mut dyn HideWorld, now: u64) {
-        let Edge::Releasing { since_ms } = self.edge else { return };
+        let Edge::Releasing { since_ms } = self.edge else {
+            return;
+        };
         if w.dock_edge_ready() && self.explorer_dropped_band(w) {
             self.edge = Edge::Ours;
             self.edge_failures = 0;
@@ -906,14 +972,21 @@ impl Controller {
             w.dock_give_back_edge();
             self.dock_edge = None;
             self.edge = Edge::Free;
-        self.held.clear();
+            self.held.clear();
             self.fail_edge(now);
         }
     }
 
     /// Does the primary monitor's work area show that Explorer holds no band of the dock's any more?
     fn explorer_dropped_band(&mut self, w: &mut dyn HideWorld) -> bool {
-        let plan = tbwork::plan_edge_bands_on(&w.monitors(), &self.bars, self.band_px, &[], &[], self.position);
+        let plan = tbwork::plan_edge_bands_on(
+            &w.monitors(),
+            &self.bars,
+            self.band_px,
+            &[],
+            &[],
+            self.position,
+        );
         !plan.primary().is_some_and(|m| m.band_held)
     }
 
@@ -947,7 +1020,14 @@ impl Controller {
     /// What the rules want on these monitors, from the bars we hid, the band of the dock on the primary one, the bands of the docks on
     /// the others and the rectangles this controller set itself.
     fn plan(&self, mons: &[MonitorGeom]) -> tbwork::EdgePlan {
-        tbwork::plan_edge_bands_on(mons, &self.bars, self.band_px, &self.held_rects(), &self.other_bands, self.position)
+        tbwork::plan_edge_bands_on(
+            mons,
+            &self.bars,
+            self.band_px,
+            &self.held_rects(),
+            &self.other_bands,
+            self.position,
+        )
     }
 
     /// Writes the user's own work area of every monitor that is or is about to be ours into the state file (with `pending_restore`),
@@ -965,7 +1045,9 @@ impl Controller {
         match w.save_state(&st) {
             Ok(()) => true,
             Err(e) => {
-                w.warn(&format!("taskbar: the state file could not be written; the work area is left alone: {e}"));
+                w.warn(&format!(
+                    "taskbar: the state file could not be written; the work area is left alone: {e}"
+                ));
                 false
             }
         }
@@ -994,7 +1076,11 @@ impl Controller {
         // every two seconds, and the work area must be the one the dock stands under at every one of them.)
         let band_changed = std::mem::take(&mut self.band_owed);
         // A changing dock band is exempt only when Explorer has not also reset a previously held work area.
-        let explorer_reset = changes.iter().any(|c| self.held.iter().any(|(id, rect)| *id == c.id && *rect != c.from));
+        let explorer_reset = changes.iter().any(|c| {
+            self.held
+                .iter()
+                .any(|(id, rect)| *id == c.id && *rect != c.from)
+        });
         if !(band_changed && !explorer_reset) && !self.throttle.allow(now) {
             if !self.throttle_said {
                 self.throttle_said = true;
@@ -1028,7 +1114,8 @@ impl Controller {
                 if self.restore_attempts >= RESTORE_RETRY_LIMIT {
                     self.restore_pending = false;
                 } else {
-                    let pause = (RESTORE_RETRY_BASE_MS << self.restore_attempts.min(8)).min(RESTORE_RETRY_MAX_MS);
+                    let pause = (RESTORE_RETRY_BASE_MS << self.restore_attempts.min(8))
+                        .min(RESTORE_RETRY_MAX_MS);
                     self.next_restore_ms = w.now_ms() + pause;
                     self.restore_attempts += 1;
                     self.restore_pending = true;
@@ -1103,8 +1190,15 @@ impl Controller {
         // applied blindly lands on whatever monitor is nearest. The taskbars are read again, now that they are shown.
         let originals = st.original_work_areas();
         if st.pending_restore() {
-            let bars: Vec<[i32; 4]> = w.list_taskbars().unwrap_or_else(|_| live.clone()).iter().filter(|b| b.explorer && b.visible).map(|b| b.rect).collect();
-            let back = tbwork::work_restore(&originals, &w.monitors(), &bars, w.taskbar_autohides());
+            let bars: Vec<[i32; 4]> = w
+                .list_taskbars()
+                .unwrap_or_else(|_| live.clone())
+                .iter()
+                .filter(|b| b.explorer && b.visible)
+                .map(|b| b.rect)
+                .collect();
+            let back =
+                tbwork::work_restore(&originals, &w.monitors(), &bars, w.taskbar_autohides());
             if back.refreshed > 0 || back.dropped > 0 {
                 w.warn(&format!("taskbar: the screen changed while the taskbar was hidden; {} work area(s) worked out again, {} left to Explorer", back.refreshed, back.dropped));
             }
@@ -1126,7 +1220,7 @@ impl Controller {
                 w.dock_give_back_edge();
             }
             self.edge = Edge::Free;
-        self.held.clear();
+            self.held.clear();
             self.edge_failures = 0;
             self.next_edge_try_ms = 0;
         }
@@ -1136,7 +1230,9 @@ impl Controller {
         st.set_original_work_areas(&[]);
         self.held.clear();
         if let Err(e) = w.save_state(&st) {
-            w.warn(&format!("taskbar: the record could not be removed (the windows are shown): {e}"));
+            w.warn(&format!(
+                "taskbar: the record could not be removed (the windows are shown): {e}"
+            ));
         }
         self.hidden.clear();
         self.bars.clear();
@@ -1156,7 +1252,9 @@ impl Controller {
             }
             Err(e) => {
                 // The guard stays as the net; the timer tries again meanwhile (`retry_restore`), and tells the guard when it works.
-                w.warn(&format!("taskbar: not restored ({e}); it is tried again, and the guard stays to do it"));
+                w.warn(&format!(
+                    "taskbar: not restored ({e}); it is tried again, and the guard stays to do it"
+                ));
             }
         }
     }

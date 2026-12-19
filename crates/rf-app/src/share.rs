@@ -14,10 +14,15 @@ pub fn open(hwnd: isize, paths: Vec<PathBuf>, cx: &mut App) {
         return;
     }
     let title = match paths.as_slice() {
-        [one] => one.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
+        [one] => one
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default(),
         many => format!("{} {}", many.len(), t!("öğe")),
     };
-    let ready = cx.background_executor().spawn(async move { rf_win::share::prepare(&paths) });
+    let ready = cx
+        .background_executor()
+        .spawn(async move { rf_win::share::prepare(&paths) });
     cx.spawn(async move |_| match ready.await {
         Ok(items) => {
             if let Err(e) = rf_win::share::show(hwnd, items, &title) {

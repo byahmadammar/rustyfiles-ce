@@ -17,9 +17,9 @@ use hadris_fs::{DirCursor, FileType, MountOptions, NodeId, OpenMode};
 use hadris_io::StdIo;
 use hadris_iso::sync::IsoFs;
 use hadris_storage::BlockSize;
-use hadris_udf::sync::UdfFs;
 use hadris_storage::ReadOnly;
 use hadris_storage::sync::StreamDevice;
+use hadris_udf::sync::UdfFs;
 
 use super::volume::{ReadSeek, open_source};
 use super::{ArchiveEntry, ExtractStats, Extractor, Options, Progress, sanitize};
@@ -38,17 +38,31 @@ struct Node {
 }
 
 fn device(path: &Path) -> Result<Device> {
-    let src = open_source(path).with_context(|| crate::tr::tr("Arşiv açılamadı: {path}").replace("{path}", &path.display().to_string()))?;
-    StreamDevice::new(ReadOnly::new(StdIo::new(src)), BlockSize::new(2048).unwrap())
-        .map_err(|e| anyhow!(crate::tr::tr("ISO okunamadı: {error}").replace("{error}", &format!("{e:?}"))))
+    let src = open_source(path).with_context(|| {
+        crate::tr::tr("Arşiv açılamadı: {path}").replace("{path}", &path.display().to_string())
+    })?;
+    StreamDevice::new(
+        ReadOnly::new(StdIo::new(src)),
+        BlockSize::new(2048).unwrap(),
+    )
+    .map_err(|e| {
+        anyhow!(crate::tr::tr("ISO okunamadı: {error}").replace("{error}", &format!("{e:?}")))
+    })
 }
 
 fn open_iso(path: &Path) -> Result<IsoFs<Device>> {
-    IsoFs::mount(device(path)?, MountOptions::new()).map_err(|e| anyhow!(crate::tr::tr("ISO okunamadı (bozuk olabilir): {error}").replace("{error}", &e.to_string())))
+    IsoFs::mount(device(path)?, MountOptions::new()).map_err(|e| {
+        anyhow!(
+            crate::tr::tr("ISO okunamadı (bozuk olabilir): {error}")
+                .replace("{error}", &e.to_string())
+        )
+    })
 }
 
 fn open_udf(path: &Path) -> Result<UdfFs<Device>> {
-    UdfFs::mount(device(path)?, MountOptions::new()).map_err(|e| anyhow!(crate::tr::tr("UDF okunamadı: {error}").replace("{error}", &e.to_string())))
+    UdfFs::mount(device(path)?, MountOptions::new()).map_err(|e| {
+        anyhow!(crate::tr::tr("UDF okunamadı: {error}").replace("{error}", &e.to_string()))
+    })
 }
 
 /// Walks the whole tree (depth-first, directories before their children); links and special
@@ -62,21 +76,45 @@ fn walk<F: FileSystem>(fs: &mut F) -> Result<Vec<Node>> {
         }
         let mut children = Vec::new();
         let mut cursor = DirCursor::START;
-        while let Some(e) = fs.readdir(dir, cursor).map_err(|e| anyhow!(crate::tr::tr("ISO klasörü okunamadı: {error}").replace("{error}", &e.to_string())))? {
+        while let Some(e) = fs.readdir(dir, cursor).map_err(|e| {
+            anyhow!(
+                crate::tr::tr("ISO klasörü okunamadı: {error}").replace("{error}", &e.to_string())
+            )
+        })? {
             cursor = e.next_cursor();
             let name = String::from_utf8_lossy(e.name().as_bytes()).into_owned();
             if name == "." || name == ".." || name.is_empty() {
                 continue;
             }
             let meta = e.metadata();
-            let path = if prefix.is_empty() { name } else { format!("{prefix}/{name}") };
+            let path = if prefix.is_empty() {
+                name
+            } else {
+                format!("{prefix}/{name}")
+            };
             let mtime = meta.modified().map(|d| {
                 let s = d.unix_seconds();
-                if s >= 0 { UNIX_EPOCH + Duration::from_secs(s as u64) } else { UNIX_EPOCH - Duration::from_secs(s.unsigned_abs()) }
+                if s >= 0 {
+                    UNIX_EPOCH + Duration::from_secs(s as u64)
+                } else {
+                    UNIX_EPOCH - Duration::from_secs(s.unsigned_abs())
+                }
             });
             match meta.file_type() {
-                FileType::Dir => children.push(Node { path, id: e.node(), is_dir: true, size: 0, mtime }),
-                FileType::File => children.push(Node { path, id: e.node(), is_dir: false, size: meta.len(), mtime }),
+                FileType::Dir => children.push(Node {
+                    path,
+                    id: e.node(),
+                    is_dir: true,
+                    size: 0,
+                    mtime,
+                }),
+                FileType::File => children.push(Node {
+                    path,
+                    id: e.node(),
+                    is_dir: false,
+                    size: meta.len(),
+                    mtime,
+                }),
                 _ => {}
             }
             if out.len() + children.len() > MAX_ENTRIES {
@@ -130,7 +168,10 @@ impl<F: FileSystem> std::io::Read for NodeReader<'_, F> {
         if self.off >= self.size {
             return Ok(0);
         }
-        let n = self.fs.read(self.node, self.off, buf).map_err(|e| std::io::Error::other(e.to_string()))?;
+        let n = self
+            .fs
+            .read(self.node, self.off, buf)
+            .map_err(|e| std::io::Error::other(e.to_string()))?;
         self.off += n as u64;
         Ok(n)
     }
@@ -146,7 +187,13 @@ pub fn extract(
     if let Ok(mut udf) = open_udf(path) {
         return extract_fs(&mut udf, dest, &crate::Only::new(opts), progress, cancelled);
     }
-    extract_fs(&mut open_iso(path)?, dest, &crate::Only::new(opts), progress, cancelled)
+    extract_fs(
+        &mut open_iso(path)?,
+        dest,
+        &crate::Only::new(opts),
+        progress,
+        cancelled,
+    )
 }
 
 fn extract_fs<F: FileSystem>(
@@ -164,7 +211,9 @@ fn extract_fs<F: FileSystem>(
     }
     let mut ex = Extractor::new(dest, total, None, progress, cancelled).only(only.clone());
     for n in &nodes {
-        let Some(rel) = sanitize(&n.path)? else { continue };
+        let Some(rel) = sanitize(&n.path)? else {
+            continue;
+        };
         if n.is_dir {
             ex.dir(&rel, &n.path)?;
             continue;
@@ -172,8 +221,22 @@ fn extract_fs<F: FileSystem>(
         if !only.wants(&rel) {
             continue;
         }
-        fs.open(n.id, OpenMode::Read).map_err(|e| anyhow!(crate::tr::tr("ISO dosyası açılamadı: {error}").replace("{error}", &e.to_string())))?;
-        let res = ex.file(&rel, &n.path, &mut NodeReader { fs: &mut *fs, node: n.id, off: 0, size: n.size }, n.mtime);
+        fs.open(n.id, OpenMode::Read).map_err(|e| {
+            anyhow!(
+                crate::tr::tr("ISO dosyası açılamadı: {error}").replace("{error}", &e.to_string())
+            )
+        })?;
+        let res = ex.file(
+            &rel,
+            &n.path,
+            &mut NodeReader {
+                fs: &mut *fs,
+                node: n.id,
+                off: 0,
+                size: n.size,
+            },
+            n.mtime,
+        );
         let _ = fs.close(n.id);
         res?;
     }

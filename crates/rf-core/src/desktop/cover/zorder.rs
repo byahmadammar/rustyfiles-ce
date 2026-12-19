@@ -139,7 +139,9 @@ pub fn is_in_place(order: &[Hwnd], mine: &[Hwnd], desktop: Option<Hwnd>) -> bool
         return false;
     }
     // the block right before the desktop (or at the very end) is made of our windows and nothing else
-    order[end - present.len()..end].iter().all(|w| present.contains(w))
+    order[end - present.len()..end]
+        .iter()
+        .all(|w| present.contains(w))
 }
 
 #[cfg(test)]
@@ -151,93 +153,215 @@ mod tests {
     const DESKTOP: Hwnd = 7;
 
     fn desk(above: Option<(Hwnd, bool)>) -> Desktop {
-        Desktop { window: Some(DESKTOP), above: above.map(|(hwnd, topmost)| Neighbour { hwnd, topmost }) }
+        Desktop {
+            window: Some(DESKTOP),
+            above: above.map(|(hwnd, topmost)| Neighbour { hwnd, topmost }),
+        }
     }
     fn change(flags: u32, topmost: bool, raised: bool) -> PosChange {
-        PosChange { me: ME, me_topmost: topmost, flags, raised }
+        PosChange {
+            me: ME,
+            me_topmost: topmost,
+            flags,
+            raised,
+        }
     }
 
     #[test]
     fn a_window_is_put_behind_the_window_that_is_above_the_desktop_not_behind_the_desktop() {
         // an ordinary window (50) is the lowest one above the desktop: we go right behind it, and so directly above the desktop
-        assert_eq!(on_pos_changing(&change(0, false, false), &desk(Some((50, false)))), Verdict::InsertAfter(50));
+        assert_eq!(
+            on_pos_changing(&change(0, false, false), &desk(Some((50, false)))),
+            Verdict::InsertAfter(50)
+        );
         // another cover window is directly above the desktop: behind that one (they share the band)
-        assert_eq!(on_pos_changing(&change(0, false, false), &desk(Some((OTHER, false)))), Verdict::InsertAfter(OTHER));
+        assert_eq!(
+            on_pos_changing(&change(0, false, false), &desk(Some((OTHER, false)))),
+            Verdict::InsertAfter(OTHER)
+        );
     }
 
     #[test]
     fn a_request_to_rise_is_turned_into_staying_where_we_are() {
         // the click that activated us made Windows ask for HWND_TOP; we are already directly above the desktop
-        assert_eq!(on_pos_changing(&change(0, false, false), &desk(Some((ME, false)))), Verdict::KeepOrder);
+        assert_eq!(
+            on_pos_changing(&change(0, false, false), &desk(Some((ME, false)))),
+            Verdict::KeepOrder
+        );
     }
 
     #[test]
     fn a_request_that_does_not_touch_the_order_or_hides_the_window_passes() {
-        assert_eq!(on_pos_changing(&change(SWP_NOZORDER, false, false), &desk(Some((50, false)))), Verdict::Keep);
-        assert_eq!(on_pos_changing(&change(SWP_HIDEWINDOW, false, false), &desk(Some((50, false)))), Verdict::Keep);
-        assert_eq!(on_pos_changing(&change(SWP_NOZORDER | 0x0010, true, false), &desk(None)), Verdict::Keep);
+        assert_eq!(
+            on_pos_changing(
+                &change(SWP_NOZORDER, false, false),
+                &desk(Some((50, false)))
+            ),
+            Verdict::Keep
+        );
+        assert_eq!(
+            on_pos_changing(
+                &change(SWP_HIDEWINDOW, false, false),
+                &desk(Some((50, false)))
+            ),
+            Verdict::Keep
+        );
+        assert_eq!(
+            on_pos_changing(&change(SWP_NOZORDER | 0x0010, true, false), &desk(None)),
+            Verdict::Keep
+        );
     }
 
     #[test]
     fn behind_a_topmost_neighbour_the_window_must_not_become_topmost() {
         // only the taskbar (topmost) is above the desktop: "behind the taskbar" would make us topmost, and HWND_NOTOPMOST would do
         // nothing for a window that is not topmost; HWND_TOP is the top of the non-topmost band, which is right above the desktop
-        assert_eq!(on_pos_changing(&change(0, false, false), &desk(Some((50, true)))), Verdict::InsertAfter(HWND_TOP));
+        assert_eq!(
+            on_pos_changing(&change(0, false, false), &desk(Some((50, true)))),
+            Verdict::InsertAfter(HWND_TOP)
+        );
     }
 
     #[test]
     fn a_window_that_starts_topmost_is_brought_down_even_when_it_is_the_neighbour() {
-        assert_eq!(on_pos_changing(&change(0, true, false), &desk(Some((ME, true)))), Verdict::InsertAfter(HWND_NOTOPMOST));
-        assert_eq!(on_pos_changing(&change(0, true, false), &desk(Some((50, false)))), Verdict::InsertAfter(50), "behind a non-topmost window the topmost style goes");
+        assert_eq!(
+            on_pos_changing(&change(0, true, false), &desk(Some((ME, true)))),
+            Verdict::InsertAfter(HWND_NOTOPMOST)
+        );
+        assert_eq!(
+            on_pos_changing(&change(0, true, false), &desk(Some((50, false)))),
+            Verdict::InsertAfter(50),
+            "behind a non-topmost window the topmost style goes"
+        );
     }
 
     #[test]
     fn nothing_above_the_desktop_means_the_top() {
-        assert_eq!(on_pos_changing(&change(0, false, false), &desk(None)), Verdict::InsertAfter(HWND_TOP));
+        assert_eq!(
+            on_pos_changing(&change(0, false, false), &desk(None)),
+            Verdict::InsertAfter(HWND_TOP)
+        );
     }
 
     #[test]
     fn without_a_shell_window_the_bottom() {
-        assert_eq!(on_pos_changing(&change(0, false, false), &Desktop { window: None, above: None }), Verdict::InsertAfter(HWND_BOTTOM));
+        assert_eq!(
+            on_pos_changing(
+                &change(0, false, false),
+                &Desktop {
+                    window: None,
+                    above: None
+                }
+            ),
+            Verdict::InsertAfter(HWND_BOTTOM)
+        );
     }
 
     #[test]
     fn while_the_desktop_is_shown_the_window_goes_to_the_top() {
-        assert_eq!(on_pos_changing(&change(0, false, true), &desk(Some((50, false)))), Verdict::InsertAfter(HWND_TOP));
+        assert_eq!(
+            on_pos_changing(&change(0, false, true), &desk(Some((50, false)))),
+            Verdict::InsertAfter(HWND_TOP)
+        );
     }
 
     #[test]
     fn show_desktop_ends_when_a_program_comes_to_the_front_and_not_before_or_for_anything_else() {
-        let program = Foreground { ours: false, shell: false, minimized: false };
-        assert!(raise_ends(Some(program), RAISE_GRACE_MS), "a program is in front: the user is back at work");
-        assert!(!raise_ends(Some(program), RAISE_GRACE_MS - 1), "inside the grace period the foreground is still settling");
-        assert!(!raise_ends(Some(Foreground { shell: true, ..program }), 60_000), "the desktop or the taskbar in front is Show Desktop itself");
-        assert!(!raise_ends(Some(Foreground { ours: true, ..program }), 60_000), "the dock or a panel of ours in front does not end it");
-        assert!(!raise_ends(Some(Foreground { minimized: true, ..program }), 60_000), "a window that is minimized is not in front");
-        assert!(!raise_ends(None, 60_000), "nothing in front, or unreadable: stay as we are");
+        let program = Foreground {
+            ours: false,
+            shell: false,
+            minimized: false,
+        };
+        assert!(
+            raise_ends(Some(program), RAISE_GRACE_MS),
+            "a program is in front: the user is back at work"
+        );
+        assert!(
+            !raise_ends(Some(program), RAISE_GRACE_MS - 1),
+            "inside the grace period the foreground is still settling"
+        );
+        assert!(
+            !raise_ends(
+                Some(Foreground {
+                    shell: true,
+                    ..program
+                }),
+                60_000
+            ),
+            "the desktop or the taskbar in front is Show Desktop itself"
+        );
+        assert!(
+            !raise_ends(
+                Some(Foreground {
+                    ours: true,
+                    ..program
+                }),
+                60_000
+            ),
+            "the dock or a panel of ours in front does not end it"
+        );
+        assert!(
+            !raise_ends(
+                Some(Foreground {
+                    minimized: true,
+                    ..program
+                }),
+                60_000
+            ),
+            "a window that is minimized is not in front"
+        );
+        assert!(
+            !raise_ends(None, 60_000),
+            "nothing in front, or unreadable: stay as we are"
+        );
     }
 
     #[test]
     fn the_band_check() {
         let mine = [11, 12];
         // [taskbar, app, app, ours, ours, desktop]
-        assert!(is_in_place(&[1, 50, 51, 11, 12, DESKTOP], &mine, Some(DESKTOP)));
-        assert!(is_in_place(&[1, 50, 51, 12, 11, DESKTOP], &mine, Some(DESKTOP)), "their order among themselves does not matter");
+        assert!(is_in_place(
+            &[1, 50, 51, 11, 12, DESKTOP],
+            &mine,
+            Some(DESKTOP)
+        ));
+        assert!(
+            is_in_place(&[1, 50, 51, 12, 11, DESKTOP], &mine, Some(DESKTOP)),
+            "their order among themselves does not matter"
+        );
         // one of ours has risen above an app
-        assert!(!is_in_place(&[1, 11, 50, 51, 12, DESKTOP], &mine, Some(DESKTOP)));
+        assert!(!is_in_place(
+            &[1, 11, 50, 51, 12, DESKTOP],
+            &mine,
+            Some(DESKTOP)
+        ));
         // the desktop was raised (Show Desktop)
         assert!(!is_in_place(&[1, DESKTOP, 11, 12], &mine, Some(DESKTOP)));
         // an app slipped between ours and the desktop
-        assert!(!is_in_place(&[1, 11, 12, 50, DESKTOP], &mine, Some(DESKTOP)));
+        assert!(!is_in_place(
+            &[1, 11, 12, 50, DESKTOP],
+            &mine,
+            Some(DESKTOP)
+        ));
         // not at the top of the stack at all: nothing above the desktop to be wrong about
         assert!(is_in_place(&[11, 12, DESKTOP, 50], &mine, Some(DESKTOP)));
     }
 
     #[test]
-    fn the_band_check_leaves_out_what_is_not_there_and_has_no_opinion_without_a_desktop_window_in_the_list() {
-        assert!(is_in_place(&[1, 50], &[11], Some(DESKTOP)), "none of ours is visible");
-        assert!(is_in_place(&[1, 50, 11, 12], &[11, 12], Some(DESKTOP)), "the desktop window is not among the visible ones");
-        assert!(is_in_place(&[1, 11, DESKTOP], &[11, 12], Some(DESKTOP)), "a window of ours that is hidden is not judged");
+    fn the_band_check_leaves_out_what_is_not_there_and_has_no_opinion_without_a_desktop_window_in_the_list()
+     {
+        assert!(
+            is_in_place(&[1, 50], &[11], Some(DESKTOP)),
+            "none of ours is visible"
+        );
+        assert!(
+            is_in_place(&[1, 50, 11, 12], &[11, 12], Some(DESKTOP)),
+            "the desktop window is not among the visible ones"
+        );
+        assert!(
+            is_in_place(&[1, 11, DESKTOP], &[11, 12], Some(DESKTOP)),
+            "a window of ours that is hidden is not judged"
+        );
         // with no desktop window the band is the bottom of the order
         assert!(is_in_place(&[1, 50, 11, 12], &[11, 12], None));
         assert!(!is_in_place(&[1, 11, 12, 50], &[11, 12], None));
@@ -260,7 +384,13 @@ mod tests {
         }
         fn desktop_view(&self) -> Desktop {
             let i = self.w.iter().position(|(h, _)| *h == DESKTOP);
-            Desktop { window: i.map(|_| DESKTOP), above: i.and_then(|i| i.checked_sub(1)).map(|j| Neighbour { hwnd: self.w[j].0, topmost: self.w[j].1 }) }
+            Desktop {
+                window: i.map(|_| DESKTOP),
+                above: i.and_then(|i| i.checked_sub(1)).map(|j| Neighbour {
+                    hwnd: self.w[j].0,
+                    topmost: self.w[j].1,
+                }),
+            }
         }
         /// What `SetWindowPos(hwnd, after)` does to the order.
         fn set_pos(&mut self, h: Hwnd, after: Hwnd) {
@@ -273,7 +403,11 @@ mod tests {
             self.w.remove(i);
             match after {
                 HWND_TOP => {
-                    let at = if was_topmost { 0 } else { self.first_non_topmost() };
+                    let at = if was_topmost {
+                        0
+                    } else {
+                        self.first_non_topmost()
+                    };
                     self.w.insert(at, (h, was_topmost));
                 }
                 HWND_BOTTOM => self.w.push((h, false)),
@@ -292,7 +426,12 @@ mod tests {
         /// A `SetWindowPos(me, requested)` on one of OUR windows, as the window procedure sees it.
         fn ask(&mut self, me: Hwnd, requested: Hwnd, raised: bool) {
             let me_topmost = self.w.iter().find(|(h, _)| *h == me).unwrap().1;
-            let c = PosChange { me, me_topmost, flags: 0, raised };
+            let c = PosChange {
+                me,
+                me_topmost,
+                flags: 0,
+                raised,
+            };
             match on_pos_changing(&c, &self.desktop_view()) {
                 Verdict::Keep => self.set_pos(me, requested),
                 Verdict::KeepOrder => {}
@@ -303,7 +442,16 @@ mod tests {
 
     fn start() -> Stack {
         // the taskbar (topmost), two program windows, the desktop; our two windows were just made, TOPMOST (a pop-up's default)
-        Stack { w: vec![(1, true), (11, true), (12, true), (50, false), (51, false), (DESKTOP, false)] }
+        Stack {
+            w: vec![
+                (1, true),
+                (11, true),
+                (12, true),
+                (50, false),
+                (51, false),
+                (DESKTOP, false),
+            ],
+        }
     }
 
     #[test]
@@ -315,7 +463,10 @@ mod tests {
         let order = s.order();
         assert!(is_in_place(&order, &[11, 12], Some(DESKTOP)), "{order:?}");
         assert_eq!(order[0], 1, "the taskbar is still on top");
-        assert!(s.w.iter().all(|(h, t)| !(*h == 11 || *h == 12) || !*t), "neither is topmost any more");
+        assert!(
+            s.w.iter().all(|(h, t)| !(*h == 11 || *h == 12) || !*t),
+            "neither is topmost any more"
+        );
     }
 
     #[test]
@@ -326,7 +477,11 @@ mod tests {
         for requested in [HWND_TOP, HWND_TOPMOST, HWND_NOTOPMOST, 50, 51, 1] {
             s.ask(11, requested, false);
             s.ask(12, requested, false);
-            assert!(is_in_place(&s.order(), &[11, 12], Some(DESKTOP)), "after asking for {requested}: {:?}", s.order());
+            assert!(
+                is_in_place(&s.order(), &[11, 12], Some(DESKTOP)),
+                "after asking for {requested}: {:?}",
+                s.order()
+            );
         }
     }
 
@@ -352,50 +507,95 @@ mod tests {
     fn a_window_that_is_not_topmost_is_never_sent_to_notopmost_because_windows_ignores_that() {
         // a topmost neighbour only (the taskbar), or nothing above the desktop, and we are an ordinary window: the top of the
         // non-topmost band is directly above the desktop here
-        assert_eq!(target(ME, false, &desk(Some((50, true))), false), Some(HWND_TOP));
+        assert_eq!(
+            target(ME, false, &desk(Some((50, true))), false),
+            Some(HWND_TOP)
+        );
         assert_eq!(target(ME, false, &desk(None), false), Some(HWND_TOP));
         // a topmost window of ours does need NOTOPMOST, which takes its topmost style off
-        assert_eq!(target(ME, true, &desk(Some((50, true))), false), Some(HWND_NOTOPMOST));
+        assert_eq!(
+            target(ME, true, &desk(Some((50, true))), false),
+            Some(HWND_NOTOPMOST)
+        );
         assert_eq!(target(ME, true, &desk(None), false), Some(HWND_NOTOPMOST));
     }
 
     #[test]
     fn the_model_does_what_windows_does_with_notopmost() {
-        let mut s = Stack { w: vec![(1, true), (50, false), (11, false), (DESKTOP, false)] };
+        let mut s = Stack {
+            w: vec![(1, true), (50, false), (11, false), (DESKTOP, false)],
+        };
         s.set_pos(11, HWND_NOTOPMOST);
-        assert_eq!(s.order(), [1, 50, 11, DESKTOP], "no effect on a window that is not topmost");
-        let mut t = Stack { w: vec![(1, true), (11, true), (50, false), (DESKTOP, false)] };
+        assert_eq!(
+            s.order(),
+            [1, 50, 11, DESKTOP],
+            "no effect on a window that is not topmost"
+        );
+        let mut t = Stack {
+            w: vec![(1, true), (11, true), (50, false), (DESKTOP, false)],
+        };
         t.set_pos(11, HWND_NOTOPMOST);
-        assert_eq!(t.order(), [1, 11, 50, DESKTOP], "a topmost window becomes non-topmost at the top of the band");
+        assert_eq!(
+            t.order(),
+            [1, 11, 50, DESKTOP],
+            "a topmost window becomes non-topmost at the top of the band"
+        );
         assert!(!t.w[1].1);
     }
 
     #[test]
     fn when_the_desktop_goes_back_down_the_programs_that_come_back_are_above_ours() {
-        let mut s = Stack { w: vec![(1, true), (11, false), (12, false), (DESKTOP, false)] };
+        let mut s = Stack {
+            w: vec![(1, true), (11, false), (12, false), (DESKTOP, false)],
+        };
         // the programs are restored: each comes to the top of the non-topmost windows
         s.w.insert(1, (50, false));
         s.w.insert(1, (51, false));
         assert!(is_in_place(&s.order(), &[11, 12], Some(DESKTOP)));
         // and one of ours is wrongly above a program (say the desktop went down after a raise and ours stayed up)
-        let mut t = Stack { w: vec![(1, true), (11, false), (50, false), (12, false), (DESKTOP, false)] };
+        let mut t = Stack {
+            w: vec![
+                (1, true),
+                (11, false),
+                (50, false),
+                (12, false),
+                (DESKTOP, false),
+            ],
+        };
         assert!(!is_in_place(&t.order(), &[11, 12], Some(DESKTOP)));
         t.ask(11, HWND_TOP, false);
-        assert_eq!(t.order(), [1, 50, 12, 11, DESKTOP], "behind the window that is above the desktop: 12, which is ours");
+        assert_eq!(
+            t.order(),
+            [1, 50, 12, 11, DESKTOP],
+            "behind the window that is above the desktop: 12, which is ours"
+        );
         t.ask(12, HWND_TOP, false);
-        assert!(is_in_place(&t.order(), &[11, 12], Some(DESKTOP)), "{:?}", t.order());
+        assert!(
+            is_in_place(&t.order(), &[11, 12], Some(DESKTOP)),
+            "{:?}",
+            t.order()
+        );
     }
 
     #[test]
-    fn while_the_desktop_is_shown_a_request_to_rise_is_honoured_and_afterwards_the_band_comes_back() {
+    fn while_the_desktop_is_shown_a_request_to_rise_is_honoured_and_afterwards_the_band_comes_back()
+    {
         let mut s = start();
         s.ask(11, HWND_TOP, false);
         s.ask(12, HWND_TOP, false);
         s.ask(11, HWND_TOP, true);
         s.ask(12, HWND_TOP, true);
-        assert_eq!(s.order()[1..3], [12, 11], "above the programs that could not be minimized");
+        assert_eq!(
+            s.order()[1..3],
+            [12, 11],
+            "above the programs that could not be minimized"
+        );
         s.ask(11, HWND_TOP, false);
         s.ask(12, HWND_TOP, false);
-        assert!(is_in_place(&s.order(), &[11, 12], Some(DESKTOP)), "{:?}", s.order());
+        assert!(
+            is_in_place(&s.order(), &[11, 12], Some(DESKTOP)),
+            "{:?}",
+            s.order()
+        );
     }
 }

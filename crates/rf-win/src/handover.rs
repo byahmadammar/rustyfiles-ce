@@ -36,9 +36,18 @@
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-use windows::Win32::Foundation::{CloseHandle, ERROR_ACCESS_DENIED, ERROR_ALREADY_EXISTS, GENERIC_READ, GENERIC_WRITE, GetLastError, HANDLE};
-use windows::Win32::Storage::FileSystem::{CreateFileW, FILE_FLAGS_AND_ATTRIBUTES, FILE_SHARE_NONE, OPEN_EXISTING, PIPE_ACCESS_DUPLEX, ReadFile, WriteFile};
-use windows::Win32::System::Pipes::{ConnectNamedPipe, CreateNamedPipeW, PIPE_READMODE_BYTE, PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE, PIPE_UNLIMITED_INSTANCES, PIPE_WAIT, PeekNamedPipe};
+use windows::Win32::Foundation::{
+    CloseHandle, ERROR_ACCESS_DENIED, ERROR_ALREADY_EXISTS, GENERIC_READ, GENERIC_WRITE,
+    GetLastError, HANDLE,
+};
+use windows::Win32::Storage::FileSystem::{
+    CreateFileW, FILE_FLAGS_AND_ATTRIBUTES, FILE_SHARE_NONE, OPEN_EXISTING, PIPE_ACCESS_DUPLEX,
+    ReadFile, WriteFile,
+};
+use windows::Win32::System::Pipes::{
+    ConnectNamedPipe, CreateNamedPipeW, PIPE_READMODE_BYTE, PIPE_REJECT_REMOTE_CLIENTS,
+    PIPE_TYPE_BYTE, PIPE_UNLIMITED_INSTANCES, PIPE_WAIT, PeekNamedPipe,
+};
 use windows::Win32::System::Threading::CreateMutexW;
 use windows::core::{HRESULT, PCWSTR};
 
@@ -149,7 +158,11 @@ pub fn judge(seen: Seen, since_sent: Duration, lim: &Limits) -> Verdict {
         return Verdict::Failed(Why::Dropped);
     }
     if since_sent >= lim.stall {
-        return Verdict::Failed(if seen.accepted { Why::Slow } else { Why::Silent });
+        return Verdict::Failed(if seen.accepted {
+            Why::Slow
+        } else {
+            Why::Silent
+        });
     }
     Verdict::Wait
 }
@@ -188,9 +201,18 @@ pub struct Decision {
 /// has it, and it will show it); otherwise this process.
 pub fn decide(first: First) -> Decision {
     match first {
-        First::Answering | First::Old | First::Stalled => Decision { first_shows: true, wait_for_exit: false },
-        First::Gone | First::Unresponsive | First::Refused => Decision { first_shows: false, wait_for_exit: false },
-        First::Leaving => Decision { first_shows: false, wait_for_exit: true },
+        First::Answering | First::Old | First::Stalled => Decision {
+            first_shows: true,
+            wait_for_exit: false,
+        },
+        First::Gone | First::Unresponsive | First::Refused => Decision {
+            first_shows: false,
+            wait_for_exit: false,
+        },
+        First::Leaving => Decision {
+            first_shows: false,
+            wait_for_exit: true,
+        },
     }
 }
 
@@ -220,7 +242,11 @@ pub struct Gate(Mutex<GateState>);
 
 impl Gate {
     pub const fn new() -> Gate {
-        Gate(Mutex::new(GateState { leaving: false, inflight: 0, deferred: false }))
+        Gate(Mutex::new(GateState {
+            leaving: false,
+            inflight: 0,
+            deferred: false,
+        }))
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, GateState> {
@@ -296,7 +322,11 @@ fn trace_sink() -> Option<&'static std::path::PathBuf> {
     static SINK: OnceLock<Option<std::path::PathBuf>> = OnceLock::new();
     SINK.get_or_init(|| {
         let v = std::env::var_os("RUSTYFILES_TRACE_HANDOVER").filter(|v| !v.is_empty())?;
-        Some(if v == "1" { std::env::temp_dir().join("rustyfiles-handover.log") } else { v.into() })
+        Some(if v == "1" {
+            std::env::temp_dir().join("rustyfiles-handover.log")
+        } else {
+            v.into()
+        })
     })
     .as_ref()
 }
@@ -311,7 +341,9 @@ pub fn tracing() -> bool {
 pub fn trace(step: &str) {
     let Some(path) = trace_sink() else { return };
     use std::io::Write;
-    let ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis());
+    let ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis());
     let day = ms % 86_400_000;
     let line = format!(
         "{:02}:{:02}:{:02}.{:03} pid {:>6} age {:>6} ms  {step}\n",
@@ -322,7 +354,11 @@ pub fn trace(step: &str) {
         std::process::id(),
         crate::process_age_ms()
     );
-    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+    if let Ok(mut f) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)
+    {
         let _ = f.write_all(line.as_bytes());
     }
 }
@@ -396,7 +432,11 @@ pub fn serve(on_message: impl Fn(String, Ack) + Send + Sync + 'static) {
 }
 
 /// [`serve`] for a named group with a gate of its own (the tests use their own, so that they do not leave each other).
-pub fn serve_with(app: &str, gate: &'static Gate, on_message: impl Fn(String, Ack) + Send + Sync + 'static) {
+pub fn serve_with(
+    app: &str,
+    gate: &'static Gate,
+    on_message: impl Fn(String, Ack) + Send + Sync + 'static,
+) {
     let on_message: Arc<dyn Fn(String, Ack) + Send + Sync> = Arc::new(on_message);
     let (_, pipe_name) = names_for(app);
     std::thread::Builder::new()
@@ -409,7 +449,10 @@ pub fn serve_with(app: &str, gate: &'static Gate, on_message: impl Fn(String, Ac
                     CreateNamedPipeW(
                         PCWSTR(w.as_ptr()),
                         PIPE_ACCESS_DUPLEX,
-                        PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS,
+                        PIPE_TYPE_BYTE
+                            | PIPE_READMODE_BYTE
+                            | PIPE_WAIT
+                            | PIPE_REJECT_REMOTE_CLIENTS,
                         PIPE_UNLIMITED_INSTANCES,
                         4096,
                         64 * 1024,
@@ -480,10 +523,24 @@ fn serve_client(raw: isize, gate: &'static Gate, cb: Arc<dyn Fn(String, Ack) + S
     // (a client of the old kind could in principle send several lines at once: only the last one is waited for)
     for line in lines {
         if gate.admit() {
-            cb(line.to_string(), Ack { pipe: -1, counted: true, gate });
+            cb(
+                line.to_string(),
+                Ack {
+                    pipe: -1,
+                    counted: true,
+                    gate,
+                },
+            );
         }
     }
-    cb(last.to_string(), Ack { pipe: raw, counted: true, gate });
+    cb(
+        last.to_string(),
+        Ack {
+            pipe: raw,
+            counted: true,
+            gate,
+        },
+    );
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------
@@ -503,7 +560,16 @@ enum Sent {
 
 fn open_pipe(w: &[u16], access: u32) -> Result<HANDLE, HRESULT> {
     unsafe {
-        CreateFileW(PCWSTR(w.as_ptr()), access, FILE_SHARE_NONE, None, OPEN_EXISTING, FILE_FLAGS_AND_ATTRIBUTES(0), None).map_err(|e| e.code())
+        CreateFileW(
+            PCWSTR(w.as_ptr()),
+            access,
+            FILE_SHARE_NONE,
+            None,
+            OPEN_EXISTING,
+            FILE_FLAGS_AND_ATTRIBUTES(0),
+            None,
+        )
+        .map_err(|e| e.code())
     }
 }
 
@@ -516,8 +582,14 @@ fn grant_foreground(h: HANDLE) {
     use windows::Win32::System::Pipes::GetNamedPipeServerProcessId;
     use windows::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow;
     let mut pid = 0u32;
-    let granted = unsafe { GetNamedPipeServerProcessId(h, &mut pid) }.is_ok() && pid != 0 && unsafe { AllowSetForegroundWindow(pid) }.is_ok();
-    trace(if granted { "second: foreground right passed to the first instance" } else { "second: foreground right could not be passed" });
+    let granted = unsafe { GetNamedPipeServerProcessId(h, &mut pid) }.is_ok()
+        && pid != 0
+        && unsafe { AllowSetForegroundWindow(pid) }.is_ok();
+    trace(if granted {
+        "second: foreground right passed to the first instance"
+    } else {
+        "second: foreground right could not be passed"
+    });
 }
 
 fn request(pipe_name: &str, message: &str, lim: &Limits) -> Sent {
@@ -558,7 +630,8 @@ fn request(pipe_name: &str, message: &str, lim: &Limits) -> Sent {
                 Ok(()) if avail > 0 => {
                     let mut buf = vec![0u8; avail as usize];
                     let mut n = 0u32;
-                    if unsafe { ReadFile(h, Some(&mut buf), Some(&mut n), None) }.is_err() || n == 0 {
+                    if unsafe { ReadFile(h, Some(&mut buf), Some(&mut n), None) }.is_err() || n == 0
+                    {
                         seen.closed = true;
                         break;
                     }
@@ -634,7 +707,9 @@ pub fn send_followup(message: &str) -> bool {
         match request(&pipe_name, message, &LIMITS) {
             Sent::Handed | Sent::Old => return true,
             // (the pipe thread has not made its next instance yet: a moment)
-            Sent::NoPipe if begun.elapsed() < Duration::from_millis(1_000) => std::thread::sleep(Duration::from_millis(20)),
+            Sent::NoPipe if begun.elapsed() < Duration::from_millis(1_000) => {
+                std::thread::sleep(Duration::from_millis(20))
+            }
             other => {
                 trace(&format!("second: the follow-up was not taken ({other:?})"));
                 return false;
@@ -655,7 +730,10 @@ pub fn acquire_in(app: &str, message: &str, lim: &Limits) -> Role {
     loop {
         match take_mutex(&w) {
             Taken::Fresh(h) => {
-                trace(&format!("second: no first instance, this process is it (after {} ms)", begun.elapsed().as_millis()));
+                trace(&format!(
+                    "second: no first instance, this process is it (after {} ms)",
+                    begun.elapsed().as_millis()
+                ));
                 return Role::Primary(InstanceGuard(h));
             }
             Taken::Error => return Role::Primary(InstanceGuard(HANDLE::default())),
@@ -663,7 +741,10 @@ pub fn acquire_in(app: &str, message: &str, lim: &Limits) -> Role {
         }
         let first = match request(&pipe_name, message, lim) {
             Sent::Handed => {
-                trace(&format!("second: first instance acted on it after {} ms, this process ends", begun.elapsed().as_millis()));
+                trace(&format!(
+                    "second: first instance acted on it after {} ms, this process ends",
+                    begun.elapsed().as_millis()
+                ));
                 First::Answering
             }
             Sent::Old => {
@@ -671,7 +752,10 @@ pub fn acquire_in(app: &str, message: &str, lim: &Limits) -> Role {
                 First::Old
             }
             Sent::Failed(why) => {
-                trace(&format!("second: first instance did not take it ({why:?}) after {} ms", begun.elapsed().as_millis()));
+                trace(&format!(
+                    "second: first instance did not take it ({why:?}) after {} ms",
+                    begun.elapsed().as_millis()
+                ));
                 no_pipe_since = None;
                 why.into()
             }
@@ -702,7 +786,9 @@ pub fn acquire_in(app: &str, message: &str, lim: &Limits) -> Role {
         // beside a first instance that does not answer: a handle to the same mutex, as before
         return match take_mutex(&w) {
             Taken::Fresh(h) => Role::Primary(InstanceGuard(h)),
-            _ => Role::Primary(InstanceGuard(unsafe { CreateMutexW(None, false, PCWSTR(w.as_ptr())) }.unwrap_or_default())),
+            _ => Role::Primary(InstanceGuard(
+                unsafe { CreateMutexW(None, false, PCWSTR(w.as_ptr())) }.unwrap_or_default(),
+            )),
         };
     }
 }
@@ -736,42 +822,176 @@ mod tests {
         assert_eq!(judge(none, ms(2_000), &l), Verdict::Wait);
         assert_eq!(judge(none, l.stall - ms(1), &l), Verdict::Wait);
         assert_eq!(judge(none, l.stall, &l), Verdict::Failed(Why::Silent));
-        let taken = Seen { accepted: true, ..none };
+        let taken = Seen {
+            accepted: true,
+            ..none
+        };
         assert_eq!(judge(taken, ms(10_000), &l), Verdict::Wait);
         assert_eq!(judge(taken, l.stall, &l), Verdict::Failed(Why::Slow));
-        assert_eq!(judge(Seen { accepted: true, done: true, ..none }, ms(5), &l), Verdict::Handed);
-        assert_eq!(judge(Seen { leaving: true, ..none }, ms(5), &l), Verdict::Failed(Why::Leaving));
-        assert_eq!(judge(Seen { accepted: true, refused: true, ..none }, ms(5), &l), Verdict::Failed(Why::Refused));
+        assert_eq!(
+            judge(
+                Seen {
+                    accepted: true,
+                    done: true,
+                    ..none
+                },
+                ms(5),
+                &l
+            ),
+            Verdict::Handed
+        );
+        assert_eq!(
+            judge(
+                Seen {
+                    leaving: true,
+                    ..none
+                },
+                ms(5),
+                &l
+            ),
+            Verdict::Failed(Why::Leaving)
+        );
+        assert_eq!(
+            judge(
+                Seen {
+                    accepted: true,
+                    refused: true,
+                    ..none
+                },
+                ms(5),
+                &l
+            ),
+            Verdict::Failed(Why::Refused)
+        );
         // a pipe that closed after the last word is a success; before it, a loss
-        assert_eq!(judge(Seen { accepted: true, done: true, closed: true, ..none }, ms(5), &l), Verdict::Handed);
-        assert_eq!(judge(Seen { accepted: true, closed: true, ..none }, ms(5), &l), Verdict::Failed(Why::Dropped));
+        assert_eq!(
+            judge(
+                Seen {
+                    accepted: true,
+                    done: true,
+                    closed: true,
+                    ..none
+                },
+                ms(5),
+                &l
+            ),
+            Verdict::Handed
+        );
+        assert_eq!(
+            judge(
+                Seen {
+                    accepted: true,
+                    closed: true,
+                    ..none
+                },
+                ms(5),
+                &l
+            ),
+            Verdict::Failed(Why::Dropped)
+        );
         // a refusal that came together with the close is still a refusal
-        assert_eq!(judge(Seen { leaving: true, closed: true, ..none }, ms(5), &l), Verdict::Failed(Why::Leaving));
-        assert_eq!(judge(Seen { accepted: true, refused: true, closed: true, ..none }, ms(5), &l), Verdict::Failed(Why::Refused));
+        assert_eq!(
+            judge(
+                Seen {
+                    leaving: true,
+                    closed: true,
+                    ..none
+                },
+                ms(5),
+                &l
+            ),
+            Verdict::Failed(Why::Leaving)
+        );
+        assert_eq!(
+            judge(
+                Seen {
+                    accepted: true,
+                    refused: true,
+                    closed: true,
+                    ..none
+                },
+                ms(5),
+                &l
+            ),
+            Verdict::Failed(Why::Refused)
+        );
     }
 
     #[test]
     fn exactly_one_process_shows_the_folder_in_every_state() {
         // the first shows it, or this process does; never both, never neither
-        for first in [First::Gone, First::Answering, First::Old, First::Leaving, First::Unresponsive, First::Stalled, First::Refused] {
+        for first in [
+            First::Gone,
+            First::Answering,
+            First::Old,
+            First::Leaving,
+            First::Unresponsive,
+            First::Stalled,
+            First::Refused,
+        ] {
             let d = decide(first);
             let me = !d.first_shows;
             assert_eq!(d.first_shows as u8 + me as u8, 1, "{first:?}");
             if d.wait_for_exit {
-                assert!(me, "{first:?}: waiting for the first to go only makes sense when this process shows it");
+                assert!(
+                    me,
+                    "{first:?}: waiting for the first to go only makes sense when this process shows it"
+                );
             }
         }
-        assert_eq!(decide(First::Answering), Decision { first_shows: true, wait_for_exit: false });
-        assert_eq!(decide(First::Old), Decision { first_shows: true, wait_for_exit: false });
-        assert_eq!(decide(First::Gone), Decision { first_shows: false, wait_for_exit: false });
+        assert_eq!(
+            decide(First::Answering),
+            Decision {
+                first_shows: true,
+                wait_for_exit: false
+            }
+        );
+        assert_eq!(
+            decide(First::Old),
+            Decision {
+                first_shows: true,
+                wait_for_exit: false
+            }
+        );
+        assert_eq!(
+            decide(First::Gone),
+            Decision {
+                first_shows: false,
+                wait_for_exit: false
+            }
+        );
         // the case of the issue: the first is leaving, so this process waits for it and shows the folder
-        assert_eq!(decide(First::Leaving), Decision { first_shows: false, wait_for_exit: true });
+        assert_eq!(
+            decide(First::Leaving),
+            Decision {
+                first_shows: false,
+                wait_for_exit: true
+            }
+        );
         // no pipe at all: nothing was handed over, this process shows it, with no waiting for a process that is not leaving
-        assert_eq!(decide(First::Unresponsive), Decision { first_shows: false, wait_for_exit: false });
+        assert_eq!(
+            decide(First::Unresponsive),
+            Decision {
+                first_shows: false,
+                wait_for_exit: false
+            }
+        );
         // the first has the request (written, maybe taken) and is slow: it is the one that shows it, never this process as well
-        assert_eq!(decide(First::Stalled), Decision { first_shows: true, wait_for_exit: false });
+        assert_eq!(
+            decide(First::Stalled),
+            Decision {
+                first_shows: true,
+                wait_for_exit: false
+            }
+        );
         // it said it could not: this process shows it at once
-        assert_eq!(decide(First::Refused), Decision { first_shows: false, wait_for_exit: false });
+        assert_eq!(
+            decide(First::Refused),
+            Decision {
+                first_shows: false,
+                wait_for_exit: false
+            }
+        );
         assert_eq!(First::from(Why::Leaving), First::Leaving);
         assert_eq!(First::from(Why::Dropped), First::Leaving);
         assert_eq!(First::from(Why::Silent), First::Stalled);
@@ -782,8 +1002,14 @@ mod tests {
     #[test]
     fn the_limits_are_ordered_so_a_slow_start_is_not_taken_for_a_dead_one() {
         let l = LIMITS;
-        assert!(l.stall >= ms(20_000), "a first instance still opening its first window (a cold start on a loaded PC) must not be given up on");
-        assert!(l.connect >= ms(2_000), "never shorter than the 2 s the old retry loop gave a starting first instance");
+        assert!(
+            l.stall >= ms(20_000),
+            "a first instance still opening its first window (a cold start on a loaded PC) must not be given up on"
+        );
+        assert!(
+            l.connect >= ms(2_000),
+            "never shorter than the 2 s the old retry loop gave a starting first instance"
+        );
         // a launch that has to take over after a quit waits for the quit, not longer than a person waits for a window to come
         assert!(l.exit_wait <= ms(10_000));
     }
@@ -796,11 +1022,17 @@ mod tests {
         assert!(!g.try_leave());
         assert!(!g.is_leaving());
         assert!(g.finished());
-        assert!(!g.finished(), "the quit is asked again once, not for every request");
+        assert!(
+            !g.finished(),
+            "the quit is asked again once, not for every request"
+        );
         // nothing in flight: the quit goes ahead, and from then on requests are refused
         assert!(g.try_leave());
         assert!(!g.admit());
-        assert!(g.try_leave(), "asking again while leaving is fine (the 500 ms poll)");
+        assert!(
+            g.try_leave(),
+            "asking again while leaving is fine (the 500 ms poll)"
+        );
         g.stay();
         assert!(g.admit());
         // two in flight: asked again only after both
@@ -827,13 +1059,19 @@ mod tests {
     }
 
     fn quick() -> Limits {
-        Limits { connect: ms(600), stall: ms(700), exit_wait: ms(1_500) }
+        Limits {
+            connect: ms(600),
+            stall: ms(700),
+            exit_wait: ms(1_500),
+        }
     }
 
     #[test]
     fn a_running_first_instance_answers_and_the_second_ends() {
         let name = app("answers");
-        let Role::Primary(_guard) = acquire_in(&name, "first", &quick()) else { panic!("nobody ran: this one is the first") };
+        let Role::Primary(_guard) = acquire_in(&name, "first", &quick()) else {
+            panic!("nobody ran: this one is the first")
+        };
         let (tx, rx) = mpsc::channel();
         let tx = Mutex::new(tx);
         serve_with(&name, fresh_gate(), move |m, ack| {
@@ -847,7 +1085,11 @@ mod tests {
         let t = Instant::now();
         let role = acquire_in(&name, "folder-a", &quick());
         assert!(matches!(role, Role::Forwarded));
-        assert!(t.elapsed() >= ms(55), "the second launch must have waited for the answer, not left on the write: {:?}", t.elapsed());
+        assert!(
+            t.elapsed() >= ms(55),
+            "the second launch must have waited for the answer, not left on the write: {:?}",
+            t.elapsed()
+        );
         assert_eq!(rx.recv_timeout(ms(500)).unwrap(), "folder-a");
     }
 
@@ -874,17 +1116,30 @@ mod tests {
         let t = std::thread::spawn(move || {
             let started = Instant::now();
             let role = acquire_in(&n, "folder-b", &quick());
-            tx.send((matches!(role, Role::Primary(_)), started.elapsed())).unwrap();
+            tx.send((matches!(role, Role::Primary(_)), started.elapsed()))
+                .unwrap();
             role
         });
         // the leaving process takes a while to go (its quit is not instant), then its mutex goes with it
         std::thread::sleep(ms(300));
         drop(guard);
-        let (became_first, took) = rx.recv_timeout(ms(3_000)).expect("the second launch must come to a decision");
+        let (became_first, took) = rx
+            .recv_timeout(ms(3_000))
+            .expect("the second launch must come to a decision");
         let _role = t.join().unwrap();
-        assert!(became_first, "told it is leaving, the second launch must show the folder itself");
-        assert_eq!(handled.load(Ordering::SeqCst), 0, "the leaving process must not have been given the request");
-        assert!(took >= ms(250), "it waited for the first instance to go instead of racing it: {took:?}");
+        assert!(
+            became_first,
+            "told it is leaving, the second launch must show the folder itself"
+        );
+        assert_eq!(
+            handled.load(Ordering::SeqCst),
+            0,
+            "the leaving process must not have been given the request"
+        );
+        assert!(
+            took >= ms(250),
+            "it waited for the first instance to go instead of racing it: {took:?}"
+        );
     }
 
     #[test]
@@ -893,7 +1148,9 @@ mod tests {
         let name = app("wire");
         let (_, pipe_name) = names_for(&name);
         let gate = fresh_gate();
-        let Role::Primary(_guard) = acquire_in(&name, "x", &quick()) else { panic!("nobody ran") };
+        let Role::Primary(_guard) = acquire_in(&name, "x", &quick()) else {
+            panic!("nobody ran")
+        };
         let mode = Arc::new(AtomicUsize::new(0));
         let m = mode.clone();
         serve_with(&name, gate, move |_, ack| match m.load(Ordering::SeqCst) {
@@ -910,16 +1167,24 @@ mod tests {
         }
         assert_eq!(request(&pipe_name, "a", &quick()), Sent::Handed);
         mode.store(1, Ordering::SeqCst);
-        assert_eq!(request(&pipe_name, "b", &quick()), Sent::Failed(Why::Dropped));
+        assert_eq!(
+            request(&pipe_name, "b", &quick()),
+            Sent::Failed(Why::Dropped)
+        );
         gate.leave_now();
-        assert_eq!(request(&pipe_name, "c", &quick()), Sent::Failed(Why::Leaving));
+        assert_eq!(
+            request(&pipe_name, "c", &quick()),
+            Sent::Failed(Why::Leaving)
+        );
     }
 
     #[test]
     fn a_first_instance_that_took_the_request_and_is_slow_is_not_given_a_rival() {
         // the request stays queued in the first instance; showing it beside that one as well made two windows for one request
         let name = app("slow");
-        let Role::Primary(_guard) = acquire_in(&name, "x", &quick()) else { panic!("nobody ran") };
+        let Role::Primary(_guard) = acquire_in(&name, "x", &quick()) else {
+            panic!("nobody ran")
+        };
         let held: Arc<Mutex<Vec<Ack>>> = Arc::new(Mutex::new(Vec::new()));
         let acts = Arc::new(AtomicUsize::new(0));
         let (h, a) = (held.clone(), acts.clone());
@@ -929,8 +1194,15 @@ mod tests {
         });
         let t = Instant::now();
         let role = acquire_in(&name, "folder-g", &quick());
-        assert!(matches!(role, Role::Forwarded), "the first instance has the request queued: this process must not show it as well");
-        assert!(t.elapsed() >= quick().stall, "it waited for the first instance's word for the whole limit: {:?}", t.elapsed());
+        assert!(
+            matches!(role, Role::Forwarded),
+            "the first instance has the request queued: this process must not show it as well"
+        );
+        assert!(
+            t.elapsed() >= quick().stall,
+            "it waited for the first instance's word for the whole limit: {:?}",
+            t.elapsed()
+        );
         assert_eq!(acts.load(Ordering::SeqCst), 1, "one request, one act");
         // when the first instance gets to it after all, that is the one window; the second launch is long gone
         for ack in held.lock().unwrap().drain(..) {
@@ -941,7 +1213,9 @@ mod tests {
     #[test]
     fn a_slow_first_instance_that_answers_before_the_limit_ends_the_wait_at_once() {
         let name = app("late");
-        let Role::Primary(_guard) = acquire_in(&name, "x", &quick()) else { panic!("nobody ran") };
+        let Role::Primary(_guard) = acquire_in(&name, "x", &quick()) else {
+            panic!("nobody ran")
+        };
         serve_with(&name, fresh_gate(), move |_, ack| {
             std::thread::spawn(move || {
                 std::thread::sleep(ms(400));
@@ -949,15 +1223,24 @@ mod tests {
             });
         });
         let t = Instant::now();
-        assert!(matches!(acquire_in(&name, "folder-h", &quick()), Role::Forwarded));
-        assert!(t.elapsed() >= ms(390) && t.elapsed() < quick().stall, "{:?}", t.elapsed());
+        assert!(matches!(
+            acquire_in(&name, "folder-h", &quick()),
+            Role::Forwarded
+        ));
+        assert!(
+            t.elapsed() >= ms(390) && t.elapsed() < quick().stall,
+            "{:?}",
+            t.elapsed()
+        );
     }
 
     #[test]
     fn a_first_instance_that_could_not_make_a_window_is_not_trusted_with_the_request() {
         // it took the request, then had no window to show it in (the GPU, the device): the second launch shows the folder itself, now
         let name = app("refused");
-        let Role::Primary(_guard) = acquire_in(&name, "x", &quick()) else { panic!("nobody ran") };
+        let Role::Primary(_guard) = acquire_in(&name, "x", &quick()) else {
+            panic!("nobody ran")
+        };
         let refused = Arc::new(AtomicUsize::new(0));
         let r = refused.clone();
         serve_with(&name, fresh_gate(), move |_, ack| {
@@ -966,9 +1249,16 @@ mod tests {
         });
         let t = Instant::now();
         let role = acquire_in(&name, "folder-i", &quick());
-        assert!(matches!(role, Role::Primary(_)), "told it could not be shown, the second launch shows it");
+        assert!(
+            matches!(role, Role::Primary(_)),
+            "told it could not be shown, the second launch shows it"
+        );
         assert_eq!(refused.load(Ordering::SeqCst), 1);
-        assert!(t.elapsed() < ms(400), "no waiting for a process that said it cannot: {:?}", t.elapsed());
+        assert!(
+            t.elapsed() < ms(400),
+            "no waiting for a process that said it cannot: {:?}",
+            t.elapsed()
+        );
     }
 
     #[test]
@@ -976,7 +1266,9 @@ mod tests {
         // the gate's side of the same: a request that is refused is finished like one acted on, and the quit it held back is asked again
         let gate = fresh_gate();
         let name = app("refused-gate");
-        let Role::Primary(_guard) = acquire_in(&name, "x", &quick()) else { panic!("nobody ran") };
+        let Role::Primary(_guard) = acquire_in(&name, "x", &quick()) else {
+            panic!("nobody ran")
+        };
         let (tx, rx) = mpsc::channel();
         let tx = Mutex::new(tx);
         serve_with(&name, gate, move |_, ack| {
@@ -986,7 +1278,10 @@ mod tests {
         let t = std::thread::spawn(move || acquire_in(&n, "folder-j", &quick()));
         let ack = rx.recv_timeout(ms(2_000)).expect("the request must arrive");
         assert!(!gate.try_leave(), "a request in flight stops the quit");
-        assert!(ack.refuse(), "the last request finished while a quit was held back: ask again");
+        assert!(
+            ack.refuse(),
+            "the last request finished while a quit was held back: ask again"
+        );
         assert!(matches!(t.join().unwrap(), Role::Primary(_)));
         assert!(gate.try_leave(), "nothing in flight now");
     }
@@ -995,7 +1290,9 @@ mod tests {
     fn a_first_instance_that_stays_leaving_past_the_wait_gets_the_folder_shown_beside_it() {
         // the exit never comes (a process stuck in its teardown): after the wait the folder is shown anyway, not lost
         let name = app("stuck");
-        let Role::Primary(_guard) = acquire_in(&name, "x", &quick()) else { panic!("nobody ran") };
+        let Role::Primary(_guard) = acquire_in(&name, "x", &quick()) else {
+            panic!("nobody ran")
+        };
         let gate = fresh_gate();
         serve_with(&name, gate, move |_, ack| {
             ack.done();
@@ -1005,7 +1302,10 @@ mod tests {
         let role = acquire_in(&name, "folder-k", &quick());
         assert!(matches!(role, Role::Primary(_)));
         let took = t.elapsed();
-        assert!(took >= quick().exit_wait && took < quick().exit_wait + ms(1_500), "{took:?}");
+        assert!(
+            took >= quick().exit_wait && took < quick().exit_wait + ms(1_500),
+            "{took:?}"
+        );
     }
 
     #[test]
@@ -1027,21 +1327,29 @@ mod tests {
         let guards = Arc::new(Mutex::new(Vec::new()));
         let mut threads = vec![];
         for i in 0..2 {
-            let (name, firsts, forwarded, taken, guards) = (name.clone(), firsts.clone(), forwarded.clone(), taken.clone(), guards.clone());
-            threads.push(std::thread::spawn(move || match acquire_in(&name, &format!("folder-{i}"), &quick()) {
-                Role::Primary(g) => {
-                    firsts.fetch_add(1, Ordering::SeqCst);
-                    taken.lock().unwrap().push(format!("folder-{i}"));
-                    let t2 = taken.clone();
-                    // what the app does next: serve, and act on what comes
-                    serve_with(&name, fresh_gate(), move |m, ack| {
-                        t2.lock().unwrap().push(m);
-                        ack.done();
-                    });
-                    guards.lock().unwrap().push(g);
-                }
-                Role::Forwarded => {
-                    forwarded.fetch_add(1, Ordering::SeqCst);
+            let (name, firsts, forwarded, taken, guards) = (
+                name.clone(),
+                firsts.clone(),
+                forwarded.clone(),
+                taken.clone(),
+                guards.clone(),
+            );
+            threads.push(std::thread::spawn(move || {
+                match acquire_in(&name, &format!("folder-{i}"), &quick()) {
+                    Role::Primary(g) => {
+                        firsts.fetch_add(1, Ordering::SeqCst);
+                        taken.lock().unwrap().push(format!("folder-{i}"));
+                        let t2 = taken.clone();
+                        // what the app does next: serve, and act on what comes
+                        serve_with(&name, fresh_gate(), move |m, ack| {
+                            t2.lock().unwrap().push(m);
+                            ack.done();
+                        });
+                        guards.lock().unwrap().push(g);
+                    }
+                    Role::Forwarded => {
+                        forwarded.fetch_add(1, Ordering::SeqCst);
+                    }
                 }
             }));
         }
@@ -1050,37 +1358,60 @@ mod tests {
         for t in threads {
             t.join().unwrap();
         }
-        assert_eq!((firsts.load(Ordering::SeqCst), forwarded.load(Ordering::SeqCst)), (1, 1));
+        assert_eq!(
+            (
+                firsts.load(Ordering::SeqCst),
+                forwarded.load(Ordering::SeqCst)
+            ),
+            (1, 1)
+        );
         let mut shown = taken.lock().unwrap().clone();
         shown.sort();
-        assert_eq!(shown, ["folder-0", "folder-1"], "each folder is shown exactly once, by the one that took over");
+        assert_eq!(
+            shown,
+            ["folder-0", "folder-1"],
+            "each folder is shown exactly once, by the one that took over"
+        );
     }
 
     #[test]
     fn a_request_taken_and_never_acted_on_is_not_lost_either() {
         let name = app("dropped");
-        let Role::Primary(_guard) = acquire_in(&name, "x", &quick()) else { panic!("nobody ran") };
+        let Role::Primary(_guard) = acquire_in(&name, "x", &quick()) else {
+            panic!("nobody ran")
+        };
         serve_with(&name, fresh_gate(), move |_, ack| drop(ack));
         let role = acquire_in(&name, "folder-c", &quick());
-        assert!(matches!(role, Role::Primary(_)), "the pipe closed with no last word: the second launch shows the folder itself");
+        assert!(
+            matches!(role, Role::Primary(_)),
+            "the pipe closed with no last word: the second launch shows the folder itself"
+        );
     }
 
     #[test]
     fn a_first_instance_without_a_pipe_gets_the_folder_shown_beside_it() {
         // alive (it holds the mutex) but nothing to talk to: the old code waited two seconds and did the same
         let name = app("mute");
-        let Role::Primary(_guard) = acquire_in(&name, "x", &quick()) else { panic!("nobody ran") };
+        let Role::Primary(_guard) = acquire_in(&name, "x", &quick()) else {
+            panic!("nobody ran")
+        };
         let t = Instant::now();
         let role = acquire_in(&name, "folder-d", &quick());
         assert!(matches!(role, Role::Primary(_)));
-        assert!(t.elapsed() >= quick().connect && t.elapsed() < ms(2_000), "{:?}", t.elapsed());
+        assert!(
+            t.elapsed() >= quick().connect && t.elapsed() < ms(2_000),
+            "{:?}",
+            t.elapsed()
+        );
     }
 
     #[test]
     fn the_old_kind_of_pipe_is_still_written_to() {
         // a pipe that only takes writes, as an older copy's: no answer is possible and none is waited for
         let name = app("old");
-        let Role::Primary(_guard) = acquire_in(&name, "x", &quick()) else { panic!("nobody ran") };
+        let Role::Primary(_guard) = acquire_in(&name, "x", &quick()) else {
+            panic!("nobody ran")
+        };
         let (_, pipe_name) = names_for(&name);
         let (tx, rx) = mpsc::channel();
         let w = wide(&pipe_name);
@@ -1088,18 +1419,35 @@ mod tests {
         let r2 = ready.clone();
         std::thread::spawn(move || unsafe {
             use windows::Win32::Storage::FileSystem::PIPE_ACCESS_INBOUND;
-            let p = CreateNamedPipeW(PCWSTR(w.as_ptr()), PIPE_ACCESS_INBOUND, PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT, PIPE_UNLIMITED_INSTANCES, 0, 64 * 1024, 0, None);
+            let p = CreateNamedPipeW(
+                PCWSTR(w.as_ptr()),
+                PIPE_ACCESS_INBOUND,
+                PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT,
+                PIPE_UNLIMITED_INSTANCES,
+                0,
+                64 * 1024,
+                0,
+                None,
+            );
             r2.wait();
             let _ = ConnectNamedPipe(p, None);
             let mut buf = vec![0u8; 1024];
             let mut n = 0u32;
             let _ = ReadFile(p, Some(&mut buf), Some(&mut n), None);
-            tx.send(String::from_utf8_lossy(&buf[..n as usize]).into_owned()).unwrap();
+            tx.send(String::from_utf8_lossy(&buf[..n as usize]).into_owned())
+                .unwrap();
         });
         ready.wait();
         let t = Instant::now();
-        assert!(matches!(acquire_in(&name, "folder-e", &quick()), Role::Forwarded));
-        assert!(t.elapsed() < ms(250), "an old pipe cannot answer, so nothing is waited for: {:?}", t.elapsed());
+        assert!(matches!(
+            acquire_in(&name, "folder-e", &quick()),
+            Role::Forwarded
+        ));
+        assert!(
+            t.elapsed() < ms(250),
+            "an old pipe cannot answer, so nothing is waited for: {:?}",
+            t.elapsed()
+        );
         assert_eq!(rx.recv_timeout(ms(500)).unwrap().trim(), "folder-e");
     }
 
@@ -1107,7 +1455,9 @@ mod tests {
     fn a_write_only_client_of_the_old_kind_reaches_a_new_first_instance() {
         // the other direction: an older copy as the second launch (it writes and closes at once)
         let name = app("oldclient");
-        let Role::Primary(_guard) = acquire_in(&name, "x", &quick()) else { panic!("nobody ran") };
+        let Role::Primary(_guard) = acquire_in(&name, "x", &quick()) else {
+            panic!("nobody ran")
+        };
         let (tx, rx) = mpsc::channel();
         let tx = Mutex::new(tx);
         serve_with(&name, fresh_gate(), move |m, ack| {
@@ -1140,7 +1490,13 @@ mod tests {
         let gate = Arc::new(std::sync::Barrier::new(2));
         let mut threads = vec![];
         for i in 0..2 {
-            let (name, firsts, forwarded, gate, guards_tx) = (name.clone(), firsts.clone(), forwarded.clone(), gate.clone(), guards_tx.clone());
+            let (name, firsts, forwarded, gate, guards_tx) = (
+                name.clone(),
+                firsts.clone(),
+                forwarded.clone(),
+                gate.clone(),
+                guards_tx.clone(),
+            );
             threads.push(std::thread::spawn(move || {
                 gate.wait();
                 match acquire_in(&name, &format!("folder-{i}"), &quick()) {
@@ -1162,7 +1518,13 @@ mod tests {
             t.join().unwrap();
         }
         let _g = guards_rx.try_recv().ok();
-        assert_eq!((firsts.load(Ordering::SeqCst), forwarded.load(Ordering::SeqCst)), (1, 1));
+        assert_eq!(
+            (
+                firsts.load(Ordering::SeqCst),
+                forwarded.load(Ordering::SeqCst)
+            ),
+            (1, 1)
+        );
     }
 
     #[test]

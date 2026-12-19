@@ -25,7 +25,12 @@ pub struct StallWatch {
 
 impl StallWatch {
     pub fn new(limit_secs: u64) -> StallWatch {
-        StallWatch { limit_secs, last_beat: None, last_change_at: 0, reported: false }
+        StallWatch {
+            limit_secs,
+            last_beat: None,
+            last_change_at: 0,
+            reported: false,
+        }
     }
 
     /// `beat` is the counter now, `now_secs` any clock that only goes forward.
@@ -34,7 +39,11 @@ impl StallWatch {
             let still = now_secs.saturating_sub(self.last_change_at);
             self.last_beat = Some(beat);
             self.last_change_at = now_secs;
-            return if std::mem::take(&mut self.reported) { Some(StallEvent::Recovered { secs: still }) } else { None };
+            return if std::mem::take(&mut self.reported) {
+                Some(StallEvent::Recovered { secs: still })
+            } else {
+                None
+            };
         }
         let still = now_secs.saturating_sub(self.last_change_at);
         if still >= self.limit_secs && !self.reported {

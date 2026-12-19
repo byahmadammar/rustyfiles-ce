@@ -20,12 +20,18 @@ pub const VK_N: u16 = 0x4E;
 
 /// The steps of "hold the Windows key, tap `key`, release the Windows key" (no `key`: the Windows key alone).
 pub fn win_chord(key: Option<u16>) -> Vec<KeyStep> {
-    let mut v = vec![KeyStep { vk: VK_LWIN, up: false }];
+    let mut v = vec![KeyStep {
+        vk: VK_LWIN,
+        up: false,
+    }];
     if let Some(k) = key {
         v.push(KeyStep { vk: k, up: false });
         v.push(KeyStep { vk: k, up: true });
     }
-    v.push(KeyStep { vk: VK_LWIN, up: true });
+    v.push(KeyStep {
+        vk: VK_LWIN,
+        up: true,
+    });
     v
 }
 
@@ -77,7 +83,10 @@ pub fn notification_center_steps_for_build(build: u32) -> Vec<KeyStep> {
 /// Sends the steps in one `SendInput` call. Whether all of them were accepted (a window of a higher integrity level can block the
 /// input; then nothing was sent).
 pub fn send(steps: &[KeyStep]) -> bool {
-    use windows::Win32::UI::Input::KeyboardAndMouse::{INPUT, INPUT_0, INPUT_KEYBOARD, KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, SendInput, VIRTUAL_KEY};
+    use windows::Win32::UI::Input::KeyboardAndMouse::{
+        INPUT, INPUT_0, INPUT_KEYBOARD, KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_EXTENDEDKEY,
+        KEYEVENTF_KEYUP, SendInput, VIRTUAL_KEY,
+    };
     if steps.is_empty() || !is_balanced(steps) {
         return false;
     }
@@ -85,11 +94,26 @@ pub fn send(steps: &[KeyStep]) -> bool {
         .iter()
         .map(|s| {
             // the Windows keys are "extended" keys
-            let mut flags = if s.vk == VK_LWIN { KEYEVENTF_EXTENDEDKEY.0 } else { 0 };
+            let mut flags = if s.vk == VK_LWIN {
+                KEYEVENTF_EXTENDEDKEY.0
+            } else {
+                0
+            };
             if s.up {
                 flags |= KEYEVENTF_KEYUP.0;
             }
-            INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: VIRTUAL_KEY(s.vk), wScan: 0, dwFlags: KEYBD_EVENT_FLAGS(flags), time: 0, dwExtraInfo: 0 } } }
+            INPUT {
+                r#type: INPUT_KEYBOARD,
+                Anonymous: INPUT_0 {
+                    ki: KEYBDINPUT {
+                        wVk: VIRTUAL_KEY(s.vk),
+                        wScan: 0,
+                        dwFlags: KEYBD_EVENT_FLAGS(flags),
+                        time: 0,
+                        dwExtraInfo: 0,
+                    },
+                },
+            }
         })
         .collect();
     unsafe { SendInput(&inputs, size_of::<INPUT>() as i32) as usize == inputs.len() }
@@ -125,19 +149,48 @@ mod tests {
 
     #[test]
     fn the_start_menu_is_a_tap_of_the_windows_key() {
-        assert_eq!(start_menu_steps(), vec![k(VK_LWIN, false), k(VK_LWIN, true)]);
+        assert_eq!(
+            start_menu_steps(),
+            vec![k(VK_LWIN, false), k(VK_LWIN, true)]
+        );
     }
 
     #[test]
     fn quick_settings_and_notifications_are_win_chords_released_in_reverse() {
-        assert_eq!(quick_settings_steps(), vec![k(VK_LWIN, false), k(VK_A, false), k(VK_A, true), k(VK_LWIN, true)]);
-        assert_eq!(notification_center_steps_for_build(22631), vec![k(VK_LWIN, false), k(VK_N, false), k(VK_N, true), k(VK_LWIN, true)]);
+        assert_eq!(
+            quick_settings_steps(),
+            vec![
+                k(VK_LWIN, false),
+                k(VK_A, false),
+                k(VK_A, true),
+                k(VK_LWIN, true)
+            ]
+        );
+        assert_eq!(
+            notification_center_steps_for_build(22631),
+            vec![
+                k(VK_LWIN, false),
+                k(VK_N, false),
+                k(VK_N, true),
+                k(VK_LWIN, true)
+            ]
+        );
     }
 
     #[test]
     fn windows_10_gets_win_a_for_notifications_because_win_n_does_not_exist_there() {
-        let win_a = vec![k(VK_LWIN, false), k(VK_A, false), k(VK_A, true), k(VK_LWIN, true)];
-        let win_n = vec![k(VK_LWIN, false), k(VK_N, false), k(VK_N, true), k(VK_LWIN, true)];
+        let win_a = vec![
+            k(VK_LWIN, false),
+            k(VK_A, false),
+            k(VK_A, true),
+            k(VK_LWIN, true),
+        ];
+        let win_n = vec![
+            k(VK_LWIN, false),
+            k(VK_N, false),
+            k(VK_N, true),
+            k(VK_LWIN, true),
+        ];
         assert_eq!(notification_center_steps_for_build(19045), win_a);
         assert_eq!(notification_center_steps_for_build(21999), win_a);
         assert_eq!(notification_center_steps_for_build(0), win_a);
@@ -146,7 +199,12 @@ mod tests {
 
     #[test]
     fn every_sequence_leaves_nothing_held() {
-        for s in [start_menu_steps(), quick_settings_steps(), notification_center_steps(), win_chord(Some(0x41))] {
+        for s in [
+            start_menu_steps(),
+            quick_settings_steps(),
+            notification_center_steps(),
+            win_chord(Some(0x41)),
+        ] {
             assert!(is_balanced(&s), "{s:?}");
         }
     }
@@ -155,7 +213,11 @@ mod tests {
     fn unbalanced_sequences_are_recognised_and_never_sent() {
         assert!(!is_balanced(&[k(VK_LWIN, false)]));
         assert!(!is_balanced(&[k(VK_LWIN, true)]));
-        assert!(!is_balanced(&[k(VK_LWIN, false), k(VK_A, false), k(VK_LWIN, true)]));
+        assert!(!is_balanced(&[
+            k(VK_LWIN, false),
+            k(VK_A, false),
+            k(VK_LWIN, true)
+        ]));
         // `send` refuses before it touches the input stream, so this is safe to run
         assert!(!send(&[]));
         assert!(!send(&[k(VK_LWIN, false)]));

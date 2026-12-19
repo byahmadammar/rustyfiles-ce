@@ -67,7 +67,12 @@ pub struct Entry {
 impl Entry {
     pub fn folder(path: PathBuf, origin: Origin) -> Self {
         let name = rf_core::history::display_name(&path);
-        Self { path, name, is_dir: true, origin }
+        Self {
+            path,
+            name,
+            is_dir: true,
+            origin,
+        }
     }
 
     pub fn from_disk(path: PathBuf, is_dir: bool) -> Self {
@@ -76,7 +81,12 @@ impl Entry {
         } else {
             crate::quick_search::file_name(&path)
         };
-        Self { path, name, is_dir, origin: Origin::Indexed }
+        Self {
+            path,
+            name,
+            is_dir,
+            origin: Origin::Indexed,
+        }
     }
 }
 
@@ -93,7 +103,10 @@ pub enum QuickJumpEvent {
     /// Navigate the active folder view to a folder (preserving any typed Save file name).
     NavigateFolder(PathBuf),
     /// Open/pick a file in picker mode, or reveal it in its parent folder when `reveal_only` is true or in a main window.
-    PickFile { path: PathBuf, reveal_only: bool },
+    PickFile {
+        path: PathBuf,
+        reveal_only: bool,
+    },
     /// A directly typed absolute or `%VAR%` path (resolved off-thread by the workspace).
     TypedPath(String),
 }
@@ -121,7 +134,9 @@ pub(crate) fn path_key(p: &Path) -> String {
 fn as_typed_path(q: &str) -> Option<String> {
     let t = q.trim().trim_matches('"');
     let b = t.as_bytes();
-    let looks = (b.len() >= 2 && b[1] == b':' && b[0].is_ascii_alphabetic()) || t.starts_with("\\\\") || t.starts_with('%');
+    let looks = (b.len() >= 2 && b[1] == b':' && b[0].is_ascii_alphabetic())
+        || t.starts_with("\\\\")
+        || t.starts_with('%');
     looks.then(|| t.to_string())
 }
 
@@ -132,8 +147,17 @@ pub(crate) fn local_bookmarks(items: &[Bookmark]) -> Vec<Entry> {
             match item {
                 Bookmark::Link { name, target } => {
                     if let Some(path) = crate::bookmarks::local_path(target) {
-                        let label = if name.trim().is_empty() { rf_core::history::display_name(&path) } else { name.clone() };
-                        out.push(Entry { path, name: label, is_dir: true, origin: Origin::Bookmark });
+                        let label = if name.trim().is_empty() {
+                            rf_core::history::display_name(&path)
+                        } else {
+                            name.clone()
+                        };
+                        out.push(Entry {
+                            path,
+                            name: label,
+                            is_dir: true,
+                            origin: Origin::Bookmark,
+                        });
                     }
                 }
                 Bookmark::Folder { children, .. } => walk(children, out),
@@ -183,7 +207,8 @@ pub(crate) fn match_entry(name: &str, path_str: &str, words: &[String]) -> Optio
             0
         };
         let short = (32 - folded_name.chars().count() as i32).max(0);
-        let by_name = crate::command_palette::score(&folded_name, w).map(|s| s + 40 + exact + short);
+        let by_name =
+            crate::command_palette::score(&folded_name, w).map(|s| s + 40 + exact + short);
         let by_path = crate::command_palette::score(&folded_path, w);
         total += by_name.max(by_path)?;
     }
@@ -255,7 +280,9 @@ pub(crate) fn merge_rows(
             continue;
         }
         let path_str = e.path.to_string_lossy();
-        let Some(m) = match_entry(&e.name, &path_str, &words) else { continue };
+        let Some(m) = match_entry(&e.name, &path_str, &words) else {
+            continue;
+        };
         let depth = e.path.components().count() as i32;
         let total = m + origin_bonus(e.origin, e.is_dir, mode) - depth * 3;
         scored.push((total, e.origin, idx, e.clone()));
@@ -267,7 +294,12 @@ pub(crate) fn merge_rows(
 
 /// Queries rustyfiles' whole-disk name index (falling back to Everything when running and no built-in root is ready).
 /// Blocking: must run off the UI thread.
-fn search_disk(query: &str, mode: JumpMode, index_on: bool, include_hidden: bool) -> (Vec<Entry>, IndexHint) {
+fn search_disk(
+    query: &str,
+    mode: JumpMode,
+    index_on: bool,
+    include_hidden: bool,
+) -> (Vec<Entry>, IndexHint) {
     let trimmed = query.trim();
     if trimmed.is_empty() {
         return (Vec::new(), IndexHint::Ready);
@@ -300,15 +332,30 @@ fn search_disk(query: &str, mode: JumpMode, index_on: bool, include_hidden: bool
             }
             rf_win::indexer::State::Failed => continue,
         }
-        let rank = |name: &str| if glob { Some(500) } else { crate::quick_search::score(name, &token_folded) };
-        if let Some(found) = rf_win::indexer::search_ranked_entries(&token, &root, include_hidden, dirs_only, per_root, &rank) {
+        let rank = |name: &str| {
+            if glob {
+                Some(500)
+            } else {
+                crate::quick_search::score(name, &token_folded)
+            }
+        };
+        if let Some(found) = rf_win::indexer::search_ranked_entries(
+            &token,
+            &root,
+            include_hidden,
+            dirs_only,
+            per_root,
+            &rank,
+        ) {
             for (_, path, is_dir) in found {
                 let k = path_key(&path);
                 if !seen.insert(k) {
                     continue;
                 }
                 let entry = Entry::from_disk(path, is_dir);
-                if words.len() == 1 || match_entry(&entry.name, &entry.path.to_string_lossy(), &words).is_some() {
+                if words.len() == 1
+                    || match_entry(&entry.name, &entry.path.to_string_lossy(), &words).is_some()
+                {
                     entries.push(entry);
                 }
             }
@@ -321,13 +368,25 @@ fn search_disk(query: &str, mode: JumpMode, index_on: bool, include_hidden: bool
 
     // Fallback: if rustyfiles' index is off or still building, Everything answers in milliseconds when running
     // (unless the user explicitly selected `SearchEnginePref::Native` only).
-    if crate::settings::search_engine() != crate::settings::SearchEnginePref::Native && rf_win::everything::available() {
-        let ev_hits = rf_win::everything::search_with_hidden(trimmed, dirs_only, include_hidden, 150);
-        let out = ev_hits.into_iter().map(|(p, is_dir)| Entry::from_disk(p, is_dir)).collect();
+    if crate::settings::search_engine() != crate::settings::SearchEnginePref::Native
+        && rf_win::everything::available()
+    {
+        let ev_hits =
+            rf_win::everything::search_with_hidden(trimmed, dirs_only, include_hidden, 150);
+        let out = ev_hits
+            .into_iter()
+            .map(|(p, is_dir)| Entry::from_disk(p, is_dir))
+            .collect();
         return (out, IndexHint::Ready);
     }
 
-    let hint = if building { IndexHint::Building } else if !index_on { IndexHint::Off } else { IndexHint::Ready };
+    let hint = if building {
+        IndexHint::Building
+    } else if !index_on {
+        IndexHint::Off
+    } else {
+        IndexHint::Ready
+    };
     (entries, hint)
 }
 
@@ -367,14 +426,20 @@ impl QuickJump {
         let placeholder = match mode {
             JumpMode::PickerFolder => crate::t!("Quick jump: switch folder or search drives…"),
             JumpMode::PickerSave => crate::t!("Quick jump: switch save folder or search drives…"),
-            JumpMode::PickerOpen | JumpMode::Workspace => crate::t!("Quick jump: open folders, bookmarks, or search drives…"),
+            JumpMode::PickerOpen | JumpMode::Workspace => {
+                crate::t!("Quick jump: open folders, bookmarks, or search drives…")
+            }
         };
         let input = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder));
-        let sub = cx.subscribe_in(&input, window, |this, _, ev: &InputEvent, window, cx| match ev {
-            InputEvent::Change => this.on_query_change(window, cx),
-            InputEvent::PressEnter { .. } => this.activate_selected(false, cx),
-            _ => {}
-        });
+        let sub = cx.subscribe_in(
+            &input,
+            window,
+            |this, _, ev: &InputEvent, window, cx| match ev {
+                InputEvent::Change => this.on_query_change(window, cx),
+                InputEvent::PressEnter { .. } => this.activate_selected(false, cx),
+                _ => {}
+            },
+        );
         input.update(cx, |s, cx| s.focus(window, cx));
 
         let mut locals = Vec::new();
@@ -388,14 +453,23 @@ impl QuickJump {
 
         // Load open File Explorer folders off the UI thread so IShellWindows COM never blocks rendering.
         let explorer_task = cx.spawn_in(window, async move |this, cx| {
-            let folders = cx.background_executor().spawn(async move { rf_win::look::target::open_explorer_folders() }).await;
+            let folders = cx
+                .background_executor()
+                .spawn(async move { rf_win::look::target::open_explorer_folders() })
+                .await;
             if folders.is_empty() {
                 return;
             }
             let _ = this.update(cx, |this, cx| {
                 // Insert Explorer open folders right after rustyfiles' own open folders.
-                let insert_at = this.locals.iter().take_while(|e| e.origin == Origin::OpenRustyFiles).count();
-                let explorer_entries = folders.into_iter().map(|p| Entry::folder(p, Origin::OpenExplorer));
+                let insert_at = this
+                    .locals
+                    .iter()
+                    .take_while(|e| e.origin == Origin::OpenRustyFiles)
+                    .count();
+                let explorer_entries = folders
+                    .into_iter()
+                    .map(|p| Entry::folder(p, Origin::OpenExplorer));
                 this.locals.splice(insert_at..insert_at, explorer_entries);
                 this.rebuild_rows(false, cx);
             });
@@ -443,7 +517,10 @@ impl QuickJump {
         let include_hidden = self.include_hidden;
         self._search_task = Some(cx.spawn_in(window, async move |this, cx| {
             cx.background_executor().timer(SEARCH_DEBOUNCE).await;
-            let (hits, hint) = cx.background_executor().spawn(async move { search_disk(&raw, mode, index_on, include_hidden) }).await;
+            let (hits, hint) = cx
+                .background_executor()
+                .spawn(async move { search_disk(&raw, mode, index_on, include_hidden) })
+                .await;
             let _ = this.update(cx, |this, cx| {
                 if this.search_gen != generation {
                     return;
@@ -457,7 +534,13 @@ impl QuickJump {
 
     fn rebuild_rows(&mut self, reset_selection: bool, cx: &mut Context<Self>) {
         let raw = self.input.read(cx).value().to_string();
-        let (typed, rows) = merge_rows(self.mode, self.current_dir.as_deref(), &raw, &self.locals, &self.indexed);
+        let (typed, rows) = merge_rows(
+            self.mode,
+            self.current_dir.as_deref(),
+            &raw,
+            &self.locals,
+            &self.indexed,
+        );
         self.typed_path = typed;
         self.rows = rows;
         let total = self.row_count();
@@ -483,15 +566,29 @@ impl QuickJump {
             }
             ix -= 1;
         }
-        let Some(entry) = self.rows.get(ix) else { return };
+        let Some(entry) = self.rows.get(ix) else {
+            return;
+        };
         if entry.is_dir {
             cx.emit(QuickJumpEvent::NavigateFolder(entry.path.clone()));
         } else {
-            cx.emit(QuickJumpEvent::PickFile { path: entry.path.clone(), reveal_only });
+            cx.emit(QuickJumpEvent::PickFile {
+                path: entry.path.clone(),
+                reveal_only,
+            });
         }
     }
 
-    fn render_row(&self, ix: usize, icon: L, label: String, tag: Option<&'static str>, detail: String, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
+    fn render_row(
+        &self,
+        ix: usize,
+        icon: L,
+        label: String,
+        tag: Option<&'static str>,
+        detail: String,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let sel = ix == self.selected;
         h_flex()
             .id(("qj-row", ix))
@@ -505,8 +602,20 @@ impl QuickJump {
             .cursor_pointer()
             .when(sel, |d| d.bg(p.selection))
             .when(!sel, |d| d.hover(|s| s.bg(p.hover)))
-            .child(Icon::new(icon).size(px(16.)).text_color(if sel { p.accent } else { p.text_secondary }))
-            .child(div().flex_shrink_0().max_w(px(220.)).overflow_hidden().text_ellipsis().whitespace_nowrap().child(label))
+            .child(Icon::new(icon).size(px(16.)).text_color(if sel {
+                p.accent
+            } else {
+                p.text_secondary
+            }))
+            .child(
+                div()
+                    .flex_shrink_0()
+                    .max_w(px(220.))
+                    .overflow_hidden()
+                    .text_ellipsis()
+                    .whitespace_nowrap()
+                    .child(label),
+            )
             .when_some(tag, |d, t| {
                 d.child(
                     div()
@@ -554,7 +663,15 @@ impl Render for QuickJump {
 
         let mut ix = 0usize;
         if let Some(raw) = self.typed_path.clone() {
-            list = list.child(self.render_row(ix, L::FolderOpen, format!("{} {raw}", crate::t!("Git:")), None, "Enter".into(), &p, cx));
+            list = list.child(self.render_row(
+                ix,
+                L::FolderOpen,
+                format!("{} {raw}", crate::t!("Git:")),
+                None,
+                "Enter".into(),
+                &p,
+                cx,
+            ));
             ix += 1;
         }
         let rows = self.rows.clone();
@@ -570,7 +687,10 @@ impl Render for QuickJump {
             let detail = if e.is_dir {
                 e.path.to_string_lossy().into_owned()
             } else {
-                e.path.parent().map(|d| d.to_string_lossy().into_owned()).unwrap_or_default()
+                e.path
+                    .parent()
+                    .map(|d| d.to_string_lossy().into_owned())
+                    .unwrap_or_default()
             };
             list = list.child(self.render_row(ix, icon, e.name, e.origin.tag(), detail, &p, cx));
             ix += 1;
@@ -579,8 +699,12 @@ impl Render for QuickJump {
         let scrolls = total > VISIBLE;
 
         let hint_text = match self.hint {
-            IndexHint::Building => Some(crate::t!("File index is building — showing open, bookmarked and recent folders")),
-            IndexHint::Off => Some(crate::t!("Enable the file index in Settings to search all drives")),
+            IndexHint::Building => Some(crate::t!(
+                "File index is building — showing open, bookmarked and recent folders"
+            )),
+            IndexHint::Off => Some(crate::t!(
+                "Enable the file index in Settings to search all drives"
+            )),
             IndexHint::Ready => None,
         };
         let footer_tip = if self.mode == JumpMode::PickerFolder {
@@ -597,7 +721,10 @@ impl Render for QuickJump {
             .size_full()
             .bg(hsla(0., 0., 0., 0.25))
             .occlude()
-            .on_mouse_down(MouseButton::Left, cx.listener(|_, _, _, cx| cx.emit(QuickJumpEvent::Dismiss)))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|_, _, _, cx| cx.emit(QuickJumpEvent::Dismiss)),
+            )
             .child(
                 v_flex()
                     .id("quick-jump")
@@ -651,7 +778,11 @@ impl Render for QuickJump {
                             .child(
                                 crate::text_menu::input(&self.input)
                                     .appearance(false)
-                                    .prefix(Icon::new(L::Search).size(px(14.)).text_color(p.text_secondary)),
+                                    .prefix(
+                                        Icon::new(L::Search)
+                                            .size(px(14.))
+                                            .text_color(p.text_secondary),
+                                    ),
                             ),
                     )
                     .child(div().relative().child(list).when(scrolls, |d| {
@@ -662,7 +793,13 @@ impl Render for QuickJump {
                         )
                     }))
                     .when(total == 0, |d| {
-                        d.child(div().p_3().text_sm().text_color(p.text_secondary).child(crate::t!("No matching folders or files")))
+                        d.child(
+                            div()
+                                .p_3()
+                                .text_sm()
+                                .text_color(p.text_secondary)
+                                .child(crate::t!("No matching folders or files")),
+                        )
                     })
                     .child(
                         h_flex()
@@ -675,7 +812,15 @@ impl Render for QuickJump {
                             .text_xs()
                             .text_color(p.text_tertiary)
                             .child(footer_tip)
-                            .when_some(hint_text, |d, h| d.child(div().overflow_hidden().text_ellipsis().whitespace_nowrap().child(h))),
+                            .when_some(hint_text, |d, h| {
+                                d.child(
+                                    div()
+                                        .overflow_hidden()
+                                        .text_ellipsis()
+                                        .whitespace_nowrap()
+                                        .child(h),
+                                )
+                            }),
                     ),
             )
     }
@@ -684,7 +829,9 @@ impl Render for QuickJump {
 #[cfg(test)]
 mod tests {
     // not `super::*`: gpui's `test` macro would shadow the built-in one
-    use super::{Entry, JumpMode, Origin, index_search_token, local_bookmarks, merge_rows, path_key};
+    use super::{
+        Entry, JumpMode, Origin, index_search_token, local_bookmarks, merge_rows, path_key,
+    };
     use crate::bookmarks::Bookmark;
     use std::path::{Path, PathBuf};
 
@@ -706,9 +853,18 @@ mod tests {
             dir(r"C:\Work\Current\", Origin::Recent),
             dir(r"C:\Users\me\Downloads", Origin::Recent),
         ];
-        let (typed, rows) = merge_rows(JumpMode::PickerSave, Some(Path::new(r"C:\Work\Current")), "", &locals, &[]);
+        let (typed, rows) = merge_rows(
+            JumpMode::PickerSave,
+            Some(Path::new(r"C:\Work\Current")),
+            "",
+            &locals,
+            &[],
+        );
         assert!(typed.is_none());
-        let paths: Vec<_> = rows.iter().map(|r| (r.path.to_string_lossy().into_owned(), r.origin)).collect();
+        let paths: Vec<_> = rows
+            .iter()
+            .map(|r| (r.path.to_string_lossy().into_owned(), r.origin))
+            .collect();
         assert_eq!(
             paths,
             vec![
@@ -728,7 +884,10 @@ mod tests {
         ];
         let (_, rows) = merge_rows(JumpMode::PickerOpen, None, "rusty picker", &[], &indexed);
         assert_eq!(rows.len(), 1);
-        assert_eq!(rows[0].path, PathBuf::from(r"C:\AI\rustyfiles\crates\rf-app\src\picker.rs"));
+        assert_eq!(
+            rows[0].path,
+            PathBuf::from(r"C:\AI\rustyfiles\crates\rf-app\src\picker.rs")
+        );
     }
 
     #[test]
@@ -739,7 +898,10 @@ mod tests {
         ];
         let (_, save_rows) = merge_rows(JumpMode::PickerSave, None, "report", &[], &indexed);
         assert_eq!(save_rows.len(), 2);
-        assert!(save_rows[0].is_dir, "Save mode should rank destination folders above files");
+        assert!(
+            save_rows[0].is_dir,
+            "Save mode should rank destination folders above files"
+        );
 
         let (_, folder_rows) = merge_rows(JumpMode::PickerFolder, None, "report", &[], &indexed);
         assert_eq!(folder_rows.len(), 1);
@@ -750,18 +912,30 @@ mod tests {
     fn index_token_picks_longest_word_and_prefers_leaf_on_tie() {
         assert_eq!(index_search_token("ai picker").as_deref(), Some("picker"));
         assert_eq!(index_search_token("work docs").as_deref(), Some("docs"));
-        assert_eq!(index_search_token("  rustyfiles  ").as_deref(), Some("rustyfiles"));
+        assert_eq!(
+            index_search_token("  rustyfiles  ").as_deref(),
+            Some("rustyfiles")
+        );
         assert_eq!(index_search_token("   "), None);
     }
 
     #[test]
     fn local_bookmarks_flattens_nested_and_skips_urls() {
         let bms = vec![
-            Bookmark::Link { name: "Web".into(), target: "https://example.com".into() },
-            Bookmark::Link { name: "Work".into(), target: r"D:\Work".into() },
+            Bookmark::Link {
+                name: "Web".into(),
+                target: "https://example.com".into(),
+            },
+            Bookmark::Link {
+                name: "Work".into(),
+                target: r"D:\Work".into(),
+            },
             Bookmark::Folder {
                 name: "Group".into(),
-                children: vec![Bookmark::Link { name: "".into(), target: r"\\nas\share".into() }],
+                children: vec![Bookmark::Link {
+                    name: "".into(),
+                    target: r"\\nas\share".into(),
+                }],
             },
         ];
         let got = local_bookmarks(&bms);

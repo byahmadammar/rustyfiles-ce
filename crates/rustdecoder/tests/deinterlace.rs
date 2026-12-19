@@ -20,9 +20,32 @@ fn interlaced_clip() -> std::path::PathBuf {
         return out;
     }
     let tmp = out.with_extension("part.mp4");
-    let tmp = tmp.with_file_name(format!("{}{:?}-{}", std::process::id(), std::thread::current().id(), tmp.file_name().unwrap().to_string_lossy()));
+    let tmp = tmp.with_file_name(format!(
+        "{}{:?}-{}",
+        std::process::id(),
+        std::thread::current().id(),
+        tmp.file_name().unwrap().to_string_lossy()
+    ));
     let st = Command::new("ffmpeg")
-        .args(["-y", "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=640x360:rate=60", "-t", "2", "-vf", "interlace=scan=tff", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-profile:v", "high"])
+        .args([
+            "-y",
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=size=640x360:rate=60",
+            "-t",
+            "2",
+            "-vf",
+            "interlace=scan=tff",
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+            "-profile:v",
+            "high",
+        ])
         .args(["-x264-params", "tff=1:bframes=2:keyint=30", "-r", "30"])
         .arg(&tmp)
         .status()
@@ -62,26 +85,44 @@ fn blending_the_fields_removes_the_comb() {
     };
     let info = dec.info().clone();
     let mut conv = Converter::new(&dec.gpu().device, &dec.gpu().context).unwrap();
-    let params = Params { colour: Colorimetry::from_vui(&info.vui, info.width, info.height), rotation: 0, flip: false };
+    let params = Params {
+        colour: Colorimetry::from_vui(&info.vui, info.width, info.height),
+        rotation: 0,
+        flip: false,
+    };
     let target = conv.create_target(info.width, info.height).unwrap();
     let (w, h) = (info.width as usize, info.height as usize);
     let (mut plain, mut blended, mut diff) = (0.0, 0.0, 0.0);
     let mut n = 0;
     for _ in 0..20 {
-        let Some(f) = dec.next_frame().unwrap() else { break };
+        let Some(f) = dec.next_frame().unwrap() else {
+            break;
+        };
         conv.set_deinterlace(false);
-        conv.convert(&Source::from_frame(&f), &params, &target).unwrap();
+        conv.convert(&Source::from_frame(&f), &params, &target)
+            .unwrap();
         let a = conv.read_rgba(&target).unwrap();
         conv.set_deinterlace(true);
-        conv.convert(&Source::from_frame(&f), &params, &target).unwrap();
+        conv.convert(&Source::from_frame(&f), &params, &target)
+            .unwrap();
         let b = conv.read_rgba(&target).unwrap();
         plain += comb(&a, w, h);
         blended += comb(&b, w, h);
-        diff += a.iter().zip(&b).map(|(x, y)| x.abs_diff(*y) as f64).sum::<f64>() / a.len() as f64;
+        diff += a
+            .iter()
+            .zip(&b)
+            .map(|(x, y)| x.abs_diff(*y) as f64)
+            .sum::<f64>()
+            / a.len() as f64;
         n += 1;
     }
     let k = n as f64;
-    eprintln!("comb measure: woven {:.3}, blended {:.3}; mean abs change {:.2}", plain / k, blended / k, diff / k);
+    eprintln!(
+        "comb measure: woven {:.3}, blended {:.3}; mean abs change {:.2}",
+        plain / k,
+        blended / k,
+        diff / k
+    );
     assert!(n > 10);
     assert!(blended < plain, "the blend must reduce the comb");
     assert!(diff / k < 20.0, "the blend must not wreck the picture");

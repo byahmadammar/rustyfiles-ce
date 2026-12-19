@@ -26,21 +26,37 @@ pub struct Mapping {
 impl Mapping {
     /// `window` is the window's content size in logical pixels.
     pub fn new(canvas: Size, window: (f32, f32), window_scale: f32) -> Mapping {
-        let sf = if window_scale.is_finite() && window_scale > 0.0 { window_scale } else { 1.0 };
+        let sf = if window_scale.is_finite() && window_scale > 0.0 {
+            window_scale
+        } else {
+            1.0
+        };
         let (ww, wh) = (window.0 * sf, window.1 * sf);
         let shown = if canvas.is_empty() || !(ww > 0.0 && wh > 0.0) {
             1.0
         } else {
             (ww / canvas.w as f32).min(wh / canvas.h as f32).min(1.0)
         };
-        Mapping { canvas, shown, window_scale: sf }
+        Mapping {
+            canvas,
+            shown,
+            window_scale: sf,
+        }
     }
 
     /// Cover mode: the canvas is the monitor and the window is the monitor (less one row), so the canvas is shown at its own size
     /// whatever the window's size says - the row that is missing must not make it a fraction smaller.
     pub fn full(canvas: Size, window_scale: f32) -> Mapping {
-        let sf = if window_scale.is_finite() && window_scale > 0.0 { window_scale } else { 1.0 };
-        Mapping { canvas, shown: 1.0, window_scale: sf }
+        let sf = if window_scale.is_finite() && window_scale > 0.0 {
+            window_scale
+        } else {
+            1.0
+        };
+        Mapping {
+            canvas,
+            shown: 1.0,
+            window_scale: sf,
+        }
     }
 
     /// Logical pixels per canvas pixel.
@@ -78,17 +94,28 @@ impl Mapping {
     /// (left, top, width, height) in logical pixels of a canvas rectangle.
     pub fn rect(&self, r: Rect) -> (f32, f32, f32, f32) {
         let (x, y) = self.to_window(r.left, r.top);
-        (x, y, self.len(r.width() as f32), self.len(r.height() as f32))
+        (
+            x,
+            y,
+            self.len(r.width() as f32),
+            self.len(r.height() as f32),
+        )
     }
 
     /// The canvas as it is shown, in logical pixels: its width and height.
     pub fn shown_size(&self) -> (f32, f32) {
-        (self.len(self.canvas.w as f32), self.len(self.canvas.h as f32))
+        (
+            self.len(self.canvas.w as f32),
+            self.len(self.canvas.h as f32),
+        )
     }
 
     /// The canvas rectangle the pixel falls in or touches, clamped to the canvas (for a drag that leaves it).
     pub fn clamp_to_canvas(&self, p: (i32, i32)) -> (i32, i32) {
-        (p.0.clamp(0, self.canvas.w as i32 - 1), p.1.clamp(0, self.canvas.h as i32 - 1))
+        (
+            p.0.clamp(0, self.canvas.w as i32 - 1),
+            p.1.clamp(0, self.canvas.h as i32 - 1),
+        )
     }
 
     pub fn contains(&self, p: (i32, i32)) -> bool {
@@ -108,7 +135,10 @@ mod tests {
         assert_eq!((m.shown, m.percent(), m.scaled_down()), (1.0, 100, false));
         assert_eq!(m.to_canvas(100.0, 200.0), (100, 200));
         assert_eq!(m.to_window(100, 200), (100.0, 200.0));
-        assert_eq!(m.rect(Rect::new(75, 150, 150, 225)), (75.0, 150.0, 75.0, 75.0));
+        assert_eq!(
+            m.rect(Rect::new(75, 150, 150, 225)),
+            (75.0, 150.0, 75.0, 75.0)
+        );
     }
 
     #[test]
@@ -153,14 +183,20 @@ mod tests {
         let m = Mapping::new(FHD, (1000.0, 600.0), 1.5);
         assert!((m.shown - 1500.0 / 1920.0).abs() < 1e-6, "{}", m.shown); // 1500 x 900 physical: the width is the tight side
         let back = m.to_window(m.to_canvas(500.0, 300.0).0, m.to_canvas(500.0, 300.0).1);
-        assert!((back.0 - 500.0).abs() < 2.0 && (back.1 - 300.0).abs() < 2.0, "{back:?}");
+        assert!(
+            (back.0 - 500.0).abs() < 2.0 && (back.1 - 300.0).abs() < 2.0,
+            "{back:?}"
+        );
     }
 
     #[test]
     fn a_larger_window_does_not_enlarge_the_canvas() {
         let m = Mapping::new(FHD, (4000.0, 3000.0), 1.0);
         assert_eq!((m.shown, m.scaled_down()), (1.0, false));
-        assert!(!m.contains(m.to_canvas(3000.0, 100.0)), "beyond the canvas is outside it");
+        assert!(
+            !m.contains(m.to_canvas(3000.0, 100.0)),
+            "beyond the canvas is outside it"
+        );
     }
 
     #[test]
@@ -171,7 +207,10 @@ mod tests {
             Mapping::new(FHD, (100.0, 100.0), 0.0),
             Mapping::new(FHD, (f32::NAN, 100.0), f32::NAN),
         ] {
-            assert!(m.shown > 0.0 && m.unit().is_finite() && m.unit() > 0.0, "{m:?}");
+            assert!(
+                m.shown > 0.0 && m.unit().is_finite() && m.unit() > 0.0,
+                "{m:?}"
+            );
         }
     }
 
@@ -179,6 +218,11 @@ mod tests {
     fn clamping_and_containment() {
         let m = Mapping::new(FHD, (1920.0, 1080.0), 1.0);
         assert_eq!(m.clamp_to_canvas((-50, 5000)), (0, 1079));
-        assert!(m.contains((0, 0)) && m.contains((1919, 1079)) && !m.contains((1920, 0)) && !m.contains((-1, 0)));
+        assert!(
+            m.contains((0, 0))
+                && m.contains((1919, 1079))
+                && !m.contains((1920, 0))
+                && !m.contains((-1, 0))
+        );
     }
 }

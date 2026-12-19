@@ -47,7 +47,8 @@ pub struct Removables {
 impl Global for Removables {}
 
 pub fn drives(cx: &App) -> Vec<(char, String)> {
-    cx.try_global::<Removables>().map_or_else(Vec::new, |r| r.drives.clone())
+    cx.try_global::<Removables>()
+        .map_or_else(Vec::new, |r| r.drives.clone())
 }
 
 /// The drives were read again. True when they changed.
@@ -55,7 +56,10 @@ pub fn set_drives(drives: Vec<(char, String)>, cx: &mut App) -> bool {
     if !cx.has_global::<Removables>() {
         cx.set_global(Removables::default());
     }
-    let failed_over = cx.global::<Removables>().failed.is_some_and(|(_, at)| at.elapsed() >= FAILED_FOR);
+    let failed_over = cx
+        .global::<Removables>()
+        .failed
+        .is_some_and(|(_, at)| at.elapsed() >= FAILED_FOR);
     if cx.global::<Removables>().drives == drives && !failed_over {
         return false;
     }
@@ -79,13 +83,25 @@ pub fn read_drives() -> Vec<(char, String)> {
 
 /// The panel's size for this many drives.
 pub fn size_for(count: usize) -> (f32, f32) {
-    (WIDTH, 2.0 * PAD + if count == 0 { EMPTY_H } else { count as f32 * ROW_H })
+    (
+        WIDTH,
+        2.0 * PAD
+            + if count == 0 {
+                EMPTY_H
+            } else {
+                count as f32 * ROW_H
+            },
+    )
 }
 
 /// What a drive's row says: its label and letter ("KINGSTON (E:)"), or the letter alone for a drive without a label.
 pub fn row_title(letter: char, label: &str) -> String {
     let label = label.trim();
-    if label.is_empty() { format!("{letter}:") } else { format!("{label} ({letter}:)") }
+    if label.is_empty() {
+        format!("{letter}:")
+    } else {
+        format!("{label} ({letter}:)")
+    }
 }
 
 pub struct EjectView {
@@ -102,7 +118,11 @@ pub struct EjectView {
 }
 
 impl EjectView {
-    pub fn new(island: Rc<RefCell<IslandGlass>>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        island: Rc<RefCell<IslandGlass>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         if !cx.has_global::<Removables>() {
             cx.set_global(Removables::default());
         }
@@ -164,11 +184,17 @@ impl EjectView {
     pub fn on_shown(&mut self, dark: bool, window: &mut Window, cx: &mut Context<Self>) {
         if self.popup.is_none() && self.shown {
             // an island growing into this panel: its glass is a shape in the window that the growth moves (grow_host.rs)
-            self.popup = Some(match super::grow_host::shape_for_attach(super::panel::EJECT, cx) {
-                Some((shape, radius)) => PopupGlass::start_dock_panel_shaped(self.hwnd, dark, shape, radius),
-                None => PopupGlass::start_dock_panel(self.hwnd, dark),
-            });
-            self._watch = Some(glass_watch::watch(cx, |this: &mut Self| this.popup.as_mut()));
+            self.popup = Some(
+                match super::grow_host::shape_for_attach(super::panel::EJECT, cx) {
+                    Some((shape, radius)) => {
+                        PopupGlass::start_dock_panel_shaped(self.hwnd, dark, shape, radius)
+                    }
+                    None => PopupGlass::start_dock_panel(self.hwnd, dark),
+                },
+            );
+            self._watch = Some(glass_watch::watch(cx, |this: &mut Self| {
+                this.popup.as_mut()
+            }));
         }
         window.focus(&self.focus, cx);
         cx.notify();
@@ -198,11 +224,19 @@ impl EjectView {
             r.busy = Some(letter);
             r.failed = None;
         });
-        let label = drives(cx).into_iter().find(|(l, _)| *l == letter).map(|(_, n)| n).unwrap_or_default();
+        let label = drives(cx)
+            .into_iter()
+            .find(|(l, _)| *l == letter)
+            .map(|(_, n)| n)
+            .unwrap_or_default();
         cx.spawn(async move |_, cx| {
             let done = cx
                 .background_executor()
-                .spawn(async move { rf_win::sta::call(Duration::from_secs(30), move || rf_win::volume::eject(letter).map_err(|e| e.to_string())) })
+                .spawn(async move {
+                    rf_win::sta::call(Duration::from_secs(30), move || {
+                        rf_win::volume::eject(letter).map_err(|e| e.to_string())
+                    })
+                })
                 .await;
             let failed = !matches!(done, Some(Ok(())));
             if failed {
@@ -215,7 +249,8 @@ impl EjectView {
                 .spawn(async move {
                     let mut now = read_drives();
                     let until = Instant::now() + Duration::from_secs(6);
-                    while !failed && now.iter().any(|(l, _)| *l == letter) && Instant::now() < until {
+                    while !failed && now.iter().any(|(l, _)| *l == letter) && Instant::now() < until
+                    {
                         std::thread::sleep(Duration::from_millis(250));
                         now = read_drives();
                     }
@@ -228,7 +263,13 @@ impl EjectView {
                 let left = now.len();
                 // HyperIsland says the drive may be pulled out now
                 if !failed && !still {
-                    super::hyperisland::sources::push(rf_win::dock::hyperisland::Activity::SafeToRemove { letter, label: label.clone() }, cx);
+                    super::hyperisland::sources::push(
+                        rf_win::dock::hyperisland::Activity::SafeToRemove {
+                            letter,
+                            label: label.clone(),
+                        },
+                        cx,
+                    );
                 }
                 cx.update_global::<Removables, _>(|r, _| {
                     r.busy = None;
@@ -257,24 +298,60 @@ impl Render for EjectView {
         let (pal, _) = super::host::frame_palette(&self.island, window);
         let look = Look::of(pal);
         let grown = super::grow_host::view_frame(super::panel::EJECT, cx);
-        let fill = glass_watch::dock_panel_fill(look.dark, grown.map_or_else(|| self.popup.as_ref().is_none_or(|g| g.fallback()), |g| g.plain));
+        let fill = glass_watch::dock_panel_fill(
+            look.dark,
+            grown.map_or_else(
+                || self.popup.as_ref().is_none_or(|g| g.fallback()),
+                |g| g.plain,
+            ),
+        );
         let frame = match (self.anim, grown) {
-            (_, Some(_)) | (None, None) => geo::Frame { opacity: 1.0, drop_px: 0.0, done: true },
-            (Some((t, opening)), None) => geo::frame(t.elapsed().as_millis() as u32, opening, crate::settings::animations()),
+            (_, Some(_)) | (None, None) => geo::Frame {
+                opacity: 1.0,
+                drop_px: 0.0,
+                done: true,
+            },
+            (Some((t, opening)), None) => geo::frame(
+                t.elapsed().as_millis() as u32,
+                opening,
+                crate::settings::animations(),
+            ),
         };
         if !frame.done || grown.is_some_and(|g| g.moving) {
             window.request_animation_frame();
         }
         let state = cx.global::<Removables>();
-        let (busy, failed) = (state.busy, state.failed.filter(|(_, at)| at.elapsed() < FAILED_FOR).map(|(l, _)| l));
+        let (busy, failed) = (
+            state.busy,
+            state
+                .failed
+                .filter(|(_, at)| at.elapsed() < FAILED_FOR)
+                .map(|(l, _)| l),
+        );
         let list = state.drives.clone();
         let (text, secondary) = (look.pal.text().hsla(), look.pal.text_secondary().hsla());
-        let (hover, pressed, field) = (look.pal.hover_fill().hsla(), look.pal.press_plate().hsla(), look.pal.field_fill().hsla());
+        let (hover, pressed, field) = (
+            look.pal.hover_fill().hsla(),
+            look.pal.press_plate().hsla(),
+            look.pal.field_fill().hsla(),
+        );
         let danger: Hsla = gpui_kit::rgb(0xE5484D).into();
 
-        let mut body = v_flex().size_full().p(px(PAD)).opacity(frame.opacity).mt(px(frame.drop_px));
+        let mut body = v_flex()
+            .size_full()
+            .p(px(PAD))
+            .opacity(frame.opacity)
+            .mt(px(frame.drop_px));
         if list.is_empty() {
-            body = body.child(div().h(px(EMPTY_H)).flex().items_center().justify_center().text_color(secondary).child(t!("Çıkarılabilecek aygıt yok")));
+            body = body.child(
+                div()
+                    .h(px(EMPTY_H))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .text_color(secondary)
+                    .child(t!("Çıkarılabilecek aygıt yok")),
+            );
         }
         for (letter, label) in list {
             let is_busy = busy == Some(letter);
@@ -294,7 +371,11 @@ impl Render for EjectView {
                 .items_center()
                 .rounded(px(8.))
                 .bg(field)
-                .when(busy.is_none(), |d| d.cursor_pointer().hover(move |s| s.bg(hover)).active(move |s| s.bg(pressed)))
+                .when(busy.is_none(), |d| {
+                    d.cursor_pointer()
+                        .hover(move |s| s.bg(hover))
+                        .active(move |s| s.bg(pressed))
+                })
                 .when(busy.is_some(), |d| d.opacity(0.5))
                 .child(t!("Güvenle çıkar"))
                 .on_click(cx.listener(move |this, _, _, cx| this.eject(letter, cx)));
@@ -304,13 +385,24 @@ impl Render for EjectView {
                     .px(px(8.))
                     .gap(px(10.))
                     .items_center()
-                    .child(Icon::new(L::HardDrive).size(px(18.)).flex_shrink_0().text_color(text))
+                    .child(
+                        Icon::new(L::HardDrive)
+                            .size(px(18.))
+                            .flex_shrink_0()
+                            .text_color(text),
+                    )
                     .child(
                         v_flex()
                             .flex_1()
                             .min_w_0()
                             .child(div().truncate().child(row_title(letter, &label)))
-                            .child(div().text_size(px(11.)).truncate().text_color(if is_failed { danger } else { secondary }).child(under)),
+                            .child(
+                                div()
+                                    .text_size(px(11.))
+                                    .truncate()
+                                    .text_color(if is_failed { danger } else { secondary })
+                                    .child(under),
+                            ),
                     )
                     .child(button),
             );

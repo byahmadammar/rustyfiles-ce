@@ -91,10 +91,27 @@ pub struct DesktopFile {
 
 impl DesktopFile {
     pub fn from_entry(e: &Entry) -> Self {
-        DesktopFile { name: e.name.to_string(), is_dir: e.is_dir(), size: e.size, modified_ms: e.modified_ms, attrs: e.attrs }
+        DesktopFile {
+            name: e.name.to_string(),
+            is_dir: e.is_dir(),
+            size: e.size,
+            modified_ms: e.modified_ms,
+            attrs: e.attrs,
+        }
     }
     fn to_entry(&self) -> Entry {
-        Entry::new(&self.name, if self.is_dir { EntryKind::Dir } else { EntryKind::File }, self.size, self.modified_ms, 0, self.attrs)
+        Entry::new(
+            &self.name,
+            if self.is_dir {
+                EntryKind::Dir
+            } else {
+                EntryKind::File
+            },
+            self.size,
+            self.modified_ms,
+            0,
+            self.attrs,
+        )
     }
 }
 
@@ -110,7 +127,13 @@ pub struct Visibility {
 
 impl Visibility {
     fn accepts(&self, f: &DesktopFile) -> bool {
-        Filter { show_hidden: self.show_hidden, show_system: self.show_system, dot_hidden: self.dot_hidden, ..Default::default() }.accepts(&f.to_entry())
+        Filter {
+            show_hidden: self.show_hidden,
+            show_system: self.show_system,
+            dot_hidden: self.dot_hidden,
+            ..Default::default()
+        }
+        .accepts(&f.to_entry())
     }
 }
 
@@ -139,7 +162,18 @@ impl DesktopItem {
         matches!(self.origin, Origin::Virtual(_))
     }
     fn to_entry(&self) -> Entry {
-        Entry::new(&self.name, if self.is_dir { EntryKind::Dir } else { EntryKind::File }, self.size, self.modified_ms, 0, self.attrs)
+        Entry::new(
+            &self.name,
+            if self.is_dir {
+                EntryKind::Dir
+            } else {
+                EntryKind::File
+            },
+            self.size,
+            self.modified_ms,
+            0,
+            self.attrs,
+        )
     }
     fn fingerprint(&self) -> (bool, u64, i64, u32) {
         (self.is_dir, self.size, self.modified_ms, self.attrs)
@@ -159,7 +193,10 @@ pub struct VirtualState {
 pub enum ItemChange {
     Added(ItemId),
     Removed(ItemId),
-    Renamed { from: ItemId, to: ItemId },
+    Renamed {
+        from: ItemId,
+        to: ItemId,
+    },
     /// Same item, something about it differs (size, time, attributes, the Recycle Bin's state, the case of its name).
     Changed(ItemId),
 }
@@ -177,7 +214,10 @@ pub struct DesktopModel {
 
 impl DesktopModel {
     pub fn new(vis: Visibility) -> Self {
-        DesktopModel { vis, ..Default::default() }
+        DesktopModel {
+            vis,
+            ..Default::default()
+        }
     }
 
     /// Whether a full listing of this folder has arrived.
@@ -201,7 +241,10 @@ impl DesktopModel {
                 kept.push(id);
             }
         }
-        for (origin, files) in [(FolderOrigin::User, &self.user), (FolderOrigin::Public, &self.public)] {
+        for (origin, files) in [
+            (FolderOrigin::User, &self.user),
+            (FolderOrigin::Public, &self.public),
+        ] {
             for f in files.values() {
                 let id = ItemId::file(origin, &f.name);
                 if !on.contains(&id) {
@@ -209,7 +252,11 @@ impl DesktopModel {
                 }
             }
         }
-        OwnedListing { shown, kept, complete: self.listed.0 && self.listed.1 }
+        OwnedListing {
+            shown,
+            kept,
+            complete: self.listed.0 && self.listed.1,
+        }
     }
 
     fn folder(&mut self, o: FolderOrigin) -> &mut BTreeMap<String, DesktopFile> {
@@ -243,9 +290,17 @@ impl DesktopModel {
                 });
             }
         }
-        for (origin, files, other) in [(FolderOrigin::User, &self.user, &self.public), (FolderOrigin::Public, &self.public, &self.user)] {
-            let mut shown: Vec<&DesktopFile> = files.values().filter(|f| self.vis.accepts(f)).collect();
-            shown.sort_by(|a, b| b.is_dir.cmp(&a.is_dir).then_with(|| natural_cmp(&a.name, &b.name)));
+        for (origin, files, other) in [
+            (FolderOrigin::User, &self.user, &self.public),
+            (FolderOrigin::Public, &self.public, &self.user),
+        ] {
+            let mut shown: Vec<&DesktopFile> =
+                files.values().filter(|f| self.vis.accepts(f)).collect();
+            shown.sort_by(|a, b| {
+                b.is_dir
+                    .cmp(&a.is_dir)
+                    .then_with(|| natural_cmp(&a.name, &b.name))
+            });
             for f in shown {
                 out.push(DesktopItem {
                     id: ItemId::file(origin, &f.name),
@@ -260,7 +315,9 @@ impl DesktopModel {
                     attrs: f.attrs,
                     dimmed: f.attrs & attrs::HIDDEN != 0,
                     same_name_elsewhere: other.contains_key(&f.name.to_lowercase()),
-                    cloud_placeholder: f.attrs & (attrs::OFFLINE | attrs::RECALL_ON_OPEN | attrs::RECALL_ON_DATA_ACCESS) != 0,
+                    cloud_placeholder: f.attrs
+                        & (attrs::OFFLINE | attrs::RECALL_ON_OPEN | attrs::RECALL_ON_DATA_ACCESS)
+                        != 0,
                     recycle_full: None,
                 });
             }
@@ -290,7 +347,11 @@ impl DesktopModel {
     }
 
     /// The answer to "these names changed": each name with what it is now (`None`: it is gone).
-    pub fn apply_stats(&mut self, origin: FolderOrigin, stats: Vec<(String, Option<DesktopFile>)>) -> Vec<ItemChange> {
+    pub fn apply_stats(
+        &mut self,
+        origin: FolderOrigin,
+        stats: Vec<(String, Option<DesktopFile>)>,
+    ) -> Vec<ItemChange> {
         self.changed_by(|m| {
             let map = m.folder(origin);
             for (name, now) in stats {
@@ -328,9 +389,21 @@ impl DesktopModel {
 pub fn diff(before: &[DesktopItem], after: &[DesktopItem]) -> Vec<ItemChange> {
     let b: BTreeMap<&ItemId, &DesktopItem> = before.iter().map(|i| (&i.id, i)).collect();
     let a: BTreeMap<&ItemId, &DesktopItem> = after.iter().map(|i| (&i.id, i)).collect();
-    let mut removed: Vec<&DesktopItem> = b.iter().filter(|(id, _)| !a.contains_key(*id)).map(|(_, i)| *i).collect();
-    let mut added: Vec<&DesktopItem> = a.iter().filter(|(id, _)| !b.contains_key(*id)).map(|(_, i)| *i).collect();
-    let changed: Vec<ItemChange> = a.iter().filter(|(id, i)| b.get(*id).is_some_and(|old| old != *i)).map(|(id, _)| ItemChange::Changed((*id).clone())).collect();
+    let mut removed: Vec<&DesktopItem> = b
+        .iter()
+        .filter(|(id, _)| !a.contains_key(*id))
+        .map(|(_, i)| *i)
+        .collect();
+    let mut added: Vec<&DesktopItem> = a
+        .iter()
+        .filter(|(id, _)| !b.contains_key(*id))
+        .map(|(_, i)| *i)
+        .collect();
+    let changed: Vec<ItemChange> = a
+        .iter()
+        .filter(|(id, i)| b.get(*id).is_some_and(|old| old != *i))
+        .map(|(id, _)| ItemChange::Changed((*id).clone()))
+        .collect();
 
     let mut out = Vec::new();
     // pair renames: same folder, a fingerprint that exactly one removed and exactly one added item have
@@ -339,18 +412,31 @@ pub fn diff(before: &[DesktopItem], after: &[DesktopItem]) -> Vec<ItemChange> {
         if r.is_virtual() {
             continue;
         }
-        let same_r = removed.iter().filter(|x| x.origin == r.origin && x.fingerprint() == r.fingerprint()).count();
-        let cands: Vec<&&DesktopItem> = added.iter().filter(|x| x.origin == r.origin && x.fingerprint() == r.fingerprint()).collect();
+        let same_r = removed
+            .iter()
+            .filter(|x| x.origin == r.origin && x.fingerprint() == r.fingerprint())
+            .count();
+        let cands: Vec<&&DesktopItem> = added
+            .iter()
+            .filter(|x| x.origin == r.origin && x.fingerprint() == r.fingerprint())
+            .collect();
         if same_r == 1 && cands.len() == 1 {
             let to = cands[0].id.clone();
             // the added item must not be wanted by another removed one: guaranteed by same_r == 1 and equal fingerprints
-            out.push(ItemChange::Renamed { from: r.id.clone(), to: to.clone() });
+            out.push(ItemChange::Renamed {
+                from: r.id.clone(),
+                to: to.clone(),
+            });
             paired_from.push((r.id.clone(), to));
         }
     }
     removed.retain(|r| !paired_from.iter().any(|(f, _)| *f == r.id));
     added.retain(|x| !paired_from.iter().any(|(_, t)| *t == x.id));
-    out.extend(removed.into_iter().map(|i| ItemChange::Removed(i.id.clone())));
+    out.extend(
+        removed
+            .into_iter()
+            .map(|i| ItemChange::Removed(i.id.clone())),
+    );
     out.extend(added.into_iter().map(|i| ItemChange::Added(i.id.clone())));
     out.extend(changed);
     out
@@ -359,12 +445,19 @@ pub fn diff(before: &[DesktopItem], after: &[DesktopItem]) -> Vec<ItemChange> {
 /// The desktop's sort commands. Enabled virtual items stay at the front in their fixed order whatever the key; folders come before
 /// files; ties fall back to the natural name order, and the user's folder before the Public one.
 pub fn sort_items(items: &mut [DesktopItem], key: SortKey, dir: SortDir) {
-    let spec = SortSpec { key, dir, dirs_first: true, files_first: false };
+    let spec = SortSpec {
+        key,
+        dir,
+        dirs_first: true,
+        files_first: false,
+    };
     items.sort_by(|a, b| match (a.origin, b.origin) {
         (Origin::Virtual(x), Origin::Virtual(y)) => x.cmp(&y),
         (Origin::Virtual(_), _) => std::cmp::Ordering::Less,
         (_, Origin::Virtual(_)) => std::cmp::Ordering::Greater,
-        _ => spec.compare(&a.to_entry(), &b.to_entry()).then_with(|| origin_rank(a.origin).cmp(&origin_rank(b.origin))),
+        _ => spec
+            .compare(&a.to_entry(), &b.to_entry())
+            .then_with(|| origin_rank(a.origin).cmp(&origin_rank(b.origin))),
     });
 }
 
@@ -381,13 +474,28 @@ mod tests {
     use super::*;
 
     fn f(name: &str) -> DesktopFile {
-        DesktopFile { name: name.into(), is_dir: false, size: name.len() as u64 * 10, modified_ms: 1000 + name.len() as i64, attrs: attrs::ARCHIVE }
+        DesktopFile {
+            name: name.into(),
+            is_dir: false,
+            size: name.len() as u64 * 10,
+            modified_ms: 1000 + name.len() as i64,
+            attrs: attrs::ARCHIVE,
+        }
     }
     fn dir(name: &str) -> DesktopFile {
-        DesktopFile { name: name.into(), is_dir: true, size: 0, modified_ms: 5, attrs: attrs::DIRECTORY }
+        DesktopFile {
+            name: name.into(),
+            is_dir: true,
+            size: 0,
+            modified_ms: 5,
+            attrs: attrs::DIRECTORY,
+        }
     }
     fn hidden(name: &str, extra: u32) -> DesktopFile {
-        DesktopFile { attrs: attrs::HIDDEN | extra, ..f(name) }
+        DesktopFile {
+            attrs: attrs::HIDDEN | extra,
+            ..f(name)
+        }
     }
     fn names(m: &DesktopModel) -> Vec<String> {
         m.items().into_iter().map(|i| i.id.to_string()).collect()
@@ -397,64 +505,167 @@ mod tests {
     fn identity_includes_the_folder_and_ignores_case() {
         assert_eq!(ItemId::user("Foo.TXT"), ItemId::user("foo.txt"));
         assert_ne!(ItemId::user("a.txt"), ItemId::public("a.txt"));
-        assert_eq!(ItemId::user("\u{130}şlem.txt").as_str(), "u:i\u{307}şlem.txt");
-        assert_eq!(ItemId::virtual_item(VirtualKind::ThisPc).as_str(), "::{20D04FE0-3AEA-1069-A2D8-08002B30309D}");
+        assert_eq!(
+            ItemId::user("\u{130}şlem.txt").as_str(),
+            "u:i\u{307}şlem.txt"
+        );
+        assert_eq!(
+            ItemId::virtual_item(VirtualKind::ThisPc).as_str(),
+            "::{20D04FE0-3AEA-1069-A2D8-08002B30309D}"
+        );
         assert_eq!(ItemId::user("x").origin(), Some(Origin::User));
         assert_eq!(ItemId::public("x").origin(), Some(Origin::Public));
-        assert_eq!(ItemId::virtual_item(VirtualKind::RecycleBin).origin(), Some(Origin::Virtual(VirtualKind::RecycleBin)));
+        assert_eq!(
+            ItemId::virtual_item(VirtualKind::RecycleBin).origin(),
+            Some(Origin::Virtual(VirtualKind::RecycleBin))
+        );
         assert_eq!(ItemId::from_stored("garbage").origin(), None);
     }
 
     #[test]
     fn the_two_folders_merge_and_a_shared_name_shows_twice() {
         let mut m = DesktopModel::new(Visibility::default());
-        m.set_files(FolderOrigin::User, vec![f("Notes.txt"), dir("Projects"), f("shared.lnk")]);
+        m.set_files(
+            FolderOrigin::User,
+            vec![f("Notes.txt"), dir("Projects"), f("shared.lnk")],
+        );
         m.set_files(FolderOrigin::Public, vec![f("Zoom.lnk"), f("SHARED.lnk")]);
         let items = m.items();
-        assert_eq!(names(&m), ["u:projects", "u:notes.txt", "u:shared.lnk", "p:shared.lnk", "p:zoom.lnk"]);
-        let shared: Vec<_> = items.iter().filter(|i| i.name.eq_ignore_ascii_case("shared.lnk")).collect();
+        assert_eq!(
+            names(&m),
+            [
+                "u:projects",
+                "u:notes.txt",
+                "u:shared.lnk",
+                "p:shared.lnk",
+                "p:zoom.lnk"
+            ]
+        );
+        let shared: Vec<_> = items
+            .iter()
+            .filter(|i| i.name.eq_ignore_ascii_case("shared.lnk"))
+            .collect();
         assert_eq!(shared.len(), 2);
         assert!(shared.iter().all(|i| i.same_name_elsewhere));
-        assert!(!items.iter().find(|i| i.name == "Notes.txt").unwrap().same_name_elsewhere);
-        assert_eq!(items[3].name, "SHARED.lnk", "each keeps the case it has on disk");
+        assert!(
+            !items
+                .iter()
+                .find(|i| i.name == "Notes.txt")
+                .unwrap()
+                .same_name_elsewhere
+        );
+        assert_eq!(
+            items[3].name, "SHARED.lnk",
+            "each keeps the case it has on disk"
+        );
     }
 
     #[test]
     fn natural_order_within_a_folder() {
         let mut m = DesktopModel::new(Visibility::default());
-        m.set_files(FolderOrigin::User, vec![f("file10.txt"), f("file2.txt"), f("File1.txt"), dir("zeta"), dir("Alpha")]);
-        assert_eq!(names(&m), ["u:alpha", "u:zeta", "u:file1.txt", "u:file2.txt", "u:file10.txt"]);
+        m.set_files(
+            FolderOrigin::User,
+            vec![
+                f("file10.txt"),
+                f("file2.txt"),
+                f("File1.txt"),
+                dir("zeta"),
+                dir("Alpha"),
+            ],
+        );
+        assert_eq!(
+            names(&m),
+            [
+                "u:alpha",
+                "u:zeta",
+                "u:file1.txt",
+                "u:file2.txt",
+                "u:file10.txt"
+            ]
+        );
     }
 
     #[test]
     fn hidden_and_system_files_follow_the_settings() {
-        let files = vec![f("a.txt"), hidden("secret.txt", 0), hidden("desktop.ini", attrs::SYSTEM), f(".gitignore")];
+        let files = vec![
+            f("a.txt"),
+            hidden("secret.txt", 0),
+            hidden("desktop.ini", attrs::SYSTEM),
+            f(".gitignore"),
+        ];
         let mut m = DesktopModel::new(Visibility::default());
         m.set_files(FolderOrigin::User, files);
-        assert_eq!(names(&m), ["u:.gitignore", "u:a.txt"], "hidden and system are out by default");
+        assert_eq!(
+            names(&m),
+            ["u:.gitignore", "u:a.txt"],
+            "hidden and system are out by default"
+        );
         // show hidden: the hidden file comes in, dimmed; desktop.ini is hidden AND system, so it stays out
-        m.set_visibility(Visibility { show_hidden: true, ..Default::default() });
+        m.set_visibility(Visibility {
+            show_hidden: true,
+            ..Default::default()
+        });
         assert_eq!(names(&m), ["u:.gitignore", "u:a.txt", "u:secret.txt"]);
-        assert!(m.items().iter().find(|i| i.name == "secret.txt").unwrap().dimmed);
+        assert!(
+            m.items()
+                .iter()
+                .find(|i| i.name == "secret.txt")
+                .unwrap()
+                .dimmed
+        );
         assert!(!m.items().iter().find(|i| i.name == "a.txt").unwrap().dimmed);
         // show system as well: desktop.ini appears
-        m.set_visibility(Visibility { show_hidden: true, show_system: true, dot_hidden: false });
-        assert_eq!(names(&m), ["u:.gitignore", "u:a.txt", "u:desktop.ini", "u:secret.txt"]);
+        m.set_visibility(Visibility {
+            show_hidden: true,
+            show_system: true,
+            dot_hidden: false,
+        });
+        assert_eq!(
+            names(&m),
+            ["u:.gitignore", "u:a.txt", "u:desktop.ini", "u:secret.txt"]
+        );
         // dot files count as hidden when asked to
-        m.set_visibility(Visibility { show_hidden: false, show_system: false, dot_hidden: true });
+        m.set_visibility(Visibility {
+            show_hidden: false,
+            show_system: false,
+            dot_hidden: true,
+        });
         assert_eq!(names(&m), ["u:a.txt"]);
     }
 
     #[test]
     fn visibility_is_the_same_rule_as_the_file_lists() {
-        let samples = [f("a"), hidden("h", 0), hidden("s", attrs::SYSTEM), f(".d"), DesktopFile { attrs: attrs::SYSTEM, ..f("sys") }];
+        let samples = [
+            f("a"),
+            hidden("h", 0),
+            hidden("s", attrs::SYSTEM),
+            f(".d"),
+            DesktopFile {
+                attrs: attrs::SYSTEM,
+                ..f("sys")
+            },
+        ];
         for sh in [false, true] {
             for ss in [false, true] {
                 for dot in [false, true] {
-                    let v = Visibility { show_hidden: sh, show_system: ss, dot_hidden: dot };
-                    let flt = Filter { show_hidden: sh, show_system: ss, dot_hidden: dot, ..Default::default() };
+                    let v = Visibility {
+                        show_hidden: sh,
+                        show_system: ss,
+                        dot_hidden: dot,
+                    };
+                    let flt = Filter {
+                        show_hidden: sh,
+                        show_system: ss,
+                        dot_hidden: dot,
+                        ..Default::default()
+                    };
                     for s in &samples {
-                        assert_eq!(v.accepts(s), flt.accepts(&s.to_entry()), "{sh} {ss} {dot} {}", s.name);
+                        assert_eq!(
+                            v.accepts(s),
+                            flt.accepts(&s.to_entry()),
+                            "{sh} {ss} {dot} {}",
+                            s.name
+                        );
                     }
                 }
             }
@@ -465,7 +676,11 @@ mod tests {
     fn virtual_items_come_first_in_a_fixed_order() {
         let mut m = DesktopModel::new(Visibility::default());
         m.set_files(FolderOrigin::User, vec![f("a.txt")]);
-        m.set_virtuals(VirtualState { shown: vec![VirtualKind::RecycleBin, VirtualKind::ThisPc], recycle_full: true, disabled: false });
+        m.set_virtuals(VirtualState {
+            shown: vec![VirtualKind::RecycleBin, VirtualKind::ThisPc],
+            recycle_full: true,
+            disabled: false,
+        });
         let items = m.items();
         assert_eq!(items[0].id.as_str(), VirtualKind::ThisPc.parsing_name());
         assert_eq!(items[1].origin, Origin::Virtual(VirtualKind::RecycleBin));
@@ -473,42 +688,101 @@ mod tests {
         assert_eq!(items[0].recycle_full, None);
         assert_eq!(items.len(), 3);
         // the Recycle Bin empties: that is a change of the same item
-        let ch = m.set_virtuals(VirtualState { shown: vec![VirtualKind::RecycleBin, VirtualKind::ThisPc], recycle_full: false, disabled: false });
-        assert_eq!(ch, vec![ItemChange::Changed(ItemId::virtual_item(VirtualKind::RecycleBin))]);
+        let ch = m.set_virtuals(VirtualState {
+            shown: vec![VirtualKind::RecycleBin, VirtualKind::ThisPc],
+            recycle_full: false,
+            disabled: false,
+        });
+        assert_eq!(
+            ch,
+            vec![ItemChange::Changed(ItemId::virtual_item(
+                VirtualKind::RecycleBin
+            ))]
+        );
         // the user turns This PC off in Settings
-        let ch = m.set_virtuals(VirtualState { shown: vec![VirtualKind::RecycleBin], recycle_full: false, disabled: false });
-        assert_eq!(ch, vec![ItemChange::Removed(ItemId::virtual_item(VirtualKind::ThisPc))]);
+        let ch = m.set_virtuals(VirtualState {
+            shown: vec![VirtualKind::RecycleBin],
+            recycle_full: false,
+            disabled: false,
+        });
+        assert_eq!(
+            ch,
+            vec![ItemChange::Removed(ItemId::virtual_item(
+                VirtualKind::ThisPc
+            ))]
+        );
         // "Show desktop icons" off: nothing, then everything back
-        let ch = m.set_virtuals(VirtualState { shown: vec![VirtualKind::RecycleBin], recycle_full: false, disabled: true });
+        let ch = m.set_virtuals(VirtualState {
+            shown: vec![VirtualKind::RecycleBin],
+            recycle_full: false,
+            disabled: true,
+        });
         assert_eq!(ch.len(), 2);
         assert!(m.items().is_empty());
-        m.set_virtuals(VirtualState { shown: vec![VirtualKind::RecycleBin], recycle_full: false, disabled: false });
+        m.set_virtuals(VirtualState {
+            shown: vec![VirtualKind::RecycleBin],
+            recycle_full: false,
+            disabled: false,
+        });
         assert_eq!(m.items().len(), 2);
     }
 
     #[test]
     fn cloud_placeholders_are_flagged() {
         let mut m = DesktopModel::new(Visibility::default());
-        m.set_files(FolderOrigin::User, vec![DesktopFile { attrs: attrs::RECALL_ON_DATA_ACCESS, ..f("online.docx") }, f("local.docx")]);
+        m.set_files(
+            FolderOrigin::User,
+            vec![
+                DesktopFile {
+                    attrs: attrs::RECALL_ON_DATA_ACCESS,
+                    ..f("online.docx")
+                },
+                f("local.docx"),
+            ],
+        );
         let items = m.items();
-        assert!(items.iter().find(|i| i.name == "online.docx").unwrap().cloud_placeholder);
-        assert!(!items.iter().find(|i| i.name == "local.docx").unwrap().cloud_placeholder);
+        assert!(
+            items
+                .iter()
+                .find(|i| i.name == "online.docx")
+                .unwrap()
+                .cloud_placeholder
+        );
+        assert!(
+            !items
+                .iter()
+                .find(|i| i.name == "local.docx")
+                .unwrap()
+                .cloud_placeholder
+        );
     }
 
     #[test]
     fn a_watcher_burst_becomes_added_removed_and_changed() {
         let mut m = DesktopModel::new(Visibility::default());
-        m.set_files(FolderOrigin::User, vec![f("keep.txt"), f("edit.txt"), f("gone.txt")]);
+        m.set_files(
+            FolderOrigin::User,
+            vec![f("keep.txt"), f("edit.txt"), f("gone.txt")],
+        );
         let mut edited = f("edit.txt");
         edited.size += 1;
         edited.modified_ms += 1;
         let ch = m.apply_stats(
             FolderOrigin::User,
-            vec![("new-file.txt".into(), Some(f("new-file.txt"))), ("edit.txt".into(), Some(edited)), ("gone.txt".into(), None), ("never-existed.txt".into(), None)],
+            vec![
+                ("new-file.txt".into(), Some(f("new-file.txt"))),
+                ("edit.txt".into(), Some(edited)),
+                ("gone.txt".into(), None),
+                ("never-existed.txt".into(), None),
+            ],
         );
         assert_eq!(
             ch,
-            vec![ItemChange::Removed(ItemId::user("gone.txt")), ItemChange::Added(ItemId::user("new-file.txt")), ItemChange::Changed(ItemId::user("edit.txt"))]
+            vec![
+                ItemChange::Removed(ItemId::user("gone.txt")),
+                ItemChange::Added(ItemId::user("new-file.txt")),
+                ItemChange::Changed(ItemId::user("edit.txt"))
+            ]
         );
         assert_eq!(m.known_names(FolderOrigin::User).len(), 3);
     }
@@ -516,22 +790,53 @@ mod tests {
     #[test]
     fn a_rename_is_a_removal_and_an_addition_with_the_same_fingerprint() {
         let mut m = DesktopModel::new(Visibility::default());
-        let old = DesktopFile { name: "old.txt".into(), size: 77, modified_ms: 5000, ..f("x") };
-        let new = DesktopFile { name: "Brand New.txt".into(), ..old.clone() };
+        let old = DesktopFile {
+            name: "old.txt".into(),
+            size: 77,
+            modified_ms: 5000,
+            ..f("x")
+        };
+        let new = DesktopFile {
+            name: "Brand New.txt".into(),
+            ..old.clone()
+        };
         m.set_files(FolderOrigin::User, vec![old.clone(), f("other.txt")]);
-        let ch = m.apply_stats(FolderOrigin::User, vec![("old.txt".into(), None), ("Brand New.txt".into(), Some(new.clone()))]);
-        assert_eq!(ch, vec![ItemChange::Renamed { from: ItemId::user("old.txt"), to: ItemId::user("brand new.txt") }]);
+        let ch = m.apply_stats(
+            FolderOrigin::User,
+            vec![
+                ("old.txt".into(), None),
+                ("Brand New.txt".into(), Some(new.clone())),
+            ],
+        );
+        assert_eq!(
+            ch,
+            vec![ItemChange::Renamed {
+                from: ItemId::user("old.txt"),
+                to: ItemId::user("brand new.txt")
+            }]
+        );
         // a folder renamed (size 0, same time)
         let mut m = DesktopModel::new(Visibility::default());
         m.set_files(FolderOrigin::Public, vec![dir("Old Dir")]);
         let ch = m.set_files(FolderOrigin::Public, vec![dir("New Dir")]);
-        assert_eq!(ch, vec![ItemChange::Renamed { from: ItemId::public("old dir"), to: ItemId::public("new dir") }]);
+        assert_eq!(
+            ch,
+            vec![ItemChange::Renamed {
+                from: ItemId::public("old dir"),
+                to: ItemId::public("new dir")
+            }]
+        );
     }
 
     #[test]
     fn renames_are_not_guessed_when_ambiguous_or_across_folders() {
         // two identical-looking files renamed at once: nothing is paired
-        let twin = |n: &str| DesktopFile { name: n.into(), size: 9, modified_ms: 9, ..f("x") };
+        let twin = |n: &str| DesktopFile {
+            name: n.into(),
+            size: 9,
+            modified_ms: 9,
+            ..f("x")
+        };
         let mut m = DesktopModel::new(Visibility::default());
         m.set_files(FolderOrigin::User, vec![twin("a1"), twin("a2")]);
         let ch = m.set_files(FolderOrigin::User, vec![twin("b1"), twin("b2")]);
@@ -545,7 +850,13 @@ mod tests {
         m.set_files(FolderOrigin::User, vec![]);
         m.set_files(FolderOrigin::Public, vec![f("mv.txt")]);
         let ch = diff(&before, &m.items());
-        assert_eq!(ch, vec![ItemChange::Removed(ItemId::user("mv.txt")), ItemChange::Added(ItemId::public("mv.txt"))]);
+        assert_eq!(
+            ch,
+            vec![
+                ItemChange::Removed(ItemId::user("mv.txt")),
+                ItemChange::Added(ItemId::public("mv.txt"))
+            ]
+        );
         // the same file appearing in the second folder while staying in the first
         assert!(m.items().iter().all(|i| !i.same_name_elsewhere));
     }
@@ -554,39 +865,103 @@ mod tests {
     fn a_case_only_rename_is_a_change_of_the_same_item() {
         let mut m = DesktopModel::new(Visibility::default());
         m.set_files(FolderOrigin::User, vec![f("report.txt")]);
-        let ch = m.apply_stats(FolderOrigin::User, vec![("Report.txt".into(), Some(DesktopFile { name: "Report.txt".into(), ..f("report.txt") }))]);
+        let ch = m.apply_stats(
+            FolderOrigin::User,
+            vec![(
+                "Report.txt".into(),
+                Some(DesktopFile {
+                    name: "Report.txt".into(),
+                    ..f("report.txt")
+                }),
+            )],
+        );
         assert_eq!(ch, vec![ItemChange::Changed(ItemId::user("report.txt"))]);
         assert_eq!(m.items()[0].name, "Report.txt");
     }
 
     #[test]
     fn hiding_by_setting_reads_as_removed_and_added() {
-        let mut m = DesktopModel::new(Visibility { show_hidden: true, ..Default::default() });
+        let mut m = DesktopModel::new(Visibility {
+            show_hidden: true,
+            ..Default::default()
+        });
         m.set_files(FolderOrigin::User, vec![hidden("h.txt", 0), f("v.txt")]);
         let ch = m.set_visibility(Visibility::default());
         assert_eq!(ch, vec![ItemChange::Removed(ItemId::user("h.txt"))]);
-        let ch = m.set_visibility(Visibility { show_hidden: true, ..Default::default() });
+        let ch = m.set_visibility(Visibility {
+            show_hidden: true,
+            ..Default::default()
+        });
         assert_eq!(ch, vec![ItemChange::Added(ItemId::user("h.txt"))]);
     }
 
     #[test]
     fn sort_commands() {
         let mut m = DesktopModel::new(Visibility::default());
-        let mk = |n: &str, size: u64, t: i64| DesktopFile { name: n.into(), size, modified_ms: t, ..f(n) };
-        m.set_files(FolderOrigin::User, vec![mk("b.txt", 5, 300), mk("a.png", 50, 100), dir("Zdir"), mk("c.txt", 1, 200)]);
+        let mk = |n: &str, size: u64, t: i64| DesktopFile {
+            name: n.into(),
+            size,
+            modified_ms: t,
+            ..f(n)
+        };
+        m.set_files(
+            FolderOrigin::User,
+            vec![
+                mk("b.txt", 5, 300),
+                mk("a.png", 50, 100),
+                dir("Zdir"),
+                mk("c.txt", 1, 200),
+            ],
+        );
         m.set_files(FolderOrigin::Public, vec![mk("a.txt", 5, 300)]);
-        m.set_virtuals(VirtualState { shown: vec![VirtualKind::RecycleBin, VirtualKind::ThisPc], ..Default::default() });
+        m.set_virtuals(VirtualState {
+            shown: vec![VirtualKind::RecycleBin, VirtualKind::ThisPc],
+            ..Default::default()
+        });
         let order = |key, dir| {
             let mut it = m.items();
             sort_items(&mut it, key, dir);
             it.into_iter().map(|i| i.name).collect::<Vec<_>>()
         };
         // virtual items stay in front in every sort, folders before files
-        assert_eq!(order(SortKey::Name, SortDir::Asc), ["This PC", "Recycle Bin", "Zdir", "a.png", "a.txt", "b.txt", "c.txt"].map(String::from));
-        assert_eq!(order(SortKey::Name, SortDir::Desc), ["This PC", "Recycle Bin", "Zdir", "c.txt", "b.txt", "a.txt", "a.png"].map(String::from));
-        assert_eq!(order(SortKey::Size, SortDir::Asc)[2..], ["Zdir", "c.txt", "a.txt", "b.txt", "a.png"].map(String::from));
-        assert_eq!(order(SortKey::Modified, SortDir::Desc)[2..], ["Zdir", "b.txt", "a.txt", "c.txt", "a.png"].map(String::from));
-        assert_eq!(order(SortKey::Type, SortDir::Asc)[2..], ["Zdir", "a.png", "a.txt", "b.txt", "c.txt"].map(String::from));
+        assert_eq!(
+            order(SortKey::Name, SortDir::Asc),
+            [
+                "This PC",
+                "Recycle Bin",
+                "Zdir",
+                "a.png",
+                "a.txt",
+                "b.txt",
+                "c.txt"
+            ]
+            .map(String::from)
+        );
+        assert_eq!(
+            order(SortKey::Name, SortDir::Desc),
+            [
+                "This PC",
+                "Recycle Bin",
+                "Zdir",
+                "c.txt",
+                "b.txt",
+                "a.txt",
+                "a.png"
+            ]
+            .map(String::from)
+        );
+        assert_eq!(
+            order(SortKey::Size, SortDir::Asc)[2..],
+            ["Zdir", "c.txt", "a.txt", "b.txt", "a.png"].map(String::from)
+        );
+        assert_eq!(
+            order(SortKey::Modified, SortDir::Desc)[2..],
+            ["Zdir", "b.txt", "a.txt", "c.txt", "a.png"].map(String::from)
+        );
+        assert_eq!(
+            order(SortKey::Type, SortDir::Asc)[2..],
+            ["Zdir", "a.png", "a.txt", "b.txt", "c.txt"].map(String::from)
+        );
     }
 
     #[test]
@@ -595,23 +970,55 @@ mod tests {
         // nothing has been listed: nothing is known, so nothing may be forgotten
         let l = m.listing();
         assert!(!l.complete && l.shown.is_empty());
-        assert_eq!(l.kept.len(), VirtualKind::ALL.len(), "the virtual items are known to exist, they are just not shown");
+        assert_eq!(
+            l.kept.len(),
+            VirtualKind::ALL.len(),
+            "the virtual items are known to exist, they are just not shown"
+        );
         m.set_files(FolderOrigin::User, vec![f("a.txt"), hidden("h.txt", 0)]);
-        assert!(!m.listing().complete, "the Public folder has not been listed");
+        assert!(
+            !m.listing().complete,
+            "the Public folder has not been listed"
+        );
         m.set_files(FolderOrigin::Public, vec![f("p.lnk")]);
-        m.set_virtuals(VirtualState { shown: vec![VirtualKind::RecycleBin], ..Default::default() });
+        m.set_virtuals(VirtualState {
+            shown: vec![VirtualKind::RecycleBin],
+            ..Default::default()
+        });
         let l = m.listing();
         assert!(l.complete);
-        assert_eq!(l.shown, [ItemId::virtual_item(VirtualKind::RecycleBin), ItemId::user("a.txt"), ItemId::public("p.lnk")]);
-        assert!(l.kept.contains(&ItemId::user("h.txt")), "hidden by the setting: kept");
-        assert!(l.kept.contains(&ItemId::virtual_item(VirtualKind::ThisPc)), "switched off: kept");
+        assert_eq!(
+            l.shown,
+            [
+                ItemId::virtual_item(VirtualKind::RecycleBin),
+                ItemId::user("a.txt"),
+                ItemId::public("p.lnk")
+            ]
+        );
+        assert!(
+            l.kept.contains(&ItemId::user("h.txt")),
+            "hidden by the setting: kept"
+        );
+        assert!(
+            l.kept.contains(&ItemId::virtual_item(VirtualKind::ThisPc)),
+            "switched off: kept"
+        );
         assert!(!l.kept.contains(&ItemId::user("a.txt")));
         // show hidden: the file moves from kept to shown
-        m.set_visibility(Visibility { show_hidden: true, ..Default::default() });
+        m.set_visibility(Visibility {
+            show_hidden: true,
+            ..Default::default()
+        });
         let l = m.listing();
-        assert!(l.shown.contains(&ItemId::user("h.txt")) && !l.kept.contains(&ItemId::user("h.txt")));
+        assert!(
+            l.shown.contains(&ItemId::user("h.txt")) && !l.kept.contains(&ItemId::user("h.txt"))
+        );
         // "show desktop icons" off: nothing is drawn and everything is kept
-        m.set_virtuals(VirtualState { shown: vec![VirtualKind::RecycleBin], disabled: true, ..Default::default() });
+        m.set_virtuals(VirtualState {
+            shown: vec![VirtualKind::RecycleBin],
+            disabled: true,
+            ..Default::default()
+        });
         let l = m.listing();
         assert!(l.shown.is_empty() && l.complete);
         assert_eq!(l.kept.len(), VirtualKind::ALL.len() + 3);

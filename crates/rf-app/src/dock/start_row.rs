@@ -17,11 +17,20 @@ impl StartView {
     /// The account: its round picture (or the initial in a disc until the picture has come, or when the account has none) and its name.
     /// `size` is the picture's side, `text` the name's size and `gap` the space between them, logical px.
     pub(super) fn account(&self, size: f32, text: f32, gap: f32, pal: Palette) -> Div {
-        let initial = self.user.chars().next().map(|c| c.to_uppercase().to_string()).unwrap_or_default();
+        let initial = self
+            .user
+            .chars()
+            .next()
+            .map(|c| c.to_uppercase().to_string())
+            .unwrap_or_default();
         let letter = size * 13.0 / 28.0;
         let picture = match &self.avatar {
             // (the radius is on the picture itself: a parent's overflow_hidden clips to a rectangle and would leave it square)
-            Some(img) => div().size(px(size)).flex_shrink_0().child(gpui_kit::img(img.clone()).size(px(size)).rounded_full()).into_any_element(),
+            Some(img) => div()
+                .size(px(size))
+                .flex_shrink_0()
+                .child(gpui_kit::img(img.clone()).size(px(size)).rounded_full())
+                .into_any_element(),
             None => div()
                 .size(px(size))
                 .flex_shrink_0()
@@ -37,7 +46,19 @@ impl StartView {
                 .child(div().relative().top(px(-letter * 0.064)).child(initial))
                 .into_any_element(),
         };
-        h_flex().flex_1().min_w_0().gap(px(gap)).items_center().child(picture).child(div().min_w_0().truncate().text_size(px(text)).child(self.user.clone()))
+        h_flex()
+            .flex_1()
+            .min_w_0()
+            .gap(px(gap))
+            .items_center()
+            .child(picture)
+            .child(
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .text_size(px(text))
+                    .child(self.user.clone()),
+            )
     }
 
     /// The gear: Windows' Settings (as the gear of Windows' own Start does; rustyfiles' settings are in its own window).
@@ -62,7 +83,19 @@ impl StartView {
 
     /// A button of the bottom row: a square with a rounded plate that shows on hover, a keyboard stop and a tooltip.
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn row_button(&self, id: &'static str, icon: L, on: bool, focus: &FocusHandle, tip: &'static str, side: f32, icon_size: f32, radius: f32, pal: Palette, theme: ThemePalette) -> Stateful<Div> {
+    pub(super) fn row_button(
+        &self,
+        id: &'static str,
+        icon: L,
+        on: bool,
+        focus: &FocusHandle,
+        tip: &'static str,
+        side: f32,
+        icon_size: f32,
+        radius: f32,
+        pal: Palette,
+        theme: ThemePalette,
+    ) -> Stateful<Div> {
         let (hover, pressed) = (pal.hover_fill().hsla(), pal.pressed_fill().hsla());
         let ring = theme.accent;
         div()
@@ -82,19 +115,52 @@ impl StartView {
             .when(!on, |d| d.hover(move |s| s.bg(hover)))
             .active(move |s| s.bg(pressed))
             .tooltip(move |w, cx| gpui_kit::component::tooltip::Tooltip::new(tip).build(w, cx))
-            .child(Icon::new(icon).size(px(icon_size)).text_color(pal.text().hsla()))
+            .child(
+                Icon::new(icon)
+                    .size(px(icon_size))
+                    .text_color(pal.text().hsla()),
+            )
     }
 
     /// The header at the top of the grown panel: the account at the left, the gear and the power button at the right, all centred above
     /// the hairline that is the header's last pixel row. `opacity` is the panel's content opacity.
-    pub(super) fn render_grown_head(&mut self, head: Head, opacity: f32, pal: Palette, theme: ThemePalette, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn render_grown_head(
+        &mut self,
+        head: Head,
+        opacity: f32,
+        pal: Palette,
+        theme: ThemePalette,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let (settings_focus, power_focus) = (self.settings_focus.clone(), self.power_focus.clone());
         let power_on = self.power != PowerMenu::Closed;
         let gear = self
-            .row_button("start-settings", L::Settings, false, &settings_focus, t!("Ayarlar"), head.button, head.icon, head.button_radius, pal, theme)
+            .row_button(
+                "start-settings",
+                L::Settings,
+                false,
+                &settings_focus,
+                t!("Ayarlar"),
+                head.button,
+                head.icon,
+                head.button_radius,
+                pal,
+                theme,
+            )
             .on_click(cx.listener(|this, _, _, cx| this.open_settings(cx)));
         let power = self
-            .row_button("start-power", L::Power, power_on, &power_focus, t!("Güç"), head.button, head.icon, head.button_radius, pal, theme)
+            .row_button(
+                "start-power",
+                L::Power,
+                power_on,
+                &power_focus,
+                t!("Güç"),
+                head.button,
+                head.icon,
+                head.button_radius,
+                pal,
+                theme,
+            )
             .on_click(cx.listener(|this, _, _, cx| this.toggle_power(cx)));
         div()
             .id("start-head")
@@ -118,7 +184,15 @@ impl StartView {
                     .child(power),
             )
             // the hairline: the header's last pixel row, across the whole glass
-            .child(div().absolute().left_0().right_0().top(px(head.line_y)).h(px(page::DIVIDER_H)).bg(pal.separator().hsla()))
+            .child(
+                div()
+                    .absolute()
+                    .left_0()
+                    .right_0()
+                    .top(px(head.line_y))
+                    .h(px(page::DIVIDER_H))
+                    .bg(pal.separator().hsla()),
+            )
             .into_any_element()
     }
 
@@ -130,13 +204,29 @@ impl StartView {
     /// own edge, drew its text at 14 px whatever the dock's size, and its placeholder in the theme's muted colour. So the input is
     /// given the dock's text size, its inset is taken back, and the word is drawn here, as the island draws it, while nothing is typed
     /// (the input's own placeholder is empty in this row, `sync_placeholder`). `grow` is the glass's progress: the field widens by it.
-    pub(super) fn render_row_field(&mut self, layout: Layout, alpha: f32, grow: f32, pal: Palette, cx: &App) -> Div {
+    pub(super) fn render_row_field(
+        &mut self,
+        layout: Layout,
+        alpha: f32,
+        grow: f32,
+        pal: Palette,
+        cx: &App,
+    ) -> Div {
         let [x, y, _, h] = layout.field;
         let w = layout.field_width(grow);
         let k = layout.field_k;
         let secondary = pal.text_secondary().hsla();
         let word = self.input.read(cx).value().is_empty().then(|| {
-            div().absolute().left_0().top_0().bottom_0().flex().items_center().text_size(px(14. * k)).text_color(secondary).child(placeholder_for(FieldAt::Bottom))
+            div()
+                .absolute()
+                .left_0()
+                .top_0()
+                .bottom_0()
+                .flex()
+                .items_center()
+                .text_size(px(14. * k))
+                .text_color(secondary)
+                .child(placeholder_for(FieldAt::Bottom))
         });
         h_flex()
             .absolute()
@@ -150,15 +240,31 @@ impl StartView {
             .rounded_full()
             .bg(pal.field_fill().hsla())
             .opacity(alpha)
-            .child(Icon::new(L::Search).size(px(plan::FIELD_ICON * k)).flex_shrink_0().text_color(secondary))
             .child(
-                div().relative().flex_1().min_w_0().h_full().flex().items_center().children(word).child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .ml(px(-crate::dock::grow_head::INPUT_INSET))
-                        .child(gpui_kit::component::Sizable::with_size(crate::text_menu::input(&self.input).appearance(false), gpui_kit::component::Size::Size(px(16. * k)))),
-                ),
+                Icon::new(L::Search)
+                    .size(px(plan::FIELD_ICON * k))
+                    .flex_shrink_0()
+                    .text_color(secondary),
+            )
+            .child(
+                div()
+                    .relative()
+                    .flex_1()
+                    .min_w_0()
+                    .h_full()
+                    .flex()
+                    .items_center()
+                    .children(word)
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .ml(px(-crate::dock::grow_head::INPUT_INSET))
+                            .child(gpui_kit::component::Sizable::with_size(
+                                crate::text_menu::input(&self.input).appearance(false),
+                                gpui_kit::component::Size::Size(px(16. * k)),
+                            )),
+                    ),
             )
     }
 }

@@ -41,10 +41,16 @@ pub fn resolve(text: &str) -> Option<String> {
 
 fn resolve_in(text: &str, list: &[(String, PathBuf)]) -> Option<String> {
     let (name, sub) = split(text)?;
-    let (_, path) = list.iter().find(|(n, _)| n.eq_ignore_ascii_case(name) || n.to_lowercase() == name.to_lowercase())?;
+    let (_, path) = list
+        .iter()
+        .find(|(n, _)| n.eq_ignore_ascii_case(name) || n.to_lowercase() == name.to_lowercase())?;
     let base = path.to_string_lossy();
     let base = base.trim_end_matches(['\\', '/']);
-    Some(if sub.is_empty() { format!("{base}\\") } else { format!("{base}{}", sub.replace('/', "\\")) })
+    Some(if sub.is_empty() {
+        format!("{base}\\")
+    } else {
+        format!("{base}{}", sub.replace('/', "\\"))
+    })
 }
 
 /// Aliases starting with the typed name, while only the name is typed (`@pro`).
@@ -52,7 +58,10 @@ pub fn matches(text: &str) -> Vec<(String, PathBuf)> {
     match split(text) {
         Some((q, "")) => {
             let q = q.to_lowercase();
-            all().into_iter().filter(|(n, _)| n.to_lowercase().starts_with(&q)).collect()
+            all()
+                .into_iter()
+                .filter(|(n, _)| n.to_lowercase().starts_with(&q))
+                .collect()
         }
         _ => Vec::new(),
     }
@@ -68,18 +77,34 @@ pub fn edit_dialog(dir: PathBuf, window: &mut gpui_kit::Window, cx: &mut gpui_ki
     use crate::prompt::{Button, Kind};
     use crate::t;
     let current = name_of(&dir);
-    let folder = dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| dir.to_string_lossy().into_owned());
-    let initial = current.clone().unwrap_or_else(|| folder.to_lowercase().replace(' ', "-"));
-    let message = format!("{} @{}", t!("Adres çubuğuna yazarak bu klasöre gidin:"), initial);
+    let folder = dir
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| dir.to_string_lossy().into_owned());
+    let initial = current
+        .clone()
+        .unwrap_or_else(|| folder.to_lowercase().replace(' ', "-"));
+    let message = format!(
+        "{} @{}",
+        t!("Adres çubuğuna yazarak bu klasöre gidin:"),
+        initial
+    );
     let mut buttons = vec![Button::new(t!("Kaydet"), Kind::Primary, {
         let dir = dir.clone();
         let current = current.clone();
         move |text, _, cx| {
-            let name = text.unwrap_or_default().trim().trim_start_matches(PREFIX).trim().to_string();
+            let name = text
+                .unwrap_or_default()
+                .trim()
+                .trim_start_matches(PREFIX)
+                .trim()
+                .to_string();
             if !is_valid_name(&name) {
                 return Err(t!("Ad boş olamaz ve \\ ya da / içeremez").to_string());
             }
-            let taken = all().into_iter().any(|(n, p)| n.to_lowercase() == name.to_lowercase() && p != dir);
+            let taken = all()
+                .into_iter()
+                .any(|(n, p)| n.to_lowercase() == name.to_lowercase() && p != dir);
             if taken {
                 return Err(t!("Bu ad başka bir klasörde kullanılıyor").to_string());
             }
@@ -119,9 +144,18 @@ mod tests {
 
     #[test]
     fn resolves_names_and_sub_paths() {
-        let list = vec![("proje".to_string(), PathBuf::from(r"D:\İşler\Proje")), ("Ölçüm".to_string(), PathBuf::from(r"E:\data\"))];
-        assert_eq!(resolve_in("@proje", &list).as_deref(), Some(r"D:\İşler\Proje\"));
-        assert_eq!(resolve_in("@PROJE\\src/lib", &list).as_deref(), Some(r"D:\İşler\Proje\src\lib"));
+        let list = vec![
+            ("proje".to_string(), PathBuf::from(r"D:\İşler\Proje")),
+            ("Ölçüm".to_string(), PathBuf::from(r"E:\data\")),
+        ];
+        assert_eq!(
+            resolve_in("@proje", &list).as_deref(),
+            Some(r"D:\İşler\Proje\")
+        );
+        assert_eq!(
+            resolve_in("@PROJE\\src/lib", &list).as_deref(),
+            Some(r"D:\İşler\Proje\src\lib")
+        );
         assert_eq!(resolve_in(" @ölçüm\\", &list).as_deref(), Some(r"E:\data\"));
         assert_eq!(resolve_in("@yok", &list), None);
         assert_eq!(resolve_in(r"C:\proje", &list), None);

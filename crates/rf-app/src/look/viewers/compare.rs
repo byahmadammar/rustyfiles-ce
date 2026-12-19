@@ -40,7 +40,11 @@ pub struct CompareViewer {
 
 /// The viewer for two files and what the window needs to show it.
 pub(crate) fn open(left: &Path, right: &Path, cx: &mut App) -> (Box<dyn Viewer>, Prepared) {
-    let mut v = CompareViewer { left: left.to_path_buf(), right: right.to_path_buf(), view: None };
+    let mut v = CompareViewer {
+        left: left.to_path_buf(),
+        right: right.to_path_buf(),
+        view: None,
+    };
     let prepared = v.prepare_pair(cx);
     (Box::new(v), prepared)
 }
@@ -49,7 +53,11 @@ impl CompareViewer {
     fn prepare_pair(&mut self, cx: &mut App) -> Prepared {
         self.cleanup();
         let (left, right) = (self.left.clone(), self.right.clone());
-        let title = format!("{}  ↔  {}", super::file_name(&left), super::file_name(&right));
+        let title = format!(
+            "{}  ↔  {}",
+            super::file_name(&left),
+            super::file_name(&right)
+        );
         self.view = Some(cx.new(|cx| CompareView::new(left, right, cx)));
         let mut p = Prepared::new((1200.0, 760.0), title);
         p.fit_ratio = 0.9;
@@ -74,13 +82,18 @@ impl Viewer for CompareViewer {
         self.prepare_pair(cx)
     }
     fn render(&mut self, _window: &mut Window, _cx: &mut App) -> AnyElement {
-        self.view.as_ref().map_or_else(|| div().into_any_element(), |v| v.clone().into_any_element())
+        self.view.as_ref().map_or_else(
+            || div().into_any_element(),
+            |v| v.clone().into_any_element(),
+        )
     }
     fn on_key(&mut self, key: &str, mods: &Modifiers, _window: &mut Window, cx: &mut App) -> bool {
         if mods.control || mods.alt || mods.shift || mods.platform {
             return false;
         }
-        self.view.as_ref().is_some_and(|v| v.update(cx, |v, cx| v.key(key, cx)))
+        self.view
+            .as_ref()
+            .is_some_and(|v| v.update(cx, |v, cx| v.key(key, cx)))
     }
     fn cleanup(&mut self) {
         self.view = None;
@@ -106,7 +119,11 @@ impl Side {
                 start..start + l.len()
             })
             .collect();
-        Ok(Side { text, lines, encoding })
+        Ok(Side {
+            text,
+            lines,
+            encoding,
+        })
     }
 
     fn all(&self) -> Vec<&str> {
@@ -114,7 +131,9 @@ impl Side {
     }
 
     fn line(&self, i: u32) -> &str {
-        self.lines.get(i as usize).map_or("", |r| &self.text[r.clone()])
+        self.lines
+            .get(i as usize)
+            .map_or("", |r| &self.text[r.clone()])
     }
 }
 
@@ -178,7 +197,8 @@ impl CompareView {
     /// (also made by rustyfiles' preview pane for two selected files, issue 1915)
     pub(crate) fn new(left: PathBuf, right: PathBuf, cx: &mut Context<Self>) -> Self {
         let cancelled = Arc::new(AtomicBool::new(false));
-        cx.on_release(|v: &mut Self, _| v.cancelled.store(true, Ordering::Relaxed)).detach();
+        cx.on_release(|v: &mut Self, _| v.cancelled.store(true, Ordering::Relaxed))
+            .detach();
         let (l, r, c) = (left.clone(), right.clone(), cancelled.clone());
         let work = cx.background_spawn(async move { load(&l, &r, &c) });
         let task = cx.spawn(async move |this, cx| {
@@ -196,7 +216,10 @@ impl CompareView {
             hunk: None,
             hoff: 0.0,
             view_w: Rc::new(Cell::new(0.0)),
-            settings: cx.try_global::<LookSettings>().is_none().then(LookSettings::load),
+            settings: cx
+                .try_global::<LookSettings>()
+                .is_none()
+                .then(LookSettings::load),
         }
     }
 
@@ -233,7 +256,8 @@ impl CompareView {
                     (Some(h), _) => h,
                 };
                 self.hunk = Some(next);
-                self.scroll.scroll_to_item(t.diff.hunks[next], ScrollStrategy::Center);
+                self.scroll
+                    .scroll_to_item(t.diff.hunks[next], ScrollStrategy::Center);
             }
         } else if matches!(self.state, State::Bytes(_)) {
             match key {
@@ -247,13 +271,19 @@ impl CompareView {
     }
 
     fn next_difference(&mut self, cx: &mut Context<Self>) {
-        let State::Bytes(b) = &mut self.state else { return };
+        let State::Bytes(b) = &mut self.state else {
+            return;
+        };
         let Some(at) = b.at else { return };
         if b.busy || b.last {
             return;
         }
         b.busy = true;
-        let (l, r, c) = (self.left.clone(), self.right.clone(), self.cancelled.clone());
+        let (l, r, c) = (
+            self.left.clone(),
+            self.right.clone(),
+            self.cancelled.clone(),
+        );
         let work = cx.background_spawn(async move { next_window(&l, &r, at, &c) });
         self._task = Some(cx.spawn(async move |this, cx| {
             let r = work.await;
@@ -276,12 +306,18 @@ impl CompareView {
     }
 
     fn first_difference(&mut self, cx: &mut Context<Self>) {
-        let State::Bytes(b) = &mut self.state else { return };
+        let State::Bytes(b) = &mut self.state else {
+            return;
+        };
         if b.busy || b.at.is_none() {
             return;
         }
         b.busy = true;
-        let (l, r, c) = (self.left.clone(), self.right.clone(), self.cancelled.clone());
+        let (l, r, c) = (
+            self.left.clone(),
+            self.right.clone(),
+            self.cancelled.clone(),
+        );
         let work = cx.background_spawn(async move { load_bytes(&l, &r, &c) });
         self._task = Some(cx.spawn(async move |this, cx| {
             let loaded = work.await;
@@ -297,7 +333,6 @@ impl CompareView {
         }));
         cx.notify();
     }
-
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -308,25 +343,39 @@ enum Kind {
 
 fn kind_of(probe: &Probe) -> Kind {
     let size = std::fs::metadata(&probe.path).map_or(u64::MAX, |m| m.len());
-    if size <= TEXT_MAX && looks_like_text(&probe.head) { Kind::Text } else { Kind::Bytes }
+    if size <= TEXT_MAX && looks_like_text(&probe.head) {
+        Kind::Text
+    } else {
+        Kind::Bytes
+    }
 }
 
 /// Reads and compares the two files (the background executor). `None` when given up.
 fn load(left: &Path, right: &Path, cancelled: &AtomicBool) -> Option<Loaded> {
     let (pl, pr) = (Probe::read(left), Probe::read(right));
     if pl.is_dir || pr.is_dir {
-        return Some(Loaded::Failed(t!("Klasörler burada karşılaştırılmaz").into()));
+        return Some(Loaded::Failed(
+            t!("Klasörler burada karşılaştırılmaz").into(),
+        ));
     }
     for p in [&pl, &pr] {
         if !p.exists {
-            return Some(Loaded::Failed(format!("{}: {}", super::file_name(&p.path), t!("dosya yok"))));
+            return Some(Loaded::Failed(format!(
+                "{}: {}",
+                super::file_name(&p.path),
+                t!("dosya yok")
+            )));
         }
     }
     let r = match (kind_of(&pl), kind_of(&pr)) {
         (Kind::Text, Kind::Text) => load_text(left, right, cancelled),
         _ => load_bytes(left, right, cancelled),
     };
-    if cancelled.load(Ordering::Relaxed) { None } else { r }
+    if cancelled.load(Ordering::Relaxed) {
+        None
+    } else {
+        r
+    }
 }
 
 fn failed(e: impl std::fmt::Display) -> Loaded {
@@ -340,24 +389,47 @@ fn load_text(left: &Path, right: &Path, cancelled: &AtomicBool) -> Option<Loaded
     };
     let diff = filediff::diff_lines(&l.all(), &r.all(), &|| cancelled.load(Ordering::Relaxed))?;
     let identical = diff.is_same() && same_bytes(left, right, cancelled).unwrap_or(false);
-    let width = |s: &Side| s.lines.iter().map(|r| s.text[r.clone()].chars().count()).max().unwrap_or(0);
+    let width = |s: &Side| {
+        s.lines
+            .iter()
+            .map(|r| s.text[r.clone()].chars().count())
+            .max()
+            .unwrap_or(0)
+    };
     let cols = width(&l).max(width(&r)).min(LINE_CUT);
-    Some(Loaded::Text(Box::new(Texts { left: l, right: r, diff, identical, cols })))
+    Some(Loaded::Text(Box::new(Texts {
+        left: l,
+        right: r,
+        diff,
+        identical,
+        cols,
+    })))
 }
 
 fn same_bytes(left: &Path, right: &Path, cancelled: &AtomicBool) -> std::io::Result<bool> {
     if std::fs::metadata(left)?.len() != std::fs::metadata(right)?.len() {
         return Ok(false);
     }
-    let first = filediff::first_difference(&mut File::open(left)?, &mut File::open(right)?, &|| cancelled.load(Ordering::Relaxed))?;
+    let first =
+        filediff::first_difference(&mut File::open(left)?, &mut File::open(right)?, &|| {
+            cancelled.load(Ordering::Relaxed)
+        })?;
     Ok(first.is_none())
 }
 
 type ByteWindow = (u64, Vec<u8>, Vec<u8>, u64);
 
 /// The difference after the one at `at`, with the rows around it.
-fn next_window(left: &Path, right: &Path, at: u64, cancelled: &AtomicBool) -> std::io::Result<Option<ByteWindow>> {
-    let next = filediff::next_difference(&mut File::open(left)?, &mut File::open(right)?, at, &|| cancelled.load(Ordering::Relaxed))?;
+fn next_window(
+    left: &Path,
+    right: &Path,
+    at: u64,
+    cancelled: &AtomicBool,
+) -> std::io::Result<Option<ByteWindow>> {
+    let next =
+        filediff::next_difference(&mut File::open(left)?, &mut File::open(right)?, at, &|| {
+            cancelled.load(Ordering::Relaxed)
+        })?;
     next.map(|n| window_at(left, right, n)).transpose()
 }
 
@@ -376,8 +448,14 @@ fn window_at(left: &Path, right: &Path, at: u64) -> std::io::Result<ByteWindow> 
 
 fn load_bytes(left: &Path, right: &Path, cancelled: &AtomicBool) -> Option<Loaded> {
     let work = || -> std::io::Result<Loaded> {
-        let sizes = (std::fs::metadata(left)?.len(), std::fs::metadata(right)?.len());
-        let first = filediff::first_difference(&mut File::open(left)?, &mut File::open(right)?, &|| cancelled.load(Ordering::Relaxed))?;
+        let sizes = (
+            std::fs::metadata(left)?.len(),
+            std::fs::metadata(right)?.len(),
+        );
+        let first =
+            filediff::first_difference(&mut File::open(left)?, &mut File::open(right)?, &|| {
+                cancelled.load(Ordering::Relaxed)
+            })?;
         let (start, l, r) = match first {
             Some(at) => {
                 let (s, l, r, _) = window_at(left, right, at)?;
@@ -385,7 +463,15 @@ fn load_bytes(left: &Path, right: &Path, cancelled: &AtomicBool) -> Option<Loade
             }
             None => (0, Vec::new(), Vec::new()),
         };
-        Ok(Loaded::Bytes(Box::new(Bytes { sizes, at: first, start, left: l, right: r, busy: false, last: false })))
+        Ok(Loaded::Bytes(Box::new(Bytes {
+            sizes,
+            at: first,
+            start,
+            left: l,
+            right: r,
+            busy: false,
+            last: false,
+        })))
     };
     match work() {
         Ok(l) => Some(l),
@@ -396,7 +482,10 @@ fn load_bytes(left: &Path, right: &Path, cancelled: &AtomicBool) -> Option<Loade
 
 /// One row of bytes as hex ("00 01 … 07  08 … 0F") and as characters, each with the ranges of
 /// the bytes that differ from `other` (a byte past `other`'s end differs). Pure.
-pub(crate) fn hex_row(bytes: &[u8], other: &[u8]) -> (String, Vec<Range<usize>>, String, Vec<Range<usize>>) {
+pub(crate) fn hex_row(
+    bytes: &[u8],
+    other: &[u8],
+) -> (String, Vec<Range<usize>>, String, Vec<Range<usize>>) {
     let mut hex = String::with_capacity(ROW * 3 + 1);
     let (mut hex_marks, mut text_marks) = (Vec::new(), Vec::new());
     let mut text = String::with_capacity(ROW * 2);
@@ -412,7 +501,11 @@ pub(crate) fn hex_row(bytes: &[u8], other: &[u8]) -> (String, Vec<Range<usize>>,
         let at = hex.len();
         hex.push_str(&format!("{b:02X} "));
         let t = text.len();
-        text.push(if (0x20..0x7f).contains(&b) { b as char } else { '·' });
+        text.push(if (0x20..0x7f).contains(&b) {
+            b as char
+        } else {
+            '·'
+        });
         if differs {
             hex_marks.push(at..at + 2);
             text_marks.push(t..text.len());
@@ -424,7 +517,10 @@ pub(crate) fn hex_row(bytes: &[u8], other: &[u8]) -> (String, Vec<Range<usize>>,
 }
 
 fn mark(color: Hsla) -> HighlightStyle {
-    HighlightStyle { background_color: Some(color), ..Default::default() }
+    HighlightStyle {
+        background_color: Some(color),
+        ..Default::default()
+    }
 }
 
 /// Red-ish and green-ish washes for what one side has and the other has not, a stronger one for
@@ -455,15 +551,25 @@ impl Washes {
 fn shown_line(line: &str, span: Option<Range<usize>>) -> (String, Option<Range<usize>>) {
     let mut line = line;
     if line.chars().count() > LINE_CUT {
-        let cut = line.char_indices().nth(LINE_CUT).map_or(line.len(), |(i, _)| i);
+        let cut = line
+            .char_indices()
+            .nth(LINE_CUT)
+            .map_or(line.len(), |(i, _)| i);
         line = &line[..cut];
     }
     let span = span.map(|r| r.start.min(line.len())..r.end.min(line.len()));
-    let (text, spans) = super::text::expand_tabs(line, &span.into_iter().map(|r| (r, 0)).collect::<Vec<_>>());
+    let (text, spans) =
+        super::text::expand_tabs(line, &span.into_iter().map(|r| (r, 0)).collect::<Vec<_>>());
     (text, spans.into_iter().next().map(|(r, _)| r))
 }
 
-fn tool_button(id: &'static str, icon: L, tip: SharedString, enabled: bool, p: &Palette) -> Stateful<Div> {
+fn tool_button(
+    id: &'static str,
+    icon: L,
+    tip: SharedString,
+    enabled: bool,
+    p: &Palette,
+) -> Stateful<Div> {
     div()
         .id(id)
         .size(px(28.))
@@ -471,23 +577,45 @@ fn tool_button(id: &'static str, icon: L, tip: SharedString, enabled: bool, p: &
         .items_center()
         .justify_center()
         .rounded(theme::RADIUS_SM)
-        .when(enabled, |d| d.hover(|s| s.bg(p.hover)).active(|s| s.bg(p.pressed)))
+        .when(enabled, |d| {
+            d.hover(|s| s.bg(p.hover)).active(|s| s.bg(p.pressed))
+        })
         .when(!enabled, |d| d.opacity(0.4))
         .child(Icon::new(icon).size(px(15.)))
         .tooltip(move |w, cx| gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(w, cx))
 }
 
 fn bar(p: &Palette) -> Div {
-    h_flex().px_3().h(px(38.)).flex_shrink_0().gap_3().items_center().border_b_1().border_color(p.divider).text_sm()
+    h_flex()
+        .px_3()
+        .h(px(38.))
+        .flex_shrink_0()
+        .gap_3()
+        .items_center()
+        .border_b_1()
+        .border_color(p.divider)
+        .text_sm()
 }
 
 impl CompareView {
     fn render_text(&mut self, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
-        let State::Text(t) = &self.state else { return div().into_any_element() };
+        let State::Text(t) = &self.state else {
+            return div().into_any_element();
+        };
         // DirectLook's settings are a global of its own process; rustyfiles' preview pane read them when it made the view (issue 1915)
-        let Some(s) = self.settings.as_ref().or_else(|| cx.try_global::<LookSettings>()) else { return div().into_any_element() };
+        let Some(s) = self
+            .settings
+            .as_ref()
+            .or_else(|| cx.try_global::<LookSettings>())
+        else {
+            return div().into_any_element();
+        };
         let font_size = s.look_text_font_size.clamp(6.0, 72.0);
-        let font: SharedString = if s.look_text_font.trim().is_empty() { "Cascadia Mono".into() } else { s.look_text_font.clone().into() };
+        let font: SharedString = if s.look_text_font.trim().is_empty() {
+            "Cascadia Mono".into()
+        } else {
+            s.look_text_font.clone().into()
+        };
         let row_h = px((font_size * 1.45).round());
         let lines = t.left.lines.len().max(t.right.lines.len()).max(1);
         let digits = (lines as f64).log10().floor() as usize + 1;
@@ -516,7 +644,12 @@ impl CompareView {
                 .gap_2()
                 .px_3()
                 .child(div().min_w_0().truncate().child(super::file_name(path)))
-                .child(div().flex_shrink_0().text_color(p.text_tertiary).child(side.encoding))
+                .child(
+                    div()
+                        .flex_shrink_0()
+                        .text_color(p.text_tertiary)
+                        .child(side.encoding),
+                )
         };
         let head = h_flex()
             .h(px(28.))
@@ -530,95 +663,169 @@ impl CompareView {
             .child(div().w(px(1.)).h_full().bg(p.divider))
             .child(names(&self.right, &t.right));
         let top = bar(p)
-            .child(div().flex_1().min_w_0().truncate().text_color(p.text_secondary).child(summary))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .text_color(p.text_secondary)
+                    .child(summary),
+            )
             .when(coarse, |d| {
                 d.child(
                     div()
                         .flex_shrink_0()
                         .text_xs()
                         .text_color(p.text_tertiary)
-                        .child(t!("Çok fazla fark var: ortadaki bölüm satır satır eşlenmedi")),
+                        .child(t!(
+                            "Çok fazla fark var: ortadaki bölüm satır satır eşlenmedi"
+                        )),
                 )
             })
-            .when_some(at, |d, at| d.child(div().flex_shrink_0().text_xs().text_color(p.text_tertiary).child(at)))
-            .child(tool_button("cmp-prev", L::ChevronUp, t!("Önceki değişiklik (↑)").into(), hunks > 0, p).on_click(cx.listener(|v, _, _, cx| {
-                v.key("up", cx);
-            })))
-            .child(tool_button("cmp-next", L::ChevronDown, t!("Sonraki değişiklik (↓)").into(), hunks > 0, p).on_click(cx.listener(|v, _, _, cx| {
-                v.key("down", cx);
-            })));
+            .when_some(at, |d, at| {
+                d.child(
+                    div()
+                        .flex_shrink_0()
+                        .text_xs()
+                        .text_color(p.text_tertiary)
+                        .child(at),
+                )
+            })
+            .child(
+                tool_button(
+                    "cmp-prev",
+                    L::ChevronUp,
+                    t!("Önceki değişiklik (↑)").into(),
+                    hunks > 0,
+                    p,
+                )
+                .on_click(cx.listener(|v, _, _, cx| {
+                    v.key("up", cx);
+                })),
+            )
+            .child(
+                tool_button(
+                    "cmp-next",
+                    L::ChevronDown,
+                    t!("Sonraki değişiklik (↓)").into(),
+                    hunks > 0,
+                    p,
+                )
+                .on_click(cx.listener(|v, _, _, cx| {
+                    v.key("down", cx);
+                })),
+            );
         let rows = t.diff.rows.len();
         let w = Washes::of(p);
         let (text_c, num_c, accent) = (p.text, p.text_tertiary, p.accent);
         let vw = self.view_w.clone();
         let hoff = self.hoff;
-        let list = uniform_list("compare-rows", rows, cx.processor(move |this, range: Range<usize>, _window, _cx| {
-            let State::Text(t) = &this.state else { return Vec::new() };
-            // the rows of the change the arrows went to, marked at the edge
-            let current = this.hunk.and_then(|h| {
-                let start = *t.diff.hunks.get(h)?;
-                let end = t.diff.rows[start..].iter().position(|r| r.kind == RowKind::Same).map_or(t.diff.rows.len(), |n| start + n);
-                Some(start..end)
-            });
-            range
-                .map(|i| {
-                    let row = t.diff.rows[i];
-                    let (lt, rt) = (row.left.map(|n| t.left.line(n)), row.right.map(|n| t.right.line(n)));
-                    let spans = match (row.kind, lt, rt) {
-                        (RowKind::Changed, Some(a), Some(b)) => {
-                            let (x, y) = filediff::changed_span(a, b);
-                            (Some(x), Some(y))
-                        }
-                        _ => (None, None),
-                    };
-                    let (bg_l, bg_r, strong_l, strong_r) = match row.kind {
-                        RowKind::Same => (None, None, None, None),
-                        RowKind::Changed => (Some(w.removed), Some(w.added), Some(w.removed_strong), Some(w.added_strong)),
-                        RowKind::Removed => (Some(w.removed), Some(w.empty), None, None),
-                        RowKind::Added => (Some(w.empty), Some(w.added), None, None),
-                    };
-                    let half = |number: Option<u32>, line: Option<&str>, span: Option<Range<usize>>, bg: Option<Hsla>, strong: Option<Hsla>| {
-                        let (text, span) = shown_line(line.unwrap_or(""), span);
-                        let highlights: Vec<(Range<usize>, HighlightStyle)> = match (span, strong) {
-                            (Some(r), Some(c)) if !r.is_empty() => vec![(r, mark(c))],
-                            _ => Vec::new(),
+        let list = uniform_list(
+            "compare-rows",
+            rows,
+            cx.processor(move |this, range: Range<usize>, _window, _cx| {
+                let State::Text(t) = &this.state else {
+                    return Vec::new();
+                };
+                // the rows of the change the arrows went to, marked at the edge
+                let current = this.hunk.and_then(|h| {
+                    let start = *t.diff.hunks.get(h)?;
+                    let end = t.diff.rows[start..]
+                        .iter()
+                        .position(|r| r.kind == RowKind::Same)
+                        .map_or(t.diff.rows.len(), |n| start + n);
+                    Some(start..end)
+                });
+                range
+                    .map(|i| {
+                        let row = t.diff.rows[i];
+                        let (lt, rt) = (
+                            row.left.map(|n| t.left.line(n)),
+                            row.right.map(|n| t.right.line(n)),
+                        );
+                        let spans = match (row.kind, lt, rt) {
+                            (RowKind::Changed, Some(a), Some(b)) => {
+                                let (x, y) = filediff::changed_span(a, b);
+                                (Some(x), Some(y))
+                            }
+                            _ => (None, None),
                         };
+                        let (bg_l, bg_r, strong_l, strong_r) = match row.kind {
+                            RowKind::Same => (None, None, None, None),
+                            RowKind::Changed => (
+                                Some(w.removed),
+                                Some(w.added),
+                                Some(w.removed_strong),
+                                Some(w.added_strong),
+                            ),
+                            RowKind::Removed => (Some(w.removed), Some(w.empty), None, None),
+                            RowKind::Added => (Some(w.empty), Some(w.added), None, None),
+                        };
+                        let half = |number: Option<u32>,
+                                    line: Option<&str>,
+                                    span: Option<Range<usize>>,
+                                    bg: Option<Hsla>,
+                                    strong: Option<Hsla>| {
+                            let (text, span) = shown_line(line.unwrap_or(""), span);
+                            let highlights: Vec<(Range<usize>, HighlightStyle)> =
+                                match (span, strong) {
+                                    (Some(r), Some(c)) if !r.is_empty() => vec![(r, mark(c))],
+                                    _ => Vec::new(),
+                                };
+                            h_flex()
+                                .flex_1()
+                                .min_w_0()
+                                .h_full()
+                                .overflow_hidden()
+                                .when_some(bg, |d, bg| d.bg(bg))
+                                .child(
+                                    div()
+                                        .w(px(gutter))
+                                        .flex_shrink_0()
+                                        .pr_3()
+                                        .text_right()
+                                        .text_color(num_c)
+                                        .child(
+                                            number.map(|n| (n + 1).to_string()).unwrap_or_default(),
+                                        ),
+                                )
+                                .child(
+                                    div()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .overflow_hidden()
+                                        .text_color(text_c)
+                                        .child(div().whitespace_nowrap().ml(px(-hoff)).child(
+                                            StyledText::new(text).with_highlights(highlights),
+                                        )),
+                                )
+                        };
+                        let marked = current.as_ref().is_some_and(|r| r.contains(&i));
                         h_flex()
-                            .flex_1()
-                            .min_w_0()
-                            .h_full()
-                            .overflow_hidden()
-                            .when_some(bg, |d, bg| d.bg(bg))
+                            .w_full()
+                            .h(row_h)
                             .child(
                                 div()
-                                    .w(px(gutter))
+                                    .w(px(3.))
+                                    .h_full()
                                     .flex_shrink_0()
-                                    .pr_3()
-                                    .text_right()
-                                    .text_color(num_c)
-                                    .child(number.map(|n| (n + 1).to_string()).unwrap_or_default()),
+                                    .when(marked, |d| d.bg(accent)),
                             )
+                            .child(half(row.left, lt, spans.0, bg_l, strong_l))
                             .child(
                                 div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .overflow_hidden()
-                                    .text_color(text_c)
-                                    .child(div().whitespace_nowrap().ml(px(-hoff)).child(StyledText::new(text).with_highlights(highlights))),
+                                    .w(px(1.))
+                                    .h_full()
+                                    .flex_shrink_0()
+                                    .bg(num_c)
+                                    .opacity(0.35),
                             )
-                    };
-                    let marked = current.as_ref().is_some_and(|r| r.contains(&i));
-                    h_flex()
-                        .w_full()
-                        .h(row_h)
-                        .child(div().w(px(3.)).h_full().flex_shrink_0().when(marked, |d| d.bg(accent)))
-                        .child(half(row.left, lt, spans.0, bg_l, strong_l))
-                        .child(div().w(px(1.)).h_full().flex_shrink_0().bg(num_c).opacity(0.35))
-                        .child(half(row.right, rt, spans.1, bg_r, strong_r))
-                        .into_any_element()
-                })
-                .collect()
-        }))
+                            .child(half(row.right, rt, spans.1, bg_r, strong_r))
+                            .into_any_element()
+                    })
+                    .collect()
+            }),
+        )
         .track_scroll(&self.scroll)
         .flex_1();
         v_flex()
@@ -637,35 +844,99 @@ impl CompareView {
                     // Shift+wheel or a sideways swipe scrolls long lines on both sides together
                     .on_scroll(cx.listener(move |this, ev: &ScrollEvent, _, cx| {
                         let d = ev.delta.pixel_delta(row_h);
-                        let sideways = if ev.modifiers.shift { f32::from(d.y) } else { f32::from(d.x) };
+                        let sideways = if ev.modifiers.shift {
+                            f32::from(d.y)
+                        } else {
+                            f32::from(d.x)
+                        };
                         if sideways != 0.0 {
                             this.hoff = (this.hoff - sideways).clamp(0.0, max_off);
                             cx.notify();
                             cx.stop_propagation();
                         }
                     }))
-                    .child(canvas(move |b, _, _| vw.set(f32::from(b.size.width)), |_, _, _, _| {}).absolute().top_0().left_0().size_full())
+                    .child(
+                        canvas(
+                            move |b, _, _| vw.set(f32::from(b.size.width)),
+                            |_, _, _, _| {},
+                        )
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .size_full(),
+                    )
                     .child(v_flex().size_full().child(list)),
             )
             .into_any_element()
     }
 
     fn render_bytes(&mut self, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
-        let State::Bytes(b) = &self.state else { return div().into_any_element() };
-        let sizes = format!("{}  ↔  {}", rf_core::format::size(b.sizes.0), rf_core::format::size(b.sizes.1));
+        let State::Bytes(b) = &self.state else {
+            return div().into_any_element();
+        };
+        let sizes = format!(
+            "{}  ↔  {}",
+            rf_core::format::size(b.sizes.0),
+            rf_core::format::size(b.sizes.1)
+        );
         let status = match b.at {
-            None => format!("{} · {}", t!("Dosyalar aynı"), rf_core::format::size(b.sizes.0)),
-            Some(at) => format!("{} · {sizes}", t!("Fark: {at}. bayt (0x{hex})").replace("{at}", &at.to_string()).replace("{hex}", &format!("{at:X}"))),
+            None => format!(
+                "{} · {}",
+                t!("Dosyalar aynı"),
+                rf_core::format::size(b.sizes.0)
+            ),
+            Some(at) => format!(
+                "{} · {sizes}",
+                t!("Fark: {at}. bayt (0x{hex})")
+                    .replace("{at}", &at.to_string())
+                    .replace("{hex}", &format!("{at:X}"))
+            ),
         };
         let has = b.at.is_some();
         let top = bar(p)
-            .child(div().flex_1().min_w_0().truncate().text_color(p.text_secondary).child(status))
-            .when(b.busy, |d| d.child(Icon::new(L::LoaderCircle).size(px(14.)).text_color(p.text_tertiary)))
-            .when(b.last, |d| d.child(div().flex_shrink_0().text_xs().text_color(p.text_tertiary).child(t!("Başka fark yok"))))
-            .child(tool_button("cmp-first", L::ChevronsUp, t!("İlk fark (↑)").into(), has, p).on_click(cx.listener(|v, _, _, cx| v.first_difference(cx))))
             .child(
-                tool_button("cmp-next-byte", L::ChevronDown, t!("Sonraki fark (↓)").into(), has && !b.last, p)
-                    .on_click(cx.listener(|v, _, _, cx| v.next_difference(cx))),
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .text_color(p.text_secondary)
+                    .child(status),
+            )
+            .when(b.busy, |d| {
+                d.child(
+                    Icon::new(L::LoaderCircle)
+                        .size(px(14.))
+                        .text_color(p.text_tertiary),
+                )
+            })
+            .when(b.last, |d| {
+                d.child(
+                    div()
+                        .flex_shrink_0()
+                        .text_xs()
+                        .text_color(p.text_tertiary)
+                        .child(t!("Başka fark yok")),
+                )
+            })
+            .child(
+                tool_button(
+                    "cmp-first",
+                    L::ChevronsUp,
+                    t!("İlk fark (↑)").into(),
+                    has,
+                    p,
+                )
+                .on_click(cx.listener(|v, _, _, cx| v.first_difference(cx))),
+            )
+            .child(
+                tool_button(
+                    "cmp-next-byte",
+                    L::ChevronDown,
+                    t!("Sonraki fark (↓)").into(),
+                    has && !b.last,
+                    p,
+                )
+                .on_click(cx.listener(|v, _, _, cx| v.next_difference(cx))),
             );
         let mono = || div().font_family("Cascadia Mono").text_size(px(13.));
         let (text_c, dim_c, faint_c) = (p.text, p.text_secondary, p.text_tertiary);
@@ -681,39 +952,78 @@ impl CompareView {
             .text_xs()
             .text_color(dim_c)
             .child(mono().w(px(76.)).text_color(faint_c).child(t!("Ofset")))
-            .child(div().w(px(540.)).truncate().child(super::file_name(&self.left)))
-            .child(div().flex_1().min_w_0().truncate().child(super::file_name(&self.right)));
+            .child(
+                div()
+                    .w(px(540.))
+                    .truncate()
+                    .child(super::file_name(&self.left)),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .child(super::file_name(&self.right)),
+            );
         let rows = b.left.len().max(b.right.len()).div_ceil(ROW);
-        let list = uniform_list("compare-bytes", rows, cx.processor(move |this, range: Range<usize>, _window, _cx| {
-            let State::Bytes(b) = &this.state else { return Vec::new() };
-            range
-                .map(|r| {
-                    let slice = |v: &[u8]| v[(r * ROW).min(v.len())..((r + 1) * ROW).min(v.len())].to_vec();
-                    let (l, rr) = (slice(&b.left), slice(&b.right));
-                    let side = |mine: &[u8], other: &[u8], wash: Hsla| {
-                        let (hex, hm, text, tm) = hex_row(mine, other);
-                        let hl = hm.into_iter().map(|r| (r, mark(wash))).collect::<Vec<_>>();
-                        let tl = tm.into_iter().map(|r| (r, mark(wash))).collect::<Vec<_>>();
+        let list = uniform_list(
+            "compare-bytes",
+            rows,
+            cx.processor(move |this, range: Range<usize>, _window, _cx| {
+                let State::Bytes(b) = &this.state else {
+                    return Vec::new();
+                };
+                range
+                    .map(|r| {
+                        let slice = |v: &[u8]| {
+                            v[(r * ROW).min(v.len())..((r + 1) * ROW).min(v.len())].to_vec()
+                        };
+                        let (l, rr) = (slice(&b.left), slice(&b.right));
+                        let side = |mine: &[u8], other: &[u8], wash: Hsla| {
+                            let (hex, hm, text, tm) = hex_row(mine, other);
+                            let hl = hm.into_iter().map(|r| (r, mark(wash))).collect::<Vec<_>>();
+                            let tl = tm.into_iter().map(|r| (r, mark(wash))).collect::<Vec<_>>();
+                            h_flex()
+                                .gap_4()
+                                .child(
+                                    mono()
+                                        .w(px(400.))
+                                        .text_color(text_c)
+                                        .child(StyledText::new(hex).with_highlights(hl)),
+                                )
+                                .child(
+                                    mono()
+                                        .w(px(124.))
+                                        .text_color(dim_c)
+                                        .child(StyledText::new(text).with_highlights(tl)),
+                                )
+                        };
                         h_flex()
-                            .gap_4()
-                            .child(mono().w(px(400.)).text_color(text_c).child(StyledText::new(hex).with_highlights(hl)))
-                            .child(mono().w(px(124.)).text_color(dim_c).child(StyledText::new(text).with_highlights(tl)))
-                    };
-                    h_flex()
-                        .px_4()
-                        .h(px(22.))
-                        .gap_6()
-                        .items_center()
-                        .child(mono().w(px(76.)).text_color(faint_c).child(format!("{:08X}", b.start + (r * ROW) as u64)))
-                        .child(side(&l, &rr, w.removed_strong))
-                        .child(side(&rr, &l, w.added_strong))
-                        .into_any_element()
-                })
-                .collect()
-        }))
+                            .px_4()
+                            .h(px(22.))
+                            .gap_6()
+                            .items_center()
+                            .child(
+                                mono()
+                                    .w(px(76.))
+                                    .text_color(faint_c)
+                                    .child(format!("{:08X}", b.start + (r * ROW) as u64)),
+                            )
+                            .child(side(&l, &rr, w.removed_strong))
+                            .child(side(&rr, &l, w.added_strong))
+                            .into_any_element()
+                    })
+                    .collect()
+            }),
+        )
         .track_scroll(&self.byte_scroll)
         .flex_1();
-        v_flex().size_full().bg(p.content_bg).child(top).when(has, |d| d.child(names).child(list)).into_any_element()
+        v_flex()
+            .size_full()
+            .bg(p.content_bg)
+            .child(top)
+            .when(has, |d| d.child(names).child(list))
+            .into_any_element()
     }
 }
 
@@ -727,10 +1037,25 @@ impl Render for CompareView {
                 .justify_center()
                 .gap_2()
                 .bg(p.content_bg)
-                .child(Icon::new(L::LoaderCircle).size(px(20.)).text_color(p.text_secondary))
-                .child(div().text_sm().text_color(p.text_secondary).child(t!("Karşılaştırılıyor…")))
+                .child(
+                    Icon::new(L::LoaderCircle)
+                        .size(px(20.))
+                        .text_color(p.text_secondary),
+                )
+                .child(
+                    div()
+                        .text_sm()
+                        .text_color(p.text_secondary)
+                        .child(t!("Karşılaştırılıyor…")),
+                )
                 .into_any_element(),
-            State::Failed(e) => div().size_full().p_4().bg(p.content_bg).text_color(p.danger).child(e.clone()).into_any_element(),
+            State::Failed(e) => div()
+                .size_full()
+                .p_4()
+                .bg(p.content_bg)
+                .text_color(p.danger)
+                .child(e.clone())
+                .into_any_element(),
             State::Text(_) => self.render_text(&p, cx),
             State::Bytes(_) => self.render_bytes(&p, cx),
         }
@@ -745,9 +1070,18 @@ mod tests {
     fn hex_rows_mark_the_bytes_that_differ() {
         let (hex, marks, text, text_marks) = hex_row(b"abcdefghij", b"abXdefghiJ");
         assert_eq!(hex, "61 62 63 64 65 66 67 68  69 6A");
-        assert_eq!(marks.iter().map(|r| &hex[r.clone()]).collect::<Vec<_>>(), ["63", "6A"]);
+        assert_eq!(
+            marks.iter().map(|r| &hex[r.clone()]).collect::<Vec<_>>(),
+            ["63", "6A"]
+        );
         assert_eq!(text, "abcdefghij");
-        assert_eq!(text_marks.iter().map(|r| &text[r.clone()]).collect::<Vec<_>>(), ["c", "j"]);
+        assert_eq!(
+            text_marks
+                .iter()
+                .map(|r| &text[r.clone()])
+                .collect::<Vec<_>>(),
+            ["c", "j"]
+        );
         // past the other file's end every byte differs; a control byte is a dot
         let (hex, marks, text, _) = hex_row(&[0x41, 0x00], &[0x41]);
         assert_eq!(hex, "41 00");

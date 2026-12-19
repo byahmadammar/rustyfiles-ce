@@ -16,7 +16,8 @@ use crate::t;
 pub const CAPTURE_ACTION: &str = "@usb-stop";
 
 /// The shortcut held now (None: none) and whether registering it failed.
-static HELD: Mutex<Option<(Option<String>, Option<rf_win::hotkey::HotkeyError>)>> = Mutex::new(None);
+static HELD: Mutex<Option<(Option<String>, Option<rf_win::hotkey::HotkeyError>)>> =
+    Mutex::new(None);
 
 /// A stop or a reconnect started by this hotkey is still running: a second press meanwhile does nothing (the drives are
 /// read in the background first, so the gap before `busy` is set needs a guard of its own).
@@ -28,10 +29,16 @@ pub fn sync(s: &Settings) {
     if !crate::quick_search::hotkey_owner() {
         return;
     }
-    let want = s.usb_stop_hotkey.then(|| s.usb_stop_hotkey_keys.clone()).filter(|k| !k.trim().is_empty());
+    let want = s
+        .usb_stop_hotkey
+        .then(|| s.usb_stop_hotkey_keys.clone())
+        .filter(|k| !k.trim().is_empty());
     let mut held = HELD.lock().unwrap();
     // (a shortcut another app held is tried again: that app may have let it go)
-    if held.as_ref().is_some_and(|(k, e)| *k == want && e.is_none()) {
+    if held
+        .as_ref()
+        .is_some_and(|(k, e)| *k == want && e.is_none())
+    {
         return;
     }
     let r = rf_win::hotkey::set_second(want.as_deref());
@@ -132,20 +139,28 @@ fn act(cx: &mut App, removable: Vec<(char, String)>) {
     let stopped = crate::stopped_drives::list(cx);
     let stopped_letters: Vec<char> = stopped.iter().map(|d| d.letter).collect();
     let removable_letters: Vec<char> = removable.iter().map(|(letter, _)| *letter).collect();
-    let Some(target) = toggle_target(&stopped_letters, &removable_letters, crate::admin_helper::eject_fake()) else {
+    let Some(target) = toggle_target(
+        &stopped_letters,
+        &removable_letters,
+        crate::admin_helper::eject_fake(),
+    ) else {
         log::info!("usb stop hotkey: no removable drive to stop and no stopped drive to reconnect");
         WORKING.store(false, Ordering::Relaxed);
         return;
     };
     match target {
         Target::Resume(letter) => {
-            let Some(drive) = stopped.iter().find(|d| d.letter.eq_ignore_ascii_case(&letter)) else {
+            let Some(drive) = stopped
+                .iter()
+                .find(|d| d.letter.eq_ignore_ascii_case(&letter))
+            else {
                 WORKING.store(false, Ordering::Relaxed);
                 return;
             };
             let device_id = drive.device_id.clone();
             crate::stopped_drives::set_busy(Some(letter), cx);
-            let work = cx.background_spawn(async move { crate::admin_helper::usb_resume(&device_id) });
+            let work =
+                cx.background_spawn(async move { crate::admin_helper::usb_resume(&device_id) });
             cx.spawn(async move |cx| {
                 let done = work.await;
                 cx.update(|cx| {
@@ -190,8 +205,17 @@ fn act(cx: &mut App, removable: Vec<(char, String)>) {
                     crate::stopped_drives::set_busy(None, cx);
                     match done {
                         Ok(device_id) => {
-                            log::info!("usb stop hotkey: {letter}: force-stopped USB device ({device_id})");
-                            crate::stopped_drives::add(crate::stopped_drives::StoppedDrive { letter, label, device_id }, cx);
+                            log::info!(
+                                "usb stop hotkey: {letter}: force-stopped USB device ({device_id})"
+                            );
+                            crate::stopped_drives::add(
+                                crate::stopped_drives::StoppedDrive {
+                                    letter,
+                                    label,
+                                    device_id,
+                                },
+                                cx,
+                            );
                             crate::workspace::refresh_places_everywhere(cx);
                         }
                         Err(e) => {
@@ -210,7 +234,9 @@ fn act(cx: &mut App, removable: Vec<(char, String)>) {
 /// the background) there is nothing to draw it in, so the log keeps it.
 fn notice(title: &'static str, message: String, cx: &mut App) {
     if let Some((handle, _)) = crate::workspace::open_workspaces(cx).into_iter().next() {
-        let _ = handle.update(cx, |_, window, cx| crate::prompt::notice(title, message, window, cx));
+        let _ = handle.update(cx, |_, window, cx| {
+            crate::prompt::notice(title, message, window, cx)
+        });
     } else {
         log::warn!("usb stop hotkey: no window to show the notice in: {message}");
     }
@@ -223,15 +249,24 @@ mod tests {
 
     #[test]
     fn a_stopped_drive_is_reconnected_before_another_is_stopped() {
-        assert_eq!(toggle_target(&['E', 'F'], &['G'], false), Some(Target::Resume('E')));
+        assert_eq!(
+            toggle_target(&['E', 'F'], &['G'], false),
+            Some(Target::Resume('E'))
+        );
         // (even with the demo drive around: bringing a drive back beats stopping one)
         assert_eq!(toggle_target(&['E'], &[], true), Some(Target::Resume('E')));
-        assert_eq!(toggle_target(&['e'], &['g'], false), Some(Target::Resume('E')));
+        assert_eq!(
+            toggle_target(&['e'], &['g'], false),
+            Some(Target::Resume('E'))
+        );
     }
 
     #[test]
     fn the_first_removable_drive_is_stopped() {
-        assert_eq!(toggle_target(&[], &['G', 'H'], false), Some(Target::Stop('G')));
+        assert_eq!(
+            toggle_target(&[], &['G', 'H'], false),
+            Some(Target::Stop('G'))
+        );
         // (a real removable drive wins over the made-up one)
         assert_eq!(toggle_target(&[], &['G'], true), Some(Target::Stop('G')));
     }

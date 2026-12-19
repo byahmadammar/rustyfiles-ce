@@ -32,7 +32,10 @@ pub use rf_win::organize::Record;
 #[derive(Debug, Clone)]
 pub enum Problem {
     /// Renamed aside to `moved_to` (None: that failed too); nothing was loaded.
-    Corrupt { moved_to: Option<PathBuf>, reason: String },
+    Corrupt {
+        moved_to: Option<PathBuf>,
+        reason: String,
+    },
     /// Locked or unreadable: left alone, and nothing is saved over it.
     Unreadable(String),
 }
@@ -59,11 +62,19 @@ fn from_outcome(outcome: Option<LoadOutcome>) -> (RulesFile, Option<Problem>, bo
             // A damaged file that could not be set aside is still lying where the rules are saved:
             // the next save would overwrite it, and with it whatever could still be recovered by hand.
             let blocked = moved_to.is_none();
-            (RulesFile::default(), Some(Problem::Corrupt { moved_to, reason }), blocked)
+            (
+                RulesFile::default(),
+                Some(Problem::Corrupt { moved_to, reason }),
+                blocked,
+            )
         }
         Some(LoadOutcome::Unreadable { reason }) => {
             log::warn!("organizer.json cannot be read: {reason}");
-            (RulesFile::default(), Some(Problem::Unreadable(reason)), true)
+            (
+                RulesFile::default(),
+                Some(Problem::Unreadable(reason)),
+                true,
+            )
         }
         Some(LoadOutcome::Missing) | None => (RulesFile::default(), None, false),
     }
@@ -75,7 +86,11 @@ pub fn ensure(cx: &mut App) {
         return;
     }
     let (file, problem, blocked) = from_outcome(file_path().map(|p| RulesFile::load(&p)));
-    cx.set_global(Organizer { file, problem, blocked });
+    cx.set_global(Organizer {
+        file,
+        problem,
+        blocked,
+    });
 }
 
 /// The app is up: start the watchers of the automatic rules, if any. Called once from the
@@ -86,7 +101,9 @@ pub fn init(cx: &mut App) {
     // run by themselves never opens the Settings page and would not learn that they stopped.
     if let Some(pr) = cx.global::<Organizer>().problem.clone() {
         let msg = problem_text(&pr);
-        crate::status_center::start(cx, t!("Dosya düzenleyici").to_string(), move |_| anyhow::bail!("{msg}"));
+        crate::status_center::start(cx, t!("Dosya düzenleyici").to_string(), move |_| {
+            anyhow::bail!("{msg}")
+        });
     }
     auto::sync(cx);
 }
@@ -94,15 +111,31 @@ pub fn init(cx: &mut App) {
 /// The problem with the rules file, in words.
 pub fn problem_text(p: &Problem) -> String {
     match p {
-        Problem::Corrupt { moved_to: Some(to), reason } => format!(
+        Problem::Corrupt {
+            moved_to: Some(to),
+            reason,
+        } => format!(
             "{} {} ({}) {}",
             t!("Kural dosyası okunamadı; silinmedi, şuraya taşındı:"),
             to.display(),
             reason,
             t!("Kurallar boş bir listeyle başlıyor.")
         ),
-        Problem::Corrupt { moved_to: None, reason } => format!("{} ({reason})", t!("Kural dosyası okunamadı ve yan yana alınamadı; kurallar kaydedilmeyecek. rustyfiles'ı yeniden başlatın.")),
-        Problem::Unreadable(reason) => format!("{} ({reason})", t!("Kural dosyası şu an okunamıyor; yazmak onu ezebileceğinden kurallar kaydedilmeyecek. rustyfiles'ı yeniden başlatın.")),
+        Problem::Corrupt {
+            moved_to: None,
+            reason,
+        } => format!(
+            "{} ({reason})",
+            t!(
+                "Kural dosyası okunamadı ve yan yana alınamadı; kurallar kaydedilmeyecek. rustyfiles'ı yeniden başlatın."
+            )
+        ),
+        Problem::Unreadable(reason) => format!(
+            "{} ({reason})",
+            t!(
+                "Kural dosyası şu an okunamıyor; yazmak onu ezebileceğinden kurallar kaydedilmeyecek. rustyfiles'ı yeniden başlatın."
+            )
+        ),
     }
 }
 
@@ -159,7 +192,9 @@ fn save(cx: &mut App) {
 // ---------------------------------------------------------------- helpers shared by the screens
 
 pub fn now_ms() -> i64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64)
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as i64)
 }
 
 /// The kind of a file from its (lower-case) extension: the same categories the icons use.
@@ -178,13 +213,28 @@ pub fn classify(ext: &str) -> FileKind {
 
 /// What `{kind}` becomes in a folder name.
 pub fn kind_labels() -> [String; 7] {
-    [t!("Resimler"), t!("Videolar"), t!("Sesler"), t!("Belgeler"), t!("Arşivler"), t!("Programlar"), t!("Diğer dosyalar")].map(String::from)
+    [
+        t!("Resimler"),
+        t!("Videolar"),
+        t!("Sesler"),
+        t!("Belgeler"),
+        t!("Arşivler"),
+        t!("Programlar"),
+        t!("Diğer dosyalar"),
+    ]
+    .map(String::from)
 }
 
 /// The Windows folders and the app's own folders the organizer keeps away from.
 pub fn protected() -> ProtectedPaths {
     let mut p = ProtectedPaths::from_env();
-    for d in [crate::settings::app_dir(), crate::settings::local_data_dir()].into_iter().flatten() {
+    for d in [
+        crate::settings::app_dir(),
+        crate::settings::local_data_dir(),
+    ]
+    .into_iter()
+    .flatten()
+    {
         if !p.app_dirs.contains(&d) {
             p.app_dirs.push(d);
         }
@@ -199,13 +249,19 @@ pub fn protected() -> ProtectedPaths {
 /// Why this folder may not be organized: the text of the path is checked, and so is the folder
 /// the path really leads to (a junction or symbolic link, a `subst` drive, 8.3 short names such as
 /// `C:\PROGRA~1`), which the text alone would not give away.
-pub fn refusal(protected: &ProtectedPaths, folder: &Path, subfolders: bool) -> Option<rf_core::organize::Refusal> {
+pub fn refusal(
+    protected: &ProtectedPaths,
+    folder: &Path,
+    subfolders: bool,
+) -> Option<rf_core::organize::Refusal> {
     protected.refuse(folder, subfolders).or_else(|| {
         let real = std::fs::canonicalize(folder).ok()?;
         // The real path is compared with the protected places as they are written AND as their own real paths: a protected place can
         // be written in another spelling than the one the system resolves to (a short 8.3 name such as C:\Users\RUNNER~1, which is
         // what %TEMP% holds on some machines; a place that is itself reached through a link), and then the two texts never meet.
-        protected.refuse(&real, subfolders).or_else(|| real_places(protected).refuse(&real, subfolders))
+        protected
+            .refuse(&real, subfolders)
+            .or_else(|| real_places(protected).refuse(&real, subfolders))
     })
 }
 
@@ -241,7 +297,13 @@ pub enum Source {
 }
 
 /// Collects the facts and makes the plan. Blocking: run it off the UI thread.
-pub fn make_plan(rules: &[Rule], source: &Source, skip: &std::collections::HashSet<String>, protected: &ProtectedPaths, cancelled: &dyn Fn() -> bool) -> Plan {
+pub fn make_plan(
+    rules: &[Rule],
+    source: &Source,
+    skip: &std::collections::HashSet<String>,
+    protected: &ProtectedPaths,
+    cancelled: &dyn Fn() -> bool,
+) -> Plan {
     // A rule whose folder is protected only once the path is resolved is left out here and reported
     // like the others the engine refuses.
     let mut rules: Vec<Rule> = rules.to_vec();
@@ -250,12 +312,18 @@ pub fn make_plan(rules: &[Rule], source: &Source, skip: &std::collections::HashS
         if protected.refuse(&r.folder, r.subfolders).is_none()
             && let Some(why) = refusal(protected, &r.folder, r.subfolders)
         {
-            resolved.push((r.id, r.name.clone(), rf_core::organize::Unusable::Refused(why)));
+            resolved.push((
+                r.id,
+                r.name.clone(),
+                rf_core::organize::Unusable::Refused(why),
+            ));
             r.enabled = false;
         }
     }
     let mut facts: Vec<FileFact> = match source {
-        Source::Scan { root, subfolders } if refusal(protected, root, *subfolders).is_none() => rf_win::organize::scan(root, *subfolders, classify, protected, cancelled),
+        Source::Scan { root, subfolders } if refusal(protected, root, *subfolders).is_none() => {
+            rf_win::organize::scan(root, *subfolders, classify, protected, cancelled)
+        }
         Source::Scan { .. } => Vec::new(),
         Source::Paths(paths) => rf_win::organize::facts_for_paths(paths, classify),
     };
@@ -276,19 +344,36 @@ pub fn plan_facts(rules: &[Rule], facts: &[FileFact], protected: &ProtectedPaths
 
 /// A new rule for the editor to start from: nothing chosen yet but the folder.
 pub fn blank_rule(folder: PathBuf) -> Rule {
-    Rule { folder, action: rf_core::organize::Action::MoveTo { folder: PathBuf::new() }, ..Rule::default() }
+    Rule {
+        folder,
+        action: rf_core::organize::Action::MoveTo {
+            folder: PathBuf::new(),
+        },
+        ..Rule::default()
+    }
 }
 
 /// The example the empty page offers: images of Downloads go to Pictures\{year}\{month}. It is only
 /// a starting point for the editor; nothing is created until the user saves it.
 pub fn starter_rule() -> Rule {
     use rf_core::organize::{Action, Condition};
-    let pictures = dirs::picture_dir().or_else(|| home().map(|h| h.join("Pictures"))).unwrap_or_default();
+    let pictures = dirs::picture_dir()
+        .or_else(|| home().map(|h| h.join("Pictures")))
+        .unwrap_or_default();
     Rule {
         name: t!("İndirilenler: resimler Resimler klasörüne").to_string(),
-        folder: dirs::download_dir().or_else(|| home().map(|h| h.join("Downloads"))).unwrap_or_default(),
-        conditions: vec![Condition::Kind { kinds: vec![FileKind::Image] }],
-        action: Action::MoveToTemplate { template: pictures.join(r"{year}\{month}").to_string_lossy().into_owned() },
+        folder: dirs::download_dir()
+            .or_else(|| home().map(|h| h.join("Downloads")))
+            .unwrap_or_default(),
+        conditions: vec![Condition::Kind {
+            kinds: vec![FileKind::Image],
+        }],
+        action: Action::MoveToTemplate {
+            template: pictures
+                .join(r"{year}\{month}")
+                .to_string_lossy()
+                .into_owned(),
+        },
         ..Rule::default()
     }
 }
@@ -296,7 +381,11 @@ pub fn starter_rule() -> Rule {
 /// The enabled rules of one folder (the rules that decide among themselves, first one wins).
 pub fn rules_of_folder(file: &RulesFile, dir: &Path) -> Vec<Rule> {
     let d = norm(dir);
-    file.rules.iter().filter(|r| r.enabled && norm(&r.folder) == d).cloned().collect()
+    file.rules
+        .iter()
+        .filter(|r| r.enabled && norm(&r.folder) == d)
+        .cloned()
+        .collect()
 }
 
 /// Does the folder have rules? (The folder background menu offers "Klasörü düzenle" if so.)
@@ -325,7 +414,9 @@ fn open_layer(layer: Layer, restore: Option<FocusHandle>, window: &mut Window, c
 }
 
 pub fn close(window: &mut Window, cx: &mut App) {
-    let Some(Some((_, _, restore))) = cx.try_global::<Host>().map(|h| h.0.clone()) else { return };
+    let Some(Some((_, _, restore))) = cx.try_global::<Host>().map(|h| h.0.clone()) else {
+        return;
+    };
     cx.set_global(Host(None));
     if let Some(f) = restore {
         window.focus(&f, cx);
@@ -346,7 +437,9 @@ pub fn overlay(window: &Window, cx: &App) -> Option<AnyElement> {
 }
 
 pub fn is_open(window: &Window, cx: &App) -> bool {
-    cx.try_global::<Host>().and_then(|h| h.0.as_ref()).is_some_and(|(handle, _, _)| *handle == window.window_handle())
+    cx.try_global::<Host>()
+        .and_then(|h| h.0.as_ref())
+        .is_some_and(|(handle, _, _)| *handle == window.window_handle())
 }
 
 /// Opens the rule editor: a new rule (`rule` is its starting point, e.g. the starter) or the
@@ -354,7 +447,9 @@ pub fn is_open(window: &Window, cx: &App) -> bool {
 pub fn edit_rule(id: Option<u32>, start: Option<Rule>, window: &mut Window, cx: &mut App) {
     ensure(cx);
     let restore = window.focused(cx);
-    let rule = id.and_then(|id| cx.global::<Organizer>().file.rule(id).cloned()).or(start);
+    let rule = id
+        .and_then(|id| cx.global::<Organizer>().file.rule(id).cloned())
+        .or(start);
     let view = cx.new(|cx| editor::EditorView::new(rule, window, cx));
     open_layer(Layer::Editor(view), restore, window, cx);
 }
@@ -367,23 +462,42 @@ pub fn organize_folder(dir: PathBuf, window: &mut Window, cx: &mut App) {
         let d = dir.clone();
         // rules that are only switched off are not "no rule": adding another might double one
         let key = norm(&dir);
-        let switched_off = cx.global::<Organizer>().file.rules.iter().any(|r| norm(&r.folder) == key);
+        let switched_off = cx
+            .global::<Organizer>()
+            .file
+            .rules
+            .iter()
+            .any(|r| norm(&r.folder) == key);
         let (title, body) = if switched_off {
-            (t!("Bu klasörün açık kuralı yok"), t!("Ayarlar'dan bu klasörün kurallarından birini açın ya da yeni bir kural ekleyin."))
+            (
+                t!("Bu klasörün açık kuralı yok"),
+                t!(
+                    "Ayarlar'dan bu klasörün kurallarından birini açın ya da yeni bir kural ekleyin."
+                ),
+            )
         } else {
-            (t!("Bu klasör için kural yok"), t!("Dosyalarını kurallara göre düzenlemek için bu klasöre bir kural ekleyin."))
+            (
+                t!("Bu klasör için kural yok"),
+                t!("Dosyalarını kurallara göre düzenlemek için bu klasöre bir kural ekleyin."),
+            )
         };
         crate::prompt::show(
             title,
             Some(body.to_string()),
             None,
             vec![
-                crate::prompt::Button::new(t!("Kural ekle"), crate::prompt::Kind::Primary, move |_, window, cx| {
-                    let starter = blank_rule(d.clone());
-                    // (the prompt closes itself after this returns; the editor opens on top of it)
-                    window.defer(cx, move |window, cx| edit_rule(None, Some(starter), window, cx));
-                    Ok(())
-                }),
+                crate::prompt::Button::new(
+                    t!("Kural ekle"),
+                    crate::prompt::Kind::Primary,
+                    move |_, window, cx| {
+                        let starter = blank_rule(d.clone());
+                        // (the prompt closes itself after this returns; the editor opens on top of it)
+                        window.defer(cx, move |window, cx| {
+                            edit_rule(None, Some(starter), window, cx)
+                        });
+                        Ok(())
+                    },
+                ),
                 crate::prompt::Button::cancel(),
             ],
             window,
@@ -393,19 +507,45 @@ pub fn organize_folder(dir: PathBuf, window: &mut Window, cx: &mut App) {
     }
     let subfolders = rules.iter().any(|r| r.subfolders);
     let title = rf_core::history::display_name(&dir);
-    open_preview(title, rules, Source::Scan { root: dir, subfolders }, window, cx);
+    open_preview(
+        title,
+        rules,
+        Source::Scan {
+            root: dir,
+            subfolders,
+        },
+        window,
+        cx,
+    );
 }
 
 /// "Şimdi çalıştır" of one rule (even a switched-off one: the click is the user's word).
 pub fn run_rule_now(id: u32, window: &mut Window, cx: &mut App) {
     ensure(cx);
-    let Some(mut rule) = cx.global::<Organizer>().file.rule(id).cloned() else { return };
+    let Some(mut rule) = cx.global::<Organizer>().file.rule(id).cloned() else {
+        return;
+    };
     rule.enabled = true;
     let (root, sub, title) = (rule.folder.clone(), rule.subfolders, rule.name.clone());
-    open_preview(title, vec![rule], Source::Scan { root, subfolders: sub }, window, cx);
+    open_preview(
+        title,
+        vec![rule],
+        Source::Scan {
+            root,
+            subfolders: sub,
+        },
+        window,
+        cx,
+    );
 }
 
-fn open_preview(title: String, rules: Vec<Rule>, source: Source, window: &mut Window, cx: &mut App) {
+fn open_preview(
+    title: String,
+    rules: Vec<Rule>,
+    source: Source,
+    window: &mut Window,
+    cx: &mut App,
+) {
     let restore = window.focused(cx);
     let view = cx.new(|cx| preview::PreviewView::new(title, rules, source, window, cx));
     open_layer(Layer::Preview(view), restore, window, cx);
@@ -417,7 +557,11 @@ pub fn not_a_folder(window: &mut Window, cx: &mut App) {
         t!("Bu konum bir klasör değil"),
         Some(t!("Dosyalarını kurallara göre düzenlemek için bir klasör açın.").to_string()),
         None,
-        vec![crate::prompt::Button::new(t!("Tamam"), crate::prompt::Kind::Primary, |_, _, _| Ok(()))],
+        vec![crate::prompt::Button::new(
+            t!("Tamam"),
+            crate::prompt::Kind::Primary,
+            |_, _, _| Ok(()),
+        )],
         window,
         cx,
     );
@@ -441,7 +585,12 @@ pub struct RunSpec {
 /// Runs the steps as a Status Center job. When it ends, the job's row says what happened
 /// ("12 dosya düzenlendi") and carries "Geri al"; the whole run is one entry of the undo journal.
 pub fn start_run(spec: RunSpec, cx: &mut App) {
-    let RunSpec { steps, automatic, label, on_finished } = spec;
+    let RunSpec {
+        steps,
+        automatic,
+        label,
+        on_finished,
+    } = spec;
     if steps.is_empty() {
         return;
     }
@@ -455,14 +604,26 @@ pub fn start_run(spec: RunSpec, cx: &mut App) {
         title,
         move |t| {
             let recycler = rf_win::organize::ShellRecycler { tracker: t.clone() };
-            let opts = if automatic { rf_win::organize::RunOptions::automatic(now_ms()) } else { rf_win::organize::RunOptions::manual(now_ms()) };
-            let progress = |done: usize, total: usize, name: &str| (t.on_progress)(total as u32, done as u32, (!name.is_empty()).then(|| name.to_string()));
+            let opts = if automatic {
+                rf_win::organize::RunOptions::automatic(now_ms())
+            } else {
+                rf_win::organize::RunOptions::manual(now_ms())
+            };
+            let progress = |done: usize, total: usize, name: &str| {
+                (t.on_progress)(
+                    total as u32,
+                    done as u32,
+                    (!name.is_empty()).then(|| name.to_string()),
+                )
+            };
             let rep = rf_win::organize::run(&steps, &opts, &recycler, &progress, &t.cancel);
             // Only a run the user started goes on the Ctrl+Z stack. One that ran by itself in the
             // background would be undone by the next Ctrl+Z instead of what the user just did, and would
             // wipe the Ctrl+Y history; it has its "Geri al" on its Status Center row.
             if rep.record.count() > 0 && !automatic {
-                crate::undo::push(crate::undo::UndoOp::Organized { rec: rep.record.clone() });
+                crate::undo::push(crate::undo::UndoOp::Organized {
+                    rec: rep.record.clone(),
+                });
             }
             let cancelled = rep.cancelled;
             let failed = rep.failed.clone();
@@ -471,13 +632,27 @@ pub fn start_run(spec: RunSpec, cx: &mut App) {
                 for f in &failed {
                     log::warn!("organizer: {}: {}", f.path.display(), f.message);
                 }
-                let count = plural(failed.len(), t!("1 dosya düzenlenemedi"), t!("{n} dosya düzenlenemedi"));
-                anyhow::bail!("{count} · {}: {}", first.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(), first.message);
+                let count = plural(
+                    failed.len(),
+                    t!("1 dosya düzenlenemedi"),
+                    t!("{n} dosya düzenlenemedi"),
+                );
+                anyhow::bail!(
+                    "{count} · {}: {}",
+                    first
+                        .path
+                        .file_name()
+                        .map(|n| n.to_string_lossy().into_owned())
+                        .unwrap_or_default(),
+                    first.message
+                );
             }
             Ok(!cancelled)
         },
         Some(Box::new(move |_ok, cx| {
-            let Some(rep) = result.lock().unwrap().take() else { return };
+            let Some(rep) = result.lock().unwrap().take() else {
+                return;
+            };
             finish(id_for_done.get(), &rep, automatic, cx);
             if let Some(f) = on_finished {
                 f(&rep, cx);
@@ -490,14 +665,26 @@ pub fn start_run(spec: RunSpec, cx: &mut App) {
 /// "12 dosya düzenlendi · 3 dosya atlandı · 40 dosya sonraki çalıştırmada"
 fn result_title(rep: &rf_win::organize::Report) -> String {
     let n = rep.record.count();
-    let mut parts = vec![plural(n, t!("1 dosya düzenlendi"), t!("{n} dosya düzenlendi"))];
+    let mut parts = vec![plural(
+        n,
+        t!("1 dosya düzenlendi"),
+        t!("{n} dosya düzenlendi"),
+    )];
     let skipped = rep.skipped.iter().filter(|s| !s.why.retry_later()).count();
     if skipped > 0 {
-        parts.push(plural(skipped, t!("1 dosya atlandı"), t!("{n} dosya atlandı")));
+        parts.push(plural(
+            skipped,
+            t!("1 dosya atlandı"),
+            t!("{n} dosya atlandı"),
+        ));
     }
     let waiting = rep.deferred_by_cap + rep.retry_later().len();
     if waiting > 0 {
-        parts.push(plural(waiting, t!("1 dosya sonraki çalıştırmada"), t!("{n} dosya sonraki çalıştırmada")));
+        parts.push(plural(
+            waiting,
+            t!("1 dosya sonraki çalıştırmada"),
+            t!("{n} dosya sonraki çalıştırmada"),
+        ));
     }
     parts.join(" · ")
 }
@@ -505,7 +692,11 @@ fn result_title(rep: &rf_win::organize::Report) -> String {
 /// "1 file ..." or "{n} files ...": the app's counted texts come as a pair of keys, one for a single
 /// item and one with `{n}` (English has a plural form, Turkish does not).
 pub fn plural(n: usize, one: impl AsRef<str>, many: impl AsRef<str>) -> String {
-    if n == 1 { one.as_ref().to_string() } else { many.as_ref().replace("{n}", &n.to_string()) }
+    if n == 1 {
+        one.as_ref().to_string()
+    } else {
+        many.as_ref().replace("{n}", &n.to_string())
+    }
 }
 
 fn finish(id: u64, rep: &rf_win::organize::Report, automatic: bool, cx: &mut App) {
@@ -517,19 +708,34 @@ fn finish(id: u64, rep: &rf_win::organize::Report, automatic: bool, cx: &mut App
     let title = result_title(rep);
     // (the row keeps the run's record itself: the button works whatever has happened to the Ctrl+Z stack)
     let rec = rep.record.clone();
-    let action: Option<crate::status_center::ResultAction> = (rec.count() > 0).then(|| -> crate::status_center::ResultAction {
-        let title = title.clone();
-        let run: Rc<dyn Fn(&mut App)> = Rc::new({
-            let rec = rec.clone();
-            move |cx: &mut App| undo_from_row(rec.clone(), id, title.clone(), cx)
+    let action: Option<crate::status_center::ResultAction> =
+        (rec.count() > 0).then(|| -> crate::status_center::ResultAction {
+            let title = title.clone();
+            let run: Rc<dyn Fn(&mut App)> = Rc::new({
+                let rec = rec.clone();
+                move |cx: &mut App| undo_from_row(rec.clone(), id, title.clone(), cx)
+            });
+            (t!("Geri al").to_string(), run)
         });
-        (t!("Geri al").to_string(), run)
-    });
     crate::status_center::set_result(cx, id, Some(title), action);
     // Failures and skipped files of a run the user started are listed (a run by itself leaves them in
     // the row and the log: nobody is looking).
     if !automatic && (!rep.failed.is_empty() || !rep.skipped.is_empty()) {
-        let list: Vec<String> = rep.failed.iter().take(12).map(|f| format!("{}: {}", f.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(), crate::i18n::td(&f.message))).collect();
+        let list: Vec<String> = rep
+            .failed
+            .iter()
+            .take(12)
+            .map(|f| {
+                format!(
+                    "{}: {}",
+                    f.path
+                        .file_name()
+                        .map(|n| n.to_string_lossy().into_owned())
+                        .unwrap_or_default(),
+                    crate::i18n::td(&f.message)
+                )
+            })
+            .collect();
         let more = rep.failed.len().saturating_sub(12);
         let mut text = list.join("\n");
         if more > 0 {
@@ -541,10 +747,25 @@ fn finish(id: u64, rep: &rf_win::organize::Report, automatic: bool, cx: &mut App
             }
             text.push_str(&line);
         }
-        let title = if rep.failed.is_empty() { t!("Bazı dosyalar atlandı") } else { t!("Bazı dosyalar düzenlenemedi") };
+        let title = if rep.failed.is_empty() {
+            t!("Bazı dosyalar atlandı")
+        } else {
+            t!("Bazı dosyalar düzenlenemedi")
+        };
         if let Some(w) = cx.active_window() {
             let _ = w.update(cx, |_, window, cx| {
-                crate::prompt::show(title, Some(text), None, vec![crate::prompt::Button::new(t!("Tamam"), crate::prompt::Kind::Primary, |_, _, _| Ok(()))], window, cx);
+                crate::prompt::show(
+                    title,
+                    Some(text),
+                    None,
+                    vec![crate::prompt::Button::new(
+                        t!("Tamam"),
+                        crate::prompt::Kind::Primary,
+                        |_, _, _| Ok(()),
+                    )],
+                    window,
+                    cx,
+                );
             });
         }
     }
@@ -554,7 +775,11 @@ fn finish(id: u64, rep: &rf_win::organize::Report, automatic: bool, cx: &mut App
 pub fn skipped_lines(skipped: &[rf_win::organize::Skip]) -> Vec<String> {
     let mut groups: Vec<(rf_win::organize::Why, Vec<String>)> = Vec::new();
     for s in skipped {
-        let name = s.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let name = s
+            .path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
         match groups.iter_mut().find(|(w, _)| *w == s.why) {
             Some((_, names)) => names.push(name),
             None => groups.push((s.why, vec![name])),
@@ -599,17 +824,31 @@ fn mark_undone(token: u64) -> bool {
 /// the undo has really finished, and say so if it did not.
 fn undo_from_row(rec: Record, id: u64, title: String, cx: &mut App) {
     if was_undone(rec.token) {
-        crate::status_center::set_result(cx, id, Some(format!("{title} ({})", t!("zaten geri alınmıştı"))), None);
+        crate::status_center::set_result(
+            cx,
+            id,
+            Some(format!("{title} ({})", t!("zaten geri alınmıştı"))),
+            None,
+        );
         return;
     }
     // (the button goes away at once: a second click cannot start a second undo)
-    crate::status_center::set_result(cx, id, Some(format!("{title} ({})", t!("geri alınıyor…"))), None);
+    crate::status_center::set_result(
+        cx,
+        id,
+        Some(format!("{title} ({})", t!("geri alınıyor…"))),
+        None,
+    );
     // a run the user started is on the Ctrl+Z stack too: it comes off there, so Ctrl+Z does not undo it again
     let _ = crate::undo::forget_organized(rec.token);
     undo_run(
         rec,
         Some(Box::new(move |ok, cx| {
-            let word = if ok { t!("geri alındı") } else { t!("geri alınamadı: ayrıntı Durum Merkezi'nde") };
+            let word = if ok {
+                t!("geri alındı")
+            } else {
+                t!("geri alınamadı: ayrıntı Durum Merkezi'nde")
+            };
             crate::status_center::set_result(cx, id, Some(format!("{title} ({word})")), None);
         })),
         cx,
@@ -623,43 +862,77 @@ pub fn undo_run(rec: Record, on_done: Option<crate::status_center::OnDone>, cx: 
     if !mark_undone(rec.token) {
         return;
     }
-    crate::status_center::start_with(cx, t!("Geri alınıyor: dosya düzenleme").to_string(), move |_| {
-        let u = rf_win::organize::undo_moves(&rec);
-        let mut problems = u.failed.len();
-        for f in &u.failed {
-            log::warn!("organizer undo: {}: {}", f.path.display(), f.message);
-        }
-        if !rec.recycled.is_empty() {
-            let wanted: Vec<String> = rec.recycled.iter().map(|(_, bin)| bin.to_string_lossy().into_owned()).collect();
-            // (the items are found from the paths themselves; listing the whole bin asked the file system for every item, issue 2113)
-            let items = rf_win::recycle::items_by_keys(&wanted)?;
-            if items.is_empty() {
-                problems += rec.recycled.len();
-            } else {
-                problems += rec.recycled.len().saturating_sub(items.len());
-                rf_win::recycle::restore(&items)?;
+    crate::status_center::start_with(
+        cx,
+        t!("Geri alınıyor: dosya düzenleme").to_string(),
+        move |_| {
+            let u = rf_win::organize::undo_moves(&rec);
+            let mut problems = u.failed.len();
+            for f in &u.failed {
+                log::warn!("organizer undo: {}: {}", f.path.display(), f.message);
             }
-        }
-        anyhow::ensure!(problems == 0, "{}", plural(problems, t!("1 dosya geri alınamadı"), t!("{n} dosya geri alınamadı")));
-        Ok(true)
-    }, on_done);
+            if !rec.recycled.is_empty() {
+                let wanted: Vec<String> = rec
+                    .recycled
+                    .iter()
+                    .map(|(_, bin)| bin.to_string_lossy().into_owned())
+                    .collect();
+                // (the items are found from the paths themselves; listing the whole bin asked the file system for every item, issue 2113)
+                let items = rf_win::recycle::items_by_keys(&wanted)?;
+                if items.is_empty() {
+                    problems += rec.recycled.len();
+                } else {
+                    problems += rec.recycled.len().saturating_sub(items.len());
+                    rf_win::recycle::restore(&items)?;
+                }
+            }
+            anyhow::ensure!(
+                problems == 0,
+                "{}",
+                plural(
+                    problems,
+                    t!("1 dosya geri alınamadı"),
+                    t!("{n} dosya geri alınamadı")
+                )
+            );
+            Ok(true)
+        },
+        on_done,
+    );
 }
 
 /// Redo of a run (after an undo): the same moves, the same files to the Recycle Bin.
 pub fn redo_run(rec: Record, cx: &mut App) {
     UNDONE.lock().unwrap().retain(|t| *t != rec.token);
-    crate::status_center::start(cx, t!("Yineleniyor: dosya düzenleme").to_string(), move |tracker| {
-        let r = rf_win::organize::redo_moves(&rec);
-        let mut problems = r.failed.len();
-        let present: Vec<PathBuf> = rec.recycled.iter().map(|(orig, _)| orig.clone()).filter(|p| rf_win::organize::exists(p)).collect();
-        problems += rec.recycled.len() - present.len();
-        if !present.is_empty() {
-            // (`false`: to the Recycle Bin)
-            rf_win::fileops::delete_tracked(&present, false, tracker)?;
-        }
-        anyhow::ensure!(problems == 0, "{}", plural(problems, t!("1 dosya taşınamadı"), t!("{n} dosya taşınamadı")));
-        Ok(true)
-    });
+    crate::status_center::start(
+        cx,
+        t!("Yineleniyor: dosya düzenleme").to_string(),
+        move |tracker| {
+            let r = rf_win::organize::redo_moves(&rec);
+            let mut problems = r.failed.len();
+            let present: Vec<PathBuf> = rec
+                .recycled
+                .iter()
+                .map(|(orig, _)| orig.clone())
+                .filter(|p| rf_win::organize::exists(p))
+                .collect();
+            problems += rec.recycled.len() - present.len();
+            if !present.is_empty() {
+                // (`false`: to the Recycle Bin)
+                rf_win::fileops::delete_tracked(&present, false, tracker)?;
+            }
+            anyhow::ensure!(
+                problems == 0,
+                "{}",
+                plural(
+                    problems,
+                    t!("1 dosya taşınamadı"),
+                    t!("{n} dosya taşınamadı")
+                )
+            );
+            Ok(true)
+        },
+    );
 }
 
 #[cfg(test)]

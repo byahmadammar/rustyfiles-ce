@@ -47,8 +47,17 @@ pub struct Choice {
 }
 
 impl Choice {
-    pub fn new(label: impl Into<SharedString>, selected: bool, run: impl Fn(&mut Window, &mut App) + 'static) -> Self {
-        Self { label: label.into(), selected, disabled: false, run: Rc::new(run) }
+    pub fn new(
+        label: impl Into<SharedString>,
+        selected: bool,
+        run: impl Fn(&mut Window, &mut App) + 'static,
+    ) -> Self {
+        Self {
+            label: label.into(),
+            selected,
+            disabled: false,
+            run: Rc::new(run),
+        }
     }
 
     /// Marks this choice as unavailable (dimmed, unclickable, skipped by keyboard navigation).
@@ -69,19 +78,36 @@ struct Host {
 impl Global for Host {}
 
 /// The field. `choices` is asked when it is clicked.
-pub fn select_box(id: impl Into<SharedString>, p: &Palette, label: impl Into<SharedString>, choices: impl Fn(&App) -> Vec<Choice> + 'static) -> AnyElement {
+pub fn select_box(
+    id: impl Into<SharedString>,
+    p: &Palette,
+    label: impl Into<SharedString>,
+    choices: impl Fn(&App) -> Vec<Choice> + 'static,
+) -> AnyElement {
     select_box_h(id, p, label, 32., choices)
 }
 
 /// [`select_box`] at a given height (to line up with other controls in a row).
-pub fn select_box_h(id: impl Into<SharedString>, p: &Palette, label: impl Into<SharedString>, height: f32, choices: impl Fn(&App) -> Vec<Choice> + 'static) -> AnyElement {
+pub fn select_box_h(
+    id: impl Into<SharedString>,
+    p: &Palette,
+    label: impl Into<SharedString>,
+    height: f32,
+    choices: impl Fn(&App) -> Vec<Choice> + 'static,
+) -> AnyElement {
     field(id, p, label, height, false, choices)
 }
 
 /// [`select_box_h`] as wide as the box it is put in, for a column of a row that has a width of its own. The field's usual smallest
 /// width ([`MIN_W`]) is wider than a narrow column: there the field stood out of its column and over what was beside it (issue 12, a
 /// user's picture of the rule editor: "Extension" lay over "is one of").
-pub fn select_box_fill(id: impl Into<SharedString>, p: &Palette, label: impl Into<SharedString>, height: f32, choices: impl Fn(&App) -> Vec<Choice> + 'static) -> AnyElement {
+pub fn select_box_fill(
+    id: impl Into<SharedString>,
+    p: &Palette,
+    label: impl Into<SharedString>,
+    height: f32,
+    choices: impl Fn(&App) -> Vec<Choice> + 'static,
+) -> AnyElement {
     field(id, p, label, height, true, choices)
 }
 
@@ -89,28 +115,75 @@ pub fn select_box_fill(id: impl Into<SharedString>, p: &Palette, label: impl Int
 pub const MIN_W: f32 = 180.0;
 const MAX_W: f32 = 320.0;
 
-fn field(id: impl Into<SharedString>, p: &Palette, label: impl Into<SharedString>, height: f32, fill: bool, choices: impl Fn(&App) -> Vec<Choice> + 'static) -> AnyElement {
+fn field(
+    id: impl Into<SharedString>,
+    p: &Palette,
+    label: impl Into<SharedString>,
+    height: f32,
+    fill: bool,
+    choices: impl Fn(&App) -> Vec<Choice> + 'static,
+) -> AnyElement {
     let key: SharedString = id.into();
     let bounds = Rc::new(Cell::new(Bounds::<Pixels>::default()));
     let seen = bounds.clone();
-    let base = h_flex().id(ElementId::Name(key.clone())).relative().h(px(height)).gap_2().items_center().text_sm().cursor_pointer()
+    let base = h_flex()
+        .id(ElementId::Name(key.clone()))
+        .relative()
+        .h(px(height))
+        .gap_2()
+        .items_center()
+        .text_sm()
+        .cursor_pointer()
         // Tab reaches the field, Enter / Space opens it
         .tab_index(0);
-    let base = if fill { base.w_full().min_w_0() } else { base.min_w(px(MIN_W)).max_w(px(MAX_W)) };
+    let base = if fill {
+        base.w_full().min_w_0()
+    } else {
+        base.min_w(px(MIN_W)).max_w(px(MAX_W))
+    };
     // over glass: a capsule with a chevron-down, a wash of white or black and no border; otherwise the bordered field
     let (field, chevron) = if p.liquid {
         let dark = p.dark;
         (
-            base.px(px(14.)).rounded(px(height / 2.)).bg(liquid::dropdown_fill(dark, false)).hover(move |s| s.bg(liquid::dropdown_fill(dark, true))),
+            base.px(px(14.))
+                .rounded(px(height / 2.))
+                .bg(liquid::dropdown_fill(dark, false))
+                .hover(move |s| s.bg(liquid::dropdown_fill(dark, true))),
             L::ChevronDown,
         )
     } else {
-        (base.px_3().rounded(theme::RADIUS_SM).bg(p.hover).border_1().border_color(p.border).hover(|s| s.border_color(p.text_tertiary)), L::ChevronsUpDown)
+        (
+            base.px_3()
+                .rounded(theme::RADIUS_SM)
+                .bg(p.hover)
+                .border_1()
+                .border_color(p.border)
+                .hover(|s| s.border_color(p.text_tertiary)),
+            L::ChevronsUpDown,
+        )
     };
     field
-        .child(div().flex_1().min_w_0().overflow_hidden().text_ellipsis().whitespace_nowrap().child(label.into()))
-        .child(Icon::new(chevron).size(px(14.)).text_color(p.text_secondary))
-        .child(canvas(move |b, _, _| seen.set(b), |_, _, _, _| {}).absolute().top_0().left_0().size_full())
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .overflow_hidden()
+                .text_ellipsis()
+                .whitespace_nowrap()
+                .child(label.into()),
+        )
+        .child(
+            Icon::new(chevron)
+                .size(px(14.))
+                .text_color(p.text_secondary),
+        )
+        .child(
+            canvas(move |b, _, _| seen.set(b), |_, _, _, _| {})
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full(),
+        )
         .on_click(move |_, window, cx| {
             let key = key.clone();
             let just_closed = cx
@@ -165,11 +238,17 @@ fn filter(labels: &[SharedString], query: &str) -> Vec<usize> {
 }
 
 fn first_enabled_index(shown: &[usize], choices: &[Choice]) -> usize {
-    shown.iter().position(|&ix| !choices[ix].disabled).unwrap_or(0)
+    shown
+        .iter()
+        .position(|&ix| !choices[ix].disabled)
+        .unwrap_or(0)
 }
 
 fn initial_hl(shown: &[usize], choices: &[Choice]) -> usize {
-    shown.iter().position(|&ix| choices[ix].selected && !choices[ix].disabled).unwrap_or_else(|| first_enabled_index(shown, choices))
+    shown
+        .iter()
+        .position(|&ix| choices[ix].selected && !choices[ix].disabled)
+        .unwrap_or_else(|| first_enabled_index(shown, choices))
 }
 
 fn next_enabled(shown: &[usize], choices: &[Choice], from: usize, dir: isize) -> Option<usize> {
@@ -188,20 +267,36 @@ fn next_enabled(shown: &[usize], choices: &[Choice], from: usize, dir: isize) ->
     None
 }
 
-fn nearest_enabled(shown: &[usize], choices: &[Choice], target: usize, forward: bool) -> Option<usize> {
+fn nearest_enabled(
+    shown: &[usize],
+    choices: &[Choice],
+    target: usize,
+    forward: bool,
+) -> Option<usize> {
     let n = shown.len();
     if n == 0 {
         return None;
     }
     let target = target.min(n - 1);
     if forward {
-        (target..n).chain((0..target).rev()).find(|&pos| !choices[shown[pos]].disabled)
+        (target..n)
+            .chain((0..target).rev())
+            .find(|&pos| !choices[shown[pos]].disabled)
     } else {
-        (0..=target).rev().chain((target + 1)..n).find(|&pos| !choices[shown[pos]].disabled)
+        (0..=target)
+            .rev()
+            .chain((target + 1)..n)
+            .find(|&pos| !choices[shown[pos]].disabled)
     }
 }
 
-fn open(key: SharedString, field: Bounds<Pixels>, choices: Vec<Choice>, window: &mut Window, cx: &mut App) {
+fn open(
+    key: SharedString,
+    field: Bounds<Pixels>,
+    choices: Vec<Choice>,
+    window: &mut Window,
+    cx: &mut App,
+) {
     if choices.is_empty() {
         return;
     }
@@ -209,36 +304,59 @@ fn open(key: SharedString, field: Bounds<Pixels>, choices: Vec<Choice>, window: 
     let search = choices.len() > SEARCH_FROM;
     let material = cx.global::<crate::settings::Settings>().menu_material;
     let auto_liquid = crate::glass::liquid(crate::look::window::hwnd_of(window));
-    let (liquid, background) = material.resolve(auto_liquid, false, crate::settings::materials_available(), crate::settings::glass_available());
+    let (liquid, background) = material.resolve(
+        auto_liquid,
+        false,
+        crate::settings::materials_available(),
+        crate::settings::glass_available(),
+    );
     let m = liquid::metrics(liquid);
     // wide enough for the longest label (estimated: the popup is sized before it is drawn); the leading tick column adds its width
-    let longest = choices.iter().map(|c| c.label.chars().count()).max().unwrap_or(0) as f32;
+    let longest = choices
+        .iter()
+        .map(|c| c.label.chars().count())
+        .max()
+        .unwrap_or(0) as f32;
     let column = liquid::has_tick_column(liquid, choices.iter().any(|c| c.selected));
     let fw = f32::from(field.size.width);
     // (the text, and so the letters' width, follows Settings › Appearance › "Text size")
     let scale = crate::settings::text_scale();
-    let w = ((longest * 7.4 + 64.) * scale + if column { liquid::TICK_COL } else { 0. }).clamp(fw.max(180.), fw.max(440. * scale));
+    let w = ((longest * 7.4 + 64.) * scale + if column { liquid::TICK_COL } else { 0. })
+        .clamp(fw.max(180.), fw.max(440. * scale));
     let list_h = (choices.len() as f32 * m.row_h).min(LIST_MAX);
     let h = list_h + 2. * m.pad_y + if search { search_h() } else { 0. };
 
     let win = window.bounds();
     let area = window.display(cx).map(|d| d.bounds()).unwrap_or(win);
     let (ax, ay) = (f32::from(area.origin.x), f32::from(area.origin.y));
-    let (right, bottom) = (ax + f32::from(area.size.width), ay + f32::from(area.size.height));
+    let (right, bottom) = (
+        ax + f32::from(area.size.width),
+        ay + f32::from(area.size.height),
+    );
     let fx = f32::from(win.origin.x + field.origin.x);
     let ftop = f32::from(win.origin.y + field.origin.y);
     let fbottom = ftop + f32::from(field.size.height);
     let x = fx.clamp(ax + EDGE, (right - EDGE - w).max(ax + EDGE));
-    let y = if fbottom + 4. + h <= bottom - EDGE { fbottom + 4. } else { (ftop - 4. - h).max(ay + EDGE) };
+    let y = if fbottom + 4. + h <= bottom - EDGE {
+        fbottom + 4.
+    } else {
+        (ftop - 4. - h).max(ay + EDGE)
+    };
 
     let dark = match crate::settings::theme_override() {
         crate::settings::ThemePref::Light => false,
         crate::settings::ThemePref::Dark | crate::settings::ThemePref::Black => true,
-        crate::settings::ThemePref::System => matches!(cx.window_appearance(), WindowAppearance::Dark | WindowAppearance::VibrantDark),
+        crate::settings::ThemePref::System => matches!(
+            cx.window_appearance(),
+            WindowAppearance::Dark | WindowAppearance::VibrantDark
+        ),
     };
     let main = window.window_handle();
     let opts = WindowOptions {
-        window_bounds: Some(WindowBounds::Windowed(Bounds::new(point(px(x), px(y)), size(px(w), px(h))))),
+        window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+            point(px(x), px(y)),
+            size(px(w), px(h)),
+        ))),
         display_id: crate::theme::popup_display(window, cx),
         titlebar: None,
         focus: true,
@@ -260,12 +378,24 @@ fn open(key: SharedString, field: Bounds<Pixels>, choices: Vec<Choice>, window: 
                 crate::glass::keep_out_of_capture(h.hwnd.get());
             }
         }
-        cx.new(|cx| SelectView::new(key, choices, search, main, liquid.then_some(dark), opaque, w, cx))
+        cx.new(|cx| {
+            SelectView::new(
+                key,
+                choices,
+                search,
+                main,
+                liquid.then_some(dark),
+                opaque,
+                w,
+                cx,
+            )
+        })
     });
     match opened {
         Ok(h) => {
             // the app window keeps its active look while the popup has the keyboard
-            gpui_platform_windows::KEEP_ACTIVE_LOOK.store(true, std::sync::atomic::Ordering::Relaxed);
+            gpui_platform_windows::KEEP_ACTIVE_LOOK
+                .store(true, std::sync::atomic::Ordering::Relaxed);
             cx.default_global::<Host>().open = Some(h.into());
         }
         Err(e) => log::warn!("select popup: {e:#}"),
@@ -274,7 +404,9 @@ fn open(key: SharedString, field: Bounds<Pixels>, choices: Vec<Choice>, window: 
 
 /// Closes the open popup (if any), after the current update.
 fn close_open(cx: &mut App) {
-    let Some(w) = cx.default_global::<Host>().open.take() else { return };
+    let Some(w) = cx.default_global::<Host>().open.take() else {
+        return;
+    };
     gpui_platform_windows::KEEP_ACTIVE_LOOK.store(false, std::sync::atomic::Ordering::Relaxed);
     cx.defer(move |cx| {
         let _ = w.update(cx, |_, window, _| window.remove_window());
@@ -306,7 +438,16 @@ struct SelectView {
 impl SelectView {
     /// `liquid`: `Some(dark)` for the liquid look over glass (and which tint), `None` otherwise.
     #[allow(clippy::too_many_arguments)]
-    fn new(key: SharedString, choices: Vec<Choice>, search: bool, main: AnyWindowHandle, liquid: Option<bool>, opaque: bool, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    fn new(
+        key: SharedString,
+        choices: Vec<Choice>,
+        search: bool,
+        main: AnyWindowHandle,
+        liquid: Option<bool>,
+        opaque: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let labels: Vec<SharedString> = choices.iter().map(|c| c.label.clone()).collect();
         let shown: Vec<usize> = (0..choices.len()).collect();
         let hl = initial_hl(&shown, &choices);
@@ -314,35 +455,44 @@ impl SelectView {
         // Settings › Appearance › "Text size": a window of its own does not get the main window's base size, which its texts are given in
         window.set_rem_size(px(crate::settings::text_rem()));
         // (not while a screenshot is being taken: see `fluent_menu::observe_lost`)
-        let mut subs = vec![crate::fluent_menu::observe_lost(window, cx, |this: &mut Self, window, cx| {
-            let wid = window.window_handle().window_id();
-            if crate::fluent_menu::is_open_for(wid, cx) {
-                let weak = cx.entity().downgrade();
-                crate::fluent_menu::on_dismiss_for(
-                    wid,
-                    move |cx| {
-                        let _ = weak.update(cx, |this, cx| this.dismiss(cx));
-                    },
-                    cx,
-                );
-                return;
-            }
-            this.dismiss(cx);
-        })];
+        let mut subs = vec![crate::fluent_menu::observe_lost(
+            window,
+            cx,
+            |this: &mut Self, window, cx| {
+                let wid = window.window_handle().window_id();
+                if crate::fluent_menu::is_open_for(wid, cx) {
+                    let weak = cx.entity().downgrade();
+                    crate::fluent_menu::on_dismiss_for(
+                        wid,
+                        move |cx| {
+                            let _ = weak.update(cx, |this, cx| this.dismiss(cx));
+                        },
+                        cx,
+                    );
+                    return;
+                }
+                this.dismiss(cx);
+            },
+        )];
         let search = search.then(|| {
             let input = cx.new(|cx| InputState::new(window, cx).placeholder(t!("Ara")));
-            subs.push(cx.subscribe_in(&input, window, |this: &mut Self, input, ev: &InputEvent, _, cx| {
-                if let InputEvent::Change = ev {
-                    let q = input.read(cx).value().to_string();
-                    this.shown = filter(&this.labels, &q);
-                    this.hl = first_enabled_index(&this.shown, &this.choices);
-                    this.scroll.scroll_to_item(this.item_ix(this.hl));
-                    // the list changed under the capsule: it appears at the first enabled row, it does not glide there
-                    let m = liquid::metrics(this.liquid);
-                    this.glide.jump(liquid::highlight_top(this.hl as f32 * m.row_h, &m));
-                    cx.notify();
-                }
-            }));
+            subs.push(cx.subscribe_in(
+                &input,
+                window,
+                |this: &mut Self, input, ev: &InputEvent, _, cx| {
+                    if let InputEvent::Change = ev {
+                        let q = input.read(cx).value().to_string();
+                        this.shown = filter(&this.labels, &q);
+                        this.hl = first_enabled_index(&this.shown, &this.choices);
+                        this.scroll.scroll_to_item(this.item_ix(this.hl));
+                        // the list changed under the capsule: it appears at the first enabled row, it does not glide there
+                        let m = liquid::metrics(this.liquid);
+                        this.glide
+                            .jump(liquid::highlight_top(this.hl as f32 * m.row_h, &m));
+                        cx.notify();
+                    }
+                },
+            ));
             input
         });
         match &search {
@@ -357,8 +507,11 @@ impl SelectView {
         let m = liquid::metrics(is_liquid);
         let glide = Glide::at(liquid::highlight_top(hl as f32 * m.row_h, &m));
         // the glass of the popup: attached to its window, which is marked as a liquid one so its controls look the part
-        let glass = liquid.map(|dark| PopupGlass::start(crate::look::window::hwnd_of(window), dark));
-        let watch = glass.is_some().then(|| glass_watch::watch(cx, |this: &mut Self| this.glass.as_mut()));
+        let glass =
+            liquid.map(|dark| PopupGlass::start(crate::look::window::hwnd_of(window), dark));
+        let watch = glass
+            .is_some()
+            .then(|| glass_watch::watch(cx, |this: &mut Self| this.glass.as_mut()));
         Self {
             key,
             shown,
@@ -380,7 +533,11 @@ impl SelectView {
     }
 
     fn has_capsule(&self) -> bool {
-        self.liquid && self.shown.get(self.hl).is_some_and(|&ix| !self.choices[ix].disabled)
+        self.liquid
+            && self
+                .shown
+                .get(self.hl)
+                .is_some_and(|&ix| !self.choices[ix].disabled)
     }
 
     /// The scroll handle's index of the list's child for the row at `pos` (the highlight capsule is the first child in the liquid look).
@@ -399,7 +556,9 @@ impl SelectView {
     }
 
     fn pick(&mut self, pos: usize, cx: &mut Context<Self>) {
-        let Some(&ix) = self.shown.get(pos) else { return };
+        let Some(&ix) = self.shown.get(pos) else {
+            return;
+        };
         if self.choices[ix].disabled {
             return;
         }
@@ -425,10 +584,18 @@ impl SelectView {
             // A row that is not wholly in view scrolls the list under the capsule at once; a capsule that glided from the old row
             // would start a row away from where its row now is. So it goes there without gliding (a row in view gets the glide).
             let (view, row) = (self.scroll.bounds(), self.scroll.bounds_for_item(ix));
-            let in_view = row.is_some_and(|r| liquid::row_in_view(f32::from(view.top()), f32::from(view.bottom()), f32::from(r.top()), f32::from(r.bottom())));
+            let in_view = row.is_some_and(|r| {
+                liquid::row_in_view(
+                    f32::from(view.top()),
+                    f32::from(view.bottom()),
+                    f32::from(r.top()),
+                    f32::from(r.bottom()),
+                )
+            });
             if !in_view {
                 let m = liquid::metrics(true);
-                self.glide.jump(liquid::highlight_top(self.hl as f32 * m.row_h, &m));
+                self.glide
+                    .jump(liquid::highlight_top(self.hl as f32 * m.row_h, &m));
             }
         }
         self.scroll.scroll_to_item(ix);
@@ -451,12 +618,22 @@ impl SelectView {
                 }
             }
             "pagedown" => {
-                if let Some(to) = nearest_enabled(&self.shown, &self.choices, self.hl.saturating_add(PAGE), true) {
+                if let Some(to) = nearest_enabled(
+                    &self.shown,
+                    &self.choices,
+                    self.hl.saturating_add(PAGE),
+                    true,
+                ) {
                     self.move_hl(to, cx);
                 }
             }
             "pageup" => {
-                if let Some(to) = nearest_enabled(&self.shown, &self.choices, self.hl.saturating_sub(PAGE), false) {
+                if let Some(to) = nearest_enabled(
+                    &self.shown,
+                    &self.choices,
+                    self.hl.saturating_sub(PAGE),
+                    false,
+                ) {
                     self.move_hl(to, cx);
                 }
             }
@@ -467,7 +644,9 @@ impl SelectView {
                 }
             }
             "end" if self.search.is_none() => {
-                if let Some(to) = nearest_enabled(&self.shown, &self.choices, n.saturating_sub(1), false) {
+                if let Some(to) =
+                    nearest_enabled(&self.shown, &self.choices, n.saturating_sub(1), false)
+                {
                     self.move_hl(to, cx);
                 }
             }
@@ -482,9 +661,24 @@ impl Render for SelectView {
         let p = Palette::for_window(window);
         let liquid = self.liquid;
         let m = liquid::metrics(liquid);
-        let mut list = v_flex().id("select-list").relative().flex_1().min_h_0().overflow_y_scroll().track_scroll(&self.scroll);
+        let mut list = v_flex()
+            .id("select-list")
+            .relative()
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll()
+            .track_scroll(&self.scroll);
         if self.shown.is_empty() {
-            list = list.child(div().h(px(m.row_h)).flex().items_center().justify_center().text_sm().text_color(p.text_secondary).child(t!("Eşleşen öğe yok")));
+            list = list.child(
+                div()
+                    .h(px(m.row_h))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .text_sm()
+                    .text_color(p.text_secondary)
+                    .child(t!("Eşleşen öğe yok")),
+            );
         }
         let column = liquid::has_tick_column(liquid, self.choices.iter().any(|c| c.selected));
         if self.has_capsule() {
@@ -525,30 +719,41 @@ impl Render for SelectView {
                 .whitespace_nowrap()
                 .when(disabled, |d| d.text_color(p.text_tertiary))
                 .child(c.label.clone());
-            list = list.child(if liquid {
-                // the tick at the leading edge, the others make room for it; no fill of its own: the capsule behind is the highlight
-                row.px_3()
-                    .children(liquid::tick_cell(liquid::tick_slot(column, c.selected), if disabled { p.text_tertiary } else { p.text }))
-                    .child(label)
-            } else {
-                row.px_3()
-                    .rounded(px(4.))
-                    .when(!disabled && pos == self.hl, |d| d.bg(p.hover))
-                    .when(!disabled, |d| d.active(|s| s.bg(p.pressed)))
-                    .child(label)
-                    .child(
-                        div()
-                            .w(px(icon_px()))
-                            .flex_shrink_0()
-                            .when(c.selected, |d| d.child(Icon::new(L::Check).size(px(icon_px())).text_color(if disabled { p.text_tertiary } else { p.accent }))),
-                    )
-            });
+            list =
+                list.child(if liquid {
+                    // the tick at the leading edge, the others make room for it; no fill of its own: the capsule behind is the highlight
+                    row.px_3()
+                        .children(liquid::tick_cell(
+                            liquid::tick_slot(column, c.selected),
+                            if disabled { p.text_tertiary } else { p.text },
+                        ))
+                        .child(label)
+                } else {
+                    row.px_3()
+                        .rounded(px(4.))
+                        .when(!disabled && pos == self.hl, |d| d.bg(p.hover))
+                        .when(!disabled, |d| d.active(|s| s.bg(p.pressed)))
+                        .child(label)
+                        .child(
+                            div()
+                                .w(px(icon_px()))
+                                .flex_shrink_0()
+                                .when(c.selected, |d| {
+                                    d.child(Icon::new(L::Check).size(px(icon_px())).text_color(
+                                        if disabled { p.text_tertiary } else { p.accent },
+                                    ))
+                                }),
+                        )
+                });
         }
         // the panel: over glass a wash (or the plain fill until the glass runs); over the Acrylic the menus' dense fill (`popup_fill`)
         let fill = if self.opaque {
             Some(p.card_bg)
         } else {
-            self.glass.as_ref().map(|g| glass_watch::panel_fill(p.dark, g.fallback())).or_else(|| theme::popup_fill(&p))
+            self.glass
+                .as_ref()
+                .map(|g| glass_watch::panel_fill(p.dark, g.fallback()))
+                .or_else(|| theme::popup_fill(&p))
         };
         v_flex()
             .size_full()
@@ -556,7 +761,11 @@ impl Render for SelectView {
             .py(px(m.pad_y))
             .when_some(fill, |d, f| d.bg(f))
             // (a window of its own, opened without the main window's root: the font chosen in Settings is set here, issue 913)
-            .font_family(gpui_kit::component::theme::Theme::global(cx).font_family.clone())
+            .font_family(
+                gpui_kit::component::theme::Theme::global(cx)
+                    .font_family
+                    .clone(),
+            )
             .text_color(p.text)
             .track_focus(&self.focus)
             .capture_key_down(cx.listener(|this, ev: &KeyDownEvent, _, cx| this.on_key(ev, cx)))
@@ -565,7 +774,13 @@ impl Render for SelectView {
                     .flex_shrink_0()
                     .h(px(search_h() - m.pad_y))
                     .mb(px(m.pad_y))
-                    .child(crate::text_menu::input(input).prefix(Icon::new(L::Search).size(px((14. * crate::settings::text_scale()).round())).text_color(p.text_secondary)))
+                    .child(
+                        crate::text_menu::input(input).prefix(
+                            Icon::new(L::Search)
+                                .size(px((14. * crate::settings::text_scale()).round()))
+                                .text_color(p.text_secondary),
+                        ),
+                    )
             }))
             .child(list)
     }
@@ -573,7 +788,9 @@ impl Render for SelectView {
 
 #[cfg(test)]
 mod tests {
-    use super::{Choice, filter, first_enabled_index, fold, initial_hl, nearest_enabled, next_enabled};
+    use super::{
+        Choice, filter, first_enabled_index, fold, initial_hl, nearest_enabled, next_enabled,
+    };
     use gpui_kit::SharedString;
 
     #[test]
@@ -581,7 +798,10 @@ mod tests {
         assert_eq!(fold("İngilizce"), "ingilizce");
         assert_eq!(fold("Türkçe"), "turkce");
         assert_eq!(fold("Français"), "francais");
-        let labels: Vec<SharedString> = ["English", "Türkçe", "Deutsch", "Português (Brasil)"].into_iter().map(Into::into).collect();
+        let labels: Vec<SharedString> = ["English", "Türkçe", "Deutsch", "Português (Brasil)"]
+            .into_iter()
+            .map(Into::into)
+            .collect();
         assert_eq!(filter(&labels, "tur"), vec![1]);
         assert_eq!(filter(&labels, "SC"), vec![2]); // contains
         assert_eq!(filter(&labels, "p"), vec![3]);
@@ -591,7 +811,9 @@ mod tests {
 
     #[test]
     fn disabled_choices_are_skipped_by_initial_highlight_and_navigation() {
-        let choice = |label: &'static str, selected: bool, disabled: bool| Choice::new(label, selected, |_, _| {}).disabled(disabled);
+        let choice = |label: &'static str, selected: bool, disabled: bool| {
+            Choice::new(label, selected, |_, _| {}).disabled(disabled)
+        };
         assert!(!Choice::new("Enabled", false, |_, _| {}).disabled);
 
         let choices = vec![

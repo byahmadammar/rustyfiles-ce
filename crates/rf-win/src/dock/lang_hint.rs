@@ -96,14 +96,24 @@ impl SwitchWatch {
         if layouts != self.layouts {
             // the first reading, or a layout added or removed: only learnt
             self.layouts = layouts;
-            self.last = reading.map(|r| Held { window: r.window, layout: r.layout, since: now_ms, before: None });
+            self.last = reading.map(|r| Held {
+                window: r.window,
+                layout: r.layout,
+                since: now_ms,
+                before: None,
+            });
             return None;
         }
         let r = reading?;
         let Some(last) = self.last.as_mut().filter(|l| l.window == r.window) else {
             // another window has the keyboard: its language may differ, and that is not a switch
             let before = self.last.map(|l| l.layout).filter(|l| *l != r.layout);
-            self.last = Some(Held { window: r.window, layout: r.layout, since: now_ms, before });
+            self.last = Some(Held {
+                window: r.window,
+                layout: r.layout,
+                since: now_ms,
+                before,
+            });
             return None;
         };
         if last.layout == r.layout {
@@ -163,11 +173,29 @@ pub fn place(anchor: Anchor, size: (f32, f32), scale: f32, work: Rect) -> Rect {
     let (left, top) = match anchor {
         Anchor::Caret(c) => {
             let below = c.bottom + gap;
-            (c.left - px(PAD_X / 2.0, scale), if below + h <= work.bottom { below } else { c.top - gap - h })
+            (
+                c.left - px(PAD_X / 2.0, scale),
+                if below + h <= work.bottom {
+                    below
+                } else {
+                    c.top - gap - h
+                },
+            )
         }
         Anchor::Pointer(x, y) => {
             let (right, under) = (x + px(POINTER_DX, scale), y + px(POINTER_DY, scale));
-            (if right + w <= work.right { right } else { x - gap - w }, if under + h <= work.bottom { under } else { y - gap - h })
+            (
+                if right + w <= work.right {
+                    right
+                } else {
+                    x - gap - w
+                },
+                if under + h <= work.bottom {
+                    under
+                } else {
+                    y - gap - h
+                },
+            )
         }
     };
     let left = left.clamp(work.left, (work.right - w).max(work.left));
@@ -178,7 +206,10 @@ pub fn place(anchor: Anchor, size: (f32, f32), scale: f32, work: Rect) -> Rect {
 /// Whether a caret read from a program can be believed: it has a height (a program may keep an empty caret it does not use) and it lies
 /// in its window (one left behind where a window used to be is not where the user types).
 pub fn caret_believable(caret: Rect, window: Rect) -> bool {
-    caret.height() > 0 && caret.right >= caret.left && window.width() > 0 && window.contains(caret.left, caret.top + caret.height() / 2)
+    caret.height() > 0
+        && caret.right >= caret.left
+        && window.width() > 0
+        && window.contains(caret.left, caret.top + caret.height() / 2)
 }
 
 /// Whether an extended window style is a passing window's: always on top and a tool window (see the module docs; the caller leaves its
@@ -209,7 +240,9 @@ fn window_rect(hwnd: HWND) -> Option<Rect> {
 
 /// One look at the keyboard ([`Reading`]). `None` when no window is in front for the moment.
 pub fn read() -> Option<Reading> {
-    use windows::Win32::UI::WindowsAndMessaging::{GWL_EXSTYLE, GetForegroundWindow, GetWindowLongPtrW, GetWindowThreadProcessId};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GWL_EXSTYLE, GetForegroundWindow, GetWindowLongPtrW, GetWindowThreadProcessId,
+    };
     let (window, layout) = crate::inputlang::of_foreground()?;
     let passing = unsafe {
         let fg = GetForegroundWindow();
@@ -218,7 +251,11 @@ pub fn read() -> Option<Reading> {
         // (this process's own panels are always-on-top tool windows too, and the user types in them)
         pid != std::process::id() && passing_style(GetWindowLongPtrW(fg, GWL_EXSTYLE) as u32)
     };
-    Some(Reading { window, layout, passing })
+    Some(Reading {
+        window,
+        layout,
+        passing,
+    })
 }
 
 /// Where the caret of `window` (the window with the keyboard, from [`read`]) is on the screen, device px: the Win32 caret of its
@@ -226,15 +263,24 @@ pub fn read() -> Option<Reading> {
 /// [`ASK_WAIT`]. Waits at most that long: for a worker thread.
 pub fn caret(window: isize) -> Option<Rect> {
     let _aware = super::system::aware_thread();
-    win32_caret(window).or_else(|| asks_magnifier_caret(window).then(|| ask_magnifier_caret(window)).flatten())
+    win32_caret(window).or_else(|| {
+        asks_magnifier_caret(window)
+            .then(|| ask_magnifier_caret(window))
+            .flatten()
+    })
 }
 
 /// The thread's Win32 caret. Read in the window's own DPI context, so that the caret, its window's client origin and the conversion to
 /// device px all speak of the same coordinates whatever the program's DPI awareness is.
 fn win32_caret(window: isize) -> Option<Rect> {
     use windows::Win32::Graphics::Gdi::ClientToScreen;
-    use windows::Win32::UI::HiDpi::{GetWindowDpiAwarenessContext, LogicalToPhysicalPointForPerMonitorDPI, SetThreadDpiAwarenessContext};
-    use windows::Win32::UI::WindowsAndMessaging::{GUITHREADINFO, GetGUIThreadInfo, GetWindowThreadProcessId};
+    use windows::Win32::UI::HiDpi::{
+        GetWindowDpiAwarenessContext, LogicalToPhysicalPointForPerMonitorDPI,
+        SetThreadDpiAwarenessContext,
+    };
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GUITHREADINFO, GetGUIThreadInfo, GetWindowThreadProcessId,
+    };
     let h = hwnd_of(window);
     unsafe {
         let tid = GetWindowThreadProcessId(h, None);
@@ -243,10 +289,24 @@ fn win32_caret(window: isize) -> Option<Rect> {
         }
         let theirs = GetWindowDpiAwarenessContext(h);
         let before = SetThreadDpiAwarenessContext(theirs);
-        let mut info = GUITHREADINFO { cbSize: size_of::<GUITHREADINFO>() as u32, ..Default::default() };
+        let mut info = GUITHREADINFO {
+            cbSize: size_of::<GUITHREADINFO>() as u32,
+            ..Default::default()
+        };
         let got = GetGUIThreadInfo(tid, &mut info).is_ok() && !info.hwndCaret.0.is_null();
-        let (mut a, mut b) = (POINT { x: info.rcCaret.left, y: info.rcCaret.top }, POINT { x: info.rcCaret.right, y: info.rcCaret.bottom });
-        let screen = got && ClientToScreen(info.hwndCaret, &mut a).as_bool() && ClientToScreen(info.hwndCaret, &mut b).as_bool();
+        let (mut a, mut b) = (
+            POINT {
+                x: info.rcCaret.left,
+                y: info.rcCaret.top,
+            },
+            POINT {
+                x: info.rcCaret.right,
+                y: info.rcCaret.bottom,
+            },
+        );
+        let screen = got
+            && ClientToScreen(info.hwndCaret, &mut a).as_bool()
+            && ClientToScreen(info.hwndCaret, &mut b).as_bool();
         if !before.0.is_null() {
             SetThreadDpiAwarenessContext(before);
         }
@@ -288,7 +348,9 @@ pub fn wakes_accessibility(class: &str) -> bool {
 /// NOR FIREFOX'S, QT'S OR JAVA'S: an MSAA request can switch them into accessibility mode too, with the same cost. Their windows get the
 /// sign at the pointer as well.
 fn asks_magnifier_caret(window: isize) -> bool {
-    use windows::Win32::UI::WindowsAndMessaging::{GA_ROOT, GetAncestor, GetClassNameW, GetWindowThreadProcessId};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GA_ROOT, GetAncestor, GetClassNameW, GetWindowThreadProcessId,
+    };
     let h = hwnd_of(window);
     let class_of = |w: HWND| {
         let mut buf = [0u16; 64];
@@ -297,7 +359,10 @@ fn asks_magnifier_caret(window: isize) -> bool {
     };
     let mut pid = 0u32;
     unsafe { GetWindowThreadProcessId(h, Some(&mut pid as *mut u32)) };
-    pid != 0 && pid != std::process::id() && !wakes_accessibility(&class_of(h)) && !wakes_accessibility(&class_of(unsafe { GetAncestor(h, GA_ROOT) }))
+    pid != 0
+        && pid != std::process::id()
+        && !wakes_accessibility(&class_of(h))
+        && !wakes_accessibility(&class_of(unsafe { GetAncestor(h, GA_ROOT) }))
 }
 
 /// How long a worker waits for the program to say where its caret is (a request into a program whose window does not answer would
@@ -308,7 +373,8 @@ pub const ASK_WAIT: std::time::Duration = std::time::Duration::from_millis(150);
 type Ask = (isize, std::sync::mpsc::SyncSender<Option<Rect>>);
 
 /// The caret thread's requests; `None` when the thread could not be started.
-static ASKS: std::sync::OnceLock<Option<std::sync::Mutex<std::sync::mpsc::Sender<Ask>>>> = std::sync::OnceLock::new();
+static ASKS: std::sync::OnceLock<Option<std::sync::Mutex<std::sync::mpsc::Sender<Ask>>>> =
+    std::sync::OnceLock::new();
 /// A request is with the caret thread and has not been answered yet.
 static ASKING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
@@ -325,25 +391,41 @@ fn ask_magnifier_caret(window: isize) -> Option<Rect> {
     let asks = ASKS
         .get_or_init(|| {
             let (tx, rx) = std::sync::mpsc::channel::<Ask>();
-            let started = std::thread::Builder::new().name("rf-caret".into()).spawn(move || {
-                let _aware = super::system::aware_thread();
-                unsafe {
-                    let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED);
-                }
-                while let Ok((window, answer)) = rx.recv() {
-                    let caret = magnifier_caret(window);
-                    ASKING.store(false, Ordering::Release);
-                    let _ = answer.try_send(caret);
-                }
-            });
-            started.map_err(|e| log::warn!("dock: the caret thread did not start: {e}")).ok().map(|_| std::sync::Mutex::new(tx))
+            let started = std::thread::Builder::new()
+                .name("rf-caret".into())
+                .spawn(move || {
+                    let _aware = super::system::aware_thread();
+                    unsafe {
+                        let _ = windows::Win32::System::Com::CoInitializeEx(
+                            None,
+                            windows::Win32::System::Com::COINIT_MULTITHREADED,
+                        );
+                    }
+                    while let Ok((window, answer)) = rx.recv() {
+                        let caret = magnifier_caret(window);
+                        ASKING.store(false, Ordering::Release);
+                        let _ = answer.try_send(caret);
+                    }
+                });
+            started
+                .map_err(|e| log::warn!("dock: the caret thread did not start: {e}"))
+                .ok()
+                .map(|_| std::sync::Mutex::new(tx))
         })
         .as_ref()?;
-    if ASKING.compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire).is_err() {
+    if ASKING
+        .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+        .is_err()
+    {
         return None;
     }
     let (answer, answered) = std::sync::mpsc::sync_channel(1);
-    if asks.lock().unwrap_or_else(|p| p.into_inner()).send((window, answer)).is_err() {
+    if asks
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .send((window, answer))
+        .is_err()
+    {
         ASKING.store(false, Ordering::Release);
         return None;
     }
@@ -366,7 +448,8 @@ fn magnifier_caret(window: isize) -> Option<Rect> {
         }
         let acc = IAccessible::from_raw(raw);
         let (mut x, mut y, mut w, mut hh) = (0i32, 0i32, 0i32, 0i32);
-        acc.accLocation(&mut x, &mut y, &mut w, &mut hh, &VARIANT::from(0i32)).ok()?;
+        acc.accLocation(&mut x, &mut y, &mut w, &mut hh, &VARIANT::from(0i32))
+            .ok()?;
         let caret = Rect::from_xywh(x, y, w.max(1), hh);
         // (in the top-level window: the caret's own window may be a child the size of the text field)
         caret_believable(caret, window_rect(GetAncestor(h, GA_ROOT))?).then_some(caret)
@@ -375,7 +458,9 @@ fn magnifier_caret(window: isize) -> Option<Rect> {
 
 /// The monitor a point is on (the nearest one for a point between monitors), device px.
 pub fn monitor_at(x: i32, y: i32) -> Option<MonitorInfo> {
-    use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint};
+    use windows::Win32::Graphics::Gdi::{
+        GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint,
+    };
     use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
     let _aware = super::system::aware_thread();
     unsafe {
@@ -383,13 +468,25 @@ pub fn monitor_at(x: i32, y: i32) -> Option<MonitorInfo> {
         if hmon.is_invalid() {
             return None;
         }
-        let mut mi = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+        let mut mi = MONITORINFO {
+            cbSize: size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
         if !GetMonitorInfoW(hmon, &mut mi).as_bool() {
             return None;
         }
         let (mut dx, mut dy) = (0u32, 0u32);
-        let dpi = if GetDpiForMonitor(hmon, MDT_EFFECTIVE_DPI, &mut dx, &mut dy).is_ok() && dx > 0 { dx } else { 96 };
-        Some(MonitorInfo { handle: hmon.0 as isize, rect: rect_of(mi.rcMonitor), work: rect_of(mi.rcWork), dpi })
+        let dpi = if GetDpiForMonitor(hmon, MDT_EFFECTIVE_DPI, &mut dx, &mut dy).is_ok() && dx > 0 {
+            dx
+        } else {
+            96
+        };
+        Some(MonitorInfo {
+            handle: hmon.0 as isize,
+            rect: rect_of(mi.rcMonitor),
+            work: rect_of(mi.rcWork),
+            dpi,
+        })
     }
 }
 
@@ -402,7 +499,11 @@ mod tests {
     const UKR: isize = 0x0422_0422;
 
     fn at(window: isize, layout: isize) -> Option<Reading> {
-        Some(Reading { window, layout, passing: false })
+        Some(Reading {
+            window,
+            layout,
+            passing: false,
+        })
     }
 
     #[test]
@@ -410,7 +511,11 @@ mod tests {
         let mut w = SwitchWatch::new();
         assert_eq!(w.see(0, 2, at(1, RUS)), None);
         assert_eq!(w.see(5_000, 2, at(1, RUS)), None, "nothing changed");
-        assert_eq!(w.see(5_100, 2, at(1, ENG)), Some(ENG), "the first real switch shows");
+        assert_eq!(
+            w.see(5_100, 2, at(1, ENG)),
+            Some(ENG),
+            "the first real switch shows"
+        );
     }
 
     #[test]
@@ -418,8 +523,16 @@ mod tests {
         let mut w = SwitchWatch::new();
         w.see(0, 3, at(7, ENG));
         assert_eq!(w.see(1_000, 3, at(7, RUS)), Some(RUS));
-        assert_eq!(w.see(1_100, 3, at(7, RUS)), None, "shown once, not at every reading");
-        assert_eq!(w.see(1_200, 3, at(7, UKR)), Some(UKR), "the next switch at once");
+        assert_eq!(
+            w.see(1_100, 3, at(7, RUS)),
+            None,
+            "shown once, not at every reading"
+        );
+        assert_eq!(
+            w.see(1_200, 3, at(7, UKR)),
+            Some(UKR),
+            "the next switch at once"
+        );
     }
 
     #[test]
@@ -447,7 +560,11 @@ mod tests {
         w.see(0, 2, at(1, RUS));
         // a busy program gets the keyboard and takes up RUS only 600 ms later
         assert_eq!(w.see(1_000, 2, at(2, ENG)), None);
-        assert_eq!(w.see(1_600, 2, at(2, RUS)), None, "the layout of the window before: a late pick-up");
+        assert_eq!(
+            w.see(1_600, 2, at(2, RUS)),
+            None,
+            "the layout of the window before: a late pick-up"
+        );
         // the next change is the user's, however soon
         assert_eq!(w.see(1_700, 2, at(2, ENG)), Some(ENG));
     }
@@ -457,8 +574,16 @@ mod tests {
         let mut w = SwitchWatch::new();
         w.see(0, 3, at(1, RUS));
         w.see(1_000, 3, at(2, ENG));
-        assert_eq!(w.see(1_600, 3, at(2, UKR)), Some(UKR), "another layout than the window before had: a switch");
-        assert_eq!(w.see(1_800, 3, at(2, RUS)), Some(RUS), "the pick-up is only ever the first change");
+        assert_eq!(
+            w.see(1_600, 3, at(2, UKR)),
+            Some(UKR),
+            "another layout than the window before had: a switch"
+        );
+        assert_eq!(
+            w.see(1_800, 3, at(2, RUS)),
+            Some(RUS),
+            "the pick-up is only ever the first change"
+        );
         // a window whose layout first changes after the pick-up time: a switch, to any layout
         w.see(5_000, 3, at(3, ENG));
         assert_eq!(w.see(5_000 + PICKUP_MS, 3, at(3, RUS)), Some(RUS));
@@ -469,7 +594,18 @@ mod tests {
         let mut w = SwitchWatch::new();
         w.see(0, 2, at(1, ENG));
         // Windows' language flyout in front for a moment, then nothing in front, then the window the user types in again
-        assert_eq!(w.see(1_000, 2, Some(Reading { window: 9, layout: RUS, passing: true })), None);
+        assert_eq!(
+            w.see(
+                1_000,
+                2,
+                Some(Reading {
+                    window: 9,
+                    layout: RUS,
+                    passing: true
+                })
+            ),
+            None
+        );
         assert_eq!(w.see(1_100, 2, None), None);
         assert_eq!(w.see(1_200, 2, at(1, RUS)), Some(RUS));
     }
@@ -478,10 +614,18 @@ mod tests {
     fn a_layout_added_or_removed_is_learnt_and_one_layout_shows_nothing() {
         let mut w = SwitchWatch::new();
         w.see(0, 1, at(1, ENG));
-        assert_eq!(w.see(1_000, 2, at(1, RUS)), None, "the second layout was just added");
+        assert_eq!(
+            w.see(1_000, 2, at(1, RUS)),
+            None,
+            "the second layout was just added"
+        );
         assert_eq!(w.see(2_000, 2, at(1, ENG)), Some(ENG));
         assert_eq!(w.see(3_000, 1, at(1, RUS)), None, "a layout was removed");
-        assert_eq!(w.see(4_000, 1, at(1, ENG)), None, "with one layout there is nothing to tell");
+        assert_eq!(
+            w.see(4_000, 1, at(1, ENG)),
+            None,
+            "with one layout there is nothing to tell"
+        );
     }
 
     #[test]
@@ -490,7 +634,10 @@ mod tests {
         assert_eq!(opacity_at(HOLD_MS - 1, true), Some(1.0));
         let mid = opacity_at(HOLD_MS + FADE_MS / 2, true).unwrap();
         assert!(mid > 0.0 && mid < 1.0, "{mid}");
-        assert!(opacity_at(HOLD_MS + FADE_MS - 10, true).unwrap() < mid, "it keeps fading");
+        assert!(
+            opacity_at(HOLD_MS + FADE_MS - 10, true).unwrap() < mid,
+            "it keeps fading"
+        );
         assert_eq!(opacity_at(HOLD_MS + FADE_MS, true), None);
         assert_eq!(opacity_at(HOLD_MS - 1, false), Some(1.0));
         assert_eq!(opacity_at(HOLD_MS, false), None);
@@ -515,20 +662,46 @@ mod tests {
         let r = place(Anchor::Caret(caret), (47.0, HEIGHT), 1.5, work());
         assert_eq!((r.width(), r.height()), (71, 39));
         assert_eq!(r.top, 330 + 9, "under the caret with the gap");
-        assert_eq!(r.left, 400 - 8, "from the caret's left edge, less half the padding: the letters start at the caret");
+        assert_eq!(
+            r.left,
+            400 - 8,
+            "from the caret's left edge, less half the padding: the letters start at the caret"
+        );
         let low = Rect::from_xywh(400, 980, 2, 24);
         let r = place(Anchor::Caret(low), (47.0, HEIGHT), 1.5, work());
-        assert_eq!(r.bottom, 980 - 9, "above the caret when there is no room below");
+        assert_eq!(
+            r.bottom,
+            980 - 9,
+            "above the caret when there is no room below"
+        );
     }
 
     #[test]
     fn the_sign_stays_inside_the_work_area() {
-        let r = place(Anchor::Caret(Rect::from_xywh(1915, 10, 2, 20)), (47.0, HEIGHT), 1.0, work());
+        let r = place(
+            Anchor::Caret(Rect::from_xywh(1915, 10, 2, 20)),
+            (47.0, HEIGHT),
+            1.0,
+            work(),
+        );
         assert_eq!(r.right, 1920);
-        let r = place(Anchor::Caret(Rect::from_xywh(-50, 10, 2, 20)), (47.0, HEIGHT), 1.0, work());
+        let r = place(
+            Anchor::Caret(Rect::from_xywh(-50, 10, 2, 20)),
+            (47.0, HEIGHT),
+            1.0,
+            work(),
+        );
         assert_eq!(r.left, 0);
-        let r = place(Anchor::Pointer(5, 5), (47.0, HEIGHT), 1.0, Rect::new(0, 0, 30, 20));
-        assert!(Rect::new(0, 0, 30, 20).covers(&r), "a work area smaller than the sign: the sign is cut to it");
+        let r = place(
+            Anchor::Pointer(5, 5),
+            (47.0, HEIGHT),
+            1.0,
+            Rect::new(0, 0, 30, 20),
+        );
+        assert!(
+            Rect::new(0, 0, 30, 20).covers(&r),
+            "a work area smaller than the sign: the sign is cut to it"
+        );
     }
 
     #[test]
@@ -536,7 +709,11 @@ mod tests {
         let r = place(Anchor::Pointer(800, 500), (47.0, HEIGHT), 1.0, work());
         assert_eq!((r.left, r.top), (814, 520));
         let r = place(Anchor::Pointer(1910, 1000), (47.0, HEIGHT), 1.0, work());
-        assert_eq!(r.right, 1910 - 6, "to the left of the pointer at the right edge");
+        assert_eq!(
+            r.right,
+            1910 - 6,
+            "to the left of the pointer at the right edge"
+        );
         assert_eq!(r.bottom, 1000 - 6, "above it at the bottom");
     }
 
@@ -544,18 +721,39 @@ mod tests {
     fn an_empty_caret_or_one_outside_its_window_is_not_believed() {
         let win = Rect::new(100, 100, 900, 700);
         assert!(caret_believable(Rect::from_xywh(300, 300, 1, 18), win));
-        assert!(caret_believable(Rect::from_xywh(300, 300, 0, 18), win), "a caret may be zero wide");
-        assert!(!caret_believable(Rect::from_xywh(300, 300, 1, 0), win), "no height");
-        assert!(!caret_believable(Rect::from_xywh(0, 0, 1, 18), win), "outside its window");
-        assert!(!caret_believable(Rect::from_xywh(300, 300, 1, 18), Rect::new(0, 0, 0, 0)), "a window with no size");
+        assert!(
+            caret_believable(Rect::from_xywh(300, 300, 0, 18), win),
+            "a caret may be zero wide"
+        );
+        assert!(
+            !caret_believable(Rect::from_xywh(300, 300, 1, 0), win),
+            "no height"
+        );
+        assert!(
+            !caret_believable(Rect::from_xywh(0, 0, 1, 18), win),
+            "outside its window"
+        );
+        assert!(
+            !caret_believable(Rect::from_xywh(300, 300, 1, 18), Rect::new(0, 0, 0, 0)),
+            "a window with no size"
+        );
     }
 
     #[test]
     fn toolkits_that_wake_accessibility_are_known_by_their_class() {
-        assert!(wakes_accessibility("Chrome_WidgetWin_1"), "Chrome, Edge, an Electron program's frame");
+        assert!(
+            wakes_accessibility("Chrome_WidgetWin_1"),
+            "Chrome, Edge, an Electron program's frame"
+        );
         assert!(wakes_accessibility("Chrome_WidgetWin_0"));
-        assert!(wakes_accessibility("Chrome_RenderWidgetHostHWND"), "the web content's own window");
-        assert!(wakes_accessibility("MozillaWindowClass"), "Firefox, Thunderbird");
+        assert!(
+            wakes_accessibility("Chrome_RenderWidgetHostHWND"),
+            "the web content's own window"
+        );
+        assert!(
+            wakes_accessibility("MozillaWindowClass"),
+            "Firefox, Thunderbird"
+        );
         assert!(wakes_accessibility("Qt5QWindowIcon"));
         assert!(wakes_accessibility("Qt6110QWindowIcon"));
         assert!(wakes_accessibility("SunAwtFrame"), "a Java program");
@@ -567,11 +765,21 @@ mod tests {
 
     #[test]
     fn only_an_always_on_top_tool_window_is_passing() {
-        use windows::Win32::UI::WindowsAndMessaging::{WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST};
+        use windows::Win32::UI::WindowsAndMessaging::{
+            WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+        };
         assert!(passing_style(WS_EX_TOOLWINDOW.0 | WS_EX_TOPMOST.0));
-        assert!(passing_style(WS_EX_TOOLWINDOW.0 | WS_EX_TOPMOST.0 | WS_EX_NOACTIVATE.0));
-        assert!(!passing_style(WS_EX_TOOLWINDOW.0), "a tool window that is not on top: a program's palette the user types in");
-        assert!(!passing_style(WS_EX_TOPMOST.0 | WS_EX_APPWINDOW.0), "an always-on-top program window");
+        assert!(passing_style(
+            WS_EX_TOOLWINDOW.0 | WS_EX_TOPMOST.0 | WS_EX_NOACTIVATE.0
+        ));
+        assert!(
+            !passing_style(WS_EX_TOOLWINDOW.0),
+            "a tool window that is not on top: a program's palette the user types in"
+        );
+        assert!(
+            !passing_style(WS_EX_TOPMOST.0 | WS_EX_APPWINDOW.0),
+            "an always-on-top program window"
+        );
         assert!(!passing_style(0));
     }
 
@@ -596,7 +804,10 @@ mod manual {
         std::thread::sleep(std::time::Duration::from_secs(3));
         let r = super::read();
         let caret = r.and_then(|r| super::caret(r.window));
-        println!("reading {r:x?}, code {:?}, caret {caret:?}", r.map(|r| crate::inputlang::code(r.layout)));
+        println!(
+            "reading {r:x?}, code {:?}, caret {caret:?}",
+            r.map(|r| crate::inputlang::code(r.layout))
+        );
         assert!(r.is_some());
     }
 }

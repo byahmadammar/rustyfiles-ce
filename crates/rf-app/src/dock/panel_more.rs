@@ -13,12 +13,12 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use super::{Hooks, PanelId, Side, Slot, host, host_global, open_hidden, panel};
-use std::time::Instant;
 use crate::dock::backdrop::IslandGlass;
 use crate::dock::cal_view::{self, CalView};
 use crate::dock::host::{Kind, MonId};
 use crate::dock::notif_view::{self, NotifView};
 use gpui_kit::*;
+use std::time::Instant;
 
 /// The clock's panel.
 pub const CALENDAR: PanelId = PanelId("calendar");
@@ -33,19 +33,29 @@ struct CalHooks {
 
 impl Hooks for CalHooks {
     fn on_open(&self, dark: bool, cx: &mut App) {
-        let _ = self.handle.update(cx, |v, window, cx| v.on_open(dark, window, cx));
+        let _ = self
+            .handle
+            .update(cx, |v, window, cx| v.on_open(dark, window, cx));
     }
     fn on_reopen(&self, _dark: bool, cx: &mut App) {
-        let _ = self.handle.update(cx, |v, window, cx| v.on_reopen(window, cx));
+        let _ = self
+            .handle
+            .update(cx, |v, window, cx| v.on_reopen(window, cx));
     }
     fn on_shown(&self, dark: bool, cx: &mut App) {
-        let _ = self.handle.update(cx, |v, window, cx| v.on_shown(dark, window, cx));
+        let _ = self
+            .handle
+            .update(cx, |v, window, cx| v.on_shown(dark, window, cx));
     }
     fn on_close(&self, cx: &mut App) {
-        let _ = self.handle.update(cx, |v, window, cx| v.on_close(window, cx));
+        let _ = self
+            .handle
+            .update(cx, |v, window, cx| v.on_close(window, cx));
     }
     fn on_hidden(&self, cx: &mut App) {
-        let _ = self.handle.update(cx, |v, window, cx| v.on_hidden(window, cx));
+        let _ = self
+            .handle
+            .update(cx, |v, window, cx| v.on_hidden(window, cx));
     }
     fn size(&self, _cx: &App) -> (f32, f32) {
         cal_view::size()
@@ -70,19 +80,29 @@ struct NotifHooks {
 
 impl Hooks for NotifHooks {
     fn on_open(&self, dark: bool, cx: &mut App) {
-        let _ = self.handle.update(cx, |v, window, cx| v.on_open(dark, window, cx));
+        let _ = self
+            .handle
+            .update(cx, |v, window, cx| v.on_open(dark, window, cx));
     }
     fn on_reopen(&self, _dark: bool, cx: &mut App) {
-        let _ = self.handle.update(cx, |v, window, cx| v.on_reopen(window, cx));
+        let _ = self
+            .handle
+            .update(cx, |v, window, cx| v.on_reopen(window, cx));
     }
     fn on_shown(&self, dark: bool, cx: &mut App) {
-        let _ = self.handle.update(cx, |v, window, cx| v.on_shown(dark, window, cx));
+        let _ = self
+            .handle
+            .update(cx, |v, window, cx| v.on_shown(dark, window, cx));
     }
     fn on_close(&self, cx: &mut App) {
-        let _ = self.handle.update(cx, |v, window, cx| v.on_close(window, cx));
+        let _ = self
+            .handle
+            .update(cx, |v, window, cx| v.on_close(window, cx));
     }
     fn on_hidden(&self, cx: &mut App) {
-        let _ = self.handle.update(cx, |v, window, cx| v.on_hidden(window, cx));
+        let _ = self
+            .handle
+            .update(cx, |v, window, cx| v.on_hidden(window, cx));
         scrub(&self.handle, cx);
     }
     fn size(&self, cx: &App) -> (f32, f32) {
@@ -105,7 +125,7 @@ impl Hooks for NotifHooks {
 /// draws replace both. A failure (the window is busy, or gone) is ignored: the texts then go with the panel's next opening.
 fn scrub(handle: &WindowHandle<NotifView>, cx: &mut App) {
     for _ in 0..2 {
-        let _ = cx.update_window((*handle).into(),|_, window, cx| window.draw(cx).clear(cx));
+        let _ = cx.update_window((*handle).into(), |_, window, cx| window.draw(cx).clear(cx));
     }
 }
 
@@ -133,31 +153,88 @@ fn create(id: PanelId, cx: &mut App) -> bool {
     if id == super::eject_panel::EJECT {
         return super::eject_panel::create(cx);
     }
-    let Some((scale, _)) = host::monitor_work(cx) else { return false };
-    let Some(near) = host::visible_glass_rect(Kind::Right, cx) else { return false };
+    let Some((scale, _)) = host::monitor_work(cx) else {
+        return false;
+    };
+    let Some(near) = host::visible_glass_rect(Kind::Right, cx) else {
+        return false;
+    };
     // (the tone of the clock's and the bell's panel is the right island's)
-    let Some(island) = panel(cx).and_then(|p| p.right_island.clone()) else { return false };
+    let Some(island) = panel(cx).and_then(|p| p.right_island.clone()) else {
+        return false;
+    };
     let display = cx.primary_display().map(|d| d.id());
     if id == CALENDAR {
         let isl = island.clone();
-        let Some(handle) = open_hidden(cal_view::size(), display, near, scale, move |window, cx| CalView::new(isl, window, cx), cx) else { return false };
-        return register(id, island, handle.window_id(), hwnd_of(&handle, cx), Rc::new(CalHooks { handle }), cx);
+        let Some(handle) = open_hidden(
+            cal_view::size(),
+            display,
+            near,
+            scale,
+            move |window, cx| CalView::new(isl, window, cx),
+            cx,
+        ) else {
+            return false;
+        };
+        return register(
+            id,
+            island,
+            handle.window_id(),
+            hwnd_of(&handle, cx),
+            Rc::new(CalHooks { handle }),
+            cx,
+        );
     }
     let isl = island.clone();
-    let Some(handle) = open_hidden((notif_view::WIDTH, 300.0), display, near, scale, move |window, cx| NotifView::new(isl, window, cx), cx) else { return false };
-    let Ok(view) = handle.entity(cx) else { return false };
-    register(id, island, handle.window_id(), hwnd_of(&handle, cx), Rc::new(NotifHooks { handle, view }), cx)
+    let Some(handle) = open_hidden(
+        (notif_view::WIDTH, 300.0),
+        display,
+        near,
+        scale,
+        move |window, cx| NotifView::new(isl, window, cx),
+        cx,
+    ) else {
+        return false;
+    };
+    let Ok(view) = handle.entity(cx) else {
+        return false;
+    };
+    register(
+        id,
+        island,
+        handle.window_id(),
+        hwnd_of(&handle, cx),
+        Rc::new(NotifHooks { handle, view }),
+        cx,
+    )
 }
 
 fn hwnd_of<V: Render + 'static>(handle: &WindowHandle<V>, cx: &mut App) -> isize {
-    handle.update(cx, |_, window, _| crate::look::window::hwnd_of(window)).unwrap_or(0)
+    handle
+        .update(cx, |_, window, _| crate::look::window::hwnd_of(window))
+        .unwrap_or(0)
 }
 
-fn register(id: PanelId, island: Rc<RefCell<IslandGlass>>, window: WindowId, hwnd: isize, hooks: Rc<dyn Hooks>, cx: &mut App) -> bool {
+fn register(
+    id: PanelId,
+    island: Rc<RefCell<IslandGlass>>,
+    window: WindowId,
+    hwnd: isize,
+    hooks: Rc<dyn Hooks>,
+    cx: &mut App,
+) -> bool {
     if hwnd == 0 {
         return false;
     }
-    host_global(cx).slots.push(Slot { id, kind: Kind::Right, side: Side::Right, hwnd, window, island, hooks });
+    host_global(cx).slots.push(Slot {
+        id,
+        kind: Kind::Right,
+        side: Side::Right,
+        hwnd,
+        window,
+        island,
+        hooks,
+    });
     true
 }
 
@@ -232,7 +309,11 @@ pub(super) fn toggle_made(id: PanelId, mon: MonId, cx: &mut App) {
                 let p = host_global(cx);
                 p.clicked_at = Some(clicked);
                 p.made_for_click = true;
-                log::info!("dock: panel {} window made in {:?} from the click", id.0, clicked.elapsed());
+                log::info!(
+                    "dock: panel {} window made in {:?} from the click",
+                    id.0,
+                    clicked.elapsed()
+                );
                 super::toggle(id, mon, cx);
             } else {
                 log::warn!("dock: cannot make the {} panel", id.0);
@@ -252,9 +333,15 @@ mod tests {
     fn a_second_click_before_the_window_is_made_does_not_start_a_second_making() {
         let mut m = Making::default();
         assert!(m.begin("notifications"), "the first click makes it");
-        assert!(!m.begin("notifications"), "the second finds it being made: it must not toggle the panel shut");
+        assert!(
+            !m.begin("notifications"),
+            "the second finds it being made: it must not toggle the panel shut"
+        );
         assert!(m.begin("calendar"), "the other panel is independent");
         m.end("notifications");
-        assert!(m.begin("notifications"), "once made (or failed), a later click may try again");
+        assert!(
+            m.begin("notifications"),
+            "once made (or failed), a later click may try again"
+        );
     }
 }

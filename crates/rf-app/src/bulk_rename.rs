@@ -60,7 +60,11 @@ pub struct BulkRename {
 impl EventEmitter<BulkRenameEvent> for BulkRename {}
 
 pub(crate) fn can_bulk_rename(paths: &[PathBuf]) -> bool {
-    let Some(dir) = paths.first().and_then(|p| p.parent()).filter(|d| !d.as_os_str().is_empty()) else {
+    let Some(dir) = paths
+        .first()
+        .and_then(|p| p.parent())
+        .filter(|d| !d.as_os_str().is_empty())
+    else {
         return false;
     };
     paths.len() >= 2
@@ -75,12 +79,25 @@ pub fn new(paths: Vec<PathBuf>, window: &mut Window, cx: &mut Context<BulkRename
 
 impl BulkRename {
     pub fn new(paths: Vec<PathBuf>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let dir = paths.first().and_then(|p| p.parent()).map(|p| p.to_path_buf()).unwrap_or_default();
+        let dir = paths
+            .first()
+            .and_then(|p| p.parent())
+            .map(|p| p.to_path_buf())
+            .unwrap_or_default();
         // Names are known immediately; metadata (dates) and siblings (conflict checks) are read
         // in the background so opening the dialog never touches the disk on the UI thread.
-        let names: Vec<String> =
-            paths.iter().map(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()).collect();
-        let items: Vec<RenameItem> = names.iter().map(|n| RenameItem::new(n.clone(), false, 0)).collect();
+        let names: Vec<String> = paths
+            .iter()
+            .map(|p| {
+                p.file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_default()
+            })
+            .collect();
+        let items: Vec<RenameItem> = names
+            .iter()
+            .map(|n| RenameItem::new(n.clone(), false, 0))
+            .collect();
         let siblings: Vec<String> = Vec::new();
         let (paths2, dir2, names2) = (paths.clone(), dir.clone(), names.clone());
         let meta = cx.background_spawn(async move {
@@ -89,9 +106,14 @@ impl BulkRename {
                 .zip(&names2)
                 .map(|(p, name)| {
                     let ms_of = |t: std::io::Result<std::time::SystemTime>| {
-                        t.ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_millis() as i64).unwrap_or(0)
+                        t.ok()
+                            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                            .map(|d| d.as_millis() as i64)
+                            .unwrap_or(0)
                     };
-                    let (is_dir, ms, created) = std::fs::metadata(p).map(|m| (m.is_dir(), ms_of(m.modified()), ms_of(m.created()))).unwrap_or((false, 0, 0));
+                    let (is_dir, ms, created) = std::fs::metadata(p)
+                        .map(|m| (m.is_dir(), ms_of(m.modified()), ms_of(m.created())))
+                        .unwrap_or((false, 0, 0));
                     RenameItem::new(name.clone(), is_dir, ms).with_created(created)
                 })
                 .collect();
@@ -117,9 +139,14 @@ impl BulkRename {
         })
         .detach();
 
-        let mk = |window: &mut Window, cx: &mut Context<Self>, ph: &'static str, val: &'static str| {
-            cx.new(|cx| InputState::new(window, cx).placeholder(ph).default_value(val))
-        };
+        let mk =
+            |window: &mut Window, cx: &mut Context<Self>, ph: &'static str, val: &'static str| {
+                cx.new(|cx| {
+                    InputState::new(window, cx)
+                        .placeholder(ph)
+                        .default_value(val)
+                })
+            };
         let find = mk(window, cx, t!("Aranacak metin"), "");
         let replace = mk(window, cx, t!("Yerine yazılacak"), "");
         let pattern = mk(window, cx, t!("Tatil_{n:03}"), "{name}_{n:02}");
@@ -130,11 +157,13 @@ impl BulkRename {
 
         let mut subs = Vec::new();
         for input in [&find, &replace, &pattern, &start, &step, &prefix, &suffix] {
-            subs.push(cx.subscribe_in(input, window, |this, _, ev: &InputEvent, _, cx| {
-                if matches!(ev, InputEvent::Change) {
-                    this.recompute(cx);
-                }
-            }));
+            subs.push(
+                cx.subscribe_in(input, window, |this, _, ev: &InputEvent, _, cx| {
+                    if matches!(ev, InputEvent::Change) {
+                        this.recompute(cx);
+                    }
+                }),
+            );
         }
         find.update(cx, |s, cx| s.focus(window, cx));
 
@@ -176,11 +205,22 @@ impl BulkRename {
                 case_insensitive: self.case_insensitive,
                 regex: self.regex,
             },
-            Tab::Pattern => Mode::Pattern { pattern: text(&self.pattern), start: num(&self.start), step: num(&self.step) },
+            Tab::Pattern => Mode::Pattern {
+                pattern: text(&self.pattern),
+                start: num(&self.start),
+                step: num(&self.step),
+            },
             Tab::Case => Mode::Case(self.case_kind),
-            Tab::Affix => Mode::PrefixSuffix { prefix: text(&self.prefix), suffix: text(&self.suffix) },
+            Tab::Affix => Mode::PrefixSuffix {
+                prefix: text(&self.prefix),
+                suffix: text(&self.suffix),
+            },
         };
-        RenameSpec { mode, include_ext: self.include_ext, existing: self.siblings.clone() }
+        RenameSpec {
+            mode,
+            include_ext: self.include_ext,
+            existing: self.siblings.clone(),
+        }
     }
 
     fn recompute(&mut self, cx: &mut Context<Self>) {
@@ -194,11 +234,19 @@ impl BulkRename {
     }
 
     fn changed(&self) -> usize {
-        self.results.iter().zip(&self.names).filter(|(r, n)| matches!(r, Ok(new) if new != *n)).count()
+        self.results
+            .iter()
+            .zip(&self.names)
+            .filter(|(r, n)| matches!(r, Ok(new) if new != *n))
+            .count()
     }
 
     fn can_apply(&self) -> bool {
-        self.meta_ready && !self.applying && self.errors.is_empty() && self.conflicts() == 0 && self.changed() > 0
+        self.meta_ready
+            && !self.applying
+            && self.errors.is_empty()
+            && self.conflicts() == 0
+            && self.changed() > 0
     }
 
     fn apply(&mut self, cx: &mut Context<Self>) {
@@ -253,7 +301,10 @@ pub(crate) fn run_plan(dir: &std::path::Path, pairs: &[(String, String)]) -> Vec
 
 /// Executes a swap-safe plan without pushing to the undo stack (used by `UndoOp::BatchRenamed`
 /// undo/redo handlers).
-pub(crate) fn run_plan_without_undo(dir: &std::path::Path, pairs: &[(String, String)]) -> Vec<String> {
+pub(crate) fn run_plan_without_undo(
+    dir: &std::path::Path,
+    pairs: &[(String, String)],
+) -> Vec<String> {
     execute_plan_internal(dir, pairs).0
 }
 
@@ -282,7 +333,10 @@ fn capture_dir_id(path: &std::path::Path) -> Option<(u32, u32, u32)> {
 
 fn capture_file_id_str(path: &std::path::Path) -> String {
     match rf_win::fastdelete::file_identity(path) {
-        Ok(id) => format!("{}:{}:{}", id.volume_serial, id.file_index_high, id.file_index_low),
+        Ok(id) => format!(
+            "{}:{}:{}",
+            id.volume_serial, id.file_index_high, id.file_index_low
+        ),
         Err(_) => "-".to_string(),
     }
 }
@@ -292,7 +346,11 @@ fn parse_triple_id(s: &str) -> Option<(u32, u32, u32)> {
         return None;
     }
     let mut it = s.split(':');
-    Some((it.next()?.parse().ok()?, it.next()?.parse().ok()?, it.next()?.parse().ok()?))
+    Some((
+        it.next()?.parse().ok()?,
+        it.next()?.parse().ok()?,
+        it.next()?.parse().ok()?,
+    ))
 }
 
 fn file_id_of_handle(path: &std::path::Path) -> std::io::Result<(u32, u32, u32)> {
@@ -303,7 +361,9 @@ fn file_id_of_handle(path: &std::path::Path) -> std::io::Result<(u32, u32, u32)>
 /// Discovers interrupted (unlocked) batch-rename `.rnj` journals in `rec_dir` without deleting or
 /// modifying any file on disk (Codex A07: never silently auto-rollback on startup!).
 pub fn list_interrupted_renames(rec_dir: &std::path::Path) -> Vec<InterruptedRename> {
-    let Ok(rd) = std::fs::read_dir(rec_dir) else { return Vec::new() };
+    let Ok(rd) = std::fs::read_dir(rec_dir) else {
+        return Vec::new();
+    };
     let mut out = Vec::new();
     for entry in rd.flatten() {
         let path = entry.path();
@@ -322,7 +382,11 @@ pub fn list_interrupted_renames(rec_dir: &std::path::Path) -> Vec<InterruptedRen
                     .find(|r| r.first().map(String::as_str) == Some("D") && r.len() >= 2)
                     .map(|r| std::path::PathBuf::from(&r[1]))
                     .unwrap_or_default();
-                let step_count = report.records.iter().filter(|r| r.first().map(String::as_str) == Some("S")).count();
+                let step_count = report
+                    .records
+                    .iter()
+                    .filter(|r| r.first().map(String::as_str) == Some("S"))
+                    .count();
                 out.push(InterruptedRename {
                     journal: path,
                     target_dir,
@@ -350,13 +414,19 @@ pub fn list_interrupted_renames(rec_dir: &std::path::Path) -> Vec<InterruptedRen
 pub fn rollback_rename_journal(journal_path: &std::path::Path) -> RenameRecoveryOutcome {
     let mut out = RenameRecoveryOutcome::default();
     if rf_win::journal::in_use(journal_path) {
-        out.errors.push(format!("rename journal '{}' is currently locked by a live process", journal_path.display()));
+        out.errors.push(format!(
+            "rename journal '{}' is currently locked by a live process",
+            journal_path.display()
+        ));
         return out;
     }
     let report = match rf_win::journal::read_checked(journal_path) {
         Ok(r) => r,
         Err(e) => {
-            out.errors.push(format!("failed reading rename journal '{}': {e}", journal_path.display()));
+            out.errors.push(format!(
+                "failed reading rename journal '{}': {e}",
+                journal_path.display()
+            ));
             return out;
         }
     };
@@ -388,13 +458,19 @@ pub fn rollback_rename_journal(journal_path: &std::path::Path) -> RenameRecovery
         }
     }
     let Some((dir, expected_dir_id)) = target_dir else {
-        out.errors.push(format!("rename journal '{}' missing target directory record", journal_path.display()));
+        out.errors.push(format!(
+            "rename journal '{}' missing target directory record",
+            journal_path.display()
+        ));
         return out;
     };
     if let Some(exp_id) = expected_dir_id
         && capture_dir_id(&dir) != Some(exp_id)
     {
-        out.errors.push(format!("target directory '{}' identity changed; refusing automatic rename rollback", dir.display()));
+        out.errors.push(format!(
+            "target directory '{}' identity changed; refusing automatic rename rollback",
+            dir.display()
+        ));
         return out;
     }
 
@@ -412,11 +488,17 @@ pub fn rollback_rename_journal(journal_path: &std::path::Path) -> RenameRecovery
                 Ok(actual) if actual == *exp_fid => {}
                 Ok(_) => {
                     out.conflicts += 1;
-                    out.errors.push(format!("temp file '{}' identity mismatch; preserved untouched", tmp_path.display()));
+                    out.errors.push(format!(
+                        "temp file '{}' identity mismatch; preserved untouched",
+                        tmp_path.display()
+                    ));
                     continue;
                 }
                 Err(e) => {
-                    out.errors.push(format!("cannot verify temp file '{}': {e}", tmp_path.display()));
+                    out.errors.push(format!(
+                        "cannot verify temp file '{}': {e}",
+                        tmp_path.display()
+                    ));
                     continue;
                 }
             }
@@ -427,14 +509,21 @@ pub fn rollback_rename_journal(journal_path: &std::path::Path) -> RenameRecovery
         }
         match rf_win::fileops::rename_no_replace(&tmp_path, &orig_path) {
             Ok(()) => out.restored += 1,
-            Err(e) => out.errors.push(format!("failed restoring '{}' -> '{}': {e}", tmp_path.display(), orig_path.display())),
+            Err(e) => out.errors.push(format!(
+                "failed restoring '{}' -> '{}': {e}",
+                tmp_path.display(),
+                orig_path.display()
+            )),
         }
     }
 
     if out.errors.is_empty() && out.conflicts == 0 && !out.has_corrupt_tail {
         match std::fs::remove_file(journal_path) {
             Ok(()) => out.journal_removed = true,
-            Err(e) => out.errors.push(format!("failed removing rename journal '{}': {e}", journal_path.display())),
+            Err(e) => out.errors.push(format!(
+                "failed removing rename journal '{}': {e}",
+                journal_path.display()
+            )),
         }
     }
     out
@@ -500,13 +589,24 @@ fn execute_plan_with_recovery_dir(
         }
     };
     let temps = std::cell::RefCell::new(std::collections::HashMap::<usize, String>::new());
-    let steps = rename::plan(pairs, |i| temps.borrow_mut().entry(i).or_insert_with(|| tmp(i)).clone());
+    let steps = rename::plan(pairs, |i| {
+        temps
+            .borrow_mut()
+            .entry(i)
+            .or_insert_with(|| tmp(i))
+            .clone()
+    });
     // Fail BEFORE renaming any file if `.rnj` creation or initial sync fails (Codex A07).
     let mut journal_handle = match rec_dir {
         Some(rd) => match create_rename_journal(rd, dir, &steps) {
             Ok((jp, w)) => Some((jp, w)),
             Err(e) => {
-                return (vec![format!("Batch rename aborted before making changes: failed creating recovery journal: {e}")], Vec::new());
+                return (
+                    vec![format!(
+                        "Batch rename aborted before making changes: failed creating recovery journal: {e}"
+                    )],
+                    Vec::new(),
+                );
             }
         },
         None => None,
@@ -531,7 +631,9 @@ fn execute_plan_with_recovery_dir(
             if orig_of_tmp.contains_key(&s.to) {
                 dead.insert(s.to.clone());
             } else if let Some(orig) = orig_of_tmp.get(&s.from) {
-                if let Err(re) = rf_win::fileops::rename_no_replace(&dir.join(&s.from), &dir.join(orig)) {
+                if let Err(re) =
+                    rf_win::fileops::rename_no_replace(&dir.join(&s.from), &dir.join(orig))
+                {
                     errors.push(format!("{orig} (kept as {}): {re}", s.from));
                 }
             }
@@ -542,7 +644,10 @@ fn execute_plan_with_recovery_dir(
                 let _ = w.sync();
             }
             if !temp_names.contains(&s.to) {
-                let from = orig_of_tmp.get(&s.from).cloned().unwrap_or_else(|| s.from.clone());
+                let from = orig_of_tmp
+                    .get(&s.from)
+                    .cloned()
+                    .unwrap_or_else(|| s.from.clone());
                 succeeded.push((from, s.to.clone()));
             }
         }
@@ -556,7 +661,10 @@ fn execute_plan_with_recovery_dir(
     (errors, succeeded)
 }
 
-fn execute_plan_internal(dir: &std::path::Path, pairs: &[(String, String)]) -> (Vec<String>, Vec<(String, String)>) {
+fn execute_plan_internal(
+    dir: &std::path::Path,
+    pairs: &[(String, String)],
+) -> (Vec<String>, Vec<(String, String)>) {
     let rec_dir = rf_win::fastcopy::journal_dir().or_else(crate::settings::recovery_dir);
     execute_plan_with_recovery_dir(dir, pairs, rec_dir.as_deref())
 }
@@ -578,7 +686,9 @@ fn checkbox(id: &'static str, label: &'static str, on: bool, p: &Palette) -> Sta
                 .border_1()
                 .border_color(if on { p.accent } else { p.text_tertiary })
                 .when(on, |d| d.bg(p.accent))
-                .when(on, |d| d.child(Icon::new(L::Check).size(px(12.)).text_color(p.accent_text))),
+                .when(on, |d| {
+                    d.child(Icon::new(L::Check).size(px(12.)).text_color(p.accent_text))
+                }),
         )
         .child(label)
 }
@@ -592,11 +702,20 @@ fn chip(id: impl Into<ElementId>, label: &'static str, on: bool, p: &Palette) ->
         .text_sm()
         .cursor_pointer()
         .when(on, |d| d.bg(p.card_bg).text_color(p.text).shadow_sm())
-        .when(!on, |d| d.text_color(p.text_secondary).hover(|s| s.text_color(p.text)))
+        .when(!on, |d| {
+            d.text_color(p.text_secondary)
+                .hover(|s| s.text_color(p.text))
+        })
         .child(label)
 }
 
-fn button(id: &'static str, label: &'static str, primary: bool, enabled: bool, p: &Palette) -> Stateful<Div> {
+fn button(
+    id: &'static str,
+    label: &'static str,
+    primary: bool,
+    enabled: bool,
+    p: &Palette,
+) -> Stateful<Div> {
     div()
         .id(id)
         .h(px(32.))
@@ -606,10 +725,23 @@ fn button(id: &'static str, label: &'static str, primary: bool, enabled: bool, p
         .justify_center()
         .rounded(theme::RADIUS_SM)
         .text_sm()
-        .when(primary, |d| d.bg(p.accent).text_color(p.accent_text).border_2().border_color(transparent_black()))
+        .when(primary, |d| {
+            d.bg(p.accent)
+                .text_color(p.accent_text)
+                .border_2()
+                .border_color(transparent_black())
+        })
         .when(!primary, |d| d.bg(p.hover))
-        .when(enabled && primary, |d| d.cursor_pointer().hover(|s| p.dialog_primary_hover(s)).active(|s| s.bg(p.dialog_colored_button(p.accent, true))))
-        .when(enabled && !primary, |d| d.cursor_pointer().hover(|s| s.bg(p.dialog_button_hover())).active(|s| s.bg(p.dialog_button_pressed())))
+        .when(enabled && primary, |d| {
+            d.cursor_pointer()
+                .hover(|s| p.dialog_primary_hover(s))
+                .active(|s| s.bg(p.dialog_colored_button(p.accent, true)))
+        })
+        .when(enabled && !primary, |d| {
+            d.cursor_pointer()
+                .hover(|s| s.bg(p.dialog_button_hover()))
+                .active(|s| s.bg(p.dialog_button_pressed()))
+        })
         .when(!enabled, |d| d.opacity(0.45))
         .child(label)
 }
@@ -638,12 +770,26 @@ impl Render for BulkRename {
             .items_center()
             .border_b_1()
             .border_color(p.divider)
-            .child(Icon::new(L::List).size(px(18.)).text_color(p.text_secondary))
+            .child(
+                Icon::new(L::List)
+                    .size(px(18.))
+                    .text_color(p.text_secondary),
+            )
             .child(
                 v_flex()
                     .flex_1()
-                    .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).child(t!("Toplu yeniden adlandır")))
-                    .child(div().text_xs().text_color(p.text_secondary).child(crate::i18n::items(self.names.len()))),
+                    .child(
+                        div()
+                            .text_sm()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(t!("Toplu yeniden adlandır")),
+                    )
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(p.text_secondary)
+                            .child(crate::i18n::items(self.names.len())),
+                    ),
             )
             .child(
                 div()
@@ -660,13 +806,26 @@ impl Render for BulkRename {
             );
 
         // Mode segmented control
-        let tabs = [(Tab::Find, t!("Bul ve değiştir")), (Tab::Pattern, t!("Desen")), (Tab::Case, t!("Büyük/küçük harf")), (Tab::Affix, t!("Önek/sonek"))];
-        let mut seg = h_flex().p_0p5().gap_0p5().rounded(theme::RADIUS).bg(p.hover);
+        let tabs = [
+            (Tab::Find, t!("Bul ve değiştir")),
+            (Tab::Pattern, t!("Desen")),
+            (Tab::Case, t!("Büyük/küçük harf")),
+            (Tab::Affix, t!("Önek/sonek")),
+        ];
+        let mut seg = h_flex()
+            .p_0p5()
+            .gap_0p5()
+            .rounded(theme::RADIUS)
+            .bg(p.hover);
         for (i, (t, label)) in tabs.into_iter().enumerate() {
-            seg = seg.child(chip(("br-tab", i), label, self.tab == t, &p).on_click(cx.listener(move |this, _, _, cx| {
-                this.tab = t;
-                this.recompute(cx);
-            })));
+            seg = seg.child(
+                chip(("br-tab", i), label, self.tab == t, &p).on_click(cx.listener(
+                    move |this, _, _, cx| {
+                        this.tab = t;
+                        this.recompute(cx);
+                    },
+                )),
+            );
         }
 
         let controls: AnyElement = match self.tab {
@@ -753,13 +912,21 @@ impl Render for BulkRename {
         };
 
         let options = h_flex().items_center().child(
-            checkbox("br-ext", t!("Uzantıyı da değiştir"), self.include_ext, &p).on_click(cx.listener(|this, _, _, cx| {
-                this.include_ext = !this.include_ext;
-                this.recompute(cx);
-            })),
+            checkbox("br-ext", t!("Uzantıyı da değiştir"), self.include_ext, &p).on_click(
+                cx.listener(|this, _, _, cx| {
+                    this.include_ext = !this.include_ext;
+                    this.recompute(cx);
+                }),
+            ),
         );
 
-        let top = v_flex().px_4().py_3().gap_3().child(h_flex().child(seg)).child(controls).child(options);
+        let top = v_flex()
+            .px_4()
+            .py_3()
+            .gap_3()
+            .child(h_flex().child(seg))
+            .child(controls)
+            .child(options);
 
         let list_head = h_flex()
             .px_4()
@@ -808,7 +975,11 @@ impl Render for BulkRename {
                                     .text_color(p.text_secondary)
                                     .child(old),
                             )
-                            .child(Icon::new(L::ArrowRight).size(px(14.)).text_color(p.text_tertiary))
+                            .child(
+                                Icon::new(L::ArrowRight)
+                                    .size(px(14.))
+                                    .text_color(p.text_tertiary),
+                            )
                             .child(match err {
                                 Some(e) => h_flex()
                                     .flex_1()
@@ -817,7 +988,14 @@ impl Render for BulkRename {
                                     .items_center()
                                     .text_color(p.danger)
                                     .child(Icon::new(L::TriangleAlert).size(px(13.)))
-                                    .child(div().min_w_0().overflow_hidden().text_ellipsis().whitespace_nowrap().child(e))
+                                    .child(
+                                        div()
+                                            .min_w_0()
+                                            .overflow_hidden()
+                                            .text_ellipsis()
+                                            .whitespace_nowrap()
+                                            .child(e),
+                                    )
                                     .into_any_element(),
                                 None => div()
                                     .flex_1()
@@ -825,7 +1003,9 @@ impl Render for BulkRename {
                                     .overflow_hidden()
                                     .text_ellipsis()
                                     .whitespace_nowrap()
-                                    .when(changed, |d| d.text_color(p.text).font_weight(FontWeight::MEDIUM))
+                                    .when(changed, |d| {
+                                        d.text_color(p.text).font_weight(FontWeight::MEDIUM)
+                                    })
                                     .when(!changed, |d| d.text_color(p.text_tertiary))
                                     .child(new_text)
                                     .into_any_element(),
@@ -839,7 +1019,11 @@ impl Render for BulkRename {
         .p_1p5();
 
         let status = if has_errors {
-            format!("{} {}", crate::i18n::items(self.errors.len()), t!("yeniden adlandırılamadı"))
+            format!(
+                "{} {}",
+                crate::i18n::items(self.errors.len()),
+                t!("yeniden adlandırılamadı")
+            )
         } else if self.applying {
             t!("Uygulanıyor…").to_string()
         } else if conflicts > 0 {
@@ -859,14 +1043,31 @@ impl Render for BulkRename {
                 div()
                     .flex_1()
                     .text_sm()
-                    .text_color(if conflicts > 0 || has_errors { p.danger } else { p.text_secondary })
+                    .text_color(if conflicts > 0 || has_errors {
+                        p.danger
+                    } else {
+                        p.text_secondary
+                    })
                     .child(status),
             )
             .child(
-                button("br-cancel", if has_errors { t!("Kapat") } else { t!("İptal") }, false, true, &p)
-                    .on_click(cx.listener(|_, _, _, cx| cx.emit(BulkRenameEvent::Close))),
+                button(
+                    "br-cancel",
+                    if has_errors {
+                        t!("Kapat")
+                    } else {
+                        t!("İptal")
+                    },
+                    false,
+                    true,
+                    &p,
+                )
+                .on_click(cx.listener(|_, _, _, cx| cx.emit(BulkRenameEvent::Close))),
             )
-            .child(button("br-apply", t!("Uygula"), true, can_apply, &p).on_click(cx.listener(|this, _, _, cx| this.apply(cx))));
+            .child(
+                button("br-apply", t!("Uygula"), true, can_apply, &p)
+                    .on_click(cx.listener(|this, _, _, cx| this.apply(cx))),
+            );
 
         let errors_box = has_errors.then(|| {
             v_flex()
@@ -878,7 +1079,12 @@ impl Render for BulkRename {
                 .bg(p.danger.opacity(0.10))
                 .text_xs()
                 .text_color(p.danger)
-                .children(self.errors.iter().take(6).map(|e| div().child(crate::i18n::td(e))))
+                .children(
+                    self.errors
+                        .iter()
+                        .take(6)
+                        .map(|e| div().child(crate::i18n::td(e))),
+                )
         });
 
         v_flex()
@@ -894,7 +1100,10 @@ impl Render for BulkRename {
             // Escape leaves, as in every other dialog (the inputs keep their other keys; a text
             // menu open over an input takes the first Escape for itself)
             .capture_key_down(cx.listener(|_, ev: &KeyDownEvent, _, cx| {
-                if ev.keystroke.key == "escape" && !ev.keystroke.modifiers.modified() && !crate::fluent_menu::is_open(cx) {
+                if ev.keystroke.key == "escape"
+                    && !ev.keystroke.modifiers.modified()
+                    && !crate::fluent_menu::is_open(cx)
+                {
                     cx.stop_propagation();
                     cx.emit(BulkRenameEvent::Close);
                 }
@@ -918,24 +1127,47 @@ mod tests {
     fn can_bulk_rename_requires_at_least_two_same_plain_parent_items() {
         assert!(!can_bulk_rename(&[]));
         assert!(!can_bulk_rename(&[PathBuf::from(r"C:\a\one.txt")]));
-        assert!(can_bulk_rename(&[PathBuf::from(r"C:\a\one.txt"), PathBuf::from(r"C:\a\two.txt")]));
-        assert!(!can_bulk_rename(&[PathBuf::from(r"C:\a\one.txt"), PathBuf::from(r"C:\b\two.txt")]));
-        assert!(!can_bulk_rename(&[PathBuf::from("ftp://host/a/one.txt"), PathBuf::from("ftp://host/a/two.txt")]));
-        assert!(!can_bulk_rename(&[PathBuf::from(r"C:\a\pack.zip\one.txt"), PathBuf::from(r"C:\a\pack.zip\two.txt")]));
+        assert!(can_bulk_rename(&[
+            PathBuf::from(r"C:\a\one.txt"),
+            PathBuf::from(r"C:\a\two.txt")
+        ]));
+        assert!(!can_bulk_rename(&[
+            PathBuf::from(r"C:\a\one.txt"),
+            PathBuf::from(r"C:\b\two.txt")
+        ]));
+        assert!(!can_bulk_rename(&[
+            PathBuf::from("ftp://host/a/one.txt"),
+            PathBuf::from("ftp://host/a/two.txt")
+        ]));
+        assert!(!can_bulk_rename(&[
+            PathBuf::from(r"C:\a\pack.zip\one.txt"),
+            PathBuf::from(r"C:\a\pack.zip\two.txt")
+        ]));
     }
 
     #[test]
     fn run_plan_rollback_preserves_files_when_swap_step_fails() {
         use std::os::windows::fs::OpenOptionsExt;
-        let dir = std::env::temp_dir().join(format!("rf-bulkrename-rollback-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("rf-bulkrename-rollback-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("a.txt"), b"alpha").unwrap();
         std::fs::write(dir.join("b.txt"), b"beta").unwrap();
         // Hold a.txt exclusively so moving a.txt -> b.txt (and tmp -> a.txt) fails;
         // rollback must restore b.txt from its temp file without replacing a.txt.
-        let _lock = std::fs::OpenOptions::new().read(true).share_mode(0).open(dir.join("a.txt")).unwrap();
-        let errs = run_plan(&dir, &[("a.txt".into(), "b.txt".into()), ("b.txt".into(), "a.txt".into())]);
+        let _lock = std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(dir.join("a.txt"))
+            .unwrap();
+        let errs = run_plan(
+            &dir,
+            &[
+                ("a.txt".into(), "b.txt".into()),
+                ("b.txt".into(), "a.txt".into()),
+            ],
+        );
         drop(_lock);
         assert!(!errs.is_empty(), "locked swap must report errors");
         assert_eq!(std::fs::read(dir.join("a.txt")).unwrap(), b"alpha");
@@ -957,18 +1189,30 @@ mod tests {
             pairs.push((src, dst));
         }
         let errs = super::run_plan_without_undo(&dir, &pairs);
-        assert!(errs.is_empty(), "forward cyclic 75-file rename failed: {errs:?}");
+        assert!(
+            errs.is_empty(),
+            "forward cyclic 75-file rename failed: {errs:?}"
+        );
         for i in 0..n {
             let dst = format!("f{:03}.txt", (i + 1) % n);
-            assert_eq!(std::fs::read_to_string(dir.join(&dst)).unwrap(), format!("payload-{i}"));
+            assert_eq!(
+                std::fs::read_to_string(dir.join(&dst)).unwrap(),
+                format!("payload-{i}")
+            );
         }
         // Single inverse pass restores every single file back to its original name/content.
         let inv: Vec<(String, String)> = pairs.into_iter().map(|(a, b)| (b, a)).collect();
         let errs = super::run_plan_without_undo(&dir, &inv);
-        assert!(errs.is_empty(), "inverse cyclic 75-file rename failed: {errs:?}");
+        assert!(
+            errs.is_empty(),
+            "inverse cyclic 75-file rename failed: {errs:?}"
+        );
         for i in 0..n {
             let src = format!("f{i:03}.txt");
-            assert_eq!(std::fs::read_to_string(dir.join(&src)).unwrap(), format!("payload-{i}"));
+            assert_eq!(
+                std::fs::read_to_string(dir.join(&src)).unwrap(),
+                format!("payload-{i}")
+            );
         }
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -984,14 +1228,18 @@ mod tests {
         // Simulate crash after moving `a.txt` -> `~rf99999_0_0.tmp`
         let tmp_p = dir.join("~rf99999_0_0.tmp");
         std::fs::write(&tmp_p, b"SAVED-ALPHA").unwrap();
-        let dir_id = super::capture_dir_id(&dir).map(|(v, h, l)| format!("{v}:{h}:{l}")).unwrap();
+        let dir_id = super::capture_dir_id(&dir)
+            .map(|(v, h, l)| format!("{v}:{h}:{l}"))
+            .unwrap();
         let file_id = super::capture_file_id_str(&tmp_p);
         let rnj = rec.join("rename-99999-12345.rnj");
         {
             let mut w = rf_win::journal::Writer::create(&rnj).unwrap();
             w.record(&["D", &dir.to_string_lossy(), &dir_id]).unwrap();
-            w.record(&["S", "0", "a.txt", "~rf99999_0_0.tmp", &file_id]).unwrap();
-            w.record(&["S", "1", "~rf99999_0_0.tmp", "b.txt", &file_id]).unwrap();
+            w.record(&["S", "0", "a.txt", "~rf99999_0_0.tmp", &file_id])
+                .unwrap();
+            w.record(&["S", "1", "~rf99999_0_0.tmp", "b.txt", &file_id])
+                .unwrap();
             w.sync().unwrap();
         }
         let restored = super::recover_interrupted_renames(&rec);
@@ -1014,7 +1262,10 @@ mod tests {
         // 1. Live exclusive lock held on `.rnj` -> list_interrupted_renames MUST skip it.
         let active_rnj = rec.join("rename-active-1.rnj");
         let live_writer = rf_win::journal::Writer::create(&active_rnj).unwrap();
-        assert!(super::list_interrupted_renames(&rec).is_empty(), "locked .rnj must be skipped");
+        assert!(
+            super::list_interrupted_renames(&rec).is_empty(),
+            "locked .rnj must be skipped"
+        );
         drop(live_writer);
 
         // 2. Journal creation failure (file blocking rec_dir) -> aborts BEFORE renaming any file!
@@ -1029,7 +1280,10 @@ mod tests {
         );
         assert!(!errs.is_empty());
         assert!(done.is_empty());
-        assert!(src.is_file(), "source must remain untouched when .rnj cannot be created");
+        assert!(
+            src.is_file(),
+            "source must remain untouched when .rnj cannot be created"
+        );
         assert!(!dir.join("renamed.txt").exists());
 
         // 3. Substituted `~rf*.tmp` inode -> rollback preserves substitute & retains `.rnj`.
@@ -1038,12 +1292,15 @@ mod tests {
         let orig_fid = super::capture_file_id_str(&swap_tmp);
         std::fs::remove_file(&swap_tmp).unwrap();
         std::fs::write(&swap_tmp, b"UNRELATED-SUBSTITUTE").unwrap();
-        let dir_id = super::capture_dir_id(&dir).map(|(v, h, l)| format!("{v}:{h}:{l}")).unwrap();
+        let dir_id = super::capture_dir_id(&dir)
+            .map(|(v, h, l)| format!("{v}:{h}:{l}"))
+            .unwrap();
         let swap_rnj = rec.join("rename-88888-swap.rnj");
         {
             let mut w = rf_win::journal::Writer::create(&swap_rnj).unwrap();
             w.record(&["D", &dir.to_string_lossy(), &dir_id]).unwrap();
-            w.record(&["S", "0", "alpha.txt", "~rf88888_0_0.tmp", &orig_fid]).unwrap();
+            w.record(&["S", "0", "alpha.txt", "~rf88888_0_0.tmp", &orig_fid])
+                .unwrap();
             w.sync().unwrap();
         }
         let outcome = super::rollback_rename_journal(&swap_rnj);

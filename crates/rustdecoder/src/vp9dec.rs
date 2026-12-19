@@ -12,7 +12,6 @@ use std::path::Path;
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT;
 use windows::core::GUID;
 
-
 use crate::d3d11::{Gpu, HwDecoder, Planes, vp9_profile};
 use crate::decoder::{Frame, StreamInfo};
 use crate::dxva::{self, SliceShort};
@@ -82,7 +81,10 @@ impl Vp9Decoder {
     pub fn open(path: &Path) -> Result<Self> {
         let mut file = File::open(path)?;
         let movie = crate::container::read(&mut file)?;
-        let track = movie.video().ok_or(Error::Invalid("no video track"))?.clone();
+        let track = movie
+            .video()
+            .ok_or(Error::Invalid("no video track"))?
+            .clone();
         if !matches!(track.codec, Codec::Vp9 { .. }) {
             return Err(Error::Unsupported("not a VP9 track"));
         }
@@ -90,7 +92,9 @@ impl Vp9Decoder {
         let mut buf = Vec::new();
         track.read_sample(&mut file, 0, &mut buf)?;
         let frames = vp9::split_superframe(&buf)?;
-        let first = frames.first().ok_or(Error::Invalid("empty first VP9 packet"))?;
+        let first = frames
+            .first()
+            .ok_or(Error::Invalid("empty first VP9 packet"))?;
         let h = Parser::new().parse(first)?;
         if !h.key_frame {
             return Err(Error::Invalid("VP9 stream does not start with a key frame"));
@@ -194,9 +198,21 @@ impl Vp9Decoder {
             if let Some(o) = self.ready.pop_front() {
                 // the queue's claim on the surface is now the caller's, ended at the next call
                 self.held = Some(o.surface);
-                let hw = self.hw.as_ref().ok_or(Error::Invalid("frame without decoder"))?;
+                let hw = self
+                    .hw
+                    .as_ref()
+                    .ok_or(Error::Invalid("frame without decoder"))?;
                 self.counter += 1;
-                return Ok(Some(Frame { index: o.surface as u32, texture: hw.texture.clone(), poc: self.counter - 1, pts: o.pts, width: o.width, height: o.height, crop: (0, 0, 0, 0), bit_depth: self.bit_depth }));
+                return Ok(Some(Frame {
+                    index: o.surface as u32,
+                    texture: hw.texture.clone(),
+                    poc: self.counter - 1,
+                    pts: o.pts,
+                    width: o.width,
+                    height: o.height,
+                    crop: (0, 0, 0, 0),
+                    bit_depth: self.bit_depth,
+                }));
             }
             if let Some((data, pts)) = self.frames.pop_front() {
                 self.decode(&data, pts)?;
@@ -218,12 +234,19 @@ impl Vp9Decoder {
 
     fn alloc(&mut self) -> Result<usize> {
         let n = self.hw.as_ref().map_or(0, |h| h.surfaces()).min(POOL);
-        (0..n).find(|&s| self.users[s] == 0).ok_or(Error::Invalid("no free surface"))
+        (0..n)
+            .find(|&s| self.users[s] == 0)
+            .ok_or(Error::Invalid("no free surface"))
     }
 
     fn init(&mut self, w: u32, h: u32) -> Result<()> {
-        let hw = HwDecoder::with_alignment(&self.gpu, &self.profile, self.format, w, h, POOL, 64, 1)?;
-        log::debug!("VP9 decoder on {}: {w}x{h}, {POOL} surfaces, ConfigBitstreamRaw {}", self.gpu.adapter_name, hw.config_bitstream_raw);
+        let hw =
+            HwDecoder::with_alignment(&self.gpu, &self.profile, self.format, w, h, POOL, 64, 1)?;
+        log::debug!(
+            "VP9 decoder on {}: {w}x{h}, {POOL} surfaces, ConfigBitstreamRaw {}",
+            self.gpu.adapter_name,
+            hw.config_bitstream_raw
+        );
         self.hw = Some(hw);
         self.hw_size = (w, h);
         self.slots = [None; 8];
@@ -234,9 +257,15 @@ impl Vp9Decoder {
     fn decode(&mut self, data: &[u8], pts: i64) -> Result<()> {
         let h = self.parser.parse(data)?;
         if let Some(idx) = h.show_existing {
-            let s = self.slots[idx as usize].ok_or(Error::Invalid("VP9 show_existing_frame of an empty slot"))?;
+            let s = self.slots[idx as usize]
+                .ok_or(Error::Invalid("VP9 show_existing_frame of an empty slot"))?;
             self.users[s] += 1;
-            self.ready.push_back(Out { surface: s, pts, width: h.width, height: h.height });
+            self.ready.push_back(Out {
+                surface: s,
+                pts,
+                width: h.width,
+                height: h.height,
+            });
             return Ok(());
         }
         check_supported(&h)?;
@@ -250,7 +279,9 @@ impl Vp9Decoder {
             }
             self.init(h.width, h.height)?;
         } else if !fits {
-            return Err(Error::Unsupported("VP9 inter frame larger than the first frame (the surfaces are sized by the key frame)"));
+            return Err(Error::Unsupported(
+                "VP9 inter frame larger than the first frame (the surfaces are sized by the key frame)",
+            ));
         }
         if !h.is_intra() {
             for i in 0..3 {
@@ -261,11 +292,32 @@ impl Vp9Decoder {
         }
         let surface = self.alloc()?;
         self.feedback = self.feedback.wrapping_add(1).max(1);
-        let use_prev = !h.error_resilient && self.last.is_some_and(|(w, hh, shown)| w == h.width && hh == h.height && shown);
-        let pp = dxva_vp9::pic_params(&PicInfo { header: &h, surface, slots: self.slots, slot_dims: self.parser.ref_dims, use_prev_mvs: use_prev, feedback: self.feedback });
-        let mut slices = [SliceShort { bs_nal_unit_data_location: 0, slice_bytes_in_buffer: data.len() as u32, bad_slice_chopping: 0 }];
+        let use_prev = !h.error_resilient
+            && self
+                .last
+                .is_some_and(|(w, hh, shown)| w == h.width && hh == h.height && shown);
+        let pp = dxva_vp9::pic_params(&PicInfo {
+            header: &h,
+            surface,
+            slots: self.slots,
+            slot_dims: self.parser.ref_dims,
+            use_prev_mvs: use_prev,
+            feedback: self.feedback,
+        });
+        let mut slices = [SliceShort {
+            bs_nal_unit_data_location: 0,
+            slice_bytes_in_buffer: data.len() as u32,
+            bad_slice_chopping: 0,
+        }];
         let hw = self.hw.as_mut().ok_or(Error::Invalid("no decoder"))?;
-        hw.decode(&self.gpu, surface, dxva::bytes_of(&pp), None, &mut slices, data)?;
+        hw.decode(
+            &self.gpu,
+            surface,
+            dxva::bytes_of(&pp),
+            None,
+            &mut slices,
+            data,
+        )?;
 
         // refresh the slots, queue the picture
         for i in 0..8 {
@@ -276,11 +328,17 @@ impl Vp9Decoder {
                 self.users[surface] += 1;
             }
         }
-        self.parser.refresh(h.refresh_frame_flags, h.width, h.height);
+        self.parser
+            .refresh(h.refresh_frame_flags, h.width, h.height);
         self.last = Some((h.width, h.height, h.show_frame));
         if h.show_frame {
             self.users[surface] += 1;
-            self.ready.push_back(Out { surface, pts, width: h.width, height: h.height });
+            self.ready.push_back(Out {
+                surface,
+                pts,
+                width: h.width,
+                height: h.height,
+            });
         }
         Ok(())
     }
@@ -289,7 +347,9 @@ impl Vp9Decoder {
 /// What the header says is wrong with the stream for this decoder, if anything.
 fn check_supported(h: &Header) -> Result<()> {
     if !(h.subsampling_x && h.subsampling_y) {
-        return Err(Error::Unsupported("VP9 other than 4:2:0 (profiles 1 and 3)"));
+        return Err(Error::Unsupported(
+            "VP9 other than 4:2:0 (profiles 1 and 3)",
+        ));
     }
     if h.bit_depth != 8 && h.bit_depth != 10 {
         return Err(Error::Unsupported("VP9 12-bit"));

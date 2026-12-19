@@ -51,20 +51,30 @@ pub(super) fn db_stamp(dir: &Path) -> [(Option<SystemTime>, u64); 3] {
             .map(|m| (m.modified().ok(), m.len()))
             .unwrap_or((None, 0))
     };
-    [one("wpndatabase.db"), one("wpndatabase.db-wal"), one("wpndatabase.db-shm")]
+    [
+        one("wpndatabase.db"),
+        one("wpndatabase.db-wal"),
+        one("wpndatabase.db-shm"),
+    ]
 }
 
 pub(super) fn log_notice(where_from: &str, notice: HintNotice) {
     match notice {
         HintNotice::None => {}
         HintNotice::SelfWriteEchoIgnored => {
-            log::info!("notifications ({where_from}): reading the list modified the notification database; ignoring self-triggered folder echoes (issue 824)");
+            log::info!(
+                "notifications ({where_from}): reading the list modified the notification database; ignoring self-triggered folder echoes (issue 824)"
+            );
         }
         HintNotice::SlowedDown => {
-            log::info!("notifications ({where_from}): the folder keeps changing but the count does not; slowing hint reads down (issue 824)");
+            log::info!(
+                "notifications ({where_from}): the folder keeps changing but the count does not; slowing hint reads down (issue 824)"
+            );
         }
         HintNotice::Stopped => {
-            log::warn!("notifications ({where_from}): the folder keeps changing after self-writing reads; stopping hint reads until the panel opens (issue 824)");
+            log::warn!(
+                "notifications ({where_from}): the folder keeps changing after self-writing reads; stopping hint reads until the panel opens (issue 824)"
+            );
         }
     }
 }
@@ -109,66 +119,74 @@ pub fn start(callback: impl Fn(DotCount) + Send + 'static) -> Dot {
         .ok()
     });
     let hinted = watch.is_some();
-    let spawned = std::thread::Builder::new().name("rf-toast-dot".into()).spawn(move || {
-        init_mta();
-        let mut last: Option<DotCount> = None;
-        let mut last_read: Option<Instant> = None;
-        // (the timer only decides WHEN; every wait below is the time it asks for, so a second hint inside the wait cannot shorten it)
-        let mut timer = HintTimer::default();
-        let tell = |c: DotCount, last: &mut Option<DotCount>| {
-            if *last != Some(c) {
-                callback(c);
-                *last = Some(c);
-            }
-        };
-        let read = |last_read: &mut Option<Instant>| -> (Option<DotCount>, Instant, bool) {
-            let before = dir.as_deref().map(db_stamp);
-            let got = super::listener::count_now().map(|(access, count)| DotCount { access, count });
-            let after = dir.as_deref().map(db_stamp);
-            let finished = Instant::now();
-            *last_read = Some(finished);
-            let may_read = got.is_some_and(|c| c.access.may_read());
-            let wrote_self = may_read && matches!((before, after), (Some(a), Some(b)) if a != b);
-            (got, finished, wrote_self)
-        };
-        let (initial, finished, wrote_self) = read(&mut last_read);
-        if let Some(c) = initial {
-            tell(c, &mut last);
-        }
-        log_notice("dot", timer.read_done(initial.is_some(), finished, wrote_self));
-        loop {
-            let msg = match timer.due(last_read) {
-                None => match rx.recv() {
-                    Ok(m) => Some(m),
-                    Err(_) => break,
-                },
-                Some(at) => match rx.recv_timeout(at.saturating_duration_since(Instant::now())) {
-                    Ok(m) => Some(m),
-                    Err(RecvTimeoutError::Timeout) => None,
-                    Err(RecvTimeoutError::Disconnected) => break,
-                },
+    let spawned = std::thread::Builder::new()
+        .name("rf-toast-dot".into())
+        .spawn(move || {
+            init_mta();
+            let mut last: Option<DotCount> = None;
+            let mut last_read: Option<Instant> = None;
+            // (the timer only decides WHEN; every wait below is the time it asks for, so a second hint inside the wait cannot shorten it)
+            let mut timer = HintTimer::default();
+            let tell = |c: DotCount, last: &mut Option<DotCount>| {
+                if *last != Some(c) {
+                    callback(c);
+                    *last = Some(c);
+                }
             };
-            match msg {
-                Some(Msg::Quit) => break,
-                Some(Msg::Set(c)) => {
-                    tell(c, &mut last);
-                    let now = Instant::now();
-                    last_read = Some(now);
-                    timer.panel_told(now, c.access.may_read() && c.count > 0);
-                }
-                Some(Msg::Hint(at)) => timer.hint(at),
-                Some(Msg::Pause(p)) => timer.set_paused(p, Instant::now()),
-                None => {
-                    let before = last;
-                    let (got, finished, wrote_self) = read(&mut last_read);
-                    if let Some(c) = got {
+            let read = |last_read: &mut Option<Instant>| -> (Option<DotCount>, Instant, bool) {
+                let before = dir.as_deref().map(db_stamp);
+                let got =
+                    super::listener::count_now().map(|(access, count)| DotCount { access, count });
+                let after = dir.as_deref().map(db_stamp);
+                let finished = Instant::now();
+                *last_read = Some(finished);
+                let may_read = got.is_some_and(|c| c.access.may_read());
+                let wrote_self =
+                    may_read && matches!((before, after), (Some(a), Some(b)) if a != b);
+                (got, finished, wrote_self)
+            };
+            let (initial, finished, wrote_self) = read(&mut last_read);
+            if let Some(c) = initial {
+                tell(c, &mut last);
+            }
+            log_notice(
+                "dot",
+                timer.read_done(initial.is_some(), finished, wrote_self),
+            );
+            loop {
+                let msg = match timer.due(last_read) {
+                    None => match rx.recv() {
+                        Ok(m) => Some(m),
+                        Err(_) => break,
+                    },
+                    Some(at) => match rx.recv_timeout(at.saturating_duration_since(Instant::now()))
+                    {
+                        Ok(m) => Some(m),
+                        Err(RecvTimeoutError::Timeout) => None,
+                        Err(RecvTimeoutError::Disconnected) => break,
+                    },
+                };
+                match msg {
+                    Some(Msg::Quit) => break,
+                    Some(Msg::Set(c)) => {
                         tell(c, &mut last);
+                        let now = Instant::now();
+                        last_read = Some(now);
+                        timer.panel_told(now, c.access.may_read() && c.count > 0);
                     }
-                    log_notice("dot", timer.read_done(last != before, finished, wrote_self));
+                    Some(Msg::Hint(at)) => timer.hint(at),
+                    Some(Msg::Pause(p)) => timer.set_paused(p, Instant::now()),
+                    None => {
+                        let before = last;
+                        let (got, finished, wrote_self) = read(&mut last_read);
+                        if let Some(c) = got {
+                            tell(c, &mut last);
+                        }
+                        log_notice("dot", timer.read_done(last != before, finished, wrote_self));
+                    }
                 }
             }
-        }
-    });
+        });
     if let Err(e) = spawned {
         log::warn!("notifications: the dot's thread did not start: {e}");
     }

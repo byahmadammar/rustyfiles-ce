@@ -12,9 +12,15 @@ use std::collections::HashMap;
 use std::ffi::c_void;
 
 use windows::Win32::Graphics::Direct3D::Fxc::{D3DCOMPILE_OPTIMIZATION_LEVEL3, D3DCompile};
-use windows::Win32::Graphics::Direct3D::{D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST, D3D_SRV_DIMENSION_TEXTURE2DARRAY};
+use windows::Win32::Graphics::Direct3D::{
+    D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST, D3D_SRV_DIMENSION_TEXTURE2DARRAY,
+};
 use windows::Win32::Graphics::Direct3D11::*;
-use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT, DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_FORMAT_NV12, DXGI_FORMAT_P010, DXGI_FORMAT_R8_UNORM, DXGI_FORMAT_R8G8_UNORM, DXGI_FORMAT_R16_UNORM, DXGI_FORMAT_R16G16_UNORM, DXGI_SAMPLE_DESC};
+use windows::Win32::Graphics::Dxgi::Common::{
+    DXGI_FORMAT, DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_FORMAT_NV12, DXGI_FORMAT_P010,
+    DXGI_FORMAT_R8_UNORM, DXGI_FORMAT_R8G8_UNORM, DXGI_FORMAT_R16_UNORM, DXGI_FORMAT_R16G16_UNORM,
+    DXGI_SAMPLE_DESC,
+};
 use windows::core::{BOOL, Interface, PCSTR, s};
 
 use crate::hevc::Vui;
@@ -86,12 +92,22 @@ impl Colorimetry {
             18 => Transfer::Hlg,
             _ => Transfer::Sdr,
         };
-        Colorimetry { matrix, full_range: vui.full_range, transfer, bt2020_primaries: vui.colour_primaries == 9 }
+        Colorimetry {
+            matrix,
+            full_range: vui.full_range,
+            transfer,
+            bt2020_primaries: vui.colour_primaries == 9,
+        }
     }
 
     /// BT.709, limited range, SDR.
     pub fn bt709() -> Self {
-        Colorimetry { matrix: Matrix::Bt709, full_range: false, transfer: Transfer::Sdr, bt2020_primaries: false }
+        Colorimetry {
+            matrix: Matrix::Bt709,
+            full_range: false,
+            transfer: Transfer::Sdr,
+            bt2020_primaries: false,
+        }
     }
 }
 
@@ -111,7 +127,15 @@ pub struct Source {
 
 impl Source {
     pub fn from_frame(f: &crate::decoder::Frame) -> Self {
-        Source { texture: f.texture.clone(), slice: f.index, left: f.crop.0, top: f.crop.2, width: f.width, height: f.height, bit_depth: f.bit_depth }
+        Source {
+            texture: f.texture.clone(),
+            slice: f.index,
+            left: f.crop.0,
+            top: f.crop.2,
+            width: f.width,
+            height: f.height,
+            bit_depth: f.bit_depth,
+        }
     }
 }
 
@@ -127,14 +151,23 @@ pub struct Params {
 
 /// Size of a picture of `w` x `h` after turning it by `rotation` degrees.
 pub fn rotated_size(w: u32, h: u32, rotation: u16) -> (u32, u32) {
-    if rotation == 90 || rotation == 270 { (h, w) } else { (w, h) }
+    if rotation == 90 || rotation == 270 {
+        (h, w)
+    } else {
+        (w, h)
+    }
 }
 
 /// The largest size with the aspect ratio of `w` x `h` that fits `max_w` x `max_h` (never above
 /// the original size).
 pub fn fit(w: u32, h: u32, max_w: u32, max_h: u32) -> (u32, u32) {
-    let scale = (max_w as f64 / w as f64).min(max_h as f64 / h as f64).min(1.0);
-    (((w as f64 * scale).round() as u32).max(1), ((h as f64 * scale).round() as u32).max(1))
+    let scale = (max_w as f64 / w as f64)
+        .min(max_h as f64 / h as f64)
+        .min(1.0);
+    (
+        ((w as f64 * scale).round() as u32).max(1),
+        ((h as f64 * scale).round() as u32).max(1),
+    )
 }
 
 /// The BGRA8 texture a picture is converted into.
@@ -291,13 +324,36 @@ fn compile(entry: PCSTR, target: PCSTR) -> Result<Vec<u8>> {
     unsafe {
         let mut code = None;
         let mut err = None;
-        let r = D3DCompile(HLSL.as_ptr() as *const c_void, HLSL.len(), PCSTR::null(), None, None, entry, target, D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &mut code, Some(&mut err));
+        let r = D3DCompile(
+            HLSL.as_ptr() as *const c_void,
+            HLSL.len(),
+            PCSTR::null(),
+            None,
+            None,
+            entry,
+            target,
+            D3DCOMPILE_OPTIMIZATION_LEVEL3,
+            0,
+            &mut code,
+            Some(&mut err),
+        );
         if let Err(e) = r {
-            let msg = err.map(|b| String::from_utf8_lossy(std::slice::from_raw_parts(b.GetBufferPointer() as *const u8, b.GetBufferSize())).into_owned()).unwrap_or_default();
+            let msg = err
+                .map(|b| {
+                    String::from_utf8_lossy(std::slice::from_raw_parts(
+                        b.GetBufferPointer() as *const u8,
+                        b.GetBufferSize(),
+                    ))
+                    .into_owned()
+                })
+                .unwrap_or_default();
             return Err(Error::Gpu(format!("shader compile: {e} {msg}")));
         }
         let b = code.ok_or(Error::Gpu("no shader code".into()))?;
-        Ok(std::slice::from_raw_parts(b.GetBufferPointer() as *const u8, b.GetBufferSize()).to_vec())
+        Ok(
+            std::slice::from_raw_parts(b.GetBufferPointer() as *const u8, b.GetBufferSize())
+                .to_vec(),
+        )
     }
 }
 
@@ -331,7 +387,14 @@ pub struct Converter {
     sampler: ID3D11SamplerState,
     raster: ID3D11RasterizerState,
     cbuf: ID3D11Buffer,
-    views: HashMap<(usize, u32), (ID3D11Texture2D, ID3D11ShaderResourceView, ID3D11ShaderResourceView)>,
+    views: HashMap<
+        (usize, u32),
+        (
+            ID3D11Texture2D,
+            ID3D11ShaderResourceView,
+            ID3D11ShaderResourceView,
+        ),
+    >,
     timers: Vec<TimerSet>,
     next_timer: usize,
     gpu_ns: f64,
@@ -354,19 +417,36 @@ impl Converter {
     /// A converter on the device the pictures are decoded on.
     pub fn new(device: &ID3D11Device, context: &ID3D11DeviceContext) -> Result<Self> {
         // compiled once per process (about 35 ms): every video's device makes its converter from the same code
-        static CODE: std::sync::OnceLock<std::result::Result<[Vec<u8>; 3], String>> = std::sync::OnceLock::new();
+        static CODE: std::sync::OnceLock<std::result::Result<[Vec<u8>; 3], String>> =
+            std::sync::OnceLock::new();
         let code = CODE.get_or_init(|| {
-            let all = || -> Result<[Vec<u8>; 3]> { Ok([compile(s!("vs"), s!("vs_5_0"))?, compile(s!("ps"), s!("ps_5_0"))?, compile(s!("ps_planar"), s!("ps_5_0"))?]) };
+            let all = || -> Result<[Vec<u8>; 3]> {
+                Ok([
+                    compile(s!("vs"), s!("vs_5_0"))?,
+                    compile(s!("ps"), s!("ps_5_0"))?,
+                    compile(s!("ps_planar"), s!("ps_5_0"))?,
+                ])
+            };
             all().map_err(|e| e.to_string())
         });
-        let [vs_code, ps_code, ps_planar_code] = code.as_ref().map_err(|e| Error::Gpu(e.clone()))?;
+        let [vs_code, ps_code, ps_planar_code] =
+            code.as_ref().map_err(|e| Error::Gpu(e.clone()))?;
         unsafe {
             let mut ps_planar = None;
-            gpu("CreatePixelShader (planar)", device.CreatePixelShader(ps_planar_code, None, Some(&mut ps_planar)))?;
+            gpu(
+                "CreatePixelShader (planar)",
+                device.CreatePixelShader(ps_planar_code, None, Some(&mut ps_planar)),
+            )?;
             let mut vs = None;
-            gpu("CreateVertexShader", device.CreateVertexShader(vs_code, None, Some(&mut vs)))?;
+            gpu(
+                "CreateVertexShader",
+                device.CreateVertexShader(vs_code, None, Some(&mut vs)),
+            )?;
             let mut ps = None;
-            gpu("CreatePixelShader", device.CreatePixelShader(ps_code, None, Some(&mut ps)))?;
+            gpu(
+                "CreatePixelShader",
+                device.CreatePixelShader(ps_code, None, Some(&mut ps)),
+            )?;
             let sd = D3D11_SAMPLER_DESC {
                 Filter: D3D11_FILTER_MIN_MAG_MIP_LINEAR,
                 AddressU: D3D11_TEXTURE_ADDRESS_CLAMP,
@@ -377,10 +457,21 @@ impl Converter {
                 ..Default::default()
             };
             let mut sampler = None;
-            gpu("CreateSamplerState", device.CreateSamplerState(&sd, Some(&mut sampler)))?;
-            let rd = D3D11_RASTERIZER_DESC { FillMode: D3D11_FILL_SOLID, CullMode: D3D11_CULL_NONE, DepthClipEnable: BOOL(1), ..Default::default() };
+            gpu(
+                "CreateSamplerState",
+                device.CreateSamplerState(&sd, Some(&mut sampler)),
+            )?;
+            let rd = D3D11_RASTERIZER_DESC {
+                FillMode: D3D11_FILL_SOLID,
+                CullMode: D3D11_CULL_NONE,
+                DepthClipEnable: BOOL(1),
+                ..Default::default()
+            };
             let mut raster = None;
-            gpu("CreateRasterizerState", device.CreateRasterizerState(&rd, Some(&mut raster)))?;
+            gpu(
+                "CreateRasterizerState",
+                device.CreateRasterizerState(&rd, Some(&mut raster)),
+            )?;
             let bd = D3D11_BUFFER_DESC {
                 ByteWidth: std::mem::size_of::<Constants>() as u32,
                 Usage: D3D11_USAGE_DYNAMIC,
@@ -389,7 +480,10 @@ impl Converter {
                 ..Default::default()
             };
             let mut cbuf = None;
-            gpu("CreateBuffer", device.CreateBuffer(&bd, None, Some(&mut cbuf)))?;
+            gpu(
+                "CreateBuffer",
+                device.CreateBuffer(&bd, None, Some(&mut cbuf)),
+            )?;
             let none = || Error::Gpu("device returned nothing".into());
             Ok(Self {
                 device: device.clone(),
@@ -422,21 +516,46 @@ impl Converter {
                 MipLevels: 1,
                 ArraySize: 1,
                 Format: DXGI_FORMAT_B8G8R8A8_UNORM,
-                SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+                SampleDesc: DXGI_SAMPLE_DESC {
+                    Count: 1,
+                    Quality: 0,
+                },
                 Usage: D3D11_USAGE_DEFAULT,
                 BindFlags: (D3D11_BIND_RENDER_TARGET.0 | D3D11_BIND_SHADER_RESOURCE.0) as u32,
                 ..Default::default()
             };
             let mut t = None;
-            gpu("CreateTexture2D (target)", self.device.CreateTexture2D(&d, None, Some(&mut t)))?;
+            gpu(
+                "CreateTexture2D (target)",
+                self.device.CreateTexture2D(&d, None, Some(&mut t)),
+            )?;
             let texture = t.ok_or(Error::Gpu("no texture".into()))?;
             let mut rtv = None;
-            gpu("CreateRenderTargetView", self.device.CreateRenderTargetView(&texture, None, Some(&mut rtv)))?;
-            Ok(Target { texture, rtv: rtv.ok_or(Error::Gpu("no view".into()))?, width, height })
+            gpu(
+                "CreateRenderTargetView",
+                self.device
+                    .CreateRenderTargetView(&texture, None, Some(&mut rtv)),
+            )?;
+            Ok(Target {
+                texture,
+                rtv: rtv.ok_or(Error::Gpu("no view".into()))?,
+                width,
+                height,
+            })
         }
     }
 
-    fn planes(&mut self, tex: &ID3D11Texture2D, slice: u32) -> Result<(ID3D11ShaderResourceView, ID3D11ShaderResourceView, u32, u32, DXGI_FORMAT)> {
+    fn planes(
+        &mut self,
+        tex: &ID3D11Texture2D,
+        slice: u32,
+    ) -> Result<(
+        ID3D11ShaderResourceView,
+        ID3D11ShaderResourceView,
+        u32,
+        u32,
+        DXGI_FORMAT,
+    )> {
         let mut desc = D3D11_TEXTURE2D_DESC::default();
         unsafe { tex.GetDesc(&mut desc) };
         let (fy, fc) = match desc.Format {
@@ -444,7 +563,11 @@ impl Converter {
             DXGI_FORMAT_P010 => (DXGI_FORMAT_R16_UNORM, DXGI_FORMAT_R16G16_UNORM),
             // planar Y, U, V in one texture (pictures decoded on the CPU): one view serves all
             DXGI_FORMAT_R16_UNORM => (DXGI_FORMAT_R16_UNORM, DXGI_FORMAT_R16_UNORM),
-            _ => return Err(Error::Unsupported("surface format other than NV12, P010 and planar R16")),
+            _ => {
+                return Err(Error::Unsupported(
+                    "surface format other than NV12, P010 and planar R16",
+                ));
+            }
         };
         let key = (tex.as_raw() as usize, slice);
         if let Some((_, y, c)) = self.views.get(&key) {
@@ -454,10 +577,22 @@ impl Converter {
             self.views.clear();
         }
         let make = |f: DXGI_FORMAT| -> Result<ID3D11ShaderResourceView> {
-            let mut vd = D3D11_SHADER_RESOURCE_VIEW_DESC { Format: f, ViewDimension: D3D_SRV_DIMENSION_TEXTURE2DARRAY, ..Default::default() };
-            vd.Anonymous.Texture2DArray = D3D11_TEX2D_ARRAY_SRV { MostDetailedMip: 0, MipLevels: 1, FirstArraySlice: slice, ArraySize: 1 };
+            let mut vd = D3D11_SHADER_RESOURCE_VIEW_DESC {
+                Format: f,
+                ViewDimension: D3D_SRV_DIMENSION_TEXTURE2DARRAY,
+                ..Default::default()
+            };
+            vd.Anonymous.Texture2DArray = D3D11_TEX2D_ARRAY_SRV {
+                MostDetailedMip: 0,
+                MipLevels: 1,
+                FirstArraySlice: slice,
+                ArraySize: 1,
+            };
             let mut v = None;
-            gpu("CreateShaderResourceView", unsafe { self.device.CreateShaderResourceView(tex, Some(&vd), Some(&mut v)) })?;
+            gpu("CreateShaderResourceView", unsafe {
+                self.device
+                    .CreateShaderResourceView(tex, Some(&vd), Some(&mut v))
+            })?;
             v.ok_or(Error::Gpu("no view".into()))
         };
         let (y, c) = (make(fy)?, make(fc)?);
@@ -469,11 +604,19 @@ impl Converter {
         let bd = src.bit_depth as i32;
         let maxv = ((1u32 << bd) - 1) as f64;
         let k = (1u32 << (bd - 8)) as f64;
-        let (yoff, ygain, cgain) = if p.colour.full_range { (0.0, 1.0, 1.0) } else { (16.0 * k / maxv, maxv / (219.0 * k), maxv / (224.0 * k)) };
+        let (yoff, ygain, cgain) = if p.colour.full_range {
+            (0.0, 1.0, 1.0)
+        } else {
+            (16.0 * k / maxv, maxv / (219.0 * k), maxv / (224.0 * k))
+        };
         let cmid = 128.0 * k / maxv;
         let (kr, kb) = p.colour.matrix.k();
         let kg = 1.0 - kr - kb;
-        let sample_scale = if bd > 8 { 65535.0 / (((1u32 << (16 - bd)) as f64) * maxv) } else { 1.0 };
+        let sample_scale = if bd > 8 {
+            65535.0 / (((1u32 << (16 - bd)) as f64) * maxv)
+        } else {
+            1.0
+        };
         let rot = match p.rotation % 360 {
             90 => 1.0,
             180 => 2.0,
@@ -487,11 +630,30 @@ impl Converter {
         };
         Constants {
             surf: [surf.0 as f32, surf.1 as f32, 0.0, 0.0],
-            crop: [src.left as f32, src.top as f32, src.width as f32, src.height as f32],
+            crop: [
+                src.left as f32,
+                src.top as f32,
+                src.width as f32,
+                src.height as f32,
+            ],
             yp: [yoff as f32, ygain as f32, cmid as f32, cgain as f32],
-            coef: [(2.0 * (1.0 - kr)) as f32, (2.0 * kb * (1.0 - kb) / kg) as f32, (2.0 * kr * (1.0 - kr) / kg) as f32, (2.0 * (1.0 - kb)) as f32],
+            coef: [
+                (2.0 * (1.0 - kr)) as f32,
+                (2.0 * kb * (1.0 - kb) / kg) as f32,
+                (2.0 * kr * (1.0 - kr) / kg) as f32,
+                (2.0 * (1.0 - kb)) as f32,
+            ],
             misc: [sample_scale as f32, rot, if p.flip { 1.0 } else { 0.0 }, tf],
-            gamut: [if p.colour.bt2020_primaries && p.colour.transfer != Transfer::Sdr { 1.0 } else { 0.0 }, 0.0, 0.0, 0.0],
+            gamut: [
+                if p.colour.bt2020_primaries && p.colour.transfer != Transfer::Sdr {
+                    1.0
+                } else {
+                    0.0
+                },
+                0.0,
+                0.0,
+                0.0,
+            ],
             planar: [0.0; 4],
             vorg: [0.0; 4],
         }
@@ -511,12 +673,25 @@ impl Converter {
         unsafe {
             let mut d = D3D11_TEXTURE2D_DESC::default();
             texture.GetDesc(&mut d);
-            if d.Format != DXGI_FORMAT_B8G8R8A8_UNORM || d.BindFlags & D3D11_BIND_RENDER_TARGET.0 as u32 == 0 {
-                return Err(Error::Unsupported("target texture other than a BGRA8 render target"));
+            if d.Format != DXGI_FORMAT_B8G8R8A8_UNORM
+                || d.BindFlags & D3D11_BIND_RENDER_TARGET.0 as u32 == 0
+            {
+                return Err(Error::Unsupported(
+                    "target texture other than a BGRA8 render target",
+                ));
             }
             let mut rtv = None;
-            gpu("CreateRenderTargetView", self.device.CreateRenderTargetView(texture, None, Some(&mut rtv)))?;
-            Ok(Target { texture: texture.clone(), rtv: rtv.ok_or(Error::Gpu("no view".into()))?, width: d.Width, height: d.Height })
+            gpu(
+                "CreateRenderTargetView",
+                self.device
+                    .CreateRenderTargetView(texture, None, Some(&mut rtv)),
+            )?;
+            Ok(Target {
+                texture: texture.clone(),
+                rtv: rtv.ok_or(Error::Gpu("no view".into()))?,
+                width: d.Width,
+                height: d.Height,
+            })
         }
     }
 
@@ -533,7 +708,13 @@ impl Converter {
 
     /// Like [`Converter::convert`], into the rectangle `(x, y, width, height)` of the target
     /// only (a letterboxed picture); the rest of the target is left as it is.
-    pub fn convert_rect(&mut self, src: &Source, params: &Params, dst: &Target, rect: (i32, i32, u32, u32)) -> Result<()> {
+    pub fn convert_rect(
+        &mut self,
+        src: &Source,
+        params: &Params,
+        dst: &Target,
+        rect: (i32, i32, u32, u32),
+    ) -> Result<()> {
         let (ysrv, csrv, sw, sh, format) = self.planes(&src.texture, src.slice)?;
         if src.left + src.width > sw || src.top + src.height > sh {
             return Err(Error::Invalid("visible rectangle outside the surface"));
@@ -552,19 +733,35 @@ impl Converter {
                 c.planar = [0.0, hy as f32, sw as f32, 0.0];
                 c.vorg = [0.0, hy as f32, 0.0, 0.0];
             } else {
-                return Err(Error::Invalid("planar picture: texture height is neither 2 nor 3 times the picture height"));
+                return Err(Error::Invalid(
+                    "planar picture: texture height is neither 2 nor 3 times the picture height",
+                ));
             }
         }
         unsafe {
             let ctx = self.context.clone();
             let mut m = D3D11_MAPPED_SUBRESOURCE::default();
-            gpu("Map (constants)", ctx.Map(&self.cbuf, 0, D3D11_MAP_WRITE_DISCARD, 0, Some(&mut m)))?;
-            std::ptr::copy_nonoverlapping(&c as *const Constants as *const u8, m.pData as *mut u8, std::mem::size_of::<Constants>());
+            gpu(
+                "Map (constants)",
+                ctx.Map(&self.cbuf, 0, D3D11_MAP_WRITE_DISCARD, 0, Some(&mut m)),
+            )?;
+            std::ptr::copy_nonoverlapping(
+                &c as *const Constants as *const u8,
+                m.pData as *mut u8,
+                std::mem::size_of::<Constants>(),
+            );
             ctx.Unmap(&self.cbuf, 0);
 
             let timer = self.timer_begin();
             ctx.OMSetRenderTargets(Some(&[Some(dst.rtv.clone())]), None);
-            ctx.RSSetViewports(Some(&[D3D11_VIEWPORT { TopLeftX: rect.0 as f32, TopLeftY: rect.1 as f32, Width: rect.2 as f32, Height: rect.3 as f32, MinDepth: 0.0, MaxDepth: 1.0 }]));
+            ctx.RSSetViewports(Some(&[D3D11_VIEWPORT {
+                TopLeftX: rect.0 as f32,
+                TopLeftY: rect.1 as f32,
+                Width: rect.2 as f32,
+                Height: rect.3 as f32,
+                MinDepth: 0.0,
+                MaxDepth: 1.0,
+            }]));
             ctx.RSSetState(&self.raster);
             ctx.IASetInputLayout(None);
             ctx.IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
@@ -587,14 +784,33 @@ impl Converter {
             if self.timers.len() < 4 {
                 let mk = |q: D3D11_QUERY| -> Option<ID3D11Query> {
                     let mut o = None;
-                    self.device.CreateQuery(&D3D11_QUERY_DESC { Query: q, MiscFlags: 0 }, Some(&mut o)).ok()?;
+                    self.device
+                        .CreateQuery(
+                            &D3D11_QUERY_DESC {
+                                Query: q,
+                                MiscFlags: 0,
+                            },
+                            Some(&mut o),
+                        )
+                        .ok()?;
                     o
                 };
-                let (d, b, e) = (mk(D3D11_QUERY_TIMESTAMP_DISJOINT)?, mk(D3D11_QUERY_TIMESTAMP)?, mk(D3D11_QUERY_TIMESTAMP)?);
-                self.timers.push(TimerSet { disjoint: d, begin: b, end: e, busy: false });
+                let (d, b, e) = (
+                    mk(D3D11_QUERY_TIMESTAMP_DISJOINT)?,
+                    mk(D3D11_QUERY_TIMESTAMP)?,
+                    mk(D3D11_QUERY_TIMESTAMP)?,
+                );
+                self.timers.push(TimerSet {
+                    disjoint: d,
+                    begin: b,
+                    end: e,
+                    busy: false,
+                });
             }
             let n = self.timers.len();
-            let i = (0..n).map(|k| (self.next_timer + k) % n).find(|&i| !self.timers[i].busy)?;
+            let i = (0..n)
+                .map(|k| (self.next_timer + k) % n)
+                .find(|&i| !self.timers[i].busy)?;
             self.next_timer = i + 1;
             let t = &self.timers[i];
             self.context.Begin(&t.disjoint);
@@ -618,14 +834,26 @@ impl Converter {
                 continue;
             }
             unsafe {
-                let mut dj = D3D11_QUERY_DATA_TIMESTAMP_DISJOINT { Frequency: 0, Disjoint: BOOL(0) };
-                let _ = self.context.GetData(&t.disjoint, Some(&mut dj as *mut _ as *mut c_void), std::mem::size_of_val(&dj) as u32, 0);
+                let mut dj = D3D11_QUERY_DATA_TIMESTAMP_DISJOINT {
+                    Frequency: 0,
+                    Disjoint: BOOL(0),
+                };
+                let _ = self.context.GetData(
+                    &t.disjoint,
+                    Some(&mut dj as *mut _ as *mut c_void),
+                    std::mem::size_of_val(&dj) as u32,
+                    0,
+                );
                 if dj.Frequency == 0 {
                     continue; // not finished (S_FALSE leaves the data alone)
                 }
                 let (mut a, mut b) = (u64::MAX, u64::MAX);
-                let _ = self.context.GetData(&t.begin, Some(&mut a as *mut _ as *mut c_void), 8, 0);
-                let _ = self.context.GetData(&t.end, Some(&mut b as *mut _ as *mut c_void), 8, 0);
+                let _ = self
+                    .context
+                    .GetData(&t.begin, Some(&mut a as *mut _ as *mut c_void), 8, 0);
+                let _ = self
+                    .context
+                    .GetData(&t.end, Some(&mut b as *mut _ as *mut c_void), 8, 0);
                 t.busy = false;
                 if !dj.Disjoint.as_bool() && a != u64::MAX && b != u64::MAX && b >= a {
                     self.gpu_ns += (b - a) as f64 * 1e9 / dj.Frequency as f64;
@@ -639,7 +867,14 @@ impl Converter {
     /// timestamp queries read back a few frames late).
     pub fn gpu_time(&mut self) -> (f64, u64) {
         self.collect_timers();
-        if self.gpu_samples == 0 { (0.0, 0) } else { (self.gpu_ns / self.gpu_samples as f64 / 1e6, self.gpu_samples) }
+        if self.gpu_samples == 0 {
+            (0.0, 0)
+        } else {
+            (
+                self.gpu_ns / self.gpu_samples as f64 / 1e6,
+                self.gpu_samples,
+            )
+        }
     }
 
     /// The picture as a thumbnail, its long side at most `max_side` (never enlarged): BGRA8, top-down rows, `(width, height,
@@ -648,7 +883,12 @@ impl Converter {
     /// Only the thumbnail crosses to the CPU (a 256 px one is 256 KB; reading back a 4K frame was 12-24 MB and most of the
     /// time). The frame is converted at the thumbnail's size times a power of two, no more than twice smaller than the frame
     /// (so the bilinear sampler does not skip pixels), and the GPU's mipmaps average it down from there by halves.
-    pub fn thumbnail(&mut self, src: &Source, params: &Params, max_side: u32) -> Result<(u32, u32, Vec<u8>)> {
+    pub fn thumbnail(
+        &mut self,
+        src: &Source,
+        params: &Params,
+        max_side: u32,
+    ) -> Result<(u32, u32, Vec<u8>)> {
         let (w, h) = rotated_size(src.width, src.height, params.rotation);
         let (tw, th) = fit(w, h, max_side.max(1), max_side.max(1));
         let (tw, th) = (tw.max(1), th.max(1));
@@ -659,21 +899,42 @@ impl Converter {
         }
         let (bw, bh) = (tw << levels, th << levels);
         unsafe {
-            if self.thumb.as_ref().is_none_or(|t| t.size != (tw, th, levels)) {
+            if self
+                .thumb
+                .as_ref()
+                .is_none_or(|t| t.size != (tw, th, levels))
+            {
                 self.thumb = Some(self.thumb_textures(tw, th, levels)?);
             }
             let t = self.thumb.as_ref().unwrap();
-            let (target, srv, staging) = (Target { texture: t.target.texture.clone(), rtv: t.target.rtv.clone(), width: bw, height: bh }, t.srv.clone(), t.staging.clone());
+            let (target, srv, staging) = (
+                Target {
+                    texture: t.target.texture.clone(),
+                    rtv: t.target.rtv.clone(),
+                    width: bw,
+                    height: bh,
+                },
+                t.srv.clone(),
+                t.staging.clone(),
+            );
             self.convert(src, params, &target)?;
             if let Some(srv) = &srv {
                 self.context.GenerateMips(srv);
             }
-            self.context.CopySubresourceRegion(&staging, 0, 0, 0, 0, &target.texture, levels, None);
+            self.context
+                .CopySubresourceRegion(&staging, 0, 0, 0, 0, &target.texture, levels, None);
             let mut m = D3D11_MAPPED_SUBRESOURCE::default();
-            gpu("Map", self.context.Map(&staging, 0, D3D11_MAP_READ, 0, Some(&mut m)))?;
+            gpu(
+                "Map",
+                self.context
+                    .Map(&staging, 0, D3D11_MAP_READ, 0, Some(&mut m)),
+            )?;
             let mut out = Vec::with_capacity((tw * th * 4) as usize);
             for row in 0..th as usize {
-                out.extend_from_slice(std::slice::from_raw_parts((m.pData as *const u8).add(row * m.RowPitch as usize), tw as usize * 4));
+                out.extend_from_slice(std::slice::from_raw_parts(
+                    (m.pData as *const u8).add(row * m.RowPitch as usize),
+                    tw as usize * 4,
+                ));
             }
             self.context.Unmap(&staging, 0);
             Ok((tw, th, out))
@@ -689,20 +950,38 @@ impl Converter {
                 MipLevels: levels + 1,
                 ArraySize: 1,
                 Format: DXGI_FORMAT_B8G8R8A8_UNORM,
-                SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+                SampleDesc: DXGI_SAMPLE_DESC {
+                    Count: 1,
+                    Quality: 0,
+                },
                 Usage: D3D11_USAGE_DEFAULT,
                 BindFlags: (D3D11_BIND_RENDER_TARGET.0 | D3D11_BIND_SHADER_RESOURCE.0) as u32,
-                MiscFlags: if levels > 0 { D3D11_RESOURCE_MISC_GENERATE_MIPS.0 as u32 } else { 0 },
+                MiscFlags: if levels > 0 {
+                    D3D11_RESOURCE_MISC_GENERATE_MIPS.0 as u32
+                } else {
+                    0
+                },
                 ..Default::default()
             };
             let mut t = None;
-            gpu("CreateTexture2D (thumbnail)", self.device.CreateTexture2D(&d, None, Some(&mut t)))?;
+            gpu(
+                "CreateTexture2D (thumbnail)",
+                self.device.CreateTexture2D(&d, None, Some(&mut t)),
+            )?;
             let texture = t.ok_or(Error::Gpu("no texture".into()))?;
             let mut rtv = None;
-            gpu("CreateRenderTargetView", self.device.CreateRenderTargetView(&texture, None, Some(&mut rtv)))?;
+            gpu(
+                "CreateRenderTargetView",
+                self.device
+                    .CreateRenderTargetView(&texture, None, Some(&mut rtv)),
+            )?;
             let mut srv = None;
             if levels > 0 {
-                gpu("CreateShaderResourceView (thumbnail)", self.device.CreateShaderResourceView(&texture, None, Some(&mut srv)))?;
+                gpu(
+                    "CreateShaderResourceView (thumbnail)",
+                    self.device
+                        .CreateShaderResourceView(&texture, None, Some(&mut srv)),
+                )?;
             }
             let sd = D3D11_TEXTURE2D_DESC {
                 Width: tw,
@@ -710,16 +989,27 @@ impl Converter {
                 MipLevels: 1,
                 ArraySize: 1,
                 Format: DXGI_FORMAT_B8G8R8A8_UNORM,
-                SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+                SampleDesc: DXGI_SAMPLE_DESC {
+                    Count: 1,
+                    Quality: 0,
+                },
                 Usage: D3D11_USAGE_STAGING,
                 CPUAccessFlags: D3D11_CPU_ACCESS_READ.0 as u32,
                 ..Default::default()
             };
             let mut st = None;
-            gpu("CreateTexture2D (thumbnail staging)", self.device.CreateTexture2D(&sd, None, Some(&mut st)))?;
+            gpu(
+                "CreateTexture2D (thumbnail staging)",
+                self.device.CreateTexture2D(&sd, None, Some(&mut st)),
+            )?;
             Ok(ThumbTextures {
                 size: (tw, th, levels),
-                target: Target { texture, rtv: rtv.ok_or(Error::Gpu("no view".into()))?, width: bw, height: bh },
+                target: Target {
+                    texture,
+                    rtv: rtv.ok_or(Error::Gpu("no view".into()))?,
+                    width: bw,
+                    height: bh,
+                },
                 srv,
                 staging: st.ok_or(Error::Gpu("no texture".into()))?,
             })
@@ -729,29 +1019,46 @@ impl Converter {
     /// Copies a target to the CPU as RGBA bytes, row after row (for tests). Waits for the GPU.
     pub fn read_rgba(&mut self, t: &Target) -> Result<Vec<u8>> {
         unsafe {
-            if self.staging.as_ref().is_none_or(|(_, w, h)| (*w, *h) != (t.width, t.height)) {
+            if self
+                .staging
+                .as_ref()
+                .is_none_or(|(_, w, h)| (*w, *h) != (t.width, t.height))
+            {
                 let d = D3D11_TEXTURE2D_DESC {
                     Width: t.width,
                     Height: t.height,
                     MipLevels: 1,
                     ArraySize: 1,
                     Format: DXGI_FORMAT_B8G8R8A8_UNORM,
-                    SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+                    SampleDesc: DXGI_SAMPLE_DESC {
+                        Count: 1,
+                        Quality: 0,
+                    },
                     Usage: D3D11_USAGE_STAGING,
                     CPUAccessFlags: D3D11_CPU_ACCESS_READ.0 as u32,
                     ..Default::default()
                 };
                 let mut s = None;
-                gpu("CreateTexture2D (staging)", self.device.CreateTexture2D(&d, None, Some(&mut s)))?;
+                gpu(
+                    "CreateTexture2D (staging)",
+                    self.device.CreateTexture2D(&d, None, Some(&mut s)),
+                )?;
                 self.staging = Some((s.ok_or(Error::Gpu("no texture".into()))?, t.width, t.height));
             }
             let staging = &self.staging.as_ref().unwrap().0;
             self.context.CopyResource(staging, &t.texture);
             let mut m = D3D11_MAPPED_SUBRESOURCE::default();
-            gpu("Map", self.context.Map(staging, 0, D3D11_MAP_READ, 0, Some(&mut m)))?;
+            gpu(
+                "Map",
+                self.context
+                    .Map(staging, 0, D3D11_MAP_READ, 0, Some(&mut m)),
+            )?;
             let mut out = Vec::with_capacity((t.width * t.height * 4) as usize);
             for row in 0..t.height as usize {
-                let line = std::slice::from_raw_parts((m.pData as *const u8).add(row * m.RowPitch as usize), t.width as usize * 4);
+                let line = std::slice::from_raw_parts(
+                    (m.pData as *const u8).add(row * m.RowPitch as usize),
+                    t.width as usize * 4,
+                );
                 for px in line.chunks_exact(4) {
                     out.extend_from_slice(&[px[2], px[1], px[0], px[3]]);
                 }
@@ -768,14 +1075,22 @@ mod tests {
 
     #[test]
     fn colour_from_vui() {
-        let mut v = Vui { colour_primaries: 2, transfer_characteristics: 2, matrix_coefficients: 2, ..Default::default() };
+        let mut v = Vui {
+            colour_primaries: 2,
+            transfer_characteristics: 2,
+            matrix_coefficients: 2,
+            ..Default::default()
+        };
         assert_eq!(Colorimetry::from_vui(&v, 1920, 1080).matrix, Matrix::Bt709);
         assert_eq!(Colorimetry::from_vui(&v, 640, 360).matrix, Matrix::Bt601);
         v.matrix_coefficients = 9;
         v.colour_primaries = 9;
         v.transfer_characteristics = 16;
         let c = Colorimetry::from_vui(&v, 3840, 2160);
-        assert_eq!((c.matrix, c.transfer, c.bt2020_primaries), (Matrix::Bt2020, Transfer::Pq, true));
+        assert_eq!(
+            (c.matrix, c.transfer, c.bt2020_primaries),
+            (Matrix::Bt2020, Transfer::Pq, true)
+        );
     }
 
     #[test]

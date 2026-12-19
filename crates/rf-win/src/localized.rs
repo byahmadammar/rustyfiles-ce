@@ -45,7 +45,10 @@ pub fn folder_label(dir: &Path, attrs: Option<u32>) -> Option<Arc<str>> {
     let a = attrs.unwrap_or_else(|| unsafe { GetFileAttributesW(PCWSTR(long_path(dir).as_ptr())) });
     // Explorer only looks at desktop.ini of read-only or system folders (PathIsSystemFolder)
     let label = if a != u32::MAX && a & DIRECTORY != 0 && a & (READONLY | SYSTEM) != 0 {
-        std::fs::read(dir.join("desktop.ini")).ok().and_then(|raw| resource_name(&decode(&raw))).and_then(|r| resolve(&r))
+        std::fs::read(dir.join("desktop.ini"))
+            .ok()
+            .and_then(|raw| resource_name(&decode(&raw)))
+            .and_then(|r| resolve(&r))
     } else {
         None
     };
@@ -75,7 +78,10 @@ pub fn is_known(dir: &Path) -> bool {
 /// from a worker thread only. Returns how many of them have a localized name (when it is more than none, what is on the screen
 /// should be drawn again).
 pub fn warm<I: IntoIterator<Item = PathBuf>>(dirs: I) -> usize {
-    dirs.into_iter().filter(|d| !is_known(d)).filter(|d| folder_label(d, None).is_some()).count()
+    dirs.into_iter()
+        .filter(|d| !is_known(d))
+        .filter(|d| folder_label(d, None).is_some())
+        .count()
 }
 
 /// A UNC path or a network drive letter (reading desktop.ini there costs a round trip).
@@ -102,10 +108,16 @@ fn decode(raw: &[u8]) -> String {
 
 fn decode_with_codepage(raw: &[u8], codepage: u32) -> String {
     if raw.starts_with(&[0xFF, 0xFE]) {
-        let units: Vec<u16> = raw[2..].chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+        let units: Vec<u16> = raw[2..]
+            .chunks_exact(2)
+            .map(|c| u16::from_le_bytes([c[0], c[1]]))
+            .collect();
         String::from_utf16_lossy(&units)
     } else {
-        crate::encoding::decode_ini_ansi(raw.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(raw), codepage)
+        crate::encoding::decode_ini_ansi(
+            raw.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(raw),
+            codepage,
+        )
     }
 }
 
@@ -143,7 +155,11 @@ fn resolve(res: &str) -> Option<Arc<str>> {
     let got = unsafe {
         let input = wide(expand_env(res));
         let mut out = vec![0u16; 512];
-        SHLoadIndirectString(PCWSTR(input.as_ptr()), &mut out, None).ok().map(|_| from_wide(&out)).filter(|s| !s.is_empty()).map(Arc::<str>::from)
+        SHLoadIndirectString(PCWSTR(input.as_ptr()), &mut out, None)
+            .ok()
+            .map(|_| from_wide(&out))
+            .filter(|s| !s.is_empty())
+            .map(Arc::<str>::from)
     };
     if let Ok(mut c) = by_resource().lock() {
         c.insert(res.to_string(), got.clone());
@@ -190,20 +206,46 @@ mod tests {
         let mut gbk = b"[.ShellClassInfo]\r\nLocalizedResourceName=".to_vec();
         // GBK bytes for a Chinese folder alias, independent of the test machine's locale.
         gbk.extend_from_slice(&[0xD6, 0xD0, 0xCE, 0xC4]);
-        assert_eq!(resource_name(&decode_with_codepage(&gbk, 936)).as_deref(), Some("中文"));
+        assert_eq!(
+            resource_name(&decode_with_codepage(&gbk, 936)).as_deref(),
+            Some("中文")
+        );
         let utf8 = "[.ShellClassInfo]\r\nLocalizedResourceName=中文";
-        assert_eq!(resource_name(&decode_with_codepage(utf8.as_bytes(), 936)).as_deref(), Some("中文"));
-        let utf16: Vec<u8> = [0xff, 0xfe].into_iter().chain(utf8.encode_utf16().flat_map(u16::to_le_bytes)).collect();
-        assert_eq!(resource_name(&decode_with_codepage(&utf16, 936)).as_deref(), Some("中文"));
+        assert_eq!(
+            resource_name(&decode_with_codepage(utf8.as_bytes(), 936)).as_deref(),
+            Some("中文")
+        );
+        let utf16: Vec<u8> = [0xff, 0xfe]
+            .into_iter()
+            .chain(utf8.encode_utf16().flat_map(u16::to_le_bytes))
+            .collect();
+        assert_eq!(
+            resource_name(&decode_with_codepage(&utf16, 936)).as_deref(),
+            Some("中文")
+        );
     }
 
     #[test]
     fn parses_ini() {
         let ini = "\r\n[.ShellClassInfo]\r\nLocalizedResourceName=@%SystemRoot%\\system32\\shell32.dll,-21813\r\n";
-        assert_eq!(resource_name(ini).as_deref(), Some("@%SystemRoot%\\system32\\shell32.dll,-21813"));
+        assert_eq!(
+            resource_name(ini).as_deref(),
+            Some("@%SystemRoot%\\system32\\shell32.dll,-21813")
+        );
         assert_eq!(resource_name("[Other]\nLocalizedResourceName=x\n"), None);
-        assert_eq!(resource_name("[.shellclassinfo]\nIconResource=a\nlocalizedresourcename = Klasörüm\n").as_deref(), Some("Klasörüm"));
-        let utf16: Vec<u8> = [0xFF, 0xFE].into_iter().chain("[.ShellClassInfo]\nLocalizedResourceName=Ad\n".encode_utf16().flat_map(u16::to_le_bytes)).collect();
+        assert_eq!(
+            resource_name("[.shellclassinfo]\nIconResource=a\nlocalizedresourcename = Klasörüm\n")
+                .as_deref(),
+            Some("Klasörüm")
+        );
+        let utf16: Vec<u8> = [0xFF, 0xFE]
+            .into_iter()
+            .chain(
+                "[.ShellClassInfo]\nLocalizedResourceName=Ad\n"
+                    .encode_utf16()
+                    .flat_map(u16::to_le_bytes),
+            )
+            .collect();
         assert_eq!(resource_name(&decode(&utf16)).as_deref(), Some("Ad"));
     }
 
@@ -221,7 +263,11 @@ mod tests {
         let missing = folder_label(&plain, None);
         std::fs::remove_dir_all(&plain).unwrap();
 
-        assert!(got.as_deref().is_some_and(|s| !s.is_empty() && !s.starts_with('@')), "{got:?}");
+        assert!(
+            got.as_deref()
+                .is_some_and(|s| !s.is_empty() && !s.starts_with('@')),
+            "{got:?}"
+        );
         assert_eq!(missing, None);
     }
 
@@ -241,13 +287,20 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
         let sub = d.join("salt");
         std::fs::create_dir_all(&sub).unwrap();
-        std::fs::write(sub.join("desktop.ini"), "[.ShellClassInfo]\r\nLocalizedResourceName=Önbellek Adı\r\n").unwrap();
+        std::fs::write(
+            sub.join("desktop.ini"),
+            "[.ShellClassInfo]\r\nLocalizedResourceName=Önbellek Adı\r\n",
+        )
+        .unwrap();
         let mut perm = std::fs::metadata(&sub).unwrap().permissions();
         perm.set_readonly(true); // Explorer reads desktop.ini of read-only or system folders only
         std::fs::set_permissions(&sub, perm).unwrap();
 
         assert_eq!(label_if_known(&sub), None);
-        assert!(!is_known(&sub), "the cache-only call must not fill the cache");
+        assert!(
+            !is_known(&sub),
+            "the cache-only call must not fill the cache"
+        );
         assert_eq!(warm([sub.clone(), d.clone()]), 1);
         assert!(is_known(&sub) && is_known(&d));
         assert_eq!(label_if_known(&sub).as_deref(), Some("Önbellek Adı"));
@@ -266,13 +319,24 @@ mod tests {
         let d = std::env::temp_dir().join(format!("rf-loc-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
-        std::fs::write(d.join("desktop.ini"), "[.ShellClassInfo]\r\nLocalizedResourceName=Özel Ad\r\n").unwrap();
+        std::fs::write(
+            d.join("desktop.ini"),
+            "[.ShellClassInfo]\r\nLocalizedResourceName=Özel Ad\r\n",
+        )
+        .unwrap();
         // not read-only / system yet: Explorer ignores the file, so do we
         assert_eq!(folder_label(&d, Some(DIRECTORY)), None);
         let sub = d.join("salt");
         std::fs::create_dir_all(&sub).unwrap();
-        std::fs::write(sub.join("desktop.ini"), "[.ShellClassInfo]\r\nLocalizedResourceName=Özel Ad\r\n").unwrap();
-        assert_eq!(folder_label(&sub, Some(DIRECTORY | READONLY)).as_deref(), Some("Özel Ad"));
+        std::fs::write(
+            sub.join("desktop.ini"),
+            "[.ShellClassInfo]\r\nLocalizedResourceName=Özel Ad\r\n",
+        )
+        .unwrap();
+        assert_eq!(
+            folder_label(&sub, Some(DIRECTORY | READONLY)).as_deref(),
+            Some("Özel Ad")
+        );
         let _ = std::fs::remove_dir_all(&d);
     }
 }

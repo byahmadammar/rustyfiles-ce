@@ -48,13 +48,20 @@ fn open_handle_for_stamp(path: &Path, is_dir: bool) -> std::io::Result<std::fs::
     const FILE_FLAG_BACKUP_SEMANTICS_RAW: u32 = 0x0200_0000;
     const FILE_FLAG_OPEN_REPARSE_POINT_RAW: u32 = 0x0020_0000;
     let mut opts = std::fs::OpenOptions::new();
-    let access = if is_dir { FILE_READ_ATTRIBUTES_RAW } else { FILE_READ_DATA_RAW | FILE_READ_ATTRIBUTES_RAW };
+    let access = if is_dir {
+        FILE_READ_ATTRIBUTES_RAW
+    } else {
+        FILE_READ_DATA_RAW | FILE_READ_ATTRIBUTES_RAW
+    };
     let flags = if is_dir {
         FILE_FLAG_BACKUP_SEMANTICS_RAW | FILE_FLAG_OPEN_REPARSE_POINT_RAW
     } else {
         FILE_FLAG_OPEN_REPARSE_POINT_RAW
     };
-    opts.access_mode(access).share_mode(1 | 2 | 4).custom_flags(flags).open(path)
+    opts.access_mode(access)
+        .share_mode(1 | 2 | 4)
+        .custom_flags(flags)
+        .open(path)
 }
 
 #[cfg(windows)]
@@ -73,13 +80,23 @@ fn file_info_and_optional_hash(
     unsafe { GetFileInformationByHandle(HANDLE(file.as_raw_handle()), &mut info) }
         .map_err(|e| std::io::Error::other(format!("GetFileInformationByHandle failed: {e}")))?;
     if (info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT.0) != 0 {
-        return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "reparse point rejected"));
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "reparse point rejected",
+        ));
     }
     let is_dir = (info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY.0) != 0;
     if is_dir != expect_dir {
-        return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "entry kind changed"));
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "entry kind changed",
+        ));
     }
-    let id = (info.dwVolumeSerialNumber, info.nFileIndexHigh, info.nFileIndexLow);
+    let id = (
+        info.dwVolumeSerialNumber,
+        info.nFileIndexHigh,
+        info.nFileIndexLow,
+    );
     let byte_len = ((info.nFileSizeHigh as u64) << 32) | (info.nFileSizeLow as u64);
     let mtime_100ns = ((info.ftLastWriteTime.dwHighDateTime as u64) << 32)
         | (info.ftLastWriteTime.dwLowDateTime as u64);
@@ -151,8 +168,10 @@ pub fn partition_verified_copy_undo(stamps: &[CopiedItemStamp]) -> CopyUndoPlan 
     let mut plan = CopyUndoPlan::default();
     for s in stamps {
         if s.is_dir {
-            plan.candidate_dirs_bottom_up
-                .push((s.dst.clone(), (s.volume_serial, s.file_index_high, s.file_index_low)));
+            plan.candidate_dirs_bottom_up.push((
+                s.dst.clone(),
+                (s.volume_serial, s.file_index_high, s.file_index_low),
+            ));
             continue;
         }
         #[cfg(windows)]
@@ -230,7 +249,11 @@ pub fn copy_undo_skipped_notice(skipped: &[PathBuf], is_rtl: bool) -> String {
     let sample: Vec<String> = skipped
         .iter()
         .take(5)
-        .map(|p| p.file_name().map(|x| x.to_string_lossy().into_owned()).unwrap_or_else(|| p.display().to_string()))
+        .map(|p| {
+            p.file_name()
+                .map(|x| x.to_string_lossy().into_owned())
+                .unwrap_or_else(|| p.display().to_string())
+        })
         .collect();
     if is_rtl {
         format!(
@@ -247,22 +270,45 @@ pub fn copy_undo_skipped_notice(skipped: &[PathBuf], is_rtl: bool) -> String {
 
 #[derive(Debug, Clone)]
 pub enum UndoOp {
-    Renamed { from: PathBuf, to: PathBuf },
+    Renamed {
+        from: PathBuf,
+        to: PathBuf,
+    },
     /// Atomic two-phase batch rename (all pairs undone/redone in one swap-safe Ctrl+Z / Ctrl+Y).
-    BatchRenamed { dir: PathBuf, pairs: Vec<(String, String)> },
-    Created { path: PathBuf },
+    BatchRenamed {
+        dir: PathBuf,
+        pairs: Vec<(String, String)>,
+    },
+    Created {
+        path: PathBuf,
+    },
     /// Several items made by one command (the shortcuts of "Paste shortcut" or "Create shortcut"): one Ctrl+Z takes them all away.
-    CreatedAll { paths: Vec<PathBuf> },
+    CreatedAll {
+        paths: Vec<PathBuf>,
+    },
     /// Verified copy operation stamped with identity + SHA-256 content hashes (Codex A08).
-    Copied { pairs: Vec<(PathBuf, PathBuf)>, stamps: Vec<CopiedItemStamp> },
+    Copied {
+        pairs: Vec<(PathBuf, PathBuf)>,
+        stamps: Vec<CopiedItemStamp>,
+    },
     /// (source, result) pairs reported by the shell (used for `Transfer::Move`).
-    Transferred { kind: Transfer, pairs: Vec<(PathBuf, PathBuf)> },
+    Transferred {
+        kind: Transfer,
+        pairs: Vec<(PathBuf, PathBuf)>,
+    },
     /// (original path, path inside the Recycle Bin)
-    Recycled { pairs: Vec<(PathBuf, PathBuf)> },
+    Recycled {
+        pairs: Vec<(PathBuf, PathBuf)>,
+    },
     /// "Flatten folder" on `dir`.
-    Flattened { dir: PathBuf, rec: crate::ops::Flattened },
+    Flattened {
+        dir: PathBuf,
+        rec: crate::ops::Flattened,
+    },
     /// One run of the folder organizer (all its moves, renames and recycled files).
-    Organized { rec: crate::organizer::Record },
+    Organized {
+        rec: crate::organizer::Record,
+    },
 }
 
 static STACK: Mutex<Vec<UndoOp>> = Mutex::new(Vec::new());
@@ -295,8 +341,15 @@ fn label(op: &UndoOp) -> &'static str {
     match op {
         UndoOp::Renamed { .. } | UndoOp::BatchRenamed { .. } => t!("Yeniden adlandırma"),
         UndoOp::Created { .. } | UndoOp::CreatedAll { .. } => t!("Oluşturma"),
-        UndoOp::Copied { .. } | UndoOp::Transferred { kind: Transfer::Copy, .. } => t!("Kopyalama"),
-        UndoOp::Transferred { kind: Transfer::Move, .. } => t!("Taşıma"),
+        UndoOp::Copied { .. }
+        | UndoOp::Transferred {
+            kind: Transfer::Copy,
+            ..
+        } => t!("Kopyalama"),
+        UndoOp::Transferred {
+            kind: Transfer::Move,
+            ..
+        } => t!("Taşıma"),
         UndoOp::Recycled { .. } => t!("Silme"),
         UndoOp::Flattened { .. } => t!("Klasörü düzleştirme"),
         UndoOp::Organized { .. } => t!("Düzenleme"),
@@ -305,7 +358,10 @@ fn label(op: &UndoOp) -> &'static str {
 
 /// What Ctrl+Z would undo now and what Ctrl+Y would redo (`None`: nothing).
 pub fn next_labels() -> (Option<&'static str>, Option<&'static str>) {
-    (STACK.lock().last().map(label), REDO.lock().last().map(label))
+    (
+        STACK.lock().last().map(label),
+        REDO.lock().last().map(label),
+    )
 }
 
 /// Reverses the most recent operation (in the background, through the Status Center).
@@ -322,9 +378,11 @@ pub fn last_made(path: &std::path::Path) -> bool {
 
 fn top_made(stack: &[UndoOp], path: &std::path::Path) -> bool {
     match stack.last() {
-        Some(UndoOp::Copied { pairs, .. } | UndoOp::Transferred { pairs, .. } | UndoOp::Recycled { pairs }) => {
-            pairs.iter().any(|(_, made)| made == path)
-        }
+        Some(
+            UndoOp::Copied { pairs, .. }
+            | UndoOp::Transferred { pairs, .. }
+            | UndoOp::Recycled { pairs },
+        ) => pairs.iter().any(|(_, made)| made == path),
         _ => false,
     }
 }
@@ -334,7 +392,9 @@ fn top_made(stack: &[UndoOp], path: &std::path::Path) -> bool {
 pub fn forget_organized(token: u64) -> bool {
     let op = {
         let mut s = STACK.lock();
-        let at = s.iter().rposition(|op| matches!(op, UndoOp::Organized { rec } if rec.token == token));
+        let at = s
+            .iter()
+            .rposition(|op| matches!(op, UndoOp::Organized { rec } if rec.token == token));
         at.map(|i| s.remove(i))
     };
     match op {
@@ -347,7 +407,8 @@ pub fn forget_organized(token: u64) -> bool {
 }
 
 fn undo_op(op: UndoOp, cx: &mut App) {
-    let redo_candidate = (!matches!(op, UndoOp::Created { .. } | UndoOp::CreatedAll { .. })).then(|| op.clone());
+    let redo_candidate =
+        (!matches!(op, UndoOp::Created { .. } | UndoOp::CreatedAll { .. })).then(|| op.clone());
     let push_redo_if_ok = move |ok: bool| {
         if let Some(ref c) = redo_candidate {
             commit_transition(&REDO, c.clone(), ok);
@@ -355,7 +416,10 @@ fn undo_op(op: UndoOp, cx: &mut App) {
     };
     match op {
         UndoOp::Renamed { from, to } => {
-            let name = from.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            let name = from
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default();
             crate::status_center::start_with(
                 cx,
                 format!("{} {name}", t!("Geri alınıyor: yeniden adlandırma →")),
@@ -368,7 +432,10 @@ fn undo_op(op: UndoOp, cx: &mut App) {
             let count = inv.len();
             crate::status_center::start_with(
                 cx,
-                format!("{} ({count})", t!("Geri alınıyor: toplu yeniden adlandırma")),
+                format!(
+                    "{} ({count})",
+                    t!("Geri alınıyor: toplu yeniden adlandırma")
+                ),
                 move |_| {
                     let errs = crate::bulk_rename::run_plan_without_undo(&dir, &inv);
                     anyhow::ensure!(errs.is_empty(), "{}", errs.join("\n"));
@@ -382,7 +449,11 @@ fn undo_op(op: UndoOp, cx: &mut App) {
         UndoOp::Copied { pairs: _, stamps } => {
             let skipped_slot = std::sync::Arc::new(Mutex::new(Vec::<PathBuf>::new()));
             let skipped_ui = skipped_slot.clone();
-            let title = format!("{} {}", t!("Geri alınıyor: kopyalama"), crate::i18n::items(stamps.len()));
+            let title = format!(
+                "{} {}",
+                t!("Geri alınıyor: kopyalama"),
+                crate::i18n::items(stamps.len())
+            );
             crate::status_center::start_with(
                 cx,
                 title,
@@ -394,7 +465,10 @@ fn undo_op(op: UndoOp, cx: &mut App) {
                             rf_win::fileops::delete_tracked(&rest, false, t.clone())?;
                         }
                     }
-                    let safe_dirs = filter_empty_verified_dirs(&plan.candidate_dirs_bottom_up, &mut plan.skipped_modified);
+                    let safe_dirs = filter_empty_verified_dirs(
+                        &plan.candidate_dirs_bottom_up,
+                        &mut plan.skipped_modified,
+                    );
                     for d in safe_dirs {
                         let _ = std::fs::remove_dir(&d);
                     }
@@ -405,8 +479,11 @@ fn undo_op(op: UndoOp, cx: &mut App) {
                 Some(Box::new(move |ok, cx| {
                     let skipped = std::mem::take(&mut *skipped_ui.lock());
                     if !skipped.is_empty() {
-                        let msg = copy_undo_skipped_notice(&skipped, crate::i18n::active().is_rtl());
-                        if let Some(w) = cx.active_window().or_else(|| cx.windows().first().copied()) {
+                        let msg =
+                            copy_undo_skipped_notice(&skipped, crate::i18n::active().is_rtl());
+                        if let Some(w) =
+                            cx.active_window().or_else(|| cx.windows().first().copied())
+                        {
                             let _ = w.update(cx, |_, window, cx| {
                                 crate::prompt::notice(
                                     t!("Geri alma uyarısı").to_string(),
@@ -422,7 +499,10 @@ fn undo_op(op: UndoOp, cx: &mut App) {
                 })),
             );
         }
-        UndoOp::Transferred { kind: Transfer::Copy, pairs } => {
+        UndoOp::Transferred {
+            kind: Transfer::Copy,
+            pairs,
+        } => {
             // Fallback for any legacy unstamped Copy entry: refuse blind deletion without identity stamps.
             let msg = if crate::i18n::active().is_rtl() {
                 format!(
@@ -441,12 +521,19 @@ fn undo_op(op: UndoOp, cx: &mut App) {
                 });
             }
         }
-        UndoOp::Transferred { kind: Transfer::Move, pairs } => {
+        UndoOp::Transferred {
+            kind: Transfer::Move,
+            pairs,
+        } => {
             push_redo_if_ok(true);
-            let mut groups: std::collections::BTreeMap<PathBuf, Vec<(PathBuf, PathBuf)>> = Default::default();
+            let mut groups: std::collections::BTreeMap<PathBuf, Vec<(PathBuf, PathBuf)>> =
+                Default::default();
             for (src, dst) in pairs {
                 if let Some(parent) = src.parent() {
-                    groups.entry(parent.to_path_buf()).or_default().push((src, dst));
+                    groups
+                        .entry(parent.to_path_buf())
+                        .or_default()
+                        .push((src, dst));
                 }
             }
             for (dir, group) in groups {
@@ -457,17 +544,33 @@ fn undo_op(op: UndoOp, cx: &mut App) {
             let n = pairs.len();
             crate::status_center::start_with(
                 cx,
-                format!("{} {}", t!("Geri dönüşüm kutusundan geri yükleniyor:"), crate::i18n::items(n)),
+                format!(
+                    "{} {}",
+                    t!("Geri dönüşüm kutusundan geri yükleniyor:"),
+                    crate::i18n::items(n)
+                ),
                 move |t| {
                     let cancel = t.cancel.clone();
-                    let r = rf_win::recycle::restore_moved(&pairs, &|| cancel.load(std::sync::atomic::Ordering::Relaxed));
+                    let r = rf_win::recycle::restore_moved(&pairs, &|| {
+                        cancel.load(std::sync::atomic::Ordering::Relaxed)
+                    });
                     if !r.taken.is_empty() {
-                        let wanted: Vec<String> = r.taken.iter().map(|(_, bin)| bin.to_string_lossy().into_owned()).collect();
+                        let wanted: Vec<String> = r
+                            .taken
+                            .iter()
+                            .map(|(_, bin)| bin.to_string_lossy().into_owned())
+                            .collect();
                         let items = rf_win::recycle::items_by_keys(&wanted)?;
-                        anyhow::ensure!(items.len() == wanted.len(), t!("öğeler geri dönüşüm kutusunda bulunamadı"));
+                        anyhow::ensure!(
+                            items.len() == wanted.len(),
+                            t!("öğeler geri dönüşüm kutusunda bulunamadı")
+                        );
                         rf_win::recycle::restore(&items)?;
                     }
-                    anyhow::ensure!(r.done > 0 || !r.taken.is_empty() || r.gone == 0, t!("öğeler geri dönüşüm kutusunda bulunamadı"));
+                    anyhow::ensure!(
+                        r.done > 0 || !r.taken.is_empty() || r.gone == 0,
+                        t!("öğeler geri dönüşüm kutusunda bulunamadı")
+                    );
                     Ok(true)
                 },
                 Some(Box::new(move |ok, _| push_redo_if_ok(ok))),
@@ -498,7 +601,10 @@ pub fn redo(cx: &mut App) {
     };
     match op {
         UndoOp::Renamed { from, to } => {
-            let name = to.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            let name = to
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default();
             crate::status_center::start_with(
                 cx,
                 format!("{} {name}", t!("Yineleniyor: yeniden adlandırma →")),
@@ -545,7 +651,12 @@ pub fn redo(cx: &mut App) {
         }
         UndoOp::Recycled { pairs } => {
             push_stack_if_ok(true);
-            crate::status_center::delete_ex(cx, pairs.into_iter().map(|(orig, _)| orig).collect(), false, false)
+            crate::status_center::delete_ex(
+                cx,
+                pairs.into_iter().map(|(orig, _)| orig).collect(),
+                false,
+                false,
+            )
         }
         UndoOp::Flattened { dir, rec } => {
             let name = rf_core::history::display_name(&dir);
@@ -578,22 +689,45 @@ mod tests {
             stamps: Vec::new(),
         };
         let bin = UndoOp::Recycled {
-            pairs: vec![(PathBuf::from(r"C:\rf-test-card\gone.bin"), PathBuf::from(r"C:\$Recycle.Bin\S-1\$R123.bin"))],
+            pairs: vec![(
+                PathBuf::from(r"C:\rf-test-card\gone.bin"),
+                PathBuf::from(r"C:\$Recycle.Bin\S-1\$R123.bin"),
+            )],
         };
         assert!(!top_made(&[], &made), "an empty stack");
         assert!(top_made(&[copy.clone()], &made));
-        assert!(!top_made(&[copy.clone()], std::path::Path::new(r"C:\rf-test-card\src.bin")));
-        assert!(top_made(std::slice::from_ref(&bin), std::path::Path::new(r"C:\$Recycle.Bin\S-1\$R123.bin")));
-        assert!(!top_made(&[copy.clone(), UndoOp::Created { path: PathBuf::from(r"C:\rf-test-card\other") }], &made));
+        assert!(!top_made(
+            &[copy.clone()],
+            std::path::Path::new(r"C:\rf-test-card\src.bin")
+        ));
+        assert!(top_made(
+            std::slice::from_ref(&bin),
+            std::path::Path::new(r"C:\$Recycle.Bin\S-1\$R123.bin")
+        ));
+        assert!(!top_made(
+            &[
+                copy.clone(),
+                UndoOp::Created {
+                    path: PathBuf::from(r"C:\rf-test-card\other")
+                }
+            ],
+            &made
+        ));
         assert!(top_made(&[bin, copy], &made));
     }
 
     #[test]
     fn a07_failed_transition_does_not_push_inverse_op() {
         let stack = Mutex::new(Vec::new());
-        let op = UndoOp::Renamed { from: PathBuf::from("a"), to: PathBuf::from("b") };
+        let op = UndoOp::Renamed {
+            from: PathBuf::from("a"),
+            to: PathBuf::from("b"),
+        };
         commit_transition(&stack, op.clone(), false);
-        assert!(stack.lock().is_empty(), "failed undo/redo must NOT push inverse op");
+        assert!(
+            stack.lock().is_empty(),
+            "failed undo/redo must NOT push inverse op"
+        );
         commit_transition(&stack, op, true);
         assert_eq!(stack.lock().len(), 1);
     }
@@ -627,7 +761,10 @@ mod tests {
 
         // 2. Edit `edited_same_len.txt` in-place with identical 8-byte length AND restored mtime!
         let orig_mtime = std::fs::metadata(&edited).unwrap().modified().unwrap();
-        let f = std::fs::OpenOptions::new().write(true).open(&edited).unwrap();
+        let f = std::fs::OpenOptions::new()
+            .write(true)
+            .open(&edited)
+            .unwrap();
         use std::io::Write;
         (&f).write_all(b"12345679").unwrap();
         let _ = f.set_modified(orig_mtime);
@@ -638,15 +775,31 @@ mod tests {
         std::fs::write(&new_child, b"NEW WORK").unwrap();
 
         let mut plan = partition_verified_copy_undo(&stamps);
-        assert!(plan.recycle_files.contains(&untouched), "untouched file should be recycled");
-        assert!(plan.recycle_files.contains(&child_orig), "untouched child file should be recycled");
-        assert!(plan.skipped_modified.contains(&replaced), "replaced inode must be preserved");
-        assert!(plan.skipped_modified.contains(&edited), "same-length edited file must be preserved via SHA-256");
+        assert!(
+            plan.recycle_files.contains(&untouched),
+            "untouched file should be recycled"
+        );
+        assert!(
+            plan.recycle_files.contains(&child_orig),
+            "untouched child file should be recycled"
+        );
+        assert!(
+            plan.skipped_modified.contains(&replaced),
+            "replaced inode must be preserved"
+        );
+        assert!(
+            plan.skipped_modified.contains(&edited),
+            "same-length edited file must be preserved via SHA-256"
+        );
 
         // Simulate recycling only the verified child file:
         std::fs::remove_file(&child_orig).unwrap();
-        let safe_dirs = filter_empty_verified_dirs(&plan.candidate_dirs_bottom_up, &mut plan.skipped_modified);
-        assert!(safe_dirs.is_empty(), "dir with new child must NOT be removed");
+        let safe_dirs =
+            filter_empty_verified_dirs(&plan.candidate_dirs_bottom_up, &mut plan.skipped_modified);
+        assert!(
+            safe_dirs.is_empty(),
+            "dir with new child must NOT be removed"
+        );
         assert!(plan.skipped_modified.contains(&dir));
         assert!(new_child.is_file());
 

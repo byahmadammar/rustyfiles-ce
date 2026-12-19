@@ -25,9 +25,20 @@ pub const DRIVE_PLACE_ICONS: [(&str, gpui_kit::assets::IconName, &str); 11] = {
 };
 
 /// The picture chosen for a folder of the Drives section, when one is.
-pub fn drive_place_icon(path: &std::path::Path, cx: &gpui_kit::App) -> Option<gpui_kit::assets::IconName> {
-    let key = cx.global::<crate::settings::Settings>().drive_place_icons.iter().find(|(p, _)| p == path).map(|(_, k)| k.clone())?;
-    DRIVE_PLACE_ICONS.iter().find(|(k, _, _)| *k == key).map(|(_, icon, _)| *icon)
+pub fn drive_place_icon(
+    path: &std::path::Path,
+    cx: &gpui_kit::App,
+) -> Option<gpui_kit::assets::IconName> {
+    let key = cx
+        .global::<crate::settings::Settings>()
+        .drive_place_icons
+        .iter()
+        .find(|(p, _)| p == path)
+        .map(|(_, k)| k.clone())?;
+    DRIVE_PLACE_ICONS
+        .iter()
+        .find(|(k, _, _)| *k == key)
+        .map(|(_, icon, _)| *icon)
 }
 
 /// Gives a folder of the Drives section the picture `key` ("folder": its own again).
@@ -60,7 +71,8 @@ pub fn pin_labels(pins: &[(String, &std::path::Path)]) -> Vec<String> {
 /// built in folder title is translated. A folder with a name of its own in desktop.ini shows that name.
 pub fn pin_title(pin: &Pinned) -> String {
     if pin.title == rf_core::history::pin_name(&pin.path) {
-        rf_win::localized::label_if_known(&pin.path).map_or_else(|| pin.title.clone(), |l| l.to_string())
+        rf_win::localized::label_if_known(&pin.path)
+            .map_or_else(|| pin.title.clone(), |l| l.to_string())
     } else {
         crate::i18n::td(&pin.title)
     }
@@ -72,28 +84,77 @@ mod pin_label_tests {
 
     #[test]
     fn only_names_shared_by_two_pins_get_their_parent() {
-        let pins = [("work".to_string(), Path::new(r"C:\Clients\work")), ("work".to_string(), Path::new(r"D:\Projects\work")), ("Music".to_string(), Path::new(r"C:\Users\a\Music"))];
-        assert_eq!(super::pin_labels(&pins), ["work (Clients)", "work (Projects)", "Music"]);
+        let pins = [
+            ("work".to_string(), Path::new(r"C:\Clients\work")),
+            ("work".to_string(), Path::new(r"D:\Projects\work")),
+            ("Music".to_string(), Path::new(r"C:\Users\a\Music")),
+        ];
+        assert_eq!(
+            super::pin_labels(&pins),
+            ["work (Clients)", "work (Projects)", "Music"]
+        );
         // a drive's root has no parent to name
-        let roots = [("D:".to_string(), Path::new(r"D:\")), ("D:".to_string(), Path::new(r"D:\"))];
+        let roots = [
+            ("D:".to_string(), Path::new(r"D:\")),
+            ("D:".to_string(), Path::new(r"D:\")),
+        ];
         assert_eq!(super::pin_labels(&roots), ["D:", "D:"]);
     }
 
     #[test]
     fn a_pin_named_after_its_folder_keeps_that_name() {
-        let pin = super::Pinned { title: "Test".to_string(), path: std::path::PathBuf::from(r"C:\work\Test"), icon: super::L::Folder, shell_icon: None };
+        let pin = super::Pinned {
+            title: "Test".to_string(),
+            path: std::path::PathBuf::from(r"C:\work\Test"),
+            icon: super::L::Folder,
+            shell_icon: None,
+        };
         assert_eq!(super::pin_title(&pin), "Test");
     }
 
     /// The sidebar's user folders section lists them in the alphabetical order of their names, as "This PC" did (accents aside).
     #[test]
     fn user_folders_are_in_the_order_of_their_names() {
-        let mut fr = ["Bureau", "Téléchargements", "Documents", "Images", "Musique", "Vidéos"];
+        let mut fr = [
+            "Bureau",
+            "Téléchargements",
+            "Documents",
+            "Images",
+            "Musique",
+            "Vidéos",
+        ];
         fr.sort_by(|a, b| rf_win::dock::startlist::compare(a, b, false));
-        assert_eq!(fr, ["Bureau", "Documents", "Images", "Musique", "Téléchargements", "Vidéos"]);
-        let mut tr = ["Masaüstü", "İndirilenler", "Belgeler", "Resimler", "Müzik", "Videolar"];
+        assert_eq!(
+            fr,
+            [
+                "Bureau",
+                "Documents",
+                "Images",
+                "Musique",
+                "Téléchargements",
+                "Vidéos"
+            ]
+        );
+        let mut tr = [
+            "Masaüstü",
+            "İndirilenler",
+            "Belgeler",
+            "Resimler",
+            "Müzik",
+            "Videolar",
+        ];
         tr.sort_by(|a, b| rf_win::dock::startlist::compare(a, b, true));
-        assert_eq!(tr, ["Belgeler", "İndirilenler", "Masaüstü", "Müzik", "Resimler", "Videolar"]);
+        assert_eq!(
+            tr,
+            [
+                "Belgeler",
+                "İndirilenler",
+                "Masaüstü",
+                "Müzik",
+                "Resimler",
+                "Videolar"
+            ]
+        );
     }
 }
 
@@ -114,10 +175,16 @@ pub fn drive_name(d: &Drive) -> String {
 /// Freedesktop icon names for a drive, tried in order. Drives are locations, not folders.
 pub fn drive_icon_names(kind: DriveKind) -> &'static [&'static str] {
     match kind {
-        DriveKind::Removable => &["drive-removable-media", "drive-harddisk-usb", "drive-harddisk"],
+        DriveKind::Removable => &[
+            "drive-removable-media",
+            "drive-harddisk-usb",
+            "drive-harddisk",
+        ],
         DriveKind::Network => &["network-server", "folder-remote"],
         DriveKind::Optical => &["drive-optical", "drive-cdrom"],
-        DriveKind::Fixed | DriveKind::RamDisk | DriveKind::Unknown => &["drive-harddisk", "drive-harddisk-system"],
+        DriveKind::Fixed | DriveKind::RamDisk | DriveKind::Unknown => {
+            &["drive-harddisk", "drive-harddisk-system"]
+        }
     }
 }
 
@@ -169,7 +236,8 @@ fn load_recent(limit: usize) -> Vec<Recent> {
 
 /// Settings › "Downloaded and copied files in Recent" (issue 563: a folder of pictures copied lately filled the list although none
 /// was opened). Off: the list is Windows' own recent items only. Set from the settings (`apply_side_effects`).
-pub static RECENT_ARRIVALS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+pub static RECENT_ARRIVALS: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(true);
 
 /// Newest first, each place once (the newest of its times), at most `limit`. Pure.
 fn merge_recent(mut all: Vec<Recent>, limit: usize) -> Vec<Recent> {
@@ -193,11 +261,21 @@ fn recent_without(items: Vec<Recent>, removed: &[(std::path::PathBuf, i64)]) -> 
     if removed.is_empty() {
         return items;
     }
-    items.into_iter().filter(|r| !removed.iter().any(|(p, at)| p == &r.target && r.used_ms <= *at)).collect()
+    items
+        .into_iter()
+        .filter(|r| {
+            !removed
+                .iter()
+                .any(|(p, at)| p == &r.target && r.used_ms <= *at)
+        })
+        .collect()
 }
 
 /// [`recent_without`], for the Home view, which filters the places' list where it reads it.
-pub(crate) fn recent_without_pub(items: Vec<Recent>, removed: &[(std::path::PathBuf, i64)]) -> Vec<Recent> {
+pub(crate) fn recent_without_pub(
+    items: Vec<Recent>,
+    removed: &[(std::path::PathBuf, i64)],
+) -> Vec<Recent> {
     recent_without(items, removed)
 }
 
@@ -210,7 +288,9 @@ pub(crate) fn now_ms_pub() -> i64 {
 const ARRIVAL_DAYS: i64 = 14;
 
 fn ms_of(t: std::time::SystemTime) -> i64 {
-    t.duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)
+    t.duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
 }
 
 /// Whether the recent list may ask the disk about `p` on its own. A path inside a WSL distribution is left alone: the
@@ -223,7 +303,9 @@ fn recent_probe_allowed(p: &std::path::Path) -> bool {
 /// The files that came into Downloads in the last [`ARRIVAL_DAYS`] days (by when they were made there), newest first. A download
 /// still being written (.crdownload, .part, .tmp) is left out.
 fn recent_downloads(limit: usize) -> Vec<Recent> {
-    let Some(dir) = rf_win::known::KnownFolder::Downloads.path() else { return Vec::new() };
+    let Some(dir) = rf_win::known::KnownFolder::Downloads.path() else {
+        return Vec::new();
+    };
     if !recent_probe_allowed(&dir) {
         return Vec::new();
     }
@@ -244,7 +326,9 @@ const DOWNLOADS_LOOKED_AT: usize = 2000;
 /// set to ask). A folder whose contents changed has a new modification time, so only those are opened, and only one level down.
 fn arrived_in(dir: &std::path::Path, since: i64) -> Vec<Recent> {
     let mut out = Vec::new();
-    let Ok(rd) = std::fs::read_dir(dir) else { return out };
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return out;
+    };
     let mut folders = Vec::new();
     for e in rd.flatten().take(DOWNLOADS_LOOKED_AT) {
         let Ok(meta) = e.metadata() else { continue };
@@ -260,7 +344,9 @@ fn arrived_in(dir: &std::path::Path, since: i64) -> Vec<Recent> {
         }
     }
     for folder in folders {
-        let Ok(rd) = std::fs::read_dir(&folder) else { continue };
+        let Ok(rd) = std::fs::read_dir(&folder) else {
+            continue;
+        };
         for e in rd.flatten().take(DOWNLOADS_LOOKED_AT) {
             let Ok(meta) = e.metadata() else { continue };
             if !meta.is_dir()
@@ -276,8 +362,15 @@ fn arrived_in(dir: &std::path::Path, since: i64) -> Vec<Recent> {
 /// A file of Downloads as a recent item, when it was made there since `since` and is not a download still being written.
 fn arrived_file(e: &std::fs::DirEntry, meta: &std::fs::Metadata, since: i64) -> Option<Recent> {
     let name = e.file_name().to_string_lossy().into_owned();
-    let ext = name.rsplit_once('.').map(|(_, x)| x.to_ascii_lowercase()).unwrap_or_default();
-    if matches!(ext.as_str(), "crdownload" | "part" | "tmp" | "partial" | "download") || name.eq_ignore_ascii_case("desktop.ini") {
+    let ext = name
+        .rsplit_once('.')
+        .map(|(_, x)| x.to_ascii_lowercase())
+        .unwrap_or_default();
+    if matches!(
+        ext.as_str(),
+        "crdownload" | "part" | "tmp" | "partial" | "download"
+    ) || name.eq_ignore_ascii_case("desktop.ini")
+    {
         return None;
     }
     let at = ms_of(meta.created().or_else(|_| meta.modified()).ok()?);
@@ -296,10 +389,18 @@ mod arrived_tests {
     #[test]
     fn the_recent_list_never_probes_a_wsl_path_on_its_own() {
         use std::path::Path;
-        assert!(!super::recent_probe_allowed(Path::new(r"\\wsl.localhost\Debian\home\me\a.kmz")));
-        assert!(!super::recent_probe_allowed(Path::new(r"\\wsl$\Debian\home")));
-        assert!(!super::recent_probe_allowed(Path::new(r"\\?\UNC\wsl.localhost\Debian\x")));
-        assert!(super::recent_probe_allowed(Path::new(r"C:\Users\me\Downloads\a.pdf")));
+        assert!(!super::recent_probe_allowed(Path::new(
+            r"\\wsl.localhost\Debian\home\me\a.kmz"
+        )));
+        assert!(!super::recent_probe_allowed(Path::new(
+            r"\\wsl$\Debian\home"
+        )));
+        assert!(!super::recent_probe_allowed(Path::new(
+            r"\\?\UNC\wsl.localhost\Debian\x"
+        )));
+        assert!(super::recent_probe_allowed(Path::new(
+            r"C:\Users\me\Downloads\a.pdf"
+        )));
         assert!(super::recent_probe_allowed(Path::new(r"\\nas\share\a.pdf")));
     }
 
@@ -312,9 +413,16 @@ mod arrived_tests {
         std::fs::write(root.join("b.crdownload"), b"x").unwrap();
         std::fs::write(root.join("Nectarlink").join("photo.jpg"), b"x").unwrap();
         std::fs::write(root.join("Nectarlink").join("deeper").join("far.jpg"), b"x").unwrap();
-        let mut names: Vec<String> = super::arrived_in(&root, 0).into_iter().map(|r| r.name).collect();
+        let mut names: Vec<String> = super::arrived_in(&root, 0)
+            .into_iter()
+            .map(|r| r.name)
+            .collect();
         names.sort();
-        assert_eq!(names, ["a.pdf", "photo.jpg"], "a download being written and a file two levels down are not counted");
+        assert_eq!(
+            names,
+            ["a.pdf", "photo.jpg"],
+            "a download being written and a file two levels down are not counted"
+        );
         // nothing made since a moment in the future
         assert!(super::arrived_in(&root, i64::MAX).is_empty());
         let _ = std::fs::remove_dir_all(&root);
@@ -333,7 +441,10 @@ fn arrivals_file() -> Option<PathBuf> {
 fn with_arrivals<T>(f: impl FnOnce(&mut Vec<(PathBuf, i64)>) -> T) -> T {
     let mut g = ARRIVALS.lock().unwrap_or_else(|e| e.into_inner());
     let list = g.get_or_insert_with(|| {
-        arrivals_file().and_then(|p| std::fs::read_to_string(p).ok()).and_then(|t| serde_json::from_str::<Vec<(PathBuf, i64)>>(&t).ok()).unwrap_or_default()
+        arrivals_file()
+            .and_then(|p| std::fs::read_to_string(p).ok())
+            .and_then(|t| serde_json::from_str::<Vec<(PathBuf, i64)>>(&t).ok())
+            .unwrap_or_default()
     });
     f(list)
 }
@@ -381,7 +492,9 @@ fn arrivals() -> Vec<Recent> {
 /// What each recent-items link pointed at when it was last read, with the link's own time: a link is read through COM (a shell link
 /// object each), which was done again for up to 90 links in every new window although the Recent folder had not changed. A link
 /// that was written again has a new time and is read again.
-static LINK_TARGETS: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<PathBuf, (std::time::SystemTime, Option<PathBuf>)>>> = std::sync::LazyLock::new(Default::default);
+static LINK_TARGETS: std::sync::LazyLock<
+    std::sync::Mutex<std::collections::HashMap<PathBuf, (std::time::SystemTime, Option<PathBuf>)>>,
+> = std::sync::LazyLock::new(Default::default);
 
 /// The target of `link` (written at `written`): the remembered one when the link has not been written since, else `read` asks the
 /// link and the answer, a missing one too, is remembered. Pure but for `read`.
@@ -419,11 +532,26 @@ mod link_cache_tests {
                 answer.map(PathBuf::from)
             })
         };
-        assert_eq!(ask(&mut cache, t0, Some(r"D:\x")), Some(PathBuf::from(r"D:\x")));
-        assert_eq!(ask(&mut cache, t0, Some(r"D:\other")), Some(PathBuf::from(r"D:\x")), "not asked again");
-        assert_eq!(ask(&mut cache, t0 + Duration::from_secs(1), Some(r"D:\y")), Some(PathBuf::from(r"D:\y")), "written again");
+        assert_eq!(
+            ask(&mut cache, t0, Some(r"D:\x")),
+            Some(PathBuf::from(r"D:\x"))
+        );
+        assert_eq!(
+            ask(&mut cache, t0, Some(r"D:\other")),
+            Some(PathBuf::from(r"D:\x")),
+            "not asked again"
+        );
+        assert_eq!(
+            ask(&mut cache, t0 + Duration::from_secs(1), Some(r"D:\y")),
+            Some(PathBuf::from(r"D:\y")),
+            "written again"
+        );
         assert_eq!(ask(&mut cache, t0 + Duration::from_secs(2), None), None);
-        assert_eq!(ask(&mut cache, t0 + Duration::from_secs(2), Some(r"D:\z")), None, "a link that named nothing is not asked again either");
+        assert_eq!(
+            ask(&mut cache, t0 + Duration::from_secs(2), Some(r"D:\z")),
+            None,
+            "a link that named nothing is not asked again either"
+        );
         assert_eq!(reads, 3);
     }
 }
@@ -433,13 +561,20 @@ fn windows_recent(limit: usize) -> Vec<Recent> {
     if rf_win::portable::data_dir().is_some() {
         return Vec::new();
     }
-    let Some(dir) = dirs::data_dir().map(|d| d.join("Microsoft").join("Windows").join("Recent")) else {
+    let Some(dir) = dirs::data_dir().map(|d| d.join("Microsoft").join("Windows").join("Recent"))
+    else {
         return Vec::new();
     };
-    let Ok(rd) = std::fs::read_dir(&dir) else { return Vec::new() };
+    let Ok(rd) = std::fs::read_dir(&dir) else {
+        return Vec::new();
+    };
     let mut links: Vec<(std::time::SystemTime, PathBuf)> = rd
         .filter_map(|e| e.ok())
-        .filter(|e| e.path().extension().is_some_and(|x| x.eq_ignore_ascii_case("lnk")))
+        .filter(|e| {
+            e.path()
+                .extension()
+                .is_some_and(|x| x.eq_ignore_ascii_case("lnk"))
+        })
         .filter_map(|e| Some((e.metadata().ok()?.modified().ok()?, e.path())))
         .collect();
     links.sort_by(|a, b| b.0.cmp(&a.0));
@@ -449,17 +584,32 @@ fn windows_recent(limit: usize) -> Vec<Recent> {
     cache.retain(|k, _| links.iter().any(|(_, l)| l == k));
     let mut out: Vec<Recent> = Vec::new();
     for (t, link) in links {
-        let Some(target) = cached_target(&mut cache, &link, t, |l| rf_win::shortcut::resolve(l).ok().map(|i| i.target)) else { continue };
-        if target.as_os_str().is_empty() || !recent_probe_allowed(&target) || out.iter().any(|r| r.target == target) {
+        let Some(target) = cached_target(&mut cache, &link, t, |l| {
+            rf_win::shortcut::resolve(l).ok().map(|i| i.target)
+        }) else {
+            continue;
+        };
+        if target.as_os_str().is_empty()
+            || !recent_probe_allowed(&target)
+            || out.iter().any(|r| r.target == target)
+        {
             continue;
         }
-        let Ok(meta) = std::fs::metadata(&target) else { continue };
+        let Ok(meta) = std::fs::metadata(&target) else {
+            continue;
+        };
         out.push(Recent {
             // a drive's root has no file name (a terminal or a program opened on "D:\" puts it here): it is shown by its path, not
             // as an empty row (issue 623)
-            name: target.file_name().map_or_else(|| target.display().to_string(), |n| n.to_string_lossy().into_owned()),
+            name: target.file_name().map_or_else(
+                || target.display().to_string(),
+                |n| n.to_string_lossy().into_owned(),
+            ),
             target,
-            used_ms: t.duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0),
+            used_ms: t
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_millis() as i64)
+                .unwrap_or(0),
             is_dir: meta.is_dir(),
             size: (!meta.is_dir()).then(|| meta.len()),
             created_ms: meta.created().ok().map(ms_of),
@@ -474,26 +624,45 @@ fn windows_recent(limit: usize) -> Vec<Recent> {
 /// The two lists show the same files at the same times: nothing to draw again.
 fn same_recent(a: &[Recent], b: &[Recent]) -> bool {
     a.len() == b.len()
-        && a.iter()
-            .zip(b)
-            .all(|(x, y)| x.target == y.target && x.used_ms == y.used_ms && x.is_dir == y.is_dir && x.size == y.size && x.created_ms == y.created_ms)
+        && a.iter().zip(b).all(|(x, y)| {
+            x.target == y.target
+                && x.used_ms == y.used_ms
+                && x.is_dir == y.is_dir
+                && x.size == y.size
+                && x.created_ms == y.created_ms
+        })
 }
 
 /// Whether two paths name the same folder, whatever the letters' case and a trailing separator. Pure.
 fn same_folder(a: &std::path::Path, b: &std::path::Path) -> bool {
-    let plain = |p: &std::path::Path| p.to_string_lossy().trim_end_matches(['\\', '/']).to_lowercase();
+    let plain = |p: &std::path::Path| {
+        p.to_string_lossy()
+            .trim_end_matches(['\\', '/'])
+            .to_lowercase()
+    };
     plain(a) == plain(b)
 }
 
 /// Where Google Drive for desktop may keep its folder, most likely first: the "My Drive" folder of a virtual drive (any letter, as
 /// "stream files" mounts it), and, when the app is installed (`installed`), the folder a "mirror files" setup uses: under the user
 /// profile or at the root of a drive (`D:\\Google Drive`). Only drives in `present` are tried; the caller keeps the ones that exist.
-fn google_drive_candidates(present: &[char], home: Option<&std::path::Path>, installed: bool) -> Vec<PathBuf> {
-    let mut out: Vec<PathBuf> = present.iter().map(|l| PathBuf::from(format!("{l}:\\My Drive"))).collect();
+fn google_drive_candidates(
+    present: &[char],
+    home: Option<&std::path::Path>,
+    installed: bool,
+) -> Vec<PathBuf> {
+    let mut out: Vec<PathBuf> = present
+        .iter()
+        .map(|l| PathBuf::from(format!("{l}:\\My Drive")))
+        .collect();
     if installed {
         for name in ["My Drive", "Google Drive"] {
             out.extend(home.map(|h| h.join(name)));
-            out.extend(present.iter().map(|l| PathBuf::from(format!("{l}:\\{name}"))));
+            out.extend(
+                present
+                    .iter()
+                    .map(|l| PathBuf::from(format!("{l}:\\{name}"))),
+            );
         }
     }
     out
@@ -508,15 +677,24 @@ mod google_drive_tests {
     fn a_folder_on_another_drive_and_a_virtual_drive_of_any_letter_are_candidates() {
         let c = google_drive_candidates(&['C', 'D', 'P'], Some(Path::new("C:\\Users\\u")), true);
         assert!(c.contains(&PathBuf::from("D:\\Google Drive")), "{c:?}");
-        assert!(c.contains(&PathBuf::from("P:\\My Drive")), "a stream drive is not always G:");
+        assert!(
+            c.contains(&PathBuf::from("P:\\My Drive")),
+            "a stream drive is not always G:"
+        );
         assert!(c.contains(&PathBuf::from("C:\\Users\\u\\Google Drive")));
-        assert!(!c.contains(&PathBuf::from("E:\\Google Drive")), "a drive that is not there is not tried");
+        assert!(
+            !c.contains(&PathBuf::from("E:\\Google Drive")),
+            "a drive that is not there is not tried"
+        );
     }
 
     #[test]
     fn without_the_app_only_the_virtual_drive_folder_is_looked_for() {
         let c = google_drive_candidates(&['C', 'D'], Some(Path::new("C:\\Users\\u")), false);
-        assert_eq!(c, vec![PathBuf::from("C:\\My Drive"), PathBuf::from("D:\\My Drive")]);
+        assert_eq!(
+            c,
+            vec![PathBuf::from("C:\\My Drive"), PathBuf::from("D:\\My Drive")]
+        );
     }
 }
 
@@ -529,7 +707,10 @@ fn load_cloud_and_wsl() -> Vec<Pinned> {
         if !path.is_dir() {
             return;
         }
-        match out.iter_mut().find(|p: &&mut Pinned| same_folder(&p.path, &path)) {
+        match out
+            .iter_mut()
+            .find(|p: &&mut Pinned| same_folder(&p.path, &path))
+        {
             Some(known) => {
                 // (the longer name says more: "Nextcloud - cloud.example.com - User" over a bare "Nextcloud")
                 if title.chars().count() > known.title.chars().count() {
@@ -539,16 +720,30 @@ fn load_cloud_and_wsl() -> Vec<Pinned> {
                     known.shell_icon = shell_icon;
                 }
             }
-            None => out.push(Pinned { title, path, icon, shell_icon }),
+            None => out.push(Pinned {
+                title,
+                path,
+                icon,
+                shell_icon,
+            }),
         }
     };
-    for (var, title) in [("OneDriveConsumer", "OneDrive"), ("OneDriveCommercial", "OneDrive (İş)"), ("OneDrive", "OneDrive")] {
+    for (var, title) in [
+        ("OneDriveConsumer", "OneDrive"),
+        ("OneDriveCommercial", "OneDrive (İş)"),
+        ("OneDrive", "OneDrive"),
+    ] {
         if let Some(v) = std::env::var_os(var) {
             add(title.into(), PathBuf::from(v), L::Cloud, None);
         }
     }
     if let Some(home) = dirs::home_dir() {
-        add("iCloud Drive".into(), home.join("iCloudDrive"), L::Cloud, None);
+        add(
+            "iCloud Drive".into(),
+            home.join("iCloudDrive"),
+            L::Cloud,
+            None,
+        );
         add("Dropbox".into(), home.join("Dropbox"), L::Cloud, None);
     }
     if rf_win::portable::data_dir().is_none()
@@ -559,15 +754,27 @@ fn load_cloud_and_wsl() -> Vec<Pinned> {
             if let Some(i) = t.find("\"path\": \"") {
                 let rest = &t[i + 9..];
                 if let Some(j) = rest.find('"') {
-                    add("Dropbox".into(), PathBuf::from(rest[..j].replace("\\\\", "\\")), L::Cloud, None);
+                    add(
+                        "Dropbox".into(),
+                        PathBuf::from(rest[..j].replace("\\\\", "\\")),
+                        L::Cloud,
+                        None,
+                    );
                 }
             }
         }
     }
     // (issue 3259: only G: and H: were looked at, so a folder on D:, or a virtual drive with another letter, was never listed)
-    let installed = windows_registry::CURRENT_USER.open(r"Software\Google\DriveFS").is_ok();
-    let network: Vec<char> = rf_win::drives::mapped_drives().into_iter().map(|(l, _)| l).collect();
-    let present: Vec<char> = ('A'..='Z').filter(|&l| !network.contains(&l) && rf_win::drives::letter_present(l)).collect();
+    let installed = windows_registry::CURRENT_USER
+        .open(r"Software\Google\DriveFS")
+        .is_ok();
+    let network: Vec<char> = rf_win::drives::mapped_drives()
+        .into_iter()
+        .map(|(l, _)| l)
+        .collect();
+    let present: Vec<char> = ('A'..='Z')
+        .filter(|&l| !network.contains(&l) && rf_win::drives::letter_present(l))
+        .collect();
     for path in google_drive_candidates(&present, dirs::home_dir().as_deref(), installed) {
         add("Google Drive".into(), path, L::Cloud, None);
     }
@@ -584,13 +791,20 @@ fn load_cloud_and_wsl() -> Vec<Pinned> {
         add(r.name, r.path, L::Cloud, shell_icon);
     }
     // WSL distributions registered for this user
-    if let Ok(lxss) = windows_registry::CURRENT_USER.open(r"Software\Microsoft\Windows\CurrentVersion\Lxss") {
+    if let Ok(lxss) =
+        windows_registry::CURRENT_USER.open(r"Software\Microsoft\Windows\CurrentVersion\Lxss")
+    {
         if let Ok(keys) = lxss.keys() {
             for k in keys {
                 if let Ok(d) = lxss.open(&k) {
                     if let Ok(name) = d.get_string("DistributionName") {
                         let path = PathBuf::from(format!(r"\\wsl.localhost\{name}"));
-                        out.push(Pinned { title: format!("WSL: {name}"), path, icon: L::SquareTerminal, shell_icon: None });
+                        out.push(Pinned {
+                            title: format!("WSL: {name}"),
+                            path,
+                            icon: L::SquareTerminal,
+                            shell_icon: None,
+                        });
                     }
                 }
             }
@@ -645,37 +859,38 @@ impl Places {
         let last = LAST_READ.lock().ok().and_then(|g| g.clone());
         let seeded = last.is_some();
         let (pinned, user_folders, drives, libraries, network, cloud) = last.unwrap_or_default();
-        let mut this =
-            Self {
-                drives,
-                cloud,
-                pinned,
-                user_folders,
-                recent: Vec::new(),
-                recent_off: false,
-                libraries,
-                network,
-                devices: Vec::new(),
-                recycle_full: None,
-                recycle_icon_hovered: false,
-                loaded: seeded,
-                extras_loaded: false,
-                _task: None,
-                _recycle_task: None,
-                _recent_task: None,
-                recent_read: None,
-                _recent_watch: None,
-                cloud_done: false,
-                _first_recent: None,
-                first_recent_now: false,
-            };
+        let mut this = Self {
+            drives,
+            cloud,
+            pinned,
+            user_folders,
+            recent: Vec::new(),
+            recent_off: false,
+            libraries,
+            network,
+            devices: Vec::new(),
+            recycle_full: None,
+            recycle_icon_hovered: false,
+            loaded: seeded,
+            extras_loaded: false,
+            _task: None,
+            _recycle_task: None,
+            _recent_task: None,
+            recent_read: None,
+            _recent_watch: None,
+            cloud_done: false,
+            _first_recent: None,
+            first_recent_now: false,
+        };
         this.refresh(cx);
         this.watch_recent(cx);
         // the drives the user hides (Settings > Files and folders, a drive's own menu) leave and come back at once
         let mut hidden = rf_win::drives::hidden();
         // and the pins, when they change anywhere (a pinned folder deleted or renamed: `pins_follow`)
         let mut pins = cx.global::<crate::settings::Settings>().pinned.clone();
-        let mut recycle_theme = cx.global::<crate::settings::Settings>().windows_file_explorer_theme;
+        let mut recycle_theme = cx
+            .global::<crate::settings::Settings>()
+            .windows_file_explorer_theme;
         let mut show_libraries = cx.global::<crate::settings::Settings>().show_libraries;
         cx.observe_global::<crate::settings::Settings>(move |p, cx| {
             let now = rf_win::drives::hidden();
@@ -699,7 +914,9 @@ impl Places {
         cx.spawn(async move |this, cx| {
             let mut mask = rf_win::drives::drive_mask();
             loop {
-                cx.background_executor().timer(std::time::Duration::from_secs(3)).await;
+                cx.background_executor()
+                    .timer(std::time::Duration::from_secs(3))
+                    .await;
                 let now = rf_win::drives::drive_mask();
                 if now != mask {
                     mask = now;
@@ -715,28 +932,36 @@ impl Places {
         // of the user (minimised, or another app active): enumerating This PC loads shell
         // extensions and can touch the drives; the look happens again when one comes back.
         let mut misses: std::collections::HashMap<String, u8> = std::collections::HashMap::new();
-        cx.spawn(async move |this, cx| loop {
-            if !rf_win::window::app_in_front() {
-                cx.background_executor().timer(std::time::Duration::from_secs(5)).await;
-                if this.upgrade().is_none() {
+        cx.spawn(async move |this, cx| {
+            loop {
+                if !rf_win::window::app_in_front() {
+                    cx.background_executor()
+                        .timer(std::time::Duration::from_secs(5))
+                        .await;
+                    if this.upgrade().is_none() {
+                        break;
+                    }
+                    continue;
+                }
+                let found = cx
+                    .background_spawn(async move { rf_win::shellfolder::devices() })
+                    .await;
+                let alive = this
+                    .update(cx, |p, cx| {
+                        let found = steady_devices(&p.devices, found, &mut misses, DEVICE_MISSES);
+                        if p.devices != found {
+                            p.devices = found;
+                            cx.notify();
+                        }
+                    })
+                    .is_ok();
+                if !alive {
                     break;
                 }
-                continue;
+                cx.background_executor()
+                    .timer(std::time::Duration::from_secs(5))
+                    .await;
             }
-            let found = cx.background_spawn(async move { rf_win::shellfolder::devices() }).await;
-            let alive = this
-                .update(cx, |p, cx| {
-                    let found = steady_devices(&p.devices, found, &mut misses, DEVICE_MISSES);
-                    if p.devices != found {
-                        p.devices = found;
-                        cx.notify();
-                    }
-                })
-                .is_ok();
-            if !alive {
-                break;
-            }
-            cx.background_executor().timer(std::time::Duration::from_secs(5)).await;
         })
         .detach();
         // The drives' free space moves without a drive coming or going (an install, a delete, a download), and nothing else reads
@@ -748,7 +973,9 @@ impl Places {
         cx.spawn(async move |this, cx| {
             let (mut was_front, mut read_at) = (false, None::<std::time::Instant>);
             loop {
-                cx.background_executor().timer(std::time::Duration::from_secs(1)).await;
+                cx.background_executor()
+                    .timer(std::time::Duration::from_secs(1))
+                    .await;
                 let front = rf_win::window::app_in_front();
                 let due = space_due(front, was_front, read_at.map(|t| t.elapsed()));
                 was_front = front;
@@ -760,7 +987,11 @@ impl Places {
                 }
                 read_at = Some(std::time::Instant::now());
                 let Ok(roots) = this.update(cx, |p, _| {
-                    p.drives.iter().filter(|d| d.kind != DriveKind::Network && !d.no_media).map(|d| (d.letter, d.root.clone())).collect::<Vec<_>>()
+                    p.drives
+                        .iter()
+                        .filter(|d| d.kind != DriveKind::Network && !d.no_media)
+                        .map(|d| (d.letter, d.root.clone()))
+                        .collect::<Vec<_>>()
                 }) else {
                     break;
                 };
@@ -771,7 +1002,12 @@ impl Places {
                             .filter_map(|(letter, root)| {
                                 let (free, total) = rf_win::drives::space_of(&root)?;
                                 let name = rf_win::drives::label_and_fs_of(&root);
-                                Some(DriveReading { letter, free, total, name })
+                                Some(DriveReading {
+                                    letter,
+                                    free,
+                                    total,
+                                    name,
+                                })
                             })
                             .collect()
                     })
@@ -804,8 +1040,14 @@ impl Places {
     /// shell's `SHQueryRecycleBin`: that walked every item, and a bin of 130,000 items took a core for half an hour.
     pub fn refresh_recycle_icon(&mut self, cx: &mut Context<Self>) {
         cx.spawn(async move |this, cx| {
-            let full = cx.background_spawn(async { rf_win::recycle::is_full() }).await;
-            let _ = this.update(cx, |places, cx| if let Some(full) = full { places.set_recycle_full(full, cx) });
+            let full = cx
+                .background_spawn(async { rf_win::recycle::is_full() })
+                .await;
+            let _ = this.update(cx, |places, cx| {
+                if let Some(full) = full {
+                    places.set_recycle_full(full, cx)
+                }
+            });
         })
         .detach();
     }
@@ -822,11 +1064,22 @@ impl Places {
 
         self._recycle_task = Some(cx.spawn(async move |this, cx| {
             loop {
-                let full = cx.background_spawn(async { rf_win::recycle::is_full() }).await;
-                if this.update(cx, |places, cx| if let Some(full) = full { places.set_recycle_full(full, cx) }).is_err() {
+                let full = cx
+                    .background_spawn(async { rf_win::recycle::is_full() })
+                    .await;
+                if this
+                    .update(cx, |places, cx| {
+                        if let Some(full) = full {
+                            places.set_recycle_full(full, cx)
+                        }
+                    })
+                    .is_err()
+                {
                     break;
                 }
-                cx.background_executor().timer(std::time::Duration::from_secs(3)).await;
+                cx.background_executor()
+                    .timer(std::time::Duration::from_secs(3))
+                    .await;
             }
         }));
     }
@@ -835,7 +1088,9 @@ impl Places {
     /// shortcut is written there. The list was read at the start and on F5 only, and the app stays open for days: Home showed the
     /// files of the morning in the evening (issue 341: "a gap of up to 10 hours between entries").
     fn watch_recent(&mut self, cx: &mut Context<Self>) {
-        let Some(dir) = rf_win::dock::startrecent::recent_dir() else { return };
+        let Some(dir) = rf_win::dock::startrecent::recent_dir() else {
+            return;
+        };
         let (tx, mut rx) = futures::channel::mpsc::unbounded::<()>();
         // (a file opened in a program writes its shortcut in two or three steps: one reading after them)
         match rf_win::watch::watch_dir(&dir, std::time::Duration::from_millis(1500), move || {
@@ -852,10 +1107,19 @@ impl Places {
             while rx.next().await.is_some() {
                 let began = std::time::Instant::now();
                 // "Remove from recent items" (issue 2360): read the removals here, on the UI thread, before the background read
-                let removed: Vec<(std::path::PathBuf, i64)> = cx.try_read_global::<crate::settings::Settings, _>(|s, _| s.recent_removed.clone()).unwrap_or_default();
+                let removed: Vec<(std::path::PathBuf, i64)> = cx
+                    .try_read_global::<crate::settings::Settings, _>(|s, _| {
+                        s.recent_removed.clone()
+                    })
+                    .unwrap_or_default();
                 let read = cx.background_spawn(async move {
                     let recent = recent_without(load_recent(RECENT_SHOWN), &removed);
-                    rf_win::localized::warm(recent.iter().filter(|r| r.is_dir).flat_map(|r| crate::nav_touch::label_paths(&r.target)));
+                    rf_win::localized::warm(
+                        recent
+                            .iter()
+                            .filter(|r| r.is_dir)
+                            .flat_map(|r| crate::nav_touch::label_paths(&r.target)),
+                    );
                     (recent, rf_win::dock::startrecent::recent_tracking_on())
                 });
                 let (recent, tracking) = read.await;
@@ -893,11 +1157,18 @@ impl Places {
                 cx.background_executor().timer(d).await;
             }
             let began = std::time::Instant::now();
-            let removed: Vec<(std::path::PathBuf, i64)> = cx.try_read_global::<crate::settings::Settings, _>(|s, _| s.recent_removed.clone()).unwrap_or_default();
+            let removed: Vec<(std::path::PathBuf, i64)> = cx
+                .try_read_global::<crate::settings::Settings, _>(|s, _| s.recent_removed.clone())
+                .unwrap_or_default();
             let (recent, tracking) = cx
                 .background_spawn(async move {
                     let recent = recent_without(load_recent(RECENT_SHOWN), &removed);
-                    rf_win::localized::warm(recent.iter().filter(|r| r.is_dir).flat_map(|r| crate::nav_touch::label_paths(&r.target)));
+                    rf_win::localized::warm(
+                        recent
+                            .iter()
+                            .filter(|r| r.is_dir)
+                            .flat_map(|r| crate::nav_touch::label_paths(&r.target)),
+                    );
                     (recent, rf_win::dock::startrecent::recent_tracking_on())
                 })
                 .await;
@@ -914,10 +1185,14 @@ impl Places {
     }
 
     pub fn refresh(&mut self, cx: &mut Context<Self>) {
-        let user_pins = cx.try_global::<crate::settings::Settings>().and_then(|s| s.pinned.clone());
+        let user_pins = cx
+            .try_global::<crate::settings::Settings>()
+            .and_then(|s| s.pinned.clone());
         // (the libraries are listed in the sidebar only when the setting is on; reading them costs 30 to 50 ms of CPU at a start, and a
         // library that is opened some other way is read by its own listing: `Msg::LibrarySave`)
-        let want_libraries = cx.try_global::<crate::settings::Settings>().is_some_and(|s| s.show_libraries);
+        let want_libraries = cx
+            .try_global::<crate::settings::Settings>()
+            .is_some_and(|s| s.show_libraries);
         // Two pieces of work, so that the sidebar does not wait for the slow one. The recent items ask the disk about the place each
         // one names (a stat each), and so do the cloud entries (OneDrive, Dropbox, Google Drive...); a place that has to wake up first
         // (an offline share, a sleeping disk, a WSL folder opened lately) answers after seconds. The WSL distributions are read from
@@ -930,17 +1205,39 @@ impl Places {
             let t = std::time::Instant::now();
             let known = rf_win::known_folders();
             // (SHGetKnownFolderPath: a folder moved to another drive or into a sync folder is found where it is now)
-            let user_folders: Vec<(KnownFolder, Pinned)> =
-                known.iter().map(|(k, path)| (*k, Pinned { title: k.title().to_string(), path: path.clone(), icon: known_icon(*k), shell_icon: None })).collect();
+            let user_folders: Vec<(KnownFolder, Pinned)> = known
+                .iter()
+                .map(|(k, path)| {
+                    (
+                        *k,
+                        Pinned {
+                            title: k.title().to_string(),
+                            path: path.clone(),
+                            icon: known_icon(*k),
+                            shell_icon: None,
+                        },
+                    )
+                })
+                .collect();
             let pinned = match user_pins {
                 None => known
                     .into_iter()
-                    .map(|(k, path)| Pinned { title: k.title().to_string(), path, icon: known_icon(k), shell_icon: None })
+                    .map(|(k, path)| Pinned {
+                        title: k.title().to_string(),
+                        path,
+                        icon: known_icon(k),
+                        shell_icon: None,
+                    })
                     .collect::<Vec<_>>(),
                 Some(paths) => paths
                     .into_iter()
                     .map(|path| match known.iter().find(|(_, p)| *p == path) {
-                        Some((k, _)) => Pinned { title: k.title().to_string(), path, icon: known_icon(*k), shell_icon: None },
+                        Some((k, _)) => Pinned {
+                            title: k.title().to_string(),
+                            path,
+                            icon: known_icon(*k),
+                            shell_icon: None,
+                        },
                         None => Pinned {
                             title: rf_core::history::pin_name(&path),
                             path,
@@ -952,9 +1249,16 @@ impl Places {
             };
             // (less the drives the user hides and the ones Explorer hides)
             let drives = rf_win::drives::visible_drives();
-            let libraries = if want_libraries { rf_win::libraries::list() } else { Vec::new() };
+            let libraries = if want_libraries {
+                rf_win::libraries::list()
+            } else {
+                Vec::new()
+            };
             let network = rf_win::network::network_shortcuts();
-            log::debug!("places: pins, drives, libraries and network read in {} ms", t.elapsed().as_millis());
+            log::debug!(
+                "places: pins, drives, libraries and network read in {} ms",
+                t.elapsed().as_millis()
+            );
             (pinned, user_folders, drives, libraries, network)
         });
         let began = std::time::Instant::now();
@@ -965,7 +1269,10 @@ impl Places {
             self.first_recent(Some(std::time::Duration::from_secs(3)), cx);
         }
         // "Remove from recent items" (issue 2360): read the removals here, on the UI thread, before the background read
-        let removed: Vec<(std::path::PathBuf, i64)> = cx.try_global::<crate::settings::Settings>().map(|s| s.recent_removed.clone()).unwrap_or_default();
+        let removed: Vec<(std::path::PathBuf, i64)> = cx
+            .try_global::<crate::settings::Settings>()
+            .map(|s| s.recent_removed.clone())
+            .unwrap_or_default();
         let extras = cx.background_spawn(async move {
             let recent = if first {
                 None
@@ -973,18 +1280,30 @@ impl Places {
                 let recent = recent_without(load_recent(RECENT_SHOWN), &removed);
                 // the localized names the jump list and the Home view show for these folders are read here, on this thread: the
                 // drawing only looks in the cache (see rf_win::localized::label_if_known)
-                rf_win::localized::warm(recent.iter().filter(|r| r.is_dir).flat_map(|r| crate::nav_touch::label_paths(&r.target)));
+                rf_win::localized::warm(
+                    recent
+                        .iter()
+                        .filter(|r| r.is_dir)
+                        .flat_map(|r| crate::nav_touch::label_paths(&r.target)),
+                );
                 Some((recent, rf_win::dock::startrecent::recent_tracking_on()))
             };
             let r = (recent, load_cloud_and_wsl());
-            log::debug!("places: recent, cloud and WSL read in {} ms", began.elapsed().as_millis());
+            log::debug!(
+                "places: recent, cloud and WSL read in {} ms",
+                began.elapsed().as_millis()
+            );
             r
         });
         self._task = Some(cx.spawn(async move |this, cx| {
             let (pinned, user_folders, mut drives, libraries, network) = work.await;
             // the names of the pinned folders and of the folders above them (the breadcrumb of a click on a pin), read off the UI
             // thread and not in the piece the sidebar waits for
-            let pin_paths: Vec<PathBuf> = pinned.iter().chain(user_folders.iter().map(|(_, f)| f)).flat_map(|p| crate::nav_touch::label_paths(&p.path)).collect();
+            let pin_paths: Vec<PathBuf> = pinned
+                .iter()
+                .chain(user_folders.iter().map(|(_, f)| f))
+                .flat_map(|p| crate::nav_touch::label_paths(&p.path))
+                .collect();
             let pin_names = cx.background_spawn(async move { rf_win::localized::warm(pin_paths) });
             let gone = this.update(cx, |p, cx| {
                 // Demo hook (#3065): with RUSTYFILES_EJECT_FAKE=1 a made-up removable Z: drive is listed until it is force-stopped,
@@ -1012,7 +1331,10 @@ impl Places {
                     .drives
                     .iter()
                     .map(|d| d.letter)
-                    .filter(|l| !drives.iter().any(|d| d.letter == *l) && !rf_win::drives::letter_present(*l))
+                    .filter(|l| {
+                        !drives.iter().any(|d| d.letter == *l)
+                            && !rf_win::drives::letter_present(*l)
+                    })
                     .collect();
                 p.pinned = pinned;
                 p.user_folders = user_folders;
@@ -1066,13 +1388,27 @@ impl Places {
 
 /// What the last reading of the places found (pins, user folders, drives, libraries, network shortcuts, cloud folders), for a
 /// window opened later to start with (see [`Places::new`]).
-type LastRead = (Vec<Pinned>, Vec<(KnownFolder, Pinned)>, Vec<Drive>, Vec<rf_win::libraries::Library>, Vec<(String, PathBuf)>, Vec<Pinned>);
+type LastRead = (
+    Vec<Pinned>,
+    Vec<(KnownFolder, Pinned)>,
+    Vec<Drive>,
+    Vec<rf_win::libraries::Library>,
+    Vec<(String, PathBuf)>,
+    Vec<Pinned>,
+);
 static LAST_READ: std::sync::Mutex<Option<LastRead>> = std::sync::Mutex::new(None);
 
 impl Places {
     fn remember_read(&self) {
         if let Ok(mut g) = LAST_READ.lock() {
-            *g = Some((self.pinned.clone(), self.user_folders.clone(), self.drives.clone(), self.libraries.clone(), self.network.clone(), self.cloud.clone()));
+            *g = Some((
+                self.pinned.clone(),
+                self.user_folders.clone(),
+                self.drives.clone(),
+                self.libraries.clone(),
+                self.network.clone(),
+                self.cloud.clone(),
+            ));
         }
     }
 }
@@ -1102,7 +1438,11 @@ pub fn drive_icon(d: &Drive) -> L {
 /// `None` when no pin is touched.
 ///
 /// WHY (a deleted folder stayed in the sidebar): the pins are a list in the settings, and deleting or renaming the folder did not touch it.
-pub fn pins_after(pins: &[std::path::PathBuf], from: &std::path::Path, to: Option<&std::path::Path>) -> Option<Vec<std::path::PathBuf>> {
+pub fn pins_after(
+    pins: &[std::path::PathBuf],
+    from: &std::path::Path,
+    to: Option<&std::path::Path>,
+) -> Option<Vec<std::path::PathBuf>> {
     let touched = |p: &std::path::PathBuf| p.starts_with(from);
     if !pins.iter().any(touched) {
         return None;
@@ -1111,7 +1451,11 @@ pub fn pins_after(pins: &[std::path::PathBuf], from: &std::path::Path, to: Optio
         pins.iter()
             .filter_map(|p| match (p.strip_prefix(from), to) {
                 (Ok(_), None) => None,
-                (Ok(rest), Some(to)) => Some(if rest.as_os_str().is_empty() { to.to_path_buf() } else { to.join(rest) }),
+                (Ok(rest), Some(to)) => Some(if rest.as_os_str().is_empty() {
+                    to.to_path_buf()
+                } else {
+                    to.join(rest)
+                }),
                 (Err(_), _) => Some(p.clone()),
             })
             .collect(),
@@ -1123,7 +1467,9 @@ pub fn pins_after(pins: &[std::path::PathBuf], from: &std::path::Path, to: Optio
 pub fn pins_follow(cx: &mut App, from: &std::path::Path, to: Option<&std::path::Path>) {
     // (the sidebar's folder groups follow it too)
     crate::sidebar_groups::follow(cx, from, to);
-    let Some(list) = cx.global::<crate::settings::Settings>().pinned.clone() else { return };
+    let Some(list) = cx.global::<crate::settings::Settings>().pinned.clone() else {
+        return;
+    };
     if let Some(next) = pins_after(&list, from, to) {
         crate::settings::update(cx, move |s| s.pinned = Some(next));
     }
@@ -1148,7 +1494,9 @@ struct DriveReading {
 fn put_space(drives: &mut [Drive], read: &[DriveReading]) -> bool {
     let mut changed = false;
     for reading in read {
-        let Some(d) = drives.iter_mut().find(|d| d.letter == reading.letter) else { continue };
+        let Some(d) = drives.iter_mut().find(|d| d.letter == reading.letter) else {
+            continue;
+        };
         if (d.free, d.total) != (reading.free, reading.total) {
             (d.free, d.total) = (reading.free, reading.total);
             changed = true;
@@ -1171,20 +1519,41 @@ mod space_tests {
     use std::path::PathBuf;
 
     fn drive(letter: char, free: u64, total: u64) -> Drive {
-        Drive { root: PathBuf::from(format!("{letter}:\\")), letter, label: String::new(), kind: DriveKind::Fixed, total, free, fs: String::new(), external: false, no_media: false }
+        Drive {
+            root: PathBuf::from(format!("{letter}:\\")),
+            letter,
+            label: String::new(),
+            kind: DriveKind::Fixed,
+            total,
+            free,
+            fs: String::new(),
+            external: false,
+            no_media: false,
+        }
     }
 
     fn reading(letter: char, free: u64, total: u64) -> DriveReading {
-        DriveReading { letter, free, total, name: None }
+        DriveReading {
+            letter,
+            free,
+            total,
+            name: None,
+        }
     }
 
     /// Issue 2331: a drive whose free space moved shows the new number; the same numbers again change nothing (no redraw).
     #[test]
     fn a_drive_takes_its_new_free_space() {
         let mut drives = vec![drive('C', 100, 500), drive('D', 7, 9)];
-        assert!(put_space(&mut drives, &[reading('C', 80, 500), reading('D', 7, 9)]));
+        assert!(put_space(
+            &mut drives,
+            &[reading('C', 80, 500), reading('D', 7, 9)]
+        ));
         assert_eq!((drives[0].free, drives[1].free), (80, 7));
-        assert!(!put_space(&mut drives, &[reading('C', 80, 500), reading('D', 7, 9)]));
+        assert!(!put_space(
+            &mut drives,
+            &[reading('C', 80, 500), reading('D', 7, 9)]
+        ));
         // (a drive that left the list meanwhile is skipped)
         assert!(!put_space(&mut drives, &[reading('E', 1, 2)]));
     }
@@ -1196,9 +1565,21 @@ mod space_tests {
         let mut drives = vec![drive('E', 10, 100)];
         drives[0].label = "OLD".into();
         drives[0].fs = "FAT32".into();
-        let read = [DriveReading { letter: 'E', free: 90, total: 100, name: Some(("NEW".into(), "exFAT".into())) }];
+        let read = [DriveReading {
+            letter: 'E',
+            free: 90,
+            total: 100,
+            name: Some(("NEW".into(), "exFAT".into())),
+        }];
         assert!(put_space(&mut drives, &read));
-        assert_eq!((drives[0].label.as_str(), drives[0].fs.as_str(), drives[0].free), ("NEW", "exFAT", 90));
+        assert_eq!(
+            (
+                drives[0].label.as_str(),
+                drives[0].fs.as_str(),
+                drives[0].free
+            ),
+            ("NEW", "exFAT", 90)
+        );
         assert!(!put_space(&mut drives, &read));
     }
 
@@ -1211,7 +1592,10 @@ mod space_tests {
         let s = Duration::from_secs;
         assert!(space_due(true, false, Some(s(2))), "just came in front");
         assert!(!space_due(true, true, Some(s(2))), "in front, read 2 s ago");
-        assert!(space_due(true, true, Some(s(10))), "in front, read 10 s ago");
+        assert!(
+            space_due(true, true, Some(s(10))),
+            "in front, read 10 s ago"
+        );
         assert!(space_due(true, true, None), "in front, never read");
         assert!(!space_due(false, true, Some(s(60))), "not in front");
         assert!(!space_due(false, false, None), "not in front");
@@ -1226,8 +1610,14 @@ mod cloud_row_tests {
     /// Issue 987: Nextcloud writes one folder with and without a trailing separator; it is one folder.
     #[test]
     fn one_folder_written_two_ways_is_one_folder() {
-        assert!(same_folder(Path::new(r"C:\Users\me\NextcloudB\"), Path::new(r"c:\users\me\NextcloudB")));
-        assert!(!same_folder(Path::new(r"C:\Users\me\NextcloudA"), Path::new(r"C:\Users\me\NextcloudB")));
+        assert!(same_folder(
+            Path::new(r"C:\Users\me\NextcloudB\"),
+            Path::new(r"c:\users\me\NextcloudB")
+        ));
+        assert!(!same_folder(
+            Path::new(r"C:\Users\me\NextcloudA"),
+            Path::new(r"C:\Users\me\NextcloudB")
+        ));
     }
 }
 
@@ -1237,13 +1627,25 @@ mod recent_merge_tests {
     use std::path::PathBuf;
 
     fn r(p: &str, at: i64) -> Recent {
-        Recent { name: p.into(), target: PathBuf::from(p), used_ms: at, is_dir: false, size: None, created_ms: None }
+        Recent {
+            name: p.into(),
+            target: PathBuf::from(p),
+            used_ms: at,
+            is_dir: false,
+            size: None,
+            created_ms: None,
+        }
     }
 
     /// Issue 421: downloads and copies join Windows' recent items: newest first, each place once, at most the limit.
     #[test]
     fn the_sources_are_merged_newest_first_once_each() {
-        let all = vec![r(r"C:\a.txt", 10), r(r"C:\dl\b.zip", 30), r(r"C:\a.txt", 50), r(r"D:\c.jpg", 20)];
+        let all = vec![
+            r(r"C:\a.txt", 10),
+            r(r"C:\dl\b.zip", 30),
+            r(r"C:\a.txt", 50),
+            r(r"D:\c.jpg", 20),
+        ];
         let m = merge_recent(all, 2);
         let names: Vec<&str> = m.iter().map(|x| x.target.to_str().unwrap()).collect();
         assert_eq!(names, [r"C:\a.txt", r"C:\dl\b.zip"]);
@@ -1255,11 +1657,17 @@ mod recent_merge_tests {
     fn a_removed_item_stays_off_until_it_is_used_again() {
         let items = vec![r(r"C:\a.txt", 10), r(r"C:\b.txt", 20), r(r"C:\c.txt", 30)];
         let removed = vec![(PathBuf::from(r"C:\b.txt"), 25)];
-        let kept: Vec<String> = super::recent_without(items.clone(), &removed).into_iter().map(|x| x.target.to_string_lossy().into_owned()).collect();
+        let kept: Vec<String> = super::recent_without(items.clone(), &removed)
+            .into_iter()
+            .map(|x| x.target.to_string_lossy().into_owned())
+            .collect();
         assert_eq!(kept, [r"C:\a.txt", r"C:\c.txt"]);
         // used again after the removal: it is back
         let reused = vec![r(r"C:\a.txt", 10), r(r"C:\b.txt", 26), r(r"C:\c.txt", 30)];
-        let kept: Vec<String> = super::recent_without(reused, &removed).into_iter().map(|x| x.target.to_string_lossy().into_owned()).collect();
+        let kept: Vec<String> = super::recent_without(reused, &removed)
+            .into_iter()
+            .map(|x| x.target.to_string_lossy().into_owned())
+            .collect();
         assert_eq!(kept, [r"C:\a.txt", r"C:\b.txt", r"C:\c.txt"]);
         // nothing removed: the list is as it was
         assert_eq!(super::recent_without(items, &[]).len(), 3);
@@ -1273,13 +1681,29 @@ mod pins_follow_tests {
 
     #[test]
     fn a_pin_goes_with_its_folder_or_follows_it() {
-        let pins = vec![PathBuf::from(r"C:\a\Work"), PathBuf::from(r"C:\a\Work\inner"), PathBuf::from(r"D:\Photos")];
-        assert_eq!(pins_after(&pins, Path::new(r"C:\a\Work"), None), Some(vec![PathBuf::from(r"D:\Photos")]), "deleted: it and what was inside go");
+        let pins = vec![
+            PathBuf::from(r"C:\a\Work"),
+            PathBuf::from(r"C:\a\Work\inner"),
+            PathBuf::from(r"D:\Photos"),
+        ];
+        assert_eq!(
+            pins_after(&pins, Path::new(r"C:\a\Work"), None),
+            Some(vec![PathBuf::from(r"D:\Photos")]),
+            "deleted: it and what was inside go"
+        );
         assert_eq!(
             pins_after(&pins, Path::new(r"C:\a\Work"), Some(Path::new(r"C:\a\Job"))),
-            Some(vec![PathBuf::from(r"C:\a\Job"), PathBuf::from(r"C:\a\Job\inner"), PathBuf::from(r"D:\Photos")])
+            Some(vec![
+                PathBuf::from(r"C:\a\Job"),
+                PathBuf::from(r"C:\a\Job\inner"),
+                PathBuf::from(r"D:\Photos")
+            ])
         );
-        assert_eq!(pins_after(&pins, Path::new(r"C:\a\Wor"), None), None, "a name that only starts the same is another folder");
+        assert_eq!(
+            pins_after(&pins, Path::new(r"C:\a\Wor"), None),
+            None,
+            "a name that only starts the same is another folder"
+        );
         assert_eq!(pins_after(&pins, Path::new(r"E:\x"), None), None);
     }
 }
@@ -1335,7 +1759,15 @@ mod steady_device_tests {
     use rf_win::shellfolder::ShellChild;
 
     fn dev(name: &str) -> ShellChild {
-        ShellChild { name: name.into(), parsing: format!("::{{x}}\\{name}"), is_folder: true, fs_path: None, size: None, modified_ms: None, created_ms: None }
+        ShellChild {
+            name: name.into(),
+            parsing: format!("::{{x}}\\{name}"),
+            is_folder: true,
+            fs_path: None,
+            size: None,
+            modified_ms: None,
+            created_ms: None,
+        }
     }
 
     #[test]
@@ -1356,7 +1788,10 @@ mod steady_device_tests {
         assert_eq!(shown.len(), 2);
         // the third look in a row without it: gone
         shown = steady_devices(&shown, vec![dev("phone")], &mut misses, 3);
-        assert_eq!(shown.iter().map(|d| d.name.as_str()).collect::<Vec<_>>(), ["phone"]);
+        assert_eq!(
+            shown.iter().map(|d| d.name.as_str()).collect::<Vec<_>>(),
+            ["phone"]
+        );
     }
 
     #[test]

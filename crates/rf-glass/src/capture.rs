@@ -15,16 +15,18 @@ use crossbeam_channel::Receiver;
 use windows::Win32::Foundation::{E_ACCESSDENIED, HANDLE, LUID, RECT};
 use windows::Win32::Graphics::Direct3D11::{D3D11_TEXTURE2D_DESC, ID3D11Texture2D};
 use windows::Win32::Graphics::Dxgi::Common::{
-    DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_FORMAT_R16G16B16A16_FLOAT, DXGI_MODE_ROTATION, DXGI_MODE_ROTATION_ROTATE90, DXGI_MODE_ROTATION_ROTATE180,
-    DXGI_MODE_ROTATION_ROTATE270,
+    DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_FORMAT_R16G16B16A16_FLOAT, DXGI_MODE_ROTATION,
+    DXGI_MODE_ROTATION_ROTATE90, DXGI_MODE_ROTATION_ROTATE180, DXGI_MODE_ROTATION_ROTATE270,
 };
 use windows::Win32::Graphics::Dxgi::{
-    CreateDXGIFactory1, DXGI_ERROR_ACCESS_LOST, DXGI_ERROR_DEVICE_HUNG, DXGI_ERROR_DEVICE_REMOVED, DXGI_ERROR_DEVICE_RESET,
-    DXGI_ERROR_DRIVER_INTERNAL_ERROR, DXGI_ERROR_NOT_FOUND, DXGI_ERROR_WAIT_TIMEOUT, DXGI_OUTDUPL_FRAME_INFO, DXGI_OUTDUPL_MOVE_RECT, IDXGIAdapter1, IDXGIFactory1,
-    IDXGIOutput, IDXGIOutput1, IDXGIOutput5, IDXGIOutputDuplication, IDXGIResource,
+    CreateDXGIFactory1, DXGI_ERROR_ACCESS_LOST, DXGI_ERROR_DEVICE_HUNG, DXGI_ERROR_DEVICE_REMOVED,
+    DXGI_ERROR_DEVICE_RESET, DXGI_ERROR_DRIVER_INTERNAL_ERROR, DXGI_ERROR_NOT_FOUND,
+    DXGI_ERROR_WAIT_TIMEOUT, DXGI_OUTDUPL_FRAME_INFO, DXGI_OUTDUPL_MOVE_RECT, IDXGIAdapter1,
+    IDXGIFactory1, IDXGIOutput, IDXGIOutput1, IDXGIOutput5, IDXGIOutputDuplication, IDXGIResource,
 };
 use windows::Win32::System::StationsAndDesktops::{
-    CloseDesktop, DESKTOP_CONTROL_FLAGS, DESKTOP_READOBJECTS, GetUserObjectInformationW, OpenInputDesktop, UOI_NAME,
+    CloseDesktop, DESKTOP_CONTROL_FLAGS, DESKTOP_READOBJECTS, GetUserObjectInformationW,
+    OpenInputDesktop, UOI_NAME,
 };
 use windows::core::Interface;
 
@@ -44,7 +46,10 @@ const BACKOFF_MAX: Duration = Duration::from_secs(1);
 /// Whether an error means the whole D3D device is gone (all windows fail), not just this duplication.
 pub(super) fn is_device_lost(e: &windows::core::Error) -> bool {
     let c = e.code();
-    c == DXGI_ERROR_DEVICE_REMOVED || c == DXGI_ERROR_DEVICE_RESET || c == DXGI_ERROR_DEVICE_HUNG || c == DXGI_ERROR_DRIVER_INTERNAL_ERROR
+    c == DXGI_ERROR_DEVICE_REMOVED
+        || c == DXGI_ERROR_DEVICE_RESET
+        || c == DXGI_ERROR_DEVICE_HUNG
+        || c == DXGI_ERROR_DRIVER_INTERNAL_ERROR
 }
 
 pub(super) struct Located {
@@ -62,7 +67,11 @@ pub(super) unsafe fn locate(hmon: isize) -> R<Located> {
         while let Ok(output) = adapter.EnumOutputs(o) {
             let d = output.GetDesc()?;
             if d.Monitor.0 as isize == hmon {
-                return Ok(Located { adapter, output, rect: d.DesktopCoordinates });
+                return Ok(Located {
+                    adapter,
+                    output,
+                    rect: d.DesktopCoordinates,
+                });
             }
             o += 1;
         }
@@ -87,14 +96,35 @@ fn rotation_from_dxgi(r: DXGI_MODE_ROTATION) -> Rotation {
 pub(super) fn unrotate_rect(r: RECT, rot: Rotation, tex_w: i32, tex_h: i32) -> RECT {
     match rot {
         Rotation::Identity => r,
-        Rotation::Deg90 => RECT { left: tex_h - r.bottom, top: r.left, right: tex_h - r.top, bottom: r.right },
-        Rotation::Deg180 => RECT { left: tex_w - r.right, top: tex_h - r.bottom, right: tex_w - r.left, bottom: tex_h - r.top },
-        Rotation::Deg270 => RECT { left: r.top, top: tex_w - r.right, right: r.bottom, bottom: tex_w - r.left },
+        Rotation::Deg90 => RECT {
+            left: tex_h - r.bottom,
+            top: r.left,
+            right: tex_h - r.top,
+            bottom: r.right,
+        },
+        Rotation::Deg180 => RECT {
+            left: tex_w - r.right,
+            top: tex_h - r.bottom,
+            right: tex_w - r.left,
+            bottom: tex_h - r.top,
+        },
+        Rotation::Deg270 => RECT {
+            left: r.top,
+            top: tex_w - r.right,
+            right: r.bottom,
+            bottom: tex_w - r.left,
+        },
     }
 }
 
 /// Validates a duplicated frame's dimensions against `ModeDesc` and returns the rotation the crop pass needs to undo.
-pub(super) fn dup_frame_rotation(tex_w: u32, tex_h: u32, mode_w: u32, mode_h: u32, rot: Rotation) -> Option<Rotation> {
+pub(super) fn dup_frame_rotation(
+    tex_w: u32,
+    tex_h: u32,
+    mode_w: u32,
+    mode_h: u32,
+    rot: Rotation,
+) -> Option<Rotation> {
     if rot.swaps_axes() {
         if (tex_w, tex_h) == (mode_h, mode_w) {
             Some(rot)
@@ -115,12 +145,24 @@ pub(super) fn dup_frame_rotation(tex_w: u32, tex_h: u32, mode_w: u32, mode_h: u3
 /// stays. That is a pause, not a failure: a PC that was locked for a minute must come back with its glass.
 fn input_desktop_is_ours() -> bool {
     unsafe {
-        let Ok(desk) = OpenInputDesktop(DESKTOP_CONTROL_FLAGS(0), false, DESKTOP_READOBJECTS) else { return false };
+        let Ok(desk) = OpenInputDesktop(DESKTOP_CONTROL_FLAGS(0), false, DESKTOP_READOBJECTS)
+        else {
+            return false;
+        };
         let mut name = [0u16; 64];
-        let got = GetUserObjectInformationW(HANDLE(desk.0), UOI_NAME, Some(name.as_mut_ptr() as *mut c_void), size_of_val(&name) as u32, None);
+        let got = GetUserObjectInformationW(
+            HANDLE(desk.0),
+            UOI_NAME,
+            Some(name.as_mut_ptr() as *mut c_void),
+            size_of_val(&name) as u32,
+            None,
+        );
         let _ = CloseDesktop(desk);
         // opened but unnamed: nothing says it is not ours
-        got.is_err() || String::from_utf16_lossy(&name).trim_end_matches('\0').eq_ignore_ascii_case("Default")
+        got.is_err()
+            || String::from_utf16_lossy(&name)
+                .trim_end_matches('\0')
+                .eq_ignore_ascii_case("Default")
     }
 }
 
@@ -128,14 +170,18 @@ fn input_desktop_is_ours() -> bool {
 /// path (`DISPLAYCONFIG_SDR_WHITE_LEVEL`, in thousandths of 80 nits). 2.5 (200 nits, near Windows' default) when it cannot be read.
 fn sdr_white_level(out: &IDXGIOutput) -> f32 {
     use windows::Win32::Devices::Display::{
-        DISPLAYCONFIG_DEVICE_INFO_GET_SDR_WHITE_LEVEL, DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME, DISPLAYCONFIG_DEVICE_INFO_HEADER, DISPLAYCONFIG_MODE_INFO,
-        DISPLAYCONFIG_PATH_INFO, DISPLAYCONFIG_SDR_WHITE_LEVEL, DISPLAYCONFIG_SOURCE_DEVICE_NAME, DisplayConfigGetDeviceInfo, GetDisplayConfigBufferSizes,
-        QDC_ONLY_ACTIVE_PATHS, QueryDisplayConfig,
+        DISPLAYCONFIG_DEVICE_INFO_GET_SDR_WHITE_LEVEL, DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME,
+        DISPLAYCONFIG_DEVICE_INFO_HEADER, DISPLAYCONFIG_MODE_INFO, DISPLAYCONFIG_PATH_INFO,
+        DISPLAYCONFIG_SDR_WHITE_LEVEL, DISPLAYCONFIG_SOURCE_DEVICE_NAME,
+        DisplayConfigGetDeviceInfo, GetDisplayConfigBufferSizes, QDC_ONLY_ACTIVE_PATHS,
+        QueryDisplayConfig,
     };
     const FALLBACK: f32 = 2.5;
     // SAFETY: plain queries into buffers sized by the system; every struct carries its own size.
     unsafe {
-        let Ok(desc) = out.GetDesc() else { return FALLBACK };
+        let Ok(desc) = out.GetDesc() else {
+            return FALLBACK;
+        };
         let device = String::from_utf16_lossy(&desc.DeviceName);
         let device = device.trim_end_matches('\0');
         let (mut np, mut nm) = (0u32, 0u32);
@@ -144,7 +190,16 @@ fn sdr_white_level(out: &IDXGIOutput) -> f32 {
         }
         let mut paths = vec![DISPLAYCONFIG_PATH_INFO::default(); np as usize];
         let mut modes = vec![DISPLAYCONFIG_MODE_INFO::default(); nm as usize];
-        if QueryDisplayConfig(QDC_ONLY_ACTIVE_PATHS, &mut np, paths.as_mut_ptr(), &mut nm, modes.as_mut_ptr(), None).is_err() {
+        if QueryDisplayConfig(
+            QDC_ONLY_ACTIVE_PATHS,
+            &mut np,
+            paths.as_mut_ptr(),
+            &mut nm,
+            modes.as_mut_ptr(),
+            None,
+        )
+        .is_err()
+        {
             return FALLBACK;
         }
         for p in paths.iter().take(np as usize) {
@@ -245,8 +300,16 @@ impl Dirty {
             Dirty::All => true,
             Dirty::Rects(rects) => {
                 let (l, t) = (x as i64 - pad as i64, y as i64 - pad as i64);
-                let (r, b) = (x as i64 + w as i64 + pad as i64, y as i64 + h as i64 + pad as i64);
-                rects.iter().any(|d| (d.left as i64) < r && (d.right as i64) > l && (d.top as i64) < b && (d.bottom as i64) > t)
+                let (r, b) = (
+                    x as i64 + w as i64 + pad as i64,
+                    y as i64 + h as i64 + pad as i64,
+                );
+                rects.iter().any(|d| {
+                    (d.left as i64) < r
+                        && (d.right as i64) > l
+                        && (d.top as i64) < b
+                        && (d.bottom as i64) > t
+                })
             }
         }
     }
@@ -257,7 +320,11 @@ pub(super) enum Pumped {
     /// Returned at once (waiting for a retry, or a failure that is being backed off): the caller must not count this as having waited.
     NoWait,
     /// The capture waited (or looked). `frame`: a frame came; `image`: the mirror was refreshed from it, `dirty` says where.
-    Waited { frame: bool, image: bool, dirty: Dirty },
+    Waited {
+        frame: bool,
+        image: bool,
+        dirty: Dirty,
+    },
 }
 
 /// The screen capture of one monitor, by whichever backend the engine picked.
@@ -273,12 +340,25 @@ impl Monitor {
     }
 
     /// A capture session on the monitor. `Err` is the reason it cannot be had.
-    pub(super) unsafe fn open_session(g: &Gpu, hmon: isize, power: Power) -> Result<Monitor, String> {
+    pub(super) unsafe fn open_session(
+        g: &Gpu,
+        hmon: isize,
+        power: Power,
+    ) -> Result<Monitor, String> {
         // #2385: on a laptop with two GPUs a session of a monitor on the other adapter makes the system copy every full frame across
         // GPUs (DWM at 25-50%, a stuttering cursor). Refuse it like the duplication does, so the engine takes its fallback.
-        let l = locate(hmon).map_err(|e| format!("the monitor is not among the DXGI outputs: {e}"))?;
-        let al = l.adapter.GetDesc1().map_err(|e| format!("adapter description: {e}"))?.AdapterLuid;
-        let dl = g.dev.cast::<windows::Win32::Graphics::Dxgi::IDXGIDevice>().and_then(|d| d.GetAdapter()).and_then(|a| a.GetDesc());
+        let l =
+            locate(hmon).map_err(|e| format!("the monitor is not among the DXGI outputs: {e}"))?;
+        let al = l
+            .adapter
+            .GetDesc1()
+            .map_err(|e| format!("adapter description: {e}"))?
+            .AdapterLuid;
+        let dl = g
+            .dev
+            .cast::<windows::Win32::Graphics::Dxgi::IDXGIDevice>()
+            .and_then(|d| d.GetAdapter())
+            .and_then(|a| a.GetDesc());
         if let Ok(d) = dl {
             if !same_adapter(al, d.AdapterLuid) {
                 return Err(ANOTHER_ADAPTER.into());
@@ -391,19 +471,40 @@ unsafe fn frame_dirty(dup: &IDXGIOutputDuplication, info: &DXGI_OUTDUPL_FRAME_IN
     let mut rects: Vec<RECT> = Vec::new();
     let mut dirty = vec![RECT::default(); (total / size_of::<RECT>()).max(1)];
     let mut needed = 0u32;
-    if dup.GetFrameDirtyRects((dirty.len() * size_of::<RECT>()) as u32, dirty.as_mut_ptr(), &mut needed).is_err() {
+    if dup
+        .GetFrameDirtyRects(
+            (dirty.len() * size_of::<RECT>()) as u32,
+            dirty.as_mut_ptr(),
+            &mut needed,
+        )
+        .is_err()
+    {
         return Dirty::All;
     }
     dirty.truncate(needed as usize / size_of::<RECT>());
     rects.extend(dirty);
-    let mut moves = vec![DXGI_OUTDUPL_MOVE_RECT::default(); (total / size_of::<DXGI_OUTDUPL_MOVE_RECT>()).max(1)];
-    if dup.GetFrameMoveRects((moves.len() * size_of::<DXGI_OUTDUPL_MOVE_RECT>()) as u32, moves.as_mut_ptr(), &mut needed).is_err() {
+    let mut moves = vec![
+        DXGI_OUTDUPL_MOVE_RECT::default();
+        (total / size_of::<DXGI_OUTDUPL_MOVE_RECT>()).max(1)
+    ];
+    if dup
+        .GetFrameMoveRects(
+            (moves.len() * size_of::<DXGI_OUTDUPL_MOVE_RECT>()) as u32,
+            moves.as_mut_ptr(),
+            &mut needed,
+        )
+        .is_err()
+    {
         return Dirty::All;
     }
     moves.truncate(needed as usize / size_of::<DXGI_OUTDUPL_MOVE_RECT>());
     // what moved is new where it landed; the area it left is reported as dirty by the system itself
     rects.extend(moves.iter().map(|m| m.DestinationRect));
-    if rects.len() > MAX_DIRTY_RECTS { Dirty::All } else { Dirty::Rects(rects).or_all_if_empty() }
+    if rects.len() > MAX_DIRTY_RECTS {
+        Dirty::All
+    } else {
+        Dirty::Rects(rects).or_all_if_empty()
+    }
 }
 
 /// Where a Desktop Duplication frame changed, for the windows that have to be drawn again. A frame that is the first picture, or that
@@ -412,7 +513,12 @@ unsafe fn frame_dirty(dup: &IDXGIOutputDuplication, info: &DXGI_OUTDUPL_FRAME_IN
 /// frames that were not asked for was not checked against a moving desktop, and a window that is not drawn when its backdrop changed
 /// keeps an old frost for as long as nothing else touches it, which no number of CPU or GPU would show. Only a frame that is one frame
 /// of the display uses its rectangles (`read`, called only then). No picture taken (`image` false) changed nothing.
-pub(super) fn dup_dirty(image: bool, whole: bool, accumulated: u32, read: impl FnOnce() -> Dirty) -> Dirty {
+pub(super) fn dup_dirty(
+    image: bool,
+    whole: bool,
+    accumulated: u32,
+    read: impl FnOnce() -> Dirty,
+) -> Dirty {
     if !image {
         Dirty::none()
     } else if whole || accumulated != 1 {
@@ -448,7 +554,8 @@ pub(super) struct DupMonitor {
     last_taken: Option<Instant>,
 }
 
-const ANOTHER_ADAPTER: &str = "the monitor is attached to another graphics adapter than the one the glass is drawn on";
+const ANOTHER_ADAPTER: &str =
+    "the monitor is attached to another graphics adapter than the one the glass is drawn on";
 
 /// Whether two adapter ids are the same adapter. Pure, for the tests.
 pub(super) fn same_adapter(a: LUID, b: LUID) -> bool {
@@ -465,8 +572,13 @@ impl DupMonitor {
     /// Checks that the monitor can be mirrored on the glass device (`luid`): same adapter. The duplication itself is made
     /// on the first `pump`, and again whenever it was lost.
     unsafe fn open(hmon: isize, luid: LUID) -> Result<DupMonitor, String> {
-        let l = locate(hmon).map_err(|e| format!("the monitor is not among the DXGI outputs: {e}"))?;
-        let al = l.adapter.GetDesc1().map_err(|e| format!("adapter description: {e}"))?.AdapterLuid;
+        let l =
+            locate(hmon).map_err(|e| format!("the monitor is not among the DXGI outputs: {e}"))?;
+        let al = l
+            .adapter
+            .GetDesc1()
+            .map_err(|e| format!("adapter description: {e}"))?
+            .AdapterLuid;
         if !same_adapter(al, luid) {
             return Err(ANOTHER_ADAPTER.into());
         }
@@ -507,7 +619,12 @@ impl DupMonitor {
 
     /// Records a failure of the duplication and arranges the retry. Gives up after BROKEN_LIMIT, except while the input desktop is not the
     /// user's (`access_refused`: the error is the kind the lock screen and a UAC prompt cause).
-    fn broken(&mut self, why: String, now: Instant, access_refused: bool) -> Result<Pumped, MonError> {
+    fn broken(
+        &mut self,
+        why: String,
+        now: Instant,
+        access_refused: bool,
+    ) -> Result<Pumped, MonError> {
         self.dup = None;
         if access_refused && !input_desktop_is_ours() {
             self.broken_since = None; // the clock starts when the desktop is back
@@ -518,7 +635,11 @@ impl DupMonitor {
         let since = *self.broken_since.get_or_insert(now);
         self.last_error = why;
         if now.duration_since(since) > BROKEN_LIMIT {
-            return Err(MonError::Monitor(format!("screen capture stayed unavailable for {} s: {}", BROKEN_LIMIT.as_secs(), self.last_error)));
+            return Err(MonError::Monitor(format!(
+                "screen capture stayed unavailable for {} s: {}",
+                BROKEN_LIMIT.as_secs(),
+                self.last_error
+            )));
         }
         self.retry_at = now + self.backoff;
         self.backoff = (self.backoff * 2).min(BACKOFF_MAX);
@@ -539,14 +660,28 @@ impl DupMonitor {
                     self.output = l.output;
                     self.rect = l.rect;
                 }
-                Err(e) => return self.broken(format!("the monitor is gone from the DXGI outputs: {e}"), now, false),
+                Err(e) => {
+                    return self.broken(
+                        format!("the monitor is gone from the DXGI outputs: {e}"),
+                        now,
+                        false,
+                    );
+                }
             }
             let d = match duplicate(g, &self.output) {
                 Ok(d) => d,
-                Err(e) if is_device_lost(&e) => return Err(MonError::Device(format!("device lost while starting the screen capture: {e}"))),
+                Err(e) if is_device_lost(&e) => {
+                    return Err(MonError::Device(format!(
+                        "device lost while starting the screen capture: {e}"
+                    )));
+                }
                 Err(e) => {
                     let refused = e.code() == E_ACCESSDENIED || e.code() == DXGI_ERROR_ACCESS_LOST;
-                    return self.broken(format!("Desktop Duplication is not available: {e}"), now, refused);
+                    return self.broken(
+                        format!("Desktop Duplication is not available: {e}"),
+                        now,
+                        refused,
+                    );
                 }
             };
             let dd = d.GetDesc();
@@ -558,23 +693,39 @@ impl DupMonitor {
             self.rotation = rot;
             self.mode_w = dd.ModeDesc.Width;
             self.mode_h = dd.ModeDesc.Height;
-            let (mw, mh) = if rot.swaps_axes() { (self.mode_h, self.mode_w) } else { (self.mode_w, self.mode_h) };
-            if self.mirror.as_ref().is_none_or(|m| (m.w, m.h, m.rotation) != (mw, mh, rot)) {
+            let (mw, mh) = if rot.swaps_axes() {
+                (self.mode_h, self.mode_w)
+            } else {
+                (self.mode_w, self.mode_h)
+            };
+            if self
+                .mirror
+                .as_ref()
+                .is_none_or(|m| (m.w, m.h, m.rotation) != (mw, mh, rot))
+            {
                 match Source::new(g, mw, mh, None) {
                     Ok(mut s) => {
                         s.rotation = rot;
                         self.mirror = Some(s);
                         self.has_image = false;
                     }
-                    Err(e) if is_device_lost(&e) => return Err(MonError::Device(format!("device lost: {e}"))),
-                    Err(e) => return Err(MonError::Monitor(format!("the mirror texture of {mw}x{mh} px could not be made: {e}"))),
+                    Err(e) if is_device_lost(&e) => {
+                        return Err(MonError::Device(format!("device lost: {e}")));
+                    }
+                    Err(e) => {
+                        return Err(MonError::Monitor(format!(
+                            "the mirror texture of {mw}x{mh} px could not be made: {e}"
+                        )));
+                    }
                 }
             }
             // broken_since stays: a duplication that is made and lost again at once must still run into the limit
             self.dup = Some(d);
             self.fresh = true;
         }
-        let Some(dup) = self.dup.clone() else { return Ok(Pumped::NoWait) };
+        let Some(dup) = self.dup.clone() else {
+            return Ok(Pumped::NoWait);
+        };
         // Seen but not in front: leave the frames alone for a while. The duplication keeps the newest picture and the changes since
         // the last one taken, so nothing is lost by not asking; the engine waits for the rest of the gap (`throttled_for`).
         if self.throttled_for(now).is_some() {
@@ -601,22 +752,46 @@ impl DupMonitor {
                             // them as they are and the crop pass tone maps (until 1.0.7 the glass gave up on such a desktop and fell
                             // back).
                             let hdr = td.Format == DXGI_FORMAT_R16G16B16A16_FLOAT;
-                            let eff_rot = dup_frame_rotation(td.Width, td.Height, self.mode_w, self.mode_h, self.rotation);
-                            if !(hdr || td.Format == DXGI_FORMAT_B8G8R8A8_UNORM) || eff_rot.is_none() {
+                            let eff_rot = dup_frame_rotation(
+                                td.Width,
+                                td.Height,
+                                self.mode_w,
+                                self.mode_h,
+                                self.rotation,
+                            );
+                            if !(hdr || td.Format == DXGI_FORMAT_B8G8R8A8_UNORM)
+                                || eff_rot.is_none()
+                            {
                                 bad = Some(format!(
                                     "the duplicated frame is {}x{} {:?}, not {}x{} B8G8R8A8 or FP16",
                                     td.Width, td.Height, td.Format, self.mode_w, self.mode_h
                                 ));
                             } else {
                                 let eff_rot = eff_rot.unwrap();
-                                if self.mirror.as_ref().is_none_or(|m| (m.w, m.h, m.hdr.is_some(), m.rotation) != (td.Width, td.Height, hdr, eff_rot)) {
-                                    let made = if hdr { Source::new_hdr(g, td.Width, td.Height, sdr_white_level(&self.output)) } else { Source::new(g, td.Width, td.Height, None) };
+                                if self.mirror.as_ref().is_none_or(|m| {
+                                    (m.w, m.h, m.hdr.is_some(), m.rotation)
+                                        != (td.Width, td.Height, hdr, eff_rot)
+                                }) {
+                                    let made = if hdr {
+                                        Source::new_hdr(
+                                            g,
+                                            td.Width,
+                                            td.Height,
+                                            sdr_white_level(&self.output),
+                                        )
+                                    } else {
+                                        Source::new(g, td.Width, td.Height, None)
+                                    };
                                     match made {
                                         Ok(mut m) => {
                                             m.rotation = eff_rot;
                                             self.mirror = Some(m);
                                         }
-                                        Err(e) => bad = Some(format!("the mirror for this desktop's colour format could not be made: {e}")),
+                                        Err(e) => {
+                                            bad = Some(format!(
+                                                "the mirror for this desktop's colour format could not be made: {e}"
+                                            ))
+                                        }
                                     }
                                 }
                                 if bad.is_none()
@@ -631,16 +806,33 @@ impl DupMonitor {
                             }
                         }
                         // frames that arrive but never become a picture would leave the window "starting" for ever
-                        None => bad = Some("Desktop Duplication delivered a frame without a GPU texture".into()),
+                        None => {
+                            bad = Some(
+                                "Desktop Duplication delivered a frame without a GPU texture"
+                                    .into(),
+                            )
+                        }
                     }
                 }
                 drop(res);
                 // where it changed: only while the frame is still held, and only for a frame that became the picture
-                let m_rot = self.mirror.as_ref().map_or(Rotation::Identity, |m| m.rotation);
-                let dirty = match dup_dirty(image, whole, info.AccumulatedFrames, || frame_dirty(&dup, &info)) {
+                let m_rot = self
+                    .mirror
+                    .as_ref()
+                    .map_or(Rotation::Identity, |m| m.rotation);
+                let dirty = match dup_dirty(image, whole, info.AccumulatedFrames, || {
+                    frame_dirty(&dup, &info)
+                }) {
                     Dirty::Rects(rs) if m_rot != Rotation::Identity => {
-                        let (tw, th) = self.mirror.as_ref().map_or((0, 0), |m| (m.w as i32, m.h as i32));
-                        Dirty::Rects(rs.into_iter().map(|r| unrotate_rect(r, m_rot, tw, th)).collect())
+                        let (tw, th) = self
+                            .mirror
+                            .as_ref()
+                            .map_or((0, 0), |m| (m.w as i32, m.h as i32));
+                        Dirty::Rects(
+                            rs.into_iter()
+                                .map(|r| unrotate_rect(r, m_rot, tw, th))
+                                .collect(),
+                        )
                     }
                     other => other,
                 };
@@ -652,18 +844,36 @@ impl DupMonitor {
                 self.fresh = false;
                 self.broken_since = None;
                 self.backoff = BACKOFF_FIRST;
-                Ok(Pumped::Waited { frame: true, image, dirty })
+                Ok(Pumped::Waited {
+                    frame: true,
+                    image,
+                    dirty,
+                })
             }
             Err(e) if e.code() == DXGI_ERROR_WAIT_TIMEOUT => {
                 // nothing new on screen, but the duplication works
                 self.broken_since = None;
                 self.backoff = BACKOFF_FIRST;
-                Ok(Pumped::Waited { frame: false, image: false, dirty: Dirty::none() })
+                Ok(Pumped::Waited {
+                    frame: false,
+                    image: false,
+                    dirty: Dirty::none(),
+                })
             }
-            Err(e) if is_device_lost(&e) => Err(MonError::Device(format!("device lost while capturing the screen: {e}"))),
+            Err(e) if is_device_lost(&e) => Err(MonError::Device(format!(
+                "device lost while capturing the screen: {e}"
+            ))),
             // mode change, lock screen, secure desktop...: build the duplication again after a pause
-            Err(e) if e.code() == DXGI_ERROR_ACCESS_LOST => self.broken(format!("the screen capture was lost: {e}"), Instant::now(), true),
-            Err(e) => self.broken(format!("AcquireNextFrame failed: {e}"), Instant::now(), e.code() == E_ACCESSDENIED),
+            Err(e) if e.code() == DXGI_ERROR_ACCESS_LOST => self.broken(
+                format!("the screen capture was lost: {e}"),
+                Instant::now(),
+                true,
+            ),
+            Err(e) => self.broken(
+                format!("AcquireNextFrame failed: {e}"),
+                Instant::now(),
+                e.code() == E_ACCESSDENIED,
+            ),
         }
     }
 }
@@ -674,7 +884,10 @@ mod tests {
 
     #[test]
     fn adapters_are_the_same_only_when_both_halves_of_the_id_match() {
-        let l = |lo, hi| LUID { LowPart: lo, HighPart: hi };
+        let l = |lo, hi| LUID {
+            LowPart: lo,
+            HighPart: hi,
+        };
         assert!(same_adapter(l(1, 0), l(1, 0)));
         assert!(!same_adapter(l(1, 0), l(2, 0)));
         assert!(!same_adapter(l(1, 0), l(1, 1)));
@@ -682,40 +895,114 @@ mod tests {
 
     #[test]
     fn a_duplication_frame_that_stands_for_several_is_taken_as_changed_everywhere() {
-        let rects = || Dirty::Rects(vec![RECT { left: 1, top: 2, right: 3, bottom: 4 }]);
+        let rects = || {
+            Dirty::Rects(vec![RECT {
+                left: 1,
+                top: 2,
+                right: 3,
+                bottom: 4,
+            }])
+        };
         // one frame of the display: its rectangles count
         assert!(matches!(dup_dirty(true, false, 1, rects), Dirty::Rects(_)));
         // more than one (frames were left alone): everywhere, and the rectangles are not even read
-        assert!(matches!(dup_dirty(true, false, 2, || panic!("not read")), Dirty::All));
-        assert!(matches!(dup_dirty(true, false, 7, || panic!("not read")), Dirty::All));
+        assert!(matches!(
+            dup_dirty(true, false, 2, || panic!("not read")),
+            Dirty::All
+        ));
+        assert!(matches!(
+            dup_dirty(true, false, 7, || panic!("not read")),
+            Dirty::All
+        ));
         // the system says 0: that is not a statement about this frame
-        assert!(matches!(dup_dirty(true, false, 0, || panic!("not read")), Dirty::All));
+        assert!(matches!(
+            dup_dirty(true, false, 0, || panic!("not read")),
+            Dirty::All
+        ));
         // the first picture of a monitor
-        assert!(matches!(dup_dirty(true, true, 1, || panic!("not read")), Dirty::All));
+        assert!(matches!(
+            dup_dirty(true, true, 1, || panic!("not read")),
+            Dirty::All
+        ));
         // no picture: nothing changed
-        assert!(matches!(dup_dirty(false, false, 5, || panic!("not read")), Dirty::Rects(r) if r.is_empty()));
+        assert!(
+            matches!(dup_dirty(false, false, 5, || panic!("not read")), Dirty::Rects(r) if r.is_empty())
+        );
     }
 
     #[test]
     fn dirty_rects_unrotate_from_panel_to_desktop_coordinates() {
-        let r = RECT { left: 10, top: 20, right: 30, bottom: 50 };
+        let r = RECT {
+            left: 10,
+            top: 20,
+            right: 30,
+            bottom: 50,
+        };
         assert_eq!(unrotate_rect(r, Rotation::Identity, 1920, 1080), r);
-        assert_eq!(unrotate_rect(r, Rotation::Deg90, 1920, 1080), RECT { left: 1030, top: 10, right: 1060, bottom: 30 });
-        assert_eq!(unrotate_rect(r, Rotation::Deg180, 1920, 1080), RECT { left: 1890, top: 1030, right: 1910, bottom: 1060 });
-        assert_eq!(unrotate_rect(r, Rotation::Deg270, 1920, 1080), RECT { left: 20, top: 1890, right: 50, bottom: 1910 });
+        assert_eq!(
+            unrotate_rect(r, Rotation::Deg90, 1920, 1080),
+            RECT {
+                left: 1030,
+                top: 10,
+                right: 1060,
+                bottom: 30
+            }
+        );
+        assert_eq!(
+            unrotate_rect(r, Rotation::Deg180, 1920, 1080),
+            RECT {
+                left: 1890,
+                top: 1030,
+                right: 1910,
+                bottom: 1060
+            }
+        );
+        assert_eq!(
+            unrotate_rect(r, Rotation::Deg270, 1920, 1080),
+            RECT {
+                left: 20,
+                top: 1890,
+                right: 50,
+                bottom: 1910
+            }
+        );
     }
 
     #[test]
     fn dup_frame_rotation_accepts_scanout_and_upright_rotated_frames() {
-        assert_eq!(dup_frame_rotation(1600, 900, 900, 1600, Rotation::Deg90), Some(Rotation::Deg90));
-        assert_eq!(dup_frame_rotation(900, 1600, 900, 1600, Rotation::Deg90), Some(Rotation::Identity));
-        assert_eq!(dup_frame_rotation(800, 600, 900, 1600, Rotation::Deg90), None);
+        assert_eq!(
+            dup_frame_rotation(1600, 900, 900, 1600, Rotation::Deg90),
+            Some(Rotation::Deg90)
+        );
+        assert_eq!(
+            dup_frame_rotation(900, 1600, 900, 1600, Rotation::Deg90),
+            Some(Rotation::Identity)
+        );
+        assert_eq!(
+            dup_frame_rotation(800, 600, 900, 1600, Rotation::Deg90),
+            None
+        );
 
-        assert_eq!(dup_frame_rotation(1920, 1080, 1080, 1920, Rotation::Deg270), Some(Rotation::Deg270));
-        assert_eq!(dup_frame_rotation(1080, 1920, 1080, 1920, Rotation::Deg270), Some(Rotation::Identity));
+        assert_eq!(
+            dup_frame_rotation(1920, 1080, 1080, 1920, Rotation::Deg270),
+            Some(Rotation::Deg270)
+        );
+        assert_eq!(
+            dup_frame_rotation(1080, 1920, 1080, 1920, Rotation::Deg270),
+            Some(Rotation::Identity)
+        );
 
-        assert_eq!(dup_frame_rotation(1920, 1080, 1920, 1080, Rotation::Identity), Some(Rotation::Identity));
-        assert_eq!(dup_frame_rotation(1920, 1080, 1920, 1080, Rotation::Deg180), Some(Rotation::Deg180));
-        assert_eq!(dup_frame_rotation(1080, 1920, 1920, 1080, Rotation::Identity), None);
+        assert_eq!(
+            dup_frame_rotation(1920, 1080, 1920, 1080, Rotation::Identity),
+            Some(Rotation::Identity)
+        );
+        assert_eq!(
+            dup_frame_rotation(1920, 1080, 1920, 1080, Rotation::Deg180),
+            Some(Rotation::Deg180)
+        );
+        assert_eq!(
+            dup_frame_rotation(1080, 1920, 1920, 1080, Rotation::Identity),
+            None
+        );
     }
 }

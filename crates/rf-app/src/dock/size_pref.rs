@@ -70,7 +70,11 @@ impl DockSizePref {
 /// Resolves the side islands' size settings (`dock_side_same`, `dock_side_size` in percent) into thousandths clamped to the
 /// allowed dock size range. When `same` is true (or `side_size == 0` in a hand-edited file), follows `dock_size`.
 pub fn side_permille(same: bool, side_size: u8, dock_size: DockSizePref) -> u16 {
-    if same || side_size == 0 { dock_size.permille() } else { live::clamp(u16::from(side_size) * 10) }
+    if same || side_size == 0 {
+        dock_size.permille()
+    } else {
+        live::clamp(u16::from(side_size) * 10)
+    }
 }
 
 /// Reserved screen band thickness (device px): at least tall enough for the middle island's band, and also tall enough for
@@ -79,8 +83,13 @@ pub fn side_permille(same: bool, side_size: u8, dock_size: DockSizePref) -> u16 
 /// `SIDE_HEIGHT` and the date no longer fitted, cheyckit on Discord), so the band keeps their full scaled column width.
 pub fn band_thickness_for(unit: f32, side_unit: f32, vertical: bool, thin: bool) -> i32 {
     let middle = rf_win::dock::thin::reserved_thickness(unit, thin);
-    let side_h = if vertical { rf_win::dock::layout::MIDDLE_HEIGHT } else { rf_win::dock::layout::SIDE_HEIGHT };
-    let side = rf_win::dock::layout::px(side_h, side_unit) + 2 * rf_win::dock::layout::px(rf_win::dock::layout::MARGIN_BOTTOM, unit);
+    let side_h = if vertical {
+        rf_win::dock::layout::MIDDLE_HEIGHT
+    } else {
+        rf_win::dock::layout::SIDE_HEIGHT
+    };
+    let side = rf_win::dock::layout::px(side_h, side_unit)
+        + 2 * rf_win::dock::layout::px(rf_win::dock::layout::MARGIN_BOTTOM, unit);
     middle.max(side)
 }
 
@@ -147,7 +156,12 @@ mod tests {
 
     #[test]
     fn the_four_old_names_load_as_the_factor_they_meant_and_round_trip_as_names() {
-        for (name, factor) in [("small", 0.85f32), ("medium", 1.0), ("large", 1.2), ("xlarge", 1.4)] {
+        for (name, factor) in [
+            ("small", 0.85f32),
+            ("medium", 1.0),
+            ("large", 1.2),
+            ("xlarge", 1.4),
+        ] {
             let s = read(&format!("dock_size = \"{name}\"\n"));
             assert_eq!(s.dock_size.factor(), factor, "{name}");
             let text = toml::to_string_pretty(&s).unwrap();
@@ -161,31 +175,73 @@ mod tests {
 
     #[test]
     fn a_number_loads_as_a_number_and_is_saved_as_one() {
-        for (text, permille) in [("1.25", 1250), ("0.5", 500), ("0.75", 750), ("1.5", 1500), ("1.23", 1230), ("1.05", 1050), ("1.0", 1000), ("1", 1000)] {
+        for (text, permille) in [
+            ("1.25", 1250),
+            ("0.5", 500),
+            ("0.75", 750),
+            ("1.5", 1500),
+            ("1.23", 1230),
+            ("1.05", 1050),
+            ("1.0", 1000),
+            ("1", 1000),
+        ] {
             let s = read(&format!("dock_size = {text}\n"));
             assert_eq!(s.dock_size.permille(), permille, "{text}");
         }
         for permille in (500..=1500).step_by(5) {
-            let s = Settings { dock_size: DockSizePref::from_permille(permille), ..Default::default() };
+            let s = Settings {
+                dock_size: DockSizePref::from_permille(permille),
+                ..Default::default()
+            };
             let text = toml::to_string_pretty(&s).unwrap();
             assert_eq!(read(&text).dock_size.permille(), permille, "{text}");
             let named = matches!(permille, 850 | 1000 | 1200 | 1400);
             assert_eq!(text.contains("dock_size = \""), named, "{text}");
         }
-        let text = toml::to_string_pretty(&Settings { dock_size: DockSizePref::from_permille(1230), ..Default::default() }).unwrap();
+        let text = toml::to_string_pretty(&Settings {
+            dock_size: DockSizePref::from_permille(1230),
+            ..Default::default()
+        })
+        .unwrap();
         assert!(text.contains("dock_size = 1.23\n"), "{text}");
     }
 
     #[test]
     fn a_number_outside_the_range_is_cut_to_it() {
-        for (text, permille) in [("0", 500), ("0.0", 500), ("-2", 500), ("-0.5", 500), ("0.1", 500), ("1.51", 1500), ("2", 1500), ("100", 1500), ("1e300", 1500), ("inf", 1500), ("-inf", 500)] {
-            assert_eq!(read(&format!("dock_size = {text}\n")).dock_size.permille(), permille, "{text}");
+        for (text, permille) in [
+            ("0", 500),
+            ("0.0", 500),
+            ("-2", 500),
+            ("-0.5", 500),
+            ("0.1", 500),
+            ("1.51", 1500),
+            ("2", 1500),
+            ("100", 1500),
+            ("1e300", 1500),
+            ("inf", 1500),
+            ("-inf", 500),
+        ] {
+            assert_eq!(
+                read(&format!("dock_size = {text}\n")).dock_size.permille(),
+                permille,
+                "{text}"
+            );
         }
     }
 
     #[test]
     fn nan_and_anything_that_is_not_a_size_load_as_the_default_and_cost_nothing_else() {
-        for text in ["nan", "+nan", "-nan", "\"gigantic\"", "\"\"", "\"1.25\"", "true", "[1.2]", "{ a = 1 }"] {
+        for text in [
+            "nan",
+            "+nan",
+            "-nan",
+            "\"gigantic\"",
+            "\"\"",
+            "\"1.25\"",
+            "true",
+            "[1.2]",
+            "{ a = 1 }",
+        ] {
             let s = read(&format!("dock_size = {text}\nshow_hidden = true\n"));
             assert_eq!(s.dock_size.permille(), 850, "{text}");
             assert!(s.show_hidden, "{text}");
@@ -221,6 +277,9 @@ mod tests {
         assert_eq!(super::side_permille(false, 250, dock), 1500);
         assert!(Settings::default().dock_side_same);
         assert_eq!(Settings::default().dock_side_size, 100);
-        assert_eq!(read("dock_side_same = false\ndock_side_size = 125\n").dock_side_size, 125);
+        assert_eq!(
+            read("dock_side_same = false\ndock_side_size = 125\n").dock_side_size,
+            125
+        );
     }
 }

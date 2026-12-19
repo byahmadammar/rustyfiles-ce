@@ -29,13 +29,14 @@ use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::{Mutex, OnceLock};
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime};
 
 use windows::Win32::Storage::FileSystem::{
-    COPY_FILE_FAIL_IF_EXISTS, COPY_FILE_RESTARTABLE, COPYFILE2_CALLBACK_CHUNK_FINISHED, COPYFILE2_EXTENDED_PARAMETERS, COPYFILE2_MESSAGE,
-    COPYFILE2_MESSAGE_ACTION, COPYFILE2_PROGRESS_CANCEL, COPYFILE2_PROGRESS_CONTINUE, CopyFile2, FILE_ATTRIBUTE_COMPRESSED,
+    COPY_FILE_FAIL_IF_EXISTS, COPY_FILE_RESTARTABLE, COPYFILE2_CALLBACK_CHUNK_FINISHED,
+    COPYFILE2_EXTENDED_PARAMETERS, COPYFILE2_MESSAGE, COPYFILE2_MESSAGE_ACTION,
+    COPYFILE2_PROGRESS_CANCEL, COPYFILE2_PROGRESS_CONTINUE, CopyFile2, FILE_ATTRIBUTE_COMPRESSED,
     FILE_ATTRIBUTE_READONLY, FILE_ATTRIBUTE_REPARSE_POINT,
 };
 #[cfg(test)]
@@ -198,7 +199,9 @@ fn same_file(a: &Path, b: &Path) -> bool {
     use std::os::windows::fs::OpenOptionsExt;
     use std::os::windows::io::AsRawHandle;
     use windows::Win32::Foundation::HANDLE;
-    use windows::Win32::Storage::FileSystem::{BY_HANDLE_FILE_INFORMATION, GetFileInformationByHandle};
+    use windows::Win32::Storage::FileSystem::{
+        BY_HANDLE_FILE_INFORMATION, GetFileInformationByHandle,
+    };
     // (std opens long paths and resolves `..`; no access rights needed, folders too)
     const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
     const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
@@ -211,7 +214,11 @@ fn same_file(a: &Path, b: &Path) -> bool {
             .ok()?;
         let mut info = BY_HANDLE_FILE_INFORMATION::default();
         unsafe { GetFileInformationByHandle(HANDLE(f.as_raw_handle()), &mut info) }.ok()?;
-        Some((info.dwVolumeSerialNumber, info.nFileIndexHigh, info.nFileIndexLow))
+        Some((
+            info.dwVolumeSerialNumber,
+            info.nFileIndexHigh,
+            info.nFileIndexLow,
+        ))
     };
     matches!((id(a), id(b)), (Some(x), Some(y)) if x == y)
 }
@@ -223,11 +230,17 @@ fn listed_ids(dir: &Path) -> Option<(u32, Option<HashMap<OsString, u128>>)> {
     use std::os::windows::io::AsRawHandle;
     use windows::Win32::Foundation::{ERROR_NO_MORE_FILES, HANDLE};
     use windows::Win32::Storage::FileSystem::{
-        BY_HANDLE_FILE_INFORMATION, FILE_ID_EXTD_DIR_INFO, FileIdExtdDirectoryInfo, FileIdExtdDirectoryRestartInfo, GetFileInformationByHandle, GetFileInformationByHandleEx,
+        BY_HANDLE_FILE_INFORMATION, FILE_ID_EXTD_DIR_INFO, FileIdExtdDirectoryInfo,
+        FileIdExtdDirectoryRestartInfo, GetFileInformationByHandle, GetFileInformationByHandleEx,
     };
     const FILE_LIST_DIRECTORY: u32 = 1;
     const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
-    let f = std::fs::OpenOptions::new().access_mode(FILE_LIST_DIRECTORY).share_mode(7).custom_flags(FILE_FLAG_BACKUP_SEMANTICS).open(dir).ok()?;
+    let f = std::fs::OpenOptions::new()
+        .access_mode(FILE_LIST_DIRECTORY)
+        .share_mode(7)
+        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS)
+        .open(dir)
+        .ok()?;
     let h = HANDLE(f.as_raw_handle());
     let mut info = BY_HANDLE_FILE_INFORMATION::default();
     unsafe { GetFileInformationByHandle(h, &mut info) }.ok()?;
@@ -236,8 +249,11 @@ fn listed_ids(dir: &Path) -> Option<(u32, Option<HashMap<OsString, u128>>)> {
     let mut buf = vec![0u64; 8 * 1024];
     let mut class = FileIdExtdDirectoryRestartInfo;
     loop {
-        if let Err(e) = unsafe { GetFileInformationByHandleEx(h, class, buf.as_mut_ptr().cast(), (buf.len() * 8) as u32) } {
-            let done = class == FileIdExtdDirectoryInfo && e.code() == ERROR_NO_MORE_FILES.to_hresult();
+        if let Err(e) = unsafe {
+            GetFileInformationByHandleEx(h, class, buf.as_mut_ptr().cast(), (buf.len() * 8) as u32)
+        } {
+            let done =
+                class == FileIdExtdDirectoryInfo && e.code() == ERROR_NO_MORE_FILES.to_hresult();
             return Some((info.dwVolumeSerialNumber, done.then_some(ids)));
         }
         class = FileIdExtdDirectoryInfo;
@@ -245,8 +261,13 @@ fn listed_ids(dir: &Path) -> Option<(u32, Option<HashMap<OsString, u128>>)> {
         let mut off = 0;
         loop {
             let e = unsafe { &*base.add(off).cast::<FILE_ID_EXTD_DIR_INFO>() };
-            let name = unsafe { std::slice::from_raw_parts(e.FileName.as_ptr(), e.FileNameLength as usize / 2) };
-            ids.insert(OsString::from_wide(name), u128::from_le_bytes(e.FileId.Identifier));
+            let name = unsafe {
+                std::slice::from_raw_parts(e.FileName.as_ptr(), e.FileNameLength as usize / 2)
+            };
+            ids.insert(
+                OsString::from_wide(name),
+                u128::from_le_bytes(e.FileId.Identifier),
+            );
             if e.NextEntryOffset == 0 {
                 break;
             }
@@ -300,7 +321,10 @@ fn read_dir_checked(dir: &Path) -> std::io::Result<Vec<std::fs::DirEntry>> {
         if fail_after.is_some_and(|limit| idx >= limit) {
             return Err(std::io::Error::new(
                 std::io::ErrorKind::Interrupted,
-                format!("injected mid-enumeration read_dir failure at '{}' after {idx} entry(ies)", dir.display()),
+                format!(
+                    "injected mid-enumeration read_dir failure at '{}' after {idx} entry(ies)",
+                    dir.display()
+                ),
             ));
         }
         entries.push(item?);
@@ -311,7 +335,8 @@ fn read_dir_checked(dir: &Path) -> std::io::Result<Vec<std::fs::DirEntry>> {
 fn create_dir_checked(dir: &Path) -> std::io::Result<()> {
     #[cfg(test)]
     {
-        let denied = TEST_MKDIR_FAIL_PATHS.with(|slot| slot.borrow().iter().any(|p| key(p) == key(dir)));
+        let denied =
+            TEST_MKDIR_FAIL_PATHS.with(|slot| slot.borrow().iter().any(|p| key(p) == key(dir)));
         if denied {
             return Err(std::io::Error::new(
                 std::io::ErrorKind::PermissionDenied,
@@ -349,7 +374,10 @@ impl Plan {
             return;
         }
         let saved_taken = self.taken.clone();
-        let mut sub = Plan { taken: std::mem::take(&mut self.taken), ..Default::default() };
+        let mut sub = Plan {
+            taken: std::mem::take(&mut self.taken),
+            ..Default::default()
+        };
         match sub.visit(src, &dst, &meta, rename) {
             Ok(()) => {
                 self.taken = std::mem::take(&mut sub.taken);
@@ -383,11 +411,18 @@ impl Plan {
         })?;
         self.src_dirs.push(src.to_path_buf());
         self.src_dir_ids.insert(src.to_path_buf(), id);
-        self.src_to_dst_dirs.insert(src.to_path_buf(), dst.to_path_buf());
+        self.src_to_dst_dirs
+            .insert(src.to_path_buf(), dst.to_path_buf());
         Ok(())
     }
 
-    fn visit(&mut self, src: &Path, dst: &Path, meta: &std::fs::Metadata, rename: bool) -> Result<(), PlanAbort> {
+    fn visit(
+        &mut self,
+        src: &Path,
+        dst: &Path,
+        meta: &std::fs::Metadata,
+        rename: bool,
+    ) -> Result<(), PlanAbort> {
         self.visit_known(src, dst, meta, rename, None)
     }
 
@@ -490,7 +525,9 @@ impl Plan {
                             .collect()
                     })
                     .unwrap_or_default();
-                let ids = (listed.len() <= most).then(|| listed_ids(src).zip(listed_ids(dst))).flatten();
+                let ids = (listed.len() <= most)
+                    .then(|| listed_ids(src).zip(listed_ids(dst)))
+                    .flatten();
                 let one_file = |name: &OsString| -> Option<bool> {
                     let ((sv, s), (dv, d)) = ids.as_ref()?;
                     if sv != dv {
@@ -510,7 +547,9 @@ impl Plan {
                     if is_reparse(&m) {
                         return Err(PlanAbort::ReparseLink);
                     }
-                    let known = listed.get(&name).and_then(|dm| Some((dm.clone(), one_file(&name)?)));
+                    let known = listed
+                        .get(&name)
+                        .and_then(|dm| Some((dm.clone(), one_file(&name)?)));
                     self.visit_known(&ep, &dst.join(&name), &m, rename, known)?;
                 }
             }
@@ -520,7 +559,9 @@ impl Plan {
                     path: src.to_path_buf(),
                     error: "failed to capture conflict source identity".into(),
                 })?;
-                let dst_id = (!is_reparse(&d)).then(|| capture_node_identity(dst)).flatten();
+                let dst_id = (!is_reparse(&d))
+                    .then(|| capture_node_identity(dst))
+                    .flatten();
                 let c = Conflict {
                     src: src.into(),
                     dst: dst.into(),
@@ -636,7 +677,11 @@ impl Plan {
     fn resolve(&mut self, answers: &[Resolve]) {
         let conflicts = std::mem::take(&mut self.conflicts);
         for ((c, mut job), r) in conflicts.into_iter().zip(answers.iter().cloned()) {
-            let mut r = if r == Resolve::Replace && c.mismatched() { Resolve::KeepBoth } else { r };
+            let mut r = if r == Resolve::Replace && c.mismatched() {
+                Resolve::KeepBoth
+            } else {
+                r
+            };
             // Two sources of one name into one destination (issue 2190): the first "replace"
             // takes the name; a second would write over it, and a move would then delete both
             // sources leaving one file. It is kept beside it, as "keep both" does.
@@ -658,17 +703,30 @@ impl Plan {
                         _ => None,
                     };
                     let dst = match wanted {
-                        Some(w) if !self.taken.contains(&key(&w)) && std::fs::symlink_metadata(&w).is_err() => w,
+                        Some(w)
+                            if !self.taken.contains(&key(&w))
+                                && std::fs::symlink_metadata(&w).is_err() =>
+                        {
+                            w
+                        }
                         Some(w) => self.free_name(&w, c.src_dir),
                         None => self.free_name(&c.dst, c.src_dir),
                     };
                     if job.op == Op::Rename || !c.src_dir {
                         self.taken.insert(key(&dst));
                         self.undo.push((job.src.clone(), dst.clone()));
-                        self.jobs.push(Job { dst, replace: false, approved_target_id: None, ..job });
+                        self.jobs.push(Job {
+                            dst,
+                            replace: false,
+                            approved_target_id: None,
+                            ..job
+                        });
                     } else {
                         let saved_taken = self.taken.clone();
-                        let mut sub = Plan { taken: std::mem::take(&mut self.taken), ..Default::default() };
+                        let mut sub = Plan {
+                            taken: std::mem::take(&mut self.taken),
+                            ..Default::default()
+                        };
                         match sub.new_tree(&c.src, &dst) {
                             Ok(()) => {
                                 self.taken = std::mem::take(&mut sub.taken);
@@ -698,7 +756,10 @@ impl Plan {
     /// "name (2).ext", "name (3).ext", … : the first that neither exists nor is planned.
     fn free_name(&self, dst: &Path, is_dir: bool) -> PathBuf {
         let dir = dst.parent().unwrap_or(Path::new(""));
-        let name = dst.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let name = dst
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
         let (stem, ext) = match name.rfind('.') {
             Some(i) if i > 0 && !is_dir => (name[..i].to_string(), name[i..].to_string()),
             _ => (name.clone(), String::new()),
@@ -743,8 +804,16 @@ fn plan(sources: &[PathBuf], dest_dir: &Path, rename: bool) -> Plan {
 
 /// Plans `sources` into `dest_dir` while honoring destination paths already claimed by earlier
 /// phases/inputs of the same logical transfer operation (`reserved`).
-fn plan_with_reserved(sources: &[PathBuf], dest_dir: &Path, rename: bool, reserved: &HashSet<String>) -> Plan {
-    let mut p = Plan { taken: reserved.clone(), ..Default::default() };
+fn plan_with_reserved(
+    sources: &[PathBuf],
+    dest_dir: &Path,
+    rename: bool,
+    reserved: &HashSet<String>,
+) -> Plan {
+    let mut p = Plan {
+        taken: reserved.clone(),
+        ..Default::default()
+    };
     for s in sources {
         p.top(s, dest_dir, rename);
     }
@@ -898,7 +967,12 @@ impl Run<'_> {
         let permille = (d as u128 * 1000 / self.total.max(1) as u128) as u32;
         // the bytes first: the interface reads them when the report below reaches it
         self.tracker.bytes.set(d, self.total);
-        (self.tracker.on_progress)(1000, permille, name.and_then(|n| n.file_name()).map(|n| n.to_string_lossy().into_owned()));
+        (self.tracker.on_progress)(
+            1000,
+            permille,
+            name.and_then(|n| n.file_name())
+                .map(|n| n.to_string_lossy().into_owned()),
+        );
     }
 
     fn take_resumed_partial(&self, dst: &Path) -> Option<LockedResumedPartial> {
@@ -913,7 +987,9 @@ impl Run<'_> {
     ) -> std::io::Result<()> {
         #[cfg(test)]
         if self.journal_tag_fails_in_test("T") {
-            return Err(std::io::Error::other("injected journal 'T' write/sync failure"));
+            return Err(std::io::Error::other(
+                "injected journal 'T' write/sync failure",
+            ));
         }
         if let Some((jr, ix)) = &self.journal_ctx {
             if let Some(&orig_ix) = ix.get(job_slot) {
@@ -932,7 +1008,9 @@ impl Run<'_> {
     ) -> std::io::Result<()> {
         #[cfg(test)]
         if self.journal_tag_fails_in_test("TR") {
-            return Err(std::io::Error::other("injected journal 'TR' relocation sync failure"));
+            return Err(std::io::Error::other(
+                "injected journal 'TR' relocation sync failure",
+            ));
         }
         if let Some((jr, ix)) = &self.journal_ctx {
             if let Some(&orig_ix) = ix.get(job_slot) {
@@ -953,7 +1031,9 @@ impl Run<'_> {
     ) -> std::io::Result<()> {
         #[cfg(test)]
         if self.journal_tag_fails_in_test("RA") {
-            return Err(std::io::Error::other("injected journal 'RA' replace-aside sync failure"));
+            return Err(std::io::Error::other(
+                "injected journal 'RA' replace-aside sync failure",
+            ));
         }
         if let Some((jr, ix)) = &self.journal_ctx {
             if let Some(&orig_ix) = ix.get(job_slot) {
@@ -985,7 +1065,9 @@ impl Run<'_> {
     ) -> std::io::Result<()> {
         #[cfg(test)]
         if self.journal_tag_fails_in_test("RC") {
-            return Err(std::io::Error::other("injected journal 'RC' replace-clear failure"));
+            return Err(std::io::Error::other(
+                "injected journal 'RC' replace-clear failure",
+            ));
         }
         if let Some((jr, ix)) = &self.journal_ctx {
             if let Some(&orig_ix) = ix.get(job_slot) {
@@ -1013,7 +1095,10 @@ impl Run<'_> {
     /// Atomically creates (once per `dst_parent` per `Run`) a brand-new controlled staging directory
     /// `<dst_parent>\.rfstage-<tag>-<nonce>` protected by `SE_DACL_PROTECTED` and pinned open without
     /// `FILE_SHARE_DELETE` (`B03-02`). Never adopts a pre-existing directory.
-    fn ensure_controlled_stage_dir(&self, dst_parent: &Path) -> Result<Arc<PinnedStageDir>, JobError> {
+    fn ensure_controlled_stage_dir(
+        &self,
+        dst_parent: &Path,
+    ) -> Result<Arc<PinnedStageDir>, JobError> {
         if self.dst_parent_has_reparse_ancestor(dst_parent) {
             return Err(JobError::Safety(format!(
                 "destination parent '{}' ancestor became a reparse point",
@@ -1045,7 +1130,8 @@ impl Run<'_> {
             return Ok(existing.clone());
         }
         for _ in 0..32 {
-            let candidate = dst_parent.join(format!(".rfstage-{}-{}", self.tag, next_stage_nonce()));
+            let candidate =
+                dst_parent.join(format!(".rfstage-{}-{}", self.tag, next_stage_nonce()));
             match create_protected_stage_dir(&candidate) {
                 Ok((guard_file, inode)) => {
                     if self.dst_parent_has_reparse_ancestor(&candidate) {
@@ -1075,7 +1161,13 @@ impl Run<'_> {
     }
 
     #[cfg(test)]
-    fn fire_before_stage_write(&self, phase: StageWritePhase, src: &Path, dst: &Path, stage_path: &Path) {
+    fn fire_before_stage_write(
+        &self,
+        phase: StageWritePhase,
+        src: &Path,
+        dst: &Path,
+        stage_path: &Path,
+    ) {
         if let Some(hooks) = self.stage_hooks {
             if let Some(cb) = hooks.on_before_stage_write {
                 cb(phase, src, dst, stage_path);
@@ -1158,7 +1250,10 @@ struct FileCtx<'a> {
     )>,
 }
 
-unsafe extern "system" fn on_chunk(msg: *const COPYFILE2_MESSAGE, ctx: *const core::ffi::c_void) -> COPYFILE2_MESSAGE_ACTION {
+unsafe extern "system" fn on_chunk(
+    msg: *const COPYFILE2_MESSAGE,
+    ctx: *const core::ffi::c_void,
+) -> COPYFILE2_MESSAGE_ACTION {
     use windows::Win32::Storage::FileSystem::{
         BY_HANDLE_FILE_INFORMATION, COPYFILE2_CALLBACK_STREAM_STARTED, FILE_ATTRIBUTE_DIRECTORY,
         GetFileInformationByHandle,
@@ -1173,17 +1268,28 @@ unsafe extern "system" fn on_chunk(msg: *const COPYFILE2_MESSAGE, ctx: *const co
     // Capture the inode strictly on `COPYFILE2_CALLBACK_STREAM_STARTED` directly from `CopyFile2`'s
     // newly created `hDestinationFile` kernel `HANDLE`.
     if msg.Type == COPYFILE2_CALLBACK_STREAM_STARTED {
-        if let Some((stage_path, job_slot, recorded_flag, recorded_inode, journal_err)) = ctx.stage_record {
+        if let Some((stage_path, job_slot, recorded_flag, recorded_inode, journal_err)) =
+            ctx.stage_record
+        {
             if !recorded_flag.swap(true, Ordering::Relaxed) {
                 let h_dst = unsafe { msg.Info.StreamStarted.hDestinationFile };
                 let mut info = BY_HANDLE_FILE_INFORMATION::default();
                 if !h_dst.is_invalid()
                     && unsafe { GetFileInformationByHandle(h_dst, &mut info) }.is_ok()
-                    && (info.dwFileAttributes & (FILE_ATTRIBUTE_REPARSE_POINT.0 | FILE_ATTRIBUTE_DIRECTORY.0)) == 0
+                    && (info.dwFileAttributes
+                        & (FILE_ATTRIBUTE_REPARSE_POINT.0 | FILE_ATTRIBUTE_DIRECTORY.0))
+                        == 0
                 {
-                    let inode = (info.dwVolumeSerialNumber, info.nFileIndexHigh, info.nFileIndexLow);
+                    let inode = (
+                        info.dwVolumeSerialNumber,
+                        info.nFileIndexHigh,
+                        info.nFileIndexLow,
+                    );
                     *recorded_inode.lock().unwrap() = Some(inode);
-                    if let Err(e) = ctx.run.record_partial_for_slot_checked(job_slot, stage_path, inode) {
+                    if let Err(e) = ctx
+                        .run
+                        .record_partial_for_slot_checked(job_slot, stage_path, inode)
+                    {
                         *journal_err.lock().unwrap() = Some(e.to_string());
                         return COPYFILE2_PROGRESS_CANCEL;
                     }
@@ -1197,7 +1303,11 @@ unsafe extern "system" fn on_chunk(msg: *const COPYFILE2_MESSAGE, ctx: *const co
         ctx.run.add(delta, Some(ctx.name));
     }
     ctx.run.wait_if_paused();
-    if ctx.run.cancelled() { COPYFILE2_PROGRESS_CANCEL } else { COPYFILE2_PROGRESS_CONTINUE }
+    if ctx.run.cancelled() {
+        COPYFILE2_PROGRESS_CANCEL
+    } else {
+        COPYFILE2_PROGRESS_CONTINUE
+    }
 }
 
 /// A handle on `src` held while it is copied, that lets it be read and written but not deleted, moved or renamed: issue 608, a
@@ -1207,7 +1317,11 @@ unsafe extern "system" fn on_chunk(msg: *const COPYFILE2_MESSAGE, ctx: *const co
 fn hold_source(src: &Path) -> Option<std::fs::File> {
     use std::os::windows::fs::OpenOptionsExt;
     const FILE_SHARE_READ_WRITE: u32 = 1 | 2;
-    std::fs::OpenOptions::new().read(true).share_mode(FILE_SHARE_READ_WRITE).open(src).ok()
+    std::fs::OpenOptions::new()
+        .read(true)
+        .share_mode(FILE_SHARE_READ_WRITE)
+        .open(src)
+        .ok()
 }
 
 /// Sources at least this big are held while they are copied ([`hold_source`]).
@@ -1250,7 +1364,10 @@ fn restartable_threshold() -> u64 {
 /// Restartable copies use smaller chunks and are much slower with an SMB source or destination (issue 938).
 /// A network copy cut off by a crash starts that file over; the journal still skips completed files.
 fn copies_restartably(journal: bool, size: u64, src: &Path, dst: &Path) -> bool {
-    journal && size >= restartable_threshold() && !crate::drives::is_network_path(src) && !crate::drives::is_network_path(dst)
+    journal
+        && size >= restartable_threshold()
+        && !crate::drives::is_network_path(src)
+        && !crate::drives::is_network_path(dst)
 }
 
 /// Failure classification for a single job (`B03-02`, `B04-01`, `B04-02`).
@@ -1265,10 +1382,7 @@ enum JobError {
     /// Source NTFS named alternate data stream could not be preserved or verified (`B04-01`):
     /// NEVER delegated to Windows Shell fallback; retains the source file and all its streams
     /// untouched and surfaces [`StreamPreservationError`] or [`MoveCleanupError::stream_errors`].
-    StreamPreservation {
-        stream: String,
-        reason: String,
-    },
+    StreamPreservation { stream: String, reason: String },
     /// Durable journal write or `FlushFileBuffers` sync failure (`B04-02`):
     /// NEVER delegated to Windows Shell fallback; aborts before losing recovery state and surfaces
     /// [`JournalPersistenceError`] or [`MoveCleanupError::journal_errors`].
@@ -1284,7 +1398,10 @@ impl std::fmt::Display for JobError {
             JobError::Io(e) => write!(f, "{e}"),
             JobError::Safety(msg) => write!(f, "safety abort: {msg}"),
             JobError::StreamPreservation { stream, reason } => {
-                write!(f, "named stream preservation failed (:{stream}:$DATA): {reason}")
+                write!(
+                    f,
+                    "named stream preservation failed (:{stream}:$DATA): {reason}"
+                )
             }
             JobError::Journal(msg) => write!(f, "durable journal failure: {msg}"),
             #[cfg(test)]
@@ -1306,10 +1423,11 @@ fn io_to_job_error(e: std::io::Error) -> JobError {
 fn next_stage_nonce() -> String {
     static STAGE_SEQ: AtomicU64 = AtomicU64::new(1);
     let seq = STAGE_SEQ.fetch_add(1, Ordering::Relaxed);
-    let nanos = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
+    let nanos = SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
     let stack_addr = (&seq as *const u64 as usize) as u64;
-    let mixed = (nanos as u64)
-        .wrapping_mul(0x9E37_79B9_7F4A_7C15)
+    let mixed = (nanos as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15)
         ^ seq.wrapping_mul(0xBF58_476D_1CE4_E5B9)
         ^ stack_addr.rotate_left(17);
     format!("{:x}-{mixed:016x}-{seq:x}", std::process::id())
@@ -1318,14 +1436,17 @@ fn next_stage_nonce() -> String {
 /// Creates `stage_path` atomically with an explicit `SE_DACL_PROTECTED` (non-inheriting) DACL
 /// granting access strictly to the current token user, `SYSTEM`, and `BUILTIN\Administrators`,
 /// then immediately pins it open without `FILE_SHARE_DELETE` and verifies plain-directory identity (`B03-02`).
-fn create_protected_stage_dir(stage_path: &Path) -> std::io::Result<(std::fs::File, (u32, u32, u32))> {
+fn create_protected_stage_dir(
+    stage_path: &Path,
+) -> std::io::Result<(std::fs::File, (u32, u32, u32))> {
     use std::os::windows::fs::OpenOptionsExt;
     use windows::Win32::Foundation::{CloseHandle, HANDLE};
     use windows::Win32::Security::{
         ACL, ACL_REVISION, AddAccessAllowedAceEx, CONTAINER_INHERIT_ACE, GetLengthSid,
         GetTokenInformation, InitializeAcl, InitializeSecurityDescriptor, OBJECT_INHERIT_ACE,
         PSECURITY_DESCRIPTOR, PSID, SE_DACL_PROTECTED, SECURITY_ATTRIBUTES, SECURITY_DESCRIPTOR,
-        TOKEN_QUERY, TOKEN_USER, TokenUser, SetSecurityDescriptorControl, SetSecurityDescriptorDacl,
+        SetSecurityDescriptorControl, SetSecurityDescriptorDacl, TOKEN_QUERY, TOKEN_USER,
+        TokenUser,
     };
     use windows::Win32::Storage::FileSystem::CreateDirectoryW;
     use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
@@ -1353,7 +1474,9 @@ fn create_protected_stage_dir(stage_path: &Path) -> std::io::Result<(std::fs::Fi
         let mut needed = 0u32;
         let _ = GetTokenInformation(token, TokenUser, None, 0, &mut needed);
         if needed == 0 {
-            return Err(std::io::Error::other("failed to size TokenUser buffer for staging DACL"));
+            return Err(std::io::Error::other(
+                "failed to size TokenUser buffer for staging DACL",
+            ));
         }
         let mut token_buf = vec![0u64; (needed as usize).div_ceil(8)];
         GetTokenInformation(
@@ -1465,8 +1588,12 @@ fn try_remove_empty_verified_dir(dir_path: &Path, expected_inode: (u32, u32, u32
 }
 
 fn try_prune_empty_crashed_stage_parent(part_path: &Path, tag: &str) {
-    let Some(parent) = part_path.parent() else { return };
-    let Some(name) = parent.file_name().and_then(|n| n.to_str()) else { return };
+    let Some(parent) = part_path.parent() else {
+        return;
+    };
+    let Some(name) = parent.file_name().and_then(|n| n.to_str()) else {
+        return;
+    };
     let prefix = format!(".rfstage-{tag}-");
     if !name.starts_with(&prefix) {
         return;
@@ -1503,7 +1630,9 @@ fn rename_handle_no_replace(file: &std::fs::File, target_dst: &Path) -> windows:
     let wide_nul = long_path(target_dst);
     let chars_no_nul = wide_nul.len().saturating_sub(1);
     if chars_no_nul == 0 {
-        return Err(windows::core::Error::from_hresult(windows::core::HRESULT::from_win32(87)));
+        return Err(windows::core::Error::from_hresult(
+            windows::core::HRESULT::from_win32(87),
+        ));
     }
     let name_offset = std::mem::offset_of!(RawFileRenameInfoHeader, file_name_first);
     let total_bytes = (name_offset + wide_nul.len() * std::mem::size_of::<u16>())
@@ -1539,7 +1668,9 @@ fn rename_non_replacing_by_handle(from: &Path, to: &Path) -> windows::core::Resu
     use std::os::windows::fs::OpenOptionsExt;
     use std::os::windows::io::AsRawHandle;
     use windows::Win32::Foundation::HANDLE;
-    use windows::Win32::Storage::FileSystem::{BY_HANDLE_FILE_INFORMATION, GetFileInformationByHandle};
+    use windows::Win32::Storage::FileSystem::{
+        BY_HANDLE_FILE_INFORMATION, GetFileInformationByHandle,
+    };
     const DELETE_RAW: u32 = 0x0001_0000;
     const FILE_READ_ATTRIBUTES_RAW: u32 = 0x0080;
     const FILE_FLAG_BACKUP_SEMANTICS_RAW: u32 = 0x0200_0000;
@@ -1554,7 +1685,9 @@ fn rename_non_replacing_by_handle(from: &Path, to: &Path) -> windows::core::Resu
     let mut info = BY_HANDLE_FILE_INFORMATION::default();
     unsafe { GetFileInformationByHandle(HANDLE(h.as_raw_handle()), &mut info) }?;
     if info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT.0 != 0 {
-        return Err(windows::core::Error::from_hresult(windows::core::HRESULT::from_win32(5)));
+        return Err(windows::core::Error::from_hresult(
+            windows::core::HRESULT::from_win32(5),
+        ));
     }
     rename_handle_no_replace(&h, to)
 }
@@ -1582,8 +1715,8 @@ fn node_identity_of_handle(file: &std::fs::File) -> std::io::Result<NodeIdentity
         )))
     } else {
         let size = ((info.nFileSizeHigh as u64) << 32) | (info.nFileSizeLow as u64);
-        let write_time =
-            ((info.ftLastWriteTime.dwHighDateTime as u64) << 32) | (info.ftLastWriteTime.dwLowDateTime as u64);
+        let write_time = ((info.ftLastWriteTime.dwHighDateTime as u64) << 32)
+            | (info.ftLastWriteTime.dwLowDateTime as u64);
         Ok(NodeIdentity::File(crate::fastdelete::FileIdentity {
             volume_serial: info.dwVolumeSerialNumber,
             file_index_high: info.nFileIndexHigh,
@@ -1598,9 +1731,9 @@ fn delete_handle_clearing_readonly(file: &std::fs::File) {
     use std::os::windows::io::AsRawHandle;
     use windows::Win32::Foundation::HANDLE;
     use windows::Win32::Storage::FileSystem::{
-        BY_HANDLE_FILE_INFORMATION, FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_NORMAL, FILE_BASIC_INFO,
-        FILE_DISPOSITION_INFO, FileBasicInfo, FileDispositionInfo, GetFileInformationByHandle,
-        SetFileInformationByHandle,
+        BY_HANDLE_FILE_INFORMATION, FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_NORMAL,
+        FILE_BASIC_INFO, FILE_DISPOSITION_INFO, FileBasicInfo, FileDispositionInfo,
+        GetFileInformationByHandle, SetFileInformationByHandle,
     };
     let h = HANDLE(file.as_raw_handle());
     let mut info = BY_HANDLE_FILE_INFORMATION::default();
@@ -1668,7 +1801,12 @@ fn copy_file_restartable(
     if !restart {
         flags |= COPY_FILE_FAIL_IF_EXISTS.0;
     }
-    let ctx = FileCtx { run, name: src, sent: Cell::new(0), stage_record };
+    let ctx = FileCtx {
+        run,
+        name: src,
+        sent: Cell::new(0),
+        stage_record,
+    };
     let params = COPYFILE2_EXTENDED_PARAMETERS {
         dwSize: std::mem::size_of::<COPYFILE2_EXTENDED_PARAMETERS>() as u32,
         dwCopyFlags: windows::Win32::Storage::FileSystem::COPYFILE_FLAGS(flags),
@@ -1689,7 +1827,10 @@ fn part_name(dst: &Path, tag: &str) -> PathBuf {
 
 #[cfg(test)]
 fn part_name_salted(dst: &Path, tag: &str, attempt: u32) -> PathBuf {
-    let name = dst.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let name = dst
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
     if attempt == 0 {
         dst.with_file_name(format!(".{name}.{tag}.rfpart"))
     } else {
@@ -1699,8 +1840,14 @@ fn part_name_salted(dst: &Path, tag: &str, attempt: u32) -> PathBuf {
 
 fn unpredictable_run_tag() -> String {
     static SEQ: AtomicUsize = AtomicUsize::new(1);
-    let nanos = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
-    format!("{}-{nanos:x}-{}", std::process::id(), SEQ.fetch_add(1, Ordering::Relaxed))
+    let nanos = SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    format!(
+        "{}-{nanos:x}-{}",
+        std::process::id(),
+        SEQ.fetch_add(1, Ordering::Relaxed)
+    )
 }
 
 /// Reads the immutable `(volume_serial, file_index_high, file_index_low)` of a plain non-reparse file.
@@ -1731,14 +1878,20 @@ fn allocate_owned_part_handle(run: &Run, dst: &Path) -> Result<OwnedPartHandle, 
     const FILE_FLAG_OPEN_REPARSE_POINT_RAW: u32 = 0x0020_0000;
 
     let Some(dst_parent) = dst.parent() else {
-        return Err(JobError::Safety(format!("destination '{}' has no parent folder", dst.display())));
+        return Err(JobError::Safety(format!(
+            "destination '{}' has no parent folder",
+            dst.display()
+        )));
     };
     let base_dir = if crate::drives::is_network_path(dst) {
         dst_parent.to_path_buf()
     } else {
         run.ensure_controlled_stage_dir(dst_parent)?.path.clone()
     };
-    let name = dst.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let name = dst
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
 
     for _ in 0..64 {
         let candidate = base_dir.join(format!(".{name}.{}.{}.rfpart", run.tag, next_stage_nonce()));
@@ -1750,7 +1903,13 @@ fn allocate_owned_part_handle(run: &Run, dst: &Path) -> Result<OwnedPartHandle, 
             .open(&candidate)
         {
             Ok(file) => match plain_file_inode_of_handle(&file) {
-                Ok(inode) => return Ok(OwnedPartHandle { path: candidate, inode, file }),
+                Ok(inode) => {
+                    return Ok(OwnedPartHandle {
+                        path: candidate,
+                        inode,
+                        file,
+                    });
+                }
                 Err(e) => {
                     delete_handle_clearing_readonly(&file);
                     return Err(JobError::Safety(format!(
@@ -1769,18 +1928,30 @@ fn allocate_owned_part_handle(run: &Run, dst: &Path) -> Result<OwnedPartHandle, 
     )))
 }
 
-fn allocate_fresh_restartable_stage_path(run: &Run, dst: &Path) -> Result<(Arc<PinnedStageDir>, PathBuf), JobError> {
+fn allocate_fresh_restartable_stage_path(
+    run: &Run,
+    dst: &Path,
+) -> Result<(Arc<PinnedStageDir>, PathBuf), JobError> {
     let Some(dst_parent) = dst.parent() else {
-        return Err(JobError::Safety(format!("destination '{}' has no parent folder", dst.display())));
+        return Err(JobError::Safety(format!(
+            "destination '{}' has no parent folder",
+            dst.display()
+        )));
     };
     let stage_dir = run.ensure_controlled_stage_dir(dst_parent)?;
-    let name = dst.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let name = dst
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
     for _ in 0..64 {
-        let candidate = stage_dir
-            .path
-            .join(format!(".{name}.{}.{}.rfpart", run.tag, next_stage_nonce()));
+        let candidate =
+            stage_dir
+                .path
+                .join(format!(".{name}.{}.{}.rfpart", run.tag, next_stage_nonce()));
         match std::fs::symlink_metadata(&candidate) {
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok((stage_dir, candidate)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                return Ok((stage_dir, candidate));
+            }
             Ok(_) => continue,
             Err(e) => return Err(io_to_job_error(e)),
         }
@@ -1809,14 +1980,18 @@ fn open_locked_verified_part_for_commit(
             .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT_RAW)
             .open(stage_path)
     };
-    let handle = match open_with(FILE_READ_DATA_RAW | DELETE_RAW | FILE_READ_ATTRIBUTES_RAW | FILE_WRITE_ATTRIBUTES_RAW) {
+    let handle = match open_with(
+        FILE_READ_DATA_RAW | DELETE_RAW | FILE_READ_ATTRIBUTES_RAW | FILE_WRITE_ATTRIBUTES_RAW,
+    ) {
         Ok(f) => f,
-        Err(_) => open_with(FILE_READ_DATA_RAW | DELETE_RAW | FILE_READ_ATTRIBUTES_RAW).map_err(|e| {
-            JobError::Safety(format!(
-                "staged file '{}' could not be locked exclusively for commit: {e}",
-                stage_path.display()
-            ))
-        })?,
+        Err(_) => {
+            open_with(FILE_READ_DATA_RAW | DELETE_RAW | FILE_READ_ATTRIBUTES_RAW).map_err(|e| {
+                JobError::Safety(format!(
+                    "staged file '{}' could not be locked exclusively for commit: {e}",
+                    stage_path.display()
+                ))
+            })?
+        }
     };
     let actual_inode = plain_file_inode_of_handle(&handle).map_err(|e| {
         JobError::Safety(format!(
@@ -1856,20 +2031,22 @@ fn allocate_owned_part(dst: &Path, tag: &str) -> windows::core::Result<(PathBuf,
                 Ok(inode) => return Ok((candidate, inode)),
                 Err(e) => {
                     drop(f);
-                    return Err(windows::core::Error::from_hresult(windows::core::HRESULT::from_win32(
-                        e.raw_os_error().unwrap_or(5) as u32,
-                    )));
+                    return Err(windows::core::Error::from_hresult(
+                        windows::core::HRESULT::from_win32(e.raw_os_error().unwrap_or(5) as u32),
+                    ));
                 }
             },
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
             Err(e) => {
-                return Err(windows::core::Error::from_hresult(windows::core::HRESULT::from_win32(
-                    e.raw_os_error().unwrap_or(5) as u32,
-                )));
+                return Err(windows::core::Error::from_hresult(
+                    windows::core::HRESULT::from_win32(e.raw_os_error().unwrap_or(5) as u32),
+                ));
             }
         }
     }
-    Err(windows::core::Error::from_hresult(windows::core::HRESULT::from_win32(80))) // ERROR_FILE_EXISTS
+    Err(windows::core::Error::from_hresult(
+        windows::core::HRESULT::from_win32(80),
+    )) // ERROR_FILE_EXISTS
 }
 
 #[cfg(test)]
@@ -1885,9 +2062,9 @@ fn remove_verified_part_by_inode(candidate: &Path, expected_inode: (u32, u32, u3
     use std::os::windows::io::AsRawHandle;
     use windows::Win32::Foundation::HANDLE;
     use windows::Win32::Storage::FileSystem::{
-        BY_HANDLE_FILE_INFORMATION, FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_NORMAL, FILE_BASIC_INFO,
-        FILE_DISPOSITION_INFO, FileBasicInfo, FileDispositionInfo, GetFileInformationByHandle,
-        SetFileInformationByHandle,
+        BY_HANDLE_FILE_INFORMATION, FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_NORMAL,
+        FILE_BASIC_INFO, FILE_DISPOSITION_INFO, FileBasicInfo, FileDispositionInfo,
+        GetFileInformationByHandle, SetFileInformationByHandle,
     };
     const FILE_FLAG_OPEN_REPARSE_POINT_RAW: u32 = 0x0020_0000;
     const DELETE_RIGHT: u32 = 0x0001_0000;
@@ -1916,7 +2093,11 @@ fn remove_verified_part_by_inode(candidate: &Path, expected_inode: (u32, u32, u3
     if info.dwFileAttributes & (FILE_ATTRIBUTE_REPARSE_POINT.0 | FILE_ATTRIBUTE_DIRECTORY.0) != 0 {
         return;
     }
-    let actual_inode = (info.dwVolumeSerialNumber, info.nFileIndexHigh, info.nFileIndexLow);
+    let actual_inode = (
+        info.dwVolumeSerialNumber,
+        info.nFileIndexHigh,
+        info.nFileIndexLow,
+    );
     if actual_inode != expected_inode {
         // Foreign or swapped file at the partial path: leave attributes and bytes 100% untouched!
         return;
@@ -1924,7 +2105,8 @@ fn remove_verified_part_by_inode(candidate: &Path, expected_inode: (u32, u32, u3
 
     let h = HANDLE(file.as_raw_handle());
     if (info.dwFileAttributes & FILE_ATTRIBUTE_READONLY.0) != 0 && can_write_attrs {
-        let cleared = (info.dwFileAttributes & !FILE_ATTRIBUTE_READONLY.0).max(FILE_ATTRIBUTE_NORMAL.0);
+        let cleared =
+            (info.dwFileAttributes & !FILE_ATTRIBUTE_READONLY.0).max(FILE_ATTRIBUTE_NORMAL.0);
         let basic = FILE_BASIC_INFO {
             CreationTime: 0,
             LastAccessTime: 0,
@@ -1959,7 +2141,10 @@ pub static DROP_WSL_ZONE: std::sync::atomic::AtomicBool = std::sync::atomic::Ato
 /// Whether `p` is inside a WSL distribution (`\\wsl.localhost\<distro>` or `\\wsl$\<distro>`, also in the `\\?\UNC\` spelling).
 pub fn on_wsl(p: &Path) -> bool {
     let s = p.to_string_lossy().to_lowercase();
-    let s = s.strip_prefix(r"\\?\unc\").or_else(|| s.strip_prefix(r"\\")).unwrap_or("");
+    let s = s
+        .strip_prefix(r"\\?\unc\")
+        .or_else(|| s.strip_prefix(r"\\"))
+        .unwrap_or("");
     s.starts_with(r"wsl.localhost\") || s.starts_with(r"wsl$\")
 }
 
@@ -2042,7 +2227,10 @@ fn copy_named_streams_while_pinned(
     let src_inv = crate::fastdelete::inspect_file_streams_of_handle(src_file).map_err(|e| {
         JobError::StreamPreservation {
             stream: "<enumerate>".into(),
-            reason: format!("failed enumerating source NTFS streams on '{}': {e}", src_path.display()),
+            reason: format!(
+                "failed enumerating source NTFS streams on '{}': {e}",
+                src_path.display()
+            ),
         }
     })?;
     if !src_inv.unsupported_raw.is_empty() {
@@ -2060,11 +2248,8 @@ fn copy_named_streams_while_pinned(
         return Ok((false, None));
     }
 
-    let wsl_action = explicit_wsl_zone_policy(
-        dst_path,
-        run.is_move,
-        DROP_WSL_ZONE.load(Ordering::Relaxed),
-    );
+    let wsl_action =
+        explicit_wsl_zone_policy(dst_path, run.is_move, DROP_WSL_ZONE.load(Ordering::Relaxed));
     if wsl_action != WslZoneAction::NotWsl {
         if let Some(non_zone) = src_inv
             .named_data
@@ -2082,13 +2267,15 @@ fn copy_named_streams_while_pinned(
         }
         return match wsl_action {
             WslZoneAction::OmitZoneIdentifier => Ok((true, None)),
-            WslZoneAction::RejectDestructiveMoveWithoutDropPolicy => Err(JobError::StreamPreservation {
-                stream: "Zone.Identifier".into(),
-                reason: format!(
-                    "WSL destination '{}' cannot preserve ':Zone.Identifier:$DATA' as an NTFS stream during Move while DROP_WSL_ZONE is false",
-                    dst_path.display()
-                ),
-            }),
+            WslZoneAction::RejectDestructiveMoveWithoutDropPolicy => {
+                Err(JobError::StreamPreservation {
+                    stream: "Zone.Identifier".into(),
+                    reason: format!(
+                        "WSL destination '{}' cannot preserve ':Zone.Identifier:$DATA' as an NTFS stream during Move while DROP_WSL_ZONE is false",
+                        dst_path.display()
+                    ),
+                })
+            }
             WslZoneAction::WriteCopySidecarAfterPublish => {
                 let z_info = &src_inv.named_data[0];
                 if z_info.size > MAX_WSL_ZONE_BYTES as u64 {
@@ -2110,23 +2297,25 @@ fn copy_named_streams_while_pinned(
                         stream: z_info.name.clone(),
                         reason: format!("failed opening source ':Zone.Identifier:$DATA': {e}"),
                     })?;
-                let (z_inode, z_size) = crate::fastdelete::plain_stream_inode_and_size(&z_in).map_err(|e| {
-                    JobError::StreamPreservation {
+                let (z_inode, z_size) = crate::fastdelete::plain_stream_inode_and_size(&z_in)
+                    .map_err(|e| JobError::StreamPreservation {
                         stream: z_info.name.clone(),
                         reason: format!("invalid source ':Zone.Identifier:$DATA' handle: {e}"),
-                    }
-                })?;
+                    })?;
                 if z_inode != src_inode || z_size != z_info.size {
                     return Err(JobError::StreamPreservation {
                         stream: z_info.name.clone(),
-                        reason: "source ':Zone.Identifier:$DATA' changed identity or size during copy".into(),
+                        reason:
+                            "source ':Zone.Identifier:$DATA' changed identity or size during copy"
+                                .into(),
                     });
                 }
                 let mut z_buf = Vec::with_capacity(z_size as usize);
-                z_in.read_to_end(&mut z_buf).map_err(|e| JobError::StreamPreservation {
-                    stream: z_info.name.clone(),
-                    reason: format!("failed reading source ':Zone.Identifier:$DATA': {e}"),
-                })?;
+                z_in.read_to_end(&mut z_buf)
+                    .map_err(|e| JobError::StreamPreservation {
+                        stream: z_info.name.clone(),
+                        reason: format!("failed reading source ':Zone.Identifier:$DATA': {e}"),
+                    })?;
                 Ok((true, Some(z_buf)))
             }
             WslZoneAction::NotWsl => unreachable!(),
@@ -2145,12 +2334,16 @@ fn copy_named_streams_while_pinned(
         });
     }
 
-    let dst_inv_pre = crate::fastdelete::inspect_file_streams_of_handle(&owned.file).map_err(|e| {
-        JobError::StreamPreservation {
-            stream: src_inv.named_data[0].name.clone(),
-            reason: format!("failed probing destination stream support on '{}': {e}", dst_path.display()),
-        }
-    })?;
+    let dst_inv_pre =
+        crate::fastdelete::inspect_file_streams_of_handle(&owned.file).map_err(|e| {
+            JobError::StreamPreservation {
+                stream: src_inv.named_data[0].name.clone(),
+                reason: format!(
+                    "failed probing destination stream support on '{}': {e}",
+                    dst_path.display()
+                ),
+            }
+        })?;
     if !dst_inv_pre.fs_supports_streams {
         let first = &src_inv.named_data[0].name;
         return Err(JobError::StreamPreservation {
@@ -2216,12 +2409,13 @@ fn copy_named_streams_while_pinned(
                     s_info.name
                 ),
             })?;
-        let (actual_dst_s_inode, _) =
-            crate::fastdelete::plain_stream_inode_and_size(&dst_s).map_err(|e| {
-                JobError::StreamPreservation {
-                    stream: s_info.name.clone(),
-                    reason: format!("invalid destination stream handle ':{}:$DATA': {e}", s_info.name),
-                }
+        let (actual_dst_s_inode, _) = crate::fastdelete::plain_stream_inode_and_size(&dst_s)
+            .map_err(|e| JobError::StreamPreservation {
+                stream: s_info.name.clone(),
+                reason: format!(
+                    "invalid destination stream handle ':{}:$DATA': {e}",
+                    s_info.name
+                ),
             })?;
         if actual_dst_s_inode != owned.inode {
             return Err(JobError::StreamPreservation {
@@ -2241,26 +2435,33 @@ fn copy_named_streams_while_pinned(
                     windows::core::HRESULT::from_win32(1235),
                 )));
             }
-            let n = src_s.read(&mut chunk_buf).map_err(|e| JobError::StreamPreservation {
-                stream: s_info.name.clone(),
-                reason: format!("failed reading source stream ':{}:$DATA': {e}", s_info.name),
-            })?;
+            let n = src_s
+                .read(&mut chunk_buf)
+                .map_err(|e| JobError::StreamPreservation {
+                    stream: s_info.name.clone(),
+                    reason: format!("failed reading source stream ':{}:$DATA': {e}", s_info.name),
+                })?;
             if n == 0 {
                 break;
             }
-            dst_s.write_all(&chunk_buf[..n]).map_err(|e| JobError::StreamPreservation {
-                stream: s_info.name.clone(),
-                reason: format!(
-                    "failed writing destination stream ':{}:$DATA' on '{}': {e}",
-                    s_info.name,
-                    dst_path.display()
-                ),
-            })?;
+            dst_s
+                .write_all(&chunk_buf[..n])
+                .map_err(|e| JobError::StreamPreservation {
+                    stream: s_info.name.clone(),
+                    reason: format!(
+                        "failed writing destination stream ':{}:$DATA' on '{}': {e}",
+                        s_info.name,
+                        dst_path.display()
+                    ),
+                })?;
             copied_stream_bytes += n as u64;
         }
         dst_s.flush().map_err(|e| JobError::StreamPreservation {
             stream: s_info.name.clone(),
-            reason: format!("failed flushing destination stream ':{}:$DATA': {e}", s_info.name),
+            reason: format!(
+                "failed flushing destination stream ':{}:$DATA': {e}",
+                s_info.name
+            ),
         })?;
         drop(dst_s);
         if copied_stream_bytes != s_info.size {
@@ -2315,10 +2516,14 @@ fn verify_restartable_staged_named_streams(
         .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT_RAW)
         .open(src_path)
         .map_err(io_to_job_error)?;
-    let cur_src_id = crate::fastdelete::file_identity_of_handle(&src_file).map_err(io_to_job_error)?;
+    let cur_src_id =
+        crate::fastdelete::file_identity_of_handle(&src_file).map_err(io_to_job_error)?;
     if let Some(exp) = expected_src_id {
-        if (cur_src_id.volume_serial, cur_src_id.file_index_high, cur_src_id.file_index_low)
-            != (exp.volume_serial, exp.file_index_high, exp.file_index_low)
+        if (
+            cur_src_id.volume_serial,
+            cur_src_id.file_index_high,
+            cur_src_id.file_index_low,
+        ) != (exp.volume_serial, exp.file_index_high, exp.file_index_low)
         {
             return Err(JobError::Safety(format!(
                 "source '{}' inode changed during restartable stream verification",
@@ -2329,14 +2534,20 @@ fn verify_restartable_staged_named_streams(
     let src_inv = crate::fastdelete::inspect_file_streams_of_handle(&src_file).map_err(|e| {
         JobError::StreamPreservation {
             stream: "<enumerate>".into(),
-            reason: format!("failed enumerating source NTFS streams on '{}': {e}", src_path.display()),
+            reason: format!(
+                "failed enumerating source NTFS streams on '{}': {e}",
+                src_path.display()
+            ),
         }
     })?;
     if !src_inv.unsupported_raw.is_empty() {
         let raw = src_inv.unsupported_raw[0].clone();
         return Err(JobError::StreamPreservation {
             stream: raw.clone(),
-            reason: format!("source '{}' has unsupported non-$DATA stream '{raw}'", src_path.display()),
+            reason: format!(
+                "source '{}' has unsupported non-$DATA stream '{raw}'",
+                src_path.display()
+            ),
         });
     }
     if src_inv.named_data.is_empty() {
@@ -2400,8 +2611,9 @@ fn write_unjournaled_aside_sidecar(
         "orig_attrs": orig_attrs,
         "commit_id": encode_opt_node_id(Some(commit_id)),
     });
-    let bytes = serde_json::to_vec_pretty(&payload)
-        .map_err(|e| std::io::Error::other(format!("failed serializing replace recovery sidecar: {e}")))?;
+    let bytes = serde_json::to_vec_pretty(&payload).map_err(|e| {
+        std::io::Error::other(format!("failed serializing replace recovery sidecar: {e}"))
+    })?;
     let mut f = std::fs::OpenOptions::new()
         .write(true)
         .create_new(true)
@@ -2416,10 +2628,7 @@ fn remove_unjournaled_aside_sidecar(aside_path: &Path) {
 }
 
 enum PostPublishIssue {
-    RetainedAside {
-        aside_path: PathBuf,
-        reason: String,
-    },
+    RetainedAside { aside_path: PathBuf, reason: String },
     Journal(String),
 }
 
@@ -2452,9 +2661,9 @@ fn commit_handle_into_approved_destination(
     use std::os::windows::io::AsRawHandle;
     use windows::Win32::Foundation::HANDLE;
     use windows::Win32::Storage::FileSystem::{
-        BY_HANDLE_FILE_INFORMATION, FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_NORMAL, FILE_BASIC_INFO,
-        FILE_DISPOSITION_INFO, FileBasicInfo, FileDispositionInfo, GetFileInformationByHandle,
-        SetFileInformationByHandle,
+        BY_HANDLE_FILE_INFORMATION, FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_NORMAL,
+        FILE_BASIC_INFO, FILE_DISPOSITION_INFO, FileBasicInfo, FileDispositionInfo,
+        GetFileInformationByHandle, SetFileInformationByHandle,
     };
     const FILE_LIST_DIRECTORY_RAW: u32 = 0x0001;
     const FILE_READ_DATA_RAW: u32 = 0x0001;
@@ -2472,7 +2681,10 @@ fn commit_handle_into_approved_destination(
     let _ = fire_hook;
 
     let Some(dst_parent) = j.dst.parent() else {
-        return Err(JobError::Safety(format!("destination '{}' has no parent directory", j.dst.display())));
+        return Err(JobError::Safety(format!(
+            "destination '{}' has no parent directory",
+            j.dst.display()
+        )));
     };
     if run.dst_parent_has_reparse_ancestor(dst_parent) {
         return Err(JobError::Safety(format!(
@@ -2601,7 +2813,10 @@ fn commit_handle_into_approved_destination(
     let target_h = HANDLE(target_handle.as_raw_handle());
     let mut target_info = BY_HANDLE_FILE_INFORMATION::default();
     unsafe { GetFileInformationByHandle(target_h, &mut target_info) }.map_err(|e| {
-        JobError::Safety(format!("failed to read locked target attributes on '{}': {e}", j.dst.display()))
+        JobError::Safety(format!(
+            "failed to read locked target attributes on '{}': {e}",
+            j.dst.display()
+        ))
     })?;
     let orig_attrs = target_info.dwFileAttributes;
     let target_was_readonly = (orig_attrs & FILE_ATTRIBUTE_READONLY.0) != 0;
@@ -2744,7 +2959,8 @@ fn commit_handle_into_approved_destination(
         if rolled_back {
             return match attr_res {
                 Ok(()) => {
-                    if let Err(je) = run.clear_replace_aside_for_slot_checked(job_slot, &aside_path) {
+                    if let Err(je) = run.clear_replace_aside_for_slot_checked(job_slot, &aside_path)
+                    {
                         return Err(JobError::Journal(format!(
                             "publish into '{}' failed ({publish_err}); approved target rolled back to '{}', but clearing replace-aside journal record failed: {je}",
                             j.dst.display(),
@@ -2766,7 +2982,9 @@ fn commit_handle_into_approved_destination(
         }
         let attr_note = match attr_res {
             Ok(()) => String::new(),
-            Err(ae) => format!("; restoring original attributes on retained file also failed: {ae}"),
+            Err(ae) => {
+                format!("; restoring original attributes on retained file also failed: {ae}")
+            }
         };
         return Err(JobError::Safety(format!(
             "publish into '{}' failed ({publish_err}); unrelated occupant left intact and approved target retained at '{}'{}",
@@ -2853,8 +3071,8 @@ fn stream_into_owned_handle_and_commit(
     use std::os::windows::io::AsRawHandle;
     use windows::Win32::Foundation::HANDLE;
     use windows::Win32::Storage::FileSystem::{
-        BY_HANDLE_FILE_INFORMATION, FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_NORMAL, FILE_BASIC_INFO,
-        FileBasicInfo, GetFileInformationByHandle, SetFileInformationByHandle,
+        BY_HANDLE_FILE_INFORMATION, FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_NORMAL,
+        FILE_BASIC_INFO, FileBasicInfo, GetFileInformationByHandle, SetFileInformationByHandle,
     };
     const FILE_READ_DATA_RAW: u32 = 0x0001;
     const FILE_READ_ATTRIBUTES_RAW: u32 = 0x0080;
@@ -2869,7 +3087,10 @@ fn stream_into_owned_handle_and_commit(
                 j.src.display()
             )));
         }
-        let src_parent_id = j.src.parent().and_then(|p| crate::fastdelete::dir_identity(p).ok());
+        let src_parent_id = j
+            .src
+            .parent()
+            .and_then(|p| crate::fastdelete::dir_identity(p).ok());
         let mut src_file = std::fs::OpenOptions::new()
             .access_mode(FILE_READ_DATA_RAW | FILE_READ_ATTRIBUTES_RAW)
             .share_mode(1 | 2)
@@ -2880,7 +3101,9 @@ fn stream_into_owned_handle_and_commit(
         let mut src_info = BY_HANDLE_FILE_INFORMATION::default();
         unsafe { GetFileInformationByHandle(HANDLE(src_file.as_raw_handle()), &mut src_info) }
             .map_err(JobError::Io)?;
-        if src_info.dwFileAttributes & (FILE_ATTRIBUTE_REPARSE_POINT.0 | FILE_ATTRIBUTE_DIRECTORY.0) != 0 {
+        if src_info.dwFileAttributes & (FILE_ATTRIBUTE_REPARSE_POINT.0 | FILE_ATTRIBUTE_DIRECTORY.0)
+            != 0
+        {
             return Err(JobError::Safety(format!(
                 "source '{}' ceased to be a plain file before copy",
                 j.src.display()
@@ -2947,7 +3170,8 @@ fn stream_into_owned_handle_and_commit(
             )));
         }
 
-        let commit_out = commit_handle_into_approved_destination(&owned.file, j, job_slot, run, true)?;
+        let commit_out =
+            commit_handle_into_approved_destination(&owned.file, j, job_slot, run, true)?;
         published_to_dst = true;
 
         if let Some(wsl_zone_bytes) = deferred_wsl_zone {
@@ -2959,19 +3183,27 @@ fn stream_into_owned_handle_and_commit(
                 .open(Path::new(&dst_zone))
                 .map_err(|e| JobError::StreamPreservation {
                     stream: "Zone.Identifier".into(),
-                    reason: format!("failed creating WSL ':Zone.Identifier' sidecar on '{}': {e}", j.dst.display()),
+                    reason: format!(
+                        "failed creating WSL ':Zone.Identifier' sidecar on '{}': {e}",
+                        j.dst.display()
+                    ),
                 })?;
-            z_out.write_all(&wsl_zone_bytes).map_err(|e| JobError::StreamPreservation {
-                stream: "Zone.Identifier".into(),
-                reason: format!("failed writing WSL ':Zone.Identifier' sidecar on '{}': {e}", j.dst.display()),
-            })?;
+            z_out
+                .write_all(&wsl_zone_bytes)
+                .map_err(|e| JobError::StreamPreservation {
+                    stream: "Zone.Identifier".into(),
+                    reason: format!(
+                        "failed writing WSL ':Zone.Identifier' sidecar on '{}': {e}",
+                        j.dst.display()
+                    ),
+                })?;
         }
 
         let creation_i64 = ((src_info.ftCreationTime.dwHighDateTime as i64) << 32)
             | (src_info.ftCreationTime.dwLowDateTime as i64);
         let write_i64 = src_write_u64 as i64;
-        let mut final_attrs =
-            src_info.dwFileAttributes & !(FILE_ATTRIBUTE_REPARSE_POINT.0 | FILE_ATTRIBUTE_DIRECTORY.0);
+        let mut final_attrs = src_info.dwFileAttributes
+            & !(FILE_ATTRIBUTE_REPARSE_POINT.0 | FILE_ATTRIBUTE_DIRECTORY.0);
         if final_attrs == 0 {
             final_attrs = FILE_ATTRIBUTE_NORMAL.0;
         }
@@ -3000,19 +3232,23 @@ fn stream_into_owned_handle_and_commit(
 
         if let Some(issue) = commit_out.post_publish_issue {
             return Err(match issue {
-                PostPublishIssue::RetainedAside { aside_path, reason } => JobError::Safety(format!(
-                    "published '{}' but superseded replacement target remains retained at '{}': {reason}",
-                    j.dst.display(),
-                    aside_path.display()
-                )),
+                PostPublishIssue::RetainedAside { aside_path, reason } => {
+                    JobError::Safety(format!(
+                        "published '{}' but superseded replacement target remains retained at '{}': {reason}",
+                        j.dst.display(),
+                        aside_path.display()
+                    ))
+                }
                 PostPublishIssue::Journal(jerr) => JobError::Journal(jerr),
             });
         }
 
         let dst_id = crate::fastdelete::file_identity_of_handle(&owned.file).ok();
-        let dst_parent_id = commit_out
-            .dst_parent_id
-            .or_else(|| j.dst.parent().and_then(|p| crate::fastdelete::dir_identity(p).ok()));
+        let dst_parent_id = commit_out.dst_parent_id.or_else(|| {
+            j.dst
+                .parent()
+                .and_then(|p| crate::fastdelete::dir_identity(p).ok())
+        });
         Ok(CopiedFile {
             src: j.src.clone(),
             dst: j.dst.clone(),
@@ -3105,16 +3341,19 @@ fn run_job_recorded(j: &Job, job_slot: usize, run: &Run) -> Result<Option<Copied
                     j.src.display()
                 )));
             }
-            let commit_out = commit_handle_into_approved_destination(&src_handle, j, job_slot, run, false)?;
+            let commit_out =
+                commit_handle_into_approved_destination(&src_handle, j, job_slot, run, false)?;
             run.add(j.size, Some(&j.src));
             if let Some(issue) = commit_out.post_publish_issue {
                 return Err(match issue {
-                    PostPublishIssue::RetainedAside { aside_path, reason } => JobError::Safety(format!(
-                        "renamed '{}' -> '{}' but superseded replacement target remains retained at '{}': {reason}",
-                        j.src.display(),
-                        j.dst.display(),
-                        aside_path.display()
-                    )),
+                    PostPublishIssue::RetainedAside { aside_path, reason } => {
+                        JobError::Safety(format!(
+                            "renamed '{}' -> '{}' but superseded replacement target remains retained at '{}': {reason}",
+                            j.src.display(),
+                            j.dst.display(),
+                            aside_path.display()
+                        ))
+                    }
                     PostPublishIssue::Journal(jerr) => JobError::Journal(jerr),
                 });
             }
@@ -3136,7 +3375,12 @@ fn run_job_recorded(j: &Job, job_slot: usize, run: &Run) -> Result<Option<Copied
                         )));
                     }
                     #[cfg(test)]
-                    run.fire_before_stage_write(StageWritePhase::ResumeCarryOn, &j.src, &j.dst, &locked.path);
+                    run.fire_before_stage_write(
+                        StageWritePhase::ResumeCarryOn,
+                        &j.src,
+                        &j.dst,
+                        &locked.path,
+                    );
 
                     if run.src_has_reparse_ancestor(&j.src) {
                         return Err(JobError::Safety(format!(
@@ -3155,13 +3399,22 @@ fn run_job_recorded(j: &Job, job_slot: usize, run: &Run) -> Result<Option<Copied
                     }
 
                     let Some(dst_parent) = j.dst.parent() else {
-                        return Err(JobError::Safety(format!("destination '{}' has no parent", j.dst.display())));
+                        return Err(JobError::Safety(format!(
+                            "destination '{}' has no parent",
+                            j.dst.display()
+                        )));
                     };
                     let stage_dir = run.ensure_controlled_stage_dir(dst_parent)?;
-                    let name = j.dst.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-                    let relocated_path = stage_dir
-                        .path
-                        .join(format!(".{name}.{}.{}.rfpart", run.tag, next_stage_nonce()));
+                    let name = j
+                        .dst
+                        .file_name()
+                        .map(|n| n.to_string_lossy().into_owned())
+                        .unwrap_or_default();
+                    let relocated_path = stage_dir.path.join(format!(
+                        ".{name}.{}.{}.rfpart",
+                        run.tag,
+                        next_stage_nonce()
+                    ));
                     let old_part_path = locked.path.clone();
                     let expected_inode = locked.inode;
                     // Persist durable `"TR"` relocation intent (`old_part_path -> relocated_path` +
@@ -3191,10 +3444,13 @@ fn run_job_recorded(j: &Job, job_slot: usize, run: &Run) -> Result<Option<Copied
                             relocated_path.display()
                         )));
                     }
-                    if let Err(e) =
-                        run.record_partial_for_slot_checked(job_slot, &relocated_path, expected_inode)
-                    {
-                        let rolled_back = rename_handle_no_replace(&locked.hold, &old_part_path).is_ok();
+                    if let Err(e) = run.record_partial_for_slot_checked(
+                        job_slot,
+                        &relocated_path,
+                        expected_inode,
+                    ) {
+                        let rolled_back =
+                            rename_handle_no_replace(&locked.hold, &old_part_path).is_ok();
                         if let Some(ro_attrs) = locked.restore_readonly_attrs {
                             let _ = set_file_attributes_on_handle_checked(&locked.hold, ro_attrs);
                         }
@@ -3211,7 +3467,9 @@ fn run_job_recorded(j: &Job, job_slot: usize, run: &Run) -> Result<Option<Copied
                         )));
                     }
                     if let Some(ro_attrs) = locked.restore_readonly_attrs {
-                        if let Err(ae) = set_file_attributes_on_handle_checked(&locked.hold, ro_attrs) {
+                        if let Err(ae) =
+                            set_file_attributes_on_handle_checked(&locked.hold, ro_attrs)
+                        {
                             drop(locked.hold);
                             return Err(JobError::Safety(format!(
                                 "failed restoring partial attributes on '{}': {ae}",
@@ -3223,26 +3481,32 @@ fn run_job_recorded(j: &Job, job_slot: usize, run: &Run) -> Result<Option<Copied
                     try_prune_empty_crashed_stage_parent(&old_part_path, &run.tag);
 
                     let pre_src_id = crate::fastdelete::file_identity(&j.src).ok();
-                    let pre_src_parent_id = j.src.parent().and_then(|p| crate::fastdelete::dir_identity(p).ok());
+                    let pre_src_parent_id = j
+                        .src
+                        .parent()
+                        .and_then(|p| crate::fastdelete::dir_identity(p).ok());
                     match copy_file_restartable(&j.src, &relocated_path, j.size, run, true, None) {
                         Ok(()) => {
-                            let (commit_handle, _) =
-                                open_locked_verified_part_for_commit(&relocated_path, Some(expected_inode))?;
-                            let omit_wsl_zone_identifier = match verify_restartable_staged_named_streams(
-                                &j.src,
-                                &j.dst,
-                                pre_src_id,
-                                &commit_handle,
+                            let (commit_handle, _) = open_locked_verified_part_for_commit(
                                 &relocated_path,
-                                expected_inode,
-                                run,
-                            ) {
-                                Ok(omit) => omit,
-                                Err(err) => {
-                                    delete_handle_clearing_readonly(&commit_handle);
-                                    return Err(err);
-                                }
-                            };
+                                Some(expected_inode),
+                            )?;
+                            let omit_wsl_zone_identifier =
+                                match verify_restartable_staged_named_streams(
+                                    &j.src,
+                                    &j.dst,
+                                    pre_src_id,
+                                    &commit_handle,
+                                    &relocated_path,
+                                    expected_inode,
+                                    run,
+                                ) {
+                                    Ok(omit) => omit,
+                                    Err(err) => {
+                                        delete_handle_clearing_readonly(&commit_handle);
+                                        return Err(err);
+                                    }
+                                };
                             #[cfg(test)]
                             RESTART_CARRIED_ON_COUNT.fetch_add(1, Ordering::Relaxed);
                             log::info!("fastcopy: carried on {} where it stopped", j.dst.display());
@@ -3256,19 +3520,26 @@ fn run_job_recorded(j: &Job, job_slot: usize, run: &Run) -> Result<Option<Copied
                                 Ok(commit_out) => {
                                     if let Some(issue) = commit_out.post_publish_issue {
                                         return Err(match issue {
-                                            PostPublishIssue::RetainedAside { aside_path, reason } => {
-                                                JobError::Safety(format!(
-                                                    "published '{}' but superseded replacement target remains retained at '{}': {reason}",
-                                                    j.dst.display(),
-                                                    aside_path.display()
-                                                ))
+                                            PostPublishIssue::RetainedAside {
+                                                aside_path,
+                                                reason,
+                                            } => JobError::Safety(format!(
+                                                "published '{}' but superseded replacement target remains retained at '{}': {reason}",
+                                                j.dst.display(),
+                                                aside_path.display()
+                                            )),
+                                            PostPublishIssue::Journal(jerr) => {
+                                                JobError::Journal(jerr)
                                             }
-                                            PostPublishIssue::Journal(jerr) => JobError::Journal(jerr),
                                         });
                                     }
-                                    let dst_id = crate::fastdelete::file_identity_of_handle(&commit_handle).ok();
+                                    let dst_id =
+                                        crate::fastdelete::file_identity_of_handle(&commit_handle)
+                                            .ok();
                                     let dst_parent_id = commit_out.dst_parent_id.or_else(|| {
-                                        j.dst.parent().and_then(|p| crate::fastdelete::dir_identity(p).ok())
+                                        j.dst
+                                            .parent()
+                                            .and_then(|p| crate::fastdelete::dir_identity(p).ok())
                                     });
                                     return Ok(Some(CopiedFile {
                                         src: j.src.clone(),
@@ -3282,7 +3553,8 @@ fn run_job_recorded(j: &Job, job_slot: usize, run: &Run) -> Result<Option<Copied
                                 }
                                 Err(err) => {
                                     #[cfg(test)]
-                                    let keep_for_sim = matches!(err, JobError::SimulatedInterruption(_));
+                                    let keep_for_sim =
+                                        matches!(err, JobError::SimulatedInterruption(_));
                                     #[cfg(not(test))]
                                     let keep_for_sim = false;
                                     if !keep_for_sim {
@@ -3299,7 +3571,10 @@ fn run_job_recorded(j: &Job, job_slot: usize, run: &Run) -> Result<Option<Copied
                         Err(e) => {
                             #[cfg(test)]
                             RESTART_FALLBACK_COUNT.fetch_add(1, Ordering::Relaxed);
-                            log::info!("fastcopy: resume of {} failed ({e}), copying it again", j.dst.display());
+                            log::info!(
+                                "fastcopy: resume of {} failed ({e}), copying it again",
+                                j.dst.display()
+                            );
                             remove_verified_part_by_inode(&relocated_path, expected_inode);
                             is_fallback = true;
                         }
@@ -3330,7 +3605,10 @@ fn run_job_recorded(j: &Job, job_slot: usize, run: &Run) -> Result<Option<Copied
                         )));
                     }
                 }
-                let pre_src_parent_id = j.src.parent().and_then(|p| crate::fastdelete::dir_identity(p).ok());
+                let pre_src_parent_id = j
+                    .src
+                    .parent()
+                    .and_then(|p| crate::fastdelete::dir_identity(p).ok());
                 let (stage_dir, stage_path) = allocate_fresh_restartable_stage_path(run, &j.dst)?;
                 #[cfg(test)]
                 run.fire_before_stage_write(
@@ -3418,7 +3696,8 @@ fn run_job_recorded(j: &Job, job_slot: usize, run: &Run) -> Result<Option<Copied
                     )));
                 }
                 let captured = *recorded_inode.lock().unwrap();
-                let (commit_handle, verified_inode) = open_locked_verified_part_for_commit(&stage_path, captured)?;
+                let (commit_handle, verified_inode) =
+                    open_locked_verified_part_for_commit(&stage_path, captured)?;
                 if captured.is_none() {
                     if let Err(je) =
                         run.record_partial_for_slot_checked(job_slot, &stage_path, verified_inode)
@@ -3465,10 +3744,13 @@ fn run_job_recorded(j: &Job, job_slot: usize, run: &Run) -> Result<Option<Copied
                                 PostPublishIssue::Journal(jerr) => JobError::Journal(jerr),
                             });
                         }
-                        let dst_id = crate::fastdelete::file_identity_of_handle(&commit_handle).ok();
-                        let dst_parent_id = commit_out
-                            .dst_parent_id
-                            .or_else(|| j.dst.parent().and_then(|p| crate::fastdelete::dir_identity(p).ok()));
+                        let dst_id =
+                            crate::fastdelete::file_identity_of_handle(&commit_handle).ok();
+                        let dst_parent_id = commit_out.dst_parent_id.or_else(|| {
+                            j.dst
+                                .parent()
+                                .and_then(|p| crate::fastdelete::dir_identity(p).ok())
+                        });
                         Ok(Some(CopiedFile {
                             src: j.src.clone(),
                             dst: j.dst.clone(),
@@ -3496,7 +3778,8 @@ fn run_job_recorded(j: &Job, job_slot: usize, run: &Run) -> Result<Option<Copied
             //     (`create_new(true)`, `share_mode(FILE_SHARE_READ)`) inside `.rfstage-*` and keeps
             //     that single kernel `HANDLE` open through streaming, commit, and metadata apply.
             let owned = allocate_owned_part_handle(run, &j.dst)?;
-            if let Err(je) = run.record_partial_for_slot_checked(job_slot, &owned.path, owned.inode) {
+            if let Err(je) = run.record_partial_for_slot_checked(job_slot, &owned.path, owned.inode)
+            {
                 delete_handle_clearing_readonly(&owned.file);
                 return Err(JobError::Journal(format!(
                     "failed persisting staging partial journal record for '{}': {je}",
@@ -3535,9 +3818,13 @@ impl CopiedFile {
     #[allow(dead_code)]
     pub(crate) fn capture_existing(src: PathBuf, dst: PathBuf) -> Self {
         let src_id = crate::fastdelete::file_identity(&src).ok();
-        let src_parent_id = src.parent().and_then(|p| crate::fastdelete::dir_identity(p).ok());
+        let src_parent_id = src
+            .parent()
+            .and_then(|p| crate::fastdelete::dir_identity(p).ok());
         let dst_id = crate::fastdelete::file_identity(&dst).ok();
-        let dst_parent_id = dst.parent().and_then(|p| crate::fastdelete::dir_identity(p).ok());
+        let dst_parent_id = dst
+            .parent()
+            .and_then(|p| crate::fastdelete::dir_identity(p).ok());
         let omit_wsl_zone_identifier = DROP_WSL_ZONE.load(Ordering::Relaxed) && on_wsl(&dst);
         Self {
             src,
@@ -3670,14 +3957,22 @@ impl std::fmt::Display for MoveCleanupError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let mut wrote = false;
         if !self.plan_errors.is_empty() {
-            write!(f, "Enumeration/planning failed on {} path(s)", self.plan_errors.len())?;
+            write!(
+                f,
+                "Enumeration/planning failed on {} path(s)",
+                self.plan_errors.len()
+            )?;
             wrote = true;
         }
         if !self.dir_errors.is_empty() {
             if wrote {
                 write!(f, "; ")?;
             }
-            write!(f, "Destination directory creation/validation failed on {} folder(s)", self.dir_errors.len())?;
+            write!(
+                f,
+                "Destination directory creation/validation failed on {} folder(s)",
+                self.dir_errors.len()
+            )?;
             wrote = true;
         }
         if !self.safety_errors.is_empty() {
@@ -3739,7 +4034,12 @@ impl std::fmt::Display for MoveCleanupError {
                 .filter_map(|p| p.file_name())
                 .map(|n| n.to_string_lossy().into_owned())
                 .collect();
-            write!(f, "{NOT_VERIFIED}: {} ({})", self.unverified.len(), names.join(", "))?;
+            write!(
+                f,
+                "{NOT_VERIFIED}: {} ({})",
+                self.unverified.len(),
+                names.join(", ")
+            )?;
             wrote = true;
         }
         if self.report.has_failures() {
@@ -3765,7 +4065,10 @@ impl std::fmt::Display for MoveCleanupError {
                     )
                 })
                 .count();
-            write!(f, "Move source cleanup incomplete ({failed_files} file(s), {failed_dirs} folder(s) retained)")?;
+            write!(
+                f,
+                "Move source cleanup incomplete ({failed_files} file(s), {failed_dirs} folder(s) retained)"
+            )?;
         }
         if let Some(rec) = &self.recovery_path {
             write!(f, " [recovery: {}]", rec.display())?;
@@ -3795,7 +4098,9 @@ fn set_verified_dir_attributes(src_dir: &Path, dst_dir: &Path, expected_dst_id: 
     const FILE_READ_ATTRIBUTES_RIGHT: u32 = 0x0080;
     const FILE_WRITE_ATTRIBUTES_RIGHT: u32 = 0x0100;
 
-    let Ok(src_meta) = std::fs::symlink_metadata(src_dir) else { return };
+    let Ok(src_meta) = std::fs::symlink_metadata(src_dir) else {
+        return;
+    };
     if is_reparse(&src_meta) || !src_meta.is_dir() {
         return;
     }
@@ -3808,7 +4113,8 @@ fn set_verified_dir_attributes(src_dir: &Path, dst_dir: &Path, expected_dst_id: 
         return;
     };
     let mut info = BY_HANDLE_FILE_INFORMATION::default();
-    if unsafe { GetFileInformationByHandle(HANDLE(dst_handle.as_raw_handle()), &mut info) }.is_err() {
+    if unsafe { GetFileInformationByHandle(HANDLE(dst_handle.as_raw_handle()), &mut info) }.is_err()
+    {
         return;
     }
     if info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT.0 != 0
@@ -3816,7 +4122,11 @@ fn set_verified_dir_attributes(src_dir: &Path, dst_dir: &Path, expected_dst_id: 
     {
         return;
     }
-    let actual_id = (info.dwVolumeSerialNumber, info.nFileIndexHigh, info.nFileIndexLow);
+    let actual_id = (
+        info.dwVolumeSerialNumber,
+        info.nFileIndexHigh,
+        info.nFileIndexLow,
+    );
     if actual_id != expected_dst_id {
         return;
     }
@@ -3885,9 +4195,24 @@ fn attach_retained_journal_path(res: &mut anyhow::Result<bool>, jr_path: PathBuf
 /// Plans, asks about conflicts, journals the plan and runs a transfer with our engine (`rename`
 /// = a move on one volume). Everything it can't do is in the returned leftovers. The journal is
 /// returned open: the caller closes it once `finish` is done (a crash before that leaves it).
-fn execute(kind: Transfer, sources: &[PathBuf], dest_dir: &Path, tracker: &Tracker, threads: usize, rename: bool) -> (Outcome, Option<Jr>) {
+fn execute(
+    kind: Transfer,
+    sources: &[PathBuf],
+    dest_dir: &Path,
+    tracker: &Tracker,
+    threads: usize,
+    rename: bool,
+) -> (Outcome, Option<Jr>) {
     let mut reserved = HashSet::new();
-    execute_with_reserved(kind, sources, dest_dir, tracker, threads, rename, &mut reserved)
+    execute_with_reserved(
+        kind,
+        sources,
+        dest_dir,
+        tracker,
+        threads,
+        rename,
+        &mut reserved,
+    )
 }
 
 /// Asks until the copies fit (`short` gives the bytes free while they do not), or the user goes on anyway. `false` = cancelled.
@@ -3910,9 +4235,11 @@ fn short_of_room(need: u64, sources: &[PathBuf], dir: &Path) -> Option<u64> {
     if free >= need || total == 0 {
         return None;
     }
-    let compressed = std::fs::metadata(dir).is_ok_and(|m| m.file_attributes() & FILE_ATTRIBUTE_COMPRESSED.0 != 0);
+    let compressed = std::fs::metadata(dir)
+        .is_ok_and(|m| m.file_attributes() & FILE_ATTRIBUTE_COMPRESSED.0 != 0);
     let root = format!("{}\\", volume_key(dir));
-    let shared = sources.iter().all(|s| same_volume(s, dir)) && crate::drives::label_and_fs_of(Path::new(&root)).is_some_and(|(_, fs)| fs == "ReFS");
+    let shared = sources.iter().all(|s| same_volume(s, dir))
+        && crate::drives::label_and_fs_of(Path::new(&root)).is_some_and(|(_, fs)| fs == "ReFS");
     (!compressed && !shared).then_some(free)
 }
 
@@ -3957,14 +4284,39 @@ fn execute_with_reserved_inner<'a>(
         };
         match answers {
             Some(a) => p.resolve(&a),
-            None => return (Outcome { cancelled: true, ..Default::default() }, None),
+            None => {
+                return (
+                    Outcome {
+                        cancelled: true,
+                        ..Default::default()
+                    },
+                    None,
+                );
+            }
         }
     }
     *reserved = p.taken.clone();
-    let need = p.jobs.iter().filter(|j| j.op == Op::Copy).map(|j| j.size).sum::<u64>().saturating_sub(p.replaced);
-    let ask = |free| tracker.no_room.as_ref().map_or(NoRoom::Anyway, |ask| ask(dest_dir, need, free));
+    let need = p
+        .jobs
+        .iter()
+        .filter(|j| j.op == Op::Copy)
+        .map(|j| j.size)
+        .sum::<u64>()
+        .saturating_sub(p.replaced);
+    let ask = |free| {
+        tracker
+            .no_room
+            .as_ref()
+            .map_or(NoRoom::Anyway, |ask| ask(dest_dir, need, free))
+    };
     if !settle_room(|| short_of_room(need, sources, dest_dir), ask) {
-        return (Outcome { cancelled: true, ..Default::default() }, None);
+        return (
+            Outcome {
+                cancelled: true,
+                ..Default::default()
+            },
+            None,
+        );
     }
     p.jobs = order(std::mem::take(&mut p.jobs));
     let jr = match journal_start_checked(
@@ -3981,7 +4333,9 @@ fn execute_with_reserved_inner<'a>(
         Err(e) => {
             return (
                 Outcome {
-                    journal_errors: vec![format!("failed initializing durable transfer journal: {e}")],
+                    journal_errors: vec![format!(
+                        "failed initializing durable transfer journal: {e}"
+                    )],
                     ..Default::default()
                 },
                 None,
@@ -4008,7 +4362,13 @@ fn execute_with_reserved_inner<'a>(
 /// `journal`: where finished jobs are recorded, with each job's index in the journal.
 /// `already`: (source, copy) pairs done before (a resumed job), checked and finished like the
 /// rest.
-fn run_jobs(p: Plan, tracker: &Tracker, threads: usize, journal: Option<(&Jr, Vec<usize>)>, already: Vec<CopiedFile>) -> Outcome {
+fn run_jobs(
+    p: Plan,
+    tracker: &Tracker,
+    threads: usize,
+    journal: Option<(&Jr, Vec<usize>)>,
+    already: Vec<CopiedFile>,
+) -> Outcome {
     run_jobs_inner(
         p,
         Transfer::Copy,
@@ -4035,8 +4395,10 @@ fn run_jobs_inner<'a>(
     already: Vec<CopiedFile>,
     #[cfg(test)] stage_hooks: Option<&'a StageTestHooks<'a>>,
 ) -> Outcome {
-    let mut verified_dst_dirs: std::collections::HashMap<PathBuf, (u32, u32, u32)> = std::collections::HashMap::new();
-    let mut created_new_dirs: std::collections::HashMap<PathBuf, (u32, u32, u32)> = std::collections::HashMap::new();
+    let mut verified_dst_dirs: std::collections::HashMap<PathBuf, (u32, u32, u32)> =
+        std::collections::HashMap::new();
+    let mut created_new_dirs: std::collections::HashMap<PathBuf, (u32, u32, u32)> =
+        std::collections::HashMap::new();
     let mut dir_errors: Vec<(PathBuf, PathBuf, String)> = Vec::new();
 
     for (src_d, dst_d) in &p.merged_dirs {
@@ -4045,19 +4407,36 @@ fn run_jobs_inner<'a>(
                 verified_dst_dirs.insert(dst_d.clone(), id);
             }
             Err(e) => {
-                log::warn!("fastcopy: merge destination directory {} invalid: {e}", dst_d.display());
-                dir_errors.push((src_d.clone(), dst_d.clone(), format!("merge destination invalid: {e}")));
+                log::warn!(
+                    "fastcopy: merge destination directory {} invalid: {e}",
+                    dst_d.display()
+                );
+                dir_errors.push((
+                    src_d.clone(),
+                    dst_d.clone(),
+                    format!("merge destination invalid: {e}"),
+                ));
             }
         }
     }
 
-    let dst_to_src_new: std::collections::HashMap<String, PathBuf> =
-        p.new_dirs.iter().map(|(s, d)| (key(d), s.clone())).collect();
+    let dst_to_src_new: std::collections::HashMap<String, PathBuf> = p
+        .new_dirs
+        .iter()
+        .map(|(s, d)| (key(d), s.clone()))
+        .collect();
 
     for d in &p.dirs {
         let mapped_src = dst_to_src_new.get(&key(d)).cloned().unwrap_or_default();
-        if dir_errors.iter().any(|(_, failed_dst, _)| inside(d, failed_dst)) {
-            dir_errors.push((mapped_src, d.clone(), "ancestor destination directory failed".into()));
+        if dir_errors
+            .iter()
+            .any(|(_, failed_dst, _)| inside(d, failed_dst))
+        {
+            dir_errors.push((
+                mapped_src,
+                d.clone(),
+                "ancestor destination directory failed".into(),
+            ));
             continue;
         }
         match create_dir_checked(d) {
@@ -4067,8 +4446,15 @@ fn run_jobs_inner<'a>(
                     created_new_dirs.insert(d.clone(), id);
                 }
                 Err(e) => {
-                    log::warn!("fastcopy: created folder {} failed plain-directory verification: {e}", d.display());
-                    dir_errors.push((mapped_src, d.clone(), format!("created destination failed directory verification: {e}")));
+                    log::warn!(
+                        "fastcopy: created folder {} failed plain-directory verification: {e}",
+                        d.display()
+                    );
+                    dir_errors.push((
+                        mapped_src,
+                        d.clone(),
+                        format!("created destination failed directory verification: {e}"),
+                    ));
                 }
             },
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
@@ -4078,13 +4464,27 @@ fn run_jobs_inner<'a>(
                             verified_dst_dirs.insert(d.clone(), id);
                         }
                         Err(id_err) => {
-                            log::warn!("fastcopy: resumed folder {} blocked by non-directory/reparse: {id_err}", d.display());
-                            dir_errors.push((mapped_src, d.clone(), format!("existing path is not a plain directory: {id_err}")));
+                            log::warn!(
+                                "fastcopy: resumed folder {} blocked by non-directory/reparse: {id_err}",
+                                d.display()
+                            );
+                            dir_errors.push((
+                                mapped_src,
+                                d.clone(),
+                                format!("existing path is not a plain directory: {id_err}"),
+                            ));
                         }
                     }
                 } else {
-                    log::warn!("fastcopy: planned new folder {} blocked by pre-existing object: {e}", d.display());
-                    dir_errors.push((mapped_src, d.clone(), format!("destination path already exists unexpectedly: {e}")));
+                    log::warn!(
+                        "fastcopy: planned new folder {} blocked by pre-existing object: {e}",
+                        d.display()
+                    );
+                    dir_errors.push((
+                        mapped_src,
+                        d.clone(),
+                        format!("destination path already exists unexpectedly: {e}"),
+                    ));
                 }
             }
             Err(e) => {
@@ -4260,7 +4660,12 @@ fn run_jobs_inner<'a>(
         .into_inner()
         .unwrap()
         .into_iter()
-        .filter_map(|i| jobs[i].dst.parent().map(|d| (jobs[i].src.clone(), d.to_path_buf())))
+        .filter_map(|i| {
+            jobs[i]
+                .dst
+                .parent()
+                .map(|d| (jobs[i].src.clone(), d.to_path_buf()))
+        })
         .collect();
     let safety_errors = safety_errors.into_inner().unwrap();
     let stream_errors = stream_errors.into_inner().unwrap();
@@ -4269,30 +4674,39 @@ fn run_jobs_inner<'a>(
     let journal_failed_items = journal_failed_items.into_inner().unwrap();
     let done_records = done.into_inner().unwrap();
     let done_indices: Vec<usize> = done_records.iter().map(|(i, _)| *i).collect();
-    let done_pairs: HashSet<(&Path, &Path)> = done_indices.iter().map(|&i| (jobs[i].src.as_path(), jobs[i].dst.as_path())).collect();
-    let job_pairs: HashSet<(&Path, &Path)> = jobs.iter().map(|j| (j.src.as_path(), j.dst.as_path())).collect();
+    let done_pairs: HashSet<(&Path, &Path)> = done_indices
+        .iter()
+        .map(|&i| (jobs[i].src.as_path(), jobs[i].dst.as_path()))
+        .collect();
+    let job_pairs: HashSet<(&Path, &Path)> = jobs
+        .iter()
+        .map(|j| (j.src.as_path(), j.dst.as_path()))
+        .collect();
     let undo: Vec<(PathBuf, PathBuf)> = p
         .undo
         .into_iter()
         .filter(|(s, d)| {
-            let overlaps_error = p.plan_errors.iter().any(|(ep, _)| inside(ep, s) || inside(s, ep))
+            let overlaps_error = p
+                .plan_errors
+                .iter()
+                .any(|(ep, _)| inside(ep, s) || inside(s, ep))
                 || dir_errors.iter().any(|(es, ed, _)| {
                     (!es.as_os_str().is_empty() && (inside(es, s) || inside(s, es)))
                         || inside(ed, d)
                         || inside(d, ed)
                 })
-                || safety_errors
-                    .iter()
-                    .any(|(ss, sd, _)| inside(ss, s) || inside(s, ss) || inside(sd, d) || inside(d, sd))
+                || safety_errors.iter().any(|(ss, sd, _)| {
+                    inside(ss, s) || inside(s, ss) || inside(sd, d) || inside(d, sd)
+                })
                 || stream_errors.iter().any(|se| {
                     inside(&se.src, s)
                         || inside(s, &se.src)
                         || inside(&se.dst, d)
                         || inside(d, &se.dst)
                 })
-                || journal_failed_items
-                    .iter()
-                    .any(|(js, jd)| inside(js, s) || inside(s, js) || inside(jd, d) || inside(d, jd))
+                || journal_failed_items.iter().any(|(js, jd)| {
+                    inside(js, s) || inside(s, js) || inside(jd, d) || inside(d, jd)
+                })
                 || !journal_errors.is_empty();
             if overlaps_error {
                 return false;
@@ -4300,7 +4714,8 @@ fn run_jobs_inner<'a>(
             if job_pairs.contains(&(s.as_path(), d.as_path())) {
                 done_pairs.contains(&(s.as_path(), d.as_path()))
             } else {
-                verified_dst_dirs.contains_key(d) && (!cancelled || done_indices.iter().any(|&i| jobs[i].dst.starts_with(d)))
+                verified_dst_dirs.contains_key(d)
+                    && (!cancelled || done_indices.iter().any(|&i| jobs[i].dst.starts_with(d)))
             }
         })
         .collect();
@@ -4356,8 +4771,10 @@ pub fn copy(sources: &[PathBuf], dest_dir: &Path, tracker: &Tracker, threads: us
         {
             j.close();
         } else if let Err(je) = j.sync_checked() {
-            out.journal_errors
-                .push(format!("failed syncing retained copy journal '{}': {je}", j.path.display()));
+            out.journal_errors.push(format!(
+                "failed syncing retained copy journal '{}': {je}",
+                j.path.display()
+            ));
         }
     }
     out
@@ -4366,7 +4783,12 @@ pub fn copy(sources: &[PathBuf], dest_dir: &Path, tracker: &Tracker, threads: us
 /// Copy or move with our engine where it can, the shell engine for the rest. Returns like
 /// `fileops::transfer_tracked`; undo pairs land in `tracker.results`. A verification failure
 /// is an `Err` (the copies stay).
-pub fn transfer(kind: Transfer, sources: &[PathBuf], dest_dir: &Path, tracker: Arc<Tracker>) -> anyhow::Result<bool> {
+pub fn transfer(
+    kind: Transfer,
+    sources: &[PathBuf],
+    dest_dir: &Path,
+    tracker: Arc<Tracker>,
+) -> anyhow::Result<bool> {
     transfer_with_volume_check(kind, sources, dest_dir, tracker, same_volume)
 }
 
@@ -4441,7 +4863,15 @@ fn transfer_with_cleanup_hooks(
     is_same_vol: impl Fn(&Path, &Path) -> bool,
     cleanup_hooks: crate::fastdelete::CleanupTestHooks<'_>,
 ) -> anyhow::Result<bool> {
-    transfer_with_volume_check_inner(kind, sources, dest_dir, tracker, is_same_vol, cleanup_hooks, None)
+    transfer_with_volume_check_inner(
+        kind,
+        sources,
+        dest_dir,
+        tracker,
+        is_same_vol,
+        cleanup_hooks,
+        None,
+    )
 }
 
 #[cfg(test)]
@@ -4486,7 +4916,10 @@ fn transfer_with_volume_check_inner(
     if same_dir || !local_fs(dest_dir) || !sources.iter().all(|s| local_fs(s)) {
         return crate::fileops::transfer_tracked(kind, sources, dest_dir, tracker);
     }
-    let (here, there): (Vec<PathBuf>, Vec<PathBuf>) = sources.iter().cloned().partition(|s| kind == Transfer::Move && is_same_vol(s, dest_dir));
+    let (here, there): (Vec<PathBuf>, Vec<PathBuf>) = sources
+        .iter()
+        .cloned()
+        .partition(|s| kind == Transfer::Move && is_same_vol(s, dest_dir));
     let mut reserved: HashSet<String> = HashSet::new();
     let mut ok = true;
     if !here.is_empty() {
@@ -4709,10 +5142,15 @@ fn write_undo_recovery_manifest(
     rename_issues: &[UndoRenameIssue],
     unrestored: &[UndoUnrestoredItem],
 ) -> Option<PathBuf> {
-    let dir = JOURNAL_DIR.get().cloned().unwrap_or_else(std::env::temp_dir);
+    let dir = JOURNAL_DIR
+        .get()
+        .cloned()
+        .unwrap_or_else(std::env::temp_dir);
     let _ = std::fs::create_dir_all(&dir);
     static UNDO_REC_N: AtomicUsize = AtomicUsize::new(0);
-    let stamp = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map_or(0, |d| d.as_millis());
+    let stamp = SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis());
     let path = dir.join(format!(
         "rf-undo-recovery-{}-{stamp}-{}.json",
         std::process::id(),
@@ -4726,7 +5164,10 @@ fn write_undo_recovery_manifest(
         "fallback_landed": rename_issues,
         "unrestored": unrestored,
     });
-    match serde_json::to_vec_pretty(&payload).ok().and_then(|bytes| std::fs::write(&path, bytes).ok()) {
+    match serde_json::to_vec_pretty(&payload)
+        .ok()
+        .and_then(|bytes| std::fs::write(&path, bytes).ok())
+    {
         Some(()) => Some(path),
         None => None,
     }
@@ -4761,10 +5202,14 @@ fn undo_move_with_volume_check(
     tracker: Arc<Tracker>,
     is_same_vol: impl Fn(&Path, &Path) -> bool,
 ) -> anyhow::Result<bool> {
-    let mut groups: std::collections::BTreeMap<PathBuf, Vec<(PathBuf, PathBuf)>> = Default::default();
+    let mut groups: std::collections::BTreeMap<PathBuf, Vec<(PathBuf, PathBuf)>> =
+        Default::default();
     for (orig_src, moved_dst) in pairs {
         if let Some(parent) = orig_src.parent() {
-            groups.entry(parent.to_path_buf()).or_default().push((orig_src.clone(), moved_dst.clone()));
+            groups
+                .entry(parent.to_path_buf())
+                .or_default()
+                .push((orig_src.clone(), moved_dst.clone()));
         }
     }
     let mut partial_errors: Vec<anyhow::Error> = Vec::new();
@@ -4779,14 +5224,8 @@ fn undo_move_with_volume_check(
                         current_location: moved_dst.clone(),
                     })
                     .collect();
-                let recovery_path = write_undo_recovery_manifest(
-                    group.len(),
-                    true,
-                    None,
-                    &[],
-                    &[],
-                    &unrestored,
-                );
+                let recovery_path =
+                    write_undo_recovery_manifest(group.len(), true, None, &[], &[], &unrestored);
                 partial_errors.push(
                     PartialUndoError {
                         expected_total: group.len(),
@@ -4804,7 +5243,8 @@ fn undo_move_with_volume_check(
         }
         let items: Vec<PathBuf> = group.iter().map(|(_, dst)| dst.clone()).collect();
         let sub = non_clobbering_tracker(&tracker);
-        let step_res = transfer_with_volume_check(Transfer::Move, &items, &dir, sub.clone(), &is_same_vol);
+        let step_res =
+            transfer_with_volume_check(Transfer::Move, &items, &dir, sub.clone(), &is_same_vol);
         let mut landed = sub.results.lock().unwrap().clone();
         if !landed.is_empty() {
             any_moved = true;
@@ -4880,7 +5320,9 @@ pub fn finalize_undo_group(
                                 actual_in_parent.display(),
                                 orig_src.display()
                             );
-                            UndoIssueKind::RenameFailed { error: win_err.to_string() }
+                            UndoIssueKind::RenameFailed {
+                                error: win_err.to_string(),
+                            }
                         };
                         rename_issues.push(UndoRenameIssue {
                             original_src: orig_src.clone(),
@@ -4892,12 +5334,17 @@ pub fn finalize_undo_group(
                 }
             }
             Err(e) => {
-                log::warn!("fastcopy: undo target probe {} failed: {e}", orig_src.display());
+                log::warn!(
+                    "fastcopy: undo target probe {} failed: {e}",
+                    orig_src.display()
+                );
                 rename_issues.push(UndoRenameIssue {
                     original_src: orig_src.clone(),
                     moved_dst: moved_dst.clone(),
                     actual_landed: actual_in_parent.clone(),
-                    kind: UndoIssueKind::TargetProbeFailed { error: e.to_string() },
+                    kind: UndoIssueKind::TargetProbeFailed {
+                        error: e.to_string(),
+                    },
                 });
             }
         }
@@ -4980,7 +5427,13 @@ fn transfer_fallback_items(
     let mut ok = true;
     if !clean_batch.is_empty() {
         ok &= absorb_no_shell(
-            crate::fileops::transfer_tracked_opts(kind, &clean_batch, target_dir, tracker.clone(), false),
+            crate::fileops::transfer_tracked_opts(
+                kind,
+                &clean_batch,
+                target_dir,
+                tracker.clone(),
+                false,
+            ),
             clean_batch.len(),
             left,
         )?;
@@ -4992,7 +5445,13 @@ fn transfer_fallback_items(
             return Ok(false);
         }
         ok &= absorb_no_shell(
-            crate::fileops::transfer_tracked_opts(kind, std::slice::from_ref(&item), target_dir, tracker.clone(), true),
+            crate::fileops::transfer_tracked_opts(
+                kind,
+                std::slice::from_ref(&item),
+                target_dir,
+                tracker.clone(),
+                true,
+            ),
             1,
             left,
         )?;
@@ -5002,7 +5461,13 @@ fn transfer_fallback_items(
 
 /// After our engine: the shell for the leftovers, verification, and for moves the removal of
 /// what was moved.
-fn finish(kind: Transfer, sources: &[PathBuf], dest_dir: &Path, tracker: &Arc<Tracker>, out: Outcome) -> anyhow::Result<bool> {
+fn finish(
+    kind: Transfer,
+    sources: &[PathBuf],
+    dest_dir: &Path,
+    tracker: &Arc<Tracker>,
+    out: Outcome,
+) -> anyhow::Result<bool> {
     let mut reserved = HashSet::new();
     for (_, dst) in &out.undo {
         reserved.insert(key(dst));
@@ -5033,11 +5498,20 @@ fn write_move_recovery_manifest(
     stream_errors: &[StreamPreservationIssue],
     journal_errors: &[String],
 ) -> Option<PathBuf> {
-    let dir = JOURNAL_DIR.get().cloned().unwrap_or_else(std::env::temp_dir);
+    let dir = JOURNAL_DIR
+        .get()
+        .cloned()
+        .unwrap_or_else(std::env::temp_dir);
     let _ = std::fs::create_dir_all(&dir);
     static REC_N: AtomicUsize = AtomicUsize::new(0);
-    let stamp = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map_or(0, |d| d.as_millis());
-    let path = dir.join(format!("rf-move-recovery-{}-{stamp}-{}.json", std::process::id(), REC_N.fetch_add(1, Ordering::Relaxed)));
+    let stamp = SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis());
+    let path = dir.join(format!(
+        "rf-move-recovery-{}-{stamp}-{}.json",
+        std::process::id(),
+        REC_N.fetch_add(1, Ordering::Relaxed)
+    ));
     let payload = serde_json::json!({
         "dest_dir": dest_dir,
         "unverified_sources": unverified,
@@ -5048,7 +5522,10 @@ fn write_move_recovery_manifest(
         "journal_errors": journal_errors,
         "cleanup": report,
     });
-    match serde_json::to_vec_pretty(&payload).ok().and_then(|bytes| std::fs::write(&path, bytes).ok()) {
+    match serde_json::to_vec_pretty(&payload)
+        .ok()
+        .and_then(|bytes| std::fs::write(&path, bytes).ok())
+    {
         Some(()) => Some(path),
         None => None,
     }
@@ -5059,7 +5536,12 @@ fn source_root_for(target: &Path, sources: &[PathBuf]) -> PathBuf {
         .iter()
         .find(|s| inside(target, s))
         .cloned()
-        .unwrap_or_else(|| target.parent().map(Path::to_path_buf).unwrap_or_else(|| target.to_path_buf()))
+        .unwrap_or_else(|| {
+            target
+                .parent()
+                .map(Path::to_path_buf)
+                .unwrap_or_else(|| target.to_path_buf())
+        })
 }
 
 fn finish_with_reserved(
@@ -5101,7 +5583,11 @@ fn finish_with_reserved_inner(
         // Record only undo pairs that were already renamed/copied before cancellation for Copy,
         // or same-volume renames (`out.copied` items on a cancelled cross-volume Move keep their sources).
         let copied_srcs: HashSet<&Path> = out.copied.iter().map(|c| c.src.as_path()).collect();
-        let completed_undo = out.undo.iter().filter(|(s, _)| kind != Transfer::Move || !copied_srcs.contains(s.as_path())).cloned();
+        let completed_undo = out
+            .undo
+            .iter()
+            .filter(|(s, _)| kind != Transfer::Move || !copied_srcs.contains(s.as_path()))
+            .cloned();
         tracker.results.lock().unwrap().extend(completed_undo);
         return Ok(false);
     }
@@ -5115,7 +5601,14 @@ fn finish_with_reserved_inner(
     // items are left (`PartlyDone`), instead of being told nothing changed while the copies sit at the destination.
     let mut left = 0usize;
     if !out.whole.is_empty() {
-        ok &= transfer_fallback_items(kind, &out.whole, dest_dir, tracker.clone(), reserved, &mut left)?;
+        ok &= transfer_fallback_items(
+            kind,
+            &out.whole,
+            dest_dir,
+            tracker.clone(),
+            reserved,
+            &mut left,
+        )?;
     }
     // failed single files: one shell call per destination folder
     let mut by_dir: Vec<(PathBuf, Vec<PathBuf>)> = Vec::new();
@@ -5135,12 +5628,23 @@ fn finish_with_reserved_inner(
         (_, Transfer::Move) => Verify::Full,
         (m, _) => m,
     };
-    let (bad, verified_sources) = verify_copied_items(&out.copied, sources, dest_dir, mode, kind == Transfer::Move, tracker);
+    let (bad, verified_sources) = verify_copied_items(
+        &out.copied,
+        sources,
+        dest_dir,
+        mode,
+        kind == Transfer::Move,
+        tracker,
+    );
     #[cfg(test)]
     run_post_verify_hook();
     if tracker.cancel.load(Ordering::Relaxed) {
         let copied_srcs: HashSet<&Path> = out.copied.iter().map(|c| c.src.as_path()).collect();
-        let completed_undo = out.undo.iter().filter(|(s, _)| kind != Transfer::Move || !copied_srcs.contains(s.as_path())).cloned();
+        let completed_undo = out
+            .undo
+            .iter()
+            .filter(|(s, _)| kind != Transfer::Move || !copied_srcs.contains(s.as_path()))
+            .cloned();
         tracker.results.lock().unwrap().extend(completed_undo);
         return Ok(false);
     }
@@ -5152,29 +5656,29 @@ fn finish_with_reserved_inner(
             .src_dirs
             .iter()
             .filter(|dir| {
-                let tainted_by_plan = out.plan_errors.iter().any(|(ep, _)| inside(ep, dir) || inside(dir, ep));
+                let tainted_by_plan = out
+                    .plan_errors
+                    .iter()
+                    .any(|(ep, _)| inside(ep, dir) || inside(dir, ep));
                 let tainted_by_dir = out.dir_errors.iter().any(|(es, ed, _)| {
                     (!es.as_os_str().is_empty() && (inside(es, dir) || inside(dir, es)))
-                        || out
-                            .src_to_dst_dirs
-                            .get(*dir)
-                            .is_some_and(|mapped_dst| inside(ed, mapped_dst) || inside(mapped_dst, ed))
+                        || out.src_to_dst_dirs.get(*dir).is_some_and(|mapped_dst| {
+                            inside(ed, mapped_dst) || inside(mapped_dst, ed)
+                        })
                 });
                 let tainted_by_safety = out.safety_errors.iter().any(|(ss, sd, _)| {
                     inside(ss, dir)
                         || inside(dir, ss)
-                        || out
-                            .src_to_dst_dirs
-                            .get(*dir)
-                            .is_some_and(|mapped_dst| inside(sd, mapped_dst) || inside(mapped_dst, sd))
+                        || out.src_to_dst_dirs.get(*dir).is_some_and(|mapped_dst| {
+                            inside(sd, mapped_dst) || inside(mapped_dst, sd)
+                        })
                 });
                 let tainted_by_stream = out.stream_errors.iter().any(|se| {
                     inside(&se.src, dir)
                         || inside(dir, &se.src)
-                        || out
-                            .src_to_dst_dirs
-                            .get(*dir)
-                            .is_some_and(|mapped_dst| inside(&se.dst, mapped_dst) || inside(mapped_dst, &se.dst))
+                        || out.src_to_dst_dirs.get(*dir).is_some_and(|mapped_dst| {
+                            inside(&se.dst, mapped_dst) || inside(mapped_dst, &se.dst)
+                        })
                 });
                 !tainted_by_plan
                     && !tainted_by_dir
@@ -5192,7 +5696,9 @@ fn finish_with_reserved_inner(
                 let src_root = source_root_for(&dir, sources);
                 let expected_id = out.src_dir_ids.get(&dir).copied();
                 let dst_dir = out.src_to_dst_dirs.get(&dir).cloned();
-                let expected_dst_id = dst_dir.as_ref().and_then(|d| out.verified_dst_dirs.get(d).copied());
+                let expected_dst_id = dst_dir
+                    .as_ref()
+                    .and_then(|d| out.verified_dst_dirs.get(d).copied());
                 crate::fastdelete::VerifiedDir {
                     dir,
                     src_root,
@@ -5204,14 +5710,20 @@ fn finish_with_reserved_inner(
             })
             .collect();
         #[cfg(test)]
-        let report = crate::fastdelete::remove_verified_items_with_hooks(&verified_sources, &verified_dirs, cleanup_hooks);
+        let report = crate::fastdelete::remove_verified_items_with_hooks(
+            &verified_sources,
+            &verified_dirs,
+            cleanup_hooks,
+        );
         #[cfg(not(test))]
         let report = crate::fastdelete::remove_verified_items(&verified_sources, &verified_dirs);
         let removed_srcs = report.removed_source_set();
         let removed_dirs: HashSet<&Path> = report
             .dirs
             .iter()
-            .filter_map(|(d, o)| matches!(o, crate::fastdelete::DirCleanupOutcome::Removed).then_some(d.as_path()))
+            .filter_map(|(d, o)| {
+                matches!(o, crate::fastdelete::DirCleanupOutcome::Removed).then_some(d.as_path())
+            })
             .collect();
         let copied_srcs: HashSet<&Path> = out.copied.iter().map(|c| c.src.as_path()).collect();
         let planned_src_dirs: HashSet<&Path> = out.src_dirs.iter().map(PathBuf::as_path).collect();
@@ -5222,8 +5734,10 @@ fn finish_with_reserved_inner(
                 if copied_srcs.contains(s.as_path()) {
                     removed_srcs.contains(s)
                 } else if planned_src_dirs.contains(s.as_path()) || s.is_dir() {
-                    let all_child_files_removed =
-                        !out.copied.iter().any(|c| inside(&c.src, s) && !removed_srcs.contains(&c.src));
+                    let all_child_files_removed = !out
+                        .copied
+                        .iter()
+                        .any(|c| inside(&c.src, s) && !removed_srcs.contains(&c.src));
                     let dir_cleaned = removed_dirs.contains(s.as_path());
                     all_child_files_removed && dir_cleaned
                 } else {
@@ -5265,7 +5779,11 @@ fn finish_with_reserved_inner(
             .into());
         }
     } else {
-        tracker.results.lock().unwrap().extend(out.undo.iter().cloned());
+        tracker
+            .results
+            .lock()
+            .unwrap()
+            .extend(out.undo.iter().cloned());
         if !out.journal_errors.is_empty() {
             return Err(JournalPersistenceError {
                 journal_errors: out.journal_errors,
@@ -5295,13 +5813,26 @@ fn finish_with_reserved_inner(
             );
         }
         if !bad.is_empty() {
-            let names: Vec<String> = bad.iter().take(5).filter_map(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned()).collect();
+            let names: Vec<String> = bad
+                .iter()
+                .take(5)
+                .filter_map(|p| p.file_name())
+                .map(|n| n.to_string_lossy().into_owned())
+                .collect();
             anyhow::bail!("{}: {} ({})", NOT_VERIFIED, bad.len(), names.join(", "));
         }
     }
     if left > 0 {
-        let op = if kind == Transfer::Copy { crate::engine_guard::Op::Copy } else { crate::engine_guard::Op::Move };
-        return Err(crate::engine_guard::PartlyDone { op, left: Some(left) }.into());
+        let op = if kind == Transfer::Copy {
+            crate::engine_guard::Op::Copy
+        } else {
+            crate::engine_guard::Op::Move
+        };
+        return Err(crate::engine_guard::PartlyDone {
+            op,
+            left: Some(left),
+        }
+        .into());
     }
     Ok(ok)
 }
@@ -5312,7 +5843,10 @@ fn finish_with_reserved_inner(
 /// shell's engine after Windows' prompt; with a tracker of its own the card stood at 0 % until the end and Pause did nothing.
 fn leftover_tracker(main: &Arc<Tracker>) -> Arc<Tracker> {
     let to = main.clone();
-    let mut t = Tracker::new(Box::new(move |total, done, name| (to.on_progress)(total, done, name)), main.cancel.clone());
+    let mut t = Tracker::new(
+        Box::new(move |total, done, name| (to.on_progress)(total, done, name)),
+        main.cancel.clone(),
+    );
     t.paused = main.paused.clone();
     Arc::new(t)
 }
@@ -5328,9 +5862,12 @@ pub fn non_clobbering_tracker(main: &Arc<Tracker>) -> Arc<Tracker> {
     );
     t.bytes = main.bytes.clone();
     t.paused = main.paused.clone();
-    t.limit.store(main.limit.load(Ordering::Relaxed), Ordering::Relaxed);
+    t.limit
+        .store(main.limit.load(Ordering::Relaxed), Ordering::Relaxed);
     t.set_verify(main.verify_mode());
-    t.ask = Some(Box::new(|conflicts| Some(vec![Resolve::KeepBoth; conflicts.len()])));
+    t.ask = Some(Box::new(|conflicts| {
+        Some(vec![Resolve::KeepBoth; conflicts.len()])
+    }));
     if main.in_use.is_some() {
         let to_in_use = main.clone();
         t.in_use = Some(Box::new(move |items, held| {
@@ -5348,7 +5885,10 @@ pub fn non_clobbering_tracker(main: &Arc<Tracker>) -> Arc<Tracker> {
     if main.no_room.is_some() {
         let to_room = main.clone();
         t.no_room = Some(Box::new(move |dir, need, free| {
-            to_room.no_room.as_ref().map_or(NoRoom::Cancel, |f| f(dir, need, free))
+            to_room
+                .no_room
+                .as_ref()
+                .map_or(NoRoom::Cancel, |f| f(dir, need, free))
         }));
     }
     Arc::new(t)
@@ -5356,9 +5896,16 @@ pub fn non_clobbering_tracker(main: &Arc<Tracker>) -> Arc<Tracker> {
 
 /// The answer of a leftover hand-over to the shell's engine, with "no shell is running" turned into a count of items left (`false`: not
 /// everything is done) and every other error passed on as it was.
-fn absorb_no_shell(r: anyhow::Result<bool>, items: usize, left: &mut usize) -> anyhow::Result<bool> {
+fn absorb_no_shell(
+    r: anyhow::Result<bool>,
+    items: usize,
+    left: &mut usize,
+) -> anyhow::Result<bool> {
     match r {
-        Err(e) if e.downcast_ref::<crate::engine_guard::NoShellEngine>().is_some() => {
+        Err(e)
+            if e.downcast_ref::<crate::engine_guard::NoShellEngine>()
+                .is_some() =>
+        {
             *left += items;
             Ok(false)
         }
@@ -5414,18 +5961,28 @@ pub fn unresolved_recovery_count_strict(dir: &Path) -> Result<usize, String> {
         Err(e) => return Err(format!("cannot stat recovery dir '{}': {e}", dir.display())),
     };
     if is_reparse(&meta) {
-        return Err(format!("recovery dir '{}' is a reparse point / symlink", dir.display()));
+        return Err(format!(
+            "recovery dir '{}' is a reparse point / symlink",
+            dir.display()
+        ));
     }
     if !meta.is_dir() {
-        return Err(format!("recovery path '{}' is not a directory", dir.display()));
+        return Err(format!(
+            "recovery path '{}' is not a directory",
+            dir.display()
+        ));
     }
     let rd = std::fs::read_dir(dir)
         .map_err(|e| format!("cannot read recovery dir '{}': {e}", dir.display()))?;
     let mut count = 0usize;
     for entry in rd {
-        let e = entry.map_err(|e| format!("failed enumerating recovery dir '{}': {e}", dir.display()))?;
+        let e = entry
+            .map_err(|e| format!("failed enumerating recovery dir '{}': {e}", dir.display()))?;
         let p = e.path();
-        if matches!(p.extension().and_then(|x| x.to_str()), Some("jrn") | Some("rnj")) {
+        if matches!(
+            p.extension().and_then(|x| x.to_str()),
+            Some("jrn") | Some("rnj")
+        ) {
             count += 1;
         }
     }
@@ -5450,17 +6007,27 @@ pub fn total_unresolved_recovery_count_strict() -> Result<usize, String> {
             Err(e) => return Err(format!("cannot stat recovery dir '{}': {e}", dir.display())),
         };
         if is_reparse(&meta) {
-            return Err(format!("recovery dir '{}' is a reparse point / symlink", dir.display()));
+            return Err(format!(
+                "recovery dir '{}' is a reparse point / symlink",
+                dir.display()
+            ));
         }
         if !meta.is_dir() {
-            return Err(format!("recovery path '{}' is not a directory", dir.display()));
+            return Err(format!(
+                "recovery path '{}' is not a directory",
+                dir.display()
+            ));
         }
         let rd = std::fs::read_dir(dir)
             .map_err(|e| format!("cannot read recovery dir '{}': {e}", dir.display()))?;
         for entry in rd {
-            let e = entry.map_err(|e| format!("failed enumerating recovery dir '{}': {e}", dir.display()))?;
+            let e = entry
+                .map_err(|e| format!("failed enumerating recovery dir '{}': {e}", dir.display()))?;
             let p = e.path();
-            if matches!(p.extension().and_then(|x| x.to_str()), Some("jrn") | Some("rnj")) {
+            if matches!(
+                p.extension().and_then(|x| x.to_str()),
+                Some("jrn") | Some("rnj")
+            ) {
                 let key = p.canonicalize().unwrap_or(p);
                 if seen.insert(key) {
                     count += 1;
@@ -5518,16 +6085,23 @@ fn capture_node_identity(p: &Path) -> Option<NodeIdentity> {
         return None;
     }
     if m.is_dir() {
-        crate::fastdelete::dir_identity(p).ok().map(NodeIdentity::Dir)
+        crate::fastdelete::dir_identity(p)
+            .ok()
+            .map(NodeIdentity::Dir)
     } else {
-        crate::fastdelete::file_identity(p).ok().map(NodeIdentity::File)
+        crate::fastdelete::file_identity(p)
+            .ok()
+            .map(NodeIdentity::File)
     }
 }
 
 fn encode_opt_node_id(id: Option<NodeIdentity>) -> String {
     match id {
         Some(NodeIdentity::File(x)) => {
-            format!("{}:{}:{}:{}:{}", x.volume_serial, x.file_index_high, x.file_index_low, x.size, x.write_time)
+            format!(
+                "{}:{}:{}:{}:{}",
+                x.volume_serial, x.file_index_high, x.file_index_low, x.size, x.write_time
+            )
         }
         Some(NodeIdentity::Dir((vol, hi, lo))) => format!("d:{vol}:{hi}:{lo}"),
         None => "-".to_string(),
@@ -5551,7 +6125,10 @@ fn decode_opt_node_id(s: &str) -> Option<NodeIdentity> {
 
 fn encode_opt_id(id: Option<crate::fastdelete::FileIdentity>) -> String {
     match id {
-        Some(x) => format!("{}:{}:{}:{}:{}", x.volume_serial, x.file_index_high, x.file_index_low, x.size, x.write_time),
+        Some(x) => format!(
+            "{}:{}:{}:{}:{}",
+            x.volume_serial, x.file_index_high, x.file_index_low, x.size, x.write_time
+        ),
         None => "-".to_string(),
     }
 }
@@ -5572,14 +6149,37 @@ fn decode_opt_id(s: &str) -> Option<crate::fastdelete::FileIdentity> {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ResumeIssue {
-    SourceAccessError { path: PathBuf, error: String },
-    DestinationAccessError { path: PathBuf, error: String },
-    SourceMissing { path: PathBuf },
-    SourceChanged { path: PathBuf },
-    DestinationConflict { src: PathBuf, dst: PathBuf },
-    ApprovedTargetChanged { src: PathBuf, dst: PathBuf },
-    FinishedDestinationModified { src: PathBuf, dst: PathBuf },
-    MissingVerificationIdentity { src: PathBuf, dst: PathBuf, reason: String },
+    SourceAccessError {
+        path: PathBuf,
+        error: String,
+    },
+    DestinationAccessError {
+        path: PathBuf,
+        error: String,
+    },
+    SourceMissing {
+        path: PathBuf,
+    },
+    SourceChanged {
+        path: PathBuf,
+    },
+    DestinationConflict {
+        src: PathBuf,
+        dst: PathBuf,
+    },
+    ApprovedTargetChanged {
+        src: PathBuf,
+        dst: PathBuf,
+    },
+    FinishedDestinationModified {
+        src: PathBuf,
+        dst: PathBuf,
+    },
+    MissingVerificationIdentity {
+        src: PathBuf,
+        dst: PathBuf,
+        reason: String,
+    },
     StrandedReplacementTarget {
         src: PathBuf,
         dst: PathBuf,
@@ -5788,7 +6388,11 @@ impl Jr {
 
     /// The job ended cleanly: nothing left to resume.
     fn close(self) {
-        let Jr { w, path, _sync_guard } = self;
+        let Jr {
+            w,
+            path,
+            _sync_guard,
+        } = self;
         drop(_sync_guard);
         drop(w);
         let _ = std::fs::remove_file(&path);
@@ -5822,12 +6426,24 @@ fn journal_start_checked(
     };
     std::fs::create_dir_all(dir)?;
     static N: AtomicUsize = AtomicUsize::new(0);
-    let stamp = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map_or(0, |d| d.as_millis());
-    let path = dir.join(format!("{}-{stamp}-{}.jrn", std::process::id(), N.fetch_add(1, Ordering::Relaxed)));
+    let stamp = SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis());
+    let path = dir.join(format!(
+        "{}-{stamp}-{}.jrn",
+        std::process::id(),
+        N.fetch_add(1, Ordering::Relaxed)
+    ));
     let mut w = crate::journal::Writer::create(&path)?;
     let b = |x: bool| if x { "1" } else { "0" };
     let written = (|| -> std::io::Result<()> {
-        let mut head = vec!["B".to_string(), (if kind == Transfer::Move { "m" } else { "c" }).into(), b(rename).into(), (verify as u8).to_string(), ps(dest)];
+        let mut head = vec![
+            "B".to_string(),
+            (if kind == Transfer::Move { "m" } else { "c" }).into(),
+            b(rename).into(),
+            (verify as u8).to_string(),
+            ps(dest),
+        ];
         head.extend(sources.iter().map(|x| ps(x)));
         w.record(&head.iter().map(String::as_str).collect::<Vec<_>>())?;
         for d in &p.dirs {
@@ -5838,7 +6454,9 @@ fn journal_start_checked(
         }
         for d in &p.src_dirs {
             w.record(&["S", &ps(d)])?;
-            if let (Some(dst_d), Some(&(vol, hi, lo))) = (p.src_to_dst_dirs.get(d), p.src_dir_ids.get(d)) {
+            if let (Some(dst_d), Some(&(vol, hi, lo))) =
+                (p.src_to_dst_dirs.get(d), p.src_dir_ids.get(d))
+            {
                 w.record(&["SI", &ps(d), &ps(dst_d), &format!("{vol}:{hi}:{lo}")])?;
             }
         }
@@ -5854,7 +6472,8 @@ fn journal_start_checked(
         for j in &p.jobs {
             let src_id = j.expected_src_id.or_else(|| capture_node_identity(&j.src));
             let target_id = if j.replace {
-                j.approved_target_id.or_else(|| capture_node_identity(&j.dst))
+                j.approved_target_id
+                    .or_else(|| capture_node_identity(&j.dst))
             } else {
                 None
             };
@@ -5887,7 +6506,11 @@ fn journal_start_checked(
             let _ = g.0.sync();
         }
     });
-    Ok(Some(Jr { w: shared_w, path, _sync_guard }))
+    Ok(Some(Jr {
+        w: shared_w,
+        path,
+        _sync_guard,
+    }))
 }
 
 #[cfg(test)]
@@ -5934,14 +6557,23 @@ fn load_checked(path: &Path) -> Result<Loaded, String> {
         .filter(|r| r.len() >= 5 && r[0] == "B")
         .ok_or_else(|| format!("journal '{}' missing valid header record", path.display()))?;
     let has_plan = records.iter().any(|r| r[0] == "P");
-    let kind = if head[1] == "m" { Transfer::Move } else { Transfer::Copy };
+    let kind = if head[1] == "m" {
+        Transfer::Move
+    } else {
+        Transfer::Copy
+    };
     let verify = match head[3].as_str() {
         "1" => Verify::Quick,
         "2" => Verify::Full,
         _ => Verify::Off,
     };
     let files = records.iter().filter(|r| r[0] == "J").count();
-    let done = records.iter().filter(|r| r[0] == "F").filter_map(|r| r.get(1)?.parse::<usize>().ok()).collect::<HashSet<_>>().len();
+    let done = records
+        .iter()
+        .filter(|r| r[0] == "F")
+        .filter_map(|r| r.get(1)?.parse::<usize>().ok())
+        .collect::<HashSet<_>>()
+        .len();
     Ok(Loaded {
         rename: head[2] == "1",
         info: Interrupted {
@@ -5970,10 +6602,14 @@ pub fn interrupted_in(dirs: &[PathBuf]) -> Vec<Interrupted> {
     let mut seen = HashSet::new();
     let mut out = Vec::new();
     for dir in dirs {
-        let Ok(rd) = std::fs::read_dir(dir) else { continue };
+        let Ok(rd) = std::fs::read_dir(dir) else {
+            continue;
+        };
         for e in rd.flatten() {
             let path = e.path();
-            if path.extension().and_then(|x| x.to_str()) != Some("jrn") || crate::journal::in_use(&path) {
+            if path.extension().and_then(|x| x.to_str()) != Some("jrn")
+                || crate::journal::in_use(&path)
+            {
                 continue;
             }
             let key = path.canonicalize().unwrap_or_else(|_| path.clone());
@@ -6043,7 +6679,10 @@ pub struct DiscardOutcome {
 
 fn free_sibling_recovery_path(dst: &Path) -> PathBuf {
     let parent = dst.parent().unwrap_or_else(|| Path::new("."));
-    let stem = dst.file_stem().and_then(|s| s.to_str()).unwrap_or("recovered");
+    let stem = dst
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("recovered");
     let ext = dst.extension().and_then(|e| e.to_str());
     for n in 1..10_000u32 {
         let name = match ext {
@@ -6069,7 +6708,10 @@ fn is_rfstage_dir(p: &Path) -> bool {
 /// `DELETE | FILE_READ_ATTRIBUTES | FILE_WRITE_ATTRIBUTES` + `FILE_FLAG_OPEN_REPARSE_POINT`,
 /// verifies `NodeIdentity` and non-reparse status on THAT handle, and marks delete via
 /// `SetFileInformationByHandle` on THAT same handle.
-fn cleanup_partial_single_handle(cand: &Path, expected_inode: (u32, u32, u32)) -> Result<bool, String> {
+fn cleanup_partial_single_handle(
+    cand: &Path,
+    expected_inode: (u32, u32, u32),
+) -> Result<bool, String> {
     use std::os::windows::fs::OpenOptionsExt;
     use std::os::windows::io::AsRawHandle;
     use windows::Win32::Foundation::HANDLE;
@@ -6084,7 +6726,10 @@ fn cleanup_partial_single_handle(cand: &Path, expected_inode: (u32, u32, u32)) -
     const FILE_FLAG_OPEN_REPARSE_POINT_RAW: u32 = 0x0020_0000;
 
     let Some(parent) = cand.parent() else {
-        return Err(format!("rfpart '{}' has no parent directory", cand.display()));
+        return Err(format!(
+            "rfpart '{}' has no parent directory",
+            cand.display()
+        ));
     };
     let parent_handle = match std::fs::OpenOptions::new()
         .access_mode(FILE_READ_ATTRIBUTES_RAW)
@@ -6103,8 +6748,13 @@ fn cleanup_partial_single_handle(cand: &Path, expected_inode: (u32, u32, u32)) -
         }
     };
     let mut pinfo = BY_HANDLE_FILE_INFORMATION::default();
-    if let Err(e) = unsafe { GetFileInformationByHandle(HANDLE(parent_handle.as_raw_handle()), &mut pinfo) } {
-        return Err(format!("cannot verify parent dir '{}': {e}", parent.display()));
+    if let Err(e) =
+        unsafe { GetFileInformationByHandle(HANDLE(parent_handle.as_raw_handle()), &mut pinfo) }
+    {
+        return Err(format!(
+            "cannot verify parent dir '{}': {e}",
+            parent.display()
+        ));
     }
     if (pinfo.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY.0) == 0
         || (pinfo.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT.0) != 0
@@ -6137,13 +6787,18 @@ fn cleanup_partial_single_handle(cand: &Path, expected_inode: (u32, u32, u32)) -
             cand.display()
         ));
     }
-    if (info.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY.0 | FILE_ATTRIBUTE_REPARSE_POINT.0)) != 0 {
+    if (info.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY.0 | FILE_ATTRIBUTE_REPARSE_POINT.0)) != 0
+    {
         return Err(format!(
             "rfpart '{}' is unexpectedly a directory or reparse point; preserved",
             cand.display()
         ));
     }
-    let actual = (info.dwVolumeSerialNumber, info.nFileIndexHigh, info.nFileIndexLow);
+    let actual = (
+        info.dwVolumeSerialNumber,
+        info.nFileIndexHigh,
+        info.nFileIndexLow,
+    );
     if actual != expected_inode {
         return Err(format!(
             "rfpart '{}' inode mismatch (expected {:?}, found {:?}); substituted file preserved",
@@ -6186,14 +6841,18 @@ pub fn discard_safely(journal: &Path) -> DiscardOutcome {
         if e.kind() == std::io::ErrorKind::NotFound {
             out.already_gone = true;
         } else {
-            out.errors.push(format!("cannot stat journal '{}': {e}", journal.display()));
+            out.errors
+                .push(format!("cannot stat journal '{}': {e}", journal.display()));
         }
         return out;
     }
     let report = match crate::journal::read_checked(journal) {
         Ok(r) => r,
         Err(e) => {
-            out.errors.push(format!("failed reading journal '{}': {e}", journal.display()));
+            out.errors.push(format!(
+                "failed reading journal '{}': {e}",
+                journal.display()
+            ));
             return out;
         }
     };
@@ -6220,7 +6879,10 @@ pub fn discard_safely(journal: &Path) -> DiscardOutcome {
                     }
                     pending_ra.insert(ix, (dst, aside_path, approved_target_id, orig_attrs));
                 } else {
-                    out.errors.push(format!("malformed RA record in journal '{}'", journal.display()));
+                    out.errors.push(format!(
+                        "malformed RA record in journal '{}'",
+                        journal.display()
+                    ));
                 }
             }
             (Some("RC"), 2) => {
@@ -6229,15 +6891,20 @@ pub fn discard_safely(journal: &Path) -> DiscardOutcome {
                         out.committed_via_rc += 1;
                     }
                 } else {
-                    out.errors.push(format!("malformed RC record in journal '{}'", journal.display()));
+                    out.errors.push(format!(
+                        "malformed RC record in journal '{}'",
+                        journal.display()
+                    ));
                 }
             }
             (Some("T"), 4) => {
                 if let Ok(ix) = r[1].parse::<usize>() {
                     let mut it = r[3].split(':');
-                    if let (Some(Ok(vol)), Some(Ok(hi)), Some(Ok(lo))) =
-                        (it.next().map(str::parse), it.next().map(str::parse), it.next().map(str::parse))
-                    {
+                    if let (Some(Ok(vol)), Some(Ok(hi)), Some(Ok(lo))) = (
+                        it.next().map(str::parse),
+                        it.next().map(str::parse),
+                        it.next().map(str::parse),
+                    ) {
                         let p = PathBuf::from(&r[2]);
                         if let Some(parent) = p.parent().filter(|d| is_rfstage_dir(d)) {
                             stage_dirs.insert(parent.to_path_buf());
@@ -6249,9 +6916,11 @@ pub fn discard_safely(journal: &Path) -> DiscardOutcome {
             (Some("TR"), 5) => {
                 if let Ok(ix) = r[1].parse::<usize>() {
                     let mut it = r[4].split(':');
-                    if let (Some(Ok(vol)), Some(Ok(hi)), Some(Ok(lo))) =
-                        (it.next().map(str::parse), it.next().map(str::parse), it.next().map(str::parse))
-                    {
+                    if let (Some(Ok(vol)), Some(Ok(hi)), Some(Ok(lo))) = (
+                        it.next().map(str::parse),
+                        it.next().map(str::parse),
+                        it.next().map(str::parse),
+                    ) {
                         let new_p = PathBuf::from(&r[3]);
                         let old_p = PathBuf::from(&r[2]);
                         for cand in [&new_p, &old_p] {
@@ -6273,7 +6942,10 @@ pub fn discard_safely(journal: &Path) -> DiscardOutcome {
     for (_ix, (dst, aside_path, approved_target_id, orig_attrs)) in ra_entries {
         let aside_open = std::fs::OpenOptions::new()
             .access_mode(
-                FILE_READ_DATA_RAW | DELETE_RAW | FILE_READ_ATTRIBUTES_RAW | FILE_WRITE_ATTRIBUTES_RAW,
+                FILE_READ_DATA_RAW
+                    | DELETE_RAW
+                    | FILE_READ_ATTRIBUTES_RAW
+                    | FILE_WRITE_ATTRIBUTES_RAW,
             )
             .share_mode(1)
             .custom_flags(FILE_FLAG_BACKUP_SEMANTICS_RAW | FILE_FLAG_OPEN_REPARSE_POINT_RAW)
@@ -6328,7 +7000,10 @@ pub fn discard_safely(journal: &Path) -> DiscardOutcome {
         match probe_path(&dst, false) {
             ProbeState::NotFound => {
                 if let Err(ce) = clear_readonly_on_handle_checked(&aside_handle, cur_attrs) {
-                    out.errors.push(format!("failed clearing readonly on '{}': {ce}", aside_path.display()));
+                    out.errors.push(format!(
+                        "failed clearing readonly on '{}': {ce}",
+                        aside_path.display()
+                    ));
                     continue;
                 }
                 match rename_handle_no_replace(&aside_handle, &dst) {
@@ -6388,7 +7063,10 @@ pub fn discard_safely(journal: &Path) -> DiscardOutcome {
                 out.journal_removed = true;
             }
             Err(e) => {
-                out.errors.push(format!("failed removing journal '{}': {e}", journal.display()));
+                out.errors.push(format!(
+                    "failed removing journal '{}': {e}",
+                    journal.display()
+                ));
             }
         }
     }
@@ -6434,7 +7112,11 @@ fn set_file_attributes_on_handle_checked(file: &std::fs::File, attrs: u32) -> Re
     use windows::Win32::Storage::FileSystem::{
         FILE_ATTRIBUTE_NORMAL, FILE_BASIC_INFO, FileBasicInfo, SetFileInformationByHandle,
     };
-    let effective = if attrs == 0 { FILE_ATTRIBUTE_NORMAL.0 } else { attrs };
+    let effective = if attrs == 0 {
+        FILE_ATTRIBUTE_NORMAL.0
+    } else {
+        attrs
+    };
     let basic = FILE_BASIC_INFO {
         CreationTime: 0,
         LastAccessTime: 0,
@@ -6529,8 +7211,12 @@ fn reconcile_pending_replace_aside_on_resume(
                             )
                             .open(&j.dst)
                         {
-                            Ok(h) if node_identity_of_handle(&h).ok() == Some(ra.approved_target_id) => {
-                                if let Err(ae) = set_file_attributes_on_handle_checked(&h, ra.orig_attrs)
+                            Ok(h)
+                                if node_identity_of_handle(&h).ok()
+                                    == Some(ra.approved_target_id) =>
+                            {
+                                if let Err(ae) =
+                                    set_file_attributes_on_handle_checked(&h, ra.orig_attrs)
                                 {
                                     return ReplaceAsideReconcile::Blocked(
                                         ResumeIssue::DestinationAccessError {
@@ -6674,7 +7360,10 @@ fn reconcile_pending_replace_aside_on_resume(
                 src: j.src.clone(),
                 dst: j.dst.clone(),
                 retained_aside_path: ra.aside_path.clone(),
-                reason: format!("rollback rename to '{}' blocked ({re}){attr_note}", j.dst.display()),
+                reason: format!(
+                    "rollback rename to '{}' blocked ({re}){attr_note}",
+                    j.dst.display()
+                ),
             });
         }
         if let Err(ae) = set_file_attributes_on_handle_checked(&aside_h, ra.orig_attrs) {
@@ -6695,15 +7384,18 @@ fn reconcile_pending_replace_aside_on_resume(
         ProbeState::Present(_, Some(cur_dst_id)) if cur_dst_id.same_inode(ra.commit_id) => {
             if j.op == Op::Rename {
                 if matches!(probe_path(&j.src, false), ProbeState::NotFound)
-                    && jj.expected_src_id.is_some_and(|exp| exp.same_inode(cur_dst_id))
+                    && jj
+                        .expected_src_id
+                        .is_some_and(|exp| exp.same_inode(cur_dst_id))
                 {
                     if let Err(de) = dispose_handle_checked(&aside_handle, cur_aside_attrs) {
-                        let attr_note =
-                            match set_file_attributes_on_handle_checked(&aside_handle, ra.orig_attrs)
-                            {
-                                Ok(()) => String::new(),
-                                Err(ae) => format!("; restoring attributes also failed: {ae}"),
-                            };
+                        let attr_note = match set_file_attributes_on_handle_checked(
+                            &aside_handle,
+                            ra.orig_attrs,
+                        ) {
+                            Ok(()) => String::new(),
+                            Err(ae) => format!("; restoring attributes also failed: {ae}"),
+                        };
                         return ReplaceAsideReconcile::Blocked(
                             ResumeIssue::StrandedReplacementTarget {
                                 src: j.src.clone(),
@@ -6809,11 +7501,13 @@ fn reconcile_pending_replace_aside_on_resume(
                     }
                 }
             }
-            let attr_note = match set_file_attributes_on_handle_checked(&aside_handle, ra.orig_attrs)
-            {
-                Ok(()) => String::new(),
-                Err(ae) => format!(" (restoring attributes on retained target also failed: {ae})"),
-            };
+            let attr_note =
+                match set_file_attributes_on_handle_checked(&aside_handle, ra.orig_attrs) {
+                    Ok(()) => String::new(),
+                    Err(ae) => {
+                        format!(" (restoring attributes on retained target also failed: {ae})")
+                    }
+                };
             ReplaceAsideReconcile::Blocked(ResumeIssue::StrandedReplacementTarget {
                 src: j.src.clone(),
                 dst: j.dst.clone(),
@@ -6829,11 +7523,13 @@ fn reconcile_pending_replace_aside_on_resume(
         _ => {
             // Unrelated occupant or access error at `j.dst`: keep `j.dst` 100% untouched, restore
             // original attributes on `aside_handle` at `ra.aside_path`, and report explicitly!
-            let attr_note = match set_file_attributes_on_handle_checked(&aside_handle, ra.orig_attrs)
-            {
-                Ok(()) => String::new(),
-                Err(ae) => format!(" (restoring original attributes on retained target also failed: {ae})"),
-            };
+            let attr_note =
+                match set_file_attributes_on_handle_checked(&aside_handle, ra.orig_attrs) {
+                    Ok(()) => String::new(),
+                    Err(ae) => format!(
+                        " (restoring original attributes on retained target also failed: {ae})"
+                    ),
+                };
             drop(aside_handle);
             ReplaceAsideReconcile::Blocked(ResumeIssue::StrandedReplacementTarget {
                 src: j.src.clone(),
@@ -6893,7 +7589,9 @@ fn open_verified_owned_partial_locked(
 
     let mut restore_readonly_attrs: Option<u32> = None;
     let hold = match std::fs::OpenOptions::new()
-        .access_mode(FILE_READ_DATA_RAW | DELETE_RAW | FILE_READ_ATTRIBUTES_RAW | FILE_WRITE_ATTRIBUTES_RAW)
+        .access_mode(
+            FILE_READ_DATA_RAW | DELETE_RAW | FILE_READ_ATTRIBUTES_RAW | FILE_WRITE_ATTRIBUTES_RAW,
+        )
         .share_mode(1) // FILE_SHARE_READ ONLY — blocks concurrent write, delete, and rename!
         .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT_RAW)
         .open(part_path)
@@ -6907,7 +7605,9 @@ fn open_verified_owned_partial_locked(
             // set, temporarily clear `READONLY` to acquire the `DELETE` relocation handle and record
             // `orig_attrs` so `READONLY` is restored right after handle-based relocation (`B03-02`).
             let attr_h = match std::fs::OpenOptions::new()
-                .access_mode(FILE_READ_DATA_RAW | FILE_READ_ATTRIBUTES_RAW | FILE_WRITE_ATTRIBUTES_RAW)
+                .access_mode(
+                    FILE_READ_DATA_RAW | FILE_READ_ATTRIBUTES_RAW | FILE_WRITE_ATTRIBUTES_RAW,
+                )
                 .share_mode(1 | 4)
                 .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT_RAW)
                 .open(part_path)
@@ -6924,7 +7624,8 @@ fn open_verified_owned_partial_locked(
                 return Ok(None);
             }
             let mut info = BY_HANDLE_FILE_INFORMATION::default();
-            if unsafe { GetFileInformationByHandle(HANDLE(attr_h.as_raw_handle()), &mut info) }.is_err()
+            if unsafe { GetFileInformationByHandle(HANDLE(attr_h.as_raw_handle()), &mut info) }
+                .is_err()
                 || (info.dwFileAttributes & FILE_ATTRIBUTE_READONLY.0) == 0
             {
                 return Err(e);
@@ -7012,8 +7713,12 @@ fn resume_inner(
         discard(journal);
         return Ok(true);
     };
-    let mut p = Plan { is_resumed: true, ..Default::default() };
-    let mut finished: std::collections::HashMap<usize, Option<crate::fastdelete::FileIdentity>> = std::collections::HashMap::new();
+    let mut p = Plan {
+        is_resumed: true,
+        ..Default::default()
+    };
+    let mut finished: std::collections::HashMap<usize, Option<crate::fastdelete::FileIdentity>> =
+        std::collections::HashMap::new();
     let mut recorded_partials: std::collections::HashMap<usize, (Vec<PathBuf>, (u32, u32, u32))> =
         std::collections::HashMap::new();
     let mut pending_replace_asides: std::collections::HashMap<usize, PendingReplaceAside> =
@@ -7025,20 +7730,26 @@ fn resume_inner(
     for r in &l.records {
         match (r[0].as_str(), r.len()) {
             ("D", 2) => p.dirs.push(PathBuf::from(&r[1])),
-            ("N", 3) => p.new_dirs.push((PathBuf::from(&r[1]), PathBuf::from(&r[2]))),
+            ("N", 3) => p
+                .new_dirs
+                .push((PathBuf::from(&r[1]), PathBuf::from(&r[2]))),
             ("S", 2) => p.src_dirs.push(PathBuf::from(&r[1])),
             ("SI", 4) => {
                 let s_dir = PathBuf::from(&r[1]);
                 let d_dir = PathBuf::from(&r[2]);
                 p.src_to_dst_dirs.insert(s_dir.clone(), d_dir);
                 let mut it = r[3].split(':');
-                if let (Some(Ok(vol)), Some(Ok(hi)), Some(Ok(lo))) =
-                    (it.next().map(str::parse), it.next().map(str::parse), it.next().map(str::parse))
-                {
+                if let (Some(Ok(vol)), Some(Ok(hi)), Some(Ok(lo))) = (
+                    it.next().map(str::parse),
+                    it.next().map(str::parse),
+                    it.next().map(str::parse),
+                ) {
                     p.src_dir_ids.insert(s_dir, (vol, hi, lo));
                 }
             }
-            ("M", 3) => p.merged_dirs.push((PathBuf::from(&r[1]), PathBuf::from(&r[2]))),
+            ("M", 3) => p
+                .merged_dirs
+                .push((PathBuf::from(&r[1]), PathBuf::from(&r[2]))),
             ("W", 2) => p.whole.push(PathBuf::from(&r[1])),
             ("E", 3) => p.plan_errors.push((PathBuf::from(&r[1]), r[2].clone())),
             ("J", 6) => jjobs.push(JournaledJob {
@@ -7078,9 +7789,11 @@ fn resume_inner(
             ("T", 4) => {
                 if let Ok(i) = r[1].parse::<usize>() {
                     let mut it = r[3].split(':');
-                    if let (Some(Ok(vol)), Some(Ok(hi)), Some(Ok(lo))) =
-                        (it.next().map(str::parse), it.next().map(str::parse), it.next().map(str::parse))
-                    {
+                    if let (Some(Ok(vol)), Some(Ok(hi)), Some(Ok(lo))) = (
+                        it.next().map(str::parse),
+                        it.next().map(str::parse),
+                        it.next().map(str::parse),
+                    ) {
                         recorded_partials.insert(i, (vec![PathBuf::from(&r[2])], (vol, hi, lo)));
                     }
                 }
@@ -7088,9 +7801,11 @@ fn resume_inner(
             ("TR", 5) => {
                 if let Ok(i) = r[1].parse::<usize>() {
                     let mut it = r[4].split(':');
-                    if let (Some(Ok(vol)), Some(Ok(hi)), Some(Ok(lo))) =
-                        (it.next().map(str::parse), it.next().map(str::parse), it.next().map(str::parse))
-                    {
+                    if let (Some(Ok(vol)), Some(Ok(hi)), Some(Ok(lo))) = (
+                        it.next().map(str::parse),
+                        it.next().map(str::parse),
+                        it.next().map(str::parse),
+                    ) {
                         recorded_partials.insert(
                             i,
                             (
@@ -7194,12 +7909,18 @@ fn resume_inner(
         match j.op {
             Op::Rename => match src_state {
                 ProbeState::AccessOrIoError(e) => {
-                    issues.push(ResumeIssue::SourceAccessError { path: j.src, error: e.to_string() });
+                    issues.push(ResumeIssue::SourceAccessError {
+                        path: j.src,
+                        error: e.to_string(),
+                    });
                     continue;
                 }
                 ProbeState::NotFound => match dst_state {
                     ProbeState::AccessOrIoError(e) => {
-                        issues.push(ResumeIssue::DestinationAccessError { path: j.dst, error: e.to_string() });
+                        issues.push(ResumeIssue::DestinationAccessError {
+                            path: j.dst,
+                            error: e.to_string(),
+                        });
                         continue;
                     }
                     ProbeState::Present(_, cur_dst_id) => {
@@ -7245,13 +7966,19 @@ fn resume_inner(
                             issues.push(ResumeIssue::MissingVerificationIdentity {
                                 src: j.src,
                                 dst: j.dst,
-                                reason: format!("rename record ({:?}) lacks recorded source identity", jj.record_kind),
+                                reason: format!(
+                                    "rename record ({:?}) lacks recorded source identity",
+                                    jj.record_kind
+                                ),
                             });
                             continue;
                         }
                     }
                     if let ProbeState::AccessOrIoError(e) = dst_state {
-                        issues.push(ResumeIssue::DestinationAccessError { path: j.dst, error: e.to_string() });
+                        issues.push(ResumeIssue::DestinationAccessError {
+                            path: j.dst,
+                            error: e.to_string(),
+                        });
                         continue;
                     }
                     if let ProbeState::Present(dst_meta, cur_dst_id) = dst_state {
@@ -7268,7 +7995,11 @@ fn resume_inner(
                                     src_dir: src_meta.is_dir(),
                                     dst_dir: dst_meta.is_dir(),
                                     src_size: if src_meta.is_dir() { 0 } else { src_meta.len() },
-                                    dst_size: if dst_meta.is_dir() { 0 } else { dst_meta.file_size() },
+                                    dst_size: if dst_meta.is_dir() {
+                                        0
+                                    } else {
+                                        dst_meta.file_size()
+                                    },
                                     src_time: src_meta.modified().ok(),
                                     dst_time: dst_meta.modified().ok(),
                                 };
@@ -7289,9 +8020,15 @@ fn resume_inner(
                                     reason: "replace rename lacks recorded target identity".into(),
                                 });
                             } else if j.replace {
-                                issues.push(ResumeIssue::ApprovedTargetChanged { src: j.src, dst: j.dst });
+                                issues.push(ResumeIssue::ApprovedTargetChanged {
+                                    src: j.src,
+                                    dst: j.dst,
+                                });
                             } else {
-                                issues.push(ResumeIssue::DestinationConflict { src: j.src, dst: j.dst });
+                                issues.push(ResumeIssue::DestinationConflict {
+                                    src: j.src,
+                                    dst: j.dst,
+                                });
                             }
                             continue;
                         }
@@ -7308,21 +8045,25 @@ fn resume_inner(
                 let verified_owned_part = resolve_verified_owned_partial(&recorded_partials, i);
                 let cur_src = match src_state {
                     ProbeState::AccessOrIoError(e) => {
-                        issues.push(ResumeIssue::SourceAccessError { path: j.src, error: e.to_string() });
+                        issues.push(ResumeIssue::SourceAccessError {
+                            path: j.src,
+                            error: e.to_string(),
+                        });
                         continue;
                     }
                     ProbeState::NotFound => {
                         // A move that already verified and deleted `j.src` before crashing MUST prove
                         // BOTH that `expected_src_id` was recorded AND that `"F"` recorded a concrete
                         // `dst_id` matching the surviving destination file!
-                        if l.info.kind == Transfer::Move && jj.expected_src_id.is_some() && finished.contains_key(&i) {
+                        if l.info.kind == Transfer::Move
+                            && jj.expected_src_id.is_some()
+                            && finished.contains_key(&i)
+                        {
                             match dst_state {
                                 ProbeState::Present(_, cur_dst_id)
-                                    if finished
-                                        .get(&i)
-                                        .copied()
-                                        .flatten()
-                                        .is_some_and(|exp| Some(NodeIdentity::File(exp)) == cur_dst_id) =>
+                                    if finished.get(&i).copied().flatten().is_some_and(|exp| {
+                                        Some(NodeIdentity::File(exp)) == cur_dst_id
+                                    }) =>
                                 {
                                     if let Some((part_path, part_inode)) = verified_owned_part {
                                         remove_verified_part_by_inode(&part_path, part_inode);
@@ -7330,7 +8071,10 @@ fn resume_inner(
                                     continue;
                                 }
                                 ProbeState::AccessOrIoError(e) => {
-                                    issues.push(ResumeIssue::DestinationAccessError { path: j.dst, error: e.to_string() });
+                                    issues.push(ResumeIssue::DestinationAccessError {
+                                        path: j.dst,
+                                        error: e.to_string(),
+                                    });
                                     continue;
                                 }
                                 _ => {}
@@ -7361,7 +8105,9 @@ fn resume_inner(
                                 continue;
                             }
                             None => {
-                                if l.info.kind == Transfer::Move || (j.replace && tracker.ask.is_none()) {
+                                if l.info.kind == Transfer::Move
+                                    || (j.replace && tracker.ask.is_none())
+                                {
                                     issues.push(ResumeIssue::MissingVerificationIdentity {
                                         src: j.src,
                                         dst: j.dst,
@@ -7379,7 +8125,10 @@ fn resume_inner(
                 }
 
                 if let ProbeState::AccessOrIoError(e) = dst_state {
-                    issues.push(ResumeIssue::DestinationAccessError { path: j.dst, error: e.to_string() });
+                    issues.push(ResumeIssue::DestinationAccessError {
+                        path: j.dst,
+                        error: e.to_string(),
+                    });
                     continue;
                 }
 
@@ -7391,19 +8140,32 @@ fn resume_inner(
                             && match recorded_dst_id {
                                 Some(exp) => cur_dst_id == Some(exp),
                                 // Allow 2-field `"F"` ONLY on non-destructive `Transfer::Copy` when `!j.replace` and full bytes match
-                                None => l.info.kind == Transfer::Copy && !j.replace && cur_dst_id.is_some(),
+                                None => {
+                                    l.info.kind == Transfer::Copy
+                                        && !j.replace
+                                        && cur_dst_id.is_some()
+                                }
                             };
                         let candidate = CopiedFile {
                             src: j.src.clone(),
                             dst: j.dst.clone(),
                             src_id: cur_src.1,
-                            src_parent_id: j.src.parent().and_then(|pr| crate::fastdelete::dir_identity(pr).ok()),
+                            src_parent_id: j
+                                .src
+                                .parent()
+                                .and_then(|pr| crate::fastdelete::dir_identity(pr).ok()),
                             dst_id: cur_dst_id,
-                            dst_parent_id: j.dst.parent().and_then(|pr| crate::fastdelete::dir_identity(pr).ok()),
-                            omit_wsl_zone_identifier: DROP_WSL_ZONE.load(Ordering::Relaxed) && on_wsl(&j.dst),
+                            dst_parent_id: j
+                                .dst
+                                .parent()
+                                .and_then(|pr| crate::fastdelete::dir_identity(pr).ok()),
+                            omit_wsl_zone_identifier: DROP_WSL_ZONE.load(Ordering::Relaxed)
+                                && on_wsl(&j.dst),
                         };
                         let src_root = source_root_for(&j.src, &l.info.sources);
-                        if id_matches && verify_full_pair(&candidate, &src_root, &l.info.dest, true).is_some() {
+                        if id_matches
+                            && verify_full_pair(&candidate, &src_root, &l.info.dest, true).is_some()
+                        {
                             if let Some((part_path, part_inode)) = verified_owned_part {
                                 remove_verified_part_by_inode(&part_path, part_inode);
                             }
@@ -7435,7 +8197,10 @@ fn resume_inner(
                                 },
                             ));
                         } else {
-                            issues.push(ResumeIssue::FinishedDestinationModified { src: j.src, dst: j.dst });
+                            issues.push(ResumeIssue::FinishedDestinationModified {
+                                src: j.src,
+                                dst: j.dst,
+                            });
                         }
                         continue;
                     }
@@ -7448,9 +8213,9 @@ fn resume_inner(
                 if let ProbeState::Present(dst_meta, cur_dst_node) = &dst_state {
                     let cur_dst_id = cur_dst_node.and_then(NodeIdentity::as_file);
                     let committed_our_replace = j.replace
-                        && completed_replace_commits
-                            .get(&i)
-                            .is_some_and(|cid| cur_dst_node.is_some_and(|actual| cid.same_inode(actual)));
+                        && completed_replace_commits.get(&i).is_some_and(|cid| {
+                            cur_dst_node.is_some_and(|actual| cid.same_inode(actual))
+                        });
                     if (!j.replace || committed_our_replace)
                         && jj.expected_src_id.is_some()
                         && verified_owned_part.is_none()
@@ -7460,15 +8225,23 @@ fn resume_inner(
                                 src: j.src.clone(),
                                 dst: j.dst.clone(),
                                 src_id: Some(sid),
-                                src_parent_id: j.src.parent().and_then(|pr| crate::fastdelete::dir_identity(pr).ok()),
+                                src_parent_id: j
+                                    .src
+                                    .parent()
+                                    .and_then(|pr| crate::fastdelete::dir_identity(pr).ok()),
                                 dst_id: Some(did),
-                                dst_parent_id: j.dst.parent().and_then(|pr| crate::fastdelete::dir_identity(pr).ok()),
-                                omit_wsl_zone_identifier: DROP_WSL_ZONE.load(Ordering::Relaxed) && on_wsl(&j.dst),
+                                dst_parent_id: j
+                                    .dst
+                                    .parent()
+                                    .and_then(|pr| crate::fastdelete::dir_identity(pr).ok()),
+                                omit_wsl_zone_identifier: DROP_WSL_ZONE.load(Ordering::Relaxed)
+                                    && on_wsl(&j.dst),
                             };
                             let src_root = source_root_for(&j.src, &l.info.sources);
                             if sid.size == did.size
                                 && sid.write_time == did.write_time
-                                && verify_full_pair(&candidate, &src_root, &l.info.dest, true).is_some()
+                                && verify_full_pair(&candidate, &src_root, &l.info.dest, true)
+                                    .is_some()
                             {
                                 p.undo.push((j.src.clone(), j.dst.clone()));
                                 already.push(candidate);
@@ -7508,16 +8281,25 @@ fn resume_inner(
                                     ..j
                                 },
                             ));
-                        } else if j.replace && (jj.approved_target_id.is_none() || jj.expected_src_id.is_none()) {
+                        } else if j.replace
+                            && (jj.approved_target_id.is_none() || jj.expected_src_id.is_none())
+                        {
                             issues.push(ResumeIssue::MissingVerificationIdentity {
                                 src: j.src,
                                 dst: j.dst,
-                                reason: "replace record lacks recorded source or target identity".into(),
+                                reason: "replace record lacks recorded source or target identity"
+                                    .into(),
                             });
                         } else if j.replace {
-                            issues.push(ResumeIssue::ApprovedTargetChanged { src: j.src, dst: j.dst });
+                            issues.push(ResumeIssue::ApprovedTargetChanged {
+                                src: j.src,
+                                dst: j.dst,
+                            });
                         } else {
-                            issues.push(ResumeIssue::DestinationConflict { src: j.src, dst: j.dst });
+                            issues.push(ResumeIssue::DestinationConflict {
+                                src: j.src,
+                                dst: j.dst,
+                            });
                         }
                         continue;
                     }
@@ -7576,9 +8358,16 @@ fn resume_inner(
         let conflicts: Vec<Conflict> = to_reconfirm.iter().map(|(_, c, _)| c.clone()).collect();
         let Some(ask) = &tracker.ask else {
             for (_, c, _) in to_reconfirm {
-                issues.push(ResumeIssue::DestinationConflict { src: c.src, dst: c.dst });
+                issues.push(ResumeIssue::DestinationConflict {
+                    src: c.src,
+                    dst: c.dst,
+                });
             }
-            return Err(ResumeError { journal: journal.to_path_buf(), issues }.into());
+            return Err(ResumeError {
+                journal: journal.to_path_buf(),
+                issues,
+            }
+            .into());
         };
         let Some(answers) = ask(&conflicts) else {
             // User cancelled at conflict reconfirmation: keep recovery journal and partials untouched!
@@ -7586,7 +8375,11 @@ fn resume_inner(
         };
         for ((orig_ix, c, mut job), ans) in to_reconfirm.into_iter().zip(answers) {
             let verified_owned_part = resolve_verified_owned_partial(&recorded_partials, orig_ix);
-            let ans = if ans == Resolve::Replace && c.mismatched() { Resolve::KeepBoth } else { ans };
+            let ans = if ans == Resolve::Replace && c.mismatched() {
+                Resolve::KeepBoth
+            } else {
+                ans
+            };
             match ans {
                 Resolve::Skip => {}
                 Resolve::Replace => {
@@ -7634,7 +8427,12 @@ fn resume_inner(
                         _ => None,
                     };
                     let new_dst = match wanted {
-                        Some(w) if !p.taken.contains(&key(&w)) && std::fs::symlink_metadata(&w).is_err() => w,
+                        Some(w)
+                            if !p.taken.contains(&key(&w))
+                                && std::fs::symlink_metadata(&w).is_err() =>
+                        {
+                            w
+                        }
                         Some(w) => p.free_name(&w, c.src_dir),
                         None => p.free_name(&c.dst, c.src_dir),
                     };
@@ -7659,7 +8457,9 @@ fn resume_inner(
             if !p.src_dirs.contains(src_dir) {
                 p.src_dirs.push(src_dir.clone());
             }
-            p.src_to_dst_dirs.entry(src_dir.clone()).or_insert_with(|| dst_dir.clone());
+            p.src_to_dst_dirs
+                .entry(src_dir.clone())
+                .or_insert_with(|| dst_dir.clone());
         }
         // Never backfill missing `p.src_dir_ids` from live `dir_identity(src_dir)` at resume time
         // (`AUDIT-B02-02A` / `AUDIT-B02-03B`): if `"SI"` was absent (e.g. a legacy `"S"` record)
@@ -7671,7 +8471,11 @@ fn resume_inner(
     // If preflight found access errors, mutated sources, or unresolved destination conflicts without
     // an interactive `ask` callback, abort before mutating ambiguous items and retain the journal!
     if !issues.is_empty() {
-        return Err(ResumeError { journal: journal.to_path_buf(), issues }.into());
+        return Err(ResumeError {
+            journal: journal.to_path_buf(),
+            issues,
+        }
+        .into());
     }
 
     let resume_tag = journal
@@ -7693,10 +8497,22 @@ fn resume_inner(
             let _ = g.0.sync();
         }
     });
-    let jr = Jr { w: shared_w, path: journal.to_path_buf(), _sync_guard };
+    let jr = Jr {
+        w: shared_w,
+        path: journal.to_path_buf(),
+        _sync_guard,
+    };
     tracker.set_verify(l.info.verify);
-    let threads = if l.rename { 4 } else { threads_for(&l.info.sources, &l.info.dest) };
-    let kind = if l.rename { Transfer::Move } else { l.info.kind };
+    let threads = if l.rename {
+        4
+    } else {
+        threads_for(&l.info.sources, &l.info.dest)
+    };
+    let kind = if l.rename {
+        Transfer::Move
+    } else {
+        l.info.kind
+    };
     let out = run_jobs_inner(
         p,
         kind,
@@ -7744,7 +8560,10 @@ fn resume_inner(
             attach_retained_journal_path(&mut r, journal.to_path_buf());
         }
     }
-    notify_folders(l.info.sources.iter().filter_map(|s| s.parent()), &l.info.dest);
+    notify_folders(
+        l.info.sources.iter().filter_map(|s| s.parent()),
+        &l.info.dest,
+    );
     r
 }
 
@@ -7777,7 +8596,10 @@ fn verify_copied_items(
     let next = AtomicUsize::new(0);
     let bad = Mutex::new(Vec::new());
     let good = Mutex::new(Vec::new());
-    let threads = items.first().map_or(2, |c| threads_for(std::slice::from_ref(&c.src), &c.dst)).min(8);
+    let threads = items
+        .first()
+        .map_or(2, |c| threads_for(std::slice::from_ref(&c.src), &c.dst))
+        .min(8);
     std::thread::scope(|s| {
         for _ in 0..threads {
             s.spawn(|| {
@@ -7790,26 +8612,34 @@ fn verify_copied_items(
                     let src_root = source_root_for(&item.src, sources);
                     let verified = match mode {
                         Verify::Off => None,
-                        Verify::Quick => same_meta(&item.src, &item.dst).then(|| {
-                            let dst_id = crate::fastdelete::file_identity(&item.dst).ok();
-                            crate::fastdelete::file_identity(&item.src).ok().map(|id| crate::fastdelete::VerifiedSource {
-                                src: item.src.clone(),
-                                dst: item.dst.clone(),
-                                src_root,
-                                dst_root: dest_dir.to_path_buf(),
-                                id,
-                                parent_id: item.src_parent_id,
-                                dst_id,
-                                dst_parent_id: item.dst_parent_id,
-                                omit_wsl_zone_identifier: item.omit_wsl_zone_identifier,
+                        Verify::Quick => same_meta(&item.src, &item.dst)
+                            .then(|| {
+                                let dst_id = crate::fastdelete::file_identity(&item.dst).ok();
+                                crate::fastdelete::file_identity(&item.src).ok().map(|id| {
+                                    crate::fastdelete::VerifiedSource {
+                                        src: item.src.clone(),
+                                        dst: item.dst.clone(),
+                                        src_root,
+                                        dst_root: dest_dir.to_path_buf(),
+                                        id,
+                                        parent_id: item.src_parent_id,
+                                        dst_id,
+                                        dst_parent_id: item.dst_parent_id,
+                                        omit_wsl_zone_identifier: item.omit_wsl_zone_identifier,
+                                    }
+                                })
                             })
-                        }).flatten(),
+                            .flatten(),
                         Verify::Full => verify_full_pair(item, &src_root, dest_dir, bind_identity),
                     };
                     match verified {
                         Some(v) => good.lock().unwrap().push((i, v)),
                         None => {
-                            log::warn!("fastcopy: {} does not verify against {}", item.dst.display(), item.src.display());
+                            log::warn!(
+                                "fastcopy: {} does not verify against {}",
+                                item.dst.display(),
+                                item.src.display()
+                            );
                             bad.lock().unwrap().push(item.src.clone());
                         }
                     }
@@ -7822,7 +8652,10 @@ fn verify_copied_items(
     });
     let mut good_vec = good.into_inner().unwrap();
     good_vec.sort_by_key(|(i, _)| *i);
-    (bad.into_inner().unwrap(), good_vec.into_iter().map(|(_, v)| v).collect())
+    (
+        bad.into_inner().unwrap(),
+        good_vec.into_iter().map(|(_, v)| v).collect(),
+    )
 }
 
 fn verify_full_pair(
@@ -7838,7 +8671,8 @@ fn verify_full_pair(
     const FILE_FLAG_OPEN_REPARSE_POINT_RAW: u32 = 0x0020_0000;
 
     if crate::fastdelete::has_reparse_between(src_root, &item.src)
-        || (!dest_dir.as_os_str().is_empty() && crate::fastdelete::has_reparse_between(dest_dir, &item.dst))
+        || (!dest_dir.as_os_str().is_empty()
+            && crate::fastdelete::has_reparse_between(dest_dir, &item.dst))
     {
         return None;
     }
@@ -7894,7 +8728,9 @@ fn verify_full_pair(
         }
     }
 
-    if cur_src_id.size != cur_dst_id.size || !write_time_within_2s(cur_src_id.write_time, cur_dst_id.write_time) {
+    if cur_src_id.size != cur_dst_id.size
+        || !write_time_within_2s(cur_src_id.write_time, cur_dst_id.write_time)
+    {
         return None;
     }
 
@@ -7942,9 +8778,17 @@ fn verify_full_pair(
         src_root: src_root.to_path_buf(),
         dst_root: dest_dir.to_path_buf(),
         id: cur_src_id,
-        parent_id: item.src_parent_id.or_else(|| item.src.parent().and_then(|p| crate::fastdelete::dir_identity(p).ok())),
+        parent_id: item.src_parent_id.or_else(|| {
+            item.src
+                .parent()
+                .and_then(|p| crate::fastdelete::dir_identity(p).ok())
+        }),
         dst_id: Some(cur_dst_id),
-        dst_parent_id: item.dst_parent_id.or_else(|| item.dst.parent().and_then(|p| crate::fastdelete::dir_identity(p).ok())),
+        dst_parent_id: item.dst_parent_id.or_else(|| {
+            item.dst
+                .parent()
+                .and_then(|p| crate::fastdelete::dir_identity(p).ok())
+        }),
         omit_wsl_zone_identifier: item.omit_wsl_zone_identifier,
     })
 }
@@ -7970,17 +8814,27 @@ fn check(pairs: &[(PathBuf, PathBuf)], mode: Verify, tracker: &Tracker) -> Vec<P
 
 /// Same size and modification time (CopyFile2 keeps it; 2 s of slack for FAT/exFAT sticks).
 fn same_meta(a: &Path, b: &Path) -> bool {
-    let (Ok(ma), Ok(mb)) = (std::fs::metadata(a), std::fs::metadata(b)) else { return false };
+    let (Ok(ma), Ok(mb)) = (std::fs::metadata(a), std::fs::metadata(b)) else {
+        return false;
+    };
     if ma.len() != mb.len() {
         return false;
     }
     match (ma.modified(), mb.modified()) {
-        (Ok(x), Ok(y)) => x.duration_since(y).or_else(|_| y.duration_since(x)).is_ok_and(|d| d <= Duration::from_secs(2)),
+        (Ok(x), Ok(y)) => x
+            .duration_since(y)
+            .or_else(|_| y.duration_since(x))
+            .is_ok_and(|d| d <= Duration::from_secs(2)),
         _ => false,
     }
 }
 
-fn same_readers(fa: &mut impl std::io::Read, fb: &mut impl std::io::Read, ba: &mut [u8], bb: &mut [u8]) -> std::io::Result<bool> {
+fn same_readers(
+    fa: &mut impl std::io::Read,
+    fb: &mut impl std::io::Read,
+    ba: &mut [u8],
+    bb: &mut [u8],
+) -> std::io::Result<bool> {
     loop {
         let n = fb.read(bb)?;
         if n == 0 {
@@ -8003,9 +8857,16 @@ fn same_readers(fa: &mut impl std::io::Read, fb: &mut impl std::io::Read, ba: &m
 /// `inner` is `outer` or inside it, comparing like Windows does (case-insensitive, either
 /// separator).
 fn inside(inner: &Path, outer: &Path) -> bool {
-    let norm = |p: &Path| p.to_string_lossy().replace('/', "\\").trim_end_matches('\\').to_lowercase();
+    let norm = |p: &Path| {
+        p.to_string_lossy()
+            .replace('/', "\\")
+            .trim_end_matches('\\')
+            .to_lowercase()
+    };
     let (i, o) = (norm(inner), norm(outer));
-    i == o || i.strip_prefix(&o).is_some_and(|rest| rest.starts_with('\\'))
+    i == o
+        || i.strip_prefix(&o)
+            .is_some_and(|rest| rest.starts_with('\\'))
 }
 
 /// Same drive letter or same `\\server\share`: a move there is a rename.
@@ -8019,7 +8880,8 @@ fn same_volume(a: &Path, b: &Path) -> bool {
 }
 
 /// The kinds chosen by hand for drives (Settings › Advanced), by volume key ("E:"): they win over what Windows reports.
-static DISK_OVERRIDES: std::sync::RwLock<Vec<(String, crate::drives::DiskKind)>> = std::sync::RwLock::new(Vec::new());
+static DISK_OVERRIDES: std::sync::RwLock<Vec<(String, crate::drives::DiskKind)>> =
+    std::sync::RwLock::new(Vec::new());
 
 /// Sets the hand-chosen disk kinds (the app, before each transfer).
 pub fn set_disk_overrides(list: Vec<(String, crate::drives::DiskKind)>) {
@@ -8029,7 +8891,12 @@ pub fn set_disk_overrides(list: Vec<(String, crate::drives::DiskKind)>) {
 /// The kind of disk the engine sizes its work for at `p`: the one chosen by hand, or what Windows reports.
 pub fn kind_for(p: &Path) -> crate::drives::DiskKind {
     let key = volume_key(p);
-    let chosen = DISK_OVERRIDES.read().unwrap_or_else(|e| e.into_inner()).iter().find(|(k, _)| k.eq_ignore_ascii_case(&key)).map(|(_, kind)| *kind);
+    let chosen = DISK_OVERRIDES
+        .read()
+        .unwrap_or_else(|e| e.into_inner())
+        .iter()
+        .find(|(k, _)| k.eq_ignore_ascii_case(&key))
+        .map(|(_, kind)| *kind);
     chosen.unwrap_or_else(|| crate::drives::disk_kind(p))
 }
 
@@ -8053,7 +8920,10 @@ pub fn threads_for_kind(kind: crate::drives::DiskKind, cores: usize) -> usize {
 /// (whose disks we can't ask about) and USB sticks take two.
 fn threads_for(sources: &[PathBuf], dest: &Path) -> usize {
     let cores = std::thread::available_parallelism().map_or(4, |n| n.get());
-    let paths = sources.iter().map(PathBuf::as_path).chain(std::iter::once(dest));
+    let paths = sources
+        .iter()
+        .map(PathBuf::as_path)
+        .chain(std::iter::once(dest));
     // the fewest any side allows; once per drive or share (5,000 files selected in one folder asked the same disk 5,000 times,
     // each a volume open and a query, before the first byte)
     let mut most = cores.clamp(4, 16);
@@ -8070,13 +8940,21 @@ fn threads_for(sources: &[PathBuf], dest: &Path) -> usize {
 /// The drive (`C:`) or share (`\\server\share`) a path is on, to ask about each once.
 fn volume_key(p: &Path) -> String {
     let s = p.to_string_lossy();
-    let s = s.strip_prefix(r"\\?\UNC\").map(|r| format!(r"\\{r}")).unwrap_or_else(|| s.strip_prefix(r"\\?\").unwrap_or(&s).to_string());
+    let s = s
+        .strip_prefix(r"\\?\UNC\")
+        .map(|r| format!(r"\\{r}"))
+        .unwrap_or_else(|| s.strip_prefix(r"\\?\").unwrap_or(&s).to_string());
     if s.len() >= 2 && s.as_bytes()[1] == b':' {
         return s[..2].to_ascii_uppercase();
     }
     if let Some(rest) = s.strip_prefix(r"\\") {
         let mut parts = rest.split('\\');
-        return format!(r"\\{}\{}", parts.next().unwrap_or(""), parts.next().unwrap_or("")).to_lowercase();
+        return format!(
+            r"\\{}\{}",
+            parts.next().unwrap_or(""),
+            parts.next().unwrap_or("")
+        )
+        .to_lowercase();
     }
     s
 }
@@ -8096,16 +8974,28 @@ mod leftover_tests {
     fn the_shells_leftovers_report_on_the_operations_card_and_obey_its_pause() {
         let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
         let s = seen.clone();
-        let main = Arc::new(Tracker::new(Box::new(move |t, d, n| s.lock().unwrap().push((t, d, n))), Arc::new(std::sync::atomic::AtomicBool::new(false))));
+        let main = Arc::new(Tracker::new(
+            Box::new(move |t, d, n| s.lock().unwrap().push((t, d, n))),
+            Arc::new(std::sync::atomic::AtomicBool::new(false)),
+        ));
         let t = leftover_tracker(&main);
         (t.on_progress)(10, 4, Some("big.iso".into()));
-        assert_eq!(*seen.lock().unwrap(), vec![(10, 4, Some("big.iso".to_string()))]);
+        assert_eq!(
+            *seen.lock().unwrap(),
+            vec![(10, 4, Some("big.iso".to_string()))]
+        );
         main.paused.store(true, Ordering::Relaxed);
-        assert!(t.paused.load(Ordering::Relaxed), "the card's Pause holds the shell's part");
+        assert!(
+            t.paused.load(Ordering::Relaxed),
+            "the card's Pause holds the shell's part"
+        );
         main.cancel.store(true, Ordering::Relaxed);
         assert!(t.cancel.load(Ordering::Relaxed));
         t.results.lock().unwrap().push(("a".into(), "b".into()));
-        assert!(main.results.lock().unwrap().is_empty(), "its results stay its own");
+        assert!(
+            main.results.lock().unwrap().is_empty(),
+            "its results stay its own"
+        );
     }
 }
 
@@ -8119,9 +9009,18 @@ mod tests {
         let big = super::RESTARTABLE_MIN;
         let local = std::env::temp_dir().join("big.bin");
         assert!(super::copies_restartably(true, big, &local, &local));
-        assert!(!super::copies_restartably(true, big - 1, &local, &local), "under 2 GB: plain");
-        assert!(!super::copies_restartably(false, big, &local, &local), "no journal: plain");
-        for network in [Path::new(r"\\server\share\big.bin"), Path::new(r"\\?\UNC\server\share\big.bin")] {
+        assert!(
+            !super::copies_restartably(true, big - 1, &local, &local),
+            "under 2 GB: plain"
+        );
+        assert!(
+            !super::copies_restartably(false, big, &local, &local),
+            "no journal: plain"
+        );
+        for network in [
+            Path::new(r"\\server\share\big.bin"),
+            Path::new(r"\\?\UNC\server\share\big.bin"),
+        ] {
             assert!(!super::copies_restartably(true, big, network, &local));
             assert!(!super::copies_restartably(true, big, &local, network));
         }
@@ -8136,7 +9035,11 @@ mod tests {
         let src = dir.join("a.bin");
         std::fs::write(&src, vec![7u8; 4096]).unwrap();
         let held = hold_source(&src).expect("held");
-        assert_eq!(std::fs::remove_file(&src).unwrap_err().raw_os_error(), Some(32), "in use");
+        assert_eq!(
+            std::fs::remove_file(&src).unwrap_err().raw_os_error(),
+            Some(32),
+            "in use"
+        );
         assert!(std::fs::rename(&src, dir.join("b.bin")).is_err());
         assert_eq!(std::fs::read(&src).unwrap().len(), 4096);
         let (s, d) = (long_path(&src), long_path(&dir.join("c.bin")));
@@ -8166,8 +9069,14 @@ mod tests {
         use std::path::Path;
         assert_eq!(volume_key(Path::new(r"c:\a\b.txt")), "C:");
         assert_eq!(volume_key(Path::new(r"\\?\C:\uzun\yol")), "C:");
-        assert_eq!(volume_key(Path::new(r"\\NAS\Paylaşım\x")), r"\\nas\paylaşım");
-        assert_eq!(volume_key(Path::new(r"\\?\UNC\nas\paylaşım\y")), r"\\nas\paylaşım");
+        assert_eq!(
+            volume_key(Path::new(r"\\NAS\Paylaşım\x")),
+            r"\\nas\paylaşım"
+        );
+        assert_eq!(
+            volume_key(Path::new(r"\\?\UNC\nas\paylaşım\y")),
+            r"\\nas\paylaşım"
+        );
     }
 
     use super::*;
@@ -8180,8 +9089,14 @@ mod tests {
         assert!(!on_wsl(Path::new(r"C:\wsl.localhost\x")));
         assert!(!on_wsl(Path::new(r"\\nas\wsl.localhost")));
         let [a, b] = wsl_zone_files(Path::new(r"\\wsl.localhost\Ubuntu\a.jpg"));
-        assert_eq!(a, Path::new(r"\\wsl.localhost\Ubuntu\a.jpg:Zone.Identifier"));
-        assert_eq!(b.to_string_lossy(), "\\\\wsl.localhost\\Ubuntu\\a.jpg\u{F03A}Zone.Identifier");
+        assert_eq!(
+            a,
+            Path::new(r"\\wsl.localhost\Ubuntu\a.jpg:Zone.Identifier")
+        );
+        assert_eq!(
+            b.to_string_lossy(),
+            "\\\\wsl.localhost\\Ubuntu\\a.jpg\u{F03A}Zone.Identifier"
+        );
     }
 
     /// The same file by two spellings is one file; two files are two.
@@ -8223,7 +9138,15 @@ mod tests {
         let list: Vec<Conflict> = p.conflicts.iter().map(|c| c.0.clone()).collect();
         p.resolve(&vec![Resolve::Replace; list.len()]);
         p.jobs = order(std::mem::take(&mut p.jobs));
-        let jr = journal_start(Transfer::Copy, false, Verify::Full, std::slice::from_ref(&src), &dst, &p).expect("journal");
+        let jr = journal_start(
+            Transfer::Copy,
+            false,
+            Verify::Full,
+            std::slice::from_ref(&src),
+            &dst,
+            &p,
+        )
+        .expect("journal");
         for d in &p.dirs {
             let _ = std::fs::create_dir(d);
         }
@@ -8262,7 +9185,12 @@ mod tests {
         let (p1_path, p1_inode) = allocate_owned_part(&partial.dst, &tag).unwrap();
         jr.record_partial(partial_ix, &p1_path, p1_inode);
         std::fs::write(&p1_path, b"yarim").unwrap();
-        let (rep_ix, rep_job) = p.jobs.iter().enumerate().find(|(_, j)| j.replace).expect("the replace job");
+        let (rep_ix, rep_job) = p
+            .jobs
+            .iter()
+            .enumerate()
+            .find(|(_, j)| j.replace)
+            .expect("the replace job");
         let (p2_path, p2_inode) = allocate_owned_part(&rep_job.dst, &tag).unwrap();
         jr.record_partial(rep_ix, &p2_path, p2_inode);
         std::fs::write(&p2_path, b"yarim").unwrap();
@@ -8270,7 +9198,10 @@ mod tests {
         let journal = jr.path.clone();
         drop(run);
         drop(jr); // the process dies: the journal stays
-        let found = interrupted().into_iter().find(|i| i.journal == journal).expect("the cut job is found");
+        let found = interrupted()
+            .into_iter()
+            .find(|i| i.journal == journal)
+            .expect("the cut job is found");
         assert_eq!(found.dest, dst);
         assert!(found.done > 0 && found.done < found.files);
         // resume: nothing is asked (an `ask` that panics proves it)
@@ -8278,8 +9209,15 @@ mod tests {
         t2.ask = Some(Box::new(|_| panic!("resume must not ask")));
         assert!(resume(&journal, Arc::new(t2)).unwrap());
         same(&src, &dst.join("kaynak"));
-        assert!(!journal.exists(), "the journal is removed once the job is done");
-        let leftovers = std::fs::read_dir(dst.join("kaynak")).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().ends_with(".rfpart")).count();
+        assert!(
+            !journal.exists(),
+            "the journal is removed once the job is done"
+        );
+        let leftovers = std::fs::read_dir(dst.join("kaynak"))
+            .unwrap()
+            .flatten()
+            .filter(|e| e.file_name().to_string_lossy().ends_with(".rfpart"))
+            .count();
         assert_eq!(leftovers, 0);
         let _ = std::fs::remove_dir_all(&b);
     }
@@ -8300,15 +9238,37 @@ mod tests {
         std::fs::write(dst.join("a.txt"), b"eski").unwrap();
         std::fs::write(dst.join("taken.txt"), b"var").unwrap();
         let one = || vec![src.join("a.txt")];
-        transfer(Transfer::Copy, &one(), &dst, Arc::new(answering(Resolve::As("b.txt".into())))).unwrap();
+        transfer(
+            Transfer::Copy,
+            &one(),
+            &dst,
+            Arc::new(answering(Resolve::As("b.txt".into()))),
+        )
+        .unwrap();
         assert_eq!(std::fs::read(dst.join("b.txt")).unwrap(), b"yeni");
-        assert_eq!(std::fs::read(dst.join("a.txt")).unwrap(), b"eski", "the one there is kept");
+        assert_eq!(
+            std::fs::read(dst.join("a.txt")).unwrap(),
+            b"eski",
+            "the one there is kept"
+        );
         // a name taken meanwhile: numbered from it, never replaced
-        transfer(Transfer::Copy, &one(), &dst, Arc::new(answering(Resolve::As("taken.txt".into())))).unwrap();
+        transfer(
+            Transfer::Copy,
+            &one(),
+            &dst,
+            Arc::new(answering(Resolve::As("taken.txt".into()))),
+        )
+        .unwrap();
         assert_eq!(std::fs::read(dst.join("taken.txt")).unwrap(), b"var");
         assert_eq!(std::fs::read(dst.join("taken (2).txt")).unwrap(), b"yeni");
         // not a plain name: it cannot leave the folder; numbered as "keep both"
-        transfer(Transfer::Copy, &one(), &dst, Arc::new(answering(Resolve::As(r"..\out.txt".into())))).unwrap();
+        transfer(
+            Transfer::Copy,
+            &one(),
+            &dst,
+            Arc::new(answering(Resolve::As(r"..\out.txt".into()))),
+        )
+        .unwrap();
         assert!(!b.join("out.txt").exists());
         assert_eq!(std::fs::read(dst.join("a (2).txt")).unwrap(), b"yeni");
         let _ = std::fs::remove_dir_all(&b);
@@ -8330,7 +9290,11 @@ mod tests {
         let big: Vec<u8> = (0..3_000_000u32).map(|i| (i * 31 % 251) as u8).collect();
         std::fs::write(root.join("a/b/büyük.bin"), &big).unwrap();
         for i in 0..300 {
-            std::fs::write(root.join(format!("a/b/c/f{i}.txt")), format!("dosya {i}").repeat(i + 1)).unwrap();
+            std::fs::write(
+                root.join(format!("a/b/c/f{i}.txt")),
+                format!("dosya {i}").repeat(i + 1),
+            )
+            .unwrap();
         }
     }
 
@@ -8339,8 +9303,14 @@ mod tests {
         let mb = std::fs::metadata(b).unwrap();
         assert_eq!(ma.is_dir(), mb.is_dir(), "{}", b.display());
         if ma.is_dir() {
-            let mut na: Vec<_> = std::fs::read_dir(a).unwrap().map(|e| e.unwrap().file_name()).collect();
-            let mut nb: Vec<_> = std::fs::read_dir(b).unwrap().map(|e| e.unwrap().file_name()).collect();
+            let mut na: Vec<_> = std::fs::read_dir(a)
+                .unwrap()
+                .map(|e| e.unwrap().file_name())
+                .collect();
+            let mut nb: Vec<_> = std::fs::read_dir(b)
+                .unwrap()
+                .map(|e| e.unwrap().file_name())
+                .collect();
             na.sort();
             nb.sort();
             assert_eq!(na, nb, "{}", b.display());
@@ -8348,8 +9318,18 @@ mod tests {
                 same(&a.join(&n), &b.join(&n));
             }
         } else {
-            assert_eq!(std::fs::read(a).unwrap(), std::fs::read(b).unwrap(), "{}", b.display());
-            assert_eq!(ma.modified().unwrap(), mb.modified().unwrap(), "{}", b.display());
+            assert_eq!(
+                std::fs::read(a).unwrap(),
+                std::fs::read(b).unwrap(),
+                "{}",
+                b.display()
+            );
+            assert_eq!(
+                ma.modified().unwrap(),
+                mb.modified().unwrap(),
+                "{}",
+                b.display()
+            );
         }
     }
 
@@ -8362,7 +9342,12 @@ mod tests {
                 if p.is_dir() {
                     stack.push((p, q));
                 } else {
-                    assert_eq!(std::fs::read(&p).unwrap(), std::fs::read(&q).unwrap(), "{}", q.display());
+                    assert_eq!(
+                        std::fs::read(&p).unwrap(),
+                        std::fs::read(&q).unwrap(),
+                        "{}",
+                        q.display()
+                    );
                 }
             }
         }
@@ -8431,7 +9416,11 @@ mod tests {
         std::fs::write(src.join("alt/aynı.txt"), b"yeni").unwrap();
         std::fs::write(src.join("alt/yeni.txt"), b"sadece kaynakta").unwrap();
         std::fs::write(dst.join("kaynak/alt/aynı.txt"), b"eski").unwrap();
-        std::fs::write(dst.join("kaynak/alt/sadece hedefte.txt"), "kalır".as_bytes()).unwrap();
+        std::fs::write(
+            dst.join("kaynak/alt/sadece hedefte.txt"),
+            "kalır".as_bytes(),
+        )
+        .unwrap();
         let asked = Arc::new(Mutex::new(Vec::new()));
         // skip: the old file stays, the new one arrives, the merge keeps the rest
         let mut t = tracker();
@@ -8441,22 +9430,54 @@ mod tests {
             Some(vec![Resolve::Skip; c.len()])
         }));
         transfer(Transfer::Copy, &[src.clone()], &dst, Arc::new(t)).unwrap();
-        assert_eq!(*asked.lock().unwrap(), vec![dst.join("kaynak/alt/aynı.txt")], "only the clashing file is asked");
-        assert_eq!(std::fs::read(dst.join("kaynak/alt/aynı.txt")).unwrap(), b"eski");
-        assert_eq!(std::fs::read(dst.join("kaynak/alt/yeni.txt")).unwrap(), b"sadece kaynakta");
+        assert_eq!(
+            *asked.lock().unwrap(),
+            vec![dst.join("kaynak/alt/aynı.txt")],
+            "only the clashing file is asked"
+        );
+        assert_eq!(
+            std::fs::read(dst.join("kaynak/alt/aynı.txt")).unwrap(),
+            b"eski"
+        );
+        assert_eq!(
+            std::fs::read(dst.join("kaynak/alt/yeni.txt")).unwrap(),
+            b"sadece kaynakta"
+        );
         assert!(dst.join("kaynak/alt/sadece hedefte.txt").exists());
         // keep both
-        transfer(Transfer::Copy, &[src.clone()], &dst, Arc::new(answering(Resolve::KeepBoth))).unwrap();
-        assert_eq!(std::fs::read(dst.join("kaynak/alt/aynı (2).txt")).unwrap(), b"yeni");
-        assert_eq!(std::fs::read(dst.join("kaynak/alt/aynı.txt")).unwrap(), b"eski");
+        transfer(
+            Transfer::Copy,
+            &[src.clone()],
+            &dst,
+            Arc::new(answering(Resolve::KeepBoth)),
+        )
+        .unwrap();
+        assert_eq!(
+            std::fs::read(dst.join("kaynak/alt/aynı (2).txt")).unwrap(),
+            b"yeni"
+        );
+        assert_eq!(
+            std::fs::read(dst.join("kaynak/alt/aynı.txt")).unwrap(),
+            b"eski"
+        );
         // replace (a read-only target included), no temporary file left behind
         let target = dst.join("kaynak/alt/aynı.txt");
         let mut perm = std::fs::metadata(&target).unwrap().permissions();
         perm.set_readonly(true);
         std::fs::set_permissions(&target, perm).unwrap();
-        transfer(Transfer::Copy, &[src.clone()], &dst, Arc::new(answering(Resolve::Replace))).unwrap();
+        transfer(
+            Transfer::Copy,
+            &[src.clone()],
+            &dst,
+            Arc::new(answering(Resolve::Replace)),
+        )
+        .unwrap();
         assert_eq!(std::fs::read(&target).unwrap(), b"yeni");
-        let leftovers = std::fs::read_dir(dst.join("kaynak/alt")).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().ends_with(".rfpart")).count();
+        let leftovers = std::fs::read_dir(dst.join("kaynak/alt"))
+            .unwrap()
+            .flatten()
+            .filter(|e| e.file_name().to_string_lossy().ends_with(".rfpart"))
+            .count();
         assert_eq!(leftovers, 0);
         // cancel at the question: nothing written
         let mut t = tracker();
@@ -8477,9 +9498,18 @@ mod tests {
         std::fs::write(src.join("a.txt"), b"yeni a").unwrap();
         std::fs::write(src.join("a (2).txt"), b"kaynaktaki a (2)").unwrap();
         std::fs::write(dst.join("a.txt"), b"eski a").unwrap();
-        transfer(Transfer::Copy, &[src.join("a.txt"), src.join("a (2).txt")], &dst, Arc::new(answering(Resolve::KeepBoth))).unwrap();
+        transfer(
+            Transfer::Copy,
+            &[src.join("a.txt"), src.join("a (2).txt")],
+            &dst,
+            Arc::new(answering(Resolve::KeepBoth)),
+        )
+        .unwrap();
         assert_eq!(std::fs::read(dst.join("a.txt")).unwrap(), b"eski a");
-        assert_eq!(std::fs::read(dst.join("a (2).txt")).unwrap(), b"kaynaktaki a (2)");
+        assert_eq!(
+            std::fs::read(dst.join("a (2).txt")).unwrap(),
+            b"kaynaktaki a (2)"
+        );
         assert_eq!(std::fs::read(dst.join("a (3).txt")).unwrap(), b"yeni a");
         let _ = std::fs::remove_dir_all(&base);
     }
@@ -8503,7 +9533,12 @@ mod tests {
         let mut dsts: Vec<PathBuf> = p.jobs.iter().map(|j| j.dst.clone()).collect();
         dsts.sort();
         dsts.dedup();
-        assert_eq!(dsts.len(), 2, "one destination per source: {:?}", p.jobs.iter().map(|j| &j.dst).collect::<Vec<_>>());
+        assert_eq!(
+            dsts.len(),
+            2,
+            "one destination per source: {:?}",
+            p.jobs.iter().map(|j| &j.dst).collect::<Vec<_>>()
+        );
         let _ = std::fs::remove_dir_all(&base);
     }
 
@@ -8519,7 +9554,15 @@ mod tests {
         std::fs::write(&x, b"birinci").unwrap();
         std::fs::write(&y, b"ikinci").unwrap();
         std::fs::write(dst.join("rapor.txt"), b"eski").unwrap();
-        assert!(transfer(Transfer::Move, &[x.clone(), y.clone()], &dst, Arc::new(answering(Resolve::Replace))).unwrap());
+        assert!(
+            transfer(
+                Transfer::Move,
+                &[x.clone(), y.clone()],
+                &dst,
+                Arc::new(answering(Resolve::Replace))
+            )
+            .unwrap()
+        );
         assert!(!x.exists() && !y.exists(), "both sources moved");
         assert_eq!(std::fs::read(dst.join("rapor.txt")).unwrap(), b"birinci");
         assert_eq!(std::fs::read(dst.join("rapor (2).txt")).unwrap(), b"ikinci");
@@ -8545,7 +9588,10 @@ mod tests {
         assert!(src.exists(), "the source keeps the skipped file");
         // undo pairs name what was moved, never the merged folder itself
         let res = t.results.lock().unwrap().clone();
-        assert!(!res.iter().any(|(_, d)| *d == dst.join("kaynak")), "{res:?}");
+        assert!(
+            !res.iter().any(|(_, d)| *d == dst.join("kaynak")),
+            "{res:?}"
+        );
         // a plain rename of a whole folder
         let lone = base.join("tek");
         std::fs::create_dir_all(lone.join("iç")).unwrap();
@@ -8561,7 +9607,15 @@ mod tests {
         let (gone, dst) = (base.join("kaynak").join("Fotoğraflar"), base.join("hedef"));
         std::fs::create_dir_all(&dst).unwrap();
         std::fs::write(dst.join("resim.jpg"), b"jpg").unwrap();
-        assert!(transfer(Transfer::Move, &[dst.join("resim.jpg")], &gone, Arc::new(tracker())).unwrap());
+        assert!(
+            transfer(
+                Transfer::Move,
+                &[dst.join("resim.jpg")],
+                &gone,
+                Arc::new(tracker())
+            )
+            .unwrap()
+        );
         assert_eq!(std::fs::read(gone.join("resim.jpg")).unwrap(), b"jpg");
         assert!(!dst.join("resim.jpg").exists());
         let _ = std::fs::remove_dir_all(&base);
@@ -8570,7 +9624,11 @@ mod tests {
     #[test]
     fn move_deletes_sources_only_after_everything_arrived() {
         let base = base("fastmove");
-        let (src, keep, dst) = (base.join("kaynak"), base.join("kopya-referans"), base.join("hedef"));
+        let (src, keep, dst) = (
+            base.join("kaynak"),
+            base.join("kopya-referans"),
+            base.join("hedef"),
+        );
         tree(&src);
         tree(&keep);
         std::fs::create_dir_all(&dst).unwrap();
@@ -8578,7 +9636,14 @@ mod tests {
         std::fs::write(&lone, b"tek").unwrap();
         // the cross-volume path, exercised on one volume
         let t = Arc::new(tracker());
-        let (out, jr) = execute(Transfer::Move, &[src.clone(), lone.clone()], &dst, &t, 8, false);
+        let (out, jr) = execute(
+            Transfer::Move,
+            &[src.clone(), lone.clone()],
+            &dst,
+            &t,
+            8,
+            false,
+        );
         assert!(finish(Transfer::Move, &[src.clone(), lone.clone()], &dst, &t, out).unwrap());
         if let Some(j) = jr {
             j.close();
@@ -8597,7 +9662,10 @@ mod tests {
         std::fs::create_dir_all(&dst).unwrap();
         let t = tracker();
         t.set_verify(Verify::Full);
-        assert!(transfer(Transfer::Copy, &[src.clone()], &dst, Arc::new(t)).unwrap(), "a clean copy verifies");
+        assert!(
+            transfer(Transfer::Copy, &[src.clone()], &dst, Arc::new(t)).unwrap(),
+            "a clean copy verifies"
+        );
         let pairs = vec![(src.join("a/b/büyük.bin"), dst.join("kaynak/a/b/büyük.bin"))];
         assert!(check(&pairs, Verify::Full, &tracker()).is_empty());
         // flip one byte in the middle, keep size and time
@@ -8606,9 +9674,20 @@ mod tests {
         let mut bytes = std::fs::read(&f).unwrap();
         bytes[1_500_000] ^= 0xFF;
         std::fs::write(&f, &bytes).unwrap();
-        std::fs::File::options().write(true).open(&f).unwrap().set_modified(time).unwrap();
-        assert!(check(&pairs, Verify::Quick, &tracker()).is_empty(), "size and time still match");
-        assert_eq!(check(&pairs, Verify::Full, &tracker()), vec![src.join("a/b/büyük.bin")]);
+        std::fs::File::options()
+            .write(true)
+            .open(&f)
+            .unwrap()
+            .set_modified(time)
+            .unwrap();
+        assert!(
+            check(&pairs, Verify::Quick, &tracker()).is_empty(),
+            "size and time still match"
+        );
+        assert_eq!(
+            check(&pairs, Verify::Full, &tracker()),
+            vec![src.join("a/b/büyük.bin")]
+        );
         let _ = std::fs::remove_dir_all(&base);
     }
 
@@ -8624,7 +9703,11 @@ mod tests {
         t.limit.store(4 << 20, Ordering::Relaxed);
         let start = Instant::now();
         copy(&[src.join("2mb.bin")], &base.join("hedef"), &t, 2);
-        assert!(start.elapsed() >= Duration::from_millis(350), "{:?}", start.elapsed());
+        assert!(
+            start.elapsed() >= Duration::from_millis(350),
+            "{:?}",
+            start.elapsed()
+        );
         // paused: nothing happens until resumed
         let t = Arc::new(tracker());
         t.paused.store(true, Ordering::Relaxed);
@@ -8633,7 +9716,10 @@ mod tests {
         std::fs::create_dir_all(&d2).unwrap();
         let h = std::thread::spawn(move || copy(&[s2.join("2mb.bin")], &d2, &t2, 2).undo.len());
         std::thread::sleep(Duration::from_millis(400));
-        assert!(!base.join("hedef2/2mb.bin").exists(), "nothing copied while paused");
+        assert!(
+            !base.join("hedef2/2mb.bin").exists(),
+            "nothing copied while paused"
+        );
         t.paused.store(false, Ordering::Relaxed);
         assert_eq!(h.join().unwrap(), 1);
         assert!(base.join("hedef2/2mb.bin").exists());
@@ -8652,9 +9738,22 @@ mod tests {
             expected_src_id: None,
             approved_target_id: None,
         };
-        let jobs = vec![j("a", "1", 10), j("a", "2", 10), j("a", "3", 10), j("b", "1", 10), j("b", "2", 10), j("c", "big", 100 << 20)];
-        let order: Vec<String> = order(jobs).iter().map(|j| j.dst.to_string_lossy().replace('\\', "/")).collect();
-        assert_eq!(order, ["d/c/big", "d/a/1", "d/b/1", "d/a/2", "d/b/2", "d/a/3"]);
+        let jobs = vec![
+            j("a", "1", 10),
+            j("a", "2", 10),
+            j("a", "3", 10),
+            j("b", "1", 10),
+            j("b", "2", 10),
+            j("c", "big", 100 << 20),
+        ];
+        let order: Vec<String> = order(jobs)
+            .iter()
+            .map(|j| j.dst.to_string_lossy().replace('\\', "/"))
+            .collect();
+        assert_eq!(
+            order,
+            ["d/c/big", "d/a/1", "d/b/1", "d/a/2", "d/b/2", "d/a/3"]
+        );
     }
 
     #[test]
@@ -8668,8 +9767,14 @@ mod tests {
     fn volumes_and_self_nesting() {
         assert!(same_volume(Path::new(r"C:\a"), Path::new(r"c:\b\c")));
         assert!(!same_volume(Path::new(r"C:\a"), Path::new(r"D:\a")));
-        assert!(same_volume(Path::new(r"\\nas\paylaşım\a"), Path::new(r"\\NAS\paylaşım\b")));
-        assert!(!same_volume(Path::new(r"\\nas\a\x"), Path::new(r"\\nas\b\x")));
+        assert!(same_volume(
+            Path::new(r"\\nas\paylaşım\a"),
+            Path::new(r"\\NAS\paylaşım\b")
+        ));
+        assert!(!same_volume(
+            Path::new(r"\\nas\a\x"),
+            Path::new(r"\\nas\b\x")
+        ));
         // a folder into its own subfolder is left to the shell (which refuses it)
         let base = base("fastnest");
         std::fs::create_dir_all(base.join("a/alt")).unwrap();
@@ -8697,7 +9802,10 @@ mod tests {
                     stack.push(p);
                 } else {
                     let rel = p.strip_prefix(dst.join("kaynak")).unwrap();
-                    assert_eq!(std::fs::read(&p).unwrap(), std::fs::read(src.join(rel)).unwrap());
+                    assert_eq!(
+                        std::fs::read(&p).unwrap(),
+                        std::fs::read(src.join(rel)).unwrap()
+                    );
                 }
             }
         }
@@ -8711,7 +9819,11 @@ mod tests {
         std::fs::create_dir_all(src.join("tree")).unwrap();
         std::fs::create_dir_all(&dst).unwrap();
         std::fs::write(src.join("done.txt"), b"copied by our engine").unwrap();
-        std::fs::write(src.join("locked.txt"), b"our engine could not copy this one").unwrap();
+        std::fs::write(
+            src.join("locked.txt"),
+            b"our engine could not copy this one",
+        )
+        .unwrap();
         std::fs::copy(src.join("done.txt"), dst.join("done.txt")).unwrap();
         let pair = (src.join("done.txt"), dst.join("done.txt"));
         let copied_item = CopiedFile::capture_existing(pair.0.clone(), pair.1.clone());
@@ -8728,33 +9840,67 @@ mod tests {
     }
 
     #[test]
-    fn a_copy_whose_leftovers_need_a_missing_shell_says_how_many_are_left_and_not_that_nothing_changed() {
+    fn a_copy_whose_leftovers_need_a_missing_shell_says_how_many_are_left_and_not_that_nothing_changed()
+     {
         let base = base("fastcopy-noshell-copy");
         let (src, dst, out) = done_by_us(&base);
         let t = Arc::new(tracker());
-        let sources = [src.join("done.txt"), src.join("locked.txt"), src.join("tree")];
-        let r = crate::engine_guard::with_no_shell(|| finish(Transfer::Copy, &sources, &dst, &t, out));
+        let sources = [
+            src.join("done.txt"),
+            src.join("locked.txt"),
+            src.join("tree"),
+        ];
+        let r =
+            crate::engine_guard::with_no_shell(|| finish(Transfer::Copy, &sources, &dst, &t, out));
         let e = r.expect_err("two items could not be copied");
-        let partly = e.downcast_ref::<crate::engine_guard::PartlyDone>().expect("the typed error, not the shell's refusal");
-        assert_eq!((partly.op, partly.left), (crate::engine_guard::Op::Copy, Some(2)));
+        let partly = e
+            .downcast_ref::<crate::engine_guard::PartlyDone>()
+            .expect("the typed error, not the shell's refusal");
+        assert_eq!(
+            (partly.op, partly.left),
+            (crate::engine_guard::Op::Copy, Some(2))
+        );
         assert!(!e.to_string().contains("Nothing was changed"), "{e}");
-        assert!(dst.join("done.txt").exists(), "what our engine copied stays");
-        assert_eq!(t.results.lock().unwrap().len(), 1, "and its undo pair was recorded");
+        assert!(
+            dst.join("done.txt").exists(),
+            "what our engine copied stays"
+        );
+        assert_eq!(
+            t.results.lock().unwrap().len(),
+            1,
+            "and its undo pair was recorded"
+        );
         let _ = std::fs::remove_dir_all(&base);
     }
 
     #[test]
-    fn a_move_with_leftovers_the_shell_must_do_still_removes_the_sources_that_were_copied_and_checked() {
+    fn a_move_with_leftovers_the_shell_must_do_still_removes_the_sources_that_were_copied_and_checked()
+     {
         let base = base("fastcopy-noshell-move");
         let (src, dst, out) = done_by_us(&base);
         let t = Arc::new(tracker());
-        let sources = [src.join("done.txt"), src.join("locked.txt"), src.join("tree")];
-        let r = crate::engine_guard::with_no_shell(|| finish(Transfer::Move, &sources, &dst, &t, out));
+        let sources = [
+            src.join("done.txt"),
+            src.join("locked.txt"),
+            src.join("tree"),
+        ];
+        let r =
+            crate::engine_guard::with_no_shell(|| finish(Transfer::Move, &sources, &dst, &t, out));
         let e = r.expect_err("two items could not be moved");
-        assert_eq!(e.downcast_ref::<crate::engine_guard::PartlyDone>().map(|p| (p.op, p.left)), Some((crate::engine_guard::Op::Move, Some(2))));
-        assert!(!src.join("done.txt").exists(), "the move is not left half done: the checked copy's source is gone");
+        assert_eq!(
+            e.downcast_ref::<crate::engine_guard::PartlyDone>()
+                .map(|p| (p.op, p.left)),
+            Some((crate::engine_guard::Op::Move, Some(2)))
+        );
+        assert!(
+            !src.join("done.txt").exists(),
+            "the move is not left half done: the checked copy's source is gone"
+        );
         assert!(dst.join("done.txt").exists());
-        assert!(src.join("locked.txt").exists() && src.join("tree").exists(), "what was not moved stays where it was");
+        assert!(
+            src.join("locked.txt").exists() && src.join("tree").exists(),
+            "what was not moved stays where it was"
+        );
         let _ = std::fs::remove_dir_all(&base);
     }
 
@@ -8764,7 +9910,17 @@ mod tests {
         assert!(absorb_no_shell(Err(anyhow::anyhow!("disk full")), 3, &mut left).is_err());
         assert_eq!(left, 0);
         assert!(absorb_no_shell(Ok(true), 3, &mut left).unwrap());
-        assert!(!absorb_no_shell(Err(crate::engine_guard::NoShellEngine { op: crate::engine_guard::Op::Copy }.into()), 3, &mut left).unwrap());
+        assert!(
+            !absorb_no_shell(
+                Err(crate::engine_guard::NoShellEngine {
+                    op: crate::engine_guard::Op::Copy
+                }
+                .into()),
+                3,
+                &mut left
+            )
+            .unwrap()
+        );
         assert_eq!(left, 3);
     }
 
@@ -8781,7 +9937,10 @@ mod tests {
         let t = Arc::new(t);
         let ok = transfer(Transfer::Copy, &[src.join("a.txt")], &dst, t.clone()).unwrap();
         assert!(!ok);
-        assert!(t.results.lock().unwrap().is_empty(), "cancelled replace must not record untouched undo pairs");
+        assert!(
+            t.results.lock().unwrap().is_empty(),
+            "cancelled replace must not record untouched undo pairs"
+        );
         assert_eq!(std::fs::read(dst.join("a.txt")).unwrap(), b"old");
         let _ = std::fs::remove_dir_all(&base);
     }
@@ -8797,19 +9956,39 @@ mod tests {
         std::fs::write(&src_file, b"AAAA").unwrap();
         std::fs::write(&dst_file, b"BBBB").unwrap();
         let mtime = std::fs::metadata(&src_file).unwrap().modified().unwrap();
-        std::fs::File::options().write(true).open(&dst_file).unwrap().set_modified(mtime).unwrap();
+        std::fs::File::options()
+            .write(true)
+            .open(&dst_file)
+            .unwrap()
+            .set_modified(mtime)
+            .unwrap();
 
         set_journal_dir(std::env::temp_dir().join("rf-journals-test"));
         let mut p = plan(std::slice::from_ref(&src_file), &dst, false);
         let len = p.conflicts.len();
         p.resolve(&vec![Resolve::Replace; len]);
-        let jr = journal_start(Transfer::Move, false, Verify::Quick, std::slice::from_ref(&src_file), &dst, &p).expect("journal");
+        let jr = journal_start(
+            Transfer::Move,
+            false,
+            Verify::Quick,
+            std::slice::from_ref(&src_file),
+            &dst,
+            &p,
+        )
+        .expect("journal");
         let journal = jr.path.clone();
         drop(jr);
 
         assert!(resume(&journal, Arc::new(tracker())).unwrap());
-        assert_eq!(std::fs::read(&dst_file).unwrap(), b"AAAA", "unrecorded replace with same size+mtime must not be skipped");
-        assert!(!src_file.exists(), "move deletes verified source after replacing");
+        assert_eq!(
+            std::fs::read(&dst_file).unwrap(),
+            b"AAAA",
+            "unrecorded replace with same size+mtime must not be skipped"
+        );
+        assert!(
+            !src_file.exists(),
+            "move deletes verified source after replacing"
+        );
         let _ = std::fs::remove_dir_all(&base);
     }
 
@@ -8823,13 +10002,27 @@ mod tests {
 
         set_journal_dir(std::env::temp_dir().join("rf-journals-test"));
         let p = plan(std::slice::from_ref(&src), &dst, false);
-        let jr = journal_start(Transfer::Move, false, Verify::Quick, std::slice::from_ref(&src), &dst, &p).expect("journal");
+        let jr = journal_start(
+            Transfer::Move,
+            false,
+            Verify::Quick,
+            std::slice::from_ref(&src),
+            &dst,
+            &p,
+        )
+        .expect("journal");
         let journal = jr.path.clone();
         drop(jr);
 
         assert!(resume(&journal, Arc::new(tracker())).unwrap());
-        assert_eq!(std::fs::read(dst.join("kaynak/sub/f.txt")).unwrap(), b"data");
-        assert!(!src.exists(), "resumed cross-volume move must remove empty source folders");
+        assert_eq!(
+            std::fs::read(dst.join("kaynak/sub/f.txt")).unwrap(),
+            b"data"
+        );
+        assert!(
+            !src.exists(),
+            "resumed cross-volume move must remove empty source folders"
+        );
         let _ = std::fs::remove_dir_all(&base);
     }
 
@@ -8853,10 +10046,51 @@ mod tests {
         let mut ba = [0u8; 64];
         let mut bb = [0u8; 64];
 
-        assert!(same_readers(&mut ShortReader { data: &a, step: 7 }, &mut ShortReader { data: &a, step: 13 }, &mut ba, &mut bb).unwrap());
-        assert!(!same_readers(&mut ShortReader { data: &a, step: 7 }, &mut ShortReader { data: &b_diff, step: 13 }, &mut ba, &mut bb).unwrap());
-        assert!(!same_readers(&mut ShortReader { data: &a, step: 7 }, &mut ShortReader { data: &a[..99], step: 13 }, &mut ba, &mut bb).unwrap());
-        assert!(!same_readers(&mut ShortReader { data: &a[..99], step: 7 }, &mut ShortReader { data: &a, step: 13 }, &mut ba, &mut bb).unwrap());
+        assert!(
+            same_readers(
+                &mut ShortReader { data: &a, step: 7 },
+                &mut ShortReader { data: &a, step: 13 },
+                &mut ba,
+                &mut bb
+            )
+            .unwrap()
+        );
+        assert!(
+            !same_readers(
+                &mut ShortReader { data: &a, step: 7 },
+                &mut ShortReader {
+                    data: &b_diff,
+                    step: 13
+                },
+                &mut ba,
+                &mut bb
+            )
+            .unwrap()
+        );
+        assert!(
+            !same_readers(
+                &mut ShortReader { data: &a, step: 7 },
+                &mut ShortReader {
+                    data: &a[..99],
+                    step: 13
+                },
+                &mut ba,
+                &mut bb
+            )
+            .unwrap()
+        );
+        assert!(
+            !same_readers(
+                &mut ShortReader {
+                    data: &a[..99],
+                    step: 7
+                },
+                &mut ShortReader { data: &a, step: 13 },
+                &mut ba,
+                &mut bb
+            )
+            .unwrap()
+        );
     }
 
     /// Simulated two-volume classifier for Astra-01 tests (single physical volume in isolated workspace):
@@ -8875,14 +10109,10 @@ mod tests {
         let bytes_b = b"VOL-B-PAYLOAD-BRAVO-9876543210-DISTINCT";
         let bytes_old = b"PRE-EXISTING-DESTINATION-BYTES";
 
-        for (case_ix, &(a_first, dst_preexisting)) in [
-            (true, false),
-            (false, false),
-            (true, true),
-            (false, true),
-        ]
-        .iter()
-        .enumerate()
+        for (case_ix, &(a_first, dst_preexisting)) in
+            [(true, false), (false, false), (true, true), (false, true)]
+                .iter()
+                .enumerate()
         {
             let case_dir = root.join(format!("case_{case_ix}"));
             let vol_a = case_dir.join("vol_a");
@@ -8909,16 +10139,37 @@ mod tests {
             let t = Arc::new(answering(Resolve::Replace));
             let is_same_vol = simulated_same_vol(&vol_b);
             assert!(
-                transfer_with_volume_check(Transfer::Move, &sources, &dest, t.clone(), &is_same_vol).unwrap(),
+                transfer_with_volume_check(
+                    Transfer::Move,
+                    &sources,
+                    &dest,
+                    t.clone(),
+                    &is_same_vol
+                )
+                .unwrap(),
                 "case {case_ix} (a_first={a_first}, dst_preexisting={dst_preexisting})"
             );
 
-            assert!(!src_a.exists() && !src_b.exists(), "both sources moved in case {case_ix}");
+            assert!(
+                !src_a.exists() && !src_b.exists(),
+                "both sources moved in case {case_ix}"
+            );
             let d1 = dest.join("rapor.txt");
             let d2 = dest.join("rapor (2).txt");
-            assert!(d1.is_file() && d2.is_file(), "two distinct destinations must exist in case {case_ix}");
-            assert_eq!(std::fs::read(&d1).unwrap(), bytes_a, "first moved input preserved at rapor.txt in case {case_ix}");
-            assert_eq!(std::fs::read(&d2).unwrap(), bytes_b, "second moved input preserved at rapor (2).txt in case {case_ix}");
+            assert!(
+                d1.is_file() && d2.is_file(),
+                "two distinct destinations must exist in case {case_ix}"
+            );
+            assert_eq!(
+                std::fs::read(&d1).unwrap(),
+                bytes_a,
+                "first moved input preserved at rapor.txt in case {case_ix}"
+            );
+            assert_eq!(
+                std::fs::read(&d2).unwrap(),
+                bytes_b,
+                "second moved input preserved at rapor (2).txt in case {case_ix}"
+            );
 
             // Undo must restore BOTH files to their original folders under their original basename (`rapor.txt`).
             let pairs = t.results.lock().unwrap().clone();
@@ -8928,10 +10179,24 @@ mod tests {
                 undo_move_with_volume_check(&pairs, undo_tracker, &is_same_vol).unwrap(),
                 "undo succeeded in case {case_ix}"
             );
-            assert!(!d1.exists() && !d2.exists(), "destinations emptied after undo in case {case_ix}");
-            assert_eq!(std::fs::read(&src_a).unwrap(), bytes_a, "vol_a/rapor.txt restored with exact bytes in case {case_ix}");
-            assert_eq!(std::fs::read(&src_b).unwrap(), bytes_b, "vol_b/rapor.txt restored with exact bytes in case {case_ix}");
-            assert!(!vol_b.join("rapor (2).txt").exists(), "collision suffix stripped on undo in case {case_ix}");
+            assert!(
+                !d1.exists() && !d2.exists(),
+                "destinations emptied after undo in case {case_ix}"
+            );
+            assert_eq!(
+                std::fs::read(&src_a).unwrap(),
+                bytes_a,
+                "vol_a/rapor.txt restored with exact bytes in case {case_ix}"
+            );
+            assert_eq!(
+                std::fs::read(&src_b).unwrap(),
+                bytes_b,
+                "vol_b/rapor.txt restored with exact bytes in case {case_ix}"
+            );
+            assert!(
+                !vol_b.join("rapor (2).txt").exists(),
+                "collision suffix stripped on undo in case {case_ix}"
+            );
         }
         let _ = std::fs::remove_dir_all(&root);
     }
@@ -8970,10 +10235,22 @@ mod tests {
             )
             .unwrap()
         );
-        assert_eq!(std::fs::read(dest.join("pkg/notes.txt")).unwrap(), b"notes-from-A");
-        assert_eq!(std::fs::read(dest.join("pkg/notes (2).txt")).unwrap(), b"notes-from-B");
-        assert_eq!(std::fs::read(dest.join("pkg/sub/deep.txt")).unwrap(), b"deep-from-A");
-        assert_eq!(std::fs::read(dest.join("pkg/sub (2)/deep.txt")).unwrap(), b"deep-from-B");
+        assert_eq!(
+            std::fs::read(dest.join("pkg/notes.txt")).unwrap(),
+            b"notes-from-A"
+        );
+        assert_eq!(
+            std::fs::read(dest.join("pkg/notes (2).txt")).unwrap(),
+            b"notes-from-B"
+        );
+        assert_eq!(
+            std::fs::read(dest.join("pkg/sub/deep.txt")).unwrap(),
+            b"deep-from-A"
+        );
+        assert_eq!(
+            std::fs::read(dest.join("pkg/sub (2)/deep.txt")).unwrap(),
+            b"deep-from-B"
+        );
 
         // Part 2: Mid-operation cancellation during cross-volume stage after same-volume rename completes
         let cancel_dir = root.join("cancel");
@@ -8998,7 +10275,8 @@ mod tests {
         let mut ct = Tracker::new(
             Box::new(move |_, _, name| {
                 // Report #0 is `here`'s completed rename; Report #1+ is `CopyFile2` chunk 1 of `there`.
-                if name.as_deref() == Some("rapor.txt") && nr2.fetch_add(1, Ordering::Relaxed) >= 1 {
+                if name.as_deref() == Some("rapor.txt") && nr2.fetch_add(1, Ordering::Relaxed) >= 1
+                {
                     cf2.store(true, Ordering::Relaxed);
                 }
             }),
@@ -9023,8 +10301,15 @@ mod tests {
         .unwrap();
         assert!(!finished, "cancelled mixed-volume move returns Ok(false)");
         // Same-volume `c_src_a` completed before cancellation; cross-volume `c_src_b` MUST survive at source!
-        assert_eq!(std::fs::read(c_dest.join("rapor.txt")).unwrap(), b"safe-A-bytes");
-        assert_eq!(std::fs::read(&c_src_b).unwrap(), big_b, "interrupted cross-volume source must never be deleted");
+        assert_eq!(
+            std::fs::read(c_dest.join("rapor.txt")).unwrap(),
+            b"safe-A-bytes"
+        );
+        assert_eq!(
+            std::fs::read(&c_src_b).unwrap(),
+            big_b,
+            "interrupted cross-volume source must never be deleted"
+        );
 
         // Part 3: Cancellation at `here` conflict dialog stops before `there` starts
         let prompt_dir = root.join("prompt_cancel");
@@ -9050,10 +10335,22 @@ mod tests {
             )
             .unwrap()
         );
-        assert_eq!(std::fs::read(p_vol_a.join("rapor.txt")).unwrap(), b"prompt-A");
-        assert_eq!(std::fs::read(p_vol_b.join("rapor.txt")).unwrap(), b"prompt-B");
-        assert_eq!(std::fs::read(p_dest.join("rapor.txt")).unwrap(), b"prompt-OLD");
-        assert!(!p_dest.join("rapor (2).txt").exists(), "`there` must not run after `here` prompt cancel");
+        assert_eq!(
+            std::fs::read(p_vol_a.join("rapor.txt")).unwrap(),
+            b"prompt-A"
+        );
+        assert_eq!(
+            std::fs::read(p_vol_b.join("rapor.txt")).unwrap(),
+            b"prompt-B"
+        );
+        assert_eq!(
+            std::fs::read(p_dest.join("rapor.txt")).unwrap(),
+            b"prompt-OLD"
+        );
+        assert!(
+            !p_dest.join("rapor (2).txt").exists(),
+            "`there` must not run after `here` prompt cancel"
+        );
 
         let _ = std::fs::remove_dir_all(&root);
     }
@@ -9076,7 +10373,14 @@ mod tests {
 
             let t = Arc::new(tracker());
             t.set_verify(initial_mode);
-            let (mut out, jr) = execute(Transfer::Move, std::slice::from_ref(&src_file), &dst_dir, &t, 1, false);
+            let (mut out, jr) = execute(
+                Transfer::Move,
+                std::slice::from_ref(&src_file),
+                &dst_dir,
+                &t,
+                1,
+                false,
+            );
             if let Some(j) = jr {
                 j.close();
             }
@@ -9087,24 +10391,51 @@ mod tests {
             mutated[32_768] ^= 0x55;
             {
                 use std::io::Write;
-                let mut f = std::fs::OpenOptions::new().write(true).open(&dst_file).unwrap();
+                let mut f = std::fs::OpenOptions::new()
+                    .write(true)
+                    .open(&dst_file)
+                    .unwrap();
                 f.write_all(&mutated).unwrap();
                 f.set_modified(orig_mtime).unwrap();
             }
             // Refresh recorded dst_id to equal the in-place write time so ONLY full byte readback can catch it
             out.copied[0].dst_id = crate::fastdelete::file_identity(&dst_file).ok();
-            assert!(same_meta(&src_file, &dst_file), "size and mtime still match within metadata slack");
+            assert!(
+                same_meta(&src_file, &dst_file),
+                "size and mtime still match within metadata slack"
+            );
 
-            let err = finish(Transfer::Move, std::slice::from_ref(&src_file), &dst_dir, &t, out)
-                .expect_err("same-size/same-mtime byte corruption must fail cross-volume Move");
-            let cleanup_err = err.downcast_ref::<MoveCleanupError>().expect("typed MoveCleanupError");
+            let err = finish(
+                Transfer::Move,
+                std::slice::from_ref(&src_file),
+                &dst_dir,
+                &t,
+                out,
+            )
+            .expect_err("same-size/same-mtime byte corruption must fail cross-volume Move");
+            let cleanup_err = err
+                .downcast_ref::<MoveCleanupError>()
+                .expect("typed MoveCleanupError");
             assert_eq!(cleanup_err.unverified, vec![src_file.clone()]);
-            assert!(cleanup_err.recovery_path.as_ref().is_some_and(|p| p.is_file()), "recovery record written");
+            assert!(
+                cleanup_err
+                    .recovery_path
+                    .as_ref()
+                    .is_some_and(|p| p.is_file()),
+                "recovery record written"
+            );
             if let Some(rec) = &cleanup_err.recovery_path {
                 let _ = std::fs::remove_file(rec);
             }
-            assert_eq!(std::fs::read(&src_file).unwrap(), orig_bytes, "original source bytes MUST survive");
-            assert!(t.results.lock().unwrap().is_empty(), "unverified move must not record completed undo pair");
+            assert_eq!(
+                std::fs::read(&src_file).unwrap(),
+                orig_bytes,
+                "original source bytes MUST survive"
+            );
+            assert!(
+                t.results.lock().unwrap().is_empty(),
+                "unverified move must not record completed undo pair"
+            );
         }
         let _ = std::fs::remove_dir_all(&root);
     }
@@ -9141,22 +10472,39 @@ mod tests {
 
             let t = Arc::new(tracker());
             let is_same_vol = simulated_same_vol(&vol_b);
-            let err = transfer_with_volume_check(Transfer::Move, std::slice::from_ref(&victim), &dst, t.clone(), &is_same_vol)
-                .expect_err("post-verify source replacement must not return Ok(true)");
-            let ce = err.downcast_ref::<MoveCleanupError>().expect("typed MoveCleanupError");
+            let err = transfer_with_volume_check(
+                Transfer::Move,
+                std::slice::from_ref(&victim),
+                &dst,
+                t.clone(),
+                &is_same_vol,
+            )
+            .expect_err("post-verify source replacement must not return Ok(true)");
+            let ce = err
+                .downcast_ref::<MoveCleanupError>()
+                .expect("typed MoveCleanupError");
             assert_eq!(ce.report.files.len(), 1);
             assert!(
-                matches!(ce.report.files[0].2, FileCleanupOutcome::SkippedChangedIdentity { .. }),
+                matches!(
+                    ce.report.files[0].2,
+                    FileCleanupOutcome::SkippedChangedIdentity { .. }
+                ),
                 "expected SkippedChangedIdentity, got {:?}",
                 ce.report.files
             );
-            assert!(ce.recovery_path.as_ref().is_some_and(|p| p.is_file()), "recovery JSON preserved");
+            assert!(
+                ce.recovery_path.as_ref().is_some_and(|p| p.is_file()),
+                "recovery JSON preserved"
+            );
             assert_eq!(
                 std::fs::read(&victim).unwrap(),
                 b"NEW-UNRELATED-FILE-AFTER-VERIFY",
                 "newly swapped source file MUST NOT be deleted"
             );
-            assert_eq!(std::fs::read(dst.join("report.txt")).unwrap(), b"ORIGINAL-MOVED-CONTENT");
+            assert_eq!(
+                std::fs::read(dst.join("report.txt")).unwrap(),
+                b"ORIGINAL-MOVED-CONTENT"
+            );
             assert!(t.results.lock().unwrap().is_empty());
         }
 
@@ -9189,16 +10537,41 @@ mod tests {
                 &is_same_vol,
             )
             .expect_err("denied source deletion must surface MoveCleanupError");
-            let ce = err.downcast_ref::<MoveCleanupError>().expect("typed MoveCleanupError");
+            let ce = err
+                .downcast_ref::<MoveCleanupError>()
+                .expect("typed MoveCleanupError");
             assert!(!f_ok.exists(), "unlocked sibling was removed");
-            assert_eq!(std::fs::read(&f_locked).unwrap(), b"locked-payload", "undeletable source survived");
-            assert_eq!(std::fs::read(dst.join("unlocked.txt")).unwrap(), b"unlocked-payload");
-            assert_eq!(std::fs::read(dst.join("locked.txt")).unwrap(), b"locked-payload");
+            assert_eq!(
+                std::fs::read(&f_locked).unwrap(),
+                b"locked-payload",
+                "undeletable source survived"
+            );
+            assert_eq!(
+                std::fs::read(dst.join("unlocked.txt")).unwrap(),
+                b"unlocked-payload"
+            );
+            assert_eq!(
+                std::fs::read(dst.join("locked.txt")).unwrap(),
+                b"locked-payload"
+            );
 
-            let ok_outcome = ce.report.files.iter().find(|(s, _, _)| s == &f_ok).map(|(_, _, o)| o);
-            let locked_outcome = ce.report.files.iter().find(|(s, _, _)| s == &f_locked).map(|(_, _, o)| o);
+            let ok_outcome = ce
+                .report
+                .files
+                .iter()
+                .find(|(s, _, _)| s == &f_ok)
+                .map(|(_, _, o)| o);
+            let locked_outcome = ce
+                .report
+                .files
+                .iter()
+                .find(|(s, _, _)| s == &f_locked)
+                .map(|(_, _, o)| o);
             assert_eq!(ok_outcome, Some(&FileCleanupOutcome::Removed));
-            assert!(matches!(locked_outcome, Some(FileCleanupOutcome::Failed { .. })), "{locked_outcome:?}");
+            assert!(
+                matches!(locked_outcome, Some(FileCleanupOutcome::Failed { .. })),
+                "{locked_outcome:?}"
+            );
             assert!(ce.recovery_path.as_ref().is_some_and(|p| p.is_file()));
             // Only the truly completed item (`f_ok`) is recorded on `tracker.results`
             assert_eq!(t.results.lock().unwrap().len(), 1);
@@ -9233,22 +10606,40 @@ mod tests {
                         .arg(&innocent_hook)
                         .output()
                         .unwrap();
-                    assert!(out.status.success(), "mklink /J failed: {}", String::from_utf8_lossy(&out.stderr));
+                    assert!(
+                        out.status.success(),
+                        "mklink /J failed: {}",
+                        String::from_utf8_lossy(&out.stderr)
+                    );
                 }));
             });
 
             let t = Arc::new(tracker());
             let is_same_vol = simulated_same_vol(&vol_b);
-            let err = transfer_with_volume_check(Transfer::Move, std::slice::from_ref(&src_tree), &dst, t, &is_same_vol)
-                .expect_err("parent junction swap must be caught and reported as failure");
-            let ce = err.downcast_ref::<MoveCleanupError>().expect("typed MoveCleanupError");
+            let err = transfer_with_volume_check(
+                Transfer::Move,
+                std::slice::from_ref(&src_tree),
+                &dst,
+                t,
+                &is_same_vol,
+            )
+            .expect_err("parent junction swap must be caught and reported as failure");
+            let ce = err
+                .downcast_ref::<MoveCleanupError>()
+                .expect("typed MoveCleanupError");
             assert!(
-                matches!(ce.report.files[0].2, FileCleanupOutcome::SkippedChangedIdentity { .. }),
+                matches!(
+                    ce.report.files[0].2,
+                    FileCleanupOutcome::SkippedChangedIdentity { .. }
+                ),
                 "file cleanup refused junction redirect: {:?}",
                 ce.report.files
             );
             assert!(
-                ce.report.dirs.iter().any(|(d, o)| d == &sub && *o == DirCleanupOutcome::SkippedReparseOrRedirected),
+                ce.report
+                    .dirs
+                    .iter()
+                    .any(|(d, o)| d == &sub && *o == DirCleanupOutcome::SkippedReparseOrRedirected),
                 "dir cleanup refused junction removal: {:?}",
                 ce.report.dirs
             );
@@ -9257,8 +10648,14 @@ mod tests {
                 b"INNOCENT-TARGET-MUST-SURVIVE",
                 "innocent file behind junction MUST remain intact"
             );
-            assert_eq!(std::fs::read(real_backup.join("data.txt")).unwrap(), b"MOVED-SOURCE-DATA");
-            let _ = std::process::Command::new("cmd").args(["/C", "rmdir"]).arg(&sub).output();
+            assert_eq!(
+                std::fs::read(real_backup.join("data.txt")).unwrap(),
+                b"MOVED-SOURCE-DATA"
+            );
+            let _ = std::process::Command::new("cmd")
+                .args(["/C", "rmdir"])
+                .arg(&sub)
+                .output();
         }
 
         // 4. Expected retained non-empty folder (skipped sibling in cross-volume folder merge) succeeds cleanly
@@ -9274,13 +10671,29 @@ mod tests {
             let t = Arc::new(answering(Resolve::Skip));
             let is_same_vol = simulated_same_vol(&vol_b);
             assert!(
-                transfer_with_volume_check(Transfer::Move, &[vol_b.join("shared")], &dst, t, &is_same_vol).unwrap(),
+                transfer_with_volume_check(
+                    Transfer::Move,
+                    &[vol_b.join("shared")],
+                    &dst,
+                    t,
+                    &is_same_vol
+                )
+                .unwrap(),
                 "legitimately non-empty folder with skipped sibling must return Ok(true)"
             );
             assert!(!vol_b.join("shared/move_me.txt").exists());
-            assert_eq!(std::fs::read(vol_b.join("shared/skip_me.txt")).unwrap(), b"kept-at-source");
-            assert_eq!(std::fs::read(dst.join("shared/move_me.txt")).unwrap(), b"moved-across");
-            assert_eq!(std::fs::read(dst.join("shared/skip_me.txt")).unwrap(), b"kept-at-dest");
+            assert_eq!(
+                std::fs::read(vol_b.join("shared/skip_me.txt")).unwrap(),
+                b"kept-at-source"
+            );
+            assert_eq!(
+                std::fs::read(dst.join("shared/move_me.txt")).unwrap(),
+                b"moved-across"
+            );
+            assert_eq!(
+                std::fs::read(dst.join("shared/skip_me.txt")).unwrap(),
+                b"kept-at-dest"
+            );
         }
 
         // 5. Cancel right after verification stops before source cleanup
@@ -9301,10 +10714,21 @@ mod tests {
             });
             let is_same_vol = simulated_same_vol(&vol_b);
             assert!(
-                !transfer_with_volume_check(Transfer::Move, std::slice::from_ref(&f), &dst, t, &is_same_vol).unwrap(),
+                !transfer_with_volume_check(
+                    Transfer::Move,
+                    std::slice::from_ref(&f),
+                    &dst,
+                    t,
+                    &is_same_vol
+                )
+                .unwrap(),
                 "post-verify cancel returns Ok(false)"
             );
-            assert_eq!(std::fs::read(&f).unwrap(), b"must-stay-on-cancel", "source untouched on cancel");
+            assert_eq!(
+                std::fs::read(&f).unwrap(),
+                b"must-stay-on-cancel",
+                "source untouched on cancel"
+            );
         }
 
         let _ = std::fs::remove_dir_all(&root);
@@ -9350,10 +10774,15 @@ mod tests {
                 COPYFILE2_PROGRESS_CONTINUE
             }
             let (sw, dw) = (long_path(&s_carry), long_path(&part_carry));
-            let cctx = CrashCtx { slept_for_checkpoint: AtomicBool::new(false), sig_path };
+            let cctx = CrashCtx {
+                slept_for_checkpoint: AtomicBool::new(false),
+                sig_path,
+            };
             let params = COPYFILE2_EXTENDED_PARAMETERS {
                 dwSize: std::mem::size_of::<COPYFILE2_EXTENDED_PARAMETERS>() as u32,
-                dwCopyFlags: windows::Win32::Storage::FileSystem::COPYFILE_FLAGS(COPY_FILE_RESTARTABLE.0),
+                dwCopyFlags: windows::Win32::Storage::FileSystem::COPYFILE_FLAGS(
+                    COPY_FILE_RESTARTABLE.0,
+                ),
                 pfCancel: std::ptr::null_mut(),
                 pProgressRoutine: Some(park_after_restart_checkpoint),
                 pvCallbackContext: &cctx as *const CrashCtx as *mut core::ffi::c_void,
@@ -9376,7 +10805,15 @@ mod tests {
             std::fs::write(&src_file, b"OUR-SOURCE-INVOICE").unwrap();
 
             let p = plan(std::slice::from_ref(&src_file), &dst_dir, false);
-            let jr = journal_start(Transfer::Move, false, Verify::Full, std::slice::from_ref(&src_file), &dst_dir, &p).expect("journal");
+            let jr = journal_start(
+                Transfer::Move,
+                false,
+                Verify::Full,
+                std::slice::from_ref(&src_file),
+                &dst_dir,
+                &p,
+            )
+            .expect("journal");
             let journal = jr.path.clone();
             drop(jr); // simulate crash before copy
 
@@ -9384,24 +10821,53 @@ mod tests {
             std::fs::write(&dst_file, b"THIRD-PARTY-UNRELATED-INVOICE").unwrap();
 
             // Resume without `ask`: must NOT assume ownership or overwrite; must keep journal & source!
-            let err = resume(&journal, Arc::new(tracker())).expect_err("must report destination conflict");
-            let re = err.downcast_ref::<ResumeError>().expect("typed ResumeError");
+            let err = resume(&journal, Arc::new(tracker()))
+                .expect_err("must report destination conflict");
+            let re = err
+                .downcast_ref::<ResumeError>()
+                .expect("typed ResumeError");
             assert!(
-                re.issues.iter().any(|x| matches!(x, ResumeIssue::DestinationConflict { .. })),
+                re.issues
+                    .iter()
+                    .any(|x| matches!(x, ResumeIssue::DestinationConflict { .. })),
                 "expected DestinationConflict, got {:?}",
                 re.issues
             );
-            assert!(journal.is_file(), "recovery journal retained on unresolved conflict");
-            assert_eq!(std::fs::read(&dst_file).unwrap(), b"THIRD-PARTY-UNRELATED-INVOICE", "third-party file intact");
-            assert_eq!(std::fs::read(&src_file).unwrap(), b"OUR-SOURCE-INVOICE", "source retained");
+            assert!(
+                journal.is_file(),
+                "recovery journal retained on unresolved conflict"
+            );
+            assert_eq!(
+                std::fs::read(&dst_file).unwrap(),
+                b"THIRD-PARTY-UNRELATED-INVOICE",
+                "third-party file intact"
+            );
+            assert_eq!(
+                std::fs::read(&src_file).unwrap(),
+                b"OUR-SOURCE-INVOICE",
+                "source retained"
+            );
 
             // Safe retry with `KeepBoth` conflict reconfirmation preserves BOTH files and completes!
             let retry_tracker = Arc::new(answering(Resolve::KeepBoth));
-            assert!(resume(&journal, retry_tracker).unwrap(), "safe retry completes after reconfirmation");
+            assert!(
+                resume(&journal, retry_tracker).unwrap(),
+                "safe retry completes after reconfirmation"
+            );
             assert!(!journal.exists(), "journal closed after clean retry");
-            assert!(!src_file.exists(), "move source removed after verified KeepBoth destination");
-            assert_eq!(std::fs::read(&dst_file).unwrap(), b"THIRD-PARTY-UNRELATED-INVOICE", "third-party file STILL intact");
-            assert_eq!(std::fs::read(dst_dir.join("invoice (2).pdf")).unwrap(), b"OUR-SOURCE-INVOICE");
+            assert!(
+                !src_file.exists(),
+                "move source removed after verified KeepBoth destination"
+            );
+            assert_eq!(
+                std::fs::read(&dst_file).unwrap(),
+                b"THIRD-PARTY-UNRELATED-INVOICE",
+                "third-party file STILL intact"
+            );
+            assert_eq!(
+                std::fs::read(dst_dir.join("invoice (2).pdf")).unwrap(),
+                b"OUR-SOURCE-INVOICE"
+            );
         }
 
         // 2. Third-party replaces BOTH an originally approved Replace target AND a `"F"`-completed target
@@ -9421,7 +10887,15 @@ mod tests {
             let mut p = plan(&[s1.clone(), s2.clone()], &dst_dir, false);
             let n_conf = p.conflicts.len();
             p.resolve(&vec![Resolve::Replace; n_conf]);
-            let jr = journal_start(Transfer::Move, false, Verify::Full, &[s1.clone(), s2.clone()], &dst_dir, &p).expect("journal");
+            let jr = journal_start(
+                Transfer::Move,
+                false,
+                Verify::Full,
+                &[s1.clone(), s2.clone()],
+                &dst_dir,
+                &p,
+            )
+            .expect("journal");
             let tag = jr.path.file_stem().unwrap().to_string_lossy().into_owned();
             let ix_map: Vec<usize> = (0..p.jobs.len()).collect();
             let t_run = tracker();
@@ -9456,13 +10930,34 @@ mod tests {
             std::fs::remove_file(&d2).unwrap();
             std::fs::write(&d2, b"THIRD-PARTY-NEW-D2").unwrap();
 
-            let err = resume(&journal, Arc::new(tracker())).expect_err("must catch both third-party mutations");
-            let re = err.downcast_ref::<ResumeError>().expect("typed ResumeError");
-            assert!(re.issues.iter().any(|x| matches!(x, ResumeIssue::FinishedDestinationModified { .. })), "{:?}", re.issues);
-            assert!(re.issues.iter().any(|x| matches!(x, ResumeIssue::ApprovedTargetChanged { .. })), "{:?}", re.issues);
-            assert_eq!(std::fs::read(&d1).unwrap(), b"USER-EDITED-FINISHED-FILE-LATER");
+            let err = resume(&journal, Arc::new(tracker()))
+                .expect_err("must catch both third-party mutations");
+            let re = err
+                .downcast_ref::<ResumeError>()
+                .expect("typed ResumeError");
+            assert!(
+                re.issues
+                    .iter()
+                    .any(|x| matches!(x, ResumeIssue::FinishedDestinationModified { .. })),
+                "{:?}",
+                re.issues
+            );
+            assert!(
+                re.issues
+                    .iter()
+                    .any(|x| matches!(x, ResumeIssue::ApprovedTargetChanged { .. })),
+                "{:?}",
+                re.issues
+            );
+            assert_eq!(
+                std::fs::read(&d1).unwrap(),
+                b"USER-EDITED-FINISHED-FILE-LATER"
+            );
             assert_eq!(std::fs::read(&d2).unwrap(), b"THIRD-PARTY-NEW-D2");
-            assert!(s1.is_file() && s2.is_file(), "neither source deleted when destination was modified by another party");
+            assert!(
+                s1.is_file() && s2.is_file(),
+                "neither source deleted when destination was modified by another party"
+            );
             assert!(journal.is_file(), "journal retained");
             discard(&journal);
         }
@@ -9477,16 +10972,34 @@ mod tests {
             std::fs::write(&s, b"SECRET-SOURCE-BYTES").unwrap();
 
             let p = plan(std::slice::from_ref(&s), &dst_dir, false);
-            let jr = journal_start(Transfer::Move, false, Verify::Full, std::slice::from_ref(&s), &dst_dir, &p).expect("journal");
+            let jr = journal_start(
+                Transfer::Move,
+                false,
+                Verify::Full,
+                std::slice::from_ref(&s),
+                &dst_dir,
+                &p,
+            )
+            .expect("journal");
             let journal = jr.path.clone();
             drop(jr);
 
             // Revoke read sharing via an exclusive handle (`share_mode(0)` -> `ERROR_SHARING_VIOLATION`)
-            let exclusive_lock = std::fs::OpenOptions::new().read(true).write(true).share_mode(0).open(&s).unwrap();
-            let err = resume(&journal, Arc::new(tracker())).expect_err("inaccessible source must NOT be skipped as NotFound");
-            let re = err.downcast_ref::<ResumeError>().expect("typed ResumeError");
+            let exclusive_lock = std::fs::OpenOptions::new()
+                .read(true)
+                .write(true)
+                .share_mode(0)
+                .open(&s)
+                .unwrap();
+            let err = resume(&journal, Arc::new(tracker()))
+                .expect_err("inaccessible source must NOT be skipped as NotFound");
+            let re = err
+                .downcast_ref::<ResumeError>()
+                .expect("typed ResumeError");
             assert!(
-                re.issues.iter().any(|x| matches!(x, ResumeIssue::SourceAccessError { .. })),
+                re.issues
+                    .iter()
+                    .any(|x| matches!(x, ResumeIssue::SourceAccessError { .. })),
                 "expected SourceAccessError, got {:?}",
                 re.issues
             );
@@ -9494,9 +11007,15 @@ mod tests {
             drop(exclusive_lock);
 
             // Safe retry after access is restored succeeds and cleans up!
-            assert!(resume(&journal, Arc::new(tracker())).unwrap(), "retry succeeds once access restored");
+            assert!(
+                resume(&journal, Arc::new(tracker())).unwrap(),
+                "retry succeeds once access restored"
+            );
             assert!(!s.exists() && !journal.exists());
-            assert_eq!(std::fs::read(dst_dir.join("secret.bin")).unwrap(), b"SECRET-SOURCE-BYTES");
+            assert_eq!(
+                std::fs::read(dst_dir.join("secret.bin")).unwrap(),
+                b"SECRET-SOURCE-BYTES"
+            );
         }
 
         // 4. Exercise BOTH `CopyFile2` restart paths (`restart = true` carry-on AND failed-restart fallback)
@@ -9507,8 +11026,12 @@ mod tests {
             std::fs::create_dir_all(&src_dir).unwrap();
             std::fs::create_dir_all(&dst_dir).unwrap();
 
-            let payload_ok: Vec<u8> = (0..(8 * 1024 * 1024u32)).map(|i| ((i * 17 + 3) % 253) as u8).collect();
-            let payload_fallback: Vec<u8> = (0..262_144u32).map(|i| ((i * 29 + 7) % 251) as u8).collect();
+            let payload_ok: Vec<u8> = (0..(8 * 1024 * 1024u32))
+                .map(|i| ((i * 17 + 3) % 253) as u8)
+                .collect();
+            let payload_fallback: Vec<u8> = (0..262_144u32)
+                .map(|i| ((i * 29 + 7) % 251) as u8)
+                .collect();
             let s_carry = src_dir.join("carry_on.bin");
             let s_fallback = src_dir.join("corrupt_part_fallback.bin");
             std::fs::write(&s_carry, &payload_ok).unwrap();
@@ -9533,7 +11056,8 @@ mod tests {
             let tag = jr.path.file_stem().unwrap().to_string_lossy().into_owned();
             let ix_carry = p.jobs.iter().position(|j| j.src == s_carry).unwrap();
             let ix_fallback = p.jobs.iter().position(|j| j.src == s_fallback).unwrap();
-            let (part_carry, inode_carry) = allocate_owned_part(&dst_dir.join("carry_on.bin"), &tag).unwrap();
+            let (part_carry, inode_carry) =
+                allocate_owned_part(&dst_dir.join("carry_on.bin"), &tag).unwrap();
             jr.record_partial(ix_carry, &part_carry, inode_carry);
             let (part_fallback, inode_fallback) = allocate_owned_part(&d_fallback, &tag).unwrap();
             jr.record_partial(ix_fallback, &part_fallback, inode_fallback);
@@ -9575,8 +11099,15 @@ mod tests {
                 "expected mid-stream crash between 1 and {} bytes, got {stopped_bytes}",
                 payload_ok.len()
             );
-            assert!(part_carry.is_file(), "mid-stream restartable .rfpart preserved on disk after crash");
-            assert_eq!(plain_file_inode(&part_carry).unwrap(), inode_carry, "owned .rfpart inode preserved");
+            assert!(
+                part_carry.is_file(),
+                "mid-stream restartable .rfpart preserved on disk after crash"
+            );
+            assert_eq!(
+                plain_file_inode(&part_carry).unwrap(),
+                inode_carry,
+                "owned .rfpart inode preserved"
+            );
             assert_ne!(
                 std::fs::read(&part_carry).unwrap(),
                 payload_ok,
@@ -9588,7 +11119,11 @@ mod tests {
             // `ERROR_ACCESS_DENIED` and exercises the remove-owned-`.rfpart` + fresh-copy fallback
             // while leaving the pre-existing approved target `dst/corrupt_part_fallback.bin` intact!
             std::fs::write(&part_fallback, vec![0xEEu8; payload_fallback.len() + 4096]).unwrap();
-            assert_eq!(plain_file_inode(&part_fallback).unwrap(), inode_fallback, "same owned inode");
+            assert_eq!(
+                plain_file_inode(&part_fallback).unwrap(),
+                inode_fallback,
+                "same owned inode"
+            );
             let pf_w = long_path(&part_fallback);
             unsafe {
                 SetFileAttributesW(PCWSTR(pf_w.as_ptr()), FILE_ATTRIBUTE_READONLY).unwrap();
@@ -9597,7 +11132,10 @@ mod tests {
             let carried_before = RESTART_CARRIED_ON_COUNT.load(Ordering::Relaxed);
             let fallback_before = RESTART_FALLBACK_COUNT.load(Ordering::Relaxed);
 
-            assert!(resume(&journal, Arc::new(tracker())).unwrap(), "both restart paths complete cleanly");
+            assert!(
+                resume(&journal, Arc::new(tracker())).unwrap(),
+                "both restart paths complete cleanly"
+            );
             assert_eq!(
                 RESTART_CARRIED_ON_COUNT.load(Ordering::Relaxed) - carried_before,
                 1,
@@ -9609,9 +11147,18 @@ mod tests {
                 "Path B must exercise the failed-restart remove-.rfpart + fresh-copy fallback"
             );
             assert!(!journal.exists());
-            assert!(!part_carry.exists() && !part_fallback.exists(), "all .rfpart files cleaned up");
-            assert!(!s_carry.exists() && !s_fallback.exists(), "verified move sources cleaned up");
-            assert_eq!(std::fs::read(dst_dir.join("carry_on.bin")).unwrap(), payload_ok);
+            assert!(
+                !part_carry.exists() && !part_fallback.exists(),
+                "all .rfpart files cleaned up"
+            );
+            assert!(
+                !s_carry.exists() && !s_fallback.exists(),
+                "verified move sources cleaned up"
+            );
+            assert_eq!(
+                std::fs::read(dst_dir.join("carry_on.bin")).unwrap(),
+                payload_ok
+            );
             assert_eq!(std::fs::read(&d_fallback).unwrap(), payload_fallback);
         }
         TEST_RESTARTABLE_MIN.with(|c| c.set(None));
@@ -9637,7 +11184,11 @@ mod tests {
         };
 
         fn overwrite_in_place_restoring_mtime(p: &Path, new_bytes: &[u8]) {
-            let mut f = std::fs::OpenOptions::new().read(true).write(true).open(p).unwrap();
+            let mut f = std::fs::OpenOptions::new()
+                .read(true)
+                .write(true)
+                .open(p)
+                .unwrap();
             let mut info = BY_HANDLE_FILE_INFORMATION::default();
             unsafe { GetFileInformationByHandle(HANDLE(f.as_raw_handle()), &mut info).unwrap() };
             let orig_write = ((info.ftLastWriteTime.dwHighDateTime as i64) << 32)
@@ -9685,14 +11236,35 @@ mod tests {
 
             let t = Arc::new(tracker());
             let is_same_vol = simulated_same_vol(&vol_b);
-            let err = transfer_with_volume_check(Transfer::Move, std::slice::from_ref(&src_f), &dst, t.clone(), &is_same_vol)
-                .expect_err("missing destination at commit must abort source deletion");
-            let ce = err.downcast_ref::<MoveCleanupError>().expect("typed MoveCleanupError");
-            assert!(matches!(ce.report.files[0].2, FileCleanupOutcome::SkippedChangedIdentity { .. }), "{:?}", ce.report.files);
+            let err = transfer_with_volume_check(
+                Transfer::Move,
+                std::slice::from_ref(&src_f),
+                &dst,
+                t.clone(),
+                &is_same_vol,
+            )
+            .expect_err("missing destination at commit must abort source deletion");
+            let ce = err
+                .downcast_ref::<MoveCleanupError>()
+                .expect("typed MoveCleanupError");
+            assert!(
+                matches!(
+                    ce.report.files[0].2,
+                    FileCleanupOutcome::SkippedChangedIdentity { .. }
+                ),
+                "{:?}",
+                ce.report.files
+            );
             assert!(ce.recovery_path.as_ref().is_some_and(|p| p.is_file()));
-            assert_eq!(std::fs::read(&src_f).unwrap(), b"IRREPLACEABLE-SOURCE-PAYLOAD-01");
+            assert_eq!(
+                std::fs::read(&src_f).unwrap(),
+                b"IRREPLACEABLE-SOURCE-PAYLOAD-01"
+            );
             assert!(!dst_f.exists());
-            assert!(t.results.lock().unwrap().is_empty(), "no destructive undo pair when source survived");
+            assert!(
+                t.results.lock().unwrap().is_empty(),
+                "no destructive undo pair when source survived"
+            );
         }
 
         // 2. Destination REPLACED after comparison (`POST_VERIFY_HOOK`) -> source MUST survive!
@@ -9715,12 +11287,33 @@ mod tests {
 
             let t = Arc::new(tracker());
             let is_same_vol = simulated_same_vol(&vol_b);
-            let err = transfer_with_volume_check(Transfer::Move, std::slice::from_ref(&src_f), &dst, t.clone(), &is_same_vol)
-                .expect_err("replaced destination at commit must abort source deletion");
-            let ce = err.downcast_ref::<MoveCleanupError>().expect("typed MoveCleanupError");
-            assert!(matches!(ce.report.files[0].2, FileCleanupOutcome::SkippedChangedIdentity { .. }), "{:?}", ce.report.files);
-            assert_eq!(std::fs::read(&src_f).unwrap(), b"ORIGINAL-32-BYTE-MOVED-PAYLOAD!!");
-            assert_eq!(std::fs::read(&dst_f).unwrap(), b"FOREIGN-32-BYTE-REPLACEMENT-DATA");
+            let err = transfer_with_volume_check(
+                Transfer::Move,
+                std::slice::from_ref(&src_f),
+                &dst,
+                t.clone(),
+                &is_same_vol,
+            )
+            .expect_err("replaced destination at commit must abort source deletion");
+            let ce = err
+                .downcast_ref::<MoveCleanupError>()
+                .expect("typed MoveCleanupError");
+            assert!(
+                matches!(
+                    ce.report.files[0].2,
+                    FileCleanupOutcome::SkippedChangedIdentity { .. }
+                ),
+                "{:?}",
+                ce.report.files
+            );
+            assert_eq!(
+                std::fs::read(&src_f).unwrap(),
+                b"ORIGINAL-32-BYTE-MOVED-PAYLOAD!!"
+            );
+            assert_eq!(
+                std::fs::read(&dst_f).unwrap(),
+                b"FOREIGN-32-BYTE-REPLACEMENT-DATA"
+            );
             assert!(t.results.lock().unwrap().is_empty());
         }
 
@@ -9737,17 +11330,40 @@ mod tests {
             let dst_hook = dst_f.clone();
             POST_VERIFY_HOOK.with(|slot| {
                 *slot.borrow_mut() = Some(Box::new(move || {
-                    overwrite_in_place_restoring_mtime(&dst_hook, b"EXACT-CORRUPT!-BYTES-1234567890!");
+                    overwrite_in_place_restoring_mtime(
+                        &dst_hook,
+                        b"EXACT-CORRUPT!-BYTES-1234567890!",
+                    );
                 }));
             });
 
             let t = Arc::new(tracker());
             let is_same_vol = simulated_same_vol(&vol_b);
-            let err = transfer_with_volume_check(Transfer::Move, std::slice::from_ref(&src_f), &dst, t.clone(), &is_same_vol)
-                .expect_err("in-place destination mutation with restored timestamp must abort source deletion");
-            let ce = err.downcast_ref::<MoveCleanupError>().expect("typed MoveCleanupError");
-            assert!(matches!(ce.report.files[0].2, FileCleanupOutcome::SkippedChangedIdentity { .. }), "{:?}", ce.report.files);
-            assert_eq!(std::fs::read(&src_f).unwrap(), b"EXACT-VERIFIED-BYTES-1234567890!");
+            let err = transfer_with_volume_check(
+                Transfer::Move,
+                std::slice::from_ref(&src_f),
+                &dst,
+                t.clone(),
+                &is_same_vol,
+            )
+            .expect_err(
+                "in-place destination mutation with restored timestamp must abort source deletion",
+            );
+            let ce = err
+                .downcast_ref::<MoveCleanupError>()
+                .expect("typed MoveCleanupError");
+            assert!(
+                matches!(
+                    ce.report.files[0].2,
+                    FileCleanupOutcome::SkippedChangedIdentity { .. }
+                ),
+                "{:?}",
+                ce.report.files
+            );
+            assert_eq!(
+                std::fs::read(&src_f).unwrap(),
+                b"EXACT-VERIFIED-BYTES-1234567890!"
+            );
             assert!(t.results.lock().unwrap().is_empty());
         }
 
@@ -9765,7 +11381,10 @@ mod tests {
             let src_hook = src_edited.clone();
             POST_VERIFY_HOOK.with(|slot| {
                 *slot.borrow_mut() = Some(Box::new(move || {
-                    overwrite_in_place_restoring_mtime(&src_hook, b"NEWER-BYTES-WITH-RESTORED-MTIME!");
+                    overwrite_in_place_restoring_mtime(
+                        &src_hook,
+                        b"NEWER-BYTES-WITH-RESTORED-MTIME!",
+                    );
                 }));
             });
 
@@ -9775,15 +11394,25 @@ mod tests {
                 // Both `s_path` and `d_path` are held with `FILE_SHARE_READ` ONLY during commit:
                 // concurrent write and delete opens MUST be rejected by the OS kernel.
                 assert!(
-                    std::fs::OpenOptions::new().write(true).open(s_path).is_err(),
+                    std::fs::OpenOptions::new()
+                        .write(true)
+                        .open(s_path)
+                        .is_err(),
                     "source write must be blocked during commit"
                 );
                 assert!(
-                    std::fs::OpenOptions::new().write(true).open(d_path).is_err(),
+                    std::fs::OpenOptions::new()
+                        .write(true)
+                        .open(d_path)
+                        .is_err(),
                     "destination write must be blocked during commit"
                 );
                 assert!(
-                    std::fs::OpenOptions::new().access_mode(0x0001_0000).share_mode(7).open(d_path).is_err(),
+                    std::fs::OpenOptions::new()
+                        .access_mode(0x0001_0000)
+                        .share_mode(7)
+                        .open(d_path)
+                        .is_err(),
                     "destination DELETE open must be blocked during commit"
                 );
                 lock_checked_cb.store(true, Ordering::SeqCst);
@@ -9807,16 +11436,34 @@ mod tests {
             )
             .expect_err("same-size source edit with restored timestamp must retain edited source");
 
-            assert!(lock_checked.load(Ordering::SeqCst), "commit lock hook executed on clean sibling");
-            let ce = err.downcast_ref::<MoveCleanupError>().expect("typed MoveCleanupError");
+            assert!(
+                lock_checked.load(Ordering::SeqCst),
+                "commit lock hook executed on clean sibling"
+            );
+            let ce = err
+                .downcast_ref::<MoveCleanupError>()
+                .expect("typed MoveCleanupError");
             assert!(ce.recovery_path.as_ref().is_some_and(|p| p.is_file()));
-            assert_eq!(std::fs::read(&src_edited).unwrap(), b"NEWER-BYTES-WITH-RESTORED-MTIME!");
-            assert_eq!(std::fs::read(dst.join("edited_src.bin")).unwrap(), b"OLDER-BYTES-AT-COPY-TIME-0000001");
+            assert_eq!(
+                std::fs::read(&src_edited).unwrap(),
+                b"NEWER-BYTES-WITH-RESTORED-MTIME!"
+            );
+            assert_eq!(
+                std::fs::read(dst.join("edited_src.bin")).unwrap(),
+                b"OLDER-BYTES-AT-COPY-TIME-0000001"
+            );
             assert!(!src_ok.exists(), "clean sibling source moved cleanly");
-            assert_eq!(std::fs::read(dst.join("clean_sibling.bin")).unwrap(), b"CLEAN-SIBLING-BYTES-000000000002");
+            assert_eq!(
+                std::fs::read(dst.join("clean_sibling.bin")).unwrap(),
+                b"CLEAN-SIBLING-BYTES-000000000002"
+            );
 
             let undo_pairs = t.results.lock().unwrap().clone();
-            assert_eq!(undo_pairs, vec![(src_ok, dst.join("clean_sibling.bin"))], "partial undo records ONLY completed item");
+            assert_eq!(
+                undo_pairs,
+                vec![(src_ok, dst.join("clean_sibling.bin"))],
+                "partial undo records ONLY completed item"
+            );
         }
 
         let _ = std::fs::remove_dir_all(&root);
@@ -9865,15 +11512,27 @@ mod tests {
             .expect_err("denied mkdir on empty source folder must not return Ok(true)");
             TEST_MKDIR_FAIL_PATHS.with(|slot| slot.borrow_mut().clear());
 
-            let ce = err.downcast_ref::<MoveCleanupError>().expect("typed MoveCleanupError");
+            let ce = err
+                .downcast_ref::<MoveCleanupError>()
+                .expect("typed MoveCleanupError");
             assert!(!ce.dir_errors.is_empty(), "dir_errors recorded: {ce:?}");
-            assert!(empty_src.is_dir(), "empty source directory MUST NOT be removed when mkdir failed");
             assert!(
-                std::fs::symlink_metadata(&empty_src).unwrap().file_attributes() & FILE_ATTRIBUTE_READONLY.0 != 0,
+                empty_src.is_dir(),
+                "empty source directory MUST NOT be removed when mkdir failed"
+            );
+            assert!(
+                std::fs::symlink_metadata(&empty_src)
+                    .unwrap()
+                    .file_attributes()
+                    & FILE_ATTRIBUTE_READONLY.0
+                    != 0,
                 "read-only attribute on empty source directory preserved"
             );
             assert!(!blocked_dst.exists());
-            assert!(t.results.lock().unwrap().is_empty(), "no destructive undo recorded");
+            assert!(
+                t.results.lock().unwrap().is_empty(),
+                "no destructive undo recorded"
+            );
             unsafe {
                 let _ = SetFileAttributesW(PCWSTR(src_w.as_ptr()), FILE_FLAGS_AND_ATTRIBUTES(0));
             }
@@ -9893,20 +11552,38 @@ mod tests {
 
             TEST_MKDIR_FAIL_PATHS.with(|slot| {
                 slot.borrow_mut().clear();
-                slot.borrow_mut().insert(dst.join("project").join("secret_sub"));
+                slot.borrow_mut()
+                    .insert(dst.join("project").join("secret_sub"));
             });
 
             let t = Arc::new(tracker());
             let is_same_vol = simulated_same_vol(&vol_b);
-            let err = transfer_with_volume_check(Transfer::Move, std::slice::from_ref(&tree), &dst, t.clone(), &is_same_vol)
-                .expect_err("denied nested mkdir must surface MoveCleanupError");
+            let err = transfer_with_volume_check(
+                Transfer::Move,
+                std::slice::from_ref(&tree),
+                &dst,
+                t.clone(),
+                &is_same_vol,
+            )
+            .expect_err("denied nested mkdir must surface MoveCleanupError");
             TEST_MKDIR_FAIL_PATHS.with(|slot| slot.borrow_mut().clear());
 
-            let ce = err.downcast_ref::<MoveCleanupError>().expect("typed MoveCleanupError");
+            let ce = err
+                .downcast_ref::<MoveCleanupError>()
+                .expect("typed MoveCleanupError");
             assert!(!ce.dir_errors.is_empty());
-            assert!(deep_empty.is_dir(), "nested empty directory inside failed subtree preserved");
-            assert_eq!(std::fs::read(blocked_sub.join("design.doc")).unwrap(), b"NESTED-DESIGN");
-            assert!(tree.is_dir(), "parent source folder retained because nested subtree survived");
+            assert!(
+                deep_empty.is_dir(),
+                "nested empty directory inside failed subtree preserved"
+            );
+            assert_eq!(
+                std::fs::read(blocked_sub.join("design.doc")).unwrap(),
+                b"NESTED-DESIGN"
+            );
+            assert!(
+                tree.is_dir(),
+                "parent source folder retained because nested subtree survived"
+            );
             assert!(
                 !t.results.lock().unwrap().iter().any(|(s, _)| s == &tree),
                 "top-level folder must NOT be recorded in undo when nested subtree stayed behind"
@@ -9934,24 +11611,45 @@ mod tests {
             let p = plan(std::slice::from_ref(&src_dir), &dst, false);
             let blocker_file = dst.join("hidden_ro_folder");
             std::fs::write(&blocker_file, b"UNRELATED-PLAIN-FILE").unwrap();
-            let attrs_before = std::fs::symlink_metadata(&blocker_file).unwrap().file_attributes();
-            assert_eq!(attrs_before & (FILE_ATTRIBUTE_READONLY.0 | FILE_ATTRIBUTE_HIDDEN.0), 0);
+            let attrs_before = std::fs::symlink_metadata(&blocker_file)
+                .unwrap()
+                .file_attributes();
+            assert_eq!(
+                attrs_before & (FILE_ATTRIBUTE_READONLY.0 | FILE_ATTRIBUTE_HIDDEN.0),
+                0
+            );
 
             let t = Arc::new(tracker());
             let out = run_jobs(p, &t, 2, None, Vec::new());
             let mut reserved = HashSet::new();
-            let err = finish_with_reserved(Transfer::Move, std::slice::from_ref(&src_dir), &dst, &t, out, &mut reserved)
-                .expect_err("existing file blocking planned directory must fail closed");
+            let err = finish_with_reserved(
+                Transfer::Move,
+                std::slice::from_ref(&src_dir),
+                &dst,
+                &t,
+                out,
+                &mut reserved,
+            )
+            .expect_err("existing file blocking planned directory must fail closed");
             assert!(err.downcast_ref::<MoveCleanupError>().is_some());
 
-            let attrs_after = std::fs::symlink_metadata(&blocker_file).unwrap().file_attributes();
-            assert_eq!(std::fs::read(&blocker_file).unwrap(), b"UNRELATED-PLAIN-FILE", "blocker file bytes intact");
+            let attrs_after = std::fs::symlink_metadata(&blocker_file)
+                .unwrap()
+                .file_attributes();
+            assert_eq!(
+                std::fs::read(&blocker_file).unwrap(),
+                b"UNRELATED-PLAIN-FILE",
+                "blocker file bytes intact"
+            );
             assert_eq!(
                 attrs_after & (FILE_ATTRIBUTE_READONLY.0 | FILE_ATTRIBUTE_HIDDEN.0),
                 0,
                 "SetFileAttributesW must NEVER taint an unverified replacement file"
             );
-            assert_eq!(std::fs::read(src_dir.join("inside.txt")).unwrap(), b"INSIDE-FOLDER");
+            assert_eq!(
+                std::fs::read(src_dir.join("inside.txt")).unwrap(),
+                b"INSIDE-FOLDER"
+            );
             unsafe {
                 let _ = SetFileAttributesW(PCWSTR(src_w.as_ptr()), FILE_FLAGS_AND_ATTRIBUTES(0));
             }
@@ -9974,11 +11672,19 @@ mod tests {
 
             let t = Arc::new(tracker());
             let is_same_vol = simulated_same_vol(&vol_b);
-            let err = transfer_with_volume_check(Transfer::Move, std::slice::from_ref(&enum_dir), &dst, t.clone(), &is_same_vol)
-                .expect_err("interrupted directory enumeration must fail closed");
+            let err = transfer_with_volume_check(
+                Transfer::Move,
+                std::slice::from_ref(&enum_dir),
+                &dst,
+                t.clone(),
+                &is_same_vol,
+            )
+            .expect_err("interrupted directory enumeration must fail closed");
             TEST_READ_DIR_FAIL_AT.with(|slot| *slot.borrow_mut() = None);
 
-            let ce = err.downcast_ref::<MoveCleanupError>().expect("typed MoveCleanupError");
+            let ce = err
+                .downcast_ref::<MoveCleanupError>()
+                .expect("typed MoveCleanupError");
             assert!(!ce.plan_errors.is_empty(), "plan_errors recorded: {ce:?}");
             assert_eq!(std::fs::read(enum_dir.join("a.txt")).unwrap(), b"AAA");
             assert_eq!(std::fs::read(enum_dir.join("b.txt")).unwrap(), b"BBB");
@@ -10011,21 +11717,34 @@ mod tests {
 
             let t = Arc::new(tracker());
             let is_same_vol = simulated_same_vol(&vol_b);
-            let err = transfer_with_volume_check(Transfer::Move, std::slice::from_ref(&empty_swap), &dst, t.clone(), &is_same_vol)
-                .expect_err("replaced empty source directory must not be removed");
-            let ce = err.downcast_ref::<MoveCleanupError>().expect("typed MoveCleanupError");
+            let err = transfer_with_volume_check(
+                Transfer::Move,
+                std::slice::from_ref(&empty_swap),
+                &dst,
+                t.clone(),
+                &is_same_vol,
+            )
+            .expect_err("replaced empty source directory must not be removed");
+            let ce = err
+                .downcast_ref::<MoveCleanupError>()
+                .expect("typed MoveCleanupError");
             assert!(
-                ce.report
-                    .dirs
-                    .iter()
-                    .any(|(d, o)| d == &empty_swap && matches!(o, DirCleanupOutcome::SkippedChangedIdentity { .. })),
+                ce.report.dirs.iter().any(|(d, o)| d == &empty_swap
+                    && matches!(o, DirCleanupOutcome::SkippedChangedIdentity { .. })),
                 "expected SkippedChangedIdentity, got {:?}",
                 ce.report.dirs
             );
             assert!(empty_swap.is_dir(), "replacement empty directory survived");
-            assert_ne!(crate::fastdelete::dir_identity(&empty_swap).unwrap(), orig_id);
+            assert_ne!(
+                crate::fastdelete::dir_identity(&empty_swap).unwrap(),
+                orig_id
+            );
             assert!(
-                std::fs::symlink_metadata(&empty_swap).unwrap().file_attributes() & FILE_ATTRIBUTE_READONLY.0 != 0,
+                std::fs::symlink_metadata(&empty_swap)
+                    .unwrap()
+                    .file_attributes()
+                    & FILE_ATTRIBUTE_READONLY.0
+                    != 0,
                 "replacement directory read-only attribute untouched"
             );
             assert!(t.results.lock().unwrap().is_empty());
@@ -10067,7 +11786,15 @@ mod tests {
 
             TEST_RESTARTABLE_MIN.with(|c| c.set(Some(64 * 1024)));
             let p = plan(std::slice::from_ref(&src_f), &dst_dir, false);
-            let jr = journal_start(Transfer::Copy, false, Verify::Full, std::slice::from_ref(&src_f), &dst_dir, &p).unwrap();
+            let jr = journal_start(
+                Transfer::Copy,
+                false,
+                Verify::Full,
+                std::slice::from_ref(&src_f),
+                &dst_dir,
+                &p,
+            )
+            .unwrap();
             let tag = jr.path.file_stem().unwrap().to_string_lossy().into_owned();
             let journal = jr.path.clone();
             drop(jr);
@@ -10080,7 +11807,10 @@ mod tests {
                 SetFileAttributesW(PCWSTR(fp_w.as_ptr()), FILE_ATTRIBUTE_READONLY).unwrap();
             }
 
-            assert!(resume(&journal, Arc::new(tracker())).unwrap(), "resume succeeds via salted owned partial");
+            assert!(
+                resume(&journal, Arc::new(tracker())).unwrap(),
+                "resume succeeds via salted owned partial"
+            );
             TEST_RESTARTABLE_MIN.with(|c| c.set(None));
 
             assert_eq!(
@@ -10089,7 +11819,11 @@ mod tests {
                 "foreign same-name partial bytes MUST remain untouched"
             );
             assert!(
-                std::fs::symlink_metadata(&foreign_part).unwrap().file_attributes() & FILE_ATTRIBUTE_READONLY.0 != 0,
+                std::fs::symlink_metadata(&foreign_part)
+                    .unwrap()
+                    .file_attributes()
+                    & FILE_ATTRIBUTE_READONLY.0
+                    != 0,
                 "foreign same-name partial read-only attribute MUST remain untouched"
             );
             assert_eq!(std::fs::read(&dst_f).unwrap(), vec![0x5Au8; 131_072]);
@@ -10132,9 +11866,16 @@ mod tests {
                 approved_target_id: None,
             };
             run_job(&fresh_job, 0, &run_fresh).unwrap();
-            assert_eq!(std::fs::read(&foreign_fresh_part).unwrap(), b"FOREIGN-PREEXISTING-FRESH-PART");
+            assert_eq!(
+                std::fs::read(&foreign_fresh_part).unwrap(),
+                b"FOREIGN-PREEXISTING-FRESH-PART"
+            );
             assert!(
-                std::fs::symlink_metadata(&foreign_fresh_part).unwrap().file_attributes() & FILE_ATTRIBUTE_READONLY.0 != 0
+                std::fs::symlink_metadata(&foreign_fresh_part)
+                    .unwrap()
+                    .file_attributes()
+                    & FILE_ATTRIBUTE_READONLY.0
+                    != 0
             );
             assert_eq!(std::fs::read(&dst_fresh).unwrap(), vec![0x5Au8; 131_072]);
             unsafe {
@@ -10155,7 +11896,15 @@ mod tests {
 
             TEST_RESTARTABLE_MIN.with(|c| c.set(Some(64 * 1024)));
             let p = plan(std::slice::from_ref(&src_f), &dst_dir, false);
-            let jr = journal_start(Transfer::Copy, false, Verify::Full, std::slice::from_ref(&src_f), &dst_dir, &p).unwrap();
+            let jr = journal_start(
+                Transfer::Copy,
+                false,
+                Verify::Full,
+                std::slice::from_ref(&src_f),
+                &dst_dir,
+                &p,
+            )
+            .unwrap();
             let tag = jr.path.file_stem().unwrap().to_string_lossy().into_owned();
             let (owned_part, orig_inode) = allocate_owned_part(&dst_f, &tag).unwrap();
             jr.record_partial(0, &owned_part, orig_inode);
@@ -10177,9 +11926,16 @@ mod tests {
             assert!(resume(&journal, Arc::new(tracker())).unwrap());
             TEST_RESTARTABLE_MIN.with(|c| c.set(None));
 
-            assert_eq!(std::fs::read(&owned_part).unwrap(), b"SWAPPED-FOREIGN-PARTIAL-MUST-STAY");
+            assert_eq!(
+                std::fs::read(&owned_part).unwrap(),
+                b"SWAPPED-FOREIGN-PARTIAL-MUST-STAY"
+            );
             assert!(
-                std::fs::symlink_metadata(&owned_part).unwrap().file_attributes() & FILE_ATTRIBUTE_READONLY.0 != 0,
+                std::fs::symlink_metadata(&owned_part)
+                    .unwrap()
+                    .file_attributes()
+                    & FILE_ATTRIBUTE_READONLY.0
+                    != 0,
                 "swapped partial read-only attribute preserved"
             );
             assert_eq!(std::fs::read(&dst_f).unwrap(), vec![0x33u8; 131_072]);
@@ -10201,26 +11957,42 @@ mod tests {
 
             let journal = jrn_dir.join("legacy-6field.jrn");
             let mut w = crate::journal::Writer::create(&journal).unwrap();
-            w.record(&["B", "c", "0", "2", &ps(&dst_dir), &ps(&src_f)]).unwrap();
-            w.record(&["J", "c", "1", "14", &ps(&src_f), &ps(&dst_f)]).unwrap();
+            w.record(&["B", "c", "0", "2", &ps(&dst_dir), &ps(&src_f)])
+                .unwrap();
+            w.record(&["J", "c", "1", "14", &ps(&src_f), &ps(&dst_f)])
+                .unwrap();
             w.record(&["P"]).unwrap();
             w.sync().unwrap();
             drop(w);
 
-            let err = resume(&journal, Arc::new(tracker())).expect_err("6-field Replace must NOT auto-overwrite");
-            let re = err.downcast_ref::<ResumeError>().expect("typed ResumeError");
+            let err = resume(&journal, Arc::new(tracker()))
+                .expect_err("6-field Replace must NOT auto-overwrite");
+            let re = err
+                .downcast_ref::<ResumeError>()
+                .expect("typed ResumeError");
             assert!(
-                re.issues.iter().any(|x| matches!(x, ResumeIssue::MissingVerificationIdentity { .. })),
+                re.issues
+                    .iter()
+                    .any(|x| matches!(x, ResumeIssue::MissingVerificationIdentity { .. })),
                 "expected MissingVerificationIdentity, got {:?}",
                 re.issues
             );
             assert!(journal.is_file(), "legacy journal retained");
-            assert_eq!(std::fs::read(&dst_f).unwrap(), b"EXISTING-TARGET-MUST-SURVIVE");
+            assert_eq!(
+                std::fs::read(&dst_f).unwrap(),
+                b"EXISTING-TARGET-MUST-SURVIVE"
+            );
 
             // Interactive reconfirmation with `KeepBoth` completes safely without overwriting `dst_f`!
             assert!(resume(&journal, Arc::new(answering(Resolve::KeepBoth))).unwrap());
-            assert_eq!(std::fs::read(&dst_f).unwrap(), b"EXISTING-TARGET-MUST-SURVIVE");
-            assert_eq!(std::fs::read(dst_dir.join("legacy (2).txt")).unwrap(), b"NEW-LEGACY-SRC");
+            assert_eq!(
+                std::fs::read(&dst_f).unwrap(),
+                b"EXISTING-TARGET-MUST-SURVIVE"
+            );
+            assert_eq!(
+                std::fs::read(dst_dir.join("legacy (2).txt")).unwrap(),
+                b"NEW-LEGACY-SRC"
+            );
             assert!(!journal.exists());
         }
 
@@ -10238,21 +12010,40 @@ mod tests {
             let src_node = capture_node_identity(&src_f);
             let journal = jrn_dir.join("modern-missing-target-id.jrn");
             let mut w = crate::journal::Writer::create(&journal).unwrap();
-            w.record(&["B", "m", "0", "2", &ps(&dst_dir), &ps(&src_f)]).unwrap();
-            w.record(&["J", "c", "1", "13", &ps(&src_f), &ps(&dst_f), &encode_opt_node_id(src_node), "-"]).unwrap();
+            w.record(&["B", "m", "0", "2", &ps(&dst_dir), &ps(&src_f)])
+                .unwrap();
+            w.record(&[
+                "J",
+                "c",
+                "1",
+                "13",
+                &ps(&src_f),
+                &ps(&dst_f),
+                &encode_opt_node_id(src_node),
+                "-",
+            ])
+            .unwrap();
             w.record(&["P"]).unwrap();
             w.sync().unwrap();
             drop(w);
 
-            let err = resume(&journal, Arc::new(tracker())).expect_err("missing 8-field target ID must NOT auto-Replace");
-            let re = err.downcast_ref::<ResumeError>().expect("typed ResumeError");
+            let err = resume(&journal, Arc::new(tracker()))
+                .expect_err("missing 8-field target ID must NOT auto-Replace");
+            let re = err
+                .downcast_ref::<ResumeError>()
+                .expect("typed ResumeError");
             assert!(
-                re.issues.iter().any(|x| matches!(x, ResumeIssue::MissingVerificationIdentity { .. })),
+                re.issues
+                    .iter()
+                    .any(|x| matches!(x, ResumeIssue::MissingVerificationIdentity { .. })),
                 "{:?}",
                 re.issues
             );
             assert!(journal.is_file(), "journal retained");
-            assert_eq!(std::fs::read(&dst_f).unwrap(), b"UNPROBED-TARGET-MUST-SURVIVE");
+            assert_eq!(
+                std::fs::read(&dst_f).unwrap(),
+                b"UNPROBED-TARGET-MUST-SURVIVE"
+            );
             assert_eq!(std::fs::read(&src_f).unwrap(), b"MODERN-SOURCE");
             discard(&journal);
         }
@@ -10268,7 +12059,15 @@ mod tests {
             std::fs::write(&src_f, b"ORIGINAL-RENAME-SOURCE").unwrap();
 
             let p = plan(std::slice::from_ref(&src_f), &dst_dir, true);
-            let jr = journal_start(Transfer::Move, true, Verify::Off, std::slice::from_ref(&src_f), &dst_dir, &p).unwrap();
+            let jr = journal_start(
+                Transfer::Move,
+                true,
+                Verify::Off,
+                std::slice::from_ref(&src_f),
+                &dst_dir,
+                &p,
+            )
+            .unwrap();
             let journal = jr.path.clone();
             drop(jr);
 
@@ -10277,16 +12076,24 @@ mod tests {
             std::fs::rename(&src_f, &held_orig).unwrap();
             std::fs::write(&src_f, b"REPLACEMENT-WRONG-FILE").unwrap();
 
-            let err = resume(&journal, Arc::new(tracker())).expect_err("replaced rename source must be rejected");
-            let re = err.downcast_ref::<ResumeError>().expect("typed ResumeError");
+            let err = resume(&journal, Arc::new(tracker()))
+                .expect_err("replaced rename source must be rejected");
+            let re = err
+                .downcast_ref::<ResumeError>()
+                .expect("typed ResumeError");
             assert!(
-                re.issues.iter().any(|x| matches!(x, ResumeIssue::SourceChanged { .. })),
+                re.issues
+                    .iter()
+                    .any(|x| matches!(x, ResumeIssue::SourceChanged { .. })),
                 "expected SourceChanged, got {:?}",
                 re.issues
             );
             assert!(journal.is_file(), "journal retained");
             assert_eq!(std::fs::read(&src_f).unwrap(), b"REPLACEMENT-WRONG-FILE");
-            assert!(!dst_f.exists(), "wrong replacement source was NOT renamed to destination");
+            assert!(
+                !dst_f.exists(),
+                "wrong replacement source was NOT renamed to destination"
+            );
             discard(&journal);
         }
 
@@ -10301,7 +12108,15 @@ mod tests {
             std::fs::write(&src_f, b"EXPECTED-TAX-RETURN").unwrap();
 
             let p = plan(std::slice::from_ref(&src_f), &dst_dir, true);
-            let jr = journal_start(Transfer::Move, true, Verify::Off, std::slice::from_ref(&src_f), &dst_dir, &p).unwrap();
+            let jr = journal_start(
+                Transfer::Move,
+                true,
+                Verify::Off,
+                std::slice::from_ref(&src_f),
+                &dst_dir,
+                &p,
+            )
+            .unwrap();
             let journal = jr.path.clone();
             drop(jr);
 
@@ -10311,11 +12126,16 @@ mod tests {
             std::fs::rename(&src_f, &vanished_elsewhere).unwrap();
             std::fs::write(&dst_f, b"UNRELATED-FILE-AT-DST").unwrap();
 
-            let err = resume(&journal, Arc::new(tracker()))
-                .expect_err("missing rename source + unrelated destination must NOT claim completion");
-            let re = err.downcast_ref::<ResumeError>().expect("typed ResumeError");
+            let err = resume(&journal, Arc::new(tracker())).expect_err(
+                "missing rename source + unrelated destination must NOT claim completion",
+            );
+            let re = err
+                .downcast_ref::<ResumeError>()
+                .expect("typed ResumeError");
             assert!(
-                re.issues.iter().any(|x| matches!(x, ResumeIssue::SourceMissing { .. })),
+                re.issues
+                    .iter()
+                    .any(|x| matches!(x, ResumeIssue::SourceMissing { .. })),
                 "expected SourceMissing, got {:?}",
                 re.issues
             );
@@ -10337,21 +12157,31 @@ mod tests {
 
             let journal = jrn_dir.join("interactive-rename-missing-srcid.jrn");
             let mut w = crate::journal::Writer::create(&journal).unwrap();
-            w.record(&["B", "m", "1", "0", &ps(&dst_dir), &ps(&src_f)]).unwrap();
-            w.record(&["J", "r", "0", "32", &ps(&src_f), &ps(&dst_f), "-", "-"]).unwrap();
+            w.record(&["B", "m", "1", "0", &ps(&dst_dir), &ps(&src_f)])
+                .unwrap();
+            w.record(&["J", "r", "0", "32", &ps(&src_f), &ps(&dst_f), "-", "-"])
+                .unwrap();
             w.record(&["P"]).unwrap();
             w.sync().unwrap();
             drop(w);
 
-            let err = resume(&journal, Arc::new(answering(Resolve::Replace)))
-                .expect_err("interactive resume must NOT rename a source when expected_src_id is None");
-            let re = err.downcast_ref::<ResumeError>().expect("typed ResumeError");
+            let err = resume(&journal, Arc::new(answering(Resolve::Replace))).expect_err(
+                "interactive resume must NOT rename a source when expected_src_id is None",
+            );
+            let re = err
+                .downcast_ref::<ResumeError>()
+                .expect("typed ResumeError");
             assert!(
-                re.issues.iter().any(|x| matches!(x, ResumeIssue::MissingVerificationIdentity { .. })),
+                re.issues
+                    .iter()
+                    .any(|x| matches!(x, ResumeIssue::MissingVerificationIdentity { .. })),
                 "{:?}",
                 re.issues
             );
-            assert!(src_f.is_file() && !dst_f.exists(), "source preserved, nothing renamed");
+            assert!(
+                src_f.is_file() && !dst_f.exists(),
+                "source preserved, nothing renamed"
+            );
             assert!(journal.is_file(), "journal retained");
             discard(&journal);
         }
@@ -10366,7 +12196,8 @@ mod tests {
 
             let journal = jrn_dir.join("legacy-empty-dir.jrn");
             let mut w = crate::journal::Writer::create(&journal).unwrap();
-            w.record(&["B", "m", "0", "2", &ps(&dst_dir), &ps(&src_root)]).unwrap();
+            w.record(&["B", "m", "0", "2", &ps(&dst_dir), &ps(&src_root)])
+                .unwrap();
             w.record(&["S", &ps(&src_root)]).unwrap();
             w.record(&["P"]).unwrap();
             w.sync().unwrap();
@@ -10378,9 +12209,18 @@ mod tests {
 
             let err = resume(&journal, Arc::new(answering(Resolve::Replace)))
                 .expect_err("missing SI / unbound dst_dir on resumed move must fail closed");
-            assert!(err.downcast_ref::<MoveCleanupError>().is_some(), "expected MoveCleanupError: {err:#}");
-            assert!(src_root.is_dir(), "replaced empty source directory must NOT be deleted");
-            assert!(journal.is_file(), "journal retained on failed directory cleanup verification");
+            assert!(
+                err.downcast_ref::<MoveCleanupError>().is_some(),
+                "expected MoveCleanupError: {err:#}"
+            );
+            assert!(
+                src_root.is_dir(),
+                "replaced empty source directory must NOT be deleted"
+            );
+            assert!(
+                journal.is_file(),
+                "journal retained on failed directory cleanup verification"
+            );
             discard(&journal);
         }
 
@@ -10395,18 +12235,27 @@ mod tests {
 
             let mut p = plan(std::slice::from_ref(&ok_src), &dst_dir, false);
             let bad_sub = case.join("unreadable_sibling_root");
-            p.plan_errors.push((bad_sub.clone(), "simulated interrupted enumeration on sibling root".into()));
+            p.plan_errors.push((
+                bad_sub.clone(),
+                "simulated interrupted enumeration on sibling root".into(),
+            ));
             let srcs = vec![ok_src.clone(), bad_sub.clone()];
-            let jr = journal_start(Transfer::Move, false, Verify::Full, &srcs, &dst_dir, &p).unwrap();
+            let jr =
+                journal_start(Transfer::Move, false, Verify::Full, &srcs, &dst_dir, &p).unwrap();
             let journal = jr.path.clone();
             drop(jr);
 
             let err = resume(&journal, Arc::new(tracker()))
                 .expect_err("resumed transfer with persisted plan_errors must NOT return Ok(true)");
-            let mce = err.downcast_ref::<MoveCleanupError>().expect("typed MoveCleanupError");
+            let mce = err
+                .downcast_ref::<MoveCleanupError>()
+                .expect("typed MoveCleanupError");
             assert_eq!(mce.plan_errors.len(), 1);
             assert_eq!(mce.plan_errors[0].0, bad_sub);
-            assert!(journal.is_file(), "journal retained when persisted plan_errors exist");
+            assert!(
+                journal.is_file(),
+                "journal retained when persisted plan_errors exist"
+            );
             discard(&journal);
         }
 
@@ -10442,12 +12291,23 @@ mod tests {
             let ut = Arc::new(answering(Resolve::Replace));
             let err = undo_move(&expected, ut.clone())
                 .expect_err("occupied original name must return PartialUndoError, not Ok(true)");
-            let pe = err.downcast_ref::<PartialUndoError>().expect("typed PartialUndoError");
-            assert_eq!(std::fs::read(&orig_src).unwrap(), b"OCCUPANT-BYTES-MUST-SURVIVE");
+            let pe = err
+                .downcast_ref::<PartialUndoError>()
+                .expect("typed PartialUndoError");
+            assert_eq!(
+                std::fs::read(&orig_src).unwrap(),
+                b"OCCUPANT-BYTES-MUST-SURVIVE"
+            );
             let actual_landed = orig_dir.join("rapor (2).txt");
-            assert_eq!(std::fs::read(&actual_landed).unwrap(), b"UNDONE-ORIGINAL-BYTES");
+            assert_eq!(
+                std::fs::read(&actual_landed).unwrap(),
+                b"UNDONE-ORIGINAL-BYTES"
+            );
             assert_eq!(pe.rename_issues.len(), 1);
-            assert_eq!(pe.rename_issues[0].kind, UndoIssueKind::OriginalNameOccupied);
+            assert_eq!(
+                pe.rename_issues[0].kind,
+                UndoIssueKind::OriginalNameOccupied
+            );
             assert_eq!(pe.rename_issues[0].actual_landed, actual_landed);
             assert!(pe.recovery_path.as_ref().is_some_and(|p| p.is_file()));
             assert_eq!(ut.results.lock().unwrap()[0].1, actual_landed);
@@ -10485,12 +12345,20 @@ mod tests {
             PRE_UNDO_RENAME_HOOK.with(|slot| *slot.borrow_mut() = None);
             drop(held_slot.lock().unwrap().take());
 
-            let pe = err.downcast_ref::<PartialUndoError>().expect("typed PartialUndoError");
+            let pe = err
+                .downcast_ref::<PartialUndoError>()
+                .expect("typed PartialUndoError");
             let actual_landed = orig_dir.join("rapor (2).txt");
             assert!(!orig_src.exists(), "rename was denied");
-            assert_eq!(std::fs::read(&actual_landed).unwrap(), b"DENIED-RENAME-PAYLOAD");
+            assert_eq!(
+                std::fs::read(&actual_landed).unwrap(),
+                b"DENIED-RENAME-PAYLOAD"
+            );
             assert_eq!(pe.rename_issues.len(), 1);
-            assert!(matches!(pe.rename_issues[0].kind, UndoIssueKind::RenameFailed { .. }));
+            assert!(matches!(
+                pe.rename_issues[0].kind,
+                UndoIssueKind::RenameFailed { .. }
+            ));
             assert_eq!(pe.rename_issues[0].actual_landed, actual_landed);
             assert!(pe.recovery_path.as_ref().is_some_and(|p| p.is_file()));
         }
@@ -10526,13 +12394,22 @@ mod tests {
             ));
 
             let is_same_vol = simulated_same_vol(&cross_stage);
-            let expected = vec![(orig_a.clone(), moved_a.clone()), (orig_b.clone(), moved_b.clone())];
+            let expected = vec![
+                (orig_a.clone(), moved_a.clone()),
+                (orig_b.clone(), moved_b.clone()),
+            ];
             let err = undo_move_with_volume_check(&expected, ut.clone(), &is_same_vol)
                 .expect_err("mid-undo mixed-volume cancellation after item 1 moved must surface PartialUndoError");
-            let pe = err.downcast_ref::<PartialUndoError>().expect("typed PartialUndoError");
+            let pe = err
+                .downcast_ref::<PartialUndoError>()
+                .expect("typed PartialUndoError");
             assert!(pe.cancelled);
             assert_eq!(std::fs::read(&orig_a).unwrap(), b"FAST-SAME-VOL");
-            assert_eq!(std::fs::read(&moved_b).unwrap(), big_bytes, "interrupted cross-volume item preserved");
+            assert_eq!(
+                std::fs::read(&moved_b).unwrap(),
+                big_bytes,
+                "interrupted cross-volume item preserved"
+            );
             assert_eq!(pe.exact_restored.len(), 1);
             assert_eq!(pe.unrestored.len(), 1);
             assert_eq!(pe.unrestored[0].current_location, moved_b);
@@ -10578,7 +12455,10 @@ mod tests {
                     assert!(!rem.is_zero(), "bounded test barrier timed out after 20s");
                     let (ng, res) = self.cv.wait_timeout(g, rem).unwrap();
                     g = ng;
-                    assert!(!res.timed_out() || g.1 != cur_gen, "bounded test barrier timed out after 20s");
+                    assert!(
+                        !res.timed_out() || g.1 != cur_gen,
+                        "bounded test barrier timed out after 20s"
+                    );
                 }
             }
         }
@@ -10618,7 +12498,11 @@ mod tests {
                 let racer = std::thread::spawn(move || {
                     for step in 0..expected_leaves {
                         eb_racer.wait();
-                        let cur_dst = obs_racer.lock().unwrap().clone().expect("dst path published at barrier");
+                        let cur_dst = obs_racer
+                            .lock()
+                            .unwrap()
+                            .clone()
+                            .expect("dst path published at barrier");
                         assert!(
                             std::fs::remove_dir(&cur_dst).is_err(),
                             "concurrent destination directory deletion MUST be blocked during commit ({label} step {step})"
@@ -10657,10 +12541,19 @@ mod tests {
                 );
                 racer.join().unwrap();
 
-                assert!(!src_item.exists(), "source directory removed after protected commit ({label})");
-                assert!(target_dst.is_dir(), "verified destination directory survived commit ({label})");
+                assert!(
+                    !src_item.exists(),
+                    "source directory removed after protected commit ({label})"
+                );
+                assert!(
+                    target_dst.is_dir(),
+                    "verified destination directory survived commit ({label})"
+                );
                 if expected_leaves == 2 {
-                    assert!(target_dst.join("nested_empty").is_dir(), "nested empty destination survived");
+                    assert!(
+                        target_dst.join("nested_empty").is_dir(),
+                        "nested empty destination survived"
+                    );
                 }
                 assert_eq!(
                     *t.results.lock().unwrap(),
@@ -10692,25 +12585,36 @@ mod tests {
                 *slot.borrow_mut() = Some(Box::new(move || {
                     let w = long_path(&dv_hook);
                     unsafe {
-                        let _ = SetFileAttributesW(PCWSTR(w.as_ptr()), FILE_FLAGS_AND_ATTRIBUTES(0));
+                        let _ =
+                            SetFileAttributesW(PCWSTR(w.as_ptr()), FILE_FLAGS_AND_ATTRIBUTES(0));
                     }
                     std::fs::remove_dir(&dv_hook).unwrap();
                 }));
             });
             let t1 = Arc::new(tracker());
             let is_same_vol = simulated_same_vol(&vol_b);
-            let err1 = transfer_with_volume_check(Transfer::Move, std::slice::from_ref(&empty_src), &dst, t1.clone(), &is_same_vol)
-                .expect_err("vanished empty destination must retain source");
-            let ce1 = err1.downcast_ref::<MoveCleanupError>().expect("typed MoveCleanupError");
+            let err1 = transfer_with_volume_check(
+                Transfer::Move,
+                std::slice::from_ref(&empty_src),
+                &dst,
+                t1.clone(),
+                &is_same_vol,
+            )
+            .expect_err("vanished empty destination must retain source");
+            let ce1 = err1
+                .downcast_ref::<MoveCleanupError>()
+                .expect("typed MoveCleanupError");
+            assert!(ce1.report.dirs.iter().any(|(d, o)| d == &empty_src
+                && matches!(o, DirCleanupOutcome::SkippedChangedIdentity { .. })));
             assert!(
-                ce1.report
-                    .dirs
-                    .iter()
-                    .any(|(d, o)| d == &empty_src && matches!(o, DirCleanupOutcome::SkippedChangedIdentity { .. }))
+                empty_src.is_dir(),
+                "empty source survived vanished destination"
             );
-            assert!(empty_src.is_dir(), "empty source survived vanished destination");
             assert_ne!(
-                std::fs::symlink_metadata(&empty_src).unwrap().file_attributes() & FILE_ATTRIBUTE_READONLY.0,
+                std::fs::symlink_metadata(&empty_src)
+                    .unwrap()
+                    .file_attributes()
+                    & FILE_ATTRIBUTE_READONLY.0,
                 0,
                 "source read-only attribute untouched"
             );
@@ -10737,24 +12641,39 @@ mod tests {
                 }));
             });
             let t2 = Arc::new(tracker());
-            let err2 = transfer_with_volume_check(Transfer::Move, std::slice::from_ref(&nested_root), &dst, t2.clone(), &is_same_vol)
-                .expect_err("replaced nested destination must retain nested source subtree");
-            let ce2 = err2.downcast_ref::<MoveCleanupError>().expect("typed MoveCleanupError");
+            let err2 = transfer_with_volume_check(
+                Transfer::Move,
+                std::slice::from_ref(&nested_root),
+                &dst,
+                t2.clone(),
+                &is_same_vol,
+            )
+            .expect_err("replaced nested destination must retain nested source subtree");
+            let ce2 = err2
+                .downcast_ref::<MoveCleanupError>()
+                .expect("typed MoveCleanupError");
+            assert!(ce2.report.dirs.iter().any(|(d, o)| d == &nested_child
+                && matches!(o, DirCleanupOutcome::SkippedChangedIdentity { .. })));
             assert!(
-                ce2.report
-                    .dirs
-                    .iter()
-                    .any(|(d, o)| d == &nested_child && matches!(o, DirCleanupOutcome::SkippedChangedIdentity { .. }))
+                nested_child.is_dir() && nested_root.is_dir(),
+                "nested source structure preserved"
             );
-            assert!(nested_child.is_dir() && nested_root.is_dir(), "nested source structure preserved");
-            assert_eq!(std::fs::read(&dst_child).unwrap(), b"FOREIGN-REPLACEMENT-FILE");
             assert_eq!(
-                std::fs::symlink_metadata(&dst_child).unwrap().file_attributes()
+                std::fs::read(&dst_child).unwrap(),
+                b"FOREIGN-REPLACEMENT-FILE"
+            );
+            assert_eq!(
+                std::fs::symlink_metadata(&dst_child)
+                    .unwrap()
+                    .file_attributes()
                     & (FILE_ATTRIBUTE_HIDDEN.0 | FILE_ATTRIBUTE_READONLY.0),
                 FILE_ATTRIBUTE_HIDDEN.0,
                 "foreign replacement file metadata untouched"
             );
-            assert!(t2.results.lock().unwrap().is_empty(), "no false undo pair for retained nested tree");
+            assert!(
+                t2.results.lock().unwrap().is_empty(),
+                "no false undo pair for retained nested tree"
+            );
         }
 
         // 3. Failure to acquire destination delete-protection (conflicting `DELETE` handle held on
@@ -10771,10 +12690,14 @@ mod tests {
 
             for (src_item, lock_rel) in [
                 (empty_src.clone(), PathBuf::from("unprotectable_empty")),
-                (nested_src.clone(), PathBuf::from("unprotectable_parent").join("sub_empty")),
+                (
+                    nested_src.clone(),
+                    PathBuf::from("unprotectable_parent").join("sub_empty"),
+                ),
             ] {
                 let target_lock_path = dst.join(&lock_rel);
-                let held_delete_handle: Arc<Mutex<Option<std::fs::File>>> = Arc::new(Mutex::new(None));
+                let held_delete_handle: Arc<Mutex<Option<std::fs::File>>> =
+                    Arc::new(Mutex::new(None));
                 let h_slot = held_delete_handle.clone();
                 let tl_hook = target_lock_path.clone();
                 POST_VERIFY_HOOK.with(|slot| {
@@ -10793,18 +12716,34 @@ mod tests {
 
                 let t = Arc::new(tracker());
                 let is_same_vol = simulated_same_vol(&vol_b);
-                let err = transfer_with_volume_check(Transfer::Move, std::slice::from_ref(&src_item), &dst, t.clone(), &is_same_vol)
-                    .expect_err("inability to acquire delete-protection on destination must retain source");
+                let err = transfer_with_volume_check(
+                    Transfer::Move,
+                    std::slice::from_ref(&src_item),
+                    &dst,
+                    t.clone(),
+                    &is_same_vol,
+                )
+                .expect_err(
+                    "inability to acquire delete-protection on destination must retain source",
+                );
                 drop(held_delete_handle.lock().unwrap().take());
 
-                let ce = err.downcast_ref::<MoveCleanupError>().expect("typed MoveCleanupError");
+                let ce = err
+                    .downcast_ref::<MoveCleanupError>()
+                    .expect("typed MoveCleanupError");
                 assert!(
-                    ce.report.dirs.iter().any(|(_, o)| matches!(o, DirCleanupOutcome::Failed { .. })),
+                    ce.report
+                        .dirs
+                        .iter()
+                        .any(|(_, o)| matches!(o, DirCleanupOutcome::Failed { .. })),
                     "expected DirCleanupOutcome::Failed, got {:?}",
                     ce.report.dirs
                 );
                 assert!(ce.recovery_path.as_ref().is_some_and(|p| p.is_file()));
-                assert!(src_item.is_dir(), "source directory survived protection failure");
+                assert!(
+                    src_item.is_dir(),
+                    "source directory survived protection failure"
+                );
                 assert!(t.results.lock().unwrap().is_empty());
             }
         }
@@ -10847,7 +12786,10 @@ mod tests {
                     assert!(!rem.is_zero(), "bounded test barrier timed out after 20s");
                     let (ng, res) = self.cv.wait_timeout(g, rem).unwrap();
                     g = ng;
-                    assert!(!res.timed_out() || g.1 != cur_gen, "bounded test barrier timed out after 20s");
+                    assert!(
+                        !res.timed_out() || g.1 != cur_gen,
+                        "bounded test barrier timed out after 20s"
+                    );
                 }
             }
         }
@@ -10872,7 +12814,11 @@ mod tests {
         }
 
         fn assert_ro_hidden_preserved(p: &Path, expected_bytes: &[u8]) {
-            assert_eq!(std::fs::read(p).unwrap(), expected_bytes, "unrelated bytes must remain untouched");
+            assert_eq!(
+                std::fs::read(p).unwrap(),
+                expected_bytes,
+                "unrelated bytes must remain untouched"
+            );
             let attrs = std::fs::symlink_metadata(p).unwrap().file_attributes();
             assert_eq!(
                 attrs & (FILE_ATTRIBUTE_READONLY.0 | FILE_ATTRIBUTE_HIDDEN.0),
@@ -10882,7 +12828,11 @@ mod tests {
             );
         }
 
-        fn spawn_authentic_midstream_crash_partial(src_file: &Path, part_file: &Path, sig_file: &Path) -> u64 {
+        fn spawn_authentic_midstream_crash_partial(
+            src_file: &Path,
+            part_file: &Path,
+            sig_file: &Path,
+        ) -> u64 {
             let _ = std::fs::remove_file(sig_file);
             let mut child = std::process::Command::new(std::env::current_exe().unwrap())
                 .args([
@@ -10931,7 +12881,8 @@ mod tests {
 
             let enter = Arc::new(Barrier::new(2));
             let leave = Arc::new(Barrier::new(2));
-            let published_stage: Arc<Mutex<Option<(StageWritePhase, PathBuf)>>> = Arc::new(Mutex::new(None));
+            let published_stage: Arc<Mutex<Option<(StageWritePhase, PathBuf)>>> =
+                Arc::new(Mutex::new(None));
 
             let eb_r = enter.clone();
             let lb_r = leave.clone();
@@ -10939,12 +12890,25 @@ mod tests {
             let aside_try = case.join("fresh_stage_aside.tmp");
             let racer = std::thread::spawn(move || {
                 eb_r.wait();
-                let (phase, stage_path) = pub_r.lock().unwrap().clone().expect("stage path at barrier");
+                let (phase, stage_path) = pub_r
+                    .lock()
+                    .unwrap()
+                    .clone()
+                    .expect("stage path at barrier");
                 assert_eq!(phase, StageWritePhase::FreshHandle);
-                assert!(std::fs::remove_file(&stage_path).is_err(), "allocated staging handle must block delete");
-                assert!(std::fs::rename(&stage_path, &aside_try).is_err(), "allocated staging handle must block rename");
                 assert!(
-                    std::fs::OpenOptions::new().write(true).open(&stage_path).is_err(),
+                    std::fs::remove_file(&stage_path).is_err(),
+                    "allocated staging handle must block delete"
+                );
+                assert!(
+                    std::fs::rename(&stage_path, &aside_try).is_err(),
+                    "allocated staging handle must block rename"
+                );
+                assert!(
+                    std::fs::OpenOptions::new()
+                        .write(true)
+                        .open(&stage_path)
+                        .is_err(),
                     "allocated staging handle must block concurrent writes"
                 );
                 let stage_parent = stage_path.parent().unwrap();
@@ -10984,13 +12948,19 @@ mod tests {
             );
             racer.join().unwrap();
             assert!(!src_f.exists(), "verified move source cleaned up");
-            assert_eq!(std::fs::read(dst_dir.join("fresh_doc.bin")).unwrap(), payload);
+            assert_eq!(
+                std::fs::read(dst_dir.join("fresh_doc.bin")).unwrap(),
+                payload
+            );
             let leftover_stage_dirs = std::fs::read_dir(&dst_dir)
                 .unwrap()
                 .flatten()
                 .filter(|e| e.file_name().to_string_lossy().starts_with(".rfstage-"))
                 .count();
-            assert_eq!(leftover_stage_dirs, 0, "empty .rfstage-* directory pruned cleanly");
+            assert_eq!(
+                leftover_stage_dirs, 0,
+                "empty .rfstage-* directory pruned cleanly"
+            );
         }
 
         // 2. Fresh restartable staging (`StageWritePhase::FreshRestartable`): synchronized late
@@ -11008,7 +12978,8 @@ mod tests {
 
             let enter = Arc::new(Barrier::new(2));
             let leave = Arc::new(Barrier::new(2));
-            let stage_slot: Arc<Mutex<Option<(StageWritePhase, PathBuf)>>> = Arc::new(Mutex::new(None));
+            let stage_slot: Arc<Mutex<Option<(StageWritePhase, PathBuf)>>> =
+                Arc::new(Mutex::new(None));
 
             let eb_r = enter.clone();
             let lb_r = leave.clone();
@@ -11050,14 +13021,32 @@ mod tests {
             .expect_err("fresh restartable staging collision must fail closed");
             let intruder_path = racer.join().unwrap();
 
-            let ce = err.downcast_ref::<MoveCleanupError>().expect("typed MoveCleanupError");
-            assert!(!ce.safety_errors.is_empty(), "expected safety_errors: {ce:?}");
-            assert!(ce.recovery_path.as_ref().is_some_and(|p| p.is_file()), "recovery JSON written");
+            let ce = err
+                .downcast_ref::<MoveCleanupError>()
+                .expect("typed MoveCleanupError");
+            assert!(
+                !ce.safety_errors.is_empty(),
+                "expected safety_errors: {ce:?}"
+            );
+            assert!(
+                ce.recovery_path.as_ref().is_some_and(|p| p.is_file()),
+                "recovery JSON written"
+            );
             let retained_jrn = ce.journal_path.clone().expect("journal_path attached");
-            assert!(retained_jrn.is_file(), "recoverable .jrn retained on uncertainty");
+            assert!(
+                retained_jrn.is_file(),
+                "recoverable .jrn retained on uncertainty"
+            );
             assert_ro_hidden_preserved(&intruder_path, b"FOREIGN-FRESH-STAGE-INTRUDER");
-            assert_eq!(std::fs::read(&src_f).unwrap(), src_payload, "source file preserved intact");
-            assert!(!dst_dir.join("fresh_big.bin").exists(), "no false destination file");
+            assert_eq!(
+                std::fs::read(&src_f).unwrap(),
+                src_payload,
+                "source file preserved intact"
+            );
+            assert!(
+                !dst_dir.join("fresh_big.bin").exists(),
+                "no false destination file"
+            );
             assert!(t.results.lock().unwrap().is_empty(), "no false undo pair");
             clear_attrs(&intruder_path);
             discard(&retained_jrn);
@@ -11072,13 +13061,23 @@ mod tests {
             let (src_dir, dst_dir) = (case.join("src"), case.join("dst"));
             std::fs::create_dir_all(&src_dir).unwrap();
             std::fs::create_dir_all(&dst_dir).unwrap();
-            let payload_carry: Vec<u8> = (0..(8 * 1024 * 1024u32)).map(|i| ((i * 19 + 5) % 251) as u8).collect();
+            let payload_carry: Vec<u8> = (0..(8 * 1024 * 1024u32))
+                .map(|i| ((i * 19 + 5) % 251) as u8)
+                .collect();
             let s_carry = src_dir.join("carry_protected.bin");
             let d_carry = dst_dir.join("carry_protected.bin");
             std::fs::write(&s_carry, &payload_carry).unwrap();
 
             let p = plan(std::slice::from_ref(&s_carry), &dst_dir, false);
-            let jr = journal_start(Transfer::Move, false, Verify::Full, std::slice::from_ref(&s_carry), &dst_dir, &p).unwrap();
+            let jr = journal_start(
+                Transfer::Move,
+                false,
+                Verify::Full,
+                std::slice::from_ref(&s_carry),
+                &dst_dir,
+                &p,
+            )
+            .unwrap();
             let tag = jr.path.file_stem().unwrap().to_string_lossy().into_owned();
             let (part_carry, inode_carry) = allocate_owned_part(&d_carry, &tag).unwrap();
             jr.record_partial(0, &part_carry, inode_carry);
@@ -11086,7 +13085,11 @@ mod tests {
             let journal = jr.path.clone();
             drop(jr);
 
-            let stopped = spawn_authentic_midstream_crash_partial(&s_carry, &part_carry, &case.join("carry1.sig"));
+            let stopped = spawn_authentic_midstream_crash_partial(
+                &s_carry,
+                &part_carry,
+                &case.join("carry1.sig"),
+            );
             assert!(stopped > 0 && stopped < payload_carry.len() as u64);
 
             let enter = Arc::new(Barrier::new(2));
@@ -11110,7 +13113,10 @@ mod tests {
                     "validated resumed partial MUST block rename/substitution before writing"
                 );
                 assert!(
-                    std::fs::OpenOptions::new().write(true).open(&validated_part).is_err(),
+                    std::fs::OpenOptions::new()
+                        .write(true)
+                        .open(&validated_part)
+                        .is_err(),
                     "validated resumed partial MUST block concurrent writes before CopyFile2"
                 );
                 lb_r.wait();
@@ -11135,8 +13141,14 @@ mod tests {
             assert!(resume_with_stage_hooks(&journal, Arc::new(tracker()), Some(&hooks)).unwrap());
             racer.join().unwrap();
 
-            assert_eq!(RESTART_CARRIED_ON_COUNT.load(Ordering::Relaxed) - carried_before, 1);
-            assert_eq!(RESTART_FALLBACK_COUNT.load(Ordering::Relaxed) - fallback_before, 0);
+            assert_eq!(
+                RESTART_CARRIED_ON_COUNT.load(Ordering::Relaxed) - carried_before,
+                1
+            );
+            assert_eq!(
+                RESTART_FALLBACK_COUNT.load(Ordering::Relaxed) - fallback_before,
+                0
+            );
             assert!(!s_carry.exists() && !part_carry.exists() && !journal.exists());
             assert_eq!(std::fs::read(&d_carry).unwrap(), payload_carry);
         }
@@ -11149,7 +13161,9 @@ mod tests {
             let (src_dir, dst_dir) = (case.join("src"), case.join("dst"));
             std::fs::create_dir_all(&src_dir).unwrap();
             std::fs::create_dir_all(&dst_dir).unwrap();
-            let payload_fb: Vec<u8> = (0..262_144u32).map(|i| ((i * 31 + 11) % 251) as u8).collect();
+            let payload_fb: Vec<u8> = (0..262_144u32)
+                .map(|i| ((i * 31 + 11) % 251) as u8)
+                .collect();
             let s_fb = src_dir.join("fb_item.bin");
             let d_fb = dst_dir.join("fb_item.bin");
             std::fs::write(&s_fb, &payload_fb).unwrap();
@@ -11158,7 +13172,15 @@ mod tests {
             let mut p = plan(std::slice::from_ref(&s_fb), &dst_dir, false);
             let n_c = p.conflicts.len();
             p.resolve(&vec![Resolve::Replace; n_c]);
-            let jr = journal_start(Transfer::Move, false, Verify::Full, std::slice::from_ref(&s_fb), &dst_dir, &p).unwrap();
+            let jr = journal_start(
+                Transfer::Move,
+                false,
+                Verify::Full,
+                std::slice::from_ref(&s_fb),
+                &dst_dir,
+                &p,
+            )
+            .unwrap();
             let tag = jr.path.file_stem().unwrap().to_string_lossy().into_owned();
             let (part_fb, inode_fb) = allocate_owned_part(&d_fb, &tag).unwrap();
             jr.record_partial(0, &part_fb, inode_fb);
@@ -11210,13 +13232,29 @@ mod tests {
                 .expect_err("fallback staging collision must fail closed");
             let intruder_path = racer.join().unwrap();
 
-            assert_eq!(RESTART_FALLBACK_COUNT.load(Ordering::Relaxed) - fallback_before, 1);
-            let ce = err.downcast_ref::<MoveCleanupError>().expect("typed MoveCleanupError");
+            assert_eq!(
+                RESTART_FALLBACK_COUNT.load(Ordering::Relaxed) - fallback_before,
+                1
+            );
+            let ce = err
+                .downcast_ref::<MoveCleanupError>()
+                .expect("typed MoveCleanupError");
             assert!(!ce.safety_errors.is_empty());
-            assert!(journal.is_file(), "recoverable .jrn retained after fallback staging collision");
+            assert!(
+                journal.is_file(),
+                "recoverable .jrn retained after fallback staging collision"
+            );
             assert_ro_hidden_preserved(&intruder_path, b"FOREIGN-FALLBACK-STAGE-INTRUDER");
-            assert_eq!(std::fs::read(&s_fb).unwrap(), payload_fb, "source preserved");
-            assert_eq!(std::fs::read(&d_fb).unwrap(), b"APPROVED-EXISTING-TARGET", "approved target preserved");
+            assert_eq!(
+                std::fs::read(&s_fb).unwrap(),
+                payload_fb,
+                "source preserved"
+            );
+            assert_eq!(
+                std::fs::read(&d_fb).unwrap(),
+                b"APPROVED-EXISTING-TARGET",
+                "approved target preserved"
+            );
             clear_attrs(&intruder_path);
             discard(&journal);
         }
@@ -11230,9 +13268,13 @@ mod tests {
             std::fs::create_dir_all(&dst_dir).unwrap();
 
             let payload: Vec<u8> = if mode == "restart_carry_on" {
-                (0..(8 * 1024 * 1024u32)).map(|i| ((i * 23 + 9) % 251) as u8).collect()
+                (0..(8 * 1024 * 1024u32))
+                    .map(|i| ((i * 23 + 9) % 251) as u8)
+                    .collect()
             } else {
-                (0..262_144u32).map(|i| ((i * 13 + 3) % 251) as u8).collect()
+                (0..262_144u32)
+                    .map(|i| ((i * 13 + 3) % 251) as u8)
+                    .collect()
             };
             let src_f = vol_b.join("replace_me.bin");
             let dst_f = dst_dir.join("replace_me.bin");
@@ -11310,7 +13352,11 @@ mod tests {
                 drop(jr);
 
                 if mode == "restart_carry_on" {
-                    let stopped = spawn_authentic_midstream_crash_partial(&src_f, &part_p, &case.join("carry2.sig"));
+                    let stopped = spawn_authentic_midstream_crash_partial(
+                        &src_f,
+                        &part_p,
+                        &case.join("carry2.sig"),
+                    );
                     assert!(stopped > 0 && stopped < payload.len() as u64);
                 } else {
                     std::fs::write(&part_p, vec![0xAAu8; payload.len() + 4096]).unwrap();
@@ -11326,18 +13372,39 @@ mod tests {
             racer.join().unwrap();
 
             if mode == "restart_carry_on" {
-                assert_eq!(RESTART_CARRIED_ON_COUNT.load(Ordering::Relaxed) - carried_before, 1);
+                assert_eq!(
+                    RESTART_CARRIED_ON_COUNT.load(Ordering::Relaxed) - carried_before,
+                    1
+                );
             } else if mode == "restart_fallback" {
-                assert_eq!(RESTART_FALLBACK_COUNT.load(Ordering::Relaxed) - fallback_before, 1);
+                assert_eq!(
+                    RESTART_FALLBACK_COUNT.load(Ordering::Relaxed) - fallback_before,
+                    1
+                );
             }
 
-            let ce = err.downcast_ref::<MoveCleanupError>().expect("typed MoveCleanupError");
-            assert!(!ce.safety_errors.is_empty(), "expected safety_errors ({mode}): {ce:?}");
+            let ce = err
+                .downcast_ref::<MoveCleanupError>()
+                .expect("typed MoveCleanupError");
+            assert!(
+                !ce.safety_errors.is_empty(),
+                "expected safety_errors ({mode}): {ce:?}"
+            );
             assert!(ce.recovery_path.as_ref().is_some_and(|p| p.is_file()));
-            assert!(retained_jrn.is_file(), "recoverable .jrn MUST remain on disk ({mode})");
+            assert!(
+                retained_jrn.is_file(),
+                "recoverable .jrn MUST remain on disk ({mode})"
+            );
             assert_ro_hidden_preserved(&dst_f, b"LATE-UNAPPROVED-FOREIGN-TARGET");
-            assert_eq!(std::fs::read(&src_f).unwrap(), payload, "source MUST survive intact ({mode})");
-            assert!(t.results.lock().unwrap().is_empty(), "no false undo pair ({mode})");
+            assert_eq!(
+                std::fs::read(&src_f).unwrap(),
+                payload,
+                "source MUST survive intact ({mode})"
+            );
+            assert!(
+                t.results.lock().unwrap().is_empty(),
+                "no false undo pair ({mode})"
+            );
             clear_attrs(&dst_f);
             discard(&retained_jrn);
         }
@@ -11397,9 +13464,14 @@ mod tests {
             .expect_err("Op::Rename late destination swap must fail closed");
             racer.join().unwrap();
 
-            let ce_ren = err_ren.downcast_ref::<MoveCleanupError>().expect("typed MoveCleanupError");
+            let ce_ren = err_ren
+                .downcast_ref::<MoveCleanupError>()
+                .expect("typed MoveCleanupError");
             assert!(!ce_ren.safety_errors.is_empty());
-            let jrn_ren = ce_ren.journal_path.clone().expect("retained rename journal");
+            let jrn_ren = ce_ren
+                .journal_path
+                .clone()
+                .expect("retained rename journal");
             assert!(jrn_ren.is_file());
             assert_ro_hidden_preserved(&d_ren, b"FOREIGN-SAME-VOL-DST");
             assert_eq!(std::fs::read(&s_ren).unwrap(), b"RENAME-SOURCE-ORIGINAL");
@@ -11447,10 +13519,14 @@ mod tests {
                 same_volume,
                 Some(&hooks_cp),
             )
-            .expect_err("Transfer::Copy late target edit must fail closed with TransferSafetyError");
+            .expect_err(
+                "Transfer::Copy late target edit must fail closed with TransferSafetyError",
+            );
             racer2.join().unwrap();
 
-            let tse = err_cp.downcast_ref::<TransferSafetyError>().expect("typed TransferSafetyError");
+            let tse = err_cp
+                .downcast_ref::<TransferSafetyError>()
+                .expect("typed TransferSafetyError");
             assert!(!tse.safety_errors.is_empty());
             let jrn_cp = tse.journal_path.clone().expect("retained copy journal");
             assert!(jrn_cp.is_file());
@@ -11504,12 +13580,20 @@ mod tests {
             .expect_err("Op::Rename late source swap must fail closed");
             racer3.join().unwrap();
 
-            let ce_ren_src = err_ren_src.downcast_ref::<MoveCleanupError>().expect("typed MoveCleanupError");
+            let ce_ren_src = err_ren_src
+                .downcast_ref::<MoveCleanupError>()
+                .expect("typed MoveCleanupError");
             assert!(!ce_ren_src.safety_errors.is_empty());
-            let jrn_ren_src = ce_ren_src.journal_path.clone().expect("retained journal on source swap");
+            let jrn_ren_src = ce_ren_src
+                .journal_path
+                .clone()
+                .expect("retained journal on source swap");
             assert!(jrn_ren_src.is_file());
             assert_ro_hidden_preserved(&s_ren_src, b"FOREIGN-SWAPPED-RENAME-SRC");
-            assert!(!d_ren_src.exists(), "unverified swapped source must not move to destination");
+            assert!(
+                !d_ren_src.exists(),
+                "unverified swapped source must not move to destination"
+            );
             assert!(t_ren_src.results.lock().unwrap().is_empty());
             clear_attrs(&s_ren_src);
             discard(&jrn_ren_src);
@@ -11632,9 +13716,9 @@ mod tests {
                 }
             });
             assert!(
-                results
-                    .iter()
-                    .all(|r| r.as_ref().is_err_and(|m| m.contains("only 3/4 workers arrived"))),
+                results.iter().all(|r| r
+                    .as_ref()
+                    .is_err_and(|m| m.contains("only 3/4 workers arrived"))),
                 "missing 4th worker MUST fail with bounded timeout instead of hanging: {results:?}"
             );
 
@@ -11656,11 +13740,15 @@ mod tests {
         }
 
         fn overwrite_in_place_restoring_mtime(p: &Path, new_bytes: &[u8]) {
-            let mut f = std::fs::OpenOptions::new().read(true).write(true).open(p).unwrap();
+            let mut f = std::fs::OpenOptions::new()
+                .read(true)
+                .write(true)
+                .open(p)
+                .unwrap();
             let mut info = BY_HANDLE_FILE_INFORMATION::default();
             unsafe { GetFileInformationByHandle(HANDLE(f.as_raw_handle()), &mut info).unwrap() };
-            let orig_write =
-                ((info.ftLastWriteTime.dwHighDateTime as i64) << 32) | (info.ftLastWriteTime.dwLowDateTime as i64);
+            let orig_write = ((info.ftLastWriteTime.dwHighDateTime as i64) << 32)
+                | (info.ftLastWriteTime.dwLowDateTime as i64);
             f.seek(SeekFrom::Start(0)).unwrap();
             f.write_all(new_bytes).unwrap();
             f.flush().unwrap();
@@ -11701,7 +13789,8 @@ mod tests {
             for idx in 0..4usize {
                 let s = vol_b.join(format!("clean_sibling_{idx}.bin"));
                 let d = dst.join(format!("clean_sibling_{idx}.bin"));
-                let bytes = format!("CLEAN-SIBLING-PAYLOAD-{worker_count}-{idx:04}-OK!").into_bytes();
+                let bytes =
+                    format!("CLEAN-SIBLING-PAYLOAD-{worker_count}-{idx:04}-OK!").into_bytes();
                 std::fs::write(&s, &bytes).unwrap();
                 clean_sources.push((s, d, bytes));
             }
@@ -11712,19 +13801,24 @@ mod tests {
             let src_hook = src_edited.clone();
             POST_VERIFY_HOOK.with(|slot| {
                 *slot.borrow_mut() = Some(Box::new(move || {
-                    overwrite_in_place_restoring_mtime(&src_hook, b"NEWER-BYTES-WITH-RESTORED-MTIME!");
+                    overwrite_in_place_restoring_mtime(
+                        &src_hook,
+                        b"NEWER-BYTES-WITH-RESTORED-MTIME!",
+                    );
                 }));
             });
 
             let invocations = Arc::new(AtomicUsize::new(0));
-            let worker_tids: Arc<Mutex<HashSet<std::thread::ThreadId>>> = Arc::new(Mutex::new(HashSet::new()));
-            let visited_clean: Arc<Mutex<Vec<(PathBuf, PathBuf)>>> = Arc::new(Mutex::new(Vec::new()));
+            let worker_tids: Arc<Mutex<HashSet<std::thread::ThreadId>>> =
+                Arc::new(Mutex::new(HashSet::new()));
+            let visited_clean: Arc<Mutex<Vec<(PathBuf, PathBuf)>>> =
+                Arc::new(Mutex::new(Vec::new()));
             let hook_failures: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
             // With 4 workers and 4 clean siblings, synchronize all 4 clean commits simultaneously
             // via a bounded rendezvous (`wait_timeout` + early abort) so all 4 distinct worker
             // threads are proven active inside the locked commit interval without unbounded hangs!
-            let multi_rendezvous =
-                (worker_count == 4).then(|| Arc::new(BoundedRendezvous::new(4, Duration::from_secs(10))));
+            let multi_rendezvous = (worker_count == 4)
+                .then(|| Arc::new(BoundedRendezvous::new(4, Duration::from_secs(10))));
 
             let inv_cb = invocations.clone();
             let tids_cb = worker_tids.clone();
@@ -11737,10 +13831,7 @@ mod tests {
                     if let Some(ref rv) = rv_cb {
                         rv.abort(msg.clone());
                     }
-                    fails_cb
-                        .lock()
-                        .unwrap_or_else(|e| e.into_inner())
-                        .push(msg);
+                    fails_cb.lock().unwrap_or_else(|e| e.into_inner()).push(msg);
                 };
 
                 let cur_tid = std::thread::current().id();
@@ -11838,38 +13929,63 @@ mod tests {
             );
             let observed_threads = worker_tids.lock().unwrap().len();
             if worker_count == 1 {
-                assert_eq!(observed_threads, 1, "1-worker pass executed on exactly 1 spawned worker");
+                assert_eq!(
+                    observed_threads, 1,
+                    "1-worker pass executed on exactly 1 spawned worker"
+                );
             } else {
-                assert_eq!(observed_threads, 4, "4-worker pass executed concurrently across 4 spawned workers");
+                assert_eq!(
+                    observed_threads, 4,
+                    "4-worker pass executed concurrently across 4 spawned workers"
+                );
             }
 
-            let ce = err.downcast_ref::<MoveCleanupError>().expect("typed MoveCleanupError");
+            let ce = err
+                .downcast_ref::<MoveCleanupError>()
+                .expect("typed MoveCleanupError");
             assert!(
                 ce.report.files.iter().any(|(s, _, o)| {
-                    s == &src_edited && matches!(o, FileCleanupOutcome::SkippedChangedIdentity { .. })
+                    s == &src_edited
+                        && matches!(o, FileCleanupOutcome::SkippedChangedIdentity { .. })
                 }),
                 "edited source reported SkippedChangedIdentity: {:?}",
                 ce.report.files
             );
-            assert!(ce.recovery_path.as_ref().is_some_and(|p| p.is_file()), "recovery JSON written");
+            assert!(
+                ce.recovery_path.as_ref().is_some_and(|p| p.is_file()),
+                "recovery JSON written"
+            );
             if let Some(ref jrn) = ce.journal_path {
                 assert!(jrn.is_file(), "recoverable journal retained");
                 discard(jrn);
             }
 
-            assert_eq!(std::fs::read(&src_edited).unwrap(), b"NEWER-BYTES-WITH-RESTORED-MTIME!");
-            assert_eq!(std::fs::read(dst.join("edited_src.bin")).unwrap(), b"OLDER-BYTES-AT-COPY-TIME-0000001");
+            assert_eq!(
+                std::fs::read(&src_edited).unwrap(),
+                b"NEWER-BYTES-WITH-RESTORED-MTIME!"
+            );
+            assert_eq!(
+                std::fs::read(dst.join("edited_src.bin")).unwrap(),
+                b"OLDER-BYTES-AT-COPY-TIME-0000001"
+            );
 
             let mut expected_undo: Vec<(PathBuf, PathBuf)> = Vec::new();
             for (s, d, bytes) in &clean_sources {
                 assert!(!s.exists(), "clean sibling removed ({})", s.display());
-                assert_eq!(&std::fs::read(d).unwrap(), bytes, "exact clean sibling bytes at dst");
+                assert_eq!(
+                    &std::fs::read(d).unwrap(),
+                    bytes,
+                    "exact clean sibling bytes at dst"
+                );
                 expected_undo.push((s.clone(), d.clone()));
             }
             let mut actual_undo = t.results.lock().unwrap().clone();
             actual_undo.sort();
             expected_undo.sort();
-            assert_eq!(actual_undo, expected_undo, "partial undo records ONLY the 4 completed clean items");
+            assert_eq!(
+                actual_undo, expected_undo,
+                "partial undo records ONLY the 4 completed clean items"
+            );
 
             // Verify zero cross-operation callback leakage on a subsequent plain transfer
             let plain_src = vol_b.join("after_no_leak.bin");
@@ -11903,7 +14019,9 @@ mod tests {
     /// preservation cannot be guaranteed.
     #[test]
     fn b04_01_named_streams_preserved_and_verified_or_source_retained_on_unsupported_dst() {
-        use crate::fastdelete::{FileCleanupOutcome, build_stream_data_path, inspect_file_streams_of_handle};
+        use crate::fastdelete::{
+            FileCleanupOutcome, build_stream_data_path, inspect_file_streams_of_handle,
+        };
 
         fn write_ads(file_path: &Path, stream_name: &str, data: &[u8]) {
             let ads_path = build_stream_data_path(file_path, stream_name);
@@ -11921,8 +14039,11 @@ mod tests {
         set_journal_dir(jrn_dir);
 
         let main_bytes = b"SYNTHETIC-NTFS-MAIN-BODY-B04-01-PAYLOAD".to_vec();
-        let zone_bytes = b"[ZoneTransfer]\r\nZoneId=3\r\nReferrerUrl=https://example.invalid/\r\n".to_vec();
-        let notes_bytes = "Synthetic UTF-8 & Arabic stream: ملاحظات اختبارية".as_bytes().to_vec();
+        let zone_bytes =
+            b"[ZoneTransfer]\r\nZoneId=3\r\nReferrerUrl=https://example.invalid/\r\n".to_vec();
+        let notes_bytes = "Synthetic UTF-8 & Arabic stream: ملاحظات اختبارية"
+            .as_bytes()
+            .to_vec();
         let binary_bytes: Vec<u8> = (0..4096u32)
             .flat_map(|i| i.wrapping_mul(0x9E37_79B9).to_le_bytes())
             .collect();
@@ -11937,12 +14058,26 @@ mod tests {
         };
 
         let assert_all_streams_intact = |target: &Path, ctx: &str| {
-            assert_eq!(std::fs::read(target).unwrap(), main_bytes, "{ctx}: main ::$DATA bytes");
+            assert_eq!(
+                std::fs::read(target).unwrap(),
+                main_bytes,
+                "{ctx}: main ::$DATA bytes"
+            );
             let f = std::fs::File::open(target).unwrap();
             let inv = inspect_file_streams_of_handle(&f).unwrap();
-            assert!(inv.fs_supports_streams, "{ctx}: NTFS supports FileStreamInfo");
-            assert!(inv.unsupported_raw.is_empty(), "{ctx}: zero unsupported raw streams");
-            let names: Vec<(&str, u64)> = inv.named_data.iter().map(|s| (s.name.as_str(), s.size)).collect();
+            assert!(
+                inv.fs_supports_streams,
+                "{ctx}: NTFS supports FileStreamInfo"
+            );
+            assert!(
+                inv.unsupported_raw.is_empty(),
+                "{ctx}: zero unsupported raw streams"
+            );
+            let names: Vec<(&str, u64)> = inv
+                .named_data
+                .iter()
+                .map(|s| (s.name.as_str(), s.size))
+                .collect();
             assert_eq!(
                 names,
                 vec![
@@ -11953,10 +14088,26 @@ mod tests {
                 ],
                 "{ctx}: exact sorted named $DATA stream inventory"
             );
-            assert_eq!(read_ads(target, "Zone.Identifier"), zone_bytes, "{ctx}: Zone.Identifier bytes");
-            assert_eq!(read_ads(target, "AuthorNotes"), notes_bytes, "{ctx}: AuthorNotes bytes");
-            assert_eq!(read_ads(target, "BinaryDigest"), binary_bytes, "{ctx}: BinaryDigest bytes");
-            assert_eq!(read_ads(target, "EmptyMarker"), empty_bytes, "{ctx}: EmptyMarker 0-byte stream");
+            assert_eq!(
+                read_ads(target, "Zone.Identifier"),
+                zone_bytes,
+                "{ctx}: Zone.Identifier bytes"
+            );
+            assert_eq!(
+                read_ads(target, "AuthorNotes"),
+                notes_bytes,
+                "{ctx}: AuthorNotes bytes"
+            );
+            assert_eq!(
+                read_ads(target, "BinaryDigest"),
+                binary_bytes,
+                "{ctx}: BinaryDigest bytes"
+            );
+            assert_eq!(
+                read_ads(target, "EmptyMarker"),
+                empty_bytes,
+                "{ctx}: EmptyMarker 0-byte stream"
+            );
         };
 
         // 1. Explicit WSL policy decision matrix (`explicit_wsl_zone_policy`):
@@ -11969,19 +14120,35 @@ mod tests {
             WslZoneAction::NotWsl
         );
         assert_eq!(
-            explicit_wsl_zone_policy(Path::new(r"\\wsl.localhost\Ubuntu\home\u\doc.bin"), false, true),
+            explicit_wsl_zone_policy(
+                Path::new(r"\\wsl.localhost\Ubuntu\home\u\doc.bin"),
+                false,
+                true
+            ),
             WslZoneAction::OmitZoneIdentifier
         );
         assert_eq!(
-            explicit_wsl_zone_policy(Path::new(r"\\wsl.localhost\Ubuntu\home\u\doc.bin"), true, true),
+            explicit_wsl_zone_policy(
+                Path::new(r"\\wsl.localhost\Ubuntu\home\u\doc.bin"),
+                true,
+                true
+            ),
             WslZoneAction::OmitZoneIdentifier
         );
         assert_eq!(
-            explicit_wsl_zone_policy(Path::new(r"\\wsl.localhost\Ubuntu\home\u\doc.bin"), false, false),
+            explicit_wsl_zone_policy(
+                Path::new(r"\\wsl.localhost\Ubuntu\home\u\doc.bin"),
+                false,
+                false
+            ),
             WslZoneAction::WriteCopySidecarAfterPublish
         );
         assert_eq!(
-            explicit_wsl_zone_policy(Path::new(r"\\wsl.localhost\Ubuntu\home\u\doc.bin"), true, false),
+            explicit_wsl_zone_policy(
+                Path::new(r"\\wsl.localhost\Ubuntu\home\u\doc.bin"),
+                true,
+                false
+            ),
             WslZoneAction::RejectDestructiveMoveWithoutDropPolicy
         );
 
@@ -11989,8 +14156,11 @@ mod tests {
         //    preserve and verify all 4 named streams byte-for-byte:
         {
             let case = root.join("ntfs_preserve_copy_and_move");
-            let (vol_b, copy_dst_dir, move_dst_dir) =
-                (case.join("vol_b"), case.join("copy_dst"), case.join("move_dst"));
+            let (vol_b, copy_dst_dir, move_dst_dir) = (
+                case.join("vol_b"),
+                case.join("copy_dst"),
+                case.join("move_dst"),
+            );
             std::fs::create_dir_all(&vol_b).unwrap();
             std::fs::create_dir_all(&copy_dst_dir).unwrap();
             std::fs::create_dir_all(&move_dst_dir).unwrap();
@@ -12010,7 +14180,10 @@ mod tests {
                 )
                 .unwrap()
             );
-            assert_all_streams_intact(&copy_dst_dir.join("multi_stream.dat"), "NTFS Copy destination");
+            assert_all_streams_intact(
+                &copy_dst_dir.join("multi_stream.dat"),
+                "NTFS Copy destination",
+            );
             assert_all_streams_intact(&src_file, "NTFS Copy source untouched");
 
             let is_same_vol = simulated_same_vol(&vol_b);
@@ -12025,7 +14198,10 @@ mod tests {
                 )
                 .unwrap()
             );
-            assert!(!src_file.exists(), "source deleted ONLY after all named streams verified");
+            assert!(
+                !src_file.exists(),
+                "source deleted ONLY after all named streams verified"
+            );
             let moved_dst = move_dst_dir.join("multi_stream.dat");
             assert_all_streams_intact(&moved_dst, "cross-volume Move destination");
 
@@ -12046,8 +14222,11 @@ mod tests {
             } else {
                 "unsupported_dst_handle"
             });
-            let (vol_b, move_dst_dir, copy_dst_dir) =
-                (case.join("vol_b"), case.join("move_dst"), case.join("copy_dst"));
+            let (vol_b, move_dst_dir, copy_dst_dir) = (
+                case.join("vol_b"),
+                case.join("move_dst"),
+                case.join("copy_dst"),
+            );
             std::fs::create_dir_all(&vol_b).unwrap();
             std::fs::create_dir_all(&move_dst_dir).unwrap();
             std::fs::create_dir_all(&copy_dst_dir).unwrap();
@@ -12082,7 +14261,11 @@ mod tests {
             let mce = move_err
                 .downcast_ref::<MoveCleanupError>()
                 .expect("typed MoveCleanupError on Move stream-preservation failure");
-            assert_eq!(mce.stream_errors.len(), 1, "recorded typed StreamPreservationIssue");
+            assert_eq!(
+                mce.stream_errors.len(),
+                1,
+                "recorded typed StreamPreservationIssue"
+            );
             assert_eq!(mce.stream_errors[0].src, src_file);
             assert!(
                 mce.recovery_path.as_ref().is_some_and(|p| {
@@ -12093,12 +14276,24 @@ mod tests {
                 "recovery JSON manifest written with stream_errors"
             );
             if let Some(ref jrn) = mce.journal_path {
-                assert!(jrn.is_file(), "journal retained on Move stream-preservation failure");
+                assert!(
+                    jrn.is_file(),
+                    "journal retained on Move stream-preservation failure"
+                );
                 discard(jrn);
             }
-            assert!(t_move.results.lock().unwrap().is_empty(), "retained source must NOT enter undo pairs");
-            assert!(!move_dst_dir.join("precious_streams.dat").exists(), "uncommitted copy cleaned up");
-            assert_all_streams_intact(&src_file, "retained Move source after unsupported destination");
+            assert!(
+                t_move.results.lock().unwrap().is_empty(),
+                "retained source must NOT enter undo pairs"
+            );
+            assert!(
+                !move_dst_dir.join("precious_streams.dat").exists(),
+                "uncommitted copy cleaned up"
+            );
+            assert_all_streams_intact(
+                &src_file,
+                "retained Move source after unsupported destination",
+            );
 
             let t_copy = Arc::new(tracker());
             let copy_err = transfer_with_stage_hooks(
@@ -12118,7 +14313,10 @@ mod tests {
                 assert!(jrn.is_file());
                 discard(jrn);
             }
-            assert_all_streams_intact(&src_file, "Copy source untouched after StreamPreservationError");
+            assert_all_streams_intact(
+                &src_file,
+                "Copy source untouched after StreamPreservationError",
+            );
 
             TEST_RESTARTABLE_MIN.with(|c| c.set(None));
         }
@@ -12154,9 +14352,13 @@ mod tests {
                 t_move.clone(),
                 &is_same_vol,
             )
-            .expect_err("post-verify ADS loss on destination MUST prevent source deletion at locked commit");
+            .expect_err(
+                "post-verify ADS loss on destination MUST prevent source deletion at locked commit",
+            );
 
-            let mce = err.downcast_ref::<MoveCleanupError>().expect("typed MoveCleanupError");
+            let mce = err
+                .downcast_ref::<MoveCleanupError>()
+                .expect("typed MoveCleanupError");
             assert!(
                 mce.report.files.iter().any(|(s, _, o)| {
                     s == &src_file
@@ -12173,7 +14375,10 @@ mod tests {
                 discard(jrn);
             }
             assert!(t_move.results.lock().unwrap().is_empty());
-            assert_all_streams_intact(&src_file, "source + all 4 ADS retained after post-verify ADS loss");
+            assert_all_streams_intact(
+                &src_file,
+                "source + all 4 ADS retained after post-verify ADS loss",
+            );
         }
 
         // 5. Active per-stream + stream-inventory protection across the actual product commit window
@@ -12207,7 +14412,11 @@ mod tests {
                     let d_notes = build_stream_data_path(&d_owned, "AuthorNotes");
                     let s_new = build_stream_data_path(&s_owned, "LateInjectedInCommit");
 
-                    if std::fs::OpenOptions::new().write(true).open(&s_notes).is_ok() {
+                    if std::fs::OpenOptions::new()
+                        .write(true)
+                        .open(&s_notes)
+                        .is_ok()
+                    {
                         errs.push("source AuthorNotes write unexpectedly succeeded".into());
                     }
                     if std::fs::OpenOptions::new()
@@ -12224,9 +14433,15 @@ mod tests {
                         .open(&s_new)
                         .is_ok()
                     {
-                        errs.push("creating new ADS on frozen source unexpectedly succeeded".into());
+                        errs.push(
+                            "creating new ADS on frozen source unexpectedly succeeded".into(),
+                        );
                     }
-                    if std::fs::OpenOptions::new().write(true).open(&d_notes).is_ok() {
+                    if std::fs::OpenOptions::new()
+                        .write(true)
+                        .open(&d_notes)
+                        .is_ok()
+                    {
                         errs.push("destination AuthorNotes write unexpectedly succeeded".into());
                     }
                     if std::fs::OpenOptions::new()
@@ -12235,7 +14450,9 @@ mod tests {
                         .open(&d_notes)
                         .is_ok()
                     {
-                        errs.push("destination AuthorNotes DELETE open unexpectedly succeeded".into());
+                        errs.push(
+                            "destination AuthorNotes DELETE open unexpectedly succeeded".into(),
+                        );
                     }
                     let _ = tx.send(errs);
                 });
@@ -12274,10 +14491,19 @@ mod tests {
                 )
                 .unwrap()
             );
-            assert!(hook_ran.load(Ordering::SeqCst), "commit probe callback executed");
+            assert!(
+                hook_ran.load(Ordering::SeqCst),
+                "commit probe callback executed"
+            );
             let errs = probe_errors.into_inner().unwrap();
-            assert!(errs.is_empty(), "all concurrent stream mutations/additions denied: {errs:?}");
-            assert!(!src_file.exists(), "clean source disposed after stream protections held");
+            assert!(
+                errs.is_empty(),
+                "all concurrent stream mutations/additions denied: {errs:?}"
+            );
+            assert!(
+                !src_file.exists(),
+                "clean source disposed after stream protections held"
+            );
             assert_all_streams_intact(&dst_file, "destination + all 4 ADS survived commit intact");
         }
 
@@ -12322,7 +14548,9 @@ mod tests {
                 let err = res.expect_err(
                     "pre-freeze stream inventory addition on source MUST roll back disposition and fail closed",
                 );
-                let mce = err.downcast_ref::<MoveCleanupError>().expect("typed MoveCleanupError");
+                let mce = err
+                    .downcast_ref::<MoveCleanupError>()
+                    .expect("typed MoveCleanupError");
                 assert!(
                     mce.report.files.iter().any(|(s, _, o)| {
                         s == &src_file
@@ -12339,7 +14567,10 @@ mod tests {
                     discard(jrn);
                 }
                 assert!(t_move.results.lock().unwrap().is_empty());
-                assert!(src_file.exists(), "DeleteFile=false rollback MUST preserve source file");
+                assert!(
+                    src_file.exists(),
+                    "DeleteFile=false rollback MUST preserve source file"
+                );
                 assert_eq!(
                     read_ads(&src_file, "LatePreFreezeStream"),
                     b"LATE-STREAM-MUST-SURVIVE-ROLLBACK"
@@ -12350,7 +14581,10 @@ mod tests {
                 // `src_streams` were open, then kernel stream-inventory protection prevented the
                 // drift upfront!
                 assert!(res.unwrap());
-                assert_all_streams_intact(&dst_dir.join("drift_source.dat"), "protected destination");
+                assert_all_streams_intact(
+                    &dst_dir.join("drift_source.dat"),
+                    "protected destination",
+                );
             }
         }
 
@@ -12398,7 +14632,9 @@ mod tests {
         }
 
         fn has_readonly(p: &Path) -> bool {
-            (std::fs::symlink_metadata(p).expect("metadata").file_attributes()
+            (std::fs::symlink_metadata(p)
+                .expect("metadata")
+                .file_attributes()
                 & FILE_ATTRIBUTE_READONLY.0)
                 != 0
         }
@@ -12411,7 +14647,11 @@ mod tests {
             }
         }
 
-        fn spawn_midstream_crash_partial(src_file: &Path, part_file: &Path, sig_file: &Path) -> u64 {
+        fn spawn_midstream_crash_partial(
+            src_file: &Path,
+            part_file: &Path,
+            sig_file: &Path,
+        ) -> u64 {
             let _ = std::fs::remove_file(sig_file);
             let mut child = std::process::Command::new(std::env::current_exe().unwrap())
                 .args([
@@ -12483,22 +14723,39 @@ mod tests {
                 Some(&hooks),
             )
             .expect_err("simulated interruption after move-aside must abort and retain journal");
-            let mce = err.downcast_ref::<MoveCleanupError>().expect("typed MoveCleanupError");
-            let jrn = mce.journal_path.clone().expect("retained .jrn after interrupted publication");
-            let aside_path = captured_aside.into_inner().unwrap().expect("captured aside_path");
+            let mce = err
+                .downcast_ref::<MoveCleanupError>()
+                .expect("typed MoveCleanupError");
+            let jrn = mce
+                .journal_path
+                .clone()
+                .expect("retained .jrn after interrupted publication");
+            let aside_path = captured_aside
+                .into_inner()
+                .unwrap()
+                .expect("captured aside_path");
 
             assert!(jrn.is_file(), "recovery journal retained on disk");
-            assert!(!d1.exists(), "destination temporarily vacated right after move-aside");
+            assert!(
+                !d1.exists(),
+                "destination temporarily vacated right after move-aside"
+            );
             assert_eq!(
                 std::fs::read(&aside_path).unwrap(),
                 b"APPROVED-OLD-READONLY-CONFIG-V1",
                 "approved old target preserved intact at aside_path"
             );
-            assert_eq!(std::fs::read(&s1).unwrap(), b"NEW-REPLACE-CONFIG-V2", "Move source retained");
+            assert_eq!(
+                std::fs::read(&s1).unwrap(),
+                b"NEW-REPLACE-CONFIG-V2",
+                "Move source retained"
+            );
 
             let records = crate::journal::read(&jrn).expect("read synced journal");
             assert!(
-                records.iter().any(|r| r.len() == 7 && r[0] == "RA" && Path::new(&r[3]) == aside_path),
+                records
+                    .iter()
+                    .any(|r| r.len() == 7 && r[0] == "RA" && Path::new(&r[3]) == aside_path),
                 "journal MUST contain synced 7-field 'RA' record before move-aside: {records:?}"
             );
             assert!(
@@ -12508,10 +14765,22 @@ mod tests {
 
             // Resume reconciles `"RA"`, rolls old target back to `d1` with `READONLY`, completes
             // the replacement, disposes `aside_path`, removes `s1`, and closes `.jrn`:
-            assert!(resume(&jrn, Arc::new(tracker())).unwrap(), "resume after interrupted move-aside");
-            assert!(!s1.exists(), "Move source deleted after verified resumed replacement");
-            assert!(!aside_path.exists(), "superseded move-aside target disposed cleanly");
-            assert!(!jrn.exists(), "journal closed after clean resumed completion");
+            assert!(
+                resume(&jrn, Arc::new(tracker())).unwrap(),
+                "resume after interrupted move-aside"
+            );
+            assert!(
+                !s1.exists(),
+                "Move source deleted after verified resumed replacement"
+            );
+            assert!(
+                !aside_path.exists(),
+                "superseded move-aside target disposed cleanly"
+            );
+            assert!(
+                !jrn.exists(),
+                "journal closed after clean resumed completion"
+            );
             assert_eq!(std::fs::read(&d1).unwrap(), b"NEW-REPLACE-CONFIG-V2");
         }
 
@@ -12553,21 +14822,27 @@ mod tests {
                 .downcast_ref::<TransferSafetyError>()
                 .expect("typed TransferSafetyError");
             let jrn = tse.journal_path.clone().expect("retained Copy .jrn");
-            let aside_path = captured_aside.into_inner().unwrap().expect("captured aside_path");
+            let aside_path = captured_aside
+                .into_inner()
+                .unwrap()
+                .expect("captured aside_path");
 
             // Plant an unrelated read-only occupant at `d2` while crashed:
             std::fs::write(&d2, b"UNRELATED-READONLY-OCCUPANT").unwrap();
             set_readonly(&d2);
 
-            let res_blocked = resume(&jrn, Arc::new(tracker()))
-                .expect_err("unrelated occupant at dst must block rollback and preserve both files");
+            let res_blocked = resume(&jrn, Arc::new(tracker())).expect_err(
+                "unrelated occupant at dst must block rollback and preserve both files",
+            );
             let err_msg = res_blocked.to_string();
             assert!(
                 err_msg.contains(&aside_path.to_string_lossy().into_owned()),
                 "ResumeError Display MUST report retained aside_path ('{}'), got: {err_msg}",
                 aside_path.display()
             );
-            let re = res_blocked.downcast_ref::<ResumeError>().expect("typed ResumeError");
+            let re = res_blocked
+                .downcast_ref::<ResumeError>()
+                .expect("typed ResumeError");
             assert!(
                 re.issues.iter().any(|iss| matches!(
                     iss,
@@ -12586,7 +14861,10 @@ mod tests {
                 b"UNRELATED-READONLY-OCCUPANT",
                 "unrelated occupant bytes MUST remain untouched"
             );
-            assert!(has_readonly(&d2), "unrelated occupant READONLY attribute untouched");
+            assert!(
+                has_readonly(&d2),
+                "unrelated occupant READONLY attribute untouched"
+            );
             assert_eq!(
                 std::fs::read(&aside_path).unwrap(),
                 b"OLD-APPROVED-TARGET-MUST-SURVIVE",
@@ -12607,7 +14885,10 @@ mod tests {
                 "retry succeeds once unrelated occupant is removed"
             );
             assert_eq!(std::fs::read(&d2).unwrap(), b"NEW-COPY-REPORT-PAYLOAD");
-            assert!(!aside_path.exists(), "aside_path disposed after successful retry");
+            assert!(
+                !aside_path.exists(),
+                "aside_path disposed after successful retry"
+            );
             assert!(!jrn.exists(), "journal closed after successful retry");
         }
 
@@ -12687,7 +14968,9 @@ mod tests {
                 Some(&hooks_3b),
             )
             .expect_err("final move-aside disposition failure MUST NOT be ignored");
-            let mce_3b = err_3b.downcast_ref::<MoveCleanupError>().expect("typed MoveCleanupError");
+            let mce_3b = err_3b
+                .downcast_ref::<MoveCleanupError>()
+                .expect("typed MoveCleanupError");
             assert_eq!(
                 std::fs::read(&d3b).unwrap(),
                 b"NEW-PUBLISHED-PAYLOAD-3B",
@@ -12776,8 +15059,13 @@ mod tests {
             };
             let err_tr = resume_with_stage_hooks(&jrn, Arc::new(tracker()), Some(&hooks_tr))
                 .expect_err("TR journal sync failure must abort before relocating partial");
-            let mce_tr = err_tr.downcast_ref::<MoveCleanupError>().expect("typed MoveCleanupError");
-            assert!(!mce_tr.journal_errors.is_empty(), "expected journal_errors: {mce_tr:?}");
+            let mce_tr = err_tr
+                .downcast_ref::<MoveCleanupError>()
+                .expect("typed MoveCleanupError");
+            assert!(
+                !mce_tr.journal_errors.is_empty(),
+                "expected journal_errors: {mce_tr:?}"
+            );
             assert!(
                 mce_tr.journal_errors[0].contains(&old_part_path.to_string_lossy().into_owned()),
                 "error must report retained old_part_path: {:?}",
@@ -12799,7 +15087,9 @@ mod tests {
             };
             let err_t = resume_with_stage_hooks(&jrn, Arc::new(tracker()), Some(&hooks_t))
                 .expect_err("post-relocation T journal failure must roll back and report");
-            let mce_t = err_t.downcast_ref::<MoveCleanupError>().expect("typed MoveCleanupError");
+            let mce_t = err_t
+                .downcast_ref::<MoveCleanupError>()
+                .expect("typed MoveCleanupError");
             assert!(!mce_t.journal_errors.is_empty());
             assert!(
                 mce_t.journal_errors[0].contains(&old_part_path.to_string_lossy().into_owned()),
@@ -12820,7 +15110,10 @@ mod tests {
             // 4c. Clean `resume()` retry reconciles `"TR"`, carries on from the mid-stream partial,
             //     verifies full 8 MiB payload, deletes Move source, and closes `.jrn`:
             let carried_before = RESTART_CARRIED_ON_COUNT.load(Ordering::Relaxed);
-            assert!(resume(&jrn, Arc::new(tracker())).unwrap(), "clean resume retry after TR/T failures");
+            assert!(
+                resume(&jrn, Arc::new(tracker())).unwrap(),
+                "clean resume retry after TR/T failures"
+            );
             assert_eq!(
                 RESTART_CARRIED_ON_COUNT.load(Ordering::Relaxed) - carried_before,
                 1,
@@ -12915,15 +15208,22 @@ mod tests {
                 &is_same_vol,
                 Some(&hooks_f),
             )
-            .expect_err("F journal failure on Move MUST retain source and surface MoveCleanupError");
-            let mce_f = err_f.downcast_ref::<MoveCleanupError>().expect("typed MoveCleanupError");
+            .expect_err(
+                "F journal failure on Move MUST retain source and surface MoveCleanupError",
+            );
+            let mce_f = err_f
+                .downcast_ref::<MoveCleanupError>()
+                .expect("typed MoveCleanupError");
             assert!(!mce_f.journal_errors.is_empty());
             assert_eq!(
                 std::fs::read(&s5).unwrap(),
                 b"SOURCE-5-BYTES",
                 "Move source MUST NOT be deleted when 'F' completion journal record fails"
             );
-            assert!(t_f.results.lock().unwrap().is_empty(), "no false undo pair on journal error");
+            assert!(
+                t_f.results.lock().unwrap().is_empty(),
+                "no false undo pair on journal error"
+            );
             if let Some(ref jrn) = mce_f.journal_path {
                 discard(jrn);
             }
@@ -12938,7 +15238,14 @@ mod tests {
         let (src, dst) = (base.join("kaynak"), base.join("hedef"));
         std::fs::create_dir_all(src.join("alt")).unwrap();
         std::fs::create_dir_all(dst.join("kaynak/alt")).unwrap();
-        for n in ["bağlı.txt", "farklı.txt", "Harf.txt", "yeni.txt", "alt/iç.txt", "alt/başka.txt"] {
+        for n in [
+            "bağlı.txt",
+            "farklı.txt",
+            "Harf.txt",
+            "yeni.txt",
+            "alt/iç.txt",
+            "alt/başka.txt",
+        ] {
             std::fs::write(src.join(n), n).unwrap();
         }
         for n in ["bağlı.txt", "alt/iç.txt"] {
@@ -12949,21 +15256,40 @@ mod tests {
         std::fs::write(dst.join("kaynak/alt/başka.txt"), b"eski").unwrap();
         let mut p = plan(&[src.clone()], &dst, false);
         let mut asked: Vec<PathBuf> = p.conflicts.iter().map(|c| c.0.dst.clone()).collect();
-        let mut want: Vec<PathBuf> = ["farklı.txt", "Harf.txt", "alt/başka.txt"].iter().map(|n| dst.join("kaynak").join(n)).collect();
+        let mut want: Vec<PathBuf> = ["farklı.txt", "Harf.txt", "alt/başka.txt"]
+            .iter()
+            .map(|n| dst.join("kaynak").join(n))
+            .collect();
         asked.sort();
         want.sort();
         assert_eq!(asked, want);
-        assert_eq!(p.jobs.iter().map(|j| j.dst.clone()).collect::<Vec<_>>(), vec![dst.join("kaynak/yeni.txt")]);
+        assert_eq!(
+            p.jobs.iter().map(|j| j.dst.clone()).collect::<Vec<_>>(),
+            vec![dst.join("kaynak/yeni.txt")]
+        );
         p.resolve(&[Resolve::Replace, Resolve::KeepBoth, Resolve::Skip]);
         assert_eq!(p.replaced, 4);
 
         let count = Cell::new(0);
-        assert!(settle_room(|| None, |_| { count.set(count.get() + 1); NoRoom::Cancel }));
+        assert!(settle_room(
+            || None,
+            |_| {
+                count.set(count.get() + 1);
+                NoRoom::Cancel
+            }
+        ));
         assert_eq!(count.get(), 0);
         assert!(!settle_room(|| Some(5), |_| NoRoom::Cancel));
         assert!(settle_room(|| Some(5), |_| NoRoom::Anyway));
         count.set(0);
-        assert!(settle_room(|| { let c = count.get(); count.set(c + 1); (c < 2).then_some(5) }, |_| NoRoom::Retry));
+        assert!(settle_room(
+            || {
+                let c = count.get();
+                count.set(c + 1);
+                (c < 2).then_some(5)
+            },
+            |_| NoRoom::Retry
+        ));
         assert_eq!(count.get(), 3);
 
         let _ = std::fs::remove_dir_all(&base);
@@ -12989,10 +15315,26 @@ mod tests {
         let jrn1 = jrn_dir.join("j1.jrn");
         {
             let mut w = crate::journal::Writer::create(&jrn1).unwrap();
-            w.record(&["B", "c", "0", "0", &ps(&dst_dir), &ps(&base.join("src"))]).unwrap();
+            w.record(&["B", "c", "0", "0", &ps(&dst_dir), &ps(&base.join("src"))])
+                .unwrap();
             w.record(&["P"]).unwrap();
-            w.record(&["T", "0", &ps(&part1), &format!("{}:{}:{}", part1_inode.0, part1_inode.1, part1_inode.2)]).unwrap();
-            w.record(&["RA", "0", &ps(&dst1), &ps(&aside1), &encode_opt_node_id(Some(aside1_id)), "32", "-"]).unwrap();
+            w.record(&[
+                "T",
+                "0",
+                &ps(&part1),
+                &format!("{}:{}:{}", part1_inode.0, part1_inode.1, part1_inode.2),
+            ])
+            .unwrap();
+            w.record(&[
+                "RA",
+                "0",
+                &ps(&dst1),
+                &ps(&aside1),
+                &encode_opt_node_id(Some(aside1_id)),
+                "32",
+                "-",
+            ])
+            .unwrap();
             w.sync().unwrap();
         }
         let o1 = discard_safely(&jrn1);
@@ -13020,9 +15362,19 @@ mod tests {
         let jrn2 = jrn_dir.join("j2.jrn");
         {
             let mut w = crate::journal::Writer::create(&jrn2).unwrap();
-            w.record(&["B", "c", "0", "0", &ps(&dst_dir), &ps(&base.join("src"))]).unwrap();
+            w.record(&["B", "c", "0", "0", &ps(&dst_dir), &ps(&base.join("src"))])
+                .unwrap();
             w.record(&["P"]).unwrap();
-            w.record(&["RA", "0", &ps(&dst2), &ps(&aside2), &encode_opt_node_id(Some(aside2_id)), "32", "-"]).unwrap();
+            w.record(&[
+                "RA",
+                "0",
+                &ps(&dst2),
+                &ps(&aside2),
+                &encode_opt_node_id(Some(aside2_id)),
+                "32",
+                "-",
+            ])
+            .unwrap();
             w.sync().unwrap();
         }
         let o2 = discard_safely(&jrn2);
@@ -13036,7 +15388,10 @@ mod tests {
         assert_eq!(std::fs::read(&dst2).unwrap(), b"NEW-USER-EDIT");
         assert_eq!(std::fs::read(&aside2).unwrap(), b"ORIGINAL-2");
         let o2_repeat = discard_safely(&jrn2);
-        assert_eq!(o2_repeat, o2, "repeated discard_safely must be byte-for-byte idempotent");
+        assert_eq!(
+            o2_repeat, o2,
+            "repeated discard_safely must be byte-for-byte idempotent"
+        );
 
         let _ = std::fs::remove_dir_all(&base);
     }
@@ -13059,9 +15414,19 @@ mod tests {
         let jrn_rc = jrn_dir.join("ra_then_rc.jrn");
         {
             let mut w = crate::journal::Writer::create(&jrn_rc).unwrap();
-            w.record(&["B", "c", "0", "0", &ps(&dst_dir), &ps(&base.join("src"))]).unwrap();
+            w.record(&["B", "c", "0", "0", &ps(&dst_dir), &ps(&base.join("src"))])
+                .unwrap();
             w.record(&["P"]).unwrap();
-            w.record(&["RA", "0", &ps(&dst_dir.join("ok.txt")), &ps(&aside_rc), &encode_opt_node_id(Some(aside_rc_id)), "32", "-"]).unwrap();
+            w.record(&[
+                "RA",
+                "0",
+                &ps(&dst_dir.join("ok.txt")),
+                &ps(&aside_rc),
+                &encode_opt_node_id(Some(aside_rc_id)),
+                "32",
+                "-",
+            ])
+            .unwrap();
             w.record(&["RC", "0"]).unwrap();
             w.sync().unwrap();
         }
@@ -13079,10 +15444,20 @@ mod tests {
         let jrn_after = jrn_dir.join("rc_then_ra.jrn");
         {
             let mut w = crate::journal::Writer::create(&jrn_after).unwrap();
-            w.record(&["B", "c", "0", "0", &ps(&dst_dir), &ps(&base.join("src"))]).unwrap();
+            w.record(&["B", "c", "0", "0", &ps(&dst_dir), &ps(&base.join("src"))])
+                .unwrap();
             w.record(&["P"]).unwrap();
             w.record(&["RC", "0"]).unwrap();
-            w.record(&["RA", "0", &ps(&dst_after), &ps(&aside_after), &encode_opt_node_id(Some(aside_after_id)), "32", "-"]).unwrap();
+            w.record(&[
+                "RA",
+                "0",
+                &ps(&dst_after),
+                &ps(&aside_after),
+                &encode_opt_node_id(Some(aside_after_id)),
+                "32",
+                "-",
+            ])
+            .unwrap();
             w.sync().unwrap();
         }
         let oafter = discard_safely(&jrn_after);
@@ -13094,15 +15469,28 @@ mod tests {
         let jrn_crc = jrn_dir.join("corrupt_tail.jrn");
         {
             let mut w = crate::journal::Writer::create(&jrn_crc).unwrap();
-            w.record(&["B", "c", "0", "0", &ps(&dst_dir), &ps(&base.join("src"))]).unwrap();
+            w.record(&["B", "c", "0", "0", &ps(&dst_dir), &ps(&base.join("src"))])
+                .unwrap();
             w.record(&["P"]).unwrap();
             w.sync().unwrap();
         }
         use std::io::Write;
-        std::fs::OpenOptions::new().append(true).open(&jrn_crc).unwrap().write_all(b"deadbeef\tRA\t0\tpartial").unwrap();
+        std::fs::OpenOptions::new()
+            .append(true)
+            .open(&jrn_crc)
+            .unwrap()
+            .write_all(b"deadbeef\tRA\t0\tpartial")
+            .unwrap();
         let found = interrupted_in(std::slice::from_ref(&jrn_dir));
-        assert!(found.iter().any(|j| j.journal == jrn_crc && j.corrupt_or_incomplete));
-        assert!(jrn_crc.is_file(), "interrupted() must NEVER delete corrupt journal");
+        assert!(
+            found
+                .iter()
+                .any(|j| j.journal == jrn_crc && j.corrupt_or_incomplete)
+        );
+        assert!(
+            jrn_crc.is_file(),
+            "interrupted() must NEVER delete corrupt journal"
+        );
         let ocrc = discard_safely(&jrn_crc);
         assert!(ocrc.has_corrupt_tail);
         assert!(!ocrc.journal_removed);
@@ -13113,9 +15501,19 @@ mod tests {
         let missing_aside = dst_dir.join(".rfstage-gone").join("ghost.aside");
         {
             let mut w = crate::journal::Writer::create(&jrn_miss).unwrap();
-            w.record(&["B", "c", "0", "0", &ps(&dst_dir), &ps(&base.join("src"))]).unwrap();
+            w.record(&["B", "c", "0", "0", &ps(&dst_dir), &ps(&base.join("src"))])
+                .unwrap();
             w.record(&["P"]).unwrap();
-            w.record(&["RA", "0", &ps(&dst_dir.join("ghost.txt")), &ps(&missing_aside), &encode_opt_node_id(Some(aside_after_id)), "32", "-"]).unwrap();
+            w.record(&[
+                "RA",
+                "0",
+                &ps(&dst_dir.join("ghost.txt")),
+                &ps(&missing_aside),
+                &encode_opt_node_id(Some(aside_after_id)),
+                "32",
+                "-",
+            ])
+            .unwrap();
             w.sync().unwrap();
         }
         let omiss = discard_safely(&jrn_miss);
@@ -13134,9 +15532,16 @@ mod tests {
         let jrn_swap = jrn_dir.join("swap_rfpart.jrn");
         {
             let mut w = crate::journal::Writer::create(&jrn_swap).unwrap();
-            w.record(&["B", "c", "0", "0", &ps(&dst_dir), &ps(&base.join("src"))]).unwrap();
+            w.record(&["B", "c", "0", "0", &ps(&dst_dir), &ps(&base.join("src"))])
+                .unwrap();
             w.record(&["P"]).unwrap();
-            w.record(&["T", "0", &ps(&part_orig), &format!("{}:{}:{}", orig_inode.0, orig_inode.1, orig_inode.2)]).unwrap();
+            w.record(&[
+                "T",
+                "0",
+                &ps(&part_orig),
+                &format!("{}:{}:{}", orig_inode.0, orig_inode.1, orig_inode.2),
+            ])
+            .unwrap();
             w.sync().unwrap();
         }
         let oswap = discard_safely(&jrn_swap);
@@ -13148,13 +15553,24 @@ mod tests {
         let part_lock = stage_swap.join("locked.rfpart");
         std::fs::write(&part_lock, b"LOCKED-PART").unwrap();
         let lock_inode = plain_file_inode(&part_lock).unwrap();
-        let _holder = std::fs::OpenOptions::new().read(true).share_mode(1).open(&part_lock).unwrap();
+        let _holder = std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(1)
+            .open(&part_lock)
+            .unwrap();
         let jrn_lock = jrn_dir.join("lock_rfpart.jrn");
         {
             let mut w = crate::journal::Writer::create(&jrn_lock).unwrap();
-            w.record(&["B", "c", "0", "0", &ps(&dst_dir), &ps(&base.join("src"))]).unwrap();
+            w.record(&["B", "c", "0", "0", &ps(&dst_dir), &ps(&base.join("src"))])
+                .unwrap();
             w.record(&["P"]).unwrap();
-            w.record(&["T", "0", &ps(&part_lock), &format!("{}:{}:{}", lock_inode.0, lock_inode.1, lock_inode.2)]).unwrap();
+            w.record(&[
+                "T",
+                "0",
+                &ps(&part_lock),
+                &format!("{}:{}:{}", lock_inode.0, lock_inode.1, lock_inode.2),
+            ])
+            .unwrap();
             w.sync().unwrap();
         }
         let olock = discard_safely(&jrn_lock);

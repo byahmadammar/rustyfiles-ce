@@ -106,14 +106,29 @@ pub fn weather_alpha(u: f32) -> f32 {
 
 /// The layout of the glass `grown` that has grown out of `island` for a panel whose own rectangle is `panel` (all device px, screen
 /// coordinates). `unit` is device px per side-island dock unit (`host::side_unit`), `scale` the monitor's.
-pub fn layout(island: Rect, panel: Rect, grown: Rect, unit: f32, scale: f32, pins_room: f32) -> Layout {
+pub fn layout(
+    island: Rect,
+    panel: Rect,
+    grown: Rect,
+    unit: f32,
+    scale: f32,
+    pins_room: f32,
+) -> Layout {
     layout_with_field(island, panel, grown, unit, scale, pins_room, plan::SEARCH_W)
 }
 
 /// [`layout`] for an island whose own search is `field_units` dock units wide: the search as a round button is only as wide as the
 /// logo, and the panel's field starts at that size and widens over the weather alone (Discord 2026-12-13: with the search as a button
 /// and pinned apps on the left, the field took the full field's width and ran over the pinned apps).
-pub fn layout_with_field(island: Rect, panel: Rect, grown: Rect, unit: f32, scale: f32, pins_room: f32, field_units: f32) -> Layout {
+pub fn layout_with_field(
+    island: Rect,
+    panel: Rect,
+    grown: Rect,
+    unit: f32,
+    scale: f32,
+    pins_room: f32,
+    field_units: f32,
+) -> Layout {
     let s = if scale > 0.0 { scale } else { 1.0 };
     let k = unit / s;
     let width = grown.width() as f32 / s;
@@ -126,7 +141,8 @@ pub fn layout_with_field(island: Rect, panel: Rect, grown: Rect, unit: f32, scal
     let field_w = field_units * k;
     // (the launchers stand at the island's right end, after the weather: the field stops at their left edge, gap included)
     let row_right = if pins_room > 0.0 {
-        (island.left - grown.left) as f32 / s + island.width() as f32 / s - (plan::SIDE_PAD + pins_room) * k
+        (island.left - grown.left) as f32 / s + island.width() as f32 / s
+            - (plan::SIDE_PAD + pins_room) * k
     } else {
         width - plan::SIDE_PAD * k
     };
@@ -163,7 +179,12 @@ pub fn layout_with_field(island: Rect, panel: Rect, grown: Rect, unit: f32, scal
         row_top,
         row_height,
         // (left.rs: padding, the logo, the gap, then the field, centred upright in the row)
-        field: [field_x, row_top + (row_height - field_h) / 2.0, field_w, field_h],
+        field: [
+            field_x,
+            row_top + (row_height - field_h) / 2.0,
+            field_w,
+            field_h,
+        ],
         field_k: k,
         field_wide,
     }
@@ -181,10 +202,21 @@ mod tests {
             let (island, panel_rect, grown, unit) = setup(dpi, factor, 330.0);
             let l = layout(island, panel_rect, grown, unit, dpi, 0.0);
             let k = l.field_k;
-            assert_eq!(l.field_width(0.0), l.field[2], "closed: the island's own field");
+            assert_eq!(
+                l.field_width(0.0),
+                l.field[2],
+                "closed: the island's own field"
+            );
             assert!((l.field_width(1.0) - l.field_wide).abs() < 0.01);
-            assert!((l.field[0] + l.field_wide + plan::SIDE_PAD * k - grown.width() as f32 / dpi).abs() < 0.01, "open: up to the row's padding");
-            assert!(l.field_wide > l.field[2] + 100.0, "the panel is much wider than the island's field");
+            assert!(
+                (l.field[0] + l.field_wide + plan::SIDE_PAD * k - grown.width() as f32 / dpi).abs()
+                    < 0.01,
+                "open: up to the row's padding"
+            );
+            assert!(
+                l.field_wide > l.field[2] + 100.0,
+                "the panel is much wider than the island's field"
+            );
             let mid = l.field_width(0.5);
             assert!(mid > l.field[2] && mid < l.field_wide);
             assert_eq!(l.field_width(7.0), l.field_wide);
@@ -205,10 +237,17 @@ mod tests {
         let pins_room = 96.0;
         let l = layout(island, panel_rect, grown, unit, 1.0, pins_room);
         let k = l.field_k;
-        let launchers_left = (island.left - grown.left) as f32 + island.width() as f32 - (plan::SIDE_PAD + pins_room) * k;
+        let launchers_left = (island.left - grown.left) as f32 + island.width() as f32
+            - (plan::SIDE_PAD + pins_room) * k;
         assert!((l.field[0] + l.field_wide - launchers_left).abs() < 0.01);
-        assert!(l.field_wide < open.field_wide, "the field stops before the launchers");
-        assert!(l.field_wide >= l.field[2], "never narrower than the island's own field");
+        assert!(
+            l.field_wide < open.field_wide,
+            "the field stops before the launchers"
+        );
+        assert!(
+            l.field_wide >= l.field[2],
+            "never narrower than the island's own field"
+        );
         assert_eq!(l.field_width(0.0), l.field[2]);
         assert_eq!(l.field_width(1.0), l.field_wide);
     }
@@ -216,14 +255,36 @@ mod tests {
     /// past the launchers' left edge.
     #[test]
     fn a_button_search_widens_only_up_to_the_launchers() {
-        let (island, panel_rect, grown, unit) = setup(1.0, 1.0, plan::SEARCH_LEFT + plan::SEARCH_BUTTON + 70.0 + 96.0 + plan::SIDE_PAD);
+        let (island, panel_rect, grown, unit) = setup(
+            1.0,
+            1.0,
+            plan::SEARCH_LEFT + plan::SEARCH_BUTTON + 70.0 + 96.0 + plan::SIDE_PAD,
+        );
         let pins_room = 96.0;
-        let l = layout_with_field(island, panel_rect, grown, unit, 1.0, pins_room, plan::SEARCH_BUTTON);
+        let l = layout_with_field(
+            island,
+            panel_rect,
+            grown,
+            unit,
+            1.0,
+            pins_room,
+            plan::SEARCH_BUTTON,
+        );
         let k = l.field_k;
-        let launchers_left = (island.left - grown.left) as f32 + island.width() as f32 - (plan::SIDE_PAD + pins_room) * k;
-        assert!((l.field[2] - plan::SEARCH_BUTTON * k).abs() < 0.01, "closed: the button's own size");
-        assert!(l.field[0] + l.field_wide <= launchers_left + 0.01, "open: stops before the launchers");
-        assert!(l.field_wide > l.field[2], "it still widens over the weather");
+        let launchers_left = (island.left - grown.left) as f32 + island.width() as f32
+            - (plan::SIDE_PAD + pins_room) * k;
+        assert!(
+            (l.field[2] - plan::SEARCH_BUTTON * k).abs() < 0.01,
+            "closed: the button's own size"
+        );
+        assert!(
+            l.field[0] + l.field_wide <= launchers_left + 0.01,
+            "open: stops before the launchers"
+        );
+        assert!(
+            l.field_wide > l.field[2],
+            "it still widens over the weather"
+        );
     }
 
     #[test]
@@ -238,7 +299,12 @@ mod tests {
             l.field[0],
             island_right
         );
-        assert!(l.field_wide > l.field[2] || (l.field[0] + l.field_wide + plan::SIDE_PAD * l.field_k - grown.width() as f32).abs() < 0.01);
+        assert!(
+            l.field_wide > l.field[2]
+                || (l.field[0] + l.field_wide + plan::SIDE_PAD * l.field_k - grown.width() as f32)
+                    .abs()
+                    < 0.01
+        );
     }
 
     use rf_win::dock::grow::{self, Corner, Spec};
@@ -251,10 +317,24 @@ mod tests {
     fn setup(dpi: f32, factor: f32, left_width: f32) -> (Rect, Rect, Rect, f32) {
         let work = Rect::new(0, 0, 2560, 1440 - (48.0 * dpi).round() as i32);
         let unit = size::unit(dpi, factor);
-        let isl = layout::islands(work, unit, Widths { left: left_width, middle: 600.0, right: 280.0 });
+        let isl = layout::islands(
+            work,
+            unit,
+            Widths {
+                left: left_width,
+                middle: 600.0,
+                right: 280.0,
+            },
+        );
         let h = grow::height_without_own_row(page::PANEL_MAX_H);
         let panel_rect = panel::place(isl.left, (page::PANEL_W, h), dpi, Side::Left, work);
-        let spec = Spec::new(isl.left, panel_rect, Corner::BottomLeft, 24.0 * unit, 8.0 * dpi);
+        let spec = Spec::new(
+            isl.left,
+            panel_rect,
+            Corner::BottomLeft,
+            24.0 * unit,
+            8.0 * dpi,
+        );
         (isl.left, panel_rect, spec.grown, unit)
     }
 
@@ -269,7 +349,10 @@ mod tests {
         assert_eq!(panel_rect, Rect::new(12, 677, 654, 1332));
         let l = layout(island, panel_rect, grown, unit, 1.0, 0.0);
         assert_eq!(l.head.width, 642.0);
-        assert_eq!((l.head.height, l.head.line_y, l.head.centre), (60.0, 59.0, 29.5));
+        assert_eq!(
+            (l.head.height, l.head.line_y, l.head.centre),
+            (60.0, 59.0, 29.5)
+        );
         // the content: 24 under the header, down to the panel's bottom edge (655 high in the window)
         assert_eq!(l.content, [0.0, 84.0, 642.0, 655.0 - 84.0]);
         // the island's row: 8 px of glass under the content, then the row; it ends at the window's bottom edge (711 high)
@@ -290,15 +373,31 @@ mod tests {
                 let (island, panel_rect, grown, unit) = setup(dpi, f, 330.0);
                 let l = layout(island, panel_rect, grown, unit, dpi, 0.0);
                 // the row is the island's rectangle (screen px)
-                assert!((l.row_top * dpi + grown.top as f32 - island.top as f32).abs() < 1e-3, "{dpi} {f}");
-                assert!(((l.row_top + l.row_height) * dpi - grown.height() as f32).abs() < 1e-3, "the row ends where the glass does: {dpi} {f}");
+                assert!(
+                    (l.row_top * dpi + grown.top as f32 - island.top as f32).abs() < 1e-3,
+                    "{dpi} {f}"
+                );
+                assert!(
+                    ((l.row_top + l.row_height) * dpi - grown.height() as f32).abs() < 1e-3,
+                    "the row ends where the glass does: {dpi} {f}"
+                );
                 assert!((l.row_height * dpi - island.height() as f32).abs() < 1e-3);
                 // the field, in screen px, is where the island's own field is: padding, logo and gap in from the island's left edge,
                 // SEARCH_W by SEARCH_H dock units, centred upright in the island
                 let [fx, fy, fw, fh] = l.field.map(|v| v * dpi);
-                let (want_x, want_w, want_h) = (island.left as f32 + plan::SEARCH_LEFT * unit, plan::SEARCH_W * unit, plan::SEARCH_H * unit);
-                assert!((fx + grown.left as f32 - want_x).abs() < 1e-3, "x {dpi} {f}");
-                assert!((fw - want_w).abs() < 1e-3 && (fh - want_h).abs() < 1e-3, "size {dpi} {f}");
+                let (want_x, want_w, want_h) = (
+                    island.left as f32 + plan::SEARCH_LEFT * unit,
+                    plan::SEARCH_W * unit,
+                    plan::SEARCH_H * unit,
+                );
+                assert!(
+                    (fx + grown.left as f32 - want_x).abs() < 1e-3,
+                    "x {dpi} {f}"
+                );
+                assert!(
+                    (fw - want_w).abs() < 1e-3 && (fh - want_h).abs() < 1e-3,
+                    "size {dpi} {f}"
+                );
                 let want_y = island.top as f32 + (island.height() as f32 - want_h) / 2.0;
                 assert!((fy + grown.top as f32 - want_y).abs() < 1e-3, "y {dpi} {f}");
                 // and it lies inside the row, with room above and below
@@ -319,7 +418,10 @@ mod tests {
                 let l = layout(island, panel_rect, grown, unit, dpi, 0.0);
                 let right_edge = (island.right - grown.left) as f32 / dpi;
                 let field_end = l.field[0] + l.field[2];
-                assert!((field_end + plan::SIDE_PAD * l.field_k - right_edge).abs() < 1.0, "{dpi} {f}: field ends {field_end}, island ends {right_edge}");
+                assert!(
+                    (field_end + plan::SIDE_PAD * l.field_k - right_edge).abs() < 1.0,
+                    "{dpi} {f}: field ends {field_end}, island ends {right_edge}"
+                );
             }
         }
     }
@@ -334,7 +436,15 @@ mod tests {
                 for shadow in [true, false] {
                     let (island, panel_rect, grown, unit) = setup(dpi, f, 330.0);
                     let work = Rect::new(0, 0, 2560, 1440 - (48.0 * dpi).round() as i32);
-                    let isl = layout::islands(work, unit, Widths { left: 330.0, middle: 600.0, right: 280.0 });
+                    let isl = layout::islands(
+                        work,
+                        unit,
+                        Widths {
+                            left: 330.0,
+                            middle: 600.0,
+                            right: 280.0,
+                        },
+                    );
                     let pl = layout::placements(&isl, monitor, unit, shadow).left;
                     assert_eq!(pl.glass, island);
                     let [_, mt, _, mb] = pl.margins();
@@ -342,7 +452,10 @@ mod tests {
                     let logo_centre = box_top as f32 + box_h as f32 / 2.0;
                     let l = layout(island, panel_rect, grown, unit, dpi, 0.0);
                     let field_centre = (l.field[1] + l.field[3] / 2.0) * dpi + grown.top as f32;
-                    assert!((field_centre - logo_centre).abs() < 1e-3, "{dpi} {f} shadow {shadow}");
+                    assert!(
+                        (field_centre - logo_centre).abs() < 1e-3,
+                        "{dpi} {f} shadow {shadow}"
+                    );
                 }
             }
         }
@@ -356,11 +469,21 @@ mod tests {
             let (island, panel_rect, grown, unit) = setup(dpi, 1.0, 330.0);
             let l = layout(island, panel_rect, grown, unit, dpi, 0.0);
             let panel_h = panel_rect.height() as f32 / dpi;
-            let old = grow::height_with_own_row(panel_h) - (page::TOP_PAD + page::SEARCH_H) - page::SECTION_GAP - (page::DIVIDER_H + page::FOOTER_H);
-            assert!((l.content[3] - old).abs() < 0.51, "{dpi}: {} against {old}", l.content[3]);
+            let old = grow::height_with_own_row(panel_h)
+                - (page::TOP_PAD + page::SEARCH_H)
+                - page::SECTION_GAP
+                - (page::DIVIDER_H + page::FOOTER_H);
+            assert!(
+                (l.content[3] - old).abs() < 0.51,
+                "{dpi}: {} against {old}",
+                l.content[3]
+            );
             // the page layout is worked out from the height the panel had, as it always was
             assert!((grow::height_with_own_row(panel_h) - 720.0).abs() < 0.51);
-            assert_eq!(l.content[1], 84.0, "the content starts 24 under the header whatever the scale: the lengths are the panel's own");
+            assert_eq!(
+                l.content[1], 84.0,
+                "the content starts 24 under the header whatever the scale: the lengths are the panel's own"
+            );
         }
     }
 
@@ -402,16 +525,37 @@ mod tests {
         for (dpi, f) in [(1.0, 1.0), (1.25, 1.0), (1.5, 1.4)] {
             let (island, panel_rect, grown, unit) = setup(dpi, f, 330.0);
             let l = layout(island, panel_rect, grown, unit, dpi, 0.0);
-            println!("dpi {dpi} dock size {f} (unit {unit}): island {island:?}, panel {panel_rect:?}, grown glass {grown:?}");
-            println!("  header {}x{} (hairline at y {}), centre {}, sides {}", l.head.width, l.head.height, l.head.line_y, l.head.centre, l.head.side);
-            println!("  content x {} y {} w {} h {}", l.content[0], l.content[1], l.content[2], l.content[3]);
-            println!("  island row y {} h {} (ends at {}), field x {} y {} w {} h {} (dock size {})", l.row_top, l.row_height, l.row_top + l.row_height, l.field[0], l.field[1], l.field[2], l.field[3], l.field_k);
+            println!(
+                "dpi {dpi} dock size {f} (unit {unit}): island {island:?}, panel {panel_rect:?}, grown glass {grown:?}"
+            );
+            println!(
+                "  header {}x{} (hairline at y {}), centre {}, sides {}",
+                l.head.width, l.head.height, l.head.line_y, l.head.centre, l.head.side
+            );
+            println!(
+                "  content x {} y {} w {} h {}",
+                l.content[0], l.content[1], l.content[2], l.content[3]
+            );
+            println!(
+                "  island row y {} h {} (ends at {}), field x {} y {} w {} h {} (dock size {})",
+                l.row_top,
+                l.row_height,
+                l.row_top + l.row_height,
+                l.field[0],
+                l.field[1],
+                l.field[2],
+                l.field[3],
+                l.field_k
+            );
         }
     }
 
     #[test]
     fn a_broken_scale_reads_as_100_percent() {
         let (island, panel_rect, grown, unit) = setup(1.0, 1.0, 330.0);
-        assert_eq!(layout(island, panel_rect, grown, unit, 0.0, 0.0), layout(island, panel_rect, grown, unit, 1.0, 0.0));
+        assert_eq!(
+            layout(island, panel_rect, grown, unit, 0.0, 0.0),
+            layout(island, panel_rect, grown, unit, 1.0, 0.0)
+        );
     }
 }

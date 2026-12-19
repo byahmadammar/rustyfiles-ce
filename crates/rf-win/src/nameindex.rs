@@ -53,7 +53,10 @@ struct IdTable {
 
 impl IdTable {
     fn new() -> Self {
-        IdTable { slots: Vec::new(), len: 0 }
+        IdTable {
+            slots: Vec::new(),
+            len: 0,
+        }
     }
 
     fn mask(&self) -> usize {
@@ -127,7 +130,11 @@ impl IdTable {
         while self.slots[next] != NONE {
             let home = hash_of(self.slots[next]) as usize & mask;
             // the entry may fill the hole if its home isn't between the hole and its place
-            let between = if hole <= next { hole < home && home <= next } else { hole < home || home <= next };
+            let between = if hole <= next {
+                hole < home && home <= next
+            } else {
+                hole < home || home <= next
+            };
             if !between {
                 self.slots[hole] = self.slots[next];
                 self.slots[next] = NONE;
@@ -175,7 +182,11 @@ struct Names {
 
 impl Names {
     fn new() -> Self {
-        Names { pool: Vec::new(), off: vec![0], lookup: IdTable::new() }
+        Names {
+            pool: Vec::new(),
+            off: vec![0],
+            lookup: IdTable::new(),
+        }
     }
 
     fn len(&self) -> usize {
@@ -207,7 +218,9 @@ impl Names {
         self.pool.extend_from_slice(name);
         self.off.push(self.pool.len() as u32);
         let (pool, off) = (&self.pool, &self.off);
-        self.lookup.insert(h, k, |j| Self::hash(&pool[off[j as usize] as usize..off[j as usize + 1] as usize]));
+        self.lookup.insert(h, k, |j| {
+            Self::hash(&pool[off[j as usize] as usize..off[j as usize + 1] as usize])
+        });
         k
     }
 
@@ -309,7 +322,12 @@ struct Listing {
 /// folder by). Read with `GetFileInformationByHandleEx` in 64 KB batches; where that isn't
 /// available (some network or FAT volumes), `FindFirstFileEx` without ids.
 fn list(dir: &Path) -> Listing {
-    let mut out = Listing { names: Vec::new(), lens: Vec::new(), flags: Vec::new(), ids: Vec::new() };
+    let mut out = Listing {
+        names: Vec::new(),
+        lens: Vec::new(),
+        flags: Vec::new(),
+        ids: Vec::new(),
+    };
     let mut push = |name: &[u16], attrs: u32, tag: u32, id: u64| {
         if name == [b'.' as u16] || name == [b'.' as u16, b'.' as u16] {
             return;
@@ -374,25 +392,45 @@ struct Added {
 /// Step 2 of a refresh: lists the planned folders from the disk and walks new folders. Needs
 /// no access to the index (no lock: searches go on meanwhile).
 pub fn read_refresh(plan: RefreshPlan, cancel: &AtomicBool) -> Refresh {
-    let mut out = Refresh { generation: plan.generation, dirs: Vec::new() };
+    let mut out = Refresh {
+        generation: plan.generation,
+        dirs: Vec::new(),
+    };
     for d in plan.dirs {
         if cancel.load(Ordering::Relaxed) {
             break;
         }
-        let Listing { names, lens, flags, ids } = list(&d.path);
+        let Listing {
+            names,
+            lens,
+            flags,
+            ids,
+        } = list(&d.path);
         let mut now: HashMap<String, (u8, u64)> = HashMap::new();
         let mut off = 0usize;
         for ((&len, &f), &frn) in lens.iter().zip(&flags).zip(&ids) {
-            now.insert(String::from_utf8_lossy(&names[off..off + len as usize]).into_owned(), (f, frn));
+            now.insert(
+                String::from_utf8_lossy(&names[off..off + len as usize]).into_owned(),
+                (f, frn),
+            );
             off += len as usize;
         }
-        let mut diff = DirDiff { node: d.node, removed: Vec::new(), flags: Vec::new(), added: Vec::new() };
+        let mut diff = DirDiff {
+            node: d.node,
+            removed: Vec::new(),
+            flags: Vec::new(),
+            added: Vec::new(),
+        };
         for kid in d.kids {
             match now.remove(&kid.name) {
                 Some((f, frn)) => {
                     // a folder made again under the same name, or a file that became a folder:
                     // the old entry goes, the new one is read whole
-                    let replaced = kid.flags & DIR != 0 && f & DIR != 0 && kid.frn != 0 && frn != 0 && kid.frn != frn;
+                    let replaced = kid.flags & DIR != 0
+                        && f & DIR != 0
+                        && kid.frn != 0
+                        && frn != 0
+                        && kid.frn != frn;
                     if replaced || (kid.flags & DIR) != (f & DIR) {
                         diff.removed.push(kid.id);
                         now.insert(kid.name, (f, frn));
@@ -405,8 +443,14 @@ pub fn read_refresh(plan: RefreshPlan, cancel: &AtomicBool) -> Refresh {
         }
         for (name, (f, frn)) in now {
             let path = d.path.join(&name);
-            let sub = (enters(f) && !skipped(&path) && !cancel.load(Ordering::Relaxed)).then(|| Index::build(&path, cancel));
-            diff.added.push(Added { name, flags: f, frn, sub });
+            let sub = (enters(f) && !skipped(&path) && !cancel.load(Ordering::Relaxed))
+                .then(|| Index::build(&path, cancel));
+            diff.added.push(Added {
+                name,
+                flags: f,
+                frn,
+                sub,
+            });
         }
         out.dirs.push(diff);
     }
@@ -416,8 +460,14 @@ pub fn read_refresh(plan: RefreshPlan, cancel: &AtomicBool) -> Refresh {
 /// [`Index::refresh_dirs`] on a shared index, so that searches are not held up: the index is
 /// read to plan, the folders are listed with no lock held, and the result applied in one short
 /// write.
-pub fn refresh_locked(lock: &parking_lot::RwLock<Option<Index>>, dirs: &[PathBuf], cancel: &AtomicBool) {
-    let Some(plan) = lock.read().as_ref().map(|ix| ix.plan_refresh(dirs)) else { return };
+pub fn refresh_locked(
+    lock: &parking_lot::RwLock<Option<Index>>,
+    dirs: &[PathBuf],
+    cancel: &AtomicBool,
+) {
+    let Some(plan) = lock.read().as_ref().map(|ix| ix.plan_refresh(dirs)) else {
+        return;
+    };
     if plan.dirs.is_empty() {
         return;
     }
@@ -428,7 +478,10 @@ pub fn refresh_locked(lock: &parking_lot::RwLock<Option<Index>>, dirs: &[PathBuf
 }
 
 /// [`Index::catch_up`] on a shared index, the same way as [`refresh_locked`].
-pub fn catch_up_locked(lock: &parking_lot::RwLock<Option<Index>>, cancel: &AtomicBool) -> Result<usize, crate::usn::Gap> {
+pub fn catch_up_locked(
+    lock: &parking_lot::RwLock<Option<Index>>,
+    cancel: &AtomicBool,
+) -> Result<usize, crate::usn::Gap> {
     let (root, (id, from)) = {
         let g = lock.read();
         let ix = g.as_ref().ok_or(crate::usn::Gap::Lost)?;
@@ -463,19 +516,39 @@ pub fn catch_up_locked(lock: &parking_lot::RwLock<Option<Index>>, cancel: &Atomi
 fn list_with_ids(dir: &Path, push: &mut impl FnMut(&[u16], u32, u32, u64)) -> Option<()> {
     use windows::Win32::Foundation::{CloseHandle, GENERIC_READ};
     use windows::Win32::Storage::FileSystem::{
-        CreateFileW, FILE_FLAG_BACKUP_SEMANTICS, FILE_ID_EXTD_DIR_INFO, FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, FileIdExtdDirectoryInfo, FileIdExtdDirectoryRestartInfo,
+        CreateFileW, FILE_FLAG_BACKUP_SEMANTICS, FILE_ID_EXTD_DIR_INFO, FILE_SHARE_DELETE,
+        FILE_SHARE_READ, FILE_SHARE_WRITE, FileIdExtdDirectoryInfo, FileIdExtdDirectoryRestartInfo,
         GetFileInformationByHandleEx, OPEN_EXISTING,
     };
     let w = crate::wide::long_path(dir);
-    let h = unsafe { CreateFileW(windows::core::PCWSTR(w.as_ptr()), GENERIC_READ.0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, None, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, None) }.ok()?;
+    let h = unsafe {
+        CreateFileW(
+            windows::core::PCWSTR(w.as_ptr()),
+            GENERIC_READ.0,
+            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+            None,
+            OPEN_EXISTING,
+            FILE_FLAG_BACKUP_SEMANTICS,
+            None,
+        )
+    }
+    .ok()?;
     // u64 elements: the records hold 8-byte fields
     let mut buf = vec![0u64; 8 * 1024];
     let bytes = buf.len() * 8;
     let mut first = true;
     let ok;
     loop {
-        let class = if first { FileIdExtdDirectoryRestartInfo } else { FileIdExtdDirectoryInfo };
-        if unsafe { GetFileInformationByHandleEx(h, class, buf.as_mut_ptr() as *mut _, bytes as u32) }.is_err() {
+        let class = if first {
+            FileIdExtdDirectoryRestartInfo
+        } else {
+            FileIdExtdDirectoryInfo
+        };
+        if unsafe {
+            GetFileInformationByHandleEx(h, class, buf.as_mut_ptr() as *mut _, bytes as u32)
+        }
+        .is_err()
+        {
             // ERROR_NO_MORE_FILES ends a listing; anything on the first call means "not here"
             ok = !first;
             break;
@@ -485,7 +558,9 @@ fn list_with_ids(dir: &Path, push: &mut impl FnMut(&[u16], u32, u32, u64)) -> Op
         let mut off = 0usize;
         loop {
             let info = unsafe { &*(base.add(off) as *const FILE_ID_EXTD_DIR_INFO) };
-            let name = unsafe { std::slice::from_raw_parts(info.FileName.as_ptr(), info.FileNameLength as usize / 2) };
+            let name = unsafe {
+                std::slice::from_raw_parts(info.FileName.as_ptr(), info.FileNameLength as usize / 2)
+            };
             // on NTFS the file id is the file record number in the first 8 bytes, what the
             // change journal names; the last 8 are the sequence, which the journal leaves out
             let id = u64::from_le_bytes(info.FileId.Identifier[0..8].try_into().unwrap());
@@ -515,14 +590,28 @@ struct Build<'a> {
 /// itself. They hold most of a drive's entries (a developer's user folder: 7 million, most of
 /// them under AppData, node_modules and build caches) and are rarely searched; a search started
 /// inside one walks the disk as before.
-const SKIP_NAMES: &[&str] = &["appdata", "node_modules", ".git", "$recycle.bin", "system volume information", "__pycache__", ".cargo", ".rustup", ".gradle", ".nuget"];
+const SKIP_NAMES: &[&str] = &[
+    "appdata",
+    "node_modules",
+    ".git",
+    "$recycle.bin",
+    "system volume information",
+    "__pycache__",
+    ".cargo",
+    ".rustup",
+    ".gradle",
+    ".nuget",
+];
 
 /// Folders the user left out (Settings → Search, or a folder's context menu), lowercase.
 static USER_SKIP: std::sync::RwLock<Vec<String>> = std::sync::RwLock::new(Vec::new());
 
 /// Sets the folders the user leaves out of the index.
 pub fn set_excluded(dirs: &[PathBuf]) {
-    let v = dirs.iter().map(|d| d.to_string_lossy().trim_end_matches('\\').to_lowercase()).collect();
+    let v = dirs
+        .iter()
+        .map(|d| d.to_string_lossy().trim_end_matches('\\').to_lowercase())
+        .collect();
     *USER_SKIP.write().unwrap() = v;
 }
 
@@ -538,7 +627,9 @@ pub fn skipped(dir: &Path) -> bool {
 
 /// [`skipped`] without looking into the folder (the MFT build knows the folder's contents already).
 fn skipped_by_rule(dir: &Path) -> bool {
-    let Some(name) = dir.file_name().map(|n| n.to_string_lossy().to_lowercase()) else { return false };
+    let Some(name) = dir.file_name().map(|n| n.to_string_lossy().to_lowercase()) else {
+        return false;
+    };
     if SKIP_NAMES.contains(&name.as_str()) {
         return true;
     }
@@ -551,18 +642,34 @@ fn skipped_by_rule(dir: &Path) -> bool {
             }
         }
     }
-    name == "windows" && std::env::var_os("WINDIR").is_some_and(|w| Path::new(&w).eq(dir) || w.to_string_lossy().eq_ignore_ascii_case(&dir.to_string_lossy()))
+    name == "windows"
+        && std::env::var_os("WINDIR").is_some_and(|w| {
+            Path::new(&w).eq(dir)
+                || w.to_string_lossy()
+                    .eq_ignore_ascii_case(&dir.to_string_lossy())
+        })
 }
 
 fn walk<'s>(sc: &rayon::Scope<'s>, b: &'s Build<'s>, dir: PathBuf, id: u32) {
     if b.cancel.load(Ordering::Relaxed) {
         return;
     }
-    let Listing { names, lens, flags, ids: file_ids } = list(&dir);
+    let Listing {
+        names,
+        lens,
+        flags,
+        ids: file_ids,
+    } = list(&dir);
     if lens.is_empty() {
         return;
     }
-    let frns: Vec<(u32, u64)> = flags.iter().zip(&file_ids).enumerate().filter(|(_, (f, id))| **f & DIR != 0 && **id != 0).map(|(k, (_, id))| (k as u32, *id)).collect();
+    let frns: Vec<(u32, u64)> = flags
+        .iter()
+        .zip(&file_ids)
+        .enumerate()
+        .filter(|(_, (f, id))| **f & DIR != 0 && **id != 0)
+        .map(|(k, (_, id))| (k as u32, *id))
+        .collect();
     let base = b.next.fetch_add(lens.len() as u32, Ordering::Relaxed);
     b.progress.fetch_add(lens.len(), Ordering::Relaxed);
     let ids: Vec<u32> = {
@@ -590,7 +697,13 @@ fn walk<'s>(sc: &rayon::Scope<'s>, b: &'s Build<'s>, dir: PathBuf, id: u32) {
             }
         }
     }
-    b.chunks.lock().unwrap().push(Chunk { base, parent: id, ids, flags, frns });
+    b.chunks.lock().unwrap().push(Chunk {
+        base,
+        parent: id,
+        ids,
+        flags,
+        frns,
+    });
 }
 
 /// The threads of a walk. On a disk with a seek penalty (`spinning`) ONE thread, in Windows' background mode (low I/O priority): the
@@ -598,13 +711,29 @@ fn walk<'s>(sc: &rayon::Scope<'s>, b: &'s Build<'s>, dir: PathBuf, id: u32) {
 /// that disk goes first. WHY (reported on Reddit after 0.8.8: "After launching it for the first time, all my mechanical hard disks were
 /// going crazy! I could hear them so very loud"). An SSD keeps the parallel walk at below-normal priority.
 fn pool(spinning: bool) -> rayon::ThreadPool {
-    let threads = if spinning { 1 } else { std::thread::available_parallelism().map_or(4, |n| n.get()).clamp(4, 8) };
+    let threads = if spinning {
+        1
+    } else {
+        std::thread::available_parallelism()
+            .map_or(4, |n| n.get())
+            .clamp(4, 8)
+    };
     rayon::ThreadPoolBuilder::new()
         .num_threads(threads)
         .thread_name(|i| format!("rf-index-{i}"))
         .start_handler(move |_| unsafe {
-            use windows::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_MODE_BACKGROUND_BEGIN, THREAD_PRIORITY_BELOW_NORMAL};
-            let _ = SetThreadPriority(GetCurrentThread(), if spinning { THREAD_MODE_BACKGROUND_BEGIN } else { THREAD_PRIORITY_BELOW_NORMAL });
+            use windows::Win32::System::Threading::{
+                GetCurrentThread, SetThreadPriority, THREAD_MODE_BACKGROUND_BEGIN,
+                THREAD_PRIORITY_BELOW_NORMAL,
+            };
+            let _ = SetThreadPriority(
+                GetCurrentThread(),
+                if spinning {
+                    THREAD_MODE_BACKGROUND_BEGIN
+                } else {
+                    THREAD_PRIORITY_BELOW_NORMAL
+                },
+            );
         })
         .build()
         .expect("index thread pool")
@@ -635,7 +764,12 @@ impl Index {
 
     /// Bytes held (arrays, names and lookups).
     pub fn memory(&self) -> usize {
-        self.parent.capacity() * 4 + self.name_id.capacity() * 4 + self.flags.capacity() + self.names.memory() + self.dirs.memory() + self.frn.capacity() * 13
+        self.parent.capacity() * 4
+            + self.name_id.capacity() * 4
+            + self.flags.capacity()
+            + self.names.memory()
+            + self.dirs.memory()
+            + self.frn.capacity() * 13
     }
 
     /// Different names held (each stored once).
@@ -659,7 +793,18 @@ impl Index {
     fn empty(root: PathBuf) -> Index {
         let mut names = Names::new();
         names.intern(b"");
-        Index { root, parent: vec![NONE], name_id: vec![0], flags: vec![DIR], names, dirs: IdTable::new(), removed: 0, frn: HashMap::new(), journal: None, generation: 0 }
+        Index {
+            root,
+            parent: vec![NONE],
+            name_id: vec![0],
+            flags: vec![DIR],
+            names,
+            dirs: IdTable::new(),
+            removed: 0,
+            frn: HashMap::new(),
+            journal: None,
+            generation: 0,
+        }
     }
 
     /// Walks `root` (blocking; `cancel` stops it, returning what was found so far).
@@ -678,11 +823,21 @@ impl Index {
         let mut table = Names::new();
         table.intern(b"");
         let names = Mutex::new(table);
-        let b = Build { next: &next, chunks: &chunks, names: &names, cancel, progress };
+        let b = Build {
+            next: &next,
+            chunks: &chunks,
+            names: &names,
+            cancel,
+            progress,
+        };
         let spinning = crate::drives::seek_penalty(root) == Some(true);
-        let _one_at_a_time = spinning.then(|| SPINNING_WALK.lock().unwrap_or_else(|e| e.into_inner()));
+        let _one_at_a_time =
+            spinning.then(|| SPINNING_WALK.lock().unwrap_or_else(|e| e.into_inner()));
         if spinning {
-            log::info!("index: {} is a spinning disk: walked by one thread at background priority", root.display());
+            log::info!(
+                "index: {} is a spinning disk: walked by one thread at background priority",
+                root.display()
+            );
         }
         pool(spinning).scope(|sc| walk(sc, &b, root.to_path_buf(), 0));
         let total = next.load(Ordering::Relaxed) as usize;
@@ -723,7 +878,12 @@ impl Index {
     /// Left out besides what a walk leaves out: the file system's own files (`$MFT`, `$Extend` and what is in it; records below 16), which
     /// listing a folder does not show either. Reparse points (junctions, links) are listed but not followed, as by the walk; the MFT
     /// knows nothing below them anyway.
-    pub fn from_mft(root: &Path, t: &crate::mft::Table, journal: Option<(u64, i64)>, cancel: &AtomicBool) -> Index {
+    pub fn from_mft(
+        root: &Path,
+        t: &crate::mft::Table,
+        journal: Option<(u64, i64)>,
+        cancel: &AtomicBool,
+    ) -> Index {
         const ROOT_RECORD: u32 = 5;
         const FIRST_USER_RECORD: u32 = 16;
         let mut ix = Index::empty(root.to_path_buf());
@@ -736,7 +896,10 @@ impl Index {
             }
             &order[starts[r] as usize..starts[r + 1] as usize]
         };
-        if t.entries.get(ROOT_RECORD as usize).is_some_and(|e| e.used()) {
+        if t.entries
+            .get(ROOT_RECORD as usize)
+            .is_some_and(|e| e.used())
+        {
             ix.frn.insert(t.file_id(ROOT_RECORD), 0);
         }
         // folders in the order they were added: parents come before their children, as the walk leaves them
@@ -751,16 +914,24 @@ impl Index {
                 if l.record == rec || l.record < FIRST_USER_RECORD {
                     continue;
                 }
-                let Some(e) = t.entries.get(l.record as usize).filter(|e| e.used()) else { continue };
+                let Some(e) = t.entries.get(l.record as usize).filter(|e| e.used()) else {
+                    continue;
+                };
                 let mut f = flags_of(e.attrs, 0) & !DIR;
                 if e.dir() {
                     f |= DIR;
                 }
                 let child = ix.push(id, t.name(l), f);
-                if e.dir() && f & REPARSE == 0 && !std::mem::replace(&mut seen_dirs[l.record as usize], true) {
+                if e.dir()
+                    && f & REPARSE == 0
+                    && !std::mem::replace(&mut seen_dirs[l.record as usize], true)
+                {
                     ix.frn.insert(t.file_id(l.record), child);
                     let path = ix.path(child);
-                    let cache = kids(l.record).iter().any(|&j| t.name(&t.links[j as usize]).eq_ignore_ascii_case("CACHEDIR.TAG"));
+                    let cache = kids(l.record).iter().any(|&j| {
+                        t.name(&t.links[j as usize])
+                            .eq_ignore_ascii_case("CACHEDIR.TAG")
+                    });
                     // the folder itself is listed (it can be found by name), its contents aren't
                     if !cache && !skipped_by_rule(&path) {
                         queue.push_back((l.record, child));
@@ -784,7 +955,9 @@ impl Index {
 
     fn index_dirs(&mut self) {
         self.dirs.clear();
-        let dirs: Vec<u32> = (1..self.parent.len() as u32).filter(|&i| self.flags[i as usize] & (DIR | REMOVED) == DIR).collect();
+        let dirs: Vec<u32> = (1..self.parent.len() as u32)
+            .filter(|&i| self.flags[i as usize] & (DIR | REMOVED) == DIR)
+            .collect();
         let hashes: Vec<u64> = dirs.iter().map(|&i| self.dir_hash_of(i)).collect();
         let mut t = IdTable::new();
         t.grow(dirs.len(), &|i| self.dir_hash_of(i));
@@ -797,7 +970,9 @@ impl Index {
 
     /// The folder named `name` (folded `key`) directly in `parent`.
     fn child_dir(&self, parent: u32, key: u64) -> Option<u32> {
-        self.dirs.find(Self::dir_hash(parent, key), |i| self.parent[i as usize] == parent && fold_key(self.name(i)) == key)
+        self.dirs.find(Self::dir_hash(parent, key), |i| {
+            self.parent[i as usize] == parent && fold_key(self.name(i)) == key
+        })
     }
 
     /// The node of `path` (a folder at or under the root), if indexed.
@@ -805,11 +980,16 @@ impl Index {
         let rel = path.strip_prefix(&self.root).ok().or_else(|| {
             // case differences ("c:\Users" against "C:\Users"): the same bytes, folded
             let (r, p) = (self.root.to_str()?, path.to_str()?);
-            (p.len() >= r.len() && p.is_char_boundary(r.len()) && p[..r.len()].to_lowercase() == r.to_lowercase()).then(|| Path::new(&p[r.len()..]))
+            (p.len() >= r.len()
+                && p.is_char_boundary(r.len())
+                && p[..r.len()].to_lowercase() == r.to_lowercase())
+            .then(|| Path::new(&p[r.len()..]))
         })?;
         let mut id = 0u32;
         for c in rel.components() {
-            let std::path::Component::Normal(n) = c else { continue };
+            let std::path::Component::Normal(n) = c else {
+                continue;
+            };
             id = self.child_dir(id, fold_key(&n.to_string_lossy()))?;
         }
         Some(id)
@@ -853,11 +1033,20 @@ impl Index {
 
     /// Entries under `under` (the root when `None`) whose name matches `pattern` (substring, or
     /// a glob with `*` / `?`), at most `max`, in index order. `None` when `under` isn't indexed.
-    pub fn search(&self, pattern: &str, under: Option<&Path>, include_hidden: bool, max: usize) -> Option<Vec<PathBuf>> {
+    pub fn search(
+        &self,
+        pattern: &str,
+        under: Option<&Path>,
+        include_hidden: bool,
+        max: usize,
+    ) -> Option<Vec<PathBuf>> {
         let under = match under {
             Some(p) => {
                 // inside a folder the index leaves out: not ours to answer (the disk is walked)
-                if p.ancestors().take_while(|a| a.starts_with(&self.root) && *a != self.root.as_path()).any(skipped) {
+                if p.ancestors()
+                    .take_while(|a| a.starts_with(&self.root) && *a != self.root.as_path())
+                    .any(skipped)
+                {
                     return None;
                 }
                 Some(self.node_of(p)?)
@@ -868,7 +1057,9 @@ impl Index {
         if !any {
             return Some(Vec::new());
         }
-        let threads = std::thread::available_parallelism().map_or(4, |t| t.get()).clamp(1, 16);
+        let threads = std::thread::available_parallelism()
+            .map_or(4, |t| t.get())
+            .clamp(1, 16);
         let matched = &matched;
         // then the entries carrying one of them
         let n = self.parent.len();
@@ -906,7 +1097,14 @@ impl Index {
         });
         let mut parts = found.into_inner().unwrap();
         parts.sort_unstable_by_key(|p| p.0);
-        Some(parts.into_iter().flat_map(|p| p.1).take(max).map(|i| self.path(i)).collect())
+        Some(
+            parts
+                .into_iter()
+                .flat_map(|p| p.1)
+                .take(max)
+                .map(|i| self.path(i))
+                .collect(),
+        )
     }
 
     /// Which distinct names match `pattern`: a bit per name (see [`Self::search`]).
@@ -914,9 +1112,14 @@ impl Index {
         let m = Matcher::new(pattern);
         let ascii = pattern.trim().to_ascii_lowercase();
         // (the plain-bytes search is for a plain part of a name only: not a pattern, not a text with `ext:` words)
-        let fast = !ascii.is_empty() && ascii.is_ascii() && !ascii.contains(['*', '?']) && !matches!(m, Matcher::Ext(..));
+        let fast = !ascii.is_empty()
+            && ascii.is_ascii()
+            && !ascii.contains(['*', '?'])
+            && !matches!(m, Matcher::Ext(..));
         let needle = ascii.as_bytes();
-        let threads = std::thread::available_parallelism().map_or(4, |t| t.get()).clamp(1, 16);
+        let threads = std::thread::available_parallelism()
+            .map_or(4, |t| t.get())
+            .clamp(1, 16);
         // each different name once: which ones match (a bit per name)
         let names = self.names.len();
         let mut matched = vec![0u64; names.div_ceil(64)];
@@ -936,7 +1139,10 @@ impl Index {
                             }
                             let name = self.names.get(k as u32);
                             let hit = if fast && name.is_ascii() {
-                                name.len() >= needle.len() && name.windows(needle.len()).any(|w| w.eq_ignore_ascii_case(needle))
+                                name.len() >= needle.len()
+                                    && name
+                                        .windows(needle.len())
+                                        .any(|w| w.eq_ignore_ascii_case(needle))
                             } else {
                                 m.is_match(std::str::from_utf8(name).unwrap_or(""))
                             };
@@ -958,7 +1164,14 @@ impl Index {
     /// Like [`Self::search`], but the best matches first whatever their place in the index:
     /// `rank` scores a matching name (None: not wanted), the best names are kept, and their
     /// entries come back best first (shallower paths first among equals), at most `max`.
-    pub fn search_ranked(&self, pattern: &str, under: Option<&Path>, include_hidden: bool, max: usize, rank: &(dyn Fn(&str) -> Option<i32> + Sync)) -> Option<Vec<(i32, PathBuf)>> {
+    pub fn search_ranked(
+        &self,
+        pattern: &str,
+        under: Option<&Path>,
+        include_hidden: bool,
+        max: usize,
+        rank: &(dyn Fn(&str) -> Option<i32> + Sync),
+    ) -> Option<Vec<(i32, PathBuf)>> {
         self.search_ranked_entries(pattern, under, include_hidden, false, max, rank)
             .map(|hits| hits.into_iter().map(|(sc, p, _)| (sc, p)).collect())
     }
@@ -975,7 +1188,10 @@ impl Index {
     ) -> Option<Vec<(i32, PathBuf, bool)>> {
         let under = match under {
             Some(p) => {
-                if p.ancestors().take_while(|a| a.starts_with(&self.root) && *a != self.root.as_path()).any(skipped) {
+                if p.ancestors()
+                    .take_while(|a| a.starts_with(&self.root) && *a != self.root.as_path())
+                    .any(skipped)
+                {
                     return None;
                 }
                 Some(self.node_of(p)?)
@@ -989,7 +1205,9 @@ impl Index {
         // score the matching names, keep the best few hundred (a common fragment matches tens
         // of thousands; the best are what is shown)
         const KEEP_NAMES: usize = 600;
-        let threads = std::thread::available_parallelism().map_or(4, |t| t.get()).clamp(1, 16);
+        let threads = std::thread::available_parallelism()
+            .map_or(4, |t| t.get())
+            .clamp(1, 16);
         // a run of names per thread (one letter matches most names), joined back in name order so
         // that the sort below keeps the very names it kept on one thread
         let per_w = matched.len().div_ceil(threads).max(1);
@@ -1004,7 +1222,9 @@ impl Index {
                             let b = bits.trailing_zeros() as usize;
                             bits &= bits - 1;
                             let k = (w * 64 + b) as u32;
-                            if let Some(sc) = rank(std::str::from_utf8(self.names.get(k)).unwrap_or("")) {
+                            if let Some(sc) =
+                                rank(std::str::from_utf8(self.names.get(k)).unwrap_or(""))
+                            {
                                 scored.push((sc, k));
                             }
                         }
@@ -1043,10 +1263,15 @@ impl Index {
                             continue;
                         }
                         let id = self.name_id[i];
-                        if kept.get(id as usize / 64).is_none_or(|w| w >> (id % 64) & 1 == 0) {
+                        if kept
+                            .get(id as usize / 64)
+                            .is_none_or(|w| w >> (id % 64) & 1 == 0)
+                        {
                             continue;
                         }
-                        let Some(&sc) = score_of.get(&id) else { continue };
+                        let Some(&sc) = score_of.get(&id) else {
+                            continue;
+                        };
                         if self.valid(i as u32, include_hidden, under) {
                             hits.push((sc, self.depth(i as u32), i as u32));
                         }
@@ -1057,7 +1282,12 @@ impl Index {
         });
         let mut hits = found.into_inner().unwrap();
         hits.sort_unstable_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)).then(a.2.cmp(&b.2)));
-        Some(hits.into_iter().take(max).map(|(sc, _, i)| (sc, self.path(i), self.flags[i as usize] & DIR != 0)).collect())
+        Some(
+            hits.into_iter()
+                .take(max)
+                .map(|(sc, _, i)| (sc, self.path(i), self.flags[i as usize] & DIR != 0))
+                .collect(),
+        )
     }
 
     fn depth(&self, mut i: u32) -> u32 {
@@ -1081,7 +1311,9 @@ impl Index {
 
     /// Whether `dir` is a folder the index leaves out, or inside one (below the root).
     fn inside_skipped(&self, dir: &Path) -> bool {
-        dir.ancestors().take_while(|a| a.starts_with(&self.root) && *a != self.root.as_path()).any(skipped)
+        dir.ancestors()
+            .take_while(|a| a.starts_with(&self.root) && *a != self.root.as_path())
+            .any(skipped)
     }
 
     /// Step 1 of a refresh (needs only to read the index): the folders' nodes and their current
@@ -1100,27 +1332,47 @@ impl Index {
                 }
             }
         }
-        let mut plan = RefreshPlan { generation: self.generation, dirs: Vec::new() };
+        let mut plan = RefreshPlan {
+            generation: self.generation,
+            dirs: Vec::new(),
+        };
         if nodes.is_empty() {
             return plan;
         }
         // their current children, in one pass (a few folders: a short list beats hashing)
         let many = nodes.len() > 16;
-        let wanted: HashMap<u32, usize> = if many { nodes.iter().enumerate().map(|(k, (n, _))| (*n, k)).collect() } else { HashMap::new() };
+        let wanted: HashMap<u32, usize> = if many {
+            nodes
+                .iter()
+                .enumerate()
+                .map(|(k, (n, _))| (*n, k))
+                .collect()
+        } else {
+            HashMap::new()
+        };
         let mut kids: Vec<Vec<u32>> = vec![Vec::new(); nodes.len()];
         for i in 1..self.parent.len() {
             if self.flags[i] & REMOVED != 0 {
                 continue;
             }
             let p = self.parent[i];
-            let k = if many { wanted.get(&p).copied() } else { nodes.iter().position(|(n, _)| *n == p) };
+            let k = if many {
+                wanted.get(&p).copied()
+            } else {
+                nodes.iter().position(|(n, _)| *n == p)
+            };
             if let Some(k) = k {
                 kids[k].push(i as u32);
             }
         }
         // the file ids of the child folders (a folder deleted and made again under the same name
         // has a new one: its contents are read anew)
-        let child_dirs: std::collections::HashSet<u32> = kids.iter().flatten().copied().filter(|&i| self.flags[i as usize] & DIR != 0).collect();
+        let child_dirs: std::collections::HashSet<u32> = kids
+            .iter()
+            .flatten()
+            .copied()
+            .filter(|&i| self.flags[i as usize] & DIR != 0)
+            .collect();
         let mut frn_of: HashMap<u32, u64> = HashMap::new();
         if !child_dirs.is_empty() {
             for (&frn, &id) in &self.frn {
@@ -1130,7 +1382,15 @@ impl Index {
             }
         }
         for ((node, path), ids) in nodes.into_iter().zip(kids) {
-            let kids = ids.into_iter().map(|i| Kid { id: i, name: self.name(i).to_string(), flags: self.flags[i as usize], frn: frn_of.get(&i).copied().unwrap_or(0) }).collect();
+            let kids = ids
+                .into_iter()
+                .map(|i| Kid {
+                    id: i,
+                    name: self.name(i).to_string(),
+                    flags: self.flags[i as usize],
+                    frn: frn_of.get(&i).copied().unwrap_or(0),
+                })
+                .collect();
             plan.dirs.push(PlanDir { node, path, kids });
         }
         plan
@@ -1172,14 +1432,23 @@ impl Index {
         if self.flags[k as usize] & DIR != 0 {
             let h = Self::dir_hash(parent, fold_key(self.name(k)));
             let (parent_of, names, name_id) = (&self.parent, &self.names, &self.name_id);
-            let hash_of = |i: u32| Self::dir_hash(parent_of[i as usize], fold_key(std::str::from_utf8(names.get(name_id[i as usize])).unwrap_or("")));
+            let hash_of = |i: u32| {
+                Self::dir_hash(
+                    parent_of[i as usize],
+                    fold_key(std::str::from_utf8(names.get(name_id[i as usize])).unwrap_or("")),
+                )
+            };
             self.dirs.remove(h, k, hash_of);
         }
     }
 
     /// The folders (alive, as paths) the change journal names by file id.
     fn journal_dirs(&self, frns: &std::collections::HashSet<u64>) -> Vec<PathBuf> {
-        frns.iter().filter_map(|f| self.frn.get(f).copied()).filter(|&n| self.valid(n, true, None)).map(|n| self.path(n)).collect()
+        frns.iter()
+            .filter_map(|f| self.frn.get(f).copied())
+            .filter(|&n| self.valid(n, true, None))
+            .map(|n| self.path(n))
+            .collect()
     }
 
     /// Brings a loaded index up to date from the volume's change journal: the folders that
@@ -1223,7 +1492,12 @@ impl Index {
         if f & DIR != 0 {
             let h = self.dir_hash_of(id);
             let (parent_of, names, name_id) = (&self.parent, &self.names, &self.name_id);
-            let hash_of = |i: u32| Self::dir_hash(parent_of[i as usize], fold_key(std::str::from_utf8(names.get(name_id[i as usize])).unwrap_or("")));
+            let hash_of = |i: u32| {
+                Self::dir_hash(
+                    parent_of[i as usize],
+                    fold_key(std::str::from_utf8(names.get(name_id[i as usize])).unwrap_or("")),
+                )
+            };
             self.dirs.insert(h, id, hash_of);
         }
         id
@@ -1283,7 +1557,12 @@ impl Index {
             keep[i] = true;
             map[i] = out.push_id(map[p as usize], self.name_id[i], self.flags[i]);
         }
-        out.frn = self.frn.iter().filter(|(_, n)| map[**n as usize] != NONE).map(|(f, n)| (*f, map[*n as usize])).collect();
+        out.frn = self
+            .frn
+            .iter()
+            .filter(|(_, n)| map[**n as usize] != NONE)
+            .map(|(f, n)| (*f, map[*n as usize]))
+            .collect();
         out.shrink();
         *self = out;
     }
@@ -1314,7 +1593,10 @@ impl Index {
         let tmp = path.with_extension("tmp");
         {
             let raw = std::io::BufWriter::with_capacity(1 << 20, std::fs::File::create(&tmp)?);
-            let mut f = CrcWriter { inner: raw, hasher: crc32fast::Hasher::new() };
+            let mut f = CrcWriter {
+                inner: raw,
+                hasher: crc32fast::Hasher::new(),
+            };
             f.write_all(Self::MAGIC_V3)?;
             let root = self.root.to_string_lossy();
             f.write_all(&(root.len() as u32).to_le_bytes())?;
@@ -1332,7 +1614,10 @@ impl Index {
             f.write_all(&jid.to_le_bytes())?;
             f.write_all(&jnext.to_le_bytes())?;
             f.write_all(&(self.frn.len() as u64).to_le_bytes())?;
-            let (mut frns, mut nodes): (Vec<u64>, Vec<u32>) = (Vec::with_capacity(self.frn.len()), Vec::with_capacity(self.frn.len()));
+            let (mut frns, mut nodes): (Vec<u64>, Vec<u32>) = (
+                Vec::with_capacity(self.frn.len()),
+                Vec::with_capacity(self.frn.len()),
+            );
             for (&k, &v) in &self.frn {
                 frns.push(k);
                 nodes.push(v);
@@ -1361,7 +1646,12 @@ impl Index {
         let (jid, jnext) = self.journal.unwrap_or((0, -1));
         let mut b = Vec::with_capacity(56);
         b.extend_from_slice(Self::POS_MAGIC);
-        for v in [self.parent.len() as u64, self.names.len() as u64, self.names.pool.len() as u64, jid] {
+        for v in [
+            self.parent.len() as u64,
+            self.names.len() as u64,
+            self.names.pool.len() as u64,
+            jid,
+        ] {
             b.extend_from_slice(&v.to_le_bytes());
         }
         b.extend_from_slice(&jnext.to_le_bytes());
@@ -1384,10 +1674,16 @@ impl Index {
         let rl = read_u32(&mut f)? as u64;
         f.seek(SeekFrom::Current(rl as i64))?;
         let (n, k, pl) = (read_u64(&mut f)?, read_u64(&mut f)?, read_u64(&mut f)?);
-        if (&magic != Self::MAGIC && &magic != Self::MAGIC_V3) || n != self.parent.len() as u64 || k != self.names.len() as u64 || pl != self.names.pool.len() as u64 {
+        if (&magic != Self::MAGIC && &magic != Self::MAGIC_V3)
+            || n != self.parent.len() as u64
+            || k != self.names.len() as u64
+            || pl != self.names.pool.len() as u64
+        {
             return Ok(false);
         }
-        let Some((jid, _)) = self.journal else { return Ok(true) };
+        let Some((jid, _)) = self.journal else {
+            return Ok(true);
+        };
         let at = 8 + 4 + rl + 24 + 9 * n + 4 * (k + 1) + pl;
         f.seek(SeekFrom::Start(at))?;
         let saved_id = read_u64(&mut f)?;
@@ -1407,17 +1703,28 @@ impl Index {
     fn read_position(&self, path: &Path) -> Option<(u64, i64)> {
         let pos = Self::position_file(path);
         let b = std::fs::read(&pos).ok()?;
-        if b.len() != 56 || &b[..8] != Self::POS_MAGIC || pos_checksum(&b[..48]).to_le_bytes() != b[48..] {
+        if b.len() != 56
+            || &b[..8] != Self::POS_MAGIC
+            || pos_checksum(&b[..48]).to_le_bytes() != b[48..]
+        {
             return None;
         }
         let u = |i: usize| u64::from_le_bytes(b[i..i + 8].try_into().unwrap());
         let (jid, jnext) = (u(32), u(40) as i64);
         let (id, _) = self.journal?;
-        if u(8) != self.parent.len() as u64 || u(16) != self.names.len() as u64 || u(24) != self.names.pool.len() as u64 || (jid != id && id != 0) || jnext < 0 {
+        if u(8) != self.parent.len() as u64
+            || u(16) != self.names.len() as u64
+            || u(24) != self.names.pool.len() as u64
+            || (jid != id && id != 0)
+            || jnext < 0
+        {
             return None;
         }
         // older than the index file: that was saved whole after it, and its own position is the newer one
-        let (written, saved) = (std::fs::metadata(&pos).ok()?.modified().ok()?, std::fs::metadata(path).ok()?.modified().ok()?);
+        let (written, saved) = (
+            std::fs::metadata(&pos).ok()?.modified().ok()?,
+            std::fs::metadata(path).ok()?.modified().ok()?,
+        );
         (written >= saved).then_some((jid, jnext))
     }
 
@@ -1453,7 +1760,10 @@ impl Index {
             let mut stored_crc = [0u8; 4];
             f.read_exact(&mut stored_crc)?;
             if hasher.finalize() != u32::from_le_bytes(stored_crc) {
-                return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, "index CRC32 mismatch"));
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::InvalidData,
+                    "index CRC32 mismatch",
+                ));
             }
             f.seek(SeekFrom::Start(8))?;
         }
@@ -1467,7 +1777,10 @@ impl Index {
         let n = read_u64(&mut f)? as usize;
         if v1 {
             let nl = read_u64(&mut f)? as usize;
-            if n.checked_mul(11).and_then(|x| x.checked_add(nl)).is_none_or(|x| x > size) {
+            if n.checked_mul(11)
+                .and_then(|x| x.checked_add(nl))
+                .is_none_or(|x| x > size)
+            {
                 return Err(bad());
             }
             return Self::load_v1(&mut f, root, n, nl).map_err(|_| bad());
@@ -1475,7 +1788,13 @@ impl Index {
         let k = read_u64(&mut f)? as usize;
         let pl = read_u64(&mut f)? as usize;
         // sizes from the header must fit the file before anything that big is allocated
-        if n.checked_mul(9).and_then(|x| x.checked_add(k.checked_add(1)?.checked_mul(4)?)).and_then(|x| x.checked_add(pl)).and_then(|x| x.checked_add(24)).is_none_or(|x| x > size) || n == 0 {
+        if n.checked_mul(9)
+            .and_then(|x| x.checked_add(k.checked_add(1)?.checked_mul(4)?))
+            .and_then(|x| x.checked_add(pl))
+            .and_then(|x| x.checked_add(24))
+            .is_none_or(|x| x > size)
+            || n == 0
+        {
             return Err(bad());
         }
         let parent = read_vec_u32(&mut f, n)?;
@@ -1486,14 +1805,20 @@ impl Index {
         let mut pool = vec![0u8; pl];
         f.read_exact(&mut pool)?;
         // every name inside the pool and on a character boundary, every id and parent valid
-        if off[0] != 0 || off[k] as usize != pl || off.windows(2).any(|w| w[0] > w[1]) || std::str::from_utf8(&pool).is_err() {
+        if off[0] != 0
+            || off[k] as usize != pl
+            || off.windows(2).any(|w| w[0] > w[1])
+            || std::str::from_utf8(&pool).is_err()
+        {
             return Err(bad());
         }
         let text = std::str::from_utf8(&pool).unwrap_or("");
         if off.iter().any(|&o| !text.is_char_boundary(o as usize)) {
             return Err(bad());
         }
-        if (0..n).any(|i| name_id[i] as usize >= k || (parent[i] != NONE && parent[i] as usize >= n)) {
+        if (0..n)
+            .any(|i| name_id[i] as usize >= k || (parent[i] != NONE && parent[i] as usize >= n))
+        {
             return Err(bad());
         }
         let jid = read_u64(&mut f)?;
@@ -1509,10 +1834,25 @@ impl Index {
             return Err(bad());
         }
         let removed = flags.iter().filter(|&&f| f & REMOVED != 0).count();
-        let mut names = Names { pool, off, lookup: IdTable::new() };
+        let mut names = Names {
+            pool,
+            off,
+            lookup: IdTable::new(),
+        };
         names.rebuild_lookup();
         let journal = (jnext >= 0).then_some((jid, jnext));
-        let mut ix = Index { root, parent, name_id, flags, names, dirs: IdTable::new(), removed, frn: frns.into_iter().zip(nodes).collect(), journal, generation: 0 };
+        let mut ix = Index {
+            root,
+            parent,
+            name_id,
+            flags,
+            names,
+            dirs: IdTable::new(),
+            removed,
+            frn: frns.into_iter().zip(nodes).collect(),
+            journal,
+            generation: 0,
+        };
         ix.index_dirs();
         if let Some(p) = ix.read_position(path) {
             ix.journal = Some(p);
@@ -1554,7 +1894,9 @@ impl Index {
 
 /// FNV-1a over the position file's first 48 bytes: a torn write fails it.
 fn pos_checksum(b: &[u8]) -> u64 {
-    b.iter().fold(0xcbf2_9ce4_8422_2325u64, |h, &x| (h ^ x as u64).wrapping_mul(0x0100_0000_01b3))
+    b.iter().fold(0xcbf2_9ce4_8422_2325u64, |h, &x| {
+        (h ^ x as u64).wrapping_mul(0x0100_0000_01b3)
+    })
 }
 
 fn read_u32(r: &mut impl Read) -> std::io::Result<u32> {
@@ -1592,7 +1934,11 @@ mod tests {
     fn tree(tag: &str) -> PathBuf {
         let root = std::env::temp_dir().join(format!("rf-nameindex-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
-        for (dir, files) in [("", vec!["Rapor.pdf", "notlar.txt"]), ("Proje", vec!["main.rs", "RAPOR eski.docx"]), ("Proje/Çizimler", vec!["ışık.png", "İkon.svg"])] {
+        for (dir, files) in [
+            ("", vec!["Rapor.pdf", "notlar.txt"]),
+            ("Proje", vec!["main.rs", "RAPOR eski.docx"]),
+            ("Proje/Çizimler", vec!["ışık.png", "İkon.svg"]),
+        ] {
             let d = root.join(dir);
             std::fs::create_dir_all(&d).unwrap();
             for f in files {
@@ -1603,7 +1949,10 @@ mod tests {
     }
 
     fn names(v: &[PathBuf]) -> Vec<String> {
-        let mut n: Vec<String> = v.iter().map(|p| p.file_name().unwrap().to_string_lossy().into_owned()).collect();
+        let mut n: Vec<String> = v
+            .iter()
+            .map(|p| p.file_name().unwrap().to_string_lossy().into_owned())
+            .collect();
         n.sort();
         n
     }
@@ -1613,13 +1962,31 @@ mod tests {
         let root = tree("find");
         let ix = Index::build(&root, &AtomicBool::new(false));
         assert_eq!(ix.live(), 9); // the root, 2 folders and 6 files
-        assert_eq!(names(&ix.search("rapor", None, false, 100).unwrap()), ["RAPOR eski.docx", "Rapor.pdf"]);
+        assert_eq!(
+            names(&ix.search("rapor", None, false, 100).unwrap()),
+            ["RAPOR eski.docx", "Rapor.pdf"]
+        );
         // Turkish letters fold like the walk search does
-        assert_eq!(names(&ix.search("IŞIK", None, false, 100).unwrap()), ["ışık.png"]);
-        assert_eq!(names(&ix.search("*.rs", None, false, 100).unwrap()), ["main.rs"]);
+        assert_eq!(
+            names(&ix.search("IŞIK", None, false, 100).unwrap()),
+            ["ışık.png"]
+        );
+        assert_eq!(
+            names(&ix.search("*.rs", None, false, 100).unwrap()),
+            ["main.rs"]
+        );
         // under a subfolder only
-        assert_eq!(names(&ix.search("rapor", Some(&root.join("Proje")), false, 100).unwrap()), ["RAPOR eski.docx"]);
-        assert!(ix.search("rapor", Some(&root.join("yok")), false, 100).is_none());
+        assert_eq!(
+            names(
+                &ix.search("rapor", Some(&root.join("Proje")), false, 100)
+                    .unwrap()
+            ),
+            ["RAPOR eski.docx"]
+        );
+        assert!(
+            ix.search("rapor", Some(&root.join("yok")), false, 100)
+                .is_none()
+        );
         // the full path comes back
         let p = ix.search("main", None, false, 10).unwrap();
         assert_eq!(p, [root.join("Proje").join("main.rs")]);
@@ -1641,10 +2008,22 @@ mod tests {
     fn the_walk_enters_cloud_folders_but_not_junctions() {
         let dir = attrs::DIRECTORY | attrs::REPARSE_POINT;
         assert!(enters(flags_of(attrs::DIRECTORY, 0)));
-        assert!(enters(flags_of(dir, 0x9000_601a)), "a OneDrive folder is searched (issue 1634)");
-        assert!(!enters(flags_of(dir, 0xA000_0003)), "a junction is listed, not entered");
-        assert!(!enters(flags_of(dir, 0xA000_000C)), "a symbolic link is listed, not entered");
-        assert!(!enters(flags_of(attrs::REPARSE_POINT, 0x9000_601a)), "a cloud file is no folder");
+        assert!(
+            enters(flags_of(dir, 0x9000_601a)),
+            "a OneDrive folder is searched (issue 1634)"
+        );
+        assert!(
+            !enters(flags_of(dir, 0xA000_0003)),
+            "a junction is listed, not entered"
+        );
+        assert!(
+            !enters(flags_of(dir, 0xA000_000C)),
+            "a symbolic link is listed, not entered"
+        );
+        assert!(
+            !enters(flags_of(attrs::REPARSE_POINT, 0x9000_601a)),
+            "a cloud file is no folder"
+        );
     }
 
     #[test]
@@ -1667,13 +2046,25 @@ mod tests {
     #[test]
     fn a_junction_is_listed_but_its_contents_are_not() {
         let root = tree("junction");
-        let target = std::env::temp_dir().join(format!("rf-nameindex-junction-target-{}", std::process::id()));
+        let target = std::env::temp_dir().join(format!(
+            "rf-nameindex-junction-target-{}",
+            std::process::id()
+        ));
         let _ = std::fs::remove_dir_all(&target);
         std::fs::create_dir_all(target.join("ic")).unwrap();
         std::fs::write(target.join("ic").join("derin.txt"), b"x").unwrap();
         let link = root.join("Baglanti");
-        let out = std::process::Command::new("cmd").args(["/C", "mklink", "/J"]).arg(&link).arg(&target).output().unwrap();
-        assert!(out.status.success(), "mklink /J failed: {}", String::from_utf8_lossy(&out.stderr));
+        let out = std::process::Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .arg(&link)
+            .arg(&target)
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "mklink /J failed: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
         let ix = Index::build(&root, &AtomicBool::new(false));
         // the junction itself is found by name, what is behind it is not
         assert_eq!(ix.search("Baglanti", None, false, 10).unwrap().len(), 1);
@@ -1690,7 +2081,10 @@ mod tests {
         std::fs::write(root.join("node_modules/pkg/index.js"), b"x").unwrap();
         let mut ix = Index::build(&root, &AtomicBool::new(false));
         std::fs::write(root.join("node_modules/yeni.js"), b"x").unwrap();
-        ix.refresh_dirs(&[root.join("node_modules"), root.join("node_modules/pkg")], &AtomicBool::new(false));
+        ix.refresh_dirs(
+            &[root.join("node_modules"), root.join("node_modules/pkg")],
+            &AtomicBool::new(false),
+        );
         assert!(names(&ix.search("js", None, false, 100).unwrap()).is_empty());
         std::fs::remove_dir_all(&root).unwrap();
     }
@@ -1711,7 +2105,10 @@ mod tests {
         std::fs::write(root.join("Proje/yepyeni.txt"), b"x").unwrap();
         // only the root is reported (the folder kept its name)
         ix.refresh_dirs(&[root.clone()], &AtomicBool::new(false));
-        assert_eq!(names(&ix.search("yepyeni", None, false, 10).unwrap()), ["yepyeni.txt"]);
+        assert_eq!(
+            names(&ix.search("yepyeni", None, false, 10).unwrap()),
+            ["yepyeni.txt"]
+        );
         assert!(ix.search("main", None, false, 10).unwrap().is_empty());
         std::fs::remove_dir_all(&root).unwrap();
     }
@@ -1735,7 +2132,17 @@ mod tests {
         let r = read_refresh(plan, &AtomicBool::new(false));
         drop(held);
         assert!(lock.write().as_mut().unwrap().apply_refresh(r));
-        assert_eq!(names(&lock.read().as_ref().unwrap().search("sonradan", None, false, 10).unwrap()), ["sonradan.txt"]);
+        assert_eq!(
+            names(
+                &lock
+                    .read()
+                    .as_ref()
+                    .unwrap()
+                    .search("sonradan", None, false, 10)
+                    .unwrap()
+            ),
+            ["sonradan.txt"]
+        );
         std::fs::remove_dir_all(&root).unwrap();
     }
 
@@ -1747,14 +2154,39 @@ mod tests {
         let t = std::time::Instant::now();
         let ix = Index::load(Path::new(&p)).unwrap();
         let mb = |b: usize| b as f64 / (1 << 20) as f64;
-        println!("load {:.0} ms; entries {} (live {}), distinct names {}", t.elapsed().as_secs_f64() * 1000.0, ix.len(), ix.live(), ix.distinct_names());
-        println!("parent {:.1} MB, name_id {:.1} MB, flags {:.1} MB", mb(ix.parent.capacity() * 4), mb(ix.name_id.capacity() * 4), mb(ix.flags.capacity()));
-        println!("names: pool {:.1} MB, offsets {:.1} MB, lookup {:.1} MB", mb(ix.names.pool.capacity()), mb(ix.names.off.capacity() * 4), mb(ix.names.lookup.memory()));
-        println!("dirs table {:.1} MB, frn map {} entries ~{:.1} MB; total {:.1} MB", mb(ix.dirs.memory()), ix.frn.len(), mb(ix.frn.capacity() * 13), mb(ix.memory()));
+        println!(
+            "load {:.0} ms; entries {} (live {}), distinct names {}",
+            t.elapsed().as_secs_f64() * 1000.0,
+            ix.len(),
+            ix.live(),
+            ix.distinct_names()
+        );
+        println!(
+            "parent {:.1} MB, name_id {:.1} MB, flags {:.1} MB",
+            mb(ix.parent.capacity() * 4),
+            mb(ix.name_id.capacity() * 4),
+            mb(ix.flags.capacity())
+        );
+        println!(
+            "names: pool {:.1} MB, offsets {:.1} MB, lookup {:.1} MB",
+            mb(ix.names.pool.capacity()),
+            mb(ix.names.off.capacity() * 4),
+            mb(ix.names.lookup.memory())
+        );
+        println!(
+            "dirs table {:.1} MB, frn map {} entries ~{:.1} MB; total {:.1} MB",
+            mb(ix.dirs.memory()),
+            ix.frn.len(),
+            mb(ix.frn.capacity() * 13),
+            mb(ix.memory())
+        );
         for q in ["rapor", "a", "zzzzqx", "*.pdf"] {
             let t = std::time::Instant::now();
             let n = ix.search(q, None, false, 3000).map_or(0, |v| v.len());
-            println!("search {q:?}: {n} hits in {:.1} ms", t.elapsed().as_secs_f64() * 1000.0);
+            println!(
+                "search {q:?}: {n} hits in {:.1} ms",
+                t.elapsed().as_secs_f64() * 1000.0
+            );
         }
     }
 
@@ -1772,7 +2204,15 @@ mod tests {
         let ix = Index::build(&root, &AtomicBool::new(false));
         let rank = |name: &str| {
             let n = name.to_lowercase();
-            if n == "rapor" { Some(1000) } else if n.starts_with("rapor") { Some(800) } else if n.contains("rapor") { Some(400) } else { None }
+            if n == "rapor" {
+                Some(1000)
+            } else if n.starts_with("rapor") {
+                Some(800)
+            } else if n.contains("rapor") {
+                Some(400)
+            } else {
+                None
+            }
         };
         let got = ix.search_ranked("rapor", None, false, 3, &rank).unwrap();
         assert_eq!(got[0].1, root.join("a").join("rapor"));
@@ -1782,7 +2222,12 @@ mod tests {
     }
 
     /// The ranked search as it ran with its names scored on one thread.
-    fn ranked_on_one_thread(ix: &Index, pattern: &str, max: usize, rank: &(dyn Fn(&str) -> Option<i32> + Sync)) -> Vec<(i32, PathBuf, bool)> {
+    fn ranked_on_one_thread(
+        ix: &Index,
+        pattern: &str,
+        max: usize,
+        rank: &(dyn Fn(&str) -> Option<i32> + Sync),
+    ) -> Vec<(i32, PathBuf, bool)> {
         let (matched, _) = ix.name_matches(pattern);
         let mut scored: Vec<(i32, u32)> = Vec::new();
         for (w, &word) in matched.iter().enumerate() {
@@ -1801,7 +2246,10 @@ mod tests {
             .filter_map(|i| Some((*score_of.get(&ix.name_id[i as usize])?, ix.depth(i), i)))
             .collect();
         hits.sort_unstable_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)).then(a.2.cmp(&b.2)));
-        hits.into_iter().take(max).map(|(sc, _, i)| (sc, ix.path(i), ix.flags[i as usize] & DIR != 0)).collect()
+        hits.into_iter()
+            .take(max)
+            .map(|(sc, _, i)| (sc, ix.path(i), ix.flags[i as usize] & DIR != 0))
+            .collect()
     }
 
     /// Scored on all threads, the ranked search keeps the names and the order it had on one: many
@@ -1814,16 +2262,27 @@ mod tests {
             let dir = root.join(format!("klasör {d}"));
             std::fs::create_dir_all(&dir).unwrap();
             for i in 0..500 {
-                std::fs::write(dir.join(format!("a{} {d}-{i}.txt", "x".repeat(i % 7))), b"x").unwrap();
+                std::fs::write(
+                    dir.join(format!("a{} {d}-{i}.txt", "x".repeat(i % 7))),
+                    b"x",
+                )
+                .unwrap();
             }
         }
         let ix = Index::build(&root, &AtomicBool::new(false));
         let rank = |name: &str| name.contains('a').then(|| (name.len() % 3) as i32);
         for max in [10, 700, 5000] {
-            let got = ix.search_ranked_entries("a", None, false, false, max, &rank).unwrap();
+            let got = ix
+                .search_ranked_entries("a", None, false, false, max, &rank)
+                .unwrap();
             assert_eq!(got, ranked_on_one_thread(&ix, "a", max, &rank), "max {max}");
         }
-        assert_eq!(ix.search_ranked_entries("a", None, false, false, 5000, &rank).unwrap().len(), 600);
+        assert_eq!(
+            ix.search_ranked_entries("a", None, false, false, 5000, &rank)
+                .unwrap()
+                .len(),
+            600
+        );
         std::fs::remove_dir_all(&root).unwrap();
     }
 
@@ -1840,15 +2299,28 @@ mod tests {
         assert!(ix.search("notlar", None, false, 10).unwrap().is_empty());
         // the removed folder's contents are gone without being touched one by one
         assert!(ix.search("main", None, false, 10).unwrap().is_empty());
-        assert_eq!(names(&ix.search("rapor", None, false, 10).unwrap()), ["Rapor.pdf", "eski rapor.pdf", "yeni rapor.md"]);
+        assert_eq!(
+            names(&ix.search("rapor", None, false, 10).unwrap()),
+            ["Rapor.pdf", "eski rapor.pdf", "yeni rapor.md"]
+        );
         let file = root.with_extension("rfidx");
         ix.save(&file).unwrap();
         let mut back = Index::load(&file).unwrap();
-        assert_eq!(names(&back.search("rapor", None, false, 10).unwrap()), ["Rapor.pdf", "eski rapor.pdf", "yeni rapor.md"]);
+        assert_eq!(
+            names(&back.search("rapor", None, false, 10).unwrap()),
+            ["Rapor.pdf", "eski rapor.pdf", "yeni rapor.md"]
+        );
         back.compact();
         assert_eq!(back.removed, 0);
-        assert_eq!(names(&back.search("rapor", None, false, 10).unwrap()), ["Rapor.pdf", "eski rapor.pdf", "yeni rapor.md"]);
-        assert_eq!(back.search("eski", Some(&root.join("Arşiv")), false, 10).unwrap(), [root.join("Arşiv/2026/eski rapor.pdf")]);
+        assert_eq!(
+            names(&back.search("rapor", None, false, 10).unwrap()),
+            ["Rapor.pdf", "eski rapor.pdf", "yeni rapor.md"]
+        );
+        assert_eq!(
+            back.search("eski", Some(&root.join("Arşiv")), false, 10)
+                .unwrap(),
+            [root.join("Arşiv/2026/eski rapor.pdf")]
+        );
         std::fs::remove_file(&file).unwrap();
         std::fs::remove_dir_all(&root).unwrap();
     }
@@ -1859,15 +2331,31 @@ mod tests {
         std::fs::create_dir_all(root.join("web/node_modules/lodash")).unwrap();
         std::fs::write(root.join("web/node_modules/lodash/rapor.js"), b"x").unwrap();
         std::fs::create_dir_all(root.join("build")).unwrap();
-        std::fs::write(root.join("build/CACHEDIR.TAG"), b"Signature: 8a477f597d28d172789f06886806bc55").unwrap();
+        std::fs::write(
+            root.join("build/CACHEDIR.TAG"),
+            b"Signature: 8a477f597d28d172789f06886806bc55",
+        )
+        .unwrap();
         std::fs::write(root.join("build/rapor.o"), b"x").unwrap();
         let ix = Index::build(&root, &AtomicBool::new(false));
         // the folders are found by name, their contents aren't indexed
-        assert_eq!(names(&ix.search("node_modules", None, false, 10).unwrap()), ["node_modules"]);
-        assert_eq!(names(&ix.search("rapor", None, false, 10).unwrap()), ["RAPOR eski.docx", "Rapor.pdf"]);
+        assert_eq!(
+            names(&ix.search("node_modules", None, false, 10).unwrap()),
+            ["node_modules"]
+        );
+        assert_eq!(
+            names(&ix.search("rapor", None, false, 10).unwrap()),
+            ["RAPOR eski.docx", "Rapor.pdf"]
+        );
         // a search started inside one is left to the disk walk
-        assert!(ix.search("rapor", Some(&root.join("web/node_modules")), false, 10).is_none());
-        assert!(ix.search("rapor", Some(&root.join("build")), false, 10).is_none());
+        assert!(
+            ix.search("rapor", Some(&root.join("web/node_modules")), false, 10)
+                .is_none()
+        );
+        assert!(
+            ix.search("rapor", Some(&root.join("build")), false, 10)
+                .is_none()
+        );
         std::fs::remove_dir_all(&root).unwrap();
     }
 
@@ -1890,7 +2378,11 @@ mod tests {
             }
             if step % 997 == 0 {
                 for probe in 0..500 {
-                    assert_eq!(t.find(hash(probe), |i| i == probe).is_some(), model.contains(&probe), "step {step}, id {probe}");
+                    assert_eq!(
+                        t.find(hash(probe), |i| i == probe).is_some(),
+                        model.contains(&probe),
+                        "step {step}, id {probe}"
+                    );
                 }
             }
         }
@@ -1905,7 +2397,10 @@ mod tests {
             std::fs::write(root.join(d).join("README.md"), b"x").unwrap();
         }
         let ix = Index::build(&root, &AtomicBool::new(false));
-        assert_eq!(names(&ix.search("readme", None, false, 10).unwrap()), ["README.md"; 3]);
+        assert_eq!(
+            names(&ix.search("readme", None, false, 10).unwrap()),
+            ["README.md"; 3]
+        );
         // "", 3 folder names, README.md and the tree's 8 names: 13, not 16
         assert_eq!(ix.distinct_names(), 13);
         // a version 1 file (a name per entry) reads into the same index
@@ -1934,7 +2429,11 @@ mod tests {
         }
         let back = Index::load(&file).unwrap();
         assert_eq!(back.distinct_names(), 13);
-        assert_eq!(back.search("readme", Some(&root.join("b")), false, 10).unwrap(), [root.join("b").join("README.md")]);
+        assert_eq!(
+            back.search("readme", Some(&root.join("b")), false, 10)
+                .unwrap(),
+            [root.join("b").join("README.md")]
+        );
         // a truncated file is refused, not trusted
         let bytes = std::fs::read(&file).unwrap();
         std::fs::write(&file, &bytes[..bytes.len() - 3]).unwrap();
@@ -1965,8 +2464,14 @@ mod tests {
         let changed = back.catch_up(&AtomicBool::new(false)).unwrap();
         assert!(changed >= 1);
         let found = back.search("rapor", None, false, 20).unwrap();
-        assert_eq!(names(&found), ["RAPOR eski.docx", "rapor özet.txt", "yeni rapor.png"]);
-        assert!(found.contains(&root.join("Projeler/Çizimler/yeni rapor.png")), "{found:?}");
+        assert_eq!(
+            names(&found),
+            ["RAPOR eski.docx", "rapor özet.txt", "yeni rapor.png"]
+        );
+        assert!(
+            found.contains(&root.join("Projeler/Çizimler/yeni rapor.png")),
+            "{found:?}"
+        );
         // caught up: nothing more to read
         assert_eq!(back.catch_up(&AtomicBool::new(false)).unwrap(), 0);
         // the position alone is written in place, the rest of the file untouched
@@ -1992,14 +2497,25 @@ mod tests {
         ix.journal = Some((7, 100));
         let file = root.with_extension("pu.rfidx");
         ix.save(&file).unwrap();
-        let (bytes, stamp) = (std::fs::read(&file).unwrap(), std::fs::metadata(&file).unwrap().modified().unwrap());
+        let (bytes, stamp) = (
+            std::fs::read(&file).unwrap(),
+            std::fs::metadata(&file).unwrap().modified().unwrap(),
+        );
         std::thread::sleep(std::time::Duration::from_millis(30));
         for step in 1..=5 {
             ix.set_journal_next(100 + step);
             assert!(ix.save_position(&file).unwrap());
         }
-        assert_eq!(std::fs::read(&file).unwrap(), bytes, "the index file's bytes");
-        assert_eq!(std::fs::metadata(&file).unwrap().modified().unwrap(), stamp, "the index file's modified time");
+        assert_eq!(
+            std::fs::read(&file).unwrap(),
+            bytes,
+            "the index file's bytes"
+        );
+        assert_eq!(
+            std::fs::metadata(&file).unwrap().modified().unwrap(),
+            stamp,
+            "the index file's modified time"
+        );
         // a start reads the position from the file beside it
         assert_eq!(Index::load(&file).unwrap().journal(), Some((7, 105)));
         let _ = std::fs::remove_file(Index::position_file(&file));
@@ -2083,10 +2599,16 @@ mod tests {
         let file = root.with_extension("nj.rfidx");
         ix.save(&file).unwrap();
         let before = std::fs::read(&file).unwrap();
-        assert!(ix.save_position(&file).unwrap(), "nothing to write: the file is current");
+        assert!(
+            ix.save_position(&file).unwrap(),
+            "nothing to write: the file is current"
+        );
         assert_eq!(std::fs::read(&file).unwrap(), before);
         ix.push(0, "yeni", 0);
-        assert!(!ix.save_position(&file).unwrap(), "another shape: written whole");
+        assert!(
+            !ix.save_position(&file).unwrap(),
+            "another shape: written whole"
+        );
         std::fs::remove_file(&file).unwrap();
         std::fs::remove_dir_all(&root).unwrap();
     }
@@ -2096,7 +2618,10 @@ mod tests {
     #[test]
     fn builds_from_the_mft_as_a_walk_would() {
         use crate::mft::tests::{file_name_attr, make_record, std_info};
-        use crate::mft::{ATTR_FILE_NAME, ATTR_STANDARD_INFORMATION, FLAG_DIRECTORY, FLAG_IN_USE, Table, fixup, parse_record};
+        use crate::mft::{
+            ATTR_FILE_NAME, ATTR_STANDARD_INFORMATION, FLAG_DIRECTORY, FLAG_IN_USE, Table, fixup,
+            parse_record,
+        };
         const D: u16 = FLAG_IN_USE | FLAG_DIRECTORY;
         let mut t = Table::default();
         for (number, flags, attrs, names) in [
@@ -2114,7 +2639,11 @@ mod tests {
             (29, 0, 0x20, vec![(5, "deleted.txt")]),
         ] {
             let mut a = vec![(ATTR_STANDARD_INFORMATION, std_info(0, 0, attrs))];
-            a.extend(names.iter().map(|(p, n)| (ATTR_FILE_NAME, file_name_attr(*p, n, 1))));
+            a.extend(
+                names
+                    .iter()
+                    .map(|(p, n)| (ATTR_FILE_NAME, file_name_attr(*p, n, 1))),
+            );
             let mut rec = make_record(flags, 0, &a);
             assert!(fixup(&mut rec, 512));
             if let Some(r) = parse_record(&rec, number) {
@@ -2125,17 +2654,45 @@ mod tests {
         let ix = Index::from_mft(&root, &t, Some((1, 2)), &AtomicBool::new(false));
         // the root, Proje, main.rs, node_modules, Rapor.pdf, a.txt twice, cache
         assert_eq!(ix.live(), 8);
-        assert_eq!(ix.search("a.txt", None, false, 10).unwrap(), [root.join("a.txt"), root.join("Proje").join("a.txt")]);
-        assert_eq!(ix.search("main", None, false, 10).unwrap(), [root.join("Proje").join("main.rs")]);
-        assert!(ix.search("x.js", None, false, 10).unwrap().is_empty(), "inside a folder left out");
-        assert!(ix.search("big", None, false, 10).unwrap().is_empty(), "inside a cache folder");
-        assert_eq!(ix.search("cache", None, false, 10).unwrap(), [root.join("cache")], "the cache folder itself is found");
-        assert!(ix.search("Extend", None, true, 10).unwrap().is_empty(), "the file system's own files");
-        assert!(ix.search("deleted", None, true, 10).unwrap().is_empty(), "a free record");
-        assert!(ix.search("Rapor", None, false, 10).unwrap().is_empty(), "hidden");
+        assert_eq!(
+            ix.search("a.txt", None, false, 10).unwrap(),
+            [root.join("a.txt"), root.join("Proje").join("a.txt")]
+        );
+        assert_eq!(
+            ix.search("main", None, false, 10).unwrap(),
+            [root.join("Proje").join("main.rs")]
+        );
+        assert!(
+            ix.search("x.js", None, false, 10).unwrap().is_empty(),
+            "inside a folder left out"
+        );
+        assert!(
+            ix.search("big", None, false, 10).unwrap().is_empty(),
+            "inside a cache folder"
+        );
+        assert_eq!(
+            ix.search("cache", None, false, 10).unwrap(),
+            [root.join("cache")],
+            "the cache folder itself is found"
+        );
+        assert!(
+            ix.search("Extend", None, true, 10).unwrap().is_empty(),
+            "the file system's own files"
+        );
+        assert!(
+            ix.search("deleted", None, true, 10).unwrap().is_empty(),
+            "a free record"
+        );
+        assert!(
+            ix.search("Rapor", None, false, 10).unwrap().is_empty(),
+            "hidden"
+        );
         assert_eq!(ix.search("Rapor", None, true, 10).unwrap().len(), 1);
         assert_eq!(ix.journal(), Some((1, 2)));
-        assert_eq!(ix.frn.get(&t.file_id(20)), ix.node_of(&root.join("Proje")).as_ref());
+        assert_eq!(
+            ix.frn.get(&t.file_id(20)),
+            ix.node_of(&root.join("Proje")).as_ref()
+        );
         // parents before children, as compaction expects
         assert!((1..ix.parent.len()).all(|i| (ix.parent[i] as usize) < i));
     }
@@ -2149,13 +2706,25 @@ mod tests {
         use std::os::windows::ffi::OsStrExt;
         let w: Vec<u16> = secret.as_os_str().encode_wide().chain([0]).collect();
         unsafe {
-            let _ = windows::Win32::Storage::FileSystem::SetFileAttributesW(windows::core::PCWSTR(w.as_ptr()), windows::Win32::Storage::FileSystem::FILE_ATTRIBUTE_HIDDEN);
+            let _ = windows::Win32::Storage::FileSystem::SetFileAttributesW(
+                windows::core::PCWSTR(w.as_ptr()),
+                windows::Win32::Storage::FileSystem::FILE_ATTRIBUTE_HIDDEN,
+            );
         }
         let ix = Index::build(&root, &AtomicBool::new(false));
-        assert!(!names(&ix.search("gizli", None, false, 10).unwrap()).contains(&"rapor gizli.txt".to_string()));
-        assert!(names(&ix.search("gizli", None, true, 10).unwrap()).contains(&"rapor gizli.txt".to_string()));
+        assert!(
+            !names(&ix.search("gizli", None, false, 10).unwrap())
+                .contains(&"rapor gizli.txt".to_string())
+        );
+        assert!(
+            names(&ix.search("gizli", None, true, 10).unwrap())
+                .contains(&"rapor gizli.txt".to_string())
+        );
         // searching inside the hidden folder the user opened finds what is in it
-        assert_eq!(names(&ix.search("rapor", Some(&secret), false, 10).unwrap()), ["rapor gizli.txt"]);
+        assert_eq!(
+            names(&ix.search("rapor", Some(&secret), false, 10).unwrap()),
+            ["rapor gizli.txt"]
+        );
         std::fs::remove_dir_all(&root).unwrap();
     }
 
@@ -2166,11 +2735,18 @@ mod tests {
         std::fs::write(root.join("notes_file.txt"), b"x").unwrap();
         let ix = Index::build(&root, &AtomicBool::new(false));
         let rank = |_: &str| Some(100);
-        let both = ix.search_ranked_entries("notes", None, false, false, 10, &rank).unwrap();
+        let both = ix
+            .search_ranked_entries("notes", None, false, false, 10, &rank)
+            .unwrap();
         assert_eq!(both.len(), 2);
         assert!(both.iter().any(|(_, p, d)| p.ends_with("notes_dir") && *d));
-        assert!(both.iter().any(|(_, p, d)| p.ends_with("notes_file.txt") && !*d));
-        let dirs = ix.search_ranked_entries("notes", None, false, true, 10, &rank).unwrap();
+        assert!(
+            both.iter()
+                .any(|(_, p, d)| p.ends_with("notes_file.txt") && !*d)
+        );
+        let dirs = ix
+            .search_ranked_entries("notes", None, false, true, 10, &rank)
+            .unwrap();
         assert_eq!(dirs.len(), 1);
         assert!(dirs[0].1.ends_with("notes_dir") && dirs[0].2);
         std::fs::remove_dir_all(&root).unwrap();
@@ -2298,8 +2874,14 @@ impl Index {
             }
             d
         };
-        let mut v: Vec<(u32, usize)> = (1..len as u32).filter(|&i| self.flags[i as usize] & DIR != 0 && depth(i) <= depth_limit).map(|i| (i, count[i as usize])).collect();
+        let mut v: Vec<(u32, usize)> = (1..len as u32)
+            .filter(|&i| self.flags[i as usize] & DIR != 0 && depth(i) <= depth_limit)
+            .map(|i| (i, count[i as usize]))
+            .collect();
         v.sort_unstable_by(|a, b| b.1.cmp(&a.1));
-        v.into_iter().take(n).map(|(i, c)| (self.path(i), c)).collect()
+        v.into_iter()
+            .take(n)
+            .map(|(i, c)| (self.path(i), c))
+            .collect()
     }
 }

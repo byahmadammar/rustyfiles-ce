@@ -46,14 +46,23 @@ pub fn prepare(paths: &[PathBuf]) -> anyhow::Result<Prepared> {
     for p in paths {
         let h = HSTRING::from(p.as_os_str());
         let item: IStorageItem = if p.is_dir() {
-            StorageFolder::GetFolderFromPathAsync(&h)?.join().with_context(|| format!("folder {}", p.display()))?.cast()?
+            StorageFolder::GetFolderFromPathAsync(&h)?
+                .join()
+                .with_context(|| format!("folder {}", p.display()))?
+                .cast()?
         } else {
-            StorageFile::GetFileFromPathAsync(&h)?.join().with_context(|| format!("file {}", p.display()))?.cast()?
+            StorageFile::GetFileFromPathAsync(&h)?
+                .join()
+                .with_context(|| format!("file {}", p.display()))?
+                .cast()?
         };
         items.push(Some(item));
     }
     let list: IIterable<IStorageItem> = items.into();
-    Ok(Prepared { items: AgileReference::new(&list)?, count: paths.len() })
+    Ok(Prepared {
+        items: AgileReference::new(&list)?,
+        count: paths.len(),
+    })
 }
 
 /// Shows the share sheet with `items` over the window `hwnd`. On the thread that owns the window, outside the app's own work.
@@ -69,8 +78,13 @@ pub fn show(hwnd: isize, items: Prepared, title: &str) -> anyhow::Result<()> {
     });
     let count = items.count;
     let list = items.items;
-    let token = manager.DataRequested(&TypedEventHandler::<DataTransferManager, DataRequestedEventArgs>::new(move |_, args| {
-        let Some(args) = args.as_ref() else { return Ok(()) };
+    let token = manager.DataRequested(&TypedEventHandler::<
+        DataTransferManager,
+        DataRequestedEventArgs,
+    >::new(move |_, args| {
+        let Some(args) = args.as_ref() else {
+            return Ok(());
+        };
         let data = args.Request()?.Data()?;
         data.Properties()?.SetTitle(&title)?;
         data.SetStorageItemsReadOnly(&list.resolve()?)?;

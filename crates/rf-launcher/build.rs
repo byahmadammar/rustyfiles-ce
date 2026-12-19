@@ -10,9 +10,19 @@ fn main() {
 fn resources() {
     let out = std::path::PathBuf::from(std::env::var("OUT_DIR").unwrap());
     let ver = std::env::var("CARGO_PKG_VERSION").unwrap();
-    let n: Vec<u32> = ver.split(['.', '-', '+']).take(3).map(|p| p.parse().unwrap_or(0)).collect();
-    let commas = format!("{},{},{},0", n.first().unwrap_or(&0), n.get(1).unwrap_or(&0), n.get(2).unwrap_or(&0));
-    let icon = std::path::Path::new(&std::env::var("CARGO_MANIFEST_DIR").unwrap()).join("../rf-app/assets/rustyfiles.ico");
+    let n: Vec<u32> = ver
+        .split(['.', '-', '+'])
+        .take(3)
+        .map(|p| p.parse().unwrap_or(0))
+        .collect();
+    let commas = format!(
+        "{},{},{},0",
+        n.first().unwrap_or(&0),
+        n.get(1).unwrap_or(&0),
+        n.get(2).unwrap_or(&0)
+    );
+    let icon = std::path::Path::new(&std::env::var("CARGO_MANIFEST_DIR").unwrap())
+        .join("../rf-app/assets/rustyfiles.ico");
     println!("cargo:rerun-if-changed={}", icon.display());
     let icon = icon.display().to_string().replace('\\', "/");
     let rc = format!(
@@ -20,5 +30,7 @@ fn resources() {
     );
     let path = out.join("launcher.rc");
     std::fs::write(&path, rc).expect("write launcher.rc");
-    embed_resource::compile(&path, embed_resource::NONE).manifest_optional().expect("embed the launcher's resources");
+    embed_resource::compile(&path, embed_resource::NONE)
+        .manifest_optional()
+        .expect("embed the launcher's resources");
 }

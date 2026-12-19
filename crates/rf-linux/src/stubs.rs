@@ -4,20 +4,30 @@
 pub mod activate {
     use std::time::Duration;
     pub const ACTIVATION_WAIT: Duration = Duration::from_millis(600);
-    pub fn packaged(_aumid: &str, _args: &str) -> anyhow::Result<()> { Ok(()) }
+    pub fn packaged(_aumid: &str, _args: &str) -> anyhow::Result<()> {
+        Ok(())
+    }
 }
 
 pub mod app_icon {
     use std::path::PathBuf;
-    pub fn candidates() -> Vec<PathBuf> { Vec::new() }
-    pub fn apply(_wanted: Option<&str>) -> usize { 0 }
-    pub fn apply_to_windows(_wanted: Option<&str>) -> usize { 0 }
+    pub fn candidates() -> Vec<PathBuf> {
+        Vec::new()
+    }
+    pub fn apply(_wanted: Option<&str>) -> usize {
+        0
+    }
+    pub fn apply_to_windows(_wanted: Option<&str>) -> usize {
+        0
+    }
 }
 
 pub mod apps_direct {}
 
 pub mod appvolume {
-    pub fn wheel_lines() -> u32 { 3 }
+    pub fn wheel_lines() -> u32 {
+        3
+    }
     pub fn notches_of_lines(lines: f32, lines_per_notch: u32) -> f32 {
         lines / lines_per_notch.max(1) as f32
     }
@@ -52,8 +62,12 @@ pub mod bench {
                 AppKind::Sigma => "Sigma",
             }
         }
-        pub fn titles_its_folder(self) -> bool { true }
-        pub fn opens_a_folder(self) -> bool { !matches!(self, AppKind::Sigma) }
+        pub fn titles_its_folder(self) -> bool {
+            true
+        }
+        pub fn opens_a_folder(self) -> bool {
+            !matches!(self, AppKind::Sigma)
+        }
     }
 
     #[derive(Debug, Clone)]
@@ -106,7 +120,9 @@ pub mod bench {
         pub extra_mb: f64,
     }
 
-    pub fn detect() -> Vec<App> { Vec::new() }
+    pub fn detect() -> Vec<App> {
+        Vec::new()
+    }
     pub fn machine(_test_dir: &Path) -> Machine {
         Machine {
             cpu: String::new(),
@@ -116,22 +132,44 @@ pub mod bench {
             disk: String::new(),
         }
     }
-    pub fn measure_open(_app: &App, _folder: &Path, _timeout: Duration, _cancel: &AtomicBool) -> anyhow::Result<OpenResult> {
+    pub fn measure_open(
+        _app: &App,
+        _folder: &Path,
+        _timeout: Duration,
+        _cancel: &AtomicBool,
+    ) -> anyhow::Result<OpenResult> {
         anyhow::bail!("benchmark not supported on Linux")
     }
     pub fn shell_copy_quiet(sources: &[PathBuf], dest_dir: &Path) -> anyhow::Result<()> {
         crate::fileops::shell_copy(sources, dest_dir, 0)
     }
-    pub fn render_card(_svg: &str, _scale: f32, _fonts: &'static [&'static [u8]]) -> anyhow::Result<Picture> {
+    pub fn render_card(
+        _svg: &str,
+        _scale: f32,
+        _fonts: &'static [&'static [u8]],
+    ) -> anyhow::Result<Picture> {
         anyhow::bail!("not supported")
     }
-    pub fn close_test_windows() -> usize { 0 }
-    pub fn end_process(_pid: u32, _exe: &Path) -> bool { false }
-    pub fn exe_version(_exe: &Path) -> Option<String> { None }
+    pub fn close_test_windows() -> usize {
+        0
+    }
+    pub fn end_process(_pid: u32, _exe: &Path) -> bool {
+        false
+    }
+    pub fn exe_version(_exe: &Path) -> Option<String> {
+        None
+    }
     pub fn measure_in_process<T>(f: impl FnOnce() -> T) -> (T, InProcess) {
         let t0 = std::time::Instant::now();
         let v = f();
-        (v, InProcess { ms: t0.elapsed().as_secs_f64() * 1000.0, cpu_ms: 0.0, extra_mb: 0.0 })
+        (
+            v,
+            InProcess {
+                ms: t0.elapsed().as_secs_f64() * 1000.0,
+                cpu_ms: 0.0,
+                extra_mb: 0.0,
+            },
+        )
     }
 }
 
@@ -144,22 +182,55 @@ pub mod cert {
         pub not_before: i64,
         pub not_after: i64,
     }
-    pub fn info(_path: &Path) -> Option<CertInfo> { None }
+    pub fn info(_path: &Path) -> Option<CertInfo> {
+        None
+    }
 }
 
 pub mod compat {
     use std::path::Path;
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-    pub enum Mode { Win95, Win98, WinXpSp2, WinXpSp3, Vista, VistaSp1, VistaSp2, Win7, Win8 }
+    pub enum Mode {
+        Win95,
+        Win98,
+        WinXpSp2,
+        WinXpSp3,
+        Vista,
+        VistaSp1,
+        VistaSp2,
+        Win7,
+        Win8,
+    }
     impl Mode {
-        pub const ALL: [Mode; 9] = [Mode::Win95, Mode::Win98, Mode::WinXpSp2, Mode::WinXpSp3, Mode::Vista, Mode::VistaSp1, Mode::VistaSp2, Mode::Win7, Mode::Win8];
-        pub fn layer(self) -> &'static str { "" }
-        pub fn label(self) -> &'static str { "" }
+        pub const ALL: [Mode; 9] = [
+            Mode::Win95,
+            Mode::Win98,
+            Mode::WinXpSp2,
+            Mode::WinXpSp3,
+            Mode::Vista,
+            Mode::VistaSp1,
+            Mode::VistaSp2,
+            Mode::Win7,
+            Mode::Win8,
+        ];
+        pub fn layer(self) -> &'static str {
+            ""
+        }
+        pub fn label(self) -> &'static str {
+            ""
+        }
     }
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-    pub enum Color { C256, C16Bit }
+    pub enum Color {
+        C256,
+        C16Bit,
+    }
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-    pub enum Dpi { Application, System, SystemEnhanced }
+    pub enum Dpi {
+        Application,
+        System,
+        SystemEnhanced,
+    }
     #[derive(Debug, Clone, Default, PartialEq, Eq)]
     pub struct Compat {
         pub mode: Option<Mode>,
@@ -172,9 +243,15 @@ pub mod compat {
         pub dpi: Option<Dpi>,
         pub other: Vec<String>,
     }
-    pub fn read(_exe: &Path) -> Compat { Compat::default() }
-    pub fn read_all_users(_exe: &Path) -> Compat { Compat::default() }
-    pub fn write(_exe: &Path, _c: &Compat) -> anyhow::Result<()> { Ok(()) }
+    pub fn read(_exe: &Path) -> Compat {
+        Compat::default()
+    }
+    pub fn read_all_users(_exe: &Path) -> Compat {
+        Compat::default()
+    }
+    pub fn write(_exe: &Path, _c: &Compat) -> anyhow::Result<()> {
+        Ok(())
+    }
 }
 
 pub mod ctxmenu {
@@ -230,29 +307,64 @@ pub mod ctxmenu {
     pub fn parse_label(s: &str) -> (String, Option<String>, Option<char>) {
         (s.replace('&', ""), None, None)
     }
-    pub fn build(_owner: isize, _target: &ShellTarget, _extended: bool) -> anyhow::Result<(u64, Vec<ShellItem>)> {
+    pub fn build(
+        _owner: isize,
+        _target: &ShellTarget,
+        _extended: bool,
+    ) -> anyhow::Result<(u64, Vec<ShellItem>)> {
         Ok((0, Vec::new()))
     }
-    pub fn build_deferring(_owner: isize, _target: &ShellTarget) -> anyhow::Result<(u64, Vec<ShellItem>)> {
+    pub fn build_deferring(
+        _owner: isize,
+        _target: &ShellTarget,
+    ) -> anyhow::Result<(u64, Vec<ShellItem>)> {
         Ok((0, Vec::new()))
     }
     pub fn fill_deferred(_session: u64) -> anyhow::Result<Vec<(u8, Vec<ShellItem>)>> {
         Ok(Vec::new())
     }
-    pub fn invoke(_owner: isize, _session: u64, _id: u32, _screen: (i32, i32)) -> anyhow::Result<MenuOutcome> {
+    pub fn invoke(
+        _owner: isize,
+        _session: u64,
+        _id: u32,
+        _screen: (i32, i32),
+    ) -> anyhow::Result<MenuOutcome> {
         Ok(MenuOutcome::Dismissed)
     }
     pub fn release(_session: u64) {}
-    pub fn invoke_verb(_owner: isize, _target: &ShellTarget, _verb: &str, _screen: (i32, i32)) -> anyhow::Result<()> {
+    pub fn invoke_verb(
+        _owner: isize,
+        _target: &ShellTarget,
+        _verb: &str,
+        _screen: (i32, i32),
+    ) -> anyhow::Result<()> {
         Ok(())
     }
-    pub fn show_for_items(_owner: isize, _paths: &[PathBuf], _pt: (i32, i32), _extended: bool, _extras: &[ExtraItem]) -> anyhow::Result<MenuOutcome> {
+    pub fn show_for_items(
+        _owner: isize,
+        _paths: &[PathBuf],
+        _pt: (i32, i32),
+        _extended: bool,
+        _extras: &[ExtraItem],
+    ) -> anyhow::Result<MenuOutcome> {
         Ok(MenuOutcome::Dismissed)
     }
-    pub fn show_for_one(_owner: isize, _path: &Path, _pt: (i32, i32), _extended: bool, _extras: &[ExtraItem]) -> anyhow::Result<MenuOutcome> {
+    pub fn show_for_one(
+        _owner: isize,
+        _path: &Path,
+        _pt: (i32, i32),
+        _extended: bool,
+        _extras: &[ExtraItem],
+    ) -> anyhow::Result<MenuOutcome> {
         Ok(MenuOutcome::Dismissed)
     }
-    pub fn show_for_background(_owner: isize, _dir: &Path, _pt: (i32, i32), _extended: bool, _extras: &[ExtraItem]) -> anyhow::Result<MenuOutcome> {
+    pub fn show_for_background(
+        _owner: isize,
+        _dir: &Path,
+        _pt: (i32, i32),
+        _extended: bool,
+        _extras: &[ExtraItem],
+    ) -> anyhow::Result<MenuOutcome> {
         Ok(MenuOutcome::Dismissed)
     }
     pub fn show_simple(_owner: isize, _pt: (i32, i32), _extras: &[ExtraItem]) -> Option<u32> {
@@ -277,16 +389,24 @@ pub mod default_fm {
     pub const DESKTOP_ID: &str = "com.rustyfiles.linux.desktop";
 
     fn query() -> Option<String> {
-        let out = std::process::Command::new("xdg-mime").args(["query", "default", "inode/directory"]).output().ok()?;
+        let out = std::process::Command::new("xdg-mime")
+            .args(["query", "default", "inode/directory"])
+            .output()
+            .ok()?;
         Some(String::from_utf8_lossy(&out.stdout).trim().to_string())
     }
-    pub fn is_enabled(_classes: &str) -> bool { query().is_some_and(|d| d == DESKTOP_ID) }
+    pub fn is_enabled(_classes: &str) -> bool {
+        query().is_some_and(|d| d == DESKTOP_ID)
+    }
 
     fn installed_entry() -> bool {
         let mut roots = vec![dirs::data_dir().unwrap_or_default()];
-        let sys = std::env::var("XDG_DATA_DIRS").unwrap_or_else(|_| "/usr/local/share:/usr/share".into());
+        let sys =
+            std::env::var("XDG_DATA_DIRS").unwrap_or_else(|_| "/usr/local/share:/usr/share".into());
         roots.extend(sys.split(':').map(PathBuf::from));
-        roots.iter().any(|d| d.join("applications").join(DESKTOP_ID).is_file())
+        roots
+            .iter()
+            .any(|d| d.join("applications").join(DESKTOP_ID).is_file())
     }
 
     /// The desktop entry, written for this user when no package installed one (a build run from its folder).
@@ -298,7 +418,9 @@ pub mod default_fm {
 
     pub fn enable(exe: &str, _classes: &str) -> anyhow::Result<()> {
         if !installed_entry() {
-            let dir = dirs::data_dir().ok_or_else(|| anyhow::anyhow!("no data folder"))?.join("applications");
+            let dir = dirs::data_dir()
+                .ok_or_else(|| anyhow::anyhow!("no data folder"))?
+                .join("applications");
             std::fs::create_dir_all(&dir)?;
             std::fs::write(dir.join(DESKTOP_ID), entry_text(exe))?;
         }
@@ -316,8 +438,15 @@ pub mod default_fm {
     pub fn without_us(text: &str) -> String {
         let mut out = String::new();
         for line in text.lines() {
-            if let Some(list) = line.trim().strip_prefix("inode/directory=").filter(|l| l.split(';').any(|d| d == DESKTOP_ID)) {
-                let rest: Vec<&str> = list.split(';').filter(|d| !d.is_empty() && *d != DESKTOP_ID).collect();
+            if let Some(list) = line
+                .trim()
+                .strip_prefix("inode/directory=")
+                .filter(|l| l.split(';').any(|d| d == DESKTOP_ID))
+            {
+                let rest: Vec<&str> = list
+                    .split(';')
+                    .filter(|d| !d.is_empty() && *d != DESKTOP_ID)
+                    .collect();
                 if rest.is_empty() {
                     continue;
                 }
@@ -331,60 +460,103 @@ pub mod default_fm {
     }
 
     pub fn disable(_classes: &str) -> anyhow::Result<()> {
-        let Some(path) = dirs::config_dir().map(|d| d.join("mimeapps.list")) else { return Ok(()) };
-        let Ok(text) = std::fs::read_to_string(&path) else { return Ok(()) };
+        let Some(path) = dirs::config_dir().map(|d| d.join("mimeapps.list")) else {
+            return Ok(());
+        };
+        let Ok(text) = std::fs::read_to_string(&path) else {
+            return Ok(());
+        };
         let new = without_us(&text);
         if new != text {
             std::fs::write(&path, new)?;
         }
         Ok(())
     }
-    pub fn heal(_exe: &str, _classes: &str) -> bool { false }
-    pub fn add_archives(_exe: &str, _classes: &str) -> bool { false }
-    pub fn forwarded_recently(_arg: &str) -> bool { false }
+    pub fn heal(_exe: &str, _classes: &str) -> bool {
+        false
+    }
+    pub fn add_archives(_exe: &str, _classes: &str) -> bool {
+        false
+    }
+    pub fn forwarded_recently(_arg: &str) -> bool {
+        false
+    }
     pub fn note_forward(_arg: &str) {}
-    pub fn other_folder_handler(_classes: &str) -> Option<OtherHandler> { None }
-    pub fn take_over_folders(exe: &str, classes: &str) -> anyhow::Result<()> { enable(exe, classes) }
+    pub fn other_folder_handler(_classes: &str) -> Option<OtherHandler> {
+        None
+    }
+    pub fn take_over_folders(exe: &str, classes: &str) -> anyhow::Result<()> {
+        enable(exe, classes)
+    }
 }
 
 pub mod desktop {
     pub mod cover {
-        pub fn is_cover(_hwnd: isize) -> bool { false }
+        pub fn is_cover(_hwnd: isize) -> bool {
+            false
+        }
     }
     pub mod regnotify {
         use std::sync::Arc;
         pub struct RegWatch;
-        pub fn watch_keys_with(_keys: &[&'static str], _subtree: bool, _on_change: Arc<dyn Fn(&'static str) + Send + Sync>) -> RegWatch {
+        pub fn watch_keys_with(
+            _keys: &[&'static str],
+            _subtree: bool,
+            _on_change: Arc<dyn Fn(&'static str) + Send + Sync>,
+        ) -> RegWatch {
             RegWatch
         }
     }
     pub mod shared_delete {
         pub const ARG: &str = "--delete-shared-desktop";
-        pub fn helper_main(_args: &[String]) -> i32 { 0 }
+        pub fn helper_main(_args: &[String]) -> i32 {
+            0
+        }
     }
 }
 
 pub mod desktop_colour {
     use std::path::Path;
-    pub fn give_back(_dir: &Path) -> bool { false }
+    pub fn give_back(_dir: &Path) -> bool {
+        false
+    }
 }
 
 pub mod dialog_reg {
     pub const CLASSES: &str = "";
     pub const DLL_NAME: &str = "rustyfiles_dialog.so";
-    pub fn is_enabled(_classes: &str) -> bool { false }
-    pub fn any_ours(_classes: &str) -> bool { false }
-    pub fn enable(_dll: &str, _classes: &str) -> anyhow::Result<()> { Ok(()) }
-    pub fn disable(_classes: &str) -> anyhow::Result<()> { Ok(()) }
-    pub fn point_to(_dll: &str, _classes: &str) -> bool { false }
-    pub fn drop_dangling(_classes: &str) -> bool { false }
-    pub fn registered_paths(_classes: &str) -> Vec<String> { Vec::new() }
+    pub fn is_enabled(_classes: &str) -> bool {
+        false
+    }
+    pub fn any_ours(_classes: &str) -> bool {
+        false
+    }
+    pub fn enable(_dll: &str, _classes: &str) -> anyhow::Result<()> {
+        Ok(())
+    }
+    pub fn disable(_classes: &str) -> anyhow::Result<()> {
+        Ok(())
+    }
+    pub fn point_to(_dll: &str, _classes: &str) -> bool {
+        false
+    }
+    pub fn drop_dangling(_classes: &str) -> bool {
+        false
+    }
+    pub fn registered_paths(_classes: &str) -> Vec<String> {
+        Vec::new()
+    }
 }
 
 pub mod dnd {
-    use std::path::{Path, PathBuf};
     use crate::fileops::Transfer;
-    pub fn default_transfer(sources: &[PathBuf], dest_dir: &Path, ctrl: bool, shift: bool) -> Transfer {
+    use std::path::{Path, PathBuf};
+    pub fn default_transfer(
+        sources: &[PathBuf],
+        dest_dir: &Path,
+        ctrl: bool,
+        shift: bool,
+    ) -> Transfer {
         if ctrl && !shift {
             return Transfer::Copy;
         }
@@ -392,21 +564,44 @@ pub mod dnd {
             return Transfer::Move;
         }
         use std::os::unix::fs::MetadataExt;
-        let same_dev = sources.first().and_then(|s| std::fs::metadata(s).ok()).zip(std::fs::metadata(dest_dir).ok())
+        let same_dev = sources
+            .first()
+            .and_then(|s| std::fs::metadata(s).ok())
+            .zip(std::fs::metadata(dest_dir).ok())
             .is_some_and(|(a, b)| a.dev() == b.dev());
-        if same_dev { Transfer::Move } else { Transfer::Copy }
+        if same_dev {
+            Transfer::Move
+        } else {
+            Transfer::Copy
+        }
     }
     #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
     pub struct DropEffect(pub u32);
     pub fn drag_asked() {}
-    pub fn our_drag_running() -> bool { false }
-    pub fn drag_out(_owner: isize, _ui_thread: u32, _paths: &[PathBuf]) -> anyhow::Result<DropEffect> { Ok(DropEffect(0)) }
-    pub fn drag_out_copy_only(_owner: isize, _ui_thread: u32, _paths: &[PathBuf]) -> anyhow::Result<DropEffect> { Ok(DropEffect(0)) }
+    pub fn our_drag_running() -> bool {
+        false
+    }
+    pub fn drag_out(
+        _owner: isize,
+        _ui_thread: u32,
+        _paths: &[PathBuf],
+    ) -> anyhow::Result<DropEffect> {
+        Ok(DropEffect(0))
+    }
+    pub fn drag_out_copy_only(
+        _owner: isize,
+        _ui_thread: u32,
+        _paths: &[PathBuf],
+    ) -> anyhow::Result<DropEffect> {
+        Ok(DropEffect(0))
+    }
     pub fn is_invalid_drop(sources: &[PathBuf], dest: &Path) -> bool {
         if sources.is_empty() {
             return true;
         }
-        sources.iter().any(|s| dest == s || dest.starts_with(s) || s.parent() == Some(dest))
+        sources
+            .iter()
+            .any(|s| dest == s || dest.starts_with(s) || s.parent() == Some(dest))
     }
     pub fn is_invalid_drop_as(sources: &[PathBuf], dest: &Path, kind: Transfer) -> bool {
         if sources.is_empty() {
@@ -422,17 +617,29 @@ pub mod dnd {
 }
 
 pub mod dock {
-    pub fn foreground_root() -> isize { 0 }
+    pub fn foreground_root() -> isize {
+        0
+    }
 
     pub mod island {
         use super::layout::Rect;
-        pub fn make_island(_hwnd: isize) -> anyhow::Result<()> { Ok(()) }
-        pub fn make_popup(_hwnd: isize) -> anyhow::Result<()> { Ok(()) }
-        pub fn place(_hwnd: isize, _r: Rect) -> bool { false }
+        pub fn make_island(_hwnd: isize) -> anyhow::Result<()> {
+            Ok(())
+        }
+        pub fn make_popup(_hwnd: isize) -> anyhow::Result<()> {
+            Ok(())
+        }
+        pub fn place(_hwnd: isize, _r: Rect) -> bool {
+            false
+        }
         pub fn raise(_hwnd: isize) {}
-        pub fn is_above(_above: isize, _below: isize) -> bool { false }
+        pub fn is_above(_above: isize, _below: isize) -> bool {
+            false
+        }
         pub fn set_visible(_hwnd: isize, _visible: bool) {}
-        pub fn rect(_hwnd: isize) -> Option<Rect> { None }
+        pub fn rect(_hwnd: isize) -> Option<Rect> {
+            None
+        }
     }
 
     pub mod startlist {
@@ -443,11 +650,24 @@ pub mod dock {
     }
 
     pub mod layout {
-        #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+        #[derive(
+            Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize,
+        )]
         #[serde(rename_all = "lowercase")]
-        pub enum DockEdge { #[default] Bottom, Top, Left, Right }
+        pub enum DockEdge {
+            #[default]
+            Bottom,
+            Top,
+            Left,
+            Right,
+        }
         #[derive(Debug, Clone, Copy, Default)]
-        pub struct Rect { pub left: i32, pub top: i32, pub right: i32, pub bottom: i32 }
+        pub struct Rect {
+            pub left: i32,
+            pub top: i32,
+            pub right: i32,
+            pub bottom: i32,
+        }
         impl Rect {
             pub fn contains(&self, x: i32, y: i32) -> bool {
                 x >= self.left && x < self.right && y >= self.top && y < self.bottom
@@ -456,22 +676,45 @@ pub mod dock {
         pub fn set_radius(_r: f32) {}
     }
     pub mod magnify {
-        #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+        #[derive(
+            Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize,
+        )]
         #[serde(rename_all = "lowercase")]
-        pub enum Strength { Off, Subtle, #[default] Full }
+        pub enum Strength {
+            Off,
+            Subtle,
+            #[default]
+            Full,
+        }
     }
     pub mod monitors {
-        #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+        #[derive(
+            Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize,
+        )]
         #[serde(rename_all = "lowercase")]
-        pub enum AppsWhere { #[default] Everywhere, WindowMonitor }
-        pub fn monitor_of_window(_hwnd: isize) -> Option<isize> { None }
+        pub enum AppsWhere {
+            #[default]
+            Everywhere,
+            WindowMonitor,
+        }
+        pub fn monitor_of_window(_hwnd: isize) -> Option<isize> {
+            None
+        }
     }
     pub mod panel {
         use super::layout::Rect;
-        pub fn any_button_down() -> bool { false }
-        pub fn cursor() -> Option<(i32, i32)> { None }
-        pub fn menu_orphaned(_outside: bool, _front_is_ours: bool, _ms: u64) -> bool { false }
-        pub fn show_at(_hwnd: isize, _r: Rect) -> bool { false }
+        pub fn any_button_down() -> bool {
+            false
+        }
+        pub fn cursor() -> Option<(i32, i32)> {
+            None
+        }
+        pub fn menu_orphaned(_outside: bool, _front_is_ours: bool, _ms: u64) -> bool {
+            false
+        }
+        pub fn show_at(_hwnd: isize, _r: Rect) -> bool {
+            false
+        }
         pub fn hide(_hwnd: isize) {}
     }
     pub mod preview {
@@ -485,11 +728,17 @@ pub mod dock {
     }
     pub mod startrecent {
         use std::path::PathBuf;
-        pub fn recent_dir() -> Option<PathBuf> { None }
-        pub fn recent_tracking_on() -> bool { false }
+        pub fn recent_dir() -> Option<PathBuf> {
+            None
+        }
+        pub fn recent_tracking_on() -> bool {
+            false
+        }
     }
     pub mod startuser {
-        pub fn current_sid() -> Option<String> { None }
+        pub fn current_sid() -> Option<String> {
+            None
+        }
     }
     pub mod status_order {
         pub const DEFAULT: &[&str] = &[];
@@ -497,8 +746,12 @@ pub mod dock {
 }
 
 pub mod engine_guard {
-    pub fn shell_present() -> bool { true }
-    pub fn not_run_without_shell(_name: &str) -> bool { false }
+    pub fn shell_present() -> bool {
+        true
+    }
+    pub fn not_run_without_shell(_name: &str) -> bool {
+        false
+    }
 }
 
 pub mod ethernet {}
@@ -506,8 +759,12 @@ pub mod ethernet {}
 pub mod everything {
     use std::collections::HashMap;
     use std::path::{Path, PathBuf};
-    pub fn available() -> bool { false }
-    pub fn folder_sizes(_dirs: &[PathBuf]) -> HashMap<PathBuf, u64> { HashMap::new() }
+    pub fn available() -> bool {
+        false
+    }
+    pub fn folder_sizes(_dirs: &[PathBuf]) -> HashMap<PathBuf, u64> {
+        HashMap::new()
+    }
     pub fn forget(_parent: &Path) {}
 }
 
@@ -523,7 +780,9 @@ pub mod explorer_catch {
 
     pub fn set(_on: bool, _cb: impl Fn(Caught) + Send + 'static) {}
     pub fn quiet_for(_d: Duration) {}
-    pub fn args_for(_c: &Caught) -> Vec<String> { Vec::new() }
+    pub fn args_for(_c: &Caught) -> Vec<String> {
+        Vec::new()
+    }
 }
 
 pub mod extpin {}
@@ -535,11 +794,21 @@ pub mod folder_custom {
         pub file: String,
         pub index: i32,
     }
-    pub fn expand_env(s: &str) -> String { s.to_string() }
-    pub fn folder_icon(_dir: &Path) -> Option<(String, i32)> { None }
-    pub fn folder_icon_info(_dir: &Path) -> Option<FolderIcon> { None }
-    pub fn pick_icon(_owner: isize, _file: &str, _index: i32) -> Option<(String, i32)> { None }
-    pub fn set_folder_icon(_dir: &Path, _icon: Option<(&str, i32)>) -> anyhow::Result<()> { Ok(()) }
+    pub fn expand_env(s: &str) -> String {
+        s.to_string()
+    }
+    pub fn folder_icon(_dir: &Path) -> Option<(String, i32)> {
+        None
+    }
+    pub fn folder_icon_info(_dir: &Path) -> Option<FolderIcon> {
+        None
+    }
+    pub fn pick_icon(_owner: isize, _file: &str, _index: i32) -> Option<(String, i32)> {
+        None
+    }
+    pub fn set_folder_icon(_dir: &Path, _icon: Option<(&str, i32)>) -> anyhow::Result<()> {
+        Ok(())
+    }
 }
 
 pub mod ftp {
@@ -551,24 +820,58 @@ pub mod ftp {
     pub fn is_remote(p: &Path) -> bool {
         is_ftp(p) || crate::sftp::is_sftp(p)
     }
-    pub fn list(_url: &str) -> anyhow::Result<Vec<rf_core::Entry>> { anyhow::bail!("FTP not enabled yet") }
-    pub fn download(_url: &str, _dest: &Path) -> anyhow::Result<()> { anyhow::bail!("FTP not enabled yet") }
-    pub fn download_into(_url: &str, _is_dir: bool, _dest_dir: &Path) -> std::io::Result<std::path::PathBuf> {
-        Err(std::io::Error::new(std::io::ErrorKind::Unsupported, "FTP not enabled yet"))
+    pub fn list(_url: &str) -> anyhow::Result<Vec<rf_core::Entry>> {
+        anyhow::bail!("FTP not enabled yet")
     }
-    pub fn upload(_src: &Path, _url: &str) -> anyhow::Result<()> { anyhow::bail!("FTP not enabled yet") }
-    pub fn upload_tree(_src: &Path, _url: &str) -> anyhow::Result<()> { anyhow::bail!("FTP not enabled yet") }
-    pub fn delete(_url: &str, _is_dir: bool) -> anyhow::Result<()> { anyhow::bail!("FTP not enabled yet") }
-    pub fn make_dir(_url: &str, _name: &str) -> anyhow::Result<()> { anyhow::bail!("FTP not enabled yet") }
-    pub fn rename(_url: &str, _new_name: &str) -> anyhow::Result<()> { anyhow::bail!("FTP not enabled yet") }
-    pub fn wininet_message(e: &anyhow::Error) -> String { e.to_string() }
+    pub fn download(_url: &str, _dest: &Path) -> anyhow::Result<()> {
+        anyhow::bail!("FTP not enabled yet")
+    }
+    pub fn download_into(
+        _url: &str,
+        _is_dir: bool,
+        _dest_dir: &Path,
+    ) -> std::io::Result<std::path::PathBuf> {
+        Err(std::io::Error::new(
+            std::io::ErrorKind::Unsupported,
+            "FTP not enabled yet",
+        ))
+    }
+    pub fn upload(_src: &Path, _url: &str) -> anyhow::Result<()> {
+        anyhow::bail!("FTP not enabled yet")
+    }
+    pub fn upload_tree(_src: &Path, _url: &str) -> anyhow::Result<()> {
+        anyhow::bail!("FTP not enabled yet")
+    }
+    pub fn delete(_url: &str, _is_dir: bool) -> anyhow::Result<()> {
+        anyhow::bail!("FTP not enabled yet")
+    }
+    pub fn make_dir(_url: &str, _name: &str) -> anyhow::Result<()> {
+        anyhow::bail!("FTP not enabled yet")
+    }
+    pub fn rename(_url: &str, _new_name: &str) -> anyhow::Result<()> {
+        anyhow::bail!("FTP not enabled yet")
+    }
+    pub fn wininet_message(e: &anyhow::Error) -> String {
+        e.to_string()
+    }
 }
 
 pub mod glass {
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-    pub enum CaptureMode { #[default] Off, Affinity, Legacy }
+    pub enum CaptureMode {
+        #[default]
+        Off,
+        Affinity,
+        Legacy,
+    }
     #[derive(Debug, Clone, PartialEq, Eq, Default)]
-    pub enum GlassState { #[default] Off, Starting, Running, Failed(String) }
+    pub enum GlassState {
+        #[default]
+        Off,
+        Starting,
+        Running,
+        Failed(String),
+    }
     #[derive(Debug, Clone, Copy, PartialEq)]
     pub struct LookParams {
         pub frost: f32,
@@ -577,11 +880,22 @@ pub mod glass {
         pub saturation: f32,
     }
     impl LookParams {
-        pub const DEFAULT: Self = Self { frost: 0.0, tint: 0.0, refraction: 0.0, saturation: 1.0 };
+        pub const DEFAULT: Self = Self {
+            frost: 0.0,
+            tint: 0.0,
+            refraction: 0.0,
+            saturation: 1.0,
+        };
     }
-    pub fn capture_mode() -> CaptureMode { CaptureMode::Off }
-    pub fn state(_hwnd: isize) -> GlassState { GlassState::Off }
-    pub fn attach(_hwnd: isize, _dark: bool) -> bool { false }
+    pub fn capture_mode() -> CaptureMode {
+        CaptureMode::Off
+    }
+    pub fn state(_hwnd: isize) -> GlassState {
+        GlassState::Off
+    }
+    pub fn attach(_hwnd: isize, _dark: bool) -> bool {
+        false
+    }
     pub fn detach(_hwnd: isize) {}
     pub fn set_dark(_hwnd: isize, _dark: bool) {}
     pub fn set_look(_look: LookParams) {}
@@ -604,28 +918,63 @@ pub mod hotkey {
     }
     impl std::error::Error for HotkeyError {}
     pub fn set_handler(_f: impl Fn() + Send + 'static) {}
-    pub fn set(_keys: Option<&str>) -> Result<(), HotkeyError> { Ok(()) }
+    pub fn set(_keys: Option<&str>) -> Result<(), HotkeyError> {
+        Ok(())
+    }
 }
 
 pub mod indexer {
     use std::path::{Path, PathBuf};
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-    pub enum State { Building, Ready, Failed }
+    pub enum State {
+        Building,
+        Ready,
+        Failed,
+    }
     pub fn start(_roots: Vec<PathBuf>, _dir: PathBuf) {}
     pub fn stop() {}
-    pub fn status() -> Vec<(PathBuf, State, usize, usize)> { Vec::new() }
-    pub fn local_roots(_hard_drives: bool) -> Vec<PathBuf> { Vec::new() }
-    pub fn network_roots() -> Vec<PathBuf> { Vec::new() }
-    pub fn roots_for_letters(_letters: &[String]) -> Vec<PathBuf> { Vec::new() }
-    pub fn running() -> bool { false }
-    pub fn search(_query: &str, _under: &Path, _include_hidden: bool, _max: usize) -> Option<Vec<PathBuf>> { None }
-    pub fn search_ranked(_query: &str, _under: &Path, _include_hidden: bool, _max: usize, _rank: &(dyn Fn(&str) -> Option<i32> + Sync)) -> Option<Vec<(i32, PathBuf)>> { None }
-    pub fn release_drive(_letter: char) -> usize { 0 }
+    pub fn status() -> Vec<(PathBuf, State, usize, usize)> {
+        Vec::new()
+    }
+    pub fn local_roots(_hard_drives: bool) -> Vec<PathBuf> {
+        Vec::new()
+    }
+    pub fn network_roots() -> Vec<PathBuf> {
+        Vec::new()
+    }
+    pub fn roots_for_letters(_letters: &[String]) -> Vec<PathBuf> {
+        Vec::new()
+    }
+    pub fn running() -> bool {
+        false
+    }
+    pub fn search(
+        _query: &str,
+        _under: &Path,
+        _include_hidden: bool,
+        _max: usize,
+    ) -> Option<Vec<PathBuf>> {
+        None
+    }
+    pub fn search_ranked(
+        _query: &str,
+        _under: &Path,
+        _include_hidden: bool,
+        _max: usize,
+        _rank: &(dyn Fn(&str) -> Option<i32> + Sync),
+    ) -> Option<Vec<(i32, PathBuf)>> {
+        None
+    }
+    pub fn release_drive(_letter: char) -> usize {
+        0
+    }
 }
 
 pub mod inputlang {
     pub const SETTINGS_ARG: &str = "--ime-settings";
-    pub fn settings_helper_main(_args: &[String]) -> i32 { 0 }
+    pub fn settings_helper_main(_args: &[String]) -> i32 {
+        0
+    }
 }
 
 pub mod internet_shortcut {
@@ -638,14 +987,23 @@ pub mod internet_shortcut {
         let txt = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
         for line in txt.lines() {
             if let Some(u) = line.trim().strip_prefix("URL=") {
-                return Ok(InternetShortcut { url: u.trim().to_string() });
+                return Ok(InternetShortcut {
+                    url: u.trim().to_string(),
+                });
             }
         }
         Ok(InternetShortcut::default())
     }
-    pub fn save(path: &Path, _shortcut: &InternetShortcut, url: &str) -> Result<InternetShortcut, String> {
-        std::fs::write(path, format!("[InternetShortcut]\nURL={url}\n")).map_err(|e| e.to_string())?;
-        Ok(InternetShortcut { url: url.to_string() })
+    pub fn save(
+        path: &Path,
+        _shortcut: &InternetShortcut,
+        url: &str,
+    ) -> Result<InternetShortcut, String> {
+        std::fs::write(path, format!("[InternetShortcut]\nURL={url}\n"))
+            .map_err(|e| e.to_string())?;
+        Ok(InternetShortcut {
+            url: url.to_string(),
+        })
     }
 }
 
@@ -655,17 +1013,33 @@ pub mod jumplist {
     use std::path::{Path, PathBuf};
     pub const NEW_WINDOW_ARG: &str = "--new-window";
     pub type Category = (String, Vec<(String, PathBuf)>);
-    pub fn set(_exe: &Path, _tasks: &[(&str, &str)], _categories: &[Category]) -> anyhow::Result<()> { Ok(()) }
+    pub fn set(
+        _exe: &Path,
+        _tasks: &[(&str, &str)],
+        _categories: &[Category],
+    ) -> anyhow::Result<()> {
+        Ok(())
+    }
 }
 
 pub mod jumplists {}
 
 pub mod keys {
-    pub fn shift_down() -> bool { false }
-    pub fn ctrl_down() -> bool { false }
-    pub fn alt_down() -> bool { false }
-    pub fn left_button_down() -> bool { false }
-    pub fn shifted_char(_vk: u16) -> Option<String> { None }
+    pub fn shift_down() -> bool {
+        false
+    }
+    pub fn ctrl_down() -> bool {
+        false
+    }
+    pub fn alt_down() -> bool {
+        false
+    }
+    pub fn left_button_down() -> bool {
+        false
+    }
+    pub fn shifted_char(_vk: u16) -> Option<String> {
+        None
+    }
 }
 
 pub mod libraries {
@@ -677,18 +1051,34 @@ pub mod libraries {
         pub folders: Vec<PathBuf>,
         pub default_save: Option<PathBuf>,
     }
-    pub fn list() -> Vec<Library> { Vec::new() }
-    pub fn load(_path: &std::path::Path) -> Option<Library> { None }
+    pub fn list() -> Vec<Library> {
+        Vec::new()
+    }
+    pub fn load(_path: &std::path::Path) -> Option<Library> {
+        None
+    }
 }
 
 pub mod localized {
     use std::path::{Path, PathBuf};
-    pub fn expand_env(s: &str) -> String { s.to_string() }
-    pub fn is_network(p: &Path) -> bool { crate::drives::is_network_path(p) }
-    pub fn is_known(_p: &Path) -> bool { false }
-    pub fn folder_label(_p: &Path, _attrs: Option<u32>) -> Option<std::sync::Arc<str>> { None }
-    pub fn label_if_known(_p: &Path) -> Option<std::sync::Arc<str>> { None }
-    pub fn warm<I: IntoIterator<Item = PathBuf>>(_dirs: I) -> usize { 0 }
+    pub fn expand_env(s: &str) -> String {
+        s.to_string()
+    }
+    pub fn is_network(p: &Path) -> bool {
+        crate::drives::is_network_path(p)
+    }
+    pub fn is_known(_p: &Path) -> bool {
+        false
+    }
+    pub fn folder_label(_p: &Path, _attrs: Option<u32>) -> Option<std::sync::Arc<str>> {
+        None
+    }
+    pub fn label_if_known(_p: &Path) -> Option<std::sync::Arc<str>> {
+        None
+    }
+    pub fn warm<I: IntoIterator<Item = PathBuf>>(_dirs: I) -> usize {
+        0
+    }
 }
 
 pub mod menu_theme {
@@ -707,10 +1097,18 @@ pub mod nameindex {
 
 pub mod neighbours {
     pub const ARG: &str = "--open-with-folder";
-    pub fn helper_main() -> i32 { 0 }
-    pub fn opens_in_packaged_app(_p: &std::path::Path) -> bool { false }
-    pub fn sort_property(_k: rf_core::sort::SortKey) -> &'static str { "" }
-    pub fn launch(_file: &std::path::Path, _prop: &str, _all: bool) -> anyhow::Result<()> { Ok(()) }
+    pub fn helper_main() -> i32 {
+        0
+    }
+    pub fn opens_in_packaged_app(_p: &std::path::Path) -> bool {
+        false
+    }
+    pub fn sort_property(_k: rf_core::sort::SortKey) -> &'static str {
+        ""
+    }
+    pub fn launch(_file: &std::path::Path, _prop: &str, _all: bool) -> anyhow::Result<()> {
+        Ok(())
+    }
 }
 
 pub mod netprobe {}
@@ -718,15 +1116,23 @@ pub mod netprobe {}
 pub mod network {
     use std::path::{Path, PathBuf};
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-    pub enum LinkType { Wifi, Ethernet, Other }
+    pub enum LinkType {
+        Wifi,
+        Ethernet,
+        Other,
+    }
     #[derive(Debug, Clone)]
     pub struct Share {
         pub name: String,
         pub remark: String,
         pub printer: bool,
     }
-    pub fn server_root(_p: &Path) -> Option<String> { None }
-    pub fn shares(_server: &str) -> std::io::Result<Vec<Share>> { Ok(Vec::new()) }
+    pub fn server_root(_p: &Path) -> Option<String> {
+        None
+    }
+    pub fn shares(_server: &str) -> std::io::Result<Vec<Share>> {
+        Ok(Vec::new())
+    }
     /// The link toward the outside and its rate in Mbit/s, as on Windows: the interface of the default route
     /// (/proc/net/route), Wi-Fi when it has a `wireless` folder in sysfs (its transmit rate from `iw`), else Ethernet's
     /// `speed`. Issue 2: Ferry's speed estimate had no link to start from on Linux.
@@ -735,20 +1141,39 @@ pub mod network {
         let iface = default_route(&routes)?;
         let sys = Path::new("/sys/class/net").join(&iface);
         if sys.join("wireless").exists() {
-            let out = std::process::Command::new("iw").args(["dev", &iface, "link"]).output().ok()?;
+            let out = std::process::Command::new("iw")
+                .args(["dev", &iface, "link"])
+                .output()
+                .ok()?;
             return wifi_rate(&String::from_utf8_lossy(&out.stdout)).map(|m| (LinkType::Wifi, m));
         }
-        let mbps = std::fs::read_to_string(sys.join("speed")).ok()?.trim().parse::<i64>().ok().filter(|m| *m > 0)?;
-        let kind = if sys.join("device").exists() { LinkType::Ethernet } else { LinkType::Other };
+        let mbps = std::fs::read_to_string(sys.join("speed"))
+            .ok()?
+            .trim()
+            .parse::<i64>()
+            .ok()
+            .filter(|m| *m > 0)?;
+        let kind = if sys.join("device").exists() {
+            LinkType::Ethernet
+        } else {
+            LinkType::Other
+        };
         Some((kind, mbps.min(i64::from(u32::MAX)) as u32))
     }
     /// The interface of the first default route (destination 0.0.0.0) in /proc/net/route's text.
     fn default_route(table: &str) -> Option<String> {
-        table.lines().skip(1).map(|l| l.split_whitespace().collect::<Vec<_>>()).find(|f| f.len() > 2 && f[1] == "00000000").map(|f| f[0].to_string())
+        table
+            .lines()
+            .skip(1)
+            .map(|l| l.split_whitespace().collect::<Vec<_>>())
+            .find(|f| f.len() > 2 && f[1] == "00000000")
+            .map(|f| f[0].to_string())
     }
     /// "tx bitrate: 135.0 MBit/s ..." in `iw dev <if> link`'s text, in whole Mbit/s.
     fn wifi_rate(text: &str) -> Option<u32> {
-        let rest = text.lines().find_map(|l| l.trim().strip_prefix("tx bitrate:"))?;
+        let rest = text
+            .lines()
+            .find_map(|l| l.trim().strip_prefix("tx bitrate:"))?;
         let m = rest.split_whitespace().next()?.parse::<f32>().ok()?;
         (m >= 1.).then_some(m as u32)
     }
@@ -758,10 +1183,17 @@ pub mod network {
         let table = "Iface\tDestination\tGateway\tFlags\nwlp3s0\t0044A8C0\t00000000\t0001\nwlp3s0\t00000000\t0144A8C0\t0003\n";
         assert_eq!(default_route(table).as_deref(), Some("wlp3s0"));
         assert_eq!(default_route("Iface\tDestination\n"), None);
-        assert_eq!(wifi_rate("Connected to x\n\trx bitrate: 150.0 MBit/s\n\ttx bitrate: 135.0 MBit/s MCS 6\n"), Some(135));
+        assert_eq!(
+            wifi_rate(
+                "Connected to x\n\trx bitrate: 150.0 MBit/s\n\ttx bitrate: 135.0 MBit/s MCS 6\n"
+            ),
+            Some(135)
+        );
         assert_eq!(wifi_rate("Not connected.\n"), None);
     }
-    pub fn network_shortcuts() -> Vec<(String, PathBuf)> { Vec::new() }
+    pub fn network_shortcuts() -> Vec<(String, PathBuf)> {
+        Vec::new()
+    }
     pub fn map_drive_dialog(_owner: isize) {}
     pub fn disconnect_drive_dialog(_owner: isize) {}
 }
@@ -770,8 +1202,16 @@ pub mod overlays {
     use std::path::Path;
     use std::sync::Arc;
     use std::sync::atomic::AtomicBool;
-    pub fn indexes(_dir: &Path, _names: Vec<String>, _cancel: Arc<AtomicBool>) -> Vec<(String, i32)> { Vec::new() }
-    pub fn picture(_index: i32, _size: u32) -> Option<crate::thumbs::Bgra> { None }
+    pub fn indexes(
+        _dir: &Path,
+        _names: Vec<String>,
+        _cancel: Arc<AtomicBool>,
+    ) -> Vec<(String, i32)> {
+        Vec::new()
+    }
+    pub fn picture(_index: i32, _size: u32) -> Option<crate::thumbs::Bgra> {
+        None
+    }
 }
 
 pub mod pkgverbs {
@@ -789,9 +1229,15 @@ pub mod pkgverbs {
         pub enabled: bool,
         pub sub: Vec<Shown>,
     }
-    pub fn for_items(_paths: &[PathBuf], _background: bool) -> Vec<Shown> { Vec::new() }
-    pub fn invoke(_id: usize) -> anyhow::Result<()> { Ok(()) }
-    pub fn load_icon(_spec: &IconSpec, _size: u32) -> Option<crate::thumbs::Bgra> { None }
+    pub fn for_items(_paths: &[PathBuf], _background: bool) -> Vec<Shown> {
+        Vec::new()
+    }
+    pub fn invoke(_id: usize) -> anyhow::Result<()> {
+        Ok(())
+    }
+    pub fn load_icon(_spec: &IconSpec, _size: u32) -> Option<crate::thumbs::Bgra> {
+        None
+    }
 }
 
 pub mod press_activate {
@@ -802,7 +1248,10 @@ pub mod press_activate {
 pub mod preview_host {
     use std::path::Path;
     #[derive(Debug, Clone, Copy, Default)]
-    pub struct Colors { pub background: u32, pub text: u32 }
+    pub struct Colors {
+        pub background: u32,
+        pub text: u32,
+    }
     #[derive(Debug, Clone, Copy, PartialEq, Default)]
     pub struct MediaState {
         pub playing: bool,
@@ -810,7 +1259,10 @@ pub mod preview_host {
         pub duration: f64,
     }
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-    pub enum MediaEvent { Playing(bool), DoubleClick }
+    pub enum MediaEvent {
+        Playing(bool),
+        DoubleClick,
+    }
     #[derive(Debug, Clone, PartialEq, Eq)]
     pub enum HandlerLookup {
         Found(u32),
@@ -818,33 +1270,63 @@ pub mod preview_host {
         EmptyKey { ext: String },
         Unregistered { ext: String, clsid: String },
     }
-    pub fn handler_for(_path: &Path) -> Option<u32> { None }
-    pub fn lookup_handler(_path: &Path) -> HandlerLookup { HandlerLookup::None }
-    pub fn is_playable(_path: &Path) -> bool { false }
-    pub fn mf_decodes(_codec: &str) -> bool { false }
-    pub fn begin_show(_hwnd: isize) -> u64 { 0 }
-    pub fn show_gen(_epoch: u64, _hwnd: isize, _path: &Path, _rect: [i32; 4], _colors: &Colors) -> bool { false }
+    pub fn handler_for(_path: &Path) -> Option<u32> {
+        None
+    }
+    pub fn lookup_handler(_path: &Path) -> HandlerLookup {
+        HandlerLookup::None
+    }
+    pub fn is_playable(_path: &Path) -> bool {
+        false
+    }
+    pub fn mf_decodes(_codec: &str) -> bool {
+        false
+    }
+    pub fn begin_show(_hwnd: isize) -> u64 {
+        0
+    }
+    pub fn show_gen(
+        _epoch: u64,
+        _hwnd: isize,
+        _path: &Path,
+        _rect: [i32; 4],
+        _colors: &Colors,
+    ) -> bool {
+        false
+    }
     pub fn reposition(_rect: [i32; 4]) {}
     pub fn hide() {}
-    pub fn release_paths(_paths: &[std::path::PathBuf], _limit: std::time::Duration) -> bool { true }
+    pub fn release_paths(_paths: &[std::path::PathBuf], _limit: std::time::Duration) -> bool {
+        true
+    }
     pub fn detach_for_hide() {}
     pub fn detach_from(_hwnd: isize) {}
     pub fn set_media_events(_cb: impl Fn(MediaEvent) + Send + 'static) {}
     pub fn media_play(_hwnd: isize, _path: &Path, _rect: Option<[i32; 4]>) {}
-    pub fn media_play_from(_hwnd: isize, _path: &Path, _rect: Option<[i32; 4]>, _from: Option<f64>) {}
+    pub fn media_play_from(
+        _hwnd: isize,
+        _path: &Path,
+        _rect: Option<[i32; 4]>,
+        _from: Option<f64>,
+    ) {
+    }
     pub fn media_pause() {}
-    pub fn media_toggle() -> Option<bool> { None }
+    pub fn media_toggle() -> Option<bool> {
+        None
+    }
     pub fn media_seek(_fraction: f64) {}
     pub fn media_reposition(_rect: [i32; 4]) {}
-    pub fn media_state() -> Option<MediaState> { None }
+    pub fn media_state() -> Option<MediaState> {
+        None
+    }
 }
 
 pub mod propcols {
+    use rf_core::propcols::{PropCell, PropKind};
     use std::path::{Path, PathBuf};
     use std::sync::Arc;
     use std::sync::atomic::AtomicBool;
     use std::time::Duration;
-    use rf_core::propcols::{PropCell, PropKind};
 
     #[derive(Debug, Clone)]
     pub struct PropInfo {
@@ -856,13 +1338,24 @@ pub mod propcols {
     }
 
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-    pub enum Listing { Viewable, Column }
+    pub enum Listing {
+        Viewable,
+        Column,
+    }
 
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-    pub enum ReadFail { Timeout, Unavailable, OnlineOnly }
+    pub enum ReadFail {
+        Timeout,
+        Unavailable,
+        OnlineOnly,
+    }
 
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-    pub enum BatchEnd { Finished, Cancelled, Stalled }
+    pub enum BatchEnd {
+        Finished,
+        Cancelled,
+        Stalled,
+    }
 
     pub trait PropSource: Send + Sync {
         fn read(&self, path: &Path, names: &[Arc<str>]) -> Result<Vec<PropCell>, ReadFail>;
@@ -870,8 +1363,12 @@ pub mod propcols {
 
     pub struct SystemSource;
     impl SystemSource {
-        pub fn new(_limit: Duration) -> Self { Self }
-        pub fn with_flags(_limit: Duration, _flags: i32) -> Self { Self }
+        pub fn new(_limit: Duration) -> Self {
+            Self
+        }
+        pub fn with_flags(_limit: Duration, _flags: i32) -> Self {
+            Self
+        }
     }
     impl PropSource for SystemSource {
         fn read(&self, _path: &Path, _names: &[Arc<str>]) -> Result<Vec<PropCell>, ReadFail> {
@@ -894,15 +1391,28 @@ pub mod propcols {
 
     pub struct ReadQueue;
     impl ReadQueue {
-        pub fn new(_src: Arc<dyn PropSource>, _sink: impl Fn(Done) + Send + Sync + 'static) -> Self { Self }
+        pub fn new(
+            _src: Arc<dyn PropSource>,
+            _sink: impl Fn(Done) + Send + Sync + 'static,
+        ) -> Self {
+            Self
+        }
         pub fn replace(&self, _names: Arc<[Arc<str>]>, _jobs: Vec<QueueJob>) {}
         pub fn clear(&self) {}
-        pub fn waiting(&self) -> usize { 0 }
-        pub fn paused(&self) -> bool { false }
+        pub fn waiting(&self) -> usize {
+            0
+        }
+        pub fn paused(&self) -> bool {
+            false
+        }
     }
 
-    pub fn list_properties(_which: Listing) -> Vec<PropInfo> { Vec::new() }
-    pub fn describe(names: &[Arc<str>]) -> Vec<Option<PropInfo>> { vec![None; names.len()] }
+    pub fn list_properties(_which: Listing) -> Vec<PropInfo> {
+        Vec::new()
+    }
+    pub fn describe(names: &[Arc<str>]) -> Vec<Option<PropInfo>> {
+        vec![None; names.len()]
+    }
     pub fn read_batch<T>(
         _src: &dyn PropSource,
         _jobs: impl IntoIterator<Item = (T, PathBuf)>,
@@ -924,9 +1434,15 @@ pub mod props {
         pub comment: String,
         pub authors: String,
     }
-    pub fn media_props(_path: &Path) -> Vec<(&'static str, String)> { Vec::new() }
-    pub fn editable(_path: &Path) -> Option<Editable> { None }
-    pub fn set_editable(_path: &Path, _old: &Editable, _new: &Editable) -> anyhow::Result<()> { Ok(()) }
+    pub fn media_props(_path: &Path) -> Vec<(&'static str, String)> {
+        Vec::new()
+    }
+    pub fn editable(_path: &Path) -> Option<Editable> {
+        None
+    }
+    pub fn set_editable(_path: &Path, _old: &Editable, _new: &Editable) -> anyhow::Result<()> {
+        Ok(())
+    }
 }
 
 pub mod recycle_settings {
@@ -950,7 +1466,9 @@ pub mod removal {
 }
 
 pub mod scrollbars {
-    pub fn always_shown() -> bool { false }
+    pub fn always_shown() -> bool {
+        false
+    }
 }
 
 pub mod security {
@@ -959,8 +1477,24 @@ pub mod security {
     use std::path::Path;
 
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-    pub enum Right { Full, Modify, ReadExecute, List, Read, Write, Special }
-    pub const RIGHTS: [Right; 7] = [Right::Full, Right::Modify, Right::ReadExecute, Right::List, Right::Read, Right::Write, Right::Special];
+    pub enum Right {
+        Full,
+        Modify,
+        ReadExecute,
+        List,
+        Read,
+        Write,
+        Special,
+    }
+    pub const RIGHTS: [Right; 7] = [
+        Right::Full,
+        Right::Modify,
+        Right::ReadExecute,
+        Right::List,
+        Right::Read,
+        Right::Write,
+        Right::Special,
+    ];
     #[derive(Debug, Clone, Default)]
     pub struct Entry {
         pub name: String,
@@ -1039,7 +1573,9 @@ pub mod security {
         Ok(())
     }
 
-    pub fn ticks(_mask: u32, _is_dir: bool) -> Vec<Right> { Vec::new() }
+    pub fn ticks(_mask: u32, _is_dir: bool) -> Vec<Right> {
+        Vec::new()
+    }
 }
 
 pub mod sendto {
@@ -1049,10 +1585,24 @@ pub mod sendto {
         pub name: String,
         pub path: PathBuf,
     }
-    pub fn folder() -> Option<PathBuf> { None }
-    pub fn targets() -> Vec<Target> { Vec::new() }
-    pub fn send(_owner: isize, _target: &std::path::Path, _paths: &[PathBuf]) -> anyhow::Result<()> { Ok(()) }
-    pub fn drop_on(_owner: isize, _target: &std::path::Path, _paths: &[PathBuf]) -> anyhow::Result<()> {
+    pub fn folder() -> Option<PathBuf> {
+        None
+    }
+    pub fn targets() -> Vec<Target> {
+        Vec::new()
+    }
+    pub fn send(
+        _owner: isize,
+        _target: &std::path::Path,
+        _paths: &[PathBuf],
+    ) -> anyhow::Result<()> {
+        Ok(())
+    }
+    pub fn drop_on(
+        _owner: isize,
+        _target: &std::path::Path,
+        _paths: &[PathBuf],
+    ) -> anyhow::Result<()> {
         anyhow::bail!("drop_on not implemented on Linux yet")
     }
 }
@@ -1068,9 +1618,15 @@ pub mod settingscat {
         Shell(String),
     }
     impl Launch {
-        pub fn encode(&self) -> String { String::new() }
-        pub fn decode(_s: &str) -> Option<Launch> { None }
-        pub fn is_classic(&self) -> bool { false }
+        pub fn encode(&self) -> String {
+            String::new()
+        }
+        pub fn decode(_s: &str) -> Option<Launch> {
+            None
+        }
+        pub fn is_classic(&self) -> bool {
+            false
+        }
     }
     #[derive(Debug, Clone)]
     pub struct Entry {
@@ -1079,8 +1635,12 @@ pub mod settingscat {
         pub keywords: String,
         pub launch: Launch,
     }
-    pub fn get_or_start(_cache_dir: &Path) -> Option<Arc<Vec<Entry>>> { None }
-    pub fn open(_l: &Launch) -> anyhow::Result<()> { Ok(()) }
+    pub fn get_or_start(_cache_dir: &Path) -> Option<Arc<Vec<Entry>>> {
+        None
+    }
+    pub fn open(_l: &Launch) -> anyhow::Result<()> {
+        Ok(())
+    }
 }
 
 pub mod share {
@@ -1089,20 +1649,30 @@ pub mod share {
     pub fn prepare(_paths: &[PathBuf]) -> anyhow::Result<Prepared> {
         anyhow::bail!("Windows share sheet is not available on Linux")
     }
-    pub fn show(_hwnd: isize, _items: Prepared, _title: &str) -> anyhow::Result<()> { Ok(()) }
+    pub fn show(_hwnd: isize, _items: Prepared, _title: &str) -> anyhow::Result<()> {
+        Ok(())
+    }
 }
 
 pub mod shell_switch {
     use std::path::{Path, PathBuf};
-    pub fn is_on(_guard: &Path) -> bool { false }
-    pub fn set(_guard: &Path, _on: bool) -> anyhow::Result<()> { Ok(()) }
-    pub fn guard_next_to(_exe: &Path) -> Option<PathBuf> { None }
+    pub fn is_on(_guard: &Path) -> bool {
+        false
+    }
+    pub fn set(_guard: &Path, _on: bool) -> anyhow::Result<()> {
+        Ok(())
+    }
+    pub fn guard_next_to(_exe: &Path) -> Option<PathBuf> {
+        None
+    }
 }
 
 pub mod shell_window {
     use std::path::{Path, PathBuf};
     use std::time::Duration;
-    pub fn wait_for_select(_dir: &Path, _timeout: Duration) -> Option<PathBuf> { None }
+    pub fn wait_for_select(_dir: &Path, _timeout: Duration) -> Option<PathBuf> {
+        None
+    }
 }
 
 pub mod shellfolder {
@@ -1125,17 +1695,43 @@ pub mod shellfolder {
         pub modified_ms: Option<i64>,
         pub created_ms: Option<i64>,
     }
-    pub fn is_namespace_name(_s: &str) -> bool { false }
-    pub fn browsable(_s: &str) -> Option<Place> { None }
-    pub fn display_name(_parsing: &str) -> Option<String> { None }
-    pub fn parent(_parsing: &str) -> Option<Place> { None }
-    pub fn devices() -> Vec<ShellChild> { Vec::new() }
-    pub fn list(_parsing: &str, _cancel: &dyn Fn() -> bool, _on_batch: &mut dyn FnMut(Vec<ShellChild>)) -> anyhow::Result<usize> { Ok(0) }
-    pub fn to_lines(_children: &[ShellChild]) -> String { String::new() }
-    pub fn from_lines(_s: &str) -> Vec<ShellChild> { Vec::new() }
-    pub fn copy_out(_sources: &[String], _dest: &std::path::Path) -> anyhow::Result<bool> { Ok(false) }
-    pub fn open(_parsing: &str) -> anyhow::Result<()> { Ok(()) }
-    pub fn last_segment(parsing: &str) -> &str { parsing.rsplit('/').next().unwrap_or(parsing) }
+    pub fn is_namespace_name(_s: &str) -> bool {
+        false
+    }
+    pub fn browsable(_s: &str) -> Option<Place> {
+        None
+    }
+    pub fn display_name(_parsing: &str) -> Option<String> {
+        None
+    }
+    pub fn parent(_parsing: &str) -> Option<Place> {
+        None
+    }
+    pub fn devices() -> Vec<ShellChild> {
+        Vec::new()
+    }
+    pub fn list(
+        _parsing: &str,
+        _cancel: &dyn Fn() -> bool,
+        _on_batch: &mut dyn FnMut(Vec<ShellChild>),
+    ) -> anyhow::Result<usize> {
+        Ok(0)
+    }
+    pub fn to_lines(_children: &[ShellChild]) -> String {
+        String::new()
+    }
+    pub fn from_lines(_s: &str) -> Vec<ShellChild> {
+        Vec::new()
+    }
+    pub fn copy_out(_sources: &[String], _dest: &std::path::Path) -> anyhow::Result<bool> {
+        Ok(false)
+    }
+    pub fn open(_parsing: &str) -> anyhow::Result<()> {
+        Ok(())
+    }
+    pub fn last_segment(parsing: &str) -> &str {
+        parsing.rsplit('/').next().unwrap_or(parsing)
+    }
 }
 
 pub mod shellhost {
@@ -1146,7 +1742,9 @@ pub mod shellhost {
     }
     pub mod mode {
         use super::ShellMode;
-        pub fn detect() -> ShellMode { ShellMode::Explorer }
+        pub fn detect() -> ShellMode {
+            ShellMode::Explorer
+        }
     }
     pub mod ready {
         pub const VAR: &str = "RUSTYFILES_SHELL_READY_EVENT";
@@ -1177,16 +1775,27 @@ pub mod shortcut {
     }
     pub fn resolve(path: &Path) -> anyhow::Result<ShortcutInfo> {
         let target = std::fs::read_link(path)?;
-        Ok(ShortcutInfo { target, ..Default::default() })
+        Ok(ShortcutInfo {
+            target,
+            ..Default::default()
+        })
     }
     pub fn create(link_path: &Path, target: &Path) -> anyhow::Result<()> {
         std::os::unix::fs::symlink(target, link_path)?;
         Ok(())
     }
-    pub fn details(_path: &Path) -> anyhow::Result<Details> { Ok(Details::default()) }
-    pub fn save(_path: &Path, _d: &Details) -> anyhow::Result<()> { Ok(()) }
-    pub fn hotkey_text(_hotkey: u16) -> String { String::new() }
-    pub fn is_access_denied(_err: &anyhow::Error) -> bool { false }
+    pub fn details(_path: &Path) -> anyhow::Result<Details> {
+        Ok(Details::default())
+    }
+    pub fn save(_path: &Path, _d: &Details) -> anyhow::Result<()> {
+        Ok(())
+    }
+    pub fn hotkey_text(_hotkey: u16) -> String {
+        String::new()
+    }
+    pub fn is_access_denied(_err: &anyhow::Error) -> bool {
+        false
+    }
 }
 
 pub mod signature {
@@ -1204,9 +1813,16 @@ pub mod signature {
         pub verdict: Result<(), String>,
     }
     impl Default for Signatures {
-        fn default() -> Self { Self { list: Vec::new(), verdict: Ok(()) } }
+        fn default() -> Self {
+            Self {
+                list: Vec::new(),
+                verdict: Ok(()),
+            }
+        }
     }
-    pub fn read(_path: &Path) -> Option<Signatures> { None }
+    pub fn read(_path: &Path) -> Option<Signatures> {
+        None
+    }
 }
 
 pub mod snip {}
@@ -1220,9 +1836,15 @@ pub mod startup {}
 
 pub mod statepipe {
     use std::time::Duration;
-    pub fn pipe_name() -> String { String::new() }
-    pub fn serve(_answer: impl Fn() -> String + Send + 'static) -> bool { false }
-    pub fn ask(_wait: Duration) -> Option<String> { None }
+    pub fn pipe_name() -> String {
+        String::new()
+    }
+    pub fn serve(_answer: impl Fn() -> String + Send + 'static) -> bool {
+        false
+    }
+    pub fn ask(_wait: Duration) -> Option<String> {
+        None
+    }
 }
 
 pub mod stayup {}
@@ -1231,14 +1853,22 @@ pub mod switcher {
     pub mod activate {
         pub trait ActivateOps {}
         #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-        pub enum Outcome { Done, Gone, Flashed }
+        pub enum Outcome {
+            Done,
+            Gone,
+            Flashed,
+        }
         pub struct Win32Ops;
         impl ActivateOps for Win32Ops {}
-        pub fn activate(_ops: &mut dyn ActivateOps, _hwnd: isize) -> Outcome { Outcome::Gone }
+        pub fn activate(_ops: &mut dyn ActivateOps, _hwnd: isize) -> Outcome {
+            Outcome::Gone
+        }
     }
     pub mod source {
         use std::path::PathBuf;
-        pub fn exe_of(_pid: u32) -> Option<PathBuf> { None }
+        pub fn exe_of(_pid: u32) -> Option<PathBuf> {
+            None
+        }
     }
 }
 
@@ -1250,14 +1880,24 @@ pub mod syncroots {
         pub name: String,
         pub path: PathBuf,
     }
-    pub fn list() -> Vec<SyncRoot> { Vec::new() }
-    pub fn pinned_folders() -> Vec<SyncRoot> { Vec::new() }
+    pub fn list() -> Vec<SyncRoot> {
+        Vec::new()
+    }
+    pub fn pinned_folders() -> Vec<SyncRoot> {
+        Vec::new()
+    }
 }
 
 pub mod sysparams {
-    pub fn client_area_animation() -> bool { true }
-    pub fn snap_to_default_button() -> bool { false }
-    pub fn put_pointer_in(_hwnd: isize, _x: i32, _y: i32) -> bool { false }
+    pub fn client_area_animation() -> bool {
+        true
+    }
+    pub fn snap_to_default_button() -> bool {
+        false
+    }
+    pub fn put_pointer_in(_hwnd: isize, _x: i32, _y: i32) -> bool {
+        false
+    }
 }
 
 pub mod sysstatus {}
@@ -1266,7 +1906,13 @@ pub mod taskbar_hide {}
 
 pub mod taskbar_progress {
     #[derive(Debug, Clone, Copy, PartialEq)]
-    pub enum State { None, Busy, Normal(f32), Paused(f32), Error(f32) }
+    pub enum State {
+        None,
+        Busy,
+        Normal(f32),
+        Paused(f32),
+        Error(f32),
+    }
     pub fn set(_hwnd: isize, _state: State) {}
 }
 
@@ -1275,7 +1921,12 @@ pub mod toasts {}
 
 pub mod tray {
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-    pub enum TrayEvent { Open, NewWindow, Settings, Quit }
+    pub enum TrayEvent {
+        Open,
+        NewWindow,
+        Settings,
+        Quit,
+    }
     #[derive(Debug, Clone, Default)]
     pub struct Labels {
         pub tooltip: String,
@@ -1289,7 +1940,9 @@ pub mod tray {
     pub fn hide() {}
     pub fn set_icon_file(_file: Option<&str>) {}
     pub fn notify(title: &str, body: &str) {
-        let _ = std::process::Command::new("notify-send").args(["--app-name=RustyFiles", title, body]).spawn();
+        let _ = std::process::Command::new("notify-send")
+            .args(["--app-name=RustyFiles", title, body])
+            .spawn();
     }
 }
 
@@ -1309,7 +1962,11 @@ pub mod vfiles {
     use std::path::{Path, PathBuf};
     use std::sync::atomic::AtomicBool;
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-    pub enum Clash { KeepBoth, Skip, Replace }
+    pub enum Clash {
+        KeepBoth,
+        Skip,
+        Replace,
+    }
     #[derive(Debug, Clone, Default)]
     pub struct Progress<'a> {
         pub bytes: (u64, u64),
@@ -1323,19 +1980,34 @@ pub mod vfiles {
         pub first_error: Option<String>,
         pub cancelled: bool,
     }
-    pub fn clipboard_has() -> bool { false }
-    pub fn clipboard_clashes(_dest: &Path) -> anyhow::Result<Vec<String>> { Ok(Vec::new()) }
-    pub fn paste_clipboard_with(_dest: &Path, _clash: Clash, _progress: &mut dyn FnMut(Progress), _cancel: &AtomicBool) -> anyhow::Result<Pasted> {
+    pub fn clipboard_has() -> bool {
+        false
+    }
+    pub fn clipboard_clashes(_dest: &Path) -> anyhow::Result<Vec<String>> {
+        Ok(Vec::new())
+    }
+    pub fn paste_clipboard_with(
+        _dest: &Path,
+        _clash: Clash,
+        _progress: &mut dyn FnMut(Progress),
+        _cancel: &AtomicBool,
+    ) -> anyhow::Result<Pasted> {
         Ok(Pasted::default())
     }
-    pub fn drag_paths(_data: *mut std::ffi::c_void, _fetch: bool) -> Option<Vec<PathBuf>> { None }
-    pub fn keep_dropped(paths: Vec<PathBuf>) -> Vec<PathBuf> { paths }
+    pub fn drag_paths(_data: *mut std::ffi::c_void, _fetch: bool) -> Option<Vec<PathBuf>> {
+        None
+    }
+    pub fn keep_dropped(paths: Vec<PathBuf>) -> Vec<PathBuf> {
+        paths
+    }
 }
 
 pub mod weather {}
 
 pub mod weather_location {
-    pub fn windows_permission_cached() -> bool { false }
+    pub fn windows_permission_cached() -> bool {
+        false
+    }
 }
 
 pub mod winkey {}
@@ -1348,7 +2020,9 @@ pub mod wsearch {
         pub path: PathBuf,
         pub entry: rf_core::Entry,
     }
-    pub fn is_indexed(_root: &Path) -> bool { false }
+    pub fn is_indexed(_root: &Path) -> bool {
+        false
+    }
     pub fn search(
         _root: &Path,
         _query: &str,
@@ -1362,30 +2036,48 @@ pub mod wsearch {
 
 pub mod package {
     use std::path::{Path, PathBuf};
-    pub fn full_name() -> Option<String> { None }
-    pub fn store_update_available() -> anyhow::Result<bool> { Ok(false) }
-    pub fn launch_path(exe: &Path) -> PathBuf { exe.to_path_buf() }
-    pub fn is_packaged() -> bool { false }
+    pub fn full_name() -> Option<String> {
+        None
+    }
+    pub fn store_update_available() -> anyhow::Result<bool> {
+        Ok(false)
+    }
+    pub fn launch_path(exe: &Path) -> PathBuf {
+        exe.to_path_buf()
+    }
+    pub fn is_packaged() -> bool {
+        false
+    }
 }
 
 pub mod folder_procs {
     use std::path::{Path, PathBuf};
     use std::time::Duration;
-    pub fn lies_in(exe: &Path, dir: &Path) -> bool { exe.starts_with(dir) }
-    pub fn running_in(_dir: &Path) -> Vec<(u32, PathBuf)> { Vec::new() }
-    pub fn end_in(_dir: &Path, _wait: Duration) -> usize { 0 }
+    pub fn lies_in(exe: &Path, dir: &Path) -> bool {
+        exe.starts_with(dir)
+    }
+    pub fn running_in(_dir: &Path) -> Vec<(u32, PathBuf)> {
+        Vec::new()
+    }
+    pub fn end_in(_dir: &Path, _wait: Duration) -> usize {
+        0
+    }
 }
 
 pub mod holders {
-    pub fn own_handles_on(_letter: char) -> Vec<String> { Vec::new() }
-    pub fn all_handles_on(_letter: char) -> (Vec<String>, Vec<String>) { (Vec::new(), Vec::new()) }
+    pub fn own_handles_on(_letter: char) -> Vec<String> {
+        Vec::new()
+    }
+    pub fn all_handles_on(_letter: char) -> (Vec<String>, Vec<String>) {
+        (Vec::new(), Vec::new())
+    }
 }
 
 pub mod duplicates {
+    use crate::diskusage::DiskTree;
     use std::path::{Path, PathBuf};
     use std::sync::Arc;
-    use std::sync::atomic::{AtomicU64, AtomicU8, Ordering};
-    use crate::diskusage::DiskTree;
+    use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
 
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     #[repr(u8)]
@@ -1431,7 +2123,11 @@ pub mod duplicates {
     impl Group {
         pub fn wasted(&self) -> u64 {
             let plain = self.files.iter().filter(|d| d.links.is_empty()).count() as u64;
-            let keep = if plain as usize == self.files.len() { 1 } else { 0 };
+            let keep = if plain as usize == self.files.len() {
+                1
+            } else {
+                0
+            };
             self.size * plain.saturating_sub(keep)
         }
     }
@@ -1457,15 +2153,26 @@ pub mod duplicates {
         pub fn start(_tree: Arc<DiskTree>, _under: u32, _min: u64) -> DupScan {
             let progress = Arc::new(Progress::default());
             progress.phase.store(Phase::Done as u8, Ordering::Relaxed);
-            DupScan { progress, outcome: Some(Outcome::default()) }
+            DupScan {
+                progress,
+                outcome: Some(Outcome::default()),
+            }
         }
-        pub fn progress(&self) -> &Progress { &self.progress }
-        pub fn take(&self) -> Option<Outcome> { self.outcome.clone() }
+        pub fn progress(&self) -> &Progress {
+            &self.progress
+        }
+        pub fn take(&self) -> Option<Outcome> {
+            self.outcome.clone()
+        }
         pub fn cancel(&self) {}
     }
 
-    pub fn unchanged(_path: &Path, _size: u64, _modified: u64) -> bool { false }
-    pub fn readers_for(_root: &Path) -> usize { 1 }
+    pub fn unchanged(_path: &Path, _size: u64, _modified: u64) -> bool {
+        false
+    }
+    pub fn readers_for(_root: &Path) -> usize {
+        1
+    }
 }
 
 /// Pictures on Linux: the source is decoded here (the `image` crate covers the formats this
@@ -1485,10 +2192,16 @@ pub mod convert {
     /// The source's EXIF note as the result is to carry it, when the options ask for it and the format holds one (JPEG, PNG,
     /// WebP): the same rule as the Windows layer's converter.
     fn exif_for(source: &Path, format: PictureFormat, options: &PictureOptions) -> Option<Vec<u8>> {
-        if options.metadata == rf_convert::Metadata::Remove || !matches!(format, PictureFormat::Jpeg | PictureFormat::Png | PictureFormat::Webp) {
+        if options.metadata == rf_convert::Metadata::Remove
+            || !matches!(
+                format,
+                PictureFormat::Jpeg | PictureFormat::Png | PictureFormat::Webp
+            )
+        {
             return None;
         }
-        rf_convert::read_exif(source).and_then(|raw| rf_convert::prepare_exif(&raw, options.metadata))
+        rf_convert::read_exif(source)
+            .and_then(|raw| rf_convert::prepare_exif(&raw, options.metadata))
     }
 
     /// The frames of an animated source (GIF, APNG, WebP), each a full canvas of the animation's size, or `None` when the source
@@ -1496,20 +2209,40 @@ pub mod convert {
     /// before it, which is what a GIF that does not clear its frames expects.
     fn animation(source: &Path) -> Option<Vec<Frame>> {
         use image::AnimationDecoder as _;
-        let reader = image::ImageReader::open(source).ok()?.with_guessed_format().ok()?;
+        let reader = image::ImageReader::open(source)
+            .ok()?
+            .with_guessed_format()
+            .ok()?;
         let format = reader.format()?;
         let file = reader.into_inner();
         let frames = match format {
-            image::ImageFormat::Gif => image::codecs::gif::GifDecoder::new(file).ok()?.into_frames().collect_frames().ok()?,
-            image::ImageFormat::Png => image::codecs::png::PngDecoder::new(file).ok()?.apng().ok()?.into_frames().collect_frames().ok()?,
-            image::ImageFormat::WebP => image::codecs::webp::WebPDecoder::new(file).ok()?.into_frames().collect_frames().ok()?,
+            image::ImageFormat::Gif => image::codecs::gif::GifDecoder::new(file)
+                .ok()?
+                .into_frames()
+                .collect_frames()
+                .ok()?,
+            image::ImageFormat::Png => image::codecs::png::PngDecoder::new(file)
+                .ok()?
+                .apng()
+                .ok()?
+                .into_frames()
+                .collect_frames()
+                .ok()?,
+            image::ImageFormat::WebP => image::codecs::webp::WebPDecoder::new(file)
+                .ok()?
+                .into_frames()
+                .collect_frames()
+                .ok()?,
             _ => return None,
         };
         if frames.len() < 2 {
             return None;
         }
         let (w, h) = frames.iter().fold((0u32, 0u32), |(w, h), f| {
-            (w.max(f.left().saturating_add(f.buffer().width())), h.max(f.top().saturating_add(f.buffer().height())))
+            (
+                w.max(f.left().saturating_add(f.buffer().width())),
+                h.max(f.top().saturating_add(f.buffer().height())),
+            )
         });
         if w == 0 || h == 0 {
             return None;
@@ -1518,8 +2251,18 @@ pub mod convert {
         let mut canvas = image::RgbaImage::new(w, h);
         for f in frames {
             let (num, den) = f.delay().numer_denom_ms();
-            image::imageops::replace(&mut canvas, f.buffer(), i64::from(f.left()), i64::from(f.top()));
-            out.push(Frame { width: w, height: h, rgba: canvas.clone().into_raw(), delay_ms: num / den.max(1) });
+            image::imageops::replace(
+                &mut canvas,
+                f.buffer(),
+                i64::from(f.left()),
+                i64::from(f.top()),
+            );
+            out.push(Frame {
+                width: w,
+                height: h,
+                rgba: canvas.clone().into_raw(),
+                delay_ms: num / den.max(1),
+            });
         }
         Some(out)
     }
@@ -1527,20 +2270,33 @@ pub mod convert {
     /// One picture: `source` decoded, written as `format` into the folder it is in. Gives the new file, which is never the
     /// original (`rf_convert::write_new` numbers a name that is taken). An animated source keeps its frames for a format that
     /// holds them, unless the options ask for the first frame only.
-    pub fn picture(source: &Path, format: PictureFormat, options: &PictureOptions) -> anyhow::Result<PathBuf> {
-        let dir = source.parent().ok_or_else(|| anyhow::anyhow!("{} has no folder", source.display()))?;
+    pub fn picture(
+        source: &Path,
+        format: PictureFormat,
+        options: &PictureOptions,
+    ) -> anyhow::Result<PathBuf> {
+        let dir = source
+            .parent()
+            .ok_or_else(|| anyhow::anyhow!("{} has no folder", source.display()))?;
         let name = rf_convert::target_name(source, format.ext());
         let exif = exif_for(source, format, options);
-        if !options.first_frame_only && rf_convert::holds_animation(format)
+        if !options.first_frame_only
+            && rf_convert::holds_animation(format)
             && let Some(frames) = animation(source)
         {
             let bytes = rf_convert::encode_animation(&frames, format, options)?;
             return Ok(rf_convert::write_new(dir, &name, &bytes)?);
         }
-        let decoded = image::ImageReader::open(source)?.with_guessed_format()?.decode()?;
+        let decoded = image::ImageReader::open(source)?
+            .with_guessed_format()?
+            .decode()?;
         let rgba = decoded.to_rgba8();
         let bytes = rf_convert::encode_picture_with(
-            Picture { width: rgba.width(), height: rgba.height(), rgba: rgba.as_raw() },
+            Picture {
+                width: rgba.width(),
+                height: rgba.height(),
+                rgba: rgba.as_raw(),
+            },
             format,
             options,
             exif.as_deref(),
@@ -1565,9 +2321,15 @@ pub mod convert {
                 break;
             }
             let result = picture(source, format, options);
-            let name = source.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            let name = source
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default();
             progress(i as u32 + 1, total, &name);
-            out.push(Outcome { source: source.clone(), result });
+            out.push(Outcome {
+                source: source.clone(),
+                result,
+            });
         }
         out
     }
@@ -1582,14 +2344,17 @@ pub mod convert {
         use super::{picture, pictures};
 
         fn scratch(name: &str) -> PathBuf {
-            let d = std::env::temp_dir().join(format!("rf-linux-convert-{name}-{}", std::process::id()));
+            let d = std::env::temp_dir()
+                .join(format!("rf-linux-convert-{name}-{}", std::process::id()));
             let _ = std::fs::remove_dir_all(&d);
             std::fs::create_dir_all(&d).unwrap();
             d
         }
 
         fn png(path: &Path, w: u32, h: u32) {
-            image::RgbaImage::from_pixel(w, h, image::Rgba([200, 30, 40, 255])).save(path).unwrap();
+            image::RgbaImage::from_pixel(w, h, image::Rgba([200, 30, 40, 255]))
+                .save(path)
+                .unwrap();
         }
 
         /// A two-frame animated GIF, 8x8.
@@ -1600,7 +2365,13 @@ pub mod convert {
                 let mut enc = GifEncoder::new(&mut bytes);
                 for color in [[255, 0, 0, 255], [0, 0, 255, 255]] {
                     let img = image::RgbaImage::from_pixel(8, 8, image::Rgba(color));
-                    enc.encode_frame(image::Frame::from_parts(img, 0, 0, image::Delay::from_numer_denom_ms(100, 1))).unwrap();
+                    enc.encode_frame(image::Frame::from_parts(
+                        img,
+                        0,
+                        0,
+                        image::Delay::from_numer_denom_ms(100, 1),
+                    ))
+                    .unwrap();
                 }
             }
             std::fs::write(path, bytes).unwrap();
@@ -1625,7 +2396,10 @@ pub mod convert {
             let d = scratch("side");
             let src = d.join("big.png");
             png(&src, 400, 200);
-            let options = PictureOptions { max_side: Some(40), ..Default::default() };
+            let options = PictureOptions {
+                max_side: Some(40),
+                ..Default::default()
+            };
             let out = picture(&src, PictureFormat::Png, &options).unwrap();
             let back = image::open(&out).unwrap();
             assert_eq!((back.width(), back.height()), (40, 20));
@@ -1642,7 +2416,10 @@ pub mod convert {
             // ICONDIR: reserved 0, type 1, then the number of pictures inside
             assert_eq!(&bytes[..4], [0, 0, 1, 0]);
             let count = u16::from_le_bytes([bytes[4], bytes[5]]);
-            assert!(count >= 4, "an icon of a 300 px picture holds several sizes, not {count}");
+            assert!(
+                count >= 4,
+                "an icon of a 300 px picture holds several sizes, not {count}"
+            );
             let _ = std::fs::remove_dir_all(&d);
         }
 
@@ -1654,12 +2431,28 @@ pub mod convert {
             gif(&src);
             let out = picture(&src, PictureFormat::Gif, &PictureOptions::default()).unwrap();
             let bytes = std::fs::read(&out).unwrap();
-            let frames = image::codecs::gif::GifDecoder::new(std::io::Cursor::new(bytes)).unwrap().into_frames().collect_frames().unwrap();
+            let frames = image::codecs::gif::GifDecoder::new(std::io::Cursor::new(bytes))
+                .unwrap()
+                .into_frames()
+                .collect_frames()
+                .unwrap();
             assert_eq!(frames.len(), 2);
             // and the first frame only, when asked
-            let still = picture(&src, PictureFormat::Gif, &PictureOptions { first_frame_only: true, ..Default::default() }).unwrap();
+            let still = picture(
+                &src,
+                PictureFormat::Gif,
+                &PictureOptions {
+                    first_frame_only: true,
+                    ..Default::default()
+                },
+            )
+            .unwrap();
             let bytes = std::fs::read(&still).unwrap();
-            let frames = image::codecs::gif::GifDecoder::new(std::io::Cursor::new(bytes)).unwrap().into_frames().collect_frames().unwrap();
+            let frames = image::codecs::gif::GifDecoder::new(std::io::Cursor::new(bytes))
+                .unwrap()
+                .into_frames()
+                .collect_frames()
+                .unwrap();
             assert_eq!(frames.len(), 1);
             let _ = std::fs::remove_dir_all(&d);
         }
@@ -1672,16 +2465,35 @@ pub mod convert {
             }
             let sources = [d.join("a.png"), d.join("b.png"), d.join("c.png")];
             let seen = std::sync::Mutex::new(Vec::new());
-            let progress = |done: u32, total: u32, name: &str| seen.lock().unwrap().push((done, total, name.to_string()));
-            let out = pictures(&sources, PictureFormat::Jpeg, &PictureOptions::default(), &AtomicBool::new(false), &progress);
+            let progress = |done: u32, total: u32, name: &str| {
+                seen.lock().unwrap().push((done, total, name.to_string()))
+            };
+            let out = pictures(
+                &sources,
+                PictureFormat::Jpeg,
+                &PictureOptions::default(),
+                &AtomicBool::new(false),
+                &progress,
+            );
             assert_eq!(out.len(), 3);
             assert!(out.iter().all(|o| o.result.is_ok()));
             assert_eq!(seen.lock().unwrap().len(), 3);
-            assert_eq!(seen.lock().unwrap().last().unwrap(), &(3, 3, "c.png".to_string()));
+            assert_eq!(
+                seen.lock().unwrap().last().unwrap(),
+                &(3, 3, "c.png".to_string())
+            );
             // cancelled before it starts: nothing is begun, nothing is reported
             let seen = std::sync::Mutex::new(Vec::new());
-            let progress = |done: u32, total: u32, name: &str| seen.lock().unwrap().push((done, total, name.to_string()));
-            let out = pictures(&sources, PictureFormat::Jpeg, &PictureOptions::default(), &AtomicBool::new(true), &progress);
+            let progress = |done: u32, total: u32, name: &str| {
+                seen.lock().unwrap().push((done, total, name.to_string()))
+            };
+            let out = pictures(
+                &sources,
+                PictureFormat::Jpeg,
+                &PictureOptions::default(),
+                &AtomicBool::new(true),
+                &progress,
+            );
             assert!(out.is_empty());
             assert!(seen.lock().unwrap().is_empty());
             let _ = std::fs::remove_dir_all(&d);
@@ -1690,8 +2502,8 @@ pub mod convert {
 }
 
 pub mod convert_audio {
-    use std::path::{Path, PathBuf};
     use rf_convert::{AudioFormat, AudioOptions};
+    use std::path::{Path, PathBuf};
 
     pub fn convert_file(
         _source: &Path,
@@ -1706,10 +2518,10 @@ pub mod convert_audio {
 }
 
 pub mod convert_documents {
+    use crate::convert::Outcome;
+    use rf_convert::{PictureFormat, PictureOptions};
     use std::path::PathBuf;
     use std::sync::atomic::AtomicBool;
-    use rf_convert::{PictureFormat, PictureOptions};
-    use crate::convert::Outcome;
 
     pub struct PdfMade {
         pub path: PathBuf,
@@ -1737,10 +2549,15 @@ pub mod convert_documents {
         _cancel: &AtomicBool,
         _progress: &(dyn Fn(u32, u32, &str) + Sync),
     ) -> Vec<Outcome> {
-        sources.iter().map(|s| Outcome {
-            source: s.clone(),
-            result: Err(anyhow::anyhow!("document conversion is not implemented on Linux yet")),
-        }).collect()
+        sources
+            .iter()
+            .map(|s| Outcome {
+                source: s.clone(),
+                result: Err(anyhow::anyhow!(
+                    "document conversion is not implemented on Linux yet"
+                )),
+            })
+            .collect()
     }
 
     pub fn pdf_pages(
@@ -1751,48 +2568,73 @@ pub mod convert_documents {
         _cancel: &AtomicBool,
         _progress: &(dyn Fn(u32, u32, &str) + Sync),
     ) -> Vec<PagesOutcome> {
-        sources.iter().map(|s| PagesOutcome {
-            source: s.clone(),
-            result: Err(anyhow::anyhow!("PDF conversion is not implemented on Linux yet")),
-        }).collect()
+        sources
+            .iter()
+            .map(|s| PagesOutcome {
+                source: s.clone(),
+                result: Err(anyhow::anyhow!(
+                    "PDF conversion is not implemented on Linux yet"
+                )),
+            })
+            .collect()
     }
 }
 
 pub mod convert_video {
-    pub fn encoders() -> rf_convert::Encoders { rf_convert::Encoders::default() }
-    pub fn encoders_cached() -> rf_convert::Encoders { rf_convert::Encoders::default() }
-    pub fn default_options() -> rf_convert::VideoOptions { rf_convert::VideoOptions::default() }
+    pub fn encoders() -> rf_convert::Encoders {
+        rf_convert::Encoders::default()
+    }
+    pub fn encoders_cached() -> rf_convert::Encoders {
+        rf_convert::Encoders::default()
+    }
+    pub fn default_options() -> rf_convert::VideoOptions {
+        rf_convert::VideoOptions::default()
+    }
 }
 
 pub mod thumb_disk {
+    use crate::thumbs::Bgra;
     use std::path::{Path, PathBuf};
     use std::sync::Arc;
-    use crate::thumbs::Bgra;
 
     #[derive(Clone, Debug, PartialEq, Eq, Hash)]
     pub struct Key;
     pub struct Store;
 
     pub fn configure(_dir: Option<PathBuf>, _enabled: bool, _limit_mb: u64) {}
-    pub fn store() -> Option<Arc<Store>> { None }
-    pub fn usage() -> Option<(u64, u64)> { None }
+    pub fn store() -> Option<Arc<Store>> {
+        None
+    }
+    pub fn usage() -> Option<(u64, u64)> {
+        None
+    }
     pub fn clear_async(_dir: Option<PathBuf>) {}
-    pub fn key_for(_path: &Path, _px: u32, _fit: u32, _kind: u8) -> Option<(Arc<Store>, Key)> { None }
-    pub fn get_safe(_store: &Store, _key: &Key) -> Option<Bgra> { None }
+    pub fn key_for(_path: &Path, _px: u32, _fit: u32, _kind: u8) -> Option<(Arc<Store>, Key)> {
+        None
+    }
+    pub fn get_safe(_store: &Store, _key: &Key) -> Option<Bgra> {
+        None
+    }
     pub fn put_safe(_store: &Store, _key: &Key, _b: &Bgra) {}
 }
 
 pub mod embedded_thumb {
-    use std::path::Path;
     use crate::thumbs::Bgra;
+    use std::path::Path;
     pub fn set_enabled(_on: bool) {}
-    pub fn handles(_path: &Path) -> bool { false }
-    pub fn thumbnail(_path: &Path, _size: u32) -> Option<Bgra> { None }
+    pub fn handles(_path: &Path) -> bool {
+        false
+    }
+    pub fn thumbnail(_path: &Path, _size: u32) -> Option<Bgra> {
+        None
+    }
 }
 
 pub mod tr {
     pub fn set_translator(_f: fn(&'static str) -> &'static str) {}
-    pub fn tr(text: &'static str) -> &'static str { text }
+    pub fn tr(text: &'static str) -> &'static str {
+        text
+    }
 }
 
 pub mod wt_profiles {
@@ -1804,7 +2646,9 @@ pub mod wt_profiles {
         pub unique_name: bool,
         pub icon: Option<Bgra>,
     }
-    pub fn profiles(_px: u32) -> Vec<Profile> { Vec::new() }
+    pub fn profiles(_px: u32) -> Vec<Profile> {
+        Vec::new()
+    }
 }
 
 pub mod sftp {
@@ -1819,29 +2663,53 @@ pub mod sftp {
     }
 
     pub fn is_sftp(p: &Path) -> bool {
-        p.to_str().is_some_and(|s| s.len() > 7 && s.as_bytes()[..7].eq_ignore_ascii_case(b"sftp://"))
+        p.to_str()
+            .is_some_and(|s| s.len() > 7 && s.as_bytes()[..7].eq_ignore_ascii_case(b"sftp://"))
     }
 
     impl SftpUrl {
-        pub fn parse(_s: &str) -> Option<SftpUrl> { None }
-        pub fn user_name(&self) -> String { self.user.clone().unwrap_or_default() }
-        pub fn target(&self) -> String { format!("{}@{}:{}", self.user_name(), self.host, self.port) }
+        pub fn parse(_s: &str) -> Option<SftpUrl> {
+            None
+        }
+        pub fn user_name(&self) -> String {
+            self.user.clone().unwrap_or_default()
+        }
+        pub fn target(&self) -> String {
+            format!("{}@{}:{}", self.user_name(), self.host, self.port)
+        }
     }
 
     #[derive(Debug, Clone, PartialEq, Eq)]
     pub enum Question {
-        UnknownKey { target: String, algorithm: String, fingerprint: String },
-        Password { target: String, wrong: bool, keys: bool },
+        UnknownKey {
+            target: String,
+            algorithm: String,
+            fingerprint: String,
+        },
+        Password {
+            target: String,
+            wrong: bool,
+            keys: bool,
+        },
     }
 
     impl Question {
-        pub fn encode(&self) -> String { String::new() }
-        pub fn decode(_error: &str) -> Option<Question> { None }
+        pub fn encode(&self) -> String {
+            String::new()
+        }
+        pub fn decode(_error: &str) -> Option<Question> {
+            None
+        }
     }
 
     pub fn set_password(_target: &str, _password: String) {}
-    pub fn trust(_target: &str, _fingerprint: &str) -> std::io::Result<()> { Ok(()) }
+    pub fn trust(_target: &str, _fingerprint: &str) -> std::io::Result<()> {
+        Ok(())
+    }
     pub fn list(_url: &str) -> std::io::Result<Vec<rf_core::Entry>> {
-        Err(std::io::Error::new(std::io::ErrorKind::Unsupported, "SFTP is not implemented on Linux yet"))
+        Err(std::io::Error::new(
+            std::io::ErrorKind::Unsupported,
+            "SFTP is not implemented on Linux yet",
+        ))
     }
 }

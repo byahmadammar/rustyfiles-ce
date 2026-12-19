@@ -64,7 +64,9 @@ impl fmt::Debug for Bitmap {
 impl Bitmap {
     /// Whether the bytes are a whole picture of the size it claims.
     pub fn is_whole(&self) -> bool {
-        self.width > 0 && self.height > 0 && self.rgba.len() == self.width as usize * self.height as usize * 4
+        self.width > 0
+            && self.height > 0
+            && self.rgba.len() == self.width as usize * self.height as usize * 4
     }
 }
 
@@ -137,17 +139,29 @@ pub fn available() -> bool {
 /// The icons now, or `None` when the tray host is off (or in log-only mode). Cheap: a copy of what `tray_feed`'s thread stored. The
 /// made-up source wins when `RUSTYFILES_TRAY_FAKE=1`.
 pub fn snapshot() -> Option<TraySnapshot> {
-    if fake::on() { Some(fake::snapshot()) } else { super::tray_feed::snapshot() }
+    if fake::on() {
+        Some(fake::snapshot())
+    } else {
+        super::tray_feed::snapshot()
+    }
 }
 
 /// Calls `on_change` whenever [`snapshot`] may have changed. Works while the host is off: the calls start when it starts.
 pub fn subscribe(on_change: impl Fn() + Send + Sync + 'static) -> Option<Subscription> {
-    if fake::on() { Some(fake::subscribe(Arc::new(on_change))) } else { Some(super::tray_feed::subscribe(Arc::new(on_change))) }
+    if fake::on() {
+        Some(fake::subscribe(Arc::new(on_change)))
+    } else {
+        Some(super::tray_feed::subscribe(Arc::new(on_change)))
+    }
 }
 
 /// Hands a click on an icon to the tray host. False: the icon is not there any more (or there is no host).
 pub fn deliver_click(key: IconKey, click: TrayClick) -> bool {
-    if fake::on() { fake::click(key, click) } else { super::tray_feed::deliver_click(key, click) }
+    if fake::on() {
+        fake::click(key, click)
+    } else {
+        super::tray_feed::deliver_click(key, click)
+    }
 }
 
 /// Tells the tray host where the icons are on the screen now.
@@ -170,7 +184,9 @@ pub fn fake_focus_after_ms() -> Option<u64> {
     if !fake::on() {
         return None;
     }
-    std::env::var("RUSTYFILES_TRAY_FAKE_FOCUS_MS").ok().and_then(|v| v.trim().parse().ok())
+    std::env::var("RUSTYFILES_TRAY_FAKE_FOCUS_MS")
+        .ok()
+        .and_then(|v| v.trim().parse().ok())
 }
 
 // ---------------------------------------------------------------- the made-up source
@@ -201,7 +217,11 @@ mod fake {
                 }
             }
         }
-        Bitmap { width: N as u32, height: N as u32, rgba }
+        Bitmap {
+            width: N as u32,
+            height: N as u32,
+            rgba,
+        }
     }
 
     /// The made-up icons. Three are known by a GUID and three by a program and an id, one has no tip (a program that gave none), one has
@@ -214,14 +234,47 @@ mod fake {
     }
 
     pub fn icons() -> Vec<FakeIcon> {
-        let guid = |n: u8| StableId::from_guid(&format!("{{fa4e0000-0000-4000-8000-0000000000{n:02x}}}")).expect("a valid guid");
+        let guid = |n: u8| {
+            StableId::from_guid(&format!("{{fa4e0000-0000-4000-8000-0000000000{n:02x}}}"))
+                .expect("a valid guid")
+        };
         vec![
-            FakeIcon { key: 101, id: guid(1), tip: "Posta", rgb: [0x2b, 0x7c, 0xd6] },
-            FakeIcon { key: 102, id: StableId::from_program("C:\\Fake\\Bulut.exe", 1), tip: "Bulut eşitleme: güncel", rgb: [0x2f, 0x9e, 0x5b] },
-            FakeIcon { key: 103, id: StableId::from_program("C:\\Fake\\Ses.exe", 2), tip: "Ses karıştırıcı", rgb: [0xe0, 0x8a, 0x1e] },
-            FakeIcon { key: 104, id: guid(4), tip: "VPN: bağlı (Frankfurt)\nGönderilen: 1,2 MB", rgb: [0xc8, 0x3c, 0x3c] },
-            FakeIcon { key: 105, id: StableId::from_program("C:\\Fake\\Guncelle.exe", 7), tip: "Güncelleme var", rgb: [0x8a, 0x4f, 0xc9] },
-            FakeIcon { key: 106, id: guid(6), tip: "", rgb: [0x1c, 0x9c, 0xa8] },
+            FakeIcon {
+                key: 101,
+                id: guid(1),
+                tip: "Posta",
+                rgb: [0x2b, 0x7c, 0xd6],
+            },
+            FakeIcon {
+                key: 102,
+                id: StableId::from_program("C:\\Fake\\Bulut.exe", 1),
+                tip: "Bulut eşitleme: güncel",
+                rgb: [0x2f, 0x9e, 0x5b],
+            },
+            FakeIcon {
+                key: 103,
+                id: StableId::from_program("C:\\Fake\\Ses.exe", 2),
+                tip: "Ses karıştırıcı",
+                rgb: [0xe0, 0x8a, 0x1e],
+            },
+            FakeIcon {
+                key: 104,
+                id: guid(4),
+                tip: "VPN: bağlı (Frankfurt)\nGönderilen: 1,2 MB",
+                rgb: [0xc8, 0x3c, 0x3c],
+            },
+            FakeIcon {
+                key: 105,
+                id: StableId::from_program("C:\\Fake\\Guncelle.exe", 7),
+                tip: "Güncelleme var",
+                rgb: [0x8a, 0x4f, 0xc9],
+            },
+            FakeIcon {
+                key: 106,
+                id: guid(6),
+                tip: "",
+                rgb: [0x1c, 0x9c, 0xa8],
+            },
         ]
     }
 
@@ -239,14 +292,36 @@ mod fake {
                 .into_iter()
                 .map(|f| {
                     let mail = f.key == 101;
-                    let tip = if mail { format!("Posta - {} yeni ileti", 3 + self.messages) } else { f.tip.to_string() };
+                    let tip = if mail {
+                        format!("Posta - {} yeni ileti", 3 + self.messages)
+                    } else {
+                        f.tip.to_string()
+                    };
                     // each message makes the mail square a little lighter
-                    let rgb = if mail { f.rgb.map(|c| c.saturating_add((self.messages * 24).min(120) as u8)) } else { f.rgb };
-                    let generation = if mail { 1 + u64::from(self.messages) } else { 1 };
-                    TrayIcon { key: f.key, id: f.id, tip, picture: Some(Arc::new(square(rgb))), generation }
+                    let rgb = if mail {
+                        f.rgb
+                            .map(|c| c.saturating_add((self.messages * 24).min(120) as u8))
+                    } else {
+                        f.rgb
+                    };
+                    let generation = if mail {
+                        1 + u64::from(self.messages)
+                    } else {
+                        1
+                    };
+                    TrayIcon {
+                        key: f.key,
+                        id: f.id,
+                        tip,
+                        picture: Some(Arc::new(square(rgb))),
+                        generation,
+                    }
                 })
                 .collect();
-            TraySnapshot { generation: self.generation + 1, icons }
+            TraySnapshot {
+                generation: self.generation + 1,
+                icons,
+            }
         }
 
         /// A click arrived. True when the snapshot changed (the subscribers are told).
@@ -293,21 +368,39 @@ mod fake {
             s.subs.push((id, cb));
             id
         });
-        Subscription(Some(Box::new(move || with(|s| s.subs.retain(|(i, _)| *i != id)))))
+        Subscription(Some(Box::new(move || {
+            with(|s| s.subs.retain(|(i, _)| *i != id))
+        })))
     }
 
     pub fn click(key: IconKey, click: TrayClick) -> bool {
         // (a hover is not a click: it is neither counted nor logged)
-        if matches!(click.kind, ClickKind::HoverIn | ClickKind::HoverMove | ClickKind::HoverOut) {
+        if matches!(
+            click.kind,
+            ClickKind::HoverIn | ClickKind::HoverMove | ClickKind::HoverOut
+        ) {
             return icons().iter().any(|f| f.key == key && f.id == click.id);
         }
         let (known, changed, callbacks, n) = with(|s| {
             let known = icons().iter().any(|f| f.key == key && f.id == click.id);
             let changed = s.model.click(key, click.clone());
-            let cbs: Vec<Callback> = if changed { s.subs.iter().map(|(_, c)| c.clone()).collect() } else { Vec::new() };
+            let cbs: Vec<Callback> = if changed {
+                s.subs.iter().map(|(_, c)| c.clone()).collect()
+            } else {
+                Vec::new()
+            };
             (known, changed, cbs, s.model.clicks)
         });
-        log::info!("tray fake: click #{n} {:?} on icon {key} at {:?}{}", click.kind, click.at, if changed { " (its picture and tip changed)" } else { "" });
+        log::info!(
+            "tray fake: click #{n} {:?} on icon {key} at {:?}{}",
+            click.kind,
+            click.at,
+            if changed {
+                " (its picture and tip changed)"
+            } else {
+                ""
+            }
+        );
         // (called with the lock let go: a callback may ask for the snapshot)
         for c in callbacks {
             c();
@@ -326,7 +419,11 @@ mod fake {
 /// The made-up source's snapshot after `messages` messages of "Posta", for the strip's own tests.
 #[cfg(test)]
 pub fn test_snapshot(messages: u32) -> TraySnapshot {
-    fake::Model { messages, ..Default::default() }.snapshot()
+    fake::Model {
+        messages,
+        ..Default::default()
+    }
+    .snapshot()
 }
 
 #[cfg(test)]
@@ -346,10 +443,28 @@ mod tests {
         ids.sort();
         ids.dedup();
         assert_eq!(ids.len(), 6, "no two icons share an identity");
-        assert_eq!(list.iter().filter(|f| f.id.as_str().starts_with("guid:")).count(), 3);
-        assert_eq!(list.iter().filter(|f| f.id.as_str().starts_with("exe:")).count(), 3);
-        assert_eq!(list.iter().filter(|f| f.tip.is_empty()).count(), 1, "one icon without a tip");
-        assert_eq!(list.iter().filter(|f| f.tip.contains('\n')).count(), 1, "one tip of two lines");
+        assert_eq!(
+            list.iter()
+                .filter(|f| f.id.as_str().starts_with("guid:"))
+                .count(),
+            3
+        );
+        assert_eq!(
+            list.iter()
+                .filter(|f| f.id.as_str().starts_with("exe:"))
+                .count(),
+            3
+        );
+        assert_eq!(
+            list.iter().filter(|f| f.tip.is_empty()).count(),
+            1,
+            "one icon without a tip"
+        );
+        assert_eq!(
+            list.iter().filter(|f| f.tip.contains('\n')).count(),
+            1,
+            "one tip of two lines"
+        );
     }
 
     #[test]
@@ -367,21 +482,49 @@ mod tests {
 
     #[test]
     fn a_bitmap_with_the_wrong_number_of_bytes_is_not_whole() {
-        assert!(!Bitmap { width: 2, height: 2, rgba: vec![0; 15] }.is_whole());
-        assert!(!Bitmap { width: 0, height: 2, rgba: vec![] }.is_whole());
-        assert!(Bitmap { width: 2, height: 2, rgba: vec![0; 16] }.is_whole());
+        assert!(
+            !Bitmap {
+                width: 2,
+                height: 2,
+                rgba: vec![0; 15]
+            }
+            .is_whole()
+        );
+        assert!(
+            !Bitmap {
+                width: 0,
+                height: 2,
+                rgba: vec![]
+            }
+            .is_whole()
+        );
+        assert!(
+            Bitmap {
+                width: 2,
+                height: 2,
+                rgba: vec![0; 16]
+            }
+            .is_whole()
+        );
     }
 
     #[test]
     fn a_left_click_on_the_mail_icon_counts_a_message_and_changes_what_the_strip_would_convert() {
         let mut m = Model::default();
         let before = m.snapshot();
-        let click = |kind| TrayClick { kind, at: (1, 2), id: icons()[0].id.clone() };
+        let click = |kind| TrayClick {
+            kind,
+            at: (1, 2),
+            id: icons()[0].id.clone(),
+        };
         assert!(m.click(101, click(ClickKind::Left)));
         let after = m.snapshot();
         assert_ne!(before.generation, after.generation);
         let (a, b) = (&before.icons[0], &after.icons[0]);
-        assert_ne!(a.generation, b.generation, "the icon's generation moves with its picture and tip");
+        assert_ne!(
+            a.generation, b.generation,
+            "the icon's generation moves with its picture and tip"
+        );
         assert_ne!(a.tip, b.tip);
         assert_ne!(a.picture, b.picture);
         assert_eq!(a.id, b.id, "the identity does not follow the tip");
@@ -391,9 +534,15 @@ mod tests {
         }
         // other buttons and other icons change nothing, and an unknown icon is not there
         assert!(!m.click(101, click(ClickKind::Right)));
-        assert!(!m.click(102, click(ClickKind::Left)), "the identity is the mail icon's, the key is the cloud icon's");
+        assert!(
+            !m.click(102, click(ClickKind::Left)),
+            "the identity is the mail icon's, the key is the cloud icon's"
+        );
         assert!(!m.click(999, click(ClickKind::Left)));
-        assert!(m.click(101, click(ClickKind::KeySelect)), "Enter on it counts as a left click");
+        assert!(
+            m.click(101, click(ClickKind::KeySelect)),
+            "Enter on it counts as a left click"
+        );
     }
 
     #[test]
@@ -401,10 +550,21 @@ mod tests {
         let mut m = Model::default();
         let list = icons();
         // pressed on the mail icon (key 101); that program went and another took the key: its identity is not the one the click names
-        let stale = TrayClick { kind: ClickKind::Left, at: (0, 0), id: list[1].id.clone() };
+        let stale = TrayClick {
+            kind: ClickKind::Left,
+            at: (0, 0),
+            id: list[1].id.clone(),
+        };
         assert!(!m.click(101, stale));
         assert_eq!(m.clicks, 0, "nothing was delivered");
-        assert!(m.click(101, TrayClick { kind: ClickKind::Left, at: (0, 0), id: list[0].id.clone() }));
+        assert!(m.click(
+            101,
+            TrayClick {
+                kind: ClickKind::Left,
+                at: (0, 0),
+                id: list[0].id.clone()
+            }
+        ));
         assert_eq!(m.clicks, 1);
     }
 
@@ -417,22 +577,43 @@ mod tests {
         let sub = fake::subscribe(Arc::new(move || {
             n2.fetch_add(1, Ordering::SeqCst);
         }));
-        let mail = || TrayClick { kind: ClickKind::Left, at: (0, 0), id: icons()[0].id.clone() };
+        let mail = || TrayClick {
+            kind: ClickKind::Left,
+            at: (0, 0),
+            id: icons()[0].id.clone(),
+        };
         assert!(fake::click(101, mail()));
         assert_eq!(n.load(Ordering::SeqCst), 1);
         drop(sub);
         assert!(fake::click(101, mail()));
-        assert_eq!(n.load(Ordering::SeqCst), 1, "no call after the subscription is gone");
+        assert_eq!(
+            n.load(Ordering::SeqCst),
+            1,
+            "no call after the subscription is gone"
+        );
     }
 
     #[test]
     fn without_the_switch_and_with_no_host_there_are_no_icons() {
         // (the test run does not set RUSTYFILES_TRAY_FAKE, and no test attaches a host to the process's one feed)
         if std::env::var_os("RUSTYFILES_TRAY_FAKE").is_none() {
-            assert!(available(), "the strip is made, and follows the host when it comes");
+            assert!(
+                available(),
+                "the strip is made, and follows the host when it comes"
+            );
             assert!(snapshot().is_none(), "no host: the island is what it was");
-            assert!(subscribe(|| {}).is_some(), "a subscription works while the host is off");
-            assert!(!deliver_click(1, TrayClick { kind: ClickKind::Left, at: (0, 0), id: StableId::from_program("x", 1) }));
+            assert!(
+                subscribe(|| {}).is_some(),
+                "a subscription works while the host is off"
+            );
+            assert!(!deliver_click(
+                1,
+                TrayClick {
+                    kind: ClickKind::Left,
+                    at: (0, 0),
+                    id: StableId::from_program("x", 1)
+                }
+            ));
             assert_eq!(fake_focus_after_ms(), None);
         }
     }

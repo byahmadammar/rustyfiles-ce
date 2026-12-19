@@ -93,7 +93,9 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use gpui_kit::*;
-use rf_win::dock::grow::{self, Again, Arrival, Corner, FRect, Frame, Phase, Resize, Run, Shrink, Spec, Stays};
+use rf_win::dock::grow::{
+    self, Again, Arrival, Corner, FRect, Frame, Phase, Resize, Run, Shrink, Spec, Stays,
+};
 use rf_win::dock::grow_panels;
 use rf_win::dock::hit;
 use rf_win::dock::island;
@@ -203,8 +205,18 @@ fn window_with_headroom(id: PanelId, grown: Rect, scale: f32, work_top: i32) -> 
     if id != PanelId::CONTROL_CENTRE {
         return grown;
     }
-    let room = layout::px(super::cc_model::detail_height(super::cc_model::DETAIL_USABLE_ROWS) + super::cc_model::GAP + 12.0, scale);
-    Rect::new(grown.left, (grown.top - room).max(work_top), grown.right, grown.bottom)
+    let room = layout::px(
+        super::cc_model::detail_height(super::cc_model::DETAIL_USABLE_ROWS)
+            + super::cc_model::GAP
+            + 12.0,
+        scale,
+    );
+    Rect::new(
+        grown.left,
+        (grown.top - room).max(work_top),
+        grown.right,
+        grown.bottom,
+    )
 }
 
 #[derive(Default)]
@@ -234,7 +246,12 @@ fn later(cx: &App, job: impl FnOnce() + 'static) {
 }
 
 fn screen_rect(r: FRect) -> Rect {
-    Rect::new(r[0].floor() as i32, r[1].floor() as i32, (r[0] + r[2]).ceil() as i32, (r[1] + r[3]).ceil() as i32)
+    Rect::new(
+        r[0].floor() as i32,
+        r[1].floor() as i32,
+        (r[0] + r[2]).ceil() as i32,
+        (r[1] + r[3]).ceil() as i32,
+    )
 }
 
 // ---------------------------------------------------------------- what a frame sends
@@ -256,7 +273,13 @@ impl Push {
         let glass = || {
             rf_win::glass::set_options(
                 self.hwnd,
-                GlassOptions { dark: self.dark, radius_px: Some(self.radius), cut_corners: true, shape: Some(self.shape), shadow: None },
+                GlassOptions {
+                    dark: self.dark,
+                    radius_px: Some(self.radius),
+                    cut_corners: true,
+                    shape: Some(self.shape),
+                    shadow: None,
+                },
             )
         };
         if self.growing {
@@ -282,7 +305,12 @@ impl Grow {
 
     /// A frame's glass in the panel window's own coordinates: x, y, w, h.
     fn in_window(&self, f: &Frame) -> FRect {
-        [f.rect[0] - self.window.left as f32, f.rect[1] - self.window.top as f32, f.rect[2], f.rect[3]]
+        [
+            f.rect[0] - self.window.left as f32,
+            f.rect[1] - self.window.top as f32,
+            f.rect[2],
+            f.rect[3],
+        ]
     }
 
     /// The frame as a thing to send, or `None` when it is the one already sent.
@@ -294,8 +322,21 @@ impl Grow {
         let area = |s: &FRect| s[2] * s[3];
         let growing = self.sent.is_none_or(|(old, _)| area(&shape) >= area(&old));
         self.sent = Some((shape, f.radius));
-        let parts = hit::parts(shape, f.radius, &[], self.window.width(), self.window.height());
-        Some(Push { hwnd: self.hwnd, dark: self.dark, parts, shape, radius: f.radius, growing })
+        let parts = hit::parts(
+            shape,
+            f.radius,
+            &[],
+            self.window.width(),
+            self.window.height(),
+        );
+        Some(Push {
+            hwnd: self.hwnd,
+            dark: self.dark,
+            parts,
+            shape,
+            radius: f.radius,
+            growing,
+        })
     }
 }
 
@@ -324,13 +365,21 @@ pub struct Prep {
 pub fn fits(cfg: Cfg, island_glass: Rect, panel: Rect, scale: f32, cx: &App) -> bool {
     let grown = grow::grown_rect(island_glass, panel);
     let margin = layout::px(rf_win::dock::panel::GAP, scale);
-    let kinds: Vec<Kind> = [Kind::Left, Kind::Middle, Kind::Right].into_iter().filter(|k| *k != cfg.kind).collect();
+    let kinds: Vec<Kind> = [Kind::Left, Kind::Middle, Kind::Right]
+        .into_iter()
+        .filter(|k| *k != cfg.kind)
+        .collect();
     // (an island with no glass rectangle yet is an empty one, which is no island)
-    let others: Vec<Rect> = kinds.iter().map(|k| host::visible_glass_rect(*k, cx).unwrap_or_default()).collect();
+    let others: Vec<Rect> = kinds
+        .iter()
+        .map(|k| host::visible_glass_rect(*k, cx).unwrap_or_default())
+        .collect();
     match grow_panels::grown_if_clear(island_glass, panel, cfg_corner(cfg), &others, margin) {
         Ok(_) => true,
         Err(grow_panels::Blocked::CornerMoves) => {
-            log::info!("dock: grow skipped: the panel is not lined up with its island's edge on this screen; it opens as an ordinary pop-up");
+            log::info!(
+                "dock: grow skipped: the panel is not lined up with its island's edge on this screen; it opens as an ordinary pop-up"
+            );
             false
         }
         Err(grow_panels::Blocked::ReachesIsland(i)) => {
@@ -373,18 +422,41 @@ pub fn panel_size(cfg: Cfg, size: (f32, f32)) -> (f32, f32) {
 /// Opening it again while it is closing keeps the clock where it is and turns it round.
 pub fn prepare(p: Prep, cx: &mut App) -> Option<Rect> {
     let unit = host::side_unit(cx)?;
-    let spec = Spec::new(p.island_glass, p.panel, Corner::from(p.side), layout::radius() * unit, PANEL_RADIUS * p.scale);
+    let spec = Spec::new(
+        p.island_glass,
+        p.panel,
+        Corner::from(p.side),
+        layout::radius() * unit,
+        PANEL_RADIUS * p.scale,
+    );
     let grown = spec.grown;
     let extra = grown.bottom - p.panel.bottom;
     // (the Start panel is as wide as its glass; a narrow panel of the right island is lined up with the island's right edge in a glass as wide as the island)
     let content = super::panel::grown_content(p.id, grown, p.panel, p.side);
     let mon = host::active(cx);
     // (the pinned apps that are not running stand at the left island's right end: the field stops before them, so they stay usable)
-    let pins_room = host::left_island_on(mon, cx).map_or(0.0, |l| super::left::pins_extra(l.read(cx).pins()));
+    let pins_room =
+        host::left_island_on(mon, cx).map_or(0.0, |l| super::left::pins_extra(l.read(cx).pins()));
     // (the island's search may be a round button: the panel's field starts at its size, left.rs's `button`)
-    let button = host::vertical(cx) || super::plan::shown_search(host::content_on(mon, cx).search) == Some(rf_win::dock::monitors::Search::Button);
-    let field_units = if button { super::plan::SEARCH_BUTTON } else { super::plan::SEARCH_W };
-    let head = (p.cfg.stays == Stays::RowAndField).then(|| grow_head::layout_with_field(p.island_glass, p.panel, grown, unit, p.scale, pins_room, field_units));
+    let button = host::vertical(cx)
+        || super::plan::shown_search(host::content_on(mon, cx).search)
+            == Some(rf_win::dock::monitors::Search::Button);
+    let field_units = if button {
+        super::plan::SEARCH_BUTTON
+    } else {
+        super::plan::SEARCH_W
+    };
+    let head = (p.cfg.stays == Stays::RowAndField).then(|| {
+        grow_head::layout_with_field(
+            p.island_glass,
+            p.panel,
+            grown,
+            unit,
+            p.scale,
+            pins_room,
+            field_units,
+        )
+    });
     let animate = crate::settings::animations();
     let now = backdrop::now_ms();
     let work_top = host::monitor_work(cx).map_or(grown.top, |(_, w)| w.top);
@@ -421,7 +493,14 @@ pub fn prepare(p: Prep, cx: &mut App) -> Option<Rect> {
                 g.window = held(Resize::window(glass_now, grown), g.window);
                 g.resize = Some(r);
                 resize_for = Some(r.remaining_ms(now));
-                log::info!("dock: grow resize: {}x{} -> {}x{} px on a spring, {} ms", was.width(), was.height(), grown.width(), grown.height(), r.remaining_ms(now));
+                log::info!(
+                    "dock: grow resize: {}x{} -> {}x{} px on a spring, {} ms",
+                    was.width(),
+                    was.height(),
+                    grown.width(),
+                    grown.height(),
+                    r.remaining_ms(now)
+                );
             } else if g.resize.is_none() {
                 g.window = held(grown, g.window);
             }
@@ -432,7 +511,9 @@ pub fn prepare(p: Prep, cx: &mut App) -> Option<Rect> {
         }
         let window = g.window;
         if let Again::TurnedBack { from, remaining_ms } = g.run.reopen(now, animate) {
-            log::info!("dock: grow start: turned back to opening from s={from:.2}, {remaining_ms} ms to go");
+            log::info!(
+                "dock: grow start: turned back to opening from s={from:.2}, {remaining_ms} ms to go"
+            );
             schedule_deadline(remaining_ms, cx);
         }
         if let Some(ms) = resize_for {
@@ -476,7 +557,11 @@ pub fn prepare(p: Prep, cx: &mut App) -> Option<Rect> {
 /// held both sizes meanwhile, is placed again as the grown rectangle alone. Whether or not a view drew the frames in between.
 fn schedule_resize_end(remaining_ms: u32, cx: &mut App) {
     let task = cx.spawn(async move |cx| {
-        cx.background_executor().timer(Duration::from_millis(u64::from(remaining_ms) + DEADLINE_SLACK_MS)).await;
+        cx.background_executor()
+            .timer(Duration::from_millis(
+                u64::from(remaining_ms) + DEADLINE_SLACK_MS,
+            ))
+            .await;
         cx.update(end_resize);
     });
     if let Some(g) = grow_mut(cx) {
@@ -551,7 +636,9 @@ pub fn island_to_raise(cx: &App) -> Option<isize> {
 /// it is open); the raising is a message-loop task like every window call.
 pub fn keep_island_above(cx: &App) {
     let Some(g) = grow_ref(cx) else { return };
-    let Some((_, isl)) = host::island_window_on(g.mon, g.cfg.kind, cx) else { return };
+    let Some((_, isl)) = host::island_window_on(g.mon, g.cfg.kind, cx) else {
+        return;
+    };
     if island::is_above(g.hwnd, isl) {
         later(cx, move || island::raise(isl));
     }
@@ -574,7 +661,9 @@ pub fn shown(cx: &mut App) {
     }
     let task = cx.spawn(async move |cx| {
         loop {
-            cx.background_executor().timer(Duration::from_millis(8)).await;
+            cx.background_executor()
+                .timer(Duration::from_millis(8))
+                .await;
             if cx.update(arm_step) {
                 break;
             }
@@ -586,7 +675,10 @@ pub fn shown(cx: &mut App) {
 }
 
 fn glass_running(hwnd: isize) -> bool {
-    matches!(rf_win::glass::state(hwnd), rf_win::glass::GlassState::Running)
+    matches!(
+        rf_win::glass::state(hwnd),
+        rf_win::glass::GlassState::Running
+    )
 }
 
 /// What the engine says about the panel's window now. (`attach_with` has put "starting" in the table by the time the panel's view has
@@ -650,7 +742,11 @@ const WINDOW_STAYS_MS: u32 = 60;
 /// One timer per motion: at its end (and a little over) the last frame is applied and the motion is ended, whether or not a view drew it.
 fn schedule_deadline(remaining_ms: u32, cx: &mut App) {
     let task = cx.spawn(async move |cx| {
-        cx.background_executor().timer(Duration::from_millis(u64::from(remaining_ms) + DEADLINE_SLACK_MS)).await;
+        cx.background_executor()
+            .timer(Duration::from_millis(
+                u64::from(remaining_ms) + DEADLINE_SLACK_MS,
+            ))
+            .await;
         cx.update(settle);
     });
     if let Some(g) = grow_mut(cx) {
@@ -733,7 +829,14 @@ pub fn begin_close(cx: &mut App) -> Option<u32> {
             Some(0)
         }
         Shrink::Shrinking { from, remaining_ms } => {
-            log::info!("dock: grow start: closing from s={from:.2}, {remaining_ms} ms{}", if g.run.animate { "" } else { " (animations off)" });
+            log::info!(
+                "dock: grow start: closing from s={from:.2}, {remaining_ms} ms{}",
+                if g.run.animate {
+                    ""
+                } else {
+                    " (animations off)"
+                }
+            );
             // (a change of size that was under way is over: the glass goes home from the size it was going to; the window stays as it is)
             g.resize = None;
             g.resize_end = None;
@@ -766,10 +869,16 @@ fn release(cx: &mut App) {
     if !cx.has_global::<GrowGlobal>() {
         return;
     }
-    let Some(g) = cx.global_mut::<GrowGlobal>().0.take() else { return };
+    let Some(g) = cx.global_mut::<GrowGlobal>().0.take() else {
+        return;
+    };
     // (only a motion that was still going is "cut short"; one that the deadline has ended, or an opened panel that is put away, is not)
     if g.run.moving(backdrop::now_ms()) {
-        log::info!("dock: grow end: cut short after {} frames in {:?}", g.frames, g.began.elapsed());
+        log::info!(
+            "dock: grow end: cut short after {} frames in {:?}",
+            g.frames,
+            g.began.elapsed()
+        );
     }
     g.island.borrow_mut().set_hidden(false);
     let hwnd = g.hwnd;
@@ -841,13 +950,29 @@ pub fn view_frame(id: PanelId, cx: &mut App) -> Option<ViewFrame> {
     }
     let scale = g.scale.max(0.1);
     let origin = (g.window.left as f32, g.window.top as f32);
-    let logical = |r: FRect| [(r[0] - origin.0) / scale, (r[1] - origin.1) / scale, r[2] / scale, r[3] / scale];
+    let logical = |r: FRect| {
+        [
+            (r[0] - origin.0) / scale,
+            (r[1] - origin.1) / scale,
+            r[2] / scale,
+            r[3] / scale,
+        ]
+    };
     // The panel's own rectangle. While the glass goes to a new size its content goes with the glass: the edges of the rectangle that
     // are the glass's edges are where the glass's are at this frame, so the header stays at the glass's top all the way.
-    let mut area = [g.content.left as f32, g.content.top as f32, g.content.width() as f32, g.content.height() as f32];
+    let mut area = [
+        g.content.left as f32,
+        g.content.top as f32,
+        g.content.width() as f32,
+        g.content.height() as f32,
+    ];
     if resizing {
         let to = g.spec.grown;
-        let (d_left, d_top, d_right) = (f.rect[0] - to.left as f32, f.rect[1] - to.top as f32, f.rect[0] + f.rect[2] - to.right as f32);
+        let (d_left, d_top, d_right) = (
+            f.rect[0] - to.left as f32,
+            f.rect[1] - to.top as f32,
+            f.rect[0] + f.rect[2] - to.right as f32,
+        );
         if g.content.left == to.left {
             area[0] += d_left;
             area[2] -= d_left;
@@ -918,7 +1043,9 @@ pub fn field_in_row(cx: &App) -> bool {
 /// the glass's bottom row then, the account, the gear and the power button are in the header); 0 for a panel that draws its own. The
 /// page layout counts it back in, so the content has the height it had.
 pub fn own_row_given_up(cx: &App) -> f32 {
-    grow_ref(cx).filter(|g| g.head.is_some()).map_or(0.0, |_| grow::OWN_ROW_H)
+    grow_ref(cx)
+        .filter(|g| g.head.is_some())
+        .map_or(0.0, |_| grow::OWN_ROW_H)
 }
 
 /// What an island draws while its glass is part of the grown one: its whole row, as it is. Only its search field is not drawn when the
@@ -943,38 +1070,84 @@ pub fn island_fade(mon: host::MonId, kind: Kind, cx: &App) -> Option<IslandFade>
     }
     let field_hidden = g.cfg.stays.field_is_the_panels();
     let now = backdrop::now_ms();
-    let weather = if field_hidden { super::grow_head::weather_alpha(g.frame(now).u) } else { 1.0 };
-    Some(IslandFade { field_hidden, weather, moving: field_hidden && g.run.moving(now) })
+    let weather = if field_hidden {
+        super::grow_head::weather_alpha(g.frame(now).u)
+    } else {
+        1.0
+    };
+    Some(IslandFade {
+        field_hidden,
+        weather,
+        moving: field_hidden && g.run.moving(now),
+    })
 }
 
 #[cfg(test)]
 mod tests {
     // (not `super::*`: that would bring in gpui's own `test` attribute, which shadows the standard one)
-    use super::{Cfg, Corner, Grow, IslandGlass, Instant, Kind, PanelId, Phase, Rc, RefCell, Rect, Run, Settings, Spec, Stays, cfg_corner, hit, panel_size, screen_rect};
+    use super::{
+        Cfg, Corner, Grow, Instant, IslandGlass, Kind, PanelId, Phase, Rc, Rect, RefCell, Run,
+        Settings, Spec, Stays, cfg_corner, hit, panel_size, screen_rect,
+    };
 
     /// Which panels grow: Start out of the left island, every panel of the right island out of it (the hidden tray icons' too).
     #[test]
     fn the_right_islands_panels_grow_out_of_it_the_tray_panel_too() {
         use super::stays_for;
         let overflow = super::super::panel::OVERFLOW;
-        assert_eq!(stays_for(overflow, Kind::Right, true, true), Some(Stays::Row));
-        assert_eq!(stays_for(PanelId("control-centre"), Kind::Right, true, true), Some(Stays::Row));
-        assert_eq!(stays_for(PanelId::START, Kind::Left, true, true), Some(Stays::RowAndField));
-        assert_eq!(stays_for(PanelId::START, Kind::Left, true, false), None, "Windows' own Start does not grow");
-        assert_eq!(stays_for(PanelId("control-centre"), Kind::Right, false, true), None, "the setting is off");
-        assert_eq!(stays_for(PanelId("anything"), Kind::Middle, true, true), None);
+        assert_eq!(
+            stays_for(overflow, Kind::Right, true, true),
+            Some(Stays::Row)
+        );
+        assert_eq!(
+            stays_for(PanelId("control-centre"), Kind::Right, true, true),
+            Some(Stays::Row)
+        );
+        assert_eq!(
+            stays_for(PanelId::START, Kind::Left, true, true),
+            Some(Stays::RowAndField)
+        );
+        assert_eq!(
+            stays_for(PanelId::START, Kind::Left, true, false),
+            None,
+            "Windows' own Start does not grow"
+        );
+        assert_eq!(
+            stays_for(PanelId("control-centre"), Kind::Right, false, true),
+            None,
+            "the setting is off"
+        );
+        assert_eq!(
+            stays_for(PanelId("anything"), Kind::Middle, true, true),
+            None
+        );
     }
 
     /// The right island's panels grow out of its bottom RIGHT corner, the left island's out of its bottom left one, and neither of them
     /// gives up any bottom row but the Start panel's (the right island's whole row stays as it is).
     #[test]
     fn a_panel_is_anchored_by_its_islands_corner_and_only_the_start_panel_gives_up_a_row() {
-        let right = Cfg { kind: Kind::Right, stays: Stays::Row };
-        let left = Cfg { kind: Kind::Left, stays: Stays::RowAndField };
+        let right = Cfg {
+            kind: Kind::Right,
+            stays: Stays::Row,
+        };
+        let left = Cfg {
+            kind: Kind::Left,
+            stays: Stays::RowAndField,
+        };
         assert_eq!(cfg_corner(right), Corner::BottomRight);
         assert_eq!(cfg_corner(left), Corner::BottomLeft);
-        for size in [(360.0, 480.0), (340.0, 520.0), (380.0, 300.0), (136.0, 64.0)] {
-            assert_eq!(panel_size(right, size), size, "the right island's panels keep the size they have");
+        for size in [
+            (360.0, 480.0),
+            (340.0, 520.0),
+            (380.0, 300.0),
+            (136.0, 64.0),
+        ] {
+            assert_eq!(
+                panel_size(right, size),
+                size,
+                "the right island's panels keep the size they have"
+            );
         }
     }
 
@@ -982,9 +1155,21 @@ mod tests {
     /// their size.
     #[test]
     fn only_the_panel_with_a_header_gives_up_its_bottom_row() {
-        let start = Cfg { kind: Kind::Left, stays: Stays::RowAndField };
+        let start = Cfg {
+            kind: Kind::Left,
+            stays: Stays::RowAndField,
+        };
         assert_eq!(panel_size(start, (642.0, 720.0)), (642.0, 655.0));
-        assert_eq!(panel_size(Cfg { kind: Kind::Right, stays: Stays::Row }, (360.0, 500.0)), (360.0, 500.0));
+        assert_eq!(
+            panel_size(
+                Cfg {
+                    kind: Kind::Right,
+                    stays: Stays::Row
+                },
+                (360.0, 500.0)
+            ),
+            (360.0, 500.0)
+        );
     }
 
     fn a_growth() -> Grow {
@@ -996,7 +1181,10 @@ mod tests {
         Grow {
             id: PanelId::START,
             mon: crate::dock::host::MonId::HOME,
-            cfg: Cfg { kind: Kind::Left, stays: Stays::RowAndField },
+            cfg: Cfg {
+                kind: Kind::Left,
+                stays: Stays::RowAndField,
+            },
             spec,
             run,
             hwnd: 0,
@@ -1026,9 +1214,20 @@ mod tests {
         let mut g = a_growth();
         let first = g.plan_send(&g.frame(0)).expect("the first frame is sent");
         assert!(first.growing);
-        assert_eq!(first.shape, [0.0, 728.0, 330.0, 48.0], "the island's rectangle in the grown window");
-        assert!(hit::takes_pointer(&first.parts, 100, 750) && !hit::takes_pointer(&first.parts, 100, 700), "only the island's rectangle");
-        assert!(g.plan_send(&g.frame(0)).is_none(), "the same frame again sends nothing");
+        assert_eq!(
+            first.shape,
+            [0.0, 728.0, 330.0, 48.0],
+            "the island's rectangle in the grown window"
+        );
+        assert!(
+            hit::takes_pointer(&first.parts, 100, 750)
+                && !hit::takes_pointer(&first.parts, 100, 700),
+            "only the island's rectangle"
+        );
+        assert!(
+            g.plan_send(&g.frame(0)).is_none(),
+            "the same frame again sends nothing"
+        );
         // running 110 ms of 220: bigger
         let mid = g.plan_send(&g.frame(110)).expect("a bigger glass");
         assert!(mid.growing && mid.shape[3] > 48.0 && mid.shape[3] < 776.0);
@@ -1057,15 +1256,30 @@ mod tests {
     #[test]
     fn the_setting_is_on_by_default_and_can_be_turned_off() {
         assert!(Settings::default().dock_start_grow, "on unless turned off");
-        assert!(Settings::parse_lenient_pub("theme = \"dark\"\n").unwrap().dock_start_grow);
-        let on = Settings { dock_start_grow: false, ..Default::default() };
+        assert!(
+            Settings::parse_lenient_pub("theme = \"dark\"\n")
+                .unwrap()
+                .dock_start_grow
+        );
+        let on = Settings {
+            dock_start_grow: false,
+            ..Default::default()
+        };
         let back = Settings::parse_lenient_pub(&toml::to_string_pretty(&on).unwrap()).unwrap();
         assert!(!back.dock_start_grow, "off survives a save and a load");
-        assert!(Settings::parse_lenient_pub("dock_start_grow = 3\n").unwrap().dock_start_grow, "a wrong value falls back to the default");
+        assert!(
+            Settings::parse_lenient_pub("dock_start_grow = 3\n")
+                .unwrap()
+                .dock_start_grow,
+            "a wrong value falls back to the default"
+        );
     }
 
     #[test]
     fn a_rect_on_the_screen_is_rounded_out() {
-        assert_eq!(screen_rect([10.4, 20.6, 100.0, 50.2]), Rect::new(10, 20, 111, 71));
+        assert_eq!(
+            screen_rect([10.4, 20.6, 100.0, 50.2]),
+            Rect::new(10, 20, 111, 71)
+        );
     }
 }

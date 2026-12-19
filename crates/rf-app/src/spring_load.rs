@@ -109,13 +109,22 @@ impl SpringMachine {
             return Over::Same;
         }
         self.epoch += 1;
-        self.rest = Some(Rest { target: target.to_path_buf(), since: now, anchor: pos, fired: false });
+        self.rest = Some(Rest {
+            target: target.to_path_buf(),
+            since: now,
+            anchor: pos,
+            fired: false,
+        });
         Over::Armed(self.epoch)
     }
 
     /// The pointer is not over `target` (any more).
     pub fn leave(&mut self, target: &Path) {
-        if self.rest.as_ref().is_some_and(|r| same_path(&r.target, target)) {
+        if self
+            .rest
+            .as_ref()
+            .is_some_and(|r| same_path(&r.target, target))
+        {
             self.end();
         }
     }
@@ -131,7 +140,9 @@ impl SpringMachine {
         if epoch != self.epoch {
             return Tick::Stop;
         }
-        let Some(r) = self.rest.as_mut().filter(|r| !r.fired) else { return Tick::Stop };
+        let Some(r) = self.rest.as_mut().filter(|r| !r.fired) else {
+            return Tick::Stop;
+        };
         let elapsed = now.saturating_duration_since(r.since);
         if elapsed >= SPRING_DELAY {
             r.fired = true;
@@ -143,8 +154,14 @@ impl SpringMachine {
 
     /// How far (0 to 1) the wait on `target` has come, for the cue; `None` when it is not waited on.
     pub fn progress(&self, target: &Path, now: Instant) -> Option<f32> {
-        let r = self.rest.as_ref().filter(|r| !r.fired && same_path(&r.target, target))?;
-        Some((now.saturating_duration_since(r.since).as_secs_f32() / SPRING_DELAY.as_secs_f32()).min(1.))
+        let r = self
+            .rest
+            .as_ref()
+            .filter(|r| !r.fired && same_path(&r.target, target))?;
+        Some(
+            (now.saturating_duration_since(r.since).as_secs_f32() / SPRING_DELAY.as_secs_f32())
+                .min(1.),
+        )
     }
 }
 
@@ -169,8 +186,14 @@ pub(crate) fn cue(target: &Path, base: Hsla, accent: Hsla, cx: &App) -> Hsla {
 /// Called by a drop target of files from its drag-move listener (`inside`: the pointer is over it). When the rest on `target`
 /// lasts [`SPRING_DELAY`], `open` runs (it opens the folder in the surface the target belongs to). Does nothing while the setting
 /// is off, or when `target` is one of the dragged folders or inside one.
-pub(crate) fn hover<F>(target: &Path, ev: &DragMoveEvent<ExternalPaths>, inside: bool, window: &mut Window, cx: &mut App, open: &F)
-where
+pub(crate) fn hover<F>(
+    target: &Path,
+    ev: &DragMoveEvent<ExternalPaths>,
+    inside: bool,
+    window: &mut Window,
+    cx: &mut App,
+    open: &F,
+) where
     F: Fn(&mut Window, &mut App) + Clone + 'static,
 {
     if !cx.global::<crate::settings::Settings>().spring_folders {
@@ -187,7 +210,11 @@ where
         return;
     }
     let pos = ev.event.position;
-    let armed = cx.default_global::<SpringGlobal>().0.over(target, (f32::from(pos.x), f32::from(pos.y)), Instant::now());
+    let armed = cx.default_global::<SpringGlobal>().0.over(
+        target,
+        (f32::from(pos.x), f32::from(pos.y)),
+        Instant::now(),
+    );
     let Over::Armed(epoch) = armed else { return };
     let open = open.clone();
     window
@@ -240,7 +267,10 @@ mod tests {
         let (mut m, t0) = (SpringMachine::default(), Instant::now());
         let e = armed(m.over(Path::new(r"C:\a"), (10., 10.), t0));
         assert!(matches!(m.tick(e, at(100, t0)), Tick::Wait(_)));
-        assert_eq!(m.over(Path::new(r"C:\a"), (12., 11.), at(300, t0)), Over::Same);
+        assert_eq!(
+            m.over(Path::new(r"C:\a"), (12., 11.), at(300, t0)),
+            Over::Same
+        );
         assert_eq!(m.tick(e, at(700, t0)), Tick::Fire);
     }
 
@@ -249,8 +279,15 @@ mod tests {
         let (mut m, t0) = (SpringMachine::default(), Instant::now());
         let e1 = armed(m.over(Path::new(r"C:\a"), (10., 10.), t0));
         let e2 = armed(m.over(Path::new(r"C:\b"), (10., 10.), at(500, t0)));
-        assert_eq!(m.tick(e1, at(700, t0)), Tick::Stop, "the first folder's timer is dead");
-        assert!(matches!(m.tick(e2, at(900, t0)), Tick::Wait(_)), "the second has waited only 400 ms");
+        assert_eq!(
+            m.tick(e1, at(700, t0)),
+            Tick::Stop,
+            "the first folder's timer is dead"
+        );
+        assert!(
+            matches!(m.tick(e2, at(900, t0)), Tick::Wait(_)),
+            "the second has waited only 400 ms"
+        );
         assert_eq!(m.tick(e2, at(1200, t0)), Tick::Fire);
     }
 
@@ -258,8 +295,14 @@ mod tests {
     fn a_big_move_on_the_same_target_waits_again_but_a_small_one_does_not() {
         let (mut m, t0) = (SpringMachine::default(), Instant::now());
         let e = armed(m.over(Path::new(r"C:\a"), (0., 0.), t0));
-        assert_eq!(m.over(Path::new(r"C:\a"), (3., 3.), at(400, t0)), Over::Same);
-        assert_eq!(m.over(Path::new(r"C:\a"), (30., 0.), at(500, t0)), Over::Same);
+        assert_eq!(
+            m.over(Path::new(r"C:\a"), (3., 3.), at(400, t0)),
+            Over::Same
+        );
+        assert_eq!(
+            m.over(Path::new(r"C:\a"), (30., 0.), at(500, t0)),
+            Over::Same
+        );
         // the same timer goes on, measuring from the move at 500 ms
         assert!(matches!(m.tick(e, at(700, t0)), Tick::Wait(_)));
         assert_eq!(m.tick(e, at(1200, t0)), Tick::Fire);
@@ -271,7 +314,10 @@ mod tests {
         let e = armed(m.over(Path::new(r"C:\a"), (0., 0.), t0));
         assert_eq!(m.tick(e, at(700, t0)), Tick::Fire);
         assert_eq!(m.tick(e, at(1400, t0)), Tick::Stop);
-        assert_eq!(m.over(Path::new(r"C:\a"), (1., 1.), at(1500, t0)), Over::Same);
+        assert_eq!(
+            m.over(Path::new(r"C:\a"), (1., 1.), at(1500, t0)),
+            Over::Same
+        );
         // a real move and a new rest on it is a new wish
         let e2 = armed(m.over(Path::new(r"C:\a"), (40., 40.), at(1600, t0)));
         assert_ne!(e, e2);
@@ -283,7 +329,10 @@ mod tests {
         let (mut m, t0) = (SpringMachine::default(), Instant::now());
         let e = armed(m.over(Path::new(r"C:\a"), (0., 0.), t0));
         m.leave(Path::new(r"C:\other"));
-        assert!(matches!(m.tick(e, at(100, t0)), Tick::Wait(_)), "another target's leave is not ours");
+        assert!(
+            matches!(m.tick(e, at(100, t0)), Tick::Wait(_)),
+            "another target's leave is not ours"
+        );
         m.leave(Path::new(r"c:\A"));
         assert_eq!(m.tick(e, at(700, t0)), Tick::Stop);
         let e = armed(m.over(Path::new(r"C:\a"), (0., 0.), at(800, t0)));
@@ -312,16 +361,31 @@ mod tests {
         let sibling = root.join("Downloads2");
 
         // Returning to the origin folder or its drive/parent is allowed (e.g. sidebar, tree, breadcrumb, or list)
-        assert!(can_open(std::slice::from_ref(&file), &downloads), "a file's origin folder can be spring-opened again");
-        assert!(can_open(std::slice::from_ref(&file), &root), "an ancestor of the origin folder can be spring-opened");
-        assert!(can_open(std::slice::from_ref(&sub), &downloads), "a dragged folder's parent can be spring-opened again");
-        assert!(can_open(std::slice::from_ref(&downloads), &sibling), "a sibling sharing a name prefix is not a descendant");
+        assert!(
+            can_open(std::slice::from_ref(&file), &downloads),
+            "a file's origin folder can be spring-opened again"
+        );
+        assert!(
+            can_open(std::slice::from_ref(&file), &root),
+            "an ancestor of the origin folder can be spring-opened"
+        );
+        assert!(
+            can_open(std::slice::from_ref(&sub), &downloads),
+            "a dragged folder's parent can be spring-opened again"
+        );
+        assert!(
+            can_open(std::slice::from_ref(&downloads), &sibling),
+            "a sibling sharing a name prefix is not a descendant"
+        );
 
         // Dragging a folder onto itself or inside its own subtree is still refused
         assert!(!can_open(std::slice::from_ref(&downloads), &downloads));
         assert!(!can_open(std::slice::from_ref(&downloads), &sub));
         assert!(!can_open(std::slice::from_ref(&downloads), &inner));
-        assert!(!can_open(&[file, sub.clone()], &inner), "if any dragged item is an ancestor, refuse");
+        assert!(
+            !can_open(&[file, sub.clone()], &inner),
+            "if any dragged item is an ancestor, refuse"
+        );
         assert!(!can_open(&[], &downloads), "empty drag never opens");
     }
 
@@ -335,6 +399,9 @@ mod tests {
         assert!(can_open(&file, Path::new(r"F:\")));
         assert!(!can_open(&folder, Path::new(r"f:\downloads\photos")));
         assert!(!can_open(&folder, Path::new(r"f:\downloads\photos\2026")));
-        assert!(same_path(Path::new(r"F:\Downloads"), Path::new(r"f:\downloads\")));
+        assert!(same_path(
+            Path::new(r"F:\Downloads"),
+            Path::new(r"f:\downloads\")
+        ));
     }
 }

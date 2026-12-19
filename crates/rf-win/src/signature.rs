@@ -7,10 +7,14 @@ use std::path::Path;
 
 use windows::Win32::Foundation::{FILETIME, HLOCAL, HWND, LocalFree};
 use windows::Win32::Security::Cryptography::{
-    CERT_CONTEXT, CERT_FIND_SUBJECT_CERT, CERT_INFO, CERT_QUERY_CONTENT_FLAG_PKCS7_SIGNED, CERT_QUERY_CONTENT_FLAG_PKCS7_SIGNED_EMBED, CERT_QUERY_CONTENT_TYPE_FLAGS, CERT_QUERY_FORMAT_FLAG_BINARY,
-    CERT_QUERY_OBJECT_BLOB, CERT_QUERY_OBJECT_FILE, CMSG_CONTENT_PARAM, CMSG_SIGNER_INFO, CMSG_SIGNER_INFO_PARAM, CRYPT_DECODE_ALLOC_FLAG, CRYPT_INTEGER_BLOB,
-    CertCloseStore, CertFindCertificateInStore, CertFreeCertificateContext, CertGetNameStringW, CryptDecodeObjectEx, CryptMsgClose, CryptMsgGetParam, CryptMsgOpenToDecode,
-    CryptMsgUpdate, CryptQueryObject, HCERTSTORE, PKCS7_SIGNER_INFO, CRYPT_TIMESTAMP_INFO, TIMESTAMP_INFO, szOID_RSA_signingTime,
+    CERT_CONTEXT, CERT_FIND_SUBJECT_CERT, CERT_INFO, CERT_QUERY_CONTENT_FLAG_PKCS7_SIGNED,
+    CERT_QUERY_CONTENT_FLAG_PKCS7_SIGNED_EMBED, CERT_QUERY_CONTENT_TYPE_FLAGS,
+    CERT_QUERY_FORMAT_FLAG_BINARY, CERT_QUERY_OBJECT_BLOB, CERT_QUERY_OBJECT_FILE,
+    CMSG_CONTENT_PARAM, CMSG_SIGNER_INFO, CMSG_SIGNER_INFO_PARAM, CRYPT_DECODE_ALLOC_FLAG,
+    CRYPT_INTEGER_BLOB, CRYPT_TIMESTAMP_INFO, CertCloseStore, CertFindCertificateInStore,
+    CertFreeCertificateContext, CertGetNameStringW, CryptDecodeObjectEx, CryptMsgClose,
+    CryptMsgGetParam, CryptMsgOpenToDecode, CryptMsgUpdate, CryptQueryObject, HCERTSTORE,
+    PKCS7_SIGNER_INFO, TIMESTAMP_INFO, szOID_RSA_signingTime,
 };
 use windows::Win32::Security::WinTrust::{
     WINTRUST_ACTION_GENERIC_VERIFY_V2, WINTRUST_DATA, WINTRUST_DATA_0, WINTRUST_FILE_INFO,
@@ -46,7 +50,10 @@ pub struct Signatures {
 
 impl Default for Signatures {
     fn default() -> Self {
-        Signatures { list: Vec::new(), verdict: Ok(()) }
+        Signatures {
+            list: Vec::new(),
+            verdict: Ok(()),
+        }
     }
 }
 
@@ -69,29 +76,26 @@ impl Default for Signature {
 pub enum TrustedSignerReject {
     FileVerdictFailed(String),
     EmptySignerList,
-    WrongPublisher {
-        observed: Vec<String>,
-    },
-    WeakDigest {
-        signer: String,
-        digest: String,
-    },
-    EntryVerdictFailed {
-        signer: String,
-        detail: String,
-    },
+    WrongPublisher { observed: Vec<String> },
+    WeakDigest { signer: String, digest: String },
+    EntryVerdictFailed { signer: String, detail: String },
 }
 
 impl std::fmt::Display for TrustedSignerReject {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::FileVerdictFailed(reason) => write!(f, "Authenticode file trust failed: {reason}"),
+            Self::FileVerdictFailed(reason) => {
+                write!(f, "Authenticode file trust failed: {reason}")
+            }
             Self::EmptySignerList => write!(f, "Authenticode signature table is empty"),
             Self::WrongPublisher { observed } => {
                 write!(f, "untrusted Authenticode signer(s): {observed:?}")
             }
             Self::WeakDigest { signer, digest } => {
-                write!(f, "signer '{signer}' uses weak digest '{digest}' (SHA-256+ required)")
+                write!(
+                    f,
+                    "signer '{signer}' uses weak digest '{digest}' (SHA-256+ required)"
+                )
             }
             Self::EntryVerdictFailed { signer, detail } => {
                 write!(f, "signer '{signer}' entry failed WinVerifyTrust: {detail}")
@@ -206,11 +210,21 @@ fn verdict_text(hr: i32) -> Result<(), String> {
 }
 
 unsafe fn oid_text(p: *const u8) -> String {
-    if p.is_null() { String::new() } else { unsafe { CStr::from_ptr(p.cast()) }.to_string_lossy().into_owned() }
+    if p.is_null() {
+        String::new()
+    } else {
+        unsafe { CStr::from_ptr(p.cast()) }
+            .to_string_lossy()
+            .into_owned()
+    }
 }
 
 unsafe fn blob<'a>(b: &CRYPT_INTEGER_BLOB) -> &'a [u8] {
-    if b.pbData.is_null() || b.cbData == 0 { &[] } else { unsafe { std::slice::from_raw_parts(b.pbData, b.cbData as usize) } }
+    if b.pbData.is_null() || b.cbData == 0 {
+        &[]
+    } else {
+        unsafe { std::slice::from_raw_parts(b.pbData, b.cbData as usize) }
+    }
 }
 
 /// CryptDecodeObjectEx with Windows allocating the result; free the pointer with LocalFree.
@@ -282,7 +296,15 @@ unsafe fn rfc3161_time(encoded: &[u8]) -> Option<i64> {
             let mut len = 0u32;
             if CryptMsgGetParam(msg, CMSG_CONTENT_PARAM, 0, None, &mut len).is_ok() && len > 0 {
                 let mut content = vec![0u8; len as usize];
-                if CryptMsgGetParam(msg, CMSG_CONTENT_PARAM, 0, Some(content.as_mut_ptr().cast()), &mut len).is_ok() {
+                if CryptMsgGetParam(
+                    msg,
+                    CMSG_CONTENT_PARAM,
+                    0,
+                    Some(content.as_mut_ptr().cast()),
+                    &mut len,
+                )
+                .is_ok()
+                {
                     content.truncate(len as usize);
                     if let Some(p) = decode_alloc(TIMESTAMP_INFO, &content) {
                         result = Some(filetime_ms((*(p as *const CRYPT_TIMESTAMP_INFO)).ftTime));
@@ -304,12 +326,26 @@ unsafe fn parse_signer(msg: *const c_void, store: HCERTSTORE) -> Option<(Signatu
         CryptMsgGetParam(msg, CMSG_SIGNER_INFO_PARAM, 0, None, &mut len).ok()?;
         // u64 words so the CMSG_SIGNER_INFO inside is properly aligned
         let mut buf = vec![0u64; (len as usize).div_ceil(8)];
-        CryptMsgGetParam(msg, CMSG_SIGNER_INFO_PARAM, 0, Some(buf.as_mut_ptr().cast()), &mut len).ok()?;
+        CryptMsgGetParam(
+            msg,
+            CMSG_SIGNER_INFO_PARAM,
+            0,
+            Some(buf.as_mut_ptr().cast()),
+            &mut len,
+        )
+        .ok()?;
         let info = &*(buf.as_ptr() as *const CMSG_SIGNER_INFO);
 
-        let mut sig = Signature { digest: digest_name(&oid_text(info.HashAlgorithm.pszObjId.0)), ..Default::default() };
+        let mut sig = Signature {
+            digest: digest_name(&oid_text(info.HashAlgorithm.pszObjId.0)),
+            ..Default::default()
+        };
 
-        let key = CERT_INFO { Issuer: info.Issuer, SerialNumber: info.SerialNumber, ..Default::default() };
+        let key = CERT_INFO {
+            Issuer: info.Issuer,
+            SerialNumber: info.SerialNumber,
+            ..Default::default()
+        };
         let ctx = CertFindCertificateInStore(
             store,
             windows::Win32::Security::Cryptography::CERT_QUERY_ENCODING_TYPE(ENCODING),
@@ -321,7 +357,8 @@ unsafe fn parse_signer(msg: *const c_void, store: HCERTSTORE) -> Option<(Signatu
         if !ctx.is_null() {
             let name = |flags: u32| -> String {
                 let mut b = [0u16; 512];
-                let n = CertGetNameStringW(ctx as *const CERT_CONTEXT, 4, flags, None, Some(&mut b));
+                let n =
+                    CertGetNameStringW(ctx as *const CERT_CONTEXT, 4, flags, None, Some(&mut b));
                 String::from_utf16_lossy(&b[..(n as usize).saturating_sub(1)])
             };
             sig.signer = name(0);
@@ -337,8 +374,12 @@ unsafe fn parse_signer(msg: *const c_void, store: HCERTSTORE) -> Option<(Signatu
                 let v = blob(&*attr.rgValue.add(j));
                 match oid.as_str() {
                     OID_NESTED_SIGNATURE => nested.push(v.to_vec()),
-                    OID_RFC3161_TIMESTAMP if sig.timestamp_ms.is_none() => sig.timestamp_ms = rfc3161_time(v),
-                    OID_COUNTER_SIGN if sig.timestamp_ms.is_none() => sig.timestamp_ms = legacy_time(v),
+                    OID_RFC3161_TIMESTAMP if sig.timestamp_ms.is_none() => {
+                        sig.timestamp_ms = rfc3161_time(v)
+                    }
+                    OID_COUNTER_SIGN if sig.timestamp_ms.is_none() => {
+                        sig.timestamp_ms = legacy_time(v)
+                    }
                     _ => {}
                 }
             }
@@ -348,10 +389,17 @@ unsafe fn parse_signer(msg: *const c_void, store: HCERTSTORE) -> Option<(Signatu
 }
 
 /// Opens a signed message (embedded in a file, or a bare PKCS#7 blob), hands it to `f`, closes it.
-unsafe fn with_message<T>(file: Option<&[u16]>, bytes: Option<&[u8]>, f: impl FnOnce(*const c_void, HCERTSTORE) -> Option<T>) -> Option<T> {
+unsafe fn with_message<T>(
+    file: Option<&[u16]>,
+    bytes: Option<&[u8]>,
+    f: impl FnOnce(*const c_void, HCERTSTORE) -> Option<T>,
+) -> Option<T> {
     let mut store = HCERTSTORE::default();
     let mut msg: *mut c_void = std::ptr::null_mut();
-    let b = bytes.map(|b| CRYPT_INTEGER_BLOB { cbData: b.len() as u32, pbData: b.as_ptr() as *mut u8 });
+    let b = bytes.map(|b| CRYPT_INTEGER_BLOB {
+        cbData: b.len() as u32,
+        pbData: b.as_ptr() as *mut u8,
+    });
     unsafe {
         let ok = match (file, b.as_ref()) {
             (Some(path), _) => CryptQueryObject(
@@ -370,7 +418,10 @@ unsafe fn with_message<T>(file: Option<&[u16]>, bytes: Option<&[u8]>, f: impl Fn
             (None, Some(blob)) => CryptQueryObject(
                 CERT_QUERY_OBJECT_BLOB,
                 (blob as *const CRYPT_INTEGER_BLOB).cast(),
-                CERT_QUERY_CONTENT_TYPE_FLAGS(CERT_QUERY_CONTENT_FLAG_PKCS7_SIGNED.0 | CERT_QUERY_CONTENT_FLAG_PKCS7_SIGNED_EMBED.0),
+                CERT_QUERY_CONTENT_TYPE_FLAGS(
+                    CERT_QUERY_CONTENT_FLAG_PKCS7_SIGNED.0
+                        | CERT_QUERY_CONTENT_FLAG_PKCS7_SIGNED_EMBED.0,
+                ),
                 CERT_QUERY_FORMAT_FLAG_BINARY,
                 0,
                 None,
@@ -445,10 +496,13 @@ fn verify(path: &[u16]) -> Result<(), String> {
 /// Explorer shows no tab for those either).
 pub fn read(path: &Path) -> Option<Signatures> {
     let w = wide(path);
-    let (first, nested) = unsafe { with_message(Some(&w), None, |msg, store| parse_signer(msg, store)) }?;
+    let (first, nested) =
+        unsafe { with_message(Some(&w), None, |msg, store| parse_signer(msg, store)) }?;
     let mut list = vec![first];
     for n in nested {
-        if let Some((sig, _)) = unsafe { with_message(None, Some(&n), |msg, store| parse_signer(msg, store)) } {
+        if let Some((sig, _)) =
+            unsafe { with_message(None, Some(&n), |msg, store| parse_signer(msg, store)) }
+        {
             list.push(sig);
         }
     }
@@ -456,7 +510,10 @@ pub fn read(path: &Path) -> Option<Signatures> {
     for (idx, sig) in list.iter_mut().enumerate() {
         sig.verdict = verify_with_index(&w, Some(idx as u32));
     }
-    Some(Signatures { list, verdict: file_verdict })
+    Some(Signatures {
+        list,
+        verdict: file_verdict,
+    })
 }
 
 #[cfg(test)]
@@ -477,9 +534,18 @@ mod tests {
     #[test]
     fn verdicts_have_short_reasons() {
         assert_eq!(verdict_text(0), Ok(()));
-        assert_eq!(verdict_text(0x80096010u32 as i32), Err("the signature does not match the file".into()));
-        assert_eq!(verdict_text(0x800B0109u32 as i32), Err("the certificate is not trusted".into()));
-        assert_eq!(verdict_text(0x800B0101u32 as i32), Err("the certificate has expired".into()));
+        assert_eq!(
+            verdict_text(0x80096010u32 as i32),
+            Err("the signature does not match the file".into())
+        );
+        assert_eq!(
+            verdict_text(0x800B0109u32 as i32),
+            Err("the certificate is not trusted".into())
+        );
+        assert_eq!(
+            verdict_text(0x800B0101u32 as i32),
+            Err("the certificate has expired".into())
+        );
         assert_eq!(verdict_text(0x12345678), Err("error 0x12345678".into()));
         assert_eq!(digest_name("2.16.840.1.101.3.4.2.1"), "sha256");
         assert_eq!(digest_name("1.3.14.3.2.26"), "sha1");
@@ -506,9 +572,15 @@ mod tests {
             let first = &s.list[0];
             assert!(!first.signer.is_empty(), "{c}: {s:?}");
             assert!(!first.issuer.is_empty(), "{c}: {s:?}");
-            assert!(first.digest == "sha256" || first.digest == "sha1", "{c}: {s:?}");
+            assert!(
+                first.digest == "sha256" || first.digest == "sha1",
+                "{c}: {s:?}"
+            );
             assert_eq!(s.verdict, Ok(()), "{c}: {s:?}");
-            assert!(s.list.iter().any(|x| x.timestamp_ms.is_some()), "{c}: {s:?}");
+            assert!(
+                s.list.iter().any(|x| x.timestamp_ms.is_some()),
+                "{c}: {s:?}"
+            );
             eprintln!("{c}: {s:?}");
             break;
         }

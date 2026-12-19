@@ -36,15 +36,31 @@ pub struct Win {
 /// when the button is held, with negative coordinates or ones beyond its size, and a drag that runs into another monitor is measured
 /// with the scale and the origin of the window it started in.
 pub fn to_screen(m: &Monitor, local: (f32, f32)) -> Pt {
-    let s = if m.scale.is_finite() && m.scale > 0.0 { m.scale } else { 1.0 };
-    (m.rect.left + (local.0 * s).round() as i32, m.rect.top + (local.1 * s).round() as i32)
+    let s = if m.scale.is_finite() && m.scale > 0.0 {
+        m.scale
+    } else {
+        1.0
+    };
+    (
+        m.rect.left + (local.0 * s).round() as i32,
+        m.rect.top + (local.1 * s).round() as i32,
+    )
 }
 
 /// The other way: a rectangle of the virtual screen in the logical pixels of the window on `m`: (x, y, width, height). The parts of the
 /// rectangle outside `m` are kept (they are simply drawn outside the window and clipped there).
 pub fn to_local(m: &Monitor, r: Rect) -> (f32, f32, f32, f32) {
-    let s = if m.scale.is_finite() && m.scale > 0.0 { m.scale } else { 1.0 };
-    ((r.left - m.rect.left) as f32 / s, (r.top - m.rect.top) as f32 / s, r.width() as f32 / s, r.height() as f32 / s)
+    let s = if m.scale.is_finite() && m.scale > 0.0 {
+        m.scale
+    } else {
+        1.0
+    };
+    (
+        (r.left - m.rect.left) as f32 / s,
+        (r.top - m.rect.top) as f32 / s,
+        r.width() as f32 / s,
+        r.height() as f32 / s,
+    )
 }
 
 /// Whether going from `a` to `b` is a drag and not a click.
@@ -84,18 +100,26 @@ pub fn nearest_monitor(p: Pt, monitors: &[Monitor]) -> Option<usize> {
         let dy = (r.top - p.1).max(0).max(p.1 - (r.bottom - 1)) as i64;
         dx * dx + dy * dy
     };
-    monitors.iter().enumerate().min_by_key(|(_, m)| dist(&m.rect)).map(|(i, _)| i)
+    monitors
+        .iter()
+        .enumerate()
+        .min_by_key(|(_, m)| dist(&m.rect))
+        .map(|(i, _)| i)
 }
 
 /// The bounding box of the monitors: the virtual screen.
 pub fn virtual_screen(monitors: &[Monitor]) -> Rect {
-    monitors.iter().fold(Rect::default(), |acc, m| acc.union(&m.rect))
+    monitors
+        .iter()
+        .fold(Rect::default(), |acc, m| acc.union(&m.rect))
 }
 
 /// The window under `p`. `windows` is in z order, TOPMOST FIRST (the order `EnumWindows` gives), so the first that holds the point is
 /// the one the user sees there. Each window counts only where it is on the screen: `limit` (the virtual screen) cuts it first.
 pub fn window_at(p: Pt, windows: &[Win], limit: &Rect) -> Option<usize> {
-    windows.iter().position(|w| w.rect.intersect(limit).contains(p.0, p.1))
+    windows
+        .iter()
+        .position(|w| w.rect.intersect(limit).contains(p.0, p.1))
 }
 
 /// What a click in the window mode takes: the window's rectangle cut to the screen, `None` when nothing of it is on the screen.
@@ -110,7 +134,16 @@ mod tests {
 
     /// A 1920x1080 primary at 100 % and a 1440x2560 portrait monitor at 150 % LEFT of it and higher (negative origin).
     fn two() -> Vec<Monitor> {
-        vec![Monitor { rect: Rect::new(0, 0, 1920, 1080), scale: 1.0 }, Monitor { rect: Rect::new(-1440, -560, 0, 2000), scale: 1.5 }]
+        vec![
+            Monitor {
+                rect: Rect::new(0, 0, 1920, 1080),
+                scale: 1.0,
+            },
+            Monitor {
+                rect: Rect::new(-1440, -560, 0, 2000),
+                scale: 1.5,
+            },
+        ]
     }
 
     #[test]
@@ -136,9 +169,15 @@ mod tests {
 
     #[test]
     fn a_nonsense_scale_is_taken_as_one() {
-        let bad = Monitor { rect: Rect::new(10, 20, 110, 120), scale: 0.0 };
+        let bad = Monitor {
+            rect: Rect::new(10, 20, 110, 120),
+            scale: 0.0,
+        };
         assert_eq!(to_screen(&bad, (5.0, 5.0)), (15, 25));
-        let nan = Monitor { rect: Rect::new(10, 20, 110, 120), scale: f32::NAN };
+        let nan = Monitor {
+            rect: Rect::new(10, 20, 110, 120),
+            scale: f32::NAN,
+        };
         assert_eq!(to_screen(&nan, (5.0, 5.0)), (15, 25));
     }
 
@@ -147,9 +186,20 @@ mod tests {
         let m = two();
         for mon in &m {
             let p = to_screen(mon, (124.0, 46.0));
-            let r = Rect::new(p.0, p.1, p.0 + (30.0 * mon.scale) as i32, p.1 + (20.0 * mon.scale) as i32);
+            let r = Rect::new(
+                p.0,
+                p.1,
+                p.0 + (30.0 * mon.scale) as i32,
+                p.1 + (20.0 * mon.scale) as i32,
+            );
             let (x, y, w, h) = to_local(mon, r);
-            assert!((x - 124.0).abs() < 0.01 && (y - 46.0).abs() < 0.01 && (w - 30.0).abs() < 0.01 && (h - 20.0).abs() < 0.01, "{x} {y} {w} {h}");
+            assert!(
+                (x - 124.0).abs() < 0.01
+                    && (y - 46.0).abs() < 0.01
+                    && (w - 30.0).abs() < 0.01
+                    && (h - 20.0).abs() < 0.01,
+                "{x} {y} {w} {h}"
+            );
         }
     }
 
@@ -158,7 +208,10 @@ mod tests {
         assert!(!is_drag((50, 50), (50, 50)));
         assert!(!is_drag((50, 50), (53, 52)));
         assert!(!is_drag((50, 50), (47, 47)));
-        assert!(is_drag((50, 50), (54, 50)), "four pixels on one axis is a drag");
+        assert!(
+            is_drag((50, 50), (54, 50)),
+            "four pixels on one axis is a drag"
+        );
         assert!(is_drag((50, 50), (50, 46)));
         let limit = Rect::new(0, 0, 100, 100);
         assert_eq!(region_of_drag((50, 50), (52, 51), &limit), None);
@@ -169,23 +222,52 @@ mod tests {
     fn a_drag_makes_the_rectangle_between_its_corners_whichever_way_it_went() {
         let limit = Rect::new(0, 0, 1920, 1080);
         let want = Some(Rect::new(10, 10, 110, 60));
-        assert_eq!(region_of_drag((10, 10), (110, 60), &limit), want, "down and right");
-        assert_eq!(region_of_drag((110, 60), (10, 10), &limit), want, "up and left");
-        assert_eq!(region_of_drag((110, 10), (10, 60), &limit), want, "down and left");
-        assert_eq!(region_of_drag((10, 60), (110, 10), &limit), want, "up and right");
+        assert_eq!(
+            region_of_drag((10, 10), (110, 60), &limit),
+            want,
+            "down and right"
+        );
+        assert_eq!(
+            region_of_drag((110, 60), (10, 10), &limit),
+            want,
+            "up and left"
+        );
+        assert_eq!(
+            region_of_drag((110, 10), (10, 60), &limit),
+            want,
+            "down and left"
+        );
+        assert_eq!(
+            region_of_drag((10, 60), (110, 10), &limit),
+            want,
+            "up and right"
+        );
         let r = want.unwrap();
-        assert_eq!((r.width(), r.height()), (100, 50), "the size printed beside the rectangle");
+        assert_eq!(
+            (r.width(), r.height()),
+            (100, 50),
+            "the size printed beside the rectangle"
+        );
     }
 
     #[test]
     fn a_drag_is_cut_to_the_virtual_screen_and_a_drag_wholly_outside_it_takes_nothing() {
         let limit = virtual_screen(&two());
         assert_eq!(limit, Rect::new(-1440, -560, 1920, 2000));
-        assert_eq!(region_of_drag((1800, 900), (2500, 1500), &limit), Some(Rect::new(1800, 900, 1920, 1500)));
-        assert_eq!(region_of_drag((-1600, -700), (-1300, -400), &limit), Some(Rect::new(-1440, -560, -1300, -400)));
+        assert_eq!(
+            region_of_drag((1800, 900), (2500, 1500), &limit),
+            Some(Rect::new(1800, 900, 1920, 1500))
+        );
+        assert_eq!(
+            region_of_drag((-1600, -700), (-1300, -400), &limit),
+            Some(Rect::new(-1440, -560, -1300, -400))
+        );
         assert_eq!(region_of_drag((2000, 100), (2400, 300), &limit), None);
         // a drag whose cut is a sliver of one pixel is still a region: it is what the user dragged
-        assert_eq!(region_of_drag((1919, 100), (2400, 300), &limit), Some(Rect::new(1919, 100, 1920, 300)));
+        assert_eq!(
+            region_of_drag((1919, 100), (2400, 300), &limit),
+            Some(Rect::new(1919, 100, 1920, 300))
+        );
     }
 
     #[test]
@@ -221,14 +303,21 @@ mod tests {
     }
 
     fn win(hwnd: isize, l: i32, t: i32, r: i32, b: i32) -> Win {
-        Win { hwnd, rect: Rect::new(l, t, r, b) }
+        Win {
+            hwnd,
+            rect: Rect::new(l, t, r, b),
+        }
     }
 
     #[test]
     fn the_window_under_a_point_is_the_topmost_one_that_holds_it() {
         let limit = Rect::new(0, 0, 1920, 1080);
         // topmost first: a small dialog over a big editor over the desktop-sized window
-        let ws = [win(1, 600, 300, 900, 500), win(2, 100, 100, 1500, 900), win(3, 0, 0, 1920, 1080)];
+        let ws = [
+            win(1, 600, 300, 900, 500),
+            win(2, 100, 100, 1500, 900),
+            win(3, 0, 0, 1920, 1080),
+        ];
         assert_eq!(window_at((700, 400), &ws, &limit), Some(0));
         assert_eq!(window_at((200, 200), &ws, &limit), Some(1));
         assert_eq!(window_at((1700, 1000), &ws, &limit), Some(2));
@@ -243,9 +332,16 @@ mod tests {
     fn a_window_dragged_half_off_the_screen_is_taken_as_far_as_it_is_on_it() {
         let limit = Rect::new(-1440, -560, 1920, 2000);
         let w = win(7, 1500, 900, 2300, 1400);
-        assert_eq!(window_region(&w, &limit), Some(Rect::new(1500, 900, 1920, 1400)));
+        assert_eq!(
+            window_region(&w, &limit),
+            Some(Rect::new(1500, 900, 1920, 1400))
+        );
         assert_eq!(window_at((1800, 1000), &[w], &limit), Some(0));
-        assert_eq!(window_at((2100, 1000), &[w], &limit), None, "the part beyond the screen is nobody's");
+        assert_eq!(
+            window_at((2100, 1000), &[w], &limit),
+            None,
+            "the part beyond the screen is nobody's"
+        );
         assert_eq!(window_region(&win(8, 3000, 0, 3500, 100), &limit), None);
         // a window with a negative origin (on the monitor left of the primary) is whole
         let left = win(9, -1400, -500, -400, 500);

@@ -9,12 +9,18 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
-use windows::Win32::Foundation::{CloseHandle, HANDLE, HWND, LPARAM, WAIT_FAILED, WAIT_OBJECT_0, WAIT_TIMEOUT};
+use windows::Win32::Foundation::{
+    CloseHandle, HANDLE, HWND, LPARAM, WAIT_FAILED, WAIT_OBJECT_0, WAIT_TIMEOUT,
+};
 use windows::Win32::System::Threading::{
-    CreateEventW, INFINITE, OpenProcess, PROCESS_NAME_FORMAT, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, QueryFullProcessImageNameW, TerminateProcess,
+    CreateEventW, INFINITE, OpenProcess, PROCESS_NAME_FORMAT, PROCESS_QUERY_LIMITED_INFORMATION,
+    PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, QueryFullProcessImageNameW, TerminateProcess,
     WaitForMultipleObjects, WaitForSingleObject,
 };
-use windows::Win32::UI::WindowsAndMessaging::{EnumWindows, GetShellWindow, GetWindowThreadProcessId, IsHungAppWindow, IsWindowVisible, SW_HIDE, ShowWindowAsync};
+use windows::Win32::UI::WindowsAndMessaging::{
+    EnumWindows, GetShellWindow, GetWindowThreadProcessId, IsHungAppWindow, IsWindowVisible,
+    SW_HIDE, ShowWindowAsync,
+};
 use windows::core::{BOOL, PCWSTR, PWSTR};
 
 use super::wide;
@@ -42,7 +48,16 @@ pub struct RealProcesses {
 
 impl RealProcesses {
     pub fn new(explorer_stand_in: Option<PathBuf>) -> RealProcesses {
-        RealProcesses { child: None, ready: None, ready_seen: false, explorer_stand_in, explorer_child: None, explorer_starts: 0, adopted: None, no_window: false }
+        RealProcesses {
+            child: None,
+            ready: None,
+            ready_seen: false,
+            explorer_stand_in,
+            explorer_child: None,
+            explorer_starts: 0,
+            adopted: None,
+            no_window: false,
+        }
     }
 
     /// How many times `start_explorer` really started a program (for tests).
@@ -71,7 +86,10 @@ fn sleep_ms(ms: Millis) {
 }
 
 fn explorer_path() -> PathBuf {
-    let root = std::env::var_os("SystemRoot").filter(|v| !v.is_empty()).map(PathBuf::from).unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
+    let root = std::env::var_os("SystemRoot")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
     root.join("explorer.exe")
 }
 
@@ -80,8 +98,13 @@ fn image_path_of(h: HANDLE) -> Option<PathBuf> {
     let mut buf = [0u16; 1024];
     let mut len = buf.len() as u32;
     // SAFETY: `buf` holds `len` units; `h` is open for the call.
-    unsafe { QueryFullProcessImageNameW(h, PROCESS_NAME_FORMAT(0), PWSTR(buf.as_mut_ptr()), &mut len) }.ok()?;
-    Some(PathBuf::from(String::from_utf16_lossy(&buf[..len as usize])))
+    unsafe {
+        QueryFullProcessImageNameW(h, PROCESS_NAME_FORMAT(0), PWSTR(buf.as_mut_ptr()), &mut len)
+    }
+    .ok()?;
+    Some(PathBuf::from(String::from_utf16_lossy(
+        &buf[..len as usize],
+    )))
 }
 
 /// The file name of the executable behind a process id.
@@ -108,7 +131,13 @@ fn same_file(a: &Path, b: &Path) -> bool {
 fn end_process_running(pid: u32, image: &Path) -> bool {
     // SAFETY: the handle is opened, used and closed here.
     unsafe {
-        let Ok(h) = OpenProcess(PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SYNCHRONIZE, false, pid) else { return false };
+        let Ok(h) = OpenProcess(
+            PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SYNCHRONIZE,
+            false,
+            pid,
+        ) else {
+            return false;
+        };
         let ours = image_path_of(h).is_some_and(|p| same_file(&p, image));
         if ours {
             let _ = TerminateProcess(h, 1);
@@ -136,7 +165,9 @@ fn shell_window_program() -> Option<String> {
 
 /// Where Explorer, and ShellAppRuntime with it, notes that this session's start-up programs have run (a volatile key).
 pub fn startup_marker_path(session: u32) -> String {
-    format!(r"Software\Microsoft\Windows\CurrentVersion\Explorer\SessionInfo\{session}\RunStuffHasBeenRun")
+    format!(
+        r"Software\Microsoft\Windows\CurrentVersion\Explorer\SessionInfo\{session}\RunStuffHasBeenRun"
+    )
 }
 
 /// Marks this session's start-up programs as run, before [`start_shell_app_runtime`]. True when the key is there.
@@ -147,7 +178,9 @@ pub fn startup_marker_path(session: u32) -> String {
 /// ShellAppRuntime as their parent). The host's own start-up run (`rf_win::startup`) starts them, the switches honoured. The key
 /// is volatile: it goes with the session, as Explorer's own does.
 pub fn mark_startup_run() -> bool {
-    use windows::Win32::System::Registry::{HKEY, HKEY_CURRENT_USER, KEY_WRITE, REG_OPTION_VOLATILE, RegCloseKey, RegCreateKeyExW};
+    use windows::Win32::System::Registry::{
+        HKEY, HKEY_CURRENT_USER, KEY_WRITE, REG_OPTION_VOLATILE, RegCloseKey, RegCreateKeyExW,
+    };
     use windows::Win32::System::RemoteDesktop::ProcessIdToSessionId;
     let mut session = 0u32;
     // SAFETY: plain queries and a key handle closed below.
@@ -157,7 +190,19 @@ pub fn mark_startup_run() -> bool {
         }
         let path = wide(&startup_marker_path(session));
         let mut key = HKEY::default();
-        if RegCreateKeyExW(HKEY_CURRENT_USER, PCWSTR(path.as_ptr()), None, PCWSTR::null(), REG_OPTION_VOLATILE, KEY_WRITE, None, &mut key, None).is_err() {
+        if RegCreateKeyExW(
+            HKEY_CURRENT_USER,
+            PCWSTR(path.as_ptr()),
+            None,
+            PCWSTR::null(),
+            REG_OPTION_VOLATILE,
+            KEY_WRITE,
+            None,
+            &mut key,
+            None,
+        )
+        .is_err()
+        {
             return false;
         }
         let _ = RegCloseKey(key);
@@ -173,10 +218,15 @@ pub fn mark_startup_run() -> bool {
 /// (Explorer or ShellAppRuntime already own the shell window) or not there (Windows 10, older builds). It waits at most 5 s for
 /// the shell window, so a broken component never holds the sign-in up.
 pub fn start_shell_app_runtime() -> Result<bool, String> {
-    if shell_window_program().is_some_and(|n| n.eq_ignore_ascii_case("explorer.exe") || n.eq_ignore_ascii_case("ShellAppRuntime.exe")) {
+    if shell_window_program().is_some_and(|n| {
+        n.eq_ignore_ascii_case("explorer.exe") || n.eq_ignore_ascii_case("ShellAppRuntime.exe")
+    }) {
         return Ok(false);
     }
-    let root = std::env::var_os("SystemRoot").filter(|v| !v.is_empty()).map(PathBuf::from).unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
+    let root = std::env::var_os("SystemRoot")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
     let path = root.join("System32").join("ShellAppRuntime.exe");
     if !path.is_file() {
         return Ok(false);
@@ -208,10 +258,15 @@ pub fn start_shell_app_runtime() -> Result<bool, String> {
 pub fn darken_desktop_colour(dir: &Path) -> bool {
     use windows::Win32::Foundation::COLORREF;
     use windows::Win32::Graphics::Gdi::{COLOR_BACKGROUND, SetSysColors};
-    let kept = std::fs::read_to_string(dir.join("desktop-colour.txt")).ok().and_then(|s| {
-        let v: Vec<u32> = s.split_whitespace().filter_map(|p| p.parse::<u8>().ok().map(u32::from)).collect();
-        (v.len() == 3).then(|| v[0] | v[1] << 8 | v[2] << 16)
-    });
+    let kept = std::fs::read_to_string(dir.join("desktop-colour.txt"))
+        .ok()
+        .and_then(|s| {
+            let v: Vec<u32> = s
+                .split_whitespace()
+                .filter_map(|p| p.parse::<u8>().ok().map(u32::from))
+                .collect();
+            (v.len() == 3).then(|| v[0] | v[1] << 8 | v[2] << 16)
+        });
     let index = [COLOR_BACKGROUND.0];
     let colour = [COLORREF(kept.unwrap_or(0))];
     // SAFETY: one element in each array, as the count says.
@@ -235,7 +290,9 @@ pub fn hide_shell_app_runtime_desktop() -> bool {
         }
         let mut pid = 0u32;
         GetWindowThreadProcessId(hwnd, Some(&mut pid));
-        if pid == 0 || !image_name(pid).is_some_and(|n| n.eq_ignore_ascii_case("ShellAppRuntime.exe")) {
+        if pid == 0
+            || !image_name(pid).is_some_and(|n| n.eq_ignore_ascii_case("ShellAppRuntime.exe"))
+        {
             return false;
         }
         ShowWindowAsync(hwnd, SW_HIDE).as_bool()
@@ -255,10 +312,14 @@ pub fn end_shell_app_runtime() -> bool {
         }
         let mut pid = 0u32;
         GetWindowThreadProcessId(hwnd, Some(&mut pid));
-        if pid == 0 || !image_name(pid).is_some_and(|n| n.eq_ignore_ascii_case("ShellAppRuntime.exe")) {
+        if pid == 0
+            || !image_name(pid).is_some_and(|n| n.eq_ignore_ascii_case("ShellAppRuntime.exe"))
+        {
             return false;
         }
-        let Ok(h) = OpenProcess(PROCESS_TERMINATE | PROCESS_SYNCHRONIZE, false, pid) else { return false };
+        let Ok(h) = OpenProcess(PROCESS_TERMINATE | PROCESS_SYNCHRONIZE, false, pid) else {
+            return false;
+        };
         let ended = TerminateProcess(h, 1).is_ok();
         if ended {
             // (the shell window goes with the process: Explorer started right after must not find it still there)
@@ -309,7 +370,9 @@ fn wait_handles(handles: &[HANDLE], timeout_ms: Option<Millis>) -> Option<usize>
         sleep_ms(timeout_ms.unwrap_or(1_000).min(60_000));
         return None;
     }
-    let ms = timeout_ms.map(|m| m.min(u64::from(u32::MAX - 1)) as u32).unwrap_or(INFINITE);
+    let ms = timeout_ms
+        .map(|m| m.min(u64::from(u32::MAX - 1)) as u32)
+        .unwrap_or(INFINITE);
     // SAFETY: the handles are open for the call.
     let r = unsafe { WaitForMultipleObjects(handles, false, ms) };
     if r == WAIT_TIMEOUT {
@@ -330,14 +393,28 @@ impl Processes for RealProcesses {
         self.ready_seen = false;
         let name = wide(&launch.ready_event);
         // SAFETY: `name` is NUL-terminated. Manual reset, not signalled; the host opens it by name from the environment.
-        let ev = unsafe { CreateEventW(None, true, false, PCWSTR(name.as_ptr())) }.map_err(|e| format!("the ready event: {e}"))?;
+        let ev = unsafe { CreateEventW(None, true, false, PCWSTR(name.as_ptr())) }
+            .map_err(|e| format!("the ready event: {e}"))?;
         self.ready = Some(ev.0 as isize);
         let mut cmd = Command::new(&launch.exe);
-        cmd.args(&launch.args).env("RUSTYFILES_SHELL_READY_EVENT", &launch.ready_event).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+        cmd.args(&launch.args)
+            .env("RUSTYFILES_SHELL_READY_EVENT", &launch.ready_event)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
         if self.no_window {
             cmd.creation_flags(CREATE_NO_WINDOW);
         }
-        let child = cmd.spawn().map_err(|e| format!("{}: {e}", launch.exe.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()))?;
+        let child = cmd.spawn().map_err(|e| {
+            format!(
+                "{}: {e}",
+                launch
+                    .exe
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_default()
+            )
+        })?;
         let pid = child.id();
         self.child = Some(child);
         Ok(pid)
@@ -363,7 +440,9 @@ impl Processes for RealProcesses {
         }
         match wait_handles(&handles, timeout_ms).map(|i| kinds[i]) {
             Some(0) => {
-                let Some(mut child) = self.child.take() else { return Wait::Timeout };
+                let Some(mut child) = self.child.take() else {
+                    return Wait::Timeout;
+                };
                 let pid = child.id();
                 let code = child.wait().ok().and_then(|s| s.code()).unwrap_or(-1);
                 Wait::HostExited { pid, code }
@@ -414,7 +493,10 @@ impl Processes for RealProcesses {
 
     fn host_hung(&mut self) -> bool {
         let Some(c) = &self.child else { return false };
-        let mut s = HungSearch { pid: c.id(), hung: false };
+        let mut s = HungSearch {
+            pid: c.id(),
+            hung: false,
+        };
         // SAFETY: `s` outlives the call; the callback only reads and writes it.
         unsafe {
             let _ = EnumWindows(Some(hung_cb), LPARAM(&mut s as *mut HungSearch as isize));
@@ -447,7 +529,10 @@ impl Processes for RealProcesses {
     fn host_self_test(&mut self, launch: &HostLaunch) -> bool {
         use std::io::Read;
         let mut magic = [0u8; 2];
-        std::fs::File::open(&launch.exe).and_then(|mut f| f.read_exact(&mut magic)).is_ok() && &magic == b"MZ"
+        std::fs::File::open(&launch.exe)
+            .and_then(|mut f| f.read_exact(&mut magic))
+            .is_ok()
+            && &magic == b"MZ"
     }
 
     fn start_explorer(&mut self) -> Result<(), String> {
@@ -457,16 +542,24 @@ impl Processes for RealProcesses {
         }
         // The one we started is still running (slow to show its desktop, or the wait ran out too early): a second
         // explorer.exe would hand over to it and open a folder window. Keep waiting on the first instead.
-        if self.explorer_child.as_mut().is_some_and(|c| matches!(c.try_wait(), Ok(None))) {
+        if self
+            .explorer_child
+            .as_mut()
+            .is_some_and(|c| matches!(c.try_wait(), Ok(None)))
+        {
             return Ok(());
         }
         // the Store apps' host the guard started at sign-in holds the shell window, and Explorer would not take the desktop over
         // (issue 812); not for a stand-in, whose runs know nothing of it
         if self.explorer_stand_in.is_none() && end_shell_app_runtime() {
-            eprintln!("rustyfiles-shellguard: ended ShellAppRuntime, which held the shell window, so Explorer can take the desktop");
+            eprintln!(
+                "rustyfiles-shellguard: ended ShellAppRuntime, which held the shell window, so Explorer can take the desktop"
+            );
         }
         let mut cmd = Command::new(&path);
-        cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+        cmd.stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
         if self.no_window {
             cmd.creation_flags(CREATE_NO_WINDOW);
         }
@@ -507,12 +600,27 @@ impl Drop for RealProcesses {
 mod startup_mark_tests {
     #[test]
     fn the_mark_is_explorers_key_for_the_session_and_it_is_there_afterwards() {
-        assert_eq!(super::startup_marker_path(4), r"Software\Microsoft\Windows\CurrentVersion\Explorer\SessionInfo\4\RunStuffHasBeenRun");
+        assert_eq!(
+            super::startup_marker_path(4),
+            r"Software\Microsoft\Windows\CurrentVersion\Explorer\SessionInfo\4\RunStuffHasBeenRun"
+        );
         // (a signed-in session has it already, from Explorer or ShellAppRuntime: setting it again changes nothing)
         assert!(super::mark_startup_run());
         let mut session = 0u32;
-        unsafe { windows::Win32::System::RemoteDesktop::ProcessIdToSessionId(std::process::id(), &mut session) }.unwrap();
-        let out = std::process::Command::new("reg").args(["query", &format!(r"HKCU\{}", super::startup_marker_path(session))]).output().unwrap();
+        unsafe {
+            windows::Win32::System::RemoteDesktop::ProcessIdToSessionId(
+                std::process::id(),
+                &mut session,
+            )
+        }
+        .unwrap();
+        let out = std::process::Command::new("reg")
+            .args([
+                "query",
+                &format!(r"HKCU\{}", super::startup_marker_path(session)),
+            ])
+            .output()
+            .unwrap();
         assert!(out.status.success());
     }
 }

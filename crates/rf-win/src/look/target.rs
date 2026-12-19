@@ -3,22 +3,32 @@
 use std::path::PathBuf;
 
 use windows::Win32::Foundation::HWND;
-use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance, CoTaskMemFree, IDataObject, IDispatch, IServiceProvider};
+use windows::Win32::System::Com::{
+    CLSCTX_ALL, CoCreateInstance, CoTaskMemFree, IDataObject, IDispatch, IServiceProvider,
+};
 use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Shell::{
-    CSIDL_DESKTOP, IShellBrowser, IShellItemArray, IShellWindows, SHCreateShellItemArrayFromDataObject, SID_STopLevelBrowser,
-    SIGDN_DESKTOPABSOLUTEPARSING, SIGDN_FILESYSPATH, SVGIO_SELECTION, SWC_DESKTOP, SWFO_NEEDDISPATCH, ShellWindows,
+    CSIDL_DESKTOP, IShellBrowser, IShellItemArray, IShellWindows,
+    SHCreateShellItemArrayFromDataObject, SID_STopLevelBrowser, SIGDN_DESKTOPABSOLUTEPARSING,
+    SIGDN_FILESYSPATH, SVGIO_SELECTION, SWC_DESKTOP, SWFO_NEEDDISPATCH, ShellWindows,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    FindWindowExW, GA_ROOT, GUI_CARETBLINKING, GUI_INMENUMODE, GUI_POPUPMENUMODE, GUITHREADINFO, GetAncestor, GetClassNameW,
-    GetForegroundWindow, GetGUIThreadInfo, GetWindowThreadProcessId,
+    FindWindowExW, GA_ROOT, GUI_CARETBLINKING, GUI_INMENUMODE, GUI_POPUPMENUMODE, GUITHREADINFO,
+    GetAncestor, GetClassNameW, GetForegroundWindow, GetGUIThreadInfo, GetWindowThreadProcessId,
 };
 use windows::core::{Interface, PCWSTR};
 
 use crate::wide::wide;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum TargetKind { Explorer, Desktop, Dialog, Everything, DirectoryOpus, None }
+pub enum TargetKind {
+    Explorer,
+    Desktop,
+    Dialog,
+    Everything,
+    DirectoryOpus,
+    None,
+}
 
 /// Pencere sınıfı ve içeriğinden hedef türü (saf).
 pub fn classify(class: &str, _title: &str, has_shell_view: bool, has_dui_view: bool) -> TargetKind {
@@ -40,7 +50,9 @@ pub(crate) fn class_of(h: HWND) -> String {
 
 fn child(parent: HWND, class: &str) -> Option<HWND> {
     let c = wide(class);
-    unsafe { FindWindowExW(Some(parent), None, PCWSTR(c.as_ptr()), PCWSTR::null()) }.ok().filter(|h| !h.is_invalid())
+    unsafe { FindWindowExW(Some(parent), None, PCWSTR(c.as_ptr()), PCWSTR::null()) }
+        .ok()
+        .filter(|h| !h.is_invalid())
 }
 
 /// Ön plandaki pencere ve türü.
@@ -50,7 +62,8 @@ pub fn foreground_target() -> (TargetKind, isize) {
         return (TargetKind::None, 0);
     }
     let class = class_of(h);
-    let shell_view = matches!(class.as_str(), "Progman" | "WorkerW") && child(h, "SHELLDLL_DefView").is_some();
+    let shell_view =
+        matches!(class.as_str(), "Progman" | "WorkerW") && child(h, "SHELLDLL_DefView").is_some();
     let dui = class == "#32770" && child(h, "DUIViewWndClassName").is_some();
     // başlık okunmaz: GetWindowTextW kendi sürecimizin penceresine mesaj gönderir (kancada beklenmemeli)
     (classify(&class, "", shell_view, dui), h.0 as isize)
@@ -63,11 +76,16 @@ pub fn is_typing(hwnd: isize) -> bool {
     if tid == 0 {
         return false;
     }
-    let mut info = GUITHREADINFO { cbSize: std::mem::size_of::<GUITHREADINFO>() as u32, ..Default::default() };
+    let mut info = GUITHREADINFO {
+        cbSize: std::mem::size_of::<GUITHREADINFO>() as u32,
+        ..Default::default()
+    };
     if unsafe { GetGUIThreadInfo(tid, &mut info) }.is_err() {
         return false;
     }
-    if !info.hwndCaret.is_invalid() || (info.flags.0 & (GUI_CARETBLINKING.0 | GUI_INMENUMODE.0 | GUI_POPUPMENUMODE.0)) != 0 {
+    if !info.hwndCaret.is_invalid()
+        || (info.flags.0 & (GUI_CARETBLINKING.0 | GUI_INMENUMODE.0 | GUI_POPUPMENUMODE.0)) != 0
+    {
         return true;
     }
     !info.hwndFocus.is_invalid() && class_of(info.hwndFocus) == "Windows.UI.Core.CoreWindow"
@@ -84,9 +102,13 @@ fn explorer_browser(windows: &IShellWindows, hwnd: HWND) -> Option<IShellBrowser
     let count = unsafe { windows.Count() }.ok()?;
     let mut fallback = None;
     for i in 0..count {
-        let Ok(disp) = (unsafe { windows.Item(&VARIANT::from(i)) }) else { continue };
+        let Ok(disp) = (unsafe { windows.Item(&VARIANT::from(i)) }) else {
+            continue;
+        };
         let Some(b) = browser_of(&disp) else { continue };
-        let Ok(bh) = (unsafe { b.GetWindow() }) else { continue };
+        let Ok(bh) = (unsafe { b.GetWindow() }) else {
+            continue;
+        };
         if Some(bh) == tab {
             return Some(b);
         }
@@ -101,13 +123,16 @@ fn desktop_browser(windows: &IShellWindows) -> Option<IShellBrowser> {
     let loc = VARIANT::from(CSIDL_DESKTOP as i32);
     let empty = VARIANT::default();
     let mut h = 0i32;
-    let disp = unsafe { windows.FindWindowSW(&loc, &empty, SWC_DESKTOP, &mut h, SWFO_NEEDDISPATCH) }.ok()?;
+    let disp =
+        unsafe { windows.FindWindowSW(&loc, &empty, SWC_DESKTOP, &mut h, SWFO_NEEDDISPATCH) }
+            .ok()?;
     browser_of(&disp)
 }
 
 /// Explorer penceresinde ya da masaüstünde seçili ilk öğenin yolu. Çağıran iş parçacığı COM başlatmış olmalı.
 pub fn selected_path(kind: TargetKind, hwnd: isize) -> Option<PathBuf> {
-    let windows: IShellWindows = unsafe { CoCreateInstance(&ShellWindows, None, CLSCTX_ALL) }.ok()?;
+    let windows: IShellWindows =
+        unsafe { CoCreateInstance(&ShellWindows, None, CLSCTX_ALL) }.ok()?;
     let browser = match kind {
         TargetKind::Explorer => explorer_browser(&windows, HWND(hwnd as *mut _))?,
         TargetKind::Desktop => desktop_browser(&windows)?,
@@ -149,14 +174,21 @@ pub fn explorer_place_now(hwnd: isize) -> ExplorerPlace {
         let pidl = unsafe { pf.GetCurFolder() }.ok()?;
         Some((view, pidl))
     };
-    let Some((view, pidl)) = read() else { return ExplorerPlace::NotReady };
+    let Some((view, pidl)) = read() else {
+        return ExplorerPlace::NotReady;
+    };
     let name = unsafe { SHGetNameFromIDList(pidl, SIGDN_FILESYSPATH) };
     unsafe { CoTaskMemFree(Some(pidl as *const _)) };
-    let Ok(name) = name else { return ExplorerPlace::Elsewhere };
+    let Ok(name) = name else {
+        return ExplorerPlace::Elsewhere;
+    };
     let folder = unsafe { name.to_string() }.ok();
     unsafe { CoTaskMemFree(Some(name.0 as *const _)) };
     match folder.filter(|s| !s.is_empty()) {
-        Some(f) => ExplorerPlace::Folder(crate::explorer_catch::Caught { folder: PathBuf::from(f), selected: first_selected(&view) }),
+        Some(f) => ExplorerPlace::Folder(crate::explorer_catch::Caught {
+            folder: PathBuf::from(f),
+            selected: first_selected(&view),
+        }),
         None => ExplorerPlace::Elsewhere,
     }
 }
@@ -166,7 +198,9 @@ pub fn explorer_place_now(hwnd: isize) -> ExplorerPlace {
 pub fn open_explorer_folders() -> Vec<PathBuf> {
     use windows::Win32::UI::Shell::{IFolderView, IPersistFolder2, SHGetNameFromIDList};
     crate::shell::ensure_com();
-    let Ok(windows) = (unsafe { CoCreateInstance::<_, IShellWindows>(&ShellWindows, None, CLSCTX_ALL) }) else {
+    let Ok(windows) =
+        (unsafe { CoCreateInstance::<_, IShellWindows>(&ShellWindows, None, CLSCTX_ALL) })
+    else {
         return Vec::new();
     };
     let Ok(count) = (unsafe { windows.Count() }) else {
@@ -174,20 +208,37 @@ pub fn open_explorer_folders() -> Vec<PathBuf> {
     };
     let mut out: Vec<PathBuf> = Vec::new();
     for i in 0..count {
-        let Ok(disp) = (unsafe { windows.Item(&VARIANT::from(i)) }) else { continue };
-        let Some(browser) = browser_of(&disp) else { continue };
-        let Ok(view) = (unsafe { browser.QueryActiveShellView() }) else { continue };
-        let Ok(fv) = view.cast::<IFolderView>() else { continue };
-        let Ok(pf) = (unsafe { fv.GetFolder::<IPersistFolder2>() }) else { continue };
-        let Ok(pidl) = (unsafe { pf.GetCurFolder() }) else { continue };
+        let Ok(disp) = (unsafe { windows.Item(&VARIANT::from(i)) }) else {
+            continue;
+        };
+        let Some(browser) = browser_of(&disp) else {
+            continue;
+        };
+        let Ok(view) = (unsafe { browser.QueryActiveShellView() }) else {
+            continue;
+        };
+        let Ok(fv) = view.cast::<IFolderView>() else {
+            continue;
+        };
+        let Ok(pf) = (unsafe { fv.GetFolder::<IPersistFolder2>() }) else {
+            continue;
+        };
+        let Ok(pidl) = (unsafe { pf.GetCurFolder() }) else {
+            continue;
+        };
         let name = unsafe { SHGetNameFromIDList(pidl, SIGDN_FILESYSPATH) };
         unsafe { CoTaskMemFree(Some(pidl as *const _)) };
         let Ok(name) = name else { continue };
         let folder = unsafe { name.to_string() }.ok();
         unsafe { CoTaskMemFree(Some(name.0 as *const _)) };
-        let Some(f) = folder.filter(|s| !s.is_empty()) else { continue };
+        let Some(f) = folder.filter(|s| !s.is_empty()) else {
+            continue;
+        };
         let p = PathBuf::from(f);
-        if !out.iter().any(|o| o.as_os_str().eq_ignore_ascii_case(p.as_os_str())) {
+        if !out
+            .iter()
+            .any(|o| o.as_os_str().eq_ignore_ascii_case(p.as_os_str()))
+        {
             out.push(p);
         }
     }
@@ -220,13 +271,25 @@ mod tests {
 
     #[test]
     fn classify_windows() {
-        assert_eq!(classify("CabinetWClass", "Belgeler", false, false), TargetKind::Explorer);
+        assert_eq!(
+            classify("CabinetWClass", "Belgeler", false, false),
+            TargetKind::Explorer
+        );
         assert_eq!(classify("Progman", "", true, false), TargetKind::Desktop);
         assert_eq!(classify("WorkerW", "", true, false), TargetKind::Desktop);
         assert_eq!(classify("WorkerW", "", false, false), TargetKind::None);
-        assert_eq!(classify("#32770", "Farklı Kaydet", false, true), TargetKind::Dialog);
-        assert_eq!(classify("dopus.lister", "", false, false), TargetKind::DirectoryOpus);
-        assert_eq!(classify("EVERYTHING", "", false, false), TargetKind::Everything);
+        assert_eq!(
+            classify("#32770", "Farklı Kaydet", false, true),
+            TargetKind::Dialog
+        );
+        assert_eq!(
+            classify("dopus.lister", "", false, false),
+            TargetKind::DirectoryOpus
+        );
+        assert_eq!(
+            classify("EVERYTHING", "", false, false),
+            TargetKind::Everything
+        );
         assert_eq!(classify("Notepad", "", false, false), TargetKind::None);
     }
 
@@ -240,19 +303,29 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("a.txt");
         std::fs::write(&file, b"x").unwrap();
-        std::process::Command::new("explorer.exe").arg(format!("/select,{}", file.display())).spawn().unwrap();
+        std::process::Command::new("explorer.exe")
+            .arg(format!("/select,{}", file.display()))
+            .spawn()
+            .unwrap();
         let start = std::time::Instant::now();
         let mut got = None;
         while start.elapsed().as_secs() < 15 && got.is_none() {
             std::thread::sleep(std::time::Duration::from_millis(300));
             let (kind, h) = foreground_target();
-            if kind == TargetKind::Explorer && selected_path(kind, h).as_deref() == Some(file.as_path()) {
+            if kind == TargetKind::Explorer
+                && selected_path(kind, h).as_deref() == Some(file.as_path())
+            {
                 got = Some(h);
             }
         }
         let h = got.expect("Explorer selection not read");
         unsafe {
-            let _ = PostMessageW(Some(HWND(h as *mut _)), WM_CLOSE, Default::default(), Default::default());
+            let _ = PostMessageW(
+                Some(HWND(h as *mut _)),
+                WM_CLOSE,
+                Default::default(),
+                Default::default(),
+            );
         }
         let _ = std::fs::remove_dir_all(&dir);
     }

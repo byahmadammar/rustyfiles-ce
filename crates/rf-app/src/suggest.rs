@@ -27,7 +27,14 @@ pub enum Tip {
 }
 
 impl Tip {
-    pub const ALL: [Tip; 6] = [Tip::FileManager, Tip::CatchExplorer, Tip::Archives, Tip::Admin, Tip::Dock, Tip::Background];
+    pub const ALL: [Tip; 6] = [
+        Tip::FileManager,
+        Tip::CatchExplorer,
+        Tip::Archives,
+        Tip::Admin,
+        Tip::Dock,
+        Tip::Background,
+    ];
 
     pub fn key(self) -> &'static str {
         match self {
@@ -82,7 +89,12 @@ pub fn due(s: &Settings, f: &Facts) -> Option<Tip> {
         return None;
     }
     // asked for by something on screen, in the order they were
-    if let Some(t) = s.tips_waiting.iter().filter_map(|k| Tip::from_key(k)).find(|&t| !settled(t, s, f)) {
+    if let Some(t) = s
+        .tips_waiting
+        .iter()
+        .filter_map(|k| Tip::from_key(k))
+        .find(|&t| !settled(t, s, f))
+    {
         return Some(t);
     }
     // the speed it costs comes first, from the second start on (Quick setup or not: there it is one row among nine)
@@ -100,7 +112,13 @@ pub fn due(s: &Settings, f: &Facts) -> Option<Tip> {
     } else {
         after(Tip::FileManager, 2)
     }
-    .or_else(|| if s.starts >= 10 { after(Tip::Dock, 3) } else { None })
+    .or_else(|| {
+        if s.starts >= 10 {
+            after(Tip::Dock, 3)
+        } else {
+            None
+        }
+    })
 }
 
 /// Something on screen showed that a tip would help: it waits for its turn (once).
@@ -137,23 +155,46 @@ mod tests {
         assert_eq!(due(&s, &at(NOW)), None, "on already: nothing to suggest");
         s.run_in_background = false;
         answered(Tip::Background, &mut s, NOW);
-        assert_ne!(due(&s, &at(NOW + 2 * DAY_MS)), Some(Tip::Background), "answered once, never again");
+        assert_ne!(
+            due(&s, &at(NOW + 2 * DAY_MS)),
+            Some(Tip::Background),
+            "answered once, never again"
+        );
     }
 
     fn used_for(days: i64, starts: u32) -> Settings {
-        Settings { first_start_ms: NOW - days * DAY_MS, starts, quick_setup_closed: true, ..Default::default() }
+        Settings {
+            first_start_ms: NOW - days * DAY_MS,
+            starts,
+            quick_setup_closed: true,
+            ..Default::default()
+        }
     }
 
     fn at(now_ms: i64) -> Facts {
-        Facts { now_ms, ..Default::default() }
+        Facts {
+            now_ms,
+            ..Default::default()
+        }
     }
 
     #[test]
     fn nothing_on_the_first_days_and_the_file_manager_first() {
-        assert_eq!(due(&used_for(0, 3), &at(NOW)), None, "a new install has Quick setup, no tip");
+        assert_eq!(
+            due(&used_for(0, 3), &at(NOW)),
+            None,
+            "a new install has Quick setup, no tip"
+        );
         assert_eq!(due(&used_for(2, 5), &at(NOW)), Some(Tip::FileManager));
-        let f = Facts { file_manager: true, ..at(NOW) };
-        assert_eq!(due(&used_for(2, 5), &f), Some(Tip::CatchExplorer), "folders open here: the Explorer windows next");
+        let f = Facts {
+            file_manager: true,
+            ..at(NOW)
+        };
+        assert_eq!(
+            due(&used_for(2, 5), &f),
+            Some(Tip::CatchExplorer),
+            "folders open here: the Explorer windows next"
+        );
         let mut s = used_for(3, 12);
         s.catch_explorer_windows = true;
         assert_eq!(due(&s, &f), Some(Tip::Dock));
@@ -167,7 +208,11 @@ mod tests {
         assert_eq!(due(&s, &at(NOW)), Some(Tip::FileManager));
         answered(Tip::FileManager, &mut s, NOW);
         assert_eq!(due(&s, &at(NOW + DAY_MS / 2)), None, "one a day");
-        assert_eq!(due(&s, &at(NOW + DAY_MS)), Some(Tip::Dock), "the file manager is not offered again");
+        assert_eq!(
+            due(&s, &at(NOW + DAY_MS)),
+            Some(Tip::Dock),
+            "the file manager is not offered again"
+        );
     }
 
     #[test]
@@ -177,11 +222,34 @@ mod tests {
         note_wanted(Tip::Archives, &mut s);
         assert_eq!(s.tips_waiting.len(), 1, "waits once");
         assert_eq!(due(&s, &at(NOW)), Some(Tip::Archives));
-        assert_eq!(due(&s, &Facts { busy: true, ..at(NOW) }), None, "not while a copy runs");
-        assert_eq!(due(&s, &Facts { other_strip: true, ..at(NOW) }), None, "not beside the star or coffee strip");
+        assert_eq!(
+            due(
+                &s,
+                &Facts {
+                    busy: true,
+                    ..at(NOW)
+                }
+            ),
+            None,
+            "not while a copy runs"
+        );
+        assert_eq!(
+            due(
+                &s,
+                &Facts {
+                    other_strip: true,
+                    ..at(NOW)
+                }
+            ),
+            None,
+            "not beside the star or coffee strip"
+        );
         answered(Tip::Archives, &mut s, NOW);
         note_wanted(Tip::Archives, &mut s);
-        assert!(s.tips_waiting.is_empty(), "an answered tip is not asked for again");
+        assert!(
+            s.tips_waiting.is_empty(),
+            "an answered tip is not asked for again"
+        );
     }
 
     #[test]
@@ -190,7 +258,11 @@ mod tests {
         s.quick_setup_closed = false;
         assert_eq!(due(&s, &at(NOW)), None, "Home shows them already");
         note_wanted(Tip::Admin, &mut s);
-        assert_eq!(due(&s, &at(NOW)), Some(Tip::Admin), "one asked for on screen still comes");
+        assert_eq!(
+            due(&s, &at(NOW)),
+            Some(Tip::Admin),
+            "one asked for on screen still comes"
+        );
         s.tips_off = true;
         assert_eq!(due(&s, &at(NOW)), None);
     }
@@ -248,7 +320,8 @@ struct Now {
 /// What is read from the disk and the registry for Quick setup: whether the dialogs' DLL is beside the program, whether rustyfiles
 /// starts with Windows. Read off the interface's thread and kept for a few seconds: Home is drawn often, and each read was a file
 /// look and a registry read on every frame.
-static SLOW: std::sync::Mutex<Option<(std::time::Instant, bool, bool)>> = std::sync::Mutex::new(None);
+static SLOW: std::sync::Mutex<Option<(std::time::Instant, bool, bool)>> =
+    std::sync::Mutex::new(None);
 static SLOW_READING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 fn slow_facts() -> (bool, bool) {
@@ -266,7 +339,8 @@ fn slow_facts() -> (bool, bool) {
 /// Reads them now (off the interface's thread): also right after a switch changed one, so the row shows the new state at once.
 fn read_slow_facts() {
     // (only looks, as Settings does: the copy is made when the switch is turned on)
-    let dll = std::env::current_exe().is_ok_and(|e| e.with_file_name(rf_win::dialog_reg::DLL_NAME).exists());
+    let dll = std::env::current_exe()
+        .is_ok_and(|e| e.with_file_name(rf_win::dialog_reg::DLL_NAME).exists());
     let start = rf_win::dialogs::starts_with_windows();
     *SLOW.lock().unwrap_or_else(|e| e.into_inner()) = Some((std::time::Instant::now(), dll, start));
 }
@@ -288,27 +362,53 @@ impl Item {
             Item::FileManager => (
                 L::AppWindow,
                 t!("Klasörler rustyfiles'ta açılsın"),
-                t!("Win+E, masaüstündeki klasörler ve diğer programların \"Klasörde göster\" komutu"),
+                t!(
+                    "Win+E, masaüstündeki klasörler ve diğer programların \"Klasörde göster\" komutu"
+                ),
             ),
             Item::CatchExplorer => (
                 L::ExternalLink,
                 t!("Explorer pencerelerini yakala"),
-                t!("Explorer'da açılan bir klasör, onu kim açmış olursa olsun rustyfiles'ta açılır"),
+                t!(
+                    "Explorer'da açılan bir klasör, onu kim açmış olursa olsun rustyfiles'ta açılır"
+                ),
             ),
-            Item::Dock => (L::PanelBottom, t!("Dock"), t!("Görev çubuğu yerine Başlat, uygulamalar, tepsi ve saat; tek anahtarla kapanır")),
-            Item::Glass => (L::Sparkles, "HyperGlass", t!("Pencerelerin arkası cam gibi buzlu görünür")),
+            Item::Dock => (
+                L::PanelBottom,
+                t!("Dock"),
+                t!("Görev çubuğu yerine Başlat, uygulamalar, tepsi ve saat; tek anahtarla kapanır"),
+            ),
+            Item::Glass => (
+                L::Sparkles,
+                "HyperGlass",
+                t!("Pencerelerin arkası cam gibi buzlu görünür"),
+            ),
             Item::Archives => (
                 L::FileArchive,
                 t!("Arşivler rustyfiles'ta açılsın"),
                 t!("Zip, 7z, rar çift tıklayınca açılır; Windows'un sayfasında rustyfiles'ı seçin"),
             ),
-            Item::Dialogs => (L::FolderOpen, t!("Aç / Kaydet pencereleri"), t!("Diğer programların dosya açma ve kaydetme pencereleri rustyfiles ile açılır")),
-            Item::Background => (L::Zap, t!("Arka planda çalış"), t!("Pencere kapanınca da hazır bekler; klasörler birkaç kat hızlı açılır")),
-            Item::StartWithWindows => (L::Power, t!("Windows ile başlat"), t!("Oturum açılınca arka planda başlar")),
+            Item::Dialogs => (
+                L::FolderOpen,
+                t!("Aç / Kaydet pencereleri"),
+                t!("Diğer programların dosya açma ve kaydetme pencereleri rustyfiles ile açılır"),
+            ),
+            Item::Background => (
+                L::Zap,
+                t!("Arka planda çalış"),
+                t!("Pencere kapanınca da hazır bekler; klasörler birkaç kat hızlı açılır"),
+            ),
+            Item::StartWithWindows => (
+                L::Power,
+                t!("Windows ile başlat"),
+                t!("Oturum açılınca arka planda başlar"),
+            ),
             Item::Admin => (
                 L::ShieldCheck,
                 t!("Yönetici izni gereken özellikler"),
-                t!("Windows bir kez izin sorar; sonra örneğin sabit diskte Disk kullanımı çok daha hızlı çıkar"),
+                t!(
+                    "Windows bir kez izin sorar; sonra örneğin sabit diskte Disk kullanımı çok daha hızlı çıkar"
+                ),
             ),
         }
     }
@@ -353,7 +453,10 @@ fn in_background(cx: &mut App, job: impl FnOnce() + Send + 'static) {
 
 /// Windows' Default apps page for rustyfiles: only the user can pick the default app for archives there.
 fn open_default_apps() {
-    let page = format!("ms-settings:defaultapps?registeredAppUser={}", rf_win::default_fm::APP_NAME);
+    let page = format!(
+        "ms-settings:defaultapps?registeredAppUser={}",
+        rf_win::default_fm::APP_NAME
+    );
     if let Err(e) = rf_win::shell::open(std::path::Path::new(&page)) {
         log::warn!("default apps page: {e:#}");
     }
@@ -363,8 +466,14 @@ fn turn(item: Item, on: bool, cx: &mut App) {
     match item {
         Item::FileManager => in_background(cx, move || {
             let classes = rf_win::default_fm::CLASSES;
-            let exe = std::env::current_exe().map(|e| rf_win::package::launch_path(&e).display().to_string()).unwrap_or_default();
-            let r = if on { rf_win::default_fm::enable(&exe, classes) } else { rf_win::default_fm::disable(classes) };
+            let exe = std::env::current_exe()
+                .map(|e| rf_win::package::launch_path(&e).display().to_string())
+                .unwrap_or_default();
+            let r = if on {
+                rf_win::default_fm::enable(&exe, classes)
+            } else {
+                rf_win::default_fm::disable(classes)
+            };
             if let Err(e) = r {
                 log::warn!("default file manager: {e:#}");
             }
@@ -424,7 +533,10 @@ pub fn quick_setup(p: &Palette, width: f32, cx: &App) -> AnyElement {
     let n = now();
     // running in the background is on by default: its row is shown only while it is off, or it would be turned off by people who
     // take a switch that is on already for one they do not need (the user, 2026-12-11)
-    let items: Vec<Item> = ITEMS.into_iter().filter(|i| i.offered(&n) && !(*i == Item::Background && s.run_in_background)).collect();
+    let items: Vec<Item> = ITEMS
+        .into_iter()
+        .filter(|i| i.offered(&n) && !(*i == Item::Background && s.run_in_background))
+        .collect();
     let done = items.iter().filter(|i| i.is_on(s, &n)).count();
     let cols = if width >= 900. { 2 } else { 1 };
     let mut grid = div().grid().grid_cols(cols).gap_x_4().gap_y_1();
@@ -432,7 +544,9 @@ pub fn quick_setup(p: &Palette, width: f32, cx: &App) -> AnyElement {
         let (icon, title, line) = item.texts();
         let on = item.is_on(s, &n);
         let control = if item == Item::Archives {
-            crate::settings_view::button("qs-archives", p, t!("Seç"), |_, cx| turn(Item::Archives, true, cx))
+            crate::settings_view::button("qs-archives", p, t!("Seç"), |_, cx| {
+                turn(Item::Archives, true, cx)
+            })
         } else {
             crate::settings_view::switch(("qs", item as usize), p, on, move |window, cx| {
                 turn(item, !on, cx);
@@ -445,7 +559,11 @@ pub fn quick_setup(p: &Palette, width: f32, cx: &App) -> AnyElement {
                 .py_1p5()
                 .items_center()
                 .min_w_0()
-                .child(Icon::new(icon).size(px(16.)).text_color(if on { p.accent } else { p.text_secondary }))
+                .child(Icon::new(icon).size(px(16.)).text_color(if on {
+                    p.accent
+                } else {
+                    p.text_secondary
+                }))
                 .child(
                     v_flex()
                         .flex_1()
@@ -493,26 +611,46 @@ pub fn quick_setup(p: &Palette, width: f32, cx: &App) -> AnyElement {
 impl Tip {
     fn texts(self) -> (L, &'static str, &'static str) {
         match self {
-            Tip::FileManager => (L::AppWindow, t!("Win+E ve masaüstündeki klasörler hâlâ Explorer'ı açıyor. rustyfiles'ta açılsınlar mı?"), t!("Aç")),
+            Tip::FileManager => (
+                L::AppWindow,
+                t!(
+                    "Win+E ve masaüstündeki klasörler hâlâ Explorer'ı açıyor. rustyfiles'ta açılsınlar mı?"
+                ),
+                t!("Aç"),
+            ),
             Tip::CatchExplorer => (
                 L::ExternalLink,
-                t!("Bazı programlar Explorer'ı kendileri açıyor. O pencereler de rustyfiles'ta açılsın mı?"),
+                t!(
+                    "Bazı programlar Explorer'ı kendileri açıyor. O pencereler de rustyfiles'ta açılsın mı?"
+                ),
                 t!("Aç"),
             ),
             Tip::Archives => (
                 L::FileArchive,
-                t!("Arşivler çift tıklayınca da rustyfiles'ta açılabilir: Windows'un sayfasında rustyfiles'ı seçin."),
+                t!(
+                    "Arşivler çift tıklayınca da rustyfiles'ta açılabilir: Windows'un sayfasında rustyfiles'ı seçin."
+                ),
                 t!("Seç"),
             ),
             Tip::Admin => (
                 L::ShieldCheck,
-                t!("Bu sabit diskte Disk kullanımı çok daha hızlı çıkabilir. Yönetici izni gereken özellikleri açarsanız Windows bir kez sorar."),
+                t!(
+                    "Bu sabit diskte Disk kullanımı çok daha hızlı çıkabilir. Yönetici izni gereken özellikleri açarsanız Windows bir kez sorar."
+                ),
                 t!("Aç"),
             ),
-            Tip::Dock => (L::PanelBottom, t!("rustyfiles Dock'unu denemek ister misiniz? Görev çubuğunun yerine geçer, tek anahtarla kapanır."), t!("Dene")),
+            Tip::Dock => (
+                L::PanelBottom,
+                t!(
+                    "rustyfiles Dock'unu denemek ister misiniz? Görev çubuğunun yerine geçer, tek anahtarla kapanır."
+                ),
+                t!("Dene"),
+            ),
             Tip::Background => (
                 L::Zap,
-                t!("Arka planda çalışma kapalı, bu yüzden rustyfiles her pencerede sıfırdan başlıyor. Açarsanız klasörler birkaç kat hızlı açılır."),
+                t!(
+                    "Arka planda çalışma kapalı, bu yüzden rustyfiles her pencerede sıfırdan başlıyor. Açarsanız klasörler birkaç kat hızlı açılır."
+                ),
                 t!("Aç"),
             ),
         }
@@ -533,7 +671,10 @@ impl Tip {
 /// Something on screen showed that a tip would help (an archive browsed here, a hard disk walked without the helper).
 pub fn wanted(t: Tip, cx: &mut App) {
     let s = cx.global::<Settings>();
-    if s.tips_off || s.tips_done.iter().any(|d| d == t.key()) || s.tips_waiting.iter().any(|w| w == t.key()) {
+    if s.tips_off
+        || s.tips_done.iter().any(|d| d == t.key())
+        || s.tips_waiting.iter().any(|w| w == t.key())
+    {
         return;
     }
     settings::update(cx, |s| note_wanted(t, s));

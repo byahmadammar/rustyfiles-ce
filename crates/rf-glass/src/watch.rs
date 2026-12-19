@@ -14,19 +14,38 @@ use std::sync::OnceLock;
 
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent};
-use windows::Win32::UI::WindowsAndMessaging::{DispatchMessageW, EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_MENUPOPUPSTART, GetMessageW, MSG, TranslateMessage, WINEVENT_OUTOFCONTEXT};
+use windows::Win32::UI::WindowsAndMessaging::{
+    DispatchMessageW, EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_MENUPOPUPSTART, GetMessageW, MSG,
+    TranslateMessage, WINEVENT_OUTOFCONTEXT,
+};
 
 use super::Cmd;
 
 /// Whether the hook is set (`None`: not started yet).
 static HOOKED: OnceLock<bool> = OnceLock::new();
 
-unsafe extern "system" fn on_foreground(_hook: HWINEVENTHOOK, _event: u32, _hwnd: HWND, _id_object: i32, _id_child: i32, _thread: u32, _time: u32) {
+unsafe extern "system" fn on_foreground(
+    _hook: HWINEVENTHOOK,
+    _event: u32,
+    _hwnd: HWND,
+    _id_object: i32,
+    _id_child: i32,
+    _thread: u32,
+    _time: u32,
+) {
     // runs on the watch thread: only wake the engine, which looks at who is in front itself
     super::send_if_running(Cmd::CareChanged);
 }
 
-unsafe extern "system" fn on_menu(_hook: HWINEVENTHOOK, _event: u32, _hwnd: HWND, _id_object: i32, _id_child: i32, _thread: u32, _time: u32) {
+unsafe extern "system" fn on_menu(
+    _hook: HWINEVENTHOOK,
+    _event: u32,
+    _hwnd: HWND,
+    _id_object: i32,
+    _id_child: i32,
+    _thread: u32,
+    _time: u32,
+) {
     // a popup menu of some program opened: it may stand over a glass window (a tray menu over the dock), see `crossproc.rs`
     super::send_if_running(Cmd::ScanNow);
 }

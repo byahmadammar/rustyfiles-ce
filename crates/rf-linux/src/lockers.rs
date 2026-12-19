@@ -60,8 +60,11 @@ fn holding_files(paths: &[PathBuf]) -> Vec<Locker> {
 /// Whether the program has one of `wanted` open. Another user's folder of descriptors is not
 /// readable and counts as holding nothing.
 fn holds_any(pid: u32, wanted: &HashSet<PathBuf>) -> bool {
-    let Ok(fds) = std::fs::read_dir(format!("/proc/{pid}/fd")) else { return false };
-    fds.flatten().any(|fd| std::fs::read_link(fd.path()).is_ok_and(|target| wanted.contains(&target)))
+    let Ok(fds) = std::fs::read_dir(format!("/proc/{pid}/fd")) else {
+        return false;
+    };
+    fds.flatten()
+        .any(|fd| std::fs::read_link(fd.path()).is_ok_and(|target| wanted.contains(&target)))
 }
 
 /// The files to ask about: each file as it is, a folder's files (see the module).
@@ -82,7 +85,9 @@ fn files_of(paths: &[PathBuf]) -> Vec<PathBuf> {
 }
 
 fn walk(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) {
-    let Ok(rd) = std::fs::read_dir(dir) else { return };
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return;
+    };
     let mut sub = Vec::new();
     for e in rd.flatten() {
         if out.len() >= MAX_FILES {
@@ -151,8 +156,12 @@ fn real(p: &Path) -> PathBuf {
 
 /// Every process id the kernel lists.
 fn pids() -> Vec<u32> {
-    let Ok(rd) = std::fs::read_dir("/proc") else { return Vec::new() };
-    rd.flatten().filter_map(|e| e.file_name().to_str()?.parse().ok()).collect()
+    let Ok(rd) = std::fs::read_dir("/proc") else {
+        return Vec::new();
+    };
+    rd.flatten()
+        .filter_map(|e| e.file_name().to_str()?.parse().ok())
+        .collect()
 }
 
 /// The program's name: its executable's file name, or the kernel's short name for it when the
@@ -187,8 +196,14 @@ pub fn can_close(l: &Locker) -> bool {
 /// Asks the program to close: `SIGTERM`, which a program may still answer by asking to save.
 /// Returns 1 when the signal was sent, 0 when the pid is not one we may signal.
 pub fn ask_to_close(pid: u32) -> usize {
-    let Some(raw) = target_pid(pid) else { return 0; };
-    if unsafe { libc::kill(raw, libc::SIGTERM) } == 0 { 1 } else { 0 }
+    let Some(raw) = target_pid(pid) else {
+        return 0;
+    };
+    if unsafe { libc::kill(raw, libc::SIGTERM) } == 0 {
+        1
+    } else {
+        0
+    }
 }
 
 /// Ends the program at once (unsaved work in it is lost): only on the user's explicit "Force close".
@@ -207,7 +222,9 @@ pub fn end(pid: u32) -> anyhow::Result<()> {
 
 /// Whether the process is still running.
 pub fn running(pid: u32) -> bool {
-    let Some(raw) = target_pid(pid) else { return false; };
+    let Some(raw) = target_pid(pid) else {
+        return false;
+    };
     if unsafe { libc::kill(raw, 0) } == 0 {
         true
     } else {
@@ -231,11 +248,17 @@ mod tests {
         assert!(held.iter().any(|l| l.pid == std::process::id()), "{held:?}");
         drop(f);
         let free = super::who_holds(&[path.clone()]).unwrap();
-        assert!(!free.iter().any(|l| l.pid == std::process::id()), "{free:?}");
+        assert!(
+            !free.iter().any(|l| l.pid == std::process::id()),
+            "{free:?}"
+        );
         // a folder is asked about through its files
         let f2 = std::fs::File::open(&path).unwrap();
         let by_folder = super::who_holds(&[dir.clone()]).unwrap();
-        assert!(by_folder.iter().any(|l| l.pid == std::process::id()), "{by_folder:?}");
+        assert!(
+            by_folder.iter().any(|l| l.pid == std::process::id()),
+            "{by_folder:?}"
+        );
         drop(f2);
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -249,9 +272,17 @@ mod tests {
         std::fs::create_dir_all(&inner).unwrap();
         std::fs::create_dir_all(base.join("worker")).unwrap();
         // (a program that waits in the folder)
-        let mut child = std::process::Command::new("sleep").arg("20").current_dir(&inner).spawn().unwrap();
+        let mut child = std::process::Command::new("sleep")
+            .arg("20")
+            .current_dir(&inner)
+            .spawn()
+            .unwrap();
         let pid = child.id();
-        let held = |d: &std::path::Path| super::working_in(&[d.to_path_buf()]).iter().any(|l| l.pid == pid);
+        let held = |d: &std::path::Path| {
+            super::working_in(&[d.to_path_buf()])
+                .iter()
+                .any(|l| l.pid == pid)
+        };
         let seen = (0..100).any(|_| {
             std::thread::sleep(std::time::Duration::from_millis(50));
             held(&inner)

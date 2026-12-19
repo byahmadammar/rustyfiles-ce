@@ -15,14 +15,19 @@ unsafe extern "system" {
 pub fn full_name() -> Option<String> {
     let mut len = 0u32;
     // ERROR_INSUFFICIENT_BUFFER with the length when packaged
-    if unsafe { GetCurrentPackageFullName(&mut len, std::ptr::null_mut()) } != 122 || len == 0 || len > 1024 {
+    if unsafe { GetCurrentPackageFullName(&mut len, std::ptr::null_mut()) } != 122
+        || len == 0
+        || len > 1024
+    {
         return None;
     }
     let mut buf = vec![0u16; len as usize];
     if unsafe { GetCurrentPackageFullName(&mut len, buf.as_mut_ptr()) } != 0 {
         return None;
     }
-    Some(String::from_utf16_lossy(&buf[..len.saturating_sub(1) as usize]))
+    Some(String::from_utf16_lossy(
+        &buf[..len.saturating_sub(1) as usize],
+    ))
 }
 
 /// Whether the Microsoft Store has an update of this app waiting. The Store edition still checks for updates, and the answer leads
@@ -41,7 +46,12 @@ pub fn store_update_available() -> anyhow::Result<bool> {
 /// changes with every Store update, and other programs may not start an exe there by its path. Anything else: `exe` itself.
 pub fn launch_path(exe: &std::path::Path) -> std::path::PathBuf {
     if is_packaged()
-        && let Some(alias) = std::env::var_os("LOCALAPPDATA").map(|d| std::path::PathBuf::from(d).join("Microsoft").join("WindowsApps").join("rustyfiles.exe"))
+        && let Some(alias) = std::env::var_os("LOCALAPPDATA").map(|d| {
+            std::path::PathBuf::from(d)
+                .join("Microsoft")
+                .join("WindowsApps")
+                .join("rustyfiles.exe")
+        })
         && alias.exists()
     {
         return alias;

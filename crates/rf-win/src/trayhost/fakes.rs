@@ -85,7 +85,10 @@ impl OwnerSend for FakeOwners {
     }
 
     fn allow_foreground(&self, pid: u32) {
-        self.inner.lock().log.push(format!("allow_foreground {pid}"));
+        self.inner
+            .lock()
+            .log
+            .push(format!("allow_foreground {pid}"));
     }
 
     fn send_notify(&self, hwnd: isize, msg: u32, wparam: usize, lparam: isize) -> bool {
@@ -94,7 +97,8 @@ impl OwnerSend for FakeOwners {
             return false;
         }
         g.sends += 1;
-        g.log.push(format!("send {hwnd:#x} {msg:#x} {wparam:#x} {lparam:#x}"));
+        g.log
+            .push(format!("send {hwnd:#x} {msg:#x} {wparam:#x} {lparam:#x}"));
         g.sent.push((hwnd, msg, wparam, lparam));
         true
     }
@@ -111,15 +115,26 @@ pub struct FakePixels {
 
 impl FakePixels {
     pub fn new() -> FakePixels {
-        FakePixels { pictures: Default::default(), reads: Default::default(), log: None }
+        FakePixels {
+            pictures: Default::default(),
+            reads: Default::default(),
+            log: None,
+        }
     }
 
     pub fn with_log(log: CallLog) -> FakePixels {
-        FakePixels { log: Some(log), ..FakePixels::new() }
+        FakePixels {
+            log: Some(log),
+            ..FakePixels::new()
+        }
     }
 
     pub fn set(&self, hicon: isize, w: u32, h: u32, fill: u8) {
-        self.pictures.lock().insert(hicon, IconBitmap::new(w, h, vec![fill; (w * h * 4) as usize]).expect("a fake picture within bounds"));
+        self.pictures.lock().insert(
+            hicon,
+            IconBitmap::new(w, h, vec![fill; (w * h * 4) as usize])
+                .expect("a fake picture within bounds"),
+        );
     }
 
     /// The handles that were read, in order.
@@ -160,7 +175,14 @@ pub struct FakeRelay {
 
 impl FakeRelay {
     pub fn new(target: Option<isize>, outcome: Outcome) -> FakeRelay {
-        FakeRelay { log: None, target: Mutex::new(target), outcome: Mutex::new(outcome), relayed: Mutex::new(Vec::new()), hook: Mutex::new(None), invalidated: AtomicUsize::new(0) }
+        FakeRelay {
+            log: None,
+            target: Mutex::new(target),
+            outcome: Mutex::new(outcome),
+            relayed: Mutex::new(Vec::new()),
+            hook: Mutex::new(None),
+            invalidated: AtomicUsize::new(0),
+        }
     }
 
     pub fn with_log(mut self, log: CallLog) -> FakeRelay {
@@ -248,7 +270,14 @@ struct WindowState {
 
 impl FakeWindow {
     pub fn new(log: CallLog) -> FakeWindow {
-        FakeWindow { log, state: Arc::new(Mutex::new(WindowState { exists: false, first: true, fail_create: false })) }
+        FakeWindow {
+            log,
+            state: Arc::new(Mutex::new(WindowState {
+                exists: false,
+                first: true,
+                fail_create: false,
+            })),
+        }
     }
 
     /// Whether a program looking for `Shell_TrayWnd` would find ours first.
@@ -295,7 +324,9 @@ impl TrayWindow for FakeWindow {
     }
 
     fn mirror(&mut self, explorer_tray: Option<isize>) {
-        self.log.lock().push(format!("window mirrored {explorer_tray:?}"));
+        self.log
+            .lock()
+            .push(format!("window mirrored {explorer_tray:?}"));
     }
 
     fn hwnd(&self) -> Option<isize> {

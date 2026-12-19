@@ -42,18 +42,33 @@ impl Render for Splash {
             .bg(rgb(0x0b0b0d))
             // (a click puts it away: should the new window ever not be seen, nobody needs the Task Manager for this one)
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.quit())
-            .children(self.frame.clone().map(|f| img(f).size_full().object_fit(ObjectFit::Cover)))
+            .children(
+                self.frame
+                    .clone()
+                    .map(|f| img(f).size_full().object_fit(ObjectFit::Cover)),
+            )
             // how far is not known: a stretch of orange runs along the bottom
             .child(
-                div().absolute().left_0().right_0().bottom_0().h(px(4.)).bg(hsla(0., 0., 1., 0.08)).child(
-                    div()
-                        .absolute()
-                        .top_0()
-                        .bottom_0()
-                        .w(px(W * 0.3))
-                        .bg(rgb(ORANGE))
-                        .with_animation("run", Animation::new(Duration::from_millis(1400)).repeat(), |d, t| d.left(px(-W * 0.3 + t * W * 1.3))),
-                ),
+                div()
+                    .absolute()
+                    .left_0()
+                    .right_0()
+                    .bottom_0()
+                    .h(px(4.))
+                    .bg(hsla(0., 0., 1., 0.08))
+                    .child(
+                        div()
+                            .absolute()
+                            .top_0()
+                            .bottom_0()
+                            .w(px(W * 0.3))
+                            .bg(rgb(ORANGE))
+                            .with_animation(
+                                "run",
+                                Animation::new(Duration::from_millis(1400)).repeat(),
+                                |d, t| d.left(px(-W * 0.3 + t * W * 1.3)),
+                            ),
+                    ),
             )
     }
 }
@@ -63,7 +78,9 @@ impl Render for Splash {
 fn play(send: impl Fn(Arc<RenderImage>) -> bool) {
     use image::AnimationDecoder as _;
     loop {
-        let Ok(dec) = image::codecs::webp::WebPDecoder::new(std::io::Cursor::new(ANIMATION)) else { return };
+        let Ok(dec) = image::codecs::webp::WebPDecoder::new(std::io::Cursor::new(ANIMATION)) else {
+            return;
+        };
         let mut due = Instant::now();
         let mut any = false;
         for f in dec.into_frames() {
@@ -96,17 +113,28 @@ fn play(send: impl Fn(Arc<RenderImage>) -> bool) {
 /// installed place was looked at; a portable copy lives in a folder of its own, so its new window was never seen, and the splash
 /// stayed until its two minutes were up.
 fn installed_exe() -> Option<PathBuf> {
-    exe_from_args(std::env::args()).or_else(|| Some(PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join("rustyfiles").join("current").join("rustyfiles.exe")))
+    exe_from_args(std::env::args()).or_else(|| {
+        Some(
+            PathBuf::from(std::env::var_os("LOCALAPPDATA")?)
+                .join("rustyfiles")
+                .join("current")
+                .join("rustyfiles.exe"),
+        )
+    })
 }
 
 /// The `--exe=<path>` among the arguments.
 fn exe_from_args(args: impl IntoIterator<Item = String>) -> Option<PathBuf> {
-    args.into_iter().find_map(|a| a.strip_prefix("--exe=").map(PathBuf::from)).filter(|p| !p.as_os_str().is_empty())
+    args.into_iter()
+        .find_map(|a| a.strip_prefix("--exe=").map(PathBuf::from))
+        .filter(|p| !p.as_os_str().is_empty())
 }
 
 /// The processes of the installed rustyfiles that show a taskbar window (a check that waits on no window: issue 1711).
 fn installed_windows() -> Vec<u32> {
-    let Some(exe) = installed_exe() else { return Vec::new() };
+    let Some(exe) = installed_exe() else {
+        return Vec::new();
+    };
     rf_win::tasklist::processes_with_task_windows(&exe)
 }
 
@@ -115,7 +143,11 @@ pub fn run() {
     let before = installed_windows();
     gpui_kit::application().run(move |cx| {
         let options = WindowOptions {
-            window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size(px(W), px(H)), cx))),
+            window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
+                None,
+                size(px(W), px(H)),
+                cx,
+            ))),
             titlebar: None,
             focus: false,
             show: true,
@@ -125,7 +157,12 @@ pub fn run() {
             is_minimizable: false,
             ..Default::default()
         };
-        let view = match cx.open_window_sync(options, |_, cx| cx.new(|_| Splash { frame: None, old: Vec::new() })) {
+        let view = match cx.open_window_sync(options, |_, cx| {
+            cx.new(|_| Splash {
+                frame: None,
+                old: Vec::new(),
+            })
+        }) {
             Ok(w) => w,
             Err(e) => {
                 log::warn!("update splash: {e:#}");
@@ -170,21 +207,32 @@ pub fn run() {
         // never came back kept the window on screen until something else took the foreground (issue 1711).
         cx.spawn(async move |cx| {
             cx.background_executor().timer(GIVE_UP).await;
-            log::warn!("update splash: no window of the updated app after {} s; closing", GIVE_UP.as_secs());
+            log::warn!(
+                "update splash: no window of the updated app after {} s; closing",
+                GIVE_UP.as_secs()
+            );
             let _ = cx.update(|cx| cx.quit());
         })
         .detach();
         cx.spawn(async move |cx| {
             loop {
-                cx.background_executor().timer(Duration::from_millis(300)).await;
+                cx.background_executor()
+                    .timer(Duration::from_millis(300))
+                    .await;
                 let before = before.clone();
                 let done = cx
                     .background_executor()
-                    .spawn(async move { installed_windows().into_iter().any(|pid| !before.contains(&pid)) })
+                    .spawn(async move {
+                        installed_windows()
+                            .into_iter()
+                            .any(|pid| !before.contains(&pid))
+                    })
                     .await;
                 if done {
                     // a moment for the new window to draw before this one goes
-                    cx.background_executor().timer(Duration::from_millis(400)).await;
+                    cx.background_executor()
+                        .timer(Duration::from_millis(400))
+                        .await;
                     let _ = cx.update(|cx| cx.quit());
                     break;
                 }
@@ -219,16 +267,30 @@ pub fn launch() -> Option<std::process::Child> {
 mod tests {
     #[test]
     fn the_splash_waits_for_the_exe_it_was_started_for() {
-        let args = ["x.exe", "--update-splash", r"--exe=D:\Tools\rustyfiles\current\rustyfiles.exe"].map(String::from);
-        assert_eq!(super::exe_from_args(args), Some(std::path::PathBuf::from(r"D:\Tools\rustyfiles\current\rustyfiles.exe")));
-        assert_eq!(super::exe_from_args(["x.exe", "--update-splash"].map(String::from)), None);
+        let args = [
+            "x.exe",
+            "--update-splash",
+            r"--exe=D:\Tools\rustyfiles\current\rustyfiles.exe",
+        ]
+        .map(String::from);
+        assert_eq!(
+            super::exe_from_args(args),
+            Some(std::path::PathBuf::from(
+                r"D:\Tools\rustyfiles\current\rustyfiles.exe"
+            ))
+        );
+        assert_eq!(
+            super::exe_from_args(["x.exe", "--update-splash"].map(String::from)),
+            None
+        );
     }
 
     /// The animation in the exe decodes: frames at 2x, a frame rate near 30 a second.
     #[test]
     fn animation_decodes() {
         use image::AnimationDecoder as _;
-        let dec = image::codecs::webp::WebPDecoder::new(std::io::Cursor::new(super::ANIMATION)).unwrap();
+        let dec =
+            image::codecs::webp::WebPDecoder::new(std::io::Cursor::new(super::ANIMATION)).unwrap();
         let frames: Vec<_> = dec.into_frames().collect::<Result<_, _>>().unwrap();
         assert!(frames.len() > 60, "{} frames", frames.len());
         let f = &frames[0];

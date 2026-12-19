@@ -18,7 +18,11 @@ pub fn csv(sheet: &Sheet, sep: char) -> Vec<u8> {
             let Some(cell) = row.get(i) else { continue };
             let text = cell.text();
             let looks_typed = matches!(cell, Cell::Text(t) if !matches!(Cell::infer(t, false), Cell::Text(_)) || !matches!(Cell::infer(t, true), Cell::Text(_)));
-            if looks_typed || text.contains([sep, '"', '\r', '\n']) || text.starts_with(' ') || text.ends_with(' ') {
+            if looks_typed
+                || text.contains([sep, '"', '\r', '\n'])
+                || text.starts_with(' ')
+                || text.ends_with(' ')
+            {
                 out.push('"');
                 out.push_str(&text.replace('"', "\"\""));
                 out.push('"');
@@ -38,7 +42,12 @@ pub fn json(sheet: &Sheet, compact: bool) -> Vec<u8> {
     let mut keys: Vec<String> = Vec::with_capacity(width);
     let mut used = std::collections::HashSet::new();
     for i in 0..width {
-        let mut key = sheet.rows.first().and_then(|r| r.get(i)).map(Cell::text).unwrap_or_default();
+        let mut key = sheet
+            .rows
+            .first()
+            .and_then(|r| r.get(i))
+            .map(Cell::text)
+            .unwrap_or_default();
         if key.is_empty() {
             key = format!("column {}", i + 1);
         }
@@ -55,15 +64,24 @@ pub fn json(sheet: &Sheet, compact: bool) -> Vec<u8> {
             Cell::Empty => "null".into(),
             Cell::Text(s) => serde_json::to_string(s).unwrap_or_default(),
             Cell::Int(i) => i.to_string(),
-            Cell::Number(n) => serde_json::Number::from_f64(*n).map(|n| n.to_string()).unwrap_or_else(|| "null".into()),
+            Cell::Number(n) => serde_json::Number::from_f64(*n)
+                .map(|n| n.to_string())
+                .unwrap_or_else(|| "null".into()),
             Cell::Bool(b) => b.to_string(),
             Cell::Date(d) => format!("\"{}\"", d.iso('T')),
         }
     };
-    let quoted_keys: Vec<String> = keys.iter().map(|k| serde_json::to_string(k).unwrap_or_default()).collect();
+    let quoted_keys: Vec<String> = keys
+        .iter()
+        .map(|k| serde_json::to_string(k).unwrap_or_default())
+        .collect();
     let rows = sheet.rows.iter().skip(1);
     let mut out = String::new();
-    let (nl, ind1, ind2) = if compact { ("", "", "") } else { ("\n", "  ", "    ") };
+    let (nl, ind1, ind2) = if compact {
+        ("", "", "")
+    } else {
+        ("\n", "  ", "    ")
+    };
     out.push('[');
     out.push_str(nl);
     let mut first = true;
@@ -168,7 +186,9 @@ pub fn markdown(sheet: &Sheet) -> Vec<u8> {
         s
     };
     let line = |row: &[Cell]| -> String {
-        let cells: Vec<String> = (0..width).map(|i| row.get(i).map(&cell).unwrap_or_default()).collect();
+        let cells: Vec<String> = (0..width)
+            .map(|i| row.get(i).map(&cell).unwrap_or_default())
+            .collect();
         format!("| {} |\n", cells.join(" | "))
     };
     let mut out = String::new();
@@ -176,8 +196,18 @@ pub fn markdown(sheet: &Sheet) -> Vec<u8> {
     out.push_str(&line(sheet.rows.first().unwrap_or(&empty)));
     let aligns: Vec<&str> = (0..width)
         .map(|i| {
-            let body: Vec<&Cell> = sheet.rows.iter().skip(1).filter_map(|r| r.get(i)).filter(|c| !c.is_empty()).collect();
-            if !body.is_empty() && body.iter().all(|c| c.is_number()) { "---:" } else { "---" }
+            let body: Vec<&Cell> = sheet
+                .rows
+                .iter()
+                .skip(1)
+                .filter_map(|r| r.get(i))
+                .filter(|c| !c.is_empty())
+                .collect();
+            if !body.is_empty() && body.iter().all(|c| c.is_number()) {
+                "---:"
+            } else {
+                "---"
+            }
         })
         .collect();
     out.push_str(&format!("| {} |\n", aligns.join(" | ")));
@@ -195,14 +225,33 @@ fn sheet_names(sheets: &[Sheet]) -> Vec<String> {
         .iter()
         .enumerate()
         .map(|(i, s)| {
-            let clean: String = s.name.chars().map(|c| if "[]:*?/\\".contains(c) || c.is_control() { '_' } else { c }).collect();
+            let clean: String = s
+                .name
+                .chars()
+                .map(|c| {
+                    if "[]:*?/\\".contains(c) || c.is_control() {
+                        '_'
+                    } else {
+                        c
+                    }
+                })
+                .collect();
             let clean = clean.trim_matches('\'').trim();
-            let base: String = if clean.is_empty() || clean.eq_ignore_ascii_case("history") { format!("Sheet{}", i + 1) } else { clean.chars().take(31).collect() };
+            let base: String = if clean.is_empty() || clean.eq_ignore_ascii_case("history") {
+                format!("Sheet{}", i + 1)
+            } else {
+                clean.chars().take(31).collect()
+            };
             let mut name = base.clone();
             let mut n = 2;
             while !used.insert(name.to_lowercase()) {
                 let tail = format!(" ({n})");
-                name = format!("{}{tail}", base.chars().take(31 - tail.chars().count()).collect::<String>());
+                name = format!(
+                    "{}{tail}",
+                    base.chars()
+                        .take(31 - tail.chars().count())
+                        .collect::<String>()
+                );
                 n += 1;
             }
             name
@@ -218,7 +267,10 @@ pub fn xlsx(workbook: &Workbook) -> Result<Vec<u8>> {
     let date_time = Format::new().set_num_format("yyyy-mm-dd hh:mm:ss");
     let names = sheet_names(workbook);
     for (sheet, name) in workbook.iter().zip(&names) {
-        anyhow::ensure!(sheet.rows.len() <= 1_048_576 && sheet.width() <= 16_384, "{name}: more rows or columns than an Excel sheet holds");
+        anyhow::ensure!(
+            sheet.rows.len() <= 1_048_576 && sheet.width() <= 16_384,
+            "{name}: more rows or columns than an Excel sheet holds"
+        );
         let ws = book.add_worksheet();
         ws.set_name(name)?;
         for (r, row) in sheet.rows.iter().enumerate() {
@@ -227,7 +279,10 @@ pub fn xlsx(workbook: &Workbook) -> Result<Vec<u8>> {
                 match cell {
                     Cell::Empty => {}
                     Cell::Text(s) => {
-                        anyhow::ensure!(s.chars().count() <= 32_767, "{name}: a cell is longer than Excel allows (32767 characters)");
+                        anyhow::ensure!(
+                            s.chars().count() <= 32_767,
+                            "{name}: a cell is longer than Excel allows (32767 characters)"
+                        );
                         ws.write_string(r, c, s)?;
                     }
                     // (Excel keeps 15 digits: a longer whole number would be cut, so it goes in as the text it is)
@@ -244,10 +299,21 @@ pub fn xlsx(workbook: &Workbook) -> Result<Vec<u8>> {
                         ws.write_boolean(r, c, *b)?;
                     }
                     Cell::Date(d) => {
-                        let made = ExcelDateTime::from_ymd(d.year, d.month, d.day).and_then(|x| if d.time { x.and_hms(d.hour as u16, d.minute, d.second) } else { Ok(x) });
+                        let made = ExcelDateTime::from_ymd(d.year, d.month, d.day).and_then(|x| {
+                            if d.time {
+                                x.and_hms(d.hour as u16, d.minute, d.second)
+                            } else {
+                                Ok(x)
+                            }
+                        });
                         match made {
                             Ok(x) => {
-                                ws.write_datetime_with_format(r, c, &x, if d.time { &date_time } else { &date })?;
+                                ws.write_datetime_with_format(
+                                    r,
+                                    c,
+                                    &x,
+                                    if d.time { &date_time } else { &date },
+                                )?;
                             }
                             Err(_) => {
                                 ws.write_string(r, c, d.iso(' '))?;
@@ -315,7 +381,11 @@ fn ods_text(line: &str) -> String {
 }
 
 fn ods_cell(cell: &Cell, out: &mut String) {
-    let paragraphs = |text: &str| -> String { text.split('\n').map(|l| format!("<text:p>{}</text:p>", ods_text(l.trim_end_matches('\r')))).collect() };
+    let paragraphs = |text: &str| -> String {
+        text.split('\n')
+            .map(|l| format!("<text:p>{}</text:p>", ods_text(l.trim_end_matches('\r'))))
+            .collect()
+    };
     match cell {
         Cell::Empty => out.push_str("<table:table-cell/>"),
         Cell::Text(s) => out.push_str(&format!("<table:table-cell office:value-type=\"string\" calcext:value-type=\"string\">{}</table:table-cell>", paragraphs(s))),
@@ -374,7 +444,10 @@ pub fn ods(workbook: &Workbook) -> Result<Vec<u8>> {
     let manifest = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<manifest:manifest xmlns:manifest=\"urn:oasis:names:tc:opendocument:xmlns:manifest:1.0\" manifest:version=\"1.3\">\n<manifest:file-entry manifest:full-path=\"/\" manifest:version=\"1.3\" manifest:media-type=\"application/vnd.oasis.opendocument.spreadsheet\"/>\n<manifest:file-entry manifest:full-path=\"content.xml\" manifest:media-type=\"text/xml\"/>\n</manifest:manifest>\n";
     let mut zip = ZipWriter::new(std::io::Cursor::new(Vec::new()));
     // (the mimetype first and stored, as the standard asks: programs sniff the type from the first bytes)
-    zip.start_file("mimetype", SimpleFileOptions::default().compression_method(CompressionMethod::Stored))?;
+    zip.start_file(
+        "mimetype",
+        SimpleFileOptions::default().compression_method(CompressionMethod::Stored),
+    )?;
     zip.write_all(b"application/vnd.oasis.opendocument.spreadsheet")?;
     let deflated = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
     zip.start_file("META-INF/manifest.xml", deflated)?;
@@ -384,13 +457,15 @@ pub fn ods(workbook: &Workbook) -> Result<Vec<u8>> {
     Ok(zip.finish()?.into_inner())
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn sheet(rows: Vec<Vec<Cell>>) -> Sheet {
-        Sheet { name: "S".into(), rows }
+        Sheet {
+            name: "S".into(),
+            rows,
+        }
     }
 
     fn t(s: &str) -> Cell {
@@ -399,12 +474,27 @@ mod tests {
 
     #[test]
     fn csv_quotes_what_it_must() {
-        let s = sheet(vec![vec![t("a,b"), t("007"), t("say \"x\""), t("ç"), Cell::Number(2.5)], vec![Cell::Empty, t("plain")]]);
+        let s = sheet(vec![
+            vec![
+                t("a,b"),
+                t("007"),
+                t("say \"x\""),
+                t("ç"),
+                Cell::Number(2.5),
+            ],
+            vec![Cell::Empty, t("plain")],
+        ]);
         let out = String::from_utf8(csv(&s, ',')).unwrap();
-        assert_eq!(out, "\u{feff}\"a,b\",007,\"say \"\"x\"\"\",ç,2.5\r\n,plain,,,\r\n");
+        assert_eq!(
+            out,
+            "\u{feff}\"a,b\",007,\"say \"\"x\"\"\",ç,2.5\r\n,plain,,,\r\n"
+        );
         assert!(csv(&s, '\t').starts_with(&[0xEF, 0xBB, 0xBF]));
         let typed = sheet(vec![vec![t("123"), t("2024-01-01"), t("true")]]);
-        assert_eq!(String::from_utf8(csv(&typed, ',')).unwrap(), "\u{feff}\"123\",\"2024-01-01\",\"true\"\r\n");
+        assert_eq!(
+            String::from_utf8(csv(&typed, ',')).unwrap(),
+            "\u{feff}\"123\",\"2024-01-01\",\"true\"\r\n"
+        );
     }
 
     #[test]
@@ -415,25 +505,49 @@ mod tests {
             vec![Cell::Empty, Cell::Number(1.5)],
         ]);
         let v: serde_json::Value = serde_json::from_slice(&json(&s, false)).unwrap();
-        assert_eq!(v, serde_json::json!([{"name": "a", "column 2": 1, "name (2)": true}, {"name": null, "column 2": 1.5, "name (2)": null}]));
-        assert_eq!(json(&s, true).iter().filter(|&&b| b == b'\n').count(), 0, "compact: one line");
+        assert_eq!(
+            v,
+            serde_json::json!([{"name": "a", "column 2": 1, "name (2)": true}, {"name": null, "column 2": 1.5, "name (2)": null}])
+        );
+        assert_eq!(
+            json(&s, true).iter().filter(|&&b| b == b'\n').count(),
+            0,
+            "compact: one line"
+        );
     }
 
     #[test]
     fn html_and_markdown_tables_escape_their_cells() {
-        let s = sheet(vec![vec![t("Name"), t("Qty")], vec![t("a|b <i>\nnext"), Cell::Int(3)], vec![t("x"), Cell::Int(4)]]);
+        let s = sheet(vec![
+            vec![t("Name"), t("Qty")],
+            vec![t("a|b <i>\nnext"), Cell::Int(3)],
+            vec![t("x"), Cell::Int(4)],
+        ]);
         let h = String::from_utf8(html(&s, "T & co")).unwrap();
         assert!(h.contains("<title>T &amp; co</title>"));
         assert!(h.contains("<th>Name</th><th>Qty</th>"));
         assert!(h.contains("<td>a|b &lt;i&gt;<br>next</td><td class=\"num\">3</td>"));
         let m = String::from_utf8(markdown(&s)).unwrap();
-        assert_eq!(m, "| Name | Qty |\n| --- | ---: |\n| a\\|b \\<i\\><br>next | 3 |\n| x | 4 |\n");
+        assert_eq!(
+            m,
+            "| Name | Qty |\n| --- | ---: |\n| a\\|b \\<i\\><br>next | 3 |\n| x | 4 |\n"
+        );
     }
 
     #[test]
     fn sheet_names_are_ones_excel_takes() {
-        let named = |n: &str| Sheet { name: n.into(), rows: vec![] };
-        let got = sheet_names(&[named("a/b"), named("A_B"), named(""), named("History"), named(&"x".repeat(40)), named("'q'")]);
+        let named = |n: &str| Sheet {
+            name: n.into(),
+            rows: vec![],
+        };
+        let got = sheet_names(&[
+            named("a/b"),
+            named("A_B"),
+            named(""),
+            named("History"),
+            named(&"x".repeat(40)),
+            named("'q'"),
+        ]);
         assert_eq!(got[0], "a_b");
         assert_eq!(got[1], "A_B (2)");
         assert_eq!(got[2], "Sheet3");

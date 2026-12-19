@@ -16,12 +16,19 @@ pub struct Arranged {
 
 /// `order` is the user's list (first = leftmost). Icons the list does not name come after the ones it names, in the order they
 /// arrived. `in_overflow` names the icons the user sent to the overflow. Icons that ask to be hidden (`NIS_HIDDEN`) are in neither.
-pub fn arrange(icons: &[TrayIcon], order: &[StableKey], in_overflow: &HashSet<StableKey>) -> Arranged {
+pub fn arrange(
+    icons: &[TrayIcon],
+    order: &[StableKey],
+    in_overflow: &HashSet<StableKey>,
+) -> Arranged {
     let mut shown: Vec<&TrayIcon> = icons.iter().filter(|i| !i.hidden()).collect();
     // (a stable sort by position in the list; unnamed icons share the last position and keep their arrival order)
     shown.sort_by_key(|i| {
         let k = i.stable_key();
-        (order.iter().position(|o| *o == k).unwrap_or(usize::MAX), i.added_seq)
+        (
+            order.iter().position(|o| *o == k).unwrap_or(usize::MAX),
+            i.added_seq,
+        )
     });
     let mut out = Arranged::default();
     for i in shown {
@@ -35,14 +42,24 @@ pub fn arrange(icons: &[TrayIcon], order: &[StableKey], in_overflow: &HashSet<St
 }
 
 /// The list after the user moved icon `from` to the place of icon `to` (both by key); keys not in the list are added at the end first.
-pub fn move_key(order: &[StableKey], all: &[StableKey], from: &StableKey, to: &StableKey) -> Vec<StableKey> {
+pub fn move_key(
+    order: &[StableKey],
+    all: &[StableKey],
+    from: &StableKey,
+    to: &StableKey,
+) -> Vec<StableKey> {
     let mut list: Vec<StableKey> = order.to_vec();
     for k in all {
         if !list.contains(k) {
             list.push(k.clone());
         }
     }
-    let (Some(a), Some(b)) = (list.iter().position(|k| k == from), list.iter().position(|k| k == to)) else { return list };
+    let (Some(a), Some(b)) = (
+        list.iter().position(|k| k == from),
+        list.iter().position(|k| k == to),
+    ) else {
+        return list;
+    };
     let k = list.remove(a);
     list.insert(b, k);
     list
@@ -62,34 +79,62 @@ mod tests {
                 d.state = 1;
                 d.state_mask = 1;
             }
-            m.apply(&req(Nim::Add, d), Prepared { owner: Some((1, exe.to_string())), ..Default::default() });
+            m.apply(
+                &req(Nim::Add, d),
+                Prepared {
+                    owner: Some((1, exe.to_string())),
+                    ..Default::default()
+                },
+            );
         }
         m
     }
 
     fn key(exe: &str, uid: u32) -> StableKey {
-        StableKey::ExeUid { exe: exe.into(), uid }
+        StableKey::ExeUid {
+            exe: exe.into(),
+            uid,
+        }
     }
 
     #[test]
     fn default_order_is_arrival_order() {
-        let m = model_with(&[(1, 1, "a.exe", false), (2, 1, "b.exe", false), (3, 1, "c.exe", false)]);
+        let m = model_with(&[
+            (1, 1, "a.exe", false),
+            (2, 1, "b.exe", false),
+            (3, 1, "c.exe", false),
+        ]);
         let a = arrange(m.icons(), &[], &HashSet::new());
-        assert_eq!(a.visible, m.icons().iter().map(|i| i.id).collect::<Vec<_>>());
+        assert_eq!(
+            a.visible,
+            m.icons().iter().map(|i| i.id).collect::<Vec<_>>()
+        );
         assert!(a.overflow.is_empty());
     }
 
     #[test]
     fn the_users_order_comes_first_and_new_icons_follow() {
-        let m = model_with(&[(1, 1, "a.exe", false), (2, 1, "b.exe", false), (3, 1, "c.exe", false)]);
+        let m = model_with(&[
+            (1, 1, "a.exe", false),
+            (2, 1, "b.exe", false),
+            (3, 1, "c.exe", false),
+        ]);
         let ids: Vec<IconId> = m.icons().iter().map(|i| i.id).collect();
-        let a = arrange(m.icons(), &[key("c.exe", 1), key("a.exe", 1)], &HashSet::new());
+        let a = arrange(
+            m.icons(),
+            &[key("c.exe", 1), key("a.exe", 1)],
+            &HashSet::new(),
+        );
         assert_eq!(a.visible, vec![ids[2], ids[0], ids[1]]);
     }
 
     #[test]
     fn overflow_and_hidden() {
-        let m = model_with(&[(1, 1, "a.exe", false), (2, 1, "b.exe", true), (3, 1, "c.exe", false)]);
+        let m = model_with(&[
+            (1, 1, "a.exe", false),
+            (2, 1, "b.exe", true),
+            (3, 1, "c.exe", false),
+        ]);
         let ids: Vec<IconId> = m.icons().iter().map(|i| i.id).collect();
         let over: HashSet<StableKey> = [key("c.exe", 1)].into_iter().collect();
         let a = arrange(m.icons(), &[], &over);
@@ -104,7 +149,10 @@ mod tests {
         let order = [key("b.exe", 1), key("a.exe", 1)];
         let m = model_with(&[(900, 1, "a.exe", false), (901, 1, "B.EXE", false)]);
         let ids: Vec<IconId> = m.icons().iter().map(|i| i.id).collect();
-        assert_eq!(arrange(m.icons(), &order, &HashSet::new()).visible, vec![ids[1], ids[0]]);
+        assert_eq!(
+            arrange(m.icons(), &order, &HashSet::new()).visible,
+            vec![ids[1], ids[0]]
+        );
     }
 
     #[test]

@@ -7,36 +7,51 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use windows::Win32::Devices::DeviceAndDriverInstallation::{
-    CM_Disable_DevNode, CM_Enable_DevNode, CM_Get_Device_IDW, CM_Get_Parent, CM_Locate_DevNodeW, CM_DISABLE_UI_NOT_OK, CM_LOCATE_DEVNODE_NORMAL, CR_ACCESS_DENIED,
-    CR_NO_SUCH_DEVNODE, CR_SUCCESS, DIGCF_DEVICEINTERFACE, DIGCF_PRESENT, SP_DEVICE_INTERFACE_DATA, SP_DEVICE_INTERFACE_DETAIL_DATA_W, SP_DEVINFO_DATA,
-    SetupDiDestroyDeviceInfoList, SetupDiEnumDeviceInterfaces, SetupDiGetClassDevsW, SetupDiGetDeviceInterfaceDetailW,
+    CM_DISABLE_UI_NOT_OK, CM_Disable_DevNode, CM_Enable_DevNode, CM_Get_Device_IDW, CM_Get_Parent,
+    CM_LOCATE_DEVNODE_NORMAL, CM_Locate_DevNodeW, CR_ACCESS_DENIED, CR_NO_SUCH_DEVNODE, CR_SUCCESS,
+    DIGCF_DEVICEINTERFACE, DIGCF_PRESENT, SP_DEVICE_INTERFACE_DATA,
+    SP_DEVICE_INTERFACE_DETAIL_DATA_W, SP_DEVINFO_DATA, SetupDiDestroyDeviceInfoList,
+    SetupDiEnumDeviceInterfaces, SetupDiGetClassDevsW, SetupDiGetDeviceInterfaceDetailW,
 };
-use windows::Win32::Foundation::{CloseHandle, ERROR_BROKEN_PIPE, ERROR_CANCELLED, ERROR_FILE_NOT_FOUND, ERROR_PIPE_BUSY, HANDLE, HLOCAL, LocalFree};
+use windows::Win32::Foundation::{
+    CloseHandle, ERROR_BROKEN_PIPE, ERROR_CANCELLED, ERROR_FILE_NOT_FOUND, ERROR_PIPE_BUSY, HANDLE,
+    HLOCAL, LocalFree,
+};
 use windows::Win32::Security::Authorization::{
     ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
 };
 use windows::Win32::Security::{
-    GetTokenInformation, PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES, TOKEN_ELEVATION, TOKEN_QUERY, TOKEN_USER, TokenElevation, TokenUser,
+    GetTokenInformation, PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES, TOKEN_ELEVATION, TOKEN_QUERY,
+    TOKEN_USER, TokenElevation, TokenUser,
 };
 use windows::Win32::Storage::FileSystem::{
-    CreateFileW, FILE_FLAG_FIRST_PIPE_INSTANCE, FILE_FLAGS_AND_ATTRIBUTES, FILE_GENERIC_READ, FILE_GENERIC_WRITE, FILE_SHARE_NONE, FILE_SHARE_READ, FILE_SHARE_WRITE,
-    GetDriveTypeW, GetVolumeInformationW, MOVEFILE_DELAY_UNTIL_REBOOT, MoveFileExW, OPEN_EXISTING, PIPE_ACCESS_DUPLEX, ReadFile, SECURITY_IDENTIFICATION, SECURITY_SQOS_PRESENT,
-    WriteFile,
+    CreateFileW, FILE_FLAG_FIRST_PIPE_INSTANCE, FILE_FLAGS_AND_ATTRIBUTES, FILE_GENERIC_READ,
+    FILE_GENERIC_WRITE, FILE_SHARE_NONE, FILE_SHARE_READ, FILE_SHARE_WRITE, GetDriveTypeW,
+    GetVolumeInformationW, MOVEFILE_DELAY_UNTIL_REBOOT, MoveFileExW, OPEN_EXISTING,
+    PIPE_ACCESS_DUPLEX, ReadFile, SECURITY_IDENTIFICATION, SECURITY_SQOS_PRESENT, WriteFile,
 };
-use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx};
-use windows::Win32::System::Pipes::{
-    ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, GetNamedPipeServerProcessId, ImpersonateNamedPipeClient, PIPE_READMODE_BYTE, PeekNamedPipe,
-    PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE, PIPE_WAIT, WaitNamedPipeW,
+use windows::Win32::System::Com::{
+    CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx,
 };
 use windows::Win32::System::IO::{CancelIoEx, DeviceIoControl};
 use windows::Win32::System::Ioctl::{GUID_DEVINTERFACE_DISK, IOCTL_STORAGE_GET_DEVICE_NUMBER};
-use windows::Win32::System::TaskScheduler::{ITaskFolder, ITaskService, TASK_CREATE_OR_UPDATE, TASK_LOGON_INTERACTIVE_TOKEN, TaskScheduler};
+use windows::Win32::System::Pipes::{
+    ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, GetNamedPipeServerProcessId,
+    ImpersonateNamedPipeClient, PIPE_READMODE_BYTE, PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE,
+    PIPE_WAIT, PeekNamedPipe, WaitNamedPipeW,
+};
+use windows::Win32::System::TaskScheduler::{
+    ITaskFolder, ITaskService, TASK_CREATE_OR_UPDATE, TASK_LOGON_INTERACTIVE_TOKEN, TaskScheduler,
+};
 use windows::Win32::System::Threading::{
-    GetCurrentProcess, GetExitCodeProcess, INFINITE, OpenProcess, OpenProcessToken, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
-    QueryFullProcessImageNameW, WaitForSingleObject,
+    GetCurrentProcess, GetExitCodeProcess, INFINITE, OpenProcess, OpenProcessToken,
+    PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
+    WaitForSingleObject,
 };
 use windows::Win32::System::Variant::VARIANT;
-use windows::Win32::UI::Shell::{SEE_MASK_NOASYNC, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW, ShellExecuteExW};
+use windows::Win32::UI::Shell::{
+    SEE_MASK_NOASYNC, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW, ShellExecuteExW,
+};
 use windows::Win32::UI::WindowsAndMessaging::SW_HIDE;
 use windows::core::{BSTR, HSTRING, PCWSTR, PWSTR, w};
 
@@ -50,7 +65,13 @@ pub fn user_sid() -> Option<String> {
         let mut len = 0u32;
         let _ = GetTokenInformation(token, TokenUser, None, 0, &mut len);
         let mut buf = vec![0u8; len as usize];
-        let ok = GetTokenInformation(token, TokenUser, Some(buf.as_mut_ptr() as *mut _), len, &mut len);
+        let ok = GetTokenInformation(
+            token,
+            TokenUser,
+            Some(buf.as_mut_ptr() as *mut _),
+            len,
+            &mut len,
+        );
         let _ = CloseHandle(token);
         ok.ok()?;
         // SAFETY: the buffer holds the TOKEN_USER Windows just wrote.
@@ -72,7 +93,13 @@ pub fn is_elevated() -> bool {
         }
         let mut e = TOKEN_ELEVATION::default();
         let mut len = 0u32;
-        let ok = GetTokenInformation(token, TokenElevation, Some(&mut e as *mut _ as *mut _), size_of::<TOKEN_ELEVATION>() as u32, &mut len);
+        let ok = GetTokenInformation(
+            token,
+            TokenElevation,
+            Some(&mut e as *mut _ as *mut _),
+            size_of::<TOKEN_ELEVATION>() as u32,
+            &mut len,
+        );
         let _ = CloseHandle(token);
         ok.is_ok() && e.TokenIsElevated != 0
     }
@@ -80,7 +107,10 @@ pub fn is_elevated() -> bool {
 
 /// `C:\Program Files` (the native one: ProgramW6432 is set for every process on a 64-bit Windows, ProgramFiles otherwise).
 fn program_files() -> PathBuf {
-    std::env::var_os("ProgramW6432").or_else(|| std::env::var_os("ProgramFiles")).map(PathBuf::from).unwrap_or_else(|| PathBuf::from(r"C:\Program Files"))
+    std::env::var_os("ProgramW6432")
+        .or_else(|| std::env::var_os("ProgramFiles"))
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(r"C:\Program Files"))
 }
 
 /// Where the task's copy of the helper lies.
@@ -93,7 +123,12 @@ fn task_service() -> windows::core::Result<ITaskService> {
         // (an apartment set up already by the caller is fine: the task service works in either)
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
         let s: ITaskService = CoCreateInstance(&TaskScheduler, None, CLSCTX_INPROC_SERVER)?;
-        s.Connect(&VARIANT::default(), &VARIANT::default(), &VARIANT::default(), &VARIANT::default())?;
+        s.Connect(
+            &VARIANT::default(),
+            &VARIANT::default(),
+            &VARIANT::default(),
+            &VARIANT::default(),
+        )?;
         Ok(s)
     }
 }
@@ -130,7 +165,9 @@ pub fn delete_task(sid: &str) -> windows::core::Result<()> {
 
 /// Whether the user's task is there (the user may read it: see `task_sddl`).
 pub fn task_exists(sid: &str) -> bool {
-    root_folder().and_then(|f| unsafe { f.GetTask(&BSTR::from(crate::task_name(sid))) }).is_ok()
+    root_folder()
+        .and_then(|f| unsafe { f.GetTask(&BSTR::from(crate::task_name(sid))) })
+        .is_ok()
 }
 
 /// Starts the user's task (no prompt: the task already has the rights).
@@ -194,8 +231,12 @@ pub fn uninstall(sid: &str) -> u32 {
 
 /// Whether another user's helper task is still registered.
 fn other_tasks_left() -> bool {
-    let Ok(folder) = root_folder() else { return true };
-    let Ok(tasks) = (unsafe { folder.GetTasks(0) }) else { return true };
+    let Ok(folder) = root_folder() else {
+        return true;
+    };
+    let Ok(tasks) = (unsafe { folder.GetTasks(0) }) else {
+        return true;
+    };
     let n = unsafe { tasks.Count() }.unwrap_or(0);
     (1..=n).any(|i| {
         unsafe { tasks.get_Item(&VARIANT::from(i)) }
@@ -205,7 +246,13 @@ fn other_tasks_left() -> bool {
 }
 
 fn delete_at_reboot(p: &Path) {
-    let _ = unsafe { MoveFileExW(&HSTRING::from(p.as_os_str()), None, MOVEFILE_DELAY_UNTIL_REBOOT) };
+    let _ = unsafe {
+        MoveFileExW(
+            &HSTRING::from(p.as_os_str()),
+            None,
+            MOVEFILE_DELAY_UNTIL_REBOOT,
+        )
+    };
 }
 
 fn same_file(a: &Path, b: &Path) -> bool {
@@ -221,7 +268,15 @@ struct Sd(PSECURITY_DESCRIPTOR);
 impl Sd {
     fn new(sddl: &str) -> Option<Sd> {
         let mut sd = PSECURITY_DESCRIPTOR::default();
-        unsafe { ConvertStringSecurityDescriptorToSecurityDescriptorW(&HSTRING::from(sddl), SDDL_REVISION_1, &mut sd, None) }.ok()?;
+        unsafe {
+            ConvertStringSecurityDescriptorToSecurityDescriptorW(
+                &HSTRING::from(sddl),
+                SDDL_REVISION_1,
+                &mut sd,
+                None,
+            )
+        }
+        .ok()?;
         Some(Sd(sd))
     }
 }
@@ -266,7 +321,11 @@ struct PipeIo {
 
 impl std::io::Read for PipeIo {
     fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
-        if self.stop.as_ref().is_some_and(|s| s.load(Ordering::Relaxed)) {
+        if self
+            .stop
+            .as_ref()
+            .is_some_and(|s| s.load(Ordering::Relaxed))
+        {
             // (not ErrorKind::Interrupted: read_exact would try again)
             return Err(std::io::Error::other("stopped"));
         }
@@ -283,7 +342,8 @@ impl std::io::Read for PipeIo {
 impl std::io::Write for PipeIo {
     fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
         let mut n = 0u32;
-        unsafe { WriteFile(self.h, Some(buf), Some(&mut n), None) }.map_err(std::io::Error::from)?;
+        unsafe { WriteFile(self.h, Some(buf), Some(&mut n), None) }
+            .map_err(std::io::Error::from)?;
         Ok(n as usize)
     }
 
@@ -345,11 +405,21 @@ struct VolumeRoot(HANDLE);
 
 impl VolumeRoot {
     fn open(letter: char) -> Option<VolumeRoot> {
-        use windows::Win32::Storage::FileSystem::{FILE_FLAG_BACKUP_SEMANTICS, FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE};
+        use windows::Win32::Storage::FileSystem::{
+            FILE_FLAG_BACKUP_SEMANTICS, FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE,
+        };
         enable_backup_privilege();
         let root = HSTRING::from(format!("{letter}:\\"));
         let h = unsafe {
-            CreateFileW(&root, 0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, None, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, None)
+            CreateFileW(
+                &root,
+                0,
+                FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                None,
+                OPEN_EXISTING,
+                FILE_FLAG_BACKUP_SEMANTICS,
+                None,
+            )
         }
         .ok()?;
         Some(VolumeRoot(h))
@@ -357,18 +427,49 @@ impl VolumeRoot {
 
     /// The owner, group and access list of the file with id `file_id`, self-relative (as `AccessCheck` takes it).
     fn descriptor_of(&self, file_id: u64) -> Option<Vec<u8>> {
-        use windows::Win32::Security::{DACL_SECURITY_INFORMATION, GROUP_SECURITY_INFORMATION, GetKernelObjectSecurity, OWNER_SECURITY_INFORMATION};
-        use windows::Win32::Storage::FileSystem::{
-            FILE_FLAG_BACKUP_SEMANTICS, FILE_ID_DESCRIPTOR, FILE_ID_DESCRIPTOR_0, FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, FileIdType, OpenFileById, READ_CONTROL,
+        use windows::Win32::Security::{
+            DACL_SECURITY_INFORMATION, GROUP_SECURITY_INFORMATION, GetKernelObjectSecurity,
+            OWNER_SECURITY_INFORMATION,
         };
-        let id = FILE_ID_DESCRIPTOR { dwSize: size_of::<FILE_ID_DESCRIPTOR>() as u32, Type: FileIdType, Anonymous: FILE_ID_DESCRIPTOR_0 { FileId: file_id as i64 } };
-        let h = unsafe { OpenFileById(self.0, &id, READ_CONTROL.0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, None, FILE_FLAG_BACKUP_SEMANTICS) }.ok()?;
-        let what = (OWNER_SECURITY_INFORMATION | GROUP_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION).0;
+        use windows::Win32::Storage::FileSystem::{
+            FILE_FLAG_BACKUP_SEMANTICS, FILE_ID_DESCRIPTOR, FILE_ID_DESCRIPTOR_0,
+            FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, FileIdType, OpenFileById,
+            READ_CONTROL,
+        };
+        let id = FILE_ID_DESCRIPTOR {
+            dwSize: size_of::<FILE_ID_DESCRIPTOR>() as u32,
+            Type: FileIdType,
+            Anonymous: FILE_ID_DESCRIPTOR_0 {
+                FileId: file_id as i64,
+            },
+        };
+        let h = unsafe {
+            OpenFileById(
+                self.0,
+                &id,
+                READ_CONTROL.0,
+                FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                None,
+                FILE_FLAG_BACKUP_SEMANTICS,
+            )
+        }
+        .ok()?;
+        let what =
+            (OWNER_SECURITY_INFORMATION | GROUP_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION).0;
         let mut needed = 0u32;
         let _ = unsafe { GetKernelObjectSecurity(h, what, None, 0, &mut needed) };
         let mut sd = vec![0u8; needed as usize];
         let got = needed > 0
-            && unsafe { GetKernelObjectSecurity(h, what, Some(PSECURITY_DESCRIPTOR(sd.as_mut_ptr() as *mut _)), needed, &mut needed) }.is_ok();
+            && unsafe {
+                GetKernelObjectSecurity(
+                    h,
+                    what,
+                    Some(PSECURITY_DESCRIPTOR(sd.as_mut_ptr() as *mut _)),
+                    needed,
+                    &mut needed,
+                )
+            }
+            .is_ok();
         let _ = unsafe { CloseHandle(h) };
         got.then_some(sd)
     }
@@ -384,7 +485,10 @@ impl Drop for VolumeRoot {
 /// access lists say, which is what reading every folder's descriptor needs.
 fn enable_backup_privilege() {
     use windows::Win32::Foundation::LUID;
-    use windows::Win32::Security::{AdjustTokenPrivileges, LUID_AND_ATTRIBUTES, LookupPrivilegeValueW, SE_PRIVILEGE_ENABLED, TOKEN_ADJUST_PRIVILEGES, TOKEN_PRIVILEGES};
+    use windows::Win32::Security::{
+        AdjustTokenPrivileges, LUID_AND_ATTRIBUTES, LookupPrivilegeValueW, SE_PRIVILEGE_ENABLED,
+        TOKEN_ADJUST_PRIVILEGES, TOKEN_PRIVILEGES,
+    };
     unsafe {
         let mut token = HANDLE::default();
         if OpenProcessToken(GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES, &mut token).is_err() {
@@ -392,7 +496,13 @@ fn enable_backup_privilege() {
         }
         let mut luid = LUID::default();
         if LookupPrivilegeValueW(None, w!("SeBackupPrivilege"), &mut luid).is_ok() {
-            let tp = TOKEN_PRIVILEGES { PrivilegeCount: 1, Privileges: [LUID_AND_ATTRIBUTES { Luid: luid, Attributes: SE_PRIVILEGE_ENABLED }] };
+            let tp = TOKEN_PRIVILEGES {
+                PrivilegeCount: 1,
+                Privileges: [LUID_AND_ATTRIBUTES {
+                    Luid: luid,
+                    Attributes: SE_PRIVILEGE_ENABLED,
+                }],
+            };
             let _ = AdjustTokenPrivileges(token, false, Some(&tp), 0, None, None);
         }
         let _ = CloseHandle(token);
@@ -401,24 +511,45 @@ fn enable_backup_privilege() {
 
 /// Whether `token` may list a folder that has the self-relative security descriptor `sd`.
 fn may_list(sd: &[u8], token: &ClientToken) -> bool {
-    use windows::Win32::Security::{AccessCheck, GENERIC_MAPPING, IsValidSecurityDescriptor, PRIVILEGE_SET};
-    use windows::Win32::Storage::FileSystem::{FILE_ALL_ACCESS, FILE_GENERIC_EXECUTE, FILE_LIST_DIRECTORY};
+    use windows::Win32::Security::{
+        AccessCheck, GENERIC_MAPPING, IsValidSecurityDescriptor, PRIVILEGE_SET,
+    };
+    use windows::Win32::Storage::FileSystem::{
+        FILE_ALL_ACCESS, FILE_GENERIC_EXECUTE, FILE_LIST_DIRECTORY,
+    };
     let psd = PSECURITY_DESCRIPTOR(sd.as_ptr() as *mut _);
     if sd.len() < 20 || !unsafe { IsValidSecurityDescriptor(psd) }.as_bool() {
         return false;
     }
-    let mapping = GENERIC_MAPPING { GenericRead: FILE_GENERIC_READ.0, GenericWrite: FILE_GENERIC_WRITE.0, GenericExecute: FILE_GENERIC_EXECUTE.0, GenericAll: FILE_ALL_ACCESS.0 };
+    let mapping = GENERIC_MAPPING {
+        GenericRead: FILE_GENERIC_READ.0,
+        GenericWrite: FILE_GENERIC_WRITE.0,
+        GenericExecute: FILE_GENERIC_EXECUTE.0,
+        GenericAll: FILE_ALL_ACCESS.0,
+    };
     let mut privileges = [0u8; 256];
     let mut privileges_len = privileges.len() as u32;
     let (mut granted, mut status) = (0u32, windows::core::BOOL(0));
     let checked = unsafe {
-        AccessCheck(psd, token.0, FILE_LIST_DIRECTORY.0, &mapping, Some(privileges.as_mut_ptr() as *mut PRIVILEGE_SET), &mut privileges_len, &mut granted, &mut status)
+        AccessCheck(
+            psd,
+            token.0,
+            FILE_LIST_DIRECTORY.0,
+            &mapping,
+            Some(privileges.as_mut_ptr() as *mut PRIVILEGE_SET),
+            &mut privileges_len,
+            &mut granted,
+            &mut status,
+        )
     };
     checked.is_ok() && status.as_bool()
 }
 
 fn serve_mft(pipe: HANDLE, letter: char) {
-    let out = PipeIo { h: pipe, stop: None };
+    let out = PipeIo {
+        h: pipe,
+        stop: None,
+    };
     if !is_fixed_ntfs(letter) {
         let _ = wire::write_error(out, wire::code::NOT_NTFS);
         return;
@@ -439,14 +570,18 @@ fn serve_mft(pipe: HANDLE, letter: char) {
             while !done.load(Ordering::Relaxed) {
                 std::thread::sleep(Duration::from_millis(200));
                 // a pipe whose client has gone fails a peek with a broken pipe
-                let gone = unsafe { PeekNamedPipe(HANDLE(addr as *mut _), None, 0, None, None, None) }.is_err();
+                let gone =
+                    unsafe { PeekNamedPipe(HANDLE(addr as *mut _), None, 0, None, None, None) }
+                        .is_err();
                 if gone || started.elapsed() > MFT_TIME_LIMIT {
                     cancel.store(true, Ordering::Relaxed);
                 }
             }
         })
     };
-    let read = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| crate::mft::read_volume(&format!("{letter}:"), &cancel)));
+    let read = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        crate::mft::read_volume(&format!("{letter}:"), &cancel)
+    }));
     done.store(true, Ordering::Relaxed);
     let _ = watcher.join();
     match read {
@@ -456,18 +591,26 @@ fn serve_mft(pipe: HANDLE, letter: char) {
                 let _ = wire::write_error(out, wire::code::READ_FAILED);
                 return;
             };
-            let mut one_folder: std::collections::HashMap<u32, u32> = std::collections::HashMap::new();
+            let mut one_folder: std::collections::HashMap<u32, u32> =
+                std::collections::HashMap::new();
             for &(record, id) in &table.dir_security {
                 one_folder.entry(id).or_insert(record);
             }
             let shown = crate::listable_folders(&table, &mut |id| {
-                one_folder.get(&id).and_then(|&record| volume.descriptor_of(table.file_id(record))).is_some_and(|sd| may_list(&sd, &token))
+                one_folder
+                    .get(&id)
+                    .and_then(|&record| volume.descriptor_of(table.file_id(record)))
+                    .is_some_and(|sd| may_list(&sd, &token))
             });
             // (a write that fails: the app went away; nothing left to do)
             let _ = crate::send_table(&table, letter, &shown, out);
         }
         Ok(Err(_)) => {
-            let code = if cancel.load(Ordering::Relaxed) { wire::code::CANCELLED } else { wire::code::READ_FAILED };
+            let code = if cancel.load(Ordering::Relaxed) {
+                wire::code::CANCELLED
+            } else {
+                wire::code::READ_FAILED
+            };
             let _ = wire::write_error(out, code);
         }
         Err(_) => {
@@ -492,7 +635,9 @@ fn from_wide(buf: &[u16]) -> String {
 
 fn allowed_shortcut_roots() -> Vec<PathBuf> {
     use windows::Win32::System::Com::CoTaskMemFree;
-    use windows::Win32::UI::Shell::{FOLDERID_CommonStartMenu, FOLDERID_PublicDesktop, KF_FLAG_DEFAULT, SHGetKnownFolderPath};
+    use windows::Win32::UI::Shell::{
+        FOLDERID_CommonStartMenu, FOLDERID_PublicDesktop, KF_FLAG_DEFAULT, SHGetKnownFolderPath,
+    };
 
     let mut roots = Vec::new();
     for id in [FOLDERID_CommonStartMenu, FOLDERID_PublicDesktop] {
@@ -535,14 +680,28 @@ fn save_shortcut_com(path: &Path, d: &crate::ShortcutDetails) -> windows::core::
         let mut dir_buf = vec![0u16; 32768];
         let _ = link.GetWorkingDirectory(&mut dir_buf);
         let old_dir = from_wide(&dir_buf);
-        let new_target = if d.target.is_empty() { old_target.clone() } else { d.target.clone() };
+        let new_target = if d.target.is_empty() {
+            old_target.clone()
+        } else {
+            d.target.clone()
+        };
         // What a shortcut starts is a command line, and a shortcut shared by all users is started by every user (those in the common
         // Startup folder at every sign-in). The pipe takes requests from any program of this user, so a change of what it starts is
         // never made silently: this helper asks in its own window, which runs with administrator rights, so that no program of the
         // user can press its buttons (Windows keeps a lower program's input away from it). Reported privately.
         if new_target != old_target || d.args != old_args || d.working_dir != old_dir {
-            if !confirm_shortcut_change(path, &old_target, &old_args, &new_target, &d.args, &d.working_dir) {
-                return Err(windows::core::Error::new(windows::Win32::Foundation::E_ACCESSDENIED, "the change was not confirmed"));
+            if !confirm_shortcut_change(
+                path,
+                &old_target,
+                &old_args,
+                &new_target,
+                &d.args,
+                &d.working_dir,
+            ) {
+                return Err(windows::core::Error::new(
+                    windows::Win32::Foundation::E_ACCESSDENIED,
+                    "the change was not confirmed",
+                ));
             }
         }
         if new_target != old_target {
@@ -560,9 +719,16 @@ fn save_shortcut_com(path: &Path, d: &crate::ShortcutDetails) -> windows::core::
             // administrator when it did not before: that would let such a program have a shortcut of every user run elevated. It may
             // keep the flag or take it off.
             if d.run_as_admin && flags & SLDF_RUNAS_USER == 0 {
-                return Err(windows::core::Error::new(windows::Win32::Foundation::E_ACCESSDENIED, "run as administrator is not turned on through the helper"));
+                return Err(windows::core::Error::new(
+                    windows::Win32::Foundation::E_ACCESSDENIED,
+                    "run as administrator is not turned on through the helper",
+                ));
             }
-            let want = if d.run_as_admin { flags | SLDF_RUNAS_USER } else { flags & !SLDF_RUNAS_USER };
+            let want = if d.run_as_admin {
+                flags | SLDF_RUNAS_USER
+            } else {
+                flags & !SLDF_RUNAS_USER
+            };
             if want != flags {
                 dl.SetFlags(want)?;
             }
@@ -574,14 +740,31 @@ fn save_shortcut_com(path: &Path, d: &crate::ShortcutDetails) -> windows::core::
 
 /// Asks, in the helper's own window, whether a shortcut shared by all users may start something else from now on. Turkish when
 /// Windows' display language is Turkish, else English (the helper carries no translations).
-fn confirm_shortcut_change(path: &Path, old_target: &str, old_args: &str, target: &str, args: &str, dir: &str) -> bool {
+fn confirm_shortcut_change(
+    path: &Path,
+    old_target: &str,
+    old_args: &str,
+    target: &str,
+    args: &str,
+    dir: &str,
+) -> bool {
     use windows::Win32::Globalization::GetUserDefaultUILanguage;
     use windows::Win32::UI::WindowsAndMessaging::{
-        IDYES, MB_DEFBUTTON2, MB_ICONWARNING, MB_SETFOREGROUND, MB_SYSTEMMODAL, MB_TOPMOST, MB_YESNO, MessageBoxW,
+        IDYES, MB_DEFBUTTON2, MB_ICONWARNING, MB_SETFOREGROUND, MB_SYSTEMMODAL, MB_TOPMOST,
+        MB_YESNO, MessageBoxW,
     };
-    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
     let turkish = unsafe { GetUserDefaultUILanguage() } & 0x3FF == 0x1F;
-    let line = |t: &str, a: &str| if a.is_empty() { t.to_string() } else { format!("{t} {a}") };
+    let line = |t: &str, a: &str| {
+        if a.is_empty() {
+            t.to_string()
+        } else {
+            format!("{t} {a}")
+        }
+    };
     let (title, text) = if turkish {
         (
             "rustyfiles yönetici yardımcısı",
@@ -606,7 +789,12 @@ fn confirm_shortcut_change(path: &Path, old_target: &str, old_args: &str, target
             None,
             &HSTRING::from(text),
             &HSTRING::from(title),
-            MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2 | MB_TOPMOST | MB_SETFOREGROUND | MB_SYSTEMMODAL,
+            MB_YESNO
+                | MB_ICONWARNING
+                | MB_DEFBUTTON2
+                | MB_TOPMOST
+                | MB_SETFOREGROUND
+                | MB_SYSTEMMODAL,
         )
     };
     answer == IDYES
@@ -615,7 +803,9 @@ fn confirm_shortcut_change(path: &Path, old_target: &str, old_args: &str, target
 /// The Public Desktop as Windows reports it, canonical.
 fn public_desktop() -> Option<PathBuf> {
     use windows::Win32::System::Com::CoTaskMemFree;
-    use windows::Win32::UI::Shell::{FOLDERID_PublicDesktop, KF_FLAG_DEFAULT, SHGetKnownFolderPath};
+    use windows::Win32::UI::Shell::{
+        FOLDERID_PublicDesktop, KF_FLAG_DEFAULT, SHGetKnownFolderPath,
+    };
     let p = unsafe { SHGetKnownFolderPath(&FOLDERID_PublicDesktop, KF_FLAG_DEFAULT, None) }.ok()?;
     let s = unsafe { p.to_string() }.ok();
     unsafe { CoTaskMemFree(Some(p.0 as *const _)) };
@@ -628,7 +818,8 @@ fn public_desktop() -> Option<PathBuf> {
 fn confirm_shared_delete(names: &[String]) -> bool {
     use windows::Win32::Globalization::GetUserDefaultUILanguage;
     use windows::Win32::UI::WindowsAndMessaging::{
-        IDYES, MB_DEFBUTTON2, MB_ICONWARNING, MB_SETFOREGROUND, MB_SYSTEMMODAL, MB_TOPMOST, MB_YESNO, MessageBoxW,
+        IDYES, MB_DEFBUTTON2, MB_ICONWARNING, MB_SETFOREGROUND, MB_SYSTEMMODAL, MB_TOPMOST,
+        MB_YESNO, MessageBoxW,
     };
     let turkish = unsafe { GetUserDefaultUILanguage() } & 0x3FF == 0x1F;
     let mut list: String = names.iter().take(12).map(|n| format!("\n  {n}")).collect();
@@ -638,16 +829,30 @@ fn confirm_shared_delete(names: &[String]) -> bool {
     let (title, text) = if turkish {
         (
             "rustyfiles yönetici yardımcısı",
-            format!("Bütün hesapların masaüstündeki şu öğeler herkes için kalıcı olarak silinecek:\n{list}\n\nBunu siz mi istediniz? Emin değilseniz Hayır'a basın."),
+            format!(
+                "Bütün hesapların masaüstündeki şu öğeler herkes için kalıcı olarak silinecek:\n{list}\n\nBunu siz mi istediniz? Emin değilseniz Hayır'a basın."
+            ),
         )
     } else {
         (
             "rustyfiles administrator helper",
-            format!("These items of the desktop every account shares will be deleted for everyone, for good:\n{list}\n\nDid you ask for this? If you are not sure, choose No."),
+            format!(
+                "These items of the desktop every account shares will be deleted for everyone, for good:\n{list}\n\nDid you ask for this? If you are not sure, choose No."
+            ),
         )
     };
     let answer = unsafe {
-        MessageBoxW(None, &HSTRING::from(text), &HSTRING::from(title), MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2 | MB_TOPMOST | MB_SETFOREGROUND | MB_SYSTEMMODAL)
+        MessageBoxW(
+            None,
+            &HSTRING::from(text),
+            &HSTRING::from(title),
+            MB_YESNO
+                | MB_ICONWARNING
+                | MB_DEFBUTTON2
+                | MB_TOPMOST
+                | MB_SETFOREGROUND
+                | MB_SYSTEMMODAL,
+        )
     };
     answer == IDYES
 }
@@ -663,20 +868,40 @@ fn serve_delete_shared(pipe: HANDLE, paths: &[String]) {
     let mut items = Vec::with_capacity(paths.len());
     for raw in paths {
         let p = PathBuf::from(raw);
-        let parent_ok = p.parent().and_then(|d| std::fs::canonicalize(d).ok()).is_some_and(|d| crate::norm_win_path(&d) == crate::norm_win_path(&public));
-        if !crate::is_direct_child_of(&p, &public) || !parent_ok || std::fs::symlink_metadata(&p).is_err() {
+        let parent_ok = p
+            .parent()
+            .and_then(|d| std::fs::canonicalize(d).ok())
+            .is_some_and(|d| crate::norm_win_path(&d) == crate::norm_win_path(&public));
+        if !crate::is_direct_child_of(&p, &public)
+            || !parent_ok
+            || std::fs::symlink_metadata(&p).is_err()
+        {
             write_line(pipe, "err refused");
             return;
         }
         items.push(p);
     }
-    let names: Vec<String> = items.iter().map(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()).collect();
+    let names: Vec<String> = items
+        .iter()
+        .map(|p| {
+            p.file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default()
+        })
+        .collect();
     if !confirm_shared_delete(&names) {
         write_line(pipe, "declined");
         return;
     }
     let left = items.iter().filter(|p| delete_item(p).is_err()).count();
-    write_line(pipe, &if left == 0 { "ok".to_string() } else { format!("err {left} left") });
+    write_line(
+        pipe,
+        &if left == 0 {
+            "ok".to_string()
+        } else {
+            format!("err {left} left")
+        },
+    );
 }
 
 /// One item, never following a link: a link is removed as itself, a folder with what is in it, a file with its read-only mark taken off.
@@ -699,7 +924,8 @@ fn delete_item(p: &Path) -> std::io::Result<()> {
 
 fn serve_shortcut(pipe: HANDLE, req: &crate::ShortcutSave) {
     let raw = Path::new(&req.path);
-    let ok_meta = std::fs::symlink_metadata(raw).is_ok_and(|m| m.is_file() && !m.file_type().is_symlink());
+    let ok_meta =
+        std::fs::symlink_metadata(raw).is_ok_and(|m| m.is_file() && !m.file_type().is_symlink());
     if !ok_meta {
         write_line(pipe, "err not a regular file");
         return;
@@ -732,9 +958,27 @@ fn disk_number(device: PCWSTR) -> Option<u32> {
     let mut out = [0u32; 3];
     // SAFETY: the handle is opened and closed here; the output buffer is 12 bytes and the call is told so
     unsafe {
-        let h = CreateFileW(device, 0, FILE_SHARE_READ | FILE_SHARE_WRITE, None, OPEN_EXISTING, FILE_FLAGS_AND_ATTRIBUTES(0), None).ok()?;
+        let h = CreateFileW(
+            device,
+            0,
+            FILE_SHARE_READ | FILE_SHARE_WRITE,
+            None,
+            OPEN_EXISTING,
+            FILE_FLAGS_AND_ATTRIBUTES(0),
+            None,
+        )
+        .ok()?;
         let mut got = 0u32;
-        let ok = DeviceIoControl(h, IOCTL_STORAGE_GET_DEVICE_NUMBER, None, 0, Some(out.as_mut_ptr() as *mut _), 12, Some(&mut got), None);
+        let ok = DeviceIoControl(
+            h,
+            IOCTL_STORAGE_GET_DEVICE_NUMBER,
+            None,
+            0,
+            Some(out.as_mut_ptr() as *mut _),
+            12,
+            Some(&mut got),
+            None,
+        );
         let _ = CloseHandle(h);
         ok.ok()?;
     }
@@ -750,10 +994,21 @@ fn disk_node(letter: char) -> Option<u32> {
     // SAFETY: the device list is made and destroyed here; each structure has its size field set as the API asks, the detail
     // buffer is as long as the API said it needs, and the path read from it is NUL-ended by the API.
     unsafe {
-        let set = SetupDiGetClassDevsW(Some(&GUID_DEVINTERFACE_DISK), PCWSTR::null(), None, DIGCF_PRESENT | DIGCF_DEVICEINTERFACE).ok()?;
+        let set = SetupDiGetClassDevsW(
+            Some(&GUID_DEVINTERFACE_DISK),
+            PCWSTR::null(),
+            None,
+            DIGCF_PRESENT | DIGCF_DEVICEINTERFACE,
+        )
+        .ok()?;
         for index in 0..256u32 {
-            let mut iface = SP_DEVICE_INTERFACE_DATA { cbSize: size_of::<SP_DEVICE_INTERFACE_DATA>() as u32, ..Default::default() };
-            if SetupDiEnumDeviceInterfaces(set, None, &GUID_DEVINTERFACE_DISK, index, &mut iface).is_err() {
+            let mut iface = SP_DEVICE_INTERFACE_DATA {
+                cbSize: size_of::<SP_DEVICE_INTERFACE_DATA>() as u32,
+                ..Default::default()
+            };
+            if SetupDiEnumDeviceInterfaces(set, None, &GUID_DEVINTERFACE_DISK, index, &mut iface)
+                .is_err()
+            {
                 break;
             }
             let mut need = 0u32;
@@ -764,8 +1019,20 @@ fn disk_node(letter: char) -> Option<u32> {
             let mut buf = vec![0u64; need as usize / 8 + 2];
             let detail = buf.as_mut_ptr() as *mut SP_DEVICE_INTERFACE_DETAIL_DATA_W;
             (*detail).cbSize = size_of::<SP_DEVICE_INTERFACE_DETAIL_DATA_W>() as u32;
-            let mut info = SP_DEVINFO_DATA { cbSize: size_of::<SP_DEVINFO_DATA>() as u32, ..Default::default() };
-            if SetupDiGetDeviceInterfaceDetailW(set, &iface, Some(detail), need, None, Some(&mut info)).is_err() {
+            let mut info = SP_DEVINFO_DATA {
+                cbSize: size_of::<SP_DEVINFO_DATA>() as u32,
+                ..Default::default()
+            };
+            if SetupDiGetDeviceInterfaceDetailW(
+                set,
+                &iface,
+                Some(detail),
+                need,
+                None,
+                Some(&mut info),
+            )
+            .is_err()
+            {
                 continue;
             }
             let path = PCWSTR(std::ptr::addr_of!((*detail).DevicePath) as *const u16);
@@ -790,7 +1057,11 @@ fn parent_of(node: u32) -> Option<u32> {
 fn id_of(node: u32) -> String {
     let mut buf = [0u16; 512];
     // SAFETY: the buffer's length is its own
-    if unsafe { CM_Get_Device_IDW(node, &mut buf, 0) } == CR_SUCCESS { from_wide(&buf) } else { String::new() }
+    if unsafe { CM_Get_Device_IDW(node, &mut buf, 0) } == CR_SUCCESS {
+        from_wide(&buf)
+    } else {
+        String::new()
+    }
 }
 
 /// `usbstop <letter>`: force-stop the USB device behind the drive. Only the disk's parent node whose own id starts with `USB\`
@@ -825,7 +1096,13 @@ fn serve_usb_resume(pipe: HANDLE, id: &str) {
     let wide_id = wide_str(id);
     let mut node = 0u32;
     // SAFETY: writes one node number; the id buffer is NUL-terminated by `wide_str`
-    let r = unsafe { CM_Locate_DevNodeW(&mut node, PCWSTR(wide_id.as_ptr()), CM_LOCATE_DEVNODE_NORMAL) };
+    let r = unsafe {
+        CM_Locate_DevNodeW(
+            &mut node,
+            PCWSTR(wide_id.as_ptr()),
+            CM_LOCATE_DEVNODE_NORMAL,
+        )
+    };
     if r != CR_SUCCESS {
         write_line(pipe, &format!("err {}", r.0));
         return;
@@ -847,9 +1124,17 @@ fn serve_usb_resume(pipe: HANDLE, id: &str) {
 /// The pipe is made as the first and only instance of its name: if another program holds the name already, the helper does not
 /// serve (and the app, which checks the other end, does not believe that program either).
 pub fn serve() -> u32 {
-    let Some(sid) = user_sid() else { return exit::FAILED };
-    let Some(sd) = Sd::new(&crate::pipe_sddl(&sid)) else { return exit::FAILED };
-    let sa = SECURITY_ATTRIBUTES { nLength: size_of::<SECURITY_ATTRIBUTES>() as u32, lpSecurityDescriptor: sd.0.0, bInheritHandle: false.into() };
+    let Some(sid) = user_sid() else {
+        return exit::FAILED;
+    };
+    let Some(sd) = Sd::new(&crate::pipe_sddl(&sid)) else {
+        return exit::FAILED;
+    };
+    let sa = SECURITY_ATTRIBUTES {
+        nLength: size_of::<SECURITY_ATTRIBUTES>() as u32,
+        lpSecurityDescriptor: sd.0.0,
+        bInheritHandle: false.into(),
+    };
     let pipe = unsafe {
         CreateNamedPipeW(
             &HSTRING::from(crate::pipe_name(&sid)),
@@ -950,10 +1235,13 @@ fn server_image(pipe: HANDLE) -> Option<PathBuf> {
         let p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
         let mut buf = [0u16; 1024];
         let mut len = buf.len() as u32;
-        let r = QueryFullProcessImageNameW(p, PROCESS_NAME_WIN32, PWSTR(buf.as_mut_ptr()), &mut len);
+        let r =
+            QueryFullProcessImageNameW(p, PROCESS_NAME_WIN32, PWSTR(buf.as_mut_ptr()), &mut len);
         let _ = CloseHandle(p);
         r.ok()?;
-        Some(PathBuf::from(String::from_utf16_lossy(&buf[..len as usize])))
+        Some(PathBuf::from(String::from_utf16_lossy(
+            &buf[..len as usize],
+        )))
     }
 }
 
@@ -1005,14 +1293,22 @@ fn connect() -> Result<Conn, CallError> {
             return Err(CallError::NotReached);
         }
     };
-    if server_image(pipe.0).is_some_and(|img| same_file(&img, &installed_exe())) { Ok(pipe) } else { Err(CallError::WrongServer) }
+    if server_image(pipe.0).is_some_and(|img| same_file(&img, &installed_exe())) {
+        Ok(pipe)
+    } else {
+        Err(CallError::WrongServer)
+    }
 }
 
 /// Sends one request to the helper and returns its answer line, starting the task when the helper is not running. For the
 /// requests that answer one line (not `mft`: see [`call_mft`]).
 pub fn call(req: &Request) -> Result<String, CallError> {
     let pipe = connect()?;
-    let answer = if write_line(pipe.0, &req.line()) { read_line(pipe.0) } else { None };
+    let answer = if write_line(pipe.0, &req.line()) {
+        read_line(pipe.0)
+    } else {
+        None
+    };
     answer.filter(|a| !a.is_empty()).ok_or(CallError::NoAnswer)
 }
 
@@ -1062,7 +1358,10 @@ pub fn call_mft(
                 std::thread::sleep(Duration::from_millis(50));
             }
         });
-        let mut io = PipeIo { h: pipe.0, stop: Some(stop.clone()) };
+        let mut io = PipeIo {
+            h: pipe.0,
+            stop: Some(stop.clone()),
+        };
         let r = wire::read_stream(&mut io, on_link, progress);
         done.store(true, Ordering::Relaxed);
         r
@@ -1101,7 +1400,11 @@ pub fn run_elevated(helper: &Path, args: &str) -> PromptResult {
         ..Default::default()
     };
     if let Err(e) = unsafe { ShellExecuteExW(&mut info) } {
-        return if e.code() == ERROR_CANCELLED.to_hresult() { PromptResult::Declined } else { PromptResult::NotStarted };
+        return if e.code() == ERROR_CANCELLED.to_hresult() {
+            PromptResult::Declined
+        } else {
+            PromptResult::NotStarted
+        };
     }
     if info.hProcess.is_invalid() {
         return PromptResult::NotStarted;

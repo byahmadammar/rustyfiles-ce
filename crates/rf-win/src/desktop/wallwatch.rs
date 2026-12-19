@@ -42,7 +42,11 @@ pub struct SystemWatch {
 impl SystemWatch {
     /// The usual Themes folder of the current user.
     pub fn standard() -> Self {
-        SystemWatch { themes_dir: std::env::var_os("APPDATA").map(|a| PathBuf::from(a).join(r"Microsoft\Windows\Themes")).filter(|p| p.is_dir()) }
+        SystemWatch {
+            themes_dir: std::env::var_os("APPDATA")
+                .map(|a| PathBuf::from(a).join(r"Microsoft\Windows\Themes"))
+                .filter(|p| p.is_dir()),
+        }
     }
 }
 
@@ -54,12 +58,21 @@ struct Guards {
 impl WallpaperWatch for SystemWatch {
     fn start(&self, notify: Arc<dyn Fn(Cause) + Send + Sync>) -> Box<dyn Send> {
         let n = notify.clone();
-        let reg = super::regnotify::watch_keys(&WATCHED_KEYS, Arc::new(move |k| n(Cause::RegistryKey(k))));
+        let reg = super::regnotify::watch_keys(
+            &WATCHED_KEYS,
+            Arc::new(move |k| n(Cause::RegistryKey(k))),
+        );
         let dir = self.themes_dir.as_ref().and_then(|d| {
             let n = notify.clone();
-            crate::watch::watch_dir(d, Duration::from_millis(150), move || n(Cause::ThemesFolder)).ok()
+            crate::watch::watch_dir(d, Duration::from_millis(150), move || {
+                n(Cause::ThemesFolder)
+            })
+            .ok()
         });
-        Box::new(Guards { _reg: reg, _dir: dir })
+        Box::new(Guards {
+            _reg: reg,
+            _dir: dir,
+        })
     }
 }
 
@@ -97,7 +110,13 @@ impl Follower {
     }
 }
 
-fn run(rx: Receiver<Cause>, reader: Arc<dyn WallpaperReader>, stamper: Arc<dyn Stamper + Send + Sync>, debounce: Duration, on_change: impl Fn(Wallpaper, Changed)) {
+fn run(
+    rx: Receiver<Cause>,
+    reader: Arc<dyn WallpaperReader>,
+    stamper: Arc<dyn Stamper + Send + Sync>,
+    debounce: Duration,
+    on_change: impl Fn(Wallpaper, Changed),
+) {
     let mut tracker = Tracker::default();
     while let Ok(_first) = rx.recv() {
         // a burst: wait for quiet, but not for ever (the watched keys are subtree watches; a slideshow or a chatty tool can write more
@@ -149,7 +168,11 @@ mod tests {
             self.reads.fetch_add(1, Ordering::SeqCst);
             Wallpaper {
                 source: Source::Registry,
-                monitors: vec![MonitorWallpaper { device: "M".into(), rect: Rect::new(0, 0, 10, 10), picture: Some(PathBuf::from(self.pic.lock().clone())) }],
+                monitors: vec![MonitorWallpaper {
+                    device: "M".into(),
+                    rect: Rect::new(0, 0, 10, 10),
+                    picture: Some(PathBuf::from(self.pic.lock().clone())),
+                }],
                 position: *self.position.lock(),
                 position_assumed: false,
                 background: Rgb(0, 0, 0),
@@ -162,19 +185,40 @@ mod tests {
     struct Stamps(Mutex<i64>);
     impl Stamper for Stamps {
         fn stamp(&self, _: &Path) -> Option<FileStamp> {
-            Some(FileStamp { modified_ms: *self.0.lock(), size: 1 })
+            Some(FileStamp {
+                modified_ms: *self.0.lock(),
+                size: 1,
+            })
         }
     }
 
     fn setup() -> (Arc<Hand>, Arc<Reader>, Arc<Stamps>, Log, Follower) {
         let hand = Arc::new(Hand(Mutex::new(None)));
-        let reader = Arc::new(Reader { pic: Mutex::new("a".into()), position: Mutex::new(Position::Fill), reads: AtomicUsize::new(0) });
+        let reader = Arc::new(Reader {
+            pic: Mutex::new("a".into()),
+            position: Mutex::new(Position::Fill),
+            reads: AtomicUsize::new(0),
+        });
         let stamps = Arc::new(Stamps(Mutex::new(1)));
         let log = Arc::new(Mutex::new(Vec::new()));
         let l2 = log.clone();
-        let f = Follower::start(&*hand, reader.clone(), stamps.clone(), Duration::from_millis(60), move |w, c| {
-            l2.lock().push((w.monitors[0].picture.clone().unwrap().to_string_lossy().into_owned(), c));
-        });
+        let f = Follower::start(
+            &*hand,
+            reader.clone(),
+            stamps.clone(),
+            Duration::from_millis(60),
+            move |w, c| {
+                l2.lock().push((
+                    w.monitors[0]
+                        .picture
+                        .clone()
+                        .unwrap()
+                        .to_string_lossy()
+                        .into_owned(),
+                    c,
+                ));
+            },
+        );
         (hand, reader, stamps, log, f)
     }
     fn wait_for(log: &Mutex<Vec<(String, Changed)>>, n: usize) {
@@ -205,7 +249,11 @@ mod tests {
         }
         wait_for(&log, 2);
         std::thread::sleep(Duration::from_millis(200));
-        assert_eq!(reader.reads.load(Ordering::SeqCst), 3, "the burst was read once");
+        assert_eq!(
+            reader.reads.load(Ordering::SeqCst),
+            3,
+            "the burst was read once"
+        );
         assert_eq!(log.lock().len(), 2);
         assert!(log.lock()[1].1.pictures);
         assert_eq!(log.lock()[1].0, "b");
@@ -234,7 +282,10 @@ mod tests {
             hand.fire(Cause::RegistryKey("Control Panel\\Desktop"));
             std::thread::sleep(Duration::from_millis(15));
         }
-        assert!(reader.reads.load(Ordering::SeqCst) >= 1, "the wallpaper was read while the events were still coming");
+        assert!(
+            reader.reads.load(Ordering::SeqCst) >= 1,
+            "the wallpaper was read while the events were still coming"
+        );
         wait_for(&log, 1);
         assert!(log.lock()[0].1.first);
         drop(f);
@@ -244,7 +295,9 @@ mod tests {
     fn the_real_watch_starts_and_stops() {
         let dir = std::env::temp_dir().join(format!("rf-wallwatch-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let w = SystemWatch { themes_dir: Some(dir.clone()) };
+        let w = SystemWatch {
+            themes_dir: Some(dir.clone()),
+        };
         let hits = Arc::new(AtomicUsize::new(0));
         let h2 = hits.clone();
         let guard = w.start(Arc::new(move |c| {
@@ -259,7 +312,10 @@ mod tests {
         while hits.load(Ordering::SeqCst) == 0 && t.elapsed() < Duration::from_secs(5) {
             std::thread::sleep(Duration::from_millis(20));
         }
-        assert!(hits.load(Ordering::SeqCst) >= 1, "the folder watch reports a write");
+        assert!(
+            hits.load(Ordering::SeqCst) >= 1,
+            "the folder watch reports a write"
+        );
         drop(guard);
         let _ = std::fs::remove_dir_all(&dir);
         // the standard folder exists on a normal profile, and the constructor does not fail without it

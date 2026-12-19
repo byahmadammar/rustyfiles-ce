@@ -38,12 +38,12 @@ pub mod label_shadow;
 pub mod links;
 pub mod menu_plan;
 pub mod menupoint;
-pub mod size_keys;
 pub mod names;
 pub mod policy;
 pub mod rename_check;
 pub mod select;
 pub mod shared;
+pub mod size_keys;
 pub mod source;
 pub mod tile;
 pub mod typeahead;
@@ -65,7 +65,18 @@ use gpui_kit::*;
 /// `settings.toml`) works on the desktop too, plus the desktop's own.
 pub const CTX: &str = "FolderView DesktopView";
 
-gpui_kit::actions!(rustyfiles_desktop, [ExtendLeft, ExtendRight, ExtendHome, ExtendEnd, IconsLarge, IconsMedium, IconsSmall]);
+gpui_kit::actions!(
+    rustyfiles_desktop,
+    [
+        ExtendLeft,
+        ExtendRight,
+        ExtendHome,
+        ExtendEnd,
+        IconsLarge,
+        IconsMedium,
+        IconsSmall
+    ]
+);
 
 /// Keys of the desktop that the file list does not have: Shift+Left / Right extend the selection (the file list's Left and Right do
 /// something else in its views, so it has no Shift form of them), and so do Shift+Home / End (to the first / last item). Ctrl+Shift+2,
@@ -94,13 +105,25 @@ fn size_action(size: rf_core::desktop::grid::IconSize) -> Box<dyn Action> {
 /// keyboard layout produces (`size_keys::layout_keys`: GPUI reports Turkish Q's Ctrl+Shift+2 as `ctrl-"`, and Ctrl+Shift+4 as `ctrl-+`,
 /// which the file list binds to zoom; on the desktop the menu says it is small icons, so it is bound here, see that module).
 fn bind_sizes(cx: &mut App) {
-    let Ok(context) = KeyBindingContextPredicate::parse("DesktopView") else { return };
+    let Ok(context) = KeyBindingContextPredicate::parse("DesktopView") else {
+        return;
+    };
     let context = std::rc::Rc::new(context);
-    let wanted: Vec<(String, rf_core::desktop::grid::IconSize)> =
-        size_keys::plain_keys().into_iter().map(|(k, s)| (k.to_string(), s)).chain(size_keys::layout_keys(rf_win::keys::shifted_char)).collect();
+    let wanted: Vec<(String, rf_core::desktop::grid::IconSize)> = size_keys::plain_keys()
+        .into_iter()
+        .map(|(k, s)| (k.to_string(), s))
+        .chain(size_keys::layout_keys(rf_win::keys::shifted_char))
+        .collect();
     let mut bindings = Vec::new();
     for (keys, size) in wanted {
-        match KeyBinding::load(&keys, size_action(size), Some(context.clone()), false, None, cx) {
+        match KeyBinding::load(
+            &keys,
+            size_action(size),
+            Some(context.clone()),
+            false,
+            None,
+            cx,
+        ) {
             Ok(b) => bindings.push(b),
             Err(e) => log::debug!("desktop: size key {keys}: {e}"),
         }
@@ -122,7 +145,8 @@ impl Global for PreviewWindow {}
 /// Whether the preview window is open.
 pub fn window_open(cx: &App) -> bool {
     let open = cx.windows();
-    cx.try_global::<PreviewWindow>().is_some_and(|g| open.iter().any(|w| w.window_id() == g.0.window_id()))
+    cx.try_global::<PreviewWindow>()
+        .is_some_and(|g| open.iter().any(|w| w.window_id() == g.0.window_id()))
 }
 
 /// Opens the preview window. Nothing is read or listed on the calling thread: the window opens at once and fills in.
@@ -133,18 +157,33 @@ pub fn open_preview(args: PreviewArgs, cx: &mut App) {
     let bounds = match display {
         Some(d) => {
             let (w, h) = (d.size.width * 0.9, d.size.height * 0.9);
-            Bounds::new(point(d.origin.x + (d.size.width - w) / 2., d.origin.y + (d.size.height - h) / 2.), size(w, h))
+            Bounds::new(
+                point(
+                    d.origin.x + (d.size.width - w) / 2.,
+                    d.origin.y + (d.size.height - h) / 2.,
+                ),
+                size(w, h),
+            )
         }
         None => Bounds::new(point(px(80.), px(80.)), size(px(1280.), px(800.))),
     };
-    let title = if args.scratch() { crate::t!("rustyfiles masaüstü (önizleme, deneme klasörü)") } else { crate::t!("rustyfiles masaüstü (önizleme)") };
+    let title = if args.scratch() {
+        crate::t!("rustyfiles masaüstü (önizleme, deneme klasörü)")
+    } else {
+        crate::t!("rustyfiles masaüstü (önizleme)")
+    };
     let opts = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(bounds)),
-        titlebar: Some(TitlebarOptions { title: Some(title.to_string().into()), ..Default::default() }),
+        titlebar: Some(TitlebarOptions {
+            title: Some(title.to_string().into()),
+            ..Default::default()
+        }),
         window_min_size: Some(size(px(480.), px(320.))),
         ..Default::default()
     };
-    match crate::look::window::open_root_window_now(opts, cx, move |window, cx| cx.new(|cx| DesktopView::new(args, window, cx))) {
+    match crate::look::window::open_root_window_now(opts, cx, move |window, cx| {
+        cx.new(|cx| DesktopView::new(args, window, cx))
+    }) {
         Ok((handle, _)) => cx.set_global(PreviewWindow(handle)),
         Err(e) => log::error!("desktop preview: {e:#}"),
     }

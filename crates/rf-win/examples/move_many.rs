@@ -32,7 +32,10 @@ fn main() {
         }
         let dest = big.join("target");
         std::fs::create_dir(&dest).unwrap();
-        let tracker = Arc::new(Tracker::new(Box::new(|_, _, _| {}), Arc::new(AtomicBool::new(false))));
+        let tracker = Arc::new(Tracker::new(
+            Box::new(|_, _, _| {}),
+            Arc::new(AtomicBool::new(false)),
+        ));
         let t = Instant::now();
         let ok = match engine {
             "fast" => rf_win::fastcopy::transfer(Transfer::Move, &sources, &dest, tracker).unwrap(),
@@ -43,10 +46,15 @@ fn main() {
                 }
                 true
             }
-            _ => rf_win::fileops::transfer_tracked(Transfer::Move, &sources, &dest, tracker).unwrap(),
+            _ => {
+                rf_win::fileops::transfer_tracked(Transfer::Move, &sources, &dest, tracker).unwrap()
+            }
         };
         let n = std::fs::read_dir(&dest).unwrap().count();
-        println!("{engine}: moved {n}/{moved} in {:.2} s (ok {ok})", t.elapsed().as_secs_f64());
+        println!(
+            "{engine}: moved {n}/{moved} in {:.2} s (ok {ok})",
+            t.elapsed().as_secs_f64()
+        );
         let _ = std::fs::remove_dir_all(&big);
     }
 }

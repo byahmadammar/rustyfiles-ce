@@ -28,8 +28,14 @@ fn rig(log_only: bool) -> Rig {
     let mask = Arc::new(FakeMask::default());
     let mut layer = KeyLayer::new(shared.clone(), mask.clone(), false, false);
     let mut feed = FakeFeed::default();
-    feed.start_raw(Box::new(move |k| layer.on_event(k))).expect("a fake feed starts");
-    Rig { feed, shared, clock, mask }
+    feed.start_raw(Box::new(move |k| layer.on_event(k)))
+        .expect("a fake feed starts");
+    Rig {
+        feed,
+        shared,
+        clock,
+        mask,
+    }
 }
 
 fn show(name: &str, r: &mut Rig, script: &[(&str, u32, u32, u32, bool)]) {
@@ -37,31 +43,57 @@ fn show(name: &str, r: &mut Rig, script: &[(&str, u32, u32, u32, bool)]) {
     let mut line = String::new();
     for (what, vk, scan, flags, down) in script {
         let swallowed = r.feed.push_raw(*vk, *scan, *flags, *down);
-        line.push_str(&format!("{what}{}{} ", if *down { "+" } else { "-" }, if swallowed { "(swallowed)" } else { "" }));
+        line.push_str(&format!(
+            "{what}{}{} ",
+            if *down { "+" } else { "-" },
+            if swallowed { "(swallowed)" } else { "" }
+        ));
     }
     let posts: Vec<Posted> = std::iter::from_fn(|| r.shared.pop()).collect();
-    println!("{name}\n  events: {line}\n  mask keys asked for: {}\n  posted: {posts:?}", r.mask.sent() - before);
+    println!(
+        "{name}\n  events: {line}\n  mask keys asked for: {}\n  posted: {posts:?}",
+        r.mask.sent() - before
+    );
 }
 
 fn main() {
-    let tap = [("Win", VK_LWIN, 0x5B, 0, true), ("Win", VK_LWIN, 0x5B, 0, false)];
-    let chord = [("Win", VK_LWIN, 0x5B, 0, true), ("E", 0x45, 0x12, 0, true), ("E", 0x45, 0x12, 0, false), ("Win", VK_LWIN, 0x5B, 0, false)];
+    let tap = [
+        ("Win", VK_LWIN, 0x5B, 0, true),
+        ("Win", VK_LWIN, 0x5B, 0, false),
+    ];
+    let chord = [
+        ("Win", VK_LWIN, 0x5B, 0, true),
+        ("E", 0x45, 0x12, 0, true),
+        ("E", 0x45, 0x12, 0, false),
+        ("Win", VK_LWIN, 0x5B, 0, false),
+    ];
     let alt_tab = [
         ("Alt", VK_LMENU, 0x38, LLKHF_ALTDOWN, true),
         ("Tab", VK_TAB, 0x0F, LLKHF_ALTDOWN, true),
         ("Tab", VK_TAB, 0x0F, LLKHF_ALTDOWN, false),
         ("Alt", VK_LMENU, 0x38, 0, false),
     ];
-    let injected_tap = [("Win", VK_LWIN, 0x5B, LLKHF_INJECTED, true), ("Win", VK_LWIN, 0x5B, LLKHF_INJECTED, false)];
+    let injected_tap = [
+        ("Win", VK_LWIN, 0x5B, LLKHF_INJECTED, true),
+        ("Win", VK_LWIN, 0x5B, LLKHF_INJECTED, false),
+    ];
 
     let mut r = rig(false);
     show("a clean tap of the Windows key", &mut r, &tap);
     show("Win+E (a chord)", &mut r, &chord);
-    show("a tap sent by a program (the dock's own Start button)", &mut r, &injected_tap);
+    show(
+        "a tap sent by a program (the dock's own Start button)",
+        &mut r,
+        &injected_tap,
+    );
     show("Alt+Tab, released", &mut r, &alt_tab);
 
     r.clock.set(10_000 + STALE_AFTER_MS + 1);
-    show("Alt+Tab with a stale heartbeat (fails open)", &mut r, &alt_tab);
+    show(
+        "Alt+Tab with a stale heartbeat (fails open)",
+        &mut r,
+        &alt_tab,
+    );
     show("a tap with a stale heartbeat (fails open)", &mut r, &tap);
 
     let mut l = rig(true);

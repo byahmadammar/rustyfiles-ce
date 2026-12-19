@@ -35,7 +35,12 @@ impl Rect {
     /// The same box, `k` times as large in both directions about its centre.
     pub fn grown(&self, k: f32) -> Rect {
         let (w, h) = (self.w * k, self.h * k);
-        Rect { x: self.x - (w - self.w) / 2.0, y: self.y - (h - self.h) / 2.0, w, h }
+        Rect {
+            x: self.x - (w - self.w) / 2.0,
+            y: self.y - (h - self.h) / 2.0,
+            w,
+            h,
+        }
     }
 }
 
@@ -80,7 +85,12 @@ pub const SW_STALE: Duration = Duration::from_secs(2);
 pub fn switch_thumb(progress: f32, held: bool) -> Rect {
     let (w, h) = (SW_W * SW_THUMB_W, SW_H * SW_THUMB_H);
     let travel = SW_W - 2.0 * SW_INSET - w;
-    let rest = Rect { x: SW_INSET + progress.clamp(0.0, 1.0) * travel, y: (SW_H - h) / 2.0, w, h };
+    let rest = Rect {
+        x: SW_INSET + progress.clamp(0.0, 1.0) * travel,
+        y: (SW_H - h) / 2.0,
+        w,
+        h,
+    };
     if held { rest.grown(SW_HELD) } else { rest }
 }
 
@@ -109,19 +119,32 @@ pub struct SwitchMotion {
 impl SwitchMotion {
     /// A switch seen for the first time: at its end, no slide (a page that opens does not animate its switches).
     pub fn new(on: bool, now: Instant) -> SwitchMotion {
-        SwitchMotion { on, from: if on { 1.0 } else { 0.0 }, since: None, seen: now }
+        SwitchMotion {
+            on,
+            from: if on { 1.0 } else { 0.0 },
+            since: None,
+            seen: now,
+        }
     }
 
     pub fn at(&self, now: Instant, animate: bool) -> f32 {
         match self.since {
             None => slide_progress(self.from, self.on, SW_SLIDE, false),
-            Some(s) => slide_progress(self.from, self.on, now.saturating_duration_since(s), animate),
+            Some(s) => slide_progress(
+                self.from,
+                self.on,
+                now.saturating_duration_since(s),
+                animate,
+            ),
         }
     }
 
     /// Whether the thumb is still on its way (a frame has to be asked for).
     pub fn running(&self, now: Instant, animate: bool) -> bool {
-        animate && self.since.is_some_and(|s| now.saturating_duration_since(s) < SW_SLIDE)
+        animate
+            && self
+                .since
+                .is_some_and(|s| now.saturating_duration_since(s) < SW_SLIDE)
     }
 
     /// Takes what the setting says now. When it flipped, a new slide starts from wherever the thumb is (a click in mid-slide turns it
@@ -177,12 +200,20 @@ fn switches() -> std::sync::MutexGuard<'static, BTreeMap<String, SwitchMotion>> 
 
 /// The track and thumb of a switch, over glass. The caller adds the state word beside it. `toggle` runs on a click; a disabled switch
 /// takes none. Keyboard behaviour is the same as the classic switch's (it has none of its own).
-pub fn switch_track(id: ElementId, p: &Palette, on: bool, disabled: bool, toggle: impl Fn(&mut Window, &mut App) + 'static) -> AnyElement {
+pub fn switch_track(
+    id: ElementId,
+    p: &Palette,
+    on: bool,
+    disabled: bool,
+    toggle: impl Fn(&mut Window, &mut App) + 'static,
+) -> AnyElement {
     let now = Instant::now();
     let animate = crate::settings::animations();
     let (progress, running) = {
         let mut all = switches();
-        let m = all.entry(id.to_string()).or_insert_with(|| SwitchMotion::new(on, now));
+        let m = all
+            .entry(id.to_string())
+            .or_insert_with(|| SwitchMotion::new(on, now));
         (m.see(on, now, animate), m.running(now, animate))
     };
     let group: SharedString = format!("liquid-switch-{id}").into();
@@ -201,7 +232,14 @@ pub fn switch_track(id: ElementId, p: &Palette, on: bool, disabled: bool, toggle
         // while the pointer is down on the switch (the track is the group) the thumb grows into the glass lens; it overhangs the
         // track, so nothing above clips it
         thumb = thumb.group_active(group.clone(), move |mut s| {
-            s = s.left(px(held.x)).top(px(held.y)).w(px(held.w)).h(px(held.h)).bg(switch_thumb_fill(true, false)).border_1().border_color(white(LENS_RIM));
+            s = s
+                .left(px(held.x))
+                .top(px(held.y))
+                .w(px(held.w))
+                .h(px(held.h))
+                .bg(switch_thumb_fill(true, false))
+                .border_1()
+                .border_color(white(LENS_RIM));
             s.box_shadow = Some(shadow(3., 10., 0.28));
             s
         });
@@ -234,7 +272,9 @@ pub fn switch_track(id: ElementId, p: &Palette, on: bool, disabled: bool, toggle
         )
         .child(thumb);
     if !disabled {
-        track = track.cursor_pointer().on_click(move |_, window, cx| toggle(window, cx));
+        track = track
+            .cursor_pointer()
+            .on_click(move |_, window, cx| toggle(window, cx));
     }
     track.into_any_element()
 }
@@ -255,8 +295,17 @@ pub const SL_HELD_H: f32 = 22.0;
 /// The thumb's box relative to its resting box (`SL_REST_W` x `SL_REST_H`, the one the value places). The held thumb grows about the
 /// centre, so the centre stays exactly on the value.
 pub fn slider_thumb(held: bool) -> Rect {
-    let (w, h) = if held { (SL_HELD_W, SL_HELD_H) } else { (SL_REST_W, SL_REST_H) };
-    Rect { x: (SL_REST_W - w) / 2.0, y: (SL_REST_H - h) / 2.0, w, h }
+    let (w, h) = if held {
+        (SL_HELD_W, SL_HELD_H)
+    } else {
+        (SL_REST_W, SL_REST_H)
+    };
+    Rect {
+        x: (SL_REST_W - w) / 2.0,
+        y: (SL_REST_H - h) / 2.0,
+        w,
+        h,
+    }
 }
 
 /// Where the thumb's centre is in a slider `width` px wide for the share `frac` (0..=1) of the range: the centre travels from half a
@@ -297,7 +346,12 @@ impl SliderLayout {
 pub fn slider_layout(inner_w: f32, frac: f32) -> SliderLayout {
     let track_w = (inner_w - SL_REST_W).max(0.0);
     let fill_w = frac.clamp(0.0, 1.0) * track_w;
-    SliderLayout { track_x: SL_REST_W / 2.0, track_w, fill_w, thumb_x: fill_w }
+    SliderLayout {
+        track_x: SL_REST_W / 2.0,
+        track_w,
+        fill_w,
+        thumb_x: fill_w,
+    }
 }
 
 /// The unfilled part of the track: white at 16 % (dark theme) or black at 14 % (light theme).
@@ -309,7 +363,14 @@ pub fn slider_track_fill(dark: bool) -> Hsla {
 /// children for the slider's box (`inner_w` wide inside its border). `group` is the name the slider's root carries (`.group(group)`):
 /// the thumb grows while the pointer is down on the slider; `dragging` keeps it grown for the length of a drag (the press state is
 /// cleared when a drag starts).
-pub fn slider_parts(id: usize, group: SharedString, p: &Palette, inner_w: f32, frac: f32, dragging: bool) -> (AnyElement, AnyElement) {
+pub fn slider_parts(
+    id: usize,
+    group: SharedString,
+    p: &Palette,
+    inner_w: f32,
+    frac: f32,
+    dragging: bool,
+) -> (AnyElement, AnyElement) {
     let inner_h = SL_BOX_H - 2.0 * SL_BORDER;
     let at = slider_layout(inner_w, frac);
     let track = div()
@@ -333,18 +394,37 @@ pub fn slider_parts(id: usize, group: SharedString, p: &Palette, inner_w: f32, f
         .h(px(now.h))
         .rounded_full();
     if dragging {
-        thumb = thumb.bg(switch_thumb_fill(true, false)).border_1().border_color(white(LENS_RIM));
+        thumb = thumb
+            .bg(switch_thumb_fill(true, false))
+            .border_1()
+            .border_color(white(LENS_RIM));
         thumb.style().box_shadow = Some(shadow(3., 10., 0.28));
     } else {
-        thumb = thumb.bg(switch_thumb_fill(false, false)).group_active(group, move |mut s| {
-            s = s.left(px(held.x)).top(px(held.y)).w(px(held.w)).h(px(held.h)).bg(switch_thumb_fill(true, false)).border_1().border_color(white(LENS_RIM));
-            s.box_shadow = Some(shadow(3., 10., 0.28));
-            s
-        });
+        thumb = thumb
+            .bg(switch_thumb_fill(false, false))
+            .group_active(group, move |mut s| {
+                s = s
+                    .left(px(held.x))
+                    .top(px(held.y))
+                    .w(px(held.w))
+                    .h(px(held.h))
+                    .bg(switch_thumb_fill(true, false))
+                    .border_1()
+                    .border_color(white(LENS_RIM));
+                s.box_shadow = Some(shadow(3., 10., 0.28));
+                s
+            });
         thumb.style().box_shadow = Some(shadow(1., 2., 0.18));
     }
     // the resting box sits at the value; the thumb in it grows about its centre
-    let lane = div().absolute().left(px(at.thumb_x)).top(px((inner_h - SL_REST_H) / 2.0)).w(px(SL_REST_W)).h(px(SL_REST_H)).child(thumb).into_any_element();
+    let lane = div()
+        .absolute()
+        .left(px(at.thumb_x))
+        .top(px((inner_h - SL_REST_H) / 2.0))
+        .w(px(SL_REST_W))
+        .h(px(SL_REST_H))
+        .child(thumb)
+        .into_any_element();
     (track, lane)
 }
 
@@ -385,14 +465,42 @@ pub fn metrics(liquid: bool) -> Metrics {
     // keep 2 px more for their rounded highlight
     let m = if crate::settings::compact_menus() {
         if liquid {
-            Metrics { row_h: 26.0, hl_h: 22.0, pad_x: 6.0, pad_y: 4.0, sep_h: 7.0, sep_inset: 8.0 }
+            Metrics {
+                row_h: 26.0,
+                hl_h: 22.0,
+                pad_x: 6.0,
+                pad_y: 4.0,
+                sep_h: 7.0,
+                sep_inset: 8.0,
+            }
         } else {
-            Metrics { row_h: 24.0, hl_h: 0.0, pad_x: 4.0, pad_y: 4.0, sep_h: 7.0, sep_inset: 0.0 }
+            Metrics {
+                row_h: 24.0,
+                hl_h: 0.0,
+                pad_x: 4.0,
+                pad_y: 4.0,
+                sep_h: 7.0,
+                sep_inset: 0.0,
+            }
         }
     } else if liquid {
-        Metrics { row_h: 34.0, hl_h: 29.0, pad_x: 8.0, pad_y: 6.0, sep_h: 9.0, sep_inset: 10.0 }
+        Metrics {
+            row_h: 34.0,
+            hl_h: 29.0,
+            pad_x: 8.0,
+            pad_y: 6.0,
+            sep_h: 9.0,
+            sep_inset: 10.0,
+        }
     } else {
-        Metrics { row_h: 32.0, hl_h: 0.0, pad_x: 4.0, pad_y: 4.0, sep_h: 9.0, sep_inset: 0.0 }
+        Metrics {
+            row_h: 32.0,
+            hl_h: 0.0,
+            pad_x: 4.0,
+            pad_y: 4.0,
+            sep_h: 9.0,
+            sep_inset: 0.0,
+        }
     };
     scaled(m, crate::settings::text_scale())
 }
@@ -401,7 +509,14 @@ pub fn metrics(liquid: bool) -> Metrics {
 /// as the rem paddings inside the rows do, in whole pixels.
 fn scaled(m: Metrics, scale: f32) -> Metrics {
     let s = |v: f32| (v * scale).round();
-    Metrics { row_h: s(m.row_h), hl_h: s(m.hl_h), pad_x: s(m.pad_x), pad_y: s(m.pad_y), sep_h: s(m.sep_h), sep_inset: s(m.sep_inset) }
+    Metrics {
+        row_h: s(m.row_h),
+        hl_h: s(m.hl_h),
+        pad_x: s(m.pad_x),
+        pad_y: s(m.pad_y),
+        sep_h: s(m.sep_h),
+        sep_inset: s(m.sep_inset),
+    }
 }
 
 /// The top of the highlight capsule for a row whose top is `row_top`: centred in the row.
@@ -444,7 +559,17 @@ pub fn tick_cell(slot: TickSlot, color: Hsla) -> Option<AnyElement> {
     use gpui_kit::prelude::FluentBuilder as _;
     match slot {
         TickSlot::None => None,
-        s => Some(div().w(px(TICK_COL)).flex_shrink_0().flex().items_center().when(s == TickSlot::Tick, |d| d.child(Icon::new(L::Check).size(px(14.)).text_color(color))).into_any_element()),
+        s => Some(
+            div()
+                .w(px(TICK_COL))
+                .flex_shrink_0()
+                .flex()
+                .items_center()
+                .when(s == TickSlot::Tick, |d| {
+                    d.child(Icon::new(L::Check).size(px(14.)).text_color(color))
+                })
+                .into_any_element(),
+        ),
     }
 }
 
@@ -478,19 +603,31 @@ pub struct Glide {
 impl Glide {
     /// The capsule at rest at `to` (its first sight: it appears there, it does not glide in).
     pub fn at(to: f32) -> Glide {
-        Glide { from: to, to, since: None }
+        Glide {
+            from: to,
+            to,
+            since: None,
+        }
     }
 
     pub fn pos(&self, now: Instant, animate: bool) -> f32 {
         match self.since {
             None => self.to,
-            Some(s) => glide_pos(self.from, self.to, now.saturating_duration_since(s), animate),
+            Some(s) => glide_pos(
+                self.from,
+                self.to,
+                now.saturating_duration_since(s),
+                animate,
+            ),
         }
     }
 
     /// Still on its way (a frame has to be asked for).
     pub fn running(&self, now: Instant, animate: bool) -> bool {
-        animate && self.since.is_some_and(|s| now.saturating_duration_since(s) < GLIDE)
+        animate
+            && self
+                .since
+                .is_some_and(|s| now.saturating_duration_since(s) < GLIDE)
     }
 
     /// Aims the capsule at `to`; returns where to draw it now.
@@ -511,15 +648,26 @@ impl Glide {
 
 /// The capsule itself, `top` px from the top of the list's content, as wide as the content.
 pub fn highlight_capsule(top: f32, m: &Metrics, dark: bool) -> AnyElement {
-    div().absolute().left_0().right_0().top(px(top)).h(px(m.hl_h)).rounded_full().bg(highlight_fill(dark)).into_any_element()
+    div()
+        .absolute()
+        .left_0()
+        .right_0()
+        .top(px(top))
+        .h(px(m.hl_h))
+        .rounded_full()
+        .bg(highlight_fill(dark))
+        .into_any_element()
 }
 
 #[cfg(test)]
 mod tests {
     // (named imports: `super::*` would bring gpui's own `test` attribute along and shadow the standard one)
     use super::{
-        Glide, LENS_RIM, SL_BOX_H, SL_REST_H, SL_REST_W, SL_TRACK_H, SW_H, SW_STALE, SW_W, SwitchMotion, TickSlot, black, dropdown_fill, glide_pos, has_tick_column, highlight_fill,
-        highlight_top, metrics, row_in_view, scaled, slide_progress, slider_centre, slider_layout, slider_thumb, slider_track_fill, switch_thumb, switch_thumb_fill, switch_track_fill, tick_cell, tick_slot, white,
+        Glide, LENS_RIM, SL_BOX_H, SL_REST_H, SL_REST_W, SL_TRACK_H, SW_H, SW_STALE, SW_W,
+        SwitchMotion, TickSlot, black, dropdown_fill, glide_pos, has_tick_column, highlight_fill,
+        highlight_top, metrics, row_in_view, scaled, slide_progress, slider_centre, slider_layout,
+        slider_thumb, slider_track_fill, switch_thumb, switch_thumb_fill, switch_track_fill,
+        tick_cell, tick_slot, white,
     };
     use gpui_kit::{Rgba, hsla};
     use std::time::{Duration, Instant};
@@ -532,9 +680,29 @@ mod tests {
     fn rows_follow_the_text_size_in_whole_pixels() {
         let m = metrics(true);
         let big = scaled(m, 1.12);
-        assert_eq!((big.row_h, big.hl_h, big.pad_x, big.pad_y, big.sep_h, big.sep_inset), (38.0, 32.0, 9.0, 7.0, 10.0, 11.0));
+        assert_eq!(
+            (
+                big.row_h,
+                big.hl_h,
+                big.pad_x,
+                big.pad_y,
+                big.sep_h,
+                big.sep_inset
+            ),
+            (38.0, 32.0, 9.0, 7.0, 10.0, 11.0)
+        );
         let small = scaled(metrics(false), 0.87);
-        assert_eq!((small.row_h, small.hl_h, small.pad_x, small.pad_y, small.sep_h, small.sep_inset), (28.0, 0.0, 3.0, 3.0, 8.0, 0.0));
+        assert_eq!(
+            (
+                small.row_h,
+                small.hl_h,
+                small.pad_x,
+                small.pad_y,
+                small.sep_h,
+                small.sep_inset
+            ),
+            (28.0, 0.0, 3.0, 3.0, 8.0, 0.0)
+        );
         assert_eq!(scaled(m, 1.0), m);
     }
 
@@ -542,7 +710,10 @@ mod tests {
     fn the_switch_thumb_is_a_capsule_inside_a_2_3_to_1_track() {
         assert!(near(SW_W / SW_H, 2.3));
         let (off, on) = (switch_thumb(0.0, false), switch_thumb(1.0, false));
-        assert!(near(off.w, 46.0 * 0.58) && near(off.h, 20.0 * 0.9), "0.58 of the width, 0.9 of the height: {off:?}");
+        assert!(
+            near(off.w, 46.0 * 0.58) && near(off.h, 20.0 * 0.9),
+            "0.58 of the width, 0.9 of the height: {off:?}"
+        );
         assert!(off.w > off.h, "a capsule, not a circle");
         // inset 1 px at both ends and above and below
         assert!(near(off.x, 1.0) && near(off.y, 1.0));
@@ -575,7 +746,10 @@ mod tests {
         assert_eq!(slide_progress(0.0, true, ms(180), true), 1.0);
         assert_eq!(slide_progress(0.0, true, ms(900), true), 1.0);
         let half = slide_progress(0.0, true, ms(90), true);
-        assert!(half > 0.5 && half < 1.0, "an ease-out is past the half way at half the time: {half}");
+        assert!(
+            half > 0.5 && half < 1.0,
+            "an ease-out is past the half way at half the time: {half}"
+        );
         let mut last = 0.0;
         for t in (0..=180).step_by(10) {
             let v = slide_progress(0.0, true, ms(t), true);
@@ -598,12 +772,19 @@ mod tests {
         assert_eq!(m.see(false, t0, true), 0.0);
         assert!(!m.running(t0, true), "a page that opens does not animate");
         // it is switched on
-        assert_eq!(m.see(true, t0 + ms(1000), true), 0.0, "the slide starts where the thumb was");
+        assert_eq!(
+            m.see(true, t0 + ms(1000), true),
+            0.0,
+            "the slide starts where the thumb was"
+        );
         assert!(m.running(t0 + ms(1010), true));
         let mid = m.see(true, t0 + ms(1090), true);
         assert!(mid > 0.0 && mid < 1.0);
         assert_eq!(m.see(true, t0 + ms(1180), true), 1.0);
-        assert!(!m.running(t0 + ms(1180), true), "no more frames once it is there");
+        assert!(
+            !m.running(t0 + ms(1180), true),
+            "no more frames once it is there"
+        );
         // switched off again in the middle of the slide: it turns round from where it is, without a jump
         let mut m = SwitchMotion::new(false, t0);
         m.see(true, t0, true);
@@ -634,14 +815,22 @@ mod tests {
             t += SW_STALE - ms(1);
             m.see(false, t, true);
         }
-        assert_eq!(m.see(true, t + ms(5), true), 0.0, "a click after a long rest still starts a slide");
+        assert_eq!(
+            m.see(true, t + ms(5), true),
+            0.0,
+            "a click after a long rest still starts a slide"
+        );
         assert!(m.running(t + ms(10), true));
     }
 
     #[test]
     fn the_switch_colours_follow_the_sheet() {
         let accent = hsla(0.6, 0.8, 0.6, 1.0);
-        assert_eq!(switch_track_fill(true, true, false, accent), accent, "ON is the app's accent, in both themes");
+        assert_eq!(
+            switch_track_fill(true, true, false, accent),
+            accent,
+            "ON is the app's accent, in both themes"
+        );
         assert_eq!(switch_track_fill(true, false, false, accent), accent);
         assert_eq!(switch_track_fill(false, true, false, accent), white(0.16));
         assert_eq!(switch_track_fill(false, false, false, accent), black(0.16));
@@ -653,7 +842,11 @@ mod tests {
         assert_eq!(switch_thumb_fill(true, false), white(0.55));
         let grey = Rgba::from(switch_thumb_fill(false, true));
         assert!(near(grey.r, 200.0 / 255.0) && grey.a == 1.0);
-        assert_eq!(switch_thumb_fill(true, true), switch_thumb_fill(false, true), "a disabled thumb does not turn to glass");
+        assert_eq!(
+            switch_thumb_fill(true, true),
+            switch_thumb_fill(false, true),
+            "a disabled thumb does not turn to glass"
+        );
         assert!(near(LENS_RIM, 0.9));
     }
 
@@ -662,8 +855,15 @@ mod tests {
         let (r, h) = (slider_thumb(false), slider_thumb(true));
         assert_eq!((r.w, r.h), (22.0, 14.0));
         assert_eq!((h.w, h.h), (34.0, 22.0));
-        assert_eq!((r.x, r.y), (0.0, 0.0), "the resting thumb is its resting box");
-        assert!(near(r.centre_x(), SL_REST_W / 2.0) && near(h.centre_x(), SL_REST_W / 2.0), "the centre does not move when it grows");
+        assert_eq!(
+            (r.x, r.y),
+            (0.0, 0.0),
+            "the resting thumb is its resting box"
+        );
+        assert!(
+            near(r.centre_x(), SL_REST_W / 2.0) && near(h.centre_x(), SL_REST_W / 2.0),
+            "the centre does not move when it grows"
+        );
         assert!(near(h.y + h.h / 2.0, SL_REST_H / 2.0));
         // the held thumb does not fit the 24 px box less its border by more than a couple of px: it is centred, so it overhangs evenly
         assert!(h.h <= SL_BOX_H);
@@ -681,13 +881,30 @@ mod tests {
             }
         }
         let (first, last) = (slider_layout(inner, 0.0), slider_layout(inner, 1.0));
-        assert!(near(first.centre(false), 11.0) && near(last.centre(false), inner - 11.0), "half a resting thumb in from both ends");
-        assert!(near(first.thumb_x, 0.0) && near(last.thumb_x + SL_REST_W, inner), "the resting box never leaves the inner box");
-        assert!(near(last.track_x + last.track_w + SL_REST_W / 2.0, inner), "the track ends where the thumb's centre can reach");
-        assert_eq!(slider_layout(inner, 5.0), last, "a share out of range is cut");
+        assert!(
+            near(first.centre(false), 11.0) && near(last.centre(false), inner - 11.0),
+            "half a resting thumb in from both ends"
+        );
+        assert!(
+            near(first.thumb_x, 0.0) && near(last.thumb_x + SL_REST_W, inner),
+            "the resting box never leaves the inner box"
+        );
+        assert!(
+            near(last.track_x + last.track_w + SL_REST_W / 2.0, inner),
+            "the track ends where the thumb's centre can reach"
+        );
+        assert_eq!(
+            slider_layout(inner, 5.0),
+            last,
+            "a share out of range is cut"
+        );
         assert_eq!(slider_layout(inner, -1.0), first);
         assert!(near(slider_centre(220.0, 0.0), 11.0) && near(slider_centre(220.0, 1.0), 209.0));
-        assert_eq!(slider_centre(220.0, 5.0), slider_centre(220.0, 1.0), "a share out of range is cut");
+        assert_eq!(
+            slider_centre(220.0, 5.0),
+            slider_centre(220.0, 1.0),
+            "a share out of range is cut"
+        );
         // the held thumb overhangs the box at the ends (it is not clipped: the slider has no clip), by half its extra width
         assert!(near(slider_thumb(true).x, -6.0));
         // a box narrower than the thumb does not make a negative track
@@ -705,7 +922,10 @@ mod tests {
     fn the_dropdown_and_the_highlight_are_washes_of_white_or_black() {
         assert_eq!(dropdown_fill(true, false), white(0.10));
         assert_eq!(dropdown_fill(false, false), black(0.06));
-        assert!(dropdown_fill(true, true).a > dropdown_fill(true, false).a && dropdown_fill(false, true).a > dropdown_fill(false, false).a);
+        assert!(
+            dropdown_fill(true, true).a > dropdown_fill(true, false).a
+                && dropdown_fill(false, true).a > dropdown_fill(false, false).a
+        );
         assert_eq!(highlight_fill(true), white(0.12));
         assert_eq!(highlight_fill(false), black(0.06));
     }
@@ -714,9 +934,16 @@ mod tests {
     fn rows_are_34_high_with_a_29_capsule_inset_8_in_the_liquid_look_only() {
         let (l, c) = (metrics(true), metrics(false));
         assert_eq!((l.row_h, l.hl_h, l.pad_x, l.pad_y), (34.0, 29.0, 8.0, 6.0));
-        assert_eq!(l.sep_inset + l.pad_x, 18.0, "hairlines are 18 px in from the panel's edge");
+        assert_eq!(
+            l.sep_inset + l.pad_x,
+            18.0,
+            "hairlines are 18 px in from the panel's edge"
+        );
         // the classic menu is what it always was
-        assert_eq!((c.row_h, c.pad_x, c.pad_y, c.sep_h, c.sep_inset), (32.0, 4.0, 4.0, 9.0, 0.0));
+        assert_eq!(
+            (c.row_h, c.pad_x, c.pad_y, c.sep_h, c.sep_inset),
+            (32.0, 4.0, 4.0, 9.0, 0.0)
+        );
         // the capsule is centred in its row
         assert_eq!(highlight_top(68.0, &l), 68.0 + 2.5);
         assert!(near(highlight_top(0.0, &l) + l.hl_h / 2.0, l.row_h / 2.0));
@@ -730,9 +957,17 @@ mod tests {
         assert!(has_tick_column(true, true));
         assert!(!has_tick_column(true, false));
         assert_eq!(tick_slot(true, true), TickSlot::Tick);
-        assert_eq!(tick_slot(true, false), TickSlot::Blank, "the same column, so the labels line up");
+        assert_eq!(
+            tick_slot(true, false),
+            TickSlot::Blank,
+            "the same column, so the labels line up"
+        );
         assert_eq!(tick_slot(false, false), TickSlot::None);
-        assert_eq!(tick_slot(false, true), TickSlot::None, "no column, no tick here");
+        assert_eq!(
+            tick_slot(false, true),
+            TickSlot::None,
+            "no column, no tick here"
+        );
         assert!(tick_cell(TickSlot::None, white(1.0)).is_none());
     }
 
@@ -740,8 +975,14 @@ mod tests {
     fn a_row_partly_out_of_the_list_means_the_list_will_scroll() {
         // viewport 100..400 (a 300 px list)
         assert!(row_in_view(100.0, 400.0, 100.0, 134.0));
-        assert!(row_in_view(100.0, 400.0, 366.0, 400.0), "touching the edge is inside");
-        assert!(!row_in_view(100.0, 400.0, 380.0, 414.0), "cut at the bottom: the list scrolls");
+        assert!(
+            row_in_view(100.0, 400.0, 366.0, 400.0),
+            "touching the edge is inside"
+        );
+        assert!(
+            !row_in_view(100.0, 400.0, 380.0, 414.0),
+            "cut at the bottom: the list scrolls"
+        );
         assert!(!row_in_view(100.0, 400.0, 80.0, 114.0), "cut at the top");
         assert!(!row_in_view(100.0, 400.0, 500.0, 534.0), "far below");
     }
@@ -777,7 +1018,10 @@ mod tests {
         let mid = g.aim(36.5, t0 + ms(60), true);
         assert!(mid > 2.5 && mid < 36.5);
         assert_eq!(g.aim(36.5, t0 + ms(120), true), 36.5);
-        assert!(!g.running(t0 + ms(120), true), "no more frames once it has arrived");
+        assert!(
+            !g.running(t0 + ms(120), true),
+            "no more frames once it has arrived"
+        );
         // sent on in mid-glide: from the place it has reached, not from the old target
         let mut g = Glide::at(0.0);
         g.aim(100.0, t0, true);

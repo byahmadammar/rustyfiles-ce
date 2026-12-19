@@ -16,8 +16,9 @@ use std::time::Duration;
 use windows::Win32::Foundation::{HWND, LPARAM, RECT};
 use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumChildWindows, EnumWindows, GA_ROOTOWNER, GWL_EXSTYLE, GetAncestor, GetClassNameW, GetLastActivePopup, GetPropW, GetWindowLongPtrW, GetWindowRect,
-    GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindowVisible, RemovePropW, SetPropW,
+    EnumChildWindows, EnumWindows, GA_ROOTOWNER, GWL_EXSTYLE, GetAncestor, GetClassNameW,
+    GetLastActivePopup, GetPropW, GetWindowLongPtrW, GetWindowRect, GetWindowTextLengthW,
+    GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindowVisible, RemovePropW, SetPropW,
 };
 use windows::core::{BOOL, w};
 
@@ -51,7 +52,11 @@ pub fn mark_shell_window(h: isize) {
     if h != 0 {
         unsafe {
             // (any non-null value will do: the property is only a flag)
-            let _ = SetPropW(hwnd(h), MARK, Some(windows::Win32::Foundation::HANDLE(std::ptr::dangling_mut())));
+            let _ = SetPropW(
+                hwnd(h),
+                MARK,
+                Some(windows::Win32::Foundation::HANDLE(std::ptr::dangling_mut())),
+            );
         }
     }
 }
@@ -72,7 +77,11 @@ pub fn is_shell_window(h: isize) -> bool {
 
 fn cloak_bits(h: HWND) -> u32 {
     let mut v: u32 = 0;
-    if unsafe { DwmGetWindowAttribute(h, DWMWA_CLOAKED, &mut v as *mut u32 as *mut _, 4) }.is_ok() { v } else { 0 }
+    if unsafe { DwmGetWindowAttribute(h, DWMWA_CLOAKED, &mut v as *mut u32 as *mut _, 4) }.is_ok() {
+        v
+    } else {
+        0
+    }
 }
 
 fn title_of(h: HWND) -> String {
@@ -101,8 +110,16 @@ fn facts_of(h: HWND) -> WindowFacts {
         hwnd: raw,
         visible,
         ex_style,
-        root_owner: if root.0.is_null() { raw } else { root.0 as isize },
-        last_popup: if popup.0.is_null() { raw } else { popup.0 as isize },
+        root_owner: if root.0.is_null() {
+            raw
+        } else {
+            root.0 as isize
+        },
+        last_popup: if popup.0.is_null() {
+            raw
+        } else {
+            popup.0 as isize
+        },
         ..Default::default()
     };
     // an invisible window is only a step of the walk: nothing else about it is asked
@@ -134,7 +151,10 @@ pub fn gather() -> Vec<WindowFacts> {
     }
     let mut out: Vec<WindowFacts> = Vec::with_capacity(512);
     unsafe {
-        let _ = EnumWindows(Some(each), LPARAM(&mut out as *mut Vec<WindowFacts> as isize));
+        let _ = EnumWindows(
+            Some(each),
+            LPARAM(&mut out as *mut Vec<WindowFacts> as isize),
+        );
     }
     out
 }
@@ -146,7 +166,8 @@ fn ask_desktops(hwnds: &[isize]) -> HashMap<isize, Desktop> {
     use windows::Win32::UI::Shell::{IVirtualDesktopManager, VirtualDesktopManager};
     crate::shell::ensure_com();
     let mut out = HashMap::new();
-    let mgr: windows::core::Result<IVirtualDesktopManager> = unsafe { CoCreateInstance(&VirtualDesktopManager, None, CLSCTX_ALL) };
+    let mgr: windows::core::Result<IVirtualDesktopManager> =
+        unsafe { CoCreateInstance(&VirtualDesktopManager, None, CLSCTX_ALL) };
     let Ok(mgr) = mgr else {
         log::debug!("switcher: no virtual desktop manager");
         return out;
@@ -170,7 +191,9 @@ pub fn desktops(hwnds: Vec<isize>, route: ComRoute) -> HashMap<isize, Desktop> {
     }
     match route {
         ComRoute::CallingThread => ask_desktops(&hwnds),
-        ComRoute::ShellThread => crate::sta::call(DESKTOP_LIMIT, move || ask_desktops(&hwnds)).unwrap_or_default(),
+        ComRoute::ShellThread => {
+            crate::sta::call(DESKTOP_LIMIT, move || ask_desktops(&hwnds)).unwrap_or_default()
+        }
     }
 }
 
@@ -181,11 +204,17 @@ pub fn desktops(hwnds: Vec<isize>, route: ComRoute) -> HashMap<isize, Desktop> {
 pub fn monitor_at_cursor() -> Option<crate::dock::system::MonitorInfo> {
     use crate::dock::layout::Rect;
     use windows::Win32::Foundation::POINT;
-    use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint};
-    use windows::Win32::UI::HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForMonitor, MDT_EFFECTIVE_DPI, SetThreadDpiAwarenessContext};
+    use windows::Win32::Graphics::Gdi::{
+        GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint,
+    };
+    use windows::Win32::UI::HiDpi::{
+        DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForMonitor, MDT_EFFECTIVE_DPI,
+        SetThreadDpiAwarenessContext,
+    };
     use windows::Win32::UI::WindowsAndMessaging::GetCursorPos;
     // rectangles in device px whatever the process was started as, for as long as this call lasts
-    let before = unsafe { SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
+    let before =
+        unsafe { SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
     let found = (|| {
         let mut p = POINT::default();
         unsafe { GetCursorPos(&mut p).ok()? };
@@ -193,14 +222,28 @@ pub fn monitor_at_cursor() -> Option<crate::dock::system::MonitorInfo> {
         if mon.is_invalid() {
             return None;
         }
-        let mut mi = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+        let mut mi = MONITORINFO {
+            cbSize: size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
         if !unsafe { GetMonitorInfoW(mon, &mut mi) }.as_bool() {
             return None;
         }
         let (mut dx, mut dy) = (0u32, 0u32);
-        let dpi = if unsafe { GetDpiForMonitor(mon, MDT_EFFECTIVE_DPI, &mut dx, &mut dy) }.is_ok() && dx > 0 { dx } else { 96 };
+        let dpi = if unsafe { GetDpiForMonitor(mon, MDT_EFFECTIVE_DPI, &mut dx, &mut dy) }.is_ok()
+            && dx > 0
+        {
+            dx
+        } else {
+            96
+        };
         let r = |r: RECT| Rect::new(r.left, r.top, r.right, r.bottom);
-        Some(crate::dock::system::MonitorInfo { handle: mon.0 as isize, rect: r(mi.rcMonitor), work: r(mi.rcWork), dpi })
+        Some(crate::dock::system::MonitorInfo {
+            handle: mon.0 as isize,
+            rect: r(mi.rcMonitor),
+            work: r(mi.rcWork),
+            dpi,
+        })
     })();
     unsafe { SetThreadDpiAwarenessContext(before) };
     found
@@ -230,9 +273,16 @@ pub fn app_process(h: isize, class: &str, frame_pid: u32) -> u32 {
         }
         BOOL(1)
     }
-    let mut s = Search { frame_pid, found: 0 };
+    let mut s = Search {
+        frame_pid,
+        found: 0,
+    };
     unsafe {
-        let _ = EnumChildWindows(Some(hwnd(h)), Some(each), LPARAM(&mut s as *mut Search as isize));
+        let _ = EnumChildWindows(
+            Some(hwnd(h)),
+            Some(each),
+            LPARAM(&mut s as *mut Search as isize),
+        );
     }
     if s.found != 0 { s.found } else { frame_pid }
 }

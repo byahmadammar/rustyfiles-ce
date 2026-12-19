@@ -1,8 +1,8 @@
 //! rustyfiles palette: Windows 11 Fluent surfaces + SwiftUI-like softness
 //! (rounded corners, gentle fills, calm secondary text).
 
-use gpui_kit::*;
 use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::*;
 
 #[derive(Clone, Copy)]
 #[allow(dead_code)]
@@ -63,14 +63,18 @@ fn hexa(c: u32, a: f32) -> Hsla {
 }
 
 /// Windows' accent palette as last read (`None`: not read yet). Read again when Windows says it changed ([`follow_system_accent`]).
-static WINDOWS_ACCENT: std::sync::Mutex<Option<Option<rf_win::accent::AccentPalette>>> = std::sync::Mutex::new(None);
+static WINDOWS_ACCENT: std::sync::Mutex<Option<Option<rf_win::accent::AccentPalette>>> =
+    std::sync::Mutex::new(None);
 
 /// The accent palette the app wears: the colour the user chose for rustyfiles (Settings > Appearance), else the user's Windows
 /// accent palette.
 fn system_accent() -> Option<rf_win::accent::AccentPalette> {
     match rf_win::accent::override_color() {
         Some(c) => Some(rf_win::accent::from_color(c)),
-        None => *WINDOWS_ACCENT.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(rf_win::accent::system_palette),
+        None => *WINDOWS_ACCENT
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get_or_insert_with(rf_win::accent::system_palette),
     }
 }
 
@@ -108,10 +112,13 @@ pub fn follow_system_accent(cx: &mut App) {
         std::env::var_os("HOME")
             .map(|h| std::path::PathBuf::from(h).join(".cache/wal"))
             .filter(|d| d.is_dir())
-            .and_then(|d| rf_win::watch::watch_dir(&d, std::time::Duration::from_millis(100), move || {
-                rf_win::accent::forget();
-                let _ = tx.unbounded_send(());
-            }).ok())
+            .and_then(|d| {
+                rf_win::watch::watch_dir(&d, std::time::Duration::from_millis(100), move || {
+                    rf_win::accent::forget();
+                    let _ = tx.unbounded_send(());
+                })
+                .ok()
+            })
     };
     cx.spawn(async move |cx| {
         let _watch = watch;
@@ -120,7 +127,9 @@ pub fn follow_system_accent(cx: &mut App) {
         while rx.next().await.is_some() {
             // (Windows writes several values in a row: one look after they settle; on Linux the watch already waited for that)
             if !cfg!(target_os = "linux") {
-                cx.background_executor().timer(std::time::Duration::from_millis(150)).await;
+                cx.background_executor()
+                    .timer(std::time::Duration::from_millis(150))
+                    .await;
             }
             while rx.try_recv().is_ok() {}
             if reread_system_accent() {
@@ -233,24 +242,39 @@ impl Palette {
     /// The shade of every other row with Settings → "Alternating row colors": a faint wash of the text color, so it shows on any
     /// theme, light, dark or the user's own.
     pub fn stripe(&self) -> Hsla {
-        Hsla { a: if self.dark { 0.035 } else { 0.03 }, ..self.text }
+        Hsla {
+            a: if self.dark { 0.035 } else { 0.03 },
+            ..self.text
+        }
     }
 
     /// `hover` over a striped row: the same step darker (or lighter) than the stripe as `hover` is over a plain row.
     pub fn stripe_hover(&self) -> Hsla {
-        Hsla { a: self.hover.a + self.stripe().a, ..self.hover }
+        Hsla {
+            a: self.hover.a + self.stripe().a,
+            ..self.hover
+        }
     }
 
     pub fn dialog_button_hover(&self) -> Hsla {
-        Hsla { a: 0.18, ..self.text }
+        Hsla {
+            a: 0.18,
+            ..self.text
+        }
     }
 
     pub fn dialog_button_pressed(&self) -> Hsla {
-        Hsla { a: 0.28, ..self.text }
+        Hsla {
+            a: 0.28,
+            ..self.text
+        }
     }
 
     pub fn dialog_colored_border(&self) -> Hsla {
-        Hsla { a: 0.6, ..self.accent_text }
+        Hsla {
+            a: 0.6,
+            ..self.accent_text
+        }
     }
 
     pub fn dialog_primary_hover(&self, style: StyleRefinement) -> StyleRefinement {
@@ -258,7 +282,12 @@ impl Palette {
     }
 
     pub fn dialog_colored_button(&self, background: Hsla, pressed: bool) -> Hsla {
-        let tint = Hsla { h: 0., s: 0., l: if self.accent_text.l > 0.5 { 0. } else { 1. }, a: if pressed { 0.42 } else { 0.28 } };
+        let tint = Hsla {
+            h: 0.,
+            s: 0.,
+            l: if self.accent_text.l > 0.5 { 0. } else { 1. },
+            a: if pressed { 0.42 } else { 0.28 },
+        };
         let base: Rgba = background.into();
         base.blend(tint.into()).into()
     }
@@ -271,7 +300,11 @@ impl Palette {
             // Linux: the desktop's own setting (KDE, pywal, GNOME: rf_win::accent), since without a settings portal GPUI says light
             #[cfg(target_os = "linux")]
             crate::settings::ThemePref::System => {
-                if rf_win::accent::apps_use_dark() { Self::dark() } else { Self::light() }
+                if rf_win::accent::apps_use_dark() {
+                    Self::dark()
+                } else {
+                    Self::light()
+                }
             }
             #[cfg(not(target_os = "linux"))]
             crate::settings::ThemePref::System => match window.appearance() {
@@ -291,7 +324,10 @@ impl Palette {
         if crate::settings::solid_backdrop() {
             // "Solid" material: Windows 11's plain window color instead of Mica. The Black theme stays pure black:
             // its bars and rail are clear, so a grey window ground showed through them as a tinted band (issue 2768)
-            p.window_bg = solid_window_bg(&p, crate::settings::theme_override() == crate::settings::ThemePref::Black);
+            p.window_bg = solid_window_bg(
+                &p,
+                crate::settings::theme_override() == crate::settings::ThemePref::Black,
+            );
         }
         // Linux (issue 2): no Mica or Acrylic is painted behind the window there; the window is see-through and the compositor's blur
         // (Hyprland, KWin) shows through it instead, so the window's own tint carries the material: nearly opaque for Mica, clearer
@@ -308,7 +344,11 @@ impl Palette {
             };
             // the grey takes a little of the desktop's accent (the pywal / KDE / GNOME colour), as Windows' Mica takes a little of the
             // wallpaper: a new theme changes the window's colour too, not only its folders and buttons
-            let (grey, share) = if p.dark { (0x202020, 0.14) } else { (0xF3F3F3, 0.08) };
+            let (grey, share) = if p.dark {
+                (0x202020, 0.14)
+            } else {
+                (0xF3F3F3, 0.08)
+            };
             let base = system_accent().map_or(grey, |acc| mix_rgb(grey, acc.base(), share));
             p.window_bg = Hsla { a, ..hex(base) };
         }
@@ -329,10 +369,19 @@ impl Palette {
             p.sidebar_bg.a = 0.0;
             if explorer_look {
                 p.titlebar_bg.a = 0.0;
-                p.address_bg = Hsla { a: glass_bar_wash(crate::settings::hg_surface()), ..p.card_bg };
-                p.toolbar_bg = Hsla { a: glass_bar_wash(crate::settings::hg_surface()), ..p.card_bg };
+                p.address_bg = Hsla {
+                    a: glass_bar_wash(crate::settings::hg_surface()),
+                    ..p.card_bg
+                };
+                p.toolbar_bg = Hsla {
+                    a: glass_bar_wash(crate::settings::hg_surface()),
+                    ..p.card_bg
+                };
             }
-            p.bar_bg = Hsla { a: glass_bar_wash(crate::settings::hg_surface()), ..p.card_bg };
+            p.bar_bg = Hsla {
+                a: glass_bar_wash(crate::settings::hg_surface()),
+                ..p.card_bg
+            };
         }
         p
     }
@@ -383,12 +432,20 @@ fn apply_explorer_light(p: &mut Palette, window_active: bool, material: bool) {
         p.tab_active = light.tab_active;
         return;
     }
-    p.titlebar_bg = if window_active { hex(0xCCDEEC) } else { hex(0xE8E8E8) };
+    p.titlebar_bg = if window_active {
+        hex(0xCCDEEC)
+    } else {
+        hex(0xE8E8E8)
+    };
     p.sidebar_bg = hex(0xFFFFFF);
     p.content_bg = hex(0xFFFFFF);
     p.address_bg = hex(0xF0F5F9);
     p.toolbar_bg = hex(0xFCFDFF);
-    p.tab_active = if window_active { hex(0xF0F5F9) } else { hex(0xF8F8F8) };
+    p.tab_active = if window_active {
+        hex(0xF0F5F9)
+    } else {
+        hex(0xF8F8F8)
+    };
 }
 
 /// The material a window asks Windows for: the wanted one where Windows has materials, none where it has not (`rf_win::osver`,
@@ -405,7 +462,11 @@ pub fn window_material(wanted: WindowBackgroundAppearance) -> WindowBackgroundAp
 /// [`window_material`] for a window other than the main one (Properties, Downloads, DirectLook): an opaque one with "ClearType text"
 /// while the material is Solid, so that GPUI draws its text with ClearType. These windows paint their own ground in Solid anyway.
 pub fn cleartype_material(wanted: WindowBackgroundAppearance) -> WindowBackgroundAppearance {
-    if cleartype_solid() { WindowBackgroundAppearance::Opaque } else { window_material(wanted) }
+    if cleartype_solid() {
+        WindowBackgroundAppearance::Opaque
+    } else {
+        window_material(wanted)
+    }
 }
 
 /// Whether [`cleartype_material`] makes windows opaque now.
@@ -430,7 +491,9 @@ pub fn cleartype_popup_fill(p: &Palette) -> Option<Hsla> {
 /// is the chosen material (`settings::main_window_only`, issue 78). Popups never ask this.
 pub fn main_window_material(wanted: WindowBackgroundAppearance) -> WindowBackgroundAppearance {
     match wanted {
-        WindowBackgroundAppearance::Blurred if !crate::settings::materials_available() => WindowBackgroundAppearance::Blurred,
+        WindowBackgroundAppearance::Blurred if !crate::settings::materials_available() => {
+            WindowBackgroundAppearance::Blurred
+        }
         _ => window_material(wanted),
     }
 }
@@ -441,7 +504,11 @@ pub fn popup_material(liquid: bool) -> WindowBackgroundAppearance {
     if !liquid && black_popups() {
         return WindowBackgroundAppearance::Opaque;
     }
-    if liquid { WindowBackgroundAppearance::Transparent } else { window_material(WindowBackgroundAppearance::Blurred) }
+    if liquid {
+        WindowBackgroundAppearance::Transparent
+    } else {
+        window_material(WindowBackgroundAppearance::Blurred)
+    }
 }
 
 /// What a popup paints behind its content: on a Windows that gives it no Acrylic, the plain colour Windows 11 itself uses for a
@@ -465,7 +532,11 @@ pub fn popup_fill(p: &Palette) -> Option<Hsla> {
 /// for Mica (dark 0.40 / 0.45, light 0.30 / 0.50: the values in `Palette::dark` and `light`); each side of 50 is a straight line. A
 /// value above 100 counts as 100.
 pub fn glass_washes(dark: bool, surface: u8) -> (f32, f32) {
-    let ((w50, c50), (w100, c100)) = if dark { ((0.18, 0.22), (0.40, 0.45)) } else { ((0.20, 0.35), (0.30, 0.50)) };
+    let ((w50, c50), (w100, c100)) = if dark {
+        ((0.18, 0.22), (0.40, 0.45))
+    } else {
+        ((0.20, 0.35), (0.30, 0.50))
+    };
     let v = f32::from(surface.min(100));
     let lerp = |a: f32, b: f32, t: f32| a * (1.0 - t) + b * t;
     if v <= 50.0 {
@@ -562,7 +633,13 @@ pub fn wash(base: Hsla, top: Hsla, amount: f32) -> Hsla {
         return base;
     }
     let ch = |tc: f32, bc: f32| (tc * a + bc * b.a * (1. - a)) / out;
-    Rgba { r: ch(t.r, b.r), g: ch(t.g, b.g), b: ch(t.b, b.b), a: out }.into()
+    Rgba {
+        r: ch(t.r, b.r),
+        g: ch(t.g, b.g),
+        b: ch(t.b, b.b),
+        a: out,
+    }
+    .into()
 }
 
 /// How strong the accent wash of the window's top is: light, so it tints rather than paints (a stronger one was found too much), and a
@@ -572,7 +649,11 @@ pub fn accent_wash_amount(p: &Palette) -> f32 {
 }
 
 pub fn titlebar_h() -> Pixels {
-    if crate::settings::compact_window() { px(32.) } else { TITLEBAR_H }
+    if crate::settings::compact_window() {
+        px(32.)
+    } else {
+        TITLEBAR_H
+    }
 }
 
 /// The address bar's row (`explorer`: the Windows File Explorer look, which keeps its own).
@@ -588,7 +669,11 @@ pub fn address_row_h(explorer: bool) -> f32 {
 
 /// The height of the command bar's buttons: 32, or 28 in a bar of 36 (Settings › "Command bar height").
 pub fn command_button_px() -> f32 {
-    if crate::settings::command_bar_height() == 36 { 28. } else { 32. }
+    if crate::settings::command_bar_height() == 36 {
+        28.
+    } else {
+        32.
+    }
 }
 
 /// The command bar's row (`explorer`: as in [`address_row_h`]), unless Settings › "Command bar height" sets it. In the Explorer
@@ -609,7 +694,9 @@ pub fn command_bar_h(explorer: bool) -> f32 {
 
 #[cfg(test)]
 mod tests {
-    use super::{Palette, apply_explorer_light, glass_bar_wash, glass_washes, hex, solid_window_bg};
+    use super::{
+        Palette, apply_explorer_light, glass_bar_wash, glass_washes, hex, solid_window_bg,
+    };
 
     #[test]
     fn primary_dialog_hover_does_not_cover_the_fill_or_focus_ring() {
@@ -635,9 +722,17 @@ mod tests {
                 let normal = base.blend(p.hover.into());
                 let hover = base.blend(p.dialog_button_hover().into());
                 let pressed = base.blend(p.dialog_button_pressed().into());
-                let difference = |a: Rgba, b: Rgba| (a.r - b.r).abs().max((a.g - b.g).abs()).max((a.b - b.b).abs());
+                let difference = |a: Rgba, b: Rgba| {
+                    (a.r - b.r)
+                        .abs()
+                        .max((a.g - b.g).abs())
+                        .max((a.b - b.b).abs())
+                };
                 assert!(difference(normal, hover) >= 0.06, "{normal:?} -> {hover:?}");
-                assert!(difference(hover, pressed) >= 0.04, "{hover:?} -> {pressed:?}");
+                assert!(
+                    difference(hover, pressed) >= 0.04,
+                    "{hover:?} -> {pressed:?}"
+                );
             }
         }
     }
@@ -646,7 +741,13 @@ mod tests {
     fn colored_dialog_buttons_show_hover_and_keep_text_contrast() {
         use gpui_kit::Rgba;
         let luminance = |c: Rgba| {
-            let linear = |v: f32| if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) };
+            let linear = |v: f32| {
+                if v <= 0.04045 {
+                    v / 12.92
+                } else {
+                    ((v + 0.055) / 1.055).powf(2.4)
+                }
+            };
             0.2126 * linear(c.r) + 0.7152 * linear(c.g) + 0.0722 * linear(c.b)
         };
         let contrast = |a: Rgba, b: Rgba| {
@@ -661,11 +762,25 @@ mod tests {
                 let pressed: Rgba = p.dialog_colored_button(color, true).into();
                 let hover_border = hover.blend(p.dialog_colored_border().into());
                 let keyboard_border = hover.blend(p.text.into());
-                let difference = |a: Rgba, b: Rgba| (a.r - b.r).abs().max((a.g - b.g).abs()).max((a.b - b.b).abs());
+                let difference = |a: Rgba, b: Rgba| {
+                    (a.r - b.r)
+                        .abs()
+                        .max((a.g - b.g).abs())
+                        .max((a.b - b.b).abs())
+                };
                 assert!(difference(base, hover) >= 0.06, "{base:?} -> {hover:?}");
-                assert!(difference(hover, pressed) >= 0.03, "{hover:?} -> {pressed:?}");
-                assert!(difference(hover, hover_border) >= 0.10, "{hover:?} -> {hover_border:?}");
-                assert!(difference(hover_border, keyboard_border) >= 0.10, "{hover_border:?} vs {keyboard_border:?}");
+                assert!(
+                    difference(hover, pressed) >= 0.03,
+                    "{hover:?} -> {pressed:?}"
+                );
+                assert!(
+                    difference(hover, hover_border) >= 0.10,
+                    "{hover:?} -> {hover_border:?}"
+                );
+                assert!(
+                    difference(hover_border, keyboard_border) >= 0.10,
+                    "{hover_border:?} vs {keyboard_border:?}"
+                );
                 assert!(contrast(hover, text) >= contrast(base, text) - 0.01);
             }
         }
@@ -722,14 +837,21 @@ mod tests {
         assert!((glass_bar_wash(50) - 0.55).abs() < 1e-6);
         assert!((glass_bar_wash(100) - 0.70).abs() < 1e-6);
         assert_eq!(glass_bar_wash(200), glass_bar_wash(100));
-        assert!((0..=100u8).all(|v| glass_bar_wash(v) >= 0.40), "readable at every setting");
+        assert!(
+            (0..=100u8).all(|v| glass_bar_wash(v) >= 0.40),
+            "readable at every setting"
+        );
     }
 
     #[test]
     fn the_default_surface_is_the_shipped_veil_exactly() {
         assert_eq!(glass_washes(true, 50), (0.18, 0.22));
         assert_eq!(glass_washes(false, 50), (0.20, 0.35));
-        assert_eq!(glass_washes(true, crate::settings::HG_DEFAULT[4]), (0.18, 0.22), "and 50 is what the settings default to");
+        assert_eq!(
+            glass_washes(true, crate::settings::HG_DEFAULT[4]),
+            (0.18, 0.22),
+            "and 50 is what the settings default to"
+        );
     }
 
     #[test]
@@ -738,7 +860,11 @@ mod tests {
         assert_eq!(glass_washes(false, 0), (0.0, 0.0));
         assert_eq!(glass_washes(true, 100), (0.40, 0.45));
         assert_eq!(glass_washes(false, 100), (0.30, 0.50));
-        assert_eq!(glass_washes(true, 255), glass_washes(true, 100), "a value out of range counts as the end");
+        assert_eq!(
+            glass_washes(true, 255),
+            glass_washes(true, 100),
+            "a value out of range counts as the end"
+        );
     }
 
     #[test]
@@ -747,16 +873,25 @@ mod tests {
             let mut last = (-1.0f32, -1.0f32);
             for v in 0..=100u8 {
                 let (w, c) = glass_washes(dark, v);
-                assert!(w >= last.0 && c >= last.1, "dark={dark} v={v}: {w} {c} after {last:?}");
+                assert!(
+                    w >= last.0 && c >= last.1,
+                    "dark={dark} v={v}: {w} {c} after {last:?}"
+                );
                 assert!((0.0..=1.0).contains(&w) && (0.0..=1.0).contains(&c));
                 last = (w, c);
             }
         }
         // a quarter of the way is half of the shipped veil, three quarters is halfway to the Mica strength
         let (w, c) = glass_washes(true, 25);
-        assert!((w - 0.09).abs() < 1e-6 && (c - 0.11).abs() < 1e-6, "{w} {c}");
+        assert!(
+            (w - 0.09).abs() < 1e-6 && (c - 0.11).abs() < 1e-6,
+            "{w} {c}"
+        );
         let (w, c) = glass_washes(false, 75);
-        assert!((w - 0.25).abs() < 1e-6 && (c - 0.425).abs() < 1e-6, "{w} {c}");
+        assert!(
+            (w - 0.25).abs() < 1e-6 && (c - 0.425).abs() < 1e-6,
+            "{w} {c}"
+        );
     }
 }
 

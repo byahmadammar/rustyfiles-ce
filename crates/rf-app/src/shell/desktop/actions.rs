@@ -16,8 +16,8 @@ use rf_core::desktop::items::{ItemId, Origin};
 use rf_core::desktop::virtuals::VirtualKind;
 
 use super::links::{self, Style};
-use super::menupoint::Via;
 use super::menu_plan::{Kind, virtual_has_properties};
+use super::menupoint::Via;
 use super::policy;
 use super::view::{DesktopView, Near};
 use crate::t;
@@ -61,7 +61,9 @@ impl DesktopView {
 
     /// The Recycle Bin's icon is on this desktop.
     pub(super) fn shows_bin(&self) -> bool {
-        self.items.iter().any(|it| matches!(it.origin, Origin::Virtual(VirtualKind::RecycleBin)))
+        self.items
+            .iter()
+            .any(|it| matches!(it.origin, Origin::Virtual(VirtualKind::RecycleBin)))
     }
 
     /// The Status Center's busy state changed (see `view::on_ops`): the bin's icon is looked at again when work has just ended.
@@ -79,15 +81,27 @@ impl DesktopView {
             .filter_map(|i| self.item(i))
             .map(|it| match it.origin {
                 Origin::Virtual(k) => Kind::Virtual(k),
-                o => Kind::File { dir: it.is_dir, origin: o },
+                o => Kind::File {
+                    dir: it.is_dir,
+                    origin: o,
+                },
             })
             .collect()
     }
 
     /// Items that arrived by the user's hand: selected once the model shows them, and moved next to `at` when it is known.
-    pub(super) fn arrive(&mut self, ids: Vec<ItemId>, at: Option<(i32, i32)>, cx: &mut Context<Self>) {
+    pub(super) fn arrive(
+        &mut self,
+        ids: Vec<ItemId>,
+        at: Option<(i32, i32)>,
+        cx: &mut Context<Self>,
+    ) {
         if let Some(at) = at {
-            self.near = Some(Near { ids: ids.clone(), at, since: Instant::now() });
+            self.near = Some(Near {
+                ids: ids.clone(),
+                at,
+                since: Instant::now(),
+            });
         }
         self.reselect = Some((ids, Instant::now()));
         self.recompute(cx);
@@ -113,13 +127,19 @@ impl DesktopView {
         cx.spawn(async move |_, cx| {
             let place = rx.await.ok().flatten();
             if super::open::tracing() {
-                log::warn!("open-trace: the shell answered \"can it be listed\" after {} ms", t0.elapsed().as_millis());
+                log::warn!(
+                    "open-trace: the shell answered \"can it be listed\" after {} ms",
+                    t0.elapsed().as_millis()
+                );
             }
             cx.update(|cx| match place {
                 Some(p) => {
                     let loc = match p.fs_path {
                         Some(path) => Location::Path(path),
-                        None => Location::Shell { parsing: p.parsing, name: p.name },
+                        None => Location::Shell {
+                            parsing: p.parsing,
+                            name: p.name,
+                        },
                     };
                     super::open::open_location(Some(&name), loc, cx);
                 }
@@ -148,7 +168,14 @@ impl DesktopView {
             cx.spawn(async move |_, cx| {
                 if let Ok(Some(dir)) = rx.await {
                     // (always locked: the user's profile folder is not a thing to rename or re-attribute from the desktop)
-                    cx.update(|cx| crate::properties_view::open_with(vec![dir], images, crate::properties_view::Lock::ReadOnly, cx));
+                    cx.update(|cx| {
+                        crate::properties_view::open_with(
+                            vec![dir],
+                            images,
+                            crate::properties_view::Lock::ReadOnly,
+                            cx,
+                        )
+                    });
                 }
             })
             .detach();
@@ -168,14 +195,18 @@ impl DesktopView {
         if let Err(why) = policy::empty_bin(self.read_only(), self.is_scratch()) {
             return self.refuse(why, cx);
         }
-        let Some(b) = self.backend.clone() else { return };
+        let Some(b) = self.backend.clone() else {
+            return;
+        };
         crate::recycle_view::confirm_empty(window, cx, move |_| {
             let b = b.clone();
-            let spawned = std::thread::Builder::new().name("rf-op-empty-bin".into()).spawn(move || {
-                if let Err(e) = empty_bin_job(&SystemBin, &|| b.items.refresh_virtuals()) {
-                    log::info!("desktop: the Recycle Bin was not emptied: {e}");
-                }
-            });
+            let spawned = std::thread::Builder::new()
+                .name("rf-op-empty-bin".into())
+                .spawn(move || {
+                    if let Err(e) = empty_bin_job(&SystemBin, &|| b.items.refresh_virtuals()) {
+                        log::info!("desktop: the Recycle Bin was not emptied: {e}");
+                    }
+                });
             if let Err(e) = spawned {
                 log::warn!("desktop: could not start emptying the Recycle Bin: {e}");
             }
@@ -186,13 +217,19 @@ impl DesktopView {
 
     /// "Dock'a sabitle": pins the selected virtual icon, folder, shortcut, or app to the dock.
     pub(super) fn pin_selection_to_dock(&mut self, cx: &mut Context<Self>) {
-        let Some(id) = self.selection_ids().into_iter().next() else { return };
-        let Some(it) = self.item(&id).cloned() else { return };
+        let Some(id) = self.selection_ids().into_iter().next() else {
+            return;
+        };
+        let Some(it) = self.item(&id).cloned() else {
+            return;
+        };
         let name = self.shown_name(&it, false);
         match it.origin {
             Origin::Virtual(kind) => crate::dock::own_pins::pin_desktop_virtual(kind, name, cx),
             _ => {
-                let Some(path) = self.path_of(&id) else { return };
+                let Some(path) = self.path_of(&id) else {
+                    return;
+                };
                 crate::dock::own_pins::pin_desktop_path(path, it.is_dir, name, cx);
             }
         }
@@ -203,7 +240,9 @@ impl DesktopView {
         if let Err(why) = policy::add_to_desktop(self.read_only()) {
             return self.refuse(why, cx);
         }
-        let Some(dir) = self.backend.as_ref().and_then(|b| b.target_dir()) else { return };
+        let Some(dir) = self.backend.as_ref().and_then(|b| b.target_dir()) else {
+            return;
+        };
         let targets = self.paths_of(&self.selection_ids());
         if !targets.is_empty() {
             self.make_links(targets, dir, Style::Created, None, cx);
@@ -215,12 +254,19 @@ impl DesktopView {
         if let Err(why) = policy::add_to_desktop(self.read_only()) {
             return self.refuse(why, cx);
         }
-        let Some(dir) = self.backend.as_ref().and_then(|b| b.target_dir()) else { return };
+        let Some(dir) = self.backend.as_ref().and_then(|b| b.target_dir()) else {
+            return;
+        };
         let at = self.take_menu_point(Via::Menu);
         // GetClipboardData can block on a slow source app
         let (tx, rx) = oneshot::channel();
         rf_win::sta::run_clipboard(move |owner| {
-            let _ = tx.send(rf_win::clipboard::get_files(owner).map_err(|e| log::warn!("desktop paste shortcut: {e:#}")).ok().flatten());
+            let _ = tx.send(
+                rf_win::clipboard::get_files(owner)
+                    .map_err(|e| log::warn!("desktop paste shortcut: {e:#}"))
+                    .ok()
+                    .flatten(),
+            );
         });
         cx.spawn(async move |this, cx| {
             if let Ok(Some((paths, _))) = rx.await {
@@ -230,23 +276,37 @@ impl DesktopView {
         .detach();
     }
 
-    fn make_links(&mut self, targets: Vec<PathBuf>, dir: PathBuf, style: Style, at: Option<(i32, i32)>, cx: &mut Context<Self>) {
+    fn make_links(
+        &mut self,
+        targets: Vec<PathBuf>,
+        dir: PathBuf,
+        style: Style,
+        at: Option<(i32, i32)>,
+        cx: &mut Context<Self>,
+    ) {
         let (tx, rx) = oneshot::channel::<Vec<PathBuf>>();
         let word = t!("Kısayol").to_string();
-        let spawned = std::thread::Builder::new().name("rf-op-shortcuts".into()).spawn(move || {
-            rf_win::shell::ensure_com();
-            let mut made = Vec::new();
-            for target in targets {
-                let Some(name) = target.file_name().map(|n| n.to_string_lossy().into_owned()) else { continue };
-                let file = links::unique(&links::base_name(&name, style, &word), |n| dir.join(n).exists());
-                let link = dir.join(file);
-                match rf_win::shortcut::create(&link, &target) {
-                    Ok(()) => made.push(link),
-                    Err(e) => log::warn!("desktop shortcut {link:?}: {e:#}"),
+        let spawned = std::thread::Builder::new()
+            .name("rf-op-shortcuts".into())
+            .spawn(move || {
+                rf_win::shell::ensure_com();
+                let mut made = Vec::new();
+                for target in targets {
+                    let Some(name) = target.file_name().map(|n| n.to_string_lossy().into_owned())
+                    else {
+                        continue;
+                    };
+                    let file = links::unique(&links::base_name(&name, style, &word), |n| {
+                        dir.join(n).exists()
+                    });
+                    let link = dir.join(file);
+                    match rf_win::shortcut::create(&link, &target) {
+                        Ok(()) => made.push(link),
+                        Err(e) => log::warn!("desktop shortcut {link:?}: {e:#}"),
+                    }
                 }
-            }
-            let _ = tx.send(made);
-        });
+                let _ = tx.send(made);
+            });
         if spawned.is_err() {
             return;
         }
@@ -254,9 +314,15 @@ impl DesktopView {
             let made = rx.await.unwrap_or_default();
             // (one Ctrl+Z takes all of them away)
             if !made.is_empty() {
-                crate::undo::push(crate::undo::UndoOp::CreatedAll { paths: made.clone() });
+                crate::undo::push(crate::undo::UndoOp::CreatedAll {
+                    paths: made.clone(),
+                });
             }
-            let ids: Vec<ItemId> = made.iter().filter_map(|p| p.file_name()).map(|n| ItemId::user(&n.to_string_lossy())).collect();
+            let ids: Vec<ItemId> = made
+                .iter()
+                .filter_map(|p| p.file_name())
+                .map(|n| ItemId::user(&n.to_string_lossy()))
+                .collect();
             if !ids.is_empty() {
                 let _ = this.update(cx, |v, cx| v.arrive(ids, at, cx));
             }
@@ -285,7 +351,9 @@ impl DesktopView {
     /// Auto arrange on or off. On: the icons are laid out in the sort order and stay so (an icon put down elsewhere goes back). Off: the
     /// arrangement on the screen becomes the stored positions, so nothing jumps.
     pub(super) fn set_auto_arrange_mode(&mut self, on: bool, cx: &mut Context<Self>) {
-        let Some(b) = self.backend.clone() else { return };
+        let Some(b) = self.backend.clone() else {
+            return;
+        };
         if self.store.get().auto_arrange == on {
             return;
         }
@@ -315,11 +383,13 @@ impl DesktopView {
 
     pub(super) fn open_terminal_here(&mut self) {
         if let Some(dir) = self.backend.as_ref().and_then(|b| b.target_dir()) {
-            let spawned = std::thread::Builder::new().name("rf-op-terminal".into()).spawn(move || {
-                if let Err(e) = rf_win::shell::open_terminal(&dir) {
-                    log::warn!("desktop: terminal: {e:#}");
-                }
-            });
+            let spawned = std::thread::Builder::new()
+                .name("rf-op-terminal".into())
+                .spawn(move || {
+                    if let Err(e) = rf_win::shell::open_terminal(&dir) {
+                        log::warn!("desktop: terminal: {e:#}");
+                    }
+                });
             if let Err(e) = spawned {
                 log::warn!("desktop: could not start a terminal: {e}");
             }
@@ -377,7 +447,10 @@ mod tests {
 
     #[test]
     fn the_bin_is_looked_at_again_after_it_was_emptied() {
-        let bin = FakeBin { answer: Ok(()), emptied: AtomicUsize::new(0) };
+        let bin = FakeBin {
+            answer: Ok(()),
+            emptied: AtomicUsize::new(0),
+        };
         let looked = AtomicUsize::new(0);
         let r = empty_bin_job(&bin, &|| {
             // (by the time the state is read, the emptying has happened)
@@ -385,12 +458,21 @@ mod tests {
             looked.fetch_add(1, Ordering::SeqCst);
         });
         assert_eq!(r, Ok(()));
-        assert_eq!((bin.emptied.load(Ordering::SeqCst), looked.load(Ordering::SeqCst)), (1, 1));
+        assert_eq!(
+            (
+                bin.emptied.load(Ordering::SeqCst),
+                looked.load(Ordering::SeqCst)
+            ),
+            (1, 1)
+        );
     }
 
     #[test]
     fn a_no_to_windows_question_or_a_failure_still_refreshes_the_icon_and_is_reported() {
-        let bin = FakeBin { answer: Err("cancelled".into()), emptied: AtomicUsize::new(0) };
+        let bin = FakeBin {
+            answer: Err("cancelled".into()),
+            emptied: AtomicUsize::new(0),
+        };
         let looked = AtomicUsize::new(0);
         let r = empty_bin_job(&bin, &|| {
             looked.fetch_add(1, Ordering::SeqCst);

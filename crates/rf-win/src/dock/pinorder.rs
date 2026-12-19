@@ -36,9 +36,19 @@ impl PinFile {
     /// when the icon was picked up, in order: when the file's shown pins are not those (the list changed meanwhile, in the app menu or in
     /// another copy), nothing is written and the island reads the list again. False, and the list untouched, when nothing would change,
     /// when a position is used twice or is not there, or when an app that has to be pinned cannot be (it has no known way to start it).
-    pub fn apply_order(&mut self, placed: &[Placed], before: &[String], exists: impl Fn(&Path) -> bool) -> bool {
+    pub fn apply_order(
+        &mut self,
+        placed: &[Placed],
+        before: &[String],
+        exists: impl Fn(&Path) -> bool,
+    ) -> bool {
         let alive = self.alive_indices(exists);
-        if alive.len() != before.len() || alive.iter().zip(before).any(|(&i, name)| !same_name(&self.pins[i].name, name)) {
+        if alive.len() != before.len()
+            || alive
+                .iter()
+                .zip(before)
+                .any(|(&i, name)| !same_name(&self.pins[i].name, name))
+        {
             return false;
         }
         let mut work = self.clone();
@@ -86,11 +96,29 @@ mod tests {
 
     fn app(name: &str, pinned: bool) -> DockApp {
         let exe = format!(r"C:\apps\{}.exe", name.to_lowercase());
-        DockApp { key: exe.to_lowercase(), name: name.into(), pinned, launch: Some(Launch::Exe { path: PathBuf::from(&exe), args: String::new() }), icon: IconSource::File(PathBuf::from(exe)), windows: vec![], active: false }
+        DockApp {
+            key: exe.to_lowercase(),
+            name: name.into(),
+            pinned,
+            launch: Some(Launch::Exe {
+                path: PathBuf::from(&exe),
+                args: String::new(),
+            }),
+            icon: IconSource::File(PathBuf::from(exe)),
+            windows: vec![],
+            active: false,
+        }
     }
 
     fn file(names: &[&str]) -> PinFile {
-        PinFile { version: 1, seeded: true, pins: names.iter().map(|n| pin_from_app(&app(n, true)).unwrap()).collect() }
+        PinFile {
+            version: 1,
+            seeded: true,
+            pins: names
+                .iter()
+                .map(|n| pin_from_app(&app(n, true)).unwrap())
+                .collect(),
+        }
     }
 
     fn names(f: &PinFile) -> Vec<String> {
@@ -141,7 +169,11 @@ mod tests {
         let before = shown_names(&f, exists);
         assert_eq!(before, ["A", "B", "C"]);
         assert!(f.apply_order(&existing(&[2, 1, 0]), &before, exists));
-        assert_eq!(names(&f), ["C", "H", "B", "A"], "the hidden pin stays second");
+        assert_eq!(
+            names(&f),
+            ["C", "H", "B", "A"],
+            "the hidden pin stays second"
+        );
     }
 
     #[test]
@@ -149,11 +181,19 @@ mod tests {
         let new = || Placed::New(Box::new(app("New", false)));
         let mut f = file(&["A", "B"]);
         let before = shown_names(&f, every);
-        assert!(f.apply_order(&[Placed::Existing(0), new(), Placed::Existing(1)], &before, every));
+        assert!(f.apply_order(
+            &[Placed::Existing(0), new(), Placed::Existing(1)],
+            &before,
+            every
+        ));
         assert_eq!(names(&f), ["A", "New", "B"]);
         // and at the very front
         let mut f = file(&["A", "B"]);
-        assert!(f.apply_order(&[new(), Placed::Existing(0), Placed::Existing(1)], &before, every));
+        assert!(f.apply_order(
+            &[new(), Placed::Existing(0), Placed::Existing(1)],
+            &before,
+            every
+        ));
         assert_eq!(names(&f), ["New", "A", "B"]);
     }
 
@@ -162,7 +202,15 @@ mod tests {
         let mut f = file(&["H", "A", "B"]);
         let exists = |p: &Path| !p.ends_with("h.exe");
         let before = shown_names(&f, exists);
-        assert!(f.apply_order(&[Placed::New(Box::new(app("New", false))), Placed::Existing(0), Placed::Existing(1)], &before, exists));
+        assert!(f.apply_order(
+            &[
+                Placed::New(Box::new(app("New", false))),
+                Placed::Existing(0),
+                Placed::Existing(1)
+            ],
+            &before,
+            exists
+        ));
         assert_eq!(names(&f), ["H", "New", "A", "B"]);
     }
 
@@ -172,7 +220,15 @@ mod tests {
         let mut stuck = app("Stuck", false);
         stuck.launch = None;
         let before = shown_names(&f, every);
-        assert!(!f.apply_order(&[Placed::New(Box::new(stuck)), Placed::Existing(0), Placed::Existing(1)], &before, every));
+        assert!(!f.apply_order(
+            &[
+                Placed::New(Box::new(stuck)),
+                Placed::Existing(0),
+                Placed::Existing(1)
+            ],
+            &before,
+            every
+        ));
         assert_eq!(names(&f), ["A", "B"]);
     }
 
@@ -200,18 +256,36 @@ mod tests {
         let mk = |name: &str, args: &str| {
             let mut a = app("Chrome", true);
             a.name = name.into();
-            a.launch = Some(Launch::Exe { path: PathBuf::from(r"C:\apps\chrome.exe"), args: args.into() });
+            a.launch = Some(Launch::Exe {
+                path: PathBuf::from(r"C:\apps\chrome.exe"),
+                args: args.into(),
+            });
             a
         };
-        let (p, q) = (mk("Chrome Work", "--profile=w"), mk("Chrome Home", "--profile=h"));
-        let mut f = PinFile { version: 1, seeded: true, pins: vec![pin_from_app(&p).unwrap(), pin_from_app(&q).unwrap(), pin_from_app(&app("Notes", true)).unwrap()] };
+        let (p, q) = (
+            mk("Chrome Work", "--profile=w"),
+            mk("Chrome Home", "--profile=h"),
+        );
+        let mut f = PinFile {
+            version: 1,
+            seeded: true,
+            pins: vec![
+                pin_from_app(&p).unwrap(),
+                pin_from_app(&q).unwrap(),
+                pin_from_app(&app("Notes", true)).unwrap(),
+            ],
+        };
         assert!(reorder(&mut f, &[1, 0, 2]));
         assert_eq!(names(&f), ["Chrome Home", "Chrome Work", "Notes"]);
         assert!(reorder(&mut f, &[2, 0, 1]));
         assert_eq!(names(&f), ["Notes", "Chrome Home", "Chrome Work"]);
         // each keeps its own arguments
-        assert!(matches!(&f.pins[1].launch, crate::dock::ownpins::LaunchRec::Exe { args, .. } if args == "--profile=h"));
-        assert!(matches!(&f.pins[2].launch, crate::dock::ownpins::LaunchRec::Exe { args, .. } if args == "--profile=w"));
+        assert!(
+            matches!(&f.pins[1].launch, crate::dock::ownpins::LaunchRec::Exe { args, .. } if args == "--profile=h")
+        );
+        assert!(
+            matches!(&f.pins[2].launch, crate::dock::ownpins::LaunchRec::Exe { args, .. } if args == "--profile=w")
+        );
     }
 
     /// The whole way a drop takes: seeded from a made-up taskbar into a file in a temp folder of this test, reordered through
@@ -223,21 +297,65 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join(FILE);
-        let taskbar = || Some(["A", "B", "C"].iter().map(|n| pin_from_app(&app(n, true)).unwrap().to_pinned()).collect::<Vec<_>>());
-        let order = |path: &std::path::Path| match effective(path, |_| true) { crate::dock::ownpins::Effective::Own(v) => v, other => panic!("{other:?}") }.into_iter().map(|p| p.name).collect::<Vec<_>>();
+        let taskbar = || {
+            Some(
+                ["A", "B", "C"]
+                    .iter()
+                    .map(|n| pin_from_app(&app(n, true)).unwrap().to_pinned())
+                    .collect::<Vec<_>>(),
+            )
+        };
+        let order = |path: &std::path::Path| {
+            match effective(path, |_| true) {
+                crate::dock::ownpins::Effective::Own(v) => v,
+                other => panic!("{other:?}"),
+            }
+            .into_iter()
+            .map(|p| p.name)
+            .collect::<Vec<_>>()
+        };
 
         // the first change seeds the file from the taskbar and puts C in front
         let first = existing(&[2, 0, 1]);
-        assert_eq!(change(&path, taskbar, |p| p, |f| f.apply_order(&first, &strings(&["A", "B", "C"]), every)), Ok(Changed::Written));
+        assert_eq!(
+            change(
+                &path,
+                taskbar,
+                |p| p,
+                |f| f.apply_order(&first, &strings(&["A", "B", "C"]), every)
+            ),
+            Ok(Changed::Written)
+        );
         assert_eq!(order(&path), ["C", "A", "B"]);
         // a running app dropped between A and B is pinned there
-        let second = vec![Placed::Existing(0), Placed::Existing(1), Placed::New(Box::new(app("New", false))), Placed::Existing(2)];
-        assert_eq!(change(&path, taskbar, |p| p, |f| f.apply_order(&second, &strings(&["C", "A", "B"]), every)), Ok(Changed::Written));
+        let second = vec![
+            Placed::Existing(0),
+            Placed::Existing(1),
+            Placed::New(Box::new(app("New", false))),
+            Placed::Existing(2),
+        ];
+        assert_eq!(
+            change(
+                &path,
+                taskbar,
+                |p| p,
+                |f| f.apply_order(&second, &strings(&["C", "A", "B"]), every)
+            ),
+            Ok(Changed::Written)
+        );
         assert_eq!(order(&path), ["C", "A", "New", "B"]);
         // the same order again writes nothing
         let before = std::fs::read(&path).unwrap();
         let same = existing(&[0, 1, 2, 3]);
-        assert_eq!(change(&path, taskbar, |p| p, |f| f.apply_order(&same, &strings(&["C", "A", "New", "B"]), every)), Ok(Changed::Same));
+        assert_eq!(
+            change(
+                &path,
+                taskbar,
+                |p| p,
+                |f| f.apply_order(&same, &strings(&["C", "A", "New", "B"]), every)
+            ),
+            Ok(Changed::Same)
+        );
         assert_eq!(std::fs::read(&path).unwrap(), before);
         let _ = std::fs::remove_dir_all(&dir);
     }

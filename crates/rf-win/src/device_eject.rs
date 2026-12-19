@@ -12,12 +12,15 @@
 //! released as when its cable is to be pulled. Everything before the request only reads.
 
 use windows::Win32::Devices::DeviceAndDriverInstallation::{
-    CM_Get_Device_IDW, CM_Get_Parent, CM_Request_Device_EjectW, CR_SUCCESS, DIGCF_DEVICEINTERFACE, DIGCF_PRESENT, PNP_VETO_TYPE,
-    SP_DEVICE_INTERFACE_DATA, SP_DEVICE_INTERFACE_DETAIL_DATA_W, SP_DEVINFO_DATA, SetupDiDestroyDeviceInfoList,
-    SetupDiEnumDeviceInterfaces, SetupDiGetClassDevsW, SetupDiGetDeviceInterfaceDetailW,
+    CM_Get_Device_IDW, CM_Get_Parent, CM_Request_Device_EjectW, CR_SUCCESS, DIGCF_DEVICEINTERFACE,
+    DIGCF_PRESENT, PNP_VETO_TYPE, SP_DEVICE_INTERFACE_DATA, SP_DEVICE_INTERFACE_DETAIL_DATA_W,
+    SP_DEVINFO_DATA, SetupDiDestroyDeviceInfoList, SetupDiEnumDeviceInterfaces,
+    SetupDiGetClassDevsW, SetupDiGetDeviceInterfaceDetailW,
 };
 use windows::Win32::Foundation::CloseHandle;
-use windows::Win32::Storage::FileSystem::{CreateFileW, FILE_FLAGS_AND_ATTRIBUTES, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING};
+use windows::Win32::Storage::FileSystem::{
+    CreateFileW, FILE_FLAGS_AND_ATTRIBUTES, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
+};
 use windows::Win32::System::IO::DeviceIoControl;
 use windows::Win32::System::Ioctl::{GUID_DEVINTERFACE_DISK, IOCTL_STORAGE_GET_DEVICE_NUMBER};
 use windows::core::PCWSTR;
@@ -29,9 +32,27 @@ fn disk_number(device: PCWSTR) -> Option<u32> {
     let mut out = [0u32; 3];
     // SAFETY: the handle is opened and closed here; the output buffer is 12 bytes and the call is told so
     unsafe {
-        let h = CreateFileW(device, 0, FILE_SHARE_READ | FILE_SHARE_WRITE, None, OPEN_EXISTING, FILE_FLAGS_AND_ATTRIBUTES(0), None).ok()?;
+        let h = CreateFileW(
+            device,
+            0,
+            FILE_SHARE_READ | FILE_SHARE_WRITE,
+            None,
+            OPEN_EXISTING,
+            FILE_FLAGS_AND_ATTRIBUTES(0),
+            None,
+        )
+        .ok()?;
         let mut got = 0u32;
-        let ok = DeviceIoControl(h, IOCTL_STORAGE_GET_DEVICE_NUMBER, None, 0, Some(out.as_mut_ptr() as *mut _), 12, Some(&mut got), None);
+        let ok = DeviceIoControl(
+            h,
+            IOCTL_STORAGE_GET_DEVICE_NUMBER,
+            None,
+            0,
+            Some(out.as_mut_ptr() as *mut _),
+            12,
+            Some(&mut got),
+            None,
+        );
         let _ = CloseHandle(h);
         ok.ok()?;
     }
@@ -47,10 +68,21 @@ fn disk_node(letter: char) -> Option<u32> {
     // SAFETY: the device list is made and destroyed here. Each structure's size field is set as the API asks; the detail buffer
     // is as long as the API said it needs, aligned for the structure, and the path read from it is NUL-ended by the API.
     unsafe {
-        let set = SetupDiGetClassDevsW(Some(&GUID_DEVINTERFACE_DISK), PCWSTR::null(), None, DIGCF_PRESENT | DIGCF_DEVICEINTERFACE).ok()?;
+        let set = SetupDiGetClassDevsW(
+            Some(&GUID_DEVINTERFACE_DISK),
+            PCWSTR::null(),
+            None,
+            DIGCF_PRESENT | DIGCF_DEVICEINTERFACE,
+        )
+        .ok()?;
         for index in 0..256u32 {
-            let mut iface = SP_DEVICE_INTERFACE_DATA { cbSize: std::mem::size_of::<SP_DEVICE_INTERFACE_DATA>() as u32, ..Default::default() };
-            if SetupDiEnumDeviceInterfaces(set, None, &GUID_DEVINTERFACE_DISK, index, &mut iface).is_err() {
+            let mut iface = SP_DEVICE_INTERFACE_DATA {
+                cbSize: std::mem::size_of::<SP_DEVICE_INTERFACE_DATA>() as u32,
+                ..Default::default()
+            };
+            if SetupDiEnumDeviceInterfaces(set, None, &GUID_DEVINTERFACE_DISK, index, &mut iface)
+                .is_err()
+            {
                 break;
             }
             let mut need = 0u32;
@@ -61,8 +93,20 @@ fn disk_node(letter: char) -> Option<u32> {
             let mut buf = vec![0u64; need as usize / 8 + 2];
             let detail = buf.as_mut_ptr() as *mut SP_DEVICE_INTERFACE_DETAIL_DATA_W;
             (*detail).cbSize = std::mem::size_of::<SP_DEVICE_INTERFACE_DETAIL_DATA_W>() as u32;
-            let mut info = SP_DEVINFO_DATA { cbSize: std::mem::size_of::<SP_DEVINFO_DATA>() as u32, ..Default::default() };
-            if SetupDiGetDeviceInterfaceDetailW(set, &iface, Some(detail), need, None, Some(&mut info)).is_err() {
+            let mut info = SP_DEVINFO_DATA {
+                cbSize: std::mem::size_of::<SP_DEVINFO_DATA>() as u32,
+                ..Default::default()
+            };
+            if SetupDiGetDeviceInterfaceDetailW(
+                set,
+                &iface,
+                Some(detail),
+                need,
+                None,
+                Some(&mut info),
+            )
+            .is_err()
+            {
                 continue;
             }
             let path = PCWSTR(std::ptr::addr_of!((*detail).DevicePath) as *const u16);
@@ -87,7 +131,11 @@ fn parent_of(node: u32) -> Option<u32> {
 fn id_of(node: u32) -> String {
     let mut buf = [0u16; 512];
     // SAFETY: the buffer's length is its own
-    if unsafe { CM_Get_Device_IDW(node, &mut buf, 0) } == CR_SUCCESS { crate::wide::from_wide(&buf) } else { String::new() }
+    if unsafe { CM_Get_Device_IDW(node, &mut buf, 0) } == CR_SUCCESS {
+        crate::wide::from_wide(&buf)
+    } else {
+        String::new()
+    }
 }
 
 /// What a refusal's kind means, in words (`PNP_VETO_TYPE`).
@@ -113,7 +161,11 @@ pub fn describe(letter: char) -> String {
         None => format!("{letter}: no single disk device found for it"),
         Some(disk) => {
             let parent = parent_of(disk);
-            format!("{letter}: disk {} | its parent {}", id_of(disk), parent.map(id_of).unwrap_or_else(|| "(none)".into()))
+            format!(
+                "{letter}: disk {} | its parent {}",
+                id_of(disk),
+                parent.map(id_of).unwrap_or_else(|| "(none)".into())
+            )
         }
     }
 }
@@ -122,7 +174,8 @@ pub fn describe(letter: char) -> String {
 /// letter goes a moment later). Blocking: Windows asks every program that watches the disk first. Refused, the error says how
 /// and, when Windows names one, by whom.
 pub fn eject(letter: char) -> anyhow::Result<()> {
-    let disk = disk_node(letter).ok_or_else(|| anyhow::anyhow!("{letter}: its disk device was not found"))?;
+    let disk = disk_node(letter)
+        .ok_or_else(|| anyhow::anyhow!("{letter}: its disk device was not found"))?;
     let mut refused = None;
     // (the USB device first, then the disk itself where the parent takes no such request)
     for node in [parent_of(disk), Some(disk)].into_iter().flatten() {
@@ -135,7 +188,18 @@ pub fn eject(letter: char) -> anyhow::Result<()> {
             return Ok(());
         }
         let who = crate::wide::from_wide(&name);
-        log::warn!("eject: {letter}: {} was not let go: result {:#x}, {} ({}){}", id_of(node), r.0, veto_words(kind.0), kind.0, if who.is_empty() { String::new() } else { format!(": {who}") });
+        log::warn!(
+            "eject: {letter}: {} was not let go: result {:#x}, {} ({}){}",
+            id_of(node),
+            r.0,
+            veto_words(kind.0),
+            kind.0,
+            if who.is_empty() {
+                String::new()
+            } else {
+                format!(": {who}")
+            }
+        );
         // (the first refusal that names its kind is the one to tell: the second try is only a fallback)
         if refused.is_none() && kind.0 != 0 {
             refused = Some((kind.0, who));
@@ -160,7 +224,10 @@ mod tests {
     /// Nothing is asked to go.
     #[test]
     fn the_system_drives_disk_is_found_without_asking_for_anything() {
-        let letter = std::env::var("SystemDrive").ok().and_then(|s| s.chars().next()).unwrap_or('C');
+        let letter = std::env::var("SystemDrive")
+            .ok()
+            .and_then(|s| s.chars().next())
+            .unwrap_or('C');
         let Some(disk) = disk_node(letter) else {
             // (a system drive on a spanned or virtual volume has no single disk: nothing to check then)
             return;
@@ -173,10 +240,15 @@ mod tests {
     #[test]
     fn a_letter_with_no_drive_has_no_disk() {
         // (a letter nothing is mounted on; the loop looks for one)
-        let free = ('D'..='Z').rev().find(|l| !std::path::Path::new(&format!("{l}:\\")).exists());
+        let free = ('D'..='Z')
+            .rev()
+            .find(|l| !std::path::Path::new(&format!("{l}:\\")).exists());
         if let Some(l) = free {
             assert!(disk_node(l).is_none());
-            assert!(eject(l).is_err(), "nothing is asked of a drive that is not there");
+            assert!(
+                eject(l).is_err(),
+                "nothing is asked of a drive that is not there"
+            );
         }
     }
 

@@ -68,7 +68,11 @@ pub fn middle_ellipsis(text: &str, max_w: f32, measure: &dyn Fn(&str) -> f32) ->
         let tail = &text[chars[n - tail_n].0..];
         // the longest head that fits next to the ellipsis and the tail
         let fits = |head_n: usize| {
-            let head = &text[..if head_n == 0 { 0 } else { chars[head_n - 1].0 + chars[head_n - 1].1.len_utf8() }];
+            let head = &text[..if head_n == 0 {
+                0
+            } else {
+                chars[head_n - 1].0 + chars[head_n - 1].1.len_utf8()
+            }];
             measure(&format!("{head}{ELLIPSIS}{tail}")) <= max_w
         };
         if fits(1) || tail_n == 1 {
@@ -83,7 +87,11 @@ pub fn middle_ellipsis(text: &str, max_w: f32, measure: &dyn Fn(&str) -> f32) ->
                     hi = mid - 1;
                 }
             }
-            let head_end = if lo == 0 { 0 } else { chars[lo - 1].0 + chars[lo - 1].1.len_utf8() };
+            let head_end = if lo == 0 {
+                0
+            } else {
+                chars[lo - 1].0 + chars[lo - 1].1.len_utf8()
+            };
             let head = text[..head_end].trim_end();
             return format!("{head}{ELLIPSIS}{tail}");
         }
@@ -94,21 +102,38 @@ pub fn middle_ellipsis(text: &str, max_w: f32, measure: &dyn Fn(&str) -> f32) ->
 pub fn wrap(text: &str, max_w: f32, measure: &dyn Fn(&str) -> f32) -> Lines {
     let text = text.trim();
     if text.is_empty() || measure(text) <= max_w {
-        return Lines { first: text.to_string(), second: None };
+        return Lines {
+            first: text.to_string(),
+            second: None,
+        };
     }
     // where the first line ends: the last place where a break is allowed inside what fits (between two characters, when the one
     // before is a break character or the one after is a space); a break so early that the first line would be a sliver is not taken
     let fit = longest_prefix(text, max_w, measure);
     let allowed = |p: usize| {
-        text.is_char_boundary(p) && p > 0 && p < text.len() && (text[..p].chars().next_back().is_some_and(breaks_after) || text[p..].starts_with(' '))
+        text.is_char_boundary(p)
+            && p > 0
+            && p < text.len()
+            && (text[..p].chars().next_back().is_some_and(breaks_after)
+                || text[p..].starts_with(' '))
     };
-    let cut = (1..=fit).rev().find(|&p| allowed(p)).filter(|&p| measure(text[..p].trim_end()) * 3.0 >= max_w).unwrap_or(fit);
+    let cut = (1..=fit)
+        .rev()
+        .find(|&p| allowed(p))
+        .filter(|&p| measure(text[..p].trim_end()) * 3.0 >= max_w)
+        .unwrap_or(fit);
     let first = text[..cut].trim_end().to_string();
     let rest = text[cut..].trim_start();
     if rest.is_empty() {
-        return Lines { first, second: None };
+        return Lines {
+            first,
+            second: None,
+        };
     }
-    Lines { first, second: Some(middle_ellipsis(rest, max_w, measure)) }
+    Lines {
+        first,
+        second: Some(middle_ellipsis(rest, max_w, measure)),
+    }
 }
 
 #[cfg(test)]
@@ -121,7 +146,17 @@ mod tests {
     }
     /// 'i', 'l', '.', ' ' are half a unit, 'W' and 'M' one and a half, the rest one.
     fn varied(s: &str) -> f32 {
-        s.chars().map(|c| if "il. ".contains(c) { 0.5 } else if "WM".contains(c) { 1.5 } else { 1.0 }).sum()
+        s.chars()
+            .map(|c| {
+                if "il. ".contains(c) {
+                    0.5
+                } else if "WM".contains(c) {
+                    1.5
+                } else {
+                    1.0
+                }
+            })
+            .sum()
     }
 
     #[test]
@@ -129,23 +164,46 @@ mod tests {
         // 11 units a line. Windows' own name of the Turkish Recycle Bin has a no-break space after "Geri": the first line is filled,
         // as on Explorer's desktop
         let l = wrap("Geri\u{a0}Dönüşüm Kutusu", 11.0, &unit);
-        assert_eq!((l.first.as_str(), l.second.as_deref()), ("Geri\u{a0}Dönüşü", Some("m Kutusu")));
+        assert_eq!(
+            (l.first.as_str(), l.second.as_deref()),
+            ("Geri\u{a0}Dönüşü", Some("m Kutusu"))
+        );
         // with an ordinary space the words stay whole and the second line loses its middle
         let l = wrap("Geri Dönüşüm Kutusu", 11.0, &unit);
         assert_eq!(l.first, "Geri");
-        assert!(l.second.as_deref().is_some_and(|s| s.contains('…') && unit(s) <= 11.0), "{l:?}");
+        assert!(
+            l.second
+                .as_deref()
+                .is_some_and(|s| s.contains('…') && unit(s) <= 11.0),
+            "{l:?}"
+        );
         // several words: between words, like Explorer
         let l = wrap("Ultimate Vocal Remover", 11.0, &unit);
         assert_eq!(l.first, "Ultimate");
         let l = wrap("Google Chrome", 11.0, &unit);
-        assert_eq!((l.first.as_str(), l.second.as_deref()), ("Google", Some("Chrome")));
+        assert_eq!(
+            (l.first.as_str(), l.second.as_deref()),
+            ("Google", Some("Chrome"))
+        );
     }
 
     #[test]
     fn a_short_name_is_one_line() {
-        assert_eq!(wrap("Notes.txt", 10.0, &unit), Lines { first: "Notes.txt".into(), second: None });
+        assert_eq!(
+            wrap("Notes.txt", 10.0, &unit),
+            Lines {
+                first: "Notes.txt".into(),
+                second: None
+            }
+        );
         assert_eq!(wrap("  padded  ", 10.0, &unit).first, "padded");
-        assert_eq!(wrap("", 10.0, &unit), Lines { first: String::new(), second: None });
+        assert_eq!(
+            wrap("", 10.0, &unit),
+            Lines {
+                first: String::new(),
+                second: None
+            }
+        );
     }
 
     #[test]
@@ -156,7 +214,10 @@ mod tests {
         assert_eq!(l.count(), 2);
         // the space is not shown at the end of the first or the start of the second line
         let l = wrap("aaaaaaaaaa bbbbbbbbbb", 10.0, &unit);
-        assert_eq!((l.first.as_str(), l.second.as_deref()), ("aaaaaaaaaa", Some("bbbbbbbbbb")));
+        assert_eq!(
+            (l.first.as_str(), l.second.as_deref()),
+            ("aaaaaaaaaa", Some("bbbbbbbbbb"))
+        );
     }
 
     #[test]
@@ -172,10 +233,17 @@ mod tests {
 
     #[test]
     fn the_extension_and_a_few_characters_before_it_stay_visible() {
-        let l = wrap("2026-11-12 holiday photos from the coast (final edit v3).jpeg", 20.0, &unit);
+        let l = wrap(
+            "2026-11-12 holiday photos from the coast (final edit v3).jpeg",
+            20.0,
+            &unit,
+        );
         let second = l.second.unwrap();
         assert!(unit(&second) <= 20.0, "{second}");
-        assert!(second.ends_with("v3).jpeg") || second.ends_with("3).jpeg"), "{second}");
+        assert!(
+            second.ends_with("v3).jpeg") || second.ends_with("3).jpeg"),
+            "{second}"
+        );
         assert!(second.contains('…'));
         // the first line is whole words or a clean cut, never longer than the width
         assert!(unit(&l.first) <= 20.0, "{}", l.first);
@@ -199,7 +267,10 @@ mod tests {
         let l = wrap("Çok uzun bir Türkçe dosya adı örneği.docx", 12.0, &unit);
         assert!(unit(&l.first) <= 12.0);
         let second = l.second.unwrap();
-        assert!(unit(&second) <= 12.0 && second.ends_with(".docx"), "{second}");
+        assert!(
+            unit(&second) <= 12.0 && second.ends_with(".docx"),
+            "{second}"
+        );
         // multibyte characters are never cut in the middle
         let l = wrap("ğüşiöçĞÜŞİÖÇğüşiöçĞÜŞİÖÇ", 7.0, &unit);
         assert_eq!(l.first.chars().count(), 7);
@@ -209,7 +280,10 @@ mod tests {
     fn the_middle_ellipsis_alone() {
         assert_eq!(middle_ellipsis("short.txt", 20.0, &unit), "short.txt");
         let m = middle_ellipsis("abcdefghijklmnopqrstuvwxyz.txt", 12.0, &unit);
-        assert!(unit(&m) <= 12.0 && m.ends_with("xyz.txt") && m.starts_with("abc"), "{m}");
+        assert!(
+            unit(&m) <= 12.0 && m.ends_with("xyz.txt") && m.starts_with("abc"),
+            "{m}"
+        );
         // a name that is nothing but a long extension-less run keeps its last four characters
         let m = middle_ellipsis("abcdefghijklmnopqrstuvwxyz", 9.0, &unit);
         assert_eq!(unit(&m), 9.0);

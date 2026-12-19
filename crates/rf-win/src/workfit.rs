@@ -12,9 +12,13 @@
 use std::ffi::c_void;
 
 use windows::Win32::Foundation::{HWND, LPARAM, RECT};
-use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, HMONITOR, MONITOR_DEFAULTTONULL, MONITORINFO, MonitorFromRect, MonitorFromWindow};
+use windows::Win32::Graphics::Gdi::{
+    GetMonitorInfoW, HMONITOR, MONITOR_DEFAULTTONULL, MONITORINFO, MonitorFromRect,
+    MonitorFromWindow,
+};
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GetWindowRect, GetWindowThreadProcessId, IsWindowVisible, IsZoomed, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOOWNERZORDER, SWP_NOZORDER, SetWindowPos,
+    EnumWindows, GetWindowRect, GetWindowThreadProcessId, IsWindowVisible, IsZoomed,
+    SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOOWNERZORDER, SWP_NOZORDER, SetWindowPos,
 };
 use windows::core::BOOL;
 
@@ -31,15 +35,37 @@ struct Fit {
 /// higher integrity level refuses and stays as it is. Call it on a per-monitor DPI aware thread: the rectangles are physical pixels.
 pub fn maximized_windows(from: [i32; 4], to: [i32; 4]) {
     let [left, top, right, bottom] = to;
-    let mut fit = Fit { from, to, monitor: HMONITOR::default(), monitor_rect: [0; 4], own: std::process::id() };
+    let mut fit = Fit {
+        from,
+        to,
+        monitor: HMONITOR::default(),
+        monitor_rect: [0; 4],
+        own: std::process::id(),
+    };
     // SAFETY: plain queries; `fit` outlives EnumWindows, which calls back on this thread.
     unsafe {
-        fit.monitor = MonitorFromRect(&RECT { left, top, right, bottom }, MONITOR_DEFAULTTONULL);
-        let mut mi = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+        fit.monitor = MonitorFromRect(
+            &RECT {
+                left,
+                top,
+                right,
+                bottom,
+            },
+            MONITOR_DEFAULTTONULL,
+        );
+        let mut mi = MONITORINFO {
+            cbSize: size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
         if fit.monitor.is_invalid() || !GetMonitorInfoW(fit.monitor, &mut mi).as_bool() {
             return;
         }
-        fit.monitor_rect = [mi.rcMonitor.left, mi.rcMonitor.top, mi.rcMonitor.right, mi.rcMonitor.bottom];
+        fit.monitor_rect = [
+            mi.rcMonitor.left,
+            mi.rcMonitor.top,
+            mi.rcMonitor.right,
+            mi.rcMonitor.bottom,
+        ];
         let _ = EnumWindows(Some(each), LPARAM(&mut fit as *mut Fit as isize));
     }
 }
@@ -49,7 +75,10 @@ unsafe extern "system" fn each(hwnd: HWND, lparam: LPARAM) -> BOOL {
     // SetWindowPos is queued to the window's own thread.
     unsafe {
         let fit = &*(lparam.0 as *const Fit);
-        if !IsWindowVisible(hwnd).as_bool() || !IsZoomed(hwnd).as_bool() || MonitorFromWindow(hwnd, MONITOR_DEFAULTTONULL) != fit.monitor {
+        if !IsWindowVisible(hwnd).as_bool()
+            || !IsZoomed(hwnd).as_bool()
+            || MonitorFromWindow(hwnd, MONITOR_DEFAULTTONULL) != fit.monitor
+        {
             return true.into();
         }
         let mut pid = 0u32;
@@ -62,13 +91,22 @@ unsafe extern "system" fn each(hwnd: HWND, lparam: LPARAM) -> BOOL {
         let target = if win == fit.monitor_rect {
             // Some ordinary maximized apps open exactly at monitor size after the band is lost.
             // The native sizing frame distinguishes them from borderless full-screen apps.
-            let ordinary = crate::dock::fullscreen::window_info(hwnd).is_some_and(|w| w.maximized_frame && !w.shell && !w.own);
+            let ordinary = crate::dock::fullscreen::window_info(hwnd)
+                .is_some_and(|w| w.maximized_frame && !w.shell && !w.own);
             (ordinary && win != fit.to).then_some(fit.to)
         } else {
             rf_shellguard::tbmodel::refit_maximized(win, fit.monitor_rect, fit.from, fit.to)
         };
         if let Some([l, t, rr, b]) = target {
-            let _ = SetWindowPos(HWND(hwnd.0 as *mut c_void), None, l, t, rr - l, b - t, SWP_ASYNCWINDOWPOS | SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_NOACTIVATE);
+            let _ = SetWindowPos(
+                HWND(hwnd.0 as *mut c_void),
+                None,
+                l,
+                t,
+                rr - l,
+                b - t,
+                SWP_ASYNCWINDOWPOS | SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_NOACTIVATE,
+            );
         }
         true.into()
     }

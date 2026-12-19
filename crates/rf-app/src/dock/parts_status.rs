@@ -33,7 +33,10 @@ const PAGE_GIVES_UP: Duration = Duration::from_secs(30);
 
 /// The text of the file for these faults (empty for none).
 pub fn encode(faults: &[(Part, Why)]) -> String {
-    faults.iter().map(|(p, w)| format!("{} {}\n", p.token(), w.token())).collect()
+    faults
+        .iter()
+        .map(|(p, w)| format!("{} {}\n", p.token(), w.token()))
+        .collect()
 }
 
 /// The faults a file holds. A line that is not understood is skipped (a newer build may write words this one does not know), and a
@@ -42,7 +45,9 @@ pub fn decode(text: &str) -> Vec<(Part, Why)> {
     let mut out: Vec<(Part, Why)> = Vec::new();
     for line in text.lines() {
         let mut words = line.split_whitespace();
-        let (Some(p), Some(w)) = (words.next(), words.next()) else { continue };
+        let (Some(p), Some(w)) = (words.next(), words.next()) else {
+            continue;
+        };
         if let (Some(p), Some(w)) = (Part::from_token(p), Why::from_token(w))
             && !out.contains(&(p, w))
         {
@@ -120,7 +125,13 @@ static LATEST: AtomicU64 = AtomicU64::new(0);
 static WRITING: Mutex<()> = Mutex::new(());
 
 /// Writes `faults` to `path` (removes the file for none) unless a newer write has been asked for meanwhile. Returns whether it wrote.
-fn write_ordered(path: &std::path::Path, faults: &[(Part, Why)], seq: u64, latest: &AtomicU64, writing: &Mutex<()>) -> bool {
+fn write_ordered(
+    path: &std::path::Path,
+    faults: &[(Part, Why)],
+    seq: u64,
+    latest: &AtomicU64,
+    writing: &Mutex<()>,
+) -> bool {
     let _one = writing.lock().unwrap_or_else(|p| p.into_inner());
     if latest.load(Ordering::SeqCst) != seq {
         return false;
@@ -136,9 +147,11 @@ fn write_ordered(path: &std::path::Path, faults: &[(Part, Why)], seq: u64, lates
 
 fn write_in_background(faults: Vec<(Part, Why)>, seq: u64) {
     let Some(path) = file_path() else { return };
-    let spawned = std::thread::Builder::new().name("rf-parts-status".into()).spawn(move || {
-        write_ordered(&path, &faults, seq, &LATEST, &WRITING);
-    });
+    let spawned = std::thread::Builder::new()
+        .name("rf-parts-status".into())
+        .spawn(move || {
+            write_ordered(&path, &faults, seq, &LATEST, &WRITING);
+        });
     if let Err(e) = spawned {
         log::warn!("dock parts: the status writer could not start: {e}");
     }
@@ -184,12 +197,18 @@ struct Seen {
     asked: Option<Instant>,
 }
 
-static SEEN: Mutex<Seen> = Mutex::new(Seen { faults: Vec::new(), asked: None });
+static SEEN: Mutex<Seen> = Mutex::new(Seen {
+    faults: Vec::new(),
+    asked: None,
+});
 static LOOPING: AtomicBool = AtomicBool::new(false);
 
 /// What the last look found.
 pub fn cached() -> Vec<(Part, Why)> {
-    SEEN.lock().unwrap_or_else(|p| p.into_inner()).faults.clone()
+    SEEN.lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .faults
+        .clone()
 }
 
 /// What a look finds: nothing when no dock answers, else the file's faults. Reads a file and writes to a pipe: never on the UI thread.
@@ -197,7 +216,10 @@ fn read_now() -> Vec<(Part, Why)> {
     if !super::control::is_running() {
         return Vec::new();
     }
-    file_path().and_then(|p| std::fs::read_to_string(p).ok()).map(|t| decode(&t)).unwrap_or_default()
+    file_path()
+        .and_then(|p| std::fs::read_to_string(p).ok())
+        .map(|t| decode(&t))
+        .unwrap_or_default()
 }
 
 /// Whether the page should keep looking: it was drawn lately, and the switch is on.
@@ -208,7 +230,9 @@ fn wants_looking(asked: Option<Instant>, now: Instant, dock_on: bool) -> bool {
 /// The Dock page was built: keeps the faults up to date for a while (one background look every two seconds, a redraw only when the
 /// answer changed). Called from the page's build, so it costs a lock and a flag.
 pub fn poll(cx: &mut App) {
-    let on = cx.try_global::<crate::settings::Settings>().is_some_and(|s| s.dock_enabled);
+    let on = cx
+        .try_global::<crate::settings::Settings>()
+        .is_some_and(|s| s.dock_enabled);
     SEEN.lock().unwrap_or_else(|p| p.into_inner()).asked = Some(Instant::now());
     if !on || LOOPING.swap(true, Ordering::SeqCst) {
         return;
@@ -226,7 +250,9 @@ pub fn poll(cx: &mut App) {
                 if changed {
                     cx.refresh_windows();
                 }
-                let on = cx.try_global::<crate::settings::Settings>().is_some_and(|s| s.dock_enabled);
+                let on = cx
+                    .try_global::<crate::settings::Settings>()
+                    .is_some_and(|s| s.dock_enabled);
                 let asked = SEEN.lock().unwrap_or_else(|p| p.into_inner()).asked;
                 wants_looking(asked, Instant::now(), on)
             });
@@ -243,12 +269,19 @@ pub fn poll(cx: &mut App) {
 #[cfg(test)]
 mod tests {
     // (not `super::*`: the glob of gpui_kit up there brings a `test` of its own that would shadow `#[test]`)
-    use super::{AtomicU64, Duration, Instant, Mutex, NOTED, PAGE_GIVES_UP, FILE, Part, Why, decode, encode, merge, note, why_of_fault, wants_looking, write_ordered};
+    use super::{
+        AtomicU64, Duration, FILE, Instant, Mutex, NOTED, PAGE_GIVES_UP, Part, Why, decode, encode,
+        merge, note, wants_looking, why_of_fault, write_ordered,
+    };
     use std::sync::atomic::Ordering;
 
     #[test]
     fn the_file_round_trips_and_an_empty_set_is_an_empty_file() {
-        let faults = vec![(Part::Taskbar, Why::GuardMissing), (Part::WinKey, Why::HookRefused), (Part::Switcher, Why::HookRefused)];
+        let faults = vec![
+            (Part::Taskbar, Why::GuardMissing),
+            (Part::WinKey, Why::HookRefused),
+            (Part::Switcher, Why::HookRefused),
+        ];
         assert_eq!(decode(&encode(&faults)), faults);
         assert_eq!(encode(&[]), "");
         assert!(decode("").is_empty());
@@ -257,25 +290,50 @@ mod tests {
     #[test]
     fn a_line_that_is_not_understood_is_skipped_and_a_pair_is_listed_once() {
         let text = "taskbar guard-missing\nnonsense words\ntaskbar something-new\n\nwinkey\ntaskbar guard-missing\r\n  tray   not-started  \n";
-        assert_eq!(decode(text), [(Part::Taskbar, Why::GuardMissing), (Part::TrayHost, Why::NotStarted)]);
+        assert_eq!(
+            decode(text),
+            [
+                (Part::Taskbar, Why::GuardMissing),
+                (Part::TrayHost, Why::NotStarted)
+            ]
+        );
     }
 
     #[test]
     fn the_faults_to_write_are_the_noted_ones_and_the_taskbars_in_the_order_of_the_parts() {
         assert!(merge(&[], None).is_empty());
-        let noted = [(Part::TrayHost, Why::NotStarted), (Part::WinKey, Why::HookRefused)];
-        assert_eq!(merge(&noted, Some(Why::GuardLost)), [(Part::Taskbar, Why::GuardLost), (Part::WinKey, Why::HookRefused), (Part::TrayHost, Why::NotStarted)]);
+        let noted = [
+            (Part::TrayHost, Why::NotStarted),
+            (Part::WinKey, Why::HookRefused),
+        ];
+        assert_eq!(
+            merge(&noted, Some(Why::GuardLost)),
+            [
+                (Part::Taskbar, Why::GuardLost),
+                (Part::WinKey, Why::HookRefused),
+                (Part::TrayHost, Why::NotStarted)
+            ]
+        );
         // the taskbar's own word replaces an older note of the taskbar
-        assert_eq!(merge(&[(Part::Taskbar, Why::NotStarted)], Some(Why::GuardMissing)), [(Part::Taskbar, Why::GuardMissing)]);
+        assert_eq!(
+            merge(&[(Part::Taskbar, Why::NotStarted)], Some(Why::GuardMissing)),
+            [(Part::Taskbar, Why::GuardMissing)]
+        );
         // and with no word of its own, a note stays
-        assert_eq!(merge(&[(Part::Taskbar, Why::NotStarted)], None), [(Part::Taskbar, Why::NotStarted)]);
+        assert_eq!(
+            merge(&[(Part::Taskbar, Why::NotStarted)], None),
+            [(Part::Taskbar, Why::NotStarted)]
+        );
     }
 
     #[test]
     fn the_fault_of_the_taskbar_becomes_the_reason_the_page_tells() {
         use rf_win::taskbar_hide::Fault;
         assert_eq!(why_of_fault(Fault::GuardMissing), Why::GuardMissing);
-        assert_eq!(why_of_fault(Fault::GuardNotConfirmed), Why::GuardNotConfirmed);
+        assert_eq!(
+            why_of_fault(Fault::GuardNotConfirmed),
+            Why::GuardNotConfirmed
+        );
         assert_eq!(why_of_fault(Fault::GuardLost), Why::GuardLost);
         assert_eq!(why_of_fault(Fault::RecordNotSaved), Why::RecordNotSaved);
     }
@@ -284,11 +342,31 @@ mod tests {
     fn a_part_that_started_takes_its_fault_away() {
         // (the notes are process-wide: this test uses a part the other tests of this file do not)
         note(Part::Desktop, Some(Why::NotStarted));
-        assert!(NOTED.lock().unwrap().contains(&(Part::Desktop, Why::NotStarted)));
+        assert!(
+            NOTED
+                .lock()
+                .unwrap()
+                .contains(&(Part::Desktop, Why::NotStarted))
+        );
         note(Part::Desktop, Some(Why::NotStarted));
-        assert_eq!(NOTED.lock().unwrap().iter().filter(|(p, _)| *p == Part::Desktop).count(), 1, "noted twice is noted once");
+        assert_eq!(
+            NOTED
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|(p, _)| *p == Part::Desktop)
+                .count(),
+            1,
+            "noted twice is noted once"
+        );
         note(Part::Desktop, None);
-        assert!(!NOTED.lock().unwrap().iter().any(|(p, _)| *p == Part::Desktop));
+        assert!(
+            !NOTED
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|(p, _)| *p == Part::Desktop)
+        );
     }
 
     #[test]
@@ -300,9 +378,18 @@ mod tests {
         let fault = [(Part::Taskbar, Why::GuardMissing)];
         // the fault is written (1) and then cleared (2); the clear's thread happens to run first, the fault's second
         latest.store(2, Ordering::SeqCst);
-        assert!(write_ordered(&path, &[], 2, &latest, &lock), "the newest write goes through (nothing to remove here)");
-        assert!(!write_ordered(&path, &fault, 1, &latest, &lock), "the older write finds it was overtaken");
-        assert!(!path.exists(), "so the file the clear left is not brought back");
+        assert!(
+            write_ordered(&path, &[], 2, &latest, &lock),
+            "the newest write goes through (nothing to remove here)"
+        );
+        assert!(
+            !write_ordered(&path, &fault, 1, &latest, &lock),
+            "the older write finds it was overtaken"
+        );
+        assert!(
+            !path.exists(),
+            "so the file the clear left is not brought back"
+        );
         // in the right order the file holds the fault and then the clear removes it
         latest.store(3, Ordering::SeqCst);
         assert!(write_ordered(&path, &fault, 3, &latest, &lock));
@@ -317,8 +404,14 @@ mod tests {
     fn the_page_looks_only_while_it_is_drawn_and_the_switch_is_on() {
         let t0 = Instant::now();
         assert!(wants_looking(Some(t0), t0 + Duration::from_secs(5), true));
-        assert!(!wants_looking(Some(t0), t0 + Duration::from_secs(5), false), "the switch is off: nothing to look for");
-        assert!(!wants_looking(Some(t0), t0 + PAGE_GIVES_UP + Duration::from_secs(1), true), "not drawn for a long time");
+        assert!(
+            !wants_looking(Some(t0), t0 + Duration::from_secs(5), false),
+            "the switch is off: nothing to look for"
+        );
+        assert!(
+            !wants_looking(Some(t0), t0 + PAGE_GIVES_UP + Duration::from_secs(1), true),
+            "not drawn for a long time"
+        );
         assert!(!wants_looking(None, t0, true));
     }
 
@@ -326,6 +419,9 @@ mod tests {
     fn the_status_file_lives_in_the_settings_folder_and_carries_words_only() {
         assert_eq!(FILE, "dock-parts.txt");
         let text = encode(&[(Part::Taskbar, Why::GuardMissing)]);
-        assert!(!text.contains('\\') && !text.contains(':'), "no path, no name: {text}");
+        assert!(
+            !text.contains('\\') && !text.contains(':'),
+            "no path, no name: {text}"
+        );
     }
 }

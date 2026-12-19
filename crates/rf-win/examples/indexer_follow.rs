@@ -30,7 +30,10 @@ fn main() {
     std::fs::write(root.join("a/b/old.txt"), b"x").unwrap();
     indexer::start(vec![root.clone()], base.join("index"));
     let t = Instant::now();
-    while !indexer::status().iter().all(|s| s.1 == indexer::State::Ready) {
+    while !indexer::status()
+        .iter()
+        .all(|s| s.1 == indexer::State::Ready)
+    {
         std::thread::sleep(Duration::from_millis(50));
     }
     println!("ready after {:.1} s", t.elapsed().as_secs_f32());
@@ -47,7 +50,10 @@ fn main() {
     loop {
         let hits = indexer::search("zebra", &root, false, 10).unwrap_or_default();
         if hits.iter().any(|p| p.starts_with(root.join("renamed"))) {
-            println!("renamed folder: seen after {:.1} s", t.elapsed().as_secs_f32());
+            println!(
+                "renamed folder: seen after {:.1} s",
+                t.elapsed().as_secs_f32()
+            );
             break;
         }
         if t.elapsed() > Duration::from_secs(15) {

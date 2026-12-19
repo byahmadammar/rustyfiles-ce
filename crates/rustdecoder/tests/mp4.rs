@@ -6,7 +6,9 @@ use std::path::Path;
 use rustdecoder::mp4::{self, Codec, Kind};
 
 fn open(name: &str) -> mp4::Movie {
-    let p = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data").join(name);
+    let p = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/data")
+        .join(name);
     mp4::read(&mut File::open(p).unwrap()).unwrap()
 }
 
@@ -47,10 +49,16 @@ fn h264_with_b_frames_and_aac() {
     assert_eq!(v.kind, Kind::Video);
     assert_eq!(&v.fourcc, b"avc1");
     assert!(matches!(&v.codec, Codec::H264 { config } if config[0] == 1));
-    assert_eq!((v.width, v.height, v.timescale, v.rotation), (64, 48, 12800, 0));
+    assert_eq!(
+        (v.width, v.height, v.timescale, v.rotation),
+        (64, 48, 12800, 0)
+    );
     assert_eq!(v.samples.len(), H264.len());
     for (s, &(pts, dts, size, offset, key)) in v.samples.iter().zip(H264) {
-        assert_eq!((s.pts, s.dts, s.size, s.offset, s.key), (pts, dts, size, offset, key));
+        assert_eq!(
+            (s.pts, s.dts, s.size, s.offset, s.key),
+            (pts, dts, size, offset, key)
+        );
     }
     assert!((v.frame_rate() - 25.0).abs() < 1e-9);
 
@@ -61,8 +69,14 @@ fn h264_with_b_frames_and_aac() {
     assert_eq!((a.channels, a.sample_rate, a.timescale), (1, 48000, 48000));
     assert_eq!(a.samples.len(), 48);
     assert_eq!(a.samples.iter().map(|s| s.size as u64).sum::<u64>(), 4126);
-    assert_eq!((a.samples[0].pts, a.samples[0].size, a.samples[0].offset), (-1024, 142, 3807));
-    assert_eq!((a.samples[1].pts, a.samples[1].size, a.samples[1].offset), (0, 159, 3962));
+    assert_eq!(
+        (a.samples[0].pts, a.samples[0].size, a.samples[0].offset),
+        (-1024, 142, 3807)
+    );
+    assert_eq!(
+        (a.samples[1].pts, a.samples[1].size, a.samples[1].offset),
+        (0, 159, 3962)
+    );
     assert!((m.duration_secs() - 1.0).abs() < 0.05);
 }
 
@@ -76,7 +90,13 @@ fn hevc_10_bit_rotated_mov() {
     // ffmpeg's -display_rotation 90 turns the picture counter-clockwise: 270 clockwise
     assert_eq!(v.rotation, 270);
     let pts: Vec<i64> = v.samples.iter().map(|s| s.pts).collect();
-    assert_eq!(pts, [0, 3003, 2002, 1001, 5005, 4004, 8008, 7007, 6006, 10010, 9009, 14014, 12012, 11011, 13013]);
+    assert_eq!(
+        pts,
+        [
+            0, 3003, 2002, 1001, 5005, 4004, 8008, 7007, 6006, 10010, 9009, 14014, 12012, 11011,
+            13013
+        ]
+    );
     assert_eq!(v.samples[0].dts, -2002);
     assert_eq!((v.samples[0].size, v.samples[0].offset), (719, 36));
     assert_eq!(v.samples.iter().filter(|s| s.key).count(), 2);
@@ -110,7 +130,9 @@ fn not_an_mp4() {
 #[test]
 #[ignore]
 fn camera_file() {
-    let Some(p) = std::env::var_os("RUSTDECODER_SAMPLE") else { return };
+    let Some(p) = std::env::var_os("RUSTDECODER_SAMPLE") else {
+        return;
+    };
     let t = std::time::Instant::now();
     let m = mp4::read(&mut File::open(&p).unwrap()).unwrap();
     let el = t.elapsed();
@@ -119,7 +141,15 @@ fn camera_file() {
             Codec::H264 { .. } => "h264".to_string(),
             Codec::Hevc { .. } => "hevc".to_string(),
             Codec::Aac { .. } => "aac".to_string(),
-            Codec::Pcm { bits, float, big_endian } => format!("pcm {bits}{} {}", if *float { "f" } else { "" }, if *big_endian { "be" } else { "le" }),
+            Codec::Pcm {
+                bits,
+                float,
+                big_endian,
+            } => format!(
+                "pcm {bits}{} {}",
+                if *float { "f" } else { "" },
+                if *big_endian { "be" } else { "le" }
+            ),
             Codec::Vp9 { .. } => "vp9".to_string(),
             Codec::Av1 { .. } => "av1".to_string(),
             Codec::Opus { .. } => "opus".to_string(),
@@ -146,7 +176,11 @@ fn camera_file() {
         );
     }
     for t in &m.tracks {
-        eprintln!("track {} bytes {}", t.id, t.samples.iter().map(|s| s.size as u64).sum::<u64>());
+        eprintln!(
+            "track {} bytes {}",
+            t.id,
+            t.samples.iter().map(|s| s.size as u64).sum::<u64>()
+        );
     }
     eprintln!("read in {el:?}, {:.3} s", m.duration_secs());
 }

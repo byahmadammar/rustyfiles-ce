@@ -12,7 +12,11 @@ pub fn display_name(name: &str, is_dir: bool, show_extensions: bool) -> String {
     }
     let (stem, ext) = split_ext(name, false);
     let always_hidden = is_shortcut_ext(ext);
-    if (show_extensions && !always_hidden) || ext.is_empty() || stem.is_empty() { name.to_string() } else { stem.to_string() }
+    if (show_extensions && !always_hidden) || ext.is_empty() || stem.is_empty() {
+        name.to_string()
+    } else {
+        stem.to_string()
+    }
 }
 
 /// The part of a name that hides when it is a shortcut: the rename box has to put it back (see `rename_check::hidden_extension`).
@@ -36,9 +40,21 @@ mod tests {
 
     #[test]
     fn folders_and_odd_names_are_left_alone() {
-        assert_eq!(display_name("Photos.2024", true, false), "Photos.2024", "a folder's dot is not an extension");
-        assert_eq!(display_name(".gitignore", false, false), ".gitignore", "nothing would be left of it");
+        assert_eq!(
+            display_name("Photos.2024", true, false),
+            "Photos.2024",
+            "a folder's dot is not an extension"
+        );
+        assert_eq!(
+            display_name(".gitignore", false, false),
+            ".gitignore",
+            "nothing would be left of it"
+        );
         assert_eq!(display_name("README", false, false), "README");
-        assert_eq!(display_name("archive.tar.gz", false, false), "archive.tar", "only the last extension goes");
+        assert_eq!(
+            display_name("archive.tar.gz", false, false),
+            "archive.tar",
+            "only the last extension goes"
+        );
     }
 }

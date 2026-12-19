@@ -11,10 +11,16 @@ use crate::settings_nav::Sub;
 pub fn related(sub: Sub) -> &'static [(Sub, &'static str)] {
     match sub {
         Sub::FilesCopy => &[(Sub::ContextMenu, "Sağ tık menüsünde her zaman tüm komutlar")],
-        Sub::ContextMenu => &[(Sub::FilesArchives, "Sıkıştır'a tıklayınca"), (Sub::FilesArchives, "Çıkar'a tıklayınca")],
+        Sub::ContextMenu => &[
+            (Sub::FilesArchives, "Sıkıştır'a tıklayınca"),
+            (Sub::FilesArchives, "Çıkar'a tıklayınca"),
+        ],
         Sub::FilesArchives => &[(Sub::ContextMenu, "Sağ tık menüsünde her zaman tüm komutlar")],
         Sub::FilesPreview => &[(Sub::LookWindow, "DirectLook'u kullan")],
-        Sub::FileSearch => &[(Sub::HyperSearch, "Web araması"), (Sub::FilesSizes, "Klasör boyutlarını Everything'den al")],
+        Sub::FileSearch => &[
+            (Sub::HyperSearch, "Web araması"),
+            (Sub::FilesSizes, "Klasör boyutlarını Everything'den al"),
+        ],
         Sub::FilesSizes => &[(Sub::FileSearch, "Hızlı arama dizini")],
         Sub::AppearanceWindow => &[(Sub::DockGeneral, "Düz arka plan")],
         Sub::DockGeneral => &[(Sub::Desktop, "Masaüstü simgelerini göster")],
@@ -33,14 +39,23 @@ mod tests {
     /// The sub-page a setting is drawn on, read from the sources (the same way the placement tests read them): the Dock's and the
     /// desktop's entry tables, else the page functions of `settings_view` with their marks.
     fn sub_of_title(title: &str) -> Option<Sub> {
-        if let Some(e) = crate::dock_page::entries().into_iter().find(|e| e.title == title) {
+        if let Some(e) = crate::dock_page::entries()
+            .into_iter()
+            .find(|e| e.title == title)
+        {
             return Some(e.section.sub());
         }
-        if crate::desktop_page::entries().iter().any(|e| e.title == title) {
+        if crate::desktop_page::entries()
+            .iter()
+            .any(|e| e.title == title)
+        {
             return Some(Sub::Desktop);
         }
         let src = include_str!("settings_view.rs");
-        let names: Vec<(String, Sub)> = SUBS.iter().map(|i| (format!("{:?}", i.sub), i.sub)).collect();
+        let names: Vec<(String, Sub)> = SUBS
+            .iter()
+            .map(|i| (format!("{:?}", i.sub), i.sub))
+            .collect();
         let by_name = |n: &str| names.iter().find(|(s, _)| s == n).map(|x| x.1);
         for (func, home) in [
             ("general", Sub::GeneralLanguage),
@@ -50,17 +65,32 @@ mod tests {
             ("layout", Sub::FilesLayout),
             ("quick_search_cards", Sub::HyperSearch),
         ] {
-            let start = src.find(&format!("\nfn {func}(")).unwrap_or_else(|| panic!("fn {func}"));
-            let end = src[start + 1..].find("\nfn ").map_or(src.len(), |e| start + 1 + e);
+            let start = src
+                .find(&format!("\nfn {func}("))
+                .unwrap_or_else(|| panic!("fn {func}"));
+            let end = src[start + 1..]
+                .find("\nfn ")
+                .map_or(src.len(), |e| start + 1 + e);
             let body = &src[start..end];
-            let Some(at) = body.find(&format!("t!(\"{title}\")")) else { continue };
+            let Some(at) = body.find(&format!("t!(\"{title}\")")) else {
+                continue;
+            };
             let before = &body[..at];
-            let mark = ["part_at(", "note_as("].iter().filter_map(|m| before.rfind(m)).max();
+            let mark = ["part_at(", "note_as("]
+                .iter()
+                .filter_map(|m| before.rfind(m))
+                .max();
             return Some(match mark {
                 Some(m) => {
                     let line = &before[m..];
                     let s = line.find("Sub::").expect("a mark names a sub") + 5;
-                    by_name(&line[s..].chars().take_while(|c| c.is_alphanumeric()).collect::<String>()).expect("a known sub")
+                    by_name(
+                        &line[s..]
+                            .chars()
+                            .take_while(|c| c.is_alphanumeric())
+                            .collect::<String>(),
+                    )
+                    .expect("a known sub")
                 }
                 None => home,
             });
@@ -73,9 +103,17 @@ mod tests {
         for info in &SUBS {
             for &(to, title) in related(info.sub) {
                 assert_ne!(to, info.sub, "{:?} links to itself", info.sub);
-                assert_eq!(sub_of_title(title), Some(to), "{title} (linked from {:?}) is not on {to:?}", info.sub);
+                assert_eq!(
+                    sub_of_title(title),
+                    Some(to),
+                    "{title} (linked from {:?}) is not on {to:?}",
+                    info.sub
+                );
                 // (and its English is there: the link is drawn with the setting's own title)
-                assert!(crate::i18n_en::EN.iter().any(|(k, _)| *k == title), "{title} has no English");
+                assert!(
+                    crate::i18n_en::EN.iter().any(|(k, _)| *k == title),
+                    "{title} has no English"
+                );
             }
         }
     }

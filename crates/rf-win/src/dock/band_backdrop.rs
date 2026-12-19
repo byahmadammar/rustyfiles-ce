@@ -22,20 +22,23 @@ use std::time::Duration;
 
 use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, SIZE, WPARAM};
 use windows::Win32::Graphics::Dwm::{
-    DWMNCRP_DISABLED, DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE, DWMWA_EXCLUDED_FROM_PEEK, DWMWA_NCRENDERING_POLICY,
-    DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND, DwmFlush, DwmSetWindowAttribute,
+    DWMNCRP_DISABLED, DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE, DWMWA_EXCLUDED_FROM_PEEK,
+    DWMWA_NCRENDERING_POLICY, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND, DwmFlush,
+    DwmSetWindowAttribute,
 };
 use windows::Win32::Graphics::Gdi::{
-    AC_SRC_ALPHA, AC_SRC_OVER, BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BLACK_BRUSH, BLENDFUNCTION, CreateCompatibleDC, CreateDIBSection,
-    CreateRectRgn, CreateRoundRectRgn, DIB_RGB_COLORS, DeleteDC, DeleteObject, GetStockObject, HBRUSH, HGDIOBJ, SelectObject,
-    SetWindowRgn,
+    AC_SRC_ALPHA, AC_SRC_OVER, BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BLACK_BRUSH, BLENDFUNCTION,
+    CreateCompatibleDC, CreateDIBSection, CreateRectRgn, CreateRoundRectRgn, DIB_RGB_COLORS,
+    DeleteDC, DeleteObject, GetStockObject, HBRUSH, HGDIOBJ, SelectObject, SetWindowRgn,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, GetCursorPos, HWND_TOPMOST, IDC_ARROW, LoadCursorW, RegisterClassExW,
-    SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER, SetWindowPos,
-    ShowWindow, ULW_ALPHA, UpdateLayeredWindow, WM_ERASEBKGND, WM_MOUSEACTIVATE, WM_NCDESTROY, WM_RBUTTONUP, WNDCLASSEXW,
-    WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, GetCursorPos, HWND_TOPMOST, IDC_ARROW,
+    LoadCursorW, RegisterClassExW, SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE,
+    SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER, SetWindowPos, ShowWindow, ULW_ALPHA,
+    UpdateLayeredWindow, WM_ERASEBKGND, WM_MOUSEACTIVATE, WM_NCDESTROY, WM_RBUTTONUP, WNDCLASSEXW,
+    WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+    WS_POPUP,
 };
 use windows::core::{PCWSTR, w};
 
@@ -106,8 +109,22 @@ pub struct Spec {
 /// With `hide_maximized` on the taskbar behaviour of TranslucentTB's dynamic modes is kept on the dock's band: the islands alone are
 /// the translucent look over the desktop, and the full-width bar is there (opaque, the islands too) while a window is maximised,
 /// whatever `always` says.
-pub fn wanted(reserve: bool, fullscreen: bool, tucked: bool, maximized: bool, always: bool, hide_maximized: bool) -> bool {
-    reserve && !fullscreen && !tucked && if hide_maximized { maximized } else { always || maximized }
+pub fn wanted(
+    reserve: bool,
+    fullscreen: bool,
+    tucked: bool,
+    maximized: bool,
+    always: bool,
+    hide_maximized: bool,
+) -> bool {
+    reserve
+        && !fullscreen
+        && !tucked
+        && if hide_maximized {
+            maximized
+        } else {
+            always || maximized
+        }
 }
 
 /// Smooth S-curve cubic ease-in-out (`0.0..=1.0` -> `0.0..=1.0`).
@@ -137,7 +154,12 @@ pub fn band_rect(monitor: Rect, work: Rect, edge: DockEdge, fallback_thickness: 
                 Rect::new(monitor.left, work.bottom, monitor.right, monitor.bottom)
             } else {
                 let t = fallback_thickness.clamp(1, monitor.height().max(1));
-                Rect::new(monitor.left, monitor.bottom - t, monitor.right, monitor.bottom)
+                Rect::new(
+                    monitor.left,
+                    monitor.bottom - t,
+                    monitor.right,
+                    monitor.bottom,
+                )
             }
         }
         DockEdge::Right => {
@@ -145,7 +167,12 @@ pub fn band_rect(monitor: Rect, work: Rect, edge: DockEdge, fallback_thickness: 
                 Rect::new(work.right, monitor.top, monitor.right, monitor.bottom)
             } else {
                 let t = fallback_thickness.clamp(1, monitor.width().max(1));
-                Rect::new(monitor.right - t, monitor.top, monitor.right, monitor.bottom)
+                Rect::new(
+                    monitor.right - t,
+                    monitor.top,
+                    monitor.right,
+                    monitor.bottom,
+                )
             }
         }
     }
@@ -153,9 +180,19 @@ pub fn band_rect(monitor: Rect, work: Rect, edge: DockEdge, fallback_thickness: 
 
 /// Bounding union of non-empty rectangles (screen coordinates).
 pub fn union_rects(rects: &[Rect]) -> Option<Rect> {
-    let mut iter = rects.iter().copied().filter(|r| r.width() > 0 && r.height() > 0);
+    let mut iter = rects
+        .iter()
+        .copied()
+        .filter(|r| r.width() > 0 && r.height() > 0);
     let first = iter.next()?;
-    Some(iter.fold(first, |acc, r| Rect::new(acc.left.min(r.left), acc.top.min(r.top), acc.right.max(r.right), acc.bottom.max(r.bottom))))
+    Some(iter.fold(first, |acc, r| {
+        Rect::new(
+            acc.left.min(r.left),
+            acc.top.min(r.top),
+            acc.right.max(r.right),
+            acc.bottom.max(r.bottom),
+        )
+    }))
 }
 
 /// Pure progressive pixel-by-pixel clip rectangles `(left_clip, middle_clip, right_clip)` for [`Style::MergeBar`]:
@@ -184,7 +221,12 @@ pub fn progressive_wipe_clips(
             } else if bar_l <= w.left as f32 {
                 Some([0.0; 4])
             } else {
-                Some([0.0, 0.0, (bar_l - w.left as f32).max(0.0), w.height().max(0) as f32])
+                Some([
+                    0.0,
+                    0.0,
+                    (bar_l - w.left as f32).max(0.0),
+                    w.height().max(0) as f32,
+                ])
             }
         }
         DockEdge::Right => {
@@ -194,7 +236,12 @@ pub fn progressive_wipe_clips(
             } else if bar_t <= w.top as f32 {
                 Some([0.0; 4])
             } else {
-                Some([0.0, 0.0, w.width().max(0) as f32, (bar_t - w.top as f32).max(0.0)])
+                Some([
+                    0.0,
+                    0.0,
+                    w.width().max(0) as f32,
+                    (bar_t - w.top as f32).max(0.0),
+                ])
             }
         }
     });
@@ -207,7 +254,12 @@ pub fn progressive_wipe_clips(
             } else if bar_r >= w.right as f32 {
                 Some([0.0; 4])
             } else {
-                Some([(bar_r - w.left as f32).max(0.0), 0.0, w.width().max(0) as f32, w.height().max(0) as f32])
+                Some([
+                    (bar_r - w.left as f32).max(0.0),
+                    0.0,
+                    w.width().max(0) as f32,
+                    w.height().max(0) as f32,
+                ])
             }
         }
         DockEdge::Right => {
@@ -217,7 +269,12 @@ pub fn progressive_wipe_clips(
             } else if bar_b >= w.bottom as f32 {
                 Some([0.0; 4])
             } else {
-                Some([0.0, (bar_b - w.top as f32).max(0.0), w.width().max(0) as f32, w.height().max(0) as f32])
+                Some([
+                    0.0,
+                    (bar_b - w.top as f32).max(0.0),
+                    w.width().max(0) as f32,
+                    w.height().max(0) as f32,
+                ])
             }
         }
     });
@@ -241,7 +298,11 @@ pub fn pill_wipe_effects(
     edge: DockEdge,
 ) -> (GlassEffects, GlassEffects, GlassEffects) {
     if !active {
-        return (GlassEffects::default(), GlassEffects::default(), GlassEffects::default());
+        return (
+            GlassEffects::default(),
+            GlassEffects::default(),
+            GlassEffects::default(),
+        );
     }
 
     let mut mid_fx = GlassEffects::default();
@@ -252,8 +313,20 @@ pub fn pill_wipe_effects(
     let mut left_fx = GlassEffects::default();
     if let Some((g, w)) = left {
         let (bar_edge, g_outer, g_inner, w_origin, inner_rim_idx) = match edge {
-            DockEdge::Bottom => (bar_ltrb[0], g.left as f32, g.right as f32, w.left as f32, 2usize),
-            DockEdge::Right => (bar_ltrb[1], g.top as f32, g.bottom as f32, w.top as f32, 3usize),
+            DockEdge::Bottom => (
+                bar_ltrb[0],
+                g.left as f32,
+                g.right as f32,
+                w.left as f32,
+                2usize,
+            ),
+            DockEdge::Right => (
+                bar_ltrb[1],
+                g.top as f32,
+                g.bottom as f32,
+                w.top as f32,
+                3usize,
+            ),
         };
         left_fx.rim_edges[inner_rim_idx] = ((bar_edge - g_inner) / fade_dist).clamp(0.0, 1.0);
         let span = (g_inner - g_outer).max(1.0);
@@ -275,8 +348,20 @@ pub fn pill_wipe_effects(
     let mut right_fx = GlassEffects::default();
     if let Some((g, w)) = right {
         let (bar_edge, g_inner, g_outer, w_origin, inner_rim_idx) = match edge {
-            DockEdge::Bottom => (bar_ltrb[2], g.left as f32, g.right as f32, w.left as f32, 0usize),
-            DockEdge::Right => (bar_ltrb[3], g.top as f32, g.bottom as f32, w.top as f32, 1usize),
+            DockEdge::Bottom => (
+                bar_ltrb[2],
+                g.left as f32,
+                g.right as f32,
+                w.left as f32,
+                0usize,
+            ),
+            DockEdge::Right => (
+                bar_ltrb[3],
+                g.top as f32,
+                g.bottom as f32,
+                w.top as f32,
+                1usize,
+            ),
         };
         right_fx.rim_edges[inner_rim_idx] = ((g_inner - bar_edge) / fade_dist).clamp(0.0, 1.0);
         let span = (g_outer - g_inner).max(1.0);
@@ -289,8 +374,18 @@ pub fn pill_wipe_effects(
         } else {
             let start = (cut - w_origin).max(0.0);
             Some(match edge {
-                DockEdge::Bottom => [start, 0.0, w.width().max(0) as f32, w.height().max(0) as f32],
-                DockEdge::Right => [0.0, start, w.width().max(0) as f32, w.height().max(0) as f32],
+                DockEdge::Bottom => [
+                    start,
+                    0.0,
+                    w.width().max(0) as f32,
+                    w.height().max(0) as f32,
+                ],
+                DockEdge::Right => [
+                    0.0,
+                    start,
+                    w.width().max(0) as f32,
+                    w.height().max(0) as f32,
+                ],
             })
         };
     }
@@ -312,14 +407,28 @@ pub fn blur_under_weights(
     right: Option<Rect>,
     edge: DockEdge,
 ) -> (f32, f32, f32) {
-    let a = if alpha.is_finite() { alpha.clamp(0.0, 1.0) } else { 0.0 };
+    let a = if alpha.is_finite() {
+        alpha.clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
     if a <= 0.0 {
         return (0.0, 0.0, 0.0);
     }
     let overlap_frac = |rect: Rect| -> f32 {
         let (bar_min, bar_max, isl_min, isl_max) = match edge {
-            DockEdge::Bottom => (bar_ltrb[0], bar_ltrb[2], rect.left as f32, rect.right as f32),
-            DockEdge::Right => (bar_ltrb[1], bar_ltrb[3], rect.top as f32, rect.bottom as f32),
+            DockEdge::Bottom => (
+                bar_ltrb[0],
+                bar_ltrb[2],
+                rect.left as f32,
+                rect.right as f32,
+            ),
+            DockEdge::Right => (
+                bar_ltrb[1],
+                bar_ltrb[3],
+                rect.top as f32,
+                rect.bottom as f32,
+            ),
         };
         let span = isl_max - isl_min;
         if !bar_min.is_finite() || !bar_max.is_finite() || span <= 0.0 {
@@ -336,7 +445,13 @@ pub fn blur_under_weights(
 /// Pure morph geometry for one frame of [`Style::MergeBar`]:
 /// returns `(screen_rect_as_f32 [left, top, right, bottom], corner_radius_px)` interpolated smoothly with an S-curve from `start`
 /// (middle island's glass) to `end` (the full-width bar).
-pub fn morph_rect(start: Rect, end: Rect, start_radius: f32, end_radius: f32, t: f32) -> ([f32; 4], f32) {
+pub fn morph_rect(
+    start: Rect,
+    end: Rect,
+    start_radius: f32,
+    end_radius: f32,
+    t: f32,
+) -> ([f32; 4], f32) {
     let e = ease_in_out_cubic(t);
     let lerp = |a: f32, b: f32| a + (b - a) * e;
     let l = lerp(start.left as f32, end.left as f32);
@@ -357,14 +472,38 @@ fn smoothstep(a: f32, b: f32, x: f32) -> f32 {
 /// starts at the middle island's exact rounded, bordered glass (`start`, `start_radius`, `rim_edges = [1; 4]`), stretches smoothly
 /// outward until the rounded ends exit past the screen edges (`band`), expands vertically to the exact top and bottom pixels of
 /// `band` (zero gaps), and smoothly dissolves all 4 borders and corner radius to `0.0` at `t = 1.0`.
-pub fn merge_bar_frame(start: Rect, band: Rect, start_radius: f32, edge: DockEdge, t: f32) -> ([f32; 4], f32, [f32; 4]) {
+pub fn merge_bar_frame(
+    start: Rect,
+    band: Rect,
+    start_radius: f32,
+    edge: DockEdge,
+    t: f32,
+) -> ([f32; 4], f32, [f32; 4]) {
     let t = t.clamp(0.0, 1.0);
     let r0 = start_radius.max(0.0);
     if t <= 0.0 {
-        return ([start.left as f32, start.top as f32, start.right as f32, start.bottom as f32], r0, [1.0; 4]);
+        return (
+            [
+                start.left as f32,
+                start.top as f32,
+                start.right as f32,
+                start.bottom as f32,
+            ],
+            r0,
+            [1.0; 4],
+        );
     }
     if t >= 1.0 {
-        return ([band.left as f32, band.top as f32, band.right as f32, band.bottom as f32], 0.0, [0.0; 4]);
+        return (
+            [
+                band.left as f32,
+                band.top as f32,
+                band.right as f32,
+                band.bottom as f32,
+            ],
+            0.0,
+            [0.0; 4],
+        );
     }
     let e = ease_in_out_cubic(t);
     let v_e = ease_in_out_cubic(((t - 0.12) / 0.80).clamp(0.0, 1.0));
@@ -379,13 +518,20 @@ pub fn merge_bar_frame(start: Rect, band: Rect, start_radius: f32, edge: DockEdg
             let raw_r = lerp(start.right as f32, band.right as f32 + overshoot, e);
             let l = raw_l.clamp(band.left as f32, band.right as f32);
             let r = raw_r.clamp(band.left as f32, band.right as f32);
-            let top = lerp(start.top as f32, band.top as f32, v_e).clamp(band.top as f32, band.bottom as f32);
-            let bottom = lerp(start.bottom as f32, band.bottom as f32, v_e).clamp(band.top as f32, band.bottom as f32);
+            let top = lerp(start.top as f32, band.top as f32, v_e)
+                .clamp(band.top as f32, band.bottom as f32);
+            let bottom = lerp(start.bottom as f32, band.bottom as f32, v_e)
+                .clamp(band.top as f32, band.bottom as f32);
 
             let l_rem = ((raw_l - (band.left as f32 - overshoot)) / exit_span).clamp(0.0, 1.0);
             let r_rem = (((band.right as f32 + overshoot) - raw_r) / exit_span).clamp(0.0, 1.0);
             let radius = r0 * l_rem.max(r_rem);
-            let rim = [smoothstep(0.0, 1.0, l_rem), cross_rim, smoothstep(0.0, 1.0, r_rem), cross_rim];
+            let rim = [
+                smoothstep(0.0, 1.0, l_rem),
+                cross_rim,
+                smoothstep(0.0, 1.0, r_rem),
+                cross_rim,
+            ];
             ([l, top, r, bottom], radius, rim)
         }
         DockEdge::Right => {
@@ -393,13 +539,20 @@ pub fn merge_bar_frame(start: Rect, band: Rect, start_radius: f32, edge: DockEdg
             let raw_b = lerp(start.bottom as f32, band.bottom as f32 + overshoot, e);
             let top = raw_t.clamp(band.top as f32, band.bottom as f32);
             let bottom = raw_b.clamp(band.top as f32, band.bottom as f32);
-            let l = lerp(start.left as f32, band.left as f32, v_e).clamp(band.left as f32, band.right as f32);
-            let r = lerp(start.right as f32, band.right as f32, v_e).clamp(band.left as f32, band.right as f32);
+            let l = lerp(start.left as f32, band.left as f32, v_e)
+                .clamp(band.left as f32, band.right as f32);
+            let r = lerp(start.right as f32, band.right as f32, v_e)
+                .clamp(band.left as f32, band.right as f32);
 
             let t_rem = ((raw_t - (band.top as f32 - overshoot)) / exit_span).clamp(0.0, 1.0);
             let b_rem = (((band.bottom as f32 + overshoot) - raw_b) / exit_span).clamp(0.0, 1.0);
             let radius = r0 * t_rem.max(b_rem);
-            let rim = [cross_rim, smoothstep(0.0, 1.0, t_rem), cross_rim, smoothstep(0.0, 1.0, b_rem)];
+            let rim = [
+                cross_rim,
+                smoothstep(0.0, 1.0, t_rem),
+                cross_rim,
+                smoothstep(0.0, 1.0, b_rem),
+            ];
             ([l, top, r, bottom], radius, rim)
         }
     }
@@ -431,9 +584,15 @@ pub fn lowest_island(hwnds: &[isize]) -> isize {
 /// Returns whether the HyperGlass backdrop window on `mon` is attached and has presented its first frame (`GlassState::Running`),
 /// or `true` when it already failed (so fallback can proceed without hanging).
 pub fn glass_ready(mon: u32) -> bool {
-    let hwnd = list().iter().find(|w| w.mon == mon && w.kind == SurfaceKind::Glass).map(|w| w.hwnd);
+    let hwnd = list()
+        .iter()
+        .find(|w| w.mon == mon && w.kind == SurfaceKind::Glass)
+        .map(|w| w.hwnd);
     match hwnd {
-        Some(h) => matches!(crate::glass::state(h), GlassState::Running | GlassState::Failed(_)),
+        Some(h) => matches!(
+            crate::glass::state(h),
+            GlassState::Running | GlassState::Failed(_)
+        ),
         None => false,
     }
 }
@@ -463,13 +622,29 @@ pub fn render_solid_pixels(width: usize, height: usize, edge: DockEdge, dark: bo
     render_solid_pixels_themed(width, height, edge, dark, None)
 }
 
-pub fn render_solid_pixels_themed(width: usize, height: usize, edge: DockEdge, dark: bool, solid_theme: Option<(u32, u32)>) -> Vec<u32> {
+pub fn render_solid_pixels_themed(
+    width: usize,
+    height: usize,
+    edge: DockEdge,
+    dark: bool,
+    solid_theme: Option<(u32, u32)>,
+) -> Vec<u32> {
     if width == 0 || height == 0 {
         return Vec::new();
     }
     if let Some((fill_rgb, border_rgb)) = solid_theme {
-        let fill = premul_bgra(((fill_rgb >> 16) & 0xFF) as u8, ((fill_rgb >> 8) & 0xFF) as u8, (fill_rgb & 0xFF) as u8, 255);
-        let border = premul_bgra(((border_rgb >> 16) & 0xFF) as u8, ((border_rgb >> 8) & 0xFF) as u8, (border_rgb & 0xFF) as u8, 255);
+        let fill = premul_bgra(
+            ((fill_rgb >> 16) & 0xFF) as u8,
+            ((fill_rgb >> 8) & 0xFF) as u8,
+            (fill_rgb & 0xFF) as u8,
+            255,
+        );
+        let border = premul_bgra(
+            ((border_rgb >> 16) & 0xFF) as u8,
+            ((border_rgb >> 8) & 0xFF) as u8,
+            (border_rgb & 0xFF) as u8,
+            255,
+        );
         let mut pixels = vec![fill; width * height];
         match edge {
             DockEdge::Bottom => pixels[0..width].fill(border),
@@ -491,7 +666,12 @@ pub fn render_solid_pixels_themed(width: usize, height: usize, edge: DockEdge, d
         DockEdge::Bottom => {
             let den = height.saturating_sub(1);
             for y in 0..height {
-                let px = premul_bgra(lerp_u8(start.0, end.0, y, den), lerp_u8(start.1, end.1, y, den), lerp_u8(start.2, end.2, y, den), lerp_u8(start.3, end.3, y, den));
+                let px = premul_bgra(
+                    lerp_u8(start.0, end.0, y, den),
+                    lerp_u8(start.1, end.1, y, den),
+                    lerp_u8(start.2, end.2, y, den),
+                    lerp_u8(start.3, end.3, y, den),
+                );
                 pixels[y * width..(y + 1) * width].fill(px);
             }
         }
@@ -499,7 +679,12 @@ pub fn render_solid_pixels_themed(width: usize, height: usize, edge: DockEdge, d
             let den = width.saturating_sub(1);
             let mut row_colors = vec![0u32; width];
             for (x, slot) in row_colors.iter_mut().enumerate() {
-                *slot = premul_bgra(lerp_u8(start.0, end.0, x, den), lerp_u8(start.1, end.1, x, den), lerp_u8(start.2, end.2, x, den), lerp_u8(start.3, end.3, x, den));
+                *slot = premul_bgra(
+                    lerp_u8(start.0, end.0, x, den),
+                    lerp_u8(start.1, end.1, x, den),
+                    lerp_u8(start.2, end.2, x, den),
+                    lerp_u8(start.3, end.3, x, den),
+                );
             }
             for y in 0..height {
                 pixels[y * width..(y + 1) * width].copy_from_slice(&row_colors);
@@ -545,7 +730,11 @@ static GLASS_REFUSED: Mutex<Vec<u32>> = Mutex::new(Vec::new());
 
 /// The surface a monitor's bar is drawn on: the style's own, or the plain one where the glass was refused before. Pure.
 fn kind_for(style: Style, use_glass: bool, refused: bool) -> SurfaceKind {
-    if refused { SurfaceKind::Layered } else { style.surface_kind(use_glass) }
+    if refused {
+        SurfaceKind::Layered
+    } else {
+        style.surface_kind(use_glass)
+    }
 }
 
 fn glass_refused(mon: u32) -> bool {
@@ -606,14 +795,19 @@ pub fn sync(want: &[Spec]) {
     let mut keep = Vec::new();
     for w in have {
         let still = want.iter().find(|s| s.mon == w.mon);
-        let glass_failed = w.kind == SurfaceKind::Glass && matches!(crate::glass::state(w.hwnd), GlassState::Failed(_));
+        let glass_failed = w.kind == SurfaceKind::Glass
+            && matches!(crate::glass::state(w.hwnd), GlassState::Failed(_));
         if glass_failed && !glass_refused(w.mon) {
-            log::warn!("dock: the glass bar was refused on monitor {}; a plain bar is drawn there until the Dock starts again", w.mon);
+            log::warn!(
+                "dock: the glass bar was refused on monitor {}; a plain bar is drawn there until the Dock starts again",
+                w.mon
+            );
             if let Ok(mut r) = GLASS_REFUSED.lock() {
                 r.push(w.mon);
             }
         }
-        let same_kind = still.is_some_and(|s| kind_for(s.style, s.use_glass, glass_refused(s.mon)) == w.kind);
+        let same_kind =
+            still.is_some_and(|s| kind_for(s.style, s.use_glass, glass_refused(s.mon)) == w.kind);
         if same_kind && !glass_failed && crate::window::exists(w.hwnd) {
             keep.push(w);
         } else {
@@ -656,14 +850,27 @@ fn update_existing(existing: Win, spec: Spec) {
                     flags |= SWP_NOZORDER;
                 }
                 unsafe {
-                    let _ = SetWindowPos(h, after, spec.rect.left, spec.rect.top, spec.rect.width(), spec.rect.height(), flags);
+                    let _ = SetWindowPos(
+                        h,
+                        after,
+                        spec.rect.left,
+                        spec.rect.top,
+                        spec.rect.width(),
+                        spec.rect.height(),
+                        flags,
+                    );
                 }
             }
             let opts_changed = existing.spec.dark != spec.dark
                 || existing.spec.style != spec.style
                 || existing.spec.shape != spec.shape
                 || (existing.spec.radius_px - spec.radius_px).abs() > 0.05;
-            let rim_changed = existing.spec.rim_edges.iter().zip(spec.rim_edges).any(|(a, b)| (a - b).abs() > 0.004);
+            let rim_changed = existing
+                .spec
+                .rim_edges
+                .iter()
+                .zip(spec.rim_edges)
+                .any(|(a, b)| (a - b).abs() > 0.004);
             let alpha_changed = (existing.spec.alpha - spec.alpha).abs() > 0.004;
             if rim_changed || alpha_changed || existing.spec.style != spec.style {
                 crate::glass::set_effects(existing.hwnd, glass_effects_for(spec));
@@ -679,7 +886,8 @@ fn update_existing(existing: Win, spec: Spec) {
                 || existing.spec.dark != spec.dark
                 || existing.spec.solid_theme != spec.solid_theme;
             let alpha_changed = (existing.spec.alpha - spec.alpha).abs() > 0.002;
-            let shape_changed = existing.spec.shape != spec.shape || (existing.spec.radius_px - spec.radius_px).abs() > 0.05;
+            let shape_changed = existing.spec.shape != spec.shape
+                || (existing.spec.radius_px - spec.radius_px).abs() > 0.05;
             if content_changed {
                 paint_layered_full(h, spec);
             } else if alpha_changed {
@@ -692,7 +900,15 @@ fn update_existing(existing: Win, spec: Spec) {
             if z_changed || content_changed {
                 let after = insert_after(spec.behind_hwnd);
                 unsafe {
-                    let _ = SetWindowPos(h, Some(after), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
+                    let _ = SetWindowPos(
+                        h,
+                        Some(after),
+                        0,
+                        0,
+                        0,
+                        0,
+                        SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER,
+                    );
                 }
             }
         }
@@ -732,7 +948,12 @@ fn register_class(once: &Once, name: PCWSTR) -> Option<windows::Win32::Foundatio
 fn configure_dwm(h: HWND) {
     unsafe {
         let set = |attr, value: u32| {
-            let _ = DwmSetWindowAttribute(h, attr, &value as *const u32 as *const _, size_of::<u32>() as u32);
+            let _ = DwmSetWindowAttribute(
+                h,
+                attr,
+                &value as *const u32 as *const _,
+                size_of::<u32>() as u32,
+            );
         };
         set(DWMWA_EXCLUDED_FROM_PEEK, 1);
         set(DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND.0 as u32);
@@ -748,19 +969,54 @@ fn create_glass(spec: Spec) -> Option<Win> {
     unsafe {
         // No WS_EX_TRANSPARENT so right-clicking the merged glass bar opens the Dock menu instead of desktop menu
         let ex = WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
-        let h = CreateWindowExW(ex, CLASS_GLASS, w!(""), WS_POPUP, r.left, r.top, r.width(), r.height(), None, None, Some(hinst.into()), None).ok()?;
+        let h = CreateWindowExW(
+            ex,
+            CLASS_GLASS,
+            w!(""),
+            WS_POPUP,
+            r.left,
+            r.top,
+            r.width(),
+            r.height(),
+            None,
+            None,
+            Some(hinst.into()),
+            None,
+        )
+        .ok()?;
         configure_dwm(h);
         let hwnd = h.0 as isize;
         let after = insert_after(spec.behind_hwnd);
-        let _ = SetWindowPos(h, Some(after), r.left, r.top, r.width(), r.height(), SWP_NOACTIVATE | SWP_NOOWNERZORDER);
+        let _ = SetWindowPos(
+            h,
+            Some(after),
+            r.left,
+            r.top,
+            r.width(),
+            r.height(),
+            SWP_NOACTIVATE | SWP_NOOWNERZORDER,
+        );
         let _ = ShowWindow(h, SW_SHOWNOACTIVATE);
-        let _ = SetWindowPos(h, Some(after), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
+        let _ = SetWindowPos(
+            h,
+            Some(after),
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER,
+        );
         if !crate::glass::attach_with(hwnd, glass_options_for(spec)) {
             let _ = DestroyWindow(h);
             return None;
         }
         crate::glass::set_effects(hwnd, glass_effects_for(spec));
-        Some(Win { mon: spec.mon, hwnd, kind: SurfaceKind::Glass, spec })
+        Some(Win {
+            mon: spec.mon,
+            hwnd,
+            kind: SurfaceKind::Glass,
+            spec,
+        })
     }
 }
 
@@ -770,14 +1026,41 @@ fn create_layered(spec: Spec) -> Option<Win> {
     let r = spec.rect;
     unsafe {
         let ex = WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
-        let h = CreateWindowExW(ex, CLASS_LAYERED, w!(""), WS_POPUP, r.left, r.top, r.width(), r.height(), None, None, Some(hinst.into()), None).ok()?;
+        let h = CreateWindowExW(
+            ex,
+            CLASS_LAYERED,
+            w!(""),
+            WS_POPUP,
+            r.left,
+            r.top,
+            r.width(),
+            r.height(),
+            None,
+            None,
+            Some(hinst.into()),
+            None,
+        )
+        .ok()?;
         configure_dwm(h);
         paint_layered_full(h, spec);
         apply_shape_region(h, spec);
         let after = insert_after(spec.behind_hwnd);
         let _ = ShowWindow(h, SW_SHOWNOACTIVATE);
-        let _ = SetWindowPos(h, Some(after), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
-        Some(Win { mon: spec.mon, hwnd: h.0 as isize, kind: SurfaceKind::Layered, spec })
+        let _ = SetWindowPos(
+            h,
+            Some(after),
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER,
+        );
+        Some(Win {
+            mon: spec.mon,
+            hwnd: h.0 as isize,
+            kind: SurfaceKind::Layered,
+            spec,
+        })
     }
 }
 
@@ -825,7 +1108,17 @@ fn update_layered_alpha(h: HWND, alpha: f32) {
         AlphaFormat: AC_SRC_ALPHA as u8,
     };
     unsafe {
-        let _ = UpdateLayeredWindow(h, None, None, None, None, None, COLORREF(0), Some(&blend), ULW_ALPHA);
+        let _ = UpdateLayeredWindow(
+            h,
+            None,
+            None,
+            None,
+            None,
+            None,
+            COLORREF(0),
+            Some(&blend),
+            ULW_ALPHA,
+        );
     }
 }
 
@@ -858,8 +1151,14 @@ fn paint_layered_full(h: HWND, spec: Spec) {
             if !bits.is_null() {
                 std::ptr::copy_nonoverlapping(pixels.as_ptr(), bits.cast::<u32>(), pixels.len());
                 let old = SelectObject(mem_dc, HGDIOBJ(hbmp.0));
-                let pt_dst = POINT { x: spec.rect.left, y: spec.rect.top };
-                let size = SIZE { cx: w as i32, cy: ht as i32 };
+                let pt_dst = POINT {
+                    x: spec.rect.left,
+                    y: spec.rect.top,
+                };
+                let size = SIZE {
+                    cx: w as i32,
+                    cy: ht as i32,
+                };
                 let pt_src = POINT { x: 0, y: 0 };
                 let blend = BLENDFUNCTION {
                     BlendOp: AC_SRC_OVER as u8,
@@ -867,7 +1166,17 @@ fn paint_layered_full(h: HWND, spec: Spec) {
                     SourceConstantAlpha: alpha_byte(spec.alpha),
                     AlphaFormat: AC_SRC_ALPHA as u8,
                 };
-                let _ = UpdateLayeredWindow(h, None, Some(&pt_dst), Some(&size), Some(mem_dc), Some(&pt_src), COLORREF(0), Some(&blend), ULW_ALPHA);
+                let _ = UpdateLayeredWindow(
+                    h,
+                    None,
+                    Some(&pt_dst),
+                    Some(&size),
+                    Some(mem_dc),
+                    Some(&pt_src),
+                    COLORREF(0),
+                    Some(&blend),
+                    ULW_ALPHA,
+                );
                 let _ = SelectObject(mem_dc, old);
             }
             let _ = DeleteObject(HGDIOBJ(hbmp.0));
@@ -884,7 +1193,11 @@ fn dispatch_right_click(hwnd: HWND) {
     if unsafe { GetCursorPos(&mut pt) }.is_err() {
         return;
     }
-    if let Some(handler) = ON_RIGHT_CLICK.lock().unwrap_or_else(|p| p.into_inner()).as_ref() {
+    if let Some(handler) = ON_RIGHT_CLICK
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .as_ref()
+    {
         handler(mon, pt.x, pt.y);
     }
 }
@@ -917,7 +1230,10 @@ mod tests {
         assert_eq!(kind_for(Style::MergeBar, true, true), SurfaceKind::Layered);
         assert_eq!(kind_for(Style::Blur, true, true), SurfaceKind::Layered);
         assert_eq!(kind_for(Style::Solid, true, false), SurfaceKind::Layered);
-        assert_eq!(kind_for(Style::MergeBar, false, false), SurfaceKind::Layered);
+        assert_eq!(
+            kind_for(Style::MergeBar, false, false),
+            SurfaceKind::Layered
+        );
     }
 
     #[test]
@@ -950,18 +1266,39 @@ mod tests {
         let rw = Rect::new(2250, 1380, 2550, 1440);
 
         // Before bar reaches left or right: left & right completely unclipped
-        let (lc, mc, rc) = progressive_wipe_clips(true, [500.0, 1380.0, 2000.0, 1440.0], Some(lw), Some(mw), Some(rw), DockEdge::Bottom);
+        let (lc, mc, rc) = progressive_wipe_clips(
+            true,
+            [500.0, 1380.0, 2000.0, 1440.0],
+            Some(lw),
+            Some(mw),
+            Some(rw),
+            DockEdge::Bottom,
+        );
         assert_eq!(lc, None);
         assert_eq!(mc, Some([0.0; 4]));
         assert_eq!(rc, None);
 
         // Halfway through left (bar_l = 210 -> 200 px left of left_win remains visible) and right (bar_r = 2350 -> x0=100..300 remains visible)
-        let (lc, _, rc) = progressive_wipe_clips(true, [210.0, 1380.0, 2350.0, 1440.0], Some(lw), Some(mw), Some(rw), DockEdge::Bottom);
+        let (lc, _, rc) = progressive_wipe_clips(
+            true,
+            [210.0, 1380.0, 2350.0, 1440.0],
+            Some(lw),
+            Some(mw),
+            Some(rw),
+            DockEdge::Bottom,
+        );
         assert_eq!(lc, Some([0.0, 0.0, 200.0, 60.0]));
         assert_eq!(rc, Some([100.0, 0.0, 300.0, 60.0]));
 
         // Fully covered: both clipped to empty
-        let (lc, _, rc) = progressive_wipe_clips(true, [0.0, 1380.0, 2560.0, 1440.0], Some(lw), Some(mw), Some(rw), DockEdge::Bottom);
+        let (lc, _, rc) = progressive_wipe_clips(
+            true,
+            [0.0, 1380.0, 2560.0, 1440.0],
+            Some(lw),
+            Some(mw),
+            Some(rw),
+            DockEdge::Bottom,
+        );
         assert_eq!(lc, Some([0.0; 4]));
         assert_eq!(rc, Some([0.0; 4]));
     }
@@ -970,11 +1307,27 @@ mod tests {
     fn a_themed_solid_bar_is_the_theme_fill_with_a_hairline_on_its_inner_edge() {
         let (fill, border) = (0x202020, 0x404040);
         let px = render_solid_pixels_themed(8, 4, DockEdge::Bottom, true, Some((fill, border)));
-        assert!(px[..8].iter().all(|&p| p == premul_bgra(0x40, 0x40, 0x40, 255)), "the top row is the border");
-        assert!(px[8..].iter().all(|&p| p == premul_bgra(0x20, 0x20, 0x20, 255)), "the rest is the fill");
+        assert!(
+            px[..8]
+                .iter()
+                .all(|&p| p == premul_bgra(0x40, 0x40, 0x40, 255)),
+            "the top row is the border"
+        );
+        assert!(
+            px[8..]
+                .iter()
+                .all(|&p| p == premul_bgra(0x20, 0x20, 0x20, 255)),
+            "the rest is the fill"
+        );
         let px = render_solid_pixels_themed(8, 4, DockEdge::Right, true, Some((fill, border)));
-        assert!((0..4).all(|y| px[y * 8] == premul_bgra(0x40, 0x40, 0x40, 255) && px[y * 8 + 1] == premul_bgra(0x20, 0x20, 0x20, 255)));
-        assert_eq!(render_solid_pixels_themed(8, 4, DockEdge::Bottom, true, None), render_solid_pixels(8, 4, DockEdge::Bottom, true));
+        assert!(
+            (0..4).all(|y| px[y * 8] == premul_bgra(0x40, 0x40, 0x40, 255)
+                && px[y * 8 + 1] == premul_bgra(0x20, 0x20, 0x20, 255))
+        );
+        assert_eq!(
+            render_solid_pixels_themed(8, 4, DockEdge::Bottom, true, None),
+            render_solid_pixels(8, 4, DockEdge::Bottom, true)
+        );
     }
 
     #[test]
@@ -983,7 +1336,11 @@ mod tests {
             for dark in [true, false] {
                 let pixels = render_solid_pixels(16, 12, edge, dark);
                 assert_eq!(pixels.len(), 16 * 12);
-                let expected_start = if dark { premul_bgra(18, 19, 24, 255) } else { premul_bgra(243, 244, 247, 255) };
+                let expected_start = if dark {
+                    premul_bgra(18, 19, 24, 255)
+                } else {
+                    premul_bgra(243, 244, 247, 255)
+                };
                 match edge {
                     DockEdge::Bottom => assert!(pixels[..16].iter().all(|&p| p == expected_start)),
                     DockEdge::Right => assert!((0..12).all(|y| pixels[y * 16] == expected_start)),
@@ -1008,7 +1365,15 @@ mod tests {
         let rw = Rect::new(2244, 1384, 2552, 1440);
 
         // Far from sides: middle clipped, sides keep full rims and no clip
-        let (l, m, r) = pill_wipe_effects(true, [900.0, 1364.0, 1660.0, 1436.0], 24.0, Some((lg, lw)), Some(mw), Some((rg, rw)), DockEdge::Bottom);
+        let (l, m, r) = pill_wipe_effects(
+            true,
+            [900.0, 1364.0, 1660.0, 1436.0],
+            24.0,
+            Some((lg, lw)),
+            Some(mw),
+            Some((rg, rw)),
+            DockEdge::Bottom,
+        );
         assert_eq!(m.clip_rect, Some([0.0; 4]));
         assert_eq!(l.rim_edges, [1.0; 4]);
         assert_eq!(l.clip_rect, None);
@@ -1016,7 +1381,15 @@ mod tests {
         assert_eq!(r.clip_rect, None);
 
         // Approaching halfway through fade distance (24 px before contact): facing inner rims fade to 0.5 while outer rims stay 1.0
-        let (l, _, r) = pill_wipe_effects(true, [336.0, 1364.0, 2224.0, 1436.0], 24.0, Some((lg, lw)), Some(mw), Some((rg, rw)), DockEdge::Bottom);
+        let (l, _, r) = pill_wipe_effects(
+            true,
+            [336.0, 1364.0, 2224.0, 1436.0],
+            24.0,
+            Some((lg, lw)),
+            Some(mw),
+            Some((rg, rw)),
+            DockEdge::Bottom,
+        );
         assert!((l.rim_edges[2] - 0.5).abs() < 0.01);
         assert_eq!(l.rim_edges[0], 1.0);
         assert!((r.rim_edges[0] - 0.5).abs() < 0.01);
@@ -1025,14 +1398,36 @@ mod tests {
         assert_eq!(r.clip_rect, None);
 
         // Sweeping across sides: facing inner rims are 0.0 and progressive clip narrows each island
-        let (l, _, r) = pill_wipe_effects(true, [162.0, 1364.0, 2398.0, 1436.0], 24.0, Some((lg, lw)), Some(mw), Some((rg, rw)), DockEdge::Bottom);
+        let (l, _, r) = pill_wipe_effects(
+            true,
+            [162.0, 1364.0, 2398.0, 1436.0],
+            24.0,
+            Some((lg, lw)),
+            Some(mw),
+            Some((rg, rw)),
+            DockEdge::Bottom,
+        );
         assert_eq!(l.rim_edges[2], 0.0);
         assert_eq!(r.rim_edges[0], 0.0);
-        assert!(l.clip_rect.is_some_and(|c| c[2] > 0.0 && c[2] < lw.width() as f32));
-        assert!(r.clip_rect.is_some_and(|c| c[0] > 0.0 && c[0] < rw.width() as f32));
+        assert!(
+            l.clip_rect
+                .is_some_and(|c| c[2] > 0.0 && c[2] < lw.width() as f32)
+        );
+        assert!(
+            r.clip_rect
+                .is_some_and(|c| c[0] > 0.0 && c[0] < rw.width() as f32)
+        );
 
         // Settled at exact outer glass edges (even though lw.left < lg.left): both side islands completely wiped
-        let (l, _, r) = pill_wipe_effects(true, [12.0, 1364.0, 2548.0, 1436.0], 24.0, Some((lg, lw)), Some(mw), Some((rg, rw)), DockEdge::Bottom);
+        let (l, _, r) = pill_wipe_effects(
+            true,
+            [12.0, 1364.0, 2548.0, 1436.0],
+            24.0,
+            Some((lg, lw)),
+            Some(mw),
+            Some((rg, rw)),
+            DockEdge::Bottom,
+        );
         assert_eq!(l.clip_rect, Some([0.0; 4]));
         assert_eq!(r.clip_rect, Some([0.0; 4]));
     }
@@ -1073,8 +1468,14 @@ mod tests {
 
     #[test]
     fn band_rect_handles_bottom_and_right_edges() {
-        assert_eq!(band_rect(MON, Rect::new(0, 0, 2560, 1380), DockEdge::Bottom, 80), Rect::new(0, 1380, 2560, 1440));
-        assert_eq!(band_rect(MON, Rect::new(0, 0, 2480, 1440), DockEdge::Right, 60), Rect::new(2480, 0, 2560, 1440));
+        assert_eq!(
+            band_rect(MON, Rect::new(0, 0, 2560, 1380), DockEdge::Bottom, 80),
+            Rect::new(0, 1380, 2560, 1440)
+        );
+        assert_eq!(
+            band_rect(MON, Rect::new(0, 0, 2480, 1440), DockEdge::Right, 60),
+            Rect::new(2480, 0, 2560, 1440)
+        );
     }
 
     #[test]
@@ -1083,23 +1484,59 @@ mod tests {
         let rg = Rect::new(2248, 1388, 2548, 1436);
 
         // alpha == 0: all weights stay 0 even under full coverage
-        assert_eq!(blur_under_weights([0.0, 1360.0, 2560.0, 1440.0], 0.0, Some(lg), Some(rg), DockEdge::Bottom), (0.0, 0.0, 0.0));
+        assert_eq!(
+            blur_under_weights(
+                [0.0, 1360.0, 2560.0, 1440.0],
+                0.0,
+                Some(lg),
+                Some(rg),
+                DockEdge::Bottom
+            ),
+            (0.0, 0.0, 0.0)
+        );
 
         // Middle-only: bar has not reached either side island yet
-        let (lw, mw, rw) = blur_under_weights([900.0, 1364.0, 1660.0, 1436.0], 0.75, Some(lg), Some(rg), DockEdge::Bottom);
+        let (lw, mw, rw) = blur_under_weights(
+            [900.0, 1364.0, 1660.0, 1436.0],
+            0.75,
+            Some(lg),
+            Some(rg),
+            DockEdge::Bottom,
+        );
         assert_eq!(lw, 0.0);
         assert!((mw - 0.75).abs() < 1e-6);
         assert_eq!(rw, 0.0);
 
         // Partial overlap + partial alpha: left 50% covered (0.5 * 0.8 = 0.4), right 25% covered (0.25 * 0.8 = 0.2)
-        let (lw, mw, rw) = blur_under_weights([162.0, 1364.0, 2323.0, 1436.0], 0.8, Some(lg), Some(rg), DockEdge::Bottom);
+        let (lw, mw, rw) = blur_under_weights(
+            [162.0, 1364.0, 2323.0, 1436.0],
+            0.8,
+            Some(lg),
+            Some(rg),
+            DockEdge::Bottom,
+        );
         assert!((lw - 0.4).abs() < 1e-5);
         assert!((mw - 0.8).abs() < 1e-5);
         assert!((rw - 0.2).abs() < 1e-5);
 
         // Full coverage: all three reach alpha (and 1.0 at full alpha)
-        assert_eq!(blur_under_weights([0.0, 1360.0, 2560.0, 1440.0], 1.0, Some(lg), Some(rg), DockEdge::Bottom), (1.0, 1.0, 1.0));
-        let (lw, mw, rw) = blur_under_weights([0.0, 1360.0, 2560.0, 1440.0], 0.6, Some(lg), Some(rg), DockEdge::Bottom);
+        assert_eq!(
+            blur_under_weights(
+                [0.0, 1360.0, 2560.0, 1440.0],
+                1.0,
+                Some(lg),
+                Some(rg),
+                DockEdge::Bottom
+            ),
+            (1.0, 1.0, 1.0)
+        );
+        let (lw, mw, rw) = blur_under_weights(
+            [0.0, 1360.0, 2560.0, 1440.0],
+            0.6,
+            Some(lg),
+            Some(rg),
+            DockEdge::Bottom,
+        );
         assert!((lw - 0.6).abs() < 1e-5);
         assert!((mw - 0.6).abs() < 1e-5);
         assert!((rw - 0.6).abs() < 1e-5);
@@ -1113,7 +1550,13 @@ mod tests {
         let bot_isl = Rect::new(2484, 1220, 2556, 1420);
 
         // Direct Right-edge overlap check: top 50% covered, bottom 75% covered, alpha = 0.5
-        let (tw, mw, bw) = blur_under_weights([2480.0, 120.0, 2560.0, 1370.0], 0.5, Some(top_isl), Some(bot_isl), DockEdge::Right);
+        let (tw, mw, bw) = blur_under_weights(
+            [2480.0, 120.0, 2560.0, 1370.0],
+            0.5,
+            Some(top_isl),
+            Some(bot_isl),
+            DockEdge::Right,
+        );
         assert!((tw - 0.25).abs() < 1e-5);
         assert!((mw - 0.5).abs() < 1e-5);
         assert!((bw - 0.375).abs() < 1e-5);
@@ -1145,27 +1588,93 @@ mod tests {
         let rg = Rect::new(2248, 1388, 2548, 1436);
 
         // Missing side islands
-        assert_eq!(blur_under_weights(bar, 0.5, None, None, DockEdge::Bottom), (0.0, 0.5, 0.0));
+        assert_eq!(
+            blur_under_weights(bar, 0.5, None, None, DockEdge::Bottom),
+            (0.0, 0.5, 0.0)
+        );
 
         // Empty and inverted side rects
         let empty = Rect::new(100, 1380, 100, 1440);
         let inverted = Rect::new(300, 1380, 100, 1440);
-        assert_eq!(blur_under_weights(bar, 1.0, Some(empty), Some(inverted), DockEdge::Bottom), (0.0, 1.0, 0.0));
+        assert_eq!(
+            blur_under_weights(bar, 1.0, Some(empty), Some(inverted), DockEdge::Bottom),
+            (0.0, 1.0, 0.0)
+        );
 
         // Zero-width and inverted bar
-        assert_eq!(blur_under_weights([100.0, 1360.0, 100.0, 1440.0], 1.0, Some(lg), Some(rg), DockEdge::Bottom), (0.0, 1.0, 0.0));
-        assert_eq!(blur_under_weights([300.0, 1360.0, 50.0, 1440.0], 1.0, Some(lg), Some(rg), DockEdge::Bottom), (0.0, 1.0, 0.0));
+        assert_eq!(
+            blur_under_weights(
+                [100.0, 1360.0, 100.0, 1440.0],
+                1.0,
+                Some(lg),
+                Some(rg),
+                DockEdge::Bottom
+            ),
+            (0.0, 1.0, 0.0)
+        );
+        assert_eq!(
+            blur_under_weights(
+                [300.0, 1360.0, 50.0, 1440.0],
+                1.0,
+                Some(lg),
+                Some(rg),
+                DockEdge::Bottom
+            ),
+            (0.0, 1.0, 0.0)
+        );
 
         // Out-of-range and non-finite alpha
-        assert_eq!(blur_under_weights(bar, -0.5, Some(lg), Some(rg), DockEdge::Bottom), (0.0, 0.0, 0.0));
-        assert_eq!(blur_under_weights(bar, 2.5, Some(lg), Some(rg), DockEdge::Bottom), (1.0, 1.0, 1.0));
-        assert_eq!(blur_under_weights(bar, f32::NAN, Some(lg), Some(rg), DockEdge::Bottom), (0.0, 0.0, 0.0));
-        assert_eq!(blur_under_weights(bar, f32::INFINITY, Some(lg), Some(rg), DockEdge::Bottom), (0.0, 0.0, 0.0));
-        assert_eq!(blur_under_weights(bar, f32::NEG_INFINITY, Some(lg), Some(rg), DockEdge::Bottom), (0.0, 0.0, 0.0));
+        assert_eq!(
+            blur_under_weights(bar, -0.5, Some(lg), Some(rg), DockEdge::Bottom),
+            (0.0, 0.0, 0.0)
+        );
+        assert_eq!(
+            blur_under_weights(bar, 2.5, Some(lg), Some(rg), DockEdge::Bottom),
+            (1.0, 1.0, 1.0)
+        );
+        assert_eq!(
+            blur_under_weights(bar, f32::NAN, Some(lg), Some(rg), DockEdge::Bottom),
+            (0.0, 0.0, 0.0)
+        );
+        assert_eq!(
+            blur_under_weights(bar, f32::INFINITY, Some(lg), Some(rg), DockEdge::Bottom),
+            (0.0, 0.0, 0.0)
+        );
+        assert_eq!(
+            blur_under_weights(bar, f32::NEG_INFINITY, Some(lg), Some(rg), DockEdge::Bottom),
+            (0.0, 0.0, 0.0)
+        );
 
         // Non-finite bar_ltrb coordinates
-        assert_eq!(blur_under_weights([f32::NAN, 1360.0, 2560.0, 1440.0], 0.8, Some(lg), Some(rg), DockEdge::Bottom), (0.0, 0.8, 0.0));
-        assert_eq!(blur_under_weights([0.0, 1360.0, f32::INFINITY, 1440.0], 0.8, Some(lg), Some(rg), DockEdge::Bottom), (0.0, 0.8, 0.0));
-        assert_eq!(blur_under_weights([2480.0, f32::NEG_INFINITY, 2560.0, 1440.0], 0.8, Some(lg), Some(rg), DockEdge::Right), (0.0, 0.8, 0.0));
+        assert_eq!(
+            blur_under_weights(
+                [f32::NAN, 1360.0, 2560.0, 1440.0],
+                0.8,
+                Some(lg),
+                Some(rg),
+                DockEdge::Bottom
+            ),
+            (0.0, 0.8, 0.0)
+        );
+        assert_eq!(
+            blur_under_weights(
+                [0.0, 1360.0, f32::INFINITY, 1440.0],
+                0.8,
+                Some(lg),
+                Some(rg),
+                DockEdge::Bottom
+            ),
+            (0.0, 0.8, 0.0)
+        );
+        assert_eq!(
+            blur_under_weights(
+                [2480.0, f32::NEG_INFINITY, 2560.0, 1440.0],
+                0.8,
+                Some(lg),
+                Some(rg),
+                DockEdge::Right
+            ),
+            (0.0, 0.8, 0.0)
+        );
     }
 }

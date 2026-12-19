@@ -17,17 +17,32 @@ pub const EXPLORER_PID: u32 = 8800;
 pub const EXPLORER_START: u64 = 133_699_000_000_000_001;
 
 pub fn window(handle: isize, class: &str, rect: [i32; 4]) -> LiveWindow {
-    LiveWindow { handle, class: class.into(), pid: EXPLORER_PID, start: EXPLORER_START, explorer: true, visible: true, rect }
+    LiveWindow {
+        handle,
+        class: class.into(),
+        pid: EXPLORER_PID,
+        start: EXPLORER_START,
+        explorer: true,
+        visible: true,
+        rect,
+    }
 }
 
 /// This machine's shape: a 2560 x 1440 primary monitor with the taskbar on the bottom edge, and a portrait monitor to its left
 /// with a negative origin.
 pub fn two_monitor_desktop() -> Desktop {
-    Rc::new(RefCell::new(vec![window(0x1001, PRIMARY, [0, 1392, 2560, 1440]), window(0x1002, SECONDARY, [-1440, 2311, 0, 2359])]))
+    Rc::new(RefCell::new(vec![
+        window(0x1001, PRIMARY, [0, 1392, 2560, 1440]),
+        window(0x1002, SECONDARY, [-1440, 2311, 0, 2359]),
+    ]))
 }
 
 pub fn visible_handles(d: &Desktop) -> Vec<isize> {
-    d.borrow().iter().filter(|w| w.visible).map(|w| w.handle).collect()
+    d.borrow()
+        .iter()
+        .filter(|w| w.visible)
+        .map(|w| w.handle)
+        .collect()
 }
 
 /// What the real `show`/`hide` check again at the moment of the call: the window exists, has the class and the owner.
@@ -156,7 +171,12 @@ impl FakeWorld {
     /// Explorer computes the primary monitor's work area from its toolbars: the taskbar's strip if it is shown OR hidden (a hidden
     /// taskbar keeps its strip), less the dock's band when one is registered.
     pub fn explorer_recomputes(&mut self, band: Option<i32>) {
-        let bar = self.desktop.borrow().iter().find(|w| w.class == PRIMARY).map(|w| w.rect);
+        let bar = self
+            .desktop
+            .borrow()
+            .iter()
+            .find(|w| w.class == PRIMARY)
+            .map(|w| w.rect);
         if let (Some(bar), Some(m)) = (bar, self.monitors.iter_mut().find(|m| m.primary)) {
             let strip = crate::tbwork::without_strip(m.rect, bar);
             m.work = band.map_or(strip, |t| crate::tbwork::monitor_less_band(strip, t));
@@ -169,13 +189,19 @@ impl FakeWorld {
 }
 
 impl HideWorld for FakeWorld {
-    fn any_fullscreen(&mut self) -> bool { self.fullscreen_active }
+    fn any_fullscreen(&mut self) -> bool {
+        self.fullscreen_active
+    }
 
     fn fullscreen_rects(&mut self) -> Vec<[i32; 4]> {
         if !self.fullscreen_active {
             return Vec::new();
         }
-        self.monitors.iter().filter(|m| self.fullscreen_on.is_empty() || self.fullscreen_on.contains(&m.id)).map(|m| m.rect).collect()
+        self.monitors
+            .iter()
+            .filter(|m| self.fullscreen_on.is_empty() || self.fullscreen_on.contains(&m.id))
+            .map(|m| m.rect)
+            .collect()
     }
 
     fn explorer_keeps_bands(&mut self) -> bool {
@@ -201,7 +227,11 @@ impl HideWorld for FakeWorld {
         for t in std::mem::take(&mut self.queued_after_wait) {
             let _ = set_visible(&self.desktop, &t, false);
         }
-        if self.list_fails { Err("cannot list".into()) } else { Ok(self.desktop.borrow().clone()) }
+        if self.list_fails {
+            Err("cannot list".into())
+        } else {
+            Ok(self.desktop.borrow().clone())
+        }
     }
     fn hide(&mut self, t: &Target) -> Result<(), String> {
         self.calls.push(format!("hide:{:x}", t.handle));
@@ -243,7 +273,10 @@ impl HideWorld for FakeWorld {
             let _ = set_visible(&self.desktop, &t, true);
         }
         let d = self.desktop.borrow();
-        targets.iter().filter(|t| d.iter().any(|w| w.handle == t.handle && !w.visible)).count()
+        targets
+            .iter()
+            .filter(|t| d.iter().any(|w| w.handle == t.handle && !w.visible))
+            .count()
     }
     fn wait_hidden(&mut self, targets: &[Target]) -> Vec<Target> {
         self.calls.push("wait_hidden".into());
@@ -251,26 +284,40 @@ impl HideWorld for FakeWorld {
             let _ = set_visible(&self.desktop, &t, false);
         }
         let d = self.desktop.borrow();
-        targets.iter().filter(|t| d.iter().any(|w| w.handle == t.handle && w.visible)).cloned().collect()
+        targets
+            .iter()
+            .filter(|t| d.iter().any(|w| w.handle == t.handle && w.visible))
+            .cloned()
+            .collect()
     }
     fn monitors(&mut self) -> Vec<MonitorGeom> {
         self.monitors.clone()
     }
     fn set_work_area(&mut self, rect: [i32; 4]) -> Result<(), String> {
-        self.calls.push(format!("work:{},{},{},{}", rect[0], rect[1], rect[2], rect[3]));
+        self.calls.push(format!(
+            "work:{},{},{},{}",
+            rect[0], rect[1], rect[2], rect[3]
+        ));
         self.work_sets.push(rect);
         if self.work_fails {
             return Err("busy".into());
         }
         // The monitor that holds the rectangle's centre takes it as its work area, as the system would.
         let (cx, cy) = ((rect[0] + rect[2]) / 2, (rect[1] + rect[3]) / 2);
-        if let Some(m) = self.monitors.iter_mut().find(|m| cx >= m.rect[0] && cx < m.rect[2] && cy >= m.rect[1] && cy < m.rect[3]) {
+        if let Some(m) = self
+            .monitors
+            .iter_mut()
+            .find(|m| cx >= m.rect[0] && cx < m.rect[2] && cy >= m.rect[1] && cy < m.rect[3])
+        {
             m.work = rect;
         }
         Ok(())
     }
     fn dock_take_edge(&mut self, edge: [i32; 4]) {
-        self.calls.push(format!("dock.take:{},{},{},{}", edge[0], edge[1], edge[2], edge[3]));
+        self.calls.push(format!(
+            "dock.take:{},{},{},{}",
+            edge[0], edge[1], edge[2], edge[3]
+        ));
         if self.dock_edge.is_none() {
             self.dock_looks = 0;
         }

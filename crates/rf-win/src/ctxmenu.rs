@@ -2,17 +2,24 @@
 
 use std::path::{Path, PathBuf};
 
-use windows::Win32::Foundation::{E_NOINTERFACE, E_NOTIMPL, E_POINTER, HWND, LPARAM, LRESULT, POINT, WPARAM};
-use windows::Win32::System::Com::{IDataObject, CoTaskMemFree, IServiceProvider, IServiceProvider_Impl};
+use windows::Win32::Foundation::{
+    E_NOINTERFACE, E_NOTIMPL, E_POINTER, HWND, LPARAM, LRESULT, POINT, WPARAM,
+};
+use windows::Win32::System::Com::{
+    CoTaskMemFree, IDataObject, IServiceProvider, IServiceProvider_Impl,
+};
 use windows::Win32::System::Ole::IObjectWithSite;
 use windows::Win32::UI::Shell::Common::ITEMIDLIST;
 use windows::Win32::UI::Shell::{
-    CMF_ASYNCVERBSTATE, CMF_CANRENAME, CMF_EXPLORE, CMF_EXTENDEDVERBS, CMF_NORMAL, CMIC_MASK_PTINVOKE,
-    CMINVOKECOMMANDINFO, CMINVOKECOMMANDINFOEX, GCS_VERBW, IContextMenu, IContextMenu2, IContextMenu3, IFolderView, IFolderView_Impl, ILFindLastID,
-    IShellFolder, IShellItem, IShellItemArray, SHBindToObject, SHCreateItemFromIDList, SHCreateShellItemArrayFromShellItem, SHParseDisplayName, SVGIO_SELECTION, SVGIO_TYPE_MASK, _SVGIO,
+    _SVGIO, CMF_ASYNCVERBSTATE, CMF_CANRENAME, CMF_EXPLORE, CMF_EXTENDEDVERBS, CMF_NORMAL,
+    CMIC_MASK_PTINVOKE, CMINVOKECOMMANDINFO, CMINVOKECOMMANDINFOEX, GCS_VERBW, IContextMenu,
+    IContextMenu2, IContextMenu3, IFolderView, IFolderView_Impl, ILFindLastID, IShellFolder,
+    IShellItem, IShellItemArray, SHBindToObject, SHCreateItemFromIDList,
+    SHCreateShellItemArrayFromShellItem, SHParseDisplayName, SVGIO_SELECTION, SVGIO_TYPE_MASK,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreatePopupMenu, DestroyMenu, InsertMenuW, MF_BYPOSITION, MF_GRAYED, MF_SEPARATOR, MF_STRING, PostMessageW, SW_SHOWNORMAL, SetForegroundWindow, TPM_RETURNCMD, TPM_RIGHTBUTTON,
+    CreatePopupMenu, DestroyMenu, InsertMenuW, MF_BYPOSITION, MF_GRAYED, MF_SEPARATOR, MF_STRING,
+    PostMessageW, SW_SHOWNORMAL, SetForegroundWindow, TPM_RETURNCMD, TPM_RIGHTBUTTON,
     TrackPopupMenuEx, WM_DRAWITEM, WM_INITMENUPOPUP, WM_MEASUREITEM, WM_MENUCHAR, WM_NULL,
 };
 use windows::core::{GUID, IUnknown, IUnknownImpl, Interface, PCSTR, PCWSTR, PSTR, implement};
@@ -66,7 +73,9 @@ fn parse(path: &Path) -> anyhow::Result<Pidl> {
     match unsafe { SHParseDisplayName(PCWSTR(w.as_ptr()), None, &mut pidl, 0, None) } {
         Ok(()) => Ok(Pidl(pidl)),
         // a phone's item the shell does not parse back (issue 221): found by walking down to it
-        Err(_) if crate::shellfolder::is_namespace_name(&path.to_string_lossy()) => Ok(Pidl(crate::shellfolder::id_list(&path.to_string_lossy())?)),
+        Err(_) if crate::shellfolder::is_namespace_name(&path.to_string_lossy()) => {
+            Ok(Pidl(crate::shellfolder::id_list(&path.to_string_lossy())?))
+        }
         Err(e) => Err(e.into()),
     }
 }
@@ -77,7 +86,9 @@ fn folder(path: &Path) -> anyhow::Result<IShellFolder> {
 }
 
 fn menu_for_items(owner: HWND, items: &[PathBuf]) -> anyhow::Result<IContextMenu> {
-    let Some(parent) = items.first().and_then(|p| p.parent()) else { return ui_object_for_items(owner, items) };
+    let Some(parent) = items.first().and_then(|p| p.parent()) else {
+        return ui_object_for_items(owner, items);
+    };
     if items.iter().all(|p| p.parent() == Some(parent)) {
         match ui_object_for_items(owner, items) {
             Ok(cm) => return Ok(cm),
@@ -106,8 +117,14 @@ fn menu_for_items(owner: HWND, items: &[PathBuf]) -> anyhow::Result<IContextMenu
 
 fn menu_across_folders(owner: HWND, items: &[PathBuf]) -> anyhow::Result<IContextMenu> {
     use std::mem::ManuallyDrop;
-    use windows::Win32::UI::Shell::{DEFCONTEXTMENU, IQueryAssociations, SHBindToParent, SHCreateDefaultContextMenu, SHGetDesktopFolder};
-    let abs: Vec<Pidl> = items.iter().map(|p| parse(p)).collect::<anyhow::Result<_>>()?;
+    use windows::Win32::UI::Shell::{
+        DEFCONTEXTMENU, IQueryAssociations, SHBindToParent, SHCreateDefaultContextMenu,
+        SHGetDesktopFolder,
+    };
+    let abs: Vec<Pidl> = items
+        .iter()
+        .map(|p| parse(p))
+        .collect::<anyhow::Result<_>>()?;
     let assoc: IQueryAssociations = unsafe {
         let mut last: *mut ITEMIDLIST = std::ptr::null_mut();
         let sf: IShellFolder = SHBindToParent(abs[0].0, Some(&mut last))?;
@@ -142,11 +159,19 @@ fn menu_across_folders(owner: HWND, items: &[PathBuf]) -> anyhow::Result<IContex
 /// PDFs from two folders got only one).
 fn ui_object_for_items<T: Interface>(owner: HWND, items: &[PathBuf]) -> anyhow::Result<T> {
     anyhow::ensure!(!items.is_empty(), "no items");
-    let parent = items[0].parent().ok_or_else(|| anyhow::anyhow!("no parent"))?;
-    let abs: Vec<Pidl> = items.iter().map(|p| parse(p)).collect::<anyhow::Result<_>>()?;
+    let parent = items[0]
+        .parent()
+        .ok_or_else(|| anyhow::anyhow!("no parent"))?;
+    let abs: Vec<Pidl> = items
+        .iter()
+        .map(|p| parse(p))
+        .collect::<anyhow::Result<_>>()?;
     if items.iter().all(|p| p.parent() == Some(parent)) {
         let sf = folder(parent)?;
-        let children: Vec<*const ITEMIDLIST> = abs.iter().map(|p| unsafe { ILFindLastID(p.0) as *const _ }).collect();
+        let children: Vec<*const ITEMIDLIST> = abs
+            .iter()
+            .map(|p| unsafe { ILFindLastID(p.0) as *const _ })
+            .collect();
         return Ok(unsafe { sf.GetUIObjectOf(owner, &children, None)? });
     }
     let desktop = unsafe { windows::Win32::UI::Shell::SHGetDesktopFolder()? };
@@ -166,7 +191,8 @@ pub fn data_object_for(items: &[PathBuf]) -> anyhow::Result<IDataObject> {
 fn menu_for_one(owner: HWND, item: &Path) -> anyhow::Result<IContextMenu> {
     let abs = parse(item)?;
     let mut last: *mut ITEMIDLIST = std::ptr::null_mut();
-    let sf: IShellFolder = unsafe { windows::Win32::UI::Shell::SHBindToParent(abs.0, Some(&mut last))? };
+    let sf: IShellFolder =
+        unsafe { windows::Win32::UI::Shell::SHBindToParent(abs.0, Some(&mut last))? };
     let children = [last as *const ITEMIDLIST];
     Ok(unsafe { sf.GetUIObjectOf(owner, &children, None)? })
 }
@@ -186,7 +212,12 @@ struct BackgroundSite {
 }
 
 impl IServiceProvider_Impl for BackgroundSite_Impl {
-    fn QueryService(&self, guidservice: *const GUID, riid: *const GUID, ppvobject: *mut *mut core::ffi::c_void) -> windows::core::Result<()> {
+    fn QueryService(
+        &self,
+        guidservice: *const GUID,
+        riid: *const GUID,
+        ppvobject: *mut *mut core::ffi::c_void,
+    ) -> windows::core::Result<()> {
         if guidservice.is_null() || riid.is_null() || ppvobject.is_null() {
             return Err(E_POINTER.into());
         }
@@ -210,9 +241,17 @@ impl IServiceProvider_Impl for BackgroundSite_Impl {
 }
 
 impl IFolderView_Impl for BackgroundSite_Impl {
-    fn GetCurrentViewMode(&self) -> windows::core::Result<u32> { Err(E_NOTIMPL.into()) }
-    fn SetCurrentViewMode(&self, _: u32) -> windows::core::Result<()> { Err(E_NOTIMPL.into()) }
-    fn GetFolder(&self, riid: *const GUID, ppv: *mut *mut core::ffi::c_void) -> windows::core::Result<()> {
+    fn GetCurrentViewMode(&self) -> windows::core::Result<u32> {
+        Err(E_NOTIMPL.into())
+    }
+    fn SetCurrentViewMode(&self, _: u32) -> windows::core::Result<()> {
+        Err(E_NOTIMPL.into())
+    }
+    fn GetFolder(
+        &self,
+        riid: *const GUID,
+        ppv: *mut *mut core::ffi::c_void,
+    ) -> windows::core::Result<()> {
         if riid.is_null() || ppv.is_null() {
             return Err(E_POINTER.into());
         }
@@ -224,29 +263,61 @@ impl IFolderView_Impl for BackgroundSite_Impl {
             self.folder.query(riid, ppv).ok()
         }
     }
-    fn Item(&self, _: i32) -> windows::core::Result<*mut ITEMIDLIST> { Err(E_NOTIMPL.into()) }
-    fn ItemCount(&self, _: &_SVGIO) -> windows::core::Result<i32> { Err(E_NOTIMPL.into()) }
-    fn Items(&self, uflags: &_SVGIO, riid: *const GUID, ppv: *mut *mut core::ffi::c_void) -> windows::core::Result<()> {
+    fn Item(&self, _: i32) -> windows::core::Result<*mut ITEMIDLIST> {
+        Err(E_NOTIMPL.into())
+    }
+    fn ItemCount(&self, _: &_SVGIO) -> windows::core::Result<i32> {
+        Err(E_NOTIMPL.into())
+    }
+    fn Items(
+        &self,
+        uflags: &_SVGIO,
+        riid: *const GUID,
+        ppv: *mut *mut core::ffi::c_void,
+    ) -> windows::core::Result<()> {
         if riid.is_null() || ppv.is_null() {
             return Err(E_POINTER.into());
         }
         unsafe {
             *ppv = std::ptr::null_mut();
-            if (uflags.0 & SVGIO_TYPE_MASK.0) == SVGIO_SELECTION.0 && *riid == IShellItemArray::IID {
+            if (uflags.0 & SVGIO_TYPE_MASK.0) == SVGIO_SELECTION.0 && *riid == IShellItemArray::IID
+            {
                 let arr: IShellItemArray = SHCreateShellItemArrayFromShellItem(&self.item)?;
                 return arr.query(riid, ppv).ok();
             }
         }
         Err(E_NOTIMPL.into())
     }
-    fn GetSelectionMarkedItem(&self) -> windows::core::Result<i32> { Err(E_NOTIMPL.into()) }
-    fn GetFocusedItem(&self) -> windows::core::Result<i32> { Err(E_NOTIMPL.into()) }
-    fn GetItemPosition(&self, _: *const ITEMIDLIST) -> windows::core::Result<POINT> { Err(E_NOTIMPL.into()) }
-    fn GetSpacing(&self, _: *mut POINT) -> windows::core::Result<()> { Err(E_NOTIMPL.into()) }
-    fn GetDefaultSpacing(&self) -> windows::core::Result<POINT> { Err(E_NOTIMPL.into()) }
-    fn GetAutoArrange(&self) -> windows::core::Result<()> { Err(E_NOTIMPL.into()) }
-    fn SelectItem(&self, _: i32, _: u32) -> windows::core::Result<()> { Err(E_NOTIMPL.into()) }
-    fn SelectAndPositionItems(&self, _: u32, _: *const *const ITEMIDLIST, _: *const POINT, _: u32) -> windows::core::Result<()> { Err(E_NOTIMPL.into()) }
+    fn GetSelectionMarkedItem(&self) -> windows::core::Result<i32> {
+        Err(E_NOTIMPL.into())
+    }
+    fn GetFocusedItem(&self) -> windows::core::Result<i32> {
+        Err(E_NOTIMPL.into())
+    }
+    fn GetItemPosition(&self, _: *const ITEMIDLIST) -> windows::core::Result<POINT> {
+        Err(E_NOTIMPL.into())
+    }
+    fn GetSpacing(&self, _: *mut POINT) -> windows::core::Result<()> {
+        Err(E_NOTIMPL.into())
+    }
+    fn GetDefaultSpacing(&self) -> windows::core::Result<POINT> {
+        Err(E_NOTIMPL.into())
+    }
+    fn GetAutoArrange(&self) -> windows::core::Result<()> {
+        Err(E_NOTIMPL.into())
+    }
+    fn SelectItem(&self, _: i32, _: u32) -> windows::core::Result<()> {
+        Err(E_NOTIMPL.into())
+    }
+    fn SelectAndPositionItems(
+        &self,
+        _: u32,
+        _: *const *const ITEMIDLIST,
+        _: *const POINT,
+        _: u32,
+    ) -> windows::core::Result<()> {
+        Err(E_NOTIMPL.into())
+    }
 }
 
 /// Clears a [`BackgroundSite`] we successfully attached via `SetSite` when the menu finishes.
@@ -257,7 +328,10 @@ impl Drop for AttachedSite {
     }
 }
 
-fn menu_for_background(owner: HWND, dir: &Path) -> anyhow::Result<(IContextMenu, Option<AttachedSite>)> {
+fn menu_for_background(
+    owner: HWND,
+    dir: &Path,
+) -> anyhow::Result<(IContextMenu, Option<AttachedSite>)> {
     let pidl = parse(dir)?;
     let sf: IShellFolder = unsafe { SHBindToObject(None, pidl.0, None)? };
     let cm: IContextMenu = unsafe { sf.CreateViewObject(owner)? };
@@ -282,7 +356,16 @@ pub fn show_for_items(
     extra: &[ExtraItem],
 ) -> anyhow::Result<MenuOutcome> {
     let cm = menu_for_items(owner, items)?;
-    run_menu(owner, &cm, working_dir(&ShellTarget::Items(items.to_vec())).as_deref(), items, screen, extended, true, extra)
+    run_menu(
+        owner,
+        &cm,
+        working_dir(&ShellTarget::Items(items.to_vec())).as_deref(),
+        items,
+        screen,
+        extended,
+        true,
+        extra,
+    )
 }
 
 /// Menu for one item (used by the sidebar).
@@ -295,7 +378,16 @@ pub fn show_for_one(
 ) -> anyhow::Result<MenuOutcome> {
     let cm = menu_for_one(owner, item)?;
     // no inline rename from the sidebar
-    run_menu(owner, &cm, working_dir(&ShellTarget::One(item.to_path_buf())).as_deref(), &[item.to_path_buf()], screen, extended, false, extra)
+    run_menu(
+        owner,
+        &cm,
+        working_dir(&ShellTarget::One(item.to_path_buf())).as_deref(),
+        &[item.to_path_buf()],
+        screen,
+        extended,
+        false,
+        extra,
+    )
 }
 
 /// Background (empty space) menu of a folder.
@@ -420,20 +512,32 @@ static NEXT_SESSION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64
 /// rustyfiles' own working folder (issue 290).
 fn working_dir(target: &ShellTarget) -> Option<PathBuf> {
     match target {
-        ShellTarget::Items(items) => items.first().and_then(|p| p.parent()).map(Path::to_path_buf),
+        ShellTarget::Items(items) => items
+            .first()
+            .and_then(|p| p.parent())
+            .map(Path::to_path_buf),
         // (a drive root has no parent: it is its own folder)
-        ShellTarget::One(item) => Some(item.parent().map_or_else(|| item.clone(), Path::to_path_buf)),
+        ShellTarget::One(item) => Some(
+            item.parent()
+                .map_or_else(|| item.clone(), Path::to_path_buf),
+        ),
         ShellTarget::Background(dir) => Some(dir.clone()),
     }
 }
 
 /// The extension (".jpg") the shell's "Open with" lists apps for: the items' own, when they all have the same one.
 fn open_with_ext(target: &ShellTarget) -> Option<String> {
-    let ext = |p: &Path| p.extension().map(|e| format!(".{}", e.to_string_lossy().to_lowercase()));
+    let ext = |p: &Path| {
+        p.extension()
+            .map(|e| format!(".{}", e.to_string_lossy().to_lowercase()))
+    };
     match target {
         ShellTarget::Items(items) => {
             let first = ext(items.first()?)?;
-            items.iter().all(|p| ext(p).as_ref() == Some(&first)).then_some(first)
+            items
+                .iter()
+                .all(|p| ext(p).as_ref() == Some(&first))
+                .then_some(first)
         }
         ShellTarget::One(item) => ext(item),
         ShellTarget::Background(_) => None,
@@ -454,11 +558,14 @@ fn package_icon_file(location: &str) -> Option<(String, String)> {
     let (full_name, resource) = inner.split_once('?')?;
     // (a full name is Name_Version_Architecture_ResourceId_PublisherId, and a package name has no "_")
     let parts: Vec<&str> = full_name.split('_').collect();
-    let [name, _, _, _, publisher] = parts[..] else { return None };
+    let [name, _, _, _, publisher] = parts[..] else {
+        return None;
+    };
     let path = resource.strip_prefix("ms-resource://")?;
     let at = path.to_ascii_lowercase().find("/files/")?;
     let file = &path[at + "/files/".len()..];
-    (!name.is_empty() && !publisher.is_empty() && !file.is_empty()).then(|| (format!("{name}_{publisher}"), file.to_string()))
+    (!name.is_empty() && !publisher.is_empty() && !file.is_empty())
+        .then(|| (format!("{name}_{publisher}"), file.to_string()))
 }
 
 /// The apps "Open with" lists for `ext`, by the name the menu shows: their icon location.
@@ -473,7 +580,9 @@ fn open_with_icon_locations(ext: &str) -> std::collections::HashMap<String, Stri
         s
     };
     let mut out = std::collections::HashMap::new();
-    let Ok(en) = (unsafe { SHAssocEnumHandlers(&windows::core::HSTRING::from(ext), ASSOC_FILTER_NONE) }) else {
+    let Ok(en) =
+        (unsafe { SHAssocEnumHandlers(&windows::core::HSTRING::from(ext), ASSOC_FILTER_NONE) })
+    else {
         return out;
     };
     loop {
@@ -498,15 +607,33 @@ fn open_with_icon_locations(ext: &str) -> std::collections::HashMap<String, Stri
 /// transparent pixel is replaced, and only by the unplated file of the app of that name: a program's icon, or a package without
 /// such a file, stays as the shell gave it. The apps are asked for (some 40 ms) only when there is such an icon.
 fn unplate_app_icons(items: &mut [ShellItem], ext: &str) {
-    if items.iter().any(|it| it.verb.eq_ignore_ascii_case("openas")) && items.iter().any(|it| it.icon.as_ref().is_some_and(is_opaque)) {
+    if items
+        .iter()
+        .any(|it| it.verb.eq_ignore_ascii_case("openas"))
+        && items
+            .iter()
+            .any(|it| it.icon.as_ref().is_some_and(is_opaque))
+    {
         let locations = open_with_icon_locations(ext);
         // (the menu draws its icons 16 px big: the file for the system's scale, so that it is not blown up from 16 px)
-        let px = (16 * unsafe { windows::Win32::UI::HiDpi::GetDpiForSystem() }.max(96)).div_ceil(96);
-        for it in items.iter_mut().filter(|it| it.icon.as_ref().is_some_and(is_opaque)) {
-            let Some((family, file)) = locations.get(&it.label).and_then(|l| package_icon_file(l)) else { continue };
+        let px =
+            (16 * unsafe { windows::Win32::UI::HiDpi::GetDpiForSystem() }.max(96)).div_ceil(96);
+        for it in items
+            .iter_mut()
+            .filter(|it| it.icon.as_ref().is_some_and(is_opaque))
+        {
+            let Some((family, file)) = locations.get(&it.label).and_then(|l| package_icon_file(l))
+            else {
+                continue;
+            };
             // (straight alpha, as the PNG has it: what the menu's renderer blends)
             if let Some(b) = crate::dock::iconload::package_unplated_file(&family, &file, px) {
-                it.icon = Some(ShellIcon { width: b.width, height: b.height, bgra: b.data, monochrome: false });
+                it.icon = Some(ShellIcon {
+                    width: b.width,
+                    height: b.height,
+                    bgra: b.data,
+                    monochrome: false,
+                });
             }
         }
     }
@@ -515,7 +642,10 @@ fn unplate_app_icons(items: &mut [ShellItem], ext: &str) {
     }
 }
 
-fn context_menu_for(owner: HWND, target: &ShellTarget) -> anyhow::Result<(IContextMenu, bool, Option<AttachedSite>)> {
+fn context_menu_for(
+    owner: HWND,
+    target: &ShellTarget,
+) -> anyhow::Result<(IContextMenu, bool, Option<AttachedSite>)> {
     Ok(match target {
         ShellTarget::Items(items) => (menu_for_items(owner, items)?, true, None),
         ShellTarget::One(item) => (menu_for_one(owner, item)?, false, None),
@@ -529,7 +659,11 @@ fn context_menu_for(owner: HWND, target: &ShellTarget) -> anyhow::Result<(IConte
 /// Builds the shell menu for `target` and returns it as data plus a session id for
 /// [`invoke`]. Submenus that fill themselves on demand (Send to, Open with…) are initialised
 /// here. Call on the shell STA thread.
-pub fn build(owner: HWND, target: &ShellTarget, extended: bool) -> anyhow::Result<(u64, Vec<ShellItem>)> {
+pub fn build(
+    owner: HWND,
+    target: &ShellTarget,
+    extended: bool,
+) -> anyhow::Result<(u64, Vec<ShellItem>)> {
     build_ex(owner, target, extended, false)
 }
 
@@ -544,7 +678,10 @@ pub fn build_deferring(owner: HWND, target: &ShellTarget) -> anyhow::Result<(u64
 pub fn fill_deferred(session: u64) -> anyhow::Result<Vec<(u8, Vec<ShellItem>)>> {
     SESSIONS.with(|v| {
         let v = v.borrow();
-        let s = v.iter().find(|s| s.id == session).ok_or_else(|| anyhow::anyhow!("menu session expired"))?;
+        let s = v
+            .iter()
+            .find(|s| s.id == session)
+            .ok_or_else(|| anyhow::anyhow!("menu session expired"))?;
         let cm3: Option<IContextMenu3> = s.cm.cast().ok();
         let cm2: Option<IContextMenu2> = s.cm.cast().ok();
         let mut out = Vec::new();
@@ -585,7 +722,16 @@ unsafe fn init_submenu(
 
 /// Verbs of the rows that are greyed out for a reason of their own (nothing to paste, read-only…), not because their state is
 /// still to come: a menu with only those greyed rows is not waited for.
-const PLAIN_GREY_VERBS: &[&str] = &["cut", "copy", "paste", "pastelink", "delete", "rename", "undelete", "link"];
+const PLAIN_GREY_VERBS: &[&str] = &[
+    "cut",
+    "copy",
+    "paste",
+    "pastelink",
+    "delete",
+    "rename",
+    "undelete",
+    "link",
+];
 
 /// Whether a greyed-out leaf row may be one whose state is still to come (see `build_ex`).
 fn needs_state_wait(items: &[ShellItem]) -> bool {
@@ -594,7 +740,9 @@ fn needs_state_wait(items: &[ShellItem]) -> bool {
             return false;
         }
         if i.children.is_empty() && i.deferred.is_none() {
-            i.id != 0 && !i.enabled && !PLAIN_GREY_VERBS.contains(&i.verb.to_ascii_lowercase().as_str())
+            i.id != 0
+                && !i.enabled
+                && !PLAIN_GREY_VERBS.contains(&i.verb.to_ascii_lowercase().as_str())
         } else {
             needs_state_wait(&i.children)
         }
@@ -610,7 +758,11 @@ fn apply_states(items: &mut [ShellItem], fresh: &[ShellItem]) {
             }
         }
         if !i.children.is_empty() {
-            let kids: Vec<&ShellItem> = fresh.iter().filter(|f| f.label == i.label).flat_map(|f| f.children.iter()).collect();
+            let kids: Vec<&ShellItem> = fresh
+                .iter()
+                .filter(|f| f.label == i.label)
+                .flat_map(|f| f.children.iter())
+                .collect();
             let kids: Vec<ShellItem> = kids.into_iter().cloned().collect();
             apply_states(&mut i.children, &kids);
         }
@@ -619,7 +771,9 @@ fn apply_states(items: &mut [ShellItem], fresh: &[ShellItem]) {
 
 /// Lets the messages of this thread run for `ms` milliseconds, so handlers that post their work here can finish it.
 fn pump_messages_for(ms: u64) {
-    use windows::Win32::UI::WindowsAndMessaging::{DispatchMessageW, MSG, PM_REMOVE, PeekMessageW, TranslateMessage};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        DispatchMessageW, MSG, PM_REMOVE, PeekMessageW, TranslateMessage,
+    };
     let end = std::time::Instant::now() + std::time::Duration::from_millis(ms);
     while std::time::Instant::now() < end {
         unsafe {
@@ -661,7 +815,12 @@ fn query_flags(can_rename: bool, extended: bool, is_win11: bool) -> u32 {
     flags
 }
 
-fn build_ex(owner: HWND, target: &ShellTarget, extended: bool, defer: bool) -> anyhow::Result<(u64, Vec<ShellItem>)> {
+fn build_ex(
+    owner: HWND,
+    target: &ShellTarget,
+    extended: bool,
+    defer: bool,
+) -> anyhow::Result<(u64, Vec<ShellItem>)> {
     let (cm, can_rename, site) = context_menu_for(owner, target)?;
     unsafe {
         let hmenu = CreatePopupMenu()?;
@@ -679,7 +838,14 @@ fn build_ex(owner: HWND, target: &ShellTarget, extended: bool, defer: bool) -> a
         // some PCs those rows stayed grey in rustyfiles while File Explorer's menu had them working (issues 1713, 1793).
         init_submenu(cm3.as_ref(), cm2.as_ref(), hmenu, 0);
         let mut deferred = Vec::new();
-        let mut items = read_menu(&cm, cm3.as_ref(), cm2.as_ref(), hmenu, 0, defer.then_some(&mut deferred));
+        let mut items = read_menu(
+            &cm,
+            cm3.as_ref(),
+            cm2.as_ref(),
+            hmenu,
+            0,
+            defer.then_some(&mut deferred),
+        );
         // A command asked for with CMF_ASYNCVERBSTATE is put in greyed out and gets its real state a moment later, from the
         // handler's own thread, on the live menu: File Explorer shows the menu long enough to see it, a menu read once does not.
         // Notepad++'s "Edit with Notepad++" stayed grey this way on some PCs (issues 1713, 1793, 2599). Poll in short steps and
@@ -703,18 +869,40 @@ fn build_ex(owner: HWND, target: &ShellTarget, extended: bool, defer: bool) -> a
         // the handlers are loaded now: keep them loaded (a handler unloaded under its own objects ends the process, issue 605)
         crate::extpin::pin_loaded();
         let id = NEXT_SESSION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        keep_session(Session { id, cm, site, dir: working_dir(target), hmenu, deferred, ext, items: target_items(target) });
+        keep_session(Session {
+            id,
+            cm,
+            site,
+            dir: working_dir(target),
+            hmenu,
+            deferred,
+            ext,
+            items: target_items(target),
+        });
         Ok((id, items))
     }
 }
 
 /// Runs command `id` of session `session` (from [`build`]). `screen` is where the menu was
 /// opened (some handlers place their UI there). Call on the shell STA thread.
-pub fn invoke(owner: HWND, session: u64, id: u32, screen: (i32, i32)) -> anyhow::Result<MenuOutcome> {
+pub fn invoke(
+    owner: HWND,
+    session: u64,
+    id: u32,
+    screen: (i32, i32),
+) -> anyhow::Result<MenuOutcome> {
     let Some(s) = take_session(session) else {
         anyhow::bail!("menu session expired");
     };
-    let r = invoke_offset(owner, &s.cm, s.dir.as_deref(), &s.items, id - 1, screen, false);
+    let r = invoke_offset(
+        owner,
+        &s.cm,
+        s.dir.as_deref(),
+        &s.items,
+        id - 1,
+        screen,
+        false,
+    );
     drop(s);
     crate::extpin::pin_loaded();
     r
@@ -727,7 +915,12 @@ pub fn release(session: u64) {
 
 /// Invokes a canonical verb ("properties", "Windows.ModernShare", "openas"…) on `target`
 /// without showing a menu. Call on the shell STA thread.
-pub fn invoke_verb(owner: HWND, target: &ShellTarget, verb: &str, screen: (i32, i32)) -> anyhow::Result<()> {
+pub fn invoke_verb(
+    owner: HWND,
+    target: &ShellTarget,
+    verb: &str,
+    screen: (i32, i32),
+) -> anyhow::Result<()> {
     let (cm, _, _site) = context_menu_for(owner, target)?;
     unsafe {
         // handlers only answer verbs after QueryContextMenu
@@ -736,18 +929,28 @@ pub fn invoke_verb(owner: HWND, target: &ShellTarget, verb: &str, screen: (i32, 
         let verb_a = std::ffi::CString::new(verb).unwrap_or_default();
         let verb_w = wide(verb);
         let dir = working_dir(target);
-        let dir_a = dir.as_ref().filter(|d| d.to_string_lossy().is_ascii()).and_then(|d| std::ffi::CString::new(d.to_string_lossy().as_bytes()).ok());
+        let dir_a = dir
+            .as_ref()
+            .filter(|d| d.to_string_lossy().is_ascii())
+            .and_then(|d| std::ffi::CString::new(d.to_string_lossy().as_bytes()).ok());
         let dir_w = dir.as_ref().map(|d| wide(d));
         let info = CMINVOKECOMMANDINFOEX {
             cbSize: std::mem::size_of::<CMINVOKECOMMANDINFOEX>() as u32,
             fMask: CMIC_MASK_UNICODE | CMIC_MASK_PTINVOKE,
             hwnd: owner,
-            lpDirectory: dir_a.as_ref().map_or(PCSTR::null(), |d| PCSTR(d.as_ptr() as *const u8)),
-            lpDirectoryW: dir_w.as_ref().map_or(PCWSTR::null(), |d| PCWSTR(d.as_ptr())),
+            lpDirectory: dir_a
+                .as_ref()
+                .map_or(PCSTR::null(), |d| PCSTR(d.as_ptr() as *const u8)),
+            lpDirectoryW: dir_w
+                .as_ref()
+                .map_or(PCWSTR::null(), |d| PCWSTR(d.as_ptr())),
             lpVerb: PCSTR(verb_a.as_ptr() as *const u8),
             lpVerbW: PCWSTR(verb_w.as_ptr()),
             nShow: SW_SHOWNORMAL.0,
-            ptInvoke: POINT { x: screen.0, y: screen.1 },
+            ptInvoke: POINT {
+                x: screen.0,
+                y: screen.1,
+            },
             ..Default::default()
         };
         let r = cm.InvokeCommand(&info as *const _ as *const CMINVOKECOMMANDINFO);
@@ -783,10 +986,16 @@ pub fn invoke_default(owner: HWND, target: &ShellTarget) -> anyhow::Result<()> {
 fn verb_of(cm: &IContextMenu, offset: usize) -> String {
     let mut buf = [0u16; 256];
     unsafe {
-        cm.GetCommandString(offset, GCS_VERBW, None, PSTR(buf.as_mut_ptr() as *mut u8), buf.len() as u32)
-            .ok()
-            .map(|_| crate::wide::from_wide(&buf))
-            .unwrap_or_default()
+        cm.GetCommandString(
+            offset,
+            GCS_VERBW,
+            None,
+            PSTR(buf.as_mut_ptr() as *mut u8),
+            buf.len() as u32,
+        )
+        .ok()
+        .map(|_| crate::wide::from_wide(&buf))
+        .unwrap_or_default()
     }
 }
 
@@ -820,7 +1029,8 @@ fn shortcut_location(items: &[PathBuf]) -> Option<PathBuf> {
 }
 
 fn is_shortcut(path: &Path) -> bool {
-    path.extension().is_some_and(|e| e.eq_ignore_ascii_case("lnk"))
+    path.extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("lnk"))
 }
 
 /// Whether the shell's own "New > Folder" is the app's to carry out: a folder's menu (no items) that the app added its own rows to.
@@ -828,7 +1038,15 @@ fn new_folder_is_ours(verb: &str, items: &[PathBuf], own_rows: bool) -> bool {
     own_rows && items.is_empty() && verb.eq_ignore_ascii_case("NewFolder")
 }
 
-fn invoke_offset(owner: HWND, cm: &IContextMenu, dir: Option<&Path>, items: &[PathBuf], offset: u32, (x, y): (i32, i32), own_rows: bool) -> anyhow::Result<MenuOutcome> {
+fn invoke_offset(
+    owner: HWND,
+    cm: &IContextMenu,
+    dir: Option<&Path>,
+    items: &[PathBuf],
+    offset: u32,
+    (x, y): (i32, i32),
+    own_rows: bool,
+) -> anyhow::Result<MenuOutcome> {
     let verb = verb_of(cm, offset as usize);
     if verb.eq_ignore_ascii_case("rename") {
         return Ok(MenuOutcome::Rename);
@@ -843,11 +1061,17 @@ fn invoke_offset(owner: HWND, cm: &IContextMenu, dir: Option<&Path>, items: &[Pa
         return Ok(MenuOutcome::OpenLocation(target));
     }
     // (the ANSI copy only for an ASCII path: other text would reach an ANSI handler as UTF-8 bytes; Unicode handlers read the W one)
-    let dir_a = dir.filter(|d| d.to_string_lossy().is_ascii()).and_then(|d| std::ffi::CString::new(d.to_string_lossy().as_bytes()).ok());
+    let dir_a = dir
+        .filter(|d| d.to_string_lossy().is_ascii())
+        .and_then(|d| std::ffi::CString::new(d.to_string_lossy().as_bytes()).ok());
     let dir_w = dir.map(|d| wide(d));
     let info = CMINVOKECOMMANDINFOEX {
-        lpDirectory: dir_a.as_ref().map_or(PCSTR::null(), |d| PCSTR(d.as_ptr() as *const u8)),
-        lpDirectoryW: dir_w.as_ref().map_or(PCWSTR::null(), |d| PCWSTR(d.as_ptr())),
+        lpDirectory: dir_a
+            .as_ref()
+            .map_or(PCSTR::null(), |d| PCSTR(d.as_ptr() as *const u8)),
+        lpDirectoryW: dir_w
+            .as_ref()
+            .map_or(PCWSTR::null(), |d| PCWSTR(d.as_ptr())),
         cbSize: std::mem::size_of::<CMINVOKECOMMANDINFOEX>() as u32,
         fMask: CMIC_MASK_UNICODE | CMIC_MASK_PTINVOKE,
         hwnd: owner,
@@ -906,8 +1130,9 @@ unsafe fn read_menu(
     mut defer: Option<&mut Vec<(u32, windows::Win32::UI::WindowsAndMessaging::HMENU)>>,
 ) -> Vec<ShellItem> {
     use windows::Win32::UI::WindowsAndMessaging::{
-        GetMenuItemCount, GetMenuItemInfoW, MENUITEMINFOW, MFS_DISABLED, MFT_OWNERDRAW, MFT_SEPARATOR, MIIM_BITMAP,
-        MIIM_CHECKMARKS, MIIM_FTYPE, MIIM_ID, MIIM_STATE, MIIM_STRING, MIIM_SUBMENU,
+        GetMenuItemCount, GetMenuItemInfoW, MENUITEMINFOW, MFS_DISABLED, MFT_OWNERDRAW,
+        MFT_SEPARATOR, MIIM_BITMAP, MIIM_CHECKMARKS, MIIM_FTYPE, MIIM_ID, MIIM_STATE, MIIM_STRING,
+        MIIM_SUBMENU,
     };
     use windows::core::PWSTR;
     let mut out = Vec::new();
@@ -916,7 +1141,13 @@ unsafe fn read_menu(
         let mut buf = [0u16; 512];
         let mut mii = MENUITEMINFOW {
             cbSize: std::mem::size_of::<MENUITEMINFOW>() as u32,
-            fMask: MIIM_FTYPE | MIIM_STATE | MIIM_ID | MIIM_SUBMENU | MIIM_STRING | MIIM_BITMAP | MIIM_CHECKMARKS,
+            fMask: MIIM_FTYPE
+                | MIIM_STATE
+                | MIIM_ID
+                | MIIM_SUBMENU
+                | MIIM_STRING
+                | MIIM_BITMAP
+                | MIIM_CHECKMARKS,
             dwTypeData: PWSTR(buf.as_mut_ptr()),
             cch: (buf.len() - 1) as u32,
             ..Default::default()
@@ -957,7 +1188,11 @@ unsafe fn read_menu(
             {
                 let k = list.len() as u8;
                 list.push((i as u32, mii.hSubMenu));
-                let verb = if (1..=0x7FFF).contains(&mii.wID) { verb_of(cm, (mii.wID - 1) as usize) } else { String::new() };
+                let verb = if (1..=0x7FFF).contains(&mii.wID) {
+                    verb_of(cm, (mii.wID - 1) as usize)
+                } else {
+                    String::new()
+                };
                 out.push(ShellItem {
                     id: 0,
                     label,
@@ -981,11 +1216,19 @@ unsafe fn read_menu(
                 continue;
             }
         }
-        let id = if mii.hSubMenu.is_invalid() && (1..=0x7FFF).contains(&mii.wID) { mii.wID } else { 0 };
+        let id = if mii.hSubMenu.is_invalid() && (1..=0x7FFF).contains(&mii.wID) {
+            mii.wID
+        } else {
+            0
+        };
         if id == 0 && children.is_empty() {
             continue;
         }
-        let verb = if id > 0 { verb_of(cm, (id - 1) as usize) } else { String::new() };
+        let verb = if id > 0 {
+            verb_of(cm, (id - 1) as usize)
+        } else {
+            String::new()
+        };
         out.push(ShellItem {
             id,
             label,
@@ -1004,8 +1247,13 @@ unsafe fn read_menu(
 
 /// Whether `sub`, not yet opened, holds only the one item the shell puts in a submenu it fills when it opens: an item with the
 /// submenu's own name (`parent_raw`, the parent item's text as the menu has it).
-unsafe fn is_placeholder_submenu(sub: windows::Win32::UI::WindowsAndMessaging::HMENU, parent_raw: &str) -> bool {
-    use windows::Win32::UI::WindowsAndMessaging::{GetMenuItemCount, GetMenuItemInfoW, MENUITEMINFOW, MIIM_STRING};
+unsafe fn is_placeholder_submenu(
+    sub: windows::Win32::UI::WindowsAndMessaging::HMENU,
+    parent_raw: &str,
+) -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GetMenuItemCount, GetMenuItemInfoW, MENUITEMINFOW, MIIM_STRING,
+    };
     unsafe {
         if GetMenuItemCount(Some(sub)) != 1 {
             return false;
@@ -1030,9 +1278,15 @@ unsafe fn is_placeholder_submenu(sub: windows::Win32::UI::WindowsAndMessaging::H
 /// (7-Zip, issue 397) set as their icon, which Explorer shows the same way. Standard Windows
 /// check marks leave `hbmpChecked` and `hbmpUnchecked` null; a real bitmap placed there —
 /// including 7-Zip's 1-bit `MenuLogo.bmp` — is an icon supplied by the handler.
-unsafe fn item_icon(mii: &windows::Win32::UI::WindowsAndMessaging::MENUITEMINFOW) -> Option<ShellIcon> {
+unsafe fn item_icon(
+    mii: &windows::Win32::UI::WindowsAndMessaging::MENUITEMINFOW,
+) -> Option<ShellIcon> {
     use windows::Win32::UI::WindowsAndMessaging::MFS_CHECKED;
-    let mark = if mii.fState.contains(MFS_CHECKED) { mii.hbmpChecked } else { mii.hbmpUnchecked };
+    let mark = if mii.fState.contains(MFS_CHECKED) {
+        mii.hbmpChecked
+    } else {
+        mii.hbmpUnchecked
+    };
     unsafe { bitmap_bgra(mii.hbmpItem).or_else(|| bitmap_bgra(mark)) }
 }
 
@@ -1040,14 +1294,22 @@ unsafe fn item_icon(mii: &windows::Win32::UI::WindowsAndMessaging::MENUITEMINFOW
 /// system glyphs) yield `None`.
 unsafe fn bitmap_bgra(hbm: windows::Win32::Graphics::Gdi::HBITMAP) -> Option<ShellIcon> {
     use windows::Win32::Graphics::Gdi::{
-        BI_RGB, BITMAP, BITMAPINFO, BITMAPINFOHEADER, DIB_RGB_COLORS, GetDC, GetDIBits, GetObjectW, HGDIOBJ, ReleaseDC,
+        BI_RGB, BITMAP, BITMAPINFO, BITMAPINFOHEADER, DIB_RGB_COLORS, GetDC, GetDIBits, GetObjectW,
+        HGDIOBJ, ReleaseDC,
     };
     let raw = hbm.0 as isize;
     if (-1..=11).contains(&raw) {
         return None;
     }
     let mut bm = BITMAP::default();
-    if unsafe { GetObjectW(HGDIOBJ(hbm.0), std::mem::size_of::<BITMAP>() as i32, Some(&mut bm as *mut _ as *mut _)) } == 0 {
+    if unsafe {
+        GetObjectW(
+            HGDIOBJ(hbm.0),
+            std::mem::size_of::<BITMAP>() as i32,
+            Some(&mut bm as *mut _ as *mut _),
+        )
+    } == 0
+    {
         return None;
     }
     let (w, h) = (bm.bmWidth, bm.bmHeight.abs());
@@ -1068,7 +1330,17 @@ unsafe fn bitmap_bgra(hbm: windows::Win32::Graphics::Gdi::HBITMAP) -> Option<She
     };
     let mut buf = vec![0u8; (w * h * 4) as usize];
     let hdc = unsafe { GetDC(None) };
-    let lines = unsafe { GetDIBits(hdc, hbm, 0, h as u32, Some(buf.as_mut_ptr() as *mut _), &mut bi, DIB_RGB_COLORS) };
+    let lines = unsafe {
+        GetDIBits(
+            hdc,
+            hbm,
+            0,
+            h as u32,
+            Some(buf.as_mut_ptr() as *mut _),
+            &mut bi,
+            DIB_RGB_COLORS,
+        )
+    };
     unsafe {
         ReleaseDC(None, hdc);
     }
@@ -1094,7 +1366,12 @@ unsafe fn bitmap_bgra(hbm: windows::Win32::Graphics::Gdi::HBITMAP) -> Option<She
             p[3] = 255;
         }
     }
-    Some(ShellIcon { width: w as u32, height: h as u32, bgra: buf, monochrome })
+    Some(ShellIcon {
+        width: w as u32,
+        height: h as u32,
+        bgra: buf,
+        monochrome,
+    })
 }
 
 fn run_menu(
@@ -1120,29 +1397,38 @@ fn run_menu(
         let cm2: Option<IContextMenu2> = cm.cast().ok();
         let cm3: Option<IContextMenu3> = cm.cast().ok();
         MENU_HOOK.with(|h| {
-            *h.borrow_mut() = Some(Box::new(move |msg: u32, wp: WPARAM, lp: LPARAM| -> Option<LRESULT> {
-                match msg {
-                    WM_INITMENUPOPUP | WM_DRAWITEM | WM_MEASUREITEM | WM_MENUCHAR => {
-                        if let Some(c3) = &cm3 {
-                            let mut res = LRESULT(0);
-                            if c3.HandleMenuMsg2(msg, wp, lp, Some(&mut res)).is_ok() {
-                                return Some(res);
+            *h.borrow_mut() = Some(Box::new(
+                move |msg: u32, wp: WPARAM, lp: LPARAM| -> Option<LRESULT> {
+                    match msg {
+                        WM_INITMENUPOPUP | WM_DRAWITEM | WM_MEASUREITEM | WM_MENUCHAR => {
+                            if let Some(c3) = &cm3 {
+                                let mut res = LRESULT(0);
+                                if c3.HandleMenuMsg2(msg, wp, lp, Some(&mut res)).is_ok() {
+                                    return Some(res);
+                                }
+                            } else if let Some(c2) = &cm2 {
+                                if c2.HandleMenuMsg(msg, wp, lp).is_ok() {
+                                    return Some(LRESULT(0));
+                                }
                             }
-                        } else if let Some(c2) = &cm2 {
-                            if c2.HandleMenuMsg(msg, wp, lp).is_ok() {
-                                return Some(LRESULT(0));
-                            }
+                            None
                         }
-                        None
+                        _ => None,
                     }
-                    _ => None,
-                }
-            }));
+                },
+            ));
         });
 
         let _ = SetForegroundWindow(owner);
         crate::menu_theme::apply();
-        let cmd = TrackPopupMenuEx(hmenu, (TPM_RETURNCMD | TPM_RIGHTBUTTON).0, x, y, owner, None);
+        let cmd = TrackPopupMenuEx(
+            hmenu,
+            (TPM_RETURNCMD | TPM_RIGHTBUTTON).0,
+            x,
+            y,
+            owner,
+            None,
+        );
         let _ = PostMessageW(Some(owner), WM_NULL, WPARAM(0), LPARAM(0));
         MENU_HOOK.with(|h| *h.borrow_mut() = None);
 
@@ -1163,24 +1449,36 @@ fn run_menu(
 
 /// A menu row's words as people read them: no `&` accelerator mark, no `\t` shortcut, any letter case.
 pub fn plain_label(s: &str) -> String {
-    s.split('\t').next().unwrap_or("").replace('&', "").trim().to_lowercase()
+    s.split('\t')
+        .next()
+        .unwrap_or("")
+        .replace('&', "")
+        .trim()
+        .to_lowercase()
 }
 
 /// The entries of `extra` that Windows' menu does not already have under the same words (`existing`, as [`plain_label`] gives
 /// them). Issue 446: with Windows Terminal installed, its own "Open in Terminal" stood above ours, "Open in terminal".
 pub fn extras_not_in(extra: &[ExtraItem], existing: &[String]) -> Vec<ExtraItem> {
-    extra.iter().filter(|it| !existing.contains(&plain_label(&it.label))).cloned().collect()
+    extra
+        .iter()
+        .filter(|it| !existing.contains(&plain_label(&it.label)))
+        .cloned()
+        .collect()
 }
 
 /// The words of every row of a menu, as [`plain_label`] gives them.
 fn labels_of(hmenu: windows::Win32::UI::WindowsAndMessaging::HMENU) -> Vec<String> {
-    use windows::Win32::UI::WindowsAndMessaging::{GetMenuItemCount, GetMenuStringW, MF_BYPOSITION};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GetMenuItemCount, GetMenuStringW, MF_BYPOSITION,
+    };
     let n = unsafe { GetMenuItemCount(Some(hmenu)) }.max(0);
     (0..n)
         .map(|i| {
             let mut buf = [0u16; 260];
             // SAFETY: a live menu of this thread, asked for one row's text into a buffer of the size given
-            let len = unsafe { GetMenuStringW(hmenu, i as u32, Some(&mut buf), MF_BYPOSITION) }.max(0) as usize;
+            let len = unsafe { GetMenuStringW(hmenu, i as u32, Some(&mut buf), MF_BYPOSITION) }
+                .max(0) as usize;
             plain_label(&String::from_utf16_lossy(&buf[..len.min(buf.len())]))
         })
         .collect()
@@ -1206,7 +1504,13 @@ fn insert_extras(hmenu: windows::Win32::UI::WindowsAndMessaging::HMENU, extra: &
             if !it.enabled {
                 f |= MF_GRAYED;
             }
-            let _ = InsertMenuW(hmenu, i, f, (EXTRA_BASE + it.id) as usize, PCWSTR(label.as_ptr()));
+            let _ = InsertMenuW(
+                hmenu,
+                i,
+                f,
+                (EXTRA_BASE + it.id) as usize,
+                PCWSTR(label.as_ptr()),
+            );
             i += 1;
         }
         if after {
@@ -1217,13 +1521,20 @@ fn insert_extras(hmenu: windows::Win32::UI::WindowsAndMessaging::HMENU, extra: &
 
 /// Which rows of a menu are separators, top to bottom.
 fn separators_of(hmenu: windows::Win32::UI::WindowsAndMessaging::HMENU) -> Vec<bool> {
-    use windows::Win32::UI::WindowsAndMessaging::{GetMenuItemCount, GetMenuItemInfoW, MENUITEMINFOW, MFT_SEPARATOR, MIIM_FTYPE};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GetMenuItemCount, GetMenuItemInfoW, MENUITEMINFOW, MFT_SEPARATOR, MIIM_FTYPE,
+    };
     let n = unsafe { GetMenuItemCount(Some(hmenu)) }.max(0);
     (0..n)
         .map(|i| {
-            let mut mii = MENUITEMINFOW { cbSize: std::mem::size_of::<MENUITEMINFOW>() as u32, fMask: MIIM_FTYPE, ..Default::default() };
+            let mut mii = MENUITEMINFOW {
+                cbSize: std::mem::size_of::<MENUITEMINFOW>() as u32,
+                fMask: MIIM_FTYPE,
+                ..Default::default()
+            };
             // SAFETY: `mii` is a MENUITEMINFOW of the size it states, asked for its type only
-            unsafe { GetMenuItemInfoW(hmenu, i as u32, true, &mut mii) }.is_ok() && mii.fType.contains(MFT_SEPARATOR)
+            unsafe { GetMenuItemInfoW(hmenu, i as u32, true, &mut mii) }.is_ok()
+                && mii.fType.contains(MFT_SEPARATOR)
         })
         .collect()
 }
@@ -1250,7 +1561,13 @@ pub fn show_simple(owner: HWND, screen: (i32, i32), items: &[ExtraItem]) -> Opti
         let hmenu = CreatePopupMenu().ok()?;
         for (i, it) in items.iter().enumerate() {
             if it.label == "-" {
-                let _ = InsertMenuW(hmenu, i as u32, MF_BYPOSITION | MF_SEPARATOR, 0, PCWSTR::null());
+                let _ = InsertMenuW(
+                    hmenu,
+                    i as u32,
+                    MF_BYPOSITION | MF_SEPARATOR,
+                    0,
+                    PCWSTR::null(),
+                );
                 continue;
             }
             let label = crate::wide::wide(&it.label);
@@ -1258,11 +1575,24 @@ pub fn show_simple(owner: HWND, screen: (i32, i32), items: &[ExtraItem]) -> Opti
             if !it.enabled {
                 f |= MF_GRAYED;
             }
-            let _ = InsertMenuW(hmenu, i as u32, f, (EXTRA_BASE + it.id) as usize, PCWSTR(label.as_ptr()));
+            let _ = InsertMenuW(
+                hmenu,
+                i as u32,
+                f,
+                (EXTRA_BASE + it.id) as usize,
+                PCWSTR(label.as_ptr()),
+            );
         }
         let _ = SetForegroundWindow(owner);
         crate::menu_theme::apply();
-        let cmd = TrackPopupMenuEx(hmenu, (TPM_RETURNCMD | TPM_RIGHTBUTTON).0, screen.0, screen.1, owner, None);
+        let cmd = TrackPopupMenuEx(
+            hmenu,
+            (TPM_RETURNCMD | TPM_RIGHTBUTTON).0,
+            screen.0,
+            screen.1,
+            owner,
+            None,
+        );
         let _ = PostMessageW(Some(owner), WM_NULL, WPARAM(0), LPARAM(0));
         let _ = DestroyMenu(hmenu);
         let id = cmd.0 as u32;
@@ -1279,13 +1609,30 @@ mod tests {
         let none: [std::path::PathBuf; 0] = [];
         assert!(super::new_folder_is_ours("NewFolder", &none, true));
         assert!(super::new_folder_is_ours("newfolder", &none, true));
-        assert!(!super::new_folder_is_ours("NewFolder", &none, false), "a menu with no rows of the app's: the shell's stays");
-        assert!(!super::new_folder_is_ours("NewFolder", &[std::path::PathBuf::from("C:/a")], true), "an item's menu has no New");
+        assert!(
+            !super::new_folder_is_ours("NewFolder", &none, false),
+            "a menu with no rows of the app's: the shell's stays"
+        );
+        assert!(
+            !super::new_folder_is_ours("NewFolder", &[std::path::PathBuf::from("C:/a")], true),
+            "an item's menu has no New"
+        );
         assert!(!super::new_folder_is_ours("NewLink", &none, true));
     }
 
     fn leaf(id: u32, verb: &str, enabled: bool) -> ShellItem {
-        ShellItem { id, label: format!("row{id}"), hint: None, mnemonic: None, verb: verb.into(), icon: None, enabled, separator: false, children: Vec::new(), deferred: None }
+        ShellItem {
+            id,
+            label: format!("row{id}"),
+            hint: None,
+            mnemonic: None,
+            verb: verb.into(),
+            icon: None,
+            enabled,
+            separator: false,
+            children: Vec::new(),
+            deferred: None,
+        }
     }
 
     #[test]
@@ -1302,8 +1649,14 @@ mod tests {
 
     #[test]
     fn state_wait_only_for_unexplained_grey_rows() {
-        assert!(!needs_state_wait(&[leaf(1, "open", true), leaf(2, "paste", false)]));
-        assert!(needs_state_wait(&[leaf(1, "open", true), leaf(2, "", false)]));
+        assert!(!needs_state_wait(&[
+            leaf(1, "open", true),
+            leaf(2, "paste", false)
+        ]));
+        assert!(needs_state_wait(&[
+            leaf(1, "open", true),
+            leaf(2, "", false)
+        ]));
     }
 
     #[test]
@@ -1316,12 +1669,20 @@ mod tests {
     }
     #[test]
     fn only_a_single_shortcut_is_looked_into_for_open_file_location() {
-        assert!(super::is_shortcut(std::path::Path::new("C:/Users/a/Desktop/Tool.lnk")));
+        assert!(super::is_shortcut(std::path::Path::new(
+            "C:/Users/a/Desktop/Tool.lnk"
+        )));
         assert!(super::is_shortcut(std::path::Path::new("C:/x/Upper.LNK")));
         assert!(!super::is_shortcut(std::path::Path::new("C:/x/notes.txt")));
         assert!(super::shortcut_location(&[]).is_none());
-        assert!(super::shortcut_location(&["a.lnk".into(), "b.lnk".into()]).is_none(), "several items: Windows' own command");
-        assert!(super::shortcut_location(&["C:/no/such/folder/gone.lnk".into()]).is_none(), "an unreadable shortcut: Windows' own");
+        assert!(
+            super::shortcut_location(&["a.lnk".into(), "b.lnk".into()]).is_none(),
+            "several items: Windows' own command"
+        );
+        assert!(
+            super::shortcut_location(&["C:/no/such/folder/gone.lnk".into()]).is_none(),
+            "an unreadable shortcut: Windows' own"
+        );
     }
 
     #[test]
@@ -1329,7 +1690,10 @@ mod tests {
         // (the shortcut's half reads the .lnk, which is COM: the shell thread's)
         let p = std::path::Path::new("C:/Users/a/Desktop/notes.txt");
         assert_eq!(super::open_location(p), p);
-        assert_eq!(super::open_location(std::path::Path::new("C:/Users/a/Desktop/Builds")), std::path::PathBuf::from("C:/Users/a/Desktop/Builds"));
+        assert_eq!(
+            super::open_location(std::path::Path::new("C:/Users/a/Desktop/Builds")),
+            std::path::PathBuf::from("C:/Users/a/Desktop/Builds")
+        );
     }
 
     use super::{ExtraItem, extras_not_in, plain_label};
@@ -1338,10 +1702,17 @@ mod tests {
     /// the other rows are.
     #[test]
     fn a_row_windows_already_has_is_not_added_twice() {
-        let row = |id, label: &str| ExtraItem { id, label: label.into(), enabled: true };
+        let row = |id, label: &str| ExtraItem {
+            id,
+            label: label.into(),
+            enabled: true,
+        };
         let ours = [row(1, "Open in terminal"), row(2, "Copy path	Ctrl+Shift+C")];
         let windows = vec![plain_label("Open in &Terminal"), plain_label("Properties")];
-        let kept: Vec<u32> = extras_not_in(&ours, &windows).iter().map(|e| e.id).collect();
+        let kept: Vec<u32> = extras_not_in(&ours, &windows)
+            .iter()
+            .map(|e| e.id)
+            .collect();
         assert_eq!(kept, vec![2]);
         assert_eq!(plain_label("Yolu kopyala	Ctrl+Shift+C"), "yolu kopyala");
     }
@@ -1351,21 +1722,52 @@ mod tests {
     #[test]
     fn labels() {
         assert_eq!(clean_label("&Open"), ("Open".to_string(), None));
-        assert_eq!(clean_label("Save && Close\tCtrl+S"), ("Save & Close".to_string(), Some("Ctrl+S".to_string())));
+        assert_eq!(
+            clean_label("Save && Close\tCtrl+S"),
+            ("Save & Close".to_string(), Some("Ctrl+S".to_string()))
+        );
         assert_eq!(clean_label("  Gönder  "), ("Gönder".to_string(), None));
-        assert_eq!(parse_label("반디집(&G)"), ("반디집(G)".to_string(), None, Some('g')));
-        assert_eq!(parse_label("반디뷰로 보기(&1)"), ("반디뷰로 보기(1)".to_string(), None, Some('1')));
-        assert_eq!(parse_label("새 폴더.7z로 압축(&7)"), ("새 폴더.7z로 압축(7)".to_string(), None, Some('7')));
-        assert_eq!(parse_label("Save && &Close\tCtrl+S"), ("Save & Close".to_string(), Some("Ctrl+S".to_string()), Some('c')));
-        assert_eq!(parse_label("Save && Close"), ("Save & Close".to_string(), None, None));
-        assert_eq!(parse_label("Rock & Roll"), ("Rock  Roll".to_string(), None, None));
-        assert_eq!(parse_label("Trailing&"), ("Trailing".to_string(), None, None));
+        assert_eq!(
+            parse_label("반디집(&G)"),
+            ("반디집(G)".to_string(), None, Some('g'))
+        );
+        assert_eq!(
+            parse_label("반디뷰로 보기(&1)"),
+            ("반디뷰로 보기(1)".to_string(), None, Some('1'))
+        );
+        assert_eq!(
+            parse_label("새 폴더.7z로 압축(&7)"),
+            ("새 폴더.7z로 압축(7)".to_string(), None, Some('7'))
+        );
+        assert_eq!(
+            parse_label("Save && &Close\tCtrl+S"),
+            (
+                "Save & Close".to_string(),
+                Some("Ctrl+S".to_string()),
+                Some('c')
+            )
+        );
+        assert_eq!(
+            parse_label("Save && Close"),
+            ("Save & Close".to_string(), None, None)
+        );
+        assert_eq!(
+            parse_label("Rock & Roll"),
+            ("Rock  Roll".to_string(), None, None)
+        );
+        assert_eq!(
+            parse_label("Trailing&"),
+            ("Trailing".to_string(), None, None)
+        );
     }
 
     #[test]
     fn our_entries_follow_the_first_block_of_windows_menu() {
         // Install, Repair, Uninstall | Open with... | Properties: ours start at the first separator, with one of their own before
-        assert_eq!(extras_place(&[false, false, false, true, false, true, false]), (3, true, false));
+        assert_eq!(
+            extras_place(&[false, false, false, true, false, true, false]),
+            (3, true, false)
+        );
         // one block only: they close the menu
         assert_eq!(extras_place(&[false, false]), (2, true, false));
         // nothing above them to keep: at the top, as before
@@ -1382,21 +1784,67 @@ mod tests {
             (0..separators.len())
                 .map(|i| {
                     let mut buf = [0u16; 64];
-                    let n = unsafe { GetMenuStringW(hmenu, i as u32, Some(&mut buf), MF_BYPOSITION) }.max(0) as usize;
-                    if separators[i] { "-".to_string() } else { String::from_utf16_lossy(&buf[..n]) }
+                    let n =
+                        unsafe { GetMenuStringW(hmenu, i as u32, Some(&mut buf), MF_BYPOSITION) }
+                            .max(0) as usize;
+                    if separators[i] {
+                        "-".to_string()
+                    } else {
+                        String::from_utf16_lossy(&buf[..n])
+                    }
                 })
                 .collect()
         };
         unsafe {
             let hmenu = CreatePopupMenu().unwrap();
-            for (i, label) in ["Install", "Repair", "Uninstall", "", "Open with", "", "Properties"].iter().enumerate() {
+            for (i, label) in [
+                "Install",
+                "Repair",
+                "Uninstall",
+                "",
+                "Open with",
+                "",
+                "Properties",
+            ]
+            .iter()
+            .enumerate()
+            {
                 let w = crate::wide::wide(label);
-                let f = if label.is_empty() { MF_BYPOSITION | MF_SEPARATOR } else { MF_BYPOSITION | MF_STRING };
+                let f = if label.is_empty() {
+                    MF_BYPOSITION | MF_SEPARATOR
+                } else {
+                    MF_BYPOSITION | MF_STRING
+                };
                 InsertMenuW(hmenu, i as u32, f, i + 1, PCWSTR(w.as_ptr())).unwrap();
             }
-            let extra = [ExtraItem { id: 1, label: "Copy path".into(), enabled: true }, ExtraItem { id: 2, label: "Tag...".into(), enabled: true }];
+            let extra = [
+                ExtraItem {
+                    id: 1,
+                    label: "Copy path".into(),
+                    enabled: true,
+                },
+                ExtraItem {
+                    id: 2,
+                    label: "Tag...".into(),
+                    enabled: true,
+                },
+            ];
             insert_extras(hmenu, &extra);
-            assert_eq!(rows(hmenu), ["Install", "Repair", "Uninstall", "-", "Copy path", "Tag...", "-", "Open with", "-", "Properties"]);
+            assert_eq!(
+                rows(hmenu),
+                [
+                    "Install",
+                    "Repair",
+                    "Uninstall",
+                    "-",
+                    "Copy path",
+                    "Tag...",
+                    "-",
+                    "Open with",
+                    "-",
+                    "Properties"
+                ]
+            );
             let _ = DestroyMenu(hmenu);
         }
     }
@@ -1405,14 +1853,17 @@ mod tests {
     fn an_icon_set_as_the_check_mark_bitmap_is_read() {
         use windows::Win32::Graphics::Gdi::{CreateBitmap, DeleteObject, HBITMAP, HGDIOBJ};
         use windows::Win32::UI::WindowsAndMessaging::{
-            GetMenuItemInfoW, InsertMenuItemW, MENUITEMINFOW, MFS_CHECKED, MIIM_BITMAP, MIIM_CHECKMARKS, MIIM_ID, MIIM_STATE, MIIM_STRING,
+            GetMenuItemInfoW, InsertMenuItemW, MENUITEMINFOW, MFS_CHECKED, MIIM_BITMAP,
+            MIIM_CHECKMARKS, MIIM_ID, MIIM_STATE, MIIM_STRING,
         };
         unsafe {
             // 1) a 16x16 colour picture in hbmpUnchecked
             let px = vec![0x80u8; 16 * 16 * 4];
             let colour = CreateBitmap(16, 16, 1, 32, Some(px.as_ptr() as *const _));
             // 2) a 13x13 1-bit monochrome bitmap, as 7-Zip loads MenuLogo.bmp (issue 397), with alternating black/white bits
-            let mono_bits: Vec<u16> = (0..13).map(|row| if row % 2 == 0 { 0xAAAA } else { 0x5555 }).collect();
+            let mono_bits: Vec<u16> = (0..13)
+                .map(|row| if row % 2 == 0 { 0xAAAA } else { 0x5555 })
+                .collect();
             let mono = CreateBitmap(13, 13, 1, 1, Some(mono_bits.as_ptr() as *const _));
             let hmenu = CreatePopupMenu().unwrap();
             let insert = |pos: u32, checked: bool, unchecked_bm: HBITMAP, checked_bm: HBITMAP| {
@@ -1420,7 +1871,11 @@ mod tests {
                 let mii = MENUITEMINFOW {
                     cbSize: std::mem::size_of::<MENUITEMINFOW>() as u32,
                     fMask: MIIM_ID | MIIM_STRING | MIIM_STATE | MIIM_CHECKMARKS,
-                    fState: if checked { MFS_CHECKED } else { Default::default() },
+                    fState: if checked {
+                        MFS_CHECKED
+                    } else {
+                        Default::default()
+                    },
                     wID: pos + 1,
                     dwTypeData: windows::core::PWSTR(label.as_mut_ptr()),
                     hbmpUnchecked: unchecked_bm,
@@ -1451,13 +1906,32 @@ mod tests {
 
             let zip_icon = read(1).expect("7-Zip's 1-bit MenuLogo bitmap is read as an icon");
             assert_eq!((zip_icon.width, zip_icon.height), (13, 13));
-            assert!(zip_icon.monochrome, "1-bit bitmap is flagged as monochrome mask");
+            assert!(
+                zip_icon.monochrome,
+                "1-bit bitmap is flagged as monochrome mask"
+            );
             // Row 0 is 0xAAAA (MSB-first 1,0,1,0...): white (1-bit) pixels are transparent, black (0-bit) pixels are opaque
-            assert_eq!(&zip_icon.bgra[0..4], &[0, 0, 0, 0], "1-bit white pixel is transparent");
-            assert_eq!(&zip_icon.bgra[4..8], &[0, 0, 0, 255], "1-bit black pixel is opaque");
-            assert!(zip_icon.bgra.chunks_exact(4).all(|p| p == [0, 0, 0, 0] || p == [0, 0, 0, 255]));
+            assert_eq!(
+                &zip_icon.bgra[0..4],
+                &[0, 0, 0, 0],
+                "1-bit white pixel is transparent"
+            );
+            assert_eq!(
+                &zip_icon.bgra[4..8],
+                &[0, 0, 0, 255],
+                "1-bit black pixel is opaque"
+            );
+            assert!(
+                zip_icon
+                    .bgra
+                    .chunks_exact(4)
+                    .all(|p| p == [0, 0, 0, 0] || p == [0, 0, 0, 255])
+            );
 
-            assert!(read(2).is_none(), "a standard Windows check mark has null handles and yields no icon");
+            assert!(
+                read(2).is_none(),
+                "a standard Windows check mark has null handles and yields no icon"
+            );
             let checked_icon = read(3).expect("checked item reads hbmpChecked");
             assert_eq!((checked_icon.width, checked_icon.height), (16, 16));
             assert!(!checked_icon.monochrome);
@@ -1480,7 +1954,10 @@ mod tests {
                 i.id,
                 i.label,
                 i.verb,
-                i.icon.as_ref().map(|c| format!("{}x{}", c.width, c.height)).unwrap_or_default(),
+                i.icon
+                    .as_ref()
+                    .map(|c| format!("{}x{}", c.width, c.height))
+                    .unwrap_or_default(),
                 i.enabled
             );
             dump(&i.children, depth + 1);
@@ -1491,14 +1968,26 @@ mod tests {
     #[test]
     #[ignore]
     fn dump_shell_menu() {
-        let p = PathBuf::from(std::env::var("RF_MENU_DUMP").unwrap_or_else(|_| std::env::var("USERPROFILE").unwrap()));
+        let p = PathBuf::from(
+            std::env::var("RF_MENU_DUMP").unwrap_or_else(|_| std::env::var("USERPROFILE").unwrap()),
+        );
         let (tx, rx) = std::sync::mpsc::channel();
         crate::sta::run(move |owner| {
             let t0 = std::time::Instant::now();
             let item = build(owner, &ShellTarget::Items(vec![p.clone()]), false).map(|(_, v)| v);
             let t1 = t0.elapsed();
-            let bg = build(owner, &ShellTarget::Background(p.parent().unwrap().to_path_buf()), false).map(|(_, v)| v);
-            let _ = tx.send((item.map_err(|e| e.to_string()), t1, bg.map_err(|e| e.to_string()), t0.elapsed()));
+            let bg = build(
+                owner,
+                &ShellTarget::Background(p.parent().unwrap().to_path_buf()),
+                false,
+            )
+            .map(|(_, v)| v);
+            let _ = tx.send((
+                item.map_err(|e| e.to_string()),
+                t1,
+                bg.map_err(|e| e.to_string()),
+                t0.elapsed(),
+            ));
         });
         let (item, t1, bg, t2) = rx.recv_timeout(std::time::Duration::from_secs(30)).unwrap();
         println!("== item menu ({t1:?})");
@@ -1512,12 +2001,32 @@ mod tests {
     fn a_packaged_apps_icon_location_names_its_family_and_logo_file() {
         use super::package_icon_file;
         let paint = "@{Microsoft.Paint_11.2609.441.0_x64__8wekyb3d8bbwe?ms-resource://Microsoft.Paint/Files/Assets/PaintAppList.png}";
-        assert_eq!(package_icon_file(paint), Some(("Microsoft.Paint_8wekyb3d8bbwe".into(), "Assets/PaintAppList.png".into())));
+        assert_eq!(
+            package_icon_file(paint),
+            Some((
+                "Microsoft.Paint_8wekyb3d8bbwe".into(),
+                "Assets/PaintAppList.png".into()
+            ))
+        );
         let photos = "@{Microsoft.Windows.Photos_2608.1401.21.0_x64__8wekyb3d8bbwe?ms-resource://Microsoft.Windows.Photos/Files/Assets/Retail/PhotosAppList.png}";
-        assert_eq!(package_icon_file(photos).map(|(_, f)| f), Some("Assets/Retail/PhotosAppList.png".into()));
-        assert_eq!(package_icon_file(r"C:\Program Files\Krita (x64)\bin\krita.exe"), None);
-        assert_eq!(package_icon_file("@{Broken?ms-resource://X/Files/a.png}"), None, "not a package full name");
-        assert_eq!(package_icon_file("@{A_1.0.0.0_x64__p?ms-resource://A/Strings/Name}"), None, "a text, not a file");
+        assert_eq!(
+            package_icon_file(photos).map(|(_, f)| f),
+            Some("Assets/Retail/PhotosAppList.png".into())
+        );
+        assert_eq!(
+            package_icon_file(r"C:\Program Files\Krita (x64)\bin\krita.exe"),
+            None
+        );
+        assert_eq!(
+            package_icon_file("@{Broken?ms-resource://X/Files/a.png}"),
+            None,
+            "not a package full name"
+        );
+        assert_eq!(
+            package_icon_file("@{A_1.0.0.0_x64__p?ms-resource://A/Strings/Name}"),
+            None,
+            "a text, not a file"
+        );
     }
 
     #[test]
@@ -1525,10 +2034,16 @@ mod tests {
         use super::{ShellTarget, open_with_ext};
         use std::path::PathBuf;
         let items = |v: &[&str]| ShellTarget::Items(v.iter().map(PathBuf::from).collect());
-        assert_eq!(open_with_ext(&items(&[r"C:\a\x.JPG", r"C:\a\y.jpg"])), Some(".jpg".into()));
+        assert_eq!(
+            open_with_ext(&items(&[r"C:\a\x.JPG", r"C:\a\y.jpg"])),
+            Some(".jpg".into())
+        );
         assert_eq!(open_with_ext(&items(&[r"C:\a\x.jpg", r"C:\a\y.png"])), None);
         assert_eq!(open_with_ext(&items(&[r"C:\a\folder"])), None);
-        assert_eq!(open_with_ext(&ShellTarget::Background(PathBuf::from(r"C:\a"))), None);
+        assert_eq!(
+            open_with_ext(&ShellTarget::Background(PathBuf::from(r"C:\a"))),
+            None
+        );
     }
 
     /// Issue 1198: only a picture without one transparent pixel is taken for a plated logo.
@@ -1544,7 +2059,10 @@ mod tests {
         assert!(is_opaque(&icon(&[255, 255], false)));
         assert!(!is_opaque(&icon(&[255, 0], false)));
         assert!(!is_opaque(&icon(&[255, 128], false)));
-        assert!(!is_opaque(&icon(&[255, 255], true)), "a check-mark mask is tinted, not replaced");
+        assert!(
+            !is_opaque(&icon(&[255, 255], true)),
+            "a check-mark mask is tinted, not replaced"
+        );
     }
 }
 
@@ -1553,18 +2071,33 @@ mod items_of_several_folders {
     /// Issue 743: two files of the same name in two folders reach the shell as two files, each with its own folder.
     #[test]
     fn same_names_in_two_folders_stay_two_files() {
-        use windows::Win32::System::Com::{DVASPECT_CONTENT, FORMATETC, IDataObject, TYMED_HGLOBAL};
+        use windows::Win32::System::Com::{
+            DVASPECT_CONTENT, FORMATETC, IDataObject, TYMED_HGLOBAL,
+        };
         use windows::Win32::System::Ole::{CF_HDROP, ReleaseStgMedium};
         use windows::Win32::UI::Shell::{DragQueryFileW, HDROP};
         crate::shell::ensure_com();
         let root = std::env::temp_dir().join(format!("rf-743-{}", std::process::id()));
-        let (a, b) = (root.join("test1").join("same.pdf"), root.join("test2").join("same.pdf"));
+        let (a, b) = (
+            root.join("test1").join("same.pdf"),
+            root.join("test2").join("same.pdf"),
+        );
         for p in [&a, &b] {
             std::fs::create_dir_all(p.parent().unwrap()).unwrap();
             std::fs::write(p, b"x").unwrap();
         }
-        let obj: IDataObject = super::ui_object_for_items(windows::Win32::Foundation::HWND::default(), &[a.clone(), b.clone()]).unwrap();
-        let fmt = FORMATETC { cfFormat: CF_HDROP.0, ptd: std::ptr::null_mut(), dwAspect: DVASPECT_CONTENT.0, lindex: -1, tymed: TYMED_HGLOBAL.0 as u32 };
+        let obj: IDataObject = super::ui_object_for_items(
+            windows::Win32::Foundation::HWND::default(),
+            &[a.clone(), b.clone()],
+        )
+        .unwrap();
+        let fmt = FORMATETC {
+            cfFormat: CF_HDROP.0,
+            ptd: std::ptr::null_mut(),
+            dwAspect: DVASPECT_CONTENT.0,
+            lindex: -1,
+            tymed: TYMED_HGLOBAL.0 as u32,
+        };
         let mut medium = unsafe { obj.GetData(&fmt) }.unwrap();
         let drop = HDROP(unsafe { medium.u.hGlobal.0 });
         let n = unsafe { DragQueryFileW(drop, u32::MAX, None) };
@@ -1572,12 +2105,22 @@ mod items_of_several_folders {
         for i in 0..n {
             let mut buf = [0u16; 520];
             let len = unsafe { DragQueryFileW(drop, i, Some(&mut buf)) } as usize;
-            got.push(std::path::PathBuf::from(String::from_utf16_lossy(&buf[..len])));
+            got.push(std::path::PathBuf::from(String::from_utf16_lossy(
+                &buf[..len],
+            )));
         }
         unsafe { ReleaseStgMedium(&mut medium) };
         // (each side in its full long form: the temp folder can come as an 8.3 short path, `RUNNER~1`, on one side and long on the other)
-        let canon = |p: &std::path::Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf()).to_string_lossy().to_lowercase();
-        let (got, want): (Vec<String>, Vec<String>) = (got.iter().map(|p| canon(p)).collect(), vec![canon(&a), canon(&b)]);
+        let canon = |p: &std::path::Path| {
+            std::fs::canonicalize(p)
+                .unwrap_or_else(|_| p.to_path_buf())
+                .to_string_lossy()
+                .to_lowercase()
+        };
+        let (got, want): (Vec<String>, Vec<String>) = (
+            got.iter().map(|p| canon(p)).collect(),
+            vec![canon(&a), canon(&b)],
+        );
         let _ = std::fs::remove_dir_all(&root);
         assert_eq!(got, want);
     }
@@ -1665,8 +2208,8 @@ mod background_cascading_menus {
         use windows::Win32::Foundation::{E_NOINTERFACE, E_NOTIMPL, E_POINTER};
         use windows::Win32::System::Com::IServiceProvider;
         use windows::Win32::UI::Shell::{
-            IFolderView, IShellFolder, IShellItem, IShellItemArray, SHBindToObject, SHCreateItemFromIDList,
-            SVGIO_ALLVIEW, SVGIO_FLAG_VIEWORDER, SVGIO_SELECTION, _SVGIO,
+            _SVGIO, IFolderView, IShellFolder, IShellItem, IShellItemArray, SHBindToObject,
+            SHCreateItemFromIDList, SVGIO_ALLVIEW, SVGIO_FLAG_VIEWORDER, SVGIO_SELECTION,
         };
         use windows::core::{GUID, IUnknown, Interface};
 
@@ -1685,11 +2228,32 @@ mod background_cascading_menus {
                 anyhow::ensure!(unk.cast::<IFolderView>().is_ok());
 
                 let bogus = GUID::from_u128(0x1111_2222_3333_4444_5555_6666_7777_8888);
-                anyhow::ensure!(unsafe { sp.QueryService::<IFolderView>(&bogus) }.is_err_and(|e| e.code() == E_NOINTERFACE));
+                anyhow::ensure!(
+                    unsafe { sp.QueryService::<IFolderView>(&bogus) }
+                        .is_err_and(|e| e.code() == E_NOINTERFACE)
+                );
                 let mut raw: *mut core::ffi::c_void = std::ptr::null_mut();
-                anyhow::ensure!(unsafe { (Interface::vtable(&sp).QueryService)(sp.as_raw(), &IFolderView::IID, &bogus, &mut raw) } == E_NOINTERFACE);
+                anyhow::ensure!(
+                    unsafe {
+                        (Interface::vtable(&sp).QueryService)(
+                            sp.as_raw(),
+                            &IFolderView::IID,
+                            &bogus,
+                            &mut raw,
+                        )
+                    } == E_NOINTERFACE
+                );
                 anyhow::ensure!(raw.is_null());
-                anyhow::ensure!(unsafe { (Interface::vtable(&sp).QueryService)(sp.as_raw(), std::ptr::null(), &IFolderView::IID, &mut raw) } == E_POINTER);
+                anyhow::ensure!(
+                    unsafe {
+                        (Interface::vtable(&sp).QueryService)(
+                            sp.as_raw(),
+                            std::ptr::null(),
+                            &IFolderView::IID,
+                            &mut raw,
+                        )
+                    } == E_POINTER
+                );
 
                 let folder_item: IShellItem = unsafe { fv.GetFolder()? };
                 anyhow::ensure!(canon(&item_path(&folder_item)?)? == canon(&dir)?);
@@ -1701,13 +2265,20 @@ mod background_cascading_menus {
                 let got_item = unsafe { arr.GetItemAt(0)? };
                 anyhow::ensure!(canon(&item_path(&got_item)?)? == canon(&dir)?);
 
-                anyhow::ensure!(unsafe { fv.Items::<IShellItemArray>(SVGIO_ALLVIEW) }.is_err_and(|e| e.code() == E_NOTIMPL));
-                anyhow::ensure!(unsafe { fv.ItemCount(flags) }.is_err_and(|e| e.code() == E_NOTIMPL));
+                anyhow::ensure!(
+                    unsafe { fv.Items::<IShellItemArray>(SVGIO_ALLVIEW) }
+                        .is_err_and(|e| e.code() == E_NOTIMPL)
+                );
+                anyhow::ensure!(
+                    unsafe { fv.ItemCount(flags) }.is_err_and(|e| e.code() == E_NOTIMPL)
+                );
                 Ok(())
             })();
             let _ = tx.send(res.map_err(|e| format!("{e:#}")));
         });
-        rx.recv_timeout(std::time::Duration::from_secs(30)).unwrap().unwrap();
+        rx.recv_timeout(std::time::Duration::from_secs(30))
+            .unwrap()
+            .unwrap();
     }
 
     /// Issue 837: `menu_for_background` attaches a site that clears on drop, non-background targets
@@ -1716,7 +2287,9 @@ mod background_cascading_menus {
     fn background_menu_attaches_and_clears_site_without_touching_item_menus() {
         use windows::Win32::System::Com::IServiceProvider;
         use windows::Win32::System::Ole::IObjectWithSite;
-        use windows::Win32::UI::Shell::{IFolderView, IShellItemArray, SVGIO_FLAG_VIEWORDER, SVGIO_SELECTION, _SVGIO};
+        use windows::Win32::UI::Shell::{
+            _SVGIO, IFolderView, IShellItemArray, SVGIO_FLAG_VIEWORDER, SVGIO_SELECTION,
+        };
         use windows::core::Interface;
 
         let dir_guard = TempDirGuard::new("attach");
@@ -1729,27 +2302,37 @@ mod background_cascading_menus {
             let res = (|| -> anyhow::Result<()> {
                 // 1) Background menu attaches our site and clears it when AttachedSite drops.
                 let (cm, site) = super::menu_for_background(owner, &dir)?;
-                anyhow::ensure!(site.is_some(), "menu_for_background should attach BackgroundSite");
+                anyhow::ensure!(
+                    site.is_some(),
+                    "menu_for_background should attach BackgroundSite"
+                );
                 let ows: IObjectWithSite = cm.cast()?;
                 let sp: IServiceProvider = unsafe { ows.GetSite()? };
                 let fv: IFolderView = unsafe { sp.QueryService(&IFolderView::IID)? };
-                let arr: IShellItemArray = unsafe { fv.Items(_SVGIO(SVGIO_SELECTION.0 | SVGIO_FLAG_VIEWORDER.0))? };
+                let arr: IShellItemArray =
+                    unsafe { fv.Items(_SVGIO(SVGIO_SELECTION.0 | SVGIO_FLAG_VIEWORDER.0))? };
                 anyhow::ensure!(canon(&item_path(&unsafe { arr.GetItemAt(0)? })?)? == canon(&dir)?);
                 drop(fv);
                 drop(sp);
                 drop(site);
-                anyhow::ensure!(unsafe { ows.GetSite::<IServiceProvider>() }.is_err(), "site should be cleared on drop");
+                anyhow::ensure!(
+                    unsafe { ows.GetSite::<IServiceProvider>() }.is_err(),
+                    "site should be cleared on drop"
+                );
 
                 // 2) Items and One targets do not attach a site (so invoke_verb/build never clear theirs).
-                let (_, _, items_site) = super::context_menu_for(owner, &super::ShellTarget::Items(vec![file.clone()]))?;
+                let (_, _, items_site) =
+                    super::context_menu_for(owner, &super::ShellTarget::Items(vec![file.clone()]))?;
                 anyhow::ensure!(items_site.is_none());
-                let (_, _, one_site) = super::context_menu_for(owner, &super::ShellTarget::One(file))?;
+                let (_, _, one_site) =
+                    super::context_menu_for(owner, &super::ShellTarget::One(file))?;
                 anyhow::ensure!(one_site.is_none());
 
                 // 3) Building more than MAX_SESSIONS background menus evicts older sessions outside SESSIONS borrow.
                 let mut ids = Vec::new();
                 for _ in 0..=super::MAX_SESSIONS {
-                    let (sid, _) = super::build(owner, &super::ShellTarget::Background(dir.clone()), false)?;
+                    let (sid, _) =
+                        super::build(owner, &super::ShellTarget::Background(dir.clone()), false)?;
                     ids.push(sid);
                 }
                 for sid in ids {
@@ -1759,7 +2342,9 @@ mod background_cascading_menus {
             })();
             let _ = tx.send(res.map_err(|e| format!("{e:#}")));
         });
-        rx.recv_timeout(std::time::Duration::from_secs(30)).unwrap().unwrap();
+        rx.recv_timeout(std::time::Duration::from_secs(30))
+            .unwrap()
+            .unwrap();
     }
 
     /// Manual HKCU end-to-end test (writes a temporary entry under
@@ -1797,9 +2382,13 @@ mod background_cascading_menus {
             ("02_here", "Open Here", write_cmd.as_str()),
             ("03_admin", "Open As Admin", "cmd.exe /d /c exit 0"),
         ] {
-            let sub_key = windows_registry::CURRENT_USER.create(&format!(r"{base}\shell\{sub}")).unwrap();
+            let sub_key = windows_registry::CURRENT_USER
+                .create(&format!(r"{base}\shell\{sub}"))
+                .unwrap();
             sub_key.set_string("MUIVerb", title).unwrap();
-            let cmd_key = windows_registry::CURRENT_USER.create(&format!(r"{base}\shell\{sub}\command")).unwrap();
+            let cmd_key = windows_registry::CURRENT_USER
+                .create(&format!(r"{base}\shell\{sub}\command"))
+                .unwrap();
             cmd_key.set_string("", cmd).unwrap();
         }
 
@@ -1808,12 +2397,17 @@ mod background_cascading_menus {
         let (tx, rx) = std::sync::mpsc::channel();
         crate::sta::run(move |owner| {
             let res = (|| -> anyhow::Result<Vec<String>> {
-                let (session, items) = super::build(owner, &super::ShellTarget::Background(dir_for_sta), false)?;
+                let (session, items) =
+                    super::build(owner, &super::ShellTarget::Background(dir_for_sta), false)?;
                 let mut guard = SessionGuard(Some(session));
                 let parent = items
                     .iter()
                     .find(|it| it.label == label_for_sta)
-                    .ok_or_else(|| anyhow::anyhow!("cascading parent {label_for_sta:?} missing from background menu"))?;
+                    .ok_or_else(|| {
+                        anyhow::anyhow!(
+                            "cascading parent {label_for_sta:?} missing from background menu"
+                        )
+                    })?;
                 let names: Vec<String> = parent.children.iter().map(|c| c.label.clone()).collect();
                 let here_id = parent
                     .children
@@ -1827,7 +2421,10 @@ mod background_cascading_menus {
             let _ = tx.send(res.map_err(|e| format!("{e:#}")));
         });
         let child_names = rx.recv().unwrap().unwrap();
-        assert_eq!(child_names, vec!["Open Terminal", "Open Here", "Open As Admin"]);
+        assert_eq!(
+            child_names,
+            vec!["Open Terminal", "Open Here", "Open As Admin"]
+        );
 
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
         let written = loop {
@@ -1841,7 +2438,10 @@ mod background_cascading_menus {
             }
             std::thread::sleep(std::time::Duration::from_millis(50));
         };
-        assert_eq!(canon(Path::new(written.trim())).unwrap(), canon(&dir).unwrap());
+        assert_eq!(
+            canon(Path::new(written.trim())).unwrap(),
+            canon(&dir).unwrap()
+        );
     }
 
     /// Manual HKCU end-to-end test for classic Shift+right-click `WM_INITMENUPOPUP`:
@@ -1850,9 +2450,12 @@ mod background_cascading_menus {
     #[ignore]
     fn classic_initmenupopup_populates_subcommands_and_extended_key() {
         use windows::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
-        use windows::Win32::UI::Shell::{CMF_EXPLORE, CMF_EXTENDEDVERBS, CMF_NORMAL, IContextMenu2, IContextMenu3};
+        use windows::Win32::UI::Shell::{
+            CMF_EXPLORE, CMF_EXTENDEDVERBS, CMF_NORMAL, IContextMenu2, IContextMenu3,
+        };
         use windows::Win32::UI::WindowsAndMessaging::{
-            CreatePopupMenu, GetMenuItemCount, GetMenuItemInfoW, HMENU, MENUITEMINFOW, MIIM_STRING, MIIM_SUBMENU, WM_INITMENUPOPUP,
+            CreatePopupMenu, GetMenuItemCount, GetMenuItemInfoW, HMENU, MENUITEMINFOW, MIIM_STRING,
+            MIIM_SUBMENU, WM_INITMENUPOPUP,
         };
         use windows::core::{Interface, PWSTR};
 
@@ -1866,9 +2469,15 @@ mod background_cascading_menus {
         let k = windows_registry::CURRENT_USER.create(&nested_base).unwrap();
         k.set_string("MUIVerb", &nested_label).unwrap();
         k.set_string("SubCommands", "").unwrap();
-        let sk = windows_registry::CURRENT_USER.create(&format!(r"{nested_base}\shell\01_one")).unwrap();
+        let sk = windows_registry::CURRENT_USER
+            .create(&format!(r"{nested_base}\shell\01_one"))
+            .unwrap();
         sk.set_string("MUIVerb", "Classic Child One").unwrap();
-        windows_registry::CURRENT_USER.create(&format!(r"{nested_base}\shell\01_one\command")).unwrap().set_string("", "cmd.exe /d /c exit 0").unwrap();
+        windows_registry::CURRENT_USER
+            .create(&format!(r"{nested_base}\shell\01_one\command"))
+            .unwrap()
+            .set_string("", "cmd.exe /d /c exit 0")
+            .unwrap();
 
         let ext_verb = format!("RustyFilesTest837Ext{pid}_{n}");
         let ext_label = format!("WinTerminalTest837Ext{pid}_{n}");
@@ -1880,10 +2489,17 @@ mod background_cascading_menus {
 
         let ek = windows_registry::CURRENT_USER.create(&ext_base).unwrap();
         ek.set_string("MUIVerb", &ext_label).unwrap();
-        ek.set_string("ExtendedSubCommandsKey", &ext_target).unwrap();
-        let esk = windows_registry::CURRENT_USER.create(&format!(r"{ext_target_path}\shell\01_ext")).unwrap();
+        ek.set_string("ExtendedSubCommandsKey", &ext_target)
+            .unwrap();
+        let esk = windows_registry::CURRENT_USER
+            .create(&format!(r"{ext_target_path}\shell\01_ext"))
+            .unwrap();
         esk.set_string("MUIVerb", "Extended Child One").unwrap();
-        windows_registry::CURRENT_USER.create(&format!(r"{ext_target_path}\shell\01_ext\command")).unwrap().set_string("", "cmd.exe /d /c exit 0").unwrap();
+        windows_registry::CURRENT_USER
+            .create(&format!(r"{ext_target_path}\shell\01_ext\command"))
+            .unwrap()
+            .set_string("", "cmd.exe /d /c exit 0")
+            .unwrap();
 
         let dir_guard = TempDirGuard::new("classic");
         let dir = dir_guard.0.clone();
@@ -1895,7 +2511,14 @@ mod background_cascading_menus {
                 let (cm, _site) = super::menu_for_background(owner, &dir)?;
                 unsafe {
                     let hmenu = MenuGuard(CreatePopupMenu()?);
-                    cm.QueryContextMenu(hmenu.0, 0, 1, 0x7FFF, CMF_NORMAL | CMF_EXPLORE | CMF_EXTENDEDVERBS).ok()?;
+                    cm.QueryContextMenu(
+                        hmenu.0,
+                        0,
+                        1,
+                        0x7FFF,
+                        CMF_NORMAL | CMF_EXPLORE | CMF_EXTENDEDVERBS,
+                    )
+                    .ok()?;
                     let cm3: Option<IContextMenu3> = cm.cast().ok();
                     let cm2: Option<IContextMenu2> = cm.cast().ok();
                     let read_sub = |sub: HMENU| -> Vec<String> {
@@ -1911,7 +2534,9 @@ mod background_cascading_menus {
                                 ..Default::default()
                             };
                             if GetMenuItemInfoW(sub, j as u32, true, &mut mii).is_ok() {
-                                out.push(String::from_utf16_lossy(&buf[..(mii.cch as usize).min(buf.len())]));
+                                out.push(String::from_utf16_lossy(
+                                    &buf[..(mii.cch as usize).min(buf.len())],
+                                ));
                             }
                         }
                         out
@@ -1928,10 +2553,13 @@ mod background_cascading_menus {
                             cch: 255,
                             ..Default::default()
                         };
-                        if GetMenuItemInfoW(hmenu.0, i as u32, true, &mut mii).is_err() || mii.hSubMenu.is_invalid() {
+                        if GetMenuItemInfoW(hmenu.0, i as u32, true, &mut mii).is_err()
+                            || mii.hSubMenu.is_invalid()
+                        {
                             continue;
                         }
-                        let text = String::from_utf16_lossy(&buf[..(mii.cch as usize).min(buf.len())]);
+                        let text =
+                            String::from_utf16_lossy(&buf[..(mii.cch as usize).min(buf.len())]);
                         if text == nl || text == el {
                             let (wp, lp) = (WPARAM(mii.hSubMenu.0 as usize), LPARAM(i as isize));
                             if let Some(c3) = &cm3 {

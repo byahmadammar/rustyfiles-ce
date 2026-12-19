@@ -35,9 +35,9 @@ pub mod bluetooth;
 pub mod brightness;
 pub mod btaudio;
 pub mod hyperwatch;
+pub mod inuse;
 pub mod media;
 pub mod network;
-pub mod inuse;
 pub mod power;
 pub mod radio;
 pub mod toggles;
@@ -71,7 +71,13 @@ impl<T> Clone for Hub<T> {
 
 impl<T: Clone + PartialEq + Send + 'static> Hub<T> {
     pub fn new() -> Hub<T> {
-        Hub(Arc::new(HubShared { inner: Mutex::new(HubInner { latest: None, subs: Vec::new(), next: 1 }) }))
+        Hub(Arc::new(HubShared {
+            inner: Mutex::new(HubInner {
+                latest: None,
+                subs: Vec::new(),
+                next: 1,
+            }),
+        }))
     }
 
     /// Stores `value` and tells every subscriber, unless it is what they were told last (a burst of events that changes nothing
@@ -115,7 +121,11 @@ impl<T: Clone + PartialEq + Send + 'static> Hub<T> {
             f(&v);
         }
         let hub = self.clone();
-        Subscription { end: Some(Box::new(move || hub.0.inner.lock().subs.retain(|(i, _)| *i != id))) }
+        Subscription {
+            end: Some(Box::new(move || {
+                hub.0.inner.lock().subs.retain(|(i, _)| *i != id)
+            })),
+        }
     }
 }
 
@@ -134,7 +144,9 @@ pub struct Subscription {
 
 impl Subscription {
     pub(crate) fn new(end: impl FnOnce() + Send + 'static) -> Subscription {
-        Subscription { end: Some(Box::new(end)) }
+        Subscription {
+            end: Some(Box::new(end)),
+        }
     }
 }
 
@@ -157,7 +169,10 @@ pub struct Latest<T> {
 
 impl<T> Default for Latest<T> {
     fn default() -> Self {
-        Latest { pending: None, woken: false }
+        Latest {
+            pending: None,
+            woken: false,
+        }
     }
 }
 
@@ -215,7 +230,11 @@ mod tests {
         hub.publish(5);
         hub.publish(5);
         hub.publish(6);
-        assert_eq!(*seen.lock(), vec![5, 6], "the same value twice reaches nobody");
+        assert_eq!(
+            *seen.lock(),
+            vec![5, 6],
+            "the same value twice reaches nobody"
+        );
         assert_eq!(hub.latest(), Some(6));
     }
 
@@ -228,7 +247,11 @@ mod tests {
         let sub = hub.subscribe(move |_| {
             c.fetch_add(1, Ordering::SeqCst);
         });
-        assert_eq!(count.load(Ordering::SeqCst), 1, "told the current value on joining");
+        assert_eq!(
+            count.load(Ordering::SeqCst),
+            1,
+            "told the current value on joining"
+        );
         hub.publish(2);
         assert_eq!(count.load(Ordering::SeqCst), 2);
         drop(sub);
@@ -254,7 +277,9 @@ mod tests {
     fn the_shared_queue_is_the_same_thing_between_threads() {
         let q = Shared::<u32>::new();
         let q2 = q.clone();
-        let woke = std::thread::spawn(move || (0..50).filter(|&v| q2.push(v)).count()).join().unwrap();
+        let woke = std::thread::spawn(move || (0..50).filter(|&v| q2.push(v)).count())
+            .join()
+            .unwrap();
         assert_eq!(woke, 1);
         assert_eq!(q.take(), Some(49));
     }

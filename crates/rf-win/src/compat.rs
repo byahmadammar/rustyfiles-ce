@@ -23,7 +23,17 @@ pub enum Mode {
 }
 
 impl Mode {
-    pub const ALL: [Mode; 9] = [Mode::Win95, Mode::Win98, Mode::WinXpSp2, Mode::WinXpSp3, Mode::Vista, Mode::VistaSp1, Mode::VistaSp2, Mode::Win7, Mode::Win8];
+    pub const ALL: [Mode; 9] = [
+        Mode::Win95,
+        Mode::Win98,
+        Mode::WinXpSp2,
+        Mode::WinXpSp3,
+        Mode::Vista,
+        Mode::VistaSp1,
+        Mode::VistaSp2,
+        Mode::Win7,
+        Mode::Win8,
+    ];
 
     /// The layer name Windows stores.
     pub fn layer(self) -> &'static str {
@@ -173,11 +183,18 @@ pub fn format(c: &Compat) -> String {
         v.push("TRANSFORMLEGACYCOLORMANAGED");
     }
     v.extend(c.other.iter().map(String::as_str));
-    if v.is_empty() { String::new() } else { format!("~ {}", v.join(" ")) }
+    if v.is_empty() {
+        String::new()
+    } else {
+        format!("~ {}", v.join(" "))
+    }
 }
 
 fn read_from(root: &Key, exe: &Path) -> Compat {
-    root.open(LAYERS).and_then(|k| k.get_string(exe.to_string_lossy().as_ref())).map(|s| parse(&s)).unwrap_or_default()
+    root.open(LAYERS)
+        .and_then(|k| k.get_string(exe.to_string_lossy().as_ref()))
+        .map(|s| parse(&s))
+        .unwrap_or_default()
 }
 
 /// This user's settings for the program (HKCU).
@@ -234,7 +251,9 @@ mod tests {
 
     #[test]
     fn unknown_layers_are_kept() {
-        let c = parse("~ WINXPSP3 SOMENEWLAYER 16BITCOLOR REGISTERAPPRESTART TRANSFORMLEGACYCOLORMANAGED");
+        let c = parse(
+            "~ WINXPSP3 SOMENEWLAYER 16BITCOLOR REGISTERAPPRESTART TRANSFORMLEGACYCOLORMANAGED",
+        );
         assert_eq!(c.other, vec!["SOMENEWLAYER".to_string()]);
         assert!(c.register_restart && c.legacy_icc);
         assert_eq!(c.color, Some(Color::C16Bit));
@@ -246,13 +265,21 @@ mod tests {
     fn write_read_delete_on_a_fake_path() {
         let exe = std::env::temp_dir().join(format!("rf-compat-test-{}.exe", std::process::id()));
         assert_eq!(read(&exe), Compat::default());
-        let c = Compat { mode: Some(Mode::Win8), run_as_admin: true, dpi: Some(Dpi::System), ..Default::default() };
+        let c = Compat {
+            mode: Some(Mode::Win8),
+            run_as_admin: true,
+            dpi: Some(Dpi::System),
+            ..Default::default()
+        };
         write(&exe, &c).unwrap();
         let back = read(&exe);
         assert_eq!(back, c);
         write(&exe, &Compat::default()).unwrap();
         assert_eq!(read(&exe), Compat::default());
-        let still = CURRENT_USER.open(LAYERS).and_then(|k| k.get_string(exe.to_string_lossy().as_ref())).is_ok();
+        let still = CURRENT_USER
+            .open(LAYERS)
+            .and_then(|k| k.get_string(exe.to_string_lossy().as_ref()))
+            .is_ok();
         assert!(!still);
         write(&exe, &Compat::default()).unwrap(); // nothing to remove: fine
     }

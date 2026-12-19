@@ -8,9 +8,9 @@ pub mod ffcompare;
 pub mod fragclips;
 pub mod mkvclips;
 pub mod tracks;
+pub use contclips::*;
 #[allow(unused_imports)]
 pub use fragclips::*;
-pub use contclips::*;
 pub use mkvclips::*;
 
 use std::path::PathBuf;
@@ -19,7 +19,12 @@ use std::process::{Command, Stdio};
 pub const CAMERA_CLIP: &str = r"E:\gelen works 2026\dois erzincan\harbi dois\20261011_C5743.MP4";
 
 pub fn have_ffmpeg() -> bool {
-    Command::new("ffmpeg").arg("-version").stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success())
+    Command::new("ffmpeg")
+        .arg("-version")
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success())
 }
 
 pub fn temp_dir() -> PathBuf {
@@ -36,9 +41,24 @@ pub fn make_clip(name: &str, pix_fmt: &str, x265: &str, noise: bool) -> PathBuf 
         return out;
     }
     let tmp = out.with_extension("part.mp4");
-    let tmp = tmp.with_file_name(format!("{}{:?}-{}", std::process::id(), std::thread::current().id(), tmp.file_name().unwrap().to_string_lossy()));
+    let tmp = tmp.with_file_name(format!(
+        "{}{:?}-{}",
+        std::process::id(),
+        std::thread::current().id(),
+        tmp.file_name().unwrap().to_string_lossy()
+    ));
     let mut c = Command::new("ffmpeg");
-    c.args(["-y", "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=640x360:rate=30", "-t", "3"]);
+    c.args([
+        "-y",
+        "-v",
+        "error",
+        "-f",
+        "lavfi",
+        "-i",
+        "testsrc2=size=640x360:rate=30",
+        "-t",
+        "3",
+    ]);
     if noise {
         c.args(["-vf", "noise=alls=6:allf=t"]);
     }
@@ -64,9 +84,21 @@ pub fn make_rotated(clip: &std::path::Path, name: &str, ccw_degrees: i32) -> Pat
         return out;
     }
     let tmp = out.with_extension("part.mp4");
-    let tmp = tmp.with_file_name(format!("{}{:?}-{}", std::process::id(), std::thread::current().id(), tmp.file_name().unwrap().to_string_lossy()));
+    let tmp = tmp.with_file_name(format!(
+        "{}{:?}-{}",
+        std::process::id(),
+        std::thread::current().id(),
+        tmp.file_name().unwrap().to_string_lossy()
+    ));
     let status = Command::new("ffmpeg")
-        .args(["-y", "-v", "error", "-display_rotation", &ccw_degrees.to_string(), "-i"])
+        .args([
+            "-y",
+            "-v",
+            "error",
+            "-display_rotation",
+            &ccw_degrees.to_string(),
+            "-i",
+        ])
         .arg(clip)
         .args(["-c", "copy"])
         .arg(&tmp)
@@ -90,13 +122,33 @@ pub fn make_h264_clip(name: &str, x264: &str, noise: bool) -> PathBuf {
         return out;
     }
     let tmp = out.with_extension("part.mp4");
-    let tmp = tmp.with_file_name(format!("{}{:?}-{}", std::process::id(), std::thread::current().id(), tmp.file_name().unwrap().to_string_lossy()));
+    let tmp = tmp.with_file_name(format!(
+        "{}{:?}-{}",
+        std::process::id(),
+        std::thread::current().id(),
+        tmp.file_name().unwrap().to_string_lossy()
+    ));
     let mut c = Command::new("ffmpeg");
-    c.args(["-y", "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=640x360:rate=30", "-t", "3"]);
+    c.args([
+        "-y",
+        "-v",
+        "error",
+        "-f",
+        "lavfi",
+        "-i",
+        "testsrc2=size=640x360:rate=30",
+        "-t",
+        "3",
+    ]);
     if noise {
         c.args(["-vf", "noise=alls=6:allf=t"]);
     }
-    let status = c.args(["-c:v", "libx264", "-pix_fmt", "yuv420p", "-x264-params"]).arg(format!("log-level=error:{x264}")).arg(&tmp).status().expect("ffmpeg");
+    let status = c
+        .args(["-c:v", "libx264", "-pix_fmt", "yuv420p", "-x264-params"])
+        .arg(format!("log-level=error:{x264}"))
+        .arg(&tmp)
+        .status()
+        .expect("ffmpeg");
     assert!(status.success(), "ffmpeg could not make {name}");
     // (another test making the same clip at the same time may have put it there first)
     if std::fs::rename(&tmp, &out).is_err() {

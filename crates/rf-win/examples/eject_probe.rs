@@ -2,6 +2,9 @@
 //! `cargo run -p rf-win --example eject_probe -- D`
 
 fn main() {
-    let letter = std::env::args().nth(1).and_then(|a| a.chars().next()).unwrap_or('C');
+    let letter = std::env::args()
+        .nth(1)
+        .and_then(|a| a.chars().next())
+        .unwrap_or('C');
     println!("{}", rf_win::device_eject::describe(letter));
 }

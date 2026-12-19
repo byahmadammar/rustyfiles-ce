@@ -4,7 +4,9 @@
 
 use gpui_kit::assets::IconName as L;
 use gpui_kit::base::input::{InputBaseState, InputModeKind};
-use gpui_kit::component::input::{Copy, Cut, Input, InputState, Paste, SelectAll, Textarea, TextareaState};
+use gpui_kit::component::input::{
+    Copy, Cut, Input, InputState, Paste, SelectAll, Textarea, TextareaState,
+};
 use gpui_kit::*;
 
 use crate::fluent_menu::{Item, Menu, MenuIcon};
@@ -35,19 +37,37 @@ fn offers(editable: bool, masked: bool, selected: bool) -> (bool, bool, bool) {
     (copy && editable, copy, editable)
 }
 
-fn show_mode<M: InputModeKind>(state: &Entity<InputBaseState<M>>, window: &mut Window, cx: &mut App) {
+fn show_mode<M: InputModeKind>(
+    state: &Entity<InputBaseState<M>>,
+    window: &mut Window,
+    cx: &mut App,
+) {
     show_at_mode(state, window.mouse_position(), window, cx);
 }
 
-pub(crate) fn show_at(state: &Entity<InputState>, at: Point<Pixels>, window: &mut Window, cx: &mut App) {
+pub(crate) fn show_at(
+    state: &Entity<InputState>,
+    at: Point<Pixels>,
+    window: &mut Window,
+    cx: &mut App,
+) {
     show_at_mode(state, at, window, cx);
 }
 
-fn show_at_mode<M: InputModeKind>(state: &Entity<InputBaseState<M>>, at: Point<Pixels>, window: &mut Window, cx: &mut App) {
+fn show_at_mode<M: InputModeKind>(
+    state: &Entity<InputBaseState<M>>,
+    at: Point<Pixels>,
+    window: &mut Window,
+    cx: &mut App,
+) {
     let (editable, masked, selected) = {
         let s = state.read(cx);
         let p = s.presentation();
-        (p.is_editable(), p.is_masked(), !s.selected_range().is_empty())
+        (
+            p.is_editable(),
+            p.is_masked(),
+            !s.selected_range().is_empty(),
+        )
     };
     let (cut, copy, paste) = offers(editable, masked, selected);
     // each command goes to the box itself: it takes the keyboard back first (the menu had it)
@@ -59,13 +79,44 @@ fn show_at_mode<M: InputModeKind>(state: &Entity<InputBaseState<M>>, at: Point<P
         }
     };
     let items = vec![
-        Item::action(t!("Kes"), MenuIcon::Lucide(L::Scissors), act(|| Box::new(Cut))).hint("Ctrl+X").enabled(cut),
-        Item::action(t!("Kopyala"), MenuIcon::Lucide(L::Copy), act(|| Box::new(Copy))).hint("Ctrl+C").enabled(copy),
-        Item::action(t!("Yapıştır"), MenuIcon::Lucide(L::ClipboardPaste), act(|| Box::new(Paste))).hint("Ctrl+V").enabled(paste),
+        Item::action(
+            t!("Kes"),
+            MenuIcon::Lucide(L::Scissors),
+            act(|| Box::new(Cut)),
+        )
+        .hint("Ctrl+X")
+        .enabled(cut),
+        Item::action(
+            t!("Kopyala"),
+            MenuIcon::Lucide(L::Copy),
+            act(|| Box::new(Copy)),
+        )
+        .hint("Ctrl+C")
+        .enabled(copy),
+        Item::action(
+            t!("Yapıştır"),
+            MenuIcon::Lucide(L::ClipboardPaste),
+            act(|| Box::new(Paste)),
+        )
+        .hint("Ctrl+V")
+        .enabled(paste),
         Item::Separator,
-        Item::action(t!("Tümünü seç"), MenuIcon::None, act(|| Box::new(SelectAll))).hint("Ctrl+A"),
+        Item::action(
+            t!("Tümünü seç"),
+            MenuIcon::None,
+            act(|| Box::new(SelectAll)),
+        )
+        .hint("Ctrl+A"),
     ];
-    crate::fluent_menu::show(Menu { quick: Vec::new(), items }, at, window, cx);
+    crate::fluent_menu::show(
+        Menu {
+            quick: Vec::new(),
+            items,
+        },
+        at,
+        window,
+        cx,
+    );
 }
 
 #[cfg(test)]
@@ -75,8 +126,20 @@ mod tests {
     #[test]
     fn a_selection_is_cut_and_copied_where_the_box_allows_it() {
         assert_eq!(offers(true, false, true), (true, true, true));
-        assert_eq!(offers(true, false, false), (false, false, true), "nothing selected: paste only");
-        assert_eq!(offers(false, false, true), (false, true, false), "read-only: copy only");
-        assert_eq!(offers(true, true, true), (false, false, true), "a hidden password is never copied out");
+        assert_eq!(
+            offers(true, false, false),
+            (false, false, true),
+            "nothing selected: paste only"
+        );
+        assert_eq!(
+            offers(false, false, true),
+            (false, true, false),
+            "read-only: copy only"
+        );
+        assert_eq!(
+            offers(true, true, true),
+            (false, false, true),
+            "a hidden password is never copied out"
+        );
     }
 }

@@ -4,10 +4,12 @@ use std::path::PathBuf;
 
 use windows::Win32::Foundation::{HANDLE, HGLOBAL, HWND, POINT};
 use windows::Win32::System::DataExchange::{
-    CloseClipboard, EmptyClipboard, GetClipboardData, GetClipboardSequenceNumber, IsClipboardFormatAvailable,
-    OpenClipboard, RegisterClipboardFormatW, SetClipboardData,
+    CloseClipboard, EmptyClipboard, GetClipboardData, GetClipboardSequenceNumber,
+    IsClipboardFormatAvailable, OpenClipboard, RegisterClipboardFormatW, SetClipboardData,
 };
-use windows::Win32::System::Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock};
+use windows::Win32::System::Memory::{
+    GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock,
+};
 use windows::Win32::System::Ole::CF_HDROP;
 use windows::Win32::UI::Shell::{DROPFILES, DragQueryFileW, HDROP};
 use windows::core::w;
@@ -71,7 +73,10 @@ pub fn set_files(owner: HWND, paths: &[PathBuf], kind: Transfer) -> anyhow::Resu
     };
     let mut bytes = Vec::new();
     bytes.extend_from_slice(unsafe {
-        std::slice::from_raw_parts(&header as *const _ as *const u8, std::mem::size_of::<DROPFILES>())
+        std::slice::from_raw_parts(
+            &header as *const _ as *const u8,
+            std::mem::size_of::<DROPFILES>(),
+        )
     });
     for p in paths {
         for c in wide(p) {
@@ -108,7 +113,9 @@ pub fn set_files(owner: HWND, paths: &[PathBuf], kind: Transfer) -> anyhow::Resu
 /// `None` when they do not share a folder or one of them cannot be named to the shell.
 fn shell_id_list(paths: &[PathBuf]) -> Option<Vec<u8>> {
     use windows::Win32::UI::Shell::Common::ITEMIDLIST;
-    use windows::Win32::UI::Shell::{ILClone, ILFindLastID, ILFree, ILGetSize, ILRemoveLastID, SHParseDisplayName};
+    use windows::Win32::UI::Shell::{
+        ILClone, ILFindLastID, ILFree, ILGetSize, ILRemoveLastID, SHParseDisplayName,
+    };
     use windows::core::PCWSTR;
 
     let parent = paths.first()?.parent()?.to_path_buf();
@@ -116,7 +123,9 @@ fn shell_id_list(paths: &[PathBuf]) -> Option<Vec<u8>> {
         return None;
     }
     unsafe fn bytes_of(pidl: *const ITEMIDLIST) -> Vec<u8> {
-        unsafe { std::slice::from_raw_parts(pidl as *const u8, ILGetSize(Some(pidl)) as usize).to_vec() }
+        unsafe {
+            std::slice::from_raw_parts(pidl as *const u8, ILGetSize(Some(pidl)) as usize).to_vec()
+        }
     }
     unsafe {
         let mut folder: *mut ITEMIDLIST = std::ptr::null_mut();
@@ -141,7 +150,9 @@ fn shell_id_list(paths: &[PathBuf]) -> Option<Vec<u8>> {
         for p in paths {
             let w = wide(p);
             let mut item: *mut ITEMIDLIST = std::ptr::null_mut();
-            if SHParseDisplayName(PCWSTR(w.as_ptr()), None, &mut item, 0, None).is_err() || item.is_null() {
+            if SHParseDisplayName(PCWSTR(w.as_ptr()), None, &mut item, 0, None).is_err()
+                || item.is_null()
+            {
                 ok = false;
                 break;
             }
@@ -183,7 +194,11 @@ pub enum Content {
     /// A picture that came as PNG: the file's own bytes.
     Png(Vec<u8>),
     /// A picture that came as a bitmap (CF_DIB / CF_DIBV5), as `w * h * 4` RGBA bytes, top row first.
-    Rgba { w: u32, h: u32, rgba: Vec<u8> },
+    Rgba {
+        w: u32,
+        h: u32,
+        rgba: Vec<u8>,
+    },
     Text(String),
 }
 
@@ -194,7 +209,14 @@ fn png_format() -> u32 {
 pub fn has_picture_or_text() -> bool {
     use windows::Win32::System::Ole::{CF_DIB, CF_DIBV5, CF_UNICODETEXT};
     unsafe {
-        [png_format(), CF_DIB.0 as u32, CF_DIBV5.0 as u32, CF_UNICODETEXT.0 as u32].into_iter().any(|f| IsClipboardFormatAvailable(f).is_ok())
+        [
+            png_format(),
+            CF_DIB.0 as u32,
+            CF_DIBV5.0 as u32,
+            CF_UNICODETEXT.0 as u32,
+        ]
+        .into_iter()
+        .any(|f| IsClipboardFormatAvailable(f).is_ok())
     }
 }
 
@@ -226,7 +248,11 @@ pub fn get_content(owner: HWND) -> anyhow::Result<Option<Content>> {
             && let Ok(h) = GetClipboardData(CF_UNICODETEXT.0 as u32)
         {
             let b = bytes_of(h);
-            let units: Vec<u16> = b.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|&u| u != 0).collect();
+            let units: Vec<u16> = b
+                .chunks_exact(2)
+                .map(|c| u16::from_le_bytes([c[0], c[1]]))
+                .take_while(|&u| u != 0)
+                .collect();
             let text = String::from_utf16_lossy(&units);
             if !text.trim().is_empty() {
                 return Ok(Some(Content::Text(text)));
@@ -256,14 +282,22 @@ pub fn get_content(owner: HWND) -> anyhow::Result<Option<Content>> {
 /// (what apps put there), bottom-up or top-down; `None` for anything else or a block that is too short. A 32-bit bitmap whose alpha is
 /// zero everywhere has no real alpha (most programs leave it so): it is made opaque, or the picture would come out invisible.
 pub fn dib_to_rgba(dib: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
-    let u32_at = |i: usize| dib.get(i..i + 4).map(|b| u32::from_le_bytes(b.try_into().unwrap()));
+    let u32_at = |i: usize| {
+        dib.get(i..i + 4)
+            .map(|b| u32::from_le_bytes(b.try_into().unwrap()))
+    };
     let size = u32_at(0)? as usize;
     let width = u32_at(4)? as i32;
     let height = u32_at(8)? as i32;
     let bits = u16::from_le_bytes(dib.get(14..16)?.try_into().unwrap()) as usize;
     let compression = u32_at(16)?;
     let colors_used = u32_at(32)? as usize;
-    if size < 40 || width <= 0 || height == 0 || !matches!(bits, 24 | 32) || !matches!(compression, 0 | 3) {
+    if size < 40
+        || width <= 0
+        || height == 0
+        || !matches!(bits, 24 | 32)
+        || !matches!(compression, 0 | 3)
+    {
         return None;
     }
     let (w, h, top_down) = (width as usize, height.unsigned_abs() as usize, height < 0);
@@ -271,7 +305,12 @@ pub fn dib_to_rgba(dib: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
         return None;
     }
     // (a plain 40-byte header with bit fields carries its three masks after it; a V4/V5 header holds them inside)
-    let start = size + if compression == 3 && size == 40 { 12 } else { 0 } + colors_used.min(256) * 4;
+    let start =
+        size + if compression == 3 && size == 40 {
+            12
+        } else {
+            0
+        } + colors_used.min(256) * 4;
     let stride = (w * bits).div_ceil(32) * 4;
     let px = dib.get(start..start.checked_add(stride.checked_mul(h)?)?)?;
     let mut rgba = Vec::with_capacity(w * h * 4);
@@ -279,9 +318,17 @@ pub fn dib_to_rgba(dib: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
         let src = if top_down { row } else { h - 1 - row };
         let line = &px[src * stride..src * stride + stride];
         if bits == 32 {
-            rgba.extend(line[..w * 4].chunks_exact(4).flat_map(|p| [p[2], p[1], p[0], p[3]]));
+            rgba.extend(
+                line[..w * 4]
+                    .chunks_exact(4)
+                    .flat_map(|p| [p[2], p[1], p[0], p[3]]),
+            );
         } else {
-            rgba.extend(line[..w * 3].chunks_exact(3).flat_map(|p| [p[2], p[1], p[0], 255]));
+            rgba.extend(
+                line[..w * 3]
+                    .chunks_exact(3)
+                    .flat_map(|p| [p[2], p[1], p[0], 255]),
+            );
         }
     }
     if bits == 32 && rgba.chunks_exact(4).all(|p| p[3] == 0) {
@@ -344,7 +391,12 @@ pub fn set_image(owner: HWND, w: u32, h: u32, rgba: &[u8], png: &[u8]) -> anyhow
         ..Default::default()
     };
     let mut dib = Vec::with_capacity(std::mem::size_of::<BITMAPINFOHEADER>() + rgba.len());
-    dib.extend_from_slice(unsafe { std::slice::from_raw_parts(&header as *const _ as *const u8, std::mem::size_of::<BITMAPINFOHEADER>()) });
+    dib.extend_from_slice(unsafe {
+        std::slice::from_raw_parts(
+            &header as *const _ as *const u8,
+            std::mem::size_of::<BITMAPINFOHEADER>(),
+        )
+    });
     for row in (0..h as usize).rev() {
         for px in rgba[row * w as usize * 4..(row + 1) * w as usize * 4].chunks_exact(4) {
             dib.extend_from_slice(&[px[2], px[1], px[0], px[3]]);
@@ -418,7 +470,11 @@ mod cida_tests {
         let cida = shell_id_list(&[a.clone(), b.clone()]).expect("two files of one folder");
         let u = |i: usize| u32::from_le_bytes(cida[i..i + 4].try_into().unwrap());
         assert_eq!(u(0), 2);
-        assert_eq!(u(4) as usize, 16, "the folder's list follows the three offsets");
+        assert_eq!(
+            u(4) as usize,
+            16,
+            "the folder's list follows the three offsets"
+        );
         assert!(u(8) > u(4) && u(12) > u(8) && (u(12) as usize) < cida.len());
         // files of different folders cannot share a list
         assert!(shell_id_list(&[a.clone(), dir.parent().unwrap().join("x.txt")]).is_none());

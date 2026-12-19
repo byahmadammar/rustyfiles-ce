@@ -44,7 +44,11 @@ impl Default for TagStore {
             defs: defaults
                 .iter()
                 .enumerate()
-                .map(|(i, (n, c))| TagDef { id: i as u32 + 1, name: n.to_string(), color: *c })
+                .map(|(i, (n, c))| TagDef {
+                    id: i as u32 + 1,
+                    name: n.to_string(),
+                    color: *c,
+                })
                 .collect(),
             items: BTreeMap::new(),
             next_id: defaults.len() as u32 + 1,
@@ -66,9 +70,15 @@ impl TagStore {
 
     /// Creates a tag; returns its id.
     pub fn add(&mut self, name: &str, color: u32) -> u32 {
-        let id = self.next_id.max(self.defs.iter().map(|d| d.id + 1).max().unwrap_or(1));
+        let id = self
+            .next_id
+            .max(self.defs.iter().map(|d| d.id + 1).max().unwrap_or(1));
         self.next_id = id + 1;
-        self.defs.push(TagDef { id, name: name.trim().to_string(), color });
+        self.defs.push(TagDef {
+            id,
+            name: name.trim().to_string(),
+            color,
+        });
         id
     }
 
@@ -94,7 +104,10 @@ impl TagStore {
     }
 
     pub fn tags_of(&self, p: &Path) -> &[u32] {
-        self.items.get(&key(p)).map(|v| v.tags.as_slice()).unwrap_or(&[])
+        self.items
+            .get(&key(p))
+            .map(|v| v.tags.as_slice())
+            .unwrap_or(&[])
     }
 
     pub fn has(&self, p: &Path, id: u32) -> bool {
@@ -106,7 +119,10 @@ impl TagStore {
         if self.items.is_empty() {
             return None;
         }
-        self.tags_of(p).iter().find_map(|id| self.def(*id)).map(|d| d.color)
+        self.tags_of(p)
+            .iter()
+            .find_map(|id| self.def(*id))
+            .map(|d| d.color)
     }
 
     /// Adds `id` to all paths, or removes it from all when every path already has it.
@@ -114,7 +130,10 @@ impl TagStore {
         let all = !paths.is_empty() && paths.iter().all(|p| self.has(p, id));
         for p in paths {
             let k = key(p);
-            let v = self.items.entry(k.clone()).or_insert_with(|| Tagged { path: p.clone(), tags: Vec::new() });
+            let v = self.items.entry(k.clone()).or_insert_with(|| Tagged {
+                path: p.clone(),
+                tags: Vec::new(),
+            });
             if all {
                 v.tags.retain(|t| *t != id);
             } else if !v.tags.contains(&id) {
@@ -134,7 +153,11 @@ impl TagStore {
             prefix.push('\\');
         }
         let n = prefix.len();
-        self.items.range(prefix.clone()..).take_while(move |(k, _)| k.starts_with(&prefix)).filter(move |(k, _)| !k[n..].contains('\\')).map(|(_, v)| v)
+        self.items
+            .range(prefix.clone()..)
+            .take_while(move |(k, _)| k.starts_with(&prefix))
+            .filter(move |(k, _)| !k[n..].contains('\\'))
+            .map(|(_, v)| v)
     }
 
     /// Every tagged path.
@@ -143,7 +166,11 @@ impl TagStore {
     }
 
     pub fn paths_with(&self, id: u32) -> Vec<PathBuf> {
-        self.items.values().filter(|v| v.tags.contains(&id)).map(|v| v.path.clone()).collect()
+        self.items
+            .values()
+            .filter(|v| v.tags.contains(&id))
+            .map(|v| v.path.clone())
+            .collect()
     }
 
     /// Whether `p` itself or anything under it carries a tag (any letter case).
@@ -153,7 +180,12 @@ impl TagStore {
         if !under.ends_with('\\') {
             under.push('\\');
         }
-        self.items.contains_key(&k) || self.items.range(under.clone()..).next().is_some_and(|(key, _)| key.starts_with(&under))
+        self.items.contains_key(&k)
+            || self
+                .items
+                .range(under.clone()..)
+                .next()
+                .is_some_and(|(key, _)| key.starts_with(&under))
     }
 
     /// Forgets `paths` and everything tagged under them: items that were deleted. The caller makes sure they are gone (a folder on
@@ -166,7 +198,12 @@ impl TagStore {
                 under.push('\\');
             }
             self.items.remove(&k);
-            let inside: Vec<String> = self.items.range(under.clone()..).take_while(|(key, _)| key.starts_with(&under)).map(|(key, _)| key.clone()).collect();
+            let inside: Vec<String> = self
+                .items
+                .range(under.clone()..)
+                .take_while(|(key, _)| key.starts_with(&under))
+                .map(|(key, _)| key.clone())
+                .collect();
             for key in inside {
                 self.items.remove(&key);
             }
@@ -179,7 +216,10 @@ impl TagStore {
     fn rekey(&mut self) {
         let old = std::mem::take(&mut self.items);
         for v in old.into_values() {
-            let e = self.items.entry(key(&v.path)).or_insert_with(|| Tagged { path: v.path.clone(), tags: Vec::new() });
+            let e = self.items.entry(key(&v.path)).or_insert_with(|| Tagged {
+                path: v.path.clone(),
+                tags: Vec::new(),
+            });
             for t in v.tags {
                 if !e.tags.contains(&t) {
                     e.tags.push(t);
@@ -191,7 +231,11 @@ impl TagStore {
     /// The tagged paths at or under one of `roots` (what a move of `roots` would carry along).
     pub fn under(&self, roots: &[PathBuf]) -> Vec<PathBuf> {
         let roots: Vec<String> = roots.iter().map(|r| key(r)).collect();
-        self.items.iter().filter(|(k, _)| roots.iter().any(|r| is_at_or_under(k, r))).map(|(_, v)| v.path.clone()).collect()
+        self.items
+            .iter()
+            .filter(|(k, _)| roots.iter().any(|r| is_at_or_under(k, r)))
+            .map(|(_, v)| v.path.clone())
+            .collect()
     }
 
     /// Keep tags when a file is renamed/moved inside the app.
@@ -237,7 +281,9 @@ impl TagStore {
         // Fail-closed (Codex A11): back up any existing corrupt file before overwriting; abort if backup fails.
         if path.is_file() {
             let existing_corrupt = match crate::read_config(path) {
-                Ok(t) => serde_json::from_str::<TagStore>(t.trim_start_matches('\u{feff}')).is_err(),
+                Ok(t) => {
+                    serde_json::from_str::<TagStore>(t.trim_start_matches('\u{feff}')).is_err()
+                }
                 Err(e) if e.kind() == std::io::ErrorKind::InvalidData => true,
                 Err(_) => false,
             };
@@ -258,7 +304,9 @@ impl TagStore {
 
 /// Whether the key `k` is the key `root` or lies under it (both as [`key`] makes them).
 fn is_at_or_under(k: &str, root: &str) -> bool {
-    k == root || k.strip_prefix(root).is_some_and(|rest| root.ends_with('\\') || rest.starts_with('\\'))
+    k == root
+        || k.strip_prefix(root)
+            .is_some_and(|rest| root.ends_with('\\') || rest.starts_with('\\'))
 }
 
 /// Where tagged items went in a move: for each of `tagged`, its new path as the engine's (source, result) `pairs` tell it; an item
@@ -267,7 +315,10 @@ pub fn moved_to(tagged: &[PathBuf], pairs: &[(PathBuf, PathBuf)]) -> Vec<(PathBu
     if tagged.is_empty() {
         return Vec::new();
     }
-    let keyed: Vec<(String, &PathBuf, &PathBuf)> = pairs.iter().map(|(src, dst)| (key(src), src, dst)).collect();
+    let keyed: Vec<(String, &PathBuf, &PathBuf)> = pairs
+        .iter()
+        .map(|(src, dst)| (key(src), src, dst))
+        .collect();
     let depth = |p: &Path| p.components().count();
     let mut out = Vec::new();
     for item in tagged {
@@ -291,10 +342,17 @@ pub fn moved_to(tagged: &[PathBuf], pairs: &[(PathBuf, PathBuf)]) -> Vec<(PathBu
         let to = if let Some(dst) = exact {
             Some(dst.clone())
         } else if let Some((src, dst)) = above {
-            Some(item.components().skip(depth(src)).fold(dst.clone(), |p, c| p.join(c)))
+            Some(
+                item.components()
+                    .skip(depth(src))
+                    .fold(dst.clone(), |p, c| p.join(c)),
+            )
         } else if let Some((src, dst)) = inside {
             let down = depth(src).saturating_sub(depth(item));
-            dst.ancestors().nth(down).filter(|p| depth(p) > 1).map(Path::to_path_buf)
+            dst.ancestors()
+                .nth(down)
+                .filter(|p| depth(p) > 1)
+                .map(Path::to_path_buf)
         } else {
             None
         };
@@ -312,11 +370,23 @@ mod tests {
     use super::*;
 
     #[test]
-    #[cfg_attr(not(windows), ignore = "Windows paths and APIs; a Unix test comes when the Mac port uses this")]
+    #[cfg_attr(
+        not(windows),
+        ignore = "Windows paths and APIs; a Unix test comes when the Mac port uses this"
+    )]
     fn tags_follow_a_move_in_each_shape_the_engine_reports_it() {
         let p = |s: &str| PathBuf::from(s);
         let mut t = TagStore::default();
-        t.toggle(&[p(r"C:\A\one.txt"), p(r"C:\A\Folder"), p(r"C:\A\Folder\sub\deep.txt"), p(r"C:\A\Split"), p(r"C:\AB\other.txt")], 5);
+        t.toggle(
+            &[
+                p(r"C:\A\one.txt"),
+                p(r"C:\A\Folder"),
+                p(r"C:\A\Folder\sub\deep.txt"),
+                p(r"C:\A\Split"),
+                p(r"C:\AB\other.txt"),
+            ],
+            5,
+        );
         let tagged = t.under(&[p(r"c:\a\ONE.txt"), p(r"C:\A\Folder"), p(r"C:\A\Split")]);
         assert_eq!(tagged.len(), 4);
         let pairs = [
@@ -330,7 +400,10 @@ mod tests {
             went,
             vec![
                 (p(r"C:\A\Folder"), p(r"D:\Dest\Folder")),
-                (p(r"C:\A\Folder\sub\deep.txt"), p(r"D:\Dest\Folder\sub\deep.txt")),
+                (
+                    p(r"C:\A\Folder\sub\deep.txt"),
+                    p(r"D:\Dest\Folder\sub\deep.txt")
+                ),
                 (p(r"C:\A\Split"), p(r"D:\Dest\Split")),
                 (p(r"C:\A\one.txt"), p(r"D:\Dest\one (2).txt")),
             ]
@@ -338,38 +411,96 @@ mod tests {
         for (from, to) in &went {
             t.moved(from, to);
         }
-        let mut now: Vec<String> = t.paths_with(5).iter().map(|p| p.to_string_lossy().into_owned()).collect();
+        let mut now: Vec<String> = t
+            .paths_with(5)
+            .iter()
+            .map(|p| p.to_string_lossy().into_owned())
+            .collect();
         now.sort();
-        assert_eq!(now, [r"C:\AB\other.txt", r"D:\Dest\Folder", r"D:\Dest\Folder\sub\deep.txt", r"D:\Dest\Split", r"D:\Dest\one (2).txt"]);
+        assert_eq!(
+            now,
+            [
+                r"C:\AB\other.txt",
+                r"D:\Dest\Folder",
+                r"D:\Dest\Folder\sub\deep.txt",
+                r"D:\Dest\Split",
+                r"D:\Dest\one (2).txt"
+            ]
+        );
         assert!(moved_to(&[], &pairs).is_empty());
         assert!(moved_to(&[p(r"C:\Elsewhere\z.txt")], &pairs).is_empty());
     }
 
     #[test]
-    #[cfg_attr(not(windows), ignore = "Windows paths and APIs; a Unix test comes when the Mac port uses this")]
+    #[cfg_attr(
+        not(windows),
+        ignore = "Windows paths and APIs; a Unix test comes when the Mac port uses this"
+    )]
     fn a_deleted_folder_forgets_its_own_tag_and_those_under_it_only() {
         let mut t = TagStore::default();
-        let paths = [r"C:\A", r"C:\A\b.txt", r"C:\A\sub\c.txt", r"C:\AB\d.txt", r"C:\X\e.txt"].map(PathBuf::from);
+        let paths = [
+            r"C:\A",
+            r"C:\A\b.txt",
+            r"C:\A\sub\c.txt",
+            r"C:\AB\d.txt",
+            r"C:\X\e.txt",
+        ]
+        .map(PathBuf::from);
         t.toggle(&paths, 5);
-        assert!(t.holds(Path::new(r"c:\a\SUB")) && t.holds(Path::new(r"C:\X")) && !t.holds(Path::new(r"C:\Y")) && !t.holds(Path::new(r"C:\A\sub\c")));
+        assert!(
+            t.holds(Path::new(r"c:\a\SUB"))
+                && t.holds(Path::new(r"C:\X"))
+                && !t.holds(Path::new(r"C:\Y"))
+                && !t.holds(Path::new(r"C:\A\sub\c"))
+        );
         t.forget(&[PathBuf::from(r"c:\a\")]);
-        let mut left: Vec<String> = t.paths_with(5).iter().map(|p| p.to_string_lossy().into_owned()).collect();
+        let mut left: Vec<String> = t
+            .paths_with(5)
+            .iter()
+            .map(|p| p.to_string_lossy().into_owned())
+            .collect();
         left.sort();
         assert_eq!(left, [r"C:\AB\d.txt", r"C:\X\e.txt"]);
     }
 
     #[test]
-
-    #[cfg_attr(not(windows), ignore = "Windows paths and APIs; a Unix test comes when the Mac port uses this")]
+    #[cfg_attr(
+        not(windows),
+        ignore = "Windows paths and APIs; a Unix test comes when the Mac port uses this"
+    )]
     fn the_tagged_items_of_one_folder() {
         let mut s = TagStore::default();
         let p = |x: &str| PathBuf::from(x);
-        s.toggle(&[p(r"C:\Work\a.txt"), p(r"C:\Work\Sub\deep.txt"), p(r"C:\Workshop\b.txt"), p(r"C:\work\Z.txt"), p(r"D:\Work\a.txt")], 1);
+        s.toggle(
+            &[
+                p(r"C:\Work\a.txt"),
+                p(r"C:\Work\Sub\deep.txt"),
+                p(r"C:\Workshop\b.txt"),
+                p(r"C:\work\Z.txt"),
+                p(r"D:\Work\a.txt"),
+            ],
+            1,
+        );
         s.toggle(&[p(r"C:\Work\a.txt")], 3);
-        let names = |dir: &str| -> Vec<String> { s.tagged_in(Path::new(dir)).map(|t| t.path.file_name().unwrap().to_string_lossy().into_owned()).collect() };
-        assert_eq!(names(r"C:\Work"), ["a.txt", "Z.txt"], "its own items, not a subfolder's and not a folder's whose name only begins the same");
-        assert_eq!(names(r"c:\WORK\"), ["a.txt", "Z.txt"], "any letter case, a trailing separator");
-        assert_eq!(s.tagged_in(Path::new(r"C:\Work")).next().unwrap().tags, [1, 3]);
+        let names = |dir: &str| -> Vec<String> {
+            s.tagged_in(Path::new(dir))
+                .map(|t| t.path.file_name().unwrap().to_string_lossy().into_owned())
+                .collect()
+        };
+        assert_eq!(
+            names(r"C:\Work"),
+            ["a.txt", "Z.txt"],
+            "its own items, not a subfolder's and not a folder's whose name only begins the same"
+        );
+        assert_eq!(
+            names(r"c:\WORK\"),
+            ["a.txt", "Z.txt"],
+            "any letter case, a trailing separator"
+        );
+        assert_eq!(
+            s.tagged_in(Path::new(r"C:\Work")).next().unwrap().tags,
+            [1, 3]
+        );
         assert_eq!(names(r"C:\Work\Sub"), ["deep.txt"]);
         assert!(names(r"C:\Nothing").is_empty() && names(r"E:\").is_empty());
     }
@@ -430,7 +561,9 @@ mod tests {
 
         s.forget(&[p("c:/A")]);
         assert!(s.items.is_empty(), "the delete leaves nothing of it");
-        assert!(s.paths_with(1).is_empty() && s.paths_with(2).is_empty() && s.paths_with(3).is_empty());
+        assert!(
+            s.paths_with(1).is_empty() && s.paths_with(2).is_empty() && s.paths_with(3).is_empty()
+        );
 
         // a drive root keeps its separator: "C:" and "C:\\" are one place
         let mut s = TagStore::default();

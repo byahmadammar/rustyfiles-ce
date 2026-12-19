@@ -21,7 +21,10 @@ const MAX_DEPTH: usize = 24;
 
 impl Json {
     pub fn parse(text: &str) -> Result<Json, String> {
-        let mut p = Parser { s: text.as_bytes(), i: 0 };
+        let mut p = Parser {
+            s: text.as_bytes(),
+            i: 0,
+        };
         p.ws();
         let v = p.value(0)?;
         p.ws();
@@ -126,7 +129,10 @@ impl Json {
             Json::Arr(a) if a.is_empty() => out.push_str("[]"),
             Json::Arr(a) => {
                 // Short arrays of scalars stay on one line (crash lists, work-area rectangles).
-                if a.iter().all(|v| matches!(v, Json::Num(_) | Json::Bool(_) | Json::Null)) && a.len() <= 8 {
+                if a.iter()
+                    .all(|v| matches!(v, Json::Num(_) | Json::Bool(_) | Json::Null))
+                    && a.len() <= 8
+                {
                     out.push('[');
                     for (i, v) in a.iter().enumerate() {
                         if i > 0 {
@@ -261,7 +267,9 @@ impl Parser<'_> {
             }
         }
         // The slice is ASCII digits and signs only.
-        Ok(Json::Num(String::from_utf8_lossy(&self.s[start..self.i]).into_owned()))
+        Ok(Json::Num(
+            String::from_utf8_lossy(&self.s[start..self.i]).into_owned(),
+        ))
     }
 
     fn hex4(&mut self) -> Result<u32, String> {
@@ -304,7 +312,8 @@ impl Parser<'_> {
                                     if !(0xDC00..0xE000).contains(&lo) {
                                         return Err("bad surrogate pair".into());
                                     }
-                                    char::from_u32(0x10000 + ((hi - 0xD800) << 10) + (lo - 0xDC00)).ok_or("bad code point")?
+                                    char::from_u32(0x10000 + ((hi - 0xD800) << 10) + (lo - 0xDC00))
+                                        .ok_or("bad code point")?
                                 } else {
                                     return Err("lone surrogate".into());
                                 }
@@ -398,7 +407,19 @@ mod tests {
 
     #[test]
     fn rejects_garbage() {
-        for bad in ["", "{", "{\"a\":}", "[1,]", "{\"a\" 1}", "nul", "\"abc", "{\"a\":1} x", "\u{0}", "[\"\\ud800\"]", "-"] {
+        for bad in [
+            "",
+            "{",
+            "{\"a\":}",
+            "[1,]",
+            "{\"a\" 1}",
+            "nul",
+            "\"abc",
+            "{\"a\":1} x",
+            "\u{0}",
+            "[\"\\ud800\"]",
+            "-",
+        ] {
             assert!(Json::parse(bad).is_err(), "{bad:?}");
         }
     }

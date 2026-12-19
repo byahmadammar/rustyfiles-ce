@@ -14,7 +14,13 @@ use crate::settings_view::{button, card, card_body, section, shell, switch};
 use crate::t;
 use crate::theme::{self, Palette};
 
-fn small_button(id: impl Into<ElementId>, icon: L, tip: &'static str, p: &Palette, run: impl Fn(&mut Window, &mut App) + 'static) -> AnyElement {
+fn small_button(
+    id: impl Into<ElementId>,
+    icon: L,
+    tip: &'static str,
+    p: &Palette,
+    run: impl Fn(&mut Window, &mut App) + 'static,
+) -> AnyElement {
     div()
         .id(id)
         .size(px(32.))
@@ -37,38 +43,70 @@ fn small_button(id: impl Into<ElementId>, icon: L, tip: &'static str, p: &Palett
 
 /// What the dialog says when the extensions typed cannot be taken; `Ok` with the extensions otherwise. `ix`: the list being changed
 /// (`None`: a new one).
-pub(crate) fn exts_answer(rules: &[OpenRule], ix: Option<usize>, text: &str) -> Result<Vec<String>, String> {
-    let exts = openrules::parse_exts(text).map_err(|bad| format!("{}: {bad}", t!("Bu bir uzantı değil")))?;
+pub(crate) fn exts_answer(
+    rules: &[OpenRule],
+    ix: Option<usize>,
+    text: &str,
+) -> Result<Vec<String>, String> {
+    let exts = openrules::parse_exts(text)
+        .map_err(|bad| format!("{}: {bad}", t!("Bu bir uzantı değil")))?;
     if exts.is_empty() {
         return Err(t!("En az bir uzantı yazın.").to_string());
     }
     let taken = openrules::taken(rules, ix, &exts);
     if !taken.is_empty() {
-        return Err(format!("{}: {}", t!("Bu uzantıların zaten bir listesi var"), taken.iter().map(|e| format!(".{e}")).collect::<Vec<_>>().join(", ")));
+        return Err(format!(
+            "{}: {}",
+            t!("Bu uzantıların zaten bir listesi var"),
+            taken
+                .iter()
+                .map(|e| format!(".{e}"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        ));
     }
     Ok(exts)
 }
 
 /// Asks for the extensions of a list: a new one (`None`), or list `ix`'s.
 fn ask_exts(ix: Option<usize>, window: &mut Window, cx: &mut App) {
-    let current = ix.and_then(|i| cx.global::<Settings>().open_rules.get(i).map(|r| r.exts.join(", "))).unwrap_or_default();
+    let current = ix
+        .and_then(|i| {
+            cx.global::<Settings>()
+                .open_rules
+                .get(i)
+                .map(|r| r.exts.join(", "))
+        })
+        .unwrap_or_default();
     crate::prompt::show(
-        if ix.is_some() { t!("Uzantıları değiştir") } else { t!("Yeni dosya türü") },
+        if ix.is_some() {
+            t!("Uzantıları değiştir")
+        } else {
+            t!("Yeni dosya türü")
+        },
         Some(t!("Bu liste hangi uzantılar için? Birden çok uzantıyı virgülle ayırın.").to_string()),
         Some((current, "dll, sys".to_string())),
         vec![
-            crate::prompt::Button::new(t!("Kaydet"), crate::prompt::Kind::Primary, move |text, _, cx| {
-                let exts = exts_answer(&cx.global::<Settings>().open_rules, ix, &text.unwrap_or_default())?;
-                settings::update(cx, move |s| match ix {
-                    Some(i) => {
-                        if let Some(r) = s.open_rules.get_mut(i) {
-                            r.exts = exts;
+            crate::prompt::Button::new(
+                t!("Kaydet"),
+                crate::prompt::Kind::Primary,
+                move |text, _, cx| {
+                    let exts = exts_answer(
+                        &cx.global::<Settings>().open_rules,
+                        ix,
+                        &text.unwrap_or_default(),
+                    )?;
+                    settings::update(cx, move |s| match ix {
+                        Some(i) => {
+                            if let Some(r) = s.open_rules.get_mut(i) {
+                                r.exts = exts;
+                            }
                         }
-                    }
-                    None => s.open_rules.push(openrules::new_rule(exts)),
-                });
-                Ok(())
-            }),
+                        None => s.open_rules.push(openrules::new_rule(exts)),
+                    });
+                    Ok(())
+                },
+            ),
             crate::prompt::Button::cancel(),
         ],
         window,
@@ -92,7 +130,13 @@ fn pick_program(ix: usize, cx: &mut App) {
     let (tx, rx) = futures::channel::oneshot::channel::<Option<std::path::PathBuf>>();
     let (title, programs, all) = (t!("Program seçin"), t!("Programlar"), t!("Tüm dosyalar"));
     rf_win::sta::run(move |owner| {
-        let _ = tx.send(rf_win::dialogs::pick(owner, title, rf_win::dialogs::Pick::File { filters: &[(programs, "*.exe;*.bat;*.cmd;*.com;*.lnk"), (all, "*.*")] }));
+        let _ = tx.send(rf_win::dialogs::pick(
+            owner,
+            title,
+            rf_win::dialogs::Pick::File {
+                filters: &[(programs, "*.exe;*.bat;*.cmd;*.com;*.lnk"), (all, "*.*")],
+            },
+        ));
     });
     cx.spawn(async move |cx| {
         if let Ok(Some(path)) = rx.await {
@@ -107,13 +151,21 @@ fn ask_program_path(ix: usize, window: &mut Window, cx: &mut App) {
     crate::prompt::show(
         t!("Programın yolu"),
         Some(t!("Programın tam yolunu yazın ya da yapıştırın.").to_string()),
-        Some((String::new(), r"C:\Program Files\Program\program.exe".to_string())),
+        Some((
+            String::new(),
+            r"C:\Program Files\Program\program.exe".to_string(),
+        )),
         vec![
-            crate::prompt::Button::new(t!("Ekle"), crate::prompt::Kind::Primary, move |text, _, cx| {
-                let path = openrules::clean_program(&text.unwrap_or_default()).ok_or_else(|| t!("Bir yol yazın.").to_string())?;
-                add_program(ix, path, cx);
-                Ok(())
-            }),
+            crate::prompt::Button::new(
+                t!("Ekle"),
+                crate::prompt::Kind::Primary,
+                move |text, _, cx| {
+                    let path = openrules::clean_program(&text.unwrap_or_default())
+                        .ok_or_else(|| t!("Bir yol yazın.").to_string())?;
+                    add_program(ix, path, cx);
+                    Ok(())
+                },
+            ),
             crate::prompt::Button::cancel(),
         ],
         window,
@@ -124,7 +176,9 @@ fn ask_program_path(ix: usize, window: &mut Window, cx: &mut App) {
 fn delete_dialog(ix: usize, window: &mut Window, cx: &mut App) {
     crate::prompt::show(
         t!("Liste silinsin mi?"),
-        Some(t!("Bu türdeki dosyalar yeniden Windows'un varsayılan programıyla açılır.").to_string()),
+        Some(
+            t!("Bu türdeki dosyalar yeniden Windows'un varsayılan programıyla açılır.").to_string(),
+        ),
         None,
         vec![
             crate::prompt::Button::new(t!("Sil"), crate::prompt::Kind::Danger, move |_, _, cx| {
@@ -160,7 +214,14 @@ pub(crate) fn rule_line(r: &OpenRule) -> String {
     }
 }
 
-fn program_row(p: &Palette, ix: usize, pi: usize, n: usize, path: &str, is_default: bool) -> AnyElement {
+fn program_row(
+    p: &Palette,
+    ix: usize,
+    pi: usize,
+    n: usize,
+    path: &str,
+    is_default: bool,
+) -> AnyElement {
     let key = ix * 1000 + pi;
     h_flex()
         .h(px(52.))
@@ -170,7 +231,12 @@ fn program_row(p: &Palette, ix: usize, pi: usize, n: usize, path: &str, is_defau
         .items_center()
         .border_t_1()
         .border_color(p.border)
-        .child(Icon::new(L::AppWindow).size(px(16.)).flex_shrink_0().text_color(p.text_secondary))
+        .child(
+            Icon::new(L::AppWindow)
+                .size(px(16.))
+                .flex_shrink_0()
+                .text_color(p.text_secondary),
+        )
         .child(
             v_flex()
                 .flex_1()
@@ -180,37 +246,74 @@ fn program_row(p: &Palette, ix: usize, pi: usize, n: usize, path: &str, is_defau
                         .gap_2()
                         .items_center()
                         .child(div().text_sm().child(openrules::program_label(path)))
-                        .when(is_default, |d| d.child(div().px_1p5().rounded(px(4.)).border_1().border_color(p.accent).text_xs().text_color(p.accent).child(t!("çift tıklama")))),
+                        .when(is_default, |d| {
+                            d.child(
+                                div()
+                                    .px_1p5()
+                                    .rounded(px(4.))
+                                    .border_1()
+                                    .border_color(p.accent)
+                                    .text_xs()
+                                    .text_color(p.accent)
+                                    .child(t!("çift tıklama")),
+                            )
+                        }),
                 )
-                .child(div().text_xs().text_color(p.text_tertiary).overflow_hidden().text_ellipsis().whitespace_nowrap().child(path.to_string())),
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(p.text_tertiary)
+                        .overflow_hidden()
+                        .text_ellipsis()
+                        .whitespace_nowrap()
+                        .child(path.to_string()),
+                ),
         )
         .when(pi > 0, |d| {
-            d.child(small_button(("or-up", key), L::ChevronUp, t!("Yukarı taşı"), p, move |_, cx| {
-                settings::update(cx, move |s| {
-                    if let Some(r) = s.open_rules.get_mut(ix) {
-                        r.programs = openrules::moved(&r.programs, pi, -1);
-                    }
-                })
-            }))
+            d.child(small_button(
+                ("or-up", key),
+                L::ChevronUp,
+                t!("Yukarı taşı"),
+                p,
+                move |_, cx| {
+                    settings::update(cx, move |s| {
+                        if let Some(r) = s.open_rules.get_mut(ix) {
+                            r.programs = openrules::moved(&r.programs, pi, -1);
+                        }
+                    })
+                },
+            ))
         })
         .when(pi + 1 < n, |d| {
-            d.child(small_button(("or-down", key), L::ChevronDown, t!("Aşağı taşı"), p, move |_, cx| {
+            d.child(small_button(
+                ("or-down", key),
+                L::ChevronDown,
+                t!("Aşağı taşı"),
+                p,
+                move |_, cx| {
+                    settings::update(cx, move |s| {
+                        if let Some(r) = s.open_rules.get_mut(ix) {
+                            r.programs = openrules::moved(&r.programs, pi, 1);
+                        }
+                    })
+                },
+            ))
+        })
+        .child(small_button(
+            ("or-rm", key),
+            L::X,
+            t!("Listeden çıkar"),
+            p,
+            move |_, cx| {
                 settings::update(cx, move |s| {
-                    if let Some(r) = s.open_rules.get_mut(ix) {
-                        r.programs = openrules::moved(&r.programs, pi, 1);
+                    if let Some(r) = s.open_rules.get_mut(ix)
+                        && pi < r.programs.len()
+                    {
+                        r.programs.remove(pi);
                     }
                 })
-            }))
-        })
-        .child(small_button(("or-rm", key), L::X, t!("Listeden çıkar"), p, move |_, cx| {
-            settings::update(cx, move |s| {
-                if let Some(r) = s.open_rules.get_mut(ix)
-                    && pi < r.programs.len()
-                {
-                    r.programs.remove(pi);
-                }
-            })
-        }))
+            },
+        ))
         .into_any_element()
 }
 
@@ -218,12 +321,30 @@ fn rule_card(p: &Palette, ix: usize, r: &OpenRule) -> AnyElement {
     let (on, n) = (r.double_click, r.programs.len());
     let head = h_flex()
         .gap_2()
-        .child(button(("or-exts", ix), p, t!("Uzantıları değiştir"), move |window, cx| ask_exts(Some(ix), window, cx)))
-        .child(button(("or-del", ix), p, t!("Sil"), move |window, cx| delete_dialog(ix, window, cx)))
+        .child(button(
+            ("or-exts", ix),
+            p,
+            t!("Uzantıları değiştir"),
+            move |window, cx| ask_exts(Some(ix), window, cx),
+        ))
+        .child(button(("or-del", ix), p, t!("Sil"), move |window, cx| {
+            delete_dialog(ix, window, cx)
+        }))
         .into_any_element();
     shell(p)
-        .child(card_body(p, L::FileType, openrules::exts_line(r).into(), Some(rule_line(r).into()), Some(head)))
-        .children(r.programs.iter().enumerate().map(|(pi, path)| program_row(p, ix, pi, n, path, pi == 0 && on)))
+        .child(card_body(
+            p,
+            L::FileType,
+            openrules::exts_line(r).into(),
+            Some(rule_line(r).into()),
+            Some(head),
+        ))
+        .children(
+            r.programs
+                .iter()
+                .enumerate()
+                .map(|(pi, path)| program_row(p, ix, pi, n, path, pi == 0 && on)),
+        )
         .child(
             h_flex()
                 .min_h(px(56.))
@@ -233,8 +354,18 @@ fn rule_card(p: &Palette, ix: usize, r: &OpenRule) -> AnyElement {
                 .items_center()
                 .border_t_1()
                 .border_color(p.border)
-                .child(button(("or-add", ix), p, t!("Program ekle…"), move |_, cx| pick_program(ix, cx)))
-                .child(button(("or-path", ix), p, t!("Yol yaz…"), move |window, cx| ask_program_path(ix, window, cx))),
+                .child(button(
+                    ("or-add", ix),
+                    p,
+                    t!("Program ekle…"),
+                    move |_, cx| pick_program(ix, cx),
+                ))
+                .child(button(
+                    ("or-path", ix),
+                    p,
+                    t!("Yol yaz…"),
+                    move |window, cx| ask_program_path(ix, window, cx),
+                )),
         )
         // (a row of its own: beside the two buttons the words and the switch did not fit a narrow window)
         .child(
@@ -246,7 +377,13 @@ fn rule_card(p: &Palette, ix: usize, r: &OpenRule) -> AnyElement {
                 .items_center()
                 .border_t_1()
                 .border_color(p.border)
-                .child(div().flex_1().min_w_0().text_sm().child(t!("Çift tıklamada ilk programla aç")))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .text_sm()
+                        .child(t!("Çift tıklamada ilk programla aç")),
+                )
                 .child(switch(("or-dbl", ix), p, on, move |_, cx| {
                     settings::update(cx, move |s| {
                         if let Some(r) = s.open_rules.get_mut(ix) {
@@ -309,27 +446,64 @@ mod tests {
     use super::{exts_answer, rule_line};
 
     fn rule(exts: &[&str], programs: &[&str], double_click: bool) -> OpenRule {
-        OpenRule { exts: exts.iter().map(|s| s.to_string()).collect(), programs: programs.iter().map(|s| s.to_string()).collect(), double_click }
+        OpenRule {
+            exts: exts.iter().map(|s| s.to_string()).collect(),
+            programs: programs.iter().map(|s| s.to_string()).collect(),
+            double_click,
+        }
     }
 
     #[test]
     fn the_dialog_takes_extensions_and_says_what_is_wrong_with_the_rest() {
         let rules = [rule(&["dll", "sys"], &[], true), rule(&["js"], &[], true)];
         crate::dock_page::while_turkish(|| {
-            assert_eq!(exts_answer(&rules, None, ".bin, DAT"), Ok(vec!["bin".to_string(), "dat".to_string()]));
-            assert_eq!(exts_answer(&rules, Some(0), "dll, sys, bin"), Ok(vec!["dll".to_string(), "sys".to_string(), "bin".to_string()]), "a list keeps its own extensions");
-            assert_eq!(exts_answer(&rules, None, "  "), Err("En az bir uzantı yazın.".to_string()));
-            assert_eq!(exts_answer(&rules, None, "tar.gz"), Err("Bu bir uzantı değil: tar.gz".to_string()));
-            assert_eq!(exts_answer(&rules, None, "ts, js, dll"), Err("Bu uzantıların zaten bir listesi var: .js, .dll".to_string()));
-            assert_eq!(exts_answer(&rules, Some(1), "dll"), Err("Bu uzantıların zaten bir listesi var: .dll".to_string()));
+            assert_eq!(
+                exts_answer(&rules, None, ".bin, DAT"),
+                Ok(vec!["bin".to_string(), "dat".to_string()])
+            );
+            assert_eq!(
+                exts_answer(&rules, Some(0), "dll, sys, bin"),
+                Ok(vec![
+                    "dll".to_string(),
+                    "sys".to_string(),
+                    "bin".to_string()
+                ]),
+                "a list keeps its own extensions"
+            );
+            assert_eq!(
+                exts_answer(&rules, None, "  "),
+                Err("En az bir uzantı yazın.".to_string())
+            );
+            assert_eq!(
+                exts_answer(&rules, None, "tar.gz"),
+                Err("Bu bir uzantı değil: tar.gz".to_string())
+            );
+            assert_eq!(
+                exts_answer(&rules, None, "ts, js, dll"),
+                Err("Bu uzantıların zaten bir listesi var: .js, .dll".to_string())
+            );
+            assert_eq!(
+                exts_answer(&rules, Some(1), "dll"),
+                Err("Bu uzantıların zaten bir listesi var: .dll".to_string())
+            );
         });
     }
 
     #[test]
     fn a_lists_line_says_what_a_double_click_does() {
         crate::dock_page::while_turkish(|| {
-            assert_eq!(rule_line(&rule(&["dll"], &[r"C:\t\dnSpy.exe", r"C:\t\ghidraRun.bat"], true)), "Çift tıklama: dnSpy");
-            assert!(rule_line(&rule(&["exe"], &[r"C:\t\ghidraRun.bat"], false)).starts_with("Çift tıklama Windows'un varsayılanıyla açar"));
+            assert_eq!(
+                rule_line(&rule(
+                    &["dll"],
+                    &[r"C:\t\dnSpy.exe", r"C:\t\ghidraRun.bat"],
+                    true
+                )),
+                "Çift tıklama: dnSpy"
+            );
+            assert!(
+                rule_line(&rule(&["exe"], &[r"C:\t\ghidraRun.bat"], false))
+                    .starts_with("Çift tıklama Windows'un varsayılanıyla açar")
+            );
             assert!(rule_line(&rule(&["dll"], &[], true)).starts_with("Henüz program yok"));
         });
     }

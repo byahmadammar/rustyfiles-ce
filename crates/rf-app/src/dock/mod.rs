@@ -43,7 +43,6 @@ pub mod actions;
 mod app_menu;
 mod backdrop;
 mod band_backdrop;
-mod snow_strip;
 mod bin_feed;
 pub(crate) mod cal_feed;
 mod cal_view;
@@ -51,6 +50,7 @@ mod cc_model;
 pub mod control;
 mod control_centre;
 mod corners;
+mod snow_strip;
 // the middle island's highlight while an app from the Start panel is dragged over it
 mod drop_hint;
 mod eject_view;
@@ -58,20 +58,21 @@ mod empty;
 mod feedback;
 // the room between the islands opens the Dock's menu on a right click (a setting, off by default)
 mod gaps;
-mod grow_host;
 mod grow_head;
+mod grow_host;
 mod grow_view;
 mod host;
 // HyperIsland: the middle island grows upwards for short alerts (a setting, off by default)
 pub(crate) mod hyperisland;
 pub(crate) use host::{dock_edge, secondary_dock_monitors};
 mod hover_preview;
-mod island_menu;
 mod icon_levels;
 mod icon_shadow;
 mod icons;
+mod island_menu;
 mod jump_source;
 // the input language shown at the caret when it was switched (a setting, off by default)
+pub mod cc_card;
 mod lang_hint;
 mod left;
 pub(crate) mod look;
@@ -80,30 +81,29 @@ mod notif_model;
 mod notif_state;
 mod notif_view;
 pub(crate) mod own_pins;
-pub(crate) mod parts;
-pub(crate) mod parts_status;
 mod panel;
 pub(crate) mod panel_parts;
+pub(crate) mod parts;
+pub(crate) mod parts_status;
 mod plan;
 mod popup_win;
 mod recent_apps;
 mod reorder;
 mod right;
-pub mod size_pref;
-pub mod cc_card;
-pub mod status_card;
-pub(crate) mod side_card;
-pub(crate) mod size_slider;
 mod search;
+pub(crate) mod side_card;
+pub mod size_pref;
+pub(crate) mod size_slider;
 mod start;
 mod start_button;
+pub mod status_card;
 mod sys_menu;
 mod sysstate;
-mod thin;
 mod task_feed;
+mod thin;
 mod tone;
-mod tray_overflow;
 pub(crate) mod tray_feed;
+mod tray_overflow;
 mod tray_source;
 mod tray_strip;
 mod tray_tip;
@@ -124,7 +124,10 @@ pub fn restart_requested() -> bool {
 
 /// Takes the dock's single-instance place. `None`: a dock is already running (it has been greeted) and this process should end.
 /// The guard must be kept for the life of the process; the receiver carries the messages other processes send (`stop`, `reload`).
-pub fn acquire() -> Option<(rf_win::single_instance::InstanceGuard, UnboundedReceiver<String>)> {
+pub fn acquire() -> Option<(
+    rf_win::single_instance::InstanceGuard,
+    UnboundedReceiver<String>,
+)> {
     match rf_win::single_instance::acquire_app(control::APP, "hello") {
         rf_win::single_instance::Role::Forwarded => None,
         rf_win::single_instance::Role::Primary(guard) => {
@@ -132,7 +135,9 @@ pub fn acquire() -> Option<(rf_win::single_instance::InstanceGuard, UnboundedRec
             // or is ending) still says it is there: two docks would stack two taskbars (issue 1459: a second one came up from an
             // Open / Save window of another program). The sign is gone the moment its process is, so a dead dock never blocks this.
             if rf_win::single_instance::is_announced(control::APP) {
-                log::warn!("dock: another dock is running (it did not answer in time); this process ends");
+                log::warn!(
+                    "dock: another dock is running (it did not answer in time); this process ends"
+                );
                 return None;
             }
             // (kept for the life of the process: the mutex belongs to this thread, the main one)
@@ -162,7 +167,11 @@ pub fn toggle_start(cx: &mut App) -> bool {
 /// Win+A and Win+N: the right island's control centre or notification panel, as a click on its symbol does, on the monitor that has
 /// the pointer (closed wherever it is when it is the open one). False: no right island to sit above.
 pub fn toggle_control_centre(cx: &mut App) -> bool {
-    panel::toggle_right_by_key(panel::CONTROL_CENTRE_ID, panel::toggle_control_centre_on, cx)
+    panel::toggle_right_by_key(
+        panel::CONTROL_CENTRE_ID,
+        panel::toggle_control_centre_on,
+        cx,
+    )
 }
 
 pub fn toggle_notifications(cx: &mut App) -> bool {
@@ -171,7 +180,9 @@ pub fn toggle_notifications(cx: &mut App) -> bool {
 
 /// Win+X: the Start button's menu of system tools on the dock in use, as a right click on the logo opens it. False when no Dock runs.
 pub fn open_system_menu(cx: &mut App) -> bool {
-    let Some((mon, glass)) = host::active_left_glass(cx) else { return false };
+    let Some((mon, glass)) = host::active_left_glass(cx) else {
+        return false;
+    };
     sys_menu::open(mon, glass, cx);
     true
 }
@@ -225,7 +236,10 @@ mod tests {
     fn power_confirmation_asks_when_settings_are_unavailable_or_off() {
         assert!(!skip_power_confirmation_for(None));
         assert!(!skip_power_confirmation_for(Some(&Settings::default())));
-        let skipped = Settings { dock_power_skip_confirmation: true, ..Default::default() };
+        let skipped = Settings {
+            dock_power_skip_confirmation: true,
+            ..Default::default()
+        };
         assert!(skip_power_confirmation_for(Some(&skipped)));
     }
 }

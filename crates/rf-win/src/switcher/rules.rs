@@ -159,7 +159,11 @@ fn walk_visible(f: &WindowFacts) -> bool {
 /// palette it used last. His version would list neither.
 fn ends_on_itself(f: &WindowFacts, index: &HashMap<isize, &WindowFacts>) -> bool {
     let app = f.ex_style & WS_EX_APPWINDOW != 0;
-    let start = if app || f.root_owner == 0 { f.hwnd } else { f.root_owner };
+    let start = if app || f.root_owner == 0 {
+        f.hwnd
+    } else {
+        f.root_owner
+    };
     let mut walk = start;
     let mut found = walk;
     // (the chain of popups is short; the bound keeps a corrupt answer from looping)
@@ -177,7 +181,11 @@ fn ends_on_itself(f: &WindowFacts, index: &HashMap<isize, &WindowFacts>) -> bool
         }
         walk = popup;
     }
-    let entry = if index.get(&found).is_some_and(|w| walk_visible(w)) { found } else { start };
+    let entry = if index.get(&found).is_some_and(|w| walk_visible(w)) {
+        found
+    } else {
+        start
+    };
     entry == f.hwnd
 }
 
@@ -189,7 +197,10 @@ pub fn pre(f: &WindowFacts, index: &HashMap<isize, &WindowFacts>) -> Pre {
     if !f.visible {
         return Pre::Skip(Why::NotVisible);
     }
-    if NEVER_CLASSES.iter().any(|c| f.class.eq_ignore_ascii_case(c)) {
+    if NEVER_CLASSES
+        .iter()
+        .any(|c| f.class.eq_ignore_ascii_case(c))
+    {
         return Pre::Skip(Why::NeverListed);
     }
     if f.ex_style & WS_EX_NOACTIVATE != 0 && f.ex_style & WS_EX_APPWINDOW == 0 {
@@ -206,7 +217,11 @@ pub fn pre(f: &WindowFacts, index: &HashMap<isize, &WindowFacts>) -> Pre {
         return Pre::Skip(Why::CloakedByApp);
     }
     if is_tool(f) || !ends_on_itself(f, index) {
-        return Pre::Skip(if is_tool(f) { Why::NeverListed } else { Why::NotTheLastPopup });
+        return Pre::Skip(if is_tool(f) {
+            Why::NeverListed
+        } else {
+            Why::NotTheLastPopup
+        });
     }
     if f.cloak & (CLOAKED_SHELL | CLOAKED_INHERITED) != 0 {
         if f.title.trim().is_empty() {
@@ -242,7 +257,11 @@ pub struct Counts {
 /// The windows that need a virtual desktop answer, so that the caller can ask for all of them in one go.
 pub fn needing_desktop(facts: &[WindowFacts]) -> Vec<isize> {
     let index: HashMap<isize, &WindowFacts> = facts.iter().map(|f| (f.hwnd, f)).collect();
-    facts.iter().filter(|f| pre(f, &index) == Pre::NeedsDesktop).map(|f| f.hwnd).collect()
+    facts
+        .iter()
+        .filter(|f| pre(f, &index) == Pre::NeedsDesktop)
+        .map(|f| f.hwnd)
+        .collect()
 }
 
 /// The verdict for one window once its desktop is known (`Unknown` for a window that needed none is ignored). `minimized` is the
@@ -262,23 +281,46 @@ pub fn verdict(pre: Pre, desktop: Desktop, minimized: bool) -> Verdict {
 
 /// The listing: the windows of `facts` (top of the z-order first) that the switcher shows, and the counts of what it left out.
 /// `desktops` answers for the windows [`needing_desktop`] named; one it does not mention is `Unknown`.
-pub fn select(facts: &[WindowFacts], desktops: &HashMap<isize, Desktop>, opts: Options) -> (Vec<Chosen>, Counts) {
+pub fn select(
+    facts: &[WindowFacts],
+    desktops: &HashMap<isize, Desktop>,
+    opts: Options,
+) -> (Vec<Chosen>, Counts) {
     let index: HashMap<isize, &WindowFacts> = facts.iter().map(|f| (f.hwnd, f)).collect();
     let mut out = Vec::new();
-    let mut counts = Counts { windows_seen: facts.len(), ..Counts::default() };
+    let mut counts = Counts {
+        windows_seen: facts.len(),
+        ..Counts::default()
+    };
     for (i, f) in facts.iter().enumerate() {
         let p = pre(f, &index);
-        let v = verdict(p, desktops.get(&f.hwnd).copied().unwrap_or(Desktop::Unknown), f.minimized);
+        let v = verdict(
+            p,
+            desktops.get(&f.hwnd).copied().unwrap_or(Desktop::Unknown),
+            f.minimized,
+        );
         match v {
-            Verdict::Listed => out.push(Chosen { index: i, suspended: false, other_desktop: false }),
+            Verdict::Listed => out.push(Chosen {
+                index: i,
+                suspended: false,
+                other_desktop: false,
+            }),
             Verdict::Suspended => {
                 counts.suspended += 1;
-                out.push(Chosen { index: i, suspended: true, other_desktop: false });
+                out.push(Chosen {
+                    index: i,
+                    suspended: true,
+                    other_desktop: false,
+                });
             }
             Verdict::OtherDesktop => {
                 counts.on_other_desktop += 1;
                 if opts.other_desktops {
-                    out.push(Chosen { index: i, suspended: true, other_desktop: true });
+                    out.push(Chosen {
+                        index: i,
+                        suspended: true,
+                        other_desktop: true,
+                    });
                 }
             }
             Verdict::Skip(Why::CloakedByApp) => counts.cloaked_by_app += 1,
@@ -300,7 +342,11 @@ pub fn select(facts: &[WindowFacts], desktops: &HashMap<isize, Desktop>, opts: O
 /// one the z-order does not put first for another reason; without this "one step forward" would pick the wrong window. Answers whether the foreground
 /// is one of the listed windows: when it is not (the desktop, the dock, a panel) the first card is NOT the window in front and the
 /// switcher must open on it, not skip it.
-pub fn promote_foreground(chosen: &mut [Chosen], facts: &[WindowFacts], foreground_root: isize) -> bool {
+pub fn promote_foreground(
+    chosen: &mut [Chosen],
+    facts: &[WindowFacts],
+    foreground_root: isize,
+) -> bool {
     if foreground_root == 0 {
         return false;
     }
@@ -325,15 +371,34 @@ mod tests {
 
     /// A visible, plain, 800 x 600 top-level window.
     fn win(hwnd: isize, title: &str) -> WindowFacts {
-        WindowFacts { hwnd, visible: true, root_owner: hwnd, last_popup: hwnd, title: title.into(), class: "App".into(), width: 800, height: 600, pid: hwnd as u32, ..Default::default() }
+        WindowFacts {
+            hwnd,
+            visible: true,
+            root_owner: hwnd,
+            last_popup: hwnd,
+            title: title.into(),
+            class: "App".into(),
+            width: 800,
+            height: 600,
+            pid: hwnd as u32,
+            ..Default::default()
+        }
     }
 
     fn list(facts: &[WindowFacts]) -> Vec<isize> {
         list_with(facts, &HashMap::new(), Options::default())
     }
 
-    fn list_with(facts: &[WindowFacts], desktops: &HashMap<isize, Desktop>, opts: Options) -> Vec<isize> {
-        select(facts, desktops, opts).0.iter().map(|c| facts[c.index].hwnd).collect()
+    fn list_with(
+        facts: &[WindowFacts],
+        desktops: &HashMap<isize, Desktop>,
+        opts: Options,
+    ) -> Vec<isize> {
+        select(facts, desktops, opts)
+            .0
+            .iter()
+            .map(|c| facts[c.index].hwnd)
+            .collect()
     }
 
     #[test]
@@ -389,8 +454,17 @@ mod tests {
 
     #[test]
     fn the_desktop_and_the_taskbar_are_never_listed() {
-        let mk = |h, class: &str| WindowFacts { class: class.into(), ..win(h, "x") };
-        let f = [mk(1, "Progman"), mk(2, "WorkerW"), mk(3, "Shell_TrayWnd"), mk(4, "Shell_SecondaryTrayWnd"), mk(5, "Notepad")];
+        let mk = |h, class: &str| WindowFacts {
+            class: class.into(),
+            ..win(h, "x")
+        };
+        let f = [
+            mk(1, "Progman"),
+            mk(2, "WorkerW"),
+            mk(3, "Shell_TrayWnd"),
+            mk(4, "Shell_SecondaryTrayWnd"),
+            mk(5, "Notepad"),
+        ];
         assert_eq!(list(&f), vec![5]);
     }
 
@@ -484,8 +558,18 @@ mod tests {
         assert_eq!(needing_desktop(&facts), vec![1]);
         let desktops = HashMap::from([(1, Desktop::Current)]);
         let (chosen, counts) = select(&facts, &desktops, Options::default());
-        assert_eq!(chosen, vec![Chosen { index: 0, suspended: true, other_desktop: false }]);
-        assert_eq!((counts.suspended, counts.on_other_desktop, counts.listed), (1, 0, 1));
+        assert_eq!(
+            chosen,
+            vec![Chosen {
+                index: 0,
+                suspended: true,
+                other_desktop: false
+            }]
+        );
+        assert_eq!(
+            (counts.suspended, counts.on_other_desktop, counts.listed),
+            (1, 0, 1)
+        );
     }
 
     #[test]
@@ -497,10 +581,29 @@ mod tests {
         let facts = [w, win(2, "here")];
         let desktops = HashMap::from([(1, Desktop::Current)]);
         let (chosen, counts) = select(&facts, &desktops, Options::default());
-        assert_eq!(chosen.iter().map(|c| facts[c.index].hwnd).collect::<Vec<_>>(), vec![2]);
-        assert_eq!((counts.cloaked_not_minimized, counts.suspended, counts.listed), (1, 0, 1));
+        assert_eq!(
+            chosen
+                .iter()
+                .map(|c| facts[c.index].hwnd)
+                .collect::<Vec<_>>(),
+            vec![2]
+        );
+        assert_eq!(
+            (
+                counts.cloaked_not_minimized,
+                counts.suspended,
+                counts.listed
+            ),
+            (1, 0, 1)
+        );
         // the option for other desktops does not bring it back: it is not on another desktop
-        let (chosen, _) = select(&facts, &desktops, Options { other_desktops: true });
+        let (chosen, _) = select(
+            &facts,
+            &desktops,
+            Options {
+                other_desktops: true,
+            },
+        );
         assert_eq!(chosen.len(), 1);
     }
 
@@ -514,7 +617,13 @@ mod tests {
         assert_eq!(chosen.len(), 1);
         assert_eq!(counts.on_other_desktop, 1);
         // the option puts it back, marked
-        let (chosen, _) = select(&facts, &desktops, Options { other_desktops: true });
+        let (chosen, _) = select(
+            &facts,
+            &desktops,
+            Options {
+                other_desktops: true,
+            },
+        );
         assert_eq!(chosen.len(), 2);
         assert!(chosen[0].other_desktop);
     }
@@ -555,7 +664,10 @@ mod tests {
         inherited.cloak = CLOAKED_INHERITED;
         let mut app = win(4, "helper");
         app.cloak = CLOAKED_APP;
-        assert_eq!(needing_desktop(&[plain, cloaked, inherited, app]), vec![2, 3]);
+        assert_eq!(
+            needing_desktop(&[plain, cloaked, inherited, app]),
+            vec![2, 3]
+        );
     }
 
     #[test]
@@ -564,13 +676,21 @@ mod tests {
         m.minimized = true;
         let (chosen, counts) = select(&[m, win(2, "up")], &HashMap::new(), Options::default());
         assert_eq!(chosen.len(), 2);
-        assert_eq!((counts.minimized, counts.listed, counts.windows_seen), (1, 2, 2));
+        assert_eq!(
+            (counts.minimized, counts.listed, counts.windows_seen),
+            (1, 2, 2)
+        );
     }
 
     #[test]
     fn the_window_in_front_goes_first_whatever_the_z_order_says() {
         // 5 is above everything in the z-order; the user is in 7
-        let facts = [win(5, "above"), win(6, "other"), win(7, "current"), win(8, "older")];
+        let facts = [
+            win(5, "above"),
+            win(6, "other"),
+            win(7, "current"),
+            win(8, "older"),
+        ];
         let (mut chosen, _) = select(&facts, &HashMap::new(), Options::default());
         assert!(promote_foreground(&mut chosen, &facts, 7));
         let order: Vec<isize> = chosen.iter().map(|c| facts[c.index].hwnd).collect();
@@ -594,9 +714,16 @@ mod tests {
         let t = topmost(win(1, "pinned note"));
         let (a, b) = (win(2, "A"), win(3, "B"));
         // z-order [T, A, B], A in front
-        assert_eq!(order_of(&[t.clone(), a.clone(), b.clone()], 2), vec![2, 3, 1], "the first Tab (index 1) is B");
+        assert_eq!(
+            order_of(&[t.clone(), a.clone(), b.clone()], 2),
+            vec![2, 3, 1],
+            "the first Tab (index 1) is B"
+        );
         // after the flip: z-order [T, B, A], B in front: the next Tab goes back to A
-        assert_eq!(order_of(&[t.clone(), b.clone(), a.clone()], 3), vec![3, 2, 1]);
+        assert_eq!(
+            order_of(&[t.clone(), b.clone(), a.clone()], 3),
+            vec![3, 2, 1]
+        );
         // and flipping again
         assert_eq!(order_of(&[t, a, b], 2), vec![2, 3, 1]);
     }
@@ -609,9 +736,20 @@ mod tests {
 
     #[test]
     fn always_on_top_windows_come_after_the_ordinary_ones_and_keep_their_order_among_themselves() {
-        let facts = [topmost(win(1, "t1")), win(2, "a"), topmost(win(3, "t2")), win(4, "b")];
+        let facts = [
+            topmost(win(1, "t1")),
+            win(2, "a"),
+            topmost(win(3, "t2")),
+            win(4, "b"),
+        ];
         let (chosen, _) = select(&facts, &HashMap::new(), Options::default());
-        assert_eq!(chosen.iter().map(|c| facts[c.index].hwnd).collect::<Vec<_>>(), vec![2, 4, 1, 3]);
+        assert_eq!(
+            chosen
+                .iter()
+                .map(|c| facts[c.index].hwnd)
+                .collect::<Vec<_>>(),
+            vec![2, 4, 1, 3]
+        );
     }
 
     #[test]
@@ -632,10 +770,19 @@ mod tests {
         let facts = [win(1, "a"), win(2, "b")];
         let (mut chosen, _) = select(&facts, &HashMap::new(), Options::default());
         let before = chosen.clone();
-        assert!(!promote_foreground(&mut chosen, &facts, 0), "no foreground: the first card is not the window in front");
-        assert!(!promote_foreground(&mut chosen, &facts, 99), "a foreground that is not listed (the dock, a panel) likewise");
+        assert!(
+            !promote_foreground(&mut chosen, &facts, 0),
+            "no foreground: the first card is not the window in front"
+        );
+        assert!(
+            !promote_foreground(&mut chosen, &facts, 99),
+            "a foreground that is not listed (the dock, a panel) likewise"
+        );
         assert_eq!(chosen, before);
-        assert!(promote_foreground(&mut chosen, &facts, 1), "the first window in front stays first and is found");
+        assert!(
+            promote_foreground(&mut chosen, &facts, 1),
+            "the first window in front stays first and is found"
+        );
     }
 
     #[test]

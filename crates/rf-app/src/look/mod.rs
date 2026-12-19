@@ -4,10 +4,10 @@ pub mod app;
 pub mod config;
 pub mod geometry;
 pub mod ipc;
-pub mod trace;
 pub mod lyrics;
 pub mod stream;
 pub mod system;
+pub mod trace;
 pub mod viewer;
 pub mod viewers;
 pub mod window;
@@ -39,9 +39,13 @@ pub struct LookManager {
 
 impl Global for LookManager {}
 
-
 fn rect(r: [f32; 4]) -> Rect {
-    Rect { x: r[0], y: r[1], w: r[2], h: r[3] }
+    Rect {
+        x: r[0],
+        y: r[1],
+        w: r[2],
+        h: r[3],
+    }
 }
 
 fn backdrop(s: &LookSettings) -> WindowBackgroundAppearance {
@@ -58,7 +62,11 @@ fn backdrop(s: &LookSettings) -> WindowBackgroundAppearance {
 /// back empty), so `/` becomes `\`. Elsewhere `\` is a letter of a name and `/` the separator: turning them made every file
 /// "not found" on Linux (issue 2).
 fn native(path: PathBuf) -> PathBuf {
-    if cfg!(windows) { PathBuf::from(path.to_string_lossy().replace('/', "\\")) } else { path }
+    if cfg!(windows) {
+        PathBuf::from(path.to_string_lossy().replace('/', "\\"))
+    } else {
+        path
+    }
 }
 
 impl LookManager {
@@ -76,7 +84,10 @@ impl LookManager {
     }
 
     /// Etkin pencere hâlâ açıksa onu günceller; kapanmışsa unutur.
-    fn with_active<R>(cx: &mut App, f: impl FnOnce(&mut LookWindow, &mut Window, &mut Context<LookWindow>) -> R) -> Option<R> {
+    fn with_active<R>(
+        cx: &mut App,
+        f: impl FnOnce(&mut LookWindow, &mut Window, &mut Context<LookWindow>) -> R,
+    ) -> Option<R> {
         let h = Self::global(cx).active?;
         match h.update(cx, f) {
             Ok(r) => Some(r),
@@ -145,12 +156,16 @@ impl LookManager {
             .into_iter()
             .find(|d| {
                 let b = d.visible_bounds();
-                (f32::from(b.origin.x) - work.x).abs() < 2.0 && (f32::from(b.origin.y) - work.y).abs() < 2.0
+                (f32::from(b.origin.x) - work.x).abs() < 2.0
+                    && (f32::from(b.origin.y) - work.y).abs() < 2.0
             })
             .map(|d| d.id());
         let options = WindowOptions {
             display_id,
-            window_bounds: Some(WindowBounds::Windowed(Bounds { origin: point(px(r.x), px(r.y)), size: gpui_kit::size(px(r.w), px(r.h)) })),
+            window_bounds: Some(WindowBounds::Windowed(Bounds {
+                origin: point(px(r.x), px(r.y)),
+                size: gpui_kit::size(px(r.w), px(r.h)),
+            })),
             window_min_size: Some(gpui_kit::size(px(320.), px(180.))),
             window_background: backdrop(&s),
             focus: s.look_focus_on_open,
@@ -158,7 +173,10 @@ impl LookManager {
         };
         // (a name of its own on Linux: the compositor's rules can float the preview instead of tiling it beside the list, issue 2)
         #[cfg(target_os = "linux")]
-        let options = WindowOptions { app_id: Some("com.rustyfiles.directlook".into()), ..options };
+        let options = WindowOptions {
+            app_id: Some("com.rustyfiles.directlook".into()),
+            ..options
+        };
         let show_in_taskbar = s.look_show_in_taskbar;
         match cx.open_window_sync(options, move |window, cx| {
             let hwnd = window::hwnd_of(window);
@@ -178,7 +196,9 @@ impl LookManager {
                 if !s.look_focus_on_open && !topmost {
                     let _ = h.update(cx, |_, window, _| {
                         let hwnd = window::hwnd_of(window);
-                        window.on_next_frame(move |_, _| rf_win::look::win::raise_without_focus(hwnd));
+                        window.on_next_frame(move |_, _| {
+                            rf_win::look::win::raise_without_focus(hwnd)
+                        });
                     });
                 }
                 Self::global(cx).active = Some(h);
@@ -196,7 +216,11 @@ impl LookManager {
     pub fn compare(left: PathBuf, right: PathBuf, cx: &mut App) {
         trace::start();
         let (left, right) = (native(left), native(right));
-        if Self::with_active(cx, |v, w, cx| v.set_pair(left.clone(), right.clone(), w, cx)).is_some() {
+        if Self::with_active(cx, |v, w, cx| {
+            v.set_pair(left.clone(), right.clone(), w, cx)
+        })
+        .is_some()
+        {
             return;
         }
         Self::open(left, ShowOpts::default(), Some(right), cx);
@@ -239,13 +263,14 @@ impl LookManager {
 
     /// Etkin pencereyi sabitler: açık kalır, bir sonraki önizleme yeni pencere açar.
     pub fn pin_current(cx: &mut App) {
-        let Some(h) = Self::global(cx).active.take() else { return };
-        if h
-            .update(cx, |v, _, cx| {
-                v.pinned = true;
-                cx.notify();
-            })
-            .is_ok()
+        let Some(h) = Self::global(cx).active.take() else {
+            return;
+        };
+        if h.update(cx, |v, _, cx| {
+            v.pinned = true;
+            cx.notify();
+        })
+        .is_ok()
         {
             Self::global(cx).pinned.push(h);
         }
@@ -258,11 +283,18 @@ impl LookManager {
     /// on an already-pinned preview did nothing, because pinning only ever took the active
     /// window, and a pinned window is by then no longer the active one).
     pub fn toggle_pin(handle: AnyWindowHandle, cx: &mut App) {
-        let Some(h) = handle.downcast::<LookWindow>() else { return };
+        let Some(h) = handle.downcast::<LookWindow>() else {
+            return;
+        };
         // one borrow of the manager for both slots `toggle_membership` moves between
         let m = Self::global(cx);
         if matches!(
-            toggle_membership(&mut m.active, &mut m.pinned, h, |h: &WindowHandle<LookWindow>| h.window_id()),
+            toggle_membership(
+                &mut m.active,
+                &mut m.pinned,
+                h,
+                |h: &WindowHandle<LookWindow>| h.window_id()
+            ),
             Toggle::Untracked
         ) {
             return;
@@ -311,7 +343,12 @@ enum Toggle {
 /// then is pinned in its place, so no live preview is ever dropped from tracking — issue
 /// 2381). `id_of` reads a window's identity off its handle, which keeps this testable with
 /// plain values.
-fn toggle_membership<H, I>(active: &mut Option<H>, pinned: &mut Vec<H>, handle: H, id_of: impl Fn(&H) -> I) -> Toggle
+fn toggle_membership<H, I>(
+    active: &mut Option<H>,
+    pinned: &mut Vec<H>,
+    handle: H,
+    id_of: impl Fn(&H) -> I,
+) -> Toggle
 where
     H: Copy + PartialEq,
     I: PartialEq,
@@ -348,23 +385,35 @@ mod tests {
     fn pinning_twice_unpins_the_same_window() {
         // issue 2381: pin, then click the pin button again on the pinned preview
         let (mut active, mut pinned) = (Some(1u64), Vec::new());
-        assert_eq!(toggle_membership(&mut active, &mut pinned, 1, id), Toggle::Pinned);
+        assert_eq!(
+            toggle_membership(&mut active, &mut pinned, 1, id),
+            Toggle::Pinned
+        );
         assert_eq!((active, pinned.as_slice()), (None, [1].as_slice()));
-        assert_eq!(toggle_membership(&mut active, &mut pinned, 1, id), Toggle::Unpinned);
+        assert_eq!(
+            toggle_membership(&mut active, &mut pinned, 1, id),
+            Toggle::Unpinned
+        );
         assert_eq!((active, pinned.as_slice()), (Some(1), [].as_slice()));
     }
 
     #[test]
     fn unpinning_a_pinned_window_pins_the_active_one_in_its_place() {
         let (mut active, mut pinned) = (Some(2u64), vec![1u64]);
-        assert_eq!(toggle_membership(&mut active, &mut pinned, 1, id), Toggle::Unpinned);
+        assert_eq!(
+            toggle_membership(&mut active, &mut pinned, 1, id),
+            Toggle::Unpinned
+        );
         assert_eq!((active, pinned.as_slice()), (Some(1), [2].as_slice()));
     }
 
     #[test]
     fn a_window_the_manager_does_not_track_changes_nothing() {
         let (mut active, mut pinned) = (Some(2u64), vec![1u64]);
-        assert_eq!(toggle_membership(&mut active, &mut pinned, 9, id), Toggle::Untracked);
+        assert_eq!(
+            toggle_membership(&mut active, &mut pinned, 9, id),
+            Toggle::Untracked
+        );
         assert_eq!((active, pinned.as_slice()), (Some(2), [1].as_slice()));
     }
 }

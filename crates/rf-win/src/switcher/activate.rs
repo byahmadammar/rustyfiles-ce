@@ -135,7 +135,9 @@ impl ActivateOps for Win32Ops {
     fn is_cloaked(&mut self, hwnd: isize) -> bool {
         use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
         let mut v: u32 = 0;
-        unsafe { DwmGetWindowAttribute(h(hwnd), DWMWA_CLOAKED, &mut v as *mut u32 as *mut _, 4) }.is_ok() && v != 0
+        unsafe { DwmGetWindowAttribute(h(hwnd), DWMWA_CLOAKED, &mut v as *mut u32 as *mut _, 4) }
+            .is_ok()
+            && v != 0
     }
 
     fn sleep_ms(&mut self, ms: u64) {
@@ -158,12 +160,15 @@ impl ActivateOps for Win32Ops {
 
     fn raise_attached(&mut self, hwnd: isize) {
         use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
-        use windows::Win32::UI::WindowsAndMessaging::{BringWindowToTop, GetForegroundWindow, GetWindowThreadProcessId, SetForegroundWindow};
+        use windows::Win32::UI::WindowsAndMessaging::{
+            BringWindowToTop, GetForegroundWindow, GetWindowThreadProcessId, SetForegroundWindow,
+        };
         unsafe {
             let front = GetForegroundWindow();
             let theirs = GetWindowThreadProcessId(front, None);
             let mine = GetCurrentThreadId();
-            let attached = theirs != 0 && theirs != mine && AttachThreadInput(mine, theirs, true).as_bool();
+            let attached =
+                theirs != 0 && theirs != mine && AttachThreadInput(mine, theirs, true).as_bool();
             let _ = BringWindowToTop(h(hwnd));
             let _ = SetForegroundWindow(h(hwnd));
             if attached {
@@ -173,8 +178,16 @@ impl ActivateOps for Win32Ops {
     }
 
     fn flash(&mut self, hwnd: isize) {
-        use windows::Win32::UI::WindowsAndMessaging::{FLASHW_ALL, FLASHW_TIMERNOFG, FLASHWINFO, FlashWindowEx};
-        let info = FLASHWINFO { cbSize: size_of::<FLASHWINFO>() as u32, hwnd: h(hwnd), dwFlags: FLASHW_ALL | FLASHW_TIMERNOFG, uCount: 3, dwTimeout: 0 };
+        use windows::Win32::UI::WindowsAndMessaging::{
+            FLASHW_ALL, FLASHW_TIMERNOFG, FLASHWINFO, FlashWindowEx,
+        };
+        let info = FLASHWINFO {
+            cbSize: size_of::<FLASHWINFO>() as u32,
+            hwnd: h(hwnd),
+            dwFlags: FLASHW_ALL | FLASHW_TIMERNOFG,
+            uCount: 3,
+            dwTimeout: 0,
+        };
         unsafe {
             let _ = FlashWindowEx(&info);
         }
@@ -269,28 +282,68 @@ mod tests {
     #[test]
     fn a_minimised_window_whose_restore_is_refused_is_switched_to_as_alt_tab_does() {
         // a window of a program that runs as administrator: minimised, and Windows refuses our restore
-        let mut f = Fake { exists: true, minimized_answers: usize::MAX, restore_refused: true, plain_works: true, ..Default::default() };
+        let mut f = Fake {
+            exists: true,
+            minimized_answers: usize::MAX,
+            restore_refused: true,
+            plain_works: true,
+            ..Default::default()
+        };
         assert_eq!(activate(&mut f, 7), Outcome::Done);
-        let restore = f.calls.iter().position(|c| c == "restore 7").expect("the restore is asked first");
-        let switch = f.calls.iter().position(|c| c == "switch_to 7").expect("then the Alt+Tab way");
+        let restore = f
+            .calls
+            .iter()
+            .position(|c| c == "restore 7")
+            .expect("the restore is asked first");
+        let switch = f
+            .calls
+            .iter()
+            .position(|c| c == "switch_to 7")
+            .expect("then the Alt+Tab way");
         assert!(restore < switch);
-        assert!(!f.calls.iter().any(|c| c.starts_with("sleep")), "it was restored at once: nothing was waited for");
+        assert!(
+            !f.calls.iter().any(|c| c.starts_with("sleep")),
+            "it was restored at once: nothing was waited for"
+        );
         // a restore that is taken never uses that way
-        let mut g = Fake { exists: true, minimized_answers: 2, plain_works: true, ..Default::default() };
+        let mut g = Fake {
+            exists: true,
+            minimized_answers: 2,
+            plain_works: true,
+            ..Default::default()
+        };
         assert_eq!(activate(&mut g, 7), Outcome::Done);
         assert!(!g.calls.iter().any(|c| c.starts_with("switch_to")));
     }
 
     #[test]
     fn an_ordinary_window_is_asked_to_the_front_once() {
-        let mut f = Fake { exists: true, plain_works: true, front: 99, ..Default::default() };
+        let mut f = Fake {
+            exists: true,
+            plain_works: true,
+            front: 99,
+            ..Default::default()
+        };
         assert_eq!(activate(&mut f, 7), Outcome::Done);
-        assert_eq!(calls(&f), vec!["exists 7", "minimized? false", "set_foreground 7", "root_of 7", "foreground", "cloaked? false"]);
+        assert_eq!(
+            calls(&f),
+            vec![
+                "exists 7",
+                "minimized? false",
+                "set_foreground 7",
+                "root_of 7",
+                "foreground",
+                "cloaked? false"
+            ]
+        );
     }
 
     #[test]
     fn a_window_that_is_gone_is_left_alone() {
-        let mut f = Fake { exists: false, ..Default::default() };
+        let mut f = Fake {
+            exists: false,
+            ..Default::default()
+        };
         assert_eq!(activate(&mut f, 7), Outcome::Gone);
         assert_eq!(calls(&f), vec!["exists 7"]);
     }
@@ -298,7 +351,13 @@ mod tests {
     #[test]
     fn a_minimized_window_is_restored_first_then_waited_for_then_brought_forward() {
         // minimized at the first look and at the first poll, restored at the second poll
-        let mut f = Fake { exists: true, minimized_answers: 2, plain_works: true, front: 99, ..Default::default() };
+        let mut f = Fake {
+            exists: true,
+            minimized_answers: 2,
+            plain_works: true,
+            front: 99,
+            ..Default::default()
+        };
         assert_eq!(activate(&mut f, 7), Outcome::Done);
         assert_eq!(
             calls(&f),
@@ -319,7 +378,13 @@ mod tests {
 
     #[test]
     fn a_restore_that_never_finishes_is_not_waited_for_for_ever() {
-        let mut f = Fake { exists: true, minimized_answers: usize::MAX, plain_works: true, front: 99, ..Default::default() };
+        let mut f = Fake {
+            exists: true,
+            minimized_answers: usize::MAX,
+            plain_works: true,
+            front: 99,
+            ..Default::default()
+        };
         assert_eq!(activate(&mut f, 7), Outcome::Done);
         let sleeps = f.calls.iter().filter(|c| c.starts_with("sleep")).count();
         assert_eq!(sleeps as u64, RESTORE_WAIT_MS / RESTORE_POLL_MS);
@@ -329,7 +394,13 @@ mod tests {
 
     #[test]
     fn a_refusal_is_tried_once_more_through_the_thread_input_route() {
-        let mut f = Fake { exists: true, plain_works: false, attached_works: true, front: 99, ..Default::default() };
+        let mut f = Fake {
+            exists: true,
+            plain_works: false,
+            attached_works: true,
+            front: 99,
+            ..Default::default()
+        };
         assert_eq!(activate(&mut f, 7), Outcome::Done);
         assert_eq!(
             calls(&f),
@@ -350,7 +421,13 @@ mod tests {
     #[test]
     fn a_window_that_is_in_front_but_stays_cloaked_is_not_done_it_is_flashed() {
         // the foreground window is reported as the one chosen, but DWM never shows it (a leftover frame of a closed Store app)
-        let mut f = Fake { exists: true, plain_works: true, cloaked_answers: usize::MAX, front: 99, ..Default::default() };
+        let mut f = Fake {
+            exists: true,
+            plain_works: true,
+            cloaked_answers: usize::MAX,
+            front: 99,
+            ..Default::default()
+        };
         assert_eq!(activate(&mut f, 7), Outcome::Flashed);
         assert_eq!(f.calls.last().map(String::as_str), Some("flash 7"));
         // it was waited for, but not for ever: UNCLOAK_WAIT_MS per look, two looks (the plain call and the attached route)
@@ -360,14 +437,31 @@ mod tests {
 
     #[test]
     fn a_restored_suspended_app_that_uncloaks_a_moment_later_is_done() {
-        let mut f = Fake { exists: true, minimized_answers: 1, plain_works: true, cloaked_answers: 3, front: 99, ..Default::default() };
+        let mut f = Fake {
+            exists: true,
+            minimized_answers: 1,
+            plain_works: true,
+            cloaked_answers: 3,
+            front: 99,
+            ..Default::default()
+        };
         assert_eq!(activate(&mut f, 7), Outcome::Done);
-        assert!(!f.calls.iter().any(|c| c.starts_with("flash") || c.starts_with("raise_attached")));
+        assert!(
+            !f.calls
+                .iter()
+                .any(|c| c.starts_with("flash") || c.starts_with("raise_attached"))
+        );
     }
 
     #[test]
     fn a_window_that_still_refuses_is_flashed_and_nothing_is_forced() {
-        let mut f = Fake { exists: true, plain_works: false, attached_works: false, front: 99, ..Default::default() };
+        let mut f = Fake {
+            exists: true,
+            plain_works: false,
+            attached_works: false,
+            front: 99,
+            ..Default::default()
+        };
         assert_eq!(activate(&mut f, 7), Outcome::Flashed);
         assert_eq!(f.calls.last().map(String::as_str), Some("flash 7"));
         // (that no key is ever sent is checked on the code itself: `nothing_in_the_switcher_sends_a_key...` in mod.rs)
@@ -376,14 +470,27 @@ mod tests {
     #[test]
     fn the_root_owner_in_front_counts_as_the_window_in_front() {
         // the window is a dialog; its owner is what GetForegroundWindow reports after the call
-        let mut f = Fake { exists: true, plain_works: false, attached_works: false, front: 50, root: 50, ..Default::default() };
+        let mut f = Fake {
+            exists: true,
+            plain_works: false,
+            attached_works: false,
+            front: 50,
+            root: 50,
+            ..Default::default()
+        };
         assert_eq!(activate(&mut f, 7), Outcome::Done);
         assert!(!f.calls.iter().any(|c| c.starts_with("raise_attached")));
     }
 
     #[test]
     fn nothing_in_front_is_not_success() {
-        let mut f = Fake { exists: true, plain_works: false, attached_works: false, front: 0, ..Default::default() };
+        let mut f = Fake {
+            exists: true,
+            plain_works: false,
+            attached_works: false,
+            front: 0,
+            ..Default::default()
+        };
         assert_eq!(activate(&mut f, 7), Outcome::Flashed);
     }
 

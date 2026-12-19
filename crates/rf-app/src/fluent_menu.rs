@@ -46,7 +46,10 @@ pub enum Sub {
     Items(Rc<Vec<Item>>),
     /// Filled in later through [`MenuView::set_pending`] under `key` (shell items); until
     /// then `fallback` is shown, or a "Loading…" row.
-    Pending { key: &'static str, fallback: Option<Rc<Vec<Item>>> },
+    Pending {
+        key: &'static str,
+        fallback: Option<Rc<Vec<Item>>>,
+    },
 }
 
 /// A small button at the leading edge of a row: a second way to do the row's thing ("Open in Terminal as
@@ -103,19 +106,52 @@ pub struct Half {
 }
 
 impl Half {
-    pub fn new(label: impl Into<SharedString>, icon: L, run: impl Fn(&mut Window, &mut App) + 'static) -> Self {
-        Half { label: label.into(), icon, run: Rc::new(run) }
+    pub fn new(
+        label: impl Into<SharedString>,
+        icon: L,
+        run: impl Fn(&mut Window, &mut App) + 'static,
+    ) -> Self {
+        Half {
+            label: label.into(),
+            icon,
+            run: Rc::new(run),
+        }
     }
 }
 
 impl Item {
-    pub fn action(label: impl Into<SharedString>, icon: MenuIcon, run: impl Fn(&mut Window, &mut App) + 'static) -> Self {
-        Item::Action { label: label.into(), icon, hint: None, mnemonic: None, enabled: true, checked: false, run: Rc::new(run), side: None }
+    pub fn action(
+        label: impl Into<SharedString>,
+        icon: MenuIcon,
+        run: impl Fn(&mut Window, &mut App) + 'static,
+    ) -> Self {
+        Item::Action {
+            label: label.into(),
+            icon,
+            hint: None,
+            mnemonic: None,
+            enabled: true,
+            checked: false,
+            run: Rc::new(run),
+            side: None,
+        }
     }
     /// The row gets a small button at its leading edge (see [`Side`]); the level makes room for it in every row.
-    pub fn side(mut self, icon: L, tip: impl Into<SharedString>, magic: bool, run: impl Fn(&mut Window, &mut App) + 'static) -> Self {
+    pub fn side(
+        mut self,
+        icon: L,
+        tip: impl Into<SharedString>,
+        magic: bool,
+        run: impl Fn(&mut Window, &mut App) + 'static,
+    ) -> Self {
         if let Item::Action { side, .. } = &mut self {
-            *side = Some(Side { icon, tip: tip.into(), keys: None, magic, run: Rc::new(run) });
+            *side = Some(Side {
+                icon,
+                tip: tip.into(),
+                keys: None,
+                magic,
+                run: Rc::new(run),
+            });
         }
         self
     }
@@ -128,11 +164,30 @@ impl Item {
         self
     }
     pub fn sub(label: impl Into<SharedString>, icon: MenuIcon, items: Vec<Item>) -> Self {
-        Item::Sub { hint: None, mnemonic: None, label: label.into(), icon, items: Sub::Items(Rc::new(items)), click: None }
+        Item::Sub {
+            hint: None,
+            mnemonic: None,
+            label: label.into(),
+            icon,
+            items: Sub::Items(Rc::new(items)),
+            click: None,
+        }
     }
     /// A submenu whose row does `run` when it is clicked.
-    pub fn sub_click(label: impl Into<SharedString>, icon: MenuIcon, items: Vec<Item>, run: impl Fn(&mut Window, &mut App) + 'static) -> Self {
-        Item::Sub { hint: None, mnemonic: None, label: label.into(), icon, items: Sub::Items(Rc::new(items)), click: Some(Rc::new(run)) }
+    pub fn sub_click(
+        label: impl Into<SharedString>,
+        icon: MenuIcon,
+        items: Vec<Item>,
+        run: impl Fn(&mut Window, &mut App) + 'static,
+    ) -> Self {
+        Item::Sub {
+            hint: None,
+            mnemonic: None,
+            label: label.into(),
+            icon,
+            items: Sub::Items(Rc::new(items)),
+            click: Some(Rc::new(run)),
+        }
     }
     pub fn hint(mut self, h: impl Into<SharedString>) -> Self {
         if let Item::Action { hint, .. } = &mut self {
@@ -149,7 +204,12 @@ impl Item {
     }
     pub(crate) fn mnemonic_char(&self) -> Option<char> {
         match self {
-            Item::Action { enabled: true, mnemonic, .. } | Item::Sub { mnemonic, .. } => *mnemonic,
+            Item::Action {
+                enabled: true,
+                mnemonic,
+                ..
+            }
+            | Item::Sub { mnemonic, .. } => *mnemonic,
             _ => None,
         }
     }
@@ -191,8 +251,19 @@ pub struct Quick {
 }
 
 impl Quick {
-    pub fn new(icon: L, tip: impl Into<SharedString>, enabled: bool, run: impl Fn(&mut Window, &mut App) + 'static) -> Self {
-        Self { icon, tip: tip.into(), enabled, run: Rc::new(run), key: None }
+    pub fn new(
+        icon: L,
+        tip: impl Into<SharedString>,
+        enabled: bool,
+        run: impl Fn(&mut Window, &mut App) + 'static,
+    ) -> Self {
+        Self {
+            icon,
+            tip: tip.into(),
+            enabled,
+            run: Rc::new(run),
+            key: None,
+        }
     }
 
     pub fn key(mut self, key: char) -> Self {
@@ -205,7 +276,10 @@ impl Quick {
 /// ("Share") is the name alone.
 fn split_tip(tip: &str) -> (String, Option<String>) {
     match tip.split_once("  (") {
-        Some((name, key)) if key.ends_with(')') => (name.to_string(), Some(key.trim_end_matches(')').to_string())),
+        Some((name, key)) if key.ends_with(')') => (
+            name.to_string(),
+            Some(key.trim_end_matches(')').to_string()),
+        ),
         _ => (tip.to_string(), None),
     }
 }
@@ -222,7 +296,9 @@ fn quick_into_rows(menu: Menu) -> Menu {
         .map(|q| {
             let (name, key) = split_tip(&q.tip);
             let run = q.run.clone();
-            let row = Item::action(name, MenuIcon::Lucide(q.icon), move |w, cx| run(w, cx)).enabled(q.enabled).mnemonic(q.key);
+            let row = Item::action(name, MenuIcon::Lucide(q.icon), move |w, cx| run(w, cx))
+                .enabled(q.enabled)
+                .mnemonic(q.key);
             match key {
                 Some(k) => row.hint(k),
                 None => row,
@@ -233,7 +309,10 @@ fn quick_into_rows(menu: Menu) -> Menu {
         items.push(Item::Separator);
     }
     items.extend(menu.items);
-    Menu { quick: Vec::new(), items }
+    Menu {
+        quick: Vec::new(),
+        items,
+    }
 }
 
 #[derive(Default)]
@@ -259,11 +338,19 @@ fn pending_expired(since: Option<Instant>, now: Instant) -> bool {
 
 /// The menu's width: narrower with compact menus, whose text is smaller. Like the rows it follows Settings › Appearance › "Text size".
 fn menu_w() -> f32 {
-    sized(if crate::settings::compact_menus() { 280. } else { 300. })
+    sized(if crate::settings::compact_menus() {
+        280.
+    } else {
+        300.
+    })
 }
 /// The quick bar's button row height: lower with compact menus.
 fn quick_row_h() -> f32 {
-    sized(if crate::settings::compact_menus() { 36. } else { 44. })
+    sized(if crate::settings::compact_menus() {
+        36.
+    } else {
+        44.
+    })
 }
 /// Space below the quick bar's divider, matching an ordinary `Item::Separator`'s bottom half (issue 2664).
 fn quick_sep_bottom(m: &Metrics) -> f32 {
@@ -378,32 +465,105 @@ pub fn show(menu: Menu, pos: Point<Pixels>, window: &mut Window, cx: &mut App) -
 }
 
 /// Opens a file-list context menu with Explorer-style icons when its theme is enabled.
-pub fn show_context(menu: Menu, pos: Point<Pixels>, window: &mut Window, cx: &mut App) -> Entity<MenuView> {
-    let explorer_context = cx.global::<crate::settings::Settings>().windows_file_explorer_theme;
-    show_ex(menu, pos, None, explorer_context, false, None, 0., window, cx)
+pub fn show_context(
+    menu: Menu,
+    pos: Point<Pixels>,
+    window: &mut Window,
+    cx: &mut App,
+) -> Entity<MenuView> {
+    let explorer_context = cx
+        .global::<crate::settings::Settings>()
+        .windows_file_explorer_theme;
+    show_ex(
+        menu,
+        pos,
+        None,
+        explorer_context,
+        false,
+        None,
+        0.,
+        window,
+        cx,
+    )
 }
 
 /// [`show_context`] with the lazy submenu `hold` held back from the start (see [`MenuView::hold_back`]): taken out before the menu's
 /// window is made, so the window does not open with the row's height and then shrink (issue 368).
-pub fn show_context_holding(menu: Menu, pos: Point<Pixels>, hold: &'static str, window: &mut Window, cx: &mut App) -> Entity<MenuView> {
-    let explorer_context = cx.global::<crate::settings::Settings>().windows_file_explorer_theme;
-    show_ex(menu, pos, None, explorer_context, false, Some(hold), 0., window, cx)
+pub fn show_context_holding(
+    menu: Menu,
+    pos: Point<Pixels>,
+    hold: &'static str,
+    window: &mut Window,
+    cx: &mut App,
+) -> Entity<MenuView> {
+    let explorer_context = cx
+        .global::<crate::settings::Settings>()
+        .windows_file_explorer_theme;
+    show_ex(
+        menu,
+        pos,
+        None,
+        explorer_context,
+        false,
+        Some(hold),
+        0.,
+        window,
+        cx,
+    )
 }
 
 /// Opens a file-list context menu with the original app icons.
-pub fn show_context_original_icons(menu: Menu, pos: Point<Pixels>, window: &mut Window, cx: &mut App) -> Entity<MenuView> {
-    let explorer_context = cx.global::<crate::settings::Settings>().windows_file_explorer_theme;
-    show_ex(menu, pos, None, explorer_context, true, None, 0., window, cx)
+pub fn show_context_original_icons(
+    menu: Menu,
+    pos: Point<Pixels>,
+    window: &mut Window,
+    cx: &mut App,
+) -> Entity<MenuView> {
+    let explorer_context = cx
+        .global::<crate::settings::Settings>()
+        .windows_file_explorer_theme;
+    show_ex(
+        menu,
+        pos,
+        None,
+        explorer_context,
+        true,
+        None,
+        0.,
+        window,
+        cx,
+    )
 }
 
 /// Desktop menus match the Dock's glass in Automatic mode, even when their own window has no glass.
-pub fn show_on_glass(menu: Menu, pos: Point<Pixels>, window: &mut Window, cx: &mut App) -> Entity<MenuView> {
-    show_ex(menu, pos, Some(crate::settings::glass_available()), false, false, None, 0., window, cx)
+pub fn show_on_glass(
+    menu: Menu,
+    pos: Point<Pixels>,
+    window: &mut Window,
+    cx: &mut App,
+) -> Entity<MenuView> {
+    show_ex(
+        menu,
+        pos,
+        Some(crate::settings::glass_available()),
+        false,
+        false,
+        None,
+        0.,
+        window,
+        cx,
+    )
 }
 
 /// [`show`] at least `width` wide: a menu of long names (Windows Terminal's profiles, "Developer Command Prompt for VS 18") that
 /// the usual width would cut short. Its submenus are as wide.
-pub fn show_wide(menu: Menu, pos: Point<Pixels>, width: f32, window: &mut Window, cx: &mut App) -> Entity<MenuView> {
+pub fn show_wide(
+    menu: Menu,
+    pos: Point<Pixels>,
+    width: f32,
+    window: &mut Window,
+    cx: &mut App,
+) -> Entity<MenuView> {
     show_ex(menu, pos, None, false, false, None, width, window, cx)
 }
 
@@ -423,11 +583,21 @@ fn show_ex(
         close(window, cx);
     }
     let material = cx.global::<crate::settings::Settings>().menu_material;
-    let auto_liquid = auto_liquid.unwrap_or_else(|| crate::glass::liquid(crate::look::window::hwnd_of(window)));
-    let (liquid, background) = material.resolve(auto_liquid, explorer_context, crate::settings::materials_available(), crate::settings::glass_available());
+    let auto_liquid =
+        auto_liquid.unwrap_or_else(|| crate::glass::liquid(crate::look::window::hwnd_of(window)));
+    let (liquid, background) = material.resolve(
+        auto_liquid,
+        explorer_context,
+        crate::settings::materials_available(),
+        crate::settings::glass_available(),
+    );
     let restore = window.focused(cx);
     let main = window.window_handle();
-    let menu = if cx.global::<crate::settings::Settings>().menu.quick_as_rows { quick_into_rows(menu) } else { menu };
+    let menu = if cx.global::<crate::settings::Settings>().menu.quick_as_rows {
+        quick_into_rows(menu)
+    } else {
+        menu
+    };
     let view = cx.new(|cx| MenuView {
         quick: menu.quick,
         root: Rc::new(menu.items),
@@ -443,7 +613,8 @@ fn show_ex(
         popup: None,
         liquid,
         explorer_context,
-        windows_icons: explorer_context || cx.global::<crate::settings::Settings>().menu_windows_icons,
+        windows_icons: explorer_context
+            || cx.global::<crate::settings::Settings>().menu_windows_icons,
         background,
         original_icons,
         min_w,
@@ -461,11 +632,28 @@ fn show_ex(
     // menu inside the window.
     if !in_window_menus() {
         let anchor = window.bounds().origin + pos;
-        let area = window.display(cx).map(|d| d.bounds()).unwrap_or_else(|| window.bounds());
+        let area = window
+            .display(cx)
+            .map(|d| d.bounds())
+            .unwrap_or_else(|| window.bounds());
         let display = crate::theme::popup_display(window, cx);
         let wins: Wins = Default::default();
-        view.update(cx, |m, _| m.popup = Some(PopupState { anchor, area, display, wins: wins.clone() }));
-        cx.set_global(Host(Some(HostState { main, view: view.clone(), restore: restore.clone(), popup: true, wins, on_dismiss: Default::default() })));
+        view.update(cx, |m, _| {
+            m.popup = Some(PopupState {
+                anchor,
+                area,
+                display,
+                wins: wins.clone(),
+            })
+        });
+        cx.set_global(Host(Some(HostState {
+            main,
+            view: view.clone(),
+            restore: restore.clone(),
+            popup: true,
+            wins,
+            on_dismiss: Default::default(),
+        })));
         gpui_platform_windows::KEEP_ACTIVE_LOOK.store(true, std::sync::atomic::Ordering::Relaxed);
         if sync_popups(&view, cx) {
             // follow level changes (submenus opening, shell items arriving)
@@ -482,7 +670,14 @@ fn show_ex(
         gpui_platform_windows::KEEP_ACTIVE_LOOK.store(false, std::sync::atomic::Ordering::Relaxed);
         view.update(cx, |m, _| m.popup = None);
     }
-    cx.set_global(Host(Some(HostState { main, view: view.clone(), restore, popup: false, wins: Default::default(), on_dismiss: Default::default() })));
+    cx.set_global(Host(Some(HostState {
+        main,
+        view: view.clone(),
+        restore,
+        popup: false,
+        wins: Default::default(),
+        on_dismiss: Default::default(),
+    })));
     window.focus(&view.read(cx).focus.clone(), cx);
     window.refresh();
     view
@@ -527,11 +722,24 @@ pub fn current(window: &Window, cx: &App) -> Option<Entity<MenuView>> {
 /// The screen rectangle of a window of ours (device px); `None` when it is gone.
 #[cfg(windows)]
 fn screen_rect(w: AnyWindowHandle, cx: &mut App) -> Option<rf_win::dock::layout::Rect> {
-    let hwnd = w.update(cx, |_, window, _| crate::look::window::hwnd_of(window)).ok()?;
+    let hwnd = w
+        .update(cx, |_, window, _| crate::look::window::hwnd_of(window))
+        .ok()?;
     let mut r = windows::Win32::Foundation::RECT::default();
     // SAFETY: a plain read of a window's rectangle.
-    unsafe { windows::Win32::UI::WindowsAndMessaging::GetWindowRect(windows::Win32::Foundation::HWND(hwnd as *mut _), &mut r).ok()? };
-    Some(rf_win::dock::layout::Rect { left: r.left, top: r.top, right: r.right, bottom: r.bottom })
+    unsafe {
+        windows::Win32::UI::WindowsAndMessaging::GetWindowRect(
+            windows::Win32::Foundation::HWND(hwnd as *mut _),
+            &mut r,
+        )
+        .ok()?
+    };
+    Some(rf_win::dock::layout::Rect {
+        left: r.left,
+        top: r.top,
+        right: r.right,
+        bottom: r.bottom,
+    })
 }
 
 #[cfg(not(windows))]
@@ -568,7 +776,11 @@ pub(crate) fn capture_in_front() -> bool {
 /// screenshot's overlay ([`capture_in_front`]) it waits, and once the overlay is gone runs only if the window is still not the active
 /// one: the overlay mostly gives the foreground back to it, but when it does not (the capture program's own window comes up, or a
 /// click went elsewhere) the window is not told again that it is not active.
-pub(crate) fn observe_lost<T: 'static>(window: &mut Window, cx: &mut Context<T>, lost: impl Fn(&mut T, &mut Window, &mut Context<T>) + 'static) -> Subscription {
+pub(crate) fn observe_lost<T: 'static>(
+    window: &mut Window,
+    cx: &mut Context<T>,
+    lost: impl Fn(&mut T, &mut Window, &mut Context<T>) + 'static,
+) -> Subscription {
     let lost = Rc::new(lost);
     cx.observe_window_activation(window, move |this, window, cx| {
         if window.is_window_active() {
@@ -618,7 +830,9 @@ fn watch_orphan(view: Entity<MenuView>, cx: &mut App) {
         loop {
             cx.background_executor().timer(ORPHAN_LOOK).await;
             let go_on = cx.update(|cx| {
-                let Some(h) = host(cx).filter(|h| h.view == view && h.popup) else { return false };
+                let Some(h) = host(cx).filter(|h| h.view == view && h.popup) else {
+                    return false;
+                };
                 if crate::snip::active(cx) {
                     was_down = geo::any_button_down();
                     return true;
@@ -630,13 +844,21 @@ fn watch_orphan(view: Entity<MenuView>, cx: &mut App) {
                 // (a press counts as outside only when every window of the menu could be asked and none holds the pointer)
                 let outside = pressed
                     && geo::cursor().is_some_and(|c| {
-                        let rects: Vec<_> = wins.iter().filter_map(|w| screen_rect(*w, cx)).collect();
+                        let rects: Vec<_> =
+                            wins.iter().filter_map(|w| screen_rect(*w, cx)).collect();
                         rects.len() == wins.len() && !rects.iter().any(|r| r.contains(c.0, c.1))
                     });
                 // (a screenshot is being taken: the overlay is in front and the user drags over it, see `capture_in_front`)
-                if geo::menu_orphaned(outside, front_is_ours(), opened.elapsed().as_millis() as u64) && !capture_in_front() {
+                if geo::menu_orphaned(
+                    outside,
+                    front_is_ours(),
+                    opened.elapsed().as_millis() as u64,
+                ) && !capture_in_front()
+                {
                     log::info!("menu: put away by its watch (it was not the window in front)");
-                    let _ = h.main.update(cx, |_, window, cx| close_inner(false, window, cx));
+                    let _ = h
+                        .main
+                        .update(cx, |_, window, cx| close_inner(false, window, cx));
                     return false;
                 }
                 true
@@ -697,7 +919,8 @@ fn close_inner(restore_window: bool, window: &mut Window, cx: &mut App) {
         }
         match after_close(restore_window, cx.active_window() == Some(h.main)) {
             AfterClose::Restore => {
-                let hwnd = h.main
+                let hwnd = h
+                    .main
                     .update(cx, |_, window, cx| {
                         if let Some(f) = &h.restore {
                             window.focus(f, cx);
@@ -707,7 +930,8 @@ fn close_inner(restore_window: bool, window: &mut Window, cx: &mut App) {
                     })
                     .unwrap_or(0);
                 if hwnd != 0 {
-                    cx.spawn(async move |_| rf_win::window::bring_to_front_quietly(hwnd)).detach();
+                    cx.spawn(async move |_| rf_win::window::bring_to_front_quietly(hwnd))
+                        .detach();
                 }
             }
             AfterClose::RefreshMain => {
@@ -726,7 +950,11 @@ fn close_inner(restore_window: bool, window: &mut Window, cx: &mut App) {
 /// Skipped if another menu opened meanwhile (issue 203) or if the command opened a new window
 /// (issue 658: GPUI's `activate_window()` runs asynchronously on the next loop turn and would pull
 /// focus back from the newly opened window).
-fn should_reactivate_menu_owner<T: PartialEq>(menu_reopened: bool, before: &[T], now: &[T]) -> bool {
+fn should_reactivate_menu_owner<T: PartialEq>(
+    menu_reopened: bool,
+    before: &[T],
+    now: &[T],
+) -> bool {
     !menu_reopened && !now.iter().any(|id| !before.contains(id))
 }
 
@@ -764,9 +992,12 @@ fn run_in_main(run: Run, window: &mut Window, cx: &mut App) {
             cx.defer(move |cx| {
                 let now: Vec<WindowId> = cx.windows().into_iter().map(|w| w.window_id()).collect();
                 if should_reactivate_menu_owner(host(cx).is_some(), &before, &now) {
-                    let hwnd = main.update(cx, |_, window, _| crate::look::window::hwnd_of(window)).unwrap_or(0);
+                    let hwnd = main
+                        .update(cx, |_, window, _| crate::look::window::hwnd_of(window))
+                        .unwrap_or(0);
                     if hwnd != 0 {
-                        cx.spawn(async move |_| rf_win::window::bring_to_front_quietly(hwnd)).detach();
+                        cx.spawn(async move |_| rf_win::window::bring_to_front_quietly(hwnd))
+                            .detach();
                     }
                 }
             });
@@ -785,13 +1016,20 @@ fn sync_popups(view: &Entity<MenuView>, cx: &mut App) -> bool {
         let wanted: Vec<LevelKey> = rects
             .iter()
             .enumerate()
-            .map(|(lv, r)| LevelKey { root_gen: m.root_gen, path: m.open[..lv].to_vec(), bounds: *r })
+            .map(|(lv, r)| LevelKey {
+                root_gen: m.root_gen,
+                path: m.open[..lv].to_vec(),
+                bounds: *r,
+            })
             .collect();
         let have: Vec<(AnyWindowHandle, LevelKey)> = pp.wins.borrow().clone();
         (
             wanted,
             have,
-            matches!(cx.window_appearance(), WindowAppearance::Dark | WindowAppearance::VibrantDark),
+            matches!(
+                cx.window_appearance(),
+                WindowAppearance::Dark | WindowAppearance::VibrantDark
+            ),
             m.liquid,
             display,
             m.background,
@@ -802,12 +1040,26 @@ fn sync_popups(view: &Entity<MenuView>, cx: &mut App) -> bool {
         crate::settings::ThemePref::Dark | crate::settings::ThemePref::Black => true,
         crate::settings::ThemePref::System => dark,
     };
-    let keep = have.iter().zip(&wanted).take_while(|(h, w)| h.1 == **w).count();
+    let keep = have
+        .iter()
+        .zip(&wanted)
+        .take_while(|(h, w)| h.1 == **w)
+        .count();
     let mut wins: Vec<(AnyWindowHandle, LevelKey)> = have[..keep].to_vec();
     // open the new ones first (so focus moves to a menu window, never to nothing), then drop
     // the stale ones
     for (lv, key) in wanted.iter().enumerate().skip(keep) {
-        match open_level(view.clone(), lv, key.bounds, lv == 0, dark, liquid, display, background, cx) {
+        match open_level(
+            view.clone(),
+            lv,
+            key.bounds,
+            lv == 0,
+            dark,
+            liquid,
+            display,
+            background,
+            cx,
+        ) {
             Some(h) => wins.push((h, key.clone())),
             None if lv == 0 => return false,
             None => break,
@@ -925,11 +1177,15 @@ impl LevelView {
             observe_lost(window, cx, |this: &mut Self, _, cx| {
                 let menu = this.menu.clone();
                 cx.defer(move |cx| {
-                    let Some(h) = host(cx).filter(|h| h.view == menu) else { return };
+                    let Some(h) = host(cx).filter(|h| h.view == menu) else {
+                        return;
+                    };
                     let ours: Vec<AnyWindowHandle> = h.wins.borrow().iter().map(|w| w.0).collect();
                     let active = cx.active_window();
                     if active.is_none_or(|a| !ours.contains(&a)) {
-                        let _ = h.main.update(cx, |_, window, cx| close_inner(false, window, cx));
+                        let _ = h
+                            .main
+                            .update(cx, |_, window, cx| close_inner(false, window, cx));
                     }
                 });
             }),
@@ -938,9 +1194,20 @@ impl LevelView {
         if level == 0 {
             window.focus(&focus, cx);
         }
-        let glass = liquid.map(|dark| PopupGlass::start(crate::look::window::hwnd_of(window), dark));
-        let watch = glass.is_some().then(|| glass_watch::watch(cx, |this: &mut Self| this.glass.as_mut()));
-        Self { menu, level, opaque, focus, glass, _watch: watch, _subs: subs }
+        let glass =
+            liquid.map(|dark| PopupGlass::start(crate::look::window::hwnd_of(window), dark));
+        let watch = glass
+            .is_some()
+            .then(|| glass_watch::watch(cx, |this: &mut Self| this.glass.as_mut()));
+        Self {
+            menu,
+            level,
+            opaque,
+            focus,
+            glass,
+            _watch: watch,
+            _subs: subs,
+        }
     }
 }
 
@@ -951,7 +1218,10 @@ impl Render for LevelView {
         let vh = f32::from(window.viewport_size().height);
         let panel = self.menu.update(cx, |m, cx| {
             let levels = m.levels();
-            levels.get(level).cloned().map(|items| m.render_level(level, &items, &p, Some(vh), cx))
+            levels
+                .get(level)
+                .cloned()
+                .map(|items| m.render_level(level, &items, &p, Some(vh), cx))
         });
         // the highlight capsule is still gliding: draw again next frame (and only then)
         if self.menu.read(cx).glide_busy(level) {
@@ -959,15 +1229,29 @@ impl Render for LevelView {
         }
         // Solid menus take their colors from the theme.
         let surface = if self.opaque {
-            div().size_full().rounded(theme::RADIUS).bg(p.card_bg).border_1().border_color(p.border).shadow_lg()
+            div()
+                .size_full()
+                .rounded(theme::RADIUS)
+                .bg(p.card_bg)
+                .border_1()
+                .border_color(p.border)
+                .shadow_lg()
         } else {
-            let fill = self.glass.as_ref().map(|g| glass_watch::panel_fill(p.dark, g.fallback())).or_else(|| theme::popup_fill(&p));
+            let fill = self
+                .glass
+                .as_ref()
+                .map(|g| glass_watch::panel_fill(p.dark, g.fallback()))
+                .or_else(|| theme::popup_fill(&p));
             div().size_full().when_some(fill, |d, f| d.bg(f))
         };
         surface
             .track_focus(&self.focus)
             // (a window of its own, opened without the main window's root: the font chosen in Settings is set here, issue 913)
-            .font_family(gpui_kit::component::theme::Theme::global(cx).font_family.clone())
+            .font_family(
+                gpui_kit::component::theme::Theme::global(cx)
+                    .font_family
+                    .clone(),
+            )
             .text_color(p.text)
             .on_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
                 this.menu.update(cx, |m, cx| m.on_key(ev, window, cx));
@@ -1016,7 +1300,13 @@ pub fn shell_icon(icon: &rf_win::ctxmenu::ShellIcon, cx: &mut App) -> Option<Arc
     let mut h = std::collections::hash_map::DefaultHasher::new();
     (icon.width, icon.height, false).hash(&mut h);
     icon.bgra.hash(&mut h);
-    cached_bgra_image(h.finish(), icon.width, icon.height, || icon.bgra.clone(), cx)
+    cached_bgra_image(
+        h.finish(),
+        icon.width,
+        icon.height,
+        || icon.bgra.clone(),
+        cx,
+    )
 }
 
 /// Converts a shell context-menu icon into a [`MenuIcon`]: monochrome 1-bit masks keep their mask
@@ -1025,7 +1315,9 @@ pub fn shell_menu_icon(icon: &rf_win::ctxmenu::ShellIcon, cx: &mut App) -> MenuI
     if icon.monochrome {
         MenuIcon::Mask(Arc::new(icon.clone()))
     } else {
-        shell_icon(icon, cx).map(MenuIcon::Image).unwrap_or(MenuIcon::None)
+        shell_icon(icon, cx)
+            .map(MenuIcon::Image)
+            .unwrap_or(MenuIcon::None)
     }
 }
 
@@ -1047,7 +1339,11 @@ fn tint_monochrome_bgra(mask_bgra: &[u8], color: Hsla) -> Vec<u8> {
     out
 }
 
-fn shell_mask_image(icon: &rf_win::ctxmenu::ShellIcon, color: Hsla, cx: &mut App) -> Option<Arc<RenderImage>> {
+fn shell_mask_image(
+    icon: &rf_win::ctxmenu::ShellIcon,
+    color: Hsla,
+    cx: &mut App,
+) -> Option<Arc<RenderImage>> {
     use std::hash::{Hash, Hasher};
     let c: gpui_kit::Rgba = color.into();
     let ch = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
@@ -1055,7 +1351,13 @@ fn shell_mask_image(icon: &rf_win::ctxmenu::ShellIcon, color: Hsla, cx: &mut App
     let mut h = std::collections::hash_map::DefaultHasher::new();
     (icon.width, icon.height, true, rgba_key).hash(&mut h);
     icon.bgra.hash(&mut h);
-    cached_bgra_image(h.finish(), icon.width, icon.height, || tint_monochrome_bgra(&icon.bgra, color), cx)
+    cached_bgra_image(
+        h.finish(),
+        icon.width,
+        icon.height,
+        || tint_monochrome_bgra(&icon.bgra, color),
+        cx,
+    )
 }
 
 /// What the highlight capsule of one level does.
@@ -1071,22 +1373,34 @@ enum Capsule {
 
 /// The row the highlight capsule sits behind in level `lv`: the keyboard's or the pointer's row (`hl` is (level, row)), else the row
 /// whose submenu is open (`open[lv]`).
-fn capsule_target(hl: Option<(usize, usize)>, open: &[usize], lv: usize, items: &[Item]) -> Capsule {
+fn capsule_target(
+    hl: Option<(usize, usize)>,
+    open: &[usize],
+    lv: usize,
+    items: &[Item],
+) -> Capsule {
     let on_level = hl.filter(|&(l, ix)| l == lv && ix < items.len());
-    if let Some((_, ix)) = on_level.filter(|&(_, ix)| items[ix].selectable() && !matches!(items[ix], Item::Pair { .. })) {
+    if let Some((_, ix)) = on_level
+        .filter(|&(_, ix)| items[ix].selectable() && !matches!(items[ix], Item::Pair { .. }))
+    {
         return Capsule::Row(ix);
     }
     if let Some(ix) = open.get(lv).copied().filter(|&ix| ix < items.len()) {
         return Capsule::Row(ix);
     }
-    if on_level.is_some() { Capsule::Hidden } else { Capsule::Gone }
+    if on_level.is_some() {
+        Capsule::Hidden
+    } else {
+        Capsule::Gone
+    }
 }
 
 /// A list without separators at its ends or two in a row (what is left when a row between them goes).
 pub(crate) fn without_stray_separators(items: Vec<Item>) -> Vec<Item> {
     let mut out: Vec<Item> = Vec::with_capacity(items.len());
     for it in items {
-        if matches!(it, Item::Separator) && out.last().is_none_or(|l| matches!(l, Item::Separator)) {
+        if matches!(it, Item::Separator) && out.last().is_none_or(|l| matches!(l, Item::Separator))
+        {
             continue;
         }
         out.push(it);
@@ -1098,7 +1412,9 @@ pub(crate) fn without_stray_separators(items: Vec<Item>) -> Vec<Item> {
 }
 
 fn level_height(items: &[Item], quick: bool, m: &Metrics) -> f32 {
-    m.pad_y * 2. + if quick { quick_h(m) } else { 0. } + items.iter().map(|i| i.height(m)).sum::<f32>()
+    m.pad_y * 2.
+        + if quick { quick_h(m) } else { 0. }
+        + items.iter().map(|i| i.height(m)).sum::<f32>()
 }
 
 /// The height a level's own window is opened at: `level_height` counts the content only, but the opaque panel's `border_1`
@@ -1151,13 +1467,18 @@ impl MenuView {
 
     /// Replaces the lazy submenu `key` in the top level by its (loaded) items.
     pub fn inline_pending(&mut self, key: &'static str, cx: &mut Context<Self>) {
-        let Some(Pending::Ready(items)) = self.pending.get(key) else { return };
+        let Some(Pending::Ready(items)) = self.pending.get(key) else {
+            return;
+        };
         let items = items.clone();
         let mut at = None;
         let mut root: Vec<Item> = Vec::with_capacity(self.root.len() + items.len());
         for (i, it) in self.root.iter().enumerate() {
             match it {
-                Item::Sub { items: Sub::Pending { key: k, .. }, .. } if *k == key => {
+                Item::Sub {
+                    items: Sub::Pending { key: k, .. },
+                    ..
+                } if *k == key => {
                     at.get_or_insert(i);
                     root.extend(items.iter().cloned());
                 }
@@ -1187,7 +1508,9 @@ impl MenuView {
     /// Takes the lazy submenu `key` out of the menu for now: it is added at the end (after a line) when its items arrive and are not
     /// empty, and never shown when they are (issue 368: "Show more options" showed for a moment and then went).
     pub fn hold_back(&mut self, key: &'static str) {
-        let pos = self.root.iter().position(|it| matches!(it, Item::Sub { items: Sub::Pending { key: k, .. }, .. } if *k == key));
+        let pos = self.root.iter().position(
+            |it| matches!(it, Item::Sub { items: Sub::Pending { key: k, .. }, .. } if *k == key),
+        );
         if let Some(ix) = pos {
             let mut root: Vec<Item> = self.root.iter().cloned().collect();
             let item = root.remove(ix);
@@ -1200,7 +1523,10 @@ impl MenuView {
         self.pending_since.remove(key);
         let empty = matches!(&p, Pending::Ready(v) if v.is_empty());
         // a held-back row whose items came: it joins the menu at the end
-        if !empty && matches!(p, Pending::Ready(_)) && let Some(item) = self.held.remove(key) {
+        if !empty
+            && matches!(p, Pending::Ready(_))
+            && let Some(item) = self.held.remove(key)
+        {
             let mut root: Vec<Item> = self.root.iter().cloned().collect();
             root.push(Item::Separator);
             root.push(item);
@@ -1228,11 +1554,19 @@ impl MenuView {
 
     fn sub_items(&self, item: &Item) -> Option<Rc<Vec<Item>>> {
         match item {
-            Item::Sub { items: Sub::Items(v), .. } => Some(v.clone()),
-            Item::Sub { items: Sub::Pending { key, fallback }, .. } => Some(match (self.pending.get(key), fallback) {
+            Item::Sub {
+                items: Sub::Items(v),
+                ..
+            } => Some(v.clone()),
+            Item::Sub {
+                items: Sub::Pending { key, fallback },
+                ..
+            } => Some(match (self.pending.get(key), fallback) {
                 (Some(Pending::Ready(v)), _) if !v.is_empty() => v.clone(),
                 (Some(Pending::Ready(_) | Pending::Failed), Some(f)) | (None, Some(f)) => f.clone(),
-                (Some(Pending::Ready(_)), None) => Rc::new(vec![placeholder(crate::t!("Başka seçenek yok"))]),
+                (Some(Pending::Ready(_)), None) => {
+                    Rc::new(vec![placeholder(crate::t!("Başka seçenek yok"))])
+                }
                 (None, None) => {
                     // A submenu opened while still loading gets a deadline (issues 2115, 2756):
                     // past it, the row degrades to the failure text instead of spinning for good.
@@ -1242,7 +1576,9 @@ impl MenuView {
                         Rc::new(vec![placeholder(crate::t!("Yükleniyor…"))])
                     }
                 }
-                (Some(Pending::Failed), None) => Rc::new(vec![placeholder(crate::t!("Seçenekler yüklenemedi"))]),
+                (Some(Pending::Failed), None) => {
+                    Rc::new(vec![placeholder(crate::t!("Seçenekler yüklenemedi"))])
+                }
             }),
             _ => None,
         }
@@ -1260,7 +1596,9 @@ impl MenuView {
     /// that never arrives degrades to the failure row on time instead of only when something
     /// else repaints.
     fn wake_at_deadlines(&self, cx: &mut Context<Self>) {
-        let Some(next) = self.pending_since.values().min().copied() else { return };
+        let Some(next) = self.pending_since.values().min().copied() else {
+            return;
+        };
         let wait = (PENDING_WAIT.saturating_sub(next.elapsed())).max(Duration::from_millis(50));
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(wait).await;
@@ -1274,11 +1612,19 @@ impl MenuView {
         let mut lvl = 0usize;
         let mut items = self.root.clone();
         while let Some(&ix) = self.open.get(lvl) {
-            let Some(item) = items.get(ix).cloned() else { break };
-            if let Item::Sub { items: Sub::Pending { key, .. }, .. } = &item {
+            let Some(item) = items.get(ix).cloned() else {
+                break;
+            };
+            if let Item::Sub {
+                items: Sub::Pending { key, .. },
+                ..
+            } = &item
+            {
                 self.note_pending_opened(key);
             }
-            let Some(next) = levels.get(lvl + 1).cloned() else { break };
+            let Some(next) = levels.get(lvl + 1).cloned() else {
+                break;
+            };
             items = next;
             lvl += 1;
         }
@@ -1288,7 +1634,9 @@ impl MenuView {
     fn levels(&self) -> Vec<Rc<Vec<Item>>> {
         let mut out = vec![self.root.clone()];
         for &ix in &self.open {
-            let Some(item) = out.last().and_then(|l| l.get(ix)).cloned() else { break };
+            let Some(item) = out.last().and_then(|l| l.get(ix)).cloned() else {
+                break;
+            };
             match self.sub_items(&item) {
                 Some(v) => out.push(v),
                 None => break,
@@ -1302,13 +1650,26 @@ impl MenuView {
     }
 
     /// `open_sub`: a submenu row opens its submenu even when a click on it does something (the right arrow).
-    fn activate_as(&mut self, level: usize, ix: usize, open_sub: bool, window: &mut Window, cx: &mut Context<Self>) {
+    fn activate_as(
+        &mut self,
+        level: usize,
+        ix: usize,
+        open_sub: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let levels = self.levels();
-        let Some(item) = levels.get(level).and_then(|l| l.get(ix)).cloned() else { return };
+        let Some(item) = levels.get(level).and_then(|l| l.get(ix)).cloned() else {
+            return;
+        };
         match item {
-            Item::Action { enabled: true, run, .. } => run_in_main(run, window, cx),
+            Item::Action {
+                enabled: true, run, ..
+            } => run_in_main(run, window, cx),
             Item::Pair { right, .. } => run_in_main(right.run, window, cx),
-            Item::Sub { click: Some(run), .. } if !open_sub => run_in_main(run, window, cx),
+            Item::Sub {
+                click: Some(run), ..
+            } if !open_sub => run_in_main(run, window, cx),
             Item::Sub { .. } => {
                 self.open.truncate(level);
                 self.open.push(ix);
@@ -1364,7 +1725,11 @@ impl MenuView {
             return;
         }
         // usize::MAX = "before the first / after the last"
-        let mut i = if start == usize::MAX { if dir > 0 { -1 } else { n } } else { start as isize };
+        let mut i = if start == usize::MAX {
+            if dir > 0 { -1 } else { n }
+        } else {
+            start as isize
+        };
         for _ in 0..n {
             i = (i + dir).rem_euclid(n);
             if items[i as usize].selectable() {
@@ -1386,13 +1751,18 @@ impl MenuView {
                 // a list taller than the screen scrolls with the highlight (discussion 1868: only the mouse moved it). In the liquid
                 // look the highlight's capsule is the list's first child, so the rows come one later.
                 if let Some((lv, ix)) = self.hl {
-                    self.scroll_of(lv).scroll_to_item(ix + usize::from(self.liquid));
+                    self.scroll_of(lv)
+                        .scroll_to_item(ix + usize::from(self.liquid));
                 }
                 cx.notify();
             }
             "right" => {
                 if let Some((lv, ix)) = self.hl {
-                    let is_sub = self.levels().get(lv).and_then(|l| l.get(ix)).is_some_and(|i| matches!(i, Item::Sub { .. }));
+                    let is_sub = self
+                        .levels()
+                        .get(lv)
+                        .and_then(|l| l.get(ix))
+                        .is_some_and(|i| matches!(i, Item::Sub { .. }));
                     if is_sub {
                         self.activate_as(lv, ix, true, window, cx);
                     }
@@ -1409,11 +1779,19 @@ impl MenuView {
             // Shift+Enter: the row's side button, or a pair row's left half (the keyboard's way to them: a mouse clicks them)
             "enter" | "space" if ev.keystroke.modifiers.shift => {
                 if let Some((lv, ix)) = self.hl {
-                    let second = self.levels().get(lv).and_then(|l| l.get(ix)).and_then(|i| match i {
-                        Item::Action { enabled: true, side: Some(s), .. } => Some(s.run.clone()),
-                        Item::Pair { left, .. } => Some(left.run.clone()),
-                        _ => None,
-                    });
+                    let second =
+                        self.levels()
+                            .get(lv)
+                            .and_then(|l| l.get(ix))
+                            .and_then(|i| match i {
+                                Item::Action {
+                                    enabled: true,
+                                    side: Some(s),
+                                    ..
+                                } => Some(s.run.clone()),
+                                Item::Pair { left, .. } => Some(left.run.clone()),
+                                _ => None,
+                            });
                     match second {
                         Some(run) => run_in_main(run, window, cx),
                         None => self.activate(lv, ix, window, cx),
@@ -1427,7 +1805,12 @@ impl MenuView {
             }
             _ => {
                 let m = ev.keystroke.modifiers;
-                let candidates = mnemonic_candidates(key, ev.keystroke.key_char.as_deref(), m.control, m.platform);
+                let candidates = mnemonic_candidates(
+                    key,
+                    ev.keystroke.key_char.as_deref(),
+                    m.control,
+                    m.platform,
+                );
                 let levels = self.levels();
                 let lv = levels.len().saturating_sub(1);
                 let Some(items) = levels.get(lv) else { return };
@@ -1440,7 +1823,12 @@ impl MenuView {
                     .unwrap_or(MnemonicMatch::None);
                 // nothing in the list has that letter: the row of buttons at the top (Cut, Copy, Delete…) may (Discussion 721)
                 if hit == MnemonicMatch::None && lv == 0 {
-                    let quick = candidates.into_iter().flatten().find_map(|ch| self.quick.iter().find(|q| q.enabled && q.key == Some(ch)).map(|q| q.run.clone()));
+                    let quick = candidates.into_iter().flatten().find_map(|ch| {
+                        self.quick
+                            .iter()
+                            .find(|q| q.enabled && q.key == Some(ch))
+                            .map(|q| q.run.clone())
+                    });
                     if let Some(run) = quick {
                         run_in_main(run, window, cx);
                         cx.stop_propagation();
@@ -1473,13 +1861,19 @@ impl MenuView {
             let run = q.run.clone();
             let tip = q.tip.clone();
             let icon = q.icon;
-            let tint = (!self.original_icons && self.windows_icons).then(|| explorer_icon_color(icon, p.dark)).flatten();
+            let tint = (!self.original_icons && self.windows_icons)
+                .then(|| explorer_icon_color(icon, p.dark))
+                .flatten();
             row = row.child(
                 div()
                     .id(("mq", i))
                     .when(explorer_toolbar, |d| d.flex_1())
                     .when(!explorer_toolbar, |d| d.w(px(sized(36.))))
-                    .h(px(sized(if crate::settings::compact_menus() { 28. } else { 32. })))
+                    .h(px(sized(if crate::settings::compact_menus() {
+                        28.
+                    } else {
+                        32.
+                    })))
                     .flex()
                     .items_center()
                     .justify_center()
@@ -1489,7 +1883,9 @@ impl MenuView {
                     .when(q.enabled, |d| {
                         d.hover(|s| s.bg(p.hover))
                             .active(|s| s.bg(p.pressed))
-                            .on_click(cx.listener(move |_, _, window, cx| run_in_main(run.clone(), window, cx)))
+                            .on_click(cx.listener(move |_, _, window, cx| {
+                                run_in_main(run.clone(), window, cx)
+                            }))
                     })
                     .child(if self.original_icons {
                         Icon::new(q.icon).size(icon_size()).into_any_element()
@@ -1540,7 +1936,10 @@ impl MenuView {
             return false;
         }
         let key = self.open.get(..lv).unwrap_or(&self.open).to_vec();
-        self.glides.borrow().get(&key).is_some_and(|g| g.running(Instant::now(), crate::settings::animations()))
+        self.glides
+            .borrow()
+            .get(&key)
+            .is_some_and(|g| g.running(Instant::now(), crate::settings::animations()))
     }
 
     /// Whether any level has a capsule on its way (the in-window menu draws all its levels in one view).
@@ -1549,7 +1948,16 @@ impl MenuView {
     }
 
     /// `column`: the level reserves the leading tick column (liquid look, some row ticked).
-    fn render_row(&self, level: usize, ix: usize, item: &Item, column: bool, side_col: bool, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
+    fn render_row(
+        &self,
+        level: usize,
+        ix: usize,
+        item: &Item,
+        column: bool,
+        side_col: bool,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let highlighted = self.hl == Some((level, ix)) || self.open.get(level) == Some(&ix);
         let m = liquid::metrics(self.liquid);
         match item {
@@ -1562,9 +1970,21 @@ impl MenuView {
                 .items_center()
                 .child(div().h(px(1.)).flex_1().mx(px(m.sep_inset)).bg(p.divider))
                 .into_any_element(),
-            Item::Action { label, icon, hint, enabled, checked, side, .. } => {
+            Item::Action {
+                label,
+                icon,
+                hint,
+                enabled,
+                checked,
+                side,
+                ..
+            } => {
                 let enabled = *enabled;
-                let side = side_col.then(|| side.as_ref().filter(|_| enabled).map(|s| side_button(level, ix, s, p, cx)));
+                let side = side_col.then(|| {
+                    side.as_ref()
+                        .filter(|_| enabled)
+                        .map(|s| side_button(level, ix, s, p, cx))
+                });
                 let content = if self.liquid {
                     // the tick is in the leading column and the icon keeps its place after it
                     row_content(
@@ -1583,7 +2003,11 @@ impl MenuView {
                 } else {
                     row_content(
                         label.clone(),
-                        if *checked { MenuIcon::Lucide(L::Check) } else { icon.clone() },
+                        if *checked {
+                            MenuIcon::Lucide(L::Check)
+                        } else {
+                            icon.clone()
+                        },
                         hint.clone(),
                         false,
                         enabled,
@@ -1600,36 +2024,80 @@ impl MenuView {
                     .h(px(m.row_h))
                     .flex_shrink_0()
                     // (the liquid highlight is the capsule behind the rows, not a fill of the row)
-                    .when(!self.liquid, |d| d.rounded(px(4.)).when(highlighted && enabled, |d| d.bg(p.hover)).when(enabled, |d| d.active(|s| s.bg(p.pressed))))
+                    .when(!self.liquid, |d| {
+                        d.rounded(px(4.))
+                            .when(highlighted && enabled, |d| d.bg(p.hover))
+                            .when(enabled, |d| d.active(|s| s.bg(p.pressed)))
+                    })
                     .on_hover(cx.listener(move |m, on: &bool, _, cx| {
                         if *on {
                             m.hover_row(level, ix, false, cx)
                         }
                     }))
-                    .when(enabled, |d| d.on_click(cx.listener(move |m, _, window, cx| m.activate(level, ix, window, cx))))
+                    .when(enabled, |d| {
+                        d.on_click(
+                            cx.listener(move |m, _, window, cx| m.activate(level, ix, window, cx)),
+                        )
+                    })
                     .child(content)
                     .into_any_element()
             }
             Item::Pair { left, right } => {
-                let half = |k: usize, h: &Half, cx: &mut Context<Self>| {
-                    let run = h.run.clone();
-                    h_flex()
-                        .id(("mr-half", (level * 1000 + ix) * 2 + k))
-                        .flex_1()
-                        .min_w_0()
-                        .h(px(if m.hl_h > 0.0 { m.hl_h } else { m.row_h - 4.0 }))
-                        .px_2()
-                        .map(|d| if crate::settings::compact_menus() { d.gap_2() } else { d.gap_3() })
-                        .items_center()
-                        .rounded(px(if self.liquid { m.hl_h / 2.0 } else { 4.0 }))
-                        .hover(|d| d.bg(p.hover))
-                        .active(|d| d.bg(p.pressed))
-                        .map(|d| if crate::settings::compact_menus() { d.text_size(compact_text()) } else { d.text_sm() })
-                        .text_color(p.text)
-                        .child(div().w(icon_size()).flex_shrink_0().flex().items_center().justify_center().child(lucide_menu_icon(h.icon, self.windows_icons, self.original_icons, None)))
-                        .child(div().flex_1().min_w_0().overflow_hidden().text_ellipsis().whitespace_nowrap().child(h.label.clone()))
-                        .on_click(cx.listener(move |_, _, window, cx| run_in_main(run.clone(), window, cx)))
-                };
+                let half =
+                    |k: usize, h: &Half, cx: &mut Context<Self>| {
+                        let run = h.run.clone();
+                        h_flex()
+                            .id(("mr-half", (level * 1000 + ix) * 2 + k))
+                            .flex_1()
+                            .min_w_0()
+                            .h(px(if m.hl_h > 0.0 { m.hl_h } else { m.row_h - 4.0 }))
+                            .px_2()
+                            .map(|d| {
+                                if crate::settings::compact_menus() {
+                                    d.gap_2()
+                                } else {
+                                    d.gap_3()
+                                }
+                            })
+                            .items_center()
+                            .rounded(px(if self.liquid { m.hl_h / 2.0 } else { 4.0 }))
+                            .hover(|d| d.bg(p.hover))
+                            .active(|d| d.bg(p.pressed))
+                            .map(|d| {
+                                if crate::settings::compact_menus() {
+                                    d.text_size(compact_text())
+                                } else {
+                                    d.text_sm()
+                                }
+                            })
+                            .text_color(p.text)
+                            .child(
+                                div()
+                                    .w(icon_size())
+                                    .flex_shrink_0()
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .child(lucide_menu_icon(
+                                        h.icon,
+                                        self.windows_icons,
+                                        self.original_icons,
+                                        None,
+                                    )),
+                            )
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .overflow_hidden()
+                                    .text_ellipsis()
+                                    .whitespace_nowrap()
+                                    .child(h.label.clone()),
+                            )
+                            .on_click(cx.listener(move |_, _, window, cx| {
+                                run_in_main(run.clone(), window, cx)
+                            }))
+                    };
                 let (l, r) = (half(0, left, cx), half(1, right, cx));
                 h_flex()
                     .id(("mr", level * 1000 + ix))
@@ -1650,19 +2118,34 @@ impl MenuView {
                     // (compact menus keep no side column: their side buttons stand at the row's end)
                     // (the paddings and gaps are given in rem, which follows Settings › Appearance › "Text size": the ordinary rows' come
                     // to half a rem more than these, 8 px at the usual 16)
-                    .when((side_col && !crate::settings::compact_menus()) || column, |d| {
-                        d.child(div().w(px(if crate::settings::compact_menus() { liquid::TICK_COL - 6. } else { liquid::TICK_COL - 6. + crate::settings::text_rem() / 2. })).flex_shrink_0())
-                    })
+                    .when(
+                        (side_col && !crate::settings::compact_menus()) || column,
+                        |d| {
+                            d.child(
+                                div()
+                                    .w(px(if crate::settings::compact_menus() {
+                                        liquid::TICK_COL - 6.
+                                    } else {
+                                        liquid::TICK_COL - 6. + crate::settings::text_rem() / 2.
+                                    }))
+                                    .flex_shrink_0(),
+                            )
+                        },
+                    )
                     .child(l)
                     .child(div().w(px(1.)).h(px(16.)).flex_shrink_0().bg(p.divider))
                     .child(r)
                     .into_any_element()
             }
-            Item::Sub { label, icon, hint, .. } => div()
+            Item::Sub {
+                label, icon, hint, ..
+            } => div()
                 .id(("mr", level * 1000 + ix))
                 .h(px(m.row_h))
                 .flex_shrink_0()
-                .when(!self.liquid, |d| d.rounded(px(4.)).when(highlighted, |d| d.bg(p.hover)))
+                .when(!self.liquid, |d| {
+                    d.rounded(px(4.)).when(highlighted, |d| d.bg(p.hover))
+                })
                 .on_hover(cx.listener(move |m, on: &bool, _, cx| {
                     if *on {
                         m.hover_row(level, ix, true, cx)
@@ -1689,15 +2172,40 @@ impl MenuView {
 
 fn explorer_icon_color(icon: L, dark: bool) -> Option<Hsla> {
     let color = match icon {
-        L::Scissors | L::Copy | L::ClipboardCopy | L::ClipboardPaste | L::Share2 | L::Link | L::CirclePlus | L::SquareArrowOutUpRight
-        | L::TextCursorInput | L::PencilLine => {
-            if dark { 0x60CDFF } else { 0x0067C0 }
+        L::Scissors
+        | L::Copy
+        | L::ClipboardCopy
+        | L::ClipboardPaste
+        | L::Share2
+        | L::Link
+        | L::CirclePlus
+        | L::SquareArrowOutUpRight
+        | L::TextCursorInput
+        | L::PencilLine => {
+            if dark {
+                0x60CDFF
+            } else {
+                0x0067C0
+            }
         }
-        L::Folder | L::FolderOpen | L::FolderDown | L::FolderInput | L::FolderOutput | L::FolderTree => {
-            if dark { 0xF0C75E } else { 0xE2B53A }
+        L::Folder
+        | L::FolderOpen
+        | L::FolderDown
+        | L::FolderInput
+        | L::FolderOutput
+        | L::FolderTree => {
+            if dark {
+                0xF0C75E
+            } else {
+                0xE2B53A
+            }
         }
         L::Trash | L::Wrench | L::Info | L::FileText => {
-            if dark { 0xC5C6C8 } else { 0x626262 }
+            if dark {
+                0xC5C6C8
+            } else {
+                0x626262
+            }
         }
         _ => return None,
     };
@@ -1705,7 +2213,16 @@ fn explorer_icon_color(icon: L, dark: bool) -> Option<Hsla> {
 }
 
 fn placeholder(text: &str) -> Item {
-    Item::Action { label: text.to_string().into(), icon: MenuIcon::None, hint: None, mnemonic: None, enabled: false, checked: false, run: Rc::new(|_, _| {}), side: None }
+    Item::Action {
+        label: text.to_string().into(),
+        icon: MenuIcon::None,
+        hint: None,
+        mnemonic: None,
+        enabled: false,
+        checked: false,
+        run: Rc::new(|_, _| {}),
+        side: None,
+    }
 }
 
 /// Every side button as a row of its own, right under its row (Settings › General › "Variants as buttons beside their command" off), in
@@ -1714,18 +2231,75 @@ fn expand_sides(items: Vec<Item>) -> Vec<Item> {
     let mut out = Vec::with_capacity(items.len() + 2);
     for item in items {
         match item {
-            Item::Action { label, icon, hint, mnemonic, enabled, checked, run, side: Some(s) } => {
-                out.push(Item::Action { label, icon, hint, mnemonic, enabled, checked, run, side: None });
-                out.push(Item::Action { label: s.tip, icon: MenuIcon::Lucide(s.icon), hint: s.keys, mnemonic: None, enabled, checked: false, run: s.run, side: None });
+            Item::Action {
+                label,
+                icon,
+                hint,
+                mnemonic,
+                enabled,
+                checked,
+                run,
+                side: Some(s),
+            } => {
+                out.push(Item::Action {
+                    label,
+                    icon,
+                    hint,
+                    mnemonic,
+                    enabled,
+                    checked,
+                    run,
+                    side: None,
+                });
+                out.push(Item::Action {
+                    label: s.tip,
+                    icon: MenuIcon::Lucide(s.icon),
+                    hint: s.keys,
+                    mnemonic: None,
+                    enabled,
+                    checked: false,
+                    run: s.run,
+                    side: None,
+                });
             }
             // (a pair row's halves are rows of their own too: the right one first, as they stood before)
             Item::Pair { left, right } => {
-                out.push(Item::Action { label: right.label, icon: MenuIcon::Lucide(right.icon), hint: None, mnemonic: None, enabled: true, checked: false, run: right.run, side: None });
-                out.push(Item::Action { label: left.label, icon: MenuIcon::Lucide(left.icon), hint: None, mnemonic: None, enabled: true, checked: false, run: left.run, side: None });
+                out.push(Item::Action {
+                    label: right.label,
+                    icon: MenuIcon::Lucide(right.icon),
+                    hint: None,
+                    mnemonic: None,
+                    enabled: true,
+                    checked: false,
+                    run: right.run,
+                    side: None,
+                });
+                out.push(Item::Action {
+                    label: left.label,
+                    icon: MenuIcon::Lucide(left.icon),
+                    hint: None,
+                    mnemonic: None,
+                    enabled: true,
+                    checked: false,
+                    run: left.run,
+                    side: None,
+                });
             }
-            Item::Sub { hint, mnemonic, label, icon, items: Sub::Items(inner), click } => {
-                out.push(Item::Sub { hint, mnemonic, label, icon, items: Sub::Items(Rc::new(expand_sides((*inner).clone()))), click })
-            }
+            Item::Sub {
+                hint,
+                mnemonic,
+                label,
+                icon,
+                items: Sub::Items(inner),
+                click,
+            } => out.push(Item::Sub {
+                hint,
+                mnemonic,
+                label,
+                icon,
+                items: Sub::Items(Rc::new(expand_sides((*inner).clone()))),
+                click,
+            }),
             other => out.push(other),
         }
     }
@@ -1733,7 +2307,13 @@ fn expand_sides(items: Vec<Item>) -> Vec<Item> {
 }
 
 /// A row's [`Side`] button: run on its own click (the row's click is not), and the menu closes as after any choice.
-fn side_button(level: usize, ix: usize, s: &Side, p: &Palette, cx: &mut Context<MenuView>) -> AnyElement {
+fn side_button(
+    level: usize,
+    ix: usize,
+    s: &Side,
+    p: &Palette,
+    cx: &mut Context<MenuView>,
+) -> AnyElement {
     let run = s.run.clone();
     let tip: SharedString = match &s.keys {
         Some(k) => format!("{} ({k})  (Shift+Enter)", s.tip),
@@ -1745,11 +2325,29 @@ fn side_button(level: usize, ix: usize, s: &Side, p: &Palette, cx: &mut Context<
     let id = level * 1000 + ix;
     // the shimmer (the gradient moves inside the icon): a light copy of the icon seen through narrow windows that
     // slide across it, so the light runs inside the icon's own lines; three windows of falling strength make the band a gradient
-    let light = gpui_kit::Hsla { l: (accent.l + 0.28).min(0.95), s: (accent.s * 0.7).min(1.0), ..accent };
+    let light = gpui_kit::Hsla {
+        l: (accent.l + 0.28).min(0.95),
+        s: (accent.s * 0.7).min(1.0),
+        ..accent
+    };
     let cycle = Duration::from_millis(2400);
     let shimmer: Option<AnyElement> = moving.then(|| {
-        let mut layer = div().absolute().top_0().left_0().size(px(16.)).overflow_hidden();
-        for (k, (offset, width, strength)) in [(0.0f32, 4.0f32, 1.0f32), (-4.0, 4.0, 0.55), (4.0, 4.0, 0.55), (-8.0, 4.0, 0.25), (8.0, 4.0, 0.25)].into_iter().enumerate() {
+        let mut layer = div()
+            .absolute()
+            .top_0()
+            .left_0()
+            .size(px(16.))
+            .overflow_hidden();
+        for (k, (offset, width, strength)) in [
+            (0.0f32, 4.0f32, 1.0f32),
+            (-4.0, 4.0, 0.55),
+            (4.0, 4.0, 0.55),
+            (-8.0, 4.0, 0.25),
+            (8.0, 4.0, 0.25),
+        ]
+        .into_iter()
+        .enumerate()
+        {
             // the window's place along its sweep, from just left of the icon to just right of it, then a rest
             let at = move |t: f32| -> f32 {
                 let run = (t / 0.6).min(1.0);
@@ -1762,14 +2360,22 @@ fn side_button(level: usize, ix: usize, s: &Side, p: &Palette, cx: &mut Context<
                 .w(px(width))
                 .overflow_hidden()
                 .opacity(strength)
-                .with_animation(("side-shine", id * 10 + k), Animation::new(cycle).repeat(), move |d, t| d.left(px(at(t))));
+                .with_animation(
+                    ("side-shine", id * 10 + k),
+                    Animation::new(cycle).repeat(),
+                    move |d, t| d.left(px(at(t))),
+                );
             // the light icon, held still under the moving window
             let icon = div()
                 .absolute()
                 .top_0()
                 .size(px(16.))
                 .child(Icon::new(s.icon).size(px(16.)).text_color(light))
-                .with_animation(("side-shine-icon", id * 10 + k), Animation::new(cycle).repeat(), move |d, t| d.left(px(-at(t))));
+                .with_animation(
+                    ("side-shine-icon", id * 10 + k),
+                    Animation::new(cycle).repeat(),
+                    move |d, t| d.left(px(-at(t))),
+                );
             layer = layer.child(window.child(icon));
         }
         layer.into_any_element()
@@ -1784,7 +2390,13 @@ fn side_button(level: usize, ix: usize, s: &Side, p: &Palette, cx: &mut Context<
         .justify_center()
         .cursor_pointer()
         .hover(|d| d.bg(p.pressed))
-        .child(div().relative().size(px(16.)).child(Icon::new(s.icon).size(px(16.)).text_color(accent)).children(shimmer))
+        .child(
+            div()
+                .relative()
+                .size(px(16.))
+                .child(Icon::new(s.icon).size(px(16.)).text_color(accent))
+                .children(shimmer),
+        )
         .tooltip(move |window, cx| menu_tooltip(tip.clone(), window, cx))
         // (the row under it must not take the press as its own)
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
@@ -1813,7 +2425,9 @@ fn row_content(
     let icon_el: AnyElement = match icon {
         MenuIcon::None => div().into_any_element(),
         MenuIcon::Lucide(l) => {
-            let tint = (!original_icons && explorer_context).then(|| explorer_icon_color(l, p.dark)).flatten();
+            let tint = (!original_icons && explorer_context)
+                .then(|| explorer_icon_color(l, p.dark))
+                .flatten();
             lucide_menu_icon(l, explorer_context, original_icons, tint)
         }
         MenuIcon::Tinted(l, c) => lucide_menu_icon(l, explorer_context, original_icons, Some(c)),
@@ -1824,34 +2438,98 @@ fn row_content(
         MenuIcon::Mask(mask) => {
             let color = if enabled { p.text } else { p.text_tertiary };
             match shell_mask_image(&mask, color, cx) {
-                Some(img) => div().child(gpui_kit::img(img).size(icon_size())).into_any_element(),
+                Some(img) => div()
+                    .child(gpui_kit::img(img).size(icon_size()))
+                    .into_any_element(),
                 None => div().into_any_element(),
             }
         }
-        MenuIcon::Dot(c) => div().size(px(sized(10.))).rounded_full().bg(c).into_any_element(),
+        MenuIcon::Dot(c) => div()
+            .size(px(sized(10.)))
+            .rounded_full()
+            .bg(c)
+            .into_any_element(),
     };
     // Compact menus: Windows' 12 px text, the label 36 px from the edge. A row's side button stands at its end, before the shortcut,
     // instead of in the leading column, which is then there only for the ticks of a level that has them.
     let compact = crate::settings::compact_menus();
-    let (lead_side, end_side) = if compact { (None, side.flatten()) } else { (side, None) };
+    let (lead_side, end_side) = if compact {
+        (None, side.flatten())
+    } else {
+        (side, None)
+    };
     let lead = lead_side.is_some() || tick != liquid::TickSlot::None;
     h_flex()
         .h_full()
-        .map(|d| if compact { d.px_2().gap_2().text_size(compact_text()) } else { d.px_3().gap_3().text_sm() })
+        .map(|d| {
+            if compact {
+                d.px_2().gap_2().text_size(compact_text())
+            } else {
+                d.px_3().gap_3().text_sm()
+            }
+        })
         .items_center()
         .text_color(if enabled { p.text } else { p.text_tertiary })
         // one leading column for both the side buttons and the ticks, at the leading edge (a column for each took
         // the room the side buttons were there to save); no row has both
         .when(lead, |d| {
-            let ticked = (tick == liquid::TickSlot::Tick)
-                .then(|| Icon::new(L::Check).size(px(14.)).text_color(if enabled { p.text } else { p.text_tertiary }).into_any_element());
-            d.child(div().w(px(liquid::TICK_COL)).ml(px(-6.)).flex_shrink_0().flex().items_center().justify_center().children(lead_side.flatten().or(ticked)))
+            let ticked = (tick == liquid::TickSlot::Tick).then(|| {
+                Icon::new(L::Check)
+                    .size(px(14.))
+                    .text_color(if enabled { p.text } else { p.text_tertiary })
+                    .into_any_element()
+            });
+            d.child(
+                div()
+                    .w(px(liquid::TICK_COL))
+                    .ml(px(-6.))
+                    .flex_shrink_0()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .children(lead_side.flatten().or(ticked)),
+            )
         })
-        .child(div().w(icon_size()).flex_shrink_0().flex().items_center().justify_center().child(icon_el))
-        .child(div().flex_1().min_w_0().overflow_hidden().text_ellipsis().whitespace_nowrap().child(label))
-        .children(end_side.map(|b| div().flex_shrink_0().flex().items_center().justify_center().child(b)))
-        .children(hint.map(|h| div().flex_shrink_0().text_xs().text_color(p.text_secondary).child(h)))
-        .when(sub, |d| d.child(Icon::new(L::ChevronRight).size(px(sized(12.))).text_color(p.text_secondary)))
+        .child(
+            div()
+                .w(icon_size())
+                .flex_shrink_0()
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(icon_el),
+        )
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .overflow_hidden()
+                .text_ellipsis()
+                .whitespace_nowrap()
+                .child(label),
+        )
+        .children(end_side.map(|b| {
+            div()
+                .flex_shrink_0()
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(b)
+        }))
+        .children(hint.map(|h| {
+            div()
+                .flex_shrink_0()
+                .text_xs()
+                .text_color(p.text_secondary)
+                .child(h)
+        }))
+        .when(sub, |d| {
+            d.child(
+                Icon::new(L::ChevronRight)
+                    .size(px(sized(12.)))
+                    .text_color(p.text_secondary),
+            )
+        })
         .into_any_element()
 }
 
@@ -1861,11 +2539,22 @@ fn menu_tooltip(tip: impl Into<SharedString>, window: &mut Window, cx: &mut App)
     let tip = tip.into();
     // (the panel's width less the tip's own margin and padding, and a little slack)
     let room = px(menu_w() - 48.);
-    let tooltip = gpui_kit::component::tooltip::Tooltip::element(move |_, _| div().max_w(room).child(tip.clone()));
-    if crate::settings::compact_menus() { tooltip.text_size(compact_text()).build(window, cx) } else { tooltip.build(window, cx) }
+    let tooltip = gpui_kit::component::tooltip::Tooltip::element(move |_, _| {
+        div().max_w(room).child(tip.clone())
+    });
+    if crate::settings::compact_menus() {
+        tooltip.text_size(compact_text()).build(window, cx)
+    } else {
+        tooltip.build(window, cx)
+    }
 }
 
-fn lucide_menu_icon(icon: L, explorer_context: bool, original_icons: bool, tint: Option<Hsla>) -> AnyElement {
+fn lucide_menu_icon(
+    icon: L,
+    explorer_context: bool,
+    original_icons: bool,
+    tint: Option<Hsla>,
+) -> AnyElement {
     #[cfg(target_os = "windows")]
     if explorer_context && !original_icons {
         if let Some(glyph) = crate::icons::windows_theme_icon_glyph(icon) {
@@ -1904,19 +2593,28 @@ impl MenuView {
         let levels = self.levels();
         let m = liquid::metrics(self.liquid);
         let (ax, ay) = (f32::from(area.origin.x), f32::from(area.origin.y));
-        let (right, bottom) = (ax + f32::from(area.size.width), ay + f32::from(area.size.height));
+        let (right, bottom) = (
+            ax + f32::from(area.size.width),
+            ay + f32::from(area.size.height),
+        );
         let max_h = (bottom - ay - 2. * EDGE).max(m.row_h);
         let mut out: Vec<Bounds<Pixels>> = Vec::new();
         for (lv, items) in levels.iter().enumerate() {
             let quick = lv == 0 && !self.quick.is_empty();
             // a bordered panel's border sits outside its content (the in-window fallback) or inside its window (the
             // popups): only the popups need the extra 2 px, and the in-window menus keep `level_height` (issue 1877)
-            let bordered = self.bordered() && self.popup.is_some() && std::env::var_os("RF_INWINDOW_MENU").is_none();
+            let bordered = self.bordered()
+                && self.popup.is_some()
+                && std::env::var_os("RF_INWINDOW_MENU").is_none();
             let h = popup_height(items, quick, &m, bordered).min(max_h);
             let (x, y) = match out.last() {
                 None => {
                     let (px_, py_) = (f32::from(anchor.x), f32::from(anchor.y));
-                    let mut x = if px_ + self.width() > right - EDGE { px_ - self.width() } else { px_ };
+                    let mut x = if px_ + self.width() > right - EDGE {
+                        px_ - self.width()
+                    } else {
+                        px_
+                    };
                     x = x.clamp(ax + EDGE, (right - EDGE - self.width()).max(ax + EDGE));
                     let y = menu_y(ay, bottom, py_, h);
                     (x, y)
@@ -1928,7 +2626,11 @@ impl MenuView {
                     let parent_quick = lv == 1 && !self.quick.is_empty();
                     // (a parent that scrolls: where the row is now; the offset is 0 or below)
                     let scrolled = f32::from(self.scroll_of(lv - 1).offset().y);
-                    let row_y = py0 + m.pad_y + if parent_quick { quick_h(&m) } else { 0. } + parent[..ix].iter().map(|i| i.height(&m)).sum::<f32>() + scrolled;
+                    let row_y = py0
+                        + m.pad_y
+                        + if parent_quick { quick_h(&m) } else { 0. }
+                        + parent[..ix].iter().map(|i| i.height(&m)).sum::<f32>()
+                        + scrolled;
                     let mut x = px0 + self.width() - 2.;
                     if x + self.width() > right - EDGE {
                         x = px0 - self.width() + 2.;
@@ -1944,7 +2646,10 @@ impl MenuView {
                     (x, y)
                 }
             };
-            out.push(Bounds::new(point(px(x), px(y)), size(px(self.width()), px(h))));
+            out.push(Bounds::new(
+                point(px(x), px(y)),
+                size(px(self.width()), px(h)),
+            ));
         }
         out
     }
@@ -1959,23 +2664,49 @@ impl MenuView {
     }
 
     /// Content of one level (quick row + rows), scrolling when taller than `max_h`.
-    fn render_level(&self, lv: usize, items: &Rc<Vec<Item>>, p: &Palette, max_h: Option<f32>, cx: &mut Context<Self>) -> AnyElement {
+    fn render_level(
+        &self,
+        lv: usize,
+        items: &Rc<Vec<Item>>,
+        p: &Palette,
+        max_h: Option<f32>,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let m = liquid::metrics(self.liquid);
         let quick = lv == 0 && !self.quick.is_empty();
         let full = level_height(items, quick, &m);
         // `max_h` is the window's height on the popup path, borders included (see `popup_height`): a level that exactly
         // fills its area is not more than the content, so it must not scroll (issue 1877)
-        let bordered = self.bordered() && self.popup.is_some() && std::env::var_os("RF_INWINDOW_MENU").is_none();
+        let bordered = self.bordered()
+            && self.popup.is_some()
+            && std::env::var_os("RF_INWINDOW_MENU").is_none();
         let cap = max_h.map(|mh| mh - if bordered { 2. } else { 0. });
         let scroll = level_scrolls(full, cap);
         let list_max = cap.unwrap_or(full) - 2. * m.pad_y - if quick { quick_h(&m) } else { 0. };
         let handle = self.scroll_of(lv);
-        let mut list =
-            v_flex().id(("menu-list", lv)).relative().when(scroll, |d| d.max_h(px(list_max)).overflow_y_scroll().track_scroll(&handle));
+        let mut list = v_flex().id(("menu-list", lv)).relative().when(scroll, |d| {
+            d.max_h(px(list_max))
+                .overflow_y_scroll()
+                .track_scroll(&handle)
+        });
         // the leading tick column: only in the liquid look, only when some row of this level is ticked
-        let column = liquid::has_tick_column(self.liquid, items.iter().any(|i| matches!(i, Item::Action { checked: true, .. })));
+        let column = liquid::has_tick_column(
+            self.liquid,
+            items
+                .iter()
+                .any(|i| matches!(i, Item::Action { checked: true, .. })),
+        );
         // the leading side column: when some row of this level has a side button
-        let side_col = items.iter().any(|i| matches!(i, Item::Action { side: Some(_), enabled: true, .. }));
+        let side_col = items.iter().any(|i| {
+            matches!(
+                i,
+                Item::Action {
+                    side: Some(_),
+                    enabled: true,
+                    ..
+                }
+            )
+        });
         if self.liquid {
             // one capsule behind the rows (the list's first child), gliding from row to row
             if let Some(top) = self.capsule_top(lv, items, &m) {
@@ -1990,7 +2721,11 @@ impl MenuView {
             div()
                 .relative()
                 .child(list)
-                .child(Scrollbar::vertical(&handle).id(("menu-scrollbar", lv)).mode(ScrollbarMode::Always))
+                .child(
+                    Scrollbar::vertical(&handle)
+                        .id(("menu-scrollbar", lv))
+                        .mode(ScrollbarMode::Always),
+                )
                 .into_any_element()
         } else {
             list.into_any_element()
@@ -2035,9 +2770,11 @@ impl Render for MenuView {
                     .on_scroll(|_, _, cx| cx.stop_propagation())
                     .child(content)
                     // Fluent flyout entrance: a short fade with a few pixels of drop
-                    .with_animation(("menu-in", lv), Animation::new(Duration::from_millis(140)).with_easing(ease_out_quint()), move |el, t| {
-                        el.opacity(t).top(px(y - 6. * (1. - t)))
-                    })
+                    .with_animation(
+                        ("menu-in", lv),
+                        Animation::new(Duration::from_millis(140)).with_easing(ease_out_quint()),
+                        move |el, t| el.opacity(t).top(px(y - 6. * (1. - t))),
+                    )
                     .into_any_element(),
             );
         }
@@ -2053,15 +2790,21 @@ impl Render for MenuView {
             .track_focus(&self.focus)
             .on_key_down(cx.listener(|m, ev: &KeyDownEvent, window, cx| m.on_key(ev, window, cx)))
             // click-away
-            .on_mouse_down(MouseButton::Left, cx.listener(|_, _, window, cx| close(window, cx)))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|_, _, window, cx| close(window, cx)),
+            )
             // right-click elsewhere: the click also reaches the list below, which may open a
             // new menu (in either order) — only close if this menu is still the open one
-            .on_mouse_down(MouseButton::Right, cx.listener(|_, _, window, cx| {
-                let me = cx.entity_id();
-                if host(cx).is_some_and(|h| h.view.entity_id() == me) {
-                    close(window, cx)
-                }
-            }))
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(|_, _, window, cx| {
+                    let me = cx.entity_id();
+                    if host(cx).is_some_and(|h| h.view.entity_id() == me) {
+                        close(window, cx)
+                    }
+                }),
+            )
             .on_scroll(cx.listener(|_, _, window, cx| close(window, cx)))
             .children(panels)
     }
@@ -2080,14 +2823,21 @@ enum MnemonicMatch {
 /// Candidate lowercased mnemonic characters for a keystroke, ignoring Ctrl/Win chords.
 /// Checks `key_char` first (handles localized letters and numpad digits) and falls back to `key`
 /// (handles Alt+key and non-Latin IMEs such as Korean Hangul where `key_char` is e.g. `"ㅎ"` while `key` is `"g"`).
-fn mnemonic_candidates(key: &str, key_char: Option<&str>, ctrl: bool, platform: bool) -> [Option<char>; 2] {
+fn mnemonic_candidates(
+    key: &str,
+    key_char: Option<&str>,
+    ctrl: bool,
+    platform: bool,
+) -> [Option<char>; 2] {
     if ctrl || platform {
         return [None, None];
     }
     let single = |s: &str| {
         let mut it = s.chars();
         let ch = it.next()?;
-        (it.next().is_none() && ch.is_alphanumeric()).then(|| ch.to_lowercase().next()).flatten()
+        (it.next().is_none() && ch.is_alphanumeric())
+            .then(|| ch.to_lowercase().next())
+            .flatten()
     };
     let first = key_char.and_then(single);
     let second = single(key).filter(|c| Some(*c) != first);
@@ -2120,22 +2870,45 @@ fn mnemonic_match(items: &[Item], current_hl: Option<usize>, ch: char) -> Mnemon
 
 #[cfg(test)]
 mod tests {
-    use super::{AfterClose, Capsule, Item, Menu, MenuIcon, Quick, quick_into_rows, split_tip, MnemonicMatch, after_close, capsule_target, expand_sides, level_height, level_scrolls, mnemonic_candidates, mnemonic_match, popup_height, should_reactivate_menu_owner, without_stray_separators};
+    use super::{
+        AfterClose, Capsule, Item, Menu, MenuIcon, MnemonicMatch, Quick, after_close,
+        capsule_target, expand_sides, level_height, level_scrolls, mnemonic_candidates,
+        mnemonic_match, popup_height, quick_into_rows, should_reactivate_menu_owner, split_tip,
+        without_stray_separators,
+    };
 
     /// Issue 1400: with the side buttons shown as rows, "Copy in quotation marks (Ctrl+Alt+C)" was the row's name; the shortcut
     /// belongs in the row's shortcut column, as the row above it has its own.
     #[test]
     fn a_side_button_made_a_row_shows_its_keys_where_rows_do() {
-        let row = Item::action("Copy item path", MenuIcon::None, |_, _| {}).side(gpui_kit::assets::IconName::Quote, "Copy in quotation marks", false, |_, _| {}).side_keys("Ctrl+Alt+C");
+        let row = Item::action("Copy item path", MenuIcon::None, |_, _| {})
+            .side(
+                gpui_kit::assets::IconName::Quote,
+                "Copy in quotation marks",
+                false,
+                |_, _| {},
+            )
+            .side_keys("Ctrl+Alt+C");
         let rows = expand_sides(vec![row]);
         let shown: Vec<(String, Option<String>)> = rows
             .iter()
             .map(|i| match i {
-                Item::Action { label, hint, .. } => (label.to_string(), hint.as_ref().map(|h| h.to_string())),
+                Item::Action { label, hint, .. } => {
+                    (label.to_string(), hint.as_ref().map(|h| h.to_string()))
+                }
                 _ => (String::new(), None),
             })
             .collect();
-        assert_eq!(shown, [("Copy item path".to_string(), None), ("Copy in quotation marks".to_string(), Some("Ctrl+Alt+C".to_string()))]);
+        assert_eq!(
+            shown,
+            [
+                ("Copy item path".to_string(), None),
+                (
+                    "Copy in quotation marks".to_string(),
+                    Some("Ctrl+Alt+C".to_string())
+                )
+            ]
+        );
     }
 
     #[test]
@@ -2150,32 +2923,75 @@ mod tests {
     #[test]
     fn a_removed_row_leaves_no_stray_separators() {
         let a = || Item::action("a", MenuIcon::None, |_, _| {});
-        let kinds = |v: &[Item]| v.iter().map(|i| if matches!(i, Item::Separator) { '-' } else { 'a' }).collect::<String>();
-        assert_eq!(kinds(&without_stray_separators(vec![a(), Item::Separator, Item::Separator, a()])), "a-a");
-        assert_eq!(kinds(&without_stray_separators(vec![a(), Item::Separator])), "a");
-        assert_eq!(kinds(&without_stray_separators(vec![Item::Separator, a(), Item::Separator, a()])), "a-a");
+        let kinds = |v: &[Item]| {
+            v.iter()
+                .map(|i| {
+                    if matches!(i, Item::Separator) {
+                        '-'
+                    } else {
+                        'a'
+                    }
+                })
+                .collect::<String>()
+        };
+        assert_eq!(
+            kinds(&without_stray_separators(vec![
+                a(),
+                Item::Separator,
+                Item::Separator,
+                a()
+            ])),
+            "a-a"
+        );
+        assert_eq!(
+            kinds(&without_stray_separators(vec![a(), Item::Separator])),
+            "a"
+        );
+        assert_eq!(
+            kinds(&without_stray_separators(vec![
+                Item::Separator,
+                a(),
+                Item::Separator,
+                a()
+            ])),
+            "a-a"
+        );
     }
     use crate::liquid::metrics;
 
     fn rows(n: usize, seps: usize) -> Vec<Item> {
-        let mut v: Vec<Item> = (0..n).map(|i| Item::action(format!("row {i}"), MenuIcon::None, |_, _| {})).collect();
+        let mut v: Vec<Item> = (0..n)
+            .map(|i| Item::action(format!("row {i}"), MenuIcon::None, |_, _| {}))
+            .collect();
         v.extend((0..seps).map(|_| Item::Separator));
         v
     }
 
     #[test]
     fn a_quick_buttons_tip_splits_into_the_rows_name_and_its_shortcut() {
-        assert_eq!(split_tip("Cut  (Ctrl+X)"), ("Cut".to_string(), Some("Ctrl+X".to_string())));
-        assert_eq!(split_tip("Özellikler  (Alt+Enter)"), ("Özellikler".to_string(), Some("Alt+Enter".to_string())));
+        assert_eq!(
+            split_tip("Cut  (Ctrl+X)"),
+            ("Cut".to_string(), Some("Ctrl+X".to_string()))
+        );
+        assert_eq!(
+            split_tip("Özellikler  (Alt+Enter)"),
+            ("Özellikler".to_string(), Some("Alt+Enter".to_string()))
+        );
         assert_eq!(split_tip("Share"), ("Share".to_string(), None));
         // a name with brackets of its own is not cut
-        assert_eq!(split_tip("Copy (as path)"), ("Copy (as path)".to_string(), None));
+        assert_eq!(
+            split_tip("Copy (as path)"),
+            ("Copy (as path)".to_string(), None)
+        );
     }
 
     #[test]
     fn the_quick_buttons_become_rows_above_a_separator() {
         let menu = Menu {
-            quick: vec![Quick::new(super::L::Copy, "Copy  (Ctrl+C)", true, |_, _| {}).key('c'), Quick::new(super::L::Share2, "Share", false, |_, _| {})],
+            quick: vec![
+                Quick::new(super::L::Copy, "Copy  (Ctrl+C)", true, |_, _| {}).key('c'),
+                Quick::new(super::L::Share2, "Share", false, |_, _| {}),
+            ],
             items: rows(2, 0),
         };
         let out = quick_into_rows(menu);
@@ -2188,7 +3004,10 @@ mod tests {
     fn the_classic_menu_keeps_its_measures() {
         let m = metrics(false);
         // 4 px above and below, 32 px rows, 9 px separators: what the menu always was
-        assert_eq!(level_height(&rows(5, 2), false, &m), 8.0 + 5.0 * 32.0 + 2.0 * 9.0);
+        assert_eq!(
+            level_height(&rows(5, 2), false, &m),
+            8.0 + 5.0 * 32.0 + 2.0 * 9.0
+        );
         // the quick row of icon buttons sits on top (44 px row + 1 px divider + 4 px bottom separator gap)
         assert_eq!(level_height(&rows(1, 0), true, &m), 8.0 + 49.0 + 32.0);
     }
@@ -2203,27 +3022,51 @@ mod tests {
             Item::sub("d", MenuIcon::None, vec![]),
         ];
         // a chosen row, a sub
-        assert_eq!(capsule_target(Some((0, 0)), &[], 0, &items), Capsule::Row(0));
-        assert_eq!(capsule_target(Some((0, 4)), &[], 0, &items), Capsule::Row(4));
+        assert_eq!(
+            capsule_target(Some((0, 0)), &[], 0, &items),
+            Capsule::Row(0)
+        );
+        assert_eq!(
+            capsule_target(Some((0, 4)), &[], 0, &items),
+            Capsule::Row(4)
+        );
         // on a disabled row (or a separator) there is no capsule but it is not forgotten: a -> b -> c glides from a to c
-        assert_eq!(capsule_target(Some((0, 1)), &[], 0, &items), Capsule::Hidden);
-        assert_eq!(capsule_target(Some((0, 2)), &[], 0, &items), Capsule::Hidden);
+        assert_eq!(
+            capsule_target(Some((0, 1)), &[], 0, &items),
+            Capsule::Hidden
+        );
+        assert_eq!(
+            capsule_target(Some((0, 2)), &[], 0, &items),
+            Capsule::Hidden
+        );
         // nothing highlighted in this level (the highlight is in another one): it is gone
         assert_eq!(capsule_target(None, &[], 0, &items), Capsule::Gone);
         assert_eq!(capsule_target(Some((1, 0)), &[], 0, &items), Capsule::Gone);
         // a row beyond the level (the items changed under the highlight) is not a row
         assert_eq!(capsule_target(Some((0, 9)), &[], 0, &items), Capsule::Gone);
         // the row whose submenu is open keeps the capsule while the pointer is in the submenu, and over a disabled row of this level
-        assert_eq!(capsule_target(Some((1, 0)), &[4], 0, &items), Capsule::Row(4));
-        assert_eq!(capsule_target(Some((0, 1)), &[4], 0, &items), Capsule::Row(4));
+        assert_eq!(
+            capsule_target(Some((1, 0)), &[4], 0, &items),
+            Capsule::Row(4)
+        );
+        assert_eq!(
+            capsule_target(Some((0, 1)), &[4], 0, &items),
+            Capsule::Row(4)
+        );
         // ... but a chosen row under the pointer wins
-        assert_eq!(capsule_target(Some((0, 0)), &[4], 0, &items), Capsule::Row(0));
+        assert_eq!(
+            capsule_target(Some((0, 0)), &[4], 0, &items),
+            Capsule::Row(0)
+        );
     }
 
     #[test]
     fn the_liquid_menu_has_34_px_rows_and_6_px_above_and_below() {
         let m = metrics(true);
-        assert_eq!(level_height(&rows(5, 2), false, &m), 12.0 + 5.0 * 34.0 + 2.0 * 9.0);
+        assert_eq!(
+            level_height(&rows(5, 2), false, &m),
+            12.0 + 5.0 * 34.0 + 2.0 * 9.0
+        );
         assert_eq!(Item::Separator.height(&m), 9.0);
         assert_eq!(rows(1, 0)[0].height(&m), 34.0);
     }
@@ -2236,9 +3079,18 @@ mod tests {
     fn a_bordered_popup_opens_two_pixels_taller_than_its_content() {
         for liquid in [false, true] {
             let m = metrics(liquid);
-            assert_eq!(popup_height(&rows(5, 2), false, &m, true), level_height(&rows(5, 2), false, &m) + 2.0);
-            assert_eq!(popup_height(&rows(5, 2), false, &m, false), level_height(&rows(5, 2), false, &m));
-            assert_eq!(popup_height(&rows(1, 0), true, &m, true), level_height(&rows(1, 0), true, &m) + 2.0);
+            assert_eq!(
+                popup_height(&rows(5, 2), false, &m, true),
+                level_height(&rows(5, 2), false, &m) + 2.0
+            );
+            assert_eq!(
+                popup_height(&rows(5, 2), false, &m, false),
+                level_height(&rows(5, 2), false, &m)
+            );
+            assert_eq!(
+                popup_height(&rows(1, 0), true, &m, true),
+                level_height(&rows(1, 0), true, &m) + 2.0
+            );
         }
     }
 
@@ -2248,37 +3100,88 @@ mod tests {
             Item::action("반디뷰로 보기(1)", MenuIcon::None, |_, _| {}).mnemonic(Some('1')),
             Item::Separator,
             Item::sub("반디집(G)", MenuIcon::None, vec![]).mnemonic(Some('g')),
-            Item::action("Disabled(X)", MenuIcon::None, |_, _| {}).enabled(false).mnemonic(Some('x')),
+            Item::action("Disabled(X)", MenuIcon::None, |_, _| {})
+                .enabled(false)
+                .mnemonic(Some('x')),
             Item::action("Compress ZIP(Z)", MenuIcon::None, |_, _| {}).mnemonic(Some('z')),
             Item::action("Test archive(Z)", MenuIcon::None, |_, _| {}).mnemonic(Some('z')),
         ];
-        assert_eq!(mnemonic_match(&items, None, '1'), MnemonicMatch::Activate(0));
-        assert_eq!(mnemonic_match(&items, None, 'g'), MnemonicMatch::Activate(2));
-        assert_eq!(mnemonic_match(&items, None, 'x'), MnemonicMatch::None, "disabled items are skipped");
+        assert_eq!(
+            mnemonic_match(&items, None, '1'),
+            MnemonicMatch::Activate(0)
+        );
+        assert_eq!(
+            mnemonic_match(&items, None, 'g'),
+            MnemonicMatch::Activate(2)
+        );
+        assert_eq!(
+            mnemonic_match(&items, None, 'x'),
+            MnemonicMatch::None,
+            "disabled items are skipped"
+        );
         assert_eq!(mnemonic_match(&items, None, 'l'), MnemonicMatch::None);
         // duplicate mnemonics cycle highlight in order and wrap around
-        assert_eq!(mnemonic_match(&items, None, 'z'), MnemonicMatch::Highlight(4));
-        assert_eq!(mnemonic_match(&items, Some(4), 'z'), MnemonicMatch::Highlight(5));
-        assert_eq!(mnemonic_match(&items, Some(5), 'z'), MnemonicMatch::Highlight(4));
+        assert_eq!(
+            mnemonic_match(&items, None, 'z'),
+            MnemonicMatch::Highlight(4)
+        );
+        assert_eq!(
+            mnemonic_match(&items, Some(4), 'z'),
+            MnemonicMatch::Highlight(5)
+        );
+        assert_eq!(
+            mnemonic_match(&items, Some(5), 'z'),
+            MnemonicMatch::Highlight(4)
+        );
     }
 
     #[test]
     fn mnemonic_candidates_handle_ime_alt_and_ignore_ctrl() {
-        assert_eq!(mnemonic_candidates("g", Some("g"), false, false), [Some('g'), None]);
-        assert_eq!(mnemonic_candidates("g", Some("ㅎ"), false, false), [Some('ㅎ'), Some('g')]);
-        assert_eq!(mnemonic_candidates("7", Some("7"), false, false), [Some('7'), None]);
-        assert_eq!(mnemonic_candidates("g", None, false, false), [Some('g'), None]);
-        assert_eq!(mnemonic_candidates("g", Some("g"), true, false), [None, None]);
-        assert_eq!(mnemonic_candidates("g", Some("g"), false, true), [None, None]);
-        assert_eq!(mnemonic_candidates("enter", None, false, false), [None, None]);
+        assert_eq!(
+            mnemonic_candidates("g", Some("g"), false, false),
+            [Some('g'), None]
+        );
+        assert_eq!(
+            mnemonic_candidates("g", Some("ㅎ"), false, false),
+            [Some('ㅎ'), Some('g')]
+        );
+        assert_eq!(
+            mnemonic_candidates("7", Some("7"), false, false),
+            [Some('7'), None]
+        );
+        assert_eq!(
+            mnemonic_candidates("g", None, false, false),
+            [Some('g'), None]
+        );
+        assert_eq!(
+            mnemonic_candidates("g", Some("g"), true, false),
+            [None, None]
+        );
+        assert_eq!(
+            mnemonic_candidates("g", Some("g"), false, true),
+            [None, None]
+        );
+        assert_eq!(
+            mnemonic_candidates("enter", None, false, false),
+            [None, None]
+        );
     }
 
     #[test]
     fn menu_owner_is_not_reactivated_when_command_opens_a_new_window() {
-        assert!(should_reactivate_menu_owner(false, &[1u64, 2], &[1]), "popup closed, no new window opened");
+        assert!(
+            should_reactivate_menu_owner(false, &[1u64, 2], &[1]),
+            "popup closed, no new window opened"
+        );
         assert!(should_reactivate_menu_owner(false, &[1u64], &[1]));
-        assert!(!should_reactivate_menu_owner(true, &[1u64], &[1]), "another menu opened meanwhile");
-        assert!(!should_reactivate_menu_owner(false, &[1u64, 2], &[1, 3]), "new window opened: keep focus on it");
+        assert!(
+            !should_reactivate_menu_owner(true, &[1u64], &[1]),
+            "another menu opened meanwhile"
+        );
+        assert!(
+            !should_reactivate_menu_owner(false, &[1u64, 2], &[1, 3]),
+            "new window opened: keep focus on it"
+        );
     }
 
     #[test]
@@ -2289,13 +3192,29 @@ mod tests {
         let mask = [0, 0, 0, 0, 0, 0, 0, 255];
 
         let dark = tint_monochrome_bgra(&mask, Palette::dark().text);
-        assert_eq!(&dark[0..4], &[0, 0, 0, 0], "background stays transparent on dark menu");
-        assert_eq!(&dark[4..7], &[255, 255, 255], "foreground takes dark menu white text colour");
+        assert_eq!(
+            &dark[0..4],
+            &[0, 0, 0, 0],
+            "background stays transparent on dark menu"
+        );
+        assert_eq!(
+            &dark[4..7],
+            &[255, 255, 255],
+            "foreground takes dark menu white text colour"
+        );
         assert!(dark[7] > 200, "foreground stays visible");
 
         let light = tint_monochrome_bgra(&mask, Palette::light().text);
-        assert_eq!(&light[0..4], &[0, 0, 0, 0], "background stays transparent on light menu");
-        assert_eq!(&light[4..7], &[0, 0, 0], "foreground takes light menu dark text colour");
+        assert_eq!(
+            &light[0..4],
+            &[0, 0, 0, 0],
+            "background stays transparent on light menu"
+        );
+        assert_eq!(
+            &light[4..7],
+            &[0, 0, 0],
+            "foreground takes light menu dark text colour"
+        );
         assert!(light[7] > 200, "foreground stays visible");
     }
 
@@ -2317,9 +3236,17 @@ mod tests {
         use super::menu_y;
         let (ay, bottom, h) = (0., 1080., 600.);
         for py in [0., 2., 7., 8.] {
-            assert_eq!(menu_y(ay, bottom, py, h), 8., "a click {py} px from the top: the menu hangs from the top edge");
+            assert_eq!(
+                menu_y(ay, bottom, py, h),
+                8.,
+                "a click {py} px from the top: the menu hangs from the top edge"
+            );
         }
-        assert_eq!(menu_y(ay, bottom, 100., h), 100., "past the margin the menu is under the pointer");
+        assert_eq!(
+            menu_y(ay, bottom, 100., h),
+            100.,
+            "past the margin the menu is under the pointer"
+        );
     }
 
     /// The rest of the placement: under the pointer when it fits and only as far up as it must go when it does not.
@@ -2327,21 +3254,52 @@ mod tests {
     fn a_menu_stays_inside_the_area_around_the_pointer() {
         use super::menu_y;
         let (ay, bottom) = (0., 1080.);
-        assert_eq!(menu_y(ay, bottom, 1000., 600.), 472., "near the bottom its foot rests on the bottom edge");
-        assert_eq!(menu_y(ay, bottom, 480., 600.), 472., "a little too low moves it up by that little only");
-        assert_eq!(menu_y(ay, bottom, 500., 1064.), 8., "taller than the area: from the top edge, scrolling");
-        assert_eq!(menu_y(ay, bottom, 20., 300.), 20., "room below: under the pointer");
-        assert_eq!(menu_y(ay, bottom, -40., 600.), 8., "the pointer above the area: the top edge, not the bottom");
-        assert_eq!(menu_y(ay, bottom, 1200., 300.), 772., "the pointer below the area: the bottom edge, above it");
+        assert_eq!(
+            menu_y(ay, bottom, 1000., 600.),
+            472.,
+            "near the bottom its foot rests on the bottom edge"
+        );
+        assert_eq!(
+            menu_y(ay, bottom, 480., 600.),
+            472.,
+            "a little too low moves it up by that little only"
+        );
+        assert_eq!(
+            menu_y(ay, bottom, 500., 1064.),
+            8.,
+            "taller than the area: from the top edge, scrolling"
+        );
+        assert_eq!(
+            menu_y(ay, bottom, 20., 300.),
+            20.,
+            "room below: under the pointer"
+        );
+        assert_eq!(
+            menu_y(ay, bottom, -40., 600.),
+            8.,
+            "the pointer above the area: the top edge, not the bottom"
+        );
+        assert_eq!(
+            menu_y(ay, bottom, 1200., 300.),
+            772.,
+            "the pointer below the area: the bottom edge, above it"
+        );
         // a menu at a display that does not start at the screen's top (a monitor above the main one)
-        assert_eq!(menu_y(-1200., -120., -1190., 600.), -1190., "the pointer's own display is the area");
+        assert_eq!(
+            menu_y(-1200., -120., -1190., 600.),
+            -1190.,
+            "the pointer's own display is the area"
+        );
     }
 
     #[test]
     fn quick_bar_height_includes_separator_bottom_gap() {
         let m = super::liquid::metrics(false);
         assert_eq!(super::quick_sep_bottom(&m), (m.sep_h - 1.) / 2.);
-        assert_eq!(super::quick_h(&m), super::quick_row_h() + 1. + (m.sep_h - 1.) / 2.);
+        assert_eq!(
+            super::quick_h(&m),
+            super::quick_row_h() + 1. + (m.sep_h - 1.) / 2.
+        );
     }
 
     /// Issues 2115, 2756: a lazy submenu opened while loading degrades after the wait instead of
@@ -2350,10 +3308,16 @@ mod tests {
     fn a_pending_submenu_expires_after_the_wait() {
         use std::time::{Duration, Instant};
         let t = Instant::now();
-        assert!(!super::pending_expired(None, t), "never opened: not expired");
+        assert!(
+            !super::pending_expired(None, t),
+            "never opened: not expired"
+        );
         assert!(!super::pending_expired(Some(t), t), "just opened");
         assert!(!super::pending_expired(Some(t), t + Duration::from_secs(4)));
-        assert!(super::pending_expired(Some(t), t + super::PENDING_WAIT + Duration::from_millis(1)), "past the wait");
+        assert!(
+            super::pending_expired(Some(t), t + super::PENDING_WAIT + Duration::from_millis(1)),
+            "past the wait"
+        );
     }
     /// Issues 3373 and 3384: a popup window is a whole number of device pixels high, so the area a level gets can be up to one
     /// device pixel less than the height it asked for. Such a level fits and must not scroll; one that is really taller does.
@@ -2364,11 +3328,20 @@ mod tests {
                 let full = 480.0 + tenth as f32 * 0.173;
                 // the window Windows makes: the height asked for, cut to whole device pixels
                 let area = (full * scale).floor() / scale;
-                assert!(!level_scrolls(full, Some(area)), "{full} in {area} at {scale}");
+                assert!(
+                    !level_scrolls(full, Some(area)),
+                    "{full} in {area} at {scale}"
+                );
             }
         }
-        assert!(level_scrolls(700.0, Some(480.0)), "a level taller than the screen leaves room for still scrolls");
+        assert!(
+            level_scrolls(700.0, Some(480.0)),
+            "a level taller than the screen leaves room for still scrolls"
+        );
         assert!(level_scrolls(482.0, Some(480.0)));
-        assert!(!level_scrolls(700.0, None), "no area given: laid out at its own height");
+        assert!(
+            !level_scrolls(700.0, None),
+            "no area given: laid out at its own height"
+        );
     }
 }

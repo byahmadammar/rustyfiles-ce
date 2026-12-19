@@ -4,8 +4,9 @@
 use std::path::Path;
 
 use windows::Win32::Security::Cryptography::{
-    CERT_CONTEXT, CRYPT_STRING_BASE64_ANY, CertCreateCertificateContext, CertFreeCertificateContext, CertGetNameStringW,
-    CryptStringToBinaryA, PKCS_7_ASN_ENCODING, X509_ASN_ENCODING,
+    CERT_CONTEXT, CRYPT_STRING_BASE64_ANY, CertCreateCertificateContext,
+    CertFreeCertificateContext, CertGetNameStringW, CryptStringToBinaryA, PKCS_7_ASN_ENCODING,
+    X509_ASN_ENCODING,
 };
 
 #[derive(Debug, Clone, PartialEq)]
@@ -34,7 +35,15 @@ fn der(data: &[u8]) -> Option<Vec<u8>> {
         let mut len = 0u32;
         CryptStringToBinaryA(data, CRYPT_STRING_BASE64_ANY, None, &mut len, None, None).ok()?;
         let mut out = vec![0u8; len as usize];
-        CryptStringToBinaryA(data, CRYPT_STRING_BASE64_ANY, Some(out.as_mut_ptr()), &mut len, None, None).ok()?;
+        CryptStringToBinaryA(
+            data,
+            CRYPT_STRING_BASE64_ANY,
+            Some(out.as_mut_ptr()),
+            &mut len,
+            None,
+            None,
+        )
+        .ok()?;
         out.truncate(len as usize);
         Some(out)
     }

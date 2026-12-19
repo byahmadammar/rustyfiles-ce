@@ -67,7 +67,11 @@ const REPLY_MAGIC: &[u8; 4] = b"RFA1";
 /// `.m2ts`, `.mts`, `.avi`, `.mpg`, `.vob`, `.m2v`, `.mxf`, `.3gp`) took 326 to 983 ms a picture there, drawn only 5 times, and
 /// 18 to 30 ms here, all 10 (issue 1342).
 pub fn handles(path: &Path) -> bool {
-    path.extension().and_then(|e| e.to_str()).is_some_and(|e| rustdecoder::container::EXTENSIONS.iter().any(|k| e.eq_ignore_ascii_case(k)))
+    path.extension().and_then(|e| e.to_str()).is_some_and(|e| {
+        rustdecoder::container::EXTENSIONS
+            .iter()
+            .any(|k| e.eq_ignore_ascii_case(k))
+    })
 }
 
 /// [`handles`], and for `.ts` and `.mts`, which are TypeScript sources at least as often as MPEG transport streams, the file's first
@@ -77,13 +81,19 @@ pub fn is_video_file(path: &Path) -> bool {
     if !handles(path) {
         return false;
     }
-    let ext = path.extension().and_then(|e| e.to_str()).unwrap_or_default().to_ascii_lowercase();
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or_default()
+        .to_ascii_lowercase();
     if ext != "ts" && ext != "mts" {
         return true;
     }
     use std::io::Read;
     let mut head = [0u8; 600];
-    let Ok(mut f) = std::fs::File::open(path) else { return false };
+    let Ok(mut f) = std::fs::File::open(path) else {
+        return false;
+    };
     let n = f.read(&mut head).unwrap_or(0);
     crate::look::viewers::video::is_transport_stream(&head[..n])
 }
@@ -142,8 +152,14 @@ pub fn read_request(r: &mut impl Read) -> io::Result<Option<(PathBuf, u32)>> {
     if raw.len() != n * 2 {
         return Err(io::ErrorKind::UnexpectedEof.into());
     }
-    let wide: Vec<u16> = raw.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
-    Ok(Some((PathBuf::from(std::ffi::OsString::from_wide(&wide)), size)))
+    let wide: Vec<u16> = raw
+        .chunks_exact(2)
+        .map(|c| u16::from_le_bytes([c[0], c[1]]))
+        .collect();
+    Ok(Some((
+        PathBuf::from(std::ffi::OsString::from_wide(&wide)),
+        size,
+    )))
 }
 
 pub fn write_reply(w: &mut impl Write, pic: Option<&Bgra>) -> io::Result<()> {
@@ -152,7 +168,12 @@ pub fn write_reply(w: &mut impl Write, pic: Option<&Bgra>) -> io::Result<()> {
     match pic {
         None => buf.push(1),
         Some(p) => {
-            if p.width == 0 || p.height == 0 || p.width > MAX_SIDE || p.height > MAX_SIDE || p.data.len() != p.width as usize * p.height as usize * 4 {
+            if p.width == 0
+                || p.height == 0
+                || p.width > MAX_SIDE
+                || p.height > MAX_SIDE
+                || p.data.len() != p.width as usize * p.height as usize * 4
+            {
                 return Err(bad("picture"));
             }
             buf.push(0);
@@ -187,7 +208,11 @@ pub fn read_reply(r: &mut impl Read) -> io::Result<Option<Bgra>> {
             if data.len() != want {
                 return Err(io::ErrorKind::UnexpectedEof.into());
             }
-            Ok(Some(Bgra { width, height, data }))
+            Ok(Some(Bgra {
+                width,
+                height,
+                data,
+            }))
         }
         _ => Err(bad("answer status")),
     }
@@ -242,7 +267,10 @@ impl Pool {
     /// Waits up to the limit for a place.
     fn take(&self) -> Option<Option<Conn>> {
         let list = self.free.lock().unwrap_or_else(|e| e.into_inner());
-        let (mut list, t) = self.turn.wait_timeout_while(list, self.limit, |l| l.is_empty()).unwrap_or_else(|e| e.into_inner());
+        let (mut list, t) = self
+            .turn
+            .wait_timeout_while(list, self.limit, |l| l.is_empty())
+            .unwrap_or_else(|e| e.into_inner());
         if t.timed_out() && list.is_empty() {
             return None;
         }
@@ -256,9 +284,14 @@ impl Pool {
 
     fn fail(&self, path: &Path, why: &str, file_at_fault: bool) {
         let n = self.failures.fetch_add(1, Ordering::Relaxed) + 1;
-        log::warn!("video thumbnail helper: {why} on {} ({n} in a row)", path.display());
+        log::warn!(
+            "video thumbnail helper: {why} on {} ({n} in a row)",
+            path.display()
+        );
         if n == GIVE_UP_AFTER {
-            log::warn!("video thumbnail helper: {GIVE_UP_AFTER} failures in a row, our own video thumbnails are off until the next start (the shell makes them)");
+            log::warn!(
+                "video thumbnail helper: {GIVE_UP_AFTER} failures in a row, our own video thumbnails are off until the next start (the shell makes them)"
+            );
         }
         if file_at_fault {
             let mut bad = self.bad_files.lock().unwrap_or_else(|e| e.into_inner());
@@ -270,7 +303,14 @@ impl Pool {
 
     /// The thumbnail of a video, or `None` when the shell is to make it (see the notes at the top).
     fn make(&self, path: &Path, size: u32) -> Option<Bgra> {
-        if !handles(path) || self.off() || self.bad_files.lock().unwrap_or_else(|e| e.into_inner()).contains(path) {
+        if !handles(path)
+            || self.off()
+            || self
+                .bad_files
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .contains(path)
+        {
             return None;
         }
         let mut conn = match self.take()? {
@@ -329,7 +369,13 @@ impl Pool {
 
 impl Drop for Pool {
     fn drop(&mut self) {
-        for c in self.free.get_mut().unwrap_or_else(|e| e.into_inner()).drain(..).flatten() {
+        for c in self
+            .free
+            .get_mut()
+            .unwrap_or_else(|e| e.into_inner())
+            .drain(..)
+            .flatten()
+        {
             c.end();
         }
     }
@@ -368,17 +414,19 @@ fn spawn_helper() -> io::Result<Conn> {
         }
     };
     let (tx, rx) = std::sync::mpsc::channel();
-    std::thread::Builder::new().name("rf-video-thumb-reader".into()).spawn(move || {
-        // ends with the helper: a read error or its end is the last thing sent
-        let mut out = io::BufReader::new(stdout);
-        loop {
-            let r = read_reply(&mut out);
-            let stop = r.is_err();
-            if tx.send(r).is_err() || stop {
-                break;
+    std::thread::Builder::new()
+        .name("rf-video-thumb-reader".into())
+        .spawn(move || {
+            // ends with the helper: a read error or its end is the last thing sent
+            let mut out = io::BufReader::new(stdout);
+            loop {
+                let r = read_reply(&mut out);
+                let stop = r.is_err();
+                if tx.send(r).is_err() || stop {
+                    break;
+                }
             }
-        }
-    })?;
+        })?;
     Ok(Conn {
         tx: Box::new(stdin),
         rx,
@@ -397,14 +445,21 @@ fn pool() -> &'static Pool {
 
 /// How many helpers: `PERMITS`, or `RUSTYFILES_VIDEO_HELPERS` (1 to 4) for measuring the choice (see `notes/tools`).
 fn helpers() -> usize {
-    std::env::var("RUSTYFILES_VIDEO_HELPERS").ok().and_then(|v| v.trim().parse::<usize>().ok()).map_or(PERMITS, |n| n.clamp(1, 4))
+    std::env::var("RUSTYFILES_VIDEO_HELPERS")
+        .ok()
+        .and_then(|v| v.trim().parse::<usize>().ok())
+        .map_or(PERMITS, |n| n.clamp(1, 4))
 }
 
 /// `RUSTYFILES_VIDEO_TRACE=1`: each video thumbnail made says on stderr when it was ready, for measuring a folder's time.
 fn trace(ok: bool) {
     static ON: OnceLock<bool> = OnceLock::new();
     if *ON.get_or_init(|| std::env::var_os("RUSTYFILES_VIDEO_TRACE").is_some()) {
-        eprintln!("vthumb {} at {} ms", if ok { "made" } else { "none" }, rf_win::process_age_ms());
+        eprintln!(
+            "vthumb {} at {} ms",
+            if ok { "made" } else { "none" },
+            rf_win::process_age_ms()
+        );
     }
 }
 
@@ -443,21 +498,31 @@ mod tests {
         std::fs::write(&stream, &packets).unwrap();
         assert!(!is_video_file(&code), "TypeScript source");
         assert!(is_video_file(&stream), "MPEG transport stream");
-        assert!(is_video_file(Path::new(r"C:\nowhere\clip.mp4")), "other containers by their extension only");
+        assert!(
+            is_video_file(Path::new(r"C:\nowhere\clip.mp4")),
+            "other containers by their extension only"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
-    use std::sync::atomic::AtomicUsize;
-    use std::sync::mpsc::{channel, Sender};
     use std::sync::Arc;
+    use std::sync::atomic::AtomicUsize;
+    use std::sync::mpsc::{Sender, channel};
 
     fn pic(w: u32, h: u32) -> Bgra {
-        Bgra { width: w, height: h, data: (0..w * h * 4).map(|i| i as u8).collect() }
+        Bgra {
+            width: w,
+            height: h,
+            data: (0..w * h * 4).map(|i| i as u8).collect(),
+        }
     }
 
     /// Every container the engine reads is taken, and nothing else.
     #[test]
     fn only_the_containers_of_the_engine_are_taken() {
-        for name in ["a.mp4", "A.MOV", "a.mkv", "a.webm", "a.m4v", "a.ts", "a.m2ts", "a.mts", "a.avi", "a.mpg", "a.mpeg", "a.vob", "a.m2v", "a.mxf", "a.3gp"] {
+        for name in [
+            "a.mp4", "A.MOV", "a.mkv", "a.webm", "a.m4v", "a.ts", "a.m2ts", "a.mts", "a.avi",
+            "a.mpg", "a.mpeg", "a.vob", "a.m2v", "a.mxf", "a.3gp",
+        ] {
             assert!(handles(Path::new(name)), "{name}");
         }
         for name in ["a.wmv", "a.flv", "a.png", "mp4", "a.mp4.txt", "a.tsx"] {
@@ -534,7 +599,17 @@ mod tests {
             let _ = read_reply(&mut &junk[..]);
         }
         // and a writer refuses what a reader would
-        assert!(write_reply(&mut Vec::new(), Some(&Bgra { width: 2, height: 2, data: vec![0; 3] })).is_err());
+        assert!(
+            write_reply(
+                &mut Vec::new(),
+                Some(&Bgra {
+                    width: 2,
+                    height: 2,
+                    data: vec![0; 3]
+                })
+            )
+            .is_err()
+        );
         assert!(write_request(&mut Vec::new(), Path::new(""), 1).is_err());
     }
 
@@ -561,7 +636,10 @@ mod tests {
             match d {
                 Does::Picture => self.answers.send(Ok(Some(pic(2, 2)))).ok(),
                 Does::Nothing => self.answers.send(Ok(None)).ok(),
-                Does::Die => self.answers.send(Err(io::ErrorKind::UnexpectedEof.into())).ok(),
+                Does::Die => self
+                    .answers
+                    .send(Err(io::ErrorKind::UnexpectedEof.into()))
+                    .ok(),
                 Does::Hang => None,
             };
             Ok(())
@@ -580,7 +658,12 @@ mod tests {
         let does = Arc::new(Mutex::new(Does::Picture));
         let (spawned, killed) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
         let cannot_start = Arc::new(Mutex::new(false));
-        let (d, s, k, c) = (does.clone(), spawned.clone(), killed.clone(), cannot_start.clone());
+        let (d, s, k, c) = (
+            does.clone(),
+            spawned.clone(),
+            killed.clone(),
+            cannot_start.clone(),
+        );
         let spawn = move || {
             if *c.lock().unwrap() {
                 return Err(io::Error::other("no such exe"));
@@ -589,7 +672,10 @@ mod tests {
             let (tx, rx) = channel();
             let k = k.clone();
             Ok(Conn {
-                tx: Box::new(Fake { does: d.clone(), answers: tx }),
+                tx: Box::new(Fake {
+                    does: d.clone(),
+                    answers: tx,
+                }),
                 rx,
                 kill: Box::new(move || {
                     k.fetch_add(1, Ordering::Relaxed);
@@ -597,7 +683,18 @@ mod tests {
                 last_used: Instant::now(),
             })
         };
-        Rig { pool: Pool::new(Box::new(spawn), 2, Duration::from_millis(limit_ms), Duration::from_millis(recycle_ms)), does, spawned, killed, cannot_start }
+        Rig {
+            pool: Pool::new(
+                Box::new(spawn),
+                2,
+                Duration::from_millis(limit_ms),
+                Duration::from_millis(recycle_ms),
+            ),
+            does,
+            spawned,
+            killed,
+            cannot_start,
+        }
     }
 
     fn set(r: &Rig, d: Does) {
@@ -627,11 +724,18 @@ mod tests {
         let r = rig(500, 60_000);
         set(&r, Does::Nothing);
         for i in 0..10 {
-            assert!(r.pool.make(Path::new(&format!("C:\\v\\{i}.mp4")), 256).is_none());
+            assert!(
+                r.pool
+                    .make(Path::new(&format!("C:\\v\\{i}.mp4")), 256)
+                    .is_none()
+            );
         }
         assert!(!r.pool.off());
         set(&r, Does::Picture);
-        assert!(r.pool.make(Path::new("C:\\v\\x.mp4"), 256).is_some(), "still working after ten no's");
+        assert!(
+            r.pool.make(Path::new("C:\\v\\x.mp4"), 256).is_some(),
+            "still working after ten no's"
+        );
         assert_eq!(r.spawned.load(Ordering::Relaxed), 1);
     }
 
@@ -645,7 +749,10 @@ mod tests {
         set(&r, Does::Picture);
         assert!(r.pool.make(Path::new("C:\\v\\c.mp4"), 256).is_some());
         assert_eq!(r.spawned.load(Ordering::Relaxed), 2);
-        assert!(r.pool.make(Path::new("C:\\v\\b.mp4"), 256).is_none(), "the file that took a helper down is left to the shell");
+        assert!(
+            r.pool.make(Path::new("C:\\v\\b.mp4"), 256).is_none(),
+            "the file that took a helper down is left to the shell"
+        );
     }
 
     #[test]
@@ -664,8 +771,15 @@ mod tests {
         assert!(r.pool.off());
         let spawned = r.spawned.load(Ordering::Relaxed);
         set(&r, Does::Picture);
-        assert!(r.pool.make(Path::new("C:\\v\\7.mp4"), 256).is_none(), "off for the run");
-        assert_eq!(r.spawned.load(Ordering::Relaxed), spawned, "and no helper is started for it");
+        assert!(
+            r.pool.make(Path::new("C:\\v\\7.mp4"), 256).is_none(),
+            "off for the run"
+        );
+        assert_eq!(
+            r.spawned.load(Ordering::Relaxed),
+            spawned,
+            "and no helper is started for it"
+        );
     }
 
     #[test]
@@ -685,7 +799,11 @@ mod tests {
         let r = rig(500, 60_000);
         *r.cannot_start.lock().unwrap() = true;
         for i in 0..3 {
-            assert!(r.pool.make(Path::new(&format!("C:\\v\\{i}.mp4")), 256).is_none());
+            assert!(
+                r.pool
+                    .make(Path::new(&format!("C:\\v\\{i}.mp4")), 256)
+                    .is_none()
+            );
         }
         assert!(r.pool.off());
     }
@@ -706,7 +824,11 @@ mod tests {
         let hs: Vec<_> = (0..6)
             .map(|i| {
                 let r = r.clone();
-                std::thread::spawn(move || r.pool.make(Path::new(&format!("C:\\v\\{i}.mp4")), 256).is_some())
+                std::thread::spawn(move || {
+                    r.pool
+                        .make(Path::new(&format!("C:\\v\\{i}.mp4")), 256)
+                        .is_some()
+                })
             })
             .collect();
         for h in hs {

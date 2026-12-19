@@ -32,7 +32,11 @@ fn tree(bytes: &[u8]) -> Option<Node> {
     let mut stack: Vec<Node> = Vec::new();
     let mut root = None;
     axml_events(bytes, &mut |ev| match ev {
-        Some((tag, attrs)) => stack.push(Node { tag: tag.to_string(), attrs: attrs.clone(), kids: Vec::new() }),
+        Some((tag, attrs)) => stack.push(Node {
+            tag: tag.to_string(),
+            attrs: attrs.clone(),
+            kids: Vec::new(),
+        }),
         None => {
             if let Some(n) = stack.pop() {
                 match stack.last_mut() {
@@ -47,7 +51,11 @@ fn tree(bytes: &[u8]) -> Option<Node> {
 
 /// The leading number of "12dp", "16.5", "-3px"…
 fn number(s: &str) -> Option<f32> {
-    let end = s.find(|c: char| !(c.is_ascii_digit() || c == '.' || c == '-' || c == '+' || c == 'e' || c == 'E')).unwrap_or(s.len());
+    let end = s
+        .find(|c: char| {
+            !(c.is_ascii_digit() || c == '.' || c == '-' || c == '+' || c == 'e' || c == 'E')
+        })
+        .unwrap_or(s.len());
     s[..end].parse().ok()
 }
 
@@ -63,9 +71,19 @@ fn color(s: &str) -> Option<(u8, u8, u8, f32)> {
     let v = u32::from_str_radix(h, 16).ok()?;
     let nib = |x: u32| ((x & 0xf) * 17) as u8;
     Some(match h.len() {
-        8 => ((v >> 16) as u8, (v >> 8) as u8, v as u8, (v >> 24) as f32 / 255.0),
+        8 => (
+            (v >> 16) as u8,
+            (v >> 8) as u8,
+            v as u8,
+            (v >> 24) as f32 / 255.0,
+        ),
         6 => ((v >> 16) as u8, (v >> 8) as u8, v as u8, 1.0),
-        4 => (nib(v >> 8), nib(v >> 4), nib(v), nib(v >> 12) as f32 / 255.0),
+        4 => (
+            nib(v >> 8),
+            nib(v >> 4),
+            nib(v),
+            nib(v >> 12) as f32 / 255.0,
+        ),
         3 => (nib(v >> 8), nib(v >> 4), nib(v), 1.0),
         _ => return None,
     })
@@ -117,7 +135,10 @@ impl Ctx<'_> {
         let mut v = arsc_values(self.arsc, id);
         v.sort_by_key(|r| {
             let xml = r.string.as_deref().is_some_and(|s| s.ends_with(".xml"));
-            (xml, std::cmp::Reverse(if r.density >= 0xfffe { 0 } else { r.density }))
+            (
+                xml,
+                std::cmp::Reverse(if r.density >= 0xfffe { 0 } else { r.density }),
+            )
         });
         v
     }
@@ -134,8 +155,12 @@ impl Ctx<'_> {
             let found = match (v.dtype, v.string) {
                 (0x1c..=0x1f, _) => Some(rect_el(r, &Paint::Color(argb(v.data)), 0.0)),
                 (0x01, _) => self.drawable(&format!("@0x{:08x}", v.data), r, stretch, depth + 1),
-                (_, Some(f)) if f.ends_with(".xml") => member(self.zip, &f).and_then(|b| tree(&b)).and_then(|n| self.node(&n, r, stretch, depth + 1)),
-                (_, Some(f)) => member(self.zip, &f).filter(|b| is_picture(b)).and_then(|b| image_el(&b, r)),
+                (_, Some(f)) if f.ends_with(".xml") => member(self.zip, &f)
+                    .and_then(|b| tree(&b))
+                    .and_then(|n| self.node(&n, r, stretch, depth + 1)),
+                (_, Some(f)) => member(self.zip, &f)
+                    .filter(|b| is_picture(b))
+                    .and_then(|b| image_el(&b, r)),
                 _ => None,
             };
             if found.is_some() {
@@ -155,16 +180,26 @@ impl Ctx<'_> {
             "adaptive-icon" => {
                 // layers are 108 dp; the middle 72 dp show, under the launcher's mask
                 let clip = self.id("m");
-                let full = Rect { x: 0.0, y: 0.0, w: 108.0, h: 108.0 };
+                let full = Rect {
+                    x: 0.0,
+                    y: 0.0,
+                    w: 108.0,
+                    h: 108.0,
+                };
                 let mut s = format!(
                     r#"<svg x="{}" y="{}" width="{}" height="{}" viewBox="18 18 72 72"><clipPath id="{clip}"><rect x="18" y="18" width="72" height="72" rx="17"/></clipPath><g clip-path="url(#{clip})">"#,
                     r.x, r.y, r.w, r.h
                 );
                 for layer in ["background", "foreground"] {
-                    let Some(l) = n.kids.iter().find(|k| k.tag == layer) else { continue };
+                    let Some(l) = n.kids.iter().find(|k| k.tag == layer) else {
+                        continue;
+                    };
                     let drawn = match l.get("drawable") {
                         Some(d) => self.drawable(d, full, true, depth + 1),
-                        None => l.kids.first().and_then(|k| self.node(k, full, true, depth + 1)),
+                        None => l
+                            .kids
+                            .first()
+                            .and_then(|k| self.node(k, full, true, depth + 1)),
                     };
                     s += &drawn.unwrap_or_default();
                 }
@@ -173,23 +208,56 @@ impl Ctx<'_> {
             }
             "inset" => {
                 let all = n.get("inset");
-                let side = |k: &str, full: f32| n.get(k).or(all).and_then(|v| length(v, full)).unwrap_or(0.0);
-                let (l, t, rt, b) = (side("insetLeft", r.w), side("insetTop", r.h), side("insetRight", r.w), side("insetBottom", r.h));
-                let inner = Rect { x: r.x + l, y: r.y + t, w: (r.w - l - rt).max(0.0), h: (r.h - t - b).max(0.0) };
+                let side = |k: &str, full: f32| {
+                    n.get(k)
+                        .or(all)
+                        .and_then(|v| length(v, full))
+                        .unwrap_or(0.0)
+                };
+                let (l, t, rt, b) = (
+                    side("insetLeft", r.w),
+                    side("insetTop", r.h),
+                    side("insetRight", r.w),
+                    side("insetBottom", r.h),
+                );
+                let inner = Rect {
+                    x: r.x + l,
+                    y: r.y + t,
+                    w: (r.w - l - rt).max(0.0),
+                    h: (r.h - t - b).max(0.0),
+                };
                 match n.get("drawable") {
                     Some(d) => self.drawable(d, inner, stretch, depth + 1),
-                    None => n.kids.first().and_then(|k| self.node(k, inner, stretch, depth + 1)),
+                    None => n
+                        .kids
+                        .first()
+                        .and_then(|k| self.node(k, inner, stretch, depth + 1)),
                 }
             }
             "layer-list" => {
                 let mut s = String::new();
                 for item in n.kids.iter().filter(|k| k.tag == "item") {
-                    let side = |k: &str, full: f32| item.get(k).and_then(|v| length(v, full)).unwrap_or(0.0);
-                    let (l, t, rt, b) = (side("left", r.w), side("top", r.h), side("right", r.w), side("bottom", r.h));
-                    let inner = Rect { x: r.x + l, y: r.y + t, w: (r.w - l - rt).max(0.0), h: (r.h - t - b).max(0.0) };
+                    let side = |k: &str, full: f32| {
+                        item.get(k).and_then(|v| length(v, full)).unwrap_or(0.0)
+                    };
+                    let (l, t, rt, b) = (
+                        side("left", r.w),
+                        side("top", r.h),
+                        side("right", r.w),
+                        side("bottom", r.h),
+                    );
+                    let inner = Rect {
+                        x: r.x + l,
+                        y: r.y + t,
+                        w: (r.w - l - rt).max(0.0),
+                        h: (r.h - t - b).max(0.0),
+                    };
                     let drawn = match item.get("drawable") {
                         Some(d) => self.drawable(d, inner, stretch, depth + 1),
-                        None => item.kids.first().and_then(|k| self.node(k, inner, stretch, depth + 1)),
+                        None => item
+                            .kids
+                            .first()
+                            .and_then(|k| self.node(k, inner, stretch, depth + 1)),
                     };
                     s += &drawn.unwrap_or_default();
                 }
@@ -202,7 +270,10 @@ impl Ctx<'_> {
                 let item = n.kids.iter().rev().find(|k| k.tag == "item")?;
                 match item.get("drawable") {
                     Some(d) => self.drawable(d, r, stretch, depth + 1),
-                    None => item.kids.first().and_then(|k| self.node(k, r, stretch, depth + 1)),
+                    None => item
+                        .kids
+                        .first()
+                        .and_then(|k| self.node(k, r, stretch, depth + 1)),
                 }
             }
             "color" => {
@@ -259,7 +330,12 @@ impl Ctx<'_> {
             .kids
             .iter()
             .filter(|k| k.tag == "item")
-            .filter_map(|k| Some((k.num("offset").unwrap_or(0.0), k.get("color").and_then(color)?)))
+            .filter_map(|k| {
+                Some((
+                    k.num("offset").unwrap_or(0.0),
+                    k.get("color").and_then(color)?,
+                ))
+            })
             .collect();
         if stops.is_empty() {
             stops.push((0.0, col("startColor")?));
@@ -278,18 +354,35 @@ impl Ctx<'_> {
         let mut s = match (kind, shape) {
             (1, _) => {
                 let (cx, cy) = match shape {
-                    Some(r) => (r.x + r.w * n.num("centerX").unwrap_or(0.5), r.y + r.h * n.num("centerY").unwrap_or(0.5)),
-                    None => (n.num("centerX").unwrap_or(0.0), n.num("centerY").unwrap_or(0.0)),
+                    Some(r) => (
+                        r.x + r.w * n.num("centerX").unwrap_or(0.5),
+                        r.y + r.h * n.num("centerY").unwrap_or(0.5),
+                    ),
+                    None => (
+                        n.num("centerX").unwrap_or(0.0),
+                        n.num("centerY").unwrap_or(0.0),
+                    ),
                 };
-                let rad = n.get("gradientRadius").and_then(|v| length(v, shape.map_or(1.0, |r| r.w.min(r.h)))).unwrap_or(1.0);
-                format!(r#"<radialGradient id="{id}" gradientUnits="userSpaceOnUse" cx="{cx}" cy="{cy}" r="{rad}" spreadMethod="{spread}">"#)
+                let rad = n
+                    .get("gradientRadius")
+                    .and_then(|v| length(v, shape.map_or(1.0, |r| r.w.min(r.h))))
+                    .unwrap_or(1.0);
+                format!(
+                    r#"<radialGradient id="{id}" gradientUnits="userSpaceOnUse" cx="{cx}" cy="{cy}" r="{rad}" spreadMethod="{spread}">"#
+                )
             }
             (_, Some(r)) => {
                 // a shape's angle: 0 runs left → right, 90 bottom → top
                 let a = n.num("angle").unwrap_or(0.0).to_radians();
                 let (dx, dy) = (a.cos() * r.w / 2.0, -a.sin() * r.h / 2.0);
                 let (cx, cy) = (r.x + r.w / 2.0, r.y + r.h / 2.0);
-                format!(r#"<linearGradient id="{id}" gradientUnits="userSpaceOnUse" x1="{}" y1="{}" x2="{}" y2="{}" spreadMethod="{spread}">"#, cx - dx, cy - dy, cx + dx, cy + dy)
+                format!(
+                    r#"<linearGradient id="{id}" gradientUnits="userSpaceOnUse" x1="{}" y1="{}" x2="{}" y2="{}" spreadMethod="{spread}">"#,
+                    cx - dx,
+                    cy - dy,
+                    cx + dx,
+                    cy + dy
+                )
             }
             // (a sweep gradient is drawn as a linear one)
             (_, None) => {
@@ -304,9 +397,19 @@ impl Ctx<'_> {
             }
         };
         for (o, c) in stops {
-            let _ = write!(s, r#"<stop offset="{}" stop-color="{}" stop-opacity="{}"/>"#, o.clamp(0.0, 1.0), hex(c), c.3);
+            let _ = write!(
+                s,
+                r#"<stop offset="{}" stop-color="{}" stop-opacity="{}"/>"#,
+                o.clamp(0.0, 1.0),
+                hex(c),
+                c.3
+            );
         }
-        s += if kind == 1 { "</radialGradient>" } else { "</linearGradient>" };
+        s += if kind == 1 {
+            "</radialGradient>"
+        } else {
+            "</linearGradient>"
+        };
         self.defs += &s;
         Some(Paint::Url(id))
     }
@@ -314,8 +417,18 @@ impl Ctx<'_> {
     /// A `<shape>`: rectangle (rounded) or oval, filled and outlined.
     fn shape(&mut self, n: &Node, r: Rect) -> Option<String> {
         let oval = n.get("shape") == Some("1");
-        let corners = n.kids.iter().find(|k| k.tag == "corners").and_then(|k| k.get("radius")).and_then(number).unwrap_or(0.0);
-        let fill = match n.kids.iter().find(|k| k.tag == "solid" || k.tag == "gradient") {
+        let corners = n
+            .kids
+            .iter()
+            .find(|k| k.tag == "corners")
+            .and_then(|k| k.get("radius"))
+            .and_then(number)
+            .unwrap_or(0.0);
+        let fill = match n
+            .kids
+            .iter()
+            .find(|k| k.tag == "solid" || k.tag == "gradient")
+        {
             Some(k) if k.tag == "gradient" => self.gradient(k, Some(r)),
             Some(k) => k.get("color").and_then(|c| self.paint(c, r, 1)),
             None => None,
@@ -328,9 +441,18 @@ impl Ctx<'_> {
         let fill = fill.map_or(r#" fill="none""#.to_string(), |p| p.attrs("fill", 1.0));
         let stroke = stroke.unwrap_or_default();
         Some(if oval {
-            format!(r#"<ellipse cx="{}" cy="{}" rx="{}" ry="{}"{fill}{stroke}/>"#, r.x + r.w / 2.0, r.y + r.h / 2.0, r.w / 2.0, r.h / 2.0)
+            format!(
+                r#"<ellipse cx="{}" cy="{}" rx="{}" ry="{}"{fill}{stroke}/>"#,
+                r.x + r.w / 2.0,
+                r.y + r.h / 2.0,
+                r.w / 2.0,
+                r.h / 2.0
+            )
         } else {
-            format!(r#"<rect x="{}" y="{}" width="{}" height="{}" rx="{corners}"{fill}{stroke}/>"#, r.x, r.y, r.w, r.h)
+            format!(
+                r#"<rect x="{}" y="{}" width="{}" height="{}" rx="{corners}"{fill}{stroke}/>"#,
+                r.x, r.y, r.w, r.h
+            )
         })
     }
 
@@ -348,7 +470,12 @@ impl Ctx<'_> {
             r.h,
             if stretch { "none" } else { "xMidYMid meet" }
         );
-        let space = Rect { x: 0.0, y: 0.0, w: vw, h: vh };
+        let space = Rect {
+            x: 0.0,
+            y: 0.0,
+            w: vw,
+            h: vh,
+        };
         self.children(n, &mut s, space, tint.as_ref());
         s += "</svg>";
         Some(s)
@@ -379,7 +506,11 @@ impl Ctx<'_> {
                 "clip-path" => {
                     if let Some(d) = k.get("pathData") {
                         let id = self.id("c");
-                        let _ = write!(self.defs, r#"<clipPath id="{id}"><path d="{}"/></clipPath>"#, esc(d));
+                        let _ = write!(
+                            self.defs,
+                            r#"<clipPath id="{id}"><path d="{}"/></clipPath>"#,
+                            esc(d)
+                        );
                         let _ = write!(s, r#"<g clip-path="url(#{id})">"#);
                         open += 1;
                     }
@@ -389,17 +520,25 @@ impl Ctx<'_> {
                     let mut el = format!(r#"<path d="{}""#, esc(d));
                     let fill = k.get("fillColor").and_then(|c| self.paint(c, space, 1));
                     match (fill, tint) {
-                        (Some(_), Some(t)) => el += &t.attrs("fill", k.num("fillAlpha").unwrap_or(1.0)),
-                        (Some(p), None) => el += &p.attrs("fill", k.num("fillAlpha").unwrap_or(1.0)),
+                        (Some(_), Some(t)) => {
+                            el += &t.attrs("fill", k.num("fillAlpha").unwrap_or(1.0))
+                        }
+                        (Some(p), None) => {
+                            el += &p.attrs("fill", k.num("fillAlpha").unwrap_or(1.0))
+                        }
                         (None, _) => el += r#" fill="none""#,
                     }
-                    if k.get("fillType").is_some_and(|t| t == "1" || t == "evenOdd") {
+                    if k.get("fillType")
+                        .is_some_and(|t| t == "1" || t == "evenOdd")
+                    {
                         el += r#" fill-rule="evenodd""#;
                     }
                     let stroke = k.get("strokeColor").and_then(|c| self.paint(c, space, 1));
                     let width = k.num("strokeWidth").unwrap_or(0.0);
                     if let (Some(p), true) = (stroke, width > 0.0) {
-                        el += &tint.unwrap_or(&p).attrs("stroke", k.num("strokeAlpha").unwrap_or(1.0));
+                        el += &tint
+                            .unwrap_or(&p)
+                            .attrs("stroke", k.num("strokeAlpha").unwrap_or(1.0));
                         let cap = match k.get("strokeLineCap") {
                             Some("1" | "round") => "round",
                             Some("2" | "square") => "square",
@@ -430,15 +569,29 @@ impl Ctx<'_> {
 
 /// A compiled colour value (ARGB; the RGB forms have no alpha).
 fn argb(v: u32) -> (u8, u8, u8, f32) {
-    ((v >> 16) as u8, (v >> 8) as u8, v as u8, (v >> 24) as f32 / 255.0)
+    (
+        (v >> 16) as u8,
+        (v >> 8) as u8,
+        v as u8,
+        (v >> 24) as f32 / 255.0,
+    )
 }
 
 fn esc(s: &str) -> String {
-    s.replace('&', "&amp;").replace('<', "&lt;").replace('"', "&quot;")
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('"', "&quot;")
 }
 
 fn rect_el(r: Rect, p: &Paint, rx: f32) -> String {
-    format!(r#"<rect x="{}" y="{}" width="{}" height="{}" rx="{rx}"{}/>"#, r.x, r.y, r.w, r.h, p.attrs("fill", 1.0))
+    format!(
+        r#"<rect x="{}" y="{}" width="{}" height="{}" rx="{rx}"{}/>"#,
+        r.x,
+        r.y,
+        r.w,
+        r.h,
+        p.attrs("fill", 1.0)
+    )
 }
 
 /// A PNG / WebP layer, stretched to `r` (WebP turned into PNG for the renderer).
@@ -465,7 +618,9 @@ fn base64(b: &[u8]) -> String {
     const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut s = String::with_capacity(b.len().div_ceil(3) * 4);
     for c in b.chunks(3) {
-        let n = (c[0] as u32) << 16 | (*c.get(1).unwrap_or(&0) as u32) << 8 | *c.get(2).unwrap_or(&0) as u32;
+        let n = (c[0] as u32) << 16
+            | (*c.get(1).unwrap_or(&0) as u32) << 8
+            | *c.get(2).unwrap_or(&0) as u32;
         for k in 0..4 {
             if k <= c.len() {
                 s.push(T[(n >> (18 - 6 * k) & 63) as usize] as char);
@@ -481,9 +636,24 @@ fn base64(b: &[u8]) -> String {
 /// nothing we can draw.
 fn svg_of(zip: &mut Zip, arsc: &[u8], xml: &[u8], size: u32) -> Option<String> {
     let root = tree(xml)?;
-    let mut c = Ctx { zip, arsc, defs: String::new(), next: 0 };
+    let mut c = Ctx {
+        zip,
+        arsc,
+        defs: String::new(),
+        next: 0,
+    };
     let s = size as f32;
-    let body = c.node(&root, Rect { x: 0.0, y: 0.0, w: s, h: s }, false, 0)?;
+    let body = c.node(
+        &root,
+        Rect {
+            x: 0.0,
+            y: 0.0,
+            w: s,
+            h: s,
+        },
+        false,
+        0,
+    )?;
     if body.is_empty() {
         return None;
     }
@@ -544,10 +714,25 @@ mod tests {
     /// fillColor=#ff0000ff/></vector>` turns into an SVG that draws.
     #[test]
     fn draws_a_vector() {
-        let xml = super::super::tests::axml_doc(&[
-            ("vector", &[("viewportWidth", 0x04, 24f32.to_bits()), ("viewportHeight", 0x04, 24f32.to_bits())][..]),
-            ("path", &[("pathData", 0x03, u32::MAX), ("fillColor", 0x1c, 0xff0000ff)][..]),
-        ], "M0,0h24v24h-24z");
+        let xml = super::super::tests::axml_doc(
+            &[
+                (
+                    "vector",
+                    &[
+                        ("viewportWidth", 0x04, 24f32.to_bits()),
+                        ("viewportHeight", 0x04, 24f32.to_bits()),
+                    ][..],
+                ),
+                (
+                    "path",
+                    &[
+                        ("pathData", 0x03, u32::MAX),
+                        ("fillColor", 0x1c, 0xff0000ff),
+                    ][..],
+                ),
+            ],
+            "M0,0h24v24h-24z",
+        );
         let n = tree(&xml).unwrap();
         assert_eq!(n.tag, "vector");
         assert_eq!(n.kids[0].get("fillColor"), Some("#ff0000ff"));
@@ -555,7 +740,9 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let p = dir.join("x.zip");
         super::super::tests::zip_of(&p, &[("a", b"a")]);
-        let mut zip = zip::ZipArchive::new(std::io::BufReader::new(std::fs::File::open(&p).unwrap())).unwrap();
+        let mut zip =
+            zip::ZipArchive::new(std::io::BufReader::new(std::fs::File::open(&p).unwrap()))
+                .unwrap();
         let svg = svg_of(&mut zip, &[], &xml, 48).unwrap();
         assert!(svg.contains(r##"fill="#0000ff""##), "{svg}");
         let png = rasterize(&svg, 48).unwrap();

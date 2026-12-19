@@ -11,8 +11,8 @@ use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Ole::OleInitialize;
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW, MSG, PostMessageW, RegisterClassW,
-    TranslateMessage, WM_APP, WNDCLASSW, WS_EX_TOOLWINDOW, WS_POPUP,
+    CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW, MSG, PostMessageW,
+    RegisterClassW, TranslateMessage, WM_APP, WNDCLASSW, WS_EX_TOOLWINDOW, WS_POPUP,
 };
 use windows::core::w;
 
@@ -64,8 +64,24 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
 
 fn drain(hwnd: HWND) {
     // (all STA threads share this window procedure: the window says whose queue it is)
-    let fixed = [THREAD.get(), DRAG_THREAD.get(), PREVIEW_THREAD.get(), CLIPBOARD_THREAD.get()].into_iter().flatten().find(|t| t.hwnd == hwnd.0 as isize);
-    let Some(t) = fixed.or_else(|| MENU_THREADS.lock().iter().copied().find(|t| t.hwnd == hwnd.0 as isize)) else { return };
+    let fixed = [
+        THREAD.get(),
+        DRAG_THREAD.get(),
+        PREVIEW_THREAD.get(),
+        CLIPBOARD_THREAD.get(),
+    ]
+    .into_iter()
+    .flatten()
+    .find(|t| t.hwnd == hwnd.0 as isize);
+    let Some(t) = fixed.or_else(|| {
+        MENU_THREADS
+            .lock()
+            .iter()
+            .copied()
+            .find(|t| t.hwnd == hwnd.0 as isize)
+    }) else {
+        return;
+    };
     loop {
         let job = t.queue.lock().pop_front();
         match job {
@@ -119,12 +135,19 @@ fn start(name: &str, shell_thread: bool) -> ShellThread {
         })
         .expect("spawn shell thread");
     let hwnd = rx.recv().unwrap_or(0);
-    ShellThread { hwnd, queue: Mutex::new(VecDeque::new()), busy_since: Mutex::new(None) }
+    ShellThread {
+        hwnd,
+        queue: Mutex::new(VecDeque::new()),
+        busy_since: Mutex::new(None),
+    }
 }
 
 /// Runs `f` on the shell STA thread. `f` receives the hidden owner window.
 pub fn run(f: impl FnOnce(HWND) + Send + 'static) {
-    post(THREAD.get_or_init(|| start("rf-shell-sta", true)), Box::new(f));
+    post(
+        THREAD.get_or_init(|| start("rf-shell-sta", true)),
+        Box::new(f),
+    );
 }
 
 /// Runs `f` on the drag thread: a thread like the shell thread (OLE, a message pump, a hidden owner window that `f` receives) that
@@ -136,7 +159,10 @@ pub fn run(f: impl FnOnce(HWND) + Send + 'static) {
 /// (a Discord report, 2026-11-24: "I cannot drag an item out of the app to another app. It only gets highlighted"). A drag is a
 /// gesture the hand is in the middle of: it must begin at once, whatever else the shell is asked.
 pub fn run_drag(f: impl FnOnce(HWND) + Send + 'static) {
-    post(DRAG_THREAD.get_or_init(|| start("rf-drag-sta", false)), Box::new(f));
+    post(
+        DRAG_THREAD.get_or_init(|| start("rf-drag-sta", false)),
+        Box::new(f),
+    );
 }
 
 /// Runs `f` on the preview STA thread: a dedicated OLE STA thread with its own message pump for
@@ -148,7 +174,10 @@ pub fn run_drag(f: impl FnOnce(HWND) + Send + 'static) {
 /// from the UI window to its owned popup — and conversely a slow preview handler blocked unrelated
 /// shell work.
 pub fn run_preview(f: impl FnOnce(HWND) + Send + 'static) {
-    post(PREVIEW_THREAD.get_or_init(|| start("rf-preview-sta", false)), Box::new(f));
+    post(
+        PREVIEW_THREAD.get_or_init(|| start("rf-preview-sta", false)),
+        Box::new(f),
+    );
 }
 
 /// Runs `f` on the clipboard thread: a thread like the shell thread (OLE, a message pump, a hidden owner window that `f` receives,
@@ -158,7 +187,10 @@ pub fn run_preview(f: impl FnOnce(HWND) + Send + 'static) {
 /// there (a slow property handler, a hung server) left Ctrl+C, Ctrl+X and Ctrl+V doing nothing for the rest of the session, with
 /// nothing in the log. Drags, previews and menus have their own threads for the same reason.
 pub fn run_clipboard(f: impl FnOnce(HWND) + Send + 'static) {
-    post(CLIPBOARD_THREAD.get_or_init(|| start("rf-clipboard-sta", false)), Box::new(f));
+    post(
+        CLIPBOARD_THREAD.get_or_init(|| start("rf-clipboard-sta", false)),
+        Box::new(f),
+    );
 }
 
 /// Runs `f` on the menu thread: a thread like the shell thread that builds and runs the context menus' shell parts (their
@@ -175,10 +207,21 @@ pub fn run_menu(f: impl FnOnce(HWND) + Send + 'static) {
     let t = {
         let mut threads = MENU_THREADS.lock();
         match threads.last().copied() {
-            Some(t) if !is_stuck(*t.busy_since.lock(), std::time::Instant::now(), MENU_STUCK_AFTER) => t,
+            Some(t)
+                if !is_stuck(
+                    *t.busy_since.lock(),
+                    std::time::Instant::now(),
+                    MENU_STUCK_AFTER,
+                ) =>
+            {
+                t
+            }
             last => {
                 if last.is_some() {
-                    log::warn!("menus: the menu thread has been busy with one job for over {} s; a new one takes the menus", MENU_STUCK_AFTER.as_secs());
+                    log::warn!(
+                        "menus: the menu thread has been busy with one job for over {} s; a new one takes the menus",
+                        MENU_STUCK_AFTER.as_secs()
+                    );
                 }
                 let fresh: &'static ShellThread = Box::leak(Box::new(start("rf-menu-sta", true)));
                 threads.push(fresh);
@@ -190,7 +233,11 @@ pub fn run_menu(f: impl FnOnce(HWND) + Send + 'static) {
 }
 
 /// Whether a thread that began its current job at `since` (`None`: idle) is stuck by `now`.
-fn is_stuck(since: Option<std::time::Instant>, now: std::time::Instant, limit: std::time::Duration) -> bool {
+fn is_stuck(
+    since: Option<std::time::Instant>,
+    now: std::time::Instant,
+    limit: std::time::Duration,
+) -> bool {
     since.is_some_and(|s| now.saturating_duration_since(s) > limit)
 }
 
@@ -221,7 +268,10 @@ fn post_at(t: &ShellThread, job: Job, first: bool) {
 /// not help (the very first one still hung while the workers were busy with files' icons); sending every shell request of the dock
 /// here did: 25 of 25 icons in each of four runs, and no worker apartment left in the process. The limit is there so that no shell
 /// answer, whatever its cause, can hold the caller for ever.
-pub fn call<R: Send + 'static>(limit: std::time::Duration, f: impl FnOnce() -> R + Send + 'static) -> Option<R> {
+pub fn call<R: Send + 'static>(
+    limit: std::time::Duration,
+    f: impl FnOnce() -> R + Send + 'static,
+) -> Option<R> {
     if ON_SHELL_THREAD.with(|c| c.get()) {
         return Some(f());
     }
@@ -236,7 +286,10 @@ pub fn call<R: Send + 'static>(limit: std::time::Duration, f: impl FnOnce() -> R
 ///
 /// WHY (Discord, 2026-12-16: "when i try to open an app with a missing icon, it takes about 1min or 2 to open"): Start's "All apps"
 /// puts hundreds of icon jobs on this one thread at once, and a click on an app waited behind all of them.
-pub fn call_first<R: Send + 'static>(limit: std::time::Duration, f: impl FnOnce() -> R + Send + 'static) -> Option<R> {
+pub fn call_first<R: Send + 'static>(
+    limit: std::time::Duration,
+    f: impl FnOnce() -> R + Send + 'static,
+) -> Option<R> {
     if ON_SHELL_THREAD.with(|c| c.get()) {
         return Some(f());
     }
@@ -259,7 +312,11 @@ pub fn call_first<R: Send + 'static>(limit: std::time::Duration, f: impl FnOnce(
 /// icons at once, and they all go to this one thread. With the limit counted from the ask, every icon deeper in the queue than four
 /// seconds of work failed before it was even tried, its answer (made later anyway) was dropped, and after a few such tries it stayed
 /// a letter for the rest of the session. A shell call that hangs is still caught: once it starts, it has `limit`.
-pub fn call_from_start<R: Send + 'static>(limit: std::time::Duration, wait_cap: std::time::Duration, f: impl FnOnce() -> R + Send + 'static) -> Option<R> {
+pub fn call_from_start<R: Send + 'static>(
+    limit: std::time::Duration,
+    wait_cap: std::time::Duration,
+    f: impl FnOnce() -> R + Send + 'static,
+) -> Option<R> {
     if ON_SHELL_THREAD.with(|c| c.get()) {
         return Some(f());
     }
@@ -280,7 +337,8 @@ pub fn call_from_start<R: Send + 'static>(limit: std::time::Duration, wait_cap: 
         return None;
     }
     let left = wait_cap.saturating_sub(asked.elapsed());
-    rx.recv_timeout(limit.min(left.max(std::time::Duration::from_millis(1)))).ok()
+    rx.recv_timeout(limit.min(left.max(std::time::Duration::from_millis(1))))
+        .ok()
 }
 
 #[cfg(test)]
@@ -298,11 +356,17 @@ mod tests {
             super::run(move |_| o.lock().push(i));
         }
         let o = order.clone();
-        let urgent = std::thread::spawn(move || super::call_first(Duration::from_secs(5), move || o.lock().push(99)));
+        let urgent = std::thread::spawn(move || {
+            super::call_first(Duration::from_secs(5), move || o.lock().push(99))
+        });
         std::thread::sleep(Duration::from_millis(100));
         let _ = release.send(());
         assert_eq!(urgent.join().unwrap(), Some(()));
-        assert_eq!(order.lock().first(), Some(&99), "the urgent job ran before the twenty that waited");
+        assert_eq!(
+            order.lock().first(),
+            Some(&99),
+            "the urgent job ran before the twenty that waited"
+        );
     }
 
     #[test]
@@ -316,12 +380,21 @@ mod tests {
             std::thread::sleep(Duration::from_millis(700));
             let _ = release.send(());
         });
-        assert_eq!(super::call_from_start(Duration::from_millis(300), Duration::from_secs(10), || 7), Some(7), "the wait in the queue is not the job's time");
+        assert_eq!(
+            super::call_from_start(Duration::from_millis(300), Duration::from_secs(10), || 7),
+            Some(7),
+            "the wait in the queue is not the job's time"
+        );
         releaser.join().unwrap();
         // a job that itself runs past its limit is still given up on
-        assert_eq!(super::call_from_start(Duration::from_millis(100), Duration::from_secs(10), || { std::thread::sleep(Duration::from_millis(400)); 1 }), None);
+        assert_eq!(
+            super::call_from_start(Duration::from_millis(100), Duration::from_secs(10), || {
+                std::thread::sleep(Duration::from_millis(400));
+                1
+            }),
+            None
+        );
     }
-
 
     #[test]
     fn a_clipboard_job_does_not_wait_for_the_work_of_the_shell_thread() {
@@ -334,7 +407,11 @@ mod tests {
         super::run_clipboard(move |owner| {
             let _ = tx.send(!owner.0.is_null());
         });
-        assert_eq!(rx.recv_timeout(Duration::from_secs(5)), Ok(true), "the clipboard's job ran, with an owner window, while the shell thread was held");
+        assert_eq!(
+            rx.recv_timeout(Duration::from_secs(5)),
+            Ok(true),
+            "the clipboard's job ran, with an owner window, while the shell thread was held"
+        );
         let _ = release.send(());
     }
 
@@ -347,8 +424,19 @@ mod tests {
         // issue 2713: one stuck handler left every later menu at "Loading..."
         let now = std::time::Instant::now();
         assert!(!super::is_stuck(None, now, super::MENU_STUCK_AFTER), "idle");
-        assert!(!super::is_stuck(Some(now), now + Duration::from_secs(1), super::MENU_STUCK_AFTER), "a slow job is not stuck yet");
-        assert!(super::is_stuck(Some(now), now + Duration::from_secs(4), super::MENU_STUCK_AFTER));
+        assert!(
+            !super::is_stuck(
+                Some(now),
+                now + Duration::from_secs(1),
+                super::MENU_STUCK_AFTER
+            ),
+            "a slow job is not stuck yet"
+        );
+        assert!(super::is_stuck(
+            Some(now),
+            now + Duration::from_secs(4),
+            super::MENU_STUCK_AFTER
+        ));
         // a job that blocks the menu thread well past the limit, then a menu job: it still runs
         let (release, held) = std::sync::mpsc::channel::<()>();
         super::run_menu(move |_| {
@@ -359,14 +447,19 @@ mod tests {
         super::run_menu(move |_| {
             let _ = tx.send(std::thread::current().id());
         });
-        assert!(rx.recv_timeout(Duration::from_secs(5)).is_ok(), "the next menu job ran on a new thread");
+        assert!(
+            rx.recv_timeout(Duration::from_secs(5)).is_ok(),
+            "the next menu job ran on a new thread"
+        );
         let _ = release.send(());
     }
 
     #[test]
     fn a_call_gives_its_answer_and_a_call_from_inside_a_call_does_not_wait_for_itself() {
         assert_eq!(super::call(Duration::from_secs(10), || 6 * 7), Some(42));
-        let nested = super::call(Duration::from_secs(10), || super::call(Duration::from_secs(10), || "inner"));
+        let nested = super::call(Duration::from_secs(10), || {
+            super::call(Duration::from_secs(10), || "inner")
+        });
         assert_eq!(nested, Some(Some("inner")));
     }
 
@@ -379,7 +472,9 @@ mod tests {
         super::run_menu(move |_| {
             let _ = tx.send(std::thread::current().name().map(str::to_string));
         });
-        let name = rx.recv_timeout(Duration::from_millis(700)).expect("the menu's job ran while the shell thread was busy");
+        let name = rx
+            .recv_timeout(Duration::from_millis(700))
+            .expect("the menu's job ran while the shell thread was busy");
         assert_eq!(name.as_deref(), Some("rf-menu-sta"));
     }
 
@@ -390,25 +485,41 @@ mod tests {
         let (tx, rx) = std::sync::mpsc::channel();
         super::run_drag(move |owner| {
             let (mut kind, mut qualifier) = Default::default();
-            let apartment = unsafe { windows::Win32::System::Com::CoGetApartmentType(&mut kind, &mut qualifier) }.map(|()| kind);
+            let apartment = unsafe {
+                windows::Win32::System::Com::CoGetApartmentType(&mut kind, &mut qualifier)
+            }
+            .map(|()| kind);
             let name = std::thread::current().name().map(str::to_string);
             let _ = tx.send((owner.0 as isize, apartment, name));
         });
-        let (owner, apartment, name) = rx.recv_timeout(Duration::from_millis(700)).expect("the drag's job ran while the shell thread was busy");
+        let (owner, apartment, name) = rx
+            .recv_timeout(Duration::from_millis(700))
+            .expect("the drag's job ran while the shell thread was busy");
         assert_ne!(owner, 0, "it has an owner window of its own");
         // (a single-threaded apartment, as OLE's drag needs. The first one made in a process is its "main" one: which thread that is
         // depends on the order the tests of a full run start in)
         let apartment = apartment.ok();
         use windows::Win32::System::Com::{APTTYPE_MAINSTA, APTTYPE_STA};
-        assert!(apartment == Some(APTTYPE_STA) || apartment == Some(APTTYPE_MAINSTA), "{apartment:?}");
+        assert!(
+            apartment == Some(APTTYPE_STA) || apartment == Some(APTTYPE_MAINSTA),
+            "{apartment:?}"
+        );
         assert_eq!(name.as_deref(), Some("rf-drag-sta"));
         // a second job finds the same thread, and a job of the shell thread still runs on its own
         let (tx, rx) = std::sync::mpsc::channel();
         super::run_drag(move |_| {
             let _ = tx.send(std::thread::current().name().map(str::to_string));
         });
-        assert_eq!(rx.recv_timeout(Duration::from_secs(5)).unwrap().as_deref(), Some("rf-drag-sta"));
-        assert_eq!(super::call(Duration::from_secs(10), || std::thread::current().name().map(str::to_string)), Some(Some("rf-shell-sta".to_string())));
+        assert_eq!(
+            rx.recv_timeout(Duration::from_secs(5)).unwrap().as_deref(),
+            Some("rf-drag-sta")
+        );
+        assert_eq!(
+            super::call(Duration::from_secs(10), || std::thread::current()
+                .name()
+                .map(str::to_string)),
+            Some(Some("rf-shell-sta".to_string()))
+        );
     }
 
     #[test]
@@ -417,20 +528,30 @@ mod tests {
         let (tx, rx) = std::sync::mpsc::channel();
         super::run_preview(move |owner| {
             let (mut kind, mut qualifier) = Default::default();
-            let apartment = unsafe { windows::Win32::System::Com::CoGetApartmentType(&mut kind, &mut qualifier) }.map(|()| kind);
+            let apartment = unsafe {
+                windows::Win32::System::Com::CoGetApartmentType(&mut kind, &mut qualifier)
+            }
+            .map(|()| kind);
             let name = std::thread::current().name().map(str::to_string);
             let _ = tx.send((owner.0 as isize, apartment.ok(), name));
         });
-        let (owner, apartment, name) = rx.recv_timeout(Duration::from_millis(700)).expect("preview job ran while shell thread was busy");
+        let (owner, apartment, name) = rx
+            .recv_timeout(Duration::from_millis(700))
+            .expect("preview job ran while shell thread was busy");
         assert_ne!(owner, 0);
         use windows::Win32::System::Com::{APTTYPE_MAINSTA, APTTYPE_STA};
-        assert!(apartment == Some(APTTYPE_STA) || apartment == Some(APTTYPE_MAINSTA), "{apartment:?}");
+        assert!(
+            apartment == Some(APTTYPE_STA) || apartment == Some(APTTYPE_MAINSTA),
+            "{apartment:?}"
+        );
         assert_eq!(name.as_deref(), Some("rf-preview-sta"));
     }
 
     #[test]
     fn a_call_that_takes_too_long_gives_none_and_the_thread_lives_on() {
-        let slow = super::call(Duration::from_millis(30), || std::thread::sleep(Duration::from_millis(300)));
+        let slow = super::call(Duration::from_millis(30), || {
+            std::thread::sleep(Duration::from_millis(300))
+        });
         assert_eq!(slow, None);
         // the slow job ends; the next call is answered
         assert_eq!(super::call(Duration::from_secs(10), || 1), Some(1));

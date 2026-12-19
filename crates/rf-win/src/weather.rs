@@ -109,7 +109,9 @@ pub fn glyph(code: u8, is_day: bool) -> char {
         }
         Condition::PartlyCloudy | Condition::Overcast | Condition::Unknown => '\u{E753}',
         Condition::Fog => '\u{EA37}',
-        Condition::Drizzle | Condition::Rain | Condition::FreezingRain | Condition::RainShowers => '\u{EB42}',
+        Condition::Drizzle | Condition::Rain | Condition::FreezingRain | Condition::RainShowers => {
+            '\u{EB42}'
+        }
         Condition::Snow | Condition::SnowGrains | Condition::SnowShowers => '\u{EA38}',
         Condition::Thunderstorm | Condition::ThunderstormHail => '\u{E945}',
     }
@@ -138,12 +140,17 @@ pub fn percent_encode(s: &str) -> String {
 
 /// The geocoding request for a city name (the best hit only).
 pub fn geocode_url(city: &str) -> String {
-    format!("{GEOCODING}?name={}&count=1&language=en&format=json", percent_encode(city.trim()))
+    format!(
+        "{GEOCODING}?name={}&count=1&language=en&format=json",
+        percent_encode(city.trim())
+    )
 }
 
 /// The forecast request for a place: only the current values we show.
 pub fn forecast_url(latitude: f64, longitude: f64) -> String {
-    format!("{FORECAST}?latitude={latitude:.4}&longitude={longitude:.4}&current=temperature_2m,weather_code,is_day&timezone=auto")
+    format!(
+        "{FORECAST}?latitude={latitude:.4}&longitude={longitude:.4}&current=temperature_2m,weather_code,is_day&timezone=auto"
+    )
 }
 
 #[derive(Deserialize)]
@@ -173,19 +180,42 @@ struct Current {
 /// The geocoder's answer: the first hit, `None` when the city is unknown (the answer then has no `results`).
 pub fn parse_geocode(json: &str) -> anyhow::Result<Option<Place>> {
     let r: GeoResponse = serde_json::from_str(json)?;
-    Ok(r.results.and_then(|v| v.into_iter().next()).filter(|h| h.latitude.is_finite() && h.longitude.is_finite() && h.latitude.abs() <= 90.0 && h.longitude.abs() <= 180.0).map(
-        |h| Place { name: h.name.unwrap_or_default(), latitude: h.latitude, longitude: h.longitude },
-    ))
+    Ok(r.results
+        .and_then(|v| v.into_iter().next())
+        .filter(|h| {
+            h.latitude.is_finite()
+                && h.longitude.is_finite()
+                && h.latitude.abs() <= 90.0
+                && h.longitude.abs() <= 180.0
+        })
+        .map(|h| Place {
+            name: h.name.unwrap_or_default(),
+            latitude: h.latitude,
+            longitude: h.longitude,
+        }))
 }
 
 /// The forecast's `current` block.
 pub fn parse_current(json: &str) -> anyhow::Result<Observation> {
     let r: ForecastResponse = serde_json::from_str(json)?;
-    let c = r.current.ok_or_else(|| anyhow::anyhow!("the answer has no current weather"))?;
-    let t = c.temperature_2m.ok_or_else(|| anyhow::anyhow!("the answer has no temperature"))?;
-    let code = c.weather_code.ok_or_else(|| anyhow::anyhow!("the answer has no weather code"))?;
-    anyhow::ensure!(t.is_finite() && (-100.0..=70.0).contains(&t), "a temperature of {t} degrees is not believable");
-    Ok(Observation { temp_c: t as f32, code: u8::try_from(code).unwrap_or(u8::MAX), is_day: c.is_day.unwrap_or(1) != 0 })
+    let c = r
+        .current
+        .ok_or_else(|| anyhow::anyhow!("the answer has no current weather"))?;
+    let t = c
+        .temperature_2m
+        .ok_or_else(|| anyhow::anyhow!("the answer has no temperature"))?;
+    let code = c
+        .weather_code
+        .ok_or_else(|| anyhow::anyhow!("the answer has no weather code"))?;
+    anyhow::ensure!(
+        t.is_finite() && (-100.0..=70.0).contains(&t),
+        "a temperature of {t} degrees is not believable"
+    );
+    Ok(Observation {
+        temp_c: t as f32,
+        code: u8::try_from(code).unwrap_or(u8::MAX),
+        is_day: c.is_day.unwrap_or(1) != 0,
+    })
 }
 
 /// The host and the path with its query of an `https://` URL.
@@ -223,26 +253,52 @@ pub fn http_get(url: &str, timeout_ms: u32) -> anyhow::Result<String> {
 /// [`http_get`] with a body of at most `max_body` bytes (a published calendar of several years is bigger than a forecast).
 pub fn http_get_limited(url: &str, timeout_ms: u32, max_body: usize) -> anyhow::Result<String> {
     use windows::Win32::Networking::WinHttp::{
-        WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_FLAG_SECURE, WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_QUERY_STATUS_CODE, WinHttpConnect,
-        WinHttpOpen, WinHttpOpenRequest, WinHttpQueryDataAvailable, WinHttpQueryHeaders, WinHttpReadData, WinHttpReceiveResponse, WinHttpSendRequest, WinHttpSetTimeouts,
+        WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
+        WINHTTP_FLAG_SECURE, WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_QUERY_STATUS_CODE, WinHttpConnect,
+        WinHttpOpen, WinHttpOpenRequest, WinHttpQueryDataAvailable, WinHttpQueryHeaders,
+        WinHttpReadData, WinHttpReceiveResponse, WinHttpSendRequest, WinHttpSetTimeouts,
     };
     use windows::core::{PCWSTR, w};
-    let (host, path) = split_https(url).ok_or_else(|| anyhow::anyhow!("not an https URL: {url}"))?;
+    let (host, path) =
+        split_https(url).ok_or_else(|| anyhow::anyhow!("not an https URL: {url}"))?;
     let (host_w, path_w) = (crate::wide::wide(host), crate::wide::wide(path));
     let started = std::time::Instant::now();
     unsafe {
         let agent = w!("rustyfiles-dock");
-        let mut session = WinHttpOpen(agent, WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, PCWSTR::null(), PCWSTR::null(), 0);
+        let mut session = WinHttpOpen(
+            agent,
+            WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
+            PCWSTR::null(),
+            PCWSTR::null(),
+            0,
+        );
         if session.is_null() {
             // before Windows 8.1 there is no automatic proxy mode
-            session = WinHttpOpen(agent, WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, PCWSTR::null(), PCWSTR::null(), 0);
+            session = WinHttpOpen(
+                agent,
+                WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
+                PCWSTR::null(),
+                PCWSTR::null(),
+                0,
+            );
         }
         let session = nonnull(session, "WinHttpOpen")?;
         let t = timeout_ms.min(i32::MAX as u32) as i32;
         WinHttpSetTimeouts(session.0, t, t, t, t)?;
-        let connection = nonnull(WinHttpConnect(session.0, PCWSTR(host_w.as_ptr()), 443, 0), "WinHttpConnect")?;
+        let connection = nonnull(
+            WinHttpConnect(session.0, PCWSTR(host_w.as_ptr()), 443, 0),
+            "WinHttpConnect",
+        )?;
         let request = nonnull(
-            WinHttpOpenRequest(connection.0, w!("GET"), PCWSTR(path_w.as_ptr()), PCWSTR::null(), PCWSTR::null(), std::ptr::null(), WINHTTP_FLAG_SECURE),
+            WinHttpOpenRequest(
+                connection.0,
+                w!("GET"),
+                PCWSTR(path_w.as_ptr()),
+                PCWSTR::null(),
+                PCWSTR::null(),
+                std::ptr::null(),
+                WINHTTP_FLAG_SECURE,
+            ),
             "WinHttpOpenRequest",
         )?;
         WinHttpSendRequest(request.0, None, None, 0, 0, 0)?;
@@ -261,17 +317,28 @@ pub fn http_get_limited(url: &str, timeout_ms: u32, max_body: usize) -> anyhow::
         let mut body: Vec<u8> = Vec::new();
         let total_limit = Duration::from_millis(timeout_ms as u64 * 3);
         loop {
-            anyhow::ensure!(started.elapsed() < total_limit, "{host} answered too slowly");
+            anyhow::ensure!(
+                started.elapsed() < total_limit,
+                "{host} answered too slowly"
+            );
             let mut avail = 0u32;
             WinHttpQueryDataAvailable(request.0, &mut avail)?;
             if avail == 0 {
                 break;
             }
             let at = body.len();
-            anyhow::ensure!(at + avail as usize <= max_body, "the answer of {host} is too big");
+            anyhow::ensure!(
+                at + avail as usize <= max_body,
+                "the answer of {host} is too big"
+            );
             body.resize(at + avail as usize, 0);
             let mut got = 0u32;
-            WinHttpReadData(request.0, body[at..].as_mut_ptr() as *mut _, avail, &mut got)?;
+            WinHttpReadData(
+                request.0,
+                body[at..].as_mut_ptr() as *mut _,
+                avail,
+                &mut got,
+            )?;
             body.truncate(at + got as usize);
             if got == 0 {
                 break;
@@ -291,7 +358,10 @@ pub struct WeatherFeed {
 
 impl WeatherFeed {
     pub fn new(city: &str) -> WeatherFeed {
-        WeatherFeed { city: city.trim().to_string(), place: None }
+        WeatherFeed {
+            city: city.trim().to_string(),
+            place: None,
+        }
     }
 
     pub fn city(&self) -> &str {
@@ -314,7 +384,10 @@ impl WeatherFeed {
 
     /// One refresh with `get` as the HTTP (so a test can count the requests). `Ok(None)` for an empty city (no request was made) or
     /// a city the geocoder does not know.
-    pub fn refresh_with(&mut self, get: &mut dyn FnMut(&str) -> anyhow::Result<String>) -> anyhow::Result<Option<Observation>> {
+    pub fn refresh_with(
+        &mut self,
+        get: &mut dyn FnMut(&str) -> anyhow::Result<String>,
+    ) -> anyhow::Result<Option<Observation>> {
         if !self.active() {
             return Ok(None);
         }
@@ -324,7 +397,9 @@ impl WeatherFeed {
                 None => return Ok(None),
             }
         }
-        let Some(p) = &self.place else { return Ok(None) };
+        let Some(p) = &self.place else {
+            return Ok(None);
+        };
         let obs = parse_current(&get(&forecast_url(p.latitude, p.longitude))?)?;
         Ok(Some(obs))
     }
@@ -388,7 +463,14 @@ mod tests {
     #[test]
     fn geocode_answer_gives_the_first_place() {
         let p = parse_geocode(GEO).unwrap().unwrap();
-        assert_eq!(p, Place { name: "Erzincan".into(), latitude: 39.75, longitude: 39.5 });
+        assert_eq!(
+            p,
+            Place {
+                name: "Erzincan".into(),
+                latitude: 39.75,
+                longitude: 39.5
+            }
+        );
     }
 
     #[test]
@@ -396,20 +478,37 @@ mod tests {
         assert_eq!(parse_geocode(r#"{"generationtime_ms":0.4}"#).unwrap(), None);
         assert_eq!(parse_geocode(r#"{"results":[]}"#).unwrap(), None);
         // a place with coordinates that cannot exist is not a place
-        assert_eq!(parse_geocode(r#"{"results":[{"name":"x","latitude":123.0,"longitude":0.0}]}"#).unwrap(), None);
+        assert_eq!(
+            parse_geocode(r#"{"results":[{"name":"x","latitude":123.0,"longitude":0.0}]}"#)
+                .unwrap(),
+            None
+        );
         assert!(parse_geocode("<html>").is_err());
     }
 
     #[test]
     fn forecast_answer_gives_temperature_code_and_daylight() {
         let o = parse_current(FORECAST_JSON).unwrap();
-        assert_eq!(o, Observation { temp_c: 12.3, code: 3, is_day: true });
+        assert_eq!(
+            o,
+            Observation {
+                temp_c: 12.3,
+                code: 3,
+                is_day: true
+            }
+        );
         assert_eq!(o.text(), "12°");
-        let night = parse_current(r#"{"current":{"temperature_2m":-3.6,"weather_code":71,"is_day":0}}"#).unwrap();
+        let night =
+            parse_current(r#"{"current":{"temperature_2m":-3.6,"weather_code":71,"is_day":0}}"#)
+                .unwrap();
         assert!(!night.is_day);
         assert_eq!(night.text(), "-4°");
         // a missing is_day means day, not a failure
-        assert!(parse_current(r#"{"current":{"temperature_2m":5.0,"weather_code":0}}"#).unwrap().is_day);
+        assert!(
+            parse_current(r#"{"current":{"temperature_2m":5.0,"weather_code":0}}"#)
+                .unwrap()
+                .is_day
+        );
     }
 
     #[test]
@@ -421,7 +520,12 @@ mod tests {
         assert!(parse_current(r#"{"current":{"temperature_2m":999.0,"weather_code":1}}"#).is_err());
         assert!(parse_current("").is_err());
         // a code that is not a WMO code still parses; the mapping falls back to the cloud
-        assert_eq!(parse_current(r#"{"current":{"temperature_2m":1.0,"weather_code":1000}}"#).unwrap().code, 255);
+        assert_eq!(
+            parse_current(r#"{"current":{"temperature_2m":1.0,"weather_code":1000}}"#)
+                .unwrap()
+                .code,
+            255
+        );
     }
 
     #[test]
@@ -438,10 +542,37 @@ mod tests {
     fn wmo_codes_map_to_conditions() {
         use Condition::*;
         let cases = [
-            (0, Clear), (1, MainlyClear), (2, PartlyCloudy), (3, Overcast), (45, Fog), (48, Fog), (51, Drizzle), (53, Drizzle), (55, Drizzle), (56, FreezingRain),
-            (57, FreezingRain), (61, Rain), (63, Rain), (65, Rain), (66, FreezingRain), (67, FreezingRain), (71, Snow), (73, Snow), (75, Snow), (77, SnowGrains),
-            (80, RainShowers), (81, RainShowers), (82, RainShowers), (85, SnowShowers), (86, SnowShowers), (95, Thunderstorm), (96, ThunderstormHail),
-            (99, ThunderstormHail), (4, Unknown), (44, Unknown), (100, Unknown),
+            (0, Clear),
+            (1, MainlyClear),
+            (2, PartlyCloudy),
+            (3, Overcast),
+            (45, Fog),
+            (48, Fog),
+            (51, Drizzle),
+            (53, Drizzle),
+            (55, Drizzle),
+            (56, FreezingRain),
+            (57, FreezingRain),
+            (61, Rain),
+            (63, Rain),
+            (65, Rain),
+            (66, FreezingRain),
+            (67, FreezingRain),
+            (71, Snow),
+            (73, Snow),
+            (75, Snow),
+            (77, SnowGrains),
+            (80, RainShowers),
+            (81, RainShowers),
+            (82, RainShowers),
+            (85, SnowShowers),
+            (86, SnowShowers),
+            (95, Thunderstorm),
+            (96, ThunderstormHail),
+            (99, ThunderstormHail),
+            (4, Unknown),
+            (44, Unknown),
+            (100, Unknown),
         ];
         for (code, want) in cases {
             assert_eq!(condition(code), want, "code {code}");
@@ -453,13 +584,20 @@ mod tests {
         for code in 0..=255u8 {
             for day in [true, false] {
                 let g = glyph(code, day);
-                assert!(('\u{E000}'..='\u{F8FF}').contains(&g), "code {code} day {day}: {g:?} is not a private-use code point");
+                assert!(
+                    ('\u{E000}'..='\u{F8FF}').contains(&g),
+                    "code {code} day {day}: {g:?} is not a private-use code point"
+                );
             }
         }
         assert_eq!(glyph(0, true), '\u{E706}');
         assert_eq!(glyph(0, false), '\u{EC46}');
         assert_eq!(glyph(1, false), '\u{EC46}');
-        assert_eq!(glyph(3, true), glyph(3, false), "clouds do not change at night");
+        assert_eq!(
+            glyph(3, true),
+            glyph(3, false),
+            "clouds do not change at night"
+        );
         assert_eq!(glyph(61, true), '\u{EB42}');
         assert_eq!(glyph(95, true), '\u{E945}');
         assert_ne!(glyph(61, true), glyph(71, true), "rain and snow differ");
@@ -472,21 +610,34 @@ mod tests {
         assert_eq!(percent_encode("İstanbul"), "%C4%B0stanbul");
         assert_eq!(percent_encode("New York"), "New%20York");
         assert_eq!(percent_encode("a&b=c"), "a%26b%3Dc");
-        assert_eq!(geocode_url("  Şanlıurfa "), "https://geocoding-api.open-meteo.com/v1/search?name=%C5%9Eanl%C4%B1urfa&count=1&language=en&format=json");
+        assert_eq!(
+            geocode_url("  Şanlıurfa "),
+            "https://geocoding-api.open-meteo.com/v1/search?name=%C5%9Eanl%C4%B1urfa&count=1&language=en&format=json"
+        );
         assert_eq!(
             forecast_url(39.75, 39.5),
             "https://api.open-meteo.com/v1/forecast?latitude=39.7500&longitude=39.5000&current=temperature_2m,weather_code,is_day&timezone=auto"
         );
-        assert_eq!(split_https("https://api.open-meteo.com/v1/forecast?x=1"), Some(("api.open-meteo.com", "/v1/forecast?x=1")));
+        assert_eq!(
+            split_https("https://api.open-meteo.com/v1/forecast?x=1"),
+            Some(("api.open-meteo.com", "/v1/forecast?x=1"))
+        );
         assert_eq!(split_https("http://api.open-meteo.com/v1"), None);
     }
 
     #[test]
     fn a_refresh_ends_as_weather_an_unknown_place_or_a_failure() {
-        let obs = Observation { temp_c: 12.0, code: 3, is_day: true };
+        let obs = Observation {
+            temp_c: 12.0,
+            code: 3,
+            is_day: true,
+        };
         assert_eq!(outcome_of(&Ok(Some(obs))), Outcome::Weather(obs));
         assert_eq!(outcome_of(&Ok(None)), Outcome::UnknownPlace);
-        assert_eq!(outcome_of(&Err(anyhow::anyhow!("offline"))), Outcome::Failed);
+        assert_eq!(
+            outcome_of(&Err(anyhow::anyhow!("offline"))),
+            Outcome::Failed
+        );
         assert_eq!(Outcome::Weather(obs).observation(), Some(obs));
         assert_eq!(Outcome::UnknownPlace.observation(), None);
         assert_eq!(Outcome::Failed.observation(), None);
@@ -513,7 +664,11 @@ mod tests {
         let mut feed = WeatherFeed::new(" Erzincan ");
         let mut get = |u: &str| -> anyhow::Result<String> {
             urls.push(u.to_string());
-            Ok(if u.contains("geocoding") { GEO.to_string() } else { FORECAST_JSON.to_string() })
+            Ok(if u.contains("geocoding") {
+                GEO.to_string()
+            } else {
+                FORECAST_JSON.to_string()
+            })
         };
         let a = feed.refresh_with(&mut get).unwrap().unwrap();
         let b = feed.refresh_with(&mut get).unwrap().unwrap();
@@ -527,7 +682,11 @@ mod tests {
         let mut n = 0;
         let _ = feed.refresh_with(&mut |u| {
             n += 1;
-            Ok(if u.contains("geocoding") { GEO.to_string() } else { FORECAST_JSON.to_string() })
+            Ok(if u.contains("geocoding") {
+                GEO.to_string()
+            } else {
+                FORECAST_JSON.to_string()
+            })
         });
         assert_eq!(n, 2);
         // the same city again changes nothing
@@ -543,14 +702,24 @@ mod tests {
     #[test]
     fn an_unknown_city_and_a_failing_network_show_nothing() {
         let mut feed = WeatherFeed::new("Nowhereville");
-        assert!(matches!(feed.refresh_with(&mut |_| Ok(r#"{"generationtime_ms":0.2}"#.into())), Ok(None)));
+        assert!(matches!(
+            feed.refresh_with(&mut |_| Ok(r#"{"generationtime_ms":0.2}"#.into())),
+            Ok(None)
+        ));
         let mut feed = WeatherFeed::new("Erzincan");
-        assert!(feed.refresh_with(&mut |_| anyhow::bail!("offline")).is_err());
+        assert!(
+            feed.refresh_with(&mut |_| anyhow::bail!("offline"))
+                .is_err()
+        );
         // after a geocoding failure the place is still unknown, so the next refresh asks for it again
         let mut n = 0;
         let r = feed.refresh_with(&mut |u| {
             n += 1;
-            Ok(if u.contains("geocoding") { GEO.to_string() } else { FORECAST_JSON.to_string() })
+            Ok(if u.contains("geocoding") {
+                GEO.to_string()
+            } else {
+                FORECAST_JSON.to_string()
+            })
         });
         assert!(r.unwrap().is_some());
         assert_eq!(n, 2);

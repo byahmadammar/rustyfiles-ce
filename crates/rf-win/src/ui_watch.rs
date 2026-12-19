@@ -12,7 +12,8 @@ use std::time::{Duration, Instant};
 
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, HWND_MESSAGE, SMTO_BLOCK, SendMessageTimeoutW, WINDOW_EX_STYLE, WINDOW_STYLE, WM_NULL,
+    CreateWindowExW, HWND_MESSAGE, SMTO_BLOCK, SendMessageTimeoutW, WINDOW_EX_STYLE, WINDOW_STYLE,
+    WM_NULL,
 };
 use windows::core::w;
 
@@ -29,34 +30,60 @@ pub fn worth_a_line(held: Duration) -> bool {
 /// Starts the watch. Call ON THE UI THREAD, once (`what` names the process in the log: "file manager", "dock").
 pub fn start(what: &'static str) {
     // (a STATIC window answers WM_NULL by itself; message-only, it is never seen)
-    let Ok(h) = (unsafe { CreateWindowExW(WINDOW_EX_STYLE(0), w!("STATIC"), w!("rf-ui-watch"), WINDOW_STYLE(0), 0, 0, 0, 0, Some(HWND_MESSAGE), None, None, None) }) else {
+    let Ok(h) = (unsafe {
+        CreateWindowExW(
+            WINDOW_EX_STYLE(0),
+            w!("STATIC"),
+            w!("rf-ui-watch"),
+            WINDOW_STYLE(0),
+            0,
+            0,
+            0,
+            0,
+            Some(HWND_MESSAGE),
+            None,
+            None,
+            None,
+        )
+    }) else {
         return;
     };
     let raw = h.0 as isize;
-    let _ = std::thread::Builder::new().name("ui-watch".into()).spawn(move || {
-        let h = HWND(raw as *mut _);
-        loop {
-            std::thread::sleep(EVERY);
-            let asked = Instant::now();
-            if answers_within(h, HELD_FOR) {
-                continue;
-            }
-            if !unsafe { windows::Win32::UI::WindowsAndMessaging::IsWindow(Some(h)) }.as_bool() {
-                return;
-            }
-            log::warn!("ui held: the {what} window has not answered for {} ms", asked.elapsed().as_millis());
-            // (asked again until it answers: then how long it was held in all)
-            while !answers_within(h, Duration::from_secs(5)) {
-                if !unsafe { windows::Win32::UI::WindowsAndMessaging::IsWindow(Some(h)) }.as_bool() {
+    let _ = std::thread::Builder::new()
+        .name("ui-watch".into())
+        .spawn(move || {
+            let h = HWND(raw as *mut _);
+            loop {
+                std::thread::sleep(EVERY);
+                let asked = Instant::now();
+                if answers_within(h, HELD_FOR) {
+                    continue;
+                }
+                if !unsafe { windows::Win32::UI::WindowsAndMessaging::IsWindow(Some(h)) }.as_bool()
+                {
                     return;
                 }
+                log::warn!(
+                    "ui held: the {what} window has not answered for {} ms",
+                    asked.elapsed().as_millis()
+                );
+                // (asked again until it answers: then how long it was held in all)
+                while !answers_within(h, Duration::from_secs(5)) {
+                    if !unsafe { windows::Win32::UI::WindowsAndMessaging::IsWindow(Some(h)) }
+                        .as_bool()
+                    {
+                        return;
+                    }
+                }
+                let held = asked.elapsed();
+                if worth_a_line(held) {
+                    log::warn!(
+                        "ui held: the {what} window answered again after {} ms",
+                        held.as_millis()
+                    );
+                }
             }
-            let held = asked.elapsed();
-            if worth_a_line(held) {
-                log::warn!("ui held: the {what} window answered again after {} ms", held.as_millis());
-            }
-        }
-    });
+        });
 }
 
 fn answers_within(h: HWND, limit: Duration) -> bool {
@@ -83,8 +110,24 @@ mod tests {
     fn a_window_whose_thread_reads_its_messages_answers() {
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || unsafe {
-            use windows::Win32::UI::WindowsAndMessaging::{DispatchMessageW, GetMessageW, MSG, TranslateMessage};
-            let h = CreateWindowExW(WINDOW_EX_STYLE(0), w!("STATIC"), w!(""), WINDOW_STYLE(0), 0, 0, 0, 0, Some(HWND_MESSAGE), None, None, None).unwrap();
+            use windows::Win32::UI::WindowsAndMessaging::{
+                DispatchMessageW, GetMessageW, MSG, TranslateMessage,
+            };
+            let h = CreateWindowExW(
+                WINDOW_EX_STYLE(0),
+                w!("STATIC"),
+                w!(""),
+                WINDOW_STYLE(0),
+                0,
+                0,
+                0,
+                0,
+                Some(HWND_MESSAGE),
+                None,
+                None,
+                None,
+            )
+            .unwrap();
             tx.send(h.0 as isize).unwrap();
             let mut m = MSG::default();
             while GetMessageW(&mut m, None, 0, 0).as_bool() {
@@ -101,7 +144,21 @@ mod tests {
     fn a_window_whose_thread_is_busy_does_not() {
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || unsafe {
-            let h = CreateWindowExW(WINDOW_EX_STYLE(0), w!("STATIC"), w!(""), WINDOW_STYLE(0), 0, 0, 0, 0, Some(HWND_MESSAGE), None, None, None).unwrap();
+            let h = CreateWindowExW(
+                WINDOW_EX_STYLE(0),
+                w!("STATIC"),
+                w!(""),
+                WINDOW_STYLE(0),
+                0,
+                0,
+                0,
+                0,
+                Some(HWND_MESSAGE),
+                None,
+                None,
+                None,
+            )
+            .unwrap();
             tx.send(h.0 as isize).unwrap();
             std::thread::sleep(Duration::from_secs(3));
         });

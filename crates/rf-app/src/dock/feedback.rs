@@ -102,7 +102,11 @@ pub fn bounce_height(ms: u64) -> f32 {
         return 0.0;
     }
     let u = ms as f32 / BOUNCE_MS as f32;
-    if u < BOUNCE_SPLIT { arc(u / BOUNCE_SPLIT, BOUNCE_PEAK) } else { arc((u - BOUNCE_SPLIT) / (1.0 - BOUNCE_SPLIT), BOUNCE_PEAK_2) }
+    if u < BOUNCE_SPLIT {
+        arc(u / BOUNCE_SPLIT, BOUNCE_PEAK)
+    } else {
+        arc((u - BOUNCE_SPLIT) / (1.0 - BOUNCE_SPLIT), BOUNCE_PEAK_2)
+    }
 }
 
 /// How much bigger the icon is `ms` into a pulse (a fraction of its width): up and back, once.
@@ -150,10 +154,22 @@ impl Pose {
 /// The pose `ms` into a motion.
 pub fn pose_of(motion: Motion, ms: u64) -> Pose {
     match motion {
-        Motion::Bounce => Pose { up: bounce_height(ms), ..Pose::default() },
-        Motion::Pulse => Pose { grow: pulse_grow(ms), ..Pose::default() },
-        Motion::Dip => Pose { up: -dip_depth(ms), ..Pose::default() },
-        Motion::Shake => Pose { dx: shake_dx(ms), ..Pose::default() },
+        Motion::Bounce => Pose {
+            up: bounce_height(ms),
+            ..Pose::default()
+        },
+        Motion::Pulse => Pose {
+            grow: pulse_grow(ms),
+            ..Pose::default()
+        },
+        Motion::Dip => Pose {
+            up: -dip_depth(ms),
+            ..Pose::default()
+        },
+        Motion::Shake => Pose {
+            dx: shake_dx(ms),
+            ..Pose::default()
+        },
     }
 }
 
@@ -188,7 +204,10 @@ pub fn mark_phase(ms: u64) -> f32 {
 
 /// The opacity factor and the size factor of the starting mark for a phase.
 pub fn mark_look(phase: f32) -> (f32, f32) {
-    (0.35 + 0.65 * phase.clamp(0.0, 1.0), 0.85 + 0.3 * phase.clamp(0.0, 1.0))
+    (
+        0.35 + 0.65 * phase.clamp(0.0, 1.0),
+        0.85 + 0.3 * phase.clamp(0.0, 1.0),
+    )
 }
 
 /// The rectangle (`[x, y, w, h]`, dock units, the window's coordinates) an icon covers while it is drawn away from its place: its cell
@@ -201,7 +220,10 @@ pub fn posed_box(x: f32, w: f32, bottom: f32, up: f32, dx: f32, grow: f32) -> [f
     let g = grow.max(0.0) * w;
     let (cell_top, cell_right) = (bottom - w, x + w);
     let (left, top) = (x.min(x + dx - g), cell_top.min(cell_top - up - g));
-    let (right, low) = (cell_right.max(x + dx - g + w + 2.0 * g), bottom.max(cell_top - up - g + w + 2.0 * g));
+    let (right, low) = (
+        cell_right.max(x + dx - g + w + 2.0 * g),
+        bottom.max(cell_top - up - g + w + 2.0 * g),
+    );
     [left, top, right - left, low - top]
 }
 
@@ -225,13 +247,21 @@ pub struct Feedback {
 /// pinned has its group's. (The pin's name is its identity, not its launch: the launch changes under a pin when the dock's list is read
 /// again from its own copy of the shortcut.)
 pub fn key_of(app: &rf_win::dock::DockApp) -> String {
-    if app.pinned { format!("pin:{}", app.name.to_lowercase()) } else { format!("run:{}", app.key) }
+    if app.pinned {
+        format!("pin:{}", app.name.to_lowercase())
+    } else {
+        format!("run:{}", app.key)
+    }
 }
 
 impl Feedback {
     /// A click got `answer` at `now`. `animate`: the app's animations are on.
     pub fn click(&mut self, key: &str, answer: Answer, now: u64, animate: bool) {
-        let e = self.entries.entry(key.to_string()).or_insert(Entry { motion: None, starting: None, failed: None });
+        let e = self.entries.entry(key.to_string()).or_insert(Entry {
+            motion: None,
+            starting: None,
+            failed: None,
+        });
         // (a new click answers the old failure)
         e.failed = None;
         if answer == Answer::Start {
@@ -242,7 +272,10 @@ impl Feedback {
 
     /// A start of this app is under way (and has not timed out).
     pub fn start_pending(&self, key: &str, now: u64) -> bool {
-        self.entries.get(key).and_then(|e| e.starting).is_some_and(|since| start_state(since, now, false, false) == StartEnd::Pending)
+        self.entries
+            .get(key)
+            .and_then(|e| e.starting)
+            .is_some_and(|since| start_state(since, now, false, false) == StartEnd::Pending)
     }
 
     /// Whether any start is pending (any time-out is the render's to find).
@@ -268,7 +301,10 @@ impl Feedback {
 
     /// Whether the red mark of a failed start is under this app's icon at `now`.
     pub fn failed_mark(&self, key: &str, now: u64) -> bool {
-        self.entries.get(key).and_then(|e| e.failed).is_some_and(|t| now.saturating_sub(t) < FAILED_HOLD_MS)
+        self.entries
+            .get(key)
+            .and_then(|e| e.failed)
+            .is_some_and(|t| now.saturating_sub(t) < FAILED_HOLD_MS)
     }
 
     /// How the icon of this app is drawn away from its place at `now`.
@@ -282,7 +318,13 @@ impl Feedback {
     /// The starting mark of this app at `now`: its phase (0 to 1, steady 1 with animations off), or `None` when it has none.
     pub fn mark(&self, key: &str, now: u64, animate: bool) -> Option<f32> {
         let since = self.entries.get(key)?.starting?;
-        (start_state(since, now, false, false) == StartEnd::Pending).then(|| if animate { mark_phase(now.saturating_sub(since)) } else { 1.0 })
+        (start_state(since, now, false, false) == StartEnd::Pending).then(|| {
+            if animate {
+                mark_phase(now.saturating_sub(since))
+            } else {
+                1.0
+            }
+        })
     }
 
     /// Whether anything needs another frame at `now`: a motion under way, or a pulsing mark.
@@ -298,17 +340,24 @@ impl Feedback {
     /// Forgets what is over: motions that ended, starts that timed out.
     pub fn prune(&mut self, now: u64) {
         for e in self.entries.values_mut() {
-            if e.motion.is_some_and(|(m, t0)| now.saturating_sub(t0) >= m.duration_ms()) {
+            if e.motion
+                .is_some_and(|(m, t0)| now.saturating_sub(t0) >= m.duration_ms())
+            {
                 e.motion = None;
             }
-            if e.starting.is_some_and(|s| start_state(s, now, false, false) != StartEnd::Pending) {
+            if e.starting
+                .is_some_and(|s| start_state(s, now, false, false) != StartEnd::Pending)
+            {
                 e.starting = None;
             }
-            if e.failed.is_some_and(|t| now.saturating_sub(t) >= FAILED_HOLD_MS) {
+            if e.failed
+                .is_some_and(|t| now.saturating_sub(t) >= FAILED_HOLD_MS)
+            {
                 e.failed = None;
             }
         }
-        self.entries.retain(|_, e| e.motion.is_some() || e.starting.is_some() || e.failed.is_some());
+        self.entries
+            .retain(|_, e| e.motion.is_some() || e.starting.is_some() || e.failed.is_some());
     }
 
     pub fn is_empty(&self) -> bool {
@@ -364,7 +413,10 @@ mod tests {
             }
             prev = h;
         }
-        assert!((peak - BOUNCE_PEAK).abs() < 0.3, "the first bounce reaches about its peak: {peak}");
+        assert!(
+            (peak - BOUNCE_PEAK).abs() < 0.3,
+            "the first bounce reaches about its peak: {peak}"
+        );
         assert_eq!(peaks.len(), 2, "two bounces: {peaks:?}");
         // the second bounce is lower than the first
         assert!(peaks[1] > 2.0 && peaks[1] < peaks[0], "{peaks:?}");
@@ -375,7 +427,15 @@ mod tests {
 
     #[test]
     fn the_pulse_the_dip_and_the_shake_start_and_end_at_rest() {
-        for (at0, at_end, after) in [(pulse_grow(0), pulse_grow(PULSE_MS), pulse_grow(PULSE_MS + 1)), (dip_depth(0), dip_depth(DIP_MS), dip_depth(DIP_MS + 1)), (shake_dx(0), shake_dx(SHAKE_MS), shake_dx(SHAKE_MS + 1))] {
+        for (at0, at_end, after) in [
+            (
+                pulse_grow(0),
+                pulse_grow(PULSE_MS),
+                pulse_grow(PULSE_MS + 1),
+            ),
+            (dip_depth(0), dip_depth(DIP_MS), dip_depth(DIP_MS + 1)),
+            (shake_dx(0), shake_dx(SHAKE_MS), shake_dx(SHAKE_MS + 1)),
+        ] {
             assert_eq!((at0, at_end, after), (0.0, 0.0, 0.0));
         }
         let top = (0..PULSE_MS).map(pulse_grow).fold(0.0f32, f32::max);
@@ -389,9 +449,19 @@ mod tests {
             left = left.min(d);
             right = right.max(d);
         }
-        assert!(left < -1.0 && right > 1.0, "it swings to both sides: {left} {right}");
+        assert!(
+            left < -1.0 && right > 1.0,
+            "it swings to both sides: {left} {right}"
+        );
         // the swings die away
-        assert!((SHAKE_MS * 3 / 4..SHAKE_MS).map(|m| shake_dx(m).abs()).fold(0.0f32, f32::max) < (0..SHAKE_MS / 4).map(|m| shake_dx(m).abs()).fold(0.0f32, f32::max));
+        assert!(
+            (SHAKE_MS * 3 / 4..SHAKE_MS)
+                .map(|m| shake_dx(m).abs())
+                .fold(0.0f32, f32::max)
+                < (0..SHAKE_MS / 4)
+                    .map(|m| shake_dx(m).abs())
+                    .fold(0.0f32, f32::max)
+        );
     }
 
     #[test]
@@ -407,8 +477,14 @@ mod tests {
     fn the_starting_mark_ends_when_the_window_is_seen_the_start_fails_or_ten_seconds_pass() {
         assert_eq!(start_state(1_000, 1_000, false, false), StartEnd::Pending);
         assert_eq!(start_state(1_000, 4_000, false, false), StartEnd::Pending);
-        assert_eq!(start_state(1_000, 1_000 + START_TIMEOUT_MS - 1, false, false), StartEnd::Pending);
-        assert_eq!(start_state(1_000, 1_000 + START_TIMEOUT_MS, false, false), StartEnd::TimedOut);
+        assert_eq!(
+            start_state(1_000, 1_000 + START_TIMEOUT_MS - 1, false, false),
+            StartEnd::Pending
+        );
+        assert_eq!(
+            start_state(1_000, 1_000 + START_TIMEOUT_MS, false, false),
+            StartEnd::TimedOut
+        );
         assert_eq!(start_state(1_000, 99_000, false, false), StartEnd::TimedOut);
         assert_eq!(start_state(1_000, 2_000, true, false), StartEnd::WindowSeen);
         assert_eq!(start_state(1_000, 2_000, false, true), StartEnd::Failed);
@@ -422,10 +498,16 @@ mod tests {
     fn the_starting_mark_pulses_and_never_goes_dark() {
         assert!(mark_phase(0) < 0.01, "it starts at its weakest");
         assert!((mark_phase(MARK_PERIOD_MS / 2) - 1.0).abs() < 0.01);
-        assert!((mark_phase(MARK_PERIOD_MS) - mark_phase(0)).abs() < 0.01, "and comes round");
+        assert!(
+            (mark_phase(MARK_PERIOD_MS) - mark_phase(0)).abs() < 0.01,
+            "and comes round"
+        );
         for ms in (0..3 * MARK_PERIOD_MS).step_by(7) {
             let (alpha, size) = mark_look(mark_phase(ms));
-            assert!((0.35..=1.0).contains(&alpha) && (0.85..=1.15).contains(&size), "{ms}: {alpha} {size}");
+            assert!(
+                (0.35..=1.0).contains(&alpha) && (0.85..=1.15).contains(&size),
+                "{ms}: {alpha} {size}"
+            );
         }
         let (alpha, size) = mark_look(1.0);
         assert!((alpha - 1.0).abs() < 1e-5 && (size - 1.15).abs() < 1e-5);
@@ -437,7 +519,10 @@ mod tests {
         assert!(f.is_empty() && !f.has_pending_start());
         f.click("pin:a", Answer::Start, 100, true);
         assert!(f.start_pending("pin:a", 5_000) && f.has_pending_start());
-        assert!(f.pose("pin:a", 300).up > 0.0, "the icon is up in its bounce");
+        assert!(
+            f.pose("pin:a", 300).up > 0.0,
+            "the icon is up in its bounce"
+        );
         assert!(f.mark("pin:a", 300, true).is_some());
         assert!(f.active(300, true));
         // another app is not affected
@@ -458,7 +543,10 @@ mod tests {
         assert!(!f.start_pending("pin:a", 501));
         assert!(f.pose("pin:a", 530).dx != 0.0);
         f.prune(500 + SHAKE_MS);
-        assert!(f.failed_mark("pin:a", 500 + SHAKE_MS), "the red mark outlasts the shake");
+        assert!(
+            f.failed_mark("pin:a", 500 + SHAKE_MS),
+            "the red mark outlasts the shake"
+        );
         f.prune(500 + FAILED_HOLD_MS);
         assert!(f.is_empty());
         // a failure for an app nothing was started for is no news
@@ -513,7 +601,9 @@ mod tests {
             f.click("pin:a", Answer::Start, 0, animate);
             assert!(!f.failed_mark("pin:a", 100), "not before it failed");
             f.failed("pin:a", 500, animate);
-            assert!(f.failed_mark("pin:a", 500) && f.failed_mark("pin:a", 500 + FAILED_HOLD_MS - 1));
+            assert!(
+                f.failed_mark("pin:a", 500) && f.failed_mark("pin:a", 500 + FAILED_HOLD_MS - 1)
+            );
             assert!(!f.failed_mark("pin:a", 500 + FAILED_HOLD_MS));
             assert!(!f.failed_mark("pin:b", 600), "another app has none");
             // a steady mark asks for frames only while animations are on (with them off the island repaints once when it is over)
@@ -543,28 +633,59 @@ mod tests {
         };
         // a bounce of 10 puts the picture's top at y 6: nothing but the cell's own box is there, so it was cut
         let up = 10.0;
-        assert!(!hit::takes_pointer(&region(None), 130, 10), "without the posed box the top of the bounce is outside the region");
+        assert!(
+            !hit::takes_pointer(&region(None), 130, 10),
+            "without the posed box the top of the bounce is outside the region"
+        );
         let posed = posed_box(x, w, bottom, up, 0.0, 0.0);
-        assert!(hit::takes_pointer(&region(Some(posed)), 130, 10), "with it the whole picture is inside");
-        assert!(hit::takes_pointer(&region(Some(posed)), 130, 83), "and the cell still is");
+        assert!(
+            hit::takes_pointer(&region(Some(posed)), 130, 10),
+            "with it the whole picture is inside"
+        );
+        assert!(
+            hit::takes_pointer(&region(Some(posed)), 130, 83),
+            "and the cell still is"
+        );
         // a pulse grows the picture on all sides
         let pulse = posed_box(x, w, bottom, 0.0, 0.0, PULSE_GROW);
         assert!(pulse[0] < x && pulse[1] < bottom - w && pulse[2] > w && pulse[3] > w);
-        assert!(hit::takes_pointer(&region(Some(pulse)), (x - 4.0) as i32, 30));
+        assert!(hit::takes_pointer(
+            &region(Some(pulse)),
+            (x - 4.0) as i32,
+            30
+        ));
         // a shake moves it sideways
         let shake = posed_box(x, w, bottom, 0.0, SHAKE_AMP, 0.0);
         assert_eq!((shake[0], shake[2]), (x, w + SHAKE_AMP));
         // a dip goes down inside the cell's column and a smaller picture (a press) stay inside the cell: the cell's own box
-        assert_eq!(posed_box(x, w, bottom, -DIP_DEPTH, 0.0, 0.0), [x, bottom - w, w, w + DIP_DEPTH]);
+        assert_eq!(
+            posed_box(x, w, bottom, -DIP_DEPTH, 0.0, 0.0),
+            [x, bottom - w, w, w + DIP_DEPTH]
+        );
         assert_eq!(posed_box(x, w, bottom, 0.0, 0.0, -0.07), rest);
-        assert_eq!(posed_box(x, w, bottom, 0.0, 0.0, 0.0), rest, "an icon at rest covers its cell");
+        assert_eq!(
+            posed_box(x, w, bottom, 0.0, 0.0, 0.0),
+            rest,
+            "an icon at rest covers its cell"
+        );
     }
 
     #[test]
     fn a_pinned_app_keeps_one_identity_before_and_while_it_runs() {
         use rf_win::dock::{DockApp, IconSource, Launch};
-        let launch = Launch::Exe { path: "C:/a/a.exe".into(), args: String::new() };
-        let mut app = DockApp { key: "c:/a/a.exe".into(), name: "A".into(), pinned: true, launch: Some(launch), icon: IconSource::File("C:/a/a.exe".into()), windows: vec![], active: false };
+        let launch = Launch::Exe {
+            path: "C:/a/a.exe".into(),
+            args: String::new(),
+        };
+        let mut app = DockApp {
+            key: "c:/a/a.exe".into(),
+            name: "A".into(),
+            pinned: true,
+            launch: Some(launch),
+            icon: IconSource::File("C:/a/a.exe".into()),
+            windows: vec![],
+            active: false,
+        };
         let idle = key_of(&app);
         // once it runs its group's key can be another one (a window that names itself): the identity is the pin's
         app.windows = vec![7];

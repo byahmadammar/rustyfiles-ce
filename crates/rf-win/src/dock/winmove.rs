@@ -70,7 +70,11 @@ pub fn targets(screens: &[Screen], on: Option<isize>) -> Vec<u32> {
     if screens.len() < 2 {
         return Vec::new();
     }
-    screens.iter().filter(|s| Some(s.handle) != on).map(|s| s.number).collect()
+    screens
+        .iter()
+        .filter(|s| Some(s.handle) != on)
+        .map(|s| s.number)
+        .collect()
 }
 
 /// A length's share of the free room, carried over to another room.
@@ -85,14 +89,29 @@ fn carried(pos: i32, start: i32, free_from: i32, free_to: i32) -> i32 {
 /// Where a window that stands at `win` in the work area `from` goes in the work area `to` (see the module's note).
 pub fn moved_rect(win: Rect, from: Rect, to: Rect) -> Rect {
     let (w, h) = (win.width().min(to.width()), win.height().min(to.height()));
-    let x = to.left + carried(win.left, from.left, from.width() - win.width(), to.width() - w);
-    let y = to.top + carried(win.top, from.top, from.height() - win.height(), to.height() - h);
+    let x = to.left
+        + carried(
+            win.left,
+            from.left,
+            from.width() - win.width(),
+            to.width() - w,
+        );
+    let y = to.top
+        + carried(
+            win.top,
+            from.top,
+            from.height() - win.height(),
+            to.height() - h,
+        );
     Rect::new(x, y, x + w, y + h)
 }
 
 /// A window brought inside a work area: no larger than it and with no part outside it.
 pub fn fitted_rect(win: Rect, work: Rect) -> Rect {
-    let (w, h) = (win.width().min(work.width()), win.height().min(work.height()));
+    let (w, h) = (
+        win.width().min(work.width()),
+        win.height().min(work.height()),
+    );
     let x = win.left.clamp(work.left, (work.right - w).max(work.left));
     let y = win.top.clamp(work.top, (work.bottom - h).max(work.top));
     Rect::new(x, y, x + w, y + h)
@@ -104,19 +123,39 @@ pub fn program_of(launch: &Launch) -> Option<PathBuf> {
     let is_exe = |p: &Path| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("exe"));
     match launch {
         Launch::Exe { path, .. } => is_exe(path).then(|| path.clone()),
-        Launch::Link(link) => crate::shortcut::resolve(link).ok().map(|s| s.target).filter(|t| is_exe(t)),
+        Launch::Link(link) => crate::shortcut::resolve(link)
+            .ok()
+            .map(|s| s.target)
+            .filter(|t| is_exe(t)),
         Launch::Packaged(_) => None,
     }
 }
 
 /// The first of `tasks` (a window, its process, that process's program) that is a window of `program` and is not among `known`.
-pub fn new_window_of(tasks: &[(isize, u32, Option<PathBuf>)], known: &HashSet<isize>, program: &Path) -> Option<WinRef> {
-    let same = |p: &Path| p.as_os_str().to_string_lossy().eq_ignore_ascii_case(&program.as_os_str().to_string_lossy());
-    tasks.iter().find(|(hwnd, _, exe)| !known.contains(hwnd) && exe.as_deref().is_some_and(same)).map(|(hwnd, pid, _)| WinRef { hwnd: *hwnd, pid: *pid })
+pub fn new_window_of(
+    tasks: &[(isize, u32, Option<PathBuf>)],
+    known: &HashSet<isize>,
+    program: &Path,
+) -> Option<WinRef> {
+    let same = |p: &Path| {
+        p.as_os_str()
+            .to_string_lossy()
+            .eq_ignore_ascii_case(&program.as_os_str().to_string_lossy())
+    };
+    tasks
+        .iter()
+        .find(|(hwnd, _, exe)| !known.contains(hwnd) && exe.as_deref().is_some_and(same))
+        .map(|(hwnd, pid, _)| WinRef {
+            hwnd: *hwnd,
+            pid: *pid,
+        })
 }
 
 fn tasks_now() -> Vec<(isize, u32, Option<PathBuf>)> {
-    crate::tasklist::tasks().into_iter().map(|t| (t.hwnd, t.pid, t.exe)).collect()
+    crate::tasklist::tasks()
+        .into_iter()
+        .map(|t| (t.hwnd, t.pid, t.exe))
+        .collect()
 }
 
 /// The windows there are now: taken BEFORE an app is started, to tell its new window from the ones that were there.
@@ -125,7 +164,11 @@ pub fn known_windows() -> HashSet<isize> {
 }
 
 /// Waits, at most `limit`, for a window of `program` that is not among `known`, looking five times a second. For a worker thread.
-pub fn wait_for_new_window(program: &Path, known: &HashSet<isize>, limit: Duration) -> Option<WinRef> {
+pub fn wait_for_new_window(
+    program: &Path,
+    known: &HashSet<isize>,
+    limit: Duration,
+) -> Option<WinRef> {
     let start = Instant::now();
     loop {
         if let Some(w) = new_window_of(&tasks_now(), known, program) {
@@ -154,9 +197,19 @@ pub fn screen_to_workspace(r: Rect, monitor_rect: Rect, monitor_work: Rect) -> R
 
 /// Computes the new `WINDOWPLACEMENT::rcNormalPosition` for a minimized window moved from `from` to `to`, clamping/centering within
 /// `to_work` so the restored window is never off-screen.
-pub fn moved_minimized_rect(normal_wp: Rect, from_rect: Rect, from_work: Rect, to_rect: Rect, to_work: Rect) -> Rect {
+pub fn moved_minimized_rect(
+    normal_wp: Rect,
+    from_rect: Rect,
+    from_work: Rect,
+    to_rect: Rect,
+    to_work: Rect,
+) -> Rect {
     let screen = if normal_wp.width() > 0 && normal_wp.height() > 0 {
-        moved_rect(workspace_to_screen(normal_wp, from_rect, from_work), from_work, to_work)
+        moved_rect(
+            workspace_to_screen(normal_wp, from_rect, from_work),
+            from_work,
+            to_work,
+        )
     } else {
         let w = (to_work.width() / 2).max(1);
         let h = (to_work.height() / 2).max(1);
@@ -171,7 +224,9 @@ pub fn moved_minimized_rect(normal_wp: Rect, from_rect: Rect, from_work: Rect, t
 /// minimized window first to what it was before, then, if that was maximized, to its normal place).
 fn restored(hwnd: isize) -> Option<(Rect, bool)> {
     use windows::Win32::Foundation::{HWND, RECT};
-    use windows::Win32::UI::WindowsAndMessaging::{GetWindowRect, IsIconic, IsZoomed, SW_RESTORE, ShowWindow};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GetWindowRect, IsIconic, IsZoomed, SW_RESTORE, ShowWindow,
+    };
     let h = HWND(hwnd as *mut _);
     // SAFETY: plain calls on a window handle; a window that is gone makes them fail, which is read.
     unsafe {
@@ -192,7 +247,18 @@ fn place(hwnd: isize, r: Rect) -> bool {
     use windows::Win32::Foundation::HWND;
     use windows::Win32::UI::WindowsAndMessaging::{SWP_NOACTIVATE, SWP_NOZORDER, SetWindowPos};
     // SAFETY: a plain call; it fails for a window that is gone or that Windows does not let this process move (an elevated one).
-    unsafe { SetWindowPos(HWND(hwnd as *mut _), None, r.left, r.top, r.width().max(1), r.height().max(1), SWP_NOZORDER | SWP_NOACTIVATE).is_ok() }
+    unsafe {
+        SetWindowPos(
+            HWND(hwnd as *mut _),
+            None,
+            r.left,
+            r.top,
+            r.width().max(1),
+            r.height().max(1),
+            SWP_NOZORDER | SWP_NOACTIVATE,
+        )
+        .is_ok()
+    }
 }
 
 /// Moves the window to the monitor of that number. False when the window is not the one that was seen any more, there is no such
@@ -200,28 +266,50 @@ fn place(hwnd: isize, r: Rect) -> bool {
 /// sent messages and may be slow to answer.
 pub fn move_to_screen(w: WinRef, number: u32) -> bool {
     use windows::Win32::Foundation::{HWND, RECT};
-    use windows::Win32::UI::WindowsAndMessaging::{GetWindowPlacement, IsIconic, SW_MAXIMIZE, SetWindowPlacement, ShowWindow, WINDOWPLACEMENT};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GetWindowPlacement, IsIconic, SW_MAXIMIZE, SetWindowPlacement, ShowWindow, WINDOWPLACEMENT,
+    };
     if !w.is_still() {
         return false;
     }
     let _aware = super::system::aware_thread();
     let all = screens();
-    let Some(to) = all.iter().find(|s| s.number == number) else { return false };
-    let from = monitors::monitor_of_window(w.hwnd).and_then(|m| all.iter().find(|s| s.handle == m)).copied().unwrap_or(*to);
+    let Some(to) = all.iter().find(|s| s.number == number) else {
+        return false;
+    };
+    let from = monitors::monitor_of_window(w.hwnd)
+        .and_then(|m| all.iter().find(|s| s.handle == m))
+        .copied()
+        .unwrap_or(*to);
     let h = HWND(w.hwnd as *mut _);
     // Keep minimized windows minimized by updating their restored placement directly (preserves WPF_RESTORETOMAXIMIZED and avoids
     // flashing or stealing foreground).
     // SAFETY: plain window placement queries/updates on a verified window handle.
     if unsafe { IsIconic(h).as_bool() } {
-        let mut wp = WINDOWPLACEMENT { length: size_of::<WINDOWPLACEMENT>() as u32, ..Default::default() };
+        let mut wp = WINDOWPLACEMENT {
+            length: size_of::<WINDOWPLACEMENT>() as u32,
+            ..Default::default()
+        };
         if unsafe { GetWindowPlacement(h, &mut wp) }.is_ok() {
-            let normal = Rect::new(wp.rcNormalPosition.left, wp.rcNormalPosition.top, wp.rcNormalPosition.right, wp.rcNormalPosition.bottom);
+            let normal = Rect::new(
+                wp.rcNormalPosition.left,
+                wp.rcNormalPosition.top,
+                wp.rcNormalPosition.right,
+                wp.rcNormalPosition.bottom,
+            );
             let moved = moved_minimized_rect(normal, from.rect, from.work, to.rect, to.work);
-            wp.rcNormalPosition = RECT { left: moved.left, top: moved.top, right: moved.right, bottom: moved.bottom };
+            wp.rcNormalPosition = RECT {
+                left: moved.left,
+                top: moved.top,
+                right: moved.right,
+                bottom: moved.bottom,
+            };
             return unsafe { SetWindowPlacement(h, &wp) }.is_ok();
         }
     }
-    let Some((win, was_max)) = restored(w.hwnd) else { return false };
+    let Some((win, was_max)) = restored(w.hwnd) else {
+        return false;
+    };
     let ok = place(w.hwnd, moved_rect(win, from.work, to.work));
     if was_max {
         // SAFETY: as above.
@@ -252,8 +340,15 @@ pub fn fit_to_screen(w: WinRef) -> bool {
         }
     }
     let all = screens();
-    let Some(work) = monitors::monitor_of_window(w.hwnd).and_then(|m| all.iter().find(|s| s.handle == m)).map(|s| s.work) else { return false };
-    let Some((win, _)) = restored(w.hwnd) else { return false };
+    let Some(work) = monitors::monitor_of_window(w.hwnd)
+        .and_then(|m| all.iter().find(|s| s.handle == m))
+        .map(|s| s.work)
+    else {
+        return false;
+    };
+    let Some((win, _)) = restored(w.hwnd) else {
+        return false;
+    };
     let to = fitted_rect(win, work);
     to == win || place(w.hwnd, to)
 }
@@ -266,14 +361,42 @@ mod tests {
     #[test]
     fn the_new_window_of_a_started_program_is_told_from_the_old_ones() {
         let exe = |s: &str| Some(PathBuf::from(s));
-        let tasks = vec![(10, 1, exe(r"C:\Apps\Notes.exe")), (11, 2, exe(r"C:\Apps\Other.exe")), (12, 3, exe(r"c:\apps\notes.EXE")), (13, 4, None)];
+        let tasks = vec![
+            (10, 1, exe(r"C:\Apps\Notes.exe")),
+            (11, 2, exe(r"C:\Apps\Other.exe")),
+            (12, 3, exe(r"c:\apps\notes.EXE")),
+            (13, 4, None),
+        ];
         let known: HashSet<isize> = [10, 11].into_iter().collect();
-        assert_eq!(new_window_of(&tasks, &known, Path::new(r"C:\Apps\Notes.exe")), Some(WinRef { hwnd: 12, pid: 3 }), "the one that was not there, whatever the case");
-        assert_eq!(new_window_of(&tasks, &known, Path::new(r"C:\Apps\Other.exe")), None, "its window was there before");
-        assert_eq!(new_window_of(&tasks, &HashSet::new(), Path::new(r"C:\Apps\None.exe")), None);
+        assert_eq!(
+            new_window_of(&tasks, &known, Path::new(r"C:\Apps\Notes.exe")),
+            Some(WinRef { hwnd: 12, pid: 3 }),
+            "the one that was not there, whatever the case"
+        );
+        assert_eq!(
+            new_window_of(&tasks, &known, Path::new(r"C:\Apps\Other.exe")),
+            None,
+            "its window was there before"
+        );
+        assert_eq!(
+            new_window_of(&tasks, &HashSet::new(), Path::new(r"C:\Apps\None.exe")),
+            None
+        );
         // what is started: a program, or a shortcut's program; never a packaged app
-        assert_eq!(program_of(&Launch::Exe { path: PathBuf::from(r"C:\Apps\Notes.exe"), args: String::new() }), Some(PathBuf::from(r"C:\Apps\Notes.exe")));
-        assert_eq!(program_of(&Launch::Exe { path: PathBuf::from(r"C:\Docs\a.pdf"), args: String::new() }), None);
+        assert_eq!(
+            program_of(&Launch::Exe {
+                path: PathBuf::from(r"C:\Apps\Notes.exe"),
+                args: String::new()
+            }),
+            Some(PathBuf::from(r"C:\Apps\Notes.exe"))
+        );
+        assert_eq!(
+            program_of(&Launch::Exe {
+                path: PathBuf::from(r"C:\Docs\a.pdf"),
+                args: String::new()
+            }),
+            None
+        );
         assert_eq!(program_of(&Launch::Packaged("x!App".into())), None);
     }
 
@@ -283,20 +406,43 @@ mod tests {
         assert_eq!(display_number(r"\\.\DISPLAY12"), Some(12));
         assert_eq!(display_number("DISPLAY"), None);
         assert_eq!(display_number(""), None);
-        assert_eq!(display_number(r"\\.\DISPLAY0"), None, "Windows counts from 1");
+        assert_eq!(
+            display_number(r"\\.\DISPLAY0"),
+            None,
+            "Windows counts from 1"
+        );
     }
 
     #[test]
     fn a_window_can_be_sent_to_every_monitor_but_its_own() {
-        let s = |number, handle| Screen { number, handle, rect: Rect::new(0, 0, 100, 100), work: Rect::new(0, 0, 100, 100), primary: number == 1 };
-        assert!(targets(&[s(1, 10)], Some(10)).is_empty(), "one monitor: nowhere to send it");
-        assert_eq!(targets(&[s(1, 10), s(2, 20), s(3, 30)], Some(20)), vec![1, 3]);
-        assert_eq!(targets(&[s(1, 10), s(2, 20)], None), vec![1, 2], "a window on no known monitor can go to either");
+        let s = |number, handle| Screen {
+            number,
+            handle,
+            rect: Rect::new(0, 0, 100, 100),
+            work: Rect::new(0, 0, 100, 100),
+            primary: number == 1,
+        };
+        assert!(
+            targets(&[s(1, 10)], Some(10)).is_empty(),
+            "one monitor: nowhere to send it"
+        );
+        assert_eq!(
+            targets(&[s(1, 10), s(2, 20), s(3, 30)], Some(20)),
+            vec![1, 3]
+        );
+        assert_eq!(
+            targets(&[s(1, 10), s(2, 20)], None),
+            vec![1, 2],
+            "a window on no known monitor can go to either"
+        );
     }
 
     #[test]
     fn a_moved_window_keeps_its_size_and_its_place_in_the_room() {
-        let (a, b) = (Rect::new(0, 0, 2560, 1400), Rect::new(2560, -600, 4000, 1900));
+        let (a, b) = (
+            Rect::new(0, 0, 2560, 1400),
+            Rect::new(2560, -600, 4000, 1900),
+        );
         // in the middle of one: in the middle of the other
         let mid = moved_rect(Rect::new(780, 300, 1780, 1100), a, b);
         assert_eq!((mid.width(), mid.height()), (1000, 800));
@@ -310,7 +456,12 @@ mod tests {
         assert_eq!((wide.left, wide.right), (b.left, b.right));
         // a window that hung over the first monitor's edge is inside the second
         let over = moved_rect(Rect::new(-300, -50, 700, 750), a, b);
-        assert!(over.left >= b.left && over.top >= b.top && over.right <= b.right && over.bottom <= b.bottom);
+        assert!(
+            over.left >= b.left
+                && over.top >= b.top
+                && over.right <= b.right
+                && over.bottom <= b.bottom
+        );
     }
 
     #[test]
@@ -318,9 +469,21 @@ mod tests {
         let work = Rect::new(0, 0, 1920, 1040);
         let inside = Rect::new(100, 100, 900, 700);
         assert_eq!(fitted_rect(inside, work), inside);
-        assert_eq!(fitted_rect(Rect::new(1500, 800, 2300, 1400), work), Rect::new(1120, 440, 1920, 1040), "over the lower right edge");
-        assert_eq!(fitted_rect(Rect::new(-5000, -3000, -4200, -2400), work), Rect::new(0, 0, 800, 600), "beyond every edge");
-        assert_eq!(fitted_rect(Rect::new(-200, -200, 3000, 2000), work), work, "larger than the work area");
+        assert_eq!(
+            fitted_rect(Rect::new(1500, 800, 2300, 1400), work),
+            Rect::new(1120, 440, 1920, 1040),
+            "over the lower right edge"
+        );
+        assert_eq!(
+            fitted_rect(Rect::new(-5000, -3000, -4200, -2400), work),
+            Rect::new(0, 0, 800, 600),
+            "beyond every edge"
+        );
+        assert_eq!(
+            fitted_rect(Rect::new(-200, -200, 3000, 2000), work),
+            work,
+            "larger than the work area"
+        );
         // a work area that does not start at 0 (a second monitor, a taskbar on the left)
         let second = Rect::new(2560, -618, 4000, 1894);
         let f = fitted_rect(Rect::new(0, 0, 1000, 800), second);
@@ -330,9 +493,23 @@ mod tests {
     #[test]
     fn displays_are_numbered_by_name_and_listed_in_that_order() {
         use super::super::system::MonitorInfo;
-        let d = |name: &str, handle, primary| Display { name: name.into(), info: MonitorInfo { handle, rect: Rect::new(0, 0, 10, 10), work: Rect::new(0, 0, 10, 9), dpi: 96 }, primary };
+        let d = |name: &str, handle, primary| Display {
+            name: name.into(),
+            info: MonitorInfo {
+                handle,
+                rect: Rect::new(0, 0, 10, 10),
+                work: Rect::new(0, 0, 10, 9),
+                dpi: 96,
+            },
+            primary,
+        };
         let v = numbered(&[d(r"\\.\DISPLAY2", 20, false), d(r"\\.\DISPLAY1", 10, true)]);
-        assert_eq!(v.iter().map(|s| (s.number, s.handle, s.primary)).collect::<Vec<_>>(), vec![(1, 10, true), (2, 20, false)]);
+        assert_eq!(
+            v.iter()
+                .map(|s| (s.number, s.handle, s.primary))
+                .collect::<Vec<_>>(),
+            vec![(1, 10, true), (2, 20, false)]
+        );
     }
 
     #[test]
@@ -348,13 +525,25 @@ mod tests {
 
         let moved_wp = moved_minimized_rect(wp, from_rect, from_work, to_rect, to_work);
         let moved_screen = workspace_to_screen(moved_wp, to_rect, to_work);
-        assert!(to_work.covers(&moved_screen), "{moved_screen:?} outside {to_work:?}");
+        assert!(
+            to_work.covers(&moved_screen),
+            "{moved_screen:?} outside {to_work:?}"
+        );
         assert_eq!((moved_screen.width(), moved_screen.height()), (800, 600));
 
         // empty/degenerate normal placement falls back to a centered box inside target work area
-        let empty = moved_minimized_rect(Rect::new(0, 0, 0, 0), from_rect, from_work, to_rect, to_work);
+        let empty = moved_minimized_rect(
+            Rect::new(0, 0, 0, 0),
+            from_rect,
+            from_work,
+            to_rect,
+            to_work,
+        );
         let empty_screen = workspace_to_screen(empty, to_rect, to_work);
-        assert!(to_work.covers(&empty_screen), "{empty_screen:?} outside {to_work:?}");
+        assert!(
+            to_work.covers(&empty_screen),
+            "{empty_screen:?} outside {to_work:?}"
+        );
         assert!(empty_screen.width() > 0 && empty_screen.height() > 0);
     }
 }

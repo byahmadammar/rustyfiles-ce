@@ -33,7 +33,8 @@ use crate::settings::Settings;
 
 /// The dock's band as the dock last said it (`None` inside: it reserves none). `None` outside: the dock has not said yet.
 static BAND: Mutex<Option<Option<i32>>> = Mutex::new(None);
-static EDGE: Mutex<rf_win::dock::layout::DockEdge> = Mutex::new(rf_win::dock::layout::DockEdge::Bottom);
+static EDGE: Mutex<rf_win::dock::layout::DockEdge> =
+    Mutex::new(rf_win::dock::layout::DockEdge::Bottom);
 
 /// Remembers the dock's band; true when it is not what was remembered before.
 fn note_band(band: Option<i32>) -> bool {
@@ -52,7 +53,10 @@ pub(super) fn current_band() -> Option<Option<i32>> {
 /// The bands of the docks on the other monitors as the host last said (for the work area the host sets itself with no shell:
 /// `shell::live`).
 pub(super) fn other_bands() -> Vec<(String, i32)> {
-    OTHER_BANDS.lock().unwrap_or_else(|p| p.into_inner()).clone()
+    OTHER_BANDS
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .clone()
 }
 
 /// The dock reserves `band` px at the bottom of the primary monitor (device px), or none (`None`: `dock_reserve` is off). Costs a lock
@@ -65,7 +69,9 @@ pub fn band_changed(band: Option<i32>, cx: &App) {
         *last = edge;
         changed
     };
-    if (note_band(band) || changed) && let Some(h) = cx.try_global::<Hiding>() {
+    if (note_band(band) || changed)
+        && let Some(h) = cx.try_global::<Hiding>()
+    {
         h.hider.set_band_on(band, edge);
     }
 }
@@ -91,7 +97,8 @@ pub fn other_bands_changed(bands: Vec<(String, i32)>, cx: &App) {
 /// Whether our hide of Explorer's taskbar is confirmed and in force: only then does the dock on another monitor have a band of its
 /// own in that monitor's work area (otherwise the monitor's taskbar, if it has one, reserves the room as ever).
 pub fn in_force(cx: &App) -> bool {
-    cx.try_global::<Hiding>().is_some_and(|h| h.hider.in_force())
+    cx.try_global::<Hiding>()
+        .is_some_and(|h| h.hider.in_force())
 }
 
 struct Hiding {
@@ -130,8 +137,14 @@ pub fn decide(want: bool, running: bool, already_looked: bool) -> Action {
 /// The settings file was (re)read, or the host started: brings hiding in line with the dock switch and the part's own value
 /// (`dock::parts`).
 pub fn on_settings(cx: &mut App) {
-    let want = cx.try_global::<Settings>().is_some_and(|s| crate::dock::parts::runs(s, Part::Taskbar));
-    match decide(want, cx.has_global::<Hiding>(), STALE_LOOKED.load(Ordering::SeqCst)) {
+    let want = cx
+        .try_global::<Settings>()
+        .is_some_and(|s| crate::dock::parts::runs(s, Part::Taskbar));
+    match decide(
+        want,
+        cx.has_global::<Hiding>(),
+        STALE_LOOKED.load(Ordering::SeqCst),
+    ) {
         Action::Start => {
             STALE_LOOKED.store(true, Ordering::SeqCst);
             start(cx);
@@ -154,20 +167,29 @@ pub fn on_settings(cx: &mut App) {
 /// Settings › Dock › "Minimized windows fly toward the taskbar": Windows' own flight is kept while the taskbar is hidden. It was
 /// dropped for everyone in 1.1.6; a user missed the motion (Discord, 2026-12-10), so the old way is a switch, off by default.
 fn keeps_flight(cx: &App) -> bool {
-    cx.try_global::<Settings>().is_some_and(|s| s.dock_minimize_flight)
+    cx.try_global::<Settings>()
+        .is_some_and(|s| s.dock_minimize_flight)
 }
 
 /// `shell_taskbar_fully_hidden` changed while the hide runs: Explorer's auto-hide is given back to the user, or turned on again.
 fn follow_fully_hidden(cx: &mut App) {
-    let now = cx.try_global::<Settings>().is_some_and(|s| s.shell_taskbar_fully_hidden);
+    let now = cx
+        .try_global::<Settings>()
+        .is_some_and(|s| s.shell_taskbar_fully_hidden);
     if !cx.has_global::<Hiding>() || cx.global::<Hiding>().fully_hidden == now {
         return;
     }
     cx.global_mut::<Hiding>().fully_hidden = now;
     let Some(dir) = state_dir() else { return };
-    let _ = std::thread::Builder::new().name("taskbar-autohide".into()).spawn(move || {
-        if now { rf_win::taskbar_autohide::release(&dir) } else { rf_win::taskbar_autohide::engage(&dir) }
-    });
+    let _ = std::thread::Builder::new()
+        .name("taskbar-autohide".into())
+        .spawn(move || {
+            if now {
+                rf_win::taskbar_autohide::release(&dir)
+            } else {
+                rf_win::taskbar_autohide::engage(&dir)
+            }
+        });
 }
 
 fn state_dir() -> Option<std::path::PathBuf> {
@@ -213,20 +235,35 @@ fn start(cx: &mut App) {
     // Explorer's own arithmetic and nothing of ours can be taken back.
     // With `shell_taskbar_fully_hidden` the auto-hide is left alone (the taskbar then never slides up at the screen's edge); the
     // dock's band is then the work area the host sets itself, as before 1.0.7, and if the user's own auto-hide is on it stays on.
-    let fully_hidden = cx.try_global::<Settings>().is_some_and(|s| s.shell_taskbar_fully_hidden);
+    let fully_hidden = cx
+        .try_global::<Settings>()
+        .is_some_and(|s| s.shell_taskbar_fully_hidden);
     if !fully_hidden {
         let dir = state_dir.clone();
-        let _ = std::thread::Builder::new().name("taskbar-autohide".into()).spawn(move || rf_win::taskbar_autohide::engage(&dir));
+        let _ = std::thread::Builder::new()
+            .name("taskbar-autohide".into())
+            .spawn(move || rf_win::taskbar_autohide::engage(&dir));
     }
-    let cfg = Config { state_dir, guard_exe: taskbar_hide::guard_next_to_exe(), band_px: band.flatten(), band_known: band.is_some() };
+    let cfg = Config {
+        state_dir,
+        guard_exe: taskbar_hide::guard_next_to_exe(),
+        band_px: band.flatten(),
+        band_known: band.is_some(),
+    };
     match TaskbarHider::start_on(cfg, crate::dock::dock_edge(cx)) {
         Ok(hider) => {
             hider.set_wanted(true);
-            let others = OTHER_BANDS.lock().unwrap_or_else(|p| p.into_inner()).clone();
+            let others = OTHER_BANDS
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .clone();
             if !others.is_empty() {
                 hider.set_other_bands(others);
             }
-            cx.set_global(Hiding { hider, fully_hidden });
+            cx.set_global(Hiding {
+                hider,
+                fully_hidden,
+            });
             crate::dock::parts_status::note(Part::Taskbar, None);
             // while the taskbar is hidden, Explorer's answer points at a button nobody can see: the dock's shell
             // hook drops the native flight instead, unless Settings › Dock keeps it (`dock_minimize_flight`)
@@ -242,7 +279,9 @@ fn start(cx: &mut App) {
 /// Whether the taskbar is shown again BEFORE the other parts are brought in line with the settings: only when it is being hidden now
 /// and the settings no longer want it (the other order, hiding last, is for every other case). The rule is [`goes_first_when`].
 pub fn goes_first(cx: &App) -> bool {
-    let want = cx.try_global::<Settings>().is_some_and(|s| crate::dock::parts::runs(s, Part::Taskbar));
+    let want = cx
+        .try_global::<Settings>()
+        .is_some_and(|s| crate::dock::parts::runs(s, Part::Taskbar));
     goes_first_when(cx.has_global::<Hiding>(), want)
 }
 
@@ -281,10 +320,12 @@ fn turn_off(cx: &mut App) {
 pub fn release_autohide_now() {
     let Some(dir) = state_dir() else { return };
     let (tx, rx) = std::sync::mpsc::channel();
-    let spawned = std::thread::Builder::new().name("taskbar-autohide".into()).spawn(move || {
-        rf_win::taskbar_autohide::release(&dir);
-        let _ = tx.send(());
-    });
+    let spawned = std::thread::Builder::new()
+        .name("taskbar-autohide".into())
+        .spawn(move || {
+            rf_win::taskbar_autohide::release(&dir);
+            let _ = tx.send(());
+        });
     if spawned.is_ok() {
         let _ = rx.recv_timeout(Duration::from_secs(2));
     }
@@ -308,14 +349,27 @@ mod tests {
     use crate::settings::Settings;
 
     #[test]
-    fn the_wiring_starts_hides_turns_off_and_looks_for_a_stale_record_once_when_the_setting_is_off() {
+    fn the_wiring_starts_hides_turns_off_and_looks_for_a_stale_record_once_when_the_setting_is_off()
+    {
         assert_eq!(decide(true, false, false), Action::Start);
         assert_eq!(decide(true, false, true), Action::Start);
-        assert_eq!(decide(true, true, false), Action::Nothing, "already running");
+        assert_eq!(
+            decide(true, true, false),
+            Action::Nothing,
+            "already running"
+        );
         assert_eq!(decide(false, true, true), Action::TurnOff);
         // the case the first review found missing: a crashed host's record with the setting OFF
-        assert_eq!(decide(false, false, false), Action::StaleCheck, "the setting off at the first look: undo an earlier host's record");
-        assert_eq!(decide(false, false, true), Action::Nothing, "and only once per process");
+        assert_eq!(
+            decide(false, false, false),
+            Action::StaleCheck,
+            "the setting off at the first look: undo an earlier host's record"
+        );
+        assert_eq!(
+            decide(false, false, true),
+            Action::Nothing,
+            "and only once per process"
+        );
     }
 
     #[test]
@@ -323,7 +377,10 @@ mod tests {
         use super::goes_first_when;
         assert!(goes_first_when(true, false), "turning off: first");
         assert!(!goes_first_when(false, true), "turning on: last");
-        assert!(!goes_first_when(true, true) && !goes_first_when(false, false), "no change: the order does not matter");
+        assert!(
+            !goes_first_when(true, true) && !goes_first_when(false, false),
+            "no change: the order does not matter"
+        );
     }
 
     #[test]
@@ -333,42 +390,74 @@ mod tests {
         let text = include_str!("taskbar_hide.rs").replace("\r\n", "\n");
         let body = &text[text.find("fn stale_check()").unwrap()..];
         let body = &body[..body.find("\n}\n").unwrap()];
-        let present = body.find("stale_record_present").expect("looks for a record");
+        let present = body
+            .find("stale_record_present")
+            .expect("looks for a record");
         let started = body.find("TaskbarHider::start").expect("starts the worker");
-        assert!(body.contains("std::thread::Builder") && present < started, "a thread, and the look comes before the start");
+        assert!(
+            body.contains("std::thread::Builder") && present < started,
+            "a thread, and the look comes before the start"
+        );
     }
 
     #[test]
     fn it_comes_with_the_dock_switch_unless_its_own_value_holds_it_off() {
         use super::{Part, parts::runs};
-        assert!(!runs(&Settings::default(), Part::Taskbar), "the dock is off: Windows' taskbar is left alone");
-        assert!(!runs(&Settings::parse_lenient_pub("theme = \"dark\"\n").unwrap(), Part::Taskbar));
-        let on = Settings { dock_enabled: true, ..Default::default() };
+        assert!(
+            !runs(&Settings::default(), Part::Taskbar),
+            "the dock is off: Windows' taskbar is left alone"
+        );
+        assert!(!runs(
+            &Settings::parse_lenient_pub("theme = \"dark\"\n").unwrap(),
+            Part::Taskbar
+        ));
+        let on = Settings {
+            dock_enabled: true,
+            ..Default::default()
+        };
         assert!(runs(&on, Part::Taskbar));
         let back = Settings::parse_lenient_pub(&toml::to_string(&on).unwrap()).unwrap();
         assert!(runs(&back, Part::Taskbar));
         // the old file's false holds it off: nobody has the taskbar hidden by an update
-        assert!(!runs(&Settings::parse_lenient_pub("dock_enabled = true\nshell_hide_taskbar = false\n").unwrap(), Part::Taskbar));
+        assert!(!runs(
+            &Settings::parse_lenient_pub("dock_enabled = true\nshell_hide_taskbar = false\n")
+                .unwrap(),
+            Part::Taskbar
+        ));
     }
 
     #[test]
     fn the_work_area_follows_the_switch_and_no_environment_variable_is_read() {
         let text = include_str!("taskbar_hide.rs");
-        let code: String = text.lines().filter(|l| !l.trim_start().starts_with("//")).collect::<Vec<_>>().join("\n");
+        let code: String = text
+            .lines()
+            .filter(|l| !l.trim_start().starts_with("//"))
+            .collect::<Vec<_>>()
+            .join("\n");
         let before_tests = &code[..code.find("#[cfg(test)]").unwrap()];
-        assert!(!before_tests.contains("env::var"), "the switch is the switch: no variable decides the work area any more");
+        assert!(
+            !before_tests.contains("env::var"),
+            "the switch is the switch: no variable decides the work area any more"
+        );
         assert!(!before_tests.contains("RUSTYFILES_TASKBAR_WORKAREA"));
     }
 
     #[test]
     fn the_docks_band_is_remembered_and_only_a_change_is_passed_on() {
         // (one test touches the static: the tests of a binary share it)
-        assert_eq!(current_band(), None, "before the dock has said anything: unknown, which is not the same as no band");
+        assert_eq!(
+            current_band(),
+            None,
+            "before the dock has said anything: unknown, which is not the same as no band"
+        );
         assert!(note_band(Some(78)), "the first word is news");
         assert_eq!(current_band(), Some(Some(78)));
         assert!(!note_band(Some(78)), "the same again is not");
         assert!(note_band(Some(92)));
-        assert!(note_band(None), "dock_reserve switched off is a change, too");
+        assert!(
+            note_band(None),
+            "dock_reserve switched off is a change, too"
+        );
         assert_eq!(current_band(), Some(None), "said, and it is none");
         assert!(!note_band(None));
     }
@@ -377,17 +466,41 @@ mod tests {
     fn the_report_names_the_setting_only_when_it_is_on() {
         use crate::shell::probe::settings_on;
         assert!(!settings_on(&Settings::default()).contains(&"shell_hide_taskbar".to_string()));
-        assert!(settings_on(&Settings { dock_enabled: true, ..Default::default() }).contains(&"shell_hide_taskbar".to_string()));
-        assert!(!settings_on(&Settings { dock_enabled: true, shell_hide_taskbar: false, ..Default::default() }).contains(&"shell_hide_taskbar".to_string()));
+        assert!(
+            settings_on(&Settings {
+                dock_enabled: true,
+                ..Default::default()
+            })
+            .contains(&"shell_hide_taskbar".to_string())
+        );
+        assert!(
+            !settings_on(&Settings {
+                dock_enabled: true,
+                shell_hide_taskbar: false,
+                ..Default::default()
+            })
+            .contains(&"shell_hide_taskbar".to_string())
+        );
     }
 
     #[test]
     fn this_file_changes_no_window_and_no_taskbar_setting_itself() {
         let text = include_str!("taskbar_hide.rs");
-        let code: String = text.lines().filter(|l| !l.trim_start().starts_with("//")).collect::<Vec<_>>().join("\n");
+        let code: String = text
+            .lines()
+            .filter(|l| !l.trim_start().starts_with("//"))
+            .collect::<Vec<_>>()
+            .join("\n");
         let before_tests = &code[..code.find("#[cfg(test)]").unwrap()];
         // (assembled from parts so that this test does not name them itself)
-        for bad in [["Set", "WindowPos"].concat(), ["Show", "Window"].concat(), ["SHApp", "BarMessage"].concat(), ["System", "ParametersInfo"].concat(), ["Reg", "SetValue"].concat(), ["Send", "Message"].concat()] {
+        for bad in [
+            ["Set", "WindowPos"].concat(),
+            ["Show", "Window"].concat(),
+            ["SHApp", "BarMessage"].concat(),
+            ["System", "ParametersInfo"].concat(),
+            ["Reg", "SetValue"].concat(),
+            ["Send", "Message"].concat(),
+        ] {
             assert!(!before_tests.contains(&bad), "taskbar_hide.rs names {bad}");
         }
     }

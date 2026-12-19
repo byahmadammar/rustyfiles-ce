@@ -40,8 +40,17 @@ pub fn should_dismiss_for(look: &Look, hooked: bool, held_by_menu: bool) -> bool
     if held_by_menu {
         return false;
     }
-    let outside = look.cursor.is_some_and(|c| panel::outside_click(look.was_down, look.down, c, look.rect, Rect::default()));
-    outside || (!hooked && panel::lost_foreground(look.hwnd, look.foreground, look.been_front, look.since_open_ms))
+    let outside = look.cursor.is_some_and(|c| {
+        panel::outside_click(look.was_down, look.down, c, look.rect, Rect::default())
+    });
+    outside
+        || (!hooked
+            && panel::lost_foreground(
+                look.hwnd,
+                look.foreground,
+                look.been_front,
+                look.since_open_ms,
+            ))
 }
 
 #[cfg(test)]
@@ -73,48 +82,104 @@ mod tests {
     #[test]
     fn a_window_that_never_got_the_foreground_goes_after_the_grace() {
         // the foreground was refused: somebody else's window stays in front and the switcher never was
-        let refused = Look { foreground: OTHER, been_front: false, ..look() };
-        let early = Look { since_open_ms: panel::FOREGROUND_GRACE_MS - 1, ..refused };
-        assert!(!should_dismiss(&early, false), "Windows hands the foreground over; the old window is in front for a moment");
-        let late = Look { since_open_ms: panel::FOREGROUND_GRACE_MS, ..refused };
+        let refused = Look {
+            foreground: OTHER,
+            been_front: false,
+            ..look()
+        };
+        let early = Look {
+            since_open_ms: panel::FOREGROUND_GRACE_MS - 1,
+            ..refused
+        };
+        assert!(
+            !should_dismiss(&early, false),
+            "Windows hands the foreground over; the old window is in front for a moment"
+        );
+        let late = Look {
+            since_open_ms: panel::FOREGROUND_GRACE_MS,
+            ..refused
+        };
         assert!(should_dismiss(&late, false));
     }
 
     #[test]
     fn losing_the_foreground_after_having_it_closes_at_once() {
-        let lost = Look { foreground: OTHER, been_front: true, since_open_ms: 50, ..look() };
+        let lost = Look {
+            foreground: OTHER,
+            been_front: true,
+            since_open_ms: 50,
+            ..look()
+        };
         assert!(should_dismiss(&lost, false));
     }
 
     #[test]
     fn between_two_windows_nothing_is_in_front_and_nothing_closes() {
-        let none = Look { foreground: 0, been_front: false, since_open_ms: 10_000, ..look() };
+        let none = Look {
+            foreground: 0,
+            been_front: false,
+            since_open_ms: 10_000,
+            ..look()
+        };
         assert!(!should_dismiss(&none, false));
     }
 
     #[test]
     fn a_click_outside_closes_in_both_modes_a_click_on_it_does_not() {
-        let outside = Look { down: true, cursor: Some((50, 50)), ..look() };
+        let outside = Look {
+            down: true,
+            cursor: Some((50, 50)),
+            ..look()
+        };
         assert!(should_dismiss(&outside, false));
-        assert!(should_dismiss(&outside, true), "also when the host's hook feeds the keys");
-        let inside = Look { down: true, cursor: Some((500, 500)), ..look() };
+        assert!(
+            should_dismiss(&outside, true),
+            "also when the host's hook feeds the keys"
+        );
+        let inside = Look {
+            down: true,
+            cursor: Some((500, 500)),
+            ..look()
+        };
         assert!(!should_dismiss(&inside, false));
         // a button that was already down at the last look is a drag that began earlier, not a click now
-        let held = Look { was_down: true, down: true, cursor: Some((50, 50)), ..look() };
+        let held = Look {
+            was_down: true,
+            down: true,
+            cursor: Some((50, 50)),
+            ..look()
+        };
         assert!(!should_dismiss(&held, false));
         // and no pointer is no click
-        assert!(!should_dismiss(&Look { cursor: None, down: true, ..look() }, false));
+        assert!(!should_dismiss(
+            &Look {
+                cursor: None,
+                down: true,
+                ..look()
+            },
+            false
+        ));
     }
 
     #[test]
     fn with_the_hooks_keys_the_foreground_is_not_the_switchers_business() {
-        let elsewhere = Look { foreground: OTHER, been_front: false, since_open_ms: 60_000, ..look() };
+        let elsewhere = Look {
+            foreground: OTHER,
+            been_front: false,
+            since_open_ms: 60_000,
+            ..look()
+        };
         assert!(!should_dismiss(&elsewhere, true));
     }
 
     #[test]
     fn an_open_context_menu_holds_the_switcher_open() {
-        let outside = Look { down: true, cursor: Some((50, 50)), foreground: OTHER, ..look() };
+        let outside = Look {
+            down: true,
+            cursor: Some((50, 50)),
+            foreground: OTHER,
+            ..look()
+        };
         assert!(!should_dismiss_for(&outside, false, true));
         assert!(!should_dismiss_for(&outside, true, true));
         assert!(should_dismiss_for(&outside, false, false));

@@ -59,9 +59,17 @@ pub struct Player {
 impl Player {
     pub fn new(media: Media, sink: Box<dyn AudioSink>) -> Player {
         let info = media.info();
-        let fps = info.video.as_ref().map(|v| v.frame_rate.as_f64()).filter(|f| *f > 0.0).unwrap_or(25.0);
+        let fps = info
+            .video
+            .as_ref()
+            .map(|v| v.frame_rate.as_f64())
+            .filter(|f| *f > 0.0)
+            .unwrap_or(25.0);
         let shared = Arc::new(Shared {
-            ctl: Mutex::new(Ctl { volume: 1.0, ..Default::default() }),
+            ctl: Mutex::new(Ctl {
+                volume: 1.0,
+                ..Default::default()
+            }),
             queue: Mutex::new(VecDeque::new()),
             current: Mutex::new(None),
             stop: AtomicBool::new(false),
@@ -71,10 +79,20 @@ impl Player {
         let mut threads = Vec::new();
         if info.has_video() {
             let (s, m) = (shared.clone(), media.clone());
-            threads.push(std::thread::Builder::new().name("player-video".into()).spawn(move || video_loop(&s, &m)).expect("player video thread"));
+            threads.push(
+                std::thread::Builder::new()
+                    .name("player-video".into())
+                    .spawn(move || video_loop(&s, &m))
+                    .expect("player video thread"),
+            );
         }
         let s = shared.clone();
-        threads.push(std::thread::Builder::new().name("player-clock".into()).spawn(move || clock_loop(&s, &media, sink)).expect("player clock thread"));
+        threads.push(
+            std::thread::Builder::new()
+                .name("player-clock".into())
+                .spawn(move || clock_loop(&s, &media, sink))
+                .expect("player clock thread"),
+        );
         Player { shared, threads }
     }
 
@@ -116,7 +134,12 @@ impl Player {
 
     pub fn state(&self) -> PlayerState {
         let c = lock(&self.shared.ctl);
-        PlayerState { playing: c.playing, position: c.position, duration: self.shared.duration, ended: c.ended }
+        PlayerState {
+            playing: c.playing,
+            position: c.position,
+            duration: self.shared.duration,
+            ended: c.ended,
+        }
     }
 
     /// Saat konumunda gösterilmesi gereken kare (yoksa en son gösterilen).
@@ -225,13 +248,22 @@ fn clock_loop(s: &Shared, media: &Media, mut sink: Box<dyn AudioSink>) {
     while !s.stop.load(Ordering::Relaxed) {
         let (want_play, seek, looping, vol) = {
             let mut c = lock(&s.ctl);
-            (c.playing, c.seek.take(), c.looping, if c.muted { 0.0 } else { c.volume })
+            (
+                c.playing,
+                c.seek.take(),
+                c.looping,
+                if c.muted { 0.0 } else { c.volume },
+            )
         };
         if vol != applied_volume {
             sink.set_volume(vol);
             applied_volume = vol;
         }
-        let pos_now = |sink: &dyn AudioSink, anchor_at: Option<Instant>, anchor: f64, anchor_played: u64| -> f64 {
+        let pos_now = |sink: &dyn AudioSink,
+                       anchor_at: Option<Instant>,
+                       anchor: f64,
+                       anchor_played: u64|
+         -> f64 {
             if audio_channels.is_some() {
                 anchor + (Clock::audio(sink).now() - anchor_played as f64 / rate as f64)
             } else {
@@ -304,6 +336,10 @@ fn clock_loop(s: &Shared, media: &Media, mut sink: Box<dyn AudioSink>) {
         drop(c);
         // paused: the clock does not move, only a play or a seek wakes it (each read on the next
         // look); playing keeps the audio fed
-        std::thread::sleep(Duration::from_millis(if playing || seek.is_some() { 4 } else { 20 }));
+        std::thread::sleep(Duration::from_millis(if playing || seek.is_some() {
+            4
+        } else {
+            20
+        }));
     }
 }

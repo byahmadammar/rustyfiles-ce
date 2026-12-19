@@ -24,7 +24,11 @@ fn sinc(x: f32) -> f32 {
 
 fn lanczos(x: f32) -> f32 {
     let x = x.abs();
-    if x >= LOBES { 0.0 } else { sinc(x) * sinc(x / LOBES) }
+    if x >= LOBES {
+        0.0
+    } else {
+        sinc(x) * sinc(x / LOBES)
+    }
 }
 
 /// The weights of one output position along one axis: the first source index and the (normalised) weights from there on.
@@ -43,9 +47,14 @@ fn taps(src_len: usize, dst_len: usize) -> Vec<Taps> {
         .map(|i| {
             let centre = (i as f32 + 0.5) * ratio;
             let left = (centre - support).floor().max(0.0) as usize;
-            let right = ((centre + support).ceil().max(0.0) as usize).min(src_len).max(left + 1).min(src_len);
+            let right = ((centre + support).ceil().max(0.0) as usize)
+                .min(src_len)
+                .max(left + 1)
+                .min(src_len);
             let left = left.min(src_len - 1);
-            let mut weights: Vec<f32> = (left..right.max(left + 1)).map(|j| lanczos((j as f32 + 0.5 - centre) / stretch)).collect();
+            let mut weights: Vec<f32> = (left..right.max(left + 1))
+                .map(|j| lanczos((j as f32 + 0.5 - centre) / stretch))
+                .collect();
             let sum: f32 = weights.iter().sum();
             if sum.abs() > 1e-6 {
                 weights.iter_mut().for_each(|w| *w /= sum);
@@ -55,7 +64,10 @@ fn taps(src_len: usize, dst_len: usize) -> Vec<Taps> {
                 weights.iter_mut().for_each(|w| *w = 0.0);
                 weights[(centre as usize).clamp(left, last) - left] = 1.0;
             }
-            Taps { start: left, weights }
+            Taps {
+                start: left,
+                weights,
+            }
         })
         .collect()
 }
@@ -69,7 +81,9 @@ fn footprints(src_len: usize, dst_len: usize) -> Vec<(usize, usize)> {
         .map(|i| {
             let centre = (i as f32 + 0.5) * ratio;
             let lo = ((centre - stretch).floor().max(0.0) as usize).min(src_len - 1);
-            let hi = ((centre + stretch).ceil().max(0.0) as usize).min(src_len).max(lo + 1);
+            let hi = ((centre + stretch).ceil().max(0.0) as usize)
+                .min(src_len)
+                .max(lo + 1);
             (lo, hi)
         })
         .collect()
@@ -83,14 +97,23 @@ fn footprints(src_len: usize, dst_len: usize) -> Vec<(usize, usize)> {
 /// exactly opaque). A damaged `src` gives a transparent bitmap.
 pub fn resize(src: &Bgra, dw: u32, dh: u32) -> Bgra {
     let (sw, sh) = (src.width as usize, src.height as usize);
-    let mut out = Bgra { width: dw, height: dh, data: vec![0; dw as usize * dh as usize * 4] };
+    let mut out = Bgra {
+        width: dw,
+        height: dh,
+        data: vec![0; dw as usize * dh as usize * 4],
+    };
     if sw == 0 || sh == 0 || dw == 0 || dh == 0 || src.data.len() < sw * sh * 4 {
         return out;
     }
     let (dw, dh) = (dw as usize, dh as usize);
     // premultiplied floats: b, g, r in 0..=255 times alpha, a in 0..=1
     let mut pre = vec![0f32; sw * sh * 4];
-    for (o, p) in pre.as_chunks_mut::<4>().0.iter_mut().zip(src.data.as_chunks::<4>().0) {
+    for (o, p) in pre
+        .as_chunks_mut::<4>()
+        .0
+        .iter_mut()
+        .zip(src.data.as_chunks::<4>().0)
+    {
         let a = p[3] as f32 / 255.0;
         o[0] = p[0] as f32 * a;
         o[1] = p[1] as f32 * a;
@@ -162,7 +185,14 @@ pub fn bleed(img: &mut Bgra) {
     if w == 0 || h == 0 || img.data.len() < w * h * 4 {
         return;
     }
-    let mut has: Vec<bool> = img.data.as_chunks::<4>().0.iter().take(w * h).map(|p| p[3] > 0).collect();
+    let mut has: Vec<bool> = img
+        .data
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .take(w * h)
+        .map(|p| p[3] > 0)
+        .collect();
     for _ in 0..2 {
         let before = has.clone();
         for y in 0..h {
@@ -200,22 +230,37 @@ pub fn bleed(img: &mut Bgra) {
 /// `src` fitted into a `px` x `px` square (scaled with [`resize`], kept in proportion, centred on transparent pixels), bled. A picture
 /// that is already that size is only bled.
 pub fn square(src: &Bgra, px: u32) -> Bgra {
-    let usable = src.width > 0 && src.height > 0 && src.data.len() >= src.width as usize * src.height as usize * 4;
+    let usable = src.width > 0
+        && src.height > 0
+        && src.data.len() >= src.width as usize * src.height as usize * 4;
     let mut out = if !usable {
-        Bgra { width: px, height: px, data: vec![0; px as usize * px as usize * 4] }
+        Bgra {
+            width: px,
+            height: px,
+            data: vec![0; px as usize * px as usize * 4],
+        }
     } else if src.width == px && src.height == px {
-        Bgra { width: px, height: px, data: src.data[..px as usize * px as usize * 4].to_vec() }
+        Bgra {
+            width: px,
+            height: px,
+            data: src.data[..px as usize * px as usize * 4].to_vec(),
+        }
     } else {
         let k = px as f32 / src.width.max(src.height) as f32;
         let dw = ((src.width as f32 * k).round() as u32).clamp(1, px);
         let dh = ((src.height as f32 * k).round() as u32).clamp(1, px);
         let scaled = resize(src, dw, dh);
-        let mut sq = Bgra { width: px, height: px, data: vec![0; px as usize * px as usize * 4] };
+        let mut sq = Bgra {
+            width: px,
+            height: px,
+            data: vec![0; px as usize * px as usize * 4],
+        };
         let (ox, oy) = ((px - dw) / 2, (px - dh) / 2);
         for y in 0..dh {
             let from = (y * dw * 4) as usize;
             let to = (((y + oy) * px + ox) * 4) as usize;
-            sq.data[to..to + (dw * 4) as usize].copy_from_slice(&scaled.data[from..from + (dw * 4) as usize]);
+            sq.data[to..to + (dw * 4) as usize]
+                .copy_from_slice(&scaled.data[from..from + (dw * 4) as usize]);
         }
         sq
     };
@@ -234,7 +279,16 @@ mod tests {
     use super::*;
 
     fn solid(w: u32, h: u32, bgra: [u8; 4]) -> Bgra {
-        Bgra { width: w, height: h, data: bgra.iter().copied().cycle().take((w * h * 4) as usize).collect() }
+        Bgra {
+            width: w,
+            height: h,
+            data: bgra
+                .iter()
+                .copied()
+                .cycle()
+                .take((w * h * 4) as usize)
+                .collect(),
+        }
     }
 
     fn at(b: &Bgra, x: u32, y: u32) -> [u8; 4] {
@@ -247,7 +301,8 @@ mod tests {
         let mut b = solid(w, h, ground);
         for y in 0..h {
             for x in 0..cols {
-                b.data[((y * w + x) * 4) as usize..((y * w + x) * 4 + 4) as usize].copy_from_slice(&ink);
+                b.data[((y * w + x) * 4) as usize..((y * w + x) * 4 + 4) as usize]
+                    .copy_from_slice(&ink);
             }
         }
         b
@@ -255,16 +310,38 @@ mod tests {
 
     #[test]
     fn a_solid_colour_and_its_alpha_survive_every_size() {
-        for (from, to) in [(256u32, 69u32), (256, 44), (96, 55), (64, 44), (48, 44), (32, 69), (32, 137), (44, 88), (137, 44)] {
+        for (from, to) in [
+            (256u32, 69u32),
+            (256, 44),
+            (96, 55),
+            (64, 44),
+            (48, 44),
+            (32, 69),
+            (32, 137),
+            (44, 88),
+            (137, 44),
+        ] {
             let f = square(&solid(from, from, [10, 200, 90, 255]), to);
             assert_eq!((f.width, f.height), (to, to));
             for (x, y) in [(0, 0), (to / 2, to / 2), (to - 1, to - 1), (0, to - 1)] {
                 let p = at(&f, x, y);
-                assert!(p[3] == 255 && (p[0] as i32 - 10).abs() <= 1 && (p[1] as i32 - 200).abs() <= 1 && (p[2] as i32 - 90).abs() <= 1, "{from} -> {to} at {x},{y}: {p:?}");
+                assert!(
+                    p[3] == 255
+                        && (p[0] as i32 - 10).abs() <= 1
+                        && (p[1] as i32 - 200).abs() <= 1
+                        && (p[2] as i32 - 90).abs() <= 1,
+                    "{from} -> {to} at {x},{y}: {p:?}"
+                );
             }
             let t = square(&solid(from, from, [40, 60, 80, 128]), to);
             let p = at(&t, to / 2, to / 2);
-            assert!((p[3] as i32 - 128).abs() <= 1 && (p[0] as i32 - 40).abs() <= 1 && (p[1] as i32 - 60).abs() <= 1 && (p[2] as i32 - 80).abs() <= 1, "{p:?}");
+            assert!(
+                (p[3] as i32 - 128).abs() <= 1
+                    && (p[0] as i32 - 40).abs() <= 1
+                    && (p[1] as i32 - 60).abs() <= 1
+                    && (p[2] as i32 - 80).abs() <= 1,
+                "{p:?}"
+            );
         }
     }
 
@@ -310,7 +387,13 @@ mod tests {
     fn a_hard_edge_leaves_no_ghost_of_alpha_past_the_pixel_it_falls_in() {
         // The Lanczos filter rings: past a step from opaque to transparent its response dips below zero (clamped) and then rises to a
         // few units of alpha again, two pixels out. Nothing of the picture is there, so nothing may be drawn there either.
-        for (from, cols, to) in [(64u32, 30u32, 44u32), (256, 120, 44), (256, 120, 69), (96, 49, 55), (256, 100, 137)] {
+        for (from, cols, to) in [
+            (64u32, 30u32, 44u32),
+            (256, 120, 44),
+            (256, 120, 69),
+            (96, 49, 55),
+            (256, 100, 137),
+        ] {
             let b = split(from, from, cols, [0, 0, 255, 255], [0, 0, 0, 0]);
             let f = resize(&b, to, to);
             let edge = cols as f32 * to as f32 / from as f32;
@@ -318,7 +401,10 @@ mod tests {
             for (x, &a) in row.iter().enumerate() {
                 // (a pixel whose own footprint, one pixel each side of its centre, reaches the picture may have some alpha)
                 if x as f32 - 0.5 > edge + 1.0 {
-                    assert_eq!(a, 0, "{from} -> {to}: x={x} past the edge at {edge:.1}: {row:?}");
+                    assert_eq!(
+                        a, 0,
+                        "{from} -> {to}: x={x} past the edge at {edge:.1}: {row:?}"
+                    );
                 }
             }
         }
@@ -329,31 +415,53 @@ mod tests {
         let mut b = solid(16, 16, [0, 0, 0, 0]);
         for y in 6..10 {
             for x in 6..10 {
-                b.data[((y * 16 + x) * 4) as usize..((y * 16 + x) * 4 + 4) as usize].copy_from_slice(&[200, 100, 50, 255]);
+                b.data[((y * 16 + x) * 4) as usize..((y * 16 + x) * 4 + 4) as usize]
+                    .copy_from_slice(&[200, 100, 50, 255]);
             }
         }
         bleed(&mut b);
-        assert_eq!(at(&b, 5, 7), [200, 100, 50, 0], "one pixel out: the colour, still not drawn");
+        assert_eq!(
+            at(&b, 5, 7),
+            [200, 100, 50, 0],
+            "one pixel out: the colour, still not drawn"
+        );
         assert_eq!(at(&b, 4, 7), [200, 100, 50, 0], "two pixels out");
         assert_eq!(at(&b, 3, 7), [0, 0, 0, 0], "three pixels out: untouched");
         assert_eq!(at(&b, 5, 5), [200, 100, 50, 0], "a corner");
-        assert_eq!(at(&b, 7, 7), [200, 100, 50, 255], "the picture itself is not changed");
+        assert_eq!(
+            at(&b, 7, 7),
+            [200, 100, 50, 255],
+            "the picture itself is not changed"
+        );
         // an empty picture has nothing to bleed and no panic
         let mut e = solid(4, 4, [0, 0, 0, 0]);
         bleed(&mut e);
         assert!(e.data.iter().all(|&v| v == 0));
-        bleed(&mut Bgra { width: 4, height: 4, data: vec![] });
+        bleed(&mut Bgra {
+            width: 4,
+            height: 4,
+            data: vec![],
+        });
     }
 
     #[test]
     fn an_edge_stays_sharper_than_with_a_box_average() {
         // a black and white step in the middle of a pixel after reduction: how many pixels are neither black nor white
         let b = split(96, 96, 49, [255, 255, 255, 255], [0, 0, 0, 255]);
-        let width = |f: &Bgra| (0..f.width).filter(|&x| (20..236).contains(&at(f, x, 4)[0])).count();
+        let width = |f: &Bgra| {
+            (0..f.width)
+                .filter(|&x| (20..236).contains(&at(f, x, 4)[0]))
+                .count()
+        };
         let ours = resize(&b, 44, 44);
         // (the earlier box-average resampling of `icons`, on the same picture)
         let old = super::super::icons::fit_square(&b, 44);
-        assert!(width(&ours) <= width(&old), "ours {} px wide, old {}", width(&ours), width(&old));
+        assert!(
+            width(&ours) <= width(&old),
+            "ours {} px wide, old {}",
+            width(&ours),
+            width(&old)
+        );
         assert!(width(&ours) <= 2, "{}", width(&ours));
     }
 
@@ -373,14 +481,26 @@ mod tests {
         }
         let mean = |f: &Bgra| {
             let n = (f.width * f.height) as f32;
-            f.data.as_chunks::<4>().0.iter().map(|p| p[2] as f32 * p[3] as f32 / 255.0).sum::<f32>() / n
+            f.data
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .map(|p| p[2] as f32 * p[3] as f32 / 255.0)
+                .sum::<f32>()
+                / n
         };
         let sizes = [44u32, 55, 69];
         let made = levels(&b, &sizes);
         assert_eq!(made.iter().map(|f| f.width).collect::<Vec<_>>(), sizes);
         let reference = mean(&b);
         for f in &made {
-            assert!((mean(f) - reference).abs() / reference < 0.02, "{}: {} against {}", f.width, mean(f), reference);
+            assert!(
+                (mean(f) - reference).abs() / reference < 0.02,
+                "{}: {} against {}",
+                f.width,
+                mean(f),
+                reference
+            );
         }
     }
 
@@ -397,27 +517,55 @@ mod tests {
     #[test]
     fn a_small_picture_is_enlarged_to_the_size_without_a_panic() {
         for from in [1u32, 2, 3, 16, 32] {
-            let f = square(&split(from, from, from / 2, [0, 255, 0, 255], [0, 0, 0, 0]), 69);
+            let f = square(
+                &split(from, from, from / 2, [0, 255, 0, 255], [0, 0, 0, 0]),
+                69,
+            );
             assert_eq!((f.width, f.height, f.data.len()), (69, 69, 69 * 69 * 4));
         }
     }
 
     #[test]
     fn nonsense_input_gives_a_transparent_square_not_a_panic() {
-        let f = square(&Bgra { width: 4, height: 4, data: vec![0; 3] }, 8);
+        let f = square(
+            &Bgra {
+                width: 4,
+                height: 4,
+                data: vec![0; 3],
+            },
+            8,
+        );
         assert_eq!((f.width, f.height, f.data.len()), (8, 8, 256));
         assert!(f.data.iter().all(|&b| b == 0));
-        let z = square(&Bgra { width: 0, height: 0, data: vec![] }, 8);
+        let z = square(
+            &Bgra {
+                width: 0,
+                height: 0,
+                data: vec![],
+            },
+            8,
+        );
         assert_eq!(z.data.len(), 256);
         assert_eq!(resize(&solid(2, 2, [1, 1, 1, 255]), 0, 5).data.len(), 0);
     }
 
     #[test]
     fn the_taps_always_add_up_to_one_and_stay_inside_the_line() {
-        for (s, d) in [(256usize, 69usize), (96, 44), (32, 137), (1, 9), (9, 1), (44, 44), (3, 2)] {
+        for (s, d) in [
+            (256usize, 69usize),
+            (96, 44),
+            (32, 137),
+            (1, 9),
+            (9, 1),
+            (44, 44),
+            (3, 2),
+        ] {
             for t in taps(s, d) {
                 assert!(t.start + t.weights.len() <= s, "{s} -> {d}");
-                assert!((t.weights.iter().sum::<f32>() - 1.0).abs() < 1e-4, "{s} -> {d}");
+                assert!(
+                    (t.weights.iter().sum::<f32>() - 1.0).abs() < 1e-4,
+                    "{s} -> {d}"
+                );
             }
         }
     }

@@ -21,11 +21,22 @@ fn main() {
         }
     }
     // cut to its visible shape, as the helper does once a shape (the disc's 44 x 44 of the 64 x 64 bitmap)
-    let img = CursorImage { w, h, hot_x: 0, hot_y: 0, px }.cropped();
+    let img = CursorImage {
+        w,
+        h,
+        hot_x: 0,
+        hot_y: 0,
+        px,
+    }
+    .cropped();
     let (w, h) = (img.w, img.h);
     let (bw, bh) = (600usize, 300usize);
     let copies: Vec<Placed> = (0..MAX_COPIES)
-        .map(|k| Placed { x: (k * (bw - w) / (MAX_COPIES - 1)) as i32, y: (k * (bh - h) / (MAX_COPIES - 1)) as i32, alpha: (255 * (k + 1) / (MAX_COPIES + 1)) as u8 })
+        .map(|k| Placed {
+            x: (k * (bw - w) / (MAX_COPIES - 1)) as i32,
+            y: (k * (bh - h) / (MAX_COPIES - 1)) as i32,
+            alpha: (255 * (k + 1) / (MAX_COPIES + 1)) as u8,
+        })
         .collect();
     // the helper's canvas rows are as long as its DIB (rounded up to 128 px)
     let stride = (bw + 127) / 128 * 128;
@@ -41,5 +52,9 @@ fn main() {
         std::hint::black_box(&dst);
     }
     let us = t.elapsed().as_secs_f64() * 1e6 / frames as f64;
-    println!("{} copies of {w}x{h} over {bw}x{bh}: {us:.1} us per frame ({:.2} % of a 144 Hz frame)", copies.len(), us / (1e6 / 144.0) * 100.0);
+    println!(
+        "{} copies of {w}x{h} over {bw}x{bh}: {us:.1} us per frame ({:.2} % of a 144 Hz frame)",
+        copies.len(),
+        us / (1e6 / 144.0) * 100.0
+    );
 }

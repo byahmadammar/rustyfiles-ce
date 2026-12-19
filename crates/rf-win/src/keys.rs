@@ -2,7 +2,9 @@
 //! character and drops Shift (Turkish Q: Shift+2 → `'`, US: Shift+2 → `@`), so a binding written
 //! as `ctrl-shift-2` never matches. `shifted_char` tells the app which key to bind instead.
 
-use windows::Win32::UI::Input::KeyboardAndMouse::{MAPVK_VK_TO_VSC, MapVirtualKeyW, ToUnicode, VK_SHIFT};
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    MAPVK_VK_TO_VSC, MapVirtualKeyW, ToUnicode, VK_SHIFT,
+};
 
 /// Whether the left mouse button is down right now (the button itself, not what a message says).
 pub fn left_button_down() -> bool {

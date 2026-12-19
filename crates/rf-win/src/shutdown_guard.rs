@@ -278,7 +278,10 @@ mod tests {
 
         flush_for_shutdown();
         assert!(global_hit.load(Ordering::SeqCst));
-        assert!(hook_hit.load(Ordering::SeqCst), "active handle sync hook must run synchronously");
+        assert!(
+            hook_hit.load(Ordering::SeqCst),
+            "active handle sync hook must run synchronously"
+        );
         assert!(is_shutting_down());
 
         // Simulated WM_ENDSESSION(wparam = 0) cancels shutdown cleanly so workers resume.

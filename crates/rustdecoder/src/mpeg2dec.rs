@@ -16,7 +16,9 @@ use std::collections::VecDeque;
 use std::fs::File;
 use std::path::Path;
 
-use windows::Win32::Graphics::Direct3D11::{D3D11_DECODER_PROFILE_MPEG2_VLD, D3D11_DECODER_PROFILE_MPEG2and1_VLD};
+use windows::Win32::Graphics::Direct3D11::{
+    D3D11_DECODER_PROFILE_MPEG2_VLD, D3D11_DECODER_PROFILE_MPEG2and1_VLD,
+};
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_NV12;
 use windows::core::GUID;
 
@@ -62,7 +64,17 @@ pub struct Mpeg2Decoder {
 }
 
 fn profiles(mpeg2: bool) -> [GUID; 2] {
-    if mpeg2 { [D3D11_DECODER_PROFILE_MPEG2_VLD, D3D11_DECODER_PROFILE_MPEG2and1_VLD] } else { [D3D11_DECODER_PROFILE_MPEG2and1_VLD, D3D11_DECODER_PROFILE_MPEG2_VLD] }
+    if mpeg2 {
+        [
+            D3D11_DECODER_PROFILE_MPEG2_VLD,
+            D3D11_DECODER_PROFILE_MPEG2and1_VLD,
+        ]
+    } else {
+        [
+            D3D11_DECODER_PROFILE_MPEG2and1_VLD,
+            D3D11_DECODER_PROFILE_MPEG2_VLD,
+        ]
+    }
 }
 
 /// The sequence header (with its extension and matrices) in a block of stream bytes.
@@ -71,10 +83,13 @@ fn find_sequence(d: &[u8]) -> Option<Sequence> {
     for (n, &(p, c)) in codes.iter().enumerate() {
         if c == mpeg2::SEQUENCE_HEADER {
             let end = codes.get(n + 1).map_or(d.len(), |x| x.0);
-            let ext = codes.get(n + 1).filter(|x| x.1 == mpeg2::EXTENSION).map(|x| {
-                let e = codes.get(n + 2).map_or(d.len(), |y| y.0);
-                &d[x.0 + 4..e]
-            });
+            let ext = codes
+                .get(n + 1)
+                .filter(|x| x.1 == mpeg2::EXTENSION)
+                .map(|x| {
+                    let e = codes.get(n + 2).map_or(d.len(), |y| y.0);
+                    &d[x.0 + 4..e]
+                });
             return mpeg2::parse_sequence(&d[p + 3..end], ext).ok();
         }
     }
@@ -85,7 +100,10 @@ impl Mpeg2Decoder {
     pub fn open(path: &Path) -> Result<Self> {
         let mut file = File::open(path)?;
         let movie = crate::container::read(&mut file)?;
-        let track = movie.video().ok_or(Error::Invalid("no video track"))?.clone();
+        let track = movie
+            .video()
+            .ok_or(Error::Invalid("no video track"))?
+            .clone();
         if &track.fourcc != b"mpg2" && &track.fourcc != b"mpg1" {
             return Err(Error::Unsupported("not an MPEG-1 / MPEG-2 video track"));
         }
@@ -102,7 +120,9 @@ impl Mpeg2Decoder {
                 break;
             }
         }
-        let seq = seq.ok_or(Error::Invalid("no MPEG sequence header in the first samples"))?;
+        let seq = seq.ok_or(Error::Invalid(
+            "no MPEG sequence header in the first samples",
+        ))?;
         check_supported(&seq)?;
         let mut last = Error::Gpu("no decoder profile".into());
         let mut gpu = None;
@@ -122,7 +142,11 @@ impl Mpeg2Decoder {
             (true, 4) => (221, 100),
             _ => (0, 0),
         };
-        let sar = if dar.0 == 0 { (0, 0) } else { (dar.0 * seq.height, dar.1 * seq.width) };
+        let sar = if dar.0 == 0 {
+            (0, 0)
+        } else {
+            (dar.0 * seq.height, dar.1 * seq.width)
+        };
         let mut vui = crate::hevc::Vui::default();
         vui.matrix_coefficients = if seq.height >= 720 { 1 } else { 6 };
         let info = StreamInfo {
@@ -130,7 +154,11 @@ impl Mpeg2Decoder {
             height: seq.height,
             bit_depth: 8,
             frame_count: track.samples.len(),
-            frame_rate: if seq.frame_rate() > 0.0 { seq.frame_rate() } else { track.frame_rate() },
+            frame_rate: if seq.frame_rate() > 0.0 {
+                seq.frame_rate()
+            } else {
+                track.frame_rate()
+            },
             timescale: track.timescale,
             rotation: 0,
             display: crate::decoder::display_size(seq.width, seq.height, track.par, sar),
@@ -214,10 +242,22 @@ impl Mpeg2Decoder {
         loop {
             if let Some(o) = self.ready.pop_front() {
                 self.held = Some(o.surface);
-                let hw = self.hw.as_ref().ok_or(Error::Invalid("frame without decoder"))?;
+                let hw = self
+                    .hw
+                    .as_ref()
+                    .ok_or(Error::Invalid("frame without decoder"))?;
                 self.counter += 1;
                 let (w, h) = self.seq.as_ref().map_or((0, 0), |s| (s.width, s.height));
-                return Ok(Some(Frame { index: o.surface as u32, texture: hw.texture.clone(), poc: self.counter - 1, pts: o.pts, width: w, height: h, crop: (0, 0, 0, 0), bit_depth: 8 }));
+                return Ok(Some(Frame {
+                    index: o.surface as u32,
+                    texture: hw.texture.clone(),
+                    poc: self.counter - 1,
+                    pts: o.pts,
+                    width: w,
+                    height: h,
+                    crop: (0, 0, 0, 0),
+                    bit_depth: 8,
+                }));
             }
             if let Some((data, pts)) = self.units.pop_front() {
                 self.decode(&data, pts)?;
@@ -247,15 +287,32 @@ impl Mpeg2Decoder {
 
     fn alloc(&mut self) -> Result<usize> {
         let n = self.hw.as_ref().map_or(0, |h| h.surfaces()).min(POOL);
-        (0..n).find(|&s| self.users[s] == 0).ok_or(Error::Invalid("no free surface"))
+        (0..n)
+            .find(|&s| self.users[s] == 0)
+            .ok_or(Error::Invalid("no free surface"))
     }
 
     fn init(&mut self, seq: &Sequence) -> Result<()> {
         let mut last = Error::Gpu("no decoder profile".into());
         for p in profiles(seq.mpeg2) {
-            match HwDecoder::with_alignment(&self.gpu, &p, DXGI_FORMAT_NV12, seq.width, seq.height, POOL, 32, 1) {
+            match HwDecoder::with_alignment(
+                &self.gpu,
+                &p,
+                DXGI_FORMAT_NV12,
+                seq.width,
+                seq.height,
+                POOL,
+                32,
+                1,
+            ) {
                 Ok(hw) => {
-                    log::debug!("MPEG-2 decoder on {}: {}x{}, ConfigBitstreamRaw {}", self.gpu.adapter_name, seq.width, seq.height, hw.config_bitstream_raw);
+                    log::debug!(
+                        "MPEG-2 decoder on {}: {}x{}, ConfigBitstreamRaw {}",
+                        self.gpu.adapter_name,
+                        seq.width,
+                        seq.height,
+                        hw.config_bitstream_raw
+                    );
                     self.hw = Some(hw);
                     self.hw_key = (seq.width, seq.height);
                     self.users = [0; POOL];
@@ -278,10 +335,13 @@ impl Mpeg2Decoder {
             let body = &d[(p + 4).min(end)..end];
             match c {
                 mpeg2::SEQUENCE_HEADER => {
-                    let ext = codes.get(n + 1).filter(|x| x.1 == mpeg2::EXTENSION).map(|x| {
-                        let e = codes.get(n + 2).map_or(d.len(), |y| y.0);
-                        &d[x.0 + 4..e]
-                    });
+                    let ext = codes
+                        .get(n + 1)
+                        .filter(|x| x.1 == mpeg2::EXTENSION)
+                        .map(|x| {
+                            let e = codes.get(n + 2).map_or(d.len(), |y| y.0);
+                            &d[x.0 + 4..e]
+                        });
                     let s = mpeg2::parse_sequence(&d[p + 3..end], ext)?;
                     check_supported(&s)?;
                     self.matrices = s.matrices.clone();
@@ -324,9 +384,14 @@ impl Mpeg2Decoder {
     }
 
     fn decode_picture(&mut self, pic: &Picture, d: &[u8], pts: i64) -> Result<()> {
-        let seq = self.seq.clone().ok_or(Error::Invalid("MPEG picture before a sequence header"))?;
+        let seq = self
+            .seq
+            .clone()
+            .ok_or(Error::Invalid("MPEG picture before a sequence header"))?;
         if pic.structure != 3 {
-            return Err(Error::Unsupported("MPEG-2 field pictures (two fields into one surface) are not done yet"));
+            return Err(Error::Unsupported(
+                "MPEG-2 field pictures (two fields into one surface) are not done yet",
+            ));
         }
         // references; a picture whose references are missing (after a seek) is dropped
         let (forward, backward) = match pic.coding_type {
@@ -352,11 +417,25 @@ impl Mpeg2Decoder {
             locations.push(bitstream.len() as u32);
             bitstream.extend_from_slice(&d[s.start..s.end]);
         }
-        let pp = dxva_mpeg2::pic_params(&PicInfo { seq: &seq, pic, surface, forward, backward, second_field: false });
+        let pp = dxva_mpeg2::pic_params(&PicInfo {
+            seq: &seq,
+            pic,
+            surface,
+            forward,
+            backward,
+            second_field: false,
+        });
         let qm = dxva_mpeg2::qmatrix(&self.matrices);
         let infos = dxva_mpeg2::slice_infos(&seq, &slices, &locations);
         let hw = self.hw.as_mut().ok_or(Error::Invalid("no decoder"))?;
-        hw.decode_controls(&self.gpu, surface, dxva::bytes_of(&pp), Some(dxva::bytes_of(&qm)), dxva_mpeg2::slice_bytes(&infos), &bitstream)?;
+        hw.decode_controls(
+            &self.gpu,
+            surface,
+            dxva::bytes_of(&pp),
+            Some(dxva::bytes_of(&qm)),
+            dxva_mpeg2::slice_bytes(&infos),
+            &bitstream,
+        )?;
 
         if pic.coding_type == PicType::B {
             self.users[surface] += 1;
@@ -383,10 +462,14 @@ fn check_supported(s: &Sequence) -> Result<()> {
         // MPEG2and1_VLD on the NVIDIA driver tested here decodes the first macroblocks of an
         // MPEG-1 picture and then loses the bitstream (its escape codes and dequantiser differ
         // from MPEG-2 and nothing in the DXVA structures says "MPEG-1"): refused, not shown wrong
-        return Err(Error::Unsupported("MPEG-1 video: the video engine's MPEG-1 mode did not decode correctly on the GPU tested"));
+        return Err(Error::Unsupported(
+            "MPEG-1 video: the video engine's MPEG-1 mode did not decode correctly on the GPU tested",
+        ));
     }
     if s.chroma_format != 1 {
-        return Err(Error::Unsupported("MPEG-2 4:2:2 / 4:4:4 (D3D11 has no decoder profile for it)"));
+        return Err(Error::Unsupported(
+            "MPEG-2 4:2:2 / 4:4:4 (D3D11 has no decoder profile for it)",
+        ));
     }
     Ok(())
 }

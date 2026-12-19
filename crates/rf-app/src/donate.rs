@@ -36,7 +36,9 @@ pub fn refresh() {
     std::thread::Builder::new()
         .name("rf-donate".into())
         .spawn(|| {
-            let f = crate::bench::last_results().map(|r| facts(&r)).unwrap_or_default();
+            let f = crate::bench::last_results()
+                .map(|r| facts(&r))
+                .unwrap_or_default();
             *FACTS.lock().unwrap_or_else(|e| e.into_inner()) = Some(f);
         })
         .ok();
@@ -55,10 +57,25 @@ fn versus(v: &Option<Versus>) -> Option<f64> {
 pub fn facts(r: &Results) -> Facts {
     let mut f = Facts::default();
     // the biggest folder both rustyfiles and File Explorer opened
-    for (test, files) in [(OpenTest::Files100k, 100_000), (OpenTest::Files10k, 10_000), (OpenTest::Files1k, 1_000)] {
-        let Some(o) = r.open.iter().find(|o| o.test == test) else { continue };
-        let pick = |k: AppKind| o.apps.iter().filter(|a| a.app == k).filter_map(|a| a.median()).filter(|m| !m.timed_out).min_by(|a, b| a.settled_ms.total_cmp(&b.settled_ms));
-        let (Some(ours), Some(ex)) = (pick(AppKind::Rustyfiles), pick(AppKind::Explorer)) else { continue };
+    for (test, files) in [
+        (OpenTest::Files100k, 100_000),
+        (OpenTest::Files10k, 10_000),
+        (OpenTest::Files1k, 1_000),
+    ] {
+        let Some(o) = r.open.iter().find(|o| o.test == test) else {
+            continue;
+        };
+        let pick = |k: AppKind| {
+            o.apps
+                .iter()
+                .filter(|a| a.app == k)
+                .filter_map(|a| a.median())
+                .filter(|m| !m.timed_out)
+                .min_by(|a, b| a.settled_ms.total_cmp(&b.settled_ms))
+        };
+        let (Some(ours), Some(ex)) = (pick(AppKind::Rustyfiles), pick(AppKind::Explorer)) else {
+            continue;
+        };
         f.open = ratio(ex.settled_ms, ours.settled_ms).map(|x| (files, x));
         // Explorer's memory only means something when its window had a process of its own
         // (otherwise it is the whole shell: taskbar, desktop…)
@@ -74,14 +91,26 @@ pub fn facts(r: &Results) -> Facts {
         (a, b) => a.or(b),
     };
     f.unzip = versus(&r.engines.unzip);
-    f.search = r.engines.search_ms.filter(|_| r.engines.search_entries > 0).map(|ms| (ms, r.engines.search_entries));
+    f.search = r
+        .engines
+        .search_ms
+        .filter(|_| r.engines.search_entries > 0)
+        .map(|ms| (ms, r.engines.search_entries));
     f
 }
 
 /// "1,6" / "1.6".
 fn times(x: f64) -> String {
-    let s = if x >= 10.0 { format!("{x:.0}") } else { format!("{x:.1}") };
-    if crate::i18n::is_tr() { s.replace('.', ",") } else { s }
+    let s = if x >= 10.0 {
+        format!("{x:.0}")
+    } else {
+        format!("{x:.1}")
+    };
+    if crate::i18n::is_tr() {
+        s.replace('.', ",")
+    } else {
+        s
+    }
 }
 
 fn thousands(n: u64) -> String {
@@ -99,7 +128,11 @@ fn thousands(n: u64) -> String {
 
 /// Every message the strip can show, in order; `starts` = how many times rustyfiles was opened.
 pub fn messages(starts: u32) -> Vec<String> {
-    let facts = FACTS.lock().unwrap_or_else(|e| e.into_inner()).clone().unwrap_or_default();
+    let facts = FACTS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone()
+        .unwrap_or_default();
     messages_for(&facts, starts)
 }
 
@@ -140,14 +173,29 @@ mod tests {
 
     #[test]
     fn only_real_differences_are_said() {
-        assert_eq!(ratio(1228.0, 780.0).map(|x| (x * 10.0).round() / 10.0), Some(1.6));
+        assert_eq!(
+            ratio(1228.0, 780.0).map(|x| (x * 10.0).round() / 10.0),
+            Some(1.6)
+        );
         assert_eq!(ratio(162.0, 155.0), None); // 4 % less memory: not a claim
         assert_eq!(ratio(100.0, 0.0), None);
         let plain = super::messages_for(&Facts::default(), 12);
-        let measured = super::messages_for(&Facts { open: Some((100_000, 1.57)), memory: Some(2.0), copy: Some(3.2), unzip: None, search: Some((40.0, 101_000)) }, 12);
+        let measured = super::messages_for(
+            &Facts {
+                open: Some((100_000, 1.57)),
+                memory: Some(2.0),
+                copy: Some(3.2),
+                unzip: None,
+                search: Some((40.0, 101_000)),
+            },
+            12,
+        );
         assert_eq!(plain.len(), 5);
         assert_eq!(measured.len(), 9);
         let (n, x) = (super::thousands(100_000), super::times(1.57));
-        assert!(measured.iter().any(|m| m.contains(&n) && m.contains(&x)), "{measured:?}");
+        assert!(
+            measured.iter().any(|m| m.contains(&n) && m.contains(&x)),
+            "{measured:?}"
+        );
     }
 }

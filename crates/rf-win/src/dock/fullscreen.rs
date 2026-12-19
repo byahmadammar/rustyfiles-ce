@@ -19,7 +19,13 @@ pub fn parse_ignored(list: &str) -> Vec<String> {
     list.split([',', ';'])
         .map(|s| s.trim().to_ascii_lowercase())
         .filter(|s| !s.is_empty())
-        .map(|s| if s.ends_with(".exe") { s } else { format!("{s}.exe") })
+        .map(|s| {
+            if s.ends_with(".exe") {
+                s
+            } else {
+                format!("{s}.exe")
+            }
+        })
         .collect()
 }
 
@@ -34,16 +40,29 @@ pub fn set_ignored_apps(list: &str) {
 /// Whether process `pid` runs one of the ignored programs.
 fn is_ignored_process(pid: u32) -> bool {
     use windows::Win32::Foundation::CloseHandle;
-    use windows::Win32::System::Threading::{OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW};
-    let Ok(list) = IGNORED.read() else { return false };
+    use windows::Win32::System::Threading::{
+        OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+        QueryFullProcessImageNameW,
+    };
+    let Ok(list) = IGNORED.read() else {
+        return false;
+    };
     if list.is_empty() || pid == 0 {
         return false;
     }
     unsafe {
-        let Ok(h) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else { return false };
+        let Ok(h) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else {
+            return false;
+        };
         let mut buf = [0u16; 1024];
         let mut n = buf.len() as u32;
-        let ok = QueryFullProcessImageNameW(h, PROCESS_NAME_WIN32, windows::core::PWSTR(buf.as_mut_ptr()), &mut n).is_ok();
+        let ok = QueryFullProcessImageNameW(
+            h,
+            PROCESS_NAME_WIN32,
+            windows::core::PWSTR(buf.as_mut_ptr()),
+            &mut n,
+        )
+        .is_ok();
         let _ = CloseHandle(h);
         if !ok {
             return false;
@@ -127,7 +146,8 @@ pub fn is_capture_window(hwnd: isize) -> bool {
         return yes;
     }
     // (a program whose file cannot be read, a protected one, is remembered as not a capture: its window is not asked again every poll)
-    let yes = crate::tasklist::exe_of(pid).is_some_and(|exe| is_capture_exe(&exe.to_string_lossy()));
+    let yes =
+        crate::tasklist::exe_of(pid).is_some_and(|exe| is_capture_exe(&exe.to_string_lossy()));
     *last = Some((hwnd, pid, yes));
     yes
 }
@@ -137,20 +157,29 @@ pub fn is_capture_window(hwnd: isize) -> bool {
 /// click goes to it like to any other. (Not "no title bar": Snipping Tool's WinUI overlay keeps the caption bits, `0x00C00000`.)
 pub fn is_capture_overlay(hwnd: isize) -> bool {
     use windows::Win32::Foundation::{HWND, RECT};
-    use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow};
-    use windows::Win32::UI::WindowsAndMessaging::{GWL_EXSTYLE, GetWindowLongPtrW, GetWindowRect, WS_EX_TOPMOST};
+    use windows::Win32::Graphics::Gdi::{
+        GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow,
+    };
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GWL_EXSTYLE, GetWindowLongPtrW, GetWindowRect, WS_EX_TOPMOST,
+    };
     if !is_capture_window(hwnd) {
         return false;
     }
     let h = HWND(hwnd as *mut _);
     let mut r = RECT::default();
-    let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
+    let mut mi = MONITORINFO {
+        cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+        ..Default::default()
+    };
     // SAFETY: plain reads of a window's and its monitor's rectangles; a window that went meanwhile fails and is no overlay.
     unsafe {
         if GetWindowLongPtrW(h, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST.0 == 0 {
             return false;
         }
-        if GetWindowRect(h, &mut r).is_err() || !GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &mut mi).as_bool() {
+        if GetWindowRect(h, &mut r).is_err()
+            || !GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &mut mi).as_bool()
+        {
             return false;
         }
     }
@@ -278,7 +307,9 @@ pub fn same_app_fullscreen_behind(behind: &[BehindWindow]) -> bool {
 pub(crate) fn window_info(h: windows::Win32::Foundation::HWND) -> Option<Foreground> {
     use windows::Win32::Foundation::RECT;
     use windows::Win32::System::Threading::GetCurrentProcessId;
-    use windows::Win32::UI::WindowsAndMessaging::{GWL_STYLE, GetClassNameW, GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GWL_STYLE, GetClassNameW, GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId,
+    };
     if h.0.is_null() {
         return None;
     }
@@ -298,7 +329,9 @@ pub(crate) fn window_info(h: windows::Win32::Foundation::HWND) -> Option<Foregro
             // test knows this process's covers, the second reads the mark every cover of a build with this change carries, so that the
             // cover of ANOTHER host process of such a build is not taken for a game either. A cover of an older build carries no mark
             // and is not recognised; the cover pin, not this test, is what keeps a cover from ever reaching all four edges)
-            shell: is_shell_class(&class) || crate::desktop::cover::is_cover(h.0 as isize) || crate::desktop::cover::is_marked_cover(h.0 as isize),
+            shell: is_shell_class(&class)
+                || crate::desktop::cover::is_cover(h.0 as isize)
+                || crate::desktop::cover::is_marked_cover(h.0 as isize),
             own: pid == GetCurrentProcessId(),
             caption: has_caption(style),
             maximized_frame: has_maximized_frame(style),
@@ -382,8 +415,9 @@ fn is_popup_of_fullscreen(hwnd: windows::Win32::Foundation::HWND, monitor: Rect)
     use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
     use windows::Win32::System::Threading::GetCurrentProcessId;
     use windows::Win32::UI::WindowsAndMessaging::{
-        GW_HWNDNEXT, GW_OWNER, GWL_EXSTYLE, GWL_STYLE, GetClassNameW, GetWindow, GetWindowLongPtrW, GetWindowRect,
-        GetWindowThreadProcessId, IsIconic, IsWindowVisible, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+        GW_HWNDNEXT, GW_OWNER, GWL_EXSTYLE, GWL_STYLE, GetClassNameW, GetWindow, GetWindowLongPtrW,
+        GetWindowRect, GetWindowThreadProcessId, IsIconic, IsWindowVisible, WS_EX_NOACTIVATE,
+        WS_EX_TOOLWINDOW,
     };
 
     if hwnd.0.is_null() {
@@ -393,19 +427,24 @@ fn is_popup_of_fullscreen(hwnd: windows::Win32::Foundation::HWND, monitor: Rect)
     unsafe {
         let is_cloaked = |h| {
             let mut cloaked = 0u32;
-            DwmGetWindowAttribute(h, DWMWA_CLOAKED, &mut cloaked as *mut u32 as *mut _, 4).is_ok() && cloaked != 0
+            DwmGetWindowAttribute(h, DWMWA_CLOAKED, &mut cloaked as *mut u32 as *mut _, 4).is_ok()
+                && cloaked != 0
         };
 
         // 1. Direct Win32 owner chain (e.g. Font picker -> Preferences -> Full-screen PotPlayer).
         let mut cur = hwnd;
         let mut has_owner = false;
         for _ in 0..8 {
-            let Ok(owner) = GetWindow(cur, GW_OWNER) else { break };
+            let Ok(owner) = GetWindow(cur, GW_OWNER) else {
+                break;
+            };
             if owner.0.is_null() || owner == cur {
                 break;
             }
             has_owner = true;
-            if IsWindowVisible(owner).as_bool() && !IsIconic(owner).as_bool() && !is_cloaked(owner)
+            if IsWindowVisible(owner).as_bool()
+                && !IsIconic(owner).as_bool()
+                && !is_cloaked(owner)
                 && let Some(info) = window_info(owner)
                 && is_fullscreen(Some(&info), monitor)
             {
@@ -433,7 +472,9 @@ fn is_popup_of_fullscreen(hwnd: windows::Win32::Foundation::HWND, monitor: Rect)
         let mut behind = Vec::with_capacity(8);
         let mut next = hwnd;
         for _ in 0..20 {
-            let Ok(h) = GetWindow(next, GW_HWNDNEXT) else { break };
+            let Ok(h) = GetWindow(next, GW_HWNDNEXT) else {
+                break;
+            };
             if h.0.is_null() {
                 break;
             }
@@ -457,7 +498,9 @@ fn is_popup_of_fullscreen(hwnd: windows::Win32::Foundation::HWND, monitor: Rect)
                 continue;
             }
             if pid == fg_pid {
-                if let Some(info) = window_info(h) && is_fullscreen(Some(&info), monitor) {
+                if let Some(info) = window_info(h)
+                    && is_fullscreen(Some(&info), monitor)
+                {
                     behind.push(BehindWindow::SameAppFullscreen);
                     break;
                 }
@@ -489,8 +532,9 @@ fn topmost_on_monitor(monitor: Rect) -> bool {
     use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
     use windows::Win32::System::Threading::GetCurrentProcessId;
     use windows::Win32::UI::WindowsAndMessaging::{
-        GW_HWNDNEXT, GW_OWNER, GWL_EXSTYLE, GetTopWindow, GetWindow, GetWindowLongPtrW, GetWindowRect,
-        GetWindowThreadProcessId, IsIconic, IsWindowVisible, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+        GW_HWNDNEXT, GW_OWNER, GWL_EXSTYLE, GetTopWindow, GetWindow, GetWindowLongPtrW,
+        GetWindowRect, GetWindowThreadProcessId, IsIconic, IsWindowVisible, WS_EX_NOACTIVATE,
+        WS_EX_TOOLWINDOW,
     };
 
     let own_pid = unsafe { GetCurrentProcessId() };
@@ -515,13 +559,19 @@ fn topmost_on_monitor(monitor: Rect) -> bool {
                         // Check if it's a tool/popup window or owned
                         let ex = GetWindowLongPtrW(h, GWL_EXSTYLE) as u32;
                         let tool = ex & (WS_EX_TOOLWINDOW.0 | WS_EX_NOACTIVATE.0) != 0;
-                        let owned = GetWindow(h, GW_OWNER).is_ok_and(|o| !o.is_invalid() && !o.0.is_null());
+                        let owned =
+                            GetWindow(h, GW_OWNER).is_ok_and(|o| !o.is_invalid() && !o.0.is_null());
 
                         let mut pid = 0u32;
                         GetWindowThreadProcessId(h, Some(&mut pid));
 
                         let mut cloaked = 0u32;
-                        let _ = DwmGetWindowAttribute(h, DWMWA_CLOAKED, &mut cloaked as *mut _ as *mut _, 4);
+                        let _ = DwmGetWindowAttribute(
+                            h,
+                            DWMWA_CLOAKED,
+                            &mut cloaked as *mut _ as *mut _,
+                            4,
+                        );
 
                         if !tool && !owned && pid != own_pid && cloaked == 0 {
                             if let Some(fg) = window_info(h) {
@@ -531,7 +581,8 @@ fn topmost_on_monitor(monitor: Rect) -> bool {
                                     }
                                 } else {
                                     // Topmost application window on this monitor found!
-                                    return is_fullscreen(Some(&fg), monitor) || is_popup_of_fullscreen(h, monitor);
+                                    return is_fullscreen(Some(&fg), monitor)
+                                        || is_popup_of_fullscreen(h, monitor);
                                 }
                             }
                         }
@@ -559,7 +610,9 @@ pub fn exclusive_d3d() -> bool {
 /// Whether a full-screen application is in front on the primary monitor right now. Cheap (a few window calls): fine to call every
 /// half second or on every foreground change.
 pub fn on_primary() -> bool {
-    let Some(m) = super::system::primary_monitor() else { return false };
+    let Some(m) = super::system::primary_monitor() else {
+        return false;
+    };
     on_monitor(m.rect)
 }
 
@@ -586,18 +639,30 @@ mod tests {
     #[test]
     fn a_screenshot_overlay_is_never_full_screen() {
         // (Snipping Tool's overlay: a borderless window over the whole monitor, in front while the user picks the area)
-        assert!(!is_fullscreen(Some(&Foreground { capture: true, ..fg(MON) }), MON));
+        assert!(!is_fullscreen(
+            Some(&Foreground {
+                capture: true,
+                ..fg(MON)
+            }),
+            MON
+        ));
     }
 
     #[test]
     fn capture_programs_are_known_by_their_file_name() {
-        assert!(is_capture_exe(r"C:\Program Files\WindowsApps\Microsoft.ScreenSketch_11.2609.15.0_x64__8wekyb3d8bbwe\SnippingTool\SnippingTool.exe"));
+        assert!(is_capture_exe(
+            r"C:\Program Files\WindowsApps\Microsoft.ScreenSketch_11.2609.15.0_x64__8wekyb3d8bbwe\SnippingTool\SnippingTool.exe"
+        ));
         assert!(is_capture_exe("snippingtool.EXE"));
-        assert!(is_capture_exe(r"C:\Windows\SystemApps\x\ScreenClippingHost.exe"));
+        assert!(is_capture_exe(
+            r"C:\Windows\SystemApps\x\ScreenClippingHost.exe"
+        ));
         assert!(!is_capture_exe(r"C:\Windows\notepad.exe"));
         assert!(!is_capture_exe("SnippingToolX.exe"));
         // (Print Screen bound to Photoshop Express)
-        assert!(is_capture_exe(r"C:\Program Files\WindowsApps\AdobeSystemsIncorporated.AdobePhotoshopExpress_6.11.0.0_x64__mtcwf2zmmt10c\PSExpressCore.exe"));
+        assert!(is_capture_exe(
+            r"C:\Program Files\WindowsApps\AdobeSystemsIncorporated.AdobePhotoshopExpress_6.11.0.0_x64__mtcwf2zmmt10c\PSExpressCore.exe"
+        ));
         assert!(is_capture_exe("sharex.exe"));
         // (issue 2819: PixPin's screenshot shortcut)
         assert!(is_capture_exe(r"C:\Program Files\PixPin\PixPin.exe"));
@@ -623,23 +688,38 @@ mod tests {
 
     #[test]
     fn an_ordinary_or_smaller_window_is_not() {
-        assert!(!is_fullscreen(Some(&fg(Rect::new(0, 0, 1920, 1032))), MON), "a maximised window above the taskbar");
-        assert!(!is_fullscreen(Some(&fg(Rect::new(100, 100, 900, 700))), MON));
-        assert!(!is_fullscreen(Some(&fg(Rect::new(-32000, -32000, -31840, -31972))), MON), "a minimised window");
+        assert!(
+            !is_fullscreen(Some(&fg(Rect::new(0, 0, 1920, 1032))), MON),
+            "a maximised window above the taskbar"
+        );
+        assert!(!is_fullscreen(
+            Some(&fg(Rect::new(100, 100, 900, 700))),
+            MON
+        ));
+        assert!(
+            !is_fullscreen(Some(&fg(Rect::new(-32000, -32000, -31840, -31972))), MON),
+            "a minimised window"
+        );
         assert!(!is_fullscreen(None, MON));
     }
 
     #[test]
     fn a_maximised_window_with_a_title_bar_is_not_even_without_a_taskbar() {
         // with the Windows taskbar on auto-hide a maximised window reaches the monitor's edges
-        let max = Foreground { caption: true, ..fg(Rect::new(-8, -8, 1928, 1088)) };
+        let max = Foreground {
+            caption: true,
+            ..fg(Rect::new(-8, -8, 1928, 1088))
+        };
         assert!(!is_fullscreen(Some(&max), MON));
     }
 
     #[test]
     fn a_frameless_maximised_window_is_not_full_screen_either() {
         // Electron / Qt windows without a title bar: maximised with a sizing frame, grown by the frame past the monitor
-        let max = Foreground { maximized_frame: true, ..fg(Rect::new(-8, -8, 1928, 1088)) };
+        let max = Foreground {
+            maximized_frame: true,
+            ..fg(Rect::new(-8, -8, 1928, 1088))
+        };
         assert!(!is_fullscreen(Some(&max), MON));
         // a game's borderless window has no sizing frame, whatever else it has
         assert!(is_fullscreen(Some(&fg(Rect::new(0, 0, 1920, 1080))), MON));
@@ -647,12 +727,25 @@ mod tests {
 
     #[test]
     fn a_full_screen_uwp_app_keeps_its_title_bar_but_fits_the_monitor_exactly() {
-        let uwp = |rect| Foreground { caption: true, uwp_frame: true, ..fg(rect) };
+        let uwp = |rect| Foreground {
+            caption: true,
+            uwp_frame: true,
+            ..fg(rect)
+        };
         assert!(is_fullscreen(Some(&uwp(MON)), MON));
         // maximised: a few px outside the monitor, not full screen
-        assert!(!is_fullscreen(Some(&uwp(Rect::new(-8, -8, 1928, 1088))), MON));
+        assert!(!is_fullscreen(
+            Some(&uwp(Rect::new(-8, -8, 1928, 1088))),
+            MON
+        ));
         // an ordinary window with a title bar that fits the monitor exactly is still not
-        assert!(!is_fullscreen(Some(&Foreground { caption: true, ..fg(MON) }), MON));
+        assert!(!is_fullscreen(
+            Some(&Foreground {
+                caption: true,
+                ..fg(MON)
+            }),
+            MON
+        ));
     }
 
     #[test]
@@ -662,36 +755,74 @@ mod tests {
         assert!(has_caption(style));
         assert!(!has_maximized_frame(style));
         assert!(is_borderless_popup(style));
-        assert!(!is_borderless_popup(style | WS_THICKFRAME), "a resizable popup with a sizing frame is not borderless");
+        assert!(
+            !is_borderless_popup(style | WS_THICKFRAME),
+            "a resizable popup with a sizing frame is not borderless"
+        );
 
-        let game = |rect| Foreground { caption: true, borderless_popup: true, ..fg(rect) };
+        let game = |rect| Foreground {
+            caption: true,
+            borderless_popup: true,
+            ..fg(rect)
+        };
         assert!(is_fullscreen(Some(&game(MON)), MON));
-        assert!(is_fullscreen(Some(&game(Rect::new(-1, -1, 1921, 1081))), MON));
-        assert!(!is_fullscreen(Some(&game(Rect::new(100, 100, 900, 700))), MON), "a smaller popup dialog is not full screen");
+        assert!(is_fullscreen(
+            Some(&game(Rect::new(-1, -1, 1921, 1081))),
+            MON
+        ));
+        assert!(
+            !is_fullscreen(Some(&game(Rect::new(100, 100, 900, 700))), MON),
+            "a smaller popup dialog is not full screen"
+        );
     }
 
     #[test]
     fn an_ignored_program_is_never_full_screen() {
         // FL Studio: a borderless WS_POPUP painting its own title bar over the whole monitor
-        assert!(!is_fullscreen(Some(&Foreground { ignored: true, borderless_popup: true, ..fg(MON) }), MON));
+        assert!(!is_fullscreen(
+            Some(&Foreground {
+                ignored: true,
+                borderless_popup: true,
+                ..fg(MON)
+            }),
+            MON
+        ));
     }
 
     #[test]
     fn the_ignored_list_is_parsed_leniently() {
-        assert_eq!(parse_ignored(" FL64.exe, lightshot ;; Game.EXE "), ["fl64.exe", "lightshot.exe", "game.exe"]);
+        assert_eq!(
+            parse_ignored(" FL64.exe, lightshot ;; Game.EXE "),
+            ["fl64.exe", "lightshot.exe", "game.exe"]
+        );
         assert!(parse_ignored("  ").is_empty());
     }
 
     #[test]
     fn the_desktop_the_shell_and_ourselves_are_never_full_screen() {
-        assert!(!is_fullscreen(Some(&Foreground { shell: true, ..fg(MON) }), MON));
-        assert!(!is_fullscreen(Some(&Foreground { own: true, ..fg(MON) }), MON));
+        assert!(!is_fullscreen(
+            Some(&Foreground {
+                shell: true,
+                ..fg(MON)
+            }),
+            MON
+        ));
+        assert!(!is_fullscreen(
+            Some(&Foreground {
+                own: true,
+                ..fg(MON)
+            }),
+            MON
+        ));
     }
 
     #[test]
     fn only_the_primary_monitor_counts() {
         // a game on a second monitor to the right does not cover the primary one
-        assert!(!is_fullscreen(Some(&fg(Rect::new(1920, 0, 3840, 1080))), MON));
+        assert!(!is_fullscreen(
+            Some(&fg(Rect::new(1920, 0, 3840, 1080))),
+            MON
+        ));
         // a degenerate monitor never makes everything full screen
         assert!(!is_fullscreen(Some(&fg(MON)), Rect::new(0, 0, 0, 0)));
     }
@@ -706,8 +837,14 @@ mod tests {
         assert!(!has_caption(0x8000_0000)); // WS_POPUP alone
         assert!(!has_caption(0x0080_0000)); // WS_BORDER alone
         assert!(has_maximized_frame(0x0100_0000 | 0x0004_0000 | 0x1000_0000));
-        assert!(!has_maximized_frame(0x0100_0000), "maximised without a sizing frame (a game)");
-        assert!(!has_maximized_frame(0x0004_0000), "a sizing frame without being maximised");
+        assert!(
+            !has_maximized_frame(0x0100_0000),
+            "maximised without a sizing frame (a game)"
+        );
+        assert!(
+            !has_maximized_frame(0x0004_0000),
+            "a sizing frame without being maximised"
+        );
     }
 
     /// Read-only: the desktop window covers the primary monitor, visible and without a title bar, and a program can make it the owner
@@ -715,7 +852,8 @@ mod tests {
     #[test]
     fn the_desktop_window_at_the_end_of_an_owner_chain_is_not_a_full_screen_program() {
         use windows::Win32::UI::WindowsAndMessaging::GetDesktopWindow;
-        let desktop = window_info(unsafe { GetDesktopWindow() }).expect("the desktop window can be measured");
+        let desktop =
+            window_info(unsafe { GetDesktopWindow() }).expect("the desktop window can be measured");
         assert!(!is_fullscreen(Some(&desktop), desktop.rect), "{desktop:?}");
     }
 
@@ -724,37 +862,80 @@ mod tests {
     fn an_ordinary_window_is_not_a_marked_cover() {
         use windows::Win32::UI::WindowsAndMessaging::GetDesktopWindow;
         assert!(!crate::desktop::cover::is_marked_cover(0));
-        assert!(!crate::desktop::cover::is_marked_cover(unsafe { GetDesktopWindow() }.0 as isize));
+        assert!(!crate::desktop::cover::is_marked_cover(
+            unsafe { GetDesktopWindow() }.0 as isize
+        ));
     }
 
     #[test]
     fn auxiliary_window_distinguishes_popups_from_independent_app_windows() {
         let normal_app = WS_CAPTION_BITS | WS_THICKFRAME | WS_MAXIMIZEBOX;
-        assert!(is_auxiliary_window("#32770", normal_app, 0, false), "standard Win32 dialog (e.g. Preferences / Open File)");
-        assert!(is_auxiliary_window("PotPlayer64", normal_app, WS_EX_DLGMODALFRAME, false), "modal dialog frame");
-        assert!(is_auxiliary_window("PotPlayer64", normal_app, WS_EX_TOOLWINDOW_BIT, false), "floating tool panel");
-        assert!(is_auxiliary_window("PotPlayer64", WS_POPUP, 0, false), "custom skin popup");
-        assert!(is_auxiliary_window("PotPlayer64", normal_app, 0, true), "owned resizable panel without WS_EX_APPWINDOW");
-        assert!(is_auxiliary_window("PotPlayer64", WS_CAPTION_BITS, 0, false), "non-maximizable unowned settings dialog");
+        assert!(
+            is_auxiliary_window("#32770", normal_app, 0, false),
+            "standard Win32 dialog (e.g. Preferences / Open File)"
+        );
+        assert!(
+            is_auxiliary_window("PotPlayer64", normal_app, WS_EX_DLGMODALFRAME, false),
+            "modal dialog frame"
+        );
+        assert!(
+            is_auxiliary_window("PotPlayer64", normal_app, WS_EX_TOOLWINDOW_BIT, false),
+            "floating tool panel"
+        );
+        assert!(
+            is_auxiliary_window("PotPlayer64", WS_POPUP, 0, false),
+            "custom skin popup"
+        );
+        assert!(
+            is_auxiliary_window("PotPlayer64", normal_app, 0, true),
+            "owned resizable panel without WS_EX_APPWINDOW"
+        );
+        assert!(
+            is_auxiliary_window("PotPlayer64", WS_CAPTION_BITS, 0, false),
+            "non-maximizable unowned settings dialog"
+        );
 
-        assert!(!is_auxiliary_window("Chrome_WidgetWin_1", normal_app, 0, false), "independent second browser window");
-        assert!(!is_auxiliary_window("PotPlayer64", WS_CAPTION_BITS, WS_EX_APPWINDOW_BIT, false), "explicit taskbar app window");
-        assert!(!is_auxiliary_window("PotPlayer64", normal_app, WS_EX_APPWINDOW_BIT, true), "hidden-owner taskbar app window");
-        assert!(!is_auxiliary_window(UWP_FRAME_CLASS, WS_CAPTION_BITS, 0, false), "independent UWP app sharing ApplicationFrameHost PID");
+        assert!(
+            !is_auxiliary_window("Chrome_WidgetWin_1", normal_app, 0, false),
+            "independent second browser window"
+        );
+        assert!(
+            !is_auxiliary_window("PotPlayer64", WS_CAPTION_BITS, WS_EX_APPWINDOW_BIT, false),
+            "explicit taskbar app window"
+        );
+        assert!(
+            !is_auxiliary_window("PotPlayer64", normal_app, WS_EX_APPWINDOW_BIT, true),
+            "hidden-owner taskbar app window"
+        );
+        assert!(
+            !is_auxiliary_window(UWP_FRAME_CLASS, WS_CAPTION_BITS, 0, false),
+            "independent UWP app sharing ApplicationFrameHost PID"
+        );
     }
 
     #[test]
     fn same_app_popup_keeps_fullscreen_only_when_same_app_fullscreen_is_directly_behind() {
-        assert!(same_app_fullscreen_behind(&[BehindWindow::SameAppFullscreen]));
+        assert!(same_app_fullscreen_behind(&[
+            BehindWindow::SameAppFullscreen
+        ]));
         assert!(
-            same_app_fullscreen_behind(&[BehindWindow::SameAppOther, BehindWindow::SameAppFullscreen]),
+            same_app_fullscreen_behind(&[
+                BehindWindow::SameAppOther,
+                BehindWindow::SameAppFullscreen
+            ]),
             "nested dialog (e.g. Font picker -> Preferences -> fullscreen video)"
         );
         assert!(
-            !same_app_fullscreen_behind(&[BehindWindow::OtherBlocker, BehindWindow::SameAppFullscreen]),
+            !same_app_fullscreen_behind(&[
+                BehindWindow::OtherBlocker,
+                BehindWindow::SameAppFullscreen
+            ]),
             "an unrelated app sits between this popup and the fullscreen window"
         );
-        assert!(!same_app_fullscreen_behind(&[BehindWindow::SameAppOther, BehindWindow::OtherBlocker]));
+        assert!(!same_app_fullscreen_behind(&[
+            BehindWindow::SameAppOther,
+            BehindWindow::OtherBlocker
+        ]));
         assert!(!same_app_fullscreen_behind(&[]));
     }
 
@@ -762,7 +943,10 @@ mod tests {
     #[test]
     fn the_live_read_is_sane() {
         if let Some(f) = foreground() {
-            assert!(f.rect.right >= f.rect.left && f.rect.bottom >= f.rect.top, "{f:?}");
+            assert!(
+                f.rect.right >= f.rect.left && f.rect.bottom >= f.rect.top,
+                "{f:?}"
+            );
         }
         on_primary(); // must not panic or hang
         on_monitor(MON);

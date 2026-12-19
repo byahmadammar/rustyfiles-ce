@@ -80,7 +80,9 @@ pub fn sync(s: &Settings) {
     let tx = TX.get_or_init(|| {
         let (tx, rx) = std::sync::mpsc::channel();
         let back = tx.clone();
-        let _ = std::thread::Builder::new().name("rf-cursor-blur".into()).spawn(move || supervise(rx, back));
+        let _ = std::thread::Builder::new()
+            .name("rf-cursor-blur".into())
+            .spawn(move || supervise(rx, back));
         tx
     });
     let _ = tx.send(Cmd::Want(want));
@@ -101,7 +103,11 @@ struct Backoff {
 }
 
 impl Backoff {
-    const DELAYS: [Duration; 3] = [Duration::from_secs(1), Duration::from_secs(5), Duration::from_secs(30)];
+    const DELAYS: [Duration; 3] = [
+        Duration::from_secs(1),
+        Duration::from_secs(5),
+        Duration::from_secs(30),
+    ];
 
     /// One more crash: when to try again, `None` for never.
     fn crashed(&mut self) -> Option<Duration> {
@@ -156,10 +162,15 @@ fn supervise(rx: Receiver<Cmd>, tx: Sender<Cmd>) {
                     if want.is_some() {
                         match backoff.crashed() {
                             Some(d) => {
-                                log::warn!("cursor blur: the helper ended; starting it again in {} s", d.as_secs());
+                                log::warn!(
+                                    "cursor blur: the helper ended; starting it again in {} s",
+                                    d.as_secs()
+                                );
                                 retry_at = Some(Instant::now() + d);
                             }
-                            None => log::warn!("cursor blur: the helper keeps ending; it stays off until rustyfiles starts again"),
+                            None => log::warn!(
+                                "cursor blur: the helper keeps ending; it stays off until rustyfiles starts again"
+                            ),
                         }
                     }
                 }
@@ -205,13 +216,15 @@ fn start(id: u64, p: Params, tx: Sender<Cmd>) -> std::io::Result<Running> {
         return Err(std::io::Error::other("no pipe"));
     };
     let _ = writeln!(stdin, "{}", p.line()).and_then(|_| stdin.flush());
-    std::thread::Builder::new().name("rf-cursor-blur-wait".into()).spawn(move || {
-        let _ = child.wait();
-        // However it ended (killed, crashed, closed), the user's pointers must not stay invisible: the helper's marker says whether it
-        // was hiding them (rf_win::cursor_blur::restore_if_hidden).
-        rf_win::cursor_blur::restore_if_hidden();
-        let _ = tx.send(Cmd::Ended(id));
-    })?;
+    std::thread::Builder::new()
+        .name("rf-cursor-blur-wait".into())
+        .spawn(move || {
+            let _ = child.wait();
+            // However it ended (killed, crashed, closed), the user's pointers must not stay invisible: the helper's marker says whether it
+            // was hiding them (rf_win::cursor_blur::restore_if_hidden).
+            rf_win::cursor_blur::restore_if_hidden();
+            let _ = tx.send(Cmd::Ended(id));
+        })?;
     Ok(Running { id, stdin })
 }
 
@@ -233,11 +246,21 @@ mod tests {
     fn settings_become_the_helpers_line() {
         let mut s = Settings::default();
         assert!(!s.cursor_blur, "off by default");
-        assert_eq!(params(&s), Params { blur: false, ..Params::default() }, "the switch off, the rest as the helper's own");
+        assert_eq!(
+            params(&s),
+            Params {
+                blur: false,
+                ..Params::default()
+            },
+            "the switch off, the rest as the helper's own"
+        );
         s.cursor_blur_opacity = 250;
         s.cursor_blur_length = 120;
         s.cursor_blur_speed = 40;
-        assert_eq!(params(&s).line(), "opacity=100 length=120 minspeed=40 hide=1 hidespeed=30 blur=0 shake=0");
+        assert_eq!(
+            params(&s).line(),
+            "opacity=100 length=120 minspeed=40 hide=1 hidespeed=30 blur=0 shake=0"
+        );
         s.cursor_shake = true;
         assert!(params(&s).shake && !params(&s).blur);
         s.cursor_blur_hide = false;

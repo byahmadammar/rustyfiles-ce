@@ -35,21 +35,33 @@ use std::time::{Duration, Instant};
 use crossbeam_channel::{Receiver, Select, bounded};
 use windows::Foundation::{TimeSpan, TypedEventHandler};
 use windows::Graphics::Capture::{
-    Direct3D11CaptureFrame, Direct3D11CaptureFramePool, GraphicsCaptureDirtyRegionMode, GraphicsCaptureItem, GraphicsCaptureSession,
+    Direct3D11CaptureFrame, Direct3D11CaptureFramePool, GraphicsCaptureDirtyRegionMode,
+    GraphicsCaptureItem, GraphicsCaptureSession,
 };
 use windows::Graphics::DirectX::Direct3D11::IDirect3DDevice;
 use windows::Graphics::DirectX::DirectXPixelFormat;
-use windows::Security::Authorization::AppCapabilityAccess::{AppCapability, AppCapabilityAccessStatus};
+use windows::Security::Authorization::AppCapabilityAccess::{
+    AppCapability, AppCapabilityAccessStatus,
+};
 use windows::UI::WindowId;
 use windows::Win32::Foundation::{HWND, RECT};
-use windows::Win32::Graphics::Direct3D11::{D3D11_TEXTURE2D_DESC, ID3D11Multithread, ID3D11Texture2D};
+use windows::Win32::Graphics::Direct3D11::{
+    D3D11_TEXTURE2D_DESC, ID3D11Multithread, ID3D11Texture2D,
+};
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
 use windows::Win32::Graphics::Dxgi::IDXGIDevice;
-use windows::Win32::Graphics::Gdi::{DEVMODEW, ENUM_CURRENT_SETTINGS, EnumDisplaySettingsW, GetMonitorInfoW, HMONITOR, MONITORINFO, MONITORINFOEXW};
-use windows::Win32::System::WinRT::Direct3D11::{CreateDirect3D11DeviceFromDXGIDevice, IDirect3DDxgiInterfaceAccess};
-use windows::Win32::System::WinRT::Graphics::Capture::IGraphicsCaptureItemInterop;
+use windows::Win32::Graphics::Gdi::{
+    DEVMODEW, ENUM_CURRENT_SETTINGS, EnumDisplaySettingsW, GetMonitorInfoW, HMONITOR, MONITORINFO,
+    MONITORINFOEXW,
+};
 use windows::Win32::System::Threading::GetCurrentProcessId;
-use windows::Win32::UI::WindowsAndMessaging::{GetWindowThreadProcessId, IsWindow, IsWindowVisible};
+use windows::Win32::System::WinRT::Direct3D11::{
+    CreateDirect3D11DeviceFromDXGIDevice, IDirect3DDxgiInterfaceAccess,
+};
+use windows::Win32::System::WinRT::Graphics::Capture::IGraphicsCaptureItemInterop;
+use windows::Win32::UI::WindowsAndMessaging::{
+    GetWindowThreadProcessId, IsWindow, IsWindowVisible,
+};
 use windows::core::{HSTRING, IInspectable, Interface, PCWSTR};
 use windows_collections::IIterable;
 
@@ -68,17 +80,29 @@ type R<T> = windows::core::Result<T>;
 /// slot 7: `IVectorView<WindowId> GetWindowExclusionList()`.
 #[windows::core::interface("bb91f61b-218a-587d-8580-2701a74c0525")]
 unsafe trait IDisplayGraphicsCaptureSession: windows::core::IUnknown {
-    fn GetIids(&self, count: *mut u32, iids: *mut *mut windows::core::GUID) -> windows::core::HRESULT;
+    fn GetIids(
+        &self,
+        count: *mut u32,
+        iids: *mut *mut windows::core::GUID,
+    ) -> windows::core::HRESULT;
     fn GetRuntimeClassName(&self, name: *mut *mut c_void) -> windows::core::HRESULT;
     fn GetTrustLevel(&self, level: *mut i32) -> windows::core::HRESULT;
-    fn SetWindowExclusionList(&self, windows: *mut c_void, result: *mut u64) -> windows::core::HRESULT;
+    fn SetWindowExclusionList(
+        &self,
+        windows: *mut c_void,
+        result: *mut u64,
+    ) -> windows::core::HRESULT;
     fn GetWindowExclusionList(&self, result: *mut *mut c_void) -> windows::core::HRESULT;
 }
 
 /// Windows.Graphics.Capture.IDirect3D11CaptureFrame3. Slot 6: `UINT64 get_ConfigurationIteration()`.
 #[windows::core::interface("71616dc8-fea5-5741-a3d8-591acc39a9ee")]
 unsafe trait IDirect3D11CaptureFrame3: windows::core::IUnknown {
-    fn GetIids(&self, count: *mut u32, iids: *mut *mut windows::core::GUID) -> windows::core::HRESULT;
+    fn GetIids(
+        &self,
+        count: *mut u32,
+        iids: *mut *mut windows::core::GUID,
+    ) -> windows::core::HRESULT;
     fn GetRuntimeClassName(&self, name: *mut *mut c_void) -> windows::core::HRESULT;
     fn GetTrustLevel(&self, level: *mut i32) -> windows::core::HRESULT;
     fn ConfigurationIteration(&self, result: *mut u64) -> windows::core::HRESULT;
@@ -112,7 +136,8 @@ impl Access {
 /// Reads `graphicsCaptureWithoutBorder`. READ only (`CheckAccess`): `RequestAccessAsync` may put a consent prompt on the screen and is
 /// never called.
 pub(super) fn access() -> Access {
-    let status = AppCapability::Create(&HSTRING::from("graphicsCaptureWithoutBorder")).and_then(|c| c.CheckAccess());
+    let status = AppCapability::Create(&HSTRING::from("graphicsCaptureWithoutBorder"))
+        .and_then(|c| c.CheckAccess());
     match status {
         Ok(AppCapabilityAccessStatus::Allowed) => Access::Allowed,
         Ok(s) => {
@@ -125,14 +150,19 @@ pub(super) fn access() -> Access {
             };
             Access::Not(format!("capturing without the screenshot border is {name}"))
         }
-        Err(e) => Access::Unreadable(format!("the screenshot border permission cannot be read: {e}")),
+        Err(e) => Access::Unreadable(format!(
+            "the screenshot border permission cannot be read: {e}"
+        )),
     }
 }
 
 /// The choice of backend. The session backend is wanted when the permission is `Allowed` AND `probe` (a session on the first monitor that
 /// offers the exclusion list) succeeds; the probe is not even tried otherwise. `Err` is why not: the engine then uses Desktop Duplication
 /// with the display-affinity exclusion.
-pub(super) fn pick_backend<T>(access: Access, probe: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
+pub(super) fn pick_backend<T>(
+    access: Access,
+    probe: impl FnOnce() -> Result<T, String>,
+) -> Result<T, String> {
     match access {
         Access::Allowed => probe(),
         Access::Not(why) | Access::Unreadable(why) => Err(why),
@@ -162,7 +192,10 @@ pub(super) fn probe_window(h: isize) -> WinProbe {
     unsafe {
         let w = HWND(h as *mut c_void);
         let mut pid = 0u32;
-        if !IsWindow(Some(w)).as_bool() || GetWindowThreadProcessId(w, Some(&mut pid)) == 0 || pid != GetCurrentProcessId() {
+        if !IsWindow(Some(w)).as_bool()
+            || GetWindowThreadProcessId(w, Some(&mut pid)) == 0
+            || pid != GetCurrentProcessId()
+        {
             WinProbe::Gone
         } else if IsWindowVisible(w).as_bool() {
             WinProbe::Visible
@@ -255,7 +288,12 @@ impl Exclusion {
         let only_removals = extras.is_subset(&self.extras);
         let removed: Vec<isize> = self.extras.difference(&extras).copied().collect();
         self.extras = extras;
-        let keep: BTreeSet<isize> = self.shown.iter().copied().filter(|h| self.listed(*h)).collect();
+        let keep: BTreeSet<isize> = self
+            .shown
+            .iter()
+            .copied()
+            .filter(|h| self.listed(*h))
+            .collect();
         self.shown = keep;
         if only_removals {
             for h in removed {
@@ -309,14 +347,22 @@ impl Exclusion {
     }
 
     #[cfg(test)]
-    pub(super) fn poll_extras_at_for_test(&mut self, probe: impl FnMut(isize) -> WinProbe, now: Instant) {
+    pub(super) fn poll_extras_at_for_test(
+        &mut self,
+        probe: impl FnMut(isize) -> WinProbe,
+        now: Instant,
+    ) {
         self.poll_extras_at(probe, now);
     }
 
     /// Looks at the handles that left the lists without a send, once a second: one that is a window again (`is_window`) is somebody
     /// else's now and the list is sent. Called once per turn of the engine.
     pub(super) fn settle(&mut self, now: Instant, mut is_window: impl FnMut(isize) -> bool) {
-        if self.gone.is_empty() || self.gone_looked.is_some_and(|t| now.duration_since(t) < GONE_LOOK_EVERY) {
+        if self.gone.is_empty()
+            || self
+                .gone_looked
+                .is_some_and(|t| now.duration_since(t) < GONE_LOOK_EVERY)
+        {
             return;
         }
         self.gone_looked = Some(now);
@@ -408,7 +454,12 @@ pub(super) enum SizeCheck {
 }
 
 /// Compares a frame (its content size and the size of its texture) with the mirror. `item` is asked only when they differ.
-pub(super) fn size_check(content: (i32, i32), texture: (u32, u32), mirror: (u32, u32), item: impl FnOnce() -> (i32, i32)) -> SizeCheck {
+pub(super) fn size_check(
+    content: (i32, i32),
+    texture: (u32, u32),
+    mirror: (u32, u32),
+    item: impl FnOnce() -> (i32, i32),
+) -> SizeCheck {
     let same = |a: (i32, i32), b: (u32, u32)| a.0 >= 0 && a.1 >= 0 && (a.0 as u32, a.1 as u32) == b;
     if same(content, mirror) && texture == mirror {
         SizeCheck::Fine
@@ -450,7 +501,11 @@ pub(super) fn read_power() -> Power {
         return Power::Mains;
     }
     // ACLineStatus: 0 offline (on battery), 1 online, 255 unknown
-    if st.ac_line_status == 0 || st.system_status_flag & 1 != 0 { Power::Battery } else { Power::Mains }
+    if st.ac_line_status == 0 || st.system_status_flag & 1 != 0 {
+        Power::Battery
+    } else {
+        Power::Mains
+    }
 }
 
 /// The frame rate a session is asked for: 60 a second, 30 on battery.
@@ -469,7 +524,12 @@ pub(super) const FRAMES_PER_SECOND_ON_BATTERY: f64 = 30.0;
 /// and never below 4 ms. A display that does not say its rate (`hz` 0 or 1) gets the session's own default period, 16 ms, as the floor.
 pub(super) fn min_interval_ticks(hz: u32, power: Power) -> i64 {
     let period_ms = if hz > 1 { 1000.0 / hz as f64 } else { 16.0 };
-    let want_ms = 1000.0 / if power == Power::Battery { FRAMES_PER_SECOND_ON_BATTERY } else { FRAMES_PER_SECOND };
+    let want_ms = 1000.0
+        / if power == Power::Battery {
+            FRAMES_PER_SECOND_ON_BATTERY
+        } else {
+            FRAMES_PER_SECOND
+        };
     (period_ms.max(want_ms).max(4.0) * 10_000.0) as i64
 }
 
@@ -482,12 +542,21 @@ pub(super) fn interval_for(hz: u32, power: Power) -> i64 {
 
 /// [`interval_for`] for a monitor whose glass is not in front: the same policy, and never faster than `rest::BEHIND_FPS` (see `rest.rs`).
 pub(super) fn interval_for_pace(hz: u32, power: Power, pace: Pace) -> i64 {
-    super::rest::interval_ticks(interval_for_full(hz, power), pace, super::rest::behind_fps())
+    super::rest::interval_ticks(
+        interval_for_full(hz, power),
+        pace,
+        super::rest::behind_fps(),
+    )
 }
 
 fn interval_for_full(hz: u32, power: Power) -> i64 {
     static OVERRIDE: std::sync::OnceLock<Option<f64>> = std::sync::OnceLock::new();
-    let fps = *OVERRIDE.get_or_init(|| std::env::var("RUSTYFILES_GLASS_MAX_FPS").ok().and_then(|v| v.trim().parse::<f64>().ok()).filter(|v| v.is_finite() && *v >= 0.0));
+    let fps = *OVERRIDE.get_or_init(|| {
+        std::env::var("RUSTYFILES_GLASS_MAX_FPS")
+            .ok()
+            .and_then(|v| v.trim().parse::<f64>().ok())
+            .filter(|v| v.is_finite() && *v >= 0.0)
+    });
     match fps {
         Some(0.0) => refresh_period_ticks(hz),
         Some(f) => (refresh_period_ticks(hz) as f64).max(1e7 / f) as i64,
@@ -594,19 +663,38 @@ fn winrt_device(g: &Gpu) -> R<IDirect3DDevice> {
 
 /// The monitor's rectangle.
 unsafe fn monitor_rect(hmon: isize) -> Option<RECT> {
-    let mut mi = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
-    GetMonitorInfoW(hmonitor(hmon), &mut mi).as_bool().then_some(mi.rcMonitor)
+    let mut mi = MONITORINFO {
+        cbSize: size_of::<MONITORINFO>() as u32,
+        ..Default::default()
+    };
+    GetMonitorInfoW(hmonitor(hmon), &mut mi)
+        .as_bool()
+        .then_some(mi.rcMonitor)
 }
 
 /// The monitor's rectangle and the current refresh rate of its display (the rate is only needed when a session is opened).
 unsafe fn monitor_info(hmon: isize) -> Option<(RECT, u32)> {
     let mut mi = MONITORINFOEXW::default();
     mi.monitorInfo.cbSize = size_of::<MONITORINFOEXW>() as u32;
-    if !GetMonitorInfoW(hmonitor(hmon), &mut mi as *mut MONITORINFOEXW as *mut MONITORINFO).as_bool() {
+    if !GetMonitorInfoW(
+        hmonitor(hmon),
+        &mut mi as *mut MONITORINFOEXW as *mut MONITORINFO,
+    )
+    .as_bool()
+    {
         return None;
     }
-    let mut dm = DEVMODEW { dmSize: size_of::<DEVMODEW>() as u16, ..Default::default() };
-    let hz = if EnumDisplaySettingsW(PCWSTR(mi.szDevice.as_ptr()), ENUM_CURRENT_SETTINGS, &mut dm).as_bool() { dm.dmDisplayFrequency } else { 0 };
+    let mut dm = DEVMODEW {
+        dmSize: size_of::<DEVMODEW>() as u16,
+        ..Default::default()
+    };
+    let hz = if EnumDisplaySettingsW(PCWSTR(mi.szDevice.as_ptr()), ENUM_CURRENT_SETTINGS, &mut dm)
+        .as_bool()
+    {
+        dm.dmDisplayFrequency
+    } else {
+        0
+    };
     Some((mi.monitorInfo.rcMonitor, hz))
 }
 
@@ -618,7 +706,9 @@ fn iteration_of(frame: &Direct3D11CaptureFrame) -> Option<u64> {
 }
 
 fn dirty_of(frame: &Direct3D11CaptureFrame) -> Dirty {
-    let Ok(v) = frame.DirtyRegions() else { return Dirty::All };
+    let Ok(v) = frame.DirtyRegions() else {
+        return Dirty::All;
+    };
     let Ok(n) = v.Size() else { return Dirty::All };
     if n > 64 {
         return Dirty::All;
@@ -626,7 +716,12 @@ fn dirty_of(frame: &Direct3D11CaptureFrame) -> Dirty {
     let mut rects = Vec::with_capacity(n as usize);
     for i in 0..n {
         match v.GetAt(i) {
-            Ok(r) => rects.push(RECT { left: r.X, top: r.Y, right: r.X.saturating_add(r.Width), bottom: r.Y.saturating_add(r.Height) }),
+            Ok(r) => rects.push(RECT {
+                left: r.X,
+                top: r.Y,
+                right: r.X.saturating_add(r.Width),
+                bottom: r.Y.saturating_add(r.Height),
+            }),
             Err(_) => return Dirty::All,
         }
     }
@@ -645,7 +740,12 @@ pub(super) enum WaitEnd {
 /// Waits up to `wait` for the first of: a frame of this session (`wake`), a frame of another session (`also`), a command in `cmds`. This
 /// is what lets the engine's quiet wait be long: nothing the engine has to react to can arrive without ending it. A channel of `also`
 /// that is the session's own is skipped.
-pub(super) fn wait_end(wake: &Receiver<()>, also: &[Receiver<()>], cmds: Option<&Receiver<Cmd>>, wait: Duration) -> WaitEnd {
+pub(super) fn wait_end(
+    wake: &Receiver<()>,
+    also: &[Receiver<()>],
+    cmds: Option<&Receiver<Cmd>>,
+    wait: Duration,
+) -> WaitEnd {
     let mut sel = Select::new();
     sel.recv(wake);
     for r in also.iter().filter(|r| !r.same_channel(wake)) {
@@ -673,12 +773,21 @@ impl SessionMonitor {
 
     /// Makes the session for a monitor and starts it. Never asks the user for anything: the caller has checked the permission
     /// (`access`), the border and the cursor are switched off before the start. `Err` is the reason it cannot be had.
-    pub(super) unsafe fn open(g: &Gpu, hmon: isize, power: Power) -> Result<SessionMonitor, String> {
+    pub(super) unsafe fn open(
+        g: &Gpu,
+        hmon: isize,
+        power: Power,
+    ) -> Result<SessionMonitor, String> {
         SessionMonitor::open_with(g, hmon, power, POOL_BUFFERS)
     }
 
     /// `open` with a number of pool buffers of its own (the measurements compare them).
-    pub(super) unsafe fn open_with(g: &Gpu, hmon: isize, power: Power, buffers: i32) -> Result<SessionMonitor, String> {
+    pub(super) unsafe fn open_with(
+        g: &Gpu,
+        hmon: isize,
+        power: Power,
+        buffers: i32,
+    ) -> Result<SessionMonitor, String> {
         let (rect, hz) = monitor_info(hmon).ok_or("the monitor is gone")?;
         let step = |what: &str| {
             let what = what.to_string();
@@ -689,13 +798,17 @@ impl SessionMonitor {
             let _ = mt.SetMultithreadProtected(true);
         }
         let winrt = winrt_device(g).map_err(step("the WinRT view of the device"))?;
-        let interop = windows::core::factory::<GraphicsCaptureItem, IGraphicsCaptureItemInterop>().map_err(step("the capture item factory"))?;
-        let item: GraphicsCaptureItem = interop.CreateForMonitor(hmonitor(hmon)).map_err(step("capture item for the monitor"))?;
+        let interop = windows::core::factory::<GraphicsCaptureItem, IGraphicsCaptureItemInterop>()
+            .map_err(step("the capture item factory"))?;
+        let item: GraphicsCaptureItem = interop
+            .CreateForMonitor(hmonitor(hmon))
+            .map_err(step("capture item for the monitor"))?;
         let size = item.Size().map_err(step("the capture item's size"))?;
         if size.Width <= 0 || size.Height <= 0 {
             return Err("the capture item has no size".into());
         }
-        let pool = Direct3D11CaptureFramePool::CreateFreeThreaded(&winrt, FORMAT, buffers, size).map_err(step("the frame pool"))?;
+        let pool = Direct3D11CaptureFramePool::CreateFreeThreaded(&winrt, FORMAT, buffers, size)
+            .map_err(step("the frame pool"))?;
         let session = match pool.CreateCaptureSession(&item) {
             Ok(s) => s,
             Err(e) => {
@@ -708,26 +821,51 @@ impl SessionMonitor {
             Err(e) => {
                 let _ = session.Close();
                 let _ = pool.Close();
-                return Err(format!("the capture session has no window exclusion list (it needs Windows 11 24H2): {e}"));
+                return Err(format!(
+                    "the capture session has no window exclusion list (it needs Windows 11 24H2): {e}"
+                ));
             }
         };
         // from here on a `?` drops `live`, which closes everything
-        let mut live = Live { item, pool, session, disp, arrived: None, closed_ev: None };
+        let mut live = Live {
+            item,
+            pool,
+            session,
+            disp,
+            arrived: None,
+            closed_ev: None,
+        };
 
         // No border, no cursor, BEFORE the capture starts. The read-back only proves that the values were stored: nothing in the API says
         // whether a border is really drawn, so this relies on the permission having read Allowed (the caller checked it).
-        live.session.SetIsBorderRequired(false).map_err(step("switching the capture border off"))?;
-        live.session.SetIsCursorCaptureEnabled(false).map_err(step("switching the cursor capture off"))?;
-        if live.session.IsBorderRequired().unwrap_or(true) || live.session.IsCursorCaptureEnabled().unwrap_or(true) {
-            return Err("the capture border or the cursor capture could not be switched off".into());
+        live.session
+            .SetIsBorderRequired(false)
+            .map_err(step("switching the capture border off"))?;
+        live.session
+            .SetIsCursorCaptureEnabled(false)
+            .map_err(step("switching the cursor capture off"))?;
+        if live.session.IsBorderRequired().unwrap_or(true)
+            || live.session.IsCursorCaptureEnabled().unwrap_or(true)
+        {
+            return Err(
+                "the capture border or the cursor capture could not be switched off".into(),
+            );
         }
         // Only the places that changed are reported; the frames themselves stay whole.
-        let dirty_ok = live.session.SetDirtyRegionMode(GraphicsCaptureDirtyRegionMode::ReportOnly).is_ok();
+        let dirty_ok = live
+            .session
+            .SetDirtyRegionMode(GraphicsCaptureDirtyRegionMode::ReportOnly)
+            .is_ok();
         // At most 60 frames a second, 30 on battery (see `min_interval_ticks`). The default is 16 ms whatever the monitor does.
         let interval = interval_for(hz, power);
-        let interval_failed = live.session.SetMinUpdateInterval(TimeSpan { Duration: interval }).is_err();
+        let interval_failed = live
+            .session
+            .SetMinUpdateInterval(TimeSpan { Duration: interval })
+            .is_err();
         if interval_failed {
-            log::info!("glass: the capture session does not take a minimum update interval (it needs Windows 11 22H2); it delivers at the display's rate");
+            log::info!(
+                "glass: the capture session does not take a minimum update interval (it needs Windows 11 22H2); it delivers at the display's rate"
+            );
         }
 
         let (tx, wake) = bounded::<()>(1);
@@ -736,27 +874,36 @@ impl SessionMonitor {
         let arrived2 = arrived.clone();
         live.arrived = Some(
             live.pool
-                .FrameArrived(&TypedEventHandler::<Direct3D11CaptureFramePool, IInspectable>::new(move |_, _| {
-                    // runs on a thread of the system: only wake the engine
-                    arrived2.fetch_add(1, Ordering::Relaxed);
-                    let _ = tx.try_send(());
-                    Ok(())
-                }))
+                .FrameArrived(
+                    &TypedEventHandler::<Direct3D11CaptureFramePool, IInspectable>::new(
+                        move |_, _| {
+                            // runs on a thread of the system: only wake the engine
+                            arrived2.fetch_add(1, Ordering::Relaxed);
+                            let _ = tx.try_send(());
+                            Ok(())
+                        },
+                    ),
+                )
                 .map_err(step("the frame handler"))?,
         );
         let closed = Arc::new(AtomicBool::new(false));
         let closed2 = closed.clone();
         live.closed_ev = Some(
             live.item
-                .Closed(&TypedEventHandler::<GraphicsCaptureItem, IInspectable>::new(move |_, _| {
-                    closed2.store(true, Ordering::Release);
-                    let _ = tx2.try_send(());
-                    Ok(())
-                }))
+                .Closed(
+                    &TypedEventHandler::<GraphicsCaptureItem, IInspectable>::new(move |_, _| {
+                        closed2.store(true, Ordering::Release);
+                        let _ = tx2.try_send(());
+                        Ok(())
+                    }),
+                )
                 .map_err(step("the close handler"))?,
         );
-        let mirror = Source::new(g, size.Width as u32, size.Height as u32, None).map_err(step("the mirror texture"))?;
-        live.session.StartCapture().map_err(step("starting the capture"))?;
+        let mirror = Source::new(g, size.Width as u32, size.Height as u32, None)
+            .map_err(step("the mirror texture"))?;
+        live.session
+            .StartCapture()
+            .map_err(step("starting the capture"))?;
         Ok(SessionMonitor {
             rect,
             mirror: Some(mirror),
@@ -793,15 +940,33 @@ impl SessionMonitor {
         }
         let live = &self.live;
         let t = std::time::Instant::now();
-        let (n, count) = super::crossproc::send_list(&mut self.foreign_refused, ex.has_foreign(), ex.has_menus(), |with| {
-            let ids: Vec<WindowId> = ex.list_for(with).into_iter().map(|h| WindowId { Value: h as usize as u64 }).collect();
-            let count = ids.len();
-            let it: IIterable<WindowId> = ids.into();
-            let mut n = 0u64;
-            live.disp.SetWindowExclusionList(it.as_raw(), &mut n).ok().map(|()| (n, count)).map_err(|e| Self::backend(format!("SetWindowExclusionList: {e}")))
-        })?;
+        let (n, count) = super::crossproc::send_list(
+            &mut self.foreign_refused,
+            ex.has_foreign(),
+            ex.has_menus(),
+            |with| {
+                let ids: Vec<WindowId> = ex
+                    .list_for(with)
+                    .into_iter()
+                    .map(|h| WindowId {
+                        Value: h as usize as u64,
+                    })
+                    .collect();
+                let count = ids.len();
+                let it: IIterable<WindowId> = ids.into();
+                let mut n = 0u64;
+                live.disp
+                    .SetWindowExclusionList(it.as_raw(), &mut n)
+                    .ok()
+                    .map(|()| (n, count))
+                    .map_err(|e| Self::backend(format!("SetWindowExclusionList: {e}")))
+            },
+        )?;
         self.last_set_time = t.elapsed();
-        log::debug!("glass: exclusion list of {count} windows sent, iteration {n}, {:?}", self.last_set_time);
+        log::debug!(
+            "glass: exclusion list of {count} windows sent, iteration {n}, {:?}",
+            self.last_set_time
+        );
         self.last_set = n;
         self.sent = Some(ex.version());
         self.pending = Some(Instant::now());
@@ -838,7 +1003,11 @@ impl SessionMonitor {
         cmds: Option<&Receiver<Cmd>>,
         also: &[Receiver<()>],
     ) -> Result<Pumped, MonError> {
-        let none = || Pumped::Waited { frame: false, image: false, dirty: Dirty::none() };
+        let none = || Pumped::Waited {
+            frame: false,
+            image: false,
+            dirty: Dirty::none(),
+        };
         let command_waiting = || cmds.is_some_and(|c| !c.is_empty());
         self.check_open()?;
         if command_waiting() {
@@ -849,7 +1018,13 @@ impl SessionMonitor {
         while self.wake.try_recv().is_ok() {}
         let mut got = self.take(g)?;
         if !got.frame && timeout_ms > 0 {
-            if wait_end(&self.wake, also, cmds, Duration::from_millis(timeout_ms as u64)) == WaitEnd::Command {
+            if wait_end(
+                &self.wake,
+                also,
+                cmds,
+                Duration::from_millis(timeout_ms as u64),
+            ) == WaitEnd::Command
+            {
                 return Ok(none());
             }
             self.check_open()?;
@@ -858,7 +1033,11 @@ impl SessionMonitor {
             }
             got = self.take(g)?;
         }
-        Ok(Pumped::Waited { frame: got.frame, image: got.image, dirty: got.dirty })
+        Ok(Pumped::Waited {
+            frame: got.frame,
+            image: got.image,
+            dirty: got.dirty,
+        })
     }
 
     fn check_open(&self) -> Result<(), MonError> {
@@ -897,10 +1076,16 @@ impl SessionMonitor {
             let Some(it) = iteration_of(&f) else {
                 let _ = f.Close();
                 drop_frame(newest.take());
-                return Err(Self::backend("a frame has no configuration iteration (the exclusion list cannot be told apart)"));
+                return Err(Self::backend(
+                    "a frame has no configuration iteration (the exclusion list cannot be told apart)",
+                ));
             };
             // where it changed counts even for a frame that is not used: the mirror jumps over it
-            dirty.merge(if self.dirty_ok { dirty_of(&f) } else { Dirty::All });
+            dirty.merge(if self.dirty_ok {
+                dirty_of(&f)
+            } else {
+                Dirty::All
+            });
             if is_stale(it, self.last_set) {
                 let _ = f.Close();
                 continue;
@@ -917,7 +1102,13 @@ impl SessionMonitor {
             // are not trusted.
             dirty.merge(Dirty::All);
         }
-        let Some(frame) = newest else { return Ok(Taken { frame: false, image: false, dirty: Dirty::none() }) };
+        let Some(frame) = newest else {
+            return Ok(Taken {
+                frame: false,
+                image: false,
+                dirty: Dirty::none(),
+            });
+        };
         let was = self.has_image;
         let image = self.copy_frame(g, &frame);
         let _ = frame.Close();
@@ -928,14 +1119,26 @@ impl SessionMonitor {
             }
             dirty = dirty.or_all_if_empty();
         }
-        Ok(Taken { frame: true, image, dirty: if image { dirty } else { Dirty::none() } })
+        Ok(Taken {
+            frame: true,
+            image,
+            dirty: if image { dirty } else { Dirty::none() },
+        })
     }
 
     /// Copies a frame into the mirror (all of it). False when the frame had another size than the mirror (it is dropped; the pool and the
     /// mirror are made anew when the monitor really changed its size).
-    unsafe fn copy_frame(&mut self, g: &Gpu, frame: &Direct3D11CaptureFrame) -> Result<bool, MonError> {
+    unsafe fn copy_frame(
+        &mut self,
+        g: &Gpu,
+        frame: &Direct3D11CaptureFrame,
+    ) -> Result<bool, MonError> {
         let lost = |what: &str, e: windows::core::Error| {
-            if is_device_lost(&e) { MonError::Device(format!("{what}: {e}")) } else { Self::backend(format!("{what}: {e}")) }
+            if is_device_lost(&e) {
+                MonError::Device(format!("{what}: {e}"))
+            } else {
+                Self::backend(format!("{what}: {e}"))
+            }
         };
         let surface = frame.Surface().map_err(|e| lost("a frame's surface", e))?;
         let tex = surface
@@ -944,13 +1147,21 @@ impl SessionMonitor {
             .map_err(|e| lost("a frame's GPU texture", e))?;
         let mut td = D3D11_TEXTURE2D_DESC::default();
         tex.GetDesc(&mut td);
-        let Some(m) = self.mirror.as_ref() else { return Err(MonError::Monitor("no mirror of the monitor".into())) };
+        let Some(m) = self.mirror.as_ref() else {
+            return Err(MonError::Monitor("no mirror of the monitor".into()));
+        };
         if td.Format != DXGI_FORMAT_B8G8R8A8_UNORM {
-            return Err(Self::backend(format!("the captured frame is {:?}, not B8G8R8A8", td.Format)));
+            return Err(Self::backend(format!(
+                "the captured frame is {:?}, not B8G8R8A8",
+                td.Format
+            )));
         }
         // The pool keeps delivering buffers of the size it was made with after the monitor changed its resolution or rotation, with
         // the new picture in `ContentSize`: compared on every frame.
-        let content = frame.ContentSize().map(|s| (s.Width, s.Height)).unwrap_or((m.w as i32, m.h as i32));
+        let content = frame
+            .ContentSize()
+            .map(|s| (s.Width, s.Height))
+            .unwrap_or((m.w as i32, m.h as i32));
         let item = &self.live.item;
         let item_size = || item.Size().map(|s| (s.Width, s.Height)).unwrap_or((0, 0));
         match size_check(content, (td.Width, td.Height), (m.w, m.h), item_size) {
@@ -962,7 +1173,9 @@ impl SessionMonitor {
             SizeCheck::Stale => {
                 self.mismatched += 1;
                 if self.mismatched > MAX_MISMATCHED {
-                    return Err(Self::backend("frames keep arriving in another size than the capture item"));
+                    return Err(Self::backend(
+                        "frames keep arriving in another size than the capture item",
+                    ));
                 }
                 return Ok(false);
             }
@@ -976,16 +1189,34 @@ impl SessionMonitor {
 
     /// The monitor changed its size: a pool and a mirror of the new size. Frames of the old size are dropped meanwhile.
     unsafe fn resize(&mut self, g: &Gpu) -> Result<(), MonError> {
-        let size = self.live.item.Size().map_err(|e| Self::backend(format!("the capture item's size: {e}")))?;
+        let size = self
+            .live
+            .item
+            .Size()
+            .map_err(|e| Self::backend(format!("the capture item's size: {e}")))?;
         if size.Width <= 0 || size.Height <= 0 {
             return Err(Self::backend("the capture item has no size"));
         }
-        log::info!("glass: the monitor is now {}x{} px, the capture is made anew", size.Width, size.Height);
-        self.live.pool.Recreate(&self.winrt, FORMAT, POOL_BUFFERS, size).map_err(|e| Self::backend(format!("recreating the frame pool: {e}")))?;
+        log::info!(
+            "glass: the monitor is now {}x{} px, the capture is made anew",
+            size.Width,
+            size.Height
+        );
+        self.live
+            .pool
+            .Recreate(&self.winrt, FORMAT, POOL_BUFFERS, size)
+            .map_err(|e| Self::backend(format!("recreating the frame pool: {e}")))?;
         match Source::new(g, size.Width as u32, size.Height as u32, None) {
             Ok(s) => self.mirror = Some(s),
-            Err(e) if is_device_lost(&e) => return Err(MonError::Device(format!("device lost: {e}"))),
-            Err(e) => return Err(MonError::Monitor(format!("the mirror texture of {}x{} px could not be made: {e}", size.Width, size.Height))),
+            Err(e) if is_device_lost(&e) => {
+                return Err(MonError::Device(format!("device lost: {e}")));
+            }
+            Err(e) => {
+                return Err(MonError::Monitor(format!(
+                    "the mirror texture of {}x{} px could not be made: {e}",
+                    size.Width, size.Height
+                )));
+            }
         }
         self.has_image = false;
         self.mismatched = 0;
@@ -1017,16 +1248,27 @@ impl SessionMonitor {
         if want == self.interval {
             return false;
         }
-        match self.live.session.SetMinUpdateInterval(TimeSpan { Duration: want }) {
+        match self
+            .live
+            .session
+            .SetMinUpdateInterval(TimeSpan { Duration: want })
+        {
             Ok(()) => {
-                log::debug!("glass: capture interval {:.1} ms -> {:.1} ms ({power:?}, display {} Hz)", self.interval as f64 / 1e4, want as f64 / 1e4, self.hz);
+                log::debug!(
+                    "glass: capture interval {:.1} ms -> {:.1} ms ({power:?}, display {} Hz)",
+                    self.interval as f64 / 1e4,
+                    want as f64 / 1e4,
+                    self.hz
+                );
                 self.interval = want;
                 true
             }
             Err(e) => {
                 if !self.interval_failed {
                     self.interval_failed = true;
-                    log::info!("glass: the capture interval cannot be changed on a running session: {e}");
+                    log::info!(
+                        "glass: the capture interval cannot be changed on a running session: {e}"
+                    );
                 }
                 false
             }
@@ -1046,7 +1288,12 @@ impl SessionMonitor {
 
     /// Sets the interval to exactly this many ticks, whatever the policy says (the measurements compare intervals).
     pub(super) fn set_interval_ticks(&mut self, ticks: i64) {
-        if self.live.session.SetMinUpdateInterval(TimeSpan { Duration: ticks }).is_ok() {
+        if self
+            .live
+            .session
+            .SetMinUpdateInterval(TimeSpan { Duration: ticks })
+            .is_ok()
+        {
             self.interval = ticks;
         }
     }
@@ -1058,7 +1305,11 @@ impl SessionMonitor {
 
     /// What the session says its minimum update interval is (for the measurements).
     pub(super) fn reported_interval(&self) -> Option<i64> {
-        self.live.session.MinUpdateInterval().ok().map(|t| t.Duration)
+        self.live
+            .session
+            .MinUpdateInterval()
+            .ok()
+            .map(|t| t.Duration)
     }
 
     /// The list the session reports, for the manual check: `None` when it has none yet (the call succeeds with a null pointer then).
@@ -1069,7 +1320,9 @@ impl SessionMonitor {
             return None;
         }
         let insp = IInspectable::from_raw(raw);
-        let v = insp.cast::<windows_collections::IVectorView<WindowId>>().ok()?;
+        let v = insp
+            .cast::<windows_collections::IVectorView<WindowId>>()
+            .ok()?;
         Some(v.into_iter().map(|w| w.Value).collect())
     }
 }

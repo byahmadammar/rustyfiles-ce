@@ -31,7 +31,10 @@ fn run(files: &[PathBuf], workers: usize) -> (f64, usize) {
     while done.load(Ordering::SeqCst) < files.len() {
         std::thread::sleep(std::time::Duration::from_millis(2));
     }
-    (t.elapsed().as_secs_f64() * 1000.0, got.load(Ordering::SeqCst))
+    (
+        t.elapsed().as_secs_f64() * 1000.0,
+        got.load(Ordering::SeqCst),
+    )
 }
 
 fn make_pictures(dir: &Path, n: usize) -> Vec<PathBuf> {
@@ -45,7 +48,13 @@ fn make_pictures(dir: &Path, n: usize) -> Vec<PathBuf> {
             for (x, y, px) in img.enumerate_pixels_mut() {
                 seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
                 let noise = (seed >> 24) as u8 / 8;
-                *px = image::Rgb([((x * 255 / w) as u8).wrapping_add(i as u8 * 5).wrapping_add(noise), (y * 255 / h) as u8, ((x ^ y) & 255) as u8]);
+                *px = image::Rgb([
+                    ((x * 255 / w) as u8)
+                        .wrapping_add(i as u8 * 5)
+                        .wrapping_add(noise),
+                    (y * 255 / h) as u8,
+                    ((x ^ y) & 255) as u8,
+                ]);
             }
             img.save(&p).unwrap();
             p
@@ -62,7 +71,14 @@ fn main() {
                 .unwrap()
                 .flatten()
                 .map(|e| e.path())
-                .filter(|p| p.extension().and_then(|e| e.to_str()).is_some_and(|e| matches!(e.to_lowercase().as_str(), "jpg" | "jpeg" | "png" | "webp" | "bmp" | "gif")))
+                .filter(|p| {
+                    p.extension().and_then(|e| e.to_str()).is_some_and(|e| {
+                        matches!(
+                            e.to_lowercase().as_str(),
+                            "jpg" | "jpeg" | "png" | "webp" | "bmp" | "gif"
+                        )
+                    })
+                })
                 .collect();
             v.sort();
             v.truncate(200);
@@ -72,7 +88,11 @@ fn main() {
     };
     let cache = tmp.join("cache");
     let workers = 4;
-    println!("{} pictures, {workers} workers, cache at {}", files.len(), cache.display());
+    println!(
+        "{} pictures, {workers} workers, cache at {}",
+        files.len(),
+        cache.display()
+    );
 
     rf_win::thumb_disk::configure(Some(cache.clone()), true, 512);
     let (cold, n) = run(&files, workers);
@@ -81,7 +101,11 @@ fn main() {
     std::thread::sleep(std::time::Duration::from_millis(200));
     let s = rf_win::thumb_disk::store().unwrap();
     let (nf, nb) = s.measure();
-    println!("on disk        : {nf} files, {} KB ({} KB each)", nb / 1024, nb / 1024 / nf.max(1));
+    println!(
+        "on disk        : {nf} files, {} KB ({} KB each)",
+        nb / 1024,
+        nb / 1024 / nf.max(1)
+    );
 
     let (warm, n) = run(&files, workers);
     println!("warm (new pool): {warm:8.1} ms  ({n} pictures)");
@@ -94,7 +118,11 @@ fn main() {
     rf_win::thumb_disk::configure(Some(cache.clone()), true, 512);
 
     let (cleared, bytes) = s.clear();
-    println!("clear: {cleared} files, {} KB deleted; {} left", bytes / 1024, s.measure().0);
+    println!(
+        "clear: {cleared} files, {} KB deleted; {} left",
+        bytes / 1024,
+        s.measure().0
+    );
     if arg.is_none() {
         let _ = std::fs::remove_dir_all(&tmp);
     } else {

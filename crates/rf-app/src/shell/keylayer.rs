@@ -55,7 +55,10 @@ pub fn log_only_from(value: Option<&str>) -> bool {
 pub fn wanted(s: &Settings) -> (bool, bool) {
     // (the dock switch and each part's own value: `dock::parts`; the Windows key opens OUR Start only while our Start is on: with it
     // off the key is Windows' own, as the Start button's click is (issue 155: the key still opened ours))
-    (crate::dock::parts::runs(s, Part::WinKey) && s.dock_own_start, crate::dock::parts::runs(s, Part::Switcher))
+    (
+        crate::dock::parts::runs(s, Part::WinKey) && s.dock_own_start,
+        crate::dock::parts::runs(s, Part::Switcher),
+    )
 }
 
 /// Whether the replacement-shell chords are ours: the Windows-key switch is on and Explorer is absent
@@ -82,7 +85,11 @@ pub fn ready_line(win_key: bool, own_switcher: bool, combos: bool, log_only: boo
     if own_switcher {
         parts.push("Alt+Tab opens our switcher");
     }
-    let tail = if log_only { " (log only: nothing is swallowed, sent or opened)" } else { "" };
+    let tail = if log_only {
+        " (log only: nothing is swallowed, sent or opened)"
+    } else {
+        ""
+    };
     format!("keys: ready - {}{}", parts.join("; "), tail)
 }
 
@@ -148,7 +155,10 @@ pub fn handle(p: Posted, log_only: bool, shared: &Shared, a: &mut dyn Actions) {
                 a.log("start: our panel could not be opened; Windows' Start was asked for");
             }
         }
-        Posted::Chord { effect: Effect::Open { scope, backwards }, seq } => {
+        Posted::Chord {
+            effect: Effect::Open { scope, backwards },
+            seq,
+        } => {
             if log_only {
                 a.log("switcher: would open (log only)");
             } else if a.open_switcher(scope, backwards, seq) {
@@ -213,7 +223,10 @@ pub fn handle(p: Posted, log_only: bool, shared: &Shared, a: &mut dyn Actions) {
         }
         Posted::WinCombo(Combo::App(n)) => {
             if log_only {
-                a.log(&format!("win+{}: would open the dock's app (log only)", n + 1));
+                a.log(&format!(
+                    "win+{}: would open the dock's app (log only)",
+                    n + 1
+                ));
             } else {
                 a.dock_app(n);
                 a.log(&format!("win+{}: the dock's app", n + 1));
@@ -274,7 +287,10 @@ pub fn handle(p: Posted, log_only: bool, shared: &Shared, a: &mut dyn Actions) {
         }
         Posted::WinCombo(Combo::InputPanel(view)) => {
             if log_only {
-                a.log(&format!("{}: would ask for the Windows input panel (log only)", view.shortcut()));
+                a.log(&format!(
+                    "{}: would ask for the Windows input panel (log only)",
+                    view.shortcut()
+                ));
             } else {
                 a.show_input_panel(view);
             }
@@ -344,7 +360,9 @@ impl Actions for GpuiActions<'_> {
             hooked: true,
             // (however the switcher closes, the chord of this opening is over: without this it would go on swallowing Tab, the arrows,
             // Enter and Escape for a switcher that is gone)
-            on_closed: Some(Rc::new(move |_how: Closing, _cx: &mut App| shared.chord_closed(seq))),
+            on_closed: Some(Rc::new(move |_how: Closing, _cx: &mut App| {
+                shared.chord_closed(seq)
+            })),
         };
         switcher::open(req, self.cx)
     }
@@ -358,13 +376,20 @@ impl Actions for GpuiActions<'_> {
             // does when the dock hands Win+E over: the same way in, so the setting holds whichever process caught the key (it was
             // a new window every time here).
             let prefs = self.cx.global::<crate::settings::Settings>();
-            if !prefs.launch_in_new_window || (crate::workspace::can_restore_win_e_session(prefs) && !crate::workspace::has_browser_window(self.cx)) {
+            if !prefs.launch_in_new_window
+                || (crate::workspace::can_restore_win_e_session(prefs)
+                    && !crate::workspace::has_browser_window(self.cx))
+            {
                 crate::workspace::route_ipc_shown(crate::workspace::WIN_E_ARG.to_string(), self.cx);
                 return;
             }
             // (in front: this program is not the one in front when the key comes, issue 367)
-            if let Some(rf_win::switcher::activate::Outcome::Flashed) = crate::open_main_window_in_front(None, self.cx) {
-                log::info!("win+e: Windows would not let the new window come to the front; its taskbar button flashes");
+            if let Some(rf_win::switcher::activate::Outcome::Flashed) =
+                crate::open_main_window_in_front(None, self.cx)
+            {
+                log::info!(
+                    "win+e: Windows would not let the new window come to the front; its taskbar button flashes"
+                );
             }
             return;
         }
@@ -401,19 +426,28 @@ impl Actions for GpuiActions<'_> {
     }
 
     fn show_input_panel(&mut self, view: View) {
-        self.cx.background_executor().spawn(async move {
-            if let Err(e) = input_panel::show(view) {
-                log::warn!("{}: the Windows input panel request failed: {e}", view.shortcut());
-            }
-        }).detach();
+        self.cx
+            .background_executor()
+            .spawn(async move {
+                if let Err(e) = input_panel::show(view) {
+                    log::warn!(
+                        "{}: the Windows input panel request failed: {e}",
+                        view.shortcut()
+                    );
+                }
+            })
+            .detach();
     }
     fn next_layout(&mut self) {
         // (a message to another program's window: off the UI thread, like the input panel)
-        self.cx.background_executor().spawn(async move {
-            if !input_panel::next_keyboard_layout() {
-                log::info!("win+space: no window in front to switch the keyboard layout of");
-            }
-        }).detach();
+        self.cx
+            .background_executor()
+            .spawn(async move {
+                if !input_panel::next_keyboard_layout() {
+                    log::info!("win+space: no window in front to switch the keyboard layout of");
+                }
+            })
+            .detach();
     }
 
     fn dock_app(&mut self, n: u8) {
@@ -456,19 +490,29 @@ impl Actions for GpuiActions<'_> {
 pub(crate) fn toggle_show_desktop() {
     use rf_win::desktop::showdesktop::{Driver, SystemOps};
     static DRIVER: parking_lot::Mutex<Option<Driver<SystemOps>>> = parking_lot::Mutex::new(None);
-    let spawned = std::thread::Builder::new().name("rf-show-desktop".into()).spawn(|| {
-        // Over Explorer's own desktop (no cover of ours): Explorer's Show Desktop. Ours minimizes the windows that have a minimize box
-        // and then raises OUR desktop above the rest; without our desktop there was nothing to raise, so a program with no minimize
-        // box (a game launcher drawing its own frame) stayed in front (issue 1811). Explorer's puts its desktop above those too.
-        let driver_busy = DRIVER.lock().as_ref().is_some_and(|d| d.showing());
-        if !driver_busy && !rf_win::desktop::cover::has_covers() && rf_win::desktop::showdesktop::explorer_running() {
-            match rf_win::desktop::showdesktop::explorer_toggle_desktop() {
-                Ok(()) => return,
-                Err(e) => log::info!("show desktop: Explorer's did not answer ({e}), ours instead"),
+    let spawned = std::thread::Builder::new()
+        .name("rf-show-desktop".into())
+        .spawn(|| {
+            // Over Explorer's own desktop (no cover of ours): Explorer's Show Desktop. Ours minimizes the windows that have a minimize box
+            // and then raises OUR desktop above the rest; without our desktop there was nothing to raise, so a program with no minimize
+            // box (a game launcher drawing its own frame) stayed in front (issue 1811). Explorer's puts its desktop above those too.
+            let driver_busy = DRIVER.lock().as_ref().is_some_and(|d| d.showing());
+            if !driver_busy
+                && !rf_win::desktop::cover::has_covers()
+                && rf_win::desktop::showdesktop::explorer_running()
+            {
+                match rf_win::desktop::showdesktop::explorer_toggle_desktop() {
+                    Ok(()) => return,
+                    Err(e) => {
+                        log::info!("show desktop: Explorer's did not answer ({e}), ours instead")
+                    }
+                }
             }
-        }
-        DRIVER.lock().get_or_insert_with(|| Driver::new(SystemOps)).toggle_show_desktop();
-    });
+            DRIVER
+                .lock()
+                .get_or_insert_with(|| Driver::new(SystemOps))
+                .toggle_show_desktop();
+        });
     if let Err(e) = spawned {
         log::warn!("win+d: the thread did not start: {e}");
     }
@@ -535,12 +579,30 @@ pub fn watch(cx: &mut App, role: Role) {
         let mut last = None;
         loop {
             cx.background_executor().timer(Duration::from_secs(4)).await;
-            let now = cx.update(|cx| (rf_win::default_fm::is_enabled(rf_win::default_fm::CLASSES), cx.try_global::<Settings>().is_some_and(|s| s.dock_enabled)));
+            let now = cx.update(|cx| {
+                (
+                    rf_win::default_fm::is_enabled(rf_win::default_fm::CLASSES),
+                    cx.try_global::<Settings>().is_some_and(|s| s.dock_enabled),
+                )
+            });
             // (the file manager's process also asks whether the dock it would leave Win+E to is there at all)
-            let answers = if role == Role::Main && now.1 { cx.background_executor().spawn(async { crate::dock::control::is_running() }).await } else { true };
+            let answers = if role == Role::Main && now.1 {
+                cx.background_executor()
+                    .spawn(async { crate::dock::control::is_running() })
+                    .await
+            } else {
+                true
+            };
             let was = DOCK_ANSWERS.swap(answers, std::sync::atomic::Ordering::Relaxed);
             if role == Role::Main && now.0 && now.1 && was != answers {
-                log::info!("keys: the dock {}", if answers { "answers again: Win+E is left to it" } else { "does not answer: the file manager takes Win+E" });
+                log::info!(
+                    "keys: the dock {}",
+                    if answers {
+                        "answers again: Win+E is left to it"
+                    } else {
+                        "does not answer: the file manager takes Win+E"
+                    }
+                );
             }
             let now = (now.0, now.1, answers);
             if last.is_some_and(|l| l != now) || was != answers {
@@ -558,8 +620,16 @@ fn apply(cx: &mut App, role: Role) {
         Role::Dock => cx.try_global::<Settings>().map_or((false, false), wanted),
         Role::Main => (false, false),
     };
-    let dock_enabled = dock_in_charge(role, cx.try_global::<Settings>().is_some_and(|s| s.dock_enabled), DOCK_ANSWERS.load(std::sync::atomic::Ordering::Relaxed));
-    let win_e = win_e_wanted(role, rf_win::default_fm::is_enabled(rf_win::default_fm::CLASSES), dock_enabled);
+    let dock_enabled = dock_in_charge(
+        role,
+        cx.try_global::<Settings>().is_some_and(|s| s.dock_enabled),
+        DOCK_ANSWERS.load(std::sync::atomic::Ordering::Relaxed),
+    );
+    let win_e = win_e_wanted(
+        role,
+        rf_win::default_fm::is_enabled(rf_win::default_fm::CLASSES),
+        dock_enabled,
+    );
     if !win && !alt && !win_e {
         stop_because(cx, "both settings are off");
         if role == Role::Dock {
@@ -571,27 +641,43 @@ fn apply(cx: &mut App, role: Role) {
         start(cx);
     }
     let combos = role == Role::Dock && combos_wanted(win, super::live::current());
-    let win_search = cx.try_global::<Settings>().is_some_and(|s| s.dock_win_search);
+    let win_search = cx
+        .try_global::<Settings>()
+        .is_some_and(|s| s.dock_win_search);
     let host = cx.global_mut::<KeysHost>();
     host.service.set_combos(combos);
     host.service.set_win_e(win_e);
     // (the dock stands in for Windows' taskbar, whose Win+1 .. Win+9 then do nothing: issue 91, beside Explorer too)
-    host.service.set_digits(role == Role::Dock && win && dock_enabled);
+    host.service
+        .set_digits(role == Role::Dock && win && dock_enabled);
     // (Win+S and Win+Q only when asked for: Windows' search is what they always opened)
-    host.service.set_search(role == Role::Dock && win && dock_enabled && win_search);
+    host.service
+        .set_search(role == Role::Dock && win && dock_enabled && win_search);
     // (Win+A and Win+N, beside Explorer too: its Quick Settings and notification panel are not the dock's. Each only while the dock's
     // own panel is on, as the dock's own buttons open it only then)
-    let (own_cc, own_notes) = cx.try_global::<Settings>().map_or((false, false), |s| (s.dock_own_control_centre, s.dock_own_notifications));
+    let (own_cc, own_notes) = cx.try_global::<Settings>().map_or((false, false), |s| {
+        (s.dock_own_control_centre, s.dock_own_notifications)
+    });
     let host = cx.global_mut::<KeysHost>();
-    host.service.set_panels(role == Role::Dock && win && dock_enabled && own_cc, role == Role::Dock && win && dock_enabled && own_notes);
+    host.service.set_panels(
+        role == Role::Dock && win && dock_enabled && own_cc,
+        role == Role::Dock && win && dock_enabled && own_notes,
+    );
     match host.service.set_wanted(win, alt) {
         Ok(()) => {
             // the one line that says the layer is ready and what it does now (again when that changes, e.g. Explorer came back)
             let mut line = ready_line(win, alt, combos, host.log_only);
             if win_e && !combos {
                 // (with Win+E taken for the default file manager, only the other three chords are left to Explorer)
-                line = line.replace("Win+E, Win+D, Win+R and Win+Shift+S are left to Explorer", "Win+D, Win+R and Win+Shift+S are left to Explorer");
-                line = if win || alt { format!("{line}; Win+E opens rustyfiles (the default file manager)") } else { "keys: ready - Win+E opens rustyfiles (the default file manager)".to_string() };
+                line = line.replace(
+                    "Win+E, Win+D, Win+R and Win+Shift+S are left to Explorer",
+                    "Win+D, Win+R and Win+Shift+S are left to Explorer",
+                );
+                line = if win || alt {
+                    format!("{line}; Win+E opens rustyfiles (the default file manager)")
+                } else {
+                    "keys: ready - Win+E opens rustyfiles (the default file manager)".to_string()
+                };
             }
             if line != host.last_ready {
                 log::info!("{line}");
@@ -642,7 +728,9 @@ fn stop_because(cx: &mut App, why: &str) {
 fn start(cx: &mut App) {
     let log_only = log_only_from(std::env::var(ENV_LOG_ONLY).ok().as_deref());
     if log_only {
-        log::info!("keys: log-only mode ({ENV_LOG_ONLY}): decisions are logged, no key is swallowed or sent, nothing is opened");
+        log::info!(
+            "keys: log-only mode ({ENV_LOG_ONLY}): decisions are logged, no key is swallowed or sent, nothing is opened"
+        );
     }
     let (tx, mut rx) = futures::channel::mpsc::unbounded::<Posted>();
     let deliver: Deliver = Arc::new(move |p| {
@@ -656,13 +744,21 @@ fn start(cx: &mut App) {
     });
     let beat = cx.spawn(async move |cx| {
         loop {
-            cx.background_executor().timer(Duration::from_millis(HEARTBEAT_EVERY_MS)).await;
+            cx.background_executor()
+                .timer(Duration::from_millis(HEARTBEAT_EVERY_MS))
+                .await;
             if !cx.update(beat_once) {
                 break;
             }
         }
     });
-    cx.set_global(KeysHost { service, log_only, last_ready: String::new(), _beat: beat, _posts: posts });
+    cx.set_global(KeysHost {
+        service,
+        log_only,
+        last_ready: String::new(),
+        _beat: beat,
+        _posts: posts,
+    });
 }
 
 /// One beat: proves this thread is alive to the hook and lets the service look at the hook. False when the layer is gone.
@@ -670,16 +766,28 @@ fn beat_once(cx: &mut App) -> bool {
     if !cx.has_global::<KeysHost>() {
         return false;
     }
-    let fullscreen = windows_switcher_takes_full_screen(crate::dock::is_fullscreen(cx), super::live::current());
-    if matches!(cx.global_mut::<KeysHost>().service.heartbeat(fullscreen), Beat::GaveUp) {
+    let fullscreen =
+        windows_switcher_takes_full_screen(crate::dock::is_fullscreen(cx), super::live::current());
+    if matches!(
+        cx.global_mut::<KeysHost>().service.heartbeat(fullscreen),
+        Beat::GaveUp
+    ) {
         log::debug!("keys: the layer has given up");
     }
     true
 }
 
 fn on_posted(p: Posted, cx: &mut App) {
-    let Some((log_only, shared)) = cx.try_global::<KeysHost>().and_then(|h| h.service.shared().map(|s| (h.log_only, s))) else { return };
-    let mut actions = GpuiActions { cx, shared: shared.clone() };
+    let Some((log_only, shared)) = cx
+        .try_global::<KeysHost>()
+        .and_then(|h| h.service.shared().map(|s| (h.log_only, s)))
+    else {
+        return;
+    };
+    let mut actions = GpuiActions {
+        cx,
+        shared: shared.clone(),
+    };
     handle(p, log_only, &shared, &mut actions);
 }
 
@@ -689,13 +797,31 @@ mod win_e_tests {
 
     #[test]
     fn win_e_is_taken_by_one_process_only_and_only_for_the_default_file_manager() {
-        assert!(!win_e_wanted(Role::Dock, false, true) && !win_e_wanted(Role::Main, false, false), "not the default file manager: never");
-        assert!(win_e_wanted(Role::Dock, true, true), "the dock runs: the dock takes it");
-        assert!(!win_e_wanted(Role::Main, true, true), "... and the file manager leaves it to the dock");
-        assert!(win_e_wanted(Role::Main, true, false), "no dock: the file manager takes it");
+        assert!(
+            !win_e_wanted(Role::Dock, false, true) && !win_e_wanted(Role::Main, false, false),
+            "not the default file manager: never"
+        );
+        assert!(
+            win_e_wanted(Role::Dock, true, true),
+            "the dock runs: the dock takes it"
+        );
+        assert!(
+            !win_e_wanted(Role::Main, true, true),
+            "... and the file manager leaves it to the dock"
+        );
+        assert!(
+            win_e_wanted(Role::Main, true, false),
+            "no dock: the file manager takes it"
+        );
         // the Dock switched on but its process gone: the file manager acts as if there were none
-        assert!(!super::dock_in_charge(Role::Main, true, false) && super::dock_in_charge(Role::Main, true, true));
-        assert!(super::dock_in_charge(Role::Dock, true, false), "the dock itself never waits for itself");
+        assert!(
+            !super::dock_in_charge(Role::Main, true, false)
+                && super::dock_in_charge(Role::Main, true, true)
+        );
+        assert!(
+            super::dock_in_charge(Role::Dock, true, false),
+            "the dock itself never waits for itself"
+        );
         assert!(!super::dock_in_charge(Role::Main, false, true));
     }
 }
@@ -703,17 +829,20 @@ mod win_e_tests {
 #[cfg(test)]
 mod tests {
     // (explicit names: `super::*` would bring in the toolkit's own `test` attribute, which replaces the standard one)
-    use super::{Actions, Settings, combos_wanted, handle, is_windows_start, log_only_from, ready_line, wanted, windows_switcher_takes_full_screen};
+    use super::{
+        Actions, Settings, combos_wanted, handle, is_windows_start, log_only_from, ready_line,
+        wanted, windows_switcher_takes_full_screen,
+    };
     use rf_win::shellhost::input_panel::View;
+    use rf_win::switcher::chord::Dir;
     use rf_win::switcher::chord::{Effect, Scope};
+    use rf_win::switcher::hook::{FakeFeed, LLKHF_ALTDOWN, VK_LMENU, VK_TAB};
     use rf_win::winkey::fakes::FakeCanary;
+    use rf_win::winkey::fakes::{FakeMask, FakeProbe};
+    use rf_win::winkey::{Clock, KeyProbe};
     use rf_win::winkey::{Combo, Deliver, KeyService, Posted, Shared};
     use std::sync::Arc;
     use std::time::Duration;
-    use rf_win::switcher::chord::Dir;
-    use rf_win::switcher::hook::{FakeFeed, LLKHF_ALTDOWN, VK_LMENU, VK_TAB};
-    use rf_win::winkey::fakes::{FakeMask, FakeProbe};
-    use rf_win::winkey::{Clock, KeyProbe};
 
     #[derive(Default)]
     struct Fake {
@@ -828,7 +957,12 @@ mod tests {
         assert!(actions.input_panels.is_empty());
 
         for view in [View::Emoji, View::Clipboard] {
-            handle(Posted::WinCombo(Combo::InputPanel(view)), false, &shared, &mut actions);
+            handle(
+                Posted::WinCombo(Combo::InputPanel(view)),
+                false,
+                &shared,
+                &mut actions,
+            );
         }
         assert_eq!(actions.input_panels, [View::Emoji, View::Clipboard]);
     }
@@ -837,20 +971,49 @@ mod tests {
     fn both_layers_come_with_the_dock_switch_unless_their_own_values_hold_them_off() {
         let d = Settings::default();
         assert_eq!(wanted(&d), (false, false), "the dock is off: no hook");
-        assert_eq!(wanted(&Settings::parse_lenient_pub("theme = \"dark\"\n").unwrap()), (false, false));
-        let on = Settings { dock_enabled: true, ..Default::default() };
+        assert_eq!(
+            wanted(&Settings::parse_lenient_pub("theme = \"dark\"\n").unwrap()),
+            (false, false)
+        );
+        let on = Settings {
+            dock_enabled: true,
+            ..Default::default()
+        };
         assert_eq!(wanted(&on), (true, true));
         let text = toml::to_string(&on).unwrap();
         let back = Settings::parse_lenient_pub(&text).unwrap();
         assert_eq!(wanted(&back), (true, true));
         // wrong values hold the layer off (a typo must not install a keyboard hook); a false does too
-        assert_eq!(wanted(&Settings::parse_lenient_pub("dock_enabled = true\nshell_win_key = \"evet\"\nshell_own_switcher = 3\n").unwrap()), (false, false));
-        let own_off = Settings { dock_enabled: true, shell_win_key: true, dock_own_start: false, ..Default::default() };
-        assert!(!wanted(&own_off).0, "our Start off: the Windows key is Windows' own (issue 155)");
-        let one = Settings { dock_enabled: true, shell_win_key: false, ..Default::default() };
+        assert_eq!(
+            wanted(
+                &Settings::parse_lenient_pub(
+                    "dock_enabled = true\nshell_win_key = \"evet\"\nshell_own_switcher = 3\n"
+                )
+                .unwrap()
+            ),
+            (false, false)
+        );
+        let own_off = Settings {
+            dock_enabled: true,
+            shell_win_key: true,
+            dock_own_start: false,
+            ..Default::default()
+        };
+        assert!(
+            !wanted(&own_off).0,
+            "our Start off: the Windows key is Windows' own (issue 155)"
+        );
+        let one = Settings {
+            dock_enabled: true,
+            shell_win_key: false,
+            ..Default::default()
+        };
         assert_eq!(wanted(&one), (false, true));
         // the file an older build saved: every part false, the dock on: no hook is installed by the update
-        let old = Settings::parse_lenient_pub("dock_enabled = true\nshell_win_key = false\nshell_own_switcher = false\n").unwrap();
+        let old = Settings::parse_lenient_pub(
+            "dock_enabled = true\nshell_win_key = false\nshell_own_switcher = false\n",
+        )
+        .unwrap();
         assert_eq!(wanted(&old), (false, false));
     }
 
@@ -866,16 +1029,28 @@ mod tests {
 
     #[test]
     fn windows_own_start_is_told_from_any_other_window_in_front() {
-        assert!(is_windows_start("0x1a2b StartMenuExperienceHost.exe[4120] Windows.UI.Core.CoreWindow 'Başlat'"));
-        assert!(is_windows_start("0x77 SearchHost.exe[991] Windows.UI.Core.CoreWindow 'Ara'"));
+        assert!(is_windows_start(
+            "0x1a2b StartMenuExperienceHost.exe[4120] Windows.UI.Core.CoreWindow 'Başlat'"
+        ));
+        assert!(is_windows_start(
+            "0x77 SearchHost.exe[991] Windows.UI.Core.CoreWindow 'Ara'"
+        ));
         assert!(!is_windows_start("0x5 rustyfiles.exe[10] Zed::Window ''"));
-        assert!(!is_windows_start("0x9 chrome.exe[7] Chrome_WidgetWin_1 'start menu experience host - Google'"), "a title does not make it Start");
+        assert!(
+            !is_windows_start(
+                "0x9 chrome.exe[7] Chrome_WidgetWin_1 'start menu experience host - Google'"
+            ),
+            "a title does not make it Start"
+        );
         assert!(!is_windows_start("none"));
     }
 
     #[test]
     fn a_tap_toggles_the_start_panel_and_says_so() {
-        let mut f = Fake { start_works: true, ..Default::default() };
+        let mut f = Fake {
+            start_works: true,
+            ..Default::default()
+        };
         handle(Posted::StartTap, false, &shared(), &mut f);
         assert_eq!((f.started, f.windows_started), (1, 0));
         assert_eq!(f.lines, vec!["start: toggled"]);
@@ -884,10 +1059,16 @@ mod tests {
     #[test]
     fn a_tap_whose_panel_could_not_open_asks_windows_for_its_start_and_does_not_say_toggled() {
         // the mask key had already kept Windows' Start shut for this tap
-        let mut f = Fake { start_works: false, ..Default::default() };
+        let mut f = Fake {
+            start_works: false,
+            ..Default::default()
+        };
         handle(Posted::StartTap, false, &shared(), &mut f);
         assert_eq!((f.started, f.windows_started), (1, 1));
-        assert_eq!(f.lines, vec!["start: our panel could not be opened; Windows' Start was asked for"]);
+        assert_eq!(
+            f.lines,
+            vec!["start: our panel could not be opened; Windows' Start was asked for"]
+        );
     }
 
     #[test]
@@ -895,12 +1076,57 @@ mod tests {
         let mut f = Fake::default();
         let s = shared();
         handle(Posted::StartTap, true, &s, &mut f);
-        handle(Posted::Chord { effect: Effect::Open { scope: Scope::AllWindows, backwards: false }, seq: 1 }, true, &s, &mut f);
-        handle(Posted::Chord { effect: Effect::Step { backwards: false }, seq: 1 }, true, &s, &mut f);
-        handle(Posted::Chord { effect: Effect::Choose, seq: 1 }, true, &s, &mut f);
-        handle(Posted::Chord { effect: Effect::Cancel, seq: 1 }, true, &s, &mut f);
+        handle(
+            Posted::Chord {
+                effect: Effect::Open {
+                    scope: Scope::AllWindows,
+                    backwards: false,
+                },
+                seq: 1,
+            },
+            true,
+            &s,
+            &mut f,
+        );
+        handle(
+            Posted::Chord {
+                effect: Effect::Step { backwards: false },
+                seq: 1,
+            },
+            true,
+            &s,
+            &mut f,
+        );
+        handle(
+            Posted::Chord {
+                effect: Effect::Choose,
+                seq: 1,
+            },
+            true,
+            &s,
+            &mut f,
+        );
+        handle(
+            Posted::Chord {
+                effect: Effect::Cancel,
+                seq: 1,
+            },
+            true,
+            &s,
+            &mut f,
+        );
         handle(Posted::Lost, true, &s, &mut f);
-        assert_eq!((f.started, f.windows_started, f.opened.len(), f.applied.len(), f.closed), (0, 0, 0, 0, 0), "log-only opens, toggles and applies nothing");
+        assert_eq!(
+            (
+                f.started,
+                f.windows_started,
+                f.opened.len(),
+                f.applied.len(),
+                f.closed
+            ),
+            (0, 0, 0, 0, 0),
+            "log-only opens, toggles and applies nothing"
+        );
         assert!(f.lines.iter().all(|l| l.contains("would")), "{:?}", f.lines);
         assert_eq!(f.lines.len(), 4);
         assert_eq!(s.take_reset(), None, "and gives nothing up");
@@ -908,47 +1134,141 @@ mod tests {
 
     #[test]
     fn the_chord_opens_the_switcher_then_drives_it() {
-        let mut f = Fake { can_open: true, ..Default::default() };
+        let mut f = Fake {
+            can_open: true,
+            ..Default::default()
+        };
         let s = shared();
-        handle(Posted::Chord { effect: Effect::Open { scope: Scope::ThisApp, backwards: true }, seq: 4 }, false, &s, &mut f);
+        handle(
+            Posted::Chord {
+                effect: Effect::Open {
+                    scope: Scope::ThisApp,
+                    backwards: true,
+                },
+                seq: 4,
+            },
+            false,
+            &s,
+            &mut f,
+        );
         assert_eq!(f.opened, vec![(Scope::ThisApp, true, 4)]);
-        handle(Posted::Chord { effect: Effect::Step { backwards: false }, seq: 4 }, false, &s, &mut f);
-        handle(Posted::Chord { effect: Effect::Move(Dir::Left), seq: 4 }, false, &s, &mut f);
-        handle(Posted::Chord { effect: Effect::Choose, seq: 4 }, false, &s, &mut f);
-        assert_eq!(f.applied, vec![Effect::Step { backwards: false }, Effect::Move(Dir::Left), Effect::Choose]);
+        handle(
+            Posted::Chord {
+                effect: Effect::Step { backwards: false },
+                seq: 4,
+            },
+            false,
+            &s,
+            &mut f,
+        );
+        handle(
+            Posted::Chord {
+                effect: Effect::Move(Dir::Left),
+                seq: 4,
+            },
+            false,
+            &s,
+            &mut f,
+        );
+        handle(
+            Posted::Chord {
+                effect: Effect::Choose,
+                seq: 4,
+            },
+            false,
+            &s,
+            &mut f,
+        );
+        assert_eq!(
+            f.applied,
+            vec![
+                Effect::Step { backwards: false },
+                Effect::Move(Dir::Left),
+                Effect::Choose
+            ]
+        );
         assert_eq!(f.lines, vec!["switcher: opened", "switcher: chose"]);
         assert_eq!(s.take_reset(), None);
     }
 
     #[test]
     fn a_switcher_that_could_not_be_opened_gives_the_chord_up_at_once() {
-        let mut f = Fake { can_open: false, ..Default::default() };
+        let mut f = Fake {
+            can_open: false,
+            ..Default::default()
+        };
         let s = shared();
-        handle(Posted::Chord { effect: Effect::Open { scope: Scope::AllWindows, backwards: false }, seq: 9 }, false, &s, &mut f);
-        assert_eq!(s.take_reset(), Some(rf_win::winkey::shared::Reset { seq: 9, give_up: true }));
-        assert_eq!(f.lines, vec!["switcher: could not be opened; the chord was given up"]);
+        handle(
+            Posted::Chord {
+                effect: Effect::Open {
+                    scope: Scope::AllWindows,
+                    backwards: false,
+                },
+                seq: 9,
+            },
+            false,
+            &s,
+            &mut f,
+        );
+        assert_eq!(
+            s.take_reset(),
+            Some(rf_win::winkey::shared::Reset {
+                seq: 9,
+                give_up: true
+            })
+        );
+        assert_eq!(
+            f.lines,
+            vec!["switcher: could not be opened; the chord was given up"]
+        );
     }
 
     #[test]
     fn a_layer_that_lost_track_closes_the_switcher_only_if_one_is_open() {
-        let mut f = Fake { switcher_up: true, ..Default::default() };
+        let mut f = Fake {
+            switcher_up: true,
+            ..Default::default()
+        };
         let s = shared();
         handle(Posted::Lost, false, &s, &mut f);
-        assert_eq!(f.lines, vec!["switcher: closed (the keyboard layer lost track of the chord)"]);
+        assert_eq!(
+            f.lines,
+            vec!["switcher: closed (the keyboard layer lost track of the chord)"]
+        );
         handle(Posted::Lost, false, &s, &mut f);
         assert_eq!(f.closed, 2);
-        assert_eq!(f.lines.len(), 1, "no switcher was open the second time: nothing to say");
+        assert_eq!(
+            f.lines.len(),
+            1,
+            "no switcher was open the second time: nothing to say"
+        );
     }
 
     #[test]
     fn no_log_line_names_a_key() {
         // every line this module can write, from the code that writes them
         let src = include_str!("keylayer.rs");
-        let code: String = src.split("#[cfg(test)]").next().unwrap_or(src).lines().filter(|l| !l.trim_start().starts_with("//")).collect::<Vec<_>>().join("\n");
-        for stmt in code.split("a.log(").skip(1).chain(code.split("log::").skip(1)) {
+        let code: String = src
+            .split("#[cfg(test)]")
+            .next()
+            .unwrap_or(src)
+            .lines()
+            .filter(|l| !l.trim_start().starts_with("//"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        for stmt in code
+            .split("a.log(")
+            .skip(1)
+            .chain(code.split("log::").skip(1))
+        {
             let line = stmt.split(';').next().unwrap_or("");
-            for banned in ["vk", "scan", "flags", "Key::", "RawKey", "KeyInput", "{p", "{effect", "{:?}"] {
-                assert!(!line.contains(banned), "a log line mentions `{banned}`: {line}");
+            for banned in [
+                "vk", "scan", "flags", "Key::", "RawKey", "KeyInput", "{p", "{effect", "{:?}",
+            ] {
+                assert!(
+                    !line.contains(banned),
+                    "a log line mentions `{banned}`: {line}"
+                );
             }
         }
     }
@@ -969,7 +1289,15 @@ mod tests {
         let clock = Arc::new(Clock::manual());
         clock.set(50);
         let mask = Arc::new(FakeMask::default());
-        let mut svc = KeyService::new(FakeFeed::default(), mask.clone(), Box::new(SharedProbe(Arc::new(FakeProbe::default()))), Box::new(FakeCanary::default()), deliver, clock, false);
+        let mut svc = KeyService::new(
+            FakeFeed::default(),
+            mask.clone(),
+            Box::new(SharedProbe(Arc::new(FakeProbe::default()))),
+            Box::new(FakeCanary::default()),
+            deliver,
+            clock,
+            false,
+        );
         svc.set_wanted(false, true).unwrap();
         let shared = svc.shared().unwrap();
         let f = svc.feed_mut();
@@ -984,7 +1312,10 @@ mod tests {
             std::thread::sleep(Duration::from_millis(5));
         }
         let posts = got.lock().clone();
-        let mut fake = Fake { can_open: true, ..Default::default() };
+        let mut fake = Fake {
+            can_open: true,
+            ..Default::default()
+        };
         for p in posts {
             handle(p, false, &shared, &mut fake);
         }
@@ -1000,11 +1331,22 @@ mod tests {
         let deliver: Deliver = Arc::new(move |p| g.lock().push(p));
         let clock = Arc::new(Clock::manual());
         clock.set(50);
-        let mut svc = KeyService::new(FakeFeed::default(), Arc::new(FakeMask::default()), Box::new(SharedProbe(Arc::new(FakeProbe::default()))), Box::new(FakeCanary::default()), deliver, clock, false);
+        let mut svc = KeyService::new(
+            FakeFeed::default(),
+            Arc::new(FakeMask::default()),
+            Box::new(SharedProbe(Arc::new(FakeProbe::default()))),
+            Box::new(FakeCanary::default()),
+            deliver,
+            clock,
+            false,
+        );
         svc.set_wanted(true, true).unwrap();
         let shared = svc.shared().unwrap();
         svc.feed_mut().push_raw(VK_LMENU, 0x38, LLKHF_ALTDOWN, true);
-        assert!(svc.feed_mut().push_raw(VK_TAB, 0x0F, LLKHF_ALTDOWN, true), "swallowed first");
+        assert!(
+            svc.feed_mut().push_raw(VK_TAB, 0x0F, LLKHF_ALTDOWN, true),
+            "swallowed first"
+        );
         for _ in 0..400 {
             if !got.lock().is_empty() {
                 break;
@@ -1012,18 +1354,39 @@ mod tests {
             std::thread::sleep(Duration::from_millis(5));
         }
         let first = got.lock()[0];
-        let mut fake = Fake { can_open: false, ..Default::default() };
+        let mut fake = Fake {
+            can_open: false,
+            ..Default::default()
+        };
         handle(first, false, &shared, &mut fake);
         svc.feed_mut().push_raw(VK_TAB, 0x0F, LLKHF_ALTDOWN, false);
-        assert!(!svc.feed_mut().push_raw(VK_TAB, 0x0F, LLKHF_ALTDOWN, true), "given up: the next Tab is Windows'");
+        assert!(
+            !svc.feed_mut().push_raw(VK_TAB, 0x0F, LLKHF_ALTDOWN, true),
+            "given up: the next Tab is Windows'"
+        );
     }
 
     #[test]
     fn the_keyboard_layer_calls_no_window_function_of_its_own() {
         // the file asks the switcher and the dock for everything, and never touches a window handle or a hook itself
         let src = include_str!("keylayer.rs");
-        let code: String = src.split("#[cfg(test)]").next().unwrap_or(src).lines().filter(|l| !l.trim_start().starts_with("//")).collect::<Vec<_>>().join("\n");
-        for banned in ["SetWindowsHookEx", "SendInput", "RegisterHotKey", "SetWindowPos", "ShowWindow", "PostMessage", "SendMessage"] {
+        let code: String = src
+            .split("#[cfg(test)]")
+            .next()
+            .unwrap_or(src)
+            .lines()
+            .filter(|l| !l.trim_start().starts_with("//"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        for banned in [
+            "SetWindowsHookEx",
+            "SendInput",
+            "RegisterHotKey",
+            "SetWindowPos",
+            "ShowWindow",
+            "PostMessage",
+            "SendMessage",
+        ] {
             assert!(!code.contains(banned), "{banned}");
         }
     }
@@ -1031,50 +1394,107 @@ mod tests {
     #[test]
     fn win_e_opens_a_file_window_and_win_d_shows_the_desktop_and_each_says_so() {
         let mut f = Fake::default();
-        handle(Posted::WinCombo(rf_win::winkey::Combo::Explorer), false, &shared(), &mut f);
-        handle(Posted::WinCombo(rf_win::winkey::Combo::Desktop), false, &shared(), &mut f);
+        handle(
+            Posted::WinCombo(rf_win::winkey::Combo::Explorer),
+            false,
+            &shared(),
+            &mut f,
+        );
+        handle(
+            Posted::WinCombo(rf_win::winkey::Combo::Desktop),
+            false,
+            &shared(),
+            &mut f,
+        );
         assert_eq!((f.files, f.desktops), (1, 1));
-        assert_eq!(f.lines, vec!["win+e: opened a file window", "win+d: show desktop toggled"]);
+        assert_eq!(
+            f.lines,
+            vec!["win+e: opened a file window", "win+d: show desktop toggled"]
+        );
     }
 
     #[test]
     fn win_space_switches_the_layout_and_nothing_in_log_only_mode() {
         let mut f = Fake::default();
-        handle(Posted::WinCombo(rf_win::winkey::Combo::NextLayout), true, &shared(), &mut f);
+        handle(
+            Posted::WinCombo(rf_win::winkey::Combo::NextLayout),
+            true,
+            &shared(),
+            &mut f,
+        );
         assert_eq!(f.layouts, 0);
         assert!(f.lines.last().unwrap().contains("would"));
-        handle(Posted::WinCombo(rf_win::winkey::Combo::NextLayout), false, &shared(), &mut f);
+        handle(
+            Posted::WinCombo(rf_win::winkey::Combo::NextLayout),
+            false,
+            &shared(),
+            &mut f,
+        );
         assert_eq!(f.layouts, 1);
     }
 
     #[test]
     fn win_shift_s_starts_the_screen_snip_and_says_so() {
         let mut f = Fake::default();
-        handle(Posted::WinCombo(rf_win::winkey::Combo::Snip), false, &shared(), &mut f);
+        handle(
+            Posted::WinCombo(rf_win::winkey::Combo::Snip),
+            false,
+            &shared(),
+            &mut f,
+        );
         assert_eq!((f.snips, f.files, f.desktops), (1, 0, 0));
         assert_eq!(f.lines, vec!["win+shift+s: screen snip started"]);
     }
 
     #[test]
     fn win_r_opens_the_run_dialog_or_falls_back_to_quick_search() {
-        let mut ok = Fake { run_works: true, ..Default::default() };
-        handle(Posted::WinCombo(rf_win::winkey::Combo::Run), false, &shared(), &mut ok);
+        let mut ok = Fake {
+            run_works: true,
+            ..Default::default()
+        };
+        handle(
+            Posted::WinCombo(rf_win::winkey::Combo::Run),
+            false,
+            &shared(),
+            &mut ok,
+        );
         assert_eq!((ok.runs, ok.quick_searches), (1, 0));
         assert_eq!(ok.lines, vec!["win+r: opened the Run dialog"]);
 
-        let mut fb = Fake { run_works: false, ..Default::default() };
-        handle(Posted::WinCombo(rf_win::winkey::Combo::Run), false, &shared(), &mut fb);
+        let mut fb = Fake {
+            run_works: false,
+            ..Default::default()
+        };
+        handle(
+            Posted::WinCombo(rf_win::winkey::Combo::Run),
+            false,
+            &shared(),
+            &mut fb,
+        );
         assert_eq!((fb.runs, fb.quick_searches), (1, 1));
-        assert_eq!(fb.lines, vec!["win+r: Windows' Run dialog could not be opened; quick search was opened"]);
+        assert_eq!(
+            fb.lines,
+            vec!["win+r: Windows' Run dialog could not be opened; quick search was opened"]
+        );
     }
 
     #[test]
     fn win_i_opens_windows_settings_and_nothing_in_log_only_mode() {
         let mut f = Fake::default();
-        handle(Posted::WinCombo(rf_win::winkey::Combo::Settings), true, &shared(), &mut f);
+        handle(
+            Posted::WinCombo(rf_win::winkey::Combo::Settings),
+            true,
+            &shared(),
+            &mut f,
+        );
         assert_eq!(f.settings, 0);
         assert!(f.lines.last().unwrap().contains("would"));
-        handle(Posted::WinCombo(rf_win::winkey::Combo::Settings), false, &shared(), &mut f);
+        handle(
+            Posted::WinCombo(rf_win::winkey::Combo::Settings),
+            false,
+            &shared(),
+            &mut f,
+        );
         assert_eq!(f.settings, 1);
         assert_eq!(f.lines.last().unwrap(), "win+i: opened Windows Settings");
     }
@@ -1082,34 +1502,99 @@ mod tests {
     #[test]
     fn win_s_opens_the_docks_search_and_says_so() {
         let mut f = Fake::default();
-        handle(Posted::WinCombo(rf_win::winkey::Combo::Search), false, &shared(), &mut f);
+        handle(
+            Posted::WinCombo(rf_win::winkey::Combo::Search),
+            false,
+            &shared(),
+            &mut f,
+        );
         assert_eq!((f.searches, f.snips), (1, 0));
         assert_eq!(f.lines, vec!["win+s: the dock's search"]);
         let mut f = Fake::default();
-        handle(Posted::WinCombo(rf_win::winkey::Combo::Search), true, &shared(), &mut f);
+        handle(
+            Posted::WinCombo(rf_win::winkey::Combo::Search),
+            true,
+            &shared(),
+            &mut f,
+        );
         assert_eq!(f.searches, 0, "log only: nothing opens");
     }
 
     #[test]
     fn win_a_and_win_n_open_the_docks_panels_and_say_so() {
         let mut f = Fake::default();
-        handle(Posted::WinCombo(rf_win::winkey::Combo::ControlCentre), false, &shared(), &mut f);
-        handle(Posted::WinCombo(rf_win::winkey::Combo::Notifications), false, &shared(), &mut f);
-        assert_eq!(f.lines, vec!["win+a: the dock's control centre", "win+n: the dock's notifications"]);
+        handle(
+            Posted::WinCombo(rf_win::winkey::Combo::ControlCentre),
+            false,
+            &shared(),
+            &mut f,
+        );
+        handle(
+            Posted::WinCombo(rf_win::winkey::Combo::Notifications),
+            false,
+            &shared(),
+            &mut f,
+        );
+        assert_eq!(
+            f.lines,
+            vec![
+                "win+a: the dock's control centre",
+                "win+n: the dock's notifications"
+            ]
+        );
         let mut f = Fake::default();
-        handle(Posted::WinCombo(rf_win::winkey::Combo::ControlCentre), true, &shared(), &mut f);
-        handle(Posted::WinCombo(rf_win::winkey::Combo::Notifications), true, &shared(), &mut f);
-        assert_eq!(f.lines, vec!["win+a: would open the dock's control centre (log only)", "win+n: would open the dock's notifications (log only)"]);
+        handle(
+            Posted::WinCombo(rf_win::winkey::Combo::ControlCentre),
+            true,
+            &shared(),
+            &mut f,
+        );
+        handle(
+            Posted::WinCombo(rf_win::winkey::Combo::Notifications),
+            true,
+            &shared(),
+            &mut f,
+        );
+        assert_eq!(
+            f.lines,
+            vec![
+                "win+a: would open the dock's control centre (log only)",
+                "win+n: would open the dock's notifications (log only)"
+            ]
+        );
     }
 
     #[test]
     fn in_log_only_mode_the_chords_open_and_toggle_nothing() {
         let mut f = Fake::default();
-        handle(Posted::WinCombo(rf_win::winkey::Combo::Explorer), true, &shared(), &mut f);
-        handle(Posted::WinCombo(rf_win::winkey::Combo::Desktop), true, &shared(), &mut f);
-        handle(Posted::WinCombo(rf_win::winkey::Combo::Run), true, &shared(), &mut f);
-        handle(Posted::WinCombo(rf_win::winkey::Combo::Snip), true, &shared(), &mut f);
-        assert_eq!((f.files, f.desktops, f.runs, f.quick_searches, f.snips), (0, 0, 0, 0, 0));
+        handle(
+            Posted::WinCombo(rf_win::winkey::Combo::Explorer),
+            true,
+            &shared(),
+            &mut f,
+        );
+        handle(
+            Posted::WinCombo(rf_win::winkey::Combo::Desktop),
+            true,
+            &shared(),
+            &mut f,
+        );
+        handle(
+            Posted::WinCombo(rf_win::winkey::Combo::Run),
+            true,
+            &shared(),
+            &mut f,
+        );
+        handle(
+            Posted::WinCombo(rf_win::winkey::Combo::Snip),
+            true,
+            &shared(),
+            &mut f,
+        );
+        assert_eq!(
+            (f.files, f.desktops, f.runs, f.quick_searches, f.snips),
+            (0, 0, 0, 0, 0)
+        );
         assert!(f.lines.iter().all(|l| l.contains("would")), "{:?}", f.lines);
     }
 
@@ -1117,24 +1602,51 @@ mod tests {
     fn the_chords_are_ours_only_with_the_switch_on_and_no_explorer_as_the_shell() {
         use rf_win::shellhost::ShellMode::{Beside, Shell};
         assert!(combos_wanted(true, Some(Shell)));
-        assert!(!combos_wanted(true, Some(Beside)), "Explorer answers them itself");
-        assert!(!combos_wanted(true, None), "the host has not looked yet: left to Windows");
+        assert!(
+            !combos_wanted(true, Some(Beside)),
+            "Explorer answers them itself"
+        );
+        assert!(
+            !combos_wanted(true, None),
+            "the host has not looked yet: left to Windows"
+        );
         assert!(!combos_wanted(false, Some(Shell)), "the switch is off");
     }
 
     #[test]
     fn a_full_screen_program_keeps_alt_tab_for_windows_only_while_explorer_is_there() {
         use rf_win::shellhost::ShellMode::{Beside, Shell};
-        assert!(windows_switcher_takes_full_screen(true, Some(Beside)), "Explorer's switcher takes a game out of full screen");
-        assert!(windows_switcher_takes_full_screen(true, None), "the host has not looked yet: left to Windows, as before");
-        assert!(!windows_switcher_takes_full_screen(true, Some(Shell)), "as the shell nothing else answers Alt+Tab: ours opens");
-        assert!(!windows_switcher_takes_full_screen(false, Some(Beside)) && !windows_switcher_takes_full_screen(false, Some(Shell)));
+        assert!(
+            windows_switcher_takes_full_screen(true, Some(Beside)),
+            "Explorer's switcher takes a game out of full screen"
+        );
+        assert!(
+            windows_switcher_takes_full_screen(true, None),
+            "the host has not looked yet: left to Windows, as before"
+        );
+        assert!(
+            !windows_switcher_takes_full_screen(true, Some(Shell)),
+            "as the shell nothing else answers Alt+Tab: ours opens"
+        );
+        assert!(
+            !windows_switcher_takes_full_screen(false, Some(Beside))
+                && !windows_switcher_takes_full_screen(false, Some(Shell))
+        );
     }
 
     #[test]
     fn the_ready_line_says_what_each_key_does_and_names_no_key_code() {
-        assert_eq!(ready_line(true, false, true, false), "keys: ready - a tap of the Windows key opens our Start panel; Win+E opens a file window, Win+D shows the desktop, Win+R opens Run, Win+Shift+S starts the screen snip, and Win+. and Win+V ask for the Windows input panel");
-        assert_eq!(ready_line(true, true, false, false), "keys: ready - a tap of the Windows key opens our Start panel; Win+E, Win+D, Win+R, Win+Shift+S, Win+. and Win+V are left to Explorer; Alt+Tab opens our switcher");
-        assert_eq!(ready_line(false, true, false, true), "keys: ready - Alt+Tab opens our switcher (log only: nothing is swallowed, sent or opened)");
+        assert_eq!(
+            ready_line(true, false, true, false),
+            "keys: ready - a tap of the Windows key opens our Start panel; Win+E opens a file window, Win+D shows the desktop, Win+R opens Run, Win+Shift+S starts the screen snip, and Win+. and Win+V ask for the Windows input panel"
+        );
+        assert_eq!(
+            ready_line(true, true, false, false),
+            "keys: ready - a tap of the Windows key opens our Start panel; Win+E, Win+D, Win+R, Win+Shift+S, Win+. and Win+V are left to Explorer; Alt+Tab opens our switcher"
+        );
+        assert_eq!(
+            ready_line(false, true, false, true),
+            "keys: ready - Alt+Tab opens our switcher (log only: nothing is swallowed, sent or opened)"
+        );
     }
 }

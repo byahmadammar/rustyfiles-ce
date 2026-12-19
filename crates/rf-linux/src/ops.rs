@@ -25,7 +25,9 @@ struct Totals {
 }
 
 fn measure(p: &Path, t: &mut Totals) {
-    let Ok(md) = std::fs::symlink_metadata(p) else { return };
+    let Ok(md) = std::fs::symlink_metadata(p) else {
+        return;
+    };
     if md.is_dir() {
         t.items += 1;
         if let Ok(rd) = std::fs::read_dir(p) {
@@ -51,7 +53,9 @@ struct Run<'a> {
 impl Run<'_> {
     fn cancelled(&self) -> bool {
         // a paused operation waits here (the Status Center's pause button)
-        while self.tracker.paused.load(Ordering::Relaxed) && !self.tracker.cancel.load(Ordering::Relaxed) {
+        while self.tracker.paused.load(Ordering::Relaxed)
+            && !self.tracker.cancel.load(Ordering::Relaxed)
+        {
             std::thread::sleep(Duration::from_millis(100));
         }
         self.tracker.cancel.load(Ordering::Relaxed)
@@ -73,7 +77,11 @@ impl Run<'_> {
         self.tracker.bytes.set(self.done_bytes, self.total_bytes);
     }
     fn fail(&mut self, p: &Path, e: &std::io::Error) {
-        self.tracker.failures.lock().unwrap().push((e.raw_os_error().unwrap_or(-1), Some(p.to_path_buf())));
+        self.tracker
+            .failures
+            .lock()
+            .unwrap()
+            .push((e.raw_os_error().unwrap_or(-1), Some(p.to_path_buf())));
         self.errors.push(format!("{}: {e}", p.display()));
     }
 }
@@ -88,7 +96,11 @@ fn keep_both_name(dir: &Path, name: &str, is_dir: bool) -> PathBuf {
 fn free_name(dir: &Path, name: &str, is_dir: bool, taken: &[PathBuf]) -> PathBuf {
     let (stem, ext) = if is_dir { (name, "") } else { split_ext(name) };
     for n in 2..100_000 {
-        let candidate = if ext.is_empty() { format!("{stem} ({n})") } else { format!("{stem} ({n}).{ext}") };
+        let candidate = if ext.is_empty() {
+            format!("{stem} ({n})")
+        } else {
+            format!("{stem} ({n}).{ext}")
+        };
         let p = dir.join(candidate);
         if std::fs::symlink_metadata(&p).is_err() && !taken.contains(&p) {
             return p;
@@ -120,8 +132,15 @@ fn copy_file(src: &Path, dst: &Path, run: &mut Run) -> std::io::Result<bool> {
         return Ok(true);
     }
     let mut from = std::fs::File::open(src)?;
-    let tmp = dst.with_file_name(format!(".{}.rf-part", dst.file_name().unwrap_or_default().to_string_lossy()));
-    let mut to = std::fs::OpenOptions::new().write(true).create(true).truncate(true).open(&tmp)?;
+    let tmp = dst.with_file_name(format!(
+        ".{}.rf-part",
+        dst.file_name().unwrap_or_default().to_string_lossy()
+    ));
+    let mut to = std::fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .open(&tmp)?;
     let mut buf = vec![0u8; 1 << 20];
     let limit = run.tracker.limit.load(Ordering::Relaxed);
     let started = std::time::Instant::now();
@@ -191,7 +210,9 @@ fn copy_tree(src: &Path, dst: &Path, run: &mut Run) -> bool {
             }
         };
         for child in entries {
-            let Some(name) = child.file_name() else { continue };
+            let Some(name) = child.file_name() else {
+                continue;
+            };
             if !copy_tree(&child, &dst.join(name), run) {
                 return false;
             }
@@ -221,11 +242,20 @@ fn copy_tree(src: &Path, dst: &Path, run: &mut Run) -> bool {
 
 fn remove_any(p: &Path) -> std::io::Result<()> {
     let md = std::fs::symlink_metadata(p)?;
-    if md.is_dir() { std::fs::remove_dir_all(p) } else { std::fs::remove_file(p) }
+    if md.is_dir() {
+        std::fs::remove_dir_all(p)
+    } else {
+        std::fs::remove_file(p)
+    }
 }
 
 /// Copy or move `sources` into `dest_dir`. Returns like `fileops::transfer_tracked`.
-pub fn transfer(kind: Transfer, sources: &[PathBuf], dest_dir: &Path, tracker: &Tracker) -> anyhow::Result<bool> {
+pub fn transfer(
+    kind: Transfer,
+    sources: &[PathBuf],
+    dest_dir: &Path,
+    tracker: &Tracker,
+) -> anyhow::Result<bool> {
     std::fs::create_dir_all(dest_dir)?;
     // A source inside another source (a folder and something in it, from a search result or on
     // the shelf) is moved with it: left in the list, its turn comes after the folder has taken it
@@ -233,7 +263,10 @@ pub fn transfer(kind: Transfer, sources: &[PathBuf], dest_dir: &Path, tracker: &
     let mut kept: Vec<PathBuf> = Vec::with_capacity(sources.len());
     if kind == Transfer::Move {
         for (i, s) in sources.iter().enumerate() {
-            let nested = sources.iter().enumerate().any(|(j, o)| j != i && o != s && s.starts_with(o));
+            let nested = sources
+                .iter()
+                .enumerate()
+                .any(|(j, o)| j != i && o != s && s.starts_with(o));
             if !nested {
                 kept.push(s.clone());
             }
@@ -246,21 +279,29 @@ pub fn transfer(kind: Transfer, sources: &[PathBuf], dest_dir: &Path, tracker: &
     let mut plan: Vec<(PathBuf, PathBuf)> = Vec::new();
     let mut conflicts: Vec<Conflict> = Vec::new();
     for src in &sources {
-        let Some(name) = src.file_name() else { continue };
+        let Some(name) = src.file_name() else {
+            continue;
+        };
         let dst = dest_dir.join(name);
         if dst == *src {
             if kind == Transfer::Move {
                 continue;
             }
             let is_dir = src.is_dir();
-            plan.push((src.clone(), keep_both_name(dest_dir, &name.to_string_lossy(), is_dir)));
+            plan.push((
+                src.clone(),
+                keep_both_name(dest_dir, &name.to_string_lossy(), is_dir),
+            ));
             continue;
         }
         if dest_dir.starts_with(src) {
             anyhow::bail!("cannot put a folder inside itself: {}", src.display());
         }
         if exists(&dst) {
-            let (sm, dm) = (std::fs::symlink_metadata(src).ok(), std::fs::symlink_metadata(&dst).ok());
+            let (sm, dm) = (
+                std::fs::symlink_metadata(src).ok(),
+                std::fs::symlink_metadata(&dst).ok(),
+            );
             conflicts.push(Conflict {
                 src: src.clone(),
                 dst: dst.clone(),
@@ -284,7 +325,9 @@ pub fn transfer(kind: Transfer, sources: &[PathBuf], dest_dir: &Path, tracker: &
             None => vec![Resolve::Replace; conflicts.len()],
         };
         for (c, r) in conflicts.iter().zip(answers) {
-            let Some(i) = plan.iter().position(|(s, d)| *s == c.src && *d == c.dst) else { continue };
+            let Some(i) = plan.iter().position(|(s, d)| *s == c.src && *d == c.dst) else {
+                continue;
+            };
             match r {
                 Resolve::Replace => {
                     // a folder over a folder merges; anything else is replaced
@@ -298,7 +341,12 @@ pub fn transfer(kind: Transfer, sources: &[PathBuf], dest_dir: &Path, tracker: &
                     plan.remove(i);
                 }
                 Resolve::KeepBoth => {
-                    let name = c.dst.file_name().unwrap_or_default().to_string_lossy().into_owned();
+                    let name = c
+                        .dst
+                        .file_name()
+                        .unwrap_or_default()
+                        .to_string_lossy()
+                        .into_owned();
                     plan[i].1 = keep_both_name(dest_dir, &name, c.src_dir);
                 }
                 Resolve::As(name) => {
@@ -314,7 +362,11 @@ pub fn transfer(kind: Transfer, sources: &[PathBuf], dest_dir: &Path, tracker: &
     let mut taken: Vec<PathBuf> = Vec::new();
     for (src, dst) in plan.iter_mut() {
         if taken.contains(dst) {
-            let name = dst.file_name().unwrap_or_default().to_string_lossy().into_owned();
+            let name = dst
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .into_owned();
             *dst = free_name(dest_dir, &name, src.is_dir(), &taken);
         }
         taken.push(dst.clone());
@@ -324,7 +376,14 @@ pub fn transfer(kind: Transfer, sources: &[PathBuf], dest_dir: &Path, tracker: &
     for (src, _) in &plan {
         measure(src, &mut totals);
     }
-    let mut run = Run { tracker, done_items: 0, total_items: totals.items, done_bytes: 0, total_bytes: totals.bytes, errors: Vec::new() };
+    let mut run = Run {
+        tracker,
+        done_items: 0,
+        total_items: totals.items,
+        done_bytes: 0,
+        total_bytes: totals.bytes,
+        errors: Vec::new(),
+    };
     tracker.bytes.set(0, totals.bytes);
     (tracker.on_progress)(0, totals.items.max(1), None);
 
@@ -351,7 +410,11 @@ pub fn transfer(kind: Transfer, sources: &[PathBuf], dest_dir: &Path, tracker: &
                         run.drop_bytes(t.bytes);
                         run.done_items = run.done_items.saturating_add(t.items.saturating_sub(1));
                         run.step(dst);
-                        tracker.results.lock().unwrap().push((src.clone(), dst.clone()));
+                        tracker
+                            .results
+                            .lock()
+                            .unwrap()
+                            .push((src.clone(), dst.clone()));
                         continue;
                     }
                     Err(e) if e.raw_os_error() == Some(libc::EXDEV) => {}
@@ -366,7 +429,11 @@ pub fn transfer(kind: Transfer, sources: &[PathBuf], dest_dir: &Path, tracker: &
         if !copy_tree(src, dst, &mut run) {
             return Ok(false);
         }
-        tracker.results.lock().unwrap().push((src.clone(), dst.clone()));
+        tracker
+            .results
+            .lock()
+            .unwrap()
+            .push((src.clone(), dst.clone()));
         // a move across file systems removes the source only when all of it arrived
         if kind == Transfer::Move && run.errors.len() == before {
             if let Err(e) = remove_any(src) {
@@ -375,7 +442,11 @@ pub fn transfer(kind: Transfer, sources: &[PathBuf], dest_dir: &Path, tracker: &
         }
     }
     if !run.errors.is_empty() {
-        anyhow::bail!("{} item(s) failed:\n{}", run.errors.len(), run.errors.join("\n"));
+        anyhow::bail!(
+            "{} item(s) failed:\n{}",
+            run.errors.len(),
+            run.errors.join("\n")
+        );
     }
     Ok(true)
 }
@@ -422,26 +493,48 @@ pub fn delete_permanent(paths: &[PathBuf], tracker: &Tracker) -> anyhow::Result<
     for p in paths {
         measure(p, &mut totals);
     }
-    let mut run = Run { tracker, done_items: 0, total_items: totals.items, done_bytes: 0, total_bytes: totals.bytes, errors: Vec::new() };
+    let mut run = Run {
+        tracker,
+        done_items: 0,
+        total_items: totals.items,
+        done_bytes: 0,
+        total_bytes: totals.bytes,
+        errors: Vec::new(),
+    };
     for p in paths {
         if !delete_tree(p, &mut run) {
             return Ok(false);
         }
     }
     if !run.errors.is_empty() {
-        anyhow::bail!("{} item(s) could not be deleted:\n{}", run.errors.len(), run.errors.join("\n"));
+        anyhow::bail!(
+            "{} item(s) could not be deleted:\n{}",
+            run.errors.len(),
+            run.errors.join("\n")
+        );
     }
     Ok(true)
 }
 
 /// Moves `paths` into `trash` (rf-core's freedesktop implementation), reporting each one like
 /// [`delete_permanent`] does and remembering where each went in `tracker.results` (the undo record).
-fn trash_into(trash: &rf_core::freedesktop_trash::Trash, paths: &[PathBuf], tracker: &Tracker) -> anyhow::Result<bool> {
+fn trash_into(
+    trash: &rf_core::freedesktop_trash::Trash,
+    paths: &[PathBuf],
+    tracker: &Tracker,
+) -> anyhow::Result<bool> {
     let mut totals = Totals::default();
     for p in paths {
         measure(p, &mut totals);
     }
-    let mut run = Run { tracker, done_items: 0, total_items: totals.items, done_bytes: 0, total_bytes: totals.bytes, errors: Vec::new() };
+    let mut run = Run {
+        tracker,
+        done_items: 0,
+        total_items: totals.items,
+        done_bytes: 0,
+        total_bytes: totals.bytes,
+        errors: Vec::new(),
+    };
     tracker.bytes.set(0, totals.bytes);
     (tracker.on_progress)(0, totals.items.max(1), None);
     for p in paths {
@@ -466,12 +559,20 @@ fn trash_into(trash: &rf_core::freedesktop_trash::Trash, paths: &[PathBuf], trac
         }
     }
     if !run.errors.is_empty() {
-        anyhow::bail!("{} item(s) could not be moved to the trash:\n{}", run.errors.len(), run.errors.join("\n"));
+        anyhow::bail!(
+            "{} item(s) could not be moved to the trash:\n{}",
+            run.errors.len(),
+            run.errors.join("\n")
+        );
     }
     Ok(true)
 }
 
-pub fn delete_tracked(paths: &[PathBuf], permanent: bool, tracker: &Tracker) -> anyhow::Result<bool> {
+pub fn delete_tracked(
+    paths: &[PathBuf],
+    permanent: bool,
+    tracker: &Tracker,
+) -> anyhow::Result<bool> {
     if permanent {
         return delete_permanent(paths, tracker);
     }
@@ -517,10 +618,21 @@ mod tests {
         let t = tracker();
         assert!(transfer(Transfer::Copy, &[d.join("src")], &d.join("out"), &t).unwrap());
         assert_eq!(std::fs::read(d.join("out/src/inner/f")).unwrap(), b"hello");
-        assert_eq!(std::fs::read_link(d.join("out/src/link")).unwrap(), PathBuf::from("inner/f"));
+        assert_eq!(
+            std::fs::read_link(d.join("out/src/link")).unwrap(),
+            PathBuf::from("inner/f")
+        );
         assert_eq!(t.results.lock().unwrap().len(), 1);
         std::fs::create_dir(d.join("moved")).unwrap();
-        assert!(transfer(Transfer::Move, &[d.join("src")], &d.join("moved"), &tracker()).unwrap());
+        assert!(
+            transfer(
+                Transfer::Move,
+                &[d.join("src")],
+                &d.join("moved"),
+                &tracker()
+            )
+            .unwrap()
+        );
         assert!(!d.join("src").exists());
         assert!(d.join("moved/src/inner/f").exists());
         let _ = std::fs::remove_dir_all(&d);
@@ -537,7 +649,11 @@ mod tests {
         assert!(transfer(Transfer::Move, &[d.join("big.bin")], &d.join("out"), &t).unwrap());
         assert!(d.join("out/big.bin").exists());
         let (done, total) = t.bytes.get();
-        assert_eq!((done, total), (0, 0), "a rename writes nothing: neither the speed nor the bytes left may count it");
+        assert_eq!(
+            (done, total),
+            (0, 0),
+            "a rename writes nothing: neither the speed nor the bytes left may count it"
+        );
         let _ = std::fs::remove_dir_all(&d);
     }
 
@@ -595,7 +711,10 @@ mod tests {
         let sources = [d.join("a/report.txt"), d.join("b/report.txt")];
         assert!(transfer(Transfer::Copy, &sources, &d.join("out"), &tracker()).unwrap());
         assert_eq!(std::fs::read(d.join("out/report.txt")).unwrap(), b"first");
-        assert_eq!(std::fs::read(d.join("out/report (2).txt")).unwrap(), b"second");
+        assert_eq!(
+            std::fs::read(d.join("out/report (2).txt")).unwrap(),
+            b"second"
+        );
         let _ = std::fs::remove_dir_all(&d);
     }
 
@@ -618,8 +737,14 @@ mod tests {
         let sources = [d.join("a/report.txt"), d.join("b/report.txt")];
         assert!(transfer(Transfer::Move, &sources, &d.join("out"), &t).unwrap());
         assert_eq!(std::fs::read(d.join("out/report.txt")).unwrap(), b"first");
-        assert_eq!(std::fs::read(d.join("out/report (2).txt")).unwrap(), b"second");
-        assert!(!d.join("a/report.txt").exists() && !d.join("b/report.txt").exists(), "both sources moved");
+        assert_eq!(
+            std::fs::read(d.join("out/report (2).txt")).unwrap(),
+            b"second"
+        );
+        assert!(
+            !d.join("a/report.txt").exists() && !d.join("b/report.txt").exists(),
+            "both sources moved"
+        );
         let _ = std::fs::remove_dir_all(&d);
     }
 
@@ -674,8 +799,14 @@ mod tests {
         std::fs::write(d.join("src/sub/f.txt"), b"x").unwrap();
         std::fs::create_dir(d.join("out")).unwrap();
         // the file first and the folder first: either order is one move
-        for sources in [[d.join("src/sub/f.txt"), d.join("src")], [d.join("src"), d.join("src/sub/f.txt")]] {
-            assert!(transfer(Transfer::Move, &sources, &d.join("out"), &tracker()).unwrap(), "{sources:?}");
+        for sources in [
+            [d.join("src/sub/f.txt"), d.join("src")],
+            [d.join("src"), d.join("src/sub/f.txt")],
+        ] {
+            assert!(
+                transfer(Transfer::Move, &sources, &d.join("out"), &tracker()).unwrap(),
+                "{sources:?}"
+            );
             assert_eq!(std::fs::read(d.join("out/src/sub/f.txt")).unwrap(), b"x");
             std::fs::rename(d.join("out/src"), d.join("src")).unwrap();
         }
@@ -700,7 +831,11 @@ mod tests {
             Some(vec![Resolve::Replace])
         }));
         assert!(transfer(Transfer::Move, &[src], &d.join("out"), &t).is_err());
-        assert_eq!(std::fs::read(d.join("out/a")).unwrap(), b"old", "a failed move leaves the destination as it was");
+        assert_eq!(
+            std::fs::read(d.join("out/a")).unwrap(),
+            b"old",
+            "a failed move leaves the destination as it was"
+        );
         let _ = std::fs::remove_dir_all(&d);
     }
 }

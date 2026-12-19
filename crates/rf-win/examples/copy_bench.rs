@@ -22,7 +22,9 @@ const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 fn arg(name: &str) -> Option<String> {
     let args: Vec<String> = std::env::args().collect();
-    args.iter().position(|a| a == name).and_then(|i| args.get(i + 1).cloned())
+    args.iter()
+        .position(|a| a == name)
+        .and_then(|i| args.get(i + 1).cloned())
 }
 
 /// Deterministic, incompressible-looking bytes.
@@ -67,7 +69,10 @@ fn make_set(root: &Path, name: &str) -> PathBuf {
         }
         "big" => {
             use std::io::Write;
-            let mut f = std::io::BufWriter::with_capacity(8 << 20, std::fs::File::create(dir.join("big.bin")).unwrap());
+            let mut f = std::io::BufWriter::with_capacity(
+                8 << 20,
+                std::fs::File::create(dir.join("big.bin")).unwrap(),
+            );
             let mut buf = vec![0u8; 8 << 20];
             for i in 0..512u64 {
                 fill(&mut buf, 5000 + i);
@@ -116,7 +121,11 @@ fn warm(dir: &Path) {
 
 fn run(cmd: &mut Command) -> anyhow::Result<std::process::ExitStatus> {
     use std::os::windows::process::CommandExt;
-    Ok(cmd.creation_flags(CREATE_NO_WINDOW).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status()?)
+    Ok(cmd
+        .creation_flags(CREATE_NO_WINDOW)
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()?)
 }
 
 /// Copies the folder `src` INTO `dst` (so that `dst\<name>` is the copy), the way of each tool.
@@ -124,13 +133,26 @@ fn copy(tool: &str, src: &Path, dst: &Path) -> anyhow::Result<()> {
     let name = src.file_name().unwrap();
     match tool {
         "rustyfiles" => {
-            let tracker = Arc::new(rf_win::fileops::Tracker::new(Box::new(|_, _, _| {}), Arc::new(AtomicBool::new(false))));
-            anyhow::ensure!(rf_win::fastcopy::transfer(rf_win::fileops::Transfer::Copy, &[src.to_path_buf()], dst, tracker)?, "stopped");
+            let tracker = Arc::new(rf_win::fileops::Tracker::new(
+                Box::new(|_, _, _| {}),
+                Arc::new(AtomicBool::new(false)),
+            ));
+            anyhow::ensure!(
+                rf_win::fastcopy::transfer(
+                    rf_win::fileops::Transfer::Copy,
+                    &[src.to_path_buf()],
+                    dst,
+                    tracker
+                )?,
+                "stopped"
+            );
         }
         "windows" => rf_win::bench::shell_copy_quiet(&[src.to_path_buf()], dst)?,
         "robocopy" | "robocopy-mt16" => {
             let mut c = Command::new("robocopy");
-            c.arg(src).arg(dst.join(name)).args(["/E", "/NFL", "/NDL", "/NJH", "/NJS", "/NP", "/R:0", "/W:0"]);
+            c.arg(src)
+                .arg(dst.join(name))
+                .args(["/E", "/NFL", "/NDL", "/NJH", "/NJS", "/NP", "/R:0", "/W:0"]);
             if tool == "robocopy-mt16" {
                 c.arg("/MT:16");
             }
@@ -140,7 +162,9 @@ fn copy(tool: &str, src: &Path, dst: &Path) -> anyhow::Result<()> {
         "fastcopy" => {
             let exe = std::env::var("RF_BENCH_FASTCOPY")?;
             // fcp.exe is FastCopy's own command-line copy (the window version takes /no_ui /auto_close for the same)
-            let console = Path::new(&exe).file_name().is_some_and(|n| n.eq_ignore_ascii_case("fcp.exe"));
+            let console = Path::new(&exe)
+                .file_name()
+                .is_some_and(|n| n.eq_ignore_ascii_case("fcp.exe"));
             let mut c = Command::new(&exe);
             c.arg("/cmd=force_copy");
             if !console {
@@ -151,7 +175,11 @@ fn copy(tool: &str, src: &Path, dst: &Path) -> anyhow::Result<()> {
         }
         "teracopy" => {
             let exe = std::env::var("RF_BENCH_TERACOPY")?;
-            let st = run(Command::new(exe).arg("Copy").arg(src).arg(dst).args(["/OverwriteAll", "/Close"]))?;
+            let st = run(Command::new(exe)
+                .arg("Copy")
+                .arg(src)
+                .arg(dst)
+                .args(["/OverwriteAll", "/Close"]))?;
             anyhow::ensure!(st.success(), "teracopy exit {st}");
         }
         t => anyhow::bail!("unknown tool {t}"),
@@ -167,13 +195,33 @@ fn median(mut v: Vec<f64>) -> Option<f64> {
 fn main() {
     rf_win::shell::ensure_com();
     let runs: usize = arg("--runs").and_then(|s| s.parse().ok()).unwrap_or(3);
-    let sets: Vec<String> = arg("--sets").unwrap_or("small,mixed,big".into()).split(',').filter(|s| !s.is_empty()).map(String::from).collect();
-    let drives: Vec<String> = arg("--to").unwrap_or("C:,E:,F:".into()).split(',').filter(|s| !s.is_empty()).map(String::from).collect();
-    let mut tools: Vec<String> = arg("--tools").map(|s| s.split(',').map(String::from).collect()).unwrap_or_else(|| {
-        vec!["rustyfiles".into(), "windows".into(), "robocopy".into(), "robocopy-mt16".into()]
-    });
+    let sets: Vec<String> = arg("--sets")
+        .unwrap_or("small,mixed,big".into())
+        .split(',')
+        .filter(|s| !s.is_empty())
+        .map(String::from)
+        .collect();
+    let drives: Vec<String> = arg("--to")
+        .unwrap_or("C:,E:,F:".into())
+        .split(',')
+        .filter(|s| !s.is_empty())
+        .map(String::from)
+        .collect();
+    let mut tools: Vec<String> = arg("--tools")
+        .map(|s| s.split(',').map(String::from).collect())
+        .unwrap_or_else(|| {
+            vec![
+                "rustyfiles".into(),
+                "windows".into(),
+                "robocopy".into(),
+                "robocopy-mt16".into(),
+            ]
+        });
     if arg("--tools").is_none() {
-        for (t, var) in [("fastcopy", "RF_BENCH_FASTCOPY"), ("teracopy", "RF_BENCH_TERACOPY")] {
+        for (t, var) in [
+            ("fastcopy", "RF_BENCH_FASTCOPY"),
+            ("teracopy", "RF_BENCH_TERACOPY"),
+        ] {
             if std::env::var_os(var).is_some_and(|p| Path::new(&p).is_file()) {
                 tools.push(t.into());
             }
@@ -205,7 +253,11 @@ fn main() {
         println!("\n== {set}: {files} files, {:.2} GB", bytes as f64 / 1e9);
         let mut row = serde_json::Map::new();
         for drive in &drives {
-            let dst = if drive.eq_ignore_ascii_case("C:") { root.join("dst") } else { PathBuf::from(format!("{drive}\\rf-bench-copy-dst")) };
+            let dst = if drive.eq_ignore_ascii_case("C:") {
+                root.join("dst")
+            } else {
+                PathBuf::from(format!("{drive}\\rf-bench-copy-dst"))
+            };
             let mut times: Vec<Vec<f64>> = vec![Vec::new(); tools.len()];
             warm(&src);
             for r in 0..runs {
@@ -224,7 +276,11 @@ fn main() {
                             if got == (files, bytes) {
                                 times[k].push(ms);
                             } else {
-                                println!("  {drive} {}: INCOMPLETE copy {got:?} of {:?}", tools[k], (files, bytes));
+                                println!(
+                                    "  {drive} {}: INCOMPLETE copy {got:?} of {:?}",
+                                    tools[k],
+                                    (files, bytes)
+                                );
                             }
                         }
                         Err(e) => println!("  {drive} {}: {e:#}", tools[k]),
@@ -237,7 +293,11 @@ fn main() {
             for (k, t) in tools.iter().enumerate() {
                 match median(times[k].clone()) {
                     Some(ms) => {
-                        print!("  {t} {:.0} ms ({:.0} MB/s)", ms, bytes as f64 / 1e6 / (ms / 1000.0));
+                        print!(
+                            "  {t} {:.0} ms ({:.0} MB/s)",
+                            ms,
+                            bytes as f64 / 1e6 / (ms / 1000.0)
+                        );
                         cell.insert(t.clone(), serde_json::json!({ "ms": ms, "runs": times[k] }));
                     }
                     None => print!("  {t} -"),
@@ -249,6 +309,10 @@ fn main() {
         out.insert(set.clone(), serde_json::Value::Object(row));
     }
     let path = std::env::temp_dir().join("rf-copy-bench.json");
-    std::fs::write(&path, serde_json::to_vec_pretty(&serde_json::Value::Object(out)).unwrap()).unwrap();
+    std::fs::write(
+        &path,
+        serde_json::to_vec_pretty(&serde_json::Value::Object(out)).unwrap(),
+    )
+    .unwrap();
     println!("\nwritten: {}", path.display());
 }

@@ -38,7 +38,8 @@ const OFFER_SEASONAL: bool = false;
 
 /// The stamp of the season whose notice was answered (`Settings::seasonal_strip_seen`).
 fn season_stamp() -> Option<String> {
-    crate::seasonal::season_now().map(|s| format!("{}-{:02}-{:02}", s.first.0, s.first.1, s.first.2))
+    crate::seasonal::season_now()
+        .map(|s| format!("{}-{:02}-{:02}", s.first.0, s.first.1, s.first.2))
 }
 
 /// The notice that waits, if any. `helper_outdated`: `admin_helper::OUTDATED`.
@@ -53,7 +54,10 @@ pub fn due(s: &Settings, helper_outdated: bool) -> Option<Notice> {
         return Some(Notice::Background);
     }
     // (the decorations are off by default: the strip offers them once a season)
-    if OFFER_SEASONAL && !s.seasonal_decor && season_stamp().is_some_and(|stamp| s.seasonal_strip_seen != stamp) {
+    if OFFER_SEASONAL
+        && !s.seasonal_decor
+        && season_stamp().is_some_and(|stamp| s.seasonal_strip_seen != stamp)
+    {
         return Some(Notice::Seasonal);
     }
     None
@@ -65,18 +69,28 @@ impl Notice {
         match self {
             Notice::HelperUpdate => (
                 L::ShieldCheck,
-                t!("Yönetici yardımcısı için bir güvenlik güncellemesi var. Güncellemek için Windows bir kez izin soracak."),
+                t!(
+                    "Yönetici yardımcısı için bir güvenlik güncellemesi var. Güncellemek için Windows bir kez izin soracak."
+                ),
                 t!("Yardımcıyı kapat"),
             ),
-            Notice::Seasonal => (L::Sparkles, t!("Yılbaşı süsleri hazır: Dock'ta kar, arama kutularında buz. Açmak ister misin?"), t!("Süsleri aç")),
+            Notice::Seasonal => (
+                L::Sparkles,
+                t!("Yılbaşı süsleri hazır: Dock'ta kar, arama kutularında buz. Açmak ister misin?"),
+                t!("Süsleri aç"),
+            ),
             Notice::Background => (
                 L::Zap,
-                t!("rustyfiles artık pencere kapanınca arka planda hazır bekliyor, böylece klasörler birkaç kat hızlı açılıyor. Bildirim alanında simgesi durur."),
+                t!(
+                    "rustyfiles artık pencere kapanınca arka planda hazır bekliyor, böylece klasörler birkaç kat hızlı açılıyor. Bildirim alanında simgesi durur."
+                ),
                 t!("Arka planı kapat"),
             ),
             Notice::LiveWallpaper => (
                 L::Layers,
-                t!("Canlı duvar kâğıdı programı çalıştığı için canlı duvar kâğıdı desteği açıldı: duvar kâğıdı simgelerin arkasında görünür."),
+                t!(
+                    "Canlı duvar kâğıdı programı çalıştığı için canlı duvar kâğıdı desteği açıldı: duvar kâğıdı simgelerin arkasında görünür."
+                ),
                 t!("Desteği kapat"),
             ),
         }
@@ -140,8 +154,11 @@ fn act_on_helper(update: bool, cx: &mut App) {
 /// Community Enhanced live chrome (`UX-CLUT-01`); users can still toggle seasonal decor in Settings.
 pub fn strip(p: &Palette, cx: &mut App) -> Option<AnyElement> {
     let p = *p;
-    let notice = due(cx.global::<Settings>(), crate::admin_helper::OUTDATED.load(std::sync::atomic::Ordering::Relaxed))
-        .filter(|n| *n != Notice::Seasonal)?;
+    let notice = due(
+        cx.global::<Settings>(),
+        crate::admin_helper::OUTDATED.load(std::sync::atomic::Ordering::Relaxed),
+    )
+    .filter(|n| *n != Notice::Seasonal)?;
     let (icon, text, off_label) = notice.texts();
     if notice == Notice::HelperUpdate {
         return Some(
@@ -157,12 +174,20 @@ pub fn strip(p: &Palette, cx: &mut App) -> Option<AnyElement> {
                 .text_color(p.text_secondary)
                 .child(Icon::new(icon).size(px(12.)).text_color(p.accent))
                 .child(div().flex_1().min_w_0().child(text))
-                .child(notice_button("helper-update", t!("Güncelle"), true, p).on_click(|_, _, cx| act_on_helper(true, cx)))
-                .child(notice_button("helper-off", off_label, false, p).on_click(|_, _, cx| act_on_helper(false, cx)))
+                .child(
+                    notice_button("helper-update", t!("Güncelle"), true, p)
+                        .on_click(|_, _, cx| act_on_helper(true, cx)),
+                )
+                .child(
+                    notice_button("helper-off", off_label, false, p)
+                        .on_click(|_, _, cx| act_on_helper(false, cx)),
+                )
                 .into_any_element(),
         );
     }
-    let button = move |id: &'static str, label: &'static str, accent: bool| notice_button(id, label, accent, p);
+    let button = move |id: &'static str, label: &'static str, accent: bool| {
+        notice_button(id, label, accent, p)
+    };
     Some(
         h_flex()
             .flex_shrink_0()
@@ -177,13 +202,28 @@ pub fn strip(p: &Palette, cx: &mut App) -> Option<AnyElement> {
             .child(Icon::new(icon).size(px(12.)).text_color(p.accent))
             .child(div().flex_1().min_w_0().child(text))
             // (the seasonal strip offers something: its own button comes first and stands out)
-            .when(notice == Notice::Seasonal, |d| d.child(button("notice-offer", off_label, true).on_click(move |_, _, cx| settings::update(cx, |s| notice.answer(true, s)))))
-            .child(button("notice-ok", t!("Tamam"), notice != Notice::Seasonal).on_click(move |_, _, cx| settings::update(cx, |s| notice.answer(false, s))))
-            .child(button("notice-settings", t!("Ayarlar"), false).on_click(move |_, _, cx| {
-                settings::update(cx, |s| notice.answer(false, s));
-                crate::settings_view::open_place(notice.place(), cx);
-            }))
-            .when(notice != Notice::Seasonal, |d| d.child(button("notice-off", off_label, false).on_click(move |_, _, cx| settings::update(cx, |s| notice.answer(true, s)))))
+            .when(notice == Notice::Seasonal, |d| {
+                d.child(
+                    button("notice-offer", off_label, true)
+                        .on_click(move |_, _, cx| settings::update(cx, |s| notice.answer(true, s))),
+                )
+            })
+            .child(
+                button("notice-ok", t!("Tamam"), notice != Notice::Seasonal)
+                    .on_click(move |_, _, cx| settings::update(cx, |s| notice.answer(false, s))),
+            )
+            .child(
+                button("notice-settings", t!("Ayarlar"), false).on_click(move |_, _, cx| {
+                    settings::update(cx, |s| notice.answer(false, s));
+                    crate::settings_view::open_place(notice.place(), cx);
+                }),
+            )
+            .when(notice != Notice::Seasonal, |d| {
+                d.child(
+                    button("notice-off", off_label, false)
+                        .on_click(move |_, _, cx| settings::update(cx, |s| notice.answer(true, s))),
+                )
+            })
             .into_any_element(),
     )
 }
@@ -217,7 +257,10 @@ mod tests {
         s.live_wallpaper_notice_due = true;
         assert_eq!(due(&s, false), Some(Notice::LiveWallpaper));
         Notice::LiveWallpaper.answer(true, &mut s);
-        assert!(!s.desktop_live_wallpaper, "its off button turns the support off");
+        assert!(
+            !s.desktop_live_wallpaper,
+            "its off button turns the support off"
+        );
         assert_eq!(due(&s, false), Some(Notice::Background));
         Notice::Background.answer(false, &mut s);
         assert_eq!(due(&s, false), None);

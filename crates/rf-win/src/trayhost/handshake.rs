@@ -69,7 +69,11 @@ mod tests {
     #[test]
     fn a_host_that_publishes_after_the_caller_gave_up_closes_itself() {
         let h = Handshake::new();
-        assert_eq!(h.give_up(), 0, "nothing published yet: nothing for the caller to close");
+        assert_eq!(
+            h.give_up(),
+            0,
+            "nothing published yet: nothing for the caller to close"
+        );
         assert!(h.published(0x40), "the host is told at once");
     }
 
@@ -99,7 +103,10 @@ mod tests {
             let host = std::thread::spawn(move || h2.published(0x77));
             let caller_saw = h.give_up();
             let host_saw = host.join().unwrap();
-            assert!(host_saw || caller_saw == 0x77, "the window would have been left behind");
+            assert!(
+                host_saw || caller_saw == 0x77,
+                "the window would have been left behind"
+            );
         }
     }
 }

@@ -60,11 +60,20 @@ pub fn place(glass: Rect, size: (f32, f32), scale: f32, side: Side, work: Rect) 
 /// Places a panel inward from the active dock edge, keeping the panel upright.
 /// In a right-side dock the first and last islands align the panel to their top
 /// and bottom respectively, just as they align left and right on the bottom dock.
-pub fn place_on_edge(glass: Rect, size: (f32, f32), scale: f32, side: Side, work: Rect, edge: DockEdge) -> Rect {
+pub fn place_on_edge(
+    glass: Rect,
+    size: (f32, f32),
+    scale: f32,
+    side: Side,
+    work: Rect,
+    edge: DockEdge,
+) -> Rect {
     match edge {
         DockEdge::Bottom => place(glass, size, scale, side, work),
         DockEdge::Right => {
-            let right = (glass.left - px(GAP, scale)).min(work.right).max(work.left + 1);
+            let right = (glass.left - px(GAP, scale))
+                .min(work.right)
+                .max(work.left + 1);
             let w = px(size.0, scale).clamp(1, right - work.left);
             let h = px(size.1, scale).clamp(1, work.height().max(1));
             let wanted = match side {
@@ -82,7 +91,8 @@ pub fn place_on_edge(glass: Rect, size: (f32, f32), scale: f32, side: Side, work
 /// off to the left as soon as there were many apps beside Start (Discord, 2026-12-15).
 pub fn centred_in(rect: Rect, work: Rect) -> Rect {
     let w = rect.width();
-    let left = (work.left + (work.width() - w) / 2).clamp(work.left, (work.right - w).max(work.left));
+    let left =
+        (work.left + (work.width() - w) / 2).clamp(work.left, (work.right - w).max(work.left));
     Rect::from_xywh(left, rect.top, w, rect.height())
 }
 
@@ -90,13 +100,21 @@ pub fn centred_in(rect: Rect, work: Rect) -> Rect {
 /// are shorter than the middle one and their bottoms are on one line. A wide panel lined up with a side island therefore reaches
 /// over the middle island while its foot is still below the middle island top. The two then overlap on screen (issue 2492). A panel
 /// that reaches no other island is left where it was. One pushed against the far side of `work` gives up size instead of leaving it.
-pub fn clear_of_islands(panel: Rect, others: &[Rect], scale: f32, work: Rect, edge: DockEdge) -> Rect {
+pub fn clear_of_islands(
+    panel: Rect,
+    others: &[Rect],
+    scale: f32,
+    work: Rect,
+    edge: DockEdge,
+) -> Rect {
     let gap = px(GAP, scale);
     match edge {
         DockEdge::Bottom => {
             let bottom = others
                 .iter()
-                .filter(|o| o.width() > 0 && o.height() > 0 && o.left < panel.right && o.right > panel.left)
+                .filter(|o| {
+                    o.width() > 0 && o.height() > 0 && o.left < panel.right && o.right > panel.left
+                })
                 .map(|o| o.top - gap)
                 .fold(panel.bottom, i32::min)
                 .max(work.top + 1);
@@ -106,7 +124,9 @@ pub fn clear_of_islands(panel: Rect, others: &[Rect], scale: f32, work: Rect, ed
         DockEdge::Right => {
             let right = others
                 .iter()
-                .filter(|o| o.width() > 0 && o.height() > 0 && o.top < panel.bottom && o.bottom > panel.top)
+                .filter(|o| {
+                    o.width() > 0 && o.height() > 0 && o.top < panel.bottom && o.bottom > panel.top
+                })
                 .map(|o| o.left - gap)
                 .fold(panel.right, i32::min)
                 .max(work.left + 1);
@@ -160,13 +180,21 @@ impl CloseCause {
     /// away: after a click elsewhere, a foreground taken by another window or a thing started from the panel, the foreground is
     /// somebody else's already (or is about to be), and taking it back would be a theft.
     pub fn restores_foreground(self) -> bool {
-        matches!(self, CloseCause::Escape | CloseCause::Button | CloseCause::WindowClose)
+        matches!(
+            self,
+            CloseCause::Escape | CloseCause::Button | CloseCause::WindowClose
+        )
     }
 }
 
 /// Whether the panel closes because the window in front is not the panel any more. `foreground` is the root window in front now
 /// (0: none, for the moment between two windows), `been_front` whether the panel has been in front since it opened.
-pub fn lost_foreground(panel: isize, foreground: isize, been_front: bool, since_open_ms: u64) -> bool {
+pub fn lost_foreground(
+    panel: isize,
+    foreground: isize,
+    been_front: bool,
+    since_open_ms: u64,
+) -> bool {
     if foreground == 0 || foreground == panel {
         return false;
     }
@@ -224,10 +252,22 @@ pub enum HoldStep {
 /// (not owned by the hidden one, or shown by another process of the program) takes the foreground itself: the held window had
 /// lost it, the hold ended and the panel closed under the menu. The hold now follows such a window; when that window goes, the
 /// foreground moves on to a window that is no menu, the hold ends and the panel closes with the menu, as for a classic one.
-pub fn menu_hold(panel: isize, foreground: isize, held: isize, waited_ms: u64, seen_menu: bool, in_menu: bool, moved_to_menu: bool) -> HoldStep {
+pub fn menu_hold(
+    panel: isize,
+    foreground: isize,
+    held: isize,
+    waited_ms: u64,
+    seen_menu: bool,
+    in_menu: bool,
+    moved_to_menu: bool,
+) -> HoldStep {
     if held == 0 {
         if foreground == 0 || foreground == panel {
-            return if waited_ms < MENU_WAIT_MS { HoldStep::Waiting } else { HoldStep::Over };
+            return if waited_ms < MENU_WAIT_MS {
+                HoldStep::Waiting
+            } else {
+                HoldStep::Over
+            };
         }
         return HoldStep::Held(foreground);
     }
@@ -235,9 +275,17 @@ pub fn menu_hold(panel: isize, foreground: isize, held: isize, waited_ms: u64, s
         return HoldStep::Held(held);
     }
     if foreground != held {
-        return if moved_to_menu && foreground != panel { HoldStep::Held(foreground) } else { HoldStep::Over };
+        return if moved_to_menu && foreground != panel {
+            HoldStep::Held(foreground)
+        } else {
+            HoldStep::Over
+        };
     }
-    if seen_menu && !in_menu { HoldStep::MenuDone } else { HoldStep::Held(held) }
+    if seen_menu && !in_menu {
+        HoldStep::MenuDone
+    } else {
+        HoldStep::Held(held)
+    }
 }
 
 /// Whether window styles are those of a window a program shows a menu or a flyout of its own in: a popup or a tool window with no
@@ -247,18 +295,28 @@ pub fn menu_like_styles(style: u32, ex_style: u32) -> bool {
     const WS_CAPTION: u32 = 0x00C0_0000;
     const WS_EX_TOOLWINDOW: u32 = 0x0000_0080;
     const WS_EX_APPWINDOW: u32 = 0x0004_0000;
-    style & WS_CAPTION != WS_CAPTION && (style & WS_POPUP != 0 || ex_style & WS_EX_TOOLWINDOW != 0) && ex_style & WS_EX_APPWINDOW == 0
+    style & WS_CAPTION != WS_CAPTION
+        && (style & WS_POPUP != 0 || ex_style & WS_EX_TOOLWINDOW != 0)
+        && ex_style & WS_EX_APPWINDOW == 0
 }
 
 /// Whether `hwnd` is a visible window of the kind a program shows a menu of its own in (see [`menu_like_styles`]).
 pub fn is_menu_like(hwnd: isize) -> bool {
-    use windows::Win32::UI::WindowsAndMessaging::{GWL_EXSTYLE, GWL_STYLE, GetWindowLongPtrW, IsWindowVisible};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GWL_EXSTYLE, GWL_STYLE, GetWindowLongPtrW, IsWindowVisible,
+    };
     if hwnd == 0 {
         return false;
     }
     let h = windows::Win32::Foundation::HWND(hwnd as *mut _);
     // SAFETY: plain reads of a window's state; a handle that is gone gives "not visible".
-    unsafe { IsWindowVisible(h).as_bool() && menu_like_styles(GetWindowLongPtrW(h, GWL_STYLE) as u32, GetWindowLongPtrW(h, GWL_EXSTYLE) as u32) }
+    unsafe {
+        IsWindowVisible(h).as_bool()
+            && menu_like_styles(
+                GetWindowLongPtrW(h, GWL_STYLE) as u32,
+                GetWindowLongPtrW(h, GWL_EXSTYLE) as u32,
+            )
+    }
 }
 
 /// Whether `hwnd` may be a menu a program opened for a LEFT click on its tray icon: a window with a menu's styles
@@ -269,7 +327,9 @@ pub fn is_menu_like(hwnd: isize) -> bool {
 /// title; Steam's is "Steam"). And a menu takes the foreground BEFORE it is shown: Steam's and another program's (a JUCE popup with
 /// a menu's very styles) were both still hidden when the panel looked, so a test that asked for a visible window saw no menu.
 pub fn is_left_click_menu(hwnd: isize) -> bool {
-    use windows::Win32::UI::WindowsAndMessaging::{GWL_EXSTYLE, GWL_STYLE, GetWindowLongPtrW, GetWindowTextLengthW, IsWindow};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GWL_EXSTYLE, GWL_STYLE, GetWindowLongPtrW, GetWindowTextLengthW, IsWindow,
+    };
     const WS_EX_APPWINDOW: u32 = 0x0004_0000;
     if hwnd == 0 {
         return false;
@@ -280,31 +340,48 @@ pub fn is_left_click_menu(hwnd: isize) -> bool {
         if !IsWindow(Some(h)).as_bool() {
             return false;
         }
-        let (style, ex) = (GetWindowLongPtrW(h, GWL_STYLE) as u32, GetWindowLongPtrW(h, GWL_EXSTYLE) as u32);
+        let (style, ex) = (
+            GetWindowLongPtrW(h, GWL_STYLE) as u32,
+            GetWindowLongPtrW(h, GWL_EXSTYLE) as u32,
+        );
         menu_like_styles(style, ex) || (GetWindowTextLengthW(h) == 0 && ex & WS_EX_APPWINDOW == 0)
     }
 }
 
 /// Whether the thread that owns `hwnd` is showing a classic menu now (what most tray icons open on a right click).
 pub fn in_menu_mode(hwnd: isize) -> bool {
-    use windows::Win32::UI::WindowsAndMessaging::{GUI_INMENUMODE, GUI_POPUPMENUMODE, GUI_SYSTEMMENUMODE, GUITHREADINFO, GetGUIThreadInfo, GetWindowThreadProcessId};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GUI_INMENUMODE, GUI_POPUPMENUMODE, GUI_SYSTEMMENUMODE, GUITHREADINFO, GetGUIThreadInfo,
+        GetWindowThreadProcessId,
+    };
     if hwnd == 0 {
         return false;
     }
     // SAFETY: plain reads; the struct's size is set as the call asks.
     unsafe {
-        let thread = GetWindowThreadProcessId(windows::Win32::Foundation::HWND(hwnd as *mut _), None);
+        let thread =
+            GetWindowThreadProcessId(windows::Win32::Foundation::HWND(hwnd as *mut _), None);
         if thread == 0 {
             return false;
         }
-        let mut info = GUITHREADINFO { cbSize: std::mem::size_of::<GUITHREADINFO>() as u32, ..Default::default() };
-        GetGUIThreadInfo(thread, &mut info).is_ok() && (info.flags & (GUI_INMENUMODE | GUI_POPUPMENUMODE | GUI_SYSTEMMENUMODE)).0 != 0
+        let mut info = GUITHREADINFO {
+            cbSize: std::mem::size_of::<GUITHREADINFO>() as u32,
+            ..Default::default()
+        };
+        GetGUIThreadInfo(thread, &mut info).is_ok()
+            && (info.flags & (GUI_INMENUMODE | GUI_POPUPMENUMODE | GUI_SYSTEMMENUMODE)).0 != 0
     }
 }
 
 /// A click outside: a mouse button went down just now (it was up at the last look), at a point that is neither on the panel nor on
 /// `keep` (the panel's own island: its button toggles the panel itself, closing it here as well would reopen it at once).
-pub fn outside_click(was_down: bool, down: bool, cursor: (i32, i32), panel: Rect, keep: Rect) -> bool {
+pub fn outside_click(
+    was_down: bool,
+    down: bool,
+    cursor: (i32, i32),
+    panel: Rect,
+    keep: Rect,
+) -> bool {
     down && !was_down && !panel.contains(cursor.0, cursor.1) && !keep.contains(cursor.0, cursor.1)
 }
 
@@ -318,7 +395,12 @@ pub fn is_minimized(panel: isize) -> bool {
 
 /// The window that gets the foreground back when a panel closes: the one that had it when the panel opened, if it is still there
 /// and nobody else has taken the foreground since (a click on another window is the user's choice and is left alone).
-pub fn restore_to(previous: isize, foreground_now: isize, panel: isize, previous_exists: bool) -> Option<isize> {
+pub fn restore_to(
+    previous: isize,
+    foreground_now: isize,
+    panel: isize,
+    previous_exists: bool,
+) -> Option<isize> {
     if previous == 0 || previous == panel || !previous_exists {
         return None;
     }
@@ -369,22 +451,47 @@ pub struct Frame {
 /// The frame `elapsed_ms` after an opening (`opening`) or a closing started. With animations off it is over at once.
 pub fn frame(elapsed_ms: u32, opening: bool, animate: bool) -> Frame {
     if !animate || elapsed_ms >= ANIM_MS {
-        return Frame { opacity: if opening { 1.0 } else { 0.0 }, drop_px: if opening { 0.0 } else { RISE_PX }, done: true };
+        return Frame {
+            opacity: if opening { 1.0 } else { 0.0 },
+            drop_px: if opening { 0.0 } else { RISE_PX },
+            done: true,
+        };
     }
     // (the dock's spring over the time: it was a cubic ease-out, as quick, but leaving at full speed)
     let e = super::spring::curve(elapsed_ms as f32 / ANIM_MS as f32);
-    if opening { Frame { opacity: e, drop_px: RISE_PX * (1.0 - e), done: false } } else { Frame { opacity: 1.0 - e, drop_px: RISE_PX * e, done: false } }
+    if opening {
+        Frame {
+            opacity: e,
+            drop_px: RISE_PX * (1.0 - e),
+            done: false,
+        }
+    } else {
+        Frame {
+            opacity: 1.0 - e,
+            drop_px: RISE_PX * e,
+            done: false,
+        }
+    }
 }
 
 // ---------------------------------------------------------------- the few calls into Windows
 
 use windows::Win32::Foundation::{HWND, POINT};
-use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_MBUTTON, VK_RBUTTON};
-use windows::Win32::UI::WindowsAndMessaging::{GetCursorPos, HWND_TOPMOST, IsWindow, SWP_NOACTIVATE, SWP_SHOWWINDOW, SW_HIDE, SetWindowPos, ShowWindow};
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    GetAsyncKeyState, VK_LBUTTON, VK_MBUTTON, VK_RBUTTON,
+};
+use windows::Win32::UI::WindowsAndMessaging::{
+    GetCursorPos, HWND_TOPMOST, IsWindow, SW_HIDE, SWP_NOACTIVATE, SWP_SHOWWINDOW, SetWindowPos,
+    ShowWindow,
+};
 
 /// Whether any mouse button is down right now.
 pub fn any_button_down() -> bool {
-    unsafe { [VK_LBUTTON, VK_RBUTTON, VK_MBUTTON].into_iter().any(|k| (GetAsyncKeyState(k.0 as i32) as u16 & 0x8000) != 0) }
+    unsafe {
+        [VK_LBUTTON, VK_RBUTTON, VK_MBUTTON]
+            .into_iter()
+            .any(|k| (GetAsyncKeyState(k.0 as i32) as u16 & 0x8000) != 0)
+    }
 }
 
 /// The pointer, device px, screen coordinates.
@@ -412,7 +519,12 @@ pub fn insets_from(window: Rect, client_origin: (i32, i32), client_size: (i32, i
 
 /// The outer rectangle that gives a window a client area of exactly `client`.
 pub fn outer_for_client(client: Rect, insets: [i32; 4]) -> Rect {
-    Rect::new(client.left - insets[0], client.top - insets[1], client.right + insets[2], client.bottom + insets[3])
+    Rect::new(
+        client.left - insets[0],
+        client.top - insets[1],
+        client.right + insets[2],
+        client.bottom + insets[3],
+    )
 }
 
 /// How far the window's outer rectangle reaches beyond its client area now, device px (all zero for a window that has no frame, and
@@ -425,7 +537,10 @@ pub fn frame_insets(hwnd: isize) -> [i32; 4] {
     let h = HWND(hwnd as *mut _);
     let (mut window, mut client, mut origin) = (RECT::default(), RECT::default(), POINT::default());
     unsafe {
-        if GetWindowRect(h, &mut window).is_err() || GetClientRect(h, &mut client).is_err() || !ClientToScreen(h, &mut origin).as_bool() {
+        if GetWindowRect(h, &mut window).is_err()
+            || GetClientRect(h, &mut client).is_err()
+            || !ClientToScreen(h, &mut origin).as_bool()
+        {
             return [0; 4];
         }
     }
@@ -433,7 +548,11 @@ pub fn frame_insets(hwnd: isize) -> [i32; 4] {
     if size.0 <= 0 || size.1 <= 0 {
         return [0; 4];
     }
-    insets_from(Rect::new(window.left, window.top, window.right, window.bottom), (origin.x, origin.y), size)
+    insets_from(
+        Rect::new(window.left, window.top, window.right, window.bottom),
+        (origin.x, origin.y),
+        size,
+    )
 }
 
 /// Where the client area starts inside the window's own rectangle (left, top; device px): the first two of [`frame_insets`]. What a
@@ -459,7 +578,18 @@ pub fn client_origin_in_window(hwnd: isize) -> (i32, i32) {
 pub fn show_at(hwnd: isize, r: Rect) -> bool {
     super::island::remember(hwnd, r);
     let h = HWND(hwnd as *mut _);
-    let set = |outer: Rect| unsafe { SetWindowPos(h, Some(HWND_TOPMOST), outer.left, outer.top, outer.width().max(1), outer.height().max(1), SWP_NOACTIVATE | SWP_SHOWWINDOW).is_ok() };
+    let set = |outer: Rect| unsafe {
+        SetWindowPos(
+            h,
+            Some(HWND_TOPMOST),
+            outer.left,
+            outer.top,
+            outer.width().max(1),
+            outer.height().max(1),
+            SWP_NOACTIVATE | SWP_SHOWWINDOW,
+        )
+        .is_ok()
+    };
     let placed = set(outer_for_client(r, frame_insets(hwnd)));
     if !placed {
         return false;
@@ -472,7 +602,12 @@ pub fn show_at(hwnd: isize, r: Rect) -> bool {
     // replay at the end of a task; a window that is not the toolkit's ignores it.
     const WM_GPUI_REPLAY_BOUNDS: u32 = 0x0400 + 11;
     unsafe {
-        let _ = windows::Win32::UI::WindowsAndMessaging::PostMessageW(Some(h), WM_GPUI_REPLAY_BOUNDS, windows::Win32::Foundation::WPARAM(0), windows::Win32::Foundation::LPARAM(0));
+        let _ = windows::Win32::UI::WindowsAndMessaging::PostMessageW(
+            Some(h),
+            WM_GPUI_REPLAY_BOUNDS,
+            windows::Win32::Foundation::WPARAM(0),
+            windows::Win32::Foundation::LPARAM(0),
+        );
     }
     placed
 }
@@ -508,19 +643,35 @@ mod tests {
         let work = Rect::from_xywh(0, 0, 1920, 1040);
         let at_the_left = Rect::from_xywh(200, 300, 642, 600);
         let c = centred_in(at_the_left, work);
-        assert_eq!((c.left, c.top, c.width(), c.height()), ((1920 - 642) / 2, 300, 642, 600));
+        assert_eq!(
+            (c.left, c.top, c.width(), c.height()),
+            ((1920 - 642) / 2, 300, 642, 600)
+        );
         // a work area that does not start at 0 (a second monitor)
         let second = Rect::from_xywh(1920, 0, 1280, 1000);
-        assert_eq!(centred_in(Rect::from_xywh(1930, 100, 642, 500), second).left, 1920 + (1280 - 642) / 2);
+        assert_eq!(
+            centred_in(Rect::from_xywh(1930, 100, 642, 500), second).left,
+            1920 + (1280 - 642) / 2
+        );
         // wider than the room: it keeps its left edge on the work area
-        assert_eq!(centred_in(Rect::from_xywh(5, 0, 700, 100), Rect::from_xywh(0, 0, 600, 500)).left, 0);
+        assert_eq!(
+            centred_in(
+                Rect::from_xywh(5, 0, 700, 100),
+                Rect::from_xywh(0, 0, 600, 500)
+            )
+            .left,
+            0
+        );
     }
 
     #[test]
     fn a_menu_that_never_got_the_foreground_is_put_away_by_its_watch() {
         // the usual case: the menu is in front, nothing is pressed outside
         assert!(!menu_orphaned(false, true, 0));
-        assert!(!menu_orphaned(false, true, 60_000), "a menu the user is reading stays as long as they like");
+        assert!(
+            !menu_orphaned(false, true, 60_000),
+            "a menu the user is reading stays as long as they like"
+        );
         // a button went down outside its windows: it goes, whoever is in front
         assert!(menu_orphaned(true, true, 100));
         assert!(menu_orphaned(true, false, 100));
@@ -536,36 +687,96 @@ mod tests {
     fn a_panel_holds_for_a_programs_menu_and_goes_with_it() {
         let (panel, menu, other) = (10, 20, 30);
         // just asked for: the panel still has the foreground, or nothing has it for a moment
-        assert_eq!(menu_hold(panel, panel, 0, 0, false, false, false), HoldStep::Waiting);
-        assert_eq!(menu_hold(panel, 0, 0, 400, false, false, false), HoldStep::Waiting);
-        assert_eq!(menu_hold(panel, panel, 0, MENU_WAIT_MS - 1, false, false, false), HoldStep::Waiting);
+        assert_eq!(
+            menu_hold(panel, panel, 0, 0, false, false, false),
+            HoldStep::Waiting
+        );
+        assert_eq!(
+            menu_hold(panel, 0, 0, 400, false, false, false),
+            HoldStep::Waiting
+        );
+        assert_eq!(
+            menu_hold(panel, panel, 0, MENU_WAIT_MS - 1, false, false, false),
+            HoldStep::Waiting
+        );
         // no menu came: back to the usual rules (the panel is in front, so it stays open)
-        assert_eq!(menu_hold(panel, panel, 0, MENU_WAIT_MS, false, false, false), HoldStep::Over);
+        assert_eq!(
+            menu_hold(panel, panel, 0, MENU_WAIT_MS, false, false, false),
+            HoldStep::Over
+        );
         // the program took the foreground for its menu: the panel stays, whatever the time
-        assert_eq!(menu_hold(panel, menu, 0, 80, false, false, false), HoldStep::Held(menu));
-        assert_eq!(menu_hold(panel, menu, menu, 9_000, false, true, false), HoldStep::Held(menu));
-        assert_eq!(menu_hold(panel, menu, menu, 9_000, true, true, false), HoldStep::Held(menu));
-        assert_eq!(menu_hold(panel, 0, menu, 200, true, true, false), HoldStep::Held(menu), "between two windows nothing is decided");
+        assert_eq!(
+            menu_hold(panel, menu, 0, 80, false, false, false),
+            HoldStep::Held(menu)
+        );
+        assert_eq!(
+            menu_hold(panel, menu, menu, 9_000, false, true, false),
+            HoldStep::Held(menu)
+        );
+        assert_eq!(
+            menu_hold(panel, menu, menu, 9_000, true, true, false),
+            HoldStep::Held(menu)
+        );
+        assert_eq!(
+            menu_hold(panel, 0, menu, 200, true, true, false),
+            HoldStep::Held(menu),
+            "between two windows nothing is decided"
+        );
         // the menu was up and is gone: the panel goes with it
-        assert_eq!(menu_hold(panel, menu, menu, 3_000, true, false, false), HoldStep::MenuDone);
+        assert_eq!(
+            menu_hold(panel, menu, menu, 3_000, true, false, false),
+            HoldStep::MenuDone
+        );
         // a program whose menu is a window of its own is never 'in a menu': it is held until the foreground moves
-        assert_eq!(menu_hold(panel, menu, menu, 3_000, false, false, false), HoldStep::Held(menu));
+        assert_eq!(
+            menu_hold(panel, menu, menu, 3_000, false, false, false),
+            HoldStep::Held(menu)
+        );
         // the foreground moved on: to the panel again (the user came back), or to another window
-        assert_eq!(menu_hold(panel, panel, menu, 3_000, true, false, false), HoldStep::Over);
-        assert_eq!(menu_hold(panel, other, menu, 3_000, false, false, false), HoldStep::Over);
+        assert_eq!(
+            menu_hold(panel, panel, menu, 3_000, true, false, false),
+            HoldStep::Over
+        );
+        assert_eq!(
+            menu_hold(panel, other, menu, 3_000, false, false, false),
+            HoldStep::Over
+        );
         // a program that draws its menu in a window of its own: that window takes the foreground from the hidden one, and the
         // hold follows it; when it goes and a window that is no menu is in front, the hold is over and the panel closes
         let own_menu = 0x77;
-        assert_eq!(menu_hold(panel, own_menu, menu, 300, false, false, true), HoldStep::Held(own_menu));
-        assert_eq!(menu_hold(panel, own_menu, own_menu, 2_000, false, false, false), HoldStep::Held(own_menu));
-        assert_eq!(menu_hold(panel, other, own_menu, 2_500, false, false, false), HoldStep::Over);
-        assert_eq!(menu_hold(panel, panel, menu, 300, false, false, true), HoldStep::Over, "the panel itself is no menu of a program");
+        assert_eq!(
+            menu_hold(panel, own_menu, menu, 300, false, false, true),
+            HoldStep::Held(own_menu)
+        );
+        assert_eq!(
+            menu_hold(panel, own_menu, own_menu, 2_000, false, false, false),
+            HoldStep::Held(own_menu)
+        );
+        assert_eq!(
+            menu_hold(panel, other, own_menu, 2_500, false, false, false),
+            HoldStep::Over
+        );
+        assert_eq!(
+            menu_hold(panel, panel, menu, 300, false, false, true),
+            HoldStep::Over,
+            "the panel itself is no menu of a program"
+        );
         // which windows are a menu's: a popup or a tool window without a title bar, never one with a taskbar button
         let (popup, caption, tool, app) = (0x8000_0000u32, 0x00C0_0000u32, 0x80u32, 0x0004_0000u32);
-        assert!(menu_like_styles(popup, 0) && menu_like_styles(popup, tool) && menu_like_styles(0, tool));
-        assert!(!menu_like_styles(popup | caption, 0), "a title bar: a window, not a menu");
+        assert!(
+            menu_like_styles(popup, 0)
+                && menu_like_styles(popup, tool)
+                && menu_like_styles(0, tool)
+        );
+        assert!(
+            !menu_like_styles(popup | caption, 0),
+            "a title bar: a window, not a menu"
+        );
         assert!(!menu_like_styles(0, 0), "an ordinary overlapped window");
-        assert!(!menu_like_styles(popup, app), "it asks for a taskbar button");
+        assert!(
+            !menu_like_styles(popup, app),
+            "it asks for a taskbar button"
+        );
         // a window that is no window shows no menu
         assert!(!in_menu_mode(0) && !in_menu_mode(0x7FFF_FFF1));
     }
@@ -596,7 +807,14 @@ mod tests {
         let top = Rect::new(-70, 12, -12, 180);
         let bottom = Rect::new(-70, 890, -12, 1068);
         let start = place_on_edge(top, (620.0, 680.0), 1.25, Side::Left, work, DockEdge::Right);
-        let status = place_on_edge(bottom, (360.0, 400.0), 1.25, Side::Right, work, DockEdge::Right);
+        let status = place_on_edge(
+            bottom,
+            (360.0, 400.0),
+            1.25,
+            Side::Right,
+            work,
+            DockEdge::Right,
+        );
         assert_eq!(start, Rect::new(-855, 12, -80, 862));
         assert_eq!(status, Rect::new(-530, 568, -80, 1068));
         assert!(work.covers(&start));
@@ -611,14 +829,24 @@ mod tests {
         let left = Rect::from_xywh(12, 974, 330, 48);
         let middle = Rect::from_xywh(620, 950, 680, 72);
         let placed = place(left, (642.0, 720.0), 1.0, Side::Left, work);
-        assert!(placed.right > middle.left && placed.bottom > middle.top, "the overlap the issue shows");
+        assert!(
+            placed.right > middle.left && placed.bottom > middle.top,
+            "the overlap the issue shows"
+        );
         let clear = clear_of_islands(placed, &[middle], 1.0, work, DockEdge::Bottom);
-        assert_eq!(clear.bottom, middle.top - 8, "the same gap above the middle island");
+        assert_eq!(
+            clear.bottom,
+            middle.top - 8,
+            "the same gap above the middle island"
+        );
         assert_eq!(clear.height(), placed.height(), "it moves up whole");
         assert!(work.covers(&clear));
         // a panel that reaches no other island stays where it was
         let narrow = place(left, (400.0, 500.0), 1.0, Side::Left, work);
-        assert_eq!(clear_of_islands(narrow, &[middle], 1.0, work, DockEdge::Bottom), narrow);
+        assert_eq!(
+            clear_of_islands(narrow, &[middle], 1.0, work, DockEdge::Bottom),
+            narrow
+        );
         // pushed against the top of the work area it gives up height instead of leaving it
         let tall = place(left, (642.0, 1000.0), 1.0, Side::Left, work);
         let clear = clear_of_islands(tall, &[middle], 1.0, work, DockEdge::Bottom);
@@ -628,7 +856,10 @@ mod tests {
         let top = Rect::from_xywh(1780, 12, 48, 180);
         let middle = Rect::from_xywh(1756, 300, 72, 480);
         let placed = place_on_edge(top, (642.0, 720.0), 1.0, Side::Left, work, DockEdge::Right);
-        assert!(placed.bottom > middle.top && placed.right > middle.left, "the overlap turned");
+        assert!(
+            placed.bottom > middle.top && placed.right > middle.left,
+            "the overlap turned"
+        );
         let clear = clear_of_islands(placed, &[middle], 1.0, work, DockEdge::Right);
         assert_eq!(clear.right, middle.left - 8);
         assert_eq!(clear.width(), placed.width(), "it moves in whole");
@@ -666,17 +897,41 @@ mod tests {
     fn a_panel_never_leaves_the_work_area_nor_covers_the_island() {
         let work = Rect::new(0, 0, 800, 600);
         // wider than the screen: narrowed
-        let r = place(Rect::from_xywh(12, 520, 300, 48), (1000.0, 300.0), 1.0, Side::Left, work);
+        let r = place(
+            Rect::from_xywh(12, 520, 300, 48),
+            (1000.0, 300.0),
+            1.0,
+            Side::Left,
+            work,
+        );
         assert_eq!((r.left, r.width()), (0, 800));
         // an island near the right edge with a panel lined up on its left edge would stick out: it is moved in
-        let r = place(Rect::from_xywh(600, 520, 190, 48), (400.0, 300.0), 1.0, Side::Left, work);
+        let r = place(
+            Rect::from_xywh(600, 520, 190, 48),
+            (400.0, 300.0),
+            1.0,
+            Side::Left,
+            work,
+        );
         assert_eq!(r.right, 800);
         // taller than the room above the island: shortened to it, the gap kept
-        let r = place(Rect::from_xywh(12, 520, 300, 48), (400.0, 900.0), 1.0, Side::Left, work);
+        let r = place(
+            Rect::from_xywh(12, 520, 300, 48),
+            (400.0, 900.0),
+            1.0,
+            Side::Left,
+            work,
+        );
         assert_eq!(r.top, 0);
         assert_eq!(r.bottom, 512);
         // an island at the very top of the work area leaves no room: a sliver, not a negative size
-        let r = place(Rect::from_xywh(12, 2, 300, 48), (400.0, 300.0), 1.0, Side::Left, work);
+        let r = place(
+            Rect::from_xywh(12, 2, 300, 48),
+            (400.0, 300.0),
+            1.0,
+            Side::Left,
+            work,
+        );
         assert!(r.width() >= 1 && r.height() >= 1);
     }
 
@@ -725,7 +980,13 @@ mod tests {
         assert!(CloseCause::Escape.restores_foreground());
         assert!(CloseCause::Button.restores_foreground());
         assert!(CloseCause::WindowClose.restores_foreground());
-        for c in [CloseCause::ClickOutside, CloseCause::ForegroundLost, CloseCause::FullScreen, CloseCause::Chosen, CloseCause::LayoutChanged] {
+        for c in [
+            CloseCause::ClickOutside,
+            CloseCause::ForegroundLost,
+            CloseCause::FullScreen,
+            CloseCause::Chosen,
+            CloseCause::LayoutChanged,
+        ] {
             assert!(!c.restores_foreground(), "{c:?}");
         }
     }
@@ -733,39 +994,91 @@ mod tests {
     #[test]
     fn an_island_in_front_is_never_the_window_to_go_back_to() {
         let (prog, island) = (0x10, 0x30);
-        assert_eq!(previous_on_open(prog, FrontIs::Other, None), Some(prog), "the user's program is remembered");
-        assert_eq!(previous_on_open(0x20, FrontIs::PanelSlot, None), None, "a panel easing out leaves what was remembered");
+        assert_eq!(
+            previous_on_open(prog, FrontIs::Other, None),
+            Some(prog),
+            "the user's program is remembered"
+        );
+        assert_eq!(
+            previous_on_open(0x20, FrontIs::PanelSlot, None),
+            None,
+            "a panel easing out leaves what was remembered"
+        );
         // (before: the island was remembered, and Escape handed the keyboard to a window that ignores keys)
         assert_eq!(previous_on_open(island, FrontIs::Island, None), Some(0));
-        assert_eq!(restore_to(0, island, 0x20, true), None, "nothing to go back to is nothing");
+        assert_eq!(
+            restore_to(0, island, 0x20, true),
+            None,
+            "nothing to go back to is nothing"
+        );
     }
 
     #[test]
     fn a_handed_over_window_wins_while_it_is_fresh() {
         let (prog, island) = (0x10, 0x30);
-        assert_eq!(previous_on_open(island, FrontIs::Island, Some((prog, 5))), Some(prog));
-        assert_eq!(previous_on_open(island, FrontIs::Island, Some((prog, PREVIOUS_HINT_MS))), Some(prog));
-        assert_eq!(previous_on_open(island, FrontIs::Island, Some((prog, PREVIOUS_HINT_MS + 1))), Some(0), "a stale hint is ignored");
-        assert_eq!(previous_on_open(prog, FrontIs::Other, Some((0, 1))), Some(0), "a hint of 'none' is also an answer");
+        assert_eq!(
+            previous_on_open(island, FrontIs::Island, Some((prog, 5))),
+            Some(prog)
+        );
+        assert_eq!(
+            previous_on_open(island, FrontIs::Island, Some((prog, PREVIOUS_HINT_MS))),
+            Some(prog)
+        );
+        assert_eq!(
+            previous_on_open(island, FrontIs::Island, Some((prog, PREVIOUS_HINT_MS + 1))),
+            Some(0),
+            "a stale hint is ignored"
+        );
+        assert_eq!(
+            previous_on_open(prog, FrontIs::Other, Some((0, 1))),
+            Some(0),
+            "a hint of 'none' is also an answer"
+        );
     }
 
     #[test]
     fn the_keyboard_goes_back_only_when_nobody_else_took_it() {
         let (prev, panel) = (0x10, 0x20);
-        assert_eq!(restore_to(prev, panel, panel, true), Some(prev), "the panel still has it: give it back");
-        assert_eq!(restore_to(prev, 0, panel, true), Some(prev), "nobody has it");
-        assert_eq!(restore_to(prev, 0x30, panel, true), None, "the user clicked another window");
-        assert_eq!(restore_to(prev, panel, panel, false), None, "the old window is gone");
+        assert_eq!(
+            restore_to(prev, panel, panel, true),
+            Some(prev),
+            "the panel still has it: give it back"
+        );
+        assert_eq!(
+            restore_to(prev, 0, panel, true),
+            Some(prev),
+            "nobody has it"
+        );
+        assert_eq!(
+            restore_to(prev, 0x30, panel, true),
+            None,
+            "the user clicked another window"
+        );
+        assert_eq!(
+            restore_to(prev, panel, panel, false),
+            None,
+            "the old window is gone"
+        );
         assert_eq!(restore_to(0, panel, panel, true), None, "there was none");
-        assert_eq!(restore_to(panel, panel, panel, true), None, "never to itself");
+        assert_eq!(
+            restore_to(panel, panel, panel, true),
+            None,
+            "never to itself"
+        );
     }
 
     #[test]
     fn opening_and_closing_ease_over_120_ms_and_end_on_the_resting_state() {
         let start = frame(0, true, true);
-        assert_eq!((start.opacity, start.drop_px, start.done), (0.0, RISE_PX, false));
+        assert_eq!(
+            (start.opacity, start.drop_px, start.done),
+            (0.0, RISE_PX, false)
+        );
         let mid = frame(60, true, true);
-        assert!(mid.opacity > 0.5 && mid.opacity < 1.0, "ease-out is ahead of linear: {mid:?}");
+        assert!(
+            mid.opacity > 0.5 && mid.opacity < 1.0,
+            "ease-out is ahead of linear: {mid:?}"
+        );
         assert!(mid.drop_px < RISE_PX / 2.0);
         let end = frame(ANIM_MS, true, true);
         assert_eq!((end.opacity, end.drop_px, end.done), (1.0, 0.0, true));
@@ -785,8 +1098,22 @@ mod tests {
 
     #[test]
     fn with_animations_off_it_is_over_at_once() {
-        assert_eq!(frame(0, true, false), Frame { opacity: 1.0, drop_px: 0.0, done: true });
-        assert_eq!(frame(0, false, false), Frame { opacity: 0.0, drop_px: RISE_PX, done: true });
+        assert_eq!(
+            frame(0, true, false),
+            Frame {
+                opacity: 1.0,
+                drop_px: 0.0,
+                done: true
+            }
+        );
+        assert_eq!(
+            frame(0, false, false),
+            Frame {
+                opacity: 0.0,
+                drop_px: RISE_PX,
+                done: true
+            }
+        );
     }
 
     #[test]
@@ -800,7 +1127,10 @@ mod tests {
         let outer = outer_for_client(want, insets);
         assert_eq!(outer, Rect::new(4, 286, 640, 974));
         // and the client area of that window is exactly the wanted one
-        assert_eq!(insets_from(outer, (want.left, want.top), (want.width(), want.height())), insets);
+        assert_eq!(
+            insets_from(outer, (want.left, want.top), (want.width(), want.height())),
+            insets
+        );
         // no frame: nothing changes
         assert_eq!(insets_from(window, (100, 200), (640, 700)), [0; 4]);
         assert_eq!(outer_for_client(want, [0; 4]), want);
@@ -815,38 +1145,82 @@ mod tests {
     fn a_panel_moved_to_a_display_of_another_scale_keeps_the_rectangle_it_was_asked_for() {
         use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
         use windows::Win32::UI::WindowsAndMessaging::{
-            CreateWindowExW, DefWindowProcW, DestroyWindow, GWLP_WNDPROC, SWP_NOACTIVATE, SWP_NOZORDER, SetWindowLongPtrW, WINDOW_EX_STYLE, WM_DPICHANGED, WS_CAPTION,
+            CreateWindowExW, DefWindowProcW, DestroyWindow, GWLP_WNDPROC, SWP_NOACTIVATE,
+            SWP_NOZORDER, SetWindowLongPtrW, WINDOW_EX_STYLE, WM_DPICHANGED, WS_CAPTION,
             WS_CLIPCHILDREN,
         };
         use windows::core::w;
 
         /// What a window's own procedure does with `WM_DPICHANGED`: take the suggested rectangle.
-        unsafe extern "system" fn takes_the_suggestion(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+        unsafe extern "system" fn takes_the_suggestion(
+            hwnd: HWND,
+            msg: u32,
+            wp: WPARAM,
+            lp: LPARAM,
+        ) -> LRESULT {
             if msg == WM_DPICHANGED {
                 let suggested = unsafe { *(lp.0 as *const RECT) };
-                unsafe { SetWindowPos(hwnd, None, suggested.left, suggested.top, suggested.right - suggested.left, suggested.bottom - suggested.top, SWP_NOZORDER | SWP_NOACTIVATE) }
-                    .expect("taken");
+                unsafe {
+                    SetWindowPos(
+                        hwnd,
+                        None,
+                        suggested.left,
+                        suggested.top,
+                        suggested.right - suggested.left,
+                        suggested.bottom - suggested.top,
+                        SWP_NOZORDER | SWP_NOACTIVATE,
+                    )
+                }
+                .expect("taken");
                 return LRESULT(0);
             }
             unsafe { DefWindowProcW(hwnd, msg, wp, lp) }
         }
 
-        let h = unsafe { CreateWindowExW(WINDOW_EX_STYLE(0), w!("STATIC"), w!(""), WS_CAPTION | WS_CLIPCHILDREN, 300, 200, 425, 730, None, None, None, None) }.expect("a hidden window");
+        let h = unsafe {
+            CreateWindowExW(
+                WINDOW_EX_STYLE(0),
+                w!("STATIC"),
+                w!(""),
+                WS_CAPTION | WS_CLIPCHILDREN,
+                300,
+                200,
+                425,
+                730,
+                None,
+                None,
+                None,
+                None,
+            )
+        }
+        .expect("a hidden window");
         let key = h.0 as isize;
-        let before = unsafe { SetWindowLongPtrW(h, GWLP_WNDPROC, takes_the_suggestion as *const () as isize) };
+        let before = unsafe {
+            SetWindowLongPtrW(h, GWLP_WNDPROC, takes_the_suggestion as *const () as isize)
+        };
         assert_ne!(before, 0, "the window had a procedure of its own to ask");
         // a panel's window has no frame (`island::make_popup` in the app): its client area is its whole window, so what
         // `show_at` asks for is what `rect` reads back
         crate::dock::island::make_popup(key).expect("the window exists");
         // the clock panel opened on a 125 % display: 340 logical px there is 425 device px across, 584 there is 730
         let on_primary = Rect::from_xywh(1800, 700, 425, 730);
-        assert!(show_at(key, on_primary), "the window was shown where it was asked");
+        assert!(
+            show_at(key, on_primary),
+            "the window was shown where it was asked"
+        );
         assert_eq!(crate::dock::island::rect(key), Some(on_primary));
         // the same panel moved to a 100 % display while it stays open: the dock asks for 340 x 584 there, and the move makes Windows
         // suggest the old rectangle scaled by 96/120 (340 x 584, the first issue's numbers): the window keeps what it was asked for
         let on_secondary = Rect::from_xywh(3000, 400, 340, 584);
-        assert!(show_at(key, on_secondary), "the window was shown where it was asked");
-        assert_eq!(crate::dock::island::rect(key), Some(on_secondary), "the panel keeps the rectangle its columns were laid out for");
+        assert!(
+            show_at(key, on_secondary),
+            "the window was shown where it was asked"
+        );
+        assert_eq!(
+            crate::dock::island::rect(key),
+            Some(on_secondary),
+            "the panel keeps the rectangle its columns were laid out for"
+        );
         unsafe { DestroyWindow(h) }.expect("destroyed");
     }
 

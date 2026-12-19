@@ -16,7 +16,9 @@ pub(crate) fn i32_at(b: &[u8], off: usize) -> Option<i32> {
 
 pub(crate) fn i64_at(b: &[u8], off: usize) -> Option<i64> {
     let s = slice_at(b, off, 8)?;
-    Some(i64::from_le_bytes([s[0], s[1], s[2], s[3], s[4], s[5], s[6], s[7]]))
+    Some(i64::from_le_bytes([
+        s[0], s[1], s[2], s[3], s[4], s[5], s[6], s[7],
+    ]))
 }
 
 pub(crate) fn array16_at(b: &[u8], off: usize) -> Option<[u8; 16]> {

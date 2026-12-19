@@ -14,14 +14,16 @@ use std::path::{Path, PathBuf};
 use windows::Win32::Foundation::GENERIC_READ;
 use windows::Win32::Foundation::GENERIC_WRITE;
 use windows::Win32::Graphics::Imaging::{
-    CLSID_WICImagingFactory, IWICImagingFactory, WICBitmapCacheOnLoad, WICBitmapEncoderNoCache, WICBitmapTransformRotate90,
-    WICBitmapTransformRotate270, WICDecodeMetadataCacheOnLoad,
+    CLSID_WICImagingFactory, IWICImagingFactory, WICBitmapCacheOnLoad, WICBitmapEncoderNoCache,
+    WICBitmapTransformRotate90, WICBitmapTransformRotate270, WICDecodeMetadataCacheOnLoad,
 };
 use windows::Win32::Storage::EnhancedStorage::PKEY_Photo_Orientation;
 use windows::Win32::Storage::FileSystem::{REPLACEFILE_IGNORE_MERGE_ERRORS, ReplaceFileW};
 use windows::Win32::System::Com::StructuredStorage::PROPVARIANT;
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
-use windows::Win32::UI::Shell::PropertiesSystem::{GPS_READWRITE, IPropertyStore, SHGetPropertyStoreFromParsingName};
+use windows::Win32::UI::Shell::PropertiesSystem::{
+    GPS_READWRITE, IPropertyStore, SHGetPropertyStoreFromParsingName,
+};
 use windows::core::PCWSTR;
 
 use crate::shell::ensure_com;
@@ -29,19 +31,48 @@ use crate::wide::wide;
 
 /// Formats we can rotate.
 pub fn can_rotate(p: &Path) -> bool {
-    let e = p.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
-    matches!(e.as_str(), "jpg" | "jpeg" | "jfif" | "jpe" | "png" | "bmp" | "tif" | "tiff" | "gif" | "ico" | "heic" | "webp")
+    let e = p
+        .extension()
+        .map(|e| e.to_string_lossy().to_lowercase())
+        .unwrap_or_default();
+    matches!(
+        e.as_str(),
+        "jpg"
+            | "jpeg"
+            | "jfif"
+            | "jpe"
+            | "png"
+            | "bmp"
+            | "tif"
+            | "tiff"
+            | "gif"
+            | "ico"
+            | "heic"
+            | "webp"
+    )
 }
 
 fn uses_orientation_tag(p: &Path) -> bool {
-    let e = p.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+    let e = p
+        .extension()
+        .map(|e| e.to_string_lossy().to_lowercase())
+        .unwrap_or_default();
     matches!(e.as_str(), "jpg" | "jpeg" | "jfif" | "jpe" | "heic")
 }
 
 /// Next EXIF orientation after a 90° turn (mirrored variants included).
 pub fn next_orientation(cur: u16, clockwise: bool) -> u16 {
     // 1 → 6 → 3 → 8 → 1 (plain); 2 → 7 → 4 → 5 → 2 (mirrored)
-    const CW: [(u16, u16); 8] = [(1, 6), (6, 3), (3, 8), (8, 1), (2, 7), (7, 4), (4, 5), (5, 2)];
+    const CW: [(u16, u16); 8] = [
+        (1, 6),
+        (6, 3),
+        (3, 8),
+        (8, 1),
+        (2, 7),
+        (7, 4),
+        (4, 5),
+        (5, 2),
+    ];
     let cur = if (1..=8).contains(&cur) { cur } else { 1 };
     if clockwise {
         CW.iter().find(|(a, _)| *a == cur).map_or(6, |(_, b)| *b)
@@ -52,7 +83,10 @@ pub fn next_orientation(cur: u16, clockwise: bool) -> u16 {
 
 /// Rotates one image by 90° (clockwise or counter-clockwise).
 pub fn rotate(path: &Path, clockwise: bool) -> anyhow::Result<()> {
-    anyhow::ensure!(can_rotate(path), crate::tr::tr("Bu dosya türü döndürülemez"));
+    anyhow::ensure!(
+        can_rotate(path),
+        crate::tr::tr("Bu dosya türü döndürülemez")
+    );
     ensure_com();
     if uses_orientation_tag(path) {
         match rotate_by_tag(path, clockwise) {
@@ -67,15 +101,23 @@ pub fn rotate(path: &Path, clockwise: bool) -> anyhow::Result<()> {
 }
 
 fn is_jpeg(p: &Path) -> bool {
-    let e = p.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+    let e = p
+        .extension()
+        .map(|e| e.to_string_lossy().to_lowercase())
+        .unwrap_or_default();
     matches!(e.as_str(), "jpg" | "jpeg" | "jfif" | "jpe")
 }
 
 fn rotate_by_tag(path: &Path, clockwise: bool) -> anyhow::Result<()> {
     let w = wide(path);
     unsafe {
-        let store: IPropertyStore = SHGetPropertyStoreFromParsingName(PCWSTR(w.as_ptr()), None, GPS_READWRITE)?;
-        let cur = store.GetValue(&PKEY_Photo_Orientation).ok().and_then(|v| u16::try_from(&v).ok()).unwrap_or(1);
+        let store: IPropertyStore =
+            SHGetPropertyStoreFromParsingName(PCWSTR(w.as_ptr()), None, GPS_READWRITE)?;
+        let cur = store
+            .GetValue(&PKEY_Photo_Orientation)
+            .ok()
+            .and_then(|v| u16::try_from(&v).ok())
+            .unwrap_or(1);
         let next = next_orientation(cur, clockwise);
         store.SetValue(&PKEY_Photo_Orientation, &PROPVARIANT::from(next))?;
         store.Commit()?;
@@ -91,10 +133,19 @@ fn rotate_pixels(path: &Path, clockwise: bool) -> anyhow::Result<()> {
     };
     let res = (|| -> anyhow::Result<()> {
         unsafe {
-            let f: IWICImagingFactory = CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)?;
+            let f: IWICImagingFactory =
+                CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)?;
             let src = wide(path);
-            let dec = f.CreateDecoderFromFilename(PCWSTR(src.as_ptr()), None, GENERIC_READ, WICDecodeMetadataCacheOnLoad)?;
-            anyhow::ensure!(dec.GetFrameCount()? == 1, crate::tr::tr("Çok kareli (animasyonlu) resimler döndürülemez"));
+            let dec = f.CreateDecoderFromFilename(
+                PCWSTR(src.as_ptr()),
+                None,
+                GENERIC_READ,
+                WICDecodeMetadataCacheOnLoad,
+            )?;
+            anyhow::ensure!(
+                dec.GetFrameCount()? == 1,
+                crate::tr::tr("Çok kareli (animasyonlu) resimler döndürülemez")
+            );
             let container = dec.GetContainerFormat()?;
             let frame = dec.GetFrame(0)?;
             // The picture is decoded into memory once before it is turned (issue 1420: a 25 MB PNG took tens of minutes). Turned by
@@ -103,7 +154,14 @@ fn rotate_pixels(path: &Path, clockwise: bool) -> anyhow::Result<()> {
             // 2000x1500 43 s, 3000x2250 146 s). From memory any part is at hand at once.
             let pixels = f.CreateBitmapFromSource(&frame, WICBitmapCacheOnLoad)?;
             let rot = f.CreateBitmapFlipRotator()?;
-            rot.Initialize(&pixels, if clockwise { WICBitmapTransformRotate90 } else { WICBitmapTransformRotate270 })?;
+            rot.Initialize(
+                &pixels,
+                if clockwise {
+                    WICBitmapTransformRotate90
+                } else {
+                    WICBitmapTransformRotate270
+                },
+            )?;
             let (mut w, mut h) = (0u32, 0u32);
             rot.GetSize(&mut w, &mut h)?;
             let mut fmt = frame.GetPixelFormat()?;
@@ -137,10 +195,21 @@ fn rotate_pixels(path: &Path, clockwise: bool) -> anyhow::Result<()> {
     }
     // everything was released above: swap the finished file in (keeps attributes / ACLs)
     let (pw, tw) = (wide(path), wide(&tmp));
-    let r = unsafe { ReplaceFileW(PCWSTR(pw.as_ptr()), PCWSTR(tw.as_ptr()), PCWSTR::null(), REPLACEFILE_IGNORE_MERGE_ERRORS, None, None) };
+    let r = unsafe {
+        ReplaceFileW(
+            PCWSTR(pw.as_ptr()),
+            PCWSTR(tw.as_ptr()),
+            PCWSTR::null(),
+            REPLACEFILE_IGNORE_MERGE_ERRORS,
+            None,
+            None,
+        )
+    };
     if let Err(e) = r {
         let _ = std::fs::remove_file(&tmp);
-        anyhow::bail!(crate::tr::tr("Resim değiştirilemedi: {error}").replace("{error}", &e.to_string()));
+        anyhow::bail!(
+            crate::tr::tr("Resim değiştirilemedi: {error}").replace("{error}", &e.to_string())
+        );
     }
     Ok(())
 }
@@ -164,18 +233,27 @@ mod tests {
     /// A JPEG made with WIC: rotating changes only the orientation tag (pixels untouched).
     #[test]
     fn rotates_jpeg_by_tag() {
-        use windows::Win32::Graphics::Imaging::{GUID_ContainerFormatJpeg, GUID_WICPixelFormat24bppBGR, WICBitmapCacheOnLoad};
+        use windows::Win32::Graphics::Imaging::{
+            GUID_ContainerFormatJpeg, GUID_WICPixelFormat24bppBGR, WICBitmapCacheOnLoad,
+        };
         ensure_com();
         let dir = std::env::temp_dir().join(format!("rf-rotate-jpg-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let p = dir.join("t.jpg");
         unsafe {
-            let f: IWICImagingFactory = CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER).unwrap();
-            let bmp = f.CreateBitmap(16, 8, &GUID_WICPixelFormat24bppBGR, WICBitmapCacheOnLoad).unwrap();
+            let f: IWICImagingFactory =
+                CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER).unwrap();
+            let bmp = f
+                .CreateBitmap(16, 8, &GUID_WICPixelFormat24bppBGR, WICBitmapCacheOnLoad)
+                .unwrap();
             let stream = f.CreateStream().unwrap();
             let pw = wide(&p);
-            stream.InitializeFromFilename(PCWSTR(pw.as_ptr()), GENERIC_WRITE.0).unwrap();
-            let enc = f.CreateEncoder(&GUID_ContainerFormatJpeg, std::ptr::null()).unwrap();
+            stream
+                .InitializeFromFilename(PCWSTR(pw.as_ptr()), GENERIC_WRITE.0)
+                .unwrap();
+            let enc = f
+                .CreateEncoder(&GUID_ContainerFormatJpeg, std::ptr::null())
+                .unwrap();
             enc.Initialize(&stream, WICBitmapEncoderNoCache).unwrap();
             let (mut fe, mut props) = (None, None);
             enc.CreateNewFrame(&mut fe, &mut props).unwrap();
@@ -190,9 +268,16 @@ mod tests {
         }
         let orient = || unsafe {
             let w = wide(&p);
-            let s: IPropertyStore =
-                SHGetPropertyStoreFromParsingName(PCWSTR(w.as_ptr()), None, windows::Win32::UI::Shell::PropertiesSystem::GPS_DEFAULT).unwrap();
-            s.GetValue(&PKEY_Photo_Orientation).ok().and_then(|v| u16::try_from(&v).ok()).unwrap_or(1)
+            let s: IPropertyStore = SHGetPropertyStoreFromParsingName(
+                PCWSTR(w.as_ptr()),
+                None,
+                windows::Win32::UI::Shell::PropertiesSystem::GPS_DEFAULT,
+            )
+            .unwrap();
+            s.GetValue(&PKEY_Photo_Orientation)
+                .ok()
+                .and_then(|v| u16::try_from(&v).ok())
+                .unwrap_or(1)
         };
         rotate(&p, true).unwrap();
         assert_eq!(orient(), 6);

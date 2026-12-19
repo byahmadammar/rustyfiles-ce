@@ -55,7 +55,9 @@ impl MemRegistry {
                 path.push('\\');
             }
             path.push_str(part);
-            self.keys.entry((h(hive), path.to_lowercase())).or_insert_with(|| path.clone());
+            self.keys
+                .entry((h(hive), path.to_lowercase()))
+                .or_insert_with(|| path.clone());
         }
     }
     pub fn with_key(mut self, hive: Hive, key: &str) -> Self {
@@ -64,17 +66,26 @@ impl MemRegistry {
     }
     pub fn with_string(mut self, hive: Hive, key: &str, name: &str, v: &str) -> Self {
         self.touch_key(hive, key);
-        self.values.insert((h(hive), key.to_lowercase(), name.to_lowercase()), Val::Str(v.to_string()));
+        self.values.insert(
+            (h(hive), key.to_lowercase(), name.to_lowercase()),
+            Val::Str(v.to_string()),
+        );
         self
     }
     pub fn with_dword(mut self, hive: Hive, key: &str, name: &str, v: u32) -> Self {
         self.touch_key(hive, key);
-        self.values.insert((h(hive), key.to_lowercase(), name.to_lowercase()), Val::Dword(v));
+        self.values.insert(
+            (h(hive), key.to_lowercase(), name.to_lowercase()),
+            Val::Dword(v),
+        );
         self
     }
     pub fn with_binary(mut self, hive: Hive, key: &str, name: &str, v: &[u8]) -> Self {
         self.touch_key(hive, key);
-        self.values.insert((h(hive), key.to_lowercase(), name.to_lowercase()), Val::Bin(v.to_vec()));
+        self.values.insert(
+            (h(hive), key.to_lowercase(), name.to_lowercase()),
+            Val::Bin(v.to_vec()),
+        );
         self
     }
     /// Shorthands for the current user's hive, which is nearly everything here.
@@ -88,7 +99,11 @@ impl MemRegistry {
         self.with_binary(Hive::CurrentUser, key, name, v)
     }
     fn get(&self, hive: Hive, key: &str, name: &str) -> Option<&Val> {
-        self.values.get(&(h(hive), key.trim_matches('\\').to_lowercase(), name.to_lowercase()))
+        self.values.get(&(
+            h(hive),
+            key.trim_matches('\\').to_lowercase(),
+            name.to_lowercase(),
+        ))
     }
 }
 
@@ -140,12 +155,30 @@ mod tests {
             .cu_binary(r"Software\A\B", "Blob", &[1, 2, 3])
             .with_dword(Hive::LocalMachine, r"Software\Policies", "NoDesktop", 1);
         let cu = Hive::CurrentUser;
-        assert_eq!(r.string(cu, r"control panel\DESKTOP", "wallpaper").as_deref(), Some("x"));
-        assert_eq!(r.dword(cu, r"Control Panel\Desktop", "TranscodedImageCount"), Some(2));
-        assert_eq!(r.string(cu, r"Control Panel\Desktop", "TranscodedImageCount"), None, "a dword is not a string");
+        assert_eq!(
+            r.string(cu, r"control panel\DESKTOP", "wallpaper")
+                .as_deref(),
+            Some("x")
+        );
+        assert_eq!(
+            r.dword(cu, r"Control Panel\Desktop", "TranscodedImageCount"),
+            Some(2)
+        );
+        assert_eq!(
+            r.string(cu, r"Control Panel\Desktop", "TranscodedImageCount"),
+            None,
+            "a dword is not a string"
+        );
         assert_eq!(r.binary(cu, r"Software\A\B", "blob"), Some(vec![1, 2, 3]));
-        assert_eq!(r.dword(cu, r"Software\Policies", "NoDesktop"), None, "other hive");
-        assert_eq!(r.dword(Hive::LocalMachine, r"Software\Policies", "NoDesktop"), Some(1));
+        assert_eq!(
+            r.dword(cu, r"Software\Policies", "NoDesktop"),
+            None,
+            "other hive"
+        );
+        assert_eq!(
+            r.dword(Hive::LocalMachine, r"Software\Policies", "NoDesktop"),
+            Some(1)
+        );
         assert_eq!(r.subkeys(cu, "Software"), vec!["A".to_string()]);
         assert_eq!(r.subkeys(cu, r"Software\A"), vec!["B".to_string()]);
         assert!(r.subkeys(cu, r"Nope").is_empty());

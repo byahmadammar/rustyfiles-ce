@@ -30,7 +30,10 @@ const ARCHIVE_VERBS: [&str; 2] = [r"CompressedFolder\shell\open", r"ArchiveFolde
 
 /// Archive types rustyfiles browses, offered in Windows' Default apps and "Open with".
 /// (Windows types a file by its last extension: a `.tar.gz` is a `.gz` to it.)
-pub const ARCHIVE_EXTS: [&str; 13] = [".zip", ".7z", ".rar", ".tar", ".tgz", ".txz", ".tzst", ".tbz2", ".tbz", ".gz", ".bz2", ".xz", ".zst"];
+pub const ARCHIVE_EXTS: [&str; 13] = [
+    ".zip", ".7z", ".rar", ".tar", ".tgz", ".txz", ".tzst", ".tbz2", ".tbz", ".gz", ".bz2", ".xz",
+    ".zst",
+];
 const PROGID: &str = "RustyFilesCE.Archive";
 /// Name under RegisteredApplications (`ms-settings:defaultapps?registeredAppUser=RustyFilesCE`).
 pub const APP_NAME: &str = "RustyFilesCE";
@@ -108,15 +111,23 @@ const PROGID_KEYS: [&str; 6] = [
 
 /// `Software` for `Software\Classes` (tests use a scratch root).
 fn software_root(classes_root: &str) -> &str {
-    classes_root.strip_suffix(r"\Classes").unwrap_or(classes_root)
+    classes_root
+        .strip_suffix(r"\Classes")
+        .unwrap_or(classes_root)
 }
 
 fn state_key_path(classes_root: &str) -> String {
-    format!(r"{}\RustyFilesCE\FolderRegistration", software_root(classes_root))
+    format!(
+        r"{}\RustyFilesCE\FolderRegistration",
+        software_root(classes_root)
+    )
 }
 
 pub(crate) fn shared_baseline_key_path(classes_root: &str) -> String {
-    format!(r"{}\RustyFilesCE\SharedKeyBaseline", software_root(classes_root))
+    format!(
+        r"{}\RustyFilesCE\SharedKeyBaseline",
+        software_root(classes_root)
+    )
 }
 
 fn ce_vendor_root(classes_root: &str) -> String {
@@ -128,7 +139,11 @@ pub fn normalize_exe_identity(raw: &str) -> String {
     let stripped = trimmed.strip_prefix(r"\\?\").unwrap_or(trimmed);
     if let Ok(canon) = Path::new(stripped).canonicalize() {
         let s = canon.to_string_lossy();
-        return s.strip_prefix(r"\\?\").unwrap_or(&s).replace('/', "\\").to_lowercase();
+        return s
+            .strip_prefix(r"\\?\")
+            .unwrap_or(&s)
+            .replace('/', "\\")
+            .to_lowercase();
     }
     stripped.replace('/', "\\").to_lowercase()
 }
@@ -163,7 +178,9 @@ pub(crate) fn remove_tree_checked(parent: &Key, sub: &str) -> anyhow::Result<()>
     match parent.remove_tree(sub) {
         Ok(()) => Ok(()),
         Err(e) if is_not_found(&e) => Ok(()),
-        Err(e) => Err(anyhow::anyhow!("failed removing registry tree '{sub}': {e}")),
+        Err(e) => Err(anyhow::anyhow!(
+            "failed removing registry tree '{sub}': {e}"
+        )),
     }
 }
 
@@ -171,7 +188,9 @@ pub(crate) fn remove_value_checked(key: &Key, value_name: &str) -> anyhow::Resul
     match key.remove_value(value_name) {
         Ok(()) => Ok(()),
         Err(e) if is_not_found(&e) => Ok(()),
-        Err(e) => Err(anyhow::anyhow!("failed removing registry value '{value_name}': {e}")),
+        Err(e) => Err(anyhow::anyhow!(
+            "failed removing registry value '{value_name}': {e}"
+        )),
     }
 }
 
@@ -183,7 +202,10 @@ pub(crate) fn open_key_opt_checked(parent: &Key, sub: &str) -> anyhow::Result<Op
     }
 }
 
-pub(crate) fn open_existing_key_rw_opt_checked(parent: &Key, sub: &str) -> anyhow::Result<Option<Key>> {
+pub(crate) fn open_existing_key_rw_opt_checked(
+    parent: &Key,
+    sub: &str,
+) -> anyhow::Result<Option<Key>> {
     if open_key_opt_checked(parent, sub)?.is_none() {
         return Ok(None);
     }
@@ -199,7 +221,9 @@ pub(crate) fn get_value_opt_checked(key: &Key, name: &str) -> anyhow::Result<Opt
     match key.get_value(name) {
         Ok(v) => Ok(Some(v)),
         Err(e) if is_not_found(&e) => Ok(None),
-        Err(e) => Err(anyhow::anyhow!("failed reading registry value '{name}': {e}")),
+        Err(e) => Err(anyhow::anyhow!(
+            "failed reading registry value '{name}': {e}"
+        )),
     }
 }
 
@@ -207,7 +231,9 @@ pub(crate) fn get_string_opt_checked(key: &Key, name: &str) -> anyhow::Result<Op
     match key.get_string(name) {
         Ok(s) => Ok(Some(s)),
         Err(e) if is_not_found(&e) => Ok(None),
-        Err(e) => Err(anyhow::anyhow!("failed reading registry string '{name}': {e}")),
+        Err(e) => Err(anyhow::anyhow!(
+            "failed reading registry string '{name}': {e}"
+        )),
     }
 }
 
@@ -266,17 +292,20 @@ pub(crate) fn snapshot_typed_value(
     let prior = match target_key {
         Some(k) => {
             // Verify both subkey and value lists are enumerable so inaccessible data fails closed.
-            let _ = k
-                .keys()
-                .map_err(|e| anyhow::anyhow!("failed enumerating registry subkeys for '{tag}': {e}"))?;
-            let _ = k
-                .values()
-                .map_err(|e| anyhow::anyhow!("failed enumerating registry values for '{tag}': {e}"))?;
+            let _ = k.keys().map_err(|e| {
+                anyhow::anyhow!("failed enumerating registry subkeys for '{tag}': {e}")
+            })?;
+            let _ = k.values().map_err(|e| {
+                anyhow::anyhow!("failed enumerating registry values for '{tag}': {e}")
+            })?;
             get_value_opt_checked(k, value_name)?
         }
         None => None,
     };
-    state.set_string(&format!("PriorHas_{tag}"), if prior.is_some() { "1" } else { "0" })?;
+    state.set_string(
+        &format!("PriorHas_{tag}"),
+        if prior.is_some() { "1" } else { "0" },
+    )?;
     if let Some(v) = prior {
         state.set_value(&format!("PriorVal_{tag}"), &v)?;
     } else {
@@ -379,8 +408,9 @@ pub(crate) fn restore_value_if_exact_match(
         let prior = state
             .get_value(&format!("PriorVal_{tag}"))
             .map_err(|e| anyhow::anyhow!("missing PriorVal_{tag} while restoring '{sub}': {e}"))?;
-        rw.set_value(value_name, &prior)
-            .map_err(|e| anyhow::anyhow!("failed restoring value '{value_name}' on '{sub}': {e}"))?;
+        rw.set_value(value_name, &prior).map_err(|e| {
+            anyhow::anyhow!("failed restoring value '{value_name}' on '{sub}': {e}")
+        })?;
     } else {
         remove_value_checked(&rw, value_name)?;
     }
@@ -419,8 +449,12 @@ pub(crate) fn prune_subkey_if_created_and_empty(
 }
 
 pub(crate) fn cleanup_ce_vendor_root_if_idle(classes_root: &str) -> anyhow::Result<()> {
-    let folder_active = open_key_opt_checked(&CURRENT_USER, &state_key_path(classes_root))?.is_some();
-    let dialog_state_path = format!(r"{}\RustyFilesCE\DialogRegistration", software_root(classes_root));
+    let folder_active =
+        open_key_opt_checked(&CURRENT_USER, &state_key_path(classes_root))?.is_some();
+    let dialog_state_path = format!(
+        r"{}\RustyFilesCE\DialogRegistration",
+        software_root(classes_root)
+    );
     let dialog_active = open_key_opt_checked(&CURRENT_USER, &dialog_state_path)?.is_some();
     if !folder_active && !dialog_active {
         let baseline_path = shared_baseline_key_path(classes_root);
@@ -432,12 +466,12 @@ pub(crate) fn cleanup_ce_vendor_root_if_idle(classes_root: &str) -> anyhow::Resu
         drop(baseline);
         if !vendor_existed {
             if let Some(vk) = open_key_opt_checked(&CURRENT_USER, &vendor_root)? {
-                let _ = vk
-                    .keys()
-                    .map_err(|e| anyhow::anyhow!("failed enumerating subkeys of '{vendor_root}': {e}"))?;
-                let _ = vk
-                    .values()
-                    .map_err(|e| anyhow::anyhow!("failed enumerating values of '{vendor_root}': {e}"))?;
+                let _ = vk.keys().map_err(|e| {
+                    anyhow::anyhow!("failed enumerating subkeys of '{vendor_root}': {e}")
+                })?;
+                let _ = vk.values().map_err(|e| {
+                    anyhow::anyhow!("failed enumerating values of '{vendor_root}': {e}")
+                })?;
             }
         }
         remove_tree_checked(&CURRENT_USER, &baseline_path)?;
@@ -472,7 +506,10 @@ fn set_command(base: &Key, sub: &str, command: &str) -> anyhow::Result<()> {
 }
 
 fn verb_command(classes_root: &str, verb: &str) -> Option<String> {
-    CURRENT_USER.open(format!(r"{classes_root}\{verb}\command")).and_then(|k| k.get_string("")).ok()
+    CURRENT_USER
+        .open(format!(r"{classes_root}\{verb}\command"))
+        .and_then(|k| k.get_string(""))
+        .ok()
 }
 
 fn read_owned_exe(classes_root: &str) -> Option<String> {
@@ -480,7 +517,10 @@ fn read_owned_exe(classes_root: &str) -> Option<String> {
     if state.get_string("OptIn").ok().as_deref() != Some("1") {
         return None;
     }
-    state.get_string("OwnedExe").ok().filter(|s| !s.trim().is_empty())
+    state
+        .get_string("OwnedExe")
+        .ok()
+        .filter(|s| !s.trim().is_empty())
 }
 
 fn read_cleanup_owned_exe(classes_root: &str) -> Option<String> {
@@ -490,7 +530,10 @@ fn read_cleanup_owned_exe(classes_root: &str) -> Option<String> {
     if !folder_opt_in && !app_opt_in {
         return None;
     }
-    state.get_string("OwnedExe").ok().filter(|s| !s.trim().is_empty())
+    state
+        .get_string("OwnedExe")
+        .ok()
+        .filter(|s| !s.trim().is_empty())
 }
 
 /// Resolves the runtime CE executable when running inside `rustyfiles.exe`; returns `None` inside
@@ -520,7 +563,8 @@ fn snapshot_slot_if_needed(
         Some(k) => get_value_opt_checked(k, "")?,
         None => None,
     };
-    let already_saved = get_string_opt_checked(state, &format!("PriorSaved_{}", slot.tag))?.as_deref() == Some("1");
+    let already_saved =
+        get_string_opt_checked(state, &format!("PriorSaved_{}", slot.tag))?.as_deref() == Some("1");
     let prev_written = get_value_opt_checked(state, &format!("WrittenVal_{}_Cmd", slot.tag))?;
     let keep_existing_snapshot = already_saved
         && match live_cmd.as_ref() {
@@ -550,7 +594,8 @@ fn restore_slot_if_still_ours(
     slot: &RegSlot,
 ) -> anyhow::Result<()> {
     let cmd_sub = format!(r"{}\command", slot.verb_subkey);
-    let Some(expected_cmd) = get_value_opt_checked(state, &format!("WrittenVal_{}_Cmd", slot.tag))? else {
+    let Some(expected_cmd) = get_value_opt_checked(state, &format!("WrittenVal_{}_Cmd", slot.tag))?
+    else {
         return Ok(());
     };
     let restoring_flag = format!("Restoring_{}", slot.tag);
@@ -562,7 +607,8 @@ fn restore_slot_if_still_ours(
         };
         let live_cmd = get_value_opt_checked(&cmd_ro, "")?;
         let live_del = get_value_opt_checked(&cmd_ro, "DelegateExecute")?;
-        let expected_del = get_value_opt_checked(state, &format!("WrittenVal_{}_Delegate", slot.tag))?;
+        let expected_del =
+            get_value_opt_checked(state, &format!("WrittenVal_{}_Delegate", slot.tag))?;
         drop(cmd_ro);
 
         // Exact typed `Value` comparison (`REG_*` type + raw bytes): if the user changed arguments
@@ -576,7 +622,8 @@ fn restore_slot_if_still_ours(
     }
 
     if restoring {
-        let _ = restore_value_if_exact_match(base, &cmd_sub, state, &format!("{}_Cmd", slot.tag), "")?;
+        let _ =
+            restore_value_if_exact_match(base, &cmd_sub, state, &format!("{}_Cmd", slot.tag), "")?;
         let _ = restore_value_if_exact_match(
             base,
             &cmd_sub,
@@ -700,7 +747,12 @@ fn register_app_with_state(
     let pa_ro = open_key_opt_checked(&base, r"RustyFilesCE.Archive\Application")?;
     snapshot_owned_value_if_needed(pa_ro.as_ref(), state, "ProgAppName", "ApplicationName")?;
     snapshot_owned_value_if_needed(pa_ro.as_ref(), state, "ProgAppIcon", "ApplicationIcon")?;
-    snapshot_owned_value_if_needed(pa_ro.as_ref(), state, "ProgAppCompany", "ApplicationCompany")?;
+    snapshot_owned_value_if_needed(
+        pa_ro.as_ref(),
+        state,
+        "ProgAppCompany",
+        "ApplicationCompany",
+    )?;
 
     let caps_ro = open_key_opt_checked(&CURRENT_USER, &caps_path)?;
     snapshot_owned_value_if_needed(caps_ro.as_ref(), state, "CapsAppName", "ApplicationName")?;
@@ -736,7 +788,13 @@ fn register_app_with_state(
         &Value::from("RustyFiles Community Enhanced"),
     )?;
     let app_icon = format!("\"{exe}\",0");
-    write_and_record_typed_value(&app, state, "ProgAppIcon", "ApplicationIcon", &Value::from(app_icon.as_str()))?;
+    write_and_record_typed_value(
+        &app,
+        state,
+        "ProgAppIcon",
+        "ApplicationIcon",
+        &Value::from(app_icon.as_str()),
+    )?;
     write_and_record_typed_value(
         &app,
         state,
@@ -772,7 +830,13 @@ fn register_app_with_state(
         write_and_record_typed_value(&fa, state, &format!("CapsFa_{idx}"), e, &progid_val)?;
     }
     let reg_apps_rw = CURRENT_USER.create(&reg_apps_path)?;
-    write_and_record_typed_value(&reg_apps_rw, state, "RegAppVal", APP_NAME, &Value::from(caps_path.as_str()))?;
+    write_and_record_typed_value(
+        &reg_apps_rw,
+        state,
+        "RegAppVal",
+        APP_NAME,
+        &Value::from(caps_path.as_str()),
+    )?;
     Ok(())
 }
 
@@ -798,11 +862,41 @@ fn unregister_app_for(classes_root: &str, state: &Key, baseline: &Key) -> anyhow
             }
         }
         if restoring_prog {
-            let _ = restore_value_if_exact_match(&base, r"RustyFilesCE.Archive\shell\open\command", state, "ProgCmd", "")?;
-            let _ = restore_value_if_exact_match(&base, r"RustyFilesCE.Archive\DefaultIcon", state, "ProgIcon", "")?;
-            let _ = restore_value_if_exact_match(&base, r"RustyFilesCE.Archive\Application", state, "ProgAppName", "ApplicationName")?;
-            let _ = restore_value_if_exact_match(&base, r"RustyFilesCE.Archive\Application", state, "ProgAppIcon", "ApplicationIcon")?;
-            let _ = restore_value_if_exact_match(&base, r"RustyFilesCE.Archive\Application", state, "ProgAppCompany", "ApplicationCompany")?;
+            let _ = restore_value_if_exact_match(
+                &base,
+                r"RustyFilesCE.Archive\shell\open\command",
+                state,
+                "ProgCmd",
+                "",
+            )?;
+            let _ = restore_value_if_exact_match(
+                &base,
+                r"RustyFilesCE.Archive\DefaultIcon",
+                state,
+                "ProgIcon",
+                "",
+            )?;
+            let _ = restore_value_if_exact_match(
+                &base,
+                r"RustyFilesCE.Archive\Application",
+                state,
+                "ProgAppName",
+                "ApplicationName",
+            )?;
+            let _ = restore_value_if_exact_match(
+                &base,
+                r"RustyFilesCE.Archive\Application",
+                state,
+                "ProgAppIcon",
+                "ApplicationIcon",
+            )?;
+            let _ = restore_value_if_exact_match(
+                &base,
+                r"RustyFilesCE.Archive\Application",
+                state,
+                "ProgAppCompany",
+                "ApplicationCompany",
+            )?;
             let _ = restore_value_if_exact_match(&base, PROGID, state, "ProgDefault", "")?;
             for pk in PROGID_KEYS.iter().rev() {
                 let existed = prior_key_existed(baseline, "Classes", pk)?;
@@ -812,7 +906,13 @@ fn unregister_app_for(classes_root: &str, state: &Key, baseline: &Key) -> anyhow
 
         for (idx, e) in ARCHIVE_EXTS.iter().enumerate() {
             let owp_sub = format!(r"{e}\OpenWithProgids");
-            let _ = restore_value_if_exact_match(&base, &owp_sub, state, &format!("OwpVal_{idx}"), PROGID)?;
+            let _ = restore_value_if_exact_match(
+                &base,
+                &owp_sub,
+                state,
+                &format!("OwpVal_{idx}"),
+                PROGID,
+            )?;
             let owp_existed = prior_key_existed(baseline, "Classes", &owp_sub)?;
             prune_subkey_if_created_and_empty(&base, &owp_sub, owp_existed)?;
             let ext_existed = prior_key_existed(baseline, "Classes", e)?;
@@ -821,7 +921,13 @@ fn unregister_app_for(classes_root: &str, state: &Key, baseline: &Key) -> anyhow
 
         let root = software_root(classes_root);
         let reg_apps_path = format!(r"{root}\RegisteredApplications");
-        let _ = restore_value_if_exact_match(&CURRENT_USER, &reg_apps_path, state, "RegAppVal", APP_NAME)?;
+        let _ = restore_value_if_exact_match(
+            &CURRENT_USER,
+            &reg_apps_path,
+            state,
+            "RegAppVal",
+            APP_NAME,
+        )?;
         let reg_apps_existed = prior_key_existed(baseline, "HKCU", &reg_apps_path)?;
         prune_subkey_if_created_and_empty(&CURRENT_USER, &reg_apps_path, reg_apps_existed)?;
 
@@ -860,14 +966,37 @@ fn unregister_app_for(classes_root: &str, state: &Key, baseline: &Key) -> anyhow
 }
 
 fn app_registered(exe: &str, classes_root: &str) -> bool {
-    verb_command(classes_root, &format!(r"{PROGID}\shell\open")).is_some_and(|c| command_matches_exe(&c, exe))
-        && CURRENT_USER.open(format!(r"{}\RegisteredApplications", software_root(classes_root))).and_then(|k| k.get_string(APP_NAME)).is_ok()
-        && CURRENT_USER.open(format!(r"{classes_root}\{PROGID}\Application")).and_then(|k| k.get_string("ApplicationName")).is_ok()
-        && CURRENT_USER.open(format!(r"{classes_root}\{PROGID}\shell\open\command")).and_then(|k| k.get_string("DelegateExecute")).is_err()
-        && CURRENT_USER.open(format!(r"{classes_root}\{PROGID}")).and_then(|k| k.get_string("")).is_ok_and(|d| d == type_name())
+    verb_command(classes_root, &format!(r"{PROGID}\shell\open"))
+        .is_some_and(|c| command_matches_exe(&c, exe))
         && CURRENT_USER
-            .open(format!(r"{}\RustyFilesCE\Capabilities\FileAssociations", software_root(classes_root)))
-            .is_ok_and(|k| ARCHIVE_EXTS.iter().all(|e| k.get_string(e).is_ok_and(|p| p == PROGID)))
+            .open(format!(
+                r"{}\RegisteredApplications",
+                software_root(classes_root)
+            ))
+            .and_then(|k| k.get_string(APP_NAME))
+            .is_ok()
+        && CURRENT_USER
+            .open(format!(r"{classes_root}\{PROGID}\Application"))
+            .and_then(|k| k.get_string("ApplicationName"))
+            .is_ok()
+        && CURRENT_USER
+            .open(format!(r"{classes_root}\{PROGID}\shell\open\command"))
+            .and_then(|k| k.get_string("DelegateExecute"))
+            .is_err()
+        && CURRENT_USER
+            .open(format!(r"{classes_root}\{PROGID}"))
+            .and_then(|k| k.get_string(""))
+            .is_ok_and(|d| d == type_name())
+        && CURRENT_USER
+            .open(format!(
+                r"{}\RustyFilesCE\Capabilities\FileAssociations",
+                software_root(classes_root)
+            ))
+            .is_ok_and(|k| {
+                ARCHIVE_EXTS
+                    .iter()
+                    .all(|e| k.get_string(e).is_ok_and(|p| p == PROGID))
+            })
 }
 
 #[cfg(test)]
@@ -934,8 +1063,22 @@ pub fn add_archives(exe: &str, classes_root: &str) -> bool {
                 if let Ok(k) = base.create(&cmd_sub) {
                     let cmd_val = Value::from(format!("\"{exe}\" \"{shell_name}\"").as_str());
                     let _ = remove_value_checked(&state, &format!("Restoring_{}", slot.tag));
-                    class_verbs |= write_and_record_typed_value(&k, &state, &format!("{}_Cmd", slot.tag), "", &cmd_val).is_ok()
-                        && write_and_record_typed_value(&k, &state, &format!("{}_Delegate", slot.tag), "DelegateExecute", &empty_del).is_ok();
+                    class_verbs |= write_and_record_typed_value(
+                        &k,
+                        &state,
+                        &format!("{}_Cmd", slot.tag),
+                        "",
+                        &cmd_val,
+                    )
+                    .is_ok()
+                        && write_and_record_typed_value(
+                            &k,
+                            &state,
+                            &format!("{}_Delegate", slot.tag),
+                            "DelegateExecute",
+                            &empty_del,
+                        )
+                        .is_ok();
                 }
             }
         }
@@ -976,7 +1119,11 @@ pub fn other_folder_handler(classes_root: &str) -> Option<OtherHandler> {
     }
     let program = program_of(&command);
     let program_exists = program.as_ref().is_some_and(|p| p.exists());
-    Some(OtherHandler { command, program, program_exists })
+    Some(OtherHandler {
+        command,
+        program,
+        program_exists,
+    })
 }
 
 /// Puts our command in the place of another program's folder handler (`Directory\shell`), keeping
@@ -1026,8 +1173,20 @@ pub fn take_over_folders(exe: &str, classes_root: &str) -> anyhow::Result<()> {
     let shell = base.create(r"Directory\shell")?;
     write_and_record_typed_value(&shell, &state, "DirShellDefault", "", &Value::from("open"))?;
     let cmd_rw = base.create(r"Directory\shell\open\command")?;
-    write_and_record_typed_value(&cmd_rw, &state, "DirCmd", "", &Value::from(written.as_str()))?;
-    write_and_record_typed_value(&cmd_rw, &state, "DirDelegate", "DelegateExecute", &Value::from(""))?;
+    write_and_record_typed_value(
+        &cmd_rw,
+        &state,
+        "DirCmd",
+        "",
+        &Value::from(written.as_str()),
+    )?;
+    write_and_record_typed_value(
+        &cmd_rw,
+        &state,
+        "DirDelegate",
+        "DelegateExecute",
+        &Value::from(""),
+    )?;
     Ok(())
 }
 
@@ -1065,7 +1224,13 @@ fn give_back_folders_for(classes_root: &str, state: &Key, baseline: &Key) -> any
     }
 
     if restoring {
-        let _ = restore_value_if_exact_match(&base, r"Directory\shell\open\command", state, "DirCmd", "")?;
+        let _ = restore_value_if_exact_match(
+            &base,
+            r"Directory\shell\open\command",
+            state,
+            "DirCmd",
+            "",
+        )?;
         let _ = restore_value_if_exact_match(
             &base,
             r"Directory\shell\open\command",
@@ -1073,7 +1238,8 @@ fn give_back_folders_for(classes_root: &str, state: &Key, baseline: &Key) -> any
             "DirDelegate",
             "DelegateExecute",
         )?;
-        let _ = restore_value_if_exact_match(&base, r"Directory\shell", state, "DirShellDefault", "")?;
+        let _ =
+            restore_value_if_exact_match(&base, r"Directory\shell", state, "DirShellDefault", "")?;
 
         for dk in DIR_KEYS.iter().rev() {
             let existed = prior_key_existed(baseline, "Classes", dk)?;
@@ -1086,7 +1252,9 @@ fn give_back_folders_for(classes_root: &str, state: &Key, baseline: &Key) -> any
 /// Restores or removes ONLY unchanged registrations explicitly opted into by `exe`, leaving any
 /// upstream RustyFiles installation or user-changed third-party handler untouched, and surfacing errors.
 pub fn disable_for(exe: &str, classes_root: &str) -> anyhow::Result<()> {
-    let Some(state) = open_existing_key_rw_opt_checked(&CURRENT_USER, &state_key_path(classes_root))? else {
+    let Some(state) =
+        open_existing_key_rw_opt_checked(&CURRENT_USER, &state_key_path(classes_root))?
+    else {
         cleanup_ce_vendor_root_if_idle(classes_root)?;
         return Ok(());
     };
@@ -1120,7 +1288,8 @@ pub fn disable_for(exe: &str, classes_root: &str) -> anyhow::Result<()> {
 
 /// Disables CE folder/app registrations for the active CE binary (or the recorded CE owner in unit tests).
 pub fn disable(classes_root: &str) -> anyhow::Result<()> {
-    let Some(exe) = runtime_ce_exe_if_app_binary().or_else(|| read_cleanup_owned_exe(classes_root)) else {
+    let Some(exe) = runtime_ce_exe_if_app_binary().or_else(|| read_cleanup_owned_exe(classes_root))
+    else {
         cleanup_ce_vendor_root_if_idle(classes_root)?;
         return Ok(());
     };
@@ -1129,7 +1298,9 @@ pub fn disable(classes_root: &str) -> anyhow::Result<()> {
 
 /// True iff `exe` explicitly opted into CE folder handling and `Folder\shell\open\command` still points to `exe`.
 pub fn is_enabled_for(exe: &str, classes_root: &str) -> bool {
-    let Some(owned) = read_owned_exe(classes_root) else { return false };
+    let Some(owned) = read_owned_exe(classes_root) else {
+        return false;
+    };
     if normalize_exe_identity(&owned) != normalize_exe_identity(exe) {
         return false;
     }
@@ -1147,7 +1318,9 @@ pub fn is_enabled(classes_root: &str) -> bool {
 pub fn registered_exe(classes_root: &str) -> Option<PathBuf> {
     let owned = read_owned_exe(classes_root)?;
     let v = verb_command(classes_root, r"Folder\shell\open")?;
-    command_matches_exe(&v, &owned).then(|| program_of(&v)).flatten()
+    command_matches_exe(&v, &owned)
+        .then(|| program_of(&v))
+        .flatten()
 }
 
 /// While THIS CE installation opted in as default file manager, re-points a stale missing CE exe path
@@ -1163,7 +1336,9 @@ pub fn heal(current: &str, classes_root: &str) -> bool {
     match registered_exe(classes_root) {
         Some(old) if !old.exists() => enable(current, classes_root).is_ok(),
         Some(_) => false,
-        None if verb_command(classes_root, r"Folder\shell\explore").is_some_and(|c| command_matches_exe(&c, &owned)) => {
+        None if verb_command(classes_root, r"Folder\shell\explore")
+            .is_some_and(|c| command_matches_exe(&c, &owned)) =>
+        {
             enable(current, classes_root).is_ok()
         }
         None => false,
@@ -1179,7 +1354,9 @@ pub fn should_forward_to_explorer(arg: &str) -> bool {
 /// Opens a place of the shell (`::{CLSID}`, `shell:...`) in File Explorer through Explorer's own
 /// "open in new window" verb, whose handler is Explorer's and never ours.
 pub fn open_place_in_explorer(arg: &str) -> bool {
-    use windows::Win32::UI::Shell::{SEE_MASK_FLAG_NO_UI, SEE_MASK_NOASYNC, SHELLEXECUTEINFOW, ShellExecuteExW};
+    use windows::Win32::UI::Shell::{
+        SEE_MASK_FLAG_NO_UI, SEE_MASK_NOASYNC, SHELLEXECUTEINFOW, ShellExecuteExW,
+    };
     use windows::core::{PCWSTR, w};
     let file = crate::wide::wide(arg.trim().trim_matches('"'));
     let mut info = SHELLEXECUTEINFOW {
@@ -1205,7 +1382,9 @@ fn forward_log() -> PathBuf {
 }
 
 fn now_ms() -> u128 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis())
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis())
 }
 
 pub fn forwarded_recently(arg: &str) -> bool {
@@ -1217,8 +1396,16 @@ pub fn note_forward(arg: &str) {
 }
 
 fn forwarded_within(log: &Path, arg: &str, now: u128, window_ms: u128) -> bool {
-    let Ok(text) = std::fs::read_to_string(log) else { return false };
-    text.lines().filter_map(|l| l.split_once('\t')).any(|(t, a)| a == arg && t.parse::<u128>().is_ok_and(|t| now.saturating_sub(t) <= window_ms))
+    let Ok(text) = std::fs::read_to_string(log) else {
+        return false;
+    };
+    text.lines()
+        .filter_map(|l| l.split_once('\t'))
+        .any(|(t, a)| {
+            a == arg
+                && t.parse::<u128>()
+                    .is_ok_and(|t| now.saturating_sub(t) <= window_ms)
+        })
 }
 
 fn note_in(log: &Path, arg: &str, now: u128) {
@@ -1237,12 +1424,21 @@ mod tests {
 
     #[test]
     fn another_programs_folder_handler_is_seen_taken_over_and_given_back() {
-        let root = format!(r"Software\rustyfiles-test-handler-{}\Classes", std::process::id());
+        let root = format!(
+            r"Software\rustyfiles-test-handler-{}\Classes",
+            std::process::id()
+        );
         let _ = CURRENT_USER.remove_tree(software_root(&root));
         let base = CURRENT_USER.create(&root).unwrap();
         assert_eq!(other_folder_handler(&root), None, "nothing there");
-        base.create(r"Directory\shell").unwrap().set_string("", "open").unwrap();
-        base.create(r"Directory\shell\open\command").unwrap().set_string("", r#""E:\apps\fpilot\FPilot.exe" "%1""#).unwrap();
+        base.create(r"Directory\shell")
+            .unwrap()
+            .set_string("", "open")
+            .unwrap();
+        base.create(r"Directory\shell\open\command")
+            .unwrap()
+            .set_string("", r#""E:\apps\fpilot\FPilot.exe" "%1""#)
+            .unwrap();
         let h = other_folder_handler(&root).unwrap();
         assert_eq!(h.program, Some(PathBuf::from(r"E:\apps\fpilot\FPilot.exe")));
         take_over_folders(r"C:\x\rustyfiles.exe", &root).unwrap();
@@ -1260,21 +1456,42 @@ mod tests {
     #[test]
     fn enable_disable_in_scratch_key() {
         let root = format!(r"Software\rustyfiles-test-{}\Classes", std::process::id());
-        let _ = CURRENT_USER.remove_tree(format!(r"Software\rustyfiles-test-{}", std::process::id()));
+        let _ =
+            CURRENT_USER.remove_tree(format!(r"Software\rustyfiles-test-{}", std::process::id()));
         enable(r"C:\x\rustyfiles.exe", &root).unwrap();
         assert!(is_enabled(&root));
         assert!(is_enabled_for(r"C:\x\rustyfiles.exe", &root));
         assert!(!is_enabled_for(r"C:\other-install\rustyfiles.exe", &root));
-        let k = CURRENT_USER.open(format!(r"{root}\{WIN_E_CLSID}\shell\opennewwindow\command")).unwrap();
+        let k = CURRENT_USER
+            .open(format!(r"{root}\{WIN_E_CLSID}\shell\opennewwindow\command"))
+            .unwrap();
         assert_eq!(k.get_string("").unwrap(), "\"C:\\x\\rustyfiles.exe\"");
-        assert!(!ARCHIVE_VERBS.iter().any(|v| ours_for_exe(&root, v, r"C:\x\rustyfiles.exe")));
+        assert!(
+            !ARCHIVE_VERBS
+                .iter()
+                .any(|v| ours_for_exe(&root, v, r"C:\x\rustyfiles.exe"))
+        );
         assert!(app_registered(r"C:\x\rustyfiles.exe", &root));
-        let fa = CURRENT_USER.open(format!(r"Software\rustyfiles-test-{}\RustyFilesCE\Capabilities\FileAssociations", std::process::id())).unwrap();
+        let fa = CURRENT_USER
+            .open(format!(
+                r"Software\rustyfiles-test-{}\RustyFilesCE\Capabilities\FileAssociations",
+                std::process::id()
+            ))
+            .unwrap();
         assert_eq!(fa.get_string(".zip").unwrap(), PROGID);
         let base = CURRENT_USER.create(&root).unwrap();
-        set_command(&base, &format!(r"{}\command", ARCHIVE_VERBS[1]), r#""C:\x\rustyfiles.exe" "%1""#).unwrap();
+        set_command(
+            &base,
+            &format!(r"{}\command", ARCHIVE_VERBS[1]),
+            r#""C:\x\rustyfiles.exe" "%1""#,
+        )
+        .unwrap();
         assert!(add_archives(r"C:\x\rustyfiles.exe", &root));
-        assert!(!ours_for_exe(&root, ARCHIVE_VERBS[1], r"C:\x\rustyfiles.exe"));
+        assert!(!ours_for_exe(
+            &root,
+            ARCHIVE_VERBS[1],
+            r"C:\x\rustyfiles.exe"
+        ));
         assert!(!add_archives(r"C:\x\rustyfiles.exe", &root));
         let _ = base.remove_tree(r"Folder\shell\open\command");
         assert!(!is_enabled(&root));
@@ -1285,13 +1502,27 @@ mod tests {
         assert!(!is_enabled(&root));
         assert!(!app_registered(&me, &root));
         assert!(CURRENT_USER.open(format!(r"{root}\{PROGID}")).is_err());
-        set_command(&base, &format!(r"{}\command", ARCHIVE_VERBS[0]), r"C:\7z\7zFM.exe %1").unwrap();
+        set_command(
+            &base,
+            &format!(r"{}\command", ARCHIVE_VERBS[0]),
+            r"C:\7z\7zFM.exe %1",
+        )
+        .unwrap();
         disable(&root).unwrap();
-        assert!(CURRENT_USER.open(format!(r"{root}\{}\command", ARCHIVE_VERBS[0])).is_ok());
-        let _ = CURRENT_USER.remove_tree(format!(r"Software\rustyfiles-test-{}", std::process::id()));
-        assert!(should_forward_to_explorer("::{26EE0668-A00A-44D7-9371-BEB064C98683}"));
+        assert!(
+            CURRENT_USER
+                .open(format!(r"{root}\{}\command", ARCHIVE_VERBS[0]))
+                .is_ok()
+        );
+        let _ =
+            CURRENT_USER.remove_tree(format!(r"Software\rustyfiles-test-{}", std::process::id()));
+        assert!(should_forward_to_explorer(
+            "::{26EE0668-A00A-44D7-9371-BEB064C98683}"
+        ));
         assert!(is_shell_place("::{26EE0668-A00A-44D7-9371-BEB064C98683}"));
-        assert!(is_shell_place("\"shell:::{26EE0668-A00A-44D7-9371-BEB064C98683}\""));
+        assert!(is_shell_place(
+            "\"shell:::{26EE0668-A00A-44D7-9371-BEB064C98683}\""
+        ));
         assert!(is_shell_place("Shell:Fonts"));
         assert!(!is_shell_place(r"C:\Users"));
         assert!(!is_shell_place(r"\\nas\share"));
@@ -1301,16 +1532,21 @@ mod tests {
     #[test]
     fn heals_a_missing_exe() {
         let root = format!(r"Software\rustyfiles-heal-{}\Classes", std::process::id());
-        let _ = CURRENT_USER.remove_tree(format!(r"Software\rustyfiles-heal-{}", std::process::id()));
+        let _ =
+            CURRENT_USER.remove_tree(format!(r"Software\rustyfiles-heal-{}", std::process::id()));
         let me = std::env::current_exe().unwrap().display().to_string();
         enable(r"C:\yok\rustyfiles.exe", &root).unwrap();
-        assert_eq!(registered_exe(&root), Some(PathBuf::from(r"C:\yok\rustyfiles.exe")));
+        assert_eq!(
+            registered_exe(&root),
+            Some(PathBuf::from(r"C:\yok\rustyfiles.exe"))
+        );
         let fake = std::env::temp_dir().join(format!("rustyfiles-heal-{}.exe", std::process::id()));
         std::fs::copy(&me, &fake).unwrap();
         assert!(heal(&fake.display().to_string(), &root));
         assert_eq!(registered_exe(&root), Some(fake.clone()));
         assert!(!heal(&fake.display().to_string(), &root));
-        let _ = CURRENT_USER.remove_tree(format!(r"Software\rustyfiles-heal-{}", std::process::id()));
+        let _ =
+            CURRENT_USER.remove_tree(format!(r"Software\rustyfiles-heal-{}", std::process::id()));
         let _ = std::fs::remove_file(&fake);
     }
 
@@ -1331,7 +1567,8 @@ mod tests {
     }
 
     #[test]
-    fn b03_04_capabilities_rollback_preserves_typed_values_foreign_siblings_empty_keys_edits_and_retries() {
+    fn b03_04_capabilities_rollback_preserves_typed_values_foreign_siblings_empty_keys_edits_and_retries()
+     {
         #[link(name = "advapi32")]
         unsafe extern "system" {
             fn ConvertStringSecurityDescriptorToSecurityDescriptorW(
@@ -1376,7 +1613,13 @@ mod tests {
             unsafe {
                 let mut hk: isize = 0;
                 assert_eq!(
-                    RegOpenKeyExW(HKEY_CURRENT_USER_RAW, wsub.as_ptr(), 0, KEY_SET_VALUE_ACCESS, &mut hk),
+                    RegOpenKeyExW(
+                        HKEY_CURRENT_USER_RAW,
+                        wsub.as_ptr(),
+                        0,
+                        KEY_SET_VALUE_ACCESS,
+                        &mut hk
+                    ),
                     0,
                     "RegOpenKeyExW(KEY_SET_VALUE) failed for {subkey}"
                 );
@@ -1389,7 +1632,10 @@ mod tests {
                     bytes.len() as u32,
                 );
                 let _ = RegCloseKey(hk);
-                assert_eq!(rc, 0, "RegSetValueExW failed on {subkey}\\{value_name}: {rc}");
+                assert_eq!(
+                    rc, 0,
+                    "RegSetValueExW failed on {subkey}\\{value_name}: {rc}"
+                );
             }
         }
 
@@ -1409,7 +1655,13 @@ mod tests {
                     "ConvertStringSecurityDescriptorToSecurityDescriptorW failed for {sddl}"
                 );
                 let mut hk: isize = 0;
-                let open_rc = RegOpenKeyExW(HKEY_CURRENT_USER_RAW, wsub.as_ptr(), 0, WRITE_DAC_ACCESS, &mut hk);
+                let open_rc = RegOpenKeyExW(
+                    HKEY_CURRENT_USER_RAW,
+                    wsub.as_ptr(),
+                    0,
+                    WRITE_DAC_ACCESS,
+                    &mut hk,
+                );
                 if open_rc != 0 {
                     let _ = LocalFree(sd);
                     panic!("RegOpenKeyExW(WRITE_DAC) failed on {subkey}: {open_rc}");
@@ -1437,7 +1689,8 @@ mod tests {
             fn drop(&mut self) {
                 if let Some(sub) = self.0.take() {
                     let wsub: Vec<u16> = sub.encode_utf16().chain(Some(0)).collect();
-                    let wsddl: Vec<u16> = "D:(A;OICI;KA;;;WD)".encode_utf16().chain(Some(0)).collect();
+                    let wsddl: Vec<u16> =
+                        "D:(A;OICI;KA;;;WD)".encode_utf16().chain(Some(0)).collect();
                     unsafe {
                         let mut sd: *mut std::ffi::c_void = std::ptr::null_mut();
                         if ConvertStringSecurityDescriptorToSecurityDescriptorW(
@@ -1448,7 +1701,14 @@ mod tests {
                         ) != 0
                         {
                             let mut hk: isize = 0;
-                            if RegOpenKeyExW(HKEY_CURRENT_USER_RAW, wsub.as_ptr(), 0, WRITE_DAC_ACCESS, &mut hk) == 0 {
+                            if RegOpenKeyExW(
+                                HKEY_CURRENT_USER_RAW,
+                                wsub.as_ptr(),
+                                0,
+                                WRITE_DAC_ACCESS,
+                                &mut hk,
+                            ) == 0
+                            {
                                 let _ = RegSetKeySecurity(hk, DACL_SECURITY_INFORMATION_FLAG, sd);
                                 let _ = RegCloseKey(hk);
                             }
@@ -1459,21 +1719,26 @@ mod tests {
             }
         }
 
-        fn snapshot_hkcu_tree(root_path: &str) -> anyhow::Result<Vec<(String, Vec<(String, String)>)>> {
+        fn snapshot_hkcu_tree(
+            root_path: &str,
+        ) -> anyhow::Result<Vec<(String, Vec<(String, String)>)>> {
             fn walk(
                 base: &str,
                 rel: &str,
                 out: &mut Vec<(String, Vec<(String, String)>)>,
             ) -> anyhow::Result<()> {
-                let full = if rel.is_empty() { base.to_string() } else { format!(r"{base}\{rel}") };
-                let k = CURRENT_USER
-                    .open(&full)
-                    .map_err(|e| anyhow::anyhow!("snapshot_hkcu_tree failed opening '{full}': {e}"))?;
+                let full = if rel.is_empty() {
+                    base.to_string()
+                } else {
+                    format!(r"{base}\{rel}")
+                };
+                let k = CURRENT_USER.open(&full).map_err(|e| {
+                    anyhow::anyhow!("snapshot_hkcu_tree failed opening '{full}': {e}")
+                })?;
                 let mut vals: Vec<(String, String)> = Vec::new();
-                for (name, val) in k
-                    .values()
-                    .map_err(|e| anyhow::anyhow!("snapshot_hkcu_tree failed enumerating values of '{full}': {e}"))?
-                {
+                for (name, val) in k.values().map_err(|e| {
+                    anyhow::anyhow!("snapshot_hkcu_tree failed enumerating values of '{full}': {e}")
+                })? {
                     let hex: String = val.iter().map(|b| format!("{b:02x}")).collect();
                     vals.push((name, format!("{:?}:{hex}", val.ty())));
                 }
@@ -1481,11 +1746,19 @@ mod tests {
                 out.push((rel.to_string(), vals));
                 let mut children: Vec<String> = k
                     .keys()
-                    .map_err(|e| anyhow::anyhow!("snapshot_hkcu_tree failed enumerating subkeys of '{full}': {e}"))?
+                    .map_err(|e| {
+                        anyhow::anyhow!(
+                            "snapshot_hkcu_tree failed enumerating subkeys of '{full}': {e}"
+                        )
+                    })?
                     .collect();
                 children.sort();
                 for child in children {
-                    let child_rel = if rel.is_empty() { child } else { format!(r"{rel}\{child}") };
+                    let child_rel = if rel.is_empty() {
+                        child
+                    } else {
+                        format!(r"{rel}\{child}")
+                    };
                     walk(base, &child_rel, out)?;
                 }
                 Ok(())
@@ -1532,14 +1805,23 @@ mod tests {
                 .set_string("sftp", "PriorSuite.SftpUrl")
                 .unwrap();
             // Pre-existing EMPTY sibling subkeys under Capabilities and RustyFilesCE:
-            CURRENT_USER.create(format!(r"{caps_path}\EmptyPreExistingChild")).unwrap();
-            CURRENT_USER.create(format!(r"{hive}\RustyFilesCE\EmptyVendorChild")).unwrap();
+            CURRENT_USER
+                .create(format!(r"{caps_path}\EmptyPreExistingChild"))
+                .unwrap();
+            CURRENT_USER
+                .create(format!(r"{hive}\RustyFilesCE\EmptyVendorChild"))
+                .unwrap();
 
             let fa = CURRENT_USER.create(&fa_path).unwrap();
             // Owned archive extensions seeded with `REG_SZ`, `REG_BINARY`, and `REG_MULTI_SZ`
             // (leaving `.tar`..`.tbz` absent before CE so rollback must remove those 6 and restore these 3):
             fa.set_string(".zip", "PriorSuite.Zip").unwrap();
-            set_raw_hkcu_value(&fa_path, ".7z", REG_BINARY_TY, &[0xDE, 0xAD, 0xBE, 0xEF, 0x42]);
+            set_raw_hkcu_value(
+                &fa_path,
+                ".7z",
+                REG_BINARY_TY,
+                &[0xDE, 0xAD, 0xBE, 0xEF, 0x42],
+            );
             let multi_sz_utf16: Vec<u8> = "Prior7zA\0Prior7zB\0\0"
                 .encode_utf16()
                 .flat_map(u16::to_le_bytes)
@@ -1554,20 +1836,33 @@ mod tests {
             enable(ce_exe, &classes).unwrap();
             enable(ce_exe, &classes).unwrap();
             assert_eq!(
-                CURRENT_USER.open(&caps_path).unwrap().get_string("ApplicationName").unwrap(),
+                CURRENT_USER
+                    .open(&caps_path)
+                    .unwrap()
+                    .get_string("ApplicationName")
+                    .unwrap(),
                 "RustyFiles Community Enhanced"
             );
             assert_eq!(
-                CURRENT_USER.open(&fa_path).unwrap().get_string(".zip").unwrap(),
+                CURRENT_USER
+                    .open(&fa_path)
+                    .unwrap()
+                    .get_string(".zip")
+                    .unwrap(),
                 PROGID
             );
             assert_eq!(
-                CURRENT_USER.open(&fa_path).unwrap().get_string(".tar").unwrap(),
+                CURRENT_USER
+                    .open(&fa_path)
+                    .unwrap()
+                    .get_string(".tar")
+                    .unwrap(),
                 PROGID
             );
 
             // 1a. Deny `KEY_SET_VALUE` (`0x0002`) on `FileAssociations` -> cleanup MUST fail with `Err` and retain retry state:
-            let mut fa_write_deny = DaclResetGuard::lock(&fa_path, "D:P(D;;0x0002;;;WD)(A;;0xF003D;;;WD)");
+            let mut fa_write_deny =
+                DaclResetGuard::lock(&fa_path, "D:P(D;;0x0002;;;WD)(A;;0xF003D;;;WD)");
             let err_write = disable_for(ce_exe, &classes);
             fa_write_deny.unlock();
             assert!(
@@ -1581,7 +1876,8 @@ mod tests {
 
             // 1b. Deny `KEY_QUERY_VALUE | KEY_ENUMERATE_SUB_KEYS` (`0x0009`) on `Capabilities`
             //     (after `FileAssociations` values roll back first!) -> cleanup MUST fail with `Err` and retain retry state:
-            let mut caps_enum_deny = DaclResetGuard::lock(&caps_path, "D:P(D;;0x0009;;;WD)(A;;0xF0036;;;WD)");
+            let mut caps_enum_deny =
+                DaclResetGuard::lock(&caps_path, "D:P(D;;0x0009;;;WD)(A;;0xF0036;;;WD)");
             let err_enum = disable_for(ce_exe, &classes);
             caps_enum_deny.unlock();
             assert!(
@@ -1617,7 +1913,11 @@ mod tests {
 
             register_app(ce_exe, &classes).unwrap();
             assert_eq!(
-                CURRENT_USER.open(&fa_path).unwrap().get_string(".7z").unwrap(),
+                CURRENT_USER
+                    .open(&fa_path)
+                    .unwrap()
+                    .get_string(".7z")
+                    .unwrap(),
                 PROGID
             );
 
@@ -1709,14 +2009,23 @@ mod tests {
             );
             assert_eq!(fa_after.get_string(".7z").unwrap(), "External.7zProgId");
             assert_eq!(fa_after.get_string(".cab").unwrap(), "External.CabProgId");
-            for unchanged_ext in [".rar", ".tar", ".tgz", ".txz", ".tzst", ".tbz2", ".tbz", ".gz", ".bz2", ".xz", ".zst"] {
+            for unchanged_ext in [
+                ".rar", ".tar", ".tgz", ".txz", ".tzst", ".tbz2", ".tbz", ".gz", ".bz2", ".xz",
+                ".zst",
+            ] {
                 assert!(
-                    get_value_opt_checked(&fa_after, unchanged_ext).unwrap().is_none(),
+                    get_value_opt_checked(&fa_after, unchanged_ext)
+                        .unwrap()
+                        .is_none(),
                     "unchanged CE-owned FileAssociations value {unchanged_ext} must be removed"
                 );
             }
             assert!(CURRENT_USER.open(state_key_path(&classes)).is_err());
-            assert!(CURRENT_USER.open(shared_baseline_key_path(&classes)).is_err());
+            assert!(
+                CURRENT_USER
+                    .open(shared_baseline_key_path(&classes))
+                    .is_err()
+            );
         }
 
         // --- Sub-case 4: Denied access on pre-existing Capabilities during registration fails closed ---
@@ -1730,13 +2039,20 @@ mod tests {
                 .unwrap();
             let before_denied_reg = snapshot_hkcu_tree(&hive).unwrap();
 
-            let mut reg_deny = DaclResetGuard::lock(&caps_path, "D:P(D;;0x0009;;;WD)(A;;0xF0036;;;WD)");
+            let mut reg_deny =
+                DaclResetGuard::lock(&caps_path, "D:P(D;;0x0009;;;WD)(A;;0xF0036;;;WD)");
             let reg_res = register_app(ce_exe, &classes);
             let en_res = enable(ce_exe, &classes);
             reg_deny.unlock();
 
-            assert!(reg_res.is_err(), "register_app must fail closed when Capabilities read/enum is denied");
-            assert!(en_res.is_err(), "enable must fail closed when Capabilities read/enum is denied");
+            assert!(
+                reg_res.is_err(),
+                "register_app must fail closed when Capabilities read/enum is denied"
+            );
+            assert!(
+                en_res.is_err(),
+                "enable must fail closed when Capabilities read/enum is denied"
+            );
             assert_eq!(
                 snapshot_hkcu_tree(&hive).unwrap(),
                 before_denied_reg,
@@ -1748,7 +2064,11 @@ mod tests {
         {
             let _ = CURRENT_USER.remove_tree(&hive);
             let cbase = CURRENT_USER.create(&classes).unwrap();
-            cbase.create(format!(r"{RECYCLE_BIN_CLSID}\shell\open\command")).unwrap().set_string("", r"C:\Foreign\BinMgr.exe").unwrap();
+            cbase
+                .create(format!(r"{RECYCLE_BIN_CLSID}\shell\open\command"))
+                .unwrap()
+                .set_string("", r"C:\Foreign\BinMgr.exe")
+                .unwrap();
             let baseline = snapshot_hkcu_tree(&hive).unwrap();
 
             enable(ce_exe, &classes).unwrap();
@@ -1761,11 +2081,22 @@ mod tests {
                 Some(r#""C:\ce-b03-04\rustyfiles.exe" "shell:MyComputerFolder""#)
             );
             for ext in [".gz", ".bz2", ".xz", ".zst"] {
-                assert_eq!(CURRENT_USER.open(&fa_path).unwrap().get_string(ext).unwrap(), PROGID);
+                assert_eq!(
+                    CURRENT_USER
+                        .open(&fa_path)
+                        .unwrap()
+                        .get_string(ext)
+                        .unwrap(),
+                    PROGID
+                );
             }
 
             disable_for(ce_exe, &classes).unwrap();
-            assert_eq!(snapshot_hkcu_tree(&hive).unwrap(), baseline, "prior RecycleBin handler restored and ThisPC/13 archive exts pruned");
+            assert_eq!(
+                snapshot_hkcu_tree(&hive).unwrap(),
+                baseline,
+                "prior RecycleBin handler restored and ThisPC/13 archive exts pruned"
+            );
             let _ = CURRENT_USER.remove_tree(&hive);
         }
     }

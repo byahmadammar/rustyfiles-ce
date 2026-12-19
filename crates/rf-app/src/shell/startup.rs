@@ -14,7 +14,9 @@
 
 use std::io::Write as _;
 
-use rf_win::startup::{self, FileSessionMarker, RegistryRunOnce, ShellLauncher, ShellModeToken, ThreadPacer};
+use rf_win::startup::{
+    self, FileSessionMarker, RegistryRunOnce, ShellLauncher, ShellModeToken, ThreadPacer,
+};
 
 /// The log of the last run, in the app's data folder.
 pub const LOG_FILE: &str = "shell-startup.log";

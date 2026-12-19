@@ -23,7 +23,9 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use rf_core::organize::safety::{ProtectedPaths, is_inside, is_partial_download, norm};
 use rf_core::organize::{Dest, FileFact, FileKind, Step, numbered_name};
 use rf_core::{Entry, attrs};
-use windows::Win32::Storage::FileSystem::{GetDiskFreeSpaceExW, GetDriveTypeW, GetVolumeNameForVolumeMountPointW, MoveFileExW};
+use windows::Win32::Storage::FileSystem::{
+    GetDiskFreeSpaceExW, GetDriveTypeW, GetVolumeNameForVolumeMountPointW, MoveFileExW,
+};
 use windows::core::PCWSTR;
 
 use crate::wide::{long_path, wide};
@@ -126,7 +128,11 @@ pub struct Report {
 impl Report {
     /// Files to look at again later (in use, changed a moment ago).
     pub fn retry_later(&self) -> Vec<PathBuf> {
-        self.skipped.iter().filter(|s| s.why.retry_later()).map(|s| s.path.clone()).collect()
+        self.skipped
+            .iter()
+            .filter(|s| s.why.retry_later())
+            .map(|s| s.path.clone())
+            .collect()
     }
 }
 
@@ -143,10 +149,18 @@ pub struct RunOptions {
 
 impl RunOptions {
     pub fn manual(now_ms: i64) -> Self {
-        Self { automatic: false, cap: usize::MAX, now_ms }
+        Self {
+            automatic: false,
+            cap: usize::MAX,
+            now_ms,
+        }
     }
     pub fn automatic(now_ms: i64) -> Self {
-        Self { automatic: true, cap: AUTO_CAP, now_ms }
+        Self {
+            automatic: true,
+            cap: AUTO_CAP,
+            now_ms,
+        }
     }
 }
 
@@ -175,7 +189,10 @@ impl Recycler for ShellRecycler {
     }
 
     fn bin_takes(&self, path: &Path) -> bool {
-        bin_accepts(bin_settings(path), std::fs::metadata(verbatim(path)).map_or(0, |m| m.len()))
+        bin_accepts(
+            bin_settings(path),
+            std::fs::metadata(verbatim(path)).map_or(0, |m| m.len()),
+        )
     }
 
     fn recycle(&self, paths: &[PathBuf]) -> anyhow::Result<Vec<(PathBuf, PathBuf)>> {
@@ -236,25 +253,43 @@ pub fn bin_settings(path: &Path) -> BinSettings {
     let root = wide(format!("{}:\\", b[0] as char));
     let (mut free, mut total) = (0u64, 0u64);
     unsafe {
-        let _ = GetDiskFreeSpaceExW(PCWSTR(root.as_ptr()), Some(&mut free), Some(&mut total), None);
+        let _ = GetDiskFreeSpaceExW(
+            PCWSTR(root.as_ptr()),
+            Some(&mut free),
+            Some(&mut total),
+            None,
+        );
     }
     out.drive_bytes = total;
     // the group policy "Do not move deleted files to the Recycle Bin"
     const POLICY: &str = r"Software\Microsoft\Windows\CurrentVersion\Policies\Explorer";
     let policy_on = |k: windows_registry::Key| k.get_u32("NoRecycleFiles").is_ok_and(|v| v != 0);
-    if CURRENT_USER.open(POLICY).is_ok_and(policy_on) || LOCAL_MACHINE.open(POLICY).is_ok_and(policy_on) {
+    if CURRENT_USER.open(POLICY).is_ok_and(policy_on)
+        || LOCAL_MACHINE.open(POLICY).is_ok_and(policy_on)
+    {
         out.disabled = true;
         return out;
     }
     // the per-drive settings live under the volume's GUID
     let mut name = [0u16; 64];
     if unsafe { GetVolumeNameForVolumeMountPointW(PCWSTR(root.as_ptr()), &mut name) }.is_ok() {
-        let n = String::from_utf16_lossy(&name[..name.iter().position(|&c| c == 0).unwrap_or(name.len())]);
-        if let Some(guid) = n.split_once('{').and_then(|(_, r)| r.split_once('}')).map(|(g, _)| g) {
-            let key = format!(r"Software\Microsoft\Windows\CurrentVersion\Explorer\BitBucket\Volume\{{{guid}}}");
+        let n = String::from_utf16_lossy(
+            &name[..name.iter().position(|&c| c == 0).unwrap_or(name.len())],
+        );
+        if let Some(guid) = n
+            .split_once('{')
+            .and_then(|(_, r)| r.split_once('}'))
+            .map(|(g, _)| g)
+        {
+            let key = format!(
+                r"Software\Microsoft\Windows\CurrentVersion\Explorer\BitBucket\Volume\{{{guid}}}"
+            );
             if let Ok(k) = CURRENT_USER.open(&key) {
                 out.disabled = k.get_u32("NukeOnDelete").is_ok_and(|v| v != 0);
-                out.max_bytes = k.get_u32("MaxCapacity").ok().map(|mb| mb as u64 * 1024 * 1024);
+                out.max_bytes = k
+                    .get_u32("MaxCapacity")
+                    .ok()
+                    .map(|mb| mb as u64 * 1024 * 1024);
             }
         }
     }
@@ -280,7 +315,11 @@ pub fn move_no_replace(from: &Path, to: &Path) -> std::io::Result<()> {
         Ok(()) => Ok(()),
         Err(e) => {
             let code = e.code().0 & 0xFFFF;
-            if code == ERROR_NOT_SAME_DEVICE { copy_then_remove(from, to) } else { Err(std::io::Error::from_raw_os_error(code)) }
+            if code == ERROR_NOT_SAME_DEVICE {
+                copy_then_remove(from, to)
+            } else {
+                Err(std::io::Error::from_raw_os_error(code))
+            }
         }
     }
 }
@@ -297,7 +336,11 @@ pub(crate) fn copy_then_remove(from: &Path, to: &Path) -> std::io::Result<()> {
         return Err(std::io::ErrorKind::AlreadyExists.into());
     }
     let dir = to.parent().unwrap_or(Path::new(""));
-    let tmp = dir.join(format!(".rf-moving-{}-{}.part", std::process::id(), COPY_TOKENS.fetch_add(1, Ordering::Relaxed)));
+    let tmp = dir.join(format!(
+        ".rf-moving-{}-{}.part",
+        std::process::id(),
+        COPY_TOKENS.fetch_add(1, Ordering::Relaxed)
+    ));
     if let Err(e) = std::fs::copy(verbatim(from), verbatim(&tmp)) {
         remove_own_file(&tmp);
         return Err(e);
@@ -342,7 +385,9 @@ fn is_link_meta(m: &std::fs::Metadata) -> bool {
 
 /// Does this listing entry need a second look to be called a link (only reparse points do)?
 fn entry_is_link(dir: &Path, e: &Entry) -> bool {
-    e.is_symlink() && std::fs::symlink_metadata(verbatim(&dir.join(&*e.name))).map_or(true, |m| is_link_meta(&m))
+    e.is_symlink()
+        && std::fs::symlink_metadata(verbatim(&dir.join(&*e.name)))
+            .map_or(true, |m| is_link_meta(&m))
 }
 
 /// Opens the file for reading while letting others only read: this fails when another program
@@ -353,11 +398,17 @@ fn free_to_take(path: &Path, a: u32) -> bool {
         return true;
     }
     // FILE_SHARE_READ
-    std::fs::OpenOptions::new().read(true).share_mode(1).open(verbatim(path)).is_ok()
+    std::fs::OpenOptions::new()
+        .read(true)
+        .share_mode(1)
+        .open(verbatim(path))
+        .is_ok()
 }
 
 fn time_ms(t: std::io::Result<std::time::SystemTime>) -> i64 {
-    t.ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_millis() as i64)
+    t.ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map_or(0, |d| d.as_millis() as i64)
 }
 
 /// The checks every step passes just before it runs (the plan may be minutes old).
@@ -375,7 +426,10 @@ fn inspect(step: &Step, opts: &RunOptions) -> Result<(), Why> {
     if a & (attrs::HIDDEN | attrs::SYSTEM) != 0 {
         return Err(Why::Hidden);
     }
-    let name = src.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let name = src
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
     if is_partial_download(&name) {
         return Err(Why::Partial);
     }
@@ -390,7 +444,9 @@ fn inspect(step: &Step, opts: &RunOptions) -> Result<(), Why> {
         return Err(why);
     }
     // not the file that was planned any more
-    if step.modified_ms > 0 && (meta.len() != step.size || (time_ms(meta.modified()) - step.modified_ms).abs() > 1000) {
+    if step.modified_ms > 0
+        && (meta.len() != step.size || (time_ms(meta.modified()) - step.modified_ms).abs() > 1000)
+    {
         return Err(Why::Changed);
     }
     if !free_to_take(src, a) {
@@ -440,7 +496,9 @@ fn ensure_dir(dir: &Path, created: &mut Vec<PathBuf>) -> std::io::Result<()> {
             Ok(m) => {
                 // a file where a folder is needed
                 if !m.is_dir() && missing.is_empty() {
-                    return Err(std::io::Error::other(tx("Hedef bir klasör değil, aynı adlı bir dosya var")));
+                    return Err(std::io::Error::other(tx(
+                        "Hedef bir klasör değil, aynı adlı bir dosya var",
+                    )));
                 }
                 break;
             }
@@ -467,8 +525,20 @@ static TOKENS: AtomicU64 = AtomicU64::new(1);
 
 /// Runs the steps. `progress(done, total, name)` is called before each one; `cancel` is looked
 /// at between steps.
-pub fn run(steps: &[Step], opts: &RunOptions, recycler: &dyn Recycler, progress: &dyn Fn(usize, usize, &str), cancel: &AtomicBool) -> Report {
-    let mut rep = Report { record: Record { token: TOKENS.fetch_add(1, Ordering::Relaxed), ..Record::default() }, ..Report::default() };
+pub fn run(
+    steps: &[Step],
+    opts: &RunOptions,
+    recycler: &dyn Recycler,
+    progress: &dyn Fn(usize, usize, &str),
+    cancel: &AtomicBool,
+) -> Report {
+    let mut rep = Report {
+        record: Record {
+            token: TOKENS.fetch_add(1, Ordering::Relaxed),
+            ..Record::default()
+        },
+        ..Report::default()
+    };
     let take = steps.len().min(opts.cap);
     rep.deferred_by_cap = steps.len() - take;
     let mut bin: Vec<&Step> = Vec::new();
@@ -477,25 +547,41 @@ pub fn run(steps: &[Step], opts: &RunOptions, recycler: &dyn Recycler, progress:
             rep.cancelled = true;
             break;
         }
-        let name = st.source.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let name = st
+            .source
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
         progress(i, take, &name);
         if let Err(why) = inspect(st, opts) {
-            rep.skipped.push(Skip { path: st.source.clone(), why });
+            rep.skipped.push(Skip {
+                path: st.source.clone(),
+                why,
+            });
             continue;
         }
         match &st.dest {
             Dest::Recycle => {
                 if !recycler.can_recycle(&st.source) {
-                    rep.skipped.push(Skip { path: st.source.clone(), why: Why::NoRecycleBin });
+                    rep.skipped.push(Skip {
+                        path: st.source.clone(),
+                        why: Why::NoRecycleBin,
+                    });
                 } else if !recycler.bin_takes(&st.source) {
-                    rep.skipped.push(Skip { path: st.source.clone(), why: Why::BinRefuses });
+                    rep.skipped.push(Skip {
+                        path: st.source.clone(),
+                        why: Why::BinRefuses,
+                    });
                 } else {
                     bin.push(st);
                 }
             }
             Dest::Move(dest) => match do_move(&st.source, dest, &mut rep.record.created_dirs) {
                 Ok(done) => rep.record.moves.push((st.source.clone(), done)),
-                Err(e) => rep.failed.push(Failure { path: st.source.clone(), message: e }),
+                Err(e) => rep.failed.push(Failure {
+                    path: st.source.clone(),
+                    message: e,
+                }),
             },
         }
     }
@@ -506,7 +592,10 @@ pub fn run(steps: &[Step], opts: &RunOptions, recycler: &dyn Recycler, progress:
         for st in bin {
             match inspect(st, opts) {
                 Ok(()) => checked.push(st),
-                Err(why) => rep.skipped.push(Skip { path: st.source.clone(), why }),
+                Err(why) => rep.skipped.push(Skip {
+                    path: st.source.clone(),
+                    why,
+                }),
             }
         }
     }
@@ -518,14 +607,20 @@ pub fn run(steps: &[Step], opts: &RunOptions, recycler: &dyn Recycler, progress:
             Ok(pairs) => {
                 for p in &paths {
                     if !pairs.iter().any(|(orig, _)| norm(orig) == norm(p)) {
-                        rep.failed.push(Failure { path: p.clone(), message: tx("Geri Dönüşüm Kutusu'na gönderilemedi").to_string() });
+                        rep.failed.push(Failure {
+                            path: p.clone(),
+                            message: tx("Geri Dönüşüm Kutusu'na gönderilemedi").to_string(),
+                        });
                     }
                 }
                 rep.record.recycled = pairs;
             }
             Err(e) => {
                 for p in paths {
-                    rep.failed.push(Failure { path: p, message: format!("{e:#}") });
+                    rep.failed.push(Failure {
+                        path: p,
+                        message: format!("{e:#}"),
+                    });
                 }
             }
         }
@@ -551,15 +646,21 @@ fn do_move(src: &Path, dest: &Path, created: &mut Vec<PathBuf>) -> Result<PathBu
 
 fn move_into(src: &Path, dest: &Path, created: &mut Vec<PathBuf>) -> Result<PathBuf, String> {
     if let Some(dir) = dest.parent() {
-        ensure_dir(dir, created).map_err(|e| format!("{}: {e}", tx("Hedef klasör oluşturulamadı")))?;
+        ensure_dir(dir, created)
+            .map_err(|e| format!("{}: {e}", tx("Hedef klasör oluşturulamadı")))?;
     }
     let dir = dest.parent().map(Path::to_path_buf).unwrap_or_default();
-    let name = dest.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let name = dest
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
     let mut target = dest.to_path_buf();
     for n in 2..=60u32 {
         match move_no_replace(src, &target) {
             Ok(()) => return Ok(target),
-            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => target = dir.join(numbered_name(&name, n)),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                target = dir.join(numbered_name(&name, n))
+            }
             Err(e) => return Err(e.to_string()),
         }
     }
@@ -578,7 +679,12 @@ pub struct UndoReport {
 pub fn undo_moves(rec: &Record) -> UndoReport {
     let mut out = UndoReport::default();
     for (from, to) in rec.moves.iter().rev() {
-        let fail = |out: &mut UndoReport, m: &'static str| out.failed.push(Failure { path: to.clone(), message: m.to_string() });
+        let fail = |out: &mut UndoReport, m: &'static str| {
+            out.failed.push(Failure {
+                path: to.clone(),
+                message: m.to_string(),
+            })
+        };
         if std::fs::symlink_metadata(verbatim(to)).is_err() {
             fail(&mut out, tx("Dosya artık yok"));
             continue;
@@ -592,7 +698,10 @@ pub fn undo_moves(rec: &Record) -> UndoReport {
         }
         match move_no_replace(to, from) {
             Ok(()) => out.restored += 1,
-            Err(e) => out.failed.push(Failure { path: to.clone(), message: e.to_string() }),
+            Err(e) => out.failed.push(Failure {
+                path: to.clone(),
+                message: e.to_string(),
+            }),
         }
     }
     for d in rec.created_dirs.iter().rev() {
@@ -607,8 +716,13 @@ pub fn redo_moves(rec: &Record) -> UndoReport {
     let mut out = UndoReport::default();
     let mut created = Vec::new();
     for (from, to) in &rec.moves {
-        if std::fs::symlink_metadata(verbatim(from)).is_err() || std::fs::symlink_metadata(verbatim(to)).is_ok() {
-            out.failed.push(Failure { path: from.clone(), message: tx("Dosya taşınamadı").to_string() });
+        if std::fs::symlink_metadata(verbatim(from)).is_err()
+            || std::fs::symlink_metadata(verbatim(to)).is_ok()
+        {
+            out.failed.push(Failure {
+                path: from.clone(),
+                message: tx("Dosya taşınamadı").to_string(),
+            });
             continue;
         }
         let r = match to.parent() {
@@ -617,7 +731,10 @@ pub fn redo_moves(rec: &Record) -> UndoReport {
         };
         match r {
             Ok(()) => out.restored += 1,
-            Err(e) => out.failed.push(Failure { path: from.clone(), message: e.to_string() }),
+            Err(e) => out.failed.push(Failure {
+                path: from.clone(),
+                message: e.to_string(),
+            }),
         }
     }
     out
@@ -625,10 +742,19 @@ pub fn redo_moves(rec: &Record) -> UndoReport {
 
 fn fact_of_entry(dir: &Path, e: &Entry, classify: fn(&str) -> FileKind) -> FileFact {
     let path = dir.join(&*e.name);
-    let mut f = FileFact::new(path.clone(), e.size, e.modified_ms, e.created_ms, classify(&e.ext));
+    let mut f = FileFact::new(
+        path.clone(),
+        e.size,
+        e.modified_ms,
+        e.created_ms,
+        classify(&e.ext),
+    );
     f.hidden = e.is_hidden() || e.is_system();
     if &*e.ext == "lnk" {
-        f.link_target = crate::shortcut::resolve(&path).ok().map(|i| i.target).filter(|t| !t.as_os_str().is_empty());
+        f.link_target = crate::shortcut::resolve(&path)
+            .ok()
+            .map(|i| i.target)
+            .filter(|t| !t.as_os_str().is_empty());
     }
     f
 }
@@ -636,7 +762,13 @@ fn fact_of_entry(dir: &Path, e: &Entry, classify: fn(&str) -> FileKind) -> FileF
 /// Every file of `root` (and of the folders below it, with `subfolders`) as facts. Links to
 /// folders are not entered; hidden and system folders and the app's own folders are skipped.
 /// `cancelled` is polled between batches.
-pub fn scan(root: &Path, subfolders: bool, classify: fn(&str) -> FileKind, protected: &ProtectedPaths, cancelled: &dyn Fn() -> bool) -> Vec<FileFact> {
+pub fn scan(
+    root: &Path,
+    subfolders: bool,
+    classify: fn(&str) -> FileKind,
+    protected: &ProtectedPaths,
+    cancelled: &dyn Fn() -> bool,
+) -> Vec<FileFact> {
     let mut facts = Vec::new();
     let mut stack: Vec<(PathBuf, u32)> = vec![(root.to_path_buf(), 0)];
     while let Some((dir, depth)) = stack.pop() {
@@ -647,7 +779,12 @@ pub fn scan(root: &Path, subfolders: bool, classify: fn(&str) -> FileKind, prote
         let r = crate::list_dir(&dir, 4096, cancelled, &mut |batch| {
             for e in batch {
                 if e.is_dir() {
-                    if subfolders && depth < 24 && !e.is_hidden() && !e.is_system() && !entry_is_link(&dir, &e) {
+                    if subfolders
+                        && depth < 24
+                        && !e.is_hidden()
+                        && !e.is_system()
+                        && !entry_is_link(&dir, &e)
+                    {
                         subdirs.push(dir.join(&*e.name));
                     }
                 } else if !entry_is_link(&dir, &e) {
@@ -669,7 +806,11 @@ pub fn scan(root: &Path, subfolders: bool, classify: fn(&str) -> FileKind, prote
 
 /// Facts for some names of one folder (what a folder watcher reported): one `stat` each, names
 /// that are gone or are folders drop out. The cost does not depend on the folder's size.
-pub fn facts_for_names(dir: &Path, names: &[String], classify: fn(&str) -> FileKind) -> Vec<FileFact> {
+pub fn facts_for_names(
+    dir: &Path,
+    names: &[String],
+    classify: fn(&str) -> FileKind,
+) -> Vec<FileFact> {
     let mut out = Vec::new();
     for n in names {
         if let Ok(Some(e)) = crate::stat_entry(dir, n)
@@ -686,8 +827,14 @@ pub fn facts_for_names(dir: &Path, names: &[String], classify: fn(&str) -> FileK
 pub fn facts_for_paths(paths: &[PathBuf], classify: fn(&str) -> FileKind) -> Vec<FileFact> {
     let mut out = Vec::new();
     for p in paths {
-        let (Some(dir), Some(name)) = (p.parent(), p.file_name()) else { continue };
-        out.extend(facts_for_names(dir, &[name.to_string_lossy().into_owned()], classify));
+        let (Some(dir), Some(name)) = (p.parent(), p.file_name()) else {
+            continue;
+        };
+        out.extend(facts_for_names(
+            dir,
+            &[name.to_string_lossy().into_owned()],
+            classify,
+        ));
     }
     out
 }
@@ -696,7 +843,9 @@ pub fn facts_for_paths(paths: &[PathBuf], classify: fn(&str) -> FileKind) -> Vec
 /// (a folder that was renamed, a drive that is not plugged in, no access): a run over such a folder
 /// must not pass for "nothing matches".
 pub fn folder_problem(root: &Path) -> Option<String> {
-    std::fs::read_dir(verbatim(root)).err().map(|e| e.to_string())
+    std::fs::read_dir(verbatim(root))
+        .err()
+        .map(|e| e.to_string())
 }
 
 /// Does something exist at `p` (a file, a folder, a broken link)?
@@ -742,7 +891,13 @@ mod tests {
             let t = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
             // (the creation time counts too: a file made a moment ago is new whatever its modified time says)
             use std::os::windows::fs::FileTimesExt;
-            f.set_times(std::fs::FileTimes::new().set_modified(t).set_accessed(t).set_created(t)).unwrap();
+            f.set_times(
+                std::fs::FileTimes::new()
+                    .set_modified(t)
+                    .set_accessed(t)
+                    .set_created(t),
+            )
+            .unwrap();
             p
         }
     }
@@ -760,7 +915,11 @@ mod tests {
     }
     impl FakeBin {
         fn new(dir: &Dir) -> Self {
-            FakeBin { dir: dir.p("$bin"), sent: RefCell::new(Vec::new()), fail: false }
+            FakeBin {
+                dir: dir.p("$bin"),
+                sent: RefCell::new(Vec::new()),
+                fail: false,
+            }
         }
     }
     impl Recycler for FakeBin {
@@ -772,7 +931,9 @@ mod tests {
             std::fs::create_dir_all(&self.dir)?;
             let mut out = Vec::new();
             for (i, p) in paths.iter().enumerate() {
-                let to = self.dir.join(format!("{i}-{}", p.file_name().unwrap().to_string_lossy()));
+                let to = self
+                    .dir
+                    .join(format!("{i}-{}", p.file_name().unwrap().to_string_lossy()));
                 std::fs::rename(p, &to)?;
                 self.sent.borrow_mut().push(p.clone());
                 out.push((p.clone(), to));
@@ -786,11 +947,20 @@ mod tests {
     }
 
     fn rule(dir: &Path, name: &str, conditions: Vec<Condition>, action: Action) -> Rule {
-        Rule { id: 1, name: name.into(), folder: dir.to_path_buf(), conditions, action, ..Rule::default() }
+        Rule {
+            id: 1,
+            name: name.into(),
+            folder: dir.to_path_buf(),
+            conditions,
+            action,
+            ..Rule::default()
+        }
     }
 
     fn ext(list: &[&str]) -> Condition {
-        Condition::Extension { list: list.iter().map(|s| s.to_string()).collect() }
+        Condition::Extension {
+            list: list.iter().map(|s| s.to_string()).collect(),
+        }
     }
 
     fn make_plan(rules: &[Rule], root: &Path, subfolders: bool) -> rf_core::organize::Plan {
@@ -806,7 +976,11 @@ mod tests {
     }
 
     fn names(dir: &Path) -> Vec<String> {
-        let mut v: Vec<String> = std::fs::read_dir(dir).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+        let mut v: Vec<String> = std::fs::read_dir(dir)
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect();
         v.sort();
         v
     }
@@ -817,18 +991,44 @@ mod tests {
         d.write("a.jpg", "A");
         d.write("b.JPG", "B");
         d.write("c.txt", "C");
-        let r = rule(&d.p(""), "resimler", vec![ext(&["jpg"])], Action::MoveToTemplate { template: format!(r"{}\Resimler\{{kind}}\{{ext}}", d.p("hedef").display()) });
+        let r = rule(
+            &d.p(""),
+            "resimler",
+            vec![ext(&["jpg"])],
+            Action::MoveToTemplate {
+                template: format!(r"{}\Resimler\{{kind}}\{{ext}}", d.p("hedef").display()),
+            },
+        );
         let p = make_plan(&[r], &d.0, false);
         assert_eq!(p.steps.len(), 2, "{p:?}");
         let rep = go(&p.steps, &RunOptions::manual(now()), &FakeBin::new(&d));
         assert!(rep.failed.is_empty() && rep.skipped.is_empty(), "{rep:?}");
         assert_eq!(rep.record.moves.len(), 2);
-        assert_eq!(std::fs::read_to_string(d.p(r"hedef\Resimler\Images\jpg\a.jpg")).unwrap(), "A");
-        assert_eq!(std::fs::read_to_string(d.p(r"hedef\Resimler\Images\JPG\b.JPG")).unwrap(), "B");
+        assert_eq!(
+            std::fs::read_to_string(d.p(r"hedef\Resimler\Images\jpg\a.jpg")).unwrap(),
+            "A"
+        );
+        assert_eq!(
+            std::fs::read_to_string(d.p(r"hedef\Resimler\Images\JPG\b.JPG")).unwrap(),
+            "B"
+        );
         assert_eq!(names(&d.0), ["c.txt", "hedef"]);
         // the folders it made, outermost first ("JPG" is the same folder as "jpg" on NTFS)
-        let made: Vec<String> = rep.record.created_dirs.iter().map(|p| p.strip_prefix(&d.0).unwrap().to_string_lossy().into_owned()).collect();
-        assert_eq!(made, ["hedef", r"hedef\Resimler", r"hedef\Resimler\Images", r"hedef\Resimler\Images\jpg"]);
+        let made: Vec<String> = rep
+            .record
+            .created_dirs
+            .iter()
+            .map(|p| p.strip_prefix(&d.0).unwrap().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(
+            made,
+            [
+                "hedef",
+                r"hedef\Resimler",
+                r"hedef\Resimler\Images",
+                r"hedef\Resimler\Images\jpg"
+            ]
+        );
     }
 
     #[test]
@@ -837,27 +1037,56 @@ mod tests {
         d.write("a.txt", "yeni");
         d.write(r"hedef\a.txt", "eski");
         d.write(r"hedef\a (2).txt", "eski2");
-        let r = rule(&d.p(""), "r", vec![ext(&["txt"])], Action::MoveTo { folder: d.p("hedef") });
+        let r = rule(
+            &d.p(""),
+            "r",
+            vec![ext(&["txt"])],
+            Action::MoveTo {
+                folder: d.p("hedef"),
+            },
+        );
         let p = make_plan(&[r], &d.0, false);
         let rep = go(&p.steps, &RunOptions::manual(now()), &FakeBin::new(&d));
         assert_eq!(rep.record.moves, [(d.p("a.txt"), d.p(r"hedef\a (3).txt"))]);
-        assert_eq!(std::fs::read_to_string(d.p(r"hedef\a.txt")).unwrap(), "eski");
-        assert_eq!(std::fs::read_to_string(d.p(r"hedef\a (2).txt")).unwrap(), "eski2");
-        assert_eq!(std::fs::read_to_string(d.p(r"hedef\a (3).txt")).unwrap(), "yeni");
+        assert_eq!(
+            std::fs::read_to_string(d.p(r"hedef\a.txt")).unwrap(),
+            "eski"
+        );
+        assert_eq!(
+            std::fs::read_to_string(d.p(r"hedef\a (2).txt")).unwrap(),
+            "eski2"
+        );
+        assert_eq!(
+            std::fs::read_to_string(d.p(r"hedef\a (3).txt")).unwrap(),
+            "yeni"
+        );
     }
 
     #[test]
     fn a_name_taken_after_the_plan_is_numbered_when_the_step_runs() {
         let d = Dir::new("late-clash");
         d.write("a.txt", "yeni");
-        let r = rule(&d.p(""), "r", vec![ext(&["txt"])], Action::MoveTo { folder: d.p("hedef") });
+        let r = rule(
+            &d.p(""),
+            "r",
+            vec![ext(&["txt"])],
+            Action::MoveTo {
+                folder: d.p("hedef"),
+            },
+        );
         let p = make_plan(&[r], &d.0, false);
         assert_eq!(p.steps[0].dest, Dest::Move(d.p(r"hedef\a.txt")));
         // somebody else puts a file there before "Uygula"
         d.write(r"hedef\a.txt", "baska");
         let rep = go(&p.steps, &RunOptions::manual(now()), &FakeBin::new(&d));
-        assert_eq!(std::fs::read_to_string(d.p(r"hedef\a.txt")).unwrap(), "baska");
-        assert_eq!(std::fs::read_to_string(d.p(r"hedef\a (2).txt")).unwrap(), "yeni");
+        assert_eq!(
+            std::fs::read_to_string(d.p(r"hedef\a.txt")).unwrap(),
+            "baska"
+        );
+        assert_eq!(
+            std::fs::read_to_string(d.p(r"hedef\a (2).txt")).unwrap(),
+            "yeni"
+        );
         assert_eq!(rep.record.moves[0].1, d.p(r"hedef\a (2).txt"));
     }
 
@@ -867,14 +1096,23 @@ mod tests {
         d.write(r"x\a.txt", "1");
         d.write(r"y\a.txt", "2");
         d.write(r"z\a.txt", "3");
-        let mut r = rule(&d.p(""), "r", vec![ext(&["txt"])], Action::MoveTo { folder: PathBuf::from("hedef") });
+        let mut r = rule(
+            &d.p(""),
+            "r",
+            vec![ext(&["txt"])],
+            Action::MoveTo {
+                folder: PathBuf::from("hedef"),
+            },
+        );
         r.subfolders = true;
         // (the destination is inside the watched folder and subfolders are on: a loop, so no steps)
         let p = make_plan(std::slice::from_ref(&r), &d.0, true);
         assert!(p.steps.is_empty() && p.loops.len() == 1);
         // from outside the folder it is fine
         let out = Dir::new("plan-clash-out");
-        r.action = Action::MoveTo { folder: out.p("hedef") };
+        r.action = Action::MoveTo {
+            folder: out.p("hedef"),
+        };
         let p = make_plan(&[r], &d.0, true);
         let rep = go(&p.steps, &RunOptions::manual(now()), &FakeBin::new(&d));
         assert!(rep.failed.is_empty(), "{rep:?}");
@@ -892,14 +1130,22 @@ mod tests {
         let folder = d.p("klasor.txt");
         std::fs::create_dir_all(&folder).unwrap();
         let set = |p: &Path, a: u32| {
-            use windows::Win32::Storage::FileSystem::{FILE_FLAGS_AND_ATTRIBUTES, SetFileAttributesW};
+            use windows::Win32::Storage::FileSystem::{
+                FILE_FLAGS_AND_ATTRIBUTES, SetFileAttributesW,
+            };
             let w = wide(p);
-            unsafe { SetFileAttributesW(PCWSTR(w.as_ptr()), FILE_FLAGS_AND_ATTRIBUTES(a)).unwrap() };
+            unsafe {
+                SetFileAttributesW(PCWSTR(w.as_ptr()), FILE_FLAGS_AND_ATTRIBUTES(a)).unwrap()
+            };
         };
         set(&hidden, attrs::HIDDEN);
         set(&sys, attrs::SYSTEM);
         // a writer holds this one open, as a browser would
-        let _writer = std::fs::OpenOptions::new().write(true).share_mode(1 | 2 | 4).open(&locked).unwrap();
+        let _writer = std::fs::OpenOptions::new()
+            .write(true)
+            .share_mode(1 | 2 | 4)
+            .open(&locked)
+            .unwrap();
         let step = |p: &PathBuf| Step {
             source: p.clone(),
             dest: Dest::Move(d.p("hedef").join(p.file_name().unwrap())),
@@ -912,9 +1158,30 @@ mod tests {
         };
         let outside = Dir::new("skip-outside");
         let stray = outside.write("disarida.txt", "x");
-        let steps: Vec<Step> = [&hidden, &sys, &part, &ok, &locked, &folder, &stray, &d.p("yok.txt")].iter().map(|p| step(p)).collect();
+        let steps: Vec<Step> = [
+            &hidden,
+            &sys,
+            &part,
+            &ok,
+            &locked,
+            &folder,
+            &stray,
+            &d.p("yok.txt"),
+        ]
+        .iter()
+        .map(|p| step(p))
+        .collect();
         let rep = go(&steps, &RunOptions::manual(now()), &FakeBin::new(&d));
-        let why: Vec<(String, Why)> = rep.skipped.iter().map(|s| (s.path.file_name().unwrap().to_string_lossy().into_owned(), s.why)).collect();
+        let why: Vec<(String, Why)> = rep
+            .skipped
+            .iter()
+            .map(|s| {
+                (
+                    s.path.file_name().unwrap().to_string_lossy().into_owned(),
+                    s.why,
+                )
+            })
+            .collect();
         assert_eq!(
             why,
             [
@@ -929,7 +1196,9 @@ mod tests {
         );
         assert_eq!(rep.record.moves.len(), 1);
         assert!(!ok.exists() && d.p(r"hedef\iyi.txt").exists());
-        assert!(hidden.exists() && sys.exists() && part.exists() && locked.exists() && stray.exists());
+        assert!(
+            hidden.exists() && sys.exists() && part.exists() && locked.exists() && stray.exists()
+        );
         assert!(rep.failed.is_empty());
     }
 
@@ -938,24 +1207,59 @@ mod tests {
         let d = Dir::new("young");
         let fresh = d.write("yeni.txt", "x");
         let old = d.old("eski.txt", "x");
-        let r = rule(&d.p(""), "r", vec![ext(&["txt"])], Action::MoveTo { folder: d.p("hedef") });
+        let r = rule(
+            &d.p(""),
+            "r",
+            vec![ext(&["txt"])],
+            Action::MoveTo {
+                folder: d.p("hedef"),
+            },
+        );
         let p = make_plan(&[r], &d.0, false);
         assert_eq!(p.steps.len(), 2);
         let rep = go(&p.steps, &RunOptions::automatic(now()), &FakeBin::new(&d));
         assert_eq!(rep.record.moves.len(), 1);
         assert!(!old.exists() && fresh.exists());
-        assert_eq!(rep.skipped, [Skip { path: fresh.clone(), why: Why::TooYoung }]);
+        assert_eq!(
+            rep.skipped,
+            [Skip {
+                path: fresh.clone(),
+                why: Why::TooYoung
+            }]
+        );
         assert_eq!(rep.retry_later(), [fresh.clone()]);
         // a run the user asked for does not wait
-        let p = make_plan(&[rule(&d.p(""), "r", vec![ext(&["txt"])], Action::MoveTo { folder: d.p("hedef") })], &d.0, false);
+        let p = make_plan(
+            &[rule(
+                &d.p(""),
+                "r",
+                vec![ext(&["txt"])],
+                Action::MoveTo {
+                    folder: d.p("hedef"),
+                },
+            )],
+            &d.0,
+            false,
+        );
         let rep = go(&p.steps, &RunOptions::manual(now()), &FakeBin::new(&d));
         assert_eq!(rep.record.moves.len(), 1);
         // and once ten seconds have passed, the automatic one takes it too
         let d2 = Dir::new("young2");
         let fresh = d2.write("yeni.txt", "x");
-        let r = rule(&d2.p(""), "r", vec![ext(&["txt"])], Action::MoveTo { folder: d2.p("hedef") });
+        let r = rule(
+            &d2.p(""),
+            "r",
+            vec![ext(&["txt"])],
+            Action::MoveTo {
+                folder: d2.p("hedef"),
+            },
+        );
         let p = make_plan(&[r], &d2.0, false);
-        let rep = go(&p.steps, &RunOptions::automatic(now() + 11_000), &FakeBin::new(&d2));
+        let rep = go(
+            &p.steps,
+            &RunOptions::automatic(now() + 11_000),
+            &FakeBin::new(&d2),
+        );
         assert_eq!(rep.record.moves.len(), 1);
         assert!(!fresh.exists());
     }
@@ -966,7 +1270,14 @@ mod tests {
         for i in 0..520 {
             d.old(&format!("f{i:03}.txt"), "x");
         }
-        let r = rule(&d.p(""), "r", vec![ext(&["txt"])], Action::MoveTo { folder: d.p("hedef") });
+        let r = rule(
+            &d.p(""),
+            "r",
+            vec![ext(&["txt"])],
+            Action::MoveTo {
+                folder: d.p("hedef"),
+            },
+        );
         let p = make_plan(std::slice::from_ref(&r), &d.0, false);
         assert_eq!(p.steps.len(), 520);
         let rep = go(&p.steps, &RunOptions::automatic(now()), &FakeBin::new(&d));
@@ -983,7 +1294,14 @@ mod tests {
         for i in 0..520 {
             d2.write(&format!("f{i:03}.txt"), "x");
         }
-        let r = rule(&d2.p(""), "r", vec![ext(&["txt"])], Action::MoveTo { folder: d2.p("hedef") });
+        let r = rule(
+            &d2.p(""),
+            "r",
+            vec![ext(&["txt"])],
+            Action::MoveTo {
+                folder: d2.p("hedef"),
+            },
+        );
         let p = make_plan(&[r], &d2.0, false);
         let rep = go(&p.steps, &RunOptions::manual(now()), &FakeBin::new(&d2));
         assert_eq!(rep.record.moves.len(), 520);
@@ -1000,13 +1318,19 @@ mod tests {
             &d.p(""),
             "r",
             vec![ext(&["txt"])],
-            Action::MoveToTemplate { template: format!(r"{}\{{name}}", d.p("hedef").display()) },
+            Action::MoveToTemplate {
+                template: format!(r"{}\{{name}}", d.p("hedef").display()),
+            },
         );
         d.write("hedef", "ben bir dosyayım");
         let p = make_plan(&[r], &d.0, false);
         assert_eq!(p.steps.len(), 3);
         let rep = go(&p.steps, &RunOptions::manual(now()), &FakeBin::new(&d));
-        assert_eq!(rep.failed.len(), 3, "the folder cannot be made for any of them");
+        assert_eq!(
+            rep.failed.len(),
+            3,
+            "the folder cannot be made for any of them"
+        );
         assert!(rep.failed.iter().all(|f| !f.message.is_empty()));
         // now only one of them fails
         std::fs::remove_file(d.p("hedef")).unwrap();
@@ -1015,7 +1339,9 @@ mod tests {
             &d.p(""),
             "r",
             vec![ext(&["txt"])],
-            Action::MoveToTemplate { template: format!(r"{}\{{name}}", d.p("hedef").display()) },
+            Action::MoveToTemplate {
+                template: format!(r"{}\{{name}}", d.p("hedef").display()),
+            },
         );
         let p = make_plan(&[r], &d.0, false);
         let rep = go(&p.steps, &RunOptions::manual(now()), &FakeBin::new(&d));
@@ -1059,7 +1385,13 @@ mod tests {
             }
         }
         let rep = go(&p.steps, &RunOptions::manual(now()), &NoBin);
-        assert_eq!(rep.skipped, [Skip { path: d2.p("a.tmpx"), why: Why::NoRecycleBin }]);
+        assert_eq!(
+            rep.skipped,
+            [Skip {
+                path: d2.p("a.tmpx"),
+                why: Why::NoRecycleBin
+            }]
+        );
         assert!(d2.p("a.tmpx").exists());
     }
 
@@ -1069,7 +1401,14 @@ mod tests {
         // call a delete: look at the source.
         let src = include_str!("organize.rs");
         let code = src.split("#[cfg(test)]").next().unwrap();
-        for forbidden in ["remove_dir_all", "fastdelete", "DeleteFile", "delete_permanent", "delete_tracked(paths, true", "permanent: true"] {
+        for forbidden in [
+            "remove_dir_all",
+            "fastdelete",
+            "DeleteFile",
+            "delete_permanent",
+            "delete_tracked(paths, true",
+            "permanent: true",
+        ] {
             assert!(!code.contains(forbidden), "found {forbidden}");
         }
         // remove_dir only for the folders the run itself made, and only while empty
@@ -1089,15 +1428,42 @@ mod tests {
         d.write("c.pdf", "C");
         d.write("d.tmpx", "D");
         let rules = [
-            rule(&d.p(""), "resimler", vec![ext(&["jpg"])], Action::MoveToTemplate { template: format!(r"{}\Arşiv\{{ext}}", d.p("hedef").display()) }),
-            Rule { id: 2, ..rule(&d.p(""), "pdf", vec![Condition::Name { op: NameOp::StartsWith, text: "c".into() }], Action::Rename { template: "yeni {name}.{ext}".into() }) },
-            Rule { id: 3, ..rule(&d.p(""), "çöp", vec![ext(&["tmpx"])], Action::Recycle) },
+            rule(
+                &d.p(""),
+                "resimler",
+                vec![ext(&["jpg"])],
+                Action::MoveToTemplate {
+                    template: format!(r"{}\Arşiv\{{ext}}", d.p("hedef").display()),
+                },
+            ),
+            Rule {
+                id: 2,
+                ..rule(
+                    &d.p(""),
+                    "pdf",
+                    vec![Condition::Name {
+                        op: NameOp::StartsWith,
+                        text: "c".into(),
+                    }],
+                    Action::Rename {
+                        template: "yeni {name}.{ext}".into(),
+                    },
+                )
+            },
+            Rule {
+                id: 3,
+                ..rule(&d.p(""), "çöp", vec![ext(&["tmpx"])], Action::Recycle)
+            },
         ];
         let before = names(&d.0);
         let p = make_plan(&rules, &d.0, false);
         let bin = FakeBin::new(&d);
         let rep = go(&p.steps, &RunOptions::manual(now()), &bin);
-        assert_eq!((rep.record.moves.len(), rep.record.recycled.len()), (3, 1), "{rep:?}");
+        assert_eq!(
+            (rep.record.moves.len(), rep.record.recycled.len()),
+            (3, 1),
+            "{rep:?}"
+        );
         assert!(rep.failed.is_empty());
         assert_eq!(std::fs::read_to_string(d.p("yeni c.pdf")).unwrap(), "C");
         // the moves go back and the folders the run made go away
@@ -1106,7 +1472,10 @@ mod tests {
         assert_eq!(std::fs::read_to_string(d.p("a.jpg")).unwrap(), "A");
         assert_eq!(std::fs::read_to_string(d.p("b.jpg")).unwrap(), "B");
         assert_eq!(std::fs::read_to_string(d.p("c.pdf")).unwrap(), "C");
-        assert!(!d.p("hedef").exists(), "the folders the run made are removed");
+        assert!(
+            !d.p("hedef").exists(),
+            "the folders the run made are removed"
+        );
         // (the bin part is the shell's to restore: here it is still in the fake bin)
         assert_eq!(rep.record.recycled.len(), 1);
         assert!(rep.record.recycled[0].1.exists());
@@ -1126,7 +1495,14 @@ mod tests {
         let d = Dir::new("undo-conflict");
         d.write("a.txt", "A");
         d.write("b.txt", "B");
-        let r = rule(&d.p(""), "r", vec![ext(&["txt"])], Action::MoveTo { folder: d.p("hedef") });
+        let r = rule(
+            &d.p(""),
+            "r",
+            vec![ext(&["txt"])],
+            Action::MoveTo {
+                folder: d.p("hedef"),
+            },
+        );
         let p = make_plan(&[r], &d.0, false);
         let rep = go(&p.steps, &RunOptions::manual(now()), &FakeBin::new(&d));
         assert_eq!(rep.record.moves.len(), 2);
@@ -1151,16 +1527,31 @@ mod tests {
         d.write(r"gizli\d.txt", "4");
         let w = wide(d.p("gizli"));
         unsafe {
-            windows::Win32::Storage::FileSystem::SetFileAttributesW(PCWSTR(w.as_ptr()), windows::Win32::Storage::FileSystem::FILE_FLAGS_AND_ATTRIBUTES(attrs::HIDDEN)).unwrap();
+            windows::Win32::Storage::FileSystem::SetFileAttributesW(
+                PCWSTR(w.as_ptr()),
+                windows::Win32::Storage::FileSystem::FILE_FLAGS_AND_ATTRIBUTES(attrs::HIDDEN),
+            )
+            .unwrap();
         }
         let protected = ProtectedPaths::default();
         let flat = scan(&d.0, false, classify, &protected, &|| false);
         assert_eq!(flat.len(), 1);
-        let mut deep: Vec<String> = scan(&d.0, true, classify, &protected, &|| false).iter().map(|f| f.name.clone()).collect();
+        let mut deep: Vec<String> = scan(&d.0, true, classify, &protected, &|| false)
+            .iter()
+            .map(|f| f.name.clone())
+            .collect();
         deep.sort();
         assert_eq!(deep, ["a.txt", "b.txt", "c.txt"]);
         // only the named files are looked at
-        let some = facts_for_names(&d.0, &["a.txt".to_string(), "yok.txt".to_string(), "alt".to_string()], classify);
+        let some = facts_for_names(
+            &d.0,
+            &[
+                "a.txt".to_string(),
+                "yok.txt".to_string(),
+                "alt".to_string(),
+            ],
+            classify,
+        );
         assert_eq!(some.len(), 1);
         assert_eq!(some[0].name, "a.txt");
         assert_eq!(some[0].size, 1);
@@ -1170,27 +1561,44 @@ mod tests {
         // an app folder is not entered
         let mut protected = ProtectedPaths::default();
         protected.app_dirs.push(d.p("alt"));
-        let mut deep: Vec<String> = scan(&d.0, true, classify, &protected, &|| false).iter().map(|f| f.name.clone()).collect();
+        let mut deep: Vec<String> = scan(&d.0, true, classify, &protected, &|| false)
+            .iter()
+            .map(|f| f.name.clone())
+            .collect();
         deep.sort();
         assert_eq!(deep, ["a.txt"]);
     }
 
     fn hold_open_without_delete_share(p: &Path) -> std::fs::File {
         // like an indexer or a virus scanner: reading, and nobody may rename or delete it meanwhile
-        std::fs::OpenOptions::new().read(true).share_mode(1).open(p).unwrap()
+        std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(1)
+            .open(p)
+            .unwrap()
     }
 
     #[test]
     fn a_failed_move_leaves_no_empty_folders_behind() {
         let d = Dir::new("fail-dirs");
         let a = d.write("a.txt", "1");
-        let r = rule(&d.p(""), "r", vec![ext(&["txt"])], Action::MoveToTemplate { template: format!(r"{}\yeni\{{ext}}", d.p("hedef").display()) });
+        let r = rule(
+            &d.p(""),
+            "r",
+            vec![ext(&["txt"])],
+            Action::MoveToTemplate {
+                template: format!(r"{}\yeni\{{ext}}", d.p("hedef").display()),
+            },
+        );
         let p = make_plan(&[r], &d.0, false);
         let _holder = hold_open_without_delete_share(&a);
         let rep = go(&p.steps, &RunOptions::manual(now()), &FakeBin::new(&d));
         assert_eq!(rep.failed.len(), 1, "{rep:?}");
         assert!(a.exists());
-        assert!(!d.p("hedef").exists(), "the folders made for the move that failed are gone again");
+        assert!(
+            !d.p("hedef").exists(),
+            "the folders made for the move that failed are gone again"
+        );
         assert!(rep.record.created_dirs.is_empty());
     }
 
@@ -1201,13 +1609,23 @@ mod tests {
         let plain = d.write(r"acik\y.txt", "y");
         let w = wide(d.p("gizli"));
         unsafe {
-            windows::Win32::Storage::FileSystem::SetFileAttributesW(PCWSTR(w.as_ptr()), windows::Win32::Storage::FileSystem::FILE_FLAGS_AND_ATTRIBUTES(attrs::HIDDEN)).unwrap();
+            windows::Win32::Storage::FileSystem::SetFileAttributesW(
+                PCWSTR(w.as_ptr()),
+                windows::Win32::Storage::FileSystem::FILE_FLAGS_AND_ATTRIBUTES(attrs::HIDDEN),
+            )
+            .unwrap();
         }
         // a junction to somewhere else (needs no privilege)
         let elsewhere = Dir::new("ancestors-elsewhere");
         let through = elsewhere.write("z.txt", "z");
         let junction = d.p("kisayol");
-        let ok = std::process::Command::new("cmd").args(["/C", "mklink", "/J"]).arg(&junction).arg(&elsewhere.0).stdout(std::process::Stdio::null()).status().is_ok_and(|s| s.success());
+        let ok = std::process::Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .arg(&junction)
+            .arg(&elsewhere.0)
+            .stdout(std::process::Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success());
         assert!(ok, "mklink /J (a junction needs no privilege) failed");
         let step = |p: &Path| Step {
             source: p.to_path_buf(),
@@ -1222,12 +1640,21 @@ mod tests {
         let steps = vec![step(&inner), step(&plain), step(&junction.join("z.txt"))];
         let rep = go(&steps, &RunOptions::manual(now()), &FakeBin::new(&d));
         assert_eq!(rep.record.moves.len(), 1, "{rep:?}");
-        assert!(rep.skipped.contains(&Skip { path: inner.clone(), why: Why::Hidden }));
+        assert!(rep.skipped.contains(&Skip {
+            path: inner.clone(),
+            why: Why::Hidden
+        }));
         assert!(inner.exists());
-        assert!(rep.skipped.contains(&Skip { path: junction.join("z.txt"), why: Why::Link }));
+        assert!(rep.skipped.contains(&Skip {
+            path: junction.join("z.txt"),
+            why: Why::Link
+        }));
         assert!(through.exists());
         // a scan does not go through the junction either
-        let seen: Vec<String> = scan(&d.0, true, classify, &ProtectedPaths::default(), &|| false).iter().map(|f| f.name.clone()).collect();
+        let seen: Vec<String> = scan(&d.0, true, classify, &ProtectedPaths::default(), &|| false)
+            .iter()
+            .map(|f| f.name.clone())
+            .collect();
         assert!(!seen.contains(&"z.txt".to_string()), "{seen:?}");
         // (remove the junction itself before the folders go: removing the tree must not reach through it)
         std::fs::remove_dir(&junction).unwrap();
@@ -1241,12 +1668,26 @@ mod tests {
         let f = d.write("a.txt", "1");
         let m = std::fs::symlink_metadata(&f).unwrap();
         assert!(!is_link_meta(&m));
-        let e = Entry::new("a.txt", rf_core::entry::EntryKind::File, 1, 0, 0, attrs::REPARSE_POINT);
+        let e = Entry::new(
+            "a.txt",
+            rf_core::entry::EntryKind::File,
+            1,
+            0,
+            0,
+            attrs::REPARSE_POINT,
+        );
         // the listing says "reparse point", the second look says "not a link": the file is kept
         assert!(e.is_symlink());
         assert!(!entry_is_link(&d.0, &e));
         // an entry that cannot be looked at again is left out (the safe way round)
-        let gone = Entry::new("yok.txt", rf_core::entry::EntryKind::File, 1, 0, 0, attrs::REPARSE_POINT);
+        let gone = Entry::new(
+            "yok.txt",
+            rf_core::entry::EntryKind::File,
+            1,
+            0,
+            0,
+            attrs::REPARSE_POINT,
+        );
         assert!(entry_is_link(&d.0, &gone));
         // no reparse attribute: no second look needed
         let plain = Entry::new("a.txt", rf_core::entry::EntryKind::File, 1, 0, 0, 0);
@@ -1258,14 +1699,27 @@ mod tests {
         let d = Dir::new("changed");
         let a = d.old("a.txt", "kisa");
         let b = d.old("b.txt", "kisa");
-        let r = rule(&d.p(""), "r", vec![ext(&["txt"])], Action::MoveTo { folder: d.p("hedef") });
+        let r = rule(
+            &d.p(""),
+            "r",
+            vec![ext(&["txt"])],
+            Action::MoveTo {
+                folder: d.p("hedef"),
+            },
+        );
         let p = make_plan(&[r], &d.0, false);
         assert_eq!(p.steps.len(), 2);
         assert!(p.steps.iter().all(|s| s.modified_ms > 0 && s.size == 4));
         // a preview stays open; meanwhile a is overwritten with something else
         std::fs::write(&a, "cok daha uzun bir icerik").unwrap();
         let rep = go(&p.steps, &RunOptions::manual(now()), &FakeBin::new(&d));
-        assert_eq!(rep.skipped, [Skip { path: a.clone(), why: Why::Changed }]);
+        assert_eq!(
+            rep.skipped,
+            [Skip {
+                path: a.clone(),
+                why: Why::Changed
+            }]
+        );
         assert_eq!(rep.record.moves.len(), 1);
         assert!(a.exists() && !b.exists());
         // the recycle batch is looked at again right before it is sent
@@ -1276,20 +1730,46 @@ mod tests {
         std::fs::write(&c, "iki baytlik degil").unwrap();
         let bin = FakeBin::new(&d2);
         let rep = go(&p.steps, &RunOptions::manual(now()), &bin);
-        assert_eq!(rep.skipped, [Skip { path: c.clone(), why: Why::Changed }]);
+        assert_eq!(
+            rep.skipped,
+            [Skip {
+                path: c.clone(),
+                why: Why::Changed
+            }]
+        );
         assert!(bin.sent.borrow().is_empty() && c.exists());
     }
 
     #[test]
     fn the_bin_must_be_able_to_take_the_file_or_it_stays() {
-        let on = BinSettings { disabled: false, max_bytes: Some(100 << 20), drive_bytes: 1 << 40 };
+        let on = BinSettings {
+            disabled: false,
+            max_bytes: Some(100 << 20),
+            drive_bytes: 1 << 40,
+        };
         assert!(bin_accepts(on, 100 << 20));
         assert!(!bin_accepts(on, (100 << 20) + 1), "bigger than the bin");
-        assert!(!bin_accepts(BinSettings { disabled: true, ..on }, 1), "the bin is off for this drive");
+        assert!(
+            !bin_accepts(
+                BinSettings {
+                    disabled: true,
+                    ..on
+                },
+                1
+            ),
+            "the bin is off for this drive"
+        );
         // no custom size: a tenth of the drive is the most that is trusted
-        let dflt = BinSettings { disabled: false, max_bytes: None, drive_bytes: 1000 };
+        let dflt = BinSettings {
+            disabled: false,
+            max_bytes: None,
+            drive_bytes: 1000,
+        };
         assert!(bin_accepts(dflt, 100) && !bin_accepts(dflt, 101));
-        assert!(bin_accepts(BinSettings::default(), u64::MAX), "nothing is known: the drive check decides alone");
+        assert!(
+            bin_accepts(BinSettings::default(), u64::MAX),
+            "nothing is known: the drive check decides alone"
+        );
         // a file the recycler says no to is skipped with its own reason and not handed to the shell
         struct Refuses;
         impl Recycler for Refuses {
@@ -1308,7 +1788,13 @@ mod tests {
         let r = rule(&d.p(""), "çöp", vec![ext(&["tmpx"])], Action::Recycle);
         let p = make_plan(&[r], &d.0, false);
         let rep = go(&p.steps, &RunOptions::manual(now()), &Refuses);
-        assert_eq!(rep.skipped, [Skip { path: d.p("a.tmpx"), why: Why::BinRefuses }]);
+        assert_eq!(
+            rep.skipped,
+            [Skip {
+                path: d.p("a.tmpx"),
+                why: Why::BinRefuses
+            }]
+        );
         assert!(d.p("a.tmpx").exists());
         // reading the real settings of the temp folder's drive works (read only) and knows the drive's size
         let s = bin_settings(&d.0);
@@ -1331,7 +1817,10 @@ mod tests {
         d.write(r"hedef\b.txt", "eski");
         let e = copy_then_remove(&b, &d.p(r"hedef\b.txt")).unwrap_err();
         assert_eq!(e.kind(), std::io::ErrorKind::AlreadyExists);
-        assert_eq!(std::fs::read_to_string(d.p(r"hedef\b.txt")).unwrap(), "eski");
+        assert_eq!(
+            std::fs::read_to_string(d.p(r"hedef\b.txt")).unwrap(),
+            "eski"
+        );
         assert!(b.exists());
         // the source cannot be removed (somebody holds it without delete sharing): the copy is taken
         // back, the file stays where it was, and there is no duplicate
@@ -1358,16 +1847,29 @@ mod tests {
         for i in 0..5 {
             d.write(&format!("f{i}.txt"), "x");
         }
-        let r = rule(&d.p(""), "r", vec![ext(&["txt"])], Action::MoveTo { folder: d.p("hedef") });
+        let r = rule(
+            &d.p(""),
+            "r",
+            vec![ext(&["txt"])],
+            Action::MoveTo {
+                folder: d.p("hedef"),
+            },
+        );
         let p = make_plan(&[r], &d.0, false);
         let cancel = AtomicBool::new(false);
         let n = std::cell::Cell::new(0);
-        let rep = run(&p.steps, &RunOptions::manual(now()), &FakeBin::new(&d), &|_, _, _| {
-            n.set(n.get() + 1);
-            if n.get() == 3 {
-                cancel.store(true, Ordering::Relaxed);
-            }
-        }, &cancel);
+        let rep = run(
+            &p.steps,
+            &RunOptions::manual(now()),
+            &FakeBin::new(&d),
+            &|_, _, _| {
+                n.set(n.get() + 1);
+                if n.get() == 3 {
+                    cancel.store(true, Ordering::Relaxed);
+                }
+            },
+            &cancel,
+        );
         assert!(rep.cancelled);
         // (asked to stop while the third step was announced: that one is still done, the next not)
         assert_eq!(rep.record.moves.len(), 3);
@@ -1384,7 +1886,14 @@ mod tests {
         let facts = scan(&d.0, false, classify, &ProtectedPaths::default(), &|| false);
         assert_eq!(facts.len(), 1);
         assert_eq!(facts[0].name, "garip. ");
-        let r = rule(&d.p(""), "r", vec![], Action::MoveTo { folder: d.p("hedef") });
+        let r = rule(
+            &d.p(""),
+            "r",
+            vec![],
+            Action::MoveTo {
+                folder: d.p("hedef"),
+            },
+        );
         let ex = |p: &Path| exists(p);
         let protected = ProtectedPaths::default();
         let ctx = PlanContext::new(now(), classify, &ex, &protected);
@@ -1401,7 +1910,20 @@ mod tests {
         d.write("a.jpg", "1");
         d.write("rapor-final.docx", "2");
         d.write("c.bin", "3");
-        let mut r = rule(&d.p(""), "r", vec![ext(&["jpg"]), Condition::Name { op: NameOp::StartsWith, text: "RAPOR".into() }], Action::MoveTo { folder: d.p("hedef") });
+        let mut r = rule(
+            &d.p(""),
+            "r",
+            vec![
+                ext(&["jpg"]),
+                Condition::Name {
+                    op: NameOp::StartsWith,
+                    text: "RAPOR".into(),
+                },
+            ],
+            Action::MoveTo {
+                folder: d.p("hedef"),
+            },
+        );
         r.join = Join::Any;
         let p = make_plan(&[r], &d.0, false);
         let rep = go(&p.steps, &RunOptions::manual(now()), &FakeBin::new(&d));

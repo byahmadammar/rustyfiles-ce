@@ -42,10 +42,17 @@ pub struct Position {
 impl Position {
     /// Rounds degrees to two decimals. `None` for numbers that are not coordinates (not finite, latitude over 90, longitude over 180).
     pub fn from_degrees(latitude: f64, longitude: f64) -> Option<Position> {
-        if !latitude.is_finite() || !longitude.is_finite() || latitude.abs() > 90.0 || longitude.abs() > 180.0 {
+        if !latitude.is_finite()
+            || !longitude.is_finite()
+            || latitude.abs() > 90.0
+            || longitude.abs() > 180.0
+        {
             return None;
         }
-        Some(Position { lat_centi: (latitude * 100.0).round() as i32, lon_centi: (longitude * 100.0).round() as i32 })
+        Some(Position {
+            lat_centi: (latitude * 100.0).round() as i32,
+            lon_centi: (longitude * 100.0).round() as i32,
+        })
     }
 
     pub fn latitude(&self) -> f64 {
@@ -80,7 +87,11 @@ pub enum Permission {
 
 /// The privacy switches from their registry values (`"Allow"` / `"Deny"`): the user's "Location services", the PC's, and "Let desktop
 /// apps access your location". Any "Deny" wins; "Allow" needs the user's own value to say so.
-pub fn permission_from_values(user: Option<&str>, machine: Option<&str>, desktop_apps: Option<&str>) -> Permission {
+pub fn permission_from_values(
+    user: Option<&str>,
+    machine: Option<&str>,
+    desktop_apps: Option<&str>,
+) -> Permission {
     let is = |v: Option<&str>, word: &str| v.is_some_and(|s| s.trim().eq_ignore_ascii_case(word));
     if is(user, "Deny") || is(machine, "Deny") || is(desktop_apps, "Deny") {
         Permission::Denied
@@ -91,10 +102,15 @@ pub fn permission_from_values(user: Option<&str>, machine: Option<&str>, desktop
     }
 }
 
-const CONSENT: &str = r"Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\location";
+const CONSENT: &str =
+    r"Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\location";
 
 fn consent_value(root: &windows_registry::Key, sub: &str) -> Option<String> {
-    let path = if sub.is_empty() { CONSENT.to_string() } else { format!(r"{CONSENT}\{sub}") };
+    let path = if sub.is_empty() {
+        CONSENT.to_string()
+    } else {
+        format!(r"{CONSENT}\{sub}")
+    };
     root.open(path).ok()?.get_string("Value").ok()
 }
 
@@ -123,7 +139,9 @@ impl PermissionCache {
     /// value is answered while the new one is read; only one read runs at a time.
     fn ask(&mut self, now: std::time::Instant) -> (Permission, bool) {
         let answer = self.last.map_or(Permission::Unknown, |(_, p)| p);
-        let fresh = self.last.is_some_and(|(at, _)| now.saturating_duration_since(at) < PERMISSION_FRESH);
+        let fresh = self
+            .last
+            .is_some_and(|(at, _)| now.saturating_duration_since(at) < PERMISSION_FRESH);
         let start = !fresh && !self.reading;
         if start {
             self.reading = true;
@@ -143,14 +161,28 @@ pub fn windows_permission_cached() -> Permission {
     use std::sync::Mutex;
     use std::time::Instant;
     static CACHE: Mutex<Option<PermissionCache>> = Mutex::new(None);
-    let (answer, start) = CACHE.lock().unwrap_or_else(|p| p.into_inner()).get_or_insert_with(PermissionCache::default).ask(Instant::now());
+    let (answer, start) = CACHE
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .get_or_insert_with(PermissionCache::default)
+        .ask(Instant::now());
     if start {
-        let spawned = std::thread::Builder::new().name("rf-location-consent".into()).spawn(|| {
-            let p = windows_permission();
-            CACHE.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(PermissionCache::default).done(Instant::now(), p);
-        });
+        let spawned = std::thread::Builder::new()
+            .name("rf-location-consent".into())
+            .spawn(|| {
+                let p = windows_permission();
+                CACHE
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .get_or_insert_with(PermissionCache::default)
+                    .done(Instant::now(), p);
+            });
         if spawned.is_err() {
-            CACHE.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(PermissionCache::default).reading = false;
+            CACHE
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .get_or_insert_with(PermissionCache::default)
+                .reading = false;
         }
     }
     answer
@@ -202,7 +234,12 @@ pub fn should_ask(switch: bool, permission: Permission) -> bool {
 }
 
 /// THE ORDER of the module's doc comment. `fix` is `None` when [`should_ask`] said no (the position was not asked).
-pub fn choose_route(switch: bool, city_given: bool, permission: Permission, fix: Option<Fix>) -> Route {
+pub fn choose_route(
+    switch: bool,
+    city_given: bool,
+    permission: Permission,
+    fix: Option<Fix>,
+) -> Route {
     if should_ask(switch, permission)
         && let Some(Fix::Found(p)) = fix
     {
@@ -232,7 +269,11 @@ pub struct LocatedWeather {
 
 impl LocatedWeather {
     pub fn new(city: &str, use_location: bool) -> LocatedWeather {
-        LocatedWeather { feed: WeatherFeed::new(city), switch: use_location, held: None }
+        LocatedWeather {
+            feed: WeatherFeed::new(city),
+            switch: use_location,
+            held: None,
+        }
     }
 
     /// Whether a refresh could ask anything at all. With neither the switch nor a city it cannot, and makes no request.
@@ -242,11 +283,19 @@ impl LocatedWeather {
 
     /// One refresh with the given position source and HTTP (so a test can count what is asked). Never returns an error: the outcome says
     /// how it ended and so how soon to try again.
-    pub fn refresh_with(&mut self, source: &mut dyn PositionSource, get: &mut dyn FnMut(&str) -> anyhow::Result<String>) -> Outcome {
+    pub fn refresh_with(
+        &mut self,
+        source: &mut dyn PositionSource,
+        get: &mut dyn FnMut(&str) -> anyhow::Result<String>,
+    ) -> Outcome {
         if !self.active() {
             return Outcome::UnknownPlace;
         }
-        let permission = if self.switch { source.permission() } else { Permission::Unknown };
+        let permission = if self.switch {
+            source.permission()
+        } else {
+            Permission::Unknown
+        };
         let fix = should_ask(self.switch, permission).then(|| source.position());
         match choose_route(self.switch, self.feed.active(), permission, fix) {
             Route::Location(p) => {
@@ -256,7 +305,8 @@ impl LocatedWeather {
                     log::debug!("weather: the place of the forecast changed");
                 }
                 self.held = Some(p);
-                let result = get(&forecast_url_for(p)).and_then(|body| weather::parse_current(&body));
+                let result =
+                    get(&forecast_url_for(p)).and_then(|body| weather::parse_current(&body));
                 match result {
                     Ok(o) => Outcome::Weather(o),
                     Err(e) => {
@@ -289,7 +339,9 @@ impl LocatedWeather {
 
     /// One refresh over the network and Windows' location service. Blocks.
     pub fn poll(&mut self) -> Outcome {
-        self.refresh_with(&mut WindowsLocator, &mut |u| weather::http_get(u, weather::TIMEOUT_MS))
+        self.refresh_with(&mut WindowsLocator, &mut |u| {
+            weather::http_get(u, weather::TIMEOUT_MS)
+        })
     }
 }
 
@@ -306,13 +358,16 @@ impl PositionSource for WindowsLocator {
         // On a thread of its own: the request is a WinRT operation that wants a multithreaded apartment, and the wait for it is bounded
         // here as well as by Windows' own timeout, so a service that never answers cannot hold the caller.
         let (tx, rx) = std::sync::mpsc::channel();
-        let spawned = std::thread::Builder::new().name("rf-locate".into()).spawn(move || {
-            let _ = tx.send(ask_windows());
-        });
+        let spawned = std::thread::Builder::new()
+            .name("rf-locate".into())
+            .spawn(move || {
+                let _ = tx.send(ask_windows());
+            });
         if spawned.is_err() {
             return Fix::Unavailable;
         }
-        rx.recv_timeout(LOCATE_TIMEOUT + Duration::from_secs(5)).unwrap_or(Fix::Unavailable)
+        rx.recv_timeout(LOCATE_TIMEOUT + Duration::from_secs(5))
+            .unwrap_or(Fix::Unavailable)
     }
 }
 
@@ -321,22 +376,37 @@ fn ask_windows() -> Fix {
     use windows::Foundation::TimeSpan;
     use windows::Win32::Foundation::E_ACCESSDENIED;
     crate::sysstatus::init_mta();
-    let ticks = |d: Duration| TimeSpan { Duration: (d.as_nanos() / 100) as i64 };
-    let Ok(locator) = Geolocator::new() else { return Fix::Unavailable };
+    let ticks = |d: Duration| TimeSpan {
+        Duration: (d.as_nanos() / 100) as i64,
+    };
+    let Ok(locator) = Geolocator::new() else {
+        return Fix::Unavailable;
+    };
     // the lowest accuracy that is offered
     let _ = locator.SetDesiredAccuracy(PositionAccuracy::Default);
-    let answer = locator.GetGeopositionAsyncWithAgeAndTimeout(ticks(MAX_POSITION_AGE), ticks(LOCATE_TIMEOUT)).and_then(|op| op.join());
+    let answer = locator
+        .GetGeopositionAsyncWithAgeAndTimeout(ticks(MAX_POSITION_AGE), ticks(LOCATE_TIMEOUT))
+        .and_then(|op| op.join());
     match answer {
         Ok(position) => {
-            let point = position.Coordinate().and_then(|c| c.Point()).and_then(|p| p.Position());
-            match point.ok().and_then(|b| Position::from_degrees(b.Latitude, b.Longitude)) {
+            let point = position
+                .Coordinate()
+                .and_then(|c| c.Point())
+                .and_then(|p| p.Position());
+            match point
+                .ok()
+                .and_then(|b| Position::from_degrees(b.Latitude, b.Longitude))
+            {
                 Some(p) => Fix::Found(p),
                 None => Fix::Unavailable,
             }
         }
         Err(e) if e.code() == E_ACCESSDENIED => Fix::Denied,
         Err(_) => {
-            if locator.LocationStatus().is_ok_and(|s| s == PositionStatus::Disabled) {
+            if locator
+                .LocationStatus()
+                .is_ok_and(|s| s == PositionStatus::Disabled)
+            {
                 Fix::Denied
             } else {
                 Fix::Unavailable
@@ -349,7 +419,8 @@ fn ask_windows() -> Fix {
 mod tests {
     use super::*;
 
-    const FORECAST_JSON: &str = r#"{"current":{"temperature_2m":12.3,"weather_code":3,"is_day":1}}"#;
+    const FORECAST_JSON: &str =
+        r#"{"current":{"temperature_2m":12.3,"weather_code":3,"is_day":1}}"#;
     const GEO: &str = r#"{"results":[{"name":"Erzincan","latitude":39.75,"longitude":39.5}]}"#;
 
     /// A position source that never asks Windows: it says what it was told and counts how often it was asked.
@@ -362,7 +433,12 @@ mod tests {
 
     impl Fake {
         fn new(permission: Permission, fix: Fix) -> Fake {
-            Fake { permission, fix, asked_permission: 0, asked_position: 0 }
+            Fake {
+                permission,
+                fix,
+                asked_permission: 0,
+                asked_position: 0,
+            }
         }
     }
 
@@ -399,7 +475,16 @@ mod tests {
 
     #[test]
     fn numbers_that_are_not_coordinates_are_refused() {
-        for (lat, lon) in [(f64::NAN, 0.0), (0.0, f64::NAN), (f64::INFINITY, 0.0), (0.0, f64::NEG_INFINITY), (90.01, 0.0), (0.0, 180.01), (-91.0, 0.0), (0.0, -181.0)] {
+        for (lat, lon) in [
+            (f64::NAN, 0.0),
+            (0.0, f64::NAN),
+            (f64::INFINITY, 0.0),
+            (0.0, f64::NEG_INFINITY),
+            (90.01, 0.0),
+            (0.0, 180.01),
+            (-91.0, 0.0),
+            (0.0, -181.0),
+        ] {
             assert_eq!(Position::from_degrees(lat, lon), None, "{lat} {lon}");
         }
     }
@@ -419,16 +504,26 @@ mod tests {
     #[test]
     fn the_forecast_address_carries_the_rounded_numbers_only() {
         let url = forecast_url_for(pos(39.754_321, 39.498_76));
-        assert!(url.starts_with("https://api.open-meteo.com/v1/forecast?"), "{url}");
+        assert!(
+            url.starts_with("https://api.open-meteo.com/v1/forecast?"),
+            "{url}"
+        );
         assert!(url.contains("latitude=39.7500&longitude=39.5000&"), "{url}");
         // no digit beyond the second decimal is anything but a zero, for any input
-        for (lat, lon) in [(12.345_678_9, -98.765_432_1), (0.000_4, 0.000_6), (-45.678_9, 170.123_4)] {
+        for (lat, lon) in [
+            (12.345_678_9, -98.765_432_1),
+            (0.000_4, 0.000_6),
+            (-45.678_9, 170.123_4),
+        ] {
             let url = forecast_url_for(pos(lat, lon));
             for key in ["latitude=", "longitude="] {
                 let value = url.split(key).nth(1).unwrap().split('&').next().unwrap();
                 let decimals = value.split('.').nth(1).unwrap();
                 assert_eq!(decimals.len(), 4, "{value}");
-                assert!(decimals[2..].chars().all(|c| c == '0'), "{value} has more than two real decimals");
+                assert!(
+                    decimals[2..].chars().all(|c| c == '0'),
+                    "{value} has more than two real decimals"
+                );
             }
         }
     }
@@ -436,15 +531,37 @@ mod tests {
     #[test]
     fn windows_privacy_values_mean_what_they_say() {
         use Permission::*;
-        assert_eq!(permission_from_values(Some("Allow"), Some("Allow"), Some("Allow")), Allowed);
+        assert_eq!(
+            permission_from_values(Some("Allow"), Some("Allow"), Some("Allow")),
+            Allowed
+        );
         assert_eq!(permission_from_values(Some("Allow"), None, None), Allowed);
-        assert_eq!(permission_from_values(Some("Allow"), Some("Allow"), Some("Deny")), Denied, "desktop apps refused");
-        assert_eq!(permission_from_values(Some("Deny"), Some("Allow"), Some("Allow")), Denied, "location services off for the user");
-        assert_eq!(permission_from_values(Some("Allow"), Some("Deny"), Some("Allow")), Denied, "location services off for the PC");
-        assert_eq!(permission_from_values(Some(" deny "), None, None), Denied, "case and spaces do not matter");
+        assert_eq!(
+            permission_from_values(Some("Allow"), Some("Allow"), Some("Deny")),
+            Denied,
+            "desktop apps refused"
+        );
+        assert_eq!(
+            permission_from_values(Some("Deny"), Some("Allow"), Some("Allow")),
+            Denied,
+            "location services off for the user"
+        );
+        assert_eq!(
+            permission_from_values(Some("Allow"), Some("Deny"), Some("Allow")),
+            Denied,
+            "location services off for the PC"
+        );
+        assert_eq!(
+            permission_from_values(Some(" deny "), None, None),
+            Denied,
+            "case and spaces do not matter"
+        );
         // nothing readable: ask Windows
         assert_eq!(permission_from_values(None, None, None), Unknown);
-        assert_eq!(permission_from_values(None, Some("Allow"), Some("Allow")), Unknown);
+        assert_eq!(
+            permission_from_values(None, Some("Allow"), Some("Allow")),
+            Unknown
+        );
         assert_eq!(permission_from_values(Some("Prompt"), None, None), Unknown);
     }
 
@@ -457,7 +574,11 @@ mod tests {
         // switch on, allowed or unknown, position found: the position, with or without a city
         for permission in [Allowed, Unknown] {
             for city in [false, true] {
-                assert_eq!(choose_route(true, city, permission, found), Route::Location(here), "{permission:?} city {city}");
+                assert_eq!(
+                    choose_route(true, city, permission, found),
+                    Route::Location(here),
+                    "{permission:?} city {city}"
+                );
             }
         }
         // switch on and the position cannot be had: the city if there is one
@@ -469,18 +590,40 @@ mod tests {
         assert_eq!(choose_route(true, true, Denied, None), Route::City);
         // and a position that came although the settings say no is not used
         assert_eq!(choose_route(true, true, Denied, found), Route::City);
-        assert_eq!(choose_route(true, false, Denied, found), Route::Nothing(Reason::Denied));
+        assert_eq!(
+            choose_route(true, false, Denied, found),
+            Route::Nothing(Reason::Denied)
+        );
         // switch off: the city, whatever the rest says
         for permission in [Allowed, Denied, Unknown] {
             assert_eq!(choose_route(false, true, permission, None), Route::City);
-            assert_eq!(choose_route(false, true, permission, found), Route::City, "a position is never used with the switch off");
+            assert_eq!(
+                choose_route(false, true, permission, found),
+                Route::City,
+                "a position is never used with the switch off"
+            );
         }
         // nothing at all
-        assert_eq!(choose_route(false, false, Allowed, None), Route::Nothing(Reason::NoSource));
-        assert_eq!(choose_route(true, false, Denied, None), Route::Nothing(Reason::Denied));
-        assert_eq!(choose_route(true, false, Allowed, Some(Fix::Denied)), Route::Nothing(Reason::Denied));
-        assert_eq!(choose_route(true, false, Allowed, Some(Fix::Unavailable)), Route::Nothing(Reason::NoPosition));
-        assert_eq!(choose_route(true, false, Unknown, Some(Fix::Unavailable)), Route::Nothing(Reason::NoPosition));
+        assert_eq!(
+            choose_route(false, false, Allowed, None),
+            Route::Nothing(Reason::NoSource)
+        );
+        assert_eq!(
+            choose_route(true, false, Denied, None),
+            Route::Nothing(Reason::Denied)
+        );
+        assert_eq!(
+            choose_route(true, false, Allowed, Some(Fix::Denied)),
+            Route::Nothing(Reason::Denied)
+        );
+        assert_eq!(
+            choose_route(true, false, Allowed, Some(Fix::Unavailable)),
+            Route::Nothing(Reason::NoPosition)
+        );
+        assert_eq!(
+            choose_route(true, false, Unknown, Some(Fix::Unavailable)),
+            Route::Nothing(Reason::NoPosition)
+        );
     }
 
     #[test]
@@ -495,7 +638,11 @@ mod tests {
     fn http_for(urls: &mut Vec<String>) -> impl FnMut(&str) -> anyhow::Result<String> + '_ {
         move |u: &str| {
             urls.push(u.to_string());
-            Ok(if u.contains("geocoding") { GEO.to_string() } else { FORECAST_JSON.to_string() })
+            Ok(if u.contains("geocoding") {
+                GEO.to_string()
+            } else {
+                FORECAST_JSON.to_string()
+            })
         }
     }
 
@@ -507,8 +654,16 @@ mod tests {
         let out = w.refresh_with(&mut source, &mut http_for(&mut urls));
         assert!(matches!(out, Outcome::Weather(o) if o.code == 3), "{out:?}");
         assert_eq!(urls.len(), 1, "{urls:?}");
-        assert!(urls[0].contains("latitude=39.7500&longitude=39.5000"), "{urls:?}");
-        assert!(!urls.iter().any(|u| u.contains("geocoding") || u.contains("Ankara")), "the typed city is not sent when the position is used");
+        assert!(
+            urls[0].contains("latitude=39.7500&longitude=39.5000"),
+            "{urls:?}"
+        );
+        assert!(
+            !urls
+                .iter()
+                .any(|u| u.contains("geocoding") || u.contains("Ankara")),
+            "the typed city is not sent when the position is used"
+        );
         assert_eq!((source.asked_permission, source.asked_position), (1, 1));
     }
 
@@ -540,8 +695,15 @@ mod tests {
         let mut w = LocatedWeather::new("Erzincan", true);
         let out = w.refresh_with(&mut source, &mut http_for(&mut urls));
         assert!(matches!(out, Outcome::Weather(_)));
-        assert_eq!(source.asked_position, 0, "Windows was not asked for the position");
-        assert_eq!(urls.len(), 2, "geocoding and forecast for the typed city: {urls:?}");
+        assert_eq!(
+            source.asked_position, 0,
+            "Windows was not asked for the position"
+        );
+        assert_eq!(
+            urls.len(),
+            2,
+            "geocoding and forecast for the typed city: {urls:?}"
+        );
         assert!(urls[0].contains("geocoding") && urls[0].contains("name=Erzincan"));
     }
 
@@ -550,11 +712,17 @@ mod tests {
         let mut urls = Vec::new();
         let mut source = Fake::new(Permission::Denied, Fix::Found(pos(1.0, 2.0)));
         let mut w = LocatedWeather::new("", true);
-        assert_eq!(w.refresh_with(&mut source, &mut http_for(&mut urls)), Outcome::UnknownPlace);
+        assert_eq!(
+            w.refresh_with(&mut source, &mut http_for(&mut urls)),
+            Outcome::UnknownPlace
+        );
         // Windows itself says access denied
         let mut source = Fake::new(Permission::Unknown, Fix::Denied);
         let mut w = LocatedWeather::new("   ", true);
-        assert_eq!(w.refresh_with(&mut source, &mut http_for(&mut urls)), Outcome::UnknownPlace);
+        assert_eq!(
+            w.refresh_with(&mut source, &mut http_for(&mut urls)),
+            Outcome::UnknownPlace
+        );
         assert!(urls.is_empty(), "nothing was sent: {urls:?}");
     }
 
@@ -563,10 +731,16 @@ mod tests {
         let mut urls = Vec::new();
         let mut source = Fake::new(Permission::Allowed, Fix::Unavailable);
         let mut with_city = LocatedWeather::new("Erzincan", true);
-        assert!(matches!(with_city.refresh_with(&mut source, &mut http_for(&mut urls)), Outcome::Weather(_)));
+        assert!(matches!(
+            with_city.refresh_with(&mut source, &mut http_for(&mut urls)),
+            Outcome::Weather(_)
+        ));
         let before = urls.len();
         let mut no_city = LocatedWeather::new("", true);
-        assert_eq!(no_city.refresh_with(&mut source, &mut http_for(&mut urls)), Outcome::Failed);
+        assert_eq!(
+            no_city.refresh_with(&mut source, &mut http_for(&mut urls)),
+            Outcome::Failed
+        );
         assert_eq!(urls.len(), before, "a missing position sends nothing");
     }
 
@@ -578,7 +752,11 @@ mod tests {
         assert!(w.active());
         let out = w.refresh_with(&mut source, &mut http_for(&mut urls));
         assert!(matches!(out, Outcome::Weather(_)));
-        assert_eq!((source.asked_permission, source.asked_position), (0, 0), "Windows' location is never touched with the switch off");
+        assert_eq!(
+            (source.asked_permission, source.asked_position),
+            (0, 0),
+            "Windows' location is never touched with the switch off"
+        );
         assert!(urls[0].contains("geocoding") && urls[0].contains("name=Erzincan&"));
         // the place of a city is asked once
         let mut more = Vec::new();
@@ -588,7 +766,10 @@ mod tests {
         let mut idle = LocatedWeather::new("", false);
         assert!(!idle.active());
         let mut none = Vec::new();
-        assert_eq!(idle.refresh_with(&mut source, &mut http_for(&mut none)), Outcome::UnknownPlace);
+        assert_eq!(
+            idle.refresh_with(&mut source, &mut http_for(&mut none)),
+            Outcome::UnknownPlace
+        );
         assert!(none.is_empty());
         assert_eq!((source.asked_permission, source.asked_position), (0, 0));
     }
@@ -597,9 +778,15 @@ mod tests {
     fn a_failing_network_with_a_position_is_a_failure_and_not_a_fallback() {
         let mut source = Fake::new(Permission::Allowed, Fix::Found(pos(39.75, 39.5)));
         let mut w = LocatedWeather::new("Erzincan", true);
-        assert_eq!(w.refresh_with(&mut source, &mut |_| anyhow::bail!("offline")), Outcome::Failed);
+        assert_eq!(
+            w.refresh_with(&mut source, &mut |_| anyhow::bail!("offline")),
+            Outcome::Failed
+        );
         // an answer that is not a forecast
-        assert_eq!(w.refresh_with(&mut source, &mut |_| Ok("<html>".into())), Outcome::Failed);
+        assert_eq!(
+            w.refresh_with(&mut source, &mut |_| Ok("<html>".into())),
+            Outcome::Failed
+        );
     }
 
     /// The reviewer's finding: the screen's call must never read the registry itself. The cache answers at once, asks for ONE read in
@@ -615,7 +802,10 @@ mod tests {
         assert_eq!(c.ask(t0), (Permission::Unknown, false));
         c.done(t0, Permission::Denied);
         // fresh: the value, no read
-        assert_eq!(c.ask(t0 + Duration::from_secs(1)), (Permission::Denied, false));
+        assert_eq!(
+            c.ask(t0 + Duration::from_secs(1)),
+            (Permission::Denied, false)
+        );
         // stale: the old value at once, and one new read
         let later = t0 + PERMISSION_FRESH + Duration::from_secs(1);
         assert_eq!(c.ask(later), (Permission::Denied, true));

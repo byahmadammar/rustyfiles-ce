@@ -5,10 +5,15 @@
 
 use std::time::{Duration, Instant};
 
-use windows::Win32::Graphics::Direct3D11::{D3D11_CPU_ACCESS_READ, D3D11_MAP_READ, D3D11_MAPPED_SUBRESOURCE, D3D11_TEXTURE2D_DESC, D3D11_USAGE_STAGING};
-use windows::Win32::Graphics::Gdi::{MONITOR_DEFAULTTOPRIMARY, MonitorFromPoint};
 use windows::Win32::Foundation::POINT;
-use windows::Win32::UI::HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetThreadDpiAwarenessContext};
+use windows::Win32::Graphics::Direct3D11::{
+    D3D11_CPU_ACCESS_READ, D3D11_MAP_READ, D3D11_MAPPED_SUBRESOURCE, D3D11_TEXTURE2D_DESC,
+    D3D11_USAGE_STAGING,
+};
+use windows::Win32::Graphics::Gdi::{MONITOR_DEFAULTTOPRIMARY, MonitorFromPoint};
+use windows::Win32::UI::HiDpi::{
+    DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetThreadDpiAwarenessContext,
+};
 
 use super::capture::{MonError, Monitor, Pumped, locate};
 use super::engine::Apartment;
@@ -51,20 +56,34 @@ pub fn enter_apartment() -> ApartmentGuard {
 
 /// Captures the monitor that contains the desktop point `monitor_at` (the primary one when it is on none) through a session that leaves `excluded` (window handles) out, and returns the picture. `Err` when the
 /// permission is not Allowed (nothing was opened then) or anything fails.
-pub fn run(excluded: &[isize], max_wait: Duration, monitor_at: (i32, i32)) -> Result<Report, String> {
+pub fn run(
+    excluded: &[isize],
+    max_wait: Duration,
+    monitor_at: (i32, i32),
+) -> Result<Report, String> {
     unsafe {
         SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         if let Some(w) = wgc::access().why_not() {
             return Err(format!("not opened: {w}"));
         }
-        let hmon = MonitorFromPoint(POINT { x: monitor_at.0, y: monitor_at.1 }, MONITOR_DEFAULTTOPRIMARY).0 as isize;
-        let loc = locate(hmon).map_err(|e| format!("the monitor is not among the DXGI outputs: {e}"))?;
+        let hmon = MonitorFromPoint(
+            POINT {
+                x: monitor_at.0,
+                y: monitor_at.1,
+            },
+            MONITOR_DEFAULTTOPRIMARY,
+        )
+        .0 as isize;
+        let loc =
+            locate(hmon).map_err(|e| format!("the monitor is not among the DXGI outputs: {e}"))?;
         let g = Gpu::on_adapter(&loc.adapter).map_err(|e| format!("the D3D11 device: {e}"))?;
 
         let t0 = Instant::now();
         let mut mon = Monitor::open_session(&g, hmon, wgc::Power::Mains)?;
         let open = t0.elapsed();
-        log::info!("glass: screen capture through a Windows.Graphics.Capture session (manual check)");
+        log::info!(
+            "glass: screen capture through a Windows.Graphics.Capture session (manual check)"
+        );
 
         let mut ex = Exclusion::default();
         for &h in excluded {
@@ -97,21 +116,38 @@ pub fn run(excluded: &[isize], max_wait: Duration, monitor_at: (i32, i32)) -> Re
         d.MiscFlags = 0;
         d.CPUAccessFlags = D3D11_CPU_ACCESS_READ.0 as u32;
         let mut staging = None;
-        g.dev.CreateTexture2D(&d, None, Some(&mut staging)).map_err(|e| format!("staging texture: {e}"))?;
+        g.dev
+            .CreateTexture2D(&d, None, Some(&mut staging))
+            .map_err(|e| format!("staging texture: {e}"))?;
         let staging = staging.ok_or("no staging texture")?;
         g.ctx.CopyResource(&staging, &m.tex);
         let mut map = D3D11_MAPPED_SUBRESOURCE::default();
-        g.ctx.Map(&staging, 0, D3D11_MAP_READ, 0, Some(&mut map)).map_err(|e| format!("reading the mirror back: {e}"))?;
+        g.ctx
+            .Map(&staging, 0, D3D11_MAP_READ, 0, Some(&mut map))
+            .map_err(|e| format!("reading the mirror back: {e}"))?;
         let (w, h) = (d.Width as usize, d.Height as usize);
         let mut bgra = vec![0u8; w * h * 4];
         for y in 0..h {
-            let row = std::slice::from_raw_parts((map.pData as *const u8).add(y * map.RowPitch as usize), w * 4);
+            let row = std::slice::from_raw_parts(
+                (map.pData as *const u8).add(y * map.RowPitch as usize),
+                w * 4,
+            );
             bgra[y * w * 4..(y + 1) * w * 4].copy_from_slice(row);
         }
         g.ctx.Unmap(&staging, 0);
         let r = mon.rect();
         // the session is closed here, when `mon` is dropped
-        Ok(Report { width: d.Width, height: d.Height, bgra, monitor: (r.left, r.top, r.right, r.bottom), open, list_call, first_image, frames, reported })
+        Ok(Report {
+            width: d.Width,
+            height: d.Height,
+            bgra,
+            monitor: (r.left, r.top, r.right, r.bottom),
+            open,
+            list_call,
+            first_image,
+            frames,
+            reported,
+        })
     }
 }
 
@@ -120,7 +156,9 @@ pub fn run(excluded: &[isize], max_wait: Duration, monitor_at: (i32, i32)) -> Re
 // ---------------------------------------------------------------------------------------------------------------------------------
 
 use windows::Win32::Foundation::FILETIME;
-use windows::Win32::Graphics::Dxgi::{DXGI_MEMORY_SEGMENT_GROUP_LOCAL, DXGI_QUERY_VIDEO_MEMORY_INFO, IDXGIAdapter3};
+use windows::Win32::Graphics::Dxgi::{
+    DXGI_MEMORY_SEGMENT_GROUP_LOCAL, DXGI_QUERY_VIDEO_MEMORY_INFO, IDXGIAdapter3,
+};
 use windows::Win32::System::Threading::{GetCurrentProcess, GetCurrentThread, GetThreadTimes};
 use windows::core::Interface;
 
@@ -221,7 +259,12 @@ pub fn cycles_per_second(ms: u64) -> f64 {
 
 fn thread_cpu() -> Duration {
     unsafe {
-        let (mut c, mut e, mut k, mut u) = (FILETIME::default(), FILETIME::default(), FILETIME::default(), FILETIME::default());
+        let (mut c, mut e, mut k, mut u) = (
+            FILETIME::default(),
+            FILETIME::default(),
+            FILETIME::default(),
+            FILETIME::default(),
+        );
         let _ = GetThreadTimes(GetCurrentThread(), &mut c, &mut e, &mut k, &mut u);
         let t = |f: FILETIME| ((f.dwHighDateTime as u64) << 32) | f.dwLowDateTime as u64;
         Duration::from_nanos((t(k) + t(u)) * 100)
@@ -230,7 +273,10 @@ fn thread_cpu() -> Duration {
 
 unsafe fn vram(adapter: &windows::Win32::Graphics::Dxgi::IDXGIAdapter1) -> u64 {
     let mut info = DXGI_QUERY_VIDEO_MEMORY_INFO::default();
-    match adapter.cast::<IDXGIAdapter3>().and_then(|a| a.QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &mut info)) {
+    match adapter
+        .cast::<IDXGIAdapter3>()
+        .and_then(|a| a.QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &mut info))
+    {
         Ok(()) => info.CurrentUsage,
         Err(_) => 0,
     }
@@ -244,16 +290,31 @@ pub fn probe(opts: &ProbeOpts) -> Result<ProbeReport, String> {
         if let Some(w) = wgc::access().why_not() {
             return Err(format!("not opened: {w}"));
         }
-        let hmon = MonitorFromPoint(POINT { x: opts.monitor_at.0, y: opts.monitor_at.1 }, MONITOR_DEFAULTTOPRIMARY).0 as isize;
-        let loc = locate(hmon).map_err(|e| format!("the monitor is not among the DXGI outputs: {e}"))?;
+        let hmon = MonitorFromPoint(
+            POINT {
+                x: opts.monitor_at.0,
+                y: opts.monitor_at.1,
+            },
+            MONITOR_DEFAULTTOPRIMARY,
+        )
+        .0 as isize;
+        let loc =
+            locate(hmon).map_err(|e| format!("the monitor is not among the DXGI outputs: {e}"))?;
         let gpu = Gpu::on_adapter(&loc.adapter).map_err(|e| format!("the D3D11 device: {e}"))?;
         let r = Renderer::new(gpu, false)?;
-        let mut rep = ProbeReport { vram: [vram(&loc.adapter), 0], ..Default::default() };
+        let mut rep = ProbeReport {
+            vram: [vram(&loc.adapter), 0],
+            ..Default::default()
+        };
 
         let mut mon = SessionMonitor::open_with(&r.g, hmon, Power::Mains, opts.buffers)?;
         match opts.interval {
             ProbeInterval::Policy { on_battery } => {
-                mon.retune(if on_battery { Power::Battery } else { Power::Mains });
+                mon.retune(if on_battery {
+                    Power::Battery
+                } else {
+                    Power::Mains
+                });
             }
             ProbeInterval::Refresh => mon.set_interval_ticks(wgc::refresh_period_ticks(mon.hz())),
             ProbeInterval::Millis(ms) => mon.set_interval_ticks((ms * 10_000.0) as i64),
@@ -267,7 +328,16 @@ pub fn probe(opts: &ProbeOpts) -> Result<ProbeReport, String> {
             let pad = region_pad(1.0);
             let region = Region::new(&r.g, w, h, pad).map_err(|e| format!("region: {e}"))?;
             let rtv = offscreen_target(&r.g, w, h).map_err(|e| format!("target: {e}"))?;
-            let geo = Geometry { w, h, origin: (x, y), scale: 1.0, radius_px: 8.0, cut_corners: false, shape: None, shadow: None };
+            let geo = Geometry {
+                w,
+                h,
+                origin: (x, y),
+                scale: 1.0,
+                radius_px: 8.0,
+                cut_corners: false,
+                shape: None,
+                shadow: None,
+            };
             emu = Some((region, rtv, geo, (x, y, w, h)));
         }
         let look = super::gpu::Look::regular(true, &super::look());
@@ -298,7 +368,11 @@ pub fn probe(opts: &ProbeOpts) -> Result<ProbeReport, String> {
             }
             rep.turns += 1;
             match mon.pump(&r.g, opts.wait_ms, &ex, None, &[]).map_err(why)? {
-                Pumped::Waited { frame, image, dirty } => {
+                Pumped::Waited {
+                    frame,
+                    image,
+                    dirty,
+                } => {
                     if frame {
                         rep.frames += 1;
                         if switched {
@@ -322,10 +396,14 @@ pub fn probe(opts: &ProbeOpts) -> Result<ProbeReport, String> {
                 && stale
                 && mon.ready()
             {
-                let Some(mirror) = mon.mirror.as_ref() else { continue };
+                let Some(mirror) = mon.mirror.as_ref() else {
+                    continue;
+                };
                 let prepared = prep(&r, region, mirror, geo, &look, false);
                 rep.prepared += 1;
-                let read = region.read_back(&r.g, [0.0, 0.0, geo.w as f32, geo.h as f32]).map_err(|e| format!("read back: {e}"))?;
+                let read = region
+                    .read_back(&r.g, [0.0, 0.0, geo.w as f32, geo.h as f32])
+                    .map_err(|e| format!("read back: {e}"))?;
                 stale = false;
                 if last_hash == Some(read.hash) {
                     rep.skipped += 1;
@@ -362,21 +440,35 @@ pub struct ForceReport {
 /// Asks a running session for a frame by sending its exclusion list again (`Exclusion::nudge`), and times the frame that follows; the
 /// same number of times it waits without asking. On a still desktop the second kind finds no frame and the first must find one at once:
 /// that is what lets a glass that moved onto a part of the screen the mirror does not hold get it.
-pub fn probe_force(trials: u32, limit: Duration, monitor_at: (i32, i32)) -> Result<ForceReport, String> {
+pub fn probe_force(
+    trials: u32,
+    limit: Duration,
+    monitor_at: (i32, i32),
+) -> Result<ForceReport, String> {
     unsafe {
         SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         if let Some(w) = wgc::access().why_not() {
             return Err(format!("not opened: {w}"));
         }
-        let hmon = MonitorFromPoint(POINT { x: monitor_at.0, y: monitor_at.1 }, MONITOR_DEFAULTTOPRIMARY).0 as isize;
-        let loc = locate(hmon).map_err(|e| format!("the monitor is not among the DXGI outputs: {e}"))?;
+        let hmon = MonitorFromPoint(
+            POINT {
+                x: monitor_at.0,
+                y: monitor_at.1,
+            },
+            MONITOR_DEFAULTTOPRIMARY,
+        )
+        .0 as isize;
+        let loc =
+            locate(hmon).map_err(|e| format!("the monitor is not among the DXGI outputs: {e}"))?;
         let gpu = Gpu::on_adapter(&loc.adapter).map_err(|e| format!("the D3D11 device: {e}"))?;
         let mut mon = SessionMonitor::open_with(&gpu, hmon, Power::Mains, 2)?;
         let mut ex = Exclusion::default();
         // the first picture, then quiet
         let t = Instant::now();
         while t.elapsed() < Duration::from_secs(5) {
-            if let Pumped::Waited { image: true, .. } = mon.pump(&gpu, 50, &ex, None, &[]).map_err(why)? {
+            if let Pumped::Waited { image: true, .. } =
+                mon.pump(&gpu, 50, &ex, None, &[]).map_err(why)?
+            {
                 break;
             }
         }
@@ -394,12 +486,18 @@ pub fn probe_force(trials: u32, limit: Duration, monitor_at: (i32, i32)) -> Resu
             let t0 = Instant::now();
             let mut got = None;
             while t0.elapsed() < limit {
-                if let Pumped::Waited { frame: true, .. } = mon.pump(&gpu, 2, &ex, None, &[]).map_err(why)? {
+                if let Pumped::Waited { frame: true, .. } =
+                    mon.pump(&gpu, 2, &ex, None, &[]).map_err(why)?
+                {
                     got = Some(t0.elapsed().as_secs_f64() * 1000.0);
                     break;
                 }
             }
-            if forced { rep.forced_ms.push(got) } else { rep.control_ms.push(got) }
+            if forced {
+                rep.forced_ms.push(got)
+            } else {
+                rep.control_ms.push(got)
+            }
         }
         Ok(rep)
     }
@@ -407,10 +505,22 @@ pub fn probe_force(trials: u32, limit: Duration, monitor_at: (i32, i32)) -> Resu
 
 /// A D3D11 device on the monitor's adapter, with the glass's renderer on it, and nothing else, held for `secs` (the baseline for the
 /// measurements: what a process costs that has the engine's device but no capture session). `hook` as in [`ProbeOpts`].
-pub fn hold_device(secs: f64, monitor_at: (i32, i32), hook: Option<fn(&'static str)>) -> Result<(), String> {
+pub fn hold_device(
+    secs: f64,
+    monitor_at: (i32, i32),
+    hook: Option<fn(&'static str)>,
+) -> Result<(), String> {
     unsafe {
-        let hmon = MonitorFromPoint(POINT { x: monitor_at.0, y: monitor_at.1 }, MONITOR_DEFAULTTOPRIMARY).0 as isize;
-        let loc = locate(hmon).map_err(|e| format!("the monitor is not among the DXGI outputs: {e}"))?;
+        let hmon = MonitorFromPoint(
+            POINT {
+                x: monitor_at.0,
+                y: monitor_at.1,
+            },
+            MONITOR_DEFAULTTOPRIMARY,
+        )
+        .0 as isize;
+        let loc =
+            locate(hmon).map_err(|e| format!("the monitor is not among the DXGI outputs: {e}"))?;
         let gpu = Gpu::on_adapter(&loc.adapter).map_err(|e| format!("the D3D11 device: {e}"))?;
         let _r = Renderer::new(gpu, false)?;
         if let Some(h) = hook {
@@ -426,27 +536,66 @@ pub fn hold_device(secs: f64, monitor_at: (i32, i32), hook: Option<fn(&'static s
 
 /// The cost of copying a whole monitor-sized texture against copying only a rectangle of it, `n` times each, to the end of the GPU's
 /// work: (microseconds per whole copy, microseconds per rectangle copy). The two textures are private; nothing is captured.
-pub fn bench_copy(monitor_at: (i32, i32), rect: (u32, u32, u32, u32), n: u32) -> Result<(f64, f64), String> {
-    use windows::Win32::Graphics::Direct3D11::{D3D11_BOX, D3D11_QUERY_DESC, D3D11_QUERY_EVENT, ID3D11Query};
+pub fn bench_copy(
+    monitor_at: (i32, i32),
+    rect: (u32, u32, u32, u32),
+    n: u32,
+) -> Result<(f64, f64), String> {
+    use windows::Win32::Graphics::Direct3D11::{
+        D3D11_BOX, D3D11_QUERY_DESC, D3D11_QUERY_EVENT, ID3D11Query,
+    };
     unsafe {
-        let hmon = MonitorFromPoint(POINT { x: monitor_at.0, y: monitor_at.1 }, MONITOR_DEFAULTTOPRIMARY).0 as isize;
-        let loc = locate(hmon).map_err(|e| format!("the monitor is not among the DXGI outputs: {e}"))?;
+        let hmon = MonitorFromPoint(
+            POINT {
+                x: monitor_at.0,
+                y: monitor_at.1,
+            },
+            MONITOR_DEFAULTTOPRIMARY,
+        )
+        .0 as isize;
+        let loc =
+            locate(hmon).map_err(|e| format!("the monitor is not among the DXGI outputs: {e}"))?;
         let g = Gpu::on_adapter(&loc.adapter).map_err(|e| format!("the D3D11 device: {e}"))?;
-        let (w, h) = (loc.rect.right - loc.rect.left, loc.rect.bottom - loc.rect.top);
-        let a = super::gpu::Source::new(&g, w as u32, h as u32, None).map_err(|e| format!("texture: {e}"))?;
-        let b = super::gpu::Source::new(&g, w as u32, h as u32, None).map_err(|e| format!("texture: {e}"))?;
+        let (w, h) = (
+            loc.rect.right - loc.rect.left,
+            loc.rect.bottom - loc.rect.top,
+        );
+        let a = super::gpu::Source::new(&g, w as u32, h as u32, None)
+            .map_err(|e| format!("texture: {e}"))?;
+        let b = super::gpu::Source::new(&g, w as u32, h as u32, None)
+            .map_err(|e| format!("texture: {e}"))?;
         let mut q: Option<ID3D11Query> = None;
-        g.dev.CreateQuery(&D3D11_QUERY_DESC { Query: D3D11_QUERY_EVENT, MiscFlags: 0 }, Some(&mut q)).map_err(|e| format!("query: {e}"))?;
+        g.dev
+            .CreateQuery(
+                &D3D11_QUERY_DESC {
+                    Query: D3D11_QUERY_EVENT,
+                    MiscFlags: 0,
+                },
+                Some(&mut q),
+            )
+            .map_err(|e| format!("query: {e}"))?;
         let q = q.ok_or("no query")?;
         let finish = || {
             g.ctx.End(&q);
             g.ctx.Flush();
             let mut done = windows::core::BOOL(0);
-            while g.ctx.GetData(&q, Some(&mut done as *mut _ as *mut std::ffi::c_void), 4, 0).is_err() || !done.as_bool() {
+            while g
+                .ctx
+                .GetData(&q, Some(&mut done as *mut _ as *mut std::ffi::c_void), 4, 0)
+                .is_err()
+                || !done.as_bool()
+            {
                 std::hint::spin_loop();
             }
         };
-        let bx = D3D11_BOX { left: rect.0, top: rect.1, front: 0, right: rect.0 + rect.2, bottom: rect.1 + rect.3, back: 1 };
+        let bx = D3D11_BOX {
+            left: rect.0,
+            top: rect.1,
+            front: 0,
+            right: rect.0 + rect.2,
+            bottom: rect.1 + rect.3,
+            back: 1,
+        };
         let time = |f: &dyn Fn()| {
             for _ in 0..50 {
                 f();
@@ -460,7 +609,10 @@ pub fn bench_copy(monitor_at: (i32, i32), rect: (u32, u32, u32, u32), n: u32) ->
             t.elapsed().as_secs_f64() * 1e6 / n as f64
         };
         let whole = time(&|| g.ctx.CopyResource(&a.tex, &b.tex));
-        let part = time(&|| g.ctx.CopySubresourceRegion(&a.tex, 0, bx.left, bx.top, 0, &b.tex, 0, Some(&bx)));
+        let part = time(&|| {
+            g.ctx
+                .CopySubresourceRegion(&a.tex, 0, bx.left, bx.top, 0, &b.tex, 0, Some(&bx))
+        });
         Ok((whole, part))
     }
 }
@@ -474,28 +626,50 @@ pub fn cover_survey(rect: (i32, i32, u32, u32)) -> (Vec<String>, bool) {
     let mut lines = Vec::new();
     for r in &rows {
         let ex = r.ex_style;
-        let flags: Vec<&str> = [(0x0008_0000u32, "LAYERED"), (0x0020_0000, "NOREDIRECTIONBITMAP"), (0x20, "TRANSPARENT"), (0x80, "TOOLWINDOW"), (0x8, "TOPMOST")]
-            .iter()
-            .filter(|(m, _)| ex & m != 0)
-            .map(|(_, n)| *n)
-            .collect();
+        let flags: Vec<&str> = [
+            (0x0008_0000u32, "LAYERED"),
+            (0x0020_0000, "NOREDIRECTIONBITMAP"),
+            (0x20, "TRANSPARENT"),
+            (0x80, "TOOLWINDOW"),
+            (0x8, "TOPMOST"),
+        ]
+        .iter()
+        .filter(|(m, _)| ex & m != 0)
+        .map(|(_, n)| *n)
+        .collect();
         if r.counts {
-            covers.extend(super::cover::solid_parts(r.frame, r.zoomed, super::cover::corner_allowance(96)));
+            covers.extend(super::cover::solid_parts(
+                r.frame,
+                r.zoomed,
+                super::cover::corner_allowance(96),
+            ));
         }
-        lines.push(format!(
-            "{:<34} pid {:<6} style {:#010x} frame ({},{})-({},{}) {}{}{}{}",
-            r.class,
-            r.pid,
-            r.style,
-            r.frame.l,
-            r.frame.t,
-            r.frame.r,
-            r.frame.b,
-            if flags.is_empty() { "-".to_string() } else { flags.join("|") },
-            r.layered.map_or(String::new(), |(a, f)| format!(" layered alpha {a} flags {f}")),
-            if r.has_region { " HAS-REGION" } else { "" },
-            if r.cloaked { " CLOAKED" } else { "" },
-        ) + if r.counts { "  => hides what is under it" } else { "  => does not count" });
+        lines.push(
+            format!(
+                "{:<34} pid {:<6} style {:#010x} frame ({},{})-({},{}) {}{}{}{}",
+                r.class,
+                r.pid,
+                r.style,
+                r.frame.l,
+                r.frame.t,
+                r.frame.r,
+                r.frame.b,
+                if flags.is_empty() {
+                    "-".to_string()
+                } else {
+                    flags.join("|")
+                },
+                r.layered.map_or(String::new(), |(a, f)| format!(
+                    " layered alpha {a} flags {f}"
+                )),
+                if r.has_region { " HAS-REGION" } else { "" },
+                if r.cloaked { " CLOAKED" } else { "" },
+            ) + if r.counts {
+                "  => hides what is under it"
+            } else {
+                "  => does not count"
+            },
+        );
     }
     (lines, super::geom::covered_by(target, &covers))
 }
@@ -519,14 +693,26 @@ pub struct ResumeReport {
 
 /// Opens a session, takes its first picture, forces one more frame and leaves it in the pool for `pause`, resumes the session the way
 /// the engine does and reports what the first pumps after that did. Reads the screen only.
-pub fn probe_resume(pause: Duration, limit: Duration, monitor_at: (i32, i32)) -> Result<ResumeReport, String> {
+pub fn probe_resume(
+    pause: Duration,
+    limit: Duration,
+    monitor_at: (i32, i32),
+) -> Result<ResumeReport, String> {
     unsafe {
         SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         if let Some(w) = wgc::access().why_not() {
             return Err(format!("not opened: {w}"));
         }
-        let hmon = MonitorFromPoint(POINT { x: monitor_at.0, y: monitor_at.1 }, MONITOR_DEFAULTTOPRIMARY).0 as isize;
-        let loc = locate(hmon).map_err(|e| format!("the monitor is not among the DXGI outputs: {e}"))?;
+        let hmon = MonitorFromPoint(
+            POINT {
+                x: monitor_at.0,
+                y: monitor_at.1,
+            },
+            MONITOR_DEFAULTTOPRIMARY,
+        )
+        .0 as isize;
+        let loc =
+            locate(hmon).map_err(|e| format!("the monitor is not among the DXGI outputs: {e}"))?;
         let gpu = Gpu::on_adapter(&loc.adapter).map_err(|e| format!("the D3D11 device: {e}"))?;
         let mut mon = Monitor::open_session(&gpu, hmon, wgc::Power::Mains)?;
         let mut ex = Exclusion::default();
@@ -534,7 +720,9 @@ pub fn probe_resume(pause: Duration, limit: Duration, monitor_at: (i32, i32)) ->
         let t = Instant::now();
         let mut got = false;
         while t.elapsed() < Duration::from_secs(5) && !got {
-            if let Pumped::Waited { image: true, .. } = mon.pump(&gpu, 50, &ex, None, &[]).map_err(why)? {
+            if let Pumped::Waited { image: true, .. } =
+                mon.pump(&gpu, 50, &ex, None, &[]).map_err(why)?
+            {
                 got = true;
             }
         }
@@ -566,7 +754,9 @@ pub fn probe_resume(pause: Duration, limit: Duration, monitor_at: (i32, i32)) ->
         }
         let t0 = Instant::now();
         while t0.elapsed() < limit {
-            if let Pumped::Waited { image: true, .. } = mon.pump(&gpu, 5, &ex, None, &[]).map_err(why)? {
+            if let Pumped::Waited { image: true, .. } =
+                mon.pump(&gpu, 5, &ex, None, &[]).map_err(why)?
+            {
                 rep.fresh_ms = Some(t0.elapsed().as_secs_f64() * 1000.0);
                 break;
             }
@@ -602,26 +792,48 @@ pub struct DirtyReport {
 /// one before: every pixel that differs must lie inside the rectangles the pump reported for the frames it took in between (frames the
 /// interval or a full pool made it skip included, that is the point). Only changes on the screen can feed it; a still desktop proves
 /// nothing, and the report says how many pictures differed.
-pub fn probe_dirty(secs: f64, interval: ProbeInterval, monitor_at: (i32, i32)) -> Result<DirtyReport, String> {
+pub fn probe_dirty(
+    secs: f64,
+    interval: ProbeInterval,
+    monitor_at: (i32, i32),
+) -> Result<DirtyReport, String> {
     unsafe {
         SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         if let Some(w) = wgc::access().why_not() {
             return Err(format!("not opened: {w}"));
         }
-        let hmon = MonitorFromPoint(POINT { x: monitor_at.0, y: monitor_at.1 }, MONITOR_DEFAULTTOPRIMARY).0 as isize;
-        let loc = locate(hmon).map_err(|e| format!("the monitor is not among the DXGI outputs: {e}"))?;
+        let hmon = MonitorFromPoint(
+            POINT {
+                x: monitor_at.0,
+                y: monitor_at.1,
+            },
+            MONITOR_DEFAULTTOPRIMARY,
+        )
+        .0 as isize;
+        let loc =
+            locate(hmon).map_err(|e| format!("the monitor is not among the DXGI outputs: {e}"))?;
         let gpu = Gpu::on_adapter(&loc.adapter).map_err(|e| format!("the D3D11 device: {e}"))?;
         let mut mon = SessionMonitor::open_with(&gpu, hmon, Power::Mains, 2)?;
         match interval {
             ProbeInterval::Policy { on_battery } => {
-                mon.retune(if on_battery { Power::Battery } else { Power::Mains });
+                mon.retune(if on_battery {
+                    Power::Battery
+                } else {
+                    Power::Mains
+                });
             }
             ProbeInterval::Refresh => mon.set_interval_ticks(wgc::refresh_period_ticks(mon.hz())),
             ProbeInterval::Millis(ms) => mon.set_interval_ticks((ms * 10_000.0) as i64),
         }
         let ex = Exclusion::default();
-        let mut rep = DirtyReport { interval_ms: mon.reported_interval().map(|t| t as f64 / 1e4), ..Default::default() };
-        let (w, h) = ((loc.rect.right - loc.rect.left) as usize, (loc.rect.bottom - loc.rect.top) as usize);
+        let mut rep = DirtyReport {
+            interval_ms: mon.reported_interval().map(|t| t as f64 / 1e4),
+            ..Default::default()
+        };
+        let (w, h) = (
+            (loc.rect.right - loc.rect.left) as usize,
+            (loc.rect.bottom - loc.rect.top) as usize,
+        );
         let mut d = D3D11_TEXTURE2D_DESC::default();
         mon.mirror.as_ref().ok_or("no mirror")?.tex.GetDesc(&mut d);
         d.Usage = D3D11_USAGE_STAGING;
@@ -629,15 +841,23 @@ pub fn probe_dirty(secs: f64, interval: ProbeInterval, monitor_at: (i32, i32)) -
         d.MiscFlags = 0;
         d.CPUAccessFlags = D3D11_CPU_ACCESS_READ.0 as u32;
         let mut staging = None;
-        gpu.dev.CreateTexture2D(&d, None, Some(&mut staging)).map_err(|e| format!("staging texture: {e}"))?;
+        gpu.dev
+            .CreateTexture2D(&d, None, Some(&mut staging))
+            .map_err(|e| format!("staging texture: {e}"))?;
         let staging = staging.ok_or("no staging texture")?;
         let read = |mon: &SessionMonitor| -> Result<Vec<u8>, String> {
-            gpu.ctx.CopyResource(&staging, &mon.mirror.as_ref().ok_or("no mirror")?.tex);
+            gpu.ctx
+                .CopyResource(&staging, &mon.mirror.as_ref().ok_or("no mirror")?.tex);
             let mut map = D3D11_MAPPED_SUBRESOURCE::default();
-            gpu.ctx.Map(&staging, 0, D3D11_MAP_READ, 0, Some(&mut map)).map_err(|e| format!("reading the mirror back: {e}"))?;
+            gpu.ctx
+                .Map(&staging, 0, D3D11_MAP_READ, 0, Some(&mut map))
+                .map_err(|e| format!("reading the mirror back: {e}"))?;
             let mut out = vec![0u8; w * h * 4];
             for y in 0..h {
-                out[y * w * 4..(y + 1) * w * 4].copy_from_slice(std::slice::from_raw_parts((map.pData as *const u8).add(y * map.RowPitch as usize), w * 4));
+                out[y * w * 4..(y + 1) * w * 4].copy_from_slice(std::slice::from_raw_parts(
+                    (map.pData as *const u8).add(y * map.RowPitch as usize),
+                    w * 4,
+                ));
             }
             gpu.ctx.Unmap(&staging, 0);
             Ok(out)
@@ -645,7 +865,12 @@ pub fn probe_dirty(secs: f64, interval: ProbeInterval, monitor_at: (i32, i32)) -
         let mut prev: Option<Vec<u8>> = None;
         let start = Instant::now();
         while start.elapsed() < Duration::from_secs_f64(secs) {
-            let Pumped::Waited { image: true, dirty, .. } = mon.pump(&gpu, 20, &ex, None, &[]).map_err(why)? else { continue };
+            let Pumped::Waited {
+                image: true, dirty, ..
+            } = mon.pump(&gpu, 20, &ex, None, &[]).map_err(why)?
+            else {
+                continue;
+            };
             rep.images += 1;
             let now = read(&mon)?;
             if let Some(before) = &prev {
@@ -658,13 +883,23 @@ pub fn probe_dirty(secs: f64, interval: ProbeInterval, monitor_at: (i32, i32)) -
                 }
                 let (mut inside, mut outside) = (0u64, 0u64);
                 for y in 0..h {
-                    let (a, b) = (&before[y * w * 4..(y + 1) * w * 4], &now[y * w * 4..(y + 1) * w * 4]);
+                    let (a, b) = (
+                        &before[y * w * 4..(y + 1) * w * 4],
+                        &now[y * w * 4..(y + 1) * w * 4],
+                    );
                     if a == b {
                         continue;
                     }
                     for x in 0..w {
                         if a[x * 4..x * 4 + 4] != b[x * 4..x * 4 + 4] {
-                            let covered = rects.is_none_or(|rs| rs.iter().any(|r| (x as i32) >= r.left && (x as i32) < r.right && (y as i32) >= r.top && (y as i32) < r.bottom));
+                            let covered = rects.is_none_or(|rs| {
+                                rs.iter().any(|r| {
+                                    (x as i32) >= r.left
+                                        && (x as i32) < r.right
+                                        && (y as i32) >= r.top
+                                        && (y as i32) < r.bottom
+                                })
+                            });
                             if covered {
                                 inside += 1;
                             } else {
@@ -693,20 +928,43 @@ pub fn probe_dirty(secs: f64, interval: ProbeInterval, monitor_at: (i32, i32)) -
 /// with `slow`, the gap it leaves between two frames while no glass is in front) on one monitor. After every picture the mirror is read
 /// back and compared with the one before: every pixel that differs must lie inside the rectangles the pump reported for the frames it
 /// took in between (frames the gap made it leave alone included, that is the point of `slow`). Only changes on the screen can feed it.
-pub fn probe_dirty_dup(secs: f64, slow: bool, monitor_at: (i32, i32)) -> Result<DirtyReport, String> {
+pub fn probe_dirty_dup(
+    secs: f64,
+    slow: bool,
+    monitor_at: (i32, i32),
+) -> Result<DirtyReport, String> {
     unsafe {
         SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-        let hmon = MonitorFromPoint(POINT { x: monitor_at.0, y: monitor_at.1 }, MONITOR_DEFAULTTOPRIMARY).0 as isize;
-        let loc = locate(hmon).map_err(|e| format!("the monitor is not among the DXGI outputs: {e}"))?;
-        let luid = loc.adapter.GetDesc1().map_err(|e| format!("adapter description: {e}"))?.AdapterLuid;
+        let hmon = MonitorFromPoint(
+            POINT {
+                x: monitor_at.0,
+                y: monitor_at.1,
+            },
+            MONITOR_DEFAULTTOPRIMARY,
+        )
+        .0 as isize;
+        let loc =
+            locate(hmon).map_err(|e| format!("the monitor is not among the DXGI outputs: {e}"))?;
+        let luid = loc
+            .adapter
+            .GetDesc1()
+            .map_err(|e| format!("adapter description: {e}"))?
+            .AdapterLuid;
         let gpu = Gpu::on_adapter(&loc.adapter).map_err(|e| format!("the D3D11 device: {e}"))?;
         let mut mon = Monitor::open(hmon, luid)?;
         if slow {
             mon.set_pace(super::rest::Pace::Slow, wgc::Power::Mains);
         }
         let ex = Exclusion::default();
-        let mut rep = DirtyReport { interval_ms: slow.then(|| super::rest::gap_for(super::rest::behind_fps()).as_secs_f64() * 1000.0), ..Default::default() };
-        let (w, h) = ((loc.rect.right - loc.rect.left) as usize, (loc.rect.bottom - loc.rect.top) as usize);
+        let mut rep = DirtyReport {
+            interval_ms: slow
+                .then(|| super::rest::gap_for(super::rest::behind_fps()).as_secs_f64() * 1000.0),
+            ..Default::default()
+        };
+        let (w, h) = (
+            (loc.rect.right - loc.rect.left) as usize,
+            (loc.rect.bottom - loc.rect.top) as usize,
+        );
         let mut staging: Option<windows::Win32::Graphics::Direct3D11::ID3D11Texture2D> = None;
         let mut prev: Option<Vec<u8>> = None;
         let start = Instant::now();
@@ -715,7 +973,12 @@ pub fn probe_dirty_dup(secs: f64, slow: bool, monitor_at: (i32, i32)) -> Result<
                 std::thread::sleep(left.min(Duration::from_millis(50)));
                 continue;
             }
-            let Pumped::Waited { image: true, dirty, .. } = mon.pump(&gpu, 20, &ex, None, &[]).map_err(why)? else { continue };
+            let Pumped::Waited {
+                image: true, dirty, ..
+            } = mon.pump(&gpu, 20, &ex, None, &[]).map_err(why)?
+            else {
+                continue;
+            };
             rep.images += 1;
             let mirror = mon.mirror().ok_or("no mirror")?;
             if staging.is_none() {
@@ -726,16 +989,23 @@ pub fn probe_dirty_dup(secs: f64, slow: bool, monitor_at: (i32, i32)) -> Result<
                 d.MiscFlags = 0;
                 d.CPUAccessFlags = D3D11_CPU_ACCESS_READ.0 as u32;
                 let mut t = None;
-                gpu.dev.CreateTexture2D(&d, None, Some(&mut t)).map_err(|e| format!("staging texture: {e}"))?;
+                gpu.dev
+                    .CreateTexture2D(&d, None, Some(&mut t))
+                    .map_err(|e| format!("staging texture: {e}"))?;
                 staging = t;
             }
             let staging = staging.as_ref().ok_or("no staging texture")?;
             gpu.ctx.CopyResource(staging, &mirror.tex);
             let mut map = D3D11_MAPPED_SUBRESOURCE::default();
-            gpu.ctx.Map(staging, 0, D3D11_MAP_READ, 0, Some(&mut map)).map_err(|e| format!("reading the mirror back: {e}"))?;
+            gpu.ctx
+                .Map(staging, 0, D3D11_MAP_READ, 0, Some(&mut map))
+                .map_err(|e| format!("reading the mirror back: {e}"))?;
             let mut now = vec![0u8; w * h * 4];
             for y in 0..h {
-                now[y * w * 4..(y + 1) * w * 4].copy_from_slice(std::slice::from_raw_parts((map.pData as *const u8).add(y * map.RowPitch as usize), w * 4));
+                now[y * w * 4..(y + 1) * w * 4].copy_from_slice(std::slice::from_raw_parts(
+                    (map.pData as *const u8).add(y * map.RowPitch as usize),
+                    w * 4,
+                ));
             }
             gpu.ctx.Unmap(staging, 0);
             if let Some(before) = &prev {
@@ -748,13 +1018,23 @@ pub fn probe_dirty_dup(secs: f64, slow: bool, monitor_at: (i32, i32)) -> Result<
                 }
                 let (mut inside, mut outside) = (0u64, 0u64);
                 for y in 0..h {
-                    let (a, b) = (&before[y * w * 4..(y + 1) * w * 4], &now[y * w * 4..(y + 1) * w * 4]);
+                    let (a, b) = (
+                        &before[y * w * 4..(y + 1) * w * 4],
+                        &now[y * w * 4..(y + 1) * w * 4],
+                    );
                     if a == b {
                         continue;
                     }
                     for x in 0..w {
                         if a[x * 4..x * 4 + 4] != b[x * 4..x * 4 + 4] {
-                            let covered = rects.is_none_or(|rs| rs.iter().any(|r| (x as i32) >= r.left && (x as i32) < r.right && (y as i32) >= r.top && (y as i32) < r.bottom));
+                            let covered = rects.is_none_or(|rs| {
+                                rs.iter().any(|r| {
+                                    (x as i32) >= r.left
+                                        && (x as i32) < r.right
+                                        && (y as i32) >= r.top
+                                        && (y as i32) < r.bottom
+                                })
+                            });
                             if covered {
                                 inside += 1;
                             } else {

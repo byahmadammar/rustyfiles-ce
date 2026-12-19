@@ -10,7 +10,13 @@ pub fn pick(window: &mut Window, cx: &mut App) {
     let (send, receive) = futures::channel::oneshot::channel();
     let (title, files) = (t!("Simge seçin"), t!("Simge dosyaları"));
     rf_win::sta::run(move |owner| {
-        let _ = send.send(rf_win::dialogs::pick(owner, title, rf_win::dialogs::Pick::File { filters: &[(files, "*.ico;*.exe;*.dll")] }));
+        let _ = send.send(rf_win::dialogs::pick(
+            owner,
+            title,
+            rf_win::dialogs::Pick::File {
+                filters: &[(files, "*.ico;*.exe;*.dll")],
+            },
+        ));
     });
     cx.spawn(async move |cx| {
         if let Ok(Some(path)) = receive.await {

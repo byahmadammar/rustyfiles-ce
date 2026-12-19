@@ -29,7 +29,11 @@ impl Global for Host {}
 
 fn host(cx: &mut App) -> &mut Host {
     if !cx.has_global::<Host>() {
-        cx.set_global(Host { window: None, key: "", closed: None });
+        cx.set_global(Host {
+            window: None,
+            key: "",
+            closed: None,
+        });
     }
     cx.global_mut::<Host>()
 }
@@ -49,13 +53,23 @@ pub fn close(cx: &mut App) {
 
 /// Opens (or, when the same one is open, closes) the flyout `key` under `pos` (owner window
 /// coordinates, the flyout's top-left), `width` logical pixels wide.
-pub fn toggle(key: &'static str, pos: Point<Pixels>, width: f32, body: Body, explorer_style: bool, owner: &mut Window, cx: &mut App) {
+pub fn toggle(
+    key: &'static str,
+    pos: Point<Pixels>,
+    width: f32,
+    body: Body,
+    explorer_style: bool,
+    owner: &mut Window,
+    cx: &mut App,
+) {
     let h = host(cx);
     if h.window.is_some() && h.key == key {
         close(cx);
         return;
     }
-    if h.closed.is_some_and(|(k, t)| k == key && t.elapsed() < Duration::from_millis(350)) {
+    if h.closed
+        .is_some_and(|(k, t)| k == key && t.elapsed() < Duration::from_millis(350))
+    {
         h.closed = None;
         return;
     }
@@ -74,13 +88,29 @@ pub fn toggle(key: &'static str, pos: Point<Pixels>, width: f32, body: Body, exp
     // Settings › Appearance › the popup menus' material, when it is not Automatic: this flyout follows it as the menus do (issue
     // 380); an opaque one is drawn as the Explorer look's card
     let material = cx.global::<crate::settings::Settings>().menu_material;
-    let chosen = material.for_panel(crate::glass::liquid(crate::look::window::hwnd_of(owner)), explorer_style, crate::settings::materials_available(), crate::settings::glass_available());
+    let chosen = material.for_panel(
+        crate::glass::liquid(crate::look::window::hwnd_of(owner)),
+        explorer_style,
+        crate::settings::materials_available(),
+        crate::settings::glass_available(),
+    );
     let (liquid, explorer_style, backdrop) = match chosen {
         Some((liquid, bg, opaque)) => (liquid, opaque, bg),
-        None => (liquid, explorer_style, if explorer_style { WindowBackgroundAppearance::Opaque } else { crate::theme::popup_material(liquid) }),
+        None => (
+            liquid,
+            explorer_style,
+            if explorer_style {
+                WindowBackgroundAppearance::Opaque
+            } else {
+                crate::theme::popup_material(liquid)
+            },
+        ),
     };
     let opts = WindowOptions {
-        window_bounds: Some(WindowBounds::Windowed(Bounds::new(origin, size(px(width), px(80.))))),
+        window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+            origin,
+            size(px(width), px(80.)),
+        ))),
         display_id: crate::theme::popup_display(owner, cx),
         titlebar: None,
         focus: true,
@@ -102,7 +132,17 @@ pub fn toggle(key: &'static str, pos: Point<Pixels>, width: f32, body: Body, exp
                 crate::glass::keep_out_of_capture(h.hwnd.get());
             }
         }
-        cx.new(|cx| FlyoutView::new(key, width, body, liquid.then_some(dark), explorer_style, w, cx))
+        cx.new(|cx| {
+            FlyoutView::new(
+                key,
+                width,
+                body,
+                liquid.then_some(dark),
+                explorer_style,
+                w,
+                cx,
+            )
+        })
     });
     match r {
         Ok(w) => {
@@ -111,7 +151,8 @@ pub fn toggle(key: &'static str, pos: Point<Pixels>, width: f32, body: Body, exp
             h.key = key;
         }
         Err(e) => {
-            gpui_platform_windows::KEEP_ACTIVE_LOOK.store(false, std::sync::atomic::Ordering::Relaxed);
+            gpui_platform_windows::KEEP_ACTIVE_LOOK
+                .store(false, std::sync::atomic::Ordering::Relaxed);
             log::warn!("flyout: {e:#}")
         }
     }
@@ -141,21 +182,37 @@ impl FlyoutView {
         cx: &mut Context<Self>,
     ) -> Self {
         // (not while a screenshot is being taken: see `fluent_menu::observe_lost`)
-        let subs = vec![crate::fluent_menu::observe_lost(window, cx, |this: &mut Self, _, cx| {
-            let key = this.key;
-            cx.defer(move |cx| {
-                let h = host(cx);
-                if h.key == key && h.window.is_some() {
-                    h.closed = Some((key, Instant::now()));
-                    close(cx);
-                }
-            });
-        })];
+        let subs = vec![crate::fluent_menu::observe_lost(
+            window,
+            cx,
+            |this: &mut Self, _, cx| {
+                let key = this.key;
+                cx.defer(move |cx| {
+                    let h = host(cx);
+                    if h.key == key && h.window.is_some() {
+                        h.closed = Some((key, Instant::now()));
+                        close(cx);
+                    }
+                });
+            },
+        )];
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
-        let glass = liquid.map(|dark| PopupGlass::start(crate::look::window::hwnd_of(window), dark));
-        let watch = glass.is_some().then(|| glass_watch::watch(cx, |this: &mut Self| this.glass.as_mut()));
-        Self { key, width, body, explorer_style, focus, glass, _watch: watch, _subs: subs }
+        let glass =
+            liquid.map(|dark| PopupGlass::start(crate::look::window::hwnd_of(window), dark));
+        let watch = glass
+            .is_some()
+            .then(|| glass_watch::watch(cx, |this: &mut Self| this.glass.as_mut()));
+        Self {
+            key,
+            width,
+            body,
+            explorer_style,
+            focus,
+            glass,
+            _watch: watch,
+            _subs: subs,
+        }
     }
 }
 
@@ -166,14 +223,28 @@ impl Render for FlyoutView {
         let vh = window.viewport_size().height;
         let width = self.width;
         // over glass a wash, or the plain fill until the glass runs (never a see-through panel with nothing behind it)
-        let fill = self.glass.as_ref().map(|g| glass_watch::panel_fill(p.dark, g.fallback())).or_else(|| crate::theme::popup_fill(&p));
+        let fill = self
+            .glass
+            .as_ref()
+            .map(|g| glass_watch::panel_fill(p.dark, g.fallback()))
+            .or_else(|| crate::theme::popup_fill(&p));
         v_flex()
             .size_full()
-            .when(self.explorer_style, |d| d.rounded(crate::theme::RADIUS).bg(p.card_bg).border_1().border_color(p.border).shadow_lg())
+            .when(self.explorer_style, |d| {
+                d.rounded(crate::theme::RADIUS)
+                    .bg(p.card_bg)
+                    .border_1()
+                    .border_color(p.border)
+                    .shadow_lg()
+            })
             .when(!self.explorer_style, |d| d.when_some(fill, |d, f| d.bg(f)))
             .track_focus(&self.focus)
             // (a window of its own, opened without the main window's root: the font chosen in Settings is set here, issue 913)
-            .font_family(gpui_kit::component::theme::Theme::global(cx).font_family.clone())
+            .font_family(
+                gpui_kit::component::theme::Theme::global(cx)
+                    .font_family
+                    .clone(),
+            )
             .text_color(p.text)
             .on_key_down(|ev: &KeyDownEvent, _, cx| {
                 if ev.keystroke.key == "escape" {

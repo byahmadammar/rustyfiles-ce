@@ -32,10 +32,15 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use anyhow::Context;
 use windows::Win32::Foundation::HGLOBAL;
-use windows::Win32::System::Com::{DVASPECT_CONTENT, FORMATETC, IDataObject, IStream, STGMEDIUM, STREAM_SEEK_SET, TYMED_HGLOBAL, TYMED_ISTREAM};
+use windows::Win32::System::Com::{
+    DVASPECT_CONTENT, FORMATETC, IDataObject, IStream, STGMEDIUM, STREAM_SEEK_SET, TYMED_HGLOBAL,
+    TYMED_ISTREAM,
+};
 use windows::Win32::System::DataExchange::{IsClipboardFormatAvailable, RegisterClipboardFormatW};
 use windows::Win32::System::Memory::{GlobalLock, GlobalSize, GlobalUnlock};
-use windows::Win32::System::Ole::{CF_HDROP, OleGetClipboard, OleInitialize, OleUninitialize, ReleaseStgMedium};
+use windows::Win32::System::Ole::{
+    CF_HDROP, OleGetClipboard, OleInitialize, OleUninitialize, ReleaseStgMedium,
+};
 use windows::core::w;
 
 // ------------------------------------------------------------------ pure: the list, the names, the plan
@@ -62,19 +67,36 @@ const ATTRIBUTE_DIRECTORY: u32 = 0x10;
 /// Reads a `FILEGROUPDESCRIPTORW` (a count, then that many descriptors). A count that says more than the bytes hold gives the items
 /// that are there; the i-th item of the result is the i-th of the source, which is the index its contents are asked for with.
 pub fn parse_group(bytes: &[u8]) -> Vec<Item> {
-    let Some(count) = bytes.get(..4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as usize) else { return Vec::new() };
+    let Some(count) = bytes
+        .get(..4)
+        .map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as usize)
+    else {
+        return Vec::new();
+    };
     let mut out = Vec::new();
     for i in 0..count {
-        let Some(d) = bytes.get(4 + i * DESCRIPTOR..4 + (i + 1) * DESCRIPTOR) else { break };
+        let Some(d) = bytes.get(4 + i * DESCRIPTOR..4 + (i + 1) * DESCRIPTOR) else {
+            break;
+        };
         let at = |o: usize| u32::from_le_bytes([d[o], d[o + 1], d[o + 2], d[o + 3]]);
         let flags = at(0);
-        let attributes = if flags & FD_ATTRIBUTES != 0 { at(36) } else { 0 };
-        let name: Vec<u16> = d[72..].chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|c| *c != 0).collect();
+        let attributes = if flags & FD_ATTRIBUTES != 0 {
+            at(36)
+        } else {
+            0
+        };
+        let name: Vec<u16> = d[72..]
+            .chunks_exact(2)
+            .map(|c| u16::from_le_bytes([c[0], c[1]]))
+            .take_while(|c| *c != 0)
+            .collect();
         out.push(Item {
             name: String::from_utf16_lossy(&name),
             is_dir: attributes & ATTRIBUTE_DIRECTORY != 0,
             size: (flags & FD_FILESIZE != 0).then(|| (u64::from(at(64)) << 32) | u64::from(at(68))),
-            modified: (flags & FD_WRITESTIME != 0).then(|| (u64::from(at(60)) << 32) | u64::from(at(56))).filter(|t| *t != 0),
+            modified: (flags & FD_WRITESTIME != 0)
+                .then(|| (u64::from(at(60)) << 32) | u64::from(at(56)))
+                .filter(|t| *t != 0),
         });
     }
     out
@@ -84,7 +106,10 @@ pub fn parse_group(bytes: &[u8]) -> Vec<Item> {
 fn is_device_name(stem: &str) -> bool {
     let s = stem.trim_end().to_ascii_uppercase();
     matches!(s.as_str(), "CON" | "PRN" | "AUX" | "NUL")
-        || (s.len() == 4 && (s.starts_with("COM") || s.starts_with("LPT")) && s.as_bytes()[3].is_ascii_digit() && s.as_bytes()[3] != b'0')
+        || (s.len() == 4
+            && (s.starts_with("COM") || s.starts_with("LPT"))
+            && s.as_bytes()[3].is_ascii_digit()
+            && s.as_bytes()[3] != b'0')
 }
 
 /// An item's name as a path under the folder pasted into: its parts, each a name a file can have. `None` for a name that tries to
@@ -96,7 +121,16 @@ pub fn safe_rel(name: &str) -> Option<PathBuf> {
             return None;
         }
         // (a drive's colon and the other characters a name cannot have become "_"; Windows drops dots and spaces at the end itself)
-        let clean: String = part.chars().map(|c| if c < ' ' || "<>:\"|?*".contains(c) { '_' } else { c }).collect();
+        let clean: String = part
+            .chars()
+            .map(|c| {
+                if c < ' ' || "<>:\"|?*".contains(c) {
+                    '_'
+                } else {
+                    c
+                }
+            })
+            .collect();
         let clean = clean.trim_end_matches([' ', '.']);
         if clean.is_empty() {
             continue;
@@ -134,14 +168,26 @@ pub struct Planned {
     pub replace: bool,
 }
 
-fn free_name(name: &str, folder: bool, dest: &Path, taken: &dyn Fn(&Path) -> bool, used: &HashSet<String>) -> String {
+fn free_name(
+    name: &str,
+    folder: bool,
+    dest: &Path,
+    taken: &dyn Fn(&Path) -> bool,
+    used: &HashSet<String>,
+) -> String {
     let free = |n: &str| !used.contains(&n.to_lowercase()) && !taken(&dest.join(n));
     if free(name) {
         return name.to_string();
     }
     (2u32..10_000)
         // (a folder's name has no extension to keep: "v1.2" becomes "v1.2 (2)")
-        .map(|i| if folder { format!("{name} ({i})") } else { rf_core::organize::plan::numbered_name(name, i) })
+        .map(|i| {
+            if folder {
+                format!("{name} ({i})")
+            } else {
+                rf_core::organize::plan::numbered_name(name, i)
+            }
+        })
         .find(|n| free(n))
         .unwrap_or_else(|| name.to_string())
 }
@@ -149,23 +195,41 @@ fn free_name(name: &str, folder: bool, dest: &Path, taken: &dyn Fn(&Path) -> boo
 /// Where every item goes under `dest`, and the top-level paths that will be new there. `taken` says whether a path is in use on
 /// the disk. A folder of the source keeps what is under it together (one name for all its items); two FILES of the same name in
 /// one list (a mail's two attachments) are two files.
-pub fn plan(items: &[Item], dest: &Path, taken: &dyn Fn(&Path) -> bool) -> (Vec<Planned>, Vec<PathBuf>) {
+pub fn plan(
+    items: &[Item],
+    dest: &Path,
+    taken: &dyn Fn(&Path) -> bool,
+) -> (Vec<Planned>, Vec<PathBuf>) {
     plan_with(items, dest, taken, Clash::KeepBoth)
 }
 
 /// [`plan`] with what to do about a top-level name that is there already.
-pub fn plan_with(items: &[Item], dest: &Path, taken: &dyn Fn(&Path) -> bool, clash: Clash) -> (Vec<Planned>, Vec<PathBuf>) {
+pub fn plan_with(
+    items: &[Item],
+    dest: &Path,
+    taken: &dyn Fn(&Path) -> bool,
+    clash: Clash,
+) -> (Vec<Planned>, Vec<PathBuf>) {
     // the source's top folder (lower case) -> the name it gets (None: left out); and every top-level name given out in this paste
     // (lower case)
     let mut folders: HashMap<String, Option<String>> = HashMap::new();
     let mut used: HashSet<String> = HashSet::new();
     let (mut out, mut tops) = (Vec::new(), Vec::new());
     for (index, item) in items.iter().enumerate() {
-        let Some(rel) = safe_rel(&item.name) else { continue };
-        let mut parts: Vec<String> = rel.iter().map(|p| p.to_string_lossy().into_owned()).collect();
+        let Some(rel) = safe_rel(&item.name) else {
+            continue;
+        };
+        let mut parts: Vec<String> = rel
+            .iter()
+            .map(|p| p.to_string_lossy().into_owned())
+            .collect();
         let first = parts[0].clone();
         let folder = item.is_dir || parts.len() > 1;
-        let known = if folder { folders.get(&first.to_lowercase()).cloned() } else { None };
+        let known = if folder {
+            folders.get(&first.to_lowercase()).cloned()
+        } else {
+            None
+        };
         let name = known.unwrap_or_else(|| {
             let there = !used.contains(&first.to_lowercase()) && taken(&dest.join(&first));
             let name = match clash {
@@ -202,7 +266,12 @@ pub fn clashes(items: &[Item], dest: &Path, taken: &dyn Fn(&Path) -> bool) -> Ve
     let mut seen = HashSet::new();
     items
         .iter()
-        .filter_map(|i| safe_rel(&i.name)?.iter().next().map(|p| p.to_string_lossy().into_owned()))
+        .filter_map(|i| {
+            safe_rel(&i.name)?
+                .iter()
+                .next()
+                .map(|p| p.to_string_lossy().into_owned())
+        })
         .filter(|first| seen.insert(first.to_lowercase()) && taken(&dest.join(first)))
         .collect()
 }
@@ -211,7 +280,10 @@ pub fn clashes(items: &[Item], dest: &Path, taken: &dyn Fn(&Path) -> bool) -> Ve
 fn system_time(filetime: u64) -> Option<std::time::SystemTime> {
     const TO_1970: u64 = 116_444_736_000_000_000;
     let since = filetime.checked_sub(TO_1970)?;
-    Some(std::time::UNIX_EPOCH + std::time::Duration::new(since / 10_000_000, (since % 10_000_000) as u32 * 100))
+    Some(
+        std::time::UNIX_EPOCH
+            + std::time::Duration::new(since / 10_000_000, (since % 10_000_000) as u32 * 100),
+    )
 }
 
 // ------------------------------------------------------------------ reading the data object
@@ -239,14 +311,21 @@ pub struct Pasted {
 
 /// The two clipboard formats: the list and the contents.
 fn formats() -> (u16, u16) {
-    unsafe { (RegisterClipboardFormatW(w!("FileGroupDescriptorW")) as u16, RegisterClipboardFormatW(w!("FileContents")) as u16) }
+    unsafe {
+        (
+            RegisterClipboardFormatW(w!("FileGroupDescriptorW")) as u16,
+            RegisterClipboardFormatW(w!("FileContents")) as u16,
+        )
+    }
 }
 
 /// Does the clipboard hold virtual files and no ordinary ones? (Files with paths are pasted as files: `clipboard::get_files`.)
 pub fn clipboard_has() -> bool {
     let (group, contents) = formats();
     unsafe {
-        IsClipboardFormatAvailable(u32::from(group)).is_ok() && IsClipboardFormatAvailable(u32::from(contents)).is_ok() && IsClipboardFormatAvailable(u32::from(CF_HDROP.0)).is_err()
+        IsClipboardFormatAvailable(u32::from(group)).is_ok()
+            && IsClipboardFormatAvailable(u32::from(contents)).is_ok()
+            && IsClipboardFormatAvailable(u32::from(CF_HDROP.0)).is_err()
     }
 }
 
@@ -260,7 +339,13 @@ impl Drop for Medium {
 }
 
 fn ask(data: &IDataObject, format: u16, index: i32, tymed: u32) -> windows::core::Result<Medium> {
-    let f = FORMATETC { cfFormat: format, ptd: std::ptr::null_mut(), dwAspect: DVASPECT_CONTENT.0, lindex: index, tymed };
+    let f = FORMATETC {
+        cfFormat: format,
+        ptd: std::ptr::null_mut(),
+        dwAspect: DVASPECT_CONTENT.0,
+        lindex: index,
+        tymed,
+    };
     unsafe { data.GetData(&f) }.map(Medium)
 }
 
@@ -281,11 +366,25 @@ unsafe fn global_bytes(h: HGLOBAL, limit: Option<u64>) -> Vec<u8> {
 }
 
 /// Pours the contents of item `index` into `file`. `Ok(false)`: cancelled part way.
-fn pour(data: &IDataObject, contents: u16, p: &Planned, file: &mut std::fs::File, wrote: &mut dyn FnMut(u64), cancel: &AtomicBool) -> anyhow::Result<bool> {
-    let medium = ask(data, contents, p.index as i32, (TYMED_ISTREAM.0 | TYMED_HGLOBAL.0) as u32).context("the source did not hand the file over")?;
+fn pour(
+    data: &IDataObject,
+    contents: u16,
+    p: &Planned,
+    file: &mut std::fs::File,
+    wrote: &mut dyn FnMut(u64),
+    cancel: &AtomicBool,
+) -> anyhow::Result<bool> {
+    let medium = ask(
+        data,
+        contents,
+        p.index as i32,
+        (TYMED_ISTREAM.0 | TYMED_HGLOBAL.0) as u32,
+    )
+    .context("the source did not hand the file over")?;
     if medium.0.tymed == TYMED_ISTREAM.0 as u32 {
         // SAFETY: the medium says its union holds a stream
-        let stream: IStream = unsafe { (*medium.0.u.pstm).clone() }.context("the source handed over no stream")?;
+        let stream: IStream =
+            unsafe { (*medium.0.u.pstm).clone() }.context("the source handed over no stream")?;
         // (some sources hand the stream over at its END, having just written it)
         unsafe {
             let _ = stream.Seek(0, STREAM_SEEK_SET, None);
@@ -296,7 +395,15 @@ fn pour(data: &IDataObject, contents: u16, p: &Planned, file: &mut std::fs::File
                 return Ok(false);
             }
             let mut got = 0u32;
-            unsafe { stream.Read(buf.as_mut_ptr() as *mut c_void, buf.len() as u32, Some(&mut got)) }.ok().context("reading from the source")?;
+            unsafe {
+                stream.Read(
+                    buf.as_mut_ptr() as *mut c_void,
+                    buf.len() as u32,
+                    Some(&mut got),
+                )
+            }
+            .ok()
+            .context("reading from the source")?;
             if got == 0 {
                 return Ok(true);
             }
@@ -311,19 +418,37 @@ fn pour(data: &IDataObject, contents: u16, p: &Planned, file: &mut std::fs::File
         wrote(bytes.len() as u64);
         return Ok(true);
     }
-    anyhow::bail!("the source hands the file over in a form that is not read here (medium {})", medium.0.tymed)
+    anyhow::bail!(
+        "the source hands the file over in a form that is not read here (medium {})",
+        medium.0.tymed
+    )
 }
 
 /// Writes the data object's virtual files under `dest`. See the module docs for what is written and what never is.
-pub fn write_all(data: &IDataObject, dest: &Path, progress: &mut dyn FnMut(Progress), cancel: &AtomicBool) -> anyhow::Result<Pasted> {
+pub fn write_all(
+    data: &IDataObject,
+    dest: &Path,
+    progress: &mut dyn FnMut(Progress),
+    cancel: &AtomicBool,
+) -> anyhow::Result<Pasted> {
     write_all_with(data, dest, Clash::KeepBoth, progress, cancel)
 }
 
 /// [`write_all`] with what to do about names that are there already.
-pub fn write_all_with(data: &IDataObject, dest: &Path, clash: Clash, progress: &mut dyn FnMut(Progress), cancel: &AtomicBool) -> anyhow::Result<Pasted> {
+pub fn write_all_with(
+    data: &IDataObject,
+    dest: &Path,
+    clash: Clash,
+    progress: &mut dyn FnMut(Progress),
+    cancel: &AtomicBool,
+) -> anyhow::Result<Pasted> {
     let (group, contents) = formats();
-    let list = ask(data, group, -1, TYMED_HGLOBAL.0 as u32).context("the source's list of files")?;
-    anyhow::ensure!(list.0.tymed == TYMED_HGLOBAL.0 as u32, "the source's list of files came in a form that is not read here");
+    let list =
+        ask(data, group, -1, TYMED_HGLOBAL.0 as u32).context("the source's list of files")?;
+    anyhow::ensure!(
+        list.0.tymed == TYMED_HGLOBAL.0 as u32,
+        "the source's list of files came in a form that is not read here"
+    );
     // SAFETY: the medium says its union holds a global block
     let items = parse_group(&unsafe { global_bytes(list.0.u.hGlobal, None) });
     drop(list);
@@ -332,14 +457,32 @@ pub fn write_all_with(data: &IDataObject, dest: &Path, clash: Clash, progress: &
     if planned.is_empty() && clash == Clash::Skip {
         return Ok(Pasted::default());
     }
-    anyhow::ensure!(!planned.is_empty(), "the source lists no file that can be written");
-    let total: u64 = planned.iter().filter(|p| !p.is_dir).filter_map(|p| p.size).sum();
+    anyhow::ensure!(
+        !planned.is_empty(),
+        "the source lists no file that can be written"
+    );
+    let total: u64 = planned
+        .iter()
+        .filter(|p| !p.is_dir)
+        .filter_map(|p| p.size)
+        .sum();
     let files = planned.iter().filter(|p| !p.is_dir).count();
-    let mut out = Pasted { arrived, ..Default::default() };
+    let mut out = Pasted {
+        arrived,
+        ..Default::default()
+    };
     let (mut done, mut finished) = (0u64, 0usize);
     let fail = |out: &mut Pasted, p: &Planned, why: String| {
         out.failed += 1;
-        out.first_error.get_or_insert_with(|| format!("{}: {why}", p.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()));
+        out.first_error.get_or_insert_with(|| {
+            format!(
+                "{}: {why}",
+                p.path
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_default()
+            )
+        });
     };
     for p in &planned {
         if cancel.load(Ordering::Relaxed) {
@@ -352,14 +495,38 @@ pub fn write_all_with(data: &IDataObject, dest: &Path, clash: Clash, progress: &
             }
             continue;
         }
-        let name = p.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        progress(Progress { bytes: (done, total), files: (finished, files), current: Some(&name) });
+        let name = p
+            .path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        progress(Progress {
+            bytes: (done, total),
+            files: (finished, files),
+            current: Some(&name),
+        });
         // "create new": a file that is there (it appeared since the plan, or the source lists one path twice) is not touched. One to
         // replace: written beside it, put in its place once whole (`target`), so a failed read leaves the old file as it was.
         let replacing = p.replace && p.path.is_file();
         let target = p.path.clone();
-        let p = &Planned { path: if replacing { part_path(&p.path) } else { p.path.clone() }, ..p.clone() };
-        let made = p.path.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|()| std::fs::OpenOptions::new().write(true).create_new(true).open(&p.path));
+        let p = &Planned {
+            path: if replacing {
+                part_path(&p.path)
+            } else {
+                p.path.clone()
+            },
+            ..p.clone()
+        };
+        let made = p
+            .path
+            .parent()
+            .map_or(Ok(()), std::fs::create_dir_all)
+            .and_then(|()| {
+                std::fs::OpenOptions::new()
+                    .write(true)
+                    .create_new(true)
+                    .open(&p.path)
+            });
         let mut file = match made {
             Ok(f) => f,
             Err(e) => {
@@ -368,10 +535,21 @@ pub fn write_all_with(data: &IDataObject, dest: &Path, clash: Clash, progress: &
             }
         };
         let before = done;
-        let poured = pour(data, contents, p, &mut file, &mut |n| {
-            done += n;
-            progress(Progress { bytes: (done, total), files: (finished, files), current: None });
-        }, cancel);
+        let poured = pour(
+            data,
+            contents,
+            p,
+            &mut file,
+            &mut |n| {
+                done += n;
+                progress(Progress {
+                    bytes: (done, total),
+                    files: (finished, files),
+                    current: None,
+                });
+            },
+            cancel,
+        );
         match poured {
             Ok(true) => {
                 if let Some(t) = p.modified.and_then(system_time) {
@@ -400,7 +578,11 @@ pub fn write_all_with(data: &IDataObject, dest: &Path, clash: Clash, progress: &
             }
         }
     }
-    progress(Progress { bytes: (done, total), files: (finished, files), current: None });
+    progress(Progress {
+        bytes: (done, total),
+        files: (finished, files),
+        current: None,
+    });
     // (what never came to be is not reported as having arrived)
     out.arrived.retain(|p| p.symlink_metadata().is_ok());
     Ok(out)
@@ -408,7 +590,10 @@ pub fn write_all_with(data: &IDataObject, dest: &Path, clash: Clash, progress: &
 
 /// The file a replacing write goes to first: beside the one it replaces, a name no one else uses.
 fn part_path(path: &Path) -> PathBuf {
-    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
     path.with_file_name(format!("{name}.{}.rfpart", std::process::id()))
 }
 
@@ -431,12 +616,21 @@ pub fn clipboard_clashes(dest: &Path) -> anyhow::Result<Vec<String>> {
 
 /// Pastes the clipboard's virtual files under `dest`. On a thread of the caller's that is an STA or has no COM yet (see the module
 /// docs); it blocks while the source fetches.
-pub fn paste_clipboard(dest: &Path, progress: &mut dyn FnMut(Progress), cancel: &AtomicBool) -> anyhow::Result<Pasted> {
+pub fn paste_clipboard(
+    dest: &Path,
+    progress: &mut dyn FnMut(Progress),
+    cancel: &AtomicBool,
+) -> anyhow::Result<Pasted> {
     paste_clipboard_with(dest, Clash::KeepBoth, progress, cancel)
 }
 
 /// [`paste_clipboard`] with what to do about names that are there already.
-pub fn paste_clipboard_with(dest: &Path, clash: Clash, progress: &mut dyn FnMut(Progress), cancel: &AtomicBool) -> anyhow::Result<Pasted> {
+pub fn paste_clipboard_with(
+    dest: &Path,
+    clash: Clash,
+    progress: &mut dyn FnMut(Progress),
+    cancel: &AtomicBool,
+) -> anyhow::Result<Pasted> {
     /// OLE on this thread for as long as the data object is used (declared before it, so it goes after it).
     struct Ole(bool);
     impl Drop for Ole {
@@ -472,9 +666,16 @@ pub fn drops_root() -> PathBuf {
 const DROP_KEEP: std::time::Duration = std::time::Duration::from_secs(24 * 3600);
 
 fn sweep_old_drops(root: &Path, keep: std::time::Duration) {
-    let Ok(rd) = std::fs::read_dir(root) else { return };
+    let Ok(rd) = std::fs::read_dir(root) else {
+        return;
+    };
     for e in rd.flatten() {
-        let old = e.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|age| age > keep);
+        let old = e
+            .metadata()
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|t| t.elapsed().ok())
+            .is_some_and(|age| age > keep);
         if old {
             let _ = std::fs::remove_dir_all(e.path());
         }
@@ -484,15 +685,23 @@ fn sweep_old_drops(root: &Path, keep: std::time::Duration) {
 fn new_drop_dir(root: &Path) -> PathBuf {
     use std::sync::atomic::AtomicU32;
     static N: AtomicU32 = AtomicU32::new(0);
-    let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
-    root.join(format!("{}-{stamp}-{}", std::process::id(), N.fetch_add(1, Ordering::Relaxed)))
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    root.join(format!(
+        "{}-{stamp}-{}",
+        std::process::id(),
+        N.fetch_add(1, Ordering::Relaxed)
+    ))
 }
 
 /// The source's list of virtual files, when it offers one.
 fn listed(data: &IDataObject) -> Option<Vec<Item>> {
     let (group, _) = formats();
     let list = ask(data, group, -1, TYMED_HGLOBAL.0 as u32).ok()?;
-    (list.0.tymed == TYMED_HGLOBAL.0 as u32).then(|| parse_group(&unsafe { global_bytes(list.0.u.hGlobal, None) }))
+    (list.0.tymed == TYMED_HGLOBAL.0 as u32)
+        .then(|| parse_group(&unsafe { global_bytes(list.0.u.hGlobal, None) }))
 }
 
 /// The paths of a drag of virtual files under `root`: with `fetch` false the paths its files will have (nothing is written), with
@@ -513,7 +722,11 @@ pub fn drag_paths_under(data: &IDataObject, fetch: bool, root: &Path) -> Option<
     match pasted {
         Ok(p) => {
             if p.failed > 0 {
-                log::warn!("a drop of virtual files: {} could not be read ({})", p.failed, p.first_error.unwrap_or_default());
+                log::warn!(
+                    "a drop of virtual files: {} could not be read ({})",
+                    p.failed,
+                    p.first_error.unwrap_or_default()
+                );
             }
             if p.arrived.is_empty() {
                 let _ = std::fs::remove_dir(&dir);
@@ -566,7 +779,9 @@ fn keep_under(paths: Vec<PathBuf>, temp: &Path, root: &Path) -> Vec<PathBuf> {
     let kept: Vec<PathBuf> = paths
         .into_iter()
         .map(|p| {
-            let Some(name) = p.file_name().filter(|_| inside(&p)) else { return p };
+            let Some(name) = p.file_name().filter(|_| inside(&p)) else {
+                return p;
+            };
             let to = dir.join(name);
             let mut budget = KEEP_MAX_ENTRIES;
             match link_tree(&p, &to, &mut budget) {
@@ -586,7 +801,9 @@ fn keep_under(paths: Vec<PathBuf>, temp: &Path, root: &Path) -> Vec<PathBuf> {
 
 /// `to` made as a copy of `from` whose files are hard links to `from`'s (folders are made, their content linked one by one).
 fn link_tree(from: &Path, to: &Path, budget: &mut u32) -> std::io::Result<()> {
-    *budget = budget.checked_sub(1).ok_or_else(|| std::io::Error::other("too many items"))?;
+    *budget = budget
+        .checked_sub(1)
+        .ok_or_else(|| std::io::Error::other("too many items"))?;
     let meta = std::fs::symlink_metadata(from)?;
     if meta.file_type().is_symlink() {
         return Err(std::io::Error::other("a link"));
@@ -619,7 +836,11 @@ mod tests {
     #[test]
     fn a_dropped_temp_file_is_kept_when_its_source_removes_it() {
         let base = std::env::temp_dir().join(format!("rf-keep-{}", std::process::id()));
-        let (temp, root, elsewhere) = (base.join("temp"), base.join("temp").join("rustyfiles-drop"), base.join("elsewhere"));
+        let (temp, root, elsewhere) = (
+            base.join("temp"),
+            base.join("temp").join("rustyfiles-drop"),
+            base.join("elsewhere"),
+        );
         let _ = std::fs::remove_dir_all(&base);
         std::fs::create_dir_all(temp.join("pages")).unwrap();
         std::fs::create_dir_all(&elsewhere).unwrap();
@@ -630,10 +851,19 @@ mod tests {
         std::fs::create_dir_all(ours.parent().unwrap()).unwrap();
         std::fs::write(&ours, b"x").unwrap();
 
-        let given = vec![temp.join("page 2.pdf"), temp.join("pages"), elsewhere.join("mine.txt"), ours.clone()];
+        let given = vec![
+            temp.join("page 2.pdf"),
+            temp.join("pages"),
+            elsewhere.join("mine.txt"),
+            ours.clone(),
+        ];
         let kept = keep_under(given.clone(), &temp, &root);
         // the temporary ones have new paths in the drops' folder, the others are as they were
-        assert!(kept[0].starts_with(&root) && kept[0].file_name() == given[0].file_name(), "{:?}", kept[0]);
+        assert!(
+            kept[0].starts_with(&root) && kept[0].file_name() == given[0].file_name(),
+            "{:?}",
+            kept[0]
+        );
         assert!(kept[1].starts_with(&root) && kept[1].is_dir());
         assert_eq!(kept[2], given[2]);
         assert_eq!(kept[3], ours, "already ours");
@@ -648,8 +878,12 @@ mod tests {
         let _ = std::fs::remove_dir_all(&base);
     }
     use std::mem::ManuallyDrop;
-    use windows::Win32::Foundation::{DV_E_FORMATETC, DV_E_LINDEX, E_NOTIMPL, E_OUTOFMEMORY, OLE_E_ADVISENOTSUPPORTED, S_OK};
-    use windows::Win32::System::Com::{IAdviseSink, IDataObject_Impl, IEnumFORMATETC, IEnumSTATDATA, STGMEDIUM_0, STREAM_SEEK_END};
+    use windows::Win32::Foundation::{
+        DV_E_FORMATETC, DV_E_LINDEX, E_NOTIMPL, E_OUTOFMEMORY, OLE_E_ADVISENOTSUPPORTED, S_OK,
+    };
+    use windows::Win32::System::Com::{
+        IAdviseSink, IDataObject_Impl, IEnumFORMATETC, IEnumSTATDATA, STGMEDIUM_0, STREAM_SEEK_END,
+    };
     use windows::Win32::System::Memory::{GMEM_MOVEABLE, GlobalAlloc};
     use windows::Win32::UI::Shell::SHCreateMemStream;
     use windows::core::{BOOL, HRESULT, Ref, implement};
@@ -688,13 +922,47 @@ mod tests {
 
     #[test]
     fn the_sources_list_is_read_item_by_item() {
-        let bytes = group(&[("rapor.pdf", Some(5_000_000_000), false, Some(133_000_000_000_000_000)), ("Klasör", None, true, None), (r"Klasör\not.txt", Some(0), false, None), ("adsız", None, false, None)]);
+        let bytes = group(&[
+            (
+                "rapor.pdf",
+                Some(5_000_000_000),
+                false,
+                Some(133_000_000_000_000_000),
+            ),
+            ("Klasör", None, true, None),
+            (r"Klasör\not.txt", Some(0), false, None),
+            ("adsız", None, false, None),
+        ]);
         assert_eq!(bytes.len(), 4 + 4 * DESCRIPTOR);
         let items = parse_group(&bytes);
         assert_eq!(items.len(), 4);
-        assert_eq!(items[0], Item { name: "rapor.pdf".into(), is_dir: false, size: Some(5_000_000_000), modified: Some(133_000_000_000_000_000) });
-        assert_eq!(items[1], Item { name: "Klasör".into(), is_dir: true, size: None, modified: None });
-        assert_eq!(items[2], Item { name: r"Klasör\not.txt".into(), is_dir: false, size: Some(0), modified: None });
+        assert_eq!(
+            items[0],
+            Item {
+                name: "rapor.pdf".into(),
+                is_dir: false,
+                size: Some(5_000_000_000),
+                modified: Some(133_000_000_000_000_000)
+            }
+        );
+        assert_eq!(
+            items[1],
+            Item {
+                name: "Klasör".into(),
+                is_dir: true,
+                size: None,
+                modified: None
+            }
+        );
+        assert_eq!(
+            items[2],
+            Item {
+                name: r"Klasör\not.txt".into(),
+                is_dir: false,
+                size: Some(0),
+                modified: None
+            }
+        );
         assert_eq!(items[3].size, None, "a size that was not told is not zero");
         // a count that says more than there is: what is there; no bytes, a short block, a count alone: nothing
         let mut lying = bytes.clone();
@@ -710,18 +978,30 @@ mod tests {
     fn a_name_from_the_source_never_leaves_the_folder_and_is_a_name_a_file_can_have() {
         let rel = |s: &str| safe_rel(s).map(|p| p.to_string_lossy().into_owned());
         assert_eq!(rel("a.txt").as_deref(), Some("a.txt"));
-        assert_eq!(rel(r"klasör\alt\a.txt").as_deref(), Some(r"klasör\alt\a.txt"));
-        assert_eq!(rel("klasör/alt/a.txt").as_deref(), Some(r"klasör\alt\a.txt"));
+        assert_eq!(
+            rel(r"klasör\alt\a.txt").as_deref(),
+            Some(r"klasör\alt\a.txt")
+        );
+        assert_eq!(
+            rel("klasör/alt/a.txt").as_deref(),
+            Some(r"klasör\alt\a.txt")
+        );
         // climbing out: not written at all
         assert_eq!(rel(r"..\evil.txt"), None);
         assert_eq!(rel(r"a\..\..\evil.txt"), None);
         assert_eq!(rel(" .. /x"), None);
         // a drive, a root, a share: what is left is under the folder
-        assert_eq!(rel(r"C:\Windows\x.dll").as_deref(), Some(r"C_\Windows\x.dll"));
+        assert_eq!(
+            rel(r"C:\Windows\x.dll").as_deref(),
+            Some(r"C_\Windows\x.dll")
+        );
         assert_eq!(rel(r"\\server\share\x").as_deref(), Some(r"server\share\x"));
         assert_eq!(rel(r"\x").as_deref(), Some("x"));
         // characters a name cannot have, an alternate stream, dots and spaces at the end
-        assert_eq!(rel("a<b>c|d?e*f\"g.txt").as_deref(), Some("a_b_c_d_e_f_g.txt"));
+        assert_eq!(
+            rel("a<b>c|d?e*f\"g.txt").as_deref(),
+            Some("a_b_c_d_e_f_g.txt")
+        );
         assert_eq!(rel("x.txt:gizli").as_deref(), Some("x.txt_gizli"));
         assert_eq!(rel("ad. . ").as_deref(), Some("ad"));
         assert_eq!(rel("a\tb").as_deref(), Some("a_b"));
@@ -739,9 +1019,23 @@ mod tests {
 
     #[test]
     fn nothing_that_is_there_is_written_over_and_a_folder_stays_together() {
-        let item = |name: &str, dir: bool| Item { name: name.into(), is_dir: dir, size: None, modified: None };
+        let item = |name: &str, dir: bool| Item {
+            name: name.into(),
+            is_dir: dir,
+            size: None,
+            modified: None,
+        };
         let dest = Path::new(r"D:\hedef");
-        let on_disk = |p: &Path| [r"D:\hedef\a.txt", r"D:\hedef\a (2).txt", r"D:\hedef\Proje", r"D:\hedef\v1.2"].iter().any(|t| p == Path::new(t));
+        let on_disk = |p: &Path| {
+            [
+                r"D:\hedef\a.txt",
+                r"D:\hedef\a (2).txt",
+                r"D:\hedef\Proje",
+                r"D:\hedef\v1.2",
+            ]
+            .iter()
+            .any(|t| p == Path::new(t))
+        };
         let items = [
             item("a.txt", false),
             item("b.txt", false),
@@ -754,25 +1048,77 @@ mod tests {
             item("B.TXT", false),
         ];
         let (planned, tops) = plan(&items, dest, &on_disk);
-        let at = |i: usize| planned.iter().find(|p| p.index == i).map(|p| p.path.to_string_lossy().into_owned());
-        assert_eq!(at(0).as_deref(), Some(r"D:\hedef\a (3).txt"), "two are taken on the disk");
+        let at = |i: usize| {
+            planned
+                .iter()
+                .find(|p| p.index == i)
+                .map(|p| p.path.to_string_lossy().into_owned())
+        };
+        assert_eq!(
+            at(0).as_deref(),
+            Some(r"D:\hedef\a (3).txt"),
+            "two are taken on the disk"
+        );
         assert_eq!(at(1).as_deref(), Some(r"D:\hedef\b.txt"));
-        assert_eq!(at(2).as_deref(), Some(r"D:\hedef\Proje (2)"), "the folder that is there is not merged into");
+        assert_eq!(
+            at(2).as_deref(),
+            Some(r"D:\hedef\Proje (2)"),
+            "the folder that is there is not merged into"
+        );
         assert_eq!(at(3).as_deref(), Some(r"D:\hedef\Proje (2)\src\main.rs"));
-        assert_eq!(at(4).as_deref(), Some(r"D:\hedef\Proje (2)\README.md"), "the same folder, whatever the case");
-        assert_eq!(at(5).as_deref(), Some(r"D:\hedef\a (4).txt"), "a second file of the same name in one list is a second file");
-        assert_eq!(at(6), None, "the one that tries to climb out is not planned");
-        assert_eq!(at(7).as_deref(), Some(r"D:\hedef\v1.2 (2)\x"), "a folder's dot is not an extension");
-        assert_eq!(at(8).as_deref(), Some(r"D:\hedef\B (2).TXT"), "taken by this very paste");
+        assert_eq!(
+            at(4).as_deref(),
+            Some(r"D:\hedef\Proje (2)\README.md"),
+            "the same folder, whatever the case"
+        );
+        assert_eq!(
+            at(5).as_deref(),
+            Some(r"D:\hedef\a (4).txt"),
+            "a second file of the same name in one list is a second file"
+        );
+        assert_eq!(
+            at(6),
+            None,
+            "the one that tries to climb out is not planned"
+        );
+        assert_eq!(
+            at(7).as_deref(),
+            Some(r"D:\hedef\v1.2 (2)\x"),
+            "a folder's dot is not an extension"
+        );
+        assert_eq!(
+            at(8).as_deref(),
+            Some(r"D:\hedef\B (2).TXT"),
+            "taken by this very paste"
+        );
         assert!(planned[2].is_dir && !planned[3].is_dir);
-        let tops: Vec<String> = tops.iter().map(|p| p.file_name().unwrap().to_string_lossy().into_owned()).collect();
-        assert_eq!(tops, ["a (3).txt", "b.txt", "Proje (2)", "a (4).txt", "v1.2 (2)", "B (2).TXT"]);
+        let tops: Vec<String> = tops
+            .iter()
+            .map(|p| p.file_name().unwrap().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(
+            tops,
+            [
+                "a (3).txt",
+                "b.txt",
+                "Proje (2)",
+                "a (4).txt",
+                "v1.2 (2)",
+                "B (2).TXT"
+            ]
+        );
     }
 
     #[test]
     fn a_filetime_is_a_time() {
-        assert_eq!(system_time(116_444_736_000_000_000), Some(std::time::UNIX_EPOCH));
-        assert_eq!(system_time(116_444_736_000_000_000 + 15_000_000), Some(std::time::UNIX_EPOCH + std::time::Duration::from_millis(1500)));
+        assert_eq!(
+            system_time(116_444_736_000_000_000),
+            Some(std::time::UNIX_EPOCH)
+        );
+        assert_eq!(
+            system_time(116_444_736_000_000_000 + 15_000_000),
+            Some(std::time::UNIX_EPOCH + std::time::Duration::from_millis(1500))
+        );
         assert_eq!(system_time(5), None, "before 1970: no time is set");
     }
 
@@ -796,7 +1142,11 @@ mod tests {
             std::ptr::copy_nonoverlapping(bytes.as_ptr(), p, bytes.len());
             std::ptr::write_bytes(p.add(bytes.len()), 0xEE, 16);
             let _ = GlobalUnlock(h);
-            Ok(STGMEDIUM { tymed: TYMED_HGLOBAL.0 as u32, u: STGMEDIUM_0 { hGlobal: h }, pUnkForRelease: ManuallyDrop::new(None) })
+            Ok(STGMEDIUM {
+                tymed: TYMED_HGLOBAL.0 as u32,
+                u: STGMEDIUM_0 { hGlobal: h },
+                pUnkForRelease: ManuallyDrop::new(None),
+            })
         }
     }
 
@@ -810,12 +1160,23 @@ mod tests {
             if f.cfFormat != self.formats.1 {
                 return Err(DV_E_FORMATETC.into());
             }
-            let bytes = self.files.get(f.lindex as usize).and_then(|b| b.as_ref()).ok_or(windows::core::Error::from(DV_E_LINDEX))?;
+            let bytes = self
+                .files
+                .get(f.lindex as usize)
+                .and_then(|b| b.as_ref())
+                .ok_or(windows::core::Error::from(DV_E_LINDEX))?;
             if self.streams && f.tymed & TYMED_ISTREAM.0 as u32 != 0 {
-                let s = unsafe { SHCreateMemStream(Some(bytes)) }.ok_or(windows::core::Error::from(E_OUTOFMEMORY))?;
+                let s = unsafe { SHCreateMemStream(Some(bytes)) }
+                    .ok_or(windows::core::Error::from(E_OUTOFMEMORY))?;
                 // handed over at its END, as some sources do: the reader goes back to the start
                 unsafe { s.Seek(0, STREAM_SEEK_END, None)? };
-                return Ok(STGMEDIUM { tymed: TYMED_ISTREAM.0 as u32, u: STGMEDIUM_0 { pstm: ManuallyDrop::new(Some(s)) }, pUnkForRelease: ManuallyDrop::new(None) });
+                return Ok(STGMEDIUM {
+                    tymed: TYMED_ISTREAM.0 as u32,
+                    u: STGMEDIUM_0 {
+                        pstm: ManuallyDrop::new(Some(s)),
+                    },
+                    pUnkForRelease: ManuallyDrop::new(None),
+                });
             }
             global_medium(bytes)
         }
@@ -824,18 +1185,32 @@ mod tests {
         }
         fn QueryGetData(&self, f: *const FORMATETC) -> HRESULT {
             let f = unsafe { &*f };
-            if f.cfFormat == self.formats.0 || f.cfFormat == self.formats.1 { S_OK } else { DV_E_FORMATETC }
+            if f.cfFormat == self.formats.0 || f.cfFormat == self.formats.1 {
+                S_OK
+            } else {
+                DV_E_FORMATETC
+            }
         }
         fn GetCanonicalFormatEtc(&self, _: *const FORMATETC, _: *mut FORMATETC) -> HRESULT {
             E_NOTIMPL
         }
-        fn SetData(&self, _: *const FORMATETC, _: *const STGMEDIUM, _: BOOL) -> windows::core::Result<()> {
+        fn SetData(
+            &self,
+            _: *const FORMATETC,
+            _: *const STGMEDIUM,
+            _: BOOL,
+        ) -> windows::core::Result<()> {
             Err(E_NOTIMPL.into())
         }
         fn EnumFormatEtc(&self, _: u32) -> windows::core::Result<IEnumFORMATETC> {
             Err(E_NOTIMPL.into())
         }
-        fn DAdvise(&self, _: *const FORMATETC, _: u32, _: Ref<IAdviseSink>) -> windows::core::Result<u32> {
+        fn DAdvise(
+            &self,
+            _: *const FORMATETC,
+            _: u32,
+            _: Ref<IAdviseSink>,
+        ) -> windows::core::Result<u32> {
             Err(OLE_E_ADVISENOTSUPPORTED.into())
         }
         fn DUnadvise(&self, _: u32) -> windows::core::Result<()> {
@@ -847,7 +1222,13 @@ mod tests {
     }
 
     fn source(told: &[Told], files: Vec<Option<Vec<u8>>>, streams: bool) -> IDataObject {
-        Source { formats: formats(), group: group(told), files, streams }.into()
+        Source {
+            formats: formats(),
+            group: group(told),
+            files,
+            streams,
+        }
+        .into()
     }
 
     /// A folder of the test's own under the temp folder, emptied first.
@@ -874,7 +1255,14 @@ mod tests {
             (r"..\dışarı.txt", Some(3), false, None),
             ("bozuk.dat", Some(9), false, None),
         ];
-        let files = vec![Some(b"yeni!".to_vec()), None, Some(big()), Some(Vec::new()), Some(b"xxx".to_vec()), None];
+        let files = vec![
+            Some(b"yeni!".to_vec()),
+            None,
+            Some(big()),
+            Some(Vec::new()),
+            Some(b"xxx".to_vec()),
+            None,
+        ];
         let data = source(&told, files, streams);
         let mut last = (0u64, 0u64, 0usize, 0usize);
         let mut names = Vec::new();
@@ -882,7 +1270,10 @@ mod tests {
             &data,
             dir,
             &mut |p| {
-                assert!(p.bytes.0 >= last.0, "the bytes written never go back while files arrive");
+                assert!(
+                    p.bytes.0 >= last.0,
+                    "the bytes written never go back while files arrive"
+                );
                 last = (p.bytes.0, p.bytes.1, p.files.0, p.files.1);
                 names.extend(p.current.map(str::to_string));
             },
@@ -892,17 +1283,40 @@ mod tests {
         // the file that was there is as it was; the new one stands beside it, with the time the source told
         assert_eq!(std::fs::read(dir.join("not.txt")).unwrap(), b"eski");
         assert_eq!(std::fs::read(dir.join("not (2).txt")).unwrap(), b"yeni!");
-        let modified = std::fs::metadata(dir.join("not (2).txt")).unwrap().modified().unwrap();
-        assert_eq!(modified, std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000));
-        assert_eq!(std::fs::read(dir.join(r"Proje\src\büyük.bin")).unwrap(), big());
-        assert_eq!(std::fs::read(dir.join("boş.txt")).unwrap(), b"", "an empty file is a file (and a block's spare bytes are not its contents)");
+        let modified = std::fs::metadata(dir.join("not (2).txt"))
+            .unwrap()
+            .modified()
+            .unwrap();
+        assert_eq!(
+            modified,
+            std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000)
+        );
+        assert_eq!(
+            std::fs::read(dir.join(r"Proje\src\büyük.bin")).unwrap(),
+            big()
+        );
+        assert_eq!(
+            std::fs::read(dir.join("boş.txt")).unwrap(),
+            b"",
+            "an empty file is a file (and a block's spare bytes are not its contents)"
+        );
         // the one the source failed for is counted and not left behind; the one that climbs is nowhere
         assert_eq!(got.failed, 1);
-        assert!(got.first_error.as_deref().is_some_and(|e| e.starts_with("bozuk.dat")), "{:?}", got.first_error);
+        assert!(
+            got.first_error
+                .as_deref()
+                .is_some_and(|e| e.starts_with("bozuk.dat")),
+            "{:?}",
+            got.first_error
+        );
         assert!(!dir.join("bozuk.dat").exists());
         assert!(!dir.parent().unwrap().join("dışarı.txt").exists());
         assert!(!got.cancelled);
-        let arrived: Vec<String> = got.arrived.iter().map(|p| p.file_name().unwrap().to_string_lossy().into_owned()).collect();
+        let arrived: Vec<String> = got
+            .arrived
+            .iter()
+            .map(|p| p.file_name().unwrap().to_string_lossy().into_owned())
+            .collect();
         assert_eq!(arrived, ["not (2).txt", "Proje", "boş.txt"]);
         // progress: the sizes the source told of what was planned (the failed one's too, not the climber's), three files of four
         assert_eq!(last, (5 + 2_500_000, 5 + 2_500_000 + 9, 3, 4));
@@ -914,15 +1328,48 @@ mod tests {
     /// into); and the names to ask about.
     #[test]
     fn a_name_that_is_there_is_skipped_or_replaced_as_chosen() {
-        let item = |name: &str, dir: bool| Item { name: name.into(), is_dir: dir, size: None, modified: None };
+        let item = |name: &str, dir: bool| Item {
+            name: name.into(),
+            is_dir: dir,
+            size: None,
+            modified: None,
+        };
         let dest = Path::new(r"D:\hedef");
-        let on_disk = |p: &Path| [r"D:\hedef\test.txt", r"D:\hedef\Proje"].iter().any(|t| p == Path::new(t));
-        let items = [item("test.txt", false), item("new.txt", false), item("Proje", true), item(r"Proje\a.rs", false)];
+        let on_disk = |p: &Path| {
+            [r"D:\hedef\test.txt", r"D:\hedef\Proje"]
+                .iter()
+                .any(|t| p == Path::new(t))
+        };
+        let items = [
+            item("test.txt", false),
+            item("new.txt", false),
+            item("Proje", true),
+            item(r"Proje\a.rs", false),
+        ];
         assert_eq!(clashes(&items, dest, &on_disk), ["test.txt", "Proje"]);
-        let paths = |c: Clash| plan_with(&items, dest, &on_disk, c).0.iter().map(|p| p.path.to_string_lossy().into_owned()).collect::<Vec<_>>();
+        let paths = |c: Clash| {
+            plan_with(&items, dest, &on_disk, c)
+                .0
+                .iter()
+                .map(|p| p.path.to_string_lossy().into_owned())
+                .collect::<Vec<_>>()
+        };
         assert_eq!(paths(Clash::Skip), [r"D:\hedef\new.txt"]);
-        assert_eq!(paths(Clash::Replace), [r"D:\hedef\test.txt", r"D:\hedef\new.txt", r"D:\hedef\Proje", r"D:\hedef\Proje\a.rs"]);
-        assert!(plan_with(&items, dest, &on_disk, Clash::Replace).0.iter().all(|p| p.replace));
+        assert_eq!(
+            paths(Clash::Replace),
+            [
+                r"D:\hedef\test.txt",
+                r"D:\hedef\new.txt",
+                r"D:\hedef\Proje",
+                r"D:\hedef\Proje\a.rs"
+            ]
+        );
+        assert!(
+            plan_with(&items, dest, &on_disk, Clash::Replace)
+                .0
+                .iter()
+                .all(|p| p.replace)
+        );
         let (_, tops) = plan_with(&items, dest, &on_disk, Clash::Replace);
         assert_eq!(tops.len(), 3, "each top once");
     }
@@ -933,14 +1380,32 @@ mod tests {
         std::fs::write(dir.join("test.txt"), b"old").unwrap();
         let told: [Told; 1] = [("test.txt", Some(3), false, None)];
         let data = source(&told, vec![Some(b"new".to_vec())], true);
-        let got = write_all_with(&data, &dir, Clash::Replace, &mut |_| {}, &AtomicBool::new(false)).unwrap();
+        let got = write_all_with(
+            &data,
+            &dir,
+            Clash::Replace,
+            &mut |_| {},
+            &AtomicBool::new(false),
+        )
+        .unwrap();
         assert_eq!(got.failed, 0, "{:?}", got.first_error);
         assert_eq!(std::fs::read(dir.join("test.txt")).unwrap(), b"new");
-        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1, "nothing beside it");
+        assert_eq!(
+            std::fs::read_dir(&dir).unwrap().count(),
+            1,
+            "nothing beside it"
+        );
         // left out: the old one stays, nothing is written
         std::fs::write(dir.join("test.txt"), b"old").unwrap();
         let data = source(&told, vec![Some(b"new".to_vec())], true);
-        let got = write_all_with(&data, &dir, Clash::Skip, &mut |_| {}, &AtomicBool::new(false)).unwrap();
+        let got = write_all_with(
+            &data,
+            &dir,
+            Clash::Skip,
+            &mut |_| {},
+            &AtomicBool::new(false),
+        )
+        .unwrap();
         assert!(got.arrived.is_empty());
         assert_eq!(std::fs::read(dir.join("test.txt")).unwrap(), b"old");
         let _ = std::fs::remove_dir_all(&dir);
@@ -959,15 +1424,32 @@ mod tests {
     #[test]
     fn a_cancelled_paste_leaves_no_half_file() {
         let dir = scratch("cancel");
-        let told: [Told; 2] = [("bir.bin", Some(2_500_000), false, None), ("iki.bin", Some(2_500_000), false, None)];
+        let told: [Told; 2] = [
+            ("bir.bin", Some(2_500_000), false, None),
+            ("iki.bin", Some(2_500_000), false, None),
+        ];
         let data = source(&told, vec![Some(big()), Some(big())], true);
         let cancel = AtomicBool::new(false);
         // the user cancels while the first file is arriving
-        let got = write_all(&data, &dir, &mut |p| if p.bytes.0 > 0 { cancel.store(true, Ordering::Relaxed) }, &cancel).unwrap();
+        let got = write_all(
+            &data,
+            &dir,
+            &mut |p| {
+                if p.bytes.0 > 0 {
+                    cancel.store(true, Ordering::Relaxed)
+                }
+            },
+            &cancel,
+        )
+        .unwrap();
         assert!(got.cancelled);
         assert_eq!(got.failed, 0);
         assert!(got.arrived.is_empty());
-        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0, "neither the half file nor the one that never began");
+        assert_eq!(
+            std::fs::read_dir(&dir).unwrap().count(),
+            0,
+            "neither the half file nor the one that never began"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -975,8 +1457,24 @@ mod tests {
     fn a_source_without_a_usable_list_is_an_error_and_writes_nothing() {
         let dir = scratch("empty");
         let told: [Told; 1] = [(r"..\x", Some(1), false, None)];
-        assert!(write_all(&source(&told, vec![Some(vec![1])], true), &dir, &mut |_| {}, &AtomicBool::new(false)).is_err());
-        assert!(write_all(&source(&[], Vec::new(), true), &dir, &mut |_| {}, &AtomicBool::new(false)).is_err());
+        assert!(
+            write_all(
+                &source(&told, vec![Some(vec![1])], true),
+                &dir,
+                &mut |_| {},
+                &AtomicBool::new(false)
+            )
+            .is_err()
+        );
+        assert!(
+            write_all(
+                &source(&[], Vec::new(), true),
+                &dir,
+                &mut |_| {},
+                &AtomicBool::new(false)
+            )
+            .is_err()
+        );
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -991,22 +1489,48 @@ mod tests {
         {
             use std::os::windows::fs::OpenOptionsExt;
             // (a folder opens only with FILE_FLAG_BACKUP_SEMANTICS)
-            let f = std::fs::OpenOptions::new().write(true).custom_flags(0x0200_0000).open(&old).unwrap();
-            f.set_modified(std::time::SystemTime::now() - DROP_KEEP * 2).unwrap();
+            let f = std::fs::OpenOptions::new()
+                .write(true)
+                .custom_flags(0x0200_0000)
+                .open(&old)
+                .unwrap();
+            f.set_modified(std::time::SystemTime::now() - DROP_KEEP * 2)
+                .unwrap();
         }
         let recent = root.join("recent");
         std::fs::create_dir_all(&recent).unwrap();
-        let told: [Told; 3] = [("Teklif.pdf", Some(4), false, None), ("Teklif.pdf", Some(3), false, None), ("resim.png", Some(2), false, None)];
-        let data = source(&told, vec![Some(b"%PDF".to_vec()), Some(b"two".to_vec()), Some(b"PN".to_vec())], true);
+        let told: [Told; 3] = [
+            ("Teklif.pdf", Some(4), false, None),
+            ("Teklif.pdf", Some(3), false, None),
+            ("resim.png", Some(2), false, None),
+        ];
+        let data = source(
+            &told,
+            vec![
+                Some(b"%PDF".to_vec()),
+                Some(b"two".to_vec()),
+                Some(b"PN".to_vec()),
+            ],
+            true,
+        );
         let over = drag_paths_under(&data, false, &root).unwrap();
-        let names: Vec<_> = over.iter().map(|p| p.file_name().unwrap().to_string_lossy().into_owned()).collect();
+        let names: Vec<_> = over
+            .iter()
+            .map(|p| p.file_name().unwrap().to_string_lossy().into_owned())
+            .collect();
         // a mail's two attachments of one name are two files
         assert_eq!(names, ["Teklif.pdf", "Teklif (2).pdf", "resim.png"]);
-        assert!(over.iter().all(|p| !p.exists()), "nothing is written while the drag is only over the window");
+        assert!(
+            over.iter().all(|p| !p.exists()),
+            "nothing is written while the drag is only over the window"
+        );
         // asked again while over (DragEnter, then the drop's own ask): the same folder
         assert_eq!(drag_paths_under(&data, false, &root).unwrap(), over);
         let dropped = drag_paths_under(&data, true, &root).unwrap();
-        assert_eq!(dropped, over, "the drop's files are where the drag said they would be");
+        assert_eq!(
+            dropped, over,
+            "the drop's files are where the drag said they would be"
+        );
         assert_eq!(std::fs::read(&dropped[0]).unwrap(), b"%PDF");
         assert_eq!(std::fs::read(&dropped[1]).unwrap(), b"two");
         assert!(!old.exists() && recent.exists());

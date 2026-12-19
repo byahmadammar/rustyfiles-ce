@@ -35,17 +35,30 @@ enum Before {
 }
 
 fn is_program(p: &std::path::Path) -> bool {
-    p.extension().is_some_and(|e| ["exe", "dll", "scr", "cpl", "ocx"].iter().any(|x| e.eq_ignore_ascii_case(x)))
+    p.extension().is_some_and(|e| {
+        ["exe", "dll", "scr", "cpl", "ocx"]
+            .iter()
+            .any(|x| e.eq_ignore_ascii_case(x))
+    })
 }
 
 fn before(app: &DockApp) -> (Before, Option<u32>) {
     let chain = app.icon_chain();
     match &chain[0] {
         IconSource::Packaged(_) => (Before::PackageViaShell, None),
-        IconSource::File(p) if is_program(p) => (Before::ProgramViaShell, iconload::program_frames(p, 0).and_then(|f| f.iter().map(|f| f.side()).max())),
-        IconSource::Resource { file, index } if is_program(file) => (Before::ResourceViaShell, iconload::program_frames(file, *index).and_then(|f| f.iter().map(|f| f.side()).max())),
+        IconSource::File(p) if is_program(p) => (
+            Before::ProgramViaShell,
+            iconload::program_frames(p, 0).and_then(|f| f.iter().map(|f| f.side()).max()),
+        ),
+        IconSource::Resource { file, index } if is_program(file) => (
+            Before::ResourceViaShell,
+            iconload::program_frames(file, *index).and_then(|f| f.iter().map(|f| f.side()).max()),
+        ),
         // (asked for 32 px: the plain ask of the earlier loading, which did not look at the size)
-        IconSource::Window(_) => (Before::WindowIcon, iconload::fetch_without_shell(&chain[0], 32).map(|(_, side)| side)),
+        IconSource::Window(_) => (
+            Before::WindowIcon,
+            iconload::fetch_without_shell(&chain[0], 32).map(|(_, side)| side),
+        ),
         _ => (Before::OtherViaShell, None),
     }
 }
@@ -74,11 +87,29 @@ fn main() {
         .map(|v| v.split(',').filter_map(|s| s.trim().parse().ok()).collect())
         .unwrap_or_else(|| vec![1.0, 1.25, 1.5, 2.0]);
 
-    let pins_shown: Vec<_> = pins::inspect_pins(&RealDisk).iter().filter_map(|r| r.app.clone()).collect();
+    let pins_shown: Vec<_> = pins::inspect_pins(&RealDisk)
+        .iter()
+        .filter_map(|r| r.app.clone())
+        .collect();
     let items = model::merge(&pins_shown, identity::running_groups(), 0);
-    let apps: Vec<DockApp> = items.iter().filter_map(|i| if let DockItem::App(a) = i { Some(a.clone()) } else { None }).collect();
+    let apps: Vec<DockApp> = items
+        .iter()
+        .filter_map(|i| {
+            if let DockItem::App(a) = i {
+                Some(a.clone())
+            } else {
+                None
+            }
+        })
+        .collect();
     let running = apps.iter().filter(|a| a.running()).count();
-    println!("apps in the dock: {} ({} pinned, {} running, {} both); places: 2", apps.len(), apps.iter().filter(|a| a.pinned).count(), running, apps.iter().filter(|a| a.pinned && a.running()).count());
+    println!(
+        "apps in the dock: {} ({} pinned, {} running, {} both); places: 2",
+        apps.len(),
+        apps.iter().filter(|a| a.pinned).count(),
+        running,
+        apps.iter().filter(|a| a.pinned && a.running()).count()
+    );
     let by_kind = |f: &dyn Fn(&IconSource) -> bool| apps.iter().filter(|a| f(&a.icon)).count();
     println!(
         "the app's own icon is: a package {}, a program file {}, a shortcut's icon location {}, a window only {}",
@@ -89,7 +120,17 @@ fn main() {
     );
 
     // the package side: can the files be read at all
-    let packaged: Vec<String> = apps.iter().flat_map(|a| a.icon_chain()).filter_map(|s| if let IconSource::Packaged(id) = s { Some(id) } else { None }).collect();
+    let packaged: Vec<String> = apps
+        .iter()
+        .flat_map(|a| a.icon_chain())
+        .filter_map(|s| {
+            if let IconSource::Packaged(id) = s {
+                Some(id)
+            } else {
+                None
+            }
+        })
+        .collect();
     let mut readable = 0;
     let (mut with_unplated, mut biggest_unplated_256) = (0, 0);
     for id in &packaged {
@@ -100,7 +141,13 @@ fn main() {
             biggest_unplated_256 += unplated.iter().any(|(_, v)| v.px >= 256) as usize;
         }
     }
-    println!("packaged apps: {}; their manifest and logo folder could be read: {}; of those with unplated files: {} (up to 256 px: {})", packaged.len(), readable, with_unplated, biggest_unplated_256);
+    println!(
+        "packaged apps: {}; their manifest and logo folder could be read: {}; of those with unplated files: {} (up to 256 px: {})",
+        packaged.len(),
+        readable,
+        with_unplated,
+        biggest_unplated_256
+    );
 
     // the program side: the largest frame of each program icon
     let mut frames_hist: BTreeMap<u32, usize> = BTreeMap::new();
@@ -111,19 +158,29 @@ fn main() {
             IconSource::Resource { file, index } if is_program(file) => (file.clone(), *index),
             _ => continue,
         };
-        match iconload::program_frames(&file, index).and_then(|f| f.iter().map(|f| f.side()).max()) {
+        match iconload::program_frames(&file, index).and_then(|f| f.iter().map(|f| f.side()).max())
+        {
             Some(side) => *frames_hist.entry(side).or_default() += 1,
             None => unreadable_programs += 1,
         }
     }
-    println!("programs: largest icon frame (px: count) {:?}, no icon group readable: {}", frames_hist, unreadable_programs);
+    println!(
+        "programs: largest icon frame (px: count) {:?}, no icon group readable: {}",
+        frames_hist, unreadable_programs
+    );
 
     for &unit in &units {
         let (rest, need) = (iconpick::rest_px(unit), iconpick::peak_px(unit, MAX_PEAK));
         let sizes = iconpick::level_sizes(rest, need);
         let per_icon: usize = sizes.iter().map(|s| (s * s * 4) as usize).sum();
-        println!("\n== unit {unit}: rest {rest} px, needed at the peak {need} px, kept sizes {sizes:?} = {} KB per icon ({} KB for {} icons + 2 places)", per_icon / 1024, per_icon * (apps.len() + 2) / 1024, apps.len());
-        let (mut b_kinds, mut a_kinds): (BTreeMap<Before, usize>, BTreeMap<String, usize>) = (BTreeMap::new(), BTreeMap::new());
+        println!(
+            "\n== unit {unit}: rest {rest} px, needed at the peak {need} px, kept sizes {sizes:?} = {} KB per icon ({} KB for {} icons + 2 places)",
+            per_icon / 1024,
+            per_icon * (apps.len() + 2) / 1024,
+            apps.len()
+        );
+        let (mut b_kinds, mut a_kinds): (BTreeMap<Before, usize>, BTreeMap<String, usize>) =
+            (BTreeMap::new(), BTreeMap::new());
         let (mut b_small, mut b_known, mut a_small, mut a_known) = (0, 0, 0, 0);
         for app in &apps {
             let (kind, native) = before(app);
@@ -133,16 +190,22 @@ fn main() {
                 b_small += (n < need) as usize;
             }
             let (used, native) = after(app, need);
-            *a_kinds.entry(used.map_or("shell".to_string(), |u| format!("{u:?}"))).or_default() += 1;
+            *a_kinds
+                .entry(used.map_or("shell".to_string(), |u| format!("{u:?}")))
+                .or_default() += 1;
             if let Some(n) = native {
                 a_known += 1;
                 a_small += (n < need) as usize;
             }
         }
         println!("  before, by what the first source was: {b_kinds:?}");
-        println!("  before, detail known for {b_known}, of those smaller than {need} px: {b_small}");
+        println!(
+            "  before, detail known for {b_known}, of those smaller than {need} px: {b_small}"
+        );
         println!("  after,  by what the picture comes from: {a_kinds:?}");
-        println!("  after,  detail known for {a_known}, of those smaller than {need} px: {a_small}");
+        println!(
+            "  after,  detail known for {a_known}, of those smaller than {need} px: {a_small}"
+        );
 
         // what the loading costs: every app whose picture comes from our own routes (not the shell, which this probe does not start),
         // loaded one after the other on this thread, all kept sizes made. (A debug build of rf-win: a release build is several times faster.)
@@ -159,6 +222,10 @@ fn main() {
                 slowest = slowest.max(one.elapsed());
             }
         }
-        println!("  loading {done} icons (all sizes made): {:?} in all, {:?} for the slowest", t.elapsed(), slowest);
+        println!(
+            "  loading {done} icons (all sizes made): {:?} in all, {:?} for the slowest",
+            t.elapsed(),
+            slowest
+        );
     }
 }

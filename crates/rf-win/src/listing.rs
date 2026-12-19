@@ -3,12 +3,13 @@ use std::path::Path;
 use rf_core::format::filetime_to_unix_ms;
 use rf_core::{Entry, EntryKind, attrs};
 use windows::Win32::Foundation::{
-    ERROR_ACCESS_DENIED, ERROR_FILE_NOT_FOUND, ERROR_NO_MORE_FILES, ERROR_PATH_NOT_FOUND, GetLastError,
+    ERROR_ACCESS_DENIED, ERROR_FILE_NOT_FOUND, ERROR_NO_MORE_FILES, ERROR_PATH_NOT_FOUND,
+    GetLastError,
 };
 use windows::Win32::Storage::FileSystem::{
-    FIND_FIRST_EX_FLAGS, FIND_FIRST_EX_LARGE_FETCH, FindClose, FindExInfoBasic, FindExInfoStandard, FindExSearchLimitToDirectories, FindExSearchNameMatch,
-    FindFirstFileExW,
-    FindNextFileW, WIN32_FIND_DATAW,
+    FIND_FIRST_EX_FLAGS, FIND_FIRST_EX_LARGE_FETCH, FindClose, FindExInfoBasic, FindExInfoStandard,
+    FindExSearchLimitToDirectories, FindExSearchNameMatch, FindFirstFileExW, FindNextFileW,
+    WIN32_FIND_DATAW,
 };
 use windows::core::PCWSTR;
 
@@ -53,7 +54,9 @@ pub fn list_dir(
 ) -> Result<usize, ListError> {
     match list_dir_here(dir, batch_size, cancelled, on_batch) {
         Err(ListError::AccessDenied) => match link_target(dir) {
-            Some(target) if target != dir && target.is_dir() => list_dir_here(&target, batch_size, cancelled, on_batch),
+            Some(target) if target != dir && target.is_dir() => {
+                list_dir_here(&target, batch_size, cancelled, on_batch)
+            }
             _ => Err(ListError::AccessDenied),
         },
         result => result,
@@ -70,7 +73,8 @@ fn joined_target(dir: &Path, target: std::path::PathBuf) -> std::path::PathBuf {
     if target.is_absolute() {
         target
     } else {
-        dir.parent().map_or(target.clone(), |parent| parent.join(target))
+        dir.parent()
+            .map_or(target.clone(), |parent| parent.join(target))
     }
 }
 
@@ -81,7 +85,9 @@ fn list_dir_here(
     on_batch: &mut dyn FnMut(Vec<Entry>),
 ) -> Result<usize, ListError> {
     // a sleeping or switched-off server: said in two seconds, not after Windows' own SMB timeout (21 s and more)
-    if crate::localized::is_network(dir) && crate::netprobe::server_of(dir).is_some_and(|s| !crate::netprobe::answers(&s)) {
+    if crate::localized::is_network(dir)
+        && crate::netprobe::server_of(dir).is_some_and(|s| !crate::netprobe::answers(&s))
+    {
         return Err(ListError::ServerSilent);
     }
     let mut pattern = long_path(dir);
@@ -113,7 +119,16 @@ fn list_dir_here(
             if !asks_again_plainly(err.0) {
                 return find_failure(err.0, is_drive_root(dir));
             }
-            let again = unsafe { FindFirstFileExW(PCWSTR(pattern.as_ptr()), FindExInfoStandard, &mut data as *mut _ as *mut _, FindExSearchNameMatch, None, FIND_FIRST_EX_FLAGS(0)) };
+            let again = unsafe {
+                FindFirstFileExW(
+                    PCWSTR(pattern.as_ptr()),
+                    FindExInfoStandard,
+                    &mut data as *mut _ as *mut _,
+                    FindExSearchNameMatch,
+                    None,
+                    FIND_FIRST_EX_FLAGS(0),
+                )
+            };
             match again {
                 Ok(h) => h,
                 Err(_) => {
@@ -137,7 +152,10 @@ fn list_dir_here(
             batch.push(e);
             if batch.len() >= batch_size {
                 total += batch.len();
-                on_batch(std::mem::replace(&mut batch, Vec::with_capacity(batch_size.min(4096))));
+                on_batch(std::mem::replace(
+                    &mut batch,
+                    Vec::with_capacity(batch_size.min(4096)),
+                ));
                 if cancelled() {
                     break Err(ListError::Cancelled);
                 }
@@ -172,7 +190,14 @@ pub fn has_subfolder(dir: &Path) -> Option<bool> {
     }
     let mut data = WIN32_FIND_DATAW::default();
     let handle = unsafe {
-        FindFirstFileExW(PCWSTR(pattern.as_ptr()), FindExInfoBasic, &mut data as *mut _ as *mut _, FindExSearchLimitToDirectories, None, FIND_FIRST_EX_LARGE_FETCH)
+        FindFirstFileExW(
+            PCWSTR(pattern.as_ptr()),
+            FindExInfoBasic,
+            &mut data as *mut _ as *mut _,
+            FindExSearchLimitToDirectories,
+            None,
+            FIND_FIRST_EX_LARGE_FETCH,
+        )
     }
     .ok()?;
     let mut found = false;
@@ -206,7 +231,16 @@ pub fn stat_entry(dir: &Path, name: &str) -> Result<Option<Entry>, ListError> {
         pattern.push(0);
     }
     let mut data = WIN32_FIND_DATAW::default();
-    let handle = unsafe { FindFirstFileExW(PCWSTR(pattern.as_ptr()), FindExInfoBasic, &mut data as *mut _ as *mut _, FindExSearchNameMatch, None, Default::default()) };
+    let handle = unsafe {
+        FindFirstFileExW(
+            PCWSTR(pattern.as_ptr()),
+            FindExInfoBasic,
+            &mut data as *mut _ as *mut _,
+            FindExSearchNameMatch,
+            None,
+            Default::default(),
+        )
+    };
     let handle = match handle {
         Ok(h) => h,
         Err(_) => {
@@ -222,8 +256,13 @@ pub fn stat_entry(dir: &Path, name: &str) -> Result<Option<Entry>, ListError> {
     unsafe {
         let _ = FindClose(handle);
     }
-    let Some(mut e) = to_entry(&data) else { return Ok(None) };
-    if e.is_dir() && e.attrs & (attrs::READONLY | attrs::SYSTEM) != 0 && !crate::localized::is_network(dir) {
+    let Some(mut e) = to_entry(&data) else {
+        return Ok(None);
+    };
+    if e.is_dir()
+        && e.attrs & (attrs::READONLY | attrs::SYSTEM) != 0
+        && !crate::localized::is_network(dir)
+    {
         e.label = crate::localized::folder_label(&dir.join(&*e.name), Some(e.attrs));
     }
     Ok(Some(e))
@@ -235,9 +274,15 @@ pub(crate) fn to_entry(d: &WIN32_FIND_DATAW) -> Option<Entry> {
         return None;
     }
     let a = d.dwFileAttributes;
-    let kind = if a & attrs::DIRECTORY != 0 { EntryKind::Dir } else { EntryKind::File };
+    let kind = if a & attrs::DIRECTORY != 0 {
+        EntryKind::Dir
+    } else {
+        EntryKind::File
+    };
     let size = ((d.nFileSizeHigh as u64) << 32) | d.nFileSizeLow as u64;
-    let ft = |f: windows::Win32::Foundation::FILETIME| ((f.dwHighDateTime as u64) << 32) | f.dwLowDateTime as u64;
+    let ft = |f: windows::Win32::Foundation::FILETIME| {
+        ((f.dwHighDateTime as u64) << 32) | f.dwLowDateTime as u64
+    };
     let mut e = Entry::new(
         &name,
         kind,
@@ -268,8 +313,8 @@ fn find_failure(code: u32, drive_root: bool) -> Result<usize, ListError> {
         // ERROR_INVALID_FUNCTION / ERROR_UNRECOGNIZED_VOLUME on a drive's root: a blank CD or DVD (or a disc with no file system
         // yet), which File Explorer shows as an empty disc to burn; it said "List error (code 1)" (issue 1834)
         1 | 1005 if drive_root => return Ok(0),
-        3 => ListError::NotFound,      // ERROR_PATH_NOT_FOUND
-        5 => ListError::AccessDenied,  // ERROR_ACCESS_DENIED
+        3 => ListError::NotFound,     // ERROR_PATH_NOT_FOUND
+        5 => ListError::AccessDenied, // ERROR_ACCESS_DENIED
         // ERROR_INVALID_NAME / ERROR_DIRECTORY / ERROR_BAD_PATHNAME
         123 | 267 | 161 => ListError::InvalidName,
         // ERROR_NOT_READY (empty card reader, ejected disc) / ERROR_DEV_NOT_EXIST
@@ -319,9 +364,22 @@ mod tests {
         // and it, like a file system that does not know the quick form of the call, is asked once more the plain way first
         assert_eq!(find_failure(18, true).ok(), Some(0));
         assert_eq!(find_failure(18, false).ok(), Some(0));
-        assert!(super::asks_again_plainly(18) && super::asks_again_plainly(87) && super::asks_again_plainly(50) && super::asks_again_plainly(1));
-        assert!(!super::asks_again_plainly(5) && !super::asks_again_plainly(3) && !super::asks_again_plainly(2));
-        assert!(is_drive_root(Path::new("E:")) && is_drive_root(Path::new(r"E:\")) && is_drive_root(Path::new(r"\\?\E:\")));
+        assert!(
+            super::asks_again_plainly(18)
+                && super::asks_again_plainly(87)
+                && super::asks_again_plainly(50)
+                && super::asks_again_plainly(1)
+        );
+        assert!(
+            !super::asks_again_plainly(5)
+                && !super::asks_again_plainly(3)
+                && !super::asks_again_plainly(2)
+        );
+        assert!(
+            is_drive_root(Path::new("E:"))
+                && is_drive_root(Path::new(r"E:\"))
+                && is_drive_root(Path::new(r"\\?\E:\"))
+        );
         assert!(!is_drive_root(Path::new(r"E:\a")) && !is_drive_root(Path::new(r"\\server\share")));
     }
 
@@ -329,7 +387,13 @@ mod tests {
     /// of the "online only" bits OneDrive sets, so a synced folder that held only folders showed no Status column.
     #[test]
     fn a_cloud_files_tag_of_any_provider_is_a_cloud_item() {
-        for tag in [0x9000_001A, 0x9000_401A, 0x9000_601A, 0x9000_701A, 0x9000_F01A] {
+        for tag in [
+            0x9000_001A,
+            0x9000_401A,
+            0x9000_601A,
+            0x9000_701A,
+            0x9000_F01A,
+        ] {
             assert!(is_cloud_tag(tag), "{tag:#x}");
         }
         for tag in [0xA000_0003, 0xA000_000C, 0x8000_0013, 0x8000_0017, 0] {
@@ -373,8 +437,14 @@ mod tests {
         let mut seen = Vec::new();
         list_dir(&dir, 100, &|| false, &mut |b| seen.extend(b)).unwrap();
         let link_of = |n: &str| seen.iter().find(|e| &*e.name == n).map(|e| e.link);
-        assert_eq!((link_of("joined"), link_of("real")), (Some(true), Some(false)));
-        assert!(!is_link_tag(0x9000_601A), "a cloud placeholder's tag is not a link");
+        assert_eq!(
+            (link_of("joined"), link_of("real")),
+            (Some(true), Some(false))
+        );
+        assert!(
+            !is_link_tag(0x9000_601A),
+            "a cloud placeholder's tag is not a link"
+        );
         let _ = std::fs::remove_dir(dir.join("joined"));
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -397,7 +467,10 @@ mod tests {
         assert_eq!(all.len(), 251);
         assert!(batches >= 3);
         assert!(all.iter().any(|e| e.is_dir() && &*e.name == "sub"));
-        assert!(all.iter().any(|e| &*e.name == "f7.txt" && e.size == 5 && &*e.ext == "txt"));
+        assert!(
+            all.iter()
+                .any(|e| &*e.name == "f7.txt" && e.size == 5 && &*e.ext == "txt")
+        );
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -406,8 +479,14 @@ mod tests {
     #[test]
     fn a_link_target_is_joined_to_the_links_parent() {
         let dir = Path::new(r"C:\ProgramData\Application Data");
-        assert_eq!(joined_target(dir, r"C:\ProgramData".into()), Path::new(r"C:\ProgramData"));
-        assert_eq!(joined_target(dir, r"..\Shared".into()), Path::new(r"C:\ProgramData\..\Shared"));
+        assert_eq!(
+            joined_target(dir, r"C:\ProgramData".into()),
+            Path::new(r"C:\ProgramData")
+        );
+        assert_eq!(
+            joined_target(dir, r"..\Shared".into()),
+            Path::new(r"C:\ProgramData\..\Shared")
+        );
     }
 
     /// Issue 2047: listing a junction whose own listing is denied still shows the target.
@@ -448,7 +527,12 @@ mod tests {
 
     #[test]
     fn missing_dir() {
-        let r = list_dir(Path::new(r"C:\definitely\not\here\rf"), 100, &|| false, &mut |_| {});
+        let r = list_dir(
+            Path::new(r"C:\definitely\not\here\rf"),
+            100,
+            &|| false,
+            &mut |_| {},
+        );
         assert!(matches!(r, Err(ListError::NotFound)));
     }
 }

@@ -2,14 +2,24 @@
 
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::WindowsAndMessaging::{
-    GWL_EXSTYLE, GetWindowLongPtrW, HWND_NOTOPMOST, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetWindowPos,
-    WS_EX_TOPMOST,
+    GWL_EXSTYLE, GetWindowLongPtrW, HWND_NOTOPMOST, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE,
+    SWP_NOSIZE, SetWindowPos, WS_EX_TOPMOST,
 };
 
 /// Keeps the window above all non-topmost windows ("compact overlay" / always on top).
 pub fn set_topmost(hwnd: isize, on: bool) -> windows::core::Result<()> {
     let after = if on { HWND_TOPMOST } else { HWND_NOTOPMOST };
-    unsafe { SetWindowPos(HWND(hwnd as *mut _), Some(after), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE) }
+    unsafe {
+        SetWindowPos(
+            HWND(hwnd as *mut _),
+            Some(after),
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+        )
+    }
 }
 
 pub fn is_topmost(hwnd: isize) -> bool {
@@ -39,7 +49,9 @@ pub fn rect(hwnd: isize) -> Option<([i32; 4], bool)> {
     let h = HWND(hwnd as *mut _);
     let mut r = RECT::default();
     unsafe { GetWindowRect(h, &mut r).ok()? };
-    Some(([r.left, r.top, r.right, r.bottom], unsafe { IsZoomed(h).as_bool() }))
+    Some(([r.left, r.top, r.right, r.bottom], unsafe {
+        IsZoomed(h).as_bool()
+    }))
 }
 
 /// Restores (un-maximizes) and moves/resizes the window, physical pixels.
@@ -48,7 +60,15 @@ pub fn place(hwnd: isize, r: [i32; 4]) {
     let h = HWND(hwnd as *mut _);
     unsafe {
         let _ = ShowWindow(h, SW_RESTORE);
-        let _ = SetWindowPos(h, None, r[0], r[1], r[2] - r[0], r[3] - r[1], SWP_NOZORDER | SWP_NOACTIVATE);
+        let _ = SetWindowPos(
+            h,
+            None,
+            r[0],
+            r[1],
+            r[2] - r[0],
+            r[3] - r[1],
+            SWP_NOZORDER | SWP_NOACTIVATE,
+        );
     }
 }
 
@@ -58,7 +78,15 @@ pub fn place_quietly(hwnd: isize, r: [i32; 4]) {
     use windows::Win32::UI::WindowsAndMessaging::{SWP_NOOWNERZORDER, SWP_NOZORDER};
     let h = HWND(hwnd as *mut _);
     unsafe {
-        let _ = SetWindowPos(h, None, r[0], r[1], r[2] - r[0], r[3] - r[1], SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_NOACTIVATE);
+        let _ = SetWindowPos(
+            h,
+            None,
+            r[0],
+            r[1],
+            r[2] - r[0],
+            r[3] - r[1],
+            SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_NOACTIVATE,
+        );
     }
 }
 
@@ -66,7 +94,9 @@ pub fn place_quietly(hwnd: isize, r: [i32; 4]) {
 /// Both sides are compared by their top-level window, so a window that is a child of Explorer's desktop counts as itself.
 pub fn other_window_at_cursor(own: isize) -> bool {
     use windows::Win32::Foundation::POINT;
-    use windows::Win32::UI::WindowsAndMessaging::{GA_ROOT, GetAncestor, GetCursorPos, WindowFromPoint};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GA_ROOT, GetAncestor, GetCursorPos, WindowFromPoint,
+    };
     let mut pt = POINT::default();
     if unsafe { GetCursorPos(&mut pt) }.is_err() {
         return false;
@@ -86,9 +116,13 @@ pub fn root_window_at(own: isize, x: i32, y: i32) -> Option<(isize, (i32, i32))>
     use windows::Win32::Graphics::Gdi::ClientToScreen;
     use windows::Win32::UI::WindowsAndMessaging::{GA_ROOT, GetAncestor, WindowFromPoint};
     let mut pt = POINT { x, y };
-    unsafe { ClientToScreen(HWND(own as *mut _), &mut pt) }.ok().ok()?;
+    unsafe { ClientToScreen(HWND(own as *mut _), &mut pt) }
+        .ok()
+        .ok()?;
     let under = unsafe { WindowFromPoint(pt) };
-    let root = (!under.0.is_null()).then(|| unsafe { GetAncestor(under, GA_ROOT) }).filter(|r| !r.0.is_null());
+    let root = (!under.0.is_null())
+        .then(|| unsafe { GetAncestor(under, GA_ROOT) })
+        .filter(|r| !r.0.is_null());
     Some((root.map_or(0, |r| r.0 as isize), (pt.x, pt.y)))
 }
 
@@ -129,7 +163,11 @@ pub fn set_min_size(hwnd: isize, size: Option<(u16, u16)>) {
 /// the same id (not the exe path, which changes folder on every update).
 pub fn set_app_id(id: &str) {
     let w = crate::wide::wide(id);
-    if let Err(e) = unsafe { windows::Win32::UI::Shell::SetCurrentProcessExplicitAppUserModelID(windows::core::PCWSTR(w.as_ptr())) } {
+    if let Err(e) = unsafe {
+        windows::Win32::UI::Shell::SetCurrentProcessExplicitAppUserModelID(windows::core::PCWSTR(
+            w.as_ptr(),
+        ))
+    } {
         log::warn!("app id: {e}");
     }
 }
@@ -137,13 +175,26 @@ pub fn set_app_id(id: &str) {
 /// Windows 11 rounds this window's corners itself, with no border of its own: for an opaque popup, whose corners can't be cleared
 /// to transparent (an opaque window is what lets GPUI draw ClearType text).
 pub fn set_rounded_no_border(hwnd: isize) {
-    use windows::Win32::Graphics::Dwm::{DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DwmSetWindowAttribute};
+    use windows::Win32::Graphics::Dwm::{
+        DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND,
+        DwmSetWindowAttribute,
+    };
     let h = HWND(hwnd as *mut _);
     let corners = DWMWCP_ROUND;
     let border: u32 = DWMWA_COLOR_NONE;
     unsafe {
-        let _ = DwmSetWindowAttribute(h, DWMWA_WINDOW_CORNER_PREFERENCE, &corners as *const _ as _, std::mem::size_of_val(&corners) as u32);
-        let _ = DwmSetWindowAttribute(h, DWMWA_BORDER_COLOR, &border as *const _ as _, std::mem::size_of::<u32>() as u32);
+        let _ = DwmSetWindowAttribute(
+            h,
+            DWMWA_WINDOW_CORNER_PREFERENCE,
+            &corners as *const _ as _,
+            std::mem::size_of_val(&corners) as u32,
+        );
+        let _ = DwmSetWindowAttribute(
+            h,
+            DWMWA_BORDER_COLOR,
+            &border as *const _ as _,
+            std::mem::size_of::<u32>() as u32,
+        );
     }
 }
 
@@ -151,7 +202,12 @@ pub fn set_rounded_no_border(hwnd: isize) {
 pub fn set_border_color(hwnd: isize, colorref: u32) {
     use windows::Win32::Graphics::Dwm::{DWMWA_BORDER_COLOR, DwmSetWindowAttribute};
     unsafe {
-        let _ = DwmSetWindowAttribute(HWND(hwnd as *mut _), DWMWA_BORDER_COLOR, &colorref as *const _ as _, std::mem::size_of::<u32>() as u32);
+        let _ = DwmSetWindowAttribute(
+            HWND(hwnd as *mut _),
+            DWMWA_BORDER_COLOR,
+            &colorref as *const _ as _,
+            std::mem::size_of::<u32>() as u32,
+        );
     }
 }
 
@@ -159,7 +215,12 @@ pub fn set_dark_mode(hwnd: isize, dark: bool) {
     use windows::Win32::Graphics::Dwm::{DWMWA_USE_IMMERSIVE_DARK_MODE, DwmSetWindowAttribute};
     let v: i32 = dark as i32;
     unsafe {
-        let _ = DwmSetWindowAttribute(HWND(hwnd as *mut _), DWMWA_USE_IMMERSIVE_DARK_MODE, &v as *const _ as _, std::mem::size_of::<i32>() as u32);
+        let _ = DwmSetWindowAttribute(
+            HWND(hwnd as *mut _),
+            DWMWA_USE_IMMERSIVE_DARK_MODE,
+            &v as *const _ as _,
+            std::mem::size_of::<i32>() as u32,
+        );
     }
 }
 
@@ -169,7 +230,12 @@ pub fn look_active(hwnd: isize) {
     use windows::Win32::Foundation::{LPARAM, WPARAM};
     use windows::Win32::UI::WindowsAndMessaging::{SendMessageW, WM_NCACTIVATE};
     unsafe {
-        SendMessageW(HWND(hwnd as *mut _), WM_NCACTIVATE, Some(WPARAM(1)), Some(LPARAM(0)));
+        SendMessageW(
+            HWND(hwnd as *mut _),
+            WM_NCACTIVATE,
+            Some(WPARAM(1)),
+            Some(LPARAM(0)),
+        );
     }
 }
 
@@ -178,7 +244,12 @@ pub fn set_cloaked(hwnd: isize, cloaked: bool) {
     use windows::Win32::Graphics::Dwm::{DWMWA_CLOAK, DwmSetWindowAttribute};
     let v: i32 = cloaked as i32;
     unsafe {
-        let _ = DwmSetWindowAttribute(HWND(hwnd as *mut _), DWMWA_CLOAK, &v as *const _ as _, std::mem::size_of::<i32>() as u32);
+        let _ = DwmSetWindowAttribute(
+            HWND(hwnd as *mut _),
+            DWMWA_CLOAK,
+            &v as *const _ as _,
+            std::mem::size_of::<i32>() as u32,
+        );
     }
 }
 
@@ -186,10 +257,17 @@ pub fn set_cloaked(hwnd: isize, cloaked: bool) {
 /// for small corners on the way (right for a popup); a main window with Acrylic got them too and looked squarer than the other
 /// windows (issue 385). Ignored before Windows 11.
 pub fn set_system_corners(hwnd: isize) {
-    use windows::Win32::Graphics::Dwm::{DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DEFAULT, DwmSetWindowAttribute};
+    use windows::Win32::Graphics::Dwm::{
+        DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DEFAULT, DwmSetWindowAttribute,
+    };
     let v = DWMWCP_DEFAULT;
     unsafe {
-        let _ = DwmSetWindowAttribute(HWND(hwnd as *mut _), DWMWA_WINDOW_CORNER_PREFERENCE, &v as *const _ as _, std::mem::size_of_val(&v) as u32);
+        let _ = DwmSetWindowAttribute(
+            HWND(hwnd as *mut _),
+            DWMWA_WINDOW_CORNER_PREFERENCE,
+            &v as *const _ as _,
+            std::mem::size_of_val(&v) as u32,
+        );
     }
 }
 
@@ -197,19 +275,33 @@ pub fn set_system_corners(hwnd: isize) {
 /// whose background is the glass engine's instead. The glass takes its own corners from what the system reports, so this is also what
 /// the glass is cut to. Ignored before Windows 11.
 pub fn set_small_corners(hwnd: isize) {
-    use windows::Win32::Graphics::Dwm::{DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUNDSMALL, DwmSetWindowAttribute};
+    use windows::Win32::Graphics::Dwm::{
+        DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUNDSMALL, DwmSetWindowAttribute,
+    };
     let v = DWMWCP_ROUNDSMALL;
     unsafe {
-        let _ = DwmSetWindowAttribute(HWND(hwnd as *mut _), DWMWA_WINDOW_CORNER_PREFERENCE, &v as *const _ as _, std::mem::size_of_val(&v) as u32);
+        let _ = DwmSetWindowAttribute(
+            HWND(hwnd as *mut _),
+            DWMWA_WINDOW_CORNER_PREFERENCE,
+            &v as *const _ as _,
+            std::mem::size_of_val(&v) as u32,
+        );
     }
 }
 
 /// Asks the system for its ordinary round corners (8 px at 100 %): for the large panels, which are not menus.
 pub fn set_round_corners(hwnd: isize) {
-    use windows::Win32::Graphics::Dwm::{DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DwmSetWindowAttribute};
+    use windows::Win32::Graphics::Dwm::{
+        DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DwmSetWindowAttribute,
+    };
     let v = DWMWCP_ROUND;
     unsafe {
-        let _ = DwmSetWindowAttribute(HWND(hwnd as *mut _), DWMWA_WINDOW_CORNER_PREFERENCE, &v as *const _ as _, std::mem::size_of_val(&v) as u32);
+        let _ = DwmSetWindowAttribute(
+            HWND(hwnd as *mut _),
+            DWMWA_WINDOW_CORNER_PREFERENCE,
+            &v as *const _ as _,
+            std::mem::size_of_val(&v) as u32,
+        );
     }
 }
 
@@ -232,14 +324,28 @@ pub fn set_owner(hwnd: isize, owner: isize) {
 /// the owner's thread: call it on a thread of its own, so a hung app can't hold ours.
 pub fn raise_above_owner(hwnd: isize) {
     use windows::Win32::Foundation::HWND;
-    use windows::Win32::UI::WindowsAndMessaging::{HWND_TOP, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetWindowPos};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        HWND_TOP, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetWindowPos,
+    };
     // An owner that is "always on top" (Prism's Download File dialog, any pinned window) lies in the topmost band: HWND_TOP only
     // reaches the top of the normal band, under it. Windows' own dialog, created with that owner, is made topmost with it; ours
     // gets its owner afterwards, so it joins the topmost band here.
     let owner = owner_of(hwnd);
-    let after = if owner != 0 && owner_chain_topmost(owner) { HWND_TOPMOST } else { HWND_TOP };
+    let after = if owner != 0 && owner_chain_topmost(owner) {
+        HWND_TOPMOST
+    } else {
+        HWND_TOP
+    };
     unsafe {
-        let _ = SetWindowPos(HWND(hwnd as *mut _), Some(after), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        let _ = SetWindowPos(
+            HWND(hwnd as *mut _),
+            Some(after),
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+        );
     }
 }
 
@@ -282,7 +388,10 @@ pub fn enable(hwnd: isize) {
 pub fn hand_foreground(owner: isize) -> (isize, bool) {
     use windows::Win32::Foundation::HWND;
     use windows::Win32::UI::Input::KeyboardAndMouse::EnableWindow;
-    use windows::Win32::UI::WindowsAndMessaging::{AllowSetForegroundWindow, GA_ROOT, GetAncestor, GetWindowThreadProcessId, SetForegroundWindow};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        AllowSetForegroundWindow, GA_ROOT, GetAncestor, GetWindowThreadProcessId,
+        SetForegroundWindow,
+    };
     unsafe {
         let h = HWND(owner as *mut _);
         let mut pid = 0u32;
@@ -305,7 +414,9 @@ pub fn reveal_workspace(hwnd: isize) {
     use windows::Win32::UI::WindowsAndMessaging::{IsWindowVisible, SW_SHOW, ShowWindowAsync};
     let window = HWND(hwnd as *mut _);
     if hwnd != 0 && !unsafe { IsWindowVisible(window) }.as_bool() {
-        unsafe { let _ = ShowWindowAsync(window, SW_SHOW); }
+        unsafe {
+            let _ = ShowWindowAsync(window, SW_SHOW);
+        }
     }
 }
 
@@ -329,7 +440,10 @@ pub fn bring_to_front_quietly(hwnd: isize) {
 fn bring_to_front_inner(hwnd: isize, alt_tap: bool) {
     use windows::Win32::Foundation::HWND;
     use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
-    use windows::Win32::UI::WindowsAndMessaging::{BringWindowToTop, GetForegroundWindow, GetWindowThreadProcessId, SW_SHOW, SetForegroundWindow, ShowWindow};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        BringWindowToTop, GetForegroundWindow, GetWindowThreadProcessId, SW_SHOW,
+        SetForegroundWindow, ShowWindow,
+    };
     unsafe {
         let h = HWND(hwnd as *mut _);
         let _ = ShowWindow(h, SW_SHOW);
@@ -339,7 +453,8 @@ fn bring_to_front_inner(hwnd: isize, alt_tap: bool) {
         let front = GetForegroundWindow();
         let theirs = GetWindowThreadProcessId(front, None);
         let mine = GetCurrentThreadId();
-        let attached = theirs != 0 && theirs != mine && AttachThreadInput(mine, theirs, true).as_bool();
+        let attached =
+            theirs != 0 && theirs != mine && AttachThreadInput(mine, theirs, true).as_bool();
         let _ = BringWindowToTop(h);
         let _ = SetForegroundWindow(h);
         if attached {
@@ -348,8 +463,20 @@ fn bring_to_front_inner(hwnd: isize, alt_tap: bool) {
         if alt_tap && GetForegroundWindow() != h {
             // Windows lifts the foreground lock while Alt is down (how Alt+Tab works): a tap of
             // it, then the switch (GPUI's activate does the same)
-            use windows::Win32::UI::Input::KeyboardAndMouse::{INPUT, INPUT_0, INPUT_KEYBOARD, KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_KEYUP, SendInput, VK_MENU};
-            let key = |flags| INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: VK_MENU, dwFlags: flags, ..Default::default() } } };
+            use windows::Win32::UI::Input::KeyboardAndMouse::{
+                INPUT, INPUT_0, INPUT_KEYBOARD, KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_KEYUP,
+                SendInput, VK_MENU,
+            };
+            let key = |flags| INPUT {
+                r#type: INPUT_KEYBOARD,
+                Anonymous: INPUT_0 {
+                    ki: KEYBDINPUT {
+                        wVk: VK_MENU,
+                        dwFlags: flags,
+                        ..Default::default()
+                    },
+                },
+            };
             let inputs = [key(KEYBD_EVENT_FLAGS(0)), key(KEYEVENTF_KEYUP)];
             SendInput(&inputs, std::mem::size_of::<INPUT>() as i32);
             let _ = SetForegroundWindow(h);
@@ -357,7 +484,9 @@ fn bring_to_front_inner(hwnd: isize, alt_tap: bool) {
         }
         if GetForegroundWindow() != h {
             // no keyboard focus granted: at least on top of every other window
-            use windows::Win32::UI::WindowsAndMessaging::{HWND_NOTOPMOST, HWND_TOPMOST, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SetWindowPos};
+            use windows::Win32::UI::WindowsAndMessaging::{
+                HWND_NOTOPMOST, HWND_TOPMOST, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SetWindowPos,
+            };
             let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW;
             let was_topmost = is_topmost(hwnd);
             let _ = SetWindowPos(h, Some(HWND_TOPMOST), 0, 0, 0, 0, flags);
@@ -380,7 +509,9 @@ pub fn is_foreground(hwnd: isize) -> bool {
 pub fn screen_color(hwnd: isize, x: i32, y0: i32, y1: i32) -> Option<[u8; 3]> {
     use windows::Win32::Foundation::{HWND, POINT};
     use windows::Win32::Graphics::Gdi::{
-        BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BitBlt, ClientToScreen, CreateCompatibleBitmap, CreateCompatibleDC, DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDC, GetDIBits, ReleaseDC, SRCCOPY, SelectObject,
+        BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BitBlt, ClientToScreen, CreateCompatibleBitmap,
+        CreateCompatibleDC, DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDC, GetDIBits, ReleaseDC,
+        SRCCOPY, SelectObject,
     };
     let h = (y1 - y0).max(0);
     if h == 0 {
@@ -397,11 +528,31 @@ pub fn screen_color(hwnd: isize, x: i32, y0: i32, y1: i32) -> Option<[u8; 3]> {
         let old = SelectObject(mem, bmp.into());
         let copied = BitBlt(mem, 0, 0, 1, h, Some(screen), p.x, p.y, SRCCOPY).is_ok();
         let mut info = BITMAPINFO {
-            bmiHeader: BITMAPINFOHEADER { biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32, biWidth: 1, biHeight: -h, biPlanes: 1, biBitCount: 32, biCompression: BI_RGB.0, ..Default::default() },
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: 1,
+                biHeight: -h,
+                biPlanes: 1,
+                biBitCount: 32,
+                biCompression: BI_RGB.0,
+                ..Default::default()
+            },
             ..Default::default()
         };
         let mut px = vec![0u32; h as usize];
-        let rows = if copied { GetDIBits(mem, bmp, 0, h as u32, Some(px.as_mut_ptr().cast()), &mut info, DIB_RGB_COLORS) } else { 0 };
+        let rows = if copied {
+            GetDIBits(
+                mem,
+                bmp,
+                0,
+                h as u32,
+                Some(px.as_mut_ptr().cast()),
+                &mut info,
+                DIB_RGB_COLORS,
+            )
+        } else {
+            0
+        };
         SelectObject(mem, old);
         let _ = DeleteObject(bmp.into());
         let _ = DeleteDC(mem);
@@ -421,7 +572,9 @@ pub fn screen_color(hwnd: isize, x: i32, y0: i32, y1: i32) -> Option<[u8; 3]> {
 /// A window for a log line: handle, process, class and title.
 pub fn describe(hwnd: isize) -> String {
     use windows::Win32::Foundation::HWND;
-    use windows::Win32::UI::WindowsAndMessaging::{GetClassNameW, GetWindowTextW, GetWindowThreadProcessId};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GetClassNameW, GetWindowTextW, GetWindowThreadProcessId,
+    };
     if hwnd == 0 {
         return "none".into();
     }
@@ -429,7 +582,9 @@ pub fn describe(hwnd: isize) -> String {
         let h = HWND(hwnd as *mut _);
         let mut pid = 0u32;
         GetWindowThreadProcessId(h, Some(&mut pid));
-        let exe = crate::tasklist::exe_of(pid).and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned())).unwrap_or_else(|| "?".into());
+        let exe = crate::tasklist::exe_of(pid)
+            .and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
+            .unwrap_or_else(|| "?".into());
         let mut class = [0u16; 128];
         let n = GetClassNameW(h, &mut class);
         let mut title = [0u16; 128];
@@ -471,7 +626,12 @@ pub fn is_above(a: isize, b: isize) -> Option<bool> {
 
 /// Whether `hwnd` is still a window.
 pub fn exists(hwnd: isize) -> bool {
-    unsafe { windows::Win32::UI::WindowsAndMessaging::IsWindow(Some(windows::Win32::Foundation::HWND(hwnd as *mut _))).as_bool() }
+    unsafe {
+        windows::Win32::UI::WindowsAndMessaging::IsWindow(Some(windows::Win32::Foundation::HWND(
+            hwnd as *mut _,
+        )))
+        .as_bool()
+    }
 }
 
 /// The window in front (0 when none).
@@ -482,12 +642,22 @@ pub fn foreground() -> isize {
 /// Puts `hwnd` right behind `behind` in the z-order (nothing else changes: not its place, size or activation). `behind` 0 or gone:
 /// nothing is done.
 pub fn place_behind(hwnd: isize, behind: isize) {
-    use windows::Win32::UI::WindowsAndMessaging::{SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, SetWindowPos};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, SetWindowPos,
+    };
     if behind == 0 || !exists(behind) {
         return;
     }
     unsafe {
-        let _ = SetWindowPos(HWND(hwnd as *mut _), Some(HWND(behind as *mut _)), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
+        let _ = SetWindowPos(
+            HWND(hwnd as *mut _),
+            Some(HWND(behind as *mut _)),
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER,
+        );
     }
 }
 
@@ -528,9 +698,19 @@ pub fn scale_at_screen(x: i32, y: i32) -> f32 {
 
 /// Raises `hwnd` to the top of the Z-order without activating it or stealing keyboard/mouse capture.
 pub fn raise_no_activate(hwnd: isize) {
-    use windows::Win32::UI::WindowsAndMessaging::{HWND_TOP, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetWindowPos};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        HWND_TOP, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetWindowPos,
+    };
     unsafe {
-        let _ = SetWindowPos(HWND(hwnd as *mut _), Some(HWND_TOP), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        let _ = SetWindowPos(
+            HWND(hwnd as *mut _),
+            Some(HWND_TOP),
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+        );
     }
 }
 
@@ -540,7 +720,8 @@ pub fn root_window_at_screen_excluding(x: i32, y: i32, skip: isize) -> isize {
     use windows::Win32::Foundation::RECT;
     use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
     use windows::Win32::UI::WindowsAndMessaging::{
-        GW_HWNDNEXT, GetTopWindow, GetWindow, GetWindowRect, IsIconic, IsWindowVisible, WS_EX_TRANSPARENT,
+        GW_HWNDNEXT, GetTopWindow, GetWindow, GetWindowRect, IsIconic, IsWindowVisible,
+        WS_EX_TRANSPARENT,
     };
     unsafe {
         let mut h = GetTopWindow(None).unwrap_or_default();
@@ -550,10 +731,20 @@ pub fn root_window_at_screen_excluding(x: i32, y: i32, skip: isize) -> isize {
                 let ex = GetWindowLongPtrW(h, GWL_EXSTYLE) as u32;
                 if ex & WS_EX_TRANSPARENT.0 == 0 {
                     let mut cloaked: u32 = 0;
-                    let _ = DwmGetWindowAttribute(h, DWMWA_CLOAKED, (&mut cloaked as *mut u32).cast(), std::mem::size_of::<u32>() as u32);
+                    let _ = DwmGetWindowAttribute(
+                        h,
+                        DWMWA_CLOAKED,
+                        (&mut cloaked as *mut u32).cast(),
+                        std::mem::size_of::<u32>() as u32,
+                    );
                     if cloaked == 0 {
                         let mut r = RECT::default();
-                        if GetWindowRect(h, &mut r).is_ok() && x >= r.left && x < r.right && y >= r.top && y < r.bottom {
+                        if GetWindowRect(h, &mut r).is_ok()
+                            && x >= r.left
+                            && x < r.right
+                            && y >= r.top
+                            && y < r.bottom
+                        {
                             return raw;
                         }
                     }

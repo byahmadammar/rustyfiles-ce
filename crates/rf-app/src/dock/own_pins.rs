@@ -24,7 +24,9 @@ pub fn path() -> Option<PathBuf> {
 pub fn effective_pins() -> Vec<PinnedApp> {
     // the list the island showed last; it stays while the file cannot be read for a moment
     static LAST_OWN: std::sync::Mutex<Option<Vec<PinnedApp>>> = std::sync::Mutex::new(None);
-    let Some(p) = path() else { return rf_win::dock::pins::read_pins() };
+    let Some(p) = path() else {
+        return rf_win::dock::pins::read_pins();
+    };
     // (a pinned app that updated itself into a new version folder is followed there first, or it would drop off the island)
     ownpins::heal(&p);
     let mut last = LAST_OWN.lock().unwrap_or_else(|e| e.into_inner());
@@ -34,7 +36,10 @@ pub fn effective_pins() -> Vec<PinnedApp> {
             own
         }
         ownpins::Effective::Unreadable => {
-            log::warn!("dock: {} could not be read; the pins shown before stay", p.display());
+            log::warn!(
+                "dock: {} could not be read; the pins shown before stay",
+                p.display()
+            );
             last.clone().unwrap_or_else(rf_win::dock::pins::read_pins)
         }
         ownpins::Effective::Taskbar => {
@@ -63,7 +68,10 @@ pub fn register(island: WeakEntity<MiddleIsland>, cx: &mut App) {
 
 /// Every middle island that is still there reads the pins again.
 fn reload_islands(cx: &mut App) {
-    let islands: Vec<WeakEntity<MiddleIsland>> = cx.try_global::<Islands>().map(|i| i.0.clone()).unwrap_or_default();
+    let islands: Vec<WeakEntity<MiddleIsland>> = cx
+        .try_global::<Islands>()
+        .map(|i| i.0.clone())
+        .unwrap_or_default();
     for island in islands {
         let _ = island.update(cx, |me, cx| me.reload_pins(cx));
     }
@@ -72,13 +80,27 @@ fn reload_islands(cx: &mut App) {
 /// Pins (`pin`) or unpins an app on the dock's own list, on a worker thread; the island reads the list again when it is written.
 pub fn set_pinned(app: DockApp, pin: bool, cx: &mut App) {
     cx.spawn(async move |cx| {
-        let done = cx.background_executor().spawn(async move { apply(&app, pin) }).await;
+        let done = cx
+            .background_executor()
+            .spawn(async move { apply(&app, pin) })
+            .await;
         match done {
             Ok(Changed::Written) => {
-                log::info!("dock: {} {} the dock's own pin list", if pin { "pinned" } else { "took off" }, if pin { "to" } else { "from" });
+                log::info!(
+                    "dock: {} {} the dock's own pin list",
+                    if pin { "pinned" } else { "took off" },
+                    if pin { "to" } else { "from" }
+                );
                 cx.update(reload_islands);
             }
-            Ok(Changed::Same) => log::info!("dock: the pin list needed no change ({} for the app of the menu)", if pin { "it is already on it, or cannot be pinned" } else { "it is not on the dock's own list" }),
+            Ok(Changed::Same) => log::info!(
+                "dock: the pin list needed no change ({} for the app of the menu)",
+                if pin {
+                    "it is already on it, or cannot be pinned"
+                } else {
+                    "it is not on the dock's own list"
+                }
+            ),
             Err(e) => log::warn!("dock: cannot change the pin list: {e:?}"),
         }
     })
@@ -92,10 +114,17 @@ pub fn set_pinned(app: DockApp, pin: bool, cx: &mut App) {
 /// island had already shown the new order, so that the drop does not flicker).
 pub fn set_order(placed: Vec<Placed>, before: Vec<String>, cx: &mut App) {
     cx.spawn(async move |cx| {
-        let done = cx.background_executor().spawn(async move { apply_with(|f| f.apply_order(&placed, &before, |p| p.exists())) }).await;
+        let done = cx
+            .background_executor()
+            .spawn(async move { apply_with(|f| f.apply_order(&placed, &before, |p| p.exists())) })
+            .await;
         match done {
-            Ok(Changed::Written) => log::info!("dock: wrote the dragged order to the dock's own pin list"),
-            Ok(Changed::Same) => log::info!("dock: the dragged order needed no change in the pin list"),
+            Ok(Changed::Written) => {
+                log::info!("dock: wrote the dragged order to the dock's own pin list")
+            }
+            Ok(Changed::Same) => {
+                log::info!("dock: the dragged order needed no change in the pin list")
+            }
             Err(e) => log::warn!("dock: cannot write the dragged order to the pin list: {e:?}"),
         }
         cx.update(reload_islands);
@@ -121,9 +150,16 @@ pub fn pin_start_app(app: rf_win::apps::App, cx: &mut App) {
 }
 
 /// Pins a desktop virtual icon (e.g. This PC, Recycle Bin, User Files, Control Panel, Network) to the dock's pin list.
-pub fn pin_desktop_virtual(kind: rf_core::desktop::virtuals::VirtualKind, name: String, cx: &mut App) {
+pub fn pin_desktop_virtual(
+    kind: rf_core::desktop::virtuals::VirtualKind,
+    name: String,
+    cx: &mut App,
+) {
     cx.spawn(async move |cx| {
-        let done = cx.background_executor().spawn(async move { apply_desktop_virtual(kind, name) }).await;
+        let done = cx
+            .background_executor()
+            .spawn(async move { apply_desktop_virtual(kind, name) })
+            .await;
         match done {
             Ok(Changed::Written) => {
                 log::info!("dock: pinned {kind:?} to the dock's own pin list");
@@ -139,13 +175,18 @@ pub fn pin_desktop_virtual(kind: rf_core::desktop::virtuals::VirtualKind, name: 
 /// Pins a desktop shortcut (`.lnk`), executable (`.exe`), or folder to the dock's pin list.
 pub fn pin_desktop_path(path: PathBuf, is_dir: bool, name: String, cx: &mut App) {
     cx.spawn(async move |cx| {
-        let done = cx.background_executor().spawn(async move { apply_desktop_path(&path, is_dir, name) }).await;
+        let done = cx
+            .background_executor()
+            .spawn(async move { apply_desktop_path(&path, is_dir, name) })
+            .await;
         match done {
             Ok(Changed::Written) => {
                 log::info!("dock: pinned desktop item to the dock's own pin list");
                 cx.update(reload_islands);
             }
-            Ok(Changed::Same) => log::info!("dock: desktop item is already pinned on the dock or cannot be pinned"),
+            Ok(Changed::Same) => {
+                log::info!("dock: desktop item is already pinned on the dock or cannot be pinned")
+            }
             Err(e) => log::warn!("dock: cannot pin desktop item to the dock: {e:?}"),
         }
     })
@@ -156,23 +197,37 @@ fn windows_root() -> PathBuf {
     PathBuf::from(std::env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into()))
 }
 
-fn apply_desktop_virtual(kind: rf_core::desktop::virtuals::VirtualKind, name: String) -> Result<Changed, ownpins::ChangeError> {
+fn apply_desktop_virtual(
+    kind: rf_core::desktop::virtuals::VirtualKind,
+    name: String,
+) -> Result<Changed, ownpins::ChangeError> {
     use ownpins::{IconRec, LaunchRec, OwnPin};
     use rf_core::desktop::virtuals::VirtualKind;
     let parsing = kind.parsing_name();
     let launch = match kind {
-        VirtualKind::ControlPanel => LaunchRec::Exe { path: windows_root().join("System32").join("control.exe"), args: String::new() },
+        VirtualKind::ControlPanel => LaunchRec::Exe {
+            path: windows_root().join("System32").join("control.exe"),
+            args: String::new(),
+        },
         VirtualKind::UserFiles => {
-            let exe = std::env::current_exe().map_err(|e| ownpins::ChangeError::Disk(e.to_string()))?;
+            let exe =
+                std::env::current_exe().map_err(|e| ownpins::ChangeError::Disk(e.to_string()))?;
             let args = rf_win::desktop::items::profile_dir()
                 .map(|p| format!("\"{}\"", p.display()))
                 .unwrap_or_else(|| parsing.clone());
             LaunchRec::Exe { path: exe, args }
         }
-        VirtualKind::Network => LaunchRec::Exe { path: windows_root().join("explorer.exe"), args: parsing.clone() },
+        VirtualKind::Network => LaunchRec::Exe {
+            path: windows_root().join("explorer.exe"),
+            args: parsing.clone(),
+        },
         VirtualKind::ThisPc | VirtualKind::RecycleBin => {
-            let exe = std::env::current_exe().map_err(|e| ownpins::ChangeError::Disk(e.to_string()))?;
-            LaunchRec::Exe { path: exe, args: parsing.clone() }
+            let exe =
+                std::env::current_exe().map_err(|e| ownpins::ChangeError::Disk(e.to_string()))?;
+            LaunchRec::Exe {
+                path: exe,
+                args: parsing.clone(),
+            }
         }
     };
     let pin = OwnPin {
@@ -185,29 +240,51 @@ fn apply_desktop_virtual(kind: rf_core::desktop::virtuals::VirtualKind, name: St
     apply_with(|f| f.pin_custom(pin))
 }
 
-fn apply_desktop_path(path: &std::path::Path, is_dir: bool, name: String) -> Result<Changed, ownpins::ChangeError> {
+fn apply_desktop_path(
+    path: &std::path::Path,
+    is_dir: bool,
+    name: String,
+) -> Result<Changed, ownpins::ChangeError> {
     use ownpins::{IconRec, LaunchRec, OwnPin};
     if is_dir {
         let exe = std::env::current_exe().map_err(|e| ownpins::ChangeError::Disk(e.to_string()))?;
         let pin = OwnPin {
             name,
-            aumid: Some(format!("rustyfiles:folder:{}", path.to_string_lossy().to_lowercase())),
+            aumid: Some(format!(
+                "rustyfiles:folder:{}",
+                path.to_string_lossy().to_lowercase()
+            )),
             exe: None,
-            launch: LaunchRec::Exe { path: exe, args: format!("\"{}\"", path.display()) },
-            icon: IconRec::File { path: path.to_path_buf() },
+            launch: LaunchRec::Exe {
+                path: exe,
+                args: format!("\"{}\"", path.display()),
+            },
+            icon: IconRec::File {
+                path: path.to_path_buf(),
+            },
         };
         return apply_with(|f| f.pin_custom(pin));
     }
-    let ext = path.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
+    let ext = path
+        .extension()
+        .map(|e| e.to_string_lossy().to_ascii_lowercase())
+        .unwrap_or_default();
     if ext == "lnk" {
-        let Some(cfg_path) = self::path() else { return Err(ownpins::ChangeError::Disk("no config folder".into())) };
+        let Some(cfg_path) = self::path() else {
+            return Err(ownpins::ChangeError::Disk("no config folder".into()));
+        };
         let copies = cfg_path.parent().map(|d| d.join(COPIES));
-        let target = copies.as_deref().and_then(|dir| copy_shortcut(path, dir)).unwrap_or_else(|| path.to_path_buf());
+        let target = copies
+            .as_deref()
+            .and_then(|dir| copy_shortcut(path, dir))
+            .unwrap_or_else(|| path.to_path_buf());
         let pin = OwnPin {
             name,
             aumid: None,
             exe: None,
-            launch: LaunchRec::Link { path: target.clone() },
+            launch: LaunchRec::Link {
+                path: target.clone(),
+            },
             icon: IconRec::File { path: target },
         };
         return apply_with(|f| f.pin_custom(pin));
@@ -217,8 +294,13 @@ fn apply_desktop_path(path: &std::path::Path, is_dir: bool, name: String) -> Res
             name,
             aumid: None,
             exe: Some(path.to_string_lossy().to_lowercase()),
-            launch: LaunchRec::Exe { path: path.to_path_buf(), args: String::new() },
-            icon: IconRec::File { path: path.to_path_buf() },
+            launch: LaunchRec::Exe {
+                path: path.to_path_buf(),
+                args: String::new(),
+            },
+            icon: IconRec::File {
+                path: path.to_path_buf(),
+            },
         };
         return apply_with(|f| f.pin_custom(pin));
     }
@@ -227,10 +309,14 @@ fn apply_desktop_path(path: &std::path::Path, is_dir: bool, name: String) -> Res
 
 fn apply_start_app(app: &rf_win::apps::App) -> Result<Changed, ownpins::ChangeError> {
     use rf_win::dock::startdrag;
-    let Some(path) = path() else { return Err(ownpins::ChangeError::Disk("no config folder".into())) };
+    let Some(path) = path() else {
+        return Err(ownpins::ChangeError::Disk("no config folder".into()));
+    };
     // (the shortcut and the shell are asked for before the file is touched; an app that cannot be pinned changes nothing)
     let shortcut = startdrag::shortcut_of(app);
-    let Some(pin) = startdrag::dock_pin_of(app, shortcut.as_deref()) else { return Ok(Changed::Same) };
+    let Some(pin) = startdrag::dock_pin_of(app, shortcut.as_deref()) else {
+        return Ok(Changed::Same);
+    };
     let folder = path.parent().map(|d| d.join(COPIES));
     let copy_links = {
         let folder = folder.clone();
@@ -249,11 +335,21 @@ fn apply_start_app(app: &rf_win::apps::App) -> Result<Changed, ownpins::ChangeEr
 }
 
 fn apply(app: &DockApp, pin: bool) -> Result<Changed, ownpins::ChangeError> {
-    apply_with(|f| if pin { f.pin_with(app, |p| p.exists()) } else { f.unpin(app) })
+    apply_with(|f| {
+        if pin {
+            f.pin_with(app, |p| p.exists())
+        } else {
+            f.unpin(app)
+        }
+    })
 }
 
-fn apply_with(edit: impl FnOnce(&mut ownpins::PinFile) -> bool) -> Result<Changed, ownpins::ChangeError> {
-    let Some(path) = path() else { return Err(ownpins::ChangeError::Disk("no config folder".into())) };
+fn apply_with(
+    edit: impl FnOnce(&mut ownpins::PinFile) -> bool,
+) -> Result<Changed, ownpins::ChangeError> {
+    let Some(path) = path() else {
+        return Err(ownpins::ChangeError::Disk("no config folder".into()));
+    };
     // (the taskbar's pins are asked for only when the list has not been seeded yet; their shortcuts are copied into the dock's own
     // folder only after the change is known to be made, so that the list does not depend on Windows' pin folder any more and a change
     // that changes nothing leaves nothing behind)
@@ -272,7 +368,11 @@ const SEED_RETRY_PAUSE: std::time::Duration = std::time::Duration::from_secs(1);
 
 /// Calls `attempt` up to `attempts` times, running `pause` with the 1-based failed attempt number between tries, and returns the
 /// first `Some` or `None` once every attempt gives `None`.
-fn retry_attempts<T>(attempts: usize, mut attempt: impl FnMut() -> Option<T>, mut pause: impl FnMut(usize)) -> Option<T> {
+fn retry_attempts<T>(
+    attempts: usize,
+    mut attempt: impl FnMut() -> Option<T>,
+    mut pause: impl FnMut(usize),
+) -> Option<T> {
     for n in 1..=attempts {
         if let Some(value) = attempt() {
             return Some(value);
@@ -293,18 +393,30 @@ fn read_taskbar_for_seed() -> Option<Vec<PinnedApp>> {
     // tell why; issue 3459, a single 15 s STA timeout left dock-pins.json unseeded until the user pinned again, so retry briefly)
     let Some(reports) = retry_attempts(
         SEED_ATTEMPTS,
-        || rf_win::sta::call(std::time::Duration::from_secs(15), || pins::inspect_pins(&pins::RealDisk)),
+        || {
+            rf_win::sta::call(std::time::Duration::from_secs(15), || {
+                pins::inspect_pins(&pins::RealDisk)
+            })
+        },
         |attempt| {
-            log::warn!("dock: the shell did not answer with the taskbar's pins in time (attempt {attempt}/{SEED_ATTEMPTS}); retrying");
+            log::warn!(
+                "dock: the shell did not answer with the taskbar's pins in time (attempt {attempt}/{SEED_ATTEMPTS}); retrying"
+            );
             std::thread::sleep(SEED_RETRY_PAUSE);
         },
     ) else {
-        log::warn!("dock: the shell did not answer with the taskbar's pins in time; nothing is seeded now");
+        log::warn!(
+            "dock: the shell did not answer with the taskbar's pins in time; nothing is seeded now"
+        );
         return None;
     };
     let apps: Vec<PinnedApp> = reports.iter().filter_map(|r| r.app.clone()).collect();
     if !apps.is_empty() {
-        log::info!("dock: {} of the taskbar's {} pins are copied to the Dock", apps.len(), reports.len());
+        log::info!(
+            "dock: {} of the taskbar's {} pins are copied to the Dock",
+            apps.len(),
+            reports.len()
+        );
         return Some(apps);
     }
     let listed = match pins::pin_folder() {
@@ -316,10 +428,15 @@ fn read_taskbar_for_seed() -> Option<Vec<PinnedApp>> {
     };
     let unreadable = reports.iter().filter(|r| r.facts.is_none()).count();
     if ownpins::empty_read_is_believable(listed, unreadable) {
-        log::info!("dock: the taskbar has no pins that are apps ({} entries, folder listed: {listed}); the Dock begins with its places only", reports.len());
+        log::info!(
+            "dock: the taskbar has no pins that are apps ({} entries, folder listed: {listed}); the Dock begins with its places only",
+            reports.len()
+        );
         Some(apps)
     } else {
-        log::warn!("dock: the taskbar's pins came back empty but could not be read properly (folder listed: {listed}, unreadable shortcuts: {unreadable}); nothing is seeded");
+        log::warn!(
+            "dock: the taskbar's pins came back empty but could not be read properly (folder listed: {listed}, unreadable shortcuts: {unreadable}); nothing is seeded"
+        );
         None
     }
 }
@@ -350,8 +467,15 @@ mod tests {
         let copy = copy_shortcut(&original, &copies).unwrap();
         assert_eq!(copy, copies.join("Original.lnk"));
         assert_eq!(std::fs::read(&copy).unwrap(), b"link bytes");
-        assert_eq!(std::fs::read(&original).unwrap(), b"link bytes", "the original is untouched");
-        assert!(copy_shortcut(&dir.join("missing.lnk"), &copies).is_none(), "a shortcut that is not there gives no copy");
+        assert_eq!(
+            std::fs::read(&original).unwrap(),
+            b"link bytes",
+            "the original is untouched"
+        );
+        assert!(
+            copy_shortcut(&dir.join("missing.lnk"), &copies).is_none(),
+            "a shortcut that is not there gives no copy"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -383,7 +507,11 @@ mod tests {
         );
         assert_eq!(got, Some(7));
         assert_eq!(calls, 2, "stops as soon as an attempt answers");
-        assert_eq!(pauses, vec![1], "pauses once after the timed-out first attempt");
+        assert_eq!(
+            pauses,
+            vec![1],
+            "pauses once after the timed-out first attempt"
+        );
 
         let mut calls = 0usize;
         let mut pauses = Vec::new();
@@ -397,7 +525,11 @@ mod tests {
         );
         assert_eq!(got, None);
         assert_eq!(calls, 3, "tries up to the limit before giving up");
-        assert_eq!(pauses, vec![1, 2], "does not pause after the last failed attempt");
+        assert_eq!(
+            pauses,
+            vec![1, 2],
+            "does not pause after the last failed attempt"
+        );
 
         let mut calls = 0usize;
         let mut pauses = Vec::new();

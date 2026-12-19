@@ -23,23 +23,40 @@ fn main() {
     }
     let frame = frame.expect("the clip has fewer frames");
     let p = dec.read_back(&frame).expect("read back");
-    println!("{}x{} {}-bit, POC {}, adapter {}", p.width, p.height, p.bit_depth, frame.poc, dec.adapter());
+    println!(
+        "{}x{} {}-bit, POC {}, adapter {}",
+        p.width,
+        p.height,
+        p.bit_depth,
+        frame.poc,
+        dec.adapter()
+    );
 
     let (w, h) = (p.width as usize, p.height as usize);
-    println!("mean luma {:.1}", p.y.iter().map(|&v| v as f64).sum::<f64>() / p.y.len() as f64);
+    println!(
+        "mean luma {:.1}",
+        p.y.iter().map(|&v| v as f64).sum::<f64>() / p.y.len() as f64
+    );
     let shift = p.bit_depth as u32 - 8;
     let mut rgb = Vec::with_capacity(w * h * 3);
     for y in 0..h {
         for x in 0..w {
             let yy = (p.y[y * w + x] >> shift) as f32;
             let c = (y / 2) * w + (x / 2) * 2;
-            let (u, v) = ((p.uv[c] >> shift) as f32 - 128.0, (p.uv[c + 1] >> shift) as f32 - 128.0);
+            let (u, v) = (
+                (p.uv[c] >> shift) as f32 - 128.0,
+                (p.uv[c + 1] >> shift) as f32 - 128.0,
+            );
             let l = (yy - 16.0) * (255.0 / 219.0);
             let (u, v) = (u * (255.0 / 224.0), v * (255.0 / 224.0));
             let r = l + 1.5748 * v;
             let g = l - 0.1873 * u - 0.4681 * v;
             let b = l + 1.8556 * u;
-            rgb.extend_from_slice(&[r.clamp(0.0, 255.0) as u8, g.clamp(0.0, 255.0) as u8, b.clamp(0.0, 255.0) as u8]);
+            rgb.extend_from_slice(&[
+                r.clamp(0.0, 255.0) as u8,
+                g.clamp(0.0, 255.0) as u8,
+                b.clamp(0.0, 255.0) as u8,
+            ]);
         }
     }
     std::fs::write(&args[1], png(w as u32, h as u32, &rgb)).expect("write");

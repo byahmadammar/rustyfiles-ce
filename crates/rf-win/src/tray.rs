@@ -13,15 +13,17 @@ use parking_lot::Mutex;
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Shell::{
-    NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_SHOWTIP, NIF_TIP, NIIF_INFO, NIIF_RESPECT_QUIET_TIME, NIM_ADD, NIM_DELETE,
-    NIM_MODIFY, NIM_SETVERSION, NIN_SELECT, NOTIFYICON_VERSION_4, NOTIFYICONDATAW, Shell_NotifyIconW,
+    NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_SHOWTIP, NIF_TIP, NIIF_INFO, NIIF_RESPECT_QUIET_TIME,
+    NIM_ADD, NIM_DELETE, NIM_MODIFY, NIM_SETVERSION, NIN_SELECT, NOTIFYICON_VERSION_4,
+    NOTIFYICONDATAW, Shell_NotifyIconW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DispatchMessageW, GetCursorPos,
-    GetMessageW, GetSystemMetrics, HICON, IMAGE_ICON, LR_DEFAULTCOLOR, LoadImageW, MF_SEPARATOR, MF_STRING, MSG,
-    PostMessageW, RegisterClassW, RegisterWindowMessageW, SM_CXSMICON, SM_CYSMICON, SetForegroundWindow,
-    TPM_BOTTOMALIGN, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu, TranslateMessage, WM_APP, WM_CONTEXTMENU,
-    WM_LBUTTONDBLCLK, WM_LBUTTONUP, WNDCLASSW, WS_EX_TOOLWINDOW, WS_POPUP,
+    AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DispatchMessageW,
+    GetCursorPos, GetMessageW, GetSystemMetrics, HICON, IMAGE_ICON, LR_DEFAULTCOLOR, LoadImageW,
+    MF_SEPARATOR, MF_STRING, MSG, PostMessageW, RegisterClassW, RegisterWindowMessageW,
+    SM_CXSMICON, SM_CYSMICON, SetForegroundWindow, TPM_BOTTOMALIGN, TPM_RETURNCMD, TPM_RIGHTBUTTON,
+    TrackPopupMenu, TranslateMessage, WM_APP, WM_CONTEXTMENU, WM_LBUTTONDBLCLK, WM_LBUTTONUP,
+    WNDCLASSW, WS_EX_TOOLWINDOW, WS_POPUP,
 };
 use windows::core::{PCWSTR, w};
 
@@ -49,7 +51,10 @@ pub struct Labels {
 enum Cmd {
     Show(Labels),
     Hide,
-    Notify { title: String, body: String },
+    Notify {
+        title: String,
+        body: String,
+    },
     /// The icon file changed ([`set_icon_file`]).
     Icon,
 }
@@ -80,10 +85,28 @@ fn tray() -> &'static Tray {
             .spawn(move || unsafe {
                 let hinst = GetModuleHandleW(None).unwrap_or_default();
                 let class = w!("rustyfiles.Tray");
-                let wc = WNDCLASSW { lpfnWndProc: Some(wndproc), hInstance: hinst.into(), lpszClassName: class, ..Default::default() };
+                let wc = WNDCLASSW {
+                    lpfnWndProc: Some(wndproc),
+                    hInstance: hinst.into(),
+                    lpszClassName: class,
+                    ..Default::default()
+                };
                 RegisterClassW(&wc);
-                let hwnd = CreateWindowExW(WS_EX_TOOLWINDOW, class, w!(""), WS_POPUP, 0, 0, 0, 0, None, None, Some(hinst.into()), None)
-                    .unwrap_or_default();
+                let hwnd = CreateWindowExW(
+                    WS_EX_TOOLWINDOW,
+                    class,
+                    w!(""),
+                    WS_POPUP,
+                    0,
+                    0,
+                    0,
+                    0,
+                    None,
+                    None,
+                    Some(hinst.into()),
+                    None,
+                )
+                .unwrap_or_default();
                 let _ = tx.send(hwnd.0 as isize);
                 let mut msg = MSG::default();
                 while GetMessageW(&mut msg, None, 0, 0).as_bool() {
@@ -93,7 +116,11 @@ fn tray() -> &'static Tray {
             })
             .expect("spawn tray thread");
         let hwnd = rx.recv().unwrap_or(0);
-        Tray { hwnd, queue: Mutex::new(VecDeque::new()), on_event: Mutex::new(None) }
+        Tray {
+            hwnd,
+            queue: Mutex::new(VecDeque::new()),
+            on_event: Mutex::new(None),
+        }
     })
 }
 
@@ -135,7 +162,10 @@ pub fn set_icon_file(file: Option<&str>) {
 
 /// A notification (toast) from rustyfiles. Respects Focus Assist / quiet hours.
 pub fn notify(title: &str, body: &str) {
-    post(Cmd::Notify { title: title.to_string(), body: body.to_string() });
+    post(Cmd::Notify {
+        title: title.to_string(),
+        body: body.to_string(),
+    });
 }
 
 fn copy_into(dst: &mut [u16], s: &str) {
@@ -148,15 +178,25 @@ fn app_icon() -> HICON {
     unsafe {
         let file = ICON_FILE.lock().clone();
         // (one that cannot be read: the program's own)
-        if let Some(icon) = (!file.is_empty()).then(|| crate::app_icon::load_window_icon(Some(&file), GetSystemMetrics(SM_CXSMICON))).flatten() {
+        if let Some(icon) = (!file.is_empty())
+            .then(|| crate::app_icon::load_window_icon(Some(&file), GetSystemMetrics(SM_CXSMICON)))
+            .flatten()
+        {
             return icon;
         }
         let hinst = GetModuleHandleW(None).unwrap_or_default();
         let (cx, cy) = (GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON));
         // resource id 1 = the app icon (rustyfiles.rc)
-        LoadImageW(Some(hinst.into()), PCWSTR(1 as *const u16), IMAGE_ICON, cx, cy, LR_DEFAULTCOLOR)
-            .map(|h| HICON(h.0))
-            .unwrap_or_default()
+        LoadImageW(
+            Some(hinst.into()),
+            PCWSTR(1 as *const u16),
+            IMAGE_ICON,
+            cx,
+            cy,
+            LR_DEFAULTCOLOR,
+        )
+        .map(|h| HICON(h.0))
+        .unwrap_or_default()
     }
 }
 
@@ -231,7 +271,8 @@ fn run_commands(hwnd: HWND) {
                 }
             }
             Cmd::Notify { title, body } => {
-                let temporary = ensure_icon(hwnd, "rustyfiles") && STATE.with(|s| s.borrow().0.is_none());
+                let temporary =
+                    ensure_icon(hwnd, "rustyfiles") && STATE.with(|s| s.borrow().0.is_none());
                 let mut nid = base(hwnd);
                 nid.uFlags = NIF_INFO;
                 nid.dwInfoFlags = NIIF_INFO | NIIF_RESPECT_QUIET_TIME;
@@ -246,7 +287,8 @@ fn run_commands(hwnd: HWND) {
                     std::thread::spawn(move || {
                         std::thread::sleep(std::time::Duration::from_secs(8));
                         unsafe {
-                            let _ = PostMessageW(Some(HWND(h as *mut _)), WM_CMD, WPARAM(1), LPARAM(0));
+                            let _ =
+                                PostMessageW(Some(HWND(h as *mut _)), WM_CMD, WPARAM(1), LPARAM(0));
                         }
                     });
                 }
@@ -276,10 +318,14 @@ thread_local! {
 }
 
 fn first_of_gesture() -> bool {
-    let double_click = u64::from(unsafe { windows::Win32::UI::Input::KeyboardAndMouse::GetDoubleClickTime() });
+    let double_click =
+        u64::from(unsafe { windows::Win32::UI::Input::KeyboardAndMouse::GetDoubleClickTime() });
     LAST_OPEN.with(|last| {
         let now = std::time::Instant::now();
-        let first = starts_gesture(last.get().map(|t| now.duration_since(t).as_millis() as u64), double_click);
+        let first = starts_gesture(
+            last.get().map(|t| now.duration_since(t).as_millis() as u64),
+            double_click,
+        );
         // (every message moves the mark: a double click's five are each within reach of the one before)
         last.set(Some(now));
         first
@@ -295,7 +341,9 @@ fn fire(e: TrayEvent) {
 }
 
 fn menu(hwnd: HWND) {
-    let Some(l) = STATE.with(|s| s.borrow().0.clone()) else { return };
+    let Some(l) = STATE.with(|s| s.borrow().0.clone()) else {
+        return;
+    };
     unsafe {
         let Ok(m) = CreatePopupMenu() else { return };
         let ws = |s: &str| -> Vec<u16> { s.encode_utf16().chain(std::iter::once(0)).collect() };
@@ -317,7 +365,15 @@ fn menu(hwnd: HWND) {
         // dark or light as the app is, like its other Windows menus (the tray icon's menu was always light: Discord, 2026-11-23,
         // "when i right click its light, not dark - despite me having darkmode in win11 and same in rustyfiles")
         crate::menu_theme::apply();
-        let id = TrackPopupMenu(m, TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_BOTTOMALIGN, pt.x, pt.y, Some(0), hwnd, None);
+        let id = TrackPopupMenu(
+            m,
+            TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_BOTTOMALIGN,
+            pt.x,
+            pt.y,
+            Some(0),
+            hwnd,
+            None,
+        );
         let _ = DestroyMenu(m);
         match id.0 {
             1 => fire(TrayEvent::Open),
@@ -331,7 +387,8 @@ fn menu(hwnd: HWND) {
 
 unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     static TASKBAR_CREATED: OnceLock<u32> = OnceLock::new();
-    let taskbar_created = *TASKBAR_CREATED.get_or_init(|| unsafe { RegisterWindowMessageW(w!("TaskbarCreated")) });
+    let taskbar_created =
+        *TASKBAR_CREATED.get_or_init(|| unsafe { RegisterWindowMessageW(w!("TaskbarCreated")) });
     match msg {
         WM_CMD => {
             if wp.0 == 1 {
@@ -376,7 +433,10 @@ mod tests {
     fn the_messages_of_one_click_are_one_open() {
         assert!(super::starts_gesture(None, 500), "the first ever");
         for after in [0, 10, 120, 500, 750] {
-            assert!(!super::starts_gesture(Some(after), 500), "{after} ms after the last one: the same gesture");
+            assert!(
+                !super::starts_gesture(Some(after), 500),
+                "{after} ms after the last one: the same gesture"
+            );
         }
         assert!(super::starts_gesture(Some(751), 500));
         assert!(super::starts_gesture(Some(60_000), 500));

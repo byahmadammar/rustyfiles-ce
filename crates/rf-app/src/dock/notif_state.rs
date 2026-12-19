@@ -33,7 +33,14 @@ impl Global for NotifState {}
 /// Sets the state up (nothing runs yet): called once, when the right island exists.
 pub fn init(right: Entity<RightIsland>, cx: &mut App) {
     let (tx, mut rx) = futures::channel::mpsc::unbounded::<DotCount>();
-    cx.set_global(NotifState { access: Access::NotAsked, count: 0, dot: None, panel_open: false, right, tx });
+    cx.set_global(NotifState {
+        access: Access::NotAsked,
+        count: 0,
+        dot: None,
+        panel_open: false,
+        right,
+        tx,
+    });
     cx.spawn(async move |cx| {
         while let Some(c) = rx.next().await {
             cx.update(|cx| apply(c, cx));
@@ -76,7 +83,9 @@ pub fn sync(cx: &mut App) {
     if !cx.has_global::<NotifState>() {
         return;
     }
-    let on = cx.try_global::<crate::settings::Settings>().is_none_or(|s| s.dock_own_notifications);
+    let on = cx
+        .try_global::<crate::settings::Settings>()
+        .is_none_or(|s| s.dock_own_notifications);
     let running = cx.global::<NotifState>().dot.is_some();
     if on == running {
         return;
@@ -86,7 +95,10 @@ pub fn sync(cx: &mut App) {
         let dot = toasts::hint::start(move |c| {
             let _ = tx.unbounded_send(c);
         });
-        log::debug!("notifications: the badge's count is followed (the folder is watched: {})", dot.hinted());
+        log::debug!(
+            "notifications: the badge's count is followed (the folder is watched: {})",
+            dot.hinted()
+        );
         let s = cx.global_mut::<NotifState>();
         // (switched on while the panel is open: the worker starts paused)
         dot.pause(s.panel_open);
@@ -117,7 +129,9 @@ pub fn panel_open(open: bool, cx: &mut App) {
 
 /// The number on the bell's badge (issue 1953): the count of notifications, while the badge is worn.
 pub fn badge(cx: &App) -> Option<usize> {
-    cx.try_global::<NotifState>().filter(|s| s.dot.is_some() && toasts::dot_visible(s.access, s.count)).map(|s| s.count)
+    cx.try_global::<NotifState>()
+        .filter(|s| s.dot.is_some() && toasts::dot_visible(s.access, s.count))
+        .map(|s| s.count)
 }
 
 /// The open panel found this: the badge follows at once, and the worker takes it as the count.

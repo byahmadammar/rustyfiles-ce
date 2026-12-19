@@ -14,7 +14,8 @@ fn sample(pid: u64) -> Vec<(u64, u32)> {
     let mut buf = vec![0u8; 4 << 20];
     loop {
         let mut ret = 0u32;
-        let st = unsafe { NtQuerySystemInformation(5, buf.as_mut_ptr(), buf.len() as u32, &mut ret) };
+        let st =
+            unsafe { NtQuerySystemInformation(5, buf.as_mut_ptr(), buf.len() as u32, &mut ret) };
         if st == 0xC0000004u32 as i32 {
             buf = vec![0u8; ret as usize + (1 << 20)];
             continue;
@@ -46,16 +47,26 @@ fn sample(pid: u64) -> Vec<(u64, u32)> {
 
 fn main() {
     let pid: u64 = std::env::args().nth(1).expect("pid").parse().unwrap();
-    let secs: f64 = std::env::args().nth(2).and_then(|s| s.parse().ok()).unwrap_or(10.0);
+    let secs: f64 = std::env::args()
+        .nth(2)
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(10.0);
     let (a, t0) = (sample(pid), Instant::now());
     std::thread::sleep(Duration::from_secs_f64(secs));
     let (b, el) = (sample(pid), t0.elapsed().as_secs_f64());
     let mut rows: Vec<(f64, u64)> = b
         .iter()
-        .filter_map(|(id, c)| a.iter().find(|(i, _)| i == id).map(|(_, c0)| (c.wrapping_sub(*c0) as f64 / el, *id)))
+        .filter_map(|(id, c)| {
+            a.iter()
+                .find(|(i, _)| i == id)
+                .map(|(_, c0)| (c.wrapping_sub(*c0) as f64 / el, *id))
+        })
         .collect();
     rows.sort_by(|x, y| y.0.total_cmp(&x.0));
-    println!("{} threads, {el:.1} s between the two samples; context switches per second, top 12:", rows.len());
+    println!(
+        "{} threads, {el:.1} s between the two samples; context switches per second, top 12:",
+        rows.len()
+    );
     for (r, id) in rows.iter().take(12) {
         println!("{r:>8.1}/s  thread {id}");
     }

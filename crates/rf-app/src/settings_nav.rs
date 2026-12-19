@@ -119,65 +119,410 @@ impl SubInfo {
     }
 }
 
-const fn s(sub: Sub, cat: Cat, icon: L, name: &'static str, blurb: &'static str, ready: bool) -> SubInfo {
-    SubInfo { sub, cat, icon, name, blurb, ready }
+const fn s(
+    sub: Sub,
+    cat: Cat,
+    icon: L,
+    name: &'static str,
+    blurb: &'static str,
+    ready: bool,
+) -> SubInfo {
+    SubInfo {
+        sub,
+        cat,
+        icon,
+        name,
+        blurb,
+        ready,
+    }
 }
 
 /// Every sub-page, in the order of its category's cards.
 pub static SUBS: [SubInfo; 47] = [
-    s(Sub::GeneralLanguage, Cat::General, L::Languages, "Dil ve bölge", "Arayüzün dili, tarih ve boyut biçimi", true),
-    s(Sub::GeneralStartup, Cat::General, L::Power, "Başlangıç", "Açılışta ne açılır, Windows ile başlatma, arka planda çalışma", true),
-    s(Sub::GeneralOps, Cat::General, L::ListChecks, "İşlemler ve bildirimler", "Kopyalama ilerlemesi, bitince bildirim ve ses", true),
-    s(Sub::GeneralBackup, Cat::General, L::Archive, "Ayarları yedekle", "Ayarları dışa ve içe aktarma, ayar dosyası", true),
-    s(Sub::GeneralSeasonal, Cat::General, L::Snowflake, "Sezonsal", "Yılbaşı gibi dönemlerin süsleri", true),
-    s(Sub::AppearanceTheme, Cat::Appearance, L::Palette, "Tema ve renkler", "Açık ve koyu tema, arka plan, simge teması, yazı tipi", true),
-    s(Sub::AppearanceWindow, Cat::Appearance, L::AppWindow, "Pencere", "Animasyonlar, menüler, Dosya Gezgini görünümü, durum çubuğu", true),
-    s(Sub::AppearanceBars, Cat::Appearance, L::PanelTop, "Araç ve adres çubuğu", "Araç çubuğunun düğmeleri ve sırası, adres çubuğu", true),
-    s(Sub::AppearanceSidebar, Cat::Appearance, L::PanelLeft, "Kenar çubuğu", "Bölümler, sürücüler, klasör ağacı, satır yoğunluğu", true),
-    s(Sub::AppearanceHome, Cat::Appearance, L::House, "Ana Sayfa", "Ana Sayfa'nın bölümleri", true),
-    s(Sub::Tabs, Cat::Tabs, L::PanelTop, "Sekmeler", "Yeni sekme, son sekme kapanınca, sekme görünümü", true),
-    s(Sub::TwinPane, Cat::Tabs, L::Columns2, "Çift bölme", "İki bölme, yönü ve kapanınca ne olacağı", true),
-    s(Sub::FilesView, Cat::Files, L::Folder, "Görüntüleme", "Gizli öğeler, uzantılar, küçük resimler", true),
-    s(Sub::FilesLayout, Cat::Files, L::LayoutGrid, "Düzen ve sıralama", "Varsayılan düzen, sıralama, gruplama, sütunlar", true),
-    s(Sub::FilesBehaviour, Cat::Files, L::MousePointerClick, "Davranış", "Tek tıklama, klasörde yazmak, seçim", true),
-    s(Sub::FilesDelete, Cat::Files, L::Trash, "Silme ve adlandırma", "Silme onayı, Geri Dönüşüm Kutusu, yeniden adlandırma", true),
-    s(Sub::FilesCopy, Cat::Files, L::Copy, "Kopyalama ve taşıma", "Sürükle-bırak, kopyalama hızı ve doğrulama", true),
-    s(Sub::FilesArchives, Cat::Files, L::FileArchive, "Arşivler", "Arşivleri açma, sıkıştırma ve çıkarma", true),
-    s(Sub::FilesSizes, Cat::Files, L::HardDrive, "Klasör boyutları", "Klasörlerin toplam boyutu, ağ sürücüleri, Everything", true),
-    s(Sub::FilesPreview, Cat::Files, L::PanelRight, "Önizleme paneli", "Yeri ve gösterdiği bilgiler", true),
-    s(Sub::Tags, Cat::Files, L::Tag, "Etiketler", "Etiketlerin adları ve renkleri", true),
-    s(Sub::Aliases, Cat::Files, L::Bookmark, "Takma adlar", "Klasörlere kısa adlar", true),
-    s(Sub::FileTypes, Cat::Files, L::FileType, "Dosya türleri", "Hangi dosyanın hangi programla açılacağı", true),
-    s(Sub::ContextMenu, Cat::ContextMenu, L::Menu, "Sağ tık menüsü", "Menüdeki komutlar ve menünün davranışı", true),
-    s(Sub::Shortcuts, Cat::Input, L::Keyboard, "Kısayollar", "Klavye kısayolları, komut paleti", true),
-    s(Sub::Scrolling, Cat::Input, L::Mouse, "Kaydırma ve fare", "Akıcı kaydırma", true),
+    s(
+        Sub::GeneralLanguage,
+        Cat::General,
+        L::Languages,
+        "Dil ve bölge",
+        "Arayüzün dili, tarih ve boyut biçimi",
+        true,
+    ),
+    s(
+        Sub::GeneralStartup,
+        Cat::General,
+        L::Power,
+        "Başlangıç",
+        "Açılışta ne açılır, Windows ile başlatma, arka planda çalışma",
+        true,
+    ),
+    s(
+        Sub::GeneralOps,
+        Cat::General,
+        L::ListChecks,
+        "İşlemler ve bildirimler",
+        "Kopyalama ilerlemesi, bitince bildirim ve ses",
+        true,
+    ),
+    s(
+        Sub::GeneralBackup,
+        Cat::General,
+        L::Archive,
+        "Ayarları yedekle",
+        "Ayarları dışa ve içe aktarma, ayar dosyası",
+        true,
+    ),
+    s(
+        Sub::GeneralSeasonal,
+        Cat::General,
+        L::Snowflake,
+        "Sezonsal",
+        "Yılbaşı gibi dönemlerin süsleri",
+        true,
+    ),
+    s(
+        Sub::AppearanceTheme,
+        Cat::Appearance,
+        L::Palette,
+        "Tema ve renkler",
+        "Açık ve koyu tema, arka plan, simge teması, yazı tipi",
+        true,
+    ),
+    s(
+        Sub::AppearanceWindow,
+        Cat::Appearance,
+        L::AppWindow,
+        "Pencere",
+        "Animasyonlar, menüler, Dosya Gezgini görünümü, durum çubuğu",
+        true,
+    ),
+    s(
+        Sub::AppearanceBars,
+        Cat::Appearance,
+        L::PanelTop,
+        "Araç ve adres çubuğu",
+        "Araç çubuğunun düğmeleri ve sırası, adres çubuğu",
+        true,
+    ),
+    s(
+        Sub::AppearanceSidebar,
+        Cat::Appearance,
+        L::PanelLeft,
+        "Kenar çubuğu",
+        "Bölümler, sürücüler, klasör ağacı, satır yoğunluğu",
+        true,
+    ),
+    s(
+        Sub::AppearanceHome,
+        Cat::Appearance,
+        L::House,
+        "Ana Sayfa",
+        "Ana Sayfa'nın bölümleri",
+        true,
+    ),
+    s(
+        Sub::Tabs,
+        Cat::Tabs,
+        L::PanelTop,
+        "Sekmeler",
+        "Yeni sekme, son sekme kapanınca, sekme görünümü",
+        true,
+    ),
+    s(
+        Sub::TwinPane,
+        Cat::Tabs,
+        L::Columns2,
+        "Çift bölme",
+        "İki bölme, yönü ve kapanınca ne olacağı",
+        true,
+    ),
+    s(
+        Sub::FilesView,
+        Cat::Files,
+        L::Folder,
+        "Görüntüleme",
+        "Gizli öğeler, uzantılar, küçük resimler",
+        true,
+    ),
+    s(
+        Sub::FilesLayout,
+        Cat::Files,
+        L::LayoutGrid,
+        "Düzen ve sıralama",
+        "Varsayılan düzen, sıralama, gruplama, sütunlar",
+        true,
+    ),
+    s(
+        Sub::FilesBehaviour,
+        Cat::Files,
+        L::MousePointerClick,
+        "Davranış",
+        "Tek tıklama, klasörde yazmak, seçim",
+        true,
+    ),
+    s(
+        Sub::FilesDelete,
+        Cat::Files,
+        L::Trash,
+        "Silme ve adlandırma",
+        "Silme onayı, Geri Dönüşüm Kutusu, yeniden adlandırma",
+        true,
+    ),
+    s(
+        Sub::FilesCopy,
+        Cat::Files,
+        L::Copy,
+        "Kopyalama ve taşıma",
+        "Sürükle-bırak, kopyalama hızı ve doğrulama",
+        true,
+    ),
+    s(
+        Sub::FilesArchives,
+        Cat::Files,
+        L::FileArchive,
+        "Arşivler",
+        "Arşivleri açma, sıkıştırma ve çıkarma",
+        true,
+    ),
+    s(
+        Sub::FilesSizes,
+        Cat::Files,
+        L::HardDrive,
+        "Klasör boyutları",
+        "Klasörlerin toplam boyutu, ağ sürücüleri, Everything",
+        true,
+    ),
+    s(
+        Sub::FilesPreview,
+        Cat::Files,
+        L::PanelRight,
+        "Önizleme paneli",
+        "Yeri ve gösterdiği bilgiler",
+        true,
+    ),
+    s(
+        Sub::Tags,
+        Cat::Files,
+        L::Tag,
+        "Etiketler",
+        "Etiketlerin adları ve renkleri",
+        true,
+    ),
+    s(
+        Sub::Aliases,
+        Cat::Files,
+        L::Bookmark,
+        "Takma adlar",
+        "Klasörlere kısa adlar",
+        true,
+    ),
+    s(
+        Sub::FileTypes,
+        Cat::Files,
+        L::FileType,
+        "Dosya türleri",
+        "Hangi dosyanın hangi programla açılacağı",
+        true,
+    ),
+    s(
+        Sub::ContextMenu,
+        Cat::ContextMenu,
+        L::Menu,
+        "Sağ tık menüsü",
+        "Menüdeki komutlar ve menünün davranışı",
+        true,
+    ),
+    s(
+        Sub::Shortcuts,
+        Cat::Input,
+        L::Keyboard,
+        "Kısayollar",
+        "Klavye kısayolları, komut paleti",
+        true,
+    ),
+    s(
+        Sub::Scrolling,
+        Cat::Input,
+        L::Mouse,
+        "Kaydırma ve fare",
+        "Akıcı kaydırma",
+        true,
+    ),
     // the pointer's motion blur and shake to find (cursor_blur): named in the family of HyperGlass, HyperTask, HyperSearch, on its
     // own page, as the user and the main session agreed on 2026-12-13
-    s(Sub::HyperMouse, Cat::Input, L::MousePointer, "HyperMouse", "İmleç hareket bulanıklığı, sallayınca büyüyen imleç", true),
-    s(Sub::HyperSearch, Cat::Search, L::Search, "HyperSearch", "Her yerden arama: kısayolu, web araması, yer imleri", true),
-    s(Sub::FileSearch, Cat::Search, L::FileSearch, "Dosya arama ve dizin", "Klasörlerde arama, hızlı arama dizini", true),
-    s(Sub::DockGeneral, Cat::Shell, L::PanelBottom, "Dock", "Dock'u açma, boyutu, konumu, gizlenmesi, görünüşü", true),
-    s(Sub::DockLeft, Cat::Shell, L::PanelLeft, "Dock: sol ada", "Başlat, arama, hava durumu", true),
-    s(Sub::DockMiddle, Cat::Shell, L::LayoutGrid, "Dock: orta ada", "Uygulamalar, önizlemeler, simgeler", true),
-    s(Sub::DockRight, Cat::Shell, L::PanelRight, "Dock: sağ ada", "Tepsi, saat, takvim, bildirimler", true),
-    s(Sub::Desktop, Cat::Shell, L::Monitor, "Masaüstü", "rustyfiles masaüstü ve simgeleri", true),
-    s(Sub::Integration, Cat::Shell, L::AppWindow, "Windows ile bütünleşme", "Varsayılan dosya yöneticisi, Windows kabuğu, Aç / Kaydet", true),
-    s(Sub::LookWindow, Cat::Look, L::Eye, "Pencere", "DirectLook'u açma, penceresi ve davranışı", true),
-    s(Sub::LookContent, Cat::Look, L::FileText, "İçerik", "Resim zemini, videolar, metin", true),
-    s(Sub::LookTypes, Cat::Look, L::FileType, "Önizlenecek dosyalar", "Hangi dosyaların önizleneceği", true),
-    s(Sub::Addons, Cat::Addons, L::Package, "Eklenti mağazası", "Eklentileri ve temaları kurma, kaldırma", true),
-    s(Sub::Ferry, Cat::Addons, L::Send, "Ferry", "Yakındaki cihazlara dosya gönderme", true),
-    s(Sub::Organizer, Cat::Addons, L::WandSparkles, "Dosya düzenleyici", "Klasörleri kurallarla düzenleme", true),
-    s(Sub::Performance, Cat::Advanced, L::Gauge, "Performans", "Performans bilgisi", true),
-    s(Sub::Admin, Cat::Advanced, L::ShieldCheck, "Yönetici izinleri", "Yönetici izni gereken özellikler", true),
-    s(Sub::Developer, Cat::Advanced, L::Code, "Geliştirici", "Düzenleyici, Git durumu", true),
-    s(Sub::Diagnostics, Cat::Advanced, L::FileText, "Tanılama", "Günlük dosyası, önbellek, betikler", true),
-    s(Sub::Speed, Cat::Advanced, L::Gauge, "Hız testi", "rustyfiles'ın hızını bu bilgisayarda ölçme", true),
-    s(Sub::About, Cat::About, L::Info, "Hakkında", "Sürüm, güncellemeler, lisanslar", true),
+    s(
+        Sub::HyperMouse,
+        Cat::Input,
+        L::MousePointer,
+        "HyperMouse",
+        "İmleç hareket bulanıklığı, sallayınca büyüyen imleç",
+        true,
+    ),
+    s(
+        Sub::HyperSearch,
+        Cat::Search,
+        L::Search,
+        "HyperSearch",
+        "Her yerden arama: kısayolu, web araması, yer imleri",
+        true,
+    ),
+    s(
+        Sub::FileSearch,
+        Cat::Search,
+        L::FileSearch,
+        "Dosya arama ve dizin",
+        "Klasörlerde arama, hızlı arama dizini",
+        true,
+    ),
+    s(
+        Sub::DockGeneral,
+        Cat::Shell,
+        L::PanelBottom,
+        "Dock",
+        "Dock'u açma, boyutu, konumu, gizlenmesi, görünüşü",
+        true,
+    ),
+    s(
+        Sub::DockLeft,
+        Cat::Shell,
+        L::PanelLeft,
+        "Dock: sol ada",
+        "Başlat, arama, hava durumu",
+        true,
+    ),
+    s(
+        Sub::DockMiddle,
+        Cat::Shell,
+        L::LayoutGrid,
+        "Dock: orta ada",
+        "Uygulamalar, önizlemeler, simgeler",
+        true,
+    ),
+    s(
+        Sub::DockRight,
+        Cat::Shell,
+        L::PanelRight,
+        "Dock: sağ ada",
+        "Tepsi, saat, takvim, bildirimler",
+        true,
+    ),
+    s(
+        Sub::Desktop,
+        Cat::Shell,
+        L::Monitor,
+        "Masaüstü",
+        "rustyfiles masaüstü ve simgeleri",
+        true,
+    ),
+    s(
+        Sub::Integration,
+        Cat::Shell,
+        L::AppWindow,
+        "Windows ile bütünleşme",
+        "Varsayılan dosya yöneticisi, Windows kabuğu, Aç / Kaydet",
+        true,
+    ),
+    s(
+        Sub::LookWindow,
+        Cat::Look,
+        L::Eye,
+        "Pencere",
+        "DirectLook'u açma, penceresi ve davranışı",
+        true,
+    ),
+    s(
+        Sub::LookContent,
+        Cat::Look,
+        L::FileText,
+        "İçerik",
+        "Resim zemini, videolar, metin",
+        true,
+    ),
+    s(
+        Sub::LookTypes,
+        Cat::Look,
+        L::FileType,
+        "Önizlenecek dosyalar",
+        "Hangi dosyaların önizleneceği",
+        true,
+    ),
+    s(
+        Sub::Addons,
+        Cat::Addons,
+        L::Package,
+        "Eklenti mağazası",
+        "Eklentileri ve temaları kurma, kaldırma",
+        true,
+    ),
+    s(
+        Sub::Ferry,
+        Cat::Addons,
+        L::Send,
+        "Ferry",
+        "Yakındaki cihazlara dosya gönderme",
+        true,
+    ),
+    s(
+        Sub::Organizer,
+        Cat::Addons,
+        L::WandSparkles,
+        "Dosya düzenleyici",
+        "Klasörleri kurallarla düzenleme",
+        true,
+    ),
+    s(
+        Sub::Performance,
+        Cat::Advanced,
+        L::Gauge,
+        "Performans",
+        "Performans bilgisi",
+        true,
+    ),
+    s(
+        Sub::Admin,
+        Cat::Advanced,
+        L::ShieldCheck,
+        "Yönetici izinleri",
+        "Yönetici izni gereken özellikler",
+        true,
+    ),
+    s(
+        Sub::Developer,
+        Cat::Advanced,
+        L::Code,
+        "Geliştirici",
+        "Düzenleyici, Git durumu",
+        true,
+    ),
+    s(
+        Sub::Diagnostics,
+        Cat::Advanced,
+        L::FileText,
+        "Tanılama",
+        "Günlük dosyası, önbellek, betikler",
+        true,
+    ),
+    s(
+        Sub::Speed,
+        Cat::Advanced,
+        L::Gauge,
+        "Hız testi",
+        "rustyfiles'ın hızını bu bilgisayarda ölçme",
+        true,
+    ),
+    s(
+        Sub::About,
+        Cat::About,
+        L::Info,
+        "Hakkında",
+        "Sürüm, güncellemeler, lisanslar",
+        true,
+    ),
 ];
 
 pub fn info(sub: Sub) -> &'static SubInfo {
-    SUBS.iter().find(|i| i.sub == sub).expect("every Sub is in SUBS")
+    SUBS.iter()
+        .find(|i| i.sub == sub)
+        .expect("every Sub is in SUBS")
 }
 
 /// The category a sub-page is in.
@@ -199,7 +544,10 @@ pub struct Place {
 
 impl Place {
     pub fn sub(sub: Sub) -> Place {
-        Place { cat: cat_of(sub), sub: Some(sub) }
+        Place {
+            cat: cat_of(sub),
+            sub: Some(sub),
+        }
     }
     pub fn cat(cat: Cat) -> Place {
         Place { cat, sub: None }
@@ -209,7 +557,10 @@ impl Place {
 /// One level up (Back in Settings): a sub-page to its category's list of cards; `None` at the top (a category's list, or the
 /// one sub-page of a category that has no list).
 pub fn up(place: Place) -> Option<Place> {
-    place.sub.filter(|_| subs(place.cat).len() > 1).map(|_| Place::cat(place.cat))
+    place
+        .sub
+        .filter(|_| subs(place.cat).len() > 1)
+        .map(|_| Place::cat(place.cat))
 }
 
 /// The place the old flat page is drawn on while the pages are split (and what a caller that still names a `Page` opens).
@@ -240,7 +591,10 @@ pub fn from_old(page: Page) -> Place {
 pub fn place_from_arg(name: &str) -> Place {
     let name = name.trim().to_ascii_lowercase();
     if let Some((cat, sub)) = name.split_once('/') {
-        if let Some(i) = SUBS.iter().find(|i| arg_of(i.sub) == sub && arg_of_cat(i.cat) == cat) {
+        if let Some(i) = SUBS
+            .iter()
+            .find(|i| arg_of(i.sub) == sub && arg_of_cat(i.cat) == cat)
+        {
             return Place::sub(i.sub);
         }
     }
@@ -257,7 +611,10 @@ pub fn place_from_arg(name: &str) -> Place {
         // (DirectLook's own "Settings": its page, as before the categories)
         "directlook" => Place::sub(Sub::LookWindow),
         // a category's own name: its list of cards; anything else is DirectLook's, what the argument was first made for
-        other => CATS.iter().find(|c| arg_of_cat(c.0) == other).map_or(Place::sub(Sub::LookWindow), |c| Place::cat(c.0)),
+        other => CATS
+            .iter()
+            .find(|c| arg_of_cat(c.0) == other)
+            .map_or(Place::sub(Sub::LookWindow), |c| Place::cat(c.0)),
     }
 }
 
@@ -341,20 +698,35 @@ mod tests {
         let mut seen = std::collections::HashSet::new();
         for i in &SUBS {
             assert!(seen.insert(i.sub), "{:?} is listed twice", i.sub);
-            assert!(CATS.iter().any(|c| c.0 == i.cat), "{:?}'s category is not in the list", i.sub);
+            assert!(
+                CATS.iter().any(|c| c.0 == i.cat),
+                "{:?}'s category is not in the list",
+                i.sub
+            );
             assert_eq!(cat_of(i.sub), i.cat);
-            assert_eq!(place_from_arg(&format!("{}/{}", arg_of_cat(i.cat), arg_of(i.sub))), Place::sub(i.sub), "{:?}", i.sub);
+            assert_eq!(
+                place_from_arg(&format!("{}/{}", arg_of_cat(i.cat), arg_of(i.sub))),
+                Place::sub(i.sub),
+                "{:?}",
+                i.sub
+            );
         }
         // every category has at least one sub-page that is ready (else it would be an empty entry in the list)
         for (cat, _, _) in CATS {
-            assert!(!subs(cat).is_empty() || matches!(cat, Cat::Tabs | Cat::ContextMenu), "{cat:?} has nothing ready");
+            assert!(
+                !subs(cat).is_empty() || matches!(cat, Cat::Tabs | Cat::ContextMenu),
+                "{cat:?} has nothing ready"
+            );
         }
     }
 
     #[test]
     fn going_up_from_a_sub_page_lands_on_its_category() {
         // a category of several sub-pages: from one of them up to the list of cards, and no further
-        assert_eq!(up(Place::sub(Sub::FilesLayout)), Some(Place::cat(Cat::Files)));
+        assert_eq!(
+            up(Place::sub(Sub::FilesLayout)),
+            Some(Place::cat(Cat::Files))
+        );
         assert_eq!(up(Place::cat(Cat::Files)), None);
         // a category of one sub-page has no list of cards: its sub-page is the top
         assert_eq!(up(Place::sub(Sub::About)), None);
@@ -385,7 +757,10 @@ mod tests {
         // DirectLook's own "Settings" (its tray menu) opens its page, as it always did (review)
         assert_eq!(place_from_arg("directlook"), Place::sub(Sub::LookWindow));
         // Edit panel in the control centre opens the page that holds its card (issue 3067)
-        assert_eq!(place_from_arg("shell/dockright"), Place::sub(Sub::DockRight));
+        assert_eq!(
+            place_from_arg("shell/dockright"),
+            Place::sub(Sub::DockRight)
+        );
         // a sub-page of the old page's category holds what the old page had
         for page in [Page::General, Page::Appearance, Page::Advanced] {
             let old = from_old(page);

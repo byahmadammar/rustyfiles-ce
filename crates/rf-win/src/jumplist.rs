@@ -3,14 +3,14 @@
 
 use std::path::{Path, PathBuf};
 
-use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
+use windows::Win32::Storage::EnhancedStorage::PKEY_Title;
 use windows::Win32::System::Com::StructuredStorage::PROPVARIANT;
+use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
 use windows::Win32::UI::Shell::Common::{IObjectArray, IObjectCollection};
 use windows::Win32::UI::Shell::PropertiesSystem::IPropertyStore;
 use windows::Win32::UI::Shell::{
     DestinationList, EnumerableObjectCollection, ICustomDestinationList, IShellLinkW, ShellLink,
 };
-use windows::Win32::Storage::EnhancedStorage::PKEY_Title;
 use windows::core::{Interface, PCWSTR};
 
 use crate::shell::ensure_com;
@@ -19,7 +19,12 @@ use crate::wide::wide;
 /// Command-line switch of the "New window" task.
 pub const NEW_WINDOW_ARG: &str = "--new-window";
 
-fn link(exe: &Path, args: &str, title: &str, icon: Option<(&str, i32)>) -> windows::core::Result<IShellLinkW> {
+fn link(
+    exe: &Path,
+    args: &str,
+    title: &str,
+    icon: Option<(&str, i32)>,
+) -> windows::core::Result<IShellLinkW> {
     unsafe {
         let l: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)?;
         let we = wide(exe);
@@ -60,7 +65,10 @@ const BUSY_WAIT_MS: u64 = 150;
 /// ERROR_LOCK_VIOLATION; and ERROR_ALREADY_EXISTS, which is what one of six writers at once got here (`writers_at_once_without_turns`,
 /// 2026-11-16: three of them 0x80070497, one 0x800700B7, two got through).
 pub fn busy(hresult: u32) -> bool {
-    matches!(hresult, 0x8007_0497 | 0x8007_0498 | 0x8007_0499 | 0x8007_0020 | 0x8007_0021 | 0x8007_00B7)
+    matches!(
+        hresult,
+        0x8007_0497 | 0x8007_0498 | 0x8007_0499 | 0x8007_0020 | 0x8007_0021 | 0x8007_00B7
+    )
 }
 
 /// Whether `AppendCategory` refused the folders because of the user's privacy settings: with "Show recently opened items in
@@ -76,14 +84,18 @@ pub fn categories_refused(hresult: u32) -> bool {
 /// Writers take turns (see [`WRITING`]), and a write that found the list's file busy is tried again.
 pub fn set(exe: &Path, tasks: &[(&str, &str)], categories: &[Category]) -> anyhow::Result<()> {
     ensure_com();
-    let _turn = WRITING.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let _turn = WRITING
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     let mut tried = 0;
     loop {
         match write(exe, tasks, categories) {
             Ok(()) => return Ok(()),
             Err(e) if tried < BUSY_RETRIES && busy(e.code().0 as u32) => {
                 tried += 1;
-                std::thread::sleep(std::time::Duration::from_millis(BUSY_WAIT_MS * u64::from(tried)));
+                std::thread::sleep(std::time::Duration::from_millis(
+                    BUSY_WAIT_MS * u64::from(tried),
+                ));
             }
             Err(e) => return Err(e.into()),
         }
@@ -93,16 +105,20 @@ pub fn set(exe: &Path, tasks: &[(&str, &str)], categories: &[Category]) -> anyho
 /// One write, as it is: no turn, no second try (see [`set`]).
 fn write(exe: &Path, tasks: &[(&str, &str)], categories: &[Category]) -> windows::core::Result<()> {
     unsafe {
-        let list: ICustomDestinationList = CoCreateInstance(&DestinationList, None, CLSCTX_INPROC_SERVER)?;
+        let list: ICustomDestinationList =
+            CoCreateInstance(&DestinationList, None, CLSCTX_INPROC_SERVER)?;
         let mut slots = 0u32;
         let _removed: IObjectArray = list.BeginList(&mut slots)?;
-        let folder_icon = std::env::var("SystemRoot").map(|r| format!(r"{r}\System32\imageres.dll")).unwrap_or_default();
+        let folder_icon = std::env::var("SystemRoot")
+            .map(|r| format!(r"{r}\System32\imageres.dll"))
+            .unwrap_or_default();
         let mut room = slots.max(5) as usize;
         for (cat_title, folders) in categories {
             if folders.is_empty() || room == 0 {
                 continue;
             }
-            let coll: IObjectCollection = CoCreateInstance(&EnumerableObjectCollection, None, CLSCTX_INPROC_SERVER)?;
+            let coll: IObjectCollection =
+                CoCreateInstance(&EnumerableObjectCollection, None, CLSCTX_INPROC_SERVER)?;
             for (title, path) in folders.iter().take(room) {
                 let args = format!("\"{}\"", path.display());
                 if let Ok(l) = link(exe, &args, title, Some((&folder_icon, 3))) {
@@ -119,7 +135,8 @@ fn write(exe: &Path, tasks: &[(&str, &str)], categories: &[Category]) -> windows
             }
         }
         if !tasks.is_empty() {
-            let coll: IObjectCollection = CoCreateInstance(&EnumerableObjectCollection, None, CLSCTX_INPROC_SERVER)?;
+            let coll: IObjectCollection =
+                CoCreateInstance(&EnumerableObjectCollection, None, CLSCTX_INPROC_SERVER)?;
             for (title, args) in tasks {
                 coll.AddObject(&link(exe, args, title, None)?)?;
             }
@@ -137,20 +154,39 @@ mod tests {
     fn builds_jump_list() {
         let exe = std::env::current_exe().unwrap();
         let pins = vec![("Belgeler".to_string(), std::env::temp_dir())];
-        let recent = vec![("Son".to_string(), std::env::temp_dir()), ("Önceki".to_string(), std::env::temp_dir())];
-        let cats = [("Sabitlenenler".to_string(), pins), ("Son klasörler".to_string(), recent), ("Boş".to_string(), Vec::new())];
+        let recent = vec![
+            ("Son".to_string(), std::env::temp_dir()),
+            ("Önceki".to_string(), std::env::temp_dir()),
+        ];
+        let cats = [
+            ("Sabitlenenler".to_string(), pins),
+            ("Son klasörler".to_string(), recent),
+            ("Boş".to_string(), Vec::new()),
+        ];
         super::set(&exe, &[("Yeni pencere", super::NEW_WINDOW_ARG)], &cats).unwrap();
     }
 
     #[test]
     fn only_the_privacy_refusal_lets_the_tasks_go_on() {
-        assert!(super::categories_refused(0x8007_0005), "E_ACCESSDENIED: recent items are off");
-        assert!(!super::categories_refused(0x8004_0F03), "no file type registration: a real failure");
-        assert!(!super::categories_refused(0x8007_0497), "a busy file is tried again, not skipped");
+        assert!(
+            super::categories_refused(0x8007_0005),
+            "E_ACCESSDENIED: recent items are off"
+        );
+        assert!(
+            !super::categories_refused(0x8004_0F03),
+            "no file type registration: a real failure"
+        );
+        assert!(
+            !super::categories_refused(0x8007_0497),
+            "a busy file is tried again, not skipped"
+        );
     }
 
     fn one_category(i: usize) -> [super::Category; 1] {
-        [("Son klasörler".to_string(), vec![(format!("Klasör {i}"), std::env::temp_dir())])]
+        [(
+            "Son klasörler".to_string(),
+            vec![(format!("Klasör {i}"), std::env::temp_dir())],
+        )]
     }
 
     /// Several writers at once each get their turn (they collided until 2026-11-16: see `WRITING`).
@@ -160,7 +196,14 @@ mod tests {
         let writers: Vec<_> = (0..6)
             .map(|i| {
                 let exe = exe.clone();
-                std::thread::spawn(move || super::set(&exe, &[("Yeni pencere", super::NEW_WINDOW_ARG)], &one_category(i)).map_err(|e| format!("{e:#}")))
+                std::thread::spawn(move || {
+                    super::set(
+                        &exe,
+                        &[("Yeni pencere", super::NEW_WINDOW_ARG)],
+                        &one_category(i),
+                    )
+                    .map_err(|e| format!("{e:#}"))
+                })
             })
             .collect();
         for w in writers {
@@ -179,7 +222,12 @@ mod tests {
                 let exe = exe.clone();
                 std::thread::spawn(move || {
                     crate::shell::ensure_com();
-                    super::write(&exe, &[("Yeni pencere", super::NEW_WINDOW_ARG)], &one_category(i)).map_err(|e| format!("{:#x} {}", e.code().0, e.message()))
+                    super::write(
+                        &exe,
+                        &[("Yeni pencere", super::NEW_WINDOW_ARG)],
+                        &one_category(i),
+                    )
+                    .map_err(|e| format!("{:#x} {}", e.code().0, e.message()))
                 })
             })
             .collect();
@@ -190,7 +238,14 @@ mod tests {
 
     #[test]
     fn a_list_file_in_other_hands_is_worth_another_try_other_failures_are_not() {
-        for code in [0x8007_0497u32, 0x8007_0498, 0x8007_0499, 0x8007_0020, 0x8007_0021, 0x8007_00B7] {
+        for code in [
+            0x8007_0497u32,
+            0x8007_0498,
+            0x8007_0499,
+            0x8007_0020,
+            0x8007_0021,
+            0x8007_00B7,
+        ] {
             assert!(super::busy(code), "{code:#x}");
         }
         // access denied (a policy that switches the lists off), not found, out of memory, a generic failure, success

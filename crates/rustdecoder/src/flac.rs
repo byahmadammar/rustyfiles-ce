@@ -23,14 +23,21 @@ pub fn stream_info(config: &[u8]) -> Option<StreamInfo> {
     let mut b = config.strip_prefix(b"fLaC").unwrap_or(config);
     // metadata blocks: 1 bit last, 7 bit type, 24 bit length
     while b.len() >= 4 {
-        let (ty, len) = (b[0] & 0x7f, u32::from_be_bytes([0, b[1], b[2], b[3]]) as usize);
+        let (ty, len) = (
+            b[0] & 0x7f,
+            u32::from_be_bytes([0, b[1], b[2], b[3]]) as usize,
+        );
         let body = b.get(4..4 + len)?;
         if ty == 0 {
             let d = body.get(..18)?;
             let rate = (d[10] as u32) << 12 | (d[11] as u32) << 4 | (d[12] as u32) >> 4;
             let channels = ((d[12] >> 1) & 7) as u16 + 1;
             let bits = (((d[12] & 1) as u16) << 4 | (d[13] >> 4) as u16) + 1;
-            return Some(StreamInfo { sample_rate: rate, channels, bits });
+            return Some(StreamInfo {
+                sample_rate: rate,
+                channels,
+                bits,
+            });
         }
         b = &b[4 + len..];
     }
@@ -99,7 +106,10 @@ impl FlacDecoder {
         if info.channels == 0 || info.channels > 8 || !(4..=32).contains(&info.bits) {
             return Err(Error::Unsupported("FLAC stream parameters"));
         }
-        Ok(FlacDecoder { info, chans: Vec::new() })
+        Ok(FlacDecoder {
+            info,
+            chans: Vec::new(),
+        })
     }
 
     /// Decodes the frame in `data`, appending interleaved `f32` to `out`. Returns the frames
@@ -117,7 +127,11 @@ impl FlacDecoder {
         r.read(1)?;
         // frame / sample number, UTF-8 style
         let first = r.read(8)?;
-        let extra = if first < 0x80 { 0 } else { (first as u8).leading_ones().saturating_sub(1) };
+        let extra = if first < 0x80 {
+            0
+        } else {
+            (first as u8).leading_ones().saturating_sub(1)
+        };
         if first >= 0x80 && !(1..=6).contains(&extra) {
             return Err(Error::Invalid("FLAC frame number"));
         }

@@ -1,4 +1,4 @@
-﻿//! The thin dock: while a maximised window is on the dock's monitor the middle island drops to the height of the side islands, so the
+//! The thin dock: while a maximised window is on the dock's monitor the middle island drops to the height of the side islands, so the
 //! screen gives that room to the window, and grows back to its full size when the pointer comes near. Pure rules, no window and no
 //! clock of their own: the app feeds them facts and the time, and every rule has a test.
 //!
@@ -20,8 +20,10 @@
 //! 5. [`Squeeze`]: the numbers of every moment between thin and full, and [`glass_height_px`] for the device pixels.
 
 use super::hover::Slot;
+use super::layout::{
+    ICON_REST, MARGIN_BOTTOM, MIDDLE_HEIGHT, MIDDLE_RESERVE, Rect, SIDE_HEIGHT, px,
+};
 use super::magnify::Frame;
-use super::layout::{ICON_REST, MARGIN_BOTTOM, MIDDLE_HEIGHT, MIDDLE_RESERVE, Rect, SIDE_HEIGHT, px};
 
 /// The thin dock's glass height: the side islands', so the three stand on one line and are one height.
 pub const THIN_HEIGHT: f32 = SIDE_HEIGHT;
@@ -63,7 +65,11 @@ pub const DOCK_ABOVE: i32 = 2;
 /// hidden taskbar knows the work areas it set itself (`rf_shellguard::tbwork::plan_edge_held`), so it needs no band that is cut
 /// deeper than the strip to recognise its own.
 pub fn reserved_thickness(unit: f32, thin: bool) -> i32 {
-    if thin { px(THIN_RESERVED_HEIGHT, unit) } else { super::layout::reserved_thickness(unit) }
+    if thin {
+        px(THIN_RESERVED_HEIGHT, unit)
+    } else {
+        super::layout::reserved_thickness(unit)
+    }
 }
 
 // ---------------------------------------------------------------- the numbers between thin and full
@@ -84,19 +90,32 @@ fn lerp(a: f32, b: f32, t: f32) -> f32 {
 
 impl Squeeze {
     /// The full dock.
-    pub const FULL: Squeeze = Squeeze { grow: 1.0, glass_h: MIDDLE_HEIGHT, icon: 1.0 };
+    pub const FULL: Squeeze = Squeeze {
+        grow: 1.0,
+        glass_h: MIDDLE_HEIGHT,
+        icon: 1.0,
+    };
 
     pub fn at(grow: f32) -> Squeeze {
         let g = grow.clamp(0.0, 1.0);
         if g >= 1.0 {
             return Squeeze::FULL;
         }
-        Squeeze { grow: g, glass_h: lerp(THIN_HEIGHT, MIDDLE_HEIGHT, g), icon: lerp(THIN_ICON / ICON_REST, 1.0, g) }
+        Squeeze {
+            grow: g,
+            glass_h: lerp(THIN_HEIGHT, MIDDLE_HEIGHT, g),
+            icon: lerp(THIN_ICON / ICON_REST, 1.0, g),
+        }
     }
 
     /// How much width the icons give back at this squeeze. Separators and gaps keep their existing widths.
     pub fn removed_width(&self, slots: &[Slot], spans: &[(f32, f32)]) -> f32 {
-        slots.iter().zip(spans).filter(|(slot, _)| **slot == Slot::Icon).map(|(_, &(_, w))| w * (1.0 - self.icon)).sum()
+        slots
+            .iter()
+            .zip(spans)
+            .filter(|(slot, _)| **slot == Slot::Icon)
+            .map(|(_, &(_, w))| w * (1.0 - self.icon))
+            .sum()
     }
 
     /// Contract the row around its centre, preserving its gaps and edge padding even on a narrow display.
@@ -106,13 +125,26 @@ impl Squeeze {
         }
         let removed = self.removed_width(slots, &frame.spans);
         let mut shift = removed / 2.0;
-        let spans = frame.spans.iter().zip(slots).map(|(&(x, w), slot)| {
-            let next_w = if *slot == Slot::Icon { w * self.icon } else { w };
-            let next_x = x + shift;
-            shift -= w - next_w;
-            (next_x, next_w)
-        }).collect();
-        Frame { spans, left: frame.left + removed / 2.0, width: frame.width - removed }
+        let spans = frame
+            .spans
+            .iter()
+            .zip(slots)
+            .map(|(&(x, w), slot)| {
+                let next_w = if *slot == Slot::Icon {
+                    w * self.icon
+                } else {
+                    w
+                };
+                let next_x = x + shift;
+                shift -= w - next_w;
+                (next_x, next_w)
+            })
+            .collect();
+        Frame {
+            spans,
+            left: frame.left + removed / 2.0,
+            width: frame.width - removed,
+        }
     }
 
     /// Map a cursor in the compact row back into the full resting row for the existing magnification bell.
@@ -121,7 +153,11 @@ impl Squeeze {
             return x;
         }
         let compact = width - self.removed_width(slots, rest);
-        if compact > 0.0 { width / 2.0 + (x - width / 2.0) * width / compact } else { x }
+        if compact > 0.0 {
+            width / 2.0 + (x - width / 2.0) * width / compact
+        } else {
+            x
+        }
     }
 
     pub fn is_full(&self) -> bool {
@@ -146,7 +182,10 @@ pub fn glass_height_px(sq: &Squeeze, unit: f32, full_px: f32) -> f32 {
 
 /// The glass rectangle of the thin dock: the full one's bottom edge, the side islands' height.
 pub fn thin_glass(full: Rect, unit: f32) -> Rect {
-    Rect { top: full.bottom - px(THIN_HEIGHT, unit), ..full }
+    Rect {
+        top: full.bottom - px(THIN_HEIGHT, unit),
+        ..full
+    }
 }
 
 // ---------------------------------------------------------------- near
@@ -191,7 +230,11 @@ impl Zone {
     /// Whether the pointer counts as near, for a dock that is (`near`) or is not near at the moment: the small area to become near, the
     /// large one to stay near.
     pub fn holds(&self, x: i32, y: i32, near: bool) -> bool {
-        if near { self.contains(x, y) } else { self.enters(x, y) }
+        if near {
+            self.contains(x, y)
+        } else {
+            self.enters(x, y)
+        }
     }
 }
 
@@ -206,8 +249,17 @@ pub fn zone(full: Rect, left: Rect, right: Rect, monitor: Rect, unit: f32) -> Zo
         top: (thin.top - px(NEAR_ABOVE, unit)).max(monitor.top),
         bottom: monitor.bottom,
     };
-    let enter = Rect { bottom: monitor.bottom, ..thin };
-    Zone { near, enter, left, right, slack: px(INTENT_SLACK, unit) }
+    let enter = Rect {
+        bottom: monitor.bottom,
+        ..thin
+    };
+    Zone {
+        near,
+        enter,
+        left,
+        right,
+        slack: px(INTENT_SLACK, unit),
+    }
 }
 
 // ---------------------------------------------------------------- the pointer that means it
@@ -235,7 +287,9 @@ impl Intent {
     /// `slack` px of one place for [`INTENT_MS`].
     pub fn inside(&mut self, now: u64, x: i32, y: i32, slack: i32) -> bool {
         match self.rest {
-            Some((rx, ry, since)) if (x - rx).abs() <= slack && (y - ry).abs() <= slack => now.saturating_sub(since) >= INTENT_MS,
+            Some((rx, ry, since)) if (x - rx).abs() <= slack && (y - ry).abs() <= slack => {
+                now.saturating_sub(since) >= INTENT_MS
+            }
             _ => {
                 self.rest = Some((x, y, now));
                 false
@@ -304,7 +358,10 @@ impl Follower {
             self.thin = false;
             self.away_since = None;
             self.seen_since = None;
-            return Verdict { thin: false, wake_at: None };
+            return Verdict {
+                thin: false,
+                wake_at: None,
+            };
         }
         let seen = *self.seen_since.get_or_insert(now);
         // near or something open: grown, and the wait starts again from the moment both are over. A user can keep the dock thin under
@@ -312,10 +369,16 @@ impl Follower {
         if (i.near && !i.keep_thin_on_hover) || i.open {
             self.thin = false;
             self.away_since = None;
-            return Verdict { thin: false, wake_at: None };
+            return Verdict {
+                thin: false,
+                wake_at: None,
+            };
         }
         if self.thin {
-            return Verdict { thin: true, wake_at: None };
+            return Verdict {
+                thin: true,
+                wake_at: None,
+            };
         }
         let since = *self.away_since.get_or_insert(now);
         // (the later of the two: the pointer has been away long enough, and the window has been there long enough)
@@ -323,9 +386,15 @@ impl Follower {
         if now >= due {
             self.thin = true;
             self.away_since = None;
-            Verdict { thin: true, wake_at: None }
+            Verdict {
+                thin: true,
+                wake_at: None,
+            }
         } else {
-            Verdict { thin: false, wake_at: Some(due) }
+            Verdict {
+                thin: false,
+                wake_at: Some(due),
+            }
         }
     }
 }
@@ -374,7 +443,10 @@ impl BandRule {
     pub fn step(&mut self, enabled: bool) -> Band {
         let changed = enabled != self.applied;
         self.applied = enabled;
-        Band { thin: enabled, changed }
+        Band {
+            thin: enabled,
+            changed,
+        }
     }
 
     /// The setting was switched off: the full band is back. True when the band was the thin one (it must be set again).
@@ -418,7 +490,11 @@ impl Model {
         let verdict = self.follower.step(now, i);
         // the band follows the setting alone: neither the windows nor the pointer
         let band = self.band.step(i.enabled);
-        Look { thin: verdict.thin, band, wake_at: verdict.wake_at }
+        Look {
+            thin: verdict.thin,
+            band,
+            wake_at: verdict.wake_at,
+        }
     }
 
     /// The band in force is the thin one.
@@ -453,7 +529,15 @@ impl Model {
     /// near only once it has come to rest there ([`Intent`]) or a button is pressed. `at`: the pointer, `inside` as for `observe`,
     /// `slack`: the zone's. Returns whether `near` or `open` changed, and whether a pointer is being waited on (the caller looks
     /// again soon then: a pointer that has stopped sends no more events).
-    pub fn observe_pointer(&mut self, now: u64, at: Option<(i32, i32)>, inside: Option<bool>, button: bool, open: bool, slack: i32) -> (bool, bool) {
+    pub fn observe_pointer(
+        &mut self,
+        now: u64,
+        at: Option<(i32, i32)>,
+        inside: Option<bool>,
+        button: bool,
+        open: bool,
+        slack: i32,
+    ) -> (bool, bool) {
         if self.inputs.keep_thin_on_hover {
             self.intent.outside();
             return (self.observe(Some(false), button, open), false);
@@ -479,7 +563,10 @@ impl Model {
     /// The setting was switched off: the dock of today, at once, and the full band back. True: the band was the thin one, so it
     /// must be set again.
     pub fn switch_off(&mut self) -> bool {
-        self.inputs = Inputs { enabled: false, ..Inputs::default() };
+        self.inputs = Inputs {
+            enabled: false,
+            ..Inputs::default()
+        };
         self.follower = Follower::new();
         self.band.reset()
     }
@@ -513,7 +600,14 @@ pub struct WinFacts {
 /// under the dock: the windows a taskbar button belongs to, by the same style rules as the task list (`tasklist::style_is_task`),
 /// visible, not minimised, not cloaked, not ours, not the shell's.
 pub fn counts_as_maximized(f: &WinFacts) -> bool {
-    (f.zoomed || f.docked) && f.visible && !f.minimized && !f.cloaked && !f.own && !f.shell && f.on_dock_monitor && crate::tasklist::style_is_task(f.has_owner, f.ex_style)
+    (f.zoomed || f.docked)
+        && f.visible
+        && !f.minimized
+        && !f.cloaked
+        && !f.own
+        && !f.shell
+        && f.on_dock_monitor
+        && crate::tasklist::style_is_task(f.has_owner, f.ex_style)
 }
 
 /// Whether a window that is not maximised is DOCKED TO THE BAND'S EDGE UNDER THE DOCK: its rectangle ends at the work area's bottom
@@ -524,7 +618,11 @@ pub fn counts_as_maximized(f: &WinFacts) -> bool {
 /// the dock, or to an upper quarter, is not under it and changes nothing; one that ends lower than the edge goes under the dock like
 /// under any taskbar.
 pub fn docked_under(window: Rect, work_bottom: i32, glass: Rect, below: i32) -> bool {
-    window.bottom >= work_bottom - DOCK_ABOVE && window.bottom <= work_bottom + below.max(0) && window.top < work_bottom && window.left < glass.right && window.right > glass.left
+    window.bottom >= work_bottom - DOCK_ABOVE
+        && window.bottom <= work_bottom + below.max(0)
+        && window.top < work_bottom
+        && window.left < glass.right
+        && window.right > glass.left
 }
 
 /// How far under the work area's bottom a docked window's rectangle may end on a monitor of this scale ([`DOCK_BELOW`]), device px.
@@ -539,14 +637,24 @@ pub fn any_maximized(windows: impl IntoIterator<Item = WinFacts>) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use super::super::layout::{self, Widths};
+    use super::*;
 
     fn on(maximized: bool, near: bool, open: bool) -> Inputs {
-        Inputs { enabled: true, maximized, near, open, ..Inputs::default() }
+        Inputs {
+            enabled: true,
+            maximized,
+            near,
+            open,
+            ..Inputs::default()
+        }
     }
 
-    const W: Widths = Widths { left: 330.0, middle: 600.0, right: 280.0 };
+    const W: Widths = Widths {
+        left: 330.0,
+        middle: 600.0,
+        right: 280.0,
+    };
 
     // ---- thin or full
 
@@ -554,12 +662,37 @@ mod tests {
     fn without_the_setting_or_a_maximised_window_the_dock_is_the_dock_of_today() {
         let mut f = Follower::new();
         for (now, i) in [
-            (0, Inputs { enabled: false, maximized: true, near: false, open: false, ..Inputs::default() }),
-            (10_000, Inputs { enabled: false, maximized: true, near: false, open: false, ..Inputs::default() }),
+            (
+                0,
+                Inputs {
+                    enabled: false,
+                    maximized: true,
+                    near: false,
+                    open: false,
+                    ..Inputs::default()
+                },
+            ),
+            (
+                10_000,
+                Inputs {
+                    enabled: false,
+                    maximized: true,
+                    near: false,
+                    open: false,
+                    ..Inputs::default()
+                },
+            ),
             (20_000, on(false, false, false)),
             (30_000, on(false, true, true)),
         ] {
-            assert_eq!(f.step(now, i), Verdict { thin: false, wake_at: None }, "{i:?}");
+            assert_eq!(
+                f.step(now, i),
+                Verdict {
+                    thin: false,
+                    wake_at: None
+                },
+                "{i:?}"
+            );
         }
     }
 
@@ -568,14 +701,27 @@ mod tests {
         let mut f = Follower::new();
         // a window has just been maximised and the pointer is far: thin at once, while the window still grows (no wait: see SEEN_MS)
         assert_eq!(SEEN_MS, 0);
-        assert_eq!(f.step(1_000, on(true, false, false)), Verdict { thin: true, wake_at: None });
+        assert_eq!(
+            f.step(1_000, on(true, false, false)),
+            Verdict {
+                thin: true,
+                wake_at: None
+            }
+        );
         // and it stays thin as long as nothing changes
-        assert_eq!(f.step(60_000, on(true, false, false)), Verdict { thin: true, wake_at: None });
+        assert_eq!(
+            f.step(60_000, on(true, false, false)),
+            Verdict {
+                thin: true,
+                wake_at: None
+            }
+        );
     }
 
     /// (the user, 2026-12-04: a wrong hover on the dock; "5 points and 50 ms")
     #[test]
-    fn a_pointer_that_only_crosses_the_thin_dock_does_not_grow_it_and_one_that_rests_or_presses_does() {
+    fn a_pointer_that_only_crosses_the_thin_dock_does_not_grow_it_and_one_that_rests_or_presses_does()
+     {
         let thin = || {
             let mut m = Model::new();
             m.inputs.enabled = true;
@@ -585,35 +731,84 @@ mod tests {
         // crossing: 12 px at every look, a look every 16 ms
         let mut m = thin();
         for k in 0..8u64 {
-            assert_eq!(m.observe_pointer(k * 16, Some((100 + 12 * k as i32, 500)), Some(true), false, false, 5), (false, true), "look {k}");
+            assert_eq!(
+                m.observe_pointer(
+                    k * 16,
+                    Some((100 + 12 * k as i32, 500)),
+                    Some(true),
+                    false,
+                    false,
+                    5
+                ),
+                (false, true),
+                "look {k}"
+            );
         }
         assert!(!m.inputs.near);
         // a slow drift across (2 px a look, 125 px a second) leaves the 5 px before the 50 ms are over each time
         for k in 0..20u64 {
-            m.observe_pointer(200 + k * 16, Some((100 + 2 * k as i32, 500)), Some(true), false, false, 5);
+            m.observe_pointer(
+                200 + k * 16,
+                Some((100 + 2 * k as i32, 500)),
+                Some(true),
+                false,
+                false,
+                5,
+            );
         }
         assert!(!m.inputs.near);
         // it leaves, comes again and rests: within 5 px for 50 ms
-        assert_eq!(m.observe_pointer(900, Some((300, 100)), Some(false), false, false, 5), (false, false));
-        assert_eq!(m.observe_pointer(1_000, Some((100, 500)), Some(true), false, false, 5), (false, true));
-        assert_eq!(m.observe_pointer(1_016, Some((102, 501)), Some(true), false, false, 5), (false, true));
-        assert_eq!(m.observe_pointer(1_032, Some((103, 500)), Some(true), false, false, 5), (false, true));
-        assert_eq!(m.observe_pointer(1_050, Some((103, 500)), Some(true), false, false, 5), (true, false), "at rest for 50 ms: near");
+        assert_eq!(
+            m.observe_pointer(900, Some((300, 100)), Some(false), false, false, 5),
+            (false, false)
+        );
+        assert_eq!(
+            m.observe_pointer(1_000, Some((100, 500)), Some(true), false, false, 5),
+            (false, true)
+        );
+        assert_eq!(
+            m.observe_pointer(1_016, Some((102, 501)), Some(true), false, false, 5),
+            (false, true)
+        );
+        assert_eq!(
+            m.observe_pointer(1_032, Some((103, 500)), Some(true), false, false, 5),
+            (false, true)
+        );
+        assert_eq!(
+            m.observe_pointer(1_050, Some((103, 500)), Some(true), false, false, 5),
+            (true, false),
+            "at rest for 50 ms: near"
+        );
         assert!(m.inputs.near);
         // once grown it stays near as before: anywhere in the large area, with no wait
-        assert_eq!(m.observe_pointer(1_066, Some((400, 440)), Some(true), false, false, 5), (false, false));
+        assert_eq!(
+            m.observe_pointer(1_066, Some((400, 440)), Some(true), false, false, 5),
+            (false, false)
+        );
         assert!(m.inputs.near);
         // gone thin again, the next coming is measured anew
-        assert_eq!(m.observe_pointer(1_100, Some((400, 100)), Some(false), false, false, 5), (true, false));
-        assert_eq!(m.observe_pointer(1_116, Some((103, 500)), Some(true), false, false, 5), (false, true));
+        assert_eq!(
+            m.observe_pointer(1_100, Some((400, 100)), Some(false), false, false, 5),
+            (true, false)
+        );
+        assert_eq!(
+            m.observe_pointer(1_116, Some((103, 500)), Some(true), false, false, 5),
+            (false, true)
+        );
         // a press on the thin dock is meant at once
         let mut p = thin();
-        assert_eq!(p.observe_pointer(0, Some((100, 500)), Some(true), true, false, 5), (true, false));
+        assert_eq!(
+            p.observe_pointer(0, Some((100, 500)), Some(true), true, false, 5),
+            (true, false)
+        );
         assert!(p.inputs.near);
         // with no window on the band nothing is near, as before
         let mut off = Model::new();
         off.inputs.enabled = true;
-        assert_eq!(off.observe_pointer(0, Some((100, 500)), Some(true), false, false, 5), (false, false));
+        assert_eq!(
+            off.observe_pointer(0, Some((100, 500)), Some(true), false, false, 5),
+            (false, false)
+        );
     }
 
     #[test]
@@ -622,8 +817,14 @@ mod tests {
         f.step(0, on(true, false, false));
         f.step(500, on(true, false, false));
         assert!(f.thin());
-        assert!(!f.step(600, on(true, true, false)).thin, "the pointer came near");
-        assert!(!f.step(700, on(true, false, true)).thin, "a panel is open and the pointer is away");
+        assert!(
+            !f.step(600, on(true, true, false)).thin,
+            "the pointer came near"
+        );
+        assert!(
+            !f.step(700, on(true, false, true)).thin,
+            "a panel is open and the pointer is away"
+        );
         // ... and a tray overflow panel, the Start panel by the keyboard: the same input
         assert!(!f.step(800, on(true, false, true)).thin);
     }
@@ -633,13 +834,28 @@ mod tests {
         let mut f = Follower::new();
         f.step(0, on(true, true, false));
         // the pointer leaves at 1000: thin in that very look (one motion with the magnification going out)
-        assert_eq!(f.step(1_000, on(true, false, false)), Verdict { thin: true, wake_at: None });
+        assert_eq!(
+            f.step(1_000, on(true, false, false)),
+            Verdict {
+                thin: true,
+                wake_at: None
+            }
+        );
         // grown again, a panel stays open after the pointer left: the wait does not run while it is open
         f.step(2_000, on(true, true, false));
         assert!(!f.step(3_000, on(true, false, true)).thin);
-        assert!(!f.step(9_000, on(true, false, true)).thin, "open for a long time");
+        assert!(
+            !f.step(9_000, on(true, false, true)).thin,
+            "open for a long time"
+        );
         // it closes at 9000: thin then, not before
-        assert_eq!(f.step(9_000, on(true, false, false)), Verdict { thin: true, wake_at: None });
+        assert_eq!(
+            f.step(9_000, on(true, false, false)),
+            Verdict {
+                thin: true,
+                wake_at: None
+            }
+        );
     }
 
     #[test]
@@ -647,9 +863,18 @@ mod tests {
         let mut f = Follower::new();
         f.step(0, on(true, true, false));
         assert!(f.step(1_000, on(true, false, false)).thin); // left
-        assert!(!f.step(1_300, on(true, true, false)).thin, "back: grown again at once");
+        assert!(
+            !f.step(1_300, on(true, true, false)).thin,
+            "back: grown again at once"
+        );
         // left again at 1500: thin again at once
-        assert_eq!(f.step(1_500, on(true, false, false)), Verdict { thin: true, wake_at: None });
+        assert_eq!(
+            f.step(1_500, on(true, false, false)),
+            Verdict {
+                thin: true,
+                wake_at: None
+            }
+        );
     }
 
     #[test]
@@ -658,12 +883,27 @@ mod tests {
         f.step(0, on(true, false, false));
         f.step(400, on(true, false, false));
         assert!(f.thin());
-        assert_eq!(f.step(401, on(false, false, false)), Verdict { thin: false, wake_at: None });
+        assert_eq!(
+            f.step(401, on(false, false, false)),
+            Verdict {
+                thin: false,
+                wake_at: None
+            }
+        );
         // and switching the setting off does the same
         f.step(500, on(true, false, false));
         f.step(1_000, on(true, false, false));
         assert!(f.thin());
-        assert!(!f.step(1_001, Inputs { enabled: false, ..on(true, false, false) }).thin);
+        assert!(
+            !f.step(
+                1_001,
+                Inputs {
+                    enabled: false,
+                    ..on(true, false, false)
+                }
+            )
+            .thin
+        );
     }
 
     // ---- all of it together
@@ -680,17 +920,72 @@ mod tests {
             open: bool,
         }
         let story = [
-            Fact { at: 0, maximized: false, near: false, open: false },
-            Fact { at: 1_000, maximized: true, near: false, open: false },   // a window is maximised; the pointer is far
-            Fact { at: 5_000, maximized: true, near: true, open: false },    // the pointer comes to the dock
-            Fact { at: 7_000, maximized: true, near: false, open: false },   // and goes
-            Fact { at: 9_000, maximized: true, near: false, open: true },    // the Start panel is opened by the keyboard
-            Fact { at: 10_000, maximized: true, near: false, open: false },  // and closed
-            Fact { at: 15_000, maximized: false, near: false, open: false }, // the window is restored
-            Fact { at: 16_000, maximized: true, near: false, open: false },  // a flicker: maximised ...
-            Fact { at: 16_200, maximized: false, near: false, open: false }, // ... restored
-            Fact { at: 16_300, maximized: true, near: false, open: false },  // ... maximised
-            Fact { at: 16_500, maximized: false, near: false, open: false }, // ... restored
+            Fact {
+                at: 0,
+                maximized: false,
+                near: false,
+                open: false,
+            },
+            Fact {
+                at: 1_000,
+                maximized: true,
+                near: false,
+                open: false,
+            }, // a window is maximised; the pointer is far
+            Fact {
+                at: 5_000,
+                maximized: true,
+                near: true,
+                open: false,
+            }, // the pointer comes to the dock
+            Fact {
+                at: 7_000,
+                maximized: true,
+                near: false,
+                open: false,
+            }, // and goes
+            Fact {
+                at: 9_000,
+                maximized: true,
+                near: false,
+                open: true,
+            }, // the Start panel is opened by the keyboard
+            Fact {
+                at: 10_000,
+                maximized: true,
+                near: false,
+                open: false,
+            }, // and closed
+            Fact {
+                at: 15_000,
+                maximized: false,
+                near: false,
+                open: false,
+            }, // the window is restored
+            Fact {
+                at: 16_000,
+                maximized: true,
+                near: false,
+                open: false,
+            }, // a flicker: maximised ...
+            Fact {
+                at: 16_200,
+                maximized: false,
+                near: false,
+                open: false,
+            }, // ... restored
+            Fact {
+                at: 16_300,
+                maximized: true,
+                near: false,
+                open: false,
+            }, // ... maximised
+            Fact {
+                at: 16_500,
+                maximized: false,
+                near: false,
+                open: false,
+            }, // ... restored
         ];
         let mut m = Model::new();
         m.inputs.enabled = true;
@@ -701,7 +996,13 @@ mod tests {
             if let Some(next) = story.iter().find(|s| s.at == now) {
                 fact = next;
             }
-            m.inputs = Inputs { enabled: true, maximized: fact.maximized, near: fact.near, open: fact.open, ..Inputs::default() };
+            m.inputs = Inputs {
+                enabled: true,
+                maximized: fact.maximized,
+                near: fact.near,
+                open: fact.open,
+                ..Inputs::default()
+            };
             let l = m.look(now);
             if l.band.changed {
                 band_changes.push((now, l.band.thin));
@@ -717,7 +1018,21 @@ mod tests {
         // thin the moment the window came (1000), grown at 5000, thin again the moment the pointer went (7000), grown while the panel
         // is open (9000 to 10000), thin the moment it closed, full when the window is restored at 15000; the flicker at the end makes
         // the dock itself shrink and grow with the window (that costs frames only)
-        assert_eq!(looks, [(1_000, true), (5_000, false), (7_000, true), (9_000, false), (10_000, true), (15_000, false), (16_000, true), (16_200, false), (16_300, true), (16_500, false)]);
+        assert_eq!(
+            looks,
+            [
+                (1_000, true),
+                (5_000, false),
+                (7_000, true),
+                (9_000, false),
+                (10_000, true),
+                (15_000, false),
+                (16_000, true),
+                (16_200, false),
+                (16_300, true),
+                (16_500, false)
+            ]
+        );
         // the band: the thin one from the first look, before any window was maximised, and never set again: not when the window came
         // (it arrived in the room it keeps), not when it was restored, not by the pointer, the panel or the flicker
         assert_eq!(band_changes, [(0, true)]);
@@ -729,23 +1044,51 @@ mod tests {
     fn the_band_is_the_thin_one_while_the_setting_is_on_whatever_the_windows_do() {
         let mut m = Model::new();
         // setting off: the full band, a maximised window or not
-        m.inputs = Inputs { enabled: false, maximized: true, near: false, open: false, ..Inputs::default() };
-        assert_eq!(m.look(0).band, Band { thin: false, changed: false });
+        m.inputs = Inputs {
+            enabled: false,
+            maximized: true,
+            near: false,
+            open: false,
+            ..Inputs::default()
+        };
+        assert_eq!(
+            m.look(0).band,
+            Band {
+                thin: false,
+                changed: false
+            }
+        );
         // switched on with no window at all: the thin band at once (it is in force before a window is ever maximised)
         m.inputs = on(false, false, false);
-        assert_eq!(m.look(10).band, Band { thin: true, changed: true });
+        assert_eq!(
+            m.look(10).band,
+            Band {
+                thin: true,
+                changed: true
+            }
+        );
         assert!(m.band_thin());
         // a window is maximised, restored, maximised again, the pointer comes, a panel opens, the window goes: the band is never set again
         let mut sets = 0;
-        for (t, maximized, near, open) in
-            [(100, true, false, false), (300, false, false, false), (400, true, false, false), (500, true, true, false), (600, true, true, true), (700, false, false, true), (800, false, false, false), (60_000, true, false, false)]
-        {
+        for (t, maximized, near, open) in [
+            (100, true, false, false),
+            (300, false, false, false),
+            (400, true, false, false),
+            (500, true, true, false),
+            (600, true, true, true),
+            (700, false, false, true),
+            (800, false, false, false),
+            (60_000, true, false, false),
+        ] {
             m.inputs = on(maximized, near, open);
             let l = m.look(t);
             sets += usize::from(l.band.changed);
             assert!(l.band.thin, "at {t}");
         }
-        assert_eq!(sets, 0, "a maximised window arrives in the room it keeps: nothing is moved a second time");
+        assert_eq!(
+            sets, 0,
+            "a maximised window arrives in the room it keeps: nothing is moved a second time"
+        );
     }
 
     #[test]
@@ -753,36 +1096,84 @@ mod tests {
         // (the band is one thing, the glass another)
         let mut m = Model::new();
         m.inputs = on(false, false, false);
-        assert!(!m.look(0).thin, "no window on the band: the full dock, over the thin band");
+        assert!(
+            !m.look(0).thin,
+            "no window on the band: the full dock, over the thin band"
+        );
         m.inputs = on(true, false, false);
-        assert!(m.look(100).thin, "a window was maximised: thin in that very look");
+        assert!(
+            m.look(100).thin,
+            "a window was maximised: thin in that very look"
+        );
         let thickness = reserved_thickness(1.0, m.band_thin());
         assert_eq!(thickness, 56);
         let mut grown = 0;
-        for (t, near) in [(1_000, false), (1_500, true), (2_000, false), (2_500, true), (3_000, false), (3_500, false), (4_000, true)] {
+        for (t, near) in [
+            (1_000, false),
+            (1_500, true),
+            (2_000, false),
+            (2_500, true),
+            (3_000, false),
+            (3_500, false),
+            (4_000, true),
+        ] {
             m.inputs.near = near;
             let l = m.look(t);
             grown += usize::from(!l.thin);
-            assert_eq!(l.band, Band { thin: true, changed: false }, "at {t}");
+            assert_eq!(
+                l.band,
+                Band {
+                    thin: true,
+                    changed: false
+                },
+                "at {t}"
+            );
             assert_eq!(reserved_thickness(1.0, m.band_thin()), thickness);
         }
         assert!(grown >= 3, "the dock itself did follow the pointer");
         m.inputs = on(false, false, false);
         let l = m.look(5_000);
-        assert!(!l.thin && !l.band.changed, "restored: the full dock again, and still no change of the band");
+        assert!(
+            !l.thin && !l.band.changed,
+            "restored: the full dock again, and still no change of the band"
+        );
     }
 
     #[test]
     fn switching_the_setting_off_gives_the_full_band_back_at_once() {
         let mut b = BandRule::new();
-        assert_eq!(b.step(true), Band { thin: true, changed: true });
-        assert_eq!(b.step(true), Band { thin: true, changed: false });
+        assert_eq!(
+            b.step(true),
+            Band {
+                thin: true,
+                changed: true
+            }
+        );
+        assert_eq!(
+            b.step(true),
+            Band {
+                thin: true,
+                changed: false
+            }
+        );
         assert!(b.reset(), "it was thin, so the band must be set again");
         assert!(!b.thin());
         assert!(!b.reset(), "a second reset has nothing to give back");
         // and on again: thin at once, there is nothing to wait for
-        assert_eq!(b.step(true), Band { thin: true, changed: true });
-        assert_eq!(b.step(false), Band { thin: false, changed: true });
+        assert_eq!(
+            b.step(true),
+            Band {
+                thin: true,
+                changed: true
+            }
+        );
+        assert_eq!(
+            b.step(false),
+            Band {
+                thin: false,
+                changed: true
+            }
+        );
     }
 
     #[test]
@@ -792,7 +1183,10 @@ mod tests {
         // (at the smallest dock size the thin band is thinner than Windows' 48 px taskbar strip: see the next test but one)
         assert_eq!(reserved_thickness(0.75, true), 42);
         for unit in [0.85, 1.0, 1.2, 1.4, 1.25, 1.5 * 1.4, 2.0] {
-            let (full, thin) = (reserved_thickness(unit, false), reserved_thickness(unit, true));
+            let (full, thin) = (
+                reserved_thickness(unit, false),
+                reserved_thickness(unit, true),
+            );
             assert!(thin < full, "unit {unit}");
             // the window gains the difference of the two glasses (24 units), within a pixel of rounding
             let gain = (full - thin) as f32;
@@ -818,7 +1212,13 @@ mod tests {
         fn new() -> Wiring {
             let mut m = Model::new();
             m.inputs.enabled = true;
-            Wiring { m, now: 0, wake: None, sets: Vec::new(), open: false }
+            Wiring {
+                m,
+                now: 0,
+                wake: None,
+                sets: Vec::new(),
+                open: false,
+            }
         }
 
         fn look(&mut self) {
@@ -837,7 +1237,10 @@ mod tests {
                 if self.wake.is_some_and(|w| w <= self.now) {
                     self.look();
                 }
-                if self.now.is_multiple_of(60) && self.m.needs_polling() && self.m.observe(Some(false), false, self.open) {
+                if self.now.is_multiple_of(60)
+                    && self.m.needs_polling()
+                    && self.m.observe(Some(false), false, self.open)
+                {
                     self.look();
                 }
             }
@@ -867,7 +1270,10 @@ mod tests {
         w.run(1_000);
         assert_eq!(w.sets, [(0, true)], "the band was set once, at the start");
         assert!(w.m.band_thin());
-        assert!(!w.m.needs_polling(), "no window on the band: nothing left to look at");
+        assert!(
+            !w.m.needs_polling(),
+            "no window on the band: nothing left to look at"
+        );
     }
 
     #[test]
@@ -877,7 +1283,10 @@ mod tests {
         m.inputs = on(false, false, false);
         m.look(0);
         assert!(m.band_thin());
-        assert!(!m.needs_polling(), "the thin band alone is no reason to look at the cursor: it does not change with what is seen");
+        assert!(
+            !m.needs_polling(),
+            "the thin band alone is no reason to look at the cursor: it does not change with what is seen"
+        );
         m.inputs.maximized = true;
         assert!(m.needs_polling());
         m.inputs.maximized = false;
@@ -898,7 +1307,10 @@ mod tests {
         assert!(w.m.switch_off(), "the band was thin: it must be set again");
         assert_eq!(w.m.inputs, Inputs::default());
         let l = w.m.look(w.now);
-        assert_eq!((l.thin, l.band.thin, l.band.changed, l.wake_at), (false, false, false, None));
+        assert_eq!(
+            (l.thin, l.band.thin, l.band.changed, l.wake_at),
+            (false, false, false, None)
+        );
         assert!(!w.m.switch_off(), "nothing more to give back");
     }
 
@@ -908,14 +1320,23 @@ mod tests {
         m.inputs = on(true, true, false);
         // (the layout is being worked out and a rectangle cannot be read for a moment)
         assert!(!m.observe(None, false, false));
-        assert!(m.inputs.near, "a pointer resting on the dock is still on it");
+        assert!(
+            m.inputs.near,
+            "a pointer resting on the dock is still on it"
+        );
         m.inputs.near = false;
         assert!(!m.observe(None, false, false));
         assert!(!m.inputs.near);
         // a known zone decides; a held button keeps it near after the pointer slipped out
         assert!(m.observe(Some(true), false, false));
-        assert!(!m.observe(Some(false), true, false), "a press that began on the dock");
-        assert!(m.observe(Some(false), false, false), "the button is let go and the pointer is away");
+        assert!(
+            !m.observe(Some(false), true, false),
+            "a press that began on the dock"
+        );
+        assert!(
+            m.observe(Some(false), false, false),
+            "the button is let go and the pointer is away"
+        );
         // no maximised window: never near, whatever the cursor does
         m.inputs.maximized = false;
         m.inputs.near = true;
@@ -924,7 +1345,8 @@ mod tests {
     }
 
     #[test]
-    fn the_work_area_follows_the_band_in_both_directions_at_every_size_and_scale_the_thin_band_included() {
+    fn the_work_area_follows_the_band_in_both_directions_at_every_size_and_scale_the_thin_band_included()
+     {
         // The host-owned work area (taskbar hidden by us) judges what is there by the taskbar's strip: a band thinner than the strip
         // alone would not be recognised as a band, and the thin band (56 units) IS thinner than the 48 px strip at the small dock
         // sizes. The host therefore remembers the work area it set itself (`plan_edge_held`): with that, a full -> thin and a
@@ -933,31 +1355,62 @@ mod tests {
         use rf_shellguard::tbwork::{Verdict, monitor_less_band, plan_edge, plan_edge_held};
         let mut seen_thinner = false;
         for scale in [1.0f32, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0] {
-            let (w, h) = ((2560.0 * scale.max(1.0)) as i32, (1440.0 * scale.max(1.0)) as i32);
+            let (w, h) = (
+                (2560.0 * scale.max(1.0)) as i32,
+                (1440.0 * scale.max(1.0)) as i32,
+            );
             let monitor = [0, 0, w, h];
             let strip = (48.0 * scale).round() as i32;
             let bar = [0, h - strip, w, h];
             for factor in [0.75f32, 0.85, 1.0, 1.4, 1.5] {
                 let unit = super::super::size::unit(scale, factor);
-                let (full, thin) = (reserved_thickness(unit, false), reserved_thickness(unit, true));
+                let (full, thin) = (
+                    reserved_thickness(unit, false),
+                    reserved_thickness(unit, true),
+                );
                 for (from, to) in [(full, thin), (thin, full)] {
-                    let m = MonitorGeom { id: "A".into(), rect: monitor, work: monitor_less_band(monitor, from), primary: true };
+                    let m = MonitorGeom {
+                        id: "A".into(),
+                        rect: monitor,
+                        work: monitor_less_band(monitor, from),
+                        primary: true,
+                    };
                     let held = monitor_less_band(monitor, from);
                     let plan = plan_edge_held(&[m], &[bar], Some(to), &[held]);
-                    assert_eq!(plan.monitors[0].verdict, Verdict::Set, "scale {scale}, size {factor}: band {from} -> {to} px, strip {strip} px");
+                    assert_eq!(
+                        plan.monitors[0].verdict,
+                        Verdict::Set,
+                        "scale {scale}, size {factor}: band {from} -> {to} px, strip {strip} px"
+                    );
                     assert_eq!(plan.monitors[0].target, monitor_less_band(monitor, to));
-                    assert_eq!(plan.monitors[0].user_work, [0, 0, w, h - strip], "the user's own rectangle is the monitor less the strip, whatever band was held");
+                    assert_eq!(
+                        plan.monitors[0].user_work,
+                        [0, 0, w, h - strip],
+                        "the user's own rectangle is the monitor less the strip, whatever band was held"
+                    );
                 }
                 // what the memory is for: a thin band no thicker than the strip is nobody's without it
                 // (a band exactly as thick as the strip looks like the strip alone, which is the user's own and may be set)
                 if thin < strip - 1 {
-                    let m = MonitorGeom { id: "A".into(), rect: monitor, work: monitor_less_band(monitor, thin), primary: true };
-                    assert_eq!(plan_edge(&[m], &[bar], Some(full)).monitors[0].verdict, Verdict::Foreign, "scale {scale}, size {factor}");
+                    let m = MonitorGeom {
+                        id: "A".into(),
+                        rect: monitor,
+                        work: monitor_less_band(monitor, thin),
+                        primary: true,
+                    };
+                    assert_eq!(
+                        plan_edge(&[m], &[bar], Some(full)).monitors[0].verdict,
+                        Verdict::Foreign,
+                        "scale {scale}, size {factor}"
+                    );
                     seen_thinner = true;
                 }
             }
         }
-        assert!(seen_thinner, "the smallest sizes have a thin band below the strip: the case the memory is for");
+        assert!(
+            seen_thinner,
+            "the smallest sizes have a thin band below the strip: the case the memory is for"
+        );
     }
 
     // ---- the thin layout
@@ -977,13 +1430,23 @@ mod tests {
             let thin = thin_glass(i.middle, unit);
             assert_eq!(thin.bottom, i.left.bottom, "one line at unit {unit}");
             assert_eq!(thin.bottom, i.right.bottom);
-            assert_eq!(thin.top, i.left.top, "the same height as the left island at unit {unit}");
+            assert_eq!(
+                thin.top, i.left.top,
+                "the same height as the left island at unit {unit}"
+            );
             assert_eq!(thin.top, i.right.top);
             assert_eq!(thin.height(), i.left.height());
-            assert_eq!((thin.left, thin.right), (i.middle.left, i.middle.right), "as wide as it was: nothing beside it moves");
+            assert_eq!(
+                (thin.left, thin.right),
+                (i.middle.left, i.middle.right),
+                "as wide as it was: nothing beside it moves"
+            );
             // and the device height the view draws is the same number of pixels
             let sq = Squeeze::at(0.0);
-            assert_eq!(glass_height_px(&sq, unit, i.middle.height() as f32), i.left.height() as f32);
+            assert_eq!(
+                glass_height_px(&sq, unit, i.middle.height() as f32),
+                i.left.height() as f32
+            );
         }
     }
 
@@ -1003,12 +1466,21 @@ mod tests {
         assert_eq!((last.glass_h, last.icon), (48.0, THIN_ICON / ICON_REST));
         for k in 1..=100 {
             let s = Squeeze::at(k as f32 / 100.0);
-            assert!(s.glass_h >= last.glass_h && s.icon >= last.icon && s.glass_h <= MIDDLE_HEIGHT && s.icon <= 1.0, "{s:?}");
+            assert!(
+                s.glass_h >= last.glass_h
+                    && s.icon >= last.icon
+                    && s.glass_h <= MIDDLE_HEIGHT
+                    && s.icon <= 1.0,
+                "{s:?}"
+            );
             last = s;
         }
         // in the middle of the growth: halfway
         let h = Squeeze::at(0.5);
-        assert!((h.glass_h - 60.0).abs() < 1e-4 && (h.icon - (1.0 + THIN_ICON / ICON_REST) / 2.0).abs() < 1e-4);
+        assert!(
+            (h.glass_h - 60.0).abs() < 1e-4
+                && (h.icon - (1.0 + THIN_ICON / ICON_REST) / 2.0).abs() < 1e-4
+        );
     }
 
     #[test]
@@ -1027,8 +1499,14 @@ mod tests {
         for unit in [0.85, 1.0, 1.2, 1.4, 1.5 * 1.4] {
             let glass = px(THIN_HEIGHT, unit);
             let top = px(BASELINE, unit) + px(THIN_ICON, unit);
-            assert!(top < glass, "unit {unit}: the icon's top is {top}, the glass {glass}");
-            assert!(px(BASELINE, unit) - px(DOT_DROP, unit) - px(DOT_HEIGHT, unit) >= -1, "unit {unit}: the mark is inside the glass");
+            assert!(
+                top < glass,
+                "unit {unit}: the icon's top is {top}, the glass {glass}"
+            );
+            assert!(
+                px(BASELINE, unit) - px(DOT_DROP, unit) - px(DOT_HEIGHT, unit) >= -1,
+                "unit {unit}: the mark is inside the glass"
+            );
         }
     }
 
@@ -1036,7 +1514,11 @@ mod tests {
     fn the_bell_is_nothing_while_thin_and_whole_when_grown() {
         assert_eq!(Squeeze::at(0.0).bell(1.0), 0.0);
         assert_eq!(Squeeze::at(1.0).bell(1.0), 1.0);
-        assert_eq!(Squeeze::at(1.0).bell(0.3), 0.3, "full: the presence as it is today");
+        assert_eq!(
+            Squeeze::at(1.0).bell(0.3),
+            0.3,
+            "full: the presence as it is today"
+        );
         assert!((Squeeze::at(0.5).bell(1.0) - 0.5).abs() < 1e-6);
     }
 
@@ -1057,15 +1539,28 @@ mod tests {
         // the full glass is 24 units higher than the thin one, and grown icons reach 12 more: all of that is near
         assert_eq!(NEAR_ABOVE, 36.0);
         assert!(z.contains(1280, 1388 - 24) && z.contains(1280, 1388 - 36));
-        assert!(!z.contains(1280, 1388 - 37), "37 units above the thin glass is beyond it");
+        assert!(
+            !z.contains(1280, 1388 - 37),
+            "37 units above the thin glass is beyond it"
+        );
         // whatever the island's own pointer region can hold is inside the zone (the top of an icon grown out of the full glass)
         assert!(z.contains(1280, i.middle.top - 12));
         // to the sides: the room the glass widens into
         assert!(z.contains(thin.left - 40, 1380) && z.contains(thin.right + 39, 1380));
         assert!(!z.contains(thin.left - 41, 1380));
         // the whole of the grown glass is inside the zone, widened or not
-        let grown = Rect { left: thin.left - 40, right: thin.right + 40, top: i.middle.top, bottom: thin.bottom };
-        for (x, y) in [(grown.left, grown.top), (grown.right - 1, grown.top), (grown.left, grown.bottom - 1), (grown.right - 1, grown.bottom - 1)] {
+        let grown = Rect {
+            left: thin.left - 40,
+            right: thin.right + 40,
+            top: i.middle.top,
+            bottom: thin.bottom,
+        };
+        for (x, y) in [
+            (grown.left, grown.top),
+            (grown.right - 1, grown.top),
+            (grown.left, grown.bottom - 1),
+            (grown.right - 1, grown.bottom - 1),
+        ] {
             assert!(z.contains(x, y), "({x},{y})");
         }
     }
@@ -1081,7 +1576,11 @@ mod tests {
         // nor beside it, in the room the glass widens into
         assert!(!z.holds(thin.left - 10, 1400, false));
         // on the thin glass, or under it at the screen's edge: it grows
-        assert!(z.holds(1280, thin.top, false) && z.holds(1280, 1420, false) && z.holds(1280, 1439, false));
+        assert!(
+            z.holds(1280, thin.top, false)
+                && z.holds(1280, 1420, false)
+                && z.holds(1280, 1439, false)
+        );
         // grown, it stays grown wherever the grown dock and its grown icons are
         assert!(z.holds(1280, thin.top - 30, true) && z.holds(thin.left - 10, 1400, true));
         // and the side islands never count
@@ -1111,74 +1610,209 @@ mod tests {
     // ---- which windows count
 
     fn win() -> WinFacts {
-        WinFacts { visible: true, zoomed: true, on_dock_monitor: true, ..Default::default() }
+        WinFacts {
+            visible: true,
+            zoomed: true,
+            on_dock_monitor: true,
+            ..Default::default()
+        }
     }
 
     #[test]
     fn a_visible_maximised_window_on_the_docks_monitor_counts() {
         assert!(counts_as_maximized(&win()));
-        assert!(any_maximized([WinFacts { zoomed: false, ..win() }, win()]));
+        assert!(any_maximized([
+            WinFacts {
+                zoomed: false,
+                ..win()
+            },
+            win()
+        ]));
         assert!(!any_maximized(std::iter::empty()));
     }
 
     #[test]
     fn windows_the_user_cannot_see_or_that_are_not_windows_of_a_taskbar_do_not_count() {
         for f in [
-            WinFacts { zoomed: false, ..win() },
-            WinFacts { visible: false, ..win() },
-            WinFacts { minimized: true, ..win() },
-            WinFacts { cloaked: true, ..win() },
-            WinFacts { on_dock_monitor: false, ..win() },
+            WinFacts {
+                zoomed: false,
+                ..win()
+            },
+            WinFacts {
+                visible: false,
+                ..win()
+            },
+            WinFacts {
+                minimized: true,
+                ..win()
+            },
+            WinFacts {
+                cloaked: true,
+                ..win()
+            },
+            WinFacts {
+                on_dock_monitor: false,
+                ..win()
+            },
             WinFacts { own: true, ..win() },
-            WinFacts { shell: true, ..win() },
+            WinFacts {
+                shell: true,
+                ..win()
+            },
             // an owned dialog without a taskbar button, a tool window, a window that never takes the focus
-            WinFacts { has_owner: true, ..win() },
-            WinFacts { ex_style: windows::Win32::UI::WindowsAndMessaging::WS_EX_TOOLWINDOW.0, ..win() },
-            WinFacts { ex_style: windows::Win32::UI::WindowsAndMessaging::WS_EX_NOACTIVATE.0, ..win() },
+            WinFacts {
+                has_owner: true,
+                ..win()
+            },
+            WinFacts {
+                ex_style: windows::Win32::UI::WindowsAndMessaging::WS_EX_TOOLWINDOW.0,
+                ..win()
+            },
+            WinFacts {
+                ex_style: windows::Win32::UI::WindowsAndMessaging::WS_EX_NOACTIVATE.0,
+                ..win()
+            },
         ] {
             assert!(!counts_as_maximized(&f), "{f:?}");
         }
         // but an owned window that asks for a button does
-        assert!(counts_as_maximized(&WinFacts { has_owner: true, ex_style: windows::Win32::UI::WindowsAndMessaging::WS_EX_APPWINDOW.0, ..win() }));
+        assert!(counts_as_maximized(&WinFacts {
+            has_owner: true,
+            ex_style: windows::Win32::UI::WindowsAndMessaging::WS_EX_APPWINDOW.0,
+            ..win()
+        }));
     }
 
     #[test]
     fn a_window_snapped_to_a_half_or_a_lower_quarter_is_docked_under_the_dock() {
         // a 2560 x 1440 monitor with a thin band of 42 px: the work area ends at 1398; the middle glass reaches from 819 to 1740
-        let (work_bottom, glass, below) = (1398, Rect::new(819, 1362, 1740, 1436), dock_below_px(1.0));
+        let (work_bottom, glass, below) =
+            (1398, Rect::new(819, 1362, 1740, 1436), dock_below_px(1.0));
         assert_eq!(below, 12);
         // the left half and the right half (the invisible frame: 7 px beyond the visible edge)
-        assert!(docked_under(Rect::new(-7, 0, 1287, 1405), work_bottom, glass, below));
-        assert!(docked_under(Rect::new(1273, 0, 2567, 1405), work_bottom, glass, below));
+        assert!(docked_under(
+            Rect::new(-7, 0, 1287, 1405),
+            work_bottom,
+            glass,
+            below
+        ));
+        assert!(docked_under(
+            Rect::new(1273, 0, 2567, 1405),
+            work_bottom,
+            glass,
+            below
+        ));
         // a lower quarter; a program without the invisible frame, ending exactly at the edge; a snap rounded one pixel short
-        assert!(docked_under(Rect::new(-7, 699, 1287, 1405), work_bottom, glass, below));
-        assert!(docked_under(Rect::new(0, 0, 1280, 1398), work_bottom, glass, below));
-        assert!(docked_under(Rect::new(0, 0, 1280, 1397), work_bottom, glass, below));
+        assert!(docked_under(
+            Rect::new(-7, 699, 1287, 1405),
+            work_bottom,
+            glass,
+            below
+        ));
+        assert!(docked_under(
+            Rect::new(0, 0, 1280, 1398),
+            work_bottom,
+            glass,
+            below
+        ));
+        assert!(docked_under(
+            Rect::new(0, 0, 1280, 1397),
+            work_bottom,
+            glass,
+            below
+        ));
         // an upper quarter ends at the middle of the screen; a third beside the dock is not under it
-        assert!(!docked_under(Rect::new(-7, 0, 1287, 706), work_bottom, glass, below));
-        assert!(!docked_under(Rect::new(-7, 0, 815, 1405), work_bottom, glass, below));
-        assert!(!docked_under(Rect::new(1745, 0, 2567, 1405), work_bottom, glass, below));
+        assert!(!docked_under(
+            Rect::new(-7, 0, 1287, 706),
+            work_bottom,
+            glass,
+            below
+        ));
+        assert!(!docked_under(
+            Rect::new(-7, 0, 815, 1405),
+            work_bottom,
+            glass,
+            below
+        ));
+        assert!(!docked_under(
+            Rect::new(1745, 0, 2567, 1405),
+            work_bottom,
+            glass,
+            below
+        ));
         // a window that floats above the edge, and one dragged so low that it goes under the dock
-        assert!(!docked_under(Rect::new(600, 300, 1800, 1300), work_bottom, glass, below));
-        assert!(!docked_under(Rect::new(600, 700, 1800, 1500), work_bottom, glass, below));
+        assert!(!docked_under(
+            Rect::new(600, 300, 1800, 1300),
+            work_bottom,
+            glass,
+            below
+        ));
+        assert!(!docked_under(
+            Rect::new(600, 700, 1800, 1500),
+            work_bottom,
+            glass,
+            below
+        ));
         // the reach under the edge follows the monitor's scale (the frame is 7 px at 100 %, 14 at 200 %)
-        assert!(!docked_under(Rect::new(0, 0, 1280, 1398 + 14), work_bottom, glass, below));
-        assert!(docked_under(Rect::new(0, 0, 1280, 1398 + 14), work_bottom, glass, dock_below_px(2.0)));
+        assert!(!docked_under(
+            Rect::new(0, 0, 1280, 1398 + 14),
+            work_bottom,
+            glass,
+            below
+        ));
+        assert!(docked_under(
+            Rect::new(0, 0, 1280, 1398 + 14),
+            work_bottom,
+            glass,
+            dock_below_px(2.0)
+        ));
     }
 
     #[test]
     fn a_docked_window_counts_like_a_maximised_one_and_by_the_same_rules() {
-        let docked = WinFacts { zoomed: false, docked: true, ..win() };
+        let docked = WinFacts {
+            zoomed: false,
+            docked: true,
+            ..win()
+        };
         assert!(counts_as_maximized(&docked));
-        assert!(!counts_as_maximized(&WinFacts { zoomed: false, docked: false, ..win() }), "a window that only floats there");
+        assert!(
+            !counts_as_maximized(&WinFacts {
+                zoomed: false,
+                docked: false,
+                ..win()
+            }),
+            "a window that only floats there"
+        );
         for f in [
-            WinFacts { visible: false, ..docked },
-            WinFacts { minimized: true, ..docked },
-            WinFacts { cloaked: true, ..docked },
-            WinFacts { own: true, ..docked },
-            WinFacts { shell: true, ..docked },
-            WinFacts { on_dock_monitor: false, ..docked },
-            WinFacts { has_owner: true, ..docked },
+            WinFacts {
+                visible: false,
+                ..docked
+            },
+            WinFacts {
+                minimized: true,
+                ..docked
+            },
+            WinFacts {
+                cloaked: true,
+                ..docked
+            },
+            WinFacts {
+                own: true,
+                ..docked
+            },
+            WinFacts {
+                shell: true,
+                ..docked
+            },
+            WinFacts {
+                on_dock_monitor: false,
+                ..docked
+            },
+            WinFacts {
+                has_owner: true,
+                ..docked
+            },
         ] {
             assert!(!counts_as_maximized(&f), "{f:?}");
         }

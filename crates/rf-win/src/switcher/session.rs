@@ -37,11 +37,20 @@ impl Session {
 
     /// Like [`Session::open`]; `first_is_current` says whether the first window is the one in front. When the foreground is not a
     /// listed window (the desktop, our dock) it is not, and a first Tab selects the first window instead of skipping it.
-    pub fn open_from(all: Vec<SwitchItem>, scope: Scope, backwards: bool, first_is_current: bool) -> Session {
+    pub fn open_from(
+        all: Vec<SwitchItem>,
+        scope: Scope,
+        backwards: bool,
+        first_is_current: bool,
+    ) -> Session {
         let items = keep_scope(all, scope, |i| i.group.clone());
         // (the columns are not known until the layout is: `fit` sets them)
         let selection = Selection::opened_from(items.len(), 1, backwards, first_is_current);
-        Session { items, selection, scope }
+        Session {
+            items,
+            selection,
+            scope,
+        }
     }
 
     /// The layout was worked out for these items: the columns for the arrow keys, and the cards that did not fit are dropped (the
@@ -51,7 +60,8 @@ impl Session {
         self.items.truncate(layout.visible.max(1));
         self.selection = Selection::opened(self.items.len(), layout.cols, false);
         if let Some(i) = selected {
-            self.selection.set(i.min(self.items.len().saturating_sub(1)));
+            self.selection
+                .set(i.min(self.items.len().saturating_sub(1)));
         }
     }
 
@@ -95,7 +105,11 @@ impl Session {
                 };
             }
         }
-        if self.selection.index() != before { Step::Redraw } else { Step::Nothing }
+        if self.selection.index() != before {
+            Step::Redraw
+        } else {
+            Step::Nothing
+        }
     }
 
     /// The pointer moved over a card.
@@ -114,7 +128,10 @@ impl Session {
         if i >= self.items.len() {
             return Step::Nothing;
         }
-        let selected = self.selection.index().map(|s| if s > i { s - 1 } else { s });
+        let selected = self
+            .selection
+            .index()
+            .map(|s| if s > i { s - 1 } else { s });
         let gone = self.items.remove(i);
         // (the columns are the new layout's: `fit` sets them, as after `open`)
         self.selection = Selection::opened(self.items.len(), 1, false);
@@ -168,11 +185,27 @@ mod tests {
     fn an_open_effect_fed_to_an_open_session_does_not_step_again() {
         // the host opened the switcher for Alt+Tab and then hands the same effect to it: the selection stays on the second window
         let mut s = Session::open(four(), Scope::AllWindows, false);
-        assert_eq!(s.apply(Effect::Open { scope: Scope::AllWindows, backwards: false }), Step::Nothing);
+        assert_eq!(
+            s.apply(Effect::Open {
+                scope: Scope::AllWindows,
+                backwards: false
+            }),
+            Step::Nothing
+        );
         assert_eq!(s.selected(), Some(1));
-        assert_eq!(s.apply(Effect::Choose), Step::Choose(2), "a quick release still chooses the window used before");
+        assert_eq!(
+            s.apply(Effect::Choose),
+            Step::Choose(2),
+            "a quick release still chooses the window used before"
+        );
         let mut back = Session::open(four(), Scope::AllWindows, true);
-        assert_eq!(back.apply(Effect::Open { scope: Scope::AllWindows, backwards: true }), Step::Nothing);
+        assert_eq!(
+            back.apply(Effect::Open {
+                scope: Scope::AllWindows,
+                backwards: true
+            }),
+            Step::Nothing
+        );
         assert_eq!(back.selected(), Some(3));
     }
 
@@ -230,7 +263,11 @@ mod tests {
     fn a_move_that_changes_nothing_asks_for_no_redraw() {
         let mut s = Session::open(vec![item(1, "a")], Scope::AllWindows, false);
         assert_eq!(s.apply(Effect::Move(Dir::Down)), Step::Nothing);
-        assert_eq!(s.apply(Effect::Step { backwards: false }), Step::Nothing, "one window: Tab stays on it");
+        assert_eq!(
+            s.apply(Effect::Step { backwards: false }),
+            Step::Nothing,
+            "one window: Tab stays on it"
+        );
     }
 
     #[test]
@@ -271,18 +308,41 @@ mod tests {
     /// it back, and the last window of all leaves an empty session.
     #[test]
     fn closing_a_card_takes_it_out_and_keeps_the_selections_place() {
-        let mut s = Session::open(vec![item(1, "a"), item(2, "b"), item(3, "c")], Scope::AllWindows, false);
-        assert_eq!(s.selected(), Some(1), "a first Tab selects the window used before");
+        let mut s = Session::open(
+            vec![item(1, "a"), item(2, "b"), item(3, "c")],
+            Scope::AllWindows,
+            false,
+        );
+        assert_eq!(
+            s.selected(),
+            Some(1),
+            "a first Tab selects the window used before"
+        );
         assert_eq!(s.apply(Effect::Close), Step::Close(2, 1));
-        assert_eq!(s.items().iter().map(|i| i.hwnd).collect::<Vec<_>>(), vec![1, 3]);
+        assert_eq!(
+            s.items().iter().map(|i| i.hwnd).collect::<Vec<_>>(),
+            vec![1, 3]
+        );
         assert_eq!(s.selected(), Some(1), "the same place: the next window");
         assert_eq!(s.apply(Effect::Close), Step::Close(3, 1));
-        assert_eq!(s.selected(), Some(0), "the last card went: the one before it");
+        assert_eq!(
+            s.selected(),
+            Some(0),
+            "the last card went: the one before it"
+        );
         // a middle click on a card before the selected one moves the selection with its window
-        let mut m = Session::open(vec![item(1, "a"), item(2, "b"), item(3, "c")], Scope::AllWindows, true);
+        let mut m = Session::open(
+            vec![item(1, "a"), item(2, "b"), item(3, "c")],
+            Scope::AllWindows,
+            true,
+        );
         assert_eq!(m.selected(), Some(2));
         assert_eq!(m.close_at(0), Step::Close(1, 1));
-        assert_eq!((m.selected(), m.items()[1].hwnd), (Some(1), 3), "still on window 3");
+        assert_eq!(
+            (m.selected(), m.items()[1].hwnd),
+            (Some(1), 3),
+            "still on window 3"
+        );
         assert_eq!(m.close_at(9), Step::Nothing);
         // the last window of all
         assert_eq!(s.apply(Effect::Close), Step::Close(1, 1));

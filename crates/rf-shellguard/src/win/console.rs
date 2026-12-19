@@ -4,7 +4,9 @@
 
 use std::io::Write;
 
-use windows::Win32::System::Console::{ATTACH_PARENT_PROCESS, AttachConsole, GetStdHandle, STD_OUTPUT_HANDLE};
+use windows::Win32::System::Console::{
+    ATTACH_PARENT_PROCESS, AttachConsole, GetStdHandle, STD_OUTPUT_HANDLE,
+};
 
 fn std_out_is_usable() -> bool {
     // SAFETY: a plain query.

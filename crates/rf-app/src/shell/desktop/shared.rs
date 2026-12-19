@@ -56,7 +56,12 @@ impl Peers {
     }
 
     /// Runs `f` on every view except `me`, which is being updated right now and must not be entered again.
-    pub fn for_others(&self, me: EntityId, cx: &mut App, f: impl Fn(&mut DesktopView, &mut Context<DesktopView>)) {
+    pub fn for_others(
+        &self,
+        me: EntityId,
+        cx: &mut App,
+        f: impl Fn(&mut DesktopView, &mut Context<DesktopView>),
+    ) {
         for w in self.all() {
             if w.entity_id() == me {
                 continue;
@@ -78,9 +83,15 @@ mod tests {
         let b = a.clone();
         a.edit().set_align_to_grid(false);
         assert!(!b.get().align_to_grid, "one store, two handles");
-        b.edit().set_sort(rf_core::desktop::store::SortPref { key: rf_core::desktop::store::SortName::Size, descending: true });
+        b.edit().set_sort(rf_core::desktop::store::SortPref {
+            key: rf_core::desktop::store::SortName::Size,
+            descending: true,
+        });
         assert!(a.get().sort.descending);
         a.replace(Store::default());
-        assert!(b.get().align_to_grid, "a fresh store replaces the one both hold");
+        assert!(
+            b.get().align_to_grid,
+            "a fresh store replaces the one both hold"
+        );
     }
 }

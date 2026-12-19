@@ -51,7 +51,14 @@ pub enum Fixed {
 /// taskbar icon (open, as administrator, the pin, properties), with the folder beside the two ways to start.
 ///
 /// "End task" is the LAST row, under the close rows: it loses unsaved work, so it stands furthest from the pointer's way in.
-pub fn fixed_rows(can_start: bool, on_disk: bool, can_pin: bool, pinned: bool, windows: usize, can_end: bool) -> Vec<Fixed> {
+pub fn fixed_rows(
+    can_start: bool,
+    on_disk: bool,
+    can_pin: bool,
+    pinned: bool,
+    windows: usize,
+    can_end: bool,
+) -> Vec<Fixed> {
     let mut rows = Vec::new();
     if can_start {
         rows.push(Fixed::Open);
@@ -86,8 +93,15 @@ pub fn fixed_rows(can_start: bool, on_disk: bool, can_pin: bool, pinned: bool, w
 /// "All apps").
 pub fn with_start_row(mut rows: Vec<Fixed>, start: Option<bool>) -> Vec<Fixed> {
     let Some(pinned) = start else { return rows };
-    let row = if pinned { Fixed::UnpinStart } else { Fixed::PinStart };
-    let at = rows.iter().position(|r| matches!(r, Fixed::Pin | Fixed::Unpin)).or_else(|| rows.iter().position(|r| matches!(r, Fixed::Open)));
+    let row = if pinned {
+        Fixed::UnpinStart
+    } else {
+        Fixed::PinStart
+    };
+    let at = rows
+        .iter()
+        .position(|r| matches!(r, Fixed::Pin | Fixed::Unpin))
+        .or_else(|| rows.iter().position(|r| matches!(r, Fixed::Open)));
     rows.insert(at.map_or(0, |i| i + 1), row);
     rows
 }
@@ -99,9 +113,15 @@ pub fn with_start_row(mut rows: Vec<Fixed>, start: Option<bool>) -> Vec<Fixed> {
 ///   place. (The caller offers none for an app whose window could not be told from others: `winmove::program_of`.)
 pub fn with_window_rows(mut rows: Vec<Fixed>, monitors: &[u32]) -> Vec<Fixed> {
     let on_monitors = monitors.iter().map(|n| Fixed::MoveToMonitor(*n));
-    match rows.iter().position(|r| matches!(r, Fixed::CloseWindow | Fixed::CloseAll(_))) {
+    match rows
+        .iter()
+        .position(|r| matches!(r, Fixed::CloseWindow | Fixed::CloseAll(_)))
+    {
         Some(at) => {
-            rows.splice(at..at, on_monitors.chain(std::iter::once(Fixed::FitToScreen)));
+            rows.splice(
+                at..at,
+                on_monitors.chain(std::iter::once(Fixed::FitToScreen)),
+            );
         }
         None if rows.contains(&Fixed::Open) => rows.extend(on_monitors),
         None => {}
@@ -148,10 +168,22 @@ pub const MAX_ENTRIES: usize = 10;
 /// END of the LAST section first (the least important: Recent comes after Tasks), so the fixed part is never cut off and the keyboard
 /// never moves onto a row that is not on the screen.
 pub fn fit_entries(sections: &[Shape], fixed: &[Fixed], room: f32) -> Vec<usize> {
-    let mut counts: Vec<usize> = sections.iter().map(|s| s.entries.min(MAX_ENTRIES)).collect();
+    let mut counts: Vec<usize> = sections
+        .iter()
+        .map(|s| s.entries.min(MAX_ENTRIES))
+        .collect();
     let height = |counts: &[usize]| {
         let mut m = Menu::new(fixed.to_vec());
-        m.set_sections(sections.iter().zip(counts).map(|(s, &n)| Shape { titled: s.titled, entries: n }).collect());
+        m.set_sections(
+            sections
+                .iter()
+                .zip(counts)
+                .map(|(s, &n)| Shape {
+                    titled: s.titled,
+                    entries: n,
+                })
+                .collect(),
+        );
         m.height()
     };
     while height(&counts) > room {
@@ -173,7 +205,11 @@ pub struct Menu {
 impl Menu {
     /// A menu with the fixed part only (the sections have not arrived).
     pub fn new(fixed: Vec<Fixed>) -> Menu {
-        Menu { shapes: Vec::new(), fixed, hi: None }
+        Menu {
+            shapes: Vec::new(),
+            fixed,
+            hi: None,
+        }
     }
 
     /// The sections arrived. Empty ones are the caller's to leave out. A highlighted fixed row stays highlighted; one in a section
@@ -283,16 +319,32 @@ pub const MAX_DESCRIPTION_NAME: usize = 40;
 /// (what the dock shows for it); else the name the shell shows for the app in "All apps" (`display`, which is what the Start panel
 /// shows: "Terminal" for Windows Terminal, whose program is called `WindowsTerminal`); else the program file's description (what Explorer's
 /// taskbar shows for a classic program); else `current`, which for a running app that nobody pinned is the bare file name.
-pub fn menu_name(pinned: bool, current: &str, display: Option<&str>, description: Option<&str>) -> String {
+pub fn menu_name(
+    pinned: bool,
+    current: &str,
+    display: Option<&str>,
+    description: Option<&str>,
+) -> String {
     if pinned && !current.trim().is_empty() {
         return current.to_string();
     }
-    let usable = |s: Option<&str>, max: usize| s.map(str::trim).filter(|s| !s.is_empty() && s.chars().count() <= max).map(str::to_string);
-    usable(display, 80).or_else(|| usable(description, MAX_DESCRIPTION_NAME)).unwrap_or_else(|| current.to_string())
+    let usable = |s: Option<&str>, max: usize| {
+        s.map(str::trim)
+            .filter(|s| !s.is_empty() && s.chars().count() <= max)
+            .map(str::to_string)
+    };
+    usable(display, 80)
+        .or_else(|| usable(description, MAX_DESCRIPTION_NAME))
+        .unwrap_or_else(|| current.to_string())
 }
 
 /// [`menu_name`] when it says something other than `current`, else `None` (keep the dock's name).
-pub fn better_name(pinned: bool, current: &str, display: Option<&str>, description: Option<&str>) -> Option<String> {
+pub fn better_name(
+    pinned: bool,
+    current: &str,
+    display: Option<&str>,
+    description: Option<&str>,
+) -> Option<String> {
     let name = menu_name(pinned, current, display, description);
     (name != current).then_some(name)
 }
@@ -307,40 +359,124 @@ mod tests {
     #[test]
     fn a_window_can_be_sent_to_another_monitor_and_fitted_from_the_menu() {
         let two = with_window_rows(fixed_rows(true, false, true, true, 1, true), &[2]);
-        assert_eq!(two, vec![Fixed::Open, Fixed::Unpin, Fixed::MoveToMonitor(2), Fixed::FitToScreen, Fixed::CloseWindow, Fixed::EndTask]);
+        assert_eq!(
+            two,
+            vec![
+                Fixed::Open,
+                Fixed::Unpin,
+                Fixed::MoveToMonitor(2),
+                Fixed::FitToScreen,
+                Fixed::CloseWindow,
+                Fixed::EndTask
+            ]
+        );
         let three = with_window_rows(fixed_rows(true, false, true, false, 3, false), &[1, 3]);
-        assert_eq!(three, vec![Fixed::Open, Fixed::Pin, Fixed::MoveToMonitor(1), Fixed::MoveToMonitor(3), Fixed::FitToScreen, Fixed::CloseAll(3)]);
+        assert_eq!(
+            three,
+            vec![
+                Fixed::Open,
+                Fixed::Pin,
+                Fixed::MoveToMonitor(1),
+                Fixed::MoveToMonitor(3),
+                Fixed::FitToScreen,
+                Fixed::CloseAll(3)
+            ]
+        );
         // one monitor: nothing to move to, the fit row alone
-        assert_eq!(with_window_rows(fixed_rows(true, false, true, true, 1, false), &[]), vec![Fixed::Open, Fixed::Unpin, Fixed::FitToScreen, Fixed::CloseWindow]);
+        assert_eq!(
+            with_window_rows(fixed_rows(true, false, true, true, 1, false), &[]),
+            vec![
+                Fixed::Open,
+                Fixed::Unpin,
+                Fixed::FitToScreen,
+                Fixed::CloseWindow
+            ]
+        );
         // no window: where a new one is to open, after everything else, and nothing to fit
         assert_eq!(
             with_window_rows(fixed_rows(true, true, true, true, 0, false), &[1, 2]),
-            vec![Fixed::Open, Fixed::RunAsAdmin, Fixed::OpenLocation, Fixed::Unpin, Fixed::Properties, Fixed::MoveToMonitor(1), Fixed::MoveToMonitor(2)]
+            vec![
+                Fixed::Open,
+                Fixed::RunAsAdmin,
+                Fixed::OpenLocation,
+                Fixed::Unpin,
+                Fixed::Properties,
+                Fixed::MoveToMonitor(1),
+                Fixed::MoveToMonitor(2)
+            ]
         );
         // an app that cannot be started and has no window: nothing
-        assert_eq!(with_window_rows(fixed_rows(false, false, false, true, 0, false), &[1, 2]), vec![Fixed::Unpin]);
+        assert_eq!(
+            with_window_rows(fixed_rows(false, false, false, true, 0, false), &[1, 2]),
+            vec![Fixed::Unpin]
+        );
     }
 
     #[test]
-    fn an_app_on_disk_can_be_started_as_administrator_shown_in_its_folder_and_asked_for_its_properties() {
+    fn an_app_on_disk_can_be_started_as_administrator_shown_in_its_folder_and_asked_for_its_properties()
+     {
         assert_eq!(
             fixed_rows(true, true, true, true, 1, true),
-            vec![Fixed::Open, Fixed::RunAsAdmin, Fixed::OpenLocation, Fixed::Unpin, Fixed::Properties, Fixed::CloseWindow, Fixed::EndTask]
+            vec![
+                Fixed::Open,
+                Fixed::RunAsAdmin,
+                Fixed::OpenLocation,
+                Fixed::Unpin,
+                Fixed::Properties,
+                Fixed::CloseWindow,
+                Fixed::EndTask
+            ]
         );
-        assert_eq!(fixed_rows(true, true, true, false, 0, false), vec![Fixed::Open, Fixed::RunAsAdmin, Fixed::OpenLocation, Fixed::Pin, Fixed::Properties]);
-        assert!(!fixed_rows(true, false, true, true, 2, true).iter().any(|r| matches!(r, Fixed::RunAsAdmin | Fixed::OpenLocation | Fixed::Properties)));
+        assert_eq!(
+            fixed_rows(true, true, true, false, 0, false),
+            vec![
+                Fixed::Open,
+                Fixed::RunAsAdmin,
+                Fixed::OpenLocation,
+                Fixed::Pin,
+                Fixed::Properties
+            ]
+        );
+        assert!(
+            !fixed_rows(true, false, true, true, 2, true)
+                .iter()
+                .any(|r| matches!(
+                    r,
+                    Fixed::RunAsAdmin | Fixed::OpenLocation | Fixed::Properties
+                ))
+        );
         // (a file that cannot be started is still a file to show)
-        assert_eq!(fixed_rows(false, true, false, true, 0, false), vec![Fixed::OpenLocation, Fixed::Unpin, Fixed::Properties]);
+        assert_eq!(
+            fixed_rows(false, true, false, true, 0, false),
+            vec![Fixed::OpenLocation, Fixed::Unpin, Fixed::Properties]
+        );
     }
 
     #[test]
     fn end_task_is_the_last_row_of_a_running_app_that_can_be_ended() {
-        assert_eq!(fixed_rows(true, false, true, false, 1, true), vec![Fixed::Open, Fixed::Pin, Fixed::CloseWindow, Fixed::EndTask]);
-        assert_eq!(fixed_rows(true, false, true, true, 3, true), vec![Fixed::Open, Fixed::Unpin, Fixed::CloseAll(3), Fixed::EndTask]);
+        assert_eq!(
+            fixed_rows(true, false, true, false, 1, true),
+            vec![Fixed::Open, Fixed::Pin, Fixed::CloseWindow, Fixed::EndTask]
+        );
+        assert_eq!(
+            fixed_rows(true, false, true, true, 3, true),
+            vec![
+                Fixed::Open,
+                Fixed::Unpin,
+                Fixed::CloseAll(3),
+                Fixed::EndTask
+            ]
+        );
         // not running: nothing to end, whatever the caller says
-        assert_eq!(fixed_rows(true, false, true, true, 0, true), vec![Fixed::Open, Fixed::Unpin]);
+        assert_eq!(
+            fixed_rows(true, false, true, true, 0, true),
+            vec![Fixed::Open, Fixed::Unpin]
+        );
         // running, but its windows are the shell's or a Store app's frame with nothing inside: no such row
-        assert_eq!(fixed_rows(true, false, true, true, 2, false), vec![Fixed::Open, Fixed::Unpin, Fixed::CloseAll(2)]);
+        assert_eq!(
+            fixed_rows(true, false, true, true, 2, false),
+            vec![Fixed::Open, Fixed::Unpin, Fixed::CloseAll(2)]
+        );
         // the keyboard reaches it like any fixed row
         let m = Menu::new(fixed_rows(true, false, true, false, 1, true));
         assert_eq!(m.rows().last(), Some(&RowId::Fixed(Fixed::EndTask)));
@@ -348,35 +484,69 @@ mod tests {
 
     #[test]
     fn a_running_app_with_one_window_gets_open_pin_and_close() {
-        assert_eq!(fixed_rows(true, false, true, false, 1, false), vec![Fixed::Open, Fixed::Pin, Fixed::CloseWindow]);
+        assert_eq!(
+            fixed_rows(true, false, true, false, 1, false),
+            vec![Fixed::Open, Fixed::Pin, Fixed::CloseWindow]
+        );
     }
 
     #[test]
     fn a_pinned_app_offers_to_be_removed_and_several_windows_close_together() {
-        assert_eq!(fixed_rows(true, false, true, true, 3, false), vec![Fixed::Open, Fixed::Unpin, Fixed::CloseAll(3)]);
+        assert_eq!(
+            fixed_rows(true, false, true, true, 3, false),
+            vec![Fixed::Open, Fixed::Unpin, Fixed::CloseAll(3)]
+        );
     }
 
     #[test]
     fn an_app_that_is_not_running_has_no_close_row() {
-        assert_eq!(fixed_rows(true, false, true, true, 0, false), vec![Fixed::Open, Fixed::Unpin]);
-        assert_eq!(fixed_rows(true, false, true, false, 0, false), vec![Fixed::Open, Fixed::Pin]);
+        assert_eq!(
+            fixed_rows(true, false, true, true, 0, false),
+            vec![Fixed::Open, Fixed::Unpin]
+        );
+        assert_eq!(
+            fixed_rows(true, false, true, false, 0, false),
+            vec![Fixed::Open, Fixed::Pin]
+        );
     }
 
     #[test]
     fn an_app_that_cannot_be_started_again_still_closes_and_a_pinned_one_can_always_be_unpinned() {
-        assert_eq!(fixed_rows(false, false, false, false, 2, false), vec![Fixed::CloseAll(2)]);
-        assert_eq!(fixed_rows(false, false, false, true, 0, false), vec![Fixed::Unpin]);
+        assert_eq!(
+            fixed_rows(false, false, false, false, 2, false),
+            vec![Fixed::CloseAll(2)]
+        );
+        assert_eq!(
+            fixed_rows(false, false, false, true, 0, false),
+            vec![Fixed::Unpin]
+        );
         assert!(fixed_rows(false, false, false, false, 0, false).is_empty());
     }
 
     fn shapes() -> Vec<Shape> {
-        vec![Shape { titled: false, entries: 2 }, Shape { titled: true, entries: 1 }]
+        vec![
+            Shape {
+                titled: false,
+                entries: 2,
+            },
+            Shape {
+                titled: true,
+                entries: 1,
+            },
+        ]
     }
 
     #[test]
     fn the_menu_before_the_sections_arrive_is_the_fixed_part_alone() {
         let m = Menu::new(fixed_rows(true, false, true, false, 1, false));
-        assert_eq!(m.items(), vec![Item::Row(RowId::Fixed(Fixed::Open)), Item::Row(RowId::Fixed(Fixed::Pin)), Item::Row(RowId::Fixed(Fixed::CloseWindow))]);
+        assert_eq!(
+            m.items(),
+            vec![
+                Item::Row(RowId::Fixed(Fixed::Open)),
+                Item::Row(RowId::Fixed(Fixed::Pin)),
+                Item::Row(RowId::Fixed(Fixed::CloseWindow))
+            ]
+        );
         assert_eq!(m.height(), 2.0 * PAD + 3.0 * ROW_H);
         assert_eq!(m.sections(), 0);
     }
@@ -398,43 +568,100 @@ mod tests {
                 Item::Row(RowId::Fixed(Fixed::Pin)),
             ]
         );
-        assert_eq!(m.height(), 2.0 * PAD + 5.0 * ROW_H + HEADER_H + 2.0 * SEPARATOR_H);
+        assert_eq!(
+            m.height(),
+            2.0 * PAD + 5.0 * ROW_H + HEADER_H + 2.0 * SEPARATOR_H
+        );
     }
 
     #[test]
     fn empty_sections_are_dropped_and_no_separator_hangs_loose() {
         let mut m = Menu::new(vec![Fixed::Open]);
-        m.set_sections(vec![Shape { titled: true, entries: 0 }, Shape { titled: false, entries: 0 }]);
+        m.set_sections(vec![
+            Shape {
+                titled: true,
+                entries: 0,
+            },
+            Shape {
+                titled: false,
+                entries: 0,
+            },
+        ]);
         assert_eq!(m.sections(), 0);
         assert_eq!(m.items(), vec![Item::Row(RowId::Fixed(Fixed::Open))]);
         // sections but nothing fixed: no trailing separator
         let mut m = Menu::new(vec![]);
-        m.set_sections(vec![Shape { titled: false, entries: 1 }]);
+        m.set_sections(vec![Shape {
+            titled: false,
+            entries: 1,
+        }]);
         assert_eq!(m.items(), vec![Item::Row(RowId::Entry(0, 0))]);
     }
 
     #[test]
     fn a_long_section_is_cut_to_the_most_a_section_shows() {
-        let long = vec![Shape { titled: true, entries: 25 }, Shape { titled: true, entries: 3 }];
-        assert_eq!(fit_entries(&long, &[Fixed::Open, Fixed::Pin], 10_000.0), vec![MAX_ENTRIES, 3]);
+        let long = vec![
+            Shape {
+                titled: true,
+                entries: 25,
+            },
+            Shape {
+                titled: true,
+                entries: 3,
+            },
+        ];
+        assert_eq!(
+            fit_entries(&long, &[Fixed::Open, Fixed::Pin], 10_000.0),
+            vec![MAX_ENTRIES, 3]
+        );
     }
 
     #[test]
     fn when_the_room_is_short_lines_go_from_the_end_of_the_last_section_and_the_fixed_part_stays() {
         let fixed = [Fixed::Open, Fixed::Pin, Fixed::CloseWindow];
-        let shapes = vec![Shape { titled: true, entries: 4 }, Shape { titled: true, entries: 10 }];
+        let shapes = vec![
+            Shape {
+                titled: true,
+                entries: 4,
+            },
+            Shape {
+                titled: true,
+                entries: 10,
+            },
+        ];
         // 4 + 10 lines, two headers, two separators and 3 fixed rows are far taller than a 400 px room
         let counts = fit_entries(&shapes, &fixed, 400.0);
         let mut m = Menu::new(fixed.to_vec());
-        m.set_sections(shapes.iter().zip(&counts).map(|(s, &n)| Shape { titled: s.titled, entries: n }).collect());
+        m.set_sections(
+            shapes
+                .iter()
+                .zip(&counts)
+                .map(|(s, &n)| Shape {
+                    titled: s.titled,
+                    entries: n,
+                })
+                .collect(),
+        );
         assert!(m.height() <= 400.0, "the menu fits: {}", m.height());
-        assert_eq!(counts[0], 4, "the first section keeps all its lines while the last one can give");
+        assert_eq!(
+            counts[0], 4,
+            "the first section keeps all its lines while the last one can give"
+        );
         assert!(counts[1] < 10);
         // one more line would not have fitted
         let mut more = counts.clone();
         more[1] += 1;
         let mut m2 = Menu::new(fixed.to_vec());
-        m2.set_sections(shapes.iter().zip(&more).map(|(s, &n)| Shape { titled: s.titled, entries: n }).collect());
+        m2.set_sections(
+            shapes
+                .iter()
+                .zip(&more)
+                .map(|(s, &n)| Shape {
+                    titled: s.titled,
+                    entries: n,
+                })
+                .collect(),
+        );
         assert!(m2.height() > 400.0);
         // the fixed rows are all still rows the keyboard reaches
         assert!(fixed.iter().all(|f| m.rows().contains(&RowId::Fixed(*f))));
@@ -444,16 +671,42 @@ mod tests {
     #[test]
     fn a_room_that_holds_only_the_fixed_part_drops_every_line() {
         let fixed = [Fixed::Open, Fixed::Pin];
-        let counts = fit_entries(&[Shape { titled: false, entries: 5 }, Shape { titled: true, entries: 5 }], &fixed, 2.0 * PAD + 2.0 * ROW_H);
+        let counts = fit_entries(
+            &[
+                Shape {
+                    titled: false,
+                    entries: 5,
+                },
+                Shape {
+                    titled: true,
+                    entries: 5,
+                },
+            ],
+            &fixed,
+            2.0 * PAD + 2.0 * ROW_H,
+        );
         assert_eq!(counts, vec![0, 0]);
         // and a room smaller than that ends the loop instead of looking for more to drop
-        assert_eq!(fit_entries(&[Shape { titled: false, entries: 5 }], &fixed, 1.0), vec![0]);
+        assert_eq!(
+            fit_entries(
+                &[Shape {
+                    titled: false,
+                    entries: 5
+                }],
+                &fixed,
+                1.0
+            ),
+            vec![0]
+        );
     }
 
     #[test]
     fn the_arrows_walk_the_rows_top_to_bottom_and_wrap() {
         let mut m = Menu::new(vec![Fixed::Open, Fixed::Pin]);
-        m.set_sections(vec![Shape { titled: false, entries: 1 }]);
+        m.set_sections(vec![Shape {
+            titled: false,
+            entries: 1,
+        }]);
         assert_eq!(m.highlighted(), None);
         m.step(1);
         assert_eq!(m.highlighted(), Some(RowId::Entry(0, 0)));
@@ -461,7 +714,11 @@ mod tests {
         assert_eq!(m.highlighted(), Some(RowId::Fixed(Fixed::Open)));
         m.step(1);
         m.step(1);
-        assert_eq!(m.highlighted(), Some(RowId::Entry(0, 0)), "wrapped from the last to the first");
+        assert_eq!(
+            m.highlighted(),
+            Some(RowId::Entry(0, 0)),
+            "wrapped from the last to the first"
+        );
         m.step(-1);
         assert_eq!(m.highlighted(), Some(RowId::Fixed(Fixed::Pin)), "and back");
     }
@@ -484,38 +741,77 @@ mod tests {
         m.step(1);
         assert_eq!(m.highlighted(), Some(RowId::Fixed(Fixed::Pin)));
         m.set_sections(shapes());
-        assert_eq!(m.highlighted(), Some(RowId::Fixed(Fixed::Pin)), "the row the user moved to is still the one");
+        assert_eq!(
+            m.highlighted(),
+            Some(RowId::Fixed(Fixed::Pin)),
+            "the row the user moved to is still the one"
+        );
         m.step(-1);
         assert_eq!(m.highlighted(), Some(RowId::Fixed(Fixed::Open)));
         m.step(-1);
-        assert_eq!(m.highlighted(), Some(RowId::Entry(1, 0)), "up from the first fixed row reaches the last entry");
+        assert_eq!(
+            m.highlighted(),
+            Some(RowId::Entry(1, 0)),
+            "up from the first fixed row reaches the last entry"
+        );
     }
 
     #[test]
     fn the_name_line_is_the_display_name_then_the_description_then_the_file_name() {
         // Windows Terminal, running and not pinned: the dock only has the program's file name
-        assert_eq!(menu_name(false, "WindowsTerminal", Some("Terminal"), None), "Terminal");
-        assert_eq!(menu_name(false, "WindowsTerminal", Some("Terminal"), Some("Windows Terminal")), "Terminal", "the Start panel's name wins");
+        assert_eq!(
+            menu_name(false, "WindowsTerminal", Some("Terminal"), None),
+            "Terminal"
+        );
+        assert_eq!(
+            menu_name(
+                false,
+                "WindowsTerminal",
+                Some("Terminal"),
+                Some("Windows Terminal")
+            ),
+            "Terminal",
+            "the Start panel's name wins"
+        );
         // a classic program: its description
-        assert_eq!(menu_name(false, "Code", None, Some("Visual Studio Code")), "Visual Studio Code");
+        assert_eq!(
+            menu_name(false, "Code", None, Some("Visual Studio Code")),
+            "Visual Studio Code"
+        );
         // nothing known: the bare file name stays
         assert_eq!(menu_name(false, "Code", None, None), "Code");
-        assert_eq!(menu_name(false, "Code", Some("  "), Some("")), "Code", "blank answers are no answers");
+        assert_eq!(
+            menu_name(false, "Code", Some("  "), Some("")),
+            "Code",
+            "blank answers are no answers"
+        );
     }
 
     #[test]
     fn a_better_name_is_one_that_differs() {
-        assert_eq!(better_name(false, "WindowsTerminal", Some("Terminal"), None).as_deref(), Some("Terminal"));
+        assert_eq!(
+            better_name(false, "WindowsTerminal", Some("Terminal"), None).as_deref(),
+            Some("Terminal")
+        );
         assert_eq!(better_name(false, "Terminal", Some("Terminal"), None), None);
         assert_eq!(better_name(false, "Code", None, None), None);
-        assert_eq!(better_name(true, "Chrome", Some("Google Chrome"), None), None);
+        assert_eq!(
+            better_name(true, "Chrome", Some("Google Chrome"), None),
+            None
+        );
     }
 
     #[test]
     fn a_pinned_app_keeps_the_name_the_dock_shows_for_it() {
-        assert_eq!(menu_name(true, "Chrome", Some("Google Chrome"), Some("Google Chrome")), "Chrome");
+        assert_eq!(
+            menu_name(true, "Chrome", Some("Google Chrome"), Some("Google Chrome")),
+            "Chrome"
+        );
         // (a pin with no name at all has nothing to keep)
-        assert_eq!(menu_name(true, " ", Some("Google Chrome"), None), "Google Chrome");
+        assert_eq!(
+            menu_name(true, " ", Some("Google Chrome"), None),
+            "Google Chrome"
+        );
     }
 
     #[test]
@@ -525,7 +821,15 @@ mod tests {
         assert_eq!(menu_name(false, "Cscript", None, Some(sentence)), "Cscript");
         let at_limit = "x".repeat(MAX_DESCRIPTION_NAME);
         assert_eq!(menu_name(false, "A", None, Some(&at_limit)), at_limit);
-        assert_eq!(menu_name(false, "A", Some("Microsoft Edge Beta Preview Channel Browser"), None), "Microsoft Edge Beta Preview Channel Browser");
+        assert_eq!(
+            menu_name(
+                false,
+                "A",
+                Some("Microsoft Edge Beta Preview Channel Browser"),
+                None
+            ),
+            "Microsoft Edge Beta Preview Channel Browser"
+        );
         // surrounding blanks are not part of a name
         assert_eq!(menu_name(false, "A", Some("  Paint "), None), "Paint");
     }
@@ -554,9 +858,25 @@ mod tests {
 
     #[test]
     fn starts_pin_row_goes_under_the_docks_own() {
-        assert_eq!(with_start_row(vec![Fixed::Open, Fixed::Pin, Fixed::CloseWindow], Some(false)), vec![Fixed::Open, Fixed::Pin, Fixed::PinStart, Fixed::CloseWindow]);
-        assert_eq!(with_start_row(vec![Fixed::Open, Fixed::Unpin], Some(true)), vec![Fixed::Open, Fixed::Unpin, Fixed::UnpinStart]);
-        assert_eq!(with_start_row(vec![Fixed::Open, Fixed::CloseWindow], Some(false)), vec![Fixed::Open, Fixed::PinStart, Fixed::CloseWindow]);
-        assert_eq!(with_start_row(vec![Fixed::Open, Fixed::Pin], None), vec![Fixed::Open, Fixed::Pin], "not offered");
+        assert_eq!(
+            with_start_row(
+                vec![Fixed::Open, Fixed::Pin, Fixed::CloseWindow],
+                Some(false)
+            ),
+            vec![Fixed::Open, Fixed::Pin, Fixed::PinStart, Fixed::CloseWindow]
+        );
+        assert_eq!(
+            with_start_row(vec![Fixed::Open, Fixed::Unpin], Some(true)),
+            vec![Fixed::Open, Fixed::Unpin, Fixed::UnpinStart]
+        );
+        assert_eq!(
+            with_start_row(vec![Fixed::Open, Fixed::CloseWindow], Some(false)),
+            vec![Fixed::Open, Fixed::PinStart, Fixed::CloseWindow]
+        );
+        assert_eq!(
+            with_start_row(vec![Fixed::Open, Fixed::Pin], None),
+            vec![Fixed::Open, Fixed::Pin],
+            "not offered"
+        );
     }
 }

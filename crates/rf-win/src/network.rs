@@ -4,7 +4,9 @@
 use std::path::{Path, PathBuf};
 
 use windows::Win32::NetworkManagement::NetManagement::NetApiBufferFree;
-use windows::Win32::Storage::FileSystem::{NetShareEnum, SHARE_INFO_1, STYPE_DISKTREE, STYPE_PRINTQ, STYPE_SPECIAL};
+use windows::Win32::Storage::FileSystem::{
+    NetShareEnum, SHARE_INFO_1, STYPE_DISKTREE, STYPE_PRINTQ, STYPE_SPECIAL,
+};
 use windows::core::PCWSTR;
 
 use crate::wide::wide;
@@ -44,10 +46,23 @@ pub fn shares(server: &str) -> std::io::Result<Vec<Share>> {
 
 /// A connection to `\\server\IPC$` (temporary, not remembered), asking for credentials only when Windows has none that work.
 fn connect_ipc(server: &str) -> bool {
-    use windows::Win32::NetworkManagement::WNet::{CONNECT_INTERACTIVE, CONNECT_TEMPORARY, NETRESOURCEW, RESOURCETYPE_ANY, WNetAddConnection2W};
+    use windows::Win32::NetworkManagement::WNet::{
+        CONNECT_INTERACTIVE, CONNECT_TEMPORARY, NETRESOURCEW, RESOURCETYPE_ANY, WNetAddConnection2W,
+    };
     let mut remote = wide(format!(r"\\{server}\IPC$"));
-    let res = NETRESOURCEW { dwType: RESOURCETYPE_ANY, lpRemoteName: windows::core::PWSTR(remote.as_mut_ptr()), ..Default::default() };
-    let rc = unsafe { WNetAddConnection2W(&res, PCWSTR::null(), PCWSTR::null(), CONNECT_TEMPORARY | CONNECT_INTERACTIVE) };
+    let res = NETRESOURCEW {
+        dwType: RESOURCETYPE_ANY,
+        lpRemoteName: windows::core::PWSTR(remote.as_mut_ptr()),
+        ..Default::default()
+    };
+    let rc = unsafe {
+        WNetAddConnection2W(
+            &res,
+            PCWSTR::null(),
+            PCWSTR::null(),
+            CONNECT_TEMPORARY | CONNECT_INTERACTIVE,
+        )
+    };
     if rc.0 != 0 {
         log::info!("shares: connecting to {server} failed ({})", rc.0);
     }
@@ -74,7 +89,15 @@ fn list_shares(server: &str) -> std::io::Result<Vec<Share>> {
         let mut buf: *mut u8 = std::ptr::null_mut();
         let (mut read, mut total) = (0u32, 0u32);
         let rc = unsafe {
-            NetShareEnum(PCWSTR(w.as_ptr()), 1, &mut buf, MAX_PREFERRED_LENGTH, &mut read, &mut total, Some(&mut resume))
+            NetShareEnum(
+                PCWSTR(w.as_ptr()),
+                1,
+                &mut buf,
+                MAX_PREFERRED_LENGTH,
+                &mut read,
+                &mut total,
+                Some(&mut resume),
+            )
         };
         if rc != 0 && rc != ERROR_MORE_DATA {
             if !buf.is_null() {
@@ -83,16 +106,27 @@ fn list_shares(server: &str) -> std::io::Result<Vec<Share>> {
             return Err(std::io::Error::from_raw_os_error(rc as i32));
         }
         if !buf.is_null() {
-            let items = unsafe { std::slice::from_raw_parts(buf as *const SHARE_INFO_1, read as usize) };
+            let items =
+                unsafe { std::slice::from_raw_parts(buf as *const SHARE_INFO_1, read as usize) };
             for it in items {
                 // (printer shares too: File Explorer lists them next to the folders, issue 2488)
-                let Some(printer) = share_kind(it.shi1_type.0) else { continue };
+                let Some(printer) = share_kind(it.shi1_type.0) else {
+                    continue;
+                };
                 let name = unsafe { it.shi1_netname.to_string() }.unwrap_or_default();
                 if name.is_empty() || name.ends_with('$') {
                     continue;
                 }
-                let remark = if it.shi1_remark.is_null() { String::new() } else { unsafe { it.shi1_remark.to_string() }.unwrap_or_default() };
-                out.push(Share { name, remark, printer });
+                let remark = if it.shi1_remark.is_null() {
+                    String::new()
+                } else {
+                    unsafe { it.shi1_remark.to_string() }.unwrap_or_default()
+                };
+                out.push(Share {
+                    name,
+                    remark,
+                    printer,
+                });
             }
             unsafe { NetApiBufferFree(Some(buf as *const _)) };
         }
@@ -107,10 +141,14 @@ fn list_shares(server: &str) -> std::io::Result<Vec<Share>> {
 /// Folders under `%APPDATA%\Microsoft\Windows\Network Shortcuts` ("Add a network location").
 /// Each is a folder holding `target.lnk`; returns (display name, target).
 pub fn network_shortcuts() -> Vec<(String, PathBuf)> {
-    let Some(dir) = std::env::var_os("APPDATA").map(|a| PathBuf::from(a).join(r"Microsoft\Windows\Network Shortcuts")) else {
+    let Some(dir) = std::env::var_os("APPDATA")
+        .map(|a| PathBuf::from(a).join(r"Microsoft\Windows\Network Shortcuts"))
+    else {
         return Vec::new();
     };
-    let Ok(rd) = std::fs::read_dir(dir) else { return Vec::new() };
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
     let mut out: Vec<(String, PathBuf)> = rd
         .filter_map(|e| e.ok())
         .filter_map(|e| {
@@ -140,13 +178,23 @@ pub fn restore_remembered_drives() -> Vec<(char, u32)> {
     let restore: Option<Restore> = unsafe {
         crate::dll_guard::load_system(windows::core::w!("mpr.dll"))
             .ok()
-            .and_then(|m| windows::Win32::System::LibraryLoader::GetProcAddress(m, windows::core::s!("WNetRestoreSingleConnectionW")))
+            .and_then(|m| {
+                windows::Win32::System::LibraryLoader::GetProcAddress(
+                    m,
+                    windows::core::s!("WNetRestoreSingleConnectionW"),
+                )
+            })
             .map(|f| std::mem::transmute::<unsafe extern "system" fn() -> isize, Restore>(f))
     };
-    let Some(restore) = restore else { return Vec::new() };
+    let Some(restore) = restore else {
+        return Vec::new();
+    };
     let remembered: Vec<char> = windows_registry::CURRENT_USER
         .open("Network")
-        .and_then(|k| k.keys().map(|it| it.filter_map(|n| drive_letter_key(&n)).collect()))
+        .and_then(|k| {
+            k.keys()
+                .map(|it| it.filter_map(|n| drive_letter_key(&n)).collect())
+        })
         .unwrap_or_default();
     let present = unsafe { windows::Win32::Storage::FileSystem::GetLogicalDrives() };
     remembered
@@ -154,7 +202,9 @@ pub fn restore_remembered_drives() -> Vec<(char, u32)> {
         .filter(|l| present & (1 << (*l as u32 - 'A' as u32)) == 0)
         .map(|l| {
             let device = wide(format!("{l}:"));
-            (l, unsafe { restore(std::ptr::null_mut(), device.as_ptr(), 0) })
+            (l, unsafe {
+                restore(std::ptr::null_mut(), device.as_ptr(), 0)
+            })
         })
         .collect()
 }
@@ -178,7 +228,10 @@ pub enum SignInPlace {
 /// The share (`\\server\share`) a UNC path is in, or the letter of a drive path (`Z:\a\b` -> `Z`).
 pub fn sign_in_place(path: &Path) -> Option<SignInPlace> {
     let s = path.to_str()?;
-    let s = s.strip_prefix(r"\\?\UNC\").map(|r| format!(r"\\{r}")).unwrap_or_else(|| s.strip_prefix(r"\\?\").unwrap_or(s).to_string());
+    let s = s
+        .strip_prefix(r"\\?\UNC\")
+        .map(|r| format!(r"\\{r}"))
+        .unwrap_or_else(|| s.strip_prefix(r"\\?\").unwrap_or(s).to_string());
     if let Some(rest) = s.strip_prefix(r"\\") {
         let mut parts = rest.split('\\').filter(|p| !p.is_empty());
         let (server, share) = (parts.next()?, parts.next()?);
@@ -188,13 +241,16 @@ pub fn sign_in_place(path: &Path) -> Option<SignInPlace> {
         return Some(SignInPlace::Share(format!(r"\\{server}\{share}")));
     }
     let b = s.as_bytes();
-    (b.len() >= 2 && b[0].is_ascii_alphabetic() && b[1] == b':').then(|| SignInPlace::Drive(b[0].to_ascii_uppercase() as char))
+    (b.len() >= 2 && b[0].is_ascii_alphabetic() && b[1] == b':')
+        .then(|| SignInPlace::Drive(b[0].to_ascii_uppercase() as char))
 }
 
 /// Whether a listing failed because the network wants a (another) sign-in: the logon failed (1326), the password is wrong (86) or
 /// the connection has no credentials (1244). `text` is the listing's error as shown ([`crate::listing::ListError`]).
 pub fn sign_in_error(text: &str) -> bool {
-    [1326u32, 86, 1244].iter().any(|c| text == crate::listing::ListError::Os(*c).to_string())
+    [1326u32, 86, 1244]
+        .iter()
+        .any(|c| text == crate::listing::ListError::Os(*c).to_string())
 }
 
 /// Whether the folder at `path` should ask for a sign in after the listing error `text`.
@@ -210,7 +266,10 @@ pub fn sign_in_wanted(path: &Path, text: &str) -> bool {
         return false;
     }
     match sign_in_place(path) {
-        Some(SignInPlace::Share(share)) => share.rsplit('\\').next().is_some_and(|name| name.ends_with('$')),
+        Some(SignInPlace::Share(share)) => share
+            .rsplit('\\')
+            .next()
+            .is_some_and(|name| name.ends_with('$')),
         _ => false,
     }
 }
@@ -221,7 +280,10 @@ pub fn sign_in_wanted(path: &Path, text: &str) -> bool {
 /// WHY (issue 2294: a network drive answered "Listing error (code 1326)" and nothing asked for a name and password; Explorer asks).
 /// Only for a local drive letter that is a network drive: a share's own folder never needs it.
 pub fn sign_in(place: &SignInPlace) -> bool {
-    use windows::Win32::NetworkManagement::WNet::{CONNECT_INTERACTIVE, CONNECT_PROMPT, CONNECT_TEMPORARY, NETRESOURCEW, RESOURCETYPE_DISK, WNetAddConnection2W};
+    use windows::Win32::NetworkManagement::WNet::{
+        CONNECT_INTERACTIVE, CONNECT_PROMPT, CONNECT_TEMPORARY, NETRESOURCEW, RESOURCETYPE_DISK,
+        WNetAddConnection2W,
+    };
     match place {
         SignInPlace::Drive(letter) => {
             // (in mpr.dll but not in the SDK's import library: looked up at run time, as in `restore_remembered_drives`)
@@ -229,8 +291,15 @@ pub fn sign_in(place: &SignInPlace) -> bool {
             let restore: Option<Restore> = unsafe {
                 crate::dll_guard::load_system(windows::core::w!("mpr.dll"))
                     .ok()
-                    .and_then(|m| windows::Win32::System::LibraryLoader::GetProcAddress(m, windows::core::s!("WNetRestoreSingleConnectionW")))
-                    .map(|f| std::mem::transmute::<unsafe extern "system" fn() -> isize, Restore>(f))
+                    .and_then(|m| {
+                        windows::Win32::System::LibraryLoader::GetProcAddress(
+                            m,
+                            windows::core::s!("WNetRestoreSingleConnectionW"),
+                        )
+                    })
+                    .map(|f| {
+                        std::mem::transmute::<unsafe extern "system" fn() -> isize, Restore>(f)
+                    })
             };
             let Some(restore) = restore else { return false };
             let device = wide(format!("{letter}:"));
@@ -241,8 +310,19 @@ pub fn sign_in(place: &SignInPlace) -> bool {
         }
         SignInPlace::Share(share) => {
             let mut remote = wide(share);
-            let res = NETRESOURCEW { dwType: RESOURCETYPE_DISK, lpRemoteName: windows::core::PWSTR(remote.as_mut_ptr()), ..Default::default() };
-            let rc = unsafe { WNetAddConnection2W(&res, PCWSTR::null(), PCWSTR::null(), CONNECT_TEMPORARY | CONNECT_INTERACTIVE | CONNECT_PROMPT) };
+            let res = NETRESOURCEW {
+                dwType: RESOURCETYPE_DISK,
+                lpRemoteName: windows::core::PWSTR(remote.as_mut_ptr()),
+                ..Default::default()
+            };
+            let rc = unsafe {
+                WNetAddConnection2W(
+                    &res,
+                    PCWSTR::null(),
+                    PCWSTR::null(),
+                    CONNECT_TEMPORARY | CONNECT_INTERACTIVE | CONNECT_PROMPT,
+                )
+            };
             log::info!("network: signing in to {share}: answered {}", rc.0);
             rc.0 == 0
         }
@@ -255,11 +335,27 @@ mod tests {
 
     #[test]
     fn a_refused_folder_is_signed_in_at_its_share_or_its_drive() {
-        assert_eq!(sign_in_place(Path::new(r"\\nas\media\films\2026")), Some(SignInPlace::Share(r"\\nas\media".into())));
-        assert_eq!(sign_in_place(Path::new(r"\\?\UNC\nas\media\x")), Some(SignInPlace::Share(r"\\nas\media".into())));
-        assert_eq!(sign_in_place(Path::new(r"\\nas")), None, "a server alone is no share");
-        assert_eq!(sign_in_place(Path::new(r"z:\work")), Some(SignInPlace::Drive('Z')));
-        assert_eq!(sign_in_place(Path::new(r"\\?\Z:\work")), Some(SignInPlace::Drive('Z')));
+        assert_eq!(
+            sign_in_place(Path::new(r"\\nas\media\films\2026")),
+            Some(SignInPlace::Share(r"\\nas\media".into()))
+        );
+        assert_eq!(
+            sign_in_place(Path::new(r"\\?\UNC\nas\media\x")),
+            Some(SignInPlace::Share(r"\\nas\media".into()))
+        );
+        assert_eq!(
+            sign_in_place(Path::new(r"\\nas")),
+            None,
+            "a server alone is no share"
+        );
+        assert_eq!(
+            sign_in_place(Path::new(r"z:\work")),
+            Some(SignInPlace::Drive('Z'))
+        );
+        assert_eq!(
+            sign_in_place(Path::new(r"\\?\Z:\work")),
+            Some(SignInPlace::Drive('Z'))
+        );
     }
 
     #[test]
@@ -281,7 +377,10 @@ mod tests {
         assert!(sign_in_wanted(Path::new(r"\\remotePC\c$\Users"), &denied));
         assert!(!sign_in_wanted(Path::new(r"\\nas\media"), &denied));
         assert!(!sign_in_wanted(Path::new(r"C:\Users"), &denied));
-        assert!(sign_in_wanted(Path::new(r"\\nas\media"), &ListError::Os(1326).to_string()));
+        assert!(sign_in_wanted(
+            Path::new(r"\\nas\media"),
+            &ListError::Os(1326).to_string()
+        ));
     }
 
     #[test]
@@ -324,7 +423,6 @@ pub fn disconnect_drive_dialog(owner: isize) {
     }
 }
 
-
 /// What a network link is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LinkType {
@@ -341,7 +439,10 @@ pub fn lan_link() -> Option<(LinkType, u32)> {
     if unsafe { GetBestInterface(u32::from_ne_bytes([8, 8, 8, 8]), &mut index) } != 0 {
         return None;
     }
-    let mut row = MIB_IF_ROW2 { InterfaceIndex: index, ..Default::default() };
+    let mut row = MIB_IF_ROW2 {
+        InterfaceIndex: index,
+        ..Default::default()
+    };
     unsafe { GetIfEntry2(&mut row) }.ok().ok()?;
     // IF_TYPE_IEEE80211, IF_TYPE_ETHERNET_CSMACD
     let kind = match row.Type {
@@ -350,7 +451,8 @@ pub fn lan_link() -> Option<(LinkType, u32)> {
         _ => LinkType::Other,
     };
     let bps = row.TransmitLinkSpeed;
-    (bps != u64::MAX && bps >= 1_000_000).then(|| (kind, (bps / 1_000_000).min(u64::from(u32::MAX)) as u32))
+    (bps != u64::MAX && bps >= 1_000_000)
+        .then(|| (kind, (bps / 1_000_000).min(u64::from(u32::MAX)) as u32))
 }
 
 #[cfg(test)]
@@ -369,7 +471,11 @@ mod remembered_tests {
     fn restoring_with_nothing_missing_does_nothing() {
         let present = unsafe { windows::Win32::Storage::FileSystem::GetLogicalDrives() };
         for (l, _) in super::restore_remembered_drives() {
-            assert_eq!(present & (1 << (l as u32 - 'A' as u32)), 0, "{l}: was there already and was asked again");
+            assert_eq!(
+                present & (1 << (l as u32 - 'A' as u32)),
+                0,
+                "{l}: was there already and was asked again"
+            );
         }
     }
 }

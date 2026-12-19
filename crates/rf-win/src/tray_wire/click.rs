@@ -156,7 +156,10 @@ pub fn events_for(ev: HostEvent, version: IconVersion, opts: ClickOptions) -> Ve
 pub fn event_has_anchor(event: u32) -> bool {
     use self::ev as e;
     (e::WM_MOUSEFIRST..=e::WM_MOUSELAST).contains(&event)
-        || matches!(event, e::WM_CONTEXTMENU | e::NIN_SELECT | e::NIN_KEYSELECT | e::NIN_POPUPOPEN)
+        || matches!(
+            event,
+            e::WM_CONTEXTMENU | e::NIN_SELECT | e::NIN_KEYSELECT | e::NIN_POPUPOPEN
+        )
 }
 
 /// Clamps a coordinate to the signed 16-bit range a version-4 anchor can hold (an anchor beyond +-32767 cannot be encoded; the
@@ -172,7 +175,10 @@ pub fn pack_anchor(p: Point) -> usize {
 
 /// `GET_X_LPARAM` / `GET_Y_LPARAM` of a version-4 `wParam`.
 pub fn unpack_anchor(wparam: usize) -> Point {
-    Point { x: (wparam as u16 as i16) as i32, y: ((wparam >> 16) as u16 as i16) as i32 }
+    Point {
+        x: (wparam as u16 as i16) as i32,
+        y: ((wparam >> 16) as u16 as i16) as i32,
+    }
 }
 
 /// `MAKELPARAM(event, uID)` of version 4: both truncated to 16 bits, the result zero-extended (as `MAKELPARAM` does).
@@ -195,16 +201,31 @@ pub fn uid_fits_v4(uid: u32) -> bool {
 /// Packs one event for an icon. `anchor` is used only for version 4 and only for events that carry it.
 pub fn pack(icon: IconRef, event: u32, anchor: Point) -> Callback {
     if icon.version == IconVersion::V4 {
-        let wparam = if event_has_anchor(event) { pack_anchor(anchor) } else { 0 };
-        Callback { event, wparam, lparam: pack_lparam_v4(event, icon.uid) }
+        let wparam = if event_has_anchor(event) {
+            pack_anchor(anchor)
+        } else {
+            0
+        };
+        Callback {
+            event,
+            wparam,
+            lparam: pack_lparam_v4(event, icon.uid),
+        }
     } else {
-        Callback { event, wparam: icon.uid as usize, lparam: event as isize }
+        Callback {
+            event,
+            wparam: icon.uid as usize,
+            lparam: event as isize,
+        }
     }
 }
 
 /// The callbacks for a host event, in the order they must be sent.
 pub fn callbacks(icon: IconRef, ev: HostEvent, anchor: Point, opts: ClickOptions) -> Vec<Callback> {
-    events_for(ev, icon.version, opts).into_iter().map(|e| pack(icon, e, anchor)).collect()
+    events_for(ev, icon.version, opts)
+        .into_iter()
+        .map(|e| pack(icon, e, anchor))
+        .collect()
 }
 
 /// The callbacks for a host event on an icon whose VERSION THE HOST COULD NOT LEARN (`trayhost::model::TrayIcon::version_known`):
@@ -227,16 +248,38 @@ pub fn callbacks(icon: IconRef, ev: HostEvent, anchor: Point, opts: ClickOptions
 ///
 /// No program that works with Explorer gets two triggers from this: Explorer itself sends a version 3 or 4 program both the button
 /// messages and the last one.
-pub fn callbacks_unknown(uid: u32, ev: HostEvent, anchor: Point, opts: ClickOptions) -> Vec<Callback> {
+pub fn callbacks_unknown(
+    uid: u32,
+    ev: HostEvent,
+    anchor: Point,
+    opts: ClickOptions,
+) -> Vec<Callback> {
     use self::ev as e;
-    let mut out = callbacks(IconRef { uid, version: IconVersion::V0 }, ev, anchor, opts);
+    let mut out = callbacks(
+        IconRef {
+            uid,
+            version: IconVersion::V0,
+        },
+        ev,
+        anchor,
+        opts,
+    );
     let last = match ev {
         HostEvent::LeftClick | HostEvent::DoubleClick => Some(e::NIN_SELECT),
         HostEvent::KeyboardSelect => Some(e::NIN_KEYSELECT),
         HostEvent::RightClick | HostEvent::ContextMenuKey => Some(e::WM_CONTEXTMENU),
         _ => None,
     };
-    out.extend(last.map(|event| pack(IconRef { uid, version: IconVersion::V4 }, event, anchor)));
+    out.extend(last.map(|event| {
+        pack(
+            IconRef {
+                uid,
+                version: IconVersion::V4,
+            },
+            event,
+            anchor,
+        )
+    }));
     out
 }
 
@@ -278,9 +321,17 @@ pub struct Decoded {
 pub fn decode(version: IconVersion, wparam: usize, lparam: isize) -> Decoded {
     if version == IconVersion::V4 {
         let (event, uid) = unpack_lparam_v4(lparam);
-        Decoded { event, uid, anchor: event_has_anchor(event).then(|| unpack_anchor(wparam)) }
+        Decoded {
+            event,
+            uid,
+            anchor: event_has_anchor(event).then(|| unpack_anchor(wparam)),
+        }
     } else {
-        Decoded { event: lparam as usize as u32, uid: wparam as u32, anchor: None }
+        Decoded {
+            event: lparam as usize as u32,
+            uid: wparam as u32,
+            anchor: None,
+        }
     }
 }
 
@@ -313,7 +364,11 @@ mod tests {
         assert_eq!(e::WM_USER, wm::WM_USER);
         assert_eq!(e::NIN_SELECT, sh::NIN_SELECT);
         assert_eq!(e::NINF_KEY, sh::NINF_KEY);
-        assert_eq!(e::NIN_KEYSELECT, sh::NIN_SELECT | sh::NINF_KEY, "the header defines it as NIN_SELECT | NINF_KEY");
+        assert_eq!(
+            e::NIN_KEYSELECT,
+            sh::NIN_SELECT | sh::NINF_KEY,
+            "the header defines it as NIN_SELECT | NINF_KEY"
+        );
         assert_eq!(e::NIN_BALLOONSHOW, sh::NIN_BALLOONSHOW);
         assert_eq!(e::NIN_BALLOONHIDE, sh::NIN_BALLOONHIDE);
         assert_eq!(e::NIN_BALLOONTIMEOUT, sh::NIN_BALLOONTIMEOUT);
@@ -324,27 +379,51 @@ mod tests {
 
     #[test]
     fn left_click_table() {
-        assert_eq!(events_for(HostEvent::LeftClick, V0, OFF), [e::WM_LBUTTONDOWN, e::WM_LBUTTONUP]);
+        assert_eq!(
+            events_for(HostEvent::LeftClick, V0, OFF),
+            [e::WM_LBUTTONDOWN, e::WM_LBUTTONUP]
+        );
         for v in [V3, V4] {
-            assert_eq!(events_for(HostEvent::LeftClick, v, OFF), [e::WM_LBUTTONDOWN, e::WM_LBUTTONUP, e::NIN_SELECT]);
+            assert_eq!(
+                events_for(HostEvent::LeftClick, v, OFF),
+                [e::WM_LBUTTONDOWN, e::WM_LBUTTONUP, e::NIN_SELECT]
+            );
         }
     }
 
     #[test]
     fn double_click_table() {
-        assert_eq!(events_for(HostEvent::DoubleClick, V0, OFF), [e::WM_LBUTTONDBLCLK, e::WM_LBUTTONUP]);
-        assert_eq!(events_for(HostEvent::DoubleClick, V3, OFF), [e::WM_LBUTTONDBLCLK, e::WM_LBUTTONUP, e::NIN_SELECT]);
-        assert_eq!(events_for(HostEvent::DoubleClick, V4, OFF), [e::WM_LBUTTONDBLCLK, e::WM_LBUTTONUP, e::NIN_SELECT]);
+        assert_eq!(
+            events_for(HostEvent::DoubleClick, V0, OFF),
+            [e::WM_LBUTTONDBLCLK, e::WM_LBUTTONUP]
+        );
+        assert_eq!(
+            events_for(HostEvent::DoubleClick, V3, OFF),
+            [e::WM_LBUTTONDBLCLK, e::WM_LBUTTONUP, e::NIN_SELECT]
+        );
+        assert_eq!(
+            events_for(HostEvent::DoubleClick, V4, OFF),
+            [e::WM_LBUTTONDBLCLK, e::WM_LBUTTONUP, e::NIN_SELECT]
+        );
     }
 
     #[test]
     fn right_and_middle_click_table() {
-        assert_eq!(events_for(HostEvent::RightClick, V0, OFF), [e::WM_RBUTTONDOWN, e::WM_RBUTTONUP]);
+        assert_eq!(
+            events_for(HostEvent::RightClick, V0, OFF),
+            [e::WM_RBUTTONDOWN, e::WM_RBUTTONUP]
+        );
         for v in [V3, V4] {
-            assert_eq!(events_for(HostEvent::RightClick, v, OFF), [e::WM_RBUTTONDOWN, e::WM_RBUTTONUP, e::WM_CONTEXTMENU]);
+            assert_eq!(
+                events_for(HostEvent::RightClick, v, OFF),
+                [e::WM_RBUTTONDOWN, e::WM_RBUTTONUP, e::WM_CONTEXTMENU]
+            );
         }
         for v in [V0, V3, V4] {
-            assert_eq!(events_for(HostEvent::MiddleClick, v, OFF), [e::WM_MBUTTONDOWN, e::WM_MBUTTONUP]);
+            assert_eq!(
+                events_for(HostEvent::MiddleClick, v, OFF),
+                [e::WM_MBUTTONDOWN, e::WM_MBUTTONUP]
+            );
         }
     }
 
@@ -353,13 +432,22 @@ mod tests {
         for v in [V0, V3] {
             for o in [OFF, RICH] {
                 assert_eq!(events_for(HostEvent::HoverIn, v, o), [e::WM_MOUSEMOVE]);
-                assert!(events_for(HostEvent::HoverOut, v, o).is_empty(), "only version 4 has popup close");
+                assert!(
+                    events_for(HostEvent::HoverOut, v, o).is_empty(),
+                    "only version 4 has popup close"
+                );
             }
         }
         assert_eq!(events_for(HostEvent::HoverIn, V4, OFF), [e::WM_MOUSEMOVE]);
         assert!(events_for(HostEvent::HoverOut, V4, OFF).is_empty());
-        assert_eq!(events_for(HostEvent::HoverIn, V4, RICH), [e::WM_MOUSEMOVE, e::NIN_POPUPOPEN]);
-        assert_eq!(events_for(HostEvent::HoverOut, V4, RICH), [e::NIN_POPUPCLOSE]);
+        assert_eq!(
+            events_for(HostEvent::HoverIn, V4, RICH),
+            [e::WM_MOUSEMOVE, e::NIN_POPUPOPEN]
+        );
+        assert_eq!(
+            events_for(HostEvent::HoverOut, V4, RICH),
+            [e::NIN_POPUPCLOSE]
+        );
         for v in [V0, V3, V4] {
             assert_eq!(events_for(HostEvent::HoverMove, v, RICH), [e::WM_MOUSEMOVE]);
         }
@@ -367,38 +455,91 @@ mod tests {
 
     #[test]
     fn keyboard_table() {
-        assert_eq!(events_for(HostEvent::KeyboardSelect, V0, OFF), [e::WM_LBUTTONDOWN, e::WM_LBUTTONUP]);
-        assert_eq!(events_for(HostEvent::KeyboardSelect, V3, OFF), [e::NIN_KEYSELECT]);
-        assert_eq!(events_for(HostEvent::KeyboardSelect, V4, OFF), [e::NIN_KEYSELECT]);
-        assert_eq!(events_for(HostEvent::ContextMenuKey, V0, OFF), [e::WM_RBUTTONDOWN, e::WM_RBUTTONUP]);
-        assert_eq!(events_for(HostEvent::ContextMenuKey, V3, OFF), [e::WM_CONTEXTMENU]);
-        assert_eq!(events_for(HostEvent::ContextMenuKey, V4, OFF), [e::WM_CONTEXTMENU]);
+        assert_eq!(
+            events_for(HostEvent::KeyboardSelect, V0, OFF),
+            [e::WM_LBUTTONDOWN, e::WM_LBUTTONUP]
+        );
+        assert_eq!(
+            events_for(HostEvent::KeyboardSelect, V3, OFF),
+            [e::NIN_KEYSELECT]
+        );
+        assert_eq!(
+            events_for(HostEvent::KeyboardSelect, V4, OFF),
+            [e::NIN_KEYSELECT]
+        );
+        assert_eq!(
+            events_for(HostEvent::ContextMenuKey, V0, OFF),
+            [e::WM_RBUTTONDOWN, e::WM_RBUTTONUP]
+        );
+        assert_eq!(
+            events_for(HostEvent::ContextMenuKey, V3, OFF),
+            [e::WM_CONTEXTMENU]
+        );
+        assert_eq!(
+            events_for(HostEvent::ContextMenuKey, V4, OFF),
+            [e::WM_CONTEXTMENU]
+        );
     }
 
     #[test]
     fn balloon_events_are_the_same_in_every_version() {
         for v in [V0, V3, V4] {
-            assert_eq!(events_for(HostEvent::BalloonShown, v, OFF), [e::NIN_BALLOONSHOW]);
-            assert_eq!(events_for(HostEvent::BalloonHidden, v, OFF), [e::NIN_BALLOONHIDE]);
-            assert_eq!(events_for(HostEvent::BalloonTimedOut, v, OFF), [e::NIN_BALLOONTIMEOUT]);
-            assert_eq!(events_for(HostEvent::BalloonClicked, v, OFF), [e::NIN_BALLOONUSERCLICK]);
+            assert_eq!(
+                events_for(HostEvent::BalloonShown, v, OFF),
+                [e::NIN_BALLOONSHOW]
+            );
+            assert_eq!(
+                events_for(HostEvent::BalloonHidden, v, OFF),
+                [e::NIN_BALLOONHIDE]
+            );
+            assert_eq!(
+                events_for(HostEvent::BalloonTimedOut, v, OFF),
+                [e::NIN_BALLOONTIMEOUT]
+            );
+            assert_eq!(
+                events_for(HostEvent::BalloonClicked, v, OFF),
+                [e::NIN_BALLOONUSERCLICK]
+            );
         }
     }
 
     #[test]
     fn packing_for_versions_0_and_3_is_uid_and_event() {
         for v in [V0, V3] {
-            let icon = IconRef { uid: 0x1234_5678, version: v };
+            let icon = IconRef {
+                uid: 0x1234_5678,
+                version: v,
+            };
             let cb = callbacks(icon, HostEvent::LeftClick, Point { x: 500, y: 600 }, OFF);
-            assert_eq!(cb[0], Callback { event: e::WM_LBUTTONDOWN, wparam: 0x1234_5678, lparam: 0x201 });
-            assert!(cb.iter().all(|c| c.wparam == 0x1234_5678), "the anchor is not sent below version 4");
-            assert_eq!(cb.last().unwrap().lparam, if v == V3 { e::NIN_SELECT as isize } else { e::WM_LBUTTONUP as isize });
+            assert_eq!(
+                cb[0],
+                Callback {
+                    event: e::WM_LBUTTONDOWN,
+                    wparam: 0x1234_5678,
+                    lparam: 0x201
+                }
+            );
+            assert!(
+                cb.iter().all(|c| c.wparam == 0x1234_5678),
+                "the anchor is not sent below version 4"
+            );
+            assert_eq!(
+                cb.last().unwrap().lparam,
+                if v == V3 {
+                    e::NIN_SELECT as isize
+                } else {
+                    e::WM_LBUTTONUP as isize
+                }
+            );
         }
     }
 
     #[test]
     fn packing_for_version_4_is_anchor_and_event_plus_id() {
-        let icon = IconRef { uid: 0x0007, version: V4 };
+        let icon = IconRef {
+            uid: 0x0007,
+            version: V4,
+        };
         let cb = callbacks(icon, HostEvent::LeftClick, Point { x: 500, y: 600 }, OFF);
         assert_eq!(cb.len(), 3);
         // MAKEWPARAM(500, 600) = 600 << 16 | 500
@@ -406,7 +547,11 @@ mod tests {
         // MAKELPARAM(WM_LBUTTONDOWN, 7) = 7 << 16 | 0x201
         assert_eq!(cb[0].lparam, ((7isize) << 16) | 0x201);
         assert_eq!(cb[2].lparam, (7isize << 16) | e::NIN_SELECT as isize);
-        assert_eq!(cb[2].wparam, (600usize << 16) | 500, "NIN_SELECT carries the anchor");
+        assert_eq!(
+            cb[2].wparam,
+            (600usize << 16) | 500,
+            "NIN_SELECT carries the anchor"
+        );
         // HIWORD(lParam) is the icon id, LOWORD the event
         let (event, id) = unpack_lparam_v4(cb[1].lparam);
         assert_eq!((event, id), (e::WM_LBUTTONUP, 7));
@@ -414,7 +559,10 @@ mod tests {
 
     #[test]
     fn negative_anchors_on_a_monitor_left_of_the_primary() {
-        let icon = IconRef { uid: 1, version: V4 };
+        let icon = IconRef {
+            uid: 1,
+            version: V4,
+        };
         let p = Point { x: -1500, y: 20 };
         let cb = pack(icon, e::WM_RBUTTONUP, p);
         assert_eq!(cb.wparam, ((20usize) << 16) | (-1500i16 as u16 as usize));
@@ -422,46 +570,118 @@ mod tests {
         // a negative y too
         let p = Point { x: 10, y: -700 };
         assert_eq!(unpack_anchor(pack_anchor(p)), p);
-        assert_eq!(pack_anchor(Point { x: -1, y: -1 }), 0xFFFF_FFFF, "upper bits stay zero (MAKEWPARAM is a DWORD)");
+        assert_eq!(
+            pack_anchor(Point { x: -1, y: -1 }),
+            0xFFFF_FFFF,
+            "upper bits stay zero (MAKEWPARAM is a DWORD)"
+        );
     }
 
     #[test]
     fn anchors_beyond_sixteen_bits_are_clamped_not_wrapped() {
-        assert_eq!(unpack_anchor(pack_anchor(Point { x: 40_000, y: -40_000 })), Point { x: 32767, y: -32768 });
-        assert_eq!(unpack_anchor(pack_anchor(Point { x: i32::MAX, y: i32::MIN })), Point { x: 32767, y: -32768 });
-        assert_eq!(unpack_anchor(pack_anchor(Point { x: 32767, y: -32768 })), Point { x: 32767, y: -32768 });
+        assert_eq!(
+            unpack_anchor(pack_anchor(Point {
+                x: 40_000,
+                y: -40_000
+            })),
+            Point {
+                x: 32767,
+                y: -32768
+            }
+        );
+        assert_eq!(
+            unpack_anchor(pack_anchor(Point {
+                x: i32::MAX,
+                y: i32::MIN
+            })),
+            Point {
+                x: 32767,
+                y: -32768
+            }
+        );
+        assert_eq!(
+            unpack_anchor(pack_anchor(Point {
+                x: 32767,
+                y: -32768
+            })),
+            Point {
+                x: 32767,
+                y: -32768
+            }
+        );
     }
 
     #[test]
     fn version_4_icon_id_keeps_the_low_sixteen_bits() {
-        let cb = pack(IconRef { uid: 0x0001_2345, version: V4 }, e::WM_LBUTTONUP, Point::default());
+        let cb = pack(
+            IconRef {
+                uid: 0x0001_2345,
+                version: V4,
+            },
+            e::WM_LBUTTONUP,
+            Point::default(),
+        );
         assert_eq!(unpack_lparam_v4(cb.lparam).1, 0x2345);
         assert!(!uid_fits_v4(0x0001_2345));
         assert!(uid_fits_v4(0xFFFF));
         assert!(uid_fits_v4(0));
         // a high id never leaks into the event word
-        assert_eq!(unpack_lparam_v4(pack_lparam_v4(0xFFFF_FFFF, 0xFFFF_FFFF)), (0xFFFF, 0xFFFF));
+        assert_eq!(
+            unpack_lparam_v4(pack_lparam_v4(0xFFFF_FFFF, 0xFFFF_FFFF)),
+            (0xFFFF, 0xFFFF)
+        );
         // and the result is non-negative, like MAKELPARAM
         assert!(pack_lparam_v4(0xFFFF, 0xFFFF) > 0);
     }
 
     #[test]
     fn events_without_an_anchor_send_zero_in_wparam_for_version_4() {
-        let icon = IconRef { uid: 3, version: V4 };
+        let icon = IconRef {
+            uid: 3,
+            version: V4,
+        };
         let p = Point { x: 11, y: 22 };
-        for event in [e::NIN_BALLOONSHOW, e::NIN_BALLOONHIDE, e::NIN_BALLOONTIMEOUT, e::NIN_BALLOONUSERCLICK, e::NIN_POPUPCLOSE] {
+        for event in [
+            e::NIN_BALLOONSHOW,
+            e::NIN_BALLOONHIDE,
+            e::NIN_BALLOONTIMEOUT,
+            e::NIN_BALLOONUSERCLICK,
+            e::NIN_POPUPCLOSE,
+        ] {
             assert_eq!(pack(icon, event, p).wparam, 0, "event {event:#x}");
         }
-        for event in [e::WM_MOUSEMOVE, e::WM_LBUTTONDOWN, e::WM_RBUTTONUP, e::WM_CONTEXTMENU, e::NIN_SELECT, e::NIN_KEYSELECT, e::NIN_POPUPOPEN] {
-            assert_eq!(unpack_anchor(pack(icon, event, p).wparam), p, "event {event:#x}");
+        for event in [
+            e::WM_MOUSEMOVE,
+            e::WM_LBUTTONDOWN,
+            e::WM_RBUTTONUP,
+            e::WM_CONTEXTMENU,
+            e::NIN_SELECT,
+            e::NIN_KEYSELECT,
+            e::NIN_POPUPOPEN,
+        ] {
+            assert_eq!(
+                unpack_anchor(pack(icon, event, p).wparam),
+                p,
+                "event {event:#x}"
+            );
         }
     }
 
     #[test]
     fn balloon_events_for_old_versions_carry_the_uid() {
-        let icon = IconRef { uid: 99, version: V0 };
+        let icon = IconRef {
+            uid: 99,
+            version: V0,
+        };
         let cb = callbacks(icon, HostEvent::BalloonClicked, Point::default(), OFF);
-        assert_eq!(cb, vec![Callback { event: e::NIN_BALLOONUSERCLICK, wparam: 99, lparam: e::NIN_BALLOONUSERCLICK as isize }]);
+        assert_eq!(
+            cb,
+            vec![Callback {
+                event: e::NIN_BALLOONUSERCLICK,
+                wparam: 99,
+                lparam: e::NIN_BALLOONUSERCLICK as isize
+            }]
+        );
     }
 
     #[test]
@@ -469,9 +689,19 @@ mod tests {
         let p = Point { x: -300, y: 1200 };
         for v in [V0, V3, V4] {
             for uid in [0u32, 1, 7, 0xFFFF] {
-                for ev in [HostEvent::LeftClick, HostEvent::RightClick, HostEvent::DoubleClick, HostEvent::KeyboardSelect, HostEvent::BalloonShown, HostEvent::HoverIn] {
+                for ev in [
+                    HostEvent::LeftClick,
+                    HostEvent::RightClick,
+                    HostEvent::DoubleClick,
+                    HostEvent::KeyboardSelect,
+                    HostEvent::BalloonShown,
+                    HostEvent::HoverIn,
+                ] {
                     let icon = IconRef { uid, version: v };
-                    for (cb, event) in callbacks(icon, ev, p, RICH).iter().zip(events_for(ev, v, RICH)) {
+                    for (cb, event) in callbacks(icon, ev, p, RICH)
+                        .iter()
+                        .zip(events_for(ev, v, RICH))
+                    {
                         let d = decode(v, cb.wparam, cb.lparam);
                         assert_eq!(d.event, event);
                         assert_eq!(d.uid, uid);
@@ -487,32 +717,82 @@ mod tests {
 
     /// An icon whose version the host could not learn: what each kind of program reads out of the messages it is sent.
     #[test]
-    fn an_icon_of_unknown_version_gets_the_version_0_messages_and_then_the_one_a_version_4_program_waits_for() {
+    fn an_icon_of_unknown_version_gets_the_version_0_messages_and_then_the_one_a_version_4_program_waits_for()
+     {
         let p = Point { x: 2400, y: 1380 };
         let uid = 7;
         let right = callbacks_unknown(uid, HostEvent::RightClick, p, OFF);
         // a version 0 (and 3) program: wParam is the id, lParam the event; the button pair is what it acts on
-        assert_eq!(right[0], Callback { event: e::WM_RBUTTONDOWN, wparam: 7, lparam: e::WM_RBUTTONDOWN as isize });
-        assert_eq!(right[1], Callback { event: e::WM_RBUTTONUP, wparam: 7, lparam: e::WM_RBUTTONUP as isize });
+        assert_eq!(
+            right[0],
+            Callback {
+                event: e::WM_RBUTTONDOWN,
+                wparam: 7,
+                lparam: e::WM_RBUTTONDOWN as isize
+            }
+        );
+        assert_eq!(
+            right[1],
+            Callback {
+                event: e::WM_RBUTTONUP,
+                wparam: 7,
+                lparam: e::WM_RBUTTONUP as isize
+            }
+        );
         assert_eq!(right.len(), 3);
         // a version 4 program: the last message is its WM_CONTEXTMENU, with the anchor and its id, as Explorer packs it
-        assert_eq!(decode(V4, right[2].wparam, right[2].lparam), Decoded { event: e::WM_CONTEXTMENU, uid: 7, anchor: Some(p) });
+        assert_eq!(
+            decode(V4, right[2].wparam, right[2].lparam),
+            Decoded {
+                event: e::WM_CONTEXTMENU,
+                uid: 7,
+                anchor: Some(p)
+            }
+        );
         // which a version 0 or 3 program reads as no message it knows
         let as_old = decode(V0, right[2].wparam, right[2].lparam);
-        assert!(as_old.event > 0xFFFF, "(uID << 16) | event: not a mouse message, not WM_CONTEXTMENU, not a NIN_ notification");
+        assert!(
+            as_old.event > 0xFFFF,
+            "(uID << 16) | event: not a mouse message, not WM_CONTEXTMENU, not a NIN_ notification"
+        );
         // and the button pair, read by a version 4 program, still says which button (the low word of lParam)
-        assert_eq!(decode(V4, right[1].wparam, right[1].lparam).event, e::WM_RBUTTONUP);
+        assert_eq!(
+            decode(V4, right[1].wparam, right[1].lparam).event,
+            e::WM_RBUTTONUP
+        );
 
-        let last = |ev| callbacks_unknown(uid, ev, p, OFF).last().map(|c| decode(V4, c.wparam, c.lparam).event);
+        let last = |ev| {
+            callbacks_unknown(uid, ev, p, OFF)
+                .last()
+                .map(|c| decode(V4, c.wparam, c.lparam).event)
+        };
         assert_eq!(last(HostEvent::LeftClick), Some(e::NIN_SELECT));
         assert_eq!(last(HostEvent::DoubleClick), Some(e::NIN_SELECT));
         assert_eq!(last(HostEvent::KeyboardSelect), Some(e::NIN_KEYSELECT));
         assert_eq!(last(HostEvent::ContextMenuKey), Some(e::WM_CONTEXTMENU));
-        assert_eq!(callbacks_unknown(uid, HostEvent::LeftClick, p, OFF).len(), 3, "down, up, NIN_SELECT");
-        assert_eq!(callbacks_unknown(uid, HostEvent::DoubleClick, p, OFF)[0].lparam, e::WM_LBUTTONDBLCLK as isize);
+        assert_eq!(
+            callbacks_unknown(uid, HostEvent::LeftClick, p, OFF).len(),
+            3,
+            "down, up, NIN_SELECT"
+        );
+        assert_eq!(
+            callbacks_unknown(uid, HostEvent::DoubleClick, p, OFF)[0].lparam,
+            e::WM_LBUTTONDBLCLK as isize
+        );
         // everything else is what version 0 gets, and nothing more
-        for ev in [HostEvent::MiddleClick, HostEvent::HoverIn, HostEvent::HoverMove, HostEvent::HoverOut, HostEvent::BalloonShown, HostEvent::BalloonClicked] {
-            assert_eq!(callbacks_unknown(uid, ev, p, RICH), callbacks(IconRef { uid, version: V0 }, ev, p, RICH), "{ev:?}");
+        for ev in [
+            HostEvent::MiddleClick,
+            HostEvent::HoverIn,
+            HostEvent::HoverMove,
+            HostEvent::HoverOut,
+            HostEvent::BalloonShown,
+            HostEvent::BalloonClicked,
+        ] {
+            assert_eq!(
+                callbacks_unknown(uid, ev, p, RICH),
+                callbacks(IconRef { uid, version: V0 }, ev, p, RICH),
+                "{ev:?}"
+            );
         }
         // with id 0 the last message is the bare event in lParam: what Explorer sends a version 3 program
         let zero = callbacks_unknown(0, HostEvent::RightClick, p, OFF);
@@ -523,19 +803,46 @@ mod tests {
     fn keyboard_anchors_at_the_icon_corner() {
         let cursor = Point { x: 900, y: 900 };
         let corner = Point { x: 2300, y: 1400 };
-        assert_eq!(anchor_for(HostEvent::KeyboardSelect, cursor, corner), corner);
-        assert_eq!(anchor_for(HostEvent::ContextMenuKey, cursor, corner), corner);
-        for ev in [HostEvent::LeftClick, HostEvent::RightClick, HostEvent::HoverIn, HostEvent::DoubleClick, HostEvent::BalloonClicked] {
+        assert_eq!(
+            anchor_for(HostEvent::KeyboardSelect, cursor, corner),
+            corner
+        );
+        assert_eq!(
+            anchor_for(HostEvent::ContextMenuKey, cursor, corner),
+            corner
+        );
+        for ev in [
+            HostEvent::LeftClick,
+            HostEvent::RightClick,
+            HostEvent::HoverIn,
+            HostEvent::DoubleClick,
+            HostEvent::BalloonClicked,
+        ] {
             assert_eq!(anchor_for(ev, cursor, corner), cursor);
         }
     }
 
     #[test]
     fn foreground_is_granted_for_the_events_that_open_things() {
-        for ev in [HostEvent::LeftClick, HostEvent::RightClick, HostEvent::DoubleClick, HostEvent::MiddleClick, HostEvent::KeyboardSelect, HostEvent::ContextMenuKey, HostEvent::BalloonClicked] {
+        for ev in [
+            HostEvent::LeftClick,
+            HostEvent::RightClick,
+            HostEvent::DoubleClick,
+            HostEvent::MiddleClick,
+            HostEvent::KeyboardSelect,
+            HostEvent::ContextMenuKey,
+            HostEvent::BalloonClicked,
+        ] {
             assert!(grants_foreground(ev), "{ev:?}");
         }
-        for ev in [HostEvent::HoverIn, HostEvent::HoverMove, HostEvent::HoverOut, HostEvent::BalloonShown, HostEvent::BalloonHidden, HostEvent::BalloonTimedOut] {
+        for ev in [
+            HostEvent::HoverIn,
+            HostEvent::HoverMove,
+            HostEvent::HoverOut,
+            HostEvent::BalloonShown,
+            HostEvent::BalloonHidden,
+            HostEvent::BalloonTimedOut,
+        ] {
             assert!(!grants_foreground(ev), "{ev:?}");
         }
     }
@@ -560,9 +867,17 @@ mod tests {
         let mut rng = XorShift(99);
         for _ in 0..5000 {
             let v = [V0, V3, V4][rng.below(3) as usize];
-            let icon = IconRef { uid: rng.next() as u32, version: v };
-            let p = Point { x: rng.next() as i32, y: rng.next() as i32 };
-            let o = ClickOptions { rich_popups: rng.below(2) == 1 };
+            let icon = IconRef {
+                uid: rng.next() as u32,
+                version: v,
+            };
+            let p = Point {
+                x: rng.next() as i32,
+                y: rng.next() as i32,
+            };
+            let o = ClickOptions {
+                rich_popups: rng.below(2) == 1,
+            };
             for ev in evs {
                 let cbs = callbacks(icon, ev, p, o);
                 assert_eq!(cbs.len(), events_for(ev, v, o).len());

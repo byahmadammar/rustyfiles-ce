@@ -124,11 +124,21 @@ pub struct Facts {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Persist {
     Crashes(Vec<Crash>),
-    Ready { build: Option<String>, crashes: Vec<Crash> },
+    Ready {
+        build: Option<String>,
+        crashes: Vec<Crash>,
+    },
     /// Written first in a fall-back: the reason, with "value not cleared yet" until proven otherwise.
-    FallbackStart { reason: Reason, crashes: Vec<Crash> },
+    FallbackStart {
+        reason: Reason,
+        crashes: Vec<Crash>,
+    },
     /// Written last: what came of it.
-    FallbackEnd { reason: Reason, cleared: bool, explorer_up: bool },
+    FallbackEnd {
+        reason: Reason,
+        cleared: bool,
+        explorer_up: bool,
+    },
 }
 
 /// What the message box (the only UI the guard has) says.
@@ -156,11 +166,15 @@ pub enum Action {
     /// Is a visible Progman owned by explorer.exe already there? (no waiting)
     ProbeExplorer,
     StartExplorer,
-    WaitExplorerUp { ms: Millis },
+    WaitExplorerUp {
+        ms: Millis,
+    },
     SelfTest,
     WriteState(Persist),
     ShowMessage(Message),
-    Exit { code: i32 },
+    Exit {
+        code: i32,
+    },
 }
 
 /// The kind of an action, as echoed back in `Event::Done`.
@@ -207,7 +221,9 @@ impl Action {
     /// One readable line, used by `--dry-run` and the log.
     pub fn describe(&self) -> String {
         match self {
-            Action::ClaimIdentity => "create the session's ShellReadyEvent (not signalled yet)".into(),
+            Action::ClaimIdentity => {
+                "create the session's ShellReadyEvent (not signalled yet)".into()
+            }
             Action::StartHost => "start the shell host".into(),
             Action::SignalShellReady => "signal ShellReadyEvent (the desktop is usable)".into(),
             Action::ReleaseIdentity => "release the shell identity (before Explorer starts)".into(),
@@ -217,17 +233,36 @@ impl Action {
             Action::ShowTaskbar => "show the Windows taskbar again".into(),
             Action::ProbeExplorer => "check whether Explorer's desktop is already up".into(),
             Action::StartExplorer => "start explorer.exe by its full path".into(),
-            Action::WaitExplorerUp { ms } => format!("wait up to {} s for Explorer's desktop", ms / 1000),
-            Action::SelfTest => "self-test: the host program is there and starts like a program (it is not run)".into(),
+            Action::WaitExplorerUp { ms } => {
+                format!("wait up to {} s for Explorer's desktop", ms / 1000)
+            }
+            Action::SelfTest => {
+                "self-test: the host program is there and starts like a program (it is not run)"
+                    .into()
+            }
             Action::WriteState(p) => match p {
-                Persist::Crashes(c) => format!("write the state file ({} crash(es) logged)", c.len()),
+                Persist::Crashes(c) => {
+                    format!("write the state file ({} crash(es) logged)", c.len())
+                }
                 Persist::Ready { .. } => "write the state file (last known good build)".into(),
-                Persist::FallbackStart { reason, .. } => format!("write the state file (fall-back reason: {})", reason.as_str()),
-                Persist::FallbackEnd { cleared, explorer_up, .. } => {
-                    format!("write the state file (value cleared: {cleared}, Explorer up: {explorer_up})")
+                Persist::FallbackStart { reason, .. } => format!(
+                    "write the state file (fall-back reason: {})",
+                    reason.as_str()
+                ),
+                Persist::FallbackEnd {
+                    cleared,
+                    explorer_up,
+                    ..
+                } => {
+                    format!(
+                        "write the state file (value cleared: {cleared}, Explorer up: {explorer_up})"
+                    )
                 }
             },
-            Action::ShowMessage(m) => format!("show a message (value still set: {}, Explorer down: {})", m.value_left, m.explorer_down),
+            Action::ShowMessage(m) => format!(
+                "show a message (value still set: {}, Explorer down: {})",
+                m.value_left, m.explorer_down
+            ),
             Action::Exit { code } => format!("exit the guard with code {code}"),
         }
     }
@@ -237,14 +272,24 @@ impl Action {
 pub enum Event {
     Boot(Facts),
     /// The result of an action the runner carried out (see `ActionKind`).
-    Done { kind: ActionKind, ok: bool },
-    HostStarted { pid: u32 },
+    Done {
+        kind: ActionKind,
+        ok: bool,
+    },
+    HostStarted {
+        pid: u32,
+    },
     HostSpawnFailed,
     /// The host signalled its "ready" event.
     HostReady,
-    HostExited { pid: u32, code: i32 },
+    HostExited {
+        pid: u32,
+        code: i32,
+    },
     /// The wait timed out. `host_hung` is only looked at while the host runs.
-    Tick { host_hung: bool },
+    Tick {
+        host_hung: bool,
+    },
     EscapePressed,
     /// `--panic` arrived (from this process's command line or another one).
     PanicRequested,
@@ -272,10 +317,20 @@ pub enum Phase {
     /// `StartHost` issued, waiting for `HostStarted` / `HostSpawnFailed`.
     Launching,
     /// The host runs but has not said ready.
-    Starting { pid: u32, since: Millis },
-    Running { pid: u32, since: Millis, hung_ticks: u32 },
+    Starting {
+        pid: u32,
+        since: Millis,
+    },
+    Running {
+        pid: u32,
+        since: Millis,
+        hung_ticks: u32,
+    },
     /// Waiting before the next launch.
-    Backoff { since: Millis, delay: Millis },
+    Backoff {
+        since: Millis,
+        delay: Millis,
+    },
     Fallback(Fallback),
     Done(Outcome),
 }
@@ -321,18 +376,31 @@ impl Fallback {
     }
 
     fn new(reason: Reason, crashes: Vec<Crash>) -> Fallback {
-        Fallback { reason, step: FbStep::Persist, cleared: None, explorer: ExplorerState::Unknown, attempts: 0, crashes }
+        Fallback {
+            reason,
+            step: FbStep::Persist,
+            cleared: None,
+            explorer: ExplorerState::Unknown,
+            attempts: 0,
+            crashes,
+        }
     }
 
     fn needs_message(&self) -> bool {
-        (self.reason.deletes_value() && self.cleared == Some(false)) || self.explorer == ExplorerState::Failed
+        (self.reason.deletes_value() && self.cleared == Some(false))
+            || self.explorer == ExplorerState::Failed
     }
 
     /// The action of the current step (steps that do not apply are skipped).
     fn action(&mut self) -> Action {
         loop {
             match self.step {
-                FbStep::Persist => return Action::WriteState(Persist::FallbackStart { reason: self.reason, crashes: self.crashes.clone() }),
+                FbStep::Persist => {
+                    return Action::WriteState(Persist::FallbackStart {
+                        reason: self.reason,
+                        crashes: self.crashes.clone(),
+                    });
+                }
                 FbStep::Release => return Action::ReleaseIdentity,
                 FbStep::Clear if self.reason.deletes_value() => return Action::ClearShellValue,
                 FbStep::Clear => self.step = FbStep::Kill,
@@ -341,12 +409,19 @@ impl Fallback {
                 FbStep::Taskbar => return Action::ShowTaskbar,
                 FbStep::Probe => return Action::ProbeExplorer,
                 FbStep::Start => return Action::StartExplorer,
-                FbStep::Wait => return Action::WaitExplorerUp { ms: EXPLORER_WAIT_MS },
+                FbStep::Wait => {
+                    return Action::WaitExplorerUp {
+                        ms: EXPLORER_WAIT_MS,
+                    };
+                }
                 FbStep::Final => {
                     return Action::WriteState(Persist::FallbackEnd {
                         reason: self.reason,
                         cleared: self.cleared == Some(true) || !self.reason.deletes_value(),
-                        explorer_up: matches!(self.explorer, ExplorerState::AlreadyUp | ExplorerState::Started),
+                        explorer_up: matches!(
+                            self.explorer,
+                            ExplorerState::AlreadyUp | ExplorerState::Started
+                        ),
                     });
                 }
                 FbStep::Message if self.needs_message() => {
@@ -356,7 +431,15 @@ impl Fallback {
                     });
                 }
                 FbStep::Message => self.step = FbStep::Exit,
-                FbStep::Exit => return Action::Exit { code: if self.explorer == ExplorerState::Failed { 1 } else { 0 } },
+                FbStep::Exit => {
+                    return Action::Exit {
+                        code: if self.explorer == ExplorerState::Failed {
+                            1
+                        } else {
+                            0
+                        },
+                    };
+                }
             }
         }
     }
@@ -433,7 +516,12 @@ pub struct State {
 
 impl State {
     pub fn new() -> State {
-        State { phase: Phase::Init, crashes: Vec::new(), last_seen: 0, build: None }
+        State {
+            phase: Phase::Init,
+            crashes: Vec::new(),
+            last_seen: 0,
+            build: None,
+        }
     }
 
     pub fn is_done(&self) -> bool {
@@ -451,9 +539,17 @@ impl State {
     /// Never longer than the timer's own length, even if the clock went backwards since the timer was set.
     pub fn next_wake_ms(&self, now: Millis) -> Option<Millis> {
         match &self.phase {
-            Phase::Starting { since, .. } => Some((*since + READY_DEADLINE_MS).saturating_sub(now).clamp(1, READY_DEADLINE_MS)),
+            Phase::Starting { since, .. } => Some(
+                (*since + READY_DEADLINE_MS)
+                    .saturating_sub(now)
+                    .clamp(1, READY_DEADLINE_MS),
+            ),
             Phase::Running { .. } => Some(HANG_TICK_MS),
-            Phase::Backoff { since, delay } => Some((*since + *delay).saturating_sub(now).clamp(1, (*delay).max(1))),
+            Phase::Backoff { since, delay } => Some(
+                (*since + *delay)
+                    .saturating_sub(now)
+                    .clamp(1, (*delay).max(1)),
+            ),
             _ => None,
         }
     }
@@ -476,7 +572,9 @@ fn launch_actions() -> Vec<Action> {
 fn normalize(st: &mut State, now: Millis) {
     if now < st.last_seen {
         match &mut st.phase {
-            Phase::Starting { since, .. } | Phase::Running { since, .. } | Phase::Backoff { since, .. } => *since = (*since).min(now),
+            Phase::Starting { since, .. }
+            | Phase::Running { since, .. }
+            | Phase::Backoff { since, .. } => *since = (*since).min(now),
             _ => {}
         }
     }
@@ -489,7 +587,10 @@ fn normalize(st: &mut State, now: Millis) {
 
 /// Drops crashes too old to matter and the ones stamped impossibly far ahead, keeps the newest `MAX_CRASHES`.
 pub fn prune(crashes: &mut Vec<Crash>, now: Millis) {
-    crashes.retain(|c| c.at <= now.saturating_add(FUTURE_TOLERANCE_MS) && now.saturating_sub(c.at) <= LONG_WINDOW_MS);
+    crashes.retain(|c| {
+        c.at <= now.saturating_add(FUTURE_TOLERANCE_MS)
+            && now.saturating_sub(c.at) <= LONG_WINDOW_MS
+    });
     for c in crashes.iter_mut() {
         c.at = c.at.min(now);
     }
@@ -501,17 +602,29 @@ pub fn prune(crashes: &mut Vec<Crash>, now: Millis) {
 
 /// The crash-loop rules of 6.2. `crashes` is oldest first and already pruned.
 pub fn is_crash_loop(crashes: &[Crash], now: Millis) -> bool {
-    let recent = crashes.iter().filter(|c| now.saturating_sub(c.at) <= CRASH_WINDOW_MS).count();
+    let recent = crashes
+        .iter()
+        .filter(|c| now.saturating_sub(c.at) <= CRASH_WINDOW_MS)
+        .count();
     if recent >= CRASH_LIMIT {
         return true;
     }
-    if crashes.len() >= LONG_LIMIT && crashes.iter().filter(|c| now.saturating_sub(c.at) <= LONG_WINDOW_MS).count() >= LONG_LIMIT {
+    if crashes.len() >= LONG_LIMIT
+        && crashes
+            .iter()
+            .filter(|c| now.saturating_sub(c.at) <= LONG_WINDOW_MS)
+            .count()
+            >= LONG_LIMIT
+    {
         return true;
     }
     // Two fast crashes in a row, both in the last minute.
     if crashes.len() >= FAST_CRASH_LIMIT {
         let last = &crashes[crashes.len() - FAST_CRASH_LIMIT..];
-        if last.iter().all(|c| c.uptime_ms <= FAST_CRASH_MS && now.saturating_sub(c.at) <= CRASH_WINDOW_MS) {
+        if last
+            .iter()
+            .all(|c| c.uptime_ms <= FAST_CRASH_MS && now.saturating_sub(c.at) <= CRASH_WINDOW_MS)
+        {
             return true;
         }
     }
@@ -537,7 +650,11 @@ fn crashed(mut st: State, now: Millis, uptime_ms: Millis) -> (State, Vec<Action>
         return enter_fallback(st, Reason::CrashLoop);
     }
     // Undo what the dead host may have left changed (work areas, a hidden taskbar), then try again.
-    let mut actions = vec![Action::WriteState(Persist::Crashes(st.crashes.clone())), Action::RestoreWorkAreas, Action::ShowTaskbar];
+    let mut actions = vec![
+        Action::WriteState(Persist::Crashes(st.crashes.clone())),
+        Action::RestoreWorkAreas,
+        Action::ShowTaskbar,
+    ];
     let delay = backoff_for(st.crashes.len());
     if delay == 0 {
         st.phase = Phase::Launching;
@@ -607,7 +724,9 @@ pub fn step(mut st: State, ev: Event, now: Millis) -> (State, Vec<Action>) {
         (_, Phase::Done(_)) => return (st, vec![]),
         (Event::PanicRequested, Phase::Fallback(fb)) => {
             // A Safe Mode / Shift fall-back that has not yet reached the value is upgraded: panic means "delete it".
-            if !fb.reason.deletes_value() && matches!(fb.step, FbStep::Persist | FbStep::Release | FbStep::Clear) {
+            if !fb.reason.deletes_value()
+                && matches!(fb.step, FbStep::Persist | FbStep::Release | FbStep::Clear)
+            {
                 let mut fb = fb.clone();
                 fb.reason = Reason::Panic;
                 st.phase = Phase::Fallback(fb);
@@ -627,7 +746,13 @@ pub fn step(mut st: State, ev: Event, now: Millis) -> (State, Vec<Action>) {
     match (st.phase.clone(), ev) {
         (Phase::Init, Event::Boot(facts)) => boot(st, facts, now),
 
-        (Phase::SelfTest, Event::Done { kind: ActionKind::SelfTest, ok }) => {
+        (
+            Phase::SelfTest,
+            Event::Done {
+                kind: ActionKind::SelfTest,
+                ok,
+            },
+        ) => {
             if ok {
                 launch(st)
             } else {
@@ -642,11 +767,23 @@ pub fn step(mut st: State, ev: Event, now: Millis) -> (State, Vec<Action>) {
         (Phase::Launching, Event::HostSpawnFailed) => crashed(st, now, 0),
 
         (Phase::Starting { pid, since }, Event::HostReady) => {
-            st.phase = Phase::Running { pid, since, hung_ticks: 0 };
-            let ready = Persist::Ready { build: st.build.clone(), crashes: st.crashes.clone() };
-            (st, vec![Action::SignalShellReady, Action::WriteState(ready)])
+            st.phase = Phase::Running {
+                pid,
+                since,
+                hung_ticks: 0,
+            };
+            let ready = Persist::Ready {
+                build: st.build.clone(),
+                crashes: st.crashes.clone(),
+            };
+            (
+                st,
+                vec![Action::SignalShellReady, Action::WriteState(ready)],
+            )
         }
-        (Phase::Starting { pid, since }, Event::HostExited { pid: p, .. }) if p == pid => crashed(st, now, now.saturating_sub(since)),
+        (Phase::Starting { pid, since }, Event::HostExited { pid: p, .. }) if p == pid => {
+            crashed(st, now, now.saturating_sub(since))
+        }
         (Phase::Starting { since, .. }, Event::Tick { .. }) => {
             if now.saturating_sub(since) >= READY_DEADLINE_MS {
                 let up = now.saturating_sub(since);
@@ -668,14 +805,25 @@ pub fn step(mut st: State, ev: Event, now: Millis) -> (State, Vec<Action>) {
                 _ => crashed(st, now, up),
             }
         }
-        (Phase::Running { pid, since, hung_ticks }, Event::Tick { host_hung }) => {
+        (
+            Phase::Running {
+                pid,
+                since,
+                hung_ticks,
+            },
+            Event::Tick { host_hung },
+        ) => {
             let ticks = if host_hung { hung_ticks + 1 } else { 0 };
             if ticks >= HANG_TICKS {
                 let (st, mut actions) = crashed(st, now, now.saturating_sub(since));
                 actions.insert(0, Action::KillHost);
                 (st, actions)
             } else {
-                st.phase = Phase::Running { pid, since, hung_ticks: ticks };
+                st.phase = Phase::Running {
+                    pid,
+                    since,
+                    hung_ticks: ticks,
+                };
                 (st, vec![])
             }
         }

@@ -30,15 +30,51 @@ pub struct Layer {
 /// bottom-right corner strongest. This is the same nine copies the view draws (`LABEL_HALO` in `view.rs`); the two lists are
 /// kept in step by hand.
 pub const LAYERS: [Layer; 9] = [
-    Layer { dx: 0.0, dy: 0.0, alpha: 0.50 },
-    Layer { dx: 0.5, dy: 0.5, alpha: 0.42 },
-    Layer { dx: -0.5, dy: 0.5, alpha: 0.22 },
-    Layer { dx: 0.5, dy: -0.5, alpha: 0.16 },
-    Layer { dx: -0.5, dy: -0.5, alpha: 0.10 },
-    Layer { dx: 0.8, dy: 0.8, alpha: 0.14 },
-    Layer { dx: 0.0, dy: 0.8, alpha: 0.20 },
-    Layer { dx: 0.8, dy: 0.0, alpha: 0.10 },
-    Layer { dx: -0.8, dy: 0.0, alpha: 0.06 },
+    Layer {
+        dx: 0.0,
+        dy: 0.0,
+        alpha: 0.50,
+    },
+    Layer {
+        dx: 0.5,
+        dy: 0.5,
+        alpha: 0.42,
+    },
+    Layer {
+        dx: -0.5,
+        dy: 0.5,
+        alpha: 0.22,
+    },
+    Layer {
+        dx: 0.5,
+        dy: -0.5,
+        alpha: 0.16,
+    },
+    Layer {
+        dx: -0.5,
+        dy: -0.5,
+        alpha: 0.10,
+    },
+    Layer {
+        dx: 0.8,
+        dy: 0.8,
+        alpha: 0.14,
+    },
+    Layer {
+        dx: 0.0,
+        dy: 0.8,
+        alpha: 0.20,
+    },
+    Layer {
+        dx: 0.8,
+        dy: 0.0,
+        alpha: 0.10,
+    },
+    Layer {
+        dx: -0.8,
+        dy: 0.0,
+        alpha: 0.06,
+    },
 ];
 
 /// The opacity of the white text on top.
@@ -62,7 +98,11 @@ pub fn edge_darkness() -> f32 {
 }
 
 fn linear(c: f32) -> f32 {
-    if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
+    if c <= 0.04045 {
+        c / 12.92
+    } else {
+        ((c + 0.055) / 1.055).powf(2.4)
+    }
 }
 
 /// Relative luminance (WCAG) of an sRGB colour, each channel 0..1.
@@ -91,13 +131,20 @@ pub fn contrast_beside_strokes(bg: (f32, f32, f32)) -> f32 {
 /// The same contrast with the shadow blended the way the renderer does it: translucent black over the sRGB-encoded channels.
 pub fn contrast_encoded_blend(bg: (f32, f32, f32)) -> f32 {
     let keep = 1.0 - edge_darkness();
-    contrast(luminance((TEXT_ALPHA, TEXT_ALPHA, TEXT_ALPHA)), luminance((bg.0 * keep, bg.1 * keep, bg.2 * keep)))
+    contrast(
+        luminance((TEXT_ALPHA, TEXT_ALPHA, TEXT_ALPHA)),
+        luminance((bg.0 * keep, bg.1 * keep, bg.2 * keep)),
+    )
 }
 
 /// The colour of the selection fill over the picture `bg`: `accent` at `alpha` (the view's `sel_bg`).
 pub fn selected_over(bg: (f32, f32, f32), accent: (f32, f32, f32), alpha: f32) -> (f32, f32, f32) {
     let mix = |b: f32, a: f32| b * (1.0 - alpha) + a * alpha;
-    (mix(bg.0, accent.0), mix(bg.1, accent.1), mix(bg.2, accent.2))
+    (
+        mix(bg.0, accent.0),
+        mix(bg.1, accent.1),
+        mix(bg.2, accent.2),
+    )
 }
 
 #[cfg(test)]
@@ -115,18 +162,48 @@ mod tests {
         // threw a displaced ghost copy past the bottom-right edge and left the top edge bare
         let under: f32 = 1.0 - LAYERS.iter().map(|l| 1.0 - l.alpha).product::<f32>();
         assert!(under >= 0.55, "{under}");
-        assert!(LAYERS.iter().all(|l| l.dx.abs() <= 0.8 && l.dy.abs() <= 0.8), "sub-pixel shifts only: no displaced ghost");
-        let down_right: f32 = 1.0 - LAYERS.iter().filter(|l| l.dx >= 0.0 && l.dy >= 0.0).map(|l| 1.0 - l.alpha).product::<f32>();
-        let up_left: f32 = 1.0 - LAYERS.iter().filter(|l| l.dx < 0.0 && l.dy < 0.0).map(|l| 1.0 - l.alpha).product::<f32>();
-        assert!(down_right > up_left, "deepest to the bottom right, like Explorer's drop: {down_right} vs {up_left}");
+        assert!(
+            LAYERS
+                .iter()
+                .all(|l| l.dx.abs() <= 0.8 && l.dy.abs() <= 0.8),
+            "sub-pixel shifts only: no displaced ghost"
+        );
+        let down_right: f32 = 1.0
+            - LAYERS
+                .iter()
+                .filter(|l| l.dx >= 0.0 && l.dy >= 0.0)
+                .map(|l| 1.0 - l.alpha)
+                .product::<f32>();
+        let up_left: f32 = 1.0
+            - LAYERS
+                .iter()
+                .filter(|l| l.dx < 0.0 && l.dy < 0.0)
+                .map(|l| 1.0 - l.alpha)
+                .product::<f32>();
+        assert!(
+            down_right > up_left,
+            "deepest to the bottom right, like Explorer's drop: {down_right} vs {up_left}"
+        );
     }
 
     #[test]
     fn the_name_reads_on_white_on_a_mid_tone_and_on_black() {
         // 3:1 is the WCAG floor for large text; the names are small, and Explorer's own shadow gives about that on white
-        assert!(contrast_beside_strokes(WHITE) >= 3.5, "{}", contrast_beside_strokes(WHITE));
-        assert!(contrast_beside_strokes(MID) >= 7.0, "{}", contrast_beside_strokes(MID));
-        assert!(contrast_beside_strokes(BLACK) >= 15.0, "{}", contrast_beside_strokes(BLACK));
+        assert!(
+            contrast_beside_strokes(WHITE) >= 3.5,
+            "{}",
+            contrast_beside_strokes(WHITE)
+        );
+        assert!(
+            contrast_beside_strokes(MID) >= 7.0,
+            "{}",
+            contrast_beside_strokes(MID)
+        );
+        assert!(
+            contrast_beside_strokes(BLACK) >= 15.0,
+            "{}",
+            contrast_beside_strokes(BLACK)
+        );
         // and the shadow is no worse for any grey in between
         for g in 0..=20 {
             let v = g as f32 / 20.0;
@@ -143,7 +220,10 @@ mod tests {
         // blending over encoded values never gives a lower contrast than the figure the other tests hold to
         for g in 0..=20 {
             let v = g as f32 / 20.0;
-            assert!(contrast_encoded_blend((v, v, v)) >= contrast_beside_strokes((v, v, v)) - 1e-4, "grey {v}");
+            assert!(
+                contrast_encoded_blend((v, v, v)) >= contrast_beside_strokes((v, v, v)) - 1e-4,
+                "grey {v}"
+            );
         }
         assert!(contrast_encoded_blend(WHITE) >= 3.5);
     }
@@ -153,9 +233,19 @@ mod tests {
         // the previous attempt: three copies a full pixel or more right/down and none in place. Under a stroke they stack to
         // the same darkness, so the contrast model cannot tell them apart — but they darken nothing at the glyphs' top and
         // left edges, and on a light wallpaper the white tops melted into the picture there.
-        let sharp = [(1.0f32, 1.0f32, 0.62f32), (0.0, 1.0, 0.30), (2.0, 2.0, 0.20)];
-        assert!(sharp.iter().all(|l| l.0 >= 1.0 || l.1 >= 1.0), "nothing in place: the footprint itself stayed bare");
-        assert!(LAYERS.iter().any(|l| l.dx == 0.0 && l.dy == 0.0), "the blob now covers the footprint, top edge included");
+        let sharp = [
+            (1.0f32, 1.0f32, 0.62f32),
+            (0.0, 1.0, 0.30),
+            (2.0, 2.0, 0.20),
+        ];
+        assert!(
+            sharp.iter().all(|l| l.0 >= 1.0 || l.1 >= 1.0),
+            "nothing in place: the footprint itself stayed bare"
+        );
+        assert!(
+            LAYERS.iter().any(|l| l.dx == 0.0 && l.dy == 0.0),
+            "the blob now covers the footprint, top edge included"
+        );
     }
 
     #[test]
@@ -164,17 +254,32 @@ mod tests {
         for accent in [(0.0, 0.47, 0.83), (0.38, 0.80, 1.0), (0.85, 0.2, 0.2)] {
             for bg in [WHITE, MID, BLACK] {
                 let fill = selected_over(bg, accent, 0.34);
-                assert!(contrast_beside_strokes(fill) >= 3.5, "accent {accent:?} over {bg:?}");
+                assert!(
+                    contrast_beside_strokes(fill) >= 3.5,
+                    "accent {accent:?} over {bg:?}"
+                );
             }
         }
     }
 
     #[test]
     fn the_shift_is_a_pixel_at_the_shown_scale_and_never_vanishes() {
-        assert_eq!(shifted(LAYERS[0], 1.0), (0.0, 0.0), "the centre copy stays in place at any scale");
+        assert_eq!(
+            shifted(LAYERS[0], 1.0),
+            (0.0, 0.0),
+            "the centre copy stays in place at any scale"
+        );
         assert_eq!(shifted(LAYERS[1], 1.0), (0.5, 0.5));
-        assert_eq!(shifted(LAYERS[1], 1.0 / 1.5), (0.33333334, 0.33333334), "a 150 % display: a physical pixel is 2/3 of a logical one");
-        assert_eq!(shifted(LAYERS[5], 0.1), (0.48000002, 0.48000002), "a tiny preview still shifts by the floor");
+        assert_eq!(
+            shifted(LAYERS[1], 1.0 / 1.5),
+            (0.33333334, 0.33333334),
+            "a 150 % display: a physical pixel is 2/3 of a logical one"
+        );
+        assert_eq!(
+            shifted(LAYERS[5], 0.1),
+            (0.48000002, 0.48000002),
+            "a tiny preview still shifts by the floor"
+        );
         assert!(LAYERS.iter().all(|l| l.alpha > 0.0 && l.alpha < 1.0));
         assert_eq!(TEXT_ALPHA, 1.0);
     }

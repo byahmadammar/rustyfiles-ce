@@ -17,8 +17,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use windows::Win32::Foundation::HANDLE;
 use windows::Win32::Storage::FileSystem::{
-    BY_HANDLE_FILE_INFORMATION, FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_NORMAL, FILE_ATTRIBUTE_READONLY, FILE_ATTRIBUTE_REPARSE_POINT,
-    FILE_BASIC_INFO, FILE_DISPOSITION_INFO, FileBasicInfo, FileDispositionInfo, GetFileInformationByHandle, SetFileInformationByHandle,
+    BY_HANDLE_FILE_INFORMATION, FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_NORMAL,
+    FILE_ATTRIBUTE_READONLY, FILE_ATTRIBUTE_REPARSE_POINT, FILE_BASIC_INFO, FILE_DISPOSITION_INFO,
+    FileBasicInfo, FileDispositionInfo, GetFileInformationByHandle, SetFileInformationByHandle,
 };
 
 use crate::fileops::Tracker;
@@ -74,7 +75,8 @@ pub fn file_identity_of_handle(file: &std::fs::File) -> std::io::Result<FileIden
         ));
     }
     let size = ((info.nFileSizeHigh as u64) << 32) | (info.nFileSizeLow as u64);
-    let write_time = ((info.ftLastWriteTime.dwHighDateTime as u64) << 32) | (info.ftLastWriteTime.dwLowDateTime as u64);
+    let write_time = ((info.ftLastWriteTime.dwHighDateTime as u64) << 32)
+        | (info.ftLastWriteTime.dwLowDateTime as u64);
     Ok(FileIdentity {
         volume_serial: info.dwVolumeSerialNumber,
         file_index_high: info.nFileIndexHigh,
@@ -108,7 +110,11 @@ pub fn dir_identity_of_handle(dir_handle: &std::fs::File) -> std::io::Result<(u3
             "directory identity target is not a plain directory",
         ));
     }
-    Ok((info.dwVolumeSerialNumber, info.nFileIndexHigh, info.nFileIndexLow))
+    Ok((
+        info.dwVolumeSerialNumber,
+        info.nFileIndexHigh,
+        info.nFileIndexLow,
+    ))
 }
 
 /// Captures the NTFS `(volume_serial, file_index_high, file_index_low)` of a plain directory
@@ -127,7 +133,12 @@ pub fn dir_identity(p: &Path) -> std::io::Result<(u32, u32, u32)> {
 /// (excluding `target`'s own leaf, which is opened with `FILE_FLAG_OPEN_REPARSE_POINT`) has turned
 /// into a reparse point (junction / directory symlink) or cannot be inspected.
 pub fn has_reparse_between(root: &Path, target: &Path) -> bool {
-    let norm = |p: &Path| p.to_string_lossy().replace('/', "\\").trim_end_matches('\\').to_lowercase();
+    let norm = |p: &Path| {
+        p.to_string_lossy()
+            .replace('/', "\\")
+            .trim_end_matches('\\')
+            .to_lowercase()
+    };
     let root_norm = norm(root);
     let mut chain = Vec::new();
     let mut cur = target.parent();
@@ -136,7 +147,10 @@ pub fn has_reparse_between(root: &Path, target: &Path) -> bool {
             break;
         }
         let d_norm = norm(dir);
-        let under_root = d_norm == root_norm || d_norm.strip_prefix(&root_norm).is_some_and(|r| r.starts_with('\\'));
+        let under_root = d_norm == root_norm
+            || d_norm
+                .strip_prefix(&root_norm)
+                .is_some_and(|r| r.starts_with('\\'));
         if !under_root {
             break;
         }
@@ -351,7 +365,9 @@ pub fn parse_file_stream_info_buffer(
 }
 
 /// Queries all streams attached to an already-opened plain file `HANDLE` (`B04-01`).
-pub fn inspect_file_streams_of_handle(file: &std::fs::File) -> std::io::Result<FileStreamInventory> {
+pub fn inspect_file_streams_of_handle(
+    file: &std::fs::File,
+) -> std::io::Result<FileStreamInventory> {
     #[link(name = "kernel32")]
     unsafe extern "system" {
         fn GetFileInformationByHandleEx(
@@ -433,7 +449,9 @@ pub(crate) fn build_stream_data_path(base_path: &Path, stream_name: &str) -> Pat
     PathBuf::from(os)
 }
 
-pub(crate) fn plain_stream_inode_and_size(stream_handle: &std::fs::File) -> std::io::Result<((u32, u32, u32), u64)> {
+pub(crate) fn plain_stream_inode_and_size(
+    stream_handle: &std::fs::File,
+) -> std::io::Result<((u32, u32, u32), u64)> {
     let mut info = BY_HANDLE_FILE_INFORMATION::default();
     unsafe { GetFileInformationByHandle(HANDLE(stream_handle.as_raw_handle()), &mut info) }
         .map_err(|e| std::io::Error::from_raw_os_error(e.code().0 & 0xFFFF))?;
@@ -443,7 +461,11 @@ pub(crate) fn plain_stream_inode_and_size(stream_handle: &std::fs::File) -> std:
             "stream handle target is a directory or reparse point",
         ));
     }
-    let inode = (info.dwVolumeSerialNumber, info.nFileIndexHigh, info.nFileIndexLow);
+    let inode = (
+        info.dwVolumeSerialNumber,
+        info.nFileIndexHigh,
+        info.nFileIndexLow,
+    );
     let size = ((info.nFileSizeHigh as u64) << 32) | (info.nFileSizeLow as u64);
     Ok((inode, size))
 }
@@ -562,7 +584,8 @@ pub(crate) fn verify_and_pin_named_streams(
 
     let mut src_streams: Vec<std::fs::File> = Vec::with_capacity(src_inv.named_data.len());
     let mut dst_streams: Vec<std::fs::File> = Vec::with_capacity(dst_inv.named_data.len());
-    let mut compared_src_indices: Vec<(usize, String, u64)> = Vec::with_capacity(expected_streams.len());
+    let mut compared_src_indices: Vec<(usize, String, u64)> =
+        Vec::with_capacity(expected_streams.len());
 
     // Open & pin ALL source named streams (including an omitted WSL `Zone.Identifier` if present on
     // `src` so no existing stream on `src` can mutate while pinned!).
@@ -597,8 +620,12 @@ pub(crate) fn verify_and_pin_named_streams(
                 ));
             }
         };
-        let (actual_inode, actual_size) = plain_stream_inode_and_size(&src_s)
-            .map_err(|e| format!("invalid source stream handle '{}': {e}", src_s_path.display()))?;
+        let (actual_inode, actual_size) = plain_stream_inode_and_size(&src_s).map_err(|e| {
+            format!(
+                "invalid source stream handle '{}': {e}",
+                src_s_path.display()
+            )
+        })?;
         if actual_inode != src_inode || actual_size != s_meta.size {
             return Err(format!(
                 "source stream '{}' changed identity or size while acquiring lock",
@@ -615,7 +642,8 @@ pub(crate) fn verify_and_pin_named_streams(
     // omitting `FILE_SHARE_WRITE` and `FILE_SHARE_DELETE` when `dst_file` does not hold `DELETE`;
     // only allowing `FILE_SHARE_DELETE_RAW` fallback if `dst_file` itself is an owned staging handle
     // holding `DELETE` with `share_mode(0x1)`!).
-    for ((_, exp_name, exp_size), got) in compared_src_indices.iter().zip(dst_inv.named_data.iter()) {
+    for ((_, exp_name, exp_size), got) in compared_src_indices.iter().zip(dst_inv.named_data.iter())
+    {
         if !exp_name.eq_ignore_ascii_case(&got.name) || *exp_size != got.size {
             return Err(format!(
                 "named stream metadata mismatch on '{}': expected ':{exp_name}:$DATA' ({exp_size} B), found ':{}:$DATA' ({} B)",
@@ -651,8 +679,12 @@ pub(crate) fn verify_and_pin_named_streams(
                 ));
             }
         };
-        let (actual_inode, actual_size) = plain_stream_inode_and_size(&dst_s)
-            .map_err(|e| format!("invalid destination stream handle '{}': {e}", dst_s_path.display()))?;
+        let (actual_inode, actual_size) = plain_stream_inode_and_size(&dst_s).map_err(|e| {
+            format!(
+                "invalid destination stream handle '{}': {e}",
+                dst_s_path.display()
+            )
+        })?;
         if actual_inode != dst_inode || actual_size != got.size {
             return Err(format!(
                 "destination stream '{}' changed identity or size while acquiring lock",
@@ -703,9 +735,9 @@ pub(crate) fn verify_and_pin_named_streams(
             .map_err(|e| format!("seek error on destination stream ':{exp_name}:$DATA': {e}"))?;
 
         loop {
-            let n = dst_s
-                .read(&mut bb)
-                .map_err(|e| format!("read error on destination stream ':{exp_name}:$DATA': {e}"))?;
+            let n = dst_s.read(&mut bb).map_err(|e| {
+                format!("read error on destination stream ':{exp_name}:$DATA': {e}")
+            })?;
             if n == 0 {
                 let extra = src_s
                     .read(&mut ba[..1])
@@ -809,7 +841,9 @@ impl CleanupReport {
     /// Returns `true` when any verified source file was not removed or any source folder failed
     /// for a reason other than legitimately remaining non-empty (e.g. skipped sibling items).
     pub fn has_failures(&self) -> bool {
-        self.files.iter().any(|(_, _, o)| !matches!(o, FileCleanupOutcome::Removed))
+        self.files
+            .iter()
+            .any(|(_, _, o)| !matches!(o, FileCleanupOutcome::Removed))
             || self.dirs.iter().any(|(_, o)| {
                 matches!(
                     o,
@@ -830,7 +864,10 @@ impl CleanupReport {
 
 /// Compare two open handles byte-for-byte from offset 0 (`dst_file` may be opened with
 /// `FILE_FLAG_NO_BUFFERING`, so `bb` is 4096-byte page-aligned).
-fn same_locked_file_bytes(src_file: &mut std::fs::File, dst_file: &mut std::fs::File) -> std::io::Result<bool> {
+fn same_locked_file_bytes(
+    src_file: &mut std::fs::File,
+    dst_file: &mut std::fs::File,
+) -> std::io::Result<bool> {
     use std::io::{Read, Seek, SeekFrom};
     const CHUNK: usize = 1 << 20;
 
@@ -848,7 +885,10 @@ fn same_locked_file_bytes(src_file: &mut std::fs::File, dst_file: &mut std::fs::
         .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))?;
     let ptr = unsafe { std::alloc::alloc(layout) };
     if ptr.is_null() {
-        return Err(std::io::Error::new(std::io::ErrorKind::OutOfMemory, "aligned buffer alloc failed"));
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::OutOfMemory,
+            "aligned buffer alloc failed",
+        ));
     }
     let _guard = Aligned(ptr, layout);
     let bb = unsafe { std::slice::from_raw_parts_mut(ptr, CHUNK) };
@@ -900,12 +940,16 @@ fn remove_verified_file_handle(
             Ok(actual_parent) if actual_parent == expected_parent => {}
             Ok(actual_parent) => {
                 return FileCleanupOutcome::SkippedChangedIdentity {
-                    reason: format!("source parent folder identity changed (expected {expected_parent:?}, found {actual_parent:?})"),
+                    reason: format!(
+                        "source parent folder identity changed (expected {expected_parent:?}, found {actual_parent:?})"
+                    ),
                 };
             }
             Err(e) => {
                 return FileCleanupOutcome::SkippedChangedIdentity {
-                    reason: format!("source parent folder became reparse point or inaccessible: {e}"),
+                    reason: format!(
+                        "source parent folder became reparse point or inaccessible: {e}"
+                    ),
                 };
             }
         }
@@ -943,7 +987,9 @@ fn remove_verified_file_handle(
             }
             Err(e) => {
                 return FileCleanupOutcome::SkippedChangedIdentity {
-                    reason: format!("destination parent folder became reparse point or inaccessible: {e}"),
+                    reason: format!(
+                        "destination parent folder became reparse point or inaccessible: {e}"
+                    ),
                 };
             }
         }
@@ -990,19 +1036,24 @@ fn remove_verified_file_handle(
             .custom_flags(FILE_FLAG_SEQUENTIAL_SCAN | FILE_FLAG_OPEN_REPARSE_POINT)
             .open(&v.src)
     };
-    let (mut file, can_write_attrs) =
-        match open_src_with(DELETE_RIGHT | read_flag | FILE_READ_ATTRIBUTES_RIGHT | FILE_WRITE_ATTRIBUTES_RIGHT) {
-            Ok(f) => (f, true),
-            Err(_) => match open_src_with(DELETE_RIGHT | read_flag | FILE_READ_ATTRIBUTES_RIGHT) {
-                Ok(f) => (f, false),
-                Err(e) => {
-                    return FileCleanupOutcome::Failed { error: e.to_string() };
-                }
-            },
-        };
+    let (mut file, can_write_attrs) = match open_src_with(
+        DELETE_RIGHT | read_flag | FILE_READ_ATTRIBUTES_RIGHT | FILE_WRITE_ATTRIBUTES_RIGHT,
+    ) {
+        Ok(f) => (f, true),
+        Err(_) => match open_src_with(DELETE_RIGHT | read_flag | FILE_READ_ATTRIBUTES_RIGHT) {
+            Ok(f) => (f, false),
+            Err(e) => {
+                return FileCleanupOutcome::Failed {
+                    error: e.to_string(),
+                };
+            }
+        },
+    };
     let mut info = BY_HANDLE_FILE_INFORMATION::default();
     if let Err(e) = unsafe { GetFileInformationByHandle(HANDLE(file.as_raw_handle()), &mut info) } {
-        return FileCleanupOutcome::Failed { error: e.to_string() };
+        return FileCleanupOutcome::Failed {
+            error: e.to_string(),
+        };
     }
     if info.dwFileAttributes & (FILE_ATTRIBUTE_REPARSE_POINT.0 | FILE_ATTRIBUTE_DIRECTORY.0) != 0 {
         return FileCleanupOutcome::SkippedChangedIdentity {
@@ -1014,11 +1065,15 @@ fn remove_verified_file_handle(
         file_index_high: info.nFileIndexHigh,
         file_index_low: info.nFileIndexLow,
         size: ((info.nFileSizeHigh as u64) << 32) | (info.nFileSizeLow as u64),
-        write_time: ((info.ftLastWriteTime.dwHighDateTime as u64) << 32) | (info.ftLastWriteTime.dwLowDateTime as u64),
+        write_time: ((info.ftLastWriteTime.dwHighDateTime as u64) << 32)
+            | (info.ftLastWriteTime.dwLowDateTime as u64),
     };
     if actual != v.id {
         return FileCleanupOutcome::SkippedChangedIdentity {
-            reason: format!("source identity changed after verification (expected {:?}, found {:?})", v.id, actual),
+            reason: format!(
+                "source identity changed after verification (expected {:?}, found {:?})",
+                v.id, actual
+            ),
         };
     }
 
@@ -1026,7 +1081,9 @@ fn remove_verified_file_handle(
         Ok(true) => {}
         Ok(false) => {
             return FileCleanupOutcome::SkippedChangedIdentity {
-                reason: "locked commit byte comparison failed (source or destination bytes changed)".into(),
+                reason:
+                    "locked commit byte comparison failed (source or destination bytes changed)"
+                        .into(),
             };
         }
         Err(e) => {
@@ -1035,7 +1092,11 @@ fn remove_verified_file_handle(
             };
         }
     }
-    let src_inode = (actual.volume_serial, actual.file_index_high, actual.file_index_low);
+    let src_inode = (
+        actual.volume_serial,
+        actual.file_index_high,
+        actual.file_index_low,
+    );
     let dst_inode = (
         actual_dst_id.volume_serial,
         actual_dst_id.file_index_high,
@@ -1086,7 +1147,8 @@ fn remove_verified_file_handle(
         }
     };
     if readonly && can_write_attrs {
-        let cleared = (info.dwFileAttributes & !FILE_ATTRIBUTE_READONLY.0).max(FILE_ATTRIBUTE_NORMAL.0);
+        let cleared =
+            (info.dwFileAttributes & !FILE_ATTRIBUTE_READONLY.0).max(FILE_ATTRIBUTE_NORMAL.0);
         let basic = FILE_BASIC_INFO {
             CreationTime: 0,
             LastAccessTime: 0,
@@ -1127,7 +1189,9 @@ fn remove_verified_file_handle(
         drop(file);
         drop(dst_streams);
         drop(dst_file);
-        return FileCleanupOutcome::Failed { error: e.to_string() };
+        return FileCleanupOutcome::Failed {
+            error: e.to_string(),
+        };
     }
 
     #[cfg(test)]
@@ -1240,7 +1304,9 @@ fn open_protected_verified_dst_dir(
         }
         Err(e) => {
             return Err(DirCleanupOutcome::Failed {
-                error: format!("destination directory could not be delete-protected for commit: {e}"),
+                error: format!(
+                    "destination directory could not be delete-protected for commit: {e}"
+                ),
             });
         }
     };
@@ -1261,7 +1327,8 @@ fn open_protected_verified_dst_dir(
     }
     if !dst_root.as_os_str().is_empty() && has_reparse_between(dst_root, dst_path) {
         return Err(DirCleanupOutcome::SkippedChangedIdentity {
-            reason: "destination directory ancestor became a reparse point during lock acquisition".into(),
+            reason: "destination directory ancestor became a reparse point during lock acquisition"
+                .into(),
         });
     }
     Ok(dst_guard)
@@ -1305,10 +1372,15 @@ fn remove_verified_dir(
             .open(&v.dir)
     };
     let (dir_handle, can_write_attrs) = match open_dir_with(
-        DELETE_RIGHT | FILE_LIST_DIRECTORY_RIGHT | FILE_READ_ATTRIBUTES_RIGHT | FILE_WRITE_ATTRIBUTES_RIGHT,
+        DELETE_RIGHT
+            | FILE_LIST_DIRECTORY_RIGHT
+            | FILE_READ_ATTRIBUTES_RIGHT
+            | FILE_WRITE_ATTRIBUTES_RIGHT,
     ) {
         Ok(f) => (f, true),
-        Err(_) => match open_dir_with(DELETE_RIGHT | FILE_READ_ATTRIBUTES_RIGHT | FILE_WRITE_ATTRIBUTES_RIGHT) {
+        Err(_) => match open_dir_with(
+            DELETE_RIGHT | FILE_READ_ATTRIBUTES_RIGHT | FILE_WRITE_ATTRIBUTES_RIGHT,
+        ) {
             Ok(f) => (f, true),
             Err(_) => match open_dir_with(DELETE_RIGHT | FILE_READ_ATTRIBUTES_RIGHT) {
                 Ok(f) => (f, false),
@@ -1317,7 +1389,11 @@ fn remove_verified_dir(
                         reason: "source directory vanished before verified cleanup".into(),
                     };
                 }
-                Err(e) => return DirCleanupOutcome::Failed { error: e.to_string() },
+                Err(e) => {
+                    return DirCleanupOutcome::Failed {
+                        error: e.to_string(),
+                    };
+                }
             },
         },
     };
@@ -1325,8 +1401,12 @@ fn remove_verified_dir(
         return DirCleanupOutcome::SkippedReparseOrRedirected;
     }
     let mut info = BY_HANDLE_FILE_INFORMATION::default();
-    if let Err(e) = unsafe { GetFileInformationByHandle(HANDLE(dir_handle.as_raw_handle()), &mut info) } {
-        return DirCleanupOutcome::Failed { error: e.to_string() };
+    if let Err(e) =
+        unsafe { GetFileInformationByHandle(HANDLE(dir_handle.as_raw_handle()), &mut info) }
+    {
+        return DirCleanupOutcome::Failed {
+            error: e.to_string(),
+        };
     }
     if info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT.0 != 0 {
         return DirCleanupOutcome::SkippedReparseOrRedirected;
@@ -1336,7 +1416,11 @@ fn remove_verified_dir(
             reason: "source directory path replaced by non-directory".into(),
         };
     }
-    let actual_src_id = (info.dwVolumeSerialNumber, info.nFileIndexHigh, info.nFileIndexLow);
+    let actual_src_id = (
+        info.dwVolumeSerialNumber,
+        info.nFileIndexHigh,
+        info.nFileIndexLow,
+    );
     if actual_src_id != expected_src_id {
         return DirCleanupOutcome::SkippedChangedIdentity {
             reason: format!(
@@ -1403,7 +1487,9 @@ fn remove_verified_dir(
             if win32_err == ERROR_DIR_NOT_EMPTY_RAW as u32 {
                 DirCleanupOutcome::RetainedNonEmpty
             } else {
-                DirCleanupOutcome::Failed { error: e.to_string() }
+                DirCleanupOutcome::Failed {
+                    error: e.to_string(),
+                }
             }
         }
     };
@@ -1460,7 +1546,12 @@ fn remove_link_or_dir(p: &Path) -> std::io::Result<()> {
 
 /// Walks `root` without following links: files (including links to files), folder links,
 /// and real folders in walk order (parents before children).
-fn walk(root: &Path, files: &mut Vec<PathBuf>, links: &mut Vec<PathBuf>, dirs: &mut Vec<PathBuf>) -> std::io::Result<()> {
+fn walk(
+    root: &Path,
+    files: &mut Vec<PathBuf>,
+    links: &mut Vec<PathBuf>,
+    dirs: &mut Vec<PathBuf>,
+) -> std::io::Result<()> {
     let mut stack = vec![root.to_path_buf()];
     while let Some(d) = stack.pop() {
         for e in std::fs::read_dir(&d)? {
@@ -1468,7 +1559,11 @@ fn walk(root: &Path, files: &mut Vec<PathBuf>, links: &mut Vec<PathBuf>, dirs: &
             let m = e.metadata()?;
             let p = e.path();
             if is_reparse(&m) {
-                if dir_attr(&m) { links.push(p) } else { files.push(p) }
+                if dir_attr(&m) {
+                    links.push(p)
+                } else {
+                    files.push(p)
+                }
             } else if m.is_dir() {
                 stack.push(p);
             } else {
@@ -1481,14 +1576,22 @@ fn walk(root: &Path, files: &mut Vec<PathBuf>, links: &mut Vec<PathBuf>, dirs: &
 }
 
 /// Permanently deletes `paths`. Returns like `fileops::delete_tracked`.
-pub fn delete_permanent(paths: &[PathBuf], tracker: Arc<Tracker>, threads: usize) -> anyhow::Result<bool> {
+pub fn delete_permanent(
+    paths: &[PathBuf],
+    tracker: Arc<Tracker>,
+    threads: usize,
+) -> anyhow::Result<bool> {
     delete_inner(paths, tracker, threads, true)
 }
 
 /// [`delete_permanent`] for a machine with no shell window (`engine_guard`): the same parallel delete, but what it cannot remove is
 /// not handed to the shell, it stays where it is and the answer is `Ok(false)` (or `Ok(false)` after a cancel; the caller looks at the
 /// tracker to tell them apart). An item that is already gone counts as deleted.
-pub fn delete_without_shell(paths: &[PathBuf], tracker: Arc<Tracker>, threads: usize) -> anyhow::Result<bool> {
+pub fn delete_without_shell(
+    paths: &[PathBuf],
+    tracker: Arc<Tracker>,
+    threads: usize,
+) -> anyhow::Result<bool> {
     delete_inner(paths, tracker, threads, false)
 }
 
@@ -1519,11 +1622,17 @@ fn remove_verified_items_inner(
     #[cfg(test)] hooks: CleanupTestHooks<'_>,
 ) -> CleanupReport {
     let next = AtomicUsize::new(0);
-    let results: std::sync::Mutex<Vec<(usize, FileCleanupOutcome)>> = std::sync::Mutex::new(Vec::with_capacity(files.len()));
-    let sample_paths: Vec<PathBuf> = dirs
-        .first()
-        .map(|d| vec![d.dir.clone()])
-        .unwrap_or_else(|| files.first().map(|f| vec![f.src.clone()]).unwrap_or_default());
+    let results: std::sync::Mutex<Vec<(usize, FileCleanupOutcome)>> =
+        std::sync::Mutex::new(Vec::with_capacity(files.len()));
+    let sample_paths: Vec<PathBuf> =
+        dirs.first()
+            .map(|d| vec![d.dir.clone()])
+            .unwrap_or_else(|| {
+                files
+                    .first()
+                    .map(|f| vec![f.src.clone()])
+                    .unwrap_or_default()
+            });
     let default_threads = threads_for(&sample_paths).min(files.len().max(1));
     #[cfg(test)]
     let threads = hooks
@@ -1546,7 +1655,10 @@ fn remove_verified_items_inner(
                         hooks.on_file_commit_before_delete,
                     );
                     if !matches!(outcome, FileCleanupOutcome::Removed) {
-                        log::warn!("move cleanup: source {} retained ({outcome:?})", v.src.display());
+                        log::warn!(
+                            "move cleanup: source {} retained ({outcome:?})",
+                            v.src.display()
+                        );
                     }
                     results.lock().unwrap().push((i, outcome));
                 }
@@ -1573,14 +1685,25 @@ fn remove_verified_items_inner(
                 | DirCleanupOutcome::SkippedChangedIdentity { .. }
                 | DirCleanupOutcome::Failed { .. }
         ) {
-            log::warn!("move cleanup: folder {} retained ({outcome:?})", d.dir.display());
+            log::warn!(
+                "move cleanup: folder {} retained ({outcome:?})",
+                d.dir.display()
+            );
         }
         dir_outcomes.push((d.dir.clone(), outcome));
     }
-    CleanupReport { files: file_outcomes, dirs: dir_outcomes }
+    CleanupReport {
+        files: file_outcomes,
+        dirs: dir_outcomes,
+    }
 }
 
-fn delete_inner(paths: &[PathBuf], tracker: Arc<Tracker>, threads: usize, shell_fallback: bool) -> anyhow::Result<bool> {
+fn delete_inner(
+    paths: &[PathBuf],
+    tracker: Arc<Tracker>,
+    threads: usize,
+    shell_fallback: bool,
+) -> anyhow::Result<bool> {
     let mut files = Vec::new();
     let mut links = Vec::new();
     let mut dirs: Vec<PathBuf> = Vec::new();
@@ -1596,7 +1719,11 @@ fn delete_inner(paths: &[PathBuf], tracker: Arc<Tracker>, threads: usize, shell_
             }
         };
         if is_reparse(&m) {
-            if dir_attr(&m) { links.push(p.clone()) } else { files.push(p.clone()) }
+            if dir_attr(&m) {
+                links.push(p.clone())
+            } else {
+                files.push(p.clone())
+            }
         } else if m.is_dir() {
             let (mut f, mut l, mut d) = (Vec::new(), Vec::new(), Vec::new());
             if walk(p, &mut f, &mut l, &mut d).is_err() {
@@ -1653,7 +1780,11 @@ fn delete_inner(paths: &[PathBuf], tracker: Arc<Tracker>, threads: usize, shell_
     }
     report(None);
     // whatever is still there goes to the shell (it shows what is wrong, offers elevation)
-    let left: Vec<PathBuf> = paths.iter().filter(|p| std::fs::symlink_metadata(p).is_ok() && !to_shell.contains(p)).cloned().collect();
+    let left: Vec<PathBuf> = paths
+        .iter()
+        .filter(|p| std::fs::symlink_metadata(p).is_ok() && !to_shell.contains(p))
+        .cloned()
+        .collect();
     to_shell.extend(left);
     let mut ok = true;
     if !shell_fallback {
@@ -1690,7 +1821,10 @@ mod tests {
     use std::sync::atomic::AtomicBool;
 
     fn tracker() -> Arc<Tracker> {
-        Arc::new(Tracker::new(Box::new(|_, _, _| {}), Arc::new(AtomicBool::new(false))))
+        Arc::new(Tracker::new(
+            Box::new(|_, _, _| {}),
+            Arc::new(AtomicBool::new(false)),
+        ))
     }
 
     #[test]
@@ -1718,7 +1852,11 @@ mod tests {
             .arg(&keep)
             .output()
             .unwrap();
-        assert!(st.status.success(), "{}", String::from_utf8_lossy(&st.stderr));
+        assert!(
+            st.status.success(),
+            "{}",
+            String::from_utf8_lossy(&st.stderr)
+        );
         let lone = base.join("tek.txt");
         std::fs::write(&lone, b"1").unwrap();
         assert!(delete_permanent(&[victim.clone(), lone.clone()], tracker(), 8).unwrap());
@@ -1775,15 +1913,24 @@ mod tests {
             assert_eq!(
                 named,
                 vec![
-                    NamedDataStreamInfo { name: "AuthorNotes".into(), size: 0 },
-                    NamedDataStreamInfo { name: "Zone.Identifier".into(), size: 58 },
+                    NamedDataStreamInfo {
+                        name: "AuthorNotes".into(),
+                        size: 0
+                    },
+                    NamedDataStreamInfo {
+                        name: "Zone.Identifier".into(),
+                        size: 58
+                    },
                 ]
             );
             assert_eq!(unsupported, vec![":CustomTx:$TXF_DATA".to_string()]);
         }
 
         // 2. Empty buffer and truncated fixed headers (< 24 bytes):
-        assert!(parse_file_stream_info_buffer(&[]).is_err(), "empty buffer must fail");
+        assert!(
+            parse_file_stream_info_buffer(&[]).is_err(),
+            "empty buffer must fail"
+        );
         assert!(
             parse_file_stream_info_buffer(&[0u8; 12]).is_err(),
             "12-byte truncated header must fail"
@@ -1811,18 +1958,27 @@ mod tests {
         {
             let mut zero_len = vec![0u8; 32];
             zero_len[4..8].copy_from_slice(&0u32.to_le_bytes());
-            assert!(parse_file_stream_info_buffer(&zero_len).is_err(), "zero StreamNameLength must fail");
+            assert!(
+                parse_file_stream_info_buffer(&zero_len).is_err(),
+                "zero StreamNameLength must fail"
+            );
 
             let mut odd_len = vec![0u8; 32];
             odd_len[4..8].copy_from_slice(&5u32.to_le_bytes());
-            assert!(parse_file_stream_info_buffer(&odd_len).is_err(), "odd StreamNameLength must fail");
+            assert!(
+                parse_file_stream_info_buffer(&odd_len).is_err(),
+                "odd StreamNameLength must fail"
+            );
         }
 
         // 5. Negative StreamSize:
         {
             let mut neg_size = Vec::new();
             push_record(&mut neg_size, 0, ":Bad:$DATA", -1, true);
-            assert!(parse_file_stream_info_buffer(&neg_size).is_err(), "negative StreamSize must fail");
+            assert!(
+                parse_file_stream_info_buffer(&neg_size).is_err(),
+                "negative StreamSize must fail"
+            );
         }
 
         // 6. Misaligned NextEntryOffset (38 bytes instead of 8-byte aligned 40):

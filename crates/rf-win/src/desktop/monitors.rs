@@ -16,10 +16,12 @@ use rf_core::desktop::geom::{Rect, Size};
 use rf_core::desktop::layout::MonitorSpec;
 use windows::Win32::Foundation::{LPARAM, RECT};
 use windows::Win32::Graphics::Gdi::{
-    DISPLAY_DEVICEW, EnumDisplayDevicesW, EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITORINFO, MONITORINFOEXW,
+    DISPLAY_DEVICEW, EnumDisplayDevicesW, EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR,
+    MONITORINFO, MONITORINFOEXW,
 };
 use windows::Win32::UI::HiDpi::{
-    DPI_AWARENESS_CONTEXT, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForMonitor, MDT_EFFECTIVE_DPI, SetProcessDpiAwarenessContext, SetThreadDpiAwarenessContext,
+    DPI_AWARENESS_CONTEXT, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForMonitor,
+    MDT_EFFECTIVE_DPI, SetProcessDpiAwarenessContext, SetThreadDpiAwarenessContext,
 };
 use windows::Win32::UI::WindowsAndMessaging::EDD_GET_DEVICE_INTERFACE_NAME;
 use windows::core::{BOOL, PCWSTR};
@@ -44,9 +46,20 @@ impl MonitorInfo {
     pub fn spec(&self) -> MonitorSpec {
         MonitorSpec {
             device: self.device_key.clone(),
-            size: Size::new(self.rect.width().max(0) as u32, self.rect.height().max(0) as u32),
+            size: Size::new(
+                self.rect.width().max(0) as u32,
+                self.rect.height().max(0) as u32,
+            ),
             scale_percent: self.scale_percent,
-            work: self.work.offset(-self.rect.left, -self.rect.top).intersect(&Rect::from_size(0, 0, self.rect.width().max(0) as u32, self.rect.height().max(0) as u32)),
+            work: self
+                .work
+                .offset(-self.rect.left, -self.rect.top)
+                .intersect(&Rect::from_size(
+                    0,
+                    0,
+                    self.rect.width().max(0) as u32,
+                    self.rect.height().max(0) as u32,
+                )),
             primary: self.primary,
             rect: self.rect,
         }
@@ -64,9 +77,21 @@ fn rect(r: RECT) -> Rect {
 }
 
 fn interface_path(adapter: &[u16; 32]) -> Option<String> {
-    let mut dd = DISPLAY_DEVICEW { cb: std::mem::size_of::<DISPLAY_DEVICEW>() as u32, ..Default::default() };
+    let mut dd = DISPLAY_DEVICEW {
+        cb: std::mem::size_of::<DISPLAY_DEVICEW>() as u32,
+        ..Default::default()
+    };
     // monitor 0 of the adapter (a cloned display has more than one; the first is the one that stands for the rectangle)
-    if !unsafe { EnumDisplayDevicesW(PCWSTR(adapter.as_ptr()), 0, &mut dd, EDD_GET_DEVICE_INTERFACE_NAME) }.as_bool() {
+    if !unsafe {
+        EnumDisplayDevicesW(
+            PCWSTR(adapter.as_ptr()),
+            0,
+            &mut dd,
+            EDD_GET_DEVICE_INTERFACE_NAME,
+        )
+    }
+    .as_bool()
+    {
         return None;
     }
     let s = crate::wide::from_wide(&dd.DeviceID);
@@ -134,7 +159,12 @@ pub fn list() -> Vec<MonitorInfo> {
     let _aware = Aware::enter();
     let mut v: Vec<MonitorInfo> = Vec::new();
     unsafe {
-        let _ = EnumDisplayMonitors(None, None, Some(collect), LPARAM(&mut v as *mut Vec<MonitorInfo> as isize));
+        let _ = EnumDisplayMonitors(
+            None,
+            None,
+            Some(collect),
+            LPARAM(&mut v as *mut Vec<MonitorInfo> as isize),
+        );
     }
     v.sort_by_key(|m| (!m.primary, m.rect.left, m.rect.top));
     ensure_unique_keys(&mut v);
@@ -158,15 +188,25 @@ mod tests {
         assert_eq!(ms.iter().filter(|m| m.primary).count(), 1);
         for m in &ms {
             assert!(!m.rect.is_empty() && !m.device_key.is_empty() && m.scale_percent >= 100);
-            assert!(m.work.intersect(&m.rect) == m.work, "the work area is inside the monitor");
+            assert!(
+                m.work.intersect(&m.rect) == m.work,
+                "the work area is inside the monitor"
+            );
             let s = m.spec();
-            assert_eq!(s.work, m.work.offset(-m.rect.left, -m.rect.top), "work in monitor-local coordinates");
+            assert_eq!(
+                s.work,
+                m.work.offset(-m.rect.left, -m.rect.top),
+                "work in monitor-local coordinates"
+            );
         }
     }
 
     #[test]
     fn listing_monitors_restores_the_thread_dpi_context() {
-        use windows::Win32::UI::HiDpi::{AreDpiAwarenessContextsEqual, DPI_AWARENESS_CONTEXT_UNAWARE, GetThreadDpiAwarenessContext};
+        use windows::Win32::UI::HiDpi::{
+            AreDpiAwarenessContextsEqual, DPI_AWARENESS_CONTEXT_UNAWARE,
+            GetThreadDpiAwarenessContext,
+        };
         let before = unsafe { SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_UNAWARE) };
         let ms = list();
         let after = unsafe { GetThreadDpiAwarenessContext() };
@@ -175,7 +215,9 @@ mod tests {
         }
         assert!(!ms.is_empty());
         // Windows returns an encoded context so the equality call compares it.
-        assert!(unsafe { AreDpiAwarenessContextsEqual(after, DPI_AWARENESS_CONTEXT_UNAWARE) }.as_bool());
+        assert!(
+            unsafe { AreDpiAwarenessContextsEqual(after, DPI_AWARENESS_CONTEXT_UNAWARE) }.as_bool()
+        );
     }
 
     #[test]
@@ -190,7 +232,15 @@ mod tests {
             scale_percent: 125,
         };
         let s = m.spec();
-        assert_eq!((s.size, s.work, s.scale_percent, s.rect), (Size::new(1440, 2560), Rect::new(0, 0, 1440, 2460), 125, m.rect));
+        assert_eq!(
+            (s.size, s.work, s.scale_percent, s.rect),
+            (
+                Size::new(1440, 2560),
+                Rect::new(0, 0, 1440, 2460),
+                125,
+                m.rect
+            )
+        );
     }
 
     #[test]
@@ -204,7 +254,11 @@ mod tests {
             dpi: 96,
             scale_percent: 100,
         };
-        let mut ms = vec![mk("SAME", r"\\.\DISPLAY1", 0), mk("SAME", r"\\.\DISPLAY2", 1920), mk("UNIQUE", r"\\.\DISPLAY3", 3840)];
+        let mut ms = vec![
+            mk("SAME", r"\\.\DISPLAY1", 0),
+            mk("SAME", r"\\.\DISPLAY2", 1920),
+            mk("UNIQUE", r"\\.\DISPLAY3", 3840),
+        ];
         ensure_unique_keys(&mut ms);
         assert_eq!(ms[0].device_key, "SAME");
         assert_ne!(ms[1].device_key, ms[0].device_key);

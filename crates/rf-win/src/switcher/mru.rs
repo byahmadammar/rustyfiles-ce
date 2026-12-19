@@ -40,8 +40,14 @@ fn sorted(mut facts: Vec<WindowFacts>, recent: &[isize]) -> Vec<WindowFacts> {
         return facts;
     }
     let rank = |f: &WindowFacts| {
-        let own = recent.iter().position(|&h| h == f.hwnd || (f.last_popup != 0 && h == f.last_popup));
-        let root = if f.root_owner != 0 && f.root_owner != f.hwnd { recent.iter().position(|&h| h == f.root_owner) } else { None };
+        let own = recent
+            .iter()
+            .position(|&h| h == f.hwnd || (f.last_popup != 0 && h == f.last_popup));
+        let root = if f.root_owner != 0 && f.root_owner != f.hwnd {
+            recent.iter().position(|&h| h == f.root_owner)
+        } else {
+            None
+        };
         match (own, root) {
             (Some(a), Some(b)) => a.min(b),
             (a, b) => a.or(b).unwrap_or(usize::MAX),
@@ -56,7 +62,13 @@ mod tests {
     use super::{WindowFacts, record, sorted};
 
     fn w(hwnd: isize, minimized: bool) -> WindowFacts {
-        WindowFacts { hwnd, root_owner: hwnd, minimized, visible: true, ..Default::default() }
+        WindowFacts {
+            hwnd,
+            root_owner: hwnd,
+            minimized,
+            visible: true,
+            ..Default::default()
+        }
     }
 
     /// Issue 2152: the chat was used, then minimized, then the browser was used; the z-order has Steam above the minimized chat, the
@@ -72,7 +84,10 @@ mod tests {
         let order: Vec<isize> = sorted(z.clone(), &r).iter().map(|f| f.hwnd).collect();
         assert_eq!(order, [browser, chat, steam]);
         // nothing recorded yet: the z-order as it was
-        assert_eq!(sorted(z, &[]).iter().map(|f| f.hwnd).collect::<Vec<_>>(), [browser, steam, chat]);
+        assert_eq!(
+            sorted(z, &[]).iter().map(|f| f.hwnd).collect::<Vec<_>>(),
+            [browser, steam, chat]
+        );
     }
 
     /// Windows never activated since the host started keep their z-order after the recorded ones; a dialog counts for its owner.

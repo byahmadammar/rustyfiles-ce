@@ -24,7 +24,10 @@ const MAX_BYTES: u64 = 256 << 20;
 pub fn handles(path: &Path, len: u64) -> bool {
     crate::embedded_thumb::enabled()
         && (MIN_BYTES..=MAX_BYTES).contains(&len)
-        && path.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("jpg") || e.eq_ignore_ascii_case("jpeg"))
+        && path
+            .extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|e| e.eq_ignore_ascii_case("jpg") || e.eq_ignore_ascii_case("jpeg"))
 }
 
 /// How many threads a file of `len` bytes is decoded on: the machine's, up to eight (the pool's workers run side by side).
@@ -39,7 +42,8 @@ fn threads_for(len: u64) -> usize {
 const IN_FLIGHT: usize = 2;
 
 /// Counting gate for [`IN_FLIGHT`]; a guard gives the place back when dropped, panic or not.
-static GATE: (std::sync::Mutex<usize>, std::sync::Condvar) = (std::sync::Mutex::new(0), std::sync::Condvar::new());
+static GATE: (std::sync::Mutex<usize>, std::sync::Condvar) =
+    (std::sync::Mutex::new(0), std::sync::Condvar::new());
 
 struct Place;
 
@@ -78,9 +82,15 @@ pub fn thumbnail(path: &Path, size: u32) -> Option<Bgra> {
 /// kept both places for as long as those reads blocked, and every other big JPEG, the open preview's included, waited behind them.
 /// Now a read that is too slow gives its place back after `wait` and the picture goes to the shell, as for any `None`; the thread
 /// and its buffer are let go when the read finally returns (`thumb_limit` keeps the threads that never end few per drive).
-fn read_limited(path: &Path, wait: std::time::Duration, read: impl FnOnce(std::path::PathBuf) -> Option<Vec<u8>> + Send + 'static) -> Option<Vec<u8>> {
+fn read_limited(
+    path: &Path,
+    wait: std::time::Duration,
+    read: impl FnOnce(std::path::PathBuf) -> Option<Vec<u8>> + Send + 'static,
+) -> Option<Vec<u8>> {
     let p = path.to_path_buf();
-    crate::thumb_limit::run_within(wait, path, move || read(p)).ok().flatten()
+    crate::thumb_limit::run_within(wait, path, move || read(p))
+        .ok()
+        .flatten()
 }
 
 /// The same from the bytes of the file (the part that is tested).
@@ -90,7 +100,9 @@ pub fn from_bytes(bytes: &[u8], size: u32, threads: usize) -> Option<Bgra> {
     let (w, h, rgb) = std::panic::catch_unwind(|| {
         // threads of a background worker are made background too: a folder of thousands of files must not slow the user down
         let lower = || unsafe {
-            use windows::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL};
+            use windows::Win32::System::Threading::{
+                GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL,
+            };
             let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
         };
         let d = rf_core::dcjpeg::decode(bytes, size, threads, true, &lower)?;
@@ -117,7 +129,10 @@ fn exif_orientation(bytes: &[u8]) -> u8 {
         let len = u16::from_be_bytes([bytes[i + 2], bytes[i + 3]]) as usize;
         if marker == 0xE1 && bytes.get(i + 4..i + 10) == Some(b"Exif\0\0") {
             let end = (i + 2 + len).min(bytes.len());
-            return bytes.get(i + 10..end).and_then(crate::embedded_thumb::tiff_orientation).unwrap_or(1);
+            return bytes
+                .get(i + 10..end)
+                .and_then(crate::embedded_thumb::tiff_orientation)
+                .unwrap_or(1);
         }
         i += 2 + len;
     }
@@ -133,10 +148,16 @@ mod tests {
     fn field_jpeg(w: u32, h: u32) -> Vec<u8> {
         let img = image::RgbImage::from_fn(w, h, |x, y| {
             let g = (y * 255 / h) as u8;
-            if x < w / 2 { image::Rgb([200, g / 2, 30]) } else { image::Rgb([30, 190, g / 2 + 40]) }
+            if x < w / 2 {
+                image::Rgb([200, g / 2, 30])
+            } else {
+                image::Rgb([30, 190, g / 2 + 40])
+            }
         });
         let mut out = Vec::new();
-        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 90).encode_image(&img).unwrap();
+        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 90)
+            .encode_image(&img)
+            .unwrap();
         out
     }
 
@@ -161,20 +182,36 @@ mod tests {
     /// Mean difference per channel between two BGRA pictures whose sizes differ by a pixel at most (the block grid rounds a side
     /// differently from the resize): `b` is sampled at `a`'s places.
     fn mean_diff(a: &Bgra, b: &Bgra) -> f64 {
-        assert!(a.width.abs_diff(b.width) <= 1 && a.height.abs_diff(b.height) <= 1, "{}x{} against {}x{}", a.width, a.height, b.width, b.height);
+        assert!(
+            a.width.abs_diff(b.width) <= 1 && a.height.abs_diff(b.height) <= 1,
+            "{}x{} against {}x{}",
+            a.width,
+            a.height,
+            b.width,
+            b.height
+        );
         let mut sum = 0u64;
         for y in 0..a.height {
             for x in 0..a.width {
                 let (bx, by) = (x.min(b.width - 1), y.min(b.height - 1));
-                let (i, j) = (((y * a.width + x) * 4) as usize, ((by * b.width + bx) * 4) as usize);
-                sum += (0..3).map(|c| a.data[i + c].abs_diff(b.data[j + c]) as u64).sum::<u64>();
+                let (i, j) = (
+                    ((y * a.width + x) * 4) as usize,
+                    ((by * b.width + bx) * 4) as usize,
+                );
+                sum += (0..3)
+                    .map(|c| a.data[i + c].abs_diff(b.data[j + c]) as u64)
+                    .sum::<u64>();
             }
         }
         sum as f64 / (a.width * a.height * 3) as f64
     }
 
     /// The image crate's own decode, shrunk to the same size: what the block averages are compared to.
-    fn reference(jpeg: &[u8], size: u32, orientation: Option<image::metadata::Orientation>) -> Bgra {
+    fn reference(
+        jpeg: &[u8],
+        size: u32,
+        orientation: Option<image::metadata::Orientation>,
+    ) -> Bgra {
         let mut img = image::load_from_memory_with_format(jpeg, image::ImageFormat::Jpeg).unwrap();
         if let Some(o) = orientation {
             img.apply_orientation(o);
@@ -212,14 +249,21 @@ mod tests {
     fn exif_orientation_is_respected() {
         let jpeg = with_orientation(&field_jpeg(2400, 1600), 6);
         let b = from_bytes(&jpeg, 256, 4).expect("a thumbnail");
-        assert_eq!((b.width.abs_diff(171) <= 1, b.height), (true, 256), "a 2400 x 1600 picture turned a quarter, within 256");
+        assert_eq!(
+            (b.width.abs_diff(171) <= 1, b.height),
+            (true, 256),
+            "a 2400 x 1600 picture turned a quarter, within 256"
+        );
         let px = |x: u32, y: u32| {
             let i = ((y * b.width + x) * 4) as usize;
             (b.data[i + 2], b.data[i + 1], b.data[i])
         };
         let (top, bottom) = (px(b.width / 2, 20), px(b.width / 2, b.height - 20));
         assert!(top.0 > 150 && top.1 < 120, "red is at the top: {top:?}");
-        assert!(bottom.1 > 150 && bottom.0 < 80, "green is at the bottom: {bottom:?}");
+        assert!(
+            bottom.1 > 150 && bottom.0 < 80,
+            "green is at the bottom: {bottom:?}"
+        );
         let want = reference(&jpeg, 256, Some(image::metadata::Orientation::Rotate90));
         assert!(mean_diff(&b, &want) < 6.0);
     }
@@ -234,7 +278,10 @@ mod tests {
         assert!(from_bytes(&field_jpeg(1200, 800), 256, 4).is_none());
         let jpeg = field_jpeg(2400, 1600);
         let mut progressive = jpeg.clone();
-        let sof = progressive.windows(2).position(|w| w == [0xFF, 0xC0]).unwrap();
+        let sof = progressive
+            .windows(2)
+            .position(|w| w == [0xFF, 0xC0])
+            .unwrap();
         progressive[sof + 1] = 0xC2;
         assert!(from_bytes(&progressive, 256, 4).is_none());
         let mut twelve_bit = jpeg.clone();
@@ -246,7 +293,10 @@ mod tests {
             let _ = from_bytes(&jpeg[..cut], 256, 4);
         }
         // damage in the tables and in the scan: whatever comes out, nothing panics
-        for at in (20..400).step_by(7).chain((1000..jpeg.len()).step_by(jpeg.len() / 50)) {
+        for at in (20..400)
+            .step_by(7)
+            .chain((1000..jpeg.len()).step_by(jpeg.len() / 50))
+        {
             let mut bad = jpeg.clone();
             bad[at] ^= 0xA5;
             let _ = from_bytes(&bad, 256, 4);
@@ -263,13 +313,26 @@ mod tests {
         let got = from_bytes(bytes, 256, 4).expect("a thumbnail of a progressive file");
         assert!(mean_diff(&got, &want) < 6.0);
         // every scan after the first is an AC scan: flipping its bytes may not change the picture
-        let first = bytes.windows(2).position(|w| w == [0xFF, 0xDA]).expect("a scan");
-        let rest = first + 2 + bytes[first + 2..].windows(2).position(|w| w == [0xFF, 0xDA]).expect("a second scan");
+        let first = bytes
+            .windows(2)
+            .position(|w| w == [0xFF, 0xDA])
+            .expect("a scan");
+        let rest = first
+            + 2
+            + bytes[first + 2..]
+                .windows(2)
+                .position(|w| w == [0xFF, 0xDA])
+                .expect("a second scan");
         let mut damaged = bytes.to_vec();
         for b in &mut damaged[rest..] {
             *b ^= 0xA5;
         }
-        assert_eq!(from_bytes(&damaged, 256, 4).expect("the same thumbnail").data, got.data);
+        assert_eq!(
+            from_bytes(&damaged, 256, 4)
+                .expect("the same thumbnail")
+                .data,
+            got.data
+        );
     }
 
     /// The release build aborts on a panic (`panic = "abort"`), so the `catch_unwind` above holds nothing there: the decoder itself
@@ -296,7 +359,11 @@ mod tests {
                 let mut bad = file.clone();
                 // damage the first 700 bytes (markers, tables, headers) as often as the scan
                 for _ in 0..1 + next() % 4 {
-                    let at = if round % 2 == 0 { next() as usize % 700.min(bad.len()) } else { next() as usize % bad.len() };
+                    let at = if round % 2 == 0 {
+                        next() as usize % 700.min(bad.len())
+                    } else {
+                        next() as usize % bad.len()
+                    };
                     match next() % 3 {
                         0 => bad[at] = next() as u8,
                         1 => bad[at] ^= 1 << (next() % 8),
@@ -319,8 +386,14 @@ mod tests {
         let big = MIN_BYTES + 1;
         assert!(handles(Path::new("a.jpg"), big));
         assert!(handles(Path::new("A.JPEG"), big));
-        assert!(!handles(Path::new("a.jpg"), MIN_BYTES - 1), "a small file is the shell's");
-        assert!(!handles(Path::new("a.jpg"), 300 << 20), "too big to read whole");
+        assert!(
+            !handles(Path::new("a.jpg"), MIN_BYTES - 1),
+            "a small file is the shell's"
+        );
+        assert!(
+            !handles(Path::new("a.jpg"), 300 << 20),
+            "too big to read whole"
+        );
         assert!(!handles(Path::new("a.png"), big));
         assert!(!handles(Path::new("a.arw"), big));
         assert!(!handles(Path::new("jpg"), big));
@@ -330,7 +403,10 @@ mod tests {
     #[test]
     fn the_gate_lets_in_no_more_than_the_limit_and_gives_places_back() {
         use std::sync::atomic::{AtomicUsize, Ordering};
-        let (inside, peak) = (std::sync::Arc::new(AtomicUsize::new(0)), std::sync::Arc::new(AtomicUsize::new(0)));
+        let (inside, peak) = (
+            std::sync::Arc::new(AtomicUsize::new(0)),
+            std::sync::Arc::new(AtomicUsize::new(0)),
+        );
         let handles: Vec<_> = (0..8)
             .map(|_| {
                 let (inside, peak) = (inside.clone(), peak.clone());
@@ -367,7 +443,11 @@ mod tests {
                 std::thread::spawn(move || {
                     let _place = Place::take(2);
                     // (each on a drive of its own, so that no root is left alone)
-                    let path = std::path::PathBuf::from(format!("{}:\\hung-{}.jpg", ['X', 'Y'][i], std::process::id()));
+                    let path = std::path::PathBuf::from(format!(
+                        "{}:\\hung-{}.jpg",
+                        ['X', 'Y'][i],
+                        std::process::id()
+                    ));
                     read_limited(&path, wait, |_| {
                         std::thread::sleep(std::time::Duration::from_secs(3));
                         Some(vec![1])
@@ -380,8 +460,16 @@ mod tests {
         }
         let started = std::time::Instant::now();
         let _third = Place::take(2);
-        assert!(started.elapsed() < std::time::Duration::from_secs(1), "a place was free again: {:?}", started.elapsed());
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(1),
+            "a place was free again: {:?}",
+            started.elapsed()
+        );
         let path = std::path::PathBuf::from("Z:\\ok.jpg");
-        assert_eq!(read_limited(&path, std::time::Duration::from_secs(5), |_| Some(vec![7])), Some(vec![7]), "a quick read is returned");
+        assert_eq!(
+            read_limited(&path, std::time::Duration::from_secs(5), |_| Some(vec![7])),
+            Some(vec![7]),
+            "a quick read is returned"
+        );
     }
 }

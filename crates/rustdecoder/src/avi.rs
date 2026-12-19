@@ -38,13 +38,16 @@ pub fn is_avi(head: &[u8]) -> bool {
 }
 
 fn u16le(b: &[u8], o: usize) -> u16 {
-    b.get(o..o + 2).map_or(0, |x| u16::from_le_bytes([x[0], x[1]]))
+    b.get(o..o + 2)
+        .map_or(0, |x| u16::from_le_bytes([x[0], x[1]]))
 }
 fn u32le(b: &[u8], o: usize) -> u32 {
-    b.get(o..o + 4).map_or(0, |x| u32::from_le_bytes([x[0], x[1], x[2], x[3]]))
+    b.get(o..o + 4)
+        .map_or(0, |x| u32::from_le_bytes([x[0], x[1], x[2], x[3]]))
 }
 fn u64le(b: &[u8], o: usize) -> u64 {
-    b.get(o..o + 8).map_or(0, |x| u64::from_le_bytes(x.try_into().unwrap()))
+    b.get(o..o + 8)
+        .map_or(0, |x| u64::from_le_bytes(x.try_into().unwrap()))
 }
 
 /// A RIFF chunk header at `pos`: id, data size.
@@ -87,7 +90,12 @@ struct Movi {
 /// Walks the chunks inside `[pos, end)`, calling `f(reader, id, header position, size)` for
 /// each. A `LIST` / `RIFF` is reported with its list type (`hdrl`, `movi`, ...) as the id; it is
 /// not entered, `f` walks inside it when it wants to.
-fn walk<R: Read + Seek>(r: &mut R, mut pos: u64, end: u64, f: &mut dyn FnMut(&mut R, [u8; 4], u64, u32) -> Result<()>) -> Result<()> {
+fn walk<R: Read + Seek>(
+    r: &mut R,
+    mut pos: u64,
+    end: u64,
+    f: &mut dyn FnMut(&mut R, [u8; 4], u64, u32) -> Result<()>,
+) -> Result<()> {
     while pos + 8 <= end {
         let (id, size) = chunk_at(r, pos)?;
         let mut body_end = pos + 8 + size as u64;
@@ -110,7 +118,11 @@ fn walk<R: Read + Seek>(r: &mut R, mut pos: u64, end: u64, f: &mut dyn FnMut(&mu
 }
 
 fn parse_strl<R: Read + Seek>(r: &mut R, start: u64, end: u64) -> Result<Stream> {
-    let mut s = Stream { scale: 1, rate: 1, ..Default::default() };
+    let mut s = Stream {
+        scale: 1,
+        rate: 1,
+        ..Default::default()
+    };
     walk(r, start, end, &mut |r, id, pos, size| {
         let body = pos + 8;
         match &id {
@@ -175,16 +187,28 @@ pub fn read<R: Read + Seek>(r: &mut R) -> Result<Movie> {
     let res = walk(r, 12, first_end, &mut |r, id, pos, size| {
         match &id {
             b"hdrl" => {
-                walk(r, pos + 12, pos + 8 + size as u64, &mut |r, id, pos, size| {
-                    match &id {
-                        b"avih" if size >= 4 => micro_per_frame = u32le(&read_at(r, pos + 8, 4)?, 0),
-                        b"strl" => streams.push(parse_strl(r, pos + 12, pos + 8 + size as u64)?),
-                        _ => {}
-                    }
-                    Ok(())
-                })?;
+                walk(
+                    r,
+                    pos + 12,
+                    pos + 8 + size as u64,
+                    &mut |r, id, pos, size| {
+                        match &id {
+                            b"avih" if size >= 4 => {
+                                micro_per_frame = u32le(&read_at(r, pos + 8, 4)?, 0)
+                            }
+                            b"strl" => {
+                                streams.push(parse_strl(r, pos + 12, pos + 8 + size as u64)?)
+                            }
+                            _ => {}
+                        }
+                        Ok(())
+                    },
+                )?;
             }
-            b"movi" => movis.push(Movi { fourcc_pos: pos + 8, end: (pos + 8 + size as u64).min(len) }),
+            b"movi" => movis.push(Movi {
+                fourcc_pos: pos + 8,
+                end: (pos + 8 + size as u64).min(len),
+            }),
             b"idx1" => idx1 = Some((pos + 8, size)),
             _ => {}
         }
@@ -199,14 +223,19 @@ pub fn read<R: Read + Seek>(r: &mut R) -> Result<Movie> {
     // further RIFF parts (AVIX): their movi lists
     let mut pos = first_end + (first_end & 1);
     while pos + 12 <= len {
-        let Ok((id, size)) = chunk_at(r, pos) else { break };
+        let Ok((id, size)) = chunk_at(r, pos) else {
+            break;
+        };
         if &id != b"RIFF" {
             break;
         }
         let end = (pos + 8 + size as u64).min(len);
         let _ = walk(r, pos + 12, end, &mut |_, id, p, size| {
             if &id == b"movi" {
-                movis.push(Movi { fourcc_pos: p + 8, end: (p + 8 + size as u64).min(len) });
+                movis.push(Movi {
+                    fourcc_pos: p + 8,
+                    end: (p + 8 + size as u64).min(len),
+                });
             }
             Ok(())
         });
@@ -230,8 +259,12 @@ pub fn read<R: Read + Seek>(r: &mut R) -> Result<Movie> {
                     break;
                 }
                 let off = u64le(&ix, o);
-                let Ok((_, size)) = chunk_at(r, off) else { continue };
-                let Ok(b) = read_at(r, off + 8, (size as usize).min(256 << 20)) else { continue };
+                let Ok((_, size)) = chunk_at(r, off) else {
+                    continue;
+                };
+                let Ok(b) = read_at(r, off + 8, (size as usize).min(256 << 20)) else {
+                    continue;
+                };
                 chunk_index(&b, &mut s.chunks);
             }
         }
@@ -286,11 +319,21 @@ pub fn read<R: Read + Seek>(r: &mut R) -> Result<Movie> {
         .filter(|t| t.timescale > 0)
         .filter_map(|t| {
             let end = t.samples.iter().map(|s| s.pts).max()?;
-            let step = t.samples.windows(2).map(|w| w[1].pts - w[0].pts).filter(|&d| d > 0).min().unwrap_or(0);
+            let step = t
+                .samples
+                .windows(2)
+                .map(|w| w[1].pts - w[0].pts)
+                .filter(|&d| d > 0)
+                .min()
+                .unwrap_or(0);
             Some((end + step) as f64 / t.timescale as f64)
         })
         .fold(0.0, f64::max);
-    Ok(Movie { timescale: 1000, duration: (dur * 1000.0) as u64, tracks })
+    Ok(Movie {
+        timescale: 1000,
+        duration: (dur * 1000.0) as u64,
+        tracks,
+    })
 }
 
 /// `NNdc` / `NNwb`: the stream number and the two letters.
@@ -298,7 +341,10 @@ fn chunk_stream(id: &[u8; 4]) -> Option<(usize, [u8; 2])> {
     if !id[0].is_ascii_digit() || !id[1].is_ascii_digit() {
         return None;
     }
-    Some((((id[0] - b'0') * 10 + (id[1] - b'0')) as usize, [id[2].to_ascii_lowercase(), id[3].to_ascii_lowercase()]))
+    Some((
+        ((id[0] - b'0') * 10 + (id[1] - b'0')) as usize,
+        [id[2].to_ascii_lowercase(), id[3].to_ascii_lowercase()],
+    ))
 }
 
 fn wanted(kind_tag: &[u8; 4], suffix: [u8; 2]) -> bool {
@@ -309,10 +355,18 @@ fn wanted(kind_tag: &[u8; 4], suffix: [u8; 2]) -> bool {
     }
 }
 
-fn read_idx1<R: Read + Seek>(r: &mut R, pos: u64, size: u32, movis: &[Movi], streams: &mut [Stream]) -> Result<()> {
+fn read_idx1<R: Read + Seek>(
+    r: &mut R,
+    pos: u64,
+    size: u32,
+    movis: &[Movi],
+    streams: &mut [Stream],
+) -> Result<()> {
     let n = (size / 16) as usize;
     let data = read_at(r, pos, n * 16)?;
-    let Some(first_movi) = movis.first() else { return Err(Error::Invalid("AVI without a movi list")) };
+    let Some(first_movi) = movis.first() else {
+        return Err(Error::Invalid("AVI without a movi list"));
+    };
     // offsets count from the movi fourcc; some writers use absolute positions
     let mut base = first_movi.fourcc_pos;
     if n > 0 {
@@ -325,8 +379,12 @@ fn read_idx1<R: Read + Seek>(r: &mut R, pos: u64, size: u32, movis: &[Movi], str
     }
     for e in data.chunks_exact(16) {
         let id = [e[0], e[1], e[2], e[3]];
-        let Some((sn, suffix)) = chunk_stream(&id) else { continue };
-        let Some(s) = streams.get_mut(sn) else { continue };
+        let Some((sn, suffix)) = chunk_stream(&id) else {
+            continue;
+        };
+        let Some(s) = streams.get_mut(sn) else {
+            continue;
+        };
         if !wanted(&s.kind_tag, suffix) {
             continue;
         }
@@ -344,10 +402,17 @@ fn scan_movi<R: Read + Seek>(r: &mut R, movis: &[Movi], streams: &mut [Stream]) 
     Ok(())
 }
 
-fn scan_list<R: Read + Seek>(r: &mut R, start: u64, end: u64, streams: &mut [Stream]) -> Result<()> {
+fn scan_list<R: Read + Seek>(
+    r: &mut R,
+    start: u64,
+    end: u64,
+    streams: &mut [Stream],
+) -> Result<()> {
     let mut pos = start;
     while pos + 8 <= end {
-        let Ok((id, size)) = chunk_at(r, pos) else { break };
+        let Ok((id, size)) = chunk_at(r, pos) else {
+            break;
+        };
         let data = pos + 8;
         if &id == b"LIST" {
             scan_list(r, data + 4, (data + size as u64).min(end), streams)?;
@@ -372,7 +437,11 @@ fn build_video<R: Read + Seek>(r: &mut R, s: &Stream, t: &mut Track) -> Result<(
     let f = &s.format;
     t.width = u32le(f, 4);
     t.height = (u32le(f, 8) as i32).unsigned_abs();
-    let comp = if f.len() >= 20 { [f[16], f[17], f[18], f[19]] } else { s.handler };
+    let comp = if f.len() >= 20 {
+        [f[16], f[17], f[18], f[19]]
+    } else {
+        s.handler
+    };
     let comp = if comp == [0; 4] { s.handler } else { comp };
     t.fourcc = comp;
     let lower = fourcc_lower(comp);
@@ -384,7 +453,13 @@ fn build_video<R: Read + Seek>(r: &mut R, s: &Stream, t: &mut Track) -> Result<(
     let mut raw = Vec::new();
     for &(off, size, key) in &s.chunks {
         if size > 0 && samples.len() < SAMPLES_MAX {
-            samples.push(Sample { offset: off, size, dts: slot * step, pts: slot * step, key });
+            samples.push(Sample {
+                offset: off,
+                size,
+                dts: slot * step,
+                pts: slot * step,
+                key,
+            });
             raw.push(size);
         }
         slot += 1;
@@ -400,7 +475,15 @@ fn build_video<R: Read + Seek>(r: &mut R, s: &Stream, t: &mut Track) -> Result<(
     let annexb = head.starts_with(&[0, 0, 1]) || head.starts_with(&[0, 0, 0, 1]);
     if !annexb {
         if nal::avcc(extra).is_ok() || nal::hvcc(extra).is_ok() {
-            t.codec = if hevc { Codec::Hevc { config: extra.to_vec() } } else { Codec::H264 { config: extra.to_vec() } };
+            t.codec = if hevc {
+                Codec::Hevc {
+                    config: extra.to_vec(),
+                }
+            } else {
+                Codec::H264 {
+                    config: extra.to_vec(),
+                }
+            };
             t.samples = samples;
         }
         return Ok(());
@@ -422,13 +505,21 @@ fn build_video<R: Read + Seek>(r: &mut R, s: &Stream, t: &mut Track) -> Result<(
     if from_content && !any_key {
         samples.iter_mut().for_each(|s| s.key = true);
     }
-    let made = if hevc { hvcc_from(&params) } else { avcc_from(&params) };
+    let made = if hevc {
+        hvcc_from(&params)
+    } else {
+        avcc_from(&params)
+    };
     let Some((config, w, h)) = made else {
         log::warn!("AVI: no parameter sets found in the pictures");
         t.samples = samples;
         return Ok(());
     };
-    t.codec = if hevc { Codec::Hevc { config } } else { Codec::H264 { config } };
+    t.codec = if hevc {
+        Codec::Hevc { config }
+    } else {
+        Codec::H264 { config }
+    };
     if t.width == 0 || t.height == 0 {
         (t.width, t.height) = (w, h);
     }
@@ -454,9 +545,13 @@ fn reorder_h264<R: Read + Seek>(r: &mut R, samples: &mut [Sample], raw: &[u32], 
         let mut found = None;
         let mut want = raw[i].min(PEEK as u32) as usize;
         loop {
-            let Ok(data) = read_at(r, smp.offset, want) else { return };
+            let Ok(data) = read_at(r, smp.offset, want) else {
+                return;
+            };
             for u in nal::annexb_units(&data) {
-                let Some(ty) = h264::nal_unit_type(u) else { continue };
+                let Some(ty) = h264::nal_unit_type(u) else {
+                    continue;
+                };
                 match ty {
                     7 | 8 => {
                         let rbsp = nal::unescape(&u[1..]);
@@ -466,7 +561,12 @@ fn reorder_h264<R: Read + Seek>(r: &mut R, samples: &mut [Sample], raw: &[u32], 
                                 let id = s.id as usize;
                                 sps_map[id] = Some(s);
                             }
-                        } else if let Ok(p) = h264::pps(&mut b, |id| sps_map.get(id as usize).and_then(|s| s.as_ref()).map_or(1, |s| s.chroma_format_idc)) {
+                        } else if let Ok(p) = h264::pps(&mut b, |id| {
+                            sps_map
+                                .get(id as usize)
+                                .and_then(|s| s.as_ref())
+                                .map_or(1, |s| s.chroma_format_idc)
+                        }) {
                             let id = p.id as usize;
                             pps_map[id] = Some(p);
                         }
@@ -474,9 +574,17 @@ fn reorder_h264<R: Read + Seek>(r: &mut R, samples: &mut [Sample], raw: &[u32], 
                     1 | 5 if found.is_none() => {
                         let rbsp = nal::unescape(&u[1..u.len().min(256)]);
                         let mut b = BitReader::new(&rbsp);
-                        let sh = h264::slice_header(&mut b, ty, h264::nal_ref_idc(u), |id| pps_map.get(id as usize).and_then(|p| p.as_ref()), |id| sps_map.get(id as usize).and_then(|s| s.as_ref()));
+                        let sh = h264::slice_header(
+                            &mut b,
+                            ty,
+                            h264::nal_ref_idc(u),
+                            |id| pps_map.get(id as usize).and_then(|p| p.as_ref()),
+                            |id| sps_map.get(id as usize).and_then(|s| s.as_ref()),
+                        );
                         if let Ok(sh) = sh {
-                            let sps = pps_map[sh.pps_id as usize].as_ref().and_then(|p| sps_map[p.sps_id as usize].as_ref());
+                            let sps = pps_map[sh.pps_id as usize]
+                                .as_ref()
+                                .and_then(|p| sps_map[p.sps_id as usize].as_ref());
                             found = sps.map(|s| (sh, s.poc_type, s.log2_max_poc_lsb));
                         }
                     }
@@ -488,7 +596,9 @@ fn reorder_h264<R: Read + Seek>(r: &mut R, samples: &mut [Sample], raw: &[u32], 
             }
             want = raw[i] as usize;
         }
-        let Some((sh, poc_type, log2_lsb)) = found else { return };
+        let Some((sh, poc_type, log2_lsb)) = found else {
+            return;
+        };
         if poc_type != 0 {
             return; // no reordering to undo (types 1 and 2 are for streams without B-frames or are rare)
         }
@@ -531,7 +641,13 @@ fn reorder_h264<R: Read + Seek>(r: &mut R, samples: &mut [Sample], raw: &[u32], 
         }
         i = j;
     }
-    let delay = rank.iter().enumerate().map(|(k, &rk)| k as i64 - rk as i64).max().unwrap_or(0).max(0);
+    let delay = rank
+        .iter()
+        .enumerate()
+        .map(|(k, &rk)| k as i64 - rk as i64)
+        .max()
+        .unwrap_or(0)
+        .max(0);
     for (k, s) in samples.iter_mut().enumerate() {
         s.pts = rank[k] as i64 * step;
         s.dts = (k as i64 - delay) * step;
@@ -546,16 +662,29 @@ fn build_audio(s: &Stream, t: &mut Track) {
     t.sample_rate = u32le(f, 4);
     let block = u16le(f, 12).max(1) as u32;
     let bits = u16le(f, 14);
-    let extra = f.get(18..).map(|e| &e[..(u16le(f, 16) as usize).min(e.len())]).unwrap_or(&[]);
+    let extra = f
+        .get(18..)
+        .map(|e| &e[..(u16le(f, 16) as usize).min(e.len())])
+        .unwrap_or(&[]);
     if tag == 0xFFFE && extra.len() >= 22 {
         tag = u16le(extra, 8);
     }
     t.fourcc = [b'[', (tag & 0xff) as u8, (tag >> 8) as u8, b']'];
     t.codec = match tag {
-        1 if matches!(bits, 8 | 16 | 24 | 32) => Codec::Pcm { bits, float: false, big_endian: false },
-        3 if matches!(bits, 32 | 64) => Codec::Pcm { bits, float: true, big_endian: false },
+        1 if matches!(bits, 8 | 16 | 24 | 32) => Codec::Pcm {
+            bits,
+            float: false,
+            big_endian: false,
+        },
+        3 if matches!(bits, 32 | 64) => Codec::Pcm {
+            bits,
+            float: true,
+            big_endian: false,
+        },
         0x55 => Codec::Mp3,
-        0xFF | 0x00FF if !extra.is_empty() => Codec::Aac { config: extra.to_vec() },
+        0xFF | 0x00FF if !extra.is_empty() => Codec::Aac {
+            config: extra.to_vec(),
+        },
         0x2000 => Codec::Ac3 { config: Vec::new() },
         _ => Codec::Other,
     };
@@ -567,13 +696,27 @@ fn build_audio(s: &Stream, t: &mut Track) {
     // audio one `scale` per chunk
     let pcm = matches!(t.codec, Codec::Pcm { .. });
     let (mut tick, mut samples) = (0i64, Vec::with_capacity(s.chunks.len()));
-    let per_sample = if s.sample_size > 0 { s.sample_size } else { block };
+    let per_sample = if s.sample_size > 0 {
+        s.sample_size
+    } else {
+        block
+    };
     for &(off, size, _) in &s.chunks {
         if size == 0 || samples.len() >= SAMPLES_MAX {
             continue;
         }
-        samples.push(Sample { offset: off, size, dts: tick, pts: tick, key: true });
-        tick += if pcm || s.sample_size > 0 { (size / per_sample.max(1)) as i64 * s.scale as i64 } else { s.scale as i64 };
+        samples.push(Sample {
+            offset: off,
+            size,
+            dts: tick,
+            pts: tick,
+            key: true,
+        });
+        tick += if pcm || s.sample_size > 0 {
+            (size / per_sample.max(1)) as i64 * s.scale as i64
+        } else {
+            s.scale as i64
+        };
     }
     // timescale: ticks per second is dwRate / dwScale, in units of dwScale; when the stream's
     // rate counts bytes (MP3 written with dwSampleSize 1) the times stay in those units

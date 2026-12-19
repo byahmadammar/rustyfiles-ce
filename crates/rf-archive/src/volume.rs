@@ -21,7 +21,10 @@ pub fn split_number(name: &str) -> Option<(&str, u32)> {
 
 /// Whether the file name is the first part of a numbered split set (`*.001`).
 pub fn is_first_part(path: &Path) -> bool {
-    path.file_name().and_then(|n| n.to_str()).and_then(split_number).is_some_and(|(_, n)| n == 1)
+    path.file_name()
+        .and_then(|n| n.to_str())
+        .and_then(split_number)
+        .is_some_and(|(_, n)| n == 1)
 }
 
 /// `x.part07.rar` -> (`x`, 7, 2): base name, volume number and digit width.
@@ -48,7 +51,9 @@ fn rar_old_base(name: &str) -> Option<&str> {
 /// ... up to the first gap). Works from any part's path. A path that is not a numbered part
 /// yields just itself.
 pub fn volume_set(first: &Path) -> Vec<PathBuf> {
-    let Some(name) = first.file_name().and_then(|n| n.to_str()) else { return vec![first.to_path_buf()] };
+    let Some(name) = first.file_name().and_then(|n| n.to_str()) else {
+        return vec![first.to_path_buf()];
+    };
     let dir = first.parent().unwrap_or(Path::new(""));
     // RAR sets: x.part1.rar, x.part2.rar ... / x.rar, x.r00, x.r01 ...
     if let Some((base, _, width)) = rar_part_name(name) {
@@ -60,9 +65,17 @@ pub fn volume_set(first: &Path) -> Vec<PathBuf> {
             }
             out.push(p);
         }
-        return if out.is_empty() { vec![first.to_path_buf()] } else { out };
+        return if out.is_empty() {
+            vec![first.to_path_buf()]
+        } else {
+            out
+        };
     }
-    let old_base = rar_old_base(name).or_else(|| name.to_ascii_lowercase().ends_with(".rar").then(|| &name[..name.len() - 4]));
+    let old_base = rar_old_base(name).or_else(|| {
+        name.to_ascii_lowercase()
+            .ends_with(".rar")
+            .then(|| &name[..name.len() - 4])
+    });
     if let Some(base) = old_base {
         let mut out = vec![dir.join(format!("{base}.rar"))];
         'outer: for letter in ['r', 's'] {
@@ -118,7 +131,12 @@ impl VolumeReader {
             total += len;
             parts.push((f, len));
         }
-        Ok(VolumeReader { parts, starts, total, pos: 0 })
+        Ok(VolumeReader {
+            parts,
+            starts,
+            total,
+            pos: 0,
+        })
     }
 }
 
@@ -214,7 +232,15 @@ impl VolumeWriter {
     }
 
     fn with_open_max(path: &Path, size: u64, open_max: usize) -> io::Result<Self> {
-        let mut w = VolumeWriter { path: path.to_path_buf(), size: size.max(1), parts: Vec::new(), pos: 0, len: 0, open_max: open_max.max(1), clock: 0 };
+        let mut w = VolumeWriter {
+            path: path.to_path_buf(),
+            size: size.max(1),
+            parts: Vec::new(),
+            pos: 0,
+            len: 0,
+            open_max: open_max.max(1),
+            clock: 0,
+        };
         w.part(0)?;
         Ok(w)
     }
@@ -232,7 +258,12 @@ impl VolumeWriter {
         self.clock += 1;
         if self.parts.get(i).is_none_or(|p| p.file.is_none()) {
             if self.parts.iter().filter(|p| p.file.is_some()).count() >= self.open_max {
-                if let Some(oldest) = self.parts.iter_mut().filter(|p| p.file.is_some()).min_by_key(|p| p.used) {
+                if let Some(oldest) = self
+                    .parts
+                    .iter_mut()
+                    .filter(|p| p.file.is_some())
+                    .min_by_key(|p| p.used)
+                {
                     oldest.file = None;
                 }
             }
@@ -240,10 +271,18 @@ impl VolumeWriter {
             if i == self.parts.len() {
                 let file = crate::create_part(&path).map_err(|e| at_path(e, &path))?;
                 let id = file_id(&file)?;
-                self.parts.push(Written { file: Some(file), cursor: 0, used: 0, id });
+                self.parts.push(Written {
+                    file: Some(file),
+                    cursor: 0,
+                    used: 0,
+                    id,
+                });
             } else {
                 // only the file made for the part: another file, or a link, may have been put at its name since
-                let file = File::options().write(true).open(&path).map_err(|e| at_path(e, &path))?;
+                let file = File::options()
+                    .write(true)
+                    .open(&path)
+                    .map_err(|e| at_path(e, &path))?;
                 if file_id(&file)? != self.parts[i].id {
                     return Err(io::Error::other(cannot_save(&path)));
                 }
@@ -279,14 +318,27 @@ impl VolumeWriter {
         }
         let names: Vec<(PathBuf, PathBuf)> = match self.parts.len() {
             1 => vec![(part_name(&self.path, 0, true), self.path.clone())],
-            n => (0..n).map(|i| (part_name(&self.path, i, true), part_name(&self.path, i, false))).collect(),
+            n => (0..n)
+                .map(|i| {
+                    (
+                        part_name(&self.path, i, true),
+                        part_name(&self.path, i, false),
+                    )
+                })
+                .collect(),
         };
         let mut renamed = 0;
         let mut rename_all = || -> io::Result<()> {
             // a single part takes the archive's own name, found free at the start
             if names.len() > 1 {
-                if let Some((_, taken)) = names.iter().find(|(_, to)| fs::symlink_metadata(to).is_ok()) {
-                    return Err(io::Error::new(io::ErrorKind::AlreadyExists, cannot_save(taken)));
+                if let Some((_, taken)) = names
+                    .iter()
+                    .find(|(_, to)| fs::symlink_metadata(to).is_ok())
+                {
+                    return Err(io::Error::new(
+                        io::ErrorKind::AlreadyExists,
+                        cannot_save(taken),
+                    ));
                 }
             }
             for (from, to) in &names {
@@ -394,10 +446,15 @@ fn file_id(f: &File) -> io::Result<(u64, u64)> {
 fn file_id(f: &File) -> io::Result<(u64, u64)> {
     use std::os::windows::io::AsRawHandle;
     use windows::Win32::Foundation::HANDLE;
-    use windows::Win32::Storage::FileSystem::{BY_HANDLE_FILE_INFORMATION, GetFileInformationByHandle};
+    use windows::Win32::Storage::FileSystem::{
+        BY_HANDLE_FILE_INFORMATION, GetFileInformationByHandle,
+    };
     let mut info = BY_HANDLE_FILE_INFORMATION::default();
     unsafe { GetFileInformationByHandle(HANDLE(f.as_raw_handle()), &mut info) }?;
-    Ok((u64::from(info.dwVolumeSerialNumber), u64::from(info.nFileIndexHigh) << 32 | u64::from(info.nFileIndexLow)))
+    Ok((
+        u64::from(info.dwVolumeSerialNumber),
+        u64::from(info.nFileIndexHigh) << 32 | u64::from(info.nFileIndexLow),
+    ))
 }
 
 #[cfg(test)]
@@ -407,14 +464,22 @@ mod tests {
 
     fn tmp(tag: &str) -> PathBuf {
         static N: AtomicUsize = AtomicUsize::new(0);
-        let d = std::env::temp_dir().join(format!("rf-volume-{tag}-{}-{}", std::process::id(), N.fetch_add(1, Ordering::Relaxed)));
+        let d = std::env::temp_dir().join(format!(
+            "rf-volume-{tag}-{}-{}",
+            std::process::id(),
+            N.fetch_add(1, Ordering::Relaxed)
+        ));
         let _ = fs::remove_dir_all(&d);
         fs::create_dir_all(&d).unwrap();
         d
     }
 
     fn names_in(dir: &Path) -> Vec<String> {
-        let mut v: Vec<String> = fs::read_dir(dir).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+        let mut v: Vec<String> = fs::read_dir(dir)
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect();
         v.sort();
         v
     }
@@ -443,13 +508,27 @@ mod tests {
         w.write_all(b"!").unwrap();
         want.push(b'!');
         assert_eq!(w.len(), 38);
-        assert_eq!(names_in(&dir), ["a.zip.001.part", "a.zip.002.part", "a.zip.003.part", "a.zip.004.part"]);
+        assert_eq!(
+            names_in(&dir),
+            [
+                "a.zip.001.part",
+                "a.zip.002.part",
+                "a.zip.003.part",
+                "a.zip.004.part"
+            ]
+        );
         let first = w.finish().unwrap();
         assert_eq!(first, dir.join("a.zip.001"));
-        assert_eq!(names_in(&dir), ["a.zip.001", "a.zip.002", "a.zip.003", "a.zip.004"]);
+        assert_eq!(
+            names_in(&dir),
+            ["a.zip.001", "a.zip.002", "a.zip.003", "a.zip.004"]
+        );
         assert_eq!(fs::metadata(dir.join("a.zip.004")).unwrap().len(), 8);
         let mut got = Vec::new();
-        VolumeReader::open(&volume_set(&first)).unwrap().read_to_end(&mut got).unwrap();
+        VolumeReader::open(&volume_set(&first))
+            .unwrap()
+            .read_to_end(&mut got)
+            .unwrap();
         assert_eq!(got, want);
         let _ = fs::remove_dir_all(&dir);
     }
@@ -510,11 +589,20 @@ mod tests {
         assert_eq!(names_in(&dir).len(), 3);
         w.discard();
         assert!(names_in(&dir).is_empty());
-        for n in ["a.tar.001.part", "a.tar.002.part", "a.tar.001", "a.tar.004.part", "b.tar.001.part"] {
+        for n in [
+            "a.tar.001.part",
+            "a.tar.002.part",
+            "a.tar.001",
+            "a.tar.004.part",
+            "b.tar.001.part",
+        ] {
             fs::write(dir.join(n), b"x").unwrap();
         }
         remove_leftover_parts(&path);
-        assert_eq!(names_in(&dir), ["a.tar.001", "a.tar.004.part", "b.tar.001.part"]);
+        assert_eq!(
+            names_in(&dir),
+            ["a.tar.001", "a.tar.004.part", "b.tar.001.part"]
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 }

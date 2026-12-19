@@ -12,7 +12,9 @@ use std::sync::atomic::{AtomicU8, Ordering};
 
 use rf_core::desktop::items::Visibility;
 use rf_core::desktop::virtuals::{self, Choices, IconChoice, VirtualKind, Why};
-use rf_win::desktop::items::{ChosenVirtuals, DesktopItems, PathFolders, SystemVirtuals, VirtualSource};
+use rf_win::desktop::items::{
+    ChosenVirtuals, DesktopItems, PathFolders, SystemVirtuals, VirtualSource,
+};
 use rf_win::desktop::registry::SystemRegistry;
 
 fn main() {
@@ -27,7 +29,10 @@ fn main() {
         };
         println!("  {:<12} shown={} ({how})", k.english_name(), why.shown());
     }
-    println!("  show desktop icons: {}   policy NoDesktop: {}", windows.show_icons, windows.policy_no_desktop);
+    println!(
+        "  show desktop icons: {}   policy NoDesktop: {}",
+        windows.show_icons, windows.policy_no_desktop
+    );
 
     println!("\n== WHAT EACH CHOICE MAKES OF IT");
     for choice in [IconChoice::Follow, IconChoice::Show, IconChoice::Hide] {
@@ -36,10 +41,30 @@ fn main() {
             c.set(k, choice);
         }
         let s = virtuals::apply(windows.clone(), &c);
-        println!("  all {choice:?}: shown = {:?}", s.shown().iter().map(|k| k.english_name()).collect::<Vec<_>>());
+        println!(
+            "  all {choice:?}: shown = {:?}",
+            s.shown()
+                .iter()
+                .map(|k| k.english_name())
+                .collect::<Vec<_>>()
+        );
     }
-    let master = |m: IconChoice| virtuals::apply(windows.clone(), &Choices { show_icons: m, ..Default::default() }).desktop_disabled();
-    println!("  desktop disabled with show-icons follow / show / hide: {} / {} / {}", master(IconChoice::Follow), master(IconChoice::Show), master(IconChoice::Hide));
+    let master = |m: IconChoice| {
+        virtuals::apply(
+            windows.clone(),
+            &Choices {
+                show_icons: m,
+                ..Default::default()
+            },
+        )
+        .desktop_disabled()
+    };
+    println!(
+        "  desktop disabled with show-icons follow / show / hide: {} / {} / {}",
+        master(IconChoice::Follow),
+        master(IconChoice::Show),
+        master(IconChoice::Hide)
+    );
 
     println!("\n== THE SHELL'S NAMES, AND WHETHER IT CAN LIST EACH AS A FOLDER");
     for k in VirtualKind::ALL {
@@ -54,16 +79,24 @@ fn main() {
             place.as_ref().is_some_and(|p| p.fs_path.is_some())
         );
     }
-    println!("  the user's folder is found: {}", rf_win::desktop::items::profile_dir().is_some_and(|p| p.is_dir()));
+    println!(
+        "  the user's folder is found: {}",
+        rf_win::desktop::items::profile_dir().is_some_and(|p| p.is_dir())
+    );
 
     println!("\n== THE RECYCLE BIN (counts only)");
     match rf_win::recycle::info() {
         Ok((n, _bytes)) => println!("  items: {n}  full: {}", n > 0),
         Err(e) => println!("  not read: {e:#}"),
     }
-    println!("  bin folders of this user the watch would observe: {}", rf_win::desktop::binwatch::existing_bin_dirs().len());
+    println!(
+        "  bin folders of this user the watch would observe: {}",
+        rf_win::desktop::binwatch::existing_bin_dirs().len()
+    );
 
-    println!("\n== END TO END: the item source with the choices applied, over empty scratch folders");
+    println!(
+        "\n== END TO END: the item source with the choices applied, over empty scratch folders"
+    );
     let dir = std::env::temp_dir().join(format!("rf-icons-probe-{}", std::process::id()));
     let _ = std::fs::create_dir_all(&dir);
     // 0 = follow everything, 1 = every icon shown (and the master switch), 2 = every icon hidden (master switch on), 3 = the master
@@ -74,11 +107,15 @@ fn main() {
         let mut c = Choices::default();
         match m2.load(Ordering::SeqCst) {
             1 => {
-                VirtualKind::ALL.iter().for_each(|k| c.set(*k, IconChoice::Show));
+                VirtualKind::ALL
+                    .iter()
+                    .for_each(|k| c.set(*k, IconChoice::Show));
                 c.show_icons = IconChoice::Show;
             }
             2 => {
-                VirtualKind::ALL.iter().for_each(|k| c.set(*k, IconChoice::Hide));
+                VirtualKind::ALL
+                    .iter()
+                    .for_each(|k| c.set(*k, IconChoice::Hide));
                 c.show_icons = IconChoice::Show;
             }
             3 => c.show_icons = IconChoice::Hide,
@@ -89,14 +126,39 @@ fn main() {
     });
     let inner: Arc<dyn VirtualSource> = Arc::new(SystemVirtuals::new(Arc::new(SystemRegistry)));
     let source = Arc::new(ChosenVirtuals { inner, choices });
-    let items = DesktopItems::start(Arc::new(PathFolders { user: Some(dir.clone()), public: None }), source, Visibility::default(), false, |_| {});
+    let items = DesktopItems::start(
+        Arc::new(PathFolders {
+            user: Some(dir.clone()),
+            public: None,
+        }),
+        source,
+        Visibility::default(),
+        false,
+        |_| {},
+    );
     items.watch_recycle_bin();
-    for (label, m) in [("follow", 0u8), ("show all", 1), ("hide all", 2), ("master switch hidden", 3), ("master switch shown", 4), ("follow again", 0)] {
+    for (label, m) in [
+        ("follow", 0u8),
+        ("show all", 1),
+        ("hide all", 2),
+        ("master switch hidden", 3),
+        ("master switch shown", 4),
+        ("follow again", 0),
+    ] {
         mode.store(m, Ordering::SeqCst);
         items.refresh_virtuals();
         let shown = items.items();
-        let bin = shown.iter().find(|i| matches!(i.origin, rf_core::desktop::items::Origin::Virtual(VirtualKind::RecycleBin)));
-        println!("  {label:<22} items: {}   bin picture state: {:?}", shown.len(), bin.map(|b| b.recycle_full));
+        let bin = shown.iter().find(|i| {
+            matches!(
+                i.origin,
+                rf_core::desktop::items::Origin::Virtual(VirtualKind::RecycleBin)
+            )
+        });
+        println!(
+            "  {label:<22} items: {}   bin picture state: {:?}",
+            shown.len(),
+            bin.map(|b| b.recycle_full)
+        );
     }
     drop(items);
     let _ = std::fs::remove_dir_all(&dir);

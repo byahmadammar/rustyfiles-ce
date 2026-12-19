@@ -23,7 +23,10 @@ fn wanted(last_device_ms: Option<u32>) -> bool {
 
 /// What the file says: a number of milliseconds, and nothing else.
 fn parse(text: &str) -> Option<u32> {
-    text.trim().parse::<u32>().ok().filter(|ms| (1..=60_000).contains(ms))
+    text.trim()
+        .parse::<u32>()
+        .ok()
+        .filter(|ms| (1..=60_000).contains(ms))
 }
 
 /// Whether a new measurement is worth writing: there was none, or it differs by more than a fifth (the device's time varies by a
@@ -51,7 +54,11 @@ fn remembered() -> Option<u32> {
 /// the card, as before 0.8.6.
 pub fn before_app(main_window: bool) {
     // (`RUSTYFILES_FAST_START=1|0` decides when set: the speed tests and the screen checks pin it either way)
-    let asked = match std::env::var("RUSTYFILES_FAST_START").ok().as_deref().map(str::trim) {
+    let asked = match std::env::var("RUSTYFILES_FAST_START")
+        .ok()
+        .as_deref()
+        .map(str::trim)
+    {
         Some("1") => true,
         Some("0") => false,
         _ => main_window && wanted(remembered()),
@@ -69,7 +76,9 @@ pub fn remember(cx: &mut gpui_kit::App) {
             if !wait.is_zero() {
                 cx.background_executor().timer(wait).await;
             }
-            let Some(now) = gpui_platform_windows::hybrid::gpu_device_ms() else { continue };
+            let Some(now) = gpui_platform_windows::hybrid::gpu_device_ms() else {
+                continue;
+            };
             cx.background_executor()
                 .spawn(async move {
                     if worth_writing(remembered(), now)
@@ -93,14 +102,23 @@ mod tests {
 
     #[test]
     fn the_fast_start_is_asked_for_where_the_device_is_slow_to_make() {
-        assert!(!wanted(None), "a machine's first start: nothing is known, it opens on the card");
-        assert!(!wanted(Some(8)) && !wanted(Some(59)), "a device made in a few ms is waited for");
+        assert!(
+            !wanted(None),
+            "a machine's first start: nothing is known, it opens on the card"
+        );
+        assert!(
+            !wanted(Some(8)) && !wanted(Some(59)),
+            "a device made in a few ms is waited for"
+        );
         assert!(wanted(Some(60)) && wanted(Some(110)) && wanted(Some(400)));
     }
 
     #[test]
     fn the_file_is_a_number_of_milliseconds_or_nothing() {
-        assert_eq!((parse("110"), parse(" 7\r\n"), parse("60000")), (Some(110), Some(7), Some(60_000)));
+        assert_eq!(
+            (parse("110"), parse(" 7\r\n"), parse("60000")),
+            (Some(110), Some(7), Some(60_000))
+        );
         for bad in ["", "0", "abc", "-5", "110 ms", "60001", "1e3"] {
             assert_eq!(parse(bad), None, "{bad:?}");
         }
@@ -109,8 +127,16 @@ mod tests {
     #[test]
     fn a_measurement_is_written_when_there_was_none_or_it_is_another_one() {
         assert!(worth_writing(None, 110));
-        assert!(!worth_writing(Some(110), 110) && !worth_writing(Some(110), 118) && !worth_writing(Some(110), 95));
-        assert!(worth_writing(Some(110), 140) && worth_writing(Some(110), 40) && worth_writing(Some(8), 110));
+        assert!(
+            !worth_writing(Some(110), 110)
+                && !worth_writing(Some(110), 118)
+                && !worth_writing(Some(110), 95)
+        );
+        assert!(
+            worth_writing(Some(110), 140)
+                && worth_writing(Some(110), 40)
+                && worth_writing(Some(8), 110)
+        );
         assert!(!worth_writing(Some(5), 5) && worth_writing(Some(5), 7));
     }
 }

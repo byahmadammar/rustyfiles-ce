@@ -32,13 +32,16 @@ use std::collections::BTreeMap;
 use std::ffi::c_void;
 
 use windows::Win32::Foundation::{HWND, LPARAM, RECT};
-use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute};
+use windows::Win32::Graphics::Dwm::{
+    DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute,
+};
 use windows::Win32::Graphics::Gdi::GetWindowRgnBox;
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GWL_EXSTYLE, GWL_STYLE, GetForegroundWindow, GetLayeredWindowAttributes, GetWindowLongPtrW, GetWindowRect, IsIconic, IsWindowVisible,
-    IsZoomed, LAYERED_WINDOW_ATTRIBUTES_FLAGS, LWA_ALPHA, WS_CAPTION, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW,
-    WS_EX_TRANSPARENT,
+    EnumWindows, GWL_EXSTYLE, GWL_STYLE, GetForegroundWindow, GetLayeredWindowAttributes,
+    GetWindowLongPtrW, GetWindowRect, IsIconic, IsWindowVisible, IsZoomed,
+    LAYERED_WINDOW_ATTRIBUTES_FLAGS, LWA_ALPHA, WS_CAPTION, WS_EX_LAYERED, WS_EX_NOACTIVATE,
+    WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
 };
 use windows::core::BOOL;
 
@@ -100,7 +103,10 @@ pub(super) fn solid_parts(frame: Rc, square: bool, radius: i32) -> Vec<Rc> {
     if square || radius <= 0 || frame.r - frame.l <= 2 * radius || frame.b - frame.t <= 2 * radius {
         return vec![frame];
     }
-    vec![Rc::new(frame.l + radius, frame.t, frame.r - radius, frame.b), Rc::new(frame.l, frame.t + radius, frame.r, frame.b - radius)]
+    vec![
+        Rc::new(frame.l + radius, frame.t, frame.r - radius, frame.b),
+        Rc::new(frame.l, frame.t + radius, frame.r, frame.b - radius),
+    ]
 }
 
 /// The corner radius to leave out, device px, for a window on a display of this DPI (Windows 11 rounds by 8 px at 100 %; one more for
@@ -115,13 +121,27 @@ fn rc_of(r: RECT) -> Rc {
 
 unsafe fn is_cloaked(h: HWND) -> bool {
     let mut cloaked = 0u32;
-    DwmGetWindowAttribute(h, DWMWA_CLOAKED, &mut cloaked as *mut u32 as *mut c_void, size_of::<u32>() as u32).is_ok() && cloaked != 0
+    DwmGetWindowAttribute(
+        h,
+        DWMWA_CLOAKED,
+        &mut cloaked as *mut u32 as *mut c_void,
+        size_of::<u32>() as u32,
+    )
+    .is_ok()
+        && cloaked != 0
 }
 
 /// The rectangle the window manager shows of a window (without the invisible resize border), falling back to the window rectangle.
 unsafe fn frame_of(h: HWND, window_rect: RECT) -> Rc {
     let mut r = RECT::default();
-    if DwmGetWindowAttribute(h, DWMWA_EXTENDED_FRAME_BOUNDS, &mut r as *mut RECT as *mut c_void, size_of::<RECT>() as u32).is_ok() {
+    if DwmGetWindowAttribute(
+        h,
+        DWMWA_EXTENDED_FRAME_BOUNDS,
+        &mut r as *mut RECT as *mut c_void,
+        size_of::<RECT>() as u32,
+    )
+    .is_ok()
+    {
         rc_of(r)
     } else {
         rc_of(window_rect)
@@ -132,15 +152,28 @@ unsafe fn look_of(h: HWND) -> Look {
     let ex_style = GetWindowLongPtrW(h, GWL_EXSTYLE) as u32;
     let style = GetWindowLongPtrW(h, GWL_STYLE) as u32;
     let layered = if ex_style & WS_EX_LAYERED.0 != 0 {
-        let (mut alpha, mut flags, mut key) = (0u8, LAYERED_WINDOW_ATTRIBUTES_FLAGS(0), windows::Win32::Foundation::COLORREF(0));
-        GetLayeredWindowAttributes(h, Some(&mut key), Some(&mut alpha), Some(&mut flags)).ok().map(|()| (alpha, flags.0))
+        let (mut alpha, mut flags, mut key) = (
+            0u8,
+            LAYERED_WINDOW_ATTRIBUTES_FLAGS(0),
+            windows::Win32::Foundation::COLORREF(0),
+        );
+        GetLayeredWindowAttributes(h, Some(&mut key), Some(&mut alpha), Some(&mut flags))
+            .ok()
+            .map(|()| (alpha, flags.0))
     } else {
         None
     };
     let mut rb = RECT::default();
     // 0 (ERROR) is "no region"
-    let has_region = GetWindowRgnBox(h, &mut rb) != windows::Win32::Graphics::Gdi::GDI_REGION_TYPE(0);
-    Look { style, ex_style, layered, has_region, glass: super::crossproc::is_marked(h) }
+    let has_region =
+        GetWindowRgnBox(h, &mut rb) != windows::Win32::Graphics::Gdi::GDI_REGION_TYPE(0);
+    Look {
+        style,
+        ex_style,
+        layered,
+        has_region,
+        glass: super::crossproc::is_marked(h),
+    }
 }
 
 struct Walk<'a> {
@@ -188,7 +221,11 @@ unsafe extern "system" fn each(h: HWND, lp: LPARAM) -> BOOL {
 /// For every glass window given (handle and the rectangle its glass shows, on the screen): whether the windows above it hide it
 /// completely. A window the walk does not meet (not a top-level window) is not in the answer, which callers treat as "not hidden".
 pub(super) fn covered_windows(mine: &[(isize, Rc)]) -> BTreeMap<isize, bool> {
-    let mut walk = Walk { mine, above: Vec::new(), found: BTreeMap::new() };
+    let mut walk = Walk {
+        mine,
+        above: Vec::new(),
+        found: BTreeMap::new(),
+    };
     if mine.is_empty() {
         return walk.found;
     }
@@ -228,7 +265,8 @@ pub(super) fn survey(target: Rc) -> Vec<Surveyed> {
                 return BOOL(1);
             }
             let mut name = [0u16; 128];
-            let n = windows::Win32::UI::WindowsAndMessaging::GetClassNameW(h, &mut name).max(0) as usize;
+            let n = windows::Win32::UI::WindowsAndMessaging::GetClassNameW(h, &mut name).max(0)
+                as usize;
             let mut pid = 0u32;
             windows::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId(h, Some(&mut pid));
             let look = look_of(h);
@@ -250,7 +288,10 @@ pub(super) fn survey(target: Rc) -> Vec<Surveyed> {
     }
     let mut state = (target, Vec::new());
     unsafe {
-        let _ = EnumWindows(Some(each), LPARAM(&mut state as *mut (Rc, Vec<Surveyed>) as isize));
+        let _ = EnumWindows(
+            Some(each),
+            LPARAM(&mut state as *mut (Rc, Vec<Surveyed>) as isize),
+        );
     }
     state.1
 }
@@ -262,7 +303,9 @@ pub(super) fn window_rect(hwnd: isize) -> Option<Rc> {
         return None;
     }
     let mut r = RECT::default();
-    unsafe { GetWindowRect(HWND(hwnd as *mut c_void), &mut r) }.ok().map(|()| rc_of(r))
+    unsafe { GetWindowRect(HWND(hwnd as *mut c_void), &mut r) }
+        .ok()
+        .map(|()| rc_of(r))
 }
 
 /// The window that has the keyboard focus, as a number (0: none). A change of it is the usual moment a window comes to the top or goes
@@ -275,67 +318,194 @@ pub(super) fn foreground() -> isize {
 mod tests {
     use super::*;
 
-    const PLAIN: Look = Look { style: 0, ex_style: 0, layered: None, has_region: false, glass: false };
+    const PLAIN: Look = Look {
+        style: 0,
+        ex_style: 0,
+        layered: None,
+        has_region: false,
+        glass: false,
+    };
 
     #[test]
     fn only_certainly_opaque_windows_count() {
         let solid = |l: &Look| is_solid(l, false);
         assert!(solid(&PLAIN), "an ordinary window");
-        assert!(!solid(&Look { has_region: true, ..PLAIN }), "a window with a region has holes");
-        assert!(!solid(&Look { ex_style: WS_EX_TRANSPARENT.0, ..PLAIN }), "click-through");
-        assert!(!solid(&Look { ex_style: WS_EX_NOREDIRECTIONBITMAP.0, ..PLAIN }), "drawn by DirectComposition: may be see-through anywhere");
-        assert!(!solid(&Look { ex_style: WS_EX_NOREDIRECTIONBITMAP.0 | WS_EX_LAYERED.0, layered: Some((0, LWA_ALPHA.0)), ..PLAIN }), "an invisible overlay");
-        let layered = |layered| Look { ex_style: WS_EX_LAYERED.0, layered, ..PLAIN };
-        assert!(solid(&layered(Some((255, LWA_ALPHA.0)))), "a layered window with alpha 255");
-        assert!(!solid(&layered(Some((200, LWA_ALPHA.0)))), "a translucent one");
-        assert!(!solid(&layered(Some((255, LWA_ALPHA.0 | 1)))), "one with a colour key");
-        assert!(!solid(&layered(None)), "per-pixel alpha (UpdateLayeredWindow)");
+        assert!(
+            !solid(&Look {
+                has_region: true,
+                ..PLAIN
+            }),
+            "a window with a region has holes"
+        );
+        assert!(
+            !solid(&Look {
+                ex_style: WS_EX_TRANSPARENT.0,
+                ..PLAIN
+            }),
+            "click-through"
+        );
+        assert!(
+            !solid(&Look {
+                ex_style: WS_EX_NOREDIRECTIONBITMAP.0,
+                ..PLAIN
+            }),
+            "drawn by DirectComposition: may be see-through anywhere"
+        );
+        assert!(
+            !solid(&Look {
+                ex_style: WS_EX_NOREDIRECTIONBITMAP.0 | WS_EX_LAYERED.0,
+                layered: Some((0, LWA_ALPHA.0)),
+                ..PLAIN
+            }),
+            "an invisible overlay"
+        );
+        let layered = |layered| Look {
+            ex_style: WS_EX_LAYERED.0,
+            layered,
+            ..PLAIN
+        };
+        assert!(
+            solid(&layered(Some((255, LWA_ALPHA.0)))),
+            "a layered window with alpha 255"
+        );
+        assert!(
+            !solid(&layered(Some((200, LWA_ALPHA.0)))),
+            "a translucent one"
+        );
+        assert!(
+            !solid(&layered(Some((255, LWA_ALPHA.0 | 1)))),
+            "one with a colour key"
+        );
+        assert!(
+            !solid(&layered(None)),
+            "per-pixel alpha (UpdateLayeredWindow)"
+        );
     }
 
     /// A browser is layered at alpha 255 with no redirection bitmap, and so can a transparent overlay made with the same toolkit: the
     /// overlay must not count as hiding the window under it (the glass would freeze while the user looks straight at it).
     #[test]
-    fn a_layered_window_without_a_redirection_bitmap_counts_only_with_the_signs_of_an_application_window() {
+    fn a_layered_window_without_a_redirection_bitmap_counts_only_with_the_signs_of_an_application_window()
+     {
         let both = WS_EX_NOREDIRECTIONBITMAP.0 | WS_EX_LAYERED.0;
-        let ambiguous = |style: u32, extra_ex: u32| Look { style, ex_style: both | extra_ex, layered: Some((255, LWA_ALPHA.0)), has_region: false, glass: false };
+        let ambiguous = |style: u32, extra_ex: u32| Look {
+            style,
+            ex_style: both | extra_ex,
+            layered: Some((255, LWA_ALPHA.0)),
+            has_region: false,
+            glass: false,
+        };
         let caption = WS_CAPTION.0;
         // a browser window: a title bar (the browser draws over it), takes the focus, not a tool window
-        assert!(is_solid(&ambiguous(caption, 0), false), "a browser, not maximised");
-        assert!(is_solid(&ambiguous(0, 0), true), "maximised counts whatever its styles say");
+        assert!(
+            is_solid(&ambiguous(caption, 0), false),
+            "a browser, not maximised"
+        );
+        assert!(
+            is_solid(&ambiguous(0, 0), true),
+            "maximised counts whatever its styles say"
+        );
         // a transparent overlay: a pop-up without a title bar, usually a tool window or one that never takes the focus
-        assert!(!is_solid(&ambiguous(0, 0), false), "no title bar, not maximised: an overlay");
-        assert!(!is_solid(&ambiguous(caption, WS_EX_TOOLWINDOW.0), false), "a tool window");
-        assert!(!is_solid(&ambiguous(caption, WS_EX_NOACTIVATE.0), false), "a window that never takes the focus");
-        assert!(!is_solid(&ambiguous(0x80000000, WS_EX_TOOLWINDOW.0), false), "a pop-up tool window");
+        assert!(
+            !is_solid(&ambiguous(0, 0), false),
+            "no title bar, not maximised: an overlay"
+        );
+        assert!(
+            !is_solid(&ambiguous(caption, WS_EX_TOOLWINDOW.0), false),
+            "a tool window"
+        );
+        assert!(
+            !is_solid(&ambiguous(caption, WS_EX_NOACTIVATE.0), false),
+            "a window that never takes the focus"
+        );
+        assert!(
+            !is_solid(&ambiguous(0x80000000, WS_EX_TOOLWINDOW.0), false),
+            "a pop-up tool window"
+        );
         // the plain layered window is not in doubt
-        assert!(is_solid(&Look { style: 0, ex_style: WS_EX_LAYERED.0, layered: Some((255, LWA_ALPHA.0)), has_region: false, glass: false }, false));
+        assert!(is_solid(
+            &Look {
+                style: 0,
+                ex_style: WS_EX_LAYERED.0,
+                layered: Some((255, LWA_ALPHA.0)),
+                has_region: false,
+                glass: false
+            },
+            false
+        ));
     }
 
     /// Today's Chrome, Windows Terminal and the store apps: no redirection bitmap and NOT layered. Measured on a user's desktop
     /// (2026-11-14): a maximised Chrome with style 17CF0000 and extended style 00200100 over a rustyfiles window whose glass went on
     /// showing the browser's video.
     #[test]
-    fn an_application_window_without_a_redirection_bitmap_hides_what_is_under_it_and_an_overlay_does_not() {
-        let dcomp = |style: u32, extra_ex: u32| Look { style, ex_style: WS_EX_NOREDIRECTIONBITMAP.0 | 0x100 | extra_ex, layered: None, has_region: false, glass: false };
-        assert!(is_solid(&dcomp(0x17CF_0000, 0), true), "the maximised browser of the report");
-        assert!(is_solid(&dcomp(0x14CF_0000, 0), false), "a terminal or a browser window that is not maximised: it has a title bar");
-        assert!(is_solid(&dcomp(0x9400_0000, 0), true), "maximised counts whatever its styles say");
+    fn an_application_window_without_a_redirection_bitmap_hides_what_is_under_it_and_an_overlay_does_not()
+     {
+        let dcomp = |style: u32, extra_ex: u32| Look {
+            style,
+            ex_style: WS_EX_NOREDIRECTIONBITMAP.0 | 0x100 | extra_ex,
+            layered: None,
+            has_region: false,
+            glass: false,
+        };
+        assert!(
+            is_solid(&dcomp(0x17CF_0000, 0), true),
+            "the maximised browser of the report"
+        );
+        assert!(
+            is_solid(&dcomp(0x14CF_0000, 0), false),
+            "a terminal or a browser window that is not maximised: it has a title bar"
+        );
+        assert!(
+            is_solid(&dcomp(0x9400_0000, 0), true),
+            "maximised counts whatever its styles say"
+        );
         // an overlay: a pop-up with no title bar, a tool window, a window that never takes the focus
-        assert!(!is_solid(&dcomp(0x9400_0000, 0), false), "a full-screen pop-up with no title bar (an input host, an overlay)");
+        assert!(
+            !is_solid(&dcomp(0x9400_0000, 0), false),
+            "a full-screen pop-up with no title bar (an input host, an overlay)"
+        );
         assert!(!is_solid(&dcomp(0x14CF_0000, WS_EX_TOOLWINDOW.0), false));
         assert!(!is_solid(&dcomp(0x14CF_0000, WS_EX_NOACTIVATE.0), false));
         // with a region it has holes, whatever else it is
-        assert!(!is_solid(&Look { has_region: true, ..dcomp(0x17CF_0000, 0) }, true));
+        assert!(!is_solid(
+            &Look {
+                has_region: true,
+                ..dcomp(0x17CF_0000, 0)
+            },
+            true
+        ));
     }
 
     #[test]
     fn a_glass_window_of_rustyfiles_never_hides_what_is_under_it() {
         // (it is see-through by design: another rustyfiles window with the glass backdrop, maximised over this one)
-        let glass = Look { style: 0x14CF_0000, ex_style: WS_EX_NOREDIRECTIONBITMAP.0 | 0x100, layered: None, has_region: false, glass: true };
+        let glass = Look {
+            style: 0x14CF_0000,
+            ex_style: WS_EX_NOREDIRECTIONBITMAP.0 | 0x100,
+            layered: None,
+            has_region: false,
+            glass: true,
+        };
         assert!(!is_solid(&glass, false));
         assert!(!is_solid(&glass, true), "maximised too");
-        assert!(!is_solid(&Look { glass: true, ..PLAIN }, false));
-        assert!(is_solid(&Look { glass: false, ..glass }, false), "the same window without the mark is an application window");
+        assert!(!is_solid(
+            &Look {
+                glass: true,
+                ..PLAIN
+            },
+            false
+        ));
+        assert!(
+            is_solid(
+                &Look {
+                    glass: false,
+                    ..glass
+                },
+                false
+            ),
+            "the same window without the mark is an application window"
+        );
     }
 
     #[test]
@@ -343,13 +513,28 @@ mod tests {
         let frame = Rc::new(100, 100, 500, 400);
         // a window that sits over a glass's corner leaves the corner pixel open: the glass is not hidden by it
         let parts = solid_parts(frame, false, 9);
-        assert!(!covered_by(Rc::new(100, 100, 500, 400), &parts), "the corners are open");
-        assert!(covered_by(Rc::new(110, 110, 490, 390), &parts), "a glass inside, clear of the corners, is hidden");
-        assert!(covered_by(Rc::new(100, 150, 120, 200), &parts), "the left edge, away from the corners, is hidden");
-        assert!(covered_by(Rc::new(100, 100, 500, 400), &solid_parts(frame, true, 9)), "a maximised window is square");
+        assert!(
+            !covered_by(Rc::new(100, 100, 500, 400), &parts),
+            "the corners are open"
+        );
+        assert!(
+            covered_by(Rc::new(110, 110, 490, 390), &parts),
+            "a glass inside, clear of the corners, is hidden"
+        );
+        assert!(
+            covered_by(Rc::new(100, 150, 120, 200), &parts),
+            "the left edge, away from the corners, is hidden"
+        );
+        assert!(
+            covered_by(Rc::new(100, 100, 500, 400), &solid_parts(frame, true, 9)),
+            "a maximised window is square"
+        );
         assert!(solid_parts(Rc::new(0, 0, 0, 10), false, 9).is_empty());
         // a window too small to cut corners out of is taken whole
-        assert_eq!(solid_parts(Rc::new(0, 0, 10, 10), false, 9), vec![Rc::new(0, 0, 10, 10)]);
+        assert_eq!(
+            solid_parts(Rc::new(0, 0, 10, 10), false, 9),
+            vec![Rc::new(0, 0, 10, 10)]
+        );
         assert_eq!(corner_allowance(96), 9);
         assert_eq!(corner_allowance(192), 17);
         assert_eq!(corner_allowance(0), 9, "a DPI that is not known is 96");
@@ -368,8 +553,14 @@ mod tests {
         let left = solid_parts(Rc::new(0, 0, 640, 800), false, 9);
         let right = solid_parts(Rc::new(640, 0, 1280, 800), false, 9);
         let both: Vec<Rc> = left.into_iter().chain(right).collect();
-        assert!(covered_by(Rc::new(200, 100, 1000, 700), &both), "the seam between them is clear of both windows' corners");
-        assert!(!covered_by(Rc::new(200, 0, 1000, 100), &both), "at the top the rounded corners of the two windows leave a notch open");
+        assert!(
+            covered_by(Rc::new(200, 100, 1000, 700), &both),
+            "the seam between them is clear of both windows' corners"
+        );
+        assert!(
+            !covered_by(Rc::new(200, 0, 1000, 100), &both),
+            "at the top the rounded corners of the two windows leave a notch open"
+        );
     }
 
     /// The walk over the real windows of this desktop: it must come back with an answer for a handle that is not a window and must not

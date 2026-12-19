@@ -8,7 +8,9 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Instant;
 
-use windows::Win32::Storage::FileSystem::{COPY_FILE_FAIL_IF_EXISTS, COPYFILE2_EXTENDED_PARAMETERS, CopyFile2};
+use windows::Win32::Storage::FileSystem::{
+    COPY_FILE_FAIL_IF_EXISTS, COPYFILE2_EXTENDED_PARAMETERS, CopyFile2,
+};
 use windows::core::PCWSTR;
 
 fn files(src: &Path) -> Vec<PathBuf> {
@@ -23,7 +25,14 @@ fn files(src: &Path) -> Vec<PathBuf> {
     v
 }
 
-fn run(name: &str, list: &[PathBuf], src: &Path, dst: &Path, threads: usize, f: impl Fn(&Path, &Path) + Sync) {
+fn run(
+    name: &str,
+    list: &[PathBuf],
+    src: &Path,
+    dst: &Path,
+    threads: usize,
+    f: impl Fn(&Path, &Path) + Sync,
+) {
     let _ = std::fs::remove_dir_all(dst);
     for d in std::fs::read_dir(src).unwrap().flatten() {
         if d.path().is_dir() {
@@ -44,7 +53,11 @@ fn run(name: &str, list: &[PathBuf], src: &Path, dst: &Path, threads: usize, f: 
             });
         }
     });
-    println!("{name:12} {threads:2} threads: {:.2} s ({:.0} files/s)", t.elapsed().as_secs_f32(), list.len() as f32 / t.elapsed().as_secs_f32());
+    println!(
+        "{name:12} {threads:2} threads: {:.2} s ({:.0} files/s)",
+        t.elapsed().as_secs_f32(),
+        list.len() as f32 / t.elapsed().as_secs_f32()
+    );
     let _ = std::fs::remove_dir_all(dst);
 }
 
@@ -52,7 +65,9 @@ fn copyfile2(a: &Path, b: &Path) {
     let (wa, wb) = (rf_win::wide::long_path(a), rf_win::wide::long_path(b));
     let params = COPYFILE2_EXTENDED_PARAMETERS {
         dwSize: std::mem::size_of::<COPYFILE2_EXTENDED_PARAMETERS>() as u32,
-        dwCopyFlags: windows::Win32::Storage::FileSystem::COPYFILE_FLAGS(COPY_FILE_FAIL_IF_EXISTS.0),
+        dwCopyFlags: windows::Win32::Storage::FileSystem::COPYFILE_FLAGS(
+            COPY_FILE_FAIL_IF_EXISTS.0,
+        ),
         ..Default::default()
     };
     unsafe { CopyFile2(PCWSTR(wa.as_ptr()), PCWSTR(wb.as_ptr()), Some(&params)).unwrap() }
@@ -62,13 +77,23 @@ fn copyfile2(a: &Path, b: &Path) {
 fn manual(a: &Path, b: &Path) {
     use std::io::{Read, Write};
     const FILE_FLAG_SEQUENTIAL_SCAN: u32 = 0x0800_0000;
-    let mut src = std::fs::OpenOptions::new().read(true).custom_flags(FILE_FLAG_SEQUENTIAL_SCAN).open(a).unwrap();
+    let mut src = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(FILE_FLAG_SEQUENTIAL_SCAN)
+        .open(a)
+        .unwrap();
     let meta = src.metadata().unwrap();
     let mut buf = Vec::with_capacity(meta.len() as usize);
     src.read_to_end(&mut buf).unwrap();
-    let mut dst = std::fs::OpenOptions::new().write(true).create_new(true).open(b).unwrap();
+    let mut dst = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(b)
+        .unwrap();
     dst.write_all(&buf).unwrap();
-    let times = std::fs::FileTimes::new().set_modified(meta.modified().unwrap()).set_accessed(meta.accessed().unwrap());
+    let times = std::fs::FileTimes::new()
+        .set_modified(meta.modified().unwrap())
+        .set_accessed(meta.accessed().unwrap());
     dst.set_times(times).unwrap();
 }
 
@@ -101,15 +126,38 @@ fn main() {
     }
     for th in [threads, threads * 2] {
         run("CopyFile2", &list, &src, &work.join("m-a"), th, copyfile2);
-        run("CF2 spread", &spread, &src, &work.join("m-s"), th, copyfile2);
+        run(
+            "CF2 spread",
+            &spread,
+            &src,
+            &work.join("m-s"),
+            th,
+            copyfile2,
+        );
         run("read/write", &list, &src, &work.join("m-b"), th, manual);
-        run("std::fs::copy", &list, &src, &work.join("m-c"), th, |a, b| {
-            std::fs::copy(a, b).unwrap();
-        });
+        run(
+            "std::fs::copy",
+            &list,
+            &src,
+            &work.join("m-c"),
+            th,
+            |a, b| {
+                std::fs::copy(a, b).unwrap();
+            },
+        );
         let body = vec![7u8; 4096];
-        run("write only", &list, &src, &work.join("m-d"), th, |_, b| std::fs::write(b, &body).unwrap());
-        run("empty create", &list, &src, &work.join("m-e"), th, |_, b| {
-            std::fs::File::create(b).unwrap();
+        run("write only", &list, &src, &work.join("m-d"), th, |_, b| {
+            std::fs::write(b, &body).unwrap()
         });
+        run(
+            "empty create",
+            &list,
+            &src,
+            &work.join("m-e"),
+            th,
+            |_, b| {
+                std::fs::File::create(b).unwrap();
+            },
+        );
     }
 }

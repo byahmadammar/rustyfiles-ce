@@ -29,93 +29,119 @@ const DRAG_START: f32 = 6.0;
 
 impl DesktopView {
     /// Hooks every action and key of the view up to `root`.
-    pub(super) fn bind_actions(&mut self, root: Stateful<Div>, cx: &mut Context<Self>) -> Stateful<Div> {
-        root.on_action(cx.listener(|this, _: &SelectNext, _, cx| this.key_move(Dir::Down, false, cx)))
-            .on_action(cx.listener(|this, _: &SelectPrev, _, cx| this.key_move(Dir::Up, false, cx)))
-            .on_action(cx.listener(|this, _: &SelectLeft, _, cx| this.key_move(Dir::Left, false, cx)))
-            .on_action(cx.listener(|this, _: &SelectRight, _, cx| this.key_move(Dir::Right, false, cx)))
-            .on_action(cx.listener(|this, _: &SelectFirst, _, cx| this.key_move(Dir::Home, false, cx)))
-            .on_action(cx.listener(|this, _: &SelectLast, _, cx| this.key_move(Dir::End, false, cx)))
-            .on_action(cx.listener(|this, _: &ExtendNext, _, cx| this.key_move(Dir::Down, true, cx)))
-            .on_action(cx.listener(|this, _: &ExtendPrev, _, cx| this.key_move(Dir::Up, true, cx)))
-            .on_action(cx.listener(|this, _: &ExtendLeft, _, cx| this.key_move(Dir::Left, true, cx)))
-            .on_action(cx.listener(|this, _: &ExtendRight, _, cx| this.key_move(Dir::Right, true, cx)))
-            .on_action(cx.listener(|this, _: &ExtendHome, _, cx| this.key_move(Dir::Home, true, cx)))
-            .on_action(cx.listener(|this, _: &ExtendEnd, _, cx| this.key_move(Dir::End, true, cx)))
-            .on_action(cx.listener(|this, _: &SelectAll, _, cx| {
-                if this.renaming.is_none() {
-                    this.sel.select_all(&this.placed);
-                    cx.notify();
+    pub(super) fn bind_actions(
+        &mut self,
+        root: Stateful<Div>,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        root.on_action(
+            cx.listener(|this, _: &SelectNext, _, cx| this.key_move(Dir::Down, false, cx)),
+        )
+        .on_action(cx.listener(|this, _: &SelectPrev, _, cx| this.key_move(Dir::Up, false, cx)))
+        .on_action(cx.listener(|this, _: &SelectLeft, _, cx| this.key_move(Dir::Left, false, cx)))
+        .on_action(cx.listener(|this, _: &SelectRight, _, cx| this.key_move(Dir::Right, false, cx)))
+        .on_action(cx.listener(|this, _: &SelectFirst, _, cx| this.key_move(Dir::Home, false, cx)))
+        .on_action(cx.listener(|this, _: &SelectLast, _, cx| this.key_move(Dir::End, false, cx)))
+        .on_action(cx.listener(|this, _: &ExtendNext, _, cx| this.key_move(Dir::Down, true, cx)))
+        .on_action(cx.listener(|this, _: &ExtendPrev, _, cx| this.key_move(Dir::Up, true, cx)))
+        .on_action(cx.listener(|this, _: &ExtendLeft, _, cx| this.key_move(Dir::Left, true, cx)))
+        .on_action(cx.listener(|this, _: &ExtendRight, _, cx| this.key_move(Dir::Right, true, cx)))
+        .on_action(cx.listener(|this, _: &ExtendHome, _, cx| this.key_move(Dir::Home, true, cx)))
+        .on_action(cx.listener(|this, _: &ExtendEnd, _, cx| this.key_move(Dir::End, true, cx)))
+        .on_action(cx.listener(|this, _: &SelectAll, _, cx| {
+            if this.renaming.is_none() {
+                this.sel.select_all(&this.placed);
+                cx.notify();
+            }
+        }))
+        .on_action(cx.listener(|this, _: &ToggleSelection, _, cx| {
+            if let Some(c) = this.sel.cursor.clone() {
+                if !this.sel.selected.remove(&c) {
+                    this.sel.selected.insert(c);
                 }
-            }))
-            .on_action(cx.listener(|this, _: &ToggleSelection, _, cx| {
-                if let Some(c) = this.sel.cursor.clone() {
-                    if !this.sel.selected.remove(&c) {
-                        this.sel.selected.insert(c);
-                    }
-                    cx.notify();
-                }
-            }))
-            .on_action(cx.listener(|this, _: &ClearSelection, window, cx| {
-                if this.band.is_some() || this.drag.is_some() || this.press.is_some() {
-                    this.cancel_pointer(cx);
-                    return;
-                }
-                if this.renaming.is_some() {
-                    this.cancel_rename(window, cx);
-                } else if crate::cut_marks::cancel() {
-                    // Esc cancels a pending cut before it clears the selection (issue 1927), as in the file list
-                    cx.notify();
-                } else {
-                    this.sel.clear();
-                    this.notice = None;
-                    this.menu_at.clear();
-                    cx.notify();
-                }
-            }))
-            .on_action(cx.listener(|this, _: &OpenSelected, window, cx| {
-                if this.renaming.is_some() {
-                    this.commit_rename(window, cx);
-                } else {
-                    this.open_selection(window, cx);
-                }
-            }))
-            .on_action(cx.listener(|this, _: &Properties, _, cx| this.properties(cx)))
-            .on_action(cx.listener(|this, _: &CopyItems, _, cx| this.copy_selection(rf_win::fileops::Transfer::Copy, cx)))
-            .on_action(cx.listener(|this, _: &CutItems, _, cx| this.copy_selection(rf_win::fileops::Transfer::Move, cx)))
-            .on_action(cx.listener(|this, _: &PasteItems, window, cx| this.paste(Via::Keyboard, window, cx)))
-            .on_action(cx.listener(|this, _: &DeleteItems, window, cx| this.delete_selection(false, window, cx)))
-            .on_action(cx.listener(|this, _: &DeletePermanently, window, cx| this.delete_selection(true, window, cx)))
-            .on_action(cx.listener(|this, _: &RenameItem, window, cx| this.begin_rename(window, cx)))
-            .on_action(cx.listener(|this, _: &NewFolder, _, cx| this.new_item(true, Via::Keyboard, cx)))
-            .on_action(cx.listener(|this, _: &NewTextFile, _, cx| this.new_item(false, Via::Keyboard, cx)))
-            .on_action(cx.listener(|this, _: &CopyPath, _, cx| this.copy_paths_as_text(cx)))
-            .on_action(cx.listener(|this, _: &Undo, _, cx| {
-                if this.renaming.is_none() && !this.read_only() {
-                    crate::undo::undo(cx);
-                }
-            }))
-            .on_action(cx.listener(|this, _: &Redo, _, cx| {
-                if this.renaming.is_none() && !this.read_only() {
-                    crate::undo::redo(cx);
-                }
-            }))
-            .on_action(cx.listener(|this, _: &Refresh, _, cx| this.refresh(cx)))
-            .on_action(cx.listener(|this, _: &IconsLarge, _, cx| this.set_icon_size(rf_core::desktop::grid::IconSize::Large, cx)))
-            .on_action(cx.listener(|this, _: &IconsMedium, _, cx| this.set_icon_size(rf_core::desktop::grid::IconSize::Medium, cx)))
-            .on_action(cx.listener(|this, _: &IconsSmall, _, cx| this.set_icon_size(rf_core::desktop::grid::IconSize::Small, cx)))
-            .on_action(cx.listener(|this, _: &ZoomIn, _, cx| this.step_icon_size(true, cx)))
-            .on_action(cx.listener(|this, _: &ZoomOut, _, cx| this.step_icon_size(false, cx)))
-            .on_action(cx.listener(|this, _: &ShowContextMenu, window, cx| {
-                // (a menu opened from the keyboard has no pointer position: an older right click's point is not its "here")
+                cx.notify();
+            }
+        }))
+        .on_action(cx.listener(|this, _: &ClearSelection, window, cx| {
+            if this.band.is_some() || this.drag.is_some() || this.press.is_some() {
+                this.cancel_pointer(cx);
+                return;
+            }
+            if this.renaming.is_some() {
+                this.cancel_rename(window, cx);
+            } else if crate::cut_marks::cancel() {
+                // Esc cancels a pending cut before it clears the selection (issue 1927), as in the file list
+                cx.notify();
+            } else {
+                this.sel.clear();
+                this.notice = None;
                 this.menu_at.clear();
-                if this.sel.selected.is_empty() {
-                    this.show_background_menu(window, cx);
-                } else {
-                    this.show_item_menu(window, cx);
-                }
-            }))
-            .on_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| this.on_key(ev, window, cx)))
+                cx.notify();
+            }
+        }))
+        .on_action(cx.listener(|this, _: &OpenSelected, window, cx| {
+            if this.renaming.is_some() {
+                this.commit_rename(window, cx);
+            } else {
+                this.open_selection(window, cx);
+            }
+        }))
+        .on_action(cx.listener(|this, _: &Properties, _, cx| this.properties(cx)))
+        .on_action(cx.listener(|this, _: &CopyItems, _, cx| {
+            this.copy_selection(rf_win::fileops::Transfer::Copy, cx)
+        }))
+        .on_action(cx.listener(|this, _: &CutItems, _, cx| {
+            this.copy_selection(rf_win::fileops::Transfer::Move, cx)
+        }))
+        .on_action(
+            cx.listener(|this, _: &PasteItems, window, cx| this.paste(Via::Keyboard, window, cx)),
+        )
+        .on_action(
+            cx.listener(|this, _: &DeleteItems, window, cx| {
+                this.delete_selection(false, window, cx)
+            }),
+        )
+        .on_action(cx.listener(|this, _: &DeletePermanently, window, cx| {
+            this.delete_selection(true, window, cx)
+        }))
+        .on_action(cx.listener(|this, _: &RenameItem, window, cx| this.begin_rename(window, cx)))
+        .on_action(cx.listener(|this, _: &NewFolder, _, cx| this.new_item(true, Via::Keyboard, cx)))
+        .on_action(
+            cx.listener(|this, _: &NewTextFile, _, cx| this.new_item(false, Via::Keyboard, cx)),
+        )
+        .on_action(cx.listener(|this, _: &CopyPath, _, cx| this.copy_paths_as_text(cx)))
+        .on_action(cx.listener(|this, _: &Undo, _, cx| {
+            if this.renaming.is_none() && !this.read_only() {
+                crate::undo::undo(cx);
+            }
+        }))
+        .on_action(cx.listener(|this, _: &Redo, _, cx| {
+            if this.renaming.is_none() && !this.read_only() {
+                crate::undo::redo(cx);
+            }
+        }))
+        .on_action(cx.listener(|this, _: &Refresh, _, cx| this.refresh(cx)))
+        .on_action(cx.listener(|this, _: &IconsLarge, _, cx| {
+            this.set_icon_size(rf_core::desktop::grid::IconSize::Large, cx)
+        }))
+        .on_action(cx.listener(|this, _: &IconsMedium, _, cx| {
+            this.set_icon_size(rf_core::desktop::grid::IconSize::Medium, cx)
+        }))
+        .on_action(cx.listener(|this, _: &IconsSmall, _, cx| {
+            this.set_icon_size(rf_core::desktop::grid::IconSize::Small, cx)
+        }))
+        .on_action(cx.listener(|this, _: &ZoomIn, _, cx| this.step_icon_size(true, cx)))
+        .on_action(cx.listener(|this, _: &ZoomOut, _, cx| this.step_icon_size(false, cx)))
+        .on_action(cx.listener(|this, _: &ShowContextMenu, window, cx| {
+            // (a menu opened from the keyboard has no pointer position: an older right click's point is not its "here")
+            this.menu_at.clear();
+            if this.sel.selected.is_empty() {
+                this.show_background_menu(window, cx);
+            } else {
+                this.show_item_menu(window, cx);
+            }
+        }))
+        .on_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| this.on_key(ev, window, cx)))
     }
 
     fn key_move(&mut self, dir: Dir, extend: bool, cx: &mut Context<Self>) {
@@ -144,10 +170,18 @@ impl DesktopView {
             cx.stop_propagation();
             return;
         }
-        let Some(ch) = ev.keystroke.key_char.as_ref() else { return };
+        let Some(ch) = ev.keystroke.key_char.as_ref() else {
+            return;
+        };
         let names: Vec<(ItemId, String)> = {
             let show_ext = cx.global::<crate::settings::Settings>().show_extensions;
-            self.placed.iter().filter_map(|p| self.item(&p.id).map(|it| (p.id.clone(), self.shown_name(it, show_ext)))).collect()
+            self.placed
+                .iter()
+                .filter_map(|p| {
+                    self.item(&p.id)
+                        .map(|it| (p.id.clone(), self.shown_name(it, show_ext)))
+                })
+                .collect()
         };
         if let Some(id) = self.typing.key(ch, now, &names, self.sel.cursor.as_ref()) {
             self.sel.only(&id);
@@ -181,12 +215,22 @@ impl DesktopView {
     // ---------- mouse: press, band, drag ----------
 
     pub(super) fn cancel_pointer(&mut self, cx: &mut Context<Self>) {
-        if self.press.take().is_some() | self.band.take().is_some() | self.drag.take().is_some() | self.ext_hover.take().is_some() {
+        if self.press.take().is_some()
+            | self.band.take().is_some()
+            | self.drag.take().is_some()
+            | self.ext_hover.take().is_some()
+        {
             cx.notify();
         }
     }
 
-    pub(super) fn on_tile_down(&mut self, id: &ItemId, ev: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn on_tile_down(
+        &mut self,
+        id: &ItemId,
+        ev: &MouseDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         cx.stop_propagation();
         // an open menu closes on this press at once (a Discord report, 2026-12-10: it sometimes needed a second click): the desktop is
         // never activated by a click, so the menu's own close on losing activation does not run, and its watch of the buttons, a look
@@ -204,7 +248,10 @@ impl DesktopView {
             self.commit_rename(window, cx);
         }
         window.focus(&self.focus, cx);
-        let mods = Mods { ctrl: ev.modifiers.control, shift: ev.modifiers.shift };
+        let mods = Mods {
+            ctrl: ev.modifiers.control,
+            shift: ev.modifiers.shift,
+        };
         if !mods.ctrl && !mods.shift && ev.click_count >= 2 {
             self.sel.only(id);
             self.open_item(id, cx);
@@ -212,11 +259,19 @@ impl DesktopView {
             return;
         }
         self.sel.press(id, mods, &self.placed);
-        self.press = Some(Press { id: id.clone(), at: ev.position });
+        self.press = Some(Press {
+            id: id.clone(),
+            at: ev.position,
+        });
         cx.notify();
     }
 
-    pub(super) fn on_tile_right(&mut self, id: &ItemId, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn on_tile_right(
+        &mut self,
+        id: &ItemId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         cx.stop_propagation();
         self.press = None;
         self.band = None;
@@ -234,7 +289,12 @@ impl DesktopView {
         cx.notify();
     }
 
-    pub(super) fn on_background_down(&mut self, ev: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn on_background_down(
+        &mut self,
+        ev: &MouseDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         // an open menu closes on this press at once (a Discord report, 2026-12-10: it sometimes needed a second click): the desktop is
         // never activated by a click, so the menu's own close on losing activation does not run, and its watch of the buttons, a look
         // every 120 ms, misses a short click
@@ -254,8 +314,15 @@ impl DesktopView {
         if !additive {
             self.sel.clear();
         }
-        let pt = self.map.to_canvas(f32::from(ev.position.x), f32::from(ev.position.y));
-        self.band = Some(Band { start: pt, cur: pt, base: self.sel.selected.clone(), additive });
+        let pt = self
+            .map
+            .to_canvas(f32::from(ev.position.x), f32::from(ev.position.y));
+        self.band = Some(Band {
+            start: pt,
+            cur: pt,
+            base: self.sel.selected.clone(),
+            additive,
+        });
         cx.notify();
     }
 
@@ -272,14 +339,24 @@ impl DesktopView {
         }
         // "New" and "Paste" from this menu mean "here"
         let m = window.mouse_position();
-        self.menu_at.set(self.map.to_canvas(f32::from(m.x), f32::from(m.y)), std::time::Instant::now());
+        self.menu_at.set(
+            self.map.to_canvas(f32::from(m.x), f32::from(m.y)),
+            std::time::Instant::now(),
+        );
         self.show_background_menu(window, cx);
         cx.notify();
     }
 
     /// The window-level mouse move: the rubber band grows, a press becomes a drag, a drag follows the pointer.
-    pub(super) fn on_pointer_move(&mut self, ev: &MouseMoveEvent, window: &mut Window, cx: &mut Context<Self>) {
-        let pt = self.map.to_canvas(f32::from(ev.position.x), f32::from(ev.position.y));
+    pub(super) fn on_pointer_move(
+        &mut self,
+        ev: &MouseMoveEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let pt = self
+            .map
+            .to_canvas(f32::from(ev.position.x), f32::from(ev.position.y));
         let left = ev.pressed_button == Some(MouseButton::Left);
         if !left {
             self.cancel_pointer(cx);
@@ -304,10 +381,16 @@ impl DesktopView {
         let layout_only = self.drag.as_ref().is_some_and(|d| self.layout_only(&d.ids));
         let Some(d) = &mut self.drag else { return };
         let vp = window.viewport_size();
-        let outside = ev.position.x < px(0.) || ev.position.y < px(0.) || ev.position.x > vp.width || ev.position.y > vp.height;
+        let outside = ev.position.x < px(0.)
+            || ev.position.y < px(0.)
+            || ev.position.x > vp.width
+            || ev.position.y > vp.height;
         // a window over the desktop (a folder, a program, the dock) is not the desktop either: the desktop fills the screen, so the
         // pointer never left it there, and the drop only moved the icon (a Reddit report, 2026-11-18)
-        let over_other = !outside && d.files && !layout_only && rf_win::window::other_window_at_cursor(crate::look::window::hwnd_of(window));
+        let over_other = !outside
+            && d.files
+            && !layout_only
+            && rf_win::window::other_window_at_cursor(crate::look::window::hwnd_of(window));
         if (outside || over_other) && d.files && !layout_only {
             self.leave_window_with_the_drag(window, cx);
             return;
@@ -328,15 +411,32 @@ impl DesktopView {
     }
 
     fn begin_drag(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
-        let Some(press) = self.press.take() else { return };
-        let ids: Vec<ItemId> = if self.sel.is_selected(&press.id) { self.sel.selected.iter().cloned().collect() } else { vec![press.id.clone()] };
+        let Some(press) = self.press.take() else {
+            return;
+        };
+        let ids: Vec<ItemId> = if self.sel.is_selected(&press.id) {
+            self.sel.selected.iter().cloned().collect()
+        } else {
+            vec![press.id.clone()]
+        };
         if ids.is_empty() {
             return;
         }
-        let files = ids.iter().all(|i| self.item(i).is_some_and(|it| !it.is_virtual()));
-        let start = self.map.to_canvas(f32::from(press.at.x), f32::from(press.at.y));
+        let files = ids
+            .iter()
+            .all(|i| self.item(i).is_some_and(|it| !it.is_virtual()));
+        let start = self
+            .map
+            .to_canvas(f32::from(press.at.x), f32::from(press.at.y));
         self.sel.drag_began();
-        self.drag = Some(Drag { ids, grabbed: press.id, start, cur: start, over: None, files });
+        self.drag = Some(Drag {
+            ids,
+            grabbed: press.id,
+            start,
+            cur: start,
+            over: None,
+            files,
+        });
         cx.notify();
     }
 
@@ -345,7 +445,10 @@ impl DesktopView {
     fn leave_window_with_the_drag(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(d) = self.drag.take() else { return };
         if self.read_only() {
-            self.say(crate::t!("Dosyalar salt okunur önizlemeden sürüklenip çıkarılamaz"), cx);
+            self.say(
+                crate::t!("Dosyalar salt okunur önizlemeden sürüklenip çıkarılamaz"),
+                cx,
+            );
             return;
         }
         let paths = self.paths_of(&d.ids);
@@ -370,7 +473,12 @@ impl DesktopView {
         cx.notify();
     }
 
-    pub(super) fn on_pointer_up(&mut self, _ev: &MouseUpEvent, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn on_pointer_up(
+        &mut self,
+        _ev: &MouseUpEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if self.band.take().is_some() {
             self.drag = None;
             self.press = None;
@@ -399,10 +507,17 @@ impl DesktopView {
 
     /// The item under a canvas point, topmost first (not one of `exclude`).
     pub(super) fn over_at(&self, pt: (i32, i32), exclude: &[ItemId]) -> Option<Over> {
-        self.placed.iter().rev().find(|p| p.hit.contains(pt.0, pt.1) && !exclude.contains(&p.id)).and_then(|p| {
-            let it = self.item(&p.id)?;
-            Some(Over { id: p.id.clone(), accepts: self.accepts_of_item(it) })
-        })
+        self.placed
+            .iter()
+            .rev()
+            .find(|p| p.hit.contains(pt.0, pt.1) && !exclude.contains(&p.id))
+            .and_then(|p| {
+                let it = self.item(&p.id)?;
+                Some(Over {
+                    id: p.id.clone(),
+                    accepts: self.accepts_of_item(it),
+                })
+            })
     }
 
     /// Whether these icons can only be moved on the layout, never handed to another program: a system icon has no file, and nothing is
@@ -412,19 +527,39 @@ impl DesktopView {
         if self.cover.is_none() || self.backend.as_ref().is_none_or(|b| b.specs.len() < 2) {
             return false;
         }
-        ids.iter().any(|i| self.item(i).is_some_and(|it| it.is_virtual() || it.origin == Origin::Public))
+        ids.iter().any(|i| {
+            self.item(i)
+                .is_some_and(|it| it.is_virtual() || it.origin == Origin::Public)
+        })
     }
 
     /// The icons of `d` put down on monitor `to`: only the layout changes.
     fn move_icons_across(&mut self, d: &Drag, to: usize, cx: &mut Context<Self>) {
-        let Some(b) = self.backend.clone() else { return };
+        let Some(b) = self.backend.clone() else {
+            return;
+        };
         if self.store.get().auto_arrange {
-            return self.say(crate::t!("Otomatik düzenleme açıkken simgeler taşınamaz"), cx);
+            return self.say(
+                crate::t!("Otomatik düzenleme açıkken simgeler taşınamaz"),
+                cx,
+            );
         }
         let delta = (d.cur.0 - d.start.0, d.cur.1 - d.start.1);
-        let items: Vec<(ItemId, (i32, i32))> = d.ids.iter().filter_map(|i| self.cell_rect_of(i).map(|r| (i.clone(), (r.left, r.top)))).collect();
+        let items: Vec<(ItemId, (i32, i32))> = d
+            .ids
+            .iter()
+            .filter_map(|i| self.cell_rect_of(i).map(|r| (i.clone(), (r.left, r.top))))
+            .collect();
         self.touch_layout();
-        let moved = rf_core::desktop::arrival::move_across(&mut self.store.edit(), &b.specs, &mut self.resolved, &items, b.canvas, delta, to);
+        let moved = rf_core::desktop::arrival::move_across(
+            &mut self.store.edit(),
+            &b.specs,
+            &mut self.resolved,
+            &items,
+            b.canvas,
+            delta,
+            to,
+        );
         if !moved.is_empty() {
             self.rebuild_placed();
             self.sel.retain_existing(&self.placed);
@@ -440,13 +575,26 @@ impl DesktopView {
         // let go on another monitor: the icons that cannot leave as files are moved there
         if !inside
             && self.layout_only(&d.ids)
-            && let Some((to, _)) = self.backend.as_ref().and_then(|b| rf_core::desktop::arrival::monitor_under(&b.specs, b.canvas, d.cur))
+            && let Some((to, _)) = self
+                .backend
+                .as_ref()
+                .and_then(|b| rf_core::desktop::arrival::monitor_under(&b.specs, b.canvas, d.cur))
         {
             return self.move_icons_across(&d, to, cx);
         }
-        let cell = if inside { self.grid.as_ref().and_then(|g| g.snap(d.cur.0, d.cur.1, true)).map(|(c, _, _)| c) } else { None };
+        let cell = if inside {
+            self.grid
+                .as_ref()
+                .and_then(|g| g.snap(d.cur.0, d.cur.1, true))
+                .map(|(c, _, _)| c)
+        } else {
+            None
+        };
         let over = d.over.clone().or_else(|| self.over_at(d.cur, &d.ids));
-        let at = Where { over: over.as_ref(), cell };
+        let at = Where {
+            over: over.as_ref(),
+            cell,
+        };
         match drop::decide_icons(&d.ids, &at, d.files, self.read_only()) {
             DropAction::MoveIcons { .. } => {
                 let delta = (d.cur.0 - d.start.0, d.cur.1 - d.start.1);
@@ -470,8 +618,15 @@ impl DesktopView {
 
     // ---------- files dropped in from other programs ----------
 
-    pub(super) fn on_external_move(&mut self, ev: &DragMoveEvent<ExternalPaths>, cx: &mut Context<Self>) {
-        let pt = self.map.to_canvas(f32::from(ev.event.position.x), f32::from(ev.event.position.y));
+    pub(super) fn on_external_move(
+        &mut self,
+        ev: &DragMoveEvent<ExternalPaths>,
+        cx: &mut Context<Self>,
+    ) {
+        let pt = self.map.to_canvas(
+            f32::from(ev.event.position.x),
+            f32::from(ev.event.position.y),
+        );
         self.ext_hover = Some(pt);
         if let Some(dir) = self.backend.as_ref().and_then(|b| b.target_dir()) {
             let paths: Vec<PathBuf> = ev.drag(cx).paths().to_vec();
@@ -479,19 +634,31 @@ impl DesktopView {
             let (action, _, _) = self.plan_external(&paths, None, pt);
             let take_in = rf_win::dnd::default_transfer(&paths, &dir, false, false);
             let into_folder = match &action {
-                DropAction::HandTo { target, accepts: Accepts::Folder } => self.drop_target_folder(target, &paths, false, false).and_then(|(_, verdict)| verdict.ok()),
+                DropAction::HandTo {
+                    target,
+                    accepts: Accepts::Folder,
+                } => self
+                    .drop_target_folder(target, &paths, false, false)
+                    .and_then(|(_, verdict)| verdict.ok()),
                 _ => None,
             };
-            gpui_platform_windows::dnd_hint::set(match drop::effect_of(&action, take_in, into_folder) {
-                Effect::Refused => gpui_platform_windows::dnd_hint::NONE,
-                Effect::Copy => gpui_platform_windows::dnd_hint::COPY,
-                Effect::Move => gpui_platform_windows::dnd_hint::MOVE,
-            });
+            gpui_platform_windows::dnd_hint::set(
+                match drop::effect_of(&action, take_in, into_folder) {
+                    Effect::Refused => gpui_platform_windows::dnd_hint::NONE,
+                    Effect::Copy => gpui_platform_windows::dnd_hint::COPY,
+                    Effect::Move => gpui_platform_windows::dnd_hint::MOVE,
+                },
+            );
         }
         cx.notify();
     }
 
-    pub(super) fn on_external_drop_background(&mut self, paths: &ExternalPaths, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn on_external_drop_background(
+        &mut self,
+        paths: &ExternalPaths,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let pt = self.ext_hover.take().unwrap_or_else(|| {
             let m = window.mouse_position();
             self.map.to_canvas(f32::from(m.x), f32::from(m.y))
@@ -499,19 +666,34 @@ impl DesktopView {
         self.drop_external(paths.paths().to_vec(), None, pt, window, cx);
     }
 
-    pub(super) fn on_external_drop_on_tile(&mut self, id: &ItemId, paths: &ExternalPaths, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn on_external_drop_on_tile(
+        &mut self,
+        id: &ItemId,
+        paths: &ExternalPaths,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let pt = self.ext_hover.take().unwrap_or_else(|| {
             let m = window.mouse_position();
             self.map.to_canvas(f32::from(m.x), f32::from(m.y))
         });
-        let over = self.item(id).map(|it| Over { id: id.clone(), accepts: self.accepts_of_item(it) });
+        let over = self.item(id).map(|it| Over {
+            id: id.clone(),
+            accepts: self.accepts_of_item(it),
+        });
         self.drop_external(paths.paths().to_vec(), over, pt, window, cx);
     }
 
     /// The desktop's own items among `paths` (a path directly inside the Desktop folder or the Public one), if ALL of them are.
     fn own_items(&self, paths: &[PathBuf]) -> Option<Vec<ItemId>> {
         let b = self.backend.as_ref()?;
-        let same = |a: &std::path::Path, d: &Option<PathBuf>| d.as_deref().is_some_and(|d| a.to_string_lossy().trim_end_matches('\\').eq_ignore_ascii_case(d.to_string_lossy().trim_end_matches('\\')));
+        let same = |a: &std::path::Path, d: &Option<PathBuf>| {
+            d.as_deref().is_some_and(|d| {
+                a.to_string_lossy()
+                    .trim_end_matches('\\')
+                    .eq_ignore_ascii_case(d.to_string_lossy().trim_end_matches('\\'))
+            })
+        };
         let (user, public) = (b.dir_of(Origin::User), b.dir_of(Origin::Public));
         let mut out = Vec::new();
         for p in paths {
@@ -531,16 +713,42 @@ impl DesktopView {
 
     /// What dropping `paths` at the canvas point `pt` does (`over`: the item the drop landed on, when GPUI told which; else the item
     /// under the point), and which of the desktop's own items they are. Used by the pointer while dragging and by the drop itself.
-    fn plan_external(&self, paths: &[PathBuf], over: Option<Over>, pt: (i32, i32)) -> (DropAction, Vec<ItemId>, bool) {
+    fn plan_external(
+        &self,
+        paths: &[PathBuf],
+        over: Option<Over>,
+        pt: (i32, i32),
+    ) -> (DropAction, Vec<ItemId>, bool) {
         let own = self.own_items(paths);
         let ids = own.clone().unwrap_or_default();
         let over = over.or_else(|| self.over_at(pt, &[]));
-        let cell = if self.map.contains(pt) { self.grid.as_ref().and_then(|g| g.snap(pt.0, pt.1, true)).map(|(c, _, _)| c) } else { None };
-        let at = Where { over: over.as_ref(), cell };
-        (drop::decide_external(own.is_some(), &ids, &at, self.read_only()), ids, own.is_some())
+        let cell = if self.map.contains(pt) {
+            self.grid
+                .as_ref()
+                .and_then(|g| g.snap(pt.0, pt.1, true))
+                .map(|(c, _, _)| c)
+        } else {
+            None
+        };
+        let at = Where {
+            over: over.as_ref(),
+            cell,
+        };
+        (
+            drop::decide_external(own.is_some(), &ids, &at, self.read_only()),
+            ids,
+            own.is_some(),
+        )
     }
 
-    fn drop_external(&mut self, paths: Vec<PathBuf>, over: Option<Over>, pt: (i32, i32), window: &mut Window, cx: &mut Context<Self>) {
+    fn drop_external(
+        &mut self,
+        paths: Vec<PathBuf>,
+        over: Option<Over>,
+        pt: (i32, i32),
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if paths.is_empty() {
             return;
         }
@@ -555,7 +763,9 @@ impl DesktopView {
                     self.move_icons(&ids, delta, cx);
                 }
             }
-            DropAction::HandTo { target, accepts } => self.hand_to(&target, accepts, paths, window, cx),
+            DropAction::HandTo { target, accepts } => {
+                self.hand_to(&target, accepts, paths, window, cx)
+            }
             DropAction::TakeIn => self.take_in(paths, pt, window, cx),
             DropAction::Reject(why) => self.reject(why, cx),
         }

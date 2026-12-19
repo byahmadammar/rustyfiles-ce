@@ -10,7 +10,11 @@ use crate::doc_read::base64_encode;
 use crate::text::{escape_html, page};
 
 fn noun(n: usize) -> String {
-    if n == 1 { "1 picture is".to_string() } else { format!("{n} pictures are") }
+    if n == 1 {
+        "1 picture is".to_string()
+    } else {
+        format!("{n} pictures are")
+    }
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------
@@ -48,22 +52,53 @@ fn txt_lines(blocks: &[Block], pictures: &mut usize, tight: bool) -> Vec<String>
     let mut out: Vec<String> = Vec::new();
     for b in blocks {
         let lines: Vec<String> = match b {
-            Block::Heading(_, s) | Block::Para(s) => plain_spans(s).split('\n').map(String::from).collect(),
+            Block::Heading(_, s) | Block::Para(s) => {
+                plain_spans(s).split('\n').map(String::from).collect()
+            }
             Block::Code(c) => c.split('\n').map(|l| format!("    {l}")).collect(),
-            Block::Quote(inner) => txt_lines(inner, pictures, false).into_iter().map(|l| format!("> {l}")).collect(),
+            Block::Quote(inner) => txt_lines(inner, pictures, false)
+                .into_iter()
+                .map(|l| format!("> {l}"))
+                .collect(),
             Block::Rule => vec!["----------".to_string()],
             Block::Image(img) => {
                 *pictures += 1;
-                if img.alt.is_empty() { Vec::new() } else { vec![format!("[{}]", img.alt)] }
+                if img.alt.is_empty() {
+                    Vec::new()
+                } else {
+                    vec![format!("[{}]", img.alt)]
+                }
             }
-            Block::Table { rows, .. } => rows.iter().map(|r| r.iter().map(|c| plain_spans(c).replace('\n', " ")).collect::<Vec<_>>().join("\t")).collect(),
-            Block::List { ordered, start, items } => {
+            Block::Table { rows, .. } => rows
+                .iter()
+                .map(|r| {
+                    r.iter()
+                        .map(|c| plain_spans(c).replace('\n', " "))
+                        .collect::<Vec<_>>()
+                        .join("\t")
+                })
+                .collect(),
+            Block::List {
+                ordered,
+                start,
+                items,
+            } => {
                 let mut v = Vec::new();
                 for (n, item) in items.iter().enumerate() {
-                    let marker = if *ordered { format!("{}. ", *start as usize + n) } else { "- ".to_string() };
+                    let marker = if *ordered {
+                        format!("{}. ", *start as usize + n)
+                    } else {
+                        "- ".to_string()
+                    };
                     let inner = txt_lines(item, pictures, true);
                     for (j, l) in inner.into_iter().enumerate() {
-                        v.push(if j == 0 { format!("{marker}{l}") } else if l.is_empty() { l } else { format!("{}{l}", " ".repeat(marker.len())) });
+                        v.push(if j == 0 {
+                            format!("{marker}{l}")
+                        } else if l.is_empty() {
+                            l
+                        } else {
+                            format!("{}{l}", " ".repeat(marker.len()))
+                        });
                     }
                     if item.is_empty() {
                         v.push(marker.trim_end().to_string());
@@ -91,7 +126,10 @@ fn txt_lines(blocks: &[Block], pictures: &mut usize, tight: bool) -> Vec<String>
 fn md_escape(text: &str) -> String {
     let mut out = String::with_capacity(text.len() + 8);
     for c in text.chars() {
-        if matches!(c, '\\' | '`' | '*' | '_' | '[' | ']' | '<' | '>' | '|' | '~') {
+        if matches!(
+            c,
+            '\\' | '`' | '*' | '_' | '[' | ']' | '<' | '>' | '|' | '~'
+        ) {
             out.push('\\');
         }
         out.push(c);
@@ -111,7 +149,11 @@ fn md_escape_start(line: &str) -> String {
     } else {
         rest.to_string()
     };
-    let pad = if lead >= 4 { pad.replace(' ', "&#32;") } else { pad.to_string() };
+    let pad = if lead >= 4 {
+        pad.replace(' ', "&#32;")
+    } else {
+        pad.to_string()
+    };
     format!("{pad}{rest}")
 }
 
@@ -123,7 +165,15 @@ fn md_span(s: &Span) -> String {
         let t = s.text.trim_matches(|c: char| c == ' ' || c == '\t');
         let lead = &s.text[..s.text.len() - s.text.trim_start_matches([' ', '\t']).len()];
         let trail = &s.text[s.text.trim_end_matches([' ', '\t']).len()..];
-        (lead.to_string(), t.to_string(), if t.is_empty() { String::new() } else { trail.to_string() })
+        (
+            lead.to_string(),
+            t.to_string(),
+            if t.is_empty() {
+                String::new()
+            } else {
+                trail.to_string()
+            },
+        )
     };
     if core.is_empty() {
         return s.text.clone();
@@ -131,7 +181,11 @@ fn md_span(s: &Span) -> String {
     let mut body = if s.code {
         let longest = core.split(|c| c != '`').map(str::len).max().unwrap_or(0);
         let fence = "`".repeat(longest + 1);
-        let pad = if core.starts_with('`') || core.ends_with('`') { " " } else { "" };
+        let pad = if core.starts_with('`') || core.ends_with('`') {
+            " "
+        } else {
+            ""
+        };
         format!("{fence}{pad}{}{pad}{fence}", core.replace('\n', " "))
     } else {
         md_escape(&core).replace('\n', "\\\n")
@@ -144,7 +198,11 @@ fn md_span(s: &Span) -> String {
         body = format!("*{body}*");
     }
     if let Some(url) = &s.link {
-        let url = if url.contains([' ', '(', ')']) { format!("<{}>", url.replace('>', "%3E")) } else { url.clone() };
+        let url = if url.contains([' ', '(', ')']) {
+            format!("<{}>", url.replace('>', "%3E"))
+        } else {
+            url.clone()
+        };
         body = format!("[{body}]({url})");
     }
     format!("{lead}{body}{trail}")
@@ -170,45 +228,100 @@ fn md_lines(blocks: &[Block], pictures: &mut usize, tight: bool) -> Vec<String> 
     let mut out: Vec<String> = Vec::new();
     for b in blocks {
         let lines: Vec<String> = match b {
-            Block::Heading(level, s) => vec![format!("{} {}", "#".repeat((*level).clamp(1, 6) as usize), md_spans(s).replace("\\\n", " ").replace('\n', " "))],
-            Block::Para(s) => md_spans(s).split('\n').enumerate().map(|(i, l)| if i == 0 || l.is_empty() { md_escape_start(l) } else { md_escape_start(l) }).collect(),
+            Block::Heading(level, s) => vec![format!(
+                "{} {}",
+                "#".repeat((*level).clamp(1, 6) as usize),
+                md_spans(s).replace("\\\n", " ").replace('\n', " ")
+            )],
+            Block::Para(s) => md_spans(s)
+                .split('\n')
+                .enumerate()
+                .map(|(i, l)| {
+                    if i == 0 || l.is_empty() {
+                        md_escape_start(l)
+                    } else {
+                        md_escape_start(l)
+                    }
+                })
+                .collect(),
             Block::Code(c) => {
-                let longest = c.lines().map(|l| l.chars().take_while(|&ch| ch == '`').count()).max().unwrap_or(0);
+                let longest = c
+                    .lines()
+                    .map(|l| l.chars().take_while(|&ch| ch == '`').count())
+                    .max()
+                    .unwrap_or(0);
                 let fence = "`".repeat(longest.max(2) + 1);
                 let mut v = vec![fence.clone()];
                 v.extend(c.split('\n').map(String::from));
                 v.push(fence);
                 v
             }
-            Block::Quote(inner) => md_lines(inner, pictures, false).into_iter().map(|l| if l.is_empty() { ">".to_string() } else { format!("> {l}") }).collect(),
+            Block::Quote(inner) => md_lines(inner, pictures, false)
+                .into_iter()
+                .map(|l| {
+                    if l.is_empty() {
+                        ">".to_string()
+                    } else {
+                        format!("> {l}")
+                    }
+                })
+                .collect(),
             Block::Rule => vec!["---".to_string()],
             Block::Image(img) => {
                 *pictures += 1;
-                if img.alt.is_empty() { Vec::new() } else { vec![format!("*[{}]*", md_escape(&img.alt))] }
+                if img.alt.is_empty() {
+                    Vec::new()
+                } else {
+                    vec![format!("*[{}]*", md_escape(&img.alt))]
+                }
             }
             Block::Table { rows, .. } => {
                 let cols = rows.iter().map(Vec::len).max().unwrap_or(0);
-                let cell = |r: &Vec<Vec<Span>>, i: usize| r.get(i).map(|c| md_spans(c).replace("\\\n", "<br>").replace('\n', "<br>")).unwrap_or_default();
+                let cell = |r: &Vec<Vec<Span>>, i: usize| {
+                    r.get(i)
+                        .map(|c| md_spans(c).replace("\\\n", "<br>").replace('\n', "<br>"))
+                        .unwrap_or_default()
+                };
                 let mut v = Vec::new();
                 for (ri, r) in rows.iter().enumerate() {
-                    v.push(format!("| {} |", (0..cols).map(|i| cell(r, i)).collect::<Vec<_>>().join(" | ")));
+                    v.push(format!(
+                        "| {} |",
+                        (0..cols)
+                            .map(|i| cell(r, i))
+                            .collect::<Vec<_>>()
+                            .join(" | ")
+                    ));
                     if ri == 0 {
                         v.push(format!("|{}|", vec![" --- "; cols].join("|")));
                     }
                 }
                 v
             }
-            Block::List { ordered, start, items } => {
+            Block::List {
+                ordered,
+                start,
+                items,
+            } => {
                 let mut v = Vec::new();
                 for (n, item) in items.iter().enumerate() {
-                    let marker = if *ordered { format!("{}. ", *start as usize + n) } else { "- ".to_string() };
+                    let marker = if *ordered {
+                        format!("{}. ", *start as usize + n)
+                    } else {
+                        "- ".to_string()
+                    };
                     let mut inner = md_lines(item, pictures, true);
                     // (a list item's first line is written after the marker: its own start needs no escape from the marker's sake)
                     if inner.is_empty() {
                         inner.push(String::new());
                     }
                     for (j, l) in inner.into_iter().enumerate() {
-                        v.push(if j == 0 { format!("{marker}{l}") } else if l.is_empty() { l } else { format!("{}{l}", " ".repeat(marker.len())) });
+                        v.push(if j == 0 {
+                            format!("{marker}{l}")
+                        } else if l.is_empty() {
+                            l
+                        } else {
+                            format!("{}{l}", " ".repeat(marker.len()))
+                        });
                     }
                 }
                 v
@@ -313,7 +426,11 @@ fn html_blocks(blocks: &[Block], out: &mut String) {
                 }
                 out.push_str("</table>\n");
             }
-            Block::List { ordered, start, items } => {
+            Block::List {
+                ordered,
+                start,
+                items,
+            } => {
                 let tag = if *ordered { "ol" } else { "ul" };
                 if *ordered && *start != 1 {
                     let _ = writeln!(out, "<ol start=\"{start}\">");
@@ -381,7 +498,11 @@ const CODE_FONT: &str = "<w:rFonts w:ascii=\"Consolas\" w:hAnsi=\"Consolas\" w:c
 
 impl DocxOut {
     fn rel(&mut self, target: String, external: bool) -> String {
-        if let Some((id, ..)) = self.rels.iter().find(|(_, t, e)| *t == target && *e == external) {
+        if let Some((id, ..)) = self
+            .rels
+            .iter()
+            .find(|(_, t, e)| *t == target && *e == external)
+        {
             return id.clone();
         }
         let id = format!("rId{}", self.next_rel + 10);
@@ -411,7 +532,11 @@ impl DocxOut {
         if s.code {
             props.push_str("<w:sz w:val=\"20\"/>");
         }
-        let rpr = if props.is_empty() { String::new() } else { format!("<w:rPr>{props}</w:rPr>") };
+        let rpr = if props.is_empty() {
+            String::new()
+        } else {
+            format!("<w:rPr>{props}</w:rPr>")
+        };
         let mut run = String::new();
         for (i, line) in s.text.split('\n').enumerate() {
             if i > 0 {
@@ -420,7 +545,11 @@ impl DocxOut {
             let _ = write!(run, "<w:t xml:space=\"preserve\">{}</w:t>", xml_esc(line));
         }
         let run = format!("<w:r>{rpr}{run}</w:r>");
-        match s.link.as_ref().filter(|u| safe_href(u) && !u.starts_with('#')) {
+        match s
+            .link
+            .as_ref()
+            .filter(|u| safe_href(u) && !u.starts_with('#'))
+        {
             Some(url) => {
                 let id = self.rel(url.clone(), true);
                 let _ = write!(out, "<w:hyperlink r:id=\"{id}\">{run}</w:hyperlink>");
@@ -455,7 +584,11 @@ impl DocxOut {
         let (w, h) = (w.max(9525), h.max(9525));
         self.next_doc_pr += 1;
         let pid = self.next_doc_pr;
-        let ind = if indent > 0 { format!("<w:pPr><w:ind w:left=\"{indent}\"/></w:pPr>") } else { String::new() };
+        let ind = if indent > 0 {
+            format!("<w:pPr><w:ind w:left=\"{indent}\"/></w:pPr>")
+        } else {
+            String::new()
+        };
         let _ = write!(
             out,
             "<w:p>{ind}<w:r><w:drawing><wp:inline distT=\"0\" distB=\"0\" distL=\"0\" distR=\"0\"><wp:extent cx=\"{w}\" cy=\"{h}\"/><wp:docPr id=\"{pid}\" name=\"Picture {pid}\" descr=\"{}\"/><wp:cNvGraphicFramePr><a:graphicFrameLocks noChangeAspect=\"1\"/></wp:cNvGraphicFramePr><a:graphic><a:graphicData uri=\"http://schemas.openxmlformats.org/drawingml/2006/picture\"><pic:pic><pic:nvPicPr><pic:cNvPr id=\"{pid}\" name=\"image{n}.{}\"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed=\"{id}\"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"{w}\" cy=\"{h}\"/></a:xfrm><a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>",
@@ -465,8 +598,21 @@ impl DocxOut {
     }
 
     /// `indent` is the left indent in twips of everything written (a quote, the text of a list item).
-    fn blocks(&mut self, blocks: &[Block], indent: u32, quote: bool, num: Option<(u32, u32)>, out: &mut String) {
-        let ind = |extra: u32| if indent + extra > 0 { format!("<w:ind w:left=\"{}\"/>", indent + extra) } else { String::new() };
+    fn blocks(
+        &mut self,
+        blocks: &[Block],
+        indent: u32,
+        quote: bool,
+        num: Option<(u32, u32)>,
+        out: &mut String,
+    ) {
+        let ind = |extra: u32| {
+            if indent + extra > 0 {
+                format!("<w:ind w:left=\"{}\"/>", indent + extra)
+            } else {
+                String::new()
+            }
+        };
         for b in blocks {
             match b {
                 Block::Heading(l, s) => {
@@ -543,11 +689,23 @@ impl DocxOut {
                 out.push_str("<w:trPr><w:tblHeader/></w:trPr>");
             }
             for ci in 0..cols {
-                let shade = if head { "<w:shd w:val=\"clear\" w:color=\"auto\" w:fill=\"E7E6E6\"/>" } else { "" };
-                let _ = write!(out, "<w:tc><w:tcPr><w:tcW w:w=\"0\" w:type=\"auto\"/>{shade}</w:tcPr>");
+                let shade = if head {
+                    "<w:shd w:val=\"clear\" w:color=\"auto\" w:fill=\"E7E6E6\"/>"
+                } else {
+                    ""
+                };
+                let _ = write!(
+                    out,
+                    "<w:tc><w:tcPr><w:tcW w:w=\"0\" w:type=\"auto\"/>{shade}</w:tcPr>"
+                );
                 let empty = Vec::new();
                 let cell = row.get(ci).unwrap_or(&empty);
-                self.para(cell, "<w:spacing w:before=\"40\" w:after=\"40\"/>", head, out);
+                self.para(
+                    cell,
+                    "<w:spacing w:before=\"40\" w:after=\"40\"/>",
+                    head,
+                    out,
+                );
                 out.push_str("</w:tc>");
             }
             out.push_str("</w:tr>");
@@ -578,8 +736,12 @@ const DOCX_STYLES: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="ye
 
 /// The numbering part: abstract 0 is the bullets, abstract 1 the numbers; `nums` are the numbered lists (each begins at its own start).
 fn docx_numbering(nums: &[(u32, u32, u32)]) -> String {
-    let mut s = String::from("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<w:numbering xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\">");
-    s.push_str("<w:abstractNum w:abstractNumId=\"0\"><w:multiLevelType w:val=\"hybridMultilevel\"/>");
+    let mut s = String::from(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<w:numbering xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\">",
+    );
+    s.push_str(
+        "<w:abstractNum w:abstractNumId=\"0\"><w:multiLevelType w:val=\"hybridMultilevel\"/>",
+    );
     for l in 0..9u32 {
         let marker = ["\u{2022}", "\u{25E6}", "\u{25AA}"][l as usize % 3];
         let _ = write!(
@@ -600,7 +762,10 @@ fn docx_numbering(nums: &[(u32, u32, u32)]) -> String {
     }
     s.push_str("</w:abstractNum><w:num w:numId=\"1\"><w:abstractNumId w:val=\"0\"/></w:num>");
     for (id, start, level) in nums {
-        let _ = write!(s, "<w:num w:numId=\"{id}\"><w:abstractNumId w:val=\"1\"/><w:lvlOverride w:ilvl=\"{level}\"><w:startOverride w:val=\"{start}\"/></w:lvlOverride></w:num>");
+        let _ = write!(
+            s,
+            "<w:num w:numId=\"{id}\"><w:abstractNumId w:val=\"1\"/><w:lvlOverride w:ilvl=\"{level}\"><w:startOverride w:val=\"{start}\"/></w:lvlOverride></w:num>"
+        );
     }
     s.push_str("</w:numbering>");
     s
@@ -608,7 +773,14 @@ fn docx_numbering(nums: &[(u32, u32, u32)]) -> String {
 
 /// A document as a DOCX file's bytes.
 pub fn docx(doc: &Document, _notes: &mut Vec<String>) -> anyhow::Result<Vec<u8>> {
-    let mut o = DocxOut { rels: Vec::new(), media: Vec::new(), nums: Vec::new(), next_rel: 0, next_num: 1, next_doc_pr: 0 };
+    let mut o = DocxOut {
+        rels: Vec::new(),
+        media: Vec::new(),
+        nums: Vec::new(),
+        next_rel: 0,
+        next_num: 1,
+        next_doc_pr: 0,
+    };
     let mut body = String::new();
     o.blocks(&doc.blocks, 0, false, None, &mut body);
     let document = format!(
@@ -619,8 +791,16 @@ pub fn docx(doc: &Document, _notes: &mut Vec<String>) -> anyhow::Result<Vec<u8>>
     );
     for (id, target, external) in &o.rels {
         let kind = if *external { "hyperlink" } else { "image" };
-        let mode = if *external { " TargetMode=\"External\"" } else { "" };
-        let _ = write!(rels, "<Relationship Id=\"{id}\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/{kind}\" Target=\"{}\"{mode}/>", xml_esc(target));
+        let mode = if *external {
+            " TargetMode=\"External\""
+        } else {
+            ""
+        };
+        let _ = write!(
+            rels,
+            "<Relationship Id=\"{id}\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/{kind}\" Target=\"{}\"{mode}/>",
+            xml_esc(target)
+        );
     }
     rels.push_str("</Relationships>");
     let title = xml_esc(&doc.title);
@@ -631,19 +811,26 @@ pub fn docx(doc: &Document, _notes: &mut Vec<String>) -> anyhow::Result<Vec<u8>>
     let root_rels = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"word/document.xml\"/><Relationship Id=\"rId2\" Type=\"http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties\" Target=\"docProps/core.xml\"/></Relationships>";
 
     let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
-    let deflated = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
-    let stored = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
-    let mut put = |name: &str, data: &[u8], opts: zip::write::SimpleFileOptions| -> anyhow::Result<()> {
-        zip.start_file(name, opts)?;
-        zip.write_all(data)?;
-        Ok(())
-    };
+    let deflated = zip::write::SimpleFileOptions::default()
+        .compression_method(zip::CompressionMethod::Deflated);
+    let stored =
+        zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+    let mut put =
+        |name: &str, data: &[u8], opts: zip::write::SimpleFileOptions| -> anyhow::Result<()> {
+            zip.start_file(name, opts)?;
+            zip.write_all(data)?;
+            Ok(())
+        };
     put("[Content_Types].xml", content_types.as_bytes(), deflated)?;
     put("_rels/.rels", root_rels.as_bytes(), deflated)?;
     put("word/document.xml", document.as_bytes(), deflated)?;
     put("word/_rels/document.xml.rels", rels.as_bytes(), deflated)?;
     put("word/styles.xml", DOCX_STYLES.as_bytes(), deflated)?;
-    put("word/numbering.xml", docx_numbering(&o.nums).as_bytes(), deflated)?;
+    put(
+        "word/numbering.xml",
+        docx_numbering(&o.nums).as_bytes(),
+        deflated,
+    )?;
     put("docProps/core.xml", core.as_bytes(), deflated)?;
     for (name, data) in &o.media {
         // (pictures are compressed already)
@@ -672,7 +859,9 @@ mod tests {
                 Block::Code(c) => out.push(c.clone()),
                 Block::Quote(i) => i.iter().for_each(|b| walk(b, out)),
                 Block::List { items, .. } => items.iter().flatten().for_each(|b| walk(b, out)),
-                Block::Table { rows, .. } => rows.iter().flatten().for_each(|c| out.push(spans_text(c))),
+                Block::Table { rows, .. } => {
+                    rows.iter().flatten().for_each(|c| out.push(spans_text(c)))
+                }
                 _ => {}
             }
         }
@@ -689,16 +878,39 @@ mod tests {
         let back = doc_read::docx(&bytes).unwrap();
         assert_eq!(texts(&d), texts(&back), "the same text, in the same order");
         assert!(matches!(&back.blocks[0], Block::Heading(1, _)));
-        let Block::Para(p) = &back.blocks[1] else { panic!("{:?}", back.blocks[1]) };
+        let Block::Para(p) = &back.blocks[1] else {
+            panic!("{:?}", back.blocks[1])
+        };
         assert!(p.iter().any(|s| s.bold && s.text == "kalın"));
         assert!(p.iter().any(|s| s.italic && s.text == "eğik"));
         assert!(p.iter().any(|s| s.code && s.text == "kod"));
-        assert!(p.iter().any(|s| s.link.as_deref() == Some("https://example.com/a")));
-        assert!(back.blocks.iter().any(|b| matches!(b, Block::Table { rows, .. } if rows.len() == 2)));
-        let lists: Vec<_> = back.blocks.iter().filter(|b| matches!(b, Block::List { .. })).collect();
+        assert!(
+            p.iter()
+                .any(|s| s.link.as_deref() == Some("https://example.com/a"))
+        );
+        assert!(
+            back.blocks
+                .iter()
+                .any(|b| matches!(b, Block::Table { rows, .. } if rows.len() == 2))
+        );
+        let lists: Vec<_> = back
+            .blocks
+            .iter()
+            .filter(|b| matches!(b, Block::List { .. }))
+            .collect();
         assert_eq!(lists.len(), 2, "a bulleted list and a numbered one");
-        let Block::List { ordered: false, items, .. } = lists[0] else { panic!() };
-        assert!(matches!(items[1].last(), Some(Block::List { ordered: true, items, .. }) if items.len() == 2), "the nested numbered list");
+        let Block::List {
+            ordered: false,
+            items,
+            ..
+        } = lists[0]
+        else {
+            panic!()
+        };
+        assert!(
+            matches!(items[1].last(), Some(Block::List { ordered: true, items, .. }) if items.len() == 2),
+            "the nested numbered list"
+        );
     }
 
     #[test]
@@ -711,7 +923,13 @@ mod tests {
 
     #[test]
     fn markdown_escapes_what_would_be_read_as_markdown() {
-        let d = Document { blocks: vec![Block::Para(vec![Span::plain("1. not a list *nor* [this](x) # no")]), Block::Para(vec![Span::plain("- dash first")])], ..Document::default() };
+        let d = Document {
+            blocks: vec![
+                Block::Para(vec![Span::plain("1. not a list *nor* [this](x) # no")]),
+                Block::Para(vec![Span::plain("- dash first")]),
+            ],
+            ..Document::default()
+        };
         let md = markdown(&d, &mut Vec::new());
         let back = doc_read::markdown(&md, None);
         assert_eq!(texts(&d), texts(&back), "{md}");
@@ -723,7 +941,11 @@ mod tests {
     fn html_and_txt_carry_the_words() {
         let d = sample();
         let h = html(&d);
-        assert!(h.contains("<h1>Başlık İğş</h1>") && h.contains("<strong>kalın</strong>") && h.contains("<a href=\"https://example.com/a\">"));
+        assert!(
+            h.contains("<h1>Başlık İğş</h1>")
+                && h.contains("<strong>kalın</strong>")
+                && h.contains("<a href=\"https://example.com/a\">")
+        );
         let back = doc_read::html(&h, None);
         assert_eq!(texts(&d), texts(&back));
         let t = txt(&d, &mut Vec::new());
@@ -735,11 +957,21 @@ mod tests {
     fn a_picture_travels_to_docx_and_html_and_is_counted_for_text() {
         // a 2x2 PNG made here
         let mut png = std::io::Cursor::new(Vec::new());
-        image::RgbaImage::from_pixel(2, 2, image::Rgba([200, 30, 30, 255])).write_to(&mut png, image::ImageFormat::Png).unwrap();
+        image::RgbaImage::from_pixel(2, 2, image::Rgba([200, 30, 30, 255]))
+            .write_to(&mut png, image::ImageFormat::Png)
+            .unwrap();
         let img = doc_read::image_from_bytes(png.into_inner(), "red").unwrap();
-        let d = Document { blocks: vec![Block::Para(vec![Span::plain("before")]), Block::Image(img.clone())], ..Document::default() };
+        let d = Document {
+            blocks: vec![
+                Block::Para(vec![Span::plain("before")]),
+                Block::Image(img.clone()),
+            ],
+            ..Document::default()
+        };
         let back = doc_read::docx(&docx(&d, &mut Vec::new()).unwrap()).unwrap();
-        assert!(matches!(back.blocks.last(), Some(Block::Image(i)) if i.width == 2 && i.height == 2));
+        assert!(
+            matches!(back.blocks.last(), Some(Block::Image(i)) if i.width == 2 && i.height == 2)
+        );
         assert!(html(&d).contains("data:image/png;base64,"));
         let mut notes = Vec::new();
         let t = txt(&d, &mut notes);

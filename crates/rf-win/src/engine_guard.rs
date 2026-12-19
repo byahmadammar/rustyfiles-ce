@@ -82,7 +82,9 @@ pub fn plan(op: Op, shell_present: bool) -> Plan {
     }
     match op {
         Op::Rename | Op::PermanentDelete => Plan::Own,
-        Op::RecycleDelete | Op::Copy | Op::Move | Op::RestoreFromBin | Op::DeleteFromBin => Plan::Refuse,
+        Op::RecycleDelete | Op::Copy | Op::Move | Op::RestoreFromBin | Op::DeleteFromBin => {
+            Plan::Refuse
+        }
     }
 }
 
@@ -94,7 +96,11 @@ pub struct NoShellEngine {
 
 impl std::fmt::Display for NoShellEngine {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{} needs the Windows shell (Explorer), and no shell is running. Nothing was changed.", self.op.what())
+        write!(
+            f,
+            "{} needs the Windows shell (Explorer), and no shell is running. Nothing was changed.",
+            self.op.what()
+        )
     }
 }
 
@@ -119,10 +125,20 @@ impl std::fmt::Display for PartlyDone {
         };
         match self.op {
             Op::Copy | Op::Move => {
-                let verb = if self.op == Op::Copy { "copied" } else { "moved" };
-                write!(f, "{items} could not be {verb} because that needs the Windows shell (Explorer), and no shell is running. Everything else was done.")
+                let verb = if self.op == Op::Copy {
+                    "copied"
+                } else {
+                    "moved"
+                };
+                write!(
+                    f,
+                    "{items} could not be {verb} because that needs the Windows shell (Explorer), and no shell is running. Everything else was done."
+                )
             }
-            _ => write!(f, "{items} could not be deleted (locked, read-only or access denied); the rest was deleted. No shell is running to show details."),
+            _ => write!(
+                f,
+                "{items} could not be deleted (locked, read-only or access denied); the rest was deleted. No shell is running to show details."
+            ),
         }
     }
 }
@@ -185,7 +201,9 @@ pub fn not_run_without_shell(test: &str) -> bool {
     if shell_present() {
         return false;
     }
-    eprintln!("NOT RUN: {test} needs the Windows shell (the engine of IFileOperation / the shell's window list), and no shell window exists on this machine now");
+    eprintln!(
+        "NOT RUN: {test} needs the Windows shell (the engine of IFileOperation / the shell's window list), and no shell window exists on this machine now"
+    );
     true
 }
 
@@ -203,7 +221,11 @@ pub struct Life {
 
 impl Life {
     pub fn new() -> Arc<Life> {
-        Arc::new(Life { started: AtomicBool::new(false), beat_ms: AtomicU64::new(0), born: Instant::now() })
+        Arc::new(Life {
+            started: AtomicBool::new(false),
+            beat_ms: AtomicU64::new(0),
+            born: Instant::now(),
+        })
     }
 
     /// The engine did something.
@@ -220,24 +242,36 @@ impl Life {
     /// delete was reported as a stalled engine while it was still being prepared (issue 903). The limit now counts from the last
     /// item found, so only a job that stops making progress at all is given up on.
     pub fn beat(&self) {
-        self.beat_ms.store(self.born.elapsed().as_millis() as u64, Ordering::Release);
+        self.beat_ms
+            .store(self.born.elapsed().as_millis() as u64, Ordering::Release);
     }
 
     /// How long nothing has happened: since the job's last beat, or since it began.
     fn quiet_for(&self) -> Duration {
-        self.born.elapsed().saturating_sub(Duration::from_millis(self.beat_ms.load(Ordering::Acquire)))
+        self.born
+            .elapsed()
+            .saturating_sub(Duration::from_millis(self.beat_ms.load(Ordering::Acquire)))
     }
 }
 
 /// Runs `job` on a thread of its own and waits for its result, but gives up with [`EngineStalled`] when `life` has not been signalled
 /// within `limit`. `poll`: how often the wait looks (the real callers use 100 ms).
-pub fn supervise_with<T: Send + 'static>(op: Op, life: Arc<Life>, limit: Duration, poll: Duration, job: impl FnOnce() -> anyhow::Result<T> + Send + 'static) -> anyhow::Result<T> {
+pub fn supervise_with<T: Send + 'static>(
+    op: Op,
+    life: Arc<Life>,
+    limit: Duration,
+    poll: Duration,
+    job: impl FnOnce() -> anyhow::Result<T> + Send + 'static,
+) -> anyhow::Result<T> {
     let (tx, rx) = std::sync::mpsc::channel::<anyhow::Result<T>>();
-    let spawned = std::thread::Builder::new().name("rf-shell-engine".into()).spawn(move || {
-        // (a panic inside the job must reach the caller as an error and not as a closed channel that looks like a stall)
-        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(job)).unwrap_or_else(|_| Err(anyhow::anyhow!("the shell file engine's job panicked")));
-        let _ = tx.send(r);
-    });
+    let spawned = std::thread::Builder::new()
+        .name("rf-shell-engine".into())
+        .spawn(move || {
+            // (a panic inside the job must reach the caller as an error and not as a closed channel that looks like a stall)
+            let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(job))
+                .unwrap_or_else(|_| Err(anyhow::anyhow!("the shell file engine's job panicked")));
+            let _ = tx.send(r);
+        });
     if let Err(e) = spawned {
         anyhow::bail!("the shell file engine's thread did not start: {e}");
     }
@@ -248,17 +282,27 @@ pub fn supervise_with<T: Send + 'static>(op: Op, life: Arc<Life>, limit: Duratio
             Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
                 if !life.alive() && began.elapsed() >= limit && life.quiet_for() >= limit {
                     let waited = began.elapsed();
-                    log::warn!("shell engine: {} did not start in {} s; the caller is told, the engine's thread is left", op.what(), waited.as_secs());
+                    log::warn!(
+                        "shell engine: {} did not start in {} s; the caller is told, the engine's thread is left",
+                        op.what(),
+                        waited.as_secs()
+                    );
                     return Err(EngineStalled { op, waited }.into());
                 }
             }
-            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => anyhow::bail!("the shell file engine's thread ended without an answer"),
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+                anyhow::bail!("the shell file engine's thread ended without an answer")
+            }
         }
     }
 }
 
 /// [`supervise_with`] with the real limit and poll.
-pub fn supervise<T: Send + 'static>(op: Op, life: Arc<Life>, job: impl FnOnce() -> anyhow::Result<T> + Send + 'static) -> anyhow::Result<T> {
+pub fn supervise<T: Send + 'static>(
+    op: Op,
+    life: Arc<Life>,
+    job: impl FnOnce() -> anyhow::Result<T> + Send + 'static,
+) -> anyhow::Result<T> {
     supervise_with(op, life, START_LIMIT, Duration::from_millis(100), job)
 }
 
@@ -268,63 +312,143 @@ mod tests {
 
     #[test]
     fn with_a_shell_everything_goes_to_the_engine() {
-        for op in [Op::Rename, Op::PermanentDelete, Op::RecycleDelete, Op::Copy, Op::Move, Op::RestoreFromBin, Op::DeleteFromBin] {
+        for op in [
+            Op::Rename,
+            Op::PermanentDelete,
+            Op::RecycleDelete,
+            Op::Copy,
+            Op::Move,
+            Op::RestoreFromBin,
+            Op::DeleteFromBin,
+        ] {
             assert_eq!(plan(op, true), Plan::Shell, "{op:?}");
         }
     }
 
     #[test]
     fn without_a_shell_each_kind_has_its_own_answer() {
-        assert_eq!(plan(Op::Rename, false), Plan::Own, "a rename is a plain file call");
-        assert_eq!(plan(Op::PermanentDelete, false), Plan::Own, "our parallel delete does it");
-        for op in [Op::RecycleDelete, Op::Copy, Op::Move, Op::RestoreFromBin, Op::DeleteFromBin] {
-            assert_eq!(plan(op, false), Plan::Refuse, "{op:?} must be refused, never started");
+        assert_eq!(
+            plan(Op::Rename, false),
+            Plan::Own,
+            "a rename is a plain file call"
+        );
+        assert_eq!(
+            plan(Op::PermanentDelete, false),
+            Plan::Own,
+            "our parallel delete does it"
+        );
+        for op in [
+            Op::RecycleDelete,
+            Op::Copy,
+            Op::Move,
+            Op::RestoreFromBin,
+            Op::DeleteFromBin,
+        ] {
+            assert_eq!(
+                plan(op, false),
+                Plan::Refuse,
+                "{op:?} must be refused, never started"
+            );
         }
     }
 
     #[test]
     fn a_partly_done_operation_never_says_nothing_was_changed() {
-        let copy = PartlyDone { op: Op::Copy, left: Some(2) }.to_string();
-        assert!(copy.starts_with("2 items could not be copied") && copy.contains("Everything else was done"), "{copy}");
+        let copy = PartlyDone {
+            op: Op::Copy,
+            left: Some(2),
+        }
+        .to_string();
+        assert!(
+            copy.starts_with("2 items could not be copied")
+                && copy.contains("Everything else was done"),
+            "{copy}"
+        );
         assert!(!copy.contains("Nothing was changed"));
-        let mv = PartlyDone { op: Op::Move, left: Some(1) }.to_string();
+        let mv = PartlyDone {
+            op: Op::Move,
+            left: Some(1),
+        }
+        .to_string();
         assert!(mv.starts_with("1 item could not be moved"), "{mv}");
-        let del = PartlyDone { op: Op::PermanentDelete, left: None }.to_string();
-        assert!(del.starts_with("Some items could not be deleted") && !del.contains("Nothing was changed"), "{del}");
+        let del = PartlyDone {
+            op: Op::PermanentDelete,
+            left: None,
+        }
+        .to_string();
+        assert!(
+            del.starts_with("Some items could not be deleted")
+                && !del.contains("Nothing was changed"),
+            "{del}"
+        );
     }
 
     #[test]
     fn the_messages_say_what_is_true() {
-        let m = NoShellEngine { op: Op::RecycleDelete }.to_string();
-        assert!(m.contains("Recycle Bin") && m.contains("no shell is running") && m.contains("Nothing was changed"), "{m}");
-        let s = EngineStalled { op: Op::Copy, waited: Duration::from_secs(60) }.to_string();
+        let m = NoShellEngine {
+            op: Op::RecycleDelete,
+        }
+        .to_string();
+        assert!(
+            m.contains("Recycle Bin")
+                && m.contains("no shell is running")
+                && m.contains("Nothing was changed"),
+            "{m}"
+        );
+        let s = EngineStalled {
+            op: Op::Copy,
+            waited: Duration::from_secs(60),
+        }
+        .to_string();
         assert!(s.contains("60 s") && s.contains("may still finish"), "{s}");
     }
 
     #[test]
     fn a_job_that_answers_is_not_hurried() {
-        let r = supervise_with(Op::Rename, Life::new(), Duration::from_millis(50), Duration::from_millis(5), || Ok(7));
+        let r = supervise_with(
+            Op::Rename,
+            Life::new(),
+            Duration::from_millis(50),
+            Duration::from_millis(5),
+            || Ok(7),
+        );
         assert_eq!(r.unwrap(), 7);
         // alive: a long job after its first sign of life is waited for
         let life = Life::new();
         let l2 = life.clone();
-        let r = supervise_with(Op::Copy, life, Duration::from_millis(50), Duration::from_millis(5), move || {
-            l2.signal();
-            std::thread::sleep(Duration::from_millis(300));
-            Ok("done")
-        });
+        let r = supervise_with(
+            Op::Copy,
+            life,
+            Duration::from_millis(50),
+            Duration::from_millis(5),
+            move || {
+                l2.signal();
+                std::thread::sleep(Duration::from_millis(300));
+                Ok("done")
+            },
+        );
         assert_eq!(r.unwrap(), "done", "no limit once the engine has started");
     }
 
     #[test]
     fn an_engine_that_never_starts_ends_the_wait_and_says_so() {
         let t = Instant::now();
-        let r = supervise_with(Op::Rename, Life::new(), Duration::from_millis(100), Duration::from_millis(5), || {
-            std::thread::sleep(Duration::from_secs(3));
-            Ok(())
-        });
+        let r = supervise_with(
+            Op::Rename,
+            Life::new(),
+            Duration::from_millis(100),
+            Duration::from_millis(5),
+            || {
+                std::thread::sleep(Duration::from_secs(3));
+                Ok(())
+            },
+        );
         let e = r.expect_err("a stall");
-        assert!(t.elapsed() < Duration::from_secs(2), "the caller was held for {:?}", t.elapsed());
+        assert!(
+            t.elapsed() < Duration::from_secs(2),
+            "the caller was held for {:?}",
+            t.elapsed()
+        );
         let stalled = e.downcast_ref::<EngineStalled>().expect("the typed error");
         assert_eq!(stalled.op, Op::Rename);
     }
@@ -334,21 +458,39 @@ mod tests {
         // (issue 903: a phone's thousands of items took longer than the limit to look up, before the engine had anything to start)
         let life = Life::new();
         let beating = life.clone();
-        let r = supervise_with(Op::PermanentDelete, life, Duration::from_millis(100), Duration::from_millis(5), move || {
-            for _ in 0..10 {
-                std::thread::sleep(Duration::from_millis(40));
-                beating.beat();
-            }
-            Ok(7)
-        });
+        let r = supervise_with(
+            Op::PermanentDelete,
+            life,
+            Duration::from_millis(100),
+            Duration::from_millis(5),
+            move || {
+                for _ in 0..10 {
+                    std::thread::sleep(Duration::from_millis(40));
+                    beating.beat();
+                }
+                Ok(7)
+            },
+        );
         assert_eq!(r.expect("no stall while the items keep coming"), 7);
     }
 
     #[test]
     fn a_panic_and_a_job_error_come_back_as_errors() {
-        let r = supervise_with::<()>(Op::Move, Life::new(), Duration::from_secs(5), Duration::from_millis(5), || panic!("boom"));
+        let r = supervise_with::<()>(
+            Op::Move,
+            Life::new(),
+            Duration::from_secs(5),
+            Duration::from_millis(5),
+            || panic!("boom"),
+        );
         assert!(r.unwrap_err().to_string().contains("panicked"));
-        let r = supervise_with::<()>(Op::Move, Life::new(), Duration::from_secs(5), Duration::from_millis(5), || anyhow::bail!("the item is gone"));
+        let r = supervise_with::<()>(
+            Op::Move,
+            Life::new(),
+            Duration::from_secs(5),
+            Duration::from_millis(5),
+            || anyhow::bail!("the item is gone"),
+        );
         assert_eq!(r.unwrap_err().to_string(), "the item is gone");
     }
 

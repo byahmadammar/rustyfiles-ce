@@ -37,7 +37,9 @@ impl MenuPoint {
         let held = self.0.take();
         match via {
             Via::Keyboard => None,
-            Via::Menu => held.filter(|(_, at)| now.saturating_duration_since(*at) < FRESH).map(|(p, _)| p),
+            Via::Menu => held
+                .filter(|(_, at)| now.saturating_duration_since(*at) < FRESH)
+                .map(|(p, _)| p),
         }
     }
 }
@@ -51,8 +53,15 @@ mod tests {
         let t0 = Instant::now();
         let mut m = MenuPoint::default();
         m.set((10, 20), t0);
-        assert_eq!(m.take(Via::Menu, t0 + Duration::from_secs(3)), Some((10, 20)));
-        assert_eq!(m.take(Via::Menu, t0 + Duration::from_secs(4)), None, "spent");
+        assert_eq!(
+            m.take(Via::Menu, t0 + Duration::from_secs(3)),
+            Some((10, 20))
+        );
+        assert_eq!(
+            m.take(Via::Menu, t0 + Duration::from_secs(4)),
+            None,
+            "spent"
+        );
     }
 
     #[test]
@@ -60,8 +69,16 @@ mod tests {
         let t0 = Instant::now();
         let mut m = MenuPoint::default();
         m.set((10, 20), t0);
-        assert_eq!(m.take(Via::Keyboard, t0), None, "Ctrl+V after a right click goes to the first free cell");
-        assert_eq!(m.take(Via::Menu, t0), None, "and the old point is not kept for a later menu command either");
+        assert_eq!(
+            m.take(Via::Keyboard, t0),
+            None,
+            "Ctrl+V after a right click goes to the first free cell"
+        );
+        assert_eq!(
+            m.take(Via::Menu, t0),
+            None,
+            "and the old point is not kept for a later menu command either"
+        );
     }
 
     #[test]
@@ -80,7 +97,10 @@ mod tests {
         m.set((5, 5), t0);
         assert_eq!(m.take(Via::Menu, t0 + FRESH), None);
         m.set((5, 5), t0);
-        assert_eq!(m.take(Via::Menu, t0 + FRESH - Duration::from_millis(1)), Some((5, 5)));
+        assert_eq!(
+            m.take(Via::Menu, t0 + FRESH - Duration::from_millis(1)),
+            Some((5, 5))
+        );
     }
 
     #[test]

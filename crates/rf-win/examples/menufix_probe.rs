@@ -28,7 +28,9 @@ use rf_win::jumplists::{self, AppKey, JumpItem};
 
 fn package_icon(i: &JumpItem) -> bool {
     match &i.icon {
-        Some(IconSource::File(p)) | Some(IconSource::Resource { file: p, .. }) => is_package_path(p),
+        Some(IconSource::File(p)) | Some(IconSource::Resource { file: p, .. }) => {
+            is_package_path(p)
+        }
         _ => false,
     }
 }
@@ -37,11 +39,21 @@ fn main() {
     let t = Instant::now();
     let groups = identity::running_groups();
     let items = model::merge(&[], groups, rf_win::dock::foreground_root());
-    let apps: Vec<_> = items.iter().filter_map(|i| if let DockItem::App(a) = i { Some(a) } else { None }).collect();
+    let apps: Vec<_> = items
+        .iter()
+        .filter_map(|i| {
+            if let DockItem::App(a) = i {
+                Some(a)
+            } else {
+                None
+            }
+        })
+        .collect();
     println!("== RUNNING APPS: {} read in {:?}", apps.len(), t.elapsed());
 
     // 1. jump-list icons
-    let (mut with_list, mut entries, mut no_icon, mut package_icons) = (0usize, 0usize, 0usize, 0usize);
+    let (mut with_list, mut entries, mut no_icon, mut package_icons) =
+        (0usize, 0usize, 0usize, 0usize);
     let t = Instant::now();
     for a in &apps {
         let (aumid, exe) = model::jump_identity(a);
@@ -49,8 +61,17 @@ fn main() {
             continue;
         }
         let list = jumplists::read(&AppKey { aumid, exe }, 10);
-        let all: Vec<&JumpItem> = list.tasks.iter().chain(list.custom.iter().flat_map(|c| &c.items)).chain(&list.pinned).chain(list.automatic()).collect();
-        let real: Vec<&&JumpItem> = all.iter().filter(|i| !matches!(i.target, jumplists::JumpTarget::Separator)).collect();
+        let all: Vec<&JumpItem> = list
+            .tasks
+            .iter()
+            .chain(list.custom.iter().flat_map(|c| &c.items))
+            .chain(&list.pinned)
+            .chain(list.automatic())
+            .collect();
+        let real: Vec<&&JumpItem> = all
+            .iter()
+            .filter(|i| !matches!(i.target, jumplists::JumpTarget::Separator))
+            .collect();
         if !real.is_empty() {
             with_list += 1;
         }
@@ -58,20 +79,34 @@ fn main() {
         no_icon += real.iter().filter(|i| i.icon.is_none()).count();
         package_icons += real.iter().filter(|i| package_icon(i)).count();
     }
-    println!("== JUMP-LIST ICONS: {with_list} apps with a list, {entries} entries, {no_icon} without an icon of their own (the app's is drawn), {package_icons} still naming an alias or package file (must be 0), read in {:?}", t.elapsed());
+    println!(
+        "== JUMP-LIST ICONS: {with_list} apps with a list, {entries} entries, {no_icon} without an icon of their own (the app's is drawn), {package_icons} still naming an alias or package file (must be 0), read in {:?}",
+        t.elapsed()
+    );
 
     // 2. names
     let t = Instant::now();
-    let (mut asked, mut by_display, mut by_description, mut unchanged) = (0usize, 0usize, 0usize, 0usize);
+    let (mut asked, mut by_display, mut by_description, mut unchanged) =
+        (0usize, 0usize, 0usize, 0usize);
     for a in &apps {
         let (aumid, exe) = model::jump_identity(a);
         asked += 1;
         let known = launch::known_names(launch::packaged_id(aumid.as_deref()), exe.as_deref());
-        match appmenu::better_name(a.pinned, &a.name, known.display.as_deref(), known.description.as_deref()) {
+        match appmenu::better_name(
+            a.pinned,
+            &a.name,
+            known.display.as_deref(),
+            known.description.as_deref(),
+        ) {
             None => unchanged += 1,
-            Some(name) if known.display.as_deref().map(str::trim) == Some(name.as_str()) => by_display += 1,
+            Some(name) if known.display.as_deref().map(str::trim) == Some(name.as_str()) => {
+                by_display += 1
+            }
             Some(_) => by_description += 1,
         }
     }
-    println!("== NAME LINE: {asked} apps asked; {by_display} get the name \"All apps\" shows, {by_description} the file's description, {unchanged} keep the file name; in {:?}", t.elapsed());
+    println!(
+        "== NAME LINE: {asked} apps asked; {by_display} get the name \"All apps\" shows, {by_description} the file's description, {unchanged} keep the file name; in {:?}",
+        t.elapsed()
+    );
 }

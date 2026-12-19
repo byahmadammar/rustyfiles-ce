@@ -39,11 +39,24 @@ pub struct IconSpec {
 
 impl IconSpec {
     pub fn new(hwnd: u32, uid: u32, pid: u32, exe: &str, tip: &str) -> IconSpec {
-        IconSpec { hwnd, uid, pid, exe: exe.to_string(), tip: tip.to_string(), guid: None, picture: None, version: IconVersion::V0 }
+        IconSpec {
+            hwnd,
+            uid,
+            pid,
+            exe: exe.to_string(),
+            tip: tip.to_string(),
+            guid: None,
+            picture: None,
+            version: IconVersion::V0,
+        }
     }
 
     pub fn as_ref(&self) -> IconRef {
-        IconRef { hwnd: self.hwnd, uid: self.uid, guid: self.guid }
+        IconRef {
+            hwnd: self.hwnd,
+            uid: self.uid,
+            guid: self.guid,
+        }
     }
 }
 
@@ -80,7 +93,12 @@ fn data(r: IconRef, flags: u32) -> NotifyIconData {
 }
 
 fn request(m: Nim, d: NotifyIconData) -> NotifyIconRequest {
-    NotifyIconRequest { message: m, data: d, trailing_len: 0, trailing_word: None }
+    NotifyIconRequest {
+        message: m,
+        data: d,
+        trailing_len: 0,
+        trailing_word: None,
+    }
 }
 
 fn bitmap(p: &(u32, u32, Vec<u8>)) -> Arc<IconBitmap> {
@@ -93,7 +111,12 @@ impl FakeHost {
         let shared = Arc::new(shared);
         let owners = FakeOwners::new();
         let view = TrayView::new(shared.clone(), Arc::new(owners.clone()), log_only);
-        FakeHost { shared, owners, view, events }
+        FakeHost {
+            shared,
+            owners,
+            view,
+            events,
+        }
     }
 
     /// A program adds an icon (and its owner window exists, in its process).
@@ -105,23 +128,41 @@ impl FakeHost {
         }
         let mut d = data(spec.as_ref(), flags);
         d.tip = spec.tip.clone();
-        let image = spec.picture.as_ref().map_or(ImageUpdate::Keep, |p| ImageUpdate::Set(bitmap(p)));
-        self.shared.apply(&request(Nim::Add, d), Prepared { image, owner: Some((spec.pid, spec.exe.clone())), ..Default::default() });
+        let image = spec
+            .picture
+            .as_ref()
+            .map_or(ImageUpdate::Keep, |p| ImageUpdate::Set(bitmap(p)));
+        self.shared.apply(
+            &request(Nim::Add, d),
+            Prepared {
+                image,
+                owner: Some((spec.pid, spec.exe.clone())),
+                ..Default::default()
+            },
+        );
         if spec.version != IconVersion::V0 {
             let mut v = data(spec.as_ref(), 0);
             v.timeout_or_version = spec.version.raw();
-            self.shared.apply(&request(Nim::SetVersion, v), Prepared::default());
+            self.shared
+                .apply(&request(Nim::SetVersion, v), Prepared::default());
         }
     }
 
     pub fn set_tip(&self, r: IconRef, tip: &str) {
         let mut d = data(r, nif::TIP);
         d.tip = tip.to_string();
-        self.shared.apply(&request(Nim::Modify, d), Prepared::default());
+        self.shared
+            .apply(&request(Nim::Modify, d), Prepared::default());
     }
 
     pub fn set_picture(&self, r: IconRef, picture: &(u32, u32, Vec<u8>)) {
-        self.shared.apply(&request(Nim::Modify, data(r, nif::ICON)), Prepared { image: ImageUpdate::Set(bitmap(picture)), ..Default::default() });
+        self.shared.apply(
+            &request(Nim::Modify, data(r, nif::ICON)),
+            Prepared {
+                image: ImageUpdate::Set(bitmap(picture)),
+                ..Default::default()
+            },
+        );
     }
 
     /// A balloon: the model stores it and publishes an event, but nothing the strip draws changes.
@@ -129,7 +170,8 @@ impl FakeHost {
         let mut d = data(r, nif::INFO);
         d.info = "x".into();
         d.info_title = "y".into();
-        self.shared.apply(&request(Nim::Modify, d), Prepared::default());
+        self.shared
+            .apply(&request(Nim::Modify, d), Prepared::default());
     }
 
     /// `NIS_HIDDEN` on or off.
@@ -137,16 +179,24 @@ impl FakeHost {
         let mut d = data(r, nif::STATE);
         d.state = if hidden { nis::HIDDEN } else { 0 };
         d.state_mask = nis::HIDDEN;
-        self.shared.apply(&request(Nim::Modify, d), Prepared::default());
+        self.shared
+            .apply(&request(Nim::Modify, d), Prepared::default());
     }
 
     pub fn delete(&self, r: IconRef) {
-        self.shared.apply(&request(Nim::Delete, data(r, 0)), Prepared::default());
+        self.shared
+            .apply(&request(Nim::Delete, data(r, 0)), Prepared::default());
     }
 
     /// The rectangles the interface has reported, as `(left, top, right, bottom)` (the host keeps those of icons it holds only).
     pub fn rects(&self) -> Vec<(i32, i32, i32, i32)> {
-        self.shared.state.lock().rects.values().map(|r| (r.left, r.top, r.right, r.bottom)).collect()
+        self.shared
+            .state
+            .lock()
+            .rects
+            .values()
+            .map(|r| (r.left, r.top, r.right, r.bottom))
+            .collect()
     }
 
     /// `(window, message, wParam, lParam)` of every message a click sent to an owner.
@@ -168,7 +218,16 @@ mod tests {
         let snap = h.view.snapshot();
         assert_eq!(snap.icons.len(), 1);
         let i = &snap.icons[0];
-        assert_eq!((i.hwnd, i.uid, i.owner_pid, i.owner_exe.as_str(), i.tip.as_str()), (0x10, 3, 77, "mail.exe", "Posta"));
+        assert_eq!(
+            (
+                i.hwnd,
+                i.uid,
+                i.owner_pid,
+                i.owner_exe.as_str(),
+                i.tip.as_str()
+            ),
+            (0x10, 3, 77, "mail.exe", "Posta")
+        );
         assert_eq!(i.image.as_ref().map(|b| (b.width, b.height)), Some((2, 1)));
         assert!(matches!(h.events.try_recv(), Ok(TrayEvent::Added(_))));
     }

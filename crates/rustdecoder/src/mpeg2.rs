@@ -17,17 +17,29 @@ pub const EXTENSION: u8 = 0xB5;
 pub const GROUP_START: u8 = 0xB8;
 
 /// Frame rates by `frame_rate_code`, as (numerator, denominator).
-pub const FRAME_RATES: [(u32, u32); 9] = [(0, 1), (24000, 1001), (24, 1), (25, 1), (30000, 1001), (30, 1), (50, 1), (60000, 1001), (60, 1)];
+pub const FRAME_RATES: [(u32, u32); 9] = [
+    (0, 1),
+    (24000, 1001),
+    (24, 1),
+    (25, 1),
+    (30000, 1001),
+    (30, 1),
+    (50, 1),
+    (60000, 1001),
+    (60, 1),
+];
 
 /// Scan order (raster index of each position in zig-zag order).
 pub const ZIGZAG: [u8; 64] = [
-    0, 1, 8, 16, 9, 2, 3, 10, 17, 24, 32, 25, 18, 11, 4, 5, 12, 19, 26, 33, 40, 48, 41, 34, 27, 20, 13, 6, 7, 14, 21, 28, 35, 42, 49, 56, 57, 50, 43, 36, 29, 22, 15, 23, 30, 37, 44, 51, 58, 59, 52, 45, 38, 31, 39,
-    46, 53, 60, 61, 54, 47, 55, 62, 63,
+    0, 1, 8, 16, 9, 2, 3, 10, 17, 24, 32, 25, 18, 11, 4, 5, 12, 19, 26, 33, 40, 48, 41, 34, 27, 20,
+    13, 6, 7, 14, 21, 28, 35, 42, 49, 56, 57, 50, 43, 36, 29, 22, 15, 23, 30, 37, 44, 51, 58, 59,
+    52, 45, 38, 31, 39, 46, 53, 60, 61, 54, 47, 55, 62, 63,
 ];
 
 const DEFAULT_INTRA_RASTER: [u8; 64] = [
-    8, 16, 19, 22, 26, 27, 29, 34, 16, 16, 22, 24, 27, 29, 34, 37, 19, 22, 26, 27, 29, 34, 34, 38, 22, 22, 26, 27, 29, 34, 37, 40, 22, 26, 27, 29, 32, 35, 40, 48, 26, 27, 29, 32, 35, 40, 48, 58, 26, 27, 29, 34, 38, 46,
-    56, 69, 27, 29, 35, 38, 46, 56, 69, 83,
+    8, 16, 19, 22, 26, 27, 29, 34, 16, 16, 22, 24, 27, 29, 34, 37, 19, 22, 26, 27, 29, 34, 34, 38,
+    22, 22, 26, 27, 29, 34, 37, 40, 22, 26, 27, 29, 32, 35, 40, 48, 26, 27, 29, 32, 35, 40, 48, 58,
+    26, 27, 29, 34, 38, 46, 56, 69, 27, 29, 35, 38, 46, 56, 69, 83,
 ];
 
 /// The default intra matrix in scan order (the order matrices are sent in).
@@ -69,14 +81,21 @@ pub struct Sequence {
 
 impl Sequence {
     pub fn frame_rate(&self) -> f64 {
-        let (n, d) = FRAME_RATES.get(self.frame_rate_code as usize).copied().unwrap_or((0, 1));
+        let (n, d) = FRAME_RATES
+            .get(self.frame_rate_code as usize)
+            .copied()
+            .unwrap_or((0, 1));
         n as f64 / d as f64
     }
 
     /// Macroblock rows of a frame (rounded up to an even number unless the sequence is
     /// progressive).
     pub fn mb_height(&self) -> u32 {
-        if self.progressive { self.height.div_ceil(16) } else { self.height.div_ceil(32) * 2 }
+        if self.progressive {
+            self.height.div_ceil(16)
+        } else {
+            self.height.div_ceil(32) * 2
+        }
     }
 
     pub fn mb_width(&self) -> u32 {
@@ -161,7 +180,10 @@ pub fn start_codes(d: &[u8]) -> impl Iterator<Item = (usize, u8)> + '_ {
 /// Parses a sequence header; `d` starts at the code byte (`0xB3`). `ext` is the data after the
 /// sequence extension's code byte, when one follows.
 pub fn parse_sequence(d: &[u8], ext: Option<&[u8]>) -> Result<Sequence> {
-    let mut b = Bits::new(d.get(1..).ok_or(Error::Invalid("MPEG sequence header cut short"))?);
+    let mut b = Bits::new(
+        d.get(1..)
+            .ok_or(Error::Invalid("MPEG sequence header cut short"))?,
+    );
     let mut width = b.get(12)?;
     let mut height = b.get(12)?;
     let aspect_code = b.get(4)? as u8;
@@ -183,7 +205,19 @@ pub fn parse_sequence(d: &[u8], ext: Option<&[u8]>) -> Result<Sequence> {
     }
     matrices.0[2] = matrices.0[0];
     matrices.0[3] = matrices.0[1];
-    let mut s = Sequence { width, height, aspect_code, frame_rate_code, bit_rate: 0, mpeg2: false, profile_level: 0, progressive: true, chroma_format: 1, low_delay: false, matrices };
+    let mut s = Sequence {
+        width,
+        height,
+        aspect_code,
+        frame_rate_code,
+        bit_rate: 0,
+        mpeg2: false,
+        profile_level: 0,
+        progressive: true,
+        chroma_format: 1,
+        low_delay: false,
+        matrices,
+    };
     if let Some(e) = ext {
         let mut b = Bits::new(e);
         if b.get(4)? == 1 {
@@ -235,7 +269,11 @@ pub fn parse_picture(d: &[u8]) -> Result<Picture> {
         1 => PicType::I,
         2 => PicType::P,
         3 => PicType::B,
-        _ => return Err(Error::Unsupported("MPEG picture coding type other than I, P and B (D pictures)")),
+        _ => {
+            return Err(Error::Unsupported(
+                "MPEG picture coding type other than I, P and B (D pictures)",
+            ));
+        }
     };
     b.get(16)?;
     let mut f_code = [[15u8; 2]; 2];
@@ -346,7 +384,13 @@ pub fn slices(d: &[u8], tall: bool) -> Vec<SliceInfo> {
                 _ => break,
             }
         }
-        out.push(SliceInfo { start: pos, end: usize::MAX, row, quant_code: q as u8, mb_bit_offset: 32 + b.pos as u32 });
+        out.push(SliceInfo {
+            start: pos,
+            end: usize::MAX,
+            row,
+            quant_code: q as u8,
+            mb_bit_offset: 32 + b.pos as u32,
+        });
     }
     for s in &mut out {
         if s.end == usize::MAX {
@@ -396,7 +440,8 @@ impl Splitter {
     /// the times of the PES packet it starts, if any.
     pub fn push(&mut self, pos: u64, data: &[u8], pts: Option<i64>, dts: Option<i64>) {
         if pts.is_some() {
-            self.marks.push((pos, pos + data.len() as u64, pts, dts, false));
+            self.marks
+                .push((pos, pos + data.len() as u64, pts, dts, false));
         }
         let mut buf = std::mem::take(&mut self.tail);
         let base = if buf.is_empty() { pos } else { self.tail_pos };
@@ -417,7 +462,9 @@ impl Splitter {
             let abs = base + p as u64;
             match code {
                 PICTURE_START => {
-                    let tr = buf.get(p + 4..p + 6).map_or(0, |b| (b[0] as u16) << 2 | (b[1] >> 6) as u16);
+                    let tr = buf
+                        .get(p + 4..p + 6)
+                        .map_or(0, |b| (b[0] as u16) << 2 | (b[1] >> 6) as u16);
                     let ty = buf.get(p + 5).map_or(0, |b| (b >> 3) & 7);
                     let coding_type = match ty {
                         1 => PicType::I,
@@ -426,7 +473,14 @@ impl Splitter {
                     };
                     let start = self.pending.take();
                     let (pts, dts) = self.take_mark(abs);
-                    self.units.push(Unit { start: start.unwrap_or(abs), temporal_reference: tr, coding_type, has_header: start.is_some(), pts, dts });
+                    self.units.push(Unit {
+                        start: start.unwrap_or(abs),
+                        temporal_reference: tr,
+                        coding_type,
+                        has_header: start.is_some(),
+                        pts,
+                        dts,
+                    });
                 }
                 SEQUENCE_HEADER | GROUP_START => {
                     if self.pending.is_none() {
@@ -442,7 +496,12 @@ impl Splitter {
 
     fn take_mark(&mut self, abs: u64) -> (Option<i64>, Option<i64>) {
         // the packet the picture starts in: the last one starting at or before it
-        if let Some(m) = self.marks.iter_mut().rev().find(|m| m.0 <= abs && abs < m.1) {
+        if let Some(m) = self
+            .marks
+            .iter_mut()
+            .rev()
+            .find(|m| m.0 <= abs && abs < m.1)
+        {
             if !m.4 {
                 m.4 = true;
                 return (m.2, m.3);
@@ -469,7 +528,10 @@ impl Splitter {
 /// Presentation and decode times (90 kHz) for the units in decode order: those the PES packets
 /// gave are kept, the others are counted from the temporal references within the GOP.
 pub fn sample_times(units: &[(Unit, u64)], rate_code: u8) -> Vec<(i64, i64)> {
-    let dur = FRAME_RATES.get(rate_code as usize).filter(|r| r.0 > 0).map_or(3600, |r| (90000 * r.1 / r.0 as u32) as i64);
+    let dur = FRAME_RATES
+        .get(rate_code as usize)
+        .filter(|r| r.0 > 0)
+        .map_or(3600, |r| (90000 * r.1 / r.0 as u32) as i64);
     let mut out = Vec::with_capacity(units.len());
     let mut base: Option<i64> = None;
     let mut group_len = 0i64;
@@ -487,7 +549,10 @@ pub fn sample_times(units: &[(Unit, u64)], rate_code: u8) -> Vec<(i64, i64)> {
         }
         let pts = u.pts.unwrap_or_else(|| base.unwrap_or(0) + tr);
         base.get_or_insert(pts - tr);
-        let dts = u.dts.unwrap_or_else(|| prev_dts.map_or(pts - dur, |d| d + dur)).min(pts);
+        let dts = u
+            .dts
+            .unwrap_or_else(|| prev_dts.map_or(pts - dur, |d| d + dur))
+            .min(pts);
         prev_dts = Some(dts);
         out.push((pts, dts));
     }
@@ -523,15 +588,31 @@ pub fn read_elementary<R: std::io::Read + std::io::Seek>(r: &mut R) -> Result<cr
         return Err(Error::Invalid("MPEG video stream without pictures"));
     }
     let codes: Vec<(usize, u8)> = start_codes(&first).collect();
-    let seq = codes.iter().position(|c| c.1 == SEQUENCE_HEADER).and_then(|n| {
-        let p = codes[n].0;
-        let end = codes.get(n + 1).map_or(first.len(), |x| x.0);
-        let ext = codes.get(n + 1).filter(|x| x.1 == EXTENSION).map(|x| &first[x.0 + 4..codes.get(n + 2).map_or(first.len(), |y| y.0)]);
-        parse_sequence(&first[p + 3..end], ext).ok()
-    });
+    let seq = codes
+        .iter()
+        .position(|c| c.1 == SEQUENCE_HEADER)
+        .and_then(|n| {
+            let p = codes[n].0;
+            let end = codes.get(n + 1).map_or(first.len(), |x| x.0);
+            let ext = codes
+                .get(n + 1)
+                .filter(|x| x.1 == EXTENSION)
+                .map(|x| &first[x.0 + 4..codes.get(n + 2).map_or(first.len(), |y| y.0)]);
+            parse_sequence(&first[p + 3..end], ext).ok()
+        });
     let seq = seq.ok_or(Error::Invalid("no MPEG sequence header"))?;
     let times = sample_times(&units, seq.frame_rate_code);
-    let samples: Vec<Sample> = units.iter().zip(times).map(|((u, size), (pts, dts))| Sample { offset: u.start, size: *size as u32, dts, pts, key: u.coding_type == PicType::I }).collect();
+    let samples: Vec<Sample> = units
+        .iter()
+        .zip(times)
+        .map(|((u, size), (pts, dts))| Sample {
+            offset: u.start,
+            size: *size as u32,
+            dts,
+            pts,
+            key: u.coding_type == PicType::I,
+        })
+        .collect();
     let track = Track {
         meta: Default::default(),
         id: 1,
@@ -562,7 +643,9 @@ pub fn split_units(d: &[u8]) -> Vec<(usize, usize)> {
     let mut s = Splitter::new();
     s.push(0, d, None, None);
     let v = s.finish();
-    v.iter().map(|(u, n)| (u.start as usize, (u.start + n) as usize)).collect()
+    v.iter()
+        .map(|(u, n)| (u.start as usize, (u.start + n) as usize))
+        .collect()
 }
 
 #[cfg(test)]
@@ -672,7 +755,10 @@ mod tests {
         d.extend(sc(4, &w.bytes()));
         let s = slices(&d, false);
         assert_eq!(s.len(), 2);
-        assert_eq!((s[0].row, s[0].quant_code, s[0].mb_bit_offset), (2, 9, 32 + 6));
+        assert_eq!(
+            (s[0].row, s[0].quant_code, s[0].mb_bit_offset),
+            (2, 9, 32 + 6)
+        );
         assert_eq!(s[0].end, s[1].start);
         assert_eq!(s[1].row, 3);
     }
@@ -693,7 +779,12 @@ mod tests {
             let mut pos = 0usize;
             while pos < es.len() {
                 let n = piece.min(es.len() - pos);
-                s.push(pos as u64, &es[pos..pos + n], if pos == 0 { Some(90) } else { None }, None);
+                s.push(
+                    pos as u64,
+                    &es[pos..pos + n],
+                    if pos == 0 { Some(90) } else { None },
+                    None,
+                );
                 pos += n;
             }
             let u = s.finish();
@@ -704,7 +795,10 @@ mod tests {
                 assert_eq!(u[0].0.pts, Some(90));
             }
             assert_eq!(u[1].0.start, 12 + 8 + 8 + 24);
-            assert_eq!((u[0].0.coding_type, u[1].0.coding_type, u[2].0.coding_type), (PicType::I, PicType::P, PicType::B));
+            assert_eq!(
+                (u[0].0.coding_type, u[1].0.coding_type, u[2].0.coding_type),
+                (PicType::I, PicType::P, PicType::B)
+            );
             assert_eq!(u[1].0.temporal_reference, 3);
             assert_eq!(u.iter().map(|x| x.1).sum::<u64>(), es.len() as u64);
         }

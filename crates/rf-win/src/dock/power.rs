@@ -23,7 +23,14 @@ pub enum Action {
 
 impl Action {
     /// Every item the menu can have, top to bottom ([`items`] leaves out what this PC does not offer).
-    pub const ALL: [Action; 6] = [Action::Lock, Action::Sleep, Action::Hibernate, Action::SignOut, Action::Restart, Action::Shutdown];
+    pub const ALL: [Action; 6] = [
+        Action::Lock,
+        Action::Sleep,
+        Action::Hibernate,
+        Action::SignOut,
+        Action::Restart,
+        Action::Shutdown,
+    ];
 
     /// Restart and shut down close every program: they ask first. Lock, sleep and sign out are what the user asked for with the
     /// click (a sign out asks for unsaved work through the programs themselves).
@@ -34,7 +41,10 @@ impl Action {
 
 /// The items of the menu on this PC, top to bottom: Hibernate only when `hibernate` (see [`hibernate_offered`]).
 pub fn items(hibernate: bool) -> Vec<Action> {
-    Action::ALL.into_iter().filter(|a| hibernate || *a != Action::Hibernate).collect()
+    Action::ALL
+        .into_iter()
+        .filter(|a| hibernate || *a != Action::Hibernate)
+        .collect()
 }
 
 /// Whether Windows' own power menu shows Hibernate: the PC can hibernate (a hibernation file is there) and Control Panel's "Show in
@@ -44,8 +54,15 @@ pub fn hibernate_offered() -> bool {
     use windows::Win32::System::Power::{GetPwrCapabilities, SYSTEM_POWER_CAPABILITIES};
     let mut caps = SYSTEM_POWER_CAPABILITIES::default();
     let can = unsafe { GetPwrCapabilities(&mut caps) } && caps.SystemS4 && caps.HiberFilePresent;
-    let shown = [windows_registry::LOCAL_MACHINE, windows_registry::CURRENT_USER].iter().any(|hive| {
-        hive.open(r"SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\FlyoutMenuSettings").and_then(|k| k.get_u32("ShowHibernateOption")).is_ok_and(|v| v == 1)
+    let shown = [
+        windows_registry::LOCAL_MACHINE,
+        windows_registry::CURRENT_USER,
+    ]
+    .iter()
+    .any(|hive| {
+        hive.open(r"SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\FlyoutMenuSettings")
+            .and_then(|k| k.get_u32("ShowHibernateOption"))
+            .is_ok_and(|v| v == 1)
     });
     can && shown
 }
@@ -123,7 +140,10 @@ impl Menu {
 }
 
 use windows::Win32::Foundation::{CloseHandle, HANDLE, LUID};
-use windows::Win32::Security::{AdjustTokenPrivileges, LUID_AND_ATTRIBUTES, LookupPrivilegeValueW, SE_PRIVILEGE_ENABLED, TOKEN_ADJUST_PRIVILEGES, TOKEN_PRIVILEGES, TOKEN_QUERY};
+use windows::Win32::Security::{
+    AdjustTokenPrivileges, LUID_AND_ATTRIBUTES, LookupPrivilegeValueW, SE_PRIVILEGE_ENABLED,
+    TOKEN_ADJUST_PRIVILEGES, TOKEN_PRIVILEGES, TOKEN_QUERY,
+};
 use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
 use windows::core::w;
 
@@ -131,11 +151,21 @@ use windows::core::w;
 fn enable_shutdown_privilege() -> anyhow::Result<()> {
     unsafe {
         let mut token = HANDLE::default();
-        OpenProcessToken(GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY, &mut token)?;
+        OpenProcessToken(
+            GetCurrentProcess(),
+            TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY,
+            &mut token,
+        )?;
         let mut luid = LUID::default();
         let looked = LookupPrivilegeValueW(None, w!("SeShutdownPrivilege"), &mut luid);
         let result = looked.and_then(|_| {
-            let tp = TOKEN_PRIVILEGES { PrivilegeCount: 1, Privileges: [LUID_AND_ATTRIBUTES { Luid: luid, Attributes: SE_PRIVILEGE_ENABLED }] };
+            let tp = TOKEN_PRIVILEGES {
+                PrivilegeCount: 1,
+                Privileges: [LUID_AND_ATTRIBUTES {
+                    Luid: luid,
+                    Attributes: SE_PRIVILEGE_ENABLED,
+                }],
+            };
             AdjustTokenPrivileges(token, false, Some(&tp), 0, None, None)
         });
         let _ = CloseHandle(token);
@@ -147,18 +177,27 @@ fn enable_shutdown_privilege() -> anyhow::Result<()> {
 /// Makes the call. ONLY from the user's click (see the module docs); never from a test or a probe. Blocks briefly: a worker thread.
 pub fn perform(action: Action) -> anyhow::Result<()> {
     use windows::Win32::System::Power::SetSuspendState;
-    use windows::Win32::System::Shutdown::{EWX_LOGOFF, EWX_REBOOT, EWX_SHUTDOWN, EXIT_WINDOWS_FLAGS, ExitWindowsEx, LockWorkStation, SHUTDOWN_REASON};
+    use windows::Win32::System::Shutdown::{
+        EWX_LOGOFF, EWX_REBOOT, EWX_SHUTDOWN, EXIT_WINDOWS_FLAGS, ExitWindowsEx, LockWorkStation,
+        SHUTDOWN_REASON,
+    };
     // SHTDN_REASON_FLAG_PLANNED | major "other" | minor "other": a planned, ordinary request
     let planned = SHUTDOWN_REASON(0x8000_0000);
     match action {
         Action::Lock => unsafe { LockWorkStation()? },
         Action::Sleep => {
             enable_shutdown_privilege()?;
-            anyhow::ensure!(unsafe { SetSuspendState(false, false, false) }, "the system refused to sleep");
+            anyhow::ensure!(
+                unsafe { SetSuspendState(false, false, false) },
+                "the system refused to sleep"
+            );
         }
         Action::Hibernate => {
             enable_shutdown_privilege()?;
-            anyhow::ensure!(unsafe { SetSuspendState(true, false, false) }, "the system refused to hibernate");
+            anyhow::ensure!(
+                unsafe { SetSuspendState(true, false, false) },
+                "the system refused to hibernate"
+            );
         }
         Action::SignOut => unsafe { ExitWindowsEx(EWX_LOGOFF, planned)? },
         Action::Restart => {
@@ -179,7 +218,13 @@ pub fn display_name() -> String {
     use windows::Win32::Security::Authentication::Identity::{GetUserNameExW, NameDisplay};
     let mut buf = [0u16; 256];
     let mut n = buf.len() as u32;
-    let got = unsafe { GetUserNameExW(NameDisplay, Some(windows::core::PWSTR(buf.as_mut_ptr())), &mut n) };
+    let got = unsafe {
+        GetUserNameExW(
+            NameDisplay,
+            Some(windows::core::PWSTR(buf.as_mut_ptr())),
+            &mut n,
+        )
+    };
     if got && n > 0 {
         let s = String::from_utf16_lossy(&buf[..n as usize]);
         if !s.trim().is_empty() {
@@ -205,26 +250,48 @@ mod tests {
         }
         for a in [Action::Restart, Action::Shutdown] {
             assert!(a.needs_confirmation());
-            assert_eq!(run(Menu::Open, a), (Menu::Confirming(a), Step::Asking), "nothing runs before the answer");
+            assert_eq!(
+                run(Menu::Open, a),
+                (Menu::Confirming(a), Step::Asking),
+                "nothing runs before the answer"
+            );
         }
     }
 
     #[test]
-    fn restart_and_shutdown_run_at_once_when_confirmation_is_skipped_and_other_actions_are_unaffected() {
+    fn restart_and_shutdown_run_at_once_when_confirmation_is_skipped_and_other_actions_are_unaffected()
+     {
         for skip in [false, true] {
-            for a in [Action::Lock, Action::Sleep, Action::Hibernate, Action::SignOut] {
+            for a in [
+                Action::Lock,
+                Action::Sleep,
+                Action::Hibernate,
+                Action::SignOut,
+            ] {
                 assert!(!a.needs_confirmation());
                 assert_eq!(Menu::Open.choose(a, skip), (Menu::Closed, Step::Run(a)));
-                assert_eq!(Menu::Confirming(Action::Restart).choose(a, skip), (Menu::Closed, Step::Run(a)));
+                assert_eq!(
+                    Menu::Confirming(Action::Restart).choose(a, skip),
+                    (Menu::Closed, Step::Run(a))
+                );
                 assert_eq!(Menu::Closed.choose(a, skip), (Menu::Closed, Step::Asking));
             }
         }
         for a in [Action::Restart, Action::Shutdown] {
             assert!(a.needs_confirmation());
-            assert_eq!(Menu::Open.choose(a, false), (Menu::Confirming(a), Step::Asking));
-            assert_eq!(Menu::Confirming(Action::Shutdown).choose(a, false), (Menu::Confirming(a), Step::Asking));
+            assert_eq!(
+                Menu::Open.choose(a, false),
+                (Menu::Confirming(a), Step::Asking)
+            );
+            assert_eq!(
+                Menu::Confirming(Action::Shutdown).choose(a, false),
+                (Menu::Confirming(a), Step::Asking)
+            );
             assert_eq!(Menu::Open.choose(a, true), (Menu::Closed, Step::Run(a)));
-            assert_eq!(Menu::Confirming(Action::Shutdown).choose(a, true), (Menu::Closed, Step::Run(a)));
+            assert_eq!(
+                Menu::Confirming(Action::Shutdown).choose(a, true),
+                (Menu::Closed, Step::Run(a))
+            );
             assert_eq!(Menu::Closed.choose(a, true), (Menu::Closed, Step::Asking));
         }
     }
@@ -232,7 +299,10 @@ mod tests {
     #[test]
     fn the_question_runs_the_action_only_on_yes() {
         let asking = Menu::Confirming(Action::Shutdown);
-        assert_eq!(asking.answer(true), (Menu::Closed, Step::Run(Action::Shutdown)));
+        assert_eq!(
+            asking.answer(true),
+            (Menu::Closed, Step::Run(Action::Shutdown))
+        );
         assert_eq!(asking.answer(false), (Menu::Open, Step::Asking));
         // an answer with no question runs nothing
         assert_eq!(Menu::Open.answer(true), (Menu::Open, Step::Asking));
@@ -242,8 +312,14 @@ mod tests {
     #[test]
     fn a_click_on_another_item_while_asking_asks_about_that_one_and_never_runs_the_old_one() {
         let asking = Menu::Confirming(Action::Restart);
-        assert_eq!(asking.choose(Action::Shutdown, false), (Menu::Confirming(Action::Shutdown), Step::Asking));
-        assert_eq!(asking.choose(Action::Lock, false), (Menu::Closed, Step::Run(Action::Lock)));
+        assert_eq!(
+            asking.choose(Action::Shutdown, false),
+            (Menu::Confirming(Action::Shutdown), Step::Asking)
+        );
+        assert_eq!(
+            asking.choose(Action::Lock, false),
+            (Menu::Closed, Step::Run(Action::Lock))
+        );
         // a menu that is closed runs nothing whatever arrives
         for a in Action::ALL {
             assert_eq!(Menu::Closed.choose(a, false).1, Step::Asking);
@@ -262,7 +338,10 @@ mod tests {
 
     #[test]
     fn escape_steps_back_one_level_and_leaves_the_panel_alone_until_the_menu_is_closed() {
-        assert_eq!(Menu::Confirming(Action::Restart).escape(), (Menu::Open, true));
+        assert_eq!(
+            Menu::Confirming(Action::Restart).escape(),
+            (Menu::Open, true)
+        );
         assert_eq!(Menu::Open.escape(), (Menu::Closed, true));
         assert_eq!(Menu::Closed.escape(), (Menu::Closed, false));
     }
@@ -276,9 +355,31 @@ mod tests {
 
     #[test]
     fn the_items_in_the_order_of_the_menu_hibernate_only_where_windows_offers_it() {
-        assert_eq!(items(false), [Action::Lock, Action::Sleep, Action::SignOut, Action::Restart, Action::Shutdown]);
-        assert_eq!(items(true), [Action::Lock, Action::Sleep, Action::Hibernate, Action::SignOut, Action::Restart, Action::Shutdown]);
-        assert!(!Action::Hibernate.needs_confirmation(), "Windows' own Hibernate does not ask either");
+        assert_eq!(
+            items(false),
+            [
+                Action::Lock,
+                Action::Sleep,
+                Action::SignOut,
+                Action::Restart,
+                Action::Shutdown
+            ]
+        );
+        assert_eq!(
+            items(true),
+            [
+                Action::Lock,
+                Action::Sleep,
+                Action::Hibernate,
+                Action::SignOut,
+                Action::Restart,
+                Action::Shutdown
+            ]
+        );
+        assert!(
+            !Action::Hibernate.needs_confirmation(),
+            "Windows' own Hibernate does not ask either"
+        );
         // read-only
         eprintln!("hibernate offered here: {}", hibernate_offered());
     }

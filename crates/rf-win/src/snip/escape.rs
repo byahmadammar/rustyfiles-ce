@@ -20,9 +20,12 @@ use std::thread::JoinHandle;
 
 use windows::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::Threading::GetCurrentThreadId;
-use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_CONTROL, VK_ESCAPE, VK_LWIN, VK_RWIN};
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    GetAsyncKeyState, VK_CONTROL, VK_ESCAPE, VK_LWIN, VK_RWIN,
+};
 use windows::Win32::UI::WindowsAndMessaging::{
-    CallNextHookEx, DispatchMessageW, GetMessageW, KBDLLHOOKSTRUCT, LLKHF_ALTDOWN, MSG, PM_NOREMOVE, PeekMessageW, PostThreadMessageW, SetWindowsHookExW, TranslateMessage,
+    CallNextHookEx, DispatchMessageW, GetMessageW, KBDLLHOOKSTRUCT, LLKHF_ALTDOWN, MSG,
+    PM_NOREMOVE, PeekMessageW, PostThreadMessageW, SetWindowsHookExW, TranslateMessage,
     UnhookWindowsHookEx, WH_KEYBOARD_LL, WM_KEYDOWN, WM_KEYUP, WM_QUIT, WM_SYSKEYDOWN, WM_SYSKEYUP,
 };
 
@@ -35,7 +38,10 @@ pub struct Verdict {
     pub press: bool,
 }
 
-const PASS: Verdict = Verdict { swallow: false, press: false };
+const PASS: Verdict = Verdict {
+    swallow: false,
+    press: false,
+};
 
 /// The Escape key as the hook sees it, pure.
 #[derive(Clone, Copy, Debug)]
@@ -49,7 +55,10 @@ pub struct EscState {
 impl EscState {
     /// `down_now`: whether Escape is down at the moment the grab begins.
     pub fn new(down_now: bool) -> EscState {
-        EscState { seen_up: !down_now, down_taken: false }
+        EscState {
+            seen_up: !down_now,
+            down_taken: false,
+        }
     }
 
     /// One Escape event. `plain`: no Ctrl, Alt or Windows key is down (Escape with one of them is the system's: Ctrl+Esc, Alt+Esc).
@@ -64,12 +73,18 @@ impl EscState {
             }
             let first = !self.down_taken;
             self.down_taken = true;
-            Verdict { swallow: true, press: first }
+            Verdict {
+                swallow: true,
+                press: first,
+            }
         } else {
             self.seen_up = true;
             // (a release whose press we did not take goes through, or the program that has the key down would never see it up)
             let ours = std::mem::take(&mut self.down_taken);
-            Verdict { swallow: ours, press: false }
+            Verdict {
+                swallow: ours,
+                press: false,
+            }
         }
     }
 }
@@ -125,7 +140,8 @@ unsafe fn taken(code: i32, wp: WPARAM, lp: LPARAM, plain_mods: impl FnOnce() -> 
     // (the lock is held for the decision only; a poisoned lock is used as it is, so that a panic elsewhere cannot stop the keyboard)
     let verdict = {
         let mut g = STATE.lock().unwrap_or_else(|p| p.into_inner());
-        g.as_mut().map(|s| handle(s, wp.0 as u32, kb.vkCode, kb.flags.0, plain_mods))
+        g.as_mut()
+            .map(|s| handle(s, wp.0 as u32, kb.vkCode, kb.flags.0, plain_mods))
     };
     match verdict {
         Some(v) => {
@@ -140,7 +156,11 @@ unsafe fn taken(code: i32, wp: WPARAM, lp: LPARAM, plain_mods: impl FnOnce() -> 
 
 unsafe extern "system" fn hook_proc(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     // SAFETY: `lp` is what the system gave a low-level keyboard hook
-    if unsafe { taken(code, wp, lp, || !(mod_down(VK_CONTROL.0) || mod_down(VK_LWIN.0) || mod_down(VK_RWIN.0))) } {
+    if unsafe {
+        taken(code, wp, lp, || {
+            !(mod_down(VK_CONTROL.0) || mod_down(VK_LWIN.0) || mod_down(VK_RWIN.0))
+        })
+    } {
         return LRESULT(1);
     }
     unsafe { CallNextHookEx(None, code, wp, lp) }
@@ -159,34 +179,37 @@ impl EscapeGrab {
         if ACTIVE.swap(true, Ordering::AcqRel) {
             return None;
         }
-        *STATE.lock().unwrap_or_else(|p| p.into_inner()) = Some(EscState::new(mod_down(VK_ESCAPE.0)));
+        *STATE.lock().unwrap_or_else(|p| p.into_inner()) =
+            Some(EscState::new(mod_down(VK_ESCAPE.0)));
         PRESSED.store(false, Ordering::Release);
         let (tx, rx) = std::sync::mpsc::channel::<Option<u32>>();
-        let spawned = std::thread::Builder::new().name("rf-snip-esc".into()).spawn(move || {
-            // (a hook that answers late holds up the keys of every hook after it in the chain, the key layer's too)
-            crate::switcher::hook::hook_thread_priority();
-            let hook = unsafe { SetWindowsHookExW(WH_KEYBOARD_LL, Some(hook_proc), None, 0) };
-            let Ok(hook) = hook else {
-                let _ = tx.send(None);
-                return;
-            };
-            // the thread's queue exists before its id is handed out: a WM_QUIT posted at once is not lost
-            let mut probe = MSG::default();
-            unsafe {
-                let _ = PeekMessageW(&mut probe, None, 0, 0, PM_NOREMOVE);
-            }
-            let _ = tx.send(Some(unsafe { GetCurrentThreadId() }));
-            let mut msg = MSG::default();
-            while unsafe { GetMessageW(&mut msg, None, 0, 0) }.0 > 0 {
+        let spawned = std::thread::Builder::new()
+            .name("rf-snip-esc".into())
+            .spawn(move || {
+                // (a hook that answers late holds up the keys of every hook after it in the chain, the key layer's too)
+                crate::switcher::hook::hook_thread_priority();
+                let hook = unsafe { SetWindowsHookExW(WH_KEYBOARD_LL, Some(hook_proc), None, 0) };
+                let Ok(hook) = hook else {
+                    let _ = tx.send(None);
+                    return;
+                };
+                // the thread's queue exists before its id is handed out: a WM_QUIT posted at once is not lost
+                let mut probe = MSG::default();
                 unsafe {
-                    let _ = TranslateMessage(&msg);
-                    DispatchMessageW(&msg);
+                    let _ = PeekMessageW(&mut probe, None, 0, 0, PM_NOREMOVE);
                 }
-            }
-            unsafe {
-                let _ = UnhookWindowsHookEx(hook);
-            }
-        });
+                let _ = tx.send(Some(unsafe { GetCurrentThreadId() }));
+                let mut msg = MSG::default();
+                while unsafe { GetMessageW(&mut msg, None, 0, 0) }.0 > 0 {
+                    unsafe {
+                        let _ = TranslateMessage(&msg);
+                        DispatchMessageW(&msg);
+                    }
+                }
+                unsafe {
+                    let _ = UnhookWindowsHookEx(hook);
+                }
+            });
         let reset = || {
             *STATE.lock().unwrap_or_else(|p| p.into_inner()) = None;
             ACTIVE.store(false, Ordering::Release);
@@ -196,7 +219,10 @@ impl EscapeGrab {
             return None;
         };
         match rx.recv_timeout(std::time::Duration::from_secs(2)) {
-            Ok(Some(thread_id)) => Some(EscapeGrab { thread_id, thread: Some(thread) }),
+            Ok(Some(thread_id)) => Some(EscapeGrab {
+                thread_id,
+                thread: Some(thread),
+            }),
             _ => {
                 // (a thread that comes up late finds nobody to talk to and ends with its hook when the queue is told to quit)
                 reset();
@@ -228,18 +254,61 @@ mod tests {
     #[test]
     fn a_fresh_escape_is_reported_once_and_taken_with_its_repeats_and_its_release() {
         let mut s = EscState::new(false);
-        assert_eq!(s.on_key(true, true), Verdict { swallow: true, press: true }, "taken: the program underneath must not see it");
-        assert_eq!(s.on_key(true, true), Verdict { swallow: true, press: false }, "a repeat is taken and is not another press");
-        assert_eq!(s.on_key(false, true), Verdict { swallow: true, press: false }, "its release is taken too, or the program sees an Escape up with no down");
-        assert_eq!(s.on_key(true, true), Verdict { swallow: true, press: true }, "and the next press counts again");
+        assert_eq!(
+            s.on_key(true, true),
+            Verdict {
+                swallow: true,
+                press: true
+            },
+            "taken: the program underneath must not see it"
+        );
+        assert_eq!(
+            s.on_key(true, true),
+            Verdict {
+                swallow: true,
+                press: false
+            },
+            "a repeat is taken and is not another press"
+        );
+        assert_eq!(
+            s.on_key(false, true),
+            Verdict {
+                swallow: true,
+                press: false
+            },
+            "its release is taken too, or the program sees an Escape up with no down"
+        );
+        assert_eq!(
+            s.on_key(true, true),
+            Verdict {
+                swallow: true,
+                press: true
+            },
+            "and the next press counts again"
+        );
     }
 
     #[test]
     fn an_escape_already_down_when_the_grab_begins_is_not_the_snips_and_goes_through() {
         let mut s = EscState::new(true);
-        assert_eq!(s.on_key(true, true), PASS, "the repeats of the older press go to the program that has it down");
-        assert_eq!(s.on_key(false, true), PASS, "its release goes through, or that program would never see it up");
-        assert_eq!(s.on_key(true, true), Verdict { swallow: true, press: true }, "a press after that is ours");
+        assert_eq!(
+            s.on_key(true, true),
+            PASS,
+            "the repeats of the older press go to the program that has it down"
+        );
+        assert_eq!(
+            s.on_key(false, true),
+            PASS,
+            "its release goes through, or that program would never see it up"
+        );
+        assert_eq!(
+            s.on_key(true, true),
+            Verdict {
+                swallow: true,
+                press: true
+            },
+            "a press after that is ours"
+        );
     }
 
     #[test]
@@ -248,7 +317,13 @@ mod tests {
         assert_eq!(s.on_key(true, false), PASS);
         assert_eq!(s.on_key(false, false), PASS);
         // and it leaves the state alone: the next plain press is still fresh
-        assert_eq!(s.on_key(true, true), Verdict { swallow: true, press: true });
+        assert_eq!(
+            s.on_key(true, true),
+            Verdict {
+                swallow: true,
+                press: true
+            }
+        );
     }
 
     #[test]
@@ -274,7 +349,10 @@ mod tests {
         assert!(handle(&mut s, WM_KEYDOWN, esc, 0, true).swallow);
         assert!(handle(&mut s, WM_KEYUP, esc, 0, true).swallow);
         // Alt+Esc arrives as a system key with the Alt flag: the system's
-        assert_eq!(handle(&mut s, WM_SYSKEYDOWN, esc, LLKHF_ALTDOWN.0, true), PASS);
+        assert_eq!(
+            handle(&mut s, WM_SYSKEYDOWN, esc, LLKHF_ALTDOWN.0, true),
+            PASS
+        );
         // a Ctrl or Windows key down
         assert_eq!(handle(&mut s, WM_KEYDOWN, esc, 0, false), PASS);
     }
@@ -285,7 +363,10 @@ mod tests {
         // system's chain. (The shared state is global, so tests that touch it run one at a time.)
         static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
         let _g = ONE_AT_A_TIME.lock().unwrap_or_else(|p| p.into_inner());
-        let kb = KBDLLHOOKSTRUCT { vkCode: u32::from(VK_ESCAPE.0), ..Default::default() };
+        let kb = KBDLLHOOKSTRUCT {
+            vkCode: u32::from(VK_ESCAPE.0),
+            ..Default::default()
+        };
         let lp = LPARAM(&kb as *const KBDLLHOOKSTRUCT as isize);
         let down = WPARAM(WM_KEYDOWN as usize);
         let up = WPARAM(WM_KEYUP as usize);
@@ -303,8 +384,18 @@ mod tests {
         assert!(!unsafe { taken(-1, down, lp, || true) });
         assert!(!unsafe { taken(0, down, LPARAM(0), || true) });
         // another key is never taken, grab or no grab
-        let other = KBDLLHOOKSTRUCT { vkCode: 0x41, ..Default::default() };
-        assert!(!unsafe { taken(0, down, LPARAM(&other as *const KBDLLHOOKSTRUCT as isize), || true) });
+        let other = KBDLLHOOKSTRUCT {
+            vkCode: 0x41,
+            ..Default::default()
+        };
+        assert!(!unsafe {
+            taken(
+                0,
+                down,
+                LPARAM(&other as *const KBDLLHOOKSTRUCT as isize),
+                || true,
+            )
+        });
         // a Ctrl or Windows key down: the system's Escape
         assert!(!unsafe { taken(0, down, lp, || false) });
         *STATE.lock().unwrap() = None;

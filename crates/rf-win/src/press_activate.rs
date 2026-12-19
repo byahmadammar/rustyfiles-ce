@@ -19,8 +19,8 @@ use std::sync::Mutex;
 
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::UI::WindowsAndMessaging::{
-    CallWindowProcW, DefWindowProcW, GWLP_WNDPROC, SetForegroundWindow, SetWindowLongPtrW, WM_ACTIVATE, WM_LBUTTONDOWN, WM_LBUTTONUP,
-    WM_MOUSEACTIVATE, WM_NCDESTROY, WNDPROC,
+    CallWindowProcW, DefWindowProcW, GWLP_WNDPROC, SetForegroundWindow, SetWindowLongPtrW,
+    WM_ACTIVATE, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_NCDESTROY, WNDPROC,
 };
 
 const HTCLIENT: u32 = 1;
@@ -50,7 +50,12 @@ pub fn press_on_item() {
 }
 
 fn previous_proc(key: isize) -> Option<isize> {
-    PREVIOUS.lock().unwrap_or_else(|p| p.into_inner()).iter().find(|(h, _)| *h == key).map(|(_, p)| *p)
+    PREVIOUS
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .iter()
+        .find(|(h, _)| *h == key)
+        .map(|(_, p)| *p)
 }
 
 fn activate(hwnd: HWND) {
@@ -60,9 +65,19 @@ fn activate(hwnd: HWND) {
 
 unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     let key = hwnd.0 as isize;
-    let Some(prev) = previous_proc(key) else { return unsafe { DefWindowProcW(hwnd, msg, wp, lp) } };
+    let Some(prev) = previous_proc(key) else {
+        return unsafe { DefWindowProcW(hwnd, msg, wp, lp) };
+    };
     // SAFETY: `prev` is what `SetWindowLongPtrW(GWLP_WNDPROC)` returned for this very window
-    let call = |msg, wp, lp| unsafe { CallWindowProcW(std::mem::transmute::<isize, WNDPROC>(prev), hwnd, msg, wp, lp) };
+    let call = |msg, wp, lp| unsafe {
+        CallWindowProcW(
+            std::mem::transmute::<isize, WNDPROC>(prev),
+            hwnd,
+            msg,
+            wp,
+            lp,
+        )
+    };
     match msg {
         WM_MOUSEACTIVATE => {
             let hit = (lp.0 as u32) & 0xFFFF;
@@ -94,7 +109,10 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
             }
         }
         WM_NCDESTROY => {
-            PREVIOUS.lock().unwrap_or_else(|p| p.into_inner()).retain(|(h, _)| *h != key);
+            PREVIOUS
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .retain(|(h, _)| *h != key);
         }
         _ => {}
     }
@@ -112,7 +130,10 @@ pub fn install(hwnd: isize) {
         log::warn!("press_activate: the procedure of {hwnd:#x} could not be wrapped");
         return;
     }
-    PREVIOUS.lock().unwrap_or_else(|p| p.into_inner()).push((hwnd, old));
+    PREVIOUS
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .push((hwnd, old));
 }
 
 #[cfg(test)]
@@ -125,6 +146,9 @@ mod tests {
         // the title bar (HTCAPTION), a frame edge (HTLEFT), a right press
         assert!(!holds_activation(2, WM_LBUTTONDOWN));
         assert!(!holds_activation(10, WM_LBUTTONDOWN));
-        assert!(!holds_activation(HTCLIENT, windows::Win32::UI::WindowsAndMessaging::WM_RBUTTONDOWN));
+        assert!(!holds_activation(
+            HTCLIENT,
+            windows::Win32::UI::WindowsAndMessaging::WM_RBUTTONDOWN
+        ));
     }
 }

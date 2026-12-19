@@ -4,7 +4,9 @@ use std::time::{Duration, Instant};
 use rf_player::open;
 
 fn data(name: &str) -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/data").join(name)
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/data")
+        .join(name)
 }
 
 #[test]
@@ -31,7 +33,9 @@ fn decodes_png_frames_of_a_mov() {
     let m = open(&data("png.mov")).unwrap();
     let fr = m.frame_at(0.5).unwrap();
     assert_eq!((fr.width, fr.height), (160, 90));
-    let rf_player::Planes::Rgba8(px) = &fr.planes else { panic!("not RGBA") };
+    let rf_player::Planes::Rgba8(px) = &fr.planes else {
+        panic!("not RGBA")
+    };
     assert_eq!(&px[..4], &[255, 0, 0, 127]);
 }
 
@@ -67,7 +71,17 @@ fn huge_file_is_not_read_whole() {
         let mut f = std::fs::File::create(&path).unwrap();
         unsafe {
             let mut ret = 0u32;
-            DeviceIoControl(HANDLE(f.as_raw_handle()), FSCTL_SET_SPARSE, None, 0, None, 0, Some(&mut ret), None).unwrap();
+            DeviceIoControl(
+                HANDLE(f.as_raw_handle()),
+                FSCTL_SET_SPARSE,
+                None,
+                0,
+                None,
+                0,
+                Some(&mut ret),
+                None,
+            )
+            .unwrap();
         }
         let head = std::fs::read(data("h264.mp4")).unwrap();
         f.write_all(&head).unwrap();
@@ -82,14 +96,24 @@ fn huge_file_is_not_read_whole() {
     let t = Instant::now();
     let opened = open(&path);
     let took = t.elapsed();
-    let mut pmc = PROCESS_MEMORY_COUNTERS { cb: std::mem::size_of::<PROCESS_MEMORY_COUNTERS>() as u32, ..Default::default() };
+    let mut pmc = PROCESS_MEMORY_COUNTERS {
+        cb: std::mem::size_of::<PROCESS_MEMORY_COUNTERS>() as u32,
+        ..Default::default()
+    };
     unsafe { GetProcessMemoryInfo(GetCurrentProcess(), &mut pmc, pmc.cb).unwrap() };
-    let ok = opened.as_ref().map(|m| m.info().video.is_some()).map_err(|e| e.to_string());
+    let ok = opened
+        .as_ref()
+        .map(|m| m.info().video.is_some())
+        .map_err(|e| e.to_string());
     drop(opened);
     let _ = std::fs::remove_file(&path);
     assert_eq!(ok, Ok(true));
     assert!(took < Duration::from_secs(1), "open took {took:?}");
-    assert!(pmc.PeakPagefileUsage < 200 << 20, "peak private bytes {} MB", pmc.PeakPagefileUsage >> 20);
+    assert!(
+        pmc.PeakPagefileUsage < 200 << 20,
+        "peak private bytes {} MB",
+        pmc.PeakPagefileUsage >> 20
+    );
 }
 
 /// Karenin zamanı, istenen anı kapsayan karenin başlangıcıdır (25 kare/s: 0,5 s → 0,48 s).

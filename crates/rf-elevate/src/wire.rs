@@ -122,7 +122,12 @@ pub struct Writer<W: Write> {
 
 impl<W: Write> Writer<W> {
     pub fn new(w: W) -> Self {
-        Writer { w, buf: Vec::with_capacity(FRAME_TARGET + 2048), in_buf: 0, total: 0 }
+        Writer {
+            w,
+            buf: Vec::with_capacity(FRAME_TARGET + 2048),
+            in_buf: 0,
+            total: 0,
+        }
     }
 
     pub fn begin(&mut self, volume: char, records: u32) -> io::Result<()> {
@@ -149,11 +154,16 @@ impl<W: Write> Writer<W> {
         if !l.dir {
             self.buf.extend_from_slice(&l.size.to_le_bytes());
         }
-        self.buf.extend_from_slice(&(l.name.len() as u16).to_le_bytes());
+        self.buf
+            .extend_from_slice(&(l.name.len() as u16).to_le_bytes());
         self.buf.extend_from_slice(l.name.as_bytes());
         self.in_buf += 1;
         self.total += 1;
-        if self.buf.len() >= FRAME_TARGET { self.flush_links() } else { Ok(()) }
+        if self.buf.len() >= FRAME_TARGET {
+            self.flush_links()
+        } else {
+            Ok(())
+        }
     }
 
     fn flush_links(&mut self) -> io::Result<()> {
@@ -214,7 +224,9 @@ pub fn read_stream<R: Read>(
         payload.resize(len, 0);
         r.read_exact(&mut payload)?;
         match (fh[0], volume) {
-            (tag::ERROR, _) => return Err(WireError::Helper(payload.first().copied().unwrap_or(0))),
+            (tag::ERROR, _) => {
+                return Err(WireError::Helper(payload.first().copied().unwrap_or(0)));
+            }
             (tag::BEGIN, None) => {
                 if payload.len() != 5 || !payload[0].is_ascii_uppercase() {
                     return Err(WireError::Malformed("begin"));
@@ -237,24 +249,37 @@ pub fn read_stream<R: Read>(
                     let size = if dir {
                         0
                     } else {
-                        let b = payload.get(at..at + 8).ok_or(WireError::Malformed("size"))?;
+                        let b = payload
+                            .get(at..at + 8)
+                            .ok_or(WireError::Malformed("size"))?;
                         at += 8;
                         u64::from_le_bytes(b.try_into().map_err(|_| WireError::Malformed("size"))?)
                     };
-                    let nl = payload.get(at..at + 2).ok_or(WireError::Malformed("name"))?;
+                    let nl = payload
+                        .get(at..at + 2)
+                        .ok_or(WireError::Malformed("name"))?;
                     let nl = u16::from_le_bytes([nl[0], nl[1]]) as usize;
                     at += 2;
                     if nl == 0 || nl > MAX_NAME_BYTES {
                         return Err(WireError::Malformed("name length"));
                     }
-                    let name = payload.get(at..at + nl).ok_or(WireError::Malformed("name"))?;
-                    let name = std::str::from_utf8(name).map_err(|_| WireError::Malformed("name text"))?;
+                    let name = payload
+                        .get(at..at + nl)
+                        .ok_or(WireError::Malformed("name"))?;
+                    let name =
+                        std::str::from_utf8(name).map_err(|_| WireError::Malformed("name text"))?;
                     at += nl;
                     seen += 1;
                     if seen > MAX_LINKS {
                         return Err(WireError::TooBig);
                     }
-                    on_link(&WireLink { record, parent, dir, size, name });
+                    on_link(&WireLink {
+                        record,
+                        parent,
+                        dir,
+                        size,
+                        name,
+                    });
                 }
                 if at != payload.len() {
                     return Err(WireError::Malformed("links length"));
@@ -262,7 +287,10 @@ pub fn read_stream<R: Read>(
                 progress(seen);
             }
             (tag::END, Some(v)) => {
-                if payload.len() != 4 || u32_at(&payload, 0) != Some(seen as u32) || seen > u32::MAX as u64 {
+                if payload.len() != 4
+                    || u32_at(&payload, 0) != Some(seen as u32)
+                    || seen > u32::MAX as u64
+                {
                     return Err(WireError::Malformed("total"));
                 }
                 return Ok((v, seen));
@@ -277,7 +305,13 @@ mod tests {
     use super::*;
 
     fn l(record: u32, parent: u32, dir: bool, size: u64, name: &str) -> WireLink<'_> {
-        WireLink { record, parent, dir, size, name }
+        WireLink {
+            record,
+            parent,
+            dir,
+            size,
+            name,
+        }
     }
 
     fn encode(links: &[WireLink<'_>]) -> Vec<u8> {
@@ -293,31 +327,52 @@ mod tests {
 
     fn decode(b: &[u8]) -> Result<(Vec<(u32, u32, bool, u64, String)>, char, u64), WireError> {
         let mut got = Vec::new();
-        let (v, n) = read_stream(&mut &b[..], |k| got.push((k.record, k.parent, k.dir, k.size, k.name.to_string())), |_| {})?;
+        let (v, n) = read_stream(
+            &mut &b[..],
+            |k| got.push((k.record, k.parent, k.dir, k.size, k.name.to_string())),
+            |_| {},
+        )?;
         Ok((got, v, n))
     }
 
     #[test]
     fn links_survive_a_round_trip() {
-        let all = [l(30, 5, true, 0, "Photos"), l(31, 30, false, 4_000_000_000_000, "big.raw"), l(32, 30, false, 0, "ünï 文件.txt")];
+        let all = [
+            l(30, 5, true, 0, "Photos"),
+            l(31, 30, false, 4_000_000_000_000, "big.raw"),
+            l(32, 30, false, 0, "ünï 文件.txt"),
+        ];
         let (got, v, n) = decode(&encode(&all)).unwrap();
         assert_eq!((v, n), ('D', 3));
         assert_eq!(got[0], (30, 5, true, 0, "Photos".to_string()));
-        assert_eq!(got[1], (31, 30, false, 4_000_000_000_000, "big.raw".to_string()));
+        assert_eq!(
+            got[1],
+            (31, 30, false, 4_000_000_000_000, "big.raw".to_string())
+        );
         assert_eq!(got[2].4, "ünï 文件.txt");
     }
 
     #[test]
     fn a_big_stream_comes_in_several_frames_and_reports_progress() {
-        let names: Vec<String> = (0..20_000).map(|i| format!("file-number-{i:08}.dat")).collect();
-        let links: Vec<WireLink> = names.iter().enumerate().map(|(i, n)| l(100 + i as u32, 5, false, i as u64, n)).collect();
+        let names: Vec<String> = (0..20_000)
+            .map(|i| format!("file-number-{i:08}.dat"))
+            .collect();
+        let links: Vec<WireLink> = names
+            .iter()
+            .enumerate()
+            .map(|(i, n)| l(100 + i as u32, 5, false, i as u64, n))
+            .collect();
         let bytes = encode(&links);
         assert!(bytes.len() > 2 * FRAME_TARGET);
         let mut steps = Vec::new();
         let mut count = 0u64;
         let (_, n) = read_stream(&mut &bytes[..], |_| count += 1, |p| steps.push(p)).unwrap();
         assert_eq!((n, count), (20_000, 20_000));
-        assert!(steps.len() >= 3 && steps.windows(2).all(|w| w[0] < w[1]) && *steps.last().unwrap() == 20_000);
+        assert!(
+            steps.len() >= 3
+                && steps.windows(2).all(|w| w[0] < w[1])
+                && *steps.last().unwrap() == 20_000
+        );
     }
 
     #[test]
@@ -378,7 +433,10 @@ mod tests {
         b.push(WIRE_VERSION);
         b.push(tag::BEGIN);
         b.extend_from_slice(&((MAX_FRAME + 1) as u32).to_le_bytes());
-        assert!(matches!(decode(&b), Err(WireError::Malformed("frame too long"))));
+        assert!(matches!(
+            decode(&b),
+            Err(WireError::Malformed("frame too long"))
+        ));
     }
 
     #[test]
@@ -388,14 +446,20 @@ mod tests {
         b.extend_from_slice(&MAGIC);
         b.push(WIRE_VERSION);
         frame(&mut b, tag::LINKS, &0u32.to_le_bytes()).unwrap();
-        assert!(matches!(decode(&b), Err(WireError::Malformed("frame order"))));
+        assert!(matches!(
+            decode(&b),
+            Err(WireError::Malformed("frame order"))
+        ));
         // a second begin
         let mut b = Vec::new();
         b.extend_from_slice(&MAGIC);
         b.push(WIRE_VERSION);
         frame(&mut b, tag::BEGIN, &[b'C', 0, 0, 0, 0]).unwrap();
         frame(&mut b, tag::BEGIN, &[b'C', 0, 0, 0, 0]).unwrap();
-        assert!(matches!(decode(&b), Err(WireError::Malformed("frame order"))));
+        assert!(matches!(
+            decode(&b),
+            Err(WireError::Malformed("frame order"))
+        ));
     }
 
     #[test]
@@ -433,14 +497,22 @@ mod tests {
             begin(&mut b);
             frame(&mut b, tag::LINKS, &p).unwrap();
             let e = decode(&b).unwrap_err();
-            assert!(matches!(e, WireError::Malformed(w) if w == what), "{what}: {e}");
+            assert!(
+                matches!(e, WireError::Malformed(w) if w == what),
+                "{what}: {e}"
+            );
         }
     }
 
     #[test]
     fn the_writer_leaves_out_names_that_cannot_be_real() {
         let long = "x".repeat(MAX_NAME_BYTES + 1);
-        let (got, _, n) = decode(&encode(&[l(30, 5, false, 1, ""), l(31, 5, false, 1, &long), l(32, 5, false, 1, "ok")])).unwrap();
+        let (got, _, n) = decode(&encode(&[
+            l(30, 5, false, 1, ""),
+            l(31, 5, false, 1, &long),
+            l(32, 5, false, 1, "ok"),
+        ]))
+        .unwrap();
         assert_eq!((got.len(), n), (1, 1));
     }
 
@@ -448,7 +520,11 @@ mod tests {
     fn random_bytes_never_panic_or_allocate_wildly() {
         let mut x = 0x2545_F491_4F6C_DD1Du64;
         for round in 0..2000 {
-            let mut b = if round % 2 == 0 { MAGIC.to_vec() } else { Vec::new() };
+            let mut b = if round % 2 == 0 {
+                MAGIC.to_vec()
+            } else {
+                Vec::new()
+            };
             if round % 2 == 0 {
                 b.push(WIRE_VERSION);
             }

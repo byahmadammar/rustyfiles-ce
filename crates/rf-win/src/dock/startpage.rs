@@ -70,7 +70,11 @@ pub fn room_above(glass_top: i32, work_top: i32, scale: f32, gap: f32) -> f32 {
 /// The panel's height for `room` logical px above the island: 720 where there is room, else all the room (never more: a panel that is
 /// taller than the room above the island would cover it, or leave the screen). At least 1.
 pub fn panel_height(room: f32) -> f32 {
-    if room.is_nan() { PANEL_MAX_H } else { room.clamp(1.0, PANEL_MAX_H) }
+    if room.is_nan() {
+        PANEL_MAX_H
+    } else {
+        room.clamp(1.0, PANEL_MAX_H)
+    }
 }
 
 // ---------------------------------------------------------------- the pages
@@ -123,9 +127,22 @@ pub enum TabStop {
 /// and the "loading" text draw none, and a stop on a thing that is not drawn is an invisible dead end. A `at` that is no longer a
 /// stop (the button went away while it had the focus) counts as the field.
 pub fn next_tab_stop(at: TabStop, back: bool, page_button_shown: bool) -> TabStop {
-    let stops: &[TabStop] = if page_button_shown { &[TabStop::Field, TabStop::PageButton, TabStop::Gear, TabStop::Power] } else { &[TabStop::Field, TabStop::Gear, TabStop::Power] };
+    let stops: &[TabStop] = if page_button_shown {
+        &[
+            TabStop::Field,
+            TabStop::PageButton,
+            TabStop::Gear,
+            TabStop::Power,
+        ]
+    } else {
+        &[TabStop::Field, TabStop::Gear, TabStop::Power]
+    };
     let i = stops.iter().position(|s| *s == at).unwrap_or(0);
-    stops[if back { (i + stops.len() - 1) % stops.len() } else { (i + 1) % stops.len() }]
+    stops[if back {
+        (i + stops.len() - 1) % stops.len()
+    } else {
+        (i + 1) % stops.len()
+    }]
 }
 
 /// Whether the page button is drawn: not over a result list, and not before the apps list has come.
@@ -160,7 +177,11 @@ fn pinned_cost(rows: usize) -> f32 {
 }
 
 fn rec_cost(rows: usize) -> f32 {
-    if rows == 0 { 0.0 } else { SECTION_GAP + HEAD_H + rows as f32 * REC_ROW_H }
+    if rows == 0 {
+        0.0
+    } else {
+        SECTION_GAP + HEAD_H + rows as f32 * REC_ROW_H
+    }
 }
 
 /// The height the home page may fit itself to when the window is `h` high: the notice row, while there is one, is paid for first, so
@@ -177,7 +198,11 @@ pub fn page_room(h: f32, notice: bool) -> f32 {
 pub fn home_layout(h: f32, pins: usize, recs: usize) -> HomeLayout {
     let body = (h - CHROME_H).max(0.0);
     let mut rec_rows = recs.min(REC_MAX).div_ceil(REC_COLS);
-    let mut rows = if rec_rows == 0 { pins.div_ceil(COLS).clamp(ROWS, ROWS_ROOMY) } else { ROWS };
+    let mut rows = if rec_rows == 0 {
+        pins.div_ceil(COLS).clamp(ROWS, ROWS_ROOMY)
+    } else {
+        ROWS
+    };
     while pinned_cost(rows) + rec_cost(rec_rows) > body {
         if rows > 2 {
             rows -= 1;
@@ -192,15 +217,27 @@ pub fn home_layout(h: f32, pins: usize, recs: usize) -> HomeLayout {
         }
     }
     let per_page = rows * COLS;
-    HomeLayout { rows, per_page, pages: pins.div_ceil(per_page).max(1), rec_rows }
+    HomeLayout {
+        rows,
+        per_page,
+        pages: pins.div_ceil(per_page).max(1),
+        rec_rows,
+    }
 }
 
 /// Page the pins rather than squeezing the alphabetical list out of the overview.
 pub fn overview_layout(h: f32, pins: usize) -> HomeLayout {
-    let max_rows = ((h - CHROME_H - HEAD_H * 2.0 - SECTION_GAP - 126.0) / TILE_H).floor().clamp(0.0, 2.0) as usize;
+    let max_rows = ((h - CHROME_H - HEAD_H * 2.0 - SECTION_GAP - 126.0) / TILE_H)
+        .floor()
+        .clamp(0.0, 2.0) as usize;
     let rows = pins.div_ceil(COLS).min(max_rows.max(1));
     let per_page = rows.max(1) * COLS;
-    HomeLayout { rows, per_page, pages: pins.div_ceil(per_page).max(1), rec_rows: 0 }
+    HomeLayout {
+        rows,
+        per_page,
+        pages: pins.div_ceil(per_page).max(1),
+        rec_rows: 0,
+    }
 }
 
 /// The page a pinned app (its index among the pins) is on.
@@ -233,9 +270,24 @@ pub enum Spot {
 /// Down from the grid's bottom row goes on to the recommended entries, Up from their first row goes back to the grid's bottom row;
 /// Page Down and Page Up turn the grid's pages; Left and Right run along the pins page after page, and between the two columns of
 /// the recommended entries.
-pub fn step_home(cur: Option<Spot>, mv: Move, page: usize, per_page: usize, pins: usize, recs: usize) -> Option<Spot> {
+pub fn step_home(
+    cur: Option<Spot>,
+    mv: Move,
+    page: usize,
+    per_page: usize,
+    pins: usize,
+    recs: usize,
+) -> Option<Spot> {
     let per_page = per_page.max(COLS);
-    let first = || if pins > 0 { Some(Spot::Pin(page_range(page, per_page, pins).start)) } else if recs > 0 { Some(Spot::Rec(0)) } else { None };
+    let first = || {
+        if pins > 0 {
+            Some(Spot::Pin(page_range(page, per_page, pins).start))
+        } else if recs > 0 {
+            Some(Spot::Rec(0))
+        } else {
+            None
+        }
+    };
     let Some(cur) = cur else {
         return match mv {
             Move::Down | Move::Right | Move::PageDown => first(),
@@ -260,16 +312,28 @@ pub fn step_home(cur: Option<Spot>, mv: Move, page: usize, per_page: usize, pins
                         Spot::Pin((i + COLS).min(page_end - 1))
                     } else if recs > 0 {
                         // under the grid's left half the left column, under its right half the right one
-                        Spot::Rec(if recs > 1 && (i % COLS) >= COLS / 2 { 1 } else { 0 })
+                        Spot::Rec(if recs > 1 && (i % COLS) >= COLS / 2 {
+                            1
+                        } else {
+                            0
+                        })
                     } else {
                         Spot::Pin(i)
                     }
                 }
                 Move::PageDown => {
-                    if page_end < pins { Spot::Pin((i + per_page).min(pins - 1)) } else { Spot::Pin(i) }
+                    if page_end < pins {
+                        Spot::Pin((i + per_page).min(pins - 1))
+                    } else {
+                        Spot::Pin(i)
+                    }
                 }
                 Move::PageUp => {
-                    if at > 0 { Spot::Pin(i - per_page) } else { Spot::Pin(i) }
+                    if at > 0 {
+                        Spot::Pin(i - per_page)
+                    } else {
+                        Spot::Pin(i)
+                    }
                 }
             })
         }
@@ -280,7 +344,11 @@ pub fn step_home(cur: Option<Spot>, mv: Move, page: usize, per_page: usize, pins
             let j = j.min(recs - 1);
             Some(match mv {
                 Move::Left => Spot::Rec(if j % REC_COLS == 1 { j - 1 } else { j }),
-                Move::Right => Spot::Rec(if j % REC_COLS == 0 && j + 1 < recs { j + 1 } else { j }),
+                Move::Right => Spot::Rec(if j % REC_COLS == 0 && j + 1 < recs {
+                    j + 1
+                } else {
+                    j
+                }),
                 Move::Down | Move::PageDown => {
                     if (j / REC_COLS + 1) * REC_COLS < recs {
                         Spot::Rec((j + REC_COLS).min(recs - 1))
@@ -356,7 +424,13 @@ pub fn spot_after_turn(spot: Option<Spot>) -> Option<Spot> {
 
 /// The page after a turn of `turn` (-1, 0, +1), held to the pages there are.
 pub fn turned(page: usize, pages: usize, turn: i32) -> usize {
-    let p = if turn < 0 { page.saturating_sub(1) } else if turn > 0 { page + 1 } else { page };
+    let p = if turn < 0 {
+        page.saturating_sub(1)
+    } else if turn > 0 {
+        page + 1
+    } else {
+        page
+    };
     clamp_page(p, pages)
 }
 
@@ -367,7 +441,11 @@ mod tests {
     #[test]
     fn escape_steps_back_one_state_at_a_time_and_only_the_home_page_closes() {
         assert_eq!(escape(Page::Home, false), Escape::ClearQuery);
-        assert_eq!(escape(Page::All, false), Escape::ClearQuery, "a query is emptied first, on either page");
+        assert_eq!(
+            escape(Page::All, false),
+            Escape::ClearQuery,
+            "a query is emptied first, on either page"
+        );
         assert_eq!(escape(Page::All, true), Escape::Back);
         assert_eq!(escape(Page::Home, true), Escape::Close);
     }
@@ -375,9 +453,19 @@ mod tests {
     #[test]
     fn backspace_leads_back_only_from_the_all_apps_page_with_nothing_typed() {
         assert!(backspace_goes_back(Page::All, true));
-        assert!(!backspace_goes_back(Page::All, false), "with text typed it deletes");
-        assert!(!backspace_goes_back(Page::Home, true), "the home page has no page behind it");
-        assert_eq!(Page::default(), Page::Home, "the panel opens on the home page");
+        assert!(
+            !backspace_goes_back(Page::All, false),
+            "with text typed it deletes"
+        );
+        assert!(
+            !backspace_goes_back(Page::Home, true),
+            "the home page has no page behind it"
+        );
+        assert_eq!(
+            Page::default(),
+            Page::Home,
+            "the panel opens on the home page"
+        );
     }
 
     #[test]
@@ -394,15 +482,26 @@ mod tests {
         assert_eq!(room_above(1461, 0, 1.5, 8.0), 966.0);
         // a work area that starts lower (a bar on top) and a glass near it
         assert_eq!(room_above(100, 60, 1.0, 8.0), 32.0);
-        assert_eq!(room_above(50, 60, 1.0, 8.0), 0.0, "no room is no negative room");
-        assert_eq!(room_above(500, 0, 0.0, 8.0), 492.0, "a scale that was not read is 100 %");
+        assert_eq!(
+            room_above(50, 60, 1.0, 8.0),
+            0.0,
+            "no room is no negative room"
+        );
+        assert_eq!(
+            room_above(500, 0, 0.0, 8.0),
+            492.0,
+            "a scale that was not read is 100 %"
+        );
     }
 
     #[test]
     fn overview_pages_pins_to_keep_the_apps_visible() {
         assert_eq!(overview_layout(720.0, 0).rows, 0);
         let normal = overview_layout(720.0, 23);
-        assert_eq!((normal.rows, normal.per_page, normal.pages, normal.rec_rows), (2, 12, 2, 0));
+        assert_eq!(
+            (normal.rows, normal.per_page, normal.pages, normal.rec_rows),
+            (2, 12, 2, 0)
+        );
         let short = overview_layout(400.0, 23);
         assert_eq!((short.rows, short.per_page, short.pages), (1, 6, 4));
     }
@@ -416,7 +515,11 @@ mod tests {
         assert_eq!(home_layout(PANEL_MAX_H, 13, 5).rec_rows, 3);
         assert_eq!(home_layout(PANEL_MAX_H, 13, 4).rec_rows, 2);
         assert_eq!(home_layout(PANEL_MAX_H, 13, 1).rec_rows, 1);
-        assert_eq!(home_layout(PANEL_MAX_H, 13, 40).rec_rows, 3, "six entries at most");
+        assert_eq!(
+            home_layout(PANEL_MAX_H, 13, 40).rec_rows,
+            3,
+            "six entries at most"
+        );
     }
 
     #[test]
@@ -425,7 +528,11 @@ mod tests {
         assert_eq!(home_layout(PANEL_MAX_H, 19, 6).pages, 2);
         assert_eq!(home_layout(PANEL_MAX_H, 36, 6).pages, 2);
         assert_eq!(home_layout(PANEL_MAX_H, 37, 6).pages, 3);
-        assert_eq!(home_layout(PANEL_MAX_H, 0, 6).pages, 1, "no pins is one empty page, not none");
+        assert_eq!(
+            home_layout(PANEL_MAX_H, 0, 6).pages,
+            1,
+            "no pins is one empty page, not none"
+        );
     }
 
     #[test]
@@ -450,9 +557,16 @@ mod tests {
             let l = home_layout(h, 30, 6);
             if l.height() > h {
                 // only the very smallest panels (the pins' own one row and the frame do not fit) may overflow
-                assert_eq!((l.rows, l.rec_rows), (1, 0), "overflow at {h} px with {l:?}");
+                assert_eq!(
+                    (l.rows, l.rec_rows),
+                    (1, 0),
+                    "overflow at {h} px with {l:?}"
+                );
             }
-            assert!(l.rows <= last.rows && l.rec_rows <= last.rec_rows, "never grows as the panel shrinks: {h}");
+            assert!(
+                l.rows <= last.rows && l.rec_rows <= last.rec_rows,
+                "never grows as the panel shrinks: {h}"
+            );
             last = l;
         }
         // the order: a grid row goes first, then recommended rows, then the grid's last rows, then the section
@@ -482,7 +596,11 @@ mod tests {
         assert_eq!(page_of(18, 18), 1);
         assert_eq!(page_range(0, 18, 30), 0..18);
         assert_eq!(page_range(1, 18, 30), 18..30);
-        assert_eq!(page_range(5, 18, 30), 30..30, "a page past the end is empty");
+        assert_eq!(
+            page_range(5, 18, 30),
+            30..30,
+            "a page past the end is empty"
+        );
         assert_eq!(clamp_page(4, 2), 1);
         assert_eq!(clamp_page(0, 0), 0);
         assert_eq!(turned(0, 3, 1), 1);
@@ -495,8 +613,15 @@ mod tests {
 
     #[test]
     fn down_from_nothing_lands_on_the_first_tile_of_the_shown_page_or_the_first_entry() {
-        assert_eq!(step_home(None, Move::Down, 0, 18, 30, 6), Some(Spot::Pin(0)));
-        assert_eq!(step_home(None, Move::Down, 1, 18, 30, 6), Some(Spot::Pin(18)), "the page on the screen");
+        assert_eq!(
+            step_home(None, Move::Down, 0, 18, 30, 6),
+            Some(Spot::Pin(0))
+        );
+        assert_eq!(
+            step_home(None, Move::Down, 1, 18, 30, 6),
+            Some(Spot::Pin(18)),
+            "the page on the screen"
+        );
         assert_eq!(step_home(None, Move::Down, 0, 18, 0, 6), Some(Spot::Rec(0)));
         assert_eq!(step_home(None, Move::Down, 0, 18, 0, 0), None);
         assert_eq!(step_home(None, Move::Up, 0, 18, 30, 6), None);
@@ -509,22 +634,42 @@ mod tests {
         assert_eq!(st(0, Move::Right), Some(Spot::Pin(1)));
         assert_eq!(st(7, Move::Right), Some(Spot::Pin(7)), "no wrap");
         assert_eq!(st(0, Move::Left), Some(Spot::Pin(0)));
-        assert_eq!(st(2, Move::Down), Some(Spot::Pin(7)), "the partial row's last tile");
+        assert_eq!(
+            st(2, Move::Down),
+            Some(Spot::Pin(7)),
+            "the partial row's last tile"
+        );
         assert_eq!(st(7, Move::Up), Some(Spot::Pin(1)));
         assert_eq!(st(3, Move::Up), Some(Spot::Pin(3)), "top row");
-        assert_eq!(st(7, Move::Down), Some(Spot::Pin(7)), "nothing recommended and nothing below: it holds");
+        assert_eq!(
+            st(7, Move::Down),
+            Some(Spot::Pin(7)),
+            "nothing recommended and nothing below: it holds"
+        );
     }
 
     #[test]
     fn left_and_right_run_on_across_the_pages_and_page_keys_turn_them() {
         let st = |c, mv| step_home(Some(Spot::Pin(c)), mv, page_of(c, 18), 18, 40, 0);
-        assert_eq!(st(17, Move::Right), Some(Spot::Pin(18)), "onto the next page");
+        assert_eq!(
+            st(17, Move::Right),
+            Some(Spot::Pin(18)),
+            "onto the next page"
+        );
         assert_eq!(st(18, Move::Left), Some(Spot::Pin(17)));
-        assert_eq!(st(5, Move::PageDown), Some(Spot::Pin(23)), "the same place on the next page");
+        assert_eq!(
+            st(5, Move::PageDown),
+            Some(Spot::Pin(23)),
+            "the same place on the next page"
+        );
         assert_eq!(st(23, Move::PageUp), Some(Spot::Pin(5)));
         assert_eq!(st(5, Move::PageUp), Some(Spot::Pin(5)), "first page");
         assert_eq!(st(39, Move::PageDown), Some(Spot::Pin(39)), "last page");
-        assert_eq!(st(35, Move::PageDown), Some(Spot::Pin(39)), "the next page is short: its last tile");
+        assert_eq!(
+            st(35, Move::PageDown),
+            Some(Spot::Pin(39)),
+            "the next page is short: its last tile"
+        );
         // Up from the top row of a later page stays there; the row above belongs to the previous page
         assert_eq!(st(18, Move::Up), Some(Spot::Pin(18)));
         assert_eq!(st(24, Move::Up), Some(Spot::Pin(18)));
@@ -534,7 +679,11 @@ mod tests {
     fn down_from_the_bottom_row_goes_to_the_recommended_entries_under_the_same_half() {
         // 13 pins: rows of six, six and one
         let st = |c, mv| step_home(Some(Spot::Pin(c)), mv, 0, 18, 13, 6);
-        assert_eq!(st(7, Move::Down), Some(Spot::Pin(12)), "the third row's only tile");
+        assert_eq!(
+            st(7, Move::Down),
+            Some(Spot::Pin(12)),
+            "the third row's only tile"
+        );
         assert_eq!(st(12, Move::Down), Some(Spot::Rec(0)));
         // a full bottom row: the left half leads to the left column, the right half to the right one
         let full = |c| step_home(Some(Spot::Pin(c)), Move::Down, 0, 18, 18, 6);
@@ -543,7 +692,10 @@ mod tests {
         assert_eq!(full(15), Some(Spot::Rec(1)));
         assert_eq!(full(17), Some(Spot::Rec(1)));
         // one entry has no right column
-        assert_eq!(step_home(Some(Spot::Pin(17)), Move::Down, 0, 18, 18, 1), Some(Spot::Rec(0)));
+        assert_eq!(
+            step_home(Some(Spot::Pin(17)), Move::Down, 0, 18, 18, 1),
+            Some(Spot::Rec(0))
+        );
     }
 
     #[test]
@@ -554,9 +706,17 @@ mod tests {
         assert_eq!(st(1, Move::Left), Some(Spot::Rec(0)));
         assert_eq!(st(0, Move::Left), Some(Spot::Rec(0)));
         assert_eq!(st(0, Move::Down), Some(Spot::Rec(2)));
-        assert_eq!(st(3, Move::Down), Some(Spot::Rec(4)), "the last row has one entry: the right column falls to it");
+        assert_eq!(
+            st(3, Move::Down),
+            Some(Spot::Rec(4)),
+            "the last row has one entry: the right column falls to it"
+        );
         assert_eq!(st(4, Move::Down), Some(Spot::Rec(4)), "the end holds");
-        assert_eq!(st(4, Move::Right), Some(Spot::Rec(4)), "no entry to its right");
+        assert_eq!(
+            st(4, Move::Right),
+            Some(Spot::Rec(4)),
+            "no entry to its right"
+        );
         assert_eq!(st(3, Move::Up), Some(Spot::Rec(1)));
         // the first row goes back to the grid's bottom row: the 13 pins end in a row of one, so the nearest tile is the last
         assert_eq!(st(0, Move::Up), Some(Spot::Pin(12)));
@@ -565,15 +725,32 @@ mod tests {
         assert_eq!(full(0), Some(Spot::Pin(13)));
         assert_eq!(full(1), Some(Spot::Pin(16)));
         // no pins: nothing to go back to
-        assert_eq!(step_home(Some(Spot::Rec(0)), Move::Up, 0, 18, 0, 6), Some(Spot::Rec(0)));
+        assert_eq!(
+            step_home(Some(Spot::Rec(0)), Move::Up, 0, 18, 0, 6),
+            Some(Spot::Rec(0))
+        );
     }
 
     #[test]
     fn a_cursor_beyond_what_shrank_is_pulled_back() {
-        assert_eq!(step_home(Some(Spot::Pin(50)), Move::Left, 0, 18, 3, 0), Some(Spot::Pin(1)));
-        assert_eq!(step_home(Some(Spot::Rec(9)), Move::Left, 0, 18, 3, 2), Some(Spot::Rec(0)));
-        assert_eq!(step_home(Some(Spot::Rec(0)), Move::Down, 0, 18, 3, 0), None, "the entries are gone");
-        assert_eq!(step_home(Some(Spot::Pin(0)), Move::Down, 0, 18, 0, 3), Some(Spot::Rec(0)), "the pins are gone");
+        assert_eq!(
+            step_home(Some(Spot::Pin(50)), Move::Left, 0, 18, 3, 0),
+            Some(Spot::Pin(1))
+        );
+        assert_eq!(
+            step_home(Some(Spot::Rec(9)), Move::Left, 0, 18, 3, 2),
+            Some(Spot::Rec(0))
+        );
+        assert_eq!(
+            step_home(Some(Spot::Rec(0)), Move::Down, 0, 18, 3, 0),
+            None,
+            "the entries are gone"
+        );
+        assert_eq!(
+            step_home(Some(Spot::Pin(0)), Move::Down, 0, 18, 0, 3),
+            Some(Spot::Rec(0)),
+            "the pins are gone"
+        );
     }
 
     // ---- the wheel
@@ -588,7 +765,11 @@ mod tests {
             turns.push(w.feed(-12.0, t));
             t += 12;
         }
-        assert_eq!(turns.iter().filter(|&&x| x == 1).count(), 1, "one notch, one page: {turns:?}");
+        assert_eq!(
+            turns.iter().filter(|&&x| x == 1).count(),
+            1,
+            "one notch, one page: {turns:?}"
+        );
         assert_eq!(turns.iter().filter(|&&x| x == -1).count(), 0);
         // after the quiet time it can turn again, the other way too
         t += WHEEL_QUIET_MS;
@@ -618,7 +799,10 @@ mod tests {
         assert!(page_range(shown, per, pins).start > 2);
         assert_eq!(spot_after_turn(cursor), None);
         // the next arrow key lands on the page that is shown
-        assert_eq!(step_home(spot_after_turn(cursor), Move::Down, shown, per, pins, 0), Some(Spot::Pin(page_range(shown, per, pins).start)));
+        assert_eq!(
+            step_home(spot_after_turn(cursor), Move::Down, shown, per, pins, 0),
+            Some(Spot::Pin(page_range(shown, per, pins).start))
+        );
         // a recommended entry is not on the grid
         assert_eq!(spot_after_turn(Some(Spot::Rec(1))), Some(Spot::Rec(1)));
         assert_eq!(spot_after_turn(None), None);
@@ -651,12 +835,19 @@ mod tests {
             for recs in [0usize, 2, 6] {
                 let l = home_layout(page_room(h, true), 30, recs);
                 if l.rows >= 1 && l.height() <= page_room(h, true) {
-                    assert!(l.height() + NOTICE_H <= h, "h {h} recs {recs}: {} + notice", l.height());
+                    assert!(
+                        l.height() + NOTICE_H <= h,
+                        "h {h} recs {recs}: {} + notice",
+                        l.height()
+                    );
                 }
                 // fitted to the whole window instead, the same page can use up the room the notice needs
                 let whole = home_layout(h, 30, recs);
                 if whole.height() > h - NOTICE_H && whole.height() <= h {
-                    assert_ne!(whole, l, "h {h} recs {recs}: the notice must change the fit");
+                    assert_ne!(
+                        whole, l,
+                        "h {h} recs {recs}: the notice must change the fit"
+                    );
                 }
             }
         }
@@ -670,6 +861,9 @@ mod tests {
         assert!(with_notice.height() + NOTICE_H <= 680.0, "{with_notice:?}");
         assert!(with_notice.height() < whole.height());
         // at 720 the slack covers it and nothing changes
-        assert_eq!(home_layout(page_room(720.0, true), 30, 6), home_layout(720.0, 30, 6));
+        assert_eq!(
+            home_layout(page_room(720.0, true), 30, 6),
+            home_layout(720.0, 30, 6)
+        );
     }
 }

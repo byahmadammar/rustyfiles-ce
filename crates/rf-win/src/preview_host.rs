@@ -13,17 +13,20 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicIsize, AtomicU64, Ordering};
 
 use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, RECT, WPARAM};
-use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CLSCTX_LOCAL_SERVER, CoCreateInstance, STGM_READ, STGM_SHARE_DENY_NONE};
+use windows::Win32::System::Com::{
+    CLSCTX_INPROC_SERVER, CLSCTX_LOCAL_SERVER, CoCreateInstance, STGM_READ, STGM_SHARE_DENY_NONE,
+};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Shell::PropertiesSystem::{IInitializeWithFile, IInitializeWithStream};
 use windows::Win32::UI::Shell::{
-    ASSOCF_INIT_DEFAULTTOSTAR, ASSOCSTR_SHELLEXTENSION, AssocQueryStringW, IInitializeWithItem, IPreviewHandler,
-    IPreviewHandlerVisuals, IShellItem, SHCreateItemFromParsingName, SHCreateStreamOnFileEx,
+    ASSOCF_INIT_DEFAULTTOSTAR, ASSOCSTR_SHELLEXTENSION, AssocQueryStringW, IInitializeWithItem,
+    IPreviewHandler, IPreviewHandlerVisuals, IShellItem, SHCreateItemFromParsingName,
+    SHCreateStreamOnFileEx,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, RegisterClassW, SW_HIDE, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOOWNERZORDER,
-    SWP_NOZORDER, SWP_SHOWWINDOW, SetWindowPos, ShowWindowAsync, WINDOW_EX_STYLE, WNDCLASSW, WS_CLIPCHILDREN,
-    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_POPUP,
+    CreateWindowExW, DefWindowProcW, RegisterClassW, SW_HIDE, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE,
+    SWP_NOOWNERZORDER, SWP_NOZORDER, SWP_SHOWWINDOW, SetWindowPos, ShowWindowAsync,
+    WINDOW_EX_STYLE, WNDCLASSW, WS_CLIPCHILDREN, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_POPUP,
 };
 use windows::core::{GUID, Interface, PCWSTR, w};
 
@@ -73,10 +76,21 @@ struct WinReg;
 
 impl HandlerReg for WinReg {
     fn hkcr_exists(&self, subkey: &str) -> bool {
-        use windows::Win32::System::Registry::{HKEY, HKEY_CLASSES_ROOT, KEY_READ, RegCloseKey, RegOpenKeyExW};
+        use windows::Win32::System::Registry::{
+            HKEY, HKEY_CLASSES_ROOT, KEY_READ, RegCloseKey, RegOpenKeyExW,
+        };
         let w = wide(subkey);
         let mut h = HKEY::default();
-        let ok = unsafe { RegOpenKeyExW(HKEY_CLASSES_ROOT, PCWSTR(w.as_ptr()), None, KEY_READ, &mut h) }.is_ok();
+        let ok = unsafe {
+            RegOpenKeyExW(
+                HKEY_CLASSES_ROOT,
+                PCWSTR(w.as_ptr()),
+                None,
+                KEY_READ,
+                &mut h,
+            )
+        }
+        .is_ok();
         if ok {
             unsafe {
                 let _ = RegCloseKey(h);
@@ -136,7 +150,9 @@ impl HandlerReg for WinReg {
 }
 
 fn hkcr_reg_string(subkey: &str, name: Option<&str>) -> Option<String> {
-    use windows::Win32::System::Registry::{HKEY_CLASSES_ROOT, RRF_RT_REG_EXPAND_SZ, RRF_RT_REG_SZ, RegGetValueW};
+    use windows::Win32::System::Registry::{
+        HKEY_CLASSES_ROOT, RRF_RT_REG_EXPAND_SZ, RRF_RT_REG_SZ, RegGetValueW,
+    };
     let k = wide(subkey);
     let v = name.map(wide);
     let val_ptr = v.as_ref().map_or(PCWSTR::null(), |w| PCWSTR(w.as_ptr()));
@@ -203,7 +219,9 @@ fn is_clsid_registered(braced_clsid: &str, reg: &impl HandlerReg) -> bool {
     // Only a CLSID with no key at all counts as unregistered (#2280: report only clearly broken
     // registrations): a bare CLSID key or a packaged (MSIX) COM class may still be served by
     // routes this check doesn't follow.
-    ["CLSID", "WOW6432Node\\CLSID", "PackagedCom\\ClassIndex"].iter().any(|base| reg.hkcr_exists(&format!("{base}\\{braced_clsid}")))
+    ["CLSID", "WOW6432Node\\CLSID", "PackagedCom\\ClassIndex"]
+        .iter()
+        .any(|base| reg.hkcr_exists(&format!("{base}\\{braced_clsid}")))
 }
 
 fn validate_clsid(ext: String, raw: &str, reg: &impl HandlerReg) -> HandlerLookup {
@@ -212,7 +230,10 @@ fn validate_clsid(ext: String, raw: &str, reg: &impl HandlerReg) -> HandlerLooku
         return HandlerLookup::EmptyKey { ext };
     }
     let Some(guid) = parse_clsid(trimmed) else {
-        return HandlerLookup::Unregistered { ext, clsid: trimmed.to_string() };
+        return HandlerLookup::Unregistered {
+            ext,
+            clsid: trimmed.to_string(),
+        };
     };
     let braced = format_clsid(&guid);
     if is_clsid_registered(&braced, reg) {
@@ -242,7 +263,10 @@ fn lookup_handler_with(ext: &str, reg: &impl HandlerReg) -> HandlerLookup {
         }
     };
     push_root(dotted.clone());
-    if let Some(progid) = reg.user_progid(&dotted).or_else(|| reg.hkcr_default(&dotted)) {
+    if let Some(progid) = reg
+        .user_progid(&dotted)
+        .or_else(|| reg.hkcr_default(&dotted))
+    {
         push_root(progid);
     }
     push_root(format!("SystemFileAssociations\\{dotted}"));
@@ -277,7 +301,11 @@ pub fn lookup_handler(path: &Path) -> HandlerLookup {
     if stopped_answering(path) {
         return HandlerLookup::None;
     }
-    let Some(ext) = path.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).filter(|e| !e.is_empty()) else {
+    let Some(ext) = path
+        .extension()
+        .map(|e| e.to_string_lossy().to_ascii_lowercase())
+        .filter(|e| !e.is_empty())
+    else {
         return HandlerLookup::None;
     };
     lookup_handler_with(&ext, &WinReg)
@@ -334,7 +362,8 @@ pub enum MediaEvent {
     DoubleClick,
 }
 
-static MEDIA_EVENTS: std::sync::Mutex<Option<Box<dyn Fn(MediaEvent) + Send>>> = std::sync::Mutex::new(None);
+static MEDIA_EVENTS: std::sync::Mutex<Option<Box<dyn Fn(MediaEvent) + Send>>> =
+    std::sync::Mutex::new(None);
 
 /// Sends the player's events to `f` (called on the shell STA thread; the newest caller wins).
 pub fn set_media_events(f: impl Fn(MediaEvent) + Send + 'static) {
@@ -342,7 +371,11 @@ pub fn set_media_events(f: impl Fn(MediaEvent) + Send + 'static) {
 }
 
 fn emit(e: MediaEvent) {
-    if let Some(f) = MEDIA_EVENTS.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+    if let Some(f) = MEDIA_EVENTS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+    {
         f(e);
     }
 }
@@ -352,9 +385,18 @@ thread_local! {
 }
 
 unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
-    use windows::Win32::UI::WindowsAndMessaging::{KillTimer, WM_LBUTTONDBLCLK, WM_LBUTTONUP, WM_PAINT, WM_SIZE, WM_TIMER};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        KillTimer, WM_LBUTTONDBLCLK, WM_LBUTTONUP, WM_PAINT, WM_SIZE, WM_TIMER,
+    };
     // the player, if any (never while HOST is borrowed: messages can arrive re-entrantly)
-    let player = || HOST.with(|h| h.try_borrow().ok().and_then(|h| h.as_ref().and_then(|x| x.player.as_ref().map(|p| p.mp.clone()))));
+    let player = || {
+        HOST.with(|h| {
+            h.try_borrow().ok().and_then(|h| {
+                h.as_ref()
+                    .and_then(|x| x.player.as_ref().map(|p| p.mp.clone()))
+            })
+        })
+    };
     match msg {
         WM_TIMER if wp.0 == PLAY_TIMER => {
             // start playback once the file is open (MFPlay opens it asynchronously)
@@ -365,7 +407,14 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 return LRESULT(0);
             };
             // paused meanwhile (a timer message already queued outlives KillTimer): nothing to start
-            let wanted = HOST.with(|h| h.try_borrow().ok().and_then(|h| h.as_ref().and_then(|x| x.player.as_ref().map(|p| p.pending_play > 0)))).unwrap_or(true);
+            let wanted = HOST
+                .with(|h| {
+                    h.try_borrow().ok().and_then(|h| {
+                        h.as_ref()
+                            .and_then(|x| x.player.as_ref().map(|p| p.pending_play > 0))
+                    })
+                })
+                .unwrap_or(true);
             if !wanted {
                 unsafe {
                     let _ = KillTimer(Some(hwnd), PLAY_TIMER);
@@ -376,10 +425,16 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             let started = ready && {
                 apply_sound(&mp);
                 // (the place it was left at, once: the position can only be set when the file is open)
-                let from = HOST.with(|h| h.try_borrow_mut().ok().and_then(|mut h| h.as_mut()?.player.as_mut()?.start_at.take()));
+                let from = HOST.with(|h| {
+                    h.try_borrow_mut()
+                        .ok()
+                        .and_then(|mut h| h.as_mut()?.player.as_mut()?.start_at.take())
+                });
                 if let Some(secs) = from {
                     use windows::Win32::Media::MediaFoundation::MFP_POSITIONTYPE_100NS;
-                    let at = windows::Win32::System::Com::StructuredStorage::PROPVARIANT::from((secs.max(0.0) * 1e7) as i64);
+                    let at = windows::Win32::System::Com::StructuredStorage::PROPVARIANT::from(
+                        (secs.max(0.0) * 1e7) as i64,
+                    );
                     unsafe {
                         let _ = mp.SetPosition(&MFP_POSITIONTYPE_100NS, &at);
                     }
@@ -398,7 +453,9 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             });
             if give_up == Some(true) && !started {
                 // issue 3378: the file never opened in time, so Play was never reached.
-                log::info!("media player: gave up waiting for the media item to open (black preview)");
+                log::info!(
+                    "media player: gave up waiting for the media item to open (black preview)"
+                );
             }
             if started || give_up != Some(false) {
                 HOST.with(|h| {
@@ -448,12 +505,23 @@ static SOUND_MUTE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool
 
 /// The volume to give MFPlay for `volume` (0..1) and `muted`; a test run stays silent whatever was asked.
 fn sound_level(volume: f32, muted: bool, tests: bool) -> (f32, bool) {
-    (if volume.is_finite() { volume.clamp(0.0, 1.0) } else { 1.0 }, muted || tests)
+    (
+        if volume.is_finite() {
+            volume.clamp(0.0, 1.0)
+        } else {
+            1.0
+        },
+        muted || tests,
+    )
 }
 
 fn apply_sound(mp: &windows::Win32::Media::MediaFoundation::IMFPMediaPlayer) {
     use std::sync::atomic::Ordering::Relaxed;
-    let (v, m) = sound_level(f32::from_bits(SOUND_VOLUME.load(Relaxed)), SOUND_MUTE.load(Relaxed), muted_for_tests());
+    let (v, m) = sound_level(
+        f32::from_bits(SOUND_VOLUME.load(Relaxed)),
+        SOUND_MUTE.load(Relaxed),
+        muted_for_tests(),
+    );
     unsafe {
         let _ = mp.SetVolume(v);
         let _ = mp.SetMute(m);
@@ -484,10 +552,33 @@ mod sound_tests {
 
 /// Whether `path` is audio / video our own player tries (Media Foundation decides in the end).
 pub fn is_playable(path: &Path) -> bool {
-    let ext = path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+    let ext = path
+        .extension()
+        .map(|e| e.to_string_lossy().to_lowercase())
+        .unwrap_or_default();
     matches!(
         ext.as_str(),
-        "mp4" | "m4v" | "mov" | "mkv" | "webm" | "avi" | "wmv" | "mpg" | "mpeg" | "ts" | "m2ts" | "mts" | "3gp" | "mp3" | "wav" | "m4a" | "aac" | "flac" | "wma" | "ogg" | "opus"
+        "mp4"
+            | "m4v"
+            | "mov"
+            | "mkv"
+            | "webm"
+            | "avi"
+            | "wmv"
+            | "mpg"
+            | "mpeg"
+            | "ts"
+            | "m2ts"
+            | "mts"
+            | "3gp"
+            | "mp3"
+            | "wav"
+            | "m4a"
+            | "aac"
+            | "flac"
+            | "wma"
+            | "ogg"
+            | "opus"
     )
 }
 
@@ -496,9 +587,10 @@ pub fn is_playable(path: &Path) -> bool {
 /// missing; an unknown codec answers false.
 pub fn mf_decodes(codec: &str) -> bool {
     use windows::Win32::Media::MediaFoundation::{
-        IMFActivate, MFMediaType_Video, MFT_CATEGORY_VIDEO_DECODER, MFT_ENUM_FLAG_ASYNCMFT, MFT_ENUM_FLAG_HARDWARE,
-        MFT_ENUM_FLAG_SORTANDFILTER, MFT_ENUM_FLAG_SYNCMFT, MFT_REGISTER_TYPE_INFO, MFTEnumEx, MFVideoFormat_AV1,
-        MFVideoFormat_H264, MFVideoFormat_HEVC, MFVideoFormat_VP90,
+        IMFActivate, MFMediaType_Video, MFT_CATEGORY_VIDEO_DECODER, MFT_ENUM_FLAG_ASYNCMFT,
+        MFT_ENUM_FLAG_HARDWARE, MFT_ENUM_FLAG_SORTANDFILTER, MFT_ENUM_FLAG_SYNCMFT,
+        MFT_REGISTER_TYPE_INFO, MFTEnumEx, MFVideoFormat_AV1, MFVideoFormat_H264,
+        MFVideoFormat_HEVC, MFVideoFormat_VP90,
     };
     let c = codec.to_ascii_lowercase();
     let sub = if c.contains("hevc") || c.contains("265") {
@@ -512,14 +604,35 @@ pub fn mf_decodes(codec: &str) -> bool {
     } else {
         return false;
     };
-    let input = MFT_REGISTER_TYPE_INFO { guidMajorType: MFMediaType_Video, guidSubtype: sub };
+    let input = MFT_REGISTER_TYPE_INFO {
+        guidMajorType: MFMediaType_Video,
+        guidSubtype: sub,
+    };
     // DirectLook may ask from a worker thread that has no apartment yet (already in one is fine)
-    let _ = unsafe { windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED) };
+    let _ = unsafe {
+        windows::Win32::System::Com::CoInitializeEx(
+            None,
+            windows::Win32::System::Com::COINIT_MULTITHREADED,
+        )
+    };
     unsafe {
         let mut list: *mut Option<IMFActivate> = std::ptr::null_mut();
         let mut n = 0u32;
-        let flags = MFT_ENUM_FLAG_HARDWARE | MFT_ENUM_FLAG_SYNCMFT | MFT_ENUM_FLAG_ASYNCMFT | MFT_ENUM_FLAG_SORTANDFILTER;
-        if MFTEnumEx(MFT_CATEGORY_VIDEO_DECODER, flags, Some(&input), None, &mut list, &mut n).is_err() || list.is_null() {
+        let flags = MFT_ENUM_FLAG_HARDWARE
+            | MFT_ENUM_FLAG_SYNCMFT
+            | MFT_ENUM_FLAG_ASYNCMFT
+            | MFT_ENUM_FLAG_SORTANDFILTER;
+        if MFTEnumEx(
+            MFT_CATEGORY_VIDEO_DECODER,
+            flags,
+            Some(&input),
+            None,
+            &mut list,
+            &mut n,
+        )
+        .is_err()
+            || list.is_null()
+        {
             return false;
         }
         for i in 0..n as usize {
@@ -549,13 +662,20 @@ fn mf_create() -> Option<MfpCreate> {
         let plat = crate::dll_guard::load_system(w!("mfplat.dll")).ok()?;
         if let Some(startup) = GetProcAddress(plat, s!("MFStartup")) {
             // SAFETY: MFStartup(ULONG Version, DWORD dwFlags) -> HRESULT
-            let startup: unsafe extern "system" fn(u32, u32) -> windows_core::HRESULT = std::mem::transmute(startup);
-            let _ = startup(windows::Win32::Media::MediaFoundation::MF_VERSION, windows::Win32::Media::MediaFoundation::MFSTARTUP_FULL);
+            let startup: unsafe extern "system" fn(u32, u32) -> windows_core::HRESULT =
+                std::mem::transmute(startup);
+            let _ = startup(
+                windows::Win32::Media::MediaFoundation::MF_VERSION,
+                windows::Win32::Media::MediaFoundation::MFSTARTUP_FULL,
+            );
         }
         let play = crate::dll_guard::load_system(w!("mfplay.dll")).ok()?;
         let f = GetProcAddress(play, s!("MFPCreateMediaPlayer"))?;
         // SAFETY: the documented signature (see MfpCreate)
-        Some(std::mem::transmute::<unsafe extern "system" fn() -> isize, MfpCreate>(f))
+        Some(std::mem::transmute::<
+            unsafe extern "system" fn() -> isize,
+            MfpCreate,
+        >(f))
     })
 }
 
@@ -569,11 +689,19 @@ pub fn media_play(owner: isize, path: &Path, rect: Option<RECT>) {
 /// [`media_play`] that starts a file that is not open yet at `start` seconds instead of at its beginning (the preview pane's "go
 /// on where it was left"). A file that is already open goes on from where it is, whatever `start` says.
 pub fn media_play_from(owner: isize, path: &Path, rect: Option<RECT>, start: Option<f64>) {
-    use windows::Win32::Media::MediaFoundation::{IMFPMediaPlayer, MFP_OPTION_NO_REMOTE_DESKTOP_OPTIMIZATION};
+    use windows::Win32::Media::MediaFoundation::{
+        IMFPMediaPlayer, MFP_OPTION_NO_REMOTE_DESKTOP_OPTIMIZATION,
+    };
     use windows::Win32::UI::WindowsAndMessaging::SetTimer;
     use windows_core::Interface;
-    let Some(hwnd) = ensure_host_window(HostKind::Media) else { return };
-    let same = HOST.with(|h| h.borrow().as_ref().is_some_and(|x| x.player.as_ref().is_some_and(|p| p.path == path)));
+    let Some(hwnd) = ensure_host_window(HostKind::Media) else {
+        return;
+    };
+    let same = HOST.with(|h| {
+        h.borrow()
+            .as_ref()
+            .is_some_and(|x| x.player.as_ref().is_some_and(|p| p.path == path))
+    });
     if !same {
         stop_player();
         let Some(create) = mf_create() else {
@@ -588,7 +716,16 @@ pub fn media_play_from(owner: isize, path: &Path, rect: Option<RECT>, start: Opt
         // Shutdown, every player re-created on this host renders black and never starts (the
         // timeline stays put). Opting out keeps MFPlay rendering into our own window on every play.
         // The flag is a no-op outside Remote Desktop Services.
-        let hr = unsafe { create(PCWSTR(w.as_ptr()), windows_core::BOOL(0), MFP_OPTION_NO_REMOTE_DESKTOP_OPTIMIZATION, std::ptr::null_mut(), hwnd, &mut raw) };
+        let hr = unsafe {
+            create(
+                PCWSTR(w.as_ptr()),
+                windows_core::BOOL(0),
+                MFP_OPTION_NO_REMOTE_DESKTOP_OPTIMIZATION,
+                std::ptr::null_mut(),
+                hwnd,
+                &mut raw,
+            )
+        };
         if hr.is_err() || raw.is_null() {
             log::info!("media player: can't open {} ({hr:?})", path.display());
             return;
@@ -597,7 +734,13 @@ pub fn media_play_from(owner: isize, path: &Path, rect: Option<RECT>, start: Opt
         let mp = unsafe { IMFPMediaPlayer::from_raw(raw) };
         HOST.with(|h| {
             if let Some(x) = h.borrow_mut().as_mut() {
-                x.player = Some(Player { path: path.to_path_buf(), mp, pending_play: 0, asked: None, start_at: start });
+                x.player = Some(Player {
+                    path: path.to_path_buf(),
+                    mp,
+                    pending_play: 0,
+                    asked: None,
+                    start_at: start,
+                });
             }
         });
     }
@@ -632,15 +775,26 @@ pub fn media_play_from(owner: isize, path: &Path, rect: Option<RECT>, start: Opt
 }
 
 fn current_player() -> Option<windows::Win32::Media::MediaFoundation::IMFPMediaPlayer> {
-    HOST.with(|h| h.try_borrow().ok().and_then(|h| h.as_ref().and_then(|x| x.player.as_ref().map(|p| p.mp.clone()))))
+    HOST.with(|h| {
+        h.try_borrow().ok().and_then(|h| {
+            h.as_ref()
+                .and_then(|x| x.player.as_ref().map(|p| p.mp.clone()))
+        })
+    })
 }
 
 /// Whether the player plays, as far as the user is concerned: a play still waiting for the file
 /// to open counts, and for a moment after a play / pause what was asked does (see `Player::asked`).
 fn playing_now(mp: &windows::Win32::Media::MediaFoundation::IMFPMediaPlayer) -> bool {
     use windows::Win32::Media::MediaFoundation::MFP_MEDIAPLAYER_STATE_PLAYING;
-    let (pending, asked) =
-        HOST.with(|h| h.try_borrow().ok().and_then(|h| h.as_ref().and_then(|x| x.player.as_ref().map(|p| (p.pending_play > 0, p.asked))))).unwrap_or((false, None));
+    let (pending, asked) = HOST
+        .with(|h| {
+            h.try_borrow().ok().and_then(|h| {
+                h.as_ref()
+                    .and_then(|x| x.player.as_ref().map(|p| (p.pending_play > 0, p.asked)))
+            })
+        })
+        .unwrap_or((false, None));
     match asked {
         Some((want, at)) if at.elapsed() < ASKED_HOLDS => want,
         _ => pending || unsafe { mp.GetState() }.is_ok_and(|s| s == MFP_MEDIAPLAYER_STATE_PLAYING),
@@ -699,9 +853,13 @@ pub fn media_seek(fraction: f64) {
     use windows::Win32::Media::MediaFoundation::MFP_POSITIONTYPE_100NS;
     let Some(mp) = current_player() else { return };
     unsafe {
-        let Ok(d) = mp.GetDuration(&MFP_POSITIONTYPE_100NS) else { return };
+        let Ok(d) = mp.GetDuration(&MFP_POSITIONTYPE_100NS) else {
+            return;
+        };
         let Ok(total) = i64::try_from(&d) else { return };
-        let at = windows::Win32::System::Com::StructuredStorage::PROPVARIANT::from((total as f64 * fraction.clamp(0.0, 1.0)) as i64);
+        let at = windows::Win32::System::Com::StructuredStorage::PROPVARIANT::from(
+            (total as f64 * fraction.clamp(0.0, 1.0)) as i64,
+        );
         let _ = mp.SetPosition(&MFP_POSITIONTYPE_100NS, &at);
     }
 }
@@ -720,7 +878,13 @@ pub fn media_state() -> Option<MediaState> {
     use windows::Win32::Media::MediaFoundation::MFP_POSITIONTYPE_100NS;
     let mp = current_player()?;
     unsafe {
-        let secs = |v: windows::core::Result<windows::Win32::System::Com::StructuredStorage::PROPVARIANT>| v.ok().and_then(|v| i64::try_from(&v).ok()).map_or(0.0, |t| t as f64 / 1e7);
+        let secs = |v: windows::core::Result<
+            windows::Win32::System::Com::StructuredStorage::PROPVARIANT,
+        >| {
+            v.ok()
+                .and_then(|v| i64::try_from(&v).ok())
+                .map_or(0.0, |t| t as f64 / 1e7)
+        };
         Some(MediaState {
             // a play that is about to start counts as playing (the button doesn't flicker)
             playing: playing_now(&mp),
@@ -732,7 +896,12 @@ pub fn media_state() -> Option<MediaState> {
 
 /// Moves the player's video (pane resized / window moved). Preview STA thread.
 pub fn media_reposition(rect: RECT) {
-    let target = HOST.with(|h| h.borrow().as_ref().filter(|x| x.player.is_some() && x.owner != 0).map(|x| (x.hwnd, x.owner)));
+    let target = HOST.with(|h| {
+        h.borrow()
+            .as_ref()
+            .filter(|x| x.player.is_some() && x.owner != 0)
+            .map(|x| (x.hwnd, x.owner))
+    });
     if let Some((hwnd, owner)) = target {
         attach_and_position(hwnd, owner, rect);
         if let Some(mp) = current_player() {
@@ -767,10 +936,26 @@ fn is_window_alive(hwnd: isize) -> bool {
 /// window was shown first and hidden after it, and the next video played behind a black window.
 unsafe fn detach_window(hwnd: HWND) {
     use windows::Win32::System::Threading::GetCurrentThreadId;
-    use windows::Win32::UI::WindowsAndMessaging::{GWLP_HWNDPARENT, GetWindowThreadProcessId, SWP_HIDEWINDOW, SWP_NOMOVE, SWP_NOSIZE, SetWindowLongPtrW};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GWLP_HWNDPARENT, GetWindowThreadProcessId, SWP_HIDEWINDOW, SWP_NOMOVE, SWP_NOSIZE,
+        SetWindowLongPtrW,
+    };
     unsafe {
         if GetWindowThreadProcessId(hwnd, None) == GetCurrentThreadId() {
-            let _ = SetWindowPos(hwnd, None, 0, 0, 0, 0, SWP_HIDEWINDOW | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_NOACTIVATE);
+            let _ = SetWindowPos(
+                hwnd,
+                None,
+                0,
+                0,
+                0,
+                0,
+                SWP_HIDEWINDOW
+                    | SWP_NOMOVE
+                    | SWP_NOSIZE
+                    | SWP_NOZORDER
+                    | SWP_NOOWNERZORDER
+                    | SWP_NOACTIVATE,
+            );
         } else {
             let _ = ShowWindowAsync(hwnd, SW_HIDE);
         }
@@ -824,7 +1009,14 @@ fn ensure_host_window(kind: HostKind) -> Option<HWND> {
             // a playing video or a document in this popup lies over the glass window: while there is glass it must not be captured and
             // bent into it (and a video would keep the glass redrawing at its frame rate)
             crate::glass::exclude_from_capture(hwnd.0 as isize, true);
-            *h = Some(Host { hwnd, kind, owner: 0, path: None, handler: None, player: None });
+            *h = Some(Host {
+                hwnd,
+                kind,
+                owner: 0,
+                path: None,
+                handler: None,
+                player: None,
+            });
             SHOWN.store(hwnd.0 as isize, Ordering::SeqCst);
             SHOWN_OWNER.store(0, Ordering::SeqCst);
             Some(hwnd)
@@ -858,12 +1050,18 @@ const ANSWER_WITHIN_MS: u32 = 5000;
 const WATCH_EVERY: std::time::Duration = std::time::Duration::from_secs(2);
 
 fn type_of(path: &Path) -> Option<String> {
-    path.extension().map(|e| format!(".{}", e.to_string_lossy().to_lowercase()))
+    path.extension()
+        .map(|e| format!(".{}", e.to_string_lossy().to_lowercase()))
 }
 
 /// Whether `path`'s type had its handler stop answering this session.
 pub fn stopped_answering(path: &Path) -> bool {
-    type_of(path).is_some_and(|t| HUNG_TYPES.lock().unwrap_or_else(|e| e.into_inner()).contains(&t))
+    type_of(path).is_some_and(|t| {
+        HUNG_TYPES
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .contains(&t)
+    })
 }
 
 /// Watches the handler just shown for `path` in `host` while generation `epoch` lasts: every [`WATCH_EVERY`] each window the handler
@@ -916,8 +1114,20 @@ fn handler_windows(host: HWND) -> Vec<HWND> {
 
 /// Whether `w` takes a message within [`ANSWER_WITHIN_MS`] (a window Windows already knows is hung fails at once).
 fn answers(w: HWND) -> bool {
-    use windows::Win32::UI::WindowsAndMessaging::{SMTO_ABORTIFHUNG, SMTO_BLOCK, SendMessageTimeoutW, WM_NULL};
-    let r = unsafe { SendMessageTimeoutW(w, WM_NULL, WPARAM(0), LPARAM(0), SMTO_ABORTIFHUNG | SMTO_BLOCK, ANSWER_WITHIN_MS, None) };
+    use windows::Win32::UI::WindowsAndMessaging::{
+        SMTO_ABORTIFHUNG, SMTO_BLOCK, SendMessageTimeoutW, WM_NULL,
+    };
+    let r = unsafe {
+        SendMessageTimeoutW(
+            w,
+            WM_NULL,
+            WPARAM(0),
+            LPARAM(0),
+            SMTO_ABORTIFHUNG | SMTO_BLOCK,
+            ANSWER_WITHIN_MS,
+            None,
+        )
+    };
     // (a window that is gone is not a hang)
     r.0 != 0 || !unsafe { windows::Win32::UI::WindowsAndMessaging::IsWindow(Some(w)) }.as_bool()
 }
@@ -949,8 +1159,14 @@ pub fn show_gen(epoch: u64, owner: isize, path: &Path, rect: RECT, colors: &Colo
     if GEN.load(Ordering::SeqCst) != epoch || !is_window_alive(owner) || stopped_answering(path) {
         return false;
     }
-    let Some(hwnd) = ensure_host_window(HostKind::Handler) else { return false };
-    let same = HOST.with(|h| h.borrow().as_ref().is_some_and(|x| x.owner == owner && x.path.as_deref() == Some(path) && x.handler.is_some()));
+    let Some(hwnd) = ensure_host_window(HostKind::Handler) else {
+        return false;
+    };
+    let same = HOST.with(|h| {
+        h.borrow().as_ref().is_some_and(|x| {
+            x.owner == owner && x.path.as_deref() == Some(path) && x.handler.is_some()
+        })
+    });
     if same {
         attach_and_position(hwnd, owner, rect);
         HOST.with(|h| {
@@ -967,11 +1183,13 @@ pub fn show_gen(epoch: u64, owner: isize, path: &Path, rect: RECT, colors: &Colo
     // while `hwnd` has no owner, slow COM/PDF preview teardown or initialization can never form a
     // cross-thread Win32 wait chain with the UI thread (issue 471).
     unsafe { detach_window(hwnd) };
-    let old = HOST.with(|h| h.borrow_mut().as_mut().and_then(|x| {
-        x.owner = 0;
-        x.path = None;
-        x.handler.take()
-    }));
+    let old = HOST.with(|h| {
+        h.borrow_mut().as_mut().and_then(|x| {
+            x.owner = 0;
+            x.path = None;
+            x.handler.take()
+        })
+    });
     unload(old);
     if GEN.load(Ordering::SeqCst) != epoch || !is_window_alive(owner) {
         return false;
@@ -1003,13 +1221,26 @@ pub fn show_gen(epoch: u64, owner: isize, path: &Path, rect: RECT, colors: &Colo
 }
 
 fn client_rect(rect: RECT) -> RECT {
-    RECT { left: 0, top: 0, right: (rect.right - rect.left).max(1), bottom: (rect.bottom - rect.top).max(1) }
+    RECT {
+        left: 0,
+        top: 0,
+        right: (rect.right - rect.left).max(1),
+        bottom: (rect.bottom - rect.top).max(1),
+    }
 }
 
 /// Shows `hwnd` far off the screen, unowned and without activating it, at `w` x `h` (see `load`).
 fn show_off_screen(hwnd: HWND, w: i32, h: i32) {
     unsafe {
-        let _ = SetWindowPos(hwnd, None, -32000, -32000, w.max(1), h.max(1), SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_SHOWWINDOW);
+        let _ = SetWindowPos(
+            hwnd,
+            None,
+            -32000,
+            -32000,
+            w.max(1),
+            h.max(1),
+            SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_SHOWWINDOW,
+        );
     }
 }
 
@@ -1018,7 +1249,15 @@ fn position_hidden(hwnd: HWND, rect: RECT) {
     let w = (rect.right - rect.left).max(1);
     let h = (rect.bottom - rect.top).max(1);
     unsafe {
-        let _ = SetWindowPos(hwnd, None, rect.left, rect.top, w, h, SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_ASYNCWINDOWPOS);
+        let _ = SetWindowPos(
+            hwnd,
+            None,
+            rect.left,
+            rect.top,
+            w,
+            h,
+            SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_ASYNCWINDOWPOS,
+        );
     }
 }
 
@@ -1028,7 +1267,8 @@ fn position_hidden(hwnd: HWND, rect: RECT) {
 fn attach_and_position(hwnd: HWND, owner: isize, rect: RECT) {
     use windows::Win32::UI::WindowsAndMessaging::{
         GW_HWNDPREV, GWL_EXSTYLE, GWLP_HWNDPARENT, GetWindow, GetWindowLongPtrW, GetWindowRect,
-        HWND_NOTOPMOST, HWND_TOPMOST, IsWindowVisible, SetWindowLongPtrW, WS_EX_TOPMOST, SWP_NOMOVE, SWP_NOSIZE,
+        HWND_NOTOPMOST, HWND_TOPMOST, IsWindowVisible, SWP_NOMOVE, SWP_NOSIZE, SetWindowLongPtrW,
+        WS_EX_TOPMOST,
     };
     let w = (rect.right - rect.left).max(1);
     let h = (rect.bottom - rect.top).max(1);
@@ -1038,7 +1278,12 @@ fn attach_and_position(hwnd: HWND, owner: isize, rect: RECT) {
         if already_owned
             && IsWindowVisible(hwnd).as_bool()
             && GetWindowRect(hwnd, &mut now).is_ok()
-            && (now.left, now.top, now.right - now.left, now.bottom - now.top) == (rect.left, rect.top, w, h)
+            && (
+                now.left,
+                now.top,
+                now.right - now.left,
+                now.bottom - now.top,
+            ) == (rect.left, rect.top, w, h)
         {
             return;
         }
@@ -1053,8 +1298,11 @@ fn attach_and_position(hwnd: HWND, owner: isize, rect: RECT) {
             None
         } else {
             let owner_hwnd = HWND(owner as *mut _);
-            let owner_topmost = GetWindowLongPtrW(owner_hwnd, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST.0 != 0;
-            let above = GetWindow(owner_hwnd, GW_HWNDPREV).ok().filter(|p| !p.0.is_null());
+            let owner_topmost =
+                GetWindowLongPtrW(owner_hwnd, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST.0 != 0;
+            let above = GetWindow(owner_hwnd, GW_HWNDPREV)
+                .ok()
+                .filter(|p| !p.0.is_null());
             match above {
                 Some(p) if p == hwnd => {
                     flags |= SWP_NOZORDER;
@@ -1062,7 +1310,12 @@ fn attach_and_position(hwnd: HWND, owner: isize, rect: RECT) {
                 }
                 // Behind a topmost window would promote a non-topmost host to topmost; a topmost
                 // window above an ordinary owner means the owner is already the top ordinary window.
-                Some(p) if owner_topmost || (GetWindowLongPtrW(p, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST.0 == 0) => Some(p),
+                Some(p)
+                    if owner_topmost
+                        || (GetWindowLongPtrW(p, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST.0 == 0) =>
+                {
+                    Some(p)
+                }
                 Some(_) | None if owner_topmost => Some(HWND_TOPMOST),
                 // The owner is the top ordinary window. HWND_TOP is not enough when DirectLook does not have the focus
                 // (opened without it, the keyboard still in the list): Windows keeps the host under the active window, so
@@ -1121,15 +1374,27 @@ fn holes_in(at: RECT, holes: &[RECT]) -> Vec<RECT> {
     holes
         .iter()
         .filter_map(|r| {
-            let (left, top, right, bottom) = (r.left.max(at.left), r.top.max(at.top), r.right.min(at.right), r.bottom.min(at.bottom));
-            (left < right && top < bottom).then_some(RECT { left: left - at.left, top: top - at.top, right: right - at.left, bottom: bottom - at.top })
+            let (left, top, right, bottom) = (
+                r.left.max(at.left),
+                r.top.max(at.top),
+                r.right.min(at.right),
+                r.bottom.min(at.bottom),
+            );
+            (left < right && top < bottom).then_some(RECT {
+                left: left - at.left,
+                top: top - at.top,
+                right: right - at.left,
+                bottom: bottom - at.top,
+            })
         })
         .collect()
 }
 
 /// Gives the host placed `at` a window region without the holes that lie on it, or none when none does.
 fn apply_holes(hwnd: HWND, at: RECT) {
-    use windows::Win32::Graphics::Gdi::{CombineRgn, CreateRectRgn, DeleteObject, RGN_DIFF, SetWindowRgn};
+    use windows::Win32::Graphics::Gdi::{
+        CombineRgn, CreateRectRgn, DeleteObject, RGN_DIFF, SetWindowRgn,
+    };
     let holes = HOLES.with(|h| holes_in(at, &h.borrow()));
     unsafe {
         if holes.is_empty() {
@@ -1138,7 +1403,12 @@ fn apply_holes(hwnd: HWND, at: RECT) {
             }
             return;
         }
-        let rgn = CreateRectRgn(0, 0, (at.right - at.left).max(1), (at.bottom - at.top).max(1));
+        let rgn = CreateRectRgn(
+            0,
+            0,
+            (at.right - at.left).max(1),
+            (at.bottom - at.top).max(1),
+        );
         for r in holes {
             let hole = CreateRectRgn(r.left, r.top, r.right, r.bottom);
             CombineRgn(Some(rgn), Some(rgn), Some(hole), RGN_DIFF);
@@ -1182,13 +1452,21 @@ fn load(hwnd: HWND, path: &Path, rect: RECT, colors: &Colors) -> Option<IPreview
         // write. Another program can still save over the file while the preview shows it. A
         // handler with no stream route or one that refuses the stream keeps the path routes.
         if let Ok(init) = ph.cast::<IInitializeWithStream>() {
-            if let Ok(stream) = SHCreateStreamOnFileEx(PCWSTR(wpath.as_ptr()), (STGM_READ | STGM_SHARE_DENY_NONE).0, 0, false, None) {
+            if let Ok(stream) = SHCreateStreamOnFileEx(
+                PCWSTR(wpath.as_ptr()),
+                (STGM_READ | STGM_SHARE_DENY_NONE).0,
+                0,
+                false,
+                None,
+            ) {
                 ok = init.Initialize(&stream, STGM_READ.0).is_ok();
             }
         }
         if !ok {
             if let Ok(init) = ph.cast::<IInitializeWithItem>() {
-                if let Ok(item) = SHCreateItemFromParsingName::<_, _, IShellItem>(PCWSTR(wpath.as_ptr()), None) {
+                if let Ok(item) =
+                    SHCreateItemFromParsingName::<_, _, IShellItem>(PCWSTR(wpath.as_ptr()), None)
+                {
                     ok = init.Initialize(&item, STGM_READ.0).is_ok();
                 }
             }
@@ -1317,7 +1595,11 @@ pub fn detach_from(owner: isize) {
 pub fn owner_closed(owner: isize) {
     let old = HOST.with(|h| {
         let mut h = h.borrow_mut();
-        if h.as_ref().is_some_and(|x| x.owner == owner) { h.take() } else { None }
+        if h.as_ref().is_some_and(|x| x.owner == owner) {
+            h.take()
+        } else {
+            None
+        }
     });
     let Some(old) = old else { return };
     destroy_host(old);
@@ -1379,7 +1661,21 @@ mod mf_tests {
         detach_for_hide();
         assert_ne!(GEN.load(Ordering::SeqCst), epoch);
         // Stale generation exits immediately without requiring a real HWND or handler
-        assert!(!show_gen(epoch, 0x1234, Path::new(r"C:\nonexistent.pdf"), RECT { left: 0, top: 0, right: 100, bottom: 100 }, &Colors { background: 0, text: 0 }));
+        assert!(!show_gen(
+            epoch,
+            0x1234,
+            Path::new(r"C:\nonexistent.pdf"),
+            RECT {
+                left: 0,
+                top: 0,
+                right: 100,
+                bottom: 100
+            },
+            &Colors {
+                background: 0,
+                text: 0
+            }
+        ));
     }
 
     #[test]
@@ -1398,13 +1694,14 @@ mod mf_tests {
     fn pdf_preview_isolates_out_of_process_and_detaches_cleanly_across_threads() {
         use std::time::Duration;
         use windows::Win32::UI::WindowsAndMessaging::{
-            CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetWindow, GetWindowThreadProcessId,
-            GW_CHILD, GW_OWNER, MSG, PM_REMOVE, PeekMessageW, RegisterClassW, TranslateMessage, WINDOW_EX_STYLE,
-            WNDCLASSW, WS_OVERLAPPEDWINDOW,
+            CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GW_CHILD, GW_OWNER,
+            GetWindow, GetWindowThreadProcessId, MSG, PM_REMOVE, PeekMessageW, RegisterClassW,
+            TranslateMessage, WINDOW_EX_STYLE, WNDCLASSW, WS_OVERLAPPEDWINDOW,
         };
 
         let _guard = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        let pdf_path = std::env::temp_dir().join(format!("rf-preview-test-{}.pdf", std::process::id()));
+        let pdf_path =
+            std::env::temp_dir().join(format!("rf-preview-test-{}.pdf", std::process::id()));
         let tiny_pdf = b"%PDF-1.4\n1 0 obj<< /Type /Catalog /Pages 2 0 R >>endobj\n2 0 obj<< /Type /Pages /Kids [3 0 R] /Count 1 >>endobj\n3 0 obj<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] >>endobj\nxref\n0 4\n0000000000 65535 f \n0000000009 00000 n \n0000000058 00000 n \n0000000115 00000 n \ntrailer<< /Size 4 /Root 1 0 R >>\nstartxref\n190\n%%EOF\n";
         std::fs::write(&pdf_path, tiny_pdf).unwrap();
 
@@ -1414,31 +1711,72 @@ mod mf_tests {
         };
         let edge_pdf_clsid = GUID::try_from("3A84F9C2-6164-485C-A7D9-4B27F8AC009E").unwrap();
 
-        unsafe extern "system" fn test_wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+        unsafe extern "system" fn test_wndproc(
+            hwnd: HWND,
+            msg: u32,
+            wp: WPARAM,
+            lp: LPARAM,
+        ) -> LRESULT {
             unsafe { DefWindowProcW(hwnd, msg, wp, lp) }
         }
         // Create a real owner window on this thread (simulating the UI thread)
         let owner_hwnd = unsafe {
             let inst = GetModuleHandleW(None).unwrap();
             let class = w!("rustyfiles-preview-test-owner");
-            let wc = WNDCLASSW { lpfnWndProc: Some(test_wndproc), hInstance: inst.into(), lpszClassName: class, ..Default::default() };
+            let wc = WNDCLASSW {
+                lpfnWndProc: Some(test_wndproc),
+                hInstance: inst.into(),
+                lpszClassName: class,
+                ..Default::default()
+            };
             RegisterClassW(&wc);
-            CreateWindowExW(WINDOW_EX_STYLE(0), class, w!(""), WS_OVERLAPPEDWINDOW, 40, 40, 400, 300, None, None, Some(inst.into()), None).unwrap()
+            CreateWindowExW(
+                WINDOW_EX_STYLE(0),
+                class,
+                w!(""),
+                WS_OVERLAPPEDWINDOW,
+                40,
+                40,
+                400,
+                300,
+                None,
+                None,
+                Some(inst.into()),
+                None,
+            )
+            .unwrap()
         };
         let owner = owner_hwnd.0 as isize;
         let epoch = begin_show(owner);
         let path_for_sta = pdf_path.clone();
         let (tx, rx) = std::sync::mpsc::channel();
         crate::sta::run_preview(move |_| {
-            let ok = show_gen(epoch, owner, &path_for_sta, RECT { left: 60, top: 60, right: 320, bottom: 260 }, &Colors { background: 0xFFFFFF, text: 0x000000 });
+            let ok = show_gen(
+                epoch,
+                owner,
+                &path_for_sta,
+                RECT {
+                    left: 60,
+                    top: 60,
+                    right: 320,
+                    bottom: 260,
+                },
+                &Colors {
+                    background: 0xFFFFFF,
+                    text: 0x000000,
+                },
+            );
             let host = SHOWN.load(Ordering::SeqCst);
             let child_pid = if host != 0 {
                 unsafe {
-                    GetWindow(HWND(host as *mut _), GW_CHILD).ok().filter(|c| !c.0.is_null()).map(|c| {
-                        let mut pid = 0u32;
-                        GetWindowThreadProcessId(c, Some(&mut pid));
-                        pid
-                    })
+                    GetWindow(HWND(host as *mut _), GW_CHILD)
+                        .ok()
+                        .filter(|c| !c.0.is_null())
+                        .map(|c| {
+                            let mut pid = 0u32;
+                            GetWindowThreadProcessId(c, Some(&mut pid));
+                            pid
+                        })
                 }
             } else {
                 None
@@ -1452,7 +1790,10 @@ mod mf_tests {
             if let Ok(res) = rx.try_recv() {
                 break res;
             }
-            assert!(std::time::Instant::now() < deadline, "PDF preview hung across threads");
+            assert!(
+                std::time::Instant::now() < deadline,
+                "PDF preview hung across threads"
+            );
             unsafe {
                 let mut msg = MSG::default();
                 while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
@@ -1465,20 +1806,32 @@ mod mf_tests {
 
         if ok {
             assert_ne!(host, 0);
-            let actual_owner = unsafe { GetWindow(HWND(host as *mut _), GW_OWNER).map(|h| h.0 as isize).unwrap_or(0) };
+            let actual_owner = unsafe {
+                GetWindow(HWND(host as *mut _), GW_OWNER)
+                    .map(|h| h.0 as isize)
+                    .unwrap_or(0)
+            };
             assert_eq!(actual_owner, owner, "host attaches to owner once loaded");
             // Edge's surrogated PDF handler must run its child HWND out-of-process in prevhost.exe
             if clsid == edge_pdf_clsid
                 && let Some(pid) = child_pid
             {
-                assert_ne!(pid, std::process::id(), "Edge PDF preview handler should run out-of-process in prevhost.exe");
+                assert_ne!(
+                    pid,
+                    std::process::id(),
+                    "Edge PDF preview handler should run out-of-process in prevhost.exe"
+                );
             }
         }
 
         // Detach and destroy the owner window without blocking on rf-preview-sta
         detach_from(owner);
         if host != 0 {
-            let detached_owner = unsafe { GetWindow(HWND(host as *mut _), GW_OWNER).map(|h| h.0 as isize).unwrap_or(0) };
+            let detached_owner = unsafe {
+                GetWindow(HWND(host as *mut _), GW_OWNER)
+                    .map(|h| h.0 as isize)
+                    .unwrap_or(0)
+            };
             assert_eq!(detached_owner, 0, "detach_from clears owner immediately");
         }
         unsafe {
@@ -1489,7 +1842,9 @@ mod mf_tests {
         crate::sta::run_preview(move |_| {
             let _ = done_tx.send(());
         });
-        done_rx.recv_timeout(Duration::from_secs(10)).expect("preview STA finished teardown cleanly");
+        done_rx
+            .recv_timeout(Duration::from_secs(10))
+            .expect("preview STA finished teardown cleanly");
         let _ = std::fs::remove_file(&pdf_path);
     }
 }
@@ -1501,11 +1856,18 @@ mod watch_tests {
     /// A type whose handler hung is told apart by its extension, in any case, and only that type.
     #[test]
     fn a_hung_type_is_known_by_its_extension_in_any_case() {
-        super::HUNG_TYPES.lock().unwrap().push(".rfwatchtest".into());
-        assert!(super::stopped_answering(Path::new(r"C:\books\A Book.RFWATCHTEST")));
+        super::HUNG_TYPES
+            .lock()
+            .unwrap()
+            .push(".rfwatchtest".into());
+        assert!(super::stopped_answering(Path::new(
+            r"C:\books\A Book.RFWATCHTEST"
+        )));
         assert!(super::handler_for(Path::new(r"C:\books\a.rfwatchtest")).is_none());
         assert!(!super::stopped_answering(Path::new(r"C:\books\a.pdf")));
-        assert!(!super::stopped_answering(Path::new(r"C:\books\no extension")));
+        assert!(!super::stopped_answering(Path::new(
+            r"C:\books\no extension"
+        )));
     }
 
     /// A handler whose window stops answering (here: a window of another thread that never reads its messages) has its type marked
@@ -1553,20 +1915,39 @@ mod watch_tests {
             std::thread::sleep(std::time::Duration::from_millis(20));
         }
         assert!(super::stopped_answering(path), "the type is marked");
-        assert_ne!(super::GEN.load(std::sync::atomic::Ordering::SeqCst), epoch, "the shown generation ended");
-        assert_eq!(super::ABANDONED.load(std::sync::atomic::Ordering::SeqCst), 0x1234, "the handler is let go");
+        assert_ne!(
+            super::GEN.load(std::sync::atomic::Ordering::SeqCst),
+            epoch,
+            "the shown generation ended"
+        );
+        assert_eq!(
+            super::ABANDONED.load(std::sync::atomic::Ordering::SeqCst),
+            0x1234,
+            "the handler is let go"
+        );
     }
 
     /// A hole is cut only where it lies on the host, and in the host's own coordinates; one beside it cuts nothing.
     #[test]
     fn holes_are_clipped_to_the_host_and_made_relative() {
         use windows::Win32::Foundation::RECT;
-        let r = |left, top, right, bottom| RECT { left, top, right, bottom };
+        let r = |left, top, right, bottom| RECT {
+            left,
+            top,
+            right,
+            bottom,
+        };
         let at = r(1000, 200, 1400, 800);
         // a tooltip that reaches from the toolbar into the pane's top left corner
-        assert_eq!(super::holes_in(at, &[r(800, 180, 1100, 230)]), vec![r(0, 0, 100, 30)]);
+        assert_eq!(
+            super::holes_in(at, &[r(800, 180, 1100, 230)]),
+            vec![r(0, 0, 100, 30)]
+        );
         // wholly inside
-        assert_eq!(super::holes_in(at, &[r(1100, 300, 1200, 330)]), vec![r(100, 100, 200, 130)]);
+        assert_eq!(
+            super::holes_in(at, &[r(1100, 300, 1200, 330)]),
+            vec![r(100, 100, 200, 130)]
+        );
         // above the pane, and touching its edge only: nothing
         assert!(super::holes_in(at, &[r(1000, 150, 1100, 200), r(900, 300, 1000, 400)]).is_empty());
     }
@@ -1574,7 +1955,10 @@ mod watch_tests {
     /// A window that is gone does not count as hung.
     #[test]
     fn a_window_that_is_gone_is_not_a_hang() {
-        assert!(super::answers(windows::Win32::Foundation::HWND(0xdead_0000usize as *mut _)), "no such window: not a hang");
+        assert!(
+            super::answers(windows::Win32::Foundation::HWND(0xdead_0000usize as *mut _)),
+            "no such window: not a hang"
+        );
     }
 }
 
@@ -1611,7 +1995,8 @@ mod lookup_tests {
         fn set_value(&mut self, subkey: &str, name: &str, value: &str) {
             let k = subkey.to_ascii_lowercase();
             self.keys.insert(k.clone());
-            self.values.insert((k, name.to_ascii_lowercase()), value.to_string());
+            self.values
+                .insert((k, name.to_ascii_lowercase()), value.to_string());
         }
     }
 
@@ -1625,7 +2010,9 @@ mod lookup_tests {
         }
 
         fn hkcr_value(&self, subkey: &str, name: &str) -> Option<String> {
-            self.values.get(&(subkey.to_ascii_lowercase(), name.to_ascii_lowercase())).cloned()
+            self.values
+                .get(&(subkey.to_ascii_lowercase(), name.to_ascii_lowercase()))
+                .cloned()
         }
 
         fn user_progid(&self, _dotted_ext: &str) -> Option<String> {
@@ -1640,31 +2027,57 @@ mod lookup_tests {
     #[test]
     fn found_via_inproc_or_local_server() {
         let mut reg = FakeReg::default();
-        reg.set_default(&format!(".pdf\\shellex\\{PREVIEW_HANDLER_IID}"), SAMPLE_CLSID);
+        reg.set_default(
+            &format!(".pdf\\shellex\\{PREVIEW_HANDLER_IID}"),
+            SAMPLE_CLSID,
+        );
         reg.add_key(&format!("CLSID\\{SAMPLE_CLSID}\\InprocServer32"));
         reg.assoc_handler = Some(SAMPLE_CLSID.into());
         let expected = GUID::try_from("3A84F9C2-6164-485C-A7D9-4B27F8AC009E").unwrap();
-        assert_eq!(lookup_handler_with("PDF", &reg), HandlerLookup::Found(expected));
+        assert_eq!(
+            lookup_handler_with("PDF", &reg),
+            HandlerLookup::Found(expected)
+        );
 
         let mut local = FakeReg::default();
         local.set_default(".pdf", "PDFXEdit.PDF");
-        local.set_default(&format!("PDFXEdit.PDF\\shellex\\{PREVIEW_HANDLER_IID}"), SAMPLE_CLSID);
+        local.set_default(
+            &format!("PDFXEdit.PDF\\shellex\\{PREVIEW_HANDLER_IID}"),
+            SAMPLE_CLSID,
+        );
         local.add_key(&format!("CLSID\\{SAMPLE_CLSID}\\LocalServer32"));
         local.assoc_handler = Some(SAMPLE_CLSID.into());
-        assert_eq!(lookup_handler_with("pdf", &local), HandlerLookup::Found(expected));
+        assert_eq!(
+            lookup_handler_with("pdf", &local),
+            HandlerLookup::Found(expected)
+        );
 
         let mut wow64 = FakeReg::default();
-        wow64.set_default(&format!("SystemFileAssociations\\.pdf\\shellex\\{PREVIEW_HANDLER_IID}"), SAMPLE_CLSID);
-        wow64.add_key(&format!("WOW6432Node\\CLSID\\{SAMPLE_CLSID}\\InprocServer32"));
+        wow64.set_default(
+            &format!("SystemFileAssociations\\.pdf\\shellex\\{PREVIEW_HANDLER_IID}"),
+            SAMPLE_CLSID,
+        );
+        wow64.add_key(&format!(
+            "WOW6432Node\\CLSID\\{SAMPLE_CLSID}\\InprocServer32"
+        ));
         wow64.assoc_handler = Some(SAMPLE_CLSID.into());
-        assert_eq!(lookup_handler_with("pdf", &wow64), HandlerLookup::Found(expected));
+        assert_eq!(
+            lookup_handler_with("pdf", &wow64),
+            HandlerLookup::Found(expected)
+        );
 
         // a packaged (MSIX) COM class has no HKCR\CLSID server key: not reported as broken
         let mut packaged = FakeReg::default();
-        packaged.set_default(&format!(".pdf\\shellex\\{PREVIEW_HANDLER_IID}"), SAMPLE_CLSID);
+        packaged.set_default(
+            &format!(".pdf\\shellex\\{PREVIEW_HANDLER_IID}"),
+            SAMPLE_CLSID,
+        );
         packaged.add_key(&format!("PackagedCom\\ClassIndex\\{SAMPLE_CLSID}"));
         packaged.assoc_handler = Some(SAMPLE_CLSID.into());
-        assert_eq!(lookup_handler_with("pdf", &packaged), HandlerLookup::Found(expected));
+        assert_eq!(
+            lookup_handler_with("pdf", &packaged),
+            HandlerLookup::Found(expected)
+        );
     }
 
     #[test]
@@ -1674,10 +2087,16 @@ mod lookup_tests {
         let mut reg = FakeReg::default();
         reg.set_default(".avi", "WMP11.AssocFile.AVI");
         reg.set_value(".avi", "PerceivedType", "video");
-        reg.set_default(&format!("WMP11.AssocFile.AVI\\shellex\\{PREVIEW_HANDLER_IID}"), SAMPLE_CLSID);
+        reg.set_default(
+            &format!("WMP11.AssocFile.AVI\\shellex\\{PREVIEW_HANDLER_IID}"),
+            SAMPLE_CLSID,
+        );
         reg.add_key(&format!("CLSID\\{SAMPLE_CLSID}\\InprocServer32"));
         assert_eq!(lookup_handler_with("avi", &reg), HandlerLookup::None);
-        reg.set_default(&format!("SystemFileAssociations\\video\\shellex\\{PREVIEW_HANDLER_IID}"), SAMPLE_CLSID);
+        reg.set_default(
+            &format!("SystemFileAssociations\\video\\shellex\\{PREVIEW_HANDLER_IID}"),
+            SAMPLE_CLSID,
+        );
         assert_eq!(lookup_handler_with("avi", &reg), HandlerLookup::None);
     }
 
@@ -1693,25 +2112,40 @@ mod lookup_tests {
     fn empty_or_unset_shellex_key_reports_empty_key() {
         let mut unset = FakeReg::default();
         unset.add_key(&format!(".pdf\\shellex\\{PREVIEW_HANDLER_IID}"));
-        assert_eq!(lookup_handler_with("pdf", &unset), HandlerLookup::EmptyKey { ext: "pdf".into() });
+        assert_eq!(
+            lookup_handler_with("pdf", &unset),
+            HandlerLookup::EmptyKey { ext: "pdf".into() }
+        );
 
         let mut empty = FakeReg::default();
         empty.set_default(&format!(".pdf\\shellex\\{PREVIEW_HANDLER_IID}"), "   ");
-        assert_eq!(lookup_handler_with("pdf", &empty), HandlerLookup::EmptyKey { ext: "pdf".into() });
+        assert_eq!(
+            lookup_handler_with("pdf", &empty),
+            HandlerLookup::EmptyKey { ext: "pdf".into() }
+        );
 
         let mut via_progid = FakeReg::default();
         via_progid.user_progid = Some("PDFXEdit.PDF".into());
         via_progid.set_default(&format!("PDFXEdit.PDF\\shellex\\{PREVIEW_HANDLER_IID}"), "");
-        assert_eq!(lookup_handler_with("pdf", &via_progid), HandlerLookup::EmptyKey { ext: "pdf".into() });
+        assert_eq!(
+            lookup_handler_with("pdf", &via_progid),
+            HandlerLookup::EmptyKey { ext: "pdf".into() }
+        );
     }
 
     #[test]
     fn clsid_without_server_registration_reports_unregistered() {
         let mut missing_clsid = FakeReg::default();
-        missing_clsid.set_default(&format!(".pdf\\shellex\\{PREVIEW_HANDLER_IID}"), SAMPLE_CLSID);
+        missing_clsid.set_default(
+            &format!(".pdf\\shellex\\{PREVIEW_HANDLER_IID}"),
+            SAMPLE_CLSID,
+        );
         assert_eq!(
             lookup_handler_with("pdf", &missing_clsid),
-            HandlerLookup::Unregistered { ext: "pdf".into(), clsid: SAMPLE_CLSID.into() }
+            HandlerLookup::Unregistered {
+                ext: "pdf".into(),
+                clsid: SAMPLE_CLSID.into()
+            }
         );
 
         // a bare CLSID key without a server subkey is not clearly broken: not reported
@@ -1719,23 +2153,35 @@ mod lookup_tests {
         clsid_only.assoc_handler = Some(SAMPLE_CLSID.into());
         clsid_only.add_key(&format!("CLSID\\{SAMPLE_CLSID}"));
         let expected = GUID::try_from("3A84F9C2-6164-485C-A7D9-4B27F8AC009E").unwrap();
-        assert_eq!(lookup_handler_with("pdf", &clsid_only), HandlerLookup::Found(expected));
+        assert_eq!(
+            lookup_handler_with("pdf", &clsid_only),
+            HandlerLookup::Found(expected)
+        );
     }
 
     #[test]
     fn malformed_clsid_string_reports_unregistered() {
         let mut reg = FakeReg::default();
-        reg.set_default(&format!(".pdf\\shellex\\{PREVIEW_HANDLER_IID}"), "not-a-guid");
+        reg.set_default(
+            &format!(".pdf\\shellex\\{PREVIEW_HANDLER_IID}"),
+            "not-a-guid",
+        );
         assert_eq!(
             lookup_handler_with("pdf", &reg),
-            HandlerLookup::Unregistered { ext: "pdf".into(), clsid: "not-a-guid".into() }
+            HandlerLookup::Unregistered {
+                ext: "pdf".into(),
+                clsid: "not-a-guid".into()
+            }
         );
 
         let mut half_braced = FakeReg::default();
         half_braced.assoc_handler = Some("{3A84F9C2-6164-485C-A7D9-4B27F8AC009E".into());
         assert_eq!(
             lookup_handler_with("pdf", &half_braced),
-            HandlerLookup::Unregistered { ext: "pdf".into(), clsid: "{3A84F9C2-6164-485C-A7D9-4B27F8AC009E".into() }
+            HandlerLookup::Unregistered {
+                ext: "pdf".into(),
+                clsid: "{3A84F9C2-6164-485C-A7D9-4B27F8AC009E".into()
+            }
         );
     }
 }

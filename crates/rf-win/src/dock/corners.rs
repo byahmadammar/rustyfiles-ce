@@ -21,9 +21,10 @@ use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Controls::WM_MOUSELEAVE;
 use windows::Win32::UI::Input::KeyboardAndMouse::{TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent};
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, IDC_ARROW, IsWindowVisible, LWA_ALPHA, LoadCursorW, RegisterClassExW, SW_SHOWNOACTIVATE,
-    SetLayeredWindowAttributes, ShowWindow, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_MOUSEMOVE, WM_NCDESTROY, WNDCLASSEXW, WS_EX_LAYERED,
-    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, IDC_ARROW, IsWindowVisible, LWA_ALPHA,
+    LoadCursorW, RegisterClassExW, SW_SHOWNOACTIVATE, SetLayeredWindowAttributes, ShowWindow,
+    WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_MOUSEMOVE, WM_NCDESTROY, WNDCLASSEXW,
+    WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
 };
 use windows::core::{PCWSTR, w};
 
@@ -102,7 +103,9 @@ pub fn on_click(handler: impl Fn(u32, Corner) + Send + 'static) {
 
 /// Whether the point is on the window of that monitor's corner (false while there is none).
 pub fn hit(mon: u32, corner: Corner, x: i32, y: i32) -> bool {
-    list().iter().any(|w| w.mon == mon && w.corner == corner && w.rect.contains(x, y))
+    list()
+        .iter()
+        .any(|w| w.mon == mon && w.corner == corner && w.rect.contains(x, y))
 }
 
 /// The corner windows become exactly both corners of each `(monitor id, monitor rect, DPI scale)`. Cheap when nothing changed: a
@@ -110,11 +113,21 @@ pub fn hit(mon: u32, corner: Corner, x: i32, y: i32) -> bool {
 pub fn sync(want: &[(u32, Rect, f32)]) {
     let target: Vec<(u32, Corner, Rect)> = want
         .iter()
-        .flat_map(|&(mon, rect, scale)| [Corner::Start, Corner::Desktop].map(|c| (mon, c, zone(rect, scale, c))))
+        .flat_map(|&(mon, rect, scale)| {
+            [Corner::Start, Corner::Desktop].map(|c| (mon, c, zone(rect, scale, c)))
+        })
         .collect();
     let have: Vec<Win> = list().clone();
-    let gone: Vec<Win> = have.iter().filter(|w| !target.contains(&(w.mon, w.corner, w.rect))).copied().collect();
-    let new: Vec<(u32, Corner, Rect)> = target.iter().filter(|t| !have.iter().any(|w| (w.mon, w.corner, w.rect) == **t)).copied().collect();
+    let gone: Vec<Win> = have
+        .iter()
+        .filter(|w| !target.contains(&(w.mon, w.corner, w.rect)))
+        .copied()
+        .collect();
+    let new: Vec<(u32, Corner, Rect)> = target
+        .iter()
+        .filter(|t| !have.iter().any(|w| (w.mon, w.corner, w.rect) == **t))
+        .copied()
+        .collect();
     if gone.is_empty() && new.is_empty() {
         return;
     }
@@ -124,7 +137,13 @@ pub fn sync(want: &[(u32, Rect, f32)]) {
     }
     for (mon, corner, rect) in new {
         if let Some(hwnd) = create(rect) {
-            list().push(Win { mon, corner, hwnd, rect, pressed: false });
+            list().push(Win {
+                mon,
+                corner,
+                hwnd,
+                rect,
+                pressed: false,
+            });
         }
     }
     log::info!("dock corners: {} window(s)", list().len());
@@ -153,7 +172,20 @@ fn create(r: Rect) -> Option<isize> {
             RegisterClassExW(&wc);
         });
         let ex = WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
-        let h = match CreateWindowExW(ex, CLASS, w!(""), WS_POPUP, r.left, r.top, r.width(), r.height(), None, None, Some(hinst.into()), None) {
+        let h = match CreateWindowExW(
+            ex,
+            CLASS,
+            w!(""),
+            WS_POPUP,
+            r.left,
+            r.top,
+            r.width(),
+            r.height(),
+            None,
+            None,
+            Some(hinst.into()),
+            None,
+        ) {
             Ok(h) => h,
             Err(e) => {
                 log::warn!("dock corners: a window could not be made: {e}");
@@ -162,7 +194,12 @@ fn create(r: Rect) -> Option<isize> {
         };
         let _ = SetLayeredWindowAttributes(h, COLORREF(0), ALPHA, LWA_ALPHA);
         let on: u32 = 1;
-        let _ = DwmSetWindowAttribute(h, DWMWA_EXCLUDED_FROM_PEEK, &on as *const u32 as *const _, size_of::<u32>() as u32);
+        let _ = DwmSetWindowAttribute(
+            h,
+            DWMWA_EXCLUDED_FROM_PEEK,
+            &on as *const u32 as *const _,
+            size_of::<u32>() as u32,
+        );
         // (topmost from its creation. Shown by a call of its own: placed and shown in one `SetWindowPos`, a corner patch came back
         // not shown with no error, see `desktop/cornerpatch.rs`)
         let _ = ShowWindow(h, SW_SHOWNOACTIVATE);
@@ -214,7 +251,12 @@ unsafe extern "system" fn corner_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPAR
         WM_LBUTTONDOWN => {
             if let Some((w, _)) = pointer(key, Pointer::Down) {
                 log::info!("dock corners: pressed {:?} on monitor {}", w.corner, w.mon);
-                let mut leave = TRACKMOUSEEVENT { cbSize: size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: hwnd, dwHoverTime: 0 };
+                let mut leave = TRACKMOUSEEVENT {
+                    cbSize: size_of::<TRACKMOUSEEVENT>() as u32,
+                    dwFlags: TME_LEAVE,
+                    hwndTrack: hwnd,
+                    dwHoverTime: 0,
+                };
                 // SAFETY: a valid structure of the right size for our own window
                 if let Err(e) = unsafe { TrackMouseEvent(&mut leave) } {
                     log::warn!("dock corners: the pointer's leaving is not told: {e}");
@@ -262,13 +304,28 @@ mod tests {
 
     #[test]
     fn each_square_lies_flush_in_its_corner() {
-        assert_eq!(zone(FULL_HD, 1.0, Corner::Start), Rect::new(0, 1074, 6, 1080));
-        assert_eq!(zone(FULL_HD, 1.0, Corner::Desktop), Rect::new(1914, 1074, 1920, 1080));
-        assert_eq!(zone(FULL_HD, 1.5, Corner::Start), Rect::new(0, 1071, 9, 1080));
-        assert_eq!(zone(FULL_HD, 1.5, Corner::Desktop), Rect::new(1911, 1071, 1920, 1080));
+        assert_eq!(
+            zone(FULL_HD, 1.0, Corner::Start),
+            Rect::new(0, 1074, 6, 1080)
+        );
+        assert_eq!(
+            zone(FULL_HD, 1.0, Corner::Desktop),
+            Rect::new(1914, 1074, 1920, 1080)
+        );
+        assert_eq!(
+            zone(FULL_HD, 1.5, Corner::Start),
+            Rect::new(0, 1071, 9, 1080)
+        );
+        assert_eq!(
+            zone(FULL_HD, 1.5, Corner::Desktop),
+            Rect::new(1911, 1071, 1920, 1080)
+        );
         // a monitor left of and above the primary one
         let m = Rect::new(-2560, -360, 0, 1080);
-        assert_eq!(zone(m, 2.0, Corner::Start), Rect::new(-2560, 1068, -2548, 1080));
+        assert_eq!(
+            zone(m, 2.0, Corner::Start),
+            Rect::new(-2560, 1068, -2548, 1080)
+        );
         assert_eq!(zone(m, 2.0, Corner::Desktop), Rect::new(-12, 1068, 0, 1080));
         // never too small to hit
         assert_eq!(zone(FULL_HD, 0.1, Corner::Start).width(), 2);
@@ -279,19 +336,31 @@ mod tests {
 
     #[test]
     fn the_squares_stay_clear_of_the_side_islands_at_every_dock_size() {
-        let widths = Widths { left: 330.0, middle: 600.0, right: 280.0 };
+        let widths = Widths {
+            left: 330.0,
+            middle: 600.0,
+            right: 280.0,
+        };
         for dpi_scale in [1.0, 1.25, 1.5, 2.0] {
             for size in [0.75, 1.0, 1.5] {
                 let islands = islands_with(FULL_HD, dpi_scale * size, widths, SIDE_HEIGHT);
-                assert!(zone(FULL_HD, dpi_scale, Corner::Start).right <= islands.left.left, "{dpi_scale} {size}");
-                assert!(zone(FULL_HD, dpi_scale, Corner::Desktop).left >= islands.right.right, "{dpi_scale} {size}");
+                assert!(
+                    zone(FULL_HD, dpi_scale, Corner::Start).right <= islands.left.left,
+                    "{dpi_scale} {size}"
+                );
+                assert!(
+                    zone(FULL_HD, dpi_scale, Corner::Desktop).left >= islands.right.right,
+                    "{dpi_scale} {size}"
+                );
             }
         }
     }
 
     /// Whether these, in order, give a click at the end.
     fn clicks(what: &[Pointer]) -> bool {
-        what.iter().fold((false, false), |(pressed, _), &w| after(pressed, w)).1
+        what.iter()
+            .fold((false, false), |(pressed, _), &w| after(pressed, w))
+            .1
     }
 
     #[test]
@@ -300,7 +369,10 @@ mod tests {
         assert!(clicks(&[Down, Up]));
         assert!(clicks(&[Hover, Down, Up]));
         assert!(!clicks(&[Up]), "a drag from elsewhere that ends here");
-        assert!(!clicks(&[Down, Left, Up]), "pressed here, released elsewhere, then a drag back");
+        assert!(
+            !clicks(&[Down, Left, Up]),
+            "pressed here, released elsewhere, then a drag back"
+        );
         assert!(!clicks(&[Down, Hover, Up]), "the release went unheard");
         assert!(!clicks(&[Down, Up, Up]));
     }

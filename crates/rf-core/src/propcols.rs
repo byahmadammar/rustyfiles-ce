@@ -34,7 +34,8 @@ pub fn is_canonical_name(s: &str) -> bool {
         && !s.ends_with('.')
         && !s.contains("..")
         && s.contains('.')
-        && s.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+        && s.chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -61,10 +62,16 @@ impl ChosenColumns {
                 None => (item.as_str(), DEFAULT_WIDTH),
             };
             let name = name.trim();
-            if !is_canonical_name(name) || cols.iter().any(|c| c.name == name) || cols.len() >= MAX_COLUMNS {
+            if !is_canonical_name(name)
+                || cols.iter().any(|c| c.name == name)
+                || cols.len() >= MAX_COLUMNS
+            {
                 continue;
             }
-            cols.push(ChosenColumn { name: name.to_string(), width: width.clamp(MIN_WIDTH, MAX_WIDTH) });
+            cols.push(ChosenColumn {
+                name: name.to_string(),
+                width: width.clamp(MIN_WIDTH, MAX_WIDTH),
+            });
         }
         Self { cols }
     }
@@ -72,7 +79,10 @@ impl ChosenColumns {
     /// The settings form (see [`Self::from_setting`]); the default width is written out too, so a later
     /// change of the default does not move a column the user saw.
     pub fn to_setting(&self) -> Vec<String> {
-        self.cols.iter().map(|c| format!("{}:{}", c.name, c.width)).collect()
+        self.cols
+            .iter()
+            .map(|c| format!("{}:{}", c.name, c.width))
+            .collect()
     }
 
     pub fn is_empty(&self) -> bool {
@@ -100,7 +110,10 @@ impl ChosenColumns {
     }
 
     pub fn names(&self) -> Vec<Arc<str>> {
-        self.cols.iter().map(|c| Arc::from(c.name.as_str())).collect()
+        self.cols
+            .iter()
+            .map(|c| Arc::from(c.name.as_str()))
+            .collect()
     }
 
     /// Adds the column when it is not there, removes it when it is. Returns whether it is chosen now;
@@ -113,7 +126,10 @@ impl ChosenColumns {
         if self.cols.len() >= MAX_COLUMNS || !is_canonical_name(name) {
             return false;
         }
-        self.cols.push(ChosenColumn { name: name.to_string(), width: width.clamp(MIN_WIDTH, MAX_WIDTH) });
+        self.cols.push(ChosenColumn {
+            name: name.to_string(),
+            width: width.clamp(MIN_WIDTH, MAX_WIDTH),
+        });
         true
     }
 
@@ -188,12 +204,20 @@ pub enum PropValue {
 impl PropValue {
     /// A float; NaN is no value.
     pub fn float(f: f64) -> Self {
-        if f.is_nan() { PropValue::Empty } else { PropValue::Float(f) }
+        if f.is_nan() {
+            PropValue::Empty
+        } else {
+            PropValue::Float(f)
+        }
     }
 
     /// A text; an empty one is no value.
     pub fn text(s: &str) -> Self {
-        if s.is_empty() { PropValue::Empty } else { PropValue::Text(s.into()) }
+        if s.is_empty() {
+            PropValue::Empty
+        } else {
+            PropValue::Text(s.into())
+        }
     }
 
     pub fn is_empty(&self) -> bool {
@@ -248,11 +272,17 @@ pub struct PropCell {
 
 impl PropCell {
     pub fn empty() -> Self {
-        Self { text: Arc::from(""), value: PropValue::Empty }
+        Self {
+            text: Arc::from(""),
+            value: PropValue::Empty,
+        }
     }
 
     pub fn new(text: &str, value: PropValue) -> Self {
-        Self { text: Arc::from(text), value }
+        Self {
+            text: Arc::from(text),
+            value,
+        }
     }
 }
 
@@ -267,15 +297,30 @@ pub fn sort_order(entries: &[Entry], values: &[PropValue], spec: &SortSpec) -> V
     idx.sort_unstable_by(|&x, &y| {
         let (a, b) = (&entries[x as usize], &entries[y as usize]);
         if spec.dirs_first && a.is_dir() != b.is_dir() {
-            return if a.is_dir() { Ordering::Less } else { Ordering::Greater };
+            return if a.is_dir() {
+                Ordering::Less
+            } else {
+                Ordering::Greater
+            };
         }
         if spec.files_first && a.is_dir() != b.is_dir() {
-            return if a.is_dir() { Ordering::Greater } else { Ordering::Less };
+            return if a.is_dir() {
+                Ordering::Greater
+            } else {
+                Ordering::Less
+            };
         }
-        let (va, vb) = (values.get(x as usize).unwrap_or(&empty), values.get(y as usize).unwrap_or(&empty));
+        let (va, vb) = (
+            values.get(x as usize).unwrap_or(&empty),
+            values.get(y as usize).unwrap_or(&empty),
+        );
         compare_values(va, vb, spec.dir).then_with(|| {
             let o = natural_cmp(a.shown(), b.shown());
-            if spec.dir == SortDir::Desc { o.reverse() } else { o }
+            if spec.dir == SortDir::Desc {
+                o.reverse()
+            } else {
+                o
+            }
         })
     });
     idx
@@ -288,7 +333,11 @@ pub const UNSPECIFIED: &str = "Belirtilmemiş";
 /// entries. Dates group by calendar month (newest first; `month_name` gives a month's name, 1 to 12);
 /// numbers and text group by their value, and when a property has many distinct values the numbers
 /// are cut into ten groups of the same size and the text is grouped by its first letter.
-pub fn group_keys(cells: &[PropCell], kind: PropKind, month_name: &dyn Fn(u32) -> String) -> Vec<(u32, String)> {
+pub fn group_keys(
+    cells: &[PropCell],
+    kind: PropKind,
+    month_name: &dyn Fn(u32) -> String,
+) -> Vec<(u32, String)> {
     const MANY: usize = 30;
     const MANY_TEXT: usize = 200;
     let none = (u32::MAX, UNSPECIFIED.to_string());
@@ -297,19 +346,26 @@ pub fn group_keys(cells: &[PropCell], kind: PropKind, month_name: &dyn Fn(u32) -
         return cells
             .iter()
             .map(|c| match &c.value {
-                PropValue::Int(ms) if *ms > 0 => match chrono::Local.timestamp_millis_opt(*ms).single() {
-                    Some(t) => {
-                        let (y, m) = (t.year().clamp(0, 9999) as u32, t.month());
-                        ((10_000 - y) * 12 + (12 - m), format!("{} {y}", month_name(m)))
+                PropValue::Int(ms) if *ms > 0 => {
+                    match chrono::Local.timestamp_millis_opt(*ms).single() {
+                        Some(t) => {
+                            let (y, m) = (t.year().clamp(0, 9999) as u32, t.month());
+                            (
+                                (10_000 - y) * 12 + (12 - m),
+                                format!("{} {y}", month_name(m)),
+                            )
+                        }
+                        None => none.clone(),
                     }
-                    None => none.clone(),
-                },
+                }
                 _ => none.clone(),
             })
             .collect();
     }
     // distinct present values in order, each with the rank it takes
-    let mut present: Vec<usize> = (0..cells.len()).filter(|&i| !cells[i].value.is_empty()).collect();
+    let mut present: Vec<usize> = (0..cells.len())
+        .filter(|&i| !cells[i].value.is_empty())
+        .collect();
     present.sort_by(|&a, &b| cells[a].value.cmp_present(&cells[b].value));
     let mut rank_of = vec![u32::MAX; cells.len()];
     let mut rank = 0u32;
@@ -323,7 +379,9 @@ pub fn group_keys(cells: &[PropCell], kind: PropKind, month_name: &dyn Fn(u32) -
         }
         rank_of[i] = rank;
     }
-    let numeric = cells.iter().any(|c| matches!(c.value, PropValue::Int(_) | PropValue::Float(_)));
+    let numeric = cells
+        .iter()
+        .any(|c| matches!(c.value, PropValue::Int(_) | PropValue::Float(_)));
     let mut out = vec![none; cells.len()];
     if numeric && distinct.len() > MANY {
         // ten groups with about as many files each: the label is the range the group covers. A group ends
@@ -333,7 +391,8 @@ pub fn group_keys(cells: &[PropCell], kind: PropKind, month_name: &dyn Fn(u32) -
         let mut groups: Vec<std::ops::Range<usize>> = Vec::new();
         let mut start = 0;
         for k in 1..=n {
-            let boundary = k == n || (k - start >= step && rank_of[present[k]] != rank_of[present[k - 1]]);
+            let boundary =
+                k == n || (k - start >= step && rank_of[present[k]] != rank_of[present[k - 1]]);
             if boundary {
                 groups.push(start..k);
                 start = k;
@@ -342,7 +401,11 @@ pub fn group_keys(cells: &[PropCell], kind: PropKind, month_name: &dyn Fn(u32) -
         for (b, g) in groups.into_iter().enumerate() {
             let chunk = &present[g];
             let (lo, hi) = (&cells[chunk[0]].text, &cells[chunk[chunk.len() - 1]].text);
-            let label = if lo == hi { lo.to_string() } else { format!("{lo} – {hi}") };
+            let label = if lo == hi {
+                lo.to_string()
+            } else {
+                format!("{lo} – {hi}")
+            };
             for &i in chunk {
                 out[i] = (b as u32, label.clone());
             }
@@ -350,9 +413,17 @@ pub fn group_keys(cells: &[PropCell], kind: PropKind, month_name: &dyn Fn(u32) -
     } else if !numeric && distinct.len() > MANY_TEXT {
         for &i in &present {
             let first = cells[i].text.chars().next().unwrap_or(' ');
-            let label = if first.is_ascii_digit() { "0–9".to_string() } else { crate::sort::upper(&first.to_string()) };
+            let label = if first.is_ascii_digit() {
+                "0–9".to_string()
+            } else {
+                crate::sort::upper(&first.to_string())
+            };
             // letters in the order of their upper-case form; digits before them
-            let order = if first.is_ascii_digit() { 0 } else { 1 + label.chars().next().map_or(0, |c| c as u32) };
+            let order = if first.is_ascii_digit() {
+                0
+            } else {
+                1 + label.chars().next().map_or(0, |c| c as u32)
+            };
             out[i] = (order, label);
         }
     } else {
@@ -394,7 +465,10 @@ impl Default for PropCache {
 impl PropCache {
     /// A cache that keeps at most `cap` files (tests use a small one).
     pub fn with_cap(cap: usize) -> Self {
-        Self { files: HashMap::new(), cap: cap.max(1) }
+        Self {
+            files: HashMap::new(),
+            cap: cap.max(1),
+        }
     }
 
     pub fn get(&self, path: &Path, size: u64, modified_ms: i64, name: &str) -> Option<&PropCell> {
@@ -408,14 +482,22 @@ impl PropCache {
     /// Whether every one of `names` is there for this file as it is now.
     pub fn has_all(&self, path: &Path, size: u64, modified_ms: i64, names: &[Arc<str>]) -> bool {
         match self.files.get(path) {
-            Some(r) if r.size == size && r.modified_ms == modified_ms => names.iter().all(|n| r.cells.iter().any(|(m, _)| m == n)),
+            Some(r) if r.size == size && r.modified_ms == modified_ms => {
+                names.iter().all(|n| r.cells.iter().any(|(m, _)| m == n))
+            }
             _ => false,
         }
     }
 
     /// Stores values read for a file. Values of the same file and stamp are kept next to the new ones;
     /// a file that changed starts over.
-    pub fn put(&mut self, path: PathBuf, size: u64, modified_ms: i64, cells: Vec<(Arc<str>, PropCell)>) {
+    pub fn put(
+        &mut self,
+        path: PathBuf,
+        size: u64,
+        modified_ms: i64,
+        cells: Vec<(Arc<str>, PropCell)>,
+    ) {
         if self.files.len() >= self.cap && !self.files.contains_key(&path) {
             // an eighth goes, not everything: the rows on screen mostly stay, and a reader that is
             // halfway through a folder loses little. (A sort or grouping job keeps what it read in its
@@ -430,9 +512,17 @@ impl PropCache {
                 }
             });
         }
-        let r = self.files.entry(path).or_insert_with(|| Record { size, modified_ms, cells: Vec::new() });
+        let r = self.files.entry(path).or_insert_with(|| Record {
+            size,
+            modified_ms,
+            cells: Vec::new(),
+        });
         if r.size != size || r.modified_ms != modified_ms {
-            *r = Record { size, modified_ms, cells: Vec::new() };
+            *r = Record {
+                size,
+                modified_ms,
+                cells: Vec::new(),
+            };
         }
         for (name, cell) in cells {
             match r.cells.iter_mut().find(|(n, _)| *n == name) {
@@ -460,13 +550,21 @@ impl PropCache {
 /// Rows to read for a list showing `visible`: the visible ones first, then `margin` rows after them
 /// (the direction of scrolling is down more often than up), then `margin` rows before. At most `limit`
 /// rows, and only those `done` says are still missing.
-pub fn plan(visible: Range<usize>, margin: usize, len: usize, mut done: impl FnMut(usize) -> bool, limit: usize) -> Vec<usize> {
+pub fn plan(
+    visible: Range<usize>,
+    margin: usize,
+    len: usize,
+    mut done: impl FnMut(usize) -> bool,
+    limit: usize,
+) -> Vec<usize> {
     let start = visible.start.min(len);
     let end = visible.end.min(len);
     let after_end = (end + margin).min(len);
     let before_start = start.saturating_sub(margin);
     let mut out = Vec::new();
-    let order = (start..end).chain(end..after_end).chain((before_start..start).rev());
+    let order = (start..end)
+        .chain(end..after_end)
+        .chain((before_start..start).rev());
     for i in order {
         if out.len() >= limit {
             break;
@@ -487,7 +585,11 @@ pub struct Progress {
 
 impl Progress {
     pub fn percent(self) -> u32 {
-        if self.total == 0 { 100 } else { ((self.done.min(self.total) as u64 * 100) / self.total as u64) as u32 }
+        if self.total == 0 {
+            100
+        } else {
+            ((self.done.min(self.total) as u64 * 100) / self.total as u64) as u32
+        }
     }
 }
 
@@ -505,7 +607,13 @@ pub enum Category {
 pub const COMMON: &[(Category, &[&str])] = &[
     (
         Category::Pictures,
-        &["System.Image.Dimensions", "System.Photo.DateTaken", "System.Photo.CameraModel", "System.Photo.CameraManufacturer", "System.Image.BitDepth"],
+        &[
+            "System.Image.Dimensions",
+            "System.Photo.DateTaken",
+            "System.Photo.CameraModel",
+            "System.Photo.CameraManufacturer",
+            "System.Image.BitDepth",
+        ],
     ),
     (
         Category::Music,
@@ -522,22 +630,47 @@ pub const COMMON: &[(Category, &[&str])] = &[
     ),
     (
         Category::Video,
-        &["System.Media.Duration", "System.Video.FrameWidth", "System.Video.FrameHeight", "System.Video.FrameRate", "System.Video.TotalBitrate"],
+        &[
+            "System.Media.Duration",
+            "System.Video.FrameWidth",
+            "System.Video.FrameHeight",
+            "System.Video.FrameRate",
+            "System.Video.TotalBitrate",
+        ],
     ),
-    (Category::Documents, &["System.Author", "System.Title", "System.Document.PageCount", "System.Document.WordCount"]),
+    (
+        Category::Documents,
+        &[
+            "System.Author",
+            "System.Title",
+            "System.Document.PageCount",
+            "System.Document.WordCount",
+        ],
+    ),
 ];
 
 /// The kind of file an extension (without the dot, any case) is, for the properties offered with it.
 pub fn category_of_ext(ext: &str) -> Option<Category> {
     let e = ext.to_ascii_lowercase();
     let is = |list: &[&str]| list.contains(&e.as_str());
-    if is(&["jpg", "jpeg", "jpe", "png", "heic", "heif", "webp", "avif", "jxl", "tif", "tiff", "gif", "bmp", "dng", "cr2", "cr3", "nef", "arw", "orf", "rw2", "raf", "srw", "pef"]) {
+    if is(&[
+        "jpg", "jpeg", "jpe", "png", "heic", "heif", "webp", "avif", "jxl", "tif", "tiff", "gif",
+        "bmp", "dng", "cr2", "cr3", "nef", "arw", "orf", "rw2", "raf", "srw", "pef",
+    ]) {
         Some(Category::Pictures)
-    } else if is(&["mp3", "flac", "m4a", "aac", "ogg", "oga", "opus", "wav", "wma", "aiff", "aif", "ape", "alac"]) {
+    } else if is(&[
+        "mp3", "flac", "m4a", "aac", "ogg", "oga", "opus", "wav", "wma", "aiff", "aif", "ape",
+        "alac",
+    ]) {
         Some(Category::Music)
-    } else if is(&["mp4", "m4v", "mkv", "mov", "avi", "wmv", "webm", "ts", "mts", "m2ts", "mpg", "mpeg", "3gp", "flv"]) {
+    } else if is(&[
+        "mp4", "m4v", "mkv", "mov", "avi", "wmv", "webm", "ts", "mts", "m2ts", "mpg", "mpeg",
+        "3gp", "flv",
+    ]) {
         Some(Category::Video)
-    } else if is(&["pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "odt", "ods", "odp", "rtf"]) {
+    } else if is(&[
+        "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "odt", "ods", "odp", "rtf",
+    ]) {
         Some(Category::Documents)
     } else {
         None
@@ -557,12 +690,22 @@ pub fn dominant_category<'a>(exts: impl IntoIterator<Item = Option<&'a str>>) ->
         }
     }
     let (i, n) = counts.iter().copied().enumerate().max_by_key(|(_, n)| *n)?;
-    (n > 0 && n * 2 > total).then(|| [Category::Pictures, Category::Music, Category::Video, Category::Documents][i])
+    (n > 0 && n * 2 > total).then(|| {
+        [
+            Category::Pictures,
+            Category::Music,
+            Category::Video,
+            Category::Documents,
+        ][i]
+    })
 }
 
 /// The properties offered first for a kind of file (`COMMON`).
 pub fn common_of(c: Category) -> &'static [&'static str] {
-    COMMON.iter().find(|(k, _)| *k == c).map_or(&[], |(_, list)| list)
+    COMMON
+        .iter()
+        .find(|(k, _)| *k == c)
+        .map_or(&[], |(_, list)| list)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -595,7 +738,11 @@ pub fn chooser_rows(all: &[(String, String)], query: &str) -> Vec<ChooserRow> {
             }
         }
         rows.push(ChooserRow::Heading(None));
-        rows.extend((0..all.len()).filter(|i| !common_seen.contains(i)).map(ChooserRow::Item));
+        rows.extend(
+            (0..all.len())
+                .filter(|i| !common_seen.contains(i))
+                .map(ChooserRow::Item),
+        );
         return rows;
     }
     let matches = |i: usize| lower(&all[i].1).contains(&q) || lower(&all[i].0).contains(&q);
@@ -611,7 +758,11 @@ pub fn chooser_rows(all: &[(String, String)], query: &str) -> Vec<ChooserRow> {
             }
         }
     }
-    rows.extend((0..all.len()).filter(|&i| matches(i) && !seen.contains(&i)).map(ChooserRow::Item));
+    rows.extend(
+        (0..all.len())
+            .filter(|&i| matches(i) && !seen.contains(&i))
+            .map(ChooserRow::Item),
+    );
     rows
 }
 
@@ -629,7 +780,10 @@ mod tests {
         assert_eq!(dominant_category(photos), Some(Category::Pictures));
         let mixed = [Some("jpg"), Some("mp3"), Some("mp4"), Some("pdf")];
         assert_eq!(dominant_category(mixed), None);
-        assert_eq!(dominant_category([Some("mp3"), Some("flac")]), Some(Category::Music));
+        assert_eq!(
+            dominant_category([Some("mp3"), Some("flac")]),
+            Some(Category::Music)
+        );
         assert_eq!(dominant_category(std::iter::empty::<Option<&str>>()), None);
         assert!(common_of(Category::Pictures).contains(&"System.Photo.DateTaken"));
     }
@@ -649,11 +803,19 @@ mod tests {
             "System.Media.Duration:200", // repeat
             "not a name",
             "System.Author:5000", // width out of range
-            "System.Title:abc",    // width not a number
+            "System.Title:abc",   // width not a number
             "..:5",
         ]));
         assert_eq!(c.len(), 4);
-        assert_eq!(c.to_setting(), s(&["System.Media.Duration:140", "System.Music.Artist:130", "System.Author:600", "System.Title:130"]));
+        assert_eq!(
+            c.to_setting(),
+            s(&[
+                "System.Media.Duration:140",
+                "System.Music.Artist:130",
+                "System.Author:600",
+                "System.Title:130"
+            ])
+        );
         let again = ChosenColumns::from_setting(&c.to_setting());
         assert_eq!(again, c);
         assert!(ChosenColumns::from_setting(&[]).is_empty());
@@ -666,10 +828,17 @@ mod tests {
             c.toggle(&format!("System.Test.P{i}"), 100);
         }
         assert_eq!(c.len(), MAX_COLUMNS);
-        assert!(!c.toggle("System.Test.P0", 100), "toggling a chosen column removes it");
+        assert!(
+            !c.toggle("System.Test.P0", 100),
+            "toggling a chosen column removes it"
+        );
         assert_eq!(c.len(), MAX_COLUMNS - 1);
         assert!(c.toggle("System.Test.New", 5), "room again");
-        assert_eq!(c.get(c.len() - 1).unwrap().width, MIN_WIDTH, "a width is kept in range");
+        assert_eq!(
+            c.get(c.len() - 1).unwrap().width,
+            MIN_WIDTH,
+            "a width is kept in range"
+        );
         c.move_to(0, 2);
         assert_eq!(c.get(2).unwrap().name, "System.Test.P1");
         c.set_width(0, 5000);
@@ -680,7 +849,11 @@ mod tests {
     #[test]
     fn fitting_takes_whole_columns_in_order() {
         assert_eq!(fit_count([100, 100, 100], 250.), 2);
-        assert_eq!(fit_count([100, 300, 50], 250.), 1, "a column that does not fit stops the rest");
+        assert_eq!(
+            fit_count([100, 300, 50], 250.),
+            1,
+            "a column that does not fit stops the rest"
+        );
         assert_eq!(fit_count([], 250.), 0);
         assert_eq!(fit_count([100], 99.), 0);
     }
@@ -694,7 +867,15 @@ mod tests {
 
     #[test]
     fn numbers_order_as_numbers_text_naturally_and_empty_values_come_last_both_ways() {
-        let vals = [PropValue::Int(10), PropValue::Int(9), PropValue::Float(9.5), PropValue::Empty, PropValue::text("b2"), PropValue::text("b10"), PropValue::Empty];
+        let vals = [
+            PropValue::Int(10),
+            PropValue::Int(9),
+            PropValue::Float(9.5),
+            PropValue::Empty,
+            PropValue::text("b2"),
+            PropValue::text("b10"),
+            PropValue::Empty,
+        ];
         let mut asc: Vec<usize> = (0..vals.len()).collect();
         asc.sort_by(|&a, &b| compare_values(&vals[a], &vals[b], SortDir::Asc));
         // 9, 9.5, 10, then text "b2" < "b10", then the two empty ones
@@ -702,11 +883,17 @@ mod tests {
         let mut desc: Vec<usize> = (0..vals.len()).collect();
         desc.sort_by(|&a, &b| compare_values(&vals[a], &vals[b], SortDir::Desc));
         assert_eq!(&desc[..5], &[5, 4, 0, 2, 1]);
-        assert!(vals[desc[5]].is_empty() && vals[desc[6]].is_empty(), "empty values stay last when descending");
+        assert!(
+            vals[desc[5]].is_empty() && vals[desc[6]].is_empty(),
+            "empty values stay last when descending"
+        );
         assert_eq!(PropValue::float(f64::NAN), PropValue::Empty);
         assert_eq!(PropValue::text(""), PropValue::Empty);
         // a number is a number: 100 is more than 20 even though "100" < "20" as text
-        assert_eq!(PropValue::Int(100).cmp_present(&PropValue::Int(20)), Ordering::Greater);
+        assert_eq!(
+            PropValue::Int(100).cmp_present(&PropValue::Int(20)),
+            Ordering::Greater
+        );
     }
 
     fn file(name: &str) -> Entry {
@@ -718,18 +905,40 @@ mod tests {
 
     #[test]
     fn a_sort_keeps_folders_first_puts_empty_last_and_breaks_ties_by_name() {
-        let entries = vec![file("c.mp3"), dir("album"), file("a.mp3"), file("b.mp3"), file("d.mp3")];
-        let values = vec![PropValue::Int(200), PropValue::Empty, PropValue::Int(200), PropValue::Int(100), PropValue::Empty];
-        let mut spec = SortSpec { dir: SortDir::Asc, ..SortSpec::default() };
+        let entries = vec![
+            file("c.mp3"),
+            dir("album"),
+            file("a.mp3"),
+            file("b.mp3"),
+            file("d.mp3"),
+        ];
+        let values = vec![
+            PropValue::Int(200),
+            PropValue::Empty,
+            PropValue::Int(200),
+            PropValue::Int(100),
+            PropValue::Empty,
+        ];
+        let mut spec = SortSpec {
+            dir: SortDir::Asc,
+            ..SortSpec::default()
+        };
         // folder, 100, then the two 200s by name, then the empty one
         assert_eq!(sort_order(&entries, &values, &spec), vec![1, 3, 2, 0, 4]);
         spec.dir = SortDir::Desc;
         assert_eq!(sort_order(&entries, &values, &spec), vec![1, 0, 2, 3, 4]);
         spec.dirs_first = false;
         spec.files_first = true;
-        assert_eq!(*sort_order(&entries, &values, &spec).last().unwrap(), 1, "files first puts the folder last");
+        assert_eq!(
+            *sort_order(&entries, &values, &spec).last().unwrap(),
+            1,
+            "files first puts the folder last"
+        );
         // values shorter than the entries: the missing ones are empty
-        assert_eq!(sort_order(&entries, &values[..2], &SortSpec::default()).len(), 5);
+        assert_eq!(
+            sort_order(&entries, &values[..2], &SortSpec::default()).len(),
+            5
+        );
     }
 
     fn cell(text: &str, v: PropValue) -> PropCell {
@@ -738,7 +947,12 @@ mod tests {
 
     #[test]
     fn groups_by_value_with_files_without_a_value_in_their_own_last_group() {
-        let cells = vec![cell("Rock", PropValue::text("Rock")), cell("", PropValue::Empty), cell("Jazz", PropValue::text("Jazz")), cell("Rock", PropValue::text("Rock"))];
+        let cells = vec![
+            cell("Rock", PropValue::text("Rock")),
+            cell("", PropValue::Empty),
+            cell("Jazz", PropValue::text("Jazz")),
+            cell("Rock", PropValue::text("Rock")),
+        ];
         let g = group_keys(&cells, PropKind::Text, &|m| m.to_string());
         assert_eq!(g[0], g[3]);
         assert!(g[2].0 < g[0].0, "Jazz sorts before Rock");
@@ -747,14 +961,26 @@ mod tests {
 
     #[test]
     fn many_numbers_are_cut_into_ten_groups_and_many_texts_group_by_first_letter() {
-        let nums: Vec<PropCell> = (0..100).map(|i| cell(&format!("{i} s"), PropValue::Int(i))).collect();
+        let nums: Vec<PropCell> = (0..100)
+            .map(|i| cell(&format!("{i} s"), PropValue::Int(i)))
+            .collect();
         let g = group_keys(&nums, PropKind::Number, &|m| m.to_string());
         let mut labels: Vec<_> = g.iter().map(|x| x.1.clone()).collect();
         labels.dedup();
         assert_eq!(labels.len(), 10);
         assert_eq!(g[0].1, "0 s – 9 s");
-        assert!(g.windows(2).all(|w| w[0].0 <= w[1].0), "the groups follow the values");
-        let texts: Vec<PropCell> = (0..300).map(|i| cell(&format!("{}{i}", if i % 2 == 0 { "alfa" } else { "Beta" }), PropValue::text(&format!("{}{i}", if i % 2 == 0 { "alfa" } else { "Beta" })))).collect();
+        assert!(
+            g.windows(2).all(|w| w[0].0 <= w[1].0),
+            "the groups follow the values"
+        );
+        let texts: Vec<PropCell> = (0..300)
+            .map(|i| {
+                cell(
+                    &format!("{}{i}", if i % 2 == 0 { "alfa" } else { "Beta" }),
+                    PropValue::text(&format!("{}{i}", if i % 2 == 0 { "alfa" } else { "Beta" })),
+                )
+            })
+            .collect();
         let g = group_keys(&texts, PropKind::Text, &|m| m.to_string());
         let mut labels: Vec<_> = g.iter().map(|x| x.1.clone()).collect();
         labels.sort();
@@ -765,7 +991,12 @@ mod tests {
     #[test]
     fn dates_group_by_month_newest_first() {
         use chrono::TimeZone;
-        let ms = |y, m, d| chrono::Local.with_ymd_and_hms(y, m, d, 12, 0, 0).unwrap().timestamp_millis();
+        let ms = |y, m, d| {
+            chrono::Local
+                .with_ymd_and_hms(y, m, d, 12, 0, 0)
+                .unwrap()
+                .timestamp_millis()
+        };
         let cells = vec![
             cell("a", PropValue::Int(ms(2024, 3, 5))),
             cell("b", PropValue::Int(ms(2026, 1, 9))),
@@ -783,16 +1014,38 @@ mod tests {
     fn the_cache_forgets_a_file_that_changed() {
         let mut c = PropCache::default();
         let p = PathBuf::from("a.mp3");
-        let names: Vec<Arc<str>> = vec![Arc::from("System.Title"), Arc::from("System.Music.Artist")];
-        c.put(p.clone(), 10, 5, vec![(names[0].clone(), cell("T", PropValue::text("T")))]);
+        let names: Vec<Arc<str>> =
+            vec![Arc::from("System.Title"), Arc::from("System.Music.Artist")];
+        c.put(
+            p.clone(),
+            10,
+            5,
+            vec![(names[0].clone(), cell("T", PropValue::text("T")))],
+        );
         assert_eq!(c.get(&p, 10, 5, "System.Title").unwrap().text.as_ref(), "T");
         assert!(!c.has_all(&p, 10, 5, &names), "the artist was never read");
-        c.put(p.clone(), 10, 5, vec![(names[1].clone(), PropCell::empty())]);
-        assert!(c.has_all(&p, 10, 5, &names), "an empty answer counts as read");
+        c.put(
+            p.clone(),
+            10,
+            5,
+            vec![(names[1].clone(), PropCell::empty())],
+        );
+        assert!(
+            c.has_all(&p, 10, 5, &names),
+            "an empty answer counts as read"
+        );
         assert!(c.get(&p, 11, 5, "System.Title").is_none(), "another size");
         assert!(c.get(&p, 10, 6, "System.Title").is_none(), "another time");
-        c.put(p.clone(), 11, 5, vec![(names[0].clone(), cell("U", PropValue::text("U")))]);
-        assert!(c.get(&p, 10, 5, "System.Music.Artist").is_none(), "a changed file starts over");
+        c.put(
+            p.clone(),
+            11,
+            5,
+            vec![(names[0].clone(), cell("U", PropValue::text("U")))],
+        );
+        assert!(
+            c.get(&p, 10, 5, "System.Music.Artist").is_none(),
+            "a changed file starts over"
+        );
         assert_eq!(c.get(&p, 11, 5, "System.Title").unwrap().text.as_ref(), "U");
         assert_eq!(c.len(), 1);
         c.clear();
@@ -820,16 +1073,35 @@ mod tests {
         // 45 distinct values; the value 20 is there 12 times, across where a cut of 6 would fall
         let mut vals: Vec<i64> = (0..45).collect();
         vals.extend(std::iter::repeat_n(20, 11));
-        let cells: Vec<PropCell> = vals.iter().map(|v| cell(&format!("{v} s"), PropValue::Int(*v))).collect();
+        let cells: Vec<PropCell> = vals
+            .iter()
+            .map(|v| cell(&format!("{v} s"), PropValue::Int(*v)))
+            .collect();
         let g = group_keys(&cells, PropKind::Number, &|m| m.to_string());
-        let of_20: std::collections::HashSet<&(u32, String)> = vals.iter().zip(&g).filter(|(v, _)| **v == 20).map(|(_, k)| k).collect();
-        assert_eq!(of_20.len(), 1, "every file with the value 20 is in one group");
+        let of_20: std::collections::HashSet<&(u32, String)> = vals
+            .iter()
+            .zip(&g)
+            .filter(|(v, _)| **v == 20)
+            .map(|(_, k)| k)
+            .collect();
+        assert_eq!(
+            of_20.len(),
+            1,
+            "every file with the value 20 is in one group"
+        );
         let mut labels: Vec<&String> = g.iter().map(|x| &x.1).collect();
         labels.dedup();
-        assert!(labels.len() <= 10 && labels.len() >= 5, "{} groups", labels.len());
+        assert!(
+            labels.len() <= 10 && labels.len() >= 5,
+            "{} groups",
+            labels.len()
+        );
         let mut by_value: Vec<usize> = (0..vals.len()).collect();
         by_value.sort_by_key(|&i| vals[i]);
-        assert!(by_value.windows(2).all(|w| g[w[0]].0 <= g[w[1]].0), "the groups follow the values");
+        assert!(
+            by_value.windows(2).all(|w| g[w[0]].0 <= g[w[1]].0),
+            "the groups follow the values"
+        );
     }
 
     #[test]
@@ -842,7 +1114,10 @@ mod tests {
         assert_eq!(plan(40..45, 3, 100, |_| false, 4), vec![40, 41, 42, 43]);
         // the ends of the list
         assert_eq!(plan(0..2, 2, 3, |_| false, 100), vec![0, 1, 2]);
-        assert_eq!(plan(98..120, 5, 100, |_| false, 100), vec![98, 99, 97, 96, 95, 94, 93]);
+        assert_eq!(
+            plan(98..120, 5, 100, |_| false, 100),
+            vec![98, 99, 97, 96, 95, 94, 93]
+        );
         assert!(plan(0..0, 5, 0, |_| false, 10).is_empty());
     }
 
@@ -874,16 +1149,26 @@ mod tests {
         assert_eq!(rows[0], ChooserRow::Heading(Some(Category::Pictures)));
         assert_eq!(rows[1], ChooserRow::Item(2));
         // the last heading is "all the others", and a common property is not listed again under it
-        let at = rows.iter().position(|r| *r == ChooserRow::Heading(None)).unwrap();
+        let at = rows
+            .iter()
+            .position(|r| *r == ChooserRow::Heading(None))
+            .unwrap();
         assert_eq!(&rows[at + 1..], &[ChooserRow::Item(4)]);
         // the duration shows under music and under video
-        assert_eq!(rows.iter().filter(|r| **r == ChooserRow::Item(3)).count(), 2);
+        assert_eq!(
+            rows.iter().filter(|r| **r == ChooserRow::Item(3)).count(),
+            2
+        );
     }
 
     #[test]
     fn the_chooser_search_matches_either_name_in_any_case_and_keeps_common_ones_first() {
         let all = props();
-        assert_eq!(chooser_rows(&all, "BAŞ"), vec![ChooserRow::Item(5), ChooserRow::Item(4)], "Title is common, the other is not");
+        assert_eq!(
+            chooser_rows(&all, "BAŞ"),
+            vec![ChooserRow::Item(5), ChooserRow::Item(4)],
+            "Title is common, the other is not"
+        );
         assert_eq!(chooser_rows(&all, "system.zeta"), vec![ChooserRow::Item(4)]);
         assert_eq!(chooser_rows(&all, "  "), chooser_rows(&all, ""));
         assert!(chooser_rows(&all, "yok böyle").is_empty());

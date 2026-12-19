@@ -139,12 +139,28 @@ pub struct WinMachine {
 
 impl WinMachine {
     pub const fn new() -> WinMachine {
-        WinMachine { left: false, right: false, armed: false, clean: false, combo_ok: false, last_combo: None, snip_ok: false }
+        WinMachine {
+            left: false,
+            right: false,
+            armed: false,
+            clean: false,
+            combo_ok: false,
+            last_combo: None,
+            snip_ok: false,
+        }
     }
 
     /// The hook came up (or came up again) with these Windows keys already down: their releases are not taps.
     pub const fn seeded(left_down: bool, right_down: bool) -> WinMachine {
-        WinMachine { left: left_down, right: right_down, armed: false, clean: false, combo_ok: false, last_combo: None, snip_ok: false }
+        WinMachine {
+            left: left_down,
+            right: right_down,
+            armed: false,
+            clean: false,
+            combo_ok: false,
+            last_combo: None,
+            snip_ok: false,
+        }
     }
 
     /// A key event while the layer is NOT looking (it stands down, or the setting is off). The machine only learns which Windows keys
@@ -186,7 +202,15 @@ impl WinMachine {
     /// [`feed`](Self::feed) that also knows whether the held modifiers are Shift ALONE (`shift_only`: Shift is down, Ctrl and Alt are
     /// not), which is what Win+Shift+S needs at the press of the Windows key and again at the press of S.
     /// Beside Explorer, its panel keys count as other keys during the hold (issue 1097).
-    pub fn feed_ex(&mut self, vk: u32, down: bool, injected: bool, modifier_held: bool, shift_only: bool, input_panels: bool) -> WinOutcome {
+    pub fn feed_ex(
+        &mut self,
+        vk: u32,
+        down: bool,
+        injected: bool,
+        modifier_held: bool,
+        shift_only: bool,
+        input_panels: bool,
+    ) -> WinOutcome {
         if injected {
             // A key another program sends (press or release) while a Windows key is held still makes the hold a chord: a hotkey
             // daemon such as whkd or PowerToys Run swallows the chord's own key and sends a dummy key (0xE8, 0xFF, VK_CONTROL) in
@@ -218,7 +242,11 @@ impl WinMachine {
                     return WinOutcome::Nothing;
                 }
                 // one Windows key (not both), nothing but our own chords so far, no modifier held now
-                if self.combo_ok && !modifier_held && self.left != self.right && let Some(c) = combo_of(vk, input_panels) {
+                if self.combo_ok
+                    && !modifier_held
+                    && self.left != self.right
+                    && let Some(c) = combo_of(vk, input_panels)
+                {
                     self.last_combo = Some(vk);
                     return WinOutcome::Combo(c);
                 }
@@ -238,7 +266,11 @@ impl WinMachine {
             }
             return WinOutcome::Nothing;
         }
-        let slot = if vk == VK_LWIN { &mut self.left } else { &mut self.right };
+        let slot = if vk == VK_LWIN {
+            &mut self.left
+        } else {
+            &mut self.right
+        };
         if down {
             if *slot {
                 // auto-repeat of the key that is held: not a new press
@@ -279,7 +311,11 @@ impl WinMachine {
         self.combo_ok = false;
         self.snip_ok = false;
         self.last_combo = None;
-        if tap { WinOutcome::Tap } else { WinOutcome::Nothing }
+        if tap {
+            WinOutcome::Tap
+        } else {
+            WinOutcome::Nothing
+        }
     }
 }
 
@@ -292,35 +328,58 @@ mod tests {
     const E8: u32 = 0xE8;
 
     fn run(m: &mut WinMachine, events: &[(u32, bool)]) -> Vec<WinOutcome> {
-        events.iter().map(|(vk, down)| m.feed(*vk, *down, false, false)).collect()
+        events
+            .iter()
+            .map(|(vk, down)| m.feed(*vk, *down, false, false))
+            .collect()
     }
 
     #[test]
     fn a_press_and_release_of_the_left_windows_key_alone_is_a_tap() {
         let mut m = WinMachine::new();
-        assert_eq!(run(&mut m, &[(VK_LWIN, true), (VK_LWIN, false)]), vec![WinOutcome::Nothing, WinOutcome::Tap]);
+        assert_eq!(
+            run(&mut m, &[(VK_LWIN, true), (VK_LWIN, false)]),
+            vec![WinOutcome::Nothing, WinOutcome::Tap]
+        );
         assert!(!m.any_down());
     }
 
     #[test]
     fn the_right_windows_key_taps_too() {
         let mut m = WinMachine::new();
-        assert_eq!(run(&mut m, &[(VK_RWIN, true), (VK_RWIN, false)]), vec![WinOutcome::Nothing, WinOutcome::Tap]);
+        assert_eq!(
+            run(&mut m, &[(VK_RWIN, true), (VK_RWIN, false)]),
+            vec![WinOutcome::Nothing, WinOutcome::Tap]
+        );
     }
 
     #[test]
     fn a_letter_between_press_and_release_makes_it_a_chord_and_not_a_tap() {
         let mut m = WinMachine::new();
-        let r = run(&mut m, &[(VK_LWIN, true), (A, true), (A, false), (VK_LWIN, false)]);
+        let r = run(
+            &mut m,
+            &[(VK_LWIN, true), (A, true), (A, false), (VK_LWIN, false)],
+        );
         assert!(r.iter().all(|o| *o == WinOutcome::Nothing));
         // and the next tap is a tap again
-        assert_eq!(run(&mut m, &[(VK_LWIN, true), (VK_LWIN, false)])[1], WinOutcome::Tap);
+        assert_eq!(
+            run(&mut m, &[(VK_LWIN, true), (VK_LWIN, false)])[1],
+            WinOutcome::Tap
+        );
     }
 
     #[test]
     fn a_modifier_pressed_between_also_makes_it_a_chord() {
         let mut m = WinMachine::new();
-        let r = run(&mut m, &[(VK_LWIN, true), (0xA0, true), (0xA0, false), (VK_LWIN, false)]);
+        let r = run(
+            &mut m,
+            &[
+                (VK_LWIN, true),
+                (0xA0, true),
+                (0xA0, false),
+                (VK_LWIN, false),
+            ],
+        );
         assert!(r.iter().all(|o| *o == WinOutcome::Nothing));
     }
 
@@ -334,7 +393,15 @@ mod tests {
     #[test]
     fn auto_repeat_of_the_held_key_is_not_another_key_and_the_hold_is_one_tap() {
         let mut m = WinMachine::new();
-        let r = run(&mut m, &[(VK_LWIN, true), (VK_LWIN, true), (VK_LWIN, true), (VK_LWIN, false)]);
+        let r = run(
+            &mut m,
+            &[
+                (VK_LWIN, true),
+                (VK_LWIN, true),
+                (VK_LWIN, true),
+                (VK_LWIN, false),
+            ],
+        );
         assert_eq!(r.iter().filter(|o| **o == WinOutcome::Tap).count(), 1);
         assert_eq!(r[3], WinOutcome::Tap);
     }
@@ -342,7 +409,15 @@ mod tests {
     #[test]
     fn both_windows_keys_together_are_not_a_tap() {
         let mut m = WinMachine::new();
-        let r = run(&mut m, &[(VK_LWIN, true), (VK_RWIN, true), (VK_LWIN, false), (VK_RWIN, false)]);
+        let r = run(
+            &mut m,
+            &[
+                (VK_LWIN, true),
+                (VK_RWIN, true),
+                (VK_LWIN, false),
+                (VK_RWIN, false),
+            ],
+        );
         assert!(r.iter().all(|o| *o == WinOutcome::Nothing));
         assert!(!m.any_down());
     }
@@ -350,9 +425,16 @@ mod tests {
     #[test]
     fn a_key_that_was_already_down_when_the_hook_came_up_is_not_a_tap() {
         let mut m = WinMachine::seeded(true, false);
-        assert_eq!(m.feed(VK_LWIN, false, false, false), WinOutcome::Nothing, "its press was not seen");
+        assert_eq!(
+            m.feed(VK_LWIN, false, false, false),
+            WinOutcome::Nothing,
+            "its press was not seen"
+        );
         // the machine is usable at once afterwards
-        assert_eq!(run(&mut m, &[(VK_LWIN, true), (VK_LWIN, false)])[1], WinOutcome::Tap);
+        assert_eq!(
+            run(&mut m, &[(VK_LWIN, true), (VK_LWIN, false)])[1],
+            WinOutcome::Tap
+        );
         // and a seeded key that is pressed again while still down (auto-repeat) does not arm it
         let mut s = WinMachine::seeded(true, false);
         assert_eq!(s.feed(VK_LWIN, true, false, false), WinOutcome::Nothing);
@@ -385,12 +467,16 @@ mod tests {
     #[test]
     fn keys_pressed_when_no_windows_key_is_down_change_nothing() {
         let mut m = WinMachine::new();
-        let r = run(&mut m, &[(A, true), (A, false), (VK_LWIN, true), (VK_LWIN, false)]);
+        let r = run(
+            &mut m,
+            &[(A, true), (A, false), (VK_LWIN, true), (VK_LWIN, false)],
+        );
         assert_eq!(r[3], WinOutcome::Tap);
     }
 
     #[test]
-    fn a_hold_seen_only_while_the_layer_stood_down_is_never_a_tap_and_its_auto_repeat_does_not_arm_the_machine() {
+    fn a_hold_seen_only_while_the_layer_stood_down_is_never_a_tap_and_its_auto_repeat_does_not_arm_the_machine()
+     {
         let mut m = WinMachine::new();
         m.feed(VK_LWIN, true, false, false);
         // the layer stands down: the key stays held in the machine's mind, unseen
@@ -402,7 +488,10 @@ mod tests {
         assert_eq!(m.feed(VK_LWIN, false, false, false), WinOutcome::Nothing);
         assert!(!m.any_down());
         // and the next real tap is one
-        assert_eq!(run(&mut m, &[(VK_LWIN, true), (VK_LWIN, false)])[1], WinOutcome::Tap);
+        assert_eq!(
+            run(&mut m, &[(VK_LWIN, true), (VK_LWIN, false)])[1],
+            WinOutcome::Tap
+        );
         // an unseen release clears the key; an injected event is ignored
         let mut u = WinMachine::new();
         u.observe_unseen(VK_RWIN, true, false);
@@ -422,7 +511,10 @@ mod tests {
         assert_eq!(m.feed(VK_LWIN, false, false, false), WinOutcome::Nothing);
         // a key sent with no Windows key held changes nothing: the next tap is one
         assert_eq!(m.feed(0xE8, true, true, false), WinOutcome::Nothing);
-        assert_eq!(run(&mut m, &[(VK_LWIN, true), (VK_LWIN, false)])[1], WinOutcome::Tap);
+        assert_eq!(
+            run(&mut m, &[(VK_LWIN, true), (VK_LWIN, false)])[1],
+            WinOutcome::Tap
+        );
     }
 
     #[test]
@@ -437,10 +529,35 @@ mod tests {
     #[test]
     fn win_and_e_is_a_chord_of_ours_and_the_release_is_no_tap() {
         let mut m = WinMachine::new();
-        let r = run(&mut m, &[(VK_LWIN, true), (KEY_E, true), (KEY_E, false), (VK_LWIN, false)]);
-        assert_eq!(r, vec![WinOutcome::Nothing, WinOutcome::Combo(Combo::Explorer), WinOutcome::Nothing, WinOutcome::Nothing], "no Start after a chord");
+        let r = run(
+            &mut m,
+            &[
+                (VK_LWIN, true),
+                (KEY_E, true),
+                (KEY_E, false),
+                (VK_LWIN, false),
+            ],
+        );
+        assert_eq!(
+            r,
+            vec![
+                WinOutcome::Nothing,
+                WinOutcome::Combo(Combo::Explorer),
+                WinOutcome::Nothing,
+                WinOutcome::Nothing
+            ],
+            "no Start after a chord"
+        );
         let mut m = WinMachine::new();
-        let r = run(&mut m, &[(VK_RWIN, true), (KEY_D, true), (KEY_D, false), (VK_RWIN, false)]);
+        let r = run(
+            &mut m,
+            &[
+                (VK_RWIN, true),
+                (KEY_D, true),
+                (KEY_D, false),
+                (VK_RWIN, false),
+            ],
+        );
         assert_eq!(r[1], WinOutcome::Combo(Combo::Desktop));
         assert_eq!(r[3], WinOutcome::Nothing);
     }
@@ -448,8 +565,23 @@ mod tests {
     #[test]
     fn the_auto_repeat_of_the_chords_key_is_not_a_second_chord_but_pressing_it_again_is() {
         let mut m = WinMachine::new();
-        let r = run(&mut m, &[(VK_LWIN, true), (KEY_E, true), (KEY_E, true), (KEY_E, true), (KEY_E, false), (KEY_E, true), (KEY_E, false), (VK_LWIN, false)]);
-        let chords = r.iter().filter(|o| matches!(o, WinOutcome::Combo(_))).count();
+        let r = run(
+            &mut m,
+            &[
+                (VK_LWIN, true),
+                (KEY_E, true),
+                (KEY_E, true),
+                (KEY_E, true),
+                (KEY_E, false),
+                (KEY_E, true),
+                (KEY_E, false),
+                (VK_LWIN, false),
+            ],
+        );
+        let chords = r
+            .iter()
+            .filter(|o| matches!(o, WinOutcome::Combo(_)))
+            .count();
         assert_eq!(chords, 2, "{r:?}");
         assert_eq!(r[2], WinOutcome::Nothing);
         assert_eq!(r[3], WinOutcome::Nothing);
@@ -458,7 +590,17 @@ mod tests {
     #[test]
     fn a_second_chord_of_ours_with_the_windows_key_still_held_is_taken_too() {
         let mut m = WinMachine::new();
-        let r = run(&mut m, &[(VK_LWIN, true), (KEY_E, true), (KEY_E, false), (KEY_D, true), (KEY_D, false), (VK_LWIN, false)]);
+        let r = run(
+            &mut m,
+            &[
+                (VK_LWIN, true),
+                (KEY_E, true),
+                (KEY_E, false),
+                (KEY_D, true),
+                (KEY_D, false),
+                (VK_LWIN, false),
+            ],
+        );
         assert_eq!(r[1], WinOutcome::Combo(Combo::Explorer));
         assert_eq!(r[3], WinOutcome::Combo(Combo::Desktop));
         assert_eq!(r[5], WinOutcome::Nothing);
@@ -467,10 +609,26 @@ mod tests {
     #[test]
     fn any_other_key_first_spoils_the_chord_and_it_stays_spoiled_until_the_windows_key_is_up() {
         let mut m = WinMachine::new();
-        let r = run(&mut m, &[(VK_LWIN, true), (A, true), (A, false), (KEY_E, true), (KEY_E, false), (VK_LWIN, false)]);
-        assert!(r.iter().all(|o| *o == WinOutcome::Nothing), "Win+A+E is Windows' business: {r:?}");
+        let r = run(
+            &mut m,
+            &[
+                (VK_LWIN, true),
+                (A, true),
+                (A, false),
+                (KEY_E, true),
+                (KEY_E, false),
+                (VK_LWIN, false),
+            ],
+        );
+        assert!(
+            r.iter().all(|o| *o == WinOutcome::Nothing),
+            "Win+A+E is Windows' business: {r:?}"
+        );
         // and the next hold is fresh
-        assert_eq!(run(&mut m, &[(VK_LWIN, true), (KEY_E, true)])[1], WinOutcome::Combo(Combo::Explorer));
+        assert_eq!(
+            run(&mut m, &[(VK_LWIN, true), (KEY_E, true)])[1],
+            WinOutcome::Combo(Combo::Explorer)
+        );
     }
 
     #[test]
@@ -492,7 +650,10 @@ mod tests {
         m.feed(VK_LWIN, true, false, false);
         assert_eq!(m.feed(KEY_E, true, true, false), WinOutcome::Nothing);
         // E alone is nothing
-        assert_eq!(WinMachine::new().feed(KEY_E, true, false, false), WinOutcome::Nothing);
+        assert_eq!(
+            WinMachine::new().feed(KEY_E, true, false, false),
+            WinOutcome::Nothing
+        );
     }
 
     #[test]
@@ -502,7 +663,11 @@ mod tests {
         m.observe_unseen(VK_LWIN, true, false);
         assert_eq!(m.feed(KEY_E, true, false, false), WinOutcome::Nothing);
         let mut s = WinMachine::seeded(true, false);
-        assert_eq!(s.feed(KEY_E, true, false, false), WinOutcome::Nothing, "a key already down when the hook came up");
+        assert_eq!(
+            s.feed(KEY_E, true, false, false),
+            WinOutcome::Nothing,
+            "a key already down when the hook came up"
+        );
     }
 
     // ---------------------------------------------------------------- Win+Shift+S
@@ -529,22 +694,50 @@ mod tests {
     #[test]
     fn win_then_shift_then_s_is_the_snip_and_the_release_is_no_tap() {
         let mut m = WinMachine::new();
-        let r = feed_snip(&mut m, &[(VK_LWIN, true), (VK_LSHIFT, true), (KEY_S, true), (KEY_S, false), (VK_LSHIFT, false), (VK_LWIN, false)]);
+        let r = feed_snip(
+            &mut m,
+            &[
+                (VK_LWIN, true),
+                (VK_LSHIFT, true),
+                (KEY_S, true),
+                (KEY_S, false),
+                (VK_LSHIFT, false),
+                (VK_LWIN, false),
+            ],
+        );
         assert_eq!(r[2], WinOutcome::Combo(Combo::Snip), "{r:?}");
-        assert_eq!(r.iter().filter(|o| **o != WinOutcome::Nothing).count(), 1, "nothing else is said, and no Start after the chord");
+        assert_eq!(
+            r.iter().filter(|o| **o != WinOutcome::Nothing).count(),
+            1,
+            "nothing else is said, and no Start after the chord"
+        );
         assert!(!m.any_down());
     }
 
     #[test]
     fn shift_first_then_win_then_s_is_the_snip_too() {
         let mut m = WinMachine::new();
-        let r = feed_snip(&mut m, &[(VK_LSHIFT, true), (VK_RWIN, true), (KEY_S, true), (KEY_S, false)]);
+        let r = feed_snip(
+            &mut m,
+            &[
+                (VK_LSHIFT, true),
+                (VK_RWIN, true),
+                (KEY_S, true),
+                (KEY_S, false),
+            ],
+        );
         assert_eq!(r[2], WinOutcome::Combo(Combo::Snip), "{r:?}");
     }
 
     #[test]
     fn either_shift_and_either_windows_key_will_do() {
-        for (win, shift) in [(VK_LWIN, VK_LSHIFT), (VK_LWIN, VK_RSHIFT), (VK_RWIN, VK_LSHIFT), (VK_RWIN, VK_RSHIFT), (VK_LWIN, VK_SHIFT)] {
+        for (win, shift) in [
+            (VK_LWIN, VK_LSHIFT),
+            (VK_LWIN, VK_RSHIFT),
+            (VK_RWIN, VK_LSHIFT),
+            (VK_RWIN, VK_RSHIFT),
+            (VK_LWIN, VK_SHIFT),
+        ] {
             let mut m = WinMachine::new();
             let r = feed_snip(&mut m, &[(win, true), (shift, true), (KEY_S, true)]);
             assert_eq!(r[2], WinOutcome::Combo(Combo::Snip), "{win:#x} {shift:#x}");
@@ -558,7 +751,11 @@ mod tests {
             let mut m = WinMachine::new();
             let r = m.feed(VK_LWIN, true, false, false);
             assert_eq!(r, WinOutcome::Nothing);
-            assert_eq!(m.feed(key, true, false, false), WinOutcome::Combo(combo), "{key:#x}");
+            assert_eq!(
+                m.feed(key, true, false, false),
+                WinOutcome::Combo(combo),
+                "{key:#x}"
+            );
         }
     }
 
@@ -567,15 +764,35 @@ mod tests {
         // (whether the search is taken or left to Windows is the layer's decision: `Shared::search_on`)
         for key in [KEY_S, VK_Q] {
             let mut m = WinMachine::new();
-            let r = feed_snip(&mut m, &[(VK_LWIN, true), (key, true), (key, false), (VK_LWIN, false)]);
-            assert_eq!(r, vec![WinOutcome::Nothing, WinOutcome::Combo(Combo::Search), WinOutcome::Nothing, WinOutcome::Nothing], "{key:#x}");
+            let r = feed_snip(
+                &mut m,
+                &[(VK_LWIN, true), (key, true), (key, false), (VK_LWIN, false)],
+            );
+            assert_eq!(
+                r,
+                vec![
+                    WinOutcome::Nothing,
+                    WinOutcome::Combo(Combo::Search),
+                    WinOutcome::Nothing,
+                    WinOutcome::Nothing
+                ],
+                "{key:#x}"
+            );
         }
     }
 
     #[test]
     fn a_shift_let_go_before_s_makes_it_windows_business() {
         let mut m = WinMachine::new();
-        let r = feed_snip(&mut m, &[(VK_LWIN, true), (VK_LSHIFT, true), (VK_LSHIFT, false), (KEY_S, true)]);
+        let r = feed_snip(
+            &mut m,
+            &[
+                (VK_LWIN, true),
+                (VK_LSHIFT, true),
+                (VK_LSHIFT, false),
+                (KEY_S, true),
+            ],
+        );
         assert_eq!(r[3], WinOutcome::Nothing);
     }
 
@@ -583,20 +800,51 @@ mod tests {
     fn another_key_or_a_ctrl_or_an_alt_anywhere_spoils_the_chord() {
         // Win+Shift+A+S
         let mut m = WinMachine::new();
-        let r = feed_snip(&mut m, &[(VK_LWIN, true), (VK_LSHIFT, true), (A, true), (A, false), (KEY_S, true)]);
+        let r = feed_snip(
+            &mut m,
+            &[
+                (VK_LWIN, true),
+                (VK_LSHIFT, true),
+                (A, true),
+                (A, false),
+                (KEY_S, true),
+            ],
+        );
         assert_eq!(r[4], WinOutcome::Nothing);
         // Ctrl held when the Windows key went down: Win+Ctrl+Shift+S is not ours (the held modifiers are not Shift alone)
         let mut m = WinMachine::new();
         m.feed_ex(VK_LWIN, true, false, true, false, false);
-        assert_eq!(m.feed_ex(VK_LSHIFT, true, false, true, false, false), WinOutcome::Nothing);
-        assert_eq!(m.feed_ex(KEY_S, true, false, true, false, false), WinOutcome::Nothing);
+        assert_eq!(
+            m.feed_ex(VK_LSHIFT, true, false, true, false, false),
+            WinOutcome::Nothing
+        );
+        assert_eq!(
+            m.feed_ex(KEY_S, true, false, true, false, false),
+            WinOutcome::Nothing
+        );
         // Ctrl pressed after the Windows key
         let mut m = WinMachine::new();
-        let r = feed_snip(&mut m, &[(VK_LWIN, true), (0xA2, true), (VK_LSHIFT, true), (KEY_S, true)]);
+        let r = feed_snip(
+            &mut m,
+            &[
+                (VK_LWIN, true),
+                (0xA2, true),
+                (VK_LSHIFT, true),
+                (KEY_S, true),
+            ],
+        );
         assert_eq!(r[3], WinOutcome::Nothing);
         // both Windows keys
         let mut m = WinMachine::new();
-        let r = feed_snip(&mut m, &[(VK_LWIN, true), (VK_RWIN, true), (VK_LSHIFT, true), (KEY_S, true)]);
+        let r = feed_snip(
+            &mut m,
+            &[
+                (VK_LWIN, true),
+                (VK_RWIN, true),
+                (VK_LSHIFT, true),
+                (KEY_S, true),
+            ],
+        );
         assert_eq!(r[3], WinOutcome::Nothing);
         // S and Shift alone, no Windows key
         let mut m = WinMachine::new();
@@ -607,8 +855,26 @@ mod tests {
     #[test]
     fn the_auto_repeat_of_s_is_not_a_second_snip_but_pressing_it_again_is() {
         let mut m = WinMachine::new();
-        let r = feed_snip(&mut m, &[(VK_LWIN, true), (VK_LSHIFT, true), (KEY_S, true), (KEY_S, true), (KEY_S, true), (KEY_S, false), (KEY_S, true), (KEY_S, false)]);
-        assert_eq!(r.iter().filter(|o| matches!(o, WinOutcome::Combo(Combo::Snip))).count(), 2, "{r:?}");
+        let r = feed_snip(
+            &mut m,
+            &[
+                (VK_LWIN, true),
+                (VK_LSHIFT, true),
+                (KEY_S, true),
+                (KEY_S, true),
+                (KEY_S, true),
+                (KEY_S, false),
+                (KEY_S, true),
+                (KEY_S, false),
+            ],
+        );
+        assert_eq!(
+            r.iter()
+                .filter(|o| matches!(o, WinOutcome::Combo(Combo::Snip)))
+                .count(),
+            2,
+            "{r:?}"
+        );
         assert_eq!(r[3], WinOutcome::Nothing);
     }
 
@@ -619,7 +885,17 @@ mod tests {
         assert_eq!(r[2], WinOutcome::Nothing, "Win+Shift+E");
         // the snip does not leave the machine in a state where the next plain Win+E is lost
         let mut m = WinMachine::new();
-        feed_snip(&mut m, &[(VK_LWIN, true), (VK_LSHIFT, true), (KEY_S, true), (KEY_S, false), (VK_LSHIFT, false), (VK_LWIN, false)]);
+        feed_snip(
+            &mut m,
+            &[
+                (VK_LWIN, true),
+                (VK_LSHIFT, true),
+                (KEY_S, true),
+                (KEY_S, false),
+                (VK_LSHIFT, false),
+                (VK_LWIN, false),
+            ],
+        );
         let r = feed_snip(&mut m, &[(VK_LWIN, true), (KEY_E, true)]);
         assert_eq!(r[1], WinOutcome::Combo(Combo::Explorer));
     }
@@ -629,9 +905,16 @@ mod tests {
         let mut m = WinMachine::new();
         m.feed_ex(VK_LWIN, true, false, false, false, false);
         m.observe_unseen(VK_LWIN, true, false);
-        assert_eq!(m.feed_ex(KEY_S, true, false, true, true, false), WinOutcome::Nothing);
+        assert_eq!(
+            m.feed_ex(KEY_S, true, false, true, true, false),
+            WinOutcome::Nothing
+        );
         let mut s = WinMachine::seeded(true, false);
-        assert_eq!(s.feed_ex(KEY_S, true, false, true, true, false), WinOutcome::Nothing, "a key already down when the hook came up");
+        assert_eq!(
+            s.feed_ex(KEY_S, true, false, true, true, false),
+            WinOutcome::Nothing,
+            "a key already down when the hook came up"
+        );
     }
 
     #[test]
@@ -639,16 +922,45 @@ mod tests {
         let mut m = WinMachine::new();
         m.feed_ex(VK_LWIN, true, false, false, false, false);
         m.feed_ex(VK_LSHIFT, true, false, false, false, false);
-        assert_eq!(m.feed_ex(KEY_S, true, true, true, true, false), WinOutcome::Nothing);
+        assert_eq!(
+            m.feed_ex(KEY_S, true, true, true, true, false),
+            WinOutcome::Nothing
+        );
     }
 
     #[test]
     fn win_and_r_is_a_chord_of_ours_and_the_release_is_no_tap() {
         let mut m = WinMachine::new();
-        let r = run(&mut m, &[(VK_LWIN, true), (VK_R, true), (VK_R, true), (VK_R, false), (VK_LWIN, false)]);
-        assert_eq!(r, vec![WinOutcome::Nothing, WinOutcome::Combo(Combo::Run), WinOutcome::Nothing, WinOutcome::Nothing, WinOutcome::Nothing]);
+        let r = run(
+            &mut m,
+            &[
+                (VK_LWIN, true),
+                (VK_R, true),
+                (VK_R, true),
+                (VK_R, false),
+                (VK_LWIN, false),
+            ],
+        );
+        assert_eq!(
+            r,
+            vec![
+                WinOutcome::Nothing,
+                WinOutcome::Combo(Combo::Run),
+                WinOutcome::Nothing,
+                WinOutcome::Nothing,
+                WinOutcome::Nothing
+            ]
+        );
         let mut m = WinMachine::new();
-        let r = run(&mut m, &[(VK_RWIN, true), (VK_R, true), (VK_R, false), (VK_RWIN, false)]);
+        let r = run(
+            &mut m,
+            &[
+                (VK_RWIN, true),
+                (VK_R, true),
+                (VK_R, false),
+                (VK_RWIN, false),
+            ],
+        );
         assert_eq!(r[1], WinOutcome::Combo(Combo::Run));
         assert_eq!(r[3], WinOutcome::Nothing);
         // Win+Shift+R stays Windows' business
@@ -661,15 +973,34 @@ mod tests {
     fn win_space_is_a_chord_only_while_the_shell_keys_are_ours() {
         // (with no Explorer: the next layout; each press of Space while the Windows key is held is one more)
         let mut m = WinMachine::new();
-        assert_eq!(m.feed_ex(VK_LWIN, true, false, false, false, true), WinOutcome::Nothing);
-        assert_eq!(m.feed_ex(VK_SPACE, true, false, false, false, true), WinOutcome::Combo(Combo::NextLayout));
-        assert_eq!(m.feed_ex(VK_SPACE, true, false, false, false, true), WinOutcome::Nothing, "an auto-repeat");
-        assert_eq!(m.feed_ex(VK_SPACE, false, false, false, false, true), WinOutcome::Nothing);
-        assert_eq!(m.feed_ex(VK_SPACE, true, false, false, false, true), WinOutcome::Combo(Combo::NextLayout));
+        assert_eq!(
+            m.feed_ex(VK_LWIN, true, false, false, false, true),
+            WinOutcome::Nothing
+        );
+        assert_eq!(
+            m.feed_ex(VK_SPACE, true, false, false, false, true),
+            WinOutcome::Combo(Combo::NextLayout)
+        );
+        assert_eq!(
+            m.feed_ex(VK_SPACE, true, false, false, false, true),
+            WinOutcome::Nothing,
+            "an auto-repeat"
+        );
+        assert_eq!(
+            m.feed_ex(VK_SPACE, false, false, false, false, true),
+            WinOutcome::Nothing
+        );
+        assert_eq!(
+            m.feed_ex(VK_SPACE, true, false, false, false, true),
+            WinOutcome::Combo(Combo::NextLayout)
+        );
         // with Explorer as the shell it answers the keys itself
         let mut e = WinMachine::new();
         e.feed_ex(VK_LWIN, true, false, false, false, false);
-        assert_eq!(e.feed_ex(VK_SPACE, true, false, false, false, false), WinOutcome::Nothing);
+        assert_eq!(
+            e.feed_ex(VK_SPACE, true, false, false, false, false),
+            WinOutcome::Nothing
+        );
     }
 
     #[test]
@@ -681,7 +1012,10 @@ mod tests {
         assert_eq!(m.feed(VK_SPACE, false, false, false), WinOutcome::Nothing);
         assert_eq!(m.feed(VK_LWIN, false, false, false), WinOutcome::Nothing);
         // normal bare Win tap still opens Start afterwards
-        assert_eq!(run(&mut m, &[(VK_LWIN, true), (VK_LWIN, false)]), vec![WinOutcome::Nothing, WinOutcome::Tap]);
+        assert_eq!(
+            run(&mut m, &[(VK_LWIN, true), (VK_LWIN, false)]),
+            vec![WinOutcome::Nothing, WinOutcome::Tap]
+        );
     }
 
     #[test]
@@ -699,6 +1033,9 @@ mod tests {
         assert_eq!(m2.feed(VK_LWIN, false, false, false), WinOutcome::Nothing);
 
         // normal bare Win tap still opens Start afterwards
-        assert_eq!(run(&mut m, &[(VK_LWIN, true), (VK_LWIN, false)]), vec![WinOutcome::Nothing, WinOutcome::Tap]);
+        assert_eq!(
+            run(&mut m, &[(VK_LWIN, true), (VK_LWIN, false)]),
+            vec![WinOutcome::Nothing, WinOutcome::Tap]
+        );
     }
 }

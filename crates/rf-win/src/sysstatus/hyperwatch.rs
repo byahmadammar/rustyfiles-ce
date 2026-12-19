@@ -58,7 +58,14 @@ fn post(msg: u32) {
     use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
     let w = WINDOW.load(Ordering::SeqCst);
     if w != 0 {
-        let _ = unsafe { windows::Win32::UI::WindowsAndMessaging::PostMessageW(Some(HWND(w as *mut _)), msg, WPARAM(0), LPARAM(0)) };
+        let _ = unsafe {
+            windows::Win32::UI::WindowsAndMessaging::PostMessageW(
+                Some(HWND(w as *mut _)),
+                msg,
+                WPARAM(0),
+                LPARAM(0),
+            )
+        };
     }
 }
 
@@ -95,7 +102,9 @@ pub fn key_from_hook(vk: u32, down: bool) {
 /// Registers raw keyboard input for the watch's window, or takes it back, as [`wants_raw_input`] says.
 #[cfg(windows)]
 fn follow_hooks(hwnd: windows::Win32::Foundation::HWND) {
-    use windows::Win32::UI::Input::{RAWINPUTDEVICE, RIDEV_INPUTSINK, RIDEV_REMOVE, RegisterRawInputDevices};
+    use windows::Win32::UI::Input::{
+        RAWINPUTDEVICE, RIDEV_INPUTSINK, RIDEV_REMOVE, RegisterRawInputDevices,
+    };
     // (raw input needs a window that is not message-only for INPUTSINK on some systems; a message-only one works on Windows 10 and 11)
     let on = wants_raw_input(HOOKS.load(Ordering::SeqCst));
     // (taking it back names no window: Windows refuses the call otherwise)
@@ -106,7 +115,9 @@ fn follow_hooks(hwnd: windows::Win32::Foundation::HWND) {
         hwndTarget: if on { hwnd } else { Default::default() },
     };
     // (taking back what was never registered may fail: nothing to say then)
-    if unsafe { RegisterRawInputDevices(&[keyboard], size_of::<RAWINPUTDEVICE>() as u32) }.is_err() && on {
+    if unsafe { RegisterRawInputDevices(&[keyboard], size_of::<RAWINPUTDEVICE>() as u32) }.is_err()
+        && on
+    {
         log::warn!("hyperwatch: the keys cannot be watched");
     }
 }
@@ -123,7 +134,9 @@ pub fn brightness_of(data: &[u8]) -> Option<u32> {
 pub fn start(callback: impl Fn(Signal) + Send + 'static) -> Subscription {
     let hwnd = Arc::new(AtomicIsize::new(0));
     let h = hwnd.clone();
-    let spawned = std::thread::Builder::new().name("rf-hyperwatch".into()).spawn(move || run(h, Box::new(callback)));
+    let spawned = std::thread::Builder::new()
+        .name("rf-hyperwatch".into())
+        .spawn(move || run(h, Box::new(callback)));
     if let Err(e) = spawned {
         log::warn!("hyperwatch: the thread did not start: {e}");
     }
@@ -133,7 +146,8 @@ pub fn start(callback: impl Fn(Signal) + Send + 'static) -> Subscription {
         // (no window yet: the cell says "closed", and the thread ends as soon as it has made one)
         let w = hwnd.swap(-1, Ordering::AcqRel);
         if w > 0 {
-            let _ = unsafe { PostMessageW(Some(HWND(w as *mut _)), WM_CLOSE, WPARAM(0), LPARAM(0)) };
+            let _ =
+                unsafe { PostMessageW(Some(HWND(w as *mut _)), WM_CLOSE, WPARAM(0), LPARAM(0)) };
         }
     })
 }
@@ -147,32 +161,59 @@ thread_local! {
 fn run(out: Arc<AtomicIsize>, callback: Box<dyn Fn(Signal) + Send>) {
     use windows::Win32::Foundation::HANDLE;
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
-    use windows::Win32::System::Power::{RegisterPowerSettingNotification, UnregisterPowerSettingNotification};
+    use windows::Win32::System::Power::{
+        RegisterPowerSettingNotification, UnregisterPowerSettingNotification,
+    };
     use windows::Win32::System::SystemServices::GUID_VIDEO_CURRENT_MONITOR_BRIGHTNESS;
     use windows::Win32::UI::WindowsAndMessaging::{
-        CreateWindowExW, DEVICE_NOTIFY_WINDOW_HANDLE, DispatchMessageW, GetMessageW, HWND_MESSAGE, MSG, RegisterClassW, WINDOW_EX_STYLE,
-        WINDOW_STYLE, WNDCLASSW,
+        CreateWindowExW, DEVICE_NOTIFY_WINDOW_HANDLE, DispatchMessageW, GetMessageW, HWND_MESSAGE,
+        MSG, RegisterClassW, WINDOW_EX_STYLE, WINDOW_STYLE, WNDCLASSW,
     };
     use windows::core::w;
     CALLBACK.with(|c| *c.borrow_mut() = Some(callback));
     unsafe {
         let instance = GetModuleHandleW(None).unwrap_or_default();
-        let class = WNDCLASSW { lpfnWndProc: Some(proc), hInstance: instance.into(), lpszClassName: w!("rf-hyperwatch"), ..Default::default() };
+        let class = WNDCLASSW {
+            lpfnWndProc: Some(proc),
+            hInstance: instance.into(),
+            lpszClassName: w!("rf-hyperwatch"),
+            ..Default::default()
+        };
         RegisterClassW(&class);
-        let Ok(hwnd) = CreateWindowExW(WINDOW_EX_STYLE(0), w!("rf-hyperwatch"), w!(""), WINDOW_STYLE(0), 0, 0, 0, 0, Some(HWND_MESSAGE), None, Some(instance.into()), None) else {
+        let Ok(hwnd) = CreateWindowExW(
+            WINDOW_EX_STYLE(0),
+            w!("rf-hyperwatch"),
+            w!(""),
+            WINDOW_STYLE(0),
+            0,
+            0,
+            0,
+            0,
+            Some(HWND_MESSAGE),
+            None,
+            Some(instance.into()),
+            None,
+        ) else {
             log::warn!("hyperwatch: no window");
             return;
         };
         // (published at once: a subscription dropped while the registrations below run still finds the window to close; one dropped
         // before this point has marked the cell -1, and the thread ends here)
-        if out.compare_exchange(0, hwnd.0 as isize, Ordering::AcqRel, Ordering::Acquire).is_err() {
+        if out
+            .compare_exchange(0, hwnd.0 as isize, Ordering::AcqRel, Ordering::Acquire)
+            .is_err()
+        {
             let _ = windows::Win32::UI::WindowsAndMessaging::DestroyWindow(hwnd);
             return;
         }
         // (the window is known to the hook before the hooks are counted: one that comes up in between posts, and is followed below)
         WINDOW.store(hwnd.0 as isize, Ordering::SeqCst);
         follow_hooks(hwnd);
-        let power = RegisterPowerSettingNotification(HANDLE(hwnd.0), &GUID_VIDEO_CURRENT_MONITOR_BRIGHTNESS, DEVICE_NOTIFY_WINDOW_HANDLE);
+        let power = RegisterPowerSettingNotification(
+            HANDLE(hwnd.0),
+            &GUID_VIDEO_CURRENT_MONITOR_BRIGHTNESS,
+            DEVICE_NOTIFY_WINDOW_HANDLE,
+        );
         let mut msg = MSG::default();
         while GetMessageW(&mut msg, None, 0, 0).as_bool() {
             DispatchMessageW(&msg);
@@ -187,16 +228,40 @@ fn run(out: Arc<AtomicIsize>, callback: Box<dyn Fn(Signal) + Send>) {
 }
 
 #[cfg(windows)]
-unsafe extern "system" fn proc(hwnd: windows::Win32::Foundation::HWND, msg: u32, wp: windows::Win32::Foundation::WPARAM, lp: windows::Win32::Foundation::LPARAM) -> windows::Win32::Foundation::LRESULT {
+unsafe extern "system" fn proc(
+    hwnd: windows::Win32::Foundation::HWND,
+    msg: u32,
+    wp: windows::Win32::Foundation::WPARAM,
+    lp: windows::Win32::Foundation::LPARAM,
+) -> windows::Win32::Foundation::LRESULT {
     use windows::Win32::System::Power::POWERBROADCAST_SETTING;
-    use windows::Win32::UI::Input::{GetRawInputData, HRAWINPUT, RAWINPUT, RAWINPUTHEADER, RID_INPUT, RIM_TYPEKEYBOARD};
-    use windows::Win32::UI::WindowsAndMessaging::{DefWindowProcW, DestroyWindow, PBT_POWERSETTINGCHANGE, PostQuitMessage, RI_KEY_BREAK, WM_CLOSE, WM_DESTROY, WM_INPUT, WM_POWERBROADCAST};
-    let tell = |s: Signal| CALLBACK.with(|c| if let Some(f) = c.borrow().as_ref() { f(s) });
+    use windows::Win32::UI::Input::{
+        GetRawInputData, HRAWINPUT, RAWINPUT, RAWINPUTHEADER, RID_INPUT, RIM_TYPEKEYBOARD,
+    };
+    use windows::Win32::UI::WindowsAndMessaging::{
+        DefWindowProcW, DestroyWindow, PBT_POWERSETTINGCHANGE, PostQuitMessage, RI_KEY_BREAK,
+        WM_CLOSE, WM_DESTROY, WM_INPUT, WM_POWERBROADCAST,
+    };
+    let tell = |s: Signal| {
+        CALLBACK.with(|c| {
+            if let Some(f) = c.borrow().as_ref() {
+                f(s)
+            }
+        })
+    };
     match msg {
         WM_INPUT => {
             let mut raw = RAWINPUT::default();
             let mut size = size_of::<RAWINPUT>() as u32;
-            let got = unsafe { GetRawInputData(HRAWINPUT(lp.0 as *mut _), RID_INPUT, Some(&mut raw as *mut _ as *mut _), &mut size, size_of::<RAWINPUTHEADER>() as u32) };
+            let got = unsafe {
+                GetRawInputData(
+                    HRAWINPUT(lp.0 as *mut _),
+                    RID_INPUT,
+                    Some(&mut raw as *mut _ as *mut _),
+                    &mut size,
+                    size_of::<RAWINPUTHEADER>() as u32,
+                )
+            };
             if got != u32::MAX && raw.header.dwType == RIM_TYPEKEYBOARD.0 {
                 let kb = unsafe { raw.data.keyboard };
                 // (a key going down, not its release)
@@ -216,7 +281,8 @@ unsafe extern "system" fn proc(hwnd: windows::Win32::Foundation::HWND, msg: u32,
         }
         WM_POWERBROADCAST if wp.0 as u32 == PBT_POWERSETTINGCHANGE => {
             let s = unsafe { &*(lp.0 as *const POWERBROADCAST_SETTING) };
-            let data = unsafe { std::slice::from_raw_parts(s.Data.as_ptr(), s.DataLength as usize) };
+            let data =
+                unsafe { std::slice::from_raw_parts(s.Data.as_ptr(), s.DataLength as usize) };
             if let Some(v) = brightness_of(data) {
                 tell(Signal::PanelBrightness(v));
             }

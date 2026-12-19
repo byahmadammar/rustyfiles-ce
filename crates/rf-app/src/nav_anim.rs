@@ -114,8 +114,14 @@ pub fn frame(kind: NavTransition, t: f32) -> NavFrame {
 
 /// Case-insensitive Windows path ancestry check: true when `ancestor` is a strict parent/ancestor of `descendant`.
 fn is_strict_ancestor(ancestor: &Path, descendant: &Path) -> bool {
-    let a: Vec<String> = ancestor.components().map(|c| c.as_os_str().to_string_lossy().to_lowercase()).collect();
-    let d: Vec<String> = descendant.components().map(|c| c.as_os_str().to_string_lossy().to_lowercase()).collect();
+    let a: Vec<String> = ancestor
+        .components()
+        .map(|c| c.as_os_str().to_string_lossy().to_lowercase())
+        .collect();
+    let d: Vec<String> = descendant
+        .components()
+        .map(|c| c.as_os_str().to_string_lossy().to_lowercase())
+        .collect();
     !a.is_empty() && d.len() > a.len() && d[..a.len()] == a[..]
 }
 
@@ -157,11 +163,18 @@ mod tests {
         for i in 1..=20 {
             let t = i as f32 / 20.0;
             let y = winui_decelerate(t);
-            assert!(y >= prev && y <= 1.0, "non-monotonic at t={t}: {y} < {prev}");
+            assert!(
+                y >= prev && y <= 1.0,
+                "non-monotonic at t={t}: {y} < {prev}"
+            );
             prev = y;
         }
         // WinUI 3 decelerate settles most of its travel quickly (cubic-bezier(0.1, 0.9, 0.2, 1.0)).
-        assert!(winui_decelerate(0.25) > 0.78, "got {}", winui_decelerate(0.25));
+        assert!(
+            winui_decelerate(0.25) > 0.78,
+            "got {}",
+            winui_decelerate(0.25)
+        );
     }
 
     #[test]
@@ -179,10 +192,18 @@ mod tests {
         assert!(ttb.dx == 0.0 && (ttb.dy + SLIDE_Y_PX).abs() < 1e-4 && ttb.opacity == 0.0);
 
         let mid = frame(NavTransition::RightToLeft, 0.5);
-        assert_eq!(mid.opacity, 1.0, "text reaches full opacity before slide finishes");
+        assert_eq!(
+            mid.opacity, 1.0,
+            "text reaches full opacity before slide finishes"
+        );
         assert!(mid.dx > 0.0 && mid.dx < SLIDE_X_PX * 0.2);
 
-        for kind in [NavTransition::BottomToTop, NavTransition::TopToBottom, NavTransition::RightToLeft, NavTransition::LeftToRight] {
+        for kind in [
+            NavTransition::BottomToTop,
+            NavTransition::TopToBottom,
+            NavTransition::RightToLeft,
+            NavTransition::LeftToRight,
+        ] {
             let end = frame(kind, 1.0);
             assert_eq!((end.dx, end.dy, end.opacity), (0.0, 0.0, 1.0));
         }
@@ -190,13 +211,30 @@ mod tests {
 
     #[test]
     fn apply_pref_honors_off_auto_and_all_four_fixed_directions() {
-        for raw in [NavTransition::BottomToTop, NavTransition::TopToBottom, NavTransition::RightToLeft, NavTransition::LeftToRight] {
+        for raw in [
+            NavTransition::BottomToTop,
+            NavTransition::TopToBottom,
+            NavTransition::RightToLeft,
+            NavTransition::LeftToRight,
+        ] {
             assert_eq!(raw.apply_pref(FolderAnimPref::Off), None);
             assert_eq!(raw.apply_pref(FolderAnimPref::Auto), Some(raw));
-            assert_eq!(raw.apply_pref(FolderAnimPref::BottomToTop), Some(NavTransition::BottomToTop));
-            assert_eq!(raw.apply_pref(FolderAnimPref::TopToBottom), Some(NavTransition::TopToBottom));
-            assert_eq!(raw.apply_pref(FolderAnimPref::RightToLeft), Some(NavTransition::RightToLeft));
-            assert_eq!(raw.apply_pref(FolderAnimPref::LeftToRight), Some(NavTransition::LeftToRight));
+            assert_eq!(
+                raw.apply_pref(FolderAnimPref::BottomToTop),
+                Some(NavTransition::BottomToTop)
+            );
+            assert_eq!(
+                raw.apply_pref(FolderAnimPref::TopToBottom),
+                Some(NavTransition::TopToBottom)
+            );
+            assert_eq!(
+                raw.apply_pref(FolderAnimPref::RightToLeft),
+                Some(NavTransition::RightToLeft)
+            );
+            assert_eq!(
+                raw.apply_pref(FolderAnimPref::LeftToRight),
+                Some(NavTransition::LeftToRight)
+            );
         }
         assert!(!NavTransition::BottomToTop.is_horizontal());
         assert!(!NavTransition::TopToBottom.is_horizontal());
@@ -211,15 +249,48 @@ mod tests {
         let dl = Location::Path(PathBuf::from(r"C:\Users\veeno\Downloads"));
         let other = Location::Path(PathBuf::from(r"D:\Games"));
 
-        assert_eq!(classify_navigation(&me, &me), None, "same folder: no animation");
-        assert_eq!(classify_navigation(&users, &me), Some(NavTransition::RightToLeft), "entering subfolder (case-insensitive)");
-        assert_eq!(classify_navigation(&users, &dl), Some(NavTransition::RightToLeft), "deep drill-in");
-        assert_eq!(classify_navigation(&dl, &users), Some(NavTransition::LeftToRight), "going up to parent/ancestor");
-        assert_eq!(classify_navigation(&dl, &other), Some(NavTransition::BottomToTop), "unrelated drive/sidebar jump");
-        assert_eq!(classify_navigation(&Location::Home, &me), Some(NavTransition::BottomToTop));
+        assert_eq!(
+            classify_navigation(&me, &me),
+            None,
+            "same folder: no animation"
+        );
+        assert_eq!(
+            classify_navigation(&users, &me),
+            Some(NavTransition::RightToLeft),
+            "entering subfolder (case-insensitive)"
+        );
+        assert_eq!(
+            classify_navigation(&users, &dl),
+            Some(NavTransition::RightToLeft),
+            "deep drill-in"
+        );
+        assert_eq!(
+            classify_navigation(&dl, &users),
+            Some(NavTransition::LeftToRight),
+            "going up to parent/ancestor"
+        );
+        assert_eq!(
+            classify_navigation(&dl, &other),
+            Some(NavTransition::BottomToTop),
+            "unrelated drive/sidebar jump"
+        );
+        assert_eq!(
+            classify_navigation(&Location::Home, &me),
+            Some(NavTransition::BottomToTop)
+        );
 
-        let s1 = Location::Search { root: PathBuf::from(r"C:\Users"), query: "a".into() };
-        let s2 = Location::Search { root: PathBuf::from(r"C:\Users"), query: "ab".into() };
-        assert_eq!(classify_navigation(&s1, &s2), None, "typing in search must not re-trigger slide");
+        let s1 = Location::Search {
+            root: PathBuf::from(r"C:\Users"),
+            query: "a".into(),
+        };
+        let s2 = Location::Search {
+            root: PathBuf::from(r"C:\Users"),
+            query: "ab".into(),
+        };
+        assert_eq!(
+            classify_navigation(&s1, &s2),
+            None,
+            "typing in search must not re-trigger slide"
+        );
     }
 }

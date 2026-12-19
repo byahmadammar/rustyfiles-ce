@@ -16,10 +16,11 @@ use std::path::Path;
 
 use windows::Win32::Foundation::GENERIC_READ;
 use windows::Win32::Graphics::Imaging::{
-    CLSID_WICImagingFactory, GUID_WICPixelFormat32bppBGRA, IWICBitmapSource, IWICImagingFactory, WICBitmapDitherTypeNone,
-    WICBitmapInterpolationModeFant, WICBitmapPaletteTypeCustom, WICBitmapTransformFlipHorizontal, WICBitmapTransformFlipVertical,
-    WICBitmapTransformOptions, WICBitmapTransformRotate0, WICBitmapTransformRotate180, WICBitmapTransformRotate270,
-    WICBitmapTransformRotate90, WICDecodeMetadataCacheOnDemand,
+    CLSID_WICImagingFactory, GUID_WICPixelFormat32bppBGRA, IWICBitmapSource, IWICImagingFactory,
+    WICBitmapDitherTypeNone, WICBitmapInterpolationModeFant, WICBitmapPaletteTypeCustom,
+    WICBitmapTransformFlipHorizontal, WICBitmapTransformFlipVertical, WICBitmapTransformOptions,
+    WICBitmapTransformRotate0, WICBitmapTransformRotate90, WICBitmapTransformRotate180,
+    WICBitmapTransformRotate270, WICDecodeMetadataCacheOnDemand,
 };
 use windows::Win32::System::Com::StructuredStorage::PROPVARIANT;
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
@@ -32,8 +33,15 @@ use crate::wide::wide;
 /// Extensions of the files WIC reads with the codecs every Windows has (WebP's is an optional package: when it is
 /// missing the decode fails and the shell is asked instead).
 pub fn handles(path: &Path) -> bool {
-    let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
-    matches!(ext.as_str(), "jpg" | "jpeg" | "jpe" | "jfif" | "png" | "bmp" | "dib" | "gif" | "tif" | "tiff" | "webp")
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    matches!(
+        ext.as_str(),
+        "jpg" | "jpeg" | "jpe" | "jfif" | "png" | "bmp" | "dib" | "gif" | "tif" | "tiff" | "webp"
+    )
 }
 
 /// How to turn a picture with this EXIF orientation (1 to 8) upright: WIC's flip and rotate options.
@@ -42,9 +50,13 @@ fn upright(orientation: u16) -> WICBitmapTransformOptions {
         2 => WICBitmapTransformFlipHorizontal,
         3 => WICBitmapTransformRotate180,
         4 => WICBitmapTransformFlipVertical,
-        5 => WICBitmapTransformOptions(WICBitmapTransformRotate270.0 | WICBitmapTransformFlipHorizontal.0),
+        5 => WICBitmapTransformOptions(
+            WICBitmapTransformRotate270.0 | WICBitmapTransformFlipHorizontal.0,
+        ),
         6 => WICBitmapTransformRotate90,
-        7 => WICBitmapTransformOptions(WICBitmapTransformRotate90.0 | WICBitmapTransformFlipHorizontal.0),
+        7 => WICBitmapTransformOptions(
+            WICBitmapTransformRotate90.0 | WICBitmapTransformFlipHorizontal.0,
+        ),
         8 => WICBitmapTransformRotate270,
         _ => WICBitmapTransformRotate0,
     }
@@ -57,7 +69,10 @@ fn fitted(w: u32, h: u32, size: u32) -> (u32, u32) {
         return (w.max(1), h.max(1));
     }
     let s = f64::from(size) / f64::from(long);
-    (((f64::from(w) * s).round() as u32).max(1), ((f64::from(h) * s).round() as u32).max(1))
+    (
+        ((f64::from(w) * s).round() as u32).max(1),
+        ((f64::from(h) * s).round() as u32).max(1),
+    )
 }
 
 /// The picture at `size` pixels on its long side (turned upright by its EXIF orientation), straight-alpha BGRA.
@@ -66,8 +81,14 @@ pub fn decode(path: &Path, size: u32) -> anyhow::Result<Bgra> {
     ensure_com();
     let name = wide(path);
     unsafe {
-        let factory: IWICImagingFactory = CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)?;
-        let decoder = factory.CreateDecoderFromFilename(PCWSTR(name.as_ptr()), None, GENERIC_READ, WICDecodeMetadataCacheOnDemand)?;
+        let factory: IWICImagingFactory =
+            CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)?;
+        let decoder = factory.CreateDecoderFromFilename(
+            PCWSTR(name.as_ptr()),
+            None,
+            GENERIC_READ,
+            WICDecodeMetadataCacheOnDemand,
+        )?;
         let frame = decoder.GetFrame(0)?;
         let (mut fw, mut fh) = (0u32, 0u32);
         frame.GetSize(&mut fw, &mut fh)?;
@@ -78,7 +99,8 @@ pub fn decode(path: &Path, size: u32) -> anyhow::Result<Bgra> {
             .ok()
             .and_then(|r| {
                 let mut v = PROPVARIANT::default();
-                r.GetMetadataByName(w!("System.Photo.Orientation"), &mut v).ok()?;
+                r.GetMetadataByName(w!("System.Photo.Orientation"), &mut v)
+                    .ok()?;
                 u16::try_from(&v).ok()
             })
             .filter(|o| (1..=8).contains(o))
@@ -99,11 +121,22 @@ pub fn decode(path: &Path, size: u32) -> anyhow::Result<Bgra> {
             src = rotator.cast()?;
         }
         let conv = factory.CreateFormatConverter()?;
-        conv.Initialize(&src, &GUID_WICPixelFormat32bppBGRA, WICBitmapDitherTypeNone, None, 0.0, WICBitmapPaletteTypeCustom)?;
+        conv.Initialize(
+            &src,
+            &GUID_WICPixelFormat32bppBGRA,
+            WICBitmapDitherTypeNone,
+            None,
+            0.0,
+            WICBitmapPaletteTypeCustom,
+        )?;
         let stride = sw * 4;
         let mut data = vec![0u8; stride as usize * sh as usize];
         conv.CopyPixels(std::ptr::null(), stride, &mut data)?;
-        Ok(Bgra { width: sw, height: sh, data })
+        Ok(Bgra {
+            width: sw,
+            height: sh,
+            data,
+        })
     }
 }
 
@@ -125,11 +158,32 @@ mod tests {
             }
         });
         let mut jpg = Vec::new();
-        JpegEncoder::new_with_quality(&mut jpg, 95).encode_image(&img).unwrap();
+        JpegEncoder::new_with_quality(&mut jpg, 95)
+            .encode_image(&img)
+            .unwrap();
         if o != 0 {
             // SOI, then an APP1 "Exif" segment with one IFD entry: Orientation (0x0112, SHORT, 1 value)
             let mut seg = b"Exif\0\0MM\0\x2a\0\0\0\x08".to_vec();
-            seg.extend_from_slice(&[0, 1, 0x01, 0x12, 0, 3, 0, 0, 0, 1, (o >> 8) as u8, o as u8, 0, 0, 0, 0, 0, 0]);
+            seg.extend_from_slice(&[
+                0,
+                1,
+                0x01,
+                0x12,
+                0,
+                3,
+                0,
+                0,
+                0,
+                1,
+                (o >> 8) as u8,
+                o as u8,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+            ]);
             let mut out = vec![0xFF, 0xD8, 0xFF, 0xE1];
             out.extend_from_slice(&((seg.len() + 2) as u16).to_be_bytes());
             out.extend_from_slice(&seg);
@@ -154,18 +208,36 @@ mod tests {
             let p = dir.join(format!("o{o}.jpg"));
             corner_jpeg(&p, 96, 64, o);
             let ours = decode(&p, 1000).unwrap();
-            let theirs = crate::look::decode::decode_full(&p, 1000).unwrap().frames.remove(0).0;
-            assert_eq!((ours.width, ours.height), (theirs.width, theirs.height), "orientation {o}: size");
+            let theirs = crate::look::decode::decode_full(&p, 1000)
+                .unwrap()
+                .frames
+                .remove(0)
+                .0;
+            assert_eq!(
+                (ours.width, ours.height),
+                (theirs.width, theirs.height),
+                "orientation {o}: size"
+            );
             // (both really read the tag: a picture turned on its side has its sides swapped, a turned-round one its corners)
-            assert_eq!((ours.width, ours.height), if o >= 5 { (64, 96) } else { (96, 64) }, "orientation {o}: sides");
+            assert_eq!(
+                (ours.width, ours.height),
+                if o >= 5 { (64, 96) } else { (96, 64) },
+                "orientation {o}: sides"
+            );
             if o == 3 {
-                assert!(at(&ours, 5, 5).0 > 200 && at(&ours, 5, 5).1 > 200, "turned round: the yellow corner is at the top left");
+                assert!(
+                    at(&ours, 5, 5).0 > 200 && at(&ours, 5, 5).1 > 200,
+                    "turned round: the yellow corner is at the top left"
+                );
             }
             let (w, h) = (ours.width, ours.height);
             for (x, y) in [(5, 5), (w - 6, 5), (5, h - 6), (w - 6, h - 6)] {
                 let (a, b) = (at(&ours, x, y), at(&theirs, x, y));
                 let close = |p: u8, q: u8| p.abs_diff(q) < 40;
-                assert!(close(a.0, b.0) && close(a.1, b.1) && close(a.2, b.2), "orientation {o} at ({x},{y}): ours {a:?}, Quick Look {b:?}");
+                assert!(
+                    close(a.0, b.0) && close(a.1, b.1) && close(a.2, b.2),
+                    "orientation {o} at ({x},{y}): ours {a:?}, Quick Look {b:?}"
+                );
             }
         }
         let _ = std::fs::remove_dir_all(&dir);
@@ -192,10 +264,15 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("rf-pane-pic-png-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let p = dir.join("a.png");
-        image::RgbaImage::from_pixel(8, 8, image::Rgba([200, 100, 50, 128])).save(&p).unwrap();
+        image::RgbaImage::from_pixel(8, 8, image::Rgba([200, 100, 50, 128]))
+            .save(&p)
+            .unwrap();
         let b = decode(&p, 64).unwrap();
         let i = 0usize;
-        assert_eq!((b.data[i + 2], b.data[i + 1], b.data[i], b.data[i + 3]), (200, 100, 50, 128));
+        assert_eq!(
+            (b.data[i + 2], b.data[i + 1], b.data[i], b.data[i + 3]),
+            (200, 100, 50, 128)
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -207,7 +284,12 @@ mod tests {
         std::fs::write(&p, b"this is text").unwrap();
         assert!(decode(&p, 64).is_err());
         assert!(handles(Path::new("a.JPG")) && handles(Path::new("a.png")));
-        assert!(!handles(Path::new("a.mp4")) && !handles(Path::new("a.pdf")) && !handles(Path::new("a.heic")) && !handles(Path::new("noext")));
+        assert!(
+            !handles(Path::new("a.mp4"))
+                && !handles(Path::new("a.pdf"))
+                && !handles(Path::new("a.heic"))
+                && !handles(Path::new("noext"))
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 

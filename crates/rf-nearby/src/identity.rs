@@ -28,18 +28,27 @@ impl Identity {
         }
         std::fs::create_dir_all(dir).with_context(|| format!("cannot make {}", dir.display()))?;
         let key = rcgen::KeyPair::generate().context("cannot make a key")?;
-        let params = rcgen::CertificateParams::new(vec!["rustyfiles".to_string()]).context("certificate parameters")?;
-        let cert = params.self_signed(&key).context("cannot sign the certificate")?;
+        let params = rcgen::CertificateParams::new(vec!["rustyfiles".to_string()])
+            .context("certificate parameters")?;
+        let cert = params
+            .self_signed(&key)
+            .context("cannot sign the certificate")?;
         let (cert, key) = (cert.der().clone(), key.serialize_der());
         write_private(&key_path, &key)?;
-        std::fs::write(&cert_path, cert.as_ref()).with_context(|| format!("cannot write {}", cert_path.display()))?;
+        std::fs::write(&cert_path, cert.as_ref())
+            .with_context(|| format!("cannot write {}", cert_path.display()))?;
         Ok(Identity::from_parts(cert, key))
     }
 
     fn from_parts(cert: CertificateDer<'static>, key: Vec<u8>) -> Identity {
         let fingerprint = fingerprint(&cert);
         let id = id_of(&fingerprint);
-        Identity { cert, key, fingerprint, id }
+        Identity {
+            cert,
+            key,
+            fingerprint,
+            id,
+        }
     }
 
     pub fn key(&self) -> PrivateKeyDer<'static> {
@@ -64,7 +73,12 @@ fn write_private(path: &PathBuf, bytes: &[u8]) -> anyhow::Result<()> {
     {
         use std::io::Write as _;
         use std::os::unix::fs::OpenOptionsExt as _;
-        let mut f = std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(path)?;
+        let mut f = std::fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .mode(0o600)
+            .open(path)?;
         f.write_all(bytes)?;
         Ok(())
     }

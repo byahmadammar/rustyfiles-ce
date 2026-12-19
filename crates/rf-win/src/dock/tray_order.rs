@@ -45,7 +45,14 @@ pub struct StableId(String);
 
 fn is_guid_body(s: &str) -> bool {
     let b = s.as_bytes();
-    b.len() == 36 && b.iter().enumerate().all(|(i, c)| if matches!(i, 8 | 13 | 18 | 23) { *c == b'-' } else { c.is_ascii_hexdigit() })
+    b.len() == 36
+        && b.iter().enumerate().all(|(i, c)| {
+            if matches!(i, 8 | 13 | 18 | 23) {
+                *c == b'-'
+            } else {
+                c.is_ascii_hexdigit()
+            }
+        })
 }
 
 impl StableId {
@@ -53,7 +60,10 @@ impl StableId {
     /// (a program that set `NIF_GUID` with nothing in it did not give one).
     pub fn from_guid(guid: &str) -> Option<StableId> {
         let t = guid.trim();
-        let body = t.strip_prefix('{').and_then(|r| r.strip_suffix('}')).unwrap_or(t);
+        let body = t
+            .strip_prefix('{')
+            .and_then(|r| r.strip_suffix('}'))
+            .unwrap_or(t);
         if !is_guid_body(body) || body.bytes().all(|c| c == b'0' || c == b'-') {
             return None;
         }
@@ -63,12 +73,16 @@ impl StableId {
     /// From the program's path and the icon's id: the path in lower case with backslashes (Windows paths are case blind), the id as the
     /// program gave it.
     pub fn from_program(exe: &str, id: u32) -> StableId {
-        StableId(format!("exe:{}|{id}", exe.trim().replace('/', "\\").to_lowercase()))
+        StableId(format!(
+            "exe:{}|{id}",
+            exe.trim().replace('/', "\\").to_lowercase()
+        ))
     }
 
     /// The identity from a tray host's own facts: the GUID when there is a usable one, else the program and the id.
     pub fn of(guid: Option<&str>, exe: &str, id: u32) -> StableId {
-        guid.and_then(StableId::from_guid).unwrap_or_else(|| StableId::from_program(exe, id))
+        guid.and_then(StableId::from_guid)
+            .unwrap_or_else(|| StableId::from_program(exe, id))
     }
 
     /// An identity read back from the file; `None` for anything this module could not have written.
@@ -79,8 +93,10 @@ impl StableId {
         }
         let rest = s.strip_prefix("exe:")?;
         let (path, id) = rest.rsplit_once('|')?;
-        let id_ok = !id.is_empty() && id.bytes().all(|c| c.is_ascii_digit()) && id.parse::<u32>().is_ok();
-        (id_ok && path == path.to_lowercase() && !path.contains('/') && path.trim() == path).then(|| StableId(s.to_string()))
+        let id_ok =
+            !id.is_empty() && id.bytes().all(|c| c.is_ascii_digit()) && id.parse::<u32>().is_ok();
+        (id_ok && path == path.to_lowercase() && !path.contains('/') && path.trim() == path)
+            .then(|| StableId(s.to_string()))
     }
 
     pub fn as_str(&self) -> &str {
@@ -110,12 +126,20 @@ pub struct Arrangement {
 impl Arrangement {
     /// The icons the user left in the strip, in order.
     pub fn strip(&self) -> Vec<usize> {
-        self.all.iter().copied().filter(|&i| !self.hidden[i]).collect()
+        self.all
+            .iter()
+            .copied()
+            .filter(|&i| !self.hidden[i])
+            .collect()
     }
 
     /// The icons the user moved into the overflow, in order.
     pub fn hidden_list(&self) -> Vec<usize> {
-        self.all.iter().copied().filter(|&i| self.hidden[i]).collect()
+        self.all
+            .iter()
+            .copied()
+            .filter(|&i| self.hidden[i])
+            .collect()
     }
 }
 
@@ -138,7 +162,11 @@ impl TrayOrder {
 
     /// Where an icon is for: the strip only if the user placed it there (and has not hidden it since), else the panel.
     pub fn place_of(&self, id: &StableId) -> Dest {
-        if self.shown.contains(id) && !self.hidden.contains(id) { Dest::Strip } else { Dest::Hidden }
+        if self.shown.contains(id) && !self.hidden.contains(id) {
+            Dest::Strip
+        } else {
+            Dest::Hidden
+        }
     }
 
     fn is_hidden(&self, id: &StableId) -> bool {
@@ -178,11 +206,19 @@ impl TrayOrder {
         let mut hid: Vec<usize> = arr.hidden_list();
         strip.retain(|&i| i != who);
         hid.retain(|&i| i != who);
-        let list = if dest == Dest::Strip { &mut strip } else { &mut hid };
+        let list = if dest == Dest::Strip {
+            &mut strip
+        } else {
+            &mut hid
+        };
         list.insert(at.min(list.len()), who);
 
         // the new order of the icons that are there: the strip, then the overflow
-        let fresh: Vec<StableId> = strip.iter().chain(hid.iter()).map(|&i| present[i].clone()).collect();
+        let fresh: Vec<StableId> = strip
+            .iter()
+            .chain(hid.iter())
+            .map(|&i| present[i].clone())
+            .collect();
         let present_set: HashSet<&StableId> = present.iter().collect();
         let mut next = fresh.iter();
         let mut order: Vec<StableId> = Vec::with_capacity(self.order.len().max(fresh.len()));
@@ -234,9 +270,11 @@ impl TrayOrder {
             });
         }
         let kept: HashSet<&StableId> = self.order.iter().collect();
-        self.hidden.retain(|h| kept.contains(h) || present.contains(h));
+        self.hidden
+            .retain(|h| kept.contains(h) || present.contains(h));
         self.hidden.truncate(MAX_REMEMBERED);
-        self.shown.retain(|s| kept.contains(s) || present.contains(s));
+        self.shown
+            .retain(|s| kept.contains(s) || present.contains(s));
         self.shown.truncate(MAX_REMEMBERED);
     }
 
@@ -244,7 +282,12 @@ impl TrayOrder {
 
     pub fn to_json(&self) -> String {
         let ids = |l: &[StableId]| l.iter().map(|i| i.0.clone()).collect::<Vec<_>>();
-        let file = FileForm { version: VERSION, order: ids(&self.order), hidden: ids(&self.hidden), shown: Some(ids(&self.shown)) };
+        let file = FileForm {
+            version: VERSION,
+            order: ids(&self.order),
+            hidden: ids(&self.hidden),
+            shown: Some(ids(&self.shown)),
+        };
         serde_json::to_string_pretty(&file).unwrap_or_else(|_| "{}".into()) + "\n"
     }
 
@@ -256,9 +299,19 @@ impl TrayOrder {
             return None;
         }
         let mut seen = HashSet::new();
-        let mut order: Vec<StableId> = file.order.iter().filter_map(|s| StableId::from_stored(s)).filter(|i| seen.insert(i.clone())).collect();
+        let mut order: Vec<StableId> = file
+            .order
+            .iter()
+            .filter_map(|s| StableId::from_stored(s))
+            .filter(|i| seen.insert(i.clone()))
+            .collect();
         let mut seen_h = HashSet::new();
-        let hidden: Vec<StableId> = file.hidden.iter().filter_map(|s| StableId::from_stored(s)).filter(|i| seen_h.insert(i.clone())).collect();
+        let hidden: Vec<StableId> = file
+            .hidden
+            .iter()
+            .filter_map(|s| StableId::from_stored(s))
+            .filter(|i| seen_h.insert(i.clone()))
+            .collect();
         for h in &hidden {
             if seen.insert(h.clone()) {
                 order.push(h.clone());
@@ -268,8 +321,16 @@ impl TrayOrder {
         // `shown`: as written, or for a file from before the key existed: everything that was on the strip then (in `order`, not hidden)
         let mut seen_s = HashSet::new();
         let shown: Vec<StableId> = match &file.shown {
-            Some(list) => list.iter().filter_map(|s| StableId::from_stored(s)).filter(|i| seen_s.insert(i.clone())).collect(),
-            None => order.iter().filter(|i| !hidden.contains(i)).cloned().collect(),
+            Some(list) => list
+                .iter()
+                .filter_map(|s| StableId::from_stored(s))
+                .filter(|i| seen_s.insert(i.clone()))
+                .collect(),
+            None => order
+                .iter()
+                .filter(|i| !hidden.contains(i))
+                .cloned()
+                .collect(),
         };
         for s in &shown {
             if seen.insert(s.clone()) {
@@ -277,7 +338,11 @@ impl TrayOrder {
             }
         }
         order.truncate(MAX_REMEMBERED);
-        Some(TrayOrder { order, hidden, shown })
+        Some(TrayOrder {
+            order,
+            hidden,
+            shown,
+        })
     }
 }
 
@@ -315,7 +380,11 @@ pub fn load_checked(path: &Path) -> Loaded {
 /// Moves an unreadable file out of the way (`tray-order.json.broken`, then `.broken2` ... never over an earlier one).
 pub fn set_aside(path: &Path) -> std::io::Result<PathBuf> {
     for n in 1..100 {
-        let name = if n == 1 { "broken".to_string() } else { format!("broken{n}") };
+        let name = if n == 1 {
+            "broken".to_string()
+        } else {
+            format!("broken{n}")
+        };
         let to = path.with_extension(format!("json.{name}"));
         if !to.exists() {
             std::fs::rename(path, &to)?;
@@ -378,15 +447,27 @@ mod tests {
         let a = StableId::from_program("C:\\Program Files\\Foo\\Foo.EXE", 7);
         let b = StableId::from_program(" c:/program files/foo/foo.exe ", 7);
         assert_eq!(a, b);
-        assert_ne!(a, StableId::from_program("c:\\program files\\foo\\foo.exe", 8), "another icon of the same program");
+        assert_ne!(
+            a,
+            StableId::from_program("c:\\program files\\foo\\foo.exe", 8),
+            "another icon of the same program"
+        );
         assert_eq!(a.as_str(), "exe:c:\\program files\\foo\\foo.exe|7");
     }
 
     #[test]
     fn the_guid_wins_over_the_program_when_there_is_a_usable_one() {
-        let with = StableId::of(Some("{7820AE73-23E3-4229-82C1-E41CB67D5B9C}"), "c:\\a.exe", 1);
+        let with = StableId::of(
+            Some("{7820AE73-23E3-4229-82C1-E41CB67D5B9C}"),
+            "c:\\a.exe",
+            1,
+        );
         assert!(with.as_str().starts_with("guid:"));
-        let zero = StableId::of(Some("{00000000-0000-0000-0000-000000000000}"), "c:\\a.exe", 1);
+        let zero = StableId::of(
+            Some("{00000000-0000-0000-0000-000000000000}"),
+            "c:\\a.exe",
+            1,
+        );
         assert_eq!(zero, StableId::from_program("c:\\a.exe", 1));
         assert_eq!(StableId::of(None, "c:\\a.exe", 1), zero);
     }
@@ -394,13 +475,31 @@ mod tests {
     #[test]
     fn what_the_module_wrote_it_reads_back_and_nothing_else() {
         for id in [g(1), p("Foo", 3), StableId::from_program("", 0)] {
-            assert_eq!(StableId::from_stored(id.as_str()), Some(id.clone()), "{id:?}");
+            assert_eq!(
+                StableId::from_stored(id.as_str()),
+                Some(id.clone()),
+                "{id:?}"
+            );
         }
-        for bad in ["", "guid:", "guid:{1234}", "GUID:{00000001-0000-4000-8000-000000000001}", "exe:c:\\a.exe", "exe:c:\\a.exe|x", "exe:C:\\A.exe|1", "exe:c:/a.exe|1", "tip:3 new messages", "exe:c:\\a.exe|99999999999"] {
+        for bad in [
+            "",
+            "guid:",
+            "guid:{1234}",
+            "GUID:{00000001-0000-4000-8000-000000000001}",
+            "exe:c:\\a.exe",
+            "exe:c:\\a.exe|x",
+            "exe:C:\\A.exe|1",
+            "exe:c:/a.exe|1",
+            "tip:3 new messages",
+            "exe:c:\\a.exe|99999999999",
+        ] {
             assert_eq!(StableId::from_stored(bad), None, "{bad:?}");
         }
         // a GUID in the wrong case is not what was written
-        assert_eq!(StableId::from_stored("guid:{7820AE73-23E3-4229-82C1-E41CB67D5B9C}"), None);
+        assert_eq!(
+            StableId::from_stored("guid:{7820AE73-23E3-4229-82C1-E41CB67D5B9C}"),
+            None
+        );
     }
 
     /// Two icons with the same identity (a program started twice that gives both the same id) are one icon to the order: they are placed
@@ -412,14 +511,25 @@ mod tests {
         // moving the second twin to the front moves the identity: both twins go before the others
         assert!(o.reorder(&present, 2, Dest::Strip, 0));
         let arr = o.arrange(&present);
-        assert_eq!(arr.all, vec![0, 2, 1, 3], "the twins stay together, in the host's order, in front");
-        assert_eq!(arr.hidden, vec![false, true, false, true], "both twins are on the strip, the others still wait in the panel");
+        assert_eq!(
+            arr.all,
+            vec![0, 2, 1, 3],
+            "the twins stay together, in the host's order, in front"
+        );
+        assert_eq!(
+            arr.hidden,
+            vec![false, true, false, true],
+            "both twins are on the strip, the others still wait in the panel"
+        );
         // the others go to the strip behind them
         assert!(o.reorder(&present, 1, Dest::Strip, 2));
         assert!(o.reorder(&present, 3, Dest::Strip, 3));
         // moving one twin to the place the pair already has changes nothing
         assert!(!o.reorder(&present, 0, Dest::Strip, 0));
-        assert!(!o.reorder(&present, 2, Dest::Strip, 1), "a drag of one twin over the other is no change");
+        assert!(
+            !o.reorder(&present, 2, Dest::Strip, 1),
+            "a drag of one twin over the other is no change"
+        );
         // hiding one hides both (they are the same icon to the file)
         assert!(o.reorder(&present, 0, Dest::Hidden, usize::MAX));
         assert_eq!(o.arrange(&present).hidden, vec![true, false, true, false]);
@@ -441,7 +551,11 @@ mod tests {
         let mut o = TrayOrder::new();
         show_all(&mut o, &present);
         assert!(o.reorder(&present, 0, Dest::Hidden, usize::MAX));
-        assert_eq!(o.arrange(&present).hidden, vec![true, false, true], "both path-less icons are hidden, the one with a path is not");
+        assert_eq!(
+            o.arrange(&present).hidden,
+            vec![true, false, true],
+            "both path-less icons are hidden, the one with a path is not"
+        );
     }
 
     #[test]
@@ -450,7 +564,10 @@ mod tests {
         let present = vec![g(1), g(2), g(3)];
         let a = order.arrange(&present);
         assert_eq!(a.all, vec![0, 1, 2]);
-        assert!(a.strip().is_empty(), "as on Windows: an icon the user has not placed is in the hidden-icons panel");
+        assert!(
+            a.strip().is_empty(),
+            "as on Windows: an icon the user has not placed is in the hidden-icons panel"
+        );
         assert_eq!(a.hidden_list(), vec![0, 1, 2]);
         assert!(order.is_empty());
         for id in &present {
@@ -488,8 +605,20 @@ mod tests {
         // the placement is
         let later = vec![g(2), p("New", 9), p("Mail", 1), p("Cloud", 3)];
         let a = reread.arrange(&later);
-        assert_eq!(a.strip().iter().map(|&i| later[i].clone()).collect::<Vec<_>>(), vec![p("Cloud", 3), p("Mail", 1)]);
-        assert_eq!(a.hidden_list().iter().map(|&i| later[i].clone()).collect::<Vec<_>>(), vec![g(2), p("New", 9)]);
+        assert_eq!(
+            a.strip()
+                .iter()
+                .map(|&i| later[i].clone())
+                .collect::<Vec<_>>(),
+            vec![p("Cloud", 3), p("Mail", 1)]
+        );
+        assert_eq!(
+            a.hidden_list()
+                .iter()
+                .map(|&i| later[i].clone())
+                .collect::<Vec<_>>(),
+            vec![g(2), p("New", 9)]
+        );
     }
 
     #[test]
@@ -499,7 +628,10 @@ mod tests {
         let ids = vec![p("Mail", 1), g(2), p("Cloud", 3), p("Backup", 4)];
         let names = |present: &[StableId]| {
             let a = order.arrange(present);
-            a.hidden_list().iter().map(|&i| present[i].clone()).collect::<Vec<_>>()
+            a.hidden_list()
+                .iter()
+                .map(|&i| present[i].clone())
+                .collect::<Vec<_>>()
         };
         let first = names(&ids);
         for rotation in 0..ids.len() {
@@ -514,7 +646,13 @@ mod tests {
         let mut placed = TrayOrder::new();
         assert!(placed.reorder(&ids, 2, Dest::Strip, 0));
         let a = placed.arrange(&reversed);
-        assert_eq!(a.strip().iter().map(|&i| reversed[i].clone()).collect::<Vec<_>>(), vec![p("Cloud", 3)]);
+        assert_eq!(
+            a.strip()
+                .iter()
+                .map(|&i| reversed[i].clone())
+                .collect::<Vec<_>>(),
+            vec![p("Cloud", 3)]
+        );
     }
 
     #[test]
@@ -526,14 +664,24 @@ mod tests {
         let present = vec![g(1), g(2), g(3), g(4)];
         let a = t.arrange(&present);
         assert_eq!(a.strip(), vec![0, 2], "what was on the strip still is");
-        assert_eq!(a.hidden_list(), vec![1, 3], "the hidden one stays hidden, the new one waits in the panel");
+        assert_eq!(
+            a.hidden_list(),
+            vec![1, 3],
+            "the hidden one stays hidden, the new one waits in the panel"
+        );
         // writing it again adds the key and changes nothing the user sees
         let text = t.to_json();
         assert!(text.contains("\"shown\""));
         assert_eq!(TrayOrder::parse(&text).unwrap().arrange(&present), a);
         // a file with the key says what it says, even when it is empty (the user put everything in the panel)
         let none_shown = r#"{"version":1,"order":["guid:{00000001-0000-4000-8000-000000000001}"],"hidden":[],"shown":[]}"#;
-        assert!(TrayOrder::parse(none_shown).unwrap().arrange(&present).strip().is_empty());
+        assert!(
+            TrayOrder::parse(none_shown)
+                .unwrap()
+                .arrange(&present)
+                .strip()
+                .is_empty()
+        );
         // an icon named in `shown` and `hidden` both is hidden (the explicit hide wins), and `shown` names join the order
         let both = r#"{"version":1,"order":[],"hidden":["guid:{00000001-0000-4000-8000-000000000001}"],"shown":["guid:{00000001-0000-4000-8000-000000000001}","guid:{00000002-0000-4000-8000-000000000001}"]}"#;
         let b = TrayOrder::parse(both).unwrap();
@@ -555,7 +703,13 @@ mod tests {
         // the host lists them in another order next time: the user's order still wins
         let shuffled = vec![g(3), g(4), g(1), g(2)];
         let a = order.arrange(&shuffled);
-        assert_eq!(a.strip().iter().map(|&i| shuffled[i].clone()).collect::<Vec<_>>(), vec![g(3), g(1), g(2)]);
+        assert_eq!(
+            a.strip()
+                .iter()
+                .map(|&i| shuffled[i].clone())
+                .collect::<Vec<_>>(),
+            vec![g(3), g(1), g(2)]
+        );
     }
 
     #[test]
@@ -563,12 +717,18 @@ mod tests {
         let mut order = TrayOrder::new();
         let present = vec![g(1), g(2), g(3)];
         show_all(&mut order, &present);
-        assert!(!order.reorder(&present, 1, Dest::Strip, 1), "the place it already has");
+        assert!(
+            !order.reorder(&present, 1, Dest::Strip, 1),
+            "the place it already has"
+        );
         assert_eq!(order.arrange(&present).strip(), vec![0, 1, 2]);
         // after one real change, the same move again is no change at all
         assert!(order.reorder(&present, 0, Dest::Strip, 2));
         assert!(!order.reorder(&present, 0, Dest::Strip, 2));
-        assert!(!order.reorder(&present, 0, Dest::Strip, 99), "past the end is the end");
+        assert!(
+            !order.reorder(&present, 0, Dest::Strip, 99),
+            "past the end is the end"
+        );
         assert!(!order.reorder(&present, 9, Dest::Strip, 0), "no such icon");
     }
 
@@ -638,7 +798,9 @@ mod tests {
     #[test]
     fn the_list_is_kept_to_its_size_and_the_icons_that_are_there_stay() {
         let mut order = TrayOrder::new();
-        let many: Vec<StableId> = (0..(MAX_REMEMBERED as u32 + 40)).map(|i| p("App", i)).collect();
+        let many: Vec<StableId> = (0..(MAX_REMEMBERED as u32 + 40))
+            .map(|i| p("App", i))
+            .collect();
         // all of them present: nothing may be dropped that is there
         for i in 0..many.len() {
             order.reorder(&many, i, Dest::Strip, i);
@@ -649,7 +811,10 @@ mod tests {
         order.reorder(&few, 0, Dest::Hidden, 0);
         assert!(order.order.len() <= MAX_REMEMBERED);
         for f in &few {
-            assert!(order.order.contains(f), "an icon that is there is never trimmed");
+            assert!(
+                order.order.contains(f),
+                "an icon that is there is never trimmed"
+            );
         }
     }
 
@@ -667,7 +832,11 @@ mod tests {
         let t = TrayOrder::parse(messy).unwrap();
         assert_eq!(t.order, vec![g(3), StableId::from_program("c:\\a.exe", 1)]);
         assert_eq!(t.hidden, vec![StableId::from_program("c:\\a.exe", 1)]);
-        assert_eq!(t.shown, vec![g(3)], "an old file: what was in the order and not hidden was on the strip");
+        assert_eq!(
+            t.shown,
+            vec![g(3)],
+            "an old file: what was in the order and not hidden was on the strip"
+        );
         // missing fields are empty; a file of a newer version, or no JSON, is not understood
         assert_eq!(TrayOrder::parse("{}"), Some(TrayOrder::new()));
         assert_eq!(TrayOrder::parse("{\"version\":2,\"order\":[]}"), None);
@@ -693,7 +862,11 @@ mod tests {
         save(&path, &order).unwrap();
         assert_eq!(load_checked(&path), Loaded::Found(order.clone()));
         // no temporary file is left
-        let left: Vec<_> = std::fs::read_dir(&dir).unwrap().filter_map(|e| e.ok()).map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+        let left: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect();
         assert_eq!(left, vec![FILE.to_string()]);
         // written again over the old one
         order.reorder(&present, 0, Dest::Hidden, 0);

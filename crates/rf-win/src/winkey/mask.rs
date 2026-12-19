@@ -31,10 +31,21 @@ pub struct SendInputMask;
 
 impl MaskSender for SendInputMask {
     fn send(&self) -> bool {
-        use windows::Win32::UI::Input::KeyboardAndMouse::{INPUT, INPUT_0, INPUT_KEYBOARD, KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_KEYUP, SendInput, VIRTUAL_KEY};
+        use windows::Win32::UI::Input::KeyboardAndMouse::{
+            INPUT, INPUT_0, INPUT_KEYBOARD, KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_KEYUP,
+            SendInput, VIRTUAL_KEY,
+        };
         let key = |flags: KEYBD_EVENT_FLAGS| INPUT {
             r#type: INPUT_KEYBOARD,
-            Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: VIRTUAL_KEY(MASK_VK), wScan: 0, dwFlags: flags, time: 0, dwExtraInfo: MASK_TAG } },
+            Anonymous: INPUT_0 {
+                ki: KEYBDINPUT {
+                    wVk: VIRTUAL_KEY(MASK_VK),
+                    wScan: 0,
+                    dwFlags: flags,
+                    time: 0,
+                    dwExtraInfo: MASK_TAG,
+                },
+            },
         };
         let inputs = [key(KEYBD_EVENT_FLAGS(0)), key(KEYEVENTF_KEYUP)];
         // SAFETY: `inputs` is a valid slice of INPUT and the size is the size of one INPUT.
@@ -50,7 +61,10 @@ mod tests {
     fn the_mask_key_is_the_one_no_keyboard_has() {
         assert_eq!(MASK_VK, 0xE8);
         // not a letter, a digit, a modifier, a function key or anything the chord or the Windows-key machine looks at
-        for used in [0x09u16, 0x0D, 0x10, 0x11, 0x12, 0x1B, 0x25, 0x26, 0x27, 0x28, 0x5B, 0x5C, 0xA0, 0xA1, 0xA2, 0xA3, 0xA4, 0xA5] {
+        for used in [
+            0x09u16, 0x0D, 0x10, 0x11, 0x12, 0x1B, 0x25, 0x26, 0x27, 0x28, 0x5B, 0x5C, 0xA0, 0xA1,
+            0xA2, 0xA3, 0xA4, 0xA5,
+        ] {
             assert_ne!(MASK_VK, used);
         }
     }

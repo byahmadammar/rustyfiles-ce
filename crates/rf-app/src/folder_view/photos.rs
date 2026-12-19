@@ -39,7 +39,13 @@ pub fn justify_rows(aspects: &[f32], width: f32, target_h: f32, gap: f32) -> Vec
     }
     // no room at all: one picture a row, at the target height
     if width <= 0. {
-        return (0..n).map(|i| Row { start: i, end: i + 1, height: target_h }).collect();
+        return (0..n)
+            .map(|i| Row {
+                start: i,
+                end: i + 1,
+                height: target_h,
+            })
+            .collect();
     }
     let mut start = 0;
     while start < n {
@@ -56,19 +62,31 @@ pub fn justify_rows(aspects: &[f32], width: f32, target_h: f32, gap: f32) -> Vec
                     let less = sum - a(j);
                     let without = (width - gap * (count - 2.)).max(1.) / less;
                     if (without / target_h).ln().abs() < (with / target_h).ln().abs() {
-                        rows.push(Row { start, end: j, height: without });
+                        rows.push(Row {
+                            start,
+                            end: j,
+                            height: without,
+                        });
                         start = j;
                         break;
                     }
                 }
-                rows.push(Row { start, end: j + 1, height: with });
+                rows.push(Row {
+                    start,
+                    end: j + 1,
+                    height: with,
+                });
                 start = j + 1;
                 break;
             }
             j += 1;
             if j == n {
                 // the last row is left as it is
-                rows.push(Row { start, end: n, height: target_h });
+                rows.push(Row {
+                    start,
+                    end: n,
+                    height: target_h,
+                });
                 start = n;
                 break;
             }
@@ -86,9 +104,14 @@ pub(super) struct Section {
 pub(super) enum LineKind {
     Header(SharedString, usize),
     /// `(visible index, x, width)` of each picture, drawn `height` high.
-    Pics { items: Vec<(usize, f32, f32)>, height: f32 },
+    Pics {
+        items: Vec<(usize, f32, f32)>,
+        height: f32,
+    },
     /// `(visible index, x)` of each small tile of what is not a picture.
-    Others { items: Vec<(usize, f32)> },
+    Others {
+        items: Vec<(usize, f32)>,
+    },
 }
 
 pub(super) struct Line {
@@ -112,15 +135,24 @@ pub(super) struct Layout {
 /// Groups (as the grouped rows hold them, or the whole listing as one group) with their items in the Photos layout.
 pub(super) fn sections(rows: &[super::Row], count: usize) -> Vec<Section> {
     if rows.is_empty() {
-        return vec![Section { header: None, items: (0..count).collect() }];
+        return vec![Section {
+            header: None,
+            items: (0..count).collect(),
+        }];
     }
     let mut out: Vec<Section> = Vec::new();
     for r in rows {
         match r {
-            super::Row::Header(label, n) => out.push(Section { header: Some((label.clone(), *n)), items: Vec::new() }),
+            super::Row::Header(label, n) => out.push(Section {
+                header: Some((label.clone(), *n)),
+                items: Vec::new(),
+            }),
             super::Row::Item(vi) => match out.last_mut() {
                 Some(s) => s.items.push(*vi),
-                None => out.push(Section { header: None, items: vec![*vi] }),
+                None => out.push(Section {
+                    header: None,
+                    items: vec![*vi],
+                }),
             },
         }
     }
@@ -129,17 +161,32 @@ pub(super) fn sections(rows: &[super::Row], count: usize) -> Vec<Section> {
 
 /// The layout of `sections` for a view `width` wide: `is_pic` says which items are pictures, `aspect` gives a picture's shape
 /// (a square until its thumbnail's is known) and `target_h` is the height a row aims for. Pure.
-pub(super) fn layout(sections: &[Section], count: usize, is_pic: impl Fn(usize) -> bool, aspect: impl Fn(usize) -> f32, width: f32, target_h: f32) -> Layout {
+pub(super) fn layout(
+    sections: &[Section],
+    count: usize,
+    is_pic: impl Fn(usize) -> bool,
+    aspect: impl Fn(usize) -> f32,
+    width: f32,
+    target_h: f32,
+) -> Layout {
     let mut lines: Vec<Line> = Vec::new();
     let mut total = 0;
     let mut order = Vec::with_capacity(count);
     let mut push = |kind: LineKind, units: usize, lines: &mut Vec<Line>| {
-        lines.push(Line { kind, first: total, units });
+        lines.push(Line {
+            kind,
+            first: total,
+            units,
+        });
         total += units;
     };
     for s in sections {
         if let Some((label, n)) = &s.header {
-            push(LineKind::Header(label.clone(), *n), HEADER_UNITS, &mut lines);
+            push(
+                LineKind::Header(label.clone(), *n),
+                HEADER_UNITS,
+                &mut lines,
+            );
         }
         let pics: Vec<usize> = s.items.iter().copied().filter(|&vi| is_pic(vi)).collect();
         let others: Vec<usize> = s.items.iter().copied().filter(|&vi| !is_pic(vi)).collect();
@@ -162,9 +209,17 @@ pub(super) fn layout(sections: &[Section], count: usize, is_pic: impl Fn(usize) 
         }
         let per_row = (((width + GAP) / (OTHER_W + GAP)).floor() as usize).max(1);
         for chunk in others.chunks(per_row) {
-            let items = chunk.iter().enumerate().map(|(k, &vi)| (vi, k as f32 * (OTHER_W + GAP))).collect();
+            let items = chunk
+                .iter()
+                .enumerate()
+                .map(|(k, &vi)| (vi, k as f32 * (OTHER_W + GAP)))
+                .collect();
             order.extend(chunk.iter().copied());
-            push(LineKind::Others { items }, (OTHER_PITCH / UNIT) as usize, &mut lines);
+            push(
+                LineKind::Others { items },
+                (OTHER_PITCH / UNIT) as usize,
+                &mut lines,
+            );
         }
     }
     let mut pos_of = vec![usize::MAX; count];
@@ -186,22 +241,34 @@ pub(super) fn layout(sections: &[Section], count: usize, is_pic: impl Fn(usize) 
             }
         }
     }
-    Layout { lines, total, order, pos_of, line_of }
+    Layout {
+        lines,
+        total,
+        order,
+        pos_of,
+        line_of,
+    }
 }
 
 impl Layout {
     /// The line that holds list unit `u`.
     pub fn line_at(&self, u: usize) -> usize {
-        self.lines.partition_point(|l| l.first + l.units <= u).min(self.lines.len().saturating_sub(1))
+        self.lines
+            .partition_point(|l| l.first + l.units <= u)
+            .min(self.lines.len().saturating_sub(1))
     }
 
     /// The header the list shows at its unit `u` (the group the top of the view is in), for the floating month label.
     pub fn header_at(&self, u: usize) -> Option<&SharedString> {
         let at = self.line_at(u);
-        self.lines.get(..=at)?.iter().rev().find_map(|l| match &l.kind {
-            LineKind::Header(label, _) => Some(label),
-            _ => None,
-        })
+        self.lines
+            .get(..=at)?
+            .iter()
+            .rev()
+            .find_map(|l| match &l.kind {
+                LineKind::Header(label, _) => Some(label),
+                _ => None,
+            })
     }
 
     /// The `(x, width)` of an item in its line.
@@ -216,13 +283,19 @@ impl Layout {
     /// The item under the item `vi` (`down`) or above it: the one of the next line of items whose middle is nearest to its own
     /// middle, across headers. `vi` itself when there is no such line.
     pub fn vertical(&self, vi: usize, down: bool) -> usize {
-        let Some(&li) = self.line_of.get(vi).filter(|&&l| l != usize::MAX) else { return vi };
-        let Some((x, w)) = Self::span(&self.lines[li].kind, vi) else { return vi };
+        let Some(&li) = self.line_of.get(vi).filter(|&&l| l != usize::MAX) else {
+            return vi;
+        };
+        let Some((x, w)) = Self::span(&self.lines[li].kind, vi) else {
+            return vi;
+        };
         let mid = x + w / 2.;
         let mut at = li as isize;
         loop {
             at += if down { 1 } else { -1 };
-            let Some(line) = usize::try_from(at).ok().and_then(|a| self.lines.get(a)) else { return vi };
+            let Some(line) = usize::try_from(at).ok().and_then(|a| self.lines.get(a)) else {
+                return vi;
+            };
             let cands: Vec<(usize, f32, f32)> = match &line.kind {
                 LineKind::Header(..) => continue,
                 LineKind::Pics { items, .. } => items.clone(),
@@ -230,14 +303,21 @@ impl Layout {
             };
             return cands
                 .iter()
-                .min_by(|a, b| (a.1 + a.2 / 2. - mid).abs().total_cmp(&(b.1 + b.2 / 2. - mid).abs()))
+                .min_by(|a, b| {
+                    (a.1 + a.2 / 2. - mid)
+                        .abs()
+                        .total_cmp(&(b.1 + b.2 / 2. - mid).abs())
+                })
                 .map_or(vi, |c| c.0);
         }
     }
 
     /// The items a rectangle (`y` as list units' px, `x` from the row's left edge) touches: for the selection box.
     pub fn hit(&self, y: Range<f32>, x: Range<f32>) -> Vec<usize> {
-        let (u0, u1) = ((y.start.max(0.) / UNIT) as usize, (y.end.max(0.) / UNIT) as usize);
+        let (u0, u1) = (
+            (y.start.max(0.) / UNIT) as usize,
+            (y.end.max(0.) / UNIT) as usize,
+        );
         if self.lines.is_empty() || u0 >= self.total {
             return Vec::new();
         }
@@ -248,7 +328,12 @@ impl Layout {
                 LineKind::Pics { items, .. } => items.clone(),
                 LineKind::Others { items } => items.iter().map(|&(v, x)| (v, x, OTHER_W)).collect(),
             };
-            out.extend(spans.into_iter().filter(|&(_, sx, sw)| sx <= x.end && sx + sw >= x.start).map(|s| s.0));
+            out.extend(
+                spans
+                    .into_iter()
+                    .filter(|&(_, sx, sw)| sx <= x.end && sx + sw >= x.start)
+                    .map(|s| s.0),
+            );
         }
         out
     }
@@ -259,16 +344,26 @@ mod tests {
     use super::*;
 
     fn row_width(aspects: &[f32], r: &Row, gap: f32) -> f32 {
-        aspects[r.start..r.end].iter().map(|a| a * r.height).sum::<f32>() + gap * (r.end - r.start - 1) as f32
+        aspects[r.start..r.end]
+            .iter()
+            .map(|a| a * r.height)
+            .sum::<f32>()
+            + gap * (r.end - r.start - 1) as f32
     }
 
     #[test]
     fn rows_fill_the_width() {
-        let aspects: Vec<f32> = (0..40).map(|i| [1.5, 0.67, 1.0, 1.78, 0.75][i % 5]).collect();
+        let aspects: Vec<f32> = (0..40)
+            .map(|i| [1.5, 0.67, 1.0, 1.78, 0.75][i % 5])
+            .collect();
         let rows = justify_rows(&aspects, 1000., 200., 4.);
         assert!(rows.len() > 3);
         for r in &rows[..rows.len() - 1] {
-            assert!((row_width(&aspects, r, 4.) - 1000.).abs() < 1., "{r:?} is {}", row_width(&aspects, r, 4.));
+            assert!(
+                (row_width(&aspects, r, 4.) - 1000.).abs() < 1.,
+                "{r:?} is {}",
+                row_width(&aspects, r, 4.)
+            );
         }
         // every picture is in exactly one row, in order
         assert_eq!(rows[0].start, 0);
@@ -302,7 +397,14 @@ mod tests {
     #[test]
     fn a_single_picture_is_the_last_row() {
         let rows = justify_rows(&[1.5], 1000., 200., 4.);
-        assert_eq!(rows, vec![Row { start: 0, end: 1, height: 200. }]);
+        assert_eq!(
+            rows,
+            vec![Row {
+                start: 0,
+                end: 1,
+                height: 200.
+            }]
+        );
     }
 
     #[test]
@@ -313,8 +415,14 @@ mod tests {
     fn sample() -> (Vec<Section>, Layout) {
         // items 0..6 in two groups; 2 and 5 are not pictures
         let secs = vec![
-            Section { header: Some(("A".into(), 3)), items: vec![0, 1, 2] },
-            Section { header: Some(("B".into(), 3)), items: vec![3, 4, 5] },
+            Section {
+                header: Some(("A".into(), 3)),
+                items: vec![0, 1, 2],
+            },
+            Section {
+                header: Some(("B".into(), 3)),
+                items: vec![3, 4, 5],
+            },
         ];
         let l = layout(&secs, 6, |vi| vi != 2 && vi != 5, |_| 1.5, 1000., 200.);
         (secs, l)
@@ -359,7 +467,10 @@ mod tests {
     fn header_label_follows_the_top_of_the_view() {
         let (_, l) = sample();
         assert_eq!(l.header_at(0).map(|s| s.to_string()), Some("A".into()));
-        assert_eq!(l.header_at(l.total - 1).map(|s| s.to_string()), Some("B".into()));
+        assert_eq!(
+            l.header_at(l.total - 1).map(|s| s.to_string()),
+            Some("B".into())
+        );
     }
 
     #[test]

@@ -13,7 +13,15 @@ fn timed(f: impl FnOnce() -> bool) -> Option<f64> {
 
 fn files_in(d: &Path) -> usize {
     std::fs::read_dir(d).map_or(0, |rd| {
-        rd.flatten().map(|e| if e.file_type().is_ok_and(|t| t.is_dir()) { files_in(&e.path()) } else { 1 }).sum()
+        rd.flatten()
+            .map(|e| {
+                if e.file_type().is_ok_and(|t| t.is_dir()) {
+                    files_in(&e.path())
+                } else {
+                    1
+                }
+            })
+            .sum()
     })
 }
 
@@ -36,8 +44,23 @@ fn main() {
                 std::fs::create_dir_all(&d).unwrap();
                 let t = match which {
                     0 => timed(|| rf_archive::extract(arc, &d, &mut |_| {}, &|| false).is_ok()),
-                    1 => timed(|| Command::new(&seven).args(["x", "-y", "-bso0", "-bsp0"]).arg(arc).arg(format!("-o{}", d.display())).status().is_ok_and(|s| s.success())),
-                    _ => timed(|| Command::new(r"C:\Windows\System32\tar.exe").arg("-xf").arg(arc).arg("-C").arg(&d).status().is_ok_and(|s| s.success())),
+                    1 => timed(|| {
+                        Command::new(&seven)
+                            .args(["x", "-y", "-bso0", "-bsp0"])
+                            .arg(arc)
+                            .arg(format!("-o{}", d.display()))
+                            .status()
+                            .is_ok_and(|s| s.success())
+                    }),
+                    _ => timed(|| {
+                        Command::new(r"C:\Windows\System32\tar.exe")
+                            .arg("-xf")
+                            .arg(arc)
+                            .arg("-C")
+                            .arg(&d)
+                            .status()
+                            .is_ok_and(|s| s.success())
+                    }),
                 };
                 counts[which] = files_in(&d);
                 if let Some(t) = t {
@@ -47,6 +70,14 @@ fn main() {
             }
         }
         let s = |v: Option<f64>| v.map_or("failed".to_string(), |v| format!("{v:.2} s"));
-        println!("{name}: rustyfiles {} ({} files) | 7z {} ({}) | Windows tar {} ({})", s(best[0]), counts[0], s(best[1]), counts[1], s(best[2]), counts[2]);
+        println!(
+            "{name}: rustyfiles {} ({} files) | 7z {} ({}) | Windows tar {} ({})",
+            s(best[0]),
+            counts[0],
+            s(best[1]),
+            counts[1],
+            s(best[2]),
+            counts[2]
+        );
     }
 }

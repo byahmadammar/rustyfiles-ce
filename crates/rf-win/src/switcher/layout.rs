@@ -85,7 +85,8 @@ pub fn plan(n: usize, work: Rect, scale: f32) -> Layout {
     let (gap, pad) = (px(GAP, scale), px(PAD, scale));
     // what fits at this size, when even half size is not enough
     let mut visible = n;
-    let height_of = |r: usize| r as f32 * CARD_H * factor + (r.saturating_sub(1)) as f32 * GAP + 2.0 * PAD;
+    let height_of =
+        |r: usize| r as f32 * CARD_H * factor + (r.saturating_sub(1)) as f32 * GAP + 2.0 * PAD;
     if height_of(rows) > max_h {
         let mut r = rows;
         while r > 1 && height_of(r) > max_h {
@@ -121,7 +122,11 @@ impl Layout {
     /// Card `i`'s rectangle in the panel's client coordinates (device px).
     pub fn card(&self, i: usize) -> Rect {
         let (row, col) = (i / self.cols, i % self.cols);
-        let in_row = if row + 1 == self.rows { self.last_row } else { self.cols };
+        let in_row = if row + 1 == self.rows {
+            self.last_row
+        } else {
+            self.cols
+        };
         // a row that is not full is centred
         let shift = (self.cols - in_row) as i32 * (self.card_w + self.gap) / 2;
         let x = self.pad + shift + col as i32 * (self.card_w + self.gap);
@@ -133,13 +138,23 @@ impl Layout {
     pub fn picture(&self, i: usize) -> Rect {
         let c = self.card(i);
         let top = c.top + self.inset + self.row_h + px(6.0 * self.factor, self.scale);
-        Rect::from_xywh(c.left + self.inset, top, c.width() - 2 * self.inset, self.thumb_h)
+        Rect::from_xywh(
+            c.left + self.inset,
+            top,
+            c.width() - 2 * self.inset,
+            self.thumb_h,
+        )
     }
 
     /// The row with the small icon, the title and the close button: at the card's top.
     pub fn label(&self, i: usize) -> Rect {
         let c = self.card(i);
-        Rect::from_xywh(c.left + self.inset, c.top + self.inset, c.width() - 2 * self.inset, self.row_h)
+        Rect::from_xywh(
+            c.left + self.inset,
+            c.top + self.inset,
+            c.width() - 2 * self.inset,
+            self.row_h,
+        )
     }
 
     /// The small icon's side, device px.
@@ -159,7 +174,10 @@ impl Layout {
 
     /// The panel's size, logical px (what the window is created with).
     pub fn window_logical(&self) -> (f32, f32) {
-        (self.window.width() as f32 / self.scale, self.window.height() as f32 / self.scale)
+        (
+            self.window.width() as f32 / self.scale,
+            self.window.height() as f32 / self.scale,
+        )
     }
 }
 
@@ -169,9 +187,19 @@ pub fn fit_picture(src: (i32, i32), boxr: Rect) -> Rect {
     if src.0 <= 0 || src.1 <= 0 {
         return boxr;
     }
-    let k = (boxr.width() as f32 / src.0 as f32).min(boxr.height() as f32 / src.1 as f32).min(1.0);
-    let (w, h) = (((src.0 as f32 * k).round() as i32).max(1), ((src.1 as f32 * k).round() as i32).max(1));
-    Rect::from_xywh(boxr.left + (boxr.width() - w) / 2, boxr.top + (boxr.height() - h) / 2, w, h)
+    let k = (boxr.width() as f32 / src.0 as f32)
+        .min(boxr.height() as f32 / src.1 as f32)
+        .min(1.0);
+    let (w, h) = (
+        ((src.0 as f32 * k).round() as i32).max(1),
+        ((src.1 as f32 * k).round() as i32).max(1),
+    );
+    Rect::from_xywh(
+        boxr.left + (boxr.width() - w) / 2,
+        boxr.top + (boxr.height() - h) / 2,
+        w,
+        h,
+    )
 }
 
 #[cfg(test)]
@@ -192,7 +220,12 @@ mod tests {
 
     #[test]
     fn twelve_windows_fit_at_full_size_on_an_ordinary_monitor() {
-        for (work, scale) in [(FHD, 1.0), (QHD, 1.0), (Rect::new(0, 0, 2880, 1560), 1.5), (QHD, 1.25)] {
+        for (work, scale) in [
+            (FHD, 1.0),
+            (QHD, 1.0),
+            (Rect::new(0, 0, 2880, 1560), 1.5),
+            (QHD, 1.25),
+        ] {
             let l = plan(12, work, scale);
             assert_eq!(l.factor, 1.0, "12 windows on {work:?} at {scale}");
             assert_eq!(l.visible, 12);
@@ -240,7 +273,10 @@ mod tests {
     fn the_panel_is_centred_in_the_work_area_including_a_negative_origin() {
         let work = Rect::new(-1080, -300, 0, 1620); // a portrait monitor left of the primary
         let l = plan(3, work, 1.0);
-        let (cx, cy) = ((l.window.left + l.window.right) / 2, (l.window.top + l.window.bottom) / 2);
+        let (cx, cy) = (
+            (l.window.left + l.window.right) / 2,
+            (l.window.top + l.window.bottom) / 2,
+        );
         assert!((cx - (work.left + work.right) / 2).abs() <= 1);
         assert!((cy - (work.top + work.bottom) / 2).abs() <= 1);
         assert!(work.covers(&l.window));
@@ -253,10 +289,16 @@ mod tests {
             let client = Rect::new(0, 0, l.window.width(), l.window.height());
             for i in 0..l.visible {
                 assert!(client.covers(&l.card(i)), "card {i} of {n}");
-                assert!(l.card(i).covers(&l.picture(i)) && l.card(i).covers(&l.label(i)), "card {i} of {n}");
+                assert!(
+                    l.card(i).covers(&l.picture(i)) && l.card(i).covers(&l.label(i)),
+                    "card {i} of {n}"
+                );
                 for j in i + 1..l.visible {
                     let (a, b) = (l.card(i), l.card(j));
-                    let apart = a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top;
+                    let apart = a.right <= b.left
+                        || b.right <= a.left
+                        || a.bottom <= b.top
+                        || b.bottom <= a.top;
                     assert!(apart, "cards {i} and {j} of {n} overlap: {a:?} {b:?}");
                 }
             }
@@ -266,7 +308,10 @@ mod tests {
     #[test]
     fn the_picture_box_is_above_the_label_row() {
         let l = plan(6, FHD, 1.0);
-        assert!(l.label(0).bottom <= l.picture(0).top, "the row is on top, the picture under it");
+        assert!(
+            l.label(0).bottom <= l.picture(0).top,
+            "the row is on top, the picture under it"
+        );
     }
 
     #[test]
@@ -277,12 +322,18 @@ mod tests {
         assert_eq!(l.cols, 4);
         let first_row_left = l.card(0).left;
         let last_row_left = l.card(4).left;
-        assert!(last_row_left > first_row_left, "{last_row_left} vs {first_row_left}");
+        assert!(
+            last_row_left > first_row_left,
+            "{last_row_left} vs {first_row_left}"
+        );
         // symmetric: the space left of the row equals the space right of it
         let client_w = l.window.width();
         let left_space = l.card(4).left;
         let right_space = client_w - l.card(6).right;
-        assert!((left_space - right_space).abs() <= 1, "{left_space} vs {right_space}");
+        assert!(
+            (left_space - right_space).abs() <= 1,
+            "{left_space} vs {right_space}"
+        );
     }
 
     #[test]

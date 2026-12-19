@@ -16,7 +16,11 @@
 use std::time::{Duration, Instant};
 
 /// The pauses before the first tries.
-pub(super) const PAUSES: [Duration; 3] = [Duration::from_secs(10), Duration::from_secs(30), Duration::from_secs(60)];
+pub(super) const PAUSES: [Duration; 3] = [
+    Duration::from_secs(10),
+    Duration::from_secs(30),
+    Duration::from_secs(60),
+];
 /// The pause between tries after those.
 pub(super) const LAST_PAUSE: Duration = Duration::from_secs(300);
 
@@ -30,7 +34,10 @@ pub(super) struct SessionRetry {
 impl SessionRetry {
     /// The fallback began at `now`.
     pub(super) fn new(now: Instant) -> SessionRetry {
-        SessionRetry { failures: 0, next: now + PAUSES[0] }
+        SessionRetry {
+            failures: 0,
+            next: now + PAUSES[0],
+        }
     }
 
     /// Whether a try may be made now.
@@ -57,7 +64,10 @@ mod tests {
     fn the_first_try_is_not_made_at_once_and_the_pauses_grow() {
         let t0 = Instant::now();
         let mut r = SessionRetry::new(t0);
-        assert!(!r.due(t0), "the failure that caused the fallback is not retried in the same breath");
+        assert!(
+            !r.due(t0),
+            "the failure that caused the fallback is not retried in the same breath"
+        );
         assert!(!r.due(t0 + Duration::from_secs(9)));
         assert!(r.due(t0 + Duration::from_secs(10)));
         let mut now = t0 + Duration::from_secs(10);

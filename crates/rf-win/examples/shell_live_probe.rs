@@ -31,12 +31,23 @@ fn main() {
     let mut w = ModeWatch::new(&SystemLook);
     let mut steps = Vec::new();
     for i in 0..5u64 {
-        steps.push(format!("{:?}", w.check(&SystemLook, i * 2_000, Cause::Tick)));
+        steps.push(format!(
+            "{:?}",
+            w.check(&SystemLook, i * 2_000, Cause::Tick)
+        ));
         if i < 4 {
             std::thread::sleep(std::time::Duration::from_millis(2_000));
         }
     }
-    let names = [(8u16, "mute"), (9, "volume down"), (10, "volume up"), (11, "next"), (12, "previous"), (13, "stop"), (14, "play/pause")];
+    let names = [
+        (8u16, "mute"),
+        (9, "volume down"),
+        (10, "volume up"),
+        (11, "next"),
+        (12, "previous"),
+        (13, "stop"),
+        (14, "play/pause"),
+    ];
     let decisions: Vec<_> = names.iter().map(|(c, n)| json!({ "command": n, "does": format!("{:?}", appcmd::decide(AppCommand::from_code(*c), shell)) })).collect();
     let work = rf_win::dock::primary_monitor().map(|m| {
         json!({

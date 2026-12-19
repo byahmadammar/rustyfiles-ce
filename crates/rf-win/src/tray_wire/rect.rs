@@ -20,7 +20,7 @@
 //! ([`matching_packings`]). The value is returned as the `LRESULT` of the `WM_COPYDATA`; each half is a signed 16-bit number.
 
 use super::bytes::{array16_at, i32_at, set_i32, set_u32, u32_at};
-use super::{IconKey, Rect, WireError, WireGuid, NOTIFY_SIGNATURE, sign_extend_handle};
+use super::{IconKey, NOTIFY_SIGNATURE, Rect, WireError, WireGuid, sign_extend_handle};
 
 pub const LEN: usize = 40;
 
@@ -47,7 +47,11 @@ impl IconRectQuery {
     /// Needs [`LEN`] bytes; more are counted and ignored. The magic and the message number are not checked here (a host answers
     /// only messages 1 and 2 and forwards the rest).
     pub fn parse(b: &[u8]) -> Result<IconRectQuery, WireError> {
-        let truncated = || WireError::Truncated { what: "icon rect query", need: LEN, have: b.len() };
+        let truncated = || WireError::Truncated {
+            what: "icon rect query",
+            need: LEN,
+            have: b.len(),
+        };
         if b.len() < LEN {
             return Err(truncated());
         }
@@ -90,7 +94,10 @@ impl IconRectQuery {
     /// How the icon is named: by GUID when it is not zero (Microsoft recommends that), else by window and id.
     pub fn key(&self) -> IconKey {
         if self.guid.is_zero() {
-            IconKey::Wnd { hwnd: self.hwnd, uid: self.uid }
+            IconKey::Wnd {
+                hwnd: self.hwnd,
+                uid: self.uid,
+            }
         } else {
             IconKey::Guid(self.guid)
         }
@@ -131,7 +138,10 @@ pub fn pack_reply(packing: RectPacking, which: RectMessage, r: Rect) -> Option<u
         (RectPacking::Corners, RectMessage::First) => make_long(r.left, r.top),
         (RectPacking::Corners, RectMessage::Second) => make_long(r.right, r.bottom),
         (RectPacking::OriginSize, RectMessage::First) => make_long(r.left, r.top),
-        (RectPacking::OriginSize, RectMessage::Second) => make_long(r.right.checked_sub(r.left)?, r.bottom.checked_sub(r.top)?).filter(|&v| v != 0 && v != u32::MAX),
+        (RectPacking::OriginSize, RectMessage::Second) => {
+            make_long(r.right.checked_sub(r.left)?, r.bottom.checked_sub(r.top)?)
+                .filter(|&v| v != 0 && v != u32::MAX)
+        }
     }
 }
 
@@ -140,9 +150,24 @@ pub fn unpack_replies(packing: RectPacking, first: u32, second: u32) -> Rect {
     let (a, b) = split_long(first);
     let (c, d) = split_long(second);
     match packing {
-        RectPacking::Axes => Rect { left: a, right: b, top: c, bottom: d },
-        RectPacking::Corners => Rect { left: a, top: b, right: c, bottom: d },
-        RectPacking::OriginSize => Rect { left: a, top: b, right: a + c, bottom: b + d },
+        RectPacking::Axes => Rect {
+            left: a,
+            right: b,
+            top: c,
+            bottom: d,
+        },
+        RectPacking::Corners => Rect {
+            left: a,
+            top: b,
+            right: c,
+            bottom: d,
+        },
+        RectPacking::OriginSize => Rect {
+            left: a,
+            top: b,
+            right: a + c,
+            bottom: b + d,
+        },
     }
 }
 
@@ -150,7 +175,14 @@ pub fn unpack_replies(packing: RectPacking, first: u32, second: u32) -> Rect {
 /// the packing under test, which readings turn them back into `known`? One entry when the rectangle tells the readings apart, two
 /// when it does not (so pick a rectangle with `left != top` or `right != bottom`), none when the replies are neither.
 pub fn matching_packings(first: u32, second: u32, known: Rect) -> Vec<RectPacking> {
-    [RectPacking::Axes, RectPacking::Corners, RectPacking::OriginSize].into_iter().filter(|p| unpack_replies(*p, first, second) == known).collect()
+    [
+        RectPacking::Axes,
+        RectPacking::Corners,
+        RectPacking::OriginSize,
+    ]
+    .into_iter()
+    .filter(|p| unpack_replies(*p, first, second) == known)
+    .collect()
 }
 
 #[cfg(test)]
@@ -185,7 +217,13 @@ mod tests {
         assert_eq!(r.hwnd, 0x0001_0ABC);
         assert_eq!(r.uid, 9);
         assert!(r.guid.is_zero());
-        assert_eq!(r.key(), IconKey::Wnd { hwnd: 0x0001_0ABC, uid: 9 });
+        assert_eq!(
+            r.key(),
+            IconKey::Wnd {
+                hwnd: 0x0001_0ABC,
+                uid: 9
+            }
+        );
         assert_eq!(r.trailing_len, 0);
         assert_eq!(r.encode(), golden());
     }
@@ -201,10 +239,21 @@ mod tests {
 
     #[test]
     fn message_numbers() {
-        for (m, want) in [(1, Some(RectMessage::First)), (2, Some(RectMessage::Second)), (0, None), (3, None), (-1, None), (i32::MAX, None)] {
+        for (m, want) in [
+            (1, Some(RectMessage::First)),
+            (2, Some(RectMessage::Second)),
+            (0, None),
+            (3, None),
+            (-1, None),
+            (i32::MAX, None),
+        ] {
             let mut b = golden();
             b[4..8].copy_from_slice(&m.to_le_bytes());
-            assert_eq!(IconRectQuery::parse(&b).unwrap().part(), want, "message {m}");
+            assert_eq!(
+                IconRectQuery::parse(&b).unwrap().part(),
+                want,
+                "message {m}"
+            );
         }
     }
 
@@ -220,7 +269,13 @@ mod tests {
     fn every_truncation_is_an_error() {
         let g = golden();
         for n in 0..LEN {
-            assert!(matches!(IconRectQuery::parse(&g[..n]), Err(WireError::Truncated { need: 40, .. })), "len {n}");
+            assert!(
+                matches!(
+                    IconRectQuery::parse(&g[..n]),
+                    Err(WireError::Truncated { need: 40, .. })
+                ),
+                "len {n}"
+            );
         }
         let mut longer = g.clone();
         longer.extend_from_slice(&[0; 9]);
@@ -235,11 +290,36 @@ mod tests {
     }
 
     const RECTS: [Rect; 5] = [
-        Rect { left: 2319, top: 1392, right: 2560 - 1, bottom: 1440 },
-        Rect { left: -1920, top: 20, right: -1900, bottom: 44 },
-        Rect { left: 0, top: 0, right: 16, bottom: 16 },
-        Rect { left: -32768, top: -32768, right: 32767, bottom: 32767 },
-        Rect { left: 100, top: 100, right: 100, bottom: 100 }, // degenerate: both readings coincide
+        Rect {
+            left: 2319,
+            top: 1392,
+            right: 2560 - 1,
+            bottom: 1440,
+        },
+        Rect {
+            left: -1920,
+            top: 20,
+            right: -1900,
+            bottom: 44,
+        },
+        Rect {
+            left: 0,
+            top: 0,
+            right: 16,
+            bottom: 16,
+        },
+        Rect {
+            left: -32768,
+            top: -32768,
+            right: 32767,
+            bottom: 32767,
+        },
+        Rect {
+            left: 100,
+            top: 100,
+            right: 100,
+            bottom: 100,
+        }, // degenerate: both readings coincide
     ];
 
     #[test]
@@ -255,24 +335,68 @@ mod tests {
 
     #[test]
     fn packing_layouts_are_what_the_docs_say() {
-        let r = Rect { left: 1, top: 2, right: 3, bottom: 4 };
-        assert_eq!(pack_reply(RectPacking::Axes, RectMessage::First, r), Some(0x0003_0001));
-        assert_eq!(pack_reply(RectPacking::Axes, RectMessage::Second, r), Some(0x0004_0002));
-        assert_eq!(pack_reply(RectPacking::Corners, RectMessage::First, r), Some(0x0002_0001));
-        assert_eq!(pack_reply(RectPacking::Corners, RectMessage::Second, r), Some(0x0004_0003));
+        let r = Rect {
+            left: 1,
+            top: 2,
+            right: 3,
+            bottom: 4,
+        };
+        assert_eq!(
+            pack_reply(RectPacking::Axes, RectMessage::First, r),
+            Some(0x0003_0001)
+        );
+        assert_eq!(
+            pack_reply(RectPacking::Axes, RectMessage::Second, r),
+            Some(0x0004_0002)
+        );
+        assert_eq!(
+            pack_reply(RectPacking::Corners, RectMessage::First, r),
+            Some(0x0002_0001)
+        );
+        assert_eq!(
+            pack_reply(RectPacking::Corners, RectMessage::Second, r),
+            Some(0x0004_0003)
+        );
         // negative halves are two's complement 16-bit
-        let n = Rect { left: -1, top: -2, right: 0, bottom: 0 };
-        assert_eq!(pack_reply(RectPacking::Corners, RectMessage::First, n), Some(0xFFFE_FFFF));
+        let n = Rect {
+            left: -1,
+            top: -2,
+            right: 0,
+            bottom: 0,
+        };
+        assert_eq!(
+            pack_reply(RectPacking::Corners, RectMessage::First, n),
+            Some(0xFFFE_FFFF)
+        );
     }
 
     #[test]
     fn coordinates_beyond_sixteen_bits_are_refused_not_wrapped() {
-        let r = Rect { left: 40_000, top: 0, right: 40_001, bottom: 10 };
+        let r = Rect {
+            left: 40_000,
+            top: 0,
+            right: 40_001,
+            bottom: 10,
+        };
         assert_eq!(pack_reply(RectPacking::Axes, RectMessage::First, r), None);
-        assert!(pack_reply(RectPacking::Axes, RectMessage::Second, r).is_some(), "the vertical half still fits");
-        assert_eq!(pack_reply(RectPacking::Corners, RectMessage::First, r), None);
-        let r = Rect { left: 0, top: -32769, right: 0, bottom: 0 };
-        assert_eq!(pack_reply(RectPacking::Corners, RectMessage::First, r), None);
+        assert!(
+            pack_reply(RectPacking::Axes, RectMessage::Second, r).is_some(),
+            "the vertical half still fits"
+        );
+        assert_eq!(
+            pack_reply(RectPacking::Corners, RectMessage::First, r),
+            None
+        );
+        let r = Rect {
+            left: 0,
+            top: -32769,
+            right: 0,
+            bottom: 0,
+        };
+        assert_eq!(
+            pack_reply(RectPacking::Corners, RectMessage::First, r),
+            None
+        );
     }
 
     #[test]
@@ -295,7 +419,12 @@ mod tests {
     fn shell32_reading(first: u32, second: u32) -> Rect {
         let left = first as u16 as i16 as i32;
         let top = (first >> 16) as u16 as i16 as i32;
-        Rect { left, top, right: left + (second as u16 as i16 as i32), bottom: top + ((second >> 16) as u16 as i16 as i32) }
+        Rect {
+            left,
+            top,
+            right: left + (second as u16 as i16 as i32),
+            bottom: top + ((second >> 16) as u16 as i16 as i32),
+        }
     }
 
     #[test]
@@ -306,15 +435,34 @@ mod tests {
             assert_eq!(shell32_reading(a, b), r, "{r:?}");
             assert_eq!(unpack_replies(RectPacking::OriginSize, a, b), r);
         }
-        let r = Rect { left: 1, top: 2, right: 25, bottom: 26 };
-        assert_eq!(pack_reply(RectPacking::OriginSize, RectMessage::First, r), Some(0x0002_0001));
-        assert_eq!(pack_reply(RectPacking::OriginSize, RectMessage::Second, r), Some(0x0018_0018));
+        let r = Rect {
+            left: 1,
+            top: 2,
+            right: 25,
+            bottom: 26,
+        };
+        assert_eq!(
+            pack_reply(RectPacking::OriginSize, RectMessage::First, r),
+            Some(0x0002_0001)
+        );
+        assert_eq!(
+            pack_reply(RectPacking::OriginSize, RectMessage::Second, r),
+            Some(0x0018_0018)
+        );
     }
 
     #[test]
     fn an_empty_icon_rectangle_is_not_answered_as_a_failure_code() {
-        let empty = Rect { left: 100, top: 100, right: 100, bottom: 100 };
-        assert_eq!(pack_reply(RectPacking::OriginSize, RectMessage::Second, empty), None);
+        let empty = Rect {
+            left: 100,
+            top: 100,
+            right: 100,
+            bottom: 100,
+        };
+        assert_eq!(
+            pack_reply(RectPacking::OriginSize, RectMessage::Second, empty),
+            None
+        );
     }
 
     #[test]

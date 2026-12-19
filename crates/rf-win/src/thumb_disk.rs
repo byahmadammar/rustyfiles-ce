@@ -70,18 +70,25 @@ impl Key {
     /// `kind` tells the shell's kinds of request apart (one falls back to an icon, one does not).
     pub fn new(path: &Path, size: u64, mtime_ns: u64, px: u32, fit: u32, kind: u8) -> Self {
         let p = path.to_string_lossy().to_lowercase();
-        Self { text: format!("{p}\n{size}\n{mtime_ns}\n{px}\n{fit}\n{kind}") }
+        Self {
+            text: format!("{p}\n{size}\n{mtime_ns}\n{px}\n{fit}\n{kind}"),
+        }
     }
 
     /// 128 bits of the text, two FNV-1a passes with different starts (the name of the cache file).
     fn name(&self) -> String {
-        let (a, b) = (fnv(self.text.as_bytes(), 0xcbf2_9ce4_8422_2325), fnv(self.text.as_bytes(), 0x8422_2325_cbf2_9ce5));
+        let (a, b) = (
+            fnv(self.text.as_bytes(), 0xcbf2_9ce4_8422_2325),
+            fnv(self.text.as_bytes(), 0x8422_2325_cbf2_9ce5),
+        );
         format!("{a:016x}{b:016x}")
     }
 }
 
 fn fnv(bytes: &[u8], start: u64) -> u64 {
-    bytes.iter().fold(start, |h, &b| (h ^ b as u64).wrapping_mul(0x0000_0100_0000_01b3))
+    bytes.iter().fold(start, |h, &b| {
+        (h ^ b as u64).wrapping_mul(0x0000_0100_0000_01b3)
+    })
 }
 
 /// A cache folder with its limit.
@@ -123,7 +130,11 @@ impl Store {
         let path = self.file_of(key);
         let mut f = fs::File::open(&path).ok()?;
         let mut bytes = Vec::new();
-        let age = f.metadata().ok().and_then(|m| m.modified().ok()).and_then(|t| t.elapsed().ok());
+        let age = f
+            .metadata()
+            .ok()
+            .and_then(|m| m.modified().ok())
+            .and_then(|t| t.elapsed().ok());
         if f.read_to_end(&mut bytes).is_err() {
             return None;
         }
@@ -147,14 +158,23 @@ impl Store {
 
     /// Writes the picture for `key`. `true` when a file was made.
     pub fn put(&self, key: &Key, b: &Bgra) -> bool {
-        let Some(bytes) = encode(b, key) else { return false };
+        let Some(bytes) = encode(b, key) else {
+            return false;
+        };
         let path = self.file_of(key);
-        let Some(parent) = path.parent() else { return false };
+        let Some(parent) = path.parent() else {
+            return false;
+        };
         if fs::create_dir_all(parent).is_err() {
             return false;
         }
         static COUNTER: AtomicU64 = AtomicU64::new(0);
-        let tmp = parent.join(format!("{}.{}.{}.tmp", key.name(), std::process::id(), COUNTER.fetch_add(1, Ordering::Relaxed)));
+        let tmp = parent.join(format!(
+            "{}.{}.{}.tmp",
+            key.name(),
+            std::process::id(),
+            COUNTER.fetch_add(1, Ordering::Relaxed)
+        ));
         if fs::write(&tmp, &bytes).is_err() {
             let _ = fs::remove_file(&tmp);
             return false;
@@ -163,7 +183,10 @@ impl Store {
             let _ = fs::remove_file(&tmp);
             return false;
         }
-        let written = self.written_since_trim.fetch_add(bytes.len() as u64, Ordering::Relaxed) + bytes.len() as u64;
+        let written = self
+            .written_since_trim
+            .fetch_add(bytes.len() as u64, Ordering::Relaxed)
+            + bytes.len() as u64;
         let limit = self.limit.load(Ordering::Relaxed);
         if !self.trimmed_once.load(Ordering::Relaxed) || written >= (limit / 32).max(4 << 20) {
             self.trim();
@@ -174,9 +197,13 @@ impl Store {
     /// Every cache file with its size and last-write time (and the stale temporary files, deleted on the way).
     fn walk(&self) -> Vec<(PathBuf, u64, SystemTime)> {
         let mut out = Vec::new();
-        let Ok(top) = fs::read_dir(&self.dir) else { return out };
+        let Ok(top) = fs::read_dir(&self.dir) else {
+            return out;
+        };
         for sub in top.flatten() {
-            let Ok(files) = fs::read_dir(sub.path()) else { continue };
+            let Ok(files) = fs::read_dir(sub.path()) else {
+                continue;
+            };
             for f in files.flatten() {
                 let Ok(m) = f.metadata() else { continue };
                 if !m.is_file() {
@@ -209,7 +236,8 @@ impl Store {
         let victims = eviction_victims(&entries, limit);
         let mut left_files = entries.len() as u64;
         let mut left_bytes: u64 = entries.iter().map(|e| e.1).sum();
-        let sizes: std::collections::HashMap<&PathBuf, u64> = entries.iter().map(|e| (&e.0, e.1)).collect();
+        let sizes: std::collections::HashMap<&PathBuf, u64> =
+            entries.iter().map(|e| (&e.0, e.1)).collect();
         for v in victims {
             if fs::remove_file(&v).is_ok() || !v.exists() {
                 left_files -= 1;
@@ -234,7 +262,10 @@ impl Store {
 
     /// What the last walk found, without walking.
     pub fn known(&self) -> (u64, u64) {
-        (self.last_files.load(Ordering::Relaxed), self.last_bytes.load(Ordering::Relaxed))
+        (
+            self.last_files.load(Ordering::Relaxed),
+            self.last_bytes.load(Ordering::Relaxed),
+        )
     }
 
     /// Deletes every cache file. Returns (files, bytes) that went. A file another process has open stays and goes next time.
@@ -293,12 +324,24 @@ fn encode(b: &Bgra, key: &Key) -> Option<Vec<u8>> {
     let opaque = b.data.chunks_exact(4).all(|p| p[3] == 255);
     let mut payload = Vec::with_capacity(16 * 1024);
     let codec = if opaque {
-        let rgb: Vec<u8> = b.data.chunks_exact(4).flat_map(|p| [p[2], p[1], p[0]]).collect();
-        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut payload, JPEG_QUALITY).write_image(&rgb, b.width, b.height, ExtendedColorType::Rgb8).ok()?;
+        let rgb: Vec<u8> = b
+            .data
+            .chunks_exact(4)
+            .flat_map(|p| [p[2], p[1], p[0]])
+            .collect();
+        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut payload, JPEG_QUALITY)
+            .write_image(&rgb, b.width, b.height, ExtendedColorType::Rgb8)
+            .ok()?;
         Codec::Jpeg
     } else {
-        let rgba: Vec<u8> = b.data.chunks_exact(4).flat_map(|p| [p[2], p[1], p[0], p[3]]).collect();
-        image::codecs::qoi::QoiEncoder::new(&mut payload).write_image(&rgba, b.width, b.height, ExtendedColorType::Rgba8).ok()?;
+        let rgba: Vec<u8> = b
+            .data
+            .chunks_exact(4)
+            .flat_map(|p| [p[2], p[1], p[0], p[3]])
+            .collect();
+        image::codecs::qoi::QoiEncoder::new(&mut payload)
+            .write_image(&rgba, b.width, b.height, ExtendedColorType::Rgba8)
+            .ok()?;
         Codec::Qoi
     };
     let mut v = Vec::with_capacity(payload.len() + key.text.len() + 40);
@@ -330,7 +373,10 @@ fn decode(bytes: &[u8], key: &Key) -> Option<Bgra> {
         1 => Codec::Qoi,
         _ => return None,
     };
-    let u32_at = |at: usize| body.get(at..at + 4).map(|s| u32::from_le_bytes([s[0], s[1], s[2], s[3]]));
+    let u32_at = |at: usize| {
+        body.get(at..at + 4)
+            .map(|s| u32::from_le_bytes([s[0], s[1], s[2], s[3]]))
+    };
     let (w, h, klen) = (u32_at(6)?, u32_at(10)?, u32_at(14)? as usize);
     let kend = 18usize.checked_add(klen)?;
     if body.get(18..kend)? != key.text.as_bytes() {
@@ -341,7 +387,11 @@ fn decode(bytes: &[u8], key: &Key) -> Option<Bgra> {
     if kend + 4 + plen != body.len() {
         return None;
     }
-    let format = if codec == Codec::Jpeg { image::ImageFormat::Jpeg } else { image::ImageFormat::Qoi };
+    let format = if codec == Codec::Jpeg {
+        image::ImageFormat::Jpeg
+    } else {
+        image::ImageFormat::Qoi
+    };
     let img = image::load_from_memory_with_format(payload, format).ok()?;
     let rgba = img.to_rgba8();
     if rgba.width() != w || rgba.height() != h {
@@ -351,7 +401,11 @@ fn decode(bytes: &[u8], key: &Key) -> Option<Bgra> {
     for p in data.chunks_exact_mut(4) {
         p.swap(0, 2);
     }
-    Some(Bgra { width: w, height: h, data })
+    Some(Bgra {
+        width: w,
+        height: h,
+        data,
+    })
 }
 
 // ------------------------------------------------------------- the process's one store
@@ -431,7 +485,17 @@ pub fn key_for(path: &Path, px: u32, fit: u32, kind: u8) -> Option<(Arc<Store>, 
         return Some((store, Key::new(path, bytes, newest, px, fit, kind)));
     }
     let mtime = m.modified().ok()?.duration_since(UNIX_EPOCH).ok()?;
-    Some((store, Key::new(path, m.len(), mtime.as_nanos().min(u64::MAX as u128) as u64, px, fit, kind)))
+    Some((
+        store,
+        Key::new(
+            path,
+            m.len(),
+            mtime.as_nanos().min(u64::MAX as u128) as u64,
+            px,
+            fit,
+            kind,
+        ),
+    ))
 }
 
 /// What a folder's own picture is drawn from: the bytes its entries hold, and the newest time among them and the folder.
@@ -443,7 +507,14 @@ pub fn key_for(path: &Path, px: u32, fit: u32, kind: u8) -> Option<(Arc<Store>, 
 /// when the folder or one of its entries cannot be read.
 fn folder_facts(dir: &Path) -> Option<(u64, u64)> {
     let mut bytes = 0u64;
-    let mut newest = fs::metadata(dir).ok()?.modified().ok()?.duration_since(UNIX_EPOCH).ok()?.as_nanos().min(u64::MAX as u128) as u64;
+    let mut newest = fs::metadata(dir)
+        .ok()?
+        .modified()
+        .ok()?
+        .duration_since(UNIX_EPOCH)
+        .ok()?
+        .as_nanos()
+        .min(u64::MAX as u128) as u64;
     let mut entries = 0usize;
     for e in fs::read_dir(dir).ok()? {
         let Ok(e) = e else { return None };
@@ -465,7 +536,9 @@ fn folder_facts(dir: &Path) -> Option<(u64, u64)> {
 
 /// `get` that cannot take its caller down.
 pub fn get_safe(store: &Store, key: &Key) -> Option<Bgra> {
-    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| store.get(key))).ok().flatten()
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| store.get(key)))
+        .ok()
+        .flatten()
 }
 
 /// `put` that cannot take its caller down.
@@ -487,7 +560,9 @@ pub fn put_later(store: Arc<Store>, key: Key, b: Arc<Bgra>) {
             .spawn(move || {
                 // (lowest CPU and I/O priority, as the thumbnail workers)
                 unsafe {
-                    use windows::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_MODE_BACKGROUND_BEGIN};
+                    use windows::Win32::System::Threading::{
+                        GetCurrentThread, SetThreadPriority, THREAD_MODE_BACKGROUND_BEGIN,
+                    };
                     let _ = SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN);
                 }
                 for (store, key, b) in rx {
@@ -524,10 +599,19 @@ mod tests {
         for y in 0..h {
             for x in 0..w {
                 let a = if alpha && x > w / 2 { 100 } else { 255 };
-                data.extend_from_slice(&[(x * 255 / w) as u8, (y * 255 / h) as u8, ((x ^ y) & 255) as u8, a]);
+                data.extend_from_slice(&[
+                    (x * 255 / w) as u8,
+                    (y * 255 / h) as u8,
+                    ((x ^ y) & 255) as u8,
+                    a,
+                ]);
             }
         }
-        Bgra { width: w, height: h, data }
+        Bgra {
+            width: w,
+            height: h,
+            data,
+        }
     }
 
     fn key(n: u64) -> Key {
@@ -539,13 +623,36 @@ mod tests {
         let base = key(1);
         assert_eq!(base.name(), key(1).name());
         assert_ne!(base.name(), key(2).name(), "last-write time");
-        assert_ne!(base.name(), Key::new(Path::new(r"C:\Pictures\A.jpg"), 1001, 1, 256, 0, 1).name(), "size");
-        assert_ne!(base.name(), Key::new(Path::new(r"C:\Pictures\A.jpg"), 1000, 1, 128, 0, 1).name(), "thumbnail size");
-        assert_ne!(base.name(), Key::new(Path::new(r"C:\Pictures\A.jpg"), 1000, 1, 256, 96, 1).name(), "fit");
-        assert_ne!(base.name(), Key::new(Path::new(r"C:\Pictures\A.jpg"), 1000, 1, 256, 0, 2).name(), "kind");
-        assert_ne!(base.name(), Key::new(Path::new(r"C:\Pictures\B.jpg"), 1000, 1, 256, 0, 1).name(), "path");
+        assert_ne!(
+            base.name(),
+            Key::new(Path::new(r"C:\Pictures\A.jpg"), 1001, 1, 256, 0, 1).name(),
+            "size"
+        );
+        assert_ne!(
+            base.name(),
+            Key::new(Path::new(r"C:\Pictures\A.jpg"), 1000, 1, 128, 0, 1).name(),
+            "thumbnail size"
+        );
+        assert_ne!(
+            base.name(),
+            Key::new(Path::new(r"C:\Pictures\A.jpg"), 1000, 1, 256, 96, 1).name(),
+            "fit"
+        );
+        assert_ne!(
+            base.name(),
+            Key::new(Path::new(r"C:\Pictures\A.jpg"), 1000, 1, 256, 0, 2).name(),
+            "kind"
+        );
+        assert_ne!(
+            base.name(),
+            Key::new(Path::new(r"C:\Pictures\B.jpg"), 1000, 1, 256, 0, 1).name(),
+            "path"
+        );
         // (Windows paths do not care for case)
-        assert_eq!(base.name(), Key::new(Path::new(r"c:\pictures\a.JPG"), 1000, 1, 256, 0, 1).name());
+        assert_eq!(
+            base.name(),
+            Key::new(Path::new(r"c:\pictures\a.JPG"), 1000, 1, 256, 0, 1).name()
+        );
     }
 
     #[test]
@@ -558,7 +665,13 @@ mod tests {
         assert_eq!((back.width, back.height), (96, 64));
         assert!(back.data.chunks_exact(4).all(|p| p[3] == 255));
         // JPEG is lossy: close, not equal
-        let worst = back.data.iter().zip(&opaque.data).map(|(a, b)| (*a as i32 - *b as i32).abs()).max().unwrap();
+        let worst = back
+            .data
+            .iter()
+            .zip(&opaque.data)
+            .map(|(a, b)| (*a as i32 - *b as i32).abs())
+            .max()
+            .unwrap();
         assert!(worst < 70, "worst channel error {worst}");
 
         let alpha = picture(40, 30, true);
@@ -596,7 +709,10 @@ mod tests {
                     let at = bytes.len() / 2;
                     bytes[at] ^= 0x55;
                 }
-                "garbage" => bytes = b"not a thumbnail at all, but long enough to pass the length check".to_vec(),
+                "garbage" => {
+                    bytes =
+                        b"not a thumbnail at all, but long enough to pass the length check".to_vec()
+                }
                 _ => bytes.clear(),
             }
             fs::write(&p, bytes).unwrap();
@@ -610,10 +726,18 @@ mod tests {
     fn the_oldest_files_go_first_and_nothing_goes_within_the_limit() {
         let t = |s: u64| UNIX_EPOCH + Duration::from_secs(s);
         let e = |n: &str, len: u64, at: u64| (PathBuf::from(n), len, t(at));
-        let entries = vec![e("c", 100, 30), e("a", 100, 10), e("d", 100, 40), e("b", 100, 20)];
+        let entries = vec![
+            e("c", 100, 30),
+            e("a", 100, 10),
+            e("d", 100, 40),
+            e("b", 100, 20),
+        ];
         assert!(eviction_victims(&entries, 400).is_empty());
         // 400 bytes, limit 300: down to 270 means two files go (200 left), oldest first
-        assert_eq!(eviction_victims(&entries, 300), vec![PathBuf::from("a"), PathBuf::from("b")]);
+        assert_eq!(
+            eviction_victims(&entries, 300),
+            vec![PathBuf::from("a"), PathBuf::from("b")]
+        );
         // limit 1000 but a hit renewed nothing: untouched
         assert!(eviction_victims(&entries, 1000).is_empty());
     }
@@ -625,8 +749,12 @@ mod tests {
         let s = Store::new(dir.clone(), 1 << 30);
         for n in 1..=6u64 {
             assert!(s.put(&key(n), &picture(32, 32, true)));
-            let f = fs::OpenOptions::new().write(true).open(s.file_of(&key(n))).unwrap();
-            f.set_modified(UNIX_EPOCH + Duration::from_secs(1_000_000 + n * 100)).unwrap();
+            let f = fs::OpenOptions::new()
+                .write(true)
+                .open(s.file_of(&key(n)))
+                .unwrap();
+            f.set_modified(UNIX_EPOCH + Duration::from_secs(1_000_000 + n * 100))
+                .unwrap();
         }
         let (files, bytes) = s.measure();
         assert_eq!(files, 6);
@@ -650,9 +778,17 @@ mod tests {
         let shard = s.file_of(&key(1)).parent().unwrap().to_path_buf();
         let tmp = shard.join("deadbeef.1.1.tmp");
         fs::write(&tmp, b"half").unwrap();
-        fs::OpenOptions::new().write(true).open(&tmp).unwrap().set_modified(SystemTime::now() - Duration::from_secs(7200)).unwrap();
+        fs::OpenOptions::new()
+            .write(true)
+            .open(&tmp)
+            .unwrap()
+            .set_modified(SystemTime::now() - Duration::from_secs(7200))
+            .unwrap();
         s.measure();
-        assert!(!tmp.exists(), "a crashed writer's file is deleted by a walk");
+        assert!(
+            !tmp.exists(),
+            "a crashed writer's file is deleted by a walk"
+        );
         let (files, bytes) = s.clear();
         assert_eq!(files, 3);
         assert!(bytes > 0);
@@ -686,8 +822,15 @@ mod tests {
         assert_ne!(k1.name(), k2.name(), "a changed file is never shown stale");
         // a folder's own picture is kept as well, under its own kind (issue 1342)
         let (_, d1) = key_for(&dir, 256, 0, 3).expect("a folder's picture");
-        assert_ne!(d1.name(), k1.name(), "a folder and a file are different tiles");
-        assert!(key_for(&f, 1024, 0, 1).is_none(), "a big picture is not kept");
+        assert_ne!(
+            d1.name(),
+            k1.name(),
+            "a folder and a file are different tiles"
+        );
+        assert!(
+            key_for(&f, 1024, 0, 1).is_none(),
+            "a big picture is not kept"
+        );
         configure(Some(dir.join("cache")), false, 64);
         assert!(key_for(&f, 256, 0, 1).is_none(), "switched off");
         let _ = fs::remove_dir_all(dir);
@@ -715,9 +858,17 @@ mod tests {
         // the new cover written into the file that was there: same name, the folder's own time does not move
         let folder_time = fs::metadata(&album).unwrap().modified().unwrap();
         fs::write(&cover, b"new cover, other bytes and a different length").unwrap();
-        assert_eq!(fs::metadata(&album).unwrap().modified().unwrap(), folder_time, "a save-over leaves the folder's own time alone");
+        assert_eq!(
+            fs::metadata(&album).unwrap().modified().unwrap(),
+            folder_time,
+            "a save-over leaves the folder's own time alone"
+        );
         let (_, after) = reading(&album);
-        assert_ne!(before.name(), after.name(), "a folder whose cover was saved over is never shown stale");
+        assert_ne!(
+            before.name(),
+            after.name(),
+            "a folder whose cover was saved over is never shown stale"
+        );
 
         // a file added or removed, and a folder nobody touched, which is read back as the same tile
         let (_, before) = reading(&album);
@@ -730,7 +881,11 @@ mod tests {
         assert_ne!(before.name(), after.name(), "a file removed");
         let (_, kept) = reading(&album);
         let (_, again) = reading(&album);
-        assert_eq!(kept.name(), again.name(), "a folder nobody touched is the same tile");
+        assert_eq!(
+            kept.name(),
+            again.name(),
+            "a folder nobody touched is the same tile"
+        );
         let _ = fs::remove_dir_all(dir);
     }
 
@@ -747,11 +902,17 @@ mod tests {
             fs::write(album.join(format!("f{i}.bin")), b"x").unwrap();
         }
         configure(Some(dir.join("cache")), true, 64);
-        assert!(key_for(&album, 256, 0, 3).is_none(), "a folder past the cap is not read through");
+        assert!(
+            key_for(&album, 256, 0, 3).is_none(),
+            "a folder past the cap is not read through"
+        );
         // one entry short of the cap it is kept, and removing the excess brings it back
         fs::remove_file(album.join(format!("f{MAX_FOLDER_ENTRIES}.bin"))).unwrap();
         configure(Some(dir.join("cache")), true, 64);
-        assert!(key_for(&album, 256, 0, 3).is_some(), "a folder at the cap is kept");
+        assert!(
+            key_for(&album, 256, 0, 3).is_some(),
+            "a folder at the cap is kept"
+        );
         let _ = fs::remove_dir_all(dir);
     }
 }

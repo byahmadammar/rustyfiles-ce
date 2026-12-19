@@ -3,7 +3,9 @@
 //! NOT RUN by the author of this crate (the delete is exercised only through `MemRegistry`).
 
 use windows::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_SUCCESS};
-use windows::Win32::System::Registry::{HKEY, HKEY_CURRENT_USER, KEY_SET_VALUE, RegCloseKey, RegDeleteValueW, RegOpenKeyExW};
+use windows::Win32::System::Registry::{
+    HKEY, HKEY_CURRENT_USER, KEY_SET_VALUE, RegCloseKey, RegDeleteValueW, RegOpenKeyExW,
+};
 use windows::core::w;
 
 use crate::sys::Registry;
@@ -24,7 +26,15 @@ impl Registry for RealRegistry {
     fn delete_shell_value(&mut self) -> Result<bool, String> {
         let mut key = HKEY::default();
         // SAFETY: constant NUL-terminated strings; `key` is a valid out-pointer.
-        let opened = unsafe { RegOpenKeyExW(HKEY_CURRENT_USER, w!(r"Software\Microsoft\Windows NT\CurrentVersion\Winlogon"), None, KEY_SET_VALUE, &mut key) };
+        let opened = unsafe {
+            RegOpenKeyExW(
+                HKEY_CURRENT_USER,
+                w!(r"Software\Microsoft\Windows NT\CurrentVersion\Winlogon"),
+                None,
+                KEY_SET_VALUE,
+                &mut key,
+            )
+        };
         if opened == ERROR_FILE_NOT_FOUND {
             // No Winlogon key for this user: no Shell value either.
             return Ok(false);

@@ -8,10 +8,17 @@ const MAX_CHARS: usize = 100;
 /// on its own included, and for what has no answer worth showing (a division by zero, a number too large to be exact).
 pub fn answer(query: &str) -> Option<String> {
     let query = query.trim();
-    if query.len() > MAX_CHARS || !query.bytes().all(|b| b.is_ascii_digit() || b" .,+-*/()".contains(&b)) {
+    if query.len() > MAX_CHARS
+        || !query
+            .bytes()
+            .all(|b| b.is_ascii_digit() || b" .,+-*/()".contains(&b))
+    {
         return None;
     }
-    let mut p = Parser { rest: query.as_bytes(), operations: 0 };
+    let mut p = Parser {
+        rest: query.as_bytes(),
+        operations: 0,
+    };
     let v = p.sum()?;
     if p.peek().is_some() || p.operations == 0 {
         return None;
@@ -49,7 +56,11 @@ impl Parser<'_> {
             }
             let r = v + w;
             // what is left of two numbers that cancel out is rounding ("0.1+0.2-0.3" is 0)
-            v = if r.abs() < 1e-12 * v.abs().max(w.abs()) { 0.0 } else { r };
+            v = if r.abs() < 1e-12 * v.abs().max(w.abs()) {
+                0.0
+            } else {
+                r
+            };
         }
         Some(v)
     }
@@ -92,11 +103,19 @@ impl Parser<'_> {
                 Some(v)
             }
             _ => {
-                let len = self.rest.iter().take_while(|b| b.is_ascii_digit() || matches!(b, b'.' | b',')).count();
+                let len = self
+                    .rest
+                    .iter()
+                    .take_while(|b| b.is_ascii_digit() || matches!(b, b'.' | b','))
+                    .count();
                 let (number, rest) = self.rest.split_at(len);
                 self.rest = rest;
                 // a second separator ("1.000,5") does not parse: what was meant is not guessed
-                std::str::from_utf8(number).ok()?.replace(',', ".").parse().ok()
+                std::str::from_utf8(number)
+                    .ok()?
+                    .replace(',', ".")
+                    .parse()
+                    .ok()
             }
         }
     }
@@ -149,7 +168,28 @@ mod tests {
 
     #[test]
     fn what_is_not_a_calculation_has_no_answer() {
-        for query in ["", "42", "-5", "(5)", "3,5", "2+", "*2", "(2+3", "2+3)", "()", "2 3", "2(3)", "2**3", "1.000,5+1", "1/0", "1/(1-1)", "10000000000*10000000", "notepad", "7-zip", "*.psd"] {
+        for query in [
+            "",
+            "42",
+            "-5",
+            "(5)",
+            "3,5",
+            "2+",
+            "*2",
+            "(2+3",
+            "2+3)",
+            "()",
+            "2 3",
+            "2(3)",
+            "2**3",
+            "1.000,5+1",
+            "1/0",
+            "1/(1-1)",
+            "10000000000*10000000",
+            "notepad",
+            "7-zip",
+            "*.psd",
+        ] {
             assert_eq!(answer(query), None, "{query}");
         }
         assert_eq!(answer(&"(".repeat(10_000)), None);

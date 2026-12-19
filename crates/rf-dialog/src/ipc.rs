@@ -6,14 +6,25 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
-use windows::Win32::Foundation::{CloseHandle, ERROR_IO_PENDING, ERROR_PIPE_CONNECTED, HANDLE, HMODULE, HWND, WAIT_OBJECT_0};
-use windows::Win32::Storage::FileSystem::{FILE_FLAG_FIRST_PIPE_INSTANCE, FILE_FLAG_OVERLAPPED, PIPE_ACCESS_DUPLEX, ReadFile, WriteFile};
+use windows::Win32::Foundation::{
+    CloseHandle, ERROR_IO_PENDING, ERROR_PIPE_CONNECTED, HANDLE, HMODULE, HWND, WAIT_OBJECT_0,
+};
+use windows::Win32::Storage::FileSystem::{
+    FILE_FLAG_FIRST_PIPE_INSTANCE, FILE_FLAG_OVERLAPPED, PIPE_ACCESS_DUPLEX, ReadFile, WriteFile,
+};
 use windows::Win32::System::IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED};
-use windows::Win32::System::LibraryLoader::{GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, GetModuleFileNameW, GetModuleHandleExW};
-use windows::Win32::System::Pipes::{ConnectNamedPipe, CreateNamedPipeW, GetNamedPipeClientProcessId, PIPE_READMODE_BYTE, PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE, PIPE_WAIT};
+use windows::Win32::System::LibraryLoader::{
+    GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+    GetModuleFileNameW, GetModuleHandleExW,
+};
+use windows::Win32::System::Pipes::{
+    ConnectNamedPipe, CreateNamedPipeW, GetNamedPipeClientProcessId, PIPE_READMODE_BYTE,
+    PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE, PIPE_WAIT,
+};
 use windows::Win32::System::Threading::{CreateEventW, GetCurrentProcessId};
 use windows::Win32::UI::WindowsAndMessaging::{
-    AllowSetForegroundWindow, ASFW_ANY, DispatchMessageW, MSG, MWMO_INPUTAVAILABLE, MsgWaitForMultipleObjectsEx, PM_REMOVE, PeekMessageW, PostQuitMessage, QS_ALLINPUT,
+    ASFW_ANY, AllowSetForegroundWindow, DispatchMessageW, MSG, MWMO_INPUTAVAILABLE,
+    MsgWaitForMultipleObjectsEx, PM_REMOVE, PeekMessageW, PostQuitMessage, QS_ALLINPUT,
     TranslateMessage, WM_QUIT,
 };
 use windows::core::{HSTRING, PCWSTR};
@@ -38,7 +49,9 @@ pub(crate) fn own_dir() -> Option<PathBuf> {
         if n == 0 {
             return None;
         }
-        PathBuf::from(String::from_utf16_lossy(&buf[..n])).parent().map(|p| p.to_path_buf())
+        PathBuf::from(String::from_utf16_lossy(&buf[..n]))
+            .parent()
+            .map(|p| p.to_path_buf())
     }
 }
 
@@ -60,7 +73,9 @@ fn pump_until(event: HANDLE, timeout: Option<Duration>) -> bool {
             return false;
         }
         let ms = left.map_or(u32::MAX, |l| l.as_millis().min(u32::MAX as u128 - 1) as u32);
-        let r = unsafe { MsgWaitForMultipleObjectsEx(Some(&[event]), ms, QS_ALLINPUT, MWMO_INPUTAVAILABLE) };
+        let r = unsafe {
+            MsgWaitForMultipleObjectsEx(Some(&[event]), ms, QS_ALLINPUT, MWMO_INPUTAVAILABLE)
+        };
         if r == WAIT_OBJECT_0 {
             return true;
         }
@@ -104,7 +119,10 @@ fn abandon(pipe: HANDLE, ov: &OVERLAPPED) {
 fn io(pipe: HANDLE, event: HANDLE, buf: &mut [u8], write: bool) -> bool {
     let mut done = 0usize;
     while done < buf.len() {
-        let mut ov = OVERLAPPED { hEvent: event, ..Default::default() };
+        let mut ov = OVERLAPPED {
+            hEvent: event,
+            ..Default::default()
+        };
         let mut n = 0u32;
         let r = unsafe {
             if write {
@@ -151,21 +169,40 @@ fn unguessable() -> String {
 
 /// The image of the process at the other end of `pipe`, when it can be asked.
 fn client_image(pipe: HANDLE) -> Option<PathBuf> {
-    use windows::Win32::System::Threading::{OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW};
+    use windows::Win32::System::Threading::{
+        OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+        QueryFullProcessImageNameW,
+    };
     let mut pid = 0u32;
     unsafe { GetNamedPipeClientProcessId(pipe, &mut pid) }.ok()?;
     let h = Handle(unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }.ok()?);
     let mut buf = vec![0u16; 1024];
     let mut len = buf.len() as u32;
-    unsafe { QueryFullProcessImageNameW(h.0, PROCESS_NAME_WIN32, windows::core::PWSTR(buf.as_mut_ptr()), &mut len) }.ok()?;
-    Some(PathBuf::from(String::from_utf16_lossy(&buf[..len as usize])))
+    unsafe {
+        QueryFullProcessImageNameW(
+            h.0,
+            PROCESS_NAME_WIN32,
+            windows::core::PWSTR(buf.as_mut_ptr()),
+            &mut len,
+        )
+    }
+    .ok()?;
+    Some(PathBuf::from(String::from_utf16_lossy(
+        &buf[..len as usize],
+    )))
 }
 
 /// Whether two paths name one file. Each is resolved first: Windows gives the client's image with every junction resolved, while the
 /// sidecar file keeps the path rustyfiles was started from, and a Scoop install starts it through `scoop\apps\rustyfiles\current`, a
 /// junction to the version's folder, so the two spellings never matched and every app got Windows' own dialog (issue 2173).
 fn same_file(a: &std::path::Path, b: &std::path::Path) -> bool {
-    let plain = |p: &std::path::Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf()).to_string_lossy().trim_start_matches(r"\\?\").to_string();
+    let plain = |p: &std::path::Path| {
+        std::fs::canonicalize(p)
+            .unwrap_or_else(|_| p.to_path_buf())
+            .to_string_lossy()
+            .trim_start_matches(r"\\?\")
+            .to_string()
+    };
     plain(a).eq_ignore_ascii_case(&plain(b))
 }
 
@@ -180,22 +217,36 @@ mod tests {
         std::fs::write(real.join("rustyfiles.exe"), b"x").unwrap();
         std::fs::write(real.join("other.exe"), b"y").unwrap();
         let link = root.join("current");
-        let made = std::process::Command::new("cmd").args(["/C", "mklink", "/J"]).arg(&link).arg(&real).output().is_ok_and(|o| o.status.success());
+        let made = std::process::Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .arg(&link)
+            .arg(&real)
+            .output()
+            .is_ok_and(|o| o.status.success());
         if made {
-            assert!(super::same_file(&real.join("rustyfiles.exe"), &link.join("rustyfiles.exe")));
-            assert!(!super::same_file(&real.join("other.exe"), &link.join("rustyfiles.exe")));
+            assert!(super::same_file(
+                &real.join("rustyfiles.exe"),
+                &link.join("rustyfiles.exe")
+            ));
+            assert!(!super::same_file(
+                &real.join("other.exe"),
+                &link.join("rustyfiles.exe")
+            ));
         }
         let _ = std::fs::remove_dir(&link);
         let _ = std::fs::remove_dir_all(&root);
-        assert!(super::same_file(std::path::Path::new(r"C:\Windows\notepad.exe"), std::path::Path::new(r"\\?\c:\windows\NOTEPAD.EXE")));
+        assert!(super::same_file(
+            std::path::Path::new(r"C:\Windows\notepad.exe"),
+            std::path::Path::new(r"\\?\c:\windows\NOTEPAD.EXE")
+        ));
     }
 }
 
 fn current_user_sid() -> Option<String> {
+    use windows::Win32::Foundation::{HLOCAL, LocalFree};
     use windows::Win32::Security::Authorization::ConvertSidToStringSidW;
     use windows::Win32::Security::{GetTokenInformation, TOKEN_QUERY, TOKEN_USER, TokenUser};
     use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
-    use windows::Win32::Foundation::{HLOCAL, LocalFree};
     use windows::core::PWSTR;
     unsafe {
         let mut token = HANDLE::default();
@@ -207,7 +258,14 @@ fn current_user_sid() -> Option<String> {
             return None;
         }
         let mut buf = vec![0u8; len as usize];
-        GetTokenInformation(token, TokenUser, Some(buf.as_mut_ptr() as *mut c_void), len, &mut len).ok()?;
+        GetTokenInformation(
+            token,
+            TokenUser,
+            Some(buf.as_mut_ptr() as *mut c_void),
+            len,
+            &mut len,
+        )
+        .ok()?;
         let tu = &*(buf.as_ptr() as *const TOKEN_USER);
         let mut s = PWSTR::null();
         ConvertSidToStringSidW(tu.User.Sid, &mut s).ok()?;
@@ -221,19 +279,34 @@ fn current_user_sid() -> Option<String> {
 /// own dialog instead).
 pub fn pick(req: &Request, owner: HWND) -> Option<Response> {
     static N: AtomicU32 = AtomicU32::new(0);
-    let name = format!(r"\\.\pipe\rustyfiles-ce-pick-{}-{}-{}", unsafe { GetCurrentProcessId() }, N.fetch_add(1, Ordering::Relaxed), unguessable());
+    let name = format!(
+        r"\\.\pipe\rustyfiles-ce-pick-{}-{}-{}",
+        unsafe { GetCurrentProcessId() },
+        N.fetch_add(1, Ordering::Relaxed),
+        unguessable()
+    );
     // next to the DLL (a dev build), or where the sidecar file says (the registered copy)
     let dir = own_dir()?;
     let exe = Some(dir.join("rustyfiles.exe"))
         .filter(|p| p.exists())
-        .or_else(|| std::fs::read_to_string(dir.join("rustyfiles-exe.txt")).ok().map(|s| PathBuf::from(s.trim())).filter(|p| p.exists()));
+        .or_else(|| {
+            std::fs::read_to_string(dir.join("rustyfiles-exe.txt"))
+                .ok()
+                .map(|s| PathBuf::from(s.trim()))
+                .filter(|p| p.exists())
+        });
     let Some(exe) = exe else {
-        crate::log(&format!("pick: no rustyfiles.exe found from {}", dir.display()));
+        crate::log(&format!(
+            "pick: no rustyfiles.exe found from {}",
+            dir.display()
+        ));
         return None;
     };
     unsafe {
         use windows::Win32::Foundation::{HLOCAL, LocalFree};
-        use windows::Win32::Security::Authorization::{ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1};
+        use windows::Win32::Security::Authorization::{
+            ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
+        };
         use windows::Win32::Security::{PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES};
         // Fail closed (Codex A12): never create a named pipe with a default (`None`) DACL.
         let Some(sid) = current_user_sid().filter(|s| s.starts_with("S-1-")) else {
@@ -242,7 +315,13 @@ pub fn pick(req: &Request, owner: HWND) -> Option<Response> {
         };
         let mut sd = PSECURITY_DESCRIPTOR::default();
         let sddl = HSTRING::from(format!("D:P(A;;GA;;;{sid})(A;;GA;;;SY)(A;;GA;;;BA)"));
-        if ConvertStringSecurityDescriptorToSecurityDescriptorW(&sddl, SDDL_REVISION_1, &mut sd, None).is_err()
+        if ConvertStringSecurityDescriptorToSecurityDescriptorW(
+            &sddl,
+            SDDL_REVISION_1,
+            &mut sd,
+            None,
+        )
+        .is_err()
             || sd.0.is_null()
         {
             crate::log("pick: aborted named pipe creation — SDDL conversion failed");
@@ -274,12 +353,18 @@ pub fn pick(req: &Request, owner: HWND) -> Option<Response> {
         let event = Handle(CreateEventW(None, true, false, None).ok()?);
         // rustyfiles' window has to come to the front over this app
         let _ = AllowSetForegroundWindow(ASFW_ANY);
-        if let Err(e) = std::process::Command::new(&exe).args(["--pick", &name]).spawn() {
+        if let Err(e) = std::process::Command::new(&exe)
+            .args(["--pick", &name])
+            .spawn()
+        {
             crate::log(&format!("pick: can't start {}: {e}", exe.display()));
             return None;
         }
 
-        let mut ov = OVERLAPPED { hEvent: event.0, ..Default::default() };
+        let mut ov = OVERLAPPED {
+            hEvent: event.0,
+            ..Default::default()
+        };
         match ConnectNamedPipe(pipe.0, Some(&mut ov)) {
             Ok(()) => {}
             Err(e) if e.code() == ERROR_PIPE_CONNECTED.to_hresult() => {}
@@ -299,7 +384,10 @@ pub fn pick(req: &Request, owner: HWND) -> Option<Response> {
         match client_image(pipe.0) {
             Some(img) if same_file(&img, &exe) => {}
             other => {
-                crate::log(&format!("pick: the pipe's other end is not rustyfiles ({:?}); Windows' dialog instead", other));
+                crate::log(&format!(
+                    "pick: the pipe's other end is not rustyfiles ({:?}); Windows' dialog instead",
+                    other
+                ));
                 return None;
             }
         }

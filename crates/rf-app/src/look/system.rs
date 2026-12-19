@@ -24,7 +24,10 @@ pub fn parse_look_args(args: &[&str]) -> Option<(PathBuf, ShowOpts)> {
     if path.is_empty() {
         return None;
     }
-    Some((PathBuf::from(path), parse_opts(args.get(2).copied().unwrap_or(""))))
+    Some((
+        PathBuf::from(path),
+        parse_opts(args.get(2).copied().unwrap_or("")),
+    ))
 }
 
 fn parse_opts(s: &str) -> ShowOpts {
@@ -41,7 +44,12 @@ fn parse_opts(s: &str) -> ShowOpts {
 
 /// Çalışan örneğe gönderilecek ileti.
 pub fn ipc_message(path: &Path, o: ShowOpts) -> String {
-    let opts = [(o.topmost, "top"), (o.pin, "pin")].iter().filter(|(on, _)| *on).map(|(_, n)| *n).collect::<Vec<_>>().join(",");
+    let opts = [(o.topmost, "top"), (o.pin, "pin")]
+        .iter()
+        .filter(|(on, _)| *on)
+        .map(|(_, n)| *n)
+        .collect::<Vec<_>>()
+        .join(",");
     format!("{IPC_PREFIX}{opts}|{}", path.display())
 }
 
@@ -59,27 +67,49 @@ pub struct LookFilter {
 }
 
 fn ext_list(s: &str) -> Vec<String> {
-    s.split([';', ',', ' ']).map(|e| e.trim().trim_start_matches('.').to_ascii_lowercase()).filter(|e| !e.is_empty()).collect()
+    s.split([';', ',', ' '])
+        .map(|e| e.trim().trim_start_matches('.').to_ascii_lowercase())
+        .filter(|e| !e.is_empty())
+        .collect()
 }
 
 impl LookFilter {
     pub fn new(allow_mode: bool, allowlist: &str, blocklist: &str) -> LookFilter {
-        LookFilter { allow_mode, allow: ext_list(allowlist), block: ext_list(blocklist) }
+        LookFilter {
+            allow_mode,
+            allow: ext_list(allowlist),
+            block: ext_list(blocklist),
+        }
     }
 
     pub fn from_settings(s: &LookSettings) -> LookFilter {
-        LookFilter::new(s.look_ext_allow_mode, &s.look_ext_allowlist, &s.look_ext_blocklist)
+        LookFilter::new(
+            s.look_ext_allow_mode,
+            &s.look_ext_allowlist,
+            &s.look_ext_blocklist,
+        )
     }
 
     pub fn allows(&self, name: &str) -> bool {
-        let ext = Path::new(name).extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
-        if self.allow_mode { self.allow.contains(&ext) } else { !self.block.contains(&ext) }
+        let ext = Path::new(name)
+            .extension()
+            .and_then(|e| e.to_str())
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        if self.allow_mode {
+            self.allow.contains(&ext)
+        } else {
+            !self.block.contains(&ext)
+        }
     }
 }
 
 /// Süzgeçten geçerse gösterir.
 pub fn show_filtered(path: PathBuf, opts: ShowOpts, cx: &mut App) {
-    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
     if !LookFilter::from_settings(cx.global::<LookSettings>()).allows(&name) {
         return;
     }
@@ -111,7 +141,9 @@ pub fn quicklook_running() -> bool {
 pub fn sync(cx: &mut App) {
     let want = cx.global::<LookSettings>().look_system_wide;
     let force = cx.global::<LookSettings>().look_ignore_quicklook;
-    let running = cx.try_global::<LookSystem>().is_some_and(|s| s.hook.is_some());
+    let running = cx
+        .try_global::<LookSystem>()
+        .is_some_and(|s| s.hook.is_some());
     if want && !running {
         if quicklook_running() && !force {
             log::info!("look: QuickLook çalışıyor, sistem geneli kısayol başlatılmadı");
@@ -134,7 +166,9 @@ fn start(cx: &mut App) {
         }
         rf_win::shell::ensure_com();
         let path = match ev.action {
-            LookAction::Toggle | LookAction::SelectionMoved => rf_win::look::target::selected_path(ev.target, ev.hwnd),
+            LookAction::Toggle | LookAction::SelectionMoved => {
+                rf_win::look::target::selected_path(ev.target, ev.hwnd)
+            }
             _ => None,
         };
         let _ = tx.unbounded_send(HookMsg { ev, path });
@@ -198,8 +232,14 @@ fn watch_selection(cx: &mut App) {
     }
     cx.spawn(async move |cx| {
         loop {
-            cx.background_executor().timer(Duration::from_millis(300)).await;
-            let src = cx.update(|cx| LookManager::is_visible(cx).then(|| cx.default_global::<LookSystem>().source).flatten());
+            cx.background_executor()
+                .timer(Duration::from_millis(300))
+                .await;
+            let src = cx.update(|cx| {
+                LookManager::is_visible(cx)
+                    .then(|| cx.default_global::<LookSystem>().source)
+                    .flatten()
+            });
             let Some((kind, hwnd)) = src else { break };
             let path = cx
                 .background_spawn(async move {
@@ -225,8 +265,20 @@ mod tests {
 
     #[test]
     fn look_cli_args() {
-        assert_eq!(parse_look_args(&["--look", r"C:\a b\x.mp4", "top,pin"]), Some((PathBuf::from(r"C:\a b\x.mp4"), ShowOpts { topmost: true, pin: true })));
-        assert_eq!(parse_look_args(&["--look", r"C:\x.png"]), Some((PathBuf::from(r"C:\x.png"), ShowOpts::default())));
+        assert_eq!(
+            parse_look_args(&["--look", r"C:\a b\x.mp4", "top,pin"]),
+            Some((
+                PathBuf::from(r"C:\a b\x.mp4"),
+                ShowOpts {
+                    topmost: true,
+                    pin: true
+                }
+            ))
+        );
+        assert_eq!(
+            parse_look_args(&["--look", r"C:\x.png"]),
+            Some((PathBuf::from(r"C:\x.png"), ShowOpts::default()))
+        );
         assert_eq!(parse_look_args(&[r"C:\x"]), None);
         assert_eq!(parse_look_args(&["--look"]), None);
     }
@@ -251,8 +303,23 @@ mod tests {
 
     #[test]
     fn ipc_message_round_trip() {
-        let m = super::ipc_message(&PathBuf::from(r"C:\a\b.jpg"), ShowOpts { topmost: true, pin: false });
-        assert_eq!(super::parse_ipc(&m), Some((PathBuf::from(r"C:\a\b.jpg"), ShowOpts { topmost: true, pin: false })));
+        let m = super::ipc_message(
+            &PathBuf::from(r"C:\a\b.jpg"),
+            ShowOpts {
+                topmost: true,
+                pin: false,
+            },
+        );
+        assert_eq!(
+            super::parse_ipc(&m),
+            Some((
+                PathBuf::from(r"C:\a\b.jpg"),
+                ShowOpts {
+                    topmost: true,
+                    pin: false
+                }
+            ))
+        );
         assert_eq!(super::parse_ipc(r"C:\klasör"), None);
     }
 }

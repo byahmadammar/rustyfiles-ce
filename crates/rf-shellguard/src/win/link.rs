@@ -3,7 +3,10 @@
 //! the test's process id in them), which touches nothing of Windows'.
 
 use windows::Win32::Foundation::{CloseHandle, HANDLE};
-use windows::Win32::System::Threading::{EVENT_MODIFY_STATE, OpenEventW, SYNCHRONIZATION_ACCESS_RIGHTS, SYNCHRONIZATION_SYNCHRONIZE, SetEvent};
+use windows::Win32::System::Threading::{
+    EVENT_MODIFY_STATE, OpenEventW, SYNCHRONIZATION_ACCESS_RIGHTS, SYNCHRONIZATION_SYNCHRONIZE,
+    SetEvent,
+};
 use windows::core::PCWSTR;
 
 use super::wide;
@@ -18,14 +21,21 @@ pub struct RealLink {
 
 impl RealLink {
     pub fn new(ready_name: &str, done_name: &str) -> RealLink {
-        RealLink { ready_name: ready_name.to_string(), done_name: done_name.to_string(), ready: None, done: None }
+        RealLink {
+            ready_name: ready_name.to_string(),
+            done_name: done_name.to_string(),
+            ready: None,
+            done: None,
+        }
     }
 }
 
 fn open(name: &str, rights: SYNCHRONIZATION_ACCESS_RIGHTS) -> Result<isize, String> {
     let w = wide(name);
     // SAFETY: `w` is NUL-terminated and outlives the call.
-    unsafe { OpenEventW(rights, false, PCWSTR(w.as_ptr())) }.map(|h| h.0 as isize).map_err(|e| format!("{name}: {e}"))
+    unsafe { OpenEventW(rights, false, PCWSTR(w.as_ptr())) }
+        .map(|h| h.0 as isize)
+        .map_err(|e| format!("{name}: {e}"))
 }
 
 impl HostLink for RealLink {
@@ -41,7 +51,9 @@ impl HostLink for RealLink {
     }
 
     fn confirm_ready(&mut self) -> Result<(), String> {
-        let Some(h) = self.ready else { return Err("not armed".into()) };
+        let Some(h) = self.ready else {
+            return Err("not armed".into());
+        };
         // SAFETY: the handle was opened by `arm` and is closed in `drop`.
         unsafe { SetEvent(HANDLE(h as *mut _)) }.map_err(|e| e.to_string())
     }

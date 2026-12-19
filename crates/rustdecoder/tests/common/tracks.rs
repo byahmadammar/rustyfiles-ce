@@ -18,17 +18,42 @@ pub fn make(name: &str, freqs: &[u32], acodec: &[&str], extra: &[&str]) -> PathB
         return out;
     }
     let tmp = out.with_file_name(format!("part-{name}"));
-    let tmp = tmp.with_file_name(format!("{}{:?}-{}", std::process::id(), std::thread::current().id(), tmp.file_name().unwrap().to_string_lossy()));
+    let tmp = tmp.with_file_name(format!(
+        "{}{:?}-{}",
+        std::process::id(),
+        std::thread::current().id(),
+        tmp.file_name().unwrap().to_string_lossy()
+    ));
     let mut c = Command::new("ffmpeg");
-    c.args(["-y", "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=25"]);
+    c.args([
+        "-y",
+        "-v",
+        "error",
+        "-f",
+        "lavfi",
+        "-i",
+        "testsrc2=size=320x180:rate=25",
+    ]);
     for f in freqs {
-        c.args(["-f", "lavfi", "-i"]).arg(format!("sine=f={f}:r=48000:d=2"));
+        c.args(["-f", "lavfi", "-i"])
+            .arg(format!("sine=f={f}:r=48000:d=2"));
     }
     c.args(["-map", "0:v"]);
     for i in 0..freqs.len() {
         c.args(["-map", &format!("{}:a", i + 1)]);
     }
-    c.args(["-t", "2", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-preset", "ultrafast", "-g", "12"]);
+    c.args([
+        "-t",
+        "2",
+        "-c:v",
+        "libx264",
+        "-pix_fmt",
+        "yuv420p",
+        "-preset",
+        "ultrafast",
+        "-g",
+        "12",
+    ]);
     c.args(acodec).args(extra);
     if name.ends_with(".mxf") {
         c.args(["-f", "mxf"]);
@@ -52,8 +77,20 @@ pub fn two_languages(ext: &str, acodec: &[&str]) -> PathBuf {
         &[440, 880],
         acodec,
         &[
-            "-metadata:s:a:0", "language=tur", "-metadata:s:a:1", "language=eng", "-metadata:s:a:0", "title=Turkce", "-metadata:s:a:1", "title=English",
-            "-metadata:s:a:0", "handler_name=Turkce", "-metadata:s:a:1", "handler_name=English", "-disposition:a:1", "default",
+            "-metadata:s:a:0",
+            "language=tur",
+            "-metadata:s:a:1",
+            "language=eng",
+            "-metadata:s:a:0",
+            "title=Turkce",
+            "-metadata:s:a:1",
+            "title=English",
+            "-metadata:s:a:0",
+            "handler_name=Turkce",
+            "-metadata:s:a:1",
+            "handler_name=English",
+            "-disposition:a:1",
+            "default",
         ],
     )
 }
@@ -73,4 +110,3 @@ pub fn zero_cross_freq(x: &[f32], ch: usize, rate: u32) -> f64 {
     }
     (n - 1) as f64 * rate as f64 / (last - first.unwrap())
 }
-

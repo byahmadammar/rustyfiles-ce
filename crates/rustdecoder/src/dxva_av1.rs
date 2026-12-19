@@ -161,7 +161,15 @@ pub fn tile_bytes(v: &[Tile]) -> &[u8] {
 pub fn make_tiles(entries: &[TileEntry], group_offset: usize) -> Vec<Tile> {
     entries
         .iter()
-        .map(|e| Tile { data_offset: (group_offset + e.offset) as u32, data_size: e.size as u32, row: e.row, column: e.col, reserved16: 0, anchor_frame: 0xff, reserved8: 0 })
+        .map(|e| Tile {
+            data_offset: (group_offset + e.offset) as u32,
+            data_size: e.size as u32,
+            row: e.row,
+            column: e.col,
+            reserved16: 0,
+            anchor_frame: 0xff,
+            reserved8: 0,
+        })
         .collect()
 }
 
@@ -180,7 +188,10 @@ pub fn pic_params(p: &PicInfo) -> PicParams {
     let h = p.header;
     let s = p.seq;
     let b = |x: bool| x as u32;
-    let mut frame_refs = [PicEntry { index: 0xff, ..Default::default() }; 7];
+    let mut frame_refs = [PicEntry {
+        index: 0xff,
+        ..Default::default()
+    }; 7];
     if !h.frame_is_intra {
         for i in 0..7 {
             let slot = h.ref_frame_idx[i] as usize;
@@ -192,7 +203,11 @@ pub fn pic_params(p: &PicInfo) -> PicParams {
                 height: p.slot_dims[slot].1,
                 wmmat,
                 global_motion_flags: (h.gm_type[rf] == 0) as u8 | h.gm_type[rf] << 1,
-                index: if p.slots[slot].is_some() { slot as u8 } else { 0xff },
+                index: if p.slots[slot].is_some() {
+                    slot as u8
+                } else {
+                    0xff
+                },
                 reserved16: 0,
             };
         }
@@ -203,7 +218,13 @@ pub fn pic_params(p: &PicInfo) -> PicParams {
             map[i] = sf as u8;
         }
     }
-    let mut tiles = Tiles { cols: h.tile_cols as u8, rows: h.tile_rows as u8, context_update_id: h.context_update_tile_id as u16, widths: [0; 64], heights: [0; 64] };
+    let mut tiles = Tiles {
+        cols: h.tile_cols as u8,
+        rows: h.tile_rows as u8,
+        context_update_id: h.context_update_tile_id as u16,
+        widths: [0; 64],
+        heights: [0; 64],
+    };
     for (i, w) in h.tile_widths_sb.iter().enumerate() {
         tiles.widths[i] = *w as u16;
     }
@@ -312,7 +333,12 @@ pub fn pic_params(p: &PicInfo) -> PicParams {
         seq_profile: s.profile,
         tiles,
         coding,
-        format: h.frame_type | (h.show_frame as u8) << 2 | (h.showable_frame as u8) << 3 | (s.subsampling_x as u8) << 4 | (s.subsampling_y as u8) << 5 | (s.mono_chrome as u8) << 6,
+        format: h.frame_type
+            | (h.show_frame as u8) << 2
+            | (h.showable_frame as u8) << 3
+            | (s.subsampling_x as u8) << 4
+            | (s.subsampling_y as u8) << 5
+            | (s.mono_chrome as u8) << 6,
         primary_ref_frame: h.primary_ref_frame,
         order_hint: h.order_hint as u8,
         order_hint_bits: s.order_hint_bits as u8,
@@ -323,7 +349,10 @@ pub fn pic_params(p: &PicInfo) -> PicParams {
             filter_level_u: h.loop_filter_level[2],
             filter_level_v: h.loop_filter_level[3],
             sharpness_level: h.sharpness,
-            control_flags: h.lf_delta_enabled as u8 | (h.lf_delta_update as u8) << 1 | (h.delta_lf_multi as u8) << 2 | (h.delta_lf_present as u8) << 3,
+            control_flags: h.lf_delta_enabled as u8
+                | (h.lf_delta_update as u8) << 1
+                | (h.delta_lf_multi as u8) << 2
+                | (h.delta_lf_present as u8) << 3,
             ref_deltas: h.ref_deltas,
             mode_deltas: h.mode_deltas,
             delta_lf_res: h.delta_lf_res,
@@ -344,10 +373,17 @@ pub fn pic_params(p: &PicInfo) -> PicParams {
             qm_v: if h.using_qmatrix { h.qm_v } else { 0xff },
             reserved16: 0,
         },
-        cdef: Cdef { control_flags: h.cdef_damping_minus_3 | h.cdef_bits << 2, y_strengths: ystr, uv_strengths: uvstr },
+        cdef: Cdef {
+            control_flags: h.cdef_damping_minus_3 | h.cdef_bits << 2,
+            y_strengths: ystr,
+            uv_strengths: uvstr,
+        },
         interp_filter: h.interpolation_filter,
         segmentation: Segmentation {
-            control_flags: h.seg.enabled as u8 | (h.seg.update_map as u8) << 1 | (h.seg.update_data as u8) << 2 | (h.seg.temporal_update as u8) << 3,
+            control_flags: h.seg.enabled as u8
+                | (h.seg.update_map as u8) << 1
+                | (h.seg.update_data as u8) << 2
+                | (h.seg.temporal_update as u8) << 3,
             reserved24: [0; 3],
             feature_mask: mask,
             feature_data: h.seg.feature_data,

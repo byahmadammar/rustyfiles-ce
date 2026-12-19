@@ -35,7 +35,12 @@ pub struct ClockFormats {
 impl Default for ClockFormats {
     /// What a machine without readable locale data shows: 24 hour time and a day-first date.
     fn default() -> Self {
-        ClockFormats { time: "HH:mm".into(), date: "dd.MM.yyyy".into(), am: "AM".into(), pm: "PM".into() }
+        ClockFormats {
+            time: "HH:mm".into(),
+            date: "dd.MM.yyyy".into(),
+            am: "AM".into(),
+            pm: "PM".into(),
+        }
     }
 }
 
@@ -51,10 +56,36 @@ pub struct LocaleNames {
 impl Default for LocaleNames {
     fn default() -> Self {
         Self {
-            days_full: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"].map(String::from),
+            days_full: [
+                "Monday",
+                "Tuesday",
+                "Wednesday",
+                "Thursday",
+                "Friday",
+                "Saturday",
+                "Sunday",
+            ]
+            .map(String::from),
             days_short: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map(String::from),
-            months_full: ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"].map(String::from),
-            months_short: ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"].map(String::from),
+            months_full: [
+                "January",
+                "February",
+                "March",
+                "April",
+                "May",
+                "June",
+                "July",
+                "August",
+                "September",
+                "October",
+                "November",
+                "December",
+            ]
+            .map(String::from),
+            months_short: [
+                "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+            ]
+            .map(String::from),
         }
     }
 }
@@ -81,7 +112,13 @@ pub fn format_pattern(pattern: &str, t: &ClockTime, am: &str, pm: &str) -> Strin
 }
 
 /// Like [`format_pattern`], resolving `ddd`/`dddd` (short/full weekday) and `MMM`/`MMMM` (short/full month) when `names` is given.
-pub fn format_pattern_named(pattern: &str, t: &ClockTime, am: &str, pm: &str, names: Option<&LocaleNames>) -> String {
+pub fn format_pattern_named(
+    pattern: &str,
+    t: &ClockTime,
+    am: &str,
+    pm: &str,
+    names: Option<&LocaleNames>,
+) -> String {
     let chars: Vec<char> = pattern.chars().collect();
     let mut out = String::new();
     let mut i = 0;
@@ -114,19 +151,29 @@ pub fn format_pattern_named(pattern: &str, t: &ClockTime, am: &str, pm: &str, na
         while chars.get(i + n) == Some(&c) {
             n += 1;
         }
-        let hour12 = if t.hour.is_multiple_of(12) { 12 } else { t.hour % 12 };
+        let hour12 = if t.hour.is_multiple_of(12) {
+            12
+        } else {
+            t.hour % 12
+        };
         let two = |v: u32| format!("{v:02}");
         match c {
             'd' => match (n, names) {
                 (1, _) => out.push_str(&t.day.to_string()),
                 (3, Some(ln)) => out.push_str(&ln.days_short[weekday_mon0(t.year, t.month, t.day)]),
-                (4.., Some(ln)) => out.push_str(&ln.days_full[weekday_mon0(t.year, t.month, t.day)]),
+                (4.., Some(ln)) => {
+                    out.push_str(&ln.days_full[weekday_mon0(t.year, t.month, t.day)])
+                }
                 _ => out.push_str(&two(t.day as u32)),
             },
             'M' => match (n, names) {
                 (1, _) => out.push_str(&t.month.to_string()),
-                (3, Some(ln)) => out.push_str(&ln.months_short[(t.month as usize).clamp(1, 12) - 1]),
-                (4.., Some(ln)) => out.push_str(&ln.months_full[(t.month as usize).clamp(1, 12) - 1]),
+                (3, Some(ln)) => {
+                    out.push_str(&ln.months_short[(t.month as usize).clamp(1, 12) - 1])
+                }
+                (4.., Some(ln)) => {
+                    out.push_str(&ln.months_full[(t.month as usize).clamp(1, 12) - 1])
+                }
                 _ => out.push_str(&two(t.month as u32)),
             },
             'y' => match n {
@@ -134,10 +181,26 @@ pub fn format_pattern_named(pattern: &str, t: &ClockTime, am: &str, pm: &str, na
                 2 => out.push_str(&two((t.year % 100) as u32)),
                 _ => out.push_str(&format!("{:04}", t.year)),
             },
-            'h' => out.push_str(&if n == 1 { hour12.to_string() } else { two(hour12 as u32) }),
-            'H' => out.push_str(&if n == 1 { t.hour.to_string() } else { two(t.hour as u32) }),
-            'm' => out.push_str(&if n == 1 { t.minute.to_string() } else { two(t.minute as u32) }),
-            's' => out.push_str(&if n == 1 { t.second.to_string() } else { two(t.second as u32) }),
+            'h' => out.push_str(&if n == 1 {
+                hour12.to_string()
+            } else {
+                two(hour12 as u32)
+            }),
+            'H' => out.push_str(&if n == 1 {
+                t.hour.to_string()
+            } else {
+                two(t.hour as u32)
+            }),
+            'm' => out.push_str(&if n == 1 {
+                t.minute.to_string()
+            } else {
+                two(t.minute as u32)
+            }),
+            's' => out.push_str(&if n == 1 {
+                t.second.to_string()
+            } else {
+                two(t.second as u32)
+            }),
             't' => {
                 let word = if t.hour < 12 { am } else { pm };
                 if n == 1 {
@@ -155,7 +218,10 @@ pub fn format_pattern_named(pattern: &str, t: &ClockTime, am: &str, pm: &str, na
 
 /// The two lines for a moment and a locale's formats.
 pub fn lines(t: &ClockTime, f: &ClockFormats) -> ClockLines {
-    ClockLines { time: format_pattern(&f.time, t, &f.am, &f.pm), date: format_pattern(&f.date, t, &f.am, &f.pm) }
+    ClockLines {
+        time: format_pattern(&f.time, t, &f.am, &f.pm),
+        date: format_pattern(&f.date, t, &f.am, &f.pm),
+    }
 }
 
 /// How long until the minute changes (at least 1 ms, so a timer set from it never fires early and shows the old minute).
@@ -175,7 +241,10 @@ pub struct OtherClock {
 /// The additional clocks that are switched on (`HKCU\Control Panel\TimeDate\AdditionalClocks\1` and `\2`), in their order. A clock
 /// whose time zone Windows no longer knows is left out. A few registry reads: cheap, but not for every frame.
 pub fn other_clocks() -> Vec<OtherClock> {
-    let Ok(root) = windows_registry::CURRENT_USER.open(r"Control Panel\TimeDate\AdditionalClocks") else { return Vec::new() };
+    let Ok(root) = windows_registry::CURRENT_USER.open(r"Control Panel\TimeDate\AdditionalClocks")
+    else {
+        return Vec::new();
+    };
     ["1", "2"]
         .iter()
         .filter_map(|k| {
@@ -192,7 +261,9 @@ pub fn other_clocks() -> Vec<OtherClock> {
 
 /// The time zone Windows knows by the key name `key` (`Pacific Standard Time`).
 fn zone_named(key: &str) -> Option<windows::Win32::System::Time::DYNAMIC_TIME_ZONE_INFORMATION> {
-    use windows::Win32::System::Time::{DYNAMIC_TIME_ZONE_INFORMATION, EnumDynamicTimeZoneInformation};
+    use windows::Win32::System::Time::{
+        DYNAMIC_TIME_ZONE_INFORMATION, EnumDynamicTimeZoneInformation,
+    };
     for i in 0..1000u32 {
         let mut z = DYNAMIC_TIME_ZONE_INFORMATION::default();
         if unsafe { EnumDynamicTimeZoneInformation(i, &mut z) } != 0 {
@@ -246,12 +317,16 @@ fn locale_string(kind: u32) -> Option<String> {
     // LOCALE_NAME_USER_DEFAULT is a null name
     let mut buf = [0u16; 80];
     let n = unsafe { GetLocaleInfoEx(PCWSTR::null(), kind, Some(&mut buf)) };
-    (n > 1).then(|| crate::wide::from_wide(&buf)).filter(|s| !s.is_empty())
+    (n > 1)
+        .then(|| crate::wide::from_wide(&buf))
+        .filter(|s| !s.is_empty())
 }
 
 /// The patterns of the user's own locale (their short time, short date and AM / PM words), the defaults for what cannot be read.
 pub fn system_formats() -> ClockFormats {
-    use windows::Win32::Globalization::{LOCALE_S1159, LOCALE_S2359, LOCALE_SSHORTDATE, LOCALE_SSHORTTIME};
+    use windows::Win32::Globalization::{
+        LOCALE_S1159, LOCALE_S2359, LOCALE_SSHORTDATE, LOCALE_SSHORTTIME,
+    };
     let d = ClockFormats::default();
     ClockFormats {
         time: locale_string(LOCALE_SSHORTTIME).unwrap_or(d.time),
@@ -266,19 +341,42 @@ pub fn system_formats() -> ClockFormats {
 pub fn long_date() -> Option<String> {
     use windows::Win32::Globalization::{DATE_LONGDATE, GetDateFormatEx};
     let mut buf = [0u16; 128];
-    let n = unsafe { GetDateFormatEx(windows::core::PCWSTR::null(), DATE_LONGDATE, None, windows::core::PCWSTR::null(), Some(&mut buf), windows::core::PCWSTR::null()) };
-    (n > 1).then(|| crate::wide::from_wide(&buf)).filter(|s| !s.is_empty())
+    let n = unsafe {
+        GetDateFormatEx(
+            windows::core::PCWSTR::null(),
+            DATE_LONGDATE,
+            None,
+            windows::core::PCWSTR::null(),
+            Some(&mut buf),
+            windows::core::PCWSTR::null(),
+        )
+    };
+    (n > 1)
+        .then(|| crate::wide::from_wide(&buf))
+        .filter(|s| !s.is_empty())
 }
 
 /// Reads the user's locale weekday and month names via `GetLocaleInfoEx`, falling back to English defaults per entry (issue 1664).
 pub fn locale_names() -> LocaleNames {
-    use windows::Win32::Globalization::{LOCALE_SABBREVDAYNAME1, LOCALE_SABBREVMONTHNAME1, LOCALE_SDAYNAME1, LOCALE_SMONTHNAME1};
+    use windows::Win32::Globalization::{
+        LOCALE_SABBREVDAYNAME1, LOCALE_SABBREVMONTHNAME1, LOCALE_SDAYNAME1, LOCALE_SMONTHNAME1,
+    };
     let d = LocaleNames::default();
     LocaleNames {
-        days_full: std::array::from_fn(|i| locale_string(LOCALE_SDAYNAME1 + i as u32).unwrap_or_else(|| d.days_full[i].clone())),
-        days_short: std::array::from_fn(|i| locale_string(LOCALE_SABBREVDAYNAME1 + i as u32).unwrap_or_else(|| d.days_short[i].clone())),
-        months_full: std::array::from_fn(|i| locale_string(LOCALE_SMONTHNAME1 + i as u32).unwrap_or_else(|| d.months_full[i].clone())),
-        months_short: std::array::from_fn(|i| locale_string(LOCALE_SABBREVMONTHNAME1 + i as u32).unwrap_or_else(|| d.months_short[i].clone())),
+        days_full: std::array::from_fn(|i| {
+            locale_string(LOCALE_SDAYNAME1 + i as u32).unwrap_or_else(|| d.days_full[i].clone())
+        }),
+        days_short: std::array::from_fn(|i| {
+            locale_string(LOCALE_SABBREVDAYNAME1 + i as u32)
+                .unwrap_or_else(|| d.days_short[i].clone())
+        }),
+        months_full: std::array::from_fn(|i| {
+            locale_string(LOCALE_SMONTHNAME1 + i as u32).unwrap_or_else(|| d.months_full[i].clone())
+        }),
+        months_short: std::array::from_fn(|i| {
+            locale_string(LOCALE_SABBREVMONTHNAME1 + i as u32)
+                .unwrap_or_else(|| d.months_short[i].clone())
+        }),
     }
 }
 
@@ -308,15 +406,33 @@ mod tests {
     use super::*;
 
     fn at(h: u8, m: u8) -> ClockTime {
-        ClockTime { year: 2026, month: 11, day: 12, hour: h, minute: m, second: 7, millisecond: 250 }
+        ClockTime {
+            year: 2026,
+            month: 11,
+            day: 12,
+            hour: h,
+            minute: m,
+            second: 7,
+            millisecond: 250,
+        }
     }
 
     fn tr() -> ClockFormats {
-        ClockFormats { time: "HH:mm".into(), date: "dd.MM.yyyy".into(), am: "ÖÖ".into(), pm: "ÖS".into() }
+        ClockFormats {
+            time: "HH:mm".into(),
+            date: "dd.MM.yyyy".into(),
+            am: "ÖÖ".into(),
+            pm: "ÖS".into(),
+        }
     }
 
     fn us() -> ClockFormats {
-        ClockFormats { time: "h:mm tt".into(), date: "M/d/yyyy".into(), am: "AM".into(), pm: "PM".into() }
+        ClockFormats {
+            time: "h:mm tt".into(),
+            date: "M/d/yyyy".into(),
+            am: "AM".into(),
+            pm: "PM".into(),
+        }
     }
 
     #[test]
@@ -331,7 +447,11 @@ mod tests {
     fn us_formats_use_the_12_hour_clock() {
         assert_eq!(lines(&at(14, 5), &us()).time, "2:05 PM");
         assert_eq!(lines(&at(14, 5), &us()).date, "11/12/2026");
-        assert_eq!(lines(&at(0, 30), &us()).time, "12:30 AM", "midnight is 12, not 0");
+        assert_eq!(
+            lines(&at(0, 30), &us()).time,
+            "12:30 AM",
+            "midnight is 12, not 0"
+        );
         assert_eq!(lines(&at(12, 0), &us()).time, "12:00 PM");
         assert_eq!(lines(&at(9, 0), &us()).time, "9:00 AM");
     }
@@ -343,20 +463,34 @@ mod tests {
         assert_eq!(format_pattern("d.M.yy", &t, "AM", "PM"), "12.11.26");
         assert_eq!(format_pattern("hh:mm t", &t, "AM", "PM"), "07:03 A");
         assert_eq!(format_pattern("H.mm.ss", &t, "AM", "PM"), "7.03.07");
-        assert_eq!(format_pattern("HH 'saat' mm 'dk'", &t, "AM", "PM"), "07 saat 03 dk");
+        assert_eq!(
+            format_pattern("HH 'saat' mm 'dk'", &t, "AM", "PM"),
+            "07 saat 03 dk"
+        );
         assert_eq!(format_pattern("'it''s' H", &t, "AM", "PM"), "it's 7");
         // names are written as numbers, never dropped
         assert_eq!(format_pattern("d MMM yyyy", &t, "AM", "PM"), "12 11 2026");
         assert_eq!(format_pattern("", &t, "AM", "PM"), "");
-        assert_eq!(format_pattern("dd/MM/yyyy", &ClockTime { year: 987, ..t }, "AM", "PM"), "12/11/0987");
+        assert_eq!(
+            format_pattern("dd/MM/yyyy", &ClockTime { year: 987, ..t }, "AM", "PM"),
+            "12/11/0987"
+        );
     }
 
     #[test]
     fn next_change_is_at_the_next_minute() {
         assert_eq!(ms_until_next_minute(&at(1, 1)), 60_000 - 7_250);
-        let end = ClockTime { second: 59, millisecond: 999, ..at(1, 1) };
+        let end = ClockTime {
+            second: 59,
+            millisecond: 999,
+            ..at(1, 1)
+        };
         assert_eq!(ms_until_next_minute(&end), 1);
-        let start = ClockTime { second: 0, millisecond: 0, ..at(1, 1) };
+        let start = ClockTime {
+            second: 0,
+            millisecond: 0,
+            ..at(1, 1)
+        };
         assert_eq!(ms_until_next_minute(&start), 60_000);
     }
 
@@ -374,11 +508,28 @@ mod tests {
         assert_eq!(weekday_mon0(2026, 11, 12), 3);
         assert_eq!(weekday_mon0(2026, 12, 9), 2);
         assert_eq!(weekday_mon0(2024, 2, 29), 3);
-        let dec9 = ClockTime { year: 2026, month: 12, day: 9, ..t };
-        assert_eq!(format_pattern_named("ddd, MMMM d, yyyy", &dec9, "AM", "PM", Some(&names)), "Wed, December 9, 2026");
-        assert_eq!(format_pattern_named("ddd, d MMM yyyy", &t, "AM", "PM", Some(&names)), "Thu, 12 Nov 2026");
-        assert_eq!(format_pattern_named("dddd, MMMM dd", &t, "AM", "PM", Some(&names)), "Thursday, November 12");
-        assert_eq!(format_pattern_named("'ddd' MMM", &t, "AM", "PM", Some(&names)), "ddd Nov");
+        let dec9 = ClockTime {
+            year: 2026,
+            month: 12,
+            day: 9,
+            ..t
+        };
+        assert_eq!(
+            format_pattern_named("ddd, MMMM d, yyyy", &dec9, "AM", "PM", Some(&names)),
+            "Wed, December 9, 2026"
+        );
+        assert_eq!(
+            format_pattern_named("ddd, d MMM yyyy", &t, "AM", "PM", Some(&names)),
+            "Thu, 12 Nov 2026"
+        );
+        assert_eq!(
+            format_pattern_named("dddd, MMMM dd", &t, "AM", "PM", Some(&names)),
+            "Thursday, November 12"
+        );
+        assert_eq!(
+            format_pattern_named("'ddd' MMM", &t, "AM", "PM", Some(&names)),
+            "ddd Nov"
+        );
     }
 
     #[test]
@@ -407,7 +558,10 @@ mod other_clock_tests {
     #[test]
     fn a_known_zone_is_found_and_tells_the_time() {
         let z = super::zone_named("utc").expect("UTC is known");
-        let c = super::OtherClock { name: "UTC".into(), zone: z };
+        let c = super::OtherClock {
+            name: "UTC".into(),
+            zone: z,
+        };
         let t = c.now().expect("a time");
         assert!(t.year >= 2024 && t.hour < 24 && t.minute < 60);
         assert!(super::zone_named("No Such Standard Time").is_none());

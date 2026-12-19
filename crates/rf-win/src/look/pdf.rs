@@ -55,7 +55,8 @@ impl Pdf {
             .and_then(|op| op.join())
             .with_context(|| path.display().to_string())?;
         let opened = match password {
-            Some(p) => PdfDocument::LoadFromFileWithPasswordAsync(&file, &HSTRING::from(p)).and_then(|op| op.join()),
+            Some(p) => PdfDocument::LoadFromFileWithPasswordAsync(&file, &HSTRING::from(p))
+                .and_then(|op| op.join()),
             None => PdfDocument::LoadFromFileAsync(&file).and_then(|op| op.join()),
         };
         match opened {
@@ -82,7 +83,8 @@ impl Pdf {
         let stream = InMemoryRandomAccessStream::new()?;
         let opts = PdfPageRenderOptions::new()?;
         opts.SetDestinationWidth(width.clamp(16, MAX_WIDTH))?;
-        page.RenderWithOptionsToStreamAsync(&stream, &opts)?.join()?;
+        page.RenderWithOptionsToStreamAsync(&stream, &opts)?
+            .join()?;
         let size = u32::try_from(stream.Size()?).map_err(|_| anyhow!("page image too large"))?;
         let reader = DataReader::CreateDataReader(&stream.GetInputStreamAt(0)?)?;
         reader.LoadAsync(size)?.join()?;
@@ -94,7 +96,11 @@ impl Pdf {
         for px in data.chunks_exact_mut(4) {
             px.swap(0, 2);
         }
-        Ok(Bgra { width: w, height: h, data })
+        Ok(Bgra {
+            width: w,
+            height: h,
+            data,
+        })
     }
 }
 
@@ -109,7 +115,11 @@ mod tests {
             "<< /Type /Catalog /Pages 2 0 R >>".to_string(),
             "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_string(),
             "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] /Contents 4 0 R >>".to_string(),
-            format!("<< /Length {} >>\nstream\n{}\nendstream", content.len(), std::str::from_utf8(content).unwrap()),
+            format!(
+                "<< /Length {} >>\nstream\n{}\nendstream",
+                content.len(),
+                std::str::from_utf8(content).unwrap()
+            ),
         ];
         let mut out = b"%PDF-1.4\n".to_vec();
         let mut offsets = Vec::new();
@@ -118,11 +128,19 @@ mod tests {
             out.extend_from_slice(format!("{} 0 obj\n{}\nendobj\n", i + 1, o).as_bytes());
         }
         let xref = out.len();
-        out.extend_from_slice(format!("xref\n0 {}\n0000000000 65535 f \n", objs.len() + 1).as_bytes());
+        out.extend_from_slice(
+            format!("xref\n0 {}\n0000000000 65535 f \n", objs.len() + 1).as_bytes(),
+        );
         for o in offsets {
             out.extend_from_slice(format!("{o:010} 00000 n \n").as_bytes());
         }
-        out.extend_from_slice(format!("trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n", objs.len() + 1).as_bytes());
+        out.extend_from_slice(
+            format!(
+                "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n",
+                objs.len() + 1
+            )
+            .as_bytes(),
+        );
         std::fs::write(path, out).unwrap();
     }
 
@@ -134,7 +152,10 @@ mod tests {
         assert_eq!(pdf.page_count(), 1);
         let (w, h) = pdf.page_size(0).unwrap();
         // 200 x 100 pt = 266.7 x 133.3 DIP
-        assert!((w - 266.7).abs() < 1.0 && (h - 133.3).abs() < 1.0, "{w} x {h}");
+        assert!(
+            (w - 266.7).abs() < 1.0 && (h - 133.3).abs() < 1.0,
+            "{w} x {h}"
+        );
         let img = pdf.render(0, 400).unwrap();
         assert_eq!((img.width, img.height), (400, 200));
         // the middle is the blue rectangle (BGRA), a corner is white

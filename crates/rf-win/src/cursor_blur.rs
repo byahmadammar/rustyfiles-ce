@@ -58,7 +58,15 @@ impl Default for Params {
     /// A short trail of dense copies reads as blur, a long one of fading copies as other pointers following. (35 % was tried, at the
     /// user's word; with the pointer hidden they wanted it "as visible as the mod's", 2026-12-13.)
     fn default() -> Self {
-        Params { opacity: 50, length: 25, min_speed: 29, hide: true, hide_speed: 30, blur: true, shake: false }
+        Params {
+            opacity: 50,
+            length: 25,
+            min_speed: 29,
+            hide: true,
+            hide_speed: 30,
+            blur: true,
+            shake: false,
+        }
     }
 }
 
@@ -82,8 +90,12 @@ impl Params {
     pub fn parse(line: &str, base: Params) -> Params {
         let mut p = base;
         for word in line.split_whitespace() {
-            let Some((key, value)) = word.split_once('=') else { continue };
-            let Ok(n) = value.trim().parse::<u32>() else { continue };
+            let Some((key, value)) = word.split_once('=') else {
+                continue;
+            };
+            let Ok(n) = value.trim().parse::<u32>() else {
+                continue;
+            };
             let n = n.min(255) as u8;
             match key {
                 "opacity" => p.opacity = n.min(100),
@@ -150,7 +162,13 @@ const REPORT_GAP: f32 = 0.03;
 
 impl Default for Trail {
     fn default() -> Self {
-        Trail { pts: Vec::with_capacity(MAX_POINTS + 1), ages: Vec::with_capacity(MAX_POINTS + 1), fade: 0.0, since: 0.0, speed: 0.0 }
+        Trail {
+            pts: Vec::with_capacity(MAX_POINTS + 1),
+            ages: Vec::with_capacity(MAX_POINTS + 1),
+            fade: 0.0,
+            since: 0.0,
+            speed: 0.0,
+        }
     }
 }
 
@@ -191,7 +209,12 @@ impl Trail {
         }
         self.pts.insert(0, p);
         self.ages.insert(0, 0.0);
-        let keep = self.ages.iter().take_while(|&&a| a <= window + 1e-4).count().min(MAX_POINTS);
+        let keep = self
+            .ages
+            .iter()
+            .take_while(|&&a| a <= window + 1e-4)
+            .count()
+            .min(MAX_POINTS);
         self.pts.truncate(keep);
         self.ages.truncate(keep);
         match fast {
@@ -245,7 +268,10 @@ impl Trail {
 
     /// The path's length in pixels.
     pub fn arc(&self) -> f32 {
-        self.pts.windows(2).map(|w| (w[0].0 - w[1].0).hypot(w[0].1 - w[1].1)).sum()
+        self.pts
+            .windows(2)
+            .map(|w| (w[0].0 - w[1].0).hypot(w[0].1 - w[1].1))
+            .sum()
     }
 
     /// The copies along the path, oldest (faintest) first, into `out`: about `max` of them spread over the path (at least a pixel
@@ -254,7 +280,15 @@ impl Trail {
     /// first [`HEAD_SPAN`] of the trail, whichever is more. About `cover` / step copies overlap
     /// at a point (`cover`: the pixels of travel one copy of the shape covers), so each gets 1 - (1 - target)^(step / cover): stacked
     /// "over" each other they add up to the target, however dense they are.
-    pub fn copies(&self, window: f32, cover: f32, peak: f32, head: f32, max: usize, out: &mut Vec<Ghost>) {
+    pub fn copies(
+        &self,
+        window: f32,
+        cover: f32,
+        peak: f32,
+        head: f32,
+        max: usize,
+        out: &mut Vec<Ghost>,
+    ) {
         out.clear();
         let arc = self.arc();
         if arc < 1.0 || max == 0 || (peak <= 0.0 && head <= 0.0) || window <= 0.0 {
@@ -279,12 +313,22 @@ impl Trail {
                 if age >= 1.0 {
                     continue;
                 }
-                let target = (peak * strength_at(age)).max(head * (1.0 - age / HEAD_SPAN)).min(1.0);
-                let a = if overlap > 1.0 { 1.0 - (1.0 - target).powf(1.0 / overlap) } else { target };
+                let target = (peak * strength_at(age))
+                    .max(head * (1.0 - age / HEAD_SPAN))
+                    .min(1.0);
+                let a = if overlap > 1.0 {
+                    1.0 - (1.0 - target).powf(1.0 / overlap)
+                } else {
+                    target
+                };
                 if a * 255.0 < 0.5 {
                     continue;
                 }
-                out.push(Ghost { x: ax + (bx - ax) * t, y: ay + (by - ay) * t, a });
+                out.push(Ghost {
+                    x: ax + (bx - ax) * t,
+                    y: ay + (by - ay) * t,
+                    a,
+                });
             }
         }
         // made newest first; blended oldest first, the newest on top
@@ -349,7 +393,14 @@ pub struct Shake {
 
 impl Default for Shake {
     fn default() -> Self {
-        Shake { last: None, clock: 0.0, dir: [0; 2], leg: [0.0; 2], leg_start: [0.0; 2], turns: [Vec::with_capacity(16), Vec::with_capacity(16)] }
+        Shake {
+            last: None,
+            clock: 0.0,
+            dir: [0; 2],
+            leg: [0.0; 2],
+            leg_start: [0.0; 2],
+            turns: [Vec::with_capacity(16), Vec::with_capacity(16)],
+        }
     }
 }
 
@@ -380,7 +431,10 @@ impl Shake {
                 if self.dir[a] == way {
                     self.leg[a] += d[a].abs();
                 } else {
-                    if self.dir[a] != 0 && self.leg[a] >= min_leg && self.clock - self.leg_start[a] <= Self::LEG_TIME {
+                    if self.dir[a] != 0
+                        && self.leg[a] >= min_leg
+                        && self.clock - self.leg_start[a] <= Self::LEG_TIME
+                    {
                         self.turns[a].push(self.clock);
                     }
                     self.dir[a] = way;
@@ -414,7 +468,12 @@ pub struct Grow {
 
 impl Default for Grow {
     fn default() -> Self {
-        Grow { scale: 1.0, speed: 0.0, target: 1.0, calm: 0.0 }
+        Grow {
+            scale: 1.0,
+            speed: 0.0,
+            target: 1.0,
+            calm: 0.0,
+        }
     }
 }
 
@@ -460,7 +519,10 @@ impl Grow {
 /// `src` scaled by `f` into `out` (bilinear; premultiplied pixels stay premultiplied), the hotspot with it. `out`'s buffer is reused.
 pub fn resample(src: &CursorImage, f: f32, out: &mut CursorImage) {
     let f = f.max(0.01);
-    let (w, h) = (((src.w as f32 * f).round() as usize).max(1), ((src.h as f32 * f).round() as usize).max(1));
+    let (w, h) = (
+        ((src.w as f32 * f).round() as usize).max(1),
+        ((src.h as f32 * f).round() as usize).max(1),
+    );
     out.w = w;
     out.h = h;
     out.hot_x = (src.hot_x as f32 * f).round() as i32;
@@ -485,7 +547,11 @@ pub fn resample(src: &CursorImage, f: f32, out: &mut CursorImage) {
             let (x0, x1, tx) = at(x as f32, src.w);
             let top = mix(src.px[y0 * src.w + x0], src.px[y0 * src.w + x1], tx);
             let bottom = mix(src.px[y1 * src.w + x0], src.px[y1 * src.w + x1], tx);
-            let v: [u32; 4] = std::array::from_fn(|i| (top[i] * (1.0 - ty) + bottom[i] * ty).round().clamp(0.0, 255.0) as u32);
+            let v: [u32; 4] = std::array::from_fn(|i| {
+                (top[i] * (1.0 - ty) + bottom[i] * ty)
+                    .round()
+                    .clamp(0.0, 255.0) as u32
+            });
             out.px[y * w + x] = (v[0] << 24) | (v[1] << 16) | (v[2] << 8) | v[3];
         }
     }
@@ -517,13 +583,21 @@ impl CursorImage {
     /// The picture cut to its visible shape, the hotspot moved with it. Done once a shape: every copy of every frame then walks a
     /// 12 x 19 arrow, not the 32 x 32 (or at 200 %, 64 x 64) bitmap it sits in, most of which is empty.
     pub fn cropped(self) -> CursorImage {
-        let Some((l, t, r, b)) = self.visible() else { return self };
+        let Some((l, t, r, b)) = self.visible() else {
+            return self;
+        };
         let (w, h) = (r - l, b - t);
         let mut px = Vec::with_capacity(w * h);
         for y in t..b {
             px.extend_from_slice(&self.px[y * self.w + l..y * self.w + r]);
         }
-        CursorImage { w, h, hot_x: self.hot_x - l as i32, hot_y: self.hot_y - t as i32, px }
+        CursorImage {
+            w,
+            h,
+            hot_x: self.hot_x - l as i32,
+            hot_y: self.hot_y - t as i32,
+            px,
+        }
     }
 }
 
@@ -531,13 +605,24 @@ impl CursorImage {
 /// both sides (a fling across two screens draws its newest part, not a box of millions of pixels). `strength` (0-1) is the opacity
 /// times the fade. The placed copies go to `out`, oldest first (they are blended in that order, the newest on top); `None` with
 /// nothing to draw.
-pub fn layout(copies: &[Ghost], img: &CursorImage, cap: i32, strength: f32, out: &mut Vec<Placed>) -> Option<BoxRect> {
+pub fn layout(
+    copies: &[Ghost],
+    img: &CursorImage,
+    cap: i32,
+    strength: f32,
+    out: &mut Vec<Placed>,
+) -> Option<BoxRect> {
     out.clear();
     if img.w == 0 || img.h == 0 || strength <= 0.0 {
         return None;
     }
     let (w, h) = (img.w as i32, img.h as i32);
-    let corner = |c: &Ghost| ((c.x - img.hot_x as f32).round() as i32, (c.y - img.hot_y as f32).round() as i32);
+    let corner = |c: &Ghost| {
+        (
+            (c.x - img.hot_x as f32).round() as i32,
+            (c.y - img.hot_y as f32).round() as i32,
+        )
+    };
     let (mut l, mut t, mut r, mut b) = (i32::MAX, i32::MAX, i32::MIN, i32::MIN);
     let mut first = copies.len();
     for (i, c) in copies.iter().enumerate().rev() {
@@ -555,12 +640,21 @@ pub fn layout(copies: &[Ghost], img: &CursorImage, cap: i32, strength: f32, out:
             continue;
         }
         let (x, y) = corner(c);
-        out.push(Placed { x: x - l, y: y - t, alpha });
+        out.push(Placed {
+            x: x - l,
+            y: y - t,
+            alpha,
+        });
     }
     if out.is_empty() {
         return None;
     }
-    Some(BoxRect { left: l, top: t, w: r - l, h: b - t })
+    Some(BoxRect {
+        left: l,
+        top: t,
+        w: r - l,
+        h: b - t,
+    })
 }
 
 /// A premultiplied pixel scaled by `a` (0-256), two channels at a time.
@@ -573,7 +667,14 @@ fn scale(px: u32, a: u32) -> u32 {
 
 /// Draws one frame into `dst` (premultiplied BGRA, `stride` pixels a row): the `w` x `h` box cleared, then each copy blended over it
 /// ("source over"), in the order given.
-pub fn render(dst: &mut [u32], stride: usize, w: usize, h: usize, img: &CursorImage, copies: &[Placed]) {
+pub fn render(
+    dst: &mut [u32],
+    stride: usize,
+    w: usize,
+    h: usize,
+    img: &CursorImage,
+    copies: &[Placed],
+) {
     for row in dst.chunks_mut(stride).take(h) {
         let n = w.min(row.len());
         row[..n].fill(0);
@@ -645,25 +746,40 @@ mod win {
     use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM};
     use windows::Win32::Graphics::Dwm::DwmFlush;
     use windows::Win32::Graphics::Gdi::{
-        AC_SRC_ALPHA, AC_SRC_OVER, BI_RGB, BITMAP, BITMAPINFO, BITMAPINFOHEADER, BLENDFUNCTION, CreateCompatibleDC, CreateDIBSection,
-        DIB_RGB_COLORS, DeleteDC, DeleteObject, GdiFlush, GetMonitorInfoW, GetObjectW, HBITMAP, HDC, HGDIOBJ, MONITOR_DEFAULTTONEAREST,
-        MONITORINFO, MonitorFromPoint, MonitorFromWindow, SelectObject,
+        AC_SRC_ALPHA, AC_SRC_OVER, BI_RGB, BITMAP, BITMAPINFO, BITMAPINFOHEADER, BLENDFUNCTION,
+        CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS, DeleteDC, DeleteObject, GdiFlush,
+        GetMonitorInfoW, GetObjectW, HBITMAP, HDC, HGDIOBJ, MONITOR_DEFAULTTONEAREST, MONITORINFO,
+        MonitorFromPoint, MonitorFromWindow, SelectObject,
     };
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
-    use windows::Win32::UI::HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForMonitor, MDT_EFFECTIVE_DPI, SetProcessDpiAwarenessContext};
-    use windows::Win32::UI::Input::{RAWINPUTDEVICE, RIDEV_INPUTSINK, RIDEV_REMOVE, RegisterRawInputDevices};
-    use windows::Win32::UI::Shell::{QUNS_BUSY, QUNS_PRESENTATION_MODE, QUNS_RUNNING_D3D_FULL_SCREEN, SHQueryUserNotificationState};
-    use windows::Win32::UI::WindowsAndMessaging::{
-        CURSOR_SHOWING, CURSORINFO, CreateWindowExW, DI_NORMAL, DefWindowProcW, DispatchMessageW, DrawIconEx, GetClipCursor, GetCursorInfo,
-        GetDesktopWindow, GetForegroundWindow, GetIconInfo, GetMessageW, GetShellWindow, GetSystemMetrics, GetWindowRect, HCURSOR, HICON,
-        HWND_MESSAGE, HWND_TOPMOST, ICONINFO, MSG, MsgWaitForMultipleObjects, PM_REMOVE, PeekMessageW, QS_ALLINPUT, RegisterClassExW,
-        SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SPI_SETCURSORS, SW_HIDE, SW_SHOWNOACTIVATE,
-        SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SYSTEM_CURSOR_ID, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, CreateCursor, DestroyCursor,
-        SetSystemCursor, SetWindowPos, ShowWindow, SystemParametersInfoW, ULW_ALPHA, UpdateLayeredWindow, WM_INPUT, WM_QUIT, WNDCLASSEXW, WS_EX_LAYERED,
-        WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
-    };
     use windows::Win32::System::Registry::HKEY_CURRENT_USER;
-    use windows::Win32::UI::WindowsAndMessaging::{IMAGE_CURSOR, LR_LOADFROMFILE, LoadCursorW, LoadImageW};
+    use windows::Win32::UI::HiDpi::{
+        DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForMonitor, MDT_EFFECTIVE_DPI,
+        SetProcessDpiAwarenessContext,
+    };
+    use windows::Win32::UI::Input::{
+        RAWINPUTDEVICE, RIDEV_INPUTSINK, RIDEV_REMOVE, RegisterRawInputDevices,
+    };
+    use windows::Win32::UI::Shell::{
+        QUNS_BUSY, QUNS_PRESENTATION_MODE, QUNS_RUNNING_D3D_FULL_SCREEN,
+        SHQueryUserNotificationState,
+    };
+    use windows::Win32::UI::WindowsAndMessaging::{
+        CURSOR_SHOWING, CURSORINFO, CreateCursor, CreateWindowExW, DI_NORMAL, DefWindowProcW,
+        DestroyCursor, DispatchMessageW, DrawIconEx, GetClipCursor, GetCursorInfo,
+        GetDesktopWindow, GetForegroundWindow, GetIconInfo, GetMessageW, GetShellWindow,
+        GetSystemMetrics, GetWindowRect, HCURSOR, HICON, HWND_MESSAGE, HWND_TOPMOST, ICONINFO, MSG,
+        MsgWaitForMultipleObjects, PM_REMOVE, PeekMessageW, QS_ALLINPUT, RegisterClassExW,
+        SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN,
+        SPI_SETCURSORS, SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+        SYSTEM_CURSOR_ID, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SetSystemCursor, SetWindowPos,
+        ShowWindow, SystemParametersInfoW, ULW_ALPHA, UpdateLayeredWindow, WM_INPUT, WM_QUIT,
+        WNDCLASSEXW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+        WS_EX_TRANSPARENT, WS_POPUP,
+    };
+    use windows::Win32::UI::WindowsAndMessaging::{
+        IMAGE_CURSOR, LR_LOADFROMFILE, LoadCursorW, LoadImageW,
+    };
     use windows::core::{PCWSTR, w};
 
     use super::*;
@@ -687,7 +803,12 @@ mod win {
     /// Windows' pointers as the user's scheme has them (a reload of the scheme, which takes ~20 ms).
     fn reload_cursors() {
         unsafe {
-            let _ = SystemParametersInfoW(SPI_SETCURSORS, 0, None, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0));
+            let _ = SystemParametersInfoW(
+                SPI_SETCURSORS,
+                0,
+                None,
+                SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+            );
         }
     }
 
@@ -719,7 +840,10 @@ mod win {
         // Every standard pointer, the busy ones too (32514 wait, 32650 working in the background): the mod left those animated two alone,
         // and with them the real busy pointer stayed beside the blur and did not grow when shaken (the user, 2026-12-13). The reload that
         // puts the pointers back loads the animated ones as well.
-        const IDS: [u32; 17] = [32512, 32513, 32514, 32515, 32516, 32631, 32642, 32643, 32644, 32645, 32646, 32648, 32649, 32650, 32651, 32671, 32672];
+        const IDS: [u32; 17] = [
+            32512, 32513, 32514, 32515, 32516, 32631, 32642, 32643, 32644, 32645, 32646, 32648,
+            32649, 32650, 32651, 32671, 32672,
+        ];
         // a 32 x 32 pointer whose AND mask keeps the screen and whose XOR mask adds nothing: invisible
         let and = [0xFFu8; 128];
         let xor = [0u8; 128];
@@ -742,8 +866,15 @@ mod win {
                 }
                 for id in IDS {
                     unsafe {
-                        if let Ok(c) = CreateCursor(None, 0, 0, 32, 32, and.as_ptr().cast(), xor.as_ptr().cast())
-                            && SetSystemCursor(c, SYSTEM_CURSOR_ID(id)).is_err()
+                        if let Ok(c) = CreateCursor(
+                            None,
+                            0,
+                            0,
+                            32,
+                            32,
+                            and.as_ptr().cast(),
+                            xor.as_ptr().cast(),
+                        ) && SetSystemCursor(c, SYSTEM_CURSOR_ID(id)).is_err()
                         {
                             // (on success the system owns it)
                             let _ = DestroyCursor(c);
@@ -784,26 +915,32 @@ mod win {
         unsafe {
             let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         }
-        let reader = std::thread::Builder::new().name("rf-cursor-blur-in".into()).spawn(|| {
-            let stdin = std::io::stdin();
-            let mut line = String::new();
-            let mut lock = stdin.lock();
-            loop {
-                line.clear();
-                match lock.read_line(&mut line) {
-                    // the parent closed our input (the switch went off) or is gone: end, whatever the frame loop is doing
-                    Ok(0) | Err(_) => exit(0),
-                    Ok(_) => {
-                        let now = Params::unpack(PARAMS.load(Ordering::Relaxed));
-                        PARAMS.store(Params::parse(&line, now).pack(), Ordering::Relaxed);
+        let reader = std::thread::Builder::new()
+            .name("rf-cursor-blur-in".into())
+            .spawn(|| {
+                let stdin = std::io::stdin();
+                let mut line = String::new();
+                let mut lock = stdin.lock();
+                loop {
+                    line.clear();
+                    match lock.read_line(&mut line) {
+                        // the parent closed our input (the switch went off) or is gone: end, whatever the frame loop is doing
+                        Ok(0) | Err(_) => exit(0),
+                        Ok(_) => {
+                            let now = Params::unpack(PARAMS.load(Ordering::Relaxed));
+                            PARAMS.store(Params::parse(&line, now).pack(), Ordering::Relaxed);
+                        }
                     }
                 }
-            }
-        });
+            });
         if reader.is_err() {
             return 1;
         }
-        if std::thread::Builder::new().name("rf-cursor-blur-hide".into()).spawn(hider).is_err() {
+        if std::thread::Builder::new()
+            .name("rf-cursor-blur-hide".into())
+            .spawn(hider)
+            .is_err()
+        {
             return 1;
         }
         let code = match Helper::new() {
@@ -851,11 +988,57 @@ mod win {
                     ..Default::default()
                 };
                 RegisterClassExW(&wc);
-                let sink = CreateWindowExW(Default::default(), class, w!(""), Default::default(), 0, 0, 0, 0, Some(HWND_MESSAGE), None, Some(hinst.into()), None).ok()?;
+                let sink = CreateWindowExW(
+                    Default::default(),
+                    class,
+                    w!(""),
+                    Default::default(),
+                    0,
+                    0,
+                    0,
+                    0,
+                    Some(HWND_MESSAGE),
+                    None,
+                    Some(hinst.into()),
+                    None,
+                )
+                .ok()?;
                 // clicks fall through (TRANSPARENT), never takes the focus or a taskbar button, above ordinary windows
-                let ex = WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW;
-                let win = CreateWindowExW(ex, class, w!(""), WS_POPUP, 0, 0, 1, 1, None, None, Some(hinst.into()), None).ok()?;
-                let h = Helper { sink, win, shown: false, trail: Trail::default(), copies: Vec::with_capacity(MAX_COPIES), placed: Vec::with_capacity(MAX_COPIES), cursor: None, shapes: Vec::new(), canvas: Canvas::default(), shake: Shake::default(), grow: Grow::default(), big: None, scaled: CursorImage::default() };
+                let ex = WS_EX_LAYERED
+                    | WS_EX_TRANSPARENT
+                    | WS_EX_TOPMOST
+                    | WS_EX_NOACTIVATE
+                    | WS_EX_TOOLWINDOW;
+                let win = CreateWindowExW(
+                    ex,
+                    class,
+                    w!(""),
+                    WS_POPUP,
+                    0,
+                    0,
+                    1,
+                    1,
+                    None,
+                    None,
+                    Some(hinst.into()),
+                    None,
+                )
+                .ok()?;
+                let h = Helper {
+                    sink,
+                    win,
+                    shown: false,
+                    trail: Trail::default(),
+                    copies: Vec::with_capacity(MAX_COPIES),
+                    placed: Vec::with_capacity(MAX_COPIES),
+                    cursor: None,
+                    shapes: Vec::new(),
+                    canvas: Canvas::default(),
+                    shake: Shake::default(),
+                    grow: Grow::default(),
+                    big: None,
+                    scaled: CursorImage::default(),
+                };
                 h.listen(true).then_some(h)
             }
         }
@@ -899,7 +1082,14 @@ mod win {
             self.hide();
             self.listen(false);
             loop {
-                unsafe { MsgWaitForMultipleObjects(None, false, PAUSE_CHECK.as_millis() as u32, QS_ALLINPUT) };
+                unsafe {
+                    MsgWaitForMultipleObjects(
+                        None,
+                        false,
+                        PAUSE_CHECK.as_millis() as u32,
+                        QS_ALLINPUT,
+                    )
+                };
                 if drain().0 == Stop::Quit {
                     exit(0);
                 }
@@ -916,7 +1106,15 @@ mod win {
             self.trail.reset();
             self.shake.reset();
             unsafe {
-                let _ = SetWindowPos(self.win, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+                let _ = SetWindowPos(
+                    self.win,
+                    Some(HWND_TOPMOST),
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+                );
             }
             let mut last_check = Instant::now();
             let mut last = Instant::now();
@@ -931,11 +1129,17 @@ mod win {
                     }
                 }
                 let p = Params::unpack(PARAMS.load(Ordering::Relaxed));
-                let mut ci = CURSORINFO { cbSize: size_of::<CURSORINFO>() as u32, ..Default::default() };
+                let mut ci = CURSORINFO {
+                    cbSize: size_of::<CURSORINFO>() as u32,
+                    ..Default::default()
+                };
                 let now = Instant::now();
                 let dt = now.duration_since(last).as_secs_f32();
                 last = now;
-                if unsafe { GetCursorInfo(&mut ci) }.is_err() || (ci.flags.0 & CURSOR_SHOWING.0) == 0 || ci.hCursor.is_invalid() {
+                if unsafe { GetCursorInfo(&mut ci) }.is_err()
+                    || (ci.flags.0 & CURSOR_SHOWING.0) == 0
+                    || ci.hCursor.is_invalid()
+                {
                     // Hidden pointer (typing, a game in a window): nothing to copy. The loop stays while the mouse moves (a game's mouse
                     // would otherwise wake the idle wait a thousand times a second) and sleeps when it stops.
                     self.hide();
@@ -946,14 +1150,25 @@ mod win {
                 } else {
                     let pos = (ci.ptScreenPos.x, ci.ptScreenPos.y);
                     let dpi = monitor_dpi(ci.ptScreenPos);
-                    let fast = self.trail.step(pos, dt, threshold_px_per_s(f32::from(p.min_speed), dpi), p.length);
+                    let fast = self.trail.step(
+                        pos,
+                        dt,
+                        threshold_px_per_s(f32::from(p.min_speed), dpi),
+                        p.length,
+                    );
                     let shaking = p.shake && self.shake.step(pos, dt, dpi);
                     let scale = self.grow.step(dt, shaking);
                     if self.grow.active() {
                         // Shaken: the real pointer hidden and drawn big in its place, until it has shrunk back. The big picture is taken
                         // while the real pointer still shows (from the invisible one it could not be).
-                        if !HIDDEN.load(Ordering::Relaxed) && self.big.as_ref().is_none_or(|(k, _, _)| *k != ci.hCursor.0 as isize) {
-                            self.big = big_picture(ci.hCursor).map(|(img, k)| (ci.hCursor.0 as isize, img, k));
+                        if !HIDDEN.load(Ordering::Relaxed)
+                            && self
+                                .big
+                                .as_ref()
+                                .is_none_or(|(k, _, _)| *k != ci.hCursor.0 as isize)
+                        {
+                            self.big = big_picture(ci.hCursor)
+                                .map(|(img, k)| (ci.hCursor.0 as isize, img, k));
                         }
                         want_hidden(self.big.is_some());
                         if !(HIDDEN.load(Ordering::Relaxed) && self.draw_big(pos, scale)) {
@@ -1008,19 +1223,39 @@ mod win {
 
         /// The shaken pointer, `scale` times its size, solid, its hotspot at `pos`.
         fn draw_big(&mut self, pos: (i32, i32), scale: f32) -> bool {
-            let Some((_, big, k)) = &self.big else { return false };
+            let Some((_, big, k)) = &self.big else {
+                return false;
+            };
             resample(big, scale / k, &mut self.scaled);
             self.copies.clear();
-            self.copies.push(Ghost { x: pos.0 as f32, y: pos.1 as f32, a: 1.0 });
-            let Some(rect) = layout(&self.copies, &self.scaled, MAX_BOX, 1.0, &mut self.placed) else { return false };
-            let Some(stride) = self.canvas.fit(rect.w, rect.h) else { return false };
-            render(self.canvas.pixels(), stride, rect.w as usize, rect.h as usize, &self.scaled, &self.placed);
+            self.copies.push(Ghost {
+                x: pos.0 as f32,
+                y: pos.1 as f32,
+                a: 1.0,
+            });
+            let Some(rect) = layout(&self.copies, &self.scaled, MAX_BOX, 1.0, &mut self.placed)
+            else {
+                return false;
+            };
+            let Some(stride) = self.canvas.fit(rect.w, rect.h) else {
+                return false;
+            };
+            render(
+                self.canvas.pixels(),
+                stride,
+                rect.w as usize,
+                rect.h as usize,
+                &self.scaled,
+                &self.placed,
+            );
             self.present(rect)
         }
 
         /// Whether the blur has the picture of this shape (and may hide the real pointer).
         fn ready(&self, cursor: HCURSOR) -> bool {
-            self.cursor.as_ref().is_some_and(|(k, _)| *k == cursor.0 as isize)
+            self.cursor
+                .as_ref()
+                .is_some_and(|(k, _)| *k == cursor.0 as isize)
         }
 
         fn draw(&mut self, cursor: HCURSOR, dpi: u32, p: Params) -> bool {
@@ -1033,7 +1268,9 @@ mod win {
                     if let Some(old) = self.cursor.replace((k, img)) {
                         self.shapes.push(old);
                     }
-                } else if let Some(img) = capture(cursor).filter(|img| img.px.iter().any(|&px| px >> 24 != 0)) {
+                } else if let Some(img) =
+                    capture(cursor).filter(|img| img.px.iter().any(|&px| px >> 24 != 0))
+                {
                     if let Some(old) = self.cursor.replace((key, img)) {
                         if self.shapes.len() >= MAX_SHAPES {
                             self.shapes.remove(0);
@@ -1042,7 +1279,9 @@ mod win {
                     }
                 }
             }
-            let Some((_, img)) = &self.cursor else { return false };
+            let Some((_, img)) = &self.cursor else {
+                return false;
+            };
             // Dense copies whose strength follows their age (Trail::copies). Two looks were turned down on 2026-12-13: a copy each 6 px
             // fading evenly ("other pointers following this one"), and very faint copies each 1.5 px over 150 ms (a smear, "not blur").
             // One copy covers about 10 px of travel at 100 % (a 32 px pointer's shape), more on scaled screens.
@@ -1053,13 +1292,29 @@ mod win {
             // brightest end of the blur. At the plain 50 % the pointer could not be seen while fast; a solid pointer drawn on top was
             // tried and read as a pointer sitting inside the blur (the user, 2026-12-13, who chose this). Only once the swap is in place
             // (HIDDEN, not the wish): beside a real pointer still showing, a strong head would be a second pointer.
-            let head = if HIDDEN.load(Ordering::Relaxed) { HEAD_STRENGTH * self.trail.fade() } else { 0.0 };
-            self.trail.copies(window, cover, peak, head, MAX_COPIES, &mut self.copies);
+            let head = if HIDDEN.load(Ordering::Relaxed) {
+                HEAD_STRENGTH * self.trail.fade()
+            } else {
+                0.0
+            };
+            self.trail
+                .copies(window, cover, peak, head, MAX_COPIES, &mut self.copies);
             let strength = 1.0;
-            let Some(rect) = layout(&self.copies, img, MAX_BOX, strength, &mut self.placed) else { return false };
-            let Some(stride) = self.canvas.fit(rect.w, rect.h) else { return false };
+            let Some(rect) = layout(&self.copies, img, MAX_BOX, strength, &mut self.placed) else {
+                return false;
+            };
+            let Some(stride) = self.canvas.fit(rect.w, rect.h) else {
+                return false;
+            };
             let buf = self.canvas.pixels();
-            render(buf, stride, rect.w as usize, rect.h as usize, img, &self.placed);
+            render(
+                buf,
+                stride,
+                rect.w as usize,
+                rect.h as usize,
+                img,
+                &self.placed,
+            );
             self.present(rect)
         }
 
@@ -1067,11 +1322,34 @@ mod win {
         fn present(&mut self, rect: BoxRect) -> bool {
             unsafe {
                 let _ = GdiFlush();
-                let blend = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: 255, AlphaFormat: AC_SRC_ALPHA as u8 };
-                let dst = POINT { x: rect.left, y: rect.top };
-                let size = SIZE { cx: rect.w, cy: rect.h };
+                let blend = BLENDFUNCTION {
+                    BlendOp: AC_SRC_OVER as u8,
+                    BlendFlags: 0,
+                    SourceConstantAlpha: 255,
+                    AlphaFormat: AC_SRC_ALPHA as u8,
+                };
+                let dst = POINT {
+                    x: rect.left,
+                    y: rect.top,
+                };
+                let size = SIZE {
+                    cx: rect.w,
+                    cy: rect.h,
+                };
                 let src = POINT { x: 0, y: 0 };
-                if UpdateLayeredWindow(self.win, None, Some(&dst), Some(&size), Some(self.canvas.dc), Some(&src), COLORREF(0), Some(&blend), ULW_ALPHA).is_err() {
+                if UpdateLayeredWindow(
+                    self.win,
+                    None,
+                    Some(&dst),
+                    Some(&size),
+                    Some(self.canvas.dc),
+                    Some(&src),
+                    COLORREF(0),
+                    Some(&blend),
+                    ULW_ALPHA,
+                )
+                .is_err()
+                {
                     return false;
                 }
                 if !self.shown {
@@ -1139,7 +1417,9 @@ mod win {
     /// hidden or caught the pointer (a borderless game, which Windows does not report as full screen).
     fn paused() -> bool {
         if let Ok(state) = unsafe { SHQueryUserNotificationState() }
-            && (state == QUNS_BUSY || state == QUNS_RUNNING_D3D_FULL_SCREEN || state == QUNS_PRESENTATION_MODE)
+            && (state == QUNS_BUSY
+                || state == QUNS_RUNNING_D3D_FULL_SCREEN
+                || state == QUNS_PRESENTATION_MODE)
         {
             return true;
         }
@@ -1152,21 +1432,37 @@ mod win {
             if GetWindowRect(fg, &mut wr).is_err() {
                 return false;
             }
-            let mut mi = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
-            if !GetMonitorInfoW(MonitorFromWindow(fg, MONITOR_DEFAULTTONEAREST), &mut mi).as_bool() {
+            let mut mi = MONITORINFO {
+                cbSize: size_of::<MONITORINFO>() as u32,
+                ..Default::default()
+            };
+            if !GetMonitorInfoW(MonitorFromWindow(fg, MONITOR_DEFAULTTONEAREST), &mut mi).as_bool()
+            {
                 return false;
             }
             let m = mi.rcMonitor;
-            let covers = wr.left <= m.left && wr.top <= m.top && wr.right >= m.right && wr.bottom >= m.bottom;
+            let covers = wr.left <= m.left
+                && wr.top <= m.top
+                && wr.right >= m.right
+                && wr.bottom >= m.bottom;
             if !covers {
                 return false;
             }
-            let mut ci = CURSORINFO { cbSize: size_of::<CURSORINFO>() as u32, ..Default::default() };
+            let mut ci = CURSORINFO {
+                cbSize: size_of::<CURSORINFO>() as u32,
+                ..Default::default()
+            };
             let hidden = GetCursorInfo(&mut ci).is_ok() && (ci.flags.0 & CURSOR_SHOWING.0) == 0;
             let mut clip = RECT::default();
             let clipped = GetClipCursor(&mut clip).is_ok() && {
-                let (vx, vy) = (GetSystemMetrics(SM_XVIRTUALSCREEN), GetSystemMetrics(SM_YVIRTUALSCREEN));
-                let (vw, vh) = (GetSystemMetrics(SM_CXVIRTUALSCREEN), GetSystemMetrics(SM_CYVIRTUALSCREEN));
+                let (vx, vy) = (
+                    GetSystemMetrics(SM_XVIRTUALSCREEN),
+                    GetSystemMetrics(SM_YVIRTUALSCREEN),
+                );
+                let (vw, vh) = (
+                    GetSystemMetrics(SM_CXVIRTUALSCREEN),
+                    GetSystemMetrics(SM_CYVIRTUALSCREEN),
+                );
                 clip.left > vx || clip.top > vy || clip.right < vx + vw || clip.bottom < vy + vh
             };
             hidden || clipped
@@ -1203,7 +1499,8 @@ mod win {
                     ..Default::default()
                 };
                 let mut bits: *mut c_void = std::ptr::null_mut();
-                let Ok(bmp) = CreateDIBSection(Some(dc), &bmi, DIB_RGB_COLORS, &mut bits, None, 0) else {
+                let Ok(bmp) = CreateDIBSection(Some(dc), &bmi, DIB_RGB_COLORS, &mut bits, None, 0)
+                else {
                     let _ = DeleteDC(dc);
                     return None;
                 };
@@ -1213,7 +1510,14 @@ mod win {
                     return None;
                 }
                 let old = SelectObject(dc, HGDIOBJ(bmp.0));
-                Some(Dib { dc, bmp, old, bits: bits.cast(), w, h })
+                Some(Dib {
+                    dc,
+                    bmp,
+                    old,
+                    bits: bits.cast(),
+                    w,
+                    h,
+                })
             }
         }
 
@@ -1292,8 +1596,12 @@ mod win {
     /// The file the user's scheme has for `cursor`, when it is one of Windows' standard pointers (the shared handle every program
     /// gets for it) and the scheme names a file for it.
     fn scheme_file(cursor: HCURSOR) -> Option<String> {
-        let (_, name) = SCHEME.iter().find(|(id, _)| unsafe { LoadCursorW(None, PCWSTR(usize::from(*id) as *const u16)) }.is_ok_and(|c| c == cursor))?;
-        crate::bench::reg_string(HKEY_CURRENT_USER, r"Control Panel\Cursors", name).filter(|p| !p.trim().is_empty())
+        let (_, name) = SCHEME.iter().find(|(id, _)| {
+            unsafe { LoadCursorW(None, PCWSTR(usize::from(*id) as *const u16)) }
+                .is_ok_and(|c| c == cursor)
+        })?;
+        crate::bench::reg_string(HKEY_CURRENT_USER, r"Control Panel\Cursors", name)
+            .filter(|p| !p.trim().is_empty())
     }
 
     /// The shaken pointer's picture at its full grown size, and how many times the pointer's own size it is. Windows has no vector
@@ -1306,7 +1614,16 @@ mod win {
         let size = ((w as f32 * SHAKE_SCALE).round() as i32).clamp(1, 256);
         if let Some(path) = scheme_file(cursor) {
             let wide: Vec<u16> = path.encode_utf16().chain(Some(0)).collect();
-            if let Ok(h) = unsafe { LoadImageW(None, PCWSTR(wide.as_ptr()), IMAGE_CURSOR, size, size, LR_LOADFROMFILE) } {
+            if let Ok(h) = unsafe {
+                LoadImageW(
+                    None,
+                    PCWSTR(wide.as_ptr()),
+                    IMAGE_CURSOR,
+                    size,
+                    size,
+                    LR_LOADFROMFILE,
+                )
+            } {
                 let big = HCURSOR(h.0);
                 let got = capture_at(big, 1);
                 unsafe {
@@ -1317,7 +1634,9 @@ mod win {
                 }
             }
         }
-        capture_at(cursor, 4).filter(|(img, _)| seen(img)).map(|(img, k)| (img, k as f32))
+        capture_at(cursor, 4)
+            .filter(|(img, _)| seen(img))
+            .map(|(img, k)| (img, k as f32))
     }
 
     /// A pointer's size (its colour bitmap's, or for a black-and-white one half its mask's: the AND and XOR halves stacked) and
@@ -1328,9 +1647,16 @@ mod win {
             GetIconInfo(HICON(cursor.0), &mut ii).ok()?;
             let size_of_bmp = |b: HBITMAP| {
                 let mut bm = BITMAP::default();
-                (!b.is_invalid() && GetObjectW(HGDIOBJ(b.0), size_of::<BITMAP>() as i32, Some((&mut bm as *mut BITMAP).cast())) != 0).then_some((bm.bmWidth, bm.bmHeight))
+                (!b.is_invalid()
+                    && GetObjectW(
+                        HGDIOBJ(b.0),
+                        size_of::<BITMAP>() as i32,
+                        Some((&mut bm as *mut BITMAP).cast()),
+                    ) != 0)
+                    .then_some((bm.bmWidth, bm.bmHeight))
             };
-            let size = size_of_bmp(ii.hbmColor).or_else(|| size_of_bmp(ii.hbmMask).map(|(w, h)| (w, h / 2)));
+            let size = size_of_bmp(ii.hbmColor)
+                .or_else(|| size_of_bmp(ii.hbmMask).map(|(w, h)| (w, h / 2)));
             if !ii.hbmColor.is_invalid() {
                 let _ = DeleteObject(HGDIOBJ(ii.hbmColor.0));
             }
@@ -1362,7 +1688,17 @@ mod win {
             let _ = GdiFlush();
             let mut px = vec![0u32; (w * h) as usize];
             from_two_backgrounds(black.pixels(), white.pixels(), &mut px);
-            Some((CursorImage { w: w as usize, h: h as usize, hot_x: hot_x * k, hot_y: hot_y * k, px }.cropped(), k))
+            Some((
+                CursorImage {
+                    w: w as usize,
+                    h: h as usize,
+                    hot_x: hot_x * k,
+                    hot_y: hot_y * k,
+                    px,
+                }
+                .cropped(),
+                k,
+            ))
         }
     }
 }
@@ -1373,8 +1709,19 @@ mod tests {
 
     #[test]
     fn params_line_round_trips() {
-        let p = Params { opacity: 70, length: 140, min_speed: 40, hide: false, hide_speed: 50, blur: true, shake: true };
-        assert_eq!(p.line(), "opacity=70 length=140 minspeed=40 hide=0 hidespeed=50 blur=1 shake=1");
+        let p = Params {
+            opacity: 70,
+            length: 140,
+            min_speed: 40,
+            hide: false,
+            hide_speed: 50,
+            blur: true,
+            shake: true,
+        };
+        assert_eq!(
+            p.line(),
+            "opacity=70 length=140 minspeed=40 hide=0 hidespeed=50 blur=1 shake=1"
+        );
         assert_eq!(Params::parse(&p.line(), Params::default()), p);
     }
 
@@ -1382,16 +1729,38 @@ mod tests {
     fn params_parse_clamps_and_ignores_unknown() {
         let base = Params::default();
         assert_eq!(Params::parse("", base), base);
-        assert_eq!(Params::parse("opacity=500 length=1 minspeed=900", base), Params { opacity: 100, length: MIN_LENGTH, min_speed: 200, ..base });
+        assert_eq!(
+            Params::parse("opacity=500 length=1 minspeed=900", base),
+            Params {
+                opacity: 100,
+                length: MIN_LENGTH,
+                min_speed: 200,
+                ..base
+            }
+        );
         assert_eq!(Params::parse("length=999", base).length, MAX_LENGTH);
         // a newer parent's extra word and a broken number leave the rest alone
-        assert_eq!(Params::parse("colour=red opacity=abc length=8\r\n", base), Params { length: MIN_LENGTH, ..base });
+        assert_eq!(
+            Params::parse("colour=red opacity=abc length=8\r\n", base),
+            Params {
+                length: MIN_LENGTH,
+                ..base
+            }
+        );
         assert_eq!(Params::parse("opacity=0", base).opacity, 0);
     }
 
     #[test]
     fn params_pack_round_trips() {
-        let p = Params { opacity: 100, length: 32, min_speed: 200, hide: true, hide_speed: 120, blur: false, shake: true };
+        let p = Params {
+            opacity: 100,
+            length: 32,
+            min_speed: 200,
+            hide: true,
+            hide_speed: 120,
+            blur: false,
+            shake: true,
+        };
         assert_eq!(Params::unpack(p.pack()), p);
     }
 
@@ -1418,7 +1787,10 @@ mod tests {
     fn fast_movement_draws_then_fades_when_stopped() {
         let mut t = Trail::default();
         let thr = threshold_px_per_s(29.0, 96);
-        assert!(!t.step((0, 0), 1.0 / 60.0, thr, 160), "no speed on the first frame");
+        assert!(
+            !t.step((0, 0), 1.0 / 60.0, thr, 160),
+            "no speed on the first frame"
+        );
         // 40 px a frame at 60 Hz = 2400 px/s
         for i in 1..6 {
             assert!(t.step((i * 40, 0), 1.0 / 60.0, thr, 160));
@@ -1481,11 +1853,18 @@ mod tests {
         }
         let mut out = Vec::new();
         t.copies(0.025, 10.0, 0.5, 0.0, MAX_COPIES, &mut out);
-        assert!(!out.is_empty() && out.len() <= 2 * MAX_COPIES, "{}", out.len());
+        assert!(
+            !out.is_empty() && out.len() <= 2 * MAX_COPIES,
+            "{}",
+            out.len()
+        );
         // oldest first: the far end first, the newest (next to the pointer at 1000) last and on top
         assert!(out.windows(2).all(|w| w[0].x <= w[1].x));
         let newest = out.last().unwrap();
-        assert!(newest.x > 980.0 && (newest.a - 0.5).abs() < 0.01, "{newest:?}");
+        assert!(
+            newest.x > 980.0 && (newest.a - 0.5).abs() < 0.01,
+            "{newest:?}"
+        );
         // 1 - age²: still most of the strength a third of the window back (x = 500 is 8 of 25 ms)
         let mid = out.iter().find(|g| g.x >= 500.0).unwrap();
         assert!(mid.a > 0.4, "{mid:?}");
@@ -1601,7 +1980,18 @@ mod tests {
         }));
         // short wiggles (10 px): not a shake
         let mut s = Shake::default();
-        assert!((0..100).all(|f| !s.step((if (f / 2) % 2 == 0 { (f % 2) * 5 } else { 10 - (f % 2) * 5 }, 0), 0.01, 96)));
+        assert!((0..100).all(|f| !s.step(
+            (
+                if (f / 2) % 2 == 0 {
+                    (f % 2) * 5
+                } else {
+                    10 - (f % 2) * 5
+                },
+                0
+            ),
+            0.01,
+            96
+        )));
     }
 
     #[test]
@@ -1610,12 +2000,17 @@ mod tests {
         assert!(!g.active());
         // springs up past the size, then settles on it
         let peak = (0..50).map(|_| g.step(0.01, true)).fold(0.0, f32::max);
-        assert!(peak > SHAKE_SCALE + 0.1 && peak < SHAKE_SCALE + 0.5, "{peak}");
+        assert!(
+            peak > SHAKE_SCALE + 0.1 && peak < SHAKE_SCALE + 0.5,
+            "{peak}"
+        );
         assert!((g.step(0.01, true) - SHAKE_SCALE).abs() < 0.02);
         // held a moment after the shaking
         assert!((g.step(0.2, false) - SHAKE_SCALE).abs() < 0.02);
         // springs back, dipping under its size, and comes to rest at it
-        let low = (0..150).map(|_| g.step(0.01, false)).fold(f32::MAX, f32::min);
+        let low = (0..150)
+            .map(|_| g.step(0.01, false))
+            .fold(f32::MAX, f32::min);
         assert!(low < 0.95 && low > 0.6, "{low}");
         assert_eq!(g.step(0.01, false), 1.0);
         assert!(!g.active());
@@ -1656,30 +2051,82 @@ mod tests {
     }
 
     fn img(w: usize, h: usize, px: u32) -> CursorImage {
-        CursorImage { w, h, hot_x: 0, hot_y: 0, px: vec![px; w * h] }
+        CursorImage {
+            w,
+            h,
+            hot_x: 0,
+            hot_y: 0,
+            px: vec![px; w * h],
+        }
     }
 
     #[test]
     fn layout_boxes_the_copies_with_negative_coordinates() {
-        let i = CursorImage { hot_x: 2, hot_y: 3, ..img(32, 32, 0xFF00_0000) };
-        let copies = [Ghost { x: -100.0, y: -50.0, a: 0.5 }, Ghost { x: -20.0, y: 10.0, a: 1.0 }];
+        let i = CursorImage {
+            hot_x: 2,
+            hot_y: 3,
+            ..img(32, 32, 0xFF00_0000)
+        };
+        let copies = [
+            Ghost {
+                x: -100.0,
+                y: -50.0,
+                a: 0.5,
+            },
+            Ghost {
+                x: -20.0,
+                y: 10.0,
+                a: 1.0,
+            },
+        ];
         let mut out = Vec::new();
         let r = layout(&copies, &i, MAX_BOX, 1.0, &mut out).unwrap();
-        assert_eq!(r, BoxRect { left: -102, top: -53, w: 112, h: 92 });
-        assert_eq!(out, vec![Placed { x: 0, y: 0, alpha: 128 }, Placed { x: 80, y: 60, alpha: 255 }]);
+        assert_eq!(
+            r,
+            BoxRect {
+                left: -102,
+                top: -53,
+                w: 112,
+                h: 92
+            }
+        );
+        assert_eq!(
+            out,
+            vec![
+                Placed {
+                    x: 0,
+                    y: 0,
+                    alpha: 128
+                },
+                Placed {
+                    x: 80,
+                    y: 60,
+                    alpha: 255
+                }
+            ]
+        );
     }
 
     #[test]
     fn layout_drops_the_far_copies_to_stay_within_the_cap() {
         let i = img(32, 32, 0xFF00_0000);
-        let copies: Vec<Ghost> = (0..16).map(|k| Ghost { x: k as f32 * 200.0, y: 0.0, a: 1.0 }).collect();
+        let copies: Vec<Ghost> = (0..16)
+            .map(|k| Ghost {
+                x: k as f32 * 200.0,
+                y: 0.0,
+                a: 1.0,
+            })
+            .collect();
         let mut out = Vec::new();
         let r = layout(&copies, &i, MAX_BOX, 1.0, &mut out).unwrap();
         assert!(r.w <= MAX_BOX && r.h <= MAX_BOX);
         // the newest (the last ones) are kept: 2200 to 3000 plus the pointer's 32 px is 832 wide; 2000 would make it 1032
         assert_eq!(out.len(), 5);
         assert_eq!(r.left, 2200);
-        assert!(layout(&copies, &i, MAX_BOX, 0.0, &mut out).is_none(), "nothing at zero strength");
+        assert!(
+            layout(&copies, &i, MAX_BOX, 0.0, &mut out).is_none(),
+            "nothing at zero strength"
+        );
     }
 
     #[test]
@@ -1687,17 +2134,64 @@ mod tests {
         // a white opaque 2x2 pointer at half alpha over a cleared box
         let i = img(2, 2, 0xFFFF_FFFF);
         let mut dst = vec![0xDEAD_BEEFu32; 4 * 3];
-        render(&mut dst, 4, 3, 3, &i, &[Placed { x: 1, y: 1, alpha: 128 }]);
+        render(
+            &mut dst,
+            4,
+            3,
+            3,
+            &i,
+            &[Placed {
+                x: 1,
+                y: 1,
+                alpha: 128,
+            }],
+        );
         assert_eq!(dst[0], 0, "cleared");
         assert_eq!(dst[3], 0xDEAD_BEEF, "outside the box (stride) untouched");
         let p = dst[4 + 1];
         assert_eq!(p >> 24, 128);
         assert_eq!((p >> 16) & 0xFF, 128);
         // full alpha over that: opaque white
-        render(&mut dst, 4, 3, 3, &i, &[Placed { x: 1, y: 1, alpha: 128 }, Placed { x: 1, y: 1, alpha: 255 }]);
+        render(
+            &mut dst,
+            4,
+            3,
+            3,
+            &i,
+            &[
+                Placed {
+                    x: 1,
+                    y: 1,
+                    alpha: 128,
+                },
+                Placed {
+                    x: 1,
+                    y: 1,
+                    alpha: 255,
+                },
+            ],
+        );
         assert_eq!(dst[4 + 1], 0xFFFF_FFFF);
         // clipped at the box's edges, no panic
-        render(&mut dst, 4, 3, 3, &i, &[Placed { x: -1, y: -1, alpha: 255 }, Placed { x: 2, y: 2, alpha: 255 }]);
+        render(
+            &mut dst,
+            4,
+            3,
+            3,
+            &i,
+            &[
+                Placed {
+                    x: -1,
+                    y: -1,
+                    alpha: 255,
+                },
+                Placed {
+                    x: 2,
+                    y: 2,
+                    alpha: 255,
+                },
+            ],
+        );
         assert_eq!(dst[0], 0xFFFF_FFFF);
         assert_eq!(dst[4 * 2 + 2], 0xFFFF_FFFF);
     }
@@ -1708,14 +2202,44 @@ mod tests {
         // into the next channel
         let i = img(1, 1, 0x8080_0000);
         let mut dst = vec![0u32; 1];
-        render(&mut dst, 1, 1, 1, &i, &[Placed { x: 0, y: 0, alpha: 255 }, Placed { x: 0, y: 0, alpha: 255 }]);
+        render(
+            &mut dst,
+            1,
+            1,
+            1,
+            &i,
+            &[
+                Placed {
+                    x: 0,
+                    y: 0,
+                    alpha: 255,
+                },
+                Placed {
+                    x: 0,
+                    y: 0,
+                    alpha: 255,
+                },
+            ],
+        );
         assert_eq!(dst[0], 0xC0C0_0000);
     }
 
     #[test]
     fn two_backgrounds_give_alpha_colour_and_inverted_grey() {
-        let black = [0xFF00_0000, 0xFF00_0000, 0xFFFF_FFFF, 0xFF40_0000, 0xFFFF_FFFF];
-        let white = [0xFFFF_FFFF, 0xFF00_0000, 0xFFFF_FFFF, 0xFFBF_7F7F, 0xFF00_0000];
+        let black = [
+            0xFF00_0000,
+            0xFF00_0000,
+            0xFFFF_FFFF,
+            0xFF40_0000,
+            0xFFFF_FFFF,
+        ];
+        let white = [
+            0xFFFF_FFFF,
+            0xFF00_0000,
+            0xFFFF_FFFF,
+            0xFFBF_7F7F,
+            0xFF00_0000,
+        ];
         let mut out = [0u32; 5];
         from_two_backgrounds(&black, &white, &mut out);
         assert_eq!(out[0], 0, "transparent");

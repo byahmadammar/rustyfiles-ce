@@ -2,7 +2,7 @@
 //! pure so the format is tested. The descriptions contain the icons' tips and balloon texts (whatever the programs send), so a log made
 //! from them is the user's data: keep it local.
 
-use super::notify::{nif_names, Nim};
+use super::notify::{Nim, nif_names};
 use super::{TrayRequest, WireError, parse_copydata};
 use std::fmt::Write;
 
@@ -33,11 +33,21 @@ pub fn hex_dump(bytes: &[u8], max_bytes: usize) -> String {
             }
         }
         out.push_str("  |");
-        out.extend(chunk.iter().map(|&b| if (0x20..0x7F).contains(&b) { b as char } else { '.' }));
+        out.extend(chunk.iter().map(|&b| {
+            if (0x20..0x7F).contains(&b) {
+                b as char
+            } else {
+                '.'
+            }
+        }));
         out.push_str("|\n");
     }
     if bytes.len() > shown.len() {
-        let _ = writeln!(out, "... {} more bytes not shown", bytes.len() - shown.len());
+        let _ = writeln!(
+            out,
+            "... {} more bytes not shown",
+            bytes.len() - shown.len()
+        );
     }
     out
 }
@@ -80,7 +90,15 @@ pub fn describe(req: &TrayRequest) -> String {
             );
             let layouts = d.sender_layouts();
             if !layouts.is_empty() {
-                let _ = write!(s, " cbSize-implies={}", layouts.iter().map(|l| format!("{}bit/{:?}", l.bits, l.variant)).collect::<Vec<_>>().join("|"));
+                let _ = write!(
+                    s,
+                    " cbSize-implies={}",
+                    layouts
+                        .iter()
+                        .map(|l| format!("{}bit/{:?}", l.bits, l.variant))
+                        .collect::<Vec<_>>()
+                        .join("|")
+                );
             }
             if let Some(cb) = d.callback() {
                 let _ = write!(s, " callback={cb:#x}");
@@ -95,7 +113,13 @@ pub fn describe(req: &TrayRequest) -> String {
                 let _ = write!(s, " state={:#x}/mask={:#x}", st.state, st.mask);
             }
             if let Some(b) = d.balloon() {
-                let _ = write!(s, " balloon[{:?} title={} text={}]", b.kind, quoted(&b.title, 40), quoted(&b.text, 80));
+                let _ = write!(
+                    s,
+                    " balloon[{:?} title={} text={}]",
+                    b.kind,
+                    quoted(&b.title, 40),
+                    quoted(&b.text, 80)
+                );
             }
             if let super::IconKey::Guid(g) = d.key() {
                 let _ = write!(s, " guid={g}");
@@ -127,7 +151,9 @@ pub fn describe(req: &TrayRequest) -> String {
             a.layout,
             a.abd_cb_size
         ),
-        TrayRequest::ServiceObject(r) => format!("service-object clsid={} action={:?}", r.clsid, r.action),
+        TrayRequest::ServiceObject(r) => {
+            format!("service-object clsid={} action={:?}", r.clsid, r.action)
+        }
         TrayRequest::IconRect(q) => format!(
             "icon-rect message={} key={:?} magic={:#x} cbSize={}",
             q.message,
@@ -158,22 +184,35 @@ mod tests {
     fn only_empty_or_own_logs_are_appended_to() {
         assert!(existing_log_acceptable(b""));
         assert!(existing_log_acceptable(LOG_HEADER.as_bytes()));
-        assert!(existing_log_acceptable(format!("{LOG_HEADER}
+        assert!(existing_log_acceptable(
+            format!(
+                "{LOG_HEADER}
 [+0.000s] started
-").as_bytes()));
-        assert!(!existing_log_acceptable(b"Dear all,
-"));
+"
+            )
+            .as_bytes()
+        ));
+        assert!(!existing_log_acceptable(
+            b"Dear all,
+"
+        ));
         assert!(!existing_log_acceptable(b"PK"));
-        assert!(!existing_log_acceptable(&LOG_HEADER.as_bytes()[..LOG_HEADER.len() - 1]), "a prefix of the header is not the header");
+        assert!(
+            !existing_log_acceptable(&LOG_HEADER.as_bytes()[..LOG_HEADER.len() - 1]),
+            "a prefix of the header is not the header"
+        );
         assert!(!existing_log_acceptable(b" # rf-win tray_spy log"));
     }
     use crate::tray_wire::notify::tests_support::golden_full;
-    use crate::tray_wire::{appbar, rect, service, XorShift};
+    use crate::tray_wire::{XorShift, appbar, rect, service};
 
     #[test]
     fn hex_dump_format() {
         let d = hex_dump(&[0x23, 0x34, 0x75, 0x34, b'A', b'z', 0x00, 0x7F, 0x80], 100);
-        assert_eq!(d, "0000  23 34 75 34 41 7a 00 7f  80                       |#4u4Az...|\n");
+        assert_eq!(
+            d,
+            "0000  23 34 75 34 41 7a 00 7f  80                       |#4u4Az...|\n"
+        );
     }
 
     #[test]
@@ -192,15 +231,27 @@ mod tests {
     #[test]
     fn descriptions_of_each_kind() {
         let d = describe_block(1, &golden_full());
-        assert!(d.starts_with("NIM_ADD hwnd=0x10abc uid=7 flags=MESSAGE|ICON|TIP|STATE|INFO|GUID"), "{d}");
+        assert!(
+            d.starts_with("NIM_ADD hwnd=0x10abc uid=7 flags=MESSAGE|ICON|TIP|STATE|INFO|GUID"),
+            "{d}"
+        );
         assert!(d.contains("tip=\"Tip text\""), "{d}");
-        assert!(d.contains("guid={7820AE73-23E3-4229-82C1-E41CB67D5B9C}"), "{d}");
+        assert!(
+            d.contains("guid={7820AE73-23E3-4229-82C1-E41CB67D5B9C}"),
+            "{d}"
+        );
         assert!(d.contains("cbSize-implies=32bit/Full"), "{d}");
         assert!(d.contains("balloon[Info"), "{d}");
         let d = describe_block(0, &appbar::tests_support::golden_v3());
-        assert!(d.starts_with("ABM_SETPOS hwnd=0x10def edge=Bottom rect=(-1920,1392,0,1440)"), "{d}");
+        assert!(
+            d.starts_with("ABM_SETPOS hwnd=0x10def edge=Bottom rect=(-1920,1392,0,1440)"),
+            "{d}"
+        );
         let d = describe_block(2, &service::tests_support::golden());
-        assert!(d.contains("{35CEC8A3-2BE6-11D2-8773-92E220524153}") && d.contains("Enable"), "{d}");
+        assert!(
+            d.contains("{35CEC8A3-2BE6-11D2-8773-92E220524153}") && d.contains("Enable"),
+            "{d}"
+        );
         let d = describe_block(3, &rect::tests_support::golden());
         assert!(d.starts_with("icon-rect message=1"), "{d}");
     }
@@ -220,7 +271,11 @@ mod tests {
         crate::tray_wire::notify::tests_support::put_wide(&mut raw, 0x20, evil);
         let d = describe_block(1, &raw);
         assert!(d.contains("tip=\"a\\\"b\\\\c\\u{a}d\\u{7}\""), "{d}");
-        assert_eq!(d.lines().count(), 1, "one line per block, whatever the text holds");
+        assert_eq!(
+            d.lines().count(),
+            1,
+            "one line per block, whatever the text holds"
+        );
     }
 
     #[test]

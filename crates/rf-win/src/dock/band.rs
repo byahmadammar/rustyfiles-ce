@@ -42,7 +42,11 @@ pub struct TrayId {
 /// for the length of the round, and the band was lost for good in the user's trial of 2026-11-13 (the cause was not shown; the round
 /// is not needed). So the registration is kept when Explorer's taskbar window is provably the same one: we hold a registration, and
 /// the window (handle, owner, owner's start time) is the one that took it. Anything unknown counts as a restart: the old behaviour.
-pub fn announcement_is_restart(registered: bool, at_registration: Option<TrayId>, now: Option<TrayId>) -> bool {
+pub fn announcement_is_restart(
+    registered: bool,
+    at_registration: Option<TrayId>,
+    now: Option<TrayId>,
+) -> bool {
     match (registered, at_registration, now) {
         (true, Some(then), Some(now)) => then != now,
         _ => true,
@@ -117,12 +121,23 @@ impl Band {
 
     /// Brings the band in line with `want` (its thickness in device px; `None`: no band). `view`: the primary monitor's rectangle and
     /// its work area now (`None`: they could not be read; nothing is asked then, except giving the band back).
-    pub fn apply(&mut self, api: &mut dyn AppBarCalls, want: Option<i32>, view: Option<(Rect, Rect)>) -> Applied {
+    pub fn apply(
+        &mut self,
+        api: &mut dyn AppBarCalls,
+        want: Option<i32>,
+        view: Option<(Rect, Rect)>,
+    ) -> Applied {
         self.apply_on(api, want, view, DockEdge::Bottom)
     }
 
     /// Reserve an edge, replacing the registration when the dock changes position.
-    pub fn apply_on(&mut self, api: &mut dyn AppBarCalls, want: Option<i32>, view: Option<(Rect, Rect)>, edge: DockEdge) -> Applied {
+    pub fn apply_on(
+        &mut self,
+        api: &mut dyn AppBarCalls,
+        want: Option<i32>,
+        view: Option<(Rect, Rect)>,
+        edge: DockEdge,
+    ) -> Applied {
         if self.edge != edge && want.is_some() {
             if self.registered {
                 api.remove();
@@ -138,9 +153,15 @@ impl Band {
                 self.registered = false;
             }
             self.reasserts = 0;
-            return if self.granted.take().is_some() { Applied::Released } else { Applied::Unchanged };
+            return if self.granted.take().is_some() {
+                Applied::Released
+            } else {
+                Applied::Unchanged
+            };
         };
-        let Some((monitor, work)) = view else { return Applied::Unchanged };
+        let Some((monitor, work)) = view else {
+            return Applied::Unchanged;
+        };
         if !self.registered {
             if !api.register() {
                 // After an announcement a refusal most likely means "this window is registered already": the broadcast was not from a
@@ -199,7 +220,13 @@ mod tests {
 
     impl Fake {
         fn new() -> Fake {
-            Fake { explorer_has_us: false, accept_new: true, work: Rect::new(0, 0, 2560, 1440 - TASKBAR), calls: Vec::new(), honours: true }
+            Fake {
+                explorer_has_us: false,
+                accept_new: true,
+                work: Rect::new(0, 0, 2560, 1440 - TASKBAR),
+                calls: Vec::new(),
+                honours: true,
+            }
         }
         /// Explorer restarted: it forgot our registration and set the work area from its taskbar alone.
         fn restart(&mut self) {
@@ -225,7 +252,10 @@ mod tests {
         fn query(&mut self, edge: Rect) -> Rect {
             self.calls.push("query");
             assert!(self.explorer_has_us, "a query without a registration");
-            Rect { bottom: edge.bottom - TASKBAR, ..edge }
+            Rect {
+                bottom: edge.bottom - TASKBAR,
+                ..edge
+            }
         }
         fn set_pos(&mut self, rc: Rect) {
             self.calls.push("setpos");
@@ -246,25 +276,46 @@ mod tests {
         struct RightBar(Fake);
 
         impl AppBarCalls for RightBar {
-            fn register(&mut self) -> bool { self.0.register() }
+            fn register(&mut self) -> bool {
+                self.0.register()
+            }
             fn query(&mut self, rc: Rect) -> Rect {
-                edge_axes(self.0.query(edge_axes(rc, DockEdge::Right)), DockEdge::Right)
+                edge_axes(
+                    self.0.query(edge_axes(rc, DockEdge::Right)),
+                    DockEdge::Right,
+                )
             }
             fn set_pos(&mut self, rc: Rect) {
                 self.0.set_pos(edge_axes(rc, DockEdge::Right));
             }
-            fn remove(&mut self) { self.0.remove(); }
+            fn remove(&mut self) {
+                self.0.remove();
+            }
         }
 
         let mut band = Band::new();
         let mut bar = RightBar(Fake::new());
         let monitor = edge_axes(MON, DockEdge::Right);
         let work = edge_axes(bar.0.work, DockEdge::Right);
-        let expected = Rect::new(monitor.right - TASKBAR - BAND, monitor.top, monitor.right - TASKBAR, monitor.bottom);
-        assert_eq!(band.apply_on(&mut bar, Some(BAND), Some((monitor, work)), DockEdge::Right), Applied::Set(expected));
+        let expected = Rect::new(
+            monitor.right - TASKBAR - BAND,
+            monitor.top,
+            monitor.right - TASKBAR,
+            monitor.bottom,
+        );
+        assert_eq!(
+            band.apply_on(&mut bar, Some(BAND), Some((monitor, work)), DockEdge::Right),
+            Applied::Set(expected)
+        );
         let work = edge_axes(bar.0.work, DockEdge::Right);
-        assert_eq!(band.apply_on(&mut bar, Some(BAND), Some((monitor, work)), DockEdge::Right), Applied::Unchanged);
-        assert_eq!(band.apply_on(&mut bar, None, None, DockEdge::Bottom), Applied::Released);
+        assert_eq!(
+            band.apply_on(&mut bar, Some(BAND), Some((monitor, work)), DockEdge::Right),
+            Applied::Unchanged
+        );
+        assert_eq!(
+            band.apply_on(&mut bar, None, None, DockEdge::Bottom),
+            Applied::Released
+        );
         assert!(!band.registered());
     }
 
@@ -278,9 +329,16 @@ mod tests {
     fn the_first_apply_registers_asks_and_sets() {
         let (mut b, mut f) = (Band::new(), Fake::new());
         let r = go(&mut b, &mut f, Some(BAND));
-        assert_eq!(r, Applied::Set(Rect::new(0, 1440 - TASKBAR - BAND, 2560, 1440 - TASKBAR)));
+        assert_eq!(
+            r,
+            Applied::Set(Rect::new(0, 1440 - TASKBAR - BAND, 2560, 1440 - TASKBAR))
+        );
         assert_eq!(f.calls, ["new", "query", "setpos"]);
-        assert_eq!(f.work.bottom, 1440 - TASKBAR - BAND, "the work area is 2560x1314 as in the trial's before-picture");
+        assert_eq!(
+            f.work.bottom,
+            1440 - TASKBAR - BAND,
+            "the work area is 2560x1314 as in the trial's before-picture"
+        );
         assert!(b.registered());
     }
 
@@ -290,7 +348,11 @@ mod tests {
         go(&mut b, &mut f, Some(BAND));
         f.calls.clear();
         assert_eq!(go(&mut b, &mut f, Some(BAND)), Applied::Unchanged);
-        assert_eq!(f.calls, ["query"], "one question, no new SETPOS (it would only cause another notification)");
+        assert_eq!(
+            f.calls,
+            ["query"],
+            "one question, no new SETPOS (it would only cause another notification)"
+        );
     }
 
     #[test]
@@ -304,7 +366,11 @@ mod tests {
         assert_eq!(b.granted(), None);
         let r = go(&mut b, &mut f, Some(BAND));
         assert!(matches!(r, Applied::Set(_)));
-        assert_eq!(f.calls, ["new", "query", "setpos"], "one registration and one SETPOS per announcement");
+        assert_eq!(
+            f.calls,
+            ["new", "query", "setpos"],
+            "one registration and one SETPOS per announcement"
+        );
         assert_eq!(f.work.bottom, 1440 - TASKBAR - BAND, "back to 2560x1314");
     }
 
@@ -317,10 +383,17 @@ mod tests {
         f.calls.clear();
         b.announced();
         let r = go(&mut b, &mut f, Some(BAND));
-        assert!(matches!(r, Applied::Set(_)), "{r:?}: the band is not left forgotten");
+        assert!(
+            matches!(r, Applied::Set(_)),
+            "{r:?}: the band is not left forgotten"
+        );
         assert_eq!(f.calls, ["new", "remove", "new", "query", "setpos"]);
         assert!(f.explorer_has_us && b.registered());
-        assert_eq!(f.work.bottom, 1440 - TASKBAR - BAND, "the work area keeps the band");
+        assert_eq!(
+            f.work.bottom,
+            1440 - TASKBAR - BAND,
+            "the work area keeps the band"
+        );
         // and it was one announcement: the next apply is quiet
         f.calls.clear();
         assert_eq!(go(&mut b, &mut f, Some(BAND)), Applied::Unchanged);
@@ -333,7 +406,11 @@ mod tests {
         f.accept_new = false;
         assert_eq!(go(&mut b, &mut f, Some(BAND)), Applied::RegisterFailed);
         assert_eq!(go(&mut b, &mut f, Some(BAND)), Applied::RegisterFailed);
-        assert_eq!(f.calls, ["new", "new"], "no ABM_REMOVE for a registration that was never ours");
+        assert_eq!(
+            f.calls,
+            ["new", "new"],
+            "no ABM_REMOVE for a registration that was never ours"
+        );
     }
 
     #[test]
@@ -345,9 +422,17 @@ mod tests {
         f.calls.clear();
         let r = go(&mut b, &mut f, Some(BAND));
         assert!(matches!(r, Applied::Set(_)));
-        assert_eq!(f.calls, ["query", "setpos"], "no new registration (we still have one), but the position is sent again");
+        assert_eq!(
+            f.calls,
+            ["query", "setpos"],
+            "no new registration (we still have one), but the position is sent again"
+        );
         assert_eq!(f.work.bottom, 1440 - TASKBAR - BAND);
-        assert_eq!(go(&mut b, &mut f, Some(BAND)), Applied::Unchanged, "and then it is left alone");
+        assert_eq!(
+            go(&mut b, &mut f, Some(BAND)),
+            Applied::Unchanged,
+            "and then it is left alone"
+        );
     }
 
     #[test]
@@ -375,7 +460,11 @@ mod tests {
         let (mut b, mut f) = (Band::new(), Fake::new());
         f.accept_new = false;
         assert_eq!(go(&mut b, &mut f, Some(BAND)), Applied::RegisterFailed);
-        assert_eq!(f.calls, ["new"], "nothing is asked of a toolbar that is not registered");
+        assert_eq!(
+            f.calls,
+            ["new"],
+            "nothing is asked of a toolbar that is not registered"
+        );
         assert!(!b.registered());
         f.accept_new = true;
         assert!(matches!(go(&mut b, &mut f, Some(BAND)), Applied::Set(_)));
@@ -386,14 +475,20 @@ mod tests {
         let (mut b, mut f) = (Band::new(), Fake::new());
         go(&mut b, &mut f, Some(BAND));
         f.calls.clear();
-        assert!(matches!(go(&mut b, &mut f, Some(BAND + 10)), Applied::Set(r) if r.height() == BAND + 10));
+        assert!(
+            matches!(go(&mut b, &mut f, Some(BAND + 10)), Applied::Set(r) if r.height() == BAND + 10)
+        );
         assert_eq!(f.calls, ["query", "setpos"]);
     }
 
     #[test]
     fn giving_the_band_back_removes_the_registration_once() {
         let (mut b, mut f) = (Band::new(), Fake::new());
-        assert_eq!(b.apply(&mut f, None, None), Applied::Unchanged, "nothing to give back");
+        assert_eq!(
+            b.apply(&mut f, None, None),
+            Applied::Unchanged,
+            "nothing to give back"
+        );
         assert!(f.calls.is_empty());
         go(&mut b, &mut f, Some(BAND));
         f.calls.clear();
@@ -412,15 +507,36 @@ mod tests {
     }
 
     #[test]
-    fn a_taskbar_announcement_from_another_program_is_not_a_restart_when_explorers_taskbar_is_the_same_one() {
-        let tray = TrayId { hwnd: 0x1001, pid: 8800, start: 7 };
+    fn a_taskbar_announcement_from_another_program_is_not_a_restart_when_explorers_taskbar_is_the_same_one()
+     {
+        let tray = TrayId {
+            hwnd: 0x1001,
+            pid: 8800,
+            start: 7,
+        };
         // our own tray host broadcast it: Explorer's window is the one that took the registration
         assert!(!announcement_is_restart(true, Some(tray), Some(tray)));
         // a new Explorer: another process (and another window)
-        assert!(announcement_is_restart(true, Some(tray), Some(TrayId { hwnd: 0x2002, pid: 9900, start: 99 })));
+        assert!(announcement_is_restart(
+            true,
+            Some(tray),
+            Some(TrayId {
+                hwnd: 0x2002,
+                pid: 9900,
+                start: 99
+            })
+        ));
         // the same handle number, another process start (ids and handles are reused)
-        assert!(announcement_is_restart(true, Some(tray), Some(TrayId { start: 8, ..tray })));
-        assert!(announcement_is_restart(true, Some(tray), Some(TrayId { pid: 8801, ..tray })));
+        assert!(announcement_is_restart(
+            true,
+            Some(tray),
+            Some(TrayId { start: 8, ..tray })
+        ));
+        assert!(announcement_is_restart(
+            true,
+            Some(tray),
+            Some(TrayId { pid: 8801, ..tray })
+        ));
         // nothing proves it is the same: the old behaviour
         assert!(announcement_is_restart(true, None, Some(tray)));
         assert!(announcement_is_restart(true, Some(tray), None));

@@ -25,22 +25,32 @@ struct OverflowHooks {
 
 impl Hooks for OverflowHooks {
     fn on_open(&self, dark: bool, cx: &mut App) {
-        let _ = self.handle.update(cx, |v, window, cx| v.on_open(dark, window, cx));
+        let _ = self
+            .handle
+            .update(cx, |v, window, cx| v.on_open(dark, window, cx));
     }
     fn on_reopen(&self, _dark: bool, cx: &mut App) {
-        let _ = self.handle.update(cx, |v, window, cx| v.on_reopen(window, cx));
+        let _ = self
+            .handle
+            .update(cx, |v, window, cx| v.on_reopen(window, cx));
     }
     fn redraw(&self, cx: &mut App) {
         let _ = self.handle.update(cx, |_, window, _| window.refresh());
     }
     fn on_shown(&self, dark: bool, cx: &mut App) {
-        let _ = self.handle.update(cx, |v, window, cx| v.on_shown(dark, window, cx));
+        let _ = self
+            .handle
+            .update(cx, |v, window, cx| v.on_shown(dark, window, cx));
     }
     fn on_close(&self, cx: &mut App) {
-        let _ = self.handle.update(cx, |v, window, cx| v.on_close(window, cx));
+        let _ = self
+            .handle
+            .update(cx, |v, window, cx| v.on_close(window, cx));
     }
     fn on_hidden(&self, cx: &mut App) {
-        let _ = self.handle.update(cx, |v, window, cx| v.on_hidden(window, cx));
+        let _ = self
+            .handle
+            .update(cx, |v, window, cx| v.on_hidden(window, cx));
     }
     fn size(&self, cx: &App) -> (f32, f32) {
         self.view.read(cx).size(cx)
@@ -58,22 +68,49 @@ pub(super) fn create(cx: &mut App) -> bool {
     if panel(cx).is_some_and(|p| p.slot(OVERFLOW).is_some()) {
         return true;
     }
-    let Some((scale, _)) = host::monitor_work(cx) else { return false };
-    let Some(near) = host::visible_glass_rect(Kind::Right, cx) else { return false };
+    let Some((scale, _)) = host::monitor_work(cx) else {
+        return false;
+    };
+    let Some(near) = host::visible_glass_rect(Kind::Right, cx) else {
+        return false;
+    };
     // (the tone of this panel is the right island's, as the calendar's and the bell's)
-    let Some(island) = panel(cx).and_then(|p| p.right_island.clone()) else { return false };
+    let Some(island) = panel(cx).and_then(|p| p.right_island.clone()) else {
+        return false;
+    };
     let display = cx.primary_display().map(|d| d.id());
     let isl = island.clone();
     // (the window starts at the size the panel has now: its icons' grid, or the empty panel's text; it is fitted again as they change)
     let size = crate::dock::tray_strip::overflow_size(cx);
-    let Some(handle) = open_hidden(size, display, near, scale, move |window, cx| OverflowView::new(isl, window, cx), cx) else { return false };
-    let Ok(view) = handle.entity(cx) else { return false };
-    let hwnd = handle.update(cx, |_, window, _| crate::look::window::hwnd_of(window)).unwrap_or(0);
+    let Some(handle) = open_hidden(
+        size,
+        display,
+        near,
+        scale,
+        move |window, cx| OverflowView::new(isl, window, cx),
+        cx,
+    ) else {
+        return false;
+    };
+    let Ok(view) = handle.entity(cx) else {
+        return false;
+    };
+    let hwnd = handle
+        .update(cx, |_, window, _| crate::look::window::hwnd_of(window))
+        .unwrap_or(0);
     if hwnd == 0 {
         return false;
     }
     let window = handle.window_id();
-    host_global(cx).slots.push(Slot { id: OVERFLOW, kind: Kind::Right, side: Side::Right, hwnd, window, island, hooks: Rc::new(OverflowHooks { handle, view }) });
+    host_global(cx).slots.push(Slot {
+        id: OVERFLOW,
+        kind: Kind::Right,
+        side: Side::Right,
+        hwnd,
+        window,
+        island,
+        hooks: Rc::new(OverflowHooks { handle, view }),
+    });
     true
 }
 

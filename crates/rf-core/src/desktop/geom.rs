@@ -14,10 +14,20 @@ pub struct Rect {
 
 impl Rect {
     pub const fn new(left: i32, top: i32, right: i32, bottom: i32) -> Self {
-        Self { left, top, right, bottom }
+        Self {
+            left,
+            top,
+            right,
+            bottom,
+        }
     }
     pub const fn from_size(left: i32, top: i32, w: u32, h: u32) -> Self {
-        Self { left, top, right: left + w as i32, bottom: top + h as i32 }
+        Self {
+            left,
+            top,
+            right: left + w as i32,
+            bottom: top + h as i32,
+        }
     }
     pub const fn width(&self) -> i32 {
         self.right - self.left
@@ -29,13 +39,25 @@ impl Rect {
         self.right <= self.left || self.bottom <= self.top
     }
     pub fn size(&self) -> Size {
-        Size { w: self.width().max(0) as u32, h: self.height().max(0) as u32 }
+        Size {
+            w: self.width().max(0) as u32,
+            h: self.height().max(0) as u32,
+        }
     }
     pub fn area(&self) -> i64 {
-        if self.is_empty() { 0 } else { self.width() as i64 * self.height() as i64 }
+        if self.is_empty() {
+            0
+        } else {
+            self.width() as i64 * self.height() as i64
+        }
     }
     pub const fn offset(&self, dx: i32, dy: i32) -> Self {
-        Self { left: self.left + dx, top: self.top + dy, right: self.right + dx, bottom: self.bottom + dy }
+        Self {
+            left: self.left + dx,
+            top: self.top + dy,
+            right: self.right + dx,
+            bottom: self.bottom + dy,
+        }
     }
     /// The smallest rectangle holding both (an empty one is ignored).
     pub fn union(&self, o: &Rect) -> Rect {
@@ -45,10 +67,20 @@ impl Rect {
         if o.is_empty() {
             return *self;
         }
-        Rect { left: self.left.min(o.left), top: self.top.min(o.top), right: self.right.max(o.right), bottom: self.bottom.max(o.bottom) }
+        Rect {
+            left: self.left.min(o.left),
+            top: self.top.min(o.top),
+            right: self.right.max(o.right),
+            bottom: self.bottom.max(o.bottom),
+        }
     }
     pub fn intersect(&self, o: &Rect) -> Rect {
-        let r = Rect { left: self.left.max(o.left), top: self.top.max(o.top), right: self.right.min(o.right), bottom: self.bottom.min(o.bottom) };
+        let r = Rect {
+            left: self.left.max(o.left),
+            top: self.top.max(o.top),
+            right: self.right.min(o.right),
+            bottom: self.bottom.min(o.bottom),
+        };
         if r.is_empty() { Rect::default() } else { r }
     }
     pub const fn contains(&self, x: i32, y: i32) -> bool {
@@ -82,7 +114,11 @@ pub struct Rgb(pub u8, pub u8, pub u8);
 impl Rgb {
     /// A Win32 `COLORREF` (0x00BBGGRR).
     pub const fn from_colorref(c: u32) -> Self {
-        Rgb((c & 0xFF) as u8, ((c >> 8) & 0xFF) as u8, ((c >> 16) & 0xFF) as u8)
+        Rgb(
+            (c & 0xFF) as u8,
+            ((c >> 8) & 0xFF) as u8,
+            ((c >> 16) & 0xFF) as u8,
+        )
     }
     pub const fn to_colorref(self) -> u32 {
         self.0 as u32 | (self.1 as u32) << 8 | (self.2 as u32) << 16
@@ -112,8 +148,15 @@ mod tests {
         assert_eq!(v, Rect::new(-1440, -560, 1920, 2000));
         assert_eq!((v.width(), v.height()), (3360, 2560));
         assert!(v.contains(-1440, -560) && !v.contains(1920, 0));
-        assert_eq!(portrait.intersect(&landscape), Rect::default(), "touching edges do not overlap");
-        assert_eq!(landscape.offset(-1440, -560), Rect::new(-1440, -560, 480, 520));
+        assert_eq!(
+            portrait.intersect(&landscape),
+            Rect::default(),
+            "touching edges do not overlap"
+        );
+        assert_eq!(
+            landscape.offset(-1440, -560),
+            Rect::new(-1440, -560, 480, 520)
+        );
         assert_eq!(Rect::default().union(&landscape), landscape);
         assert_eq!(landscape.area(), 1920 * 1080);
     }

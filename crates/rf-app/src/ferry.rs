@@ -17,7 +17,10 @@ use gpui_kit::assets::IconName as L;
 use gpui_kit::component::{Icon, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use rf_nearby::{Config, EstimateSource, LinkKind, NearbyListener, NetStatus, Nearby, Offer, Peer, SpeedResult, TransferResult, Visibility};
+use rf_nearby::{
+    Config, EstimateSource, LinkKind, Nearby, NearbyListener, NetStatus, Offer, Peer, SpeedResult,
+    TransferResult, Visibility,
+};
 
 use crate::fluent_menu::{Item, MenuIcon};
 use crate::settings::{self, FerryVisibility, Settings};
@@ -92,7 +95,11 @@ enum Step {
 #[derive(Clone)]
 enum Question {
     Offer(Offer),
-    Pair { peer: String, name: String, code: String },
+    Pair {
+        peer: String,
+        name: String,
+        code: String,
+    },
 }
 
 impl Question {
@@ -155,7 +162,10 @@ impl Global for Ferry {}
 /// At start, in the main process only: Ferry follows the settings from here on ([`apply`], called by every settings change).
 pub fn init(cx: &mut App) {
     let (tx, mut rx) = mpsc::unbounded::<Ev>();
-    cx.set_global(Ferry { events: Some(tx), ..Default::default() });
+    cx.set_global(Ferry {
+        events: Some(tx),
+        ..Default::default()
+    });
     cx.spawn(async move |cx| {
         while let Some(ev) = rx.next().await {
             cx.update(|cx| on_event(ev, cx));
@@ -176,7 +186,11 @@ pub fn apply(cx: &mut App) {
         return;
     }
     let s = cx.global::<Settings>();
-    let want = s.ferry_enabled.then(|| Started { name: name_of(s), inbox: inbox_of(s).to_string_lossy().into_owned(), auto_accept_trusted: s.ferry_auto_accept_trusted });
+    let want = s.ferry_enabled.then(|| Started {
+        name: name_of(s),
+        inbox: inbox_of(s).to_string_lossy().into_owned(),
+        auto_accept_trusted: s.ferry_auto_accept_trusted,
+    });
     let vis = match s.ferry_visibility {
         FerryVisibility::Off => Visibility::Off,
         FerryVisibility::Trusted => Visibility::Trusted,
@@ -197,8 +211,12 @@ pub fn apply(cx: &mut App) {
 }
 
 fn start(w: Started, cx: &mut App) {
-    let Some(tx) = cx.global::<Ferry>().events.clone() else { return };
-    let Some(dir) = settings::app_dir().map(|d| d.join("ferry")) else { return };
+    let Some(tx) = cx.global::<Ferry>().events.clone() else {
+        return;
+    };
+    let Some(dir) = settings::app_dir().map(|d| d.join("ferry")) else {
+        return;
+    };
     let config = Config {
         name: w.name.clone(),
         os: "windows".into(),
@@ -261,7 +279,9 @@ fn inbox_of(s: &Settings) -> PathBuf {
     if !custom.is_empty() {
         return PathBuf::from(custom);
     }
-    dirs::download_dir().or_else(|| dirs::home_dir().map(|h| h.join("Downloads"))).unwrap_or_default()
+    dirs::download_dir()
+        .or_else(|| dirs::home_dir().map(|h| h.join("Downloads")))
+        .unwrap_or_default()
 }
 
 /// Whether Ferry runs (the menu offers it only then).
@@ -278,9 +298,16 @@ fn on_event(ev: Ev, cx: &mut App) {
         Ev::Offer(offer) => ask(Question::Offer(offer), cx),
         Ev::Receiving(offer) => {
             let dest = inbox_of(cx.global::<Settings>());
-            cx.global_mut::<Ferry>().incoming.insert(offer.transfer, offer.from_name.clone());
+            cx.global_mut::<Ferry>()
+                .incoming
+                .insert(offer.transfer, offer.from_name.clone());
             incoming_started(&offer, cx);
-            track(cx, offer.transfer, format!("{}: {}", t!("Ferry ile alınıyor"), offer.from_name), Some(dest));
+            track(
+                cx,
+                offer.transfer,
+                format!("{}: {}", t!("Ferry ile alınıyor"), offer.from_name),
+                Some(dest),
+            );
         }
         Ev::Progress(transfer, done, total) => {
             if let Some(tx) = cx.global::<Ferry>().transfers.get(&transfer) {
@@ -307,14 +334,33 @@ fn on_event(ev: Ev, cx: &mut App) {
         }
         Ev::Code(peer, code) => {
             let f = cx.global::<Ferry>();
-            let name = f.peers.iter().find(|p| p.id == peer).map(|p| p.name.clone()).unwrap_or_else(|| peer.clone());
+            let name = f
+                .peers
+                .iter()
+                .find(|p| p.id == peer)
+                .map(|p| p.name.clone())
+                .unwrap_or_else(|| peer.clone());
             ask(Question::Pair { peer, name, code }, cx);
         }
         Ev::Paired(peer) => {
-            forget_question(&Question::Pair { peer, name: String::new(), code: String::new() }.key(), cx);
+            forget_question(
+                &Question::Pair {
+                    peer,
+                    name: String::new(),
+                    code: String::new(),
+                }
+                .key(),
+                cx,
+            );
             // A pairing is over: no pairing question stays, whatever device it named (issue 394: the panel stayed on the screen
             // after a pairing that worked). Two pairings at once are not a thing a user does.
-            let keys: Vec<String> = cx.global::<Ferry>().questions.iter().filter(|q| matches!(q, Question::Pair { .. })).map(Question::key).collect();
+            let keys: Vec<String> = cx
+                .global::<Ferry>()
+                .questions
+                .iter()
+                .filter(|q| matches!(q, Question::Pair { .. }))
+                .map(Question::key)
+                .collect();
             for key in keys {
                 forget_question(&key, cx);
             }
@@ -344,7 +390,9 @@ fn on_event(ev: Ev, cx: &mut App) {
 
 /// A Status Center card for a transfer: its progress, its end, and its cancel button stopping the transfer.
 fn track(cx: &mut App, transfer: u64, title: String, dest: Option<PathBuf>) {
-    let Some(nearby) = cx.global::<Ferry>().nearby.clone() else { return };
+    let Some(nearby) = cx.global::<Ferry>().nearby.clone() else {
+        return;
+    };
     let (tx, rx) = std::sync::mpsc::channel::<Step>();
     cx.global_mut::<Ferry>().transfers.insert(transfer, tx);
     let id = crate::status_center::start_with_id(
@@ -356,12 +404,18 @@ fn track(cx: &mut App, transfer: u64, title: String, dest: Option<PathBuf>) {
                 match rx.recv_timeout(Duration::from_millis(150)) {
                     Ok(Step::Progress(done, total)) => {
                         tracker.bytes.set(done, total);
-                        let part = if total == 0 { 0 } else { (done.min(total) * 1000 / total) as u32 };
+                        let part = if total == 0 {
+                            0
+                        } else {
+                            (done.min(total) * 1000 / total) as u32
+                        };
                         (tracker.on_progress)(1000, part, None);
                     }
                     Ok(Step::End(r)) if r.ok => return Ok(true),
                     Ok(Step::End(r)) if r.cancelled || cancelled => return Ok(false),
-                    Ok(Step::End(r)) => return Err(anyhow::anyhow!("{}", failure_text(r.error.as_deref()))),
+                    Ok(Step::End(r)) => {
+                        return Err(anyhow::anyhow!("{}", failure_text(r.error.as_deref())));
+                    }
                     Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
                         if !cancelled && tracker.cancel.load(Ordering::Relaxed) {
                             cancelled = true;
@@ -433,13 +487,22 @@ fn ask(q: Question, cx: &mut App) {
 
 fn answer(q: &Question, yes: bool, cx: &mut App) {
     forget_question(&q.key(), cx);
-    let Some(n) = cx.global::<Ferry>().nearby.clone() else { return };
+    let Some(n) = cx.global::<Ferry>().nearby.clone() else {
+        return;
+    };
     match q {
         Question::Offer(o) if yes => {
             let dest = inbox_of(cx.global::<Settings>());
             n.accept(o.id, dest.to_string_lossy().into_owned());
-            cx.global_mut::<Ferry>().incoming.insert(o.transfer, o.from_name.clone());
-            track(cx, o.transfer, format!("{}: {}", t!("Ferry ile alınıyor"), o.from_name), Some(dest));
+            cx.global_mut::<Ferry>()
+                .incoming
+                .insert(o.transfer, o.from_name.clone());
+            track(
+                cx,
+                o.transfer,
+                format!("{}: {}", t!("Ferry ile alınıyor"), o.from_name),
+                Some(dest),
+            );
         }
         Question::Offer(o) => n.reject(o.id),
         Question::Pair { peer, .. } => n.confirm_pairing(peer.clone(), yes),
@@ -461,7 +524,15 @@ fn forget_question(key: &str, cx: &mut App) {
 }
 
 /// What a question says: its title, its lines, a pairing's code, and its two answers.
-fn texts(q: &Question) -> (String, Vec<String>, Option<String>, &'static str, &'static str) {
+fn texts(
+    q: &Question,
+) -> (
+    String,
+    Vec<String>,
+    Option<String>,
+    &'static str,
+    &'static str,
+) {
     match q {
         Question::Offer(o) => {
             // "photo.jpg", or "photo.jpg and 3 items" (the top-level names: a folder counts once)
@@ -494,24 +565,45 @@ fn toasts_usable() -> bool {
     #[cfg(target_os = "linux")]
     return rf_win::toast_post::available();
     #[cfg(not(target_os = "linux"))]
-    dirs::data_dir().is_some_and(|d| d.join(r"Microsoft\Windows\Start Menu\Programs\rustyfiles.lnk").exists())
+    dirs::data_dir().is_some_and(|d| {
+        d.join(r"Microsoft\Windows\Start Menu\Programs\rustyfiles.lnk")
+            .exists()
+    })
 }
 
 fn toast_question(q: &Question, cx: &App) -> bool {
     if !toasts_usable() {
         return false;
     }
-    let Some(tx) = cx.global::<Ferry>().events.clone() else { return false };
+    let Some(tx) = cx.global::<Ferry>().events.clone() else {
+        return false;
+    };
     let key = q.key();
     let (title, lines, code, no, yes) = texts(q);
-    let mut all: Vec<String> = code.map(|c| format!("{} {c}", t!("Kod:"))).into_iter().collect();
+    let mut all: Vec<String> = code
+        .map(|c| format!("{} {c}", t!("Kod:")))
+        .into_iter()
+        .collect();
     all.extend(lines);
     let refs: Vec<&str> = all.iter().map(String::as_str).collect();
     let buttons = [
-        rf_win::toast_post::Button { label: no.to_string(), argument: format!("ferry:no:{key}") },
-        rf_win::toast_post::Button { label: yes.to_string(), argument: format!("ferry:yes:{key}") },
+        rf_win::toast_post::Button {
+            label: no.to_string(),
+            argument: format!("ferry:no:{key}"),
+        },
+        rf_win::toast_post::Button {
+            label: yes.to_string(),
+            argument: format!("ferry:yes:{key}"),
+        },
     ];
-    let toast = rf_win::toast_post::Toast { tag: &key, title: &title, lines: &refs, launch: &format!("ferry:show:{key}"), buttons: &buttons, stays: true };
+    let toast = rf_win::toast_post::Toast {
+        tag: &key,
+        title: &title,
+        lines: &refs,
+        launch: &format!("ferry:show:{key}"),
+        buttons: &buttons,
+        stays: true,
+    };
     match rf_win::toast_post::show(crate::installer::APP_ID, &toast, move |arg| {
         let _ = tx.unbounded_send(Ev::Toast(arg));
     }) {
@@ -525,10 +617,17 @@ fn toast_question(q: &Question, cx: &App) -> bool {
 
 fn on_toast(arg: &str, cx: &mut App) {
     let mut parts = arg.splitn(3, ':');
-    let (Some("ferry"), Some(kind), Some(rest)) = (parts.next(), parts.next(), parts.next()) else { return };
+    let (Some("ferry"), Some(kind), Some(rest)) = (parts.next(), parts.next(), parts.next()) else {
+        return;
+    };
     match kind {
         "yes" | "no" => {
-            let q = cx.global::<Ferry>().questions.iter().find(|q| q.key() == rest).cloned();
+            let q = cx
+                .global::<Ferry>()
+                .questions
+                .iter()
+                .find(|q| q.key() == rest)
+                .cloned();
             if let Some(q) = q {
                 answer(&q, kind == "yes", cx);
             }
@@ -539,7 +638,10 @@ fn on_toast(arg: &str, cx: &mut App) {
             sync_window(cx);
         }
         "open" => {
-            crate::workspace::route_ipc_shown(format!("{}{rest}", crate::workspace::SELECT_PREFIX), cx);
+            crate::workspace::route_ipc_shown(
+                format!("{}{rest}", crate::workspace::SELECT_PREFIX),
+                cx,
+            );
         }
         _ => {}
     }
@@ -550,14 +652,26 @@ fn incoming_started(offer: &Offer, cx: &mut App) {
     let what = match offer.names.len() {
         0 => crate::i18n::items(offer.file_count as usize),
         1 => offer.names[0].clone(),
-        n => format!("{} {} {}", offer.names[0], t!("ve"), crate::i18n::items(n - 1)),
+        n => format!(
+            "{} {} {}",
+            offer.names[0],
+            t!("ve"),
+            crate::i18n::items(n - 1)
+        ),
     };
     let line = format!("{what} · {}", rf_core::format::size(offer.total_bytes));
     let shown = toasts_usable()
         && cx.global::<Ferry>().events.clone().is_some_and(|tx| {
             let title = format!("{} {}", offer.from_name, t!("dosya gönderiyor"));
             let lines = [line.as_str()];
-            let toast = rf_win::toast_post::Toast { tag: &format!("in-{}", offer.transfer), title: &title, lines: &lines, launch: "ferry:none:", buttons: &[], stays: false };
+            let toast = rf_win::toast_post::Toast {
+                tag: &format!("in-{}", offer.transfer),
+                title: &title,
+                lines: &lines,
+                launch: "ferry:none:",
+                buttons: &[],
+                stays: false,
+            };
             rf_win::toast_post::show(crate::installer::APP_ID, &toast, move |arg| {
                 let _ = tx.unbounded_send(Ev::Toast(arg));
             })
@@ -578,16 +692,38 @@ fn arrived(transfer: u64, from: String, paths: Vec<String>, cx: &mut App) {
             mark_tree(std::path::Path::new(p), &referrer);
         }
     });
-    let Some(first) = paths.first().cloned() else { return };
+    let Some(first) = paths.first().cloned() else {
+        return;
+    };
     if !toasts_usable() {
         return;
     }
-    let Some(tx) = cx.global::<Ferry>().events.clone() else { return };
-    let name = std::path::Path::new(&first).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    let what = if paths.len() == 1 { name } else { format!("{name} {} {}", t!("ve"), crate::i18n::items(paths.len() - 1)) };
+    let Some(tx) = cx.global::<Ferry>().events.clone() else {
+        return;
+    };
+    let name = std::path::Path::new(&first)
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let what = if paths.len() == 1 {
+        name
+    } else {
+        format!(
+            "{name} {} {}",
+            t!("ve"),
+            crate::i18n::items(paths.len() - 1)
+        )
+    };
     let title = format!("{from} {}", t!("dosya gönderdi"));
     let lines = [what.as_str(), t!("Görmek için tıklayın")];
-    let toast = rf_win::toast_post::Toast { tag: &format!("got-{transfer}"), title: &title, lines: &lines, launch: &format!("ferry:open:{first}"), buttons: &[], stays: false };
+    let toast = rf_win::toast_post::Toast {
+        tag: &format!("got-{transfer}"),
+        title: &title,
+        lines: &lines,
+        launch: &format!("ferry:open:{first}"),
+        buttons: &[],
+        stays: false,
+    };
     if let Err(e) = rf_win::toast_post::show(crate::installer::APP_ID, &toast, move |arg| {
         let _ = tx.unbounded_send(Ev::Toast(arg));
     }) {
@@ -597,7 +733,9 @@ fn arrived(transfer: u64, from: String, paths: Vec<String>, cx: &mut App) {
 
 /// Marks a received file, or every file in a received folder (links are not followed).
 fn mark_tree(path: &std::path::Path, from: &str) {
-    let Ok(meta) = std::fs::symlink_metadata(path) else { return };
+    let Ok(meta) = std::fs::symlink_metadata(path) else {
+        return;
+    };
     if meta.is_dir() {
         if let Ok(rd) = std::fs::read_dir(path) {
             for e in rd.flatten() {
@@ -613,7 +751,9 @@ fn mark_tree(path: &std::path::Path, from: &str) {
 
 /// The question window: open while a question is asked in it (not in a toast), closed when none is, redrawn when they change.
 fn sync_window(cx: &mut App) {
-    let Some(f) = cx.try_global::<Ferry>() else { return };
+    let Some(f) = cx.try_global::<Ferry>() else {
+        return;
+    };
     let empty = f.questions.iter().all(|q| f.in_toast.contains(&q.key()));
     let window = f.window;
     // (an answer comes from a click IN the window, while the window is busy and cannot be updated: the update failed, the handle
@@ -627,7 +767,11 @@ fn sync_window(cx: &mut App) {
         }
         (false, Some(w)) => {
             cx.defer(move |cx| {
-                if w.update(cx, |_, _, cx| cx.notify()).is_err() && cx.try_global::<Ferry>().is_some_and(|f| f.window == Some(w)) {
+                if w.update(cx, |_, _, cx| cx.notify()).is_err()
+                    && cx
+                        .try_global::<Ferry>()
+                        .is_some_and(|f| f.window == Some(w))
+                {
                     cx.global_mut::<Ferry>().window = None;
                     open_window(cx);
                 }
@@ -640,11 +784,19 @@ fn sync_window(cx: &mut App) {
 
 /// At the bottom right of the main screen, over the other windows, without taking the keyboard from the app in front.
 fn open_window(cx: &mut App) {
-    let Some(display) = cx.primary_display() else { return };
+    let Some(display) = cx.primary_display() else {
+        return;
+    };
     let area = display.visible_bounds();
-    let origin = point(area.origin.x + area.size.width - px(WINDOW_W + 16.), area.origin.y + area.size.height - px(WINDOW_H + 16.));
+    let origin = point(
+        area.origin.x + area.size.width - px(WINDOW_W + 16.),
+        area.origin.y + area.size.height - px(WINDOW_H + 16.),
+    );
     let opts = WindowOptions {
-        window_bounds: Some(WindowBounds::Windowed(Bounds::new(origin, size(px(WINDOW_W), px(WINDOW_H))))),
+        window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+            origin,
+            size(px(WINDOW_W), px(WINDOW_H)),
+        ))),
         display_id: Some(display.id()),
         titlebar: None,
         focus: false,
@@ -655,13 +807,23 @@ fn open_window(cx: &mut App) {
         is_minimizable: false,
         // the app's own popup look: on HyperGlass when that is the backdrop (as the quick search), else Windows' acrylic; the popup
         // menus' material when one is chosen (issue 380)
-        window_background: match cx.global::<Settings>().menu_material.for_panel(glassy(cx), false, crate::settings::materials_available(), crate::settings::glass_available()) {
+        window_background: match cx.global::<Settings>().menu_material.for_panel(
+            glassy(cx),
+            false,
+            crate::settings::materials_available(),
+            crate::settings::glass_available(),
+        ) {
             Some((_, bg, _)) => bg,
             None => crate::theme::popup_material(glassy(cx)),
         },
         ..Default::default()
     };
-    let glass = match cx.global::<Settings>().menu_material.for_panel(glassy(cx), false, crate::settings::materials_available(), crate::settings::glass_available()) {
+    let glass = match cx.global::<Settings>().menu_material.for_panel(
+        glassy(cx),
+        false,
+        crate::settings::materials_available(),
+        crate::settings::glass_available(),
+    ) {
         Some((liquid, _, _)) => liquid,
         None => glassy(cx),
     };
@@ -694,7 +856,10 @@ fn open_window(cx: &mut App) {
 
 /// HyperGlass is the app's backdrop (and this Windows supports HyperGlass).
 fn glassy(cx: &App) -> bool {
-    crate::settings::glass_available() && cx.try_global::<Settings>().is_some_and(|s| s.backdrop_in_use() == crate::settings::BackdropPref::Glass)
+    crate::settings::glass_available()
+        && cx
+            .try_global::<Settings>()
+            .is_some_and(|s| s.backdrop_in_use() == crate::settings::BackdropPref::Glass)
 }
 
 struct QuestionView {
@@ -704,9 +869,19 @@ struct QuestionView {
 
 impl QuestionView {
     fn new(glassy: bool, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let glass = glassy.then(|| crate::glass_watch::PopupGlass::start_panel(crate::look::window::hwnd_of(window), Palette::for_window(window).dark));
-        let watch = glass.is_some().then(|| crate::glass_watch::watch(cx, |this: &mut Self| this.glass.as_mut()));
-        QuestionView { glass, _glass_watch: watch }
+        let glass = glassy.then(|| {
+            crate::glass_watch::PopupGlass::start_panel(
+                crate::look::window::hwnd_of(window),
+                Palette::for_window(window).dark,
+            )
+        });
+        let watch = glass
+            .is_some()
+            .then(|| crate::glass_watch::watch(cx, |this: &mut Self| this.glass.as_mut()));
+        QuestionView {
+            glass,
+            _glass_watch: watch,
+        }
     }
 }
 
@@ -716,12 +891,21 @@ impl Render for QuestionView {
         // (the questions asked in a toast are not asked here too)
         let questions: Vec<Question> = cx
             .try_global::<Ferry>()
-            .map(|f| f.questions.iter().filter(|q| !f.in_toast.contains(&q.key())).cloned().collect())
+            .map(|f| {
+                f.questions
+                    .iter()
+                    .filter(|q| !f.in_toast.contains(&q.key()))
+                    .cloned()
+                    .collect()
+            })
             .unwrap_or_default();
         let Some(q) = questions.first().cloned() else {
             // nothing left to ask: the window goes, whatever lost it (it stayed on the screen, empty, issue 394)
             let me = window.window_handle().window_id();
-            if cx.try_global::<Ferry>().is_some_and(|f| f.window.is_some_and(|w| w.window_id() == me)) {
+            if cx
+                .try_global::<Ferry>()
+                .is_some_and(|f| f.window.is_some_and(|w| w.window_id() == me))
+            {
                 cx.global_mut::<Ferry>().window = None;
             }
             window.remove_window();
@@ -732,8 +916,24 @@ impl Render for QuestionView {
         let (qn, qy, qx) = (q.clone(), q.clone(), q);
         // over glass a wash, or the plain fill until the glass runs (never a see-through window with nothing behind it)
         // (a solid popup material: the window is opaque, so the panel paints its own card)
-        let opaque = cx.global::<Settings>().menu_material.for_panel(false, false, crate::settings::materials_available(), crate::settings::glass_available()).is_some_and(|(_, _, o)| o);
-        let fill = if opaque { Some(p.card_bg) } else { self.glass.as_ref().map(|g| crate::glass_watch::panel_fill(p.dark, g.fallback())).or_else(|| crate::theme::popup_fill(&p)) };
+        let opaque = cx
+            .global::<Settings>()
+            .menu_material
+            .for_panel(
+                false,
+                false,
+                crate::settings::materials_available(),
+                crate::settings::glass_available(),
+            )
+            .is_some_and(|(_, _, o)| o);
+        let fill = if opaque {
+            Some(p.card_bg)
+        } else {
+            self.glass
+                .as_ref()
+                .map(|g| crate::glass_watch::panel_fill(p.dark, g.fallback()))
+                .or_else(|| crate::theme::popup_fill(&p))
+        };
         let content = v_flex()
             .w_full()
             .p_4()
@@ -744,7 +944,13 @@ impl Render for QuestionView {
                     .items_center()
                     .child(Icon::new(L::Send).size(px(16.)).text_color(p.accent))
                     .child(div().text_xs().text_color(p.text_secondary).child("Ferry"))
-                    .children((waiting > 0).then(|| div().ml_auto().text_xs().text_color(p.text_secondary).child(format!("+{waiting}"))))
+                    .children((waiting > 0).then(|| {
+                        div()
+                            .ml_auto()
+                            .text_xs()
+                            .text_color(p.text_secondary)
+                            .child(format!("+{waiting}"))
+                    }))
                     // (it can always be closed: as its "no", issue 394)
                     .child(
                         div()
@@ -757,21 +963,49 @@ impl Render for QuestionView {
                             .rounded(crate::theme::RADIUS_SM)
                             .cursor_pointer()
                             .hover(|s| s.bg(p.hover))
-                            .tooltip(|w, cx| gpui_kit::component::tooltip::Tooltip::new(t!("Kapat")).build(w, cx))
+                            .tooltip(|w, cx| {
+                                gpui_kit::component::tooltip::Tooltip::new(t!("Kapat")).build(w, cx)
+                            })
                             .child(Icon::new(L::X).size(px(14.)).text_color(p.text_secondary))
                             .on_click(move |_, _, cx| answer(&qx, false, cx)),
                     ),
             )
-            .child(div().mt_1().text_sm().font_weight(FontWeight::SEMIBOLD).whitespace_normal().child(title))
-            .children(lines.into_iter().map(|line| div().text_xs().text_color(p.text_secondary).whitespace_normal().child(line)))
-            .children(code.map(|c| div().mt_1().text_2xl().font_weight(FontWeight::BOLD).child(c)))
+            .child(
+                div()
+                    .mt_1()
+                    .text_sm()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .whitespace_normal()
+                    .child(title),
+            )
+            .children(lines.into_iter().map(|line| {
+                div()
+                    .text_xs()
+                    .text_color(p.text_secondary)
+                    .whitespace_normal()
+                    .child(line)
+            }))
+            .children(code.map(|c| {
+                div()
+                    .mt_1()
+                    .text_2xl()
+                    .font_weight(FontWeight::BOLD)
+                    .child(c)
+            }))
             .child(
                 h_flex()
                     .mt_3()
                     .gap_2()
                     .justify_end()
-                    .child(crate::settings_view::button("ferry-no", &p, no, move |_, cx| answer(&qn, false, cx)))
-                    .child(primary("ferry-yes", &p, yes, move |_, cx| answer(&qy, true, cx))),
+                    .child(crate::settings_view::button(
+                        "ferry-no",
+                        &p,
+                        no,
+                        move |_, cx| answer(&qn, false, cx),
+                    ))
+                    .child(primary("ferry-yes", &p, yes, move |_, cx| {
+                        answer(&qy, true, cx)
+                    })),
             );
         // the window is as tall as what it says, growing upwards (its bottom stays above the taskbar)
         let vh = window.viewport_size().height;
@@ -789,7 +1023,10 @@ impl Render for QuestionView {
                                     let hwnd = crate::look::window::hwnd_of(w);
                                     let new_h = (f32::from(h) * w.scale_factor()).round() as i32;
                                     if let Some((r, _)) = rf_win::window::rect(hwnd) {
-                                        rf_win::window::place_quietly(hwnd, [r[0], r[3] - new_h, r[2], r[3]]);
+                                        rf_win::window::place_quietly(
+                                            hwnd,
+                                            [r[0], r[3] - new_h, r[2], r[3]],
+                                        );
                                     }
                                 });
                             }
@@ -804,7 +1041,12 @@ impl Render for QuestionView {
     }
 }
 
-fn primary(id: &'static str, p: &Palette, label: &str, run: impl Fn(&mut Window, &mut App) + 'static) -> AnyElement {
+fn primary(
+    id: &'static str,
+    p: &Palette,
+    label: &str,
+    run: impl Fn(&mut Window, &mut App) + 'static,
+) -> AnyElement {
     div()
         .id(id)
         .h(px(32.))
@@ -828,20 +1070,40 @@ fn primary(id: &'static str, p: &Palette, label: &str, run: impl Fn(&mut Window,
 
 /// The "Send with Ferry" submenu for `paths`: the devices seen now (the trusted ones first), and the way to the settings.
 pub(crate) fn menu_items(paths: &[PathBuf], cx: &App) -> Vec<Item> {
-    let peers = cx.try_global::<Ferry>().map(|f| f.peers.clone()).unwrap_or_default();
+    let peers = cx
+        .try_global::<Ferry>()
+        .map(|f| f.peers.clone())
+        .unwrap_or_default();
     let mut v: Vec<Item> = peers
         .into_iter()
         .map(|peer| {
             let paths = paths.to_vec();
-            let icon = MenuIcon::Lucide(if peer.trusted { L::ShieldCheck } else { L::Monitor });
-            Item::action(peer.name.clone(), icon, move |_, cx| send(&peer, paths.clone(), cx))
+            let icon = MenuIcon::Lucide(if peer.trusted {
+                L::ShieldCheck
+            } else {
+                L::Monitor
+            });
+            Item::action(peer.name.clone(), icon, move |_, cx| {
+                send(&peer, paths.clone(), cx)
+            })
         })
         .collect();
     if v.is_empty() {
-        v.push(Item::action(t!("Yakında cihaz yok"), MenuIcon::Lucide(L::Wifi), |_, _| {}).enabled(false));
+        v.push(
+            Item::action(
+                t!("Yakında cihaz yok"),
+                MenuIcon::Lucide(L::Wifi),
+                |_, _| {},
+            )
+            .enabled(false),
+        );
     }
     v.push(Item::Separator);
-    v.push(Item::action(t!("Ferry ayarları…"), MenuIcon::Lucide(L::Settings), |_, cx| open_settings(cx)));
+    v.push(Item::action(
+        t!("Ferry ayarları…"),
+        MenuIcon::Lucide(L::Settings),
+        |_, cx| open_settings(cx),
+    ));
     v
 }
 
@@ -852,13 +1114,28 @@ pub(crate) fn open_settings(cx: &mut App) {
 
 /// The devices seen nearby right now, for the classic menu's second menu (`FolderView::ferry_menu`).
 pub(crate) fn peers(cx: &App) -> Vec<Peer> {
-    cx.try_global::<Ferry>().map(|f| f.peers.clone()).unwrap_or_default()
+    cx.try_global::<Ferry>()
+        .map(|f| f.peers.clone())
+        .unwrap_or_default()
 }
 
 pub(crate) fn send(peer: &Peer, paths: Vec<PathBuf>, cx: &mut App) {
-    let Some(n) = cx.global::<Ferry>().nearby.clone() else { return };
-    match n.send(peer.id.clone(), paths.iter().map(|p| p.to_string_lossy().into_owned()).collect()) {
-        Ok(transfer) => track(cx, transfer, format!("{}: {}", t!("Ferry ile gönderiliyor"), peer.name), None),
+    let Some(n) = cx.global::<Ferry>().nearby.clone() else {
+        return;
+    };
+    match n.send(
+        peer.id.clone(),
+        paths
+            .iter()
+            .map(|p| p.to_string_lossy().into_owned())
+            .collect(),
+    ) {
+        Ok(transfer) => track(
+            cx,
+            transfer,
+            format!("{}: {}", t!("Ferry ile gönderiliyor"), peer.name),
+            None,
+        ),
         Err(e) => log::warn!("ferry: cannot send to {}: {e}", peer.name),
     }
 }
@@ -873,15 +1150,28 @@ pub(crate) fn page(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
         p,
         L::Send,
         t!("Ferry'yi kullan"),
-        Some(t!("Aynı ağdaki rustyfiles'lar birbirini bulur; dosyalar şifreli olarak doğrudan cihazdan cihaza gider, sunucu ya da hesap yok. Açınca Windows Güvenlik Duvarı rustyfiles'ın ağı kullanmasına izin vermenizi isteyebilir: özel ağlar için izin verin.")),
-        switch("ferry-on", p, on, move |_, cx| settings::update(cx, |s| s.ferry_enabled = !on)),
+        Some(t!(
+            "Aynı ağdaki rustyfiles'lar birbirini bulur; dosyalar şifreli olarak doğrudan cihazdan cihaza gider, sunucu ya da hesap yok. Açınca Windows Güvenlik Duvarı rustyfiles'ın ağı kullanmasına izin vermenizi isteyebilir: özel ağlar için izin verin."
+        )),
+        switch("ferry-on", p, on, move |_, cx| {
+            settings::update(cx, |s| s.ferry_enabled = !on)
+        }),
     )];
     if !on {
         return v;
     }
-    let (nearby, peers, problem) = cx.try_global::<Ferry>().map(|f| (f.nearby.clone(), f.peers.clone(), f.problem.clone())).unwrap_or_default();
+    let (nearby, peers, problem) = cx
+        .try_global::<Ferry>()
+        .map(|f| (f.nearby.clone(), f.peers.clone(), f.problem.clone()))
+        .unwrap_or_default();
     if let Some(problem) = problem {
-        v.push(card(p, L::TriangleAlert, t!("Yakındaki cihazlar aranamıyor"), Some(problem.as_str()), div().into_any_element()));
+        v.push(card(
+            p,
+            L::TriangleAlert,
+            t!("Yakındaki cihazlar aranamıyor"),
+            Some(problem.as_str()),
+            div().into_any_element(),
+        ));
     }
     v.push(card(
         p,
@@ -935,16 +1225,28 @@ pub(crate) fn page(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
         Some(inbox.as_str()),
         h_flex()
             .gap_2()
-            .children(custom.then(|| button("ferry-inbox-reset", p, t!("Varsayılan"), |_, cx| settings::update(cx, |s| s.ferry_inbox.clear()))))
+            .children(custom.then(|| {
+                button("ferry-inbox-reset", p, t!("Varsayılan"), |_, cx| {
+                    settings::update(cx, |s| s.ferry_inbox.clear())
+                })
+            }))
             .child(button("ferry-inbox", p, t!("Değiştir…"), |_, cx| {
                 let (tx, rx) = futures::channel::oneshot::channel::<Option<PathBuf>>();
                 let title = t!("Gelen dosyaların klasörünü seçin");
                 rf_win::sta::run(move |owner| {
-                    let _ = tx.send(rf_win::dialogs::pick(owner, title, rf_win::dialogs::Pick::Folder));
+                    let _ = tx.send(rf_win::dialogs::pick(
+                        owner,
+                        title,
+                        rf_win::dialogs::Pick::Folder,
+                    ));
                 });
                 cx.spawn(async move |cx| {
                     if let Ok(Some(path)) = rx.await {
-                        let _ = cx.update(|cx| settings::update(cx, |s| s.ferry_inbox = path.to_string_lossy().into_owned()));
+                        let _ = cx.update(|cx| {
+                            settings::update(cx, |s| {
+                                s.ferry_inbox = path.to_string_lossy().into_owned()
+                            })
+                        });
                     }
                 })
                 .detach();
@@ -987,7 +1289,15 @@ pub(crate) fn page(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
         ));
     }
     for (i, peer) in peers.iter().enumerate() {
-        let (measuring, last) = cx.try_global::<Ferry>().map(|f| (f.measuring.contains(&peer.id), f.speeds.get(&peer.id).cloned())).unwrap_or_default();
+        let (measuring, last) = cx
+            .try_global::<Ferry>()
+            .map(|f| {
+                (
+                    f.measuring.contains(&peer.id),
+                    f.speeds.get(&peer.id).cloned(),
+                )
+            })
+            .unwrap_or_default();
         let mut desc = os_name(&peer.os).to_string();
         if peer.trusted {
             desc = format!("{desc} · {}", t!("Güvenilir"));
@@ -998,13 +1308,34 @@ pub(crate) fn page(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
         let id = peer.id.clone();
         let control = h_flex()
             .gap_2()
-            .child(button(("ferry-speed", i), p, if measuring { t!("Ölçülüyor…") } else { t!("Hızı ölç") }, move |_, cx| measure(id.clone(), cx)))
+            .child(button(
+                ("ferry-speed", i),
+                p,
+                if measuring {
+                    t!("Ölçülüyor…")
+                } else {
+                    t!("Hızı ölç")
+                },
+                move |_, cx| measure(id.clone(), cx),
+            ))
             .children((!peer.trusted).then(|| {
                 let id = peer.id.clone();
-                button(("ferry-pair", i), p, t!("Eşleştir"), move |_, cx| pair(id.clone(), cx))
+                button(("ferry-pair", i), p, t!("Eşleştir"), move |_, cx| {
+                    pair(id.clone(), cx)
+                })
             }))
             .into_any_element();
-        v.push(card(p, if peer.trusted { L::ShieldCheck } else { L::Monitor }, &peer.name, Some(desc.as_str()), control));
+        v.push(card(
+            p,
+            if peer.trusted {
+                L::ShieldCheck
+            } else {
+                L::Monitor
+            },
+            &peer.name,
+            Some(desc.as_str()),
+            control,
+        ));
     }
 
     let trusted = nearby.map(|n| n.trusted()).unwrap_or_default();
@@ -1051,7 +1382,11 @@ pub(crate) fn page_seen(window: AnyWindowHandle, cx: &mut App) {
     }
     CHOSEN.store(false, Ordering::Relaxed);
     let restore = (vis != FerryVisibility::Everyone).then_some(vis);
-    f.viewing = Some(Viewing { window, seen: std::time::Instant::now(), restore });
+    f.viewing = Some(Viewing {
+        window,
+        seen: std::time::Instant::now(),
+        restore,
+    });
     if restore.is_some() {
         // (not while the page is drawn)
         cx.defer(|cx| settings::update(cx, |s| s.ferry_visibility = FerryVisibility::Everyone));
@@ -1061,10 +1396,24 @@ pub(crate) fn page_seen(window: AnyWindowHandle, cx: &mut App) {
         loop {
             cx.background_executor().timer(Duration::from_secs(2)).await;
             let over = cx.update(|cx| {
-                let Some(view) = cx.has_global::<Ferry>().then(|| cx.global::<Ferry>().viewing.as_ref().map(|v| (v.window, v.seen))).flatten() else {
+                let Some(view) = cx
+                    .has_global::<Ferry>()
+                    .then(|| {
+                        cx.global::<Ferry>()
+                            .viewing
+                            .as_ref()
+                            .map(|v| (v.window, v.seen))
+                    })
+                    .flatten()
+                else {
                     return true;
                 };
-                let minimized = view.0.update(cx, |_, w, _| rf_win::window::is_minimized(crate::look::window::hwnd_of(w))).unwrap_or(true);
+                let minimized = view
+                    .0
+                    .update(cx, |_, w, _| {
+                        rf_win::window::is_minimized(crate::look::window::hwnd_of(w))
+                    })
+                    .unwrap_or(true);
                 if minimized || view.1.elapsed() > PAGE_GONE {
                     page_gone(cx);
                     return true;
@@ -1081,7 +1430,9 @@ pub(crate) fn page_seen(window: AnyWindowHandle, cx: &mut App) {
 }
 
 fn page_gone(cx: &mut App) {
-    let Some(view) = cx.global_mut::<Ferry>().viewing.take() else { return };
+    let Some(view) = cx.global_mut::<Ferry>().viewing.take() else {
+        return;
+    };
     let chosen = CHOSEN.swap(false, Ordering::Relaxed);
     if let Some(back) = view.restore
         && !chosen
@@ -1108,12 +1459,27 @@ fn speed_text(peer: &Peer, measuring: bool, last: Option<&SpeedResult>) -> Optio
         return Some(t!("hız ölçülüyor…").to_string());
     }
     match last {
-        Some(r) if r.ok => return Some(format!("↑ {} · ↓ {} · {} ms", per_s(r.up_bps), per_s(r.down_bps), r.rtt_ms)),
-        Some(r) => return Some(format!("{}: {}", t!("Ölçülemedi"), failure_text(r.error.as_deref()))),
+        Some(r) if r.ok => {
+            return Some(format!(
+                "↑ {} · ↓ {} · {} ms",
+                per_s(r.up_bps),
+                per_s(r.down_bps),
+                r.rtt_ms
+            ));
+        }
+        Some(r) => {
+            return Some(format!(
+                "{}: {}",
+                t!("Ölçülemedi"),
+                failure_text(r.error.as_deref())
+            ));
+        }
         None => {}
     }
     match peer.estimate_source {
-        EstimateSource::Measured | EstimateSource::Transfer => Some(format!("~{}", per_s(peer.estimate_bps))),
+        EstimateSource::Measured | EstimateSource::Transfer => {
+            Some(format!("~{}", per_s(peer.estimate_bps)))
+        }
         EstimateSource::Link => {
             let link = match peer.link_kind {
                 LinkKind::Wifi => "Wi-Fi",
@@ -1127,7 +1493,9 @@ fn speed_text(peer: &Peer, measuring: bool, last: Option<&SpeedResult>) -> Optio
 }
 
 fn measure(peer_id: String, cx: &mut App) {
-    let Some(n) = cx.global::<Ferry>().nearby.clone() else { return };
+    let Some(n) = cx.global::<Ferry>().nearby.clone() else {
+        return;
+    };
     if cx.global::<Ferry>().measuring.contains(&peer_id) {
         return;
     }
@@ -1147,9 +1515,18 @@ fn measure(peer_id: String, cx: &mut App) {
 fn watch_link(cx: &mut App) {
     cx.spawn(async move |cx| {
         loop {
-            let link = cx.background_executor().spawn(async { rf_win::network::lan_link() }).await;
+            let link = cx
+                .background_executor()
+                .spawn(async { rf_win::network::lan_link() })
+                .await;
             let running = cx.update(|cx| {
-                let Some(n) = cx.has_global::<Ferry>().then(|| cx.global::<Ferry>().nearby.clone()).flatten() else { return false };
+                let Some(n) = cx
+                    .has_global::<Ferry>()
+                    .then(|| cx.global::<Ferry>().nearby.clone())
+                    .flatten()
+                else {
+                    return false;
+                };
                 let (kind, mbps) = match link {
                     Some((rf_win::network::LinkType::Wifi, m)) => (LinkKind::Wifi, m),
                     Some((rf_win::network::LinkType::Ethernet, m)) => (LinkKind::Ethernet, m),
@@ -1162,14 +1539,18 @@ fn watch_link(cx: &mut App) {
             if !running {
                 break;
             }
-            cx.background_executor().timer(Duration::from_secs(30)).await;
+            cx.background_executor()
+                .timer(Duration::from_secs(30))
+                .await;
         }
     })
     .detach();
 }
 
 fn pair(peer_id: String, cx: &mut App) {
-    let Some(n) = cx.global::<Ferry>().nearby.clone() else { return };
+    let Some(n) = cx.global::<Ferry>().nearby.clone() else {
+        return;
+    };
     if let Err(e) = n.pair(peer_id) {
         log::warn!("ferry: cannot pair: {e}");
     }
@@ -1202,13 +1583,21 @@ mod tests {
         assert!(lines[0].starts_with("photo.jpg"));
         assert!(code.is_none());
         let (_, lines, _, _, _) = texts(&Question::Offer(offer(true, &["photo.jpg", "docs"])));
-        assert_eq!(lines.len(), 1, "a paired device needs no warning: {lines:?}");
+        assert_eq!(
+            lines.len(),
+            1,
+            "a paired device needs no warning: {lines:?}"
+        );
         assert!(lines[0].starts_with("photo.jpg "), "{lines:?}");
     }
 
     #[test]
     fn a_pairing_shows_its_code_in_two_halves() {
-        let q = Question::Pair { peer: "p".into(), name: "Mac".into(), code: "012345".into() };
+        let q = Question::Pair {
+            peer: "p".into(),
+            name: "Mac".into(),
+            code: "012345".into(),
+        };
         let (_, _, code, _, _) = texts(&q);
         assert_eq!(code.as_deref(), Some("012 345"));
         assert_eq!(q.key(), "pair-p");
@@ -1216,7 +1605,12 @@ mod tests {
 
     #[test]
     fn crate_reasons_get_interface_words() {
-        for reason in ["the device is busy with other offers", "the device only takes files from its trusted devices", "declined", "x did not answer"] {
+        for reason in [
+            "the device is busy with other offers",
+            "the device only takes files from its trusted devices",
+            "declined",
+            "x did not answer",
+        ] {
             assert_ne!(failure_text(Some(reason)), reason, "{reason}");
         }
         assert_eq!(failure_text(Some("something new")), "something new");

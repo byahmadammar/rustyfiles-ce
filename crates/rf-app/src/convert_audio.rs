@@ -53,11 +53,19 @@ fn encode_args(source: &Path, format: AudioFormat, o: &AudioOptions) -> Vec<Stri
 
 /// Reads them back; `None` for anything that does not fit (the helper then refuses).
 fn decode_args(args: &[String]) -> Option<(PathBuf, AudioFormat, AudioOptions)> {
-    let [source, ext, kbps, rate, channels, bits, tags] = args else { return None };
+    let [source, ext, kbps, rate, channels, bits, tags] = args else {
+        return None;
+    };
     let source = PathBuf::from(source);
     let format = AudioFormat::of_ext(ext)?;
-    let (kbps, rate, channels, bits): (u32, u32, u16, u8) = (kbps.parse().ok()?, rate.parse().ok()?, channels.parse().ok()?, bits.parse().ok()?);
-    if !(8..=640).contains(&kbps) || rate > 384_000 || channels > 8 || !matches!(bits, 0 | 16 | 24) {
+    let (kbps, rate, channels, bits): (u32, u32, u16, u8) = (
+        kbps.parse().ok()?,
+        rate.parse().ok()?,
+        channels.parse().ok()?,
+        bits.parse().ok()?,
+    );
+    if !(8..=640).contains(&kbps) || rate > 384_000 || channels > 8 || !matches!(bits, 0 | 16 | 24)
+    {
         return None;
     }
     let options = AudioOptions {
@@ -85,19 +93,23 @@ pub fn run(args: &[String]) -> i32 {
     };
     lower_priority();
     // the file manager's end of our stdin closing means it is gone: no half file stays
-    let _ = std::thread::Builder::new().name("rf-audio-helper-in".into()).spawn(|| {
-        let mut sink = [0u8; 64];
-        let mut stdin = std::io::stdin();
-        while stdin.read(&mut sink).is_ok_and(|n| n > 0) {}
-        if let Some(path) = DEST.lock().unwrap_or_else(|e| e.into_inner()).take() {
-            let _ = std::fs::remove_file(path);
-        }
-        std::process::exit(3);
-    });
+    let _ = std::thread::Builder::new()
+        .name("rf-audio-helper-in".into())
+        .spawn(|| {
+            let mut sink = [0u8; 64];
+            let mut stdin = std::io::stdin();
+            while stdin.read(&mut sink).is_ok_and(|n| n > 0) {}
+            if let Some(path) = DEST.lock().unwrap_or_else(|e| e.into_inner()).take() {
+                let _ = std::fs::remove_file(path);
+            }
+            std::process::exit(3);
+        });
     let mut last = (Instant::now() - Duration::from_secs(1), -1i32);
     let mut progress = |p: f32| {
         let permille = (p.clamp(0.0, 1.0) * 1000.0) as i32;
-        if permille != last.1 && (last.0.elapsed() >= Duration::from_millis(100) || permille == 1000) {
+        if permille != last.1
+            && (last.0.elapsed() >= Duration::from_millis(100) || permille == 1000)
+        {
             last = (Instant::now(), permille);
             say(&format!("P {permille}"));
         }
@@ -106,7 +118,14 @@ pub fn run(args: &[String]) -> i32 {
         *DEST.lock().unwrap_or_else(|e| e.into_inner()) = Some(p.to_path_buf());
         say(&format!("DEST {}", p.display()));
     };
-    match rf_win::convert_audio::convert_file(&source, format, &options, &on_dest, &mut progress, &|| false) {
+    match rf_win::convert_audio::convert_file(
+        &source,
+        format,
+        &options,
+        &on_dest,
+        &mut progress,
+        &|| false,
+    ) {
         Ok(Some(path)) => {
             *DEST.lock().unwrap_or_else(|e| e.into_inner()) = None;
             say(&format!("OK {}", path.display()));
@@ -123,7 +142,9 @@ pub fn run(args: &[String]) -> i32 {
 
 /// This process's CPU priority below normal: a long conversion gives way to what the user is doing.
 fn lower_priority() {
-    use windows::Win32::System::Threading::{BELOW_NORMAL_PRIORITY_CLASS, GetCurrentProcess, SetPriorityClass};
+    use windows::Win32::System::Threading::{
+        BELOW_NORMAL_PRIORITY_CLASS, GetCurrentProcess, SetPriorityClass,
+    };
     unsafe {
         let _ = SetPriorityClass(GetCurrentProcess(), BELOW_NORMAL_PRIORITY_CLASS);
     }
@@ -154,7 +175,13 @@ fn parse_line(line: &str) -> Option<Line> {
 
 /// Converts one file in a helper. `progress(0..=1)` as it goes. `Ok(None)`: `cancel` was set, the helper was ended and its
 /// half-written file removed.
-pub fn convert_one(source: &Path, format: AudioFormat, options: &AudioOptions, cancel: &AtomicBool, progress: &mut dyn FnMut(f32)) -> anyhow::Result<Option<PathBuf>> {
+pub fn convert_one(
+    source: &Path,
+    format: AudioFormat,
+    options: &AudioOptions,
+    cancel: &AtomicBool,
+    progress: &mut dyn FnMut(f32),
+) -> anyhow::Result<Option<PathBuf>> {
     use std::os::windows::process::CommandExt;
     use std::process::{Command, Stdio};
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -173,18 +200,23 @@ pub fn convert_one(source: &Path, format: AudioFormat, options: &AudioOptions, c
         .spawn()?;
     // (held until the end: closing it is how the helper learns that we are gone)
     let _stdin = child.stdin.take();
-    let stdout = child.stdout.take().ok_or_else(|| anyhow::anyhow!("the helper has no output"))?;
+    let stdout = child
+        .stdout
+        .take()
+        .ok_or_else(|| anyhow::anyhow!("the helper has no output"))?;
     let (tx, rx) = std::sync::mpsc::channel();
-    std::thread::Builder::new().name("rf-audio-convert-reader".into()).spawn(move || {
-        for line in BufReader::new(stdout).lines() {
-            let Ok(line) = line else { break };
-            if let Some(l) = parse_line(&line) {
-                if tx.send(l).is_err() {
-                    break;
+    std::thread::Builder::new()
+        .name("rf-audio-convert-reader".into())
+        .spawn(move || {
+            for line in BufReader::new(stdout).lines() {
+                let Ok(line) = line else { break };
+                if let Some(l) = parse_line(&line) {
+                    if tx.send(l).is_err() {
+                        break;
+                    }
                 }
             }
-        }
-    })?;
+        })?;
     let mut dest: Option<PathBuf> = None;
     let mut heard = Instant::now();
     let end = |child: &mut std::process::Child, dest: &Option<PathBuf>| {
@@ -237,7 +269,13 @@ pub fn convert_one(source: &Path, format: AudioFormat, options: &AudioOptions, c
 /// Converts `sources` one after another, each in a helper. `progress(overall 0..=1, name of the file)` as it goes. A file that
 /// fails is an outcome with the reason; the rest are still made. Stops when `cancel` is set (the file in work is removed, and it
 /// and the ones after it are not among the outcomes).
-pub fn convert_files(sources: &[PathBuf], format: AudioFormat, options: &AudioOptions, cancel: &AtomicBool, progress: &mut dyn FnMut(f32, &str)) -> Vec<rf_win::convert::Outcome> {
+pub fn convert_files(
+    sources: &[PathBuf],
+    format: AudioFormat,
+    options: &AudioOptions,
+    cancel: &AtomicBool,
+    progress: &mut dyn FnMut(f32, &str),
+) -> Vec<rf_win::convert::Outcome> {
     let mut outcomes = Vec::new();
     let n = sources.len().max(1) as f32;
     for (i, source) in sources.iter().enumerate() {
@@ -246,11 +284,19 @@ pub fn convert_files(sources: &[PathBuf], format: AudioFormat, options: &AudioOp
         }
         let name = rf_core::history::display_name(source);
         progress(i as f32 / n, &name);
-        let result = convert_one(source, format, options, cancel, &mut |p| progress((i as f32 + p) / n, &name));
+        let result = convert_one(source, format, options, cancel, &mut |p| {
+            progress((i as f32 + p) / n, &name)
+        });
         match result {
-            Ok(Some(path)) => outcomes.push(rf_win::convert::Outcome { source: source.clone(), result: Ok(path) }),
+            Ok(Some(path)) => outcomes.push(rf_win::convert::Outcome {
+                source: source.clone(),
+                result: Ok(path),
+            }),
             Ok(None) => break,
-            Err(e) => outcomes.push(rf_win::convert::Outcome { source: source.clone(), result: Err(e) }),
+            Err(e) => outcomes.push(rf_win::convert::Outcome {
+                source: source.clone(),
+                result: Err(e),
+            }),
         }
     }
     outcomes
@@ -266,18 +312,40 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("a.flac");
         std::fs::write(&file, b"x").unwrap();
-        let o = AudioOptions { bitrate_kbps: 128, sample_rate: Some(44_100), channels: Some(1), bits: Some(24), keep_tags: false };
+        let o = AudioOptions {
+            bitrate_kbps: 128,
+            sample_rate: Some(44_100),
+            channels: Some(1),
+            bits: Some(24),
+            keep_tags: false,
+        };
         let words = encode_args(&file, AudioFormat::Mp3, &o);
-        assert_eq!(decode_args(&words), Some((file.clone(), AudioFormat::Mp3, o)));
+        assert_eq!(
+            decode_args(&words),
+            Some((file.clone(), AudioFormat::Mp3, o))
+        );
         let plain = encode_args(&file, AudioFormat::Wav, &AudioOptions::default());
-        assert_eq!(decode_args(&plain).map(|(_, f, o)| (f, o)), Some((AudioFormat::Wav, AudioOptions::default())));
+        assert_eq!(
+            decode_args(&plain).map(|(_, f, o)| (f, o)),
+            Some((AudioFormat::Wav, AudioOptions::default()))
+        );
         // what it refuses: a folder, a missing file, a file of another kind, a path that is not full, numbers out of range, a wrong count
         assert_eq!(decode_args(&encode_args(&dir, AudioFormat::Mp3, &o)), None);
-        assert_eq!(decode_args(&encode_args(&dir.join("missing.flac"), AudioFormat::Mp3, &o)), None);
+        assert_eq!(
+            decode_args(&encode_args(
+                &dir.join("missing.flac"),
+                AudioFormat::Mp3,
+                &o
+            )),
+            None
+        );
         let txt = dir.join("a.txt");
         std::fs::write(&txt, b"x").unwrap();
         assert_eq!(decode_args(&encode_args(&txt, AudioFormat::Mp3, &o)), None);
-        assert_eq!(decode_args(&encode_args(Path::new("a.flac"), AudioFormat::Mp3, &o)), None);
+        assert_eq!(
+            decode_args(&encode_args(Path::new("a.flac"), AudioFormat::Mp3, &o)),
+            None
+        );
         let mut bad = words.clone();
         bad[2] = "5000".into();
         assert_eq!(decode_args(&bad), None);
@@ -290,7 +358,11 @@ mod tests {
 
     /// The built rustyfiles.exe beside the test's own (`cargo test` builds the binary of the package too).
     fn built_exe() -> Option<PathBuf> {
-        let exe = std::env::current_exe().ok()?.parent()?.parent()?.join("rustyfiles.exe");
+        let exe = std::env::current_exe()
+            .ok()?
+            .parent()?
+            .parent()?
+            .join("rustyfiles.exe");
         exe.is_file().then_some(exe)
     }
 
@@ -305,11 +377,17 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         // two minutes of a tone: long enough that the helper is still busy when the cancel comes
         let wav = dir.join("long.wav");
-        let mut sink = rf_convert::audio::WavSink::new(std::fs::File::create(&wav).unwrap(), 44_100, 2, 16).unwrap();
+        let mut sink =
+            rf_convert::audio::WavSink::new(std::fs::File::create(&wav).unwrap(), 44_100, 2, 16)
+                .unwrap();
         for s in 0..120 {
             let block: Vec<f32> = (0..44_100)
                 .flat_map(|i| {
-                    let x = (2.0 * std::f32::consts::PI * 330.0 * ((s * 44_100 + i) % 44_100) as f32 / 44_100.0).sin() * 0.3;
+                    let x =
+                        (2.0 * std::f32::consts::PI * 330.0 * ((s * 44_100 + i) % 44_100) as f32
+                            / 44_100.0)
+                            .sin()
+                            * 0.3;
                     [x, -x]
                 })
                 .collect();
@@ -318,23 +396,50 @@ mod tests {
         rf_convert::audio::PcmSink::finish(Box::new(sink)).unwrap();
         let cancel = AtomicBool::new(false);
         let mut seen = false;
-        let out = convert_one(&wav, AudioFormat::Flac, &AudioOptions::default(), &cancel, &mut |p| {
-            let _ = p;
-            seen = true;
-            cancel.store(true, Ordering::Relaxed);
-        });
+        let out = convert_one(
+            &wav,
+            AudioFormat::Flac,
+            &AudioOptions::default(),
+            &cancel,
+            &mut |p| {
+                let _ = p;
+                seen = true;
+                cancel.store(true, Ordering::Relaxed);
+            },
+        );
         assert!(matches!(out, Ok(None)), "{out:?}");
         assert!(seen, "the helper had begun");
-        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1, "only the source is left");
+        assert_eq!(
+            std::fs::read_dir(&dir).unwrap().count(),
+            1,
+            "only the source is left"
+        );
         // not cancelled: the file is made, whole
         let never = AtomicBool::new(false);
-        let made = convert_one(&wav, AudioFormat::Flac, &AudioOptions::default(), &never, &mut |_| {}).unwrap().unwrap();
+        let made = convert_one(
+            &wav,
+            AudioFormat::Flac,
+            &AudioOptions::default(),
+            &never,
+            &mut |_| {},
+        )
+        .unwrap()
+        .unwrap();
         assert_eq!(made, dir.join("long.flac"));
         assert!(std::fs::metadata(&made).unwrap().len() > 100_000);
         // no audio: an error and no file
         let junk = dir.join("junk.mp3");
         std::fs::write(&junk, b"not music").unwrap();
-        assert!(convert_one(&junk, AudioFormat::Wav, &AudioOptions::default(), &never, &mut |_| {}).is_err());
+        assert!(
+            convert_one(
+                &junk,
+                AudioFormat::Wav,
+                &AudioOptions::default(),
+                &never,
+                &mut |_| {}
+            )
+            .is_err()
+        );
         assert!(!dir.join("junk.wav").exists());
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -342,9 +447,18 @@ mod tests {
     #[test]
     fn the_helper_lines_are_read() {
         assert_eq!(parse_line("P 250"), Some(Line::Progress(0.25)));
-        assert_eq!(parse_line(r"DEST C:\a b\c.mp3"), Some(Line::Dest(PathBuf::from(r"C:\a b\c.mp3"))));
-        assert_eq!(parse_line("OK C:\\x.m4a"), Some(Line::Done(PathBuf::from("C:\\x.m4a"))));
-        assert_eq!(parse_line("ERR the file is damaged"), Some(Line::Failed("the file is damaged".into())));
+        assert_eq!(
+            parse_line(r"DEST C:\a b\c.mp3"),
+            Some(Line::Dest(PathBuf::from(r"C:\a b\c.mp3")))
+        );
+        assert_eq!(
+            parse_line("OK C:\\x.m4a"),
+            Some(Line::Done(PathBuf::from("C:\\x.m4a")))
+        );
+        assert_eq!(
+            parse_line("ERR the file is damaged"),
+            Some(Line::Failed("the file is damaged".into()))
+        );
         assert_eq!(parse_line("noise"), None);
         assert_eq!(parse_line("P x"), None);
     }

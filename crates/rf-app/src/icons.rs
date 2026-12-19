@@ -105,7 +105,12 @@ mod windows_theme_tests {
             (L::Trash, '\u{E74D}'),
             (L::Wrench, '\u{E946}'),
         ] {
-            assert_eq!(windows_theme_icon_glyph(icon), Some(glyph), "{}", icon.path());
+            assert_eq!(
+                windows_theme_icon_glyph(icon),
+                Some(glyph),
+                "{}",
+                icon.path()
+            );
         }
     }
 
@@ -128,8 +133,14 @@ mod windows_theme_tests {
 
     #[test]
     fn windows_10_uses_mdl2_and_windows_11_uses_fluent_icons() {
-        assert_eq!(super::windows_theme_font_for_build(19045), "Segoe MDL2 Assets");
-        assert_eq!(super::windows_theme_font_for_build(22000), "Segoe Fluent Icons");
+        assert_eq!(
+            super::windows_theme_font_for_build(19045),
+            "Segoe MDL2 Assets"
+        );
+        assert_eq!(
+            super::windows_theme_font_for_build(22000),
+            "Segoe Fluent Icons"
+        );
     }
 }
 
@@ -178,15 +189,17 @@ pub fn icon_ext(e: &Entry) -> &str {
 /// Every extension [`category_for_ext`] gives a kind (the same words, in the same order): what a search by kind asks for
 /// (`search_kinds`). An extension added to the match below belongs here too; a test holds the two together one way.
 pub const KNOWN_EXTS: &[&str] = &[
-    "png", "jpg", "jpeg", "gif", "bmp", "webp", "tif", "tiff", "ico", "heic", "heif", "avif", "svg", "psd", "raw", "cr2", "cr3",
-    "nef", "arw", "dng", "jfif", "exr", "jxl", "jxr", "wdp", "mp4", "mov", "mkv", "avi", "wmv", "webm", "m4v", "mpg", "mpeg",
-    "flv", "mxf", "braw", "r3d", "m2ts", "mts", "3gp", "prproj", "aep", "drp", "mp3", "wav", "flac", "aac", "ogg", "m4a", "wma",
-    "opus", "aiff", "aif", "mid", "zip", "7z", "rar", "tar", "gz", "tgz", "bz2", "xz", "zst", "cab", "iso", "img", "vhd",
-    "vhdx", "rs", "c", "h", "cpp", "hpp", "cs", "js", "jsx", "ts", "tsx", "py", "go", "java", "kt", "swift", "rb", "php", "html",
-    "htm", "css", "scss", "json", "toml", "yaml", "yml", "xml", "sh", "ps1", "bat", "cmd", "lua", "sql", "vue", "svelte",
-    "dart", "zig", "mjs", "cjs", "ini", "cfg", "lock", "doc", "docx", "odt", "rtf", "pages", "ppt", "pptx", "key", "odp", "xls",
-    "xlsx", "csv", "ods", "numbers", "pdf", "exe", "msi", "appx", "msix", "dll", "sys", "lnk", "url", "com", "scr", "txt", "md",
-    "log", "nfo", "srt", "vtt",
+    "png", "jpg", "jpeg", "gif", "bmp", "webp", "tif", "tiff", "ico", "heic", "heif", "avif",
+    "svg", "psd", "raw", "cr2", "cr3", "nef", "arw", "dng", "jfif", "exr", "jxl", "jxr", "wdp",
+    "mp4", "mov", "mkv", "avi", "wmv", "webm", "m4v", "mpg", "mpeg", "flv", "mxf", "braw", "r3d",
+    "m2ts", "mts", "3gp", "prproj", "aep", "drp", "mp3", "wav", "flac", "aac", "ogg", "m4a", "wma",
+    "opus", "aiff", "aif", "mid", "zip", "7z", "rar", "tar", "gz", "tgz", "bz2", "xz", "zst",
+    "cab", "iso", "img", "vhd", "vhdx", "rs", "c", "h", "cpp", "hpp", "cs", "js", "jsx", "ts",
+    "tsx", "py", "go", "java", "kt", "swift", "rb", "php", "html", "htm", "css", "scss", "json",
+    "toml", "yaml", "yml", "xml", "sh", "ps1", "bat", "cmd", "lua", "sql", "vue", "svelte", "dart",
+    "zig", "mjs", "cjs", "ini", "cfg", "lock", "doc", "docx", "odt", "rtf", "pages", "ppt", "pptx",
+    "key", "odp", "xls", "xlsx", "csv", "ods", "numbers", "pdf", "exe", "msi", "appx", "msix",
+    "dll", "sys", "lnk", "url", "com", "scr", "txt", "md", "log", "nfo", "srt", "vtt",
 ];
 
 pub fn category_for_ext(ext: &str) -> Category {
@@ -232,9 +245,13 @@ pub fn has_sure_thumbnail(e: &Entry) -> bool {
     if e.is_dir() || e.is_cloud_placeholder() {
         return false;
     }
-    matches!(category(e), Category::Image | Category::Video | Category::Pdf)
-        || matches!(&*e.ext, "docx" | "pptx" | "xlsx" | "psd" | "blend" | "3mf" | "stl" | "glb")
-        || rf_win::design::is_design_ext(&e.ext)
+    matches!(
+        category(e),
+        Category::Image | Category::Video | Category::Pdf
+    ) || matches!(
+        &*e.ext,
+        "docx" | "pptx" | "xlsx" | "psd" | "blend" | "3mf" | "stl" | "glb"
+    ) || rf_win::design::is_design_ext(&e.ext)
 }
 
 /// Any other type a thumbnail provider is registered for with Windows: a sound file's cover, a font's sample, and whatever an

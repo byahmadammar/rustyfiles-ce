@@ -122,9 +122,16 @@ fn on_drive(root: &Path, letter: char) -> bool {
 /// rustyfiles ran, from its own sidebar or from Windows. Not covered: a walk of the drive that is running at that moment (it
 /// holds folders open until it ends).
 pub fn release_drive(letter: char) -> usize {
-    let slots: Vec<Arc<Slot>> = service().lock().as_ref().map(|s| s.slots.clone()).unwrap_or_default();
+    let slots: Vec<Arc<Slot>> = service()
+        .lock()
+        .as_ref()
+        .map(|s| s.slots.clone())
+        .unwrap_or_default();
     let mut n = 0;
-    for slot in slots.iter().filter(|s| !s.journaled && !s.network && on_drive(&s.root, letter)) {
+    for slot in slots
+        .iter()
+        .filter(|s| !s.journaled && !s.network && on_drive(&s.root, letter))
+    {
         release(slot);
         n += 1;
         log::info!("indexer: {} is let go of for an eject", slot.root.display());
@@ -155,7 +162,10 @@ const RESCAN_NETWORK: Duration = Duration::from_secs(30 * 60);
 fn idle_for() -> Duration {
     use windows::Win32::System::SystemInformation::GetTickCount;
     use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
-    let mut li = LASTINPUTINFO { cbSize: std::mem::size_of::<LASTINPUTINFO>() as u32, dwTime: 0 };
+    let mut li = LASTINPUTINFO {
+        cbSize: std::mem::size_of::<LASTINPUTINFO>() as u32,
+        dwTime: 0,
+    };
     if !unsafe { GetLastInputInfo(&mut li) }.as_bool() {
         return Duration::MAX;
     }
@@ -170,7 +180,11 @@ struct CancelSignal {
 
 impl CancelSignal {
     fn new() -> Self {
-        Self { flag: AtomicBool::new(false), mu: std::sync::Mutex::new(false), cv: std::sync::Condvar::new() }
+        Self {
+            flag: AtomicBool::new(false),
+            mu: std::sync::Mutex::new(false),
+            cv: std::sync::Condvar::new(),
+        }
     }
 
     fn cancel(&self) {
@@ -191,11 +205,16 @@ impl CancelSignal {
         if self.is_cancelled() {
             return true;
         }
-        let Ok(g) = self.mu.lock() else { return self.is_cancelled() };
+        let Ok(g) = self.mu.lock() else {
+            return self.is_cancelled();
+        };
         if *g {
             return true;
         }
-        let (g, _) = self.cv.wait_timeout_while(g, dur, |stopped| !*stopped).unwrap_or_else(|e| e.into_inner());
+        let (g, _) = self
+            .cv
+            .wait_timeout_while(g, dur, |stopped| !*stopped)
+            .unwrap_or_else(|e| e.into_inner());
         *g || self.is_cancelled()
     }
 }
@@ -284,7 +303,9 @@ fn quota(root: &Path, started: Option<Instant>, now: Instant, idle: Duration) ->
         return Quota::GiveUp;
     }
     let stuck = STUCK.lock();
-    let Some((stuck_root, given_up)) = stuck.as_ref() else { return Quota::Go };
+    let Some((stuck_root, given_up)) = stuck.as_ref() else {
+        return Quota::Go;
+    };
     if stuck_root != root {
         return Quota::Go;
     }
@@ -326,7 +347,17 @@ fn service() -> &'static Mutex<Option<Service>> {
 }
 
 fn file_for(dir: &Path, root: &Path) -> PathBuf {
-    let tag: String = root.to_string_lossy().chars().map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '_' }).collect();
+    let tag: String = root
+        .to_string_lossy()
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() {
+                c.to_ascii_lowercase()
+            } else {
+                '_'
+            }
+        })
+        .collect();
     dir.join(format!("{}.rfidx", tag.trim_matches('_')))
 }
 
@@ -372,11 +403,18 @@ pub fn start(roots: Vec<PathBuf>, dir: PathBuf) {
     let mut threads = Vec::with_capacity(slots.len());
     for slot in &slots {
         let (slot, cancel) = (slot.clone(), cancel.clone());
-        if let Ok(h) = std::thread::Builder::new().name("rf-indexer".into()).spawn(move || run(slot, cancel)) {
+        if let Ok(h) = std::thread::Builder::new()
+            .name("rf-indexer".into())
+            .spawn(move || run(slot, cancel))
+        {
             threads.push(h);
         }
     }
-    *service().lock() = Some(Service { slots, cancel, threads });
+    *service().lock() = Some(Service {
+        slots,
+        cancel,
+        threads,
+    });
 }
 
 /// Stops indexing cooperatively (wakes waiting workers immediately via Condvar and saves indexes cleanly).
@@ -402,7 +440,12 @@ fn save(slot: &Slot) {
     if !slot.changed_since_save.load(Ordering::Relaxed) {
         // unchanged: only the journal position moves on (16 bytes, not the whole file); a file
         // that doesn't match the index is written whole below
-        match slot.index.read().as_ref().map(|ix| ix.save_position(&slot.file)) {
+        match slot
+            .index
+            .read()
+            .as_ref()
+            .map(|ix| ix.save_position(&slot.file))
+        {
             None | Some(Ok(true)) => return,
             Some(_) => {}
         }
@@ -431,12 +474,19 @@ fn run(slot: Arc<Slot>, cancel: Arc<CancelSignal>) {
     // 1. the saved index, searchable at once (corrupt/CRC-mismatched files are purged and rebuilt cleanly)
     match Index::load(&slot.file) {
         Ok(ix) if ix.root() == slot.root => {
-            log::info!("indexer: {} loaded, {} entries", slot.root.display(), ix.live());
+            log::info!(
+                "indexer: {} loaded, {} entries",
+                slot.root.display(),
+                ix.live()
+            );
             *slot.index.write() = Some(ix);
             slot.state.store(State::Ready as u8, Ordering::Relaxed);
         }
         Err(e) if e.kind() == std::io::ErrorKind::InvalidData => {
-            log::warn!("indexer: corrupt index '{}' ({e}); purging and rebuilding", slot.file.display());
+            log::warn!(
+                "indexer: corrupt index '{}' ({e}); purging and rebuilding",
+                slot.file.display()
+            );
             let _ = std::fs::remove_file(&slot.file);
             let _ = std::fs::remove_file(Index::position_file(&slot.file));
         }
@@ -455,7 +505,11 @@ fn run(slot: Arc<Slot>, cancel: Arc<CancelSignal>) {
     let caught = loaded.then(|| crate::nameindex::catch_up_locked(&slot.index, &cancel.flag));
     match caught {
         Some(Ok(n)) => {
-            log::info!("indexer: {} caught up from the change journal in {:.2} s, {n} folders listed again", slot.root.display(), t.elapsed().as_secs_f32());
+            log::info!(
+                "indexer: {} caught up from the change journal in {:.2} s, {n} folders listed again",
+                slot.root.display(),
+                t.elapsed().as_secs_f32()
+            );
             slot.changed_since_save.store(true, Ordering::Relaxed);
             save(&slot);
             follow(slot, &cancel);
@@ -463,7 +517,11 @@ fn run(slot: Arc<Slot>, cancel: Arc<CancelSignal>) {
         }
         Some(Err(e)) => {
             let saved = slot.index.read().as_ref().and_then(|ix| ix.journal());
-            log::info!("indexer: {}: the change journal can't tell ({e:?}; saved at {saved:?}, journal now {:?}), walking", slot.root.display(), crate::usn::query(&slot.root));
+            log::info!(
+                "indexer: {}: the change journal can't tell ({e:?}; saved at {saved:?}, journal now {:?}), walking",
+                slot.root.display(),
+                crate::usn::query(&slot.root)
+            );
         }
         None => {}
     }
@@ -487,17 +545,22 @@ fn run(slot: Arc<Slot>, cancel: Arc<CancelSignal>) {
     let walk_stop = Arc::new(AtomicBool::new(false));
     let started = Instant::now();
     let (s2, w2) = (slot.clone(), walk_stop.clone());
-    let walk = std::thread::Builder::new().name("rf-indexer-walk".into()).spawn(move || {
-        s2.progress.store(0, Ordering::Relaxed);
-        // (the walk's own flag: the give-up below, or a cancel of the whole indexer, raises it)
-        let fresh = Index::build_counting(&s2.root, &w2, &s2.progress);
-        s2.progress.store(0, Ordering::Relaxed);
-        let stopped = w2.load(Ordering::Relaxed);
-        (fresh, stopped)
-    });
+    let walk = std::thread::Builder::new()
+        .name("rf-indexer-walk".into())
+        .spawn(move || {
+            s2.progress.store(0, Ordering::Relaxed);
+            // (the walk's own flag: the give-up below, or a cancel of the whole indexer, raises it)
+            let fresh = Index::build_counting(&s2.root, &w2, &s2.progress);
+            s2.progress.store(0, Ordering::Relaxed);
+            let stopped = w2.load(Ordering::Relaxed);
+            (fresh, stopped)
+        });
     let fresh = match walk {
         Ok(handle) => {
-            while !handle.is_finished() && quota(&slot.root, Some(started), Instant::now(), idle_for()) != Quota::GiveUp && !cancel.is_cancelled() {
+            while !handle.is_finished()
+                && quota(&slot.root, Some(started), Instant::now(), idle_for()) != Quota::GiveUp
+                && !cancel.is_cancelled()
+            {
                 if cancel.sleep_or_cancel(Duration::from_secs(1)) {
                     break;
                 }
@@ -505,10 +568,16 @@ fn run(slot: Arc<Slot>, cancel: Arc<CancelSignal>) {
             if cancel.is_cancelled() {
                 walk_stop.store(true, Ordering::Relaxed);
             }
-            if !handle.is_finished() && quota(&slot.root, Some(started), Instant::now(), idle_for()) == Quota::GiveUp {
+            if !handle.is_finished()
+                && quota(&slot.root, Some(started), Instant::now(), idle_for()) == Quota::GiveUp
+            {
                 walk_stop.store(true, Ordering::Relaxed);
                 mark_stuck(&slot.root);
-                log::info!("indexer: {}: giving up a walk that did not finish in {} s (issue 2839)", slot.root.display(), started.elapsed().as_secs());
+                log::info!(
+                    "indexer: {}: giving up a walk that did not finish in {} s (issue 2839)",
+                    slot.root.display(),
+                    started.elapsed().as_secs()
+                );
                 // (joined below; the walk stops at its next folder)
             }
             match handle.join() {
@@ -583,7 +652,10 @@ fn follow(slot: Arc<Slot>, cancel: &Arc<CancelSignal>) {
         }
         if quota(&slot.root, None, Instant::now(), idle_for()) == Quota::Wait {
             if !said_stuck {
-                log::info!("indexer: {} is left alone until it is quiet (issue 2839)", slot.root.display());
+                log::info!(
+                    "indexer: {} is left alone until it is quiet (issue 2839)",
+                    slot.root.display()
+                );
                 said_stuck = true;
             }
             continue;
@@ -611,19 +683,26 @@ fn follow(slot: Arc<Slot>, cancel: &Arc<CancelSignal>) {
                 continue;
             }
             log::info!("indexer: {} stayed: watched again", slot.root.display());
-            if quota(&slot.root, None, Instant::now(), idle_for()) == Quota::Go && !slot.rescanning.swap(true, Ordering::Relaxed) {
+            if quota(&slot.root, None, Instant::now(), idle_for()) == Quota::Go
+                && !slot.rescanning.swap(true, Ordering::Relaxed)
+            {
                 let (s2, c2) = (slot.clone(), cancel.clone());
-                let _ = std::thread::Builder::new().name("rf-indexer".into()).spawn(move || {
-                    if wait_until_idle(&s2.root, &c2) && s2.hold.lock().released.is_none() {
-                        let fresh = Index::build(&s2.root, &c2.flag);
-                        if !c2.is_cancelled() && !fresh.is_empty() && s2.hold.lock().released.is_none() {
-                            *s2.index.write() = Some(fresh);
-                            s2.changed_since_save.store(true, Ordering::Relaxed);
-                            save(&s2);
+                let _ = std::thread::Builder::new()
+                    .name("rf-indexer".into())
+                    .spawn(move || {
+                        if wait_until_idle(&s2.root, &c2) && s2.hold.lock().released.is_none() {
+                            let fresh = Index::build(&s2.root, &c2.flag);
+                            if !c2.is_cancelled()
+                                && !fresh.is_empty()
+                                && s2.hold.lock().released.is_none()
+                            {
+                                *s2.index.write() = Some(fresh);
+                                s2.changed_since_save.store(true, Ordering::Relaxed);
+                                save(&s2);
+                            }
                         }
-                    }
-                    s2.rescanning.store(false, Ordering::Relaxed);
-                });
+                        s2.rescanning.store(false, Ordering::Relaxed);
+                    });
             }
         }
         let now = crate::usn::query(&slot.root).map(|j| j.next);
@@ -647,22 +726,29 @@ fn follow(slot: Arc<Slot>, cancel: &Arc<CancelSignal>) {
         {
             last_rescan = Instant::now();
             let (s2, c2) = (slot.clone(), cancel.clone());
-            let _ = std::thread::Builder::new().name("rf-indexer".into()).spawn(move || {
-                s2.progress.store(0, Ordering::Relaxed);
-                let fresh = Index::build_counting(&s2.root, &c2.flag, &s2.progress);
-                s2.progress.store(0, Ordering::Relaxed);
-                if !c2.is_cancelled() && !fresh.is_empty() {
-                    log::info!("indexer: {} re-walked, {} entries", s2.root.display(), fresh.live());
-                    *s2.index.write() = Some(fresh);
-                    s2.changed_since_save.store(true, Ordering::Relaxed);
-                    save(&s2);
-                }
-                s2.rescanning.store(false, Ordering::Relaxed);
-            });
+            let _ = std::thread::Builder::new()
+                .name("rf-indexer".into())
+                .spawn(move || {
+                    s2.progress.store(0, Ordering::Relaxed);
+                    let fresh = Index::build_counting(&s2.root, &c2.flag, &s2.progress);
+                    s2.progress.store(0, Ordering::Relaxed);
+                    if !c2.is_cancelled() && !fresh.is_empty() {
+                        log::info!(
+                            "indexer: {} re-walked, {} entries",
+                            s2.root.display(),
+                            fresh.live()
+                        );
+                        *s2.index.write() = Some(fresh);
+                        s2.changed_since_save.store(true, Ordering::Relaxed);
+                        save(&s2);
+                    }
+                    s2.rescanning.store(false, Ordering::Relaxed);
+                });
         }
         // the position alone every few minutes (a crash or a shutdown then costs little re-reading),
         // the whole index at most every half hour when it changed
-        if !slot.changed_since_save.load(Ordering::Relaxed) && last_save.elapsed() > POSITION_EVERY {
+        if !slot.changed_since_save.load(Ordering::Relaxed) && last_save.elapsed() > POSITION_EVERY
+        {
             save(slot.as_ref());
             last_save = Instant::now();
         } else if last_save.elapsed() > WHOLE_SAVE_EVERY {
@@ -683,38 +769,63 @@ fn most_specific_root<'a>(roots: impl Iterator<Item = &'a Path>, under: &Path) -
     let lower = under.to_string_lossy().to_lowercase();
     roots
         .enumerate()
-        .filter(|(_, root)| under.starts_with(root) || lower.starts_with(&root.to_string_lossy().to_lowercase()))
+        .filter(|(_, root)| {
+            under.starts_with(root) || lower.starts_with(&root.to_string_lossy().to_lowercase())
+        })
         .max_by_key(|(_, root)| root.as_os_str().len())
         .map(|(i, _)| i)
 }
 
 /// Searches the index whose root holds `under`: `None` when no ready index covers it (search
 /// the disk then).
-pub fn search(pattern: &str, under: &Path, include_hidden: bool, max: usize) -> Option<Vec<PathBuf>> {
+pub fn search(
+    pattern: &str,
+    under: &Path,
+    include_hidden: bool,
+    max: usize,
+) -> Option<Vec<PathBuf>> {
     let slot = {
         let g = service().lock();
         let s = g.as_ref()?;
-        s.slots.get(most_specific_root(s.slots.iter().map(|s| s.root.as_path()), under)?)?.clone()
+        s.slots
+            .get(most_specific_root(
+                s.slots.iter().map(|s| s.root.as_path()),
+                under,
+            )?)?
+            .clone()
     };
     if slot.state.load(Ordering::Relaxed) != State::Ready as u8 {
         return None;
     }
     let ix = slot.index.try_read_for(SEARCH_WAIT)?;
-    ix.as_ref()?.search(pattern, Some(under), include_hidden, max)
+    ix.as_ref()?
+        .search(pattern, Some(under), include_hidden, max)
 }
 
 /// [`search`] with the best matches first ([`Index::search_ranked`]): `rank` scores a name.
-pub fn search_ranked(pattern: &str, under: &Path, include_hidden: bool, max: usize, rank: &(dyn Fn(&str) -> Option<i32> + Sync)) -> Option<Vec<(i32, PathBuf)>> {
+pub fn search_ranked(
+    pattern: &str,
+    under: &Path,
+    include_hidden: bool,
+    max: usize,
+    rank: &(dyn Fn(&str) -> Option<i32> + Sync),
+) -> Option<Vec<(i32, PathBuf)>> {
     let slot = {
         let g = service().lock();
         let s = g.as_ref()?;
-        s.slots.get(most_specific_root(s.slots.iter().map(|s| s.root.as_path()), under)?)?.clone()
+        s.slots
+            .get(most_specific_root(
+                s.slots.iter().map(|s| s.root.as_path()),
+                under,
+            )?)?
+            .clone()
     };
     if slot.state.load(Ordering::Relaxed) != State::Ready as u8 {
         return None;
     }
     let ix = slot.index.try_read_for(SEARCH_WAIT)?;
-    ix.as_ref()?.search_ranked(pattern, Some(under), include_hidden, max, rank)
+    ix.as_ref()?
+        .search_ranked(pattern, Some(under), include_hidden, max, rank)
 }
 
 /// [`search_ranked`] with folder flags and optional folder-only filtering ([`Index::search_ranked_entries`]).
@@ -729,19 +840,27 @@ pub fn search_ranked_entries(
     let slot = {
         let g = service().lock();
         let s = g.as_ref()?;
-        s.slots.get(most_specific_root(s.slots.iter().map(|s| s.root.as_path()), under)?)?.clone()
+        s.slots
+            .get(most_specific_root(
+                s.slots.iter().map(|s| s.root.as_path()),
+                under,
+            )?)?
+            .clone()
     };
     if slot.state.load(Ordering::Relaxed) != State::Ready as u8 {
         return None;
     }
     let ix = slot.index.try_read_for(SEARCH_WAIT)?;
-    ix.as_ref()?.search_ranked_entries(pattern, Some(under), include_hidden, dirs_only, max, rank)
+    ix.as_ref()?
+        .search_ranked_entries(pattern, Some(under), include_hidden, dirs_only, max, rank)
 }
 
 /// (root, state, live entries, bytes in memory) per root.
 pub fn status() -> Vec<(PathBuf, State, usize, usize)> {
     let g = service().lock();
-    let Some(s) = g.as_ref() else { return Vec::new() };
+    let Some(s) = g.as_ref() else {
+        return Vec::new();
+    };
     s.slots
         .iter()
         .map(|slot| {
@@ -750,7 +869,11 @@ pub fn status() -> Vec<(PathBuf, State, usize, usize)> {
                 x if x == State::Failed as u8 => State::Failed,
                 _ => State::Building,
             };
-            let (live, mem) = slot.index.try_read().and_then(|i| i.as_ref().map(|i| (i.live(), i.memory()))).unwrap_or((0, 0));
+            let (live, mem) = slot
+                .index
+                .try_read()
+                .and_then(|i| i.as_ref().map(|i| (i.live(), i.memory())))
+                .unwrap_or((0, 0));
             (slot.root.clone(), state, live, mem)
         })
         .collect()
@@ -785,7 +908,13 @@ pub fn network_roots() -> Vec<PathBuf> {
 pub fn roots_for_letters(letters: &[String]) -> Vec<PathBuf> {
     let want: HashSet<String> = letters
         .iter()
-        .filter_map(|s| s.trim().trim_end_matches(':').trim_end_matches('\\').chars().next())
+        .filter_map(|s| {
+            s.trim()
+                .trim_end_matches(':')
+                .trim_end_matches('\\')
+                .chars()
+                .next()
+        })
         .map(|c| c.to_ascii_uppercase().to_string())
         .collect();
     if want.is_empty() {
@@ -802,7 +931,9 @@ pub fn roots_for_letters(letters: &[String]) -> Vec<PathBuf> {
 /// (Google Drive for desktop mounts as FAT32), not a disk. Listing its folders reads names only,
 /// so a walk downloads no file.
 fn is_cloud_drive(root: &Path) -> bool {
-    crate::drives::list_drives().iter().any(|d| d.root == root && looks_like_cloud(d))
+    crate::drives::list_drives()
+        .iter()
+        .any(|d| d.root == root && looks_like_cloud(d))
 }
 
 /// Whether a drive is indexed without being picked by its letter: an internal fixed disk with NTFS or ReFS.
@@ -812,18 +943,25 @@ fn is_cloud_drive(root: &Path) -> bool {
 /// one on each indexed drive's root for as long as rustyfiles runs). A drive with an open handle cannot be ejected. A disk picked
 /// by its letter in Settings is still indexed, whatever it is.
 fn indexed_by_itself(d: &crate::drives::Drive) -> bool {
-    d.kind == crate::drives::DriveKind::Fixed && !d.external && matches!(d.fs.to_ascii_uppercase().as_str(), "NTFS" | "REFS")
+    d.kind == crate::drives::DriveKind::Fixed
+        && !d.external
+        && matches!(d.fs.to_ascii_uppercase().as_str(), "NTFS" | "REFS")
 }
 
 fn looks_like_cloud(d: &crate::drives::Drive) -> bool {
-    d.kind == crate::drives::DriveKind::Fixed && !d.external && !d.fs.is_empty() && !matches!(d.fs.to_ascii_uppercase().as_str(), "NTFS" | "REFS")
+    d.kind == crate::drives::DriveKind::Fixed
+        && !d.external
+        && !d.fs.is_empty()
+        && !matches!(d.fs.to_ascii_uppercase().as_str(), "NTFS" | "REFS")
 }
 
 /// Entries listed so far by each running build (a root absent when its build is over): the
 /// settings' status line shows "indexing… (N entries)" instead of a bare "indexing…".
 pub fn entries_so_far() -> Vec<(PathBuf, usize)> {
     let g = service().lock();
-    let Some(s) = g.as_ref() else { return Vec::new() };
+    let Some(s) = g.as_ref() else {
+        return Vec::new();
+    };
     s.slots
         .iter()
         .map(|slot| (slot.root.clone(), slot.progress.load(Ordering::Relaxed)))
@@ -853,7 +991,10 @@ fn follow_journal(slot: &Slot, cancel: &CancelSignal) {
             }
             Err(crate::usn::Gap::Unreadable) if unreadable < 10 => unreadable += 1,
             Err(e) => {
-                log::info!("indexer: {}: lost the change journal ({e:?}), walking again", slot.root.display());
+                log::info!(
+                    "indexer: {}: lost the change journal ({e:?}), walking again",
+                    slot.root.display()
+                );
                 // (the index we have keeps answering searches until then)
                 if !wait_until_idle(&slot.root, cancel) {
                     return;
@@ -869,7 +1010,8 @@ fn follow_journal(slot: &Slot, cancel: &CancelSignal) {
                 unreadable = 0;
             }
         }
-        if !slot.changed_since_save.load(Ordering::Relaxed) && last_save.elapsed() > POSITION_EVERY {
+        if !slot.changed_since_save.load(Ordering::Relaxed) && last_save.elapsed() > POSITION_EVERY
+        {
             save(slot);
             last_save = Instant::now();
         } else if last_save.elapsed() > WHOLE_SAVE_EVERY {
@@ -886,7 +1028,11 @@ mod tests {
     #[test]
     fn the_most_specific_root_answers_for_a_path() {
         // issue 3245: the drive is listed before the cloud folder on it
-        let roots = [Path::new(r"C:\"), Path::new(r"D:\"), Path::new(r"D:\Dmitry Novikov")];
+        let roots = [
+            Path::new(r"C:\"),
+            Path::new(r"D:\"),
+            Path::new(r"D:\Dmitry Novikov"),
+        ];
         let pick = |under: &str| most_specific_root(roots.iter().copied(), Path::new(under));
         assert_eq!(pick(r"D:\Dmitry Novikov\Docs\a.txt"), Some(2));
         assert_eq!(pick(r"D:\Dmitry Novikov"), Some(2));
@@ -896,7 +1042,10 @@ mod tests {
         assert_eq!(pick(r"E:\none"), None);
         // the order of the list does not matter
         let reversed = [Path::new(r"D:\Dmitry Novikov"), Path::new(r"D:\")];
-        assert_eq!(most_specific_root(reversed.iter().copied(), Path::new(r"D:\Dmitry Novikov\x")), Some(0));
+        assert_eq!(
+            most_specific_root(reversed.iter().copied(), Path::new(r"D:\Dmitry Novikov\x")),
+            Some(0)
+        );
     }
 
     /// Issue 2839 truth table for a non-journaled root's walk quota: a walk that has run past
@@ -911,7 +1060,10 @@ mod tests {
         let now = Instant::now();
         let started = now - STUCK_WALK_LIMIT;
         // a walk still running at the limit is given up; one just begun is not
-        assert_eq!(quota(root, Some(started), now, Duration::ZERO), Quota::GiveUp);
+        assert_eq!(
+            quota(root, Some(started), now, Duration::ZERO),
+            Quota::GiveUp
+        );
         assert_eq!(quota(root, Some(now), now, Duration::ZERO), Quota::Go);
         // in `follow` no walk runs: with nothing stuck, the quota is Go
         {
@@ -921,18 +1073,30 @@ mod tests {
         assert_eq!(quota(root, None, now, Duration::ZERO), Quota::Go);
         // stuck now: wait, unless the PC has been idle long enough
         mark_stuck(root);
-        assert_eq!(quota(root, None, Instant::now(), Duration::ZERO), Quota::Wait);
+        assert_eq!(
+            quota(root, None, Instant::now(), Duration::ZERO),
+            Quota::Wait
+        );
         assert_eq!(quota(root, None, Instant::now(), STUCK_IDLE), Quota::Go);
-        assert_eq!(quota(root, None, Instant::now() + STUCK_QUIET, Duration::ZERO), Quota::Go);
+        assert_eq!(
+            quota(root, None, Instant::now() + STUCK_QUIET, Duration::ZERO),
+            Quota::Go
+        );
         // another root is not held by this root's mark
-        assert_eq!(quota(Path::new(r"D:\other"), None, Instant::now(), Duration::ZERO), Quota::Go);
+        assert_eq!(
+            quota(Path::new(r"D:\other"), None, Instant::now(), Duration::ZERO),
+            Quota::Go
+        );
         // a finished walk clears the mark
         clear_stuck(root);
         assert_eq!(quota(root, None, Instant::now(), Duration::ZERO), Quota::Go);
         // clearing another root's mark leaves this one alone
         mark_stuck(root);
         clear_stuck(Path::new(r"E:\elsewhere"));
-        assert_eq!(quota(root, None, Instant::now(), Duration::ZERO), Quota::Wait);
+        assert_eq!(
+            quota(root, None, Instant::now(), Duration::ZERO),
+            Quota::Wait
+        );
         clear_stuck(root);
     }
 
@@ -959,17 +1123,34 @@ mod tests {
     /// Issue 622: the watcher on a root without a change journal holds the root open; let go of for an eject, the handle is gone.
     #[test]
     fn a_root_let_go_of_for_an_eject_is_no_longer_held_open() {
-        let base = std::fs::canonicalize(std::env::temp_dir()).unwrap().join(format!("rf-indexer-release-{}", std::process::id()));
+        let base = std::fs::canonicalize(std::env::temp_dir())
+            .unwrap()
+            .join(format!("rf-indexer-release-{}", std::process::id()));
         let (root, dir) = (base.join("root"), base.join("saved"));
         std::fs::create_dir_all(&root).unwrap();
         std::fs::create_dir_all(&dir).unwrap();
         let slot = plain_slot(&root, &dir);
         slot.hold.lock().watcher = watch(&slot);
-        assert!(slot.hold.lock().watcher.is_some(), "a folder of the temp folder can be watched");
+        assert!(
+            slot.hold.lock().watcher.is_some(),
+            "a folder of the temp folder can be watched"
+        );
         let me = [(std::process::id(), "this test".to_string())];
-        let prefix = format!(r"\\?\{}", root.to_string_lossy().trim_start_matches(r"\\?\"));
-        let held = || crate::holders::handles_of(&me, &prefix, None).0.iter().any(|l| l.contains("watched or listed"));
-        assert!(held(), "the watcher holds the root: {:?}", crate::holders::handles_of(&me, &prefix, None).0);
+        let prefix = format!(
+            r"\\?\{}",
+            root.to_string_lossy().trim_start_matches(r"\\?\")
+        );
+        let held = || {
+            crate::holders::handles_of(&me, &prefix, None)
+                .0
+                .iter()
+                .any(|l| l.contains("watched or listed"))
+        };
+        assert!(
+            held(),
+            "the watcher holds the root: {:?}",
+            crate::holders::handles_of(&me, &prefix, None).0
+        );
         // a change is still collected (the watcher's callback reaches the slot)
         std::fs::write(root.join("new.txt"), b"x").unwrap();
         let until = Instant::now() + Duration::from_secs(3);
@@ -983,7 +1164,11 @@ mod tests {
         while held() && Instant::now() < until {
             std::thread::sleep(Duration::from_millis(20));
         }
-        assert!(!held(), "the root is let go of: {:?}", crate::holders::handles_of(&me, &prefix, None).0);
+        assert!(
+            !held(),
+            "the root is let go of: {:?}",
+            crate::holders::handles_of(&me, &prefix, None).0
+        );
         let _ = std::fs::remove_dir_all(&base);
     }
 
@@ -996,7 +1181,17 @@ mod tests {
     }
 
     fn drive(kind: crate::drives::DriveKind, fs: &str, external: bool) -> crate::drives::Drive {
-        crate::drives::Drive { root: PathBuf::from("G:\\"), letter: 'G', label: String::new(), kind, total: 0, free: 0, fs: fs.into(), external, no_media: false }
+        crate::drives::Drive {
+            root: PathBuf::from("G:\\"),
+            letter: 'G',
+            label: String::new(),
+            kind,
+            total: 0,
+            free: 0,
+            fs: fs.into(),
+            external,
+            no_media: false,
+        }
     }
 
     /// Google Drive for desktop mounts as a fixed FAT32 volume: it is re-walked now and then. A disk (NTFS, ReFS), a USB stick or
@@ -1038,7 +1233,9 @@ mod tests {
         }
         std::fs::write(root.join("sub").join("eski.txt"), b"x").unwrap();
         let file = dir.join("tree.rfidx");
-        Index::build(&root, &AtomicBool::new(false)).save(&file).unwrap();
+        Index::build(&root, &AtomicBool::new(false))
+            .save(&file)
+            .unwrap();
         let saved_at = std::fs::metadata(&file).unwrap().modified().unwrap();
         // a change after the save: the start catches up with it from the journal
         std::thread::sleep(Duration::from_millis(50));
@@ -1067,7 +1264,10 @@ mod tests {
         }
         let start = Instant::now();
         loop {
-            let saved = std::fs::metadata(&file).ok().and_then(|m| m.modified().ok()).is_some_and(|m| m > saved_at);
+            let saved = std::fs::metadata(&file)
+                .ok()
+                .and_then(|m| m.modified().ok())
+                .is_some_and(|m| m > saved_at);
             let found = slot
                 .index
                 .try_read_for(Duration::from_millis(100))
@@ -1076,7 +1276,10 @@ mod tests {
             if saved && found {
                 break;
             }
-            assert!(start.elapsed() < Duration::from_secs(20), "the start did not catch up, save and search in 20 s (saved {saved}, found {found})");
+            assert!(
+                start.elapsed() < Duration::from_secs(20),
+                "the start did not catch up, save and search in 20 s (saved {saved}, found {found})"
+            );
             std::thread::sleep(Duration::from_millis(100));
         }
         cancel.cancel();
@@ -1118,12 +1321,24 @@ mod tests {
             std::fs::write(root.join(name), b"arabic-query-fixture").unwrap();
         }
         let ix = Index::build(&root, &AtomicBool::new(false));
-        let queries = ["تقرير", "الوثائق", "مشروع", "الصور", "نسخة احتياطية", "ملخص", "دراسة"];
+        let queries = [
+            "تقرير",
+            "الوثائق",
+            "مشروع",
+            "الصور",
+            "نسخة احتياطية",
+            "ملخص",
+            "دراسة",
+        ];
         for q in queries {
             let t0 = Instant::now();
             let hits = ix.search(q, None, true, 50).unwrap_or_default();
             let ms = t0.elapsed().as_millis();
-            assert!(!hits.is_empty(), "query {q:?} must match fixture in {}", root.display());
+            assert!(
+                !hits.is_empty(),
+                "query {q:?} must match fixture in {}",
+                root.display()
+            );
             assert!(ms < 25, "query {q:?} took {ms} ms (>= 25 ms)");
         }
         let _ = std::fs::remove_dir_all(&root);

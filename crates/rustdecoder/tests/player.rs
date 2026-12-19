@@ -33,7 +33,11 @@ fn clip_h264() -> Option<std::path::PathBuf> {
         eprintln!("skipped: ffmpeg not found");
         return None;
     }
-    Some(make_h264_clip("p_h264_gop24.mp4", "bframes=3:b-pyramid=normal:keyint=24:min-keyint=24:ref=4:scenecut=0", true))
+    Some(make_h264_clip(
+        "p_h264_gop24.mp4",
+        "bframes=3:b-pyramid=normal:keyint=24:min-keyint=24:ref=4:scenecut=0",
+        true,
+    ))
 }
 
 fn open_player(p: &Path, ring: usize, time: Arc<FakeTime>) -> Option<Player> {
@@ -53,11 +57,16 @@ fn linear(p: &Path) -> Vec<(i64, u32)> {
     let mut dec = VideoDecoder::open(p).unwrap();
     let info = dec.info().clone();
     let mut conv = Converter::new(&dec.gpu().device, &dec.gpu().context).unwrap();
-    let params = Params { colour: Colorimetry::from_vui(&info.vui, info.width, info.height), rotation: 0, flip: false };
+    let params = Params {
+        colour: Colorimetry::from_vui(&info.vui, info.width, info.height),
+        rotation: 0,
+        flip: false,
+    };
     let t = conv.create_target(info.width, info.height).unwrap();
     let mut v = Vec::new();
     while let Some(f) = dec.next_frame().unwrap() {
-        conv.convert(&rustdecoder::present::Source::from_frame(&f), &params, &t).unwrap();
+        conv.convert(&rustdecoder::present::Source::from_frame(&f), &params, &t)
+            .unwrap();
         v.push((f.pts, crc32fast::hash(&conv.read_rgba(&t).unwrap())));
     }
     v
@@ -65,7 +74,9 @@ fn linear(p: &Path) -> Vec<(i64, u32)> {
 
 fn plays_in_order_without_extra_repeats(clip: std::path::PathBuf) {
     let time = Arc::new(FakeTime::new());
-    let Some(mut pl) = open_player(&clip, 6, time.clone()) else { return };
+    let Some(mut pl) = open_player(&clip, 6, time.clone()) else {
+        return;
+    };
     let all = linear(&clip);
     let ts = pl.info().timescale as f64;
     let (start, _) = pl.range();
@@ -75,9 +86,16 @@ fn plays_in_order_without_extra_repeats(clip: std::path::PathBuf) {
     let mut polls = 0;
     while !pl.finished() || polls < 3 {
         let now = pl.clock.time();
-        assert!(pl.wait_ahead(now, Duration::from_secs(60)), "decoder stalled at {now}");
+        assert!(
+            pl.wait_ahead(now, Duration::from_secs(60)),
+            "decoder stalled at {now}"
+        );
         if let Some(f) = pl.frame_now() {
-            assert!(f.pts <= now + 1e-9, "a picture from the future: pts {} at {now}", f.pts);
+            assert!(
+                f.pts <= now + 1e-9,
+                "a picture from the future: pts {} at {now}",
+                f.pts
+            );
             shown.push((f.serial, f.pts));
         }
         time.advance(1.0 / 60.0);
@@ -109,14 +127,19 @@ fn plays_in_order_without_extra_repeats(clip: std::path::PathBuf) {
         assert_eq!(d.2, 2, "picture at {} shown for {} polls", d.1, d.2);
     }
     let st = pl.stats();
-    eprintln!("{} pictures in order, each on show for 2 polls; stats {st:?}", distinct.len());
+    eprintln!(
+        "{} pictures in order, each on show for 2 polls; stats {st:?}",
+        distinct.len()
+    );
     assert_eq!((st.dropped, st.late), (0, 0));
     assert_eq!(st.shown as usize, want.len());
 }
 
 fn slow_polling_drops_and_never_goes_back(clip: std::path::PathBuf) {
     let time = Arc::new(FakeTime::new());
-    let Some(mut pl) = open_player(&clip, 6, time.clone()) else { return };
+    let Some(mut pl) = open_player(&clip, 6, time.clone()) else {
+        return;
+    };
     let (start, end) = pl.range();
     pl.clock.start(start);
     let mut last = f64::MIN;
@@ -126,23 +149,39 @@ fn slow_polling_drops_and_never_goes_back(clip: std::path::PathBuf) {
         let now = pl.clock.time();
         assert!(pl.wait_ahead(now, Duration::from_secs(60)));
         let f = pl.frame_now().expect("a picture");
-        assert!(f.pts <= now + 1e-9 && f.pts > last, "pts {} after {last} at {now}", f.pts);
-        assert!(now - f.pts < 1.0 / 30.0 + 1e-9, "picture {} behind at {now}", f.pts);
+        assert!(
+            f.pts <= now + 1e-9 && f.pts > last,
+            "pts {} after {last} at {now}",
+            f.pts
+        );
+        assert!(
+            now - f.pts < 1.0 / 30.0 + 1e-9,
+            "picture {} behind at {now}",
+            f.pts
+        );
         last = f.pts;
         n += 1;
         time.advance(0.1);
     }
     let st = pl.stats();
-    eprintln!("10 Hz polling: {n} shown, {} dropped, {} late", st.dropped, st.late);
+    eprintln!(
+        "10 Hz polling: {n} shown, {} dropped, {} late",
+        st.dropped, st.late
+    );
     assert_eq!(st.shown as usize, n);
-    assert!(st.dropped as usize >= n * 2 - 3 && st.dropped as usize <= n * 2 + 3, "{st:?}");
+    assert!(
+        st.dropped as usize >= n * 2 - 3 && st.dropped as usize <= n * 2 + 3,
+        "{st:?}"
+    );
     assert_eq!(st.late, 0);
 }
 
 fn decode_ahead_stays_in_the_ring(clip: std::path::PathBuf) {
     for ring in [3usize, 4, 8] {
         let time = Arc::new(FakeTime::new());
-        let Some(mut pl) = open_player(&clip, ring, time.clone()) else { return };
+        let Some(mut pl) = open_player(&clip, ring, time.clone()) else {
+            return;
+        };
         // nothing consumes: the worker fills the ring and stops
         let t0 = std::time::Instant::now();
         while pl.in_flight() < ring && t0.elapsed() < Duration::from_secs(20) {
@@ -152,10 +191,18 @@ fn decode_ahead_stays_in_the_ring(clip: std::path::PathBuf) {
         pl.wait_ahead(0.0, Duration::from_millis(1));
         assert_eq!(pl.error(), None);
         let st = pl.stats();
-        eprintln!("ring {ring}: idle decode ahead {} slots, {} pictures decoded", pl.in_flight(), st.decoded);
+        eprintln!(
+            "ring {ring}: idle decode ahead {} slots, {} pictures decoded",
+            pl.in_flight(),
+            st.decoded
+        );
         assert_eq!(pl.in_flight(), ring);
         assert_eq!(st.max_in_flight, ring);
-        assert!(st.decoded as usize <= ring + 20, "decoder ran on without room: {}", st.decoded);
+        assert!(
+            st.decoded as usize <= ring + 20,
+            "decoder ran on without room: {}",
+            st.decoded
+        );
         // play it all at 4x polling pace: still never above the ring
         let (start, end) = pl.range();
         pl.clock.start(start);
@@ -173,33 +220,76 @@ fn decode_ahead_stays_in_the_ring(clip: std::path::PathBuf) {
 fn seek_lands_on_the_right_picture(clip: std::path::PathBuf) {
     let all = linear(&clip);
     let time = Arc::new(FakeTime::new());
-    let Some(mut pl) = open_player(&clip, 5, time.clone()) else { return };
+    let Some(mut pl) = open_player(&clip, 5, time.clone()) else {
+        return;
+    };
     let ts = pl.info().timescale as f64;
     let info = pl.info().clone();
     let mut conv = Converter::new(pl.device(), pl.context()).unwrap();
-    let params = Params { colour: Colorimetry::from_vui(&info.vui, info.width, info.height), rotation: 0, flip: false };
+    let params = Params {
+        colour: Colorimetry::from_vui(&info.vui, info.width, info.height),
+        rotation: 0,
+        flip: false,
+    };
     let target = conv.create_target(info.width, info.height).unwrap();
     let (start, end) = pl.range();
     let step = 1.0 / info.frame_rate;
     // exactly on pictures, between them, near GOP borders (every 24 pictures), before the start,
     // past the end, and backwards
-    let mut targets = vec![start, start + 0.5 * step, 1.0, 1.0 + 0.4 * step, 23.0 * step, 24.0 * step, 24.0 * step - 1e-4, 25.0 * step, 47.5 * step, 48.0 * step, 49.0 * step, 50.3 * step, 71.0 * step, 72.0 * step, 73.0 * step, 2.9, end + 5.0, -3.0, 0.31];
+    let mut targets = vec![
+        start,
+        start + 0.5 * step,
+        1.0,
+        1.0 + 0.4 * step,
+        23.0 * step,
+        24.0 * step,
+        24.0 * step - 1e-4,
+        25.0 * step,
+        47.5 * step,
+        48.0 * step,
+        49.0 * step,
+        50.3 * step,
+        71.0 * step,
+        72.0 * step,
+        73.0 * step,
+        2.9,
+        end + 5.0,
+        -3.0,
+        0.31,
+    ];
     targets.extend((0..12).map(|i| (i * 7 % 90) as f64 * step + 0.003));
     let mut checked = 0;
     for t in targets {
         let t_clamped = t.clamp(start, end);
         let ticks = (t_clamped * ts + 1e-6).floor() as i64;
-        let want = all.iter().filter(|(p, _)| *p <= ticks).max_by_key(|(p, _)| *p).copied().unwrap_or_else(|| *all.iter().min_by_key(|(p, _)| *p).unwrap());
+        let want = all
+            .iter()
+            .filter(|(p, _)| *p <= ticks)
+            .max_by_key(|(p, _)| *p)
+            .copied()
+            .unwrap_or_else(|| *all.iter().min_by_key(|(p, _)| *p).unwrap());
         pl.seek(t);
         assert!((pl.clock.time() - t_clamped).abs() < 1e-9);
-        assert!(pl.wait_ahead(t_clamped, Duration::from_secs(60)), "no picture after seek to {t}");
-        let f = pl.frame_for(t_clamped).unwrap_or_else(|| panic!("no picture for seek to {t}"));
+        assert!(
+            pl.wait_ahead(t_clamped, Duration::from_secs(60)),
+            "no picture after seek to {t}"
+        );
+        let f = pl
+            .frame_for(t_clamped)
+            .unwrap_or_else(|| panic!("no picture for seek to {t}"));
         let got = (f.pts * ts).round() as i64;
-        assert_eq!(got, want.0, "seek to {t:.4} s: got pts {got}, expected {}", want.0);
+        assert_eq!(
+            got, want.0,
+            "seek to {t:.4} s: got pts {got}, expected {}",
+            want.0
+        );
         // and it is the same picture, pixel for pixel, as in the linear decode
         conv.convert(&f.source(), &params, &target).unwrap();
         let crc = crc32fast::hash(&conv.read_rgba(&target).unwrap());
-        assert_eq!(crc, want.1, "seek to {t:.4} s: pixels of pts {got} differ from the linear decode");
+        assert_eq!(
+            crc, want.1,
+            "seek to {t:.4} s: pixels of pts {got} differ from the linear decode"
+        );
         // the pictures after it follow in order
         let next = pl.frame_for(t_clamped + 1.5 * step);
         if let Some(n) = next {
@@ -216,7 +306,9 @@ fn seek_lands_on_the_right_picture(clip: std::path::PathBuf) {
 fn seek_then_play_on(clip: std::path::PathBuf) {
     let all = linear(&clip);
     let time = Arc::new(FakeTime::new());
-    let Some(mut pl) = open_player(&clip, 5, time.clone()) else { return };
+    let Some(mut pl) = open_player(&clip, 5, time.clone()) else {
+        return;
+    };
     let ts = pl.info().timescale as f64;
     pl.clock.start(0.0);
     pl.seek(1.5);
@@ -228,7 +320,11 @@ fn seek_then_play_on(clip: std::path::PathBuf) {
             && seen.last().is_none_or(|l| *l != f.serial)
         {
             seen.push(f.serial);
-            let want = all.iter().filter(|(p, _)| (*p as f64 / ts) <= now + 1e-9).max_by_key(|(p, _)| *p).unwrap();
+            let want = all
+                .iter()
+                .filter(|(p, _)| (*p as f64 / ts) <= now + 1e-9)
+                .max_by_key(|(p, _)| *p)
+                .unwrap();
             assert_eq!((f.pts * ts).round() as i64, want.0, "at {now}");
         }
         time.advance(1.0 / 60.0);
@@ -249,7 +345,13 @@ macro_rules! both {
     };
 }
 
-both!(plays_in_order_without_extra_repeats, slow_polling_drops_and_never_goes_back, decode_ahead_stays_in_the_ring, seek_lands_on_the_right_picture, seek_then_play_on);
+both!(
+    plays_in_order_without_extra_repeats,
+    slow_polling_drops_and_never_goes_back,
+    decode_ahead_stays_in_the_ring,
+    seek_lands_on_the_right_picture,
+    seek_then_play_on
+);
 
 /// ProRes 422 (decoded on the CPU, every picture a sync sample): the same checks.
 fn clip_prores() -> Option<std::path::PathBuf> {
@@ -262,10 +364,36 @@ fn clip_prores() -> Option<std::path::PathBuf> {
     let out = temp_dir().join("p_prores_hq.mov");
     if !out.exists() {
         let tmp = out.with_file_name("part-p_prores_hq.mov");
-        let tmp = tmp.with_file_name(format!("{}{:?}-{}", std::process::id(), std::thread::current().id(), tmp.file_name().unwrap().to_string_lossy()));
+        let tmp = tmp.with_file_name(format!(
+            "{}{:?}-{}",
+            std::process::id(),
+            std::thread::current().id(),
+            tmp.file_name().unwrap().to_string_lossy()
+        ));
         let status = std::process::Command::new("ffmpeg")
-            .args(["-y", "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=640x360:rate=30", "-t", "3", "-vf", "noise=alls=6:allf=t"])
-            .args(["-c:v", "prores_ks", "-profile:v", "3", "-pix_fmt", "yuv422p10le", "-f", "mov"])
+            .args([
+                "-y",
+                "-v",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                "testsrc2=size=640x360:rate=30",
+                "-t",
+                "3",
+                "-vf",
+                "noise=alls=6:allf=t",
+            ])
+            .args([
+                "-c:v",
+                "prores_ks",
+                "-profile:v",
+                "3",
+                "-pix_fmt",
+                "yuv422p10le",
+                "-f",
+                "mov",
+            ])
             .arg(&tmp)
             .status()
             .expect("ffmpeg");
@@ -324,10 +452,36 @@ fn clip_dnxhr() -> Option<std::path::PathBuf> {
     let out = temp_dir().join("p_dnxhr_hq.mov");
     if !out.exists() {
         let tmp = out.with_file_name("part-p_dnxhr_hq.mov");
-        let tmp = tmp.with_file_name(format!("{}{:?}-{}", std::process::id(), std::thread::current().id(), tmp.file_name().unwrap().to_string_lossy()));
+        let tmp = tmp.with_file_name(format!(
+            "{}{:?}-{}",
+            std::process::id(),
+            std::thread::current().id(),
+            tmp.file_name().unwrap().to_string_lossy()
+        ));
         let status = std::process::Command::new("ffmpeg")
-            .args(["-y", "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=640x360:rate=30", "-t", "3", "-vf", "noise=alls=6:allf=t"])
-            .args(["-c:v", "dnxhd", "-profile:v", "dnxhr_hq", "-pix_fmt", "yuv422p", "-f", "mov"])
+            .args([
+                "-y",
+                "-v",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                "testsrc2=size=640x360:rate=30",
+                "-t",
+                "3",
+                "-vf",
+                "noise=alls=6:allf=t",
+            ])
+            .args([
+                "-c:v",
+                "dnxhd",
+                "-profile:v",
+                "dnxhr_hq",
+                "-pix_fmt",
+                "yuv422p",
+                "-f",
+                "mov",
+            ])
             .arg(&tmp)
             .status()
             .expect("ffmpeg");

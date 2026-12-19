@@ -3,9 +3,12 @@
 
 use std::path::Path;
 
-use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, CoInitializeEx};
+use windows::Win32::System::Com::{
+    COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, CoInitializeEx,
+};
 use windows::Win32::UI::Shell::{
-    SEE_MASK_FLAG_NO_UI, SEE_MASK_HMONITOR, SEE_MASK_INVOKEIDLIST, SEE_MASK_NOASYNC, SHELLEXECUTEINFOW, SHELLEXECUTEINFOW_0, ShellExecuteExW,
+    SEE_MASK_FLAG_NO_UI, SEE_MASK_HMONITOR, SEE_MASK_INVOKEIDLIST, SEE_MASK_NOASYNC,
+    SHELLEXECUTEINFOW, SHELLEXECUTEINFOW_0, ShellExecuteExW,
 };
 use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 use windows::core::PCWSTR;
@@ -31,7 +34,12 @@ pub fn launch_monitor() -> (u32, SHELLEXECUTEINFOW_0) {
     if mon.is_invalid() {
         return (0, SHELLEXECUTEINFOW_0::default());
     }
-    (SEE_MASK_HMONITOR, SHELLEXECUTEINFOW_0 { hMonitor: HANDLE(mon.0) })
+    (
+        SEE_MASK_HMONITOR,
+        SHELLEXECUTEINFOW_0 {
+            hMonitor: HANDLE(mon.0),
+        },
+    )
 }
 
 /// Initializes an STA on the current thread (idempotent; errors ignored when already initialized).
@@ -79,10 +87,19 @@ fn exec_here(path: &Path, verb: Option<&str>, args: Option<&str>) -> anyhow::Res
     let (mon_mask, monitor) = launch_monitor();
     let mut info = SHELLEXECUTEINFOW {
         cbSize: std::mem::size_of::<SHELLEXECUTEINFOW>() as u32,
-        fMask: mon_mask | if launch.address { SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI } else { SEE_MASK_INVOKEIDLIST | SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI },
-        lpVerb: verb_w.as_ref().map_or(PCWSTR::null(), |v| PCWSTR(v.as_ptr())),
+        fMask: mon_mask
+            | if launch.address {
+                SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI
+            } else {
+                SEE_MASK_INVOKEIDLIST | SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI
+            },
+        lpVerb: verb_w
+            .as_ref()
+            .map_or(PCWSTR::null(), |v| PCWSTR(v.as_ptr())),
         lpFile: PCWSTR(file.as_ptr()),
-        lpParameters: args_w.as_ref().map_or(PCWSTR::null(), |v| PCWSTR(v.as_ptr())),
+        lpParameters: args_w
+            .as_ref()
+            .map_or(PCWSTR::null(), |v| PCWSTR(v.as_ptr())),
         lpDirectory: dir.as_ref().map_or(PCWSTR::null(), |v| PCWSTR(v.as_ptr())),
         nShow: SW_SHOWNORMAL.0,
         Anonymous: monitor,
@@ -107,7 +124,9 @@ fn run_program_here(program: &Path, args: &str, dir: Option<&Path>) -> anyhow::R
         fMask: mon_mask | SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI,
         lpFile: PCWSTR(file.as_ptr()),
         lpParameters: PCWSTR(args_w.as_ptr()),
-        lpDirectory: dir_w.as_ref().map_or(PCWSTR::null(), |v| PCWSTR(v.as_ptr())),
+        lpDirectory: dir_w
+            .as_ref()
+            .map_or(PCWSTR::null(), |v| PCWSTR(v.as_ptr())),
         nShow: SW_SHOWNORMAL.0,
         Anonymous: monitor,
         ..Default::default()
@@ -150,8 +169,10 @@ fn is_run_dialog_path(path: &Path) -> bool {
     if is_run_dialog_clsid(&path.to_string_lossy()) {
         return true;
     }
-    path.extension().is_some_and(|e| e.eq_ignore_ascii_case("lnk"))
-        && off_ui(|| crate::shortcut::target_parsing_name(path)).is_some_and(|t| is_run_dialog_clsid(&t))
+    path.extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("lnk"))
+        && off_ui(|| crate::shortcut::target_parsing_name(path))
+            .is_some_and(|t| is_run_dialog_clsid(&t))
 }
 
 /// Opens a file with its default handler (same as double-click in Explorer).
@@ -163,7 +184,11 @@ fn is_run_dialog_path(path: &Path) -> bool {
 pub fn open(path: &Path) -> anyhow::Result<()> {
     // A file straight under `\\server` can only be a shared printer (disk shares are folders): connect it as File Explorer's double
     // click does (issue 2488).
-    if path.parent().is_some_and(|p| crate::network::server_root(p).is_some()) && path.to_str().is_some_and(|s| s.starts_with(r"\\")) {
+    if path
+        .parent()
+        .is_some_and(|p| crate::network::server_root(p).is_some())
+        && path.to_str().is_some_and(|s| s.starts_with(r"\\"))
+    {
         std::process::Command::new("rundll32.exe")
             .arg("printui.dll,PrintUIEntry")
             .arg("/in")
@@ -201,7 +226,10 @@ pub fn open(path: &Path) -> anyhow::Result<()> {
         // application" and File Explorer shows the chooser, so does rustyfiles now (issue 1520: `.inp` still pointed at a removed
         // MobaRTE.exe, and a double click did nothing at all).
         Err(e) if app_missing(&e) => {
-            log::info!("open {}: its program is gone ({e:#}); showing Open with", path.display());
+            log::info!(
+                "open {}: its program is gone ({e:#}); showing Open with",
+                path.display()
+            );
             if UI_THREAD.with(|c| c.get()) {
                 let p = path.to_path_buf();
                 std::thread::spawn(move || {
@@ -220,7 +248,9 @@ pub fn open(path: &Path) -> anyhow::Result<()> {
 /// Whether an open failed because the program the file's type names cannot be found or the type has no program: `CO_E_APPNOTFOUND`
 /// (0x800401F5, the error of issue 1520) and `ERROR_NO_ASSOCIATION` (0x80070483).
 fn app_missing(e: &anyhow::Error) -> bool {
-    e.chain().filter_map(|c| c.downcast_ref::<windows::core::Error>()).any(|w| is_app_missing(w.code().0 as u32))
+    e.chain()
+        .filter_map(|c| c.downcast_ref::<windows::core::Error>())
+        .any(|w| is_app_missing(w.code().0 as u32))
 }
 
 fn is_app_missing(hr: u32) -> bool {
@@ -236,11 +266,17 @@ fn is_app_missing(hr: u32) -> bool {
 /// have none of the three but a class the shell opens them through. Asking for the program name alone took all of those for "no
 /// program", and double-clicking an .exe showed "Pick an app" (found in the 1.1.3 test package, before its release).
 fn no_app_opens(path: &Path) -> bool {
-    use windows::Win32::UI::Shell::{ASSOCF_INIT_IGNOREUNKNOWN, ASSOCSTR, ASSOCSTR_COMMAND, ASSOCSTR_DELEGATEEXECUTE, ASSOCSTR_FRIENDLYAPPNAME, AssocQueryStringW};
+    use windows::Win32::UI::Shell::{
+        ASSOCF_INIT_IGNOREUNKNOWN, ASSOCSTR, ASSOCSTR_COMMAND, ASSOCSTR_DELEGATEEXECUTE,
+        ASSOCSTR_FRIENDLYAPPNAME, AssocQueryStringW,
+    };
     if !path.is_file() {
         return false;
     }
-    let ext = path.extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_else(|| ".".to_string());
+    let ext = path
+        .extension()
+        .map(|e| format!(".{}", e.to_string_lossy()))
+        .unwrap_or_else(|| ".".to_string());
     let ext_w = wide(&ext);
     let has = |what: ASSOCSTR| {
         let mut buf = [0u16; 1024];
@@ -269,7 +305,17 @@ fn has_class(ext: &str) -> bool {
     let key = wide(ext);
     let mut buf = [0u16; 260];
     let mut len = (buf.len() * 2) as u32;
-    let r = unsafe { RegGetValueW(HKEY_CLASSES_ROOT, PCWSTR(key.as_ptr()), PCWSTR::null(), RRF_RT_REG_SZ, None, Some(buf.as_mut_ptr() as *mut _), Some(&mut len)) };
+    let r = unsafe {
+        RegGetValueW(
+            HKEY_CLASSES_ROOT,
+            PCWSTR(key.as_ptr()),
+            PCWSTR::null(),
+            RRF_RT_REG_SZ,
+            None,
+            Some(buf.as_mut_ptr() as *mut _),
+            Some(&mut len),
+        )
+    };
     r.is_ok() && buf[0] != 0
 }
 
@@ -284,10 +330,16 @@ fn has_class(ext: &str) -> bool {
 /// (issue 2528).
 pub fn open_with(path: &Path) -> anyhow::Result<()> {
     use windows::Win32::Foundation::ERROR_CANCELLED;
-    use windows::Win32::UI::Shell::{OAIF_ALLOW_REGISTRATION, OAIF_EXEC, OAIF_REGISTER_EXT, OPENASINFO, SHOpenWithDialog};
+    use windows::Win32::UI::Shell::{
+        OAIF_ALLOW_REGISTRATION, OAIF_EXEC, OAIF_REGISTER_EXT, OPENASINFO, SHOpenWithDialog,
+    };
     ensure_com();
     let file = wide(path);
-    let info = OPENASINFO { pcszFile: PCWSTR(file.as_ptr()), pcszClass: PCWSTR::null(), oaifInFlags: OAIF_ALLOW_REGISTRATION | OAIF_REGISTER_EXT | OAIF_EXEC };
+    let info = OPENASINFO {
+        pcszFile: PCWSTR(file.as_ptr()),
+        pcszClass: PCWSTR::null(),
+        oaifInFlags: OAIF_ALLOW_REGISTRATION | OAIF_REGISTER_EXT | OAIF_EXEC,
+    };
     // SAFETY: info and the path buffer outlive the modal call
     match unsafe { SHOpenWithDialog(None, &info) } {
         Ok(()) => Ok(()),
@@ -306,24 +358,38 @@ pub fn properties(path: &Path) -> anyhow::Result<()> {
 
 /// Settings > Developer tools > "Terminal": the program "Open in Terminal" starts (issue 224), and the Windows Terminal profile or
 /// the arguments it opens with. Empty program: Windows Terminal, else PowerShell; empty profile: Windows Terminal's default one.
-static TERMINAL: std::sync::Mutex<(String, String, Vec<String>)> = std::sync::Mutex::new((String::new(), String::new(), Vec::new()));
+static TERMINAL: std::sync::Mutex<(String, String, Vec<String>)> =
+    std::sync::Mutex::new((String::new(), String::new(), Vec::new()));
 
 /// Sets the terminal [`open_terminal`] starts: a program's path or name (`cmd.exe`, `pwsh.exe`, `C:\Tools\Cmder\Cmder.exe`), or empty
 /// for the automatic one; and the profile Windows Terminal opens with (its GUID or name, see [`crate::wt_profiles`]), used only when
 /// the program is Windows Terminal. So are `args`, its arguments written by hand, which take the profile's place ([`wt_custom_args`]).
 pub fn set_terminal(program: &str, profile: &str, args: Vec<String>) {
-    *TERMINAL.lock().unwrap_or_else(|e| e.into_inner()) = (program.trim().trim_matches('"').to_string(), profile.trim().to_string(), args);
+    *TERMINAL.lock().unwrap_or_else(|e| e.into_inner()) = (
+        program.trim().trim_matches('"').to_string(),
+        profile.trim().to_string(),
+        args,
+    );
 }
 
 /// Whether a terminal program (its path or name) is Windows Terminal.
 pub fn is_windows_terminal(program: &str) -> bool {
-    let name = Path::new(program.trim().trim_matches('"')).file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
-    matches!(name.as_str(), "wt" | "wt.exe" | "windowsterminal" | "windowsterminal.exe")
+    let name = Path::new(program.trim().trim_matches('"'))
+        .file_name()
+        .map(|n| n.to_string_lossy().to_lowercase())
+        .unwrap_or_default();
+    matches!(
+        name.as_str(),
+        "wt" | "wt.exe" | "windowsterminal" | "windowsterminal.exe"
+    )
 }
 
 /// Whether a terminal program (its path or name) is the inalterm add-on.
 pub fn is_inalterm(program: &str) -> bool {
-    let name = Path::new(program.trim().trim_matches('"')).file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
+    let name = Path::new(program.trim().trim_matches('"'))
+        .file_name()
+        .map(|n| n.to_string_lossy().to_lowercase())
+        .unwrap_or_default();
     matches!(name.as_str(), "inalterm" | "inalterm.exe")
 }
 
@@ -336,7 +402,11 @@ pub fn is_inalterm_selected() -> bool {
 /// `-p <profile>` for Windows Terminal, before its other arguments; nothing for the default profile. (`;` is escaped as in a folder:
 /// Windows Terminal splits its command line there.)
 fn wt_profile_args(profile: &str) -> Vec<String> {
-    if profile.is_empty() { Vec::new() } else { vec!["-p".into(), wt_escaped(profile)] }
+    if profile.is_empty() {
+        Vec::new()
+    } else {
+        vec!["-p".into(), wt_escaped(profile)]
+    }
 }
 
 /// What stands for the folder in Windows Terminal arguments written by hand, as in the toolbar's commands.
@@ -345,12 +415,43 @@ const FOLDER: &str = "{folder}";
 /// Windows Terminal's options that take a value, and its words that take none and can stand before the program a tab runs
 /// (AppCommandlineArgs.cpp of 1.25). Anything else starts that program's own command line.
 const WT_VALUE_OPTIONS: &[&str] = &[
-    "-w", "--window", "--pos", "-s", "--size", "--saved", "-p", "--profile", "-d", "--startingDirectory", "--title", "--tabColor", "--colorScheme",
+    "-w",
+    "--window",
+    "--pos",
+    "-s",
+    "--size",
+    "--saved",
+    "-p",
+    "--profile",
+    "-d",
+    "--startingDirectory",
+    "--title",
+    "--tabColor",
+    "--colorScheme",
     "--sessionId",
 ];
 const WT_PLAIN_WORDS: &[&str] = &[
-    "new-tab", "nt", "split-pane", "sp", "-M", "--maximized", "-F", "--fullscreen", "-f", "--focus", "-H", "--horizontal", "-V", "--vertical", "-D",
-    "--duplicate", "--suppressApplicationTitle", "--useApplicationTitle", "--appendCommandLine", "--inheritEnvironment", "--reloadEnvironment",
+    "new-tab",
+    "nt",
+    "split-pane",
+    "sp",
+    "-M",
+    "--maximized",
+    "-F",
+    "--fullscreen",
+    "-f",
+    "--focus",
+    "-H",
+    "--horizontal",
+    "-V",
+    "--vertical",
+    "-D",
+    "--duplicate",
+    "--suppressApplicationTitle",
+    "--useApplicationTitle",
+    "--appendCommandLine",
+    "--inheritEnvironment",
+    "--reloadEnvironment",
 ];
 
 /// Arguments cut into Windows Terminal's commands as it cuts them: at each `;` without a backslash before it, also inside an argument.
@@ -415,9 +516,14 @@ fn wt_custom_args(args: &[String], dir: &str, default_ps: &dyn Fn() -> bool) -> 
                 None => out.push(arg.to_string()),
             }
         }
-        if own && known
+        if own
+            && known
             && let Some(start) = start.filter(|start| ps_misreads(start))
-            && (if profile.is_empty() { default_ps() } else { is_windows_powershell_profile(profile) })
+            && (if profile.is_empty() {
+                default_ps()
+            } else {
+                is_windows_powershell_profile(profile)
+            })
         {
             out.push(powershell().to_string_lossy().into_owned());
             out.extend(ps_start_args(&start).iter().map(|a| wt_escaped(a)));
@@ -428,7 +534,9 @@ fn wt_custom_args(args: &[String], dir: &str, default_ps: &dyn Fn() -> bool) -> 
 
 /// Whether `{folder}` stands where [`wt_custom_args`] leaves it as written: Settings does not save such arguments.
 pub fn wt_folder_misplaced(args: &[String]) -> bool {
-    wt_custom_args(args, "", &|| false).iter().any(|arg| arg.contains(FOLDER))
+    wt_custom_args(args, "", &|| false)
+        .iter()
+        .any(|arg| arg.contains(FOLDER))
 }
 
 /// The arguments that do what choosing `profile` does (empty: the default one), as a text to start writing one's own from.
@@ -488,18 +596,39 @@ pub fn open_terminal(dir: &Path) -> anyhow::Result<()> {
 fn open_terminal_here(dir: &Path) -> anyhow::Result<()> {
     let (chosen, profile, custom) = TERMINAL.lock().unwrap_or_else(|e| e.into_inner()).clone();
     // the profile counts only when Windows Terminal is the terminal chosen; the automatic one opens the default profile
-    let profile = if is_windows_terminal(&chosen) { profile } else { String::new() };
-    let custom = (is_windows_terminal(&chosen) && !custom.is_empty()).then(|| wt_custom_args(&custom, &dir.to_string_lossy(), &wt_default_is_windows_powershell));
+    let profile = if is_windows_terminal(&chosen) {
+        profile
+    } else {
+        String::new()
+    };
+    let custom = (is_windows_terminal(&chosen) && !custom.is_empty()).then(|| {
+        wt_custom_args(
+            &custom,
+            &dir.to_string_lossy(),
+            &wt_default_is_windows_powershell,
+        )
+    });
     let wt_ps = ps_misreads(&dir.to_string_lossy()) && wt_profile_is_windows_powershell(&profile);
     if !chosen.is_empty() {
-        let name = Path::new(&chosen).file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
-        let name = if name.ends_with(".exe") || name.contains('.') { name } else { format!("{name}.exe") };
+        let name = Path::new(&chosen)
+            .file_name()
+            .map(|n| n.to_string_lossy().to_lowercase())
+            .unwrap_or_default();
+        let name = if name.ends_with(".exe") || name.contains('.') {
+            name
+        } else {
+            format!("{name}.exe")
+        };
         let args = custom.clone().unwrap_or_else(|| {
             let mut args = wt_profile_args(&profile);
             args.extend(terminal_dir_args(&name, &dir.to_string_lossy(), wt_ps));
             args
         });
-        match std::process::Command::new(&chosen).args(&args).current_dir(dir).spawn() {
+        match std::process::Command::new(&chosen)
+            .args(&args)
+            .current_dir(dir)
+            .spawn()
+        {
             Ok(_) => return Ok(()),
             // (a terminal that is gone: the automatic one rather than nothing)
             Err(e) => log::warn!("terminal {chosen}: {e}"),
@@ -508,13 +637,17 @@ fn open_terminal_here(dir: &Path) -> anyhow::Result<()> {
     let d = dir.to_string_lossy();
     let wt = match windows_terminal() {
         Some(wt) => {
-            let args = custom.unwrap_or_else(|| [wt_profile_args(&profile), wt_start_args(&d, wt_ps)].concat());
+            let args = custom
+                .unwrap_or_else(|| [wt_profile_args(&profile), wt_start_args(&d, wt_ps)].concat());
             std::process::Command::new(wt).args(args).spawn().is_ok()
         }
         None => false,
     };
     if !wt {
-        std::process::Command::new(powershell()).args(ps_start_args(&d)).current_dir(dir).spawn()?;
+        std::process::Command::new(powershell())
+            .args(ps_start_args(&d))
+            .current_dir(dir)
+            .spawn()?;
     }
     Ok(())
 }
@@ -563,14 +696,20 @@ const WT_WINDOWS_POWERSHELL: &str = "{61c54bbd-c2c6-5271-96e7-009a87ff44bf}";
 fn wt_default_profile(settings: &str) -> Option<&str> {
     const KEY: &str = "\"defaultProfile\"";
     let rest = &settings[settings.find(KEY)? + KEY.len()..];
-    let rest = rest.trim_start().strip_prefix(':')?.trim_start().strip_prefix('"')?;
+    let rest = rest
+        .trim_start()
+        .strip_prefix(':')?
+        .trim_start()
+        .strip_prefix('"')?;
     Some(&rest[..rest.find('"')?])
 }
 
 /// Whether a tab of Windows Terminal starts Windows PowerShell: the settings of the installed one, the Preview or an unpackaged
 /// copy, in that order. No settings file (never started) or another profile: no, and the tab is opened as before.
 fn wt_default_is_windows_powershell() -> bool {
-    let Some(local) = std::env::var_os("LOCALAPPDATA").map(std::path::PathBuf::from) else { return false };
+    let Some(local) = std::env::var_os("LOCALAPPDATA").map(std::path::PathBuf::from) else {
+        return false;
+    };
     [
         r"Packages\Microsoft.WindowsTerminal_8wekyb3d8bbwe\LocalState\settings.json",
         r"Packages\Microsoft.WindowsTerminalPreview_8wekyb3d8bbwe\LocalState\settings.json",
@@ -584,27 +723,35 @@ fn wt_default_is_windows_powershell() -> bool {
 
 /// Whether a profile (its id or its name) is Windows Terminal's built-in "Windows PowerShell". Pure.
 fn is_windows_powershell_profile(profile: &str) -> bool {
-    profile.eq_ignore_ascii_case(WT_WINDOWS_POWERSHELL) || profile.eq_ignore_ascii_case("Windows PowerShell")
+    profile.eq_ignore_ascii_case(WT_WINDOWS_POWERSHELL)
+        || profile.eq_ignore_ascii_case("Windows PowerShell")
 }
 
 /// Whether the tab Windows Terminal opens with `profile` (empty: its default one) starts Windows PowerShell, which misreads some
 /// folders (issue 1091): a profile chosen in Settings is asked itself, rather than the default one.
 fn wt_profile_is_windows_powershell(profile: &str) -> bool {
-    if profile.is_empty() { wt_default_is_windows_powershell() } else { is_windows_powershell_profile(profile) }
+    if profile.is_empty() {
+        wt_default_is_windows_powershell()
+    } else {
+        is_windows_powershell_profile(profile)
+    }
 }
 
 /// Windows Terminal by its full path (the app alias Windows puts in the user's WindowsApps folder), `None` when it is not installed.
 ///
 /// The programs are named by their full paths: a bare name is looked for in more places than Windows' own (issue 422).
 fn windows_terminal() -> Option<std::path::PathBuf> {
-    let p = std::path::PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join(r"Microsoft\WindowsApps\wt.exe");
+    let p = std::path::PathBuf::from(std::env::var_os("LOCALAPPDATA")?)
+        .join(r"Microsoft\WindowsApps\wt.exe");
     // (the alias is a reparse point of its own kind: looked at itself, not followed)
     std::fs::symlink_metadata(&p).is_ok().then_some(p)
 }
 
 /// Windows PowerShell by its full path in the Windows folder (see [`windows_terminal`] for why).
 fn powershell() -> std::path::PathBuf {
-    let root = std::env::var_os("SystemRoot").map(std::path::PathBuf::from).unwrap_or_else(|| std::path::PathBuf::from(r"C:\Windows"));
+    let root = std::env::var_os("SystemRoot")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| std::path::PathBuf::from(r"C:\Windows"));
     root.join(r"System32\WindowsPowerShell\v1.0\powershell.exe")
 }
 
@@ -653,15 +800,34 @@ fn open_terminal_admin_here(dir: &Path) -> anyhow::Result<()> {
     let declined = |e: &windows::core::Error| e.code().0 as u32 == 0x8007_04C7;
     // the profile or the arguments chosen for Windows Terminal, when Windows Terminal is the terminal chosen
     let (chosen, profile, custom) = TERMINAL.lock().unwrap_or_else(|e| e.into_inner()).clone();
-    let profile = if is_windows_terminal(&chosen) { profile } else { String::new() };
-    let custom = (is_windows_terminal(&chosen) && !custom.is_empty()).then(|| command_line(&wt_custom_args(&custom, &dir.to_string_lossy(), &wt_default_is_windows_powershell)));
+    let profile = if is_windows_terminal(&chosen) {
+        profile
+    } else {
+        String::new()
+    };
+    let custom = (is_windows_terminal(&chosen) && !custom.is_empty()).then(|| {
+        command_line(&wt_custom_args(
+            &custom,
+            &dir.to_string_lossy(),
+            &wt_default_is_windows_powershell,
+        ))
+    });
     // (both by their full paths: see `windows_terminal`)
     let first = match windows_terminal() {
         Some(wt) => {
-            let args = custom.unwrap_or_else(|| terminal_args(dir, &profile, ps_misreads(&dir.to_string_lossy()) && wt_profile_is_windows_powershell(&profile)));
+            let args = custom.unwrap_or_else(|| {
+                terminal_args(
+                    dir,
+                    &profile,
+                    ps_misreads(&dir.to_string_lossy())
+                        && wt_profile_is_windows_powershell(&profile),
+                )
+            });
             run(&wt.to_string_lossy(), &args)
         }
-        None => Err(windows::core::Error::from(windows::Win32::Foundation::ERROR_FILE_NOT_FOUND.to_hresult())),
+        None => Err(windows::core::Error::from(
+            windows::Win32::Foundation::ERROR_FILE_NOT_FOUND.to_hresult(),
+        )),
     };
     match first {
         Ok(()) => Ok(()),
@@ -680,8 +846,20 @@ fn open_terminal_admin_here(dir: &Path) -> anyhow::Result<()> {
 fn terminal_args(dir: &Path, profile: &str, wt_ps: bool) -> String {
     let d = wt_escaped(&dir.to_string_lossy());
     let tail = if d.ends_with('\\') { "\\" } else { "" };
-    let profile = if profile.is_empty() { String::new() } else { format!("-p \"{}\" ", wt_escaped(&profile.replace('"', ""))) };
-    let ps = if wt_ps && ps_misreads(&d) { format!(" \"{}\" {}", powershell().display(), wt_escaped(&powershell_args(dir))) } else { String::new() };
+    let profile = if profile.is_empty() {
+        String::new()
+    } else {
+        format!("-p \"{}\" ", wt_escaped(&profile.replace('"', "")))
+    };
+    let ps = if wt_ps && ps_misreads(&d) {
+        format!(
+            " \"{}\" {}",
+            powershell().display(),
+            wt_escaped(&powershell_args(dir))
+        )
+    } else {
+        String::new()
+    };
     format!("{profile}-d \"{d}{tail}\"{ps}")
 }
 
@@ -698,7 +876,8 @@ pub fn resolve_shell_path(s: &str) -> Option<std::path::PathBuf> {
     ensure_com();
     let w = crate::wide::wide(s.trim());
     unsafe {
-        let item: IShellItem = SHCreateItemFromParsingName(windows::core::PCWSTR(w.as_ptr()), None).ok()?;
+        let item: IShellItem =
+            SHCreateItemFromParsingName(windows::core::PCWSTR(w.as_ptr()), None).ok()?;
         let p = item.GetDisplayName(SIGDN_FILESYSPATH).ok()?;
         let out = p.to_string().ok();
         windows::Win32::System::Com::CoTaskMemFree(Some(p.0 as *const _));
@@ -711,7 +890,10 @@ mod shell_path_tests {
     #[test]
     fn resolves_known_shell_paths() {
         let p = super::resolve_shell_path("shell:Windows").expect("shell:Windows");
-        assert!(p.to_string_lossy().to_lowercase().ends_with("windows"), "{p:?}");
+        assert!(
+            p.to_string_lossy().to_lowercase().ends_with("windows"),
+            "{p:?}"
+        );
         assert!(super::resolve_shell_path("shell:RecycleBinFolder").is_none());
     }
 }
@@ -720,7 +902,9 @@ mod shell_path_tests {
 /// card reader or an ejected disc: such calls just fail (and the app shows "drive not ready").
 /// Process-wide; call once at startup.
 pub fn suppress_critical_error_dialogs() {
-    use windows::Win32::System::Diagnostics::Debug::{SEM_FAILCRITICALERRORS, SEM_NOOPENFILEERRORBOX, SetErrorMode};
+    use windows::Win32::System::Diagnostics::Debug::{
+        SEM_FAILCRITICALERRORS, SEM_NOOPENFILEERRORBOX, SetErrorMode,
+    };
     unsafe {
         SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOOPENFILEERRORBOX);
     }
@@ -732,18 +916,34 @@ pub fn notify_updated(dir: &std::path::Path) {
     use windows::Win32::UI::Shell::{SHCNE_UPDATEDIR, SHCNF_PATHW, SHChangeNotify};
     let w = crate::wide::wide(dir);
     // SAFETY: a NUL-terminated wide path, read during the call
-    unsafe { SHChangeNotify(SHCNE_UPDATEDIR, SHCNF_PATHW, Some(w.as_ptr() as *const _), None) };
+    unsafe {
+        SHChangeNotify(
+            SHCNE_UPDATEDIR,
+            SHCNF_PATHW,
+            Some(w.as_ptr() as *const _),
+            None,
+        )
+    };
 }
 
 /// Explorer's "Change..." next to "Opens with": the shell's app chooser for `path`, whose "Always" makes the chosen app the default
 /// for the extension. With OAIF_EXEC, because without it Windows 10 and later show only a message pointing to Settings › Default
 /// apps (SHOpenWithDialog's remarks; issue 1289): the chooser then also opens the file with the app picked, as "Open with" does.
 /// Modal: run it on the STA shell thread.
-pub fn open_with_dialog(owner: windows::Win32::Foundation::HWND, path: &Path) -> anyhow::Result<()> {
-    use windows::Win32::UI::Shell::{OAIF_ALLOW_REGISTRATION, OAIF_EXEC, OAIF_REGISTER_EXT, OPENASINFO, SHOpenWithDialog};
+pub fn open_with_dialog(
+    owner: windows::Win32::Foundation::HWND,
+    path: &Path,
+) -> anyhow::Result<()> {
+    use windows::Win32::UI::Shell::{
+        OAIF_ALLOW_REGISTRATION, OAIF_EXEC, OAIF_REGISTER_EXT, OPENASINFO, SHOpenWithDialog,
+    };
     ensure_com();
     let file = wide(path);
-    let info = OPENASINFO { pcszFile: PCWSTR(file.as_ptr()), pcszClass: PCWSTR::null(), oaifInFlags: OAIF_ALLOW_REGISTRATION | OAIF_REGISTER_EXT | OAIF_EXEC };
+    let info = OPENASINFO {
+        pcszFile: PCWSTR(file.as_ptr()),
+        pcszClass: PCWSTR::null(),
+        oaifInFlags: OAIF_ALLOW_REGISTRATION | OAIF_REGISTER_EXT | OAIF_EXEC,
+    };
     // SAFETY: info and the path buffer outlive the modal call
     unsafe { SHOpenWithDialog(Some(owner), &info)? };
     Ok(())
@@ -786,7 +986,11 @@ fn run_dialog_position(work: [i32; 4], dlg_w: i32, dlg_h: i32, dpi: u32, rtl: bo
     let margin = (12 * dpi.max(96) as i32 + 48) / 96;
     let max_x = (work[2] - dlg_w).max(work[0]);
     let max_y = (work[3] - dlg_h).max(work[1]);
-    let raw_x = if rtl { work[2] - dlg_w - margin } else { work[0] + margin };
+    let raw_x = if rtl {
+        work[2] - dlg_w - margin
+    } else {
+        work[0] + margin
+    };
     let raw_y = work[3] - dlg_h - margin;
     (raw_x.clamp(work[0], max_x), raw_y.clamp(work[1], max_y))
 }
@@ -795,9 +999,14 @@ fn resolve_run_file_dlg() -> Option<RunFileDlgFn> {
     use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
     use windows::core::{PCSTR, w};
     unsafe {
-        let hmod = GetModuleHandleW(w!("shell32.dll")).or_else(|_| crate::dll_guard::load_system(w!("shell32.dll"))).ok()?;
+        let hmod = GetModuleHandleW(w!("shell32.dll"))
+            .or_else(|_| crate::dll_guard::load_system(w!("shell32.dll")))
+            .ok()?;
         let proc = GetProcAddress(hmod, PCSTR(RUN_FILE_DLG_ORDINAL as *const u8))?;
-        Some(std::mem::transmute::<unsafe extern "system" fn() -> isize, RunFileDlgFn>(proc))
+        Some(std::mem::transmute::<
+            unsafe extern "system" fn() -> isize,
+            RunFileDlgFn,
+        >(proc))
     }
 }
 
@@ -808,28 +1017,36 @@ fn resolve_run_file_dlg() -> Option<RunFileDlgFn> {
 pub fn open_run_dialog() -> bool {
     use std::sync::atomic::Ordering;
     use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
-    use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTOPRIMARY, MONITORINFO, MonitorFromPoint};
+    use windows::Win32::Graphics::Gdi::{
+        GetMonitorInfoW, MONITOR_DEFAULTTOPRIMARY, MONITORINFO, MonitorFromPoint,
+    };
     use windows::Win32::System::Com::CoUninitialize;
     use windows::Win32::System::Threading::GetCurrentThreadId;
     use windows::Win32::UI::HiDpi::GetDpiForWindow;
     use windows::Win32::UI::WindowsAndMessaging::{
-        CallNextHookEx, EnumThreadWindows, GWL_EXSTYLE, GetClassNameW, GetWindowLongW, GetWindowRect, HCBT_ACTIVATE,
-        HHOOK, HICON, IsWindowVisible, KillTimer, SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER, SetTimer, SetWindowPos,
-        SetWindowsHookExW, UnhookWindowsHookEx, WH_CBT, WS_EX_LAYOUTRTL,
+        CallNextHookEx, EnumThreadWindows, GWL_EXSTYLE, GetClassNameW, GetWindowLongW,
+        GetWindowRect, HCBT_ACTIVATE, HHOOK, HICON, IsWindowVisible, KillTimer, SWP_NOACTIVATE,
+        SWP_NOSIZE, SWP_NOZORDER, SetTimer, SetWindowPos, SetWindowsHookExW, UnhookWindowsHookEx,
+        WH_CBT, WS_EX_LAYOUTRTL,
     };
     use windows::core::BOOL;
 
     let existing = RUN_DLG_HWND.load(Ordering::Acquire);
     if existing != 0 && crate::window::exists(existing) {
-        let _ = std::thread::Builder::new().name("rf-run-focus".into()).spawn(move || {
-            crate::window::bring_to_front_quietly(existing);
-        });
+        let _ = std::thread::Builder::new()
+            .name("rf-run-focus".into())
+            .spawn(move || {
+                crate::window::bring_to_front_quietly(existing);
+            });
         return true;
     }
     let Some(run_file_dlg) = resolve_run_file_dlg() else {
         return false;
     };
-    if RUN_DLG_OPEN.compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire).is_err() {
+    if RUN_DLG_OPEN
+        .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+        .is_err()
+    {
         return true;
     }
 
@@ -837,7 +1054,16 @@ pub fn open_run_dialog() -> bool {
         let mut buf = [0u16; 16];
         let n = unsafe { GetClassNameW(hwnd, &mut buf) } as usize;
         // Standard Win32 dialog class `#32770`
-        n == 6 && buf[..6] == [b'#' as u16, b'3' as u16, b'2' as u16, b'7' as u16, b'7' as u16, b'0' as u16]
+        n == 6
+            && buf[..6]
+                == [
+                    b'#' as u16,
+                    b'3' as u16,
+                    b'2' as u16,
+                    b'7' as u16,
+                    b'7' as u16,
+                    b'0' as u16,
+                ]
     }
 
     unsafe fn prepare_run_dialog(hwnd: HWND) {
@@ -861,14 +1087,31 @@ pub fn open_run_dialog() -> bool {
         unsafe {
             let mut rc = RECT::default();
             if GetWindowRect(hwnd, &mut rc).is_ok() {
-                let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
+                let mut mi = MONITORINFO {
+                    cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+                    ..Default::default()
+                };
                 let mon = MonitorFromPoint(POINT { x: 0, y: 0 }, MONITOR_DEFAULTTOPRIMARY);
                 if GetMonitorInfoW(mon, &mut mi).as_bool() {
-                    let work = [mi.rcWork.left, mi.rcWork.top, mi.rcWork.right, mi.rcWork.bottom];
+                    let work = [
+                        mi.rcWork.left,
+                        mi.rcWork.top,
+                        mi.rcWork.right,
+                        mi.rcWork.bottom,
+                    ];
                     let dpi = GetDpiForWindow(hwnd);
                     let rtl = (GetWindowLongW(hwnd, GWL_EXSTYLE) as u32 & WS_EX_LAYOUTRTL.0) != 0;
-                    let (x, y) = run_dialog_position(work, rc.right - rc.left, rc.bottom - rc.top, dpi, rtl);
-                    let _ = SetWindowPos(hwnd, None, x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+                    let (x, y) =
+                        run_dialog_position(work, rc.right - rc.left, rc.bottom - rc.top, dpi, rtl);
+                    let _ = SetWindowPos(
+                        hwnd,
+                        None,
+                        x,
+                        y,
+                        0,
+                        0,
+                        SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+                    );
                 }
             }
         }
@@ -908,7 +1151,11 @@ pub fn open_run_dialog() -> bool {
         });
         let mut found: isize = 0;
         unsafe {
-            let _ = EnumThreadWindows(GetCurrentThreadId(), Some(find_run_dialog), LPARAM(&mut found as *mut isize as isize));
+            let _ = EnumThreadWindows(
+                GetCurrentThreadId(),
+                Some(find_run_dialog),
+                LPARAM(&mut found as *mut isize as isize),
+            );
             if found != 0 {
                 prepare_run_dialog(HWND(found as *mut _));
                 let _ = KillTimer(None, id);
@@ -942,19 +1189,36 @@ pub fn open_run_dialog() -> bool {
         }
     }
 
-    let spawned = std::thread::Builder::new().name("rf-run-dialog".into()).spawn(move || {
-        let com_ok = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) }.is_ok();
-        RUN_TIMER_TICKS.with(|c| c.set(0));
-        let cbt_hook = unsafe { SetWindowsHookExW(WH_CBT, Some(run_cbt_hook), None, GetCurrentThreadId()) }.map_or(0, |h| h.0 as isize);
-        RUN_DLG_STATE.with(|s| {
-            *s.borrow_mut() = RunDialogState { cbt_hook, prepared: false };
+    let spawned = std::thread::Builder::new()
+        .name("rf-run-dialog".into())
+        .spawn(move || {
+            let com_ok =
+                unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) }
+                    .is_ok();
+            RUN_TIMER_TICKS.with(|c| c.set(0));
+            let cbt_hook = unsafe {
+                SetWindowsHookExW(WH_CBT, Some(run_cbt_hook), None, GetCurrentThreadId())
+            }
+            .map_or(0, |h| h.0 as isize);
+            RUN_DLG_STATE.with(|s| {
+                *s.borrow_mut() = RunDialogState {
+                    cbt_hook,
+                    prepared: false,
+                };
+            });
+            let timer_id = unsafe { SetTimer(None, 0, 20, Some(bring_run_timer)) };
+            let _cleanup = Cleanup { timer_id, com_ok };
+            unsafe {
+                run_file_dlg(
+                    HWND::default(),
+                    HICON::default(),
+                    PCWSTR::null(),
+                    PCWSTR::null(),
+                    PCWSTR::null(),
+                    0,
+                );
+            }
         });
-        let timer_id = unsafe { SetTimer(None, 0, 20, Some(bring_run_timer)) };
-        let _cleanup = Cleanup { timer_id, com_ok };
-        unsafe {
-            run_file_dlg(HWND::default(), HICON::default(), PCWSTR::null(), PCWSTR::null(), PCWSTR::null(), 0);
-        }
-    });
     if spawned.is_err() {
         RUN_DLG_OPEN.store(false, Ordering::Release);
         return false;
@@ -984,9 +1248,15 @@ mod tests {
     fn a_missing_program_is_told_from_other_open_failures() {
         assert!(super::is_app_missing(0x8004_01F5));
         assert!(super::is_app_missing(0x8007_0483));
-        assert!(!super::is_app_missing(0x8007_0002), "the file itself missing is an error, not a missing program");
+        assert!(
+            !super::is_app_missing(0x8007_0002),
+            "the file itself missing is an error, not a missing program"
+        );
         assert!(!super::is_app_missing(0x8007_0005));
-        let e = anyhow::Error::new(windows::core::Error::from_hresult(windows::core::HRESULT(0x8004_01F5u32 as i32))).context("open");
+        let e = anyhow::Error::new(windows::core::Error::from_hresult(windows::core::HRESULT(
+            0x8004_01F5u32 as i32,
+        )))
+        .context("open");
         assert!(super::app_missing(&e));
     }
 
@@ -1000,7 +1270,10 @@ mod tests {
         std::fs::write(&unknown, b"x").unwrap();
         std::fs::write(&text, b"x").unwrap();
         assert!(super::no_app_opens(&unknown));
-        assert!(!super::no_app_opens(&text), "Notepad opens .txt on every Windows");
+        assert!(
+            !super::no_app_opens(&text),
+            "Notepad opens .txt on every Windows"
+        );
         // a program runs itself and a shortcut opens its target: neither is a type nothing opens (the 1.1.3 test package showed
         // "Pick an app" for an .exe)
         for name in ["a.exe", "a.bat", "a.cmd", "a.lnk", "a.cpl"] {
@@ -1009,7 +1282,10 @@ mod tests {
             assert!(!super::no_app_opens(&f), "{name}");
         }
         assert!(!super::no_app_opens(&dir), "a folder is not a file");
-        assert!(!super::no_app_opens(Path::new("https://rustyfiles.com")), "an address is not a file");
+        assert!(
+            !super::no_app_opens(Path::new("https://rustyfiles.com")),
+            "an address is not a file"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -1018,31 +1294,72 @@ mod tests {
     fn addresses_are_not_recorded_as_recent() {
         assert!(super::records_recent(Path::new(r"C:\Users\me\Documents")));
         assert!(super::records_recent(Path::new(r"\\nas\share\folder")));
-        assert!(!super::records_recent(Path::new("ftp://user:secret@example.com/pub")));
+        assert!(!super::records_recent(Path::new(
+            "ftp://user:secret@example.com/pub"
+        )));
         assert!(!super::records_recent(Path::new("ftp://example.com/pub")));
     }
 
     #[test]
     fn elevated_terminal_arguments() {
-        assert_eq!(super::terminal_args(Path::new(r"C:\Users\a b"), "", false), r#"-d "C:\Users\a b""#);
+        assert_eq!(
+            super::terminal_args(Path::new(r"C:\Users\a b"), "", false),
+            r#"-d "C:\Users\a b""#
+        );
         // a drive root: the backslash must not escape the closing quote
-        assert_eq!(super::terminal_args(Path::new(r"D:\"), "", false), r#"-d "D:\\""#);
+        assert_eq!(
+            super::terminal_args(Path::new(r"D:\"), "", false),
+            r#"-d "D:\\""#
+        );
         // a Windows Terminal profile goes first; a quote cannot end its argument, its separator is escaped
-        assert_eq!(super::terminal_args(Path::new(r"C:\w"), "{2ece5bfe-50ed-5f3a-ab87-5cd4baafed2b}", false), r#"-p "{2ece5bfe-50ed-5f3a-ab87-5cd4baafed2b}" -d "C:\w""#);
-        assert_eq!(super::terminal_args(Path::new(r"C:\w"), r#"My "odd";name"#, false), r#"-p "My odd\;name" -d "C:\w""#);
-        assert!(super::is_windows_terminal("wt.exe") && super::is_windows_terminal(r"C:\x\WindowsTerminal.exe") && super::is_windows_terminal("WT"));
+        assert_eq!(
+            super::terminal_args(
+                Path::new(r"C:\w"),
+                "{2ece5bfe-50ed-5f3a-ab87-5cd4baafed2b}",
+                false
+            ),
+            r#"-p "{2ece5bfe-50ed-5f3a-ab87-5cd4baafed2b}" -d "C:\w""#
+        );
+        assert_eq!(
+            super::terminal_args(Path::new(r"C:\w"), r#"My "odd";name"#, false),
+            r#"-p "My odd\;name" -d "C:\w""#
+        );
+        assert!(
+            super::is_windows_terminal("wt.exe")
+                && super::is_windows_terminal(r"C:\x\WindowsTerminal.exe")
+                && super::is_windows_terminal("WT")
+        );
         assert!(!super::is_windows_terminal("pwsh.exe") && !super::is_windows_terminal(""));
         assert_eq!(super::wt_profile_args("Git Bash"), ["-p", "Git Bash"]);
         assert!(super::wt_profile_args("").is_empty());
         // a chosen profile is asked itself whether it is Windows PowerShell (issue 1091), not Windows Terminal's default one
-        assert!(super::wt_profile_is_windows_powershell("{61C54BBD-c2c6-5271-96e7-009a87ff44bf}"));
-        assert!(super::wt_profile_is_windows_powershell("Windows PowerShell"));
-        assert!(!super::wt_profile_is_windows_powershell("{2ece5bfe-50ed-5f3a-ab87-5cd4baafed2b}"));
+        assert!(super::wt_profile_is_windows_powershell(
+            "{61C54BBD-c2c6-5271-96e7-009a87ff44bf}"
+        ));
+        assert!(super::wt_profile_is_windows_powershell(
+            "Windows PowerShell"
+        ));
+        assert!(!super::wt_profile_is_windows_powershell(
+            "{2ece5bfe-50ed-5f3a-ab87-5cd4baafed2b}"
+        ));
         // with a profile and a folder Windows PowerShell misreads, the profile comes first and its program line is replaced
-        let ps = super::terminal_args(Path::new(r"C:\dl\[TEST]"), super::WT_WINDOWS_POWERSHELL, true);
-        assert!(ps.starts_with(r#"-p "{61c54bbd-c2c6-5271-96e7-009a87ff44bf}" -d "C:\dl\[TEST]" "#), "{ps}");
-        assert!(ps.ends_with(r#"-NoExit -Command "Set-Location -LiteralPath 'C:\dl\[TEST]'""#), "{ps}");
-        assert_eq!(super::powershell_args(Path::new(r"C:\it's")), r#"-NoExit -Command "Set-Location -LiteralPath 'C:\it''s'""#);
+        let ps = super::terminal_args(
+            Path::new(r"C:\dl\[TEST]"),
+            super::WT_WINDOWS_POWERSHELL,
+            true,
+        );
+        assert!(
+            ps.starts_with(r#"-p "{61c54bbd-c2c6-5271-96e7-009a87ff44bf}" -d "C:\dl\[TEST]" "#),
+            "{ps}"
+        );
+        assert!(
+            ps.ends_with(r#"-NoExit -Command "Set-Location -LiteralPath 'C:\dl\[TEST]'""#),
+            "{ps}"
+        );
+        assert_eq!(
+            super::powershell_args(Path::new(r"C:\it's")),
+            r#"-NoExit -Command "Set-Location -LiteralPath 'C:\it''s'""#
+        );
     }
 
     /// Issue 422: a folder's name stays one folder name in the terminal's arguments.
@@ -1050,12 +1367,18 @@ mod tests {
     fn a_folder_name_stays_a_folder_name_in_the_elevated_terminal() {
         // PowerShell's typographic single quotes are doubled like the plain one
         let ps = super::powershell_args(Path::new("C:\\x\u{2019}y\u{2018}"));
-        assert_eq!(ps, "-NoExit -Command \"Set-Location -LiteralPath 'C:\\x\u{2019}\u{2019}y\u{2018}\u{2018}'\"");
+        assert_eq!(
+            ps,
+            "-NoExit -Command \"Set-Location -LiteralPath 'C:\\x\u{2019}\u{2019}y\u{2018}\u{2018}'\""
+        );
         for q in ['\u{201A}', '\u{201B}'] {
             assert_eq!(super::ps_single_quoted(&q.to_string()), format!("{q}{q}"));
         }
         // Windows Terminal's separator is escaped
-        assert_eq!(super::terminal_args(Path::new(r"C:\a;b"), "", false), r#"-d "C:\a\;b""#);
+        assert_eq!(
+            super::terminal_args(Path::new(r"C:\a;b"), "", false),
+            r#"-d "C:\a\;b""#
+        );
         // and the programs are named by their full paths
         assert!(super::powershell().is_absolute());
         assert!(super::powershell().ends_with(r"WindowsPowerShell\v1.0\powershell.exe"));
@@ -1070,11 +1393,19 @@ mod tests {
     /// Issue 1075: the Run dialog CLSID is recognised whether given as `shell:::`, `::` (from Run.lnk's ID list), or bare.
     #[test]
     fn run_dialog_clsid_and_shell_uri_are_recognised() {
-        assert!(super::is_run_dialog_clsid("shell:::{2559a1f3-21d7-11d4-bdaf-00c04f60b9f0}"));
-        assert!(super::is_run_dialog_clsid("::{2559A1F3-21D7-11D4-BDAF-00C04F60B9F0}"));
-        assert!(super::is_run_dialog_clsid("  \"{2559a1f3-21d7-11d4-bdaf-00c04f60b9f0}\" "));
+        assert!(super::is_run_dialog_clsid(
+            "shell:::{2559a1f3-21d7-11d4-bdaf-00c04f60b9f0}"
+        ));
+        assert!(super::is_run_dialog_clsid(
+            "::{2559A1F3-21D7-11D4-BDAF-00C04F60B9F0}"
+        ));
+        assert!(super::is_run_dialog_clsid(
+            "  \"{2559a1f3-21d7-11d4-bdaf-00c04f60b9f0}\" "
+        ));
         assert!(!super::is_run_dialog_clsid("shell:MyComputerFolder"));
-        assert!(!super::is_run_dialog_clsid("shell:::{20D04FE0-3AEA-1069-A2D8-08002B30309D}"));
+        assert!(!super::is_run_dialog_clsid(
+            "shell:::{20D04FE0-3AEA-1069-A2D8-08002B30309D}"
+        ));
     }
 
     /// Issue 1075: without Explorer's taskbar, the Run dialog lands at the bottom corner of the primary monitor's work area.
@@ -1083,13 +1414,25 @@ mod tests {
         // 2560x1440 with a 60px bottom dock band: work area is [0, 0, 2560, 1380]
         let work = [0, 0, 2560, 1380];
         // LTR at 96 DPI (12px margin)
-        assert_eq!(super::run_dialog_position(work, 413, 213, 96, false), (12, 1380 - 213 - 12));
+        assert_eq!(
+            super::run_dialog_position(work, 413, 213, 96, false),
+            (12, 1380 - 213 - 12)
+        );
         // RTL at 96 DPI: bottom-right corner
-        assert_eq!(super::run_dialog_position(work, 413, 213, 96, true), (2560 - 413 - 12, 1380 - 213 - 12));
+        assert_eq!(
+            super::run_dialog_position(work, 413, 213, 96, true),
+            (2560 - 413 - 12, 1380 - 213 - 12)
+        );
         // 150% DPI (18px margin)
-        assert_eq!(super::run_dialog_position(work, 600, 300, 144, false), (18, 1380 - 300 - 18));
+        assert_eq!(
+            super::run_dialog_position(work, 600, 300, 144, false),
+            (18, 1380 - 300 - 18)
+        );
         // A dialog larger than a tiny work area still clamps to the work area origin
-        assert_eq!(super::run_dialog_position([10, 20, 300, 200], 500, 300, 96, false), (10, 20));
+        assert_eq!(
+            super::run_dialog_position([10, 20, 300, 200], 500, 300, 96, false),
+            (10, 20)
+        );
     }
 }
 
@@ -1106,7 +1449,11 @@ mod wt_argument_tests {
         unsafe {
             let list = CommandLineToArgvW(windows::core::PCWSTR(wide.as_ptr()), &mut count);
             assert!(!list.is_null());
-            let args = std::slice::from_raw_parts(list, count as usize).iter().skip(1).map(|p| p.to_string().unwrap()).collect();
+            let args = std::slice::from_raw_parts(list, count as usize)
+                .iter()
+                .skip(1)
+                .map(|p| p.to_string().unwrap())
+                .collect();
             let _ = LocalFree(Some(HLOCAL(list.cast())));
             args
         }
@@ -1123,7 +1470,10 @@ mod wt_argument_tests {
             for c in arg.chars() {
                 if c == ';' && before != Some('\\') {
                     if !word.is_empty() {
-                        commands.last_mut().unwrap().push(std::mem::take(&mut word).replace(r"\;", ";"));
+                        commands
+                            .last_mut()
+                            .unwrap()
+                            .push(std::mem::take(&mut word).replace(r"\;", ";"));
                     }
                     commands.push(Vec::new());
                     cut = true;
@@ -1145,7 +1495,19 @@ mod wt_argument_tests {
 
     #[test]
     fn every_tab_and_pane_gets_the_folder_as_it_is_named() {
-        let folders = [r"C:\work", r"C:\", r"C:\two words", r"C:\two words\", r"C:\a;b", r"C:\;b", r"C:\end;", r"C:\R&D (x86) [1]", r"C:\Iğdır 日本", r"\\server\share\", r"C:\{folder}"];
+        let folders = [
+            r"C:\work",
+            r"C:\",
+            r"C:\two words",
+            r"C:\two words\",
+            r"C:\a;b",
+            r"C:\;b",
+            r"C:\end;",
+            r"C:\R&D (x86) [1]",
+            r"C:\Iğdır 日本",
+            r"\\server\share\",
+            r"C:\{folder}",
+        ];
         let texts = [
             r#"-d {folder} ; split-pane -p "Git Bash" -d {folder}"#,
             r#"-d {folder}; split-pane -p "Git Bash" -d {folder}"#,
@@ -1155,18 +1517,44 @@ mod wt_argument_tests {
         ];
         for dir in folders {
             for text in texts {
-                assert_eq!(opened(text, dir), [vec!["-d", dir], vec!["split-pane", "-p", "Git Bash", "-d", dir]], "{text} in {dir}");
+                assert_eq!(
+                    opened(text, dir),
+                    [
+                        vec!["-d", dir],
+                        vec!["split-pane", "-p", "Git Bash", "-d", dir]
+                    ],
+                    "{text} in {dir}"
+                );
             }
         }
     }
 
     #[test]
     fn the_folder_follows_windows_terminals_own_options() {
-        assert_eq!(opened("-w 0 nt --title x -d {folder} pwsh -NoLogo", r"C:\w"), [["-w", "0", "nt", "--title", "x", "-d", r"C:\w", "pwsh", "-NoLogo"]]);
-        assert_eq!(opened("-M ; sp -V -s .3 --startingDirectory {folder}", r"C:\w"), [vec!["-M"], vec!["sp", "-V", "-s", ".3", "--startingDirectory", r"C:\w"]]);
+        assert_eq!(
+            opened("-w 0 nt --title x -d {folder} pwsh -NoLogo", r"C:\w"),
+            [[
+                "-w", "0", "nt", "--title", "x", "-d", r"C:\w", "pwsh", "-NoLogo"
+            ]]
+        );
+        assert_eq!(
+            opened("-M ; sp -V -s .3 --startingDirectory {folder}", r"C:\w"),
+            [
+                vec!["-M"],
+                vec!["sp", "-V", "-s", ".3", "--startingDirectory", r"C:\w"]
+            ]
+        );
         assert_eq!(opened(r"-d {folder}\src", r"C:\w"), [["-d", r"C:\w\src"]]);
-        assert_eq!(opened(r#"--title "a\;b" -d {folder}"#, r"C:\w"), [["--title", "a;b", "-d", r"C:\w"]], "an escaped separator stays a semicolon");
-        assert_eq!(opened(r#"--title "" -d {folder}"#, r"C:\w"), [["--title", "", "-d", r"C:\w"]], "an empty value keeps its place");
+        assert_eq!(
+            opened(r#"--title "a\;b" -d {folder}"#, r"C:\w"),
+            [["--title", "a;b", "-d", r"C:\w"]],
+            "an escaped separator stays a semicolon"
+        );
+        assert_eq!(
+            opened(r#"--title "" -d {folder}"#, r"C:\w"),
+            [["--title", "", "-d", r"C:\w"]],
+            "an empty value keeps its place"
+        );
     }
 
     /// Only the starting folder of a tab or pane is the folder.
@@ -1188,7 +1576,12 @@ mod wt_argument_tests {
         for text in refused {
             assert!(wt_folder_misplaced(&argv(text)), "{text}");
             let line = wt_custom_args(&argv(text), r"C:\the folder", &|| false);
-            assert!(line.iter().enumerate().all(|(i, a)| !a.contains("the folder") || (i == 1 && line[0] == "-d")), "{text}: {line:?}");
+            assert!(
+                line.iter()
+                    .enumerate()
+                    .all(|(i, a)| !a.contains("the folder") || (i == 1 && line[0] == "-d")),
+                "{text}: {line:?}"
+            );
         }
         for text in ["", "-M", "-d {folder}", r"-d {folder}\src ; sp -d {folder}"] {
             assert!(!wt_folder_misplaced(&argv(text)), "{text}");
@@ -1202,25 +1595,64 @@ mod wt_argument_tests {
         let ps = super::powershell().to_string_lossy().into_owned();
         let go = r"Set-Location -LiteralPath 'C:\it''s [a;b]'";
         let told = |text: &str, default_ps: bool| -> Vec<bool> {
-            let read = terminal_reads(&command_line(&wt_custom_args(&argv(text), dir, &|| default_ps)));
-            read.iter().map(|command| command.ends_with(&[ps.clone(), "-NoExit".into(), "-Command".into(), go.into()])).collect()
+            let read = terminal_reads(&command_line(&wt_custom_args(&argv(text), dir, &|| {
+                default_ps
+            })));
+            read.iter()
+                .map(|command| {
+                    command.ends_with(&[ps.clone(), "-NoExit".into(), "-Command".into(), go.into()])
+                })
+                .collect()
         };
-        assert_eq!(told(r#"-d {folder}; sp -p "Git Bash" -d {folder}; sp -d {folder}"#, true), [true, false, true]);
-        assert_eq!(told(r#"-d {folder}; sp -p "Windows PowerShell" -d {folder}"#, false), [false, true]);
-        assert_eq!(told("-d {folder} cmd ; sp -D -d {folder} ; nt --appendCommandLine -d {folder} ; nt", true), [false, false, false, false]);
+        assert_eq!(
+            told(
+                r#"-d {folder}; sp -p "Git Bash" -d {folder}; sp -d {folder}"#,
+                true
+            ),
+            [true, false, true]
+        );
+        assert_eq!(
+            told(
+                r#"-d {folder}; sp -p "Windows PowerShell" -d {folder}"#,
+                false
+            ),
+            [false, true]
+        );
+        assert_eq!(
+            told(
+                "-d {folder} cmd ; sp -D -d {folder} ; nt --appendCommandLine -d {folder} ; nt",
+                true
+            ),
+            [false, false, false, false]
+        );
         // a folder it reads right is left to the profile
         assert_eq!(opened("-d {folder}", r"C:\work"), [["-d", r"C:\work"]]);
-        assert_eq!(wt_custom_args(&argv("-d {folder}"), r"C:\work", &|| panic!("asked for nothing")), ["-d", r"C:\work"]);
+        assert_eq!(
+            wt_custom_args(&argv("-d {folder}"), r"C:\work", &|| panic!(
+                "asked for nothing"
+            )),
+            ["-d", r"C:\work"]
+        );
     }
 
     #[test]
     fn a_profile_becomes_the_text_to_start_from() {
         assert_eq!(wt_arguments_for(""), "-d {folder}");
         assert_eq!(wt_arguments_for("Git Bash"), r#"-p "Git Bash" -d {folder}"#);
-        for name in ["Git Bash", "odd;name", r#"My "odd" one"#, r"ends in\", r"ends in \"] {
+        for name in [
+            "Git Bash",
+            "odd;name",
+            r#"My "odd" one"#,
+            r"ends in\",
+            r"ends in \",
+        ] {
             let text = wt_arguments_for(name);
             assert!(!wt_folder_misplaced(&argv(&text)), "{text}");
-            assert_eq!(opened(&text, r"C:\w"), [["-p", name, "-d", r"C:\w"]], "{text}");
+            assert_eq!(
+                opened(&text, r"C:\w"),
+                [["-p", name, "-d", r"C:\w"]],
+                "{text}"
+            );
         }
     }
 
@@ -1230,7 +1662,10 @@ mod wt_argument_tests {
         let mut words = vec![String::new()];
         let mut last = words.clone();
         for _ in 0..5 {
-            last = last.iter().flat_map(|w| ['a', ' ', '\t', '\\', '"', ';'].map(|c| format!("{w}{c}"))).collect();
+            last = last
+                .iter()
+                .flat_map(|w| ['a', ' ', '\t', '\\', '"', ';'].map(|c| format!("{w}{c}")))
+                .collect();
             words.extend(last.iter().cloned());
         }
         for word in words {
@@ -1246,10 +1681,22 @@ mod terminal_tests {
 
     #[test]
     fn terminals_that_keep_their_own_start_folder_are_told_the_folder() {
-        assert_eq!(terminal_dir_args("cmder.exe", r"C:\work", false), ["/START", r"C:\work"]);
-        assert_eq!(terminal_dir_args("conemu64.exe", r"C:\work", false), ["-Dir", r"C:\work"]);
-        assert_eq!(terminal_dir_args("wt.exe", r"C:\work", false), ["-d", r"C:\work"]);
-        assert_eq!(terminal_dir_args("rexapp.exe", r"C:\work", false), [r"C:\work"]);
+        assert_eq!(
+            terminal_dir_args("cmder.exe", r"C:\work", false),
+            ["/START", r"C:\work"]
+        );
+        assert_eq!(
+            terminal_dir_args("conemu64.exe", r"C:\work", false),
+            ["-Dir", r"C:\work"]
+        );
+        assert_eq!(
+            terminal_dir_args("wt.exe", r"C:\work", false),
+            ["-d", r"C:\work"]
+        );
+        assert_eq!(
+            terminal_dir_args("rexapp.exe", r"C:\work", false),
+            [r"C:\work"]
+        );
         assert!(terminal_dir_args("cmd.exe", r"C:\work", false).is_empty());
     }
 
@@ -1257,15 +1704,40 @@ mod terminal_tests {
     #[test]
     fn windows_powershell_is_told_a_folder_with_square_brackets_itself() {
         let go = r"Set-Location -LiteralPath 'C:\dl\[TEST]'";
-        assert_eq!(terminal_dir_args("powershell.exe", r"C:\dl\[TEST]", false), ["-NoExit", "-Command", go]);
+        assert_eq!(
+            terminal_dir_args("powershell.exe", r"C:\dl\[TEST]", false),
+            ["-NoExit", "-Command", go]
+        );
         // any other folder: started there and nothing more, as before
-        assert_eq!(terminal_dir_args("powershell.exe", r"C:\dl\a`b", false), ["-NoExit"]);
-        assert_eq!(terminal_dir_args("pwsh.exe", r"C:\dl\[TEST]", false), ["-NoExit"]);
+        assert_eq!(
+            terminal_dir_args("powershell.exe", r"C:\dl\a`b", false),
+            ["-NoExit"]
+        );
+        assert_eq!(
+            terminal_dir_args("pwsh.exe", r"C:\dl\[TEST]", false),
+            ["-NoExit"]
+        );
         // Windows Terminal: only where its tab is Windows PowerShell
         let ps = super::powershell().to_string_lossy().into_owned();
-        assert_eq!(terminal_dir_args("wt.exe", r"C:\dl\[TEST]", true), ["-d", r"C:\dl\[TEST]", ps.as_str(), "-NoExit", "-Command", go]);
-        assert_eq!(terminal_dir_args("wt.exe", r"C:\dl\[TEST]", false), ["-d", r"C:\dl\[TEST]"]);
-        assert_eq!(terminal_dir_args("wt.exe", r"C:\work", true), ["-d", r"C:\work"]);
+        assert_eq!(
+            terminal_dir_args("wt.exe", r"C:\dl\[TEST]", true),
+            [
+                "-d",
+                r"C:\dl\[TEST]",
+                ps.as_str(),
+                "-NoExit",
+                "-Command",
+                go
+            ]
+        );
+        assert_eq!(
+            terminal_dir_args("wt.exe", r"C:\dl\[TEST]", false),
+            ["-d", r"C:\dl\[TEST]"]
+        );
+        assert_eq!(
+            terminal_dir_args("wt.exe", r"C:\work", true),
+            ["-d", r"C:\work"]
+        );
         // its separator is escaped in the command as in the folder, and a quote is doubled for PowerShell
         let args = terminal_dir_args("wt.exe", r"C:\it's [a;b]", true);
         assert_eq!(args[1], r"C:\it's [a\;b]");
@@ -1275,14 +1747,23 @@ mod terminal_tests {
             super::terminal_args(std::path::Path::new(r"C:\dl\[TEST]"), "", true),
             format!(r#"-d "C:\dl\[TEST]" "{ps}" -NoExit -Command "{go}""#)
         );
-        assert_eq!(super::terminal_args(std::path::Path::new(r"C:\work"), "", true), r#"-d "C:\work""#);
+        assert_eq!(
+            super::terminal_args(std::path::Path::new(r"C:\work"), "", true),
+            r#"-d "C:\work""#
+        );
     }
 
     #[test]
     fn the_default_profile_is_read_out_of_windows_terminals_settings() {
         let text = "{\n    \"$help\": \"x\",\n    \"defaultProfile\": \"{61C54BBD-c2c6-5271-96e7-009a87ff44bf}\",\n    \"profiles\": {}\n}";
-        assert!(super::wt_default_profile(text).is_some_and(|d| d.eq_ignore_ascii_case(super::WT_WINDOWS_POWERSHELL)));
-        assert_eq!(super::wt_default_profile("{ \"defaultProfile\" : \"Ubuntu\" }"), Some("Ubuntu"));
+        assert!(
+            super::wt_default_profile(text)
+                .is_some_and(|d| d.eq_ignore_ascii_case(super::WT_WINDOWS_POWERSHELL))
+        );
+        assert_eq!(
+            super::wt_default_profile("{ \"defaultProfile\" : \"Ubuntu\" }"),
+            Some("Ubuntu")
+        );
         assert_eq!(super::wt_default_profile("{ \"profiles\": {} }"), None);
         assert_eq!(super::wt_default_profile("{ \"defaultProfile\": 3 }"), None);
     }
@@ -1295,11 +1776,17 @@ mod recent_tests {
     #[test]
     #[ignore = "writes one entry to this PC's recent items and removes it again"]
     fn a_noted_file_is_one_of_windows_recent_items() {
-        let dir = std::env::current_exe().unwrap().parent().unwrap().join("rf-recent-probe");
+        let dir = std::env::current_exe()
+            .unwrap()
+            .parent()
+            .unwrap()
+            .join("rf-recent-probe");
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("rf-recent-probe-341.txt");
         std::fs::write(&file, "probe").unwrap();
-        let link = crate::dock::startrecent::recent_dir().unwrap().join("rf-recent-probe-341.txt.lnk");
+        let link = crate::dock::startrecent::recent_dir()
+            .unwrap()
+            .join("rf-recent-probe-341.txt.lnk");
         let _ = std::fs::remove_file(&link);
         super::note_recent(&file);
         let t = std::time::Instant::now();
@@ -1309,6 +1796,10 @@ mod recent_tests {
         let there = link.exists();
         let _ = std::fs::remove_file(&link);
         let _ = std::fs::remove_dir_all(&dir);
-        assert!(there, "no shortcut in the recent items after {:?}", t.elapsed());
+        assert!(
+            there,
+            "no shortcut in the recent items after {:?}",
+            t.elapsed()
+        );
     }
 }

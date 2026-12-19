@@ -63,15 +63,24 @@ impl Global for HintHost {}
 /// The dock starts: the looking begins if the setting is on.
 pub fn start(cx: &mut App) {
     if !cx.has_global::<HintHost>() {
-        cx.set_global(HintHost { on: false, looking: Arc::new(AtomicU64::new(0)), made: None, shown: 0 });
+        cx.set_global(HintHost {
+            on: false,
+            looking: Arc::new(AtomicU64::new(0)),
+            made: None,
+            shown: 0,
+        });
     }
     on_settings(cx);
 }
 
 /// The settings were read again: the looking follows the switch. A sign that is up when it goes off goes at once.
 pub fn on_settings(cx: &mut App) {
-    let want = cx.try_global::<crate::settings::Settings>().is_some_and(|s| s.dock_language_hint);
-    let Some(h) = cx.try_global::<HintHost>() else { return };
+    let want = cx
+        .try_global::<crate::settings::Settings>()
+        .is_some_and(|s| s.dock_language_hint);
+    let Some(h) = cx.try_global::<HintHost>() else {
+        return;
+    };
     if h.on == want {
         return;
     }
@@ -88,7 +97,10 @@ pub fn on_settings(cx: &mut App) {
 
 /// The toolkit's id of the window, when it has been made.
 pub fn window_ids(cx: &App) -> Vec<WindowId> {
-    cx.try_global::<HintHost>().and_then(|h| h.made.as_ref().map(|m| m.handle.window_id())).into_iter().collect()
+    cx.try_global::<HintHost>()
+        .and_then(|h| h.made.as_ref().map(|m| m.handle.window_id()))
+        .into_iter()
+        .collect()
 }
 
 /// The dock ends: the looking stops and the window goes.
@@ -104,7 +116,8 @@ pub fn shutdown(cx: &mut App) {
 }
 
 fn still_looking(looking: u64, cx: &App) -> bool {
-    cx.try_global::<HintHost>().is_some_and(|h| h.on && h.looking.load(Ordering::Acquire) == looking)
+    cx.try_global::<HintHost>()
+        .is_some_and(|h| h.on && h.looking.load(Ordering::Acquire) == looking)
 }
 
 /// A switch that was seen, with what the sign needs: the name, where it goes, and that place's monitor.
@@ -132,14 +145,19 @@ fn watch(looking: u64, live: Arc<AtomicU64>, cx: &mut App) {
                         }
                         let layouts = rf_win::inputlang::layouts().len();
                         let reading = if layouts >= 2 { rules::read() } else { None };
-                        if let Some(layout) = switches.see(t0.elapsed().as_millis() as u64, layouts, reading) {
-                            let seen = reading.and_then(|r| locate(r.window, rf_win::inputlang::code(layout)));
+                        if let Some(layout) =
+                            switches.see(t0.elapsed().as_millis() as u64, layouts, reading)
+                        {
+                            let seen = reading
+                                .and_then(|r| locate(r.window, rf_win::inputlang::code(layout)));
                             return (switches, seen);
                         }
                         if began.elapsed() >= ROUND {
                             return (switches, None);
                         }
-                        timers.timer(if layouts >= 2 { LOOK_EVERY } else { LOOK_IDLE }).await;
+                        timers
+                            .timer(if layouts >= 2 { LOOK_EVERY } else { LOOK_IDLE })
+                            .await;
                     }
                 })
                 .await;
@@ -166,10 +184,16 @@ fn locate(window: isize, code: String) -> Option<Seen> {
     if code.is_empty() {
         return None;
     }
-    let anchor = rules::caret(window).map(Anchor::Caret).or_else(|| geo::cursor().map(|(x, y)| Anchor::Pointer(x, y)))?;
+    let anchor = rules::caret(window)
+        .map(Anchor::Caret)
+        .or_else(|| geo::cursor().map(|(x, y)| Anchor::Pointer(x, y)))?;
     let (x, y) = anchor.point();
     let monitor = rules::monitor_at(x, y)?;
-    Some(Seen { code, anchor, monitor })
+    Some(Seen {
+        code,
+        anchor,
+        monitor,
+    })
 }
 
 /// The window, made now if it was not. `None` when it cannot be made.
@@ -178,8 +202,19 @@ fn ensure_window(near: Rect, scale: f32, cx: &mut App) -> Option<(WindowHandle<H
         return Some((m.handle, m.hwnd));
     }
     let display = cx.primary_display().map(|d| d.id());
-    let handle = popup_win::open_hidden(rules::size("ENG"), display, near, scale, hide, |_, _| HintView::default(), cx)?;
-    let hwnd = handle.update(cx, |_, window, _| crate::look::window::hwnd_of(window)).ok().filter(|h| *h != 0)?;
+    let handle = popup_win::open_hidden(
+        rules::size("ENG"),
+        display,
+        near,
+        scale,
+        hide,
+        |_, _| HintView::default(),
+        cx,
+    )?;
+    let hwnd = handle
+        .update(cx, |_, window, _| crate::look::window::hwnd_of(window))
+        .ok()
+        .filter(|h| *h != 0)?;
     if let Err(e) = rf_win::dock::island::make_click_through(hwnd) {
         log::warn!("dock: the language sign's window could not be styled: {e:#}");
     }
@@ -193,8 +228,15 @@ fn show(seen: Seen, cx: &mut App) {
         return;
     }
     let scale = seen.monitor.scale();
-    let rect = rules::place(seen.anchor, rules::size(&seen.code), scale, seen.monitor.work);
-    let Some((handle, hwnd)) = ensure_window(rect, scale, cx) else { return };
+    let rect = rules::place(
+        seen.anchor,
+        rules::size(&seen.code),
+        scale,
+        seen.monitor.work,
+    );
+    let Some((handle, hwnd)) = ensure_window(rect, scale, cx) else {
+        return;
+    };
     let dark = cx.try_global::<look::Env>().is_none_or(|e| e.dark);
     let _ = handle.update(cx, |v, _, cx| v.set(seen.code, dark, cx));
     let shown = {
@@ -217,7 +259,9 @@ fn show(seen: Seen, cx: &mut App) {
             geo::show_at(hwnd, rect);
         }
         let began = Instant::now();
-        cx.background_executor().timer(Duration::from_millis(rules::HOLD_MS)).await;
+        cx.background_executor()
+            .timer(Duration::from_millis(rules::HOLD_MS))
+            .await;
         loop {
             let opacity = rules::opacity_at(began.elapsed().as_millis() as u64, animate);
             let going = cx.update(|cx| {
@@ -249,12 +293,15 @@ fn show(seen: Seen, cx: &mut App) {
 
 /// Whether the showing `shown` is still the one on the screen.
 fn is_showing(shown: u64, cx: &App) -> bool {
-    cx.try_global::<HintHost>().is_some_and(|h| h.on && h.shown == shown)
+    cx.try_global::<HintHost>()
+        .is_some_and(|h| h.on && h.shown == shown)
 }
 
 /// The sign goes now (the setting went off; Alt+F4 on it). A fade that is running sees the new showing count and stops.
 fn hide(cx: &mut App) {
-    let Some(h) = cx.try_global::<HintHost>() else { return };
+    let Some(h) = cx.try_global::<HintHost>() else {
+        return;
+    };
     let Some(m) = h.made.as_ref() else { return };
     let (handle, hwnd) = (m.handle, m.hwnd);
     cx.global_mut::<HintHost>().shown += 1;
@@ -271,7 +318,11 @@ fn hide(cx: &mut App) {
 
 /// The plate: as opaque as the islands' own fill when they are drawn without glass, so that the name reads over any text.
 fn plate(dark: bool) -> Tint {
-    if dark { Tint::new(0x1C1C1E, 0.94) } else { Tint::new(0xF5F5F7, 0.96) }
+    if dark {
+        Tint::new(0x1C1C1E, 0.94)
+    } else {
+        Tint::new(0xF5F5F7, 0.96)
+    }
 }
 
 #[derive(Default)]

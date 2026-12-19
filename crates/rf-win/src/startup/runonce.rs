@@ -31,16 +31,55 @@ mod tests {
 
     #[test]
     fn plain_names_have_no_flags() {
-        assert_eq!(parse_name("msedge_cleanup"), (RunOnceFlags::default(), "msedge_cleanup"));
+        assert_eq!(
+            parse_name("msedge_cleanup"),
+            (RunOnceFlags::default(), "msedge_cleanup")
+        );
         assert_eq!(parse_name(""), (RunOnceFlags::default(), ""));
     }
 
     #[test]
     fn the_documented_prefixes() {
-        assert_eq!(parse_name("!job"), (RunOnceFlags { delete_after: true, run_in_safe_mode: false }, "job"));
-        assert_eq!(parse_name("*job"), (RunOnceFlags { delete_after: false, run_in_safe_mode: true }, "job"));
-        assert_eq!(parse_name("*!job"), (RunOnceFlags { delete_after: true, run_in_safe_mode: true }, "job"));
-        assert_eq!(parse_name("!*job"), (RunOnceFlags { delete_after: true, run_in_safe_mode: true }, "job"));
+        assert_eq!(
+            parse_name("!job"),
+            (
+                RunOnceFlags {
+                    delete_after: true,
+                    run_in_safe_mode: false
+                },
+                "job"
+            )
+        );
+        assert_eq!(
+            parse_name("*job"),
+            (
+                RunOnceFlags {
+                    delete_after: false,
+                    run_in_safe_mode: true
+                },
+                "job"
+            )
+        );
+        assert_eq!(
+            parse_name("*!job"),
+            (
+                RunOnceFlags {
+                    delete_after: true,
+                    run_in_safe_mode: true
+                },
+                "job"
+            )
+        );
+        assert_eq!(
+            parse_name("!*job"),
+            (
+                RunOnceFlags {
+                    delete_after: true,
+                    run_in_safe_mode: true
+                },
+                "job"
+            )
+        );
         assert_eq!(parse_name("!!*job").1, "job");
     }
 

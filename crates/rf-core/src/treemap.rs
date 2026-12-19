@@ -23,7 +23,12 @@ impl Rect {
     pub fn inset(&self, d: f32) -> Rect {
         let w = (self.w - 2.0 * d).max(0.0);
         let h = (self.h - 2.0 * d).max(0.0);
-        Rect { x: self.x + (self.w - w) / 2.0, y: self.y + (self.h - h) / 2.0, w, h }
+        Rect {
+            x: self.x + (self.w - w) / 2.0,
+            y: self.y + (self.h - h) / 2.0,
+            w,
+            h,
+        }
     }
 }
 
@@ -53,7 +58,12 @@ pub fn squarify(weights: &[u64], bounds: Rect) -> Vec<Rect> {
     }
     let scale = bounds.area() as f64 / total;
     // work in f64 so long lists of tiny items do not drift
-    let (mut x, mut y, mut w, mut h) = (bounds.x as f64, bounds.y as f64, bounds.w as f64, bounds.h as f64);
+    let (mut x, mut y, mut w, mut h) = (
+        bounds.x as f64,
+        bounds.y as f64,
+        bounds.w as f64,
+        bounds.h as f64,
+    );
     let areas: Vec<f64> = weights.iter().map(|&v| v as f64 * scale).collect();
     let n = areas.iter().position(|&a| a <= 0.0).unwrap_or(areas.len());
     let mut i = 0;
@@ -78,7 +88,11 @@ pub fn squarify(weights: &[u64], bounds: Rect) -> Vec<Rect> {
             let cw = if last { w } else { (sum / h).min(w) };
             let mut cy = y;
             for k in i..j {
-                let ch = if k == j - 1 { y + h - cy } else { areas[k] / cw };
+                let ch = if k == j - 1 {
+                    y + h - cy
+                } else {
+                    areas[k] / cw
+                };
                 out[k] = Rect::new(x as f32, cy as f32, cw as f32, ch as f32);
                 cy += ch;
             }
@@ -88,7 +102,11 @@ pub fn squarify(weights: &[u64], bounds: Rect) -> Vec<Rect> {
             let rh = if last { h } else { (sum / w).min(h) };
             let mut cx = x;
             for k in i..j {
-                let cw = if k == j - 1 { x + w - cx } else { areas[k] / rh };
+                let cw = if k == j - 1 {
+                    x + w - cx
+                } else {
+                    areas[k] / rh
+                };
                 out[k] = Rect::new(cx as f32, y as f32, cw as f32, rh as f32);
                 cx += cw;
             }
@@ -117,15 +135,31 @@ mod tests {
         let mut sum = 0.0;
         for (i, (rc, &w)) in r.iter().zip(weights).enumerate() {
             let want = bounds.area() * (w as f32 / total as f32);
-            assert!((rc.area() - want).abs() <= want * 0.001 + 0.05, "item {i}: area {} want {want}", rc.area());
+            assert!(
+                (rc.area() - want).abs() <= want * 0.001 + 0.05,
+                "item {i}: area {} want {want}",
+                rc.area()
+            );
             assert!(rc.x >= bounds.x - 0.01 && rc.y >= bounds.y - 0.01);
-            assert!(rc.x + rc.w <= bounds.x + bounds.w + 0.01 && rc.y + rc.h <= bounds.y + bounds.h + 0.01);
+            assert!(
+                rc.x + rc.w <= bounds.x + bounds.w + 0.01
+                    && rc.y + rc.h <= bounds.y + bounds.h + 0.01
+            );
             sum += rc.area();
         }
-        assert!((sum - bounds.area()).abs() <= bounds.area() * 0.001, "fill: {sum} of {}", bounds.area());
+        assert!(
+            (sum - bounds.area()).abs() <= bounds.area() * 0.001,
+            "fill: {sum} of {}",
+            bounds.area()
+        );
         for a in 0..r.len() {
             for b in a + 1..r.len() {
-                assert!(overlap(&r[a], &r[b]) <= 0.5, "overlap {a}/{b}: {:?} {:?}", r[a], r[b]);
+                assert!(
+                    overlap(&r[a], &r[b]) <= 0.5,
+                    "overlap {a}/{b}: {:?} {:?}",
+                    r[a],
+                    r[b]
+                );
             }
         }
     }
@@ -133,7 +167,10 @@ mod tests {
     #[test]
     fn fills_the_area_without_overlap() {
         check(&[6, 6, 4, 3, 2, 2, 1], Rect::new(0.0, 0.0, 600.0, 400.0));
-        check(&[100, 50, 25, 12, 6, 3, 1, 1, 1], Rect::new(10.0, 20.0, 300.0, 700.0));
+        check(
+            &[100, 50, 25, 12, 6, 3, 1, 1, 1],
+            Rect::new(10.0, 20.0, 300.0, 700.0),
+        );
         check(&[1], Rect::new(0.0, 0.0, 50.0, 80.0));
         let many: Vec<u64> = (1..=500u64).rev().collect();
         check(&many, Rect::new(0.0, 0.0, 1000.0, 600.0));
@@ -145,7 +182,11 @@ mod tests {
         assert_eq!(r[2].area(), 0.0);
         assert!((r[0].area() + r[1].area() - 10000.0).abs() < 1.0);
         assert!(squarify(&[], Rect::new(0.0, 0.0, 10.0, 10.0)).is_empty());
-        assert!(squarify(&[1, 2], Rect::new(0.0, 0.0, 0.0, 10.0)).iter().all(|r| r.area() == 0.0));
+        assert!(
+            squarify(&[1, 2], Rect::new(0.0, 0.0, 0.0, 10.0))
+                .iter()
+                .all(|r| r.area() == 0.0)
+        );
     }
 
     #[test]

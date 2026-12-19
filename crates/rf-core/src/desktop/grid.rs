@@ -40,7 +40,10 @@ impl IconSize {
     /// The step whose size is nearest to `px` (the layout file stores the number; 48 is what Explorer keeps for medium). Halfway
     /// between two steps the larger one.
     pub fn from_px(px: u32) -> IconSize {
-        IconSize::ALL.into_iter().min_by_key(|s| ((s.px() as i64 - px as i64).abs(), u32::MAX - s.px())).unwrap_or(IconSize::Medium)
+        IconSize::ALL
+            .into_iter()
+            .min_by_key(|s| ((s.px() as i64 - px as i64).abs(), u32::MAX - s.px()))
+            .unwrap_or(IconSize::Medium)
     }
     /// One step bigger / smaller (Ctrl + wheel); the same size at the ends.
     pub fn larger(self) -> IconSize {
@@ -73,7 +76,11 @@ pub struct Spacing {
 
 impl Spacing {
     /// What Explorer's desktop view reports on Windows 11 with the default settings (measured, see the head of this file).
-    pub const WINDOWS_11: Spacing = Spacing { icon: 48, x: 75, y: 99 };
+    pub const WINDOWS_11: Spacing = Spacing {
+        icon: 48,
+        x: 75,
+        y: 99,
+    };
 
     /// From the view's numbers, which are in pixels of a display at `scale_percent`. `None` for numbers that cannot be a spacing:
     /// an icon outside 16..=256, a step smaller than the icon or more than 200 past it.
@@ -82,7 +89,11 @@ impl Spacing {
         let at_100 = |v: i32| (v as i64 * 100 + pct / 2).div_euclid(pct);
         let (icon, x, y) = (at_100(icon_px), at_100(spacing.0), at_100(spacing.1));
         let fits = |v: i64| v >= icon && v <= icon + 200;
-        ((16..=256).contains(&icon) && fits(x) && fits(y)).then_some(Spacing { icon: icon as u32, x: x as u32, y: y as u32 })
+        ((16..=256).contains(&icon) && fits(x) && fits(y)).then_some(Spacing {
+            icon: icon as u32,
+            x: x as u32,
+            y: y as u32,
+        })
     }
 }
 
@@ -108,17 +119,27 @@ impl GridMetrics {
 /// The metrics of a size at a display scale in percent (100, 125, 150, 175, 200 ...).
 pub fn metrics(size: IconSize, scale_percent: u32) -> GridMetrics {
     let pct = scale_percent.max(50);
-    GridMetrics { icon_px: scaled(size.px(), pct), pitch_x: scaled(size.pitch(), pct), pitch_y: scaled(size.pitch(), pct) }
+    GridMetrics {
+        icon_px: scaled(size.px(), pct),
+        pitch_x: scaled(size.pitch(), pct),
+        pitch_y: scaled(size.pitch(), pct),
+    }
 }
 
 /// The metrics of a size at a display scale on the grid of a spacing: the room around the icon is kept for the other icon sizes
 /// (never under 64 either way). With `None`, the bare square grid of [`metrics`].
 pub fn metrics_spaced(size: IconSize, scale_percent: u32, spacing: Option<Spacing>) -> GridMetrics {
-    let Some(sp) = spacing else { return metrics(size, scale_percent) };
+    let Some(sp) = spacing else {
+        return metrics(size, scale_percent);
+    };
     let pct = scale_percent.max(50);
     let across = (size.px() + sp.x.saturating_sub(sp.icon)).max(64);
     let down = (size.px() + sp.y.saturating_sub(sp.icon)).max(64);
-    GridMetrics { icon_px: scaled(size.px(), pct), pitch_x: scaled(across, pct), pitch_y: scaled(down, pct) }
+    GridMetrics {
+        icon_px: scaled(size.px(), pct),
+        pitch_x: scaled(across, pct),
+        pitch_y: scaled(down, pct),
+    }
 }
 
 /// One grid cell. The derived order is column-major (compare the column first), which is the order Windows fills the desktop in: down
@@ -164,7 +185,11 @@ impl Grid {
                 rows += 1;
             }
         }
-        let extra_x = if cols > 0 && metrics.pitch_x > 0 { w - cols * metrics.pitch_x } else { 0 };
+        let extra_x = if cols > 0 && metrics.pitch_x > 0 {
+            w - cols * metrics.pitch_x
+        } else {
+            0
+        };
         Grid {
             origin: (work.left, work.top),
             metrics,
@@ -185,7 +210,11 @@ impl Grid {
     }
     /// The left edge of a column in monitor pixels. Column widths differ by at most one pixel.
     fn col_left(&self, col: u32) -> i32 {
-        let spread = if self.cols > 0 { col as u64 * self.extra_x as u64 / self.cols as u64 } else { 0 };
+        let spread = if self.cols > 0 {
+            col as u64 * self.extra_x as u64 / self.cols as u64
+        } else {
+            0
+        };
         self.origin.0 + col as i32 * self.metrics.pitch_x as i32 + spread as i32
     }
     fn col_width(&self, col: u32) -> u32 {
@@ -194,17 +223,27 @@ impl Grid {
     /// The cell's rectangle in monitor pixels.
     pub fn cell_rect(&self, c: Cell) -> Rect {
         let py = self.metrics.pitch_y as i32;
-        Rect::from_size(self.col_left(c.col), self.origin.1 + c.row as i32 * py, self.col_width(c.col), py as u32)
+        Rect::from_size(
+            self.col_left(c.col),
+            self.origin.1 + c.row as i32 * py,
+            self.col_width(c.col),
+            py as u32,
+        )
     }
     fn index(&self, c: Cell) -> usize {
         c.col as usize * self.rows as usize + c.row as usize
     }
     fn at_index(&self, i: usize) -> Cell {
-        Cell { col: (i / self.rows as usize) as u32, row: (i % self.rows as usize) as u32 }
+        Cell {
+            col: (i / self.rows as usize) as u32,
+            row: (i % self.rows as usize) as u32,
+        }
     }
     /// The first cell in column-major order that is not in `occupied`.
     pub fn first_free(&self, occupied: &HashSet<Cell>) -> Option<Cell> {
-        (0..self.len()).map(|i| self.at_index(i)).find(|c| !occupied.contains(c))
+        (0..self.len())
+            .map(|i| self.at_index(i))
+            .find(|c| !occupied.contains(c))
     }
     /// The first free cell after `from` in column-major order, wrapping round to the start; `None` when the grid is full.
     pub fn next_free_after(&self, from: Cell, occupied: &HashSet<Cell>) -> Option<Cell> {
@@ -212,17 +251,29 @@ impl Grid {
         if n == 0 {
             return None;
         }
-        let start = if self.contains(from) { self.index(from) } else { n - 1 };
-        (1..=n).map(|k| self.at_index((start + k) % n)).find(|c| !occupied.contains(c))
+        let start = if self.contains(from) {
+            self.index(from)
+        } else {
+            n - 1
+        };
+        (1..=n)
+            .map(|k| self.at_index((start + k) % n))
+            .find(|c| !occupied.contains(c))
     }
     /// The free cell closest to `target` (distance between cell centres; the earlier in column-major order wins a tie): where a
     /// dropped icon goes when the cell it was dropped on is taken.
     pub fn nearest_free(&self, target: Cell, occupied: &HashSet<Cell>) -> Option<Cell> {
         let d = |c: Cell| {
-            let (dc, dr) = (c.col as i64 - target.col as i64, c.row as i64 - target.row as i64);
+            let (dc, dr) = (
+                c.col as i64 - target.col as i64,
+                c.row as i64 - target.row as i64,
+            );
             (dc * self.metrics.pitch_x as i64).pow(2) + (dr * self.metrics.pitch_y as i64).pow(2)
         };
-        (0..self.len()).map(|i| self.at_index(i)).filter(|c| !occupied.contains(c)).min_by_key(|c| (d(*c), *c))
+        (0..self.len())
+            .map(|i| self.at_index(i))
+            .filter(|c| !occupied.contains(c))
+            .min_by_key(|c| (d(*c), *c))
     }
     /// A dragged icon's top-left corner (monitor pixels) to a cell and an offset inside it. Aligned: the nearest cell, no offset.
     /// Free: the cell the corner is in, and how far into it. Outside the grid the nearest edge cell is taken and the offset is 0.
@@ -235,18 +286,38 @@ impl Grid {
         // Columns are not all the same width when the leftover strip is spread over them. Aligned takes the column whose
         // left edge is nearest. Free takes the column the corner falls in.
         let cx = if align_to_grid {
-            (0..self.cols).min_by_key(|&c| (x - self.col_left(c)).abs()).unwrap_or(0) as i32
+            (0..self.cols)
+                .min_by_key(|&c| (x - self.col_left(c)).abs())
+                .unwrap_or(0) as i32
         } else if rx < 0 {
             -1
         } else {
-            (0..self.cols).find(|&c| x < self.col_left(c) + self.col_width(c) as i32).unwrap_or(self.cols - 1) as i32
+            (0..self.cols)
+                .find(|&c| x < self.col_left(c) + self.col_width(c) as i32)
+                .unwrap_or(self.cols - 1) as i32
         };
-        let cy = if align_to_grid { (ry + py / 2).div_euclid(py) } else { ry.div_euclid(py) };
+        let cy = if align_to_grid {
+            (ry + py / 2).div_euclid(py)
+        } else {
+            ry.div_euclid(py)
+        };
         let col = cx.clamp(0, self.cols as i32 - 1);
         let row = cy.clamp(0, self.rows as i32 - 1);
-        let in_work = rx >= 0 && ry >= 0 && rx < self.work_size.0 as i32 && ry < self.work_size.1 as i32;
-        let (dx, dy) = if align_to_grid || !in_work { (0, 0) } else { (x - self.col_left(col as u32), ry - row * py) };
-        Some((Cell { col: col as u32, row: row as u32 }, dx, dy))
+        let in_work =
+            rx >= 0 && ry >= 0 && rx < self.work_size.0 as i32 && ry < self.work_size.1 as i32;
+        let (dx, dy) = if align_to_grid || !in_work {
+            (0, 0)
+        } else {
+            (x - self.col_left(col as u32), ry - row * py)
+        };
+        Some((
+            Cell {
+                col: col as u32,
+                row: row as u32,
+            },
+            dx,
+            dy,
+        ))
     }
 }
 
@@ -269,7 +340,10 @@ mod tests {
         let m150 = metrics_spaced(IconSize::Medium, 150, w);
         assert_eq!((m150.icon_px, m150.pitch_x, m150.pitch_y), (72, 113, 149));
         // no spacing: the bare square grid
-        assert_eq!(metrics_spaced(IconSize::Medium, 100, None), metrics(IconSize::Medium, 100));
+        assert_eq!(
+            metrics_spaced(IconSize::Medium, 100, None),
+            metrics(IconSize::Medium, 100)
+        );
         // a user who widened Windows' icon spacing gets that grid
         let wide = Spacing::from_view((100, 120), 48, 100).unwrap();
         let mw = metrics_spaced(IconSize::Medium, 100, Some(wide));
@@ -278,9 +352,19 @@ mod tests {
 
     #[test]
     fn a_views_numbers_become_a_spacing_at_100_percent_or_are_refused() {
-        assert_eq!(Spacing::from_view((75, 99), 48, 100), Some(Spacing::WINDOWS_11));
+        assert_eq!(
+            Spacing::from_view((75, 99), 48, 100),
+            Some(Spacing::WINDOWS_11)
+        );
         // a view on a 150 % display reports bigger numbers for the same grid
-        assert_eq!(Spacing::from_view((113, 149), 72, 150), Some(Spacing { icon: 48, x: 75, y: 99 }));
+        assert_eq!(
+            Spacing::from_view((113, 149), 72, 150),
+            Some(Spacing {
+                icon: 48,
+                x: 75,
+                y: 99
+            })
+        );
         // nonsense is refused: no icon, a step smaller than the icon, a step far past it, negative numbers
         assert_eq!(Spacing::from_view((75, 99), 0, 100), None);
         assert_eq!(Spacing::from_view((40, 99), 48, 100), None);
@@ -346,7 +430,9 @@ mod tests {
         assert_eq!(g.cell_rect(Cell::new(1, 2)), Rect::new(137, 150, 215, 225));
         // nothing fits: an empty grid, not a panic
         let g = Grid::new(Rect::new(0, 0, 50, 50), metrics(IconSize::Medium, 100));
-        assert!(g.is_empty() && g.first_free(&HashSet::new()).is_none() && g.snap(0, 0, true).is_none());
+        assert!(
+            g.is_empty() && g.first_free(&HashSet::new()).is_none() && g.snap(0, 0, true).is_none()
+        );
         assert!(Grid::new(Rect::default(), metrics(IconSize::Medium, 100)).is_empty());
     }
 
@@ -376,18 +462,42 @@ mod tests {
         let occ: HashSet<Cell> = [Cell::new(0, 0), Cell::new(1, 0)].into_iter().collect();
         assert_eq!(g.first_free(&occ), Some(Cell::new(0, 1)));
         // after (1,0): the next in order is (1,1)
-        assert_eq!(g.next_free_after(Cell::new(1, 0), &occ), Some(Cell::new(1, 1)));
+        assert_eq!(
+            g.next_free_after(Cell::new(1, 0), &occ),
+            Some(Cell::new(1, 1))
+        );
         // after the last cell: wraps to the first free one
-        assert_eq!(g.next_free_after(Cell::new(2, 1), &occ), Some(Cell::new(0, 1)));
+        assert_eq!(
+            g.next_free_after(Cell::new(2, 1), &occ),
+            Some(Cell::new(0, 1))
+        );
         // a cell outside the grid counts as "after the end"
-        assert_eq!(g.next_free_after(Cell::new(9, 9), &occ), Some(Cell::new(0, 1)));
+        assert_eq!(
+            g.next_free_after(Cell::new(9, 9), &occ),
+            Some(Cell::new(0, 1))
+        );
         // a full grid has none
-        let full: HashSet<Cell> = (0..3).flat_map(|c| (0..2).map(move |r| Cell::new(c, r))).collect();
-        assert_eq!((g.first_free(&full), g.next_free_after(Cell::new(0, 0), &full), g.nearest_free(Cell::new(0, 0), &full)), (None, None, None));
+        let full: HashSet<Cell> = (0..3)
+            .flat_map(|c| (0..2).map(move |r| Cell::new(c, r)))
+            .collect();
+        assert_eq!(
+            (
+                g.first_free(&full),
+                g.next_free_after(Cell::new(0, 0), &full),
+                g.nearest_free(Cell::new(0, 0), &full)
+            ),
+            (None, None, None)
+        );
         // nearest: target (1,0) is taken, (1,1) and (0,0)... (0,0) is taken too; (1,1) is one cell away, (2,0) is one cell away: the earlier wins
         let occ2: HashSet<Cell> = [Cell::new(0, 0), Cell::new(1, 0)].into_iter().collect();
-        assert_eq!(g.nearest_free(Cell::new(1, 0), &occ2), Some(Cell::new(1, 1)));
-        assert_eq!(g.nearest_free(Cell::new(0, 0), &occ2), Some(Cell::new(0, 1)));
+        assert_eq!(
+            g.nearest_free(Cell::new(1, 0), &occ2),
+            Some(Cell::new(1, 1))
+        );
+        assert_eq!(
+            g.nearest_free(Cell::new(0, 0), &occ2),
+            Some(Cell::new(0, 1))
+        );
     }
 
     #[test]
@@ -409,7 +519,15 @@ mod tests {
     fn the_leftover_strip_is_spread_over_the_columns() {
         // Issue 2077: 1920 wide at 125 % with spacing 76 across for 48 icons. The pitch is 103 and 18 columns fill 1854.
         // The 66 leftover pixels are spread over the 18 columns, so the last column ends at 1920.
-        let m = metrics_spaced(IconSize::Medium, 125, Some(Spacing { icon: 42, x: 76, y: 105 }));
+        let m = metrics_spaced(
+            IconSize::Medium,
+            125,
+            Some(Spacing {
+                icon: 42,
+                x: 76,
+                y: 105,
+            }),
+        );
         assert_eq!(m.pitch_x, 103);
         let g = Grid::new(Rect::new(0, 0, 1920, 1150), m);
         assert_eq!(g.cols, 18);
@@ -426,10 +544,21 @@ mod tests {
     #[test]
     fn bottom_row_uses_leftover_work_area_that_fits_a_tile_and_free_drag_reaches_bottom() {
         // 1920x1027 work area (e.g. 53 px dock) with Small icons and {46, 76, 88} spacing -> pitch_y = 74, leftover = 65 px.
-        let m = metrics_spaced(IconSize::Small, 100, Some(Spacing { icon: 46, x: 76, y: 88 }));
+        let m = metrics_spaced(
+            IconSize::Small,
+            100,
+            Some(Spacing {
+                icon: 46,
+                x: 76,
+                y: 88,
+            }),
+        );
         assert_eq!(m.pitch_y, 74);
         let g = Grid::new(Rect::new(0, 0, 1920, 1027), m);
-        assert_eq!(g.rows, 14, "leftover 65 px fits a 1-line small icon tile above the dock");
+        assert_eq!(
+            g.rows, 14,
+            "leftover 65 px fits a 1-line small icon tile above the dock"
+        );
 
         // Free placement in the bottom margin inside the work area preserves the offset rather than snapping back to 0.
         let g_free = Grid::new(Rect::new(0, 0, 225, 175), metrics(IconSize::Medium, 100));

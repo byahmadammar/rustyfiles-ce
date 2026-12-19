@@ -26,7 +26,10 @@ fn filetime_ms(ft: u64) -> i64 {
 }
 
 fn utf16le(b: &[u8]) -> String {
-    let units: Vec<u16> = b.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+    let units: Vec<u16> = b
+        .chunks_exact(2)
+        .map(|c| u16::from_le_bytes([c[0], c[1]]))
+        .collect();
     String::from_utf16_lossy(&units)
 }
 
@@ -49,7 +52,11 @@ impl Value {
             Value::Real(f) => f.to_string(),
             Value::Text(s) => {
                 let short: String = s.chars().take(80).collect();
-                if short.len() < s.len() { format!("{short}…") } else { short }
+                if short.len() < s.len() {
+                    format!("{short}…")
+                } else {
+                    short
+                }
             }
             Value::Blob(n) => format!("[{n} B]"),
         }
@@ -87,7 +94,8 @@ impl Db {
     fn open(path: &Path) -> Result<Db> {
         let mut file = File::open(path)?;
         let mut h = [0u8; 100];
-        file.read_exact(&mut h).context(crate::tr::tr("SQLite veritabanı okunamadı"))?;
+        file.read_exact(&mut h)
+            .context(crate::tr::tr("SQLite veritabanı okunamadı"))?;
         if &h[..16] != b"SQLite format 3\0" {
             bail!(crate::tr::tr("SQLite veritabanı değil"));
         }
@@ -99,7 +107,14 @@ impl Db {
             bail!(crate::tr::tr("SQLite veritabanı okunamadı"));
         }
         let len = file.metadata()?.len();
-        Ok(Db { file, page_size, usable: page_size - h[20] as usize, encoding: u32::from_be_bytes([h[56], h[57], h[58], h[59]]), pages: (len / page_size as u64) as u32, budget: 20_000 })
+        Ok(Db {
+            file,
+            page_size,
+            usable: page_size - h[20] as usize,
+            encoding: u32::from_be_bytes([h[56], h[57], h[58], h[59]]),
+            pages: (len / page_size as u64) as u32,
+            budget: 20_000,
+        })
     }
 
     /// Page `n` (the first is 1).
@@ -109,7 +124,8 @@ impl Db {
         }
         self.budget -= 1;
         let mut buf = vec![0u8; self.page_size];
-        self.file.seek(SeekFrom::Start((n as u64 - 1) * self.page_size as u64))?;
+        self.file
+            .seek(SeekFrom::Start((n as u64 - 1) * self.page_size as u64))?;
         self.file.read_exact(&mut buf)?;
         Ok(buf)
     }
@@ -117,7 +133,11 @@ impl Db {
     fn text(&self, b: &[u8]) -> String {
         match self.encoding {
             2 => utf16le(b),
-            3 => String::from_utf16_lossy(&b.chunks_exact(2).map(|c| u16::from_be_bytes([c[0], c[1]])).collect::<Vec<_>>()),
+            3 => String::from_utf16_lossy(
+                &b.chunks_exact(2)
+                    .map(|c| u16::from_be_bytes([c[0], c[1]]))
+                    .collect::<Vec<_>>(),
+            ),
             _ => String::from_utf8_lossy(b).into_owned(),
         }
     }
@@ -134,9 +154,16 @@ impl Db {
             let k = m + (len - m) % (u - 4);
             if k <= x { k } else { m }
         };
-        let mut out = page.get(at..at + local).context(crate::tr::tr("SQLite veritabanı okunamadı"))?.to_vec();
+        let mut out = page
+            .get(at..at + local)
+            .context(crate::tr::tr("SQLite veritabanı okunamadı"))?
+            .to_vec();
         if local < len {
-            let mut next = u32::from_be_bytes(page.get(at + local..at + local + 4).context(crate::tr::tr("SQLite veritabanı okunamadı"))?.try_into()?);
+            let mut next = u32::from_be_bytes(
+                page.get(at + local..at + local + 4)
+                    .context(crate::tr::tr("SQLite veritabanı okunamadı"))?
+                    .try_into()?,
+            );
             // A preview row shows the start of each value, and the length comes from the file: a damaged one claiming
             // gigabytes, with an overflow chain that loops back on itself, would otherwise be read until the page budget ran
             // out (20,000 pages of 64 KB, 1.3 GB for one row). A value past the first MB reads as missing.
@@ -165,9 +192,15 @@ impl Db {
         let mut out = Vec::with_capacity(types.len());
         for t in types {
             let int = |len: usize, body: usize| -> Value {
-                let Some(b) = payload.get(body..body + len) else { return Value::Null };
+                let Some(b) = payload.get(body..body + len) else {
+                    return Value::Null;
+                };
                 // sign-extended big-endian
-                let mut v: i64 = if b.first().is_some_and(|x| x & 0x80 != 0) { -1 } else { 0 };
+                let mut v: i64 = if b.first().is_some_and(|x| x & 0x80 != 0) {
+                    -1
+                } else {
+                    0
+                };
                 for &x in b {
                     v = (v << 8) | x as i64;
                 }
@@ -181,7 +214,12 @@ impl Db {
                 4 => (int(4, body), 4),
                 5 => (int(6, body), 6),
                 6 => (int(8, body), 8),
-                7 => (payload.get(body..body + 8).map_or(Value::Null, |b| Value::Real(f64::from_be_bytes(b.try_into().unwrap_or([0; 8])))), 8),
+                7 => (
+                    payload.get(body..body + 8).map_or(Value::Null, |b| {
+                        Value::Real(f64::from_be_bytes(b.try_into().unwrap_or([0; 8])))
+                    }),
+                    8,
+                ),
                 8 => (Value::Int(0), 0),
                 9 => (Value::Int(1), 0),
                 t if t >= 12 && t % 2 == 0 => {
@@ -190,7 +228,12 @@ impl Db {
                 }
                 t if t >= 13 => {
                     let len = ((t - 13) / 2) as usize;
-                    (payload.get(body..body + len).map_or(Value::Null, |b| Value::Text(self.text(b))), len)
+                    (
+                        payload
+                            .get(body..body + len)
+                            .map_or(Value::Null, |b| Value::Text(self.text(b))),
+                        len,
+                    )
                 }
                 _ => (Value::Null, 0),
             };
@@ -202,7 +245,12 @@ impl Db {
 
     /// Walks the table whose root page is `root`: returns its number of rows, and gives the
     /// first `first` of them (row id, values) to `row`.
-    fn table(&mut self, root: u32, first: usize, row: &mut dyn FnMut(i64, Vec<Value>)) -> Result<u64> {
+    fn table(
+        &mut self,
+        root: u32,
+        first: usize,
+        row: &mut dyn FnMut(i64, Vec<Value>),
+    ) -> Result<u64> {
         let mut count = 0u64;
         let mut stack = vec![root];
         while let Some(n) = stack.pop() {
@@ -212,11 +260,19 @@ impl Db {
             let kind = page[h];
             let cells = u16::from_be_bytes([page[h + 3], page[h + 4]]) as usize;
             let ptrs = h + if kind == 5 { 12 } else { 8 };
-            let cell_at = |i: usize| page.get(ptrs + i * 2..ptrs + i * 2 + 2).map(|b| u16::from_be_bytes([b[0], b[1]]) as usize);
+            let cell_at = |i: usize| {
+                page.get(ptrs + i * 2..ptrs + i * 2 + 2)
+                    .map(|b| u16::from_be_bytes([b[0], b[1]]) as usize)
+            };
             match kind {
                 // interior: children left to right (pushed in reverse)
                 5 => {
-                    stack.push(u32::from_be_bytes([page[h + 8], page[h + 9], page[h + 10], page[h + 11]]));
+                    stack.push(u32::from_be_bytes([
+                        page[h + 8],
+                        page[h + 9],
+                        page[h + 10],
+                        page[h + 11],
+                    ]));
                     for i in (0..cells).rev() {
                         if let Some(b) = cell_at(i).and_then(|at| page.get(at..at + 4)) {
                             stack.push(u32::from_be_bytes([b[0], b[1], b[2], b[3]]));
@@ -248,7 +304,9 @@ impl Db {
 /// Column names of a `CREATE TABLE` statement, and which one is the row id (an INTEGER PRIMARY
 /// KEY column is stored as the row's id, not in the row).
 fn columns(sql: &str) -> (Vec<String>, Option<usize>) {
-    let Some(open) = sql.find('(') else { return (Vec::new(), None) };
+    let Some(open) = sql.find('(') else {
+        return (Vec::new(), None);
+    };
     // (the statement comes from the file: a damaged one with its last `)` before the first `(` must not panic)
     let end = sql.rfind(')').filter(|&e| e > open).unwrap_or(sql.len());
     let body = &sql[open + 1..end];
@@ -271,7 +329,10 @@ fn columns(sql: &str) -> (Vec<String>, Option<usize>) {
     for p in parts {
         let p = p.trim();
         let first = p.split_whitespace().next().unwrap_or("");
-        if matches!(first.to_ascii_uppercase().as_str(), "PRIMARY" | "UNIQUE" | "CHECK" | "FOREIGN" | "CONSTRAINT" | "") {
+        if matches!(
+            first.to_ascii_uppercase().as_str(),
+            "PRIMARY" | "UNIQUE" | "CHECK" | "FOREIGN" | "CONSTRAINT" | ""
+        ) {
             continue;
         }
         let upper = p.to_ascii_uppercase();
@@ -300,12 +361,32 @@ pub(super) fn sqlite(path: &Path, tr: Tr) -> Result<String> {
     let tables: Vec<(String, u32, String)> = schema
         .iter()
         .filter(|r| text(r.first()) == "table")
-        .map(|r| (text(r.get(1)), match r.get(3) { Some(Value::Int(n)) => *n as u32, _ => 0 }, text(r.get(4))))
+        .map(|r| {
+            (
+                text(r.get(1)),
+                match r.get(3) {
+                    Some(Value::Int(n)) => *n as u32,
+                    _ => 0,
+                },
+                text(r.get(4)),
+            )
+        })
         .collect();
     let others = schema.len() - tables.len();
-    let mut out = format!("**SQLite** · {} {} · {} {} · {} {}\n\n", tables.len(), tr("tablo"), db.pages, tr("sayfa"), db.page_size, tr("bayt/sayfa"));
+    let mut out = format!(
+        "**SQLite** · {} {} · {} {} · {} {}\n\n",
+        tables.len(),
+        tr("tablo"),
+        db.pages,
+        tr("sayfa"),
+        db.page_size,
+        tr("bayt/sayfa")
+    );
     if others > 0 {
-        out.push_str(&format!("{others} {}\n\n", tr("dizin, görünüm ve tetikleyici")));
+        out.push_str(&format!(
+            "{others} {}\n\n",
+            tr("dizin, görünüm ve tetikleyici")
+        ));
     }
     for (name, root, sql) in tables.iter().take(SQLITE_TABLES) {
         let (names, rowid_col) = columns(sql);
@@ -381,8 +462,13 @@ pub(super) fn minidump(path: &Path, tr: Tr) -> Result<String> {
     };
     // a MINIDUMP_STRING: its length in bytes, then UTF-16
     let string_at = |f: &mut File, rva: u32| -> String {
-        let n = read_at(f, rva as u64, 4).and_then(|b| u32le(&b, 0)).unwrap_or(0).min(2048) as usize;
-        read_at(f, rva as u64 + 4, n).map(|b| utf16le(&b)).unwrap_or_default()
+        let n = read_at(f, rva as u64, 4)
+            .and_then(|b| u32le(&b, 0))
+            .unwrap_or(0)
+            .min(2048) as usize;
+        read_at(f, rva as u64 + 4, n)
+            .map(|b| utf16le(&b))
+            .unwrap_or_default()
     };
     let streams = u32le(&head, 8).unwrap_or(0).min(256) as usize;
     let dir = u32le(&head, 12).unwrap_or(0) as usize;
@@ -406,7 +492,13 @@ pub(super) fn minidump(path: &Path, tr: Tr) -> Result<String> {
             let n = u32le(&list, 0).unwrap_or(0).min(4096) as usize;
             for i in 0..n {
                 let at = 4 + i * 108;
-                let (Some(base), Some(sz), Some(name_rva)) = (u64le(&list, at), u32le(&list, at + 8), u32le(&list, at + 20)) else { break };
+                let (Some(base), Some(sz), Some(name_rva)) = (
+                    u64le(&list, at),
+                    u32le(&list, at + 8),
+                    u32le(&list, at + 20),
+                ) else {
+                    break;
+                };
                 modules.push((base, sz, string_at(&mut f, name_rva)));
             }
         }
@@ -416,7 +508,10 @@ pub(super) fn minidump(path: &Path, tr: Tr) -> Result<String> {
         add(tr("İşlem"), short(name));
     }
     if time != 0 {
-        add(tr("Zaman"), rf_core::format::datetime_full(time as i64 * 1000));
+        add(
+            tr("Zaman"),
+            rf_core::format::datetime_full(time as i64 * 1000),
+        );
     }
     if let Some((_, rva)) = stream(7) {
         let at = rva as usize;
@@ -428,8 +523,18 @@ pub(super) fn minidump(path: &Path, tr: Tr) -> Result<String> {
             _ => "?",
         };
         let cpus = head.get(at + 6).copied().unwrap_or(0);
-        if let (Some(major), Some(minor), Some(build)) = (u32le(&head, at + 8), u32le(&head, at + 12), u32le(&head, at + 16)) {
-            add(tr("Sistem"), format!("Windows {major}.{minor}.{build} · {arch} · {cpus} {}", tr("işlemci")));
+        if let (Some(major), Some(minor), Some(build)) = (
+            u32le(&head, at + 8),
+            u32le(&head, at + 12),
+            u32le(&head, at + 16),
+        ) {
+            add(
+                tr("Sistem"),
+                format!(
+                    "Windows {major}.{minor}.{build} · {arch} · {cpus} {}",
+                    tr("işlemci")
+                ),
+            );
         }
     }
     if let Some((_, rva)) = stream(6) {
@@ -437,11 +542,21 @@ pub(super) fn minidump(path: &Path, tr: Tr) -> Result<String> {
         // thread id, alignment, then the exception record: code, flags, record, address
         if let (Some(code), Some(addr)) = (u32le(&head, at + 8), u64le(&head, at + 24)) {
             let name = exception_name(code);
-            add(tr("Hata"), if name.is_empty() { format!("0x{code:08X}") } else { format!("0x{code:08X} ({name})") });
+            add(
+                tr("Hata"),
+                if name.is_empty() {
+                    format!("0x{code:08X}")
+                } else {
+                    format!("0x{code:08X} ({name})")
+                },
+            );
             let place = modules
                 .iter()
                 .find(|(base, size, _)| addr >= *base && addr < *base + *size as u64)
-                .map_or_else(|| format!("0x{addr:X}"), |(base, _, name)| format!("{} + 0x{:X}", short(name), addr - base));
+                .map_or_else(
+                    || format!("0x{addr:X}"),
+                    |(base, _, name)| format!("{} + 0x{:X}", short(name), addr - base),
+                );
             add(tr("Hatanın yeri"), place);
         }
     }
@@ -468,8 +583,20 @@ pub(super) fn minidump(path: &Path, tr: Tr) -> Result<String> {
 
 #[link(name = "ntdll")]
 unsafe extern "system" {
-    fn RtlGetCompressionWorkSpaceSize(format: u16, buffer_size: *mut u32, fragment_size: *mut u32) -> i32;
-    fn RtlDecompressBufferEx(format: u16, out: *mut u8, out_size: u32, input: *const u8, in_size: u32, final_size: *mut u32, workspace: *mut core::ffi::c_void) -> i32;
+    fn RtlGetCompressionWorkSpaceSize(
+        format: u16,
+        buffer_size: *mut u32,
+        fragment_size: *mut u32,
+    ) -> i32;
+    fn RtlDecompressBufferEx(
+        format: u16,
+        out: *mut u8,
+        out_size: u32,
+        input: *const u8,
+        in_size: u32,
+        final_size: *mut u32,
+        workspace: *mut core::ffi::c_void,
+    ) -> i32;
 }
 
 /// Windows 8 and later store prefetch files compressed ("MAM", Xpress Huffman): Windows' own
@@ -490,7 +617,15 @@ fn prefetch_bytes(raw: Vec<u8>) -> Result<Vec<u8>> {
             bail!(crate::tr::tr("Prefetch dosyası açılamadı"));
         }
         let mut workspace = vec![0u8; ws as usize];
-        let st = RtlDecompressBufferEx(XPRESS_HUFF, out.as_mut_ptr(), size, raw[8..].as_ptr(), (raw.len() - 8) as u32, &mut done, workspace.as_mut_ptr().cast());
+        let st = RtlDecompressBufferEx(
+            XPRESS_HUFF,
+            out.as_mut_ptr(),
+            size,
+            raw[8..].as_ptr(),
+            (raw.len() - 8) as u32,
+            &mut done,
+            workspace.as_mut_ptr().cast(),
+        );
         if st != 0 {
             bail!(crate::tr::tr("Prefetch dosyası açılamadı"));
         }
@@ -515,22 +650,51 @@ fn prefetch_parse(b: &[u8]) -> Result<(String, u32, Vec<i64>, Vec<String>)> {
         // Windows 10 / 11: two layouts, told apart by where the first table starts
         _ => (128, 8, if u32le(b, 84) == Some(296) { 200 } else { 208 }),
     };
-    let times: Vec<i64> = (0..times_n).filter_map(|i| u64le(b, times_at + i * 8)).filter(|t| *t != 0).map(filetime_ms).collect();
+    let times: Vec<i64> = (0..times_n)
+        .filter_map(|i| u64le(b, times_at + i * 8))
+        .filter(|t| *t != 0)
+        .map(filetime_ms)
+        .collect();
     let count = u32le(b, count_at).unwrap_or(0);
-    let (names_at, names_len) = (u32le(b, 100).unwrap_or(0) as usize, u32le(b, 104).unwrap_or(0) as usize);
-    let files: Vec<String> = b.get(names_at..names_at.saturating_add(names_len)).map(utf16le).unwrap_or_default().split('\0').filter(|s| !s.is_empty()).map(str::to_string).collect();
+    let (names_at, names_len) = (
+        u32le(b, 100).unwrap_or(0) as usize,
+        u32le(b, 104).unwrap_or(0) as usize,
+    );
+    let files: Vec<String> = b
+        .get(names_at..names_at.saturating_add(names_len))
+        .map(utf16le)
+        .unwrap_or_default()
+        .split('\0')
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .collect();
     Ok((name, count, times, files))
 }
 
 pub(super) fn prefetch(path: &Path, tr: Tr) -> Result<String> {
     let raw = super::read_limited(path, 32 << 20)?;
     let (name, count, times, files) = prefetch_parse(&prefetch_bytes(raw)?)?;
-    let mut rows: Vec<Vec<String>> = vec![vec![tr("Özellik"), tr("Değer")], vec![tr("Program"), name], vec![tr("Çalıştırılma sayısı"), count.to_string()]];
+    let mut rows: Vec<Vec<String>> = vec![
+        vec![tr("Özellik"), tr("Değer")],
+        vec![tr("Program"), name],
+        vec![tr("Çalıştırılma sayısı"), count.to_string()],
+    ];
     for (i, t) in times.iter().enumerate() {
-        rows.push(vec![if i == 0 { tr("Son çalıştırma") } else { String::new() }, rf_core::format::datetime_full(*t)]);
+        rows.push(vec![
+            if i == 0 {
+                tr("Son çalıştırma")
+            } else {
+                String::new()
+            },
+            rf_core::format::datetime_full(*t),
+        ]);
     }
     let mut out = table(&rows);
-    out.push_str(&format!("\n## {} · {}\n\n", tr("Yüklediği dosyalar"), files.len()));
+    out.push_str(&format!(
+        "\n## {} · {}\n\n",
+        tr("Yüklediği dosyalar"),
+        files.len()
+    ));
     for f in files.iter().take(300) {
         out.push_str(&format!("- {}\n", cell(f)));
     }
@@ -553,7 +717,9 @@ mod tests {
         assert_eq!(varint(&[0x7f]), (127, 1));
         assert_eq!(varint(&[0x81, 0x00]), (128, 2));
         assert_eq!(varint(&[0xff; 9]), (u64::MAX, 9));
-        let (names, rowid) = columns("CREATE TABLE \"kişi\" (id INTEGER PRIMARY KEY, \"ad\" TEXT NOT NULL, puan REAL DEFAULT (1.5), PRIMARY KEY (id), CHECK (puan > 0))");
+        let (names, rowid) = columns(
+            "CREATE TABLE \"kişi\" (id INTEGER PRIMARY KEY, \"ad\" TEXT NOT NULL, puan REAL DEFAULT (1.5), PRIMARY KEY (id), CHECK (puan > 0))",
+        );
         assert_eq!(names, vec!["id", "ad", "puan"]);
         assert_eq!(rowid, Some(0));
         // a damaged statement whose last `)` comes before its first `(`: read to the end, no panic
@@ -570,7 +736,14 @@ mod tests {
         file[PAGE..PAGE + 4].copy_from_slice(&2u32.to_be_bytes());
         let p = std::env::temp_dir().join(format!("rf-sqlite-loop-{}.db", std::process::id()));
         std::fs::write(&p, &file).unwrap();
-        let mut db = Db { file: File::open(&p).unwrap(), page_size: PAGE, usable: PAGE, encoding: 1, pages: 2, budget: 20_000 };
+        let mut db = Db {
+            file: File::open(&p).unwrap(),
+            page_size: PAGE,
+            usable: PAGE,
+            encoding: 1,
+            pages: 2,
+            budget: 20_000,
+        };
         // the cell: a few bytes on its page, then the number of the first overflow page
         let local = ((PAGE - 12) * 32 / 255) - 23;
         let mut cell = vec![b'x'; local];
@@ -579,7 +752,11 @@ mod tests {
         let _ = std::fs::remove_file(&p);
         let out = out.unwrap();
         assert_eq!(out.len(), MAX_PAYLOAD);
-        assert!(20_000 - db.budget <= (MAX_PAYLOAD / (PAGE - 4)) as u32 + 1, "{} pages read", 20_000 - db.budget);
+        assert!(
+            20_000 - db.budget <= (MAX_PAYLOAD / (PAGE - 4)) as u32 + 1,
+            "{} pages read",
+            20_000 - db.budget
+        );
     }
 
     /// A database made by hand, one page of schema and one of rows: read back as a table.
@@ -587,7 +764,11 @@ mod tests {
     fn sqlite_tables_and_rows() {
         // (a serial type over 127 takes two bytes)
         fn vi(n: u64) -> Vec<u8> {
-            if n < 128 { vec![n as u8] } else { vec![(n >> 7) as u8 | 0x80, (n & 0x7f) as u8] }
+            if n < 128 {
+                vec![n as u8]
+            } else {
+                vec![(n >> 7) as u8 | 0x80, (n & 0x7f) as u8]
+            }
         }
         fn record(values: &[(u64, Vec<u8>)]) -> Vec<u8> {
             let types: Vec<u8> = values.iter().flat_map(|(t, _)| vi(*t)).collect();
@@ -619,17 +800,43 @@ mod tests {
         db[16..18].copy_from_slice(&(PAGE as u16).to_be_bytes());
         db[56..60].copy_from_slice(&1u32.to_be_bytes());
         let sql = "CREATE TABLE notlar (id INTEGER PRIMARY KEY, ad TEXT, puan INT)";
-        let schema = record(&[text("table"), text("notlar"), text("notlar"), (1, vec![2]), text(sql)]);
+        let schema = record(&[
+            text("table"),
+            text("notlar"),
+            text("notlar"),
+            (1, vec![2]),
+            text(sql),
+        ]);
         let (first, second) = db.split_at_mut(PAGE);
         leaf(first, 100, &[(1, schema)]);
         // the id column is the row id: stored as NULL in the row
-        leaf(second, 0, &[(7, record(&[(0, vec![]), text("Özer"), (1, vec![90])])), (9, record(&[(0, vec![]), text("a|b"), (2, vec![0xff, 0xfe])]))]);
+        leaf(
+            second,
+            0,
+            &[
+                (7, record(&[(0, vec![]), text("Özer"), (1, vec![90])])),
+                (
+                    9,
+                    record(&[(0, vec![]), text("a|b"), (2, vec![0xff, 0xfe])]),
+                ),
+            ],
+        );
         let p = std::env::temp_dir().join(format!("rf-sqlite-{}.db", std::process::id()));
         std::fs::write(&p, &db).unwrap();
         let md = sqlite(&p, &same).unwrap();
         let _ = std::fs::remove_file(&p);
-        assert!(md.starts_with("**SQLite** · 1 tablo · 2 sayfa · 512 bayt/sayfa\n\n## notlar · 2 satır\n\n"), "{md}");
-        assert!(md.contains("| id | ad | puan |\n| --- | --- | --- |\n| 7 | Özer | 90 |\n| 9 | a\\|b | -2 |\n"), "{md}");
+        assert!(
+            md.starts_with(
+                "**SQLite** · 1 tablo · 2 sayfa · 512 bayt/sayfa\n\n## notlar · 2 satır\n\n"
+            ),
+            "{md}"
+        );
+        assert!(
+            md.contains(
+                "| id | ad | puan |\n| --- | --- | --- |\n| 7 | Özer | 90 |\n| 9 | a\\|b | -2 |\n"
+            ),
+            "{md}"
+        );
     }
 
     #[test]
@@ -659,7 +866,10 @@ mod tests {
         d[0x204..0x20c].copy_from_slice(&0x7ff6_0000_0000u64.to_le_bytes());
         d[0x20c..0x210].copy_from_slice(&0x10000u32.to_le_bytes());
         d[0x218..0x21c].copy_from_slice(&0x300u32.to_le_bytes());
-        let name: Vec<u8> = r"C:\Program Files\x\oyun.exe".encode_utf16().flat_map(u16::to_le_bytes).collect();
+        let name: Vec<u8> = r"C:\Program Files\x\oyun.exe"
+            .encode_utf16()
+            .flat_map(u16::to_le_bytes)
+            .collect();
         d[0x300..0x304].copy_from_slice(&(name.len() as u32).to_le_bytes());
         d[0x304..0x304 + name.len()].copy_from_slice(&name);
         let p = std::env::temp_dir().join(format!("rf-dump-{}.dmp", std::process::id()));
@@ -667,8 +877,14 @@ mod tests {
         let md = minidump(&p, &same).unwrap();
         let _ = std::fs::remove_file(&p);
         assert!(md.contains("| İşlem | oyun.exe |"), "{md}");
-        assert!(md.contains("| Sistem | Windows 10.0.26100 · x64 · 16 işlemci |"), "{md}");
-        assert!(md.contains("| Hata | 0xC0000005 (Access violation) |"), "{md}");
+        assert!(
+            md.contains("| Sistem | Windows 10.0.26100 · x64 · 16 işlemci |"),
+            "{md}"
+        );
+        assert!(
+            md.contains("| Hata | 0xC0000005 (Access violation) |"),
+            "{md}"
+        );
         assert!(md.contains("| Hatanın yeri | oyun.exe + 0x1234 |"), "{md}");
         assert!(md.contains("## Modüller · 1\n\n- oyun.exe\n"), "{md}");
     }
@@ -679,10 +895,17 @@ mod tests {
         let mut b = vec![0u8; 0x400];
         b[..4].copy_from_slice(&30u32.to_le_bytes());
         b[4..8].copy_from_slice(b"SCCA");
-        let name: Vec<u8> = "NOTEPAD.EXE".encode_utf16().flat_map(u16::to_le_bytes).collect();
+        let name: Vec<u8> = "NOTEPAD.EXE"
+            .encode_utf16()
+            .flat_map(u16::to_le_bytes)
+            .collect();
         b[16..16 + name.len()].copy_from_slice(&name);
         b[84..88].copy_from_slice(&304u32.to_le_bytes());
-        let files: Vec<u8> = "\\VOLUME{1}\\WINDOWS\\NOTEPAD.EXE\0\\VOLUME{1}\\WINDOWS\\SYSTEM32\\NTDLL.DLL\0".encode_utf16().flat_map(u16::to_le_bytes).collect();
+        let files: Vec<u8> =
+            "\\VOLUME{1}\\WINDOWS\\NOTEPAD.EXE\0\\VOLUME{1}\\WINDOWS\\SYSTEM32\\NTDLL.DLL\0"
+                .encode_utf16()
+                .flat_map(u16::to_le_bytes)
+                .collect();
         b[100..104].copy_from_slice(&0x300u32.to_le_bytes());
         b[104..108].copy_from_slice(&(files.len() as u32).to_le_bytes());
         b[0x300..0x300 + files.len()].copy_from_slice(&files);
@@ -691,7 +914,10 @@ mod tests {
         b[128..136].copy_from_slice(&ft.to_le_bytes());
         b[208..212].copy_from_slice(&42u32.to_le_bytes());
         let (name, count, times, files) = prefetch_parse(&b).unwrap();
-        assert_eq!((name.as_str(), count, times, files.len()), ("NOTEPAD.EXE", 42, vec![1_767_225_600_000], 2));
+        assert_eq!(
+            (name.as_str(), count, times, files.len()),
+            ("NOTEPAD.EXE", 42, vec![1_767_225_600_000], 2)
+        );
         assert!(files[1].ends_with("NTDLL.DLL"));
         assert!(prefetch_parse(b"not a prefetch file").is_err());
     }

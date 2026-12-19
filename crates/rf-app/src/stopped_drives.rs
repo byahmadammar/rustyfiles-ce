@@ -45,7 +45,11 @@ impl StoppedDrives {
     fn retain_present_letters(&mut self, active: &[char]) {
         let before = self.drives.len();
         self.drives.retain(|d| !active.contains(&d.letter));
-        if self.drives.len() != before && self.busy.is_some_and(|l| !self.drives.iter().any(|d| d.letter == l)) {
+        if self.drives.len() != before
+            && self
+                .busy
+                .is_some_and(|l| !self.drives.iter().any(|d| d.letter == l))
+        {
             self.busy = None;
         }
     }
@@ -70,7 +74,9 @@ fn ensure(cx: &mut App) {
 
 /// The stopped drives, in the order they were stopped.
 pub fn list(cx: &App) -> Vec<StoppedDrive> {
-    cx.try_global::<StoppedDrives>().map(|s| s.drives.clone()).unwrap_or_default()
+    cx.try_global::<StoppedDrives>()
+        .map(|s| s.drives.clone())
+        .unwrap_or_default()
 }
 
 /// Adds (or replaces, for the same letter) a stopped drive.
@@ -111,8 +117,13 @@ pub fn retain_present(active: &[rf_win::drives::Drive], cx: &mut App) {
     if !cx.has_global::<StoppedDrives>() {
         return;
     }
-    let letters: Vec<char> = active.iter().map(|d| d.letter.to_ascii_uppercase()).collect();
-    let changed = cx.read_global::<StoppedDrives, _>(|s, _| s.drives.iter().any(|d| letters.contains(&d.letter)));
+    let letters: Vec<char> = active
+        .iter()
+        .map(|d| d.letter.to_ascii_uppercase())
+        .collect();
+    let changed = cx.read_global::<StoppedDrives, _>(|s, _| {
+        s.drives.iter().any(|d| letters.contains(&d.letter))
+    });
     if changed {
         cx.update_global::<StoppedDrives, _>(|s, _| s.retain_present_letters(&letters));
         cx.refresh_windows();
@@ -121,7 +132,8 @@ pub fn retain_present(active: &[rf_win::drives::Drive], cx: &mut App) {
 
 /// Whether drive `letter` is currently in the stopped list.
 pub fn is_stopped(letter: char, cx: &App) -> bool {
-    cx.try_global::<StoppedDrives>().is_some_and(|s| s.is_stopped_letter(letter))
+    cx.try_global::<StoppedDrives>()
+        .is_some_and(|s| s.is_stopped_letter(letter))
 }
 
 #[cfg(test)]
@@ -129,7 +141,11 @@ mod tests {
     use super::*;
 
     fn drive(letter: char, label: &str) -> StoppedDrive {
-        StoppedDrive { letter, label: label.to_string(), device_id: format!("USB\\VID_1\\{letter}") }
+        StoppedDrive {
+            letter,
+            label: label.to_string(),
+            device_id: format!("USB\\VID_1\\{letter}"),
+        }
     }
 
     #[test]
@@ -137,8 +153,22 @@ mod tests {
         let mut s = StoppedDrives::default();
         s.add_drive(drive('E', "ONE"));
         s.add_drive(drive('F', "TWO"));
-        s.add_drive(StoppedDrive { letter: 'E', label: "NEW".into(), device_id: "USB\\VID_2\\E".into() });
-        assert_eq!(s.drives, vec![StoppedDrive { letter: 'E', label: "NEW".into(), device_id: "USB\\VID_2\\E".into() }, drive('F', "TWO")]);
+        s.add_drive(StoppedDrive {
+            letter: 'E',
+            label: "NEW".into(),
+            device_id: "USB\\VID_2\\E".into(),
+        });
+        assert_eq!(
+            s.drives,
+            vec![
+                StoppedDrive {
+                    letter: 'E',
+                    label: "NEW".into(),
+                    device_id: "USB\\VID_2\\E".into()
+                },
+                drive('F', "TWO")
+            ]
+        );
         assert!(s.is_stopped_letter('E'));
         assert!(!s.is_stopped_letter('G'));
     }

@@ -52,7 +52,11 @@ pub const TRAY_CLASS: &str = "Shell_TrayWnd";
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum WireError {
     /// The block is shorter than the part being read needs.
-    Truncated { what: &'static str, need: usize, have: usize },
+    Truncated {
+        what: &'static str,
+        need: usize,
+        have: usize,
+    },
     /// A `dwData = 1` block that does not start with [`NOTIFY_SIGNATURE`].
     BadSignature { found: u32 },
     /// A `dwData` value that is none of 0..=3.
@@ -64,8 +68,13 @@ pub enum WireError {
 impl fmt::Display for WireError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            WireError::Truncated { what, need, have } => write!(f, "{what}: need {need} bytes, have {have}"),
-            WireError::BadSignature { found } => write!(f, "bad signature {found:#010x} (want {NOTIFY_SIGNATURE:#010x})"),
+            WireError::Truncated { what, need, have } => {
+                write!(f, "{what}: need {need} bytes, have {have}")
+            }
+            WireError::BadSignature { found } => write!(
+                f,
+                "bad signature {found:#010x} (want {NOTIFY_SIGNATURE:#010x})"
+            ),
             WireError::UnknownKind(k) => write!(f, "unknown dwData {k}"),
             WireError::UnknownNotifyMessage(m) => write!(f, "unknown NIM message {m}"),
         }
@@ -143,7 +152,9 @@ pub fn parse_copydata(dw_data: usize, bytes: &[u8]) -> Result<TrayRequest, WireE
     match TrayKind::from_dw_data(dw_data).ok_or(WireError::UnknownKind(dw_data))? {
         TrayKind::AppBar => AppBarRequest::parse(bytes).map(TrayRequest::AppBar),
         TrayKind::NotifyIcon => NotifyIconRequest::parse(bytes).map(TrayRequest::Icon),
-        TrayKind::ServiceObject => ServiceObjectRequest::parse(bytes).map(TrayRequest::ServiceObject),
+        TrayKind::ServiceObject => {
+            ServiceObjectRequest::parse(bytes).map(TrayRequest::ServiceObject)
+        }
         TrayKind::IconRect => IconRectQuery::parse(bytes).map(TrayRequest::IconRect),
     }
 }
@@ -312,7 +323,12 @@ mod tests {
 
     #[test]
     fn kinds_round_trip() {
-        for k in [TrayKind::AppBar, TrayKind::NotifyIcon, TrayKind::ServiceObject, TrayKind::IconRect] {
+        for k in [
+            TrayKind::AppBar,
+            TrayKind::NotifyIcon,
+            TrayKind::ServiceObject,
+            TrayKind::IconRect,
+        ] {
             assert_eq!(TrayKind::from_dw_data(k.dw_data()), Some(k));
             assert!(!k.name().is_empty());
         }
@@ -323,7 +339,10 @@ mod tests {
     #[test]
     fn unknown_kind_is_an_error_not_a_panic() {
         assert_eq!(parse_copydata(4, &[0; 100]), Err(WireError::UnknownKind(4)));
-        assert_eq!(parse_copydata(usize::MAX, &[]), Err(WireError::UnknownKind(usize::MAX)));
+        assert_eq!(
+            parse_copydata(usize::MAX, &[]),
+            Err(WireError::UnknownKind(usize::MAX))
+        );
     }
 
     #[test]
@@ -345,12 +364,24 @@ mod tests {
 
     #[test]
     fn guid_displays_in_registry_form() {
-        let g = WireGuid::from_parts(0x7820AE73, 0x23E3, 0x4229, [0x82, 0xC1, 0xE4, 0x1C, 0xB6, 0x7D, 0x5B, 0x9C]);
+        let g = WireGuid::from_parts(
+            0x7820AE73,
+            0x23E3,
+            0x4229,
+            [0x82, 0xC1, 0xE4, 0x1C, 0xB6, 0x7D, 0x5B, 0x9C],
+        );
         assert_eq!(g.to_string(), "{7820AE73-23E3-4229-82C1-E41CB67D5B9C}");
-        assert_eq!(&g.0[0..4], &[0x73, 0xAE, 0x20, 0x78], "Data1 is little endian in memory");
+        assert_eq!(
+            &g.0[0..4],
+            &[0x73, 0xAE, 0x20, 0x78],
+            "Data1 is little endian in memory"
+        );
         assert!(!g.is_zero());
         assert!(WireGuid::default().is_zero());
-        assert_eq!(WireGuid::default().to_string(), "{00000000-0000-0000-0000-000000000000}");
+        assert_eq!(
+            WireGuid::default().to_string(),
+            "{00000000-0000-0000-0000-000000000000}"
+        );
     }
 
     /// The fuzz loop over every kind. Fixed seed, so a failure repeats. Random blocks of random size, plus blocks that start with the

@@ -24,8 +24,9 @@ use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance, CoTaskMemFree, I
 use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Shell::Common::{ITEMIDLIST, STRRET};
 use windows::Win32::UI::Shell::{
-    IEnumIDList, IFolderView, IFolderView2, IShellBrowser, IShellFolder, IShellWindows, SHGDN_FORPARSING, SID_STopLevelBrowser, SVGIO_ALLVIEW, ShellWindows, StrRetToStrW, SWC_DESKTOP,
-    SWFO_NEEDDISPATCH,
+    IEnumIDList, IFolderView, IFolderView2, IShellBrowser, IShellFolder, IShellWindows,
+    SHGDN_FORPARSING, SID_STopLevelBrowser, SVGIO_ALLVIEW, SWC_DESKTOP, SWFO_NEEDDISPATCH,
+    ShellWindows, StrRetToStrW,
 };
 use windows::core::PWSTR;
 
@@ -47,15 +48,24 @@ pub struct ExplorerPositions {
 
 /// What a parsing name from Explorer's view is, in our identities. A file-system item comes as its full path
 /// (`C:\Users\x\Desktop\a.txt`), a virtual one as `::{CLSID}`. Case, slash direction and a `\\?\` prefix do not matter.
-pub fn classify(parsing: &str, user_dir: Option<&Path>, public_dir: Option<&Path>) -> Option<ItemId> {
+pub fn classify(
+    parsing: &str,
+    user_dir: Option<&Path>,
+    public_dir: Option<&Path>,
+) -> Option<ItemId> {
     let p = parsing.trim();
     if p.starts_with("::{") {
         return VirtualKind::from_clsid(p).map(ItemId::virtual_item);
     }
     let path = PathBuf::from(p.replace('/', "\\"));
-    let parent = normalise_path(path.parent()?).trim_end_matches('\\').to_string();
+    let parent = normalise_path(path.parent()?)
+        .trim_end_matches('\\')
+        .to_string();
     let name = path.file_name()?.to_str()?;
-    for (origin, dir) in [(FolderOrigin::User, user_dir), (FolderOrigin::Public, public_dir)] {
+    for (origin, dir) in [
+        (FolderOrigin::User, user_dir),
+        (FolderOrigin::Public, public_dir),
+    ] {
         if let Some(d) = dir
             && normalise_path(d).trim_end_matches('\\') == parent
         {
@@ -79,20 +89,36 @@ fn com(step: &str, e: windows::core::Error) -> ImportFailure {
 }
 
 /// Must run on the shell thread (an STA that pumps).
-fn read_on_shell_thread(user_dir: Option<PathBuf>, public_dir: Option<PathBuf>) -> Result<ExplorerPositions, ImportFailure> {
+fn read_on_shell_thread(
+    user_dir: Option<PathBuf>,
+    public_dir: Option<PathBuf>,
+) -> Result<ExplorerPositions, ImportFailure> {
     unsafe {
-        let windows: IShellWindows = CoCreateInstance(&ShellWindows, None, CLSCTX_ALL).map_err(|e| com("CoCreateInstance(ShellWindows)", e))?;
+        let windows: IShellWindows = CoCreateInstance(&ShellWindows, None, CLSCTX_ALL)
+            .map_err(|e| com("CoCreateInstance(ShellWindows)", e))?;
         let loc = VARIANT::from(0i32); // CSIDL_DESKTOP
         let root = VARIANT::default();
         let mut hwnd = 0i32;
         // not found is S_FALSE with a null dispatch, which the binding turns into an error
-        let disp = windows.FindWindowSW(&loc, &root, SWC_DESKTOP, &mut hwnd, SWFO_NEEDDISPATCH).map_err(|_| ImportFailure::NoExplorerDesktop)?;
-        let sp: IServiceProvider = windows::core::Interface::cast(&disp).map_err(|e| com("IServiceProvider", e))?;
-        let browser: IShellBrowser = sp.QueryService(&SID_STopLevelBrowser).map_err(|e| com("QueryService(top level browser)", e))?;
-        let view = browser.QueryActiveShellView().map_err(|e| com("QueryActiveShellView", e))?;
-        let fv: IFolderView = windows::core::Interface::cast(&view).map_err(|e| com("IFolderView", e))?;
-        let folder: IShellFolder = fv.GetFolder().map_err(|e| com("IFolderView::GetFolder", e))?;
-        let en: IEnumIDList = fv.Items(SVGIO_ALLVIEW).map_err(|e| com("IFolderView::Items", e))?;
+        let disp = windows
+            .FindWindowSW(&loc, &root, SWC_DESKTOP, &mut hwnd, SWFO_NEEDDISPATCH)
+            .map_err(|_| ImportFailure::NoExplorerDesktop)?;
+        let sp: IServiceProvider =
+            windows::core::Interface::cast(&disp).map_err(|e| com("IServiceProvider", e))?;
+        let browser: IShellBrowser = sp
+            .QueryService(&SID_STopLevelBrowser)
+            .map_err(|e| com("QueryService(top level browser)", e))?;
+        let view = browser
+            .QueryActiveShellView()
+            .map_err(|e| com("QueryActiveShellView", e))?;
+        let fv: IFolderView =
+            windows::core::Interface::cast(&view).map_err(|e| com("IFolderView", e))?;
+        let folder: IShellFolder = fv
+            .GetFolder()
+            .map_err(|e| com("IFolderView::GetFolder", e))?;
+        let en: IEnumIDList = fv
+            .Items(SVGIO_ALLVIEW)
+            .map_err(|e| com("IFolderView::Items", e))?;
 
         let mut out = ExplorerPositions::default();
         // (both only read the view's state)
@@ -114,13 +140,19 @@ fn read_on_shell_thread(user_dir: Option<PathBuf>, public_dir: Option<PathBuf>) 
                 out.total += 1;
                 let named = (|| {
                     let mut sr = STRRET::default();
-                    folder.GetDisplayNameOf(pidl, SHGDN_FORPARSING, &mut sr).ok()?;
+                    folder
+                        .GetDisplayNameOf(pidl, SHGDN_FORPARSING, &mut sr)
+                        .ok()?;
                     let mut ws = PWSTR::null();
                     StrRetToStrW(&mut sr, Some(pidl), &mut ws).ok()?;
                     classify(&take(ws), user_dir.as_deref(), public_dir.as_deref())
                 })();
                 match (named, fv.GetItemPosition(pidl)) {
-                    (Some(id), Ok(pt)) => out.positions.push(RawPosition { id, x: pt.x, y: pt.y }),
+                    (Some(id), Ok(pt)) => out.positions.push(RawPosition {
+                        id,
+                        x: pt.x,
+                        y: pt.y,
+                    }),
                     _ => out.unmapped += 1,
                 }
                 CoTaskMemFree(Some(pidl as *const _));
@@ -137,13 +169,18 @@ fn read_on_shell_thread(user_dir: Option<PathBuf>, public_dir: Option<PathBuf>) 
 }
 
 /// Reads the positions Explorer's desktop view reports now. Blocks up to the shell thread's limit.
-pub fn read_explorer_positions(user_dir: Option<PathBuf>, public_dir: Option<PathBuf>) -> Result<ExplorerPositions, ImportFailure> {
+pub fn read_explorer_positions(
+    user_dir: Option<PathBuf>,
+    public_dir: Option<PathBuf>,
+) -> Result<ExplorerPositions, ImportFailure> {
     // Without a shell window there is no Explorer desktop to ask: say so without activating anything (the COM class would be started
     // by the system for us, to find nothing)
     if !explorer_is_the_shell() {
         return Err(ImportFailure::NoExplorerDesktop);
     }
-    match super::COM_ACTIVATION.call(std::time::Duration::from_secs(10), move || read_on_shell_thread(user_dir, public_dir)) {
+    match super::COM_ACTIVATION.call(std::time::Duration::from_secs(10), move || {
+        read_on_shell_thread(user_dir, public_dir)
+    }) {
         Ok(r) => r,
         Err(_) => Err(ImportFailure::TimedOut),
     }
@@ -151,7 +188,11 @@ pub fn read_explorer_positions(user_dir: Option<PathBuf>, public_dir: Option<Pat
 
 /// Some process owns the shell window (`GetShellWindow`): Explorer, until this app takes the job over.
 pub fn explorer_is_the_shell() -> bool {
-    unsafe { !windows::Win32::UI::WindowsAndMessaging::GetShellWindow().0.is_null() }
+    unsafe {
+        !windows::Win32::UI::WindowsAndMessaging::GetShellWindow()
+            .0
+            .is_null()
+    }
 }
 
 #[cfg(test)]
@@ -163,12 +204,30 @@ mod tests {
         let u = Path::new(r"C:\Users\Ada\OneDrive\Masaüstü");
         let p = Path::new(r"C:\Users\Public\Desktop");
         let id = |s: &str| classify(s, Some(u), Some(p));
-        assert_eq!(id(r"C:\Users\Ada\OneDrive\Masaüstü\Notes.TXT"), Some(ItemId::user("notes.txt")));
-        assert_eq!(id(r"c:\users\public\desktop\Zoom.lnk"), Some(ItemId::public("zoom.lnk")));
-        assert_eq!(id(r"\\?\C:\Users\Public\Desktop\Zoom.lnk"), Some(ItemId::public("zoom.lnk")));
-        assert_eq!(id("C:/Users/Ada/OneDrive/Masaüstü/slash.txt"), Some(ItemId::user("slash.txt")));
-        assert_eq!(id("::{20D04FE0-3AEA-1069-A2D8-08002B30309D}"), Some(ItemId::virtual_item(VirtualKind::ThisPc)));
-        assert_eq!(id("::{645ff040-5081-101b-9f08-00aa002f954e}"), Some(ItemId::virtual_item(VirtualKind::RecycleBin)));
+        assert_eq!(
+            id(r"C:\Users\Ada\OneDrive\Masaüstü\Notes.TXT"),
+            Some(ItemId::user("notes.txt"))
+        );
+        assert_eq!(
+            id(r"c:\users\public\desktop\Zoom.lnk"),
+            Some(ItemId::public("zoom.lnk"))
+        );
+        assert_eq!(
+            id(r"\\?\C:\Users\Public\Desktop\Zoom.lnk"),
+            Some(ItemId::public("zoom.lnk"))
+        );
+        assert_eq!(
+            id("C:/Users/Ada/OneDrive/Masaüstü/slash.txt"),
+            Some(ItemId::user("slash.txt"))
+        );
+        assert_eq!(
+            id("::{20D04FE0-3AEA-1069-A2D8-08002B30309D}"),
+            Some(ItemId::virtual_item(VirtualKind::ThisPc))
+        );
+        assert_eq!(
+            id("::{645ff040-5081-101b-9f08-00aa002f954e}"),
+            Some(ItemId::virtual_item(VirtualKind::RecycleBin))
+        );
         // not ours: an unknown shell object, a folder somewhere else, a deeper path, a bare name
         assert_eq!(id("::{031E4825-7B94-4DC3-B131-E946B44C8DD5}"), None); // libraries
         assert_eq!(id(r"C:\Users\Ada"), None);
@@ -176,8 +235,14 @@ mod tests {
         assert_eq!(id("Notes.txt"), None);
         assert_eq!(id(""), None);
         // no known folder: nothing file-system can be named
-        assert_eq!(classify(r"C:\Users\Ada\OneDrive\Masaüstü\Notes.TXT", None, None), None);
+        assert_eq!(
+            classify(r"C:\Users\Ada\OneDrive\Masaüstü\Notes.TXT", None, None),
+            None
+        );
         // a trailing separator on the folder does not matter
-        assert_eq!(classify(r"C:\d\a.txt", Some(Path::new(r"C:\d\")), None), Some(ItemId::user("a.txt")));
+        assert_eq!(
+            classify(r"C:\d\a.txt", Some(Path::new(r"C:\d\")), None),
+            Some(ItemId::user("a.txt"))
+        );
     }
 }

@@ -38,7 +38,12 @@ fn synthetic(w: u32, h: u32, seed: u32) -> Vec<u8> {
                 g += n;
                 b += n;
             }
-            px.extend_from_slice(&[r.clamp(0.0, 255.0) as u8, g.clamp(0.0, 255.0) as u8, b.clamp(0.0, 255.0) as u8, 255]);
+            px.extend_from_slice(&[
+                r.clamp(0.0, 255.0) as u8,
+                g.clamp(0.0, 255.0) as u8,
+                b.clamp(0.0, 255.0) as u8,
+                255,
+            ]);
         }
     }
     px
@@ -61,12 +66,25 @@ fn noise(w: u32, h: u32) -> Vec<u8> {
 }
 
 fn gradient(w: u32, h: u32) -> Vec<u8> {
-    (0..w * h).flat_map(|i| [(i % w * 255 / w.max(1)) as u8, (i / w * 255 / h.max(1)) as u8, 128, 255]).collect()
+    (0..w * h)
+        .flat_map(|i| {
+            [
+                (i % w * 255 / w.max(1)) as u8,
+                (i / w * 255 / h.max(1)) as u8,
+                128,
+                255,
+            ]
+        })
+        .collect()
 }
 
 fn decode_oxide(bytes: &[u8]) -> (u32, u32, Vec<u8>) {
-    let mut img = jxl_oxide::JxlImage::builder().read(Cursor::new(bytes)).expect("jxl-oxide reads the file");
-    img.request_color_encoding(jxl_oxide::EnumColourEncoding::srgb(jxl_oxide::RenderingIntent::Relative));
+    let mut img = jxl_oxide::JxlImage::builder()
+        .read(Cursor::new(bytes))
+        .expect("jxl-oxide reads the file");
+    img.request_color_encoding(jxl_oxide::EnumColourEncoding::srgb(
+        jxl_oxide::RenderingIntent::Relative,
+    ));
     let r = img.render_frame(0).expect("jxl-oxide decodes the frame");
     let fb = r.image_all_channels();
     let ch = fb.channels();
@@ -79,18 +97,52 @@ fn decode_oxide(bytes: &[u8]) -> (u32, u32, Vec<u8>) {
 }
 
 fn decode_jxl_rs(bytes: &[u8]) -> (u32, u32, Vec<u8>) {
-    let d = jxl_image_rs_integration::JxlDecoder::new(Cursor::new(bytes)).expect("jxl-rs reads the file");
-    let img = image::DynamicImage::from_decoder(d).expect("jxl-rs decodes the picture").to_rgb8();
+    let d = jxl_image_rs_integration::JxlDecoder::new(Cursor::new(bytes))
+        .expect("jxl-rs reads the file");
+    let img = image::DynamicImage::from_decoder(d)
+        .expect("jxl-rs decodes the picture")
+        .to_rgb8();
     (img.width(), img.height(), img.into_raw())
 }
 
 fn score(w: u32, h: u32, a_rgba: &[u8], b_rgb: &[u8]) -> f64 {
-    let a: Vec<[f32; 3]> = a_rgba.chunks_exact(4).map(|c| [c[0] as f32 / 255.0, c[1] as f32 / 255.0, c[2] as f32 / 255.0]).collect();
-    let b: Vec<[f32; 3]> = b_rgb.chunks_exact(3).map(|c| [c[0] as f32 / 255.0, c[1] as f32 / 255.0, c[2] as f32 / 255.0]).collect();
-    let mk = |d| Rgb::new(d, w as usize, h as usize, TransferCharacteristic::SRGB, ColorPrimaries::BT709).unwrap();
+    let a: Vec<[f32; 3]> = a_rgba
+        .chunks_exact(4)
+        .map(|c| {
+            [
+                c[0] as f32 / 255.0,
+                c[1] as f32 / 255.0,
+                c[2] as f32 / 255.0,
+            ]
+        })
+        .collect();
+    let b: Vec<[f32; 3]> = b_rgb
+        .chunks_exact(3)
+        .map(|c| {
+            [
+                c[0] as f32 / 255.0,
+                c[1] as f32 / 255.0,
+                c[2] as f32 / 255.0,
+            ]
+        })
+        .collect();
+    let mk = |d| {
+        Rgb::new(
+            d,
+            w as usize,
+            h as usize,
+            TransferCharacteristic::SRGB,
+            ColorPrimaries::BT709,
+        )
+        .unwrap()
+    };
     if w < 8 || h < 8 {
         // too small for the metric: compare the numbers
-        let worst = a.iter().zip(&b).flat_map(|(p, q)| (0..3).map(|i| (p[i] - q[i]).abs())).fold(0.0f32, f32::max);
+        let worst = a
+            .iter()
+            .zip(&b)
+            .flat_map(|(p, q)| (0..3).map(|i| (p[i] - q[i]).abs()))
+            .fold(0.0f32, f32::max);
         return 100.0 - worst as f64 * 100.0;
     }
     compute_frame_ssimulacra2(mk(a), mk(b)).unwrap()
@@ -98,12 +150,21 @@ fn score(w: u32, h: u32, a_rgba: &[u8], b_rgb: &[u8]) -> f64 {
 
 fn check(name: &str, w: u32, h: u32, px: &[u8], quality: f32, min: f64) {
     let bytes = rf_jxl::encode(w, h, px, false, quality).unwrap();
-    for (who, dec) in [("jxl-oxide", decode_oxide as fn(&[u8]) -> _), ("jxl-rs", decode_jxl_rs)] {
+    for (who, dec) in [
+        ("jxl-oxide", decode_oxide as fn(&[u8]) -> _),
+        ("jxl-rs", decode_jxl_rs),
+    ] {
         let (dw, dh, rgb) = dec(&bytes);
         assert_eq!((dw, dh), (w, h), "{name}: {who} says the size is {dw}x{dh}");
         let s = score(w, h, px, &rgb);
-        eprintln!("{name:<14} {w}x{h} q{quality}: {} bytes, {who} SSIMULACRA2 {s:.1}", bytes.len());
-        assert!(s > min, "{name}: {who} scores {s:.1}, wanted more than {min}");
+        eprintln!(
+            "{name:<14} {w}x{h} q{quality}: {} bytes, {who} SSIMULACRA2 {s:.1}",
+            bytes.len()
+        );
+        assert!(
+            s > min,
+            "{name}: {who} scores {s:.1}, wanted more than {min}"
+        );
     }
 }
 
@@ -115,17 +176,47 @@ fn synthetic_photo_like() {
 
 #[test]
 fn odd_sizes() {
-    for (w, h) in [(1, 1), (7, 13), (8, 8), (9, 9), (17, 31), (64, 3), (3, 64), (100, 99)] {
+    for (w, h) in [
+        (1, 1),
+        (7, 13),
+        (8, 8),
+        (9, 9),
+        (17, 31),
+        (64, 3),
+        (3, 64),
+        (100, 99),
+    ] {
         // the metric looks at a few pixels only on very narrow pictures: be easier on those
-        check("odd", w, h, &synthetic(w, h, 3), 90.0, if w.min(h) < 8 { 40.0 } else { 60.0 });
+        check(
+            "odd",
+            w,
+            h,
+            &synthetic(w, h, 3),
+            90.0,
+            if w.min(h) < 8 { 40.0 } else { 60.0 },
+        );
     }
 }
 
 #[test]
 fn flat_colours() {
-    check("flat white", 64, 64, &solid(64, 64, [255, 255, 255]), 90.0, 85.0);
+    check(
+        "flat white",
+        64,
+        64,
+        &solid(64, 64, [255, 255, 255]),
+        90.0,
+        85.0,
+    );
     check("flat black", 64, 64, &solid(64, 64, [0, 0, 0]), 90.0, 85.0);
-    check("flat colour", 64, 64, &solid(64, 64, [200, 40, 90]), 90.0, 85.0);
+    check(
+        "flat colour",
+        64,
+        64,
+        &solid(64, 64, [200, 40, 90]),
+        90.0,
+        85.0,
+    );
 }
 
 #[test]
@@ -141,7 +232,10 @@ fn the_ends_of_the_quality_scale() {
     check("quality 50", 128, 96, &px, 50.0, 40.0);
     check("quality 0", 128, 96, &px, 0.0, -50.0);
     // smaller files for lower qualities
-    let sizes: Vec<usize> = [100.0, 90.0, 70.0, 40.0, 10.0].iter().map(|&q| rf_jxl::encode(128, 96, &px, false, q).unwrap().len()).collect();
+    let sizes: Vec<usize> = [100.0, 90.0, 70.0, 40.0, 10.0]
+        .iter()
+        .map(|&q| rf_jxl::encode(128, 96, &px, false, q).unwrap().len())
+        .collect();
     assert!(sizes.windows(2).all(|w| w[0] > w[1]), "{sizes:?}");
 }
 
@@ -149,14 +243,35 @@ fn the_ends_of_the_quality_scale() {
 fn stripes_keep_their_direction() {
     let (w, h) = (64u32, 64u32);
     // brightness varies along x only / along y only, one frequency per block
-    let vertical: Vec<u8> = (0..w * h).flat_map(|i| { let x = (i % w) as f32; let v = (128.0 + 60.0 * (x * std::f32::consts::PI / 8.0).cos()) as u8; [v, v, v, 255] }).collect();
-    let horizontal: Vec<u8> = (0..w * h).flat_map(|i| { let y = (i / w) as f32; let v = (128.0 + 60.0 * (y * std::f32::consts::PI / 8.0).cos()) as u8; [v, v, v, 255] }).collect();
+    let vertical: Vec<u8> = (0..w * h)
+        .flat_map(|i| {
+            let x = (i % w) as f32;
+            let v = (128.0 + 60.0 * (x * std::f32::consts::PI / 8.0).cos()) as u8;
+            [v, v, v, 255]
+        })
+        .collect();
+    let horizontal: Vec<u8> = (0..w * h)
+        .flat_map(|i| {
+            let y = (i / w) as f32;
+            let v = (128.0 + 60.0 * (y * std::f32::consts::PI / 8.0).cos()) as u8;
+            [v, v, v, 255]
+        })
+        .collect();
     {
         let bytes = rf_jxl::encode(w, h, &vertical, false, 90.0).unwrap();
         let (_, _, rgb) = decode_oxide(&bytes);
-        eprintln!("orig row0: {:?}", (0..16).map(|x| vertical[x * 4]).collect::<Vec<_>>());
-        eprintln!("dec  row0: {:?}", (0..16).map(|x| rgb[x * 3]).collect::<Vec<_>>());
-        eprintln!("dec  row5: {:?}", (0..16).map(|x| rgb[(5 * 64 + x) * 3]).collect::<Vec<_>>());
+        eprintln!(
+            "orig row0: {:?}",
+            (0..16).map(|x| vertical[x * 4]).collect::<Vec<_>>()
+        );
+        eprintln!(
+            "dec  row0: {:?}",
+            (0..16).map(|x| rgb[x * 3]).collect::<Vec<_>>()
+        );
+        eprintln!(
+            "dec  row5: {:?}",
+            (0..16).map(|x| rgb[(5 * 64 + x) * 3]).collect::<Vec<_>>()
+        );
     }
     check("vertical stripes", w, h, &vertical, 90.0, 60.0);
     check("horizontal stripes", w, h, &horizontal, 90.0, 60.0);
@@ -180,18 +295,38 @@ fn with_alpha(w: u32, h: u32) -> Vec<u8> {
 fn check_alpha(w: u32, h: u32) {
     let px = with_alpha(w, h);
     let bytes = rf_jxl::encode(w, h, &px, true, 90.0).unwrap();
-    let d = jxl_image_rs_integration::JxlDecoder::new(Cursor::new(&bytes)).expect("jxl-rs reads the file");
+    let d = jxl_image_rs_integration::JxlDecoder::new(Cursor::new(&bytes))
+        .expect("jxl-rs reads the file");
     let rs_ok = image::DynamicImage::from_decoder(d).map(|i| i.to_rgba8().into_raw());
-    eprintln!("jxl-rs on {w}x{h}: {}", if rs_ok.is_ok() { "ok".to_string() } else { format!("{:?}", rs_ok.as_ref().err()) });
+    eprintln!(
+        "jxl-rs on {w}x{h}: {}",
+        if rs_ok.is_ok() {
+            "ok".to_string()
+        } else {
+            format!("{:?}", rs_ok.as_ref().err())
+        }
+    );
     // jxl-oxide: all channels, the fourth is alpha
-    let mut img = jxl_oxide::JxlImage::builder().read(Cursor::new(&bytes)).expect("jxl-oxide reads the file");
-    img.request_color_encoding(jxl_oxide::EnumColourEncoding::srgb(jxl_oxide::RenderingIntent::Relative));
+    let mut img = jxl_oxide::JxlImage::builder()
+        .read(Cursor::new(&bytes))
+        .expect("jxl-oxide reads the file");
+    img.request_color_encoding(jxl_oxide::EnumColourEncoding::srgb(
+        jxl_oxide::RenderingIntent::Relative,
+    ));
     let r = img.render_frame(0).expect("jxl-oxide decodes the frame");
     let fb = r.image_all_channels();
     assert_eq!(fb.channels(), 4, "colour and alpha");
-    let ox: Vec<u8> = fb.buf().iter().map(|v| (v * 255.0 + 0.5).clamp(0.0, 255.0) as u8).collect();
-    let d = jxl_image_rs_integration::JxlDecoder::new(Cursor::new(&bytes)).expect("jxl-rs reads the file");
-    let rs = image::DynamicImage::from_decoder(d).expect("jxl-rs decodes the picture").to_rgba8().into_raw();
+    let ox: Vec<u8> = fb
+        .buf()
+        .iter()
+        .map(|v| (v * 255.0 + 0.5).clamp(0.0, 255.0) as u8)
+        .collect();
+    let d = jxl_image_rs_integration::JxlDecoder::new(Cursor::new(&bytes))
+        .expect("jxl-rs reads the file");
+    let rs = image::DynamicImage::from_decoder(d)
+        .expect("jxl-rs decodes the picture")
+        .to_rgba8()
+        .into_raw();
     for (who, dec) in [("jxl-oxide", &ox), ("jxl-rs", &rs)] {
         let (mut sum, mut n) = (0i64, 0i64);
         for (a, b) in px.chunks_exact(4).zip(dec.chunks_exact(4)) {
@@ -204,7 +339,10 @@ fn check_alpha(w: u32, h: u32) {
             }
         }
         let mean = sum as f64 / n.max(1) as f64;
-        eprintln!("alpha {w}x{h}: {} bytes, {who}: alpha exact, mean colour error on opaque pixels {mean:.2}", bytes.len());
+        eprintln!(
+            "alpha {w}x{h}: {} bytes, {who}: alpha exact, mean colour error on opaque pixels {mean:.2}",
+            bytes.len()
+        );
         assert!(mean < 6.0, "{who}: colour error {mean}");
     }
 }
@@ -221,7 +359,11 @@ fn alpha_is_exact() {
 /// For big pictures, where SSIMULACRA2 would take too long: both decoders must give the size and colours close to the
 /// original (mean absolute error), and all threads give the very same bytes.
 fn check_big(w: u32, h: u32, alpha: bool) {
-    let px = if alpha { with_alpha(w, h) } else { synthetic(w, h, 9) };
+    let px = if alpha {
+        with_alpha(w, h)
+    } else {
+        synthetic(w, h, 9)
+    };
     let tuned = |threads| {
         let mut t = rf_jxl::Tuning::from_quality(85.0);
         t.threads = threads;
@@ -229,10 +371,17 @@ fn check_big(w: u32, h: u32, alpha: bool) {
     };
     let one = rf_jxl::encode_tuned(w, h, &px, alpha, &tuned(1)).unwrap();
     let many = rf_jxl::encode_tuned(w, h, &px, alpha, &tuned(4)).unwrap();
-    assert!(one == many, "{w}x{h}: one thread and four give different bytes");
+    assert!(
+        one == many,
+        "{w}x{h}: one thread and four give different bytes"
+    );
     let rs = {
-        let d = jxl_image_rs_integration::JxlDecoder::new(Cursor::new(&one)).expect("jxl-rs reads the file");
-        image::DynamicImage::from_decoder(d).expect("jxl-rs decodes the picture").to_rgba8().into_raw()
+        let d = jxl_image_rs_integration::JxlDecoder::new(Cursor::new(&one))
+            .expect("jxl-rs reads the file");
+        image::DynamicImage::from_decoder(d)
+            .expect("jxl-rs decodes the picture")
+            .to_rgba8()
+            .into_raw()
     };
     let (ow, oh, ox) = decode_oxide(&one);
     assert_eq!((ow, oh), (w, h));
@@ -253,7 +402,10 @@ fn check_big(w: u32, h: u32, alpha: bool) {
             }
         }
         let mean = sum as f64 / n.max(1) as f64;
-        eprintln!("big {w}x{h} alpha {alpha}: {} bytes, {who} mean error {mean:.2}", one.len());
+        eprintln!(
+            "big {w}x{h} alpha {alpha}: {} bytes, {who} mean error {mean:.2}",
+            one.len()
+        );
         assert!(mean < 6.0, "{who}: mean error {mean}");
     }
 }
@@ -276,14 +428,24 @@ fn sixteen_by_sixteen_blocks_decode_right() {
         small.big_blocks = false;
         let small = rf_jxl::encode_tuned(w, h, &px, false, &small).unwrap();
         assert_ne!(big, small, "{name}: no 16x16 block was taken");
-        for (who, dec) in [("jxl-oxide", decode_oxide as fn(&[u8]) -> _), ("jxl-rs", decode_jxl_rs)] {
+        for (who, dec) in [
+            ("jxl-oxide", decode_oxide as fn(&[u8]) -> _),
+            ("jxl-rs", decode_jxl_rs),
+        ] {
             let (_, _, rgb) = dec(&big);
             let s = score(w, h, &px, &rgb);
             let (_, _, rgb) = dec(&small);
             let s_small = score(w, h, &px, &rgb);
-            eprintln!("{name:<10} {w}x{h}: {} bytes ({} with 8x8 only), {who} SSIMULACRA2 {s:.1} ({s_small:.1})", big.len(), small.len());
+            eprintln!(
+                "{name:<10} {w}x{h}: {} bytes ({} with 8x8 only), {who} SSIMULACRA2 {s:.1} ({s_small:.1})",
+                big.len(),
+                small.len()
+            );
             // about as good as the same picture in 8x8 blocks
-            assert!(s > s_small - 3.0, "{name}: {who} scores {s:.1} against {s_small:.1}");
+            assert!(
+                s > s_small - 3.0,
+                "{name}: {who} scores {s:.1} against {s_small:.1}"
+            );
         }
     }
 }
@@ -299,9 +461,21 @@ fn just_over_one_low_frequency_group() {
 #[test]
 fn errors_instead_of_panics() {
     use rf_jxl::Error;
-    assert_eq!(rf_jxl::encode(0, 5, &[], false, 80.0), Err(Error::EmptyPicture));
-    assert_eq!(rf_jxl::encode(4, 4, &[0; 10], false, 80.0), Err(Error::BufferTooShort { needed: 64, got: 10 }));
-    assert_eq!(rf_jxl::encode(u32::MAX, 4, &[], false, 80.0), Err(Error::TooLarge));
+    assert_eq!(
+        rf_jxl::encode(0, 5, &[], false, 80.0),
+        Err(Error::EmptyPicture)
+    );
+    assert_eq!(
+        rf_jxl::encode(4, 4, &[0; 10], false, 80.0),
+        Err(Error::BufferTooShort {
+            needed: 64,
+            got: 10
+        })
+    );
+    assert_eq!(
+        rf_jxl::encode(u32::MAX, 4, &[], false, 80.0),
+        Err(Error::TooLarge)
+    );
 }
 
 #[test]

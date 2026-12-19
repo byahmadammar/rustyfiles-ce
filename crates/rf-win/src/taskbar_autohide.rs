@@ -54,7 +54,9 @@ fn note(dir: &Path) -> PathBuf {
 
 /// What the note says the user's own value was (`None`: no note).
 pub fn noted(dir: &Path) -> Option<bool> {
-    std::fs::read_to_string(note(dir)).ok().map(|s| s.trim() == "1")
+    std::fs::read_to_string(note(dir))
+        .ok()
+        .map(|s| s.trim() == "1")
 }
 
 /// The hide is wanted: the user's value is noted (only when no note is there yet, so a second engage never notes our own "on"),
@@ -87,7 +89,9 @@ pub fn engage(dir: &Path) {
 pub fn release(dir: &Path) {
     let Some(before) = noted(dir) else { return };
     if get().is_some() && get() != Some(before) && !set(before) {
-        log::warn!("taskbar auto-hide: the user's value could not be put back; the note is kept for the next try");
+        log::warn!(
+            "taskbar auto-hide: the user's value could not be put back; the note is kept for the next try"
+        );
         return;
     }
     let _ = std::fs::remove_file(note(dir));
@@ -119,23 +123,53 @@ mod live {
         std::fs::create_dir_all(&dir).unwrap();
         let before = super::get().expect("Explorer's taskbar");
         super::engage(&dir);
-        assert_eq!(super::get(), Some(true), "auto-hide on while the hide is wanted");
+        assert_eq!(
+            super::get(),
+            Some(true),
+            "auto-hide on while the hide is wanted"
+        );
         assert_eq!(super::noted(&dir), Some(before), "the user's value noted");
         super::engage(&dir);
-        assert_eq!(super::noted(&dir), Some(before), "a second engage keeps the first note");
+        assert_eq!(
+            super::noted(&dir),
+            Some(before),
+            "a second engage keeps the first note"
+        );
         super::release(&dir);
         assert_eq!(super::get(), Some(before), "the user's value is back");
         assert_eq!(super::noted(&dir), None, "and the note is gone");
         let _ = std::fs::remove_dir_all(&dir);
 
         let exe = std::env::current_exe().unwrap();
-        let name = format!("rustyfiles start ({})", std::env::var("USERNAME").unwrap_or_default());
-        let query = || std::process::Command::new("schtasks").args(["/Query", "/TN", &name]).output().map(|o| o.status.success()).unwrap_or(false);
+        let name = format!(
+            "rustyfiles start ({})",
+            std::env::var("USERNAME").unwrap_or_default()
+        );
+        let query = || {
+            std::process::Command::new("schtasks")
+                .args(["/Query", "/TN", &name])
+                .output()
+                .map(|o| o.status.success())
+                .unwrap_or(false)
+        };
         crate::dialogs::set_sign_in_task(&exe, true).expect("made without administrator rights");
         assert!(query(), "the task is there");
-        let xml = std::process::Command::new("schtasks").args(["/Query", "/TN", &name, "/XML"]).output().unwrap();
+        let xml = std::process::Command::new("schtasks")
+            .args(["/Query", "/TN", &name, "/XML"])
+            .output()
+            .unwrap();
         let xml = String::from_utf8_lossy(&xml.stdout).into_owned();
-        eprintln!("{}", xml.lines().filter(|l| l.contains("LogonTrigger") || l.contains("Priority") || l.contains("Command") || l.contains("Arguments") || l.contains("RunLevel")).collect::<Vec<_>>().join("\n"));
+        eprintln!(
+            "{}",
+            xml.lines()
+                .filter(|l| l.contains("LogonTrigger")
+                    || l.contains("Priority")
+                    || l.contains("Command")
+                    || l.contains("Arguments")
+                    || l.contains("RunLevel"))
+                .collect::<Vec<_>>()
+                .join("\n")
+        );
         crate::dialogs::set_sign_in_task(&exe, false).unwrap();
         assert!(!query(), "and gone");
     }

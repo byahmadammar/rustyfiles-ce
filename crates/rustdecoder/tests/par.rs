@@ -25,9 +25,26 @@ fn make(name: &str, codec: &[&str], vf: &str, extra: &[&str]) -> PathBuf {
         return out;
     }
     let tmp = out.with_file_name(format!("part-{name}"));
-    let tmp = tmp.with_file_name(format!("{}{:?}-{}", std::process::id(), std::thread::current().id(), tmp.file_name().unwrap().to_string_lossy()));
+    let tmp = tmp.with_file_name(format!(
+        "{}{:?}-{}",
+        std::process::id(),
+        std::thread::current().id(),
+        tmp.file_name().unwrap().to_string_lossy()
+    ));
     let status = Command::new("ffmpeg")
-        .args(["-y", "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=640x360:rate=30", "-t", "1", "-vf", vf])
+        .args([
+            "-y",
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=size=640x360:rate=30",
+            "-t",
+            "1",
+            "-vf",
+            vf,
+        ])
         .args(codec)
         .args(["-pix_fmt", "yuv420p"])
         .args(extra)
@@ -51,7 +68,10 @@ const HEVC: [&str; 4] = ["-c:v", "libx265", "-x265-params", "log-level=error"];
 fn without_pasp(clip: &Path, name: &str) -> PathBuf {
     let out = temp_dir().join(name);
     let mut b = std::fs::read(clip).unwrap();
-    let at = b.windows(4).position(|w| w == b"pasp").expect("the clip has no pasp box");
+    let at = b
+        .windows(4)
+        .position(|w| w == b"pasp")
+        .expect("the clip has no pasp box");
     b[at..at + 4].copy_from_slice(b"free");
     std::fs::write(&out, b).unwrap();
     out
@@ -82,7 +102,9 @@ fn square_pixels_display_the_coded_size() {
         return;
     }
     let clip = make("par_square.mp4", &H264, "null", &[]);
-    let Some((par, display)) = read(&clip) else { return };
+    let Some((par, display)) = read(&clip) else {
+        return;
+    };
     // ffmpeg writes no `pasp` for square pixels
     assert!(par.is_none() || par == Some((1, 1)), "{par:?}");
     assert_eq!(display, (640, 360));
@@ -95,18 +117,26 @@ fn h264_pasp_and_vui() {
         return;
     }
     let clip = make("par_h264_43.mp4", &H264, "setsar=4/3", &[]);
-    let Some((par, display)) = read(&clip) else { return };
+    let Some((par, display)) = read(&clip) else {
+        return;
+    };
     assert_eq!(par, Some((4, 3)), "pasp");
     assert_eq!(display, (853, 360));
     // the same clip with the box taken away: the SPS VUI says it
     let bare = without_pasp(&clip, "par_h264_43_nopasp.mp4");
-    let Some((par, display)) = read(&bare) else { return };
+    let Some((par, display)) = read(&bare) else {
+        return;
+    };
     assert_eq!(par, None);
     assert_eq!(display, (853, 360), "from the H.264 VUI");
     // a PAL pixel (aspect_ratio_idc 2, 12:11)
     let pal = make("par_h264_1211.mp4", &H264, "setsar=12/11", &[]);
     let bare = without_pasp(&pal, "par_h264_1211_nopasp.mp4");
-    assert_eq!(read(&bare).map(|r| r.1), Some((698, 360)), "12:11 from the table");
+    assert_eq!(
+        read(&bare).map(|r| r.1),
+        Some((698, 360)),
+        "12:11 from the table"
+    );
 }
 
 #[test]
@@ -116,11 +146,15 @@ fn hevc_pasp_and_vui() {
         return;
     }
     let clip = make("par_hevc_43.mp4", &HEVC, "setsar=4/3", &["-tag:v", "hvc1"]);
-    let Some((par, display)) = read(&clip) else { return };
+    let Some((par, display)) = read(&clip) else {
+        return;
+    };
     assert_eq!(par, Some((4, 3)), "pasp");
     assert_eq!(display, (853, 360));
     let bare = without_pasp(&clip, "par_hevc_43_nopasp.mp4");
-    let Some((par, display)) = read(&bare) else { return };
+    let Some((par, display)) = read(&bare) else {
+        return;
+    };
     assert_eq!(par, None);
     assert_eq!(display, (853, 360), "from the HEVC VUI");
 }
@@ -133,17 +167,28 @@ fn matroska_display_size() {
     }
     // 4/3 pixels
     let clip = make("par_h264_43.mkv", &H264, "setsar=4/3", &[]);
-    let Some((par, display)) = read(&clip) else { return };
+    let Some((par, display)) = read(&clip) else {
+        return;
+    };
     // (ffmpeg writes a DisplayWidth / DisplayHeight pair that is 4:3 pixels of 640x360)
     assert_eq!(par, Some((4, 3)), "DisplayWidth / DisplayHeight");
     assert_eq!(display, (853, 360));
     // a display aspect of 2:1 on a 16:9 picture
     let wide = make("par_hevc_21.mkv", &HEVC, "setsar=9/8", &[]);
-    let Some((_, display)) = read(&wide) else { return };
+    let Some((_, display)) = read(&wide) else {
+        return;
+    };
     assert_eq!(display, (720, 360));
     // VP9 in WebM has no codec VUI: the container's size is all there is
-    let webm = make("par_vp9_43.webm", &["-c:v", "libvpx-vp9", "-b:v", "1M"], "setsar=4/3", &[]);
-    let Some((par, display)) = read(&webm) else { return };
+    let webm = make(
+        "par_vp9_43.webm",
+        &["-c:v", "libvpx-vp9", "-b:v", "1M"],
+        "setsar=4/3",
+        &[],
+    );
+    let Some((par, display)) = read(&webm) else {
+        return;
+    };
     assert!(par.is_some());
     assert_eq!(display, (853, 360));
 }
@@ -151,7 +196,10 @@ fn matroska_display_size() {
 fn wait_for(what: &str, mut f: impl FnMut() -> bool) {
     let t0 = Instant::now();
     while !f() {
-        assert!(t0.elapsed() < Duration::from_secs(20), "timed out waiting for {what}");
+        assert!(
+            t0.elapsed() < Duration::from_secs(20),
+            "timed out waiting for {what}"
+        );
         std::thread::sleep(Duration::from_millis(5));
     }
 }
@@ -165,8 +213,22 @@ fn the_window_letterboxes_by_the_display_aspect() {
     }
     let clip = make("par_h264_43.mp4", &H264, "setsar=4/3", &[]);
     let bg = [0.0, 0.5, 1.0, 1.0];
-    let opts = WindowOptions { background: bg, audio: false, visible: false, autoplay: false, ..Default::default() };
-    let win = match VideoWindow::open(&clip, Placement::TopLevel { title: "rustdecoder par".into(), width: 800, height: 600 }, opts) {
+    let opts = WindowOptions {
+        background: bg,
+        audio: false,
+        visible: false,
+        autoplay: false,
+        ..Default::default()
+    };
+    let win = match VideoWindow::open(
+        &clip,
+        Placement::TopLevel {
+            title: "rustdecoder par".into(),
+            width: 800,
+            height: 600,
+        },
+        opts,
+    ) {
         Ok(w) => w,
         Err(rustdecoder::Error::Gpu(m)) => {
             eprintln!("skipped: {m}");
@@ -174,7 +236,9 @@ fn the_window_letterboxes_by_the_display_aspect() {
         }
         Err(e) => panic!("open: {e}"),
     };
-    wait_for("the first picture", || win.state().picture.is_some() && win.state().presented >= 2);
+    wait_for("the first picture", || {
+        win.state().picture.is_some() && win.state().presented >= 2
+    });
     let st = win.state();
     assert_eq!(st.video_size, (853, 360), "the size on show");
     assert_eq!(st.size, (800, 600));
@@ -187,10 +251,17 @@ fn the_window_letterboxes_by_the_display_aspect() {
         (0..3).all(|k| (m[k] - bg8[k] as f64).abs() < 1.5)
     };
     // bars above and below, the picture right up to the edge of the letterbox rectangle
-    assert!(is_bg(0) && is_bg(100) && is_bg(129) && is_bg(130), "bar above");
+    assert!(
+        is_bg(0) && is_bg(100) && is_bg(129) && is_bg(130),
+        "bar above"
+    );
     assert!(is_bg(470) && is_bg(500) && is_bg(599), "bar below");
     for y in [131, 132, 300, 467, 468] {
         assert!(!is_bg(y), "row {y} should be picture");
     }
-    eprintln!("853x360 in 800x600: picture rows {}..{}", want.1, want.1 + want.3 as i32);
+    eprintln!(
+        "853x360 in 800x600: picture rows {}..{}",
+        want.1,
+        want.1 + want.3 as i32
+    );
 }

@@ -77,12 +77,23 @@ impl TileLayout {
 
     /// The tile's height for a label of `lines` lines (0 for none).
     pub fn height(&self, lines: usize) -> u32 {
-        self.top + self.icon + if lines == 0 { self.pad } else { self.gap + lines as u32 * self.line_h + self.pad }
+        self.top
+            + self.icon
+            + if lines == 0 {
+                self.pad
+            } else {
+                self.gap + lines as u32 * self.line_h + self.pad
+            }
     }
 
     /// The tile for the cell at (`left`, `top`) in canvas pixels, `lines` tall.
     pub fn rect(&self, cell_left: i32, cell_top: i32, lines: usize) -> Rect {
-        Rect::from_size(cell_left + self.margin as i32, cell_top + self.margin as i32, self.tile_w, self.height(lines))
+        Rect::from_size(
+            cell_left + self.margin as i32,
+            cell_top + self.margin as i32,
+            self.tile_w,
+            self.height(lines),
+        )
     }
 
     /// What a click or the rubber band must touch before the label's lines are known: as tall as a two-line tile.
@@ -111,10 +122,23 @@ mod tests {
     #[test]
     fn the_medium_tile_at_100_percent() {
         let t = TileLayout::new(metrics(IconSize::Medium, 100), 100);
-        assert_eq!((t.margin, t.tile_w, t.icon, t.top, t.gap, t.pad, t.text_pad, t.font, t.line_h), (1, 73, 48, 5, 3, 2, 1, 12, 15));
-        assert_eq!(t.icon_at(), (12, 5), "the picture is centred in the tile, 6 pixels under the cell's top with the margin");
+        assert_eq!(
+            (
+                t.margin, t.tile_w, t.icon, t.top, t.gap, t.pad, t.text_pad, t.font, t.line_h
+            ),
+            (1, 73, 48, 5, 3, 2, 1, 12, 15)
+        );
+        assert_eq!(
+            t.icon_at(),
+            (12, 5),
+            "the picture is centred in the tile, 6 pixels under the cell's top with the margin"
+        );
         assert_eq!(t.label_top(), 5 + 48 + 3);
-        assert_eq!(t.text_w(), 71, "as wide as Explorer's labels in the 75 pixel cell");
+        assert_eq!(
+            t.text_w(),
+            71,
+            "as wide as Explorer's labels in the 75 pixel cell"
+        );
         assert_eq!(t.height(1), 5 + 48 + 3 + 15 + 2);
         assert_eq!(t.height(2), 5 + 48 + 3 + 30 + 2);
         assert_eq!(t.height(0), 5 + 48 + 2);
@@ -142,7 +166,14 @@ mod tests {
             }
         }
         // a nonsense scale and a metrics of zero do not panic
-        let z = TileLayout::new(GridMetrics { icon_px: 0, pitch_x: 0, pitch_y: 0 }, 0);
+        let z = TileLayout::new(
+            GridMetrics {
+                icon_px: 0,
+                pitch_x: 0,
+                pitch_y: 0,
+            },
+            0,
+        );
         assert_eq!((z.tile_w, z.text_w()), (0, 0));
     }
 
@@ -152,9 +183,20 @@ mod tests {
         // 5 + 48 + 3 + 30 + 2 = 88 tall from y = 1 would end at 89; the next row's tile starts at 75 + 1
         assert_eq!(t.hit(0, 0), Rect::from_size(1, 1, 73, 75));
         // on Windows' own grid (99 down) the two-line tile fits in its cell and nothing is cut
-        let w = TileLayout::new(rf_core::desktop::grid::metrics_spaced(IconSize::Medium, 100, Some(rf_core::desktop::grid::Spacing::WINDOWS_11)), 100);
+        let w = TileLayout::new(
+            rf_core::desktop::grid::metrics_spaced(
+                IconSize::Medium,
+                100,
+                Some(rf_core::desktop::grid::Spacing::WINDOWS_11),
+            ),
+            100,
+        );
         assert_eq!(w.hit(0, 0), w.rect(0, 0, 2));
-        assert_eq!(t.hit_for(0, 0, 1), t.rect(0, 0, 1), "a one-line label's tile (73 tall from y = 1) fits in its cell: no cut");
+        assert_eq!(
+            t.hit_for(0, 0, 1),
+            t.rect(0, 0, 1),
+            "a one-line label's tile (73 tall from y = 1) fits in its cell: no cut"
+        );
         assert!(t.hit(0, 0).height() > t.hit_for(0, 0, 1).height());
     }
 
@@ -172,7 +214,14 @@ mod tests {
             }
         }
         // a metrics of zero is not cut (and does not panic)
-        let z = TileLayout::new(GridMetrics { icon_px: 0, pitch_x: 0, pitch_y: 0 }, 100);
+        let z = TileLayout::new(
+            GridMetrics {
+                icon_px: 0,
+                pitch_x: 0,
+                pitch_y: 0,
+            },
+            100,
+        );
         let _ = z.hit_for(0, 0, 2);
     }
 }

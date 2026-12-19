@@ -27,8 +27,12 @@ pub fn cards(p: &Palette, s: &Settings) -> Vec<AnyElement> {
         p,
         L::MapPin,
         t!("Konumumu kullan"),
-        Some(t!("Bilgisayarın yaklaşık konumu (yaklaşık bir kilometreye yuvarlanmış) Windows'tan istenir ve hava durumunu almak için Open-Meteo'ya gönderilir; başka hiçbir yere gönderilmez.")),
-        switch("dock-weather-location", p, on, move |_, cx| settings::update(cx, |s| s.dock_weather_location = !on)),
+        Some(t!(
+            "Bilgisayarın yaklaşık konumu (yaklaşık bir kilometreye yuvarlanmış) Windows'tan istenir ve hava durumunu almak için Open-Meteo'ya gönderilir; başka hiçbir yere gönderilmez."
+        )),
+        switch("dock-weather-location", p, on, move |_, cx| {
+            settings::update(cx, |s| s.dock_weather_location = !on)
+        }),
     )];
     if refusal_line_shown(on, rf_win::weather_location::windows_permission_cached()) {
         out.push(card(
@@ -55,7 +59,13 @@ mod tests {
     fn the_refusal_line_needs_the_switch_on_and_a_known_refusal() {
         assert!(refusal_line_shown(true, Permission::Denied));
         assert!(!refusal_line_shown(true, Permission::Allowed));
-        assert!(!refusal_line_shown(true, Permission::Unknown), "an unreadable setting is not a refusal");
-        assert!(!refusal_line_shown(false, Permission::Denied), "nothing is said to a user who did not ask");
+        assert!(
+            !refusal_line_shown(true, Permission::Unknown),
+            "an unreadable setting is not a refusal"
+        );
+        assert!(
+            !refusal_line_shown(false, Permission::Denied),
+            "nothing is said to a user who did not ask"
+        );
     }
 }

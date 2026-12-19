@@ -35,8 +35,12 @@ fn main() {
         eprintln!("usage: open_handover_probe <rustyfiles.exe> [runs]");
         std::process::exit(2);
     };
-    if std::env::var_os("RUSTYFILES_INSTANCE").is_none() || std::env::var_os("RUSTYFILES_CONFIG_DIR").is_none() {
-        eprintln!("refusing to run: RUSTYFILES_INSTANCE and RUSTYFILES_CONFIG_DIR must be set, so that the user's own rustyfiles is never reached");
+    if std::env::var_os("RUSTYFILES_INSTANCE").is_none()
+        || std::env::var_os("RUSTYFILES_CONFIG_DIR").is_none()
+    {
+        eprintln!(
+            "refusing to run: RUSTYFILES_INSTANCE and RUSTYFILES_CONFIG_DIR must be set, so that the user's own rustyfiles is never reached"
+        );
         std::process::exit(2);
     }
     let runs: usize = args.get(1).and_then(|s| s.parse().ok()).unwrap_or(10);
@@ -56,7 +60,10 @@ fn main() {
     // wait for the pipe to be up
     let up = Instant::now();
     while !send_to(&app, "probe: hello") {
-        assert!(up.elapsed() < Duration::from_secs(3), "the pipe never came up");
+        assert!(
+            up.elapsed() < Duration::from_secs(3),
+            "the pipe never came up"
+        );
         std::thread::sleep(Duration::from_millis(10));
     }
     let _ = rx.recv_timeout(Duration::from_secs(3));
@@ -65,8 +72,13 @@ fn main() {
     for i in 0..runs {
         // PIPE
         let t0 = Instant::now();
-        assert!(send_to(&app, "::{20D04FE0-3AEA-1069-A2D8-08002B30309D}"), "pipe write failed");
-        let (_, at) = rx.recv_timeout(Duration::from_secs(3)).expect("the line did not arrive");
+        assert!(
+            send_to(&app, "::{20D04FE0-3AEA-1069-A2D8-08002B30309D}"),
+            "pipe write failed"
+        );
+        let (_, at) = rx
+            .recv_timeout(Duration::from_secs(3))
+            .expect("the line did not arrive");
         pipe_ms.push(at.duration_since(t0).as_secs_f64() * 1000.0);
 
         // PROCESS
@@ -79,10 +91,16 @@ fn main() {
             .spawn()
             .expect("could not start the program");
         let got = rx.recv_timeout(Duration::from_secs(30));
-        let msg_at = got.as_ref().map(|(_, at)| at.duration_since(t0).as_secs_f64() * 1000.0).unwrap_or(f64::NAN);
+        let msg_at = got
+            .as_ref()
+            .map(|(_, at)| at.duration_since(t0).as_secs_f64() * 1000.0)
+            .unwrap_or(f64::NAN);
         let status = child.wait().expect("wait");
         let exit_at = t0.elapsed().as_secs_f64() * 1000.0;
-        println!("run {i}: pipe {:.2} ms | process: line after {:.0} ms, ended after {:.0} ms ({status})", pipe_ms[i], msg_at, exit_at);
+        println!(
+            "run {i}: pipe {:.2} ms | process: line after {:.0} ms, ended after {:.0} ms ({status})",
+            pipe_ms[i], msg_at, exit_at
+        );
         proc_msg_ms.push(msg_at);
         proc_exit_ms.push(exit_at);
     }

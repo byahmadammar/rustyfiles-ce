@@ -20,8 +20,9 @@ use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx};
 use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook};
 use windows::Win32::UI::WindowsAndMessaging::{
-    DispatchMessageW, EVENT_OBJECT_SHOW, GA_ROOT, GetAncestor, GetMessageW, KillTimer, MSG, OBJID_WINDOW, PostMessageW, SW_HIDE, SW_SHOW, SetTimer, ShowWindow,
-    TranslateMessage, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_CLOSE, WM_TIMER,
+    DispatchMessageW, EVENT_OBJECT_SHOW, GA_ROOT, GetAncestor, GetMessageW, KillTimer, MSG,
+    OBJID_WINDOW, PostMessageW, SW_HIDE, SW_SHOW, SetTimer, ShowWindow, TranslateMessage,
+    WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_CLOSE, WM_TIMER,
 };
 
 /// Where an Explorer window was: its folder, and the item selected in it.
@@ -43,7 +44,10 @@ const SETTLE: Duration = Duration::from_millis(600);
 const GIVE_UP: Duration = Duration::from_secs(4);
 
 fn now_ms() -> u64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
 }
 
 /// Leaves the Explorer windows that appear in the next `d` alone: rustyfiles is opening Explorer itself (a place it hands back,
@@ -65,7 +69,10 @@ pub fn set(on: bool, found: impl Fn(Caught) + Send + 'static) {
     if STARTED.swap(true, Ordering::Relaxed) {
         return;
     }
-    std::thread::Builder::new().name("explorer-catch".into()).spawn(run).ok();
+    std::thread::Builder::new()
+        .name("explorer-catch".into())
+        .spawn(run)
+        .ok();
 }
 
 thread_local! {
@@ -74,12 +81,26 @@ thread_local! {
     static WAITING: std::cell::RefCell<Vec<(isize, Instant)>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
-unsafe extern "system" fn on_show(_: HWINEVENTHOOK, _: u32, hwnd: HWND, id_object: i32, id_child: i32, _: u32, _: u32) {
-    if id_object != OBJID_WINDOW.0 || id_child != 0 || hwnd.is_invalid() || !ON.load(Ordering::Relaxed) {
+unsafe extern "system" fn on_show(
+    _: HWINEVENTHOOK,
+    _: u32,
+    hwnd: HWND,
+    id_object: i32,
+    id_child: i32,
+    _: u32,
+    _: u32,
+) {
+    if id_object != OBJID_WINDOW.0
+        || id_child != 0
+        || hwnd.is_invalid()
+        || !ON.load(Ordering::Relaxed)
+    {
         return;
     }
     // top-level Explorer frames only
-    if unsafe { GetAncestor(hwnd, GA_ROOT) } != hwnd || crate::look::target::class_of(hwnd) != "CabinetWClass" {
+    if unsafe { GetAncestor(hwnd, GA_ROOT) } != hwnd
+        || crate::look::target::class_of(hwnd) != "CabinetWClass"
+    {
         return;
     }
     let key = hwnd.0 as isize;
@@ -107,7 +128,15 @@ fn give_back(key: isize) {
 fn run() {
     let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
     let hook = unsafe {
-        SetWinEventHook(EVENT_OBJECT_SHOW, EVENT_OBJECT_SHOW, None, Some(on_show), 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS)
+        SetWinEventHook(
+            EVENT_OBJECT_SHOW,
+            EVENT_OBJECT_SHOW,
+            None,
+            Some(on_show),
+            0,
+            0,
+            WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS,
+        )
     };
     if hook.is_invalid() {
         log::warn!("explorer catch: the window hook could not be set");
@@ -130,7 +159,13 @@ fn run() {
 }
 
 fn look_at_waiting() {
-    let due: Vec<(isize, Instant)> = WAITING.with(|w| w.borrow().iter().copied().filter(|(_, t)| t.elapsed() >= SETTLE).collect());
+    let due: Vec<(isize, Instant)> = WAITING.with(|w| {
+        w.borrow()
+            .iter()
+            .copied()
+            .filter(|(_, t)| t.elapsed() >= SETTLE)
+            .collect()
+    });
     for (key, first) in due {
         if !ON.load(Ordering::Relaxed) {
             // switched off meanwhile: every window still waiting is shown again
@@ -190,10 +225,22 @@ mod tests {
 
     #[test]
     fn a_selected_item_of_the_folder_is_selected_and_anything_else_opens_the_folder() {
-        let c = |f: &str, s: Option<&str>| Caught { folder: PathBuf::from(f), selected: s.map(PathBuf::from) };
-        assert_eq!(args_for(&c(r"C:\Downloads", Some(r"C:\Downloads\a.zip"))), vec![std::ffi::OsString::from(r"/select,C:\Downloads\a.zip")]);
-        assert_eq!(args_for(&c(r"C:\Downloads", None)), vec![std::ffi::OsString::from(r"C:\Downloads")]);
+        let c = |f: &str, s: Option<&str>| Caught {
+            folder: PathBuf::from(f),
+            selected: s.map(PathBuf::from),
+        };
+        assert_eq!(
+            args_for(&c(r"C:\Downloads", Some(r"C:\Downloads\a.zip"))),
+            vec![std::ffi::OsString::from(r"/select,C:\Downloads\a.zip")]
+        );
+        assert_eq!(
+            args_for(&c(r"C:\Downloads", None)),
+            vec![std::ffi::OsString::from(r"C:\Downloads")]
+        );
         // (a selection outside the folder, as a search's would be: the folder)
-        assert_eq!(args_for(&c(r"C:\Downloads", Some(r"D:\x\a.zip"))), vec![std::ffi::OsString::from(r"C:\Downloads")]);
+        assert_eq!(
+            args_for(&c(r"C:\Downloads", Some(r"D:\x\a.zip"))),
+            vec![std::ffi::OsString::from(r"C:\Downloads")]
+        );
     }
 }

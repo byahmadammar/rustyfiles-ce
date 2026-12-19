@@ -10,7 +10,10 @@ fn gray_limited_bt709() {
     let b = to_bgra(&Frame::yuv420_solid(16, 16, 126, 128, 128), 8, 8);
     assert_eq!(b.len(), 8 * 8 * 4);
     let (r, g, bl, a) = px(&b, 8, 3, 3);
-    assert!((r as i32 - 128).abs() <= 1 && r == g && g == bl && a == 255, "{r} {g} {bl}");
+    assert!(
+        (r as i32 - 128).abs() <= 1 && r == g && g == bl && a == 255,
+        "{r} {g} {bl}"
+    );
 }
 
 #[test]
@@ -35,5 +38,9 @@ fn decoded_frame_scales() {
     let b = to_bgra(&f, 80, 45);
     assert_eq!(b.len(), 80 * 45 * 4);
     let first = px(&b, 80, 0, 0);
-    assert!((0..45).step_by(5).any(|y| (0..80).step_by(5).any(|x| px(&b, 80, x, y) != first)));
+    assert!(
+        (0..45)
+            .step_by(5)
+            .any(|y| (0..80).step_by(5).any(|x| px(&b, 80, x, y) != first))
+    );
 }

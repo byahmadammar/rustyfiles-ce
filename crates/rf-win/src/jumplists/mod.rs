@@ -50,16 +50,25 @@ pub struct AppKey {
 
 impl AppKey {
     pub fn from_aumid(aumid: impl Into<String>) -> Self {
-        AppKey { aumid: Some(aumid.into()), exe: None }
+        AppKey {
+            aumid: Some(aumid.into()),
+            exe: None,
+        }
     }
 
     pub fn from_exe(exe: impl Into<PathBuf>) -> Self {
-        AppKey { aumid: None, exe: Some(exe.into()) }
+        AppKey {
+            aumid: None,
+            exe: Some(exe.into()),
+        }
     }
 
     /// A pin of the Windows taskbar: both its AppUserModelID and its program, when it has them.
     pub fn from_pin(p: &PinnedApp) -> Self {
-        AppKey { aumid: p.aumid.clone(), exe: p.exe.as_ref().map(PathBuf::from) }
+        AppKey {
+            aumid: p.aumid.clone(),
+            exe: p.exe.as_ref().map(PathBuf::from),
+        }
     }
 
     /// An app of the middle island. Its `key` is the AppUserModelID, else the program path (lower case; the hash upper-cases anyway),
@@ -77,7 +86,9 @@ impl AppKey {
         // the dock's key is the path in lower case; the launch path, when it is the same path, has the program's own spelling, which is
         // what the hash is made of (a lower-cased "İ" is not the letter it came from)
         if let Some(Launch::Exe { path, .. }) = &a.launch
-            && k.exe.as_ref().is_none_or(|e| e.to_string_lossy().to_lowercase() == path.to_string_lossy().to_lowercase())
+            && k.exe.as_ref().is_none_or(|e| {
+                e.to_string_lossy().to_lowercase() == path.to_string_lossy().to_lowercase()
+            })
         {
             k.exe = Some(path.clone());
         }
@@ -109,7 +120,12 @@ pub enum JumpTarget {
     /// Open this file or folder with its default handler.
     File(PathBuf),
     /// Run a program (or, with no program, a packaged app by its AppUserModelID) with these arguments.
-    Link { program: PathBuf, arguments: String, working_dir: Option<PathBuf>, aumid: Option<String> },
+    Link {
+        program: PathBuf,
+        arguments: String,
+        working_dir: Option<PathBuf>,
+        aumid: Option<String>,
+    },
     /// A line between groups of tasks.
     Separator,
 }
@@ -140,7 +156,11 @@ pub struct JumpList {
 
 impl JumpList {
     pub fn is_empty(&self) -> bool {
-        self.tasks.is_empty() && self.custom.iter().all(|c| c.items.is_empty()) && self.pinned.is_empty() && self.recent.is_empty() && self.frequent.is_empty()
+        self.tasks.is_empty()
+            && self.custom.iter().all(|c| c.items.is_empty())
+            && self.pinned.is_empty()
+            && self.recent.is_empty()
+            && self.frequent.is_empty()
     }
 
     /// The automatic items the taskbar would show for the app: its Frequent items when it asked for those alone, none when its own
@@ -194,7 +214,13 @@ pub trait Backend {
     /// Loads each blob as a shell link; `None` for one that is not (or when the shell did not answer in `within`).
     fn links(&self, blobs: Vec<Vec<u8>>, within: Duration) -> Option<Vec<Option<LinkFacts>>>;
     /// The app's automatic list from the shell; `None` when the shell did not answer in `within`, `Err` when it cannot be had.
-    fn documents(&self, app_id: &str, which: AutoList, wanted: u32, within: Duration) -> Option<anyhow::Result<Vec<LinkFacts>>>;
+    fn documents(
+        &self,
+        app_id: &str,
+        which: AutoList,
+        wanted: u32,
+        within: Duration,
+    ) -> Option<anyhow::Result<Vec<LinkFacts>>>;
     fn disk(&self) -> &dyn Disk;
     fn known_folders(&self) -> Vec<(String, PathBuf)>;
 }
@@ -204,7 +230,11 @@ pub struct Real;
 
 impl Backend for Real {
     fn file(&self, extension: &str, stem: &str) -> Option<Vec<u8>> {
-        let dir = appid::recent_root()?.join(if extension == appid::AUTOMATIC_EXT { "AutomaticDestinations" } else { "CustomDestinations" });
+        let dir = appid::recent_root()?.join(if extension == appid::AUTOMATIC_EXT {
+            "AutomaticDestinations"
+        } else {
+            "CustomDestinations"
+        });
         read_shared(&dir.join(format!("{stem}.{extension}")))
     }
 
@@ -212,7 +242,13 @@ impl Backend for Real {
         crate::sta::call(within, move || lnk::read_links(&blobs))
     }
 
-    fn documents(&self, app_id: &str, which: AutoList, wanted: u32, within: Duration) -> Option<anyhow::Result<Vec<LinkFacts>>> {
+    fn documents(
+        &self,
+        app_id: &str,
+        which: AutoList,
+        wanted: u32,
+        within: Duration,
+    ) -> Option<anyhow::Result<Vec<LinkFacts>>> {
         let id = app_id.to_string();
         crate::sta::call(within, move || lnk::read_documents(&id, which, wanted))
     }
@@ -248,7 +284,12 @@ pub fn read(app: &AppKey, limit: usize) -> JumpList {
 }
 
 /// [`read`] with a backend and a budget of the caller's choosing, and the [`Report`].
-pub fn read_detailed(be: &dyn Backend, app: &AppKey, limit: usize, budget: Duration) -> (JumpList, Report) {
+pub fn read_detailed(
+    be: &dyn Backend,
+    app: &AppKey,
+    limit: usize,
+    budget: Duration,
+) -> (JumpList, Report) {
     let started = Instant::now();
     let mut rep = Report::default();
     let mut list = JumpList::default();
@@ -258,7 +299,11 @@ pub fn read_detailed(be: &dyn Backend, app: &AppKey, limit: usize, budget: Durat
     let left = || budget.saturating_sub(started.elapsed());
 
     // 1. which identity names a file
-    let cands = appid::candidates(app.aumid.as_deref(), app.exe.as_deref(), &be.known_folders());
+    let cands = appid::candidates(
+        app.aumid.as_deref(),
+        app.exe.as_deref(),
+        &be.known_folders(),
+    );
     rep.candidates = cands.len();
     let mut chosen = None;
     let (mut auto_bytes, mut custom_bytes) = (None, None);
@@ -272,7 +317,9 @@ pub fn read_detailed(be: &dyn Backend, app: &AppKey, limit: usize, budget: Durat
             break;
         }
     }
-    let Some(chosen) = chosen else { return (list, finish(rep, started)) };
+    let Some(chosen) = chosen else {
+        return (list, finish(rep, started));
+    };
     // a file that does not parse may have been caught in the middle of Explorer's rewrite: once more after a short pause
     let stem = appid::file_stem(chosen.id);
     let read_again = |ext: &str| {
@@ -284,7 +331,9 @@ pub fn read_detailed(be: &dyn Backend, app: &AppKey, limit: usize, budget: Durat
     {
         auto_bytes = Some(again);
     }
-    if custom_bytes.as_deref().is_some_and(|b| b.len() > 24 && !custom::parse(b).complete)
+    if custom_bytes
+        .as_deref()
+        .is_some_and(|b| b.len() > 24 && !custom::parse(b).complete)
         && let Some(again) = read_again(appid::CUSTOM_EXT)
     {
         custom_bytes = Some(again);
@@ -300,7 +349,12 @@ pub fn read_detailed(be: &dyn Backend, app: &AppKey, limit: usize, budget: Durat
     if let Some(b) = &custom_bytes {
         let f = custom::parse(b);
         rep.custom_complete = Some(f.complete);
-        let (r, q) = (f.categories.iter().any(|c| c.kind == CategoryKind::Recent), f.categories.iter().any(|c| c.kind == CategoryKind::Frequent));
+        let (r, q) = (
+            f.categories.iter().any(|c| c.kind == CategoryKind::Recent),
+            f.categories
+                .iter()
+                .any(|c| c.kind == CategoryKind::Frequent),
+        );
         list.which = match (r, q) {
             (true, true) => Which::Both,
             (true, false) => Which::Recent,
@@ -314,7 +368,11 @@ pub fn read_detailed(be: &dyn Backend, app: &AppKey, limit: usize, budget: Durat
             if matches!(c.kind, CategoryKind::Tasks | CategoryKind::Named(_)) {
                 // twice the limit per category (repeats, separators and dead entries are dropped later), and a cap over all of them
                 let room = MAX_CUSTOM_LINKS.saturating_sub(custom_blobs.len());
-                for l in c.links.iter().take(limit.saturating_mul(2).max(limit).min(room)) {
+                for l in c
+                    .links
+                    .iter()
+                    .take(limit.saturating_mul(2).max(limit).min(room))
+                {
                     custom_blobs.push((i, l.clone()));
                 }
             }
@@ -332,7 +390,8 @@ pub fn read_detailed(be: &dyn Backend, app: &AppKey, limit: usize, budget: Durat
         rep.destlist_version = Some(dl.version);
         rep.destlist_entries = dl.entries.len();
         let pins: Vec<destlist::DestEntry> = dl.pinned().into_iter().take(limit).cloned().collect();
-        let recent: Vec<destlist::DestEntry> = dl.recent().into_iter().take(limit).cloned().collect();
+        let recent: Vec<destlist::DestEntry> =
+            dl.recent().into_iter().take(limit).cloned().collect();
         for e in pins {
             pinned_blobs.push(streams.get(e.number).unwrap_or_default());
             pinned_entries.push(e);
@@ -364,7 +423,9 @@ pub fn read_detailed(be: &dyn Backend, app: &AppKey, limit: usize, budget: Durat
     let mut seen_cat: Vec<(usize, Vec<JumpItem>)> = Vec::new();
     for (k, (ci, _)) in custom_blobs.iter().enumerate() {
         let role = Role::Task;
-        let Some(item) = fact(k).and_then(|f| lnk::to_item(&f, role, disk)) else { continue };
+        let Some(item) = fact(k).and_then(|f| lnk::to_item(&f, role, disk)) else {
+            continue;
+        };
         match seen_cat.iter_mut().find(|(i, _)| i == ci) {
             Some((_, v)) => v.push(item),
             None => seen_cat.push((*ci, vec![item])),
@@ -377,7 +438,10 @@ pub fn read_detailed(be: &dyn Backend, app: &AppKey, limit: usize, budget: Durat
         }
         match &cats[ci].kind {
             CategoryKind::Tasks => list.tasks = items,
-            CategoryKind::Named(n) => list.custom.push(JumpCategory { name: n.clone(), items }),
+            CategoryKind::Named(n) => list.custom.push(JumpCategory {
+                name: n.clone(),
+                items,
+            }),
             _ => {}
         }
     }
@@ -401,9 +465,14 @@ pub fn read_detailed(be: &dyn Backend, app: &AppKey, limit: usize, budget: Durat
             }
             match be.documents(app_id, which, limit as u32, left()) {
                 None => rep.out_of_time = true,
-                Some(Err(e)) => log::debug!("jumplists: the shell's {which:?} list could not be had ({e})"),
+                Some(Err(e)) => {
+                    log::debug!("jumplists: the shell's {which:?} list could not be had ({e})")
+                }
                 Some(Ok(v)) => {
-                    let items: Vec<JumpItem> = v.iter().filter_map(|f| lnk::to_item(f, Role::Document, disk)).collect();
+                    let items: Vec<JumpItem> = v
+                        .iter()
+                        .filter_map(|f| lnk::to_item(f, Role::Document, disk))
+                        .collect();
                     if which == AutoList::Recent {
                         rep.recent_answered = true;
                         list.recent = items;
@@ -441,13 +510,26 @@ fn finish(mut rep: Report, started: Instant) -> Report {
 
 /// An entry the shell link of which could not be had still names a path.
 fn path_only(e: &destlist::DestEntry) -> Option<LinkFacts> {
-    (!e.path.is_empty()).then(|| LinkFacts { target: Some(PathBuf::from(&e.path)), ..Default::default() })
+    (!e.path.is_empty()).then(|| LinkFacts {
+        target: Some(PathBuf::from(&e.path)),
+        ..Default::default()
+    })
 }
 
 fn key_of(i: &JumpItem) -> String {
     match &i.target {
         JumpTarget::File(p) => format!("f:{}", p.to_string_lossy().to_lowercase()),
-        JumpTarget::Link { program, arguments, aumid, .. } => format!("l:{}|{}|{}", program.to_string_lossy().to_lowercase(), arguments, aumid.as_deref().unwrap_or("")),
+        JumpTarget::Link {
+            program,
+            arguments,
+            aumid,
+            ..
+        } => format!(
+            "l:{}|{}|{}",
+            program.to_string_lossy().to_lowercase(),
+            arguments,
+            aumid.as_deref().unwrap_or("")
+        ),
         JumpTarget::Separator => "sep".into(),
     }
 }
@@ -461,7 +543,11 @@ fn tidy(items: Vec<JumpItem>, limit: usize) -> Vec<JumpItem> {
     for it in items {
         let sep = it.target == JumpTarget::Separator;
         if sep {
-            if out.is_empty() || out.last().is_some_and(|l| l.target == JumpTarget::Separator) {
+            if out.is_empty()
+                || out
+                    .last()
+                    .is_some_and(|l| l.target == JumpTarget::Separator)
+            {
                 continue;
             }
         } else {
@@ -472,7 +558,10 @@ fn tidy(items: Vec<JumpItem>, limit: usize) -> Vec<JumpItem> {
         }
         out.push(it);
     }
-    while out.last().is_some_and(|l| l.target == JumpTarget::Separator) {
+    while out
+        .last()
+        .is_some_and(|l| l.target == JumpTarget::Separator)
+    {
         out.pop();
     }
     out
@@ -499,8 +588,12 @@ fn automatic_file_looks_torn(bytes: &[u8]) -> bool {
     if bytes.is_empty() {
         return false;
     }
-    let Ok(mut cf) = cfb::CompoundFile::open(std::io::Cursor::new(bytes)) else { return true };
-    let Ok(s) = cf.open_stream("/DestList") else { return false };
+    let Ok(mut cf) = cfb::CompoundFile::open(std::io::Cursor::new(bytes)) else {
+        return true;
+    };
+    let Ok(s) = cf.open_stream("/DestList") else {
+        return false;
+    };
     let mut raw = Vec::new();
     if s.take(MAX_FILE).read_to_end(&mut raw).is_err() {
         return true;
@@ -512,7 +605,11 @@ fn automatic_file_looks_torn(bytes: &[u8]) -> bool {
 pub fn read_destlist(bytes: &[u8]) -> Option<(destlist::DestList, Streams<'_>)> {
     let mut cf = cfb::CompoundFile::open(std::io::Cursor::new(bytes)).ok()?;
     let mut raw = Vec::new();
-    cf.open_stream("/DestList").ok()?.take(MAX_FILE).read_to_end(&mut raw).ok()?;
+    cf.open_stream("/DestList")
+        .ok()?
+        .take(MAX_FILE)
+        .read_to_end(&mut raw)
+        .ok()?;
     let dl = destlist::parse(&raw)?;
     Some((dl, Streams { cf }))
 }
@@ -548,9 +645,17 @@ impl Starter for ShellStarter {
 pub fn launch_for(item: &JumpItem) -> Option<Launch> {
     match &item.target {
         JumpTarget::File(p) => Some(Launch::Link(p.clone())),
-        JumpTarget::Link { program, arguments, aumid, .. } => {
+        JumpTarget::Link {
+            program,
+            arguments,
+            aumid,
+            ..
+        } => {
             if !program.as_os_str().is_empty() {
-                Some(Launch::Exe { path: program.clone(), args: arguments.clone() })
+                Some(Launch::Exe {
+                    path: program.clone(),
+                    args: arguments.clone(),
+                })
             } else {
                 aumid.clone().map(Launch::Packaged)
             }
@@ -561,7 +666,12 @@ pub fn launch_for(item: &JumpItem) -> Option<Launch> {
 
 pub fn open_with(starter: &dyn Starter, item: &JumpItem) -> anyhow::Result<()> {
     // a packaged app's task with arguments: the activation manager takes them, the dock's `Launch` does not carry them
-    if let JumpTarget::Link { program, arguments, aumid: Some(aumid), .. } = &item.target
+    if let JumpTarget::Link {
+        program,
+        arguments,
+        aumid: Some(aumid),
+        ..
+    } = &item.target
         && program.as_os_str().is_empty()
         && !arguments.is_empty()
     {

@@ -38,7 +38,11 @@ impl Activation {
 /// guess in that direction costs a click that takes the foreground, a wrong guess in the other would cost an icon that cannot be
 /// used from the keyboard.
 pub fn on_mouse_activate(cursor: (i32, i32), hot: &[Rect], known: bool) -> Activation {
-    if !known || hot.iter().any(|r| r.contains(cursor.0, cursor.1)) { Activation::Activate } else { Activation::NoActivate }
+    if !known || hot.iter().any(|r| r.contains(cursor.0, cursor.1)) {
+        Activation::Activate
+    } else {
+        Activation::NoActivate
+    }
 }
 
 #[cfg(test)]
@@ -48,17 +52,38 @@ mod tests {
     #[test]
     fn a_press_on_an_icon_activates() {
         let hot = [Rect::new(10, 10, 90, 100), Rect::new(10, 110, 90, 200)];
-        assert_eq!(on_mouse_activate((50, 50), &hot, true), Activation::Activate);
-        assert_eq!(on_mouse_activate((50, 150), &hot, true), Activation::Activate);
-        assert_eq!(on_mouse_activate((10, 10), &hot, true), Activation::Activate, "the top-left pixel is inside");
+        assert_eq!(
+            on_mouse_activate((50, 50), &hot, true),
+            Activation::Activate
+        );
+        assert_eq!(
+            on_mouse_activate((50, 150), &hot, true),
+            Activation::Activate
+        );
+        assert_eq!(
+            on_mouse_activate((10, 10), &hot, true),
+            Activation::Activate,
+            "the top-left pixel is inside"
+        );
     }
 
     #[test]
     fn a_press_on_empty_space_does_not() {
         let hot = [Rect::new(10, 10, 90, 100)];
-        assert_eq!(on_mouse_activate((500, 500), &hot, true), Activation::NoActivate);
-        assert_eq!(on_mouse_activate((90, 50), &hot, true), Activation::NoActivate, "the right edge is outside");
-        assert_eq!(on_mouse_activate((50, 100), &hot, true), Activation::NoActivate, "the bottom edge is outside");
+        assert_eq!(
+            on_mouse_activate((500, 500), &hot, true),
+            Activation::NoActivate
+        );
+        assert_eq!(
+            on_mouse_activate((90, 50), &hot, true),
+            Activation::NoActivate,
+            "the right edge is outside"
+        );
+        assert_eq!(
+            on_mouse_activate((50, 100), &hot, true),
+            Activation::NoActivate,
+            "the bottom edge is outside"
+        );
     }
 
     #[test]

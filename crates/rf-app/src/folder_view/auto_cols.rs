@@ -55,7 +55,9 @@ const KINDS: usize = 48;
 /// The width of an automatic column: for its widest text and for its heading, whichever needs more. `air`: the room towards the
 /// next column (none for a right-aligned column, whose text ends at the column's end). Pure.
 pub(super) fn fit(content: f32, heading: f32, air: f32) -> f32 {
-    ((content + air).max(heading + ARROW) + PAD).ceil().clamp(NARROWEST, WIDEST)
+    ((content + air).max(heading + ARROW) + PAD)
+        .ceil()
+        .clamp(NARROWEST, WIDEST)
 }
 
 /// Whether the column at `ix` (of `FolderView::col_widths`) is automatic, from its stored width. Pure.
@@ -111,7 +113,11 @@ pub(super) fn kinds<'a>(entries: impl Iterator<Item = (bool, &'a Arc<str>)>) -> 
         } else if seen.len() < KINDS {
             seen.insert(ext);
             k.exts.push(ext.clone());
-        } else if k.longest_more.as_ref().is_none_or(|l| ext.chars().count() > l.chars().count()) {
+        } else if k
+            .longest_more
+            .as_ref()
+            .is_none_or(|l| ext.chars().count() > l.chars().count())
+        {
             k.longest_more = Some(ext.clone());
         }
     }
@@ -148,13 +154,21 @@ impl FolderView {
         let now = chrono::Local::now().timestamp_millis();
         let style = window.text_style();
         let rem = f32::from(window.rem_size());
-        let dir = if self.is_search() { None } else { self.location().path().map(|p| p.to_path_buf()) };
+        let dir = if self.is_search() {
+            None
+        } else {
+            self.location().path().map(|p| p.to_path_buf())
+        };
         let store = &cx.global::<crate::tags::Tags>().0;
         let tagged: Vec<&rf_core::tags::Tagged> = match (&dir, self.col_prefs(cx).tags) {
             (Some(d), true) => store.tagged_in(d).collect(),
             _ => Vec::new(),
         };
-        let tags_sig = tagged.iter().fold(0u64, |h, t| t.tags.iter().fold(h.rotate_left(7) ^ 0x9E37, |h, id| h.wrapping_mul(31).wrapping_add(u64::from(*id))));
+        let tags_sig = tagged.iter().fold(0u64, |h, t| {
+            t.tags.iter().fold(h.rotate_left(7) ^ 0x9E37, |h, id| {
+                h.wrapping_mul(31).wrapping_add(u64::from(*id))
+            })
+        });
         let key = Key {
             listing: self.entries_gen,
             probes: [format::datetime(now - 400 * DAY), format::size(1023)],
@@ -176,48 +190,101 @@ impl FolderView {
             if s.is_empty() {
                 return 0.;
             }
-            let run = TextRun { len: s.len(), font: font.clone(), color: Hsla::default(), background_color: None, underline: None, strikethrough: None };
+            let run = TextRun {
+                len: s.len(),
+                font: font.clone(),
+                color: Hsla::default(),
+                background_color: None,
+                underline: None,
+                strikethrough: None,
+            };
             f32::from(ts.layout_line(s, size, &[run], None).width)
         };
-        let widest = |texts: &[String], size: Pixels| texts.iter().map(|s| width(s, size)).fold(0., f32::max);
+        let widest = |texts: &[String], size: Pixels| {
+            texts.iter().map(|s| width(s, size)).fold(0., f32::max)
+        };
         let heading = |label: &str| width(label, xs);
 
         // dates: the widest forms the formatter gives in the style that is set (a full date; the longest "… ago" forms)
-        let dates: Vec<String> = [400 * DAY, 59 * 60_000, 23 * 3_600_000, 6 * DAY].iter().map(|ago| format::datetime(now - ago)).collect();
+        let dates: Vec<String> = [400 * DAY, 59 * 60_000, 23 * 3_600_000, 6 * DAY]
+            .iter()
+            .map(|ago| format::datetime(now - ago))
+            .collect();
         let date_w = widest(&dates, sm);
         // sizes: four digits, three with a unit, a decimal point; and the "calculate" link of a folder, which is drawn smaller
-        let sizes: Vec<String> = [1023, 1023 << 10, 104_752_742, 10_726_932_152, 1023 << 30].iter().map(|b| format::size(*b)).collect();
-        let size_w = widest(&sizes, sm).max(if key.calc_link { width(t!("Boyutu hesapla"), xs) } else { 0. });
+        let sizes: Vec<String> = [1023, 1023 << 10, 104_752_742, 10_726_932_152, 1023 << 30]
+            .iter()
+            .map(|b| format::size(*b))
+            .collect();
+        let size_w = widest(&sizes, sm).max(if key.calc_link {
+            width(t!("Boyutu hesapla"), xs)
+        } else {
+            0.
+        });
         // types: what this listing has
         let k = kinds(self.entries.iter().take(SCAN).map(|e| (e.is_dir(), &e.ext)));
-        let mut types: Vec<String> = k.exts.iter().chain(k.longest_more.iter()).map(|ext| icons::type_label_of(false, ext)).collect();
+        let mut types: Vec<String> = k
+            .exts
+            .iter()
+            .chain(k.longest_more.iter())
+            .map(|ext| icons::type_label_of(false, ext))
+            .collect();
         if k.dir {
             types.push(icons::type_label_of(true, ""));
         }
-        let parts: std::collections::BTreeSet<&str> = self.entries.iter().take(SCAN).filter_map(|e| icons::part_of_archive(e)).collect();
+        let parts: std::collections::BTreeSet<&str> = self
+            .entries
+            .iter()
+            .take(SCAN)
+            .filter_map(|e| icons::part_of_archive(e))
+            .collect();
         types.extend(parts.into_iter().map(icons::part_label));
         let type_w = widest(&types, sm);
         // tags: the dots (8 px and a gap each) and the first tag's name
         let tag_w = tagged
             .iter()
             .map(|t| {
-                let name = t.tags.first().and_then(|id| store.def(*id)).map(|d| width(&crate::i18n::td(&d.name), sm)).unwrap_or(0.);
+                let name = t
+                    .tags
+                    .first()
+                    .and_then(|id| store.def(*id))
+                    .map(|d| width(&crate::i18n::td(&d.name), sm))
+                    .unwrap_or(0.);
                 t.tags.len() as f32 * 12. + name
             })
             .fold(0., f32::max);
         // git: the states this folder's items have now (a new state is a new status, and the column is measured again)
         let git_w = match (&self.git, &dir) {
-            (Some(g), Some(d)) => rf_win::git::states_in(g, d).into_iter().map(|s| width(super::git_label(s), sm)).fold(0., f32::max),
+            (Some(g), Some(d)) => rf_win::git::states_in(g, d)
+                .into_iter()
+                .map(|s| width(super::git_label(s), sm))
+                .fold(0., f32::max),
             _ => 0.,
         };
 
-        let fit_explorer = |width: f32, minimum: f32| if explorer_look { width.max(minimum) } else { width };
+        let fit_explorer = |width: f32, minimum: f32| {
+            if explorer_look {
+                width.max(minimum)
+            } else {
+                width
+            }
+        };
         self.auto_cols = AutoCols {
             w: [
-                Some(fit_explorer(fit(date_w, heading(t!("Değiştirme tarihi")), AIR), EXPLORER_MIN[0])),
-                Some(fit_explorer(fit(date_w, heading(t!("Oluşturma tarihi")), AIR), EXPLORER_MIN[1])),
-                (!types.is_empty()).then(|| fit_explorer(fit(type_w, heading(t!("Tür")), AIR), EXPLORER_MIN[2])),
-                Some(fit_explorer(fit(size_w, heading(t!("Boyut")), 0.), EXPLORER_MIN[3])),
+                Some(fit_explorer(
+                    fit(date_w, heading(t!("Değiştirme tarihi")), AIR),
+                    EXPLORER_MIN[0],
+                )),
+                Some(fit_explorer(
+                    fit(date_w, heading(t!("Oluşturma tarihi")), AIR),
+                    EXPLORER_MIN[1],
+                )),
+                (!types.is_empty())
+                    .then(|| fit_explorer(fit(type_w, heading(t!("Tür")), AIR), EXPLORER_MIN[2])),
+                Some(fit_explorer(
+                    fit(size_w, heading(t!("Boyut")), 0.),
+                    EXPLORER_MIN[3],
+                )),
                 (!tagged.is_empty()).then(|| fit(tag_w, heading(t!("Dosya etiketi")), AIR)),
                 (key.git != 0).then(|| fit(git_w, heading(t!("Git durumu")), AIR)),
                 None,
@@ -233,13 +300,24 @@ impl FolderView {
 mod tests {
     use std::sync::Arc;
 
-    use super::{AIR, ARROW, AutoCols, KINDS, Kinds, NARROWEST, PAD, STOCK_W, WIDEST, automatic, fit, kept, kinds};
+    use super::{
+        AIR, ARROW, AutoCols, KINDS, Kinds, NARROWEST, PAD, STOCK_W, WIDEST, automatic, fit, kept,
+        kinds,
+    };
 
     #[test]
     fn the_stock_widths_are_the_settings_defaults() {
         let d = crate::settings::ColumnPrefs::default();
-        let stored: Vec<f32> = d.widths.iter().chain(d.extra_widths.iter()).map(|w| f32::from(*w)).collect();
-        assert_eq!(stored, STOCK_W, "a column is automatic while its stored width is the default one: the two lists must agree");
+        let stored: Vec<f32> = d
+            .widths
+            .iter()
+            .chain(d.extra_widths.iter())
+            .map(|w| f32::from(*w))
+            .collect();
+        assert_eq!(
+            stored, STOCK_W,
+            "a column is automatic while its stored width is the default one: the two lists must agree"
+        );
     }
 
     #[test]
@@ -253,14 +331,37 @@ mod tests {
         // nothing to show: the narrowest; a text beyond all reason: the widest
         assert_eq!(fit(0., 0., AIR), NARROWEST);
         assert_eq!(fit(900., 40., AIR), WIDEST);
-        assert_eq!(fit(100.2, 0., AIR), (100.2f32 + AIR + PAD).ceil(), "whole pixels");
+        assert_eq!(
+            fit(100.2, 0., AIR),
+            (100.2f32 + AIR + PAD).ceil(),
+            "whole pixels"
+        );
     }
 
     #[test]
     fn a_dragged_column_keeps_its_width_and_only_the_stock_width_is_automatic() {
-        let auto = AutoCols { w: [Some(135.), Some(135.), Some(112.), Some(98.), Some(90.), Some(110.), Some(77.)], tags_any: true };
-        let mut stored = [150., 150., 150., 100., 130., 120., 150., 240., 130., 140., 90., 106.];
-        assert_eq!(auto.apply(stored), [135., 135., 112., 98., 90., 110., 150., 240., 130., 140., 90., 106.], "sync, commit columns and file age keep their stored widths");
+        let auto = AutoCols {
+            w: [
+                Some(135.),
+                Some(135.),
+                Some(112.),
+                Some(98.),
+                Some(90.),
+                Some(110.),
+                Some(77.),
+            ],
+            tags_any: true,
+        };
+        let mut stored = [
+            150., 150., 150., 100., 130., 120., 150., 240., 130., 140., 90., 106.,
+        ];
+        assert_eq!(
+            auto.apply(stored),
+            [
+                135., 135., 112., 98., 90., 110., 150., 240., 130., 140., 90., 106.
+            ],
+            "sync, commit columns and file age keep their stored widths"
+        );
         stored[2] = 220.; // the user widened the type column
         assert_eq!(auto.apply(stored)[2], 220.);
         assert_eq!(auto.apply(stored)[0], 135., "the others stay automatic");
@@ -271,30 +372,60 @@ mod tests {
     #[test]
     fn a_drag_that_ends_on_the_stock_width_is_still_a_width_of_the_users() {
         assert_eq!(kept(0, 150.), 151);
-        assert_eq!(kept(3, 99.6), 101, "rounded first: 100 is the size column's stock width");
+        assert_eq!(
+            kept(3, 99.6),
+            101,
+            "rounded first: 100 is the size column's stock width"
+        );
         assert_eq!(kept(0, 180.4), 180);
         assert_eq!(kept(6, 150.), 150, "the sync column is never automatic");
         assert_eq!(kept(7, 240.), 240, "nor are the commit columns");
-        assert!(automatic(2, 150.) && !automatic(2, 151.) && !automatic(6, 150.) && !automatic(9, 140.));
+        assert!(
+            automatic(2, 150.) && !automatic(2, 151.) && !automatic(6, 150.) && !automatic(9, 140.)
+        );
     }
 
     #[test]
     fn the_kinds_of_a_listing() {
         let e = |s: &str| -> Arc<str> { Arc::from(s) };
-        let items = [(true, e("")), (false, e("rs")), (false, e("rs")), (false, e("")), (false, e("toml")), (true, e("d"))];
+        let items = [
+            (true, e("")),
+            (false, e("rs")),
+            (false, e("rs")),
+            (false, e("")),
+            (false, e("toml")),
+            (true, e("d")),
+        ];
         let k = kinds(items.iter().map(|(d, x)| (*d, x)));
         assert!(k.dir);
-        assert_eq!(k.exts.iter().map(|x| &**x).collect::<Vec<_>>(), ["rs", "", "toml"], "each once, a folder's own extension not counted");
+        assert_eq!(
+            k.exts.iter().map(|x| &**x).collect::<Vec<_>>(),
+            ["rs", "", "toml"],
+            "each once, a folder's own extension not counted"
+        );
         assert_eq!(k.longest_more, None);
         assert_eq!(kinds(std::iter::empty()), Kinds::default());
     }
 
     #[test]
     fn past_the_measured_extensions_the_longest_is_kept() {
-        let many: Vec<(bool, Arc<str>)> = (0..KINDS + 3).map(|i| (false, Arc::from(format!("e{i}{}", if i == KINDS + 1 { "-long-one" } else { "" })))).collect();
+        let many: Vec<(bool, Arc<str>)> = (0..KINDS + 3)
+            .map(|i| {
+                (
+                    false,
+                    Arc::from(format!(
+                        "e{i}{}",
+                        if i == KINDS + 1 { "-long-one" } else { "" }
+                    )),
+                )
+            })
+            .collect();
         let k = kinds(many.iter().map(|(d, x)| (*d, x)));
         assert_eq!(k.exts.len(), KINDS);
-        assert_eq!(k.longest_more.as_deref(), Some(&*format!("e{}-long-one", KINDS + 1)));
+        assert_eq!(
+            k.longest_more.as_deref(),
+            Some(&*format!("e{}-long-one", KINDS + 1))
+        );
         assert!(!k.dir);
     }
 }

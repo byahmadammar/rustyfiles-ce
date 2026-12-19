@@ -87,11 +87,24 @@ mod scans {
     }
 
     fn code_of(text: &str) -> String {
-        text.split("#[cfg(test)]").next().unwrap_or(text).lines().filter(|l| !l.trim_start().starts_with("//")).collect::<Vec<_>>().join("\n")
+        text.split("#[cfg(test)]")
+            .next()
+            .unwrap_or(text)
+            .lines()
+            .filter(|l| !l.trim_start().starts_with("//"))
+            .collect::<Vec<_>>()
+            .join("\n")
     }
 
     fn tests_of(text: &str) -> String {
-        text.split("#[cfg(test)]").skip(1).collect::<Vec<_>>().join("\n").lines().filter(|l| !l.trim_start().starts_with("//")).collect::<Vec<_>>().join("\n")
+        text.split("#[cfg(test)]")
+            .skip(1)
+            .collect::<Vec<_>>()
+            .join("\n")
+            .lines()
+            .filter(|l| !l.trim_start().starts_with("//"))
+            .collect::<Vec<_>>()
+            .join("\n")
     }
 
     #[test]
@@ -146,34 +159,62 @@ mod scans {
         for call in win.split("SetWindowPos(").skip(1) {
             calls += 1;
             let first = call.split(',').next().unwrap_or("").trim();
-            assert!(["h", "me", "child"].contains(&first), "SetWindowPos on `{first}`");
+            assert!(
+                ["h", "me", "child"].contains(&first),
+                "SetWindowPos on `{first}`"
+            );
         }
-        assert_eq!(calls, 3, "the raise, the window mirror and the child mirror");
+        assert_eq!(
+            calls, 3,
+            "the raise, the window mirror and the child mirror"
+        );
         // one ShowWindow, on our own window, only for the visible option
         assert_eq!(win.matches("ShowWindow(").count(), 1);
         assert!(win.contains("ShowWindow(hwnd, SW_SHOWNOACTIVATE)"));
         // the only DestroyWindow calls are on our own handles (`b` is our taskband window)
         for call in win.split("DestroyWindow(").skip(1) {
             let first = call.split(')').next().unwrap_or("").trim();
-            assert!(["h", "hwnd", "b"].contains(&first), "DestroyWindow on `{first}`");
+            assert!(
+                ["h", "hwnd", "b"].contains(&first),
+                "DestroyWindow on `{first}`"
+            );
         }
         // Explorer's windows are only ever sent messages that came to ours (the tray's through the relay, the taskband's as they
         // came to our taskband window), never a message of our own making
         // the relay's wait, the relay's no-wait (a message that arrives while the thread waits), and the taskband's
         assert_eq!(win.matches("SendMessageTimeoutW(").count(), 3);
-        assert!(win.contains("SendMessageTimeoutW(h, raw.msg, WPARAM(raw.wparam), LPARAM(raw.lparam)"));
+        assert!(
+            win.contains("SendMessageTimeoutW(h, raw.msg, WPARAM(raw.wparam), LPARAM(raw.lparam)")
+        );
         assert!(win.contains("SendMessageTimeoutW(h, raw.msg, WPARAM(raw.wparam), LPARAM(raw.lparam), SMTO_ABORTIFHUNG, 0, None)"));
         assert!(win.contains("SendMessageTimeoutW(hwnd_of(explorer), msg, wp, lp,"));
         assert!(win.contains("PostMessageW(Some(hwnd_of(explorer)), msg, wp, lp)"));
         // the broadcast is one call
-        assert_eq!(win.matches("HWND_BROADCAST,").count(), 2, "the import and the one call");
+        assert_eq!(
+            win.matches("HWND_BROADCAST,").count(),
+            2,
+            "the import and the one call"
+        );
     }
 
     #[test]
     fn no_test_starts_the_real_host_or_touches_a_window() {
         for (name, text) in sources() {
             let tests = tests_of(text);
-            for banned in ["TrayHost::start(", "win::spawn", "host_thread", "Win32Window", "Win32Sender", "Win32Finder", "Win32Broadcast", "Win32Owners", "CreateWindowEx", "PostMessage", "SendMessage", "SendNotifyMessage"] {
+            for banned in [
+                "TrayHost::start(",
+                "win::spawn",
+                "host_thread",
+                "Win32Window",
+                "Win32Sender",
+                "Win32Finder",
+                "Win32Broadcast",
+                "Win32Owners",
+                "CreateWindowEx",
+                "PostMessage",
+                "SendMessage",
+                "SendNotifyMessage",
+            ] {
                 // (the scan itself, in this file, names them; the sources it reads do not)
                 assert!(!tests.contains(banned), "{name}: a test mentions {banned}");
             }
@@ -185,7 +226,8 @@ mod scans {
 
     /// The text of a log statement split into its string literals and the rest (the arguments).
     fn split_literals(stmt: &str) -> (String, String) {
-        let (mut lits, mut rest, mut in_str, mut prev_backslash) = (String::new(), String::new(), false, false);
+        let (mut lits, mut rest, mut in_str, mut prev_backslash) =
+            (String::new(), String::new(), false, false);
         for ch in stmt.chars() {
             if in_str {
                 if ch == '"' && !prev_backslash {
@@ -205,7 +247,19 @@ mod scans {
         (lits, rest)
     }
 
-    const LOG_BANNED: [&str; 11] = ["tip", "title", "info", "text", "owner_exe", "exe", "bgra", "pixels", "image", "balloon", "name"];
+    const LOG_BANNED: [&str; 11] = [
+        "tip",
+        "title",
+        "info",
+        "text",
+        "owner_exe",
+        "exe",
+        "bgra",
+        "pixels",
+        "image",
+        "balloon",
+        "name",
+    ];
 
     /// Why a log statement is refused, if it is: a banned identifier among its ARGUMENTS (as a whole word of the code, so a field
     /// access such as `icon.tip` counts), or one named inside the format string as an inline argument (`{tip}`).
@@ -217,7 +271,10 @@ mod scans {
             if lits.contains(&format!("{{{word}")) {
                 return Some(format!("the format string prints `{word}`"));
             }
-            if args.split(|c: char| !(c.is_alphanumeric() || c == '_')).any(|tok| tok == word) {
+            if args
+                .split(|c: char| !(c.is_alphanumeric() || c == '_'))
+                .any(|tok| tok == word)
+            {
                 return Some(format!("an argument mentions `{word}`"));
             }
         }
@@ -226,11 +283,17 @@ mod scans {
 
     #[test]
     fn the_log_scan_catches_field_accesses_and_inline_arguments() {
-        assert!(log_problem(r#"log::info!("seen {}", icon.tip);"#).is_some(), "a field access, which the old scan let through");
+        assert!(
+            log_problem(r#"log::info!("seen {}", icon.tip);"#).is_some(),
+            "a field access, which the old scan let through"
+        );
         assert!(log_problem(r#"log::info!("seen {}", x.owner_exe);"#).is_some());
         assert!(log_problem(r#"log::info!("seen {tip}");"#).is_some());
         assert!(log_problem(r#"log::info!("seen {}", snap.icons[0].title.len());"#).is_some());
-        assert!(log_problem(r#"log::info!("the tip is a word in a sentence", n);"#).is_none(), "words inside a fixed sentence are judged by eye");
+        assert!(
+            log_problem(r#"log::info!("the tip is a word in a sentence", n);"#).is_none(),
+            "words inside a fixed sentence are judged by eye"
+        );
         assert!(log_problem(r#"log::info!("{n} icon(s) dropped", );"#).is_none());
         assert!(log_problem(r#"log::warn!("cannot start: {e}");"#).is_none());
     }
@@ -252,7 +315,10 @@ mod scans {
                 rest = &tail[end.min(tail.len())..];
             }
         }
-        assert!(lines > 0, "the scan found the log lines it is meant to check");
+        assert!(
+            lines > 0,
+            "the scan found the log lines it is meant to check"
+        );
     }
 
     #[test]
@@ -260,13 +326,30 @@ mod scans {
         let win = code_of(include_str!("win.rs"));
         // one EnumWindows: the finder that looks for Explorer's window when its cached handle is gone; the 250 ms tick uses FindWindow
         assert_eq!(win.matches("EnumWindows(").count(), 1);
-        let first = win.split("fn first_tray_hwnd").nth(1).unwrap_or("").split("
-pub struct").next().unwrap_or("");
+        let first = win
+            .split("fn first_tray_hwnd")
+            .nth(1)
+            .unwrap_or("")
+            .split(
+                "
+pub struct",
+            )
+            .next()
+            .unwrap_or("");
         assert!(first.contains("FindWindowW(") && !first.contains("EnumWindows"));
         // WM_CLOSE and WM_ENDSESSION destroy through the window object, which removes the properties first and forgets the handle
         for arm in ["WM_ENDSESSION =>", "WM_CLOSE =>"] {
-            let body = win.split(arm).nth(1).unwrap_or("").split("LRESULT(0)").next().unwrap_or("");
-            assert!(body.contains("destroy_own(hwnd)") && !body.contains("DestroyWindow("), "{arm}");
+            let body = win
+                .split(arm)
+                .nth(1)
+                .unwrap_or("")
+                .split("LRESULT(0)")
+                .next()
+                .unwrap_or("");
+            assert!(
+                body.contains("destroy_own(hwnd)") && !body.contains("DestroyWindow("),
+                "{arm}"
+            );
         }
     }
 }

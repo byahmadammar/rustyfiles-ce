@@ -22,7 +22,11 @@ pub const HALF_WIDTH: usize = 16;
 const RES: usize = 512;
 
 fn sinc(x: f64) -> f64 {
-    if x.abs() < 1e-12 { 1.0 } else { (PI * x).sin() / (PI * x) }
+    if x.abs() < 1e-12 {
+        1.0
+    } else {
+        (PI * x).sin() / (PI * x)
+    }
 }
 
 /// 4-term Blackman-Harris, `x` in -1..1.
@@ -61,7 +65,14 @@ impl Resampler {
                 (fc * sinc(fc * x) * window(x / half)) as f32
             })
             .collect();
-        Resampler { channels, step: in_rate as f64 / out_rate as f64, half, table, buf: Vec::new(), pos: 0.0 }
+        Resampler {
+            channels,
+            step: in_rate as f64 / out_rate as f64,
+            half,
+            table,
+            buf: Vec::new(),
+            pos: 0.0,
+        }
     }
 
     pub fn is_identity(&self) -> bool {
@@ -174,7 +185,9 @@ mod tests {
     use super::*;
 
     fn sine(rate: u32, freq: f64, secs: f64, amp: f64) -> Vec<f32> {
-        (0..(rate as f64 * secs) as usize).map(|i| (amp * (2.0 * PI * freq * i as f64 / rate as f64).sin()) as f32).collect()
+        (0..(rate as f64 * secs) as usize)
+            .map(|i| (amp * (2.0 * PI * freq * i as f64 / rate as f64).sin()) as f32)
+            .collect()
     }
 
     /// Frequency from positive-going zero crossings, placed by linear interpolation between
@@ -202,7 +215,12 @@ mod tests {
 
     #[test]
     fn sine_keeps_frequency_and_level() {
-        for (ir, or) in [(44100u32, 48000u32), (48000, 44100), (96000, 48000), (22050, 48000)] {
+        for (ir, or) in [
+            (44100u32, 48000u32),
+            (48000, 44100),
+            (96000, 48000),
+            (22050, 48000),
+        ] {
             let input = sine(ir, 1000.0, 1.0, 0.5);
             let mut r = Resampler::new(ir, or, 1);
             let mut out = Vec::new();
@@ -213,7 +231,10 @@ mod tests {
             r.finish(&mut out);
             let f = frequency(&out, or);
             let db = 20.0 * (rms(&out) / (0.5 / 2f64.sqrt())).log10();
-            println!("{ir} -> {or}: {f:.3} Hz, level {db:+.4} dB, {} frames", out.len());
+            println!(
+                "{ir} -> {or}: {f:.3} Hz, level {db:+.4} dB, {} frames",
+                out.len()
+            );
             assert!((f - 1000.0).abs() < 0.5, "{f}");
             assert!(db.abs() < 0.1, "{db}");
             assert!((out.len() as f64 - or as f64).abs() < 40.0);

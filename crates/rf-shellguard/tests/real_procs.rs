@@ -11,11 +11,20 @@ use windows::Win32::System::Threading::{EVENT_MODIFY_STATE, OpenEventW, SetEvent
 use windows::core::PCWSTR;
 
 fn system32(name: &str) -> PathBuf {
-    PathBuf::from(std::env::var_os("SystemRoot").unwrap()).join("System32").join(name)
+    PathBuf::from(std::env::var_os("SystemRoot").unwrap())
+        .join("System32")
+        .join(name)
 }
 
 fn launch(exe: PathBuf, args: &[&str], tag: &str) -> HostLaunch {
-    HostLaunch { exe, args: args.iter().map(|s| s.to_string()).collect(), ready_event: format!("Local\\rf-shellguard-test-ready-{}-{tag}", std::process::id()) }
+    HostLaunch {
+        exe,
+        args: args.iter().map(|s| s.to_string()).collect(),
+        ready_event: format!(
+            "Local\\rf-shellguard-test-ready-{}-{tag}",
+            std::process::id()
+        ),
+    }
 }
 
 fn procs() -> RealProcesses {
@@ -25,7 +34,9 @@ fn procs() -> RealProcesses {
 #[test]
 fn the_exit_code_of_a_host_comes_back_with_its_pid() {
     let mut p = procs();
-    let pid = p.spawn_host(&launch(system32("cmd.exe"), &["/c", "exit 3"], "exit")).unwrap();
+    let pid = p
+        .spawn_host(&launch(system32("cmd.exe"), &["/c", "exit 3"], "exit"))
+        .unwrap();
     assert_eq!(p.wait(0, Some(15_000)), Wait::HostExited { pid, code: 3 });
     // The host is gone: waiting again only times out.
     assert_eq!(p.wait(0, Some(50)), Wait::Timeout);
@@ -34,13 +45,23 @@ fn the_exit_code_of_a_host_comes_back_with_its_pid() {
 #[test]
 fn a_running_host_times_out_is_not_hung_and_can_be_killed() {
     let mut p = procs();
-    let pid = p.spawn_host(&launch(system32("PING.EXE"), &["-n", "20", "127.0.0.1"], "kill")).unwrap();
+    let pid = p
+        .spawn_host(&launch(
+            system32("PING.EXE"),
+            &["-n", "20", "127.0.0.1"],
+            "kill",
+        ))
+        .unwrap();
     assert_eq!(p.wait(0, Some(200)), Wait::Timeout);
     assert!(!p.host_hung(), "a console program has no window to hang");
     assert_eq!(p.wait_pid(pid, 0, Some(100)), PidWait::Timeout, "alive");
     p.kill_host();
     assert_eq!(p.wait_pid(pid, 0, Some(5_000)), PidWait::Gone);
-    assert_eq!(p.wait(0, Some(50)), Wait::Timeout, "no host, nothing to report");
+    assert_eq!(
+        p.wait(0, Some(50)),
+        Wait::Timeout,
+        "no host, nothing to report"
+    );
 }
 
 #[test]
@@ -59,7 +80,11 @@ fn the_ready_event_wakes_the_wait_once() {
     p.spawn_host(&l).unwrap();
     assert_eq!(p.wait(0, Some(100)), Wait::Timeout);
     // The host would do this; the test does it by name.
-    let name: Vec<u16> = l.ready_event.encode_utf16().chain(std::iter::once(0)).collect();
+    let name: Vec<u16> = l
+        .ready_event
+        .encode_utf16()
+        .chain(std::iter::once(0))
+        .collect();
     // SAFETY: opens the event this test's own spawn just created, signals it, closes it.
     unsafe {
         let h = OpenEventW(EVENT_MODIFY_STATE, false, PCWSTR(name.as_ptr())).unwrap();
@@ -75,7 +100,9 @@ fn the_ready_event_wakes_the_wait_once() {
 #[test]
 fn a_host_that_does_not_exist_is_an_error_not_a_crash() {
     let mut p = procs();
-    let err = p.spawn_host(&launch(system32("no-such-host.exe"), &[], "missing")).unwrap_err();
+    let err = p
+        .spawn_host(&launch(system32("no-such-host.exe"), &[], "missing"))
+        .unwrap_err();
     assert!(err.contains("no-such-host.exe"), "{err}");
 }
 
@@ -84,7 +111,10 @@ fn the_self_test_wants_a_program_not_a_text_file() {
     let mut p = procs();
     assert!(p.host_self_test(&launch(system32("cmd.exe"), &[], "st")));
     assert!(!p.host_self_test(&launch(system32("no-such-host.exe"), &[], "st")));
-    let txt = std::env::temp_dir().join(format!("rf-shellguard-test-{}-selftest.txt", std::process::id()));
+    let txt = std::env::temp_dir().join(format!(
+        "rf-shellguard-test-{}-selftest.txt",
+        std::process::id()
+    ));
     std::fs::write(&txt, b"hello").unwrap();
     assert!(!p.host_self_test(&launch(txt.clone(), &[], "st")));
     let _ = std::fs::remove_file(&txt);
@@ -92,7 +122,8 @@ fn the_self_test_wants_a_program_not_a_text_file() {
 
 #[test]
 fn a_missing_explorer_stand_in_is_reported_and_nothing_is_started() {
-    let mut p = RealProcesses::new(Some(PathBuf::from("Z:\\no\\such\\stand-in.exe"))).without_windows();
+    let mut p =
+        RealProcesses::new(Some(PathBuf::from("Z:\\no\\such\\stand-in.exe"))).without_windows();
     assert!(p.start_explorer().is_err());
     // With a stand-in configured, "up" means "the stand-in runs": it never was started.
     assert!(!p.explorer_shell_up(0));
@@ -128,7 +159,10 @@ fn an_adopted_host_with_the_right_image_is_ended() {
     let mut p = procs();
     // Without adoption, kill_host does not reach a process this one did not start.
     p.kill_host();
-    assert!(orphan.try_wait().unwrap().is_none(), "not adopted: untouched");
+    assert!(
+        orphan.try_wait().unwrap().is_none(),
+        "not adopted: untouched"
+    );
     p.adopt_host(orphan.id(), &system32("PING.EXE"));
     p.kill_host();
     assert!(orphan.try_wait().unwrap().is_some(), "adopted and ended");
@@ -141,7 +175,10 @@ fn an_adopted_process_running_some_other_program_is_left_alone() {
     let mut p = procs();
     p.adopt_host(other.id(), &system32("cmd.exe"));
     p.kill_host();
-    assert!(other.try_wait().unwrap().is_none(), "wrong image: not ended");
+    assert!(
+        other.try_wait().unwrap().is_none(),
+        "wrong image: not ended"
+    );
     let _ = other.kill();
     let _ = other.wait();
 }
@@ -206,6 +243,7 @@ fn a_second_start_after_the_first_explorer_ended_starts_another() {
 
 #[test]
 fn a_test_run_never_looks_at_the_real_explorer() {
-    let mut p = RealProcesses::new(Some(PathBuf::from(r"Z:\no\such\stand-in.exe"))).without_windows();
+    let mut p =
+        RealProcesses::new(Some(PathBuf::from(r"Z:\no\such\stand-in.exe"))).without_windows();
     assert!(!p.explorer_owns_shell_window());
 }

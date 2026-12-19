@@ -13,9 +13,9 @@ use std::cmp::Ordering;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use windows::core::PCWSTR;
 use windows::Win32::Foundation::LPARAM;
-use windows::Win32::Globalization::{LCMapStringEx, LCMAP_SORTKEY};
+use windows::Win32::Globalization::{LCMAP_SORTKEY, LCMapStringEx};
+use windows::core::PCWSTR;
 
 thread_local! {
     /// Each character's sort key, made once: a sort asks after the same few hundred characters
@@ -76,7 +76,17 @@ fn sort_key(locale: PCWSTR, c: char) -> Vec<u8> {
         return (c as u32).to_be_bytes().to_vec();
     }
     let mut buf = vec![0u16; need as usize];
-    let written = unsafe { LCMapStringEx(locale, LCMAP_SORTKEY, src, Some(&mut buf), None, None, LPARAM(0)) };
+    let written = unsafe {
+        LCMapStringEx(
+            locale,
+            LCMAP_SORTKEY,
+            src,
+            Some(&mut buf),
+            None,
+            None,
+            LPARAM(0),
+        )
+    };
     if written <= 0 || written > need {
         // (no key: the code point, so the order stays total and this shows up as itself)
         return (c as u32).to_be_bytes().to_vec();
@@ -151,8 +161,8 @@ mod tests {
     #[test]
     fn the_order_is_total_over_every_triple_of_a_mixed_alphabet() {
         const ALPHABET: [&str; 22] = [
-            "-", "'", "_", "=", ":", "0", "3", "9", "a", "Z", "é", "ö", "白", "大", "苹", "あ", "。", "a1", "a01", "白1",
-            "白-", "a-",
+            "-", "'", "_", "=", ":", "0", "3", "9", "a", "Z", "é", "ö", "白", "大", "苹", "あ",
+            "。", "a1", "a01", "白1", "白-", "a-",
         ];
         for x in ALPHABET {
             for y in ALPHABET {
@@ -179,8 +189,16 @@ mod tests {
 
     #[test]
     fn whole_names_in_explorer_order() {
-        let mut names =
-            vec!["苹果.txt", "Zebra.txt", "电脑10.txt", "大米10.txt", "白菜.txt", "火车.txt", "大米9.txt", "电脑2.txt"];
+        let mut names = vec![
+            "苹果.txt",
+            "Zebra.txt",
+            "电脑10.txt",
+            "大米10.txt",
+            "白菜.txt",
+            "火车.txt",
+            "大米9.txt",
+            "电脑2.txt",
+        ];
         names.sort_by(|a, b| rf_core::sort::natural_cmp_with(zh, a, b));
         assert_eq!(
             names,

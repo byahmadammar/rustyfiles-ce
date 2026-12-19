@@ -9,11 +9,14 @@ use std::time::{Duration, Instant};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent};
-use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_CONTROL, VK_LWIN, VK_RWIN, VK_SHIFT};
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    GetAsyncKeyState, VK_CONTROL, VK_LWIN, VK_RWIN, VK_SHIFT,
+};
 use windows::Win32::UI::WindowsAndMessaging::{
-    CallNextHookEx, DispatchMessageW, EVENT_SYSTEM_FOREGROUND, GetMessageW, HHOOK, KBDLLHOOKSTRUCT, LLKHF_ALTDOWN, MSG,
-    PostThreadMessageW, SetWindowsHookExW, TranslateMessage, UnhookWindowsHookEx, WH_KEYBOARD_LL, WINEVENT_OUTOFCONTEXT,
-    WINEVENT_SKIPOWNPROCESS, WM_KEYDOWN, WM_KEYUP, WM_QUIT, WM_SYSKEYDOWN, WM_SYSKEYUP,
+    CallNextHookEx, DispatchMessageW, EVENT_SYSTEM_FOREGROUND, GetMessageW, HHOOK, KBDLLHOOKSTRUCT,
+    LLKHF_ALTDOWN, MSG, PostThreadMessageW, SetWindowsHookExW, TranslateMessage,
+    UnhookWindowsHookEx, WH_KEYBOARD_LL, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS,
+    WM_KEYDOWN, WM_KEYUP, WM_QUIT, WM_SYSKEYDOWN, WM_SYSKEYUP,
 };
 
 use super::keys::{KeyGate, LookAction, LookKey};
@@ -34,7 +37,11 @@ pub fn set_own_windows(hwnds: Vec<isize>) {
 }
 
 fn is_own(h: isize) -> bool {
-    h != 0 && OWN_WINDOWS.read().unwrap_or_else(|e| e.into_inner()).contains(&h)
+    h != 0
+        && OWN_WINDOWS
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .contains(&h)
 }
 
 /// The preview was clicked (any of its windows); taken by the hook thread at the next Space release (issue 404).
@@ -57,7 +64,11 @@ thread_local! {
 
 fn modifiers_down(info: &KBDLLHOOKSTRUCT) -> bool {
     let down = |vk: u16| unsafe { GetAsyncKeyState(vk as i32) } < 0;
-    (info.flags.0 & LLKHF_ALTDOWN.0) != 0 || down(VK_SHIFT.0) || down(VK_CONTROL.0) || down(VK_LWIN.0) || down(VK_RWIN.0)
+    (info.flags.0 & LLKHF_ALTDOWN.0) != 0
+        || down(VK_SHIFT.0)
+        || down(VK_CONTROL.0)
+        || down(VK_LWIN.0)
+        || down(VK_RWIN.0)
 }
 
 fn handle_key(st: &mut HookState, msg: u32, info: &KBDLLHOOKSTRUCT) {
@@ -83,7 +94,11 @@ fn handle_key(st: &mut HookState, msg: u32, info: &KBDLLHOOKSTRUCT) {
         }
     }
     if let Some(action) = st.gate.on_key(vk, down, mods, info.time as u64, ok) {
-        let _ = st.tx.send(LookEvent { action, target, hwnd });
+        let _ = st.tx.send(LookEvent {
+            action,
+            target,
+            hwnd,
+        });
     }
 }
 
@@ -104,7 +119,15 @@ unsafe extern "system" fn keyboard_proc(code: i32, wparam: WPARAM, lparam: LPARA
     unsafe { CallNextHookEx(None, code, wparam, lparam) }
 }
 
-unsafe extern "system" fn foreground_proc(_: HWINEVENTHOOK, _: u32, _: HWND, _: i32, _: i32, _: u32, _: u32) {
+unsafe extern "system" fn foreground_proc(
+    _: HWINEVENTHOOK,
+    _: u32,
+    _: HWND,
+    _: i32,
+    _: i32,
+    _: u32,
+    _: u32,
+) {
     STATE.with(|s| {
         if let Some(st) = s.borrow_mut().as_mut() {
             st.gate.foreground_changed();
@@ -157,9 +180,18 @@ pub fn start(on_event: impl Fn(LookEvent) + Send + 'static) -> HookHandle {
     let hook = std::thread::Builder::new()
         .name("look-hook".into())
         .spawn(move || {
-            let trace = std::env::var_os("RUSTYFILES_LOOK_TRACE").is_some().then_some((0u64, Duration::ZERO));
-            STATE.with(|s| *s.borrow_mut() = Some(HookState { gate: KeyGate::new(), tx, trace }));
-            let kb: Option<HHOOK> = unsafe { SetWindowsHookExW(WH_KEYBOARD_LL, Some(keyboard_proc), None, 0) }.ok();
+            let trace = std::env::var_os("RUSTYFILES_LOOK_TRACE")
+                .is_some()
+                .then_some((0u64, Duration::ZERO));
+            STATE.with(|s| {
+                *s.borrow_mut() = Some(HookState {
+                    gate: KeyGate::new(),
+                    tx,
+                    trace,
+                })
+            });
+            let kb: Option<HHOOK> =
+                unsafe { SetWindowsHookExW(WH_KEYBOARD_LL, Some(keyboard_proc), None, 0) }.ok();
             let fg = unsafe {
                 SetWinEventHook(
                     EVENT_SYSTEM_FOREGROUND,
@@ -174,7 +206,13 @@ pub fn start(on_event: impl Fn(LookEvent) + Send + 'static) -> HookHandle {
             // mesaj kuyruğu oluşsun: durdurma iletisi (WM_QUIT) daha döngüye girmeden gelirse kaybolmasın
             let mut probe = MSG::default();
             unsafe {
-                let _ = windows::Win32::UI::WindowsAndMessaging::PeekMessageW(&mut probe, None, 0, 0, windows::Win32::UI::WindowsAndMessaging::PM_NOREMOVE);
+                let _ = windows::Win32::UI::WindowsAndMessaging::PeekMessageW(
+                    &mut probe,
+                    None,
+                    0,
+                    0,
+                    windows::Win32::UI::WindowsAndMessaging::PM_NOREMOVE,
+                );
             }
             let _ = ready_tx.send(unsafe { GetCurrentThreadId() });
             let mut msg = MSG::default();
@@ -200,7 +238,11 @@ pub fn start(on_event: impl Fn(LookEvent) + Send + 'static) -> HookHandle {
         })
         .expect("look hook thread");
     let thread_id = ready_rx.recv().unwrap_or(0);
-    HookHandle { thread_id, hook: Some(hook), dispatch: Some(dispatch) }
+    HookHandle {
+        thread_id,
+        hook: Some(hook),
+        dispatch: Some(dispatch),
+    }
 }
 
 #[cfg(test)]
@@ -222,16 +264,32 @@ mod tests {
     fn hook_work_under_one_ms() {
         let _quiet = crate::TEST_QUIET.lock().unwrap_or_else(|p| p.into_inner());
         let (tx, _rx) = channel();
-        let mut st = HookState { gate: KeyGate::new(), tx, trace: None };
+        let mut st = HookState {
+            gate: KeyGate::new(),
+            tx,
+            trace: None,
+        };
         let mut times = Vec::with_capacity(1000);
         for i in 0..1000u32 {
-            let info = KBDLLHOOKSTRUCT { vkCode: super::super::keys::VK_SPACE, time: i * 10, ..Default::default() };
+            let info = KBDLLHOOKSTRUCT {
+                vkCode: super::super::keys::VK_SPACE,
+                time: i * 10,
+                ..Default::default()
+            };
             let t = Instant::now();
-            handle_key(&mut st, if i % 2 == 0 { WM_KEYDOWN } else { WM_KEYUP }, &info);
+            handle_key(
+                &mut st,
+                if i % 2 == 0 { WM_KEYDOWN } else { WM_KEYUP },
+                &info,
+            );
             times.push(t.elapsed());
         }
         times.sort();
         let p99 = times[989];
-        assert!(p99 < Duration::from_millis(1), "p99 {p99:?}, worst {:?}", times[999]);
+        assert!(
+            p99 < Duration::from_millis(1),
+            "p99 {p99:?}, worst {:?}",
+            times[999]
+        );
     }
 }

@@ -20,21 +20,38 @@ fn create(name: &str) -> HANDLE {
 #[test]
 fn the_guard_sets_ready_and_hears_done_through_the_hosts_events() {
     let pid = std::process::id();
-    let (rn, dn) = (format!("Local\\rf-shellguard-test-link-ready-{pid}"), format!("Local\\rf-shellguard-test-link-done-{pid}"));
+    let (rn, dn) = (
+        format!("Local\\rf-shellguard-test-link-ready-{pid}"),
+        format!("Local\\rf-shellguard-test-link-done-{pid}"),
+    );
     let (ready, done) = (create(&rn), create(&dn));
     let mut link = RealLink::new(&rn, &dn);
     assert_eq!(link.done_waitable(), 0, "not armed yet");
-    assert!(link.confirm_ready().is_err(), "cannot confirm before it is armed");
+    assert!(
+        link.confirm_ready().is_err(),
+        "cannot confirm before it is armed"
+    );
     link.arm().expect("arm");
     assert_ne!(link.done_waitable(), 0);
     // SAFETY: handles created above.
     unsafe {
         assert_eq!(WaitForSingleObject(ready, 0), WAIT_TIMEOUT);
         link.confirm_ready().expect("confirm");
-        assert_eq!(WaitForSingleObject(ready, 0), WAIT_OBJECT_0, "the host sees the guard's confirmation");
-        assert_eq!(WaitForSingleObject(HANDLE(link.done_waitable() as *mut _), 0), WAIT_TIMEOUT);
+        assert_eq!(
+            WaitForSingleObject(ready, 0),
+            WAIT_OBJECT_0,
+            "the host sees the guard's confirmation"
+        );
+        assert_eq!(
+            WaitForSingleObject(HANDLE(link.done_waitable() as *mut _), 0),
+            WAIT_TIMEOUT
+        );
         SetEvent(done).expect("set done");
-        assert_eq!(WaitForSingleObject(HANDLE(link.done_waitable() as *mut _), 0), WAIT_OBJECT_0, "the guard sees the host's word");
+        assert_eq!(
+            WaitForSingleObject(HANDLE(link.done_waitable() as *mut _), 0),
+            WAIT_OBJECT_0,
+            "the guard sees the host's word"
+        );
     }
     drop(link);
     // SAFETY: closing what was created above.
@@ -47,7 +64,10 @@ fn the_guard_sets_ready_and_hears_done_through_the_hosts_events() {
 #[test]
 fn events_that_do_not_exist_cannot_be_armed() {
     let pid = std::process::id();
-    let mut link = RealLink::new(&format!("Local\\rf-shellguard-test-nolink-a-{pid}"), &format!("Local\\rf-shellguard-test-nolink-b-{pid}"));
+    let mut link = RealLink::new(
+        &format!("Local\\rf-shellguard-test-nolink-a-{pid}"),
+        &format!("Local\\rf-shellguard-test-nolink-b-{pid}"),
+    );
     assert!(link.arm().is_err());
     assert_eq!(link.done_waitable(), 0);
 }

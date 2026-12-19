@@ -7,8 +7,8 @@ use std::sync::Arc;
 
 use windows::Win32::Foundation::{CloseHandle, HANDLE, WAIT_OBJECT_0};
 use windows::Win32::System::Registry::{
-    HKEY, HKEY_CURRENT_USER, KEY_NOTIFY, REG_NOTIFY_CHANGE_LAST_SET, REG_NOTIFY_CHANGE_NAME, REG_NOTIFY_THREAD_AGNOSTIC, RegCloseKey, RegNotifyChangeKeyValue,
-    RegOpenKeyExW,
+    HKEY, HKEY_CURRENT_USER, KEY_NOTIFY, REG_NOTIFY_CHANGE_LAST_SET, REG_NOTIFY_CHANGE_NAME,
+    REG_NOTIFY_THREAD_AGNOSTIC, RegCloseKey, RegNotifyChangeKeyValue, RegOpenKeyExW,
 };
 use windows::Win32::System::Threading::{CreateEventW, INFINITE, SetEvent, WaitForMultipleObjects};
 use windows::core::PCWSTR;
@@ -29,7 +29,10 @@ struct Armed {
 
 /// Calls `on_change(key)` from the watcher thread whenever a value or a sub-key under `key` or anywhere below it is set, created or
 /// deleted.
-pub fn watch_keys(keys: &[&'static str], on_change: Arc<dyn Fn(&'static str) + Send + Sync>) -> RegWatch {
+pub fn watch_keys(
+    keys: &[&'static str],
+    on_change: Arc<dyn Fn(&'static str) + Send + Sync>,
+) -> RegWatch {
     watch_keys_with(keys, true, on_change)
 }
 
@@ -43,7 +46,11 @@ fn dispatch(i: usize, arm: &mut dyn FnMut(usize) -> bool, call: &mut dyn FnMut(u
 
 /// [`watch_keys`] with the choice of watching the sub-keys too (`subtree`). A watch of one key's own values (`false`) is quiet where
 /// the subtree of a busy key, like Explorer's `Advanced`, is not.
-pub fn watch_keys_with(keys: &[&'static str], subtree: bool, on_change: Arc<dyn Fn(&'static str) + Send + Sync>) -> RegWatch {
+pub fn watch_keys_with(
+    keys: &[&'static str],
+    subtree: bool,
+    on_change: Arc<dyn Fn(&'static str) + Send + Sync>,
+) -> RegWatch {
     let stop = unsafe { CreateEventW(None, true, false, PCWSTR::null()) }.unwrap_or_default();
     let keys: Vec<&'static str> = keys.to_vec();
     // (a HANDLE is a raw pointer and does not cross threads by itself; this one is only waited on there)
@@ -56,10 +63,21 @@ pub fn watch_keys_with(keys: &[&'static str], subtree: bool, on_change: Arc<dyn 
             for key in keys {
                 let w = crate::wide::wide(key);
                 let mut hkey = HKEY::default();
-                if unsafe { RegOpenKeyExW(HKEY_CURRENT_USER, PCWSTR(w.as_ptr()), None, KEY_NOTIFY, &mut hkey) }.is_err() {
+                if unsafe {
+                    RegOpenKeyExW(
+                        HKEY_CURRENT_USER,
+                        PCWSTR(w.as_ptr()),
+                        None,
+                        KEY_NOTIFY,
+                        &mut hkey,
+                    )
+                }
+                .is_err()
+                {
                     continue;
                 }
-                let Ok(event) = (unsafe { CreateEventW(None, false, false, PCWSTR::null()) }) else {
+                let Ok(event) = (unsafe { CreateEventW(None, false, false, PCWSTR::null()) })
+                else {
                     unsafe {
                         let _ = RegCloseKey(hkey);
                     }
@@ -69,7 +87,15 @@ pub fn watch_keys_with(keys: &[&'static str], subtree: bool, on_change: Arc<dyn 
             }
             let arm = |a: &Armed| unsafe {
                 // THREAD_AGNOSTIC: the notification does not die with the thread that asked for it
-                let r = RegNotifyChangeKeyValue(a.hkey, subtree, REG_NOTIFY_CHANGE_NAME | REG_NOTIFY_CHANGE_LAST_SET | REG_NOTIFY_THREAD_AGNOSTIC, Some(a.event), true);
+                let r = RegNotifyChangeKeyValue(
+                    a.hkey,
+                    subtree,
+                    REG_NOTIFY_CHANGE_NAME
+                        | REG_NOTIFY_CHANGE_LAST_SET
+                        | REG_NOTIFY_THREAD_AGNOSTIC,
+                    Some(a.event),
+                    true,
+                );
                 r.is_ok()
             };
             armed.retain(|a| arm(a));
@@ -130,7 +156,11 @@ mod tests {
         let hits = Arc::new(AtomicUsize::new(0));
         let h2 = hits.clone();
         let w = watch_keys(
-            &[r"Control Panel\Colors", r"Control Panel\Cursors", r"Software\No\Such\Key\Anywhere"],
+            &[
+                r"Control Panel\Colors",
+                r"Control Panel\Cursors",
+                r"Software\No\Such\Key\Anywhere",
+            ],
             Arc::new(move |_| {
                 h2.fetch_add(1, Ordering::Relaxed);
             }),
@@ -138,16 +168,30 @@ mod tests {
         std::thread::sleep(std::time::Duration::from_millis(150));
         let t = std::time::Instant::now();
         drop(w);
-        assert!(t.elapsed() < std::time::Duration::from_secs(2), "the thread stops promptly");
+        assert!(
+            t.elapsed() < std::time::Duration::from_secs(2),
+            "the thread stops promptly"
+        );
         assert_eq!(hits.load(Ordering::Relaxed), 0);
     }
 
     #[test]
     fn the_key_is_armed_again_before_the_callback_runs() {
         let log = std::cell::RefCell::new(Vec::new());
-        let again = dispatch(3, &mut |i| { log.borrow_mut().push(format!("arm {i}")); true }, &mut |i| log.borrow_mut().push(format!("call {i}")));
+        let again = dispatch(
+            3,
+            &mut |i| {
+                log.borrow_mut().push(format!("arm {i}"));
+                true
+            },
+            &mut |i| log.borrow_mut().push(format!("call {i}")),
+        );
         assert!(again);
-        assert_eq!(*log.borrow(), ["arm 3", "call 3"], "a change made while the callback runs must still be seen");
+        assert_eq!(
+            *log.borrow(),
+            ["arm 3", "call 3"],
+            "a change made while the callback runs must still be seen"
+        );
         // a key that cannot be armed again still reports this change, and tells the loop to stop
         let called = std::cell::Cell::new(false);
         assert!(!dispatch(0, &mut |_| false, &mut |_| called.set(true)));

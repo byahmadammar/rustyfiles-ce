@@ -3,7 +3,9 @@
 use std::path::{Path, PathBuf};
 
 use windows::Win32::Storage::FileSystem::WIN32_FIND_DATAW;
-use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, IPersistFile, STGM_READ};
+use windows::Win32::System::Com::{
+    CLSCTX_INPROC_SERVER, CoCreateInstance, IPersistFile, STGM_READ,
+};
 use windows::Win32::UI::Shell::{IShellLinkDataList, IShellLinkW, ShellLink};
 use windows::Win32::UI::WindowsAndMessaging::SHOW_WINDOW_CMD;
 use windows::core::{Interface, PCWSTR};
@@ -47,7 +49,13 @@ pub fn resolve(path: &Path) -> anyhow::Result<ShortcutInfo> {
         let _ = link.GetIconLocation(&mut buf, &mut icon_index);
         let icon = from_wide(&buf);
 
-        Ok(ShortcutInfo { target: target.into(), args, working_dir: working_dir.into(), icon, icon_index })
+        Ok(ShortcutInfo {
+            target: target.into(),
+            args,
+            working_dir: working_dir.into(),
+            icon,
+            icon_index,
+        })
     }
 }
 
@@ -59,7 +67,11 @@ pub fn create(link_path: &Path, target: &Path) -> anyhow::Result<()> {
         let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)?;
         let t = wide(target);
         link.SetPath(PCWSTR(t.as_ptr()))?;
-        let dir = if target.is_dir() { Some(target) } else { target.parent() };
+        let dir = if target.is_dir() {
+            Some(target)
+        } else {
+            target.parent()
+        };
         if let Some(d) = dir.filter(|d| !d.as_os_str().is_empty()) {
             let dw = wide(d);
             let _ = link.SetWorkingDirectory(PCWSTR(dw.as_ptr()));
@@ -167,8 +179,21 @@ pub fn details(path: &Path) -> anyhow::Result<Details> {
         let icon = from_wide(&buf);
         let show = link.GetShowCmd().map(|s| s.0).unwrap_or(1);
         let hotkey = link.GetHotkey().unwrap_or(0);
-        let run_as_admin = link.cast::<IShellLinkDataList>().and_then(|dl| dl.GetFlags()).is_ok_and(|f| f & SLDF_RUNAS_USER != 0);
-        Ok(Details { target, args, working_dir, comment, show, hotkey, icon, icon_index, run_as_admin })
+        let run_as_admin = link
+            .cast::<IShellLinkDataList>()
+            .and_then(|dl| dl.GetFlags())
+            .is_ok_and(|f| f & SLDF_RUNAS_USER != 0);
+        Ok(Details {
+            target,
+            args,
+            working_dir,
+            comment,
+            show,
+            hotkey,
+            icon,
+            icon_index,
+            run_as_admin,
+        })
     }
 }
 
@@ -192,7 +217,11 @@ pub fn save(path: &Path, d: &Details) -> anyhow::Result<()> {
         link.SetIconLocation(PCWSTR(wide(&d.icon).as_ptr()), d.icon_index)?;
         if let Ok(dl) = link.cast::<IShellLinkDataList>() {
             let flags = dl.GetFlags()?;
-            let want = if d.run_as_admin { flags | SLDF_RUNAS_USER } else { flags & !SLDF_RUNAS_USER };
+            let want = if d.run_as_admin {
+                flags | SLDF_RUNAS_USER
+            } else {
+                flags & !SLDF_RUNAS_USER
+            };
             if want != flags {
                 dl.SetFlags(want)?;
             }
@@ -279,20 +308,38 @@ mod tests {
         save(&lnk, &d0).unwrap();
         let base = std::fs::read(&lnk).unwrap();
         // K alone is completed to Ctrl + Alt + K
-        let Decision::Set(w) = decide(b'K', Held::default()) else { panic!("K alone must be taken") };
+        let Decision::Set(w) = decide(b'K', Held::default()) else {
+            panic!("K alone must be taken")
+        };
         let mut d1 = d0.clone();
         d1.hotkey = w;
         save(&lnk, &d1).unwrap();
         // Not only the fields of `Details`: every byte of the .lnk (ID list, link info, extra data, property store) is the same
         // except the two bytes of the header that hold the hot key (offset 64, HotKeyFlags of the shell link header).
         let with_key = std::fs::read(&lnk).unwrap();
-        assert_eq!(base.len(), with_key.len(), "the file's size must not change");
-        let differing: Vec<usize> = (0..base.len()).filter(|&i| base[i] != with_key[i]).collect();
-        assert!(!differing.is_empty() && differing.iter().all(|&i| (64..66).contains(&i)), "bytes that differ: {differing:?}");
+        assert_eq!(
+            base.len(),
+            with_key.len(),
+            "the file's size must not change"
+        );
+        let differing: Vec<usize> = (0..base.len())
+            .filter(|&i| base[i] != with_key[i])
+            .collect();
+        assert!(
+            !differing.is_empty() && differing.iter().all(|&i| (64..66).contains(&i)),
+            "bytes that differ: {differing:?}"
+        );
         assert_eq!(u16::from_le_bytes([with_key[64], with_key[65]]), w);
         let back = details(&lnk).unwrap();
         assert_eq!(text(back.hotkey), "Ctrl + Alt + K");
-        assert_eq!(Details { hotkey: 0, ..back.clone() }, d0, "only the hot key may differ");
+        assert_eq!(
+            Details {
+                hotkey: 0,
+                ..back.clone()
+            },
+            d0,
+            "only the hot key may differ"
+        );
         // Backspace empties it again, again with nothing else touched
         assert_eq!(decide(0x08, Held::default()), Decision::Clear);
         let mut d2 = back.clone();
@@ -314,16 +361,30 @@ mod tests {
         let info = resolve(&lnk).unwrap();
         // compare real paths: the temp folder may come as a short 8.3 name (C:\Users\RUNNER~1)
         // while the shortcut resolves to the long one
-        let same = |a: &std::path::Path, b: &std::path::Path| std::fs::canonicalize(a).unwrap() == std::fs::canonicalize(b).unwrap();
-        assert!(same(&info.target, &target), "{:?} vs {:?}", info.target, target);
+        let same = |a: &std::path::Path, b: &std::path::Path| {
+            std::fs::canonicalize(a).unwrap() == std::fs::canonicalize(b).unwrap()
+        };
+        assert!(
+            same(&info.target, &target),
+            "{:?} vs {:?}",
+            info.target,
+            target
+        );
         assert!(info.args.is_empty());
-        assert!(same(&info.working_dir, &dir), "{:?} vs {:?}", info.working_dir, dir);
+        assert!(
+            same(&info.working_dir, &dir),
+            "{:?} vs {:?}",
+            info.working_dir,
+            dir
+        );
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
     fn access_denied_detection() {
-        let e = anyhow::Error::new(windows::core::Error::from(windows::Win32::Foundation::E_ACCESSDENIED));
+        let e = anyhow::Error::new(windows::core::Error::from(
+            windows::Win32::Foundation::E_ACCESSDENIED,
+        ));
         assert!(is_access_denied(&e));
         let txt = anyhow::anyhow!("IPersistFile::Save failed (0x80070005)");
         assert!(is_access_denied(&txt));

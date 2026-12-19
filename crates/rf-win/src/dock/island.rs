@@ -2,16 +2,19 @@
 //! rf-win, and none of it needs a message loop of its own: call it from the UI thread after the window exists.
 
 use windows::Win32::Foundation::HWND;
-use windows::Win32::Graphics::Dwm::{
-    DWMNCRP_DISABLED, DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE, DWMWA_EXCLUDED_FROM_PEEK, DWMWA_NCRENDERING_POLICY,
-    DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND, DwmSetWindowAttribute,
-};
 use windows::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
+use windows::Win32::Graphics::Dwm::{
+    DWMNCRP_DISABLED, DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE, DWMWA_EXCLUDED_FROM_PEEK,
+    DWMWA_NCRENDERING_POLICY, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND,
+    DwmSetWindowAttribute,
+};
 use windows::Win32::UI::WindowsAndMessaging::{
-    CallWindowProcW, DefWindowProcW, GCL_STYLE, GWL_EXSTYLE, GWLP_WNDPROC, GetClassLongPtrW, GetWindowLongPtrW, HWND_TOPMOST, IsWindowVisible, MINMAXINFO, SW_HIDE, SW_SHOWNOACTIVATE, SWP_FRAMECHANGED, SWP_NOACTIVATE,
-    SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSENDCHANGING, SWP_NOSIZE, SWP_NOZORDER, SetClassLongPtrW, SetWindowLongPtrW, SetWindowPos, ShowWindow,
-    WM_DPICHANGED, WM_GETMINMAXINFO, WM_MOUSEACTIVATE, WM_NCCALCSIZE, WM_NCDESTROY, WM_WINDOWPOSCHANGING, WNDPROC, WS_EX_APPWINDOW, WS_EX_NOACTIVATE,
-    WS_EX_TOOLWINDOW,
+    CallWindowProcW, DefWindowProcW, GCL_STYLE, GWL_EXSTYLE, GWLP_WNDPROC, GetClassLongPtrW,
+    GetWindowLongPtrW, HWND_TOPMOST, IsWindowVisible, MINMAXINFO, SW_HIDE, SW_SHOWNOACTIVATE,
+    SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSENDCHANGING,
+    SWP_NOSIZE, SWP_NOZORDER, SetClassLongPtrW, SetWindowLongPtrW, SetWindowPos, ShowWindow,
+    WM_DPICHANGED, WM_GETMINMAXINFO, WM_MOUSEACTIVATE, WM_NCCALCSIZE, WM_NCDESTROY,
+    WM_WINDOWPOSCHANGING, WNDPROC, WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
 };
 
 use super::layout::Rect;
@@ -45,14 +48,22 @@ pub fn island_reply(msg: u32) -> Option<isize> {
 static PREVIOUS: std::sync::Mutex<Vec<(isize, isize)>> = std::sync::Mutex::new(Vec::new());
 
 fn previous_proc(hwnd: isize) -> Option<isize> {
-    PREVIOUS.lock().unwrap_or_else(|p| p.into_inner()).iter().find(|(h, _)| *h == hwnd).map(|(_, p)| *p)
+    PREVIOUS
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .iter()
+        .find(|(h, _)| *h == hwnd)
+        .map(|(_, p)| *p)
 }
 
 /// The island-styled windows whose frame was put away ([`make_popup`]): the client area of each is its whole window.
 static FRAMELESS: std::sync::Mutex<Vec<isize>> = std::sync::Mutex::new(Vec::new());
 
 fn is_frameless(hwnd: isize) -> bool {
-    FRAMELESS.lock().unwrap_or_else(|p| p.into_inner()).contains(&hwnd)
+    FRAMELESS
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .contains(&hwnd)
 }
 
 /// The rectangle each dock window's CLIENT area was last placed at (device px, screen coordinates, `right` and `bottom` exclusive):
@@ -109,7 +120,8 @@ unsafe extern "system" fn island_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPAR
         // `WM_GETMINMAXINFO` allows 1 x 1; handling `WM_WINDOWPOSCHANGING` keeps small islands at their exact planned height.
         return LRESULT(0);
     }
-    if let Some(reply) = frameless_reply(msg, msg == WM_NCCALCSIZE && is_frameless(hwnd.0 as isize)) {
+    if let Some(reply) = frameless_reply(msg, msg == WM_NCCALCSIZE && is_frameless(hwnd.0 as isize))
+    {
         return LRESULT(reply);
     }
     // an island is not minimized: its own menu's command is refused, and one that another program minimized comes back (`stayup.rs`)
@@ -119,11 +131,19 @@ unsafe extern "system" fn island_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPAR
     if crate::stayup::was_minimized(msg, wp.0) {
         crate::stayup::bring_back(hwnd.0 as isize);
     }
-    let Some(prev) = previous_proc(hwnd.0 as isize) else { return unsafe { DefWindowProcW(hwnd, msg, wp, lp) } };
+    let Some(prev) = previous_proc(hwnd.0 as isize) else {
+        return unsafe { DefWindowProcW(hwnd, msg, wp, lp) };
+    };
     // the window is going: forget it (a handle may be reused by another window later)
     if msg == WM_NCDESTROY {
-        PREVIOUS.lock().unwrap_or_else(|p| p.into_inner()).retain(|(h, _)| *h != hwnd.0 as isize);
-        FRAMELESS.lock().unwrap_or_else(|p| p.into_inner()).retain(|h| *h != hwnd.0 as isize);
+        PREVIOUS
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .retain(|(h, _)| *h != hwnd.0 as isize);
+        FRAMELESS
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .retain(|h| *h != hwnd.0 as isize);
         forget(hwnd.0 as isize);
         crate::stayup::forget(hwnd.0 as isize);
     }
@@ -133,14 +153,30 @@ unsafe extern "system" fn island_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPAR
     // keeps where the dock placed it, told again once the new scale is taken (so its size is read again in this display's pixels).
     if msg == WM_DPICHANGED {
         // SAFETY: `prev` is the procedure `SetWindowLongPtrW(GWLP_WNDPROC)` returned for this very window
-        let told = unsafe { CallWindowProcW(std::mem::transmute::<isize, WNDPROC>(prev), hwnd, msg, wp, lp) };
+        let told = unsafe {
+            CallWindowProcW(
+                std::mem::transmute::<isize, WNDPROC>(prev),
+                hwnd,
+                msg,
+                wp,
+                lp,
+            )
+        };
         if let Some(client) = remembered(hwnd.0 as isize) {
             place(hwnd.0 as isize, client);
         }
         return told;
     }
     // SAFETY: `prev` is the procedure `SetWindowLongPtrW(GWLP_WNDPROC)` returned for this very window
-    unsafe { CallWindowProcW(std::mem::transmute::<isize, WNDPROC>(prev), hwnd, msg, wp, lp) }
+    unsafe {
+        CallWindowProcW(
+            std::mem::transmute::<isize, WNDPROC>(prev),
+            hwnd,
+            msg,
+            wp,
+            lp,
+        )
+    }
 }
 
 /// Puts the island's own procedure in front of the window's (once per window). Must run on the thread that owns the window.
@@ -149,12 +185,16 @@ fn answer_mouse_activation(h: HWND) {
     if previous_proc(key).is_some() {
         return;
     }
-    let old = unsafe { SetWindowLongPtrW(h, GWLP_WNDPROC, island_proc as *const () as usize as isize) };
+    let old =
+        unsafe { SetWindowLongPtrW(h, GWLP_WNDPROC, island_proc as *const () as usize as isize) };
     if old == 0 {
         log::warn!("dock: the mouse activation of {key:#x} could not be answered");
         return;
     }
-    PREVIOUS.lock().unwrap_or_else(|p| p.into_inner()).push((key, old));
+    PREVIOUS
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .push((key, old));
 }
 
 /// Makes the window an island: always on top, never activated by a click, no taskbar button, not in Alt+Tab, no system corner
@@ -176,7 +216,15 @@ pub fn make_island(hwnd: isize) -> anyhow::Result<()> {
                 let _ = ShowWindow(h, SW_HIDE);
             }
             SetWindowLongPtrW(h, GWL_EXSTYLE, new as isize);
-            let _ = SetWindowPos(h, None, 0, 0, 0, 0, SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+            let _ = SetWindowPos(
+                h,
+                None,
+                0,
+                0,
+                0,
+                0,
+                SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+            );
             if was_visible {
                 let _ = ShowWindow(h, SW_SHOWNOACTIVATE);
             }
@@ -187,7 +235,12 @@ pub fn make_island(hwnd: isize) -> anyhow::Result<()> {
             SetClassLongPtrW(h, GCL_STYLE, (class_style & !CS_DROPSHADOW) as isize);
         }
         let set = |attr, value: u32| {
-            if let Err(e) = DwmSetWindowAttribute(h, attr, &value as *const u32 as *const _, size_of::<u32>() as u32) {
+            if let Err(e) = DwmSetWindowAttribute(
+                h,
+                attr,
+                &value as *const u32 as *const _,
+                size_of::<u32>() as u32,
+            ) {
                 log::debug!("dock: DWM attribute {attr:?} not set on {hwnd:#x}: {e}");
             }
         };
@@ -196,7 +249,15 @@ pub fn make_island(hwnd: isize) -> anyhow::Result<()> {
         set(DWMWA_NCRENDERING_POLICY, DWMNCRP_DISABLED.0 as u32);
         set(DWMWA_EXCLUDED_FROM_PEEK, 1);
         answer_mouse_activation(h);
-        let _ = SetWindowPos(h, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        let _ = SetWindowPos(
+            h,
+            Some(HWND_TOPMOST),
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+        );
     }
     Ok(())
 }
@@ -224,7 +285,15 @@ pub fn make_popup(hwnd: isize) -> anyhow::Result<()> {
     }
     // (the frame is worked out again now: the window keeps its place and its outer size, the client area becomes all of it)
     unsafe {
-        let _ = SetWindowPos(hwnd_of(hwnd), None, 0, 0, 0, 0, SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+        let _ = SetWindowPos(
+            hwnd_of(hwnd),
+            None,
+            0,
+            0,
+            0,
+            0,
+            SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+        );
     }
     Ok(())
 }
@@ -239,7 +308,9 @@ pub fn make_popup(hwnd: isize) -> anyhow::Result<()> {
 /// is not shown at all), which leaves what the app draws as it is.
 pub fn make_click_through(hwnd: isize) -> anyhow::Result<()> {
     use windows::Win32::Foundation::COLORREF;
-    use windows::Win32::UI::WindowsAndMessaging::{LWA_ALPHA, SetLayeredWindowAttributes, WS_EX_LAYERED, WS_EX_TRANSPARENT};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        LWA_ALPHA, SetLayeredWindowAttributes, WS_EX_LAYERED, WS_EX_TRANSPARENT,
+    };
     make_popup(hwnd)?;
     let h = hwnd_of(hwnd);
     unsafe {
@@ -264,14 +335,33 @@ pub fn make_click_through(hwnd: isize) -> anyhow::Result<()> {
 pub fn place(hwnd: isize, r: Rect) -> bool {
     remember(hwnd, r);
     let o = super::panel::outer_for_client(r, super::panel::frame_insets(hwnd));
-    unsafe { SetWindowPos(hwnd_of(hwnd), Some(HWND_TOPMOST), o.left, o.top, o.width().max(1), o.height().max(1), SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_NOSENDCHANGING).is_ok() }
+    unsafe {
+        SetWindowPos(
+            hwnd_of(hwnd),
+            Some(HWND_TOPMOST),
+            o.left,
+            o.top,
+            o.width().max(1),
+            o.height().max(1),
+            SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_NOSENDCHANGING,
+        )
+        .is_ok()
+    }
 }
 
 /// Puts the island back above the other topmost windows (a full-screen application or another always-on-top window may have taken
 /// the place) without moving it or activating it.
 pub fn raise(hwnd: isize) {
     unsafe {
-        let _ = SetWindowPos(hwnd_of(hwnd), Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        let _ = SetWindowPos(
+            hwnd_of(hwnd),
+            Some(HWND_TOPMOST),
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+        );
     }
 }
 
@@ -307,7 +397,10 @@ pub fn is_above(above: isize, below: isize) -> bool {
 /// Shows or hides the island without activating anything (a full-screen application is in front: hide; it left: show).
 pub fn set_visible(hwnd: isize, visible: bool) {
     unsafe {
-        let was_visible = ShowWindow(hwnd_of(hwnd), if visible { SW_SHOWNOACTIVATE } else { SW_HIDE });
+        let was_visible = ShowWindow(
+            hwnd_of(hwnd),
+            if visible { SW_SHOWNOACTIVATE } else { SW_HIDE },
+        );
         if visible && !was_visible.as_bool() {
             crate::glass::shown(hwnd);
         }
@@ -348,8 +441,16 @@ mod tests {
 
     #[test]
     fn only_a_frameless_window_answers_for_its_frame_and_only_that_message() {
-        assert_eq!(frameless_reply(WM_NCCALCSIZE, true), Some(0), "all of the window is client area");
-        assert_eq!(frameless_reply(WM_NCCALCSIZE, false), None, "an island keeps the frame its window gives it");
+        assert_eq!(
+            frameless_reply(WM_NCCALCSIZE, true),
+            Some(0),
+            "all of the window is client area"
+        );
+        assert_eq!(
+            frameless_reply(WM_NCCALCSIZE, false),
+            None,
+            "an island keeps the frame its window gives it"
+        );
         assert_eq!(frameless_reply(WM_MOUSEACTIVATE, true), None);
         assert_eq!(frameless_reply(0x0005 /* WM_SIZE */, true), None);
         assert!(!is_frameless(0) && !is_frameless(0x1234));
@@ -363,17 +464,41 @@ mod tests {
         use crate::dock::panel::{frame_insets, outer_for_client};
         use windows::Win32::Foundation::RECT;
         use windows::Win32::Graphics::Dwm::{DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute};
-        use windows::Win32::UI::WindowsAndMessaging::{CreateWindowExW, DestroyWindow, WINDOW_EX_STYLE, WS_CAPTION, WS_CLIPCHILDREN};
-        use windows::Win32::UI::HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetThreadDpiAwarenessContext};
+        use windows::Win32::UI::HiDpi::{
+            DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetThreadDpiAwarenessContext,
+        };
+        use windows::Win32::UI::WindowsAndMessaging::{
+            CreateWindowExW, DestroyWindow, WINDOW_EX_STYLE, WS_CAPTION, WS_CLIPCHILDREN,
+        };
         use windows::core::w;
         // The window is made as the dock's are, in a per-monitor-aware thread. The test program itself is not DPI aware, and DWM's
         // frame bounds are not virtualised for such a window: on a display at 150 % they came 1.5 times the rectangle, the rest
         // of the test's coordinates did not, and the last check failed on that PC (and only there).
-        let before_dpi = unsafe { SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
-        let h = unsafe { CreateWindowExW(WINDOW_EX_STYLE(0), w!("STATIC"), w!(""), WS_CAPTION | WS_CLIPCHILDREN, 300, 200, 220, 174, None, None, None, None) }.expect("a hidden window");
+        let before_dpi =
+            unsafe { SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
+        let h = unsafe {
+            CreateWindowExW(
+                WINDOW_EX_STYLE(0),
+                w!("STATIC"),
+                w!(""),
+                WS_CAPTION | WS_CLIPCHILDREN,
+                300,
+                200,
+                220,
+                174,
+                None,
+                None,
+                None,
+                None,
+            )
+        }
+        .expect("a hidden window");
         let key = h.0 as isize;
         let before = frame_insets(key);
-        assert!(before.iter().any(|i| *i > 0), "a window with a title bar's style has a frame: {before:?}");
+        assert!(
+            before.iter().any(|i| *i > 0),
+            "a window with a title bar's style has a frame: {before:?}"
+        );
         make_popup(key).expect("the window exists");
         assert!(is_frameless(key));
         assert_eq!(frame_insets(key), [0; 4], "no frame left");
@@ -381,13 +506,45 @@ mod tests {
         let want = Rect::from_xywh(640, 480, 204, 164);
         let o = outer_for_client(want, frame_insets(key));
         assert_eq!(o, want);
-        unsafe { SetWindowPos(h, None, o.left, o.top, o.width(), o.height(), SWP_NOZORDER | SWP_NOACTIVATE) }.expect("moved");
-        assert_eq!(frame_insets(key), [0; 4], "and none after a move and a new size");
+        unsafe {
+            SetWindowPos(
+                h,
+                None,
+                o.left,
+                o.top,
+                o.width(),
+                o.height(),
+                SWP_NOZORDER | SWP_NOACTIVATE,
+            )
+        }
+        .expect("moved");
+        assert_eq!(
+            frame_insets(key),
+            [0; 4],
+            "and none after a move and a new size"
+        );
         assert_eq!(rect(key), Some(want));
-        assert_eq!(crate::dock::panel::client_origin_in_window(key), (0, 0), "a DWM picture's destination needs no shift");
+        assert_eq!(
+            crate::dock::panel::client_origin_in_window(key),
+            (0, 0),
+            "a DWM picture's destination needs no shift"
+        );
         let mut f = RECT::default();
-        if unsafe { DwmGetWindowAttribute(h, DWMWA_EXTENDED_FRAME_BOUNDS, &mut f as *mut RECT as *mut _, size_of::<RECT>() as u32) }.is_ok() {
-            assert_eq!((f.left, f.top, f.right, f.bottom), (want.left, want.top, want.right, want.bottom), "what DWM rounds and shadows is the client area");
+        if unsafe {
+            DwmGetWindowAttribute(
+                h,
+                DWMWA_EXTENDED_FRAME_BOUNDS,
+                &mut f as *mut RECT as *mut _,
+                size_of::<RECT>() as u32,
+            )
+        }
+        .is_ok()
+        {
+            assert_eq!(
+                (f.left, f.top, f.right, f.bottom),
+                (want.left, want.top, want.right, want.bottom),
+                "what DWM rounds and shadows is the client area"
+            );
         }
         // a second call changes nothing; the window's going forgets it
         make_popup(key).expect("again");
@@ -399,18 +556,55 @@ mod tests {
 
     #[test]
     fn an_island_can_be_placed_smaller_than_windows_min_track_size() {
-        use windows::Win32::UI::WindowsAndMessaging::{CreateWindowExW, DestroyWindow, WINDOW_EX_STYLE, WS_CAPTION, WS_CLIPCHILDREN};
+        use windows::Win32::UI::WindowsAndMessaging::{
+            CreateWindowExW, DestroyWindow, WINDOW_EX_STYLE, WS_CAPTION, WS_CLIPCHILDREN,
+        };
         use windows::core::w;
-        let h = unsafe { CreateWindowExW(WINDOW_EX_STYLE(0), w!("STATIC"), w!(""), WS_CAPTION | WS_CLIPCHILDREN, 300, 200, 220, 60, None, None, None, None) }.expect("a hidden window");
+        let h = unsafe {
+            CreateWindowExW(
+                WINDOW_EX_STYLE(0),
+                w!("STATIC"),
+                w!(""),
+                WS_CAPTION | WS_CLIPCHILDREN,
+                300,
+                200,
+                220,
+                60,
+                None,
+                None,
+                None,
+                None,
+            )
+        }
+        .expect("a hidden window");
         let key = h.0 as isize;
         make_popup(key).expect("the window exists");
         // Smaller than Windows' default SM_CXMINTRACK (~136 px) and SM_CYMINTRACK (~39 px) at 100 % DPI, matching a 50 % side island.
         let want = Rect::from_xywh(120, 480, 48, 28);
         assert!(place(key, want));
-        assert_eq!(rect(key), Some(want), "window must not be clamped up to SM_CXMINTRACK / SM_CYMINTRACK");
+        assert_eq!(
+            rect(key),
+            Some(want),
+            "window must not be clamped up to SM_CXMINTRACK / SM_CYMINTRACK"
+        );
         // A later SetWindowPos without SWP_NOSENDCHANGING (e.g. frame/z-order update) must not re-clamp height to SM_CYMIN.
-        unsafe { SetWindowPos(h, None, want.left, want.top, want.width(), want.height(), SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED) }.expect("resized");
-        assert_eq!(rect(key), Some(want), "WM_WINDOWPOSCHANGING must not re-clamp height to SM_CYMIN");
+        unsafe {
+            SetWindowPos(
+                h,
+                None,
+                want.left,
+                want.top,
+                want.width(),
+                want.height(),
+                SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+            )
+        }
+        .expect("resized");
+        assert_eq!(
+            rect(key),
+            Some(want),
+            "WM_WINDOWPOSCHANGING must not re-clamp height to SM_CYMIN"
+        );
         unsafe { DestroyWindow(h) }.expect("destroyed");
     }
 
@@ -422,24 +616,58 @@ mod tests {
     fn a_change_of_display_keeps_the_rectangle_the_dock_placed() {
         use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
         use windows::Win32::UI::WindowsAndMessaging::{
-            CreateWindowExW, DefWindowProcW, DestroyWindow, GWLP_WNDPROC, SendMessageW, SetWindowLongPtrW, WINDOW_EX_STYLE, WS_CAPTION, WS_CLIPCHILDREN,
+            CreateWindowExW, DefWindowProcW, DestroyWindow, GWLP_WNDPROC, SendMessageW,
+            SetWindowLongPtrW, WINDOW_EX_STYLE, WS_CAPTION, WS_CLIPCHILDREN,
         };
         use windows::core::w;
 
         /// What a window's own procedure does with `WM_DPICHANGED`: take the suggested rectangle.
-        unsafe extern "system" fn takes_the_suggestion(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+        unsafe extern "system" fn takes_the_suggestion(
+            hwnd: HWND,
+            msg: u32,
+            wp: WPARAM,
+            lp: LPARAM,
+        ) -> LRESULT {
             if msg == WM_DPICHANGED {
                 let suggested = unsafe { *(lp.0 as *const RECT) };
-                unsafe { SetWindowPos(hwnd, None, suggested.left, suggested.top, suggested.right - suggested.left, suggested.bottom - suggested.top, SWP_NOZORDER | SWP_NOACTIVATE) }
-                    .expect("taken");
+                unsafe {
+                    SetWindowPos(
+                        hwnd,
+                        None,
+                        suggested.left,
+                        suggested.top,
+                        suggested.right - suggested.left,
+                        suggested.bottom - suggested.top,
+                        SWP_NOZORDER | SWP_NOACTIVATE,
+                    )
+                }
+                .expect("taken");
                 return LRESULT(0);
             }
             unsafe { DefWindowProcW(hwnd, msg, wp, lp) }
         }
 
-        let h = unsafe { CreateWindowExW(WINDOW_EX_STYLE(0), w!("STATIC"), w!(""), WS_CAPTION | WS_CLIPCHILDREN, 300, 200, 220, 174, None, None, None, None) }.expect("a hidden window");
+        let h = unsafe {
+            CreateWindowExW(
+                WINDOW_EX_STYLE(0),
+                w!("STATIC"),
+                w!(""),
+                WS_CAPTION | WS_CLIPCHILDREN,
+                300,
+                200,
+                220,
+                174,
+                None,
+                None,
+                None,
+                None,
+            )
+        }
+        .expect("a hidden window");
         let key = h.0 as isize;
-        let before = unsafe { SetWindowLongPtrW(h, GWLP_WNDPROC, takes_the_suggestion as *const () as isize) };
+        let before = unsafe {
+            SetWindowLongPtrW(h, GWLP_WNDPROC, takes_the_suggestion as *const () as isize)
+        };
         assert_ne!(before, 0, "the window had a procedure of its own to ask");
         make_popup(key).expect("the window exists");
         // the calendar's size on a 100 % display, placed there from a 125 % one: the dock asked for 340 x 584 and got the window it placed
@@ -447,10 +675,26 @@ mod tests {
         assert!(place(key, want));
         assert_eq!(rect(key), Some(want));
         // the same move again, this time with the system's suggestion for it in hand
-        let mut suggested = RECT { left: 1200, top: 300, right: 1200 + 272, bottom: 300 + 467 };
+        let mut suggested = RECT {
+            left: 1200,
+            top: 300,
+            right: 1200 + 272,
+            bottom: 300 + 467,
+        };
         let dpi = 96 | 96 << 16;
-        unsafe { SendMessageW(h, WM_DPICHANGED, Some(WPARAM(dpi)), Some(LPARAM(&mut suggested as *mut RECT as isize))) };
-        assert_eq!(rect(key), Some(want), "the calendar keeps the rectangle its columns were laid out for");
+        unsafe {
+            SendMessageW(
+                h,
+                WM_DPICHANGED,
+                Some(WPARAM(dpi)),
+                Some(LPARAM(&mut suggested as *mut RECT as isize)),
+            )
+        };
+        assert_eq!(
+            rect(key),
+            Some(want),
+            "the calendar keeps the rectangle its columns were laid out for"
+        );
         assert_eq!(remembered(key), Some(want));
         unsafe { DestroyWindow(h) }.expect("destroyed");
         assert_eq!(remembered(key), None, "forgotten with the window");

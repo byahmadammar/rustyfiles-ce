@@ -54,7 +54,12 @@ pub struct Target {
 
 impl Target {
     pub fn of(w: &LiveWindow) -> Target {
-        Target { handle: w.handle, class: w.class.clone(), pid: w.pid, start: w.start }
+        Target {
+            handle: w.handle,
+            class: w.class.clone(),
+            pid: w.pid,
+            start: w.start,
+        }
     }
 }
 
@@ -95,7 +100,9 @@ pub enum Verdict {
 /// Is `t` still the window we recorded? `live` is the current list of taskbar-class windows; a handle that is not in it
 /// is gone (or has another class, which is as good as gone for our purposes: the real `show` re-checks the class).
 pub fn judge(t: &Target, live: &[LiveWindow]) -> Verdict {
-    let Some(w) = live.iter().find(|w| w.handle == t.handle) else { return Verdict::Gone };
+    let Some(w) = live.iter().find(|w| w.handle == t.handle) else {
+        return Verdict::Gone;
+    };
     if w.class != t.class {
         return Verdict::Foreign(Why::OtherClass);
     }
@@ -133,7 +140,12 @@ pub fn on_monitor_of(rect: [i32; 4], monitors: &[[i32; 4]], wanted: &[[i32; 4]])
 
 /// The windows to hide: taskbar class, Explorer's, visible, with a provable owner.
 pub fn windows_to_hide(live: &[LiveWindow]) -> Vec<Target> {
-    live.iter().filter(|w| is_taskbar_class(&w.class) && w.explorer && w.visible && w.pid != 0 && w.start != 0).map(Target::of).collect()
+    live.iter()
+        .filter(|w| {
+            is_taskbar_class(&w.class) && w.explorer && w.visible && w.pid != 0 && w.start != 0
+        })
+        .map(Target::of)
+        .collect()
 }
 
 /// What to do about a record.
@@ -155,7 +167,12 @@ impl RestorePlan {
 }
 
 pub fn plan_restore(rec: &HideRecord, live: &[LiveWindow]) -> RestorePlan {
-    let mut p = RestorePlan { show: vec![], visible: vec![], gone: vec![], foreign: vec![] };
+    let mut p = RestorePlan {
+        show: vec![],
+        visible: vec![],
+        gone: vec![],
+        foreign: vec![],
+    };
     for t in &rec.windows {
         match judge(t, live) {
             Verdict::Valid => {
@@ -175,18 +192,34 @@ pub fn plan_restore(rec: &HideRecord, live: &[LiveWindow]) -> RestorePlan {
 /// The plan for the "no usable record" case: every taskbar window of Explorer that is hidden. Used when the state file is
 /// missing or garbled while a restore is due (we cannot know what was hidden, so everything of Explorer's that is hidden is shown).
 pub fn plan_sweep(live: &[LiveWindow]) -> Vec<Target> {
-    live.iter().filter(|w| is_taskbar_class(&w.class) && w.explorer && !w.visible && w.pid != 0 && w.start != 0).map(Target::of).collect()
+    live.iter()
+        .filter(|w| {
+            is_taskbar_class(&w.class) && w.explorer && !w.visible && w.pid != 0 && w.start != 0
+        })
+        .map(Target::of)
+        .collect()
 }
 
 /// The record after hiding `new` as well: windows already in the record stay, a handle that comes again with another
 /// owner replaces the old entry (Explorer restarted and the number was reused).
-pub fn merge_record(existing: Option<&HideRecord>, new: &[Target], host_pid: u32, host_start: u64, now_ms: u64) -> HideRecord {
+pub fn merge_record(
+    existing: Option<&HideRecord>,
+    new: &[Target],
+    host_pid: u32,
+    host_start: u64,
+    now_ms: u64,
+) -> HideRecord {
     let mut windows: Vec<Target> = existing.map(|r| r.windows.clone()).unwrap_or_default();
     for t in new {
         windows.retain(|o| o.handle != t.handle);
         windows.push(t.clone());
     }
-    HideRecord { host_pid, host_start, at_ms: now_ms, windows }
+    HideRecord {
+        host_pid,
+        host_start,
+        at_ms: now_ms,
+        windows,
+    }
 }
 
 /// Is a record left by another host? `current_start` is the start time of the process now running as `current_pid`
@@ -234,11 +267,15 @@ impl Refusal {
     pub fn describe(self) -> &'static str {
         match self {
             Refusal::SettingOff => "the setting is off",
-            Refusal::NoExplorerShell => "Explorer does not own the shell window, so there is no Windows taskbar to hide",
+            Refusal::NoExplorerShell => {
+                "Explorer does not own the shell window, so there is no Windows taskbar to hide"
+            }
             Refusal::GuardMissing => "rustyfiles-shellguard.exe was not found next to the program",
             Refusal::GuardNotConfirmed => "the guard did not confirm that it is running",
             Refusal::GuardLost => "the guard stopped, so the taskbar is shown again",
-            Refusal::RecordNotSaved => "the state file could not be written, so nothing may be hidden",
+            Refusal::RecordNotSaved => {
+                "the state file could not be written, so nothing may be hidden"
+            }
             Refusal::NothingToHide => "Explorer has no visible taskbar window right now",
         }
     }
@@ -293,14 +330,29 @@ pub struct MonitorGeom {
 /// A window that was not fitted to `from` (an earlier quiet change it missed) takes the overhang of its left and top edges for the
 /// right and bottom. Left alone: a window that is exactly the monitor (a borderless full-screen program that calls itself
 /// maximized), one whose edges fit neither reading, and one that is already where it belongs.
-pub fn refit_maximized(win: [i32; 4], monitor: [i32; 4], from: [i32; 4], to: [i32; 4]) -> Option<[i32; 4]> {
+pub fn refit_maximized(
+    win: [i32; 4],
+    monitor: [i32; 4],
+    from: [i32; 4],
+    to: [i32; 4],
+) -> Option<[i32; 4]> {
     const FRAME: std::ops::RangeInclusive<i32> = 0..=32;
     if win == monitor {
         return None;
     }
-    let over = [from[0] - win[0], from[1] - win[1], win[2] - from[2], win[3] - from[3]];
+    let over = [
+        from[0] - win[0],
+        from[1] - win[1],
+        win[2] - from[2],
+        win[3] - from[3],
+    ];
     let new = if over.iter().all(|o| FRAME.contains(o)) {
-        [to[0] - over[0], to[1] - over[1], to[2] + over[2], to[3] + over[3]]
+        [
+            to[0] - over[0],
+            to[1] - over[1],
+            to[2] + over[2],
+            to[3] + over[3],
+        ]
     } else {
         let (ox, oy) = (to[0] - win[0], to[1] - win[1]);
         if !FRAME.contains(&ox) || !FRAME.contains(&oy) {
@@ -324,7 +376,10 @@ pub fn originals_to_save(already: &[WorkAreaRec], changes: &[WorkChange]) -> Vec
     let mut out = already.to_vec();
     for c in changes {
         if !out.iter().any(|o| o.monitor == c.id) {
-            out.push(WorkAreaRec { monitor: c.id.clone(), rect: c.from });
+            out.push(WorkAreaRec {
+                monitor: c.id.clone(),
+                rect: c.from,
+            });
         }
     }
     out
@@ -357,11 +412,20 @@ pub const HELD_MS: u64 = 5_000;
 
 impl Backoff {
     pub fn new(first_gap_ms: u64, max_gap_ms: u64) -> Backoff {
-        Backoff { first_gap_ms, max_gap_ms, last_allowed: None, last_asked: 0, asked_since_allow: false }
+        Backoff {
+            first_gap_ms,
+            max_gap_ms,
+            last_allowed: None,
+            last_asked: 0,
+            asked_since_allow: false,
+        }
     }
 
     pub fn allow(&mut self, now_ms: u64) -> bool {
-        let held = !self.asked_since_allow && self.last_allowed.is_some_and(|(at, _)| now_ms.saturating_sub(at) >= HELD_MS);
+        let held = !self.asked_since_allow
+            && self
+                .last_allowed
+                .is_some_and(|(at, _)| now_ms.saturating_sub(at) >= HELD_MS);
         self.asked_since_allow = true;
         let quiet = held || now_ms.saturating_sub(self.last_asked) >= self.max_gap_ms;
         self.last_asked = now_ms;
@@ -393,16 +457,31 @@ mod tests {
         let mon = [0, 0, 2560, 1440];
         let (old, new) = ([0, 0, 2560, 1392], [0, 0, 2560, 1362]);
         // the usual 8 px frame: every edge keeps its overhang (measured: a browser at -8,-8 2576x1408 on the 1392 work area)
-        assert_eq!(refit_maximized([-8, -8, 2568, 1400], mon, old, new), Some([-8, -8, 2568, 1370]));
+        assert_eq!(
+            refit_maximized([-8, -8, 2568, 1400], mon, old, new),
+            Some([-8, -8, 2568, 1370])
+        );
         // a window without overhang
-        assert_eq!(refit_maximized([0, 0, 2560, 1392], mon, old, new), Some([0, 0, 2560, 1362]));
+        assert_eq!(
+            refit_maximized([0, 0, 2560, 1392], mon, old, new),
+            Some([0, 0, 2560, 1362])
+        );
         // the work area grows to the whole monitor (a second monitor whose taskbar strip is given back) and shrinks again
         let side = [2560, -618, 4000, 1942];
         let side_old = [2560, -618, 4000, 1894];
-        assert_eq!(refit_maximized([2552, -626, 4008, 1902], side, side_old, side), Some([2552, -626, 4008, 1950]));
-        assert_eq!(refit_maximized([2552, -626, 4008, 1950], side, side, side_old), Some([2552, -626, 4008, 1902]));
+        assert_eq!(
+            refit_maximized([2552, -626, 4008, 1902], side, side_old, side),
+            Some([2552, -626, 4008, 1950])
+        );
+        assert_eq!(
+            refit_maximized([2552, -626, 4008, 1950], side, side, side_old),
+            Some([2552, -626, 4008, 1902])
+        );
         // it missed an earlier change (still fitted to an older, larger area): the left and top overhang decide
-        assert_eq!(refit_maximized([-8, -8, 2568, 1448], mon, old, new), Some([-8, -8, 2568, 1370]));
+        assert_eq!(
+            refit_maximized([-8, -8, 2568, 1448], mon, old, new),
+            Some([-8, -8, 2568, 1370])
+        );
         // exactly the monitor: a full-screen program, not ours to move
         assert_eq!(refit_maximized(mon, mon, old, new), None);
         // already there, or placed by its own rules
@@ -411,11 +490,24 @@ mod tests {
     }
 
     fn live(handle: isize, class: &str, pid: u32, start: u64, visible: bool) -> LiveWindow {
-        LiveWindow { handle, class: class.into(), pid, start, explorer: true, visible, rect: [0, 1392, 2560, 1440] }
+        LiveWindow {
+            handle,
+            class: class.into(),
+            pid,
+            start,
+            explorer: true,
+            visible,
+            rect: [0, 1392, 2560, 1440],
+        }
     }
 
     fn t(handle: isize, class: &str, pid: u32, start: u64) -> Target {
-        Target { handle, class: class.into(), pid, start }
+        Target {
+            handle,
+            class: class.into(),
+            pid,
+            start,
+        }
     }
 
     #[test]
@@ -437,23 +529,58 @@ mod tests {
     #[test]
     fn a_recorded_window_is_acted_on_only_if_it_is_still_the_same_window() {
         let rec = t(1, SECONDARY, 100, 7);
-        assert_eq!(judge(&rec, &[live(1, SECONDARY, 100, 7, false)]), Verdict::Valid);
+        assert_eq!(
+            judge(&rec, &[live(1, SECONDARY, 100, 7, false)]),
+            Verdict::Valid
+        );
         assert_eq!(judge(&rec, &[]), Verdict::Gone);
-        assert_eq!(judge(&rec, &[live(2, SECONDARY, 100, 7, false)]), Verdict::Gone);
-        assert_eq!(judge(&rec, &[live(1, PRIMARY, 100, 7, false)]), Verdict::Foreign(Why::OtherClass));
-        assert_eq!(judge(&rec, &[live(1, SECONDARY, 101, 7, false)]), Verdict::Foreign(Why::OtherOwner));
-        assert_eq!(judge(&rec, &[live(1, SECONDARY, 100, 8, false)]), Verdict::Foreign(Why::OtherStart));
+        assert_eq!(
+            judge(&rec, &[live(2, SECONDARY, 100, 7, false)]),
+            Verdict::Gone
+        );
+        assert_eq!(
+            judge(&rec, &[live(1, PRIMARY, 100, 7, false)]),
+            Verdict::Foreign(Why::OtherClass)
+        );
+        assert_eq!(
+            judge(&rec, &[live(1, SECONDARY, 101, 7, false)]),
+            Verdict::Foreign(Why::OtherOwner)
+        );
+        assert_eq!(
+            judge(&rec, &[live(1, SECONDARY, 100, 8, false)]),
+            Verdict::Foreign(Why::OtherStart)
+        );
         let mut not = live(1, SECONDARY, 100, 7, false);
         not.explorer = false;
         assert_eq!(judge(&rec, &[not]), Verdict::Foreign(Why::NotExplorer));
         // a record from a file that did not carry the start time proves nothing
-        assert_eq!(judge(&t(1, SECONDARY, 100, 0), &[live(1, SECONDARY, 100, 7, false)]), Verdict::Foreign(Why::Unproven));
+        assert_eq!(
+            judge(
+                &t(1, SECONDARY, 100, 0),
+                &[live(1, SECONDARY, 100, 7, false)]
+            ),
+            Verdict::Foreign(Why::Unproven)
+        );
     }
 
     #[test]
     fn a_restore_plan_shows_the_hidden_counts_the_visible_and_leaves_foreign_windows_alone() {
-        let rec = HideRecord { host_pid: 9, host_start: 1, at_ms: 5, windows: vec![t(1, PRIMARY, 100, 7), t(2, SECONDARY, 100, 7), t(3, SECONDARY, 100, 7), t(4, SECONDARY, 55, 7)] };
-        let list = vec![live(1, PRIMARY, 100, 7, false), live(2, SECONDARY, 100, 7, true), live(4, SECONDARY, 66, 7, false)];
+        let rec = HideRecord {
+            host_pid: 9,
+            host_start: 1,
+            at_ms: 5,
+            windows: vec![
+                t(1, PRIMARY, 100, 7),
+                t(2, SECONDARY, 100, 7),
+                t(3, SECONDARY, 100, 7),
+                t(4, SECONDARY, 55, 7),
+            ],
+        };
+        let list = vec![
+            live(1, PRIMARY, 100, 7, false),
+            live(2, SECONDARY, 100, 7, true),
+            live(4, SECONDARY, 66, 7, false),
+        ];
         let p = plan_restore(&rec, &list);
         assert_eq!(p.show, vec![t(1, PRIMARY, 100, 7)]);
         assert_eq!(p.visible, vec![t(2, SECONDARY, 100, 7)]);
@@ -466,48 +593,140 @@ mod tests {
     fn the_sweep_shows_only_hidden_taskbars_of_explorer() {
         let mut other = live(3, SECONDARY, 100, 7, false);
         other.explorer = false;
-        let got = plan_sweep(&[live(1, PRIMARY, 100, 7, false), live(2, SECONDARY, 100, 7, true), other, live(4, "X", 1, 1, false)]);
+        let got = plan_sweep(&[
+            live(1, PRIMARY, 100, 7, false),
+            live(2, SECONDARY, 100, 7, true),
+            other,
+            live(4, "X", 1, 1, false),
+        ]);
         assert_eq!(got, vec![t(1, PRIMARY, 100, 7)]);
     }
 
     #[test]
     fn merging_keeps_old_entries_and_replaces_a_reused_handle() {
-        let old = HideRecord { host_pid: 9, host_start: 1, at_ms: 5, windows: vec![t(1, PRIMARY, 100, 7), t(2, SECONDARY, 100, 7)] };
-        let r = merge_record(Some(&old), &[t(2, SECONDARY, 200, 9), t(3, SECONDARY, 200, 9)], 9, 1, 50);
-        assert_eq!(r.windows, vec![t(1, PRIMARY, 100, 7), t(2, SECONDARY, 200, 9), t(3, SECONDARY, 200, 9)]);
+        let old = HideRecord {
+            host_pid: 9,
+            host_start: 1,
+            at_ms: 5,
+            windows: vec![t(1, PRIMARY, 100, 7), t(2, SECONDARY, 100, 7)],
+        };
+        let r = merge_record(
+            Some(&old),
+            &[t(2, SECONDARY, 200, 9), t(3, SECONDARY, 200, 9)],
+            9,
+            1,
+            50,
+        );
+        assert_eq!(
+            r.windows,
+            vec![
+                t(1, PRIMARY, 100, 7),
+                t(2, SECONDARY, 200, 9),
+                t(3, SECONDARY, 200, 9)
+            ]
+        );
         assert_eq!(r.at_ms, 50);
         assert_eq!(merge_record(None, &[], 9, 1, 3).windows, vec![]);
     }
 
     #[test]
     fn a_record_of_another_host_or_of_a_reused_process_id_is_stale() {
-        let rec = HideRecord { host_pid: 9, host_start: 100, at_ms: 5, windows: vec![] };
+        let rec = HideRecord {
+            host_pid: 9,
+            host_start: 100,
+            at_ms: 5,
+            windows: vec![],
+        };
         assert!(!is_stale(&rec, 9, Some(100)));
         assert!(is_stale(&rec, 10, Some(100)));
-        assert!(is_stale(&rec, 9, Some(101)), "same id, different start: the id was reused");
-        assert!(!is_stale(&rec, 9, None), "the id matches and the start could not be read");
+        assert!(
+            is_stale(&rec, 9, Some(101)),
+            "same id, different start: the id was reused"
+        );
+        assert!(
+            !is_stale(&rec, 9, None),
+            "the id matches and the start could not be read"
+        );
     }
 
     #[test]
     fn the_gate_refuses_in_order_and_opens_only_when_everything_holds() {
-        let ok = Gate { setting_on: true, explorer_shell: true, guard: GuardStatus::Confirmed, record_saved: true };
+        let ok = Gate {
+            setting_on: true,
+            explorer_shell: true,
+            guard: GuardStatus::Confirmed,
+            record_saved: true,
+        };
         assert_eq!(may_hide(&ok), Ok(()));
-        assert_eq!(may_hide(&Gate { setting_on: false, ..ok }), Err(Refusal::SettingOff));
-        assert_eq!(may_hide(&Gate { explorer_shell: false, ..ok }), Err(Refusal::NoExplorerShell));
-        assert_eq!(may_hide(&Gate { guard: GuardStatus::Absent, ..ok }), Err(Refusal::GuardNotConfirmed));
-        assert_eq!(may_hide(&Gate { guard: GuardStatus::Lost, ..ok }), Err(Refusal::GuardLost));
-        assert_eq!(may_hide(&Gate { record_saved: false, ..ok }), Err(Refusal::RecordNotSaved));
+        assert_eq!(
+            may_hide(&Gate {
+                setting_on: false,
+                ..ok
+            }),
+            Err(Refusal::SettingOff)
+        );
+        assert_eq!(
+            may_hide(&Gate {
+                explorer_shell: false,
+                ..ok
+            }),
+            Err(Refusal::NoExplorerShell)
+        );
+        assert_eq!(
+            may_hide(&Gate {
+                guard: GuardStatus::Absent,
+                ..ok
+            }),
+            Err(Refusal::GuardNotConfirmed)
+        );
+        assert_eq!(
+            may_hide(&Gate {
+                guard: GuardStatus::Lost,
+                ..ok
+            }),
+            Err(Refusal::GuardLost)
+        );
+        assert_eq!(
+            may_hide(&Gate {
+                record_saved: false,
+                ..ok
+            }),
+            Err(Refusal::RecordNotSaved)
+        );
     }
 
     #[test]
     fn saved_originals_keep_the_first_rectangle_of_an_unfinished_run() {
-        let already = vec![WorkAreaRec { monitor: "A".into(), rect: [0, 0, 2560, 1392] }];
+        let already = vec![WorkAreaRec {
+            monitor: "A".into(),
+            rect: [0, 0, 2560, 1392],
+        }];
         let ch = vec![
-            WorkChange { id: "A".into(), from: [0, 0, 2560, 1440], to: [0, 0, 2560, 1440] },
-            WorkChange { id: "B".into(), from: [1, 2, 3, 4], to: [1, 2, 3, 5] },
+            WorkChange {
+                id: "A".into(),
+                from: [0, 0, 2560, 1440],
+                to: [0, 0, 2560, 1440],
+            },
+            WorkChange {
+                id: "B".into(),
+                from: [1, 2, 3, 4],
+                to: [1, 2, 3, 5],
+            },
         ];
         let got = originals_to_save(&already, &ch);
-        assert_eq!(got, vec![WorkAreaRec { monitor: "A".into(), rect: [0, 0, 2560, 1392] }, WorkAreaRec { monitor: "B".into(), rect: [1, 2, 3, 4] }]);
+        assert_eq!(
+            got,
+            vec![
+                WorkAreaRec {
+                    monitor: "A".into(),
+                    rect: [0, 0, 2560, 1392]
+                },
+                WorkAreaRec {
+                    monitor: "B".into(),
+                    rect: [1, 2, 3, 4]
+                }
+            ]
+        );
     }
 
     #[test]
@@ -519,9 +738,15 @@ mod tests {
         assert!(!b.allow(5_000));
         assert!(b.allow(6_000), "after a pause twice as long");
         // asked every second for ten minutes: the pauses grow to the longest and stay there
-        let allowed: Vec<u64> = (7..600).map(|s| s * 1_000).filter(|&t| b.allow(t)).collect();
+        let allowed: Vec<u64> = (7..600)
+            .map(|s| s * 1_000)
+            .filter(|&t| b.allow(t))
+            .collect();
         assert_eq!(allowed[..4], [14_000, 30_000, 62_000, 122_000]);
-        assert!(allowed[2..].windows(2).all(|w| w[1] - w[0] >= 60_000), "{allowed:?}");
+        assert!(
+            allowed[2..].windows(2).all(|w| w[1] - w[0] >= 60_000),
+            "{allowed:?}"
+        );
         // a minute of quiet: the next one is at once again, and so is its pause short
         assert!(b.allow(700_000));
         assert!(b.allow(702_000));
@@ -545,8 +770,14 @@ mod tests {
         let last = 14_000;
         for k in 1..6 {
             let t = last + k * 30_000;
-            assert!(b.allow(t), "taken back 30 s after it was set: answered at once");
-            assert!(!b.allow(t + 500), "taken back half a second later: that is a fight again");
+            assert!(
+                b.allow(t),
+                "taken back 30 s after it was set: answered at once"
+            );
+            assert!(
+                !b.allow(t + 500),
+                "taken back half a second later: that is a fight again"
+            );
         }
     }
 

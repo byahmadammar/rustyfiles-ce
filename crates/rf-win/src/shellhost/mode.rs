@@ -57,16 +57,25 @@ pub struct Owner {
 /// user, so an unreadable path is a stranger, but an Explorer that cannot be told from a copy by path is still better taken for
 /// Explorer than the other way round: `Shell` is the mode that would later act in Explorer's place).
 pub fn decide(shell_window_owner: Option<&Owner>, windows_dir: &str) -> ShellMode {
-    let Some(o) = shell_window_owner else { return ShellMode::Shell };
+    let Some(o) = shell_window_owner else {
+        return ShellMode::Shell;
+    };
     if o.own_process {
         return ShellMode::Shell;
     }
-    let explorer = path_key(&format!("{}\\explorer.exe", windows_dir.trim_end_matches(['\\', '/'])));
+    let explorer = path_key(&format!(
+        "{}\\explorer.exe",
+        windows_dir.trim_end_matches(['\\', '/'])
+    ));
     let is_explorer = match &o.path {
         Some(p) => path_key(p) == explorer,
         None => o.program.eq_ignore_ascii_case("explorer.exe"),
     };
-    if is_explorer { ShellMode::Beside } else { ShellMode::Shell }
+    if is_explorer {
+        ShellMode::Beside
+    } else {
+        ShellMode::Shell
+    }
 }
 
 /// Who owns the shell window right now (`None`: nobody does).
@@ -94,7 +103,10 @@ pub fn tray_window_owner() -> Option<Owner> {
 /// The class and the owning process of a window. Read-only.
 pub fn owner_of(hwnd: isize) -> Owner {
     use windows::Win32::Foundation::{CloseHandle, HWND};
-    use windows::Win32::System::Threading::{GetCurrentProcessId, OpenProcess, PROCESS_NAME_FORMAT, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW};
+    use windows::Win32::System::Threading::{
+        GetCurrentProcessId, OpenProcess, PROCESS_NAME_FORMAT, PROCESS_QUERY_LIMITED_INFORMATION,
+        QueryFullProcessImageNameW,
+    };
     use windows::Win32::UI::WindowsAndMessaging::{GetClassNameW, GetWindowThreadProcessId};
     use windows::core::PWSTR;
     let h = HWND(hwnd as *mut _);
@@ -109,13 +121,30 @@ pub fn owner_of(hwnd: isize) -> Owner {
     {
         let mut buf = vec![0u16; 1024];
         let mut len = buf.len() as u32;
-        if unsafe { QueryFullProcessImageNameW(p, PROCESS_NAME_FORMAT(0), PWSTR(buf.as_mut_ptr()), &mut len) }.is_ok() {
+        if unsafe {
+            QueryFullProcessImageNameW(p, PROCESS_NAME_FORMAT(0), PWSTR(buf.as_mut_ptr()), &mut len)
+        }
+        .is_ok()
+        {
             path = Some(String::from_utf16_lossy(&buf[..len as usize]));
         }
         let _ = unsafe { CloseHandle(p) };
     }
-    let program = path.as_deref().and_then(|p| PathBuf::from(p).file_name().map(|n| n.to_string_lossy().into_owned())).unwrap_or_default();
-    Owner { class, program, path, pid, own_process: pid != 0 && pid == unsafe { GetCurrentProcessId() } }
+    let program = path
+        .as_deref()
+        .and_then(|p| {
+            PathBuf::from(p)
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+        })
+        .unwrap_or_default();
+    Owner {
+        class,
+        program,
+        path,
+        pid,
+        own_process: pid != 0 && pid == unsafe { GetCurrentProcessId() },
+    }
 }
 
 /// Hides ShellAppRuntime's desktop window when it owns the shell window and shows it: a `Progman` over every monitor that draws no
@@ -124,7 +153,9 @@ pub fn owner_of(hwnd: isize) -> Owner {
 /// host hides it again whenever the shell window changes (ShellAppRuntime may show it again, after a display change for one). It stays
 /// the shell window: nothing that asks `GetShellWindow()` sees a difference. Never touches any other program's window. True when it hid it.
 pub fn hide_app_runtime_desktop() -> bool {
-    use windows::Win32::UI::WindowsAndMessaging::{GetShellWindow, IsWindowVisible, SW_HIDE, ShowWindowAsync};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GetShellWindow, IsWindowVisible, SW_HIDE, ShowWindowAsync,
+    };
     let h = unsafe { GetShellWindow() };
     if h.0.is_null() || !unsafe { IsWindowVisible(h) }.as_bool() {
         return false;
@@ -139,7 +170,10 @@ pub fn hide_app_runtime_desktop() -> bool {
 
 /// The mode this host runs in, by looking.
 pub fn detect() -> ShellMode {
-    decide(shell_window_owner().as_ref(), &crate::startup::system::windows_dir())
+    decide(
+        shell_window_owner().as_ref(),
+        &crate::startup::system::windows_dir(),
+    )
 }
 
 #[cfg(test)]
@@ -147,7 +181,13 @@ mod tests {
     use super::*;
 
     fn owner(program: &str, path: Option<&str>, own: bool) -> Owner {
-        Owner { class: "Progman".into(), program: program.into(), path: path.map(str::to_string), pid: 1234, own_process: own }
+        Owner {
+            class: "Progman".into(),
+            program: program.into(),
+            path: path.map(str::to_string),
+            pid: 1234,
+            own_process: own,
+        }
     }
 
     #[test]
@@ -168,22 +208,67 @@ mod tests {
 
     #[test]
     fn another_program_or_ourselves_owning_it_is_shell() {
-        assert_eq!(decide(Some(&owner("cairodesktop.exe", Some(r"C:\Cairo\CairoDesktop.exe"), false)), r"C:\Windows"), ShellMode::Shell);
-        assert_eq!(decide(Some(&owner("rustyfiles.exe", Some(r"C:\x\rustyfiles.exe"), true)), r"C:\Windows"), ShellMode::Shell);
+        assert_eq!(
+            decide(
+                Some(&owner(
+                    "cairodesktop.exe",
+                    Some(r"C:\Cairo\CairoDesktop.exe"),
+                    false
+                )),
+                r"C:\Windows"
+            ),
+            ShellMode::Shell
+        );
+        assert_eq!(
+            decide(
+                Some(&owner("rustyfiles.exe", Some(r"C:\x\rustyfiles.exe"), true)),
+                r"C:\Windows"
+            ),
+            ShellMode::Shell
+        );
         // even an image called explorer.exe, if it is ours (a copy under that name)
-        assert_eq!(decide(Some(&owner("explorer.exe", Some(r"C:\Windows\explorer.exe"), true)), r"C:\Windows"), ShellMode::Shell);
+        assert_eq!(
+            decide(
+                Some(&owner(
+                    "explorer.exe",
+                    Some(r"C:\Windows\explorer.exe"),
+                    true
+                )),
+                r"C:\Windows"
+            ),
+            ShellMode::Shell
+        );
     }
 
     #[test]
     fn a_program_called_explorer_in_another_folder_is_not_explorer() {
-        assert_eq!(decide(Some(&owner("explorer.exe", Some(r"D:\tools\explorer.exe"), false)), r"C:\Windows"), ShellMode::Shell);
+        assert_eq!(
+            decide(
+                Some(&owner(
+                    "explorer.exe",
+                    Some(r"D:\tools\explorer.exe"),
+                    false
+                )),
+                r"C:\Windows"
+            ),
+            ShellMode::Shell
+        );
     }
 
     #[test]
     fn an_owner_whose_path_could_not_be_read_is_judged_by_its_name() {
-        assert_eq!(decide(Some(&owner("explorer.exe", None, false)), r"C:\Windows"), ShellMode::Beside);
-        assert_eq!(decide(Some(&owner("", None, false)), r"C:\Windows"), ShellMode::Shell);
-        assert_eq!(decide(Some(&owner("other.exe", None, false)), r"C:\Windows"), ShellMode::Shell);
+        assert_eq!(
+            decide(Some(&owner("explorer.exe", None, false)), r"C:\Windows"),
+            ShellMode::Beside
+        );
+        assert_eq!(
+            decide(Some(&owner("", None, false)), r"C:\Windows"),
+            ShellMode::Shell
+        );
+        assert_eq!(
+            decide(Some(&owner("other.exe", None, false)), r"C:\Windows"),
+            ShellMode::Shell
+        );
     }
 
     #[test]
@@ -191,7 +276,10 @@ mod tests {
         assert_eq!(ShellMode::parse("shell"), Some(ShellMode::Shell));
         assert_eq!(ShellMode::parse(" Beside "), Some(ShellMode::Beside));
         assert_eq!(ShellMode::parse("both"), None);
-        assert_eq!((ShellMode::Beside.name(), ShellMode::Shell.name()), ("beside", "shell"));
+        assert_eq!(
+            (ShellMode::Beside.name(), ShellMode::Shell.name()),
+            ("beside", "shell")
+        );
     }
 
     /// Read-only, windowless: the real question can be asked and answered.

@@ -110,7 +110,11 @@ enum Gone {
 }
 
 impl NotifView {
-    pub fn new(island: Rc<RefCell<IslandGlass>>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        island: Rc<RefCell<IslandGlass>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         NotifView {
             island,
             hwnd: crate::look::window::hwnd_of(window),
@@ -141,17 +145,26 @@ impl NotifView {
     }
 
     fn stop(&self, key: &'static str, i: usize, cx: &mut Context<Self>) -> FocusHandle {
-        self.stops.borrow_mut().entry((key, i)).or_insert_with(|| cx.focus_handle().tab_stop(true)).clone()
+        self.stops
+            .borrow_mut()
+            .entry((key, i))
+            .or_insert_with(|| cx.focus_handle().tab_stop(true))
+            .clone()
     }
 
     // ------------------------------------------------------------------ what is shown
 
     fn content(&self, cx: &App) -> Content {
         match &self.snapshot {
-            None => Content::Loading { items: notif_state::last_count(cx) },
+            None => Content::Loading {
+                items: notif_state::last_count(cx),
+            },
             Some(s) if !s.access.may_read() => Content::NoAccess,
             Some(s) if s.toasts.is_empty() => Content::Empty,
-            Some(s) => Content::List { groups: self.groups.len(), items: s.toasts.len() },
+            Some(s) => Content::List {
+                groups: self.groups.len(),
+                items: s.toasts.len(),
+            },
         }
     }
 
@@ -174,7 +187,9 @@ impl NotifView {
     /// Whether the x and "clear all" are offered (for the keyboard and clicks, outside drawing: `render` has its own answer from the
     /// snapshot it draws).
     fn can_remove(&self) -> bool {
-        self.snapshot.as_ref().is_some_and(Snapshot::removal_offered)
+        self.snapshot
+            .as_ref()
+            .is_some_and(Snapshot::removal_offered)
     }
 
     // ------------------------------------------------------------------ opening and closing (called by panel.rs)
@@ -192,7 +207,10 @@ impl NotifView {
         self.mute_gen = self.mute_gen.wrapping_add(1);
         let mute_gen = self.mute_gen;
         cx.spawn(async move |this, cx| {
-            let muted = cx.background_executor().spawn(async { !rf_win::toasts::mute::banners_enabled() }).await;
+            let muted = cx
+                .background_executor()
+                .spawn(async { !rf_win::toasts::mute::banners_enabled() })
+                .await;
             let _ = this.update(cx, |me, cx| {
                 if me.shown && me.mute_gen == mute_gen && !me.mute_busy {
                     me.muted = muted;
@@ -222,11 +240,17 @@ impl NotifView {
     pub fn on_shown(&mut self, dark: bool, window: &mut Window, cx: &mut Context<Self>) {
         if self.popup.is_none() && self.shown {
             // an island growing into this panel: its glass is a shape in the window that the growth moves (grow_host.rs)
-            self.popup = Some(match super::grow_host::shape_for_attach(super::panel::NOTIFICATIONS, cx) {
-                Some((shape, radius)) => PopupGlass::start_dock_panel_shaped(self.hwnd, dark, shape, radius),
-                None => PopupGlass::start_dock_panel(self.hwnd, dark),
-            });
-            self._watch = Some(glass_watch::watch(cx, |this: &mut Self| this.popup.as_mut()));
+            self.popup = Some(
+                match super::grow_host::shape_for_attach(super::panel::NOTIFICATIONS, cx) {
+                    Some((shape, radius)) => {
+                        PopupGlass::start_dock_panel_shaped(self.hwnd, dark, shape, radius)
+                    }
+                    None => PopupGlass::start_dock_panel(self.hwnd, dark),
+                },
+            );
+            self._watch = Some(glass_watch::watch(cx, |this: &mut Self| {
+                this.popup.as_mut()
+            }));
         }
         window.focus(&self.focus, cx);
         cx.notify();
@@ -275,7 +299,14 @@ impl NotifView {
         let ages = cx.spawn(async move |this, cx| {
             loop {
                 cx.background_executor().timer(AGE_EVERY).await;
-                if this.update(cx, |me, cx| if me.shown { cx.notify() }).is_err() {
+                if this
+                    .update(cx, |me, cx| {
+                        if me.shown {
+                            cx.notify()
+                        }
+                    })
+                    .is_err()
+                {
                     break;
                 }
             }
@@ -288,7 +319,11 @@ impl NotifView {
         if !self.shown {
             return;
         }
-        let same = self.snapshot.as_ref().is_some_and(|old| old.access == snap.access && old.remove_refused == snap.remove_refused && toasts::diff(&old.toasts, &snap.toasts).is_empty());
+        let same = self.snapshot.as_ref().is_some_and(|old| {
+            old.access == snap.access
+                && old.remove_refused == snap.remove_refused
+                && toasts::diff(&old.toasts, &snap.toasts).is_empty()
+        });
         if same {
             return;
         }
@@ -297,7 +332,8 @@ impl NotifView {
         self.cursor = toasts::keep_cursor(&self.order, self.cursor, &order);
         notif_state::told_by_panel(snap.access, snap.toasts.len(), cx);
         // (a notification that left and is no longer listed is done with)
-        self.leaving.retain(|(id, _)| snap.toasts.iter().any(|t| t.id == *id));
+        self.leaving
+            .retain(|(id, _)| snap.toasts.iter().any(|t| t.id == *id));
         self.groups = groups;
         self.order = order;
         self.snapshot = Some(snap);
@@ -320,11 +356,20 @@ impl NotifView {
         if self.is_leaving(id) {
             return;
         }
-        let Some(t) = self.snapshot.as_ref().and_then(|s| s.toasts.iter().find(|t| t.id == id)) else { return };
+        let Some(t) = self
+            .snapshot
+            .as_ref()
+            .and_then(|s| s.toasts.iter().find(|t| t.id == id))
+        else {
+            return;
+        };
         if t.app_id.trim().is_empty() {
             return;
         }
-        let app = AppEntry { name: t.app.clone(), id: t.app_id.clone() };
+        let app = AppEntry {
+            name: t.app.clone(),
+            id: t.app_id.clone(),
+        };
         self.closing = true;
         cx.background_executor()
             .spawn(async move {
@@ -362,7 +407,9 @@ impl NotifView {
                 .background_executor()
                 .spawn(async move {
                     if !rf_win::toasts::mute::set_banners_enabled(banners_on) {
-                        log::warn!("notifications: the \"do not disturb\" value could not be changed");
+                        log::warn!(
+                            "notifications: the \"do not disturb\" value could not be changed"
+                        );
                     }
                     !rf_win::toasts::mute::banners_enabled()
                 })
@@ -381,7 +428,12 @@ impl NotifView {
     fn clear_all(&mut self, cx: &mut Context<Self>) {
         if self.live_now() && self.can_remove() {
             // (in the order they are drawn: from the top down)
-            let ids: Vec<u32> = self.order.iter().copied().filter(|id| !self.is_leaving(*id)).collect();
+            let ids: Vec<u32> = self
+                .order
+                .iter()
+                .copied()
+                .filter(|id| !self.is_leaving(*id))
+                .collect();
             self.leave(ids, Gone::All, cx);
         }
     }
@@ -408,15 +460,27 @@ impl NotifView {
         }
         let (now, n) = (Instant::now(), ids.len());
         for (i, id) in ids.iter().enumerate() {
-            self.leaving.push((*id, now + Duration::from_millis(u64::from(notif_model::leave_delay(i, n)))));
+            self.leaving.push((
+                *id,
+                now + Duration::from_millis(u64::from(notif_model::leave_delay(i, n))),
+            ));
         }
         let total = Duration::from_millis(u64::from(notif_model::leave_total(n)));
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(total).await;
-            if this.update(cx, |me, _| if me.shown { ask(me) }).is_err() {
+            if this
+                .update(cx, |me, _| {
+                    if me.shown {
+                        ask(me)
+                    }
+                })
+                .is_err()
+            {
                 return;
             }
-            cx.background_executor().timer(Duration::from_millis(u64::from(notif_model::LEAVE_HOLD_MS))).await;
+            cx.background_executor()
+                .timer(Duration::from_millis(u64::from(notif_model::LEAVE_HOLD_MS)))
+                .await;
             // (still listed: it was not removed, so it is shown again)
             let _ = this.update(cx, |me, cx| {
                 let before = me.leaving.len();
@@ -433,8 +497,14 @@ impl NotifView {
     /// How a notification is drawn at this moment: its opacity and how far it has slid (whole and in its place unless it is leaving),
     /// and whether its leaving is still moving.
     fn leave_state(&self, id: u32, now: Instant) -> (f32, f32, bool) {
-        let Some((_, start)) = self.leaving.iter().find(|(l, _)| *l == id) else { return (1.0, 0.0, false) };
-        let since = if now >= *start { now.duration_since(*start).as_millis() as i64 } else { -(start.duration_since(now).as_millis() as i64) };
+        let Some((_, start)) = self.leaving.iter().find(|(l, _)| *l == id) else {
+            return (1.0, 0.0, false);
+        };
+        let since = if now >= *start {
+            now.duration_since(*start).as_millis() as i64
+        } else {
+            -(start.duration_since(now).as_millis() as i64)
+        };
         let (alpha, slide) = notif_model::leave_frame(since);
         (alpha, slide, since < i64::from(notif_model::LEAVE_MS))
     }
@@ -449,7 +519,9 @@ impl NotifView {
     }
 
     fn move_cursor(&mut self, down: bool, cx: &mut Context<Self>) {
-        let Some(next) = notif_model::step_cursor(&self.order, self.cursor, down) else { return };
+        let Some(next) = notif_model::step_cursor(&self.order, self.cursor, down) else {
+            return;
+        };
         self.cursor = Some(next);
         if let Some(s) = &self.snapshot
             && let Some(child) = notif_model::child_index(&self.groups, &s.toasts, next)
@@ -462,7 +534,13 @@ impl NotifView {
     // ------------------------------------------------------------------ drawing the parts
 
     /// A program's picture at `logical` px, a first-letter box until it has arrived.
-    fn picture(&mut self, app_id: &str, name: &str, look: &Look, cx: &mut Context<Self>) -> AnyElement {
+    fn picture(
+        &mut self,
+        app_id: &str,
+        name: &str,
+        look: &Look,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let scale = cx.try_global::<Env>().map_or(1.0, |e| e.scale);
         let px_size = (ICON * scale.max(1.0)).ceil() as u32;
         let key = format!("n:{app_id}@{px_size}");
@@ -474,9 +552,14 @@ impl NotifView {
                 let (k, src) = (key.clone(), IconSource::Packaged(app_id.to_string()));
                 cx.spawn(async move |this, cx| {
                     let srcs = vec![src];
-                    let bgra = cx.background_executor().spawn(async move { icons::load_bgra(&srcs, px_size) }).await;
+                    let bgra = cx
+                        .background_executor()
+                        .spawn(async move { icons::load_bgra(&srcs, px_size) })
+                        .await;
                     let retry = this.update(cx, |me, cx| {
-                        let retry = me.icons.finish(&k, bgra.and_then(icons::to_image), Instant::now());
+                        let retry =
+                            me.icons
+                                .finish(&k, bgra.and_then(icons::to_image), Instant::now());
                         cx.notify();
                         retry
                     });
@@ -503,24 +586,48 @@ impl NotifView {
 
     /// The date of an old notification in the user's own format.
     fn date_text(&self, created: i64) -> String {
-        toasts::local_clock(created).map(|t| clock::format_pattern(&self.date_pattern, &t, &self.am, &self.pm)).unwrap_or_default()
+        toasts::local_clock(created)
+            .map(|t| clock::format_pattern(&self.date_pattern, &t, &self.am, &self.pm))
+            .unwrap_or_default()
     }
 
     /// `removable` comes from the snapshot being drawn (which `render` has taken out of `self` for the drawing: asking `self` here would
     /// always say no and the x would never be drawn).
-    fn render_item(&self, t: &Toast, removable: bool, (now, today): (i64, i64), look: &Look, words: Words, cx: &mut Context<Self>) -> AnyElement {
+    fn render_item(
+        &self,
+        t: &Toast,
+        removable: bool,
+        (now, today): (i64, i64),
+        look: &Look,
+        words: Words,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let id = t.id;
         let selected = self.cursor == Some(id);
-        let (hover, pressed, ring) = (look.pal.hover_fill().hsla(), look.pal.pressed_fill().hsla(), look.accent);
+        let (hover, pressed, ring) = (
+            look.pal.hover_fill().hsla(),
+            look.pal.pressed_fill().hsla(),
+            look.accent,
+        );
         let secondary = look.pal.text_secondary().hsla();
         // (a notification Windows gave no time has no age; it is not "1 January 1970")
-        let when = toasts::age_of(t.created, now, today, || toasts::local_day(t.created)).map(|age| notif_model::time_text(age, &self.date_text(t.created), words)).unwrap_or_default();
-        let x = panel_parts::round_button(("notif-x", id as usize), L::X, 24.0, look, None, Some(t!("Bu bildirimi kaldır")), true)
-            .on_click(cx.listener(move |this, _, _, cx| {
-                // (the click is the x's: the row under it must not start the program)
-                cx.stop_propagation();
-                this.remove(id, cx);
-            }));
+        let when = toasts::age_of(t.created, now, today, || toasts::local_day(t.created))
+            .map(|age| notif_model::time_text(age, &self.date_text(t.created), words))
+            .unwrap_or_default();
+        let x = panel_parts::round_button(
+            ("notif-x", id as usize),
+            L::X,
+            24.0,
+            look,
+            None,
+            Some(t!("Bu bildirimi kaldır")),
+            true,
+        )
+        .on_click(cx.listener(move |this, _, _, cx| {
+            // (the click is the x's: the row under it must not start the program)
+            cx.stop_propagation();
+            this.remove(id, cx);
+        }));
         let body = toasts::body_lines(&t.body);
         let (alpha, slide, _) = self.leave_state(id, Instant::now());
         h_flex()
@@ -529,7 +636,9 @@ impl NotifView {
             .w_full()
             .flex_shrink_0()
             // (on its way out: it slides to the side and fades)
-            .when(alpha < 1.0 || slide > 0.0, |d| d.relative().left(px(slide)).opacity(alpha))
+            .when(alpha < 1.0 || slide > 0.0, |d| {
+                d.relative().left(px(slide)).opacity(alpha)
+            })
             .px(px(10.))
             .py(px(8.))
             .gap(px(8.))
@@ -550,27 +659,81 @@ impl NotifView {
                         h_flex()
                             .gap(px(8.))
                             .items_baseline()
-                            .child(div().flex_1().min_w_0().truncate().text_sm().font_weight(FontWeight::SEMIBOLD).child(t.title.clone()))
-                            .child(div().flex_shrink_0().text_xs().text_color(secondary).child(when)),
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .truncate()
+                                    .text_sm()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .child(t.title.clone()),
+                            )
+                            .child(
+                                div()
+                                    .flex_shrink_0()
+                                    .text_xs()
+                                    .text_color(secondary)
+                                    .child(when),
+                            ),
                     )
-                    .when(!body.is_empty(), |d| d.child(div().w_full().line_clamp(3).text_ellipsis().text_xs().text_color(secondary).child(body))),
+                    .when(!body.is_empty(), |d| {
+                        d.child(
+                            div()
+                                .w_full()
+                                .line_clamp(3)
+                                .text_ellipsis()
+                                .text_xs()
+                                .text_color(secondary)
+                                .child(body),
+                        )
+                    }),
             )
-            .when(removable, |d| d.child(div().flex_shrink_0().opacity(if selected { 1.0 } else { 0.0 }).group_hover("notif-row", |s| s.opacity(1.0)).child(x)))
+            .when(removable, |d| {
+                d.child(
+                    div()
+                        .flex_shrink_0()
+                        .opacity(if selected { 1.0 } else { 0.0 })
+                        .group_hover("notif-row", |s| s.opacity(1.0))
+                        .child(x),
+                )
+            })
             .on_click(cx.listener(move |this, _, _, cx| this.open_app(id, cx)))
             .into_any_element()
     }
 
-    fn render_list(&mut self, snap: &Snapshot, removable: bool, look: &Look, words: Words, cx: &mut Context<Self>) -> AnyElement {
+    fn render_list(
+        &mut self,
+        snap: &Snapshot,
+        removable: bool,
+        look: &Look,
+        words: Words,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let (now, secondary) = (toasts::now_unix(), look.pal.text_secondary().hsla());
         let today = toasts::local_day(now);
         let groups = self.groups.clone();
-        let mut column = v_flex().id("notif-list").w_full().flex_1().min_h_0().gap(px(notif_model::GAP)).overflow_y_scroll().track_scroll(&self.scroll);
+        let mut column = v_flex()
+            .id("notif-list")
+            .w_full()
+            .flex_1()
+            .min_h_0()
+            .gap(px(notif_model::GAP))
+            .overflow_y_scroll()
+            .track_scroll(&self.scroll);
         let at = Instant::now();
         for g in &groups {
-            let name = if g.app.trim().is_empty() { notif_model::unknown_app(words).to_string() } else { g.app.clone() };
+            let name = if g.app.trim().is_empty() {
+                notif_model::unknown_app(words).to_string()
+            } else {
+                g.app.clone()
+            };
             let picture = self.picture(&g.app_id, &name, look, cx);
             // (a program's heading goes with the last of its notifications)
-            let heading = g.items.iter().map(|&i| self.leave_state(snap.toasts[i].id, at).0).fold(0.0f32, f32::max);
+            let heading = g
+                .items
+                .iter()
+                .map(|&i| self.leave_state(snap.toasts[i].id, at).0)
+                .fold(0.0f32, f32::max);
             column = column.child(
                 h_flex()
                     .h(px(GROUP_H))
@@ -580,10 +743,26 @@ impl NotifView {
                     .gap(px(8.))
                     .items_center()
                     .child(picture)
-                    .child(div().flex_1().min_w_0().truncate().text_sm().font_weight(FontWeight::SEMIBOLD).text_color(secondary).child(name)),
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .text_sm()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(secondary)
+                            .child(name),
+                    ),
             );
             for &i in &g.items {
-                column = column.child(self.render_item(&snap.toasts[i], removable, (now, today), look, words, cx));
+                column = column.child(self.render_item(
+                    &snap.toasts[i],
+                    removable,
+                    (now, today),
+                    look,
+                    words,
+                    cx,
+                ));
             }
         }
         column.into_any_element()
@@ -593,13 +772,25 @@ impl NotifView {
         let focus = self.stop("notif-clear", 0, cx);
         let mute_focus = self.stop("notif-mute", 0, cx);
         let muted = self.muted;
-        let (hover, pressed, ring) = (look.pal.hover_fill().hsla(), look.pal.pressed_fill().hsla(), look.accent);
+        let (hover, pressed, ring) = (
+            look.pal.hover_fill().hsla(),
+            look.pal.pressed_fill().hsla(),
+            look.accent,
+        );
         h_flex()
             .h(px(notif_model::HEADER_H))
             .flex_shrink_0()
             .items_center()
             .px(px(4.))
-            .child(div().flex_1().min_w_0().truncate().text_size(px(16.)).font_weight(FontWeight::SEMIBOLD).child(t!("Bildirimler")))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .text_size(px(16.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(t!("Bildirimler")),
+            )
             .child(
                 div()
                     .id("notif-mute")
@@ -617,7 +808,10 @@ impl NotifView {
                     .focus_visible(move |s| s.border_color(ring))
                     .hover(move |s| s.bg(hover))
                     .active(move |s| s.bg(pressed))
-                    .tooltip(|w, cx| gpui_kit::component::tooltip::Tooltip::new(t!("Rahatsız etmeyin")).build(w, cx))
+                    .tooltip(|w, cx| {
+                        gpui_kit::component::tooltip::Tooltip::new(t!("Rahatsız etmeyin"))
+                            .build(w, cx)
+                    })
                     // only the bell: crossed out while the notifications are muted
                     .child(Icon::new(if muted { L::BellOff } else { L::Bell }).size(px(16.)))
                     .on_click(cx.listener(|this, _, _, cx| this.toggle_mute(cx))),
@@ -646,7 +840,13 @@ impl NotifView {
             .into_any_element()
     }
 
-    fn render_message(&self, look: &Look, words: Words, access: Option<Access>, cx: &mut Context<Self>) -> AnyElement {
+    fn render_message(
+        &self,
+        look: &Look,
+        words: Words,
+        access: Option<Access>,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let secondary = look.pal.text_secondary().hsla();
         let Some(a) = access else {
             // no notification
@@ -656,18 +856,33 @@ impl NotifView {
                 .justify_center()
                 .gap(px(8.))
                 .child(Icon::new(L::Bell).size(px(28.)).text_color(secondary))
-                .child(div().text_sm().text_color(secondary).child(t!("Bildirim yok")))
+                .child(
+                    div()
+                        .text_sm()
+                        .text_color(secondary)
+                        .child(t!("Bildirim yok")),
+                )
                 .into_any_element();
         };
         let focus = self.stop("notif-privacy", 0, cx);
-        let (hover, pressed, ring) = (look.pal.hover_fill().hsla(), look.pal.pressed_fill().hsla(), look.accent);
+        let (hover, pressed, ring) = (
+            look.pal.hover_fill().hsla(),
+            look.pal.pressed_fill().hsla(),
+            look.accent,
+        );
         v_flex()
             .flex_1()
             .items_center()
             .justify_center()
             .gap(px(12.))
             .px(px(12.))
-            .child(div().text_sm().text_center().text_color(secondary).child(notif_model::access_line(a, words)))
+            .child(
+                div()
+                    .text_sm()
+                    .text_center()
+                    .text_color(secondary)
+                    .child(notif_model::access_line(a, words)),
+            )
             .child(
                 div()
                     .id("notif-privacy")
@@ -703,13 +918,30 @@ impl Render for NotifView {
         let words = Words::current();
         // The island's glass is growing into this panel (`grow_host.rs`): the motion decides what is seen, the 120 ms easing stays out of it.
         let grown = super::grow_host::view_frame(super::panel::NOTIFICATIONS, cx);
-        let fill = glass_watch::dock_panel_fill(look.dark, grown.map_or_else(|| self.popup.as_ref().is_none_or(|g| g.fallback()), |g| g.plain));
+        let fill = glass_watch::dock_panel_fill(
+            look.dark,
+            grown.map_or_else(
+                || self.popup.as_ref().is_none_or(|g| g.fallback()),
+                |g| g.plain,
+            ),
+        );
         let frame = match (self.anim, grown) {
-            (_, Some(_)) | (None, None) => geo::Frame { opacity: 1.0, drop_px: 0.0, done: true },
-            (Some((t, opening)), None) => geo::frame(t.elapsed().as_millis() as u32, opening, crate::settings::animations()),
+            (_, Some(_)) | (None, None) => geo::Frame {
+                opacity: 1.0,
+                drop_px: 0.0,
+                done: true,
+            },
+            (Some((t, opening)), None) => geo::frame(
+                t.elapsed().as_millis() as u32,
+                opening,
+                crate::settings::animations(),
+            ),
         };
         let now = Instant::now();
-        let leaving = self.leaving.iter().any(|(id, _)| self.leave_state(*id, now).2);
+        let leaving = self
+            .leaving
+            .iter()
+            .any(|(id, _)| self.leave_state(*id, now).2);
         if !frame.done || grown.is_some_and(|g| g.moving) || leaving {
             window.request_animation_frame();
         }
@@ -721,13 +953,22 @@ impl Render for NotifView {
         let header = self.render_header(&look, removable, cx);
         let content = match &snap {
             None => div().flex_1().into_any_element(),
-            Some(s) if !s.access.may_read() => self.render_message(&look, words, Some(s.access), cx),
+            Some(s) if !s.access.may_read() => {
+                self.render_message(&look, words, Some(s.access), cx)
+            }
             Some(s) if s.toasts.is_empty() => self.render_message(&look, words, None, cx),
             Some(s) => self.render_list(s, removable, &look, words, cx),
         };
         self.snapshot = snap;
 
-        let body = v_flex().size_full().p(px(notif_model::PAD)).gap(px(notif_model::GAP)).opacity(frame.opacity).mt(px(frame.drop_px)).child(header).child(content);
+        let body = v_flex()
+            .size_full()
+            .p(px(notif_model::PAD))
+            .gap(px(notif_model::GAP))
+            .opacity(frame.opacity)
+            .mt(px(frame.drop_px))
+            .child(header)
+            .child(content);
         div()
             .id("notifications-panel")
             .relative()
@@ -738,36 +979,38 @@ impl Render for NotifView {
             .text_color(look.pal.text().hsla())
             .text_size(px(13.))
             .track_focus(&self.focus)
-            .on_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| match ev.keystroke.key.as_str() {
-                "escape" => {
-                    cx.stop_propagation();
-                    cx.defer(|cx| super::panel::close(CloseCause::Escape, cx));
-                }
-                "tab" => {
-                    cx.stop_propagation();
-                    if ev.keystroke.modifiers.shift {
-                        window.focus_prev(cx);
-                    } else {
-                        window.focus_next(cx);
-                    }
-                }
-                "down" | "up" => {
-                    cx.stop_propagation();
-                    this.move_cursor(ev.keystroke.key == "down", cx);
-                }
-                "enter" => {
-                    if let Some(id) = this.cursor {
+            .on_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
+                match ev.keystroke.key.as_str() {
+                    "escape" => {
                         cx.stop_propagation();
-                        this.open_app(id, cx);
+                        cx.defer(|cx| super::panel::close(CloseCause::Escape, cx));
                     }
-                }
-                "delete" | "backspace" => {
-                    if let Some(id) = this.cursor {
+                    "tab" => {
                         cx.stop_propagation();
-                        this.remove(id, cx);
+                        if ev.keystroke.modifiers.shift {
+                            window.focus_prev(cx);
+                        } else {
+                            window.focus_next(cx);
+                        }
                     }
+                    "down" | "up" => {
+                        cx.stop_propagation();
+                        this.move_cursor(ev.keystroke.key == "down", cx);
+                    }
+                    "enter" => {
+                        if let Some(id) = this.cursor {
+                            cx.stop_propagation();
+                            this.open_app(id, cx);
+                        }
+                    }
+                    "delete" | "backspace" => {
+                        if let Some(id) = this.cursor {
+                            cx.stop_propagation();
+                            this.remove(id, cx);
+                        }
+                    }
+                    _ => {}
                 }
-                _ => {}
             }))
             .child(match grown {
                 Some(g) => super::grow_view::body(&g, body).into_any_element(),
@@ -780,7 +1023,11 @@ impl Render for NotifView {
 /// The window to bring forward for a notification of `app_id`: the first (frontmost) window of the running app with that id.
 fn window_of(groups: &[(String, Vec<rf_win::tasklist::Task>)], app_id: &str) -> Option<isize> {
     let id = app_id.trim();
-    groups.iter().find(|(g, _)| g.eq_ignore_ascii_case(id)).and_then(|(_, tasks)| tasks.first()).map(|t| t.hwnd)
+    groups
+        .iter()
+        .find(|(g, _)| g.eq_ignore_ascii_case(id))
+        .and_then(|(_, tasks)| tasks.first())
+        .map(|t| t.hwnd)
 }
 
 #[cfg(test)]
@@ -789,14 +1036,32 @@ mod open_tests {
     use rf_win::tasklist::Task;
 
     fn task(hwnd: isize) -> Task {
-        Task { hwnd, title: String::new(), pid: 1, exe: None, app_id: None, minimized: false, relaunch: None }
+        Task {
+            hwnd,
+            title: String::new(),
+            pid: 1,
+            exe: None,
+            app_id: None,
+            minimized: false,
+            relaunch: None,
+        }
     }
 
     #[test]
     fn a_notification_brings_its_running_app_forward_and_starts_it_only_when_none_runs() {
-        let groups = vec![("Chrome".to_string(), vec![task(7), task(8)]), ("Discord".to_string(), vec![task(9)])];
-        assert_eq!(window_of(&groups, "chrome"), Some(7), "the frontmost window of the app, id in any case");
+        let groups = vec![
+            ("Chrome".to_string(), vec![task(7), task(8)]),
+            ("Discord".to_string(), vec![task(9)]),
+        ];
+        assert_eq!(
+            window_of(&groups, "chrome"),
+            Some(7),
+            "the frontmost window of the app, id in any case"
+        );
         assert_eq!(window_of(&groups, "Spotify"), None, "not running: started");
-        assert_eq!(window_of(&[("Chrome".to_string(), Vec::new())], "Chrome"), None);
+        assert_eq!(
+            window_of(&[("Chrome".to_string(), Vec::new())], "Chrome"),
+            None
+        );
     }
 }

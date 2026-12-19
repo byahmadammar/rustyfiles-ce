@@ -28,7 +28,11 @@ fn diff(a: &[f32], b: &[f32]) -> Diff {
         max = max.max(d);
         sum += (d as f64) * (d as f64);
     }
-    Diff { max, rms: (sum / n.max(1) as f64).sqrt(), n }
+    Diff {
+        max,
+        rms: (sum / n.max(1) as f64).sqrt(),
+        n,
+    }
 }
 
 fn open(clip: &Path) -> Option<AudioDecoder> {
@@ -44,7 +48,12 @@ fn open(clip: &Path) -> Option<AudioDecoder> {
 }
 
 /// Decodes `clip` both ways and compares. Returns (diff, our frames, ffmpeg frames).
-fn compare(name: &str, rate: u32, stereo: bool, acodec: &[&str]) -> Option<(Diff, usize, usize, u32)> {
+fn compare(
+    name: &str,
+    rate: u32,
+    stereo: bool,
+    acodec: &[&str],
+) -> Option<(Diff, usize, usize, u32)> {
     if !have_ffmpeg() {
         eprintln!("skipped: ffmpeg not found");
         return None;
@@ -75,31 +84,48 @@ fn compare(name: &str, rate: u32, stereo: bool, acodec: &[&str]) -> Option<(Diff
 
 #[test]
 fn pcm_s16_is_bit_exact() {
-    let Some((d, a, b, _)) = compare("av_pcm16.mov", 48000, true, PCM16) else { return };
-    println!("pcm s16le: max diff {}, rms {}, {} samples", d.max, d.rms, d.n);
+    let Some((d, a, b, _)) = compare("av_pcm16.mov", 48000, true, PCM16) else {
+        return;
+    };
+    println!(
+        "pcm s16le: max diff {}, rms {}, {} samples",
+        d.max, d.rms, d.n
+    );
     assert_eq!(a, b);
     assert_eq!(d.max, 0.0);
 }
 
 #[test]
 fn pcm_s24_is_bit_exact() {
-    let Some((d, a, b, _)) = compare("av_pcm24.mov", 48000, true, PCM24) else { return };
-    println!("pcm s24le: max diff {}, rms {}, {} samples", d.max, d.rms, d.n);
+    let Some((d, a, b, _)) = compare("av_pcm24.mov", 48000, true, PCM24) else {
+        return;
+    };
+    println!(
+        "pcm s24le: max diff {}, rms {}, {} samples",
+        d.max, d.rms, d.n
+    );
     assert_eq!(a, b);
     assert_eq!(d.max, 0.0);
 }
 
 #[test]
 fn pcm_mono_44100_is_bit_exact() {
-    let Some((d, a, b, _)) = compare("av_pcm16_mono.mov", 44100, false, PCM16) else { return };
+    let Some((d, a, b, _)) = compare("av_pcm16_mono.mov", 44100, false, PCM16) else {
+        return;
+    };
     assert_eq!(a, b);
     assert_eq!(d.max, 0.0);
 }
 
 #[test]
 fn aac_stereo_48k_matches_ffmpeg() {
-    let Some((d, a, b, rate)) = compare("av_aac_st48.mp4", 48000, true, AAC) else { return };
-    println!("aac stereo 48k: max abs diff {:.3e}, rms {:.3e} over {} samples; length {a} vs {b} frames", d.max, d.rms, d.n);
+    let Some((d, a, b, rate)) = compare("av_aac_st48.mp4", 48000, true, AAC) else {
+        return;
+    };
+    println!(
+        "aac stereo 48k: max abs diff {:.3e}, rms {:.3e} over {} samples; length {a} vs {b} frames",
+        d.max, d.rms, d.n
+    );
     assert!((a as i64 - b as i64).abs() <= 1024, "{a} vs {b}");
     let _ = rate;
     assert!(d.max < 2e-3, "max {}", d.max);
@@ -108,8 +134,13 @@ fn aac_stereo_48k_matches_ffmpeg() {
 
 #[test]
 fn aac_mono_44k_matches_ffmpeg() {
-    let Some((d, a, b, _)) = compare("av_aac_mono44.mp4", 44100, false, AAC) else { return };
-    println!("aac mono 44.1k: max abs diff {:.3e}, rms {:.3e} over {} samples; length {a} vs {b} frames", d.max, d.rms, d.n);
+    let Some((d, a, b, _)) = compare("av_aac_mono44.mp4", 44100, false, AAC) else {
+        return;
+    };
+    println!(
+        "aac mono 44.1k: max abs diff {:.3e}, rms {:.3e} over {} samples; length {a} vs {b} frames",
+        d.max, d.rms, d.n
+    );
     assert!((a as i64 - b as i64).abs() <= 1024, "{a} vs {b}");
     assert!(d.max < 2e-3, "max {}", d.max);
     assert!(d.rms < 2e-4, "rms {}", d.rms);
@@ -128,14 +159,20 @@ fn seek_matches(name: &str, rate: u32, stereo: bool, acodec: &[&str], tol: f32) 
         dec.seek(t);
         let (first, got) = dec.decode_all().unwrap();
         let frame = (t * rate as f64).round() as usize;
-        assert!((first - frame as f64 / rate as f64).abs() < 1e-9, "seek {t}: first sample at {first}");
+        assert!(
+            (first - frame as f64 / rate as f64).abs() < 1e-9,
+            "seek {t}: first sample at {first}"
+        );
         let want = &all[frame * ch..];
         assert_eq!(got.len(), want.len(), "seek {t}");
         // the last packets differ a little between a first and a later pass of the OS decoder
         // (drain at the end of the stream), so the final 2048 frames are left out
         let keep = got.len() - 2048 * ch;
         let d = diff(&got[..keep], &want[..keep]);
-        println!("{name} seek {t}: first at {first:.6}, max diff to linear decode {:.3e}", d.max);
+        println!(
+            "{name} seek {t}: first at {first:.6}, max diff to linear decode {:.3e}",
+            d.max
+        );
         assert!(d.max <= tol, "seek {t}: {}", d.max);
     }
 }
@@ -163,7 +200,9 @@ fn tones_are_where_they_should_be() {
         for (ch, want) in [(0usize, 440.0f64), (1, 660.0)] {
             let x: Vec<f32> = pcm.iter().skip(ch).step_by(2).copied().collect();
             let (a, b) = (x.len() / 10, x.len() * 9 / 10);
-            let n = (a..b - 1).filter(|&i| x[i] < 0.0 && x[i + 1] >= 0.0).count();
+            let n = (a..b - 1)
+                .filter(|&i| x[i] < 0.0 && x[i + 1] >= 0.0)
+                .count();
             let f = n as f64 / ((b - a) as f64 / 48000.0);
             println!("{name} channel {ch}: {f:.1} Hz");
             assert!((f - want).abs() < 3.0, "{name} ch {ch}: {f}");

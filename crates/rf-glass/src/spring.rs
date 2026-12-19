@@ -36,13 +36,22 @@ pub(super) struct Spring {
 
 impl Spring {
     pub(super) fn at(x: f32) -> Spring {
-        Spring { pos: x, vel: 0.0, target: x, omega: OMEGA_LEAD }
+        Spring {
+            pos: x,
+            vel: 0.0,
+            target: x,
+            omega: OMEGA_LEAD,
+        }
     }
 
     /// Advances by `dt` seconds with the exact solution of x'' = -2 zeta w x' - w^2 (x - target).
     pub(super) fn step(&mut self, dt: f32) {
         // clamp would pass a NaN on, and the closed form would then write it into the position for good
-        let dt = if dt.is_finite() { dt.clamp(0.0, MAX_STEP) } else { 0.0 };
+        let dt = if dt.is_finite() {
+            dt.clamp(0.0, MAX_STEP)
+        } else {
+            0.0
+        };
         if dt == 0.0 {
             return;
         }
@@ -81,7 +90,9 @@ fn edges(r: [f32; 4]) -> [f32; 4] {
 impl RectSpring {
     /// At rest on `r` (x, y, w, h).
     pub(super) fn at(r: [f32; 4]) -> RectSpring {
-        RectSpring { e: edges(r).map(Spring::at) }
+        RectSpring {
+            e: edges(r).map(Spring::at),
+        }
     }
 
     /// Jumps onto `r`, no motion left.
@@ -103,7 +114,10 @@ impl RectSpring {
     /// stiff, so a pure change of size is quick and symmetric.
     pub(super) fn slide_to(&mut self, r: [f32; 4]) {
         let old = self.target_rect();
-        let (dx, dy) = ((r[0] + r[2] * 0.5) - (old[0] + old[2] * 0.5), (r[1] + r[3] * 0.5) - (old[1] + old[3] * 0.5));
+        let (dx, dy) = (
+            (r[0] + r[2] * 0.5) - (old[0] + old[2] * 0.5),
+            (r[1] + r[3] * 0.5) - (old[1] + old[3] * 0.5),
+        );
         let lead = |d: f32| -> (f32, f32) {
             // (omega of the near edge, omega of the far edge) along an axis: the far edge (right / bottom) leads when d > 0
             if d > TRAVEL_EPS {
@@ -172,7 +186,9 @@ mod tests {
             let t = i as f32 * dt;
             for (k, e) in s.e.iter().enumerate() {
                 let travel = edges(to)[k] - edges(from)[k];
-                over = over.max((e.pos - e.target) * travel.signum() * if travel == 0.0 { 0.0 } else { 1.0 });
+                over = over.max(
+                    (e.pos - e.target) * travel.signum() * if travel == 0.0 { 0.0 } else { 1.0 },
+                );
             }
             if near.is_nan() && s.e.iter().all(|e| (e.pos - e.target).abs() < REST_DISTANCE) {
                 near = t;
@@ -193,7 +209,11 @@ mod tests {
                 s.step(1.0 / hz);
             }
             assert!(s.rested());
-            assert_eq!(s.rect(), DOWN, "a lens at rest sits exactly on its target ({hz} Hz)");
+            assert_eq!(
+                s.rect(),
+                DOWN,
+                "a lens at rest sits exactly on its target ({hz} Hz)"
+            );
             let before = s.rect();
             s.step(1.0 / hz);
             assert_eq!(s.rect(), before, "and does not move any more");
@@ -212,7 +232,12 @@ mod tests {
                 s.step(1.0 / 120.0);
                 let done = |k: usize| (s.e[k].pos - edges(from)[k]) / dist;
                 if done(lead) < 0.9 {
-                    assert!(done(lead) > done(trail), "the leading edge must be ahead ({} vs {})", done(lead), done(trail));
+                    assert!(
+                        done(lead) > done(trail),
+                        "the leading edge must be ahead ({} vs {})",
+                        done(lead),
+                        done(trail)
+                    );
                     checked += 1;
                 }
             }
@@ -226,20 +251,42 @@ mod tests {
             s.step(1.0 / 120.0);
             tallest = tallest.max(s.rect()[3]);
         }
-        assert!(tallest > FROM[3] + 20.0, "the drop stretches (tallest {tallest})");
+        assert!(
+            tallest > FROM[3] + 20.0,
+            "the drop stretches (tallest {tallest})"
+        );
     }
 
     #[test]
     fn small_overshoot_and_quick_settle_at_every_rate() {
         for hz in [60.0, 120.0, 240.0] {
-            for to in [DOWN, [16.0, 156.0, 220.0, 36.0], [16.0, 120.0 - 144.0, 220.0, 36.0], [100.0, 120.0, 220.0, 36.0], [16.0, 120.0, 180.0, 60.0]] {
-                let dist = to.iter().zip(FROM).map(|(a, b)| (a - b).abs()).fold(0.0f32, f32::max);
+            for to in [
+                DOWN,
+                [16.0, 156.0, 220.0, 36.0],
+                [16.0, 120.0 - 144.0, 220.0, 36.0],
+                [100.0, 120.0, 220.0, 36.0],
+                [16.0, 120.0, 180.0, 60.0],
+            ] {
+                let dist = to
+                    .iter()
+                    .zip(FROM)
+                    .map(|(a, b)| (a - b).abs())
+                    .fold(0.0f32, f32::max);
                 let (near, rest, over) = run(FROM, to, hz);
-                assert!(over < 0.06 * dist, "overshoot {over} px of {dist} px at {hz} Hz");
+                assert!(
+                    over < 0.06 * dist,
+                    "overshoot {over} px of {dist} px at {hz} Hz"
+                );
                 // the picture has settled (every edge within a quarter pixel of its target) well inside 0.6 s ...
-                assert!(near < 0.6, "within 0.25 px only after {near} s at {hz} Hz for {to:?}");
+                assert!(
+                    near < 0.6,
+                    "within 0.25 px only after {near} s at {hz} Hz for {to:?}"
+                );
                 // ... and the last creep (under 1 px/s as well) ends soon after, then the lens is snapped and drawing stops
-                assert!(rest < 0.8, "at rest only after {rest} s at {hz} Hz for {to:?}");
+                assert!(
+                    rest < 0.8,
+                    "at rest only after {rest} s at {hz} Hz for {to:?}"
+                );
             }
         }
     }
@@ -269,7 +316,10 @@ mod tests {
             let before = s.e;
             s.step(bad);
             assert!(s.rect().iter().all(|v| v.is_finite()), "step({bad})");
-            assert_eq!(s.e, before, "a step that is not a time moves nothing (step({bad}))");
+            assert_eq!(
+                s.e, before,
+                "a step that is not a time moves nothing (step({bad}))"
+            );
         }
     }
 
@@ -278,7 +328,11 @@ mod tests {
         let mut s = RectSpring::at(FROM);
         s.slide_to(DOWN);
         s.step(2.0); // the UI froze for two seconds
-        assert!(s.rect()[1] < DOWN[1] - 40.0, "one step is cut to {MAX_STEP} s, the slide goes on afterwards (top edge at {})", s.rect()[1]);
+        assert!(
+            s.rect()[1] < DOWN[1] - 40.0,
+            "one step is cut to {MAX_STEP} s, the slide goes on afterwards (top edge at {})",
+            s.rect()[1]
+        );
     }
 
     #[test]
@@ -289,7 +343,10 @@ mod tests {
             s.step(1.0 / 120.0);
         }
         let (rect, vel) = (s.rect(), s.e.map(|e| e.vel));
-        assert!(vel.iter().any(|v| v.abs() > 100.0), "the slide is under way");
+        assert!(
+            vel.iter().any(|v| v.abs() > 100.0),
+            "the slide is under way"
+        );
         // the selection moves again, back up and further
         s.slide_to([16.0, 60.0, 220.0, 36.0]);
         assert_eq!(s.rect(), rect, "position unchanged by a retarget");
@@ -298,7 +355,11 @@ mod tests {
         s.step(1.0 / 120.0);
         for (k, e) in s.e.iter().enumerate() {
             let before = [rect[0], rect[1], rect[0] + rect[2], rect[1] + rect[3]][k];
-            assert!((e.pos - before).abs() < 12.0, "edge {k} jumped by {} px in one step", (e.pos - before).abs());
+            assert!(
+                (e.pos - before).abs() < 12.0,
+                "edge {k} jumped by {} px in one step",
+                (e.pos - before).abs()
+            );
         }
         // the same for a target that only follows (a scroll)
         let mut f = RectSpring::at(FROM);
@@ -337,7 +398,8 @@ mod tests {
         }
         // semi-implicit Euler with 1 ms steps
         for _ in 0..500 {
-            b.vel += (-2.0 * ZETA * b.omega * b.vel - b.omega * b.omega * (b.pos - b.target)) * 0.001;
+            b.vel +=
+                (-2.0 * ZETA * b.omega * b.vel - b.omega * b.omega * (b.pos - b.target)) * 0.001;
             b.pos += b.vel * 0.001;
         }
         assert!((a.pos - b.pos).abs() < 0.5, "{} vs {}", a.pos, b.pos);

@@ -54,7 +54,10 @@ impl ProResVideo {
     pub fn open(path: &Path) -> Result<Self> {
         let mut file = File::open(path)?;
         let movie = crate::container::read(&mut file)?;
-        let track = movie.video().ok_or(Error::Invalid("no video track"))?.clone();
+        let track = movie
+            .video()
+            .ok_or(Error::Invalid("no video track"))?
+            .clone();
         if !prores::is_prores_fourcc(&track.fourcc) {
             return Err(Error::Unsupported("not a ProRes track"));
         }
@@ -79,7 +82,20 @@ impl ProResVideo {
             display: crate::decoder::display_size(hdr.width, hdr.height, track.par, (0, 0)),
             vui,
         };
-        Ok(Self { file, track, gpu, dec: ProResDecoder::new(Self::threads()), bits, pic: Picture::default(), packed: Vec::new(), buf, next_sample: 0, layout: None, slot: 0, info })
+        Ok(Self {
+            file,
+            track,
+            gpu,
+            dec: ProResDecoder::new(Self::threads()),
+            bits,
+            pic: Picture::default(),
+            packed: Vec::new(),
+            buf,
+            next_sample: 0,
+            layout: None,
+            slot: 0,
+            info,
+        })
     }
 
     pub fn info(&self) -> &StreamInfo {
@@ -127,7 +143,13 @@ impl ProResVideo {
                 uv.push(p.v[r * p.stride_c + x]);
             }
         }
-        Ok(Planes { width: p.width, height: p.height, bit_depth: p.bits, y, uv })
+        Ok(Planes {
+            width: p.width,
+            height: p.height,
+            bit_depth: p.bits,
+            y,
+            uv,
+        })
     }
 
     fn texture(&mut self, w: u32, h: u32, c444: bool) -> Result<ID3D11Texture2D> {
@@ -143,14 +165,19 @@ impl ProResVideo {
             MipLevels: 1,
             ArraySize: SLOTS,
             Format: DXGI_FORMAT_R16_UNORM,
-            SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+            SampleDesc: DXGI_SAMPLE_DESC {
+                Count: 1,
+                Quality: 0,
+            },
             Usage: D3D11_USAGE_DEFAULT,
             BindFlags: D3D11_BIND_SHADER_RESOURCE.0 as u32,
             CPUAccessFlags: 0,
             MiscFlags: 0,
         };
         let mut t = None;
-        gpu_err("CreateTexture2D (ProRes pictures)", unsafe { self.gpu.device.CreateTexture2D(&d, None, Some(&mut t)) })?;
+        gpu_err("CreateTexture2D (ProRes pictures)", unsafe {
+            self.gpu.device.CreateTexture2D(&d, None, Some(&mut t))
+        })?;
         let t = t.ok_or(Error::Gpu("no texture".into()))?;
         self.layout = Some((w, h, c444, t.clone()));
         Ok(t)
@@ -205,9 +232,25 @@ impl ProResVideo {
         let slot = self.slot;
         self.slot = (self.slot + 1) % SLOTS;
         unsafe {
-            self.gpu.context.UpdateSubresource(&tex, slot, None, self.packed.as_ptr() as *const _, (tw * 2) as u32, 0);
+            self.gpu.context.UpdateSubresource(
+                &tex,
+                slot,
+                None,
+                self.packed.as_ptr() as *const _,
+                (tw * 2) as u32,
+                0,
+            );
         }
         let s = &self.track.samples[i];
-        Ok(Some(Frame { index: slot, texture: tex, poc: i as i32, pts: s.pts, width: p.width, height: p.height, crop: (0, 0, 0, 0), bit_depth: p.bits }))
+        Ok(Some(Frame {
+            index: slot,
+            texture: tex,
+            poc: i as i32,
+            pts: s.pts,
+            width: p.width,
+            height: p.height,
+            crop: (0, 0, 0, 0),
+            bit_depth: p.bits,
+        }))
     }
 }

@@ -34,7 +34,11 @@ impl PreviewPos {
 impl From<String> for PreviewPos {
     fn from(s: String) -> Self {
         // a hand-edited or newer file with a value we do not know must not break the whole settings file
-        if s.eq_ignore_ascii_case("bottom") { PreviewPos::Bottom } else { PreviewPos::Right }
+        if s.eq_ignore_ascii_case("bottom") {
+            PreviewPos::Bottom
+        } else {
+            PreviewPos::Right
+        }
     }
 }
 
@@ -83,7 +87,11 @@ pub fn bottom_fits(area_w: f32, area_h: f32, stacked: bool) -> bool {
 
 /// A stored height made safe: finite and inside the range (a hand-edited file may hold anything).
 pub fn stored_height(h: f32) -> f32 {
-    if h.is_finite() { h.clamp(BOTTOM_MIN_H, BOTTOM_MAX_H) } else { BOTTOM_DEFAULT_H }
+    if h.is_finite() {
+        h.clamp(BOTTOM_MIN_H, BOTTOM_MAX_H)
+    } else {
+        BOTTOM_DEFAULT_H
+    }
 }
 
 /// The height the bottom pane gets for the wish `want` in an area `area_h` high, or None when it does not fit.
@@ -118,8 +126,14 @@ pub struct BottomLayout {
 /// The window takes the pane's height from here every frame (the list gets what is left, which the flexbox gives it by itself).
 pub fn bottom_layout(area_w: f32, area_h: f32, want: f32, stacked: bool) -> BottomLayout {
     match bottom_height(want, area_h, area_w, stacked) {
-        Some(h) => BottomLayout { list_h: area_h - h, pane_h: Some(h) },
-        None => BottomLayout { list_h: area_h, pane_h: None },
+        Some(h) => BottomLayout {
+            list_h: area_h - h,
+            pane_h: Some(h),
+        },
+        None => BottomLayout {
+            list_h: area_h,
+            pane_h: None,
+        },
     }
 }
 
@@ -173,21 +187,35 @@ pub fn inner(w: f32, h: f32, kind: VisualKind) -> Inner {
     let content_h = (h - 2. * WIDE_PAD).max(48.);
     let actions_w = (w >= ACTIONS_RIGHT_FROM_W).then_some(ACTIONS_W);
     // The properties always keep a column of their own: the box at the left may take what is left of that, never more.
-    let reserved = 2. * WIDE_PAD + WIDE_GAP + PROP_MIN_COL_W + actions_w.map_or(0., |a| a + WIDE_GAP);
+    let reserved =
+        2. * WIDE_PAD + WIDE_GAP + PROP_MIN_COL_W + actions_w.map_or(0., |a| a + WIDE_GAP);
     let visual_w = match kind {
         // a picture box about 4:3, never more than a third of the pane
-        VisualKind::Picture => (content_h * 4. / 3.).clamp(VISUAL_MIN_W, VISUAL_MAX_W).min((w * 0.34).max(VISUAL_MIN_W)),
+        VisualKind::Picture => (content_h * 4. / 3.)
+            .clamp(VISUAL_MIN_W, VISUAL_MAX_W)
+            .min((w * 0.34).max(VISUAL_MIN_W)),
         // a video or a document page wants width: 16:9 of the height, or two fifths of the pane, whichever is more (not over 55 %)
-        VisualKind::Wide => (content_h * 16. / 9.).max(w * 0.4).clamp(VISUAL_MIN_W, VISUAL_WIDE_MAX_W).min((w * 0.55).max(VISUAL_MIN_W)),
+        VisualKind::Wide => (content_h * 16. / 9.)
+            .max(w * 0.4)
+            .clamp(VISUAL_MIN_W, VISUAL_WIDE_MAX_W)
+            .min((w * 0.55).max(VISUAL_MIN_W)),
         VisualKind::Compact => VISUAL_MIN_W,
-        VisualKind::Audio => (content_h * 4. / 3.).clamp(VISUAL_MIN_W, VISUAL_MAX_W).max(AUDIO_MIN_W),
+        VisualKind::Audio => (content_h * 4. / 3.)
+            .clamp(VISUAL_MIN_W, VISUAL_MAX_W)
+            .max(AUDIO_MIN_W),
     }
     .min((w - reserved).max(VISUAL_MIN_W));
     let mut props_w = w - 2. * WIDE_PAD - visual_w - WIDE_GAP;
     if let Some(a) = actions_w {
         props_w -= a + WIDE_GAP;
     }
-    Inner { visual_w, visual_h: content_h, props_w: props_w.max(0.), props_h: content_h, actions_w }
+    Inner {
+        visual_w,
+        visual_h: content_h,
+        props_w: props_w.max(0.),
+        props_h: content_h,
+        actions_w,
+    }
 }
 
 /// The share of the room the box at the left keeps when the user drags the line between it and the details (issue 784: the
@@ -221,13 +249,17 @@ fn visual_from_share(w: f32, share: f32, actions_w: Option<f32>, min: f32) -> f3
 /// goes under its minimum width. `None`: exactly [`inner`].
 pub fn inner_split(w: f32, h: f32, kind: VisualKind, share: Option<f32>) -> Inner {
     let mut i = inner(w, h, kind);
-    let Some(s) = share.and_then(stored_split) else { return i };
+    let Some(s) = share.and_then(stored_split) else {
+        return i;
+    };
     let min = match kind {
         VisualKind::Audio => AUDIO_MIN_W,
         _ => VISUAL_MIN_W,
     };
     i.visual_w = visual_from_share(w, s, i.actions_w, min);
-    i.props_w = (w - 2. * WIDE_PAD - i.visual_w - WIDE_GAP - i.actions_w.map_or(0., |a| a + WIDE_GAP)).max(0.);
+    i.props_w =
+        (w - 2. * WIDE_PAD - i.visual_w - WIDE_GAP - i.actions_w.map_or(0., |a| a + WIDE_GAP))
+            .max(0.);
     i
 }
 
@@ -242,19 +274,33 @@ pub fn stored_actions_w(w: f32) -> Option<f32> {
 /// the pane's right padding, kept so the properties keep their column and the column stays inside its own limits.
 pub fn actions_from_drag(w: f32, pointer_x: f32, visual_w: f32) -> f32 {
     let room = (w - 2. * WIDE_PAD - visual_w - WIDE_GAP).max(0.);
-    let most = (room - WIDE_GAP - PROP_MIN_COL_W).max(ACTIONS_MIN_W).min(ACTIONS_MAX_W);
+    let most = (room - WIDE_GAP - PROP_MIN_COL_W)
+        .max(ACTIONS_MIN_W)
+        .min(ACTIONS_MAX_W);
     ((w - WIDE_PAD) - pointer_x).clamp(ACTIONS_MIN_W, most)
 }
 
 /// [`inner_split`] with the actions column at a width of its own (`None`: the default [`ACTIONS_W`], as [`inner`] gives it):
 /// the second splitter of the wide pane (issue 784). Without an actions column (a pane narrower than [`ACTIONS_RIGHT_FROM_W`])
 /// the width is ignored, as there is no line to drag.
-pub fn inner_split_actions(w: f32, h: f32, kind: VisualKind, share: Option<f32>, actions: Option<f32>) -> Inner {
+pub fn inner_split_actions(
+    w: f32,
+    h: f32,
+    kind: VisualKind,
+    share: Option<f32>,
+    actions: Option<f32>,
+) -> Inner {
     let mut i = inner_split(w, h, kind, share);
-    let (Some(_), Some(want)) = (i.actions_w, actions) else { return i };
+    let (Some(_), Some(want)) = (i.actions_w, actions) else {
+        return i;
+    };
     let room = (w - 2. * WIDE_PAD - i.visual_w - WIDE_GAP).max(0.);
-    let most = (room - WIDE_GAP - PROP_MIN_COL_W).max(ACTIONS_MIN_W).min(ACTIONS_MAX_W);
-    let a = stored_actions_w(want).unwrap_or(ACTIONS_W).clamp(ACTIONS_MIN_W, most);
+    let most = (room - WIDE_GAP - PROP_MIN_COL_W)
+        .max(ACTIONS_MIN_W)
+        .min(ACTIONS_MAX_W);
+    let a = stored_actions_w(want)
+        .unwrap_or(ACTIONS_W)
+        .clamp(ACTIONS_MIN_W, most);
     i.actions_w = Some(a);
     i.props_w = (room - WIDE_GAP - a).max(0.);
     i
@@ -266,7 +312,10 @@ pub fn info_width(props_w: f32, has_block: bool) -> f32 {
     if !has_block {
         return props_w;
     }
-    (props_w * 0.5).max(PROP_MIN_COL_W).min(props_w - WIDE_GAP - BLOCK_MIN_W).max(0.)
+    (props_w * 0.5)
+        .max(PROP_MIN_COL_W)
+        .min(props_w - WIDE_GAP - BLOCK_MIN_W)
+        .max(0.)
 }
 
 /// The name line above the properties, and the gap the stack puts between its parts.
@@ -277,7 +326,11 @@ pub const HASH_BTN_H: f32 = 32.;
 
 /// The height the property columns may have in a block `props_h` high that holds the name, the columns and (under them) the hash button.
 pub fn props_avail_h(props_h: f32, hash_under: bool) -> f32 {
-    let button = if hash_under { STACK_GAP + HASH_BTN_H } else { 0. };
+    let button = if hash_under {
+        STACK_GAP + HASH_BTN_H
+    } else {
+        0.
+    };
     (props_h - TITLE_H - STACK_GAP - button).max(0.)
 }
 
@@ -309,16 +362,28 @@ pub struct PropPlan {
 /// When even the widest arrangement is too tall, the rows are shared evenly and the box scrolls.
 pub fn property_plan(avail_w: f32, avail_h: f32, count: usize) -> PropPlan {
     if count == 0 {
-        return PropPlan { columns: Vec::new(), col_w: avail_w.max(0.), overflow: false };
+        return PropPlan {
+            columns: Vec::new(),
+            col_w: avail_w.max(0.),
+            overflow: false,
+        };
     }
     let rows_fit = (((avail_h + PROP_GAP) / (PROP_ROW_H + PROP_GAP)).floor() as usize).max(1);
-    let by_width = (((avail_w + PROP_COL_GAP) / (PROP_MIN_COL_W + PROP_COL_GAP)).floor() as usize).clamp(1, PROP_MAX_COLS);
+    let by_width = (((avail_w + PROP_COL_GAP) / (PROP_MIN_COL_W + PROP_COL_GAP)).floor() as usize)
+        .clamp(1, PROP_MAX_COLS);
     let needed = count.div_ceil(rows_fit);
     let cols = needed.clamp(1, by_width);
     let per = count.div_ceil(cols);
-    let columns: Vec<Range<usize>> = (0..cols).map(|c| (c * per).min(count)..((c + 1) * per).min(count)).filter(|r| !r.is_empty()).collect();
+    let columns: Vec<Range<usize>> = (0..cols)
+        .map(|c| (c * per).min(count)..((c + 1) * per).min(count))
+        .filter(|r| !r.is_empty())
+        .collect();
     let n = columns.len().max(1) as f32;
-    PropPlan { col_w: ((avail_w - (n - 1.) * PROP_COL_GAP) / n).max(0.), overflow: per > rows_fit, columns }
+    PropPlan {
+        col_w: ((avail_w - (n - 1.) * PROP_COL_GAP) / n).max(0.),
+        overflow: per > rows_fit,
+        columns,
+    }
 }
 
 #[cfg(test)]
@@ -327,12 +392,30 @@ mod tests {
 
     #[test]
     fn the_position_is_stored_as_a_word_and_unknown_words_mean_right() {
-        assert_eq!(serde_json::to_string(&PreviewPos::Bottom).unwrap(), "\"bottom\"");
-        assert_eq!(serde_json::to_string(&PreviewPos::Right).unwrap(), "\"right\"");
-        assert_eq!(serde_json::from_str::<PreviewPos>("\"bottom\"").unwrap(), PreviewPos::Bottom);
-        assert_eq!(serde_json::from_str::<PreviewPos>("\"right\"").unwrap(), PreviewPos::Right);
-        assert_eq!(serde_json::from_str::<PreviewPos>("\"left\"").unwrap(), PreviewPos::Right);
-        assert_eq!(serde_json::from_str::<PreviewPos>("\"\"").unwrap(), PreviewPos::Right);
+        assert_eq!(
+            serde_json::to_string(&PreviewPos::Bottom).unwrap(),
+            "\"bottom\""
+        );
+        assert_eq!(
+            serde_json::to_string(&PreviewPos::Right).unwrap(),
+            "\"right\""
+        );
+        assert_eq!(
+            serde_json::from_str::<PreviewPos>("\"bottom\"").unwrap(),
+            PreviewPos::Bottom
+        );
+        assert_eq!(
+            serde_json::from_str::<PreviewPos>("\"right\"").unwrap(),
+            PreviewPos::Right
+        );
+        assert_eq!(
+            serde_json::from_str::<PreviewPos>("\"left\"").unwrap(),
+            PreviewPos::Right
+        );
+        assert_eq!(
+            serde_json::from_str::<PreviewPos>("\"\"").unwrap(),
+            PreviewPos::Right
+        );
         assert_eq!(PreviewPos::default(), PreviewPos::Right);
         assert!(PreviewPos::Right.is_right() && !PreviewPos::Bottom.is_right());
     }
@@ -366,7 +449,10 @@ mod tests {
         assert_eq!(bottom_height(200., 800., BOTTOM_MIN_W, false), Some(200.));
         // wishes outside the range are brought inside it
         assert_eq!(bottom_height(10., 800., 1000., false), Some(120.));
-        assert_eq!(bottom_height(f32::NAN, 800., 1000., false), Some(BOTTOM_DEFAULT_H));
+        assert_eq!(
+            bottom_height(f32::NAN, 800., 1000., false),
+            Some(BOTTOM_DEFAULT_H)
+        );
         assert_eq!(stored_height(f32::INFINITY), BOTTOM_DEFAULT_H);
         assert_eq!(stored_height(9999.), 520.);
         // whatever the area, list + pane never exceed it and the list(s) never go below their minimum
@@ -375,7 +461,10 @@ mod tests {
                 for want in [0., 120., 200., 333., 520., 4000.] {
                     if let Some(h) = bottom_height(want, area_h as f32, 1200., stacked) {
                         assert!((BOTTOM_MIN_H..=BOTTOM_MAX_H).contains(&h));
-                        assert!(area_h as f32 - h >= list_min_h(stacked), "stacked {stacked} area {area_h} want {want} gave {h}");
+                        assert!(
+                            area_h as f32 - h >= list_min_h(stacked),
+                            "stacked {stacked} area {area_h} want {want} gave {h}"
+                        );
                     }
                 }
             }
@@ -453,7 +542,12 @@ mod tests {
         // a very low pane keeps a picture box that can show an icon
         assert!(inner(800., 120., VisualKind::Picture).visual_w >= 96.);
         // nothing is negative at the smallest size, whatever the kind
-        for k in [VisualKind::Picture, VisualKind::Wide, VisualKind::Compact, VisualKind::Audio] {
+        for k in [
+            VisualKind::Picture,
+            VisualKind::Wide,
+            VisualKind::Compact,
+            VisualKind::Audio,
+        ] {
             let t = inner(BOTTOM_MIN_W, 120., k);
             assert!(t.props_w > 0. && t.visual_h > 0., "{k:?}");
         }
@@ -478,13 +572,30 @@ mod tests {
     #[test]
     fn at_every_width_the_pane_can_be_shown_at_the_properties_and_blocks_keep_a_readable_column() {
         // The smallest width is what the three things need side by side.
-        assert!(BOTTOM_MIN_W >= 2. * WIDE_PAD + VISUAL_MIN_W + WIDE_GAP + PROP_MIN_COL_W + WIDE_GAP + BLOCK_MIN_W);
-        for kind in [VisualKind::Picture, VisualKind::Wide, VisualKind::Compact, VisualKind::Audio] {
+        assert!(
+            BOTTOM_MIN_W
+                >= 2. * WIDE_PAD
+                    + VISUAL_MIN_W
+                    + WIDE_GAP
+                    + PROP_MIN_COL_W
+                    + WIDE_GAP
+                    + BLOCK_MIN_W
+        );
+        for kind in [
+            VisualKind::Picture,
+            VisualKind::Wide,
+            VisualKind::Compact,
+            VisualKind::Audio,
+        ] {
             for w in (BOTTOM_MIN_W as i32..2600).step_by(11) {
                 for h in (BOTTOM_MIN_H as i32..=BOTTOM_MAX_H as i32).step_by(20) {
                     let i = inner(w as f32, h as f32, kind);
                     // (the old layout left a video's properties 149 px at 420 and a text block 28 px)
-                    assert!(i.props_w >= PROP_MIN_COL_W, "{kind:?} {w}x{h}: props {}", i.props_w);
+                    assert!(
+                        i.props_w >= PROP_MIN_COL_W,
+                        "{kind:?} {w}x{h}: props {}",
+                        i.props_w
+                    );
                     if kind == VisualKind::Compact {
                         let info = info_width(i.props_w, true);
                         assert!(info >= PROP_MIN_COL_W - 0.01, "{w}x{h}: info {info}");
@@ -505,7 +616,10 @@ mod tests {
     fn an_audio_box_is_wide_enough_for_the_player_bar() {
         for h in [120., 200., 360., 520.] {
             for w in [BOTTOM_MIN_W, 700., 1000., 1500.] {
-                assert!(inner(w, h, VisualKind::Audio).visual_w >= AUDIO_MIN_W, "{w}x{h}");
+                assert!(
+                    inner(w, h, VisualKind::Audio).visual_w >= AUDIO_MIN_W,
+                    "{w}x{h}"
+                );
             }
         }
         // a plain picture at the lowest pane is narrower: that is what the bar could not live in
@@ -521,9 +635,14 @@ mod tests {
         // the case the review named: a folder (no hash) with 7 properties at pane height 200. The stack needs 24 + 6 + (7*16 + 6*6) = 178
         // against 176 of content: it must not be planned as one column that overflows by 2 px.
         let p = property_plan(600., props_avail_h(176., false), 7);
-        let need = |rows: usize| rows as f32 * PROP_ROW_H + rows.saturating_sub(1) as f32 * PROP_GAP;
+        let need =
+            |rows: usize| rows as f32 * PROP_ROW_H + rows.saturating_sub(1) as f32 * PROP_GAP;
         for r in &p.columns {
-            assert!(TITLE_H + STACK_GAP + need(r.len()) <= 176., "{:?}", p.columns);
+            assert!(
+                TITLE_H + STACK_GAP + need(r.len()) <= 176.,
+                "{:?}",
+                p.columns
+            );
         }
         // every plan that does not overflow fits the content height, button or not
         for under in [false, true] {
@@ -532,7 +651,10 @@ mod tests {
                     let p = property_plan(900., props_avail_h(h - 24., under), count);
                     if !p.overflow {
                         let tallest = p.columns.iter().map(|r| r.len()).max().unwrap_or(0);
-                        let stack = TITLE_H + STACK_GAP + need(tallest) + if under { STACK_GAP + HASH_BTN_H } else { 0. };
+                        let stack = TITLE_H
+                            + STACK_GAP
+                            + need(tallest)
+                            + if under { STACK_GAP + HASH_BTN_H } else { 0. };
                         assert!(stack <= h - 24. + 0.01, "under {under} count {count} h {h}");
                     }
                 }
@@ -575,7 +697,11 @@ mod tests {
                 for h in [20., 60., 176., 400.] {
                     let p = property_plan(w, h, count);
                     let flat: Vec<usize> = p.columns.iter().flat_map(|r| r.clone()).collect();
-                    assert_eq!(flat, (0..count).collect::<Vec<_>>(), "w {w} h {h} count {count}");
+                    assert_eq!(
+                        flat,
+                        (0..count).collect::<Vec<_>>(),
+                        "w {w} h {h} count {count}"
+                    );
                     assert!(p.columns.len() <= PROP_MAX_COLS);
                     assert!(p.col_w >= 0.);
                 }
@@ -592,10 +718,23 @@ mod tests {
     #[test]
     fn layouts_for_common_window_sizes() {
         println!("area        stacked  right fits  bottom: list h / pane h");
-        for &(aw, ah) in &[(1280., 640.), (1600., 800.), (1920., 960.), (900., 500.), (700., 320.), (560., 280.), (380., 600.)] {
+        for &(aw, ah) in &[
+            (1280., 640.),
+            (1600., 800.),
+            (1920., 960.),
+            (900., 500.),
+            (700., 320.),
+            (560., 280.),
+            (380., 600.),
+        ] {
             for stacked in [false, true] {
                 let l = bottom_layout(aw, ah, BOTTOM_DEFAULT_H, stacked);
-                println!("{aw}x{ah}  {stacked:7}  {:10}  {} / {:?}", right_fits(aw + 232., 232., 300.), l.list_h, l.pane_h);
+                println!(
+                    "{aw}x{ah}  {stacked:7}  {:10}  {} / {:?}",
+                    right_fits(aw + 232., 232., 300.),
+                    l.list_h,
+                    l.pane_h
+                );
                 // the list(s) and the pane never exceed the area, and the lists keep their minimum whenever there is a pane
                 assert!(l.list_h + l.pane_h.unwrap_or(0.) <= ah + 0.001);
                 if l.pane_h.is_some() {
@@ -628,7 +767,10 @@ mod tests {
     #[test]
     fn a_dragged_split_keeps_both_boxes_usable() {
         // the share decides: half the room is not what the content would ask for by itself here
-        assert_ne!(inner_split(1400., 240., VisualKind::Picture, Some(0.5)).visual_w, inner(1400., 240., VisualKind::Picture).visual_w);
+        assert_ne!(
+            inner_split(1400., 240., VisualKind::Picture, Some(0.5)).visual_w,
+            inner(1400., 240., VisualKind::Picture).visual_w
+        );
         // a share at the top still leaves the properties their column (and the actions their own width)
         let big = inner_split(1400., 240., VisualKind::Wide, Some(0.99));
         assert!(big.props_w >= PROP_MIN_COL_W, "{big:?}");
@@ -637,15 +779,28 @@ mod tests {
         assert!(inner_split(1400., 240., VisualKind::Picture, Some(0.)).visual_w >= VISUAL_MIN_W);
         assert!(inner_split(1400., 240., VisualKind::Audio, Some(0.)).visual_w >= AUDIO_MIN_W);
         // no share is exactly today's layout
-        for kind in [VisualKind::Picture, VisualKind::Wide, VisualKind::Compact, VisualKind::Audio] {
+        for kind in [
+            VisualKind::Picture,
+            VisualKind::Wide,
+            VisualKind::Compact,
+            VisualKind::Audio,
+        ] {
             for (w, h) in [(560., 120.), (900., 200.), (1400., 300.), (1920., 520.)] {
-                assert_eq!(inner_split(w, h, kind, None), inner(w, h, kind), "{kind:?} {w}x{h}");
+                assert_eq!(
+                    inner_split(w, h, kind, None),
+                    inner(w, h, kind),
+                    "{kind:?} {w}x{h}"
+                );
             }
         }
         // whatever the share, the parts never add up to more than the pane
         for share in [0., 0.15, 0.35, 0.5, 0.7, 0.95, f32::NAN] {
             let i = inner_split(1200., 300., VisualKind::Picture, Some(share));
-            let used = 2. * WIDE_PAD + i.visual_w + WIDE_GAP + i.props_w + i.actions_w.map_or(0., |a| a + WIDE_GAP);
+            let used = 2. * WIDE_PAD
+                + i.visual_w
+                + WIDE_GAP
+                + i.props_w
+                + i.actions_w.map_or(0., |a| a + WIDE_GAP);
             assert!(used <= 1200. + 0.01, "share {share}: {i:?}");
         }
     }
@@ -682,10 +837,20 @@ mod tests {
                 for w in [BOTTOM_MIN_W, 1100., 1400., 2200.] {
                     let i = inner_split_actions(w, 240., VisualKind::Wide, share, Some(want));
                     if let Some(a) = i.actions_w {
-                        assert!(a >= ACTIONS_MIN_W - 0.01 && a <= ACTIONS_MAX_W + 0.01, "w {w} want {want}: {i:?}");
-                        assert!(i.props_w >= PROP_MIN_COL_W - 0.01, "w {w} want {want}: {i:?}");
+                        assert!(
+                            a >= ACTIONS_MIN_W - 0.01 && a <= ACTIONS_MAX_W + 0.01,
+                            "w {w} want {want}: {i:?}"
+                        );
+                        assert!(
+                            i.props_w >= PROP_MIN_COL_W - 0.01,
+                            "w {w} want {want}: {i:?}"
+                        );
                     }
-                    let used = 2. * WIDE_PAD + i.visual_w + WIDE_GAP + i.props_w + i.actions_w.map_or(0., |a| a + WIDE_GAP);
+                    let used = 2. * WIDE_PAD
+                        + i.visual_w
+                        + WIDE_GAP
+                        + i.props_w
+                        + i.actions_w.map_or(0., |a| a + WIDE_GAP);
                     assert!(used <= w + 0.01, "w {w} want {want}: {i:?}");
                 }
             }
@@ -702,7 +867,10 @@ mod tests {
         assert_eq!(actions_from_drag(1400., 400., 300.), ACTIONS_MAX_W);
         // never wider than the room the picture and the properties leave
         let a = actions_from_drag(1400., 0., 500.);
-        assert!(a <= 1400. - 2. * WIDE_PAD - 500. - 2. * WIDE_GAP - PROP_MIN_COL_W + 0.01, "{a}");
+        assert!(
+            a <= 1400. - 2. * WIDE_PAD - 500. - 2. * WIDE_GAP - PROP_MIN_COL_W + 0.01,
+            "{a}"
+        );
     }
 
     #[test]

@@ -58,8 +58,20 @@ fn nonempty(s: Option<String>) -> Option<String> {
 /// report that is read out loud. Arguments after the program are dropped too.
 fn file_name_of(value: &str) -> String {
     let v = value.trim().trim_start_matches('"');
-    let program = if let Some((quoted, _)) = value.trim().strip_prefix('"').and_then(|r| r.split_once('"')) { quoted } else { v.split_whitespace().next().unwrap_or(v) };
-    program.rsplit(['\\', '/']).next().unwrap_or(program).to_string()
+    let program = if let Some((quoted, _)) = value
+        .trim()
+        .strip_prefix('"')
+        .and_then(|r| r.split_once('"'))
+    {
+        quoted
+    } else {
+        v.split_whitespace().next().unwrap_or(v)
+    };
+    program
+        .rsplit(['\\', '/'])
+        .next()
+        .unwrap_or(program)
+        .to_string()
 }
 
 impl Report {
@@ -76,10 +88,14 @@ impl Report {
         guard_exists: &dyn Fn(&Path) -> bool,
         inputs: Inputs,
     ) -> Report {
-        let build = reg.string(Hive::LocalMachine, CURRENT_VERSION, "CurrentBuild").map(|b| match reg.dword(Hive::LocalMachine, CURRENT_VERSION, "UBR") {
-            Some(u) => format!("{b}.{u}"),
-            None => b,
-        });
+        let build = reg
+            .string(Hive::LocalMachine, CURRENT_VERSION, "CurrentBuild")
+            .map(
+                |b| match reg.dword(Hive::LocalMachine, CURRENT_VERSION, "UBR") {
+                    Some(u) => format!("{b}.{u}"),
+                    None => b,
+                },
+            );
         Report {
             mode,
             requested_mode: inputs.requested_mode,
@@ -89,7 +105,11 @@ impl Report {
             tray_window,
             shell_value_user: nonempty(reg.string(Hive::CurrentUser, WINLOGON, "Shell")),
             shell_value_machine: nonempty(reg.string(Hive::LocalMachine, WINLOGON, "Shell")),
-            override_shell_policy: reg.dword(Hive::LocalMachine, LOGON_POLICY, "OverrideShellProgram"),
+            override_shell_policy: reg.dword(
+                Hive::LocalMachine,
+                LOGON_POLICY,
+                "OverrideShellProgram",
+            ),
             monitors,
             guard_next_to_exe: exe_dir.is_some_and(|d| guard_exists(&d.join(GUARD_EXE))),
             settings_on: inputs.settings_on,
@@ -100,7 +120,9 @@ impl Report {
         let owner = |o: &Option<Owner>| match o {
             None => Value::Null,
             // (program names and window classes only; never a path, which holds the user's name)
-            Some(o) => json!({ "class": o.class, "program": o.program, "own_process": o.own_process }),
+            Some(o) => {
+                json!({ "class": o.class, "program": o.program, "own_process": o.own_process })
+            }
         };
         let rect = |l: i32, t: i32, r: i32, b: i32| json!({ "left": l, "top": t, "right": r, "bottom": b, "width": r - l, "height": b - t });
         json!({
@@ -132,9 +154,14 @@ impl Report {
 /// Looks at the machine. Read-only; makes the process per-monitor aware first so that the monitors come back in physical pixels.
 pub fn gather(inputs: Inputs) -> Report {
     crate::desktop::monitors::make_process_per_monitor_aware();
-    let exe_dir = std::env::current_exe().ok().and_then(|p| p.parent().map(Path::to_path_buf));
+    let exe_dir = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(Path::to_path_buf));
     let shell_window = super::mode::shell_window_owner();
-    let mode = super::mode::decide(shell_window.as_ref(), &crate::startup::system::windows_dir());
+    let mode = super::mode::decide(
+        shell_window.as_ref(),
+        &crate::startup::system::windows_dir(),
+    );
     Report::build(
         &crate::desktop::registry::SystemRegistry,
         mode,
@@ -155,13 +182,30 @@ mod tests {
     use rf_core::desktop::registry::MemRegistry;
 
     fn monitor(primary: bool, rect: Rect) -> MonitorInfo {
-        MonitorInfo { device_key: "SECRET-DEVICE-KEY".into(), adapter_name: r"\\.\DISPLAY1".into(), rect, work: Rect::new(rect.left, rect.top, rect.right, rect.bottom - 48), primary, dpi: 96, scale_percent: 100 }
+        MonitorInfo {
+            device_key: "SECRET-DEVICE-KEY".into(),
+            adapter_name: r"\\.\DISPLAY1".into(),
+            rect,
+            work: Rect::new(rect.left, rect.top, rect.right, rect.bottom - 48),
+            primary,
+            dpi: 96,
+            scale_percent: 100,
+        }
     }
     fn explorer() -> Owner {
-        Owner { class: "Progman".into(), program: "explorer.exe".into(), path: Some(r"C:\Windows\explorer.exe".into()), pid: 4242, own_process: false }
+        Owner {
+            class: "Progman".into(),
+            program: "explorer.exe".into(),
+            path: Some(r"C:\Windows\explorer.exe".into()),
+            pid: 4242,
+            own_process: false,
+        }
     }
     fn tray() -> Owner {
-        Owner { class: "Shell_TrayWnd".into(), ..explorer() }
+        Owner {
+            class: "Shell_TrayWnd".into(),
+            ..explorer()
+        }
     }
     fn reg() -> MemRegistry {
         MemRegistry::new()
@@ -177,7 +221,10 @@ mod tests {
             1,
             Some(explorer()),
             Some(tray()),
-            vec![monitor(true, Rect::new(0, 0, 2560, 1440)), monitor(false, Rect::new(2560, -618, 4000, 1942))],
+            vec![
+                monitor(true, Rect::new(0, 0, 2560, 1440)),
+                monitor(false, Rect::new(2560, -618, 4000, 1942)),
+            ],
             Some(Path::new(r"C:\Users\someone\app")),
             &|p| guard && p.ends_with(GUARD_EXE),
             inputs,
@@ -186,7 +233,14 @@ mod tests {
 
     #[test]
     fn the_report_says_what_was_found() {
-        let r = build(&reg(), true, Inputs { requested_mode: Some("shell".into()), settings_on: vec!["shell_desktop_cover".into()] });
+        let r = build(
+            &reg(),
+            true,
+            Inputs {
+                requested_mode: Some("shell".into()),
+                settings_on: vec!["shell_desktop_cover".into()],
+            },
+        );
         assert_eq!(r.build.as_deref(), Some("26300.9974"));
         assert_eq!(r.shell_value_user, None, "not set for the user");
         assert_eq!(r.shell_value_machine.as_deref(), Some("explorer.exe"));
@@ -217,7 +271,17 @@ mod tests {
 
     #[test]
     fn a_missing_guard_a_missing_shell_and_an_unset_policy_are_reported_as_such() {
-        let r = Report::build(&MemRegistry::new(), ShellMode::Shell, 2, None, None, vec![], None, &|_| true, Inputs::default());
+        let r = Report::build(
+            &MemRegistry::new(),
+            ShellMode::Shell,
+            2,
+            None,
+            None,
+            vec![],
+            None,
+            &|_| true,
+            Inputs::default(),
+        );
         assert!(!r.guard_next_to_exe, "no exe directory, no guard");
         let j = r.to_json();
         assert!(j["shell_window"].is_null() && j["tray_window"].is_null());
@@ -231,7 +295,12 @@ mod tests {
     #[test]
     fn an_organisations_shell_policy_and_a_users_shell_value_are_both_shown() {
         let r = MemRegistry::new()
-            .with_string(Hive::CurrentUser, WINLOGON, "Shell", r"C:\x\rustyfiles-shellguard.exe")
+            .with_string(
+                Hive::CurrentUser,
+                WINLOGON,
+                "Shell",
+                r"C:\x\rustyfiles-shellguard.exe",
+            )
             .with_dword(Hive::LocalMachine, LOGON_POLICY, "OverrideShellProgram", 1);
         let rep = build(&r, true, Inputs::default());
         assert_eq!(rep.override_shell_policy, Some(1));
@@ -245,8 +314,14 @@ mod tests {
     #[test]
     fn a_shell_value_is_printed_as_its_program_name() {
         assert_eq!(file_name_of("explorer.exe"), "explorer.exe");
-        assert_eq!(file_name_of(r"C:\Users\Ada\AppData\Local\rustyfiles\shell\guard.exe"), "guard.exe");
-        assert_eq!(file_name_of(r#""C:\Program Files\x\guard.exe" --flag"#), "guard.exe");
+        assert_eq!(
+            file_name_of(r"C:\Users\Ada\AppData\Local\rustyfiles\shell\guard.exe"),
+            "guard.exe"
+        );
+        assert_eq!(
+            file_name_of(r#""C:\Program Files\x\guard.exe" --flag"#),
+            "guard.exe"
+        );
         assert_eq!(file_name_of(r"C:\Users\Ada\guard.exe --flag"), "guard.exe");
         assert_eq!(file_name_of(""), "");
     }

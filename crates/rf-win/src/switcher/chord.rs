@@ -62,10 +62,22 @@ pub struct KeyInput {
 
 impl KeyInput {
     pub const fn down(key: Key) -> KeyInput {
-        KeyInput { key, down: true, shift: false, alt: false, injected: false }
+        KeyInput {
+            key,
+            down: true,
+            shift: false,
+            alt: false,
+            injected: false,
+        }
     }
     pub const fn up(key: Key) -> KeyInput {
-        KeyInput { key, down: false, shift: false, alt: false, injected: false }
+        KeyInput {
+            key,
+            down: false,
+            shift: false,
+            alt: false,
+            injected: false,
+        }
     }
     pub const fn with_alt(mut self) -> KeyInput {
         self.alt = true;
@@ -97,8 +109,13 @@ pub enum Dir {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Effect {
     /// Show the switcher (the first step is part of it: forward selects the window used before, backwards the oldest).
-    Open { scope: Scope, backwards: bool },
-    Step { backwards: bool },
+    Open {
+        scope: Scope,
+        backwards: bool,
+    },
+    Step {
+        backwards: bool,
+    },
     Move(Dir),
     Choose,
     Cancel,
@@ -114,9 +131,17 @@ pub struct Reaction {
 }
 
 impl Reaction {
-    const NOTHING: Reaction = Reaction { swallow: false, effect: None, mask_alt: false };
+    const NOTHING: Reaction = Reaction {
+        swallow: false,
+        effect: None,
+        mask_alt: false,
+    };
     fn swallowed(effect: Effect) -> Reaction {
-        Reaction { swallow: true, effect: Some(effect), mask_alt: false }
+        Reaction {
+            swallow: true,
+            effect: Some(effect),
+            mask_alt: false,
+        }
     }
 }
 
@@ -146,7 +171,11 @@ impl Default for Chord {
 
 impl Chord {
     pub fn new() -> Chord {
-        Chord { state: State::Closed, swallowed: 0, tainted: false }
+        Chord {
+            state: State::Closed,
+            swallowed: 0,
+            tainted: false,
+        }
     }
 
     pub fn is_open(&self) -> bool {
@@ -194,11 +223,18 @@ impl Chord {
                 if choose {
                     self.state = State::Closed;
                 }
-                return Reaction { swallow: false, effect: choose.then_some(Effect::Choose), mask_alt: mask };
+                return Reaction {
+                    swallow: false,
+                    effect: choose.then_some(Effect::Choose),
+                    mask_alt: mask,
+                };
             }
             if self.swallowed & k.key.bit() != 0 {
                 self.swallowed &= !k.key.bit();
-                return Reaction { swallow: true, ..Reaction::NOTHING };
+                return Reaction {
+                    swallow: true,
+                    ..Reaction::NOTHING
+                };
             }
             return Reaction::NOTHING;
         }
@@ -211,7 +247,10 @@ impl Chord {
                 };
                 self.state = State::Open { held: true };
                 self.swallow_down(k.key, true);
-                Reaction::swallowed(Effect::Open { scope, backwards: k.shift })
+                Reaction::swallowed(Effect::Open {
+                    scope,
+                    backwards: k.shift,
+                })
             }
             State::Open { .. } => {
                 let effect = match k.key {
@@ -252,7 +291,13 @@ mod tests {
     fn alt_tab_opens_all_windows_and_swallows_the_tab() {
         let mut c = Chord::new();
         let r = c.feed(alt_tab());
-        assert_eq!(r.effect, Some(Effect::Open { scope: Scope::AllWindows, backwards: false }));
+        assert_eq!(
+            r.effect,
+            Some(Effect::Open {
+                scope: Scope::AllWindows,
+                backwards: false
+            })
+        );
         assert!(r.swallow);
         assert!(c.is_open());
     }
@@ -262,28 +307,55 @@ mod tests {
     #[test]
     fn the_close_key_is_taken_only_while_the_switcher_is_open_and_does_not_end_the_chord() {
         let mut c = Chord::new();
-        assert_eq!(c.feed(KeyInput::down(Key::Close).with_alt()), Reaction::NOTHING, "closed: Alt+W is the program's");
+        assert_eq!(
+            c.feed(KeyInput::down(Key::Close).with_alt()),
+            Reaction::NOTHING,
+            "closed: Alt+W is the program's"
+        );
         c.feed(alt_tab());
         let r = c.feed(KeyInput::down(Key::Close).with_alt());
         assert_eq!((r.swallow, r.effect), (true, Some(Effect::Close)));
         assert!(c.is_open_held(), "the switcher stays for the next window");
-        assert!(c.feed(KeyInput::up(Key::Close).with_alt()).swallow, "the release follows its press");
-        assert_eq!(c.feed(KeyInput::down(Key::Close).with_alt()).effect, Some(Effect::Close), "and again");
-        assert_eq!(c.feed(KeyInput::up(Key::Alt)).effect, Some(Effect::Choose), "letting Alt go still chooses");
+        assert!(
+            c.feed(KeyInput::up(Key::Close).with_alt()).swallow,
+            "the release follows its press"
+        );
+        assert_eq!(
+            c.feed(KeyInput::down(Key::Close).with_alt()).effect,
+            Some(Effect::Close),
+            "and again"
+        );
+        assert_eq!(
+            c.feed(KeyInput::up(Key::Alt)).effect,
+            Some(Effect::Choose),
+            "letting Alt go still chooses"
+        );
     }
 
     #[test]
     fn alt_shift_tab_opens_backwards() {
         let mut c = Chord::new();
         let r = c.feed(alt_tab().with_shift());
-        assert_eq!(r.effect, Some(Effect::Open { scope: Scope::AllWindows, backwards: true }));
+        assert_eq!(
+            r.effect,
+            Some(Effect::Open {
+                scope: Scope::AllWindows,
+                backwards: true
+            })
+        );
     }
 
     #[test]
     fn alt_and_the_key_above_tab_opens_the_windows_of_this_app() {
         let mut c = Chord::new();
         let r = c.feed(KeyInput::down(Key::Grave).with_alt());
-        assert_eq!(r.effect, Some(Effect::Open { scope: Scope::ThisApp, backwards: false }));
+        assert_eq!(
+            r.effect,
+            Some(Effect::Open {
+                scope: Scope::ThisApp,
+                backwards: false
+            })
+        );
     }
 
     #[test]
@@ -293,7 +365,10 @@ mod tests {
         assert_eq!(r, Reaction::NOTHING);
         assert!(!c.is_open());
         // and keys that are nothing to it are passed on
-        assert_eq!(c.feed(KeyInput::down(Key::Other).with_alt()), Reaction::NOTHING);
+        assert_eq!(
+            c.feed(KeyInput::down(Key::Other).with_alt()),
+            Reaction::NOTHING
+        );
         assert_eq!(c.feed(KeyInput::down(Key::Enter)), Reaction::NOTHING);
     }
 
@@ -312,7 +387,12 @@ mod tests {
     fn the_arrow_keys_move_in_the_grid() {
         let mut c = Chord::new();
         c.feed(alt_tab());
-        for (key, dir) in [(Key::Left, Dir::Left), (Key::Right, Dir::Right), (Key::Up, Dir::Up), (Key::Down, Dir::Down)] {
+        for (key, dir) in [
+            (Key::Left, Dir::Left),
+            (Key::Right, Dir::Right),
+            (Key::Up, Dir::Up),
+            (Key::Down, Dir::Down),
+        ] {
             let r = c.feed(KeyInput::down(key).with_alt());
             assert_eq!(r.effect, Some(Effect::Move(dir)));
             assert!(r.swallow);
@@ -326,8 +406,14 @@ mod tests {
         c.feed(KeyInput::up(Key::Tab));
         let r = c.feed(KeyInput::up(Key::Alt));
         assert_eq!(r.effect, Some(Effect::Choose));
-        assert!(!r.swallow, "a modifier's release is never swallowed: the system would think Alt is still down");
-        assert!(r.mask_alt, "a Tab was swallowed under Alt: the release needs the mask key");
+        assert!(
+            !r.swallow,
+            "a modifier's release is never swallowed: the system would think Alt is still down"
+        );
+        assert!(
+            r.mask_alt,
+            "a Tab was swallowed under Alt: the release needs the mask key"
+        );
         assert!(!c.is_open());
     }
 
@@ -351,7 +437,10 @@ mod tests {
         c.feed(KeyInput::down(Key::Escape).with_alt());
         let r = c.feed(KeyInput::up(Key::Alt));
         assert_eq!(r.effect, None);
-        assert!(r.mask_alt, "the program in front saw Alt go down and will see it come up with nothing between");
+        assert!(
+            r.mask_alt,
+            "the program in front saw Alt go down and will see it come up with nothing between"
+        );
         // and only once
         assert!(!c.feed(KeyInput::up(Key::Alt)).mask_alt);
     }
@@ -361,7 +450,10 @@ mod tests {
         let mut c = Chord::new();
         c.feed(alt_tab());
         assert!(c.feed(KeyInput::up(Key::Tab)).swallow);
-        assert!(!c.feed(KeyInput::up(Key::Tab)).swallow, "only once per press");
+        assert!(
+            !c.feed(KeyInput::up(Key::Tab)).swallow,
+            "only once per press"
+        );
         assert!(!c.feed(KeyInput::up(Key::Other)).swallow);
     }
 
@@ -371,7 +463,11 @@ mod tests {
         let r = c.feed(KeyInput::down(Key::Alt));
         assert_eq!(r, Reaction::NOTHING);
         let r = c.feed(KeyInput::up(Key::Alt));
-        assert_eq!(r, Reaction::NOTHING, "no Tab was swallowed: the program's menu bar behaviour is its own");
+        assert_eq!(
+            r,
+            Reaction::NOTHING,
+            "no Tab was swallowed: the program's menu bar behaviour is its own"
+        );
     }
 
     #[test]
@@ -392,7 +488,10 @@ mod tests {
     fn other_keys_pass_through_while_open() {
         let mut c = Chord::new();
         c.feed(alt_tab());
-        assert_eq!(c.feed(KeyInput::down(Key::Other).with_alt()), Reaction::NOTHING);
+        assert_eq!(
+            c.feed(KeyInput::down(Key::Other).with_alt()),
+            Reaction::NOTHING
+        );
         assert!(c.is_open());
     }
 
@@ -451,7 +550,18 @@ mod tests {
         is_copy::<Chord>();
         is_copy::<Reaction>();
         // every key has its own bit in a 16-bit set
-        let all = [Key::Tab, Key::Grave, Key::Left, Key::Right, Key::Up, Key::Down, Key::Enter, Key::Escape, Key::Alt, Key::Other];
+        let all = [
+            Key::Tab,
+            Key::Grave,
+            Key::Left,
+            Key::Right,
+            Key::Up,
+            Key::Down,
+            Key::Enter,
+            Key::Escape,
+            Key::Alt,
+            Key::Other,
+        ];
         let mut seen = 0u16;
         for k in all {
             assert_eq!(seen & k.bit(), 0, "{k:?} shares a bit");
@@ -465,7 +575,10 @@ mod tests {
         c.feed(alt_tab());
         c.closed_elsewhere();
         assert!(c.holds(Key::Tab));
-        assert!(c.feed(KeyInput::up(Key::Tab)).swallow, "its press never reached the program, so its release must not either");
+        assert!(
+            c.feed(KeyInput::up(Key::Tab)).swallow,
+            "its press never reached the program, so its release must not either"
+        );
         assert!(!c.holds(Key::Tab));
     }
 }

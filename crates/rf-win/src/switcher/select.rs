@@ -25,13 +25,22 @@ impl Selection {
     /// Like [`Selection::opened`], for when the first card may not be the window in front (`first_is_current` false: the foreground
     /// is the desktop, the dock or a panel of ours, none of them a card). Forward then selects the first card, which is the window
     /// used most recently: skipping it would be skipping a window for nothing.
-    pub fn opened_from(len: usize, cols: usize, backwards: bool, first_is_current: bool) -> Selection {
+    pub fn opened_from(
+        len: usize,
+        cols: usize,
+        backwards: bool,
+        first_is_current: bool,
+    ) -> Selection {
         let index = match (len, backwards) {
             (0 | 1, _) => 0,
             (n, true) => n - 1,
             (_, false) => usize::from(first_is_current),
         };
-        Selection { len, cols: cols.max(1), index }
+        Selection {
+            len,
+            cols: cols.max(1),
+            index,
+        }
     }
 
     pub fn index(&self) -> Option<usize> {
@@ -62,7 +71,11 @@ impl Selection {
         if self.len == 0 {
             return;
         }
-        self.index = if backwards { (self.index + self.len - 1) % self.len } else { (self.index + 1) % self.len };
+        self.index = if backwards {
+            (self.index + self.len - 1) % self.len
+        } else {
+            (self.index + 1) % self.len
+        };
     }
 
     pub fn move_dir(&mut self, dir: Dir) {
@@ -79,7 +92,11 @@ impl Selection {
                     return;
                 }
                 let (row, col) = (self.index / cols, self.index % cols);
-                let to_row = if dir == Dir::Down { (row + 1) % rows } else { (row + rows - 1) % rows };
+                let to_row = if dir == Dir::Down {
+                    (row + 1) % rows
+                } else {
+                    (row + rows - 1) % rows
+                };
                 // a short last row has no card in this column: its last card
                 self.index = (to_row * cols + col).min(self.len - 1);
             }
@@ -97,7 +114,9 @@ pub fn keep_scope<T>(items: Vec<T>, scope: Scope, group_of: impl Fn(&T) -> Strin
     match scope {
         Scope::AllWindows => items,
         Scope::ThisApp => {
-            let Some(front) = items.first().map(&group_of) else { return items };
+            let Some(front) = items.first().map(&group_of) else {
+                return items;
+            };
             items.into_iter().filter(|i| group_of(i) == front).collect()
         }
     }
@@ -117,7 +136,11 @@ mod tests {
     fn when_the_first_card_is_not_the_window_in_front_the_first_tab_selects_it() {
         assert_eq!(Selection::opened_from(5, 5, false, false).index(), Some(0));
         assert_eq!(Selection::opened_from(5, 5, false, true).index(), Some(1));
-        assert_eq!(Selection::opened_from(5, 5, true, false).index(), Some(4), "backwards is the oldest either way");
+        assert_eq!(
+            Selection::opened_from(5, 5, true, false).index(),
+            Some(4),
+            "backwards is the oldest either way"
+        );
     }
 
     #[test]
@@ -168,14 +191,26 @@ mod tests {
         s.move_dir(Dir::Down);
         assert_eq!(s.index(), Some(4));
         s.move_dir(Dir::Down);
-        assert_eq!(s.index(), Some(6), "the short last row has no column 1: its last card");
+        assert_eq!(
+            s.index(),
+            Some(6),
+            "the short last row has no column 1: its last card"
+        );
         s.move_dir(Dir::Down);
-        assert_eq!(s.index(), Some(0), "from the last row to the first row, column 0 (6 % 3)");
+        assert_eq!(
+            s.index(),
+            Some(0),
+            "from the last row to the first row, column 0 (6 % 3)"
+        );
         s.set(4);
         s.move_dir(Dir::Up);
         assert_eq!(s.index(), Some(1));
         s.move_dir(Dir::Up);
-        assert_eq!(s.index(), Some(6), "from the first row to the last: column 1 is missing there");
+        assert_eq!(
+            s.index(),
+            Some(6),
+            "from the first row to the last: column 1 is missing there"
+        );
     }
 
     #[test]
@@ -213,7 +248,15 @@ mod tests {
         let items = vec![("a", 1), ("b", 2), ("a", 3), ("c", 4), ("a", 5)];
         let kept = keep_scope(items.clone(), Scope::ThisApp, |i| i.0.to_string());
         assert_eq!(kept, vec![("a", 1), ("a", 3), ("a", 5)]);
-        assert_eq!(keep_scope(items.clone(), Scope::AllWindows, |i| i.0.to_string()), items);
-        assert!(keep_scope(Vec::<(&str, i32)>::new(), Scope::ThisApp, |i| i.0.to_string()).is_empty());
+        assert_eq!(
+            keep_scope(items.clone(), Scope::AllWindows, |i| i.0.to_string()),
+            items
+        );
+        assert!(
+            keep_scope(Vec::<(&str, i32)>::new(), Scope::ThisApp, |i| i
+                .0
+                .to_string())
+            .is_empty()
+        );
     }
 }

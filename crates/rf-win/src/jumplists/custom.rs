@@ -54,17 +54,26 @@ const MAX_CATEGORIES: u32 = 256;
 
 pub const FOOTER: [u8; 4] = [0xAB, 0xFB, 0xBF, 0xBA];
 /// The CLSID of a shell link, as it is stored.
-pub const LINK_CLSID: [u8; 16] = [0x01, 0x14, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0xC0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46];
+pub const LINK_CLSID: [u8; 16] = [
+    0x01, 0x14, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0xC0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46,
+];
 
 /// The start of the next entry: its CLSID, the link's header size (0x4C) and the link's own CLSID.
 fn entry_start_at(b: &[u8], at: usize) -> bool {
-    b.get(at..at + 36).is_some_and(|w| w[..16] == LINK_CLSID && w[16..20] == [0x4C, 0, 0, 0] && w[20..36] == LINK_CLSID)
+    b.get(at..at + 36).is_some_and(|w| {
+        w[..16] == LINK_CLSID && w[16..20] == [0x4C, 0, 0, 0] && w[20..36] == LINK_CLSID
+    })
 }
 
 /// Where the entry that starts its link at `from - 0x4C` ends: at the next entry; the last entry of a category also at a footer that
 /// is followed by the end of the file or by a category type.
 fn find_boundary(b: &[u8], from: usize, last: bool) -> Option<usize> {
-    (from..b.len().saturating_sub(3)).find(|&i| entry_start_at(b, i) || (last && b[i..i + 4] == FOOTER && (i + 4 == b.len() || u32_at(b, i + 4).is_some_and(|t| t <= 2))))
+    (from..b.len().saturating_sub(3)).find(|&i| {
+        entry_start_at(b, i)
+            || (last
+                && b[i..i + 4] == FOOTER
+                && (i + 4 == b.len() || u32_at(b, i + 4).is_some_and(|t| t <= 2)))
+    })
 }
 
 fn u32_at(b: &[u8], at: usize) -> Option<u32> {
@@ -75,7 +84,9 @@ fn u32_at(b: &[u8], at: usize) -> Option<u32> {
 /// no categories.
 pub fn parse(b: &[u8]) -> CustomFile {
     let mut out = CustomFile::default();
-    let (Some(version), Some(count)) = (u32_at(b, 0), u32_at(b, 4)) else { return out };
+    let (Some(version), Some(count)) = (u32_at(b, 0), u32_at(b, 4)) else {
+        return out;
+    };
     if version != 2 || b.len() < 12 {
         return out;
     }
@@ -202,10 +213,26 @@ mod tests {
 
     fn cats() -> Vec<RawCategory> {
         vec![
-            RawCategory { kind: CategoryKind::Recent, links: vec![] },
-            RawCategory { kind: CategoryKind::Named("Sık kullanılan klasörler".into()), links: vec![fake_link(b"one"), fake_link(b"two two")] },
-            RawCategory { kind: CategoryKind::Frequent, links: vec![] },
-            RawCategory { kind: CategoryKind::Tasks, links: vec![fake_link(b"new window"), fake_link(b""), fake_link(b"third")] },
+            RawCategory {
+                kind: CategoryKind::Recent,
+                links: vec![],
+            },
+            RawCategory {
+                kind: CategoryKind::Named("Sık kullanılan klasörler".into()),
+                links: vec![fake_link(b"one"), fake_link(b"two two")],
+            },
+            RawCategory {
+                kind: CategoryKind::Frequent,
+                links: vec![],
+            },
+            RawCategory {
+                kind: CategoryKind::Tasks,
+                links: vec![
+                    fake_link(b"new window"),
+                    fake_link(b""),
+                    fake_link(b"third"),
+                ],
+            },
         ]
     }
 
@@ -218,10 +245,22 @@ mod tests {
 
     #[test]
     fn an_empty_tasks_file_and_a_known_only_file_are_whole() {
-        let f = parse(&build(&[RawCategory { kind: CategoryKind::Tasks, links: vec![] }]));
+        let f = parse(&build(&[RawCategory {
+            kind: CategoryKind::Tasks,
+            links: vec![],
+        }]));
         assert!(f.complete);
         assert_eq!(f.categories.len(), 1);
-        let f = parse(&build(&[RawCategory { kind: CategoryKind::Recent, links: vec![] }, RawCategory { kind: CategoryKind::OtherKnown(7), links: vec![] }]));
+        let f = parse(&build(&[
+            RawCategory {
+                kind: CategoryKind::Recent,
+                links: vec![],
+            },
+            RawCategory {
+                kind: CategoryKind::OtherKnown(7),
+                links: vec![],
+            },
+        ]));
         assert!(f.complete);
         assert_eq!(f.categories[1].kind, CategoryKind::OtherKnown(7));
     }
@@ -229,7 +268,10 @@ mod tests {
     #[test]
     fn a_link_does_not_end_where_its_own_size_field_says() {
         // the size field of the link says 0x4C; the entry still runs to the next entry
-        let f = parse(&build(&[RawCategory { kind: CategoryKind::Tasks, links: vec![fake_link(&[9; 300]), fake_link(b"x")] }]));
+        let f = parse(&build(&[RawCategory {
+            kind: CategoryKind::Tasks,
+            links: vec![fake_link(&[9; 300]), fake_link(b"x")],
+        }]));
         assert_eq!(f.categories[0].links[0].len(), 0x4C + 300);
         assert_eq!(f.categories[0].links[1].len(), 0x4C + 1);
     }
@@ -242,9 +284,22 @@ mod tests {
         with_footer.extend_from_slice(&FOOTER);
         with_footer.extend_from_slice(b" and more");
         let cats = vec![
-            RawCategory { kind: CategoryKind::Tasks, links: vec![fake_link(&with_footer), fake_link(b"second"), fake_link(&with_footer)] },
-            RawCategory { kind: CategoryKind::Named("Own".into()), links: vec![fake_link(&with_footer)] },
-            RawCategory { kind: CategoryKind::Recent, links: vec![] },
+            RawCategory {
+                kind: CategoryKind::Tasks,
+                links: vec![
+                    fake_link(&with_footer),
+                    fake_link(b"second"),
+                    fake_link(&with_footer),
+                ],
+            },
+            RawCategory {
+                kind: CategoryKind::Named("Own".into()),
+                links: vec![fake_link(&with_footer)],
+            },
+            RawCategory {
+                kind: CategoryKind::Recent,
+                links: vec![],
+            },
         ];
         let f = parse(&build(&cats));
         assert!(f.complete);
@@ -253,18 +308,32 @@ mod tests {
 
     #[test]
     fn more_categories_than_are_read_is_not_a_whole_file() {
-        let many: Vec<RawCategory> = (0..300).map(|_| RawCategory { kind: CategoryKind::Recent, links: vec![] }).collect();
+        let many: Vec<RawCategory> = (0..300)
+            .map(|_| RawCategory {
+                kind: CategoryKind::Recent,
+                links: vec![],
+            })
+            .collect();
         let f = parse(&build(&many));
         assert_eq!(f.categories.len(), 256);
         assert!(!f.complete, "300 categories declared, 256 read");
-        let exactly: Vec<RawCategory> = (0..256).map(|_| RawCategory { kind: CategoryKind::Recent, links: vec![] }).collect();
+        let exactly: Vec<RawCategory> = (0..256)
+            .map(|_| RawCategory {
+                kind: CategoryKind::Recent,
+                links: vec![],
+            })
+            .collect();
         assert!(parse(&build(&exactly)).complete);
     }
 
     #[test]
     fn foreign_empty_and_damaged_files_are_not_whole_and_never_panic() {
         assert_eq!(parse(&[]), CustomFile::default());
-        assert_eq!(parse(&[0; 24]), CustomFile::default(), "version 0: the 24 zero bytes of an empty file");
+        assert_eq!(
+            parse(&[0; 24]),
+            CustomFile::default(),
+            "version 0: the 24 zero bytes of an empty file"
+        );
         let good = build(&cats());
         assert!(parse(&good).complete);
         for n in 0..good.len() {
@@ -279,7 +348,10 @@ mod tests {
         assert!(!f.complete);
         assert_eq!(f.categories.len(), 1);
         // a count that promises entries that are not there
-        let mut lie = build(&[RawCategory { kind: CategoryKind::Tasks, links: vec![fake_link(b"a")] }]);
+        let mut lie = build(&[RawCategory {
+            kind: CategoryKind::Tasks,
+            links: vec![fake_link(b"a")],
+        }]);
         lie[16..20].copy_from_slice(&5u32.to_le_bytes());
         assert!(!parse(&lie).complete);
     }

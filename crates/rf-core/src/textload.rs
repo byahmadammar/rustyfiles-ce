@@ -37,8 +37,14 @@ pub fn detect(head: &[u8]) -> (&'static Encoding, usize) {
     // BOM'suz UTF-16: ASCII ağırlıklı metinde her iki bayttan biri 0
     if head.len() >= 4 {
         let pairs = head.len() / 2;
-        let odd0 = head.chunks_exact(2).filter(|p| p[1] == 0 && p[0] != 0).count();
-        let even0 = head.chunks_exact(2).filter(|p| p[0] == 0 && p[1] != 0).count();
+        let odd0 = head
+            .chunks_exact(2)
+            .filter(|p| p[1] == 0 && p[0] != 0)
+            .count();
+        let even0 = head
+            .chunks_exact(2)
+            .filter(|p| p[0] == 0 && p[1] != 0)
+            .count();
         if odd0 * 10 > pairs * 4 && even0 * 10 < pairs {
             return (UTF_16LE, 0);
         }
@@ -145,7 +151,11 @@ impl TextFile {
             Some(le) => {
                 for i in memchr::memchr_iter(b'\n', &buf) {
                     let pos = from + i as u64;
-                    let (lo, other) = if le { (pos, i + 1) } else { (pos - 1, i.wrapping_sub(1)) };
+                    let (lo, other) = if le {
+                        (pos, i + 1)
+                    } else {
+                        (pos - 1, i.wrapping_sub(1))
+                    };
                     if (lo - self.start) % 2 == 0 && buf.get(other) == Some(&0) {
                         found.push(lo + 2);
                     }
@@ -171,7 +181,11 @@ impl TextFile {
     pub fn line_count(&self) -> usize {
         let s = self.starts.read();
         let n = s.len();
-        if self.is_indexed() && n > 1 && *s.last().unwrap() >= self.len { n - 1 } else { n }
+        if self.is_indexed() && n > 1 && *s.last().unwrap() >= self.len {
+            n - 1
+        } else {
+            n
+        }
     }
 
     /// `i`. satır (satır sonu olmadan); dizinlenmemişse None.
@@ -245,7 +259,10 @@ mod tests {
 
     #[test]
     fn plain_utf8() {
-        assert_eq!(detect_and_decode("çay ve şeker".as_bytes()), ("çay ve şeker".to_string(), "UTF-8"));
+        assert_eq!(
+            detect_and_decode("çay ve şeker".as_bytes()),
+            ("çay ve şeker".to_string(), "UTF-8")
+        );
     }
 
     #[test]

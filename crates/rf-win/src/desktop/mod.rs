@@ -30,8 +30,8 @@ pub mod explorer_icons;
 pub mod import;
 pub mod items;
 pub mod monitors;
-pub mod regnotify;
 pub mod registry;
+pub mod regnotify;
 pub mod render;
 pub mod shared_delete;
 pub mod showdesktop;
@@ -46,7 +46,11 @@ pub(crate) const SHELL_LIMIT: std::time::Duration = std::time::Duration::from_se
 
 /// Waits until `quiet` passes with nothing arriving on `rx`, but never longer than `max` from now: a source that keeps writing at
 /// less than the quiet interval (a slideshow, a chatty tool) must not hold a reader off for ever. `false`: the sender is gone.
-pub(crate) fn settle<T>(rx: &crossbeam_channel::Receiver<T>, quiet: std::time::Duration, max: std::time::Duration) -> bool {
+pub(crate) fn settle<T>(
+    rx: &crossbeam_channel::Receiver<T>,
+    quiet: std::time::Duration,
+    max: std::time::Duration,
+) -> bool {
     use crossbeam_channel::RecvTimeoutError;
     let start = std::time::Instant::now();
     loop {
@@ -69,16 +73,22 @@ pub(crate) struct Coalescer {
 }
 
 impl Coalescer {
-    pub(crate) fn start(quiet: std::time::Duration, max: std::time::Duration, job: impl Fn() + Send + 'static) -> Coalescer {
+    pub(crate) fn start(
+        quiet: std::time::Duration,
+        max: std::time::Duration,
+        job: impl Fn() + Send + 'static,
+    ) -> Coalescer {
         let (tx, rx) = crossbeam_channel::unbounded::<()>();
-        let _ = std::thread::Builder::new().name("rf-desktop-coalesce".into()).spawn(move || {
-            while rx.recv().is_ok() {
-                if !settle(&rx, quiet, max) {
-                    return;
+        let _ = std::thread::Builder::new()
+            .name("rf-desktop-coalesce".into())
+            .spawn(move || {
+                while rx.recv().is_ok() {
+                    if !settle(&rx, quiet, max) {
+                        return;
+                    }
+                    job();
                 }
-                job();
-            }
-        });
+            });
         Coalescer { tx }
     }
     pub(crate) fn poke(&self) {
@@ -110,7 +120,11 @@ impl Gate {
         Gate(std::sync::atomic::AtomicBool::new(false))
     }
 
-    pub fn call<R: Send + 'static>(&'static self, limit: std::time::Duration, f: impl FnOnce() -> R + Send + 'static) -> Result<R, GateError> {
+    pub fn call<R: Send + 'static>(
+        &'static self,
+        limit: std::time::Duration,
+        f: impl FnOnce() -> R + Send + 'static,
+    ) -> Result<R, GateError> {
         self.call_on(limit, f, |limit, job| crate::sta::call(limit, job))
     }
 
@@ -133,10 +147,13 @@ impl Gate {
             }
         }
         let guard = Open(self);
-        match run(limit, Box::new(move || {
-            let _open = guard; // opened when the job ends, however it ends
-            f()
-        })) {
+        match run(
+            limit,
+            Box::new(move || {
+                let _open = guard; // opened when the job ends, however it ends
+                f()
+            }),
+        ) {
             Some(r) => Ok(r),
             None => Err(GateError::TimedOut),
         }
@@ -171,18 +188,32 @@ mod tests {
             }
         });
         let t = Instant::now();
-        assert!(settle(&rx, Duration::from_millis(80), Duration::from_millis(400)));
+        assert!(settle(
+            &rx,
+            Duration::from_millis(80),
+            Duration::from_millis(400)
+        ));
         let waited = t.elapsed();
-        assert!(waited >= Duration::from_millis(390) && waited < Duration::from_millis(900), "ended by the cap: {waited:?}");
+        assert!(
+            waited >= Duration::from_millis(390) && waited < Duration::from_millis(900),
+            "ended by the cap: {waited:?}"
+        );
         drop(rx);
         sender.join().unwrap();
         // without a stream the quiet time ends it, long before the cap
         let (tx, rx) = crossbeam_channel::unbounded::<()>();
         let t = Instant::now();
-        assert!(settle(&rx, Duration::from_millis(50), Duration::from_secs(10)));
+        assert!(settle(
+            &rx,
+            Duration::from_millis(50),
+            Duration::from_secs(10)
+        ));
         assert!(t.elapsed() < Duration::from_secs(2));
         drop(tx);
-        assert!(!settle(&rx, Duration::from_millis(50), Duration::from_secs(10)), "a gone sender is reported");
+        assert!(
+            !settle(&rx, Duration::from_millis(50), Duration::from_secs(10)),
+            "a gone sender is reported"
+        );
     }
 
     #[test]
@@ -191,26 +222,41 @@ mod tests {
         use std::sync::atomic::{AtomicUsize, Ordering};
         let runs = Arc::new(AtomicUsize::new(0));
         let r2 = runs.clone();
-        let co = Coalescer::start(Duration::from_millis(80), Duration::from_millis(400), move || {
-            r2.fetch_add(1, Ordering::SeqCst);
-        });
+        let co = Coalescer::start(
+            Duration::from_millis(80),
+            Duration::from_millis(400),
+            move || {
+                r2.fetch_add(1, Ordering::SeqCst);
+            },
+        );
         for _ in 0..10 {
             co.poke();
         }
         std::thread::sleep(Duration::from_millis(400));
-        assert_eq!(runs.load(Ordering::SeqCst), 1, "ten pokes in a burst, one run");
+        assert_eq!(
+            runs.load(Ordering::SeqCst),
+            1,
+            "ten pokes in a burst, one run"
+        );
         // pokes every 30 ms for a second: the job runs while they continue
         let stop = Instant::now() + Duration::from_millis(1000);
         while Instant::now() < stop {
             co.poke();
             std::thread::sleep(Duration::from_millis(30));
         }
-        assert!(runs.load(Ordering::SeqCst) >= 3, "the cap made it run during the stream: {}", runs.load(Ordering::SeqCst));
+        assert!(
+            runs.load(Ordering::SeqCst) >= 3,
+            "the cap made it run during the stream: {}",
+            runs.load(Ordering::SeqCst)
+        );
         drop(co);
     }
 
     /// A thread of the test's own in place of the shell thread: it runs a job and is waited for at most `limit`, as `sta::call` does.
-    fn own_thread<R: Send + 'static>(limit: Duration, job: Box<dyn FnOnce() -> R + Send>) -> Option<R> {
+    fn own_thread<R: Send + 'static>(
+        limit: Duration,
+        job: Box<dyn FnOnce() -> R + Send>,
+    ) -> Option<R> {
         let (tx, rx) = std::sync::mpsc::sync_channel(1);
         std::thread::spawn(move || {
             let _ = tx.send(job());
@@ -225,14 +271,22 @@ mod tests {
         static RAN: AtomicUsize = AtomicUsize::new(0);
         let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
         // the first call gets stuck (like a CoCreateInstance that never returns) and the caller gives up
-        let first = GATE.call_on(Duration::from_millis(100), move || {
-            RAN.fetch_add(1, Ordering::SeqCst);
-            let _ = release_rx.recv_timeout(Duration::from_secs(10));
-        }, own_thread);
+        let first = GATE.call_on(
+            Duration::from_millis(100),
+            move || {
+                RAN.fetch_add(1, Ordering::SeqCst);
+                let _ = release_rx.recv_timeout(Duration::from_secs(10));
+            },
+            own_thread,
+        );
         assert_eq!(first, Err(GateError::TimedOut));
         // while it is stuck, others are turned away at once and never reach the shell thread
         let t = Instant::now();
-        let second = GATE.call_on(Duration::from_secs(5), || RAN.fetch_add(1, Ordering::SeqCst), own_thread);
+        let second = GATE.call_on(
+            Duration::from_secs(5),
+            || RAN.fetch_add(1, Ordering::SeqCst),
+            own_thread,
+        );
         assert_eq!(second, Err(GateError::Busy));
         assert!(t.elapsed() < Duration::from_millis(500));
         // the stuck job ends: the gate opens and the next call is answered
@@ -246,6 +300,10 @@ mod tests {
             std::thread::sleep(Duration::from_millis(20));
         }
         assert_eq!(answer, Ok(7));
-        assert_eq!(RAN.load(Ordering::SeqCst), 1, "the turned-away job never ran");
+        assert_eq!(
+            RAN.load(Ordering::SeqCst),
+            1,
+            "the turned-away job never ran"
+        );
     }
 }

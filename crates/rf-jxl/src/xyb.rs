@@ -34,10 +34,15 @@ fn tables() -> &'static Tables {
         let mut lin = [0f32; 256];
         for (i, v) in lin.iter_mut().enumerate() {
             let c = i as f64 / 255.0;
-            *v = (if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }) as f32;
+            *v = (if c <= 0.04045 {
+                c / 12.92
+            } else {
+                ((c + 0.055) / 1.055).powf(2.4)
+            }) as f32;
         }
         let m = &INVERSE;
-        let det = m[0] * (m[4] * m[8] - m[5] * m[7]) - m[1] * (m[3] * m[8] - m[5] * m[6]) + m[2] * (m[3] * m[7] - m[4] * m[6]);
+        let det = m[0] * (m[4] * m[8] - m[5] * m[7]) - m[1] * (m[3] * m[8] - m[5] * m[6])
+            + m[2] * (m[3] * m[7] - m[4] * m[6]);
         let inv = [
             (m[4] * m[8] - m[5] * m[7]) / det,
             (m[2] * m[7] - m[1] * m[8]) / det,
@@ -49,7 +54,11 @@ fn tables() -> &'static Tables {
             (m[1] * m[6] - m[0] * m[7]) / det,
             (m[0] * m[4] - m[1] * m[3]) / det,
         ];
-        Tables { lin, mat: inv.map(|v| v as f32), bias_cbrt: BIAS.cbrt() }
+        Tables {
+            lin,
+            mat: inv.map(|v| v as f32),
+            bias_cbrt: BIAS.cbrt(),
+        }
     })
 }
 
@@ -71,7 +80,11 @@ const CBRT_STEPS: usize = 12 * 256;
 
 fn cbrt_table() -> &'static [f32] {
     static T: OnceLock<Vec<f32>> = OnceLock::new();
-    T.get_or_init(|| (0..=CBRT_STEPS + 1).map(|i| cbrt_newton(f32::from_bits(CBRT_BASE + ((i as u32) << 15)))).collect())
+    T.get_or_init(|| {
+        (0..=CBRT_STEPS + 1)
+            .map(|i| cbrt_newton(f32::from_bits(CBRT_BASE + ((i as u32) << 15))))
+            .collect()
+    })
 }
 
 /// Cube root for 2^-9 <= x < 2^3 (inputs here are never below the 0.0038 bias), to about 1e-6.
@@ -95,7 +108,11 @@ fn convert_rows(rgba: &[u8], w: usize, pw: usize, y0: usize, y1: usize) -> [Vec<
         let src = &rgba[y * w * 4..(y + 1) * w * 4];
         let base = (y - y0) * pw;
         let [px, py, pb] = &mut planes;
-        let (px, py, pb) = (&mut px[base..base + pw], &mut py[base..base + pw], &mut pb[base..base + pw]);
+        let (px, py, pb) = (
+            &mut px[base..base + pw],
+            &mut py[base..base + pw],
+            &mut pb[base..base + pw],
+        );
         for x in 0..w {
             let r = t.lin[src[x * 4] as usize];
             let g = t.lin[src[x * 4 + 1] as usize];
@@ -118,10 +135,23 @@ fn convert_rows(rgba: &[u8], w: usize, pw: usize, y0: usize, y1: usize) -> [Vec<
 
 /// The picture as three planes (X, Y, B), `pw` floats per row, the rows past `h` and the columns past `w` filled by
 /// repeating the edge up to `pw` x `ph`. `rgba` has 4 bytes per pixel.
-pub fn to_xyb(rgba: &[u8], w: usize, h: usize, pw: usize, ph: usize, threads: usize) -> [Vec<f32>; 3] {
+pub fn to_xyb(
+    rgba: &[u8],
+    w: usize,
+    h: usize,
+    pw: usize,
+    ph: usize,
+    threads: usize,
+) -> [Vec<f32>; 3] {
     const BAND: usize = 32;
-    let bands = crate::par::par_map(h.div_ceil(BAND), threads, |i| convert_rows(rgba, w, pw, i * BAND, ((i + 1) * BAND).min(h)));
-    let mut planes = [Vec::with_capacity(pw * ph), Vec::with_capacity(pw * ph), Vec::with_capacity(pw * ph)];
+    let bands = crate::par::par_map(h.div_ceil(BAND), threads, |i| {
+        convert_rows(rgba, w, pw, i * BAND, ((i + 1) * BAND).min(h))
+    });
+    let mut planes = [
+        Vec::with_capacity(pw * ph),
+        Vec::with_capacity(pw * ph),
+        Vec::with_capacity(pw * ph),
+    ];
     for b in bands {
         for (p, part) in planes.iter_mut().zip(b) {
             p.extend_from_slice(&part);
@@ -135,7 +165,6 @@ pub fn to_xyb(rgba: &[u8], w: usize, h: usize, pw: usize, ph: usize, threads: us
     }
     planes
 }
-
 
 #[cfg(test)]
 mod tests {
@@ -156,7 +185,12 @@ mod tests {
         let px = [128u8, 128, 128, 255];
         let p = to_xyb(&px, 1, 1, 8, 8, 1);
         assert!(p[0][0].abs() < 1e-4, "X {}", p[0][0]);
-        assert!((p[1][0] - p[2][0]).abs() < 1e-3, "Y {} B {}", p[1][0], p[2][0]);
+        assert!(
+            (p[1][0] - p[2][0]).abs() < 1e-3,
+            "Y {} B {}",
+            p[1][0],
+            p[2][0]
+        );
         // and the padding repeats the pixel
         assert_eq!(p[1][63], p[1][0]);
     }

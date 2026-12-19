@@ -10,23 +10,42 @@
 use std::time::{Duration, Instant};
 
 use windows::Win32::Foundation::{FILETIME, HWND};
-use windows::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX};
+use windows::Win32::System::ProcessStatus::{
+    GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX,
+};
 use windows::Win32::System::Threading::{GetCurrentProcess, GetProcessTimes};
 
 fn ws_mb() -> (f64, f64) {
-    let mut m = PROCESS_MEMORY_COUNTERS_EX { cb: std::mem::size_of::<PROCESS_MEMORY_COUNTERS_EX>() as u32, ..Default::default() };
+    let mut m = PROCESS_MEMORY_COUNTERS_EX {
+        cb: std::mem::size_of::<PROCESS_MEMORY_COUNTERS_EX>() as u32,
+        ..Default::default()
+    };
     unsafe {
-        let _ = GetProcessMemoryInfo(GetCurrentProcess(), &mut m as *mut _ as *mut PROCESS_MEMORY_COUNTERS, m.cb);
+        let _ = GetProcessMemoryInfo(
+            GetCurrentProcess(),
+            &mut m as *mut _ as *mut PROCESS_MEMORY_COUNTERS,
+            m.cb,
+        );
     }
-    (m.WorkingSetSize as f64 / 1048576.0, m.PrivateUsage as f64 / 1048576.0)
+    (
+        m.WorkingSetSize as f64 / 1048576.0,
+        m.PrivateUsage as f64 / 1048576.0,
+    )
 }
 
 fn cpu_ms() -> f64 {
-    let (mut c, mut e, mut k, mut u) = (FILETIME::default(), FILETIME::default(), FILETIME::default(), FILETIME::default());
+    let (mut c, mut e, mut k, mut u) = (
+        FILETIME::default(),
+        FILETIME::default(),
+        FILETIME::default(),
+        FILETIME::default(),
+    );
     unsafe {
         let _ = GetProcessTimes(GetCurrentProcess(), &mut c, &mut e, &mut k, &mut u);
     }
-    let q = |f: FILETIME| (((f.dwHighDateTime as u64) << 32) | f.dwLowDateTime as u64) as f64 / 10_000.0;
+    let q = |f: FILETIME| {
+        (((f.dwHighDateTime as u64) << 32) | f.dwLowDateTime as u64) as f64 / 10_000.0
+    };
     q(k) + q(u)
 }
 
@@ -43,20 +62,31 @@ fn timed<T>(label: &str, n: u32, mut f: impl FnMut() -> T) -> T {
     last.unwrap()
 }
 
-unsafe extern "system" fn count(_: HWND, l: windows::Win32::Foundation::LPARAM) -> windows::core::BOOL {
+unsafe extern "system" fn count(
+    _: HWND,
+    l: windows::Win32::Foundation::LPARAM,
+) -> windows::core::BOOL {
     unsafe { *(l.0 as *mut u32) += 1 };
     windows::core::BOOL(1)
 }
 
 fn tasks() {
-    println!("== tasklist::tasks() + grouped() (what every task-list refresh runs on a worker thread)");
+    println!(
+        "== tasklist::tasks() + grouped() (what every task-list refresh runs on a worker thread)"
+    );
     let mut all = 0u32;
     unsafe {
-        let _ = windows::Win32::UI::WindowsAndMessaging::EnumWindows(Some(count), windows::Win32::Foundation::LPARAM(&mut all as *mut u32 as isize));
+        let _ = windows::Win32::UI::WindowsAndMessaging::EnumWindows(
+            Some(count),
+            windows::Win32::Foundation::LPARAM(&mut all as *mut u32 as isize),
+        );
     }
     timed("EnumWindows alone (callback counts)", 200, || unsafe {
         let mut n = 0u32;
-        let _ = windows::Win32::UI::WindowsAndMessaging::EnumWindows(Some(count), windows::Win32::Foundation::LPARAM(&mut n as *mut u32 as isize));
+        let _ = windows::Win32::UI::WindowsAndMessaging::EnumWindows(
+            Some(count),
+            windows::Win32::Foundation::LPARAM(&mut n as *mut u32 as isize),
+        );
         n
     });
     // a thread without COM: the way a GPUI background thread may be
@@ -71,9 +101,14 @@ fn tasks() {
         let t = rf_win::tasklist::tasks();
         (t.len(), t.iter().filter(|t| t.app_id.is_some()).count())
     };
-    println!("  top-level windows enumerated: {all}; tasks found: {}; with an AppUserModelID: {} (thread without COM) vs {} (after ensure_com)", with_com.0, no_com.1, with_com.1);
+    println!(
+        "  top-level windows enumerated: {all}; tasks found: {}; with an AppUserModelID: {} (thread without COM) vs {} (after ensure_com)",
+        with_com.0, no_com.1, with_com.1
+    );
     let n = timed("tasks()", 100, rf_win::tasklist::tasks).len();
-    timed("tasks() + grouped()", 100, || rf_win::tasklist::grouped(rf_win::tasklist::tasks()).len());
+    timed("tasks() + grouped()", 100, || {
+        rf_win::tasklist::grouped(rf_win::tasklist::tasks()).len()
+    });
     println!("  ({n} tasks)");
 }
 
@@ -82,17 +117,29 @@ fn pins() -> Vec<rf_win::dock::PinnedApp> {
     let ws0 = ws_mb();
     let first = Instant::now();
     let p = rf_win::dock::pins::read_pins();
-    println!("  first run (cold): {:.1} ms, {} pins", first.elapsed().as_secs_f64() * 1000.0, p.len());
-    let packaged = p.iter().filter(|a| matches!(a.launch, rf_win::dock::Launch::Packaged(_))).count();
+    println!(
+        "  first run (cold): {:.1} ms, {} pins",
+        first.elapsed().as_secs_f64() * 1000.0,
+        p.len()
+    );
+    let packaged = p
+        .iter()
+        .filter(|a| matches!(a.launch, rf_win::dock::Launch::Packaged(_)))
+        .count();
     println!("  of them packaged (shell:AppsFolder lookups): {packaged}");
     timed("read_pins()", 20, rf_win::dock::pins::read_pins);
     let ws1 = ws_mb();
-    println!("  working set {:.1} -> {:.1} MB, private {:.1} -> {:.1} MB across the pin reads (COM, shell, packaged-app lookups)", ws0.0, ws1.0, ws0.1, ws1.1);
+    println!(
+        "  working set {:.1} -> {:.1} MB, private {:.1} -> {:.1} MB across the pin reads (COM, shell, packaged-app lookups)",
+        ws0.0, ws1.0, ws0.1, ws1.1
+    );
     p
 }
 
 fn icons(pins: &[rf_win::dock::PinnedApp]) {
-    println!("== icons::icon_bgra(.., 56) for every pin + the two places (once per icon, worker threads)");
+    println!(
+        "== icons::icon_bgra(.., 56) for every pin + the two places (once per icon, worker threads)"
+    );
     rf_win::shell::ensure_com();
     let ws0 = ws_mb();
     let mut bytes = 0usize;
@@ -126,34 +173,72 @@ fn icons(pins: &[rf_win::dock::PinnedApp]) {
     for s in &srcs {
         let _ = rf_win::dock::icons::icon_bgra(s, 56);
     }
-    println!("  second run (warm shell cache): {:.1} ms", t.elapsed().as_secs_f64() * 1000.0);
+    println!(
+        "  second run (warm shell cache): {:.1} ms",
+        t.elapsed().as_secs_f64() * 1000.0
+    );
     let ws1 = ws_mb();
-    println!("  working set {:.1} -> {:.1} MB, private {:.1} -> {:.1} MB across the icon loads", ws0.0, ws1.0, ws0.1, ws1.1);
-    let src = rf_win::thumbs::Bgra { width: 256, height: 256, data: vec![200; 256 * 256 * 4] };
-    timed("fit_square 256 -> 56", 200, || rf_win::dock::icons::fit_square(&src, 56));
-    let src = rf_win::thumbs::Bgra { width: 64, height: 64, data: vec![200; 64 * 64 * 4] };
-    timed("fit_square 64 -> 56", 200, || rf_win::dock::icons::fit_square(&src, 56));
+    println!(
+        "  working set {:.1} -> {:.1} MB, private {:.1} -> {:.1} MB across the icon loads",
+        ws0.0, ws1.0, ws0.1, ws1.1
+    );
+    let src = rf_win::thumbs::Bgra {
+        width: 256,
+        height: 256,
+        data: vec![200; 256 * 256 * 4],
+    };
+    timed("fit_square 256 -> 56", 200, || {
+        rf_win::dock::icons::fit_square(&src, 56)
+    });
+    let src = rf_win::thumbs::Bgra {
+        width: 64,
+        height: 64,
+        data: vec![200; 64 * 64 * 4],
+    };
+    timed("fit_square 64 -> 56", 200, || {
+        rf_win::dock::icons::fit_square(&src, 56)
+    });
 }
 
 fn fullscreen() {
     println!("== the 500 ms poll of the system window");
-    timed("fullscreen::on_primary()", 2000, rf_win::dock::fullscreen::on_primary);
-    timed("system::primary_monitor() (every 4th tick)", 2000, rf_win::dock::primary_monitor);
+    timed(
+        "fullscreen::on_primary()",
+        2000,
+        rf_win::dock::fullscreen::on_primary,
+    );
+    timed(
+        "system::primary_monitor() (every 4th tick)",
+        2000,
+        rf_win::dock::primary_monitor,
+    );
 }
 
 fn known() {
-    println!("== KnownFolder::Downloads.path() (called on the UI thread at every task-list refresh)");
-    timed("SHGetKnownFolderPath(Downloads)", 500, || rf_win::known::KnownFolder::Downloads.path());
+    println!(
+        "== KnownFolder::Downloads.path() (called on the UI thread at every task-list refresh)"
+    );
+    timed("SHGetKnownFolderPath(Downloads)", 500, || {
+        rf_win::known::KnownFolder::Downloads.path()
+    });
 }
 
 fn measure() {
     // the glass engine per-window measure (engine.rs), on the Windows taskbar window, a window we only look at
     use windows::Win32::Foundation::{POINT, RECT};
-    use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DWMWA_WINDOW_CORNER_PREFERENCE, DwmGetWindowAttribute};
-    use windows::Win32::Graphics::Gdi::{ClientToScreen, GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow};
+    use windows::Win32::Graphics::Dwm::{
+        DWMWA_CLOAKED, DWMWA_WINDOW_CORNER_PREFERENCE, DwmGetWindowAttribute,
+    };
+    use windows::Win32::Graphics::Gdi::{
+        ClientToScreen, GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow,
+    };
     use windows::Win32::UI::HiDpi::GetDpiForWindow;
-    use windows::Win32::UI::WindowsAndMessaging::{FindWindowW, GetClientRect, IsIconic, IsWindow, IsWindowVisible, IsZoomed};
-    println!("== the glass engine per-window measure, replicated read-only on the shell taskbar window");
+    use windows::Win32::UI::WindowsAndMessaging::{
+        FindWindowW, GetClientRect, IsIconic, IsWindow, IsWindowVisible, IsZoomed,
+    };
+    println!(
+        "== the glass engine per-window measure, replicated read-only on the shell taskbar window"
+    );
     let h = unsafe { FindWindowW(windows::core::w!("Shell_TrayWnd"), None) }.unwrap_or_default();
     if h.0.is_null() {
         println!("  no taskbar window found");
@@ -171,23 +256,36 @@ fn measure() {
         let _ = ClientToScreen(h, &mut origin);
         let _ = GetDpiForWindow(h);
         let hmon = MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST);
-        let mut mi = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+        let mut mi = MONITORINFO {
+            cbSize: size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
         let _ = GetMonitorInfoW(hmon, &mut mi);
         let mut pref = 0i32;
-        let _ = DwmGetWindowAttribute(h, DWMWA_WINDOW_CORNER_PREFERENCE, &mut pref as *mut i32 as *mut _, 4);
+        let _ = DwmGetWindowAttribute(
+            h,
+            DWMWA_WINDOW_CORNER_PREFERENCE,
+            &mut pref as *mut i32 as *mut _,
+            4,
+        );
         let _ = IsZoomed(h);
     };
     timed("one measure()", 20000, one);
-    println!("  the engine calls measure_all() at least once per turn for every window; the dock has 3 windows");
+    println!(
+        "  the engine calls measure_all() at least once per turn for every window; the dock has 3 windows"
+    );
 }
 
 fn pdh() {
     use windows::Win32::System::Performance::{
-        PDH_FMT_COUNTERVALUE_ITEM_W, PDH_FMT_DOUBLE, PDH_HCOUNTER, PDH_HQUERY, PDH_MORE_DATA, PdhAddEnglishCounterW, PdhCloseQuery, PdhCollectQueryData,
-        PdhGetFormattedCounterArrayW, PdhOpenQueryW,
+        PDH_FMT_COUNTERVALUE_ITEM_W, PDH_FMT_DOUBLE, PDH_HCOUNTER, PDH_HQUERY, PDH_MORE_DATA,
+        PdhAddEnglishCounterW, PdhCloseQuery, PdhCollectQueryData, PdhGetFormattedCounterArrayW,
+        PdhOpenQueryW,
     };
     use windows::core::w;
-    println!("== the GPUI fork RendererMonitor tick (every 500 ms, in every rustyfiles process): the PDH GPU Engine query, replicated");
+    println!(
+        "== the GPUI fork RendererMonitor tick (every 500 ms, in every rustyfiles process): the PDH GPU Engine query, replicated"
+    );
     unsafe {
         let mut q = PDH_HQUERY::default();
         if PdhOpenQueryW(windows::core::PCWSTR::null(), 0, &mut q) != 0 {
@@ -195,7 +293,13 @@ fn pdh() {
             return;
         }
         let mut c = PDH_HCOUNTER::default();
-        if PdhAddEnglishCounterW(q, w!(r"\GPU Engine(*engtype_3D)\Utilization Percentage"), 0, &mut c) != 0 {
+        if PdhAddEnglishCounterW(
+            q,
+            w!(r"\GPU Engine(*engtype_3D)\Utilization Percentage"),
+            0,
+            &mut c,
+        ) != 0
+        {
             println!("  counter not available");
             PdhCloseQuery(q);
             return;
@@ -230,23 +334,43 @@ fn pdh() {
             cpus / 40.0
         );
         let after = ws_mb();
-        println!("  working set {:.1} -> {:.1} MB, private {:.1} -> {:.1} MB over the 40 ticks", before.0, after.0, before.1, after.1);
+        println!(
+            "  working set {:.1} -> {:.1} MB, private {:.1} -> {:.1} MB over the 40 ticks",
+            before.0, after.0, before.1, after.1
+        );
         PdhCloseQuery(q);
     }
 }
 
 fn events(secs: u64) {
-    println!("== task-list events for {secs} s (the same hooks and the same 16 ms coalescing as the middle island of the dock)");
+    println!(
+        "== task-list events for {secs} s (the same hooks and the same 16 ms coalescing as the middle island of the dock)"
+    );
     use std::sync::Arc;
     use std::sync::atomic::{AtomicU32, Ordering};
     let new = || Arc::new(AtomicU32::new(0));
-    let (lists, actives, titles, batches, both, differs) = (new(), new(), new(), new(), new(), new());
-    let (l2, a2, t2, b2, c2, d2) = (lists.clone(), actives.clone(), titles.clone(), batches.clone(), both.clone(), differs.clone());
+    let (lists, actives, titles, batches, both, differs) =
+        (new(), new(), new(), new(), new(), new());
+    let (l2, a2, t2, b2, c2, d2) = (
+        lists.clone(),
+        actives.clone(),
+        titles.clone(),
+        batches.clone(),
+        both.clone(),
+        differs.clone(),
+    );
     // what the middle island would show: the groups with their windows, and which one is in front
     let signature = || {
         let groups = rf_win::tasklist::grouped(rf_win::tasklist::tasks());
         let fg = rf_win::dock::foreground_root();
-        let sig: Vec<(String, Vec<isize>, bool)> = groups.into_iter().map(|(k, t)| { let w: Vec<isize> = t.iter().map(|t| t.hwnd).collect(); let a = w.contains(&fg); (k, w, a) }).collect();
+        let sig: Vec<(String, Vec<isize>, bool)> = groups
+            .into_iter()
+            .map(|(k, t)| {
+                let w: Vec<isize> = t.iter().map(|t| t.hwnd).collect();
+                let a = w.contains(&fg);
+                (k, w, a)
+            })
+            .collect();
         sig
     };
     let last = std::sync::Mutex::new(signature());
@@ -273,17 +397,32 @@ fn events(secs: u64) {
     })
     .expect("watch");
     std::thread::sleep(Duration::from_secs(secs));
-    let (l, a, t, b, r, d) = (lists.load(Ordering::Relaxed), actives.load(Ordering::Relaxed), titles.load(Ordering::Relaxed), batches.load(Ordering::Relaxed), both.load(Ordering::Relaxed), differs.load(Ordering::Relaxed));
+    let (l, a, t, b, r, d) = (
+        lists.load(Ordering::Relaxed),
+        actives.load(Ordering::Relaxed),
+        titles.load(Ordering::Relaxed),
+        batches.load(Ordering::Relaxed),
+        both.load(Ordering::Relaxed),
+        differs.load(Ordering::Relaxed),
+    );
     println!("  batches {b}; with list=true {l}; with active=true {a}; with titles {t}");
-    println!("  the dock refreshes on list||active: {r} refreshes in {secs} s = {:.2} per second ({:.1} per minute)", r as f64 / secs as f64, r as f64 * 60.0 / secs as f64);
-    println!("  of those, the ones whose result (groups, their windows, which is in front) differs from the one before: {d}");
+    println!(
+        "  the dock refreshes on list||active: {r} refreshes in {secs} s = {:.2} per second ({:.1} per minute)",
+        r as f64 / secs as f64,
+        r as f64 * 60.0 / secs as f64
+    );
+    println!(
+        "  of those, the ones whose result (groups, their windows, which is in front) differs from the one before: {d}"
+    );
 }
 
 fn compile() {
     use windows::Win32::Graphics::Direct3D::Fxc::{D3DCOMPILE_OPTIMIZATION_LEVEL3, D3DCompile};
     use windows::Win32::Graphics::Direct3D::ID3DBlob;
     use windows::core::PCSTR;
-    println!("== D3DCompile of glass.hlsl, the four entry points the engine compiles at start (VS, PSCrop, PSDown, PSGlass), OPT3");
+    println!(
+        "== D3DCompile of glass.hlsl, the four entry points the engine compiles at start (VS, PSCrop, PSDown, PSGlass), OPT3"
+    );
     let src = include_str!("../../rf-glass/src/glass.hlsl");
     let before = ws_mb();
     let mut total = 0usize;
@@ -291,36 +430,87 @@ fn compile() {
         let t = Instant::now();
         let c0 = cpu_ms();
         total = 0;
-        for (entry, target) in [("VSMain ", "vs_5_0 "), ("PSCrop ", "ps_5_0 "), ("PSDown ", "ps_5_0 "), ("PSGlass ", "ps_5_0 ")] {
+        for (entry, target) in [
+            ("VSMain ", "vs_5_0 "),
+            ("PSCrop ", "ps_5_0 "),
+            ("PSDown ", "ps_5_0 "),
+            ("PSGlass ", "ps_5_0 "),
+        ] {
             let (mut blob, mut err): (Option<ID3DBlob>, Option<ID3DBlob>) = (None, None);
             let r = unsafe {
-                D3DCompile(src.as_ptr() as *const _, src.len(), PCSTR(b"glass.hlsl ".as_ptr()), None, None, PCSTR(entry.as_ptr()), PCSTR(target.as_ptr()), D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &mut blob, Some(&mut err))
+                D3DCompile(
+                    src.as_ptr() as *const _,
+                    src.len(),
+                    PCSTR(b"glass.hlsl ".as_ptr()),
+                    None,
+                    None,
+                    PCSTR(entry.as_ptr()),
+                    PCSTR(target.as_ptr()),
+                    D3DCOMPILE_OPTIMIZATION_LEVEL3,
+                    0,
+                    &mut blob,
+                    Some(&mut err),
+                )
             };
             assert!(r.is_ok(), "compile {entry}");
             total += unsafe { blob.unwrap().GetBufferSize() };
         }
-        println!("  round {round}: {:.0} ms wall, {:.0} ms cpu, {} bytes of bytecode in all", t.elapsed().as_secs_f64() * 1000.0, cpu_ms() - c0, total);
+        println!(
+            "  round {round}: {:.0} ms wall, {:.0} ms cpu, {} bytes of bytecode in all",
+            t.elapsed().as_secs_f64() * 1000.0,
+            cpu_ms() - c0,
+            total
+        );
     }
     let after = ws_mb();
-    println!("  working set {:.1} -> {:.1} MB, private {:.1} -> {:.1} MB after 3 rounds ({total} bytes would be embedded)", before.0, after.0, before.1, after.1);
+    println!(
+        "  working set {:.1} -> {:.1} MB, private {:.1} -> {:.1} MB after 3 rounds ({total} bytes would be embedded)",
+        before.0, after.0, before.1, after.1
+    );
 }
 
 fn offscreen() {
-    println!("== glass engine fixed cost, windowless: one offscreen picture = a D3D11 device + 4 D3DCompile of glass.hlsl + one tiny draw");
+    println!(
+        "== glass engine fixed cost, windowless: one offscreen picture = a D3D11 device + 4 D3DCompile of glass.hlsl + one tiny draw"
+    );
     let before = ws_mb();
-    let has = || unsafe { windows::Win32::System::LibraryLoader::GetModuleHandleW(windows::core::w!("d3dcompiler_47.dll")).is_ok() };
-    println!("  before: working set {:.1} MB, private {:.1} MB; d3dcompiler_47 loaded: {}", before.0, before.1, has());
+    let has = || unsafe {
+        windows::Win32::System::LibraryLoader::GetModuleHandleW(windows::core::w!(
+            "d3dcompiler_47.dll"
+        ))
+        .is_ok()
+    };
+    println!(
+        "  before: working set {:.1} MB, private {:.1} MB; d3dcompiler_47 loaded: {}",
+        before.0,
+        before.1,
+        has()
+    );
     let src = vec![120u8; 512 * 256 * 4];
     let t = Instant::now();
     let c0 = cpu_ms();
     let r = rf_win::glass::render_offscreen(&src, 512, 256, (100, 100, 276, 48), 24.0, 1.0, true);
-    println!("  first call: {:.0} ms wall, {:.0} ms cpu, ok={}", t.elapsed().as_secs_f64() * 1000.0, cpu_ms() - c0, r.is_ok());
+    println!(
+        "  first call: {:.0} ms wall, {:.0} ms cpu, ok={}",
+        t.elapsed().as_secs_f64() * 1000.0,
+        cpu_ms() - c0,
+        r.is_ok()
+    );
     let after = ws_mb();
-    println!("  after: working set {:.1} MB, private {:.1} MB; d3dcompiler_47 loaded: {}", after.0, after.1, has());
+    println!(
+        "  after: working set {:.1} MB, private {:.1} MB; d3dcompiler_47 loaded: {}",
+        after.0,
+        after.1,
+        has()
+    );
     let t = Instant::now();
     let c0 = cpu_ms();
     let _ = rf_win::glass::render_offscreen(&src, 512, 256, (100, 100, 276, 48), 24.0, 1.0, true);
-    println!("  second call (device and shaders are made again on every call of this path): {:.0} ms wall, {:.0} ms cpu", t.elapsed().as_secs_f64() * 1000.0, cpu_ms() - c0);
+    println!(
+        "  second call (device and shaders are made again on every call of this path): {:.0} ms wall, {:.0} ms cpu",
+        t.elapsed().as_secs_f64() * 1000.0,
+        cpu_ms() - c0
+    );
 }
 
 fn copy() {
@@ -328,15 +518,42 @@ fn copy() {
     use windows::Win32::Graphics::Direct3D::{D3D_DRIVER_TYPE_HARDWARE, D3D_FEATURE_LEVEL_11_0};
     use windows::Win32::Graphics::Direct3D11::*;
     use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_SAMPLE_DESC};
-    println!("== GPU time of copying the monitor into the mirror (CopyResource of a whole 2560x1440 BGRA texture) against a dirty rectangle, timestamp queries");
+    println!(
+        "== GPU time of copying the monitor into the mirror (CopyResource of a whole 2560x1440 BGRA texture) against a dirty rectangle, timestamp queries"
+    );
     unsafe {
         let (mut dev, mut ctx) = (None, None);
-        D3D11CreateDevice(None, D3D_DRIVER_TYPE_HARDWARE, HMODULE::default(), D3D11_CREATE_DEVICE_BGRA_SUPPORT, Some(&[D3D_FEATURE_LEVEL_11_0]), D3D11_SDK_VERSION, Some(&mut dev), None, Some(&mut ctx)).expect("device");
+        D3D11CreateDevice(
+            None,
+            D3D_DRIVER_TYPE_HARDWARE,
+            HMODULE::default(),
+            D3D11_CREATE_DEVICE_BGRA_SUPPORT,
+            Some(&[D3D_FEATURE_LEVEL_11_0]),
+            D3D11_SDK_VERSION,
+            Some(&mut dev),
+            None,
+            Some(&mut ctx),
+        )
+        .expect("device");
         let (dev, ctx) = (dev.unwrap(), ctx.unwrap());
         let mk = |w: u32, h: u32| {
             let mut t = None;
             dev.CreateTexture2D(
-                &D3D11_TEXTURE2D_DESC { Width: w, Height: h, MipLevels: 1, ArraySize: 1, Format: DXGI_FORMAT_B8G8R8A8_UNORM, SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 }, Usage: D3D11_USAGE_DEFAULT, BindFlags: D3D11_BIND_SHADER_RESOURCE.0 as u32, CPUAccessFlags: 0, MiscFlags: 0 },
+                &D3D11_TEXTURE2D_DESC {
+                    Width: w,
+                    Height: h,
+                    MipLevels: 1,
+                    ArraySize: 1,
+                    Format: DXGI_FORMAT_B8G8R8A8_UNORM,
+                    SampleDesc: DXGI_SAMPLE_DESC {
+                        Count: 1,
+                        Quality: 0,
+                    },
+                    Usage: D3D11_USAGE_DEFAULT,
+                    BindFlags: D3D11_BIND_SHADER_RESOURCE.0 as u32,
+                    CPUAccessFlags: 0,
+                    MiscFlags: 0,
+                },
                 None,
                 Some(&mut t),
             )
@@ -347,13 +564,24 @@ fn copy() {
             let (a, b) = (mk(w, h), mk(w, h));
             let q = |kind| {
                 let mut q = None;
-                dev.CreateQuery(&D3D11_QUERY_DESC { Query: kind, MiscFlags: 0 }, Some(&mut q)).unwrap();
+                dev.CreateQuery(
+                    &D3D11_QUERY_DESC {
+                        Query: kind,
+                        MiscFlags: 0,
+                    },
+                    Some(&mut q),
+                )
+                .unwrap();
                 q.unwrap()
             };
             let measure = |label: &str, f: &dyn Fn()| {
                 let mut us = Vec::new();
                 for _ in 0..200 {
-                    let (dj, t0, t1) = (q(D3D11_QUERY_TIMESTAMP_DISJOINT), q(D3D11_QUERY_TIMESTAMP), q(D3D11_QUERY_TIMESTAMP));
+                    let (dj, t0, t1) = (
+                        q(D3D11_QUERY_TIMESTAMP_DISJOINT),
+                        q(D3D11_QUERY_TIMESTAMP),
+                        q(D3D11_QUERY_TIMESTAMP),
+                    );
                     ctx.Begin(&dj);
                     ctx.End(&t0);
                     for _ in 0..10 {
@@ -365,7 +593,12 @@ fn copy() {
                     // GetData answers S_FALSE (no error) while the data is not ready: poll until the data is plausible
                     let mut d = D3D11_QUERY_DATA_TIMESTAMP_DISJOINT::default();
                     while d.Frequency == 0 {
-                        let _ = ctx.GetData(&dj, Some(&mut d as *mut _ as *mut _), size_of::<D3D11_QUERY_DATA_TIMESTAMP_DISJOINT>() as u32, 0);
+                        let _ = ctx.GetData(
+                            &dj,
+                            Some(&mut d as *mut _ as *mut _),
+                            size_of::<D3D11_QUERY_DATA_TIMESTAMP_DISJOINT>() as u32,
+                            0,
+                        );
                         std::thread::yield_now();
                     }
                     let (mut v0, mut v1) = (0u64, 0u64);
@@ -381,13 +614,37 @@ fn copy() {
                     us.push((v1 - v0) as f64 / d.Frequency as f64 * 1e6 / 10.0);
                 }
                 us.sort_by(|a, b| a.partial_cmp(b).unwrap());
-                println!("  {w}x{h} {label}: median {:.1} us GPU per copy ({} samples)", us[us.len() / 2], us.len());
+                println!(
+                    "  {w}x{h} {label}: median {:.1} us GPU per copy ({} samples)",
+                    us[us.len() / 2],
+                    us.len()
+                );
             };
             measure("whole texture (CopyResource)", &|| ctx.CopyResource(&b, &a));
-            let bx = D3D11_BOX { left: 100, top: h - 300, front: 0, right: 100 + 1800, bottom: h, back: 1 };
-            measure("one rectangle 1800x300 (the dock band, CopySubresourceRegion)", &|| ctx.CopySubresourceRegion(&b, 0, 100, h - 300, 0, &a, 0, Some(&bx)));
-            let bx = D3D11_BOX { left: 100, top: h - 100, front: 0, right: 100 + 300, bottom: h - 52, back: 1 };
-            measure("one rectangle 300x48 (a clock changing in the tray)", &|| ctx.CopySubresourceRegion(&b, 0, 100, h - 100, 0, &a, 0, Some(&bx)));
+            let bx = D3D11_BOX {
+                left: 100,
+                top: h - 300,
+                front: 0,
+                right: 100 + 1800,
+                bottom: h,
+                back: 1,
+            };
+            measure(
+                "one rectangle 1800x300 (the dock band, CopySubresourceRegion)",
+                &|| ctx.CopySubresourceRegion(&b, 0, 100, h - 300, 0, &a, 0, Some(&bx)),
+            );
+            let bx = D3D11_BOX {
+                left: 100,
+                top: h - 100,
+                front: 0,
+                right: 100 + 300,
+                bottom: h - 52,
+                back: 1,
+            };
+            measure(
+                "one rectangle 300x48 (a clock changing in the tray)",
+                &|| ctx.CopySubresourceRegion(&b, 0, 100, h - 100, 0, &a, 0, Some(&bx)),
+            );
         }
     }
 }

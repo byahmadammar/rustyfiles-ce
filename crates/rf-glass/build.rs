@@ -21,7 +21,12 @@ const SHADERS: [(&str, &str, &str, u32); 5] = [
     ("ps_crop.dxbc", "PSCrop", "ps_5_0", 0),
     ("ps_down.dxbc", "PSDown", "ps_5_0", 0),
     ("ps_glass.dxbc", "PSGlass", "ps_5_0", 0),
-    ("ps_glass_strict.dxbc", "PSGlass", "ps_5_0", D3DCOMPILE_IEEE_STRICTNESS),
+    (
+        "ps_glass_strict.dxbc",
+        "PSGlass",
+        "ps_5_0",
+        D3DCOMPILE_IEEE_STRICTNESS,
+    ),
 ];
 const D3DCOMPILE_OPTIMIZATION_LEVEL3: u32 = 1 << 15;
 const D3DCOMPILE_IEEE_STRICTNESS: u32 = 1 << 13;
@@ -102,7 +107,9 @@ fn compile(src: &[u8], entry: &str, target: &str, flags: u32) -> Result<Vec<u8>,
         }
         unsafe {
             let v = &*(*b).vtbl;
-            let bytes = std::slice::from_raw_parts((v.buffer_pointer)(b) as *const u8, (v.buffer_size)(b)).to_vec();
+            let bytes =
+                std::slice::from_raw_parts((v.buffer_pointer)(b) as *const u8, (v.buffer_size)(b))
+                    .to_vec();
             (v.release)(b);
             bytes
         }
@@ -110,7 +117,11 @@ fn compile(src: &[u8], entry: &str, target: &str, flags: u32) -> Result<Vec<u8>,
 
     unsafe {
         let dll: Vec<u16> = "d3dcompiler_47.dll".encode_utf16().chain([0]).collect();
-        let module = LoadLibraryExW(dll.as_ptr(), std::ptr::null_mut(), LOAD_LIBRARY_SEARCH_SYSTEM32);
+        let module = LoadLibraryExW(
+            dll.as_ptr(),
+            std::ptr::null_mut(),
+            LOAD_LIBRARY_SEARCH_SYSTEM32,
+        );
         if module.is_null() {
             return Err("d3dcompiler_47.dll cannot be loaded".into());
         }
@@ -119,8 +130,13 @@ fn compile(src: &[u8], entry: &str, target: &str, flags: u32) -> Result<Vec<u8>,
             return Err("D3DCompile is not in d3dcompiler_47.dll".into());
         }
         let d3d_compile: D3DCompile = std::mem::transmute(f);
-        let (name, entry_z, target_z) = (b"glass.hlsl\0".as_slice(), format!("{entry}\0"), format!("{target}\0"));
-        let (mut code, mut errors): (*mut Blob, *mut Blob) = (std::ptr::null_mut(), std::ptr::null_mut());
+        let (name, entry_z, target_z) = (
+            b"glass.hlsl\0".as_slice(),
+            format!("{entry}\0"),
+            format!("{target}\0"),
+        );
+        let (mut code, mut errors): (*mut Blob, *mut Blob) =
+            (std::ptr::null_mut(), std::ptr::null_mut());
         let hr = d3d_compile(
             src.as_ptr() as *const c_void,
             src.len(),

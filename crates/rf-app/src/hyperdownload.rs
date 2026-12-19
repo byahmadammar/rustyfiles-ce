@@ -18,7 +18,10 @@ pub const FOLLOW_PREFIX: &str = "hd-follow:";
 
 /// The browser extension's ids: while it is loaded unpacked (from the key in its manifest), and as the Chrome Web Store's item
 /// (made 2026-12-05; the store signs it with a key of its own, which gives it another id). The host talks to these only.
-const EXTENSION_IDS: &[&str] = &["pbnficneolckhnkmpagjimjbhjahcepa", "leelanjmdoobhhnljlciednenkgkbjjd"];
+const EXTENSION_IDS: &[&str] = &[
+    "pbnficneolckhnkmpagjimjbhjahcepa",
+    "leelanjmdoobhhnljlciednenkgkbjjd",
+];
 const HOST_NAME: &str = "com.gelenmedya.hyperdownload";
 
 /// Where the browsers look for native messaging hosts (current user only).
@@ -50,12 +53,22 @@ fn host_file(settings: &crate::settings::Settings, data: &Path, me: Option<&Path
 /// settings back from the file: mostly the file as it was BEFORE the change, so `host.json` kept the old folder until some later
 /// start of the add-on wrote it again. The page now hands over the settings it has just changed.
 pub fn register_host_with(settings: &crate::settings::Settings) {
-    let (Some(exe), Some(data)) = (crate::addons::program(ID), data_dir()) else { return };
+    let (Some(exe), Some(data)) = (crate::addons::program(ID), data_dir()) else {
+        return;
+    };
     let Some(dir) = exe.parent() else { return };
-    let me = std::env::current_exe().ok().map(|e| rf_win::package::launch_path(&e));
+    let me = std::env::current_exe()
+        .ok()
+        .map(|e| rf_win::package::launch_path(&e));
     let host = host_file(settings, &data, me.as_deref());
-    let _ = std::fs::write(dir.join("host.json"), serde_json::to_vec_pretty(&host).unwrap_or_default());
-    let origins: Vec<String> = EXTENSION_IDS.iter().map(|id| format!("chrome-extension://{id}/")).collect();
+    let _ = std::fs::write(
+        dir.join("host.json"),
+        serde_json::to_vec_pretty(&host).unwrap_or_default(),
+    );
+    let origins: Vec<String> = EXTENSION_IDS
+        .iter()
+        .map(|id| format!("chrome-extension://{id}/"))
+        .collect();
     let manifest = json!({ "name": HOST_NAME, "description": "HyperDownload, the download manager of rustyfiles", "path": exe, "type": "stdio", "allowed_origins": origins });
     let manifest_path = dir.join("native-host.json");
     // a copy with settings of its own (a test copy) never points the user's browsers at its add-on
@@ -81,7 +94,13 @@ pub fn register_host_with(settings: &crate::settings::Settings) {
             }
         }
     }
-    if std::fs::write(&manifest_path, serde_json::to_vec_pretty(&manifest).unwrap_or_default()).is_err() || test_copy {
+    if std::fs::write(
+        &manifest_path,
+        serde_json::to_vec_pretty(&manifest).unwrap_or_default(),
+    )
+    .is_err()
+        || test_copy
+    {
         return;
     }
     for key in HOST_KEYS {
@@ -93,8 +112,15 @@ pub fn register_host_with(settings: &crate::settings::Settings) {
 
 /// Whether the browsers' manifest beside the add-on allows every extension id this rustyfiles knows. Pure.
 fn manifest_allows_all(manifest: &Value) -> bool {
-    let allowed: Vec<&str> = manifest["allowed_origins"].as_array().map(|a| a.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
-    EXTENSION_IDS.iter().all(|id| allowed.iter().any(|o| o.trim_end_matches('/') == format!("chrome-extension://{id}")))
+    let allowed: Vec<&str> = manifest["allowed_origins"]
+        .as_array()
+        .map(|a| a.iter().filter_map(Value::as_str).collect())
+        .unwrap_or_default();
+    EXTENSION_IDS.iter().all(|id| {
+        allowed
+            .iter()
+            .any(|o| o.trim_end_matches('/') == format!("chrome-extension://{id}"))
+    })
 }
 
 /// At a start of rustyfiles: when the add-on is installed and its browsers' manifest does not allow an extension id this version
@@ -102,9 +128,13 @@ fn manifest_allows_all(manifest: &Value) -> bool {
 /// this an updated rustyfiles would only do so the next time IT starts the add-on, which someone who only downloads from the
 /// browser never does. Blocking (see [`register_host_with`]): call it off the interface thread.
 pub fn refresh_host_if_stale() {
-    let Some(exe) = crate::addons::program(ID) else { return };
+    let Some(exe) = crate::addons::program(ID) else {
+        return;
+    };
     let Some(dir) = exe.parent() else { return };
-    let current = std::fs::read(dir.join("native-host.json")).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok());
+    let current = std::fs::read(dir.join("native-host.json"))
+        .ok()
+        .and_then(|b| serde_json::from_slice::<Value>(&b).ok());
     if !current.is_some_and(|m| manifest_allows_all(&m)) {
         register_host();
     }
@@ -135,7 +165,12 @@ pub fn unregister_host() {
     }
     for key in HOST_KEYS {
         // (opened for writing: `open` alone gives a read-only key, and removing under it failed quietly)
-        if let Ok(k) = windows_registry::CURRENT_USER.options().read().write().open(key) {
+        if let Ok(k) = windows_registry::CURRENT_USER
+            .options()
+            .read()
+            .write()
+            .open(key)
+        {
             let _ = k.remove_tree(HOST_NAME);
         }
     }
@@ -164,28 +199,49 @@ pub fn browsers() -> Vec<Browser> {
     ];
     KNOWN
         .iter()
-        .filter_map(|&(name, exe, folder)| app_path(exe).filter(|p| in_folder(p, folder)).map(|exe| Browser { name: opera_name(name, &exe), exe }))
+        .filter_map(|&(name, exe, folder)| {
+            app_path(exe)
+                .filter(|p| in_folder(p, folder))
+                .map(|exe| Browser {
+                    name: opera_name(name, &exe),
+                    exe,
+                })
+        })
         .collect()
 }
 
 /// Opera GX is `opera.exe` too, and Windows keeps one entry for the name: the one installed last. Its folder tells which. Pure.
 fn opera_name(name: &'static str, exe: &Path) -> &'static str {
-    if name == "Opera" && (in_folder(exe, Some("opera gx")) || in_folder(exe, Some("operagx"))) { "Opera GX" } else { name }
+    if name == "Opera" && (in_folder(exe, Some("opera gx")) || in_folder(exe, Some("operagx"))) {
+        "Opera GX"
+    } else {
+        name
+    }
 }
 
 /// Whether a program's path has a folder named like `folder` (any case), or `folder` is none. Pure.
 fn in_folder(path: &Path, folder: Option<&str>) -> bool {
-    folder.is_none_or(|f| path.components().any(|c| c.as_os_str().to_string_lossy().to_lowercase().starts_with(f)))
+    folder.is_none_or(|f| {
+        path.components().any(|c| {
+            c.as_os_str()
+                .to_string_lossy()
+                .to_lowercase()
+                .starts_with(f)
+        })
+    })
 }
 
 /// A program's path from Windows' "App Paths" (the user's entry first, then the machine's), when the file is there.
 fn app_path(exe: &str) -> Option<PathBuf> {
     let key = format!(r"Software\Microsoft\Windows\CurrentVersion\App Paths\{exe}");
-    [windows_registry::CURRENT_USER, windows_registry::LOCAL_MACHINE]
-        .iter()
-        .find_map(|root| root.open(&key).ok()?.get_string("").ok())
-        .map(|p| PathBuf::from(p.trim().trim_matches('"')))
-        .filter(|p| p.is_file())
+    [
+        windows_registry::CURRENT_USER,
+        windows_registry::LOCAL_MACHINE,
+    ]
+    .iter()
+    .find_map(|root| root.open(&key).ok()?.get_string("").ok())
+    .map(|p| PathBuf::from(p.trim().trim_matches('"')))
+    .filter(|p| p.is_file())
 }
 
 /// Shows a download HyperDownload already has (handed over by the browser) as a card, into the Downloads folder.
@@ -230,16 +286,27 @@ impl Rpc {
         let mut p = vec![json!(format!("token:{}", self.token))];
         p.extend(params);
         let body = json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": p });
-        let agent: ureq::Agent = ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(10))).http_status_as_error(false).build().into();
+        let agent: ureq::Agent = ureq::Agent::config_builder()
+            .timeout_global(Some(Duration::from_secs(10)))
+            .http_status_as_error(false)
+            .build()
+            .into();
         let resp = agent
             .post(&format!("http://127.0.0.1:{}/jsonrpc", self.port))
             .header("Content-Type", "application/json")
             .send(body.to_string())
             .map_err(|e| e.to_string())?;
-        let text = resp.into_body().read_to_string().map_err(|e| e.to_string())?;
+        let text = resp
+            .into_body()
+            .read_to_string()
+            .map_err(|e| e.to_string())?;
         let v: Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
         match v.get("error") {
-            Some(e) => Err(e.get("message").and_then(Value::as_str).unwrap_or("error").to_string()),
+            Some(e) => Err(e
+                .get("message")
+                .and_then(Value::as_str)
+                .unwrap_or("error")
+                .to_string()),
             None => Ok(v.get("result").cloned().unwrap_or(Value::Null)),
         }
     }
@@ -247,7 +314,10 @@ impl Rpc {
 
 fn read_rpc(dir: &Path) -> Option<Rpc> {
     let v: Value = serde_json::from_slice(&std::fs::read(dir.join("rpc.json")).ok()?).ok()?;
-    Some(Rpc { port: u16::try_from(v.get("port")?.as_u64()?).ok()?, token: v.get("token")?.as_str()?.to_string() })
+    Some(Rpc {
+        port: u16::try_from(v.get("port")?.as_u64()?).ok()?,
+        token: v.get("token")?.as_str()?.to_string(),
+    })
 }
 
 fn answers(r: &Rpc) -> bool {
@@ -262,16 +332,27 @@ pub fn running() -> Option<Rpc> {
 /// "Bağlantıdan indir…": asks for a link (one on the clipboard is filled in) and downloads it into `dir` with HyperDownload.
 pub fn ask_link(dir: PathBuf, window: &mut gpui_kit::Window, cx: &mut gpui_kit::App) {
     use crate::prompt::{Button, Kind};
-    let initial = cx.read_from_clipboard().and_then(|c| c.text()).map(|t| t.trim().to_string()).filter(|t| is_link(t)).unwrap_or_default();
+    let initial = cx
+        .read_from_clipboard()
+        .and_then(|c| c.text())
+        .map(|t| t.trim().to_string())
+        .filter(|t| is_link(t))
+        .unwrap_or_default();
     crate::prompt::show(
         crate::t!("Bağlantıdan indir"),
-        Some(format!("{} {}", crate::t!("Dosya bu klasöre indirilir:"), dir.display())),
+        Some(format!(
+            "{} {}",
+            crate::t!("Dosya bu klasöre indirilir:"),
+            dir.display()
+        )),
         Some((initial, "https://… / magnet:?…".to_string())),
         vec![
             Button::new(crate::t!("İndir"), Kind::Primary, move |text, _, cx| {
                 let url = text.unwrap_or_default().trim().to_string();
                 if !is_link(&url) {
-                    return Err(crate::t!("Bir http, https ya da magnet bağlantısı yazın").to_string());
+                    return Err(
+                        crate::t!("Bir http, https ya da magnet bağlantısı yazın").to_string()
+                    );
                 }
                 download(url, dir.clone(), cx);
                 Ok(())
@@ -293,9 +374,14 @@ pub fn connect() -> Result<Rpc, Unavailable> {
     register_host();
     let _ = std::fs::create_dir_all(&dir);
     let _ = std::fs::remove_file(dir.join("rpc.json"));
-    let downloads = download_folder(&crate::settings::Settings::load()).unwrap_or_else(|| dir.clone());
+    let downloads =
+        download_folder(&crate::settings::Settings::load()).unwrap_or_else(|| dir.clone());
     let mut cmd = std::process::Command::new(&exe);
-    cmd.arg("serve").arg("--data").arg(&dir).arg("--downloads").arg(&downloads);
+    cmd.arg("serve")
+        .arg("--data")
+        .arg(&dir)
+        .arg("--downloads")
+        .arg(&downloads);
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -304,10 +390,13 @@ pub fn connect() -> Result<Rpc, Unavailable> {
         const DETACHED_PROCESS: u32 = 0x0000_0008;
         cmd.creation_flags(CREATE_NO_WINDOW | DETACHED_PROCESS);
     }
-    cmd.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+    cmd.stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
     // (the variables of a test copy are not handed on: the add-on has its own folders by its arguments)
     cmd.env_remove("RUSTYFILES_CONFIG_DIR");
-    cmd.spawn().map_err(|e| Unavailable::NoAnswer(format!("{}: {e}", exe.display())))?;
+    cmd.spawn()
+        .map_err(|e| Unavailable::NoAnswer(format!("{}: {e}", exe.display())))?;
     let until = Instant::now() + Duration::from_secs(15);
     while Instant::now() < until {
         std::thread::sleep(Duration::from_millis(150));
@@ -319,13 +408,18 @@ pub fn connect() -> Result<Rpc, Unavailable> {
 }
 
 /// Downloads in progress by their unfinished file (`<file>.hdpart`): the share done, for that file's icon in its folder.
-static PART_PROGRESS: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<PathBuf, f32>>> = std::sync::LazyLock::new(Default::default);
+static PART_PROGRESS: std::sync::LazyLock<
+    std::sync::Mutex<std::collections::HashMap<PathBuf, f32>>,
+> = std::sync::LazyLock::new(Default::default);
 
 /// How far the download behind this unfinished file (`<file>.hdpart`) is, 0 to 1, while rustyfiles follows it.
 pub fn part_progress(part: &Path) -> Option<f32> {
     // (a debug build can be shown one without a download: `RUSTYFILES_TRY_PART=<file>.hdpart|0.4`)
     #[cfg(debug_assertions)]
-    if let Some((p, f)) = std::env::var("RUSTYFILES_TRY_PART").ok().as_deref().and_then(|v| v.rsplit_once('|'))
+    if let Some((p, f)) = std::env::var("RUSTYFILES_TRY_PART")
+        .ok()
+        .as_deref()
+        .and_then(|v| v.rsplit_once('|'))
         && Path::new(p) == part
     {
         return f.parse().ok();
@@ -342,7 +436,10 @@ impl PartMark {
         part.push(".hdpart");
         let part = PathBuf::from(part);
         if let Ok(mut m) = PART_PROGRESS.lock() {
-            m.insert(part.clone(), (done as f64 / total.max(1) as f64).clamp(0., 1.) as f32);
+            m.insert(
+                part.clone(),
+                (done as f64 / total.max(1) as f64).clamp(0., 1.) as f32,
+            );
         }
         self.0 = Some(part);
     }
@@ -369,14 +466,34 @@ pub struct Seen {
 }
 
 pub fn seen(v: &Value) -> Seen {
-    let num = |k: &str| v.get(k).and_then(Value::as_str).and_then(|s| s.parse().ok()).unwrap_or(0);
-    let path = v.get("files").and_then(Value::as_array).and_then(|f| f.first()).and_then(|f| f.get("path")).and_then(Value::as_str).filter(|p| !p.is_empty()).map(PathBuf::from);
+    let num = |k: &str| {
+        v.get(k)
+            .and_then(Value::as_str)
+            .and_then(|s| s.parse().ok())
+            .unwrap_or(0)
+    };
+    let path = v
+        .get("files")
+        .and_then(Value::as_array)
+        .and_then(|f| f.first())
+        .and_then(|f| f.get("path"))
+        .and_then(Value::as_str)
+        .filter(|p| !p.is_empty())
+        .map(PathBuf::from);
     Seen {
-        status: v.get("status").and_then(Value::as_str).unwrap_or_default().to_string(),
+        status: v
+            .get("status")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string(),
         total: num("totalLength"),
         done: num("completedLength"),
         speed: num("downloadSpeed"),
-        error: v.get("errorMessage").and_then(Value::as_str).unwrap_or_default().to_string(),
+        error: v
+            .get("errorMessage")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string(),
         path,
     }
 }
@@ -390,32 +507,53 @@ pub fn label_of(url: &str) -> String {
         return "magnet".into();
     }
     let no_query = url.split(['?', '#']).next().unwrap_or(url);
-    no_query.rsplit('/').find(|s| !s.is_empty()).unwrap_or(url).to_string()
+    no_query
+        .rsplit('/')
+        .find(|s| !s.is_empty())
+        .unwrap_or(url)
+        .to_string()
 }
 
 /// Whether a text is a link HyperDownload takes (http, https, magnet).
 pub fn is_link(text: &str) -> bool {
     let t = text.trim().to_ascii_lowercase();
-    (t.starts_with("http://") || t.starts_with("https://") || t.starts_with("magnet:?")) && !t.contains(char::is_whitespace)
+    (t.starts_with("http://") || t.starts_with("https://") || t.starts_with("magnet:?"))
+        && !t.contains(char::is_whitespace)
 }
 
 /// Downloads `url` into `dir` as a card of the Status Center. When the add-on is missing, says so and offers its page.
 /// A torrent's file list, sent from the download's thread to the window to be chosen from: its name, the files (path, bytes), the
 /// ones suggested, and where the answer goes (`None`: cancelled).
-type Ask = (String, Vec<(String, u64)>, Vec<usize>, std::sync::mpsc::Sender<Option<Vec<usize>>>);
+type Ask = (
+    String,
+    Vec<(String, u64)>,
+    Vec<usize>,
+    std::sync::mpsc::Sender<Option<Vec<usize>>>,
+);
 
 /// Shows the torrent's files as a folder tree with check boxes over a main window (the one in front when it is one); "İndir" sends
 /// the ticked ones (`torrent_choice`). Without a main window the suggested files are taken.
-fn ask_files(name: String, files: Vec<(String, u64)>, suggested: Vec<usize>, reply: std::sync::mpsc::Sender<Option<Vec<usize>>>, cx: &mut gpui_kit::App) {
+fn ask_files(
+    name: String,
+    files: Vec<(String, u64)>,
+    suggested: Vec<usize>,
+    reply: std::sync::mpsc::Sender<Option<Vec<usize>>>,
+    cx: &mut gpui_kit::App,
+) {
     let mains = crate::workspace::main_windows(cx);
     // (only a main window paints the choice: one in front that is Settings or DirectLook would leave the download waiting)
-    let win = cx.active_window().filter(|w| mains.iter().any(|m| m.window_id() == w.window_id())).or_else(|| mains.first().copied());
+    let win = cx
+        .active_window()
+        .filter(|w| mains.iter().any(|m| m.window_id() == w.window_id()))
+        .or_else(|| mains.first().copied());
     let Some(win) = win else {
         let _ = reply.send(Some(suggested));
         return;
     };
     let fallback = reply.clone();
-    let shown = win.update(cx, move |_, window, cx| crate::torrent_choice::open(name, files, suggested, reply, window, cx));
+    let shown = win.update(cx, move |_, window, cx| {
+        crate::torrent_choice::open(name, files, suggested, reply, window, cx)
+    });
     if shown.is_err() {
         let _ = fallback.send(None);
     }
@@ -435,7 +573,11 @@ pub enum Source {
 /// showed `0000000000000006` (hyperdownload issue 8). Pure.
 fn history_source(source: &Source, url: &str, status: &Value) -> String {
     match source {
-        Source::Follow(_) => status.pointer("/files/0/uris/0/uri").and_then(Value::as_str).unwrap_or_default().to_string(),
+        Source::Follow(_) => status
+            .pointer("/files/0/uris/0/uri")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string(),
         _ => url.to_string(),
     }
 }
@@ -445,11 +587,21 @@ pub fn base64(data: &[u8]) -> String {
     const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::with_capacity(data.len().div_ceil(3) * 4);
     for c in data.chunks(3) {
-        let n = (u32::from(c[0]) << 16) | (u32::from(*c.get(1).unwrap_or(&0)) << 8) | u32::from(*c.get(2).unwrap_or(&0));
+        let n = (u32::from(c[0]) << 16)
+            | (u32::from(*c.get(1).unwrap_or(&0)) << 8)
+            | u32::from(*c.get(2).unwrap_or(&0));
         out.push(T[(n >> 18) as usize & 63] as char);
         out.push(T[(n >> 12) as usize & 63] as char);
-        out.push(if c.len() > 1 { T[(n >> 6) as usize & 63] as char } else { '=' });
-        out.push(if c.len() > 2 { T[n as usize & 63] as char } else { '=' });
+        out.push(if c.len() > 1 {
+            T[(n >> 6) as usize & 63] as char
+        } else {
+            '='
+        });
+        out.push(if c.len() > 2 {
+            T[n as usize & 63] as char
+        } else {
+            '='
+        });
     }
     out
 }
@@ -457,7 +609,9 @@ pub fn base64(data: &[u8]) -> String {
 /// A link pasted into a folder (Ctrl+V with a link and no files on the clipboard): asks whether to download it there.
 pub fn offer_pasted_link(url: String, dir: PathBuf, cx: &mut gpui_kit::App) {
     use crate::prompt::{Button, Kind};
-    let Some(win) = cx.active_window() else { return };
+    let Some(win) = cx.active_window() else {
+        return;
+    };
     let _ = win.update(cx, move |_, window, cx| {
         crate::prompt::show(
             crate::t!("Bağlantı bu klasöre indirilsin mi?"),
@@ -489,7 +643,10 @@ pub fn download_torrent(file: PathBuf, dir: PathBuf, cx: &mut gpui_kit::App) {
 pub fn download_source(source: Source, dir: PathBuf, cx: &mut gpui_kit::App) {
     let label = match &source {
         Source::Link(u) => label_of(u),
-        Source::TorrentFile(p) => p.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
+        Source::TorrentFile(p) => p
+            .file_stem()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default(),
         Source::Follow(_) => crate::t!("tarayıcıdan").to_string(),
     };
     let url = match &source {
@@ -512,10 +669,21 @@ pub fn download_source(source: Source, dir: PathBuf, cx: &mut gpui_kit::App) {
                 let id = card.load(std::sync::atomic::Ordering::Relaxed);
                 let _ = cx.update(|cx| {
                     let p = path.clone();
-                    let run: std::rc::Rc<dyn Fn(&mut gpui_kit::App)> = std::rc::Rc::new(move |_cx| {
-                        crate::look::ipc::send(crate::look::ipc::Msg::Show(p.clone(), crate::look::ShowOpts::default()), true);
-                    });
-                    crate::status_center::set_live_action(cx, id, (crate::t!("İzle").to_string(), run));
+                    let run: std::rc::Rc<dyn Fn(&mut gpui_kit::App)> =
+                        std::rc::Rc::new(move |_cx| {
+                            crate::look::ipc::send(
+                                crate::look::ipc::Msg::Show(
+                                    p.clone(),
+                                    crate::look::ShowOpts::default(),
+                                ),
+                                true,
+                            );
+                        });
+                    crate::status_center::set_live_action(
+                        cx,
+                        id,
+                        (crate::t!("İzle").to_string(), run),
+                    );
                 });
             }
         })
@@ -536,15 +704,24 @@ pub fn download_source(source: Source, dir: PathBuf, cx: &mut gpui_kit::App) {
             let card = card_of_thread;
             let rpc = match connect() {
                 Ok(r) => r,
-                Err(Unavailable::NotInstalled) => anyhow::bail!("{}", crate::t!("HyperDownload kurulu değil: Ayarlar › Eklentiler'den kurabilirsiniz")),
+                Err(Unavailable::NotInstalled) => anyhow::bail!(
+                    "{}",
+                    crate::t!(
+                        "HyperDownload kurulu değil: Ayarlar › Eklentiler'den kurabilirsiniz"
+                    )
+                ),
                 Err(Unavailable::NoAnswer(e)) => anyhow::bail!("{e}"),
             };
             let options = json!({ "dir": dir.display().to_string() });
             let gid = match &source {
                 Source::Link(u) => rpc.call("aria2.addUri", vec![json!([u]), options]),
                 Source::TorrentFile(p) => {
-                    let bytes = std::fs::read(p).map_err(|e| anyhow::anyhow!("{}: {e}", p.display()))?;
-                    rpc.call("aria2.addTorrent", vec![json!(base64(&bytes)), json!([]), options])
+                    let bytes =
+                        std::fs::read(p).map_err(|e| anyhow::anyhow!("{}: {e}", p.display()))?;
+                    rpc.call(
+                        "aria2.addTorrent",
+                        vec![json!(base64(&bytes)), json!([]), options],
+                    )
                 }
                 Source::Follow(g) => Ok(json!(g)),
             }
@@ -563,20 +740,32 @@ pub fn download_source(source: Source, dir: PathBuf, cx: &mut gpui_kit::App) {
                 }
                 let want_pause = t.paused.load(std::sync::atomic::Ordering::Relaxed);
                 if want_pause != paused {
-                    let _ = rpc.call(if want_pause { "aria2.pause" } else { "aria2.unpause" }, vec![json!(gid)]);
+                    let _ = rpc.call(
+                        if want_pause {
+                            "aria2.pause"
+                        } else {
+                            "aria2.unpause"
+                        },
+                        vec![json!(gid)],
+                    );
                     paused = want_pause;
                 }
-                let Ok(v) = rpc.call("aria2.tellStatus", vec![json!(gid)]) else { continue };
+                let Ok(v) = rpc.call("aria2.tellStatus", vec![json!(gid)]) else {
+                    continue;
+                };
                 let s = seen(&v);
                 t.bytes.set(s.done, s.total.max(s.done));
                 // the unfinished file's icon in its folder shows how far it is (an HTTP download's, whose size is known)
-                if let Some(p) = s.path.as_ref().filter(|_| s.total > 0 && v.get("hdKind").and_then(Value::as_str) != Some("torrent")) {
+                if let Some(p) = s.path.as_ref().filter(|_| {
+                    s.total > 0 && v.get("hdKind").and_then(Value::as_str) != Some("torrent")
+                }) {
                     mark.set(p, s.done, s.total);
                 }
                 // the card's molten bar (the connections' pieces, or a torrent's piece map)
                 let card_id = card.load(std::sync::atomic::Ordering::Relaxed);
                 if card_id != 0 {
-                    let shape = (s.status == "active" || s.status == "paused").then(|| crate::downloads_view::shape_of(&v));
+                    let shape = (s.status == "active" || s.status == "paused")
+                        .then(|| crate::downloads_view::shape_of(&v));
                     crate::downloads_view::set_shape(card_id, shape);
                 }
                 let name = s
@@ -585,11 +774,17 @@ pub fn download_source(source: Source, dir: PathBuf, cx: &mut gpui_kit::App) {
                     .filter(|_| v.get("hdKind").and_then(Value::as_str) != Some("torrent"))
                     .and_then(|p| p.file_name())
                     .map(|n| n.to_string_lossy().into_owned())
-                    .or_else(|| v.pointer("/bittorrent/info/name").and_then(Value::as_str).map(str::to_string));
+                    .or_else(|| {
+                        v.pointer("/bittorrent/info/name")
+                            .and_then(Value::as_str)
+                            .map(str::to_string)
+                    });
                 // a magnet still getting its file list says so, instead of standing at 0 with nothing going on
                 let name = if crate::downloads_view::is_searching(&v) {
                     Some(match name {
-                        Some(n) if !n.is_empty() => format!("{n} · {}", crate::t!("Eşler aranıyor…")),
+                        Some(n) if !n.is_empty() => {
+                            format!("{n} · {}", crate::t!("Eşler aranıyor…"))
+                        }
                         _ => crate::t!("Eşler aranıyor…").to_string(),
                     })
                 } else {
@@ -597,14 +792,46 @@ pub fn download_source(source: Source, dir: PathBuf, cx: &mut gpui_kit::App) {
                 };
                 (t.on_progress)(1, 0, name);
                 // a torrent whose file list waits for the user's choice
-                if s.status == "waiting" && v.get("hdChoice").and_then(Value::as_bool) == Some(true) && !asked {
+                if s.status == "waiting"
+                    && v.get("hdChoice").and_then(Value::as_bool) == Some(true)
+                    && !asked
+                {
                     asked = true;
                     let choices = rpc.call("hd.choices", vec![]).unwrap_or(Value::Null);
-                    let mine = choices.as_array().and_then(|a| a.iter().find(|c| c.get("gid").and_then(Value::as_str) == Some(gid.as_str()))).cloned();
+                    let mine = choices
+                        .as_array()
+                        .and_then(|a| {
+                            a.iter().find(|c| {
+                                c.get("gid").and_then(Value::as_str) == Some(gid.as_str())
+                            })
+                        })
+                        .cloned();
                     if let Some(c) = mine {
-                        let n = |v: &Value| v.as_str().and_then(|s| s.parse::<u64>().ok()).unwrap_or(0);
-                        let files: Vec<(String, u64)> = c["files"].as_array().map(|a| a.iter().map(|f| (f["path"].as_str().unwrap_or_default().to_string(), n(&f["length"]))).collect()).unwrap_or_default();
-                        let suggested: Vec<usize> = c["suggested"].as_array().map(|a| a.iter().map(|i| n(i) as usize).filter(|i| *i > 0).map(|i| i - 1).collect()).unwrap_or_default();
+                        let n =
+                            |v: &Value| v.as_str().and_then(|s| s.parse::<u64>().ok()).unwrap_or(0);
+                        let files: Vec<(String, u64)> = c["files"]
+                            .as_array()
+                            .map(|a| {
+                                a.iter()
+                                    .map(|f| {
+                                        (
+                                            f["path"].as_str().unwrap_or_default().to_string(),
+                                            n(&f["length"]),
+                                        )
+                                    })
+                                    .collect()
+                            })
+                            .unwrap_or_default();
+                        let suggested: Vec<usize> = c["suggested"]
+                            .as_array()
+                            .map(|a| {
+                                a.iter()
+                                    .map(|i| n(i) as usize)
+                                    .filter(|i| *i > 0)
+                                    .map(|i| i - 1)
+                                    .collect()
+                            })
+                            .unwrap_or_default();
                         let (tx, rx) = std::sync::mpsc::channel();
                         let name = c["name"].as_str().unwrap_or_default().to_string();
                         let _ = ask_tx.unbounded_send((name, files, suggested, tx));
@@ -620,8 +847,10 @@ pub fn download_source(source: Source, dir: PathBuf, cx: &mut gpui_kit::App) {
                         };
                         match answer {
                             Some(files) => {
-                                let list: Vec<Value> = files.iter().map(|i| json!((i + 1).to_string())).collect();
-                                rpc.call("hd.choose", vec![json!(gid), json!(list)]).map_err(anyhow::Error::msg)?;
+                                let list: Vec<Value> =
+                                    files.iter().map(|i| json!((i + 1).to_string())).collect();
+                                rpc.call("hd.choose", vec![json!(gid), json!(list)])
+                                    .map_err(anyhow::Error::msg)?;
                             }
                             None => {
                                 let _ = rpc.call("aria2.remove", vec![json!(gid)]);
@@ -632,19 +861,35 @@ pub fn download_source(source: Source, dir: PathBuf, cx: &mut gpui_kit::App) {
                     continue;
                 }
                 // a torrent's video: offered for watching while it downloads (from the add-on's local stream)
-                if !offered && s.status == "active" && v.get("hdKind").and_then(Value::as_str) == Some("torrent") {
-                    let main = v.get("hdMainFile").and_then(Value::as_str).and_then(|m| m.parse::<usize>().ok());
-                    let file = main.and_then(|m| v["files"].as_array().and_then(|f| f.get(m - 1)).and_then(|f| f["path"].as_str()).map(str::to_string));
+                if !offered
+                    && s.status == "active"
+                    && v.get("hdKind").and_then(Value::as_str) == Some("torrent")
+                {
+                    let main = v
+                        .get("hdMainFile")
+                        .and_then(Value::as_str)
+                        .and_then(|m| m.parse::<usize>().ok());
+                    let file = main.and_then(|m| {
+                        v["files"]
+                            .as_array()
+                            .and_then(|f| f.get(m - 1))
+                            .and_then(|f| f["path"].as_str())
+                            .map(str::to_string)
+                    });
                     // (a magnet, or a torrent whose files were chosen, gets a GID of its own once it runs: `tellStatus` names it and
                     // `hd.streamUrl` takes only that one; with the GID it was added under it said "only a torrent's files stream" and
                     // Watch never came. Seen on the Mac with HyperDownload 0.2.0, the add-on's rpc.rs works the same way here.)
                     let live = v.get("gid").and_then(Value::as_str).unwrap_or(gid.as_str());
                     if let (Some(m), Some(file)) = (main, file)
                         && rf_player::can_open(Path::new(&file))
-                        && let Ok(url) = rpc.call("hd.streamUrl", vec![json!(live), json!(m.to_string())])
+                        && let Ok(url) =
+                            rpc.call("hd.streamUrl", vec![json!(live), json!(m.to_string())])
                         && let Some(url) = url.as_str()
                     {
-                        let name = Path::new(&file).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                        let name = Path::new(&file)
+                            .file_name()
+                            .map(|n| n.to_string_lossy().into_owned())
+                            .unwrap_or_default();
                         let _ = watch_tx.unbounded_send(crate::look::stream::path(url, &name));
                         offered = true;
                     }
@@ -653,14 +898,24 @@ pub fn download_source(source: Source, dir: PathBuf, cx: &mut gpui_kit::App) {
                     "complete" => {
                         // the Downloads page's "Finished" list (the add-on forgets it once its result is taken)
                         let torrent = v.get("hdKind").and_then(Value::as_str) == Some("torrent");
-                        let tname = v.pointer("/bittorrent/info/name").and_then(Value::as_str).map(str::to_string);
+                        let tname = v
+                            .pointer("/bittorrent/info/name")
+                            .and_then(Value::as_str)
+                            .map(str::to_string);
                         let tdir = v.get("dir").and_then(Value::as_str).map(PathBuf::from);
                         let place = match (torrent, &tname, &tdir) {
                             (true, Some(n), Some(d)) => Some(d.join(n)),
                             _ => s.path.clone(),
                         };
                         if let Some(place) = place {
-                            let name = if torrent { tname.unwrap_or_default() } else { place.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default() };
+                            let name = if torrent {
+                                tname.unwrap_or_default()
+                            } else {
+                                place
+                                    .file_name()
+                                    .map(|n| n.to_string_lossy().into_owned())
+                                    .unwrap_or_default()
+                            };
                             crate::hd_history::record(crate::hd_history::Entry {
                                 name,
                                 path: place,
@@ -700,22 +955,40 @@ mod tests {
     fn a_download_from_the_browser_keeps_its_address_not_its_id() {
         let status = json!({ "files": [{ "uris": [{ "uri": "https://example.com/a/photo.jpg", "status": "used" }] }] });
         let follow = Source::Follow("0000000000000006".into());
-        assert_eq!(history_source(&follow, "0000000000000006", &status), "https://example.com/a/photo.jpg");
-        assert_eq!(history_source(&follow, "0000000000000006", &json!({ "hdKind": "torrent" })), "");
+        assert_eq!(
+            history_source(&follow, "0000000000000006", &status),
+            "https://example.com/a/photo.jpg"
+        );
+        assert_eq!(
+            history_source(&follow, "0000000000000006", &json!({ "hdKind": "torrent" })),
+            ""
+        );
         let link = Source::Link("https://example.com/b.zip".into());
-        assert_eq!(history_source(&link, "https://example.com/b.zip", &status), "https://example.com/b.zip");
+        assert_eq!(
+            history_source(&link, "https://example.com/b.zip", &status),
+            "https://example.com/b.zip"
+        );
     }
 
     /// The store's extension can only talk to the program when the manifest names its id: a manifest an older rustyfiles wrote
     /// (the unpacked id alone) is found wanting, one with every id is not.
     #[test]
     fn a_manifest_without_a_known_extension_id_is_written_again() {
-        let old = json!({ "allowed_origins": ["chrome-extension://pbnficneolckhnkmpagjimjbhjahcepa/"] });
+        let old =
+            json!({ "allowed_origins": ["chrome-extension://pbnficneolckhnkmpagjimjbhjahcepa/"] });
         assert!(!manifest_allows_all(&old));
-        let all: Vec<String> = EXTENSION_IDS.iter().map(|id| format!("chrome-extension://{id}/")).collect();
+        let all: Vec<String> = EXTENSION_IDS
+            .iter()
+            .map(|id| format!("chrome-extension://{id}/"))
+            .collect();
         assert!(manifest_allows_all(&json!({ "allowed_origins": all })));
         assert!(!manifest_allows_all(&json!({})));
-        assert!(EXTENSION_IDS.iter().all(|id| id.len() == 32 && id.bytes().all(|b| (b'a'..=b'p').contains(&b))), "an extension id is 32 letters a to p");
+        assert!(
+            EXTENSION_IDS
+                .iter()
+                .all(|id| id.len() == 32 && id.bytes().all(|b| (b'a'..=b'p').contains(&b))),
+            "an extension id is 32 letters a to p"
+        );
     }
 
     /// HyperDownload issue 1: the host file says the folder the settings HAVE, not the one a file read back a moment later had.
@@ -731,7 +1004,11 @@ mod tests {
         // none chosen: Windows' Downloads folder (or the data folder where Windows names none), never an empty text
         s.hd_downloads = "  ".into();
         let host = host_file(&s, data, None);
-        assert!(host["downloads"].as_str().is_some_and(|d| !d.trim().is_empty()));
+        assert!(
+            host["downloads"]
+                .as_str()
+                .is_some_and(|d| !d.trim().is_empty())
+        );
         assert_ne!(host["downloads"], json!("chosen-folder"));
     }
 
@@ -740,7 +1017,10 @@ mod tests {
         let v = json!({ "status": "active", "totalLength": "1000", "completedLength": "250", "downloadSpeed": "50",
                         "files": [{ "path": "C:\\d\\a.zip" }], "errorMessage": "" });
         let s = seen(&v);
-        assert_eq!((s.status.as_str(), s.total, s.done, s.speed), ("active", 1000, 250, 50));
+        assert_eq!(
+            (s.status.as_str(), s.total, s.done, s.speed),
+            ("active", 1000, 250, 50)
+        );
         assert_eq!(s.path, Some(PathBuf::from("C:\\d\\a.zip")));
         assert_eq!(seen(&json!({ "files": [{ "path": "" }] })).path, None);
     }
@@ -758,19 +1038,52 @@ mod tests {
     #[test]
     fn a_plain_browser_exe_counts_only_from_yandex_s_folder() {
         use std::path::Path;
-        assert!(super::in_folder(Path::new(r"C:\Program Files\Yandex\YandexBrowser\Application\browser.exe"), Some("yandex")));
-        assert!(super::in_folder(Path::new(r"C:\Users\a\AppData\Local\Yandex\YandexBrowser\Application\browser.exe"), Some("yandex")));
-        assert!(!super::in_folder(Path::new(r"C:\Program Files\Other\browser.exe"), Some("yandex")), "another program called browser.exe");
-        assert!(super::in_folder(Path::new(r"C:\Program Files\Google\Chrome\Application\chrome.exe"), None));
+        assert!(super::in_folder(
+            Path::new(r"C:\Program Files\Yandex\YandexBrowser\Application\browser.exe"),
+            Some("yandex")
+        ));
+        assert!(super::in_folder(
+            Path::new(r"C:\Users\a\AppData\Local\Yandex\YandexBrowser\Application\browser.exe"),
+            Some("yandex")
+        ));
+        assert!(
+            !super::in_folder(
+                Path::new(r"C:\Program Files\Other\browser.exe"),
+                Some("yandex")
+            ),
+            "another program called browser.exe"
+        );
+        assert!(super::in_folder(
+            Path::new(r"C:\Program Files\Google\Chrome\Application\chrome.exe"),
+            None
+        ));
     }
 
     #[test]
     fn opera_gx_is_told_from_opera_by_its_folder() {
         use std::path::Path;
-        assert_eq!(super::opera_name("Opera", Path::new(r"C:\Users\a\AppData\Local\Programs\Opera GX\opera.exe")), "Opera GX");
-        assert_eq!(super::opera_name("Opera", Path::new(r"D:\Browsers\OperaGX\opera.exe")), "Opera GX");
-        assert_eq!(super::opera_name("Opera", Path::new(r"C:\Users\a\AppData\Local\Programs\Opera\opera.exe")), "Opera");
-        assert_eq!(super::opera_name("Vivaldi", Path::new(r"D:\Opera GX\vivaldi.exe")), "Vivaldi");
+        assert_eq!(
+            super::opera_name(
+                "Opera",
+                Path::new(r"C:\Users\a\AppData\Local\Programs\Opera GX\opera.exe")
+            ),
+            "Opera GX"
+        );
+        assert_eq!(
+            super::opera_name("Opera", Path::new(r"D:\Browsers\OperaGX\opera.exe")),
+            "Opera GX"
+        );
+        assert_eq!(
+            super::opera_name(
+                "Opera",
+                Path::new(r"C:\Users\a\AppData\Local\Programs\Opera\opera.exe")
+            ),
+            "Opera"
+        );
+        assert_eq!(
+            super::opera_name("Vivaldi", Path::new(r"D:\Opera GX\vivaldi.exe")),
+            "Vivaldi"
+        );
     }
 
     #[test]
@@ -780,7 +1093,10 @@ mod tests {
         assert!(!is_link("C:\\folder"));
         assert!(!is_link("https://a b"));
         assert_eq!(label_of("https://example.com/files/a.zip?x=1"), "a.zip");
-        assert_eq!(label_of("magnet:?xt=urn:btih:abc&dn=Big+Buck+Bunny"), "Big Buck Bunny");
+        assert_eq!(
+            label_of("magnet:?xt=urn:btih:abc&dn=Big+Buck+Bunny"),
+            "Big Buck Bunny"
+        );
     }
 }
 
@@ -802,12 +1118,40 @@ mod e2e {
         unsafe { std::env::set_var("RUSTYFILES_CONFIG_DIR", tmp.join("cfg")) };
         // the add-on, installed as the Add-ons page does it
         use sha2::Digest;
-        let sha: String = sha2::Sha256::digest(std::fs::read(&zip).unwrap()).iter().map(|b| format!("{b:02x}")).collect();
-        let mut info = crate::addons::AddonInfo { id: ID.into(), name: "HyperDownload".into(), version: "0.1.0".into(), license: "MIT".into(), source: String::new(), extension: None, files: Default::default(), experimental: false, by: None, author: None, icon: None, summary: None, description: None, usage: None, screenshots: Vec::new() };
-        info.files.insert(crate::addons::arch().into(), crate::addons::FileRef { url: zip.display().to_string(), sha256: sha, size: 0 });
+        let sha: String = sha2::Sha256::digest(std::fs::read(&zip).unwrap())
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        let mut info = crate::addons::AddonInfo {
+            id: ID.into(),
+            name: "HyperDownload".into(),
+            version: "0.1.0".into(),
+            license: "MIT".into(),
+            source: String::new(),
+            extension: None,
+            files: Default::default(),
+            experimental: false,
+            by: None,
+            author: None,
+            icon: None,
+            summary: None,
+            description: None,
+            usage: None,
+            screenshots: Vec::new(),
+        };
+        info.files.insert(
+            crate::addons::arch().into(),
+            crate::addons::FileRef {
+                url: zip.display().to_string(),
+                sha256: sha,
+                size: 0,
+            },
+        );
         crate::addons::install(&info, &|_, _| {}, &|| false).unwrap();
         // a server: 3 MB with ranges
-        let body: Vec<u8> = (0..3_000_000u32).map(|i| (i.wrapping_mul(2_654_435_761) >> 24) as u8).collect();
+        let body: Vec<u8> = (0..3_000_000u32)
+            .map(|i| (i.wrapping_mul(2_654_435_761) >> 24) as u8)
+            .collect();
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
         let served = std::sync::Arc::new(body.clone());
@@ -829,11 +1173,17 @@ mod e2e {
                     }
                     let mut c = c;
                     let n = b.len();
-                    let (a, z) = range.map_or((0, n - 1), |(a, z)| (a, z.unwrap_or(n - 1).min(n - 1)));
+                    let (a, z) =
+                        range.map_or((0, n - 1), |(a, z)| (a, z.unwrap_or(n - 1).min(n - 1)));
                     let head = if range.is_some() {
-                        format!("HTTP/1.1 206 P\r\nContent-Length: {}\r\nContent-Range: bytes {a}-{z}/{n}\r\nConnection: close\r\n\r\n", z + 1 - a)
+                        format!(
+                            "HTTP/1.1 206 P\r\nContent-Length: {}\r\nContent-Range: bytes {a}-{z}/{n}\r\nConnection: close\r\n\r\n",
+                            z + 1 - a
+                        )
                     } else {
-                        format!("HTTP/1.1 200 OK\r\nContent-Length: {n}\r\nConnection: close\r\n\r\n")
+                        format!(
+                            "HTTP/1.1 200 OK\r\nContent-Length: {n}\r\nConnection: close\r\n\r\n"
+                        )
                     };
                     let _ = c.write_all(head.as_bytes());
                     let _ = c.write_all(&b[a..=z]);
@@ -843,7 +1193,15 @@ mod e2e {
         let started = Instant::now();
         let rpc = connect().unwrap_or_else(|e| panic!("{e:?}"));
         eprintln!("the add-on answered after {:?}", started.elapsed());
-        let gid = rpc.call("aria2.addUri", vec![json!([format!("http://127.0.0.1:{port}/e2e.bin")]), json!({ "dir": tmp.join("out").display().to_string() })]).unwrap();
+        let gid = rpc
+            .call(
+                "aria2.addUri",
+                vec![
+                    json!([format!("http://127.0.0.1:{port}/e2e.bin")]),
+                    json!({ "dir": tmp.join("out").display().to_string() }),
+                ],
+            )
+            .unwrap();
         let mut last = Seen::default();
         for _ in 0..200 {
             std::thread::sleep(Duration::from_millis(100));
@@ -853,7 +1211,10 @@ mod e2e {
             }
         }
         assert_eq!(last.status, "complete", "{last:?}");
-        assert_eq!(std::fs::read(tmp.join("out").join("e2e.bin")).unwrap(), body);
+        assert_eq!(
+            std::fs::read(tmp.join("out").join("e2e.bin")).unwrap(),
+            body
+        );
         // a second connect finds the running one
         assert!(connect().is_ok());
         let _ = rpc.call("aria2.shutdown", vec![]);

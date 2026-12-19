@@ -24,15 +24,20 @@ use std::time::{Duration, Instant};
 
 use windows::Win32::Foundation::{CloseHandle, FILETIME, HANDLE, HWND, LPARAM, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
-    BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDC, ReleaseDC, SelectObject,
+    BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS,
+    DeleteDC, DeleteObject, GetDC, ReleaseDC, SelectObject,
 };
 use windows::Win32::Storage::Xps::{PRINT_WINDOW_FLAGS, PrintWindow};
-use windows::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX2};
+use windows::Win32::System::ProcessStatus::{
+    GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX2,
+};
 use windows::Win32::System::Threading::{
-    GetProcessTimes, OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW, TerminateProcess,
+    GetProcessTimes, OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+    QueryFullProcessImageNameW, TerminateProcess,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, IsWindow, IsWindowVisible, MoveWindow, PostMessageW, WM_CLOSE,
+    EnumWindows, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, IsWindow,
+    IsWindowVisible, MoveWindow, PostMessageW, WM_CLOSE,
 };
 use windows::core::BOOL;
 
@@ -95,26 +100,64 @@ pub struct App {
 /// The other file managers installed here (Explorer always is).
 pub fn detect() -> Vec<App> {
     let mut out = Vec::new();
-    let windir = std::env::var_os("WINDIR").map_or_else(|| PathBuf::from(r"C:\Windows"), PathBuf::from);
-    out.push(App { kind: AppKind::Explorer, exe: windir.join("explorer.exe"), env: Vec::new() });
+    let windir =
+        std::env::var_os("WINDIR").map_or_else(|| PathBuf::from(r"C:\Windows"), PathBuf::from);
+    out.push(App {
+        kind: AppKind::Explorer,
+        exe: windir.join("explorer.exe"),
+        env: Vec::new(),
+    });
     if let Some(local) = std::env::var_os("LOCALAPPDATA").map(PathBuf::from) {
         // Files (Store / sideloaded): its app execution alias
         let aliases = local.join(r"Microsoft\WindowsApps");
-        if let Some(exe) = ["files.exe", "files-stable.exe", "files-preview.exe"].iter().map(|n| aliases.join(n)).find(|p| p.exists()) {
-            out.push(App { kind: AppKind::Files, exe, env: Vec::new() });
+        if let Some(exe) = ["files.exe", "files-stable.exe", "files-preview.exe"]
+            .iter()
+            .map(|n| aliases.join(n))
+            .find(|p| p.exists())
+        {
+            out.push(App {
+                kind: AppKind::Files,
+                exe,
+                env: Vec::new(),
+            });
         }
     }
-    if let Some(exe) = installed_exe(|name| name.contains("file pilot") || name.contains("filepilot")) {
-        out.push(App { kind: AppKind::FilePilot, exe, env: Vec::new() });
+    if let Some(exe) =
+        installed_exe(|name| name.contains("file pilot") || name.contains("filepilot"))
+    {
+        out.push(App {
+            kind: AppKind::FilePilot,
+            exe,
+            env: Vec::new(),
+        });
     }
     if let Some(exe) = arke() {
-        out.push(App { kind: AppKind::Arke, exe, env: Vec::new() });
+        out.push(App {
+            kind: AppKind::Arke,
+            exe,
+            env: Vec::new(),
+        });
     }
     // the open source ones, installed or (for a measuring run) named by an environment variable: their portable copies can be anywhere
     let others: [(AppKind, &str, fn(&str) -> bool, &str); 3] = [
-        (AppKind::ExplorerPlusPlus, "RF_BENCH_EXPLORERPP", |n| n.contains("explorer++"), "explorer++.exe"),
-        (AppKind::DoubleCommander, "RF_BENCH_DOUBLECMD", |n| n.contains("double commander"), "doublecmd.exe"),
-        (AppKind::Sigma, "RF_BENCH_SIGMA", |n| n.contains("sigma file manager"), "sigma file manager.exe"),
+        (
+            AppKind::ExplorerPlusPlus,
+            "RF_BENCH_EXPLORERPP",
+            |n| n.contains("explorer++"),
+            "explorer++.exe",
+        ),
+        (
+            AppKind::DoubleCommander,
+            "RF_BENCH_DOUBLECMD",
+            |n| n.contains("double commander"),
+            "doublecmd.exe",
+        ),
+        (
+            AppKind::Sigma,
+            "RF_BENCH_SIGMA",
+            |n| n.contains("sigma file manager"),
+            "sigma file manager.exe",
+        ),
     ];
     for (kind, var, installed, file) in others {
         let exe = std::env::var_os(var)
@@ -123,7 +166,11 @@ pub fn detect() -> Vec<App> {
             .or_else(|| installed_exe(installed))
             .or_else(|| running_exe(|f| f.eq_ignore_ascii_case(file)));
         if let Some(exe) = exe {
-            out.push(App { kind, exe, env: Vec::new() });
+            out.push(App {
+                kind,
+                exe,
+                env: Vec::new(),
+            });
         }
     }
     out
@@ -135,8 +182,13 @@ fn arke() -> Option<PathBuf> {
     if let Some(exe) = installed_exe(|name| name == "arke" || name.starts_with("arke ")) {
         return Some(exe);
     }
-    let scoop = std::env::var_os("SCOOP").map(PathBuf::from).or_else(|| std::env::var_os("USERPROFILE").map(|h| PathBuf::from(h).join("scoop")));
-    if let Some(exe) = scoop.map(|s| s.join(r"apps\arke\current\arke.exe")).filter(|p| p.is_file()) {
+    let scoop = std::env::var_os("SCOOP")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("USERPROFILE").map(|h| PathBuf::from(h).join("scoop")));
+    if let Some(exe) = scoop
+        .map(|s| s.join(r"apps\arke\current\arke.exe"))
+        .filter(|p| p.is_file())
+    {
         return Some(exe);
     }
     running_exe(|file| is_arke_exe(file))
@@ -145,22 +197,39 @@ fn arke() -> Option<PathBuf> {
 /// Whether a program's file name is Arke's: `arke.exe` or a release's `arke-<version>.exe` (not its setup or another tool).
 pub fn is_arke_exe(file: &str) -> bool {
     let f = file.to_ascii_lowercase();
-    let Some(stem) = f.strip_suffix(".exe") else { return false };
-    stem == "arke" || stem.strip_prefix("arke-").is_some_and(|v| v.starts_with(|c: char| c.is_ascii_digit()) && !v.contains("setup"))
+    let Some(stem) = f.strip_suffix(".exe") else {
+        return false;
+    };
+    stem == "arke"
+        || stem
+            .strip_prefix("arke-")
+            .is_some_and(|v| v.starts_with(|c: char| c.is_ascii_digit()) && !v.contains("setup"))
 }
 
 /// The full path of a running program whose file name `matches` (the first found).
 fn running_exe(matches: impl Fn(&str) -> bool) -> Option<PathBuf> {
-    use windows::Win32::System::Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS};
+    use windows::Win32::System::Diagnostics::ToolHelp::{
+        CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW,
+        TH32CS_SNAPPROCESS,
+    };
     unsafe {
         let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0).ok()?;
-        let mut e = PROCESSENTRY32W { dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
+        let mut e = PROCESSENTRY32W {
+            dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32,
+            ..Default::default()
+        };
         let mut found = None;
         let mut more = Process32FirstW(snap, &mut e).is_ok();
         while more {
-            let n = e.szExeFile.iter().position(|&c| c == 0).unwrap_or(e.szExeFile.len());
+            let n = e
+                .szExeFile
+                .iter()
+                .position(|&c| c == 0)
+                .unwrap_or(e.szExeFile.len());
             if matches(&String::from_utf16_lossy(&e.szExeFile[..n])) {
-                found = Proc::open(e.th32ProcessID).map(|p| PathBuf::from(p.image())).filter(|p| p.is_file());
+                found = Proc::open(e.th32ProcessID)
+                    .map(|p| PathBuf::from(p.image()))
+                    .filter(|p| p.is_file());
                 if found.is_some() {
                     break;
                 }
@@ -174,35 +243,73 @@ fn running_exe(matches: impl Fn(&str) -> bool) -> Option<PathBuf> {
 
 /// The executable of an installed program whose uninstall entry's name (lower case) `matches` (per user or per machine).
 fn installed_exe(matches: impl Fn(&str) -> bool) -> Option<PathBuf> {
-    use windows::Win32::System::Registry::{HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, RegCloseKey, RegEnumKeyExW, RegOpenKeyExW};
+    use windows::Win32::System::Registry::{
+        HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, RegCloseKey, RegEnumKeyExW,
+        RegOpenKeyExW,
+    };
     const UNINSTALL: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall";
     for root in [HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE] {
         let w = crate::wide::wide(UNINSTALL);
         let mut key = HKEY::default();
-        if unsafe { RegOpenKeyExW(root, windows::core::PCWSTR(w.as_ptr()), Some(0), KEY_READ, &mut key) }.is_err() {
+        if unsafe {
+            RegOpenKeyExW(
+                root,
+                windows::core::PCWSTR(w.as_ptr()),
+                Some(0),
+                KEY_READ,
+                &mut key,
+            )
+        }
+        .is_err()
+        {
             continue;
         }
         let mut found = None;
         for i in 0.. {
             let mut name = [0u16; 256];
             let mut len = name.len() as u32;
-            if unsafe { RegEnumKeyExW(key, i, Some(windows::core::PWSTR(name.as_mut_ptr())), &mut len, None, None, None, None) }.is_err() {
+            if unsafe {
+                RegEnumKeyExW(
+                    key,
+                    i,
+                    Some(windows::core::PWSTR(name.as_mut_ptr())),
+                    &mut len,
+                    None,
+                    None,
+                    None,
+                    None,
+                )
+            }
+            .is_err()
+            {
                 break;
             }
-            let sub = format!(r"{UNINSTALL}\{}", String::from_utf16_lossy(&name[..len as usize]));
-            let display = reg_string(root, &sub, "DisplayName").unwrap_or_default().to_lowercase();
+            let sub = format!(
+                r"{UNINSTALL}\{}",
+                String::from_utf16_lossy(&name[..len as usize])
+            );
+            let display = reg_string(root, &sub, "DisplayName")
+                .unwrap_or_default()
+                .to_lowercase();
             if !matches(display.trim()) {
                 continue;
             }
             let icon = reg_string(root, &sub, "DisplayIcon").unwrap_or_default();
             let exe = PathBuf::from(icon.split(',').next().unwrap_or("").trim_matches('"'));
-            if exe.extension().is_some_and(|e| e.eq_ignore_ascii_case("exe")) && exe.exists() {
+            if exe
+                .extension()
+                .is_some_and(|e| e.eq_ignore_ascii_case("exe"))
+                && exe.exists()
+            {
                 found = Some(exe);
                 break;
             }
             let dir = reg_string(root, &sub, "InstallLocation").unwrap_or_default();
             if let Ok(rd) = std::fs::read_dir(dir.trim_matches('"')) {
-                if let Some(e) = rd.flatten().map(|e| e.path()).find(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("exe")) && !p.to_string_lossy().to_lowercase().contains("unins")) {
+                if let Some(e) = rd.flatten().map(|e| e.path()).find(|p| {
+                    p.extension().is_some_and(|e| e.eq_ignore_ascii_case("exe"))
+                        && !p.to_string_lossy().to_lowercase().contains("unins")
+                }) {
                     found = Some(e);
                     break;
                 }
@@ -219,7 +326,11 @@ fn installed_exe(matches: impl Fn(&str) -> bool) -> Option<PathBuf> {
 }
 
 /// A string value from the registry.
-pub(crate) fn reg_string(root: windows::Win32::System::Registry::HKEY, key: &str, value: &str) -> Option<String> {
+pub(crate) fn reg_string(
+    root: windows::Win32::System::Registry::HKEY,
+    key: &str,
+    value: &str,
+) -> Option<String> {
     use windows::Win32::System::Registry::{RRF_RT_REG_EXPAND_SZ, RRF_RT_REG_SZ, RegGetValueW};
     let (k, v) = (crate::wide::wide(key), crate::wide::wide(value));
     let mut buf = vec![0u16; 1024];
@@ -261,7 +372,9 @@ fn runs_exe(pid: u32, exe: &Path) -> bool {
 /// A main window, not one of the small helper windows an app makes (tray icons, message windows).
 fn big_window(h: isize) -> bool {
     let mut r = RECT::default();
-    unsafe { GetWindowRect(hwnd(h), &mut r) }.is_ok() && r.right - r.left >= 400 && r.bottom - r.top >= 300
+    unsafe { GetWindowRect(hwnd(h), &mut r) }.is_ok()
+        && r.right - r.left >= 400
+        && r.bottom - r.top >= 300
 }
 
 fn windows() -> Vec<Win> {
@@ -273,7 +386,11 @@ fn windows() -> Vec<Win> {
                 GetWindowThreadProcessId(h, Some(&mut pid));
                 let mut buf = [0u16; 512];
                 let n = GetWindowTextW(h, &mut buf);
-                out.push(Win { hwnd: h.0 as isize, pid, title: String::from_utf16_lossy(&buf[..n.max(0) as usize]) });
+                out.push(Win {
+                    hwnd: h.0 as isize,
+                    pid,
+                    title: String::from_utf16_lossy(&buf[..n.max(0) as usize]),
+                });
             }
         }
         BOOL(1)
@@ -318,7 +435,12 @@ impl Grabber {
             let mut bits: *mut core::ffi::c_void = std::ptr::null_mut();
             let bmp = CreateDIBSection(Some(dc), &bi, DIB_RGB_COLORS, &mut bits, None, 0).ok()?;
             SelectObject(dc, bmp.into());
-            Some(Self { dc, bmp, bits: bits as *mut u8, len: (w * h * 4) as usize })
+            Some(Self {
+                dc,
+                bmp,
+                bits: bits as *mut u8,
+                len: (w * h * 4) as usize,
+            })
         }
     }
 
@@ -355,15 +477,27 @@ struct Proc(HANDLE);
 
 impl Proc {
     fn open(pid: u32) -> Option<Self> {
-        unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | windows::Win32::System::Threading::PROCESS_TERMINATE, false, pid) }
-            .or_else(|_| unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) })
-            .ok()
-            .map(Proc)
+        unsafe {
+            OpenProcess(
+                PROCESS_QUERY_LIMITED_INFORMATION
+                    | windows::Win32::System::Threading::PROCESS_TERMINATE,
+                false,
+                pid,
+            )
+        }
+        .or_else(|_| unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) })
+        .ok()
+        .map(Proc)
     }
 
     /// (creation time as FILETIME ticks, CPU time kernel + user in ms)
     fn times(&self) -> Option<(u64, f64)> {
-        let (mut c, mut e, mut k, mut u) = (FILETIME::default(), FILETIME::default(), FILETIME::default(), FILETIME::default());
+        let (mut c, mut e, mut k, mut u) = (
+            FILETIME::default(),
+            FILETIME::default(),
+            FILETIME::default(),
+            FILETIME::default(),
+        );
         unsafe { GetProcessTimes(self.0, &mut c, &mut e, &mut k, &mut u) }.ok()?;
         let t = |f: FILETIME| ((f.dwHighDateTime as u64) << 32) | f.dwLowDateTime as u64;
         Some((t(c), (t(k) + t(u)) as f64 / 10_000.0))
@@ -372,17 +506,39 @@ impl Proc {
     /// (working set, peak working set, private bytes, private working set) in bytes. The last
     /// is Task Manager's "Memory" column.
     fn memory(&self) -> Option<(u64, u64, u64, u64)> {
-        let mut m = PROCESS_MEMORY_COUNTERS_EX2 { cb: std::mem::size_of::<PROCESS_MEMORY_COUNTERS_EX2>() as u32, ..Default::default() };
-        unsafe { GetProcessMemoryInfo(self.0, &mut m as *mut _ as *mut PROCESS_MEMORY_COUNTERS, m.cb) }.ok()?;
-        Some((m.WorkingSetSize as u64, m.PeakWorkingSetSize as u64, m.PrivateUsage as u64, m.PrivateWorkingSetSize as u64))
+        let mut m = PROCESS_MEMORY_COUNTERS_EX2 {
+            cb: std::mem::size_of::<PROCESS_MEMORY_COUNTERS_EX2>() as u32,
+            ..Default::default()
+        };
+        unsafe {
+            GetProcessMemoryInfo(
+                self.0,
+                &mut m as *mut _ as *mut PROCESS_MEMORY_COUNTERS,
+                m.cb,
+            )
+        }
+        .ok()?;
+        Some((
+            m.WorkingSetSize as u64,
+            m.PeakWorkingSetSize as u64,
+            m.PrivateUsage as u64,
+            m.PrivateWorkingSetSize as u64,
+        ))
     }
 
     fn image(&self) -> String {
         let mut buf = [0u16; 1024];
         let mut n = buf.len() as u32;
-        unsafe { QueryFullProcessImageNameW(self.0, PROCESS_NAME_WIN32, windows::core::PWSTR(buf.as_mut_ptr()), &mut n) }
-            .map(|_| String::from_utf16_lossy(&buf[..n as usize]))
-            .unwrap_or_default()
+        unsafe {
+            QueryFullProcessImageNameW(
+                self.0,
+                PROCESS_NAME_WIN32,
+                windows::core::PWSTR(buf.as_mut_ptr()),
+                &mut n,
+            )
+        }
+        .map(|_| String::from_utf16_lossy(&buf[..n as usize]))
+        .unwrap_or_default()
     }
 }
 
@@ -400,11 +556,19 @@ impl Drop for Proc {
 /// their own (rustyfiles' DirectLook, its shell guard) are not its children and are not counted, for any app. A child is only
 /// taken when it was started after its parent, so a parent id that Windows reused does not pull in an unrelated process.
 fn tree(root: u32) -> Vec<u32> {
-    use windows::Win32::System::Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS};
+    use windows::Win32::System::Diagnostics::ToolHelp::{
+        CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW,
+        TH32CS_SNAPPROCESS,
+    };
     let mut pairs = Vec::new();
     unsafe {
-        let Ok(snap) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else { return vec![root] };
-        let mut e = PROCESSENTRY32W { dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
+        let Ok(snap) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else {
+            return vec![root];
+        };
+        let mut e = PROCESSENTRY32W {
+            dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32,
+            ..Default::default()
+        };
         let mut more = Process32FirstW(snap, &mut e).is_ok();
         while more {
             pairs.push((e.th32ProcessID, e.th32ParentProcessID));
@@ -419,7 +583,13 @@ fn tree(root: u32) -> Vec<u32> {
         let parent = out[i];
         let parent_created = created(parent);
         for &(pid, ppid) in &pairs {
-            if ppid == parent && pid != parent && !out.contains(&pid) && created(pid).zip(parent_created).is_some_and(|(c, p)| c >= p) {
+            if ppid == parent
+                && pid != parent
+                && !out.contains(&pid)
+                && created(pid)
+                    .zip(parent_created)
+                    .is_some_and(|(c, p)| c >= p)
+            {
                 out.push(pid);
             }
         }
@@ -430,7 +600,9 @@ fn tree(root: u32) -> Vec<u32> {
 
 /// CPU time (ms) of each process of `pids` that can still be read.
 fn cpu_of(pids: &[u32]) -> std::collections::HashMap<u32, f64> {
-    pids.iter().filter_map(|&pid| Proc::open(pid).and_then(|p| p.times()).map(|t| (pid, t.1))).collect()
+    pids.iter()
+        .filter_map(|&pid| Proc::open(pid).and_then(|p| p.times()).map(|t| (pid, t.1)))
+        .collect()
 }
 
 fn now_filetime() -> u64 {
@@ -480,15 +652,30 @@ pub struct OpenResult {
 
 /// Starts `app` on `folder` and measures it (see the module notes). Blocking; `cancel` stops
 /// it. The window is closed afterwards.
-pub fn measure_open(app: &App, folder: &Path, timeout: Duration, cancel: &AtomicBool) -> anyhow::Result<OpenResult> {
-    let leaf = folder.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+pub fn measure_open(
+    app: &App,
+    folder: &Path,
+    timeout: Duration,
+    cancel: &AtomicBool,
+) -> anyhow::Result<OpenResult> {
+    let leaf = folder
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
     anyhow::ensure!(!leaf.is_empty(), "folder without a name");
     measure_launch(app, folder.as_os_str(), &leaf, QUIET, timeout, cancel)
 }
 
 /// [`measure_open`] with any argument (a search link, …): the new window is the one whose title
 /// contains `title`, and it counts as done after `quiet` without a change.
-pub fn measure_launch(app: &App, arg: &std::ffi::OsStr, title: &str, quiet: Duration, timeout: Duration, cancel: &AtomicBool) -> anyhow::Result<OpenResult> {
+pub fn measure_launch(
+    app: &App,
+    arg: &std::ffi::OsStr,
+    title: &str,
+    quiet: Duration,
+    timeout: Duration,
+    cancel: &AtomicBool,
+) -> anyhow::Result<OpenResult> {
     let leaf = title.to_string();
     let before: HashSet<isize> = windows().into_iter().map(|w| w.hwnd).collect();
     let launched_at = now_filetime();
@@ -511,7 +698,9 @@ pub fn measure_launch(app: &App, arg: &std::ffi::OsStr, title: &str, quiet: Dura
     if app.kind == AppKind::Explorer {
         crate::explorer_catch::quiet_for(timeout + Duration::from_secs(2));
     }
-    let mut child = cmd.spawn().map_err(|e| anyhow::anyhow!("{}: {e}", app.exe.display()))?;
+    let mut child = cmd
+        .spawn()
+        .map_err(|e| anyhow::anyhow!("{}: {e}", app.exe.display()))?;
     let child_pid = child.id();
 
     // the new window titled with the folder's name
@@ -527,8 +716,17 @@ pub fn measure_launch(app: &App, arg: &std::ffi::OsStr, title: &str, quiet: Dura
             // user's copy; started as a single instance, it hands the folder to the running one
             // (the test's own, with the test's settings)
             !before.contains(&w.hwnd)
-                && if app.kind.titles_its_folder() { w.title.contains(&leaf) } else { (w.pid == child_pid || runs_exe(w.pid, &app.exe)) && big_window(w.hwnd) }
-                && (app.kind != AppKind::Rustyfiles || !app.env.iter().any(|(k, _)| k == "RUSTYFILES_MULTI_INSTANCE") || w.pid == child_pid)
+                && if app.kind.titles_its_folder() {
+                    w.title.contains(&leaf)
+                } else {
+                    (w.pid == child_pid || runs_exe(w.pid, &app.exe)) && big_window(w.hwnd)
+                }
+                && (app.kind != AppKind::Rustyfiles
+                    || !app
+                        .env
+                        .iter()
+                        .any(|(k, _)| k == "RUSTYFILES_MULTI_INSTANCE")
+                    || w.pid == child_pid)
         });
         if let Some(w) = found {
             break w;
@@ -543,11 +741,24 @@ pub fn measure_launch(app: &App, arg: &std::ffi::OsStr, title: &str, quiet: Dura
         // On top of everything, without taking the focus: Windows opens a window started from
         // the background behind the active one, and some apps draw less (or not at all) while
         // covered, which would skew the comparison. Every app is measured visible.
-        use windows::Win32::UI::WindowsAndMessaging::{HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SetWindowPos};
-        let _ = SetWindowPos(h, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
+        use windows::Win32::UI::WindowsAndMessaging::{
+            HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SetWindowPos,
+        };
+        let _ = SetWindowPos(
+            h,
+            Some(HWND_TOPMOST),
+            0,
+            0,
+            0,
+            0,
+            SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW,
+        );
     }
     let proc = Proc::open(win.pid);
-    let shared = proc.as_ref().and_then(|p| p.times()).is_some_and(|(created, _)| created < launched_at);
+    let shared = proc
+        .as_ref()
+        .and_then(|p| p.times())
+        .is_some_and(|(created, _)| created < launched_at);
     // (per process, for the shared case: a child born during the run counts whole, one already running counts from here)
     // (the owning process is read first and at once: the snapshot of the tree takes milliseconds, and its work in them counts)
     let mut cpu_at_window = cpu_of(&[win.pid]);
@@ -559,7 +770,10 @@ pub fn measure_launch(app: &App, arg: &std::ffi::OsStr, title: &str, quiet: Dura
     unsafe {
         let _ = GetWindowRect(h, &mut rect);
     }
-    let (w, hgt) = ((rect.right - rect.left).max(SIZE.0), (rect.bottom - rect.top).max(SIZE.1));
+    let (w, hgt) = (
+        (rect.right - rect.left).max(SIZE.0),
+        (rect.bottom - rect.top).max(SIZE.1),
+    );
     let mut grab = Grabber::new(w, hgt).ok_or_else(|| anyhow::anyhow!("capture buffer"))?;
     let mut last_hash = None;
     let mut last_change = t0.elapsed();
@@ -595,7 +809,13 @@ pub fn measure_launch(app: &App, arg: &std::ffi::OsStr, title: &str, quiet: Dura
             let pids = tree(win.pid);
             let cpu: f64 = cpu_of(&pids)
                 .iter()
-                .map(|(pid, now)| if shared { (now - cpu_at_window.get(pid).copied().unwrap_or(0.0)).max(0.0) } else { *now })
+                .map(|(pid, now)| {
+                    if shared {
+                        (now - cpu_at_window.get(pid).copied().unwrap_or(0.0)).max(0.0)
+                    } else {
+                        *now
+                    }
+                })
                 .sum();
             let (mut ws, mut private, mut private_ws) = (0, 0, 0);
             for &pid in &pids {
@@ -606,7 +826,15 @@ pub fn measure_launch(app: &App, arg: &std::ffi::OsStr, title: &str, quiet: Dura
                 }
             }
             let peak = p.memory().map_or(0, |m| m.1);
-            (cpu, ws, if shared { 0 } else { peak }, private, private_ws, p.image(), pids.len() as u32)
+            (
+                cpu,
+                ws,
+                if shared { 0 } else { peak },
+                private,
+                private_ws,
+                p.image(),
+                pids.len() as u32,
+            )
         }
         None => (0.0, 0, 0, 0, 0, String::new(), 0),
     };
@@ -649,7 +877,10 @@ pub fn exe_version(exe: &Path) -> Option<String> {
 /// "already running" measurement: ending it made every start a cold one).
 fn close(win: isize, child: &mut std::process::Child, app: &App) {
     let kind = app.kind;
-    let own_instance = app.env.iter().any(|(k, _)| k == "RUSTYFILES_MULTI_INSTANCE");
+    let own_instance = app
+        .env
+        .iter()
+        .any(|(k, _)| k == "RUSTYFILES_MULTI_INSTANCE");
     let h = hwnd(win);
     unsafe {
         let _ = PostMessageW(Some(h), WM_CLOSE, WPARAM(0), LPARAM(0));
@@ -691,16 +922,41 @@ pub struct Machine {
 pub fn machine(test_dir: &Path) -> Machine {
     use windows::Win32::System::Registry::HKEY_LOCAL_MACHINE;
     use windows::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
-    let cpu = reg_string(HKEY_LOCAL_MACHINE, r"HARDWARE\DESCRIPTION\System\CentralProcessor\0", "ProcessorNameString")
-        .unwrap_or_default()
-        .trim()
-        .to_string();
-    let mut m = MEMORYSTATUSEX { dwLength: std::mem::size_of::<MEMORYSTATUSEX>() as u32, ..Default::default() };
-    let ram_gb = if unsafe { GlobalMemoryStatusEx(&mut m) }.is_ok() { ((m.ullTotalPhys as f64) / (1u64 << 30) as f64).round() as u32 } else { 0 };
-    let product = reg_string(HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\Windows NT\CurrentVersion", "ProductName").unwrap_or_default();
-    let build = reg_string(HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\Windows NT\CurrentVersion", "CurrentBuild").unwrap_or_default();
+    let cpu = reg_string(
+        HKEY_LOCAL_MACHINE,
+        r"HARDWARE\DESCRIPTION\System\CentralProcessor\0",
+        "ProcessorNameString",
+    )
+    .unwrap_or_default()
+    .trim()
+    .to_string();
+    let mut m = MEMORYSTATUSEX {
+        dwLength: std::mem::size_of::<MEMORYSTATUSEX>() as u32,
+        ..Default::default()
+    };
+    let ram_gb = if unsafe { GlobalMemoryStatusEx(&mut m) }.is_ok() {
+        ((m.ullTotalPhys as f64) / (1u64 << 30) as f64).round() as u32
+    } else {
+        0
+    };
+    let product = reg_string(
+        HKEY_LOCAL_MACHINE,
+        r"SOFTWARE\Microsoft\Windows NT\CurrentVersion",
+        "ProductName",
+    )
+    .unwrap_or_default();
+    let build = reg_string(
+        HKEY_LOCAL_MACHINE,
+        r"SOFTWARE\Microsoft\Windows NT\CurrentVersion",
+        "CurrentBuild",
+    )
+    .unwrap_or_default();
     // ProductName still says "Windows 10" on Windows 11
-    let product = if build.parse::<u32>().is_ok_and(|b| b >= 22000) { product.replace("Windows 10", "Windows 11") } else { product };
+    let product = if build.parse::<u32>().is_ok_and(|b| b >= 22000) {
+        product.replace("Windows 10", "Windows 11")
+    } else {
+        product
+    };
     let disk = match crate::drives::seek_penalty(test_dir) {
         Some(true) => "HDD",
         Some(false) => "SSD",
@@ -721,7 +977,11 @@ pub fn machine(test_dir: &Path) -> Machine {
 /// an undo record: the comparison for our copy engine.
 pub fn shell_copy_quiet(sources: &[PathBuf], dest_dir: &Path) -> anyhow::Result<()> {
     use windows::Win32::UI::Shell::{FOF_NO_UI, FOF_NOCONFIRMMKDIR};
-    crate::fileops::shell_copy(sources, dest_dir, FOF_NO_UI.0 as u32 | FOF_NOCONFIRMMKDIR.0 as u32)
+    crate::fileops::shell_copy(
+        sources,
+        dest_dir,
+        FOF_NO_UI.0 as u32 | FOF_NOCONFIRMMKDIR.0 as u32,
+    )
 }
 
 #[cfg(test)]
@@ -731,15 +991,26 @@ mod tests {
     #[test]
     fn the_test_never_closes_rustyfiles_own_windows() {
         use super::{Win, to_close};
-        let w = |hwnd, pid, title: &str| Win { hwnd, pid, title: title.into() };
-        let wins = [w(1, 10, "rf-bench 100000 - File Explorer"), w(2, 20, "bench/rf-bench 100000 - rustyfiles"), w(3, 10, "Downloads")];
+        let w = |hwnd, pid, title: &str| Win {
+            hwnd,
+            pid,
+            title: title.into(),
+        };
+        let wins = [
+            w(1, 10, "rf-bench 100000 - File Explorer"),
+            w(2, 20, "bench/rf-bench 100000 - rustyfiles"),
+            w(3, 10, "Downloads"),
+        ];
         assert_eq!(to_close(&wins, 20), vec![1]);
     }
 
     /// An app is its process and the processes it started: a child of this test process is counted, an unrelated one is not.
     #[test]
     fn an_apps_child_processes_are_part_of_it() {
-        let mut child = std::process::Command::new("cmd").args(["/c", "ping -n 30 127.0.0.1 >nul"]).spawn().unwrap();
+        let mut child = std::process::Command::new("cmd")
+            .args(["/c", "ping -n 30 127.0.0.1 >nul"])
+            .spawn()
+            .unwrap();
         std::thread::sleep(std::time::Duration::from_millis(300));
         let own = super::tree(std::process::id());
         let _ = child.kill();
@@ -762,10 +1033,21 @@ mod tests {
     /// Arke's program by its file name, its setup and other programs not.
     #[test]
     fn arke_is_known_by_its_file_name() {
-        for yes in ["arke.exe", "Arke.EXE", "arke-0.10.2.exe", "arke-0.10.2-arm64.exe"] {
+        for yes in [
+            "arke.exe",
+            "Arke.EXE",
+            "arke-0.10.2.exe",
+            "arke-0.10.2-arm64.exe",
+        ] {
             assert!(super::is_arke_exe(yes), "{yes}");
         }
-        for no in ["arke-0.10.2-setup.exe", "arkenstone.exe", "arke", "arke-indexd.exe", "explorer.exe"] {
+        for no in [
+            "arke-0.10.2-setup.exe",
+            "arkenstone.exe",
+            "arke",
+            "arke-indexd.exe",
+            "explorer.exe",
+        ] {
             assert!(!super::is_arke_exe(no), "{no}");
         }
     }
@@ -776,7 +1058,10 @@ mod tests {
     fn task_manager_memory_is_read() {
         let p = super::Proc::open(std::process::id()).unwrap();
         let (ws, _, private, private_ws) = p.memory().unwrap();
-        assert!(private_ws > 0 && private_ws <= ws && private > 0, "{ws} {private} {private_ws}");
+        assert!(
+            private_ws > 0 && private_ws <= ws && private > 0,
+            "{ws} {private} {private_ws}"
+        );
     }
 
     #[test]
@@ -806,9 +1091,14 @@ pub struct Picture {
 }
 
 /// `fonts`: font files the card names besides the system's (the brand fonts); read once, by the first call.
-pub fn render_card(svg: &str, scale: f32, fonts: &'static [&'static [u8]]) -> anyhow::Result<Picture> {
+pub fn render_card(
+    svg: &str,
+    scale: f32,
+    fonts: &'static [&'static [u8]],
+) -> anyhow::Result<Picture> {
     use resvg::{tiny_skia, usvg};
-    static FONTS: std::sync::OnceLock<std::sync::Arc<usvg::fontdb::Database>> = std::sync::OnceLock::new();
+    static FONTS: std::sync::OnceLock<std::sync::Arc<usvg::fontdb::Database>> =
+        std::sync::OnceLock::new();
     let opt = usvg::Options {
         fontdb: FONTS
             .get_or_init(|| {
@@ -825,9 +1115,17 @@ pub fn render_card(svg: &str, scale: f32, fonts: &'static [&'static [u8]]) -> an
     };
     let tree = usvg::Tree::from_data(svg.as_bytes(), &opt)?;
     let size = tree.size();
-    let (w, h) = ((size.width() * scale).ceil() as u32, (size.height() * scale).ceil() as u32);
-    let mut pix = tiny_skia::Pixmap::new(w.max(1), h.max(1)).ok_or_else(|| anyhow::anyhow!("card size"))?;
-    resvg::render(&tree, tiny_skia::Transform::from_scale(scale, scale), &mut pix.as_mut());
+    let (w, h) = (
+        (size.width() * scale).ceil() as u32,
+        (size.height() * scale).ceil() as u32,
+    );
+    let mut pix =
+        tiny_skia::Pixmap::new(w.max(1), h.max(1)).ok_or_else(|| anyhow::anyhow!("card size"))?;
+    resvg::render(
+        &tree,
+        tiny_skia::Transform::from_scale(scale, scale),
+        &mut pix.as_mut(),
+    );
     let mut rgba = pix.take();
     for px in rgba.chunks_exact_mut(4) {
         let a = px[3] as u32;
@@ -838,20 +1136,39 @@ pub fn render_card(svg: &str, scale: f32, fonts: &'static [&'static [u8]]) -> an
         }
     }
     let mut png = Vec::new();
-    image::codecs::png::PngEncoder::new(&mut png).write_image(&rgba, w, h, image::ExtendedColorType::Rgba8)?;
-    Ok(Picture { width: w, height: h, rgba, png })
+    image::codecs::png::PngEncoder::new(&mut png).write_image(
+        &rgba,
+        w,
+        h,
+        image::ExtendedColorType::Rgba8,
+    )?;
+    Ok(Picture {
+        width: w,
+        height: h,
+        rgba,
+        png,
+    })
 }
 
 /// Time from `trigger` until the picture of the already open window `hwnd` changed and then
 /// stayed the same for `quiet` (ms, with the times of every change): a search sent to a running
 /// app, a refresh.
-pub fn measure_change(hwnd_raw: isize, trigger: impl FnOnce() -> anyhow::Result<()>, quiet: Duration, timeout: Duration) -> anyhow::Result<(f64, Vec<f64>)> {
+pub fn measure_change(
+    hwnd_raw: isize,
+    trigger: impl FnOnce() -> anyhow::Result<()>,
+    quiet: Duration,
+    timeout: Duration,
+) -> anyhow::Result<(f64, Vec<f64>)> {
     let h = hwnd(hwnd_raw);
     let mut rect = RECT::default();
     unsafe {
         let _ = GetWindowRect(h, &mut rect);
     }
-    let mut grab = Grabber::new((rect.right - rect.left).max(1), (rect.bottom - rect.top).max(1)).ok_or_else(|| anyhow::anyhow!("capture buffer"))?;
+    let mut grab = Grabber::new(
+        (rect.right - rect.left).max(1),
+        (rect.bottom - rect.top).max(1),
+    )
+    .ok_or_else(|| anyhow::anyhow!("capture buffer"))?;
     let start_hash = grab.hash(h);
     let t0 = Instant::now();
     trigger()?;
@@ -881,7 +1198,11 @@ pub fn measure_change(hwnd_raw: isize, trigger: impl FnOnce() -> anyhow::Result<
 
 /// The visible top-level windows of a process (handle, title).
 pub fn windows_of(pid: u32) -> Vec<(isize, String)> {
-    windows().into_iter().filter(|w| w.pid == pid).map(|w| (w.hwnd, w.title)).collect()
+    windows()
+        .into_iter()
+        .filter(|w| w.pid == pid)
+        .map(|w| (w.hwnd, w.title))
+        .collect()
 }
 
 /// Where measured windows go (screen pixels): 80,80, or `RF_BENCH_ORIGIN=x,y` to put them on another monitor, so the main one stays
@@ -899,10 +1220,20 @@ fn origin() -> (i32, i32) {
 /// Puts a window on top at the measuring size without taking the focus (as [`measure_launch`]
 /// does for the windows it opens).
 pub fn place_on_top(hwnd_raw: isize) {
-    use windows::Win32::UI::WindowsAndMessaging::{HWND_TOPMOST, SWP_NOACTIVATE, SWP_SHOWWINDOW, SetWindowPos};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        HWND_TOPMOST, SWP_NOACTIVATE, SWP_SHOWWINDOW, SetWindowPos,
+    };
     unsafe {
         let (x, y) = origin();
-        let _ = SetWindowPos(hwnd(hwnd_raw), Some(HWND_TOPMOST), x, y, SIZE.0, SIZE.1, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+        let _ = SetWindowPos(
+            hwnd(hwnd_raw),
+            Some(HWND_TOPMOST),
+            x,
+            y,
+            SIZE.0,
+            SIZE.1,
+            SWP_NOACTIVATE | SWP_SHOWWINDOW,
+        );
     }
 }
 
@@ -932,7 +1263,10 @@ pub fn close_test_windows() -> usize {
 /// The test folders' windows of other programs: never one of this process (issue 1326: a folder the Explorer catch had opened in
 /// rustyfiles itself carries the test folder's name too, and closing it quit the app in the middle of the test).
 fn to_close(wins: &[Win], own_pid: u32) -> Vec<isize> {
-    wins.iter().filter(|w| w.pid != own_pid && is_test_title(&w.title)).map(|w| w.hwnd).collect()
+    wins.iter()
+        .filter(|w| w.pid != own_pid && is_test_title(&w.title))
+        .map(|w| w.hwnd)
+        .collect()
 }
 
 fn is_test_title(title: &str) -> bool {
@@ -985,5 +1319,12 @@ pub fn measure_in_process<T>(f: impl FnOnce() -> T) -> (T, InProcess) {
     let end_cpu = me.as_ref().and_then(|p| p.times()).map_or(0.0, |t| t.1);
     peak.fetch_max(private(&me), Ordering::Relaxed);
     let extra = peak.load(Ordering::Relaxed).saturating_sub(start_mem);
-    (out, InProcess { ms, cpu_ms: (end_cpu - start_cpu).max(0.0), extra_mb: extra as f64 / 1048576.0 })
+    (
+        out,
+        InProcess {
+            ms,
+            cpu_ms: (end_cpu - start_cpu).max(0.0),
+            extra_mb: extra as f64 / 1048576.0,
+        },
+    )
 }

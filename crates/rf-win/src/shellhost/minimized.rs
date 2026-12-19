@@ -49,7 +49,10 @@ impl Metrics {
 
     /// The same metrics with the hide bit added.
     pub fn with_hide(&self) -> Metrics {
-        Metrics { arrange: self.arrange | ARW_HIDE, ..*self }
+        Metrics {
+            arrange: self.arrange | ARW_HIDE,
+            ..*self
+        }
     }
 }
 
@@ -168,7 +171,9 @@ impl MinimizedKeeper {
                 Done::Nothing
             }
         } else {
-            let (Some(ours), Some(before)) = (self.applied.take(), self.before.take()) else { return Done::Nothing };
+            let (Some(ours), Some(before)) = (self.applied.take(), self.before.take()) else {
+                return Done::Nothing;
+            };
             // somebody else changed it since: leave it alone
             if api.get() != Some(ours) {
                 return Done::Nothing;
@@ -201,10 +206,29 @@ pub struct SystemMetrics;
 
 impl MetricsApi for SystemMetrics {
     fn get(&mut self) -> Option<Metrics> {
-        use windows::Win32::UI::WindowsAndMessaging::{MINIMIZEDMETRICS, SPI_GETMINIMIZEDMETRICS, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW};
-        let mut m = MINIMIZEDMETRICS { cbSize: size_of::<MINIMIZEDMETRICS>() as u32, ..Default::default() };
-        let ok = unsafe { SystemParametersInfoW(SPI_GETMINIMIZEDMETRICS, m.cbSize, Some(&mut m as *mut MINIMIZEDMETRICS as *mut _), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(WRITE_FLAGS)) }.is_ok();
-        ok.then_some(Metrics { width: m.iWidth, horz_gap: m.iHorzGap, vert_gap: m.iVertGap, arrange: m.iArrange.0 as u32 })
+        use windows::Win32::UI::WindowsAndMessaging::{
+            MINIMIZEDMETRICS, SPI_GETMINIMIZEDMETRICS, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS,
+            SystemParametersInfoW,
+        };
+        let mut m = MINIMIZEDMETRICS {
+            cbSize: size_of::<MINIMIZEDMETRICS>() as u32,
+            ..Default::default()
+        };
+        let ok = unsafe {
+            SystemParametersInfoW(
+                SPI_GETMINIMIZEDMETRICS,
+                m.cbSize,
+                Some(&mut m as *mut MINIMIZEDMETRICS as *mut _),
+                SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(WRITE_FLAGS),
+            )
+        }
+        .is_ok();
+        ok.then_some(Metrics {
+            width: m.iWidth,
+            horz_gap: m.iHorzGap,
+            vert_gap: m.iVertGap,
+            arrange: m.iArrange.0 as u32,
+        })
     }
 
     fn set(&mut self, v: Metrics, why: Write) -> bool {
@@ -213,9 +237,26 @@ impl MetricsApi for SystemMetrics {
             log::warn!("minimized windows: refused, the shell window has an owner");
             return false;
         }
-        use windows::Win32::UI::WindowsAndMessaging::{MINIMIZEDMETRICS, MINIMIZEDMETRICS_ARRANGE, SPI_SETMINIMIZEDMETRICS, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW};
-        let mut m = MINIMIZEDMETRICS { cbSize: size_of::<MINIMIZEDMETRICS>() as u32, iWidth: v.width, iHorzGap: v.horz_gap, iVertGap: v.vert_gap, iArrange: MINIMIZEDMETRICS_ARRANGE(v.arrange as i32) };
-        let ok = unsafe { SystemParametersInfoW(SPI_SETMINIMIZEDMETRICS, m.cbSize, Some(&mut m as *mut MINIMIZEDMETRICS as *mut _), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(WRITE_FLAGS)) }.is_ok();
+        use windows::Win32::UI::WindowsAndMessaging::{
+            MINIMIZEDMETRICS, MINIMIZEDMETRICS_ARRANGE, SPI_SETMINIMIZEDMETRICS,
+            SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW,
+        };
+        let mut m = MINIMIZEDMETRICS {
+            cbSize: size_of::<MINIMIZEDMETRICS>() as u32,
+            iWidth: v.width,
+            iHorzGap: v.horz_gap,
+            iVertGap: v.vert_gap,
+            iArrange: MINIMIZEDMETRICS_ARRANGE(v.arrange as i32),
+        };
+        let ok = unsafe {
+            SystemParametersInfoW(
+                SPI_SETMINIMIZEDMETRICS,
+                m.cbSize,
+                Some(&mut m as *mut MINIMIZEDMETRICS as *mut _),
+                SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(WRITE_FLAGS),
+            )
+        }
+        .is_ok();
         if !ok {
             log::warn!("minimized windows: Windows did not take the metrics");
         }
@@ -243,15 +284,26 @@ pub fn is_shown_bar(iconic: bool, visible: bool, left: i32, top: i32) -> bool {
 /// A window whose program does not answer is skipped. Returns how many are off the screen afterwards. Call it off the interface thread.
 pub fn park_shown_bars() -> usize {
     use windows::Win32::Foundation::{HWND, LPARAM, RECT};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        EnumWindows, GetWindowRect, IsHungAppWindow, IsIconic, IsWindowVisible, SWP_NOACTIVATE,
+        SWP_NOSIZE, SWP_NOZORDER, SetWindowPos,
+    };
     use windows::core::BOOL;
-    use windows::Win32::UI::WindowsAndMessaging::{EnumWindows, GetWindowRect, IsHungAppWindow, IsIconic, IsWindowVisible, SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER, SetWindowPos};
     if !permitted(shell_now(), Write::Hide) || !SystemMetrics.get().is_some_and(|m| m.hidden()) {
         return 0;
     }
     unsafe extern "system" fn each(h: HWND, l: LPARAM) -> BOOL {
         unsafe {
             let mut r = RECT::default();
-            if GetWindowRect(h, &mut r).is_ok() && is_shown_bar(IsIconic(h).as_bool(), IsWindowVisible(h).as_bool(), r.left, r.top) && !IsHungAppWindow(h).as_bool() {
+            if GetWindowRect(h, &mut r).is_ok()
+                && is_shown_bar(
+                    IsIconic(h).as_bool(),
+                    IsWindowVisible(h).as_bool(),
+                    r.left,
+                    r.top,
+                )
+                && !IsHungAppWindow(h).as_bool()
+            {
                 (*(l.0 as *mut Vec<isize>)).push(h.0 as isize);
             }
         }
@@ -268,7 +320,18 @@ pub fn park_shown_bars() -> usize {
         // SAFETY: a window handle that may be gone by now; the calls then fail and nothing happens. (Looked at again: it may have
         // been restored since the list was made, and a restored window must not be moved.)
         unsafe {
-            if IsIconic(h).as_bool() && SetWindowPos(h, None, PARKED, PARKED, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE).is_ok() {
+            if IsIconic(h).as_bool()
+                && SetWindowPos(
+                    h,
+                    None,
+                    PARKED,
+                    PARKED,
+                    0,
+                    0,
+                    SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+                )
+                .is_ok()
+            {
                 let mut r = RECT::default();
                 if GetWindowRect(h, &mut r).is_ok() && !is_shown_bar(true, true, r.left, r.top) {
                     moved += 1;
@@ -287,7 +350,10 @@ mod tests {
     #[test]
     fn only_a_minimized_window_whose_bar_is_on_the_desktop_is_a_shown_bar() {
         assert!(is_shown_bar(true, true, 0, 1400));
-        assert!(is_shown_bar(true, true, 2560, -200), "on a monitor above or beside the primary one");
+        assert!(
+            is_shown_bar(true, true, 2560, -200),
+            "on a monitor above or beside the primary one"
+        );
         assert!(!is_shown_bar(true, true, -32000, -32000), "already hidden");
         assert!(!is_shown_bar(false, true, 100, 100), "not minimized");
         assert!(!is_shown_bar(true, false, 100, 100), "not visible");
@@ -308,7 +374,11 @@ mod tests {
     }
     impl Fake {
         fn with(m: Metrics) -> Fake {
-            Fake { now: Some(m), writes: Vec::new(), refuse: false }
+            Fake {
+                now: Some(m),
+                writes: Vec::new(),
+                refuse: false,
+            }
         }
     }
     impl MetricsApi for Fake {
@@ -325,7 +395,12 @@ mod tests {
         }
     }
 
-    const DEFAULT: Metrics = Metrics { width: 160, horz_gap: 4, vert_gap: 4, arrange: 0 };
+    const DEFAULT: Metrics = Metrics {
+        width: 160,
+        horz_gap: 4,
+        vert_gap: 4,
+        arrange: 0,
+    };
 
     #[test]
     fn with_no_shell_the_bars_are_hidden_and_what_was_there_is_remembered() {
@@ -334,7 +409,11 @@ mod tests {
         let mut k = MinimizedKeeper::new();
         assert_eq!(k.apply(&st, &mut api, true), Done::Hidden);
         assert!(api.now.unwrap().hidden());
-        assert_eq!(api.now.unwrap(), DEFAULT.with_hide(), "only the hide bit is added, the sizes and gaps are the user's");
+        assert_eq!(
+            api.now.unwrap(),
+            DEFAULT.with_hide(),
+            "only the hide bit is added, the sizes and gaps are the user's"
+        );
         assert!(k.active());
         // asking again changes nothing and writes nothing
         assert_eq!(k.apply(&st, &mut api, true), Done::Nothing);
@@ -344,11 +423,20 @@ mod tests {
     #[test]
     fn the_host_ending_puts_the_old_metrics_back_exactly() {
         let st = State(Cell::new(Shell::Nobody));
-        let mut api = Fake::with(Metrics { arrange: 3, ..DEFAULT });
+        let mut api = Fake::with(Metrics {
+            arrange: 3,
+            ..DEFAULT
+        });
         let mut k = MinimizedKeeper::new();
         k.apply(&st, &mut api, true);
         assert_eq!(k.apply(&st, &mut api, false), Done::Restored);
-        assert_eq!(api.now, Some(Metrics { arrange: 3, ..DEFAULT }));
+        assert_eq!(
+            api.now,
+            Some(Metrics {
+                arrange: 3,
+                ..DEFAULT
+            })
+        );
         assert!(!k.active());
         // a second end writes nothing
         assert_eq!(k.apply(&st, &mut api, false), Done::Nothing);
@@ -362,7 +450,10 @@ mod tests {
             let mut api = Fake::with(DEFAULT);
             let mut k = MinimizedKeeper::new();
             assert_eq!(k.apply(&st, &mut api, hide), Done::Nothing);
-            assert!(api.writes.is_empty(), "nothing is written beside Explorer (hide = {hide})");
+            assert!(
+                api.writes.is_empty(),
+                "nothing is written beside Explorer (hide = {hide})"
+            );
             assert_eq!(k.held(), Some(Held::ShellPresent(Shell::Explorer)));
         }
     }
@@ -400,7 +491,10 @@ mod tests {
         let mut k = MinimizedKeeper::new();
         st.0.set(Shell::Nobody);
         k.apply(&st, &mut api, true);
-        api.now = Some(Metrics { width: 99, ..DEFAULT.with_hide() });
+        api.now = Some(Metrics {
+            width: 99,
+            ..DEFAULT.with_hide()
+        });
         st.0.set(Shell::Foreign);
         assert_eq!(k.apply(&st, &mut api, true), Done::Nothing);
         assert_eq!(api.now.unwrap().width, 99);
@@ -412,7 +506,10 @@ mod tests {
         let mut api = Fake::with(DEFAULT);
         let mut k = MinimizedKeeper::new();
         k.apply(&st, &mut api, true);
-        api.now = Some(Metrics { horz_gap: 40, ..DEFAULT.with_hide() });
+        api.now = Some(Metrics {
+            horz_gap: 40,
+            ..DEFAULT.with_hide()
+        });
         assert_eq!(k.apply(&st, &mut api, false), Done::Nothing);
         assert_eq!(api.now.unwrap().horz_gap, 40);
     }
@@ -434,7 +531,11 @@ mod tests {
     #[test]
     fn unreadable_and_refused_are_said_and_change_nothing() {
         let st = State(Cell::new(Shell::Nobody));
-        let mut api = Fake { now: None, writes: Vec::new(), refuse: false };
+        let mut api = Fake {
+            now: None,
+            writes: Vec::new(),
+            refuse: false,
+        };
         let mut k = MinimizedKeeper::new();
         assert_eq!(k.apply(&st, &mut api, true), Done::Nothing);
         assert_eq!(k.held(), Some(Held::Unreadable));
@@ -452,7 +553,10 @@ mod tests {
         assert!(!permitted(Shell::Foreign, Write::Hide));
         assert!(permitted(Shell::Nobody, Write::Restore));
         assert!(permitted(Shell::Foreign, Write::Restore));
-        assert!(!permitted(Shell::Explorer, Write::Restore), "Explorer sets the value itself");
+        assert!(
+            !permitted(Shell::Explorer, Write::Restore),
+            "Explorer sets the value itself"
+        );
     }
 
     #[test]

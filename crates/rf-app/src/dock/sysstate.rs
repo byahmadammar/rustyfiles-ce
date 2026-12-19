@@ -52,14 +52,24 @@ pub fn start(right: Entity<RightIsland>, cx: &mut App) {
             let _ = to_power.unbounded_send(Event::Power(b));
         }));
     }
-    cx.set_global(SysState { audio: audio::snapshot(), network: network::snapshot(), battery, _subs: subs });
+    cx.set_global(SysState {
+        audio: audio::snapshot(),
+        network: network::snapshot(),
+        battery,
+        _subs: subs,
+    });
     // fallback poll every 30 s in case firmware delays updating BatteryFlag without another power event
     if laptop {
         let right = right.clone();
         cx.spawn(async move |cx| {
             loop {
-                cx.background_executor().timer(std::time::Duration::from_secs(30)).await;
-                let now = cx.background_executor().spawn(async { rf_win::sysstatus::power::read() }).await;
+                cx.background_executor()
+                    .timer(std::time::Duration::from_secs(30))
+                    .await;
+                let now = cx
+                    .background_executor()
+                    .spawn(async { rf_win::sysstatus::power::read() })
+                    .await;
                 let changed = cx.update(|cx| {
                     let before = cx.try_global::<SysState>().map(|s| s.battery);
                     if before != Some(now) {
@@ -107,20 +117,30 @@ pub fn network_icon(cx: &App) -> L {
 
 /// Whether the machine has a battery (the right island shows the battery button only then).
 pub fn has_battery(cx: &App) -> bool {
-    cx.try_global::<SysState>().is_some_and(|s| s.battery.present)
+    cx.try_global::<SysState>()
+        .is_some_and(|s| s.battery.present)
 }
 
 /// The battery button's symbol: the level in steps, charging, low.
 pub fn battery_icon(cx: &App) -> L {
-    cx.try_global::<SysState>().map_or(L::Battery, |s| cc_model::battery_icon(&s.battery))
+    cx.try_global::<SysState>()
+        .map_or(L::Battery, |s| cc_model::battery_icon(&s.battery))
 }
 
 /// The battery button's tooltip: the level and what it is doing, and the time left when Windows says.
 pub fn battery_tip(cx: &App) -> String {
-    let Some(b) = cx.try_global::<SysState>().map(|s| s.battery) else { return crate::t!("Pil").to_string() };
+    let Some(b) = cx.try_global::<SysState>().map(|s| s.battery) else {
+        return crate::t!("Pil").to_string();
+    };
     let t = cc_model::battery_text(&b, cc_model::Words::current());
     match b.minutes_left.filter(|_| !b.on_ac && !b.charging) {
-        Some(m) => format!("{} · {}", t.subtitle, crate::t!("{h} sa {m} dk kaldı").replace("{h}", &(m / 60).to_string()).replace("{m}", &(m % 60).to_string())),
+        Some(m) => format!(
+            "{} · {}",
+            t.subtitle,
+            crate::t!("{h} sa {m} dk kaldı")
+                .replace("{h}", &(m / 60).to_string())
+                .replace("{m}", &(m % 60).to_string())
+        ),
         None => t.subtitle.to_string(),
     }
 }

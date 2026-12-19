@@ -57,14 +57,28 @@ pub enum Exit {
 }
 
 impl Exit {
-    pub const ALL: [Exit; 10] =
-        [Exit::AnotherHost, Exit::StopMessage, Exit::RestartMessage, Exit::SwitchOff, Exit::SessionEnding, Exit::NoMonitor, Exit::NoIsland, Exit::IslandsClosed, Exit::Panic, Exit::RunReturned];
+    pub const ALL: [Exit; 10] = [
+        Exit::AnotherHost,
+        Exit::StopMessage,
+        Exit::RestartMessage,
+        Exit::SwitchOff,
+        Exit::SessionEnding,
+        Exit::NoMonitor,
+        Exit::NoIsland,
+        Exit::IslandsClosed,
+        Exit::Panic,
+        Exit::RunReturned,
+    ];
 
     pub fn describe(self) -> &'static str {
         match self {
-            Exit::AnotherHost => "another host of this group answered its greeting, so this one leaves to it",
+            Exit::AnotherHost => {
+                "another host of this group answered its greeting, so this one leaves to it"
+            }
             Exit::StopMessage => "a stop message arrived on the host's pipe",
-            Exit::RestartMessage => "a restart message arrived on the host's pipe, so it ends to start again",
+            Exit::RestartMessage => {
+                "a restart message arrived on the host's pipe, so it ends to start again"
+            }
             Exit::SwitchOff => "the Dock's switch is off in the settings file",
             Exit::SessionEnding => "the session is ending",
             Exit::NoMonitor => "this session has no monitor to put the dock on",
@@ -79,7 +93,11 @@ impl Exit {
 /// The log line: `shell host exits: <reason>[ (<detail>)]`.
 pub fn line(exit: Exit, detail: &str) -> String {
     let detail = detail.trim();
-    if detail.is_empty() { format!("shell host exits: {}", exit.describe()) } else { format!("shell host exits: {} ({detail})", exit.describe()) }
+    if detail.is_empty() {
+        format!("shell host exits: {}", exit.describe())
+    } else {
+        format!("shell host exits: {} ({detail})", exit.describe())
+    }
 }
 
 /// Writes the line (at warn level: visible with the default log filter, which hides info lines) and flushes nothing else; the log file
@@ -132,14 +150,27 @@ mod tests {
 
     #[test]
     fn the_catch_all_speaks_only_when_nothing_else_did() {
-        assert_eq!(catch_all_line(false).as_deref(), Some("shell host exits: the application loop ended and nothing said why"));
-        assert_eq!(catch_all_line(true), None, "a normal stop already wrote its own reason");
+        assert_eq!(
+            catch_all_line(false).as_deref(),
+            Some("shell host exits: the application loop ended and nothing said why")
+        );
+        assert_eq!(
+            catch_all_line(true),
+            None,
+            "a normal stop already wrote its own reason"
+        );
     }
 
     #[test]
     fn the_line_names_the_reason_and_the_detail() {
-        assert_eq!(line(Exit::StopMessage, ""), "shell host exits: a stop message arrived on the host's pipe");
-        assert_eq!(line(Exit::Panic, " src\\x.rs:1 boom "), "shell host exits: a panic (src\\x.rs:1 boom)");
+        assert_eq!(
+            line(Exit::StopMessage, ""),
+            "shell host exits: a stop message arrived on the host's pipe"
+        );
+        assert_eq!(
+            line(Exit::Panic, " src\\x.rs:1 boom "),
+            "shell host exits: a panic (src\\x.rs:1 boom)"
+        );
     }
 
     /// Each reason is written from the place where that path ends (the source is searched, so a path cannot lose its line unnoticed).
@@ -154,10 +185,22 @@ mod tests {
             ("IslandsClosed", include_str!("../dock/host.rs")),
         ];
         for (name, src) in places {
-            assert!(src.contains(&format!("Exit::{name}")), "Exit::{name} is not written where that path ends");
+            assert!(
+                src.contains(&format!("Exit::{name}")),
+                "Exit::{name} is not written where that path ends"
+            );
         }
-        assert!(include_str!("../lib.rs").contains("exits::on_panic"), "the panic hook does not write the line");
-        assert!(include_str!("../lib.rs").contains("exits::after_run"), "the catch-all is not called after the application loop");
-        assert!(include_str!("../../../rf-win/src/dock/system.rs").contains("the session is ending"), "the session end does not write its line");
+        assert!(
+            include_str!("../lib.rs").contains("exits::on_panic"),
+            "the panic hook does not write the line"
+        );
+        assert!(
+            include_str!("../lib.rs").contains("exits::after_run"),
+            "the catch-all is not called after the application loop"
+        );
+        assert!(
+            include_str!("../../../rf-win/src/dock/system.rs").contains("the session is ending"),
+            "the session end does not write its line"
+        );
     }
 }

@@ -7,7 +7,9 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use rf_nearby::{Config, Nearby, NearbyListener, NetStatus, Offer, Peer, SpeedResult, TransferResult, Visibility};
+use rf_nearby::{
+    Config, Nearby, NearbyListener, NetStatus, Offer, Peer, SpeedResult, TransferResult, Visibility,
+};
 
 #[derive(Debug)]
 enum Ev {
@@ -71,7 +73,12 @@ fn device(name: &str, auto_accept_trusted: bool) -> Device {
         local_only: true,
     };
     let nearby = Nearby::start(config, Arc::new(Listener(Mutex::new(tx)))).unwrap();
-    Device { nearby, events: rx, inbox, _state: state }
+    Device {
+        nearby,
+        events: rx,
+        inbox,
+        _state: state,
+    }
 }
 
 fn addr(d: &Device) -> String {
@@ -79,7 +86,8 @@ fn addr(d: &Device) -> String {
 }
 
 fn next(rx: &Receiver<Ev>) -> Ev {
-    rx.recv_timeout(Duration::from_secs(20)).expect("no event within 20 s")
+    rx.recv_timeout(Duration::from_secs(20))
+        .expect("no event within 20 s")
 }
 
 /// A folder with a few files of different sizes (one larger than a QUIC flow-control window), a sub folder and an empty folder.
@@ -89,8 +97,15 @@ fn sample(root: &Path) -> std::path::PathBuf {
     std::fs::create_dir_all(top.join("empty")).unwrap();
     std::fs::write(top.join("readme.txt"), b"hello nearby").unwrap();
     let when = std::time::UNIX_EPOCH + Duration::from_millis(1_600_000_000_123);
-    std::fs::File::options().write(true).open(top.join("readme.txt")).unwrap().set_modified(when).unwrap();
-    let big: Vec<u8> = (0..(20u32 << 20)).map(|i| (i.wrapping_mul(2654435761) >> 24) as u8).collect();
+    std::fs::File::options()
+        .write(true)
+        .open(top.join("readme.txt"))
+        .unwrap()
+        .set_modified(when)
+        .unwrap();
+    let big: Vec<u8> = (0..(20u32 << 20))
+        .map(|i| (i.wrapping_mul(2654435761) >> 24) as u8)
+        .collect();
     std::fs::write(top.join("sub").join("big.bin"), &big).unwrap();
     std::fs::write(top.join("zero.txt"), b"").unwrap();
     top
@@ -103,7 +118,12 @@ fn same_tree(a: &Path, b: &Path) {
             assert!(other.is_dir(), "{} is missing", other.display());
             same_tree(&e.path(), &other);
         } else {
-            assert_eq!(std::fs::read(e.path()).unwrap(), std::fs::read(&other).unwrap(), "{} differs", other.display());
+            assert_eq!(
+                std::fs::read(e.path()).unwrap(),
+                std::fs::read(&other).unwrap(),
+                "{} differs",
+                other.display()
+            );
         }
     }
 }
@@ -118,27 +138,59 @@ fn an_offer_is_asked_and_the_files_arrive_whole() {
     let file = src.path().join("single.txt");
     std::fs::write(&file, b"one file").unwrap();
 
-    let t = a.nearby.send_to_address(addr(&b), vec![top.to_string_lossy().into(), file.to_string_lossy().into()]).unwrap();
-    let Ev::Offer(offer) = next(&b.events) else { panic!("B was not asked") };
-    assert_eq!((offer.from_name.as_str(), offer.trusted, offer.file_count), ("A", false, 4));
-    assert_eq!(offer.names, vec!["project".to_string(), "single.txt".to_string()]);
+    let t = a
+        .nearby
+        .send_to_address(
+            addr(&b),
+            vec![top.to_string_lossy().into(), file.to_string_lossy().into()],
+        )
+        .unwrap();
+    let Ev::Offer(offer) = next(&b.events) else {
+        panic!("B was not asked")
+    };
+    assert_eq!(
+        (offer.from_name.as_str(), offer.trusted, offer.file_count),
+        ("A", false, 4)
+    );
+    assert_eq!(
+        offer.names,
+        vec!["project".to_string(), "single.txt".to_string()]
+    );
     let dest = tempfile::tempdir().unwrap();
-    b.nearby.accept(offer.id, dest.path().to_string_lossy().into());
+    b.nearby
+        .accept(offer.id, dest.path().to_string_lossy().into());
 
-    let Ev::Finished(bt, br) = next(&b.events) else { panic!("B did not finish") };
+    let Ev::Finished(bt, br) = next(&b.events) else {
+        panic!("B did not finish")
+    };
     assert_eq!(bt, offer.transfer);
     assert!(br.ok, "{br:?}");
-    let Ev::Finished(at, ar) = next(&a.events) else { panic!("A did not finish") };
+    let Ev::Finished(at, ar) = next(&a.events) else {
+        panic!("A did not finish")
+    };
     assert_eq!(at, t);
     assert!(ar.ok, "{ar:?}");
     same_tree(&top, &dest.path().join("project"));
     assert!(dest.path().join("project").join("empty").is_dir());
-    let kept = std::fs::metadata(dest.path().join("project").join("readme.txt")).unwrap().modified().unwrap();
-    assert_eq!(kept, std::time::UNIX_EPOCH + Duration::from_millis(1_600_000_000_123), "the time was not kept");
-    assert_eq!(std::fs::read(dest.path().join("single.txt")).unwrap(), b"one file");
+    let kept = std::fs::metadata(dest.path().join("project").join("readme.txt"))
+        .unwrap()
+        .modified()
+        .unwrap();
+    assert_eq!(
+        kept,
+        std::time::UNIX_EPOCH + Duration::from_millis(1_600_000_000_123),
+        "the time was not kept"
+    );
+    assert_eq!(
+        std::fs::read(dest.path().join("single.txt")).unwrap(),
+        b"one file"
+    );
     assert_eq!(br.paths.len(), 2);
     // nothing half-received stays behind
-    let leftovers: Vec<_> = walkdir(dest.path()).into_iter().filter(|p| p.to_string_lossy().ends_with(rf_nearby::PART)).collect();
+    let leftovers: Vec<_> = walkdir(dest.path())
+        .into_iter()
+        .filter(|p| p.to_string_lossy().ends_with(rf_nearby::PART))
+        .collect();
     assert!(leftovers.is_empty(), "{leftovers:?}");
 }
 
@@ -150,10 +202,16 @@ fn a_declined_offer_sends_nothing() {
     let src = tempfile::tempdir().unwrap();
     let file = src.path().join("x.txt");
     std::fs::write(&file, b"x").unwrap();
-    a.nearby.send_to_address(addr(&b), vec![file.to_string_lossy().into()]).unwrap();
-    let Ev::Offer(offer) = next(&b.events) else { panic!() };
+    a.nearby
+        .send_to_address(addr(&b), vec![file.to_string_lossy().into()])
+        .unwrap();
+    let Ev::Offer(offer) = next(&b.events) else {
+        panic!()
+    };
     b.nearby.reject(offer.id);
-    let Ev::Finished(_, r) = next(&a.events) else { panic!() };
+    let Ev::Finished(_, r) = next(&a.events) else {
+        panic!()
+    };
     assert!(!r.ok && !r.cancelled, "{r:?}");
     assert!(std::fs::read_dir(b.inbox.path()).unwrap().next().is_none());
 }
@@ -164,8 +222,12 @@ fn paired_devices_show_the_same_code_and_then_trust_each_other() {
     let b = device("B", true);
     b.nearby.set_visibility(Visibility::Everyone);
     a.nearby.pair_with_address(addr(&b), b.nearby.id()).unwrap();
-    let Ev::Code(peer_on_b, code_b) = next(&b.events) else { panic!("B shows no code") };
-    let Ev::Code(peer_on_a, code_a) = next(&a.events) else { panic!("A shows no code") };
+    let Ev::Code(peer_on_b, code_b) = next(&b.events) else {
+        panic!("B shows no code")
+    };
+    let Ev::Code(peer_on_a, code_a) = next(&a.events) else {
+        panic!("A shows no code")
+    };
     assert_eq!(code_a, code_b);
     assert_eq!(code_a.len(), 6);
     assert_eq!((peer_on_a, peer_on_b), (b.nearby.id(), a.nearby.id()));
@@ -181,13 +243,22 @@ fn paired_devices_show_the_same_code_and_then_trust_each_other() {
     let src = tempfile::tempdir().unwrap();
     let file = src.path().join("photo.jpg");
     std::fs::write(&file, b"jpeg").unwrap();
-    a.nearby.send_to_address(addr(&b), vec![file.to_string_lossy().into()]).unwrap();
-    let Ev::Receiving(offer) = next(&b.events) else { panic!("B was asked") };
+    a.nearby
+        .send_to_address(addr(&b), vec![file.to_string_lossy().into()])
+        .unwrap();
+    let Ev::Receiving(offer) = next(&b.events) else {
+        panic!("B was asked")
+    };
     assert!(offer.trusted && offer.from_name == "A" && offer.names == ["photo.jpg"]);
-    let Ev::Finished(t, r) = next(&b.events) else { panic!("B did not finish") };
+    let Ev::Finished(t, r) = next(&b.events) else {
+        panic!("B did not finish")
+    };
     assert_eq!(t, offer.transfer);
     assert!(r.ok, "{r:?}");
-    assert_eq!(std::fs::read(b.inbox.path().join("photo.jpg")).unwrap(), b"jpeg");
+    assert_eq!(
+        std::fs::read(b.inbox.path().join("photo.jpg")).unwrap(),
+        b"jpeg"
+    );
 }
 
 #[test]
@@ -198,15 +269,26 @@ fn trusted_only_turns_strangers_away_and_a_refused_pairing_trusts_nobody() {
     let src = tempfile::tempdir().unwrap();
     let file = src.path().join("x.txt");
     std::fs::write(&file, b"x").unwrap();
-    a.nearby.send_to_address(addr(&b), vec![file.to_string_lossy().into()]).unwrap();
-    let Ev::Finished(_, r) = next(&a.events) else { panic!() };
+    a.nearby
+        .send_to_address(addr(&b), vec![file.to_string_lossy().into()])
+        .unwrap();
+    let Ev::Finished(_, r) = next(&a.events) else {
+        panic!()
+    };
     assert!(!r.ok, "{r:?}");
-    assert!(b.events.recv_timeout(Duration::from_millis(500)).is_err(), "B was bothered");
+    assert!(
+        b.events.recv_timeout(Duration::from_millis(500)).is_err(),
+        "B was bothered"
+    );
 
     b.nearby.set_visibility(Visibility::Everyone);
     a.nearby.pair_with_address(addr(&b), b.nearby.id()).unwrap();
-    let Ev::Code(..) = next(&b.events) else { panic!() };
-    let Ev::Code(..) = next(&a.events) else { panic!() };
+    let Ev::Code(..) = next(&b.events) else {
+        panic!()
+    };
+    let Ev::Code(..) = next(&a.events) else {
+        panic!()
+    };
     a.nearby.confirm_pairing(b.nearby.id(), true);
     b.nearby.confirm_pairing(a.nearby.id(), false);
     assert!(matches!(next(&a.events), Ev::Paired(_, false)));
@@ -239,27 +321,51 @@ fn a_broken_transfer_goes_on_and_a_damaged_part_is_sent_again() {
     let big = std::fs::read(top.join("sub").join("big.bin")).unwrap();
     std::fs::write(stage.join("sub").join("big.bin"), &big[..5 << 20]).unwrap();
     std::fs::write(stage.join("readme.txt"), b"HELLO").unwrap();
-    let send = || a.nearby.send_to_address(addr(&b), vec![top.to_string_lossy().into()]).unwrap();
+    let send = || {
+        a.nearby
+            .send_to_address(addr(&b), vec![top.to_string_lossy().into()])
+            .unwrap()
+    };
 
     send();
-    let Ev::Offer(offer) = next(&b.events) else { panic!() };
-    b.nearby.accept(offer.id, dest.path().to_string_lossy().into());
-    let Ev::Finished(_, r) = next(&b.events) else { panic!() };
+    let Ev::Offer(offer) = next(&b.events) else {
+        panic!()
+    };
+    b.nearby
+        .accept(offer.id, dest.path().to_string_lossy().into());
+    let Ev::Finished(_, r) = next(&b.events) else {
+        panic!()
+    };
     assert!(!r.ok, "a damaged file was kept: {r:?}");
-    let Ev::Finished(_, r) = next(&a.events) else { panic!() };
+    let Ev::Finished(_, r) = next(&a.events) else {
+        panic!()
+    };
     assert!(!r.ok);
     // the damaged part is gone, the rest waits under its staging name, nothing looks finished
     assert!(!stage.join("readme.txt").exists());
-    assert_eq!(std::fs::read(stage.join("sub").join("big.bin")).unwrap(), big);
+    assert_eq!(
+        std::fs::read(stage.join("sub").join("big.bin")).unwrap(),
+        big
+    );
     assert!(!dest.path().join("project").exists());
 
     send();
-    let Ev::Offer(offer) = next(&b.events) else { panic!() };
-    b.nearby.accept(offer.id, dest.path().to_string_lossy().into());
-    let Ev::Finished(_, r) = next(&b.events) else { panic!() };
+    let Ev::Offer(offer) = next(&b.events) else {
+        panic!()
+    };
+    b.nearby
+        .accept(offer.id, dest.path().to_string_lossy().into());
+    let Ev::Finished(_, r) = next(&b.events) else {
+        panic!()
+    };
     assert!(r.ok, "{r:?}");
-    assert_eq!(r.paths, vec![dest.path().join("project").to_string_lossy().to_string()]);
-    let Ev::Finished(_, r) = next(&a.events) else { panic!() };
+    assert_eq!(
+        r.paths,
+        vec![dest.path().join("project").to_string_lossy().to_string()]
+    );
+    let Ev::Finished(_, r) = next(&a.events) else {
+        panic!()
+    };
     assert!(r.ok, "{r:?}");
     same_tree(&top, &dest.path().join("project"));
     assert!(!stage.exists());
@@ -273,18 +379,34 @@ fn a_device_cannot_pile_up_offers() {
     let src = tempfile::tempdir().unwrap();
     let file = src.path().join("x.txt");
     std::fs::write(&file, b"x").unwrap();
-    a.nearby.send_to_address(addr(&b), vec![file.to_string_lossy().into()]).unwrap();
-    let Ev::Offer(first) = next(&b.events) else { panic!() };
+    a.nearby
+        .send_to_address(addr(&b), vec![file.to_string_lossy().into()])
+        .unwrap();
+    let Ev::Offer(first) = next(&b.events) else {
+        panic!()
+    };
     // a second offer while the first waits: turned away without asking
-    let second = a.nearby.send_to_address(addr(&b), vec![file.to_string_lossy().into()]).unwrap();
-    let Ev::Finished(t, r) = next(&a.events) else { panic!() };
+    let second = a
+        .nearby
+        .send_to_address(addr(&b), vec![file.to_string_lossy().into()])
+        .unwrap();
+    let Ev::Finished(t, r) = next(&a.events) else {
+        panic!()
+    };
     assert_eq!(t, second);
     assert!(!r.ok, "{r:?}");
-    assert!(b.events.recv_timeout(Duration::from_millis(300)).is_err(), "B was asked twice");
+    assert!(
+        b.events.recv_timeout(Duration::from_millis(300)).is_err(),
+        "B was asked twice"
+    );
     // once the first is answered, the device may offer again
     b.nearby.reject(first.id);
-    let Ev::Finished(..) = next(&a.events) else { panic!() };
-    a.nearby.send_to_address(addr(&b), vec![file.to_string_lossy().into()]).unwrap();
+    let Ev::Finished(..) = next(&a.events) else {
+        panic!()
+    };
+    a.nearby
+        .send_to_address(addr(&b), vec![file.to_string_lossy().into()])
+        .unwrap();
     assert!(matches!(next(&b.events), Ev::Offer(_)));
 }
 
@@ -293,23 +415,41 @@ fn a_speed_test_measures_both_ways_and_is_not_repeated_at_once() {
     let a = device("A", true);
     let b = device("B", true);
     // B shows itself to trusted devices only: a stranger's test is turned away
-    a.nearby.measure_speed_address(addr(&b), b.nearby.id()).unwrap();
-    let Ev::Speed(peer, r) = next(&a.events) else { panic!() };
+    a.nearby
+        .measure_speed_address(addr(&b), b.nearby.id())
+        .unwrap();
+    let Ev::Speed(peer, r) = next(&a.events) else {
+        panic!()
+    };
     assert_eq!(peer, b.nearby.id());
-    assert!(!r.ok && r.error.as_deref().is_some_and(|e| e.contains("trusted")), "{r:?}");
+    assert!(
+        !r.ok && r.error.as_deref().is_some_and(|e| e.contains("trusted")),
+        "{r:?}"
+    );
 
     b.nearby.set_visibility(Visibility::Everyone);
-    a.nearby.measure_speed_address(addr(&b), b.nearby.id()).unwrap();
-    let Ev::Speed(_, r) = next(&a.events) else { panic!() };
+    a.nearby
+        .measure_speed_address(addr(&b), b.nearby.id())
+        .unwrap();
+    let Ev::Speed(_, r) = next(&a.events) else {
+        panic!()
+    };
     assert!(r.ok, "{r:?}");
     assert!(r.up_bps > 1_000_000 && r.down_bps > 1_000_000, "{r:?}");
     // B was asked nothing and wrote nothing
     assert!(b.events.recv_timeout(Duration::from_millis(200)).is_err());
     assert!(std::fs::read_dir(b.inbox.path()).unwrap().next().is_none());
     // the same device again at once: busy
-    a.nearby.measure_speed_address(addr(&b), b.nearby.id()).unwrap();
-    let Ev::Speed(_, r) = next(&a.events) else { panic!() };
-    assert!(!r.ok && r.error.as_deref().is_some_and(|e| e.contains("busy")), "{r:?}");
+    a.nearby
+        .measure_speed_address(addr(&b), b.nearby.id())
+        .unwrap();
+    let Ev::Speed(_, r) = next(&a.events) else {
+        panic!()
+    };
+    assert!(
+        !r.ok && r.error.as_deref().is_some_and(|e| e.contains("busy")),
+        "{r:?}"
+    );
 }
 
 /// Both users press Pair on the other device at the same moment (issue 398): there are two pairings, one each way. Each device must
@@ -340,8 +480,14 @@ fn pairing_started_on_both_devices_at_once_asks_once_and_pairs() {
     b.nearby.confirm_pairing(a.nearby.id(), true);
     assert!(matches!(next(&a.events), Ev::Paired(_, true)));
     assert!(matches!(next(&b.events), Ev::Paired(_, true)));
-    assert!(a.events.recv_timeout(Duration::from_millis(800)).is_err(), "A heard more");
-    assert!(b.events.recv_timeout(Duration::from_millis(800)).is_err(), "B heard more");
+    assert!(
+        a.events.recv_timeout(Duration::from_millis(800)).is_err(),
+        "A heard more"
+    );
+    assert!(
+        b.events.recv_timeout(Duration::from_millis(800)).is_err(),
+        "B heard more"
+    );
     assert_eq!(a.nearby.trusted().len(), 1);
     assert_eq!(b.nearby.trusted().len(), 1);
 }

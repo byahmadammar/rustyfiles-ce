@@ -23,7 +23,9 @@ pub fn complete_dirs(input: &str, limit: usize, include_hidden: bool) -> Vec<Pat
     } else {
         input
     };
-    let Some((dir, prefix)) = split(input) else { return Vec::new() };
+    let Some((dir, prefix)) = split(input) else {
+        return Vec::new();
+    };
     if !dir.is_absolute() && !dir.to_string_lossy().starts_with(r"\\") {
         return Vec::new();
     }
@@ -45,7 +47,10 @@ pub fn complete_dirs(input: &str, limit: usize, include_hidden: bool) -> Vec<Pat
         }
     });
     out.sort_by(|a, b| {
-        rf_core::sort::natural_cmp(&a.file_name().unwrap_or_default().to_string_lossy(), &b.file_name().unwrap_or_default().to_string_lossy())
+        rf_core::sort::natural_cmp(
+            &a.file_name().unwrap_or_default().to_string_lossy(),
+            &b.file_name().unwrap_or_default().to_string_lossy(),
+        )
     });
     out.truncate(limit);
     out
@@ -63,7 +68,10 @@ mod tests {
 
     #[test]
     fn splits() {
-        assert_eq!(split(r"C:\Users\oz"), Some((PathBuf::from(r"C:\Users\"), "oz".into())));
+        assert_eq!(
+            split(r"C:\Users\oz"),
+            Some((PathBuf::from(r"C:\Users\"), "oz".into()))
+        );
         assert_eq!(split(r"C:\"), Some((PathBuf::from(r"C:\"), "".into())));
         assert_eq!(split("abc"), None);
     }
@@ -72,7 +80,13 @@ mod tests {
     fn completes_windows_dirs() {
         let r = complete_dirs(r"C:\Windows\Sys", 10, false);
         assert!(r.iter().any(|p| p.ends_with("System32")), "{r:?}");
-        assert!(r.iter().all(|p| p.file_name().unwrap().to_string_lossy().to_lowercase().starts_with("sys")));
+        assert!(r.iter().all(|p| {
+            p.file_name()
+                .unwrap()
+                .to_string_lossy()
+                .to_lowercase()
+                .starts_with("sys")
+        }));
         let r = complete_dirs("C:", 50, false);
         assert!(r.iter().any(|p| p.ends_with("Windows")), "{r:?}");
         assert!(complete_dirs("relative\\x", 5, false).is_empty());

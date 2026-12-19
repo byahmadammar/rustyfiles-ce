@@ -102,7 +102,11 @@ mod tests {
         assert_eq!(limit_mb(Some(u32::MAX)), MAX_MB);
         assert_eq!(budget_bytes(Some(128)), 128 * 1024 * 1024);
         for c in CHOICES_MB {
-            assert_eq!(limit_mb(Some(c)), c, "a choice the menu offers is kept as it is");
+            assert_eq!(
+                limit_mb(Some(c)),
+                c,
+                "a choice the menu offers is kept as it is"
+            );
         }
     }
 
@@ -152,7 +156,10 @@ mod tests {
         let gone = eviction_victims(&items, total, 1_000 * 1024);
         let left = total - gone.len() * NOMINAL;
         assert!(left <= 1_000 * 1024 / 10 * 9);
-        assert!(left + NOMINAL > 1_000 * 1024 / 10 * 9, "no more than needed goes");
+        assert!(
+            left + NOMINAL > 1_000 * 1024 / 10 * 9,
+            "no more than needed goes"
+        );
         assert_eq!(gone[0], 0, "the oldest goes first");
     }
 

@@ -4,9 +4,12 @@
 use std::collections::{HashMap, HashSet};
 
 use super::approved;
-use super::command::{Environment, Files, file_name_lower, path_key, running_check_is_meaningful, split_command};
+use super::command::{
+    Environment, Files, file_name_lower, path_key, running_check_is_meaningful, split_command,
+};
 use super::model::{
-    Approval, Hive, Presence, RegData, RegValue, Running, ShortcutState, Source, SourceKind, StartupEntry, View,
+    Approval, Hive, Presence, RegData, RegValue, Running, ShortcutState, Source, SourceKind,
+    StartupEntry, View,
 };
 use super::runonce;
 
@@ -56,7 +59,10 @@ pub trait RunningImages {
     /// The image paths, and the file names of the processes whose path could not be read (an elevated or protected process is not
     /// opened by the user's token). The default knows no unreadable ones.
     fn snapshot(&self) -> ProcessSnapshot {
-        ProcessSnapshot { images: self.images(), unreadable_names: Vec::new() }
+        ProcessSnapshot {
+            images: self.images(),
+            unreadable_names: Vec::new(),
+        }
     }
 }
 
@@ -75,7 +81,14 @@ pub struct RunningSet {
 
 impl RunningSet {
     pub fn new(snap: &ProcessSnapshot) -> RunningSet {
-        RunningSet { paths: snap.images.iter().map(|p| path_key(p)).collect(), unreadable_names: snap.unreadable_names.iter().map(|n| n.to_lowercase()).collect() }
+        RunningSet {
+            paths: snap.images.iter().map(|p| path_key(p)).collect(),
+            unreadable_names: snap
+                .unreadable_names
+                .iter()
+                .map(|n| n.to_lowercase())
+                .collect(),
+        }
     }
 
     /// Whether a process runs for `program` (a path): `Yes` by image path, `Maybe` when only a process of that file name whose path
@@ -115,7 +128,9 @@ fn has_variable(s: &str) -> bool {
     parts.next();
     // every piece after a '%' that is followed by another '%' is a candidate name
     let rest: Vec<&str> = parts.collect();
-    rest.iter().take(rest.len().saturating_sub(1)).any(|name| !name.is_empty() && !name.contains(|c: char| c.is_whitespace() || c == '"'))
+    rest.iter()
+        .take(rest.len().saturating_sub(1))
+        .any(|name| !name.is_empty() && !name.contains(|c: char| c.is_whitespace() || c == '"'))
 }
 
 fn decode_approval_table(values: Vec<RegValue>) -> HashMap<String, Approval> {
@@ -136,9 +151,16 @@ fn decode_approval_table(values: Vec<RegValue>) -> HashMap<String, Approval> {
 /// For machine-wide sources (`HKLM`), per-user `HKCU` `StartupApproved` records overlay the `HKLM` table.
 fn approvals(m: &Machine, source: Source) -> Option<HashMap<String, Approval>> {
     let (hive, key) = source.approval_key()?;
-    let mut map = decode_approval_table(m.registry.values(hive, View::Native, &key).unwrap_or_default());
+    let mut map = decode_approval_table(
+        m.registry
+            .values(hive, View::Native, &key)
+            .unwrap_or_default(),
+    );
     if hive == Hive::LocalMachine {
-        let user_values = m.registry.values(Hive::CurrentUser, View::Native, &key).unwrap_or_default();
+        let user_values = m
+            .registry
+            .values(Hive::CurrentUser, View::Native, &key)
+            .unwrap_or_default();
         map.extend(decode_approval_table(user_values));
     }
     Some(map)
@@ -147,7 +169,10 @@ fn approvals(m: &Machine, source: Source) -> Option<HashMap<String, Approval>> {
 fn approval_of(table: &Option<HashMap<String, Approval>>, name: &str) -> Approval {
     match table {
         None => Approval::NotApplicable,
-        Some(t) => t.get(&name.to_lowercase()).copied().unwrap_or(Approval::NoRecord),
+        Some(t) => t
+            .get(&name.to_lowercase())
+            .copied()
+            .unwrap_or(Approval::NoRecord),
     }
 }
 
@@ -161,7 +186,9 @@ pub fn collect(m: &Machine) -> Vec<StartupEntry> {
         let mut ordinal = 0usize;
         match source.kind() {
             SourceKind::Run | SourceKind::RunOnce => {
-                let Some((hive, view, key)) = source.registry_key() else { continue };
+                let Some((hive, view, key)) = source.registry_key() else {
+                    continue;
+                };
                 for v in m.registry.values(hive, view, key).unwrap_or_default() {
                     let (raw, expand) = match &v.data {
                         RegData::Sz(s) => (cut_nul(s).to_string(), false),
@@ -176,7 +203,16 @@ pub fn collect(m: &Machine) -> Vec<StartupEntry> {
                     }
                     ordinal += 1;
                     let name = cut_nul(&v.name).to_string();
-                    out.push(registry_entry(m, &running, source, ordinal, &name, &raw, expand, approval_of(&approvals, &name)));
+                    out.push(registry_entry(
+                        m,
+                        &running,
+                        source,
+                        ordinal,
+                        &name,
+                        &raw,
+                        expand,
+                        approval_of(&approvals, &name),
+                    ));
                 }
             }
             SourceKind::Folder => {
@@ -209,7 +245,11 @@ fn registry_entry(
 ) -> StartupEntry {
     // Only a REG_EXPAND_SZ value is expanded: whether Explorer also expands a plain REG_SZ is not documented, so such a value is
     // read as written and, if it still holds a variable, its program's existence is "unknown" instead of "missing".
-    let expanded = if expand { m.env.expand(raw) } else { raw.to_string() };
+    let expanded = if expand {
+        m.env.expand(raw)
+    } else {
+        raw.to_string()
+    };
     let (program, args, found, split_ok) = match split_command(&expanded, m.files, m.env) {
         Ok(s) => (s.program, s.args, s.found, true),
         Err(_) => (String::new(), String::new(), false, false),
@@ -221,7 +261,11 @@ fn registry_entry(
     } else {
         Presence::Missing
     };
-    let program = if found { m.files.long_path(&program) } else { program };
+    let program = if found {
+        m.files.long_path(&program)
+    } else {
+        program
+    };
     let running = running.state_of(&program, found);
     let runonce = (source.kind() == SourceKind::RunOnce).then(|| runonce::parse_name(name).0);
     StartupEntry {
@@ -245,10 +289,21 @@ fn registry_entry(
 }
 
 fn quote_if_needed(s: &str) -> String {
-    if s.contains(' ') { format!("\"{s}\"") } else { s.to_string() }
+    if s.contains(' ') {
+        format!("\"{s}\"")
+    } else {
+        s.to_string()
+    }
 }
 
-fn folder_entry(m: &Machine, running: &RunningSet, source: Source, ordinal: usize, f: &FolderFile, approval: Approval) -> StartupEntry {
+fn folder_entry(
+    m: &Machine,
+    running: &RunningSet,
+    source: Source,
+    ordinal: usize,
+    f: &FolderFile,
+    approval: Approval,
+) -> StartupEntry {
     let mut e = StartupEntry {
         source,
         ordinal,
@@ -294,10 +349,22 @@ fn folder_entry(m: &Machine, running: &RunningSet, source: Source, ordinal: usiz
                 e.command = quote_if_needed(&f.path);
             } else {
                 let there = m.files.exists(&target);
-                e.presence = if there { Presence::Found } else { Presence::Missing };
-                e.command = if args.is_empty() { quote_if_needed(&target) } else { format!("{} {}", quote_if_needed(&target), args) };
+                e.presence = if there {
+                    Presence::Found
+                } else {
+                    Presence::Missing
+                };
+                e.command = if args.is_empty() {
+                    quote_if_needed(&target)
+                } else {
+                    format!("{} {}", quote_if_needed(&target), args)
+                };
                 e.expanded = e.command.clone();
-                let target = if there { m.files.long_path(&target) } else { target };
+                let target = if there {
+                    m.files.long_path(&target)
+                } else {
+                    target
+                };
                 e.running = running.state_of(&target, there);
                 e.program = target;
                 e.args = args;
@@ -331,15 +398,24 @@ pub(crate) mod fakes {
     }
 
     pub fn sz(name: &str, data: &str) -> RegValue {
-        RegValue { name: name.into(), data: RegData::Sz(data.into()) }
+        RegValue {
+            name: name.into(),
+            data: RegData::Sz(data.into()),
+        }
     }
     pub fn expand_sz(name: &str, data: &str) -> RegValue {
-        RegValue { name: name.into(), data: RegData::ExpandSz(data.into()) }
+        RegValue {
+            name: name.into(),
+            data: RegData::ExpandSz(data.into()),
+        }
     }
     pub fn bin(name: &str, first: u32, ft: u64) -> RegValue {
         let mut b = first.to_le_bytes().to_vec();
         b.extend_from_slice(&ft.to_le_bytes());
-        RegValue { name: name.into(), data: RegData::Binary(b) }
+        RegValue {
+            name: name.into(),
+            data: RegData::Binary(b),
+        }
     }
 
     #[derive(Default)]
@@ -359,7 +435,11 @@ pub(crate) mod fakes {
     }
 
     pub fn file(name: &str) -> FolderFile {
-        FolderFile { name: name.into(), path: format!(r"C:\Startup\{name}"), hidden: false }
+        FolderFile {
+            name: name.into(),
+            path: format!(r"C:\Startup\{name}"),
+            hidden: false,
+        }
     }
 
     #[derive(Default)]
@@ -384,7 +464,10 @@ pub(crate) mod fakes {
             self.0.clone()
         }
         fn snapshot(&self) -> ProcessSnapshot {
-            ProcessSnapshot { images: self.0.clone(), unreadable_names: self.1.clone() }
+            ProcessSnapshot {
+                images: self.0.clone(),
+                unreadable_names: self.1.clone(),
+            }
         }
     }
 }
@@ -434,16 +517,50 @@ mod tests {
 
     #[test]
     fn sources_come_in_the_order_of_the_notes_and_ordinals_count_per_source() {
-        let mut w = World::new(&[r"C:\a.exe", r"C:\b.exe", r"C:\c.exe", r"C:\d.exe", r"C:\e.exe"]);
-        w.reg.put(Hive::CurrentUser, View::Native, RUN, vec![sz("u1", r"C:\a.exe"), sz("u2", r"C:\b.exe")]);
-        w.reg.put(Hive::LocalMachine, View::Native, RUN, vec![sz("m1", r"C:\c.exe")]);
-        w.reg.put(Hive::LocalMachine, View::Wow32, RUN, vec![sz("w1", r"C:\d.exe")]);
-        w.reg.put(Hive::LocalMachine, View::Native, POLICY, vec![sz("p1", r"C:\e.exe")]);
-        w.reg.put(Hive::CurrentUser, View::Native, RUNONCE, vec![sz("o1", r"C:\a.exe")]);
+        let mut w = World::new(&[
+            r"C:\a.exe",
+            r"C:\b.exe",
+            r"C:\c.exe",
+            r"C:\d.exe",
+            r"C:\e.exe",
+        ]);
+        w.reg.put(
+            Hive::CurrentUser,
+            View::Native,
+            RUN,
+            vec![sz("u1", r"C:\a.exe"), sz("u2", r"C:\b.exe")],
+        );
+        w.reg.put(
+            Hive::LocalMachine,
+            View::Native,
+            RUN,
+            vec![sz("m1", r"C:\c.exe")],
+        );
+        w.reg.put(
+            Hive::LocalMachine,
+            View::Wow32,
+            RUN,
+            vec![sz("w1", r"C:\d.exe")],
+        );
+        w.reg.put(
+            Hive::LocalMachine,
+            View::Native,
+            POLICY,
+            vec![sz("p1", r"C:\e.exe")],
+        );
+        w.reg.put(
+            Hive::CurrentUser,
+            View::Native,
+            RUNONCE,
+            vec![sz("o1", r"C:\a.exe")],
+        );
         w.folders.user = Some(vec![file("z.exe"), file("A.lnk")]);
         w.folders.common = Some(vec![file("c.exe")]);
         let list = w.collect();
-        let order: Vec<(Source, usize, &str)> = list.iter().map(|e| (e.source, e.ordinal, e.name.as_str())).collect();
+        let order: Vec<(Source, usize, &str)> = list
+            .iter()
+            .map(|e| (e.source, e.ordinal, e.name.as_str()))
+            .collect();
         assert_eq!(
             order,
             vec![
@@ -458,12 +575,18 @@ mod tests {
                 (Source::StartupFolderCommon, 1, "c.exe"),
             ]
         );
-        assert!(Source::ALL.windows(2).all(|p| p[0] < p[1]), "Source::ALL is in source order");
+        assert!(
+            Source::ALL.windows(2).all(|p| p[0] < p[1]),
+            "Source::ALL is in source order"
+        );
     }
 
     #[test]
     fn an_entry_has_its_command_split_its_program_checked_and_its_running_state_read() {
-        let mut w = World::new(&[r"C:\Program Files\Foo\foo.exe", r"C:\Program Files\Bar\bar.exe"]);
+        let mut w = World::new(&[
+            r"C:\Program Files\Foo\foo.exe",
+            r"C:\Program Files\Bar\bar.exe",
+        ]);
         w.reg.put(
             Hive::CurrentUser,
             View::Native,
@@ -480,12 +603,22 @@ mod tests {
         assert_eq!(foo.program, r"C:\Program Files\Foo\foo.exe");
         assert_eq!(foo.args, "--min");
         assert_eq!(foo.expanded, r#""C:\Program Files\Foo\foo.exe" --min"#);
-        assert_eq!(foo.command, r#""%ProgramFiles%\Foo\foo.exe" --min"#, "the command is kept as stored");
-        assert_eq!((foo.presence, foo.running), (Presence::Found, Running::Yes), "the same file under another spelling");
+        assert_eq!(
+            foo.command, r#""%ProgramFiles%\Foo\foo.exe" --min"#,
+            "the command is kept as stored"
+        );
+        assert_eq!(
+            (foo.presence, foo.running),
+            (Presence::Found, Running::Yes),
+            "the same file under another spelling"
+        );
         let bar = &list[1];
         assert_eq!((bar.presence, bar.running), (Presence::Found, Running::No));
         let gone = &list[2];
-        assert_eq!((gone.presence, gone.running), (Presence::Missing, Running::NotChecked));
+        assert_eq!(
+            (gone.presence, gone.running),
+            (Presence::Missing, Running::NotChecked)
+        );
         assert_eq!(gone.args, "/s");
         assert!(foo.enabled() && !foo.missing() && foo.already_running());
         assert!(gone.missing());
@@ -498,13 +631,24 @@ mod tests {
             Hive::CurrentUser,
             View::Native,
             RUN,
-            vec![sz("Plain", r"%ProgramFiles%\Foo\foo.exe"), sz("PlainGone", r"C:\Gone\gone.exe"), expand_sz("ExpandGone", r"%ProgramFiles%\Nope\n.exe")],
+            vec![
+                sz("Plain", r"%ProgramFiles%\Foo\foo.exe"),
+                sz("PlainGone", r"C:\Gone\gone.exe"),
+                expand_sz("ExpandGone", r"%ProgramFiles%\Nope\n.exe"),
+            ],
         );
         let list = w.collect();
         assert_eq!(list[0].presence, Presence::Unknown);
-        assert_eq!(list[0].expanded, r"%ProgramFiles%\Foo\foo.exe", "a REG_SZ is read as written");
+        assert_eq!(
+            list[0].expanded, r"%ProgramFiles%\Foo\foo.exe",
+            "a REG_SZ is read as written"
+        );
         assert_eq!(list[1].presence, Presence::Missing);
-        assert_eq!(list[2].presence, Presence::Missing, "an expanded variable that leads nowhere is a missing program");
+        assert_eq!(
+            list[2].presence,
+            Presence::Missing,
+            "an expanded variable that leads nowhere is a missing program"
+        );
     }
 
     #[test]
@@ -514,7 +658,17 @@ mod tests {
             Hive::CurrentUser,
             View::Native,
             RUN,
-            vec![RegValue { name: "n".into(), data: RegData::Dword(1) }, RegValue { name: "b".into(), data: RegData::Binary(vec![1]) }, sz("real", "C:\\x.exe")],
+            vec![
+                RegValue {
+                    name: "n".into(),
+                    data: RegData::Dword(1),
+                },
+                RegValue {
+                    name: "b".into(),
+                    data: RegData::Binary(vec![1]),
+                },
+                sz("real", "C:\\x.exe"),
+            ],
         );
         let list = w.collect();
         assert_eq!(list.len(), 1);
@@ -523,12 +677,24 @@ mod tests {
 
     #[test]
     fn startup_approved_decides_per_source_and_name_case_insensitively() {
-        let mut w = World::new(&[r"C:\a.exe", r"C:\b.exe", r"C:\c.exe", r"C:\d.exe", r"C:\e.exe"]);
+        let mut w = World::new(&[
+            r"C:\a.exe",
+            r"C:\b.exe",
+            r"C:\c.exe",
+            r"C:\d.exe",
+            r"C:\e.exe",
+        ]);
         w.reg.put(
             Hive::CurrentUser,
             View::Native,
             RUN,
-            vec![sz("Off", r"C:\a.exe"), sz("On", r"C:\b.exe"), sz("Absent", r"C:\c.exe"), sz("Odd", r"C:\d.exe"), sz("WrongKind", r"C:\e.exe")],
+            vec![
+                sz("Off", r"C:\a.exe"),
+                sz("On", r"C:\b.exe"),
+                sz("Absent", r"C:\c.exe"),
+                sz("Odd", r"C:\d.exe"),
+                sz("WrongKind", r"C:\e.exe"),
+            ],
         );
         w.reg.put(
             Hive::CurrentUser,
@@ -538,17 +704,29 @@ mod tests {
                 bin("OFF", 3, 77),
                 bin("on", 2, 0),
                 bin("Odd", 7, 0),
-                RegValue { name: "WrongKind".into(), data: RegData::Dword(3) },
+                RegValue {
+                    name: "WrongKind".into(),
+                    data: RegData::Dword(3),
+                },
             ],
         );
         // a same-named value in the 32-bit approval key must not leak into the 64-bit Run entries
-        w.reg.put(Hive::LocalMachine, View::Native, &format!(r"{APPROVED}\Run32"), vec![bin("Absent", 3, 1)]);
+        w.reg.put(
+            Hive::LocalMachine,
+            View::Native,
+            &format!(r"{APPROVED}\Run32"),
+            vec![bin("Absent", 3, 1)],
+        );
         let list = w.collect();
         assert_eq!(list[0].approval, Approval::Disabled { since: Some(77) });
         assert_eq!(list[1].approval, Approval::Enabled { changed: None });
         assert_eq!(list[2].approval, Approval::NoRecord);
         assert_eq!(list[3].approval, Approval::Unknown);
-        assert_eq!(list[4].approval, Approval::Unknown, "a value of another kind is not a layout we know");
+        assert_eq!(
+            list[4].approval,
+            Approval::Unknown,
+            "a value of another kind is not a layout we know"
+        );
         assert!(list[0].disabled() && !list[0].enabled());
         assert!(list[2].enabled());
         assert!(list[3].approval_unknown() && !list[3].enabled() && !list[3].disabled());
@@ -557,12 +735,37 @@ mod tests {
     #[test]
     fn the_32_bit_run_key_uses_run32_and_hklm_is_overlaid_by_hkcu() {
         let mut w = World::new(&[r"C:\a.exe", r"C:\b.exe"]);
-        w.reg.put(Hive::LocalMachine, View::Wow32, RUN, vec![sz("W", r"C:\a.exe")]);
-        w.reg.put(Hive::LocalMachine, View::Native, RUN, vec![sz("N", r"C:\b.exe")]);
-        w.reg.put(Hive::LocalMachine, View::Native, &format!(r"{APPROVED}\Run32"), vec![bin("W", 3, 5)]);
-        w.reg.put(Hive::LocalMachine, View::Native, &format!(r"{APPROVED}\Run"), vec![bin("N", 6, 0)]);
+        w.reg.put(
+            Hive::LocalMachine,
+            View::Wow32,
+            RUN,
+            vec![sz("W", r"C:\a.exe")],
+        );
+        w.reg.put(
+            Hive::LocalMachine,
+            View::Native,
+            RUN,
+            vec![sz("N", r"C:\b.exe")],
+        );
+        w.reg.put(
+            Hive::LocalMachine,
+            View::Native,
+            &format!(r"{APPROVED}\Run32"),
+            vec![bin("W", 3, 5)],
+        );
+        w.reg.put(
+            Hive::LocalMachine,
+            View::Native,
+            &format!(r"{APPROVED}\Run"),
+            vec![bin("N", 6, 0)],
+        );
         // HKCU overlays HKLM for matching subkey; HKCU\...\Run must not affect RunMachine32 (which uses Run32).
-        w.reg.put(Hive::CurrentUser, View::Native, &format!(r"{APPROVED}\Run"), vec![bin("N", 3, 9), bin("W", 3, 9)]);
+        w.reg.put(
+            Hive::CurrentUser,
+            View::Native,
+            &format!(r"{APPROVED}\Run"),
+            vec![bin("N", 3, 9), bin("W", 3, 9)],
+        );
         let list = w.collect();
         let n = list.iter().find(|e| e.name == "N").unwrap();
         let wow = list.iter().find(|e| e.name == "W").unwrap();
@@ -573,12 +776,25 @@ mod tests {
     #[test]
     fn policy_and_runonce_entries_have_no_approval_and_runonce_names_carry_their_flags() {
         let mut w = World::new(&[r"C:\a.exe"]);
-        w.reg.put(Hive::LocalMachine, View::Native, POLICY, vec![sz("P", r"C:\a.exe")]);
-        w.reg.put(Hive::CurrentUser, View::Native, RUNONCE, vec![sz("!*job", r"C:\a.exe"), sz("plain", r"C:\a.exe")]);
+        w.reg.put(
+            Hive::LocalMachine,
+            View::Native,
+            POLICY,
+            vec![sz("P", r"C:\a.exe")],
+        );
+        w.reg.put(
+            Hive::CurrentUser,
+            View::Native,
+            RUNONCE,
+            vec![sz("!*job", r"C:\a.exe"), sz("plain", r"C:\a.exe")],
+        );
         let list = w.collect();
         assert_eq!(list[0].approval, Approval::NotApplicable);
         assert_eq!(list[0].runonce, None);
-        assert_eq!(list[1].name, "!*job", "the stored name is kept for deleting the value later");
+        assert_eq!(
+            list[1].name, "!*job",
+            "the stored name is kept for deleting the value later"
+        );
         let f = list[1].runonce.unwrap();
         assert!(f.delete_after && f.run_in_safe_mode);
         assert_eq!(list[2].runonce, Some(Default::default()));
@@ -590,18 +806,31 @@ mod tests {
         let mut w = World::new(&[r"C:\Startup\prog.exe"]);
         w.folders.user = Some(vec![
             file("prog.exe"),
-            FolderFile { name: "hidden.exe".into(), path: r"C:\Startup\hidden.exe".into(), hidden: true },
+            FolderFile {
+                name: "hidden.exe".into(),
+                path: r"C:\Startup\hidden.exe".into(),
+                hidden: true,
+            },
             file("desktop.ini"),
             file("Desktop.INI"),
             file("notes.bat"),
         ]);
-        w.reg.put(Hive::CurrentUser, View::Native, &format!(r"{APPROVED}\StartupFolder"), vec![bin("NOTES.BAT", 3, 1)]);
+        w.reg.put(
+            Hive::CurrentUser,
+            View::Native,
+            &format!(r"{APPROVED}\StartupFolder"),
+            vec![bin("NOTES.BAT", 3, 1)],
+        );
         let list = w.collect();
         let names: Vec<&str> = list.iter().map(|e| e.name.as_str()).collect();
         assert_eq!(names, vec!["notes.bat", "prog.exe"]);
         assert!(list[0].disabled());
         assert_eq!(list[0].presence, Presence::Found);
-        assert_eq!(list[0].running, Running::NotChecked, "a .bat has no image of its own");
+        assert_eq!(
+            list[0].running,
+            Running::NotChecked,
+            "a .bat has no image of its own"
+        );
         assert_eq!(list[1].file_path.as_deref(), Some(r"C:\Startup\prog.exe"));
     }
 
@@ -609,20 +838,49 @@ mod tests {
     fn common_folder_entries_let_hkcu_override_hklm_approval() {
         let mut w = World::new(&[]);
         w.folders.common = Some(vec![file("c.lnk")]);
-        w.shortcuts.by_path.insert(r"C:\Startup\c.lnk".into(), ShortcutData { target: r"C:\x.exe".into(), args: String::new(), working_dir: String::new(), show: 1, run_as_admin: false });
-        w.reg.put(Hive::LocalMachine, View::Native, &format!(r"{APPROVED}\StartupFolder"), vec![bin("c.lnk", 3, 4)]);
-        w.reg.put(Hive::CurrentUser, View::Native, &format!(r"{APPROVED}\StartupFolder"), vec![bin("c.lnk", 2, 0)]);
+        w.shortcuts.by_path.insert(
+            r"C:\Startup\c.lnk".into(),
+            ShortcutData {
+                target: r"C:\x.exe".into(),
+                args: String::new(),
+                working_dir: String::new(),
+                show: 1,
+                run_as_admin: false,
+            },
+        );
+        w.reg.put(
+            Hive::LocalMachine,
+            View::Native,
+            &format!(r"{APPROVED}\StartupFolder"),
+            vec![bin("c.lnk", 3, 4)],
+        );
+        w.reg.put(
+            Hive::CurrentUser,
+            View::Native,
+            &format!(r"{APPROVED}\StartupFolder"),
+            vec![bin("c.lnk", 2, 0)],
+        );
         assert_eq!(w.collect()[0].approval, Approval::Enabled { changed: None });
     }
 
     #[test]
     fn hkcu_disabled_overrides_hklm_norecord_and_enabled_for_machine_sources() {
-        let mut w = World::new(&[r"C:\a.exe", r"C:\b.exe", r"C:\c.exe", r"C:\d.exe", r"C:\e.exe"]);
+        let mut w = World::new(&[
+            r"C:\a.exe",
+            r"C:\b.exe",
+            r"C:\c.exe",
+            r"C:\d.exe",
+            r"C:\e.exe",
+        ]);
         w.reg.put(
             Hive::LocalMachine,
             View::Native,
             RUN,
-            vec![sz("NoHklmKey", r"C:\a.exe"), sz("HklmEnabled", r"C:\b.exe"), sz("UnknownOverride", r"C:\e.exe")],
+            vec![
+                sz("NoHklmKey", r"C:\a.exe"),
+                sz("HklmEnabled", r"C:\b.exe"),
+                sz("UnknownOverride", r"C:\e.exe"),
+            ],
         );
         w.reg.put(
             Hive::LocalMachine,
@@ -633,7 +891,13 @@ mod tests {
         w.folders.common = Some(vec![file("common.lnk")]);
         w.shortcuts.by_path.insert(
             r"C:\Startup\common.lnk".into(),
-            ShortcutData { target: r"C:\a.exe".into(), args: String::new(), working_dir: String::new(), show: 1, run_as_admin: false },
+            ShortcutData {
+                target: r"C:\a.exe".into(),
+                args: String::new(),
+                working_dir: String::new(),
+                show: 1,
+                run_as_admin: false,
+            },
         );
 
         // HKLM Run has HklmEnabled = Enabled(6, 0), UnknownOverride = Disabled(3, 1); NoHklmKey is absent (NoRecord).
@@ -660,7 +924,10 @@ mod tests {
             vec![
                 bin("NoHklmKey", 3, 10),
                 bin("HklmEnabled", 3, 20),
-                RegValue { name: "UnknownOverride".into(), data: RegData::Dword(2) },
+                RegValue {
+                    name: "UnknownOverride".into(),
+                    data: RegData::Dword(2),
+                },
             ],
         );
         w.reg.put(
@@ -677,45 +944,129 @@ mod tests {
         );
 
         let list = w.collect();
-        let find = |src: Source, name: &str| list.iter().find(|e| e.source == src && e.name == name).unwrap().approval;
-        assert_eq!(find(Source::RunMachine, "NoHklmKey"), Approval::Disabled { since: Some(10) });
-        assert_eq!(find(Source::RunMachine, "HklmEnabled"), Approval::Disabled { since: Some(20) });
-        assert_eq!(find(Source::RunMachine, "UnknownOverride"), Approval::Unknown);
-        assert_eq!(find(Source::RunMachine32, "W32Enabled"), Approval::Disabled { since: Some(30) });
-        assert_eq!(find(Source::RunMachine32, "W32NoRec"), Approval::Disabled { since: Some(31) });
-        assert_eq!(find(Source::StartupFolderCommon, "common.lnk"), Approval::Disabled { since: Some(40) });
+        let find = |src: Source, name: &str| {
+            list.iter()
+                .find(|e| e.source == src && e.name == name)
+                .unwrap()
+                .approval
+        };
+        assert_eq!(
+            find(Source::RunMachine, "NoHklmKey"),
+            Approval::Disabled { since: Some(10) }
+        );
+        assert_eq!(
+            find(Source::RunMachine, "HklmEnabled"),
+            Approval::Disabled { since: Some(20) }
+        );
+        assert_eq!(
+            find(Source::RunMachine, "UnknownOverride"),
+            Approval::Unknown
+        );
+        assert_eq!(
+            find(Source::RunMachine32, "W32Enabled"),
+            Approval::Disabled { since: Some(30) }
+        );
+        assert_eq!(
+            find(Source::RunMachine32, "W32NoRec"),
+            Approval::Disabled { since: Some(31) }
+        );
+        assert_eq!(
+            find(Source::StartupFolderCommon, "common.lnk"),
+            Approval::Disabled { since: Some(40) }
+        );
     }
 
     #[test]
     fn hklm_approval_applies_when_hkcu_has_no_record_or_key_is_absent() {
         let mut w = World::new(&[r"C:\a.exe", r"C:\b.exe", r"C:\c.exe"]);
-        w.reg.put(Hive::LocalMachine, View::Native, RUN, vec![sz("M", r"C:\a.exe")]);
-        w.reg.put(Hive::LocalMachine, View::Wow32, RUN, vec![sz("W", r"C:\b.exe")]);
+        w.reg.put(
+            Hive::LocalMachine,
+            View::Native,
+            RUN,
+            vec![sz("M", r"C:\a.exe")],
+        );
+        w.reg.put(
+            Hive::LocalMachine,
+            View::Wow32,
+            RUN,
+            vec![sz("W", r"C:\b.exe")],
+        );
         w.folders.common = Some(vec![file("c.lnk")]);
         w.shortcuts.by_path.insert(
             r"C:\Startup\c.lnk".into(),
-            ShortcutData { target: r"C:\c.exe".into(), args: String::new(), working_dir: String::new(), show: 1, run_as_admin: false },
+            ShortcutData {
+                target: r"C:\c.exe".into(),
+                args: String::new(),
+                working_dir: String::new(),
+                show: 1,
+                run_as_admin: false,
+            },
         );
 
         // HKLM has Disabled records; HKCU Run key exists with an unrelated value, Run32 and StartupFolder keys are absent.
-        w.reg.put(Hive::LocalMachine, View::Native, &format!(r"{APPROVED}\Run"), vec![bin("M", 3, 11)]);
-        w.reg.put(Hive::LocalMachine, View::Native, &format!(r"{APPROVED}\Run32"), vec![bin("W", 3, 12)]);
-        w.reg.put(Hive::LocalMachine, View::Native, &format!(r"{APPROVED}\StartupFolder"), vec![bin("c.lnk", 3, 13)]);
-        w.reg.put(Hive::CurrentUser, View::Native, &format!(r"{APPROVED}\Run"), vec![bin("Other", 2, 0)]);
+        w.reg.put(
+            Hive::LocalMachine,
+            View::Native,
+            &format!(r"{APPROVED}\Run"),
+            vec![bin("M", 3, 11)],
+        );
+        w.reg.put(
+            Hive::LocalMachine,
+            View::Native,
+            &format!(r"{APPROVED}\Run32"),
+            vec![bin("W", 3, 12)],
+        );
+        w.reg.put(
+            Hive::LocalMachine,
+            View::Native,
+            &format!(r"{APPROVED}\StartupFolder"),
+            vec![bin("c.lnk", 3, 13)],
+        );
+        w.reg.put(
+            Hive::CurrentUser,
+            View::Native,
+            &format!(r"{APPROVED}\Run"),
+            vec![bin("Other", 2, 0)],
+        );
 
         // Also ensure HKLM never leaks into RunUser or StartupFolderUser when HKCU has no record.
-        w.reg.put(Hive::CurrentUser, View::Native, RUN, vec![sz("M", r"C:\a.exe")]);
+        w.reg.put(
+            Hive::CurrentUser,
+            View::Native,
+            RUN,
+            vec![sz("M", r"C:\a.exe")],
+        );
         w.folders.user = Some(vec![file("c.lnk")]);
         w.shortcuts.by_path.insert(
             r"C:\Startup\c.lnk".into(),
-            ShortcutData { target: r"C:\c.exe".into(), args: String::new(), working_dir: String::new(), show: 1, run_as_admin: false },
+            ShortcutData {
+                target: r"C:\c.exe".into(),
+                args: String::new(),
+                working_dir: String::new(),
+                show: 1,
+                run_as_admin: false,
+            },
         );
 
         let list = w.collect();
-        let find = |src: Source, name: &str| list.iter().find(|e| e.source == src && e.name == name).unwrap().approval;
-        assert_eq!(find(Source::RunMachine, "M"), Approval::Disabled { since: Some(11) });
-        assert_eq!(find(Source::RunMachine32, "W"), Approval::Disabled { since: Some(12) });
-        assert_eq!(find(Source::StartupFolderCommon, "c.lnk"), Approval::Disabled { since: Some(13) });
+        let find = |src: Source, name: &str| {
+            list.iter()
+                .find(|e| e.source == src && e.name == name)
+                .unwrap()
+                .approval
+        };
+        assert_eq!(
+            find(Source::RunMachine, "M"),
+            Approval::Disabled { since: Some(11) }
+        );
+        assert_eq!(
+            find(Source::RunMachine32, "W"),
+            Approval::Disabled { since: Some(12) }
+        );
+        assert_eq!(
+            find(Source::StartupFolderCommon, "c.lnk"),
+            Approval::Disabled { since: Some(13) }
+        );
         assert_eq!(find(Source::RunUser, "M"), Approval::NoRecord);
         assert_eq!(find(Source::StartupFolderUser, "c.lnk"), Approval::NoRecord);
     }
@@ -742,8 +1093,15 @@ mod tests {
         assert_eq!(e.working_dir, r"C:\Program Files\App");
         assert_eq!(e.show, Some(7));
         assert_eq!((e.presence, e.running), (Presence::Found, Running::Yes));
-        assert_eq!(e.file_path.as_deref(), Some(r"C:\Startup\App.lnk"), "it is the shortcut that is opened to start it");
-        assert_eq!(e.command, r#""C:\Program Files\App\app.exe" --tray C:\Users\u\AppData\Roaming"#);
+        assert_eq!(
+            e.file_path.as_deref(),
+            Some(r"C:\Startup\App.lnk"),
+            "it is the shortcut that is opened to start it"
+        );
+        assert_eq!(
+            e.command,
+            r#""C:\Program Files\App\app.exe" --tray C:\Users\u\AppData\Roaming"#
+        );
     }
 
     #[test]
@@ -762,8 +1120,26 @@ mod tests {
     fn a_shortcut_to_a_missing_file_and_one_to_a_non_file_target() {
         let mut w = World::new(&[]);
         w.folders.user = Some(vec![file("Gone.lnk"), file("Uwp.lnk")]);
-        w.shortcuts.by_path.insert(r"C:\Startup\Gone.lnk".into(), ShortcutData { target: r"C:\Gone\g.exe".into(), args: "-x".into(), working_dir: String::new(), show: 1, run_as_admin: false });
-        w.shortcuts.by_path.insert(r"C:\Startup\Uwp.lnk".into(), ShortcutData { target: String::new(), args: String::new(), working_dir: String::new(), show: 1, run_as_admin: false });
+        w.shortcuts.by_path.insert(
+            r"C:\Startup\Gone.lnk".into(),
+            ShortcutData {
+                target: r"C:\Gone\g.exe".into(),
+                args: "-x".into(),
+                working_dir: String::new(),
+                show: 1,
+                run_as_admin: false,
+            },
+        );
+        w.shortcuts.by_path.insert(
+            r"C:\Startup\Uwp.lnk".into(),
+            ShortcutData {
+                target: String::new(),
+                args: String::new(),
+                working_dir: String::new(),
+                show: 1,
+                run_as_admin: false,
+            },
+        );
         let list = w.collect();
         assert_eq!(list[0].presence, Presence::Missing);
         assert_eq!(list[1].presence, Presence::Unknown);
@@ -775,7 +1151,16 @@ mod tests {
         let mut w = World::new(&[]);
         w.files.dirs.insert(path_key(r"C:\Some\Folder"));
         w.folders.user = Some(vec![file("Dir.lnk")]);
-        w.shortcuts.by_path.insert(r"C:\Startup\Dir.lnk".into(), ShortcutData { target: r"C:\Some\Folder".into(), args: String::new(), working_dir: String::new(), show: 1, run_as_admin: false });
+        w.shortcuts.by_path.insert(
+            r"C:\Startup\Dir.lnk".into(),
+            ShortcutData {
+                target: r"C:\Some\Folder".into(),
+                args: String::new(),
+                working_dir: String::new(),
+                show: 1,
+                run_as_admin: false,
+            },
+        );
         assert_eq!(w.collect()[0].presence, Presence::Found);
     }
 
@@ -783,12 +1168,27 @@ mod tests {
     fn generic_hosts_and_broken_commands_are_not_checked_for_running() {
         let rd = r"C:\WINDOWS\system32\rundll32.exe";
         let mut w = World::new(&[rd]);
-        w.reg.put(Hive::LocalMachine, View::Native, RUN, vec![sz("Rd", &format!("{rd} shell32.dll,Foo")), sz("None", ""), sz("Quotes", "\"\"")]);
+        w.reg.put(
+            Hive::LocalMachine,
+            View::Native,
+            RUN,
+            vec![
+                sz("Rd", &format!("{rd} shell32.dll,Foo")),
+                sz("None", ""),
+                sz("Quotes", "\"\""),
+            ],
+        );
         w.processes.0 = vec![rd.into()];
         let list = w.collect();
-        assert_eq!((list[0].presence, list[0].running), (Presence::Found, Running::NotChecked));
+        assert_eq!(
+            (list[0].presence, list[0].running),
+            (Presence::Found, Running::NotChecked)
+        );
         for e in &list[1..] {
-            assert_eq!((e.program.as_str(), e.presence, e.running), ("", Presence::Missing, Running::NotChecked));
+            assert_eq!(
+                (e.program.as_str(), e.presence, e.running),
+                ("", Presence::Missing, Running::NotChecked)
+            );
         }
     }
 
@@ -813,7 +1213,10 @@ mod tests {
         assert_eq!(list[0].name, "a");
         assert_eq!(list[0].program, r"C:\a.exe");
         assert_eq!(list[0].args, "");
-        assert_eq!(list[1].program, "", "too long for CreateProcess: no program");
+        assert_eq!(
+            list[1].program, "",
+            "too long for CreateProcess: no program"
+        );
         assert_eq!(list[2].program, "");
         assert_eq!(list[3].program, "");
         assert_eq!(list[4].presence, Presence::Missing);
@@ -823,20 +1226,53 @@ mod tests {
     fn a_shortcut_that_asks_for_administrator_carries_the_flag() {
         let mut w = World::new(&[r"C:\Tools\t.exe"]);
         w.folders.user = Some(vec![file("Admin.lnk"), file("Plain.lnk")]);
-        let mk = |admin| ShortcutData { target: r"C:\Tools\t.exe".into(), args: String::new(), working_dir: String::new(), show: 1, run_as_admin: admin };
-        w.shortcuts.by_path.insert(r"C:\Startup\Admin.lnk".into(), mk(true));
-        w.shortcuts.by_path.insert(r"C:\Startup\Plain.lnk".into(), mk(false));
+        let mk = |admin| ShortcutData {
+            target: r"C:\Tools\t.exe".into(),
+            args: String::new(),
+            working_dir: String::new(),
+            show: 1,
+            run_as_admin: admin,
+        };
+        w.shortcuts
+            .by_path
+            .insert(r"C:\Startup\Admin.lnk".into(), mk(true));
+        w.shortcuts
+            .by_path
+            .insert(r"C:\Startup\Plain.lnk".into(), mk(false));
         let list = w.collect();
         assert!(list[0].run_as_admin && !list[1].run_as_admin);
         // a registry command never carries it
-        w.reg.put(Hive::CurrentUser, View::Native, RUN, vec![sz("r", r"C:\Tools\t.exe")]);
-        assert!(w.collect().iter().filter(|e| e.source == Source::RunUser).all(|e| !e.run_as_admin));
+        w.reg.put(
+            Hive::CurrentUser,
+            View::Native,
+            RUN,
+            vec![sz("r", r"C:\Tools\t.exe")],
+        );
+        assert!(
+            w.collect()
+                .iter()
+                .filter(|e| e.source == Source::RunUser)
+                .all(|e| !e.run_as_admin)
+        );
     }
 
     #[test]
     fn a_process_whose_path_cannot_be_read_makes_the_same_file_name_a_maybe() {
-        let mut w = World::new(&[r"C:\Apps\elev.exe", r"C:\Apps\other.exe", r"C:\Apps\seen.exe"]);
-        w.reg.put(Hive::CurrentUser, View::Native, RUN, vec![sz("elev", r"C:\Apps\elev.exe"), sz("other", r"C:\Apps\other.exe"), sz("seen", r"C:\Apps\seen.exe")]);
+        let mut w = World::new(&[
+            r"C:\Apps\elev.exe",
+            r"C:\Apps\other.exe",
+            r"C:\Apps\seen.exe",
+        ]);
+        w.reg.put(
+            Hive::CurrentUser,
+            View::Native,
+            RUN,
+            vec![
+                sz("elev", r"C:\Apps\elev.exe"),
+                sz("other", r"C:\Apps\other.exe"),
+                sz("seen", r"C:\Apps\seen.exe"),
+            ],
+        );
         w.processes.0 = vec![r"C:\Apps\seen.exe".into()];
         w.processes.1 = vec!["ELEV.exe".into()];
         let list = w.collect();
@@ -851,32 +1287,58 @@ mod tests {
     fn an_unreadable_process_name_says_nothing_about_a_generic_host() {
         let rd = r"C:\WINDOWS\system32\rundll32.exe";
         let mut w = World::new(&[rd]);
-        w.reg.put(Hive::LocalMachine, View::Native, RUN, vec![sz("Rd", &format!("{rd} x.dll,Go"))]);
+        w.reg.put(
+            Hive::LocalMachine,
+            View::Native,
+            RUN,
+            vec![sz("Rd", &format!("{rd} x.dll,Go"))],
+        );
         w.processes.1 = vec!["rundll32.exe".into()];
         assert_eq!(w.collect()[0].running, Running::NotChecked);
     }
 
     #[test]
-    fn a_runonce_value_whose_name_holds_a_nul_is_not_listed_so_it_is_never_deleted_by_the_wrong_name() {
+    fn a_runonce_value_whose_name_holds_a_nul_is_not_listed_so_it_is_never_deleted_by_the_wrong_name()
+     {
         let mut w = World::new(&[r"C:\a.exe", r"C:\b.exe"]);
-        w.reg.put(Hive::CurrentUser, View::Native, RUNONCE, vec![sz("job\0x", r"C:\a.exe"), sz("job", r"C:\b.exe")]);
+        w.reg.put(
+            Hive::CurrentUser,
+            View::Native,
+            RUNONCE,
+            vec![sz("job\0x", r"C:\a.exe"), sz("job", r"C:\b.exe")],
+        );
         let list = w.collect();
         assert_eq!(list.len(), 1);
-        assert_eq!((list[0].name.as_str(), list[0].program.as_str(), list[0].ordinal), ("job", r"C:\b.exe", 1));
+        assert_eq!(
+            (
+                list[0].name.as_str(),
+                list[0].program.as_str(),
+                list[0].ordinal
+            ),
+            ("job", r"C:\b.exe", 1)
+        );
     }
 
     #[test]
     fn only_a_real_variable_pair_counts_as_one() {
         assert!(has_variable(r"%ProgramFiles%\x.exe"));
         assert!(has_variable(r"C:\x.exe -d %APPDATA%"));
-        assert!(!has_variable(r"C:\a.exe -p 50% -q 20%"), "percent signs around white space are arguments");
+        assert!(
+            !has_variable(r"C:\a.exe -p 50% -q 20%"),
+            "percent signs around white space are arguments"
+        );
         assert!(!has_variable("100%"));
         assert!(!has_variable("%%"));
         assert!(!has_variable(""));
         assert!(has_variable("a%b%c %d"));
         // and the classification: an unfound program with such arguments is missing, not "unknown"
         let mut w = World::new(&[]);
-        w.reg.put(Hive::CurrentUser, View::Native, RUN, vec![sz("p", r"C:\Gone\a.exe -p 50% -q 20%")]);
+        w.reg.put(
+            Hive::CurrentUser,
+            View::Native,
+            RUN,
+            vec![sz("p", r"C:\Gone\a.exe -p 50% -q 20%")],
+        );
         assert_eq!(w.collect()[0].presence, Presence::Missing);
     }
 
@@ -892,13 +1354,28 @@ mod tests {
             Hive::CurrentUser,
             View::Native,
             RUN,
-            vec![sz("A", r"C:\a.exe"), sz("B", r"C:\b.exe"), sz("C", r"C:\c.exe"), sz("D", r"C:\gone.exe"), sz("E", r"C:\a.exe")],
+            vec![
+                sz("A", r"C:\a.exe"),
+                sz("B", r"C:\b.exe"),
+                sz("C", r"C:\c.exe"),
+                sz("D", r"C:\gone.exe"),
+                sz("E", r"C:\a.exe"),
+            ],
         );
-        w.reg.put(Hive::CurrentUser, View::Native, &format!(r"{APPROVED}\Run"), vec![bin("B", 3, 1), bin("C", 9, 0)]);
+        w.reg.put(
+            Hive::CurrentUser,
+            View::Native,
+            &format!(r"{APPROVED}\Run"),
+            vec![bin("B", 3, 1), bin("C", 9, 0)],
+        );
         w.processes.0 = vec![r"C:\a.exe".into()];
         let counts = super::super::model::counts_by_source(&w.collect());
         assert_eq!(counts.len(), Source::ALL.len());
-        let user = counts.iter().find(|(s, _)| *s == Source::RunUser).unwrap().1;
+        let user = counts
+            .iter()
+            .find(|(s, _)| *s == Source::RunUser)
+            .unwrap()
+            .1;
         assert_eq!(user.total, 5);
         assert_eq!(user.enabled, 3, "A, D and E have no record");
         assert_eq!(user.disabled, 1);

@@ -17,7 +17,9 @@ use std::collections::HashSet;
 use std::sync::Mutex;
 
 use windows::Win32::Foundation::HMODULE;
-use windows::Win32::System::LibraryLoader::{GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, GET_MODULE_HANDLE_EX_FLAG_PIN, GetModuleHandleExW};
+use windows::Win32::System::LibraryLoader::{
+    GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, GET_MODULE_HANDLE_EX_FLAG_PIN, GetModuleHandleExW,
+};
 use windows::Win32::System::ProcessStatus::{EnumProcessModulesEx, LIST_MODULES_ALL};
 use windows::Win32::System::Threading::GetCurrentProcess;
 use windows::core::PCWSTR;
@@ -33,7 +35,15 @@ fn loaded() -> Vec<HMODULE> {
         let p = GetCurrentProcess();
         loop {
             let mut need = 0u32;
-            if EnumProcessModulesEx(p, mods.as_mut_ptr(), (mods.len() * size) as u32, &mut need, LIST_MODULES_ALL).is_err() {
+            if EnumProcessModulesEx(
+                p,
+                mods.as_mut_ptr(),
+                (mods.len() * size) as u32,
+                &mut need,
+                LIST_MODULES_ALL,
+            )
+            .is_err()
+            {
                 return Vec::new();
             }
             let n = need as usize / size;
@@ -59,7 +69,14 @@ pub fn pin_loaded() -> usize {
         }
         let mut out = HMODULE::default();
         // by address: the base is inside the module; a module that went away since the list was taken just fails here
-        let ok = unsafe { GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_PIN | GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, PCWSTR(base as *const u16), &mut out) }.is_ok();
+        let ok = unsafe {
+            GetModuleHandleExW(
+                GET_MODULE_HANDLE_EX_FLAG_PIN | GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,
+                PCWSTR(base as *const u16),
+                &mut out,
+            )
+        }
+        .is_ok();
         if ok {
             newly += 1;
         } else {
@@ -93,7 +110,10 @@ mod tests {
             let _ = FreeLibrary(m);
             let _ = FreeLibrary(m);
             let _ = FreeLibrary(m);
-            assert!(GetModuleHandleW(w!("mscms.dll")).is_ok(), "pinned: never unloaded");
+            assert!(
+                GetModuleHandleW(w!("mscms.dll")).is_ok(),
+                "pinned: never unloaded"
+            );
         }
     }
 }

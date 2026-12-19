@@ -89,7 +89,13 @@ pub fn read_once(kind: Kind) -> Option<Power> {
 
 /// Switches the radio on the calling thread and waits for Windows' answer (an MTA thread; a second or two).
 pub fn set_blocking(kind: Kind, on: bool) -> Result<(), String> {
-    let allowed = |s: RadioAccessStatus, what: &str| if s == RadioAccessStatus::Allowed { Ok(()) } else { Err(format!("{what}: Windows said no ({})", s.0)) };
+    let allowed = |s: RadioAccessStatus, what: &str| {
+        if s == RadioAccessStatus::Allowed {
+            Ok(())
+        } else {
+            Err(format!("{what}: Windows said no ({})", s.0))
+        }
+    };
     // `RequestAccessAsync` asks for consent in a UI context. From the switch thread it fails on some Windows versions with
     // RPC_E_CHANGED_MODE ("Cannot change thread mode after it is set", issue 3067, seen on Windows 10 19044), and that error
     // used to stop the switch. It is still asked where it answers, so a PC on which the switch worked takes the same steps
@@ -97,21 +103,31 @@ pub fn set_blocking(kind: Kind, on: bool) -> Result<(), String> {
     // `allowed` checks.
     match Radio::RequestAccessAsync().and_then(|op| op.join()) {
         Ok(access) => allowed(access, "access to the radios")?,
-        Err(e) => log::debug!("radio: the access question was not answered ({e}); switching without it"),
+        Err(e) => {
+            log::debug!("radio: the access question was not answered ({e}); switching without it")
+        }
     }
     let radio = find(kind).ok_or("the machine has no such radio")?;
-    let answer = radio.SetStateAsync(if on { RadioState::On } else { RadioState::Off }).and_then(|op| op.join()).map_err(|e| e.to_string())?;
+    let answer = radio
+        .SetStateAsync(if on { RadioState::On } else { RadioState::Off })
+        .and_then(|op| op.join())
+        .map_err(|e| e.to_string())?;
     allowed(answer, "the switch")
 }
 
 /// The user pressed a radio's button: switches it on a thread of its own and returns at once.
 pub fn set(kind: Kind, on: bool) {
-    let spawned = std::thread::Builder::new().name("rf-radio".into()).spawn(move || {
-        init_mta();
-        if let Err(e) = set_blocking(kind, on) {
-            log::warn!("radio: {kind:?} was not switched {}: {e}", if on { "on" } else { "off" });
-        }
-    });
+    let spawned = std::thread::Builder::new()
+        .name("rf-radio".into())
+        .spawn(move || {
+            init_mta();
+            if let Err(e) = set_blocking(kind, on) {
+                log::warn!(
+                    "radio: {kind:?} was not switched {}: {e}",
+                    if on { "on" } else { "off" }
+                );
+            }
+        });
     if let Err(e) = spawned {
         log::warn!("radio: the thread did not start: {e}");
     }
@@ -155,7 +171,9 @@ mod tests {
     #[test]
     #[ignore = "switches the Wi-Fi radio of the PC it runs on, and back; run by hand"]
     fn the_wifi_radio_is_switched_and_put_back() {
-        let Some(was) = read_once(Kind::WiFi) else { return };
+        let Some(was) = read_once(Kind::WiFi) else {
+            return;
+        };
         let Some(other) = toggled(was) else { return };
         set_blocking(Kind::WiFi, other).expect("the switch");
         let now = read_once(Kind::WiFi);

@@ -70,26 +70,76 @@ pub struct Row {
 
 /// The menu, top to bottom.
 pub fn rows() -> Vec<Row> {
-    let r = |label, icon, act, group| Row { label, icon, act, group };
+    let r = |label, icon, act, group| Row {
+        label,
+        icon,
+        act,
+        group,
+    };
     vec![
-        r(t!("Yüklü uygulamalar"), L::AppWindow, Act::Uri("ms-settings:appsfeatures"), 0),
-        r(t!("Güç seçenekleri"), L::Zap, Act::Uri("ms-settings:powersleep"), 0),
+        r(
+            t!("Yüklü uygulamalar"),
+            L::AppWindow,
+            Act::Uri("ms-settings:appsfeatures"),
+            0,
+        ),
+        r(
+            t!("Güç seçenekleri"),
+            L::Zap,
+            Act::Uri("ms-settings:powersleep"),
+            0,
+        ),
         r(t!("Sistem"), L::Monitor, Act::Uri("ms-settings:about"), 0),
         r(t!("Aygıt Yöneticisi"), L::Cpu, Act::Open("devmgmt.msc"), 0),
         r(t!("Ağ bağlantıları"), L::Network, Act::Open("ncpa.cpl"), 0),
-        r(t!("Disk Yönetimi"), L::HardDrive, Act::Open("diskmgmt.msc"), 0),
-        r(t!("Bilgisayar Yönetimi"), L::Server, Act::Open("compmgmt.msc"), 0),
-        r(t!("Olay Görüntüleyicisi"), L::ScrollText, Act::Open("eventvwr.msc"), 0),
+        r(
+            t!("Disk Yönetimi"),
+            L::HardDrive,
+            Act::Open("diskmgmt.msc"),
+            0,
+        ),
+        r(
+            t!("Bilgisayar Yönetimi"),
+            L::Server,
+            Act::Open("compmgmt.msc"),
+            0,
+        ),
+        r(
+            t!("Olay Görüntüleyicisi"),
+            L::ScrollText,
+            Act::Open("eventvwr.msc"),
+            0,
+        ),
         r(t!("Hizmetler"), L::Cog, Act::Open("services.msc"), 0),
         r(t!("Terminal"), L::Terminal, Act::Open("wt.exe"), 1),
-        r(t!("Terminal (Yönetici)"), L::ShieldCheck, Act::TerminalAdmin, 1),
+        r(
+            t!("Terminal (Yönetici)"),
+            L::ShieldCheck,
+            Act::TerminalAdmin,
+            1,
+        ),
         r(t!("Görev Yöneticisi"), L::Activity, Act::TaskManager, 1),
-        r(t!("Denetim Masası"), L::SlidersHorizontal, Act::Open("control.exe"), 1),
-        r(t!("Windows Ayarları"), L::Settings, Act::Uri("ms-settings:"), 1),
+        r(
+            t!("Denetim Masası"),
+            L::SlidersHorizontal,
+            Act::Open("control.exe"),
+            1,
+        ),
+        r(
+            t!("Windows Ayarları"),
+            L::Settings,
+            Act::Uri("ms-settings:"),
+            1,
+        ),
         r(t!("rustyfiles ayarları"), L::Settings2, Act::OwnSettings, 1),
         r(t!("Dosya yöneticisi"), L::Folder, Act::Files, 2),
         // (the shell's own Run dialog)
-        r(t!("Çalıştır"), L::Play, Act::Open("shell:::{2559a1f3-21d7-11d4-bdaf-00c04f60b9f0}"), 2),
+        r(
+            t!("Çalıştır"),
+            L::Play,
+            Act::Open("shell:::{2559a1f3-21d7-11d4-bdaf-00c04f60b9f0}"),
+            2,
+        ),
         r(t!("Güç"), L::Power, Act::Power, 3),
     ]
 }
@@ -170,7 +220,10 @@ pub fn is_open(cx: &App) -> bool {
 }
 
 pub fn window_ids(cx: &App) -> Vec<WindowId> {
-    cx.try_global::<MenuHost>().and_then(|h| h.made.as_ref().map(|m| m.window)).into_iter().collect()
+    cx.try_global::<MenuHost>()
+        .and_then(|h| h.made.as_ref().map(|m| m.window))
+        .into_iter()
+        .collect()
 }
 
 /// The dock ends: the window goes with it.
@@ -198,7 +251,12 @@ pub fn open(mon: MonId, glass: Rc<RefCell<IslandGlass>>, cx: &mut App) {
 fn basis_of(mon: MonId, cx: &App) -> Option<Basis> {
     let (scale, work) = host::monitor_work(cx)?;
     let glass = host::visible_glass_rect_on(mon, Kind::Left, cx)?;
-    Some(Basis { scale, work, glass, edge: host::dock_edge(cx) })
+    Some(Basis {
+        scale,
+        work,
+        glass,
+        edge: host::dock_edge(cx),
+    })
 }
 
 /// The height the menu may have (logical px): the room above the island, or beside a vertical dock the work area's height (what
@@ -214,7 +272,14 @@ fn room_of(basis: Basis) -> f32 {
 /// left edge (beside a vertical dock, with its top edge). Centred on the logo, it was pushed against the monitor's edge: the logo is
 /// nearer to that edge than half the menu's width.
 fn place_rect(basis: Basis, size: (f32, f32)) -> Rect {
-    geo::place_on_edge(basis.glass, size, basis.scale, geo::Side::Left, basis.work, basis.edge)
+    geo::place_on_edge(
+        basis.glass,
+        size,
+        basis.scale,
+        geo::Side::Left,
+        basis.work,
+        basis.edge,
+    )
 }
 
 fn on_window_close(cx: &mut App) {
@@ -239,20 +304,44 @@ fn open_now(mon: MonId, glass: Rc<RefCell<IslandGlass>>, cx: &mut App) {
     super::app_menu::close(CloseCause::ForegroundLost, cx);
 
     host::set_active(mon, cx);
-    let Some(basis) = basis_of(mon, cx) else { return };
-    let made = cx.try_global::<MenuHost>().and_then(|h| h.made.as_ref().map(|m| (m.handle, m.hwnd)));
+    let Some(basis) = basis_of(mon, cx) else {
+        return;
+    };
+    let made = cx
+        .try_global::<MenuHost>()
+        .and_then(|h| h.made.as_ref().map(|m| (m.handle, m.hwnd)));
     let (handle, hwnd) = match made {
         Some(m) => m,
         None => {
-            let Some((_, _, near)) = popup_win::anchor_basis(cx) else { return };
+            let Some((_, _, near)) = popup_win::anchor_basis(cx) else {
+                return;
+            };
             let display = cx.primary_display().map(|d| d.id());
             let isl = glass.clone();
-            let Some(handle) = popup_win::open_hidden((MIN_WIDTH, 300.0), display, near, basis.scale, on_window_close, move |window, cx| MenuView::new(isl, window, cx), cx) else {
+            let Some(handle) = popup_win::open_hidden(
+                (MIN_WIDTH, 300.0),
+                display,
+                near,
+                basis.scale,
+                on_window_close,
+                move |window, cx| MenuView::new(isl, window, cx),
+                cx,
+            ) else {
                 log::warn!("dock: cannot make the Start menu's pop-up window");
                 return;
             };
-            let Some(hwnd) = handle.update(cx, |_, window, _| crate::look::window::hwnd_of(window)).ok().filter(|h| *h != 0) else { return };
-            host_g(cx).made = Some(Made { handle, hwnd, window: handle.window_id() });
+            let Some(hwnd) = handle
+                .update(cx, |_, window, _| crate::look::window::hwnd_of(window))
+                .ok()
+                .filter(|h| *h != 0)
+            else {
+                return;
+            };
+            host_g(cx).made = Some(Made {
+                handle,
+                hwnd,
+                window: handle.window_id(),
+            });
             (handle, hwnd)
         }
     };
@@ -303,8 +392,12 @@ fn open_now(mon: MonId, glass: Rc<RefCell<IslandGlass>>, cx: &mut App) {
 }
 
 fn reposition_to(size: (f32, f32), cx: &mut App) {
-    let Some(h) = cx.try_global::<MenuHost>() else { return };
-    let (Some(made), true, Some(basis)) = (h.made.as_ref(), h.open, h.basis) else { return };
+    let Some(h) = cx.try_global::<MenuHost>() else {
+        return;
+    };
+    let (Some(made), true, Some(basis)) = (h.made.as_ref(), h.open, h.basis) else {
+        return;
+    };
     let hwnd = made.hwnd;
     let rect = place_rect(basis, size);
     if cx.global::<MenuHost>().rect == rect {
@@ -318,10 +411,21 @@ fn reposition_to(size: (f32, f32), cx: &mut App) {
 }
 
 fn watch_once(serial: u64, cx: &mut App) -> bool {
-    let Some(h) = cx.try_global::<MenuHost>() else { return false };
-    let (Some(made), true) = (h.made.as_ref(), h.open && h.serial == serial) else { return false };
+    let Some(h) = cx.try_global::<MenuHost>() else {
+        return false;
+    };
+    let (Some(made), true) = (h.made.as_ref(), h.open && h.serial == serial) else {
+        return false;
+    };
     let hwnd = made.hwnd;
-    let (rect, opened_at, been_front, was_down, then, mon) = (h.rect, h.opened_at, h.been_front, h.mouse_was_down, h.basis, h.mon);
+    let (rect, opened_at, been_front, was_down, then, mon) = (
+        h.rect,
+        h.opened_at,
+        h.been_front,
+        h.mouse_was_down,
+        h.basis,
+        h.mon,
+    );
     if host::is_fullscreen(cx) {
         close(CloseCause::FullScreen, cx);
         return false;
@@ -333,7 +437,8 @@ fn watch_once(serial: u64, cx: &mut App) -> bool {
     let fg = rf_win::dock::foreground_root();
     let front = fg == hwnd;
     let down = geo::any_button_down();
-    let outside = geo::cursor().is_some_and(|c| geo::outside_click(was_down, down, c, rect, Rect::default()));
+    let outside =
+        geo::cursor().is_some_and(|c| geo::outside_click(was_down, down, c, rect, Rect::default()));
     {
         let h = cx.global_mut::<MenuHost>();
         h.been_front |= front;
@@ -353,8 +458,12 @@ fn watch_once(serial: u64, cx: &mut App) -> bool {
 
 /// Puts the menu away (eased out, then hidden). Does nothing when none is open.
 pub fn close(cause: CloseCause, cx: &mut App) {
-    let Some(h) = cx.try_global::<MenuHost>() else { return };
-    let (true, Some(made)) = (h.open, h.made.as_ref()) else { return };
+    let Some(h) = cx.try_global::<MenuHost>() else {
+        return;
+    };
+    let (true, Some(made)) = (h.open, h.made.as_ref()) else {
+        return;
+    };
     let (hwnd, handle, previous) = (made.hwnd, made.handle, h.previous);
     let animate = crate::settings::animations();
     {
@@ -367,7 +476,9 @@ pub fn close(cause: CloseCause, cx: &mut App) {
     let restore = cause.restores_foreground();
     cx.spawn(async move |cx| {
         if animate {
-            cx.background_executor().timer(Duration::from_millis(u64::from(geo::ANIM_MS) + 20)).await;
+            cx.background_executor()
+                .timer(Duration::from_millis(u64::from(geo::ANIM_MS) + 20))
+                .await;
         }
         if cx.update(|cx| is_open(cx)) {
             return;
@@ -377,7 +488,8 @@ pub fn close(cause: CloseCause, cx: &mut App) {
         cx.update(|cx| {
             let _ = handle.update(cx, |v, _, cx| v.on_hidden(cx));
         });
-        if restore && let Some(target) = geo::restore_to(previous, fg, hwnd, geo::exists(previous)) {
+        if restore && let Some(target) = geo::restore_to(previous, fg, hwnd, geo::exists(previous))
+        {
             geo::give_back(target);
         }
     })
@@ -449,7 +561,9 @@ impl MenuView {
     fn on_shown(&mut self, dark: bool, window: &mut Window, cx: &mut Context<Self>) {
         if self.popup.is_none() && self.shown {
             self.popup = Some(PopupGlass::start_dock_panel(self.hwnd, dark));
-            self._watch = Some(glass_watch::watch(cx, |this: &mut Self| this.popup.as_mut()));
+            self._watch = Some(glass_watch::watch(cx, |this: &mut Self| {
+                this.popup.as_mut()
+            }));
         }
         window.focus(&self.focus, cx);
         cx.notify();
@@ -484,10 +598,19 @@ impl MenuView {
         let row_px = px(13.);
         let widest = labels
             .iter()
-            .map(|l| f32::from(window.text_system().layout_line(*l, row_px, &[style.to_run(l.len())], None).width))
+            .map(|l| {
+                f32::from(
+                    window
+                        .text_system()
+                        .layout_line(*l, row_px, &[style.to_run(l.len())], None)
+                        .width,
+                )
+            })
             .fold(0.0f32, f32::max);
         // column padding + row padding + icon + gap + slack
-        (widest + 2.0 * PAD + 2.0 * 10.0 + 18.0 + 10.0 + 4.0).max(at_least).min(max_w.max(at_least))
+        (widest + 2.0 * PAD + 2.0 * 10.0 + 18.0 + 10.0 + 4.0)
+            .max(at_least)
+            .min(max_w.max(at_least))
     }
 
     fn desired_size(&self, room: f32, max_w: f32, window: &Window) -> (f32, f32) {
@@ -502,11 +625,20 @@ impl MenuView {
                 let mut labels = vec![t!("Geri")];
                 labels.extend(self.power_items.iter().map(|&a| power_label(a)));
                 let w = Self::fit_w(&labels, MIN_WIDTH, max_w, window);
-                let h = ((1 + self.power_items.len()) as f32 * ROW_H + SEPARATOR_H + 2.0 * PAD + FIT_SLACK).min(room.max(ROW_H * 3.0));
+                let h = ((1 + self.power_items.len()) as f32 * ROW_H
+                    + SEPARATOR_H
+                    + 2.0 * PAD
+                    + FIT_SLACK)
+                    .min(room.max(ROW_H * 3.0));
                 (w, h)
             }
             PowerMenu::Confirming(action) => {
-                let w = Self::fit_w(&[power_label(action), t!("Emin misiniz?")], CONFIRM_WIDTH, max_w, window);
+                let w = Self::fit_w(
+                    &[power_label(action), t!("Emin misiniz?")],
+                    CONFIRM_WIDTH,
+                    max_w,
+                    window,
+                );
                 (w, CONFIRM_HEIGHT.min(room.max(CONFIRM_HEIGHT)))
             }
         }
@@ -520,7 +652,9 @@ impl MenuView {
                 self.power_since = Some(Instant::now());
                 self.confirm_yes = false;
                 self._grace = Some(cx.spawn(async move |this, cx| {
-                    cx.background_executor().timer(Duration::from_millis(power::CONFIRM_GRACE_MS + 20)).await;
+                    cx.background_executor()
+                        .timer(Duration::from_millis(power::CONFIRM_GRACE_MS + 20))
+                        .await;
                     let _ = this.update(cx, |_, cx| cx.notify());
                 }));
             }
@@ -538,13 +672,19 @@ impl MenuView {
     }
 
     fn yes_counts(&self) -> bool {
-        self.power_since.is_some_and(|t| power::yes_counts(t.elapsed().as_millis() as u64))
+        self.power_since
+            .is_some_and(|t| power::yes_counts(t.elapsed().as_millis() as u64))
     }
 
     fn open_in_shell(path: PathBuf) {
         rf_win::look::win::allow_any_foreground();
         std::thread::spawn(move || {
-            if rf_win::sta::call(Duration::from_secs(15), move || rf_win::openrules::open(&path)).and_then(Result::ok).is_none() {
+            if rf_win::sta::call(Duration::from_secs(15), move || {
+                rf_win::openrules::open(&path)
+            })
+            .and_then(Result::ok)
+            .is_none()
+            {
                 log::warn!("dock: a system tool could not be opened");
             }
         });
@@ -571,7 +711,10 @@ impl MenuView {
             }
             Act::TerminalAdmin => {
                 rf_win::look::win::allow_any_foreground();
-                let app = AppEntry { name: "Terminal".to_string(), id: "Microsoft.WindowsTerminal_8wekyb3d8bbwe!App".to_string() };
+                let app = AppEntry {
+                    name: "Terminal".to_string(),
+                    id: "Microsoft.WindowsTerminal_8wekyb3d8bbwe!App".to_string(),
+                };
                 cx.background_spawn(async move {
                     if let Err(e) = startapps::launch_as_admin(&app) {
                         log::warn!("dock: Terminal (admin) could not be started: {e:#}");
@@ -606,7 +749,9 @@ impl MenuView {
         if !self.live() {
             return;
         }
-        let (menu, step) = self.power.choose(action, super::skip_power_confirmation(cx));
+        let (menu, step) = self
+            .power
+            .choose(action, super::skip_power_confirmation(cx));
         self.set_power(menu, window, cx);
         self.run_power(step, cx);
     }
@@ -653,17 +798,20 @@ impl MenuView {
                     }
                     "down" => {
                         self.hot = step_index(self.hot, 1, n);
-                        self.scroll.scroll_to_item(scroll_child_index(&self.rows, self.hot));
+                        self.scroll
+                            .scroll_to_item(scroll_child_index(&self.rows, self.hot));
                         cx.notify();
                     }
                     "up" => {
                         self.hot = step_index(self.hot, -1, n);
-                        self.scroll.scroll_to_item(scroll_child_index(&self.rows, self.hot));
+                        self.scroll
+                            .scroll_to_item(scroll_child_index(&self.rows, self.hot));
                         cx.notify();
                     }
                     "tab" => {
                         self.hot = step_index(self.hot, if shift { -1 } else { 1 }, n);
-                        self.scroll.scroll_to_item(scroll_child_index(&self.rows, self.hot));
+                        self.scroll
+                            .scroll_to_item(scroll_child_index(&self.rows, self.hot));
                         cx.notify();
                     }
                     "home" => {
@@ -673,7 +821,8 @@ impl MenuView {
                     }
                     "end" => {
                         self.hot = n.saturating_sub(1);
-                        self.scroll.scroll_to_item(scroll_child_index(&self.rows, self.hot));
+                        self.scroll
+                            .scroll_to_item(scroll_child_index(&self.rows, self.hot));
                         cx.notify();
                     }
                     _ => {}
@@ -683,7 +832,9 @@ impl MenuView {
                 // index 0 is the "Back" row; 1..=len are the power actions
                 let total = 1 + self.power_items.len();
                 match key {
-                    "escape" | "left" | "backspace" => self.set_power(PowerMenu::Closed, window, cx),
+                    "escape" | "left" | "backspace" => {
+                        self.set_power(PowerMenu::Closed, window, cx)
+                    }
                     "down" => {
                         self.power_hi = step_index(self.power_hi, 1, total);
                         cx.notify();
@@ -693,7 +844,8 @@ impl MenuView {
                         cx.notify();
                     }
                     "tab" => {
-                        self.power_hi = step_index(self.power_hi, if shift { -1 } else { 1 }, total);
+                        self.power_hi =
+                            step_index(self.power_hi, if shift { -1 } else { 1 }, total);
                         cx.notify();
                     }
                     "home" => {
@@ -734,23 +886,51 @@ impl Render for MenuView {
         }
         let (pal, _) = host::frame_palette(&self.island, window);
         let dark = pal.mix < 0.5;
-        let fill = glass_watch::dock_panel_fill(dark, self.popup.as_ref().is_none_or(|g| g.fallback()));
+        let fill =
+            glass_watch::dock_panel_fill(dark, self.popup.as_ref().is_none_or(|g| g.fallback()));
         let frame = match self.anim {
-            Some((t, opening)) => geo::frame(t.elapsed().as_millis() as u32, opening, crate::settings::animations()),
-            None => geo::Frame { opacity: 1.0, drop_px: 0.0, done: true },
+            Some((t, opening)) => geo::frame(
+                t.elapsed().as_millis() as u32,
+                opening,
+                crate::settings::animations(),
+            ),
+            None => geo::Frame {
+                opacity: 1.0,
+                drop_px: 0.0,
+                done: true,
+            },
         };
         if !frame.done {
             window.request_animation_frame();
         }
-        let (hover, pressed, text, line) = (pal.hover_fill().hsla(), pal.pressed_fill().hsla(), pal.text().hsla(), pal.separator().hsla());
+        let (hover, pressed, text, line) = (
+            pal.hover_fill().hsla(),
+            pal.pressed_fill().hsla(),
+            pal.text().hsla(),
+            pal.separator().hsla(),
+        );
         let field = pal.field_fill().hsla();
 
         let body: AnyElement = match self.power {
             PowerMenu::Closed => {
-                let mut col = v_flex().id("sys-menu-list").w_full().flex_1().min_h_0().overflow_y_scroll().track_scroll(&self.scroll);
+                let mut col = v_flex()
+                    .id("sys-menu-list")
+                    .w_full()
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .track_scroll(&self.scroll);
                 for (i, row) in self.rows.iter().enumerate() {
                     if i > 0 && self.rows[i - 1].group != row.group {
-                        col = col.child(div().h(px(SEPARATOR_H)).flex_shrink_0().flex().items_center().px(px(6.)).child(div().h(px(1.)).w_full().bg(line)));
+                        col = col.child(
+                            div()
+                                .h(px(SEPARATOR_H))
+                                .flex_shrink_0()
+                                .flex()
+                                .items_center()
+                                .px(px(6.))
+                                .child(div().h(px(1.)).w_full().bg(line)),
+                        );
                     }
                     let act = row.act;
                     col = col.child(
@@ -764,7 +944,15 @@ impl Render for MenuView {
                             .rounded(px(8.))
                             .cursor_pointer()
                             .when(self.hot == i, move |d| d.bg(hover))
-                            .child(div().size(px(18.)).flex_shrink_0().flex().items_center().justify_center().child(Icon::new(row.icon).size(px(16.)).text_color(text)))
+                            .child(
+                                div()
+                                    .size(px(18.))
+                                    .flex_shrink_0()
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .child(Icon::new(row.icon).size(px(16.)).text_color(text)),
+                            )
                             .child(div().flex_1().min_w_0().truncate().child(row.label))
                             .on_hover(cx.listener(move |this, on: &bool, _, cx| {
                                 if *on && this.hot != i {
@@ -772,13 +960,26 @@ impl Render for MenuView {
                                     cx.notify();
                                 }
                             }))
-                            .on_click(cx.listener(move |this, _, window, cx| this.choose_main(act, window, cx))),
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.choose_main(act, window, cx)
+                            })),
                     );
                 }
-                v_flex().size_full().p(px(PAD)).opacity(frame.opacity).mt(px(frame.drop_px)).child(col).into_any_element()
+                v_flex()
+                    .size_full()
+                    .p(px(PAD))
+                    .opacity(frame.opacity)
+                    .mt(px(frame.drop_px))
+                    .child(col)
+                    .into_any_element()
             }
             PowerMenu::Open => {
-                let mut col = v_flex().id("sys-power-list").w_full().flex_1().min_h_0().overflow_y_scroll();
+                let mut col = v_flex()
+                    .id("sys-power-list")
+                    .w_full()
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll();
                 col = col.child(
                     h_flex()
                         .id("sys-power-back")
@@ -790,7 +991,15 @@ impl Render for MenuView {
                         .rounded(px(8.))
                         .cursor_pointer()
                         .when(self.power_hi == 0, move |d| d.bg(hover))
-                        .child(div().size(px(18.)).flex_shrink_0().flex().items_center().justify_center().child(Icon::new(L::ArrowLeft).size(px(16.)).text_color(text)))
+                        .child(
+                            div()
+                                .size(px(18.))
+                                .flex_shrink_0()
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .child(Icon::new(L::ArrowLeft).size(px(16.)).text_color(text)),
+                        )
                         .child(div().flex_1().min_w_0().truncate().child(t!("Geri")))
                         .on_hover(cx.listener(|this, on: &bool, _, cx| {
                             if *on && this.power_hi != 0 {
@@ -798,9 +1007,19 @@ impl Render for MenuView {
                                 cx.notify();
                             }
                         }))
-                        .on_click(cx.listener(|this, _, window, cx| this.set_power(PowerMenu::Closed, window, cx))),
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.set_power(PowerMenu::Closed, window, cx)
+                        })),
                 );
-                col = col.child(div().h(px(SEPARATOR_H)).flex_shrink_0().flex().items_center().px(px(6.)).child(div().h(px(1.)).w_full().bg(line)));
+                col = col.child(
+                    div()
+                        .h(px(SEPARATOR_H))
+                        .flex_shrink_0()
+                        .flex()
+                        .items_center()
+                        .px(px(6.))
+                        .child(div().h(px(1.)).w_full().bg(line)),
+                );
                 for (i, &action) in self.power_items.iter().enumerate() {
                     let hi_ix = i + 1;
                     col = col.child(
@@ -814,23 +1033,54 @@ impl Render for MenuView {
                             .rounded(px(8.))
                             .cursor_pointer()
                             .when(self.power_hi == hi_ix, move |d| d.bg(hover))
-                            .child(div().size(px(18.)).flex_shrink_0().flex().items_center().justify_center().child(Icon::new(power_icon(action)).size(px(16.)).text_color(text)))
-                            .child(div().flex_1().min_w_0().truncate().child(power_label(action)))
+                            .child(
+                                div()
+                                    .size(px(18.))
+                                    .flex_shrink_0()
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .child(
+                                        Icon::new(power_icon(action))
+                                            .size(px(16.))
+                                            .text_color(text),
+                                    ),
+                            )
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .truncate()
+                                    .child(power_label(action)),
+                            )
                             .on_hover(cx.listener(move |this, on: &bool, _, cx| {
                                 if *on && this.power_hi != hi_ix {
                                     this.power_hi = hi_ix;
                                     cx.notify();
                                 }
                             }))
-                            .on_click(cx.listener(move |this, _, window, cx| this.choose_power(action, window, cx))),
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.choose_power(action, window, cx)
+                            })),
                     );
                 }
-                v_flex().size_full().p(px(PAD)).opacity(frame.opacity).mt(px(frame.drop_px)).child(col).into_any_element()
+                v_flex()
+                    .size_full()
+                    .p(px(PAD))
+                    .opacity(frame.opacity)
+                    .mt(px(frame.drop_px))
+                    .child(col)
+                    .into_any_element()
             }
             PowerMenu::Confirming(action) => {
                 let counts = self.yes_counts();
                 let yes_on = self.confirm_yes;
-                let answer = |id: &'static str, label: &'static str, yes: bool, hot: bool, faint: bool, cx: &mut Context<Self>| {
+                let answer = |id: &'static str,
+                              label: &'static str,
+                              yes: bool,
+                              hot: bool,
+                              faint: bool,
+                              cx: &mut Context<Self>| {
                     div()
                         .id(id)
                         .flex_1()
@@ -843,7 +1093,9 @@ impl Render for MenuView {
                         .when(faint, |d| d.opacity(0.45))
                         .when(!faint, |d| d.cursor_pointer().hover(move |s| s.bg(pressed)))
                         .child(label)
-                        .on_click(cx.listener(move |this, _, window, cx| this.answer_power(yes, window, cx)))
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.answer_power(yes, window, cx)
+                        }))
                 };
                 let no_button = answer("sys-power-no", t!("Hayır"), false, !yes_on, false, cx);
                 let yes_button = answer("sys-power-yes", t!("Evet"), true, yes_on, !counts, cx);
@@ -854,9 +1106,20 @@ impl Render for MenuView {
                     .justify_center()
                     .opacity(frame.opacity)
                     .mt(px(frame.drop_px))
-                    .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).child(power_label(action)))
+                    .child(
+                        div()
+                            .text_sm()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(power_label(action)),
+                    )
                     .child(div().text_sm().child(t!("Emin misiniz?")))
-                    .child(h_flex().gap_2().mt(px(4.)).child(no_button).child(yes_button))
+                    .child(
+                        h_flex()
+                            .gap_2()
+                            .mt(px(4.))
+                            .child(no_button)
+                            .child(yes_button),
+                    )
                     .into_any_element()
             }
         };
@@ -871,7 +1134,20 @@ impl Render for MenuView {
             .track_focus(&self.focus)
             .on_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
                 let key = ev.keystroke.key.as_str();
-                if matches!(key, "escape" | "enter" | "space" | "down" | "up" | "left" | "right" | "backspace" | "tab" | "home" | "end") {
+                if matches!(
+                    key,
+                    "escape"
+                        | "enter"
+                        | "space"
+                        | "down"
+                        | "up"
+                        | "left"
+                        | "right"
+                        | "backspace"
+                        | "tab"
+                        | "home"
+                        | "end"
+                ) {
                     cx.stop_propagation();
                     this.key(key, ev.keystroke.modifiers.shift, window, cx);
                 }
@@ -891,7 +1167,20 @@ mod tests {
         let rows = rows();
         // (the labels are looked up in the display language of the moment: compare what does not depend on it)
         let acts: Vec<Act> = rows.iter().map(|r| r.act).collect();
-        for want in [Act::Open("devmgmt.msc"), Act::Open("diskmgmt.msc"), Act::Open("compmgmt.msc"), Act::Open("eventvwr.msc"), Act::Open("ncpa.cpl"), Act::Uri("ms-settings:appsfeatures"), Act::Uri("ms-settings:"), Act::TaskManager, Act::TerminalAdmin, Act::OwnSettings, Act::Files, Act::Power] {
+        for want in [
+            Act::Open("devmgmt.msc"),
+            Act::Open("diskmgmt.msc"),
+            Act::Open("compmgmt.msc"),
+            Act::Open("eventvwr.msc"),
+            Act::Open("ncpa.cpl"),
+            Act::Uri("ms-settings:appsfeatures"),
+            Act::Uri("ms-settings:"),
+            Act::TaskManager,
+            Act::TerminalAdmin,
+            Act::OwnSettings,
+            Act::Files,
+            Act::Power,
+        ] {
             assert!(acts.contains(&want), "{want:?}");
         }
         for (i, a) in acts.iter().enumerate() {
@@ -907,7 +1196,10 @@ mod tests {
     #[test]
     fn the_height_counts_the_rows_the_groups_and_the_padding() {
         let rows = rows();
-        assert_eq!(height(&rows, 34.0), rows.len() as f32 * 34.0 + 3.0 * SEPARATOR_H + 2.0 * PAD);
+        assert_eq!(
+            height(&rows, 34.0),
+            rows.len() as f32 * 34.0 + 3.0 * SEPARATOR_H + 2.0 * PAD
+        );
         assert_eq!(height(&rows[..2], 34.0), 2.0 * 34.0 + 2.0 * PAD);
     }
 
@@ -920,6 +1212,9 @@ mod tests {
         // Group 0 has 9 rows (indices 0..=8), so index 9 (Terminal, group 1) has 1 separator before it.
         assert_eq!(scroll_child_index(&rows, 9), 10);
         // Last row (Power, group 3) has 3 separators before it.
-        assert_eq!(scroll_child_index(&rows, rows.len() - 1), rows.len() - 1 + 3);
+        assert_eq!(
+            scroll_child_index(&rows, rows.len() - 1),
+            rows.len() - 1 + 3
+        );
     }
 }

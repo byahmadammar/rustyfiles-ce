@@ -36,7 +36,10 @@ pub fn duration_100ns_reader<R: Read + Seek>(r: &mut R, file_len: u64) -> Option
     if head[0..4] == [0x1A, 0x45, 0xDF, 0xA3] {
         return parse_matroska(r, file_len);
     }
-    if matches!(&head[4..8], b"ftyp" | b"moov" | b"mdat" | b"free" | b"skip" | b"wide" | b"pnot" | b"uuid") {
+    if matches!(
+        &head[4..8],
+        b"ftyp" | b"moov" | b"mdat" | b"free" | b"skip" | b"wide" | b"pnot" | b"uuid"
+    ) {
         return parse_isobmff(r, file_len);
     }
     None
@@ -139,7 +142,9 @@ fn parse_moov<R: Read + Seek>(r: &mut R, start: u64, end: u64) -> Option<u64> {
                         let mut b = [0u8; 31];
                         r.read_exact(&mut b).ok()?;
                         let ts = u32::from_be_bytes([b[19], b[20], b[21], b[22]]);
-                        let d = u64::from_be_bytes([b[23], b[24], b[25], b[26], b[27], b[28], b[29], b[30]]);
+                        let d = u64::from_be_bytes([
+                            b[23], b[24], b[25], b[26], b[27], b[28], b[29], b[30],
+                        ]);
                         if d == u64::MAX {
                             return None;
                         }
@@ -263,7 +268,11 @@ fn read_ebml_uint<R: Read>(r: &mut R, size: u64) -> Option<u64> {
     if n > 0 {
         r.read_exact(&mut buf[..n]).ok()?;
     }
-    Some(buf[..n].iter().fold(0u64, |acc, &b| (acc << 8) | u64::from(b)))
+    Some(
+        buf[..n]
+            .iter()
+            .fold(0u64, |acc, &b| (acc << 8) | u64::from(b)),
+    )
 }
 
 fn read_ebml_float<R: Read>(r: &mut R, size: u64) -> Option<f64> {
@@ -386,8 +395,8 @@ mod tests {
     use std::io::Cursor;
 
     use super::{
-        EBML_ID_CLUSTER, EBML_ID_DURATION, EBML_ID_HEADER, EBML_ID_INFO, EBML_ID_SEGMENT, EBML_ID_TIMESTAMP_SCALE,
-        duration_100ns_reader,
+        EBML_ID_CLUSTER, EBML_ID_DURATION, EBML_ID_HEADER, EBML_ID_INFO, EBML_ID_SEGMENT,
+        EBML_ID_TIMESTAMP_SCALE, duration_100ns_reader,
     };
 
     fn parse(bytes: &[u8]) -> Option<u64> {
@@ -493,13 +502,19 @@ mod tests {
         assert_eq!(parse(&mkv), Some(60_000_000));
 
         // f32 + default TimestampScale (1 ms; 3_500.0 => 3.5s)
-        let webm = mkv_file(&[ebml_elem(EBML_ID_INFO, &ebml_elem(EBML_ID_DURATION, &3_500.0f32.to_be_bytes()))]);
+        let webm = mkv_file(&[ebml_elem(
+            EBML_ID_INFO,
+            &ebml_elem(EBML_ID_DURATION, &3_500.0f32.to_be_bytes()),
+        )]);
         assert_eq!(parse(&webm), Some(35_000_000));
 
         // Info placed after Cluster: bail immediately -> None (fallback to OS)
         let after_cluster = mkv_file(&[
             ebml_elem(EBML_ID_CLUSTER, &[0u8; 16]),
-            ebml_elem(EBML_ID_INFO, &ebml_elem(EBML_ID_DURATION, &5_000.0f64.to_be_bytes())),
+            ebml_elem(
+                EBML_ID_INFO,
+                &ebml_elem(EBML_ID_DURATION, &5_000.0f64.to_be_bytes()),
+            ),
         ]);
         assert_eq!(parse(&after_cluster), None);
     }
@@ -509,7 +524,10 @@ mod tests {
         assert_eq!(parse(&[]), None);
         assert_eq!(parse(&[0u8; 64]), None);
         assert_eq!(parse(b"RIFF\x24\0\0\0WAVEfmt \x10\0\0\0"), None);
-        assert_eq!(parse(b"fLaC\0\0\0\x220123456789012345678901234567890123"), None);
+        assert_eq!(
+            parse(b"fLaC\0\0\0\x220123456789012345678901234567890123"),
+            None
+        );
         // Zero-size box looping guard
         let mut loop_box = iso_box(b"ftyp", b"isom\0\0\0\0");
         loop_box.extend_from_slice(&[0, 0, 0, 0, b'f', b'r', b'e', b'e']);

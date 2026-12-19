@@ -34,10 +34,18 @@ fn make(s: &Spec) -> PathBuf {
         return out;
     }
     let tmp = out.with_extension("part.mov");
-    let tmp = tmp.with_file_name(format!("{}{:?}-{}", std::process::id(), std::thread::current().id(), tmp.file_name().unwrap().to_string_lossy()));
+    let tmp = tmp.with_file_name(format!(
+        "{}{:?}-{}",
+        std::process::id(),
+        std::thread::current().id(),
+        tmp.file_name().unwrap().to_string_lossy()
+    ));
     let status = Command::new("ffmpeg")
         .args(["-y", "-v", "error", "-f", "lavfi", "-i"])
-        .arg(format!("testsrc2=size={}x{}:rate={}", s.size.0, s.size.1, s.rate))
+        .arg(format!(
+            "testsrc2=size={}x{}:rate={}",
+            s.size.0, s.size.1, s.rate
+        ))
         .args(["-frames:v", &s.frames.to_string(), "-pix_fmt", s.pix_fmt])
         .args(s.enc)
         .args(["-f", "mov"])
@@ -54,13 +62,25 @@ fn make(s: &Spec) -> PathBuf {
 }
 
 fn reference(path: &Path, fmt: &str) -> Vec<u8> {
-    let o = Command::new("ffmpeg").args(["-v", "error", "-i"]).arg(path).args(["-f", "rawvideo", "-pix_fmt", fmt, "-"]).stderr(Stdio::inherit()).output().expect("ffmpeg");
+    let o = Command::new("ffmpeg")
+        .args(["-v", "error", "-i"])
+        .arg(path)
+        .args(["-f", "rawvideo", "-pix_fmt", fmt, "-"])
+        .stderr(Stdio::inherit())
+        .output()
+        .expect("ffmpeg");
     assert!(o.status.success());
     o.stdout
 }
 
 fn reference_raw(path: &Path, fmt: &str) -> Vec<u8> {
-    let o = Command::new("ffmpeg").args(["-v", "error", "-f", "dnxhd", "-i"]).arg(path).args(["-f", "rawvideo", "-pix_fmt", fmt, "-"]).stderr(Stdio::inherit()).output().expect("ffmpeg");
+    let o = Command::new("ffmpeg")
+        .args(["-v", "error", "-f", "dnxhd", "-i"])
+        .arg(path)
+        .args(["-f", "rawvideo", "-pix_fmt", fmt, "-"])
+        .stderr(Stdio::inherit())
+        .output()
+        .expect("ffmpeg");
     assert!(o.status.success());
     o.stdout
 }
@@ -69,7 +89,11 @@ fn decode_all(path: &Path, threads: usize) -> Vec<Picture> {
     let mut f = File::open(path).unwrap();
     let movie = rustdecoder::container::read(&mut f).unwrap();
     let track = movie.video().unwrap();
-    assert!(dnx::is_dnx_fourcc(&track.fourcc), "tag {:?}", String::from_utf8_lossy(&track.fourcc));
+    assert!(
+        dnx::is_dnx_fourcc(&track.fourcc),
+        "tag {:?}",
+        String::from_utf8_lossy(&track.fourcc)
+    );
     let dec = DnxDecoder::new(threads);
     let mut buf = Vec::new();
     let mut out = Vec::new();
@@ -83,7 +107,14 @@ fn decode_all(path: &Path, threads: usize) -> Vec<Picture> {
 }
 
 /// (max error, mean error, count of different samples) of one plane; `wide` samples are 16 bit.
-fn plane_err(ours: &[u16], stride: usize, w: usize, h: usize, theirs: &[u8], wide: bool) -> (i32, f64, usize) {
+fn plane_err(
+    ours: &[u16],
+    stride: usize,
+    w: usize,
+    h: usize,
+    theirs: &[u8],
+    wide: bool,
+) -> (i32, f64, usize) {
     let mut max = 0;
     let mut sum = 0u64;
     let mut n = 0;
@@ -113,7 +144,11 @@ fn compare(s: &Spec) -> i32 {
     let pics = decode_all(&path, 1);
     let par = decode_all(&path, 0);
     for (a, b) in pics.iter().zip(&par) {
-        assert!(a.y == b.y && a.u == b.u && a.v == b.v, "{}: parallel decoding differs from single threaded", s.name);
+        assert!(
+            a.y == b.y && a.u == b.u && a.v == b.v,
+            "{}: parallel decoding differs from single threaded",
+            s.name
+        );
     }
     let theirs = reference(&path, s.pix_fmt);
     let wide = s.pix_fmt.contains("p10") || s.pix_fmt.contains("p12");
@@ -124,14 +159,33 @@ fn compare(s: &Spec) -> i32 {
         (a as usize, b as usize)
     };
     let frame_bytes = (w * h + 2 * cw * ch) * bps;
-    assert_eq!(theirs.len(), frame_bytes * pics.len(), "{}: ffmpeg frame count", s.name);
+    assert_eq!(
+        theirs.len(),
+        frame_bytes * pics.len(),
+        "{}: ffmpeg frame count",
+        s.name
+    );
     let mut worst = [(0, 0.0, 0usize); 3];
     for (i, p) in pics.iter().enumerate() {
         let f = &theirs[i * frame_bytes..][..frame_bytes];
         let e = [
             plane_err(&p.y, p.stride_y, w, h, &f[..w * h * bps], wide),
-            plane_err(&p.u, p.stride_c, cw, ch, &f[w * h * bps..][..cw * ch * bps], wide),
-            plane_err(&p.v, p.stride_c, cw, ch, &f[(w * h + cw * ch) * bps..][..cw * ch * bps], wide),
+            plane_err(
+                &p.u,
+                p.stride_c,
+                cw,
+                ch,
+                &f[w * h * bps..][..cw * ch * bps],
+                wide,
+            ),
+            plane_err(
+                &p.v,
+                p.stride_c,
+                cw,
+                ch,
+                &f[(w * h + cw * ch) * bps..][..cw * ch * bps],
+                wide,
+            ),
         ];
         for k in 0..3 {
             worst[k].0 = worst[k].0.max(e[k].0);
@@ -141,13 +195,23 @@ fn compare(s: &Spec) -> i32 {
     }
     let max = worst.iter().map(|e| e.0).max().unwrap();
     let total = (w * h + 2 * cw * ch) * pics.len();
-    let fmt = |e: &(i32, f64, usize)| if e.2 == 0 { "exact".to_string() } else { format!("max {} mean {:.5}", e.0, e.1) };
+    let fmt = |e: &(i32, f64, usize)| {
+        if e.2 == 0 {
+            "exact".to_string()
+        } else {
+            format!("max {} mean {:.5}", e.0, e.1)
+        }
+    };
     let diff: usize = worst.iter().map(|e| e.2).sum();
     // the header of the first frame, for the table
     let mut f = File::open(&path).unwrap();
     let movie = rustdecoder::container::read(&mut f).unwrap();
     let mut buf = Vec::new();
-    movie.video().unwrap().read_sample(&mut f, 0, &mut buf).unwrap();
+    movie
+        .video()
+        .unwrap()
+        .read_sample(&mut f, 0, &mut buf)
+        .unwrap();
     let hdr = dnx::parse_header(&buf).unwrap();
     println!(
         "| {:<14} | {:>4}x{:<4} | CID {} | {:>2} bit {} | {:<11} | {} | {} | {} | {:.3}% |",
@@ -156,7 +220,11 @@ fn compare(s: &Spec) -> i32 {
         h,
         hdr.cid,
         hdr.bits,
-        if hdr.interlaced { "interlaced" } else { "progressive" },
+        if hdr.interlaced {
+            "interlaced"
+        } else {
+            "progressive"
+        },
         s.pix_fmt,
         fmt(&worst[0]),
         fmt(&worst[1]),
@@ -182,8 +250,21 @@ fn check(specs: Vec<Spec>) {
     assert!(bad.is_empty(), "{bad:?}");
 }
 
-fn hr(name: &'static str, profile: &'static [&'static str], pix_fmt: &'static str, size: (u32, u32), frames: u32) -> Spec {
-    Spec { name, size, enc: profile, pix_fmt, frames, rate: 25 }
+fn hr(
+    name: &'static str,
+    profile: &'static [&'static str],
+    pix_fmt: &'static str,
+    size: (u32, u32),
+    frames: u32,
+) -> Spec {
+    Spec {
+        name,
+        size,
+        enc: profile,
+        pix_fmt,
+        frames,
+        rate: 25,
+    }
 }
 
 const LB: &[&str] = &["-c:v", "dnxhd", "-profile:v", "dnxhr_lb"];
@@ -194,17 +275,28 @@ const H444: &[&str] = &["-c:v", "dnxhd", "-profile:v", "dnxhr_444"];
 
 #[test]
 fn dnxhr_8_bit_640() {
-    check(vec![hr("lb", LB, "yuv422p", (640, 360), 3), hr("sq", SQ, "yuv422p", (640, 360), 3), hr("hq", HQ, "yuv422p", (640, 360), 3)]);
+    check(vec![
+        hr("lb", LB, "yuv422p", (640, 360), 3),
+        hr("sq", SQ, "yuv422p", (640, 360), 3),
+        hr("hq", HQ, "yuv422p", (640, 360), 3),
+    ]);
 }
 
 #[test]
 fn dnxhr_8_bit_1080() {
-    check(vec![hr("lb", LB, "yuv422p", (1920, 1080), 3), hr("sq", SQ, "yuv422p", (1920, 1080), 3), hr("hq", HQ, "yuv422p", (1920, 1080), 3)]);
+    check(vec![
+        hr("lb", LB, "yuv422p", (1920, 1080), 3),
+        hr("sq", SQ, "yuv422p", (1920, 1080), 3),
+        hr("hq", HQ, "yuv422p", (1920, 1080), 3),
+    ]);
 }
 
 #[test]
 fn dnxhr_hqx_10_bit() {
-    check(vec![hr("hqx", HQX, "yuv422p10le", (640, 360), 3), hr("hqx", HQX, "yuv422p10le", (1920, 1080), 3)]);
+    check(vec![
+        hr("hqx", HQX, "yuv422p10le", (640, 360), 3),
+        hr("hqx", HQX, "yuv422p10le", (1920, 1080), 3),
+    ]);
 }
 
 /// ffmpeg's encoder only writes 10 bit for these CIDs, so the 12 bit path is checked on a 10 bit
@@ -215,12 +307,19 @@ fn dnxhr_12_bit_by_header_patch() {
         return;
     }
     println!("| clip | size | CID | format | compared as | Y | U | V | samples off by 1 |");
-    for (name, enc, pix_fmt, ref_fmt) in [("hqx", HQX, "yuv422p10le", "yuv422p12le"), ("444_10", H444, "yuv444p10le", "yuv444p12le")] {
+    for (name, enc, pix_fmt, ref_fmt) in [
+        ("hqx", HQX, "yuv422p10le", "yuv422p12le"),
+        ("444_10", H444, "yuv444p10le", "yuv444p12le"),
+    ] {
         let path = make(&hr(name, enc, pix_fmt, (640, 360), 2));
         let mut f = File::open(&path).unwrap();
         let movie = rustdecoder::container::read(&mut f).unwrap();
         let mut frame = Vec::new();
-        movie.video().unwrap().read_sample(&mut f, 0, &mut frame).unwrap();
+        movie
+            .video()
+            .unwrap()
+            .read_sample(&mut f, 0, &mut frame)
+            .unwrap();
         assert_eq!(frame[0x21] >> 5, 2, "the clip is 10 bit");
         frame[0x21] = (frame[0x21] & 0x1F) | (3 << 5);
         let raw = temp_dir().join(format!("dnx_{name}_as12.dnxhd"));
@@ -237,12 +336,43 @@ fn dnxhr_12_bit_by_header_patch() {
         assert_eq!(theirs.len(), (w * h + 2 * cw * ch) * 2, "ffmpeg frame size");
         let e = [
             plane_err(&pic.y, pic.stride_y, w, h, &theirs[..w * h * 2], true),
-            plane_err(&pic.u, pic.stride_c, cw, ch, &theirs[w * h * 2..][..cw * ch * 2], true),
-            plane_err(&pic.v, pic.stride_c, cw, ch, &theirs[(w * h + cw * ch) * 2..][..cw * ch * 2], true),
+            plane_err(
+                &pic.u,
+                pic.stride_c,
+                cw,
+                ch,
+                &theirs[w * h * 2..][..cw * ch * 2],
+                true,
+            ),
+            plane_err(
+                &pic.v,
+                pic.stride_c,
+                cw,
+                ch,
+                &theirs[(w * h + cw * ch) * 2..][..cw * ch * 2],
+                true,
+            ),
         ];
-        let fmt = |e: &(i32, f64, usize)| if e.2 == 0 { "exact".to_string() } else { format!("max {} mean {:.5}", e.0, e.1) };
+        let fmt = |e: &(i32, f64, usize)| {
+            if e.2 == 0 {
+                "exact".to_string()
+            } else {
+                format!("max {} mean {:.5}", e.0, e.1)
+            }
+        };
         let diff: usize = e.iter().map(|x| x.2).sum();
-        println!("| {:<14} | {:>4}x{:<4} | CID {} | 12 bit (header patched) | {:<11} | {} | {} | {} | {:.3}% |", name, w, h, hdr.cid, ref_fmt, fmt(&e[0]), fmt(&e[1]), fmt(&e[2]), 100.0 * diff as f64 / (w * h + 2 * cw * ch) as f64);
+        println!(
+            "| {:<14} | {:>4}x{:<4} | CID {} | 12 bit (header patched) | {:<11} | {} | {} | {} | {:.3}% |",
+            name,
+            w,
+            h,
+            hdr.cid,
+            ref_fmt,
+            fmt(&e[0]),
+            fmt(&e[1]),
+            fmt(&e[2]),
+            100.0 * diff as f64 / (w * h + 2 * cw * ch) as f64
+        );
         let max = e.iter().map(|x| x.0).max().unwrap();
         assert!(max <= 12, "{name}: error {max}"); // a 10 bit step is 4 here; ffmpeg's integer IDCT is off by up to 1 or 2 of those
     }
@@ -250,7 +380,10 @@ fn dnxhr_12_bit_by_header_patch() {
 
 #[test]
 fn dnxhr_444() {
-    check(vec![hr("444_10", H444, "yuv444p10le", (640, 360), 3), hr("444_10", H444, "yuv444p10le", (1920, 1080), 2)]);
+    check(vec![
+        hr("444_10", H444, "yuv444p10le", (640, 360), 3),
+        hr("444_10", H444, "yuv444p10le", (1920, 1080), 2),
+    ]);
 }
 
 #[test]
@@ -266,19 +399,86 @@ fn dnxhr_odd_sizes() {
 #[test]
 fn dnxhd_fixed_bitrates() {
     check(vec![
-        Spec { name: "hd_8_120m", size: (1920, 1080), enc: &["-c:v", "dnxhd", "-b:v", "120M"], pix_fmt: "yuv422p", frames: 3, rate: 25 },
-        Spec { name: "hd_8_36m", size: (1920, 1080), enc: &["-c:v", "dnxhd", "-b:v", "36M"], pix_fmt: "yuv422p", frames: 3, rate: 25 },
-        Spec { name: "hd_10_185m", size: (1920, 1080), enc: &["-c:v", "dnxhd", "-b:v", "185M"], pix_fmt: "yuv422p10le", frames: 3, rate: 25 },
-        Spec { name: "hd_720_8", size: (1280, 720), enc: &["-c:v", "dnxhd", "-b:v", "90M"], pix_fmt: "yuv422p", frames: 3, rate: 25 },
-        Spec { name: "hd_720_10", size: (1280, 720), enc: &["-c:v", "dnxhd", "-b:v", "180M"], pix_fmt: "yuv422p10le", frames: 3, rate: 50 },
+        Spec {
+            name: "hd_8_120m",
+            size: (1920, 1080),
+            enc: &["-c:v", "dnxhd", "-b:v", "120M"],
+            pix_fmt: "yuv422p",
+            frames: 3,
+            rate: 25,
+        },
+        Spec {
+            name: "hd_8_36m",
+            size: (1920, 1080),
+            enc: &["-c:v", "dnxhd", "-b:v", "36M"],
+            pix_fmt: "yuv422p",
+            frames: 3,
+            rate: 25,
+        },
+        Spec {
+            name: "hd_10_185m",
+            size: (1920, 1080),
+            enc: &["-c:v", "dnxhd", "-b:v", "185M"],
+            pix_fmt: "yuv422p10le",
+            frames: 3,
+            rate: 25,
+        },
+        Spec {
+            name: "hd_720_8",
+            size: (1280, 720),
+            enc: &["-c:v", "dnxhd", "-b:v", "90M"],
+            pix_fmt: "yuv422p",
+            frames: 3,
+            rate: 25,
+        },
+        Spec {
+            name: "hd_720_10",
+            size: (1280, 720),
+            enc: &["-c:v", "dnxhd", "-b:v", "180M"],
+            pix_fmt: "yuv422p10le",
+            frames: 3,
+            rate: 50,
+        },
     ]);
 }
 
 #[test]
 fn dnxhd_interlaced() {
     check(vec![
-        Spec { name: "hd_8_i", size: (1920, 1080), enc: &["-c:v", "dnxhd", "-b:v", "120M", "-flags", "+ildct+ilme", "-top", "1"], pix_fmt: "yuv422p", frames: 3, rate: 25 },
-        Spec { name: "hd_10_i", size: (1920, 1080), enc: &["-c:v", "dnxhd", "-b:v", "185M", "-flags", "+ildct+ilme", "-top", "1"], pix_fmt: "yuv422p10le", frames: 3, rate: 25 },
+        Spec {
+            name: "hd_8_i",
+            size: (1920, 1080),
+            enc: &[
+                "-c:v",
+                "dnxhd",
+                "-b:v",
+                "120M",
+                "-flags",
+                "+ildct+ilme",
+                "-top",
+                "1",
+            ],
+            pix_fmt: "yuv422p",
+            frames: 3,
+            rate: 25,
+        },
+        Spec {
+            name: "hd_10_i",
+            size: (1920, 1080),
+            enc: &[
+                "-c:v",
+                "dnxhd",
+                "-b:v",
+                "185M",
+                "-flags",
+                "+ildct+ilme",
+                "-top",
+                "1",
+            ],
+            pix_fmt: "yuv422p10le",
+            frames: 3,
+            rate: 25,
+        },
     ]);
 }
 
@@ -292,13 +492,33 @@ fn damaged_frames_do_not_panic() {
         hr("hq", HQ, "yuv422p", (640, 360), 3),
         hr("hqx", HQX, "yuv422p10le", (640, 360), 3),
         hr("444_10", H444, "yuv444p10le", (640, 360), 3),
-        Spec { name: "hd_10_i", size: (1920, 1080), enc: &["-c:v", "dnxhd", "-b:v", "185M", "-flags", "+ildct+ilme", "-top", "1"], pix_fmt: "yuv422p10le", frames: 3, rate: 25 },
+        Spec {
+            name: "hd_10_i",
+            size: (1920, 1080),
+            enc: &[
+                "-c:v",
+                "dnxhd",
+                "-b:v",
+                "185M",
+                "-flags",
+                "+ildct+ilme",
+                "-top",
+                "1",
+            ],
+            pix_fmt: "yuv422p10le",
+            frames: 3,
+            rate: 25,
+        },
     ] {
         let path = make(&spec);
         let mut f = File::open(&path).unwrap();
         let movie = rustdecoder::container::read(&mut f).unwrap();
         let mut frame = Vec::new();
-        movie.video().unwrap().read_sample(&mut f, 0, &mut frame).unwrap();
+        movie
+            .video()
+            .unwrap()
+            .read_sample(&mut f, 0, &mut frame)
+            .unwrap();
         let dec = DnxDecoder::new(2);
         let mut pic = Picture::default();
         let mut seed = 0x1234_5678_9abc_def0u64;
@@ -339,7 +559,10 @@ fn damaged_frames_do_not_panic() {
                 Err(_) => err += 1,
             }
         }
-        println!("{}: {ok} damaged frames decoded to something, {err} refused, no panic", spec.name);
+        println!(
+            "{}: {ok} damaged frames decoded to something, {err} refused, no panic",
+            spec.name
+        );
     }
 }
 
@@ -348,11 +571,18 @@ fn damaged_frames_do_not_panic() {
 #[cfg(windows)]
 mod gpu {
     use super::*;
-    use rustdecoder::present::{Colorimetry, Converter, Params, Source};
     use rustdecoder::VideoDecoder;
+    use rustdecoder::present::{Colorimetry, Converter, Params, Source};
     use std::io::Read;
 
-    const TAG: [&str; 6] = ["-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709"];
+    const TAG: [&str; 6] = [
+        "-color_primaries",
+        "bt709",
+        "-color_trc",
+        "bt709",
+        "-colorspace",
+        "bt709",
+    ];
 
     fn present(s: &Spec, frames: usize) {
         let path = make(s);
@@ -364,7 +594,11 @@ mod gpu {
         assert_eq!(dec.codec_name(), "DNxHR");
         let info = dec.info().clone();
         let mut conv = Converter::new(&dec.gpu().device, &dec.gpu().context).unwrap();
-        let params = Params { colour: Colorimetry::from_vui(&info.vui, info.width, info.height), rotation: 0, flip: false };
+        let params = Params {
+            colour: Colorimetry::from_vui(&info.vui, info.width, info.height),
+            rotation: 0,
+            flip: false,
+        };
         let target = conv.create_target(info.width, info.height).unwrap();
         let mut ff = Command::new("ffmpeg")
             .args(["-v", "error", "-i"])
@@ -378,7 +612,8 @@ mod gpu {
         let (mut sum, mut max, mut n) = (0u64, 0u8, 0usize);
         for _ in 0..frames {
             let f = dec.next_frame().unwrap().expect("frame");
-            conv.convert(&Source::from_frame(&f), &params, &target).unwrap();
+            conv.convert(&Source::from_frame(&f), &params, &target)
+                .unwrap();
             let ours = conv.read_rgba(&target).unwrap();
             out.read_exact(&mut refbuf).expect("ffmpeg frame");
             for (a, b) in ours.chunks_exact(4).zip(refbuf.chunks_exact(3)) {
@@ -393,7 +628,10 @@ mod gpu {
         let _ = ff.kill();
         let _ = ff.wait();
         let mae = sum as f64 / (n as f64 * info.width as f64 * info.height as f64 * 3.0);
-        println!("{} {}x{} ({} bit) on the GPU vs ffmpeg RGB: mean abs error {mae:.3}, max {max}", s.name, info.width, info.height, info.bit_depth);
+        println!(
+            "{} {}x{} ({} bit) on the GPU vs ffmpeg RGB: mean abs error {mae:.3}, max {max}",
+            s.name, info.width, info.height, info.bit_depth
+        );
         assert!(mae < 2.0, "{mae}");
     }
 
@@ -407,9 +645,39 @@ mod gpu {
             v.extend(TAG);
             Box::leak(v.into_boxed_slice())
         };
-        present(&Spec { name: "gpu_hq", size: (640, 360), enc: tagged(HQ), pix_fmt: "yuv422p", frames: 4, rate: 25 }, 4);
-        present(&Spec { name: "gpu_hqx", size: (651, 367), enc: tagged(HQX), pix_fmt: "yuv422p10le", frames: 3, rate: 25 }, 3);
-        present(&Spec { name: "gpu_444", size: (640, 360), enc: tagged(H444), pix_fmt: "yuv444p10le", frames: 3, rate: 25 }, 3);
+        present(
+            &Spec {
+                name: "gpu_hq",
+                size: (640, 360),
+                enc: tagged(HQ),
+                pix_fmt: "yuv422p",
+                frames: 4,
+                rate: 25,
+            },
+            4,
+        );
+        present(
+            &Spec {
+                name: "gpu_hqx",
+                size: (651, 367),
+                enc: tagged(HQX),
+                pix_fmt: "yuv422p10le",
+                frames: 3,
+                rate: 25,
+            },
+            3,
+        );
+        present(
+            &Spec {
+                name: "gpu_444",
+                size: (640, 360),
+                enc: tagged(H444),
+                pix_fmt: "yuv444p10le",
+                frames: 3,
+                rate: 25,
+            },
+            3,
+        );
     }
 
     /// `VideoDecoder::next_frame` end to end: decode on the pool, pack, upload to the GPU.
@@ -418,8 +686,32 @@ mod gpu {
         if !have_ffmpeg() {
             return;
         }
-        for (label, name, size, frames, enc, fmt) in [("1080p HQ", "hq_noisy", (1920u32, 1080u32), 30u32, HQ_NOISY, "yuv422p"), ("2160p HQX 10 bit", "hqx_noisy", (3840, 2160), 10, HQX_NOISY, "yuv422p10le")] {
-            let path = make(&Spec { name, size, enc, pix_fmt: fmt, frames, rate: 25 });
+        for (label, name, size, frames, enc, fmt) in [
+            (
+                "1080p HQ",
+                "hq_noisy",
+                (1920u32, 1080u32),
+                30u32,
+                HQ_NOISY,
+                "yuv422p",
+            ),
+            (
+                "2160p HQX 10 bit",
+                "hqx_noisy",
+                (3840, 2160),
+                10,
+                HQX_NOISY,
+                "yuv422p10le",
+            ),
+        ] {
+            let path = make(&Spec {
+                name,
+                size,
+                enc,
+                pix_fmt: fmt,
+                frames,
+                rate: 25,
+            });
             let mut dec = match VideoDecoder::open(&path) {
                 Ok(d) => d,
                 Err(rustdecoder::Error::Gpu(m)) => return eprintln!("skipped: {m}"),
@@ -437,14 +729,31 @@ mod gpu {
             }
             dec.wait_idle().unwrap();
             let fps = n as f64 / t.elapsed().as_secs_f64();
-            println!("{label}: VideoDecoder::next_frame (decode, pack, upload): {fps:.1} fps on {}", dec.adapter());
+            println!(
+                "{label}: VideoDecoder::next_frame (decode, pack, upload): {fps:.1} fps on {}",
+                dec.adapter()
+            );
             assert!(fps > 12.0, "{fps}"); // real time is 25; other tests run beside this one
         }
     }
 }
 
-const HQ_NOISY: &[&str] = &["-vf", "noise=alls=20:allf=t", "-c:v", "dnxhd", "-profile:v", "dnxhr_hq"];
-const HQX_NOISY: &[&str] = &["-vf", "noise=alls=20:allf=t", "-c:v", "dnxhd", "-profile:v", "dnxhr_hqx"];
+const HQ_NOISY: &[&str] = &[
+    "-vf",
+    "noise=alls=20:allf=t",
+    "-c:v",
+    "dnxhd",
+    "-profile:v",
+    "dnxhr_hq",
+];
+const HQX_NOISY: &[&str] = &[
+    "-vf",
+    "noise=alls=20:allf=t",
+    "-c:v",
+    "dnxhd",
+    "-profile:v",
+    "dnxhr_hqx",
+];
 
 /// Decoding speed of noisy (so, heavy) clips: frames per second with one thread and with several
 /// (printed). The parallel run should keep real time (24 fps at 1080p, 25 fps at 4K); the assertion
@@ -478,7 +787,11 @@ fn speed(label: &str, spec: &Spec, must_reach: f64) {
             }
         }
         let fps = (rounds * frames.len()) as f64 / t.elapsed().as_secs_f64();
-        println!("{label} ({mb:.2} MB per frame, {:.0} Mbit/s at 25 fps): {:>2} thread(s): {fps:.1} fps", mb * 8.0 * 25.0, dec.threads());
+        println!(
+            "{label} ({mb:.2} MB per frame, {:.0} Mbit/s at 25 fps): {:>2} thread(s): {fps:.1} fps",
+            mb * 8.0 * 25.0,
+            dec.threads()
+        );
         if threads == 0 {
             assert!(fps > must_reach / 2.0, "too slow: {fps}"); // half the target: other tests run beside this one
         }
@@ -490,7 +803,18 @@ fn dnxhr_speed_1080p_hq() {
     if !have_ffmpeg() {
         return;
     }
-    speed("1080p HQ 8 bit", &Spec { name: "hq_noisy", size: (1920, 1080), enc: HQ_NOISY, pix_fmt: "yuv422p", frames: 30, rate: 25 }, 24.0);
+    speed(
+        "1080p HQ 8 bit",
+        &Spec {
+            name: "hq_noisy",
+            size: (1920, 1080),
+            enc: HQ_NOISY,
+            pix_fmt: "yuv422p",
+            frames: 30,
+            rate: 25,
+        },
+        24.0,
+    );
 }
 
 #[test]
@@ -498,7 +822,18 @@ fn dnxhr_speed_4k_hqx() {
     if !have_ffmpeg() {
         return;
     }
-    speed("2160p HQX 10 bit", &Spec { name: "hqx_noisy", size: (3840, 2160), enc: HQX_NOISY, pix_fmt: "yuv422p10le", frames: 10, rate: 25 }, 25.0);
+    speed(
+        "2160p HQX 10 bit",
+        &Spec {
+            name: "hqx_noisy",
+            size: (3840, 2160),
+            enc: HQX_NOISY,
+            pix_fmt: "yuv422p10le",
+            frames: 10,
+            rate: 25,
+        },
+        25.0,
+    );
 }
 
 #[test]
@@ -506,5 +841,23 @@ fn dnxhr_speed_444_1080p() {
     if !have_ffmpeg() {
         return;
     }
-    speed("1080p 444 10 bit", &Spec { name: "444_noisy", size: (1920, 1080), enc: &["-vf", "noise=alls=20:allf=t", "-c:v", "dnxhd", "-profile:v", "dnxhr_444"], pix_fmt: "yuv444p10le", frames: 20, rate: 25 }, 24.0);
+    speed(
+        "1080p 444 10 bit",
+        &Spec {
+            name: "444_noisy",
+            size: (1920, 1080),
+            enc: &[
+                "-vf",
+                "noise=alls=20:allf=t",
+                "-c:v",
+                "dnxhd",
+                "-profile:v",
+                "dnxhr_444",
+            ],
+            pix_fmt: "yuv444p10le",
+            frames: 20,
+            rate: 25,
+        },
+        24.0,
+    );
 }

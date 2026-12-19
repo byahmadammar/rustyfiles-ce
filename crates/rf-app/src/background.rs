@@ -89,12 +89,19 @@ pub(crate) fn should_activate_main_services_at_start(is_pick: bool, quick_search
 /// becomes the primary background/main instance, `MAIN_SERVICES_ACTIVE` lifts the skip so Explorer catch turns on too.
 pub fn sync_explorer_catch(on: bool) {
     let is_pick = std::env::args().nth(1).as_deref() == Some("--pick");
-    if !explorer_catch_allowed(side_process() || one_shot(), is_pick, MAIN_SERVICES_ACTIVE.load(Ordering::Relaxed)) {
+    if !explorer_catch_allowed(
+        side_process() || one_shot(),
+        is_pick,
+        MAIN_SERVICES_ACTIVE.load(Ordering::Relaxed),
+    ) {
         return;
     }
     rf_win::explorer_catch::set(on, |c| {
         if let Ok(exe) = std::env::current_exe() {
-            if let Err(e) = std::process::Command::new(exe).args(rf_win::explorer_catch::args_for(&c)).spawn() {
+            if let Err(e) = std::process::Command::new(exe)
+                .args(rf_win::explorer_catch::args_for(&c))
+                .spawn()
+            {
                 log::warn!("explorer catch: {e}");
             }
         }
@@ -128,11 +135,18 @@ pub fn sync_tray(run_in_background: bool, hide_tray_icon: bool) {
     thread_local! {
         static HERE: std::cell::RefCell<Option<rf_win::single_instance::Presence>> = const { std::cell::RefCell::new(None) };
     }
-    HERE.with(|h| *h.borrow_mut() = on.then(|| rf_win::single_instance::announce(&tray_sign())).flatten());
+    HERE.with(|h| {
+        *h.borrow_mut() = on
+            .then(|| rf_win::single_instance::announce(&tray_sign()))
+            .flatten()
+    });
     if on {
         // (a DirectLook that runs already shows its own: it looks again. Taking ours away needs no word, it waits on the sign.)
         std::thread::spawn(|| {
-            let _ = rf_win::single_instance::send_to(&crate::look::ipc::app_name(), &crate::look::ipc::Msg::Reload.encode());
+            let _ = rf_win::single_instance::send_to(
+                &crate::look::ipc::app_name(),
+                &crate::look::ipc::Msg::Reload.encode(),
+            );
         });
     }
 }
@@ -172,7 +186,8 @@ fn on_tray(e: rf_win::tray::TrayEvent, cx: &mut App) {
             }
         }
         TrayEvent::NewWindow => {
-            let start = crate::workspace::untargeted_launch_tab(cx.global::<crate::settings::Settings>());
+            let start =
+                crate::workspace::untargeted_launch_tab(cx.global::<crate::settings::Settings>());
             crate::open_main_window(Some(start), None, None, cx);
         }
         TrayEvent::Settings => {
@@ -195,7 +210,10 @@ pub fn quit_all(cx: &mut App) {
     // (sent here and now, not from a thread of its own: this process is about to end). Not when DirectLook has work of its own, the
     // Space key in Explorer and on the desktop (issue 681: after an Exit, Space in Explorer no longer worked until the next sign-in).
     if !crate::look::config::LookSettings::load().stays_alone() {
-        rf_win::single_instance::send_to(&crate::look::ipc::app_name(), &crate::look::ipc::Msg::Quit.encode());
+        rf_win::single_instance::send_to(
+            &crate::look::ipc::app_name(),
+            &crate::look::ipc::Msg::Quit.encode(),
+        );
     }
     crate::workspace::save_all_sessions(cx);
     let windows = cx.windows();
@@ -216,7 +234,9 @@ pub fn op_finished(ops: &Entity<Ops>, id: u64, cx: &mut App) {
     if !notify && !sound {
         return;
     }
-    let Some((title, phase, took)) = ops.read(cx).summary(id) else { return };
+    let Some((title, phase, took)) = ops.read(cx).summary(id) else {
+        return;
+    };
     if took < NOTIFY_AFTER {
         return;
     }
@@ -243,7 +263,9 @@ pub fn op_finished(ops: &Entity<Ops>, id: u64, cx: &mut App) {
 
 #[cfg(test)]
 mod tests {
-    use super::{explorer_catch_allowed, should_activate_main_services_at_start, tray_icon_visible};
+    use super::{
+        explorer_catch_allowed, should_activate_main_services_at_start, tray_icon_visible,
+    };
 
     #[test]
     fn tray_icon_visibility_respects_background_hide_setting_and_side_process() {

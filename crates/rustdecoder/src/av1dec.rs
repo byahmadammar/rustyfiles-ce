@@ -79,7 +79,9 @@ fn vui_of(track: &Track, s: &Sequence) -> crate::hevc::Vui {
 
 fn check_supported(s: &Sequence) -> Result<()> {
     if s.profile != 0 {
-        return Err(Error::Unsupported("AV1 other than the main profile (4:4:4 and 4:2:2)"));
+        return Err(Error::Unsupported(
+            "AV1 other than the main profile (4:4:4 and 4:2:2)",
+        ));
     }
     if s.mono_chrome {
         return Err(Error::Unsupported("monochrome AV1"));
@@ -93,20 +95,29 @@ fn check_supported(s: &Sequence) -> Result<()> {
 /// The sequence header of a packet or of the `av1C` configuration OBUs.
 fn find_sequence(data: &[u8]) -> Option<Sequence> {
     let obus = av1::split_obus(data).ok()?;
-    obus.iter().find(|o| o.kind == av1::OBU_SEQUENCE_HEADER).and_then(|o| av1::parse_sequence(o.payload).ok())
+    obus.iter()
+        .find(|o| o.kind == av1::OBU_SEQUENCE_HEADER)
+        .and_then(|o| av1::parse_sequence(o.payload).ok())
 }
 
 impl Av1Decoder {
     pub fn open(path: &Path) -> Result<Self> {
         let mut file = File::open(path)?;
         let movie = crate::container::read(&mut file)?;
-        let track = movie.video().ok_or(Error::Invalid("no video track"))?.clone();
+        let track = movie
+            .video()
+            .ok_or(Error::Invalid("no video track"))?
+            .clone();
         let Codec::Av1 { config } = &track.codec else {
             return Err(Error::Unsupported("not an AV1 track"));
         };
         let mut buf = Vec::new();
         track.read_sample(&mut file, 0, &mut buf)?;
-        let seq = config.get(4..).and_then(find_sequence).or_else(|| find_sequence(&buf)).ok_or(Error::Invalid("no AV1 sequence header"))?;
+        let seq = config
+            .get(4..)
+            .and_then(find_sequence)
+            .or_else(|| find_sequence(&buf))
+            .ok_or(Error::Invalid("no AV1 sequence header"))?;
         check_supported(&seq)?;
         let (profile, format) = av1_profile(seq.bit_depth)?;
         let gpu = Gpu::open(&profile, format)?;
@@ -118,7 +129,12 @@ impl Av1Decoder {
             frame_rate: track.frame_rate(),
             timescale: track.timescale,
             rotation: 0,
-            display: crate::decoder::display_size(seq.max_frame_width, seq.max_frame_height, track.par, (0, 0)),
+            display: crate::decoder::display_size(
+                seq.max_frame_width,
+                seq.max_frame_height,
+                track.par,
+                (0, 0),
+            ),
             vui: vui_of(&track, &seq),
         };
         let mut parser = Parser::new();
@@ -204,16 +220,32 @@ impl Av1Decoder {
         loop {
             if let Some(o) = self.ready.pop_front() {
                 self.held = Some(o.surface);
-                let hw = self.hw.as_ref().ok_or(Error::Invalid("frame without decoder"))?;
+                let hw = self
+                    .hw
+                    .as_ref()
+                    .ok_or(Error::Invalid("frame without decoder"))?;
                 self.counter += 1;
-                return Ok(Some(Frame { index: o.surface as u32, texture: hw.texture.clone(), poc: self.counter - 1, pts: o.pts, width: o.width, height: o.height, crop: (0, 0, 0, 0), bit_depth: self.bit_depth }));
+                return Ok(Some(Frame {
+                    index: o.surface as u32,
+                    texture: hw.texture.clone(),
+                    poc: self.counter - 1,
+                    pts: o.pts,
+                    width: o.width,
+                    height: o.height,
+                    crop: (0, 0, 0, 0),
+                    bit_depth: self.bit_depth,
+                }));
             }
             if self.next_sample < self.track.samples.len() {
                 let i = self.next_sample;
                 self.next_sample += 1;
                 let pts = self.track.samples[i].pts;
                 let mut buf = std::mem::take(&mut self.buf);
-                let r = self.track.read_sample(&mut self.file, i, &mut buf).map_err(Error::from).and_then(|_| self.unit(&buf, pts));
+                let r = self
+                    .track
+                    .read_sample(&mut self.file, i, &mut buf)
+                    .map_err(Error::from)
+                    .and_then(|_| self.unit(&buf, pts));
                 self.buf = buf;
                 r?;
                 continue;
@@ -224,12 +256,19 @@ impl Av1Decoder {
 
     fn alloc(&mut self) -> Result<usize> {
         let n = self.hw.as_ref().map_or(0, |h| h.surfaces()).min(POOL);
-        (0..n).find(|&s| self.users[s] == 0).ok_or(Error::Invalid("no free surface"))
+        (0..n)
+            .find(|&s| self.users[s] == 0)
+            .ok_or(Error::Invalid("no free surface"))
     }
 
     fn init(&mut self, w: u32, h: u32) -> Result<()> {
-        let hw = HwDecoder::with_alignment(&self.gpu, &self.profile, self.format, w, h, POOL, 64, 1)?;
-        log::debug!("AV1 decoder on {}: {w}x{h}, {POOL} surfaces, ConfigBitstreamRaw {}", self.gpu.adapter_name, hw.config_bitstream_raw);
+        let hw =
+            HwDecoder::with_alignment(&self.gpu, &self.profile, self.format, w, h, POOL, 64, 1)?;
+        log::debug!(
+            "AV1 decoder on {}: {w}x{h}, {POOL} surfaces, ConfigBitstreamRaw {}",
+            self.gpu.adapter_name,
+            hw.config_bitstream_raw
+        );
         self.hw = Some(hw);
         self.hw_size = (w, h);
         self.slots = [None; 8];
@@ -250,8 +289,15 @@ impl Av1Decoder {
                     self.parser.seq = Some(s);
                 }
                 av1::OBU_TEMPORAL_DELIMITER => self.pending = None,
-                av1::OBU_FRAME_HEADER | av1::OBU_FRAME | av1::OBU_REDUNDANT_FRAME_HEADER | av1::OBU_TILE_GROUP => {
-                    let idc = self.parser.seq.as_ref().map_or(0, |s| s.operating_point_idc);
+                av1::OBU_FRAME_HEADER
+                | av1::OBU_FRAME
+                | av1::OBU_REDUNDANT_FRAME_HEADER
+                | av1::OBU_TILE_GROUP => {
+                    let idc = self
+                        .parser
+                        .seq
+                        .as_ref()
+                        .map_or(0, |s| s.operating_point_idc);
                     if let (Some((t, s)), true) = (obu.layer, idc != 0) {
                         if (idc >> t) & 1 == 0 || (idc >> (s + 8)) & 1 == 0 {
                             continue;
@@ -273,9 +319,16 @@ impl Av1Decoder {
                                 continue;
                             }
                             let at = h.header_bytes;
-                            self.pending = Some(Pending { header: h, data: Vec::new(), tiles: Vec::new() });
+                            self.pending = Some(Pending {
+                                header: h,
+                                data: Vec::new(),
+                                tiles: Vec::new(),
+                            });
                             if kind == av1::OBU_FRAME {
-                                let body = obu.payload.get(at..).ok_or(Error::Invalid("AV1 frame OBU cut short"))?;
+                                let body = obu
+                                    .payload
+                                    .get(at..)
+                                    .ok_or(Error::Invalid("AV1 frame OBU cut short"))?;
                                 self.tile_group(body, pts)?;
                             }
                         }
@@ -288,7 +341,9 @@ impl Av1Decoder {
     }
 
     fn tile_group(&mut self, body: &[u8], pts: i64) -> Result<()> {
-        let Some(p) = self.pending.as_mut() else { return Err(Error::Invalid("AV1 tile group without a frame header")) };
+        let Some(p) = self.pending.as_mut() else {
+            return Err(Error::Invalid("AV1 tile group without a frame header"));
+        };
         let (_start, end, data_at, tiles) = av1::parse_tile_group(&p.header, body)?;
         let at = p.data.len();
         p.tiles.extend(dxva_av1::make_tiles(&tiles, at));
@@ -301,9 +356,15 @@ impl Av1Decoder {
     }
 
     fn show_existing(&mut self, h: &Header, pts: i64) -> Result<()> {
-        let s = self.slots[h.frame_to_show as usize].ok_or(Error::Invalid("AV1 show_existing_frame of an empty slot"))?;
+        let s = self.slots[h.frame_to_show as usize]
+            .ok_or(Error::Invalid("AV1 show_existing_frame of an empty slot"))?;
         self.users[s] += 1;
-        self.ready.push_back(Out { surface: s, pts, width: h.upscaled_width, height: h.frame_height });
+        self.ready.push_back(Out {
+            surface: s,
+            pts,
+            width: h.upscaled_width,
+            height: h.frame_height,
+        });
         if h.frame_type == av1::KEY_FRAME {
             // the shown key frame refreshes every slot
             for i in 0..8 {
@@ -319,15 +380,24 @@ impl Av1Decoder {
 
     fn decode(&mut self, p: Pending, pts: i64) -> Result<()> {
         let h = p.header;
-        let seq = self.parser.seq.clone().ok_or(Error::Invalid("AV1 frame before the sequence header"))?;
+        let seq = self
+            .parser
+            .seq
+            .clone()
+            .ok_or(Error::Invalid("AV1 frame before the sequence header"))?;
         let fits = h.upscaled_width <= self.hw_size.0 && h.frame_height <= self.hw_size.1;
         if self.hw.is_none() || (h.frame_type == av1::KEY_FRAME && !fits) {
             if self.hw.is_some() && !self.ready.is_empty() {
                 return Err(Error::Invalid("picture queued across a size change"));
             }
-            self.init(seq.max_frame_width.max(h.upscaled_width), seq.max_frame_height.max(h.frame_height))?;
+            self.init(
+                seq.max_frame_width.max(h.upscaled_width),
+                seq.max_frame_height.max(h.frame_height),
+            )?;
         } else if !fits {
-            return Err(Error::Unsupported("AV1 frame larger than the decoder's surfaces"));
+            return Err(Error::Unsupported(
+                "AV1 frame larger than the decoder's surfaces",
+            ));
         }
         if !h.frame_is_intra {
             for i in 0..7 {
@@ -344,11 +414,28 @@ impl Av1Decoder {
         for i in 0..8 {
             // the size a reference was coded at (with superres: before upscaling), which is what the
             // driver scales its prediction from
-            dims[i] = (self.parser.slots[i].frame_width, self.parser.slots[i].frame_height);
+            dims[i] = (
+                self.parser.slots[i].frame_width,
+                self.parser.slots[i].frame_height,
+            );
         }
-        let pp = dxva_av1::pic_params(&PicInfo { seq: &seq, header: &h, surface, slots: self.slots, slot_dims: dims, feedback: self.feedback });
+        let pp = dxva_av1::pic_params(&PicInfo {
+            seq: &seq,
+            header: &h,
+            surface,
+            slots: self.slots,
+            slot_dims: dims,
+            feedback: self.feedback,
+        });
         let hw = self.hw.as_mut().ok_or(Error::Invalid("no decoder"))?;
-        hw.decode_controls(&self.gpu, surface, dxva::bytes_of(&pp), None, dxva_av1::tile_bytes(&p.tiles), &p.data)?;
+        hw.decode_controls(
+            &self.gpu,
+            surface,
+            dxva::bytes_of(&pp),
+            None,
+            dxva_av1::tile_bytes(&p.tiles),
+            &p.data,
+        )?;
 
         for i in 0..8 {
             if h.refresh_frame_flags >> i & 1 != 0 {
@@ -361,7 +448,12 @@ impl Av1Decoder {
         self.parser.finish(&h);
         if h.show_frame {
             self.users[surface] += 1;
-            self.ready.push_back(Out { surface, pts, width: h.upscaled_width, height: h.frame_height });
+            self.ready.push_back(Out {
+                surface,
+                pts,
+                width: h.upscaled_width,
+                height: h.frame_height,
+            });
         }
         Ok(())
     }

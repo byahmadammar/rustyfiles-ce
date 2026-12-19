@@ -27,7 +27,9 @@ use rf_win::jumplists::appid::{self, Form};
 use rf_win::jumplists::{self, AppKey, Real};
 
 fn count_files(dir: &std::path::Path) -> usize {
-    std::fs::read_dir(dir).map(|r| r.flatten().count()).unwrap_or(0)
+    std::fs::read_dir(dir)
+        .map(|r| r.flatten().count())
+        .unwrap_or(0)
 }
 
 /// (lower-case file name -> (size, last write)) of the files in `dir`; names are only ever compared, never printed.
@@ -38,7 +40,10 @@ fn snapshot(dir: &std::path::Path) -> Snapshot {
     if let Ok(rd) = std::fs::read_dir(dir) {
         for e in rd.flatten() {
             if let Ok(md) = e.metadata() {
-                m.insert(e.file_name().to_string_lossy().to_lowercase(), (md.len(), md.modified().ok()));
+                m.insert(
+                    e.file_name().to_string_lossy().to_lowercase(),
+                    (md.len(), md.modified().ok()),
+                );
             }
         }
     }
@@ -50,7 +55,11 @@ fn differences(a: &Snapshot, b: &Snapshot, asked: &HashSet<String>) -> [(usize, 
     let stem_asked = |n: &str| n.split('.').next().is_some_and(|s| asked.contains(s));
     let mut out = [(0, 0); 3]; // (asked, others) for changed, added, removed
     let mut bump = |i: usize, name: &str| {
-        if stem_asked(name) { out[i].0 += 1 } else { out[i].1 += 1 }
+        if stem_asked(name) {
+            out[i].0 += 1
+        } else {
+            out[i].1 += 1
+        }
     };
     for (n, v) in b {
         match a.get(n) {
@@ -73,7 +82,10 @@ fn main() {
         println!("APPDATA is not set");
         return;
     };
-    let (auto_dir, custom_dir) = (root.join("AutomaticDestinations"), root.join("CustomDestinations"));
+    let (auto_dir, custom_dir) = (
+        root.join("AutomaticDestinations"),
+        root.join("CustomDestinations"),
+    );
     let before = (count_files(&auto_dir), count_files(&custom_dir));
     let auto = appid::stems_in(&auto_dir, appid::AUTOMATIC_EXT);
     let custom = appid::stems_in(&custom_dir, appid::CUSTOM_EXT);
@@ -82,12 +94,23 @@ fn main() {
     // ---------------------------------------------------------------- 1. the file names
     let t = Instant::now();
     let apps = rf_win::apps::list().unwrap_or_default();
-    println!("\n== 1. APPID HASH, settled against {} apps of 'All apps' (listed in {:?})", apps.len(), t.elapsed());
+    println!(
+        "\n== 1. APPID HASH, settled against {} apps of 'All apps' (listed in {:?})",
+        apps.len(),
+        t.elapsed()
+    );
     let ids: Vec<String> = apps.iter().map(|a| a.id.clone()).collect();
     let t = Instant::now();
     let rows = appid::sweep(&ids, &auto, &custom);
-    println!("sweep: {} parameter-and-text combinations in {:?}", rows.len(), t.elapsed());
-    println!("{:<4} {:<11} {:<18} {:<18} {:<8} {:<10} {:<10} {:>6} {:>6}", "rank", "polynomial", "init", "xor-out", "reflect", "text", "", "auto", "custom");
+    println!(
+        "sweep: {} parameter-and-text combinations in {:?}",
+        rows.len(),
+        t.elapsed()
+    );
+    println!(
+        "{:<4} {:<11} {:<18} {:<18} {:<8} {:<10} {:<10} {:>6} {:>6}",
+        "rank", "polynomial", "init", "xor-out", "reflect", "text", "", "auto", "custom"
+    );
     for (i, r) in rows.iter().take(4).enumerate() {
         let p = r.params;
         println!(
@@ -104,8 +127,14 @@ fn main() {
         );
     }
     let with_hits = rows.iter().filter(|r| r.in_first + r.in_second > 0).count();
-    println!("combinations that name at least one file: {with_hits} of {} (the settled one is rank 1: {})", rows.len(), rows[0].params == appid::SETTLED && rows[0].text == appid::TextForm::UpperUtf16);
-    println!("note: a second row with the same parameters and text AS WRITTEN counts only the identities that are already upper case");
+    println!(
+        "combinations that name at least one file: {with_hits} of {} (the settled one is rank 1: {})",
+        rows.len(),
+        rows[0].params == appid::SETTLED && rows[0].text == appid::TextForm::UpperUtf16
+    );
+    println!(
+        "note: a second row with the same parameters and text AS WRITTEN counts only the identities that are already upper case"
+    );
 
     // the three identity forms, per app: the AppsFolder id as written, and (for programs) the path the shell says it starts
     let folders = appid::known_folders_now();
@@ -113,7 +142,8 @@ fn main() {
     let mut by_form: std::collections::BTreeMap<String, (usize, usize)> = Default::default();
     let (mut apps_auto, mut apps_custom) = (0usize, 0usize);
     for a in &apps {
-        let exe = rf_win::dock::startapps::location(a).filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("exe")));
+        let exe = rf_win::dock::startapps::location(a)
+            .filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("exe")));
         let cands = appid::candidates(Some(&a.id), exe.as_deref(), &folders);
         let (mut ha, mut hc) = (false, false);
         for c in &cands {
@@ -130,16 +160,33 @@ fn main() {
         apps_auto += ha as usize;
         apps_custom += hc as usize;
     }
-    println!("\napps with a file under any candidate (ids as written + the program's path forms), {:?}:", t.elapsed());
-    println!("  an automatic file: {apps_auto} of {};  a custom file: {apps_custom} of {}", apps.len(), apps.len());
+    println!(
+        "\napps with a file under any candidate (ids as written + the program's path forms), {:?}:",
+        t.elapsed()
+    );
+    println!(
+        "  an automatic file: {apps_auto} of {};  a custom file: {apps_custom} of {}",
+        apps.len(),
+        apps.len()
+    );
     for (form, (a, c)) in &by_form {
-        println!("  candidate form {form:<16} names an automatic file for {a} apps, a custom file for {c}");
+        println!(
+            "  candidate form {form:<16} names an automatic file for {a} apps, a custom file for {c}"
+        );
     }
     let _ = Form::Aumid;
 
     // ---------------------------------------------------------------- 2. the parsers against the real files
     println!("\n== 2. PARSERS against every real file");
-    let (mut files, mut cfb_ok, mut dl_ok, mut entries, mut with_stream, mut pinned_entries, mut empty_dl) = (0, 0, 0, 0usize, 0usize, 0usize, 0);
+    let (
+        mut files,
+        mut cfb_ok,
+        mut dl_ok,
+        mut entries,
+        mut with_stream,
+        mut pinned_entries,
+        mut empty_dl,
+    ) = (0, 0, 0, 0usize, 0usize, 0usize, 0);
     let mut versions: std::collections::BTreeMap<u32, usize> = Default::default();
     let (mut no_destlist, mut zero_destlist, mut not_understood) = (0, 0, 0);
     let mut declared_match = 0;
@@ -150,7 +197,9 @@ fn main() {
     let mut pin_blobs: Vec<Vec<u8>> = Vec::new();
     if let Ok(rd) = std::fs::read_dir(&auto_dir) {
         for e in rd.flatten() {
-            let Ok(bytes) = std::fs::read(e.path()) else { continue };
+            let Ok(bytes) = std::fs::read(e.path()) else {
+                continue;
+            };
             files += 1;
             let Some((dl, mut streams)) = jumplists::read_destlist(&bytes) else {
                 if let Ok(mut cf) = cfb::CompoundFile::open(std::io::Cursor::new(&bytes[..])) {
@@ -161,7 +210,11 @@ fn main() {
                         Ok(mut st) => {
                             let mut v = Vec::new();
                             let _ = std::io::Read::read_to_end(&mut st, &mut v);
-                            if v.is_empty() { zero_destlist += 1 } else { not_understood += 1 }
+                            if v.is_empty() {
+                                zero_destlist += 1
+                            } else {
+                                not_understood += 1
+                            }
                         }
                     }
                 }
@@ -175,7 +228,8 @@ fn main() {
             }
             entries += dl.entries.len();
             pinned_entries += dl.entries.iter().filter(|e| e.pin.is_some()).count();
-            if dl.declared_pinned as usize == dl.entries.iter().filter(|e| e.pin.is_some()).count() {
+            if dl.declared_pinned as usize == dl.entries.iter().filter(|e| e.pin.is_some()).count()
+            {
                 declared_match += 1;
             }
             if dl.declared_entries as usize == dl.entries.len() {
@@ -184,7 +238,11 @@ fn main() {
             for en in &dl.entries {
                 if let Some(b) = streams.get(en.number) {
                     with_stream += 1;
-                    if en.pin.is_some() { pin_blobs.push(b) } else { doc_blobs.push(b) }
+                    if en.pin.is_some() {
+                        pin_blobs.push(b)
+                    } else {
+                        doc_blobs.push(b)
+                    }
                 }
                 if !en.path.is_empty() {
                     path_nonempty += 1;
@@ -192,21 +250,41 @@ fn main() {
             }
         }
     }
-    println!("automatic files read: {files}; compound files that open: {cfb_ok}; DestList that parses: {dl_ok} (empty lists: {empty_dl})");
-    println!("DestList versions: {versions:?}; compound files with no list: {no_destlist} without a DestList stream, {zero_destlist} with an empty one, {not_understood} with one that is not understood");
-    println!("entries parsed: {entries}; with a stream of that number: {with_stream}; with a path: {path_nonempty}; pinned: {pinned_entries}; files where the header's pinned count matches ours: {declared_match} of {dl_ok}; where its entry count matches ours: {count_match} of {dl_ok}");
+    println!(
+        "automatic files read: {files}; compound files that open: {cfb_ok}; DestList that parses: {dl_ok} (empty lists: {empty_dl})"
+    );
+    println!(
+        "DestList versions: {versions:?}; compound files with no list: {no_destlist} without a DestList stream, {zero_destlist} with an empty one, {not_understood} with one that is not understood"
+    );
+    println!(
+        "entries parsed: {entries}; with a stream of that number: {with_stream}; with a path: {path_nonempty}; pinned: {pinned_entries}; files where the header's pinned count matches ours: {declared_match} of {dl_ok}; where its entry count matches ours: {count_match} of {dl_ok}"
+    );
 
     // the shell links of every entry, loaded from memory on the shell thread
-    println!("
-== 2b. SHELL LINKS FROM MEMORY (IShellLink::Load of a memory stream, never resolved)");
+    println!(
+        "
+== 2b. SHELL LINKS FROM MEMORY (IShellLink::Load of a memory stream, never resolved)"
+    );
     let disk = rf_win::jumplists::lnk::RealDisk;
     let t = Instant::now();
     let report = |label: &str, blobs: Vec<Vec<u8>>, role: rf_win::jumplists::lnk::Role| {
         let total = blobs.len();
-        let (mut loaded, mut with_target, mut with_title, mut with_aumid, mut separators, mut items, mut gone, mut nothing) = (0, 0, 0, 0, 0, 0, 0, 0);
+        let (
+            mut loaded,
+            mut with_target,
+            mut with_title,
+            mut with_aumid,
+            mut separators,
+            mut items,
+            mut gone,
+            mut nothing,
+        ) = (0, 0, 0, 0, 0, 0, 0, 0);
         for chunk in blobs.chunks(400) {
             let chunk = chunk.to_vec();
-            let facts = rf_win::sta::call(std::time::Duration::from_secs(60), move || rf_win::jumplists::lnk::read_links(&chunk)).unwrap_or_default();
+            let facts = rf_win::sta::call(std::time::Duration::from_secs(60), move || {
+                rf_win::jumplists::lnk::read_links(&chunk)
+            })
+            .unwrap_or_default();
             for f in facts.into_iter().flatten() {
                 loaded += 1;
                 with_target += f.target.is_some() as usize;
@@ -220,10 +298,21 @@ fn main() {
                 }
             }
         }
-        println!("{label:<26} links: {total:>5}  loaded: {loaded:>5}  with a path: {with_target:>5}  with a title: {with_title:>5}  with an id: {with_aumid:>4}  separators: {separators:>3}  -> items: {items:>5}, dropped: {gone:>4} target gone + {nothing:>4} nothing to open + {:>4} not loadable", total - loaded);
+        println!(
+            "{label:<26} links: {total:>5}  loaded: {loaded:>5}  with a path: {with_target:>5}  with a title: {with_title:>5}  with an id: {with_aumid:>4}  separators: {separators:>3}  -> items: {items:>5}, dropped: {gone:>4} target gone + {nothing:>4} nothing to open + {:>4} not loadable",
+            total - loaded
+        );
     };
-    report("pinned entries", pin_blobs, rf_win::jumplists::lnk::Role::Document);
-    report("other automatic entries", doc_blobs, rf_win::jumplists::lnk::Role::Document);
+    report(
+        "pinned entries",
+        pin_blobs,
+        rf_win::jumplists::lnk::Role::Document,
+    );
+    report(
+        "other automatic entries",
+        doc_blobs,
+        rf_win::jumplists::lnk::Role::Document,
+    );
     let mut task_blobs: Vec<Vec<u8>> = Vec::new();
     if let Ok(rd) = std::fs::read_dir(&custom_dir) {
         for e in rd.flatten() {
@@ -234,12 +323,28 @@ fn main() {
             }
         }
     }
-    report("custom-file entries", task_blobs, rf_win::jumplists::lnk::Role::Task);
+    report(
+        "custom-file entries",
+        task_blobs,
+        rf_win::jumplists::lnk::Role::Task,
+    );
     println!("({:?} for all of them)", t.elapsed());
-    let (mut cfiles, mut cempty, mut ccomplete, mut cats, mut links, mut tasks_files, mut named_files, mut recent_marks, mut freq_marks) = (0, 0, 0, 0usize, 0usize, 0, 0, 0, 0);
+    let (
+        mut cfiles,
+        mut cempty,
+        mut ccomplete,
+        mut cats,
+        mut links,
+        mut tasks_files,
+        mut named_files,
+        mut recent_marks,
+        mut freq_marks,
+    ) = (0, 0, 0, 0usize, 0usize, 0, 0, 0, 0);
     if let Ok(rd) = std::fs::read_dir(&custom_dir) {
         for e in rd.flatten() {
-            let Ok(bytes) = std::fs::read(e.path()) else { continue };
+            let Ok(bytes) = std::fs::read(e.path()) else {
+                continue;
+            };
             cfiles += 1;
             if bytes.len() <= 24 {
                 cempty += 1;
@@ -256,24 +361,50 @@ fn main() {
             freq_marks += f.categories.iter().any(|c| c.kind == K::Frequent) as usize;
         }
     }
-    println!("custom files read: {cfiles} (empty: {cempty}); read to the last footer: {ccomplete} of {}; categories: {cats}; shell links: {links}", cfiles - cempty);
-    println!("files with Tasks: {tasks_files}; with own categories: {named_files}; asking for Recent: {recent_marks}; for Frequent: {freq_marks}");
+    println!(
+        "custom files read: {cfiles} (empty: {cempty}); read to the last footer: {ccomplete} of {}; categories: {cats}; shell links: {links}",
+        cfiles - cempty
+    );
+    println!(
+        "files with Tasks: {tasks_files}; with own categories: {named_files}; asking for Recent: {recent_marks}; for Frequent: {freq_marks}"
+    );
 
     // ---------------------------------------------------------------- 3. the reader
     if !std::env::args().any(|a| a == "--no-reader") {
         println!("\n== 3. THE READER (limit 10 per part), pinned apps then running apps");
         let mut keys: Vec<(String, AppKey)> = Vec::new();
         // the app with the most pins on any machine (Quick Access), as a check of the pinned path with real pins
-        keys.push(("file manager".into(), AppKey::from_aumid("Microsoft.Windows.Explorer")));
+        keys.push((
+            "file manager".into(),
+            AppKey::from_aumid("Microsoft.Windows.Explorer"),
+        ));
         for (i, p) in pins::read_pins().iter().enumerate() {
             keys.push((format!("pin #{}", i + 1), AppKey::from_pin(p)));
         }
         for (i, (_, tasks)) in identity::running_groups().iter().enumerate() {
             let t = &tasks[0];
-            keys.push((format!("running #{}", i + 1), AppKey { aumid: t.app_id.clone(), exe: t.exe.clone() }));
+            keys.push((
+                format!("running #{}", i + 1),
+                AppKey {
+                    aumid: t.app_id.clone(),
+                    exe: t.exe.clone(),
+                },
+            ));
         }
         let snap_before = (snapshot(&auto_dir), snapshot(&custom_dir));
-        println!("{:<12} {:<9} {:>5} {:>6} {:>6} {:>6} {:>7} {:>9} {:<8} {:>9}", "app", "file", "tasks", "cats", "pinned", "recent", "frequent", "which", "shell", "time");
+        println!(
+            "{:<12} {:<9} {:>5} {:>6} {:>6} {:>6} {:>7} {:>9} {:<8} {:>9}",
+            "app",
+            "file",
+            "tasks",
+            "cats",
+            "pinned",
+            "recent",
+            "frequent",
+            "which",
+            "shell",
+            "time"
+        );
         let mut seen: HashSet<AppKey> = HashSet::new();
         let (mut total, mut with_file, mut with_items) = (0, 0, 0);
         let mut slowest = std::time::Duration::ZERO;
@@ -315,16 +446,34 @@ fn main() {
                 took
             );
         }
-        println!("distinct apps: {total}; with a jump-list file: {with_file}; with at least one item: {with_items}; slowest read: {slowest:.1?}");
+        println!(
+            "distinct apps: {total}; with a jump-list file: {with_file}; with at least one item: {with_items}; slowest read: {slowest:.1?}"
+        );
         let snap_after = (snapshot(&auto_dir), snapshot(&custom_dir));
-        let (da, dc) = (differences(&snap_before.0, &snap_after.0, &asked), differences(&snap_before.1, &snap_after.1, &asked));
-        println!("files that differ between the start and the end of part 3 (size or last-write time), as (files of the apps asked about, all other files):");
+        let (da, dc) = (
+            differences(&snap_before.0, &snap_after.0, &asked),
+            differences(&snap_before.1, &snap_after.1, &asked),
+        );
+        println!(
+            "files that differ between the start and the end of part 3 (size or last-write time), as (files of the apps asked about, all other files):"
+        );
         for (i, what) in ["changed", "added", "removed"].iter().enumerate() {
             println!("  {what:<8} automatic {:?}   custom {:?}", da[i], dc[i]);
         }
-        println!("  (a reader that wrote would show in the first number alone; the second number is what Explorer and apps wrote meanwhile)");
+        println!(
+            "  (a reader that wrote would show in the first number alone; the second number is what Explorer and apps wrote meanwhile)"
+        );
     }
 
     let after = (count_files(&auto_dir), count_files(&custom_dir));
-    println!("\nfiles after: {} automatic, {} custom ({})", after.0, after.1, if after == before { "unchanged: the probe wrote nothing" } else { "CHANGED while the probe ran: Explorer or an app wrote one (the probe writes nothing)" });
+    println!(
+        "\nfiles after: {} automatic, {} custom ({})",
+        after.0,
+        after.1,
+        if after == before {
+            "unchanged: the probe wrote nothing"
+        } else {
+            "CHANGED while the probe ran: Explorer or an app wrote one (the probe writes nothing)"
+        }
+    );
 }

@@ -27,17 +27,33 @@ const MAX_NAMES: usize = 256;
 /// Calls `on_change` (from a background thread) once changes in `dir` pause for `debounce`, and
 /// during a burst that never pauses (files renamed in the background without end) at least every
 /// `debounce` × 5, so the view never falls behind for long.
-pub fn watch_dir(dir: &Path, debounce: Duration, on_change: impl Fn() + Send + Sync + 'static) -> anyhow::Result<DirWatch> {
-    watch_dir_mode(dir, RecursiveMode::NonRecursive, debounce, move |_| on_change())
+pub fn watch_dir(
+    dir: &Path,
+    debounce: Duration,
+    on_change: impl Fn() + Send + Sync + 'static,
+) -> anyhow::Result<DirWatch> {
+    watch_dir_mode(dir, RecursiveMode::NonRecursive, debounce, move |_| {
+        on_change()
+    })
 }
 
 /// Like [`watch_dir`], but watches subdirectories as well (e.g. Start Menu `Programs` folders: issue 2662).
-pub fn watch_dir_tree(dir: &Path, debounce: Duration, on_change: impl Fn() + Send + Sync + 'static) -> anyhow::Result<DirWatch> {
-    watch_dir_mode(dir, RecursiveMode::Recursive, debounce, move |_| on_change())
+pub fn watch_dir_tree(
+    dir: &Path,
+    debounce: Duration,
+    on_change: impl Fn() + Send + Sync + 'static,
+) -> anyhow::Result<DirWatch> {
+    watch_dir_mode(dir, RecursiveMode::Recursive, debounce, move |_| {
+        on_change()
+    })
 }
 
 /// [`watch_dir`] telling what changed: the names, or that the folder must be listed again.
-pub fn watch_dir_changes(dir: &Path, debounce: Duration, on_change: impl Fn(Changes) + Send + Sync + 'static) -> anyhow::Result<DirWatch> {
+pub fn watch_dir_changes(
+    dir: &Path,
+    debounce: Duration,
+    on_change: impl Fn(Changes) + Send + Sync + 'static,
+) -> anyhow::Result<DirWatch> {
     watch_dir_mode(dir, RecursiveMode::NonRecursive, debounce, on_change)
 }
 
@@ -55,17 +71,30 @@ fn watch_dir_mode(
     let mut w = notify::recommended_watcher(move |res: notify::Result<notify::Event>| match res {
         Ok(ev) => {
             if !matches!(ev.kind, notify::EventKind::Access(_)) {
-                let _ = tx.send(if ev.need_rescan() || ev.paths.is_empty() { Ev::Rescan } else { Ev::Paths(ev.paths) });
+                let _ = tx.send(if ev.need_rescan() || ev.paths.is_empty() {
+                    Ev::Rescan
+                } else {
+                    Ev::Paths(ev.paths)
+                });
             }
         }
         Err(_) => {
             let _ = tx.send(Ev::Rescan);
         }
     })?;
-    let watched = dir.to_string_lossy().trim_start_matches(r"\\?\").trim_end_matches('\\').to_lowercase();
+    let watched = dir
+        .to_string_lossy()
+        .trim_start_matches(r"\\?\")
+        .trim_end_matches('\\')
+        .to_lowercase();
     let name_of = move |p: &Path| -> Option<String> {
         // a direct child of the folder (anything else, the folder itself included: rescan)
-        let parent = p.parent()?.to_string_lossy().trim_start_matches(r"\\?\").trim_end_matches('\\').to_lowercase();
+        let parent = p
+            .parent()?
+            .to_string_lossy()
+            .trim_start_matches(r"\\?\")
+            .trim_end_matches('\\')
+            .to_lowercase();
         if parent != watched {
             return None;
         }
@@ -84,49 +113,51 @@ fn watch_dir_mode(
     w.watch(&target, mode)?;
     let on_change = Arc::new(on_change);
     let max_wait = debounce * 5;
-    std::thread::Builder::new().name("rf-watch".into()).spawn(move || {
-        while let Ok(first) = rx.recv() {
-            let mut ch = Changes::default();
-            let mut seen = std::collections::HashSet::new();
-            let mut take = |ev: Ev, ch: &mut Changes| match ev {
-                Ev::Rescan => ch.rescan = true,
-                Ev::Paths(ps) => {
-                    for p in ps {
-                        match name_of(&p) {
-                            Some(n) if !ch.rescan => {
-                                if seen.insert(n.clone()) {
-                                    ch.names.push(n);
+    std::thread::Builder::new()
+        .name("rf-watch".into())
+        .spawn(move || {
+            while let Ok(first) = rx.recv() {
+                let mut ch = Changes::default();
+                let mut seen = std::collections::HashSet::new();
+                let mut take = |ev: Ev, ch: &mut Changes| match ev {
+                    Ev::Rescan => ch.rescan = true,
+                    Ev::Paths(ps) => {
+                        for p in ps {
+                            match name_of(&p) {
+                                Some(n) if !ch.rescan => {
+                                    if seen.insert(n.clone()) {
+                                        ch.names.push(n);
+                                    }
+                                    if ch.names.len() > MAX_NAMES {
+                                        ch.rescan = true;
+                                    }
                                 }
-                                if ch.names.len() > MAX_NAMES {
-                                    ch.rescan = true;
-                                }
+                                Some(_) => {}
+                                None => ch.rescan = true,
                             }
-                            Some(_) => {}
-                            None => ch.rescan = true,
                         }
                     }
+                };
+                take(first, &mut ch);
+                // swallow the burst, but not for longer than max_wait
+                let burst = std::time::Instant::now();
+                loop {
+                    let left = max_wait.saturating_sub(burst.elapsed());
+                    if left.is_zero() {
+                        break;
+                    }
+                    match rx.recv_timeout(debounce.min(left)) {
+                        Ok(ev) => take(ev, &mut ch),
+                        Err(crossbeam_channel::RecvTimeoutError::Timeout) => break,
+                        Err(crossbeam_channel::RecvTimeoutError::Disconnected) => return,
+                    }
                 }
-            };
-            take(first, &mut ch);
-            // swallow the burst, but not for longer than max_wait
-            let burst = std::time::Instant::now();
-            loop {
-                let left = max_wait.saturating_sub(burst.elapsed());
-                if left.is_zero() {
-                    break;
+                if ch.rescan {
+                    ch.names.clear();
                 }
-                match rx.recv_timeout(debounce.min(left)) {
-                    Ok(ev) => take(ev, &mut ch),
-                    Err(crossbeam_channel::RecvTimeoutError::Timeout) => break,
-                    Err(crossbeam_channel::RecvTimeoutError::Disconnected) => return,
-                }
+                on_change(ch);
             }
-            if ch.rescan {
-                ch.names.clear();
-            }
-            on_change(ch);
-        }
-    })?;
+        })?;
     Ok(DirWatch { _w: w })
 }
 
@@ -146,7 +177,10 @@ mod tests {
         std::fs::write(dir.join("silinecek.txt"), b"x").unwrap();
         let got = Arc::new(std::sync::Mutex::new(Vec::<Changes>::new()));
         let g2 = got.clone();
-        let _w = watch_dir_changes(&dir, Duration::from_millis(100), move |c| g2.lock().unwrap().push(c)).unwrap();
+        let _w = watch_dir_changes(&dir, Duration::from_millis(100), move |c| {
+            g2.lock().unwrap().push(c)
+        })
+        .unwrap();
         std::thread::sleep(Duration::from_millis(100));
         std::fs::write(dir.join("yeni şarkı.txt"), b"x").unwrap();
         std::fs::rename(dir.join("eski.txt"), dir.join("Yeni Ad.txt")).unwrap();
@@ -163,12 +197,22 @@ mod tests {
             }
             std::thread::sleep(Duration::from_millis(50));
         }
-        let want: std::collections::BTreeSet<String> = ["yeni şarkı.txt", "eski.txt", "Yeni Ad.txt", "silinecek.txt"].iter().map(|s| s.to_string()).collect();
+        let want: std::collections::BTreeSet<String> =
+            ["yeni şarkı.txt", "eski.txt", "Yeni Ad.txt", "silinecek.txt"]
+                .iter()
+                .map(|s| s.to_string())
+                .collect();
         assert_eq!(names, want);
         // and each reads back as listed: present or gone
         assert!(crate::stat_entry(&dir, "Yeni Ad.txt").unwrap().is_some());
         assert!(crate::stat_entry(&dir, "silinecek.txt").unwrap().is_none());
-        assert_eq!(&*crate::stat_entry(&dir, "yeni ad.txt").unwrap().unwrap().name, "Yeni Ad.txt");
+        assert_eq!(
+            &*crate::stat_entry(&dir, "yeni ad.txt")
+                .unwrap()
+                .unwrap()
+                .name,
+            "Yeni Ad.txt"
+        );
         drop(_w);
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -202,7 +246,10 @@ mod tests {
         // max_wait forces may fall in the burst's last 30 ms and already hold its last change; then no other comes.)
         std::thread::sleep(Duration::from_millis(400));
         let last = last_call.lock().unwrap().expect("reported");
-        assert!(last > last_write, "the burst's last change was not reported");
+        assert!(
+            last > last_write,
+            "the burst's last change was not reported"
+        );
         drop(_w);
         let _ = std::fs::remove_dir_all(&dir);
     }

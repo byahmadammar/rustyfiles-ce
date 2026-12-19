@@ -43,14 +43,19 @@ fn mode_for(wanted: u8, system_dark: bool) -> u8 {
 /// Call right before a menu of Windows' is opened: the process's menus are given the app's theme (nothing when it is the one given
 /// last time).
 pub fn apply() {
-    let mode = mode_for(WANTED.load(Ordering::Relaxed), crate::accent::apps_use_dark());
+    let mode = mode_for(
+        WANTED.load(Ordering::Relaxed),
+        crate::accent::apps_use_dark(),
+    );
     if GIVEN.swap(mode, Ordering::Relaxed) == mode || crate::osver::build() < 18362 {
         return;
     }
     unsafe {
         use windows::Win32::System::LibraryLoader::GetProcAddress;
         use windows::core::{PCSTR, w};
-        let Ok(ux) = crate::dll_guard::load_system(w!("uxtheme.dll")) else { return };
+        let Ok(ux) = crate::dll_guard::load_system(w!("uxtheme.dll")) else {
+            return;
+        };
         // (an export without a name is asked for by its number in the low word of the name pointer)
         let set = GetProcAddress(ux, PCSTR(135usize as *const u8));
         let flush = GetProcAddress(ux, PCSTR(136usize as *const u8));

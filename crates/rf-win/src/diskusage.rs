@@ -97,7 +97,8 @@ fn walk<'s>(sc: &rayon::Scope<'s>, b: &'s Build<'s>, dir: PathBuf, id: u32) {
     if b.cancel.load(Ordering::Relaxed) {
         return;
     }
-    let (mut names, mut lens, mut sizes, mut flags, mut subs) = (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    let (mut names, mut lens, mut sizes, mut flags, mut subs) =
+        (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
     let (mut bytes, mut entries) = (0u64, 0u64);
     let r = for_each_raw(&dir, |d| {
         let n = &d.cFileName;
@@ -110,7 +111,11 @@ fn walk<'s>(sc: &rayon::Scope<'s>, b: &'s Build<'s>, dir: PathBuf, id: u32) {
         }
         let name = from_wide(n);
         let is_dir = a & attrs::DIRECTORY != 0;
-        let size = if is_dir { 0 } else { ((d.nFileSizeHigh as u64) << 32) | d.nFileSizeLow as u64 };
+        let size = if is_dir {
+            0
+        } else {
+            ((d.nFileSizeHigh as u64) << 32) | d.nFileSizeLow as u64
+        };
         if is_dir {
             subs.push((flags.len() as u32, name.clone()));
         }
@@ -135,15 +140,28 @@ fn walk<'s>(sc: &rayon::Scope<'s>, b: &'s Build<'s>, dir: PathBuf, id: u32) {
         let child = base + k;
         sc.spawn(move |sc| walk(sc, b, sub, child));
     }
-    b.chunks.lock().push(Chunk { base, parent: id, names, lens, sizes, flags });
+    b.chunks.lock().push(Chunk {
+        base,
+        parent: id,
+        names,
+        lens,
+        sizes,
+        flags,
+    });
 }
 
 fn pool() -> rayon::ThreadPool {
     rayon::ThreadPoolBuilder::new()
-        .num_threads(std::thread::available_parallelism().map_or(4, |n| n.get()).clamp(4, 8))
+        .num_threads(
+            std::thread::available_parallelism()
+                .map_or(4, |n| n.get())
+                .clamp(4, 8),
+        )
         .thread_name(|i| format!("rf-diskusage-{i}"))
         .start_handler(|_| unsafe {
-            use windows::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL};
+            use windows::Win32::System::Threading::{
+                GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL,
+            };
             let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
         })
         .build()
@@ -157,18 +175,39 @@ impl DiskTree {
         let next = AtomicU32::new(1);
         let chunks = Mutex::new(Vec::new());
         let skipped = AtomicU32::new(0);
-        let b = Build { next: &next, chunks: &chunks, cancel, progress, skipped: &skipped };
+        let b = Build {
+            next: &next,
+            chunks: &chunks,
+            cancel,
+            progress,
+            skipped: &skipped,
+        };
         pool().scope(|sc| walk(sc, &b, root.to_path_buf(), 0));
         let total = next.load(Ordering::Relaxed) as usize;
-        DiskTree::assemble(root, total, chunks.into_inner(), skipped.load(Ordering::Relaxed), cancel.load(Ordering::Relaxed))
+        DiskTree::assemble(
+            root,
+            total,
+            chunks.into_inner(),
+            skipped.load(Ordering::Relaxed),
+            cancel.load(Ordering::Relaxed),
+        )
     }
 
     /// Lays the listed directories out as the arrays, whichever way they were found (the walk, the file table). `total` is the
     /// number of ids reserved, the root's included.
-    fn assemble(root: &Path, total: usize, mut chunks: Vec<Chunk>, skipped: u32, cancelled: bool) -> DiskTree {
+    fn assemble(
+        root: &Path,
+        total: usize,
+        mut chunks: Vec<Chunk>,
+        skipped: u32,
+        cancelled: bool,
+    ) -> DiskTree {
         chunks.sort_unstable_by_key(|c| c.base);
         let cluster = crate::foldersize::cluster_size(root);
-        let dirs = 1 + chunks.iter().map(|c| c.flags.iter().filter(|&&f| f & DIR != 0).count()).sum::<usize>();
+        let dirs = 1 + chunks
+            .iter()
+            .map(|c| c.flags.iter().filter(|&&f| f & DIR != 0).count())
+            .sum::<usize>();
         let mut t = DiskTree {
             root: root.to_path_buf(),
             parent: vec![NONE; total],
@@ -233,7 +272,12 @@ impl DiskTree {
     /// folder's children are one run of ids and a parent's id is below its children's, as `assemble` needs.
     ///
     /// The same table would give the folder sizes column too: every folder's total is this tree's `size(id)` for that folder.
-    pub fn from_mft(root: &Path, table: &Table, cancel: &AtomicBool, progress: &Progress) -> Option<DiskTree> {
+    pub fn from_mft(
+        root: &Path,
+        table: &Table,
+        cancel: &AtomicBool,
+        progress: &Progress,
+    ) -> Option<DiskTree> {
         /// NTFS's own files are records 0..24; the root folder is record 5.
         const FIRST_USER_RECORD: u32 = 24;
         const ROOT_RECORD: u32 = 5;
@@ -245,18 +289,26 @@ impl DiskTree {
         let (starts, order) = table.children();
         let kids = |rec: u32| -> &[u32] {
             match (starts.get(rec as usize), starts.get(rec as usize + 1)) {
-                (Some(&a), Some(&b)) if a <= b && b as usize <= order.len() => &order[a as usize..b as usize],
+                (Some(&a), Some(&b)) if a <= b && b as usize <= order.len() => {
+                    &order[a as usize..b as usize]
+                }
                 _ => &[],
             }
         };
         let counts = |l: &crate::mft::Link| -> Option<&crate::mft::Entry> {
             let e = table.entries.get(l.record as usize)?;
-            (e.used() && l.record >= FIRST_USER_RECORD && e.attrs & attrs::REPARSE_POINT == 0 && !table.name(l).is_empty()).then_some(e)
+            (e.used()
+                && l.record >= FIRST_USER_RECORD
+                && e.attrs & attrs::REPARSE_POINT == 0
+                && !table.name(l).is_empty())
+            .then_some(e)
         };
         // the folder `root` names: from the volume's root folder, one name at a time
         let mut start = ROOT_RECORD;
         for comp in root.components() {
-            let std::path::Component::Normal(name) = comp else { continue };
+            let std::path::Component::Normal(name) = comp else {
+                continue;
+            };
             let want = name.to_string_lossy();
             start = kids(start).iter().find_map(|&k| {
                 let l = &table.links[k as usize];
@@ -276,7 +328,8 @@ impl DiskTree {
             }
             let (rec, id) = queue[at];
             at += 1;
-            let (mut names, mut lens, mut sizes, mut flags) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+            let (mut names, mut lens, mut sizes, mut flags) =
+                (Vec::new(), Vec::new(), Vec::new(), Vec::new());
             for &k in kids(rec) {
                 let l = &table.links[k as usize];
                 let Some(e) = counts(l) else { continue };
@@ -285,7 +338,10 @@ impl DiskTree {
                     continue;
                 }
                 let name = table.name(l);
-                let cut = (0..=name.len().min(u16::MAX as usize)).rev().find(|&i| name.is_char_boundary(i)).unwrap_or(0);
+                let cut = (0..=name.len().min(u16::MAX as usize))
+                    .rev()
+                    .find(|&i| name.is_char_boundary(i))
+                    .unwrap_or(0);
                 if cut == 0 {
                     continue;
                 }
@@ -302,9 +358,20 @@ impl DiskTree {
             }
             let base = next;
             next = next.checked_add(lens.len() as u32)?;
-            progress.entries.fetch_add(lens.len() as u64, Ordering::Relaxed);
-            progress.bytes.fetch_add(sizes.iter().sum::<u64>(), Ordering::Relaxed);
-            chunks.push(Chunk { base, parent: id, names, lens, sizes, flags });
+            progress
+                .entries
+                .fetch_add(lens.len() as u64, Ordering::Relaxed);
+            progress
+                .bytes
+                .fetch_add(sizes.iter().sum::<u64>(), Ordering::Relaxed);
+            chunks.push(Chunk {
+                base,
+                parent: id,
+                names,
+                lens,
+                sizes,
+                flags,
+            });
         }
         Some(DiskTree::assemble(root, next as usize, chunks, 0, false))
     }
@@ -343,11 +410,16 @@ impl DiskTree {
     /// Bytes held (arrays and names).
     pub fn memory(&self) -> usize {
         let n = self.parent.capacity();
-        n * (4 + 4 + 2 + 8 + 4 + 1) + self.dir_alloc.capacity() * (8 + 4 + 4 + 4) + self.names.capacity()
+        n * (4 + 4 + 2 + 8 + 4 + 1)
+            + self.dir_alloc.capacity() * (8 + 4 + 4 + 4)
+            + self.names.capacity()
     }
 
     pub fn name(&self, i: u32) -> &str {
-        let (o, l) = (self.name_off[i as usize] as usize, self.name_len[i as usize] as usize);
+        let (o, l) = (
+            self.name_off[i as usize] as usize,
+            self.name_len[i as usize] as usize,
+        );
         // names are written from Strings; a name cut at the length limit may end inside a
         // character, which reads as empty rather than panicking
         std::str::from_utf8(&self.names[o..o + l]).unwrap_or("")
@@ -428,7 +500,11 @@ impl DiskTree {
     /// of a big folder).
     pub fn sorted_children(&self, i: u32, m: Metric) -> Vec<u32> {
         let mut v: Vec<u32> = self.children(i).collect();
-        v.sort_unstable_by(|&a, &b| self.weight(b, m).cmp(&self.weight(a, m)).then_with(|| self.name(a).cmp(self.name(b))));
+        v.sort_unstable_by(|&a, &b| {
+            self.weight(b, m)
+                .cmp(&self.weight(a, m))
+                .then_with(|| self.name(a).cmp(self.name(b)))
+        });
         v
     }
 
@@ -453,7 +529,9 @@ impl DiskTree {
         let mut cur = 0u32;
         for comp in rel.components() {
             let want = comp.as_os_str().to_string_lossy();
-            cur = self.children(cur).find(|&c| self.name(c).eq_ignore_ascii_case(&want))?;
+            cur = self
+                .children(cur)
+                .find(|&c| self.name(c).eq_ignore_ascii_case(&want))?;
         }
         Some(cur)
     }
@@ -467,7 +545,10 @@ pub fn mft_volume(root: &Path) -> Option<char> {
     if crate::drives::kind_of(letter) != crate::drives::DriveKind::Fixed || !is_ntfs(letter) {
         return None;
     }
-    mft_pays_off(crate::drives::seek_penalty(Path::new(&format!("{letter}:\\")))).then_some(letter)
+    mft_pays_off(crate::drives::seek_penalty(Path::new(&format!(
+        "{letter}:\\"
+    ))))
+    .then_some(letter)
 }
 
 /// The capital drive letter a path starts with (`C:`, `c:\\x`, `\\\\?\\C:\\x`); `None` for a network path or a relative one.
@@ -475,7 +556,11 @@ pub fn drive_letter(p: &Path) -> Option<char> {
     let s = p.to_string_lossy();
     let s = s.strip_prefix(r"\\?\").unwrap_or(&s);
     let b = s.as_bytes();
-    (b.len() >= 2 && b[0].is_ascii_alphabetic() && b[1] == b':' && (b.len() == 2 || b[2] == b'\\' || b[2] == b'/')).then(|| (b[0] as char).to_ascii_uppercase())
+    (b.len() >= 2
+        && b[0].is_ascii_alphabetic()
+        && b[1] == b':'
+        && (b.len() == 2 || b[2] == b'\\' || b[2] == b'/'))
+        .then(|| (b[0] as char).to_ascii_uppercase())
 }
 
 /// Reading the file table beats the walk only on a spinning disk (`seek_penalty == Some(true)`); an SSD (`Some(false)`) walks faster
@@ -489,8 +574,10 @@ fn is_ntfs(letter: char) -> bool {
     use windows::core::PCWSTR;
     let w = crate::wide::wide(&format!("{letter}:\\"));
     let mut fs = [0u16; 32];
-    unsafe { GetVolumeInformationW(PCWSTR(w.as_ptr()), None, None, None, None, Some(&mut fs)) }.is_ok()
-        && String::from_utf16_lossy(&fs[..fs.iter().position(|&c| c == 0).unwrap_or(0)]).eq_ignore_ascii_case("NTFS")
+    unsafe { GetVolumeInformationW(PCWSTR(w.as_ptr()), None, None, None, None, Some(&mut fs)) }
+        .is_ok()
+        && String::from_utf16_lossy(&fs[..fs.iter().position(|&c| c == 0).unwrap_or(0)])
+            .eq_ignore_ascii_case("NTFS")
 }
 
 /// A walk running in the background. Dropping it (closing the tab) stops the walk.
@@ -508,31 +595,50 @@ impl DiskScan {
     /// Like [`DiskScan::start`], but `fast` is tried first (the file table through the administrator helper): when it gives a tree
     /// that is the result, and when it gives `None` or panics the folders are walked as ever. `fast` runs on the scan's own thread
     /// and gets the same cancel flag and counters as the walk.
-    pub fn start_with(root: PathBuf, fast: impl FnOnce(&Path, &AtomicBool, &Progress) -> Option<DiskTree> + Send + 'static) -> DiskScan {
-        let scan = DiskScan { cancel: Arc::default(), progress: Arc::default(), result: Arc::default() };
-        let (cancel, progress, result) = (scan.cancel.clone(), scan.progress.clone(), scan.result.clone());
-        let _ = std::thread::Builder::new().name("rf-diskusage".into()).spawn(move || {
-            let quick = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| fast(&root, &cancel, &progress))).unwrap_or_else(|_| {
-                log::warn!("disk usage: the file table path panicked, walking instead");
-                None
+    pub fn start_with(
+        root: PathBuf,
+        fast: impl FnOnce(&Path, &AtomicBool, &Progress) -> Option<DiskTree> + Send + 'static,
+    ) -> DiskScan {
+        let scan = DiskScan {
+            cancel: Arc::default(),
+            progress: Arc::default(),
+            result: Arc::default(),
+        };
+        let (cancel, progress, result) = (
+            scan.cancel.clone(),
+            scan.progress.clone(),
+            scan.result.clone(),
+        );
+        let _ = std::thread::Builder::new()
+            .name("rf-diskusage".into())
+            .spawn(move || {
+                let quick = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    fast(&root, &cancel, &progress)
+                }))
+                .unwrap_or_else(|_| {
+                    log::warn!("disk usage: the file table path panicked, walking instead");
+                    None
+                });
+                let t = match quick {
+                    Some(t) => t,
+                    None => {
+                        // (what the first try counted is not what the walk will)
+                        progress.entries.store(0, Ordering::Relaxed);
+                        progress.bytes.store(0, Ordering::Relaxed);
+                        DiskTree::build(&root, &cancel, &progress)
+                    }
+                };
+                *result.lock() = Some(t);
             });
-            let t = match quick {
-                Some(t) => t,
-                None => {
-                    // (what the first try counted is not what the walk will)
-                    progress.entries.store(0, Ordering::Relaxed);
-                    progress.bytes.store(0, Ordering::Relaxed);
-                    DiskTree::build(&root, &cancel, &progress)
-                }
-            };
-            *result.lock() = Some(t);
-        });
         scan
     }
 
     /// (entries, bytes) found so far.
     pub fn progress(&self) -> (u64, u64) {
-        (self.progress.entries.load(Ordering::Relaxed), self.progress.bytes.load(Ordering::Relaxed))
+        (
+            self.progress.entries.load(Ordering::Relaxed),
+            self.progress.bytes.load(Ordering::Relaxed),
+        )
     }
 
     /// The tree once the walk has finished (taken: later calls return `None`).
@@ -557,7 +663,8 @@ mod tests {
     use std::fs;
 
     fn temp_tree(tag: &str) -> PathBuf {
-        let root = std::env::temp_dir().join(format!("rf-diskusage-test-{tag}-{}", std::process::id()));
+        let root =
+            std::env::temp_dir().join(format!("rf-diskusage-test-{tag}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(root.join("a/deep")).unwrap();
         fs::create_dir_all(root.join("b")).unwrap();
@@ -598,11 +705,18 @@ mod tests {
         for i in 0..t.len() as u32 {
             if t.is_dir(i) {
                 assert_eq!(t.children(i).map(|c| t.size(c)).sum::<u64>(), t.size(i));
-                assert_eq!(t.children(i).map(|c| t.allocated(c)).sum::<u64>(), t.allocated(i));
+                assert_eq!(
+                    t.children(i).map(|c| t.allocated(c)).sum::<u64>(),
+                    t.allocated(i)
+                );
             }
             assert!(t.allocated(i) >= t.size(i));
         }
-        let order: Vec<&str> = t.sorted_children(0, Metric::Logical).into_iter().map(|c| t.name(c)).collect();
+        let order: Vec<&str> = t
+            .sorted_children(0, Metric::Logical)
+            .into_iter()
+            .map(|c| t.name(c))
+            .collect();
         assert_eq!(order, ["a", "b", "top.txt", "empty"]);
         assert!(t.memory() > 0 && !t.cancelled());
         let _ = fs::remove_dir_all(&root);
@@ -613,15 +727,35 @@ mod tests {
         let root = temp_tree("remove");
         let mut t = build(&root);
         let id = |t: &DiskTree, p: &str| t.find(&root.join(p));
-        let (a, deep, one) = (id(&t, "a").unwrap(), id(&t, "a/deep").unwrap(), id(&t, "a/one.bin").unwrap());
+        let (a, deep, one) = (
+            id(&t, "a").unwrap(),
+            id(&t, "a/deep").unwrap(),
+            id(&t, "a/one.bin").unwrap(),
+        );
         let two = id(&t, "a/deep/two.mp4").unwrap();
-        assert!(t.lies_in(two, a) && t.lies_in(a, a) && t.lies_in(a, 0) && !t.lies_in(a, deep) && !t.lies_in(one, deep));
+        assert!(
+            t.lies_in(two, a)
+                && t.lies_in(a, a)
+                && t.lies_in(a, 0)
+                && !t.lies_in(a, deep)
+                && !t.lies_in(one, deep)
+        );
         t.remove(deep);
         assert_eq!((t.size(a), t.files(a)), (1000, 1));
         assert_eq!((t.size(0), t.files(0)), (1400, 3));
-        assert_eq!(t.allocated(0), t.children(0).map(|c| t.allocated(c)).sum::<u64>());
+        assert_eq!(
+            t.allocated(0),
+            t.children(0).map(|c| t.allocated(c)).sum::<u64>()
+        );
         assert_eq!(t.sorted_children(a, Metric::Logical), [one]);
-        assert_eq!((id(&t, "a/deep"), id(&t, "a/deep/two.mp4"), id(&t, "a/one.bin")), (None, None, Some(one)));
+        assert_eq!(
+            (
+                id(&t, "a/deep"),
+                id(&t, "a/deep/two.mp4"),
+                id(&t, "a/one.bin")
+            ),
+            (None, None, Some(one))
+        );
         // taken out twice, or inside something already taken out: nothing above changes again
         t.remove(deep);
         t.remove(two);
@@ -671,7 +805,13 @@ mod tests {
     use crate::mft::tests::{file_name_attr, make_record, non_resident_data, resident, std_info};
     use crate::mft::{Record, fixup, parse_record};
 
-    fn rec(number: u64, dir: bool, attrs: u32, names: &[(u64, &str)], size: Option<u64>) -> Option<Record> {
+    fn rec(
+        number: u64,
+        dir: bool,
+        attrs: u32,
+        names: &[(u64, &str)],
+        size: Option<u64>,
+    ) -> Option<Record> {
         let mut a: Vec<(u32, Vec<u8>)> = vec![(0x10, std_info(0, 0, attrs))];
         for (parent, name) in names {
             a.push((0x30, file_name_attr(*parent, name, 1)));
@@ -695,7 +835,13 @@ mod tests {
             rec(0, false, 0x6, &[(5, "$MFT")], Some(1 << 20)),
             rec(30, true, 0x10, &[(5, "Docs")], None),
             rec(31, false, 0x20, &[(30, "a.txt")], Some(300)),
-            rec(32, false, 0x20, &[(30, "b.bin"), (30, "b-link.bin")], Some(5000)),
+            rec(
+                32,
+                false,
+                0x20,
+                &[(30, "b.bin"), (30, "b-link.bin")],
+                Some(5000),
+            ),
             rec(33, true, 0x10, &[(30, "Deep")], None),
             rec(34, false, 0x20, &[(33, "c.dat")], Some(20)),
             rec(35, true, 0x10, &[(5, "Empty")], None),
@@ -710,13 +856,24 @@ mod tests {
     }
 
     fn from_table(root: &str) -> Option<DiskTree> {
-        DiskTree::from_mft(Path::new(root), &table(), &AtomicBool::new(false), &Progress::default())
+        DiskTree::from_mft(
+            Path::new(root),
+            &table(),
+            &AtomicBool::new(false),
+            &Progress::default(),
+        )
     }
 
     #[test]
     fn a_tree_from_the_file_table_has_the_walks_totals() {
         let progress = Progress::default();
-        let t = DiskTree::from_mft(Path::new(r"D:\"), &table(), &AtomicBool::new(false), &progress).unwrap();
+        let t = DiskTree::from_mft(
+            Path::new(r"D:\"),
+            &table(),
+            &AtomicBool::new(false),
+            &progress,
+        )
+        .unwrap();
         // Docs, a.txt, b.bin, b-link.bin, Deep, c.dat, Empty, top.txt (the junction, its contents, $MFT and the unused record are out)
         assert_eq!(t.len(), 9);
         assert_eq!(progress.entries.load(Ordering::Relaxed), 8);
@@ -726,19 +883,35 @@ mod tests {
         let docs = t.find(Path::new(r"D:\Docs")).unwrap();
         assert_eq!(t.size(docs), 10_320);
         assert_eq!(t.files(docs), 4);
-        let deep = t.find(Path::new(r"D:\docs\DEEP")).expect("names match without regard to case");
-        assert_eq!((t.size(deep), t.parent(deep), t.path(deep)), (20, Some(docs), PathBuf::from(r"D:\").join("Docs").join("Deep")));
+        let deep = t
+            .find(Path::new(r"D:\docs\DEEP"))
+            .expect("names match without regard to case");
+        assert_eq!(
+            (t.size(deep), t.parent(deep), t.path(deep)),
+            (
+                20,
+                Some(docs),
+                PathBuf::from(r"D:\").join("Docs").join("Deep")
+            )
+        );
         let empty = t.find(Path::new(r"D:\Empty")).unwrap();
         assert!(t.is_dir(empty) && t.children(empty).next().is_none());
         assert!(t.find(Path::new(r"D:\Link")).is_none() && t.find(Path::new(r"D:\$MFT")).is_none());
         for i in 0..t.len() as u32 {
             if t.is_dir(i) {
                 assert_eq!(t.children(i).map(|c| t.size(c)).sum::<u64>(), t.size(i));
-                assert_eq!(t.children(i).map(|c| t.allocated(c)).sum::<u64>(), t.allocated(i));
+                assert_eq!(
+                    t.children(i).map(|c| t.allocated(c)).sum::<u64>(),
+                    t.allocated(i)
+                );
             }
             assert!(t.allocated(i) >= t.size(i));
         }
-        let order: Vec<&str> = t.sorted_children(docs, Metric::Logical).into_iter().map(|c| t.name(c)).collect();
+        let order: Vec<&str> = t
+            .sorted_children(docs, Metric::Logical)
+            .into_iter()
+            .map(|c| t.name(c))
+            .collect();
         assert_eq!(order, ["b-link.bin", "b.bin", "a.txt", "Deep"]);
         assert!(!t.cancelled() && t.skipped() == 0);
     }
@@ -749,7 +922,10 @@ mod tests {
         assert_eq!(t.len(), 6);
         assert_eq!(t.size(0), 10_320);
         assert_eq!(t.root_path(), Path::new(r"D:\Docs"));
-        assert_eq!(t.path(t.find(Path::new(r"D:\Docs\Deep\c.dat")).unwrap()), PathBuf::from(r"D:\Docs\Deep\c.dat"));
+        assert_eq!(
+            t.path(t.find(Path::new(r"D:\Docs\Deep\c.dat")).unwrap()),
+            PathBuf::from(r"D:\Docs\Deep\c.dat")
+        );
         // the form Windows paths come in from the address bar
         assert_eq!(from_table(r"\\?\D:\Docs\Deep").unwrap().size(0), 20);
     }
@@ -757,13 +933,27 @@ mod tests {
     #[test]
     fn a_folder_that_is_not_in_the_table_is_left_to_the_walk() {
         assert!(from_table(r"D:\Nope").is_none());
-        assert!(from_table(r"D:\Docs\a.txt").is_none(), "a file is not a folder");
-        assert!(from_table(r"D:\Link").is_none(), "a junction is not followed");
+        assert!(
+            from_table(r"D:\Docs\a.txt").is_none(),
+            "a file is not a folder"
+        );
+        assert!(
+            from_table(r"D:\Link").is_none(),
+            "a junction is not followed"
+        );
     }
 
     #[test]
     fn a_cancelled_read_of_the_table_gives_nothing() {
-        assert!(DiskTree::from_mft(Path::new(r"D:\"), &table(), &AtomicBool::new(true), &Progress::default()).is_none());
+        assert!(
+            DiskTree::from_mft(
+                Path::new(r"D:\"),
+                &table(),
+                &AtomicBool::new(true),
+                &Progress::default()
+            )
+            .is_none()
+        );
     }
 
     #[test]
@@ -782,10 +972,21 @@ mod tests {
         {
             t.add(r);
         }
-        let tree = DiskTree::from_mft(Path::new(r"D:\"), &t, &AtomicBool::new(false), &Progress::default()).unwrap();
+        let tree = DiskTree::from_mft(
+            Path::new(r"D:\"),
+            &t,
+            &AtomicBool::new(false),
+            &Progress::default(),
+        )
+        .unwrap();
         assert!(tree.len() <= 4 && tree.size(0) == 0);
         // an empty table
-        let empty = DiskTree::from_mft(Path::new(r"D:\"), &Table::default(), &AtomicBool::new(false), &Progress::default());
+        let empty = DiskTree::from_mft(
+            Path::new(r"D:\"),
+            &Table::default(),
+            &AtomicBool::new(false),
+            &Progress::default(),
+        );
         assert!(empty.is_none_or(|t| t.is_empty()));
     }
 
@@ -817,7 +1018,9 @@ mod tests {
         assert_eq!(wait(&scan).size(0), 6420);
         assert_eq!(scan.progress().0, 9);
         // panics: the same
-        let scan = DiskScan::start_with(root.clone(), |_, _, _| panic!("the helper's answer broke the reader"));
+        let scan = DiskScan::start_with(root.clone(), |_, _, _| {
+            panic!("the helper's answer broke the reader")
+        });
         assert_eq!(wait(&scan).size(0), 6420);
         let _ = fs::remove_dir_all(&root);
     }
@@ -825,8 +1028,14 @@ mod tests {
     #[test]
     fn the_file_table_is_for_spinning_disks_only() {
         assert!(mft_pays_off(Some(true)));
-        assert!(!mft_pays_off(Some(false)), "an SSD walks faster than it reads and builds");
-        assert!(!mft_pays_off(None), "a disk that cannot be asked keeps the walk");
+        assert!(
+            !mft_pays_off(Some(false)),
+            "an SSD walks faster than it reads and builds"
+        );
+        assert!(
+            !mft_pays_off(None),
+            "a disk that cannot be asked keeps the walk"
+        );
         for (p, l) in [
             (r"C:\", Some('C')),
             (r"c:\Users\x", Some('C')),

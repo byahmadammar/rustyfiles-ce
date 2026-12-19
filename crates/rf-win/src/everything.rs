@@ -19,11 +19,11 @@ use std::collections::HashMap;
 use std::collections::hash_map::RandomState;
 use std::hash::{BuildHasher, Hasher};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::mpsc::{Sender, channel};
 #[cfg(test)]
 use std::sync::Arc;
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::mpsc::{Sender, channel};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use parking_lot::Mutex;
@@ -33,12 +33,14 @@ use windows::Win32::Storage::FileSystem::GetDriveTypeW;
 use windows::Win32::System::DataExchange::COPYDATASTRUCT;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::{
-    GetProcessTimes, OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
+    GetProcessTimes, OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+    QueryFullProcessImageNameW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DispatchMessageW, EnumWindows, FindWindowExW, FindWindowW, GetClassNameW,
-    GetMessageW, GetWindowThreadProcessId, HWND_MESSAGE, MSG, RegisterClassW, SMTO_ABORTIFHUNG, SMTO_BLOCK,
-    SendMessageTimeoutW, TranslateMessage, WINDOW_EX_STYLE, WM_COPYDATA, WM_USER, WNDCLASSW, WS_OVERLAPPED,
+    CreateWindowExW, DefWindowProcW, DispatchMessageW, EnumWindows, FindWindowExW, FindWindowW,
+    GetClassNameW, GetMessageW, GetWindowThreadProcessId, HWND_MESSAGE, MSG, RegisterClassW,
+    SMTO_ABORTIFHUNG, SMTO_BLOCK, SendMessageTimeoutW, TranslateMessage, WINDOW_EX_STYLE,
+    WM_COPYDATA, WM_USER, WNDCLASSW, WS_OVERLAPPED,
 };
 use windows::core::{BOOL, PCWSTR, PWSTR, w};
 
@@ -113,7 +115,10 @@ pub struct StatusInfo {
 
 impl StatusInfo {
     pub fn version_string(&self) -> String {
-        format!("{}.{}.{}.{}", self.major, self.minor, self.revision, self.build)
+        format!(
+            "{}.{}.{}.{}",
+            self.major, self.minor, self.revision, self.build
+        )
     }
 }
 
@@ -281,7 +286,11 @@ pub fn forget(_parent: &Path) {}
 
 fn find_window_by_class(class_name: &str) -> Option<HWND> {
     let wclass = wide(class_name);
-    unsafe { FindWindowW(PCWSTR(wclass.as_ptr()), PCWSTR::null()).ok().filter(|h| !h.is_invalid()) }
+    unsafe {
+        FindWindowW(PCWSTR(wclass.as_ptr()), PCWSTR::null())
+            .ok()
+            .filter(|h| !h.is_invalid())
+    }
 }
 
 fn window_class_of(hwnd: HWND) -> Option<String> {
@@ -295,7 +304,9 @@ fn window_class_of(hwnd: HWND) -> Option<String> {
 /// 1. voidtools publisher identity (`voidtools PTY LTD`, `voidtools`, or `David Carpenter`),
 /// 2. strong cryptographic digest (`sha256`, `sha384`, or `sha512`), AND
 /// 3. individual `WSS_VERIFY_SPECIFIC` `WinVerifyTrust` verdict `Ok(())` (`B02-05`).
-pub(crate) fn verify_voidtools_signatures(sigs: &crate::signature::Signatures) -> Result<(), String> {
+pub(crate) fn verify_voidtools_signatures(
+    sigs: &crate::signature::Signatures,
+) -> Result<(), String> {
     crate::signature::verify_single_trusted_strong_signer(sigs, |signer| {
         matches!(
             signer.trim().to_ascii_lowercase().as_str(),
@@ -417,7 +428,8 @@ fn verify_everything_peer(hwnd: HWND) -> Option<VerifiedPeer> {
 
         let mut buf = vec![0u16; 1024];
         let mut size = buf.len() as u32;
-        if QueryFullProcessImageNameW(proc, PROCESS_NAME_WIN32, PWSTR(buf.as_mut_ptr()), &mut size).is_err()
+        if QueryFullProcessImageNameW(proc, PROCESS_NAME_WIN32, PWSTR(buf.as_mut_ptr()), &mut size)
+            .is_err()
             || size == 0
         {
             return None;
@@ -446,7 +458,10 @@ fn revalidate_bound_peer_before_dispatch(peer: VerifiedPeer) -> Result<(), Strin
     let Some((live_pid, live_ctime, live_cls)) = inspect_window_process_identity(peer.hwnd) else {
         return Err("Everything IPC peer window vanished before dispatch".into());
     };
-    if !live_cls.as_deref().is_some_and(|c| c.starts_with(CLASS_PREFIX)) {
+    if !live_cls
+        .as_deref()
+        .is_some_and(|c| c.starts_with(CLASS_PREFIX))
+    {
         return Err("Everything IPC peer window class changed before dispatch".into());
     }
     if live_pid != peer.pid || live_ctime != peer.creation_time {
@@ -501,7 +516,14 @@ fn everything_peer_with_class() -> Option<(VerifiedPeer, String)> {
     // checking both message-only windows and top-level hidden windows.
     let mut child = HWND::default();
     loop {
-        let next = unsafe { FindWindowExW(Some(HWND_MESSAGE), Some(child), PCWSTR::null(), PCWSTR::null()) };
+        let next = unsafe {
+            FindWindowExW(
+                Some(HWND_MESSAGE),
+                Some(child),
+                PCWSTR::null(),
+                PCWSTR::null(),
+            )
+        };
         let Ok(h) = next else { break };
         if h.is_invalid() || h.0.is_null() {
             break;
@@ -563,7 +585,15 @@ pub fn status_info() -> Option<StatusInfo> {
     let build = ipc_dword_peer(peer, IPC_GET_BUILD_NUMBER).unwrap_or(0);
     let db_loaded = ipc_dword_peer(peer, IPC_IS_DB_LOADED).unwrap_or(0) != 0;
     let db_busy = ipc_dword_peer(peer, IPC_IS_DB_BUSY).unwrap_or(0) != 0;
-    Some(StatusInfo { major, minor, revision, build, instance_class, db_loaded, db_busy })
+    Some(StatusInfo {
+        major,
+        minor,
+        revision,
+        build,
+        instance_class,
+        db_loaded,
+        db_busy,
+    })
 }
 
 /// Whether Everything's verified IPC window is running.
@@ -576,7 +606,9 @@ pub fn available() -> bool {
 /// Note: performs synchronous Win32 IPC (`<= 400 ms`) and cold Authenticode verification on cache
 /// miss; UI threads MUST call [`peek_is_ready_nonblocking`] or [`peek_cached_status`] instead (`B02-09`).
 pub fn is_ready() -> bool {
-    let Some(peer) = everything_peer() else { return false };
+    let Some(peer) = everything_peer() else {
+        return false;
+    };
     ipc_dword_peer(peer, IPC_IS_DB_LOADED).unwrap_or(0) != 0
 }
 
@@ -740,7 +772,8 @@ fn receiver() -> Option<isize> {
         std::thread::Builder::new()
             .name("rf-everything".into())
             .spawn(move || unsafe {
-                let class_w = crate::wide::wide(&format!("RustyFilesCE_EvRecv_{}", std::process::id()));
+                let class_w =
+                    crate::wide::wide(&format!("RustyFilesCE_EvRecv_{}", std::process::id()));
                 let class = PCWSTR(class_w.as_ptr());
                 let wc = WNDCLASSW {
                     lpfnWndProc: Some(receiver_proc),
@@ -876,7 +909,9 @@ fn query_page_on(
         *AWAITED.lock() = None;
         anyhow::bail!("Everything did not take the query");
     }
-    let wait_rem = deadline.saturating_duration_since(Instant::now()).min(TIMEOUT);
+    let wait_rem = deadline
+        .saturating_duration_since(Instant::now())
+        .min(TIMEOUT);
     if wait_rem.is_zero() {
         *AWAITED.lock() = None;
         anyhow::bail!("Everything search deadline exceeded");
@@ -896,7 +931,18 @@ fn query_simple(search: &str, request: u32, match_case: bool) -> anyhow::Result<
     let flags = MATCHDIACRITICS | if match_case { MATCHCASE } else { 0 };
     let mut budget = MAX_DECODED_BYTES_PER_SEARCH;
     let deadline = Instant::now() + SEARCH_DEADLINE;
-    Ok(query_page_on(peer, search, flags, 0, MAX_SIMPLE_ITEMS, request, SORT_NAME_ASC, deadline, &mut budget)?.items)
+    Ok(query_page_on(
+        peer,
+        search,
+        flags,
+        0,
+        MAX_SIMPLE_ITEMS,
+        request,
+        SORT_NAME_ASC,
+        deadline,
+        &mut budget,
+    )?
+    .items)
 }
 
 /// Parses an `EVERYTHING_IPC_LIST2` binary payload with strict request-binding, table-floor,
@@ -912,14 +958,20 @@ fn parse_list2_bounded(
         anyhow::bail!("invalid reply length");
     }
     let u32_at = |o: usize| -> anyhow::Result<u32> {
-        let end = o.checked_add(4).ok_or_else(|| anyhow::anyhow!("short reply"))?;
+        let end = o
+            .checked_add(4)
+            .ok_or_else(|| anyhow::anyhow!("short reply"))?;
         b.get(o..end)
             .map(|s| u32::from_le_bytes(s.try_into().unwrap()))
             .ok_or_else(|| anyhow::anyhow!("short reply"))
     };
     let u64_at = |p: &mut usize| -> anyhow::Result<u64> {
-        let end = p.checked_add(8).ok_or_else(|| anyhow::anyhow!("short reply"))?;
-        let s = b.get(*p..end).ok_or_else(|| anyhow::anyhow!("short reply"))?;
+        let end = p
+            .checked_add(8)
+            .ok_or_else(|| anyhow::anyhow!("short reply"))?;
+        let s = b
+            .get(*p..end)
+            .ok_or_else(|| anyhow::anyhow!("short reply"))?;
         *p = end;
         Ok(u64::from_le_bytes(s.try_into().unwrap()))
     };
@@ -930,14 +982,18 @@ fn parse_list2_bounded(
     let request = u32_at(12)?;
 
     if request != expected_request {
-        anyhow::bail!("mismatched reply request flags (expected {expected_request:#x}, got {request:#x})");
+        anyhow::bail!(
+            "mismatched reply request flags (expected {expected_request:#x}, got {request:#x})"
+        );
     }
     if numitems > requested_max as usize || numitems > MAX_PAGE_ITEMS {
         anyhow::bail!("reply item count ({numitems}) exceeds requested max ({requested_max})");
     }
     if numitems > 0 {
         if reply_offset != expected_offset {
-            anyhow::bail!("mismatched reply offset (expected {expected_offset}, got {reply_offset})");
+            anyhow::bail!(
+                "mismatched reply offset (expected {expected_offset}, got {reply_offset})"
+            );
         }
         let end_index = (reply_offset as usize)
             .checked_add(numitems)
@@ -947,8 +1003,12 @@ fn parse_list2_bounded(
         }
     }
 
-    let table_bytes = numitems.checked_mul(8).ok_or_else(|| anyhow::anyhow!("table size overflow"))?;
-    let table_end = 20usize.checked_add(table_bytes).ok_or_else(|| anyhow::anyhow!("table end overflow"))?;
+    let table_bytes = numitems
+        .checked_mul(8)
+        .ok_or_else(|| anyhow::anyhow!("table size overflow"))?;
+    let table_end = 20usize
+        .checked_add(table_bytes)
+        .ok_or_else(|| anyhow::anyhow!("table end overflow"))?;
     if table_end > b.len() {
         anyhow::bail!("short reply item table");
     }
@@ -960,7 +1020,10 @@ fn parse_list2_bounded(
         let item_flags = u32_at(20 + i * 8)?;
         let item_start = u32_at(20 + i * 8 + 4)? as usize;
         if item_start < table_end || item_start >= b.len() {
-            anyhow::bail!("invalid item offset {item_start} (table_end={table_end}, len={})", b.len());
+            anyhow::bail!(
+                "invalid item offset {item_start} (table_end={table_end}, len={})",
+                b.len()
+            );
         }
         let mut p = item_start;
         let mut name = String::new();
@@ -972,20 +1035,35 @@ fn parse_list2_bounded(
             if len > MAX_FIELD_UNITS {
                 anyhow::bail!("UTF-16 field length ({len}) exceeds MAX_FIELD_UNITS");
             }
-            let start = cursor.checked_add(4).ok_or_else(|| anyhow::anyhow!("short reply"))?;
-            let byte_len = len.checked_mul(2).ok_or_else(|| anyhow::anyhow!("short reply"))?;
+            let start = cursor
+                .checked_add(4)
+                .ok_or_else(|| anyhow::anyhow!("short reply"))?;
+            let byte_len = len
+                .checked_mul(2)
+                .ok_or_else(|| anyhow::anyhow!("short reply"))?;
             if *decoded_budget < byte_len {
                 anyhow::bail!("decoded IPC byte budget exceeded");
             }
-            let end = start.checked_add(byte_len).ok_or_else(|| anyhow::anyhow!("short reply"))?;
-            let next = end.checked_add(2).ok_or_else(|| anyhow::anyhow!("short reply"))?;
-            let s = b.get(start..end).ok_or_else(|| anyhow::anyhow!("short reply"))?;
-            let term = b.get(end..next).ok_or_else(|| anyhow::anyhow!("missing UTF-16 NUL terminator"))?;
+            let end = start
+                .checked_add(byte_len)
+                .ok_or_else(|| anyhow::anyhow!("short reply"))?;
+            let next = end
+                .checked_add(2)
+                .ok_or_else(|| anyhow::anyhow!("short reply"))?;
+            let s = b
+                .get(start..end)
+                .ok_or_else(|| anyhow::anyhow!("short reply"))?;
+            let term = b
+                .get(end..next)
+                .ok_or_else(|| anyhow::anyhow!("missing UTF-16 NUL terminator"))?;
             if term[0] != 0 || term[1] != 0 {
                 anyhow::bail!("missing UTF-16 NUL terminator");
             }
             *decoded_budget -= byte_len;
-            let units: Vec<u16> = s.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+            let units: Vec<u16> = s
+                .chunks_exact(2)
+                .map(|c| u16::from_le_bytes([c[0], c[1]]))
+                .collect();
             *cursor = next;
             Ok(String::from_utf16_lossy(&units))
         };
@@ -1024,8 +1102,12 @@ fn parse_list2_bounded(
             let _ = u64_at(&mut p)?;
         }
         let attributes = if request & REQUEST_ATTRIBUTES != 0 {
-            let end = p.checked_add(4).ok_or_else(|| anyhow::anyhow!("short reply"))?;
-            let s = b.get(p..end).ok_or_else(|| anyhow::anyhow!("short reply"))?;
+            let end = p
+                .checked_add(4)
+                .ok_or_else(|| anyhow::anyhow!("short reply"))?;
+            let s = b
+                .get(p..end)
+                .ok_or_else(|| anyhow::anyhow!("short reply"))?;
             p = end;
             let attr = u32::from_le_bytes(s.try_into().unwrap());
             (attr != u32::MAX).then_some(attr)
@@ -1054,7 +1136,11 @@ fn parse_list2_bounded(
     ranges.sort_unstable_by_key(|&(start, _)| start);
     for pair in ranges.windows(2) {
         if pair[1].0 < pair[0].1 {
-            anyhow::bail!("overlapping or repeated item ranges ({:?} vs {:?})", pair[0], pair[1]);
+            anyhow::bail!(
+                "overlapping or repeated item ranges ({:?} vs {:?})",
+                pair[0],
+                pair[1]
+            );
         }
     }
 
@@ -1160,7 +1246,10 @@ pub fn build_query(raw_query: &str, scope_root: Option<&Path>, filters: &SearchF
         (None, None) => {}
     }
 
-    match (filters.modified_after.as_deref(), filters.modified_before.as_deref()) {
+    match (
+        filters.modified_after.as_deref(),
+        filters.modified_before.as_deref(),
+    ) {
         (Some(after), Some(before)) if !after.trim().is_empty() && !before.trim().is_empty() => {
             parts.push(format!("dm:{}..{}", after.trim(), before.trim()));
         }
@@ -1208,11 +1297,7 @@ unsafe extern "system" {
         cchfilepath: u32,
         dwflags: u32,
     ) -> u32;
-    fn QueryDosDeviceW(
-        lpdevicename: *const u16,
-        lptargetpath: *mut u16,
-        ucchmax: u32,
-    ) -> u32;
+    fn QueryDosDeviceW(lpdevicename: *const u16, lptargetpath: *mut u16, ucchmax: u32) -> u32;
 }
 
 #[cfg(test)]
@@ -1241,7 +1326,13 @@ pub fn resolve_drive_locality(drive_letter: char) -> DriveLocality {
 
     let dev_name: [u16; 3] = [up as u16, b':' as u16, 0];
     let mut target_buf = vec![0u16; 512];
-    let qlen = unsafe { QueryDosDeviceW(dev_name.as_ptr(), target_buf.as_mut_ptr(), target_buf.len() as u32) };
+    let qlen = unsafe {
+        QueryDosDeviceW(
+            dev_name.as_ptr(),
+            target_buf.as_mut_ptr(),
+            target_buf.len() as u32,
+        )
+    };
     if qlen > 0 {
         let first_nul = target_buf[..qlen as usize]
             .iter()
@@ -1274,7 +1365,11 @@ pub fn resolve_drive_locality(drive_letter: char) -> DriveLocality {
 }
 
 fn is_reserved_dos_device_stem(segment: &str) -> bool {
-    let stem = segment.split('.').next().unwrap_or("").trim_end_matches(' ');
+    let stem = segment
+        .split('.')
+        .next()
+        .unwrap_or("")
+        .trim_end_matches(' ');
     if stem.is_empty() {
         // Dotfiles/dot-directories (e.g. `.gemini`, `.gitignore`) start with `.`; `...` and `. `
         // were already rejected by `seg.trim_end_matches(['.', ' ']).is_empty()`.
@@ -1339,7 +1434,10 @@ fn normalize_strict_local_path(raw: &Path) -> Option<PathBuf> {
     let norm = text.replace('/', "\\");
     // Strip only local drive-letter extended prefixes (`\\?\C:\...` or `\??\C:\...`);
     // reject all UNC (`\\server\share`, `\\?\UNC\...`) and device (`\\.\...`, `\\?\Volume...`, `\Device\...`) prefixes!
-    let stripped = if let Some(rest) = norm.strip_prefix(r"\\?\").or_else(|| norm.strip_prefix(r"\??\")) {
+    let stripped = if let Some(rest) = norm
+        .strip_prefix(r"\\?\")
+        .or_else(|| norm.strip_prefix(r"\??\"))
+    {
         rest
     } else if norm.starts_with('\\') {
         return None;
@@ -1370,7 +1468,11 @@ fn normalize_strict_local_path(raw: &Path) -> Option<PathBuf> {
                 // Allow a single trailing backslash on directory/scope paths, never `\\` mid-path
                 continue;
             }
-            if seg == "." || seg == ".." || seg.trim_end_matches(['.', ' ']).is_empty() || is_reserved_dos_device_stem(seg) {
+            if seg == "."
+                || seg == ".."
+                || seg.trim_end_matches(['.', ' ']).is_empty()
+                || is_reserved_dos_device_stem(seg)
+            {
                 return None;
             }
             if !first {
@@ -1413,10 +1515,11 @@ fn normalize_strict_native_search_path(raw: &Path) -> Option<(PathBuf, bool)> {
     if norm.starts_with(r"\\.\") || norm.starts_with(r"\??\") {
         return None;
     }
-    if let Some(unc_tail) = norm
-        .strip_prefix(r"\\?\UNC\")
-        .or_else(|| (!norm.starts_with(r"\\?\")).then(|| norm.strip_prefix(r"\\")).flatten())
-    {
+    if let Some(unc_tail) = norm.strip_prefix(r"\\?\UNC\").or_else(|| {
+        (!norm.starts_with(r"\\?\"))
+            .then(|| norm.strip_prefix(r"\\"))
+            .flatten()
+    }) {
         if unc_tail.is_empty() || unc_tail.contains(':') || unc_tail.starts_with('\\') {
             return None;
         }
@@ -1490,7 +1593,11 @@ fn normalize_strict_native_search_path(raw: &Path) -> Option<(PathBuf, bool)> {
             if seg.is_empty() {
                 continue;
             }
-            if seg == "." || seg == ".." || seg.trim_end_matches(['.', ' ']).is_empty() || is_reserved_dos_device_stem(seg) {
+            if seg == "."
+                || seg == ".."
+                || seg.trim_end_matches(['.', ' ']).is_empty()
+                || is_reserved_dos_device_stem(seg)
+            {
                 return None;
             }
             if !first {
@@ -1505,8 +1612,14 @@ fn normalize_strict_native_search_path(raw: &Path) -> Option<(PathBuf, bool)> {
 }
 
 fn lexical_within_scope(candidate: &Path, scope_root: &Path) -> bool {
-    let cand_low = candidate.to_string_lossy().trim_end_matches('\\').to_lowercase();
-    let root_low = scope_root.to_string_lossy().trim_end_matches('\\').to_lowercase();
+    let cand_low = candidate
+        .to_string_lossy()
+        .trim_end_matches('\\')
+        .to_lowercase();
+    let root_low = scope_root
+        .to_string_lossy()
+        .trim_end_matches('\\')
+        .to_lowercase();
     if root_low.len() == 2 && root_low.ends_with(':') {
         return cand_low.starts_with(&root_low);
     }
@@ -1520,7 +1633,10 @@ fn lexical_within_scope(candidate: &Path, scope_root: &Path) -> bool {
 
 /// Pure pre-I/O path policy gate: rejects remote/UNC, device, ADS, malformed, and out-of-scope paths
 /// before any filesystem metadata or open call can occur.
-pub fn validate_candidate_path_policy(raw_path: &Path, scope_root: Option<&Path>) -> Option<PathBuf> {
+pub fn validate_candidate_path_policy(
+    raw_path: &Path,
+    scope_root: Option<&Path>,
+) -> Option<PathBuf> {
     let clean = normalize_strict_local_path(raw_path)?;
     if let Some(sr) = scope_root.filter(|p| !p.as_os_str().is_empty()) {
         let clean_root = normalize_strict_local_path(sr)?;
@@ -1694,10 +1810,15 @@ fn authorize_and_stat_candidate_bounded(
         } else {
             link_target
         };
-        let clean_target = validate_candidate_path_policy(&resolved_target, Some(&canonical_scope))?;
+        let clean_target =
+            validate_candidate_path_policy(&resolved_target, Some(&canonical_scope))?;
         // Recursively authorize the target itself with bounded `MAX_REPARSE_DEPTH` (preventing reparse cycles and chained escapes)
-        let (final_target, _, target_meta) =
-            authorize_and_stat_candidate_bounded(&clean_target, Some(&canonical_scope), dir_cache, depth + 1)?;
+        let (final_target, _, target_meta) = authorize_and_stat_candidate_bounded(
+            &clean_target,
+            Some(&canonical_scope),
+            dir_cache,
+            depth + 1,
+        )?;
         if !lexical_within_scope(&final_target, &canonical_scope) {
             return None;
         }
@@ -1759,8 +1880,10 @@ pub fn revalidate_native_search_path(
         .ok_or_else(|| anyhow::anyhow!("Search target rejected by native path policy"))?;
     let clean_scope = match scope_root.filter(|p| !p.as_os_str().is_empty()) {
         Some(sr) => {
-            let (clean_sr, scope_is_remote) = normalize_strict_native_search_path(sr)
-                .ok_or_else(|| anyhow::anyhow!("Search scope root rejected by native path policy"))?;
+            let (clean_sr, scope_is_remote) =
+                normalize_strict_native_search_path(sr).ok_or_else(|| {
+                    anyhow::anyhow!("Search scope root rejected by native path policy")
+                })?;
             if !lexical_within_scope(&clean_target, &clean_sr) {
                 anyhow::bail!("Search target escaped native search scope");
             }
@@ -1783,7 +1906,9 @@ pub fn revalidate_native_search_path(
     if !target_is_remote && clean_scope.as_ref().is_none_or(|(_, sr_rem)| !*sr_rem) {
         let local_scope = clean_scope.as_ref().map(|(sr, _)| sr.as_path());
         let (verified, _, _) = authorize_and_stat_candidate(&clean_target, local_scope, None)
-            .ok_or_else(|| anyhow::anyhow!("Native search target is no longer accessible or escaped scope"))?;
+            .ok_or_else(|| {
+                anyhow::anyhow!("Native search target is no longer accessible or escaped scope")
+            })?;
         return Ok(verified);
     }
 
@@ -1792,7 +1917,9 @@ pub fn revalidate_native_search_path(
         return if probe(&clean_target) {
             Ok(clean_target)
         } else {
-            Err(anyhow::anyhow!("Native remote search target denied by caller-token access policy"))
+            Err(anyhow::anyhow!(
+                "Native remote search target denied by caller-token access policy"
+            ))
         };
     }
 
@@ -1855,7 +1982,9 @@ pub fn authorize_search_target_for_action(
     match origin {
         SearchHitOrigin::EverythingIpc => {
             let scope = match ctx {
-                SearchActionContext::ScopedSearch { root } if !root.as_os_str().is_empty() => Some(root),
+                SearchActionContext::ScopedSearch { root } if !root.as_os_str().is_empty() => {
+                    Some(root)
+                }
                 _ => None,
             };
             revalidate_path_for_action(target, scope)
@@ -1864,7 +1993,8 @@ pub fn authorize_search_target_for_action(
             SearchActionContext::ScopedSearch { root } if !root.as_os_str().is_empty() => {
                 revalidate_native_search_path(target, Some(root), true)
             }
-            SearchActionContext::ScopedSearch { .. } | SearchActionContext::UnscopedFolderSearch => {
+            SearchActionContext::ScopedSearch { .. }
+            | SearchActionContext::UnscopedFolderSearch => {
                 revalidate_native_search_path(target, None, false)
             }
             SearchActionContext::QuickSearch => revalidate_native_search_path(target, None, true),
@@ -1875,14 +2005,16 @@ pub fn authorize_search_target_for_action(
 /// Re-validates an Everything IPC search result path against pre-I/O local-drive policy, optional
 /// `scope_root`, top-down visible parent enumeration from `X:\`, non-escaping reparse points, and
 /// caller-token object read/list rights immediately before an open, preview, or reveal action executes.
-pub fn revalidate_path_for_action(path: &Path, scope_root: Option<&Path>) -> anyhow::Result<PathBuf> {
+pub fn revalidate_path_for_action(
+    path: &Path,
+    scope_root: Option<&Path>,
+) -> anyhow::Result<PathBuf> {
     let clean = validate_candidate_path_policy(path, scope_root)
         .ok_or_else(|| anyhow::anyhow!("Search target rejected by path security policy"))?;
     let clean_scope = match scope_root.filter(|p| !p.as_os_str().is_empty()) {
-        Some(sr) => Some(
-            normalize_strict_local_path(sr)
-                .ok_or_else(|| anyhow::anyhow!("Search scope root rejected by path security policy"))?,
-        ),
+        Some(sr) => Some(normalize_strict_local_path(sr).ok_or_else(|| {
+            anyhow::anyhow!("Search scope root rejected by path security policy")
+        })?),
         None => None,
     };
     let (verified, _, _) = authorize_and_stat_candidate(&clean, clean_scope.as_deref(), None)
@@ -1952,7 +2084,11 @@ fn validate_and_build_hit_scoped(
         return None;
     }
 
-    let kind = if is_dir { EntryKind::Dir } else { EntryKind::File };
+    let kind = if is_dir {
+        EntryKind::Dir
+    } else {
+        EntryKind::File
+    };
     // Never populate Entry from unverified IPC metadata (for folders, IPC size aggregates all
     // descendants including ACL-denied subfolders; always report 0 for dir hits and handle meta.len() for files).
     let size = if is_dir { 0 } else { meta.len() };
@@ -2054,7 +2190,10 @@ fn sample_disk_children(dir: &Path, limit: usize) -> std::io::Result<Vec<(String
             hidden_fallback.push((lower, child_path, is_dir));
         }
     }
-    if normal.is_empty() && hidden_fallback.is_empty() && let Some(e) = first_err {
+    if normal.is_empty()
+        && hidden_fallback.is_empty()
+        && let Some(e) = first_err
+    {
         return Err(e);
     }
     if !normal.is_empty() {
@@ -2155,7 +2294,8 @@ fn evaluate_dir_coverage_with(
 }
 
 const COVERAGE_CACHE_TTL: Duration = Duration::from_secs(2);
-static COVERAGE_CACHE: Mutex<Vec<((String, u32, u64), Instant, ScopeCoverage)>> = Mutex::new(Vec::new());
+static COVERAGE_CACHE: Mutex<Vec<((String, u32, u64), Instant, ScopeCoverage)>> =
+    Mutex::new(Vec::new());
 
 #[cfg(test)]
 pub(crate) fn clear_coverage_cache_for_tests() {
@@ -2163,7 +2303,9 @@ pub(crate) fn clear_coverage_cache_for_tests() {
 }
 
 fn verify_dir_coverage_live(peer: VerifiedPeer, dir: &Path, deadline: Instant) -> ScopeCoverage {
-    let key = normalize_scope_path(dir).trim_end_matches('\\').to_lowercase();
+    let key = normalize_scope_path(dir)
+        .trim_end_matches('\\')
+        .to_lowercase();
     {
         let mut cache = COVERAGE_CACHE.lock();
         cache.retain(|(_, at, _)| at.elapsed() < COVERAGE_CACHE_TTL);
@@ -2195,8 +2337,11 @@ fn verify_dir_coverage_live(peer: VerifiedPeer, dir: &Path, deadline: Instant) -
             )
             .map_err(|_| ())?;
             let truncated = page.total_items > page.items.len();
-            let names: std::collections::HashSet<String> =
-                page.items.into_iter().map(|it| it.name.to_lowercase()).collect();
+            let names: std::collections::HashSet<String> = page
+                .items
+                .into_iter()
+                .map(|it| it.name.to_lowercase())
+                .collect();
             Ok((names, truncated))
         },
         &mut |prefix_dir| {
@@ -2237,7 +2382,9 @@ fn verify_dir_coverage_live(peer: VerifiedPeer, dir: &Path, deadline: Instant) -
     );
 
     let mut cache = COVERAGE_CACHE.lock();
-    cache.retain(|((k, pid, ct), _, _)| !(*k == key && *pid == peer.pid && *ct == peer.creation_time));
+    cache.retain(|((k, pid, ct), _, _)| {
+        !(*k == key && *pid == peer.pid && *ct == peer.creation_time)
+    });
     if cache.len() >= 16 {
         cache.remove(0);
     }
@@ -2245,7 +2392,11 @@ fn verify_dir_coverage_live(peer: VerifiedPeer, dir: &Path, deadline: Instant) -
     cov
 }
 
-fn verify_scope_coverage(peer: VerifiedPeer, scope_root: Option<&Path>, deadline: Instant) -> ScopeCoverage {
+fn verify_scope_coverage(
+    peer: VerifiedPeer,
+    scope_root: Option<&Path>,
+    deadline: Instant,
+) -> ScopeCoverage {
     if let Some(root) = scope_root.filter(|p| !p.as_os_str().is_empty()) {
         return verify_dir_coverage_live(peer, root, deadline);
     }
@@ -2316,7 +2467,15 @@ pub fn detailed_status() -> EverythingStatus {
     let build = ipc_dword_peer(peer, IPC_GET_BUILD_NUMBER).unwrap_or(0);
     let db_loaded = ipc_dword_peer(peer, IPC_IS_DB_LOADED).unwrap_or(0) != 0;
     let db_busy = ipc_dword_peer(peer, IPC_IS_DB_BUSY).unwrap_or(0) != 0;
-    let info = StatusInfo { major, minor, revision, build, instance_class, db_loaded, db_busy };
+    let info = StatusInfo {
+        major,
+        minor,
+        revision,
+        build,
+        instance_class,
+        db_loaded,
+        db_busy,
+    };
     if db_loaded {
         EverythingStatus::Ready(info)
     } else {
@@ -2327,7 +2486,10 @@ pub fn detailed_status() -> EverythingStatus {
 /// Detects query operators that require Windows Search AQS / content indexing (`aqs:`, `contents:`,
 /// `system.*:`) or malformed `regex:` expressions so `Automatic` mode falls back cleanly instead
 /// of misinterpreting them as literal filename queries with 0 matches.
-pub fn detect_unsupported_everything_syntax(raw_query: &str, filters: &SearchFilters) -> Option<String> {
+pub fn detect_unsupported_everything_syntax(
+    raw_query: &str,
+    filters: &SearchFilters,
+) -> Option<String> {
     let q = raw_query.trim();
     if q.is_empty() {
         return None;
@@ -2338,7 +2500,9 @@ pub fn detect_unsupported_everything_syntax(raw_query: &str, filters: &SearchFil
             || token.starts_with("contents:")
             || (token.starts_with("system.") && token.contains(':'))
         {
-            return Some(format!("Windows Search AQS operator '{token}' requires Native Search"));
+            return Some(format!(
+                "Windows Search AQS operator '{token}' requires Native Search"
+            ));
         }
     }
     let regex_body = if filters.regex {
@@ -2445,7 +2609,9 @@ where
     }
 
     let stop = AtomicBool::new(false);
-    let workers = std::thread::available_parallelism().map_or(2, |n| n.get()).clamp(1, 4);
+    let workers = std::thread::available_parallelism()
+        .map_or(2, |n| n.get())
+        .clamp(1, 4);
     let per = items.len().div_ceil(workers).max(1);
     let chunk_results: Vec<Result<Vec<SearchHit>, Option<String>>> = std::thread::scope(|s| {
         let handles: Vec<_> = items
@@ -2477,8 +2643,11 @@ where
         handles
             .into_iter()
             .map(|h| {
-                h.join()
-                    .unwrap_or_else(|_| Err(Some("Everything validation worker thread terminated abnormally".into())))
+                h.join().unwrap_or_else(|_| {
+                    Err(Some(
+                        "Everything validation worker thread terminated abnormally".into(),
+                    ))
+                })
             })
             .collect()
     });
@@ -2516,7 +2685,12 @@ fn validate_page_batch(
 ) -> BatchValidation {
     let page_dir_cache: Mutex<HashMap<String, bool>> = Mutex::new(HashMap::new());
     validate_items_parallel(items, cancel, |it| {
-        Ok(validate_and_build_hit_scoped(it, scope_root, include_hidden, Some(&page_dir_cache)))
+        Ok(validate_and_build_hit_scoped(
+            it,
+            scope_root,
+            include_hidden,
+            Some(&page_dir_cache),
+        ))
     })
 }
 
@@ -2541,7 +2715,9 @@ fn run_paginated_search_loop(
             return Err(SearchOutcome::Cancelled);
         }
         if Instant::now() >= deadline {
-            return Err(SearchOutcome::IpcError("Everything search deadline exceeded".into()));
+            return Err(SearchOutcome::IpcError(
+                "Everything search deadline exceeded".into(),
+            ));
         }
         let want = max_results - delivered;
         if want == 0 {
@@ -2573,7 +2749,9 @@ fn run_paginated_search_loop(
             return Err(SearchOutcome::Cancelled);
         }
         if Instant::now() >= deadline {
-            return Err(SearchOutcome::IpcError("Everything search deadline exceeded".into()));
+            return Err(SearchOutcome::IpcError(
+                "Everything search deadline exceeded".into(),
+            ));
         }
         let publish_bytes: usize = validated
             .iter()
@@ -2641,7 +2819,12 @@ pub fn search_stream(
     }
     let _ = REGEX_FLAG; // `regex:` prefix inside `formatted` scopes regex cleanly without breaking path prefix quotes!
 
-    let request = REQUEST_NAME | REQUEST_PATH | REQUEST_SIZE | REQUEST_DATE_CREATED | REQUEST_DATE_MODIFIED | REQUEST_ATTRIBUTES;
+    let request = REQUEST_NAME
+        | REQUEST_PATH
+        | REQUEST_SIZE
+        | REQUEST_DATE_CREATED
+        | REQUEST_DATE_MODIFIED
+        | REQUEST_ATTRIBUTES;
     let sort_code = ipc_sort_code(sort_key, sort_desc);
     let deadline = Instant::now() + SEARCH_DEADLINE;
 
@@ -2674,10 +2857,16 @@ pub fn search_stream(
     // trusting `DRIVE_FIXED` or `total_in_db > 0` alone as proof that `scope_root` / `AllDrives`
     // is completely indexed.
     match verify_scope_coverage(peer, scope_root, deadline) {
-        ScopeCoverage::Complete => SearchOutcome::Completed { hits: delivered, total_in_db },
+        ScopeCoverage::Complete => SearchOutcome::Completed {
+            hits: delivered,
+            total_in_db,
+        },
         ScopeCoverage::Unindexed if delivered == 0 => SearchOutcome::RootNotIndexed,
         ScopeCoverage::Unindexed | ScopeCoverage::PartiallyIndexed => {
-            SearchOutcome::PartiallyIndexed { hits: delivered, total_in_db }
+            SearchOutcome::PartiallyIndexed {
+                hits: delivered,
+                total_in_db,
+            }
         }
     }
 }
@@ -2693,7 +2882,10 @@ fn build_search_expr(pattern: &str, dirs_only: bool) -> (String, u32) {
     }
     if has_path_sep || has_operator {
         parts.push(trimmed.to_string());
-        return (parts.join(" "), MATCHDIACRITICS | if has_path_sep { MATCHPATH } else { 0 });
+        return (
+            parts.join(" "),
+            MATCHDIACRITICS | if has_path_sep { MATCHPATH } else { 0 },
+        );
     }
     let words: Vec<&str> = trimmed.split_whitespace().collect();
     if words.len() >= 2 {
@@ -2716,7 +2908,12 @@ pub fn search(pattern: &str, dirs_only: bool, max: usize) -> Vec<(PathBuf, bool)
     search_with_hidden(pattern, dirs_only, false, max)
 }
 
-pub fn search_with_hidden(pattern: &str, dirs_only: bool, include_hidden: bool, max: usize) -> Vec<(PathBuf, bool)> {
+pub fn search_with_hidden(
+    pattern: &str,
+    dirs_only: bool,
+    include_hidden: bool,
+    max: usize,
+) -> Vec<(PathBuf, bool)> {
     let trimmed = pattern.trim();
     if trimmed.is_empty() || max == 0 {
         return Vec::new();
@@ -2742,7 +2939,10 @@ pub fn search_with_hidden(pattern: &str, dirs_only: bool, include_hidden: bool, 
             }
         },
     );
-    if hits.is_empty() && trimmed.contains(char::is_whitespace) && !trimmed.contains([':', '"', '|', '!']) {
+    if hits.is_empty()
+        && trimmed.contains(char::is_whitespace)
+        && !trimmed.contains([':', '"', '|', '!'])
+    {
         let mut alt_parts: Vec<String> = Vec::new();
         if dirs_only {
             alt_parts.push("folder:".to_string());
@@ -2774,7 +2974,11 @@ pub fn search_with_hidden(pattern: &str, dirs_only: bool, include_hidden: bool, 
 }
 
 /// Fast path for `QuickSearch` (`Alt+Space`): returns up to `max_results` verified paths across all Everything-indexed drives.
-pub fn quick_search_paths(raw_query: &str, include_hidden: bool, max_results: usize) -> Result<Vec<PathBuf>, SearchOutcome> {
+pub fn quick_search_paths(
+    raw_query: &str,
+    include_hidden: bool,
+    max_results: usize,
+) -> Result<Vec<PathBuf>, SearchOutcome> {
     let mut paths = Vec::new();
     let outcome = search_stream(
         raw_query,
@@ -2847,7 +3051,12 @@ mod tests {
 
     #[test]
     fn parse_valid_reply_with_arabic_unicode_size_dates_and_attributes() {
-        let req = REQUEST_NAME | REQUEST_PATH | REQUEST_SIZE | REQUEST_DATE_CREATED | REQUEST_DATE_MODIFIED | REQUEST_ATTRIBUTES;
+        let req = REQUEST_NAME
+            | REQUEST_PATH
+            | REQUEST_SIZE
+            | REQUEST_DATE_CREATED
+            | REQUEST_DATE_MODIFIED
+            | REQUEST_ATTRIBUTES;
         let mut buf = vec![0u8; 28];
         buf[0..4].copy_from_slice(&1u32.to_le_bytes()); // total_items
         buf[4..8].copy_from_slice(&1u32.to_le_bytes()); // numitems
@@ -2873,7 +3082,10 @@ mod tests {
         assert_eq!(it.name, "تقرير_الأمان_2026.pdf");
         assert_eq!(it.path, r"C:\Synthetic\المستندات");
         assert_eq!(it.size, Some(4096));
-        assert_eq!(filetime_to_unix_ms(it.modified_ft.unwrap()), 1_767_225_600_000);
+        assert_eq!(
+            filetime_to_unix_ms(it.modified_ft.unwrap()),
+            1_767_225_600_000
+        );
         assert_eq!(it.attributes, Some(0x20));
     }
 
@@ -2884,7 +3096,10 @@ mod tests {
             build_query("مشروع rust", Some(Path::new(r"\\?\C:\Test Dir\فرعي")), &f),
             r#""C:\Test Dir\فرعي\" مشروع rust"#
         );
-        assert_eq!(drive_root_of(Path::new(r"C:\Test Dir\فرعي")), Some(PathBuf::from(r"C:\")));
+        assert_eq!(
+            drive_root_of(Path::new(r"C:\Test Dir\فرعي")),
+            Some(PathBuf::from(r"C:\"))
+        );
 
         f.extensions = vec![".rs".into(), "toml".into()];
         f.min_size = Some(1024);
@@ -2892,9 +3107,19 @@ mod tests {
         f.modified_after = Some("2026-01-01".into());
         f.regex = true;
         let q = build_query("^main_.*$", Some(Path::new(r"D:\")), &f);
-        assert_eq!(q, r#""D:\" ext:rs;toml size:1024..65536 dm:>=2026-01-01 regex:^main_.*$"#);
+        assert_eq!(
+            q,
+            r#""D:\" ext:rs;toml size:1024..65536 dm:>=2026-01-01 regex:^main_.*$"#
+        );
 
-        let spaced_re = build_query(r"^تقرير مالي.*\.pdf$", None, &SearchFilters { regex: true, ..Default::default() });
+        let spaced_re = build_query(
+            r"^تقرير مالي.*\.pdf$",
+            None,
+            &SearchFilters {
+                regex: true,
+                ..Default::default()
+            },
+        );
         assert_eq!(spaced_re, r#"regex:"^تقرير مالي.*\.pdf$""#);
         let long_fwd = to_long_path_aware(Path::new(&format!("C:/Test/{}", "أ".repeat(130))));
         assert!(long_fwd.to_string_lossy().starts_with(r"\\?\C:\Test\"));
@@ -2978,8 +3203,14 @@ mod tests {
             modified_ft: None,
             attributes: None,
         };
-        assert!(validate_and_build_hit(hid_raw.clone(), false).is_none(), "hidden file filtered when include_hidden=false");
-        assert!(validate_and_build_hit(hid_raw, true).is_some(), "hidden file shown when include_hidden=true");
+        assert!(
+            validate_and_build_hit(hid_raw.clone(), false).is_none(),
+            "hidden file filtered when include_hidden=false"
+        );
+        assert!(
+            validate_and_build_hit(hid_raw, true).is_some(),
+            "hidden file shown when include_hidden=true"
+        );
 
         let _ = std::fs::remove_dir_all(&tmp);
     }
@@ -2990,14 +3221,19 @@ mod tests {
         let root_str = std::env::var("RUSTYFILES_LIVE_EVERYTHING_ROOT")
             .expect("RUSTYFILES_LIVE_EVERYTHING_ROOT must be set when running --ignored live Everything IPC test");
         let root = PathBuf::from(root_str);
-        assert!(root.is_dir(), "synthetic root must exist: {}", root.display());
+        assert!(
+            root.is_dir(),
+            "synthetic root must exist: {}",
+            root.display()
+        );
 
         // Wait up to 10s for the isolated Everything test instance to finish loading its synthetic index
         let deadline = Instant::now() + Duration::from_secs(10);
         while !is_ready() && Instant::now() < deadline {
             std::thread::sleep(Duration::from_millis(100));
         }
-        let info = status_info().expect("isolated Everything instance should respond to status_info");
+        let info =
+            status_info().expect("isolated Everything instance should respond to status_info");
         assert!(info.db_loaded, "Everything DB must be loaded: {info:?}");
         assert!(info.major >= 1, "valid Everything major version: {info:?}");
 
@@ -3016,7 +3252,10 @@ mod tests {
             &mut |b| cold_hits += b.len(),
         );
         let cold_ev_us = t_cold.elapsed().as_micros() as u64;
-        assert!(matches!(out_cold, SearchOutcome::Completed { .. }), "cold search outcome: {out_cold:?}");
+        assert!(
+            matches!(out_cold, SearchOutcome::Completed { .. }),
+            "cold search outcome: {out_cold:?}"
+        );
         assert_eq!(cold_hits, 2_250);
 
         // 1. Arabic + Unicode plain & regex queries inside CurrentFolder
@@ -3032,10 +3271,20 @@ mod tests {
             &|| false,
             &mut |b| arabic_hits.extend(b),
         );
-        assert!(matches!(out, SearchOutcome::Completed { hits, .. } if hits >= 1), "Arabic search outcome: {out:?}");
-        assert!(arabic_hits.iter().any(|h| h.entry.name.contains("تقرير_الأمان")));
+        assert!(
+            matches!(out, SearchOutcome::Completed { hits, .. } if hits >= 1),
+            "Arabic search outcome: {out:?}"
+        );
+        assert!(
+            arabic_hits
+                .iter()
+                .any(|h| h.entry.name.contains("تقرير_الأمان"))
+        );
 
-        let arabic_regex_filters = SearchFilters { regex: true, ..Default::default() };
+        let arabic_regex_filters = SearchFilters {
+            regex: true,
+            ..Default::default()
+        };
         let mut arabic_regex_hits = Vec::new();
         let out_ar_re = search_stream(
             "^تقرير_الأمان_[0-9]{4}\\.pdf$",
@@ -3052,7 +3301,11 @@ mod tests {
             matches!(out_ar_re, SearchOutcome::Completed { hits, .. } if hits >= 1),
             "Arabic regex outcome: {out_ar_re:?}"
         );
-        assert!(arabic_regex_hits.iter().all(|h| h.entry.name.ends_with(".pdf")));
+        assert!(
+            arabic_regex_hits
+                .iter()
+                .all(|h| h.entry.name.ends_with(".pdf"))
+        );
 
         // 2. Long path (> 260 chars) query
         let mut long_hits = Vec::new();
@@ -3067,8 +3320,15 @@ mod tests {
             &|| false,
             &mut |b| long_hits.extend(b),
         );
-        assert!(matches!(out_long, SearchOutcome::Completed { hits: 1, .. }), "long path outcome: {out_long:?}");
-        assert!(long_hits[0].path.to_string_lossy().len() > 260, "long path len: {}", long_hits[0].path.display());
+        assert!(
+            matches!(out_long, SearchOutcome::Completed { hits: 1, .. }),
+            "long path outcome: {out_long:?}"
+        );
+        assert!(
+            long_hits[0].path.to_string_lossy().len() > 260,
+            "long path len: {}",
+            long_hits[0].path.display()
+        );
 
         // 3. Extension + Size + Regex filter & Size descending sort
         let filters = SearchFilters {
@@ -3090,7 +3350,10 @@ mod tests {
             &|| false,
             &mut |b| filtered_hits.extend(b),
         );
-        assert!(matches!(out_flt, SearchOutcome::Completed { hits: 2, .. }), "filtered outcome: {out_flt:?}");
+        assert!(
+            matches!(out_flt, SearchOutcome::Completed { hits: 2, .. }),
+            "filtered outcome: {out_flt:?}"
+        );
         assert!(filtered_hits[0].entry.size >= filtered_hits[1].entry.size);
 
         // 4. Hidden + ACL-denied leading hits must NEVER leak or starve `max_results`
@@ -3106,14 +3369,21 @@ mod tests {
             &|| false,
             &mut |b| lead_hits.extend(b),
         );
-        assert!(matches!(out_lead, SearchOutcome::Completed { .. }), "leading filter outcome: {out_lead:?}");
         assert!(
-            lead_hits.iter().all(|h| !h.entry.name.contains("hidden") && !h.entry.name.contains("denied")),
+            matches!(out_lead, SearchOutcome::Completed { .. }),
+            "leading filter outcome: {out_lead:?}"
+        );
+        assert!(
+            lead_hits
+                .iter()
+                .all(|h| !h.entry.name.contains("hidden") && !h.entry.name.contains("denied")),
             "hidden or ACL-denied leading items leaked: {:?}",
             lead_hits.iter().map(|h| &h.entry.name).collect::<Vec<_>>()
         );
         assert!(
-            lead_hits.iter().any(|h| h.entry.name.contains("00_lead_z_visible")),
+            lead_hits
+                .iter()
+                .any(|h| h.entry.name.contains("00_lead_z_visible")),
             "visible item after leading hidden/denied items must be delivered: {:?}",
             lead_hits.iter().map(|h| &h.entry.name).collect::<Vec<_>>()
         );
@@ -3135,9 +3405,18 @@ mod tests {
                 paged_count += b.len();
             },
         );
-        assert!(matches!(out_page, SearchOutcome::Completed { .. }), "pagination outcome: {out_page:?}");
-        assert_eq!(paged_count, 2_250, "all 2,250 synthetic paged items delivered across 2,000-item pages");
-        assert!(batches >= 2, "must stream in at least 2 progressive pages, got {batches}");
+        assert!(
+            matches!(out_page, SearchOutcome::Completed { .. }),
+            "pagination outcome: {out_page:?}"
+        );
+        assert_eq!(
+            paged_count, 2_250,
+            "all 2,250 synthetic paged items delivered across 2,000-item pages"
+        );
+        assert!(
+            batches >= 2,
+            "must stream in at least 2 progressive pages, got {batches}"
+        );
 
         // Mid-flight cancellation after first page
         let cancel_flag = std::sync::atomic::AtomicBool::new(false);
@@ -3160,8 +3439,9 @@ mod tests {
         assert_eq!(cancelled_batches, 1);
 
         // 6. Unindexed folder detection -> RootNotIndexed (triggers Automatic fallback!)
-        let unindexed_str = std::env::var("RUSTYFILES_LIVE_UNINDEXED_ROOT")
-            .expect("RUSTYFILES_LIVE_UNINDEXED_ROOT must be set for live Everything IPC verification");
+        let unindexed_str = std::env::var("RUSTYFILES_LIVE_UNINDEXED_ROOT").expect(
+            "RUSTYFILES_LIVE_UNINDEXED_ROOT must be set for live Everything IPC verification",
+        );
         let unindexed = PathBuf::from(unindexed_str);
         let out_unidx = search_stream(
             "anything",
@@ -3188,7 +3468,10 @@ mod tests {
         let t_ui_peek = Instant::now();
         let _ = peek_is_ready_nonblocking();
         let ui_peek_us = t_ui_peek.elapsed().as_micros() as u64;
-        assert!(ui_peek_us < 5_000, "UI non-blocking readiness peek exceeded 5 ms: {ui_peek_us} us");
+        assert!(
+            ui_peek_us < 5_000,
+            "UI non-blocking readiness peek exceeded 5 ms: {ui_peek_us} us"
+        );
 
         let native_q = crate::search::SearchQuery {
             root: root.clone(),
@@ -3208,19 +3491,30 @@ mod tests {
             false,
             100,
             &|| false,
-            &mut |b| ev_set.extend(b.into_iter().map(|h| h.path.to_string_lossy().to_lowercase())),
+            &mut |b| {
+                ev_set.extend(
+                    b.into_iter()
+                        .map(|h| h.path.to_string_lossy().to_lowercase()),
+                )
+            },
         );
         let t_native_cold = Instant::now();
         let mut native_set: Vec<String> = Vec::new();
         let native_cold_res = crate::search::search(&native_q, &|| false, &mut |b| {
-            native_set.extend(b.into_iter().map(|h| h.path.to_string_lossy().to_lowercase()));
+            native_set.extend(
+                b.into_iter()
+                    .map(|h| h.path.to_string_lossy().to_lowercase()),
+            );
         })
         .unwrap();
         let native_cold_us = t_native_cold.elapsed().as_micros() as u64;
         assert!(native_cold_res.hits >= 1);
         ev_set.sort_unstable();
         native_set.sort_unstable();
-        assert_eq!(ev_set, native_set, "Everything IPC and Native Walk must produce identical authorized result sets");
+        assert_eq!(
+            ev_set, native_set,
+            "Everything IPC and Native Walk must produce identical authorized result sets"
+        );
 
         let mut ev_warm_us = Vec::with_capacity(15);
         for _ in 0..15 {
@@ -3237,7 +3531,9 @@ mod tests {
                 &|| false,
                 &mut |b| count += b.len(),
             );
-            assert!(matches!(o, SearchOutcome::Completed { hits, .. } if hits == ev_set.len() && count == hits));
+            assert!(
+                matches!(o, SearchOutcome::Completed { hits, .. } if hits == ev_set.len() && count == hits)
+            );
             ev_warm_us.push(t.elapsed().as_micros() as u64);
         }
 
@@ -3255,7 +3551,14 @@ mod tests {
         let nat_p95 = percentile_us(&mut native_warm_us, 95);
         println!(
             "ASTRA12_LIVE_BENCHMARK: dataset_files>=2250 | equal_results={} | ui_peek={}us | Everything_IPC(cold_multipage={}us, warm_p50={}us, warm_p95={}us) | Native_Walk(first_targeted={}us, warm_p50={}us, warm_p95={}us)",
-            ev_set.len(), ui_peek_us, cold_ev_us, ev_p50, ev_p95, native_cold_us, nat_p50, nat_p95
+            ev_set.len(),
+            ui_peek_us,
+            cold_ev_us,
+            ev_p50,
+            ev_p95,
+            native_cold_us,
+            nat_p50,
+            nat_p95
         );
     }
 
@@ -3277,33 +3580,41 @@ mod tests {
 
         let sys_ps = Path::new(r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe");
         if sys_ps.is_file() {
-            assert!(verify_voidtools_executable(sys_ps).is_err(), "wrong filename rejected");
+            assert!(
+                verify_voidtools_executable(sys_ps).is_err(),
+                "wrong filename rejected"
+            );
             let renamed_ms = dir.join("Everything64.exe");
             std::fs::copy(sys_ps, &renamed_ms).unwrap();
-            let err = verify_voidtools_executable(&renamed_ms).expect_err("Microsoft-signed binary renamed to Everything64.exe must be rejected");
-            assert!(err.contains("untrusted peer") || err.contains("no embedded"), "{err}");
+            let err = verify_voidtools_executable(&renamed_ms)
+                .expect_err("Microsoft-signed binary renamed to Everything64.exe must be rejected");
+            assert!(
+                err.contains("untrusted peer") || err.contains("no embedded"),
+                "{err}"
+            );
         }
         let _ = std::fs::remove_dir_all(&dir);
 
         // Helper building a single-item or two-item `EVERYTHING_IPC_LIST2` wire buffer
-        let build_two_item_buf = |req: u32, off0: Option<u32>, off1: Option<u32>, nul_term: bool| -> Vec<u8> {
-            let mut b = vec![0u8; 20 + 16]; // 2 items -> table_end = 36
-            b[0..4].copy_from_slice(&2u32.to_le_bytes()); // total_items = 2
-            b[4..8].copy_from_slice(&2u32.to_le_bytes()); // numitems = 2
-            b[8..12].copy_from_slice(&0u32.to_le_bytes()); // offset = 0
-            b[12..16].copy_from_slice(&req.to_le_bytes());
-            let real_off0 = b.len() as u32;
-            push_utf16_field(&mut b, "alpha.txt");
-            if !nul_term {
-                let last = b.len();
-                b[last - 2] = 0x41;
-            }
-            let real_off1 = b.len() as u32;
-            push_utf16_field(&mut b, "beta.txt");
-            b[24..28].copy_from_slice(&off0.unwrap_or(real_off0).to_le_bytes());
-            b[32..36].copy_from_slice(&off1.unwrap_or(real_off1).to_le_bytes());
-            b
-        };
+        let build_two_item_buf =
+            |req: u32, off0: Option<u32>, off1: Option<u32>, nul_term: bool| -> Vec<u8> {
+                let mut b = vec![0u8; 20 + 16]; // 2 items -> table_end = 36
+                b[0..4].copy_from_slice(&2u32.to_le_bytes()); // total_items = 2
+                b[4..8].copy_from_slice(&2u32.to_le_bytes()); // numitems = 2
+                b[8..12].copy_from_slice(&0u32.to_le_bytes()); // offset = 0
+                b[12..16].copy_from_slice(&req.to_le_bytes());
+                let real_off0 = b.len() as u32;
+                push_utf16_field(&mut b, "alpha.txt");
+                if !nul_term {
+                    let last = b.len();
+                    b[last - 2] = 0x41;
+                }
+                let real_off1 = b.len() as u32;
+                push_utf16_field(&mut b, "beta.txt");
+                b[24..28].copy_from_slice(&off0.unwrap_or(real_off0).to_le_bytes());
+                b[32..36].copy_from_slice(&off1.unwrap_or(real_off1).to_le_bytes());
+                b
+            };
 
         // Normal valid 2-item reply succeeds
         let valid_two = build_two_item_buf(REQUEST_NAME, None, None, true);
@@ -3342,8 +3653,25 @@ mod tests {
         // 10. Expired paging deadline rejected before issuing IPC
         let expired = Instant::now() - Duration::from_millis(1);
         let mut b2 = 1024;
-        let dummy_peer = VerifiedPeer { hwnd: 0, pid: 0, creation_time: 0 };
-        assert!(query_page_on(dummy_peer, "test", 0, 0, 10, REQUEST_NAME, SORT_NAME_ASC, expired, &mut b2).is_err());
+        let dummy_peer = VerifiedPeer {
+            hwnd: 0,
+            pid: 0,
+            creation_time: 0,
+        };
+        assert!(
+            query_page_on(
+                dummy_peer,
+                "test",
+                0,
+                0,
+                10,
+                REQUEST_NAME,
+                SORT_NAME_ASC,
+                expired,
+                &mut b2
+            )
+            .is_err()
+        );
 
         // 11. Explicit `Result::Err` validation worker faults propagate deterministically in both
         //     single-thread (< 64) and multi-thread (>= 64) paths without panicking (compatible
@@ -3392,17 +3720,38 @@ mod tests {
         let probes_before = FS_PROBE_COUNT.with(|c| c.get());
         for (bad_path, bad_name) in [
             (r"\\127.0.0.1\c$\Windows\win.ini".to_string(), "win.ini"),
-            (r"\\?\UNC\attacker.invalid\share\leak.txt".to_string(), "leak.txt"),
+            (
+                r"\\?\UNC\attacker.invalid\share\leak.txt".to_string(),
+                "leak.txt",
+            ),
             (r"//remote.invalid/share/doc.pdf".to_string(), "doc.pdf"),
             (r"\\.\PhysicalDrive0".to_string(), "PhysicalDrive0"),
-            (r"\\?\Volume{00000000-0000-0000-0000-000000000000}\boot".to_string(), "boot"),
+            (
+                r"\\?\Volume{00000000-0000-0000-0000-000000000000}\boot".to_string(),
+                "boot",
+            ),
             (r"C:\Temp\CON.txt".to_string(), "CON.txt"),
             (r"C:\Temp\LPT1".to_string(), "LPT1"),
-            (format!("{}:Zone.Identifier", scope_root.join("a.txt").display()), "a.txt:Zone.Identifier"),
-            (format!(r"{}\..\outside_secret\secret_outside.txt", scope_root.display()), "secret_outside.txt"),
+            (
+                format!("{}:Zone.Identifier", scope_root.join("a.txt").display()),
+                "a.txt:Zone.Identifier",
+            ),
+            (
+                format!(
+                    r"{}\..\outside_secret\secret_outside.txt",
+                    scope_root.display()
+                ),
+                "secret_outside.txt",
+            ),
             ("relative\\path\\file.txt".to_string(), "file.txt"),
-            (outside_file.to_string_lossy().into_owned(), "secret_outside.txt"),
-            (sibling_file.to_string_lossy().into_owned(), "prefix_collision.txt"),
+            (
+                outside_file.to_string_lossy().into_owned(),
+                "secret_outside.txt",
+            ),
+            (
+                sibling_file.to_string_lossy().into_owned(),
+                "prefix_collision.txt",
+            ),
         ] {
             let item = RawItem {
                 is_folder: false,
@@ -3460,7 +3809,11 @@ mod tests {
         )
         .expect("authorized Arabic file must pass");
         assert_eq!(&*ok_hit.entry.name, "وثيقة_معتمدة_2026.txt");
-        assert_eq!(ok_hit.entry.size, arabic_payload.len() as u64, "size must come from handle metadata, not IPC");
+        assert_eq!(
+            ok_hit.entry.size,
+            arabic_payload.len() as u64,
+            "size must come from handle metadata, not IPC"
+        );
         assert!(revalidate_path_for_action(&arabic_file, Some(&scope_root)).is_ok());
 
         // Folder hit must NOT leak recursive IPC `item.size`
@@ -3481,7 +3834,10 @@ mod tests {
         )
         .expect("authorized Arabic folder must pass");
         assert_eq!(dir_hit.entry.kind, EntryKind::Dir);
-        assert_eq!(dir_hit.entry.size, 0, "folder hit must not leak unverified recursive IPC byte totals");
+        assert_eq!(
+            dir_hit.entry.size, 0,
+            "folder hit must not leak unverified recursive IPC byte totals"
+        );
 
         // 3. Stale / mismatched filename and mismatched folder flag must be rejected
         assert!(
@@ -3593,13 +3949,19 @@ mod tests {
             "self-referential reparse loop must fail closed without stack overflow"
         );
         assert!(revalidate_path_for_action(&loop_junc, Some(&scope_root)).is_err());
-        let _ = std::process::Command::new("cmd").args(["/C", "rmdir"]).arg(&loop_junc).output();
+        let _ = std::process::Command::new("cmd")
+            .args(["/C", "rmdir"])
+            .arg(&loop_junc)
+            .output();
 
         // 5. Caller-token NTFS ACL negative tests via current user SID (`whoami /user` + `icacls`):
         //    (a) Attribute-only rights `(RA)` (no `FILE_READ_DATA`!),
         //    (b) Explicitly denied data read `deny (RD)`,
         //    (c) Denied parent directory listing `deny (RD)` on parent while child allows full read!
-        let whoami_out = std::process::Command::new("whoami").args(["/user", "/fo", "csv", "/nh"]).output().unwrap();
+        let whoami_out = std::process::Command::new("whoami")
+            .args(["/user", "/fo", "csv", "/nh"])
+            .output()
+            .unwrap();
         let whoami_line = String::from_utf8_lossy(&whoami_out.stdout);
         let current_sid = whoami_line
             .split(',')
@@ -3608,18 +3970,32 @@ mod tests {
             .trim()
             .trim_matches('"')
             .to_string();
-        assert!(current_sid.starts_with("S-1-5-"), "unexpected SID: {current_sid}");
+        assert!(
+            current_sid.starts_with("S-1-5-"),
+            "unexpected SID: {current_sid}"
+        );
 
         // 5a. Attribute-only file (`inheritance:r`, grant ONLY `(RA,RC,DE)` — `symlink_metadata` succeeds, `FILE_READ_DATA` fails!)
         let attr_only_file = scope_root.join("attr_only.txt");
         std::fs::write(&attr_only_file, b"ATTRIBUTE-ONLY-PAYLOAD").unwrap();
         let ic_attr = std::process::Command::new("icacls")
             .arg(&attr_only_file)
-            .args(["/inheritance:r", "/grant:r", &format!("*{current_sid}:(RA,RC,DE)")])
+            .args([
+                "/inheritance:r",
+                "/grant:r",
+                &format!("*{current_sid}:(RA,RC,DE)"),
+            ])
             .output()
             .unwrap();
-        assert!(ic_attr.status.success(), "icacls attr_only failed: {}", String::from_utf8_lossy(&ic_attr.stderr));
-        assert!(std::fs::symlink_metadata(&attr_only_file).is_ok(), "fixture sanity: symlink_metadata still succeeds with (RA)");
+        assert!(
+            ic_attr.status.success(),
+            "icacls attr_only failed: {}",
+            String::from_utf8_lossy(&ic_attr.stderr)
+        );
+        assert!(
+            std::fs::symlink_metadata(&attr_only_file).is_ok(),
+            "fixture sanity: symlink_metadata still succeeds with (RA)"
+        );
         assert!(
             validate_and_build_hit_scoped(
                 RawItem {
@@ -3687,8 +4063,14 @@ mod tests {
         assert!(ic_deny_parent.status.success());
         // Verify Windows SeChangeNotifyPrivilege truly lets `symlink_metadata` & `File::open` see `bypass_child`,
         // proving why explicit parent `FILE_LIST_DIRECTORY` validation is indispensable!
-        assert!(std::fs::File::open(&bypass_child).is_ok(), "fixture sanity: bypass-traverse allows direct open");
-        for (p, name) in [(&bypass_child, "child_readable.txt"), (&deep_bypass_child, "deep_child.txt")] {
+        assert!(
+            std::fs::File::open(&bypass_child).is_ok(),
+            "fixture sanity: bypass-traverse allows direct open"
+        );
+        for (p, name) in [
+            (&bypass_child, "child_readable.txt"),
+            (&deep_bypass_child, "deep_child.txt"),
+        ] {
             assert!(
                 validate_and_build_hit_scoped(
                     RawItem {
@@ -3733,10 +4115,22 @@ mod tests {
         assert!(folder_sizes(&[unlisted_parent.clone(), nested_allowed.clone()]).is_empty());
 
         // Restore ACLs cleanly before removing synthetic fixture directory
-        let _ = std::process::Command::new("icacls").arg(&unlisted_parent).args(["/reset", "/T", "/C", "/Q"]).output();
-        let _ = std::process::Command::new("icacls").arg(&denied_data_file).args(["/reset", "/Q"]).output();
-        let _ = std::process::Command::new("icacls").arg(&attr_only_file).args(["/reset", "/Q"]).output();
-        let _ = std::process::Command::new("cmd").args(["/C", "rmdir"]).arg(&escape_junc).output();
+        let _ = std::process::Command::new("icacls")
+            .arg(&unlisted_parent)
+            .args(["/reset", "/T", "/C", "/Q"])
+            .output();
+        let _ = std::process::Command::new("icacls")
+            .arg(&denied_data_file)
+            .args(["/reset", "/Q"])
+            .output();
+        let _ = std::process::Command::new("icacls")
+            .arg(&attr_only_file)
+            .args(["/reset", "/Q"])
+            .output();
+        let _ = std::process::Command::new("cmd")
+            .args(["/C", "rmdir"])
+            .arg(&escape_junc)
+            .output();
         let _ = std::fs::remove_dir_all(&base_dir);
     }
 
@@ -3776,9 +4170,17 @@ mod tests {
 
         let probes_before = FS_PROBE_COUNT.with(|c| c.get());
         for (mapped_path, mapped_scope, fname) in [
-            (r"Z:\Engineering\roadmap.md", Some(Path::new(r"Z:\Engineering")), "roadmap.md"),
+            (
+                r"Z:\Engineering\roadmap.md",
+                Some(Path::new(r"Z:\Engineering")),
+                "roadmap.md",
+            ),
             (r"Z:\Engineering\roadmap.md", None, "roadmap.md"),
-            (r"M:\SubstRoot\notes.txt", Some(Path::new(r"M:\SubstRoot")), "notes.txt"),
+            (
+                r"M:\SubstRoot\notes.txt",
+                Some(Path::new(r"M:\SubstRoot")),
+                "notes.txt",
+            ),
             (r"\\synthetic-nas.invalid\team\spec.pdf", None, "spec.pdf"),
         ] {
             assert!(
@@ -3838,7 +4240,10 @@ mod tests {
 
         let redirected_scope = above_junc.join("scope_root");
         let redirected_doc = redirected_scope.join("doc.txt");
-        assert!(redirected_doc.is_file(), "fixture sanity: redirected path resolves via OS traversal");
+        assert!(
+            redirected_doc.is_file(),
+            "fixture sanity: redirected path resolves via OS traversal"
+        );
 
         // Direct non-redirected scope MUST pass:
         assert!(revalidate_path_for_action(&real_doc, Some(&real_scope)).is_ok());
@@ -3868,7 +4273,10 @@ mod tests {
         );
 
         // 3. Changed parent permission between Page 1 and Page 2 (no cross-page stale cached allow!)
-        let whoami_out = std::process::Command::new("whoami").args(["/user", "/fo", "csv", "/nh"]).output().unwrap();
+        let whoami_out = std::process::Command::new("whoami")
+            .args(["/user", "/fo", "csv", "/nh"])
+            .output()
+            .unwrap();
         let current_sid = String::from_utf8_lossy(&whoami_out.stdout)
             .split(',')
             .nth(1)
@@ -3901,7 +4309,11 @@ mod tests {
         ) else {
             panic!("expected BatchValidation::Hits on Page 1");
         };
-        assert_eq!(page1_hits.len(), 1, "Page 1 hit must be accepted while parent is listable");
+        assert_eq!(
+            page1_hits.len(),
+            1,
+            "Page 1 hit must be accepted while parent is listable"
+        );
 
         // Revoke `FILE_LIST_DIRECTORY` `(RD)` on `page_parent` between Page 1 and Page 2
         let deny = std::process::Command::new("icacls")
@@ -3963,7 +4375,10 @@ mod tests {
             )
             .is_err()
         );
-        assert!(probed_remote.lock().is_empty(), "Everything IPC UNC rejection must not invoke remote probe");
+        assert!(
+            probed_remote.lock().is_empty(),
+            "Everything IPC UNC rejection must not invoke remote probe"
+        );
 
         // 4b. Explicit Native UNC search hit within `unc_root` IS authorized!
         let ok_unc = authorize_search_target_for_action(
@@ -3972,13 +4387,18 @@ mod tests {
             SearchActionContext::ScopedSearch { root: unc_root },
         )
         .expect("explicit native UNC selection within UNC search root must succeed");
-        assert_eq!(ok_unc, PathBuf::from(r"\\synthetic-nas.invalid\team\allowed\report.pdf"));
+        assert_eq!(
+            ok_unc,
+            PathBuf::from(r"\\synthetic-nas.invalid\team\allowed\report.pdf")
+        );
 
         // 4c. Explicit Native mapped-volume search hit within `Z:\Engineering` IS authorized!
         let ok_mapped = authorize_search_target_for_action(
             SearchHitOrigin::Native,
             Path::new(r"Z:\Engineering\roadmap.md"),
-            SearchActionContext::ScopedSearch { root: Path::new(r"Z:\Engineering") },
+            SearchActionContext::ScopedSearch {
+                root: Path::new(r"Z:\Engineering"),
+            },
         )
         .expect("explicit native mapped-volume selection within mapped search root must succeed");
         assert_eq!(ok_mapped, PathBuf::from(r"Z:\Engineering\roadmap.md"));
@@ -4024,8 +4444,14 @@ mod tests {
             "synthetic UNC tests must execute ZERO real OS network/filesystem probes"
         );
 
-        let _ = std::process::Command::new("icacls").arg(&page_parent).args(["/reset", "/T", "/C", "/Q"]).output();
-        let _ = std::process::Command::new("cmd").args(["/C", "rmdir"]).arg(&above_junc).output();
+        let _ = std::process::Command::new("icacls")
+            .arg(&page_parent)
+            .args(["/reset", "/T", "/C", "/Q"])
+            .output();
+        let _ = std::process::Command::new("cmd")
+            .args(["/C", "rmdir"])
+            .arg(&above_junc)
+            .output();
         let _ = std::fs::remove_dir_all(&base_dir);
     }
 
@@ -4133,13 +4559,18 @@ mod tests {
         let fake_hwnd: isize = 0x55AA_1001;
         let fake_pid: u32 = 42_420;
         let live_ctime = Arc::new(AtomicU64::new(0x01DB_0000_1111_2222));
-        let live_class: Arc<Mutex<String>> = Arc::new(Mutex::new("EVERYTHING_TASKBAR_NOTIFICATION".into()));
+        let live_class: Arc<Mutex<String>> =
+            Arc::new(Mutex::new("EVERYTHING_TASKBAR_NOTIFICATION".into()));
         {
             let ctime_ref = live_ctime.clone();
             let cls_ref = live_class.clone();
             *TEST_PEER_INSPECTOR.lock() = Some(Arc::new(move |h| {
                 if h == fake_hwnd || h == fake_hwnd + 1 {
-                    Some((fake_pid, ctime_ref.load(Ordering::SeqCst), Some(cls_ref.lock().clone())))
+                    Some((
+                        fake_pid,
+                        ctime_ref.load(Ordering::SeqCst),
+                        Some(cls_ref.lock().clone()),
+                    ))
                 } else {
                     None
                 }
@@ -4189,15 +4620,20 @@ mod tests {
             &mut |_off, _lim, _dl, _budget| {
                 revalidate_bound_peer_before_dispatch(bound_peer)?;
                 transmitted.fetch_add(1, Ordering::SeqCst);
-                Ok(ParsedPage { total_items: 0, items: Vec::new() })
+                Ok(ParsedPage {
+                    total_items: 0,
+                    items: Vec::new(),
+                })
             },
-            &mut |items, cancel| {
-                validate_items_parallel(items, cancel, |_it| Ok(None))
-            },
+            &mut |items, cancel| validate_items_parallel(items, cancel, |_it| Ok(None)),
             &mut |_| batches_received += 1,
         );
         assert!(matches!(res_pre_dispatch, Err(SearchOutcome::IpcError(_))));
-        assert_eq!(transmitted.load(Ordering::SeqCst), 0, "mismatched peer must receive ZERO transmitted queries");
+        assert_eq!(
+            transmitted.load(Ordering::SeqCst),
+            0,
+            "mismatched peer must receive ZERO transmitted queries"
+        );
         assert_eq!(batches_received, 0);
 
         // 3. Release-mode-equivalent explicit `Result::Err` fault in multi-page search (NO `panic!`, NO partial `Completed`!)
@@ -4249,7 +4685,10 @@ mod tests {
             matches!(res_fault, Err(SearchOutcome::IpcError(ref e)) if e.contains("release-safe validator")),
             "expected explicit IpcError without panic or partial Completed: {res_fault:?}"
         );
-        assert_eq!(emitted_before_fault, 1, "page 2 fault aborted without delivering partial page 2 batch");
+        assert_eq!(
+            emitted_before_fault, 1,
+            "page 2 fault aborted without delivering partial page 2 batch"
+        );
 
         // 4. Cancellation occurring AFTER item validation completes, right before batch publish -> ZERO stale hits!
         let cancelled = AtomicBool::new(false);
@@ -4273,7 +4712,10 @@ mod tests {
             &mut |b| stale_published += b.len(),
         );
         assert_eq!(res_cancel_after_val, Err(SearchOutcome::Cancelled));
-        assert_eq!(stale_published, 0, "post-validation cancellation must prevent publishing stale hits");
+        assert_eq!(
+            stale_published, 0,
+            "post-validation cancellation must prevent publishing stale hits"
+        );
     }
 
     #[test]
@@ -4315,7 +4757,10 @@ mod tests {
         let t_ui = Instant::now();
         let initial = peek_is_ready_nonblocking();
         let ui_elapsed = t_ui.elapsed();
-        assert_eq!(initial, None, "cold cache returns None immediately while background probe starts");
+        assert_eq!(
+            initial, None,
+            "cold cache returns None immediately while background probe starts"
+        );
         assert!(
             ui_elapsed < Duration::from_millis(25),
             "UI non-blocking readiness check stalled for {ui_elapsed:?} on a 450 ms slow peer!"
@@ -4430,25 +4875,30 @@ mod tests {
         std::fs::write(indexed_sub.join("تقرير_الأمان.pdf"), b"ok").unwrap();
         std::fs::write(unindexed_sub.join("only_on_disk.txt"), b"ok").unwrap();
 
-        let indexed_parent_key = normalize_scope_path(&indexed_sub).trim_end_matches('\\').to_lowercase();
+        let indexed_parent_key = normalize_scope_path(&indexed_sub)
+            .trim_end_matches('\\')
+            .to_lowercase();
         let base_prefix = normalize_scope_path(&base).to_lowercase();
 
         // Simulate Everything with `auto_include_fixed_volumes=0` and `folders="<base>\SandboxTestFiles"`:
         // - `parent:"<base>\SandboxTestFiles"` returns `report_2026.txt` and `تقرير_الأمان.pdf`
         // - `parent:"<base>"` returns 0 items (only `SandboxTestFiles` folder root is indexed)
         // - prefix `"<base>\"` has items > 0 (from `SandboxTestFiles`), while `"<base>\SandboxUnindexedRoot\"` has 0!
-        let mut query_parent = |arg: &str| -> Result<(std::collections::HashSet<String>, bool), ()> {
-            if arg.to_lowercase() == indexed_parent_key {
-                let mut set = std::collections::HashSet::new();
-                set.insert("report_2026.txt".into());
-                set.insert("تقرير_الأمان.pdf".into());
-                Ok((set, false))
-            } else {
-                Ok((std::collections::HashSet::new(), false))
-            }
-        };
+        let mut query_parent =
+            |arg: &str| -> Result<(std::collections::HashSet<String>, bool), ()> {
+                if arg.to_lowercase() == indexed_parent_key {
+                    let mut set = std::collections::HashSet::new();
+                    set.insert("report_2026.txt".into());
+                    set.insert("تقرير_الأمان.pdf".into());
+                    Ok((set, false))
+                } else {
+                    Ok((std::collections::HashSet::new(), false))
+                }
+            };
         let mut query_prefix = |p: &Path| -> Result<bool, ()> {
-            let norm = normalize_scope_path(p).trim_end_matches('\\').to_lowercase();
+            let norm = normalize_scope_path(p)
+                .trim_end_matches('\\')
+                .to_lowercase();
             let base_norm = base_prefix.trim_end_matches('\\');
             Ok(norm == base_norm || norm == indexed_parent_key)
         };
@@ -4456,14 +4906,32 @@ mod tests {
 
         // 1. Fully indexed folder (`SandboxTestFiles`) -> `ScopeCoverage::Complete` (0-hit query does ZERO native walk!)
         assert_eq!(
-            evaluate_dir_coverage_with(&indexed_sub, 0, &mut query_parent, &mut query_prefix, &mut query_exact),
+            evaluate_dir_coverage_with(
+                &indexed_sub,
+                0,
+                &mut query_parent,
+                &mut query_prefix,
+                &mut query_exact
+            ),
             ScopeCoverage::Complete
         );
-        assert!(!SearchOutcome::Completed { hits: 0, total_in_db: 0 }.should_fallback());
+        assert!(
+            !SearchOutcome::Completed {
+                hits: 0,
+                total_in_db: 0
+            }
+            .should_fallback()
+        );
 
         // 2. Unindexed sibling folder (`SandboxUnindexedRoot`) -> `ScopeCoverage::Unindexed` -> `RootNotIndexed` fallback!
         assert_eq!(
-            evaluate_dir_coverage_with(&unindexed_sub, 0, &mut query_parent, &mut query_prefix, &mut query_exact),
+            evaluate_dir_coverage_with(
+                &unindexed_sub,
+                0,
+                &mut query_parent,
+                &mut query_prefix,
+                &mut query_exact
+            ),
             ScopeCoverage::Unindexed
         );
         assert!(SearchOutcome::RootNotIndexed.should_fallback());
@@ -4471,23 +4939,59 @@ mod tests {
         // 3. Partially indexed parent/drive (`base`, analogous to `C:\` with only `C:\SandboxTestFiles` indexed)
         //    -> `ScopeCoverage::PartiallyIndexed` EVEN WHEN `total_in_db > 0`!
         assert_eq!(
-            evaluate_dir_coverage_with(&base, 0, &mut query_parent, &mut query_prefix, &mut query_exact),
+            evaluate_dir_coverage_with(
+                &base,
+                0,
+                &mut query_parent,
+                &mut query_prefix,
+                &mut query_exact
+            ),
             ScopeCoverage::PartiallyIndexed
         );
-        assert!(SearchOutcome::PartiallyIndexed { hits: 2, total_in_db: 2 }.should_fallback());
+        assert!(
+            SearchOutcome::PartiallyIndexed {
+                hits: 2,
+                total_in_db: 2
+            }
+            .should_fallback()
+        );
 
         // 4. Stopped (`NotRunning`), ongoing indexing (`DbNotLoaded`), unsupported AQS/malformed regex, and IPC errors all trigger fallback:
         assert!(SearchOutcome::NotRunning.should_fallback());
         assert!(SearchOutcome::DbNotLoaded.should_fallback());
         assert!(SearchOutcome::IpcError("timeout".into()).should_fallback());
-        assert!(detect_unsupported_everything_syntax("contents:password", &SearchFilters::default()).is_some());
-        assert!(detect_unsupported_everything_syntax("System.Author:Alice", &SearchFilters::default()).is_some());
-        assert!(detect_unsupported_everything_syntax("regex:[unclosed", &SearchFilters::default()).is_some());
-        assert!(detect_unsupported_everything_syntax("regex:^report_\\d+\\.pdf$", &SearchFilters::default()).is_none());
-        assert!(detect_unsupported_everything_syntax("تقرير ext:pdf;txt", &SearchFilters::default()).is_none());
+        assert!(
+            detect_unsupported_everything_syntax("contents:password", &SearchFilters::default())
+                .is_some()
+        );
+        assert!(
+            detect_unsupported_everything_syntax("System.Author:Alice", &SearchFilters::default())
+                .is_some()
+        );
+        assert!(
+            detect_unsupported_everything_syntax("regex:[unclosed", &SearchFilters::default())
+                .is_some()
+        );
+        assert!(
+            detect_unsupported_everything_syntax(
+                "regex:^report_\\d+\\.pdf$",
+                &SearchFilters::default()
+            )
+            .is_none()
+        );
+        assert!(
+            detect_unsupported_everything_syntax("تقرير ext:pdf;txt", &SearchFilters::default())
+                .is_none()
+        );
 
-        assert_eq!(build_search_expr("ai rustyfiles", false), ("path:ai rustyfiles".into(), MATCHDIACRITICS));
-        assert_eq!(build_search_expr("ai rustyfiles", true), ("folder: path:ai rustyfiles".into(), MATCHDIACRITICS));
+        assert_eq!(
+            build_search_expr("ai rustyfiles", false),
+            ("path:ai rustyfiles".into(), MATCHDIACRITICS)
+        );
+        assert_eq!(
+            build_search_expr("ai rustyfiles", true),
+            ("folder: path:ai rustyfiles".into(), MATCHDIACRITICS)
+        );
 
         let _ = std::fs::remove_dir_all(&base);
     }
@@ -4503,7 +5007,10 @@ mod tests {
         assert!(everything_uipi_guidance(true).contains("UIPI"));
         assert!(should_skip_root_scan(true, ScopeCoverage::Complete));
         assert!(!should_skip_root_scan(false, ScopeCoverage::Complete));
-        assert!(!should_skip_root_scan(true, ScopeCoverage::PartiallyIndexed));
+        assert!(!should_skip_root_scan(
+            true,
+            ScopeCoverage::PartiallyIndexed
+        ));
         assert!(!should_skip_root_scan(true, ScopeCoverage::Unindexed));
     }
 
@@ -4521,7 +5028,13 @@ mod tests {
             "read_dir error with prefix hits must return PartiallyIndexed, NEVER Complete"
         );
         assert_eq!(
-            evaluate_dir_coverage_with(&missing, 0, &mut q_parent, &mut q_prefix_none, &mut q_exact),
+            evaluate_dir_coverage_with(
+                &missing,
+                0,
+                &mut q_parent,
+                &mut q_prefix_none,
+                &mut q_exact
+            ),
             ScopeCoverage::Unindexed,
             "read_dir error without prefix hits must return Unindexed, NEVER Complete"
         );

@@ -45,12 +45,24 @@ impl KnownFolder {
     /// its desktop.ini did not follow (a sync folder such as Nextcloud or OneDrive leaves desktop.ini out), Explorer does not.
     pub fn this_pc_name(self) -> &'static str {
         match self {
-            KnownFolder::Desktop => r"::{20D04FE0-3AEA-1069-A2D8-08002B30309D}\::{B4BFCC3A-DB2C-424C-B029-7FE99A87C641}",
-            KnownFolder::Downloads => r"::{20D04FE0-3AEA-1069-A2D8-08002B30309D}\::{088E3905-0323-4B02-9826-5D99428E115F}",
-            KnownFolder::Documents => r"::{20D04FE0-3AEA-1069-A2D8-08002B30309D}\::{D3162B92-9365-467A-956B-92703ACA08AF}",
-            KnownFolder::Pictures => r"::{20D04FE0-3AEA-1069-A2D8-08002B30309D}\::{24AD3AD4-A569-4530-98E1-AB02F9417AA8}",
-            KnownFolder::Music => r"::{20D04FE0-3AEA-1069-A2D8-08002B30309D}\::{3DFDF296-DBEC-4FB4-81D1-6A3438BCF4DE}",
-            KnownFolder::Videos => r"::{20D04FE0-3AEA-1069-A2D8-08002B30309D}\::{F86FA3AB-70D2-4FC7-9C99-FCBF05467F3A}",
+            KnownFolder::Desktop => {
+                r"::{20D04FE0-3AEA-1069-A2D8-08002B30309D}\::{B4BFCC3A-DB2C-424C-B029-7FE99A87C641}"
+            }
+            KnownFolder::Downloads => {
+                r"::{20D04FE0-3AEA-1069-A2D8-08002B30309D}\::{088E3905-0323-4B02-9826-5D99428E115F}"
+            }
+            KnownFolder::Documents => {
+                r"::{20D04FE0-3AEA-1069-A2D8-08002B30309D}\::{D3162B92-9365-467A-956B-92703ACA08AF}"
+            }
+            KnownFolder::Pictures => {
+                r"::{20D04FE0-3AEA-1069-A2D8-08002B30309D}\::{24AD3AD4-A569-4530-98E1-AB02F9417AA8}"
+            }
+            KnownFolder::Music => {
+                r"::{20D04FE0-3AEA-1069-A2D8-08002B30309D}\::{3DFDF296-DBEC-4FB4-81D1-6A3438BCF4DE}"
+            }
+            KnownFolder::Videos => {
+                r"::{20D04FE0-3AEA-1069-A2D8-08002B30309D}\::{F86FA3AB-70D2-4FC7-9C99-FCBF05467F3A}"
+            }
             // (the user's folder is no child of This PC: the desktop's own item)
             KnownFolder::Profile => r"::{59031A47-3F72-44A7-89C5-5595FE6B30EE}",
         }
@@ -99,8 +111,12 @@ mod tests {
         use windows::Win32::UI::Shell::{IShellItem, SHCreateItemFromParsingName};
         use windows::core::HSTRING;
         crate::shell::ensure_com();
-        for k in KnownFolder::PINNED_DEFAULTS.into_iter().chain([KnownFolder::Profile]) {
-            let item: windows::core::Result<IShellItem> = unsafe { SHCreateItemFromParsingName(&HSTRING::from(k.this_pc_name()), None) };
+        for k in KnownFolder::PINNED_DEFAULTS
+            .into_iter()
+            .chain([KnownFolder::Profile])
+        {
+            let item: windows::core::Result<IShellItem> =
+                unsafe { SHCreateItemFromParsingName(&HSTRING::from(k.this_pc_name()), None) };
             assert!(item.is_ok(), "{k:?}: {:?}", item.err());
         }
     }

@@ -33,7 +33,10 @@ pub(crate) fn plain_as_markdown(text: &str) -> String {
         let body = line.trim();
         // (a no-break space for each space or tab the line starts with: Markdown does not count those as indentation)
         if !body.is_empty() {
-            out.extend(std::iter::repeat_n('\u{a0}', line.len() - line.trim_start().len()));
+            out.extend(std::iter::repeat_n(
+                '\u{a0}',
+                line.len() - line.trim_start().len(),
+            ));
         }
         for c in body.chars() {
             if c.is_ascii_punctuation() {
@@ -86,8 +89,19 @@ pub(crate) fn parse(bytes: &[u8]) -> Option<Mail> {
         from: addresses(m.from()),
         to: addresses(m.to()),
         date: date.unwrap_or_default(),
-        body: m.body_text(0).map(|b| b.trim().to_string()).unwrap_or_default(),
-        attachments: m.attachments().map(|a| (a.attachment_name().unwrap_or("?").to_string(), a.decoded_len())).collect(),
+        body: m
+            .body_text(0)
+            .map(|b| b.trim().to_string())
+            .unwrap_or_default(),
+        attachments: m
+            .attachments()
+            .map(|a| {
+                (
+                    a.attachment_name().unwrap_or("?").to_string(),
+                    a.decoded_len(),
+                )
+            })
+            .collect(),
     })
 }
 
@@ -104,12 +118,17 @@ impl Viewer for EmailViewer {
     fn prepare(&mut self, f: &Probe, cx: &mut App) -> Prepared {
         use std::io::Read;
         let mut buf = Vec::new();
-        match std::fs::File::open(&f.path).and_then(|file| file.take(READ_MAX).read_to_end(&mut buf)) {
+        match std::fs::File::open(&f.path)
+            .and_then(|file| file.take(READ_MAX).read_to_end(&mut buf))
+        {
             Ok(_) => match parse(&buf) {
                 Some(m) => {
                     // (up to 2 MB, as the Markdown view reads: converting and parsing a 32 MB text here would hold the window)
                     if m.body.len() <= 2 << 20 && crate::rtl::has_rtl(&m.body) {
-                        self.body = Some(cx.new(|cx| TextViewState::markdown(&plain_as_markdown(&m.body), cx)));
+                        self.body =
+                            Some(cx.new(|cx| {
+                                TextViewState::markdown(&plain_as_markdown(&m.body), cx)
+                            }));
                     }
                     self.mail = Some(m);
                 }
@@ -122,7 +141,12 @@ impl Viewer for EmailViewer {
     fn render(&mut self, window: &mut Window, _cx: &mut App) -> AnyElement {
         let p = crate::theme::Palette::for_window(window);
         let Some(m) = &self.mail else {
-            return div().size_full().p_4().text_color(p.danger).child(self.error.clone().unwrap_or_default()).into_any_element();
+            return div()
+                .size_full()
+                .p_4()
+                .text_color(p.danger)
+                .child(self.error.clone().unwrap_or_default())
+                .into_any_element();
         };
         // the subject, the addresses and the text can be selected and copied (an address to write to, a line to quote)
         let selectable = |id: &'static str, text: String| SelectableText::new(id, text);
@@ -130,8 +154,19 @@ impl Viewer for EmailViewer {
             h_flex()
                 .gap_3()
                 .text_sm()
-                .child(div().w(px(64.)).flex_shrink_0().text_color(p.text_tertiary).child(label))
-                .child(div().min_w_0().text_color(p.text_secondary).child(selectable(id, value.to_string())))
+                .child(
+                    div()
+                        .w(px(64.))
+                        .flex_shrink_0()
+                        .text_color(p.text_tertiary)
+                        .child(label),
+                )
+                .child(
+                    div()
+                        .min_w_0()
+                        .text_color(p.text_secondary)
+                        .child(selectable(id, value.to_string())),
+                )
         };
         let mut head = v_flex()
             .gap_1p5()
@@ -140,11 +175,17 @@ impl Viewer for EmailViewer {
             .pb_4()
             .border_b_1()
             .border_color(p.divider)
-            .child(div().text_xl().font_weight(FontWeight::SEMIBOLD).text_color(p.text).child(if m.subject.is_empty() {
-                t!("(konu yok)").into_any_element()
-            } else {
-                selectable("dl-email-subject", m.subject.clone()).into_any_element()
-            }))
+            .child(
+                div()
+                    .text_xl()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(p.text)
+                    .child(if m.subject.is_empty() {
+                        t!("(konu yok)").into_any_element()
+                    } else {
+                        selectable("dl-email-subject", m.subject.clone()).into_any_element()
+                    }),
+            )
             .child(div().h(px(4.)))
             .child(field("dl-email-from", t!("Kimden"), &m.from))
             .child(field("dl-email-to", t!("Kime"), &m.to));
@@ -163,7 +204,11 @@ impl Viewer for EmailViewer {
                         .bg(p.hover)
                         .text_sm()
                         .child(div().text_color(p.text).child(name.clone()))
-                        .child(div().text_color(p.text_tertiary).child(rf_core::format::size(*size as u64))),
+                        .child(
+                            div()
+                                .text_color(p.text_tertiary)
+                                .child(rf_core::format::size(*size as u64)),
+                        ),
                 );
             }
             head = head.child(chips);
@@ -185,11 +230,15 @@ impl Viewer for EmailViewer {
                     .line_height(px(22.))
                     .whitespace_normal()
                     .child(match &self.body {
-                        Some(body) => TextView::new(body).selectable(true).markdown_extensions(super::rtl_markdown::extensions()).on_link_click(|url, ev, window, cx| {
-                    if super::rtl_markdown::click_opens(ev) {
-                        super::rtl_markdown::open_link(url, window, cx)
-                    }
-                }).into_any_element(),
+                        Some(body) => TextView::new(body)
+                            .selectable(true)
+                            .markdown_extensions(super::rtl_markdown::extensions())
+                            .on_link_click(|url, ev, window, cx| {
+                                if super::rtl_markdown::click_opens(ev) {
+                                    super::rtl_markdown::open_link(url, window, cx)
+                                }
+                            })
+                            .into_any_element(),
                         None => selectable("dl-email-text", m.body.clone()).into_any_element(),
                     }),
             )
@@ -209,8 +258,13 @@ impl Viewer for EmailViewer {
 mod tests {
     #[test]
     fn plain_text_reads_the_same_as_markdown() {
-        let got = super::plain_as_markdown("שלום רות,\n\n# not a heading\n- a *b* [c](d)\n  indented\n   \nתודה,\nדני\n");
-        assert_eq!(got, "שלום רות\\,\n\n\\# not a heading\\\n\\- a \\*b\\* \\[c\\]\\(d\\)\\\n\u{a0}\u{a0}indented\n\nתודה\\,\\\nדני\n");
+        let got = super::plain_as_markdown(
+            "שלום רות,\n\n# not a heading\n- a *b* [c](d)\n  indented\n   \nתודה,\nדני\n",
+        );
+        assert_eq!(
+            got,
+            "שלום רות\\,\n\n\\# not a heading\\\n\\- a \\*b\\* \\[c\\]\\(d\\)\\\n\u{a0}\u{a0}indented\n\nתודה\\,\\\nדני\n"
+        );
     }
 
     #[test]

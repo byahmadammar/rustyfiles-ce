@@ -14,7 +14,14 @@ use rf_core::previewpane::{self as pp, VisualKind};
 
 impl Preview {
     /// The pane for a box `size` = (width, height) in logical pixels (its top border is already taken off the height).
-    pub(super) fn render_wide(&mut self, path: PathBuf, e: Entry, size: (f32, f32), window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn render_wide(
+        &mut self,
+        path: PathBuf,
+        e: Entry,
+        size: (f32, f32),
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let p = Palette::for_window(window);
         let cat = icons::category(&e);
         let dir = path.parent().map(Path::to_path_buf).unwrap_or_default();
@@ -23,9 +30,19 @@ impl Preview {
         let handler = !self.occluded && real.is_some() && self.wants_handler(&path, &e, cx);
         let playable = !handler && self.playable(&path, &e);
         let video = matches!(cat, Category::Video);
-        let video_on = playable && video && !self.occluded && self.player.as_ref().is_some_and(|pl| pl.path == path && pl.started);
+        let video_on = playable
+            && video
+            && !self.occluded
+            && self
+                .player
+                .as_ref()
+                .is_some_and(|pl| pl.path == path && pl.started);
 
-        let text = self.text.as_ref().filter(|(tp, _)| *tp == path).map(|(_, t)| t.clone());
+        let text = self
+            .text
+            .as_ref()
+            .filter(|(tp, _)| *tp == path)
+            .map(|(_, t)| t.clone());
         let has_extra = self.extra.as_ref().is_some_and(|(xp, _)| *xp == path);
         let has_block = text.is_some() || has_extra;
         let kind = if has_block {
@@ -48,7 +65,11 @@ impl Preview {
         }
 
         // the hash action stands in the right column when there is one, else under the properties
-        let (hash_under, hash_side) = if inner.actions_w.is_some() { (None, hash_el) } else { (hash_el, None) };
+        let (hash_under, hash_side) = if inner.actions_w.is_some() {
+            (None, hash_el)
+        } else {
+            (hash_el, None)
+        };
 
         // ---- the picture, and under it the player bar
         let bar_h = if playable { 36. + 8. } else { 0. };
@@ -65,7 +86,8 @@ impl Preview {
                 .child(
                     canvas(
                         move |bounds, window, cx| {
-                            let _ = me.update(cx, |pv, _| pv.place_video(hp.clone(), bounds, window));
+                            let _ =
+                                me.update(cx, |pv, _| pv.place_video(hp.clone(), bounds, window));
                         },
                         |_, _, _, _| {},
                     )
@@ -84,7 +106,8 @@ impl Preview {
                 .child(
                     canvas(
                         move |bounds, window, cx| {
-                            let _ = me.update(cx, |pv, _| pv.place_host(hp.clone(), bounds, window));
+                            let _ =
+                                me.update(cx, |pv, _| pv.place_host(hp.clone(), bounds, window));
                         },
                         |_, _, _, _| {},
                     )
@@ -95,8 +118,15 @@ impl Preview {
             self.hide_host();
             let thumb = self.thumb_or_hold(&dir, &e, PREVIEW_PX, cx);
             let inside: AnyElement = match thumb {
-                Some(im) => img(im).w_full().h_full().object_fit(ObjectFit::Contain).into_any_element(),
-                None => Icon::new(icons::icon_for(cat)).size(px((vh * 0.5).clamp(32., 72.))).text_color(theme::kind_color(cat, p.dark)).into_any_element(),
+                Some(im) => img(im)
+                    .w_full()
+                    .h_full()
+                    .object_fit(ObjectFit::Contain)
+                    .into_any_element(),
+                None => Icon::new(icons::icon_for(cat))
+                    .size(px((vh * 0.5).clamp(32., 72.)))
+                    .text_color(theme::kind_color(cat, p.dark))
+                    .into_any_element(),
             };
             div()
                 .w(px(vw))
@@ -125,17 +155,28 @@ impl Preview {
         let info_w = pp::info_width(inner.props_w, has_block);
         // (a few pixels of safety in the width: the box is measured by arithmetic, not by the layout. The height counts the name, the
         // gaps of the stack and the button under the properties; a value that wraps still makes its column taller, and the box scrolls)
-        let plan = pp::property_plan((info_w - 4.).max(0.), pp::props_avail_h(inner.props_h, hash_under.is_some()), rows.len());
+        let plan = pp::property_plan(
+            (info_w - 4.).max(0.),
+            pp::props_avail_h(inner.props_h, hash_under.is_some()),
+            rows.len(),
+        );
         let columns = plan.columns.iter().map(|r| {
             v_flex()
                 .w(px(plan.col_w))
                 .flex_shrink_0()
                 .gap(px(pp::PROP_GAP))
-                .children(rows[r.clone()].iter().map(|(k, v)| prop_row(&p, k, v.clone())))
+                .children(
+                    rows[r.clone()]
+                        .iter()
+                        .map(|(k, v)| prop_row(&p, k, v.clone())),
+                )
         });
         // a name too long for its line is cut with an ellipsis; its whole is in a tooltip
         let full_name = SharedString::from(crate::rtl::display_filename(&e.name));
-        let cut = pp::name_may_be_cut(e.name.chars().count(), if has_block { info_w } else { inner.props_w });
+        let cut = pp::name_may_be_cut(
+            e.name.chars().count(),
+            if has_block { info_w } else { inner.props_w },
+        );
         let info = v_flex()
             .id("pv-wide-info")
             .min_w_0()
@@ -155,9 +196,19 @@ impl Preview {
                     .text_sm()
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(full_name.clone())
-                    .when(cut, |d| d.tooltip(move |w, cx| gpui_kit::component::tooltip::Tooltip::new(full_name.clone()).build(w, cx))),
+                    .when(cut, |d| {
+                        d.tooltip(move |w, cx| {
+                            gpui_kit::component::tooltip::Tooltip::new(full_name.clone())
+                                .build(w, cx)
+                        })
+                    }),
             )
-            .child(h_flex().gap(px(pp::PROP_COL_GAP)).items_start().children(columns))
+            .child(
+                h_flex()
+                    .gap(px(pp::PROP_COL_GAP))
+                    .items_start()
+                    .children(columns),
+            )
             .children(hash_under);
 
         // ---- a text / archive / shortcut block after the properties
@@ -177,19 +228,48 @@ impl Preview {
                     .border_color(p.border)
                     .text_xs()
                     // (right-to-left lines and Markdown blocks are drawn by `rtl_markdown`: the toolkit lays them out left to right)
-                    .when(!md, |d| d.font_family("Cascadia Mono").text_color(p.text_secondary).child(crate::look::viewers::rtl_markdown::plain_text(&text, window, cx)))
-                    .when(md, |d| d.child(gpui_kit::component::text::TextView::markdown("pv-md", text.clone()).markdown_extensions(crate::look::viewers::rtl_markdown::extensions())))
+                    .when(!md, |d| {
+                        d.font_family("Cascadia Mono")
+                            .text_color(p.text_secondary)
+                            .child(crate::look::viewers::rtl_markdown::plain_text(
+                                &text, window, cx,
+                            ))
+                    })
+                    .when(md, |d| {
+                        d.child(
+                            gpui_kit::component::text::TextView::markdown("pv-md", text.clone())
+                                .markdown_extensions(
+                                    crate::look::viewers::rtl_markdown::extensions(),
+                                ),
+                        )
+                    })
                     .into_any_element(),
             )
         } else {
             self.extra
                 .as_ref()
                 .filter(|(xp, _)| *xp == path)
-                .map(|(_, x)| div().flex_1().min_w_0().h_full().overflow_hidden().child(render_extra_sized(&p, x, true)).into_any_element())
+                .map(|(_, x)| {
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .h_full()
+                        .overflow_hidden()
+                        .child(render_extra_sized(&p, x, true))
+                        .into_any_element()
+                })
         };
 
         // ---- the actions column at the right (wide panes only)
-        let actions = inner.actions_w.zip(hash_side).map(|(w, el)| v_flex().id("pv-wide-actions").w(px(w)).flex_shrink_0().h_full().overflow_y_scroll().child(el));
+        let actions = inner.actions_w.zip(hash_side).map(|(w, el)| {
+            v_flex()
+                .id("pv-wide-actions")
+                .w(px(w))
+                .flex_shrink_0()
+                .h_full()
+                .overflow_y_scroll()
+                .child(el)
+        });
 
         h_flex()
             .id("preview-wide")
@@ -206,7 +286,13 @@ impl Preview {
     }
 
     /// The hash action of the pane: a button that opens the file's hashes in Properties. Folders have none.
-    fn wide_hash(&mut self, path: &Path, e: &Entry, p: &Palette, cx: &mut Context<Self>) -> Option<AnyElement> {
+    fn wide_hash(
+        &mut self,
+        path: &Path,
+        e: &Entry,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
         // (none for a file on an SFTP server: hashing reads the file, which is on the server, issue 1379)
         if e.is_dir() || rf_win::sftp::is_sftp(path) {
             return None;
@@ -223,7 +309,9 @@ impl Preview {
                 .cursor_pointer()
                 .text_sm()
                 .child(t!("Hash hesapla (MD5, SHA…)"))
-                .on_click(cx.listener(move |this, _, _, cx| crate::properties_view::open_hashes(path2.clone(), this.images.clone(), cx)))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    crate::properties_view::open_hashes(path2.clone(), this.images.clone(), cx)
+                }))
                 .into_any_element(),
         )
     }

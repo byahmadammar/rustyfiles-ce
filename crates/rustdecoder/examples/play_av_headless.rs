@@ -22,10 +22,18 @@ fn main() {
         std::process::exit(2);
     };
     let audible = args.iter().any(|a| a == "--audible");
-    let from: f64 = args.iter().position(|a| a == "--from").and_then(|i| args.get(i + 1)).and_then(|s| s.parse().ok()).unwrap_or(0.0);
+    let from: f64 = args
+        .iter()
+        .position(|a| a == "--from")
+        .and_then(|i| args.get(i + 1))
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(0.0);
     let seconds: f64 = args.get(1).and_then(|s| s.parse().ok()).unwrap_or(5.0);
 
-    let out = match AudioOutput::open(OutputOptions { muted: !audible, volume: 1.0 }) {
+    let out = match AudioOutput::open(OutputOptions {
+        muted: !audible,
+        volume: 1.0,
+    }) {
         Ok(o) => Some(Arc::new(o)),
         Err(e) => {
             println!("no audio output ({e}): video only, system clock");
@@ -44,7 +52,11 @@ fn main() {
                 a.sample_rate,
                 a.channels,
                 a.duration,
-                if a.sample_rate != dr { " (resampled)" } else { "" },
+                if a.sample_rate != dr {
+                    " (resampled)"
+                } else {
+                    ""
+                },
                 if audible { "AUDIBLE" } else { "muted" }
             );
         }
@@ -53,9 +65,16 @@ fn main() {
     let (vw, vh) = rotated_size(info.width, info.height, info.rotation);
     let (bw, bh) = if vh > vw { (1080, 1920) } else { (1920, 1080) };
     let (ow, oh) = fit(vw, vh, bw, bh);
-    println!("video: {}x{} {}-bit, rotation {}, {:.2} fps -> {ow}x{oh}", info.width, info.height, info.bit_depth, info.rotation, info.frame_rate);
+    println!(
+        "video: {}x{} {}-bit, rotation {}, {:.2} fps -> {ow}x{oh}",
+        info.width, info.height, info.bit_depth, info.rotation, info.frame_rate
+    );
     let mut conv = Converter::new(pb.player.device(), pb.player.context()).expect("converter");
-    let params = Params { colour: Colorimetry::from_vui(&info.vui, info.width, info.height), rotation: info.rotation, flip: false };
+    let params = Params {
+        colour: Colorimetry::from_vui(&info.vui, info.width, info.height),
+        rotation: info.rotation,
+        flip: false,
+    };
     let target = conv.create_target(ow, oh).expect("target");
 
     let (start, end) = pb.player.range();
@@ -65,7 +84,10 @@ fn main() {
     }
     let t0 = Instant::now();
     pb.play();
-    println!("started in {:.0} ms (preroll)", t0.elapsed().as_secs_f64() * 1000.0);
+    println!(
+        "started in {:.0} ms (preroll)",
+        t0.elapsed().as_secs_f64() * 1000.0
+    );
     let t0 = Instant::now();
     let clock0 = pb.time();
     let mut last_serial = 0;
@@ -82,7 +104,8 @@ fn main() {
         {
             last_serial = f.serial;
             last_pts = f.pts;
-            conv.convert(&f.source(), &params, &target).expect("convert");
+            conv.convert(&f.source(), &params, &target)
+                .expect("convert");
             converts += 1;
             worst_gap = worst_gap.max(last_new.elapsed().as_secs_f64());
             last_new = Instant::now();
@@ -99,20 +122,39 @@ fn main() {
     let wall = t0.elapsed().as_secs_f64();
     let clock_adv = pb.time() - clock0;
     let st = pb.stats();
-    println!("played {wall:.2} s wall, movie clock advanced {clock_adv:.3} s, {converts} pictures converted ({:.1} fps)", converts as f64 / wall);
-    println!("shown {}, dropped {}, late {}, decoded {} (ring {}, most slots in use {})", st.shown, st.dropped, st.late, st.decoded, st.ring, st.max_in_flight);
-    println!("longest wait between two new pictures {:.1} ms (frame time {:.1} ms)", worst_gap * 1000.0, 1000.0 / info.frame_rate.max(1.0));
+    println!(
+        "played {wall:.2} s wall, movie clock advanced {clock_adv:.3} s, {converts} pictures converted ({:.1} fps)",
+        converts as f64 / wall
+    );
+    println!(
+        "shown {}, dropped {}, late {}, decoded {} (ring {}, most slots in use {})",
+        st.shown, st.dropped, st.late, st.decoded, st.ring, st.max_in_flight
+    );
+    println!(
+        "longest wait between two new pictures {:.1} ms (frame time {:.1} ms)",
+        worst_gap * 1000.0,
+        1000.0 / info.frame_rate.max(1.0)
+    );
     if pb.has_audio() {
         println!("A/V drift (picture pts - sound heard, ms), every 0.25 s:");
         for (t, d, dc, ca) in &samples {
-            println!("  {t:5.2} s  {:+7.2}   (picture - clock {:+6.2}, clock - sound {:+6.3})", d * 1000.0, dc * 1000.0, ca * 1000.0);
+            println!(
+                "  {t:5.2} s  {:+7.2}   (picture - clock {:+6.2}, clock - sound {:+6.3})",
+                d * 1000.0,
+                dc * 1000.0,
+                ca * 1000.0
+            );
         }
         let n = samples.len().max(1) as f64;
         let mean = samples.iter().map(|s| s.1).sum::<f64>() / n;
-        let (lo, hi) = samples.iter().fold((f64::MAX, f64::MIN), |(l, h), s| (l.min(s.1), h.max(s.1)));
+        let (lo, hi) = samples
+            .iter()
+            .fold((f64::MAX, f64::MIN), |(l, h), s| (l.min(s.1), h.max(s.1)));
         // the slope of the drift over the run: does the picture creep away from the sound?
         let slope = if samples.len() > 2 {
-            let (sx, sy): (f64, f64) = samples.iter().fold((0.0, 0.0), |a, s| (a.0 + s.0, a.1 + s.1));
+            let (sx, sy): (f64, f64) = samples
+                .iter()
+                .fold((0.0, 0.0), |a, s| (a.0 + s.0, a.1 + s.1));
             let (mx, my) = (sx / n, sy / n);
             let num: f64 = samples.iter().map(|s| (s.0 - mx) * (s.1 - my)).sum();
             let den: f64 = samples.iter().map(|s| (s.0 - mx).powi(2)).sum();
@@ -120,9 +162,20 @@ fn main() {
         } else {
             0.0
         };
-        println!("drift: mean {:+.2} ms, min {:+.2}, max {:+.2}, trend {:+.3} ms per second (one frame is {:.1} ms)", mean * 1000.0, lo * 1000.0, hi * 1000.0, slope * 1000.0, 1000.0 / info.frame_rate.max(1.0));
+        println!(
+            "drift: mean {:+.2} ms, min {:+.2}, max {:+.2}, trend {:+.3} ms per second (one frame is {:.1} ms)",
+            mean * 1000.0,
+            lo * 1000.0,
+            hi * 1000.0,
+            slope * 1000.0,
+            1000.0 / info.frame_rate.max(1.0)
+        );
         if let Some(o) = &out {
-            println!("audio under-runs {}, device periods {}", o.underruns(), o.device_periods());
+            println!(
+                "audio under-runs {}, device periods {}",
+                o.underruns(),
+                o.device_periods()
+            );
         }
     }
     if let Some(e) = pb.player.error() {

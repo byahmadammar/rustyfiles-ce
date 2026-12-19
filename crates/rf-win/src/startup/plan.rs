@@ -132,13 +132,28 @@ pub enum DeleteWhen {
 /// One step of a run. `entry` is an index into the list the plan was made from.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum Step {
-    WaitShellReady { limit_ms: u32 },
-    Wait { ms: u32 },
-    Skip { entry: usize, reason: SkipReason },
-    DeleteRunOnce { entry: usize, when: DeleteWhen },
+    WaitShellReady {
+        limit_ms: u32,
+    },
+    Wait {
+        ms: u32,
+    },
+    Skip {
+        entry: usize,
+        reason: SkipReason,
+    },
+    DeleteRunOnce {
+        entry: usize,
+        when: DeleteWhen,
+    },
     /// `wait_exit_ms`: the launcher waits for the process to end, at most that long (RunOnce with `!`).
     /// `recheck_running`: ask the launcher whether the program runs by now, just before starting it.
-    Launch { entry: usize, critical: bool, wait_exit_ms: Option<u32>, recheck_running: bool },
+    Launch {
+        entry: usize,
+        critical: bool,
+        wait_exit_ms: Option<u32>,
+        recheck_running: bool,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
@@ -175,8 +190,14 @@ impl Plan {
                         None => s.skips.push((name, 1)),
                     }
                 }
-                Step::DeleteRunOnce { when: DeleteWhen::BeforeLaunch, .. } => s.deletes_before += 1,
-                Step::DeleteRunOnce { when: DeleteWhen::AfterRun, .. } => s.deletes_after += 1,
+                Step::DeleteRunOnce {
+                    when: DeleteWhen::BeforeLaunch,
+                    ..
+                } => s.deletes_before += 1,
+                Step::DeleteRunOnce {
+                    when: DeleteWhen::AfterRun,
+                    ..
+                } => s.deletes_after += 1,
                 Step::Wait { ms } => s.waits_ms += u64::from(ms),
                 Step::WaitShellReady { .. } => {}
             }
@@ -191,13 +212,19 @@ fn waits_for_exit(e: &StartupEntry) -> bool {
 }
 
 fn is_critical(e: &StartupEntry, opts: &PlanOptions) -> bool {
-    !e.program.is_empty() && opts.critical_programs.iter().any(|c| *c == file_name_lower(&e.program))
+    !e.program.is_empty()
+        && opts
+            .critical_programs
+            .iter()
+            .any(|c| *c == file_name_lower(&e.program))
 }
 
 /// The first reason this entry is not started, ignoring other entries.
 fn skip_reason(e: &StartupEntry, opts: &PlanOptions) -> Option<SkipReason> {
     let kind = e.source.kind();
-    if opts.safe_mode && !(kind == SourceKind::RunOnce && e.runonce.is_some_and(|f| f.run_in_safe_mode)) {
+    if opts.safe_mode
+        && !(kind == SourceKind::RunOnce && e.runonce.is_some_and(|f| f.run_in_safe_mode))
+    {
         return Some(SkipReason::SafeMode);
     }
     if kind == SourceKind::RunOnce && e.source.is_machine_wide() && !opts.elevated {
@@ -205,7 +232,9 @@ fn skip_reason(e: &StartupEntry, opts: &PlanOptions) -> Option<SkipReason> {
     }
     match e.approval {
         Approval::Disabled { .. } => return Some(SkipReason::Disabled),
-        Approval::Unknown if opts.unknown_approval == UnknownApproval::Skip => return Some(SkipReason::ApprovalUnknown),
+        Approval::Unknown if opts.unknown_approval == UnknownApproval::Skip => {
+            return Some(SkipReason::ApprovalUnknown);
+        }
         _ => {}
     }
     if e.shortcut == ShortcutState::Unreadable {
@@ -235,19 +264,28 @@ fn skip_reason(e: &StartupEntry, opts: &PlanOptions) -> Option<SkipReason> {
 fn same_command_key(e: &StartupEntry) -> String {
     match (&e.file_path, e.program.is_empty()) {
         (Some(f), true) => format!("file:{}", path_key(f)),
-        _ => format!("{}\u{1}{}", path_key(&e.program), e.args.trim().to_lowercase()),
+        _ => format!(
+            "{}\u{1}{}",
+            path_key(&e.program),
+            e.args.trim().to_lowercase()
+        ),
     }
 }
 
 /// Makes the plan for `entries` (the list in the order `collect` gave it).
 pub fn build(entries: &[StartupEntry], opts: &PlanOptions) -> Plan {
-    let critical: Vec<usize> = (0..entries.len()).filter(|&i| is_critical(&entries[i], opts)).collect();
-    let mut ordinary: Vec<usize> = (0..entries.len()).filter(|&i| !is_critical(&entries[i], opts)).collect();
+    let critical: Vec<usize> = (0..entries.len())
+        .filter(|&i| is_critical(&entries[i], opts))
+        .collect();
+    let mut ordinary: Vec<usize> = (0..entries.len())
+        .filter(|&i| !is_critical(&entries[i], opts))
+        .collect();
     // the jobs that are waited for go after everything else (a stable sort keeps the source order inside both halves)
     ordinary.sort_by_key(|&i| waits_for_exit(&entries[i]));
 
     // decide every entry once, in the order they will be handled, so that "a duplicate of" always points at an earlier launch
-    let mut will_launch: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+    let mut will_launch: std::collections::HashMap<String, usize> =
+        std::collections::HashMap::new();
     let mut decide = |i: usize| -> Option<SkipReason> {
         let e = &entries[i];
         if let Some(r) = skip_reason(e, opts) {
@@ -264,22 +302,47 @@ pub fn build(entries: &[StartupEntry], opts: &PlanOptions) -> Plan {
         will_launch.insert(key, i);
         None
     };
-    let critical_decisions: Vec<(usize, Option<SkipReason>)> = critical.iter().map(|&i| (i, decide(i))).collect();
-    let ordinary_decisions: Vec<(usize, Option<SkipReason>)> = ordinary.iter().map(|&i| (i, decide(i))).collect();
+    let critical_decisions: Vec<(usize, Option<SkipReason>)> =
+        critical.iter().map(|&i| (i, decide(i))).collect();
+    let ordinary_decisions: Vec<(usize, Option<SkipReason>)> =
+        ordinary.iter().map(|&i| (i, decide(i))).collect();
 
     let mut steps = Vec::new();
-    emit_group(entries, opts, &critical_decisions, true, opts.critical_gap_ms, &mut steps);
+    emit_group(
+        entries,
+        opts,
+        &critical_decisions,
+        true,
+        opts.critical_gap_ms,
+        &mut steps,
+    );
     if ordinary_decisions.iter().any(|(_, d)| d.is_none()) {
-        steps.push(Step::WaitShellReady { limit_ms: opts.shell_ready_limit_ms });
+        steps.push(Step::WaitShellReady {
+            limit_ms: opts.shell_ready_limit_ms,
+        });
         if opts.settle_ms > 0 {
             steps.push(Step::Wait { ms: opts.settle_ms });
         }
     }
-    emit_group(entries, opts, &ordinary_decisions, false, opts.stagger_ms, &mut steps);
+    emit_group(
+        entries,
+        opts,
+        &ordinary_decisions,
+        false,
+        opts.stagger_ms,
+        &mut steps,
+    );
     Plan { steps }
 }
 
-fn emit_group(entries: &[StartupEntry], opts: &PlanOptions, group: &[(usize, Option<SkipReason>)], critical: bool, gap_ms: u32, steps: &mut Vec<Step>) {
+fn emit_group(
+    entries: &[StartupEntry],
+    opts: &PlanOptions,
+    group: &[(usize, Option<SkipReason>)],
+    critical: bool,
+    gap_ms: u32,
+    steps: &mut Vec<Step>,
+) {
     let mut first = true;
     for &(i, decision) in group {
         if let Some(reason) = decision {
@@ -295,12 +358,23 @@ fn emit_group(entries: &[StartupEntry], opts: &PlanOptions, group: &[(usize, Opt
         let is_runonce = e.source.kind() == SourceKind::RunOnce;
         let delete_after = is_runonce && flags.is_some_and(|f| f.delete_after);
         if is_runonce && !delete_after {
-            steps.push(Step::DeleteRunOnce { entry: i, when: DeleteWhen::BeforeLaunch });
+            steps.push(Step::DeleteRunOnce {
+                entry: i,
+                when: DeleteWhen::BeforeLaunch,
+            });
         }
         let recheck_running = opts.skip_running && !is_runonce && e.running == Running::No;
-        steps.push(Step::Launch { entry: i, critical, wait_exit_ms: delete_after.then_some(opts.runonce_wait_ms), recheck_running });
+        steps.push(Step::Launch {
+            entry: i,
+            critical,
+            wait_exit_ms: delete_after.then_some(opts.runonce_wait_ms),
+            recheck_running,
+        });
         if delete_after {
-            steps.push(Step::DeleteRunOnce { entry: i, when: DeleteWhen::AfterRun });
+            steps.push(Step::DeleteRunOnce {
+                entry: i,
+                when: DeleteWhen::AfterRun,
+            });
         }
     }
 }
@@ -318,7 +392,9 @@ pub enum Names {
 
 /// A text for a line of a log: control characters (a NUL, a line break in a value name) become `?`, so that one entry is one line.
 pub(crate) fn clean(s: &str) -> String {
-    s.chars().map(|c| if c.is_control() { '?' } else { c }).collect()
+    s.chars()
+        .map(|c| if c.is_control() { '?' } else { c })
+        .collect()
 }
 
 fn describe(e: &StartupEntry, names: Names) -> String {
@@ -373,20 +449,45 @@ pub fn reason_text(r: SkipReason, entries: &[StartupEntry], names: Names) -> Str
 pub fn format_plan(entries: &[StartupEntry], plan: &Plan, names: Names) -> String {
     use std::fmt::Write;
     let mut out = String::new();
-    let line = |i: usize| entries.get(i).map(|e| format!("{}: {}", describe(e, names), state_text(e))).unwrap_or_else(|| format!("entry {i}: not in the list"));
+    let line = |i: usize| {
+        entries
+            .get(i)
+            .map(|e| format!("{}: {}", describe(e, names), state_text(e)))
+            .unwrap_or_else(|| format!("entry {i}: not in the list"))
+    };
     for step in &plan.steps {
         let _ = match *step {
-            Step::WaitShellReady { limit_ms } => writeln!(out, "  .. wait for the shell to be ready (at most {limit_ms} ms)"),
+            Step::WaitShellReady { limit_ms } => writeln!(
+                out,
+                "  .. wait for the shell to be ready (at most {limit_ms} ms)"
+            ),
             Step::Wait { ms } => writeln!(out, "  .. wait {ms} ms"),
-            Step::Skip { entry, reason } => writeln!(out, "  {} -> skip ({})", line(entry), reason_text(reason, entries, names)),
+            Step::Skip { entry, reason } => writeln!(
+                out,
+                "  {} -> skip ({})",
+                line(entry),
+                reason_text(reason, entries, names)
+            ),
             Step::DeleteRunOnce { entry, when } => {
                 let when = match when {
                     DeleteWhen::BeforeLaunch => "before it starts",
                     DeleteWhen::AfterRun => "after it ran",
                 };
-                writeln!(out, "     delete the RunOnce value of {} {when}", entries.get(entry).map(|e| describe(e, names)).unwrap_or_default())
+                writeln!(
+                    out,
+                    "     delete the RunOnce value of {} {when}",
+                    entries
+                        .get(entry)
+                        .map(|e| describe(e, names))
+                        .unwrap_or_default()
+                )
             }
-            Step::Launch { entry, critical, wait_exit_ms, .. } => {
+            Step::Launch {
+                entry,
+                critical,
+                wait_exit_ms,
+                ..
+            } => {
                 let mut extra = String::new();
                 if critical {
                     extra.push_str(" [first: shell-critical]");
@@ -407,7 +508,11 @@ pub fn format_summary(s: &PlanSummary) -> String {
         "{} to launch ({} shell-critical), skipped: {}; RunOnce values deleted: {} before, {} after; fixed waits {} ms",
         s.launches,
         s.critical_launches,
-        if skips.is_empty() { "none".to_string() } else { skips.join(", ") },
+        if skips.is_empty() {
+            "none".to_string()
+        } else {
+            skips.join(", ")
+        },
         s.deletes_before,
         s.deletes_after,
         s.waits_ms
@@ -416,11 +521,26 @@ pub fn format_summary(s: &PlanSummary) -> String {
 
 /// Which sources the steps touch, for tests and reports.
 pub fn launched_sources(entries: &[StartupEntry], plan: &Plan) -> Vec<Source> {
-    plan.steps.iter().filter_map(|s| if let Step::Launch { entry, .. } = s { entries.get(*entry).map(|e| e.source) } else { None }).collect()
+    plan.steps
+        .iter()
+        .filter_map(|s| {
+            if let Step::Launch { entry, .. } = s {
+                entries.get(*entry).map(|e| e.source)
+            } else {
+                None
+            }
+        })
+        .collect()
 }
 
 #[cfg(test)]
-pub(crate) fn test_entry(source: Source, ordinal: usize, name: &str, program: &str, args: &str) -> StartupEntry {
+pub(crate) fn test_entry(
+    source: Source,
+    ordinal: usize,
+    name: &str,
+    program: &str,
+    args: &str,
+) -> StartupEntry {
     StartupEntry {
         source,
         ordinal,
@@ -454,51 +574,116 @@ mod tests {
     }
 
     fn launches(_entries: &[StartupEntry], plan: &Plan) -> Vec<usize> {
-        plan.steps.iter().filter_map(|s| if let Step::Launch { entry, .. } = s { Some(*entry) } else { None }).collect()
+        plan.steps
+            .iter()
+            .filter_map(|s| {
+                if let Step::Launch { entry, .. } = s {
+                    Some(*entry)
+                } else {
+                    None
+                }
+            })
+            .collect()
     }
 
     fn skips(plan: &Plan) -> Vec<(usize, SkipReason)> {
-        plan.steps.iter().filter_map(|s| if let Step::Skip { entry, reason } = s { Some((*entry, *reason)) } else { None }).collect()
+        plan.steps
+            .iter()
+            .filter_map(|s| {
+                if let Step::Skip { entry, reason } = s {
+                    Some((*entry, *reason))
+                } else {
+                    None
+                }
+            })
+            .collect()
     }
 
     #[test]
     fn launches_follow_the_list_order_with_the_shell_wait_and_the_stagger() {
-        let list = vec![e(RunMachine, 1, "a", r"C:\a.exe"), e(RunUser, 1, "b", r"C:\b.exe"), e(StartupFolderUser, 1, "c.exe", r"C:\Startup\c.exe")];
+        let list = vec![
+            e(RunMachine, 1, "a", r"C:\a.exe"),
+            e(RunUser, 1, "b", r"C:\b.exe"),
+            e(StartupFolderUser, 1, "c.exe", r"C:\Startup\c.exe"),
+        ];
         let plan = build(&list, &PlanOptions::default());
         assert_eq!(
             plan.steps,
             vec![
                 Step::WaitShellReady { limit_ms: 30_000 },
                 Step::Wait { ms: 2_000 },
-                Step::Launch { entry: 0, critical: false, wait_exit_ms: None, recheck_running: true },
+                Step::Launch {
+                    entry: 0,
+                    critical: false,
+                    wait_exit_ms: None,
+                    recheck_running: true
+                },
                 Step::Wait { ms: 500 },
-                Step::Launch { entry: 1, critical: false, wait_exit_ms: None, recheck_running: true },
+                Step::Launch {
+                    entry: 1,
+                    critical: false,
+                    wait_exit_ms: None,
+                    recheck_running: true
+                },
                 Step::Wait { ms: 500 },
-                Step::Launch { entry: 2, critical: false, wait_exit_ms: None, recheck_running: true },
+                Step::Launch {
+                    entry: 2,
+                    critical: false,
+                    wait_exit_ms: None,
+                    recheck_running: true
+                },
             ]
         );
-        assert_eq!(launched_sources(&list, &plan), vec![RunMachine, RunUser, StartupFolderUser]);
+        assert_eq!(
+            launched_sources(&list, &plan),
+            vec![RunMachine, RunUser, StartupFolderUser]
+        );
         let s = plan.summary();
         assert_eq!((s.launches, s.critical_launches, s.waits_ms), (3, 0, 3_000));
     }
 
     #[test]
     fn critical_entries_go_first_at_once_and_the_rest_waits_for_the_shell() {
-        let list = vec![e(RunMachine, 1, "a", r"C:\a.exe"), e(RunUser, 1, "ime", r"C:\WINDOWS\system32\CTFMON.EXE"), e(RunUser, 2, "b", r"C:\b.exe")];
+        let list = vec![
+            e(RunMachine, 1, "a", r"C:\a.exe"),
+            e(RunUser, 1, "ime", r"C:\WINDOWS\system32\CTFMON.EXE"),
+            e(RunUser, 2, "b", r"C:\b.exe"),
+        ];
         let plan = build(&list, &PlanOptions::default());
-        assert_eq!(plan.steps[0], Step::Launch { entry: 1, critical: true, wait_exit_ms: None, recheck_running: true });
+        assert_eq!(
+            plan.steps[0],
+            Step::Launch {
+                entry: 1,
+                critical: true,
+                wait_exit_ms: None,
+                recheck_running: true
+            }
+        );
         assert_eq!(plan.steps[1], Step::WaitShellReady { limit_ms: 30_000 });
         assert_eq!(launches(&list, &plan), vec![1, 0, 2]);
         assert_eq!(plan.summary().critical_launches, 1);
         // two critical ones are a short gap apart
-        let list = vec![e(RunUser, 1, "x", r"C:\ctfmon.exe"), e(RunUser, 2, "y", r"C:\other\ctfmon.exe")];
+        let list = vec![
+            e(RunUser, 1, "x", r"C:\ctfmon.exe"),
+            e(RunUser, 2, "y", r"C:\other\ctfmon.exe"),
+        ];
         let plan = build(&list, &PlanOptions::default());
         assert_eq!(
             plan.steps,
             vec![
-                Step::Launch { entry: 0, critical: true, wait_exit_ms: None, recheck_running: true },
+                Step::Launch {
+                    entry: 0,
+                    critical: true,
+                    wait_exit_ms: None,
+                    recheck_running: true
+                },
                 Step::Wait { ms: 100 },
-                Step::Launch { entry: 1, critical: true, wait_exit_ms: None, recheck_running: true },
+                Step::Launch {
+                    entry: 1,
+                    critical: true,
+                    wait_exit_ms: None,
+                    recheck_running: true
+                },
             ],
             "two different files with the same name are two programs; only critical ones: no wait for the shell"
         );
@@ -506,10 +691,19 @@ mod tests {
 
     #[test]
     fn the_critical_list_is_the_callers() {
-        let list = vec![e(RunUser, 1, "a", r"C:\a.exe"), e(RunUser, 2, "b", r"C:\b.exe")];
-        let opts = PlanOptions { critical_programs: vec!["b.exe".into()], ..Default::default() };
+        let list = vec![
+            e(RunUser, 1, "a", r"C:\a.exe"),
+            e(RunUser, 2, "b", r"C:\b.exe"),
+        ];
+        let opts = PlanOptions {
+            critical_programs: vec!["b.exe".into()],
+            ..Default::default()
+        };
         assert_eq!(launches(&list, &build(&list, &opts)), vec![1, 0]);
-        let none = PlanOptions { critical_programs: vec![], ..Default::default() };
+        let none = PlanOptions {
+            critical_programs: vec![],
+            ..Default::default()
+        };
         assert_eq!(launches(&list, &build(&list, &none)), vec![0, 1]);
     }
 
@@ -519,7 +713,13 @@ mod tests {
         off.approval = Approval::Disabled { since: Some(1) };
         let plan = build(&[off], &PlanOptions::default());
         assert_eq!(plan.steps.len(), 1);
-        assert!(matches!(plan.steps[0], Step::Skip { reason: SkipReason::Disabled, .. }));
+        assert!(matches!(
+            plan.steps[0],
+            Step::Skip {
+                reason: SkipReason::Disabled,
+                ..
+            }
+        ));
         assert!(build(&[], &PlanOptions::default()).steps.is_empty());
     }
 
@@ -552,7 +752,10 @@ mod tests {
         assert_eq!(launches(&list, &plan), vec![5]);
         let s = plan.summary();
         assert_eq!(s.skips.len(), 5);
-        assert!(format_summary(&s).starts_with("1 to launch (0 shell-critical), skipped: 1 disabled, 1 missing"));
+        assert!(
+            format_summary(&s)
+                .starts_with("1 to launch (0 shell-critical), skipped: 1 disabled, 1 missing")
+        );
     }
 
     #[test]
@@ -560,7 +763,10 @@ mod tests {
         let mut x = e(RunUser, 1, "d", r"C:\d.exe");
         x.approval = Approval::Disabled { since: None };
         x.presence = Presence::Missing;
-        assert_eq!(skips(&build(&[x], &PlanOptions::default())), vec![(0, SkipReason::Disabled)]);
+        assert_eq!(
+            skips(&build(&[x], &PlanOptions::default())),
+            vec![(0, SkipReason::Disabled)]
+        );
     }
 
     #[test]
@@ -568,8 +774,14 @@ mod tests {
         let mut x = e(RunUser, 1, "o", r"C:\o.exe");
         x.approval = Approval::Unknown;
         let list = vec![x];
-        assert_eq!(skips(&build(&list, &PlanOptions::default())), vec![(0, SkipReason::ApprovalUnknown)]);
-        let run = PlanOptions { unknown_approval: UnknownApproval::Run, ..Default::default() };
+        assert_eq!(
+            skips(&build(&list, &PlanOptions::default())),
+            vec![(0, SkipReason::ApprovalUnknown)]
+        );
+        let run = PlanOptions {
+            unknown_approval: UnknownApproval::Run,
+            ..Default::default()
+        };
         assert_eq!(launches(&list, &build(&list, &run)), vec![0]);
     }
 
@@ -582,23 +794,51 @@ mod tests {
         r.running = Running::Yes;
         let list = vec![x, r];
         let plan = build(&list, &PlanOptions::default());
-        assert_eq!(launches(&list, &plan), vec![0], "a shortcut to a non-file target is opened as the shortcut");
-        let all = PlanOptions { skip_running: false, ..Default::default() };
+        assert_eq!(
+            launches(&list, &plan),
+            vec![0],
+            "a shortcut to a non-file target is opened as the shortcut"
+        );
+        let all = PlanOptions {
+            skip_running: false,
+            ..Default::default()
+        };
         assert_eq!(launches(&list, &build(&list, &all)), vec![0, 1]);
     }
 
     #[test]
     fn the_same_program_in_two_sources_starts_once() {
-        let mut a = test_entry(RunMachine, 1, "a", r"C:\Apps\Discord\Update.exe", "--processStart Discord.exe");
+        let mut a = test_entry(
+            RunMachine,
+            1,
+            "a",
+            r"C:\Apps\Discord\Update.exe",
+            "--processStart Discord.exe",
+        );
         a.expanded = a.command.clone();
-        let b = test_entry(RunUser, 1, "b", r"c:/apps/discord/UPDATE.EXE", "--processstart discord.exe");
+        let b = test_entry(
+            RunUser,
+            1,
+            "b",
+            r"c:/apps/discord/UPDATE.EXE",
+            "--processstart discord.exe",
+        );
         let c = test_entry(RunUser, 2, "c", r"C:\Apps\Discord\Update.exe", "--other");
         let list = vec![a, b, c];
         let plan = build(&list, &PlanOptions::default());
-        assert_eq!(launches(&list, &plan), vec![0, 2], "other arguments are another command");
+        assert_eq!(
+            launches(&list, &plan),
+            vec![0, 2],
+            "other arguments are another command"
+        );
         assert_eq!(skips(&plan), vec![(1, SkipReason::Duplicate(0))]);
         let text = format_plan(&list, &plan, Names::Hide);
-        assert!(text.contains("HKCU Run #1: exists, enabled, not running -> skip (same command as HKLM Run #1)"), "{text}");
+        assert!(
+            text.contains(
+                "HKCU Run #1: exists, enabled, not running -> skip (same command as HKLM Run #1)"
+            ),
+            "{text}"
+        );
     }
 
     #[test]
@@ -614,7 +854,10 @@ mod tests {
 
     #[test]
     fn duplicates_of_a_critical_entry_point_at_it_even_though_it_moved() {
-        let list = vec![e(RunMachine, 1, "a", r"C:\x\ctfmon.exe"), e(RunUser, 1, "b", r"C:\x\ctfmon.exe")];
+        let list = vec![
+            e(RunMachine, 1, "a", r"C:\x\ctfmon.exe"),
+            e(RunUser, 1, "b", r"C:\x\ctfmon.exe"),
+        ];
         let plan = build(&list, &PlanOptions::default());
         assert_eq!(launches(&list, &plan), vec![0]);
         assert_eq!(skips(&plan), vec![(1, SkipReason::Duplicate(0))]);
@@ -630,7 +873,10 @@ mod tests {
         b.name = "b.lnk".into();
         b.file_path = Some(r"C:\Startup\b.lnk".into());
         let list = vec![a, b];
-        assert_eq!(launches(&list, &build(&list, &PlanOptions::default())), vec![0, 1]);
+        assert_eq!(
+            launches(&list, &build(&list, &PlanOptions::default())),
+            vec![0, 1]
+        );
     }
 
     #[test]
@@ -640,7 +886,18 @@ mod tests {
         let rel: Vec<Step> = plan.steps[2..].to_vec();
         assert_eq!(
             rel,
-            vec![Step::DeleteRunOnce { entry: 0, when: DeleteWhen::BeforeLaunch }, Step::Launch { entry: 0, critical: false, wait_exit_ms: None, recheck_running: false }]
+            vec![
+                Step::DeleteRunOnce {
+                    entry: 0,
+                    when: DeleteWhen::BeforeLaunch
+                },
+                Step::Launch {
+                    entry: 0,
+                    critical: false,
+                    wait_exit_ms: None,
+                    recheck_running: false
+                }
+            ]
         );
         let s = plan.summary();
         assert_eq!((s.deletes_before, s.deletes_after), (1, 0));
@@ -652,7 +909,18 @@ mod tests {
         let plan = build(&list, &PlanOptions::default());
         assert_eq!(
             plan.steps[2..].to_vec(),
-            vec![Step::Launch { entry: 0, critical: false, wait_exit_ms: Some(60_000), recheck_running: false }, Step::DeleteRunOnce { entry: 0, when: DeleteWhen::AfterRun }]
+            vec![
+                Step::Launch {
+                    entry: 0,
+                    critical: false,
+                    wait_exit_ms: Some(60_000),
+                    recheck_running: false
+                },
+                Step::DeleteRunOnce {
+                    entry: 0,
+                    when: DeleteWhen::AfterRun
+                }
+            ]
         );
         let s = plan.summary();
         assert_eq!((s.deletes_before, s.deletes_after), (0, 1));
@@ -660,11 +928,26 @@ mod tests {
 
     #[test]
     fn machine_runonce_needs_an_elevated_shell() {
-        let list = vec![e(RunOnceMachine, 1, "msedge_cleanup", r"C:\x.exe"), e(RunOnceMachine32, 1, "other", r"C:\y.exe")];
+        let list = vec![
+            e(RunOnceMachine, 1, "msedge_cleanup", r"C:\x.exe"),
+            e(RunOnceMachine32, 1, "other", r"C:\y.exe"),
+        ];
         let plan = build(&list, &PlanOptions::default());
-        assert_eq!(skips(&plan), vec![(0, SkipReason::NeedsAdmin), (1, SkipReason::NeedsAdmin)]);
-        assert!(!plan.steps.iter().any(|s| matches!(s, Step::DeleteRunOnce { .. })), "a value that is not started is not deleted");
-        let admin = PlanOptions { elevated: true, ..Default::default() };
+        assert_eq!(
+            skips(&plan),
+            vec![(0, SkipReason::NeedsAdmin), (1, SkipReason::NeedsAdmin)]
+        );
+        assert!(
+            !plan
+                .steps
+                .iter()
+                .any(|s| matches!(s, Step::DeleteRunOnce { .. })),
+            "a value that is not started is not deleted"
+        );
+        let admin = PlanOptions {
+            elevated: true,
+            ..Default::default()
+        };
         assert_eq!(launches(&list, &build(&list, &admin)), vec![0, 1]);
     }
 
@@ -673,7 +956,13 @@ mod tests {
         let mut gone = e(RunOnceUser, 1, "job", r"C:\gone.exe");
         gone.presence = Presence::Missing;
         let plan = build(&[gone], &PlanOptions::default());
-        assert_eq!(plan.steps, vec![Step::Skip { entry: 0, reason: SkipReason::MissingProgram }]);
+        assert_eq!(
+            plan.steps,
+            vec![Step::Skip {
+                entry: 0,
+                reason: SkipReason::MissingProgram
+            }]
+        );
     }
 
     #[test]
@@ -681,7 +970,10 @@ mod tests {
         let mut x = e(RunOnceUser, 1, "job", r"C:\job.exe");
         x.running = Running::Yes;
         let list = vec![x];
-        assert_eq!(launches(&list, &build(&list, &PlanOptions::default())), vec![0]);
+        assert_eq!(
+            launches(&list, &build(&list, &PlanOptions::default())),
+            vec![0]
+        );
     }
 
     #[test]
@@ -693,33 +985,63 @@ mod tests {
             e(RunOnceUser, 2, "*star", r"C:\s.exe"),
             e(RunOnceUser, 3, "*!both", r"C:\b.exe"),
         ];
-        let opts = PlanOptions { safe_mode: true, ..Default::default() };
+        let opts = PlanOptions {
+            safe_mode: true,
+            ..Default::default()
+        };
         let plan = build(&list, &opts);
         assert_eq!(launches(&list, &plan), vec![3, 4]);
-        assert_eq!(skips(&plan), vec![(0, SkipReason::SafeMode), (1, SkipReason::SafeMode), (2, SkipReason::SafeMode)]);
+        assert_eq!(
+            skips(&plan),
+            vec![
+                (0, SkipReason::SafeMode),
+                (1, SkipReason::SafeMode),
+                (2, SkipReason::SafeMode)
+            ]
+        );
     }
 
     #[test]
     fn a_hostile_list_makes_a_plan_without_panicking() {
         let mut list = Vec::new();
         for i in 0..2_000 {
-            let mut x = e(RunUser, i + 1, &"n".repeat(i % 50), &format!(r"C:\{}.exe", i % 7));
+            let mut x = e(
+                RunUser,
+                i + 1,
+                &"n".repeat(i % 50),
+                &format!(r"C:\{}.exe", i % 7),
+            );
             x.args = "a\0b".repeat(i % 5);
             list.push(x);
         }
         let plan = build(&list, &PlanOptions::default());
         let s = plan.summary();
-        assert_eq!(s.launches + s.skips.iter().map(|(_, c)| c).sum::<usize>(), 2_000, "every entry is either launched or skipped");
+        assert_eq!(
+            s.launches + s.skips.iter().map(|(_, c)| c).sum::<usize>(),
+            2_000,
+            "every entry is either launched or skipped"
+        );
         assert!(s.launches <= 7 * 5);
         let text = format_plan(&list, &plan, Names::Hide);
         assert!(!text.contains('\0'));
         // Names::Show prints the value names, which are the hostile part: one entry stays one line whatever a name holds
         list[0].name = "a\0b\nfake line -> launch\r\u{7}".into();
         let shown = format_plan(&list, &build(&list, &PlanOptions::default()), Names::Show);
-        assert!(!shown.contains(['\0', '\u{7}', '\r']), "control characters in the printed plan");
-        let first = shown.lines().find(|l| l.contains("HKCU Run #1 \"")).unwrap();
+        assert!(
+            !shown.contains(['\0', '\u{7}', '\r']),
+            "control characters in the printed plan"
+        );
+        let first = shown
+            .lines()
+            .find(|l| l.contains("HKCU Run #1 \""))
+            .unwrap();
         assert!(first.contains("\"a?b?fake line -> launch??\""), "{first}");
-        assert_eq!(shown.lines().count(), format_plan(&list, &build(&list, &PlanOptions::default()), Names::Hide).lines().count());
+        assert_eq!(
+            shown.lines().count(),
+            format_plan(&list, &build(&list, &PlanOptions::default()), Names::Hide)
+                .lines()
+                .count()
+        );
     }
 
     #[test]
@@ -732,16 +1054,23 @@ mod tests {
         let plan = build(&list, &PlanOptions::default());
         assert_eq!(skips(&plan), vec![(0, SkipReason::NeedsElevation)]);
         assert_eq!(launches(&list, &plan), vec![1]);
-        assert!(format_plan(&list, &plan, Names::Hide).contains("skip (shortcut asks to run as administrator)"));
+        assert!(
+            format_plan(&list, &plan, Names::Hide)
+                .contains("skip (shortcut asks to run as administrator)")
+        );
         // it is not a way round the other reasons: a missing one is reported as missing
         let mut gone = e(StartupFolderUser, 3, "c.lnk", r"C:\c.exe");
         gone.run_as_admin = true;
         gone.presence = Presence::Missing;
-        assert_eq!(skips(&build(&[gone], &PlanOptions::default())), vec![(0, SkipReason::MissingProgram)]);
+        assert_eq!(
+            skips(&build(&[gone], &PlanOptions::default())),
+            vec![(0, SkipReason::MissingProgram)]
+        );
     }
 
     #[test]
-    fn a_registry_command_with_an_unexpanded_variable_is_not_started_but_a_shortcut_to_a_non_file_is() {
+    fn a_registry_command_with_an_unexpanded_variable_is_not_started_but_a_shortcut_to_a_non_file_is()
+     {
         let mut var = e(RunUser, 1, "v", r"%ProgramFiles%\My");
         var.args = r"App\app.exe -x".into();
         var.presence = Presence::Unknown;
@@ -760,26 +1089,73 @@ mod tests {
         let mut m = e(RunUser, 1, "elevated", r"C:\a.exe");
         m.running = Running::Maybe;
         let list = vec![m];
-        assert_eq!(skips(&build(&list, &PlanOptions::default())), vec![(0, SkipReason::AlreadyRunning)]);
-        assert!(format_plan(&list, &build(&list, &PlanOptions::default()), Names::Hide).contains("a process of that name runs (path unreadable)"));
+        assert_eq!(
+            skips(&build(&list, &PlanOptions::default())),
+            vec![(0, SkipReason::AlreadyRunning)]
+        );
+        assert!(
+            format_plan(&list, &build(&list, &PlanOptions::default()), Names::Hide)
+                .contains("a process of that name runs (path unreadable)")
+        );
         // and not when the options say to start them all
-        assert_eq!(launches(&list, &build(&list, &PlanOptions { skip_running: false, ..Default::default() })), vec![0]);
+        assert_eq!(
+            launches(
+                &list,
+                &build(
+                    &list,
+                    &PlanOptions {
+                        skip_running: false,
+                        ..Default::default()
+                    }
+                )
+            ),
+            vec![0]
+        );
     }
 
     #[test]
     fn only_a_program_that_was_known_not_to_run_is_checked_again_before_its_launch() {
         let mut unknown = e(RunUser, 2, "host", r"C:\WINDOWS\system32\rundll32.exe");
         unknown.running = Running::NotChecked;
-        let list = vec![e(RunUser, 1, "a", r"C:\a.exe"), unknown, e(RunOnceUser, 1, "job", r"C:\j.exe")];
+        let list = vec![
+            e(RunUser, 1, "a", r"C:\a.exe"),
+            unknown,
+            e(RunOnceUser, 1, "job", r"C:\j.exe"),
+        ];
         let flags = |opts: &PlanOptions| -> Vec<(usize, bool)> {
-            build(&list, opts).steps.iter().filter_map(|s| if let Step::Launch { entry, recheck_running, .. } = s { Some((*entry, *recheck_running)) } else { None }).collect()
+            build(&list, opts)
+                .steps
+                .iter()
+                .filter_map(|s| {
+                    if let Step::Launch {
+                        entry,
+                        recheck_running,
+                        ..
+                    } = s
+                    {
+                        Some((*entry, *recheck_running))
+                    } else {
+                        None
+                    }
+                })
+                .collect()
         };
-        assert_eq!(flags(&PlanOptions::default()), vec![(0, true), (1, false), (2, false)]);
-        assert_eq!(flags(&PlanOptions { skip_running: false, ..Default::default() }), vec![(0, false), (1, false), (2, false)]);
+        assert_eq!(
+            flags(&PlanOptions::default()),
+            vec![(0, true), (1, false), (2, false)]
+        );
+        assert_eq!(
+            flags(&PlanOptions {
+                skip_running: false,
+                ..Default::default()
+            }),
+            vec![(0, false), (1, false), (2, false)]
+        );
     }
 
     #[test]
-    fn jobs_that_are_waited_for_go_after_the_ordinary_entries_and_keep_their_order_among_themselves() {
+    fn jobs_that_are_waited_for_go_after_the_ordinary_entries_and_keep_their_order_among_themselves()
+     {
         let list = vec![
             e(RunOnceUser, 1, "!first", r"C:\1.exe"),
             e(RunUser, 1, "a", r"C:\a.exe"),
@@ -788,24 +1164,48 @@ mod tests {
             e(StartupFolderUser, 1, "f.exe", r"C:\Startup\f.exe"),
         ];
         let plan = build(&list, &PlanOptions::default());
-        assert_eq!(launches(&list, &plan), vec![1, 2, 4, 0, 3], "bang jobs last, the rest in source order");
+        assert_eq!(
+            launches(&list, &plan),
+            vec![1, 2, 4, 0, 3],
+            "bang jobs last, the rest in source order"
+        );
     }
 
     #[test]
     fn a_runonce_job_is_never_a_duplicate_of_a_run_entry_and_so_is_deleted_and_started() {
-        let list = vec![e(RunUser, 1, "same", r"C:\same.exe"), e(RunOnceUser, 1, "job", r"C:\same.exe"), e(RunOnceUser, 2, "job2", r"C:\same.exe")];
+        let list = vec![
+            e(RunUser, 1, "same", r"C:\same.exe"),
+            e(RunOnceUser, 1, "job", r"C:\same.exe"),
+            e(RunOnceUser, 2, "job2", r"C:\same.exe"),
+        ];
         let plan = build(&list, &PlanOptions::default());
         assert_eq!(launches(&list, &plan), vec![0, 1, 2]);
         assert!(skips(&plan).is_empty());
-        assert_eq!(plan.summary().deletes_before, 2, "both values go: nobody else would delete them");
+        assert_eq!(
+            plan.summary().deletes_before,
+            2,
+            "both values go: nobody else would delete them"
+        );
         // two Run entries with the same command are still one launch
-        let two = vec![e(RunUser, 1, "x", r"C:\x.exe"), e(StartupFolderUser, 1, "x.exe", r"C:\x.exe")];
-        assert_eq!(skips(&build(&two, &PlanOptions::default())), vec![(1, SkipReason::Duplicate(0))]);
+        let two = vec![
+            e(RunUser, 1, "x", r"C:\x.exe"),
+            e(StartupFolderUser, 1, "x.exe", r"C:\x.exe"),
+        ];
+        assert_eq!(
+            skips(&build(&two, &PlanOptions::default())),
+            vec![(1, SkipReason::Duplicate(0))]
+        );
     }
 
     #[test]
     fn the_anonymous_print_names_no_program_and_no_name() {
-        let mut secret = test_entry(RunUser, 3, "SecretApp", r"C:\Secret\secret.exe", "--secret-flag");
+        let mut secret = test_entry(
+            RunUser,
+            3,
+            "SecretApp",
+            r"C:\Secret\secret.exe",
+            "--secret-flag",
+        );
         secret.running = Running::Yes;
         let list = vec![secret, e(RunOnceUser, 1, "!job", r"C:\job.exe")];
         let plan = build(&list, &PlanOptions::default());
@@ -813,16 +1213,37 @@ mod tests {
         for word in ["Secret", "secret", "job", "C:\\"] {
             assert!(!hidden.contains(word), "{word} in:\n{hidden}");
         }
-        assert!(hidden.contains("HKCU Run #3: exists, enabled, already running -> skip (already running)"), "{hidden}");
+        assert!(
+            hidden.contains(
+                "HKCU Run #3: exists, enabled, already running -> skip (already running)"
+            ),
+            "{hidden}"
+        );
         assert!(hidden.contains("HKCU RunOnce #1: exists, no on/off setting, not running -> launch [waits for it to end, at most 60000 ms]"), "{hidden}");
-        assert!(hidden.contains("delete the RunOnce value of HKCU RunOnce #1 after it ran"), "{hidden}");
+        assert!(
+            hidden.contains("delete the RunOnce value of HKCU RunOnce #1 after it ran"),
+            "{hidden}"
+        );
         let shown = format_plan(&list, &plan, Names::Show);
         assert!(shown.contains("HKCU Run #3 \"SecretApp\""));
     }
 
     #[test]
     fn an_index_outside_the_list_prints_without_panicking() {
-        let plan = Plan { steps: vec![Step::Skip { entry: 9, reason: SkipReason::Duplicate(8) }, Step::Launch { entry: 9, critical: true, wait_exit_ms: None, recheck_running: false }] };
+        let plan = Plan {
+            steps: vec![
+                Step::Skip {
+                    entry: 9,
+                    reason: SkipReason::Duplicate(8),
+                },
+                Step::Launch {
+                    entry: 9,
+                    critical: true,
+                    wait_exit_ms: None,
+                    recheck_running: false,
+                },
+            ],
+        };
         let text = format_plan(&[], &plan, Names::Hide);
         assert!(text.contains("entry 9: not in the list"));
     }

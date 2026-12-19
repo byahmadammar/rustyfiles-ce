@@ -108,7 +108,12 @@ impl Shared {
     pub fn new() -> (Shared, Receiver<TrayEvent>) {
         let (tx, rx) = bounded(EVENT_QUEUE);
         let s = Shared {
-            state: Mutex::new(State { model: TrayModel::new(), rects: HashMap::new(), seen_keys: HashSet::new(), fallback_rect: None }),
+            state: Mutex::new(State {
+                model: TrayModel::new(),
+                rects: HashMap::new(),
+                seen_keys: HashSet::new(),
+                fallback_rect: None,
+            }),
             generation: AtomicU64::new(0),
             beat: AtomicU64::new(0),
             counters: Counters::default(),
@@ -197,7 +202,11 @@ impl Shared {
     /// How many icons the model holds, or in LOG-ONLY mode how many keys have been seen.
     pub fn icon_count(&self, log_only: bool) -> usize {
         let st = self.state.lock();
-        if log_only { st.seen_keys.len() } else { st.model.len() }
+        if log_only {
+            st.seen_keys.len()
+        } else {
+            st.model.len()
+        }
     }
 
     /// Replaces the rectangles the interface reports (screen coordinates, one per icon on show). Icons no longer in the model are
@@ -205,7 +214,11 @@ impl Shared {
     pub fn set_icon_rects(&self, rects: &[(IconId, Rect)]) {
         let mut st = self.state.lock();
         let ids: HashSet<IconId> = st.model.icons().iter().map(|i| i.id).collect();
-        st.rects = rects.iter().filter(|(id, _)| ids.contains(id)).cloned().collect();
+        st.rects = rects
+            .iter()
+            .filter(|(id, _)| ids.contains(id))
+            .cloned()
+            .collect();
     }
 
     pub fn set_fallback_rect(&self, rect: Option<Rect>) {
@@ -242,7 +255,10 @@ mod tests {
         assert!(matches!(rx.try_recv(), Ok(TrayEvent::Added(_))));
         let snap = s.snapshot_if_changed(0).unwrap();
         assert_eq!(snap.icons.len(), 1);
-        assert!(s.snapshot_if_changed(snap.generation).is_none(), "nothing changed since");
+        assert!(
+            s.snapshot_if_changed(snap.generation).is_none(),
+            "nothing changed since"
+        );
     }
 
     #[test]
@@ -266,7 +282,18 @@ mod tests {
         let (s, _rx) = Shared::new();
         s.apply(&add(1, 1), Prepared::default());
         let id = s.snapshot().icons[0].id;
-        s.set_icon_rects(&[(id, Rect { left: 1, top: 2, right: 3, bottom: 4 }), (IconId(999), Rect::default())]);
+        s.set_icon_rects(&[
+            (
+                id,
+                Rect {
+                    left: 1,
+                    top: 2,
+                    right: 3,
+                    bottom: 4,
+                },
+            ),
+            (IconId(999), Rect::default()),
+        ]);
         assert_eq!(s.state.lock().rects.len(), 1);
         s.apply(&req(Nim::Delete, data(1, 1, 0)), Prepared::default());
         assert!(s.state.lock().rects.is_empty());

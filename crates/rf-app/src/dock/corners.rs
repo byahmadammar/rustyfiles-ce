@@ -43,7 +43,10 @@ pub(super) fn start(cx: &mut App) {
         }
     });
     ON.store(true, Ordering::Relaxed);
-    cx.set_global(Watch { _clicks: heard, _slow: slow });
+    cx.set_global(Watch {
+        _clicks: heard,
+        _slow: slow,
+    });
     refresh(cx);
 }
 

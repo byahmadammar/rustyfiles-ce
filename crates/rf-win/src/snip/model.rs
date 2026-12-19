@@ -47,7 +47,14 @@ pub struct Model {
 impl Model {
     pub fn new(monitors: Vec<Monitor>, windows: Vec<Win>) -> Model {
         let limit = geom::virtual_screen(&monitors);
-        Model { mode: Mode::Region, monitors, windows, limit, pointer: None, drag_from: None }
+        Model {
+            mode: Mode::Region,
+            monitors,
+            windows,
+            limit,
+            pointer: None,
+            drag_from: None,
+        }
     }
 
     pub fn mode(&self) -> Mode {
@@ -89,7 +96,8 @@ impl Model {
         self.pointer = Some(p);
         match self.mode {
             Mode::Region => match self.drag_from.take() {
-                Some(from) => geom::region_of_drag(from, p, &self.limit).map_or(Outcome::Pending, Outcome::Take),
+                Some(from) => geom::region_of_drag(from, p, &self.limit)
+                    .map_or(Outcome::Pending, Outcome::Take),
                 None => Outcome::Pending,
             },
             Mode::Window => self.window_under(p).map_or(Outcome::Pending, Outcome::Take),
@@ -161,11 +169,29 @@ mod tests {
     use super::*;
 
     fn monitors() -> Vec<Monitor> {
-        vec![Monitor { rect: Rect::new(0, 0, 1920, 1080), scale: 1.0 }, Monitor { rect: Rect::new(-1440, -560, 0, 2000), scale: 1.5 }]
+        vec![
+            Monitor {
+                rect: Rect::new(0, 0, 1920, 1080),
+                scale: 1.0,
+            },
+            Monitor {
+                rect: Rect::new(-1440, -560, 0, 2000),
+                scale: 1.5,
+            },
+        ]
     }
 
     fn windows() -> Vec<Win> {
-        vec![Win { hwnd: 11, rect: Rect::new(600, 300, 900, 500) }, Win { hwnd: 22, rect: Rect::new(100, 100, 1500, 900) }]
+        vec![
+            Win {
+                hwnd: 11,
+                rect: Rect::new(600, 300, 900, 500),
+            },
+            Win {
+                hwnd: 22,
+                rect: Rect::new(100, 100, 1500, 900),
+            },
+        ]
     }
 
     fn model() -> Model {
@@ -190,7 +216,10 @@ mod tests {
         assert_eq!(m.highlight(), Some(Rect::new(10, 10, 50, 40)));
         assert_eq!(m.size_label(), Some((40, 30)));
         m.pointer_moved((110, 60));
-        assert_eq!(m.release((110, 60)), Outcome::Take(Rect::new(10, 10, 110, 60)));
+        assert_eq!(
+            m.release((110, 60)),
+            Outcome::Take(Rect::new(10, 10, 110, 60))
+        );
         assert!(!m.dragging());
     }
 
@@ -202,7 +231,10 @@ mod tests {
         assert_eq!(m.highlight(), None);
         // and a new press starts a new drag
         m.press((310, 310));
-        assert_eq!(m.release((410, 360)), Outcome::Take(Rect::new(310, 310, 410, 360)));
+        assert_eq!(
+            m.release((410, 360)),
+            Outcome::Take(Rect::new(310, 310, 410, 360))
+        );
     }
 
     #[test]
@@ -227,7 +259,10 @@ mod tests {
     fn a_drag_that_runs_off_the_screen_is_cut_to_it() {
         let mut m = model();
         m.press((1800, 900));
-        assert_eq!(m.release((2500, 1500)), Outcome::Take(Rect::new(1800, 900, 1920, 1500)));
+        assert_eq!(
+            m.release((2500, 1500)),
+            Outcome::Take(Rect::new(1800, 900, 1920, 1500))
+        );
     }
 
     #[test]
@@ -245,12 +280,19 @@ mod tests {
         let mut m = model();
         m.set_mode(Mode::Window);
         m.pointer_moved((700, 400));
-        assert_eq!(m.highlight(), Some(Rect::new(600, 300, 900, 500)), "the dialog is over the editor");
+        assert_eq!(
+            m.highlight(),
+            Some(Rect::new(600, 300, 900, 500)),
+            "the dialog is over the editor"
+        );
         m.pointer_moved((200, 200));
         assert_eq!(m.highlight(), Some(Rect::new(100, 100, 1500, 900)));
         m.press((200, 200));
         assert!(!m.dragging(), "no drag in the window mode");
-        assert_eq!(m.release((200, 200)), Outcome::Take(Rect::new(100, 100, 1500, 900)));
+        assert_eq!(
+            m.release((200, 200)),
+            Outcome::Take(Rect::new(100, 100, 1500, 900))
+        );
         // over no window: nothing is outlined, a click takes nothing
         m.pointer_moved((1700, 1000));
         assert_eq!(m.highlight(), None);
@@ -265,9 +307,15 @@ mod tests {
         assert_eq!(m.highlight(), Some(Rect::new(-1440, -560, 0, 2000)));
         assert_eq!(m.size_label(), Some((1440, 2560)));
         m.pointer_moved((1000, 500));
-        assert_eq!(m.release((1000, 500)), Outcome::Take(Rect::new(0, 0, 1920, 1080)));
+        assert_eq!(
+            m.release((1000, 500)),
+            Outcome::Take(Rect::new(0, 0, 1920, 1080))
+        );
         // a point in the gap below the primary monitor belongs to the nearest one
-        assert_eq!(m.release((500, 1500)), Outcome::Take(Rect::new(0, 0, 1920, 1080)));
+        assert_eq!(
+            m.release((500, 1500)),
+            Outcome::Take(Rect::new(0, 0, 1920, 1080))
+        );
     }
 
     #[test]
@@ -287,15 +335,27 @@ mod tests {
     fn the_size_label_goes_below_the_rectangle_else_above_else_inside() {
         let limit = Rect::new(0, 0, 1920, 1080);
         // room below
-        assert_eq!(label_place(Rect::new(100, 100, 300, 200), (80, 24), &limit), (100, 208));
+        assert_eq!(
+            label_place(Rect::new(100, 100, 300, 200), (80, 24), &limit),
+            (100, 208)
+        );
         // no room below, room above
-        assert_eq!(label_place(Rect::new(100, 900, 300, 1070), (80, 24), &limit), (100, 868));
+        assert_eq!(
+            label_place(Rect::new(100, 900, 300, 1070), (80, 24), &limit),
+            (100, 868)
+        );
         // a rectangle that fills the screen: inside, at the bottom left
         assert_eq!(label_place(limit, (80, 24), &limit), (0, 1048));
         // a label near the right edge is pulled in
-        assert_eq!(label_place(Rect::new(1900, 100, 1920, 200), (80, 24), &limit), (1840, 208));
+        assert_eq!(
+            label_place(Rect::new(1900, 100, 1920, 200), (80, 24), &limit),
+            (1840, 208)
+        );
         // on a monitor with a negative origin
         let neg = Rect::new(-1440, -560, 1920, 2000);
-        assert_eq!(label_place(Rect::new(-1440, -560, -1240, -400), (80, 24), &neg), (-1440, -392));
+        assert_eq!(
+            label_place(Rect::new(-1440, -560, -1240, -400), (80, 24), &neg),
+            (-1440, -392)
+        );
     }
 }

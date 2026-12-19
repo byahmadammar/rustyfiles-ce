@@ -18,8 +18,12 @@ use std::sync::mpsc::{Sender, channel};
 
 use windows::Win32::Foundation::{HMODULE, LPARAM, WPARAM};
 use windows::Win32::System::LibraryLoader::GetProcAddress;
-use windows::Win32::System::Power::{ES_CONTINUOUS, ES_DISPLAY_REQUIRED, ES_SYSTEM_REQUIRED, SetThreadExecutionState};
-use windows::Win32::UI::WindowsAndMessaging::{HWND_BROADCAST, SMTO_ABORTIFHUNG, SendMessageTimeoutW, WM_SETTINGCHANGE};
+use windows::Win32::System::Power::{
+    ES_CONTINUOUS, ES_DISPLAY_REQUIRED, ES_SYSTEM_REQUIRED, SetThreadExecutionState,
+};
+use windows::Win32::UI::WindowsAndMessaging::{
+    HWND_BROADCAST, SMTO_ABORTIFHUNG, SendMessageTimeoutW, WM_SETTINGCHANGE,
+};
 use windows::core::{GUID, s, w};
 
 // ------------------------------------------------------------------ dark mode
@@ -29,33 +33,50 @@ const PERSONALIZE: &str = r"Software\Microsoft\Windows\CurrentVersion\Themes\Per
 /// The two values of a mode, as Windows' own Settings write them (1 is light).
 pub fn theme_values(dark: bool) -> [(&'static str, u32); 2] {
     let light = u32::from(!dark);
-    [("AppsUseLightTheme", light), ("SystemUsesLightTheme", light)]
+    [
+        ("AppsUseLightTheme", light),
+        ("SystemUsesLightTheme", light),
+    ]
 }
 
 /// Whether programs are in dark mode now (no value: Windows' default, light).
 pub fn is_dark() -> bool {
-    windows_registry::CURRENT_USER.open(PERSONALIZE).ok().and_then(|k| k.get_u32("AppsUseLightTheme").ok()) == Some(0)
+    windows_registry::CURRENT_USER
+        .open(PERSONALIZE)
+        .ok()
+        .and_then(|k| k.get_u32("AppsUseLightTheme").ok())
+        == Some(0)
 }
 
 /// The user pressed the button: switches Windows to dark or to light, on a thread of its own (telling every program takes a
 /// moment).
 pub fn set_dark(dark: bool) {
-    let spawned = std::thread::Builder::new().name("rf-theme".into()).spawn(move || {
-        let Ok(key) = windows_registry::CURRENT_USER.create(PERSONALIZE) else {
-            log::warn!("theme: the key could not be opened");
-            return;
-        };
-        for (name, value) in theme_values(dark) {
-            if let Err(e) = key.set_u32(name, value) {
-                log::warn!("theme: {name} was not written: {e}");
+    let spawned = std::thread::Builder::new()
+        .name("rf-theme".into())
+        .spawn(move || {
+            let Ok(key) = windows_registry::CURRENT_USER.create(PERSONALIZE) else {
+                log::warn!("theme: the key could not be opened");
+                return;
+            };
+            for (name, value) in theme_values(dark) {
+                if let Err(e) = key.set_u32(name, value) {
+                    log::warn!("theme: {name} was not written: {e}");
+                }
             }
-        }
-        unsafe {
-            // (what Windows' own Settings send; a program that does not answer is not waited for)
-            let what = w!("ImmersiveColorSet");
-            let _ = SendMessageTimeoutW(HWND_BROADCAST, WM_SETTINGCHANGE, WPARAM(0), LPARAM(what.as_ptr() as isize), SMTO_ABORTIFHUNG, 200, None);
-        }
-    });
+            unsafe {
+                // (what Windows' own Settings send; a program that does not answer is not waited for)
+                let what = w!("ImmersiveColorSet");
+                let _ = SendMessageTimeoutW(
+                    HWND_BROADCAST,
+                    WM_SETTINGCHANGE,
+                    WPARAM(0),
+                    LPARAM(what.as_ptr() as isize),
+                    SMTO_ABORTIFHUNG,
+                    200,
+                    None,
+                );
+            }
+        });
     if let Err(e) = spawned {
         log::warn!("theme: the thread did not start: {e}");
     }
@@ -76,12 +97,17 @@ pub fn set_awake(on: bool) {
     match (on, hold.is_some()) {
         (true, false) => {
             let (tx, rx) = channel::<()>();
-            let spawned = std::thread::Builder::new().name("rf-awake".into()).spawn(move || unsafe {
-                SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED);
-                // (until the sender goes)
-                let _ = rx.recv();
-                SetThreadExecutionState(ES_CONTINUOUS);
-            });
+            let spawned =
+                std::thread::Builder::new()
+                    .name("rf-awake".into())
+                    .spawn(move || unsafe {
+                        SetThreadExecutionState(
+                            ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED,
+                        );
+                        // (until the sender goes)
+                        let _ = rx.recv();
+                        SetThreadExecutionState(ES_CONTINUOUS);
+                    });
             match spawned {
                 Ok(_) => *hold = Some(tx),
                 Err(e) => log::warn!("awake: the thread did not start: {e}"),
@@ -141,7 +167,10 @@ fn overlay_call(name: windows::core::PCSTR) -> Option<OverlayCall> {
         let lib: HMODULE = crate::dll_guard::load_system(w!("powrprof.dll")).ok()?;
         let f = GetProcAddress(lib, name)?;
         // SAFETY: both exports take one pointer to a GUID and return a Win32 error code
-        Some(std::mem::transmute::<unsafe extern "system" fn() -> isize, OverlayCall>(f))
+        Some(std::mem::transmute::<
+            unsafe extern "system" fn() -> isize,
+            OverlayCall,
+        >(f))
     }
 }
 
@@ -154,7 +183,9 @@ pub fn power_mode() -> Option<PowerMode> {
 
 /// The user pressed the button: asks Windows for that power mode. True when Windows took it.
 pub fn set_power_mode(mode: PowerMode) -> bool {
-    let Some(write) = overlay_call(s!("PowerSetActiveOverlayScheme")) else { return false };
+    let Some(write) = overlay_call(s!("PowerSetActiveOverlayScheme")) else {
+        return false;
+    };
     let mut overlay = overlay_of(mode);
     let code = unsafe { write(&mut overlay) };
     if code != 0 {
@@ -169,8 +200,14 @@ mod tests {
 
     #[test]
     fn dark_mode_is_the_two_values_windows_writes() {
-        assert_eq!(theme_values(true), [("AppsUseLightTheme", 0), ("SystemUsesLightTheme", 0)]);
-        assert_eq!(theme_values(false), [("AppsUseLightTheme", 1), ("SystemUsesLightTheme", 1)]);
+        assert_eq!(
+            theme_values(true),
+            [("AppsUseLightTheme", 0), ("SystemUsesLightTheme", 0)]
+        );
+        assert_eq!(
+            theme_values(false),
+            [("AppsUseLightTheme", 1), ("SystemUsesLightTheme", 1)]
+        );
     }
 
     #[test]
@@ -189,19 +226,33 @@ mod tests {
 
     #[test]
     fn the_power_modes_are_three_overlays_and_a_press_goes_round_them() {
-        for m in [PowerMode::Efficiency, PowerMode::Balanced, PowerMode::Performance] {
+        for m in [
+            PowerMode::Efficiency,
+            PowerMode::Balanced,
+            PowerMode::Performance,
+        ] {
             assert_eq!(mode_of(&overlay_of(m)), m);
         }
         assert_eq!(overlay_of(PowerMode::Balanced), GUID::zeroed());
         // an overlay nobody here knows is shown as balanced
-        assert_eq!(mode_of(&GUID::from_u128(0x3af9b8d9_7c97_431d_ad78_34a8bfea439f)), PowerMode::Balanced);
+        assert_eq!(
+            mode_of(&GUID::from_u128(0x3af9b8d9_7c97_431d_ad78_34a8bfea439f)),
+            PowerMode::Balanced
+        );
         let mut m = PowerMode::Balanced;
         let mut seen = Vec::new();
         for _ in 0..3 {
             m = next_mode(m);
             seen.push(m);
         }
-        assert_eq!(seen, [PowerMode::Performance, PowerMode::Efficiency, PowerMode::Balanced]);
+        assert_eq!(
+            seen,
+            [
+                PowerMode::Performance,
+                PowerMode::Efficiency,
+                PowerMode::Balanced
+            ]
+        );
     }
 
     /// On the PC it is run on, by hand: what Windows says (nothing is changed).

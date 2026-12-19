@@ -72,17 +72,17 @@ mod engine;
 mod geom;
 mod gpu;
 mod lens;
-mod luma;
-mod rest;
-mod retry;
-mod reveal;
-mod spring;
 #[cfg(test)]
 mod lens_tests;
 #[cfg(test)]
 mod look_tests;
+mod luma;
+mod rest;
+mod retry;
+mod reveal;
 #[cfg(test)]
 mod shape_tests;
+mod spring;
 #[cfg(test)]
 mod tests;
 mod watch;
@@ -101,7 +101,8 @@ use crossbeam_channel::Sender;
 use windows::Win32::Foundation::HWND;
 use windows::Win32::System::Threading::GetCurrentProcessId;
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetWindowDisplayAffinity, GetWindowThreadProcessId, IsWindow, SetWindowDisplayAffinity, WDA_EXCLUDEFROMCAPTURE, WDA_NONE,
+    GetWindowDisplayAffinity, GetWindowThreadProcessId, IsWindow, SetWindowDisplayAffinity,
+    WDA_EXCLUDEFROMCAPTURE, WDA_NONE,
 };
 
 pub use reveal::{RevealGuard, reveal_for_capture};
@@ -134,12 +135,19 @@ pub struct Shadow {
 
 impl Shadow {
     /// The dock's shadow: black at 26 % at the outline, moved 4 px down, gone 22 px from the outline.
-    pub const SOFT: Shadow = Shadow { opacity: 0.26, dy: 4.0, blur: 22.0 };
+    pub const SOFT: Shadow = Shadow {
+        opacity: 0.26,
+        dy: 4.0,
+        blur: 22.0,
+    };
 
     /// The same with numbers that cannot hurt; `None` for one that would draw nothing (or cannot be drawn).
     pub fn sanitized(self) -> Option<Shadow> {
         let ok = self.opacity.is_finite() && self.dy.is_finite() && self.blur.is_finite();
-        (ok && self.opacity > 0.0 && self.blur > 0.0).then_some(Shadow { opacity: self.opacity.min(1.0), ..self })
+        (ok && self.opacity > 0.0 && self.blur > 0.0).then_some(Shadow {
+            opacity: self.opacity.min(1.0),
+            ..self
+        })
     }
 
     /// The shadow's opacity at a point `d` CSS px from the outline of the glass MOVED DOWN by `dy` (negative: inside that moved outline).
@@ -185,7 +193,13 @@ pub struct GlassOptions {
 impl GlassOptions {
     /// An ordinary window: exactly what `attach(hwnd, dark)` does.
     pub const fn window(dark: bool) -> GlassOptions {
-        GlassOptions { dark, radius_px: None, cut_corners: false, shape: None, shadow: None }
+        GlassOptions {
+            dark,
+            radius_px: None,
+            cut_corners: false,
+            shape: None,
+            shadow: None,
+        }
     }
 
     /// The same options with a radius that cannot hurt: not a number is "what the system does", a negative one is a square corner. A
@@ -196,15 +210,28 @@ impl GlassOptions {
             Some(r) => Some(r.max(0.0)),
             None => None,
         };
-        let shape = self.shape.map(|s| if s.iter().all(|v| v.is_finite()) { [s[0], s[1], s[2].max(0.0), s[3].max(0.0)] } else { [0.0; 4] });
+        let shape = self.shape.map(|s| {
+            if s.iter().all(|v| v.is_finite()) {
+                [s[0], s[1], s[2].max(0.0), s[3].max(0.0)]
+            } else {
+                [0.0; 4]
+            }
+        });
         let shadow = self.shadow.and_then(Shadow::sanitized);
-        GlassOptions { radius_px, shape, shadow, ..self }
+        GlassOptions {
+            radius_px,
+            shape,
+            shadow,
+            ..self
+        }
     }
 
     /// Whether going from `self` to `new` changes only what the engine can draw again from the backdrop it already has (the shape, the
     /// shadow): no new copy of the screen and no new blur pyramid is needed for it.
     pub(crate) fn only_the_shape_differs(&self, new: &GlassOptions) -> bool {
-        self.dark == new.dark && self.radius_px == new.radius_px && self.cut_corners == new.cut_corners
+        self.dark == new.dark
+            && self.radius_px == new.radius_px
+            && self.cut_corners == new.cut_corners
     }
 
     /// Whether going from `self` to `new` moves the shape and may change the corner radius with it, and nothing else: a growing island
@@ -212,7 +239,11 @@ impl GlassOptions {
     /// is as cheap as the shape alone. A change of the radius WITHOUT a new shape is not this (it is a new backdrop pass, as before:
     /// it is what a new DPI looks like, and it moves the window too).
     pub(crate) fn only_the_shape_and_radius_differ(&self, new: &GlassOptions) -> bool {
-        self.dark == new.dark && self.cut_corners == new.cut_corners && self.shape != new.shape && self.radius_px.is_some() && new.radius_px.is_some()
+        self.dark == new.dark
+            && self.cut_corners == new.cut_corners
+            && self.shape != new.shape
+            && self.radius_px.is_some()
+            && new.radius_px.is_some()
     }
 }
 
@@ -239,23 +270,58 @@ pub struct GlassEffects {
 
 impl Default for GlassEffects {
     fn default() -> Self {
-        Self { rim_edges: [1.0; 4], clip_rect: None, opacity: 1.0, acrylic: 0.0, blur_under: 0.0, blur_under_dark: 0.0 }
+        Self {
+            rim_edges: [1.0; 4],
+            clip_rect: None,
+            opacity: 1.0,
+            acrylic: 0.0,
+            blur_under: 0.0,
+            blur_under_dark: 0.0,
+        }
     }
 }
 
 impl GlassEffects {
     pub fn sanitized(self) -> Self {
-        let rim_edges = self.rim_edges.map(|v| if v.is_finite() { v.clamp(0.0, 1.0) } else { 1.0 });
-        let clip_rect = self.clip_rect.filter(|c| c.iter().all(|v| v.is_finite())).map(|c| [c[0].max(0.0), c[1].max(0.0), c[2].max(0.0), c[3].max(0.0)]);
-        let opacity = if self.opacity.is_finite() { self.opacity.clamp(0.0, 1.0) } else { 1.0 };
-        let acrylic = if self.acrylic.is_finite() { self.acrylic.clamp(0.0, 1.0) } else { 0.0 };
-        let blur_under = if self.blur_under.is_finite() { self.blur_under.clamp(0.0, 1.0) } else { 0.0 };
+        let rim_edges = self.rim_edges.map(|v| {
+            if v.is_finite() {
+                v.clamp(0.0, 1.0)
+            } else {
+                1.0
+            }
+        });
+        let clip_rect = self
+            .clip_rect
+            .filter(|c| c.iter().all(|v| v.is_finite()))
+            .map(|c| [c[0].max(0.0), c[1].max(0.0), c[2].max(0.0), c[3].max(0.0)]);
+        let opacity = if self.opacity.is_finite() {
+            self.opacity.clamp(0.0, 1.0)
+        } else {
+            1.0
+        };
+        let acrylic = if self.acrylic.is_finite() {
+            self.acrylic.clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        let blur_under = if self.blur_under.is_finite() {
+            self.blur_under.clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
         let blur_under_dark = if blur_under > 0.0 && self.blur_under_dark.is_finite() {
             self.blur_under_dark.clamp(0.0, 1.0)
         } else {
             0.0
         };
-        Self { rim_edges, clip_rect, opacity, acrylic, blur_under, blur_under_dark }
+        Self {
+            rim_edges,
+            clip_rect,
+            opacity,
+            acrylic,
+            blur_under,
+            blur_under_dark,
+        }
     }
 }
 
@@ -315,7 +381,12 @@ pub struct LookParams {
 
 impl LookParams {
     /// The shipped look.
-    pub const DEFAULT: LookParams = LookParams { frost: 52.0, tint: 50.0, refraction: 67.0, saturation: 62.0 };
+    pub const DEFAULT: LookParams = LookParams {
+        frost: 52.0,
+        tint: 50.0,
+        refraction: 67.0,
+        saturation: 62.0,
+    };
 
     /// The same with every value in 0..=100 (a value that is not a number becomes the default one).
     pub fn clamped(self) -> LookParams {
@@ -351,19 +422,43 @@ pub struct LensSpec {
 }
 
 pub(crate) enum Cmd {
-    Attach { hwnd: isize, opts: GlassOptions },
-    SetOptions { hwnd: isize, opts: GlassOptions },
-    SetEffects { hwnd: isize, effects: GlassEffects },
-    SetDark { hwnd: isize, dark: bool },
-    Detach { hwnd: isize },
+    Attach {
+        hwnd: isize,
+        opts: GlassOptions,
+    },
+    SetOptions {
+        hwnd: isize,
+        opts: GlassOptions,
+    },
+    SetEffects {
+        hwnd: isize,
+        effects: GlassEffects,
+    },
+    SetDark {
+        hwnd: isize,
+        dark: bool,
+    },
+    Detach {
+        hwnd: isize,
+    },
     /// The registry of extra windows changed (see [`exclude_from_capture`]).
     ExtrasChanged,
-    SetLens { hwnd: isize, slot: u8, lens: Option<LensSpec>, animate: bool },
+    SetLens {
+        hwnd: isize,
+        slot: u8,
+        lens: Option<LensSpec>,
+        animate: bool,
+    },
     /// The process-wide look changed (`set_look`): every window draws again.
     LookChanged,
-    Shown { hwnd: isize },
+    Shown {
+        hwnd: isize,
+    },
     /// A window's glass may (or may not) freeze while the window is not in front, see [`set_freezable`].
-    Freezable { hwnd: isize, on: bool },
+    Freezable {
+        hwnd: isize,
+        on: bool,
+    },
     /// Something that decides what a window is owed changed (the setting [`set_freeze_when_behind`], the foreground window, the pointer
     /// coming over a window, [`pointer_over`]): every window looks again at what it is owed.
     CareChanged,
@@ -399,7 +494,8 @@ impl Cmd {
 }
 
 /// What the callers see. The engine thread updates it through `set_state`, `fail` and `forget`.
-static STATES: LazyLock<Mutex<HashMap<isize, GlassState>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
+static STATES: LazyLock<Mutex<HashMap<isize, GlassState>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
 /// The mean brightness (0 to 1) of the backdrop under each window's glass, as of its last draw that looked at the backdrop. Written by
 /// the engine thread from the bytes the loop guard reads back anyway; read by the app through [`backdrop_luma`].
 static LUMAS: LazyLock<Mutex<HashMap<isize, f32>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
@@ -456,7 +552,11 @@ pub fn set_rim_cap(hwnd: isize, cap: Option<f32>) {
 
 /// Engine side: the cap this window asked for.
 pub(crate) fn rim_cap(hwnd: isize) -> Option<f32> {
-    RIM_CAPS.lock().unwrap_or_else(|p| p.into_inner()).get(&hwnd).copied()
+    RIM_CAPS
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .get(&hwnd)
+        .copied()
 }
 
 fn lumas() -> std::sync::MutexGuard<'static, HashMap<isize, f32>> {
@@ -505,7 +605,9 @@ fn prune_extras(e: &mut BTreeSet<isize>) {
     e.retain(|&h| unsafe {
         let w = hwnd_of(h);
         let mut pid = 0u32;
-        IsWindow(Some(w)).as_bool() && GetWindowThreadProcessId(w, Some(&mut pid)) != 0 && pid == mine
+        IsWindow(Some(w)).as_bool()
+            && GetWindowThreadProcessId(w, Some(&mut pid)) != 0
+            && pid == mine
     });
 }
 
@@ -554,7 +656,16 @@ fn hwnd_of(h: isize) -> HWND {
 }
 
 fn set_affinity(hwnd: isize, exclude: bool) -> windows::core::Result<()> {
-    unsafe { SetWindowDisplayAffinity(hwnd_of(hwnd), if exclude { WDA_EXCLUDEFROMCAPTURE } else { WDA_NONE }) }
+    unsafe {
+        SetWindowDisplayAffinity(
+            hwnd_of(hwnd),
+            if exclude {
+                WDA_EXCLUDEFROMCAPTURE
+            } else {
+                WDA_NONE
+            },
+        )
+    }
 }
 
 /// Sends a command to the engine thread, starting the thread if it is not running. False if it could not be started.
@@ -571,16 +682,18 @@ fn send(mut cmd: Cmd) -> bool {
         }
     }
     let (tx, rx) = crossbeam_channel::unbounded();
-    let spawned = std::thread::Builder::new().name("rf-glass".into()).spawn(move || {
-        // only effective in debug builds and tests (see the module docs): a release build aborts on a panic
-        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| engine::run(rx)));
-        if r.is_err() {
-            log::error!("glass: the engine thread panicked");
-            *engine() = None;
-            set_mode(CaptureMode::Off);
-            fail_everything("the glass engine crashed");
-        }
-    });
+    let spawned = std::thread::Builder::new()
+        .name("rf-glass".into())
+        .spawn(move || {
+            // only effective in debug builds and tests (see the module docs): a release build aborts on a panic
+            let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| engine::run(rx)));
+            if r.is_err() {
+                log::error!("glass: the engine thread panicked");
+                *engine() = None;
+                set_mode(CaptureMode::Off);
+                fail_everything("the glass engine crashed");
+            }
+        });
     if let Err(e) = spawned {
         log::warn!("glass: cannot start the engine thread: {e}");
         return false;
@@ -652,7 +765,11 @@ pub(crate) fn fail(hwnd: isize, why: &str) {
 }
 
 fn fail_everything(why: &str) {
-    let live: Vec<isize> = states().iter().filter(|(_, s)| matches!(s, GlassState::Starting | GlassState::Running)).map(|(k, _)| *k).collect();
+    let live: Vec<isize> = states()
+        .iter()
+        .filter(|(_, s)| matches!(s, GlassState::Starting | GlassState::Running))
+        .map(|(k, _)| *k)
+        .collect();
     for k in live {
         fail(k, why);
     }
@@ -683,7 +800,10 @@ pub fn attach_with(hwnd: isize, opts: GlassOptions) -> bool {
     }
     {
         let s = states();
-        if matches!(s.get(&hwnd), Some(GlassState::Starting | GlassState::Running)) {
+        if matches!(
+            s.get(&hwnd),
+            Some(GlassState::Starting | GlassState::Running)
+        ) {
             drop(s);
             set_options(hwnd, opts);
             return true;
@@ -693,7 +813,9 @@ pub fn attach_with(hwnd: isize, opts: GlassOptions) -> bool {
     // (issue 2125: which window takes glass, and so leaves screen capture, could only be guessed from the outside)
     log::debug!("glass: window {hwnd:#x} attached (hidden from capture: {affinity})");
     if affinity && let Err(e) = set_affinity(hwnd, true) {
-        return fail_now(format!("the window cannot be excluded from screen capture: {e}"));
+        return fail_now(format!(
+            "the window cannot be excluded from screen capture: {e}"
+        ));
     }
     let first = !any_active();
     forget_lenses(hwnd);
@@ -717,7 +839,10 @@ pub fn attach_with(hwnd: isize, opts: GlassOptions) -> bool {
 
 /// Changes the tint of a window that has glass (its radius and corner cutting stay as they are). Ignored for other windows.
 pub fn set_dark(hwnd: isize, dark: bool) {
-    if matches!(states().get(&hwnd), Some(GlassState::Starting | GlassState::Running)) {
+    if matches!(
+        states().get(&hwnd),
+        Some(GlassState::Starting | GlassState::Running)
+    ) {
         send_if_running(Cmd::SetDark { hwnd, dark });
     }
 }
@@ -725,16 +850,28 @@ pub fn set_dark(hwnd: isize, dark: bool) {
 /// Changes all the options of a window that has glass: a new radius after the monitor's DPI changed, a new tint. Ignored for other
 /// windows.
 pub fn set_options(hwnd: isize, opts: GlassOptions) {
-    if matches!(states().get(&hwnd), Some(GlassState::Starting | GlassState::Running)) {
-        send_if_running(Cmd::SetOptions { hwnd, opts: opts.sanitized() });
+    if matches!(
+        states().get(&hwnd),
+        Some(GlassState::Starting | GlassState::Running)
+    ) {
+        send_if_running(Cmd::SetOptions {
+            hwnd,
+            opts: opts.sanitized(),
+        });
     }
 }
 
 /// Updates per-edge rim intensity and/or clip rectangle on an attached glass window on the cheap animation path
 /// (one constant buffer update and draw, no screen re-capture or blur pyramid rebuild).
 pub fn set_effects(hwnd: isize, effects: GlassEffects) {
-    if matches!(states().get(&hwnd), Some(GlassState::Starting | GlassState::Running)) {
-        send_if_running(Cmd::SetEffects { hwnd, effects: effects.sanitized() });
+    if matches!(
+        states().get(&hwnd),
+        Some(GlassState::Starting | GlassState::Running)
+    ) {
+        send_if_running(Cmd::SetEffects {
+            hwnd,
+            effects: effects.sanitized(),
+        });
     }
 }
 
@@ -770,7 +907,12 @@ pub fn detach(hwnd: isize) {
 /// that cannot be drawn (not finite, no size). Calling it again with what the slot already has costs nothing, so the UI may call it on
 /// every draw. Cheap from any thread.
 pub fn set_lens(hwnd: isize, slot: u8, lens: Option<LensSpec>, animate: bool) {
-    if slot as usize >= MAX_LENSES || !matches!(states().get(&hwnd), Some(GlassState::Starting | GlassState::Running)) {
+    if slot as usize >= MAX_LENSES
+        || !matches!(
+            states().get(&hwnd),
+            Some(GlassState::Starting | GlassState::Running)
+        )
+    {
         return;
     }
     {
@@ -783,7 +925,12 @@ pub fn set_lens(hwnd: isize, slot: u8, lens: Option<LensSpec>, animate: bool) {
             None => sent.remove(&(hwnd, slot)),
         };
     }
-    send_if_running(Cmd::SetLens { hwnd, slot, lens, animate });
+    send_if_running(Cmd::SetLens {
+        hwnd,
+        slot,
+        lens,
+        animate,
+    });
 }
 
 /// Sets the look of the glass for every window that has it and for windows that get it later. The values are cut to 0..=100. Every glass
@@ -825,7 +972,9 @@ pub fn look() -> LookParams {
 pub fn set_tint_opacity_override(opacity: Option<f32>) {
     let next = opacity.filter(|v| v.is_finite()).map(|v| v.clamp(0.0, 1.0));
     {
-        let mut cur = TINT_OPACITY_OVERRIDE.lock().unwrap_or_else(|p| p.into_inner());
+        let mut cur = TINT_OPACITY_OVERRIDE
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
         if *cur == next {
             return;
         }
@@ -835,7 +984,9 @@ pub fn set_tint_opacity_override(opacity: Option<f32>) {
 }
 
 pub(crate) fn tint_opacity_override() -> Option<f32> {
-    *TINT_OPACITY_OVERRIDE.lock().unwrap_or_else(|p| p.into_inner())
+    *TINT_OPACITY_OVERRIDE
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
 }
 
 /// The setting "freeze the glass while the window is not in front" (off by default, for the whole process). It only touches windows
@@ -870,7 +1021,10 @@ pub(crate) fn set_not_front(set: BTreeSet<isize>) -> bool {
 
 /// Whether a window is one of those the engine last saw as not in front.
 fn is_not_front(hwnd: isize) -> bool {
-    NOT_FRONT.lock().unwrap_or_else(|p| p.into_inner()).contains(&hwnd)
+    NOT_FRONT
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .contains(&hwnd)
 }
 
 /// The app tells that the pointer came over this window (the window's own hover, one event when it enters, nothing while it moves):
@@ -885,7 +1039,10 @@ pub fn pointer_over(hwnd: isize) {
 /// Marks a window (one of the app's own windows with glass) as one whose glass freezes when [`set_freeze_when_behind`] is on and the
 /// window is seen but not in front. Ignored for a window that has no glass; forgotten when the glass goes.
 pub fn set_freezable(hwnd: isize, on: bool) {
-    if matches!(states().get(&hwnd), Some(GlassState::Starting | GlassState::Running)) {
+    if matches!(
+        states().get(&hwnd),
+        Some(GlassState::Starting | GlassState::Running)
+    ) {
         send_if_running(Cmd::Freezable { hwnd, on });
     }
 }
@@ -897,7 +1054,9 @@ pub fn state(hwnd: isize) -> GlassState {
 
 /// Whether some window currently has glass (or is about to). The app can use it to keep a watch on the power cost.
 pub fn any_active() -> bool {
-    states().values().any(|s| matches!(s, GlassState::Starting | GlassState::Running))
+    states()
+        .values()
+        .any(|s| matches!(s, GlassState::Starting | GlassState::Running))
 }
 
 /// Keeps another window of ours (a menu, a flyout, the Properties window, the preview pane's host) out of the screen capture, so the
@@ -909,7 +1068,9 @@ pub fn exclude_from_capture(hwnd: isize, on: bool) {
         return;
     }
     if on {
-        log::debug!("glass: window {hwnd:#x} kept out of capture while glass runs (a popup of ours)");
+        log::debug!(
+            "glass: window {hwnd:#x} kept out of capture while glass runs (a popup of ours)"
+        );
         {
             // menus come and go all day without glass ever being on: do not let their handles pile up
             let mut e = extras();
@@ -932,7 +1093,9 @@ pub fn exclude_from_capture(hwnd: isize, on: bool) {
         // not chosen yet: the engine reads the registry when it chooses
         CaptureMode::Off => {}
         CaptureMode::Affinity => {
-            if (!on || !is_revealing()) && let Err(e) = set_affinity(hwnd, on) {
+            if (!on || !is_revealing())
+                && let Err(e) = set_affinity(hwnd, on)
+            {
                 log::debug!("glass: display affinity of {hwnd:#x} not changed: {e}");
             }
         }
@@ -949,16 +1112,45 @@ pub fn exclude_from_capture(hwnd: isize, on: bool) {
 /// `src_bgra` is `src_w` x `src_h` tightly packed BGRA8. `rect` is `(x, y, w, h)` of the glass in picture pixels (the part of it outside the
 /// picture reads the picture's edge pixels). `radius_px` is the corner radius in device pixels, `scale` the device pixels per CSS pixel
 /// (the window's dpi / 96).
-pub fn render_offscreen(src_bgra: &[u8], src_w: u32, src_h: u32, rect: (i32, i32, u32, u32), radius_px: f32, scale: f32, dark: bool) -> Result<Vec<u8>, String> {
+pub fn render_offscreen(
+    src_bgra: &[u8],
+    src_w: u32,
+    src_h: u32,
+    rect: (i32, i32, u32, u32),
+    radius_px: f32,
+    scale: f32,
+    dark: bool,
+) -> Result<Vec<u8>, String> {
     let look = shot_look(dark, &LookParams::DEFAULT, true, rect.2.min(rect.3), scale);
-    gpu::render(src_bgra, src_w, src_h, rect, radius_px, scale, &gpu::Opts { look, force_warp: false })
+    gpu::render(
+        src_bgra,
+        src_w,
+        src_h,
+        rect,
+        radius_px,
+        scale,
+        &gpu::Opts {
+            look,
+            force_warp: false,
+        },
+    )
 }
 
 /// The look of an offscreen picture: the settings' numbers, and for a small piece the bounded rim (`calm_small`; a window is above the
 /// size where that starts, so for it the flag changes nothing). `short_side` is the glass's, in device px.
-fn shot_look(dark: bool, params: &LookParams, calm_small: bool, short_side: u32, scale: f32) -> gpu::Look {
+fn shot_look(
+    dark: bool,
+    params: &LookParams,
+    calm_small: bool,
+    short_side: u32,
+    scale: f32,
+) -> gpu::Look {
     let look = gpu::Look::regular(dark, params);
-    if calm_small { look.sized(short_side as f32 / scale) } else { look }
+    if calm_small {
+        look.sized(short_side as f32 / scale)
+    } else {
+        look
+    }
 }
 
 /// One lens of an offscreen picture (see [`render_offscreen_frames`]). Device px relative to the glass.
@@ -984,7 +1176,16 @@ pub fn render_offscreen_frames(
     dark: bool,
     frames: &[Vec<LensShot>],
 ) -> Result<Vec<Vec<u8>>, String> {
-    render_offscreen_look(src, rect, radius_px, scale, dark, &LookParams::DEFAULT, true, frames)
+    render_offscreen_look(
+        src,
+        rect,
+        radius_px,
+        scale,
+        dark,
+        &LookParams::DEFAULT,
+        true,
+        frames,
+    )
 }
 
 /// [`render_offscreen_frames`] with the settings' values; `calm_small = false` draws a small piece with the rim of a window (what it
@@ -1004,10 +1205,26 @@ pub fn render_offscreen_look(
     let whole = [0.0, 0.0, rect.2 as f32, rect.3 as f32];
     let lists: Vec<gpu::LensList> = frames
         .iter()
-        .map(|f| gpu::LensList::from_draws(f.iter().map(|l| gpu::LensDraw { rect: l.rect, clip: l.clip.unwrap_or(whole), radius: l.radius, opacity: l.opacity })))
+        .map(|f| {
+            gpu::LensList::from_draws(f.iter().map(|l| gpu::LensDraw {
+                rect: l.rect,
+                clip: l.clip.unwrap_or(whole),
+                radius: l.radius,
+                opacity: l.opacity,
+            }))
+        })
         .collect();
     let look = shot_look(dark, params, calm_small, rect.2.min(rect.3), scale);
-    gpu::render_frames(src_bgra, (src_w, src_h), &gpu::free_standing(rect, radius_px, scale), &gpu::Opts { look, force_warp: false }, &lists)
+    gpu::render_frames(
+        src_bgra,
+        (src_w, src_h),
+        &gpu::free_standing(rect, radius_px, scale),
+        &gpu::Opts {
+            look,
+            force_warp: false,
+        },
+        &lists,
+    )
 }
 
 /// A glass SHAPE inside a larger window, drawn the way the live path draws it: `window` is the window's rectangle in picture pixels (the
@@ -1031,8 +1248,23 @@ pub fn render_offscreen_shape(
     geo.shadow = opts.shadow;
     geo.cut_corners = opts.cut_corners || opts.shape.is_some();
     let glass = geo.glass_rect();
-    let look = shot_look(opts.dark, params, calm_small, glass[2].min(glass[3]) as u32, scale);
-    let mut v = gpu::render_frames(src_bgra, (src_w, src_h), &geo, &gpu::Opts { look, force_warp: false }, &[gpu::LensList::default()])?;
+    let look = shot_look(
+        opts.dark,
+        params,
+        calm_small,
+        glass[2].min(glass[3]) as u32,
+        scale,
+    );
+    let mut v = gpu::render_frames(
+        src_bgra,
+        (src_w, src_h),
+        &geo,
+        &gpu::Opts {
+            look,
+            force_warp: false,
+        },
+        &[gpu::LensList::default()],
+    )?;
     v.pop().ok_or_else(|| "no picture".to_string())
 }
 

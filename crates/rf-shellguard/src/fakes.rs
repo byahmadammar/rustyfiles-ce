@@ -11,7 +11,10 @@ use std::rc::Rc;
 
 use crate::machine::{Message, Millis};
 use crate::statefile::{ShellStateFile, WorkAreaRec};
-use crate::sys::{Clock, Hotkey, HostLaunch, HostLink, PidWait, Processes, Registry, Session, StateStore, Sys, TaskbarVisibility, Ui, Wait, WorkAreas};
+use crate::sys::{
+    Clock, HostLaunch, HostLink, Hotkey, PidWait, Processes, Registry, Session, StateStore, Sys,
+    TaskbarVisibility, Ui, Wait, WorkAreas,
+};
 use crate::tbfakes::{Desktop, set_visible};
 use crate::tbmodel::{self, HideRecord};
 
@@ -40,7 +43,12 @@ pub struct MemRegistry {
 
 impl MemRegistry {
     pub fn new(shell: Option<&str>, rec: Rec) -> MemRegistry {
-        MemRegistry { shell: shell.map(str::to_owned), policy: None, fail_delete: false, rec }
+        MemRegistry {
+            shell: shell.map(str::to_owned),
+            policy: None,
+            fail_delete: false,
+            rec,
+        }
     }
 }
 
@@ -52,7 +60,9 @@ impl Registry for MemRegistry {
         Ok(self.policy)
     }
     fn delete_shell_value(&mut self) -> Result<bool, String> {
-        self.rec.borrow_mut().push("registry.delete_shell_value".into());
+        self.rec
+            .borrow_mut()
+            .push("registry.delete_shell_value".into());
         if self.fail_delete {
             return Err("access denied".into());
         }
@@ -101,7 +111,9 @@ impl ScriptProcs {
 
 impl Processes for ScriptProcs {
     fn spawn_host(&mut self, launch: &HostLaunch) -> Result<u32, String> {
-        self.rec.borrow_mut().push(format!("procs.spawn_host {}", launch.exe.display()));
+        self.rec
+            .borrow_mut()
+            .push(format!("procs.spawn_host {}", launch.exe.display()));
         match self.spawn.pop_front() {
             Some(r) => r,
             None => {
@@ -111,7 +123,10 @@ impl Processes for ScriptProcs {
         }
     }
     fn wait(&mut self, _extra: isize, _timeout_ms: Option<Millis>) -> Wait {
-        let (adv, w) = self.waits.pop_front().expect("test script ran out of waits");
+        let (adv, w) = self
+            .waits
+            .pop_front()
+            .expect("test script ran out of waits");
         self.clock.set(self.clock.get() + adv);
         w
     }
@@ -130,7 +145,10 @@ impl Processes for ScriptProcs {
         }
     }
     fn start_time(&mut self, pid: u32) -> Option<u64> {
-        self.start_times.iter().find(|(p, _)| *p == pid).map(|(_, t)| *t)
+        self.start_times
+            .iter()
+            .find(|(p, _)| *p == pid)
+            .map(|(_, t)| *t)
     }
     fn host_hung(&mut self) -> bool {
         self.hung.pop_front().unwrap_or(false)
@@ -139,10 +157,14 @@ impl Processes for ScriptProcs {
         self.rec.borrow_mut().push("procs.kill_host".into());
     }
     fn adopt_host(&mut self, pid: u32, _image: &std::path::Path) {
-        self.rec.borrow_mut().push(format!("procs.adopt_host {pid}"));
+        self.rec
+            .borrow_mut()
+            .push(format!("procs.adopt_host {pid}"));
     }
     fn explorer_owns_shell_window(&mut self) -> bool {
-        self.rec.borrow_mut().push("procs.explorer_owns_shell_window".into());
+        self.rec
+            .borrow_mut()
+            .push("procs.explorer_owns_shell_window".into());
         self.explorer_is_shell
     }
     fn host_self_test(&mut self, _launch: &HostLaunch) -> bool {
@@ -151,11 +173,17 @@ impl Processes for ScriptProcs {
     }
     fn start_explorer(&mut self) -> Result<(), String> {
         self.rec.borrow_mut().push("procs.start_explorer".into());
-        if self.explorer_start.pop_front().unwrap_or(true) { Ok(()) } else { Err("cannot start".into()) }
+        if self.explorer_start.pop_front().unwrap_or(true) {
+            Ok(())
+        } else {
+            Err("cannot start".into())
+        }
     }
     fn explorer_shell_up(&mut self, wait_ms: Millis) -> bool {
         let up = self.explorer_up.pop_front().unwrap_or(true);
-        self.rec.borrow_mut().push(format!("procs.explorer_shell_up({wait_ms}) -> {up}"));
+        self.rec
+            .borrow_mut()
+            .push(format!("procs.explorer_shell_up({wait_ms}) -> {up}"));
         up
     }
 }
@@ -168,14 +196,22 @@ pub struct FakeHotkey {
 
 impl FakeHotkey {
     pub fn new(rec: Rec) -> FakeHotkey {
-        FakeHotkey { arm_ok: true, pressed: VecDeque::new(), rec }
+        FakeHotkey {
+            arm_ok: true,
+            pressed: VecDeque::new(),
+            rec,
+        }
     }
 }
 
 impl Hotkey for FakeHotkey {
     fn arm(&mut self) -> Result<(), String> {
         self.rec.borrow_mut().push("hotkey.arm".into());
-        if self.arm_ok { Ok(()) } else { Err("taken".into()) }
+        if self.arm_ok {
+            Ok(())
+        } else {
+            Err("taken".into())
+        }
     }
     fn waitable(&self) -> isize {
         0
@@ -212,7 +248,15 @@ pub struct FakeSession {
 
 impl FakeSession {
     pub fn new(rec: Rec) -> FakeSession {
-        FakeSession { safe_mode: false, shift: false, build: Some("26300.9974".into()), delegate_ok: false, ending: VecDeque::new(), ready_event_ok: true, rec }
+        FakeSession {
+            safe_mode: false,
+            shift: false,
+            build: Some("26300.9974".into()),
+            delegate_ok: false,
+            ending: VecDeque::new(),
+            ready_event_ok: true,
+            rec,
+        }
     }
 }
 
@@ -227,18 +271,30 @@ impl Session for FakeSession {
         self.build.clone()
     }
     fn create_shell_ready_event(&mut self) -> Result<(), String> {
-        self.rec.borrow_mut().push("session.create_shell_ready_event".into());
-        if self.ready_event_ok { Ok(()) } else { Err("denied".into()) }
+        self.rec
+            .borrow_mut()
+            .push("session.create_shell_ready_event".into());
+        if self.ready_event_ok {
+            Ok(())
+        } else {
+            Err("denied".into())
+        }
     }
     fn signal_shell_ready(&mut self) -> Result<(), String> {
-        self.rec.borrow_mut().push("session.signal_shell_ready".into());
+        self.rec
+            .borrow_mut()
+            .push("session.signal_shell_ready".into());
         Ok(())
     }
     fn release_identity(&mut self) {
-        self.rec.borrow_mut().push("session.release_identity".into());
+        self.rec
+            .borrow_mut()
+            .push("session.release_identity".into());
     }
     fn signal_running_guard_panic(&mut self) -> bool {
-        self.rec.borrow_mut().push("session.signal_running_guard_panic".into());
+        self.rec
+            .borrow_mut()
+            .push("session.signal_running_guard_panic".into());
         self.delegate_ok
     }
     fn session_ending(&mut self) -> bool {
@@ -255,7 +311,11 @@ pub struct NullWorkAreas {
 
 impl NullWorkAreas {
     pub fn new(rec: Rec) -> NullWorkAreas {
-        NullWorkAreas { fail: false, restored: Vec::new(), rec }
+        NullWorkAreas {
+            fail: false,
+            restored: Vec::new(),
+            rec,
+        }
     }
 }
 
@@ -263,7 +323,11 @@ impl WorkAreas for NullWorkAreas {
     fn restore(&mut self, saved: &[WorkAreaRec]) -> Result<(), String> {
         self.rec.borrow_mut().push("workarea.restore".into());
         self.restored.push(saved.to_vec());
-        if self.fail { Err("busy".into()) } else { Ok(()) }
+        if self.fail {
+            Err("busy".into())
+        } else {
+            Ok(())
+        }
     }
 }
 
@@ -277,7 +341,11 @@ pub struct NullTaskbar {
 
 impl NullTaskbar {
     pub fn new(rec: Rec) -> NullTaskbar {
-        NullTaskbar { results: VecDeque::new(), desktop: None, rec }
+        NullTaskbar {
+            results: VecDeque::new(),
+            desktop: None,
+            rec,
+        }
     }
 }
 
@@ -290,7 +358,10 @@ impl TaskbarVisibility for NullTaskbar {
             for t in &targets {
                 set_visible(d, t, true)?;
             }
-            return Ok(live.iter().filter(|w| tbmodel::is_taskbar_class(&w.class)).count());
+            return Ok(live
+                .iter()
+                .filter(|w| tbmodel::is_taskbar_class(&w.class))
+                .count());
         }
         self.results.pop_front().unwrap_or(Ok(1))
     }
@@ -299,7 +370,9 @@ impl TaskbarVisibility for NullTaskbar {
         if let Some(r) = self.results.pop_front() {
             return r;
         }
-        let Some(d) = &self.desktop else { return Ok(rec.windows.len()) };
+        let Some(d) = &self.desktop else {
+            return Ok(rec.windows.len());
+        };
         let live = d.borrow().clone();
         let plan = tbmodel::plan_restore(rec, &live);
         for t in &plan.show {
@@ -319,21 +392,34 @@ pub struct FakeLink {
 
 impl FakeLink {
     pub fn new(rec: Rec) -> FakeLink {
-        FakeLink { arm_ok: true, confirm_ok: true, done_handle: 77, rec }
+        FakeLink {
+            arm_ok: true,
+            confirm_ok: true,
+            done_handle: 77,
+            rec,
+        }
     }
 }
 
 impl HostLink for FakeLink {
     fn arm(&mut self) -> Result<(), String> {
         self.rec.borrow_mut().push("link.arm".into());
-        if self.arm_ok { Ok(()) } else { Err("no such event".into()) }
+        if self.arm_ok {
+            Ok(())
+        } else {
+            Err("no such event".into())
+        }
     }
     fn done_waitable(&self) -> isize {
         self.done_handle
     }
     fn confirm_ready(&mut self) -> Result<(), String> {
         self.rec.borrow_mut().push("link.confirm_ready".into());
-        if self.confirm_ok { Ok(()) } else { Err("denied".into()) }
+        if self.confirm_ok {
+            Ok(())
+        } else {
+            Err("denied".into())
+        }
     }
 }
 

@@ -9,11 +9,15 @@ use rf_win::autoplay::Arrival;
 use rf_win::shellhost::ShellMode;
 
 pub fn arrived(letter: char) {
-    if std::env::var_os(rf_win::shellhost::ready::VAR).is_none() || super::live::current() != Some(ShellMode::Shell) {
+    if std::env::var_os(rf_win::shellhost::ready::VAR).is_none()
+        || super::live::current() != Some(ShellMode::Shell)
+    {
         return;
     }
     std::thread::spawn(move || match rf_win::autoplay::on_removable_arrival() {
-        Arrival::Nothing => log::info!("shell: a removable drive came; AutoPlay says to do nothing"),
+        Arrival::Nothing => {
+            log::info!("shell: a removable drive came; AutoPlay says to do nothing")
+        }
         Arrival::OpenDrive => {
             log::info!("shell: a removable drive came; it opens (AutoPlay)");
             crate::dock::actions::run_rustyfiles(vec![format!("{letter}:\\")]);

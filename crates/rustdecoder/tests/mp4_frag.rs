@@ -22,7 +22,16 @@ struct Pkt {
 /// Packets as ffprobe lists them, with their file position.
 fn ffprobe_pos(clip: &Path, stream: &str) -> Vec<(Pkt, u64)> {
     let o = Command::new("ffprobe")
-        .args(["-v", "error", "-select_streams", stream, "-show_entries", "packet=pts,dts,size,flags,pos", "-of", "compact"])
+        .args([
+            "-v",
+            "error",
+            "-select_streams",
+            stream,
+            "-show_entries",
+            "packet=pts,dts,size,flags,pos",
+            "-of",
+            "compact",
+        ])
         .arg(clip)
         .output()
         .expect("ffprobe");
@@ -31,9 +40,18 @@ fn ffprobe_pos(clip: &Path, stream: &str) -> Vec<(Pkt, u64)> {
         .lines()
         .filter(|l| l.starts_with("packet"))
         .map(|l| {
-            let get = |k: &str| l.split('|').find_map(|f| f.strip_prefix(&format!("{k}="))).unwrap_or("");
+            let get = |k: &str| {
+                l.split('|')
+                    .find_map(|f| f.strip_prefix(&format!("{k}=")))
+                    .unwrap_or("")
+            };
             (
-                Pkt { pts: get("pts").parse().unwrap(), dts: get("dts").parse().unwrap(), size: get("size").parse().unwrap(), key: get("flags").starts_with('K') },
+                Pkt {
+                    pts: get("pts").parse().unwrap(),
+                    dts: get("dts").parse().unwrap(),
+                    size: get("size").parse().unwrap(),
+                    key: get("flags").starts_with('K'),
+                },
                 get("pos").parse().unwrap(),
             )
         })
@@ -50,14 +68,32 @@ use common::make_frag as make;
 
 fn compare_track(clip: &Path, t: &Track, stream: &str) -> usize {
     let mut want = ffprobe_pos(clip, stream);
-    let got: Vec<Pkt> = t.samples.iter().map(|s| Pkt { pts: s.pts, dts: s.dts, size: s.size, key: s.key }).collect();
+    let got: Vec<Pkt> = t
+        .samples
+        .iter()
+        .map(|s| Pkt {
+            pts: s.pts,
+            dts: s.dts,
+            size: s.size,
+            key: s.key,
+        })
+        .collect();
     // ffprobe hands out the partial packet a cut file ends with (its size is what is left);
     // we keep whole samples only
     let len = std::fs::metadata(clip).unwrap().len();
-    if want.len() == got.len() + 1 && want.last().is_some_and(|(p, pos)| pos + p.size as u64 == len) {
+    if want.len() == got.len() + 1
+        && want
+            .last()
+            .is_some_and(|(p, pos)| pos + p.size as u64 == len)
+    {
         want.pop();
     }
-    assert_eq!(got.len(), want.len(), "{}: {stream} packet count", clip.display());
+    assert_eq!(
+        got.len(),
+        want.len(),
+        "{}: {stream} packet count",
+        clip.display()
+    );
     // Negative composition offsets (CMAF, `negative_cts_offsets`): the spec has the presentation
     // time as decode time + offset. ffmpeg moves the times by the most negative offset so no
     // presentation time is below its decode time: every pts up (fragments) or every dts down
@@ -66,12 +102,29 @@ fn compare_track(clip: &Path, t: &Track, stream: &str) -> usize {
     let pts_shift = want.first().map_or(0, |w| w.0.pts - got[0].pts);
     let dts_shift = want.first().map_or(0, |w| w.0.dts - got[0].dts);
     for (i, (g, w)) in got.iter().zip(&want).enumerate() {
-        assert_eq!(t.samples[i].offset, w.1, "{}: {stream} packet {i} position", clip.display());
-        let g = Pkt { pts: g.pts + pts_shift, dts: g.dts + dts_shift, ..g.clone() };
-        assert_eq!(g, w.0, "{}: {stream} packet {i} (pts shift {pts_shift}, dts shift {dts_shift})", clip.display());
+        assert_eq!(
+            t.samples[i].offset,
+            w.1,
+            "{}: {stream} packet {i} position",
+            clip.display()
+        );
+        let g = Pkt {
+            pts: g.pts + pts_shift,
+            dts: g.dts + dts_shift,
+            ..g.clone()
+        };
+        assert_eq!(
+            g,
+            w.0,
+            "{}: {stream} packet {i} (pts shift {pts_shift}, dts shift {dts_shift})",
+            clip.display()
+        );
     }
     if pts_shift != 0 || dts_shift != 0 {
-        eprintln!("{}: {stream}: ffprobe moves pts by {pts_shift}, dts by {dts_shift} (negative composition offsets)", clip.display());
+        eprintln!(
+            "{}: {stream}: ffprobe moves pts by {pts_shift}, dts by {dts_shift} (negative composition offsets)",
+            clip.display()
+        );
         let n = clip.to_string_lossy();
         assert!(n.contains("cmaf") || n.contains("negcts") || n.contains("mixedneg"));
     }
@@ -81,8 +134,16 @@ fn compare_track(clip: &Path, t: &Track, stream: &str) -> usize {
 /// Compares both tracks with ffprobe; returns (video packets, audio packets, video keys).
 fn check(clip: &Path) -> (usize, usize, usize) {
     let movie = rustdecoder::container::read(&mut File::open(clip).unwrap()).unwrap();
-    let v = movie.tracks.iter().find(|t| t.kind == Kind::Video).expect("video track");
-    let a = movie.tracks.iter().find(|t| t.kind == Kind::Audio).expect("audio track");
+    let v = movie
+        .tracks
+        .iter()
+        .find(|t| t.kind == Kind::Video)
+        .expect("video track");
+    let a = movie
+        .tracks
+        .iter()
+        .find(|t| t.kind == Kind::Audio)
+        .expect("audio track");
     assert_eq!((v.width, v.height), (640, 360));
     let nv = compare_track(clip, v, "v:0");
     let na = compare_track(clip, a, "a:0");
@@ -139,7 +200,14 @@ fn top_boxes(b: &[u8]) -> Vec<(usize, usize, [u8; 4])> {
 
 #[test]
 fn cut_in_the_middle_of_the_last_mdat() {
-    let Some(clip) = run("frag_h264_kf.mp4", H264, &["-movflags", "frag_keyframe+empty_moov"], 90) else { return };
+    let Some(clip) = run(
+        "frag_h264_kf.mp4",
+        H264,
+        &["-movflags", "frag_keyframe+empty_moov"],
+        90,
+    ) else {
+        return;
+    };
     let b = std::fs::read(&clip).unwrap();
     let boxes = top_boxes(&b);
     let (start, size, _) = *boxes.iter().rev().find(|x| &x.2 == b"mdat").unwrap();
@@ -154,7 +222,11 @@ fn cut_in_the_middle_of_the_last_mdat() {
     std::fs::write(&cut2, &b[..mstart + msize / 2]).unwrap();
     let movie = rustdecoder::container::read(&mut File::open(&cut2).unwrap()).unwrap();
     let v = movie.video().unwrap();
-    eprintln!("cut in the last moof: {} video packets, ffprobe says {}", v.samples.len(), ffprobe(&cut2, "v:0").len());
+    eprintln!(
+        "cut in the last moof: {} video packets, ffprobe says {}",
+        v.samples.len(),
+        ffprobe(&cut2, "v:0").len()
+    );
     assert_eq!(v.samples.len(), ffprobe(&cut2, "v:0").len());
 }
 
@@ -167,7 +239,11 @@ fn mixed_with_negative_offsets_is_continuous() {
     if !have_ffmpeg() {
         return;
     }
-    let clip = make("frag_h264_mixedneg.mp4", H264, &["-movflags", "frag_keyframe+negative_cts_offsets"]);
+    let clip = make(
+        "frag_h264_mixedneg.mp4",
+        H264,
+        &["-movflags", "frag_keyframe+negative_cts_offsets"],
+    );
     let movie = rustdecoder::container::read(&mut File::open(&clip).unwrap()).unwrap();
     let v = movie.video().unwrap();
     let want = ffprobe_pos(&clip, "v:0");
@@ -175,16 +251,29 @@ fn mixed_with_negative_offsets_is_continuous() {
     for (s, (w, pos)) in v.samples.iter().zip(&want) {
         assert_eq!((s.size, s.offset, s.key), (w.size, *pos, w.key));
     }
-    assert!(v.samples.windows(2).all(|p| p[1].dts - p[0].dts == 512), "decode times run on in steps of one frame");
+    assert!(
+        v.samples.windows(2).all(|p| p[1].dts - p[0].dts == 512),
+        "decode times run on in steps of one frame"
+    );
     assert!(v.samples.iter().all(|s| s.pts >= v.samples[0].dts));
     let mut pts: Vec<i64> = v.samples.iter().map(|s| s.pts).collect();
     pts.sort();
-    assert!(pts.windows(2).all(|p| p[1] - p[0] == 512), "every presentation time once, one frame apart");
+    assert!(
+        pts.windows(2).all(|p| p[1] - p[0] == 512),
+        "every presentation time once, one frame apart"
+    );
 }
 
 #[test]
 fn cut_mixed_file() {
-    let Some(clip) = run("frag_h264_mixed.mp4", H264, &["-movflags", "frag_keyframe"], 90) else { return };
+    let Some(clip) = run(
+        "frag_h264_mixed.mp4",
+        H264,
+        &["-movflags", "frag_keyframe"],
+        90,
+    ) else {
+        return;
+    };
     let b = std::fs::read(&clip).unwrap();
     let boxes = top_boxes(&b);
     let (start, size, _) = *boxes.iter().rev().find(|x| &x.2 == b"mdat").unwrap();
@@ -219,9 +308,19 @@ fn bare_moov() -> Vec<u8> {
     let mut hdlr = vec![0u8; 8];
     hdlr.extend_from_slice(b"vide");
     hdlr.extend_from_slice(&[0u8; 13]);
-    let stbl = [bx(b"stsd", &be(&[0, 0])), bx(b"stsz", &be(&[0, 0, 0])), bx(b"stts", &be(&[0, 0])), bx(b"stsc", &be(&[0, 0])), bx(b"stco", &be(&[0, 0]))].concat();
+    let stbl = [
+        bx(b"stsd", &be(&[0, 0])),
+        bx(b"stsz", &be(&[0, 0, 0])),
+        bx(b"stts", &be(&[0, 0])),
+        bx(b"stsc", &be(&[0, 0])),
+        bx(b"stco", &be(&[0, 0])),
+    ]
+    .concat();
     let minf = bx(b"minf", &bx(b"stbl", &stbl));
-    let mdia = bx(b"mdia", &[bx(b"mdhd", &mdhd), bx(b"hdlr", &hdlr), minf].concat());
+    let mdia = bx(
+        b"mdia",
+        &[bx(b"mdhd", &mdhd), bx(b"hdlr", &hdlr), minf].concat(),
+    );
     let trak = bx(b"trak", &[bx(b"tkhd", &tkhd), mdia].concat());
     let mvex = bx(b"mvex", &bx(b"trex", &be(&[0, 1, 1, 40, 0, 0x0101_0000])));
     bx(b"moov", &[bx(b"mvhd", &mvhd), trak, mvex].concat())
@@ -252,12 +351,18 @@ fn hand_built_fragments() {
         run_b.extend(be(&[30, 0x0200_0000, 70, 0x0001_0000]));
         let mut traf = bx(b"tfhd", &tfhd);
         if tfdt {
-            traf.extend(bx(b"tfdt", &[be(&[0x0100_0000]), 1000u64.to_be_bytes().to_vec()].concat()));
+            traf.extend(bx(
+                b"tfdt",
+                &[be(&[0x0100_0000]), 1000u64.to_be_bytes().to_vec()].concat(),
+            ));
         }
         traf.extend(bx(b"trun", &run_a));
         traf.extend(bx(b"trun", &run_b));
         let other = bx(b"traf", &bx(b"tfhd", &be(&[0, 9])));
-        bx(b"moof", &[bx(b"mfhd", &be(&[0, 1])), bx(b"traf", &traf), other].concat())
+        bx(
+            b"moof",
+            &[bx(b"mfhd", &be(&[0, 1])), bx(b"traf", &traf), other].concat(),
+        )
     };
     let size1 = build(0, true).len() as u64;
     let first = build((data_start + size1 + 8) as i32, true);
@@ -278,12 +383,27 @@ fn hand_built_fragments() {
     let s = &t.samples;
     // first fragment: tfdt 1000, durations 50 (default), cts -100 / 100 / 0 from the run
     let at = data_start + size1 + 8;
-    assert_eq!((s[0].dts, s[0].pts, s[0].size, s[0].offset, s[0].key), (1000, 900, 100, at, true));
-    assert_eq!((s[1].dts, s[1].pts, s[1].size, s[1].offset, s[1].key), (1050, 1150, 100, at + 100, false));
-    assert_eq!((s[2].dts, s[2].pts, s[2].offset, s[2].key), (1100, 1100, at + 200, false));
+    assert_eq!(
+        (s[0].dts, s[0].pts, s[0].size, s[0].offset, s[0].key),
+        (1000, 900, 100, at, true)
+    );
+    assert_eq!(
+        (s[1].dts, s[1].pts, s[1].size, s[1].offset, s[1].key),
+        (1050, 1150, 100, at + 100, false)
+    );
+    assert_eq!(
+        (s[2].dts, s[2].pts, s[2].offset, s[2].key),
+        (1100, 1100, at + 200, false)
+    );
     // run B follows run A's data; its flags are per sample (the second is non-sync)
-    assert_eq!((s[3].dts, s[3].size, s[3].offset, s[3].key), (1150, 30, at + 300, true));
-    assert_eq!((s[4].dts, s[4].size, s[4].offset, s[4].key), (1200, 70, at + 330, false));
+    assert_eq!(
+        (s[3].dts, s[3].size, s[3].offset, s[3].key),
+        (1150, 30, at + 300, true)
+    );
+    assert_eq!(
+        (s[4].dts, s[4].size, s[4].offset, s[4].key),
+        (1200, 70, at + 330, false)
+    );
     // second fragment: no tfdt, the times go on from the last sample (duration 50)
     assert_eq!(s[5].dts, 1250);
     assert_eq!(s[9].dts, 1450);

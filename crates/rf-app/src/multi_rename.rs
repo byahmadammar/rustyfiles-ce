@@ -52,7 +52,11 @@ impl Multi {
     pub fn shown(&self, ei: u32, modified_ms: i64, created_ms: i64) -> Option<String> {
         let k = self.items.iter().position(|i| i.ei == ei)?;
         let text = &self.items[k].text;
-        Some(if self.tokens { rename::fill_tokens(text, k as i64 + 1, modified_ms, created_ms) } else { text.clone() })
+        Some(if self.tokens {
+            rename::fill_tokens(text, k as i64 + 1, modified_ms, created_ms)
+        } else {
+            text.clone()
+        })
     }
 }
 
@@ -68,22 +72,38 @@ enum Token {
 impl FolderView {
     /// F2 on several items with the setting on: the names are edited in place. False when that cannot be (items of different folders,
     /// inside an archive, a read-only place): the caller opens the bulk rename window instead.
-    pub(crate) fn begin_multi_rename(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+    pub(crate) fn begin_multi_rename(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
         if self.shell_read_only(cx) {
             return false;
         }
-        let order: Vec<u32> = self.visible.iter().copied().filter(|ei| self.selected.contains(ei)).collect();
+        let order: Vec<u32> = self
+            .visible
+            .iter()
+            .copied()
+            .filter(|ei| self.selected.contains(ei))
+            .collect();
         if order.len() < 2 {
             return false;
         }
-        let Some(dir) = self.parent_of(order[0]).map(|d| d.to_path_buf()) else { return false };
+        let Some(dir) = self.parent_of(order[0]).map(|d| d.to_path_buf()) else {
+            return false;
+        };
         if rf_win::ftp::is_remote(&dir)
-            || order.iter().any(|&ei| self.parent_of(ei) != Some(dir.as_path()))
+            || order
+                .iter()
+                .any(|&ei| self.parent_of(ei) != Some(dir.as_path()))
             || crate::archive_view::split_inside(&dir.join(&*self.entry(order[0]).name)).is_some()
         {
             return false;
         }
-        let lead = self.cursor_entry().filter(|ei| order.contains(ei)).unwrap_or(order[0]);
+        let lead = self
+            .cursor_entry()
+            .filter(|ei| order.contains(ei))
+            .unwrap_or(order[0]);
         let items: Vec<Item> = order
             .iter()
             .map(|&ei| {
@@ -93,14 +113,27 @@ impl FolderView {
                     Some(ext) => name[..name.len() - ext.len()].to_string(),
                     None => name,
                 };
-                Item { ei, old: self.entry(ei).name.to_string(), text, hidden_ext }
+                Item {
+                    ei,
+                    old: self.entry(ei).name.to_string(),
+                    text,
+                    hidden_ext,
+                }
             })
             .collect();
-        let lead_text = items.iter().find(|i| i.ei == lead).map(|i| i.text.clone()).unwrap_or_default();
+        let lead_text = items
+            .iter()
+            .find(|i| i.ei == lead)
+            .map(|i| i.text.clone())
+            .unwrap_or_default();
         // the cursor at the end of the name (before a shown extension): a selection replaced would replace different parts of names of
         // different lengths
         let e = self.entry(lead);
-        let at = if e.is_dir() || self.hidden_extension(lead, cx).is_some() { lead_text.len() } else { e.stem_len().min(lead_text.len()) };
+        let at = if e.is_dir() || self.hidden_extension(lead, cx).is_some() {
+            lead_text.len()
+        } else {
+            e.stem_len().min(lead_text.len())
+        };
         // the leading box holds the name in the isolate the row shows it in (issue 3527)
         let (lead_shown, name_at) = crate::rtl::edit_text(&lead_text);
         let (input, sub) = if self.uses_multiline_rename() {
@@ -110,29 +143,37 @@ impl FolderView {
                     .submit_on_enter(true)
                     .default_value(lead_shown.clone())
             });
-            let sub = cx.subscribe_in(&inp, window, |this, state, ev: &InputEvent, window, cx| match ev {
-                InputEvent::Change => {
-                    crate::folder_view::sanitize_textarea_newlines(state, window, cx);
-                    crate::rtl::keep_edit_isolate(state, window, cx);
-                    this.multi_sync(cx);
+            let sub = cx.subscribe_in(&inp, window, |this, state, ev: &InputEvent, window, cx| {
+                match ev {
+                    InputEvent::Change => {
+                        crate::folder_view::sanitize_textarea_newlines(state, window, cx);
+                        crate::rtl::keep_edit_isolate(state, window, cx);
+                        this.multi_sync(cx);
+                    }
+                    InputEvent::PressEnter { .. } => this.commit_multi_rename(window, cx),
+                    // (the box's own menu takes the focus while it is open: that is no leaving)
+                    InputEvent::Blur if !crate::fluent_menu::is_open(cx) => {
+                        this.commit_multi_rename(window, cx)
+                    }
+                    _ => {}
                 }
-                InputEvent::PressEnter { .. } => this.commit_multi_rename(window, cx),
-                // (the box's own menu takes the focus while it is open: that is no leaving)
-                InputEvent::Blur if !crate::fluent_menu::is_open(cx) => this.commit_multi_rename(window, cx),
-                _ => {}
             });
             (RenameInput::Multi(inp), sub)
         } else {
             let inp = cx.new(|cx| InputState::new(window, cx).default_value(lead_shown.clone()));
-            let sub = cx.subscribe_in(&inp, window, |this, state, ev: &InputEvent, window, cx| match ev {
-                InputEvent::Change => {
-                    crate::rtl::keep_edit_isolate(state, window, cx);
-                    this.multi_sync(cx);
+            let sub = cx.subscribe_in(&inp, window, |this, state, ev: &InputEvent, window, cx| {
+                match ev {
+                    InputEvent::Change => {
+                        crate::rtl::keep_edit_isolate(state, window, cx);
+                        this.multi_sync(cx);
+                    }
+                    InputEvent::PressEnter { .. } => this.commit_multi_rename(window, cx),
+                    // (the box's own menu takes the focus while it is open: that is no leaving)
+                    InputEvent::Blur if !crate::fluent_menu::is_open(cx) => {
+                        this.commit_multi_rename(window, cx)
+                    }
+                    _ => {}
                 }
-                InputEvent::PressEnter { .. } => this.commit_multi_rename(window, cx),
-                // (the box's own menu takes the focus while it is open: that is no leaving)
-                InputEvent::Blur if !crate::fluent_menu::is_open(cx) => this.commit_multi_rename(window, cx),
-                _ => {}
             });
             (RenameInput::Single(inp), sub)
         };
@@ -140,21 +181,34 @@ impl FolderView {
         input.focus(window, cx);
         input.set_selected_range(name_at + at..name_at + at, cx);
         self.set_renaming(Some((lead, input)), Some(sub));
-        self.multi = Some(Multi { lead, items, before: lead_text, tokens: false });
+        self.multi = Some(Multi {
+            lead,
+            items,
+            before: lead_text,
+            tokens: false,
+        });
         cx.notify();
         true
     }
 
     /// The leading box changed: the same edit is made in the other names.
     fn multi_sync(&mut self, cx: &mut Context<Self>) {
-        let Some(now) = self.renaming.as_ref().map(|(_, i)| crate::rtl::strip_edit_marks(&crate::folder_view::strip_rename_newlines(&i.value(cx)))) else { return };
+        let Some(now) = self.renaming.as_ref().map(|(_, i)| {
+            crate::rtl::strip_edit_marks(&crate::folder_view::strip_rename_newlines(&i.value(cx)))
+        }) else {
+            return;
+        };
         let Some(m) = self.multi.as_mut() else { return };
         if now == m.before {
             return;
         }
         let edit = rename::edit_between(&m.before, &now);
         for it in &mut m.items {
-            it.text = if it.ei == m.lead { now.clone() } else { rename::apply_edit(&it.text, &edit) };
+            it.text = if it.ei == m.lead {
+                now.clone()
+            } else {
+                rename::apply_edit(&it.text, &edit)
+            };
         }
         m.before = now;
         cx.notify();
@@ -167,22 +221,42 @@ impl FolderView {
         let me = cx.entity().downgrade();
         let row = |label: &'static str, icon: L, token: Token| {
             let me = me.clone();
-            MenuItem::action(crate::i18n::t(label), MenuIcon::Lucide(icon), move |window, cx| {
-                let _ = me.update(cx, |v, cx| v.multi_insert(token, window, cx));
-            })
+            MenuItem::action(
+                crate::i18n::t(label),
+                MenuIcon::Lucide(icon),
+                move |window, cx| {
+                    let _ = me.update(cx, |v, cx| v.multi_insert(token, window, cx));
+                },
+            )
         };
         let items = vec![
             row("Sıra numarası ekle", L::Hash, Token::Number),
             row("Bugünün tarihini ekle", L::Calendar, Token::Today),
             row("Oluşturma tarihini ekle", L::CalendarPlus, Token::Created),
-            row("Değiştirme tarihini ekle", L::CalendarClock, Token::Modified),
+            row(
+                "Değiştirme tarihini ekle",
+                L::CalendarClock,
+                Token::Modified,
+            ),
         ];
-        crate::fluent_menu::show(Menu { quick: Vec::new(), items }, window.mouse_position(), window, cx);
+        crate::fluent_menu::show(
+            Menu {
+                quick: Vec::new(),
+                items,
+            },
+            window.mouse_position(),
+            window,
+            cx,
+        );
     }
 
     fn multi_insert(&mut self, token: Token, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(count) = self.multi.as_ref().map(|m| m.items.len()) else { return };
-        let Some(input) = self.renaming.as_ref().map(|(_, i)| i.clone()) else { return };
+        let Some(count) = self.multi.as_ref().map(|m| m.items.len()) else {
+            return;
+        };
+        let Some(input) = self.renaming.as_ref().map(|(_, i)| i.clone()) else {
+            return;
+        };
         let text = match token {
             // as wide as the last number (01..12, 001..120), at least two digits
             Token::Number => format!("{{n:0{}}}", count.to_string().len().max(2)),
@@ -205,14 +279,18 @@ impl FolderView {
         let Some(m) = self.multi.take() else { return };
         self.set_renaming(None, None);
         window.focus(&self.focus, cx);
-        let Some(dir) = self.parent_of(m.lead).map(|d| d.to_path_buf()) else { return };
+        let Some(dir) = self.parent_of(m.lead).map(|d| d.to_path_buf()) else {
+            return;
+        };
         let fix = cx.global::<crate::settings::Settings>().fix_name_characters;
         let mut pairs: Vec<(String, String)> = Vec::new();
         let mut problems: Vec<String> = Vec::new();
         for it in &m.items {
             let e = self.entry(it.ei);
             let old = e.name.to_string();
-            let shown = m.shown(it.ei, e.modified_ms, e.created_ms).unwrap_or_default();
+            let shown = m
+                .shown(it.ei, e.modified_ms, e.created_ms)
+                .unwrap_or_default();
             let mut text = shown.trim().to_string();
             if fix {
                 text = rename::tidy_name(&text);
@@ -222,7 +300,10 @@ impl FolderView {
                 _ => text,
             };
             if let Err(err) = rename::validate(&new) {
-                problems.push(format!("{old} → {new}: {}", crate::i18n::td(&err.to_string())));
+                problems.push(format!(
+                    "{old} → {new}: {}",
+                    crate::i18n::td(&err.to_string())
+                ));
             }
             pairs.push((old, new));
         }
@@ -232,12 +313,17 @@ impl FolderView {
         // one name for all of them: numbered as File Explorer numbers them, "name (1)", "name (2)"... (discussion 1214); a number that
         // another item of the folder (not one of these) already has is skipped
         let news: Vec<String> = pairs.iter().map(|(_, n)| n.clone()).collect();
-        if let Some(numbered) = rename::number_same_names(&news, |n| !olds.contains(&lower(n)) && dir.join(n).exists()) {
+        if let Some(numbered) =
+            rename::number_same_names(&news, |n| !olds.contains(&lower(n)) && dir.join(n).exists())
+        {
             problems.clear();
             for ((old, new), n) in pairs.iter_mut().zip(numbered) {
                 *new = n;
                 if let Err(err) = rename::validate(new) {
-                    problems.push(format!("{old} → {new}: {}", crate::i18n::td(&err.to_string())));
+                    problems.push(format!(
+                        "{old} → {new}: {}",
+                        crate::i18n::td(&err.to_string())
+                    ));
                 }
             }
         }
@@ -247,9 +333,15 @@ impl FolderView {
                 continue;
             }
             if !seen.insert(lower(new)) {
-                problems.push(format!("{old} → {new}: {}", crate::i18n::td(&RenameError::Duplicate.to_string())));
+                problems.push(format!(
+                    "{old} → {new}: {}",
+                    crate::i18n::td(&RenameError::Duplicate.to_string())
+                ));
             } else if !olds.contains(&lower(new)) && dir.join(new).exists() {
-                problems.push(format!("{old} → {new}: {}", crate::i18n::td(&RenameError::Exists.to_string())));
+                problems.push(format!(
+                    "{old} → {new}: {}",
+                    crate::i18n::td(&RenameError::Exists.to_string())
+                ));
             }
         }
         pairs.retain(|(o, n)| o != n);
@@ -277,7 +369,12 @@ impl FolderView {
             let errors = work.await;
             if !errors.is_empty() {
                 let _ = cx.update(|window, cx| {
-                    crate::prompt::notice(t!("Yeniden adlandır").to_string(), errors.join("\n"), window, cx);
+                    crate::prompt::notice(
+                        t!("Yeniden adlandır").to_string(),
+                        errors.join("\n"),
+                        window,
+                        cx,
+                    );
                 });
             }
         })
@@ -286,7 +383,12 @@ impl FolderView {
     }
 
     /// The name a row shows: while several items are renamed in place, the name an item is getting; else as [`row_name`] says.
-    pub(crate) fn row_label(&self, e: &rf_core::Entry, ext: crate::folder_view::ExtDisplay, renamed: Option<&(std::sync::Arc<str>, std::sync::Arc<str>)>) -> String {
+    pub(crate) fn row_label(
+        &self,
+        e: &rf_core::Entry,
+        ext: crate::folder_view::ExtDisplay,
+        renamed: Option<&(std::sync::Arc<str>, std::sync::Arc<str>)>,
+    ) -> String {
         self.multi
             .as_ref()
             .and_then(|m| m.shown_named(&e.name, e.modified_ms, e.created_ms))
@@ -309,13 +411,21 @@ impl FolderView {
 }
 
 fn rebind_multi_indices(m: &mut Multi, entries: &[rf_core::Entry]) -> bool {
-    let lead_old = m.items.iter().find(|i| i.ei == m.lead).map(|i| i.old.as_str());
-    let Some(lead_idx) = lead_old.and_then(|n| entries.iter().position(|e| e.name.as_ref() == n)) else {
+    let lead_old = m
+        .items
+        .iter()
+        .find(|i| i.ei == m.lead)
+        .map(|i| i.old.as_str());
+    let Some(lead_idx) = lead_old.and_then(|n| entries.iter().position(|e| e.name.as_ref() == n))
+    else {
         return false;
     };
     let mut new_eis = Vec::with_capacity(m.items.len());
     for it in &m.items {
-        let Some(idx) = entries.iter().position(|e| e.name.as_ref() == it.old.as_str()) else {
+        let Some(idx) = entries
+            .iter()
+            .position(|e| e.name.as_ref() == it.old.as_str())
+        else {
             return false;
         };
         new_eis.push(idx as u32);
@@ -342,8 +452,18 @@ mod tests {
         let mut m = Multi {
             lead: 0,
             items: vec![
-                Item { ei: 0, old: "a.txt".into(), text: "x".into(), hidden_ext: None },
-                Item { ei: 1, old: "b.txt".into(), text: "y".into(), hidden_ext: None },
+                Item {
+                    ei: 0,
+                    old: "a.txt".into(),
+                    text: "x".into(),
+                    hidden_ext: None,
+                },
+                Item {
+                    ei: 1,
+                    old: "b.txt".into(),
+                    text: "y".into(),
+                    hidden_ext: None,
+                },
             ],
             before: "x".into(),
             tokens: false,

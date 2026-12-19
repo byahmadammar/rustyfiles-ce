@@ -34,12 +34,12 @@ use gpui_kit::assets::IconName as L;
 use gpui_kit::component::Icon;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use rf_win::dock::DockApp;
 use rf_win::dock::island;
 use rf_win::dock::layout::Rect;
 use rf_win::dock::panel as geo;
 use rf_win::dock::preview::{self, Input, Layout, Machine, Output};
 use rf_win::dock::winops::{self, WinRef};
-use rf_win::dock::DockApp;
 use rf_win::switcher::thumbs::{Dwm, Picture, ThumbSet, probe_size};
 
 use super::backdrop::IslandGlass;
@@ -120,7 +120,8 @@ fn host_g(cx: &mut App) -> &mut PreviewHost {
 }
 
 fn enabled(cx: &App) -> bool {
-    cx.try_global::<Settings>().is_none_or(|s| s.dock_hover_previews)
+    cx.try_global::<Settings>()
+        .is_none_or(|s| s.dock_hover_previews)
 }
 
 /// The pointer is on the icon of a running app (`Some`), or on nothing a preview belongs to (`None`).
@@ -136,7 +137,12 @@ pub fn icon_hover(info: Option<IconInfo>, cx: &mut App) {
             // (the app's list follows which of its windows was in front last; the cards do not)
             let now: Vec<isize> = refs.iter().map(|r| r.hwnd).collect();
             let order = preview::keep_order(host.orders.entry(key.clone()).or_default(), &now);
-            refs.sort_by_key(|r| order.iter().position(|h| *h == r.hwnd).unwrap_or(usize::MAX));
+            refs.sort_by_key(|r| {
+                order
+                    .iter()
+                    .position(|h| *h == r.hwnd)
+                    .unwrap_or(usize::MAX)
+            });
             if refs.is_empty() {
                 host.orders.remove(&key);
             }
@@ -184,7 +190,10 @@ pub fn is_shown(cx: &App) -> bool {
 
 /// The toolkit's id of the window, when it has been made.
 pub fn window_ids(cx: &App) -> Vec<WindowId> {
-    cx.try_global::<PreviewHost>().and_then(|h| h.made.as_ref().map(|m| m.handle.window_id())).into_iter().collect()
+    cx.try_global::<PreviewHost>()
+        .and_then(|h| h.made.as_ref().map(|m| m.handle.window_id()))
+        .into_iter()
+        .collect()
 }
 
 /// The dock ends: the window goes with it.
@@ -224,7 +233,9 @@ fn act(out: Output<String>, cx: &mut App) {
                 // Hiding makes Windows send the window messages at once, and the toolkit answers them by updating the app: the call is
                 // made here, from the message loop and outside any update, as the panels do. Made inside an update it left "RefCell
                 // already borrowed" errors in the log and the toolkit's idea of the window out of step (seen live).
-                let Some((handle, hwnd)) = cx.update(hide_begin) else { return };
+                let Some((handle, hwnd)) = cx.update(hide_begin) else {
+                    return;
+                };
                 geo::hide(hwnd);
                 cx.update(|cx| {
                     let _ = handle.update(cx, |v, window, cx| v.on_hidden(window, cx));
@@ -240,12 +251,17 @@ fn act(out: Output<String>, cx: &mut App) {
 fn rearm(cx: &mut App) {
     let (due, now) = {
         let host = host_g(cx);
-        (host.machine.deadline(), host.t0.elapsed().as_millis() as u64)
+        (
+            host.machine.deadline(),
+            host.t0.elapsed().as_millis() as u64,
+        )
     };
     let timer = due.map(|due| {
         let wait = due.saturating_sub(now);
         cx.spawn(async move |cx| {
-            cx.background_executor().timer(Duration::from_millis(wait)).await;
+            cx.background_executor()
+                .timer(Duration::from_millis(wait))
+                .await;
             cx.update(tick);
         })
     });
@@ -253,7 +269,9 @@ fn rearm(cx: &mut App) {
 }
 
 fn tick(cx: &mut App) {
-    let Some(host) = cx.try_global::<PreviewHost>() else { return };
+    let Some(host) = cx.try_global::<PreviewHost>() else {
+        return;
+    };
     let now = host.t0.elapsed().as_millis() as u64;
     let out = cx.global_mut::<PreviewHost>().machine.tick(now);
     act(out, cx);
@@ -275,19 +293,33 @@ fn on_window_close(cx: &mut App) {
 }
 
 /// The window, made now if it was not. `None` when it cannot be made.
-fn ensure_window(island: &Rc<RefCell<IslandGlass>>, cx: &mut App) -> Option<(WindowHandle<PreviewView>, isize, bool)> {
+fn ensure_window(
+    island: &Rc<RefCell<IslandGlass>>,
+    cx: &mut App,
+) -> Option<(WindowHandle<PreviewView>, isize, bool)> {
     if let Some(m) = cx.try_global::<PreviewHost>().and_then(|h| h.made.as_ref()) {
         return Some((m.handle, m.hwnd, false));
     }
     let (scale, _, glass) = popup_win::anchor_basis(cx)?;
     let display = cx.primary_display().map(|d| d.id());
     let isl = island.clone();
-    let handle = popup_win::open_hidden(preview::layout(&[None], 1000.0).size(), display, glass, scale, on_window_close, move |_, _| PreviewView::new(isl), cx)?;
-    let hwnd = handle.update(cx, |v, window, _| {
-        let h = crate::look::window::hwnd_of(window);
-        v.hwnd = h;
-        h
-    }).ok().filter(|h| *h != 0)?;
+    let handle = popup_win::open_hidden(
+        preview::layout(&[None], 1000.0).size(),
+        display,
+        glass,
+        scale,
+        on_window_close,
+        move |_, _| PreviewView::new(isl),
+        cx,
+    )?;
+    let hwnd = handle
+        .update(cx, |v, window, _| {
+            let h = crate::look::window::hwnd_of(window);
+            v.hwnd = h;
+            h
+        })
+        .ok()
+        .filter(|h| *h != 0)?;
     // never activated: a tool window with no activation on a click (the same styling as the islands), and no frame: the system's round
     // corners and shadow go around what is drawn (`island::make_popup`)
     if let Err(e) = island::make_popup(hwnd) {
@@ -299,43 +331,102 @@ fn ensure_window(island: &Rc<RefCell<IslandGlass>>, cx: &mut App) -> Option<(Win
 
 /// Shows the preview of the app `key` (or swaps to it): its cards, then the window, then the glass and the live pictures.
 fn show_now(key: String, started: Instant, cx: &mut App) {
-    let Some(h) = cx.try_global::<PreviewHost>() else { return };
+    let Some(h) = cx.try_global::<PreviewHost>() else {
+        return;
+    };
     if h.machine.shown() != Some(&key) {
         // closed or swapped meanwhile
         return;
     }
-    let Some(info) = h.info.clone().filter(|i| i.app.key == key) else { return };
+    let Some(info) = h.info.clone().filter(|i| i.app.key == key) else {
+        return;
+    };
     if host::is_fullscreen(cx) {
         dismiss(cx);
         return;
     }
-    let Some((scale, work, glass)) = popup_win::anchor_basis(cx) else { return };
+    let Some((scale, work, glass)) = popup_win::anchor_basis(cx) else {
+        return;
+    };
     let Some((handle, hwnd, made_now)) = ensure_window(&info.glass, cx) else {
         log::warn!("dock: cannot make the hover preview's window");
         return;
     };
-    let alive: Vec<WinRef> = cx.try_global::<PreviewHost>().map(|h| h.refs.iter().copied().filter(|w| w.is_still()).collect()).unwrap_or_default();
+    let alive: Vec<WinRef> = cx
+        .try_global::<PreviewHost>()
+        .map(|h| h.refs.iter().copied().filter(|w| w.is_still()).collect())
+        .unwrap_or_default();
     if alive.is_empty() {
         dismiss(cx);
         return;
     }
     let grid = preview::grid(alive.len(), work.width() as f32 / scale);
-    let cards: Vec<Card> = alive.iter().take(grid.shown).map(|&w| Card { win: w, title: winops::window_title(w.hwnd), minimized: winops::is_minimized(w.hwnd) }).collect();
+    let cards: Vec<Card> = alive
+        .iter()
+        .take(grid.shown)
+        .map(|&w| Card {
+            win: w,
+            title: winops::window_title(w.hwnd),
+            minimized: winops::is_minimized(w.hwnd),
+        })
+        .collect();
     // The card's height follows the window's shape, so the shapes are asked BEFORE the window is sized: each source is registered to the
     // (hidden or shown) preview window for a moment, asked and given back (`probe_size`); the windows that get no card stay unknown.
     let probe_started = Instant::now();
     let mut dwm = Dwm;
-    let mut sources: Vec<Option<(i32, i32)>> = cards.iter().map(|c| probe_size(&mut dwm, hwnd, c.win.hwnd, c.minimized)).collect();
+    let mut sources: Vec<Option<(i32, i32)>> = cards
+        .iter()
+        .map(|c| probe_size(&mut dwm, hwnd, c.win.hwnd, c.minimized))
+        .collect();
     sources.resize(alive.len(), None);
-    let unknown = sources.iter().take(cards.len()).filter(|s| s.is_none()).count();
+    let unknown = sources
+        .iter()
+        .take(cards.len())
+        .filter(|s| s.is_none())
+        .count();
     let probe_took = probe_started.elapsed();
     // Never taller than the room above the dock: a layout that would not fit has its boxes capped (the rows are not cut off).
-    let layout = preview::layout_in(&sources, work.width() as f32 / scale, if host::vertical(cx) { work.height() as f32 / scale } else { preview::room_above(glass.top, scale, host::size_on(host::active(cx), cx), work) });
+    let layout = preview::layout_in(
+        &sources,
+        work.width() as f32 / scale,
+        if host::vertical(cx) {
+            work.height() as f32 / scale
+        } else {
+            preview::room_above(glass.top, scale, host::size_on(host::active(cx), cx), work)
+        },
+    );
     let size = layout.size();
-    let rect = if host::vertical(cx) { preview::beside_icon(info.anchor_x.round() as i32, glass.left, size, scale, host::size_on(host::active(cx), cx), work) } else { preview::above_icon(info.anchor_x.round() as i32, glass.top, size, scale, host::size_on(host::active(cx), cx), work) };
+    let rect = if host::vertical(cx) {
+        preview::beside_icon(
+            info.anchor_x.round() as i32,
+            glass.left,
+            size,
+            scale,
+            host::size_on(host::active(cx), cx),
+            work,
+        )
+    } else {
+        preview::above_icon(
+            info.anchor_x.round() as i32,
+            glass.top,
+            size,
+            scale,
+            host::size_on(host::active(cx), cx),
+            work,
+        )
+    };
     let dark = info.glass.borrow().dark();
     let (count, hidden, anchor) = (cards.len(), grid.hidden, info.anchor_x.round() as i32);
-    let _ = handle.update(cx, |v, _, cx| v.set_cards(cards, layout, info.icon.clone(), info.icon_small.clone(), scale, cx));
+    let _ = handle.update(cx, |v, _, cx| {
+        v.set_cards(
+            cards,
+            layout,
+            info.icon.clone(),
+            info.icon_small.clone(),
+            scale,
+            cx,
+        )
+    });
     let generation = {
         let host = host_g(cx);
         host.generation += 1;
@@ -398,7 +489,9 @@ fn start_looking(generation: u64, cx: &mut App) {
 /// One look of the open preview: the dock hid or the screen changed (close it); the pointer left both the preview and the dock without
 /// the toolkit saying so (the machine's grace starts); a window has closed (its card goes).
 fn look_once(generation: u64, cx: &mut App) -> bool {
-    let Some(h) = cx.try_global::<PreviewHost>() else { return false };
+    let Some(h) = cx.try_global::<PreviewHost>() else {
+        return false;
+    };
     if !h.shown || h.generation != generation {
         return false;
     }
@@ -416,11 +509,29 @@ fn look_once(generation: u64, cx: &mut App) -> bool {
     // the preview, or from an icon up out of the dock's window, is never reported by the toolkit's hover events. Read it here; the
     // machine ignores a repeat of what it already knows.
     if let (Some(cursor), Some((scale, _, glass))) = (geo::cursor(), popup_win::anchor_basis(cx))
-        && { let edge = host::dock_edge(cx); let axes = |r| rf_win::dock::layout::edge_axes(r, edge); let pointer = if host::vertical(cx) { (cursor.1, cursor.0) } else { cursor }; preview::pointer_away(pointer, axes(rect), axes(glass), scale, host::size_on(host::active(cx), cx)) }
+        && {
+            let edge = host::dock_edge(cx);
+            let axes = |r| rf_win::dock::layout::edge_axes(r, edge);
+            let pointer = if host::vertical(cx) {
+                (cursor.1, cursor.0)
+            } else {
+                cursor
+            };
+            preview::pointer_away(
+                pointer,
+                axes(rect),
+                axes(glass),
+                scale,
+                host::size_on(host::active(cx), cx),
+            )
+        }
     {
         feed(Input::Icon(None), cx);
         feed(Input::Preview(false), cx);
-        if cx.try_global::<PreviewHost>().is_none_or(|h| h.generation != generation || h.machine.shown().is_none()) {
+        if cx
+            .try_global::<PreviewHost>()
+            .is_none_or(|h| h.generation != generation || h.machine.shown().is_none())
+        {
             return false;
         }
     }
@@ -454,7 +565,9 @@ fn activate_window(win: WinRef, cx: &mut App) {
         match activate::activate(&mut Win32Ops, hwnd) {
             Outcome::Done => {}
             Outcome::Gone => log::debug!("dock: the window of a preview card is gone"),
-            Outcome::Flashed => log::info!("dock: the window would not come forward; its button flashes"),
+            Outcome::Flashed => {
+                log::info!("dock: the window would not come forward; its button flashes")
+            }
         }
     });
     feed(Input::Click, cx);
@@ -462,7 +575,8 @@ fn activate_window(win: WinRef, cx: &mut App) {
 
 /// Read at the click, so the switch works on a preview that is already open.
 fn middle_closes(cx: &App) -> bool {
-    cx.try_global::<Settings>().is_some_and(|s| s.dock_preview_middle_close)
+    cx.try_global::<Settings>()
+        .is_some_and(|s| s.dock_preview_middle_close)
 }
 
 /// The x of a card, or a middle click on it: the window is asked to close. Its card goes when the window has (the next look).
@@ -519,7 +633,15 @@ impl PreviewView {
 
     /// New cards: whatever pictures the last ones had are let go first (DWM thumbnails are unregistered before the window moves or
     /// changes size, and registered again once it has).
-    fn set_cards(&mut self, cards: Vec<Card>, layout: Layout, icon: Option<Arc<RenderImage>>, icon_small: Option<Arc<RenderImage>>, scale: f32, cx: &mut Context<Self>) {
+    fn set_cards(
+        &mut self,
+        cards: Vec<Card>,
+        layout: Layout,
+        icon: Option<Arc<RenderImage>>,
+        icon_small: Option<Arc<RenderImage>>,
+        scale: f32,
+        cx: &mut Context<Self>,
+    ) {
         self.thumbs = None;
         self.pictures.clear();
         self.cards = cards;
@@ -534,16 +656,29 @@ impl PreviewView {
 
     /// The window is on the screen: the glass goes on, then the live pictures (after the glass, so that nothing of the engine can be
     /// above them). Returns how many cards have a live picture.
-    fn on_shown(&mut self, dark: bool, pointer: Option<(f32, f32)>, cx: &mut Context<Self>) -> usize {
+    fn on_shown(
+        &mut self,
+        dark: bool,
+        pointer: Option<(f32, f32)>,
+        cx: &mut Context<Self>,
+    ) -> usize {
         // The card under a pointer that did not move: after a window was closed with the x the cards are laid out anew under it, and
         // the toolkit reports a card's hover only when the pointer comes onto it (the next card stayed unmarked until the pointer
         // left and came back).
         if self.shown {
-            self.hover = pointer.and_then(|p| self.layout.card_at(p)).filter(|i| *i < self.cards.len());
+            self.hover = pointer
+                .and_then(|p| self.layout.card_at(p))
+                .filter(|i| *i < self.cards.len());
         }
         if self.popup.is_none() && self.shown {
-            self.popup = Some(PopupGlass::start_dock_panel_thin_rim(self.hwnd, dark, rim_cap()));
-            self._watch = Some(glass_watch::watch(cx, |this: &mut Self| this.popup.as_mut()));
+            self.popup = Some(PopupGlass::start_dock_panel_thin_rim(
+                self.hwnd,
+                dark,
+                rim_cap(),
+            ));
+            self._watch = Some(glass_watch::watch(cx, |this: &mut Self| {
+                this.popup.as_mut()
+            }));
         }
         // THE SAME BOX the card is painted with (`Layout::card(i).picture`), in device px. DWM measures its destination from the window's
         // own top left corner. This window has no frame (`island::make_popup`), so that is the client area's corner and the origin
@@ -551,8 +686,18 @@ impl PreviewView {
         // left of their boxes. It is still read, with the window on the screen: a window whose frame came back is then only wrong in
         // its edges, not in its pictures too.
         let origin = thumb_origin(self.hwnd);
-        let boxes: Vec<(isize, bool, Rect)> =
-            self.cards.iter().enumerate().map(|(i, c)| (c.win.hwnd, c.minimized, preview::to_device(self.layout.card(i).picture, self.scale))).collect();
+        let boxes: Vec<(isize, bool, Rect)> = self
+            .cards
+            .iter()
+            .enumerate()
+            .map(|(i, c)| {
+                (
+                    c.win.hwnd,
+                    c.minimized,
+                    preview::to_device(self.layout.card(i).picture, self.scale),
+                )
+            })
+            .collect();
         if let Some(first) = boxes.first() {
             log::info!(
                 "dock: hover preview pictures: {} boxes, the first {}x{} at ({}, {}) in client px, client area starts at {:?} in the window",
@@ -568,7 +713,10 @@ impl PreviewView {
         self.pictures = set.show(&boxes);
         self.thumbs = Some(set);
         cx.notify();
-        self.pictures.iter().filter(|p| matches!(p, Picture::Live(_))).count()
+        self.pictures
+            .iter()
+            .filter(|p| matches!(p, Picture::Live(_)))
+            .count()
     }
 
     /// Hidden: the pictures are unregistered and the glass comes off.
@@ -604,7 +752,11 @@ const RIM_CAP: f32 = 8.0;
 
 /// [`RIM_CAP`], or `RUSTYFILES_PREVIEW_RIM=<css px>` (1 to 44) to compare edges on the screen without a rebuild.
 fn rim_cap() -> f32 {
-    std::env::var("RUSTYFILES_PREVIEW_RIM").ok().and_then(|v| v.trim().parse::<f32>().ok()).filter(|v| (1.0..=44.0).contains(v)).unwrap_or(RIM_CAP)
+    std::env::var("RUSTYFILES_PREVIEW_RIM")
+        .ok()
+        .and_then(|v| v.trim().parse::<f32>().ok())
+        .filter(|v| (1.0..=44.0).contains(v))
+        .unwrap_or(RIM_CAP)
 }
 
 /// Where DWM measures a thumbnail's destination from, relative to the client area: the client area's offset inside the window (the
@@ -629,13 +781,22 @@ impl Render for PreviewView {
         }
         let (pal, _) = host::frame_palette(&self.island, window);
         let dark = pal.mix < 0.5;
-        let fill = glass_watch::dock_panel_fill(dark, self.popup.as_ref().is_none_or(|g| g.fallback()));
+        let fill =
+            glass_watch::dock_panel_fill(dark, self.popup.as_ref().is_none_or(|g| g.fallback()));
         // ONE BACKGROUND: the window's glass. A card has no fill and no outline of its own while it rests (it had both, and one window's
         // preview read as a panel inside a panel); only the card under the pointer is
         // marked, as in Windows' own previews.
-        let (card_hot, secondary, text) = (pal.hover_fill().hsla(), pal.text_secondary().hsla(), pal.text().hsla());
+        let (card_hot, secondary, text) = (
+            pal.hover_fill().hsla(),
+            pal.text_secondary().hsla(),
+            pal.text().hsla(),
+        );
         // (the tile behind the app's large icon, for a window that has no live picture)
-        let icon_tile = if dark { with_alpha(rgb(0x000000).into(), 0.28) } else { with_alpha(rgb(0x000000).into(), 0.10) };
+        let icon_tile = if dark {
+            with_alpha(rgb(0x000000).into(), 0.28)
+        } else {
+            with_alpha(rgb(0x000000).into(), 0.10)
+        };
         let mut root = div()
             .id("hover-preview")
             .relative()
@@ -650,7 +811,11 @@ impl Render for PreviewView {
             let [x, y, w, h] = b.card;
             let live = matches!(self.pictures.get(i), Some(Picture::Live(_)));
             let hot = self.hover == Some(i);
-            let title: SharedString = if card.title.trim().is_empty() { crate::t!("(adsız)").into() } else { card.title.clone().into() };
+            let title: SharedString = if card.title.trim().is_empty() {
+                crate::t!("(adsız)").into()
+            } else {
+                card.title.clone().into()
+            };
             let win = card.win;
             // the picture box: DWM draws the live window in it, on the glass; a window with no live picture shows the app's large icon
             // on a tile of its own
@@ -664,7 +829,11 @@ impl Render for PreviewView {
                 .flex()
                 .items_center()
                 .justify_center()
-                .when(!live, |d| d.bg(icon_tile).when_some(self.icon.clone(), |d, img| d.child(gpui_kit::img(img).size(px(48.)))));
+                .when(!live, |d| {
+                    d.bg(icon_tile).when_some(self.icon.clone(), |d, img| {
+                        d.child(gpui_kit::img(img).size(px(48.)))
+                    })
+                });
             // the title row, above the picture: the small icon, the title, and the x at the card's top right corner, on every card and
             // all the time (not over the picture: DWM's picture is drawn over everything of ours that lies on it)
             let row = div()
@@ -677,7 +846,14 @@ impl Render for PreviewView {
                 .flex()
                 .items_center()
                 .gap(px(6.))
-                .child(div().size(px(16.)).flex_shrink_0().when_some(self.icon_small.clone(), |d, img| d.child(gpui_kit::img(img).size(px(16.)))))
+                .child(
+                    div()
+                        .size(px(16.))
+                        .flex_shrink_0()
+                        .when_some(self.icon_small.clone(), |d, img| {
+                            d.child(gpui_kit::img(img).size(px(16.)))
+                        }),
+                )
                 .child(div().flex_1().min_w_0().truncate().child(title))
                 .child(
                     div()
@@ -690,13 +866,20 @@ impl Render for PreviewView {
                         .rounded_full()
                         .cursor_pointer()
                         .hover(move |s| s.bg(card_hot))
-                        .child(Icon::new(L::X).size(px(12.)).text_color(if hot { text } else { secondary }))
+                        .child(Icon::new(L::X).size(px(12.)).text_color(if hot {
+                            text
+                        } else {
+                            secondary
+                        }))
                         // the press is the x's: the card under it took the click as its own, brought the window forward and closed
                         // the preview, and the x never got it; the window closed only at a second try (issue 132)
-                        .on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| {
-                            cx.stop_propagation();
-                            close_window(win);
-                        })),
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(move |_, _, _, cx| {
+                                cx.stop_propagation();
+                                close_window(win);
+                            }),
+                        ),
                 );
             root = root.child(
                 div()
@@ -709,14 +892,19 @@ impl Render for PreviewView {
                     .rounded(px(7.))
                     .when(hot, |d| d.bg(card_hot))
                     .cursor_pointer()
-                    .on_hover(cx.listener(move |this, on: &bool, _, cx| this.hover_card(i, *on, cx)))
+                    .on_hover(
+                        cx.listener(move |this, on: &bool, _, cx| this.hover_card(i, *on, cx)),
+                    )
                     .on_click(cx.listener(move |_, _, _, cx| activate_window(win, cx)))
                     // on the release, as the taskbar does
-                    .on_mouse_up(MouseButton::Middle, cx.listener(move |_, _, _, cx| {
-                        if middle_closes(cx) {
-                            close_window(win);
-                        }
-                    }))
+                    .on_mouse_up(
+                        MouseButton::Middle,
+                        cx.listener(move |_, _, _, cx| {
+                            if middle_closes(cx) {
+                                close_window(win);
+                            }
+                        }),
+                    )
                     .child(picture_box)
                     .child(row),
             );
@@ -732,11 +920,26 @@ mod tests {
     #[test]
     fn the_previews_are_on_by_default_and_a_file_from_before_them_reads_as_on() {
         assert!(crate::settings::Settings::default().dock_hover_previews);
-        assert!(crate::settings::Settings::parse_lenient_pub("theme = \"dark\"\n").unwrap().dock_hover_previews, "a file from before it: on");
-        let off = crate::settings::Settings { dock_hover_previews: false, ..Default::default() };
-        let back = crate::settings::Settings::parse_lenient_pub(&toml::to_string_pretty(&off).unwrap()).unwrap();
+        assert!(
+            crate::settings::Settings::parse_lenient_pub("theme = \"dark\"\n")
+                .unwrap()
+                .dock_hover_previews,
+            "a file from before it: on"
+        );
+        let off = crate::settings::Settings {
+            dock_hover_previews: false,
+            ..Default::default()
+        };
+        let back =
+            crate::settings::Settings::parse_lenient_pub(&toml::to_string_pretty(&off).unwrap())
+                .unwrap();
         assert!(!back.dock_hover_previews, "off survives a save and a load");
-        assert!(crate::settings::Settings::parse_lenient_pub("dock_hover_previews = \"nein\"\n").unwrap().dock_hover_previews, "a wrong value falls back to the default");
+        assert!(
+            crate::settings::Settings::parse_lenient_pub("dock_hover_previews = \"nein\"\n")
+                .unwrap()
+                .dock_hover_previews,
+            "a wrong value falls back to the default"
+        );
     }
 
     #[test]

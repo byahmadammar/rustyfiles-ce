@@ -12,8 +12,14 @@ use std::sync::atomic::Ordering;
 use windows::Win32::Foundation::{CloseHandle, HANDLE, LPARAM, LRESULT, WAIT_OBJECT_0, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::{CreateEventW, ResetEvent, SetEvent, WaitForSingleObject};
-use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, HOT_KEY_MODIFIERS, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT, RegisterHotKey, VK_CONTROL, VK_LMENU, VK_RMENU, VK_SHIFT};
-use windows::Win32::UI::WindowsAndMessaging::{CallNextHookEx, DispatchMessageW, GetMessageW, HHOOK, KBDLLHOOKSTRUCT, MSG, SetWindowsHookExW, TranslateMessage, WH_KEYBOARD_LL, WM_HOTKEY, WM_KEYDOWN, WM_SYSKEYDOWN};
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    GetAsyncKeyState, HOT_KEY_MODIFIERS, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT,
+    RegisterHotKey, VK_CONTROL, VK_LMENU, VK_RMENU, VK_SHIFT,
+};
+use windows::Win32::UI::WindowsAndMessaging::{
+    CallNextHookEx, DispatchMessageW, GetMessageW, HHOOK, KBDLLHOOKSTRUCT, MSG, SetWindowsHookExW,
+    TranslateMessage, WH_KEYBOARD_LL, WM_HOTKEY, WM_KEYDOWN, WM_SYSKEYDOWN,
+};
 use windows::core::PCWSTR;
 
 use super::{signals, wide};
@@ -29,7 +35,10 @@ pub struct RealHotkey {
 
 impl RealHotkey {
     pub fn new(event_name: &str) -> RealHotkey {
-        RealHotkey { event_name: event_name.to_string(), event: None }
+        RealHotkey {
+            event_name: event_name.to_string(),
+            event: None,
+        }
     }
 }
 
@@ -78,12 +87,23 @@ unsafe extern "system" fn hook_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -
 fn thread_main() {
     // SAFETY: a hotkey with no window belongs to this thread and arrives as WM_HOTKEY in its queue.
     unsafe {
-        let _ = RegisterHotKey(None, HOTKEY_ID, HOT_KEY_MODIFIERS(MOD_CONTROL.0 | MOD_ALT.0 | MOD_SHIFT.0 | MOD_NOREPEAT.0), VK_E);
+        let _ = RegisterHotKey(
+            None,
+            HOTKEY_ID,
+            HOT_KEY_MODIFIERS(MOD_CONTROL.0 | MOD_ALT.0 | MOD_SHIFT.0 | MOD_NOREPEAT.0),
+            VK_E,
+        );
     }
     // SAFETY: `hook_proc` is a plain function; the module handle is this exe's.
     let _hook: Option<HHOOK> = unsafe {
         let module = GetModuleHandleW(None).ok();
-        SetWindowsHookExW(WH_KEYBOARD_LL, Some(hook_proc), module.map(|m| windows::Win32::Foundation::HINSTANCE(m.0)), 0).ok()
+        SetWindowsHookExW(
+            WH_KEYBOARD_LL,
+            Some(hook_proc),
+            module.map(|m| windows::Win32::Foundation::HINSTANCE(m.0)),
+            0,
+        )
+        .ok()
     };
     let mut msg = MSG::default();
     // SAFETY: the standard message loop; it ends only when the process does.
@@ -108,7 +128,8 @@ impl RealHotkey {
         }
         let name = wide(&self.event_name);
         // SAFETY: `name` is NUL-terminated; MANUAL-reset (see the module comment), not signalled.
-        let h = unsafe { CreateEventW(None, true, false, PCWSTR(name.as_ptr())) }.map_err(|e| e.to_string())?;
+        let h = unsafe { CreateEventW(None, true, false, PCWSTR(name.as_ptr())) }
+            .map_err(|e| e.to_string())?;
         signals::WAKE.store(h.0 as isize, Ordering::SeqCst);
         self.event = Some(h.0 as isize);
         Ok(())
@@ -122,15 +143,18 @@ impl Hotkey for RealHotkey {
         }
         self.create_event_only()?;
         let h = HANDLE(self.event.unwrap_or(0) as *mut _);
-        std::thread::Builder::new().name("escape-chord".into()).spawn(thread_main).map_err(|e| {
-            // SAFETY: closing the event just created.
-            unsafe {
-                let _ = CloseHandle(h);
-            }
-            self.event = None;
-            signals::WAKE.store(0, Ordering::SeqCst);
-            e.to_string()
-        })?;
+        std::thread::Builder::new()
+            .name("escape-chord".into())
+            .spawn(thread_main)
+            .map_err(|e| {
+                // SAFETY: closing the event just created.
+                unsafe {
+                    let _ = CloseHandle(h);
+                }
+                self.event = None;
+                signals::WAKE.store(0, Ordering::SeqCst);
+                e.to_string()
+            })?;
         Ok(())
     }
 
@@ -165,7 +189,11 @@ mod tests {
 
     #[test]
     fn the_chord_is_ctrl_shift_and_the_left_alt() {
-        assert!(chord_pressed(&keys(&[VK_CONTROL.0, VK_SHIFT.0, VK_LMENU.0])));
+        assert!(chord_pressed(&keys(&[
+            VK_CONTROL.0,
+            VK_SHIFT.0,
+            VK_LMENU.0
+        ])));
         assert!(!chord_pressed(&keys(&[VK_CONTROL.0, VK_SHIFT.0])));
         assert!(!chord_pressed(&keys(&[VK_CONTROL.0, VK_LMENU.0])));
         assert!(!chord_pressed(&keys(&[VK_SHIFT.0, VK_LMENU.0])));
@@ -175,15 +203,32 @@ mod tests {
     #[test]
     fn altgr_with_shift_is_not_the_chord() {
         // AltGr is reported as Ctrl plus the right Alt: the Turkish Q keyboard types characters with it.
-        assert!(!chord_pressed(&keys(&[VK_CONTROL.0, VK_SHIFT.0, VK_RMENU.0])));
+        assert!(!chord_pressed(&keys(&[
+            VK_CONTROL.0,
+            VK_SHIFT.0,
+            VK_RMENU.0
+        ])));
         // The generic Alt key reads as down for either side; the right one being down rules it out.
-        assert!(!chord_pressed(&keys(&[VK_CONTROL.0, VK_SHIFT.0, VK_LMENU.0, VK_RMENU.0])));
+        assert!(!chord_pressed(&keys(&[
+            VK_CONTROL.0,
+            VK_SHIFT.0,
+            VK_LMENU.0,
+            VK_RMENU.0
+        ])));
     }
 
     #[test]
     fn the_hotkey_backup_only_refuses_altgr() {
         assert!(hotkey_message_counts(&keys(&[])));
-        assert!(hotkey_message_counts(&keys(&[VK_CONTROL.0, VK_SHIFT.0, VK_LMENU.0])));
-        assert!(!hotkey_message_counts(&keys(&[VK_CONTROL.0, VK_SHIFT.0, VK_RMENU.0])));
+        assert!(hotkey_message_counts(&keys(&[
+            VK_CONTROL.0,
+            VK_SHIFT.0,
+            VK_LMENU.0
+        ])));
+        assert!(!hotkey_message_counts(&keys(&[
+            VK_CONTROL.0,
+            VK_SHIFT.0,
+            VK_RMENU.0
+        ])));
     }
 }

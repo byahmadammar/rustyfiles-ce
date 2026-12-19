@@ -93,7 +93,10 @@ pub struct OutputOptions {
 impl Default for OutputOptions {
     fn default() -> Self {
         // silent unless asked otherwise: nothing in tests makes a sound by accident
-        OutputOptions { muted: true, volume: 1.0 }
+        OutputOptions {
+            muted: true,
+            volume: 1.0,
+        }
     }
 }
 
@@ -197,7 +200,11 @@ impl Inner {
         let d = self.dev.lock().unwrap();
         let s = (self.device_secs(&d, r.running, r.pos_zero + r.last) - r.pos_zero).max(0.0);
         let frames = s * d.rate as f64;
-        let silent: f64 = r.silence.iter().map(|&(a, n)| (frames - a as f64).clamp(0.0, n as f64)).sum();
+        let silent: f64 = r
+            .silence
+            .iter()
+            .map(|&(a, n)| (frames - a as f64).clamp(0.0, n as f64))
+            .sum();
         let t = r.cum + (frames - silent) / d.rate as f64;
         let t = t.max(r.last_total());
         r.last = t - r.cum;
@@ -215,14 +222,23 @@ impl Inner {
         let secs = (self.device_secs(&d, r.running, r.pos_zero + r.last) - r.pos_zero).max(0.0);
         let frames = secs * d.rate as f64;
         let silent_total: f64 = r.silence.iter().map(|&(_, n)| n as f64).sum();
-        let silent_played: f64 = r.silence.iter().map(|&(a, n)| (frames - a as f64).clamp(0.0, n as f64)).sum();
+        let silent_played: f64 = r
+            .silence
+            .iter()
+            .map(|&(a, n)| (frames - a as f64).clamp(0.0, n as f64))
+            .sum();
         let heard = frames - silent_played;
         let lost = (r.written as f64 - silent_total - heard).max(0.0);
         let played = (r.cum + heard / d.rate as f64).max(r.last_total());
         // what the old device was given and did not play comes back to the front of the queue
         // (still in the old format), so nothing is skipped and the clock does not jump
         let back = ((lost.round() as usize) * d.channels).min(r.history.len());
-        let tail: Vec<f32> = r.history.iter().skip(r.history.len() - back).copied().collect();
+        let tail: Vec<f32> = r
+            .history
+            .iter()
+            .skip(r.history.len() - back)
+            .copied()
+            .collect();
         for s in tail.into_iter().rev() {
             r.data.push_front(s);
         }
@@ -249,8 +265,15 @@ impl Inner {
             }
             r.data = out.into();
         }
-        c.resampler = (c.in_rate != new.rate).then(|| Resampler::new(c.in_rate, new.rate, new.channels));
-        *d = Dev { clock: SendBox(new.clock.clone()), volume: SendBox(new.volume.clone()), freq: new.freq, rate: new.rate, channels: new.channels };
+        c.resampler =
+            (c.in_rate != new.rate).then(|| Resampler::new(c.in_rate, new.rate, new.channels));
+        *d = Dev {
+            clock: SendBox(new.clock.clone()),
+            volume: SendBox(new.volume.clone()),
+            freq: new.freq,
+            rate: new.rate,
+            channels: new.channels,
+        };
     }
 
     fn apply_mute(&self, volume: &ISimpleAudioVolume) {
@@ -325,8 +348,17 @@ impl AudioOutput {
             }
             Err(_) => return Err(Error::Gpu("audio output: no answer from the device".into())),
         };
-        let inner = inner_slot.lock().unwrap().take().ok_or(Error::Gpu("audio output: not initialised".into()))?;
-        Ok(AudioOutput { inner, cmd: cmd_tx, thread: Mutex::new(Some(thread)), device_name: name })
+        let inner = inner_slot
+            .lock()
+            .unwrap()
+            .take()
+            .ok_or(Error::Gpu("audio output: not initialised".into()))?;
+        Ok(AudioOutput {
+            inner,
+            cmd: cmd_tx,
+            thread: Mutex::new(Some(thread)),
+            device_name: name,
+        })
     }
 
     pub fn device_name(&self) -> &str {
@@ -340,7 +372,9 @@ impl AudioOutput {
     }
 
     pub fn set_volume(&self, v: f32) {
-        self.inner.gain.store(v.clamp(0.0, 1.0).to_bits(), Ordering::Relaxed);
+        self.inner
+            .gain
+            .store(v.clamp(0.0, 1.0).to_bits(), Ordering::Relaxed);
     }
 
     /// Switches the silence of [`OutputOptions::muted`] on or off.
@@ -498,7 +532,11 @@ struct DeviceWatcher {
 
 #[allow(non_snake_case)]
 impl IMMNotificationClient_Impl for DeviceWatcher_Impl {
-    fn OnDeviceStateChanged(&self, _id: &PCWSTR, _state: DEVICE_STATE) -> windows::core::Result<()> {
+    fn OnDeviceStateChanged(
+        &self,
+        _id: &PCWSTR,
+        _state: DEVICE_STATE,
+    ) -> windows::core::Result<()> {
         Ok(())
     }
     fn OnDeviceAdded(&self, _id: &PCWSTR) -> windows::core::Result<()> {
@@ -507,13 +545,22 @@ impl IMMNotificationClient_Impl for DeviceWatcher_Impl {
     fn OnDeviceRemoved(&self, _id: &PCWSTR) -> windows::core::Result<()> {
         Ok(())
     }
-    fn OnDefaultDeviceChanged(&self, flow: EDataFlow, role: ERole, _id: &PCWSTR) -> windows::core::Result<()> {
+    fn OnDefaultDeviceChanged(
+        &self,
+        flow: EDataFlow,
+        role: ERole,
+        _id: &PCWSTR,
+    ) -> windows::core::Result<()> {
         if flow == eRender && role == eConsole {
             self.inner.request_reopen();
         }
         Ok(())
     }
-    fn OnPropertyValueChanged(&self, _id: &PCWSTR, _key: &PROPERTYKEY) -> windows::core::Result<()> {
+    fn OnPropertyValueChanged(
+        &self,
+        _id: &PCWSTR,
+        _key: &PROPERTYKEY,
+    ) -> windows::core::Result<()> {
         Ok(())
     }
 }
@@ -563,10 +610,11 @@ fn open_stream(en: &IMMDeviceEnumerator) -> std::result::Result<Stream, String> 
         let wf = *mix;
         let tag = wf.wFormatTag;
         let bits = wf.wBitsPerSample;
-        let format = if tag == 3 || (tag == 0xFFFE && {
-            let ext = &*(mix as *const WAVEFORMATEXTENSIBLE);
-            ext.SubFormat.data1 == 3
-        }) {
+        let format = if tag == 3
+            || (tag == 0xFFFE && {
+                let ext = &*(mix as *const WAVEFORMATEXTENSIBLE);
+                ext.SubFormat.data1 == 3
+            }) {
             (bits == 32).then_some(SampleFormat::F32)
         } else if tag == 1 || tag == 0xFFFE {
             (bits == 16).then_some(SampleFormat::I16)
@@ -592,13 +640,19 @@ fn open_stream(en: &IMMDeviceEnumerator) -> std::result::Result<Stream, String> 
             Some(f) => (f, AUDCLNT_STREAMFLAGS_EVENTCALLBACK, mix),
             None => (
                 SampleFormat::F32,
-                AUDCLNT_STREAMFLAGS_EVENTCALLBACK | AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY,
+                AUDCLNT_STREAMFLAGS_EVENTCALLBACK
+                    | AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM
+                    | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY,
                 &float_for_any,
             ),
         };
-        if let Err(e) = client.Initialize(AUDCLNT_SHAREMODE_SHARED, flags, 1_000_000, 0, asked, None) {
+        if let Err(e) =
+            client.Initialize(AUDCLNT_SHAREMODE_SHARED, flags, 1_000_000, 0, asked, None)
+        {
             CoTaskMemFree(Some(mix as *const _));
-            return Err(format!("initialize (mix format tag {tag:#x}, {bits} bits): {e}"));
+            return Err(format!(
+                "initialize (mix format tag {tag:#x}, {bits} bits): {e}"
+            ));
         }
         CoTaskMemFree(Some(mix as *const _));
         let event = match CreateEventW(None, false, false, None) {
@@ -626,8 +680,21 @@ fn open_stream(en: &IMMDeviceEnumerator) -> std::result::Result<Stream, String> 
                 Ok(r) => r,
                 Err(e) => return fail("session volume", e),
             };
-            let freq = clock.GetFrequency().map_err(|e| format!("clock frequency: {e}"))? as f64;
-            Ok(Stream { client: client.clone(), render, clock, volume, event, size, rate, channels, format, freq })
+            let freq = clock
+                .GetFrequency()
+                .map_err(|e| format!("clock frequency: {e}"))? as f64;
+            Ok(Stream {
+                client: client.clone(),
+                render,
+                clock,
+                volume,
+                event,
+                size,
+                rate,
+                channels,
+                format,
+                freq,
+            })
         };
         match make() {
             Ok(s) => Ok(s),
@@ -642,7 +709,9 @@ fn open_stream(en: &IMMDeviceEnumerator) -> std::result::Result<Stream, String> 
 /// Whether a WASAPI call failed because the device (or its resources) went away.
 fn device_lost(e: &windows::core::Error) -> bool {
     let c = e.code();
-    c == AUDCLNT_E_DEVICE_INVALIDATED || c == AUDCLNT_E_RESOURCES_INVALIDATED || c == AUDCLNT_E_SERVICE_NOT_RUNNING
+    c == AUDCLNT_E_DEVICE_INVALIDATED
+        || c == AUDCLNT_E_RESOURCES_INVALIDATED
+        || c == AUDCLNT_E_SERVICE_NOT_RUNNING
 }
 
 /// Hands the device up to `max_frames` of what is queued (silence for the rest). `false` when the
@@ -733,13 +802,14 @@ fn render_thread(
     unsafe {
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
     }
-    let en: IMMDeviceEnumerator = match unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL) } {
-        Ok(e) => e,
-        Err(e) => {
-            let _ = init_tx.send(Err(format!("device enumerator: {e}")));
-            return;
-        }
-    };
+    let en: IMMDeviceEnumerator =
+        match unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL) } {
+            Ok(e) => e,
+            Err(e) => {
+                let _ = init_tx.send(Err(format!("device enumerator: {e}")));
+                return;
+            }
+        };
     let first = match open_stream(&en) {
         Ok(s) => s,
         Err(e) => {
@@ -773,8 +843,18 @@ fn render_thread(
             last: 0.0,
             running: false,
         }),
-        conv: Mutex::new(Converter { in_rate: first.rate, in_channels: first.channels, resampler: None }),
-        dev: Mutex::new(Dev { clock: SendBox(first.clock.clone()), volume: SendBox(first.volume.clone()), freq: first.freq, rate: first.rate, channels: first.channels }),
+        conv: Mutex::new(Converter {
+            in_rate: first.rate,
+            in_channels: first.channels,
+            resampler: None,
+        }),
+        dev: Mutex::new(Dev {
+            clock: SendBox(first.clock.clone()),
+            volume: SendBox(first.volume.clone()),
+            freq: first.freq,
+            rate: first.rate,
+            channels: first.channels,
+        }),
         gain: AtomicU32::new(opts.volume.clamp(0.0, 1.0).to_bits()),
         muted: AtomicBool::new(opts.muted),
         qpc_freq: qf.max(1) as f64,
@@ -787,7 +867,10 @@ fn render_thread(
     // silence first: before anything can be played
     inner.apply_mute(&first.volume);
     // follow the default device
-    let watcher: IMMNotificationClient = DeviceWatcher { inner: inner.clone() }.into();
+    let watcher: IMMNotificationClient = DeviceWatcher {
+        inner: inner.clone(),
+    }
+    .into();
     let watching = unsafe { en.RegisterEndpointNotificationCallback(&watcher) }.is_ok();
     *slot.lock().unwrap() = Some(inner.clone());
     let _ = init_tx.send(Ok(String::from("default render device")));
@@ -935,7 +1018,11 @@ fn flush(inner: &Inner, st: &Stream, running: &mut bool) {
         let (freq, rate) = (st.freq, st.rate as f64);
         // sound played so far, with the silence taken out
         let b = (before as f64 / freq - r.pos_zero).max(0.0) * rate;
-        let silent: f64 = r.silence.iter().map(|&(a, n)| (b - a as f64).clamp(0.0, n as f64)).sum();
+        let silent: f64 = r
+            .silence
+            .iter()
+            .map(|&(a, n)| (b - a as f64).clamp(0.0, n as f64))
+            .sum();
         r.cum += (b - silent) / rate;
         r.cum_flush = r.cum;
         r.pos_zero = after as f64 / freq;

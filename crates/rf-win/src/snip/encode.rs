@@ -41,7 +41,14 @@ fn put_i32(v: &mut Vec<u8>, x: i32) {
 }
 
 /// The first 40 bytes both headers start with.
-fn info_header(v: &mut Vec<u8>, size: u32, f: &Frame, bits: u16, compression: u32, image_bytes: u32) {
+fn info_header(
+    v: &mut Vec<u8>,
+    size: u32,
+    f: &Frame,
+    bits: u16,
+    compression: u32,
+    image_bytes: u32,
+) {
     put_u32(v, size);
     put_i32(v, f.width as i32);
     // (positive: the rows are stored bottom-up, as every reader of a clipboard DIB expects)
@@ -116,7 +123,10 @@ pub fn png(f: &Frame) -> Vec<u8> {
     }
     let mut out = Cursor::new(Vec::with_capacity(rgb.len() / 3));
     let enc = PngEncoder::new_with_quality(&mut out, CompressionType::Fast, FilterType::Sub);
-    if enc.write_image(&rgb, f.width, f.height, ExtendedColorType::Rgb8).is_err() {
+    if enc
+        .write_image(&rgb, f.width, f.height, ExtendedColorType::Rgb8)
+        .is_err()
+    {
         return Vec::new();
     }
     out.into_inner()
@@ -132,7 +142,11 @@ pub struct Formats {
 
 impl Formats {
     pub fn of(f: &Frame) -> Formats {
-        Formats { dib: dib(f), dibv5: dibv5(f), png: png(f) }
+        Formats {
+            dib: dib(f),
+            dibv5: dibv5(f),
+            png: png(f),
+        }
     }
 
     /// All three were made.
@@ -150,10 +164,19 @@ mod tests {
         let mut v = Vec::new();
         for y in 0..h {
             for x in 0..w {
-                v.extend_from_slice(&[(x * 7 + 1) as u8, (y * 13 + 2) as u8, (x * 3 + y * 5 + 3) as u8, 255]);
+                v.extend_from_slice(&[
+                    (x * 7 + 1) as u8,
+                    (y * 13 + 2) as u8,
+                    (x * 3 + y * 5 + 3) as u8,
+                    255,
+                ]);
             }
         }
-        Frame { width: w, height: h, bgra: v }
+        Frame {
+            width: w,
+            height: h,
+            bgra: v,
+        }
     }
 
     fn u16_at(b: &[u8], at: usize) -> u16 {
@@ -187,7 +210,11 @@ mod tests {
         let f = sample(5, 3);
         let d = dib(&f);
         assert_eq!(u32_at(&d, 0), 40);
-        assert_eq!((i32_at(&d, 4), i32_at(&d, 8)), (5, 3), "positive height: bottom-up");
+        assert_eq!(
+            (i32_at(&d, 4), i32_at(&d, 8)),
+            (5, 3),
+            "positive height: bottom-up"
+        );
         assert_eq!((u16_at(&d, 12), u16_at(&d, 14)), (1, 24));
         assert_eq!(u32_at(&d, 16), 0, "BI_RGB");
         let stride = 16; // 5 * 3 = 15, padded to 16
@@ -204,11 +231,17 @@ mod tests {
         for (w, h) in [(1, 1), (2, 2), (5, 3), (17, 9), (64, 48)] {
             let f = sample(w, h);
             let bmp = as_bmp_file(&dib(&f), 40);
-            let img = image::load_from_memory_with_format(&bmp, image::ImageFormat::Bmp).unwrap().to_rgb8();
+            let img = image::load_from_memory_with_format(&bmp, image::ImageFormat::Bmp)
+                .unwrap()
+                .to_rgb8();
             assert_eq!((img.width(), img.height()), (w, h));
             for y in 0..h {
                 for x in 0..w {
-                    assert_eq!(img.get_pixel(x, y).0, rgb_of(&f, x, y), "{w}x{h} at {x},{y}");
+                    assert_eq!(
+                        img.get_pixel(x, y).0,
+                        rgb_of(&f, x, y),
+                        "{w}x{h} at {x},{y}"
+                    );
                 }
             }
         }
@@ -223,7 +256,15 @@ mod tests {
         assert_eq!((u16_at(&d, 12), u16_at(&d, 14)), (1, 32));
         assert_eq!(u32_at(&d, 16), 3, "BI_BITFIELDS");
         assert_eq!(u32_at(&d, 20), 4 * 2 * 4);
-        assert_eq!((u32_at(&d, 40), u32_at(&d, 44), u32_at(&d, 48), u32_at(&d, 52)), (0x00FF_0000, 0x0000_FF00, 0x0000_00FF, 0xFF00_0000));
+        assert_eq!(
+            (
+                u32_at(&d, 40),
+                u32_at(&d, 44),
+                u32_at(&d, 48),
+                u32_at(&d, 52)
+            ),
+            (0x00FF_0000, 0x0000_FF00, 0x0000_00FF, 0xFF00_0000)
+        );
         assert_eq!(&d[56..60], b"BGRs", "LCS_sRGB, little-endian");
         assert_eq!(u32_at(&d, 108), 4);
         assert_eq!(d.len(), 124 + 4 * 2 * 4);
@@ -237,7 +278,9 @@ mod tests {
         for (w, h) in [(1, 1), (3, 2), (17, 9), (64, 48)] {
             let f = sample(w, h);
             let bmp = as_bmp_file(&dibv5(&f), 124);
-            let img = image::load_from_memory_with_format(&bmp, image::ImageFormat::Bmp).unwrap().to_rgba8();
+            let img = image::load_from_memory_with_format(&bmp, image::ImageFormat::Bmp)
+                .unwrap()
+                .to_rgba8();
             assert_eq!((img.width(), img.height()), (w, h));
             for y in 0..h {
                 for x in 0..w {
@@ -260,7 +303,12 @@ mod tests {
                 let row = 3 - y; // stored bottom-up
                 let at = 124 + ((row * 6 + x) * 4) as usize;
                 let px = u32_at(&d, at);
-                let (r, g, b, a) = ((px >> 16) as u8, (px >> 8) as u8, px as u8, (px >> 24) as u8);
+                let (r, g, b, a) = (
+                    (px >> 16) as u8,
+                    (px >> 8) as u8,
+                    px as u8,
+                    (px >> 24) as u8,
+                );
                 let want = f.pixel(x, y);
                 assert_eq!([b, g, r, a], want);
             }
@@ -273,11 +321,17 @@ mod tests {
             let f = sample(w, h);
             let bytes = png(&f);
             assert_eq!(&bytes[..8], b"\x89PNG\r\n\x1a\n");
-            let img = image::load_from_memory_with_format(&bytes, image::ImageFormat::Png).unwrap().to_rgb8();
+            let img = image::load_from_memory_with_format(&bytes, image::ImageFormat::Png)
+                .unwrap()
+                .to_rgb8();
             assert_eq!((img.width(), img.height()), (w, h));
             for y in 0..h {
                 for x in 0..w {
-                    assert_eq!(img.get_pixel(x, y).0, rgb_of(&f, x, y), "{w}x{h} at {x},{y}");
+                    assert_eq!(
+                        img.get_pixel(x, y).0,
+                        rgb_of(&f, x, y),
+                        "{w}x{h} at {x},{y}"
+                    );
                 }
             }
         }
@@ -285,10 +339,18 @@ mod tests {
 
     #[test]
     fn an_inconsistent_frame_makes_nothing() {
-        let bad = Frame { width: 4, height: 4, bgra: vec![0; 10] };
+        let bad = Frame {
+            width: 4,
+            height: 4,
+            bgra: vec![0; 10],
+        };
         assert!(dib(&bad).is_empty() && dibv5(&bad).is_empty() && png(&bad).is_empty());
         assert!(!Formats::of(&bad).is_complete());
-        let empty = Frame { width: 0, height: 0, bgra: Vec::new() };
+        let empty = Frame {
+            width: 0,
+            height: 0,
+            bgra: Vec::new(),
+        };
         assert!(dib(&empty).is_empty());
         assert!(Formats::of(&sample(3, 3)).is_complete());
     }

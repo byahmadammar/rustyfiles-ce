@@ -38,8 +38,18 @@ pub(crate) fn control(p: &Palette, s: &Settings, cx: &mut App) -> AnyElement {
         .gap_3()
         .items_center()
         .child(slider)
-        .child(div().w(px(44.)).flex_shrink_0().text_right().text_sm().text_color(p.text_secondary).child(value.percent_text(crate::i18n::is_tr())))
-        .child(button("dock-size-reset", p, t!("Sıfırla"), |_, cx| reset(cx)))
+        .child(
+            div()
+                .w(px(44.))
+                .flex_shrink_0()
+                .text_right()
+                .text_sm()
+                .text_color(p.text_secondary)
+                .child(value.percent_text(crate::i18n::is_tr())),
+        )
+        .child(button("dock-size-reset", p, t!("Sıfırla"), |_, cx| {
+            reset(cx)
+        }))
         .into_any_element()
 }
 
@@ -92,14 +102,20 @@ fn send(permille: u16, released: bool, cx: &App) {
     if !cx.global::<Settings>().dock_enabled || !super::control::may_send_size() {
         return;
     }
-    enqueue(Msg { stamp: next_stamp(), permille, released });
+    enqueue(Msg {
+        stamp: next_stamp(),
+        permille,
+        released,
+    });
 }
 
 /// A stamp that is later than every stamp this process made before: the time in milliseconds, or one more than the last when the clock
 /// has not moved (or went back).
 fn next_stamp() -> u64 {
     static LAST: Mutex<u64> = Mutex::new(0);
-    let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64);
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as u64);
     let mut last = LAST.lock().unwrap_or_else(|p| p.into_inner());
     *last = now.max(*last + 1);
     *last
@@ -110,7 +126,9 @@ static WORKER: Once = Once::new();
 
 fn enqueue(m: Msg) {
     WORKER.call_once(|| {
-        let _ = std::thread::Builder::new().name("rf-dock-size".into()).spawn(worker);
+        let _ = std::thread::Builder::new()
+            .name("rf-dock-size".into())
+            .spawn(worker);
     });
     OUTBOX.0.lock().unwrap_or_else(|p| p.into_inner()).push(m);
     OUTBOX.1.notify_one();
@@ -175,7 +193,10 @@ mod tests {
         assert_eq!(DockSizePref::at_position(0).permille(), 500);
         assert_eq!(DockSizePref::at_position(spec.max).permille(), 1500);
         assert_eq!(DockSizePref::at_position(7), DockSizePref::default());
-        assert!(spec.release.is_some(), "the end of a drag is what the dock waits for");
+        assert!(
+            spec.release.is_some(),
+            "the end of a drag is what the dock waits for"
+        );
         assert!(spec.big > 0 && spec.big <= spec.max);
         assert!(SLIDER_ID > 4, "the HyperGlass sliders are 0..=4");
     }

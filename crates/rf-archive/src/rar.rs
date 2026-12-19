@@ -21,14 +21,20 @@ fn open(path: &Path, opts: &Options) -> Result<rarchive::Archive> {
 fn extractable(path: &Path, opts: &Options) -> Result<rarchive::Archive> {
     let a = open(path, opts)?;
     if let Some((e, why)) = a.unsupported() {
-        return Err(anyhow!("{} (\"{}\")", crate::own::describe(&why), crate::own::display_name(e)));
+        return Err(anyhow!(
+            "{} (\"{}\")",
+            crate::own::describe(&why),
+            crate::own::display_name(e)
+        ));
     }
     Ok(a)
 }
 
 /// Verifies the password up front (wrong ones are refused before anything is written).
 pub fn check_password(path: &Path, opts: &Options) -> Result<()> {
-    extractable(path, opts)?.verify_password().map_err(crate::own::map_err)
+    extractable(path, opts)?
+        .verify_password()
+        .map_err(crate::own::map_err)
 }
 
 /// The members. Works also for archives that can't be extracted (their names still show).
@@ -37,7 +43,11 @@ pub fn list(path: &Path, opts: &Options) -> Result<Vec<ArchiveEntry>> {
     // legacy (OEM) names and DOS-only times, which RAR 1.5-4 archives mostly have
     Ok(super::own_entries(&a)
         .into_iter()
-        .map(|e| ArchiveEntry { size: if e.is_dir { 0 } else { e.size }, packed: if e.is_dir { 0 } else { e.packed }, ..e })
+        .map(|e| ArchiveEntry {
+            size: if e.is_dir { 0 } else { e.size },
+            packed: if e.is_dir { 0 } else { e.packed },
+            ..e
+        })
         .collect())
 }
 

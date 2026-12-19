@@ -21,7 +21,11 @@ struct State {
     written: Option<Instant>,
 }
 
-static STATE: Mutex<State> = Mutex::new(State { loaded: false, list: Vec::new(), written: None });
+static STATE: Mutex<State> = Mutex::new(State {
+    loaded: false,
+    list: Vec::new(),
+    written: None,
+});
 
 fn path() -> Option<PathBuf> {
     crate::settings::app_dir().map(|d| d.join(recents::FILE))
@@ -32,7 +36,9 @@ pub fn ensure_loaded() {
     if STATE.lock().unwrap_or_else(|p| p.into_inner()).loaded {
         return;
     }
-    let read = path().map(|p| recents::load(&p, |f| f.exists())).unwrap_or_default();
+    let read = path()
+        .map(|p| recents::load(&p, |f| f.exists()))
+        .unwrap_or_default();
     let mut st = STATE.lock().unwrap_or_else(|p| p.into_inner());
     if !st.loaded {
         st.loaded = true;
@@ -48,7 +54,10 @@ pub fn ensure_loaded() {
 }
 
 fn now_ms() -> u64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
 }
 
 /// Whether a change is written now: an app that came in at once, a new order only when the last write is old enough. Pure.
@@ -63,7 +72,11 @@ fn writes_now(noted: Noted, since_last: Option<Duration>) -> bool {
 /// `items` (the island's, as shaped by the settings) with the recent apps placed in, after their running apps were noted.
 /// `elsewhere`: the keys of the apps that run on any monitor, so that an app running on another dock is not offered as recent.
 /// Before the file is read nothing is placed (the next refresh has it).
-pub fn with_recents(items: Vec<DockItem>, elsewhere: &[String], cx: &gpui_kit::App) -> Vec<DockItem> {
+pub fn with_recents(
+    items: Vec<DockItem>,
+    elsewhere: &[String],
+    cx: &gpui_kit::App,
+) -> Vec<DockItem> {
     let (recent, to_write) = {
         let mut st = STATE.lock().unwrap_or_else(|p| p.into_inner());
         if !st.loaded {
@@ -74,7 +87,10 @@ pub fn with_recents(items: Vec<DockItem>, elsewhere: &[String], cx: &gpui_kit::A
         if write {
             st.written = Some(Instant::now());
         }
-        (recents::idle(&st.list, &items, elsewhere, recents::SHOWN), write.then(|| st.list.clone()))
+        (
+            recents::idle(&st.list, &items, elsewhere, recents::SHOWN),
+            write.then(|| st.list.clone()),
+        )
     };
     if let (Some(list), Some(path)) = (to_write, path()) {
         cx.background_executor()

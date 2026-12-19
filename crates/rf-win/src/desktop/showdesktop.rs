@@ -33,7 +33,10 @@ pub struct Driver<O: WindowOps> {
 
 impl<O: WindowOps> Driver<O> {
     pub fn new(ops: O) -> Driver<O> {
-        Driver { ops, state: State::default() }
+        Driver {
+            ops,
+            state: State::default(),
+        }
     }
 
     /// Something we minimized has not been brought back.
@@ -43,7 +46,10 @@ impl<O: WindowOps> Driver<O> {
 
     fn run(&self, action: Action) {
         match action {
-            Action::Minimize { windows, raise_desktop } => {
+            Action::Minimize {
+                windows,
+                raise_desktop,
+            } => {
                 for h in windows {
                     self.ops.minimize(h);
                 }
@@ -51,7 +57,10 @@ impl<O: WindowOps> Driver<O> {
                     self.ops.raise_desktop(true);
                 }
             }
-            Action::Restore { windows, lower_desktop } => {
+            Action::Restore {
+                windows,
+                lower_desktop,
+            } => {
                 // (the desktop goes down first, so that the windows come back above it and not under it)
                 if lower_desktop {
                     self.ops.raise_desktop(false);
@@ -102,7 +111,9 @@ pub fn explorer_running() -> bool {
 /// Explorer's own Show Desktop (what Win+D does there): every program goes, including those with no minimize box, whose window the
 /// desktop is put above. Done again, it brings them back. Only with Explorer as the shell; call from a thread of its own (COM).
 pub fn explorer_toggle_desktop() -> windows::core::Result<()> {
-    use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx};
+    use windows::Win32::System::Com::{
+        CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx,
+    };
     use windows::Win32::UI::Shell::{IShellDispatch4, Shell};
     unsafe {
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
@@ -120,16 +131,30 @@ impl WindowOps for SystemOps {
         use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
         use windows::Win32::System::Threading::GetCurrentProcessId;
         use windows::Win32::UI::WindowsAndMessaging::{
-            GW_OWNER, GWL_EXSTYLE, GWL_STYLE, GetClassNameW, GetWindow, GetWindowLongPtrW, GetWindowThreadProcessId, IsIconic, IsWindowVisible, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW, WS_MINIMIZEBOX,
+            GW_OWNER, GWL_EXSTYLE, GWL_STYLE, GetClassNameW, GetWindow, GetWindowLongPtrW,
+            GetWindowThreadProcessId, IsIconic, IsWindowVisible, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
+            WS_MINIMIZEBOX,
         };
         let own_pid = unsafe { GetCurrentProcessId() };
         super::cover::visible_order()
             .into_iter()
             .map(|h| {
                 let w = HWND(h as *mut _);
-                let (ex, style) = unsafe { (GetWindowLongPtrW(w, GWL_EXSTYLE) as u32, GetWindowLongPtrW(w, GWL_STYLE) as u32) };
+                let (ex, style) = unsafe {
+                    (
+                        GetWindowLongPtrW(w, GWL_EXSTYLE) as u32,
+                        GetWindowLongPtrW(w, GWL_STYLE) as u32,
+                    )
+                };
                 let mut cloaked = 0u32;
-                let _ = unsafe { DwmGetWindowAttribute(w, DWMWA_CLOAKED, &mut cloaked as *mut u32 as *mut _, size_of::<u32>() as u32) };
+                let _ = unsafe {
+                    DwmGetWindowAttribute(
+                        w,
+                        DWMWA_CLOAKED,
+                        &mut cloaked as *mut u32 as *mut _,
+                        size_of::<u32>() as u32,
+                    )
+                };
                 let mut pid = 0u32;
                 unsafe { GetWindowThreadProcessId(w, Some(&mut pid)) };
                 let mut class = [0u16; 128];
@@ -159,7 +184,11 @@ impl WindowOps for SystemOps {
             .map(|&h| {
                 let w = HWND(h as *mut _);
                 let exists = unsafe { IsWindow(Some(w)) }.as_bool();
-                Now { hwnd: h, exists, minimized: exists && unsafe { IsIconic(w) }.as_bool() }
+                Now {
+                    hwnd: h,
+                    exists,
+                    minimized: exists && unsafe { IsIconic(w) }.as_bool(),
+                }
             })
             .collect()
     }
@@ -199,9 +228,14 @@ impl WindowOps for SystemOps {
 pub fn order_now(top_to_bottom: &[Hwnd]) {
     use windows::Win32::Foundation::HWND;
     use windows::Win32::UI::WindowsAndMessaging::{
-        HWND_TOP, IsWindow, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetForegroundWindow, SetWindowPos,
+        HWND_TOP, IsWindow, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+        SetForegroundWindow, SetWindowPos,
     };
-    let hwnds: Vec<HWND> = top_to_bottom.iter().map(|&h| HWND(h as *mut _)).filter(|&h| unsafe { IsWindow(Some(h)) }.as_bool()).collect();
+    let hwnds: Vec<HWND> = top_to_bottom
+        .iter()
+        .map(|&h| HWND(h as *mut _))
+        .filter(|&h| unsafe { IsWindow(Some(h)) }.as_bool())
+        .collect();
     let Some(&top) = hwnds.first() else { return };
     let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS;
     unsafe {
@@ -226,8 +260,23 @@ mod tests {
 
     impl Fake {
         fn new(handles: &[Hwnd]) -> Fake {
-            let z = handles.iter().map(|&h| Win { hwnd: h, visible: true, cloaked: false, tool_window: false, minimizable: true, minimized: false, ours: false, shell: false }).collect();
-            Fake { z: RefCell::new(z), log: RefCell::new(Vec::new()) }
+            let z = handles
+                .iter()
+                .map(|&h| Win {
+                    hwnd: h,
+                    visible: true,
+                    cloaked: false,
+                    tool_window: false,
+                    minimizable: true,
+                    minimized: false,
+                    ours: false,
+                    shell: false,
+                })
+                .collect();
+            Fake {
+                z: RefCell::new(z),
+                log: RefCell::new(Vec::new()),
+            }
         }
         fn set(&self, h: Hwnd, f: impl FnOnce(&mut Win)) {
             if let Some(w) = self.z.borrow_mut().iter_mut().find(|w| w.hwnd == h) {
@@ -245,7 +294,23 @@ mod tests {
         }
         fn now(&self, windows: &[Hwnd]) -> Vec<Now> {
             let z = self.z.borrow();
-            windows.iter().map(|&h| z.iter().find(|w| w.hwnd == h).map_or(Now { hwnd: h, exists: false, minimized: false }, |w| Now { hwnd: h, exists: true, minimized: w.minimized })).collect()
+            windows
+                .iter()
+                .map(|&h| {
+                    z.iter().find(|w| w.hwnd == h).map_or(
+                        Now {
+                            hwnd: h,
+                            exists: false,
+                            minimized: false,
+                        },
+                        |w| Now {
+                            hwnd: h,
+                            exists: true,
+                            minimized: w.minimized,
+                        },
+                    )
+                })
+                .collect()
         }
         fn minimize(&self, hwnd: Hwnd) {
             self.log.borrow_mut().push(format!("min {hwnd}"));
@@ -256,10 +321,14 @@ mod tests {
             self.set(hwnd, |w| w.minimized = false);
         }
         fn order(&self, top_to_bottom: &[Hwnd]) {
-            self.log.borrow_mut().push(format!("order {top_to_bottom:?}"));
+            self.log
+                .borrow_mut()
+                .push(format!("order {top_to_bottom:?}"));
         }
         fn raise_desktop(&self, raised: bool) {
-            self.log.borrow_mut().push(format!("desktop {}", if raised { "up" } else { "down" }));
+            self.log
+                .borrow_mut()
+                .push(format!("desktop {}", if raised { "up" } else { "down" }));
         }
     }
 
@@ -270,7 +339,16 @@ mod tests {
         assert_eq!(d.ops.log(), ["min 10", "min 20", "min 30", "desktop up"]);
         assert!(d.showing());
         d.toggle_show_desktop();
-        assert_eq!(d.ops.log()[4..], ["desktop down", "restore 30", "restore 20", "restore 10", "order [10, 20, 30]"]);
+        assert_eq!(
+            d.ops.log()[4..],
+            [
+                "desktop down",
+                "restore 30",
+                "restore 20",
+                "restore 10",
+                "order [10, 20, 30]"
+            ]
+        );
         assert!(!d.showing());
         assert!(d.ops.z_order().iter().all(|w| !w.minimized));
     }

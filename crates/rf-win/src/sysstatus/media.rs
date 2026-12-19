@@ -25,7 +25,8 @@ use std::time::Duration;
 
 use windows::Foundation::TypedEventHandler;
 use windows::Media::Control::{
-    GlobalSystemMediaTransportControlsSession, GlobalSystemMediaTransportControlsSessionManager, GlobalSystemMediaTransportControlsSessionPlaybackStatus,
+    GlobalSystemMediaTransportControlsSession, GlobalSystemMediaTransportControlsSessionManager,
+    GlobalSystemMediaTransportControlsSessionPlaybackStatus,
 };
 use windows::Storage::Streams::{DataReader, IRandomAccessStreamReference};
 
@@ -93,29 +94,53 @@ pub struct Timeline {
 impl Timeline {
     /// The position at `now`, never past the end.
     pub fn position_at(&self, now: std::time::Instant, playing: bool) -> u64 {
-        let moved = if playing { now.saturating_duration_since(self.at).as_millis() as u64 } else { 0 };
+        let moved = if playing {
+            now.saturating_duration_since(self.at).as_millis() as u64
+        } else {
+            0
+        };
         (self.position_ms + moved).min(self.duration_ms)
     }
 
     /// The share of the track that has played at `now`, 0.0 to 1.0.
     pub fn fraction_at(&self, now: std::time::Instant, playing: bool) -> f32 {
-        if self.duration_ms == 0 { 0.0 } else { self.position_at(now, playing) as f32 / self.duration_ms as f32 }
+        if self.duration_ms == 0 {
+            0.0
+        } else {
+            self.position_at(now, playing) as f32 / self.duration_ms as f32
+        }
     }
 }
 
 /// A timeline from what a session tells, in its own units (100 ns): the track's start and end, the position, and how long ago
 /// that position was true (`age`; negative or unknown counts as now). `None` for a session that tells no length (a live stream, a
 /// program that fills nothing in).
-pub fn timeline_of(start: i64, end: i64, position: i64, age: i64, now: std::time::Instant) -> Option<Timeline> {
+pub fn timeline_of(
+    start: i64,
+    end: i64,
+    position: i64,
+    age: i64,
+    now: std::time::Instant,
+) -> Option<Timeline> {
     let length = end.checked_sub(start).filter(|l| *l > 0)?;
-    let at = now.checked_sub(Duration::from_nanos(age.max(0) as u64 * 100)).unwrap_or(now);
-    Some(Timeline { duration_ms: (length / 10_000) as u64, position_ms: ((position - start).clamp(0, length) / 10_000) as u64, at })
+    let at = now
+        .checked_sub(Duration::from_nanos(age.max(0) as u64 * 100))
+        .unwrap_or(now);
+    Some(Timeline {
+        duration_ms: (length / 10_000) as u64,
+        position_ms: ((position - start).clamp(0, length) / 10_000) as u64,
+        at,
+    })
 }
 
 /// A time as a player writes it: "0:07", "3:25", "1:02:45".
 pub fn clock(ms: u64) -> String {
     let s = ms / 1000;
-    if s >= 3600 { format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60) } else { format!("{}:{:02}", s / 60, s % 60) }
+    if s >= 3600 {
+        format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60)
+    } else {
+        format!("{}:{:02}", s / 60, s % 60)
+    }
 }
 
 /// What the three buttons do.
@@ -154,7 +179,10 @@ pub struct ArtState {
 
 impl ArtState {
     pub fn new() -> Self {
-        ArtState { next_id: 1, ..Default::default() }
+        ArtState {
+            next_id: 1,
+            ..Default::default()
+        }
     }
 
     /// The picture to show now.
@@ -217,9 +245,17 @@ pub fn app_name(aumid: &str) -> String {
     // a path ("C:\Program Files\...\app.exe")
     let tail = tail.rsplit(['\\', '/']).next().unwrap_or(tail);
     let lower = tail.to_ascii_lowercase();
-    let tail = if lower.ends_with(".exe") { &tail[..tail.len() - 4] } else { tail };
+    let tail = if lower.ends_with(".exe") {
+        &tail[..tail.len() - 4]
+    } else {
+        tail
+    };
     // a family name with no app id ("Name_hash"): drop the hash
-    let tail = if s.contains('!') { tail } else { tail.split('_').next().unwrap_or(tail) };
+    let tail = if s.contains('!') {
+        tail
+    } else {
+        tail.split('_').next().unwrap_or(tail)
+    };
     let name = tail.rsplit('.').find(|p| !p.is_empty()).unwrap_or(tail);
     let mut chars = name.chars();
     match chars.next() {
@@ -242,7 +278,11 @@ pub fn decode_artwork(bytes: &[u8], size: u32, id: u64) -> Option<Artwork> {
     let fitted = img.resize_to_fill(size, size, image::imageops::FilterType::Triangle);
     let mut rgba = fitted.to_rgba8().into_raw();
     rgba_to_bgra(&mut rgba);
-    Some(Artwork { size, bgra: rgba, id })
+    Some(Artwork {
+        size,
+        bgra: rgba,
+        id,
+    })
 }
 
 // ------------------------------------------------------------------ the thread
@@ -280,72 +320,88 @@ impl Media {
 pub fn subscribe(callback: impl Fn(&MediaSnapshot) + Send + Sync + 'static) -> Media {
     let (tx, rx) = channel::<Msg>();
     let wake = tx.clone();
-    let spawned = std::thread::Builder::new().name("rf-media".into()).spawn(move || {
-        init_mta();
-        let Some(mgr) = manager() else {
-            callback(&MediaSnapshot::default());
-            return;
-        };
-        let poke = || {
-            let tx = wake.clone();
-            move || {
-                let _ = tx.send(Msg::Read);
-            }
-        };
-        let (a, b) = (poke(), poke());
-        let t_sessions = mgr
-            .SessionsChanged(&TypedEventHandler::new(move |_, _| {
-                a();
-                Ok(())
-            }))
-            .ok();
-        let t_current = mgr
-            .CurrentSessionChanged(&TypedEventHandler::new(move |_, _| {
-                b();
-                Ok(())
-            }))
-            .ok();
-        let mut state = Reader { wake: wake.clone(), current: None, art: ArtState::new(), pick: None };
-        let mut last: Option<MediaSnapshot> = None;
-        let tell = |s: MediaSnapshot, last: &mut Option<MediaSnapshot>| {
-            if last.as_ref() != Some(&s) {
-                callback(&s);
-                *last = Some(s);
-            }
-        };
-        tell(state.read(&mgr), &mut last);
-        'run: while let Ok(msg) = rx.recv() {
-            match msg {
-                Msg::Quit => break,
-                Msg::Transport(t) => {
-                    state.send(t);
-                    continue;
+    let spawned = std::thread::Builder::new()
+        .name("rf-media".into())
+        .spawn(move || {
+            init_mta();
+            let Some(mgr) = manager() else {
+                callback(&MediaSnapshot::default());
+                return;
+            };
+            let poke = || {
+                let tx = wake.clone();
+                move || {
+                    let _ = tx.send(Msg::Read);
                 }
-                Msg::NextSource => state.turn(&mgr),
-                Msg::Read => {}
-            }
-            loop {
-                match rx.recv_timeout(BURST) {
-                    Ok(Msg::Quit) => break 'run,
-                    Ok(Msg::Transport(t)) => state.send(t),
-                    Ok(Msg::NextSource) => state.turn(&mgr),
-                    Ok(Msg::Read) => continue,
-                    Err(_) => break,
+            };
+            let (a, b) = (poke(), poke());
+            let t_sessions = mgr
+                .SessionsChanged(&TypedEventHandler::new(move |_, _| {
+                    a();
+                    Ok(())
+                }))
+                .ok();
+            let t_current = mgr
+                .CurrentSessionChanged(&TypedEventHandler::new(move |_, _| {
+                    b();
+                    Ok(())
+                }))
+                .ok();
+            let mut state = Reader {
+                wake: wake.clone(),
+                current: None,
+                art: ArtState::new(),
+                pick: None,
+            };
+            let mut last: Option<MediaSnapshot> = None;
+            let tell = |s: MediaSnapshot, last: &mut Option<MediaSnapshot>| {
+                if last.as_ref() != Some(&s) {
+                    callback(&s);
+                    *last = Some(s);
                 }
-            }
+            };
             tell(state.read(&mgr), &mut last);
-        }
-        state.leave();
-        take_off(&mgr, t_sessions, t_current);
-    });
+            'run: while let Ok(msg) = rx.recv() {
+                match msg {
+                    Msg::Quit => break,
+                    Msg::Transport(t) => {
+                        state.send(t);
+                        continue;
+                    }
+                    Msg::NextSource => state.turn(&mgr),
+                    Msg::Read => {}
+                }
+                loop {
+                    match rx.recv_timeout(BURST) {
+                        Ok(Msg::Quit) => break 'run,
+                        Ok(Msg::Transport(t)) => state.send(t),
+                        Ok(Msg::NextSource) => state.turn(&mgr),
+                        Ok(Msg::Read) => continue,
+                        Err(_) => break,
+                    }
+                }
+                tell(state.read(&mgr), &mut last);
+            }
+            state.leave();
+            take_off(&mgr, t_sessions, t_current);
+        });
     if let Err(e) = spawned {
         log::warn!("media: the thread did not start: {e}");
     }
     let quit = tx.clone();
-    Media { tx, _end: Subscription::new(move || { let _ = quit.send(Msg::Quit); }) }
+    Media {
+        tx,
+        _end: Subscription::new(move || {
+            let _ = quit.send(Msg::Quit);
+        }),
+    }
 }
 
-fn take_off(mgr: &GlobalSystemMediaTransportControlsSessionManager, sessions: Option<i64>, current: Option<i64>) {
+fn take_off(
+    mgr: &GlobalSystemMediaTransportControlsSessionManager,
+    sessions: Option<i64>,
+    current: Option<i64>,
+) {
     if let Some(t) = sessions {
         let _ = mgr.RemoveSessionsChanged(t);
     }
@@ -355,28 +411,47 @@ fn take_off(mgr: &GlobalSystemMediaTransportControlsSessionManager, sessions: Op
 }
 
 fn manager() -> Option<GlobalSystemMediaTransportControlsSessionManager> {
-    GlobalSystemMediaTransportControlsSessionManager::RequestAsync().ok()?.join().ok()
+    GlobalSystemMediaTransportControlsSessionManager::RequestAsync()
+        .ok()?
+        .join()
+        .ok()
 }
 
 /// Reads once on the calling thread (a probe). Blocks.
 pub fn read_once() -> MediaSnapshot {
     init_mta();
-    let Some(mgr) = manager() else { return MediaSnapshot::default() };
+    let Some(mgr) = manager() else {
+        return MediaSnapshot::default();
+    };
     let (tx, _rx) = channel::<Msg>();
-    Reader { wake: tx, current: None, art: ArtState::new(), pick: None }.read(&mgr)
+    Reader {
+        wake: tx,
+        current: None,
+        art: ArtState::new(),
+        pick: None,
+    }
+    .read(&mgr)
 }
 
 /// What the thread keeps between two readings: the session its handlers are on, and the artwork it has decoded.
 struct Reader {
     wake: Sender<Msg>,
-    current: Option<(GlobalSystemMediaTransportControlsSession, String, i64, i64, i64)>,
+    current: Option<(
+        GlobalSystemMediaTransportControlsSession,
+        String,
+        i64,
+        i64,
+        i64,
+    )>,
     art: ArtState,
     /// The program (its AppUserModelID) the user turned the card to; `None`: the one the system calls current.
     pick: Option<String>,
 }
 
 fn id_of(s: &GlobalSystemMediaTransportControlsSession) -> String {
-    s.SourceAppUserModelId().map(|s| s.to_string()).unwrap_or_default()
+    s.SourceAppUserModelId()
+        .map(|s| s.to_string())
+        .unwrap_or_default()
 }
 
 /// Which of the sessions comes after the one shown now (`shown`: its place, if it is among them), round the list.
@@ -387,7 +462,10 @@ pub fn next_source(count: usize, shown: Option<usize>) -> Option<usize> {
 /// Now, in the units of a session's timestamps (100 ns since 1601, UTC).
 fn now_ticks() -> i64 {
     const TO_1970: i64 = 116_444_736_000_000_000;
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| TO_1970 + (d.as_nanos() / 100) as i64).unwrap_or(0)
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| TO_1970 + (d.as_nanos() / 100) as i64)
+        .unwrap_or(0)
 }
 
 /// How long after a track change that came without its picture the thumbnail is looked at again.
@@ -396,31 +474,49 @@ const ART_RETRY: Duration = Duration::from_millis(1500);
 impl Reader {
     /// Reads the current session, moving the handlers onto it when it is another one than before.
     /// Every program's session, as the system lists them.
-    fn sessions(mgr: &GlobalSystemMediaTransportControlsSessionManager) -> Vec<GlobalSystemMediaTransportControlsSession> {
-        mgr.GetSessions().map(|v| v.into_iter().collect()).unwrap_or_default()
+    fn sessions(
+        mgr: &GlobalSystemMediaTransportControlsSessionManager,
+    ) -> Vec<GlobalSystemMediaTransportControlsSession> {
+        mgr.GetSessions()
+            .map(|v| v.into_iter().collect())
+            .unwrap_or_default()
     }
 
     /// Turns the card to the next program that plays.
     fn turn(&mut self, mgr: &GlobalSystemMediaTransportControlsSessionManager) {
         let all = Self::sessions(mgr);
-        let shown = self.current.as_ref().and_then(|(_, id, ..)| all.iter().position(|s| id_of(s) == *id));
-        self.pick = next_source(all.len(), shown).and_then(|i| all.get(i)).map(id_of);
+        let shown = self
+            .current
+            .as_ref()
+            .and_then(|(_, id, ..)| all.iter().position(|s| id_of(s) == *id));
+        self.pick = next_source(all.len(), shown)
+            .and_then(|i| all.get(i))
+            .map(id_of);
     }
 
     fn read(&mut self, mgr: &GlobalSystemMediaTransportControlsSessionManager) -> MediaSnapshot {
         let all = Self::sessions(mgr);
         // the program the user turned to, while it still has a session; else the one the system calls current
-        let picked = self.pick.as_ref().and_then(|want| all.iter().find(|s| id_of(s) == *want).cloned());
+        let picked = self
+            .pick
+            .as_ref()
+            .and_then(|want| all.iter().find(|s| id_of(s) == *want).cloned());
         if picked.is_none() {
             self.pick = None;
         }
         let Some(session) = picked.or_else(|| mgr.GetCurrentSession().ok()) else {
             self.leave();
             self.art.clear();
-            return MediaSnapshot { available: true, ..Default::default() };
+            return MediaSnapshot {
+                available: true,
+                ..Default::default()
+            };
         };
         let id = id_of(&session);
-        let (sources, source) = (all.len().max(1), all.iter().position(|s| id_of(s) == id).unwrap_or(0));
+        let (sources, source) = (
+            all.len().max(1),
+            all.iter().position(|s| id_of(s) == id).unwrap_or(0),
+        );
         if self.current.as_ref().is_none_or(|(s, ..)| *s != session) {
             self.leave();
             let c = self.wake.clone();
@@ -451,21 +547,33 @@ impl Reader {
                 let c = info.Controls().ok();
                 let flag = |f: fn(&windows::Media::Control::GlobalSystemMediaTransportControlsSessionPlaybackControls) -> windows::core::Result<bool>| c.as_ref().and_then(|c| f(c).ok()).unwrap_or(false);
                 (
-                    info.PlaybackStatus().ok() == Some(GlobalSystemMediaTransportControlsSessionPlaybackStatus::Playing),
+                    info.PlaybackStatus().ok()
+                        == Some(GlobalSystemMediaTransportControlsSessionPlaybackStatus::Playing),
                     flag(|c| c.IsPreviousEnabled()),
                     flag(|c| c.IsNextEnabled()),
-                    flag(|c| c.IsPlayPauseToggleEnabled()) || flag(|c| c.IsPlayEnabled()) || flag(|c| c.IsPauseEnabled()),
+                    flag(|c| c.IsPlayPauseToggleEnabled())
+                        || flag(|c| c.IsPlayEnabled())
+                        || flag(|c| c.IsPauseEnabled()),
                 )
             }
             Err(_) => (false, false, false, false),
         };
         let (mut title, mut artist) = (String::new(), String::new());
-        if let Some(props) = session.TryGetMediaPropertiesAsync().ok().and_then(|op| op.join().ok()) {
+        if let Some(props) = session
+            .TryGetMediaPropertiesAsync()
+            .ok()
+            .and_then(|op| op.join().ok())
+        {
             title = props.Title().map(|s| s.to_string()).unwrap_or_default();
             artist = props.Artist().map(|s| s.to_string()).unwrap_or_default();
             let key = (app.clone(), title.clone(), artist.clone());
             if self.art.needs_decode(&key) {
-                let decoded = props.Thumbnail().ok().and_then(|t| stream_bytes(&t)).and_then(|b: Vec<u8>| decode_artwork(&b, ART_PX, 0)).map(|a| (a.bgra, a.size));
+                let decoded = props
+                    .Thumbnail()
+                    .ok()
+                    .and_then(|t| stream_bytes(&t))
+                    .and_then(|b: Vec<u8>| decode_artwork(&b, ART_PX, 0))
+                    .map(|a| (a.bgra, a.size));
                 if self.art.offer(key, decoded) == ArtNext::RetryLater {
                     // Windows fills the thumbnail in after the title; it usually says so with an event, and this look is the net under it
                     let wake = self.wake.clone();
@@ -477,14 +585,35 @@ impl Reader {
             }
         }
         let timeline = session.GetTimelineProperties().ok().and_then(|t| {
-            let ticks = |v: windows::core::Result<windows::Foundation::TimeSpan>| v.map(|d| d.Duration).unwrap_or(0);
+            let ticks = |v: windows::core::Result<windows::Foundation::TimeSpan>| {
+                v.map(|d| d.Duration).unwrap_or(0)
+            };
             let updated = t.LastUpdatedTime().map(|d| d.UniversalTime).unwrap_or(0);
-            let age = if updated > 0 { now_ticks() - updated } else { 0 };
-            timeline_of(ticks(t.StartTime()), ticks(t.EndTime()), ticks(t.Position()), age, std::time::Instant::now())
+            let age = if updated > 0 {
+                now_ticks() - updated
+            } else {
+                0
+            };
+            timeline_of(
+                ticks(t.StartTime()),
+                ticks(t.EndTime()),
+                ticks(t.Position()),
+                age,
+                std::time::Instant::now(),
+            )
         });
         MediaSnapshot {
             available: true,
-            session: Some(MediaSession { app, title, artist, playing, can_previous, can_next, can_toggle, artwork: self.art.picture() }),
+            session: Some(MediaSession {
+                app,
+                title,
+                artist,
+                playing,
+                can_previous,
+                can_next,
+                can_toggle,
+                artwork: self.art.picture(),
+            }),
             timeline,
             sources,
             source,
@@ -492,7 +621,9 @@ impl Reader {
     }
 
     fn send(&self, t: Transport) {
-        let Some((s, ..)) = self.current.as_ref() else { return };
+        let Some((s, ..)) = self.current.as_ref() else {
+            return;
+        };
         // (the answer is a bool: a program may refuse; the events say what happened)
         let _ = match t {
             Transport::Previous => s.TrySkipPreviousAsync(),
@@ -514,7 +645,9 @@ impl Reader {
 /// A picture's bytes from a WinRT stream reference (at most 8 MB).
 fn stream_bytes(r: &IRandomAccessStreamReference) -> Option<Vec<u8>> {
     let stream = r.OpenReadAsync().ok()?.join().ok()?;
-    let size = u32::try_from(stream.Size().ok()?).ok().filter(|&n| n > 0 && n <= 8 * 1024 * 1024)?;
+    let size = u32::try_from(stream.Size().ok()?)
+        .ok()
+        .filter(|&n| n > 0 && n <= 8 * 1024 * 1024)?;
     let reader = DataReader::CreateDataReader(&stream.GetInputStreamAt(0).ok()?).ok()?;
     reader.LoadAsync(size).ok()?.join().ok()?;
     let mut buf = vec![0u8; size as usize];
@@ -535,22 +668,50 @@ mod tests {
         assert_eq!((t.duration_ms, t.position_ms, t.at), (200_000, 65_000, now));
         assert_eq!(t.position_at(now, true), 65_000);
         assert_eq!(t.position_at(now + Duration::from_secs(10), true), 75_000);
-        assert_eq!(t.position_at(now + Duration::from_secs(10), false), 65_000, "paused: it stands");
-        assert_eq!(t.position_at(now + Duration::from_secs(1_000), true), 200_000, "never past the end");
+        assert_eq!(
+            t.position_at(now + Duration::from_secs(10), false),
+            65_000,
+            "paused: it stands"
+        );
+        assert_eq!(
+            t.position_at(now + Duration::from_secs(1_000), true),
+            200_000,
+            "never past the end"
+        );
         assert!((t.fraction_at(now, true) - 0.325).abs() < 1e-6);
         // told 4 s ago: it has played on since
         let old = timeline_of(0, 200 * s, 65 * s, 4 * s, now).unwrap();
         assert_eq!(old.position_at(now, true), 69_000);
         // a start that is not zero; a position outside the track is cut to it
-        assert_eq!(timeline_of(5 * s, 65 * s, 20 * s, 0, now).map(|t| (t.duration_ms, t.position_ms)), Some((60_000, 15_000)));
-        assert_eq!(timeline_of(0, 60 * s, 90 * s, 0, now).map(|t| t.position_ms), Some(60_000));
-        assert_eq!(timeline_of(0, 60 * s, -3 * s, -9, now).map(|t| (t.position_ms, t.at)), Some((0, now)));
+        assert_eq!(
+            timeline_of(5 * s, 65 * s, 20 * s, 0, now).map(|t| (t.duration_ms, t.position_ms)),
+            Some((60_000, 15_000))
+        );
+        assert_eq!(
+            timeline_of(0, 60 * s, 90 * s, 0, now).map(|t| t.position_ms),
+            Some(60_000)
+        );
+        assert_eq!(
+            timeline_of(0, 60 * s, -3 * s, -9, now).map(|t| (t.position_ms, t.at)),
+            Some((0, now))
+        );
         // no length told: no timeline
         assert_eq!(timeline_of(0, 0, 0, 0, now), None);
         assert_eq!(timeline_of(9 * s, 3 * s, 0, 0, now), None);
-        assert_eq!(Timeline { duration_ms: 0, position_ms: 0, at: now }.fraction_at(now, true), 0.0);
+        assert_eq!(
+            Timeline {
+                duration_ms: 0,
+                position_ms: 0,
+                at: now
+            }
+            .fraction_at(now, true),
+            0.0
+        );
         // as a player writes a time
-        assert_eq!([clock(0), clock(7_900), clock(205_000), clock(3_765_000)], ["0:00", "0:07", "3:25", "1:02:45"]);
+        assert_eq!(
+            [clock(0), clock(7_900), clock(205_000), clock(3_765_000)],
+            ["0:00", "0:07", "3:25", "1:02:45"]
+        );
     }
 
     #[test]
@@ -558,21 +719,34 @@ mod tests {
         assert_eq!(next_source(3, Some(0)), Some(1));
         assert_eq!(next_source(3, Some(2)), Some(0));
         assert_eq!(next_source(1, Some(0)), Some(0));
-        assert_eq!(next_source(2, None), Some(0), "the one shown is gone: the first");
+        assert_eq!(
+            next_source(2, None),
+            Some(0),
+            "the one shown is gone: the first"
+        );
         assert_eq!(next_source(0, None), None);
     }
 
     #[test]
     fn a_program_name_from_an_app_user_model_id() {
         assert_eq!(app_name("Spotify.exe"), "Spotify");
-        assert_eq!(app_name("SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify"), "Spotify");
-        assert_eq!(app_name("Microsoft.ZuneMusic_8wekyb3d8bbwe!Microsoft.ZuneMusic"), "ZuneMusic");
+        assert_eq!(
+            app_name("SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify"),
+            "Spotify"
+        );
+        assert_eq!(
+            app_name("Microsoft.ZuneMusic_8wekyb3d8bbwe!Microsoft.ZuneMusic"),
+            "ZuneMusic"
+        );
         assert_eq!(app_name("chrome.exe"), "Chrome");
         assert_eq!(app_name(r"C:\Program Files\VideoLAN\VLC\vlc.exe"), "Vlc");
         assert_eq!(app_name("  MSEdge  "), "MSEdge");
         assert_eq!(app_name(""), "");
         // a family name with no app id: no hash
-        assert_eq!(app_name("Microsoft.WindowsMediaPlayer_8wekyb3d8bbwe"), "WindowsMediaPlayer");
+        assert_eq!(
+            app_name("Microsoft.WindowsMediaPlayer_8wekyb3d8bbwe"),
+            "WindowsMediaPlayer"
+        );
     }
 
     #[test]
@@ -592,7 +766,8 @@ mod tests {
         let mut png = Vec::new();
         {
             let img = image::RgbaImage::from_pixel(4, 2, image::Rgba([255, 0, 0, 255]));
-            img.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
+            img.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+                .unwrap();
         }
         let a = decode_artwork(&png, 8, 7).expect("decodes");
         assert_eq!((a.size, a.id, a.bgra.len()), (8, 7, 8 * 8 * 4));
@@ -617,7 +792,10 @@ mod tests {
         assert!(a.needs_decode(&key("Spotify", "Bir")));
         assert_eq!(a.offer(key("Spotify", "Bir"), pic(1)), ArtNext::Done);
         let first = a.picture().unwrap().id;
-        assert!(!a.needs_decode(&key("Spotify", "Bir")), "nothing to do again for the same track");
+        assert!(
+            !a.needs_decode(&key("Spotify", "Bir")),
+            "nothing to do again for the same track"
+        );
         // the next track: the title is there and the thumbnail is not yet; the old cover stays for one look
         assert!(a.needs_decode(&key("Spotify", "Iki")));
         assert_eq!(a.offer(key("Spotify", "Iki"), None), ArtNext::RetryLater);
@@ -649,7 +827,11 @@ mod tests {
     fn another_app_starts_without_the_cover_of_the_first_and_no_session_forgets_everything() {
         let mut a = ArtState::new();
         a.offer(key("Spotify", "Bir"), pic(1));
-        assert_eq!(a.offer(key("Chrome", "Video"), None), ArtNext::Done, "no retry for a stranger cover");
+        assert_eq!(
+            a.offer(key("Chrome", "Video"), None),
+            ArtNext::Done,
+            "no retry for a stranger cover"
+        );
         assert!(a.picture().is_none());
         a.offer(key("Chrome", "Video"), pic(5));
         a.clear();
@@ -659,11 +841,51 @@ mod tests {
 
     #[test]
     fn two_sessions_are_the_same_when_what_is_shown_is_the_same() {
-        let art = |id| Some(Arc::new(Artwork { size: 1, bgra: vec![0; 4], id }));
-        let base = MediaSession { app: "A".into(), title: "T".into(), artist: "R".into(), playing: true, can_previous: true, can_next: true, can_toggle: true, artwork: art(1) };
-        assert_eq!(base, MediaSession { artwork: art(1), ..base.clone() }, "the same picture number is the same picture");
-        assert_ne!(base, MediaSession { artwork: art(2), ..base.clone() });
-        assert_ne!(base, MediaSession { artwork: None, ..base.clone() });
-        assert_ne!(base, MediaSession { playing: false, ..base.clone() });
+        let art = |id| {
+            Some(Arc::new(Artwork {
+                size: 1,
+                bgra: vec![0; 4],
+                id,
+            }))
+        };
+        let base = MediaSession {
+            app: "A".into(),
+            title: "T".into(),
+            artist: "R".into(),
+            playing: true,
+            can_previous: true,
+            can_next: true,
+            can_toggle: true,
+            artwork: art(1),
+        };
+        assert_eq!(
+            base,
+            MediaSession {
+                artwork: art(1),
+                ..base.clone()
+            },
+            "the same picture number is the same picture"
+        );
+        assert_ne!(
+            base,
+            MediaSession {
+                artwork: art(2),
+                ..base.clone()
+            }
+        );
+        assert_ne!(
+            base,
+            MediaSession {
+                artwork: None,
+                ..base.clone()
+            }
+        );
+        assert_ne!(
+            base,
+            MediaSession {
+                playing: false,
+                ..base.clone()
+            }
+        );
     }
 }

@@ -40,15 +40,35 @@ pub fn system_fonts() -> Option<FontFiles> {
         }
     }
     dirs.extend(
-        ["C:/Windows/Fonts", "/Library/Fonts", "/System/Library/Fonts/Supplemental", "/usr/share/fonts/truetype/dejavu", "/usr/share/fonts/dejavu"].iter().map(std::path::PathBuf::from),
+        [
+            "C:/Windows/Fonts",
+            "/Library/Fonts",
+            "/System/Library/Fonts/Supplemental",
+            "/usr/share/fonts/truetype/dejavu",
+            "/usr/share/fonts/dejavu",
+        ]
+        .iter()
+        .map(std::path::PathBuf::from),
     );
     let read = |name: &str| -> Option<Vec<u8>> {
-        dirs.iter().find_map(|d| std::fs::read(d.join(name)).ok()).filter(|b| is_truetype(b))
+        dirs.iter()
+            .find_map(|d| std::fs::read(d.join(name)).ok())
+            .filter(|b| is_truetype(b))
     };
     const FAMILIES: [[&str; 4]; 3] = [
-        ["segoeui.ttf", "segoeuib.ttf", "segoeuii.ttf", "segoeuiz.ttf"],
+        [
+            "segoeui.ttf",
+            "segoeuib.ttf",
+            "segoeuii.ttf",
+            "segoeuiz.ttf",
+        ],
         ["arial.ttf", "arialbd.ttf", "ariali.ttf", "arialbi.ttf"],
-        ["DejaVuSans.ttf", "DejaVuSans-Bold.ttf", "DejaVuSans-Oblique.ttf", "DejaVuSans-BoldOblique.ttf"],
+        [
+            "DejaVuSans.ttf",
+            "DejaVuSans-Bold.ttf",
+            "DejaVuSans-Oblique.ttf",
+            "DejaVuSans-BoldOblique.ttf",
+        ],
     ];
     for fam in FAMILIES {
         if let Some(regular) = read(fam[0]) {
@@ -57,8 +77,12 @@ pub fn system_fonts() -> Option<FontFiles> {
                 bold: read(fam[1]),
                 italic: read(fam[2]),
                 bold_italic: read(fam[3]),
-                mono: ["consola.ttf", "cour.ttf", "DejaVuSansMono.ttf"].iter().find_map(|n| read(n)),
-                symbols: ["seguisym.ttf", "DejaVuSans.ttf"].iter().find_map(|n| read(n)),
+                mono: ["consola.ttf", "cour.ttf", "DejaVuSansMono.ttf"]
+                    .iter()
+                    .find_map(|n| read(n)),
+                symbols: ["seguisym.ttf", "DejaVuSans.ttf"]
+                    .iter()
+                    .find_map(|n| read(n)),
             });
         }
     }
@@ -74,7 +98,12 @@ fn be16(d: &[u8], at: usize) -> Option<u16> {
 }
 
 fn be32(d: &[u8], at: usize) -> Option<u32> {
-    Some(u32::from_be_bytes([*d.get(at)?, *d.get(at + 1)?, *d.get(at + 2)?, *d.get(at + 3)?]))
+    Some(u32::from_be_bytes([
+        *d.get(at)?,
+        *d.get(at + 1)?,
+        *d.get(at + 2)?,
+        *d.get(at + 3)?,
+    ]))
 }
 
 fn table_checksum(data: &[u8]) -> u32 {
@@ -105,7 +134,13 @@ fn subset_truetype(data: &[u8], keep: &BTreeSet<u16>) -> Option<Vec<u8>> {
     let maxp = tables.get(b"maxp")?;
     let num_glyphs = be16(maxp, 4)? as usize;
     let long = be16(head, 50)? != 0;
-    let offset_of = |g: usize| -> Option<usize> { if long { Some(be32(loca, g * 4)? as usize) } else { Some(be16(loca, g * 2)? as usize * 2) } };
+    let offset_of = |g: usize| -> Option<usize> {
+        if long {
+            Some(be32(loca, g * 4)? as usize)
+        } else {
+            Some(be16(loca, g * 2)? as usize * 2)
+        }
+    };
     let glyph = |g: usize| -> Option<&[u8]> {
         if g >= num_glyphs {
             return None;
@@ -113,7 +148,11 @@ fn subset_truetype(data: &[u8], keep: &BTreeSet<u16>) -> Option<Vec<u8>> {
         glyf.get(offset_of(g)?..offset_of(g + 1)?)
     };
     // the glyphs to keep, with the parts of composite ones
-    let mut wanted: BTreeSet<u16> = keep.iter().copied().filter(|g| (*g as usize) < num_glyphs).collect();
+    let mut wanted: BTreeSet<u16> = keep
+        .iter()
+        .copied()
+        .filter(|g| (*g as usize) < num_glyphs)
+        .collect();
     wanted.insert(0);
     let mut queue: Vec<u16> = wanted.iter().copied().collect();
     while let Some(g) = queue.pop() {
@@ -160,7 +199,9 @@ fn subset_truetype(data: &[u8], keep: &BTreeSet<u16>) -> Option<Vec<u8>> {
     let mut new_head = head.to_vec();
     // (the checksum adjustment is filled in below; the offsets are long now)
     new_head.get_mut(8..12)?.copy_from_slice(&[0; 4]);
-    new_head.get_mut(50..52)?.copy_from_slice(&1i16.to_be_bytes());
+    new_head
+        .get_mut(50..52)?
+        .copy_from_slice(&1i16.to_be_bytes());
     let mut out_tables: BTreeMap<[u8; 4], Vec<u8>> = BTreeMap::new();
     out_tables.insert(*b"glyf", new_glyf);
     out_tables.insert(*b"loca", new_loca);
@@ -202,7 +243,8 @@ fn subset_truetype(data: &[u8], keep: &BTreeSet<u16>) -> Option<Vec<u8>> {
     }
     out.extend_from_slice(&body);
     let adjust = 0xB1B0_AFBAu32.wrapping_sub(table_checksum(&out));
-    out.get_mut(head_at + 8..head_at + 12)?.copy_from_slice(&adjust.to_be_bytes());
+    out.get_mut(head_at + 8..head_at + 12)?
+        .copy_from_slice(&adjust.to_be_bytes());
     Some(out)
 }
 
@@ -254,7 +296,9 @@ impl PdfFile {
             out.extend_from_slice(b"\nendobj\n");
         }
         let xref = out.len();
-        out.extend_from_slice(format!("xref\n0 {}\n0000000000 65535 f \n", self.objs.len() + 1).as_bytes());
+        out.extend_from_slice(
+            format!("xref\n0 {}\n0000000000 65535 f \n", self.objs.len() + 1).as_bytes(),
+        );
         for o in offsets {
             out.extend_from_slice(format!("{o:010} 00000 n \n").as_bytes());
         }
@@ -302,7 +346,11 @@ fn pdf_ascii(s: &str) -> String {
 fn n(v: f32) -> String {
     let s = format!("{v:.2}");
     let s = s.trim_end_matches('0').trim_end_matches('.');
-    if s.is_empty() || s == "-" || s == "-0" { "0".to_string() } else { s.to_string() }
+    if s.is_empty() || s == "-" || s == "-0" {
+        "0".to_string()
+    } else {
+        s.to_string()
+    }
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------
@@ -336,7 +384,10 @@ struct Slot<'a> {
 
 impl Slot<'_> {
     fn adv(&self, gid: u16) -> f32 {
-        self.face.glyph_hor_advance(ttf_parser::GlyphId(gid)).map_or(self.upem * 0.5, f32::from) / self.upem
+        self.face
+            .glyph_hor_advance(ttf_parser::GlyphId(gid))
+            .map_or(self.upem * 0.5, f32::from)
+            / self.upem
     }
 }
 
@@ -401,7 +452,14 @@ impl<'a> Gen<'a> {
             if upem <= 0.0 || face.tables().glyf.is_none() {
                 return None;
             }
-            Some(Slot { upem, asc: face.ascender() as f32 / upem, desc: -(face.descender() as f32) / upem, face, data: d, used: BTreeMap::new() })
+            Some(Slot {
+                upem,
+                asc: face.ascender() as f32 / upem,
+                desc: -(face.descender() as f32) / upem,
+                face,
+                data: d,
+                used: BTreeMap::new(),
+            })
         };
         let slots = vec![
             load(&fonts.regular),
@@ -412,20 +470,36 @@ impl<'a> Gen<'a> {
             fonts.symbols.as_deref().and_then(load),
         ];
         ensure!(slots[R].is_some(), "the regular font could not be read");
-        let mut g = Gen { slots, pages: Vec::new(), y: MT, links: Vec::new(), images: Vec::new(), missing: 0, rtl: false, too_long: false };
+        let mut g = Gen {
+            slots,
+            pages: Vec::new(),
+            y: MT,
+            links: Vec::new(),
+            images: Vec::new(),
+            missing: 0,
+            rtl: false,
+            too_long: false,
+        };
         g.pages.push(PageBuf::default());
         Ok(g)
     }
 
     fn style_slot(&self, bold: bool, italic: bool, mono: bool) -> usize {
-        let want = if mono { MONO } else { [R, B, I, BI][usize::from(bold) + 2 * usize::from(italic)] };
+        let want = if mono {
+            MONO
+        } else {
+            [R, B, I, BI][usize::from(bold) + 2 * usize::from(italic)]
+        };
         if self.slots[want].is_some() { want } else { R }
     }
 
     /// The font and glyph that show `ch`: the wanted font's own, else the regular font's, the symbols', the mono's.
     fn glyph(&mut self, slot: usize, ch: char) -> (usize, u16) {
         // (these scripts run right to left and join; the glyphs are drawn one after another as they come, which is not how they read)
-        if (0x590..=0x8FF).contains(&(ch as u32)) || (0xFB1D..=0xFDFF).contains(&(ch as u32)) || (0xFE70..=0xFEFF).contains(&(ch as u32)) {
+        if (0x590..=0x8FF).contains(&(ch as u32))
+            || (0xFB1D..=0xFDFF).contains(&(ch as u32))
+            || (0xFE70..=0xFEFF).contains(&(ch as u32))
+        {
             self.rtl = true;
         }
         for s in [slot, R, SYM, MONO] {
@@ -463,9 +537,17 @@ impl<'a> Gen<'a> {
                 continue;
             }
             let mono = look.mono || span.code;
-            let size = if span.code && !look.mono { look.size * 0.92 } else { look.size };
+            let size = if span.code && !look.mono {
+                look.size * 0.92
+            } else {
+                look.size
+            };
             let slot = self.style_slot(look.bold || span.bold, span.italic, mono);
-            let color = if span.link.is_some() { LINK } else { look.color };
+            let color = if span.link.is_some() {
+                LINK
+            } else {
+                look.color
+            };
             let link = span.link.as_ref().map(|u| {
                 self.links.push(u.clone());
                 self.links.len() - 1
@@ -492,11 +574,23 @@ impl<'a> Gen<'a> {
                 let (s, gid) = self.glyph(slot, ch);
                 let w = self.slots[s].as_ref().unwrap().adv(gid) * size;
                 match word.last_mut() {
-                    Some(last) if last.slot == s && last.size == size && last.link == link && last.color == color => {
+                    Some(last)
+                        if last.slot == s
+                            && last.size == size
+                            && last.link == link
+                            && last.color == color =>
+                    {
                         last.gids.push(gid);
                         last.width += w;
                     }
-                    _ => word.push(Seg { slot: s, size, gids: vec![gid], width: w, color, link }),
+                    _ => word.push(Seg {
+                        slot: s,
+                        size,
+                        gids: vec![gid],
+                        width: w,
+                        color,
+                        link,
+                    }),
                 }
             }
             // a word goes on across spans (bold**ed**): it is only ended by a space
@@ -507,11 +601,20 @@ impl<'a> Gen<'a> {
 
     fn wrap(&self, toks: &[Tok], width: f32, base_size: f32) -> Vec<Line> {
         let mut lines: Vec<Line> = Vec::new();
-        let mut cur = Line { segs: Vec::new(), max_size: 0.0 };
+        let mut cur = Line {
+            segs: Vec::new(),
+            max_size: 0.0,
+        };
         let mut cur_w = 0.0f32;
         let mut space = 0.0f32;
         let finish = |cur: &mut Line, lines: &mut Vec<Line>, cur_w: &mut f32, size: f32| {
-            let mut l = std::mem::replace(cur, Line { segs: Vec::new(), max_size: 0.0 });
+            let mut l = std::mem::replace(
+                cur,
+                Line {
+                    segs: Vec::new(),
+                    max_size: 0.0,
+                },
+            );
             if l.max_size == 0.0 {
                 l.max_size = size;
             }
@@ -540,13 +643,29 @@ impl<'a> Gen<'a> {
                     if x + w > width + 0.01 {
                         for seg in segs {
                             let sl = self.slots[seg.slot].as_ref().unwrap();
-                            let mut part = Seg { gids: Vec::new(), width: 0.0, ..seg.clone() };
+                            let mut part = Seg {
+                                gids: Vec::new(),
+                                width: 0.0,
+                                ..seg.clone()
+                            };
                             for &g in &seg.gids {
                                 let gw = sl.adv(g) * seg.size;
-                                if x + part.width + gw > width + 0.01 && (!part.gids.is_empty() || x > 0.0) {
+                                if x + part.width + gw > width + 0.01
+                                    && (!part.gids.is_empty() || x > 0.0)
+                                {
                                     if !part.gids.is_empty() {
                                         cur.max_size = cur.max_size.max(part.size);
-                                        cur.segs.push((x, std::mem::replace(&mut part, Seg { gids: Vec::new(), width: 0.0, ..seg.clone() })));
+                                        cur.segs.push((
+                                            x,
+                                            std::mem::replace(
+                                                &mut part,
+                                                Seg {
+                                                    gids: Vec::new(),
+                                                    width: 0.0,
+                                                    ..seg.clone()
+                                                },
+                                            ),
+                                        ));
                                     }
                                     finish(&mut cur, &mut lines, &mut cur_w, base_size);
                                     x = 0.0;
@@ -608,7 +727,16 @@ impl<'a> Gen<'a> {
     }
 
     fn rect(&mut self, x: f32, top: f32, w: f32, h: f32, color: [f32; 3]) {
-        let ops = format!("{} {} {} rg {} {} {} {} re f\n", n(color[0]), n(color[1]), n(color[2]), n(x), n(PH - top - h), n(w), n(h));
+        let ops = format!(
+            "{} {} {} rg {} {} {} {} re f\n",
+            n(color[0]),
+            n(color[1]),
+            n(color[2]),
+            n(x),
+            n(PH - top - h),
+            n(w),
+            n(h)
+        );
         self.page().ops.push_str(&ops);
     }
 
@@ -654,19 +782,44 @@ impl<'a> Gen<'a> {
             let sx = x + dx;
             let sl = self.slots[seg.slot].as_ref().unwrap();
             let (asc, desc) = (sl.asc * seg.size, sl.desc * seg.size);
-            let ops = format!("BT /F{} {} Tf {} {} {} rg 1 0 0 1 {} {} Tm <{hex}> Tj ET\n", seg.slot, n(seg.size), n(seg.color[0]), n(seg.color[1]), n(seg.color[2]), n(sx), n(PH - baseline));
+            let ops = format!(
+                "BT /F{} {} Tf {} {} {} rg 1 0 0 1 {} {} Tm <{hex}> Tj ET\n",
+                seg.slot,
+                n(seg.size),
+                n(seg.color[0]),
+                n(seg.color[1]),
+                n(seg.color[2]),
+                n(sx),
+                n(PH - baseline)
+            );
             let page = self.page();
             page.ops.push_str(&ops);
             page.fonts.insert(seg.slot);
             if let Some(link) = seg.link {
-                page.annots.push(([sx, PH - baseline - desc, sx + seg.width, PH - baseline + asc], link));
+                page.annots.push((
+                    [
+                        sx,
+                        PH - baseline - desc,
+                        sx + seg.width,
+                        PH - baseline + asc,
+                    ],
+                    link,
+                ));
                 self.rect(sx, baseline + 1.2, seg.width, 0.6, seg.color);
             }
         }
     }
 
     /// Lines laid down one after the other, from page to page. `lh_factor` is the line height as a multiple of the size.
-    fn place(&mut self, lines: &[Line], x: f32, bars: &[f32], lh_factor: f32, base_size: f32, marker: Option<(&Line, f32)>) {
+    fn place(
+        &mut self,
+        lines: &[Line],
+        x: f32,
+        bars: &[f32],
+        lh_factor: f32,
+        base_size: f32,
+        marker: Option<(&Line, f32)>,
+    ) {
         if lines.len() >= 2 {
             let lh = lines[0].max_size.max(base_size) * lh_factor;
             self.ensure(lh * 2.0);
@@ -685,7 +838,15 @@ impl<'a> Gen<'a> {
 
     // --- blocks ----------------------------------------------------------------------------------------------------------------
 
-    fn blocks(&mut self, blocks: &[Block], x: f32, w: f32, bars: &[f32], color: [f32; 3], tight: bool) {
+    fn blocks(
+        &mut self,
+        blocks: &[Block],
+        x: f32,
+        w: f32,
+        bars: &[f32],
+        color: [f32; 3],
+        tight: bool,
+    ) {
         for (i, b) in blocks.iter().enumerate() {
             if self.too_long {
                 return;
@@ -700,7 +861,12 @@ impl<'a> Gen<'a> {
         match b {
             Block::Heading(level, spans) => {
                 let size = [22.0, 18.0, 15.0, 13.0, 12.0, 11.0][(*level).clamp(1, 6) as usize - 1];
-                let look = Look { size, bold: true, color: BLACK, mono: false };
+                let look = Look {
+                    size,
+                    bold: true,
+                    color: BLACK,
+                    mono: false,
+                };
                 let toks = self.tokens(spans, look);
                 let lines = self.wrap(&toks, w, size);
                 self.gap(size * 0.8, bars);
@@ -710,16 +876,36 @@ impl<'a> Gen<'a> {
                 self.gap(5.0, bars);
             }
             Block::Para(spans) => {
-                let look = Look { size: 11.0, bold: false, color, mono: false };
+                let look = Look {
+                    size: 11.0,
+                    bold: false,
+                    color,
+                    mono: false,
+                };
                 let toks = self.tokens(spans, look);
                 let lines = self.wrap(&toks, w, 11.0);
                 self.place(&lines, x, bars, 1.38, 11.0, None);
                 self.gap(gap_after, bars);
             }
             Block::Code(code) => {
-                let look = Look { size: 9.5, bold: false, color: BLACK, mono: true };
+                let look = Look {
+                    size: 9.5,
+                    bold: false,
+                    color: BLACK,
+                    mono: true,
+                };
                 let pad = 6.0;
-                let spans: Vec<Span> = code.split('\n').enumerate().flat_map(|(i, l)| if i == 0 { vec![Span::plain(l)] } else { vec![Span::line_break(), Span::plain(l)] }).collect();
+                let spans: Vec<Span> = code
+                    .split('\n')
+                    .enumerate()
+                    .flat_map(|(i, l)| {
+                        if i == 0 {
+                            vec![Span::plain(l)]
+                        } else {
+                            vec![Span::line_break(), Span::plain(l)]
+                        }
+                    })
+                    .collect();
                 // (spaces count in code: each is kept as the glyph of a space, not collapsed into one)
                 let toks = self.code_tokens(&spans, look);
                 let lines = self.wrap_code(&toks, w - 2.0 * pad);
@@ -757,13 +943,29 @@ impl<'a> Gen<'a> {
             }
             Block::Image(img) => self.image(img, x, w, bars),
             Block::Table { rows, header } => self.table(rows, *header, x, w, bars),
-            Block::List { ordered, start, items } => {
+            Block::List {
+                ordered,
+                start,
+                items,
+            } => {
                 for (n_item, item) in items.iter().enumerate() {
-                    let depth_marker = if *ordered { format!("{}.", *start as usize + n_item) } else { ["\u{2022}", "\u{25E6}", "\u{25AA}"][bars.len() % 3].to_string() };
-                    let look = Look { size: 11.0, bold: false, color, mono: false };
+                    let depth_marker = if *ordered {
+                        format!("{}.", *start as usize + n_item)
+                    } else {
+                        ["\u{2022}", "\u{25E6}", "\u{25AA}"][bars.len() % 3].to_string()
+                    };
+                    let look = Look {
+                        size: 11.0,
+                        bold: false,
+                        color,
+                        mono: false,
+                    };
                     let mt = self.tokens(&[Span::plain(depth_marker)], look);
                     let mlines = self.wrap(&mt, 200.0, 11.0);
-                    let mw = mlines.first().and_then(|l| l.segs.last().map(|(dx, s)| dx + s.width)).unwrap_or(8.0);
+                    let mw = mlines
+                        .first()
+                        .and_then(|l| l.segs.last().map(|(dx, s)| dx + s.width))
+                        .unwrap_or(8.0);
                     let indent = (mw + 7.0).max(19.0);
                     let tx = x + indent;
                     let last_item = n_item + 1 == items.len();
@@ -771,7 +973,14 @@ impl<'a> Gen<'a> {
                         Some(Block::Para(spans)) => {
                             let toks = self.tokens(spans, look);
                             let lines = self.wrap(&toks, w - indent, 11.0);
-                            self.place(&lines, tx, bars, 1.38, 11.0, mlines.first().map(|m| (m, x + indent - 6.0 - mw)));
+                            self.place(
+                                &lines,
+                                tx,
+                                bars,
+                                1.38,
+                                11.0,
+                                mlines.first().map(|m| (m, x + indent - 6.0 - mw)),
+                            );
                             self.gap(2.5, bars);
                             self.blocks(&item[1..], tx, w - indent, bars, color, true);
                         }
@@ -814,7 +1023,14 @@ impl<'a> Gen<'a> {
                         l.gids.push(gid);
                         l.width += w;
                     }
-                    _ => cur.push(Seg { slot: s, size: look.size, gids: vec![gid], width: w, color: look.color, link: None }),
+                    _ => cur.push(Seg {
+                        slot: s,
+                        size: look.size,
+                        gids: vec![gid],
+                        width: w,
+                        color: look.color,
+                        link: None,
+                    }),
                 }
             }
             if !cur.is_empty() {
@@ -828,25 +1044,56 @@ impl<'a> Gen<'a> {
     /// Code lines: broken where the width ends, never at a space.
     fn wrap_code(&self, toks: &[Tok], width: f32) -> Vec<Line> {
         let mut lines = Vec::new();
-        let mut cur = Line { segs: Vec::new(), max_size: 9.5 };
+        let mut cur = Line {
+            segs: Vec::new(),
+            max_size: 9.5,
+        };
         let mut x = 0.0f32;
         for t in toks {
             match t {
                 Tok::Break(_) => {
-                    lines.push(std::mem::replace(&mut cur, Line { segs: Vec::new(), max_size: 9.5 }));
+                    lines.push(std::mem::replace(
+                        &mut cur,
+                        Line {
+                            segs: Vec::new(),
+                            max_size: 9.5,
+                        },
+                    ));
                     x = 0.0;
                 }
                 Tok::Word(segs, _) => {
                     for seg in segs {
                         let sl = self.slots[seg.slot].as_ref().unwrap();
-                        let mut part = Seg { gids: Vec::new(), width: 0.0, ..seg.clone() };
+                        let mut part = Seg {
+                            gids: Vec::new(),
+                            width: 0.0,
+                            ..seg.clone()
+                        };
                         for &g in &seg.gids {
                             let gw = sl.adv(g) * seg.size;
-                            if x + part.width + gw > width + 0.01 && (x > 0.0 || !part.gids.is_empty()) {
+                            if x + part.width + gw > width + 0.01
+                                && (x > 0.0 || !part.gids.is_empty())
+                            {
                                 if !part.gids.is_empty() {
-                                    cur.segs.push((x, std::mem::replace(&mut part, Seg { gids: Vec::new(), width: 0.0, ..seg.clone() })));
+                                    cur.segs.push((
+                                        x,
+                                        std::mem::replace(
+                                            &mut part,
+                                            Seg {
+                                                gids: Vec::new(),
+                                                width: 0.0,
+                                                ..seg.clone()
+                                            },
+                                        ),
+                                    ));
                                 }
-                                lines.push(std::mem::replace(&mut cur, Line { segs: Vec::new(), max_size: 9.5 }));
+                                lines.push(std::mem::replace(
+                                    &mut cur,
+                                    Line {
+                                        segs: Vec::new(),
+                                        max_size: 9.5,
+                                    },
+                                ));
                                 x = 0.0;
                             }
                             part.gids.push(g);
@@ -880,7 +1127,13 @@ impl<'a> Gen<'a> {
         self.bars_rect(top, ih, bars);
         self.images.push(img.clone());
         let idx = self.images.len() - 1;
-        let ops = format!("q {} 0 0 {} {} {} cm /Im{idx} Do Q\n", n(iw), n(ih), n(x), n(PH - top - ih));
+        let ops = format!(
+            "q {} 0 0 {} {} {} cm /Im{idx} Do Q\n",
+            n(iw),
+            n(ih),
+            n(x),
+            n(PH - top - ih)
+        );
         let page = self.page();
         page.ops.push_str(&ops);
         page.images.insert(idx);
@@ -900,10 +1153,18 @@ impl<'a> Gen<'a> {
         let mut minw = vec![0.0f32; cols];
         let mut maxw = vec![0.0f32; cols];
         for (ri, row) in rows.iter().enumerate() {
-            let look = Look { size, bold: header && ri == 0, color: BLACK, mono: false };
+            let look = Look {
+                size,
+                bold: header && ri == 0,
+                color: BLACK,
+                mono: false,
+            };
             let mut r = Vec::new();
             for ci in 0..cols {
-                let toks = row.get(ci).map(|c| self.tokens(c, look)).unwrap_or_default();
+                let toks = row
+                    .get(ci)
+                    .map(|c| self.tokens(c, look))
+                    .unwrap_or_default();
                 let mut total = 0.0f32;
                 let mut longest = 0.0f32;
                 let mut line_w = 0.0f32;
@@ -933,18 +1194,27 @@ impl<'a> Gen<'a> {
         let sum_min: f32 = minw.iter().sum();
         let widths: Vec<f32> = if sum_max <= w {
             // (the extra width goes to the columns by their size)
-            maxw.iter().map(|m| m + (w - sum_max) * m / sum_max.max(1.0)).collect()
+            maxw.iter()
+                .map(|m| m + (w - sum_max) * m / sum_max.max(1.0))
+                .collect()
         } else if sum_min >= w {
             minw.iter().map(|m| m * w / sum_min).collect()
         } else {
             let extra = w - sum_min;
             let room = (sum_max - sum_min).max(0.001);
-            minw.iter().zip(&maxw).map(|(mn, mx)| mn + extra * (mx - mn) / room).collect()
+            minw.iter()
+                .zip(&maxw)
+                .map(|(mn, mx)| mn + extra * (mx - mn) / room)
+                .collect()
         };
         let border = [0.62, 0.62, 0.62];
         for (ri, row) in cells.iter().enumerate() {
             let head = header && ri == 0;
-            let wrapped: Vec<Vec<Line>> = row.iter().enumerate().map(|(ci, toks)| self.wrap(toks, (widths[ci] - 2.0 * padx).max(8.0), size)).collect();
+            let wrapped: Vec<Vec<Line>> = row
+                .iter()
+                .enumerate()
+                .map(|(ci, toks)| self.wrap(toks, (widths[ci] - 2.0 * padx).max(8.0), size))
+                .collect();
             let total_lines = wrapped.iter().map(Vec::len).max().unwrap_or(1).max(1);
             let mut done = 0;
             while done < total_lines {
@@ -958,7 +1228,9 @@ impl<'a> Gen<'a> {
                 }
                 let take = (fit.max(1) as usize).min(total_lines - done);
                 let last = done + take == total_lines;
-                let h = take as f32 * lh + if first { pady } else { 0.0 } + if last { pady } else { 0.0 };
+                let h = take as f32 * lh
+                    + if first { pady } else { 0.0 }
+                    + if last { pady } else { 0.0 };
                 let top = self.y;
                 self.bars_rect(top, h, bars);
                 let mut cx = x;
@@ -999,7 +1271,12 @@ impl<'a> Gen<'a> {
         if total > 1 {
             for i in 0..total {
                 let text = format!("{} / {}", i + 1, total);
-                let look = Look { size: 8.5, bold: false, color: GREY, mono: false };
+                let look = Look {
+                    size: 8.5,
+                    bold: false,
+                    color: GREY,
+                    mono: false,
+                };
                 let toks = self.tokens(&[Span::plain(text)], look);
                 let lines = self.wrap(&toks, 200.0, 8.5);
                 if let Some(line) = lines.first() {
@@ -1025,15 +1302,22 @@ impl<'a> Gen<'a> {
                 continue;
             }
             let keep: BTreeSet<u16> = slot.used.keys().copied().collect();
-            let subset = subset_truetype(slot.data, &keep).context("a font could not be cut down for the PDF")?;
-            let tag: String = (0..6).map(|i| (b'A' + ((s * 7 + i * 3 + keep.len()) % 26) as u8) as char).collect();
+            let subset = subset_truetype(slot.data, &keep)
+                .context("a font could not be cut down for the PDF")?;
+            let tag: String = (0..6)
+                .map(|i| (b'A' + ((s * 7 + i * 3 + keep.len()) % 26) as u8) as char)
+                .collect();
             let base = slot
                 .face
                 .names()
                 .into_iter()
                 .find(|nm| nm.name_id == 6 && nm.is_unicode())
                 .and_then(|nm| nm.to_string())
-                .map(|st| st.chars().filter(char::is_ascii_alphanumeric).collect::<String>())
+                .map(|st| {
+                    st.chars()
+                        .filter(char::is_ascii_alphanumeric)
+                        .collect::<String>()
+                })
                 .filter(|st| !st.is_empty())
                 .unwrap_or_else(|| format!("Font{s}"));
             let font_name = format!("{tag}+{base}");
@@ -1062,13 +1346,19 @@ impl<'a> Gen<'a> {
             let cid = pdf.add(
                 format!("<< /Type /Font /Subtype /CIDFontType2 /BaseFont /{font_name} /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /FontDescriptor {desc} 0 R /CIDToGIDMap /Identity /DW 1000 /W {w} >>").into_bytes(),
             );
-            let mut cmap = String::from("/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def\n/CMapName /Adobe-Identity-UCS def\n/CMapType 2 def\n1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n");
+            let mut cmap = String::from(
+                "/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def\n/CMapName /Adobe-Identity-UCS def\n/CMapType 2 def\n1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n",
+            );
             let entries: Vec<(&u16, &char)> = slot.used.iter().collect();
             for chunk in entries.chunks(100) {
                 let _ = writeln!(cmap, "{} beginbfchar", chunk.len());
                 for (g, c) in chunk {
                     let mut buf = [0u16; 2];
-                    let hex: String = c.encode_utf16(&mut buf).iter().map(|u| format!("{u:04X}")).collect();
+                    let hex: String = c
+                        .encode_utf16(&mut buf)
+                        .iter()
+                        .map(|u| format!("{u:04X}"))
+                        .collect();
                     let _ = writeln!(cmap, "<{g:04X}> <{hex}>");
                 }
                 cmap.push_str("endbfchar\n");
@@ -1080,7 +1370,11 @@ impl<'a> Gen<'a> {
         }
         // pictures
         let mut image_ids: Vec<Option<usize>> = vec![None; self.images.len()];
-        let used_images: BTreeSet<usize> = self.pages.iter().flat_map(|p| p.images.iter().copied()).collect();
+        let used_images: BTreeSet<usize> = self
+            .pages
+            .iter()
+            .flat_map(|p| p.images.iter().copied())
+            .collect();
         for &idx in &used_images {
             image_ids[idx] = Some(embed_image(&mut pdf, &self.images[idx])?);
         }
@@ -1116,14 +1410,35 @@ impl<'a> Gen<'a> {
                 res.push_str(">> ");
             }
             res.push_str(">>");
-            let annot_entry = if annots.is_empty() { String::new() } else { format!("/Annots [{annots} ]") };
+            let annot_entry = if annots.is_empty() {
+                String::new()
+            } else {
+                format!("/Annots [{annots} ]")
+            };
             let id = pdf.add(format!("<< /Type /Page /Parent {pages_id} 0 R /MediaBox [0 0 {} {}] /Resources {res} /Contents {content} 0 R {annot_entry} >>", n(PW), n(PH)).into_bytes());
             page_ids.push(id);
         }
         let kids: String = page_ids.iter().map(|i| format!("{i} 0 R ")).collect();
-        pdf.set(pages_id, format!("<< /Type /Pages /Kids [{kids}] /Count {} >>", page_ids.len()).into_bytes());
-        pdf.set(catalog, format!("<< /Type /Catalog /Pages {pages_id} 0 R /PageMode /UseNone >>").into_bytes());
-        pdf.set(info, format!("<< /Title {} /Producer (rustyfiles) /Creator (rustyfiles) >>", pdf_text(title)).into_bytes());
+        pdf.set(
+            pages_id,
+            format!(
+                "<< /Type /Pages /Kids [{kids}] /Count {} >>",
+                page_ids.len()
+            )
+            .into_bytes(),
+        );
+        pdf.set(
+            catalog,
+            format!("<< /Type /Catalog /Pages {pages_id} 0 R /PageMode /UseNone >>").into_bytes(),
+        );
+        pdf.set(
+            info,
+            format!(
+                "<< /Title {} /Producer (rustyfiles) /Creator (rustyfiles) >>",
+                pdf_text(title)
+            )
+            .into_bytes(),
+        );
         Ok(pdf.finish(catalog, info))
     }
 }
@@ -1132,11 +1447,17 @@ impl<'a> Gen<'a> {
 fn embed_image(pdf: &mut PdfFile, img: &Image) -> anyhow::Result<usize> {
     if img.ext == "jpg" {
         if let Some((w, h, comps)) = crate::doc_read::jpeg_info(&img.data) {
-            let cs = if comps == 1 { "/DeviceGray" } else { "/DeviceRGB" };
+            let cs = if comps == 1 {
+                "/DeviceGray"
+            } else {
+                "/DeviceRGB"
+            };
             return pdf.stream(&format!("/Type /XObject /Subtype /Image /Width {w} /Height {h} /ColorSpace {cs} /BitsPerComponent 8"), &img.data, Some("DCTDecode"));
         }
     }
-    let rgba = image::load_from_memory(&img.data).context("a picture of the document could not be read")?.to_rgba8();
+    let rgba = image::load_from_memory(&img.data)
+        .context("a picture of the document could not be read")?
+        .to_rgba8();
     rgba_xobject(pdf, rgba.width(), rgba.height(), rgba.as_raw())
 }
 
@@ -1150,20 +1471,31 @@ fn rgba_xobject(pdf: &mut PdfFile, w: u32, h: u32, rgba: &[u8]) -> anyhow::Resul
         alpha.push(p[3]);
         see_through |= p[3] != 255;
     }
-    let mask = if see_through { Some(pdf.stream(&format!("/Type /XObject /Subtype /Image /Width {w} /Height {h} /ColorSpace /DeviceGray /BitsPerComponent 8"), &alpha, None)?) } else { None };
+    let mask = if see_through {
+        Some(pdf.stream(&format!("/Type /XObject /Subtype /Image /Width {w} /Height {h} /ColorSpace /DeviceGray /BitsPerComponent 8"), &alpha, None)?)
+    } else {
+        None
+    };
     let smask = mask.map(|m| format!(" /SMask {m} 0 R")).unwrap_or_default();
     pdf.stream(&format!("/Type /XObject /Subtype /Image /Width {w} /Height {h} /ColorSpace /DeviceRGB /BitsPerComponent 8{smask}"), &rgb, None)
 }
 
 /// A document as a PDF file's bytes. `notes` gets what the PDF could not keep.
-pub fn document_pdf(doc: &Document, fonts: &FontFiles, notes: &mut Vec<String>) -> anyhow::Result<Vec<u8>> {
+pub fn document_pdf(
+    doc: &Document,
+    fonts: &FontFiles,
+    notes: &mut Vec<String>,
+) -> anyhow::Result<Vec<u8>> {
     let mut g = Gen::new(fonts)?;
     g.blocks(&doc.blocks, ML, CONTENT_W, &[], BLACK, false);
     if g.too_long {
         bail!("the document would make more than {MAX_PAGES} pages; split it first");
     }
     if g.missing > 0 {
-        notes.push(format!("{} character(s) have no glyph in the fonts and show as empty boxes", g.missing));
+        notes.push(format!(
+            "{} character(s) have no glyph in the fonts and show as empty boxes",
+            g.missing
+        ));
     }
     if g.rtl {
         notes.push("right-to-left text is not shaped: Arabic and Hebrew letters are not joined or reversed".to_string());
@@ -1195,7 +1527,13 @@ impl PicturePdf {
     pub fn new() -> Self {
         let mut pdf = PdfFile::default();
         let (catalog, pages_id, info) = (pdf.alloc(), pdf.alloc(), pdf.alloc());
-        PicturePdf { pdf, catalog, pages_id, info, pages: Vec::new() }
+        PicturePdf {
+            pdf,
+            catalog,
+            pages_id,
+            info,
+            pages: Vec::new(),
+        }
     }
 
     pub fn len(&self) -> usize {
@@ -1208,12 +1546,34 @@ impl PicturePdf {
 
     /// Adds a picture (8-bit RGBA) as a page. `lossless` keeps every pixel (deflated); otherwise it is stored as a JPEG of `quality`
     /// (1 to 100), see-through parts on white.
-    pub fn add(&mut self, rgba: &[u8], width: u32, height: u32, lossless: bool, quality: u8) -> anyhow::Result<()> {
-        ensure!(width > 0 && height > 0 && rgba.len() as u64 == width as u64 * height as u64 * 4, "the picture's data does not fit its size");
+    pub fn add(
+        &mut self,
+        rgba: &[u8],
+        width: u32,
+        height: u32,
+        lossless: bool,
+        quality: u8,
+    ) -> anyhow::Result<()> {
+        ensure!(
+            width > 0 && height > 0 && rgba.len() as u64 == width as u64 * height as u64 * 4,
+            "the picture's data does not fit its size"
+        );
         let xobj = if lossless {
             rgba_xobject(&mut self.pdf, width, height, rgba)?
         } else {
-            let jpeg = crate::encode_picture(crate::Picture { width, height, rgba }, crate::PictureFormat::Jpeg, &crate::PictureOptions { quality, max_side: None, ..Default::default() })?;
+            let jpeg = crate::encode_picture(
+                crate::Picture {
+                    width,
+                    height,
+                    rgba,
+                },
+                crate::PictureFormat::Jpeg,
+                &crate::PictureOptions {
+                    quality,
+                    max_side: None,
+                    ..Default::default()
+                },
+            )?;
             self.pdf.stream(&format!("/Type /XObject /Subtype /Image /Width {width} /Height {height} /ColorSpace /DeviceRGB /BitsPerComponent 8"), &jpeg, Some("DCTDecode"))?
         };
         // 96 dots an inch, the long side no longer than A4's
@@ -1225,7 +1585,11 @@ impl PicturePdf {
             ph *= k;
         }
         let (pw, ph) = (pw.max(8.0), ph.max(8.0));
-        let content = self.pdf.stream("", format!("q {} 0 0 {} 0 0 cm /Im0 Do Q\n", n(pw), n(ph)).as_bytes(), None)?;
+        let content = self.pdf.stream(
+            "",
+            format!("q {} 0 0 {} 0 0 cm /Im0 Do Q\n", n(pw), n(ph)).as_bytes(),
+            None,
+        )?;
         let page = self.pdf.add(
             format!(
                 "<< /Type /Page /Parent {} 0 R /MediaBox [0 0 {} {}] /Resources << /ProcSet [/PDF /ImageC] /XObject << /Im0 {xobj} 0 R >> >> /Contents {content} 0 R >>",
@@ -1241,9 +1605,26 @@ impl PicturePdf {
 
     pub fn finish(mut self, title: &str) -> Vec<u8> {
         let kids: String = self.pages.iter().map(|i| format!("{i} 0 R ")).collect();
-        self.pdf.set(self.pages_id, format!("<< /Type /Pages /Kids [{kids}] /Count {} >>", self.pages.len()).into_bytes());
-        self.pdf.set(self.catalog, format!("<< /Type /Catalog /Pages {} 0 R >>", self.pages_id).into_bytes());
-        self.pdf.set(self.info, format!("<< /Title {} /Producer (rustyfiles) /Creator (rustyfiles) >>", pdf_text(title)).into_bytes());
+        self.pdf.set(
+            self.pages_id,
+            format!(
+                "<< /Type /Pages /Kids [{kids}] /Count {} >>",
+                self.pages.len()
+            )
+            .into_bytes(),
+        );
+        self.pdf.set(
+            self.catalog,
+            format!("<< /Type /Catalog /Pages {} 0 R >>", self.pages_id).into_bytes(),
+        );
+        self.pdf.set(
+            self.info,
+            format!(
+                "<< /Title {} /Producer (rustyfiles) /Creator (rustyfiles) >>",
+                pdf_text(title)
+            )
+            .into_bytes(),
+        );
         self.pdf.finish(self.catalog, self.info)
     }
 }
@@ -1257,15 +1638,33 @@ mod tests {
         assert!(pdf.starts_with(b"%PDF-1.5"));
         assert!(pdf.ends_with(b"%%EOF\n"));
         let text = String::from_utf8_lossy(pdf);
-        let xref_at: usize = text.rsplit("startxref\n").next().unwrap().lines().next().unwrap().parse().unwrap();
+        let xref_at: usize = text
+            .rsplit("startxref\n")
+            .next()
+            .unwrap()
+            .lines()
+            .next()
+            .unwrap()
+            .parse()
+            .unwrap();
         assert!(pdf[xref_at..].starts_with(b"xref\n"));
         let table = String::from_utf8_lossy(&pdf[xref_at..]);
         let mut lines = table.lines().skip(1);
-        let count: usize = lines.next().unwrap().split(' ').nth(1).unwrap().parse().unwrap();
+        let count: usize = lines
+            .next()
+            .unwrap()
+            .split(' ')
+            .nth(1)
+            .unwrap()
+            .parse()
+            .unwrap();
         lines.next(); // the free entry
         for i in 1..count {
             let off: usize = lines.next().unwrap()[..10].parse().unwrap();
-            assert!(pdf[off..].starts_with(format!("{i} 0 obj").as_bytes()), "object {i} is not at {off}");
+            assert!(
+                pdf[off..].starts_with(format!("{i} 0 obj").as_bytes()),
+                "object {i} is not at {off}"
+            );
         }
         count - 1
     }
@@ -1299,17 +1698,31 @@ mod tests {
     fn the_cut_down_font_still_has_its_glyphs() {
         let Some(f) = fonts() else { return };
         let face = ttf_parser::Face::parse(&f.regular, 0).unwrap();
-        let keep: BTreeSet<u16> = "Aİğş".chars().map(|c| face.glyph_index(c).unwrap().0).collect();
+        let keep: BTreeSet<u16> = "Aİğş"
+            .chars()
+            .map(|c| face.glyph_index(c).unwrap().0)
+            .collect();
         let small = subset_truetype(&f.regular, &keep).unwrap();
-        assert!(small.len() < f.regular.len() / 4, "{} of {}", small.len(), f.regular.len());
+        assert!(
+            small.len() < f.regular.len() / 4,
+            "{} of {}",
+            small.len(),
+            f.regular.len()
+        );
         let cut = ttf_parser::Face::parse(&small, 0).unwrap();
         for c in "Aİğş".chars() {
             let g = face.glyph_index(c).unwrap();
             assert_eq!(cut.glyph_hor_advance(g), face.glyph_hor_advance(g));
-            assert!(cut.outline_glyph(g, &mut Counter(0)).is_some(), "{c} has an outline");
+            assert!(
+                cut.outline_glyph(g, &mut Counter(0)).is_some(),
+                "{c} has an outline"
+            );
         }
         let other = face.glyph_index('Z').unwrap();
-        assert!(cut.outline_glyph(other, &mut Counter(0)).is_none(), "a glyph not kept is empty");
+        assert!(
+            cut.outline_glyph(other, &mut Counter(0)).is_none(),
+            "a glyph not kept is empty"
+        );
     }
 
     struct Counter(usize);
@@ -1326,7 +1739,9 @@ mod tests {
     #[test]
     fn pictures_make_one_page_each() {
         let mut p = PicturePdf::new();
-        let rgba: Vec<u8> = (0..40 * 20).flat_map(|i| [(i % 255) as u8, 80, 160, if i % 7 == 0 { 0 } else { 255 }]).collect();
+        let rgba: Vec<u8> = (0..40 * 20)
+            .flat_map(|i| [(i % 255) as u8, 80, 160, if i % 7 == 0 { 0 } else { 255 }])
+            .collect();
         p.add(&rgba, 40, 20, true, 90).unwrap();
         p.add(&rgba, 40, 20, false, 90).unwrap();
         let pdf = p.finish("pictures");
@@ -1340,9 +1755,17 @@ mod tests {
     #[test]
     fn a_missing_glyph_and_right_to_left_text_are_said() {
         let Some(f) = fonts() else { return };
-        let doc = Document { blocks: vec![Block::Para(vec![Span::plain("ok \u{05D0}\u{05D1} \u{4E2D}")])], ..Document::default() };
+        let doc = Document {
+            blocks: vec![Block::Para(vec![Span::plain(
+                "ok \u{05D0}\u{05D1} \u{4E2D}",
+            )])],
+            ..Document::default()
+        };
         let mut notes = Vec::new();
         document_pdf(&doc, &f, &mut notes).unwrap();
-        assert!(notes.iter().any(|n| n.contains("right-to-left")), "{notes:?}");
+        assert!(
+            notes.iter().any(|n| n.contains("right-to-left")),
+            "{notes:?}"
+        );
     }
 }

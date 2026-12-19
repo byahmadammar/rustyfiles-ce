@@ -63,7 +63,11 @@ fn main() {
         .and_then(|s| s.split_once('x'))
         .and_then(|(w, h)| Some((w.parse::<u32>().ok()?, h.parse::<u32>().ok()?)))
         .unwrap_or((800, 600));
-    let save = args.iter().position(|a| a == "--save").and_then(|i| args.get(i + 1)).map(std::path::PathBuf::from);
+    let save = args
+        .iter()
+        .position(|a| a == "--save")
+        .and_then(|i| args.get(i + 1))
+        .map(std::path::PathBuf::from);
     if let Some(d) = &save {
         let _ = std::fs::create_dir_all(d);
     }
@@ -72,8 +76,18 @@ fn main() {
     let t0 = Instant::now();
     let win = match VideoWindow::open(
         Path::new(path),
-        Placement::TopLevel { title: "rustdecoder play_window".into(), width: w, height: h },
-        WindowOptions { background: bg, audio: true, muted: !audible, volume: 1.0, ..Default::default() },
+        Placement::TopLevel {
+            title: "rustdecoder play_window".into(),
+            width: w,
+            height: h,
+        },
+        WindowOptions {
+            background: bg,
+            audio: true,
+            muted: !audible,
+            volume: 1.0,
+            ..Default::default()
+        },
     ) {
         Ok(v) => v,
         Err(e) => {
@@ -82,14 +96,38 @@ fn main() {
         }
     };
     let st = win.state();
-    println!("opened in {:.0} ms: {} {}x{} picture in a {}x{} window; {}", t0.elapsed().as_secs_f64() * 1000.0, st.codec, st.video_size.0, st.video_size.1, st.size.0, st.size.1, if audible { "AUDIBLE" } else { "muted" });
-    println!("audio: {}", if st.has_audio { "yes".to_string() } else { format!("no ({})", st.audio_note) });
+    println!(
+        "opened in {:.0} ms: {} {}x{} picture in a {}x{} window; {}",
+        t0.elapsed().as_secs_f64() * 1000.0,
+        st.codec,
+        st.video_size.0,
+        st.video_size.1,
+        st.size.0,
+        st.size.1,
+        if audible { "AUDIBLE" } else { "muted" }
+    );
+    println!(
+        "audio: {}",
+        if st.has_audio {
+            "yes".to_string()
+        } else {
+            format!("no ({})", st.audio_note)
+        }
+    );
 
     let describe = |name: &str, c: &rustdecoder::window::Capture| {
         let (cx, cy) = (c.width / 2, c.height / 2);
         let centre = c.mean(cx.saturating_sub(8), cy.saturating_sub(8), 16, 16);
         let corner = c.pixel(2, 2);
-        println!("  capture {name}: {}x{}, corner rgb {:?}, centre mean rgb [{:.0} {:.0} {:.0}]", c.width, c.height, &corner[..3], centre[0], centre[1], centre[2]);
+        println!(
+            "  capture {name}: {}x{}, corner rgb {:?}, centre mean rgb [{:.0} {:.0} {:.0}]",
+            c.width,
+            c.height,
+            &corner[..3],
+            centre[0],
+            centre[1],
+            centre[2]
+        );
         if let Some(d) = &save {
             png(&d.join(format!("{name}.png")), c);
         }
@@ -123,12 +161,29 @@ fn main() {
         std::thread::sleep(Duration::from_millis(5));
     }
     let s = win.state();
-    println!("played {:.2} s: position {:.2} / {:.2} s, presented {}, shown {}, dropped {}, late {}", start.elapsed().as_secs_f64(), s.position, s.duration, s.presented, s.shown, s.dropped, s.late);
+    println!(
+        "played {:.2} s: position {:.2} / {:.2} s, presented {}, shown {}, dropped {}, late {}",
+        start.elapsed().as_secs_f64(),
+        s.position,
+        s.duration,
+        s.presented,
+        s.shown,
+        s.dropped,
+        s.late
+    );
     if !samples.is_empty() {
         let n = samples.len() as f64;
         let mean = samples.iter().map(|s| s.1).sum::<f64>() / n;
-        let (lo, hi) = samples.iter().fold((f64::MAX, f64::MIN), |(l, h), s| (l.min(s.1), h.max(s.1)));
-        println!("A/V offset (picture pts - sound heard): mean {:+.2} ms, min {:+.2}, max {:+.2} over {} samples", mean * 1000.0, lo * 1000.0, hi * 1000.0, samples.len());
+        let (lo, hi) = samples
+            .iter()
+            .fold((f64::MAX, f64::MIN), |(l, h), s| (l.min(s.1), h.max(s.1)));
+        println!(
+            "A/V offset (picture pts - sound heard): mean {:+.2} ms, min {:+.2}, max {:+.2} over {} samples",
+            mean * 1000.0,
+            lo * 1000.0,
+            hi * 1000.0,
+            samples.len()
+        );
     }
     if let Some(e) = &s.error {
         println!("stopped with: {e}");
@@ -149,13 +204,24 @@ fn main() {
         describe("after-seek", &c);
     }
     let st = win.state();
-    println!("after seek: position {:.2}, picture {:?}, presented {}", st.position, st.picture, st.presented);
+    println!(
+        "after seek: position {:.2}, picture {:?}, presented {}",
+        st.position, st.picture, st.presented
+    );
 
     // resize the window: the swap chain follows
     unsafe {
         use windows::Win32::Foundation::HWND;
         use windows::Win32::UI::WindowsAndMessaging::*;
-        let _ = SetWindowPos(HWND(win.hwnd() as *mut _), None, 0, 0, 500, 500, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+        let _ = SetWindowPos(
+            HWND(win.hwnd() as *mut _),
+            None,
+            0,
+            0,
+            500,
+            500,
+            SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE,
+        );
     }
     std::thread::sleep(Duration::from_millis(300));
     if let Ok(c) = win.capture() {

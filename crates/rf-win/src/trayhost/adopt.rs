@@ -72,7 +72,11 @@ pub fn modify_as_add(req: &NotifyIconRequest, prep: &Prepared) -> Result<(), Why
     if !prep.owner.as_ref().is_some_and(|(pid, _)| *pid != 0) {
         return Err(Why::NoOwner);
     }
-    if req.data.state_update().is_some_and(|s| s.hidden() == Some(true)) {
+    if req
+        .data
+        .state_update()
+        .is_some_and(|s| s.hidden() == Some(true))
+    {
         return Err(Why::AskedToBeHidden);
     }
     Ok(())
@@ -81,7 +85,9 @@ pub fn modify_as_add(req: &NotifyIconRequest, prep: &Prepared) -> Result<(), Why
 /// Whether `req` has the pieces of an add (a modify with a callback and a picture handle). Reads only the request, so it is the cheap
 /// test to make BEFORE the model's lock is taken to see whether the icon is known.
 pub fn could_become_add(req: &NotifyIconRequest) -> bool {
-    req.message == Nim::Modify && req.data.callback().is_some() && req.data.icon_handle().is_some_and(|h| h != 0)
+    req.message == Nim::Modify
+        && req.data.callback().is_some()
+        && req.data.icon_handle().is_some_and(|h| h != 0)
 }
 
 /// Whether the handler should look up the owner of a MODIFY's window: only for a request that could become an add, and only for an
@@ -193,7 +199,9 @@ mod tests {
 
     fn ready() -> Prepared {
         Prepared {
-            image: ImageUpdate::Set(Arc::new(IconBitmap::new(16, 16, vec![1; 16 * 16 * 4]).unwrap())),
+            image: ImageUpdate::Set(Arc::new(
+                IconBitmap::new(16, 16, vec![1; 16 * 16 * 4]).unwrap(),
+            )),
             owner: Some((50, "a.exe".into())),
             explorer_accepted: Some(true),
             ..Prepared::default()
@@ -208,20 +216,50 @@ mod tests {
     #[test]
     fn every_missing_piece_keeps_it_a_modify() {
         let ok = ready();
-        let no_verdict = Prepared { explorer_accepted: None, ..ok.clone() };
-        assert_eq!(modify_as_add(&full_modify(), &no_verdict), Err(Why::ExplorerDidNotAccept), "no answer is no proof the icon exists");
-        let refused = Prepared { explorer_accepted: Some(false), ..ok.clone() };
-        assert_eq!(modify_as_add(&full_modify(), &refused), Err(Why::ExplorerDidNotAccept), "an icon Explorer does not have is not one to invent");
-        let no_pic = Prepared { image: ImageUpdate::Keep, ..ok.clone() };
+        let no_verdict = Prepared {
+            explorer_accepted: None,
+            ..ok.clone()
+        };
+        assert_eq!(
+            modify_as_add(&full_modify(), &no_verdict),
+            Err(Why::ExplorerDidNotAccept),
+            "no answer is no proof the icon exists"
+        );
+        let refused = Prepared {
+            explorer_accepted: Some(false),
+            ..ok.clone()
+        };
+        assert_eq!(
+            modify_as_add(&full_modify(), &refused),
+            Err(Why::ExplorerDidNotAccept),
+            "an icon Explorer does not have is not one to invent"
+        );
+        let no_pic = Prepared {
+            image: ImageUpdate::Keep,
+            ..ok.clone()
+        };
         assert_eq!(modify_as_add(&full_modify(), &no_pic), Err(Why::NoPicture));
-        let cleared = Prepared { image: ImageUpdate::Clear, ..ok.clone() };
+        let cleared = Prepared {
+            image: ImageUpdate::Clear,
+            ..ok.clone()
+        };
         assert_eq!(modify_as_add(&full_modify(), &cleared), Err(Why::NoPicture));
-        let no_owner = Prepared { owner: None, ..ok.clone() };
+        let no_owner = Prepared {
+            owner: None,
+            ..ok.clone()
+        };
         assert_eq!(modify_as_add(&full_modify(), &no_owner), Err(Why::NoOwner));
-        let pid0 = Prepared { owner: Some((0, String::new())), ..ok.clone() };
+        let pid0 = Prepared {
+            owner: Some((0, String::new())),
+            ..ok.clone()
+        };
         assert_eq!(modify_as_add(&full_modify(), &pid0), Err(Why::NoOwner));
         let tip_only = req(Nim::Modify, data(7, 1, nif::ICON | nif::TIP));
-        assert_eq!(modify_as_add(&tip_only, &ok), Err(Why::NoCallback), "no callback message: nothing could be clicked");
+        assert_eq!(
+            modify_as_add(&tip_only, &ok),
+            Err(Why::NoCallback),
+            "no callback message: nothing could be clicked"
+        );
         let add = req(Nim::Add, data(7, 1, nif::MESSAGE | nif::ICON));
         assert_eq!(modify_as_add(&add, &ok), Err(Why::NotAModify));
     }
@@ -231,7 +269,10 @@ mod tests {
         let mut d = data(7, 1, nif::MESSAGE | nif::ICON | nif::STATE);
         d.state = 1;
         d.state_mask = 1;
-        assert_eq!(modify_as_add(&req(Nim::Modify, d), &ready()), Err(Why::AskedToBeHidden));
+        assert_eq!(
+            modify_as_add(&req(Nim::Modify, d), &ready()),
+            Err(Why::AskedToBeHidden)
+        );
         // a state that unhides (mask without the hidden bit set in the value) is not a request to hide
         let mut d = data(7, 1, nif::MESSAGE | nif::ICON | nif::STATE);
         d.state = 0;
@@ -242,21 +283,44 @@ mod tests {
     #[test]
     fn the_cheap_test_reads_only_the_request() {
         assert!(could_become_add(&full_modify()));
-        assert!(!could_become_add(&req(Nim::Modify, data(7, 1, nif::ICON | nif::TIP))));
-        assert!(!could_become_add(&req(Nim::Add, data(7, 1, nif::MESSAGE | nif::ICON))));
+        assert!(!could_become_add(&req(
+            Nim::Modify,
+            data(7, 1, nif::ICON | nif::TIP)
+        )));
+        assert!(!could_become_add(&req(
+            Nim::Add,
+            data(7, 1, nif::MESSAGE | nif::ICON)
+        )));
     }
 
     #[test]
     fn the_line_for_an_unknown_icon_says_kinds_and_never_a_name() {
         use super::super::own_icons::{SystemIcon, system_guid};
-        let f = UnknownFacts { message: Nim::Delete, owner: owner_kind(Some("Explorer.EXE")), guid: GuidKind::Other, verdict: Some(true), callback: false, picture: false };
-        assert_eq!(unknown_line(&f), "delete for an icon the host never saw added: owner Explorer, GUID another, Explorer accepted, callback no, picture no");
+        let f = UnknownFacts {
+            message: Nim::Delete,
+            owner: owner_kind(Some("Explorer.EXE")),
+            guid: GuidKind::Other,
+            verdict: Some(true),
+            callback: false,
+            picture: false,
+        };
+        assert_eq!(
+            unknown_line(&f),
+            "delete for an icon the host never saw added: owner Explorer, GUID another, Explorer accepted, callback no, picture no"
+        );
         assert_eq!(owner_kind(Some("vpn.exe")), OwnerKind::OtherProgram);
         assert_eq!(owner_kind(Some("  ")), OwnerKind::Unknown);
         assert_eq!(owner_kind(None), OwnerKind::Unknown);
         // the program's own file name and a GUID's digits never reach the line
-        let line = unknown_line(&UnknownFacts { owner: owner_kind(Some("secretprogram.exe")), guid: guid_kind(Some(system_guid(SystemIcon::Volume))), ..f });
-        assert!(!line.to_lowercase().contains("secretprogram") && !line.contains("7820"), "{line}");
+        let line = unknown_line(&UnknownFacts {
+            owner: owner_kind(Some("secretprogram.exe")),
+            guid: guid_kind(Some(system_guid(SystemIcon::Volume))),
+            ..f
+        });
+        assert!(
+            !line.to_lowercase().contains("secretprogram") && !line.contains("7820"),
+            "{line}"
+        );
         assert!(line.contains("the volume indicator's"));
         let g = crate::tray_wire::WireGuid::from_parts(0xBA82_E2DC, 1, 2, [3; 8]);
         assert_eq!(guid_kind(Some(g)), GuidKind::Other);
@@ -266,15 +330,33 @@ mod tests {
     #[test]
     fn the_owner_is_looked_up_only_for_a_modify_that_could_become_an_add() {
         assert!(wants_owner(&full_modify(), false));
-        assert!(!wants_owner(&full_modify(), true), "a known icon: a stream of updates costs no lookups");
-        assert!(!wants_owner(&req(Nim::Modify, data(7, 1, nif::ICON | nif::TIP)), false), "no callback");
-        assert!(!wants_owner(&req(Nim::Modify, data(7, 1, nif::MESSAGE | nif::TIP)), false), "no picture handle");
+        assert!(
+            !wants_owner(&full_modify(), true),
+            "a known icon: a stream of updates costs no lookups"
+        );
+        assert!(
+            !wants_owner(&req(Nim::Modify, data(7, 1, nif::ICON | nif::TIP)), false),
+            "no callback"
+        );
+        assert!(
+            !wants_owner(
+                &req(Nim::Modify, data(7, 1, nif::MESSAGE | nif::TIP)),
+                false
+            ),
+            "no picture handle"
+        );
         let mut cleared = data(7, 1, nif::MESSAGE | nif::ICON);
         cleared.icon = 0;
-        assert!(!wants_owner(&req(Nim::Modify, cleared), false), "a null handle clears; there is no picture");
+        assert!(
+            !wants_owner(&req(Nim::Modify, cleared), false),
+            "a null handle clears; there is no picture"
+        );
         let mut with_icon = data(7, 1, nif::MESSAGE | nif::ICON);
         with_icon.icon = 0x55;
         assert!(wants_owner(&req(Nim::Modify, with_icon.clone()), false));
-        assert!(!wants_owner(&req(Nim::Add, with_icon), false), "an add always asks (that is the old rule, not this one)");
+        assert!(
+            !wants_owner(&req(Nim::Add, with_icon), false),
+            "an add always asks (that is the old rule, not this one)"
+        );
     }
 }

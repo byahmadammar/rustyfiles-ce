@@ -28,7 +28,10 @@ pub fn decide(disabled: Option<u32>, choice: Option<&str>) -> Arrival {
 /// Reads the user's AutoPlay setting and decides.
 pub fn on_removable_arrival() -> Arrival {
     const KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\AutoplayHandlers";
-    let disabled = windows_registry::CURRENT_USER.open(KEY).ok().and_then(|k| k.get_u32("DisableAutoplay").ok());
+    let disabled = windows_registry::CURRENT_USER
+        .open(KEY)
+        .ok()
+        .and_then(|k| k.get_u32("DisableAutoplay").ok());
     let choice = windows_registry::CURRENT_USER
         .open(format!(r"{KEY}\UserChosenExecuteHandlers"))
         .ok()
@@ -43,11 +46,22 @@ mod tests {
     #[test]
     fn the_users_autoplay_choice_is_followed() {
         assert_eq!(decide(Some(1), None), Arrival::Nothing, "AutoPlay off");
-        assert_eq!(decide(Some(1), Some("MSOpenFolder")), Arrival::Nothing, "off wins over a choice");
+        assert_eq!(
+            decide(Some(1), Some("MSOpenFolder")),
+            Arrival::Nothing,
+            "off wins over a choice"
+        );
         assert_eq!(decide(Some(0), Some("MSTakeNoAction")), Arrival::Nothing);
         assert_eq!(decide(Some(0), Some("mstakenoaction")), Arrival::Nothing);
         assert_eq!(decide(Some(0), Some("MSOpenFolder")), Arrival::OpenDrive);
-        assert_eq!(decide(None, None), Arrival::OpenDrive, "ask every time: the drive is opened");
-        assert_eq!(decide(Some(0), Some("SomeVendorImport")), Arrival::OpenDrive);
+        assert_eq!(
+            decide(None, None),
+            Arrival::OpenDrive,
+            "ask every time: the drive is opened"
+        );
+        assert_eq!(
+            decide(Some(0), Some("SomeVendorImport")),
+            Arrival::OpenDrive
+        );
     }
 }

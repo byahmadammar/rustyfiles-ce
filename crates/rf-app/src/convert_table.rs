@@ -34,11 +34,17 @@ pub fn run(args: &[String]) -> i32 {
         let _ = writeln!(so, "{s}");
         let _ = so.flush();
     };
-    let (Some(file), Some(format)) = (args.first(), args.get(1).and_then(|e| TableFormat::of_target_name(e))) else {
+    let (Some(file), Some(format)) = (
+        args.first(),
+        args.get(1).and_then(|e| TableFormat::of_target_name(e)),
+    ) else {
         out("ERR the helper was started wrongly".into());
         return 2;
     };
-    let options = TableOptions { semicolon: args.iter().any(|a| a == "--semicolon"), compact_json: args.iter().any(|a| a == "--compact") };
+    let options = TableOptions {
+        semicolon: args.iter().any(|a| a == "--semicolon"),
+        compact_json: args.iter().any(|a| a == "--compact"),
+    };
     match rf_convert::convert_table_file(Path::new(file), format, &options) {
         Ok(made) => {
             for p in made {
@@ -47,7 +53,10 @@ pub fn run(args: &[String]) -> i32 {
             0
         }
         Err(e) => {
-            out(format!("ERR {}", format!("{e:#}").replace(['\r', '\n'], " ")));
+            out(format!(
+                "ERR {}",
+                format!("{e:#}").replace(['\r', '\n'], " ")
+            ));
             1
         }
     }
@@ -63,12 +72,20 @@ fn read_reply(text: &str) -> anyhow::Result<Vec<PathBuf>> {
             anyhow::bail!("{why}");
         }
     }
-    anyhow::ensure!(!made.is_empty(), "the converter stopped on this file (it may be damaged)");
+    anyhow::ensure!(
+        !made.is_empty(),
+        "the converter stopped on this file (it may be damaged)"
+    );
     Ok(made)
 }
 
 /// `source` converted to `format` by a helper process. `Ok(None)` when `cancel` was raised (the helper is ended).
-pub fn convert_file(source: &Path, format: TableFormat, options: &TableOptions, cancel: &AtomicBool) -> anyhow::Result<Option<Vec<PathBuf>>> {
+pub fn convert_file(
+    source: &Path,
+    format: TableFormat,
+    options: &TableOptions,
+    cancel: &AtomicBool,
+) -> anyhow::Result<Option<Vec<PathBuf>>> {
     use std::os::windows::process::CommandExt;
     use std::process::{Command, Stdio};
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -80,9 +97,17 @@ pub fn convert_file(source: &Path, format: TableFormat, options: &TableOptions, 
     if options.compact_json {
         cmd.arg("--compact");
     }
-    let mut child = cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).creation_flags(CREATE_NO_WINDOW).spawn()?;
+    let mut child = cmd
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .creation_flags(CREATE_NO_WINDOW)
+        .spawn()?;
     // (read on a thread: a workbook of many sheets prints more than a pipe holds, and the helper would wait for us)
-    let mut stdout = child.stdout.take().ok_or_else(|| anyhow::anyhow!("no pipe"))?;
+    let mut stdout = child
+        .stdout
+        .take()
+        .ok_or_else(|| anyhow::anyhow!("no pipe"))?;
     let reader = std::thread::spawn(move || {
         let mut text = String::new();
         let _ = stdout.read_to_string(&mut text);
@@ -119,7 +144,13 @@ mod tests {
     fn the_helpers_words_are_read() {
         let ok = read_reply("OK C:\\a\\b.csv\nOK C:\\a\\b (2).csv\n").unwrap();
         assert_eq!(ok.len(), 2);
-        assert_eq!(read_reply("ERR not JSON: eof").unwrap_err().to_string(), "not JSON: eof");
-        assert!(read_reply("").is_err(), "a helper that said nothing was stopped");
+        assert_eq!(
+            read_reply("ERR not JSON: eof").unwrap_err().to_string(),
+            "not JSON: eof"
+        );
+        assert!(
+            read_reply("").is_err(),
+            "a helper that said nothing was stopped"
+        );
     }
 }

@@ -15,12 +15,19 @@ use windows::core::PCWSTR;
 
 /// The drive letters (`'C'`) of the fixed disks, from the bitmask `GetLogicalDrives` returns and a test of each one's type.
 pub fn fixed_letters(mask: u32, is_fixed: impl Fn(char) -> bool) -> Vec<char> {
-    (0..26u32).filter(|i| mask & (1 << i) != 0).map(|i| (b'A' + i as u8) as char).filter(|c| is_fixed(*c)).collect()
+    (0..26u32)
+        .filter(|i| mask & (1 << i) != 0)
+        .map(|i| (b'A' + i as u8) as char)
+        .filter(|c| is_fixed(*c))
+        .collect()
 }
 
 /// The bin folder of `sid` on each drive.
 pub fn bin_dirs(letters: &[char], sid: &str) -> Vec<PathBuf> {
-    letters.iter().map(|l| PathBuf::from(format!("{l}:\\$Recycle.Bin\\{sid}"))).collect()
+    letters
+        .iter()
+        .map(|l| PathBuf::from(format!("{l}:\\$Recycle.Bin\\{sid}")))
+        .collect()
 }
 
 /// Whether a disk of this kind can be pulled out: a watch held open on it would stop "Safely remove" / eject.
@@ -32,16 +39,24 @@ pub fn pluggable(bus: Option<crate::drives::Bus>, removable: bool) -> bool {
 /// The bin folders of this user on the fixed disks that have one. A USB or SD disk that Windows counts as fixed is left out: the
 /// desktop and the dock held its bin folder open, so ejecting it failed with "in use" while no window showed it (issue 622).
 pub fn existing_bin_dirs() -> Vec<PathBuf> {
-    let Some(sid) = crate::dock::startuser::current_sid() else { return Vec::new() };
+    let Some(sid) = crate::dock::startuser::current_sid() else {
+        return Vec::new();
+    };
     let letters = fixed_letters(unsafe { GetLogicalDrives() }, |c| {
-        let root: Vec<u16> = format!("{c}:\\").encode_utf16().chain(std::iter::once(0)).collect();
+        let root: Vec<u16> = format!("{c}:\\")
+            .encode_utf16()
+            .chain(std::iter::once(0))
+            .collect();
         if unsafe { GetDriveTypeW(PCWSTR(root.as_ptr())) } != 3 {
             return false;
         }
         let disk = crate::drives::disk_info(std::path::Path::new(&format!("{c}:\\")));
         !pluggable(disk.bus, disk.removable)
     });
-    bin_dirs(&letters, &sid).into_iter().filter(|d| d.is_dir()).collect()
+    bin_dirs(&letters, &sid)
+        .into_iter()
+        .filter(|d| d.is_dir())
+        .collect()
 }
 
 #[cfg(test)]
@@ -51,7 +66,10 @@ mod tests {
     #[test]
     fn a_usb_or_sd_disk_is_pluggable_an_internal_one_is_not() {
         use crate::drives::Bus;
-        assert!(pluggable(Some(Bus::Usb), false), "a USB disk Windows counts as fixed");
+        assert!(
+            pluggable(Some(Bus::Usb), false),
+            "a USB disk Windows counts as fixed"
+        );
         assert!(pluggable(Some(Bus::Sd), false));
         assert!(pluggable(None, true), "a disk that says it is removable");
         assert!(!pluggable(Some(Bus::Nvme), false));
@@ -71,7 +89,13 @@ mod tests {
     #[test]
     fn the_bin_folder_is_the_users_own_on_each_drive() {
         let d = bin_dirs(&['C', 'E'], "S-1-5-21-1-2-3-1001");
-        assert_eq!(d, vec![PathBuf::from(r"C:\$Recycle.Bin\S-1-5-21-1-2-3-1001"), PathBuf::from(r"E:\$Recycle.Bin\S-1-5-21-1-2-3-1001")]);
+        assert_eq!(
+            d,
+            vec![
+                PathBuf::from(r"C:\$Recycle.Bin\S-1-5-21-1-2-3-1001"),
+                PathBuf::from(r"E:\$Recycle.Bin\S-1-5-21-1-2-3-1001")
+            ]
+        );
         assert!(bin_dirs(&[], "S-1").is_empty());
     }
 

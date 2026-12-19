@@ -27,17 +27,30 @@ pub struct Selection {
 
 impl Selection {
     pub fn at(p: Pos) -> Selection {
-        Selection { anchor: p, cursor: p }
+        Selection {
+            anchor: p,
+            cursor: p,
+        }
     }
 
     /// The whole file. The last line is [`END`] too: lines the background indexing has not found yet are in it.
     pub fn all() -> Selection {
-        Selection { anchor: Pos::default(), cursor: Pos { line: END, off: END } }
+        Selection {
+            anchor: Pos::default(),
+            cursor: Pos {
+                line: END,
+                off: END,
+            },
+        }
     }
 
     /// The two ends in reading order.
     pub fn ordered(&self) -> (Pos, Pos) {
-        if self.anchor <= self.cursor { (self.anchor, self.cursor) } else { (self.cursor, self.anchor) }
+        if self.anchor <= self.cursor {
+            (self.anchor, self.cursor)
+        } else {
+            (self.cursor, self.anchor)
+        }
     }
 
     pub fn is_empty(&self) -> bool {
@@ -50,8 +63,16 @@ impl Selection {
         if line < start.line || line > end.line {
             return None;
         }
-        let s = if line == start.line { start.off.min(len) } else { 0 };
-        let e = if line == end.line { end.off.min(len) } else { len };
+        let s = if line == start.line {
+            start.off.min(len)
+        } else {
+            0
+        };
+        let e = if line == end.line {
+            end.off.min(len)
+        } else {
+            len
+        };
         (s < e).then_some(s..e)
     }
 }
@@ -66,7 +87,11 @@ pub fn drawn_to_raw(raw: &str, off: usize) -> usize {
         }
         let w = if c == '\t' { 4 } else { c.len_utf8() };
         if off < drawn + w {
-            return if off - drawn < w.div_ceil(2) { i } else { i + c.len_utf8() };
+            return if off - drawn < w.div_ceil(2) {
+                i
+            } else {
+                i + c.len_utf8()
+            };
         }
         drawn += w;
     }
@@ -90,28 +115,53 @@ pub fn word_at(line: &str, off: usize) -> Range<usize> {
     if !is_word(here) {
         return off..off + here.len_utf8();
     }
-    let start = line[..off].char_indices().rev().take_while(|(_, c)| is_word(*c)).last().map_or(off, |(i, _)| i);
-    let end = line[off..].char_indices().find(|(_, c)| !is_word(*c)).map_or(line.len(), |(i, _)| off + i);
+    let start = line[..off]
+        .char_indices()
+        .rev()
+        .take_while(|(_, c)| is_word(*c))
+        .last()
+        .map_or(off, |(i, _)| i);
+    let end = line[off..]
+        .char_indices()
+        .find(|(_, c)| !is_word(*c))
+        .map_or(line.len(), |(i, _)| off + i);
     start..end
 }
 
 /// `highlights` (sorted, not overlapping) with the selected bytes `sel` on the background `bg`: a highlight that the selection
 /// cuts is split, so that the colours of the code stay under the selection and no two ranges overlap.
-pub fn with_selection(highlights: Vec<(Range<usize>, HighlightStyle)>, sel: Range<usize>, bg: Hsla) -> Vec<(Range<usize>, HighlightStyle)> {
+pub fn with_selection(
+    highlights: Vec<(Range<usize>, HighlightStyle)>,
+    sel: Range<usize>,
+    bg: Hsla,
+) -> Vec<(Range<usize>, HighlightStyle)> {
     if sel.is_empty() {
         return highlights;
     }
-    let mut cuts: Vec<usize> = highlights.iter().flat_map(|(r, _)| [r.start, r.end]).chain([sel.start, sel.end]).collect();
+    let mut cuts: Vec<usize> = highlights
+        .iter()
+        .flat_map(|(r, _)| [r.start, r.end])
+        .chain([sel.start, sel.end])
+        .collect();
     cuts.sort_unstable();
     cuts.dedup();
     let mut out = Vec::new();
     for w in cuts.windows(2) {
         let piece = w[0]..w[1];
-        let style = highlights.iter().find(|(r, _)| r.start <= piece.start && piece.end <= r.end).map(|(_, s)| *s);
+        let style = highlights
+            .iter()
+            .find(|(r, _)| r.start <= piece.start && piece.end <= r.end)
+            .map(|(_, s)| *s);
         let selected = sel.start <= piece.start && piece.end <= sel.end;
         match (style, selected) {
             (Some(s), false) => out.push((piece, s)),
-            (s, true) => out.push((piece, HighlightStyle { background_color: Some(bg), ..s.unwrap_or_default() })),
+            (s, true) => out.push((
+                piece,
+                HighlightStyle {
+                    background_color: Some(bg),
+                    ..s.unwrap_or_default()
+                },
+            )),
             (None, false) => {}
         }
     }
@@ -120,7 +170,11 @@ pub fn with_selection(highlights: Vec<(Range<usize>, HighlightStyle)>, sel: Rang
 
 /// The selected text, read from the file a line at a time (`line` gives a line without its line break, `None` past the last).
 /// Lines are joined with CRLF. `None` when it would be longer than `limit` bytes.
-pub fn copy_text(line: impl Fn(usize) -> Option<String>, sel: &Selection, limit: usize) -> Option<String> {
+pub fn copy_text(
+    line: impl Fn(usize) -> Option<String>,
+    sel: &Selection,
+    limit: usize,
+) -> Option<String> {
     let (start, end) = sel.ordered();
     let mut out = String::new();
     let mut i = start.line;
@@ -129,8 +183,16 @@ pub fn copy_text(line: impl Fn(usize) -> Option<String>, sel: &Selection, limit:
         if i > start.line {
             out.push_str("\r\n");
         }
-        let a = if i == start.line { drawn_to_raw(&raw, start.off) } else { 0 };
-        let b = if i == end.line { drawn_to_raw(&raw, end.off) } else { raw.len() };
+        let a = if i == start.line {
+            drawn_to_raw(&raw, start.off)
+        } else {
+            0
+        };
+        let b = if i == end.line {
+            drawn_to_raw(&raw, end.off)
+        } else {
+            raw.len()
+        };
         out.push_str(&raw[a..b.max(a)]);
         if out.len() > limit {
             return None;
@@ -154,17 +216,34 @@ mod tests {
     #[test]
     fn a_selection_covers_its_lines_in_reading_order() {
         // dragged upwards: from line 3 back to line 1
-        let s = Selection { anchor: pos(3, 2), cursor: pos(1, 4) };
+        let s = Selection {
+            anchor: pos(3, 2),
+            cursor: pos(1, 4),
+        };
         assert_eq!(s.on_line(0, 10), None);
         assert_eq!(s.on_line(1, 10), Some(4..10));
         assert_eq!(s.on_line(2, 7), Some(0..7));
         assert_eq!(s.on_line(3, 10), Some(0..2));
         assert_eq!(s.on_line(4, 10), None);
         // one line, and a click that selected nothing
-        assert_eq!(Selection { anchor: pos(5, 6), cursor: pos(5, 1) }.on_line(5, 9), Some(1..6));
+        assert_eq!(
+            Selection {
+                anchor: pos(5, 6),
+                cursor: pos(5, 1)
+            }
+            .on_line(5, 9),
+            Some(1..6)
+        );
         assert_eq!(Selection::at(pos(5, 3)).on_line(5, 9), None);
         // the end of a line is past its drawn length
-        assert_eq!(Selection { anchor: pos(0, 2), cursor: pos(0, END) }.on_line(0, 5), Some(2..5));
+        assert_eq!(
+            Selection {
+                anchor: pos(0, 2),
+                cursor: pos(0, END)
+            }
+            .on_line(0, 5),
+            Some(2..5)
+        );
         assert_eq!(Selection::all().on_line(123_456, 3), Some(0..3));
     }
 
@@ -172,7 +251,11 @@ mod tests {
     fn drawn_offsets_go_back_to_the_files_tabs() {
         // "\tx" is drawn "    x"
         assert_eq!(drawn_to_raw("\tx", 0), 0);
-        assert_eq!(drawn_to_raw("\tx", 1), 0, "in the first half of the tab: before it");
+        assert_eq!(
+            drawn_to_raw("\tx", 1),
+            0,
+            "in the first half of the tab: before it"
+        );
         assert_eq!(drawn_to_raw("\tx", 3), 1, "in the second half: after it");
         assert_eq!(drawn_to_raw("\tx", 4), 1);
         assert_eq!(drawn_to_raw("\tx", 5), 2);
@@ -199,16 +282,40 @@ mod tests {
 
     #[test]
     fn the_selection_splits_the_colours_under_it() {
-        let red = HighlightStyle { color: Some(gpui_kit::rgb(0xff0000).into()), ..Default::default() };
-        let blue = HighlightStyle { color: Some(gpui_kit::rgb(0x0000ff).into()), ..Default::default() };
+        let red = HighlightStyle {
+            color: Some(gpui_kit::rgb(0xff0000).into()),
+            ..Default::default()
+        };
+        let blue = HighlightStyle {
+            color: Some(gpui_kit::rgb(0x0000ff).into()),
+            ..Default::default()
+        };
         let bg: Hsla = gpui_kit::rgb(0x00ff00).into();
-        let sel = |s: HighlightStyle| HighlightStyle { background_color: Some(bg), ..s };
+        let sel = |s: HighlightStyle| HighlightStyle {
+            background_color: Some(bg),
+            ..s
+        };
         let out = with_selection(vec![(0..4, red), (6..10, blue)], 2..8, bg);
-        assert_eq!(out, vec![(0..2, red), (2..4, sel(red)), (4..6, sel(HighlightStyle::default())), (6..8, sel(blue)), (8..10, blue)]);
+        assert_eq!(
+            out,
+            vec![
+                (0..2, red),
+                (2..4, sel(red)),
+                (4..6, sel(HighlightStyle::default())),
+                (6..8, sel(blue)),
+                (8..10, blue)
+            ]
+        );
         // nothing selected: unchanged
-        assert_eq!(with_selection(vec![(0..4, red)], 3..3, bg), vec![(0..4, red)]);
+        assert_eq!(
+            with_selection(vec![(0..4, red)], 3..3, bg),
+            vec![(0..4, red)]
+        );
         // no colours at all
-        assert_eq!(with_selection(vec![], 1..3, bg), vec![(1..3, sel(HighlightStyle::default()))]);
+        assert_eq!(
+            with_selection(vec![], 1..3, bg),
+            vec![(1..3, sel(HighlightStyle::default()))]
+        );
     }
 
     #[test]
@@ -216,10 +323,34 @@ mod tests {
         let lines = ["first\tline", "second", "", "fourth"];
         let line = |i: usize| lines.get(i).map(|s| s.to_string());
         // from inside the tab ("first" + 4 spaces: drawn offset 8 is after the tab) to the middle of the last line
-        let s = Selection { anchor: pos(3, 3), cursor: pos(0, 8) };
-        assert_eq!(copy_text(line, &s, 1000).as_deref(), Some("line\r\nsecond\r\n\r\nfou"));
-        assert_eq!(copy_text(line, &Selection::all(), 1000).as_deref(), Some("first\tline\r\nsecond\r\n\r\nfourth"));
-        assert_eq!(copy_text(line, &Selection { anchor: pos(1, 1), cursor: pos(1, 4) }, 1000).as_deref(), Some("eco"));
-        assert_eq!(copy_text(line, &Selection::all(), 10), None, "over the limit: nothing");
+        let s = Selection {
+            anchor: pos(3, 3),
+            cursor: pos(0, 8),
+        };
+        assert_eq!(
+            copy_text(line, &s, 1000).as_deref(),
+            Some("line\r\nsecond\r\n\r\nfou")
+        );
+        assert_eq!(
+            copy_text(line, &Selection::all(), 1000).as_deref(),
+            Some("first\tline\r\nsecond\r\n\r\nfourth")
+        );
+        assert_eq!(
+            copy_text(
+                line,
+                &Selection {
+                    anchor: pos(1, 1),
+                    cursor: pos(1, 4)
+                },
+                1000
+            )
+            .as_deref(),
+            Some("eco")
+        );
+        assert_eq!(
+            copy_text(line, &Selection::all(), 10),
+            None,
+            "over the limit: nothing"
+        );
     }
 }

@@ -52,7 +52,10 @@ pub fn sync_rank(e: &Entry) -> u8 {
 /// The tag rank of an item: the lowest `order_of(tag)` among its tags (the position of the tag in
 /// the user's list), [`NO_RANK`] when it has none. A tag the list no longer knows counts as none.
 pub fn tag_rank(tags: &[u32], order_of: &dyn Fn(u32) -> Option<u32>) -> u32 {
-    tags.iter().filter_map(|&t| order_of(t)).min().unwrap_or(NO_RANK)
+    tags.iter()
+        .filter_map(|&t| order_of(t))
+        .min()
+        .unwrap_or(NO_RANK)
 }
 
 /// Compares two folder paths component by component (`\` or `/`), each with the file manager's
@@ -86,7 +89,10 @@ pub fn rank_paths<'a>(folders: impl IntoIterator<Item = &'a str>) -> Vec<u32> {
     let keys: Vec<String> = folders.into_iter().map(folder_key).collect();
     let mut distinct: Vec<&str> = {
         let mut seen: HashMap<&str, ()> = HashMap::new();
-        keys.iter().map(|k| k.as_str()).filter(|k| seen.insert(*k, ()).is_none()).collect()
+        keys.iter()
+            .map(|k| k.as_str())
+            .filter(|k| seen.insert(*k, ()).is_none())
+            .collect()
     };
     distinct.sort_by(|x, y| path_cmp(x, y));
     // (two keys that still compare equal, such as "01" and "1", share a rank)
@@ -138,9 +144,15 @@ pub fn patch_ranked(
     for j in kept..fresh.len() {
         ranks[j] = rank_of_new(&fresh[j]);
     }
-    let mut v: Vec<u32> = sorted_old.iter().filter_map(|&i| remap.get(i as usize).copied().filter(|&j| j != u32::MAX)).collect();
+    let mut v: Vec<u32> = sorted_old
+        .iter()
+        .filter_map(|&i| remap.get(i as usize).copied().filter(|&j| j != u32::MAX))
+        .collect();
     for j in kept..fresh.len() {
-        let pos = v.partition_point(|&x| spec.compare_ranked(&fresh[x as usize], ranks[x as usize], &fresh[j], ranks[j]) == Ordering::Less);
+        let pos = v.partition_point(|&x| {
+            spec.compare_ranked(&fresh[x as usize], ranks[x as usize], &fresh[j], ranks[j])
+                == Ordering::Less
+        });
         v.insert(pos, j as u32);
     }
     v
@@ -203,13 +215,25 @@ mod tests {
         let both = file("e", attrs::OFFLINE | ATTR_PINNED);
         // a plain local folder beside a sync folder has no sync state (issue 2613)
         let plain = file("f", attrs::DIRECTORY);
-        assert_eq!([&online, &recall, &here, &pinned, &both, &plain].map(sync_rank), [0, 0, 1, 2, 0, SYNC_NONE]);
+        assert_eq!(
+            [&online, &recall, &here, &pinned, &both, &plain].map(sync_rank),
+            [0, 0, 1, 2, 0, SYNC_NONE]
+        );
         let es = vec![pinned, here, online, recall, plain];
         let mut idx: Vec<u32> = (0..5).collect();
-        SortSpec { key: SortKey::Sync, ..SortSpec::default() }.sort_indices(&es, &mut idx);
+        SortSpec {
+            key: SortKey::Sync,
+            ..SortSpec::default()
+        }
+        .sort_indices(&es, &mut idx);
         // online-only (a, b by name), available, always here, no state last
         assert_eq!(idx, vec![2, 3, 1, 0, 4]);
-        SortSpec { key: SortKey::Sync, dir: SortDir::Desc, ..SortSpec::default() }.sort_indices(&es, &mut idx);
+        SortSpec {
+            key: SortKey::Sync,
+            dir: SortDir::Desc,
+            ..SortSpec::default()
+        }
+        .sort_indices(&es, &mut idx);
         // no state stays last in this direction too
         assert_eq!(idx, vec![0, 1, 3, 2, 4]);
     }
@@ -233,26 +257,35 @@ mod tests {
     #[test]
     fn tagged_items_come_first_by_tag_order_then_name_and_untagged_stay_last_both_ways() {
         let es = vec![
-            file("untagged-b", 0),  // 0
-            file("blue-a", 0),      // 1
-            file("red-z", 0),       // 2
-            file("red-a", 0),       // 3
-            file("untagged-a", 0),  // 4
+            file("untagged-b", 0),                           // 0
+            file("blue-a", 0),                               // 1
+            file("red-z", 0),                                // 2
+            file("red-a", 0),                                // 3
+            file("untagged-a", 0),                           // 4
             Entry::new("a-dir", EntryKind::Dir, 0, 1, 1, 0), // 5, red
         ];
         // positions in the user's list: red 0, blue 1
         let ranks = vec![NO_RANK, 1, 0, 0, NO_RANK, 0];
         let mut idx: Vec<u32> = (0..6).collect();
-        let asc = SortSpec { key: SortKey::Tag, ..SortSpec::default() };
+        let asc = SortSpec {
+            key: SortKey::Tag,
+            ..SortSpec::default()
+        };
         asc.sort_indices_ranked(&es, &ranks, &mut idx);
         // folders first (the default), red by name, blue, then untagged by name
         assert_eq!(idx, vec![5, 3, 2, 1, 4, 0]);
-        let desc = SortSpec { dir: SortDir::Desc, ..asc };
+        let desc = SortSpec {
+            dir: SortDir::Desc,
+            ..asc
+        };
         desc.sort_indices_ranked(&es, &ranks, &mut idx);
         // direction flips the tag order and the names, the untagged are STILL last
         assert_eq!(idx, vec![5, 1, 2, 3, 0, 4]);
         // no folder preference: the folder is just a red item
-        let mixed = SortSpec { dirs_first: false, ..asc };
+        let mixed = SortSpec {
+            dirs_first: false,
+            ..asc
+        };
         mixed.sort_indices_ranked(&es, &ranks, &mut idx);
         assert_eq!(idx, vec![5, 3, 2, 1, 4, 0]);
     }
@@ -261,7 +294,11 @@ mod tests {
     fn a_rank_vector_that_is_too_short_does_not_panic_and_counts_as_none() {
         let es = vec![file("b", 0), file("a", 0), file("c", 0)];
         let mut idx: Vec<u32> = (0..3).collect();
-        SortSpec { key: SortKey::Tag, ..SortSpec::default() }.sort_indices_ranked(&es, &[0], &mut idx);
+        SortSpec {
+            key: SortKey::Tag,
+            ..SortSpec::default()
+        }
+        .sort_indices_ranked(&es, &[0], &mut idx);
         // entry 0 has rank 0, the others (no rank given) are untagged
         assert_eq!(idx, vec![0, 1, 2]);
     }
@@ -273,7 +310,10 @@ mod tests {
         assert_eq!(path_cmp(r"C:\d2", r"C:\d10"), Ordering::Less);
         // spellings that differ only in case are different but stay next to each other, both ways round
         assert_ne!(path_cmp(r"C:\A", r"c:\a"), Ordering::Equal);
-        assert_eq!(path_cmp(r"C:\A", r"c:\a"), path_cmp(r"c:\a", r"C:\A").reverse());
+        assert_eq!(
+            path_cmp(r"C:\A", r"c:\a"),
+            path_cmp(r"c:\a", r"C:\A").reverse()
+        );
         assert_eq!(path_cmp(r"C:\x\", r"C:\x"), Ordering::Equal);
         assert_eq!(path_cmp("C:/x/y", r"C:\x\y"), Ordering::Equal);
     }
@@ -288,15 +328,26 @@ mod tests {
 
     #[test]
     fn a_sort_by_path_groups_by_folder_then_name() {
-        let es = vec![file("b.txt", 0), file("a.txt", 0), file("z.txt", 0), file("a.txt", 0)];
+        let es = vec![
+            file("b.txt", 0),
+            file("a.txt", 0),
+            file("z.txt", 0),
+            file("a.txt", 0),
+        ];
         let folders = [r"C:\two", r"C:\two", r"C:\one", r"C:\one"];
         let ranks = rank_paths(folders);
         let mut idx: Vec<u32> = (0..4).collect();
-        let spec = SortSpec { key: SortKey::Path, ..SortSpec::default() };
+        let spec = SortSpec {
+            key: SortKey::Path,
+            ..SortSpec::default()
+        };
         spec.sort_indices_ranked(&es, &ranks, &mut idx);
         // one: a.txt(3), z.txt(2); two: a.txt(1), b.txt(0)
         assert_eq!(idx, vec![3, 2, 1, 0]);
-        let desc = SortSpec { dir: SortDir::Desc, ..spec };
+        let desc = SortSpec {
+            dir: SortDir::Desc,
+            ..spec
+        };
         desc.sort_indices_ranked(&es, &ranks, &mut idx);
         assert_eq!(idx, vec![0, 1, 2, 3]);
     }
@@ -310,7 +361,11 @@ mod tests {
         let es = vec![file("b.txt", 0), file("a.txt", 0), file("c.txt", 0)];
         let ranks = rank_paths(folders);
         let mut idx: Vec<u32> = (0..3).collect();
-        SortSpec { key: SortKey::Path, ..SortSpec::default() }.sort_indices_ranked(&es, &ranks, &mut idx);
+        SortSpec {
+            key: SortKey::Path,
+            ..SortSpec::default()
+        }
+        .sort_indices_ranked(&es, &ranks, &mut idx);
         // both hits of the one folder (b.txt, c.txt by name), then the other folder's a.txt
         assert_eq!(idx, vec![0, 2, 1]);
     }
@@ -323,16 +378,25 @@ mod tests {
         let folders = [r"C:\two", r"C:\one", r"C:\one", r"C:\two"];
         let ranks = rank_paths(folders);
         let mut idx: Vec<u32> = (0..4).collect();
-        let spec = SortSpec { key: SortKey::Path, ..SortSpec::default() };
+        let spec = SortSpec {
+            key: SortKey::Path,
+            ..SortSpec::default()
+        };
         spec.sort_indices_ranked(&es, &ranks, &mut idx);
         // one: y (directory first), a; two: x (directory first), b. Not "all directories, then all files".
         assert_eq!(idx, vec![2, 1, 0, 3]);
         // descending flips the folders and the names but a directory still leads inside its folder
-        let desc = SortSpec { dir: SortDir::Desc, ..spec };
+        let desc = SortSpec {
+            dir: SortDir::Desc,
+            ..spec
+        };
         desc.sort_indices_ranked(&es, &ranks, &mut idx);
         assert_eq!(idx, vec![0, 3, 2, 1]);
         // folders not preferred: the folder, then the name alone
-        let mixed = SortSpec { dirs_first: false, ..spec };
+        let mixed = SortSpec {
+            dirs_first: false,
+            ..spec
+        };
         mixed.sort_indices_ranked(&es, &ranks, &mut idx);
         assert_eq!(idx, vec![1, 2, 3, 0]);
     }
@@ -346,8 +410,13 @@ mod tests {
         // fresh = a, d, e, c; kept = 2 (a, d)
         let fresh = vec![file("a", 0), file("d", 0), file("e", 0), file("c", 0)];
         let remap = vec![0, u32::MAX, u32::MAX, 1];
-        let spec = SortSpec { key: SortKey::Tag, ..SortSpec::default() };
-        let v = patch_ranked(&spec, &fresh, 2, &old_sorted, &remap, &old_ranks, |e| if &*e.name == "c" { 1 } else { NO_RANK });
+        let spec = SortSpec {
+            key: SortKey::Tag,
+            ..SortSpec::default()
+        };
+        let v = patch_ranked(&spec, &fresh, 2, &old_sorted, &remap, &old_ranks, |e| {
+            if &*e.name == "c" { 1 } else { NO_RANK }
+        });
         // a (0), c (1), then the untagged by name: d, e
         assert_eq!(v, vec![0, 3, 1, 2]);
         // the result is what a full sort with the same ranks gives
@@ -361,17 +430,30 @@ mod tests {
     fn the_new_keys_are_stored_as_name_plus_their_own_name_and_read_back() {
         for k in [SortKey::Tag, SortKey::Path, SortKey::Sync] {
             let (base, extra) = k.stored();
-            assert_eq!(base, SortKey::Name, "an older build must be able to read {k:?}");
+            assert_eq!(
+                base,
+                SortKey::Name,
+                "an older build must be able to read {k:?}"
+            );
             assert_eq!(SortKey::from_stored(base, extra), k);
             assert!(k.is_extra());
         }
-        for k in [SortKey::Name, SortKey::Modified, SortKey::Created, SortKey::Size, SortKey::Type] {
+        for k in [
+            SortKey::Name,
+            SortKey::Modified,
+            SortKey::Created,
+            SortKey::Size,
+            SortKey::Type,
+        ] {
             assert_eq!(k.stored(), (k, None));
             assert_eq!(SortKey::from_stored(k, None), k);
             assert!(!k.is_extra());
         }
         // a name from a later build: the key an older build would have read
-        assert_eq!(SortKey::from_stored(SortKey::Size, Some("owner")), SortKey::Size);
+        assert_eq!(
+            SortKey::from_stored(SortKey::Size, Some("owner")),
+            SortKey::Size
+        );
         assert!(SortKey::Tag.needs_ranks() && SortKey::Path.needs_ranks());
         assert!(!SortKey::Sync.needs_ranks() && !SortKey::Name.needs_ranks());
     }

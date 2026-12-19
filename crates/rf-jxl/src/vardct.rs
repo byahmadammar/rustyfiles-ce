@@ -22,26 +22,32 @@ pub const DCT8_BANDS: [[f32; 6]; 3] = [
 /// The low-frequency image's quantization factors, X, Y, B.
 pub const LF_QUANT: [f32; 3] = [1.0 / 4096.0, 1.0 / 512.0, 1.0 / 256.0];
 /// Where small quantized values land again (X, Y, B), and the pull toward zero of the bigger ones.
-const QUANT_BIAS: [f32; 3] = [1.0 - 0.05465007330715401, 1.0 - 0.07005449891748593, 1.0 - 0.049935103337343655];
+const QUANT_BIAS: [f32; 3] = [
+    1.0 - 0.05465007330715401,
+    1.0 - 0.07005449891748593,
+    1.0 - 0.049935103337343655,
+];
 const QUANT_BIAS_NUM: f32 = 0.145;
 
 pub const COEFF_FREQ_CONTEXT: [usize; 64] = [
-    0xBAD, 0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 30, 30, 32, 32, 34, 34, 36, 36, 38, 38, 40, 40, 42, 42, 44,
-    44, 46, 46, 46, 46, 48, 48, 48, 48, 50, 50, 50, 50, 52, 52, 52, 52, 54, 54, 54, 54, 56, 56, 56, 56, 58, 58, 58, 58, 60, 60,
-    60, 60,
+    0xBAD, 0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 30, 30, 32, 32, 34, 34, 36, 36,
+    38, 38, 40, 40, 42, 42, 44, 44, 46, 46, 46, 46, 48, 48, 48, 48, 50, 50, 50, 50, 52, 52, 52, 52,
+    54, 54, 54, 54, 56, 56, 56, 56, 58, 58, 58, 58, 60, 60, 60, 60,
 ];
 
 pub const COEFF_NUM_NONZERO_CONTEXT: [usize; 64] = [
-    0xBAD, 0, 62, 124, 124, 186, 186, 186, 186, 246, 246, 246, 246, 304, 304, 304, 304, 304, 304, 304, 304, 360, 360, 360, 360,
-    360, 360, 360, 360, 360, 360, 360, 360, 412, 412, 412, 412, 412, 412, 412, 412, 412, 412, 412, 412, 412, 412, 412, 412, 412,
-    412, 412, 412, 412, 412, 412, 412, 412, 412, 412, 412, 412, 412, 412,
+    0xBAD, 0, 62, 124, 124, 186, 186, 186, 186, 246, 246, 246, 246, 304, 304, 304, 304, 304, 304,
+    304, 304, 360, 360, 360, 360, 360, 360, 360, 360, 360, 360, 360, 360, 412, 412, 412, 412, 412,
+    412, 412, 412, 412, 412, 412, 412, 412, 412, 412, 412, 412, 412, 412, 412, 412, 412, 412, 412,
+    412, 412, 412, 412, 412, 412, 412,
 ];
 
 const NON_ZERO_BUCKETS: usize = 37;
 const ZERO_DENSITY_CONTEXT_COUNT: usize = 458;
 /// Block contexts we use: one for Y, one shared by X and B.
 pub const NUM_BLOCK_CONTEXTS: usize = 4;
-pub const NUM_AC_CONTEXTS: usize = NUM_BLOCK_CONTEXTS * (NON_ZERO_BUCKETS + ZERO_DENSITY_CONTEXT_COUNT);
+pub const NUM_AC_CONTEXTS: usize =
+    NUM_BLOCK_CONTEXTS * (NON_ZERO_BUCKETS + ZERO_DENSITY_CONTEXT_COUNT);
 
 struct Tables {
     /// The order the 8x8 coefficients are coded in: position k holds the storage index (x * 8 + y).
@@ -91,9 +97,33 @@ fn band_weights(n: usize, params: &[f32]) -> Vec<f32> {
 
 /// The decoder's default band parameters for the 16x16 DCT.
 const DCT16_BANDS: [[f32; 7]; 3] = [
-    [8996.8725711814115328, -1.3000777393353804, -0.49424529824571225, -0.439093774457103443, -0.6350101832695744, -0.90177264050827612, -1.6162099239887414],
-    [3191.48366296844234752, -0.67424582104194355, -0.80745813428471001, -0.44925837484843441, -0.35865440981033403, -0.31322389111877305, -0.37615025315725483],
-    [1157.50408145487200256, -2.0531423165804414, -1.4, -0.50687130033378396, -0.42708730624733904, -1.4856834539296244, -4.9209142884401604],
+    [
+        8996.8725711814115328,
+        -1.3000777393353804,
+        -0.49424529824571225,
+        -0.439093774457103443,
+        -0.6350101832695744,
+        -0.90177264050827612,
+        -1.6162099239887414,
+    ],
+    [
+        3191.48366296844234752,
+        -0.67424582104194355,
+        -0.80745813428471001,
+        -0.44925837484843441,
+        -0.35865440981033403,
+        -0.31322389111877305,
+        -0.37615025315725483,
+    ],
+    [
+        1157.50408145487200256,
+        -2.0531423165804414,
+        -1.4,
+        -0.50687130033378396,
+        -0.42708730624733904,
+        -1.4856834539296244,
+        -4.9209142884401604,
+    ],
 ];
 
 /// The decoder's natural coefficient order of a square block `side` blocks wide (1 or 2): position k holds the storage
@@ -135,23 +165,40 @@ fn tables() -> &'static Tables {
     T.get_or_init(|| {
         let mut dct = [[0f32; 8]; 8];
         for (k, row) in dct.iter_mut().enumerate() {
-            let s = if k == 0 { 1.0 } else { std::f64::consts::SQRT_2 };
+            let s = if k == 0 {
+                1.0
+            } else {
+                std::f64::consts::SQRT_2
+            };
             for (n, v) in row.iter_mut().enumerate() {
-                *v = (s / 8.0 * ((2 * n + 1) as f64 * k as f64 * std::f64::consts::PI / 16.0).cos()) as f32;
+                *v = (s / 8.0 * ((2 * n + 1) as f64 * k as f64 * std::f64::consts::PI / 16.0).cos())
+                    as f32;
             }
         }
         let mut dct16 = [[0f32; 16]; 16];
         for (k, row) in dct16.iter_mut().enumerate() {
-            let s = if k == 0 { 1.0 } else { std::f64::consts::SQRT_2 };
+            let s = if k == 0 {
+                1.0
+            } else {
+                std::f64::consts::SQRT_2
+            };
             for (n, v) in row.iter_mut().enumerate() {
-                *v = (s / 16.0 * ((2 * n + 1) as f64 * k as f64 * std::f64::consts::PI / 32.0).cos()) as f32;
+                *v = (s / 16.0
+                    * ((2 * n + 1) as f64 * k as f64 * std::f64::consts::PI / 32.0).cos())
+                    as f32;
             }
         }
         let weight16 = std::array::from_fn(|c| {
             let w = band_weights(16, &DCT16_BANDS[c]);
             std::array::from_fn(|i| w[i])
         });
-        Tables { dct, order8: natural_order(1), order16: natural_order(2), dct16, weight16 }
+        Tables {
+            dct,
+            order8: natural_order(1),
+            order16: natural_order(2),
+            dct16,
+            weight16,
+        }
     })
 }
 
@@ -164,7 +211,10 @@ fn dct8x8(m: &[[f32; 8]; 8], src: &[f32], stride: usize, out: &mut [f32; 64]) {
     let mut sum = [[0f32; 8]; 4];
     let mut dif = [[0f32; 8]; 4];
     for y in 0..4 {
-        let (a, b) = (&src[y * stride..y * stride + 8], &src[(7 - y) * stride..(7 - y) * stride + 8]);
+        let (a, b) = (
+            &src[y * stride..y * stride + 8],
+            &src[(7 - y) * stride..(7 - y) * stride + 8],
+        );
         for x in 0..8 {
             sum[y][x] = a[x] + b[x];
             dif[y][x] = a[x] - b[x];
@@ -174,7 +224,8 @@ fn dct8x8(m: &[[f32; 8]; 8], src: &[f32], stride: usize, out: &mut [f32; 64]) {
     for ky in 0..8 {
         let v = if ky % 2 == 0 { &sum } else { &dif };
         for x in 0..8 {
-            t[ky][x] = m[ky][0] * v[0][x] + m[ky][1] * v[1][x] + m[ky][2] * v[2][x] + m[ky][3] * v[3][x];
+            t[ky][x] =
+                m[ky][0] * v[0][x] + m[ky][1] * v[1][x] + m[ky][2] * v[2][x] + m[ky][3] * v[3][x];
         }
     }
     // rows
@@ -185,11 +236,11 @@ fn dct8x8(m: &[[f32; 8]; 8], src: &[f32], stride: usize, out: &mut [f32; 64]) {
         for kx in 0..8 {
             let v = if kx % 2 == 0 { &s } else { &d };
             // the decoder keeps the horizontal frequency as the row of its coefficient array
-            out[kx * 8 + ky] = m[kx][0] * v[0] + m[kx][1] * v[1] + m[kx][2] * v[2] + m[kx][3] * v[3];
+            out[kx * 8 + ky] =
+                m[kx][0] * v[0] + m[kx][1] * v[1] + m[kx][2] * v[2] + m[kx][3] * v[3];
         }
     }
 }
-
 
 /// Everything that is decided before the coefficients are looked at.
 #[derive(Clone, Debug)]
@@ -249,18 +300,32 @@ impl Blocks {
 #[inline(always)]
 fn dequant_value(q: i32, c: usize) -> f32 {
     let qf = q as f32;
-    if q.abs() < 2 { qf * QUANT_BIAS[c] } else { qf - QUANT_BIAS_NUM / qf }
+    if q.abs() < 2 {
+        qf * QUANT_BIAS[c]
+    } else {
+        qf - QUANT_BIAS_NUM / qf
+    }
 }
 
 /// The DCT of every block, X, Y, B. `planes` have `bw * 8` columns.
-pub fn analyze(planes: &[Vec<f32>; 3], bw: usize, bh: usize, threads: usize) -> Vec<[[f32; 64]; 3]> {
+pub fn analyze(
+    planes: &[Vec<f32>; 3],
+    bw: usize,
+    bh: usize,
+    threads: usize,
+) -> Vec<[[f32; 64]; 3]> {
     let t = tables();
     let stride = bw * 8;
     let rows = crate::par::par_map(bh, threads, |by| {
         let mut row = vec![[[0f32; 64]; 3]; bw];
         for (bx, blk) in row.iter_mut().enumerate() {
             for c in 0..3 {
-                dct8x8(&t.dct, &planes[c][by * 8 * stride + bx * 8..], stride, &mut blk[c]);
+                dct8x8(
+                    &t.dct,
+                    &planes[c][by * 8 * stride + bx * 8..],
+                    stride,
+                    &mut blk[c],
+                );
             }
         }
         row
@@ -287,7 +352,11 @@ fn ac_sums(b: &[[f32; 64]; 3]) -> [f32; 3] {
         acc[1][l] += y * b[0][l];
         acc[2][l] += y * b[2][l];
     }
-    [acc[0].iter().sum(), acc[1].iter().sum(), acc[2].iter().sum()]
+    [
+        acc[0].iter().sum(),
+        acc[1].iter().sum(),
+        acc[2].iter().sum(),
+    ]
 }
 
 /// The best factor of Y to take off X and B, as the decoder can store it: a least squares fit over all blocks of the
@@ -305,7 +374,13 @@ pub fn fit_cfl(co: &[[[f32; 64]; 3]]) -> [f32; 4] {
         dyx += y * b[0][0] as f64;
         dyb += y * b[2][0] as f64;
     }
-    let f = |num: f64, den: f64| if den > 1e-12 { (num / den).clamp(-3.9, 3.9) as f32 } else { 0.0 };
+    let f = |num: f64, den: f64| {
+        if den > 1e-12 {
+            (num / den).clamp(-3.9, 3.9) as f32
+        } else {
+            0.0
+        }
+    };
     [f(yx, yy), f(yb, yy), f(dyx, dyy), f(dyb, dyy)]
 }
 
@@ -328,7 +403,11 @@ pub fn fit_cfl_tiles(co: &[[[f32; 64]; 3]], bw: usize, bh: usize, base: [f32; 2]
             if s[0] < 1e-9 {
                 return [0, 0];
             }
-            let f = |num: f64, base: f32| (((num / s[0]) as f32 - base) * 84.0).round().clamp(-128.0, 127.0) as i32;
+            let f = |num: f64, base: f32| {
+                (((num / s[0]) as f32 - base) * 84.0)
+                    .round()
+                    .clamp(-128.0, 127.0) as i32
+            };
             [f(s[1], base[0]), f(s[2], base[1])]
         })
         .collect()
@@ -339,7 +418,10 @@ fn dct16x16(m: &[[f32; 16]; 16], src: &[f32], stride: usize, out: &mut [f32; 256
     let mut sum = [[0f32; 16]; 8];
     let mut dif = [[0f32; 16]; 8];
     for y in 0..8 {
-        let (a, b) = (&src[y * stride..y * stride + 16], &src[(15 - y) * stride..(15 - y) * stride + 16]);
+        let (a, b) = (
+            &src[y * stride..y * stride + 16],
+            &src[(15 - y) * stride..(15 - y) * stride + 16],
+        );
         for x in 0..16 {
             sum[y][x] = a[x] + b[x];
             dif[y][x] = a[x] - b[x];
@@ -432,7 +514,11 @@ pub fn quantize(
     }
     // low-frequency steps
     let inv_quant_lf = 65536.0 / (q.global_scale as f32 * q.quant_lf as f32);
-    let lf_fac = [q.lf_quant[0] * inv_quant_lf, q.lf_quant[1] * inv_quant_lf, q.lf_quant[2] * inv_quant_lf];
+    let lf_fac = [
+        q.lf_quant[0] * inv_quant_lf,
+        q.lf_quant[1] * inv_quant_lf,
+        q.lf_quant[2] * inv_quant_lf,
+    ];
 
     let round = |v: f32| -> i32 {
         let a = v.abs();
@@ -450,7 +536,13 @@ pub fn quantize(
         [qy, qx, qb]
     };
     // a rough price in bits of coded coefficients
-    let price = |v: i16| if v == 0 { 0.0 } else { 6.0 + 2.0 * (v.unsigned_abs() as f32).log2().floor() };
+    let price = |v: i16| {
+        if v == 0 {
+            0.0
+        } else {
+            6.0 + 2.0 * (v.unsigned_abs() as f32).log2().floor()
+        }
+    };
 
     // Two rows of blocks at a time, so that a 16x16 block can be chosen over four 8x8 ones.
     let pairs = crate::par::par_map(bh.div_ceil(2), threads, |pr| {
@@ -459,7 +551,8 @@ pub fn quantize(
         let mut acs = vec![[[0i16; 64]; 3]; bw * rows];
         let mut kinds = vec![0u8; bw * rows];
         let mut bigs: Vec<(usize, Box<[[i16; 256]; 3]>)> = Vec::new();
-        let (mut cur_rq, mut scaled_inv, mut scaled_step) = (0f32, [[0f32; 64]; 3], [[0f32; 64]; 3]);
+        let (mut cur_rq, mut scaled_inv, mut scaled_step) =
+            (0f32, [[0f32; 64]; 3], [[0f32; 64]; 3]);
         for r in 0..rows {
             let by = 2 * pr + r;
             for bx in 0..bw {
@@ -483,11 +576,18 @@ pub fn quantize(
                     let qq = round(co[1][k] * scaled_inv[1][k]);
                     acs[o][1][k] = qq.clamp(-32000, 32000) as i16;
                     let a = qq.unsigned_abs() as usize;
-                    let dq = if a < 256 { y_lut[a] } else { dequant_value(a as i32, 1) };
+                    let dq = if a < 256 {
+                        y_lut[a]
+                    } else {
+                        dequant_value(a as i32, 1)
+                    };
                     y_rec_ac[k] = if qq < 0 { -dq } else { dq } * scaled_step[1][k];
                 }
                 let tile = tile_cfl[(by / 8) * tw + bx / 8];
-                let (cx, cb) = (q.cfl[0] + tile[0] as f32 / 84.0, q.cfl[1] + tile[1] as f32 / 84.0);
+                let (cx, cb) = (
+                    q.cfl[0] + tile[0] as f32 / 84.0,
+                    q.cfl[1] + tile[1] as f32 / 84.0,
+                );
                 for k in 1..64 {
                     let rx = co[0][k] - y_rec_ac[k] * cx;
                     let qq = round(rx * scaled_inv[0][k]);
@@ -526,7 +626,12 @@ pub fn quantize(
                 }
                 let mut c16 = [[0f32; 256]; 3];
                 for c in 0..3 {
-                    dct16x16(&t.dct16, &planes[c][by * 8 * bw * 8 + bx * 8..], bw * 8, &mut c16[c]);
+                    dct16x16(
+                        &t.dct16,
+                        &planes[c][by * 8 * bw * 8 + bx * 8..],
+                        bw * 8,
+                        &mut c16[c],
+                    );
                 }
                 // low frequencies: the 2x2 entries that stand for the block's lowest coefficients
                 let lf: [[[f32; 2]; 2]; 3] = std::array::from_fn(|c| lf_from_llf(&c16[c]));
@@ -539,11 +644,18 @@ pub fn quantize(
                     let qq = round(c16[1][k] * inv_step16[1][k] * rq16);
                     a16[1][k] = qq.clamp(-32000, 32000) as i16;
                     let a = qq.unsigned_abs() as usize;
-                    let dq = if a < 256 { y_lut[a] } else { dequant_value(a as i32, 1) };
+                    let dq = if a < 256 {
+                        y_lut[a]
+                    } else {
+                        dequant_value(a as i32, 1)
+                    };
                     y_rec[k] = if qq < 0 { -dq } else { dq } * step16[1][k] / rq16;
                 }
                 let tile = tile_cfl[(by / 8) * tw + bx / 8];
-                let (cx, cb) = (q.cfl[0] + tile[0] as f32 / 84.0, q.cfl[1] + tile[1] as f32 / 84.0);
+                let (cx, cb) = (
+                    q.cfl[0] + tile[0] as f32 / 84.0,
+                    q.cfl[1] + tile[1] as f32 / 84.0,
+                );
                 let (mut nz16, mut cost16) = (0usize, 0f32);
                 for &k in &order[4..] {
                     let k = k as usize;
@@ -576,7 +688,11 @@ pub fn quantize(
         }
         (dcs, acs, kinds, bigs)
     });
-    let mut dc = [Vec::with_capacity(bw * bh), Vec::with_capacity(bw * bh), Vec::with_capacity(bw * bh)];
+    let mut dc = [
+        Vec::with_capacity(bw * bh),
+        Vec::with_capacity(bw * bh),
+        Vec::with_capacity(bw * bh),
+    ];
     let mut ac = Vec::with_capacity(bw * bh);
     let mut kind = Vec::with_capacity(bw * bh);
     let mut idx16 = vec![u32::MAX; bw * bh];
@@ -594,7 +710,16 @@ pub fn quantize(
             ac16.push(blk);
         }
     }
-    Blocks { bw, bh, dc, ac, quant: quant.to_vec(), kind, idx16, ac16 }
+    Blocks {
+        bw,
+        bh,
+        dc,
+        ac,
+        quant: quant.to_vec(),
+        kind,
+        idx16,
+        ac16,
+    }
 }
 
 /// When to take a 16x16 block instead of four 8x8 ones.
@@ -609,14 +734,17 @@ pub struct BigParams {
 /// The three channels of the low-frequency image, coded in the order Y, X, B.
 /// Only the blocks `x0..x1` by `y0..y1` (a low-frequency group).
 pub fn dc_channels(b: &Blocks, x0: usize, y0: usize, x1: usize, y1: usize) -> Vec<Chan> {
-    b.dc
-        .iter()
+    b.dc.iter()
         .map(|d| {
             let mut data = Vec::with_capacity((x1 - x0) * (y1 - y0));
             for y in y0..y1 {
                 data.extend_from_slice(&d[y * b.bw + x0..y * b.bw + x1]);
             }
-            Chan { w: x1 - x0, h: y1 - y0, data }
+            Chan {
+                w: x1 - x0,
+                h: y1 - y0,
+                data,
+            }
         })
         .collect()
 }
@@ -664,8 +792,14 @@ pub fn group_tokens(b: &Blocks, gx: usize, gy: usize, out: &mut Vec<Token>) {
                     (&b.ac[bi][c], &t.order8, 1, 0)
                 };
                 let n = order.len();
-                let nz = order[first..].iter().filter(|&&k| co[k as usize] != 0).count();
-                out.push(Token { ctx: (nonzero_bucket(predicted) * NUM_BLOCK_CONTEXTS + block_ctx) as u32, val: nz as u32 });
+                let nz = order[first..]
+                    .iter()
+                    .filter(|&&k| co[k as usize] != 0)
+                    .count();
+                out.push(Token {
+                    ctx: (nonzero_bucket(predicted) * NUM_BLOCK_CONTEXTS + block_ctx) as u32,
+                    val: nz as u32,
+                });
                 let covered = 1 << (log_blocks / 2);
                 let stored = nz.div_ceil(1 << log_blocks) as u8;
                 for e in &mut nz_row[c][lx..lx + covered] {
@@ -674,13 +808,20 @@ pub fn group_tokens(b: &Blocks, gx: usize, gy: usize, out: &mut Vec<Token>) {
                 if nz == 0 {
                     continue;
                 }
-                let hist_off = NUM_BLOCK_CONTEXTS * NON_ZERO_BUCKETS + ZERO_DENSITY_CONTEXT_COUNT * block_ctx;
+                let hist_off =
+                    NUM_BLOCK_CONTEXTS * NON_ZERO_BUCKETS + ZERO_DENSITY_CONTEXT_COUNT * block_ctx;
                 let mut prev = if nz > n / 16 { 0 } else { 1 };
                 let mut left = nz;
                 for k in first..n {
                     let v = co[order[k] as usize] as i32;
-                    let ctx = hist_off + COEFF_NUM_NONZERO_CONTEXT[((left - 1) >> log_blocks) + 1] + COEFF_FREQ_CONTEXT[k >> log_blocks] + prev;
-                    out.push(Token { ctx: ctx as u32, val: pack_signed(v) });
+                    let ctx = hist_off
+                        + COEFF_NUM_NONZERO_CONTEXT[((left - 1) >> log_blocks) + 1]
+                        + COEFF_FREQ_CONTEXT[k >> log_blocks]
+                        + prev;
+                    out.push(Token {
+                        ctx: ctx as u32,
+                        val: pack_signed(v),
+                    });
                     if v == 0 {
                         prev = 0;
                     } else {
@@ -703,9 +844,14 @@ mod tests {
     #[test]
     fn natural_order_matches_the_decoders() {
         let t = tables();
-        let head = [0u16, 1, 8, 16, 9, 2, 3, 10, 17, 24, 32, 25, 18, 11, 4, 5, 12, 19, 26, 33, 40, 48, 41, 34, 27, 20, 13, 6, 7];
+        let head = [
+            0u16, 1, 8, 16, 9, 2, 3, 10, 17, 24, 32, 25, 18, 11, 4, 5, 12, 19, 26, 33, 40, 48, 41,
+            34, 27, 20, 13, 6, 7,
+        ];
         assert_eq!(&t.order8[..head.len()], &head);
-        let tail = [58u16, 59, 52, 45, 38, 31, 39, 46, 53, 60, 61, 54, 47, 55, 62, 63];
+        let tail = [
+            58u16, 59, 52, 45, 38, 31, 39, 46, 53, 60, 61, 54, 47, 55, 62, 63,
+        ];
         assert_eq!(&t.order8[48..], &tail);
     }
 }

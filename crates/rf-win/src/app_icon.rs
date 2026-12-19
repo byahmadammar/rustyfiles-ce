@@ -16,8 +16,16 @@ const LINK: &str = "rustyfiles.lnk";
 pub fn candidates() -> Vec<PathBuf> {
     let mut out = Vec::new();
     if let Some(appdata) = std::env::var_os("APPDATA").map(PathBuf::from) {
-        out.push(appdata.join(r"Microsoft\Windows\Start Menu\Programs").join(LINK));
-        out.push(appdata.join(r"Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar").join(LINK));
+        out.push(
+            appdata
+                .join(r"Microsoft\Windows\Start Menu\Programs")
+                .join(LINK),
+        );
+        out.push(
+            appdata
+                .join(r"Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar")
+                .join(LINK),
+        );
     }
     if let Some(desktop) = crate::desktop::items::user_desktop_dir() {
         out.push(desktop.join(LINK));
@@ -27,7 +35,9 @@ pub fn candidates() -> Vec<PathBuf> {
 
 /// Whether a shortcut's target is rustyfiles' program.
 fn points_at_us(target: &str) -> bool {
-    Path::new(target).file_name().is_some_and(|n| n.eq_ignore_ascii_case("rustyfiles.exe"))
+    Path::new(target)
+        .file_name()
+        .is_some_and(|n| n.eq_ignore_ascii_case("rustyfiles.exe"))
 }
 
 /// The icon (`path`, index) a shortcut should have for the choice `wanted` (`None`: the program's own, an empty location).
@@ -44,8 +54,11 @@ pub fn apply_to(links: &[PathBuf], wanted: Option<&str>) -> usize {
     let (icon, index) = wanted_location(wanted);
     let mut changed = 0;
     for link in links.iter().filter(|l| l.is_file()) {
-        let Ok(mut d) = shortcut::details(link) else { continue };
-        if !points_at_us(&d.target) || (d.icon.eq_ignore_ascii_case(&icon) && d.icon_index == index) {
+        let Ok(mut d) = shortcut::details(link) else {
+            continue;
+        };
+        if !points_at_us(&d.target) || (d.icon.eq_ignore_ascii_case(&icon) && d.icon_index == index)
+        {
             continue;
         }
         d.icon = icon.clone();
@@ -72,27 +85,64 @@ pub fn apply(wanted: Option<&str>) -> usize {
 
 /// The icon file `wanted` names as a window icon of `size` pixels: an `.ico` is loaded from its file, an `.exe` or `.dll` gives its
 /// first icon. `None`: the program's own icon (resource 1 of rustyfiles.exe, the one gpui's window class starts with).
-pub(crate) fn load_window_icon(wanted: Option<&str>, size: i32) -> Option<windows::Win32::UI::WindowsAndMessaging::HICON> {
+pub(crate) fn load_window_icon(
+    wanted: Option<&str>,
+    size: i32,
+) -> Option<windows::Win32::UI::WindowsAndMessaging::HICON> {
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows::Win32::UI::Shell::ExtractIconExW;
-    use windows::Win32::UI::WindowsAndMessaging::{HICON, IMAGE_ICON, LR_DEFAULTCOLOR, LR_LOADFROMFILE, LoadImageW};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        HICON, IMAGE_ICON, LR_DEFAULTCOLOR, LR_LOADFROMFILE, LoadImageW,
+    };
     use windows::core::PCWSTR;
     let (icon, _) = wanted_location(wanted);
     unsafe {
         if icon.is_empty() {
             let module = GetModuleHandleW(None).ok()?;
-            return LoadImageW(Some(module.into()), PCWSTR(1 as *const u16), IMAGE_ICON, size, size, LR_DEFAULTCOLOR).ok().map(|h| HICON(h.0));
+            return LoadImageW(
+                Some(module.into()),
+                PCWSTR(1 as *const u16),
+                IMAGE_ICON,
+                size,
+                size,
+                LR_DEFAULTCOLOR,
+            )
+            .ok()
+            .map(|h| HICON(h.0));
         }
         let w = crate::wide::wide(&icon);
-        if Path::new(&icon).extension().is_some_and(|e| e.eq_ignore_ascii_case("ico")) {
-            return LoadImageW(None, PCWSTR(w.as_ptr()), IMAGE_ICON, size, size, LR_LOADFROMFILE | LR_DEFAULTCOLOR).ok().map(|h| HICON(h.0));
+        if Path::new(&icon)
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("ico"))
+        {
+            return LoadImageW(
+                None,
+                PCWSTR(w.as_ptr()),
+                IMAGE_ICON,
+                size,
+                size,
+                LR_LOADFROMFILE | LR_DEFAULTCOLOR,
+            )
+            .ok()
+            .map(|h| HICON(h.0));
         }
         let mut big = [HICON::default()];
         let mut small = [HICON::default()];
-        if ExtractIconExW(PCWSTR(w.as_ptr()), 0, Some(big.as_mut_ptr()), Some(small.as_mut_ptr()), 1) == 0 {
+        if ExtractIconExW(
+            PCWSTR(w.as_ptr()),
+            0,
+            Some(big.as_mut_ptr()),
+            Some(small.as_mut_ptr()),
+            1,
+        ) == 0
+        {
             return None;
         }
-        let (keep, drop) = if size > 20 { (big[0], small[0]) } else { (small[0], big[0]) };
+        let (keep, drop) = if size > 20 {
+            (big[0], small[0])
+        } else {
+            (small[0], big[0])
+        };
         if !drop.is_invalid() {
             let _ = windows::Win32::UI::WindowsAndMessaging::DestroyIcon(drop);
         }
@@ -107,11 +157,12 @@ pub(crate) fn load_window_icon(wanted: Option<&str>, size: i32) -> Option<window
 /// changed. The icons are handed to the windows and kept: a window keeps using the handle, so it is never destroyed here.
 pub fn apply_to_windows(wanted: Option<&str>) -> usize {
     use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
-    use windows::core::BOOL;
     use windows::Win32::System::Threading::GetCurrentProcessId;
     use windows::Win32::UI::WindowsAndMessaging::{
-        EnumWindows, GCLP_HICON, GCLP_HICONSM, GetClassNameW, GetWindowThreadProcessId, ICON_BIG, ICON_SMALL, SMTO_ABORTIFHUNG, SendMessageTimeoutW, SetClassLongPtrW, WM_SETICON,
+        EnumWindows, GCLP_HICON, GCLP_HICONSM, GetClassNameW, GetWindowThreadProcessId, ICON_BIG,
+        ICON_SMALL, SMTO_ABORTIFHUNG, SendMessageTimeoutW, SetClassLongPtrW, WM_SETICON,
     };
+    use windows::core::BOOL;
     unsafe extern "system" fn cb(h: HWND, l: LPARAM) -> BOOL {
         let out = unsafe { &mut *(l.0 as *mut Vec<isize>) };
         let mut pid = 0u32;
@@ -119,12 +170,17 @@ pub fn apply_to_windows(wanted: Option<&str>) -> usize {
         let mut name = [0u16; 32];
         let n = unsafe { GetClassNameW(h, &mut name) };
         // gpui's window class; the dock's and the desktop's windows are of it too and take the icon harmlessly
-        if pid == unsafe { GetCurrentProcessId() } && String::from_utf16_lossy(&name[..n.max(0) as usize]) == "Zed::Window" {
+        if pid == unsafe { GetCurrentProcessId() }
+            && String::from_utf16_lossy(&name[..n.max(0) as usize]) == "Zed::Window"
+        {
             out.push(h.0 as isize);
         }
         BOOL(1)
     }
-    let (Some(big), Some(small)) = (load_window_icon(wanted, 32), load_window_icon(wanted, 16)) else { return 0 };
+    let (Some(big), Some(small)) = (load_window_icon(wanted, 32), load_window_icon(wanted, 16))
+    else {
+        return 0;
+    };
     let mut windows: Vec<isize> = Vec::new();
     for _ in 0..40 {
         windows.clear();
@@ -144,7 +200,15 @@ pub fn apply_to_windows(wanted: Option<&str>) -> usize {
                 SetClassLongPtrW(h, GCLP_HICONSM, small.0 as isize);
             }
             for (kind, icon) in [(ICON_BIG, big), (ICON_SMALL, small)] {
-                let _ = SendMessageTimeoutW(h, WM_SETICON, WPARAM(kind as usize), LPARAM(icon.0 as isize), SMTO_ABORTIFHUNG, 500, None);
+                let _ = SendMessageTimeoutW(
+                    h,
+                    WM_SETICON,
+                    WPARAM(kind as usize),
+                    LPARAM(icon.0 as isize),
+                    SMTO_ABORTIFHUNG,
+                    500,
+                    None,
+                );
             }
         }
     }
@@ -170,12 +234,24 @@ mod tests {
         shortcut::create(&theirs, &other).unwrap();
         let icon = dir.join("mine.ico").to_string_lossy().into_owned();
         let links = [ours.clone(), theirs.clone(), dir.join("gone.lnk")];
-        assert_eq!(apply_to(&links, Some(&icon)), 1, "only the shortcut to rustyfiles.exe");
+        assert_eq!(
+            apply_to(&links, Some(&icon)),
+            1,
+            "only the shortcut to rustyfiles.exe"
+        );
         assert_eq!(shortcut::details(&ours).unwrap().icon, icon);
         assert_eq!(shortcut::details(&theirs).unwrap().icon, "");
-        assert_eq!(apply_to(&links, Some(&icon)), 0, "nothing to do the second time");
+        assert_eq!(
+            apply_to(&links, Some(&icon)),
+            0,
+            "nothing to do the second time"
+        );
         assert_eq!(apply_to(&links, None), 1);
-        assert_eq!(shortcut::details(&ours).unwrap().icon, "", "the default: the program's own icon");
+        assert_eq!(
+            shortcut::details(&ours).unwrap().icon,
+            "",
+            "the default: the program's own icon"
+        );
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

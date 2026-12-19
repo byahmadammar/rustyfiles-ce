@@ -57,7 +57,11 @@ pub fn set_two_rows(on: bool) -> bool {
 
 /// How many rows the strip has now (1 or 2).
 pub fn rows() -> usize {
-    if TWO_ROWS.load(std::sync::atomic::Ordering::Relaxed) { 2 } else { 1 }
+    if TWO_ROWS.load(std::sync::atomic::Ordering::Relaxed) {
+        2
+    } else {
+        1
+    }
 }
 
 /// A cell's height for `rows`, logical px.
@@ -143,13 +147,18 @@ pub struct Layout {
 impl Layout {
     /// The strip block's width, logical px: the cells and the chevron.
     pub fn block_width(&self) -> f32 {
-        cols_for(self.visible.len(), rows()) as f32 * cell_w() + if self.chevron { CHEVRON_W } else { 0.0 }
+        cols_for(self.visible.len(), rows()) as f32 * cell_w()
+            + if self.chevron { CHEVRON_W } else { 0.0 }
     }
 
     /// What the strip adds to the right island's width: the block and the separator after it. Nothing without a strip (no icons and no
     /// chevron).
     pub fn extra_width(&self) -> f32 {
-        if self.chevron || !self.visible.is_empty() { self.block_width() + 2.0 * SEP_GAP + SEP_W } else { 0.0 }
+        if self.chevron || !self.visible.is_empty() {
+            self.block_width() + 2.0 * SEP_GAP + SEP_W
+        } else {
+            0.0
+        }
     }
 }
 
@@ -163,10 +172,23 @@ pub fn layout(all: &[usize], hidden: &[bool], limit: f32) -> Layout {
     }
     let is_hidden = |i: usize| hidden.get(i).copied().unwrap_or(false);
     let cap = capacity(limit);
-    let visible: Vec<usize> = all.iter().copied().filter(|&i| !is_hidden(i)).take(cap).collect();
-    let overflow: Vec<usize> = all.iter().copied().filter(|&i| is_hidden(i) || !visible.contains(&i)).collect();
+    let visible: Vec<usize> = all
+        .iter()
+        .copied()
+        .filter(|&i| !is_hidden(i))
+        .take(cap)
+        .collect();
+    let overflow: Vec<usize> = all
+        .iter()
+        .copied()
+        .filter(|&i| is_hidden(i) || !visible.contains(&i))
+        .collect();
     let chevron = !overflow.is_empty();
-    Layout { visible, overflow, chevron }
+    Layout {
+        visible,
+        overflow,
+        chevron,
+    }
 }
 
 // ---------------------------------------------------------------- where things are on the screen
@@ -177,14 +199,25 @@ pub fn cell_rect(glass: Rect, scale: f32, j: usize) -> Rect {
     let r = rows();
     let (w, h) = (px(cell_w(), scale), px(cell_height_for(r), scale));
     let block_top = glass.top + (glass.height() - r as i32 * h) / 2;
-    Rect::from_xywh(glass.left + px(SIDE_PAD, scale) + (j / r) as i32 * w, block_top + (j % r) as i32 * h, w, h)
+    Rect::from_xywh(
+        glass.left + px(SIDE_PAD, scale) + (j / r) as i32 * w,
+        block_top + (j % r) as i32 * h,
+        w,
+        h,
+    )
 }
 
 /// The chevron's cell when `visible` cells stand before it: one ordinary cell high, centred in the island.
 pub fn chevron_rect(glass: Rect, scale: f32, visible: usize) -> Rect {
     let h = px(CELL, scale);
-    let left = glass.left + px(SIDE_PAD, scale) + cols_for(visible, rows()) as i32 * px(cell_w(), scale);
-    Rect::from_xywh(left, glass.top + (glass.height() - h) / 2, px(CHEVRON_W, scale), h)
+    let left =
+        glass.left + px(SIDE_PAD, scale) + cols_for(visible, rows()) as i32 * px(cell_w(), scale);
+    Rect::from_xywh(
+        left,
+        glass.top + (glass.height() - h) / 2,
+        px(CHEVRON_W, scale),
+        h,
+    )
 }
 
 /// Where a dragged icon would land.
@@ -271,12 +304,22 @@ pub fn reorder_index(src: Option<usize>, raw: usize) -> usize {
 /// The order's strip list also holds the icons that did not fit (they follow the shown ones), so a place at or past `cap` is a place in the
 /// overflow panel. An icon let go on the end gap of a FULL strip is meant to be the strip's last cell: it takes the place of the last
 /// shown one, which is pushed out.
-pub fn drop_move(visible: &[usize], icon: usize, in_overflow: bool, target: DropTarget, cap: usize) -> Option<(Dest, usize)> {
+pub fn drop_move(
+    visible: &[usize],
+    icon: usize,
+    in_overflow: bool,
+    target: DropTarget,
+    cap: usize,
+) -> Option<(Dest, usize)> {
     match target {
         DropTarget::Strip(raw) => {
             let src = visible.iter().position(|&v| v == icon);
             let at = reorder_index(src, raw);
-            let at = if src.is_none() && cap > 0 { at.min(cap - 1) } else { at };
+            let at = if src.is_none() && cap > 0 {
+                at.min(cap - 1)
+            } else {
+                at
+            };
             Some((Dest::Strip, at))
         }
         DropTarget::Overflow if in_overflow => None,
@@ -314,31 +357,55 @@ pub const OVF_EMPTY_H: f32 = 48.0;
 /// as the program made it. A picture far from the size wanted (a 32 px one in a 14 px place) is still scaled.
 pub fn picture_size(wanted: f32, own_px: u32, scale: f32) -> f32 {
     let own = own_px as f32 / if scale > 0.0 { scale } else { 1.0 };
-    if own_px > 0 && own >= wanted * 0.8 && own <= wanted * 1.25 { own } else { wanted }
+    if own_px > 0 && own >= wanted * 0.8 && own <= wanted * 1.25 {
+        own
+    } else {
+        wanted
+    }
 }
 
 #[cfg(test)]
 mod picture_size_tests {
-    use super::{ClickKind, PointerButton, asks_for_menu, keeps_panel_open, picture_size, pointer_click};
+    use super::{
+        ClickKind, PointerButton, asks_for_menu, keeps_panel_open, picture_size, pointer_click,
+    };
 
     /// The compact tray: 18 px a cell instead of 24, the picture (16) still inside it. (The switch itself is one value for the whole
     /// process and is not flipped here: other tests of this file lay strips out at the same time.)
     #[test]
     fn a_compact_cell_is_narrower_and_still_holds_the_picture() {
-        assert_eq!((super::cell_width_for(false), super::cell_width_for(true)), (super::CELL, super::CELL_COMPACT));
+        assert_eq!(
+            (super::cell_width_for(false), super::cell_width_for(true)),
+            (super::CELL, super::CELL_COMPACT)
+        );
         assert!(super::CELL_COMPACT >= super::ICON + 2.0 && super::CELL_COMPACT < super::CELL);
         // (what the same room holds: a third more icons)
         let room = 240.0 - super::CHEVRON_W;
-        assert_eq!(((room / super::CELL) as usize, (room / super::CELL_COMPACT) as usize), (9, 12));
+        assert_eq!(
+            (
+                (room / super::CELL) as usize,
+                (room / super::CELL_COMPACT) as usize
+            ),
+            (9, 12)
+        );
     }
 
     #[test]
     fn only_the_right_button_asks_for_the_programs_menu() {
         assert!(asks_for_menu(ClickKind::Right));
-        for kind in [ClickKind::Left, ClickKind::LeftDouble, ClickKind::Middle, ClickKind::KeySelect, ClickKind::KeyContext] {
+        for kind in [
+            ClickKind::Left,
+            ClickKind::LeftDouble,
+            ClickKind::Middle,
+            ClickKind::KeySelect,
+            ClickKind::KeyContext,
+        ] {
             assert!(!asks_for_menu(kind), "{kind:?} puts the panel away");
         }
-        assert!(asks_for_menu(pointer_click(PointerButton::Right, 1)) && asks_for_menu(pointer_click(PointerButton::Right, 2)));
+        assert!(
+            asks_for_menu(pointer_click(PointerButton::Right, 1))
+                && asks_for_menu(pointer_click(PointerButton::Right, 2))
+        );
     }
 
     /// Issue 1964: a single left click leaves the panel up for the second half of a double click; the double click and every other
@@ -346,8 +413,17 @@ mod picture_size_tests {
     #[test]
     fn only_a_single_left_click_keeps_the_panel_up() {
         assert!(keeps_panel_open(pointer_click(PointerButton::Left, 1)));
-        assert!(!keeps_panel_open(pointer_click(PointerButton::Left, 2)), "the double click is the choice");
-        for kind in [ClickKind::LeftDouble, ClickKind::Middle, ClickKind::KeySelect, ClickKind::KeyContext, ClickKind::Right] {
+        assert!(
+            !keeps_panel_open(pointer_click(PointerButton::Left, 2)),
+            "the double click is the choice"
+        );
+        for kind in [
+            ClickKind::LeftDouble,
+            ClickKind::Middle,
+            ClickKind::KeySelect,
+            ClickKind::KeyContext,
+            ClickKind::Right,
+        ] {
             assert!(!keeps_panel_open(kind), "{kind:?}");
         }
     }
@@ -384,11 +460,22 @@ pub struct OvfLimits {
 
 impl OvfLimits {
     /// No limit: the panel is as large as its icons want (what the plain functions below use).
-    pub const UNBOUNDED: OvfLimits = OvfLimits { max_w: f32::MAX, max_h: f32::MAX, min_w: 0.0 };
+    pub const UNBOUNDED: OvfLimits = OvfLimits {
+        max_w: f32::MAX,
+        max_h: f32::MAX,
+        min_w: 0.0,
+    };
 
     /// The same limits for a panel that is at least `w` wide (never more than the most it may be).
     pub fn at_least(self, w: f32) -> OvfLimits {
-        OvfLimits { min_w: if w.is_finite() { w.clamp(0.0, self.max_w) } else { 0.0 }, ..self }
+        OvfLimits {
+            min_w: if w.is_finite() {
+                w.clamp(0.0, self.max_w)
+            } else {
+                0.0
+            },
+            ..self
+        }
     }
 
     /// The width of one column: a cell, or more when the panel's least width leaves room (the cell stands in its middle).
@@ -399,7 +486,11 @@ impl OvfLimits {
     /// For a monitor whose work area is `work_w` x `work_h` logical px: nine tenths of the width and three quarters of the height, so
     /// that the island, the gap above it and a margin at the top of the screen are never covered.
     pub fn for_work(work_w: f32, work_h: f32) -> OvfLimits {
-        OvfLimits { max_w: (work_w * 0.9).max(OVF_CELL + 2.0 * OVF_PAD), max_h: (work_h * 0.75).max(OVF_CELL + 2.0 * OVF_PAD), min_w: 0.0 }
+        OvfLimits {
+            max_w: (work_w * 0.9).max(OVF_CELL + 2.0 * OVF_PAD),
+            max_h: (work_h * 0.75).max(OVF_CELL + 2.0 * OVF_PAD),
+            min_w: 0.0,
+        }
     }
 
     fn max_cols(self) -> usize {
@@ -408,7 +499,12 @@ impl OvfLimits {
 
     /// The columns a panel of the least width holds (0: no least width, the count decides).
     fn fixed_cols(self) -> usize {
-        if self.min_w <= 0.0 { 0 } else { ((((self.min_w - 2.0 * OVF_PAD) / OVF_CELL).floor().max(1.0)) as usize).min(self.max_cols()) }
+        if self.min_w <= 0.0 {
+            0
+        } else {
+            ((((self.min_w - 2.0 * OVF_PAD) / OVF_CELL).floor().max(1.0)) as usize)
+                .min(self.max_cols())
+        }
     }
 
     fn max_rows(self) -> usize {
@@ -431,7 +527,11 @@ pub struct OvfGrid {
 /// sideways rather than off the screen.
 pub fn ovf_grid(count: usize, limits: OvfLimits) -> OvfGrid {
     if count == 0 {
-        return OvfGrid { cols: 0, rows: 0, shown: 0 };
+        return OvfGrid {
+            cols: 0,
+            rows: 0,
+            shown: 0,
+        };
     }
     let (max_cols, max_rows) = (limits.max_cols(), limits.max_rows());
     // a panel with a least width: its columns are the width's, the rows are the count's (it widens only when the rows do not fit)
@@ -443,14 +543,22 @@ pub fn ovf_grid(count: usize, limits: OvfLimits) -> OvfGrid {
         (rows, count.div_ceil(rows))
     };
     if base_rows <= max_rows && base_cols <= max_cols {
-        return OvfGrid { cols: base_cols, rows: base_rows, shown: count };
+        return OvfGrid {
+            cols: base_cols,
+            rows: base_rows,
+            shown: count,
+        };
     }
     let mut cols = base_cols.min(max_cols);
     while count.div_ceil(cols) > max_rows && cols < max_cols {
         cols += 1;
     }
     let rows = count.div_ceil(cols).min(max_rows);
-    OvfGrid { cols, rows, shown: (cols * rows).min(count) }
+    OvfGrid {
+        cols,
+        rows,
+        shown: (cols * rows).min(count),
+    }
 }
 
 /// Columns and rows for `count` icons with no limit (see [`ovf_grid`]).
@@ -470,7 +578,10 @@ pub fn ovf_size_in(count: usize, limits: OvfLimits) -> (f32, f32) {
         return (OVF_EMPTY_W.max(limits.min_w), OVF_EMPTY_H + 2.0 * OVF_PAD);
     }
     let g = ovf_grid(count, limits);
-    (2.0 * OVF_PAD + g.cols as f32 * limits.slot(g.cols), 2.0 * OVF_PAD + g.rows as f32 * OVF_CELL)
+    (
+        2.0 * OVF_PAD + g.cols as f32 * limits.slot(g.cols),
+        2.0 * OVF_PAD + g.rows as f32 * OVF_CELL,
+    )
 }
 
 /// Cell `i` (x, y, w, h), logical px in the panel.
@@ -483,7 +594,12 @@ pub fn ovf_cell_in(count: usize, i: usize, limits: OvfLimits) -> [f32; 4] {
     let cols = ovf_grid(count, limits).cols.max(1);
     // (a cell stays a square; in a panel made wider than its cells each stands in the middle of its column's share)
     let slot = limits.slot(cols);
-    [OVF_PAD + (i % cols) as f32 * slot + (slot - OVF_CELL) / 2.0, OVF_PAD + (i / cols) as f32 * OVF_CELL, OVF_CELL, OVF_CELL]
+    [
+        OVF_PAD + (i % cols) as f32 * slot + (slot - OVF_CELL) / 2.0,
+        OVF_PAD + (i / cols) as f32 * OVF_CELL,
+        OVF_CELL,
+        OVF_CELL,
+    ]
 }
 
 #[cfg(test)]
@@ -501,8 +617,15 @@ mod ovf_width_tests {
         for count in [1usize, 2, 3, 5, 6, 8, 11, 30] {
             let (w, h) = ovf_size_in(count, limits);
             let g = ovf_grid(count, limits);
-            assert_eq!((g.cols, g.rows, g.shown), (cols, count.div_ceil(cols), count), "{count}");
-            assert!((w - 226.0).abs() < 0.01, "{count}: the width is the island's, {w}");
+            assert_eq!(
+                (g.cols, g.rows, g.shown),
+                (cols, count.div_ceil(cols), count),
+                "{count}"
+            );
+            assert!(
+                (w - 226.0).abs() < 0.01,
+                "{count}: the width is the island's, {w}"
+            );
             assert_eq!(h, 2.0 * OVF_PAD + g.rows as f32 * OVF_CELL);
             assert!(h >= last_h, "more icons never make it lower");
             last_h = h;
@@ -510,8 +633,18 @@ mod ovf_width_tests {
                 let [x, y, cw, ch] = ovf_cell_in(count, i, limits);
                 assert_eq!((cw, ch), (OVF_CELL, OVF_CELL), "a cell keeps its size");
                 // a cell's place does not depend on how many icons there are
-                assert_eq!([x, y, cw, ch], ovf_cell_in(30, i, limits), "{count}: cell {i}");
-                assert!(x >= OVF_PAD - 0.01 && x + cw <= w - OVF_PAD + 0.01 && y >= OVF_PAD && y + ch <= h - OVF_PAD + 0.01, "{count}: cell {i}");
+                assert_eq!(
+                    [x, y, cw, ch],
+                    ovf_cell_in(30, i, limits),
+                    "{count}: cell {i}"
+                );
+                assert!(
+                    x >= OVF_PAD - 0.01
+                        && x + cw <= w - OVF_PAD + 0.01
+                        && y >= OVF_PAD
+                        && y + ch <= h - OVF_PAD + 0.01,
+                    "{count}: cell {i}"
+                );
             }
         }
         // the columns are spread evenly: the room left of the first is the room right of the last
@@ -520,12 +653,18 @@ mod ovf_width_tests {
         // without a least width the grid is as it was: evened out by the count
         let free = OvfLimits::for_work(2560.0, 1392.0);
         assert_eq!((ovf_grid(8, free).cols, ovf_grid(8, free).rows), (4, 2));
-        assert_eq!(ovf_cell_in(8, 5, free), [OVF_PAD + OVF_CELL, OVF_PAD + OVF_CELL, OVF_CELL, OVF_CELL]);
+        assert_eq!(
+            ovf_cell_in(8, 5, free),
+            [OVF_PAD + OVF_CELL, OVF_PAD + OVF_CELL, OVF_CELL, OVF_CELL]
+        );
         // a least width below one cell and its padding is one column; the empty panel is as wide as the island too
         assert_eq!(ovf_grid(3, free.at_least(30.0)).cols, 1);
         assert_eq!(ovf_size_in(0, limits).0, OVF_EMPTY_W.max(226.0));
         assert_eq!(ovf_size_in(0, OvfLimits::UNBOUNDED).0, OVF_EMPTY_W);
-        assert_eq!(OvfLimits::for_work(800.0, 600.0).at_least(f32::NAN).min_w, 0.0);
+        assert_eq!(
+            OvfLimits::for_work(800.0, 600.0).at_least(f32::NAN).min_w,
+            0.0
+        );
     }
 }
 
@@ -556,7 +695,8 @@ pub fn text_width(text: &str, px: f32) -> f32 {
         .map(|c| {
             let em = match c {
                 ' ' => 0.30,
-                'i' | 'ı' | 'l' | 'j' | 'I' | '\'' | '.' | ',' | ';' | ':' | '!' | '|' | '(' | ')' | '[' | ']' | 't' | 'f' | 'r' | '1' => 0.40,
+                'i' | 'ı' | 'l' | 'j' | 'I' | '\'' | '.' | ',' | ';' | ':' | '!' | '|' | '('
+                | ')' | '[' | ']' | 't' | 'f' | 'r' | '1' => 0.40,
                 'm' | 'w' | 'M' | 'W' | '@' | '%' => 0.95,
                 '0'..='9' => 0.58,
                 c if c.is_uppercase() => 0.70,
@@ -574,7 +714,11 @@ pub fn wrap_text(text: &str, px: f32, max_w: f32) -> Vec<String> {
     let mut lines: Vec<String> = Vec::new();
     let mut line = String::new();
     for word in text.split_whitespace() {
-        let candidate = if line.is_empty() { word.to_string() } else { format!("{line} {word}") };
+        let candidate = if line.is_empty() {
+            word.to_string()
+        } else {
+            format!("{line} {word}")
+        };
         if text_width(&candidate, px) <= max_w {
             line = candidate;
             continue;
@@ -614,8 +758,15 @@ pub fn ovf_empty(title: &str, hint: &str) -> EmptyPanel {
     let inner = OVF_EMPTY_W - 2.0 * OVF_PAD;
     let title = wrap_text(title, OVF_TITLE_PX, inner);
     let hint = wrap_text(hint, OVF_HINT_PX, inner);
-    let h = 2.0 * OVF_EMPTY_VPAD + title.len() as f32 * OVF_TITLE_LINE + OVF_EMPTY_GAP + hint.len() as f32 * OVF_HINT_LINE;
-    EmptyPanel { title, hint, size: (OVF_EMPTY_W, h) }
+    let h = 2.0 * OVF_EMPTY_VPAD
+        + title.len() as f32 * OVF_TITLE_LINE
+        + OVF_EMPTY_GAP
+        + hint.len() as f32 * OVF_HINT_LINE;
+    EmptyPanel {
+        title,
+        hint,
+        size: (OVF_EMPTY_W, h),
+    }
 }
 
 // ---------------------------------------------------------------- what a click means
@@ -652,7 +803,9 @@ pub enum ClickKind {
 /// 3 for the third, which starts a new one). Only the left button has a double click that a program hears about.
 pub fn pointer_click(button: PointerButton, click_count: usize) -> ClickKind {
     match button {
-        PointerButton::Left if click_count >= 2 && click_count.is_multiple_of(2) => ClickKind::LeftDouble,
+        PointerButton::Left if click_count >= 2 && click_count.is_multiple_of(2) => {
+            ClickKind::LeftDouble
+        }
         PointerButton::Left => ClickKind::Left,
         PointerButton::Right => ClickKind::Right,
         PointerButton::Middle => ClickKind::Middle,
@@ -708,7 +861,9 @@ pub enum Step {
 /// One look at the pointer (`cursor`) and the buttons (`down`: any is held). Only the left button drags.
 pub fn step(p: &mut Press, cursor: (i32, i32), down: bool, scale: f32) -> Step {
     if !down {
-        return Step::Released { dragged: p.dragging };
+        return Step::Released {
+            dragged: p.dragging,
+        };
     }
     if p.dragging {
         return Step::DragMove;
@@ -784,7 +939,11 @@ pub fn stops(visible: usize, chevron: bool) -> usize {
 pub fn strip_nav(key: NavKey, cursor: usize, visible: usize, chevron: bool) -> StripOutcome {
     let n = stops(visible, chevron);
     if n == 0 {
-        return if key == NavKey::Escape || key == NavKey::Tab || key == NavKey::ShiftTab { StripOutcome::Leave } else { StripOutcome::Stay };
+        return if key == NavKey::Escape || key == NavKey::Tab || key == NavKey::ShiftTab {
+            StripOutcome::Leave
+        } else {
+            StripOutcome::Stay
+        };
     }
     let cursor = cursor.min(n - 1);
     let on_icon = cursor < visible;
@@ -824,7 +983,12 @@ pub fn grid_nav(key: NavKey, cursor: Option<usize>, count: usize, cols: usize) -
         // nothing chosen yet: the first key that moves goes to the first cell (the last for End and Shift+Tab)
         return match key {
             NavKey::End | NavKey::ShiftTab => GridOutcome::Moved(count - 1),
-            NavKey::Left | NavKey::Right | NavKey::Up | NavKey::Down | NavKey::Home | NavKey::Tab => GridOutcome::Moved(0),
+            NavKey::Left
+            | NavKey::Right
+            | NavKey::Up
+            | NavKey::Down
+            | NavKey::Home
+            | NavKey::Tab => GridOutcome::Moved(0),
             _ => GridOutcome::Stay,
         };
     };
@@ -883,11 +1047,27 @@ mod tests {
     fn two_rows_fill_column_by_column_and_take_half_the_width() {
         assert_eq!(super::cols_for(5, 2), 3);
         assert_eq!(super::cols_for(5, 1), 5);
-        assert_eq!(super::cell_box_for(0, 2, 24.0), [0.0, 0.0, 24.0, super::CELL_H2]);
-        assert_eq!(super::cell_box_for(1, 2, 24.0), [0.0, super::CELL_H2, 24.0, super::CELL_H2], "the second icon under the first");
-        assert_eq!(super::cell_box_for(2, 2, 24.0), [24.0, 0.0, 24.0, super::CELL_H2]);
-        assert_eq!(super::cell_box_for(3, 1, 18.0), [54.0, 0.0, 18.0, super::CELL]);
-        assert!(super::strip_height_for(2) <= crate::dock::layout::SIDE_HEIGHT, "two rows fit the island");
+        assert_eq!(
+            super::cell_box_for(0, 2, 24.0),
+            [0.0, 0.0, 24.0, super::CELL_H2]
+        );
+        assert_eq!(
+            super::cell_box_for(1, 2, 24.0),
+            [0.0, super::CELL_H2, 24.0, super::CELL_H2],
+            "the second icon under the first"
+        );
+        assert_eq!(
+            super::cell_box_for(2, 2, 24.0),
+            [24.0, 0.0, 24.0, super::CELL_H2]
+        );
+        assert_eq!(
+            super::cell_box_for(3, 1, 18.0),
+            [54.0, 0.0, 18.0, super::CELL]
+        );
+        assert!(
+            super::strip_height_for(2) <= crate::dock::layout::SIDE_HEIGHT,
+            "two rows fit the island"
+        );
         assert!(super::CELL_H2 >= super::ICON + 2.0);
     }
 
@@ -925,7 +1105,10 @@ mod tests {
         assert_eq!(l.overflow, vec![9, 10, 11]);
         assert!(l.block_width() <= 240.0);
         // exactly nine fit; ten is one over
-        assert_eq!(layout(&ids(9), &[false; 9], 240.0).overflow, Vec::<usize>::new());
+        assert_eq!(
+            layout(&ids(9), &[false; 9], 240.0).overflow,
+            Vec::<usize>::new()
+        );
         assert_eq!(layout(&ids(10), &[false; 10], 240.0).overflow, vec![9]);
     }
 
@@ -947,7 +1130,11 @@ mod tests {
         hidden[0] = true;
         let l = layout(&ids(14), &hidden, 240.0);
         assert_eq!(l.visible, (1..10).collect::<Vec<_>>());
-        assert_eq!(l.overflow, vec![0, 10, 11, 12, 13], "in the user's order, hidden and cut alike");
+        assert_eq!(
+            l.overflow,
+            vec![0, 10, 11, 12, 13],
+            "in the user's order, hidden and cut alike"
+        );
     }
 
     #[test]
@@ -973,7 +1160,10 @@ mod tests {
     fn the_uncapped_limit_holds_every_icon_and_nothing_goes_to_the_overflow() {
         // the cap of a 2560 px screen is 240 px: nine cells, and a tenth overflows
         assert_eq!(capacity(MAX_STRIP_W), 9);
-        assert_eq!(layout(&ids(12), &[false; 12], MAX_STRIP_W).overflow, vec![9, 10, 11]);
+        assert_eq!(
+            layout(&ids(12), &[false; 12], MAX_STRIP_W).overflow,
+            vec![9, 10, 11]
+        );
         // uncapped: all twelve stand, and with none hidden there is no chevron: nothing waits behind it
         let l = layout(&ids(12), &[false; 12], UNCAPPED);
         assert_eq!(l.visible, ids(12));
@@ -1013,7 +1203,13 @@ mod tests {
     }
 
     fn geometry(visible: usize, overflow: Option<Rect>) -> Geometry {
-        Geometry { glass: glass(), scale: 1.0, visible, chevron: true, overflow }
+        Geometry {
+            glass: glass(),
+            scale: 1.0,
+            visible,
+            chevron: true,
+            overflow,
+        }
     }
 
     #[test]
@@ -1021,10 +1217,22 @@ mod tests {
         let g = geometry(4, None);
         let origin = 2156;
         assert_eq!(drop_target(&g, (origin, 1350)), DropTarget::Strip(0));
-        assert_eq!(drop_target(&g, (origin + 11, 1350)), DropTarget::Strip(0), "left half of the first cell");
-        assert_eq!(drop_target(&g, (origin + 12, 1350)), DropTarget::Strip(1), "right half of the first cell");
+        assert_eq!(
+            drop_target(&g, (origin + 11, 1350)),
+            DropTarget::Strip(0),
+            "left half of the first cell"
+        );
+        assert_eq!(
+            drop_target(&g, (origin + 12, 1350)),
+            DropTarget::Strip(1),
+            "right half of the first cell"
+        );
         assert_eq!(drop_target(&g, (origin + 60, 1350)), DropTarget::Strip(3));
-        assert_eq!(drop_target(&g, (origin + 95, 1350)), DropTarget::Strip(4), "the right half of the last cell: the end");
+        assert_eq!(
+            drop_target(&g, (origin + 95, 1350)),
+            DropTarget::Strip(4),
+            "the right half of the last cell: the end"
+        );
         // the island's own padding before the first cell is the first gap
         assert_eq!(drop_target(&g, (2150, 1350)), DropTarget::Strip(0));
     }
@@ -1035,10 +1243,22 @@ mod tests {
         let end = 2156 + 96;
         assert_eq!(drop_target(&g, (end, 1350)), DropTarget::Chevron);
         assert_eq!(drop_target(&g, (end + 23, 1350)), DropTarget::Chevron);
-        assert_eq!(drop_target(&g, (end + 24, 1350)), DropTarget::Island, "the separator and the symbols");
+        assert_eq!(
+            drop_target(&g, (end + 24, 1350)),
+            DropTarget::Island,
+            "the separator and the symbols"
+        );
         assert_eq!(drop_target(&g, (end + 200, 1350)), DropTarget::Island);
-        assert_eq!(drop_target(&g, (g.glass.right - 1, 1350)), DropTarget::Island, "the clock");
-        assert_eq!(drop_target(&g, (g.glass.right, 1350)), DropTarget::Nowhere, "right of the island");
+        assert_eq!(
+            drop_target(&g, (g.glass.right - 1, 1350)),
+            DropTarget::Island,
+            "the clock"
+        );
+        assert_eq!(
+            drop_target(&g, (g.glass.right, 1350)),
+            DropTarget::Nowhere,
+            "right of the island"
+        );
         // above or below the island
         assert_eq!(drop_target(&g, (2160, 1300)), DropTarget::Nowhere);
         assert_eq!(drop_target(&g, (2160, 1382)), DropTarget::Nowhere);
@@ -1048,7 +1268,10 @@ mod tests {
 
     #[test]
     fn with_no_chevron_the_place_after_the_strip_is_the_island() {
-        let g = Geometry { chevron: false, ..geometry(2, None) };
+        let g = Geometry {
+            chevron: false,
+            ..geometry(2, None)
+        };
         assert_eq!(drop_target(&g, (2156 + 48, 1350)), DropTarget::Island);
     }
 
@@ -1080,24 +1303,64 @@ mod tests {
     #[test]
     fn a_drop_says_where_the_icon_goes() {
         // cells [5 7 9]: icon 5 dropped before the third cell goes to place 1 of the list without it; icon 9 before the first to place 0
-        assert_eq!(drop_move(&[5, 7, 9], 5, false, DropTarget::Strip(2), 9), Some((Dest::Strip, 1)));
-        assert_eq!(drop_move(&[5, 7, 9], 9, false, DropTarget::Strip(0), 9), Some((Dest::Strip, 0)));
+        assert_eq!(
+            drop_move(&[5, 7, 9], 5, false, DropTarget::Strip(2), 9),
+            Some((Dest::Strip, 1))
+        );
+        assert_eq!(
+            drop_move(&[5, 7, 9], 9, false, DropTarget::Strip(0), 9),
+            Some((Dest::Strip, 0))
+        );
         // an icon from the overflow (not among the cells) is put where the pointer is
-        assert_eq!(drop_move(&[5, 7, 9], 2, true, DropTarget::Strip(1), 9), Some((Dest::Strip, 1)));
+        assert_eq!(
+            drop_move(&[5, 7, 9], 2, true, DropTarget::Strip(1), 9),
+            Some((Dest::Strip, 1))
+        );
         // on the chevron or the panel: to the end of the hidden ones
-        assert_eq!(drop_move(&[5, 7, 9], 7, false, DropTarget::Chevron, 9), Some((Dest::Hidden, usize::MAX)));
-        assert_eq!(drop_move(&[5, 7, 9], 7, false, DropTarget::Overflow, 9), Some((Dest::Hidden, usize::MAX)));
-        assert_eq!(drop_move(&[5, 7, 9], 7, false, DropTarget::Nowhere, 9), None);
+        assert_eq!(
+            drop_move(&[5, 7, 9], 7, false, DropTarget::Chevron, 9),
+            Some((Dest::Hidden, usize::MAX))
+        );
+        assert_eq!(
+            drop_move(&[5, 7, 9], 7, false, DropTarget::Overflow, 9),
+            Some((Dest::Hidden, usize::MAX))
+        );
+        assert_eq!(
+            drop_move(&[5, 7, 9], 7, false, DropTarget::Nowhere, 9),
+            None
+        );
         // an icon of the panel let go over the panel again: nothing moves (it is a click that wandered); on the chevron it comes to
         // the strip as its last cell (an empty strip has no other place to drop on)
-        assert_eq!(drop_move(&[5, 7, 9], 2, true, DropTarget::Overflow, 9), None);
-        assert_eq!(drop_move(&[5, 7, 9], 2, true, DropTarget::Chevron, 9), Some((Dest::Strip, 3)));
-        assert_eq!(drop_move(&[], 4, true, DropTarget::Chevron, 6), Some((Dest::Strip, 0)));
-        assert_eq!(drop_move(&[1, 2, 3], 4, true, DropTarget::Chevron, 3), Some((Dest::Strip, 2)), "a full strip: the last place");
+        assert_eq!(
+            drop_move(&[5, 7, 9], 2, true, DropTarget::Overflow, 9),
+            None
+        );
+        assert_eq!(
+            drop_move(&[5, 7, 9], 2, true, DropTarget::Chevron, 9),
+            Some((Dest::Strip, 3))
+        );
+        assert_eq!(
+            drop_move(&[], 4, true, DropTarget::Chevron, 6),
+            Some((Dest::Strip, 0))
+        );
+        assert_eq!(
+            drop_move(&[1, 2, 3], 4, true, DropTarget::Chevron, 3),
+            Some((Dest::Strip, 2)),
+            "a full strip: the last place"
+        );
         // the rest of the island: an icon from the panel goes to the strip's end, one of the strip stays
-        assert_eq!(drop_move(&[5, 7, 9], 2, true, DropTarget::Island, 9), Some((Dest::Strip, 3)));
-        assert_eq!(drop_move(&[], 4, true, DropTarget::Island, 6), Some((Dest::Strip, 0)));
-        assert_eq!(drop_move(&[1, 2, 3], 4, true, DropTarget::Island, 3), Some((Dest::Strip, 2)));
+        assert_eq!(
+            drop_move(&[5, 7, 9], 2, true, DropTarget::Island, 9),
+            Some((Dest::Strip, 3))
+        );
+        assert_eq!(
+            drop_move(&[], 4, true, DropTarget::Island, 6),
+            Some((Dest::Strip, 0))
+        );
+        assert_eq!(
+            drop_move(&[1, 2, 3], 4, true, DropTarget::Island, 3),
+            Some((Dest::Strip, 2))
+        );
         assert_eq!(drop_move(&[5, 7, 9], 7, false, DropTarget::Island, 9), None);
     }
 
@@ -1108,15 +1371,30 @@ mod tests {
         assert_eq!(cap, 9);
         let shown: Vec<usize> = (0..9).collect();
         // an icon from the overflow (10) let go there: place 8, the last cell, not place 9, which is past the shown ones
-        assert_eq!(drop_move(&shown, 10, true, DropTarget::Strip(9), cap), Some((Dest::Strip, 8)));
+        assert_eq!(
+            drop_move(&shown, 10, true, DropTarget::Strip(9), cap),
+            Some((Dest::Strip, 8))
+        );
         // without the capacity the place is 9, the first place of the overflow panel (what the drop did before)
-        assert_eq!(drop_move(&shown, 10, true, DropTarget::Strip(9), usize::MAX), Some((Dest::Strip, 9)));
+        assert_eq!(
+            drop_move(&shown, 10, true, DropTarget::Strip(9), usize::MAX),
+            Some((Dest::Strip, 9))
+        );
         // not full: the end gap is the end
-        assert_eq!(drop_move(&shown[..4], 10, true, DropTarget::Strip(4), cap), Some((Dest::Strip, 4)));
+        assert_eq!(
+            drop_move(&shown[..4], 10, true, DropTarget::Strip(4), cap),
+            Some((Dest::Strip, 4))
+        );
         // an icon of the strip let go on the end gap of the full strip is already handled by taking it out first
-        assert_eq!(drop_move(&shown, 2, false, DropTarget::Strip(9), cap), Some((Dest::Strip, 8)));
+        assert_eq!(
+            drop_move(&shown, 2, false, DropTarget::Strip(9), cap),
+            Some((Dest::Strip, 8))
+        );
         // no room at all: the number is left alone
-        assert_eq!(drop_move(&[], 3, true, DropTarget::Strip(0), 0), Some((Dest::Strip, 0)));
+        assert_eq!(
+            drop_move(&[], 3, true, DropTarget::Strip(0), 0),
+            Some((Dest::Strip, 0))
+        );
     }
 
     // ---- the overflow panel
@@ -1131,7 +1409,10 @@ mod tests {
         assert_eq!(ovf_dims(13), (5, 3));
         for n in 1..60 {
             let (c, r) = ovf_dims(n);
-            assert!(c <= OVF_COLS && c * r >= n && (r - 1) * c < n, "{n}: {c} x {r}");
+            assert!(
+                c <= OVF_COLS && c * r >= n && (r - 1) * c < n,
+                "{n}: {c} x {r}"
+            );
         }
     }
 
@@ -1146,11 +1427,19 @@ mod tests {
     #[test]
     fn a_cell_of_the_panel_is_found_by_its_place() {
         assert_eq!(ovf_cell(7, 0), [8.0, 8.0, OVF_CELL, OVF_CELL]);
-        assert_eq!(ovf_cell(7, 4), [8.0, 8.0 + OVF_CELL, OVF_CELL, OVF_CELL], "the second row starts again at the left");
+        assert_eq!(
+            ovf_cell(7, 4),
+            [8.0, 8.0 + OVF_CELL, OVF_CELL, OVF_CELL],
+            "the second row starts again at the left"
+        );
         assert_eq!(ovf_hit(7, 10.0, 10.0), Some(0));
         assert_eq!(ovf_hit(7, 8.0 + 3.0 * OVF_CELL + 5.0, 10.0), Some(3));
         assert_eq!(ovf_hit(7, 10.0, 8.0 + OVF_CELL + 7.0), Some(4));
-        assert_eq!(ovf_hit(7, 8.0 + 3.0 * OVF_CELL + 5.0, 8.0 + OVF_CELL + 7.0), None, "the last row has three cells; this is past the 7th");
+        assert_eq!(
+            ovf_hit(7, 8.0 + 3.0 * OVF_CELL + 5.0, 8.0 + OVF_CELL + 7.0),
+            None,
+            "the last row has three cells; this is past the 7th"
+        );
         assert_eq!(ovf_hit(7, 2.0, 2.0), None, "the panel's padding");
         assert_eq!(ovf_hit(0, 10.0, 10.0), None);
     }
@@ -1163,18 +1452,39 @@ mod tests {
         assert_eq!((g1.cols, g1.rows, g1.shown), (1, 1, 1));
         assert_eq!(ovf_size_in(1, big), (16.0 + OVF_CELL, 16.0 + OVF_CELL));
         let g9 = ovf_grid(9, big);
-        assert_eq!((g9.cols, g9.rows, g9.shown), (5, 2, 9), "5 and 4, not 6 and 3");
-        assert_eq!(ovf_size_in(9, big), (16.0 + 5.0 * OVF_CELL, 16.0 + 2.0 * OVF_CELL));
+        assert_eq!(
+            (g9.cols, g9.rows, g9.shown),
+            (5, 2, 9),
+            "5 and 4, not 6 and 3"
+        );
+        assert_eq!(
+            ovf_size_in(9, big),
+            (16.0 + 5.0 * OVF_CELL, 16.0 + 2.0 * OVF_CELL)
+        );
         let g30 = ovf_grid(30, big);
         assert_eq!((g30.cols, g30.rows, g30.shown), (6, 5, 30));
-        assert_eq!(ovf_size_in(30, big), (16.0 + 6.0 * OVF_CELL, 16.0 + 5.0 * OVF_CELL));
+        assert_eq!(
+            ovf_size_in(30, big),
+            (16.0 + 6.0 * OVF_CELL, 16.0 + 5.0 * OVF_CELL)
+        );
         // the cells of 30 icons fill a 6 x 5 grid, none outside the panel
         let (w, h) = ovf_size_in(30, big);
         for i in 0..30 {
             let [x, y, cw, ch] = ovf_cell_in(30, i, big);
-            assert!(x >= OVF_PAD && y >= OVF_PAD && x + cw <= w - OVF_PAD && y + ch <= h - OVF_PAD, "cell {i}");
+            assert!(
+                x >= OVF_PAD && y >= OVF_PAD && x + cw <= w - OVF_PAD && y + ch <= h - OVF_PAD,
+                "cell {i}"
+            );
         }
-        assert_eq!(ovf_cell_in(30, 29, big), [8.0 + 5.0 * OVF_CELL, 8.0 + 4.0 * OVF_CELL, OVF_CELL, OVF_CELL]);
+        assert_eq!(
+            ovf_cell_in(30, 29, big),
+            [
+                8.0 + 5.0 * OVF_CELL,
+                8.0 + 4.0 * OVF_CELL,
+                OVF_CELL,
+                OVF_CELL
+            ]
+        );
     }
 
     #[test]
@@ -1182,7 +1492,11 @@ mod tests {
         // a 1366 x 768 laptop at 100 % (work area 1366 x 728): three quarters of the height is 546 px = 16 rows of 32 px
         let lim = OvfLimits::for_work(1366.0, 728.0);
         let g = ovf_grid(30, lim);
-        assert_eq!((g.cols, g.rows, g.shown), (6, 5, 30), "30 still fit in five rows");
+        assert_eq!(
+            (g.cols, g.rows, g.shown),
+            (6, 5, 30),
+            "30 still fit in five rows"
+        );
         // 125 % on a 1920 x 1080 screen: work area 1536 x 854 logical, 640 px high: 19 rows
         let lim125 = OvfLimits::for_work(1536.0, 854.0);
         assert_eq!(lim125.max_rows(), 19);
@@ -1200,16 +1514,33 @@ mod tests {
     fn the_panel_never_leaves_the_screen_for_any_number_of_icons() {
         // every screen from a small laptop to a big monitor, every count the host can hold (256), every scale: the panel's size is within the
         // limits, every cell inside the panel, and every icon has a cell on screens of at least 1100 x 660 logical px
-        for (w, h) in [(1100.0, 660.0), (1280.0, 720.0), (1366.0, 728.0), (1536.0, 854.0), (1920.0, 1032.0), (2560.0, 1392.0), (3840.0, 2072.0)] {
+        for (w, h) in [
+            (1100.0, 660.0),
+            (1280.0, 720.0),
+            (1366.0, 728.0),
+            (1536.0, 854.0),
+            (1920.0, 1032.0),
+            (2560.0, 1392.0),
+            (3840.0, 2072.0),
+        ] {
             let lim = OvfLimits::for_work(w, h);
             for count in 1..=256usize {
                 let g = ovf_grid(count, lim);
                 let (pw, ph) = ovf_size_in(count, lim);
-                assert!(pw <= lim.max_w + 0.01 && ph <= lim.max_h + 0.01, "{w}x{h}, {count}: {pw} x {ph}");
-                assert!(g.cols * g.rows >= g.shown && g.shown <= count && g.shown >= 1, "{w}x{h}, {count}");
+                assert!(
+                    pw <= lim.max_w + 0.01 && ph <= lim.max_h + 0.01,
+                    "{w}x{h}, {count}: {pw} x {ph}"
+                );
+                assert!(
+                    g.cols * g.rows >= g.shown && g.shown <= count && g.shown >= 1,
+                    "{w}x{h}, {count}"
+                );
                 assert_eq!(g.shown, count, "{w}x{h}: all {count} icons have a cell");
                 let [x, y, cw, ch] = ovf_cell_in(count, count - 1, lim);
-                assert!(x + cw <= pw && y + ch <= ph, "{w}x{h}, {count}: the last cell is inside");
+                assert!(
+                    x + cw <= pw && y + ch <= ph,
+                    "{w}x{h}, {count}: the last cell is inside"
+                );
             }
         }
         // a screen too small for 256 icons shows what fits and says so by `shown`
@@ -1233,9 +1564,16 @@ mod tests {
 
     #[test]
     fn the_empty_panel_says_two_lines_and_fits_them() {
-        let p = ovf_empty("Gizli simge yok", "Gizlemek için simgeleri buraya sürükleyin");
+        let p = ovf_empty(
+            "Gizli simge yok",
+            "Gizlemek için simgeleri buraya sürükleyin",
+        );
         assert_eq!(p.title, vec!["Gizli simge yok".to_string()]);
-        assert!(p.hint.len() >= 2, "the hint is longer than one line of the panel: {:?}", p.hint);
+        assert!(
+            p.hint.len() >= 2,
+            "the hint is longer than one line of the panel: {:?}",
+            p.hint
+        );
         // every line is within the panel's inner width, by the same estimate that broke it
         let inner = OVF_EMPTY_W - 2.0 * OVF_PAD;
         for l in &p.title {
@@ -1245,9 +1583,15 @@ mod tests {
             assert!(text_width(l, OVF_HINT_PX) <= inner, "{l}");
         }
         // the lines joined are the text (nothing lost, no word split)
-        assert_eq!(p.hint.join(" "), "Gizlemek için simgeleri buraya sürükleyin");
+        assert_eq!(
+            p.hint.join(" "),
+            "Gizlemek için simgeleri buraya sürükleyin"
+        );
         // the height holds exactly its lines
-        let want = 2.0 * OVF_EMPTY_VPAD + p.title.len() as f32 * OVF_TITLE_LINE + OVF_EMPTY_GAP + p.hint.len() as f32 * OVF_HINT_LINE;
+        let want = 2.0 * OVF_EMPTY_VPAD
+            + p.title.len() as f32 * OVF_TITLE_LINE
+            + OVF_EMPTY_GAP
+            + p.hint.len() as f32 * OVF_HINT_LINE;
         assert_eq!(p.size, (OVF_EMPTY_W, want));
     }
 
@@ -1274,24 +1618,51 @@ mod tests {
         assert!(lines.len() > 1);
         assert_eq!(lines.concat(), long);
         for l in &lines {
-            assert!(text_width(l, 12.0) <= 100.0 + 12.0 * 1.05, "{l}: at most one letter over");
+            assert!(
+                text_width(l, 12.0) <= 100.0 + 12.0 * 1.05,
+                "{l}: at most one letter over"
+            );
         }
         // a room narrower than one letter: still terminates, one letter per line
         let lines = wrap_text("abc", 12.0, 1.0);
-        assert_eq!(lines, vec!["a".to_string(), "b".to_string(), "c".to_string()]);
+        assert_eq!(
+            lines,
+            vec!["a".to_string(), "b".to_string(), "c".to_string()]
+        );
     }
 
     #[test]
     fn at_any_width_the_text_fits_the_height_it_asks_for() {
         // (the panel does not scale with the dock's size: it is drawn at the monitor's scale; these are the inner widths it could have at
         // the smallest and the largest sensible widths, for both languages)
-        for (title, hint) in [("Gizli simge yok", "Gizlemek için simgeleri buraya sürükleyin"), ("No hidden icons", "Drag icons here to hide them")] {
+        for (title, hint) in [
+            (
+                "Gizli simge yok",
+                "Gizlemek için simgeleri buraya sürükleyin",
+            ),
+            ("No hidden icons", "Drag icons here to hide them"),
+        ] {
             for inner in (60..=400).step_by(10) {
                 let inner = inner as f32;
-                let (t, h) = (wrap_text(title, OVF_TITLE_PX, inner), wrap_text(hint, OVF_HINT_PX, inner));
-                assert!(t.iter().all(|l| text_width(l, OVF_TITLE_PX) <= inner + OVF_TITLE_PX * 1.05), "{inner}: {t:?}");
-                assert!(h.iter().all(|l| text_width(l, OVF_HINT_PX) <= inner + OVF_HINT_PX * 1.05), "{inner}: {h:?}");
-                assert_eq!(h.concat().replace(' ', ""), hint.replace(' ', ""), "{inner}: no letter lost");
+                let (t, h) = (
+                    wrap_text(title, OVF_TITLE_PX, inner),
+                    wrap_text(hint, OVF_HINT_PX, inner),
+                );
+                assert!(
+                    t.iter()
+                        .all(|l| text_width(l, OVF_TITLE_PX) <= inner + OVF_TITLE_PX * 1.05),
+                    "{inner}: {t:?}"
+                );
+                assert!(
+                    h.iter()
+                        .all(|l| text_width(l, OVF_HINT_PX) <= inner + OVF_HINT_PX * 1.05),
+                    "{inner}: {h:?}"
+                );
+                assert_eq!(
+                    h.concat().replace(' ', ""),
+                    hint.replace(' ', ""),
+                    "{inner}: no letter lost"
+                );
             }
         }
     }
@@ -1302,34 +1673,71 @@ mod tests {
     fn the_pointers_buttons_are_the_programs_clicks() {
         assert_eq!(pointer_click(PointerButton::Left, 1), ClickKind::Left);
         assert_eq!(pointer_click(PointerButton::Left, 2), ClickKind::LeftDouble);
-        assert_eq!(pointer_click(PointerButton::Left, 3), ClickKind::Left, "the third press starts a new click");
+        assert_eq!(
+            pointer_click(PointerButton::Left, 3),
+            ClickKind::Left,
+            "the third press starts a new click"
+        );
         assert_eq!(pointer_click(PointerButton::Left, 4), ClickKind::LeftDouble);
         assert_eq!(pointer_click(PointerButton::Left, 0), ClickKind::Left);
         assert_eq!(pointer_click(PointerButton::Right, 1), ClickKind::Right);
-        assert_eq!(pointer_click(PointerButton::Right, 2), ClickKind::Right, "no double click for the other buttons");
+        assert_eq!(
+            pointer_click(PointerButton::Right, 2),
+            ClickKind::Right,
+            "no double click for the other buttons"
+        );
         assert_eq!(pointer_click(PointerButton::Middle, 1), ClickKind::Middle);
     }
 
     #[test]
     fn a_press_becomes_a_drag_only_when_the_pointer_moves_far_enough_with_the_left_button() {
-        let mut p = Press { button: PointerButton::Left, count: 1, at: (100, 100), dragging: false };
+        let mut p = Press {
+            button: PointerButton::Left,
+            count: 1,
+            at: (100, 100),
+            dragging: false,
+        };
         assert_eq!(step(&mut p, (102, 101), true, 1.0), Step::Idle);
         assert_eq!(step(&mut p, (103, 100), true, 1.0), Step::Idle);
         assert_eq!(step(&mut p, (104, 100), true, 1.0), Step::DragBegan);
         assert!(p.dragging);
         // once dragging, it stays one, even back at the start
         assert_eq!(step(&mut p, (100, 100), true, 1.0), Step::DragMove);
-        assert_eq!(step(&mut p, (300, 90), false, 1.0), Step::Released { dragged: true });
+        assert_eq!(
+            step(&mut p, (300, 90), false, 1.0),
+            Step::Released { dragged: true }
+        );
         // a click: down and up without moving
-        let mut q = Press { button: PointerButton::Left, count: 1, at: (100, 100), dragging: false };
+        let mut q = Press {
+            button: PointerButton::Left,
+            count: 1,
+            at: (100, 100),
+            dragging: false,
+        };
         assert_eq!(step(&mut q, (100, 100), true, 1.0), Step::Idle);
-        assert_eq!(step(&mut q, (101, 100), false, 1.0), Step::Released { dragged: false });
+        assert_eq!(
+            step(&mut q, (101, 100), false, 1.0),
+            Step::Released { dragged: false }
+        );
         // the other buttons never drag
-        let mut r = Press { button: PointerButton::Right, count: 1, at: (100, 100), dragging: false };
+        let mut r = Press {
+            button: PointerButton::Right,
+            count: 1,
+            at: (100, 100),
+            dragging: false,
+        };
         assert_eq!(step(&mut r, (200, 200), true, 1.0), Step::Idle);
-        assert_eq!(step(&mut r, (200, 200), false, 1.0), Step::Released { dragged: false });
+        assert_eq!(
+            step(&mut r, (200, 200), false, 1.0),
+            Step::Released { dragged: false }
+        );
         // at 200 % the distance is eight device px
-        let mut s = Press { button: PointerButton::Left, count: 1, at: (0, 0), dragging: false };
+        let mut s = Press {
+            button: PointerButton::Left,
+            count: 1,
+            at: (0, 0),
+            dragging: false,
+        };
         assert_eq!(step(&mut s, (7, 0), true, 2.0), Step::Idle);
         assert_eq!(step(&mut s, (8, 0), true, 2.0), Step::DragBegan);
     }
@@ -1359,8 +1767,16 @@ mod tests {
         // 3 cells and a chevron: stops 0..=3
         assert_eq!(stops(3, true), 4);
         assert_eq!(strip_nav(NavKey::Right, 0, 3, true), StripOutcome::Moved(1));
-        assert_eq!(strip_nav(NavKey::Right, 2, 3, true), StripOutcome::Moved(3), "onto the chevron");
-        assert_eq!(strip_nav(NavKey::Right, 3, 3, true), StripOutcome::Stay, "no wrap");
+        assert_eq!(
+            strip_nav(NavKey::Right, 2, 3, true),
+            StripOutcome::Moved(3),
+            "onto the chevron"
+        );
+        assert_eq!(
+            strip_nav(NavKey::Right, 3, 3, true),
+            StripOutcome::Stay,
+            "no wrap"
+        );
         assert_eq!(strip_nav(NavKey::Left, 0, 3, true), StripOutcome::Stay);
         assert_eq!(strip_nav(NavKey::Left, 3, 3, true), StripOutcome::Moved(2));
         assert_eq!(strip_nav(NavKey::Home, 2, 3, true), StripOutcome::Moved(0));
@@ -1372,19 +1788,38 @@ mod tests {
     fn tab_walks_on_and_leaves_at_either_end() {
         assert_eq!(strip_nav(NavKey::Tab, 0, 3, true), StripOutcome::Moved(1));
         assert_eq!(strip_nav(NavKey::Tab, 3, 3, true), StripOutcome::Leave);
-        assert_eq!(strip_nav(NavKey::ShiftTab, 2, 3, true), StripOutcome::Moved(1));
+        assert_eq!(
+            strip_nav(NavKey::ShiftTab, 2, 3, true),
+            StripOutcome::Moved(1)
+        );
         assert_eq!(strip_nav(NavKey::ShiftTab, 0, 3, true), StripOutcome::Leave);
         assert_eq!(strip_nav(NavKey::Escape, 1, 3, true), StripOutcome::Leave);
     }
 
     #[test]
-    fn enter_is_a_left_click_and_the_menu_key_a_right_click_on_an_icon_and_either_opens_the_panel_on_the_chevron() {
-        assert_eq!(strip_nav(NavKey::Activate, 1, 3, true), StripOutcome::Click(ClickKind::KeySelect, 1));
-        assert_eq!(strip_nav(NavKey::Menu, 2, 3, true), StripOutcome::Click(ClickKind::KeyContext, 2));
-        assert_eq!(strip_nav(NavKey::Activate, 3, 3, true), StripOutcome::ToggleOverflow);
-        assert_eq!(strip_nav(NavKey::Menu, 3, 3, true), StripOutcome::ToggleOverflow);
+    fn enter_is_a_left_click_and_the_menu_key_a_right_click_on_an_icon_and_either_opens_the_panel_on_the_chevron()
+     {
+        assert_eq!(
+            strip_nav(NavKey::Activate, 1, 3, true),
+            StripOutcome::Click(ClickKind::KeySelect, 1)
+        );
+        assert_eq!(
+            strip_nav(NavKey::Menu, 2, 3, true),
+            StripOutcome::Click(ClickKind::KeyContext, 2)
+        );
+        assert_eq!(
+            strip_nav(NavKey::Activate, 3, 3, true),
+            StripOutcome::ToggleOverflow
+        );
+        assert_eq!(
+            strip_nav(NavKey::Menu, 3, 3, true),
+            StripOutcome::ToggleOverflow
+        );
         // a cursor left past the end by a strip that shrank is pulled in
-        assert_eq!(strip_nav(NavKey::Activate, 9, 3, true), StripOutcome::ToggleOverflow);
+        assert_eq!(
+            strip_nav(NavKey::Activate, 9, 3, true),
+            StripOutcome::ToggleOverflow
+        );
     }
 
     #[test]
@@ -1393,53 +1828,105 @@ mod tests {
         assert_eq!(strip_nav(NavKey::Activate, 0, 0, false), StripOutcome::Stay);
         assert_eq!(strip_nav(NavKey::Escape, 0, 0, false), StripOutcome::Leave);
         // only the chevron
-        assert_eq!(strip_nav(NavKey::Activate, 0, 0, true), StripOutcome::ToggleOverflow);
+        assert_eq!(
+            strip_nav(NavKey::Activate, 0, 0, true),
+            StripOutcome::ToggleOverflow
+        );
     }
 
     #[test]
     fn the_panels_grid_is_walked_by_arrows() {
         // 7 cells in 4 columns: rows of 4 and 3
         let (n, cols) = (7, 4);
-        assert_eq!(grid_nav(NavKey::Right, Some(0), n, cols), GridOutcome::Moved(1));
+        assert_eq!(
+            grid_nav(NavKey::Right, Some(0), n, cols),
+            GridOutcome::Moved(1)
+        );
         assert_eq!(grid_nav(NavKey::Right, Some(6), n, cols), GridOutcome::Stay);
         assert_eq!(grid_nav(NavKey::Left, Some(0), n, cols), GridOutcome::Stay);
-        assert_eq!(grid_nav(NavKey::Down, Some(1), n, cols), GridOutcome::Moved(5));
-        assert_eq!(grid_nav(NavKey::Down, Some(3), n, cols), GridOutcome::Moved(6), "into a shorter row: its last cell");
-        assert_eq!(grid_nav(NavKey::Down, Some(5), n, cols), GridOutcome::Stay, "already on the last row");
-        assert_eq!(grid_nav(NavKey::Up, Some(5), n, cols), GridOutcome::Moved(1));
+        assert_eq!(
+            grid_nav(NavKey::Down, Some(1), n, cols),
+            GridOutcome::Moved(5)
+        );
+        assert_eq!(
+            grid_nav(NavKey::Down, Some(3), n, cols),
+            GridOutcome::Moved(6),
+            "into a shorter row: its last cell"
+        );
+        assert_eq!(
+            grid_nav(NavKey::Down, Some(5), n, cols),
+            GridOutcome::Stay,
+            "already on the last row"
+        );
+        assert_eq!(
+            grid_nav(NavKey::Up, Some(5), n, cols),
+            GridOutcome::Moved(1)
+        );
         assert_eq!(grid_nav(NavKey::Up, Some(2), n, cols), GridOutcome::Stay);
-        assert_eq!(grid_nav(NavKey::Home, Some(5), n, cols), GridOutcome::Moved(0));
-        assert_eq!(grid_nav(NavKey::End, Some(0), n, cols), GridOutcome::Moved(6));
+        assert_eq!(
+            grid_nav(NavKey::Home, Some(5), n, cols),
+            GridOutcome::Moved(0)
+        );
+        assert_eq!(
+            grid_nav(NavKey::End, Some(0), n, cols),
+            GridOutcome::Moved(6)
+        );
     }
 
     #[test]
     fn tab_wraps_in_the_panel_and_the_first_key_starts_the_walk() {
         assert_eq!(grid_nav(NavKey::Tab, Some(6), 7, 4), GridOutcome::Moved(0));
-        assert_eq!(grid_nav(NavKey::ShiftTab, Some(0), 7, 4), GridOutcome::Moved(6));
+        assert_eq!(
+            grid_nav(NavKey::ShiftTab, Some(0), 7, 4),
+            GridOutcome::Moved(6)
+        );
         assert_eq!(grid_nav(NavKey::Down, None, 7, 4), GridOutcome::Moved(0));
         assert_eq!(grid_nav(NavKey::Tab, None, 7, 4), GridOutcome::Moved(0));
-        assert_eq!(grid_nav(NavKey::ShiftTab, None, 7, 4), GridOutcome::Moved(6));
-        assert_eq!(grid_nav(NavKey::Activate, None, 7, 4), GridOutcome::Stay, "nothing under the cursor yet");
+        assert_eq!(
+            grid_nav(NavKey::ShiftTab, None, 7, 4),
+            GridOutcome::Moved(6)
+        );
+        assert_eq!(
+            grid_nav(NavKey::Activate, None, 7, 4),
+            GridOutcome::Stay,
+            "nothing under the cursor yet"
+        );
     }
 
     #[test]
     fn enter_and_the_menu_key_click_the_cell_in_the_panel_and_escape_closes_it() {
-        assert_eq!(grid_nav(NavKey::Activate, Some(2), 7, 4), GridOutcome::Click(ClickKind::KeySelect, 2));
-        assert_eq!(grid_nav(NavKey::Menu, Some(2), 7, 4), GridOutcome::Click(ClickKind::KeyContext, 2));
+        assert_eq!(
+            grid_nav(NavKey::Activate, Some(2), 7, 4),
+            GridOutcome::Click(ClickKind::KeySelect, 2)
+        );
+        assert_eq!(
+            grid_nav(NavKey::Menu, Some(2), 7, 4),
+            GridOutcome::Click(ClickKind::KeyContext, 2)
+        );
         assert_eq!(grid_nav(NavKey::Escape, Some(2), 7, 4), GridOutcome::Close);
         assert_eq!(grid_nav(NavKey::Escape, None, 0, 1), GridOutcome::Close);
         // an empty panel
         assert_eq!(grid_nav(NavKey::Down, None, 0, 1), GridOutcome::Stay);
         // a cursor past the end (the panel shrank) is pulled in
-        assert_eq!(grid_nav(NavKey::Activate, Some(9), 3, 3), GridOutcome::Click(ClickKind::KeySelect, 2));
+        assert_eq!(
+            grid_nav(NavKey::Activate, Some(9), 3, 3),
+            GridOutcome::Click(ClickKind::KeySelect, 2)
+        );
     }
 
     // ---- pictures
 
     #[test]
     fn red_and_blue_change_places_and_alpha_stays() {
-        assert_eq!(rgba_to_bgra(&[1, 2, 3, 4, 10, 20, 30, 40]), vec![3, 2, 1, 4, 30, 20, 10, 40]);
-        assert_eq!(rgba_to_bgra(&[1, 2, 3, 4, 9, 9]), vec![3, 2, 1, 4], "a part of a pixel is cut");
+        assert_eq!(
+            rgba_to_bgra(&[1, 2, 3, 4, 10, 20, 30, 40]),
+            vec![3, 2, 1, 4, 30, 20, 10, 40]
+        );
+        assert_eq!(
+            rgba_to_bgra(&[1, 2, 3, 4, 9, 9]),
+            vec![3, 2, 1, 4],
+            "a part of a pixel is cut"
+        );
         assert!(rgba_to_bgra(&[]).is_empty());
     }
 

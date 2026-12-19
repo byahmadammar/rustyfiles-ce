@@ -9,11 +9,11 @@
 
 #![allow(non_snake_case)]
 
-pub mod proto;
 #[cfg(windows)]
 // (in tests the picker is answered in place, see `com::tests`)
 #[cfg_attr(test, allow(dead_code))]
 mod ipc;
+pub mod proto;
 
 /// One line to `<PortableRoot>\data\dialog.log` (when portable) or `%LOCALAPPDATA%\RustyFilesCE\dialog.log`
 /// (kept under 256 KB): which app asked, whether rustyfiles answered, and how the app read the result.
@@ -21,13 +21,16 @@ pub(crate) fn log(line: &str) {
     use std::io::Write;
     let dir = {
         #[cfg(windows)]
-        let portable = ipc::own_dir().and_then(|d| proto::portable_data_dir_for_dir(&d, &|p| p.is_file()));
+        let portable =
+            ipc::own_dir().and_then(|d| proto::portable_data_dir_for_dir(&d, &|p| p.is_file()));
         #[cfg(not(windows))]
         let portable: Option<std::path::PathBuf> = None;
         if let Some(p) = portable {
             p
         } else {
-            let Some(base) = std::env::var_os("LOCALAPPDATA") else { return };
+            let Some(base) = std::env::var_os("LOCALAPPDATA") else {
+                return;
+            };
             std::path::PathBuf::from(base).join("RustyFilesCE")
         }
     };
@@ -36,10 +39,25 @@ pub(crate) fn log(line: &str) {
         let _ = std::fs::remove_file(&path);
     }
     let _ = std::fs::create_dir_all(&dir);
-    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&path) {
-        let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
-        let app = std::env::current_exe().ok().and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned())).unwrap_or_default();
-        let _ = writeln!(f, "{secs} {app}[{}] dll {}-{} {line}", std::process::id(), env!("CARGO_PKG_VERSION"), env!("RUSTYFILES_COMMIT"));
+    if let Ok(mut f) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&path)
+    {
+        let secs = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs());
+        let app = std::env::current_exe()
+            .ok()
+            .and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
+            .unwrap_or_default();
+        let _ = writeln!(
+            f,
+            "{secs} {app}[{}] dll {}-{} {line}",
+            std::process::id(),
+            env!("CARGO_PKG_VERSION"),
+            env!("RUSTYFILES_COMMIT")
+        );
     }
 }
 
@@ -51,16 +69,25 @@ mod com {
     use std::cell::RefCell;
     use std::ffi::c_void;
 
-    use windows::Win32::Foundation::{CLASS_E_CLASSNOTAVAILABLE, CLASS_E_NOAGGREGATION, E_FAIL, E_NOINTERFACE, E_POINTER, ERROR_CANCELLED, HWND, S_FALSE, S_OK};
-    use windows::Win32::System::Com::{CoTaskMemAlloc, CoTaskMemFree, IClassFactory, IClassFactory_Impl};
-    use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW};
+    use windows::Win32::Foundation::{
+        CLASS_E_CLASSNOTAVAILABLE, CLASS_E_NOAGGREGATION, E_FAIL, E_NOINTERFACE, E_POINTER,
+        ERROR_CANCELLED, HWND, S_FALSE, S_OK,
+    };
+    use windows::Win32::System::Com::{
+        CoTaskMemAlloc, CoTaskMemFree, IClassFactory, IClassFactory_Impl,
+    };
+    use windows::Win32::System::LibraryLoader::{
+        GetModuleHandleW, GetProcAddress, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW,
+    };
+    use windows::Win32::System::Ole::IOleWindow;
     use windows::Win32::UI::Input::KeyboardAndMouse::EnableWindow;
     use windows::Win32::UI::Shell::Common::{COMDLG_FILTERSPEC, ITEMIDLIST};
     use windows::Win32::UI::Shell::PropertiesSystem::{IPropertyDescriptionList, IPropertyStore};
     use windows::Win32::UI::Shell::*;
-    use windows::Win32::System::Ole::IOleWindow;
     use windows::Win32::UI::WindowsAndMessaging::SetForegroundWindow;
-    use windows::core::{GUID, HRESULT, IUnknown, Interface, PCWSTR, PWSTR, Ref, Result, implement, w};
+    use windows::core::{
+        GUID, HRESULT, IUnknown, Interface, PCWSTR, PWSTR, Ref, Result, implement, w,
+    };
     use windows_core::{BOOL as WBOOL, IUnknownImpl as _};
 
     use crate::proto::{Filter, Mode, Request};
@@ -69,15 +96,20 @@ mod com {
     /// `security.notification_enable_delay`, 500 ms out of the box, after the first folder.
     const SECOND_OFFER_MS: u64 = 700;
 
-    type DllGetClassObjectFn = unsafe extern "system" fn(*const GUID, *const GUID, *mut *mut c_void) -> HRESULT;
+    type DllGetClassObjectFn =
+        unsafe extern "system" fn(*const GUID, *const GUID, *mut *mut c_void) -> HRESULT;
 
     /// comdlg32.dll's own `DllGetClassObject` (our HKCU registration would otherwise point CoCreateInstance back at us).
     /// Uses per-call `LOAD_LIBRARY_SEARCH_SYSTEM32` rather than mutating the host process's global DLL search order.
     fn comdlg32_class_object() -> Result<DllGetClassObjectFn> {
         unsafe {
             let lib = LoadLibraryExW(w!("comdlg32.dll"), None, LOAD_LIBRARY_SEARCH_SYSTEM32)?;
-            let f = GetProcAddress(lib, windows::core::s!("DllGetClassObject")).ok_or_else(|| windows::core::Error::from(E_FAIL))?;
-            Ok(std::mem::transmute::<unsafe extern "system" fn() -> isize, DllGetClassObjectFn>(f))
+            let f = GetProcAddress(lib, windows::core::s!("DllGetClassObject"))
+                .ok_or_else(|| windows::core::Error::from(E_FAIL))?;
+            Ok(std::mem::transmute::<
+                unsafe extern "system" fn() -> isize,
+                DllGetClassObjectFn,
+            >(f))
         }
     }
 
@@ -93,7 +125,11 @@ mod com {
     }
 
     fn wstr(p: &PCWSTR) -> String {
-        if p.is_null() { String::new() } else { unsafe { p.to_string().unwrap_or_default() } }
+        if p.is_null() {
+            String::new()
+        } else {
+            unsafe { p.to_string().unwrap_or_default() }
+        }
     }
 
     fn co_string(s: &str) -> Result<PWSTR> {
@@ -124,7 +160,9 @@ mod com {
     fn item_for(path: &str) -> Result<IShellItem> {
         let wide: Vec<u16> = path.encode_utf16().chain(std::iter::once(0)).collect();
         unsafe {
-            if let Ok(i) = SHCreateItemFromParsingName::<_, _, IShellItem>(PCWSTR(wide.as_ptr()), None) {
+            if let Ok(i) =
+                SHCreateItemFromParsingName::<_, _, IShellItem>(PCWSTR(wide.as_ptr()), None)
+            {
                 return Ok(i);
             }
             if let Ok(bc) = windows::Win32::System::Com::CreateBindCtx(0) {
@@ -135,7 +173,9 @@ mod com {
                     dwTickCountDeadline: 0,
                 };
                 if bc.SetBindOptions(&opts).is_ok() {
-                    if let Ok(i) = SHCreateItemFromParsingName::<_, _, IShellItem>(PCWSTR(wide.as_ptr()), &bc) {
+                    if let Ok(i) =
+                        SHCreateItemFromParsingName::<_, _, IShellItem>(PCWSTR(wide.as_ptr()), &bc)
+                    {
                         return Ok(i);
                     }
                 }
@@ -160,10 +200,13 @@ mod com {
         let mut pidls: Vec<*mut ITEMIDLIST> = Vec::new();
         for p in paths {
             // (the item's own ID list; a bare one only where the item cannot be made)
-            let pidl = item_for(p).ok().and_then(|i| unsafe { SHGetIDListFromObject(&i) }.ok()).unwrap_or_else(|| {
-                let wide: Vec<u16> = p.encode_utf16().chain(std::iter::once(0)).collect();
-                unsafe { SHSimpleIDListFromPath(PCWSTR(wide.as_ptr())) }
-            });
+            let pidl = item_for(p)
+                .ok()
+                .and_then(|i| unsafe { SHGetIDListFromObject(&i) }.ok())
+                .unwrap_or_else(|| {
+                    let wide: Vec<u16> = p.encode_utf16().chain(std::iter::once(0)).collect();
+                    unsafe { SHSimpleIDListFromPath(PCWSTR(wide.as_ptr())) }
+                });
             if !pidl.is_null() {
                 pidls.push(pidl);
             }
@@ -185,7 +228,10 @@ mod com {
     }
 
     fn exe_name() -> String {
-        std::env::current_exe().ok().and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned())).unwrap_or_default()
+        std::env::current_exe()
+            .ok()
+            .and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
+            .unwrap_or_default()
     }
 
     #[derive(Default)]
@@ -213,7 +259,15 @@ mod com {
     }
 
     // not agile: Windows' dialog answers no to IAgileObject and IMarshal, so apps in another apartment get COM's proxy as they do with it
-    #[implement(IFileOpenDialog, IFileSaveDialog, IFileDialog2, IFileDialogCustomize, IOleWindow, windows::Win32::System::Ole::IObjectWithSite, Agile = false)]
+    #[implement(
+        IFileOpenDialog,
+        IFileSaveDialog,
+        IFileDialog2,
+        IFileDialogCustomize,
+        IOleWindow,
+        windows::Win32::System::Ole::IObjectWithSite,
+        Agile = false
+    )]
     pub struct Dialog {
         save: bool,
         real: IFileDialog,
@@ -232,7 +286,11 @@ mod com {
         }
 
         fn first_picked(&self) -> Option<String> {
-            self.st.borrow().result.as_ref().and_then(|r| r.first().cloned())
+            self.st
+                .borrow()
+                .result
+                .as_ref()
+                .and_then(|r| r.first().cloned())
         }
     }
 
@@ -251,20 +309,45 @@ mod com {
 
     /// The interfaces a [`Dialog`] has a table for, with the number of entries in each.
     const TABLES: [(GUID, usize); 7] = [
-        (IUnknown::IID, size_of::<windows_core::IInspectable_Vtbl>() / size_of::<usize>()),
-        (IFileOpenDialog::IID, size_of::<IFileOpenDialog_Vtbl>() / size_of::<usize>()),
-        (IFileSaveDialog::IID, size_of::<IFileSaveDialog_Vtbl>() / size_of::<usize>()),
-        (IFileDialog2::IID, size_of::<IFileDialog2_Vtbl>() / size_of::<usize>()),
-        (IFileDialogCustomize::IID, size_of::<IFileDialogCustomize_Vtbl>() / size_of::<usize>()),
-        (IOleWindow::IID, size_of::<windows::Win32::System::Ole::IOleWindow_Vtbl>() / size_of::<usize>()),
-        (windows::Win32::System::Ole::IObjectWithSite::IID, size_of::<windows::Win32::System::Ole::IObjectWithSite_Vtbl>() / size_of::<usize>()),
+        (
+            IUnknown::IID,
+            size_of::<windows_core::IInspectable_Vtbl>() / size_of::<usize>(),
+        ),
+        (
+            IFileOpenDialog::IID,
+            size_of::<IFileOpenDialog_Vtbl>() / size_of::<usize>(),
+        ),
+        (
+            IFileSaveDialog::IID,
+            size_of::<IFileSaveDialog_Vtbl>() / size_of::<usize>(),
+        ),
+        (
+            IFileDialog2::IID,
+            size_of::<IFileDialog2_Vtbl>() / size_of::<usize>(),
+        ),
+        (
+            IFileDialogCustomize::IID,
+            size_of::<IFileDialogCustomize_Vtbl>() / size_of::<usize>(),
+        ),
+        (
+            IOleWindow::IID,
+            size_of::<windows::Win32::System::Ole::IOleWindow_Vtbl>() / size_of::<usize>(),
+        ),
+        (
+            windows::Win32::System::Ole::IObjectWithSite::IID,
+            size_of::<windows::Win32::System::Ole::IObjectWithSite_Vtbl>() / size_of::<usize>(),
+        ),
     ];
 
     /// Our copies of the tables, one per original: `[original table, QueryInterface without IInspectable, the rest of the original]`.
     static COPIES: std::sync::Mutex<Vec<(usize, usize)>> = std::sync::Mutex::new(Vec::new());
 
     /// QueryInterface of the copied tables: no to IInspectable, the original's answer otherwise.
-    unsafe extern "system" fn query_without_inspectable(this: *mut c_void, iid: *const GUID, out: *mut *mut c_void) -> HRESULT {
+    unsafe extern "system" fn query_without_inspectable(
+        this: *mut c_void,
+        iid: *const GUID,
+        out: *mut *mut c_void,
+    ) -> HRESULT {
         unsafe {
             if !iid.is_null() && *iid == windows::core::IInspectable::IID {
                 if !out.is_null() {
@@ -274,7 +357,11 @@ mod com {
             }
             let table = *(this as *const *const usize);
             let original = *table.sub(1) as *const usize;
-            let query: unsafe extern "system" fn(*mut c_void, *const GUID, *mut *mut c_void) -> HRESULT = std::mem::transmute(*original);
+            let query: unsafe extern "system" fn(
+                *mut c_void,
+                *const GUID,
+                *mut *mut c_void,
+            ) -> HRESULT = std::mem::transmute(*original);
             query(this, iid, out)
         }
     }
@@ -315,11 +402,23 @@ mod com {
 
     impl Dialog {
         fn new(save: bool) -> Result<Dialog> {
-            let real = real_dialog(if save { &FileSaveDialog } else { &FileOpenDialog })?;
+            let real = real_dialog(if save {
+                &FileSaveDialog
+            } else {
+                &FileOpenDialog
+            })?;
             // Windows' defaults (a Save dialog asks before overwriting): an app that never calls
             // SetOptions relies on them
             let options = unsafe { real.GetOptions() }.unwrap_or_default();
-            Ok(Dialog { save, real, st: RefCell::new(State { type_index: 1, options, ..Default::default() }) })
+            Ok(Dialog {
+                save,
+                real,
+                st: RefCell::new(State {
+                    type_index: 1,
+                    options,
+                    ..Default::default()
+                }),
+            })
         }
 
         fn request(&self, owner: HWND) -> Request {
@@ -334,7 +433,12 @@ mod com {
             let (file_dir, clean_file_name) = {
                 let p = std::path::Path::new(&st.file_name);
                 if p.is_absolute() {
-                    (p.parent().map(|d| d.to_string_lossy().into_owned()), p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| st.file_name.clone()))
+                    (
+                        p.parent().map(|d| d.to_string_lossy().into_owned()),
+                        p.file_name()
+                            .map(|n| n.to_string_lossy().into_owned())
+                            .unwrap_or_else(|| st.file_name.clone()),
+                    )
                 } else {
                     (None, st.file_name.clone())
                 }
@@ -345,11 +449,16 @@ mod com {
                 .clone()
                 .or_else(|| st.default_folder.clone())
                 .or(file_dir)
-                .or_else(|| unsafe { self.real.GetFolder() }.ok().and_then(|item| item_path(&item)));
+                .or_else(|| {
+                    unsafe { self.real.GetFolder() }
+                        .ok()
+                        .and_then(|item| item_path(&item))
+                });
             // a folder that has gone (a drive that is not connected, a folder deleted since the app remembered it) would make the
             // picker fail to open: start in the nearest folder that exists, as Windows' own dialog does (issue 589)
             let folder = folder.and_then(|f| {
-                crate::proto::nearest_existing_folder(std::path::Path::new(&f), &|p| p.is_dir()).map(|p| p.to_string_lossy().into_owned())
+                crate::proto::nearest_existing_folder(std::path::Path::new(&f), &|p| p.is_dir())
+                    .map(|p| p.to_string_lossy().into_owned())
             });
             Request {
                 mode,
@@ -372,9 +481,19 @@ mod com {
 
     /// A folder and a file that every Windows has, for asking an app what its OK button says for each.
     fn probe_paths() -> Option<(String, String)> {
-        let dir = std::path::PathBuf::from(std::env::var_os("SystemRoot").or_else(|| std::env::var_os("windir"))?);
-        let file = ["win.ini", "notepad.exe", "explorer.exe"].iter().map(|n| dir.join(n)).find(|p| p.is_file())?;
-        dir.is_dir().then(|| (dir.to_string_lossy().into_owned(), file.to_string_lossy().into_owned()))
+        let dir = std::path::PathBuf::from(
+            std::env::var_os("SystemRoot").or_else(|| std::env::var_os("windir"))?,
+        );
+        let file = ["win.ini", "notepad.exe", "explorer.exe"]
+            .iter()
+            .map(|n| dir.join(n))
+            .find(|p| p.is_file())?;
+        dir.is_dir().then(|| {
+            (
+                dir.to_string_lossy().into_owned(),
+                file.to_string_lossy().into_owned(),
+            )
+        })
     }
 
     impl Dialog_Impl {
@@ -386,13 +505,24 @@ mod com {
         fn folder_label(&self) -> String {
             let (sinks, before, plain_open) = {
                 let st = self.st.borrow();
-                (st.sinks.iter().map(|(_, s)| s.clone()).collect::<Vec<IFileDialogEvents>>(), st.ok_label.clone(), !self.save && st.options.0 & FOS_PICKFOLDERS.0 == 0)
+                (
+                    st.sinks
+                        .iter()
+                        .map(|(_, s)| s.clone())
+                        .collect::<Vec<IFileDialogEvents>>(),
+                    st.ok_label.clone(),
+                    !self.save && st.options.0 & FOS_PICKFOLDERS.0 == 0,
+                )
             };
             if !plain_open || sinks.is_empty() {
                 return String::new();
             }
-            let Some((folder, file)) = probe_paths() else { return String::new() };
-            let Ok(me) = self.to_interface::<IFileOpenDialog>().cast::<IFileDialog>() else { return String::new() };
+            let Some((folder, file)) = probe_paths() else {
+                return String::new();
+            };
+            let Ok(me) = self.to_interface::<IFileOpenDialog>().cast::<IFileDialog>() else {
+                return String::new();
+            };
             let ask = |path: &str| -> String {
                 {
                     let mut st = self.st.borrow_mut();
@@ -401,7 +531,12 @@ mod com {
                 }
                 for s in &sinks {
                     // (what the app answers does not matter; what it calls the button while it is asked does)
-                    let _ = unsafe { (Interface::vtable(s).OnSelectionChange)(Interface::as_raw(s), Interface::as_raw(&me)) };
+                    let _ = unsafe {
+                        (Interface::vtable(s).OnSelectionChange)(
+                            Interface::as_raw(s),
+                            Interface::as_raw(&me),
+                        )
+                    };
                 }
                 self.st.borrow().ok_label.clone()
             };
@@ -411,7 +546,11 @@ mod com {
                 let mut st = self.st.borrow_mut();
                 st.probe = None;
                 // the button is left as the app names it for a file, or as it was
-                st.ok_label = if for_file.trim().is_empty() { before } else { for_file.clone() };
+                st.ok_label = if for_file.trim().is_empty() {
+                    before
+                } else {
+                    for_file.clone()
+                };
             }
             crate::proto::folder_label_from(&for_folder, &for_file)
         }
@@ -430,22 +569,32 @@ mod com {
             let _shown = Shown(&self.st);
             let off = std::env::var_os("RUSTYFILES_DIALOG_OFF").is_some();
             if off || self.st.borrow().customized {
-                crate::log(&format!("show: Windows' dialog (customized={})", self.st.borrow().customized));
+                crate::log(&format!(
+                    "show: Windows' dialog (customized={})",
+                    self.st.borrow().customized
+                ));
                 return unsafe { self.real.Show(Some(owner)) };
             }
             let folder_label = self.folder_label();
             let mut req = self.request(owner);
             if !folder_label.is_empty() {
-                crate::log(&format!("show: the app takes a folder too (its button says {folder_label:?} for one)"));
+                crate::log(&format!(
+                    "show: the app takes a folder too (its button says {folder_label:?} for one)"
+                ));
             }
             req.folder_label = folder_label;
             let has_owner = !owner.is_invalid();
             {
-                use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
+                use windows::Win32::UI::WindowsAndMessaging::{
+                    GetForegroundWindow, GetWindowThreadProcessId,
+                };
                 let mut pid = 0u32;
                 unsafe { GetWindowThreadProcessId(owner, Some(&mut pid)) };
                 let front = unsafe { GetForegroundWindow() } == owner;
-                crate::log(&format!("show: {:?}, owner {:?} of process {pid}, owner in front: {front}", req.mode, owner.0));
+                crate::log(&format!(
+                    "show: {:?}, owner {:?} of process {pid}, owner in front: {front}",
+                    req.mode, owner.0
+                ));
             }
             if has_owner {
                 unsafe {
@@ -456,12 +605,23 @@ mod com {
             // protection (FileDialogInputProtector) refuses any OnFileOk that comes before that, or within its delay after it, with
             // S_FALSE: without this every pick in Firefox was refused (issue 116). Told now, before the user is asked.
             {
-                let sinks: Vec<IFileDialogEvents> = self.st.borrow().sinks.iter().map(|(_, s)| s.clone()).collect();
+                let sinks: Vec<IFileDialogEvents> = self
+                    .st
+                    .borrow()
+                    .sinks
+                    .iter()
+                    .map(|(_, s)| s.clone())
+                    .collect();
                 if !sinks.is_empty()
                     && let Ok(me) = self.to_interface::<IFileOpenDialog>().cast::<IFileDialog>()
                 {
                     for s in &sinks {
-                        let _ = unsafe { (Interface::vtable(s).OnFolderChange)(Interface::as_raw(s), Interface::as_raw(&me)) };
+                        let _ = unsafe {
+                            (Interface::vtable(s).OnFolderChange)(
+                                Interface::as_raw(s),
+                                Interface::as_raw(&me),
+                            )
+                        };
                     }
                 }
             }
@@ -479,7 +639,10 @@ mod com {
             }
             let Some(resp) = answer else {
                 // rustyfiles couldn't help: Windows' dialog, set up as the app asked
-                crate::log(&format!("show: no answer from rustyfiles ({:?}), Windows' dialog", req.mode));
+                crate::log(&format!(
+                    "show: no answer from rustyfiles ({:?}), Windows' dialog",
+                    req.mode
+                ));
                 return unsafe { self.real.Show(Some(owner)) };
             };
             // A cancel is only the user's dismissal, and a success with no path is no answer at all (see `proto::pick_end`):
@@ -500,17 +663,31 @@ mod com {
                 }
                 _ => {}
             }
-            crate::log(&format!("show: {:?} picked {} item(s), {} event sink(s)", req.mode, resp.paths.len(), self.st.borrow().sinks.len()));
+            crate::log(&format!(
+                "show: {:?} picked {} item(s), {} event sink(s)",
+                req.mode,
+                resp.paths.len(),
+                self.st.borrow().sinks.len()
+            ));
             {
                 let mut st = self.st.borrow_mut();
                 st.type_index = resp.filter_index.max(1);
-                st.file_name = std::path::Path::new(&resp.paths[0]).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                st.file_name = std::path::Path::new(&resp.paths[0])
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_default();
                 st.result = Some(resp.paths.clone());
             }
             // The app may still refuse the choice: only S_FALSE from OnFileOk does that. Anything else accepts, as in Windows'
             // dialog: Chrome's sinks answer E_NOTIMPL, which windows-rs would report as an error.
             let me: IFileDialog = self.to_interface::<IFileOpenDialog>().cast()?;
-            let sinks: Vec<IFileDialogEvents> = self.st.borrow().sinks.iter().map(|(_, s)| s.clone()).collect();
+            let sinks: Vec<IFileDialogEvents> = self
+                .st
+                .borrow()
+                .sinks
+                .iter()
+                .map(|(_, s)| s.clone())
+                .collect();
             // The folder the pick was made in is told first, as Windows' dialog tells every folder it goes to (OnFolderChanging).
             // WHY (issue 1107, Free Download Manager: "the path in FDM still doesn't update" after 1.1.2; the reporter found it in Qt's
             // source): Qt 6's dialog keeps its `currentFolder` only from OnFolderChanging, and FDM reads that, not the selection, so
@@ -518,26 +695,47 @@ mod com {
             // does not matter here: the pick is made.
             let picked_in = {
                 let st = self.st.borrow();
-                let first = st.result.as_ref().and_then(|r| r.first().cloned()).unwrap_or_default();
-                if req.mode == Mode::Folder { Some(first) } else { std::path::Path::new(&first).parent().map(|d| d.to_string_lossy().into_owned()) }
+                let first = st
+                    .result
+                    .as_ref()
+                    .and_then(|r| r.first().cloned())
+                    .unwrap_or_default();
+                if req.mode == Mode::Folder {
+                    Some(first)
+                } else {
+                    std::path::Path::new(&first)
+                        .parent()
+                        .map(|d| d.to_string_lossy().into_owned())
+                }
             };
             if let Some(dir) = picked_in.filter(|d| !d.is_empty())
                 && let Ok(item) = item_for(&dir)
             {
                 for s in &sinks {
-                    let _ = unsafe { (Interface::vtable(s).OnFolderChanging)(Interface::as_raw(s), Interface::as_raw(&me), Interface::as_raw(&item)) };
+                    let _ = unsafe {
+                        (Interface::vtable(s).OnFolderChanging)(
+                            Interface::as_raw(s),
+                            Interface::as_raw(&me),
+                            Interface::as_raw(&item),
+                        )
+                    };
                 }
             }
             let mut refused = false;
             for s in sinks {
-                let ok = || unsafe { (Interface::vtable(&s).OnFileOk)(Interface::as_raw(&s), Interface::as_raw(&me)) };
+                let ok = || unsafe {
+                    (Interface::vtable(&s).OnFileOk)(Interface::as_raw(&s), Interface::as_raw(&me))
+                };
                 let mut hr = ok();
                 if hr == S_FALSE {
                     // a guard against a click that comes too soon (Firefox's, above) says no to a pick made within its delay: our
                     // window cannot stay open for a second try as Windows' does, so the pick is offered once more after the delay
                     std::thread::sleep(std::time::Duration::from_millis(SECOND_OFFER_MS));
                     hr = ok();
-                    crate::log(&format!("show: OnFileOk said S_FALSE, offered again after {SECOND_OFFER_MS} ms: {}", if hr == S_FALSE { "refused" } else { "taken" }));
+                    crate::log(&format!(
+                        "show: OnFileOk said S_FALSE, offered again after {SECOND_OFFER_MS} ms: {}",
+                        if hr == S_FALSE { "refused" } else { "taken" }
+                    ));
                 }
                 if hr == S_FALSE {
                     crate::log("show: the app refused the choice in OnFileOk (S_FALSE)");
@@ -545,7 +743,9 @@ mod com {
                     break;
                 }
                 if hr != S_OK {
-                    crate::log(&format!("show: OnFileOk answered {hr:?}, taken as accepted"));
+                    crate::log(&format!(
+                        "show: OnFileOk answered {hr:?}, taken as accepted"
+                    ));
                 }
             }
             if crate::proto::pick_end(Some(&resp), refused) == crate::proto::PickEnd::Refused {
@@ -570,11 +770,19 @@ mod com {
             if let Some(h) = self.st.borrow().showing_owner {
                 return Ok(HWND(h as *mut c_void));
             }
-            unsafe { self.real.cast::<windows::Win32::System::Ole::IOleWindow>()?.GetWindow() }
+            unsafe {
+                self.real
+                    .cast::<windows::Win32::System::Ole::IOleWindow>()?
+                    .GetWindow()
+            }
         }
         fn ContextSensitiveHelp(&self, enter: WBOOL) -> Result<()> {
             trace("ContextSensitiveHelp");
-            unsafe { self.real.cast::<windows::Win32::System::Ole::IOleWindow>()?.ContextSensitiveHelp(enter.as_bool()) }
+            unsafe {
+                self.real
+                    .cast::<windows::Win32::System::Ole::IOleWindow>()?
+                    .ContextSensitiveHelp(enter.as_bool())
+            }
         }
     }
 
@@ -582,22 +790,50 @@ mod com {
     impl IFileDialog2_Impl for Dialog_Impl {
         fn SetCancelButtonLabel(&self, label: &PCWSTR) -> Result<()> {
             trace("SetCancelButtonLabel");
-            unsafe { self.real.cast::<IFileDialog2>()?.SetCancelButtonLabel(*label) }
+            unsafe {
+                self.real
+                    .cast::<IFileDialog2>()?
+                    .SetCancelButtonLabel(*label)
+            }
         }
         fn SetNavigationRoot(&self, psi: Ref<IShellItem>) -> Result<()> {
             trace("SetNavigationRoot");
-            unsafe { self.real.cast::<IFileDialog2>()?.SetNavigationRoot(psi.ok()?) }
+            unsafe {
+                self.real
+                    .cast::<IFileDialog2>()?
+                    .SetNavigationRoot(psi.ok()?)
+            }
         }
     }
 
     impl windows::Win32::System::Ole::IObjectWithSite_Impl for Dialog_Impl {
         fn SetSite(&self, site: Ref<IUnknown>) -> Result<()> {
             trace("SetSite");
-            unsafe { self.real.cast::<windows::Win32::System::Ole::IObjectWithSite>()?.SetSite(site.as_ref()) }
+            unsafe {
+                self.real
+                    .cast::<windows::Win32::System::Ole::IObjectWithSite>()?
+                    .SetSite(site.as_ref())
+            }
         }
         fn GetSite(&self, iid: *const GUID, out: *mut *mut c_void) -> Result<()> {
             trace("GetSite");
-            unsafe { (Interface::vtable(&self.real.cast::<windows::Win32::System::Ole::IObjectWithSite>()?).GetSite)(Interface::as_raw(&self.real.cast::<windows::Win32::System::Ole::IObjectWithSite>()?), iid, out).ok() }
+            unsafe {
+                (Interface::vtable(
+                    &self
+                        .real
+                        .cast::<windows::Win32::System::Ole::IObjectWithSite>()?,
+                )
+                .GetSite)(
+                    Interface::as_raw(
+                        &self
+                            .real
+                            .cast::<windows::Win32::System::Ole::IObjectWithSite>()?,
+                    ),
+                    iid,
+                    out,
+                )
+                .ok()
+            }
         }
     }
 
@@ -608,7 +844,13 @@ mod com {
                 return Err(E_POINTER.into());
             }
             let specs = unsafe { std::slice::from_raw_parts(specs, n as usize) };
-            self.st.borrow_mut().filters = specs.iter().map(|s| Filter { name: wstr(&s.pszName), spec: wstr(&s.pszSpec) }).collect();
+            self.st.borrow_mut().filters = specs
+                .iter()
+                .map(|s| Filter {
+                    name: wstr(&s.pszName),
+                    spec: wstr(&s.pszSpec),
+                })
+                .collect();
             unsafe { self.real.SetFileTypes(specs) }
         }
         fn SetFileTypeIndex(&self, i: u32) -> Result<()> {
@@ -627,9 +869,16 @@ mod com {
             trace("Advise");
             let s = sink.ok()?;
             // Windows' dialog is given a relay: what it tells the sink names THIS object, the one the app holds (see `Relay`)
-            let me = self.to_interface::<IFileOpenDialog>().cast::<IFileDialog>()?;
+            let me = self
+                .to_interface::<IFileOpenDialog>()
+                .cast::<IFileDialog>()?;
             let me_custom = self.to_interface::<IFileDialogCustomize>();
-            let relay: IFileDialogEvents = Relay { app: s.clone(), me: me.as_raw(), me_custom: me_custom.as_raw() }.into();
+            let relay: IFileDialogEvents = Relay {
+                app: s.clone(),
+                me: me.as_raw(),
+                me_custom: me_custom.as_raw(),
+            }
+            .into();
             let cookie = unsafe { self.real.Advise(&relay)? };
             self.st.borrow_mut().sinks.push((cookie, s.clone()));
             Ok(cookie)
@@ -717,8 +966,24 @@ mod com {
             if let Some(first) = self.first_picked() {
                 let r = item_for(&first);
                 // whether the app gets a file system item (what print drivers check)
-                let fs = r.as_ref().ok().and_then(|i| unsafe { i.GetAttributes(windows::Win32::System::SystemServices::SFGAO_FILESYSTEM) }.ok()).is_some_and(|a| a.0 & windows::Win32::System::SystemServices::SFGAO_FILESYSTEM.0 != 0);
-                crate::log(&format!("GetResult -> {}, file system item: {fs}", if r.is_ok() { "ok" } else { "FAILED" }));
+                let fs = r
+                    .as_ref()
+                    .ok()
+                    .and_then(|i| {
+                        unsafe {
+                            i.GetAttributes(
+                                windows::Win32::System::SystemServices::SFGAO_FILESYSTEM,
+                            )
+                        }
+                        .ok()
+                    })
+                    .is_some_and(|a| {
+                        a.0 & windows::Win32::System::SystemServices::SFGAO_FILESYSTEM.0 != 0
+                    });
+                crate::log(&format!(
+                    "GetResult -> {}, file system item: {fs}",
+                    if r.is_ok() { "ok" } else { "FAILED" }
+                ));
                 return r;
             }
             unsafe { self.real.GetResult() }
@@ -758,7 +1023,10 @@ mod com {
             trace("GetResults");
             if let Some(r) = self.picked() {
                 let a = items_for(&r);
-                crate::log(&format!("GetResults -> {}", if a.is_ok() { "ok" } else { "FAILED" }));
+                crate::log(&format!(
+                    "GetResults -> {}",
+                    if a.is_ok() { "ok" } else { "FAILED" }
+                ));
                 return a;
             }
             unsafe { self.real.cast::<IFileOpenDialog>()?.GetResults() }
@@ -780,7 +1048,10 @@ mod com {
                 let path = std::path::Path::new(&p);
                 let mut st = self.st.borrow_mut();
                 st.folder = path.parent().map(|d| d.to_string_lossy().into_owned());
-                st.file_name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                st.file_name = path
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_default();
             }
             unsafe { self.real.cast::<IFileSaveDialog>()?.SetSaveAsItem(i) }
         }
@@ -790,9 +1061,17 @@ mod com {
             self.st.borrow_mut().properties = Some(s.clone());
             unsafe { self.real.cast::<IFileSaveDialog>()?.SetProperties(s) }
         }
-        fn SetCollectedProperties(&self, list: Ref<IPropertyDescriptionList>, append_default: WBOOL) -> Result<()> {
+        fn SetCollectedProperties(
+            &self,
+            list: Ref<IPropertyDescriptionList>,
+            append_default: WBOOL,
+        ) -> Result<()> {
             trace("SetCollectedProperties");
-            unsafe { self.real.cast::<IFileSaveDialog>()?.SetCollectedProperties(list.ok()?, append_default.as_bool()) }
+            unsafe {
+                self.real
+                    .cast::<IFileSaveDialog>()?
+                    .SetCollectedProperties(list.ok()?, append_default.as_bool())
+            }
         }
         fn GetProperties(&self) -> Result<IPropertyStore> {
             trace("GetProperties");
@@ -805,14 +1084,32 @@ mod com {
                     return Ok(s);
                 }
                 let mut p: *mut c_void = std::ptr::null_mut();
-                unsafe { windows::Win32::UI::Shell::PropertiesSystem::PSCreateMemoryPropertyStore(&IPropertyStore::IID, &mut p)? };
+                unsafe {
+                    windows::Win32::UI::Shell::PropertiesSystem::PSCreateMemoryPropertyStore(
+                        &IPropertyStore::IID,
+                        &mut p,
+                    )?
+                };
                 return Ok(unsafe { IPropertyStore::from_raw(p) });
             }
             unsafe { self.real.cast::<IFileSaveDialog>()?.GetProperties() }
         }
-        fn ApplyProperties(&self, psi: Ref<IShellItem>, store: Ref<IPropertyStore>, hwnd: HWND, sink: Ref<IFileOperationProgressSink>) -> Result<()> {
+        fn ApplyProperties(
+            &self,
+            psi: Ref<IShellItem>,
+            store: Ref<IPropertyStore>,
+            hwnd: HWND,
+            sink: Ref<IFileOperationProgressSink>,
+        ) -> Result<()> {
             trace("ApplyProperties");
-            unsafe { self.real.cast::<IFileSaveDialog>()?.ApplyProperties(psi.ok()?, store.ok()?, hwnd, sink.as_ref()) }
+            unsafe {
+                self.real.cast::<IFileSaveDialog>()?.ApplyProperties(
+                    psi.ok()?,
+                    store.ok()?,
+                    hwnd,
+                    sink.as_ref(),
+                )
+            }
         }
     }
 
@@ -833,54 +1130,144 @@ mod com {
     /// An HRESULT as the `Result` of an implemented method, keeping a success code other than S_OK (an OnFileOk's S_FALSE refuses the
     /// file).
     fn pass(hr: HRESULT) -> Result<()> {
-        if hr == S_OK { Ok(()) } else { Err(windows::core::Error::from_hresult(hr)) }
+        if hr == S_OK {
+            Ok(())
+        } else {
+            Err(windows::core::Error::from_hresult(hr))
+        }
     }
 
     impl IFileDialogEvents_Impl for Relay_Impl {
         fn OnFileOk(&self, _: Ref<IFileDialog>) -> Result<()> {
-            pass(unsafe { (Interface::vtable(&self.app).OnFileOk)(Interface::as_raw(&self.app), self.me) })
+            pass(unsafe {
+                (Interface::vtable(&self.app).OnFileOk)(Interface::as_raw(&self.app), self.me)
+            })
         }
         fn OnFolderChanging(&self, _: Ref<IFileDialog>, folder: Ref<IShellItem>) -> Result<()> {
-            let f = folder.as_ref().map_or(std::ptr::null_mut(), Interface::as_raw);
-            pass(unsafe { (Interface::vtable(&self.app).OnFolderChanging)(Interface::as_raw(&self.app), self.me, f) })
+            let f = folder
+                .as_ref()
+                .map_or(std::ptr::null_mut(), Interface::as_raw);
+            pass(unsafe {
+                (Interface::vtable(&self.app).OnFolderChanging)(
+                    Interface::as_raw(&self.app),
+                    self.me,
+                    f,
+                )
+            })
         }
         fn OnFolderChange(&self, _: Ref<IFileDialog>) -> Result<()> {
-            pass(unsafe { (Interface::vtable(&self.app).OnFolderChange)(Interface::as_raw(&self.app), self.me) })
+            pass(unsafe {
+                (Interface::vtable(&self.app).OnFolderChange)(Interface::as_raw(&self.app), self.me)
+            })
         }
         fn OnSelectionChange(&self, _: Ref<IFileDialog>) -> Result<()> {
-            pass(unsafe { (Interface::vtable(&self.app).OnSelectionChange)(Interface::as_raw(&self.app), self.me) })
+            pass(unsafe {
+                (Interface::vtable(&self.app).OnSelectionChange)(
+                    Interface::as_raw(&self.app),
+                    self.me,
+                )
+            })
         }
-        fn OnShareViolation(&self, _: Ref<IFileDialog>, item: Ref<IShellItem>) -> Result<FDE_SHAREVIOLATION_RESPONSE> {
-            let i = item.as_ref().map_or(std::ptr::null_mut(), Interface::as_raw);
+        fn OnShareViolation(
+            &self,
+            _: Ref<IFileDialog>,
+            item: Ref<IShellItem>,
+        ) -> Result<FDE_SHAREVIOLATION_RESPONSE> {
+            let i = item
+                .as_ref()
+                .map_or(std::ptr::null_mut(), Interface::as_raw);
             let mut r = FDE_SHAREVIOLATION_RESPONSE::default();
-            pass(unsafe { (Interface::vtable(&self.app).OnShareViolation)(Interface::as_raw(&self.app), self.me, i, &mut r) }).map(|_| r)
+            pass(unsafe {
+                (Interface::vtable(&self.app).OnShareViolation)(
+                    Interface::as_raw(&self.app),
+                    self.me,
+                    i,
+                    &mut r,
+                )
+            })
+            .map(|_| r)
         }
         fn OnTypeChange(&self, _: Ref<IFileDialog>) -> Result<()> {
-            pass(unsafe { (Interface::vtable(&self.app).OnTypeChange)(Interface::as_raw(&self.app), self.me) })
+            pass(unsafe {
+                (Interface::vtable(&self.app).OnTypeChange)(Interface::as_raw(&self.app), self.me)
+            })
         }
-        fn OnOverwrite(&self, _: Ref<IFileDialog>, item: Ref<IShellItem>) -> Result<FDE_OVERWRITE_RESPONSE> {
-            let i = item.as_ref().map_or(std::ptr::null_mut(), Interface::as_raw);
+        fn OnOverwrite(
+            &self,
+            _: Ref<IFileDialog>,
+            item: Ref<IShellItem>,
+        ) -> Result<FDE_OVERWRITE_RESPONSE> {
+            let i = item
+                .as_ref()
+                .map_or(std::ptr::null_mut(), Interface::as_raw);
             let mut r = FDE_OVERWRITE_RESPONSE::default();
-            pass(unsafe { (Interface::vtable(&self.app).OnOverwrite)(Interface::as_raw(&self.app), self.me, i, &mut r) }).map(|_| r)
+            pass(unsafe {
+                (Interface::vtable(&self.app).OnOverwrite)(
+                    Interface::as_raw(&self.app),
+                    self.me,
+                    i,
+                    &mut r,
+                )
+            })
+            .map(|_| r)
         }
     }
 
     impl IFileDialogControlEvents_Impl for Relay_Impl {
         fn OnItemSelected(&self, _: Ref<IFileDialogCustomize>, id: u32, item: u32) -> Result<()> {
-            let c: IFileDialogControlEvents = self.app.cast().map_err(|_| windows::core::Error::from(windows::Win32::Foundation::E_NOTIMPL))?;
-            pass(unsafe { (Interface::vtable(&c).OnItemSelected)(Interface::as_raw(&c), self.me_custom, id, item) })
+            let c: IFileDialogControlEvents = self
+                .app
+                .cast()
+                .map_err(|_| windows::core::Error::from(windows::Win32::Foundation::E_NOTIMPL))?;
+            pass(unsafe {
+                (Interface::vtable(&c).OnItemSelected)(
+                    Interface::as_raw(&c),
+                    self.me_custom,
+                    id,
+                    item,
+                )
+            })
         }
         fn OnButtonClicked(&self, _: Ref<IFileDialogCustomize>, id: u32) -> Result<()> {
-            let c: IFileDialogControlEvents = self.app.cast().map_err(|_| windows::core::Error::from(windows::Win32::Foundation::E_NOTIMPL))?;
-            pass(unsafe { (Interface::vtable(&c).OnButtonClicked)(Interface::as_raw(&c), self.me_custom, id) })
+            let c: IFileDialogControlEvents = self
+                .app
+                .cast()
+                .map_err(|_| windows::core::Error::from(windows::Win32::Foundation::E_NOTIMPL))?;
+            pass(unsafe {
+                (Interface::vtable(&c).OnButtonClicked)(Interface::as_raw(&c), self.me_custom, id)
+            })
         }
-        fn OnCheckButtonToggled(&self, _: Ref<IFileDialogCustomize>, id: u32, checked: WBOOL) -> Result<()> {
-            let c: IFileDialogControlEvents = self.app.cast().map_err(|_| windows::core::Error::from(windows::Win32::Foundation::E_NOTIMPL))?;
-            pass(unsafe { (Interface::vtable(&c).OnCheckButtonToggled)(Interface::as_raw(&c), self.me_custom, id, checked) })
+        fn OnCheckButtonToggled(
+            &self,
+            _: Ref<IFileDialogCustomize>,
+            id: u32,
+            checked: WBOOL,
+        ) -> Result<()> {
+            let c: IFileDialogControlEvents = self
+                .app
+                .cast()
+                .map_err(|_| windows::core::Error::from(windows::Win32::Foundation::E_NOTIMPL))?;
+            pass(unsafe {
+                (Interface::vtable(&c).OnCheckButtonToggled)(
+                    Interface::as_raw(&c),
+                    self.me_custom,
+                    id,
+                    checked,
+                )
+            })
         }
         fn OnControlActivating(&self, _: Ref<IFileDialogCustomize>, id: u32) -> Result<()> {
-            let c: IFileDialogControlEvents = self.app.cast().map_err(|_| windows::core::Error::from(windows::Win32::Foundation::E_NOTIMPL))?;
-            pass(unsafe { (Interface::vtable(&c).OnControlActivating)(Interface::as_raw(&c), self.me_custom, id) })
+            let c: IFileDialogControlEvents = self
+                .app
+                .cast()
+                .map_err(|_| windows::core::Error::from(windows::Win32::Foundation::E_NOTIMPL))?;
+            pass(unsafe {
+                (Interface::vtable(&c).OnControlActivating)(
+                    Interface::as_raw(&c),
+                    self.me_custom,
+                    id,
+                )
+            })
         }
     }
 
@@ -900,25 +1287,33 @@ mod com {
 
     impl IFileDialogCustomize_Impl for Dialog_Impl {
         fn EnableOpenDropDown(&self, id: u32) -> Result<()> {
-            custom!(self, true, |c: IFileDialogCustomize| c.EnableOpenDropDown(id))
+            custom!(self, true, |c: IFileDialogCustomize| c
+                .EnableOpenDropDown(id))
         }
         fn AddMenu(&self, id: u32, label: &PCWSTR) -> Result<()> {
             custom!(self, true, |c: IFileDialogCustomize| c.AddMenu(id, *label))
         }
         fn AddPushButton(&self, id: u32, label: &PCWSTR) -> Result<()> {
-            custom!(self, true, |c: IFileDialogCustomize| c.AddPushButton(id, *label))
+            custom!(self, true, |c: IFileDialogCustomize| c
+                .AddPushButton(id, *label))
         }
         fn AddComboBox(&self, id: u32) -> Result<()> {
             custom!(self, true, |c: IFileDialogCustomize| c.AddComboBox(id))
         }
         fn AddRadioButtonList(&self, id: u32) -> Result<()> {
-            custom!(self, true, |c: IFileDialogCustomize| c.AddRadioButtonList(id))
+            custom!(self, true, |c: IFileDialogCustomize| c
+                .AddRadioButtonList(id))
         }
         fn AddCheckButton(&self, id: u32, label: &PCWSTR, checked: WBOOL) -> Result<()> {
-            custom!(self, true, |c: IFileDialogCustomize| c.AddCheckButton(id, *label, checked.as_bool()))
+            custom!(self, true, |c: IFileDialogCustomize| c.AddCheckButton(
+                id,
+                *label,
+                checked.as_bool()
+            ))
         }
         fn AddEditBox(&self, id: u32, text: &PCWSTR) -> Result<()> {
-            custom!(self, true, |c: IFileDialogCustomize| c.AddEditBox(id, *text))
+            custom!(self, true, |c: IFileDialogCustomize| c
+                .AddEditBox(id, *text))
         }
         fn AddSeparator(&self, id: u32) -> Result<()> {
             custom!(self, true, |c: IFileDialogCustomize| c.AddSeparator(id))
@@ -927,49 +1322,62 @@ mod com {
             custom!(self, true, |c: IFileDialogCustomize| c.AddText(id, *text))
         }
         fn SetControlLabel(&self, id: u32, label: &PCWSTR) -> Result<()> {
-            custom!(self, false, |c: IFileDialogCustomize| c.SetControlLabel(id, *label))
+            custom!(self, false, |c: IFileDialogCustomize| c
+                .SetControlLabel(id, *label))
         }
         fn GetControlState(&self, id: u32) -> Result<CDCONTROLSTATEF> {
             custom!(self, false, |c: IFileDialogCustomize| c.GetControlState(id))
         }
         fn SetControlState(&self, id: u32, state: CDCONTROLSTATEF) -> Result<()> {
-            custom!(self, false, |c: IFileDialogCustomize| c.SetControlState(id, state))
+            custom!(self, false, |c: IFileDialogCustomize| c
+                .SetControlState(id, state))
         }
         fn GetEditBoxText(&self, id: u32) -> Result<*mut u16> {
             custom!(self, false, |c: IFileDialogCustomize| c.GetEditBoxText(id))
         }
         fn SetEditBoxText(&self, id: u32, text: &PCWSTR) -> Result<()> {
-            custom!(self, false, |c: IFileDialogCustomize| c.SetEditBoxText(id, *text))
+            custom!(self, false, |c: IFileDialogCustomize| c
+                .SetEditBoxText(id, *text))
         }
         fn GetCheckButtonState(&self, id: u32) -> Result<WBOOL> {
-            custom!(self, false, |c: IFileDialogCustomize| c.GetCheckButtonState(id))
+            custom!(self, false, |c: IFileDialogCustomize| c
+                .GetCheckButtonState(id))
         }
         fn SetCheckButtonState(&self, id: u32, checked: WBOOL) -> Result<()> {
-            custom!(self, false, |c: IFileDialogCustomize| c.SetCheckButtonState(id, checked.as_bool()))
+            custom!(self, false, |c: IFileDialogCustomize| c
+                .SetCheckButtonState(id, checked.as_bool()))
         }
         fn AddControlItem(&self, id: u32, item: u32, label: &PCWSTR) -> Result<()> {
-            custom!(self, false, |c: IFileDialogCustomize| c.AddControlItem(id, item, *label))
+            custom!(self, false, |c: IFileDialogCustomize| c
+                .AddControlItem(id, item, *label))
         }
         fn RemoveControlItem(&self, id: u32, item: u32) -> Result<()> {
-            custom!(self, false, |c: IFileDialogCustomize| c.RemoveControlItem(id, item))
+            custom!(self, false, |c: IFileDialogCustomize| c
+                .RemoveControlItem(id, item))
         }
         fn RemoveAllControlItems(&self, id: u32) -> Result<()> {
-            custom!(self, false, |c: IFileDialogCustomize| c.RemoveAllControlItems(id))
+            custom!(self, false, |c: IFileDialogCustomize| c
+                .RemoveAllControlItems(id))
         }
         fn GetControlItemState(&self, id: u32, item: u32) -> Result<CDCONTROLSTATEF> {
-            custom!(self, false, |c: IFileDialogCustomize| c.GetControlItemState(id, item))
+            custom!(self, false, |c: IFileDialogCustomize| c
+                .GetControlItemState(id, item))
         }
         fn SetControlItemState(&self, id: u32, item: u32, state: CDCONTROLSTATEF) -> Result<()> {
-            custom!(self, false, |c: IFileDialogCustomize| c.SetControlItemState(id, item, state))
+            custom!(self, false, |c: IFileDialogCustomize| c
+                .SetControlItemState(id, item, state))
         }
         fn GetSelectedControlItem(&self, id: u32) -> Result<u32> {
-            custom!(self, false, |c: IFileDialogCustomize| c.GetSelectedControlItem(id))
+            custom!(self, false, |c: IFileDialogCustomize| c
+                .GetSelectedControlItem(id))
         }
         fn SetSelectedControlItem(&self, id: u32, item: u32) -> Result<()> {
-            custom!(self, false, |c: IFileDialogCustomize| c.SetSelectedControlItem(id, item))
+            custom!(self, false, |c: IFileDialogCustomize| c
+                .SetSelectedControlItem(id, item))
         }
         fn StartVisualGroup(&self, id: u32, label: &PCWSTR) -> Result<()> {
-            custom!(self, true, |c: IFileDialogCustomize| c.StartVisualGroup(id, *label))
+            custom!(self, true, |c: IFileDialogCustomize| c
+                .StartVisualGroup(id, *label))
         }
         fn EndVisualGroup(&self) -> Result<()> {
             custom!(self, false, |c: IFileDialogCustomize| c.EndVisualGroup())
@@ -978,7 +1386,8 @@ mod com {
             custom!(self, false, |c: IFileDialogCustomize| c.MakeProminent(id))
         }
         fn SetControlItemText(&self, id: u32, item: u32, label: &PCWSTR) -> Result<()> {
-            custom!(self, false, |c: IFileDialogCustomize| c.SetControlItemText(id, item, *label))
+            custom!(self, false, |c: IFileDialogCustomize| c
+                .SetControlItemText(id, item, *label))
         }
     }
 
@@ -1032,22 +1441,43 @@ mod com {
             // (the temp folder by its long name: on a machine whose profile folder has a short alias, as GitHub's runners do
             // (`RUNNER~1`), the shell item gives the path back long; as in issue 186)
             let temp = std::env::temp_dir();
-            let temp = temp.canonicalize().map(|p| std::path::PathBuf::from(p.to_string_lossy().trim_start_matches(r"\\?\"))).unwrap_or(temp);
+            let temp = temp
+                .canonicalize()
+                .map(|p| std::path::PathBuf::from(p.to_string_lossy().trim_start_matches(r"\\?\")))
+                .unwrap_or(temp);
             let dir = temp.join(format!("rf-dialog-items-{}", std::process::id()));
             std::fs::create_dir_all(&dir).unwrap();
             let not_yet = dir.join("new file.txt");
             unsafe {
                 let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
-                let paths = vec![dir.to_string_lossy().into_owned(), not_yet.to_string_lossy().into_owned()];
+                let paths = vec![
+                    dir.to_string_lossy().into_owned(),
+                    not_yet.to_string_lossy().into_owned(),
+                ];
                 let arr = items_for(&paths).unwrap();
                 assert_eq!(arr.GetCount().unwrap(), 2);
                 let folder = arr.GetItemAt(0).unwrap();
-                let attrs = folder.GetAttributes(SFGAO_FILESYSTEM | SFGAO_FOLDER).unwrap();
-                assert!(attrs.contains(SFGAO_FILESYSTEM) && attrs.contains(SFGAO_FOLDER), "{attrs:?}");
-                assert_eq!(item_path(&folder).map(std::path::PathBuf::from), Some(dir.clone()));
+                let attrs = folder
+                    .GetAttributes(SFGAO_FILESYSTEM | SFGAO_FOLDER)
+                    .unwrap();
+                assert!(
+                    attrs.contains(SFGAO_FILESYSTEM) && attrs.contains(SFGAO_FOLDER),
+                    "{attrs:?}"
+                );
+                assert_eq!(
+                    item_path(&folder).map(std::path::PathBuf::from),
+                    Some(dir.clone())
+                );
                 let file = arr.GetItemAt(1).unwrap();
-                assert!(file.GetAttributes(SFGAO_FILESYSTEM).unwrap().contains(SFGAO_FILESYSTEM));
-                assert_eq!(item_path(&file).map(std::path::PathBuf::from), Some(not_yet));
+                assert!(
+                    file.GetAttributes(SFGAO_FILESYSTEM)
+                        .unwrap()
+                        .contains(SFGAO_FILESYSTEM)
+                );
+                assert_eq!(
+                    item_path(&file).map(std::path::PathBuf::from),
+                    Some(not_yet)
+                );
             }
             let _ = std::fs::remove_dir_all(&dir);
         }
@@ -1055,10 +1485,23 @@ mod com {
         /// Issue 977: the shell's own processes are left to Windows' dialog, whatever the case of the name; other apps are not.
         #[test]
         fn the_shell_gets_windows_own_class() {
-            for exe in ["explorer.exe", "EXPLORER.EXE", "sihost.exe", "StartMenuExperienceHost.exe", "SearchHost.exe"] {
+            for exe in [
+                "explorer.exe",
+                "EXPLORER.EXE",
+                "sihost.exe",
+                "StartMenuExperienceHost.exe",
+                "SearchHost.exe",
+            ] {
                 assert!(is_shell(exe), "{exe}");
             }
-            for exe in ["notepad.exe", "chrome.exe", "WhatsApp.Root.exe", "rustyfiles.exe", "explorer.exe.bak", ""] {
+            for exe in [
+                "notepad.exe",
+                "chrome.exe",
+                "WhatsApp.Root.exe",
+                "rustyfiles.exe",
+                "explorer.exe.bak",
+                "",
+            ] {
                 assert!(!is_shell(exe), "{exe}");
             }
         }
@@ -1099,7 +1542,11 @@ mod com {
                     &mut module,
                 )
                 .unwrap();
-                assert_eq!(module, GetModuleHandleW(w!("comdlg32.dll")).unwrap(), "Windows' factory");
+                assert_eq!(
+                    module,
+                    GetModuleHandleW(w!("comdlg32.dll")).unwrap(),
+                    "Windows' factory"
+                );
             }
             drop(factory);
             unsafe { windows::Win32::Foundation::FreeLibrary(lib).unwrap() };
@@ -1124,7 +1571,11 @@ mod com {
             fn OnFileOk(&self, pfd: Ref<IFileDialog>) -> Result<()> {
                 let d = pfd.ok()?;
                 let window = unsafe { d.cast::<IOleWindow>()?.GetWindow()? };
-                let path = unsafe { d.GetResult()?.GetDisplayName(SIGDN_DESKTOPABSOLUTEPARSING)?.to_string()? };
+                let path = unsafe {
+                    d.GetResult()?
+                        .GetDisplayName(SIGDN_DESKTOPABSOLUTEPARSING)?
+                        .to_string()?
+                };
                 *self.got.borrow_mut() = Some((window.0 as isize, path));
                 Ok(())
             }
@@ -1137,13 +1588,21 @@ mod com {
             fn OnSelectionChange(&self, _: Ref<IFileDialog>) -> Result<()> {
                 Ok(())
             }
-            fn OnShareViolation(&self, _: Ref<IFileDialog>, _: Ref<IShellItem>) -> Result<FDE_SHAREVIOLATION_RESPONSE> {
+            fn OnShareViolation(
+                &self,
+                _: Ref<IFileDialog>,
+                _: Ref<IShellItem>,
+            ) -> Result<FDE_SHAREVIOLATION_RESPONSE> {
                 Ok(FDESVR_DEFAULT)
             }
             fn OnTypeChange(&self, _: Ref<IFileDialog>) -> Result<()> {
                 Ok(())
             }
-            fn OnOverwrite(&self, _: Ref<IFileDialog>, _: Ref<IShellItem>) -> Result<FDE_OVERWRITE_RESPONSE> {
+            fn OnOverwrite(
+                &self,
+                _: Ref<IFileDialog>,
+                _: Ref<IShellItem>,
+            ) -> Result<FDE_OVERWRITE_RESPONSE> {
                 Ok(FDEOR_DEFAULT)
             }
         }
@@ -1169,14 +1628,22 @@ mod com {
             fn OnSelectionChange(&self, _: Ref<IFileDialog>) -> Result<()> {
                 Ok(())
             }
-            fn OnShareViolation(&self, _: Ref<IFileDialog>, _: Ref<IShellItem>) -> Result<FDE_SHAREVIOLATION_RESPONSE> {
+            fn OnShareViolation(
+                &self,
+                _: Ref<IFileDialog>,
+                _: Ref<IShellItem>,
+            ) -> Result<FDE_SHAREVIOLATION_RESPONSE> {
                 Ok(FDESVR_DEFAULT)
             }
             fn OnTypeChange(&self, pfd: Ref<IFileDialog>) -> Result<()> {
                 self.told.borrow_mut().push(pfd.ok()?.as_raw());
                 Ok(())
             }
-            fn OnOverwrite(&self, _: Ref<IFileDialog>, _: Ref<IShellItem>) -> Result<FDE_OVERWRITE_RESPONSE> {
+            fn OnOverwrite(
+                &self,
+                _: Ref<IFileDialog>,
+                _: Ref<IShellItem>,
+            ) -> Result<FDE_OVERWRITE_RESPONSE> {
                 Ok(FDEOR_DEFAULT)
             }
         }
@@ -1192,15 +1659,33 @@ mod com {
             let told = std::rc::Rc::new(RefCell::new(Vec::new()));
             let sink: IFileDialogEvents = Remembers { told: told.clone() }.into();
             let theirs = real_dialog(&FileSaveDialog).unwrap();
-            let relay: IFileDialogEvents =
-                Relay { app: sink, me: mine.as_raw(), me_custom: dialog.cast::<IFileDialogCustomize>().unwrap().as_raw() }.into();
+            let relay: IFileDialogEvents = Relay {
+                app: sink,
+                me: mine.as_raw(),
+                me_custom: dialog.cast::<IFileDialogCustomize>().unwrap().as_raw(),
+            }
+            .into();
             // Windows' dialog calls the relay with ITSELF
-            let ok = unsafe { (Interface::vtable(&relay).OnFileOk)(Interface::as_raw(&relay), Interface::as_raw(&theirs)) };
+            let ok = unsafe {
+                (Interface::vtable(&relay).OnFileOk)(
+                    Interface::as_raw(&relay),
+                    Interface::as_raw(&theirs),
+                )
+            };
             let _ = unsafe { relay.OnTypeChange(&theirs) };
             assert_eq!(ok, S_FALSE, "the app's refusal reaches Windows' dialog");
-            assert_eq!(*told.borrow(), vec![mine.as_raw(), mine.as_raw()], "the app is told about the dialog it holds");
+            assert_eq!(
+                *told.borrow(),
+                vec![mine.as_raw(), mine.as_raw()],
+                "the app is told about the dialog it holds"
+            );
             // and the dialog answers what Windows' does
-            assert!(dialog.cast::<IFileDialog2>().is_ok() && dialog.cast::<windows::Win32::System::Ole::IObjectWithSite>().is_ok());
+            assert!(
+                dialog.cast::<IFileDialog2>().is_ok()
+                    && dialog
+                        .cast::<windows::Win32::System::Ole::IObjectWithSite>()
+                        .is_ok()
+            );
         }
 
         #[test]
@@ -1218,13 +1703,32 @@ mod com {
             // (the temp folder by its long name: on a machine whose profile folder has a short alias, as GitHub's runners do
             // (`RUNNER~1`), the shell item gives the path back long; issue 186)
             let temp = std::env::temp_dir();
-            let temp = temp.canonicalize().map(|p| std::path::PathBuf::from(p.to_string_lossy().trim_start_matches(r"\\?\"))).unwrap_or(temp);
-            let picked = temp.join("rf-dialog-wpf-test.mp4").to_string_lossy().into_owned();
-            CANNED.with(|c| *c.borrow_mut() = Some(crate::proto::Response { ok: true, paths: vec![picked.clone()], filter_index: 1, windows: false }));
+            let temp = temp
+                .canonicalize()
+                .map(|p| std::path::PathBuf::from(p.to_string_lossy().trim_start_matches(r"\\?\")))
+                .unwrap_or(temp);
+            let picked = temp
+                .join("rf-dialog-wpf-test.mp4")
+                .to_string_lossy()
+                .into_owned();
+            CANNED.with(|c| {
+                *c.borrow_mut() = Some(crate::proto::Response {
+                    ok: true,
+                    paths: vec![picked.clone()],
+                    filter_index: 1,
+                    windows: false,
+                })
+            });
             // (no owner window: the "dialog window" is then the null window, as the app's own would be)
             unsafe { dialog.Show(None).unwrap() };
-            let (_, path) = got.borrow().clone().expect("OnFileOk ran and read the result");
-            assert_eq!(path, picked, "the app gets the path picked in rustyfiles, not its own default name");
+            let (_, path) = got
+                .borrow()
+                .clone()
+                .expect("OnFileOk ran and read the result");
+            assert_eq!(
+                path, picked,
+                "the app gets the path picked in rustyfiles, not its own default name"
+            );
             // outside Show, Windows' dialog answers (it has no window: an error, not a stale owner)
             let _ = unsafe { dialog.cast::<IOleWindow>().unwrap().GetWindow() };
         }
@@ -1243,7 +1747,12 @@ mod com {
                 Ok(())
             }
             fn OnFolderChanging(&self, _: Ref<IFileDialog>, folder: Ref<IShellItem>) -> Result<()> {
-                let path = unsafe { folder.ok()?.GetDisplayName(SIGDN_FILESYSPATH)?.to_string()? };
+                let path = unsafe {
+                    folder
+                        .ok()?
+                        .GetDisplayName(SIGDN_FILESYSPATH)?
+                        .to_string()?
+                };
                 *self.folder.borrow_mut() = Some(path);
                 Ok(())
             }
@@ -1253,13 +1762,21 @@ mod com {
             fn OnSelectionChange(&self, _: Ref<IFileDialog>) -> Result<()> {
                 Ok(())
             }
-            fn OnShareViolation(&self, _: Ref<IFileDialog>, _: Ref<IShellItem>) -> Result<FDE_SHAREVIOLATION_RESPONSE> {
+            fn OnShareViolation(
+                &self,
+                _: Ref<IFileDialog>,
+                _: Ref<IShellItem>,
+            ) -> Result<FDE_SHAREVIOLATION_RESPONSE> {
                 Ok(FDESVR_DEFAULT)
             }
             fn OnTypeChange(&self, _: Ref<IFileDialog>) -> Result<()> {
                 Ok(())
             }
-            fn OnOverwrite(&self, _: Ref<IFileDialog>, _: Ref<IShellItem>) -> Result<FDE_OVERWRITE_RESPONSE> {
+            fn OnOverwrite(
+                &self,
+                _: Ref<IFileDialog>,
+                _: Ref<IShellItem>,
+            ) -> Result<FDE_OVERWRITE_RESPONSE> {
                 Ok(FDEOR_DEFAULT)
             }
         }
@@ -1273,24 +1790,49 @@ mod com {
             }
             // (the temp folder by its long name, as in the WPF test above)
             let temp = std::env::temp_dir();
-            let temp = temp.canonicalize().map(|p| std::path::PathBuf::from(p.to_string_lossy().trim_start_matches(r"\\?\"))).unwrap_or(temp);
+            let temp = temp
+                .canonicalize()
+                .map(|p| std::path::PathBuf::from(p.to_string_lossy().trim_start_matches(r"\\?\")))
+                .unwrap_or(temp);
             let dir = temp.join(format!("rf-dialog-qt-{}", std::process::id()));
             std::fs::create_dir_all(&dir).unwrap();
             let dir_s = dir.to_string_lossy().into_owned();
             for folder_picker in [true, false] {
                 let dialog: IFileOpenDialog = Dialog::new(false).unwrap().into();
-                let (folder, at_ok) = (std::rc::Rc::new(RefCell::new(None)), std::rc::Rc::new(RefCell::new(None)));
-                let sink: IFileDialogEvents = QtLike { folder: folder.clone(), at_ok: at_ok.clone() }.into();
+                let (folder, at_ok) = (
+                    std::rc::Rc::new(RefCell::new(None)),
+                    std::rc::Rc::new(RefCell::new(None)),
+                );
+                let sink: IFileDialogEvents = QtLike {
+                    folder: folder.clone(),
+                    at_ok: at_ok.clone(),
+                }
+                .into();
                 unsafe {
                     dialog.Advise(&sink).unwrap();
                     if folder_picker {
                         dialog.SetOptions(FOS_PICKFOLDERS).unwrap();
                     }
                 }
-                let picked = if folder_picker { dir_s.clone() } else { dir.join("a file.txt").to_string_lossy().into_owned() };
-                CANNED.with(|c| *c.borrow_mut() = Some(crate::proto::Response { ok: true, paths: vec![picked], filter_index: 1, windows: false }));
+                let picked = if folder_picker {
+                    dir_s.clone()
+                } else {
+                    dir.join("a file.txt").to_string_lossy().into_owned()
+                };
+                CANNED.with(|c| {
+                    *c.borrow_mut() = Some(crate::proto::Response {
+                        ok: true,
+                        paths: vec![picked],
+                        filter_index: 1,
+                        windows: false,
+                    })
+                });
                 unsafe { dialog.Show(None).unwrap() };
-                assert_eq!(at_ok.borrow().as_deref(), Some(dir_s.as_str()), "folder picker: {folder_picker}");
+                assert_eq!(
+                    at_ok.borrow().as_deref(),
+                    Some(dir_s.as_str()),
+                    "folder picker: {folder_picker}"
+                );
             }
             let _ = std::fs::remove_dir_all(&dir);
         }
@@ -1302,7 +1844,8 @@ mod com {
             }
             let d = Dialog::new(true).unwrap();
             // a folder that exists: a folder that has gone starts in the nearest one that does (issue 589)
-            let folder = std::env::temp_dir().join(format!("rf-dialog-folder-{}", std::process::id()));
+            let folder =
+                std::env::temp_dir().join(format!("rf-dialog-folder-{}", std::process::id()));
             std::fs::create_dir_all(&folder).unwrap();
             let full_file = folder.join("project.aep");
             d.st.borrow_mut().file_name = full_file.to_string_lossy().into_owned();
@@ -1330,7 +1873,13 @@ mod com {
     /// * reaper.exe: REAPER closed with no crash log on Ctrl+S in a new project while the dialog was on (1.3.0-beta.1, Windows 11 24H2
     ///   26100.9711, Discord "Reaper crash when this setting is on", 2026-12-16), and saved normally with the dialog off. REAPER is not
     ///   here to find where it fails, so until then it keeps the Windows dialog.
-    const UNTOUCHED: [&str; 5] = ["PickerHost.exe", "SLDWORKS.exe", "WindowsTerminal.exe", "dia.exe", "reaper.exe"];
+    const UNTOUCHED: [&str; 5] = [
+        "PickerHost.exe",
+        "SLDWORKS.exe",
+        "WindowsTerminal.exe",
+        "dia.exe",
+        "reaper.exe",
+    ];
 
     /// Modules other programs put into every app that hook Windows' dialog object: where one is loaded, the app gets Windows' own
     /// class straight from comdlg32.dll (not even our factory), so the object it hooks is the one it expects.
@@ -1363,7 +1912,10 @@ mod com {
 
     /// The first of [`HOOKED_BY`] loaded in this process.
     fn hooked_by() -> Option<String> {
-        HOOKED_BY.iter().find(|m| unsafe { GetModuleHandleW(**m) }.is_ok()).map(|m| wstr(m))
+        HOOKED_BY
+            .iter()
+            .find(|m| unsafe { GetModuleHandleW(**m) }.is_ok())
+            .map(|m| wstr(m))
     }
 
     #[implement(IClassFactory)]
@@ -1372,7 +1924,12 @@ mod com {
     }
 
     impl IClassFactory_Impl for Factory_Impl {
-        fn CreateInstance(&self, outer: Ref<IUnknown>, iid: *const GUID, object: *mut *mut c_void) -> Result<()> {
+        fn CreateInstance(
+            &self,
+            outer: Ref<IUnknown>,
+            iid: *const GUID,
+            object: *mut *mut c_void,
+        ) -> Result<()> {
             if object.is_null() || iid.is_null() {
                 return Err(E_POINTER.into());
             }
@@ -1383,9 +1940,15 @@ mod com {
             // some apps need Windows' own dialog object (see UNTOUCHED), and the user may have chosen it for others (issue 371)
             let exe = exe_name();
             let listed = || {
-                crate::proto::windows_apps_path().and_then(|p| std::fs::read_to_string(p).ok()).is_some_and(|t| crate::proto::windows_app_listed(&t, &exe))
+                crate::proto::windows_apps_path()
+                    .and_then(|p| std::fs::read_to_string(p).ok())
+                    .is_some_and(|t| crate::proto::windows_app_listed(&t, &exe))
             };
-            let env_bypass = || crate::env_bypass_enabled(std::env::var("RUSTYFILES_WINDOWS_DIALOG").ok().as_deref());
+            let env_bypass = || {
+                crate::env_bypass_enabled(
+                    std::env::var("RUSTYFILES_WINDOWS_DIALOG").ok().as_deref(),
+                )
+            };
             if let Some(app) = UNTOUCHED
                 .iter()
                 .copied()
@@ -1394,7 +1957,11 @@ mod com {
                 .or_else(|| listed().then_some("listed by the user"))
             {
                 crate::log(&format!("create: {app}, Windows' dialog"));
-                let real = real_dialog(if self.save { &FileSaveDialog } else { &FileOpenDialog })?;
+                let real = real_dialog(if self.save {
+                    &FileSaveDialog
+                } else {
+                    &FileOpenDialog
+                })?;
                 return unsafe { real.query(iid, object).ok() };
             }
             let unk = make(self.save)?;
@@ -1410,7 +1977,11 @@ mod com {
     /// # Safety
     /// Called by COM with valid pointers.
     #[unsafe(no_mangle)]
-    pub unsafe extern "system" fn DllGetClassObject(clsid: *const GUID, iid: *const GUID, out: *mut *mut c_void) -> HRESULT {
+    pub unsafe extern "system" fn DllGetClassObject(
+        clsid: *const GUID,
+        iid: *const GUID,
+        out: *mut *mut c_void,
+    ) -> HRESULT {
         if clsid.is_null() || iid.is_null() || out.is_null() {
             return E_POINTER;
         }
@@ -1449,7 +2020,12 @@ mod com {
 
 /// Whether `RUSTYFILES_WINDOWS_DIALOG` enables native Windows dialogs for this process and its children.
 pub(crate) fn env_bypass_enabled(val: Option<&str>) -> bool {
-    val.map(str::trim).is_some_and(|v| v.eq_ignore_ascii_case("1") || v.eq_ignore_ascii_case("true") || v.eq_ignore_ascii_case("yes") || v.eq_ignore_ascii_case("on"))
+    val.map(str::trim).is_some_and(|v| {
+        v.eq_ignore_ascii_case("1")
+            || v.eq_ignore_ascii_case("true")
+            || v.eq_ignore_ascii_case("yes")
+            || v.eq_ignore_ascii_case("on")
+    })
 }
 
 #[cfg(test)]

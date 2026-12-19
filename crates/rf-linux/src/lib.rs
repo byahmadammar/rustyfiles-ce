@@ -6,11 +6,11 @@
 
 #![cfg(target_os = "linux")]
 
-mod ops;
 pub mod collate;
 mod devices;
 mod inotify;
 pub mod lockers;
+mod ops;
 pub mod platform;
 mod stubs;
 mod thumbnails;
@@ -24,7 +24,8 @@ pub use platform::listing::{ListError, list_dir, stat_entry};
 
 /// Whether `program` is in a folder of $PATH (the desktop's helpers, such as notify-send, are optional).
 pub(crate) fn on_path(program: &str) -> bool {
-    std::env::var_os("PATH").is_some_and(|p| std::env::split_paths(&p).any(|d| d.join(program).is_file()))
+    std::env::var_os("PATH")
+        .is_some_and(|p| std::env::split_paths(&p).any(|d| d.join(program).is_file()))
 }
 
 pub fn has_subfolder(dir: &std::path::Path) -> Option<bool> {
@@ -44,7 +45,10 @@ pub fn explorer_age_ms() -> Option<u64> {
 /// Milliseconds since process start (used by `RUSTYFILES_TRACE_START`).
 pub fn process_age_ms() -> u64 {
     static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
-    START.get_or_init(std::time::Instant::now).elapsed().as_millis() as u64
+    START
+        .get_or_init(std::time::Instant::now)
+        .elapsed()
+        .as_millis() as u64
 }
 
 #[cfg(test)]
@@ -61,9 +65,19 @@ mod tests {
             u32::MAX,
         ];
         for pid in forbidden {
-            let locker = lockers::Locker { pid, name: "test".into() };
-            assert!(!lockers::can_close(&locker), "can_close should reject pid {pid}");
-            assert_eq!(lockers::ask_to_close(pid), 0, "ask_to_close should reject pid {pid}");
+            let locker = lockers::Locker {
+                pid,
+                name: "test".into(),
+            };
+            assert!(
+                !lockers::can_close(&locker),
+                "can_close should reject pid {pid}"
+            );
+            assert_eq!(
+                lockers::ask_to_close(pid),
+                0,
+                "ask_to_close should reject pid {pid}"
+            );
             assert!(lockers::end(pid).is_err(), "end should reject pid {pid}");
             assert!(!lockers::running(pid), "running should reject pid {pid}");
         }
@@ -71,7 +85,8 @@ mod tests {
 
     #[test]
     fn rename_no_replace_is_atomic_and_preserves_existing() {
-        let base = std::env::temp_dir().join(format!("rf-linux-rename-test-{}", std::process::id()));
+        let base =
+            std::env::temp_dir().join(format!("rf-linux-rename-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         std::fs::create_dir_all(&base).unwrap();
 
@@ -106,12 +121,21 @@ mod tests {
     #[test]
     fn default_fm_off_removes_only_our_name() {
         let ours = "[Default Applications]\ninode/directory=com.rustyfiles.linux.desktop\ntext/plain=nvim.desktop\n";
-        assert_eq!(default_fm::without_us(ours), "[Default Applications]\ntext/plain=nvim.desktop\n");
+        assert_eq!(
+            default_fm::without_us(ours),
+            "[Default Applications]\ntext/plain=nvim.desktop\n"
+        );
         let shared = "[Default Applications]\ninode/directory=com.rustyfiles.linux.desktop;thunar.desktop;\n";
-        assert_eq!(default_fm::without_us(shared), "[Default Applications]\ninode/directory=thunar.desktop;\n");
+        assert_eq!(
+            default_fm::without_us(shared),
+            "[Default Applications]\ninode/directory=thunar.desktop;\n"
+        );
         let other = "[Default Applications]\ninode/directory=thunar.desktop\n";
         assert_eq!(default_fm::without_us(other), other);
         let entry = default_fm::entry_text("/usr/bin/rustyfiles");
-        assert!(entry.contains("MimeType=inode/directory;") && entry.contains("Exec=\"/usr/bin/rustyfiles\" %U"));
+        assert!(
+            entry.contains("MimeType=inode/directory;")
+                && entry.contains("Exec=\"/usr/bin/rustyfiles\" %U")
+        );
     }
 }

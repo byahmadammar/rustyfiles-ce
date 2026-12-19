@@ -8,22 +8,27 @@ use filmcraft_color::{Matrix, Range};
 use windows::Win32::Foundation::{HMODULE, HWND};
 use windows::Win32::Graphics::Direct3D::Fxc::D3DCompile;
 use windows::Win32::Graphics::Direct3D::{
-    D3D_DRIVER_TYPE, D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_WARP, D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST, ID3DBlob,
+    D3D_DRIVER_TYPE, D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_WARP,
+    D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST, ID3DBlob,
 };
 use windows::Win32::Graphics::Direct3D11::{
-    D3D11_BIND_CONSTANT_BUFFER, D3D11_BIND_RENDER_TARGET, D3D11_BIND_SHADER_RESOURCE, D3D11_BUFFER_DESC, D3D11_CPU_ACCESS_READ,
-    D3D11_CREATE_DEVICE_BGRA_SUPPORT, D3D11_FILTER_MIN_MAG_MIP_LINEAR, D3D11_MAP_READ, D3D11_MAPPED_SUBRESOURCE,
-    D3D11_SAMPLER_DESC, D3D11_SDK_VERSION, D3D11_TEXTURE_ADDRESS_CLAMP, D3D11_TEXTURE2D_DESC, D3D11_USAGE_DEFAULT,
-    D3D11_USAGE_STAGING, D3D11_VIEWPORT, D3D11CreateDevice, ID3D11Buffer, ID3D11Device, ID3D11DeviceContext, ID3D11PixelShader,
-    ID3D11RenderTargetView, ID3D11SamplerState, ID3D11ShaderResourceView, ID3D11Texture2D, ID3D11VertexShader,
+    D3D11_BIND_CONSTANT_BUFFER, D3D11_BIND_RENDER_TARGET, D3D11_BIND_SHADER_RESOURCE,
+    D3D11_BUFFER_DESC, D3D11_CPU_ACCESS_READ, D3D11_CREATE_DEVICE_BGRA_SUPPORT,
+    D3D11_FILTER_MIN_MAG_MIP_LINEAR, D3D11_MAP_READ, D3D11_MAPPED_SUBRESOURCE, D3D11_SAMPLER_DESC,
+    D3D11_SDK_VERSION, D3D11_TEXTURE_ADDRESS_CLAMP, D3D11_TEXTURE2D_DESC, D3D11_USAGE_DEFAULT,
+    D3D11_USAGE_STAGING, D3D11_VIEWPORT, D3D11CreateDevice, ID3D11Buffer, ID3D11Device,
+    ID3D11DeviceContext, ID3D11PixelShader, ID3D11RenderTargetView, ID3D11SamplerState,
+    ID3D11ShaderResourceView, ID3D11Texture2D, ID3D11VertexShader,
 };
 use windows::Win32::Graphics::Dxgi::Common::{
-    DXGI_ALPHA_MODE_IGNORE, DXGI_FORMAT, DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_FORMAT_R8_UNORM, DXGI_FORMAT_R8G8B8A8_UNORM,
-    DXGI_FORMAT_R16_UNORM, DXGI_FORMAT_R32G32B32A32_FLOAT, DXGI_SAMPLE_DESC,
+    DXGI_ALPHA_MODE_IGNORE, DXGI_FORMAT, DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_FORMAT_R8_UNORM,
+    DXGI_FORMAT_R8G8B8A8_UNORM, DXGI_FORMAT_R16_UNORM, DXGI_FORMAT_R32G32B32A32_FLOAT,
+    DXGI_SAMPLE_DESC,
 };
 use windows::Win32::Graphics::Dxgi::{
-    DXGI_PRESENT, DXGI_SCALING_STRETCH, DXGI_SWAP_CHAIN_DESC1, DXGI_SWAP_CHAIN_FLAG, DXGI_SWAP_EFFECT_FLIP_DISCARD,
-    DXGI_USAGE_RENDER_TARGET_OUTPUT, IDXGIDevice, IDXGIFactory2, IDXGISwapChain1,
+    DXGI_PRESENT, DXGI_SCALING_STRETCH, DXGI_SWAP_CHAIN_DESC1, DXGI_SWAP_CHAIN_FLAG,
+    DXGI_SWAP_EFFECT_FLIP_DISCARD, DXGI_USAGE_RENDER_TARGET_OUTPUT, IDXGIDevice, IDXGIFactory2,
+    IDXGISwapChain1,
 };
 use windows::core::{Interface, PCSTR, s};
 
@@ -65,23 +70,49 @@ fn compile(entry: PCSTR, target: PCSTR) -> anyhow::Result<Vec<u8>> {
     let mut code: Option<ID3DBlob> = None;
     let mut errors: Option<ID3DBlob> = None;
     let r = unsafe {
-        D3DCompile(SHADER.as_ptr() as *const _, SHADER.len(), PCSTR::null(), None, None, entry, target, 0, 0, &mut code, Some(&mut errors))
+        D3DCompile(
+            SHADER.as_ptr() as *const _,
+            SHADER.len(),
+            PCSTR::null(),
+            None,
+            None,
+            entry,
+            target,
+            0,
+            0,
+            &mut code,
+            Some(&mut errors),
+        )
     };
     if let Err(e) = r {
         let msg = errors
-            .map(|b| unsafe { String::from_utf8_lossy(std::slice::from_raw_parts(b.GetBufferPointer() as *const u8, b.GetBufferSize())).into_owned() })
+            .map(|b| unsafe {
+                String::from_utf8_lossy(std::slice::from_raw_parts(
+                    b.GetBufferPointer() as *const u8,
+                    b.GetBufferSize(),
+                ))
+                .into_owned()
+            })
             .unwrap_or_default();
         return Err(anyhow!("shader: {e} {msg}"));
     }
     let b = code.context("shader blob")?;
-    Ok(unsafe { std::slice::from_raw_parts(b.GetBufferPointer() as *const u8, b.GetBufferSize()) }.to_vec())
+    Ok(
+        unsafe { std::slice::from_raw_parts(b.GetBufferPointer() as *const u8, b.GetBufferSize()) }
+            .to_vec(),
+    )
 }
 
 fn shaders() -> anyhow::Result<&'static (Vec<u8>, Vec<u8>)> {
     static S: OnceLock<Result<(Vec<u8>, Vec<u8>), String>> = OnceLock::new();
-    S.get_or_init(|| Ok((compile(s!("vs"), s!("vs_4_0")).map_err(|e| e.to_string())?, compile(s!("ps"), s!("ps_4_0")).map_err(|e| e.to_string())?)))
-        .as_ref()
-        .map_err(|e| anyhow!("{e}"))
+    S.get_or_init(|| {
+        Ok((
+            compile(s!("vs"), s!("vs_4_0")).map_err(|e| e.to_string())?,
+            compile(s!("ps"), s!("ps_4_0")).map_err(|e| e.to_string())?,
+        ))
+    })
+    .as_ref()
+    .map_err(|e| anyhow!("{e}"))
 }
 
 /// Gölgelendirici sabitleri (80 bayt).
@@ -108,18 +139,36 @@ fn params(frame: &Frame) -> Params {
     let kg = 1.0 - kr - kb;
     let m = [
         [1.0, 0.0, 2.0 * (1.0 - kr), 0.0],
-        [1.0, -2.0 * kb * (1.0 - kb) / kg, -2.0 * kr * (1.0 - kr) / kg, 0.0],
+        [
+            1.0,
+            -2.0 * kb * (1.0 - kb) / kg,
+            -2.0 * kr * (1.0 - kr) / kg,
+            0.0,
+        ],
         [1.0, 2.0 * (1.0 - kb), 0.0, 0.0],
     ];
     // Örnekler [0,1]'e ölçeklenir: 16 bit dokuda `bits` anlamlı bit.
     let max = ((1u32 << bits.min(16)) - 1) as f32;
-    let sample_scale = if matches!(frame.planes, Planes::Yuv16 { .. }) { 65535.0 / max } else { 1.0 };
+    let sample_scale = if matches!(frame.planes, Planes::Yuv16 { .. }) {
+        65535.0 / max
+    } else {
+        1.0
+    };
     let unit = (1u32 << bits.saturating_sub(8)) as f32 / max; // 8 bit'lik bir adımın karşılığı
     let off = match frame.color.range {
-        Range::Limited => [16.0 * unit, 1.0 / (219.0 * unit), 128.0 * unit, 1.0 / (224.0 * unit)],
+        Range::Limited => [
+            16.0 * unit,
+            1.0 / (219.0 * unit),
+            128.0 * unit,
+            1.0 / (224.0 * unit),
+        ],
         Range::Full => [0.0, 1.0, 128.0 * unit, 1.0],
     };
-    Params { m, off, misc: [mode, sample_scale, 0.0, 0.0] }
+    Params {
+        m,
+        off,
+        misc: [mode, sample_scale, 0.0, 0.0],
+    }
 }
 
 /// En-boy korunarak `w`×`h` içine sığdırılmış dikdörtgen (piksel en-boyu dahil).
@@ -128,7 +177,14 @@ fn fit(frame: &Frame, w: u32, h: u32) -> D3D11_VIEWPORT {
     let fh = frame.height.max(1) as f32;
     let s = (w as f32 / fw).min(h as f32 / fh);
     let (vw, vh) = ((fw * s).round(), (fh * s).round());
-    D3D11_VIEWPORT { TopLeftX: ((w as f32 - vw) / 2.0).floor(), TopLeftY: ((h as f32 - vh) / 2.0).floor(), Width: vw, Height: vh, MinDepth: 0.0, MaxDepth: 1.0 }
+    D3D11_VIEWPORT {
+        TopLeftX: ((w as f32 - vw) / 2.0).floor(),
+        TopLeftY: ((h as f32 - vh) / 2.0).floor(),
+        Width: vw,
+        Height: vh,
+        MinDepth: 0.0,
+        MaxDepth: 1.0,
+    }
 }
 
 struct Textures {
@@ -147,18 +203,32 @@ struct Gpu {
     textures: Option<Textures>,
 }
 
-fn create_device(kind: D3D_DRIVER_TYPE) -> windows::core::Result<(ID3D11Device, ID3D11DeviceContext)> {
+fn create_device(
+    kind: D3D_DRIVER_TYPE,
+) -> windows::core::Result<(ID3D11Device, ID3D11DeviceContext)> {
     let mut device = None;
     let mut ctx = None;
     unsafe {
-        D3D11CreateDevice(None, kind, HMODULE::default(), D3D11_CREATE_DEVICE_BGRA_SUPPORT, None, D3D11_SDK_VERSION, Some(&mut device), None, Some(&mut ctx))?;
+        D3D11CreateDevice(
+            None,
+            kind,
+            HMODULE::default(),
+            D3D11_CREATE_DEVICE_BGRA_SUPPORT,
+            None,
+            D3D11_SDK_VERSION,
+            Some(&mut device),
+            None,
+            Some(&mut ctx),
+        )?;
     }
     Ok((device.unwrap(), ctx.unwrap()))
 }
 
 impl Gpu {
     fn new() -> anyhow::Result<Gpu> {
-        let (device, ctx) = create_device(D3D_DRIVER_TYPE_HARDWARE).or_else(|_| create_device(D3D_DRIVER_TYPE_WARP)).context("D3D11 device")?;
+        let (device, ctx) = create_device(D3D_DRIVER_TYPE_HARDWARE)
+            .or_else(|_| create_device(D3D_DRIVER_TYPE_WARP))
+            .context("D3D11 device")?;
         let (vsb, psb) = shaders()?;
         unsafe {
             let mut vs = None;
@@ -183,18 +253,34 @@ impl Gpu {
             };
             let mut sampler = None;
             device.CreateSamplerState(&sd, Some(&mut sampler))?;
-            Ok(Gpu { device, ctx, vs: vs.unwrap(), ps: ps.unwrap(), cb: cb.unwrap(), sampler: sampler.unwrap(), textures: None })
+            Ok(Gpu {
+                device,
+                ctx,
+                vs: vs.unwrap(),
+                ps: ps.unwrap(),
+                cb: cb.unwrap(),
+                sampler: sampler.unwrap(),
+                textures: None,
+            })
         }
     }
 
-    fn texture(&self, w: u32, h: u32, format: DXGI_FORMAT) -> anyhow::Result<(ID3D11Texture2D, ID3D11ShaderResourceView)> {
+    fn texture(
+        &self,
+        w: u32,
+        h: u32,
+        format: DXGI_FORMAT,
+    ) -> anyhow::Result<(ID3D11Texture2D, ID3D11ShaderResourceView)> {
         let desc = D3D11_TEXTURE2D_DESC {
             Width: w.max(1),
             Height: h.max(1),
             MipLevels: 1,
             ArraySize: 1,
             Format: format,
-            SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+            SampleDesc: DXGI_SAMPLE_DESC {
+                Count: 1,
+                Quality: 0,
+            },
             Usage: D3D11_USAGE_DEFAULT,
             BindFlags: D3D11_BIND_SHADER_RESOURCE.0 as u32,
             ..Default::default()
@@ -204,7 +290,8 @@ impl Gpu {
             self.device.CreateTexture2D(&desc, None, Some(&mut t))?;
             let t = t.unwrap();
             let mut v = None;
-            self.device.CreateShaderResourceView(&t, None, Some(&mut v))?;
+            self.device
+                .CreateShaderResourceView(&t, None, Some(&mut v))?;
             Ok((t, v.unwrap()))
         }
     }
@@ -218,22 +305,71 @@ impl Gpu {
                 let (sx, sy) = chroma.shifts();
                 let (cw, ch) = ((w + (1 << sx) - 1) >> sx, (h + (1 << sy) - 1) >> sy);
                 vec![
-                    (w, h, DXGI_FORMAT_R8_UNORM, 1, planes[0].as_ptr(), planes[0].len()),
-                    (cw, ch, DXGI_FORMAT_R8_UNORM, 1, planes[1].as_ptr(), planes[1].len()),
-                    (cw, ch, DXGI_FORMAT_R8_UNORM, 1, planes[2].as_ptr(), planes[2].len()),
+                    (
+                        w,
+                        h,
+                        DXGI_FORMAT_R8_UNORM,
+                        1,
+                        planes[0].as_ptr(),
+                        planes[0].len(),
+                    ),
+                    (
+                        cw,
+                        ch,
+                        DXGI_FORMAT_R8_UNORM,
+                        1,
+                        planes[1].as_ptr(),
+                        planes[1].len(),
+                    ),
+                    (
+                        cw,
+                        ch,
+                        DXGI_FORMAT_R8_UNORM,
+                        1,
+                        planes[2].as_ptr(),
+                        planes[2].len(),
+                    ),
                 ]
             }
             Planes::Yuv16 { planes, chroma, .. } => {
                 let (sx, sy) = chroma.shifts();
                 let (cw, ch) = ((w + (1 << sx) - 1) >> sx, (h + (1 << sy) - 1) >> sy);
                 vec![
-                    (w, h, DXGI_FORMAT_R16_UNORM, 2, planes[0].as_ptr() as *const u8, planes[0].len() * 2),
-                    (cw, ch, DXGI_FORMAT_R16_UNORM, 2, planes[1].as_ptr() as *const u8, planes[1].len() * 2),
-                    (cw, ch, DXGI_FORMAT_R16_UNORM, 2, planes[2].as_ptr() as *const u8, planes[2].len() * 2),
+                    (
+                        w,
+                        h,
+                        DXGI_FORMAT_R16_UNORM,
+                        2,
+                        planes[0].as_ptr() as *const u8,
+                        planes[0].len() * 2,
+                    ),
+                    (
+                        cw,
+                        ch,
+                        DXGI_FORMAT_R16_UNORM,
+                        2,
+                        planes[1].as_ptr() as *const u8,
+                        planes[1].len() * 2,
+                    ),
+                    (
+                        cw,
+                        ch,
+                        DXGI_FORMAT_R16_UNORM,
+                        2,
+                        planes[2].as_ptr() as *const u8,
+                        planes[2].len() * 2,
+                    ),
                 ]
             }
             Planes::Rgba8(d) => vec![(w, h, DXGI_FORMAT_R8G8B8A8_UNORM, 4, d.as_ptr(), d.len())],
-            Planes::RgbaF32(d) => vec![(w, h, DXGI_FORMAT_R32G32B32A32_FLOAT, 16, d.as_ptr() as *const u8, d.len() * 4)],
+            Planes::RgbaF32(d) => vec![(
+                w,
+                h,
+                DXGI_FORMAT_R32G32B32A32_FLOAT,
+                16,
+                d.as_ptr() as *const u8,
+                d.len() * 4,
+            )],
         };
         let kind = match &frame.planes {
             Planes::Yuv8 { .. } => 0,
@@ -258,13 +394,22 @@ impl Gpu {
             if (*len as u64) < pitch as u64 * *ph as u64 {
                 return Err(anyhow!("plane {i}: {len} bytes < {pitch}x{ph}"));
             }
-            unsafe { self.ctx.UpdateSubresource(&t.tex[i], 0, None, *ptr as *const _, pitch, 0) };
+            unsafe {
+                self.ctx
+                    .UpdateSubresource(&t.tex[i], 0, None, *ptr as *const _, pitch, 0)
+            };
         }
         Ok(())
     }
 
     /// `rtv`'yi (w×h) siyaha boyar ve kareyi sığdırarak çizer.
-    fn draw(&mut self, frame: &Frame, rtv: &ID3D11RenderTargetView, w: u32, h: u32) -> anyhow::Result<()> {
+    fn draw(
+        &mut self,
+        frame: &Frame,
+        rtv: &ID3D11RenderTargetView,
+        w: u32,
+        h: u32,
+    ) -> anyhow::Result<()> {
         self.upload(frame)?;
         let p = params(frame);
         unsafe {
@@ -301,12 +446,20 @@ pub struct Presenter {
 impl Presenter {
     pub fn new(hwnd: isize) -> anyhow::Result<Presenter> {
         let gpu = Gpu::new()?;
-        let factory: IDXGIFactory2 = unsafe { gpu.device.cast::<IDXGIDevice>()?.GetAdapter()?.GetParent()? };
+        let factory: IDXGIFactory2 = unsafe {
+            gpu.device
+                .cast::<IDXGIDevice>()?
+                .GetAdapter()?
+                .GetParent()?
+        };
         let desc = DXGI_SWAP_CHAIN_DESC1 {
             Width: 0,
             Height: 0,
             Format: DXGI_FORMAT_B8G8R8A8_UNORM,
-            SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+            SampleDesc: DXGI_SAMPLE_DESC {
+                Count: 1,
+                Quality: 0,
+            },
             BufferUsage: DXGI_USAGE_RENDER_TARGET_OUTPUT,
             BufferCount: 2,
             Scaling: DXGI_SCALING_STRETCH,
@@ -314,9 +467,16 @@ impl Presenter {
             AlphaMode: DXGI_ALPHA_MODE_IGNORE,
             ..Default::default()
         };
-        let swap = unsafe { factory.CreateSwapChainForHwnd(&gpu.device, HWND(hwnd as *mut _), &desc, None, None)? };
+        let swap = unsafe {
+            factory.CreateSwapChainForHwnd(&gpu.device, HWND(hwnd as *mut _), &desc, None, None)?
+        };
         let d = unsafe { swap.GetDesc1()? };
-        Ok(Presenter { gpu, swap, size: (d.Width, d.Height), last: None })
+        Ok(Presenter {
+            gpu,
+            swap,
+            size: (d.Width, d.Height),
+            last: None,
+        })
     }
 
     pub fn resize(&mut self, w: u32, h: u32) {
@@ -327,7 +487,11 @@ impl Presenter {
         unsafe {
             self.gpu.ctx.OMSetRenderTargets(None, None);
             self.gpu.ctx.ClearState();
-            if self.swap.ResizeBuffers(0, w, h, DXGI_FORMAT(0), DXGI_SWAP_CHAIN_FLAG(0)).is_ok() {
+            if self
+                .swap
+                .ResizeBuffers(0, w, h, DXGI_FORMAT(0), DXGI_SWAP_CHAIN_FLAG(0))
+                .is_ok()
+            {
                 self.size = (w, h);
             }
         }
@@ -341,12 +505,17 @@ impl Presenter {
 
     /// Son kareyi yeniden çizer (boyut değişince ya da WM_PAINT'te).
     pub fn redraw(&mut self) {
-        let Some(frame) = self.last.clone() else { return };
+        let Some(frame) = self.last.clone() else {
+            return;
+        };
         let r: anyhow::Result<()> = (|| unsafe {
             let back: ID3D11Texture2D = self.swap.GetBuffer(0)?;
             let mut rtv = None;
-            self.gpu.device.CreateRenderTargetView(&back, None, Some(&mut rtv))?;
-            self.gpu.draw(&frame, &rtv.unwrap(), self.size.0, self.size.1)?;
+            self.gpu
+                .device
+                .CreateRenderTargetView(&back, None, Some(&mut rtv))?;
+            self.gpu
+                .draw(&frame, &rtv.unwrap(), self.size.0, self.size.1)?;
             let _ = self.swap.Present(1, DXGI_PRESENT(0));
             Ok(())
         })();
@@ -365,7 +534,10 @@ pub fn render_offscreen(frame: &Frame, w: u32, h: u32) -> anyhow::Result<Vec<u8>
         MipLevels: 1,
         ArraySize: 1,
         Format: DXGI_FORMAT_R8G8B8A8_UNORM,
-        SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+        SampleDesc: DXGI_SAMPLE_DESC {
+            Count: 1,
+            Quality: 0,
+        },
         Usage: D3D11_USAGE_DEFAULT,
         BindFlags: D3D11_BIND_RENDER_TARGET.0 as u32,
         ..Default::default()
@@ -375,18 +547,29 @@ pub fn render_offscreen(frame: &Frame, w: u32, h: u32) -> anyhow::Result<Vec<u8>
         gpu.device.CreateTexture2D(&desc, None, Some(&mut target))?;
         let target = target.unwrap();
         let mut rtv = None;
-        gpu.device.CreateRenderTargetView(&target, None, Some(&mut rtv))?;
+        gpu.device
+            .CreateRenderTargetView(&target, None, Some(&mut rtv))?;
         gpu.draw(frame, &rtv.unwrap(), w, h)?;
-        let sdesc = D3D11_TEXTURE2D_DESC { Usage: D3D11_USAGE_STAGING, BindFlags: 0, CPUAccessFlags: D3D11_CPU_ACCESS_READ.0 as u32, ..desc };
+        let sdesc = D3D11_TEXTURE2D_DESC {
+            Usage: D3D11_USAGE_STAGING,
+            BindFlags: 0,
+            CPUAccessFlags: D3D11_CPU_ACCESS_READ.0 as u32,
+            ..desc
+        };
         let mut staging = None;
-        gpu.device.CreateTexture2D(&sdesc, None, Some(&mut staging))?;
+        gpu.device
+            .CreateTexture2D(&sdesc, None, Some(&mut staging))?;
         let staging = staging.unwrap();
         gpu.ctx.CopyResource(&staging, &target);
         let mut map = D3D11_MAPPED_SUBRESOURCE::default();
-        gpu.ctx.Map(&staging, 0, D3D11_MAP_READ, 0, Some(&mut map))?;
+        gpu.ctx
+            .Map(&staging, 0, D3D11_MAP_READ, 0, Some(&mut map))?;
         let mut out = Vec::with_capacity((w * h * 4) as usize);
         for y in 0..h {
-            let row = std::slice::from_raw_parts((map.pData as *const u8).add((y * map.RowPitch) as usize), (w * 4) as usize);
+            let row = std::slice::from_raw_parts(
+                (map.pData as *const u8).add((y * map.RowPitch) as usize),
+                (w * 4) as usize,
+            );
             out.extend_from_slice(row);
         }
         gpu.ctx.Unmap(&staging, 0);

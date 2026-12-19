@@ -175,7 +175,9 @@ impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Error::EmptyPicture => write!(f, "the picture has no pixels"),
-            Error::BufferTooShort { needed, got } => write!(f, "the pixel buffer holds {got} bytes, {needed} are needed"),
+            Error::BufferTooShort { needed, got } => {
+                write!(f, "the pixel buffer holds {got} bytes, {needed} are needed")
+            }
             Error::TooLarge => write!(f, "the picture is too big for JPEG XL"),
         }
     }
@@ -186,11 +188,29 @@ impl std::error::Error for Error {}
 /// Encodes 8-bit RGBA pixels (4 bytes each, row after row; the alpha byte is used only when `has_alpha`) as a bare JPEG
 /// XL codestream. `quality` is 0..=100 like libjxl's, about 90 being "visually lossless" (81 is about as good as JPEG
 /// quality 85). Alpha is kept exactly. Big pictures use all the cores; see `Tuning::threads`.
-pub fn encode(width: u32, height: u32, rgba: &[u8], has_alpha: bool, quality: f32) -> Result<Vec<u8>, Error> {
-    encode_tuned(width, height, rgba, has_alpha, &Tuning::from_quality(quality))
+pub fn encode(
+    width: u32,
+    height: u32,
+    rgba: &[u8],
+    has_alpha: bool,
+    quality: f32,
+) -> Result<Vec<u8>, Error> {
+    encode_tuned(
+        width,
+        height,
+        rgba,
+        has_alpha,
+        &Tuning::from_quality(quality),
+    )
 }
 
-pub fn encode_tuned(width: u32, height: u32, rgba: &[u8], has_alpha: bool, tuning: &Tuning) -> Result<Vec<u8>, Error> {
+pub fn encode_tuned(
+    width: u32,
+    height: u32,
+    rgba: &[u8],
+    has_alpha: bool,
+    tuning: &Tuning,
+) -> Result<Vec<u8>, Error> {
     if width == 0 || height == 0 {
         return Err(Error::EmptyPicture);
     }
@@ -198,15 +218,24 @@ pub fn encode_tuned(width: u32, height: u32, rgba: &[u8], has_alpha: bool, tunin
         return Err(Error::TooLarge);
     }
     let (w, h) = (width as usize, height as usize);
-    let needed = w.checked_mul(h).and_then(|p| p.checked_mul(4)).ok_or(Error::TooLarge)?;
+    let needed = w
+        .checked_mul(h)
+        .and_then(|p| p.checked_mul(4))
+        .ok_or(Error::TooLarge)?;
     if rgba.len() < needed {
-        return Err(Error::BufferTooShort { needed, got: rgba.len() });
+        return Err(Error::BufferTooShort {
+            needed,
+            got: rgba.len(),
+        });
     }
     let threads = par::thread_count(tuning.threads, w * h);
     let started = std::time::Instant::now();
-    let lap =|what: &str| {
+    let lap = |what: &str| {
         if tuning.verbose {
-            eprintln!("  {what:<12} {:>8.3} ms", started.elapsed().as_secs_f64() * 1000.0);
+            eprintln!(
+                "  {what:<12} {:>8.3} ms",
+                started.elapsed().as_secs_f64() * 1000.0
+            );
         }
     };
     let (bw, bh) = (w.div_ceil(8), h.div_ceil(8));
@@ -220,11 +249,13 @@ pub fn encode_tuned(width: u32, height: u32, rgba: &[u8], has_alpha: bool, tunin
     // Quantization: blocks get a quant around 16, the global scale makes up the strength.
     let strength = tuning.strength / tuning.distance.max(0.01);
     let raw_quant = 16u32;
-    let global_scale = ((strength * 65536.0 / raw_quant as f32).round() as u32).clamp(1, 8193 + 65535);
+    let global_scale =
+        ((strength * 65536.0 / raw_quant as f32).round() as u32).clamp(1, 8193 + 65535);
     let quant_lf = ((raw_quant as f32 * 1.09 / tuning.dc_mult).round() as u32).clamp(1, 65536);
     // the low-frequency factors, as the decoder will read them back from 16-bit floats (factor * 128)
     let custom_lf = tuning.dc_scale != [1.0; 3];
-    let lf_bits: [u16; 3] = std::array::from_fn(|c| bits::f16_bits(vardct::LF_QUANT[c] * tuning.dc_scale[c] * 128.0));
+    let lf_bits: [u16; 3] =
+        std::array::from_fn(|c| bits::f16_bits(vardct::LF_QUANT[c] * tuning.dc_scale[c] * 128.0));
     let lf_quant: [f32; 3] = if custom_lf {
         std::array::from_fn(|c| bits::f16_value(lf_bits[c]) / 128.0)
     } else {
@@ -236,7 +267,11 @@ pub fn encode_tuned(width: u32, height: u32, rgba: &[u8], has_alpha: bool, tunin
         std::array::from_fn(|i| {
             let d = vardct::DCT8_BANDS[c][i];
             // the first value is stored divided by 64, and scaled by the delta as a factor
-            if i == 0 { bits::f16_bits(d / 64.0 * (1.0 + tuning.band_delta[c][0])) } else { bits::f16_bits(d + tuning.band_delta[c][i]) }
+            if i == 0 {
+                bits::f16_bits(d / 64.0 * (1.0 + tuning.band_delta[c][0]))
+            } else {
+                bits::f16_bits(d + tuning.band_delta[c][i])
+            }
         })
     });
     let bands: [[f32; 6]; 3] = std::array::from_fn(|c| {
@@ -245,17 +280,33 @@ pub fn encode_tuned(width: u32, height: u32, rgba: &[u8], has_alpha: bool, tunin
             if i == 0 { v * 64.0 } else { v }
         })
     });
-    let weight = vardct::dct8_weights(&if custom_bands { bands } else { vardct::DCT8_BANDS });
+    let weight = vardct::dct8_weights(&if custom_bands {
+        bands
+    } else {
+        vardct::DCT8_BANDS
+    });
     let coefs = vardct::analyze(&planes, bw, bh, threads);
     lap("dct");
     // How much of Y the decoder adds back to X and B: the format's defaults (nothing, all) or a fit to this picture,
     // in the form the header stores it (two 16-bit floats and, for the low frequencies, an offset in 84ths).
-    let fit = if tuning.cfl { vardct::fit_cfl(&coefs) } else { [0.0, 1.0, 0.0, 1.0] };
+    let fit = if tuning.cfl {
+        vardct::fit_cfl(&coefs)
+    } else {
+        [0.0, 1.0, 0.0, 1.0]
+    };
     let small = |v: f32| if v.abs() < 1e-3 { 0.0 } else { v };
     let base_bits = [bits::f16_bits(small(fit[0])), bits::f16_bits(small(fit[1]))];
     let base = [bits::f16_value(base_bits[0]), bits::f16_value(base_bits[1])];
-    let lf_off: [i32; 2] = [((fit[2] - base[0]) * 84.0).round().clamp(-128.0, 127.0) as i32, ((fit[3] - base[1]) * 84.0).round().clamp(-128.0, 127.0) as i32];
-    let cfl = [base[0], base[1], base[0] + lf_off[0] as f32 / 84.0, base[1] + lf_off[1] as f32 / 84.0];
+    let lf_off: [i32; 2] = [
+        ((fit[2] - base[0]) * 84.0).round().clamp(-128.0, 127.0) as i32,
+        ((fit[3] - base[1]) * 84.0).round().clamp(-128.0, 127.0) as i32,
+    ];
+    let cfl = [
+        base[0],
+        base[1],
+        base[0] + lf_off[0] as f32 / 84.0,
+        base[1] + lf_off[1] as f32 / 84.0,
+    ];
     let q = vardct::Quant {
         global_scale,
         quant_lf,
@@ -269,9 +320,26 @@ pub fn encode_tuned(width: u32, height: u32, rgba: &[u8], has_alpha: bool, tunin
     // every block gets the same quant (an activity-based map was tried, and cost more than it saved)
     let quant_map = vec![raw_quant as u16; bw * bh];
     let tiles = (bw.div_ceil(8), bh.div_ceil(8));
-    let tile_cfl = if tuning.cfl_tiles { vardct::fit_cfl_tiles(&coefs, bw, bh, [cfl[0], cfl[1]]) } else { vec![[0, 0]; tiles.0 * tiles.1] };
-    let big = (tuning.big_blocks && w * h >= tuning.big_min_pixels).then_some(vardct::BigParams { max_nonzero: tuning.big_max_nonzero, bias: tuning.big_bias });
-    let blocks = vardct::quantize(&planes, &coefs, bw, bh, &quant_map, &tile_cfl, &q, big.as_ref(), threads);
+    let tile_cfl = if tuning.cfl_tiles {
+        vardct::fit_cfl_tiles(&coefs, bw, bh, [cfl[0], cfl[1]])
+    } else {
+        vec![[0, 0]; tiles.0 * tiles.1]
+    };
+    let big = (tuning.big_blocks && w * h >= tuning.big_min_pixels).then_some(vardct::BigParams {
+        max_nonzero: tuning.big_max_nonzero,
+        bias: tuning.big_bias,
+    });
+    let blocks = vardct::quantize(
+        &planes,
+        &coefs,
+        bw,
+        bh,
+        &quant_map,
+        &tile_cfl,
+        &q,
+        big.as_ref(),
+        threads,
+    );
     drop((planes, coefs));
     lap("quantize");
 
@@ -296,13 +364,23 @@ pub fn encode_tuned(width: u32, height: u32, rgba: &[u8], has_alpha: bool, tunin
                 0,
                 2,
                 grad(),
-                Box::new(T::Split(0, 1, Box::new(T::Split(2, 0, grad(), grad())), grad())),
+                Box::new(T::Split(
+                    0,
+                    1,
+                    Box::new(T::Split(2, 0, grad(), grad())),
+                    grad(),
+                )),
             )),
             Box::new(T::Split(
                 1,
                 0,
                 // the low-frequency image: channels Y, X, B
-                Box::new(T::Split(0, 1, grad(), Box::new(T::Split(0, 0, grad(), grad())))),
+                Box::new(T::Split(
+                    0,
+                    1,
+                    grad(),
+                    Box::new(T::Split(0, 0, grad(), grad())),
+                )),
                 grad(), // alpha of the whole picture
             )),
         )),
@@ -312,43 +390,74 @@ pub fn encode_tuned(width: u32, height: u32, rgba: &[u8], has_alpha: bool, tunin
         (x0, y0, (x0 + LF_BLOCKS).min(bw), (y0 + LF_BLOCKS).min(bh))
     };
     // per low-frequency group: the tokens of its low-frequency image and of its block metadata
-    let lf_tokens: Vec<(Vec<ans::Token>, Vec<ans::Token>, usize)> = par::par_map(n_lf, threads, |lg| {
-        let (x0, y0, x1, y1) = lf_rect(lg);
-        let mut dc_tokens = Vec::new();
-        modular::encode_channels(&vardct::dc_channels(&blocks, x0, y0, x1, y1), 1 + lg as u32, &tree, &mut dc_tokens);
-        let (lw, lh) = (x1 - x0, y1 - y0);
-        let nb = lw * lh;
-        let (tw, th) = (lw.div_ceil(8), lh.div_ceil(8));
-        let mut tile = [Vec::with_capacity(tw * th), Vec::with_capacity(tw * th)];
-        for ty in 0..th {
-            for tx in 0..tw {
-                let t = tile_cfl[(y0 / 8 + ty) * tiles.0 + x0 / 8 + tx];
-                tile[0].push(t[0]);
-                tile[1].push(t[1]);
+    let lf_tokens: Vec<(Vec<ans::Token>, Vec<ans::Token>, usize)> =
+        par::par_map(n_lf, threads, |lg| {
+            let (x0, y0, x1, y1) = lf_rect(lg);
+            let mut dc_tokens = Vec::new();
+            modular::encode_channels(
+                &vardct::dc_channels(&blocks, x0, y0, x1, y1),
+                1 + lg as u32,
+                &tree,
+                &mut dc_tokens,
+            );
+            let (lw, lh) = (x1 - x0, y1 - y0);
+            let nb = lw * lh;
+            let (tw, th) = (lw.div_ceil(8), lh.div_ceil(8));
+            let mut tile = [Vec::with_capacity(tw * th), Vec::with_capacity(tw * th)];
+            for ty in 0..th {
+                for tx in 0..tw {
+                    let t = tile_cfl[(y0 / 8 + ty) * tiles.0 + x0 / 8 + tx];
+                    tile[0].push(t[0]);
+                    tile[1].push(t[1]);
+                }
             }
-        }
-        let [t0, t1] = tile;
-        // one entry per block that starts here: its transform, then its quant
-        let (mut qdata, quants) = blocks.meta(x0, y0, x1, y1);
-        let count = qdata.len();
-        qdata.extend(quants);
-        let meta = [
-            Chan { w: tw, h: th, data: t0 },
-            Chan { w: tw, h: th, data: t1 },
-            Chan { w: count, h: 2, data: qdata },
-            Chan { w: lw, h: lh, data: vec![tuning.epf_sharpness as i32; nb] },
-        ];
-        let mut meta_tokens = Vec::new();
-        modular::encode_channels(&meta, 1 + 2 * n_lf as u32 + lg as u32, &tree, &mut meta_tokens);
-        (dc_tokens, meta_tokens, count)
-    });
+            let [t0, t1] = tile;
+            // one entry per block that starts here: its transform, then its quant
+            let (mut qdata, quants) = blocks.meta(x0, y0, x1, y1);
+            let count = qdata.len();
+            qdata.extend(quants);
+            let meta = [
+                Chan {
+                    w: tw,
+                    h: th,
+                    data: t0,
+                },
+                Chan {
+                    w: tw,
+                    h: th,
+                    data: t1,
+                },
+                Chan {
+                    w: count,
+                    h: 2,
+                    data: qdata,
+                },
+                Chan {
+                    w: lw,
+                    h: lh,
+                    data: vec![tuning.epf_sharpness as i32; nb],
+                },
+            ];
+            let mut meta_tokens = Vec::new();
+            modular::encode_channels(
+                &meta,
+                1 + 2 * n_lf as u32 + lg as u32,
+                &tree,
+                &mut meta_tokens,
+            );
+            (dc_tokens, meta_tokens, count)
+        });
 
     // The alpha channel: in the global section when it is one group big, else in a stream of each group.
     let mut alpha_global: Vec<ans::Token> = Vec::new();
     let mut alpha_groups: Vec<Vec<ans::Token>> = Vec::new();
     if has_alpha {
         if n_groups == 1 {
-            let alpha: Vec<i32> = rgba.chunks_exact(4).take(w * h).map(|p| p[3] as i32).collect();
+            let alpha: Vec<i32> = rgba
+                .chunks_exact(4)
+                .take(w * h)
+                .map(|p| p[3] as i32)
+                .collect();
             let (pred, id) = tree.leaf_of(0, 0);
             modular::encode_gradient(&Chan { w, h, data: alpha }, pred, id, &mut alpha_global);
         } else {
@@ -357,11 +466,24 @@ pub fn encode_tuned(width: u32, height: u32, rgba: &[u8], has_alpha: bool, tunin
                 let (x1, y1) = ((x0 + GROUP).min(w), (y0 + GROUP).min(h));
                 let mut data = Vec::with_capacity((x1 - x0) * (y1 - y0));
                 for y in y0..y1 {
-                    data.extend(rgba[(y * w + x0) * 4..(y * w + x1) * 4].chunks_exact(4).map(|p| p[3] as i32));
+                    data.extend(
+                        rgba[(y * w + x0) * 4..(y * w + x1) * 4]
+                            .chunks_exact(4)
+                            .map(|p| p[3] as i32),
+                    );
                 }
                 let (pred, id) = tree.leaf_of(3 * n_lf as u32 + 18 + g as u32, 0);
                 let mut t = Vec::new();
-                modular::encode_gradient(&Chan { w: x1 - x0, h: y1 - y0, data }, pred, id, &mut t);
+                modular::encode_gradient(
+                    &Chan {
+                        w: x1 - x0,
+                        h: y1 - y0,
+                        data,
+                    },
+                    pred,
+                    id,
+                    &mut t,
+                );
                 t
             });
         }
@@ -382,7 +504,13 @@ pub fn encode_tuned(width: u32, height: u32, rgba: &[u8], has_alpha: bool, tunin
         t
     });
     lap("tokens");
-    let ac_codes = ans::build_codes(vardct::NUM_AC_CONTEXTS, &group_tokens.iter().map(|t| t.as_slice()).collect::<Vec<_>>());
+    let ac_codes = ans::build_codes(
+        vardct::NUM_AC_CONTEXTS,
+        &group_tokens
+            .iter()
+            .map(|t| t.as_slice())
+            .collect::<Vec<_>>(),
+    );
     lap("clusters");
 
     // --- the sections
@@ -402,7 +530,9 @@ pub fn encode_tuned(width: u32, height: u32, rgba: &[u8], has_alpha: bool, tunin
     lf_global.put(0, 12); // no thresholds on the LF values
     lf_global.put(0, 4); // none on the quantization
     // (the map has a row of 13 block shapes for each of Y, X and B; the 16x16 DCT is shape 2)
-    let ctx_map: Vec<u8> = (0..3 * 13).map(|i| (i / 13).min(1) as u8 + 2 * (i % 13 == 2) as u8).collect();
+    let ctx_map: Vec<u8> = (0..3 * 13)
+        .map(|i| (i / 13).min(1) as u8 + 2 * (i % 13 == 2) as u8)
+        .collect();
     ans::write_context_map(&mut lf_global, &ctx_map, 4);
     if tuning.cfl {
         lf_global.put(0, 1);
@@ -487,9 +617,27 @@ pub fn encode_tuned(width: u32, height: u32, rgba: &[u8], has_alpha: bool, tunin
     out.put(0xff, 8);
     out.put(0x0a, 8);
     out.put(0, 1); // not "small"
-    put_u32(&mut out, height - 1, [U32Form::Bits(9), U32Form::Bits(13), U32Form::Bits(18), U32Form::Bits(30)]);
+    put_u32(
+        &mut out,
+        height - 1,
+        [
+            U32Form::Bits(9),
+            U32Form::Bits(13),
+            U32Form::Bits(18),
+            U32Form::Bits(30),
+        ],
+    );
     out.put(0, 3); // the width is given
-    put_u32(&mut out, width - 1, [U32Form::Bits(9), U32Form::Bits(13), U32Form::Bits(18), U32Form::Bits(30)]);
+    put_u32(
+        &mut out,
+        width - 1,
+        [
+            U32Form::Bits(9),
+            U32Form::Bits(13),
+            U32Form::Bits(18),
+            U32Form::Bits(30),
+        ],
+    );
     if has_alpha {
         // not all default: 8-bit, one extra channel (alpha, all default), XYB, sRGB
         out.put(0, 1);
@@ -578,7 +726,12 @@ pub fn encode_tuned(width: u32, height: u32, rgba: &[u8], has_alpha: bool, tunin
         put_u32(
             &mut out,
             s.len() as u32,
-            [U32Form::Bits(10), U32Form::BitsOffset(14, 1024), U32Form::BitsOffset(22, 17408), U32Form::BitsOffset(30, 4211712)],
+            [
+                U32Form::Bits(10),
+                U32Form::BitsOffset(14, 1024),
+                U32Form::BitsOffset(22, 17408),
+                U32Form::BitsOffset(30, 4211712),
+            ],
         );
     }
     out.align();

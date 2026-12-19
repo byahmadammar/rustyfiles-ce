@@ -36,7 +36,13 @@ impl SyncRoot {
 /// item, and Explorer shows the two as one).
 pub fn without_root_items(pinned: Vec<SyncRoot>, roots: &[SyncRoot]) -> Vec<SyncRoot> {
     let is_root_item = |p: &SyncRoot| {
-        p.namespace.as_deref().is_some_and(|c| roots.iter().any(|r| r.namespace.as_deref().is_some_and(|n| n.eq_ignore_ascii_case(c))))
+        p.namespace.as_deref().is_some_and(|c| {
+            roots.iter().any(|r| {
+                r.namespace
+                    .as_deref()
+                    .is_some_and(|n| n.eq_ignore_ascii_case(c))
+            })
+        })
     };
     pinned.into_iter().filter(|p| !is_root_item(p)).collect()
 }
@@ -70,26 +76,45 @@ fn resolve_resource(reference: &str) -> Option<String> {
 
 /// This account's sync roots that exist on the disk, in the registry's order.
 pub fn list() -> Vec<SyncRoot> {
-    let Some(sid) = crate::dock::startuser::current_sid() else { return Vec::new() };
-    let Ok(root) = windows_registry::LOCAL_MACHINE.open(KEY) else { return Vec::new() };
-    let Ok(ids) = root.keys() else { return Vec::new() };
+    let Some(sid) = crate::dock::startuser::current_sid() else {
+        return Vec::new();
+    };
+    let Ok(root) = windows_registry::LOCAL_MACHINE.open(KEY) else {
+        return Vec::new();
+    };
+    let Ok(ids) = root.keys() else {
+        return Vec::new();
+    };
     let classes = windows_registry::CLASSES_ROOT.open("CLSID").ok();
     let mut out: Vec<SyncRoot> = Vec::new();
     for id in ids {
         let Ok(key) = root.open(&id) else { continue };
-        let Ok(path) = key.open("UserSyncRoots").and_then(|u| u.get_string(&sid)) else { continue };
+        let Ok(path) = key.open("UserSyncRoots").and_then(|u| u.get_string(&sid)) else {
+            continue;
+        };
         let path = PathBuf::from(crate::localized::expand_env(&path));
         if !path.is_dir() || out.iter().any(|r| r.path == path) {
             continue;
         }
-        let display = key.get_string("DisplayNameResource").ok().and_then(|d| if d.starts_with('@') { resolve_resource(&d) } else { Some(d) });
+        let display = key.get_string("DisplayNameResource").ok().and_then(|d| {
+            if d.starts_with('@') {
+                resolve_resource(&d)
+            } else {
+                Some(d)
+            }
+        });
         // only a registered class has a shell item and a picture
         let namespace = key
             .get_string("NamespaceCLSID")
             .ok()
             .map(|c| c.trim().to_string())
             .filter(|c| c.starts_with('{') && classes.as_ref().is_some_and(|k| k.open(c).is_ok()));
-        out.push(SyncRoot { name: shown_name(display.as_deref(), &id), path, provider: id_parts(&id).0.to_string(), namespace });
+        out.push(SyncRoot {
+            name: shown_name(display.as_deref(), &id),
+            path,
+            provider: id_parts(&id).0.to_string(),
+            namespace,
+        });
     }
     out
 }
@@ -101,27 +126,57 @@ const NAMESPACE: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\Des
 /// folder's `TargetFolderPath`. MEGA puts every one of its sync folders there (a request on Discord, 2026-11-23: "Files shows them
 /// automatically"; Files reads the same keys), and Dropbox, Box and Nextcloud have used it too. Only folders that exist.
 pub fn pinned_folders() -> Vec<SyncRoot> {
-    let Ok(classes) = windows_registry::CLASSES_ROOT.open("CLSID") else { return Vec::new() };
-    pinned_in(windows_registry::CURRENT_USER, NAMESPACE, &classes).into_iter().filter(|r| r.path.is_dir()).collect()
+    let Ok(classes) = windows_registry::CLASSES_ROOT.open("CLSID") else {
+        return Vec::new();
+    };
+    pinned_in(windows_registry::CURRENT_USER, NAMESPACE, &classes)
+        .into_iter()
+        .filter(|r| r.path.is_dir())
+        .collect()
 }
 
-fn pinned_in(hive: &windows_registry::Key, namespace: &str, classes: &windows_registry::Key) -> Vec<SyncRoot> {
-    let Ok(ns) = hive.open(namespace) else { return Vec::new() };
-    let Ok(ids) = ns.keys() else { return Vec::new() };
+fn pinned_in(
+    hive: &windows_registry::Key,
+    namespace: &str,
+    classes: &windows_registry::Key,
+) -> Vec<SyncRoot> {
+    let Ok(ns) = hive.open(namespace) else {
+        return Vec::new();
+    };
+    let Ok(ids) = ns.keys() else {
+        return Vec::new();
+    };
     let mut out: Vec<SyncRoot> = Vec::new();
     for id in ids {
-        let Ok(class) = classes.open(&id) else { continue };
+        let Ok(class) = classes.open(&id) else {
+            continue;
+        };
         if class.get_u32("System.IsPinnedToNameSpaceTree").ok() != Some(1) {
             continue;
         }
-        let Ok(target) = class.open(r"Instance\InitPropertyBag").and_then(|b| b.get_string("TargetFolderPath")) else { continue };
+        let Ok(target) = class
+            .open(r"Instance\InitPropertyBag")
+            .and_then(|b| b.get_string("TargetFolderPath"))
+        else {
+            continue;
+        };
         let path = PathBuf::from(crate::localized::expand_env(&target));
         if out.iter().any(|r| r.path == path) {
             continue;
         }
-        let provider = ns.open(&id).and_then(|k| k.get_string("")).unwrap_or_default().trim().to_string();
+        let provider = ns
+            .open(&id)
+            .and_then(|k| k.get_string(""))
+            .unwrap_or_default()
+            .trim()
+            .to_string();
         let label = class.get_string("").unwrap_or_default();
-        out.push(SyncRoot { name: pinned_name(&provider, &label, &path), path, provider, namespace: Some(id) });
+        out.push(SyncRoot {
+            name: pinned_name(&provider, &label, &path),
+            path,
+            provider,
+            namespace: Some(id),
+        });
     }
     out
 }
@@ -129,9 +184,20 @@ fn pinned_in(hive: &windows_registry::Key, namespace: &str, classes: &windows_re
 /// The name of a pinned folder: the class's own name, else the provider's, else the folder's. MEGA calls every one of its folders
 /// "MEGA", so the folder's name is added to tell them apart ("MEGA (Projects)"), as Files does.
 fn pinned_name(provider: &str, label: &str, path: &std::path::Path) -> String {
-    let folder = path.file_name().map(|f| f.to_string_lossy().to_string()).unwrap_or_else(|| path.display().to_string());
-    let base = [label.trim(), provider.trim()].into_iter().find(|s| !s.is_empty()).unwrap_or(&folder).to_string();
-    if base.eq_ignore_ascii_case("MEGA") && !folder.eq_ignore_ascii_case("MEGA") { format!("MEGA ({folder})") } else { base }
+    let folder = path
+        .file_name()
+        .map(|f| f.to_string_lossy().to_string())
+        .unwrap_or_else(|| path.display().to_string());
+    let base = [label.trim(), provider.trim()]
+        .into_iter()
+        .find(|s| !s.is_empty())
+        .unwrap_or(&folder)
+        .to_string();
+    if base.eq_ignore_ascii_case("MEGA") && !folder.eq_ignore_ascii_case("MEGA") {
+        format!("MEGA ({folder})")
+    } else {
+        base
+    }
 }
 
 #[cfg(test)]
@@ -145,23 +211,43 @@ mod tests {
         let ns = format!(r"{base}\NameSpace");
         let mega = "{11111111-2222-3333-4444-555555555555}";
         let unpinned = "{66666666-2222-3333-4444-555555555555}";
-        cu.create(format!(r"{ns}\{mega}")).unwrap().set_string("", "MEGA").unwrap();
-        cu.create(format!(r"{ns}\{unpinned}")).unwrap().set_string("", "Other").unwrap();
+        cu.create(format!(r"{ns}\{mega}"))
+            .unwrap()
+            .set_string("", "MEGA")
+            .unwrap();
+        cu.create(format!(r"{ns}\{unpinned}"))
+            .unwrap()
+            .set_string("", "Other")
+            .unwrap();
         let class = cu.create(format!(r"{base}\CLSID\{mega}")).unwrap();
         class.set_string("", "MEGA").unwrap();
         class.set_u32("System.IsPinnedToNameSpaceTree", 1).unwrap();
-        cu.create(format!(r"{base}\CLSID\{mega}\Instance\InitPropertyBag")).unwrap().set_string("TargetFolderPath", r"D:\Work\Projects").unwrap();
+        cu.create(format!(r"{base}\CLSID\{mega}\Instance\InitPropertyBag"))
+            .unwrap()
+            .set_string("TargetFolderPath", r"D:\Work\Projects")
+            .unwrap();
         let other = cu.create(format!(r"{base}\CLSID\{unpinned}")).unwrap();
         other.set_u32("System.IsPinnedToNameSpaceTree", 0).unwrap();
-        cu.create(format!(r"{base}\CLSID\{unpinned}\Instance\InitPropertyBag")).unwrap().set_string("TargetFolderPath", r"D:\Elsewhere").unwrap();
+        cu.create(format!(r"{base}\CLSID\{unpinned}\Instance\InitPropertyBag"))
+            .unwrap()
+            .set_string("TargetFolderPath", r"D:\Elsewhere")
+            .unwrap();
         let classes = cu.open(format!(r"{base}\CLSID")).unwrap();
         let got = pinned_in(cu, &ns, &classes);
         let _ = cu.remove_tree(r"Software\rustyfiles-test");
         assert_eq!(
             got,
-            [SyncRoot { name: "MEGA (Projects)".into(), path: PathBuf::from(r"D:\Work\Projects"), provider: "MEGA".into(), namespace: Some(mega.into()) }]
+            [SyncRoot {
+                name: "MEGA (Projects)".into(),
+                path: PathBuf::from(r"D:\Work\Projects"),
+                provider: "MEGA".into(),
+                namespace: Some(mega.into())
+            }]
         );
-        assert_eq!(got[0].shell_item().as_deref(), Some("::{11111111-2222-3333-4444-555555555555}"));
+        assert_eq!(
+            got[0].shell_item().as_deref(),
+            Some("::{11111111-2222-3333-4444-555555555555}")
+        );
     }
 
     #[test]
@@ -173,17 +259,43 @@ mod tests {
             namespace: namespace.map(Into::into),
         };
         let proton = "{098E20FC-E4CD-4D83-A719-7F5348048FFB}";
-        let roots = [place("Proton Drive - My files", r"C:\Users\a\Proton Drive\main\My files", Some(proton))];
+        let roots = [place(
+            "Proton Drive - My files",
+            r"C:\Users\a\Proton Drive\main\My files",
+            Some(proton),
+        )];
         let pinned = vec![
             // (the case of the letters differs between the two keys on some machines)
-            place("Proton Drive", r"C:\Users\a\Proton Drive\main", Some(proton.to_lowercase().as_str())),
-            place("MEGA (Projects)", r"D:\Work\Projects", Some("{11111111-2222-3333-4444-555555555555}")),
+            place(
+                "Proton Drive",
+                r"C:\Users\a\Proton Drive\main",
+                Some(proton.to_lowercase().as_str()),
+            ),
+            place(
+                "MEGA (Projects)",
+                r"D:\Work\Projects",
+                Some("{11111111-2222-3333-4444-555555555555}"),
+            ),
         ];
-        let kept: Vec<String> = without_root_items(pinned, &roots).into_iter().map(|p| p.name).collect();
+        let kept: Vec<String> = without_root_items(pinned, &roots)
+            .into_iter()
+            .map(|p| p.name)
+            .collect();
         assert_eq!(kept, ["MEGA (Projects)"]);
         // a root without an item of its own leaves every pinned folder where it was
         let bare = [place("pCloud", r"P:\", None)];
-        assert_eq!(without_root_items(vec![place("Box", r"C:\Users\a\Box", Some("{22222222-2222-3333-4444-555555555555}"))], &bare).len(), 1);
+        assert_eq!(
+            without_root_items(
+                vec![place(
+                    "Box",
+                    r"C:\Users\a\Box",
+                    Some("{22222222-2222-3333-4444-555555555555}")
+                )],
+                &bare
+            )
+            .len(),
+            1
+        );
     }
 
     #[test]
@@ -192,20 +304,35 @@ mod tests {
         assert_eq!(pinned_name("Box", "Box Drive", p), "Box Drive");
         assert_eq!(pinned_name("Nextcloud", " ", p), "Nextcloud");
         assert_eq!(pinned_name("", "", p), "Box");
-        assert_eq!(pinned_name("MEGA", "MEGA", std::path::Path::new(r"C:\Users\a\MEGA")), "MEGA");
+        assert_eq!(
+            pinned_name("MEGA", "MEGA", std::path::Path::new(r"C:\Users\a\MEGA")),
+            "MEGA"
+        );
     }
 
     #[test]
     fn an_id_has_a_provider_a_user_and_an_account() {
-        assert_eq!(id_parts("ProtonDrive!S-1-5-21-1-2-3-1001!user@proton.me"), ("ProtonDrive", "S-1-5-21-1-2-3-1001", "user@proton.me"));
-        assert_eq!(id_parts("OneDrive!S-1-5-21-1!Personal"), ("OneDrive", "S-1-5-21-1", "Personal"));
+        assert_eq!(
+            id_parts("ProtonDrive!S-1-5-21-1-2-3-1001!user@proton.me"),
+            ("ProtonDrive", "S-1-5-21-1-2-3-1001", "user@proton.me")
+        );
+        assert_eq!(
+            id_parts("OneDrive!S-1-5-21-1!Personal"),
+            ("OneDrive", "S-1-5-21-1", "Personal")
+        );
         assert_eq!(id_parts("Odd"), ("Odd", "", ""));
     }
 
     #[test]
     fn a_root_is_named_by_its_display_name_else_by_its_id() {
-        assert_eq!(shown_name(Some("Proton Drive"), "ProtonDrive!S-1!a@b"), "Proton Drive");
-        assert_eq!(shown_name(Some("  "), "ProtonDrive!S-1!a@b"), "ProtonDrive - a@b");
+        assert_eq!(
+            shown_name(Some("Proton Drive"), "ProtonDrive!S-1!a@b"),
+            "Proton Drive"
+        );
+        assert_eq!(
+            shown_name(Some("  "), "ProtonDrive!S-1!a@b"),
+            "ProtonDrive - a@b"
+        );
         assert_eq!(shown_name(None, "pCloud!S-1!"), "pCloud");
     }
 

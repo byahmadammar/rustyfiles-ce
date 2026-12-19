@@ -10,7 +10,8 @@ use serde::Deserialize;
 
 use crate::addons::{FileRef, Maker};
 
-pub const MANIFEST_URL: &str = "https://raw.githubusercontent.com/gelenmedya/rustyfiles/main/themes.json";
+pub const MANIFEST_URL: &str =
+    "https://raw.githubusercontent.com/gelenmedya/rustyfiles/main/themes.json";
 
 /// A `theme.toml` is a few KB of colours: a download that goes past this is not one, and is stopped.
 const MAX_FILE: u64 = 256 * 1024;
@@ -54,13 +55,21 @@ impl ThemeInfo {
 
 /// Reads the list (blocking: call it off the UI thread).
 pub fn fetch_list() -> Result<ThemeList, String> {
-    let from = std::env::var("RUSTYFILES_THEMES_MANIFEST").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| MANIFEST_URL.to_string());
-    serde_json::from_slice(&crate::addons::read_source_max(&from, MAX_LIST)?).map_err(|e| e.to_string())
+    let from = std::env::var("RUSTYFILES_THEMES_MANIFEST")
+        .ok()
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| MANIFEST_URL.to_string());
+    serde_json::from_slice(&crate::addons::read_source_max(&from, MAX_LIST)?)
+        .map_err(|e| e.to_string())
 }
 
 /// Whether an id may become a folder name (it was read from a list on the internet).
 fn valid_id(id: &str) -> bool {
-    !id.is_empty() && id.len() <= 64 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+    !id.is_empty()
+        && id.len() <= 64
+        && id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
 }
 
 /// Whether the theme `id` is in the themes folder `root`.
@@ -75,14 +84,23 @@ pub fn installed(id: &str) -> bool {
 
 /// Brings `info`'s `theme.toml` into `<root>\<id>\`: downloaded, checked against the list's SHA-256, read as a theme (a file that
 /// holds no colour is not one) and only then written. Blocking.
-pub fn install_in(root: &Path, info: &ThemeInfo, cancelled: &dyn Fn() -> bool) -> Result<PathBuf, String> {
+pub fn install_in(
+    root: &Path,
+    info: &ThemeInfo,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<PathBuf, String> {
     if !valid_id(&info.id) {
-        return Err(format!("the list names a theme id that is no plain name: {:?}", info.id));
+        return Err(format!(
+            "the list names a theme id that is no plain name: {:?}",
+            info.id
+        ));
     }
     std::fs::create_dir_all(root).map_err(|e| format!("{}: {e}", root.display()))?;
     let tmp = root.join(format!(".{}.download", info.id));
     let seen = std::cell::Cell::new(0u64);
-    let got = crate::addons::download(&info.file.url, &tmp, 0, &|n| seen.set(n), &|| cancelled() || seen.get() > MAX_FILE);
+    let got = crate::addons::download(&info.file.url, &tmp, 0, &|n| seen.set(n), &|| {
+        cancelled() || seen.get() > MAX_FILE
+    });
     let result = got.and_then(|sha| {
         if seen.get() > MAX_FILE {
             return Err("the file is far larger than a theme file: it was not installed".to_string());
@@ -102,7 +120,13 @@ pub fn install_in(root: &Path, info: &ThemeInfo, cancelled: &dyn Fn() -> bool) -
         Ok(folder)
     });
     let _ = std::fs::remove_file(&tmp);
-    result.map_err(|e| if e == "cancelled" && seen.get() > MAX_FILE { "the file is far larger than a theme file: it was not installed".to_string() } else { e })
+    result.map_err(|e| {
+        if e == "cancelled" && seen.get() > MAX_FILE {
+            "the file is far larger than a theme file: it was not installed".to_string()
+        } else {
+            e
+        }
+    })
 }
 
 /// Removes the theme folder `id` from `root`. Blocking.
@@ -123,7 +147,10 @@ mod tests {
     use sha2::{Digest, Sha256};
 
     fn sha_of(bytes: &[u8]) -> String {
-        Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
+        Sha256::digest(bytes)
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect()
     }
 
     fn repo_root() -> PathBuf {
@@ -157,21 +184,60 @@ mod tests {
     #[test]
     fn every_listed_theme_is_in_the_repository_with_its_sha256() {
         let bytes = std::fs::read(repo_root().join("themes.json")).unwrap();
-        assert!((bytes.len() as u64) < MAX_LIST / 2, "the list nears the size the app reads: raise MAX_LIST");
+        assert!(
+            (bytes.len() as u64) < MAX_LIST / 2,
+            "the list nears the size the app reads: raise MAX_LIST"
+        );
         let list: ThemeList = serde_json::from_slice(&bytes).unwrap();
         assert!(!list.themes.is_empty());
         for t in &list.themes {
             assert!(valid_id(&t.id), "{}", t.id);
             // (ours sit in themes\<id>, the community's converted ones in themes\zed\<id>)
-            let rel = if t.maker() == Maker::Community { format!("zed/{}", t.id) } else { t.id.clone() };
-            assert_eq!(t.file.url, format!("https://raw.githubusercontent.com/gelenmedya/rustyfiles/main/themes/{rel}/theme.toml"));
-            assert!(t.appearance.as_deref().is_none_or(|a| a == "dark" || a == "light"), "{}: appearance", t.id);
-            let bytes = std::fs::read(repo_root().join("themes").join(&rel).join("theme.toml")).unwrap_or_else(|e| panic!("{}: {e}", t.id));
-            assert_eq!(sha_of(&bytes), t.file.sha256, "{}: the list's SHA-256 is not the file's", t.id);
-            let (dark, light) = crate::themes::parse_colors(&crate::themes::toml_text(&bytes).unwrap()).unwrap();
-            assert!(!dark.is_empty() && !light.is_empty(), "{}: both tables", t.id);
-            assert!((2..=3).contains(&t.colors.len()), "{}: the preview strip", t.id);
-            assert!(t.colors.iter().all(|c| crate::themes::parse_hex(c).is_some()), "{}", t.id);
+            let rel = if t.maker() == Maker::Community {
+                format!("zed/{}", t.id)
+            } else {
+                t.id.clone()
+            };
+            assert_eq!(
+                t.file.url,
+                format!(
+                    "https://raw.githubusercontent.com/gelenmedya/rustyfiles/main/themes/{rel}/theme.toml"
+                )
+            );
+            assert!(
+                t.appearance
+                    .as_deref()
+                    .is_none_or(|a| a == "dark" || a == "light"),
+                "{}: appearance",
+                t.id
+            );
+            let bytes = std::fs::read(repo_root().join("themes").join(&rel).join("theme.toml"))
+                .unwrap_or_else(|e| panic!("{}: {e}", t.id));
+            assert_eq!(
+                sha_of(&bytes),
+                t.file.sha256,
+                "{}: the list's SHA-256 is not the file's",
+                t.id
+            );
+            let (dark, light) =
+                crate::themes::parse_colors(&crate::themes::toml_text(&bytes).unwrap()).unwrap();
+            assert!(
+                !dark.is_empty() && !light.is_empty(),
+                "{}: both tables",
+                t.id
+            );
+            assert!(
+                (2..=3).contains(&t.colors.len()),
+                "{}: the preview strip",
+                t.id
+            );
+            assert!(
+                t.colors
+                    .iter()
+                    .all(|c| crate::themes::parse_hex(c).is_some()),
+                "{}",
+                t.id
+            );
         }
     }
 
@@ -179,13 +245,24 @@ mod tests {
     /// from, and the list names its author.
     #[test]
     fn every_community_theme_has_its_licence_and_source_next_to_it() {
-        let list: ThemeList = serde_json::from_slice(&std::fs::read(repo_root().join("themes.json")).unwrap()).unwrap();
+        let list: ThemeList =
+            serde_json::from_slice(&std::fs::read(repo_root().join("themes.json")).unwrap())
+                .unwrap();
         for t in list.themes.iter().filter(|t| t.maker() == Maker::Community) {
             let dir = repo_root().join("themes").join("zed").join(&t.id);
-            let lic = std::fs::read_to_string(dir.join("LICENSE")).unwrap_or_else(|e| panic!("{}: no LICENSE: {e}", t.id));
-            assert!(lic.to_lowercase().contains("permission is hereby granted"), "{}: LICENSE is not the MIT text", t.id);
+            let lic = std::fs::read_to_string(dir.join("LICENSE"))
+                .unwrap_or_else(|e| panic!("{}: no LICENSE: {e}", t.id));
+            assert!(
+                lic.to_lowercase().contains("permission is hereby granted"),
+                "{}: LICENSE is not the MIT text",
+                t.id
+            );
             assert!(dir.join("SOURCE.txt").is_file(), "{}: no SOURCE.txt", t.id);
-            assert!(t.author.as_deref().is_some_and(|a| !a.trim().is_empty()), "{}: no author", t.id);
+            assert!(
+                t.author.as_deref().is_some_and(|a| !a.trim().is_empty()),
+                "{}: no author",
+                t.id
+            );
         }
     }
 
@@ -205,12 +282,22 @@ mod tests {
             version: "1".into(),
             description: String::new(),
             colors: vec![],
-            file: FileRef { url: src.display().to_string(), sha256: "00".repeat(32), size: 0 },
+            file: FileRef {
+                url: src.display().to_string(),
+                sha256: "00".repeat(32),
+                size: 0,
+            },
         };
         let err = install_in(&root, &info, &|| false).unwrap_err();
         assert!(err.contains("SHA-256"), "{err}");
-        assert!(!installed_in(&root, "demo"), "nothing is written from a wrong file");
-        assert!(!root.join(".demo.download").exists(), "and nothing is left over");
+        assert!(
+            !installed_in(&root, "demo"),
+            "nothing is written from a wrong file"
+        );
+        assert!(
+            !root.join(".demo.download").exists(),
+            "and nothing is left over"
+        );
         info.file.sha256 = sha_of(&bytes).to_uppercase();
         let folder = install_in(&root, &info, &|| false).unwrap();
         assert_eq!(std::fs::read(folder.join("theme.toml")).unwrap(), bytes);

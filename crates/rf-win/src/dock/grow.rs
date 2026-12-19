@@ -135,31 +135,61 @@ pub struct Spec {
 /// rectangle taken down to the island's bottom edge, and when the panel lines up with the island's anchored edge (it does, unless the
 /// screen is too narrow for it) the anchored corner of the island is a corner of it.
 pub fn grown_rect(island: Rect, panel: Rect) -> Rect {
-    Rect::new(island.left.min(panel.left), island.top.min(panel.top), island.right.max(panel.right), island.bottom.max(panel.bottom))
+    Rect::new(
+        island.left.min(panel.left),
+        island.top.min(panel.top),
+        island.right.max(panel.right),
+        island.bottom.max(panel.bottom),
+    )
 }
 
 fn frect(r: Rect) -> FRect {
-    [r.left as f32, r.top as f32, r.width() as f32, r.height() as f32]
+    [
+        r.left as f32,
+        r.top as f32,
+        r.width() as f32,
+        r.height() as f32,
+    ]
 }
 
 impl Spec {
     /// The growth of `island` into `panel` anchored by `corner`. Radii in device px.
-    pub fn new(island: Rect, panel: Rect, corner: Corner, radius_from: f32, radius_to: f32) -> Spec {
-        Spec { island, grown: grown_rect(island, panel), corner, radius_from: radius_from.max(0.0), radius_to: radius_to.max(0.0) }
+    pub fn new(
+        island: Rect,
+        panel: Rect,
+        corner: Corner,
+        radius_from: f32,
+        radius_to: f32,
+    ) -> Spec {
+        Spec {
+            island,
+            grown: grown_rect(island, panel),
+            corner,
+            radius_from: radius_from.max(0.0),
+            radius_to: radius_to.max(0.0),
+        }
     }
 
     /// Whether the island's anchored corner is also a corner of the grown glass (the "corner stays fixed" promise; false only when the
     /// panel had to be moved off the island's edge to fit the screen).
     pub fn corner_is_fixed(&self) -> bool {
         match self.corner {
-            Corner::BottomLeft => self.grown.left == self.island.left && self.grown.bottom == self.island.bottom,
-            Corner::BottomRight => self.grown.right == self.island.right && self.grown.bottom == self.island.bottom,
+            Corner::BottomLeft => {
+                self.grown.left == self.island.left && self.grown.bottom == self.island.bottom
+            }
+            Corner::BottomRight => {
+                self.grown.right == self.island.right && self.grown.bottom == self.island.bottom
+            }
         }
     }
 
     /// The frame at position `s` (0 the island, 1 the panel; anything else is cut to that).
     pub fn at(&self, s: f32) -> Frame {
-        let s = if s.is_finite() { s.clamp(0.0, 1.0) } else { 0.0 };
+        let s = if s.is_finite() {
+            s.clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
         let u = ease_out(s);
         let (a, b) = (frect(self.island), frect(self.grown));
         // each edge moves on its own, so an edge the two rectangles share does not move at all (`a + 0 * u` is exactly `a`)
@@ -168,7 +198,9 @@ impl Spec {
         let right = lerp(a[0] + a[2], b[0] + b[2], u);
         let bottom = lerp(a[1] + a[3], b[1] + b[3], u);
         let rect = [left, top, right - left, bottom - top];
-        let radius = lerp(self.radius_from, self.radius_to, u).min(rect[2].min(rect[3]) / 2.0).max(0.0);
+        let radius = lerp(self.radius_from, self.radius_to, u)
+            .min(rect[2].min(rect[3]) / 2.0)
+            .max(0.0);
         Frame {
             s,
             u,
@@ -180,7 +212,12 @@ impl Spec {
 
     /// A frame's glass in the panel window's own coordinates (the window is `grown`): x, y, w, h.
     pub fn in_window(&self, frame: &Frame) -> FRect {
-        [frame.rect[0] - self.grown.left as f32, frame.rect[1] - self.grown.top as f32, frame.rect[2], frame.rect[3]]
+        [
+            frame.rect[0] - self.grown.left as f32,
+            frame.rect[1] - self.grown.top as f32,
+            frame.rect[2],
+            frame.rect[3],
+        ]
     }
 }
 
@@ -218,13 +255,21 @@ pub struct Motion {
 impl Motion {
     /// At rest as the island.
     pub const fn closed() -> Motion {
-        Motion { s0: 0.0, t0: 0, open: false }
+        Motion {
+            s0: 0.0,
+            t0: 0,
+            open: false,
+        }
     }
 
     /// The position at `now`.
     pub fn s_at(&self, now: u64) -> f32 {
         let dt = now.saturating_sub(self.t0) as f32;
-        if self.open { (self.s0 + dt / OPEN_MS as f32).min(1.0) } else { (self.s0 - dt / CLOSE_MS as f32).max(0.0) }
+        if self.open {
+            (self.s0 + dt / OPEN_MS as f32).min(1.0)
+        } else {
+            (self.s0 - dt / CLOSE_MS as f32).max(0.0)
+        }
     }
 
     /// Turns towards the panel from wherever it is (with `animate` false: it is there at once).
@@ -254,7 +299,11 @@ impl Motion {
     /// Milliseconds until it arrives (0 when it has).
     pub fn remaining_ms(&self, now: u64) -> u32 {
         let s = self.s_at(now);
-        if self.open { ((1.0 - s) * OPEN_MS as f32).ceil() as u32 } else { (s * CLOSE_MS as f32).ceil() as u32 }
+        if self.open {
+            ((1.0 - s) * OPEN_MS as f32).ceil() as u32
+        } else {
+            (s * CLOSE_MS as f32).ceil() as u32
+        }
     }
 }
 
@@ -285,16 +334,33 @@ pub fn arm_done(engine: Engine, waited_ms: u64) -> bool {
 /// border are put away while it is part of a growth (`on`), and given back for an ordinary panel (`off`). Ignored before Windows 11.
 pub fn set_frameless(hwnd: isize, on: bool) {
     use windows::Win32::Foundation::HWND;
-    use windows::Win32::Graphics::Dwm::{DWMWA_BORDER_COLOR, DWMWA_COLOR_DEFAULT, DWMWA_COLOR_NONE, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND, DWMWCP_ROUND, DwmSetWindowAttribute};
+    use windows::Win32::Graphics::Dwm::{
+        DWMWA_BORDER_COLOR, DWMWA_COLOR_DEFAULT, DWMWA_COLOR_NONE, DWMWA_WINDOW_CORNER_PREFERENCE,
+        DWMWCP_DONOTROUND, DWMWCP_ROUND, DwmSetWindowAttribute,
+    };
     if hwnd == 0 {
         return;
     }
     let h = HWND(hwnd as *mut _);
     let corners = if on { DWMWCP_DONOTROUND } else { DWMWCP_ROUND };
-    let border: u32 = if on { DWMWA_COLOR_NONE } else { DWMWA_COLOR_DEFAULT };
+    let border: u32 = if on {
+        DWMWA_COLOR_NONE
+    } else {
+        DWMWA_COLOR_DEFAULT
+    };
     unsafe {
-        let _ = DwmSetWindowAttribute(h, DWMWA_WINDOW_CORNER_PREFERENCE, &corners as *const _ as _, size_of_val(&corners) as u32);
-        let _ = DwmSetWindowAttribute(h, DWMWA_BORDER_COLOR, &border as *const u32 as _, size_of::<u32>() as u32);
+        let _ = DwmSetWindowAttribute(
+            h,
+            DWMWA_WINDOW_CORNER_PREFERENCE,
+            &corners as *const _ as _,
+            size_of_val(&corners) as u32,
+        );
+        let _ = DwmSetWindowAttribute(
+            h,
+            DWMWA_BORDER_COLOR,
+            &border as *const u32 as _,
+            size_of::<u32>() as u32,
+        );
     }
 }
 
@@ -408,10 +474,24 @@ impl Resize {
     /// From the glass as it is now (`glass`: x, y, w, h) with its edges moving at `vel`, to the rectangle `to`.
     pub fn start(glass: FRect, vel: [f32; 4], to: Rect, now_ms: u64) -> Resize {
         let (from, to) = (edges(glass), edges_of(to));
-        let off = [from[0] - to[0], from[1] - to[1], from[2] - to[2], from[3] - to[3]];
+        let off = [
+            from[0] - to[0],
+            from[1] - to[1],
+            from[2] - to[2],
+            from[3] - to[3],
+        ];
         let vel = vel.map(|v| if v.is_finite() { v } else { 0.0 });
-        let settle = (0..4).map(|i| Self::spring().settle_ms(off[i], vel[i], 0.4)).fold(0.0f32, f32::max).ceil().min(3_000.0) as u32;
-        Resize { off, vel, started_ms: now_ms, settle_ms: settle }
+        let settle = (0..4)
+            .map(|i| Self::spring().settle_ms(off[i], vel[i], 0.4))
+            .fold(0.0f32, f32::max)
+            .ceil()
+            .min(3_000.0) as u32;
+        Resize {
+            off,
+            vel,
+            started_ms: now_ms,
+            settle_ms: settle,
+        }
     }
 
     /// The glass at `now_ms` on its way to `to` (x, y, w, h; never thinner than nothing) and how fast its edges move.
@@ -431,7 +511,10 @@ impl Resize {
                 e[i] = to[i];
             }
         }
-        ([e[0], e[1], (e[2] - e[0]).max(0.0), (e[3] - e[1]).max(0.0)], v)
+        (
+            [e[0], e[1], (e[2] - e[0]).max(0.0), (e[3] - e[1]).max(0.0)],
+            v,
+        )
     }
 
     /// It has arrived.
@@ -456,7 +539,12 @@ impl Resize {
             lo[i] = from[i].min(to_e[i]).min(past);
             hi[i] = from[i].max(to_e[i]).max(past);
         }
-        Rect::new(lo[0].floor() as i32, lo[1].floor() as i32, hi[2].ceil() as i32, hi[3].ceil() as i32)
+        Rect::new(
+            lo[0].floor() as i32,
+            lo[1].floor() as i32,
+            hi[2].ceil() as i32,
+            hi[3].ceil() as i32,
+        )
     }
 }
 
@@ -479,7 +567,11 @@ pub struct Run {
 
 impl Run {
     pub const fn new(animate: bool) -> Run {
-        Run { phase: Phase::Arming, motion: Motion::closed(), animate }
+        Run {
+            phase: Phase::Arming,
+            motion: Motion::closed(),
+            animate,
+        }
     }
 
     /// The position along the motion: the island until the clock runs and once it is home, the clock's own while it runs.
@@ -520,7 +612,10 @@ impl Run {
             Phase::Running if !self.motion.is_opening() => {
                 let from = self.motion.s_at(now);
                 self.motion.open(now, animate);
-                Again::TurnedBack { from, remaining_ms: self.motion.remaining_ms(now) }
+                Again::TurnedBack {
+                    from,
+                    remaining_ms: self.motion.remaining_ms(now),
+                }
             }
             _ => Again::Same,
         }
@@ -540,7 +635,10 @@ impl Run {
         }
         let from = self.motion.s_at(now);
         self.motion.close(now, self.animate);
-        Shrink::Shrinking { from, remaining_ms: self.motion.remaining_ms(now) }
+        Shrink::Shrinking {
+            from,
+            remaining_ms: self.motion.remaining_ms(now),
+        }
     }
 
     /// How opaque the plain wash over the panel's glass is (the dark or light tint the panel puts over its glass to read well on it).
@@ -565,7 +663,10 @@ impl Run {
     /// 0x1C1C1E at 82 %, `Run::wash_alpha`'s "a glass that never came" case) over the growing shape: one opaque dark box before the
     /// first glass frame. The decision is made from one source now, the one the clock waited for.
     pub fn wash(&self, u: f32, engine_running: bool) -> Wash {
-        Wash { alpha: self.wash_alpha(u, !engine_running), plain: !engine_running }
+        Wash {
+            alpha: self.wash_alpha(u, !engine_running),
+            plain: !engine_running,
+        }
     }
 
     /// The deadline of a motion.
@@ -574,7 +675,9 @@ impl Run {
             return Arrival::Idle;
         }
         if !self.motion.settled(now) {
-            return Arrival::Late { remaining_ms: self.motion.remaining_ms(now) };
+            return Arrival::Late {
+                remaining_ms: self.motion.remaining_ms(now),
+            };
         }
         if self.motion.is_opening() {
             Arrival::Opened
@@ -595,28 +698,57 @@ mod tests {
     }
 
     fn fr(r: Rect) -> FRect {
-        [r.left as f32, r.top as f32, r.width() as f32, r.height() as f32]
+        [
+            r.left as f32,
+            r.top as f32,
+            r.width() as f32,
+            r.height() as f32,
+        ]
     }
 
     #[test]
     fn a_standing_glass_goes_to_its_new_size_on_a_spring_and_its_anchored_edges_never_move() {
         let (tall, short) = (glass_of(600), glass_of(200));
         let r = Resize::start(fr(tall), [0.0; 4], short, 1_000);
-        assert_eq!(r.glass(short, 1_000).0, fr(tall), "it starts where the glass is");
+        assert_eq!(
+            r.glass(short, 1_000).0,
+            fr(tall),
+            "it starts where the glass is"
+        );
         let mut swung_past = false;
         let mut last_top = 700.0f32;
         for ms in (0..=u64::from(r.settle_ms)).step_by(4) {
             let (g, _) = r.glass(short, 1_000 + ms);
             // the left, the right and the bottom are shared by both sizes: exactly where they were, at every moment
-            assert_eq!((g[0], g[0] + g[2], g[1] + g[3]), (1500.0, 1880.0, 1300.0), "at {ms} ms");
+            assert_eq!(
+                (g[0], g[0] + g[2], g[1] + g[3]),
+                (1500.0, 1880.0, 1300.0),
+                "at {ms} ms"
+            );
             swung_past |= g[1] > 1100.0;
             last_top = g[1];
         }
-        assert!(swung_past, "a spring: it goes a little past its place before it rests");
-        assert!((last_top - 1100.0).abs() < 0.5, "and rests in its place ({last_top})");
-        assert!(r.done(1_000 + u64::from(r.settle_ms)) && !r.done(1_000 + u64::from(r.settle_ms) / 2));
-        assert_eq!(r.glass(short, 99_000), (fr(short), [0.0; 4]), "arrived: exactly the new size, at rest");
-        assert!(r.settle_ms > 200 && r.settle_ms < 1_500, "{} ms", r.settle_ms);
+        assert!(
+            swung_past,
+            "a spring: it goes a little past its place before it rests"
+        );
+        assert!(
+            (last_top - 1100.0).abs() < 0.5,
+            "and rests in its place ({last_top})"
+        );
+        assert!(
+            r.done(1_000 + u64::from(r.settle_ms)) && !r.done(1_000 + u64::from(r.settle_ms) / 2)
+        );
+        assert_eq!(
+            r.glass(short, 99_000),
+            (fr(short), [0.0; 4]),
+            "arrived: exactly the new size, at rest"
+        );
+        assert!(
+            r.settle_ms > 200 && r.settle_ms < 1_500,
+            "{} ms",
+            r.settle_ms
+        );
     }
 
     #[test]
@@ -625,17 +757,32 @@ mod tests {
         for (from, to) in [(tall, short), (short, tall)] {
             let window = Resize::window(fr(from), to);
             // (wider than neither, and it ends at the island's bottom edge)
-            assert_eq!((window.left, window.right, window.bottom), (1500, 1880, 1300));
+            assert_eq!(
+                (window.left, window.right, window.bottom),
+                (1500, 1880, 1300)
+            );
             let r = Resize::start(fr(from), [0.0; 4], to, 0);
             for ms in (0..=u64::from(r.settle_ms)).step_by(3) {
                 let (g, _) = r.glass(to, ms);
-                assert!(g[1] >= window.top as f32, "at {ms} ms the glass's top {} is above the window's {}", g[1], window.top);
-                assert_eq!(glass_in(g, window), g, "nothing of it is outside the window");
+                assert!(
+                    g[1] >= window.top as f32,
+                    "at {ms} ms the glass's top {} is above the window's {}",
+                    g[1],
+                    window.top
+                );
+                assert_eq!(
+                    glass_in(g, window),
+                    g,
+                    "nothing of it is outside the window"
+                );
             }
         }
         // growing: the window is a little taller than the grown glass (the swing), never smaller
         let window = Resize::window(fr(short), tall);
-        assert!(window.top < tall.top && tall.top - window.top <= 20, "{window:?}");
+        assert!(
+            window.top < tall.top && tall.top - window.top <= 20,
+            "{window:?}"
+        );
         // shrinking: it keeps the taller rectangle
         assert_eq!(Resize::window(fr(tall), short).top, tall.top);
     }
@@ -668,10 +815,34 @@ mod tests {
     fn setup(dpi: f32, size_factor: f32, side: Side) -> (Rect, Rect, Spec) {
         let work = Rect::new(0, 0, 2560, 1440 - (48.0 * dpi).round() as i32);
         let unit = size::unit(dpi, size_factor);
-        let isl = layout::islands(work, unit, Widths { left: 330.0, middle: 600.0, right: 280.0 });
-        let island = if side == Side::Left { isl.left } else { isl.right };
-        let panel_rect = panel::place(island, (startpage::PANEL_W, startpage::PANEL_MAX_H), dpi, side, work);
-        let spec = Spec::new(island, panel_rect, side.into(), layout::radius() * unit, 8.0 * dpi);
+        let isl = layout::islands(
+            work,
+            unit,
+            Widths {
+                left: 330.0,
+                middle: 600.0,
+                right: 280.0,
+            },
+        );
+        let island = if side == Side::Left {
+            isl.left
+        } else {
+            isl.right
+        };
+        let panel_rect = panel::place(
+            island,
+            (startpage::PANEL_W, startpage::PANEL_MAX_H),
+            dpi,
+            side,
+            work,
+        );
+        let spec = Spec::new(
+            island,
+            panel_rect,
+            side.into(),
+            layout::radius() * unit,
+            8.0 * dpi,
+        );
         (island, panel_rect, spec)
     }
 
@@ -681,27 +852,43 @@ mod tests {
             for f in DockSize::ALL.map(DockSize::factor) {
                 for side in [Side::Left, Side::Right] {
                     let (island, panel_rect, spec) = setup(dpi, f, side);
-                    assert!(spec.grown.covers(&island) && spec.grown.covers(&panel_rect), "{dpi} {f} {side:?}");
-                    assert_eq!(spec.grown.top, panel_rect.top, "the panel's top is the glass's top");
-                    assert_eq!(spec.grown.bottom, island.bottom, "the island's bottom edge is the glass's bottom edge");
+                    assert!(
+                        spec.grown.covers(&island) && spec.grown.covers(&panel_rect),
+                        "{dpi} {f} {side:?}"
+                    );
+                    assert_eq!(
+                        spec.grown.top, panel_rect.top,
+                        "the panel's top is the glass's top"
+                    );
+                    assert_eq!(
+                        spec.grown.bottom, island.bottom,
+                        "the island's bottom edge is the glass's bottom edge"
+                    );
                     assert!(spec.corner_is_fixed(), "{dpi} {f} {side:?}: {spec:?}");
                     assert_eq!(spec.grown.width(), panel_rect.width().max(island.width()));
                     // the gap between the panel and the island is inside the glass
-                    assert_eq!(spec.grown.height(), panel_rect.height() + layout::px(GAP, dpi) + island.height());
+                    assert_eq!(
+                        spec.grown.height(),
+                        panel_rect.height() + layout::px(GAP, dpi) + island.height()
+                    );
                 }
             }
         }
     }
 
     #[test]
-    fn at_the_dock_sizes_and_scales_the_glass_starts_as_the_island_and_ends_as_the_grown_rectangle() {
+    fn at_the_dock_sizes_and_scales_the_glass_starts_as_the_island_and_ends_as_the_grown_rectangle()
+    {
         for dpi in DPIS {
             for s in DockSize::ALL {
                 for side in [Side::Left, Side::Right] {
                     let (island, _, spec) = setup(dpi, s.factor(), side);
                     let first = spec.at(0.0);
                     assert_eq!(first.rect, frect(island), "{dpi} {s:?} {side:?}");
-                    assert_eq!(first.radius, spec.radius_from.min(island.height() as f32 / 2.0));
+                    assert_eq!(
+                        first.radius,
+                        spec.radius_from.min(island.height() as f32 / 2.0)
+                    );
                     assert_eq!(first.content, 0.0);
                     let last = spec.at(1.0);
                     assert_eq!(last.rect, frect(spec.grown));
@@ -722,16 +909,49 @@ mod tests {
                     let f = spec.at(i as f32 / 1000.0);
                     let [x, y, w, h] = f.rect;
                     match spec.corner {
-                        Corner::BottomLeft => assert_eq!((x, y + h), (island.left as f32, island.bottom as f32), "s={}", f.s),
-                        Corner::BottomRight => assert_eq!((x + w, y + h), (island.right as f32, island.bottom as f32), "s={}", f.s),
+                        Corner::BottomLeft => assert_eq!(
+                            (x, y + h),
+                            (island.left as f32, island.bottom as f32),
+                            "s={}",
+                            f.s
+                        ),
+                        Corner::BottomRight => assert_eq!(
+                            (x + w, y + h),
+                            (island.right as f32, island.bottom as f32),
+                            "s={}",
+                            f.s
+                        ),
                     }
-                    assert!(w >= prev.rect[2] - 1e-3 && h >= prev.rect[3] - 1e-3, "it only grows: s={}", f.s);
+                    assert!(
+                        w >= prev.rect[2] - 1e-3 && h >= prev.rect[3] - 1e-3,
+                        "it only grows: s={}",
+                        f.s
+                    );
                     // always inside the grown rectangle (the window)
-                    assert!(x >= spec.grown.left as f32 - 1e-3 && y >= spec.grown.top as f32 - 1e-3, "s={}", f.s);
-                    assert!(x + w <= spec.grown.right as f32 + 1e-3 && y + h <= spec.grown.bottom as f32 + 1e-3, "s={}", f.s);
+                    assert!(
+                        x >= spec.grown.left as f32 - 1e-3 && y >= spec.grown.top as f32 - 1e-3,
+                        "s={}",
+                        f.s
+                    );
+                    assert!(
+                        x + w <= spec.grown.right as f32 + 1e-3
+                            && y + h <= spec.grown.bottom as f32 + 1e-3,
+                        "s={}",
+                        f.s
+                    );
                     // the radius goes from the island's to the panel's and never leaves that range or half the short side
-                    let (lo, hi) = (spec.radius_from.min(spec.radius_to), spec.radius_from.max(spec.radius_to));
-                    assert!(f.radius >= lo.min(h / 2.0) - 1e-3 && f.radius <= hi + 1e-3 && f.radius <= w.min(h) / 2.0 + 1e-3, "s={} r={}", f.s, f.radius);
+                    let (lo, hi) = (
+                        spec.radius_from.min(spec.radius_to),
+                        spec.radius_from.max(spec.radius_to),
+                    );
+                    assert!(
+                        f.radius >= lo.min(h / 2.0) - 1e-3
+                            && f.radius <= hi + 1e-3
+                            && f.radius <= w.min(h) / 2.0 + 1e-3,
+                        "s={} r={}",
+                        f.s,
+                        f.radius
+                    );
                     prev = f;
                 }
             }
@@ -742,7 +962,11 @@ mod tests {
     fn the_glass_leaves_fast_and_arrives_gently() {
         let (_, _, spec) = setup(1.0, 1.0, Side::Left);
         let early = spec.at(0.25);
-        assert!(early.u > 0.55, "ease out: a quarter of the time is more than half of the way ({})", early.u);
+        assert!(
+            early.u > 0.55,
+            "ease out: a quarter of the time is more than half of the way ({})",
+            early.u
+        );
         let mid = spec.at(0.5);
         assert!(mid.u > 0.85);
         let (a, b) = (spec.at(0.9).u, spec.at(1.0).u);
@@ -752,7 +976,11 @@ mod tests {
         assert!((0..=100).all(|i| spec.at(i as f32 / 100.0).u <= 1.0));
         assert_eq!(spec.at(-3.0), spec.at(0.0));
         assert_eq!(spec.at(7.0), spec.at(1.0));
-        assert_eq!(spec.at(f32::NAN), spec.at(0.0), "not a number is the island");
+        assert_eq!(
+            spec.at(f32::NAN),
+            spec.at(0.0),
+            "not a number is the island"
+        );
     }
 
     #[test]
@@ -764,7 +992,11 @@ mod tests {
             assert!(f.content >= last_content - 1e-6);
             last_content = f.content;
             if f.s <= CONTENT_FADE_START {
-                assert_eq!(f.content, 0.0, "nothing of the panel before the middle: s={}", f.s);
+                assert_eq!(
+                    f.content, 0.0,
+                    "nothing of the panel before the middle: s={}",
+                    f.s
+                );
             }
         }
         assert!(spec.at(0.75).content > 0.0 && spec.at(0.75).content < 1.0);
@@ -856,25 +1088,53 @@ mod tests {
                     let f = spec.at(s);
                     (hit::parts(spec.in_window(&f), f.radius, &[], w, h), f)
                 };
-                let inside = |p: &[hit::Part], x: i32, y: i32| hit::takes_pointer(p, x - spec.grown.left, y - spec.grown.top);
+                let inside = |p: &[hit::Part], x: i32, y: i32| {
+                    hit::takes_pointer(p, x - spec.grown.left, y - spec.grown.top)
+                };
                 // the first frame: the island's centre is the island's, a point in the panel's rectangle above it is not
                 let (p0, _) = parts(0.0);
-                let (cx, cy) = ((island.left + island.right) / 2, (island.top + island.bottom) / 2);
+                let (cx, cy) = (
+                    (island.left + island.right) / 2,
+                    (island.top + island.bottom) / 2,
+                );
                 assert!(inside(&p0, cx, cy));
-                assert!(!inside(&p0, cx, panel_rect.top + 40), "{dpi} {side:?}: the panel is not there yet");
-                assert!(!inside(&p0, cx, island.top - 6), "the gap is not the island's");
+                assert!(
+                    !inside(&p0, cx, panel_rect.top + 40),
+                    "{dpi} {side:?}: the panel is not there yet"
+                );
+                assert!(
+                    !inside(&p0, cx, island.top - 6),
+                    "the gap is not the island's"
+                );
                 // the last frame: all of the panel and the island's row; the window's corner is cut
                 let (p1, _) = parts(1.0);
-                assert!(inside(&p1, cx, panel_rect.top + 40) && inside(&p1, cx, cy) && inside(&p1, cx, island.top - 6));
-                assert!(!inside(&p1, spec.grown.left, spec.grown.top), "the rounded corner lets the pointer through");
+                assert!(
+                    inside(&p1, cx, panel_rect.top + 40)
+                        && inside(&p1, cx, cy)
+                        && inside(&p1, cx, island.top - 6)
+                );
+                assert!(
+                    !inside(&p1, spec.grown.left, spec.grown.top),
+                    "the rounded corner lets the pointer through"
+                );
                 // in between: the centre of the glass is the glass's, the middle of the rectangle's top edge a pixel above it is not
                 for i in 1..100 {
                     let (p, f) = parts(i as f32 / 100.0);
-                    let (mx, my) = ((f.rect[0] + f.rect[2] / 2.0) as i32, (f.rect[1] + f.rect[3] / 2.0) as i32);
+                    let (mx, my) = (
+                        (f.rect[0] + f.rect[2] / 2.0) as i32,
+                        (f.rect[1] + f.rect[3] / 2.0) as i32,
+                    );
                     assert!(inside(&p, mx, my), "{dpi} {side:?} s={}", f.s);
-                    assert!(!inside(&p, mx, f.rect[1] as i32 - 4), "{dpi} {side:?} s={}: above the glass is not ours", f.s);
+                    assert!(
+                        !inside(&p, mx, f.rect[1] as i32 - 4),
+                        "{dpi} {side:?} s={}: above the glass is not ours",
+                        f.s
+                    );
                     let b = hit::bounds(&p).unwrap();
-                    assert!(Rect::new(0, 0, w, h).covers(&b), "the region stays inside the window");
+                    assert!(
+                        Rect::new(0, 0, w, h).covers(&b),
+                        "the region stays inside the window"
+                    );
                 }
             }
         }
@@ -887,11 +1147,30 @@ mod tests {
         let reaches = |width: i32, dpi: f32, size_factor: f32| {
             let work = Rect::new(0, 0, width, 1080 - (48.0 * dpi).round() as i32);
             let unit = size::unit(dpi, size_factor);
-            let isl = layout::islands(work, unit, Widths { left: 330.0, middle: 600.0, right: 280.0 });
-            let panel_rect = panel::place(isl.left, (startpage::PANEL_W, startpage::PANEL_MAX_H), dpi, Side::Left, work);
+            let isl = layout::islands(
+                work,
+                unit,
+                Widths {
+                    left: 330.0,
+                    middle: 600.0,
+                    right: 280.0,
+                },
+            );
+            let panel_rect = panel::place(
+                isl.left,
+                (startpage::PANEL_W, startpage::PANEL_MAX_H),
+                dpi,
+                Side::Left,
+                work,
+            );
             let grown = grown_rect(isl.left, panel_rect);
             let margin = layout::px(GAP, dpi);
-            (reaches_other_island(grown, isl.middle, margin), reaches_other_island(grown, isl.right, margin), grown, isl.middle)
+            (
+                reaches_other_island(grown, isl.middle, margin),
+                reaches_other_island(grown, isl.right, margin),
+                grown,
+                isl.middle,
+            )
         };
         // 1920 x 1080 at 125 %: the glass is 803 px wide from x = 15, the middle island begins at x = 585 (the reviewer's numbers)
         let (middle, _, grown, mid) = reaches(1920, 1.25, 1.0);
@@ -906,31 +1185,63 @@ mod tests {
         assert!(!reaches_other_island(any, Rect::default(), 8));
         // a neighbour a little further than the margin is not reached, one inside the margin is
         let grown = Rect::new(10, 600, 650, 1380);
-        assert!(!reaches_other_island(grown, Rect::new(700, 1330, 1300, 1380), 8));
-        assert!(reaches_other_island(grown, Rect::new(655, 1330, 1300, 1380), 8));
-        assert!(!reaches_other_island(grown, Rect::new(655, 1330, 1300, 1380), 0));
+        assert!(!reaches_other_island(
+            grown,
+            Rect::new(700, 1330, 1300, 1380),
+            8
+        ));
+        assert!(reaches_other_island(
+            grown,
+            Rect::new(655, 1330, 1300, 1380),
+            8
+        ));
+        assert!(!reaches_other_island(
+            grown,
+            Rect::new(655, 1330, 1300, 1380),
+            0
+        ));
     }
 
     #[test]
     fn a_growth_runs_its_life_arming_running_home() {
         let mut r = Run::new(true);
-        assert_eq!((r.phase, r.s_at(5_000), r.moving(5_000), r.is_opening()), (Phase::Arming, 0.0, false, false), "the island until the glass runs");
+        assert_eq!(
+            (r.phase, r.s_at(5_000), r.moving(5_000), r.is_opening()),
+            (Phase::Arming, 0.0, false, false),
+            "the island until the glass runs"
+        );
         assert_eq!(r.start(1_000), 220);
         assert_eq!(r.phase, Phase::Running);
         assert!(r.moving(1_100) && r.is_opening() && !r.is_closing());
         assert_eq!(r.settle(1_100), Arrival::Late { remaining_ms: 120 });
         assert_eq!(r.settle(1_220), Arrival::Opened);
-        assert!(!r.moving(1_220) && r.phase == Phase::Running, "opened: nothing asks for another frame, the phase stays");
+        assert!(
+            !r.moving(1_220) && r.phase == Phase::Running,
+            "opened: nothing asks for another frame, the phase stays"
+        );
         assert_eq!(r.s_at(9_999), 1.0);
         // put away: the clock turns, the window stays until it has arrived and the deadline has seen it
-        assert_eq!(r.begin_close(2_000), Shrink::Shrinking { from: 1.0, remaining_ms: 160 });
+        assert_eq!(
+            r.begin_close(2_000),
+            Shrink::Shrinking {
+                from: 1.0,
+                remaining_ms: 160
+            }
+        );
         assert!(r.is_closing() && r.moving(2_100));
         assert_eq!(r.settle(2_100), Arrival::Late { remaining_ms: 60 });
         assert_eq!(r.phase, Phase::Running);
         assert_eq!(r.settle(2_160), Arrival::Home);
-        assert_eq!((r.phase, r.s_at(2_160), r.moving(2_160)), (Phase::Closed, 0.0, false));
+        assert_eq!(
+            (r.phase, r.s_at(2_160), r.moving(2_160)),
+            (Phase::Closed, 0.0, false)
+        );
         assert_eq!(r.settle(2_500), Arrival::Idle, "nothing ends twice");
-        assert_eq!(r.begin_close(2_500), Shrink::Nothing, "home already: the window may go at once");
+        assert_eq!(
+            r.begin_close(2_500),
+            Shrink::Nothing,
+            "home already: the window may go at once"
+        );
     }
 
     /// Pressed again while it shrinks: it turns round from where it is, and the glass is where it was a moment ago.
@@ -950,11 +1261,18 @@ mod tests {
         match again {
             Again::TurnedBack { from, remaining_ms } => {
                 assert_eq!(from, at_turn);
-                assert_eq!(remaining_ms, 110, "the rest of the way up is the rest of 220 ms");
+                assert_eq!(
+                    remaining_ms, 110,
+                    "the rest of the way up is the rest of 220 ms"
+                );
             }
             other => panic!("{other:?}"),
         }
-        assert_eq!(r.reopen(1_081, true), Again::Same, "pressed while it opens: nothing turns");
+        assert_eq!(
+            r.reopen(1_081, true),
+            Again::Same,
+            "pressed while it opens: nothing turns"
+        );
         assert_eq!(r.settle(1_190), Arrival::Opened);
         // it had come home and the window was about to go when the button was pressed: it starts again from the island
         let mut h = Run::new(true);
@@ -978,12 +1296,19 @@ mod tests {
     /// With animations off the glass is the panel in one frame and the island in one frame, and the island still gets its glass back
     /// in the deadline BEFORE the window goes (not after it: a window hidden first leaves the island with no glass for a frame).
     #[test]
-    fn with_animations_off_it_is_there_in_one_frame_and_the_island_gets_its_glass_back_before_the_window_goes() {
+    fn with_animations_off_it_is_there_in_one_frame_and_the_island_gets_its_glass_back_before_the_window_goes()
+     {
         let mut r = Run::new(false);
         assert_eq!(r.start(100), 0);
         assert_eq!((r.s_at(100), r.moving(100)), (1.0, false));
         assert_eq!(r.settle(100), Arrival::Opened);
-        assert_eq!(r.begin_close(300), Shrink::Shrinking { from: 1.0, remaining_ms: 0 });
+        assert_eq!(
+            r.begin_close(300),
+            Shrink::Shrinking {
+                from: 1.0,
+                remaining_ms: 0
+            }
+        );
         assert_eq!((r.s_at(300), r.moving(300)), (0.0, false));
         assert_eq!(r.phase, Phase::Running, "home is for the deadline to say");
         assert_eq!(r.settle(325), Arrival::Home);
@@ -997,10 +1322,22 @@ mod tests {
         let (_, _, spec) = setup(1.0, 1.0, Side::Left);
         let mut r = Run::new(true);
         let u = |s: f32| spec.at(s).u;
-        assert_eq!(r.wash_alpha(u(0.0), false), 0.0, "arming: the panel's fill is not drawn behind the island");
-        assert_eq!(r.wash_alpha(u(0.0), true), 0.0, "not even the plain fill of a glass that has not come yet");
+        assert_eq!(
+            r.wash_alpha(u(0.0), false),
+            0.0,
+            "arming: the panel's fill is not drawn behind the island"
+        );
+        assert_eq!(
+            r.wash_alpha(u(0.0), true),
+            0.0,
+            "not even the plain fill of a glass that has not come yet"
+        );
         r.start(0);
-        assert_eq!(r.wash_alpha(u(0.0), false), 0.0, "the first frame of the motion is the island's glass");
+        assert_eq!(
+            r.wash_alpha(u(0.0), false),
+            0.0,
+            "the first frame of the motion is the island's glass"
+        );
         let mut last = 0.0;
         for i in 0..=100 {
             let a = r.wash_alpha(u(i as f32 / 100.0), false);
@@ -1008,11 +1345,19 @@ mod tests {
             last = a;
         }
         assert_eq!(last, 1.0, "the panel as it always was");
-        assert_eq!(r.wash_alpha(u(0.3), true), 1.0, "a glass that never came: the plain fill is all there is");
+        assert_eq!(
+            r.wash_alpha(u(0.3), true),
+            1.0,
+            "a glass that never came: the plain fill is all there is"
+        );
         r.begin_close(0);
         r.settle(160);
         assert_eq!(r.phase, Phase::Closed);
-        assert_eq!(r.wash_alpha(u(0.0), false), 0.0, "home: the island's glass is back, the wash is gone");
+        assert_eq!(
+            r.wash_alpha(u(0.0), false),
+            0.0,
+            "home: the island's glass is back, the wash is gone"
+        );
     }
 
     /// What the wash is at each moment of the motion for a running glass (thin, coming in with the growth) and for none (plain, whole).
@@ -1023,23 +1368,54 @@ mod tests {
         let (_, _, spec) = setup(1.0, 1.0, Side::Left);
         let mut r = Run::new(true);
         // the glass has not come: nothing is drawn behind the island, plain or not
-        assert_eq!(r.wash(spec.at(0.0).u, false), Wash { alpha: 0.0, plain: true });
+        assert_eq!(
+            r.wash(spec.at(0.0).u, false),
+            Wash {
+                alpha: 0.0,
+                plain: true
+            }
+        );
         r.start(1_000);
         // the clock has just started because the engine runs: every frame of the motion is a thin wash that comes in with the growth
         for i in 0..=100 {
             let w = r.wash(spec.at(i as f32 / 100.0).u, true);
-            assert!(!w.plain, "i={i}: the engine runs, so the dense fill must never be painted");
+            assert!(
+                !w.plain,
+                "i={i}: the engine runs, so the dense fill must never be painted"
+            );
             assert!(w.alpha <= 1.0 && w.alpha >= 0.0);
         }
-        assert_eq!(r.wash(spec.at(0.0).u, true), Wash { alpha: 0.0, plain: false }, "the first frame is the island's glass, nothing over it");
+        assert_eq!(
+            r.wash(spec.at(0.0).u, true),
+            Wash {
+                alpha: 0.0,
+                plain: false
+            },
+            "the first frame is the island's glass, nothing over it"
+        );
         let early = r.wash(spec.at(0.03).u, true);
-        assert!(early.alpha < 0.3 && !early.plain, "a few ms in, the wash is still faint: {early:?}");
+        assert!(
+            early.alpha < 0.3 && !early.plain,
+            "a few ms in, the wash is still faint: {early:?}"
+        );
         // a glass that never came (the wait ran out), or one lost during the motion: the plain fill is all there is, whole
-        assert_eq!(r.wash(spec.at(0.3).u, false), Wash { alpha: 1.0, plain: true });
+        assert_eq!(
+            r.wash(spec.at(0.3).u, false),
+            Wash {
+                alpha: 1.0,
+                plain: true
+            }
+        );
         // home again: nothing
         r.begin_close(1_000);
         r.settle(1_160);
-        assert_eq!(r.wash(spec.at(0.0).u, true), Wash { alpha: 0.0, plain: false });
+        assert_eq!(
+            r.wash(spec.at(0.0).u, true),
+            Wash {
+                alpha: 0.0,
+                plain: false
+            }
+        );
     }
 
     /// THE DARK BOX OF A SLOW ENGINE. The island's glass is put away when the clock starts; if the clock starts while the engine is still
@@ -1050,7 +1426,10 @@ mod tests {
     #[test]
     fn a_slow_engine_never_gets_the_island_put_away_from_under_it() {
         for waited in [0, 8, 90, 91, 200, 500, ARM_ENGINE_MAX_MS - 1] {
-            assert!(!arm_done(Engine::Starting, waited), "{waited} ms and the engine is still starting");
+            assert!(
+                !arm_done(Engine::Starting, waited),
+                "{waited} ms and the engine is still starting"
+            );
         }
         // only the net (an engine that neither runs nor fails for a whole second) starts it with the plain fill, and the longest wait is
         // the one the docs and the log promise
@@ -1064,7 +1443,11 @@ mod tests {
     fn a_growing_start_panel_gives_up_its_own_bottom_row_and_the_content_keeps_its_height() {
         assert_eq!(OWN_ROW_H, 65.0);
         assert_eq!(height_without_own_row(720.0), 655.0);
-        assert_eq!(height_with_own_row(655.0), 720.0, "the layout sees the height the panel had");
+        assert_eq!(
+            height_with_own_row(655.0),
+            720.0,
+            "the layout sees the height the panel had"
+        );
         for h in [720.0, 540.0, 300.0, 400.5] {
             assert_eq!(height_with_own_row(height_without_own_row(h)), h);
         }
@@ -1074,8 +1457,20 @@ mod tests {
         // on the user's screen: the glass is 65 px shorter than the 776 it was (panel 720 + 8 gap + 48 island) and still holds the island
         let (island, panel_rect, spec) = setup(1.0, 1.0, Side::Left);
         let work = Rect::new(0, 0, 2560, 1392);
-        let shorter = panel::place(island, (startpage::PANEL_W, height_without_own_row(startpage::PANEL_MAX_H)), 1.0, Side::Left, work);
-        assert_eq!(shorter.bottom, panel_rect.bottom, "still 8 px above the island");
+        let shorter = panel::place(
+            island,
+            (
+                startpage::PANEL_W,
+                height_without_own_row(startpage::PANEL_MAX_H),
+            ),
+            1.0,
+            Side::Left,
+            work,
+        );
+        assert_eq!(
+            shorter.bottom, panel_rect.bottom,
+            "still 8 px above the island"
+        );
         let grown = grown_rect(island, shorter);
         assert_eq!(grown.height(), spec.grown.height() - 65);
         assert_eq!(grown.bottom, island.bottom);

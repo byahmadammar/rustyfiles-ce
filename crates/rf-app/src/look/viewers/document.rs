@@ -27,16 +27,41 @@ struct DocView {
 impl Render for DocView {
     fn render(&mut self, window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
         let p = crate::theme::Palette::for_window(window);
-        let page = div().id("dl-doc-scroll").size_full().overflow_y_scroll().bg(p.content_bg).text_color(p.text).px_8().py_6();
+        let page = div()
+            .id("dl-doc-scroll")
+            .size_full()
+            .overflow_y_scroll()
+            .bg(p.content_bg)
+            .text_color(p.text)
+            .px_8()
+            .py_6();
         match (&self.doc, &self.text) {
-            (Some(Err(e)), _) => div().size_full().p_4().text_color(p.danger).child(crate::i18n::td(e)).into_any_element(),
+            (Some(Err(e)), _) => div()
+                .size_full()
+                .p_4()
+                .text_color(p.danger)
+                .child(crate::i18n::td(e))
+                .into_any_element(),
             // (a document comes as Markdown: its right-to-left paragraphs are drawn by `rtl_markdown`, as a Markdown file's)
-            (_, Some(text)) => page.child(TextView::new(text).selectable(true).markdown_extensions(super::rtl_markdown::extensions()).on_link_click(|url, ev, window, cx| {
-                    if super::rtl_markdown::click_opens(ev) {
-                        super::rtl_markdown::open_link(url, window, cx)
-                    }
-                })).into_any_element(),
-            _ => div().size_full().p_6().text_sm().text_color(p.text_secondary).child(t!("Açılıyor…")).into_any_element(),
+            (_, Some(text)) => page
+                .child(
+                    TextView::new(text)
+                        .selectable(true)
+                        .markdown_extensions(super::rtl_markdown::extensions())
+                        .on_link_click(|url, ev, window, cx| {
+                            if super::rtl_markdown::click_opens(ev) {
+                                super::rtl_markdown::open_link(url, window, cx)
+                            }
+                        }),
+                )
+                .into_any_element(),
+            _ => div()
+                .size_full()
+                .p_6()
+                .text_sm()
+                .text_color(p.text_secondary)
+                .child(t!("Açılıyor…"))
+                .into_any_element(),
         }
     }
 }
@@ -63,7 +88,10 @@ impl Viewer for DocumentViewer {
         let (path, kind) = (f.path.clone(), kind(f));
         self.view = Some(cx.new(|cx| {
             if let Some(kind) = kind {
-                let task = cx.background_spawn(async move { rf_win::docs::read(&path, kind, &|s| crate::i18n::t(s).to_string()).map_err(|e| format!("{e:#}")) });
+                let task = cx.background_spawn(async move {
+                    rf_win::docs::read(&path, kind, &|s| crate::i18n::t(s).to_string())
+                        .map_err(|e| format!("{e:#}"))
+                });
                 cx.spawn(async move |this, cx| {
                     let doc = task.await;
                     let _ = this.update(cx, |v: &mut DocView, cx| {
@@ -80,7 +108,10 @@ impl Viewer for DocumentViewer {
                 })
                 .detach();
             }
-            DocView { doc: None, text: None }
+            DocView {
+                doc: None,
+                text: None,
+            }
         }));
         Prepared::new((900.0, 760.0), super::file_name(&f.path))
     }

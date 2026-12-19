@@ -120,10 +120,12 @@ const STOP_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
 /// thread did not start) and the caller goes on; the job is not cut short.
 fn run_waiting(name: &str, wait: std::time::Duration, job: impl FnOnce() + Send + 'static) -> bool {
     let (tx, rx) = std::sync::mpsc::channel::<()>();
-    let spawned = std::thread::Builder::new().name(name.into()).spawn(move || {
-        job();
-        let _ = tx.send(());
-    });
+    let spawned = std::thread::Builder::new()
+        .name(name.into())
+        .spawn(move || {
+            job();
+            let _ = tx.send(());
+        });
     spawned.is_ok() && rx.recv_timeout(wait).is_ok()
 }
 
@@ -134,7 +136,11 @@ pub fn stop(cx: &mut App) {
     let done = run_waiting("rf-live-stop", STOP_WAIT, || {
         *HOOK.lock().unwrap_or_else(|p| p.into_inner()) = None;
         // minimized windows: the metrics from before are put back (only while there is still no shell, and only if they are still ours)
-        if let Some(line) = minimized_stop(&mut MINIMIZED.lock().unwrap_or_else(|p| p.into_inner()), &SystemShell, &mut SystemMetrics) {
+        if let Some(line) = minimized_stop(
+            &mut MINIMIZED.lock().unwrap_or_else(|p| p.into_inner()),
+            &SystemShell,
+            &mut SystemMetrics,
+        ) {
             log::info!("{line}");
         }
         let mut g = WORK.lock().unwrap_or_else(|p| p.into_inner());
@@ -142,7 +148,13 @@ pub fn stop(cx: &mut App) {
             let displays = rf_win::dock::monitors::displays();
             for (name, k) in g.iter_mut().filter(|(_, k)| k.active()) {
                 if let Some(d) = displays.iter().find(|d| d.name == *name) {
-                    let done = k.apply(&SystemShell, &mut SystemSetter, None, d.info.rect, d.info.work);
+                    let done = k.apply(
+                        &SystemShell,
+                        &mut SystemSetter,
+                        None,
+                        d.info.rect,
+                        d.info.work,
+                    );
                     log::info!("work area of {name}: on stop {done:?}");
                 }
             }
@@ -151,7 +163,10 @@ pub fn stop(cx: &mut App) {
         HOLDS.store(false, Ordering::Relaxed);
     });
     if !done {
-        log::warn!("shell host: the hook and the work area were still being given back after {} s; the host goes on", STOP_WAIT.as_secs());
+        log::warn!(
+            "shell host: the hook and the work area were still being given back after {} s; the host goes on",
+            STOP_WAIT.as_secs()
+        );
     }
     rf_win::dock::system::set_own_band(None);
 }
@@ -168,7 +183,9 @@ fn keys_wanted(part_on: bool, shell: Shell) -> bool {
 /// Starts or ends the shell-hook window by whether nobody owns the shell window NOW. On a worker thread: the window is made on a thread
 /// of its own and waited for, and dropping it joins that thread.
 fn sync_keys(cx: &mut App) {
-    let part_on = cx.try_global::<Settings>().is_some_and(|s| crate::dock::parts::runs(s, crate::dock::parts::Part::VolumeKeys));
+    let part_on = cx
+        .try_global::<Settings>()
+        .is_some_and(|s| crate::dock::parts::runs(s, crate::dock::parts::Part::VolumeKeys));
     let spawned = std::thread::Builder::new().name("rf-keys-sync".into()).spawn(move || {
         let want = keys_wanted(part_on, shell_now());
         let mut g = HOOK.lock().unwrap_or_else(|p| p.into_inner());
@@ -199,17 +216,21 @@ fn sync_minimized() {
     if minimized::left_alone(std::env::var(minimized::ENV_KEEP).ok().as_deref()) {
         return;
     }
-    let spawned = std::thread::Builder::new().name("rf-minimized-sync".into()).spawn(|| {
-        let mut g = MINIMIZED.lock().unwrap_or_else(|p| p.into_inner());
-        if let Some(line) = minimized_sync(&mut g, &SystemShell, &mut SystemMetrics) {
-            log::info!("{line}");
-        }
-        // (the windows that were minimized before the setting stood are still small title bars: they are hidden too)
-        let moved = minimized::park_shown_bars();
-        if moved > 0 {
-            log::info!("shell host: {moved} minimized window(s) still shown as title bars were hidden");
-        }
-    });
+    let spawned = std::thread::Builder::new()
+        .name("rf-minimized-sync".into())
+        .spawn(|| {
+            let mut g = MINIMIZED.lock().unwrap_or_else(|p| p.into_inner());
+            if let Some(line) = minimized_sync(&mut g, &SystemShell, &mut SystemMetrics) {
+                log::info!("{line}");
+            }
+            // (the windows that were minimized before the setting stood are still small title bars: they are hidden too)
+            let moved = minimized::park_shown_bars();
+            if moved > 0 {
+                log::info!(
+                    "shell host: {moved} minimized window(s) still shown as title bars were hidden"
+                );
+            }
+        });
     if let Err(e) = spawned {
         log::warn!("shell host: the minimized-windows thread did not start: {e}");
     }
@@ -217,21 +238,38 @@ fn sync_minimized() {
 
 /// The step of [`sync_minimized`] over the keeper in `slot` (made on first use), with the shell look and the metrics given in, so
 /// that it is tested on fakes. The line to log, when something changed.
-fn minimized_sync(slot: &mut Option<MinimizedKeeper>, state: &dyn ShellState, api: &mut dyn MetricsApi) -> Option<&'static str> {
+fn minimized_sync(
+    slot: &mut Option<MinimizedKeeper>,
+    state: &dyn ShellState,
+    api: &mut dyn MetricsApi,
+) -> Option<&'static str> {
     let k = slot.get_or_insert_with(MinimizedKeeper::new);
     let was = k.active();
     match k.apply(state, api, true) {
-        minimized::Done::Hidden => Some("shell host: no shell window - minimized windows are hidden, as a shell does"),
-        minimized::Done::Restored => Some("shell host: another shell is there - the minimized windows setting is back as it was"),
-        minimized::Done::Nothing if was && !k.active() => Some("shell host: a shell window is there - minimized windows are left to it"),
+        minimized::Done::Hidden => {
+            Some("shell host: no shell window - minimized windows are hidden, as a shell does")
+        }
+        minimized::Done::Restored => Some(
+            "shell host: another shell is there - the minimized windows setting is back as it was",
+        ),
+        minimized::Done::Nothing if was && !k.active() => {
+            Some("shell host: a shell window is there - minimized windows are left to it")
+        }
         minimized::Done::Nothing => None,
     }
 }
 
 /// The host ends: what the keeper changed is put back (only while there is still no shell, and only if it is still ours).
-fn minimized_stop(slot: &mut Option<MinimizedKeeper>, state: &dyn ShellState, api: &mut dyn MetricsApi) -> Option<String> {
+fn minimized_stop(
+    slot: &mut Option<MinimizedKeeper>,
+    state: &dyn ShellState,
+    api: &mut dyn MetricsApi,
+) -> Option<String> {
     let k = slot.as_mut().filter(|k| k.active())?;
-    Some(format!("minimized windows: on stop {:?}", k.apply(state, api, false)))
+    Some(format!(
+        "minimized windows: on stop {:?}",
+        k.apply(state, api, false)
+    ))
 }
 
 /// The thickness of the home dock's band from the settings alone, device px (`None`: no band wanted). Only for the moment before the
@@ -243,9 +281,18 @@ fn band_thickness(cx: &App) -> Option<i32> {
     }
     let m = rf_win::dock::primary_monitor()?;
     let unit = rf_win::dock::size::unit(m.scale(), s.dock_size.factor());
-    let side_factor = rf_win::dock::size_live::factor(crate::dock::size_pref::side_permille(s.dock_side_same, s.dock_side_size, s.dock_size));
+    let side_factor = rf_win::dock::size_live::factor(crate::dock::size_pref::side_permille(
+        s.dock_side_same,
+        s.dock_side_size,
+        s.dock_size,
+    ));
     let side_unit = rf_win::dock::size::unit(m.scale(), side_factor);
-    Some(crate::dock::size_pref::band_thickness_for(unit, side_unit, s.dock_position == crate::settings::DockPosition::Right, false))
+    Some(crate::dock::size_pref::band_thickness_for(
+        unit,
+        side_unit,
+        s.dock_position == crate::settings::DockPosition::Right,
+        false,
+    ))
 }
 
 /// One monitor of [`work_plan`]: its device name, its rectangle, its work area now, and the band its dock keeps (device px).
@@ -263,7 +310,12 @@ pub struct WorkWant {
 /// less one pixel, and the islands still stand on the bottom edge). Another monitor when a dock stands on it (`docked`, by device
 /// name): its band is `others` when it reserves one, else 0 so that an old taskbar band is given back and the dock still sits on
 /// the monitor's edge. A monitor without a dock and band keeps the work area it has.
-pub fn work_plan(displays: &[rf_win::dock::monitors::Display], home: Option<i32>, others: &[(String, i32)], docked: &[String]) -> Vec<WorkWant> {
+pub fn work_plan(
+    displays: &[rf_win::dock::monitors::Display],
+    home: Option<i32>,
+    others: &[(String, i32)],
+    docked: &[String],
+) -> Vec<WorkWant> {
     displays
         .iter()
         .filter_map(|d| {
@@ -276,7 +328,13 @@ pub fn work_plan(displays: &[rf_win::dock::monitors::Display], home: Option<i32>
             } else {
                 None
             }?;
-            Some(WorkWant { name: d.name.clone(), primary: d.primary, monitor: d.info.rect, work: d.info.work, band })
+            Some(WorkWant {
+                name: d.name.clone(),
+                primary: d.primary,
+                monitor: d.info.rect,
+                work: d.info.work,
+                band,
+            })
         })
         .collect()
 }
@@ -294,64 +352,96 @@ fn sync_work_area(cx: &App) {
     let others = super::taskbar_hide::other_bands();
     let docked = crate::dock::secondary_dock_monitors(cx);
     let edge = crate::dock::dock_edge(cx);
-    let spawned = std::thread::Builder::new().name("rf-workarea-sync".into()).spawn(move || {
-        let mut g = WORK.lock().unwrap_or_else(|p| p.into_inner());
-        // (the monitors are looked at with the lock held: a thread that looked before waiting for the one ahead of it had the work
-        // area from before that one's change and set the same rectangle again; seen in the first live run, two and three times)
-        let displays = rf_win::dock::monitors::displays();
-        // (a list with no primary monitor is the system not being able to list them for a moment: nothing is decided from it)
-        if !rf_win::dock::monitors::usable(&displays) {
-            return;
-        }
-        // A shell window has an owner (Explorer came back): the work areas are its own again. Every keeper forgets what it did (that
-        // is what `apply` does for a shell that is there) and the islands are placed from the work area as beside Explorer.
-        if shell_now() != Shell::Nobody {
+    let spawned = std::thread::Builder::new()
+        .name("rf-workarea-sync".into())
+        .spawn(move || {
+            let mut g = WORK.lock().unwrap_or_else(|p| p.into_inner());
+            // (the monitors are looked at with the lock held: a thread that looked before waiting for the one ahead of it had the work
+            // area from before that one's change and set the same rectangle again; seen in the first live run, two and three times)
+            let displays = rf_win::dock::monitors::displays();
+            // (a list with no primary monitor is the system not being able to list them for a moment: nothing is decided from it)
+            if !rf_win::dock::monitors::usable(&displays) {
+                return;
+            }
+            // A shell window has an owner (Explorer came back): the work areas are its own again. Every keeper forgets what it did (that
+            // is what `apply` does for a shell that is there) and the islands are placed from the work area as beside Explorer.
+            if shell_now() != Shell::Nobody {
+                for (name, k) in g.iter_mut() {
+                    if let Some(d) = displays.iter().find(|d| d.name == *name) {
+                        let _ = k.apply(
+                            &SystemShell,
+                            &mut SystemSetter,
+                            None,
+                            d.info.rect,
+                            d.info.work,
+                        );
+                    }
+                }
+                g.clear();
+                HOLDS.store(false, Ordering::Relaxed);
+                rf_win::dock::system::set_own_band(None);
+                return;
+            }
+            let plan = work_plan(&displays, home, &others, &docked);
+            // a monitor that left the plan (its dock went) gets back what it had; one that is gone is forgotten
             for (name, k) in g.iter_mut() {
-                if let Some(d) = displays.iter().find(|d| d.name == *name) {
-                    let _ = k.apply(&SystemShell, &mut SystemSetter, None, d.info.rect, d.info.work);
+                if k.active()
+                    && !plan.iter().any(|w| w.name == *name)
+                    && let Some(d) = displays.iter().find(|d| d.name == *name)
+                {
+                    let done = k.apply(
+                        &SystemShell,
+                        &mut SystemSetter,
+                        None,
+                        d.info.rect,
+                        d.info.work,
+                    );
+                    log::info!("work area of {name}: {done:?}");
                 }
             }
-            g.clear();
-            HOLDS.store(false, Ordering::Relaxed);
-            rf_win::dock::system::set_own_band(None);
-            return;
-        }
-        let plan = work_plan(&displays, home, &others, &docked);
-        // a monitor that left the plan (its dock went) gets back what it had; one that is gone is forgotten
-        for (name, k) in g.iter_mut() {
-            if k.active()
-                && !plan.iter().any(|w| w.name == *name)
-                && let Some(d) = displays.iter().find(|d| d.name == *name)
-            {
-                let done = k.apply(&SystemShell, &mut SystemSetter, None, d.info.rect, d.info.work);
-                log::info!("work area of {name}: {done:?}");
+            g.retain(|(name, _)| plan.iter().any(|w| w.name == *name));
+            // The bands are told to the docks' placement BEFORE the work areas shrink, so that the islands are not worked out from the
+            // shrunken area (they float inside the band): the home dock's as its own band, the others' by the flag the host reads.
+            if let Some(w) = plan.iter().find(|w| w.primary) {
+                let m = rf_win::dock::layout::edge_axes(w.monitor, edge);
+                rf_win::dock::system::set_own_band(Some(rf_win::dock::layout::edge_axes(
+                    Rect {
+                        top: m.bottom - w.band.max(1),
+                        ..m
+                    },
+                    edge,
+                )));
             }
-        }
-        g.retain(|(name, _)| plan.iter().any(|w| w.name == *name));
-        // The bands are told to the docks' placement BEFORE the work areas shrink, so that the islands are not worked out from the
-        // shrunken area (they float inside the band): the home dock's as its own band, the others' by the flag the host reads.
-        if let Some(w) = plan.iter().find(|w| w.primary) {
-            let m = rf_win::dock::layout::edge_axes(w.monitor, edge);
-            rf_win::dock::system::set_own_band(Some(rf_win::dock::layout::edge_axes(Rect { top: m.bottom - w.band.max(1), ..m }, edge)));
-        }
-        HOLDS.store(!plan.is_empty(), Ordering::Relaxed);
-        for w in &plan {
-            if !g.iter().any(|(n, _)| *n == w.name) {
-                g.push((w.name.clone(), WorkAreaKeeper::new()));
+            HOLDS.store(!plan.is_empty(), Ordering::Relaxed);
+            for w in &plan {
+                if !g.iter().any(|(n, _)| *n == w.name) {
+                    g.push((w.name.clone(), WorkAreaKeeper::new()));
+                }
+                let Some((_, k)) = g.iter_mut().find(|(n, _)| *n == w.name) else {
+                    continue;
+                };
+                match k.apply_on(
+                    &SystemShell,
+                    &mut SystemSetter,
+                    Some(w.band),
+                    w.monitor,
+                    w.work,
+                    edge,
+                ) {
+                    Done::Nothing => {}
+                    done => log::info!("work area of {}: {done:?}", w.name),
+                }
             }
-            let Some((_, k)) = g.iter_mut().find(|(n, _)| *n == w.name) else { continue };
-            match k.apply_on(&SystemShell, &mut SystemSetter, Some(w.band), w.monitor, w.work, edge) {
-                Done::Nothing => {}
-                done => log::info!("work area of {}: {done:?}", w.name),
+            // (what is really held: a call Windows refused, or a shell that came in between, leaves nothing)
+            HOLDS.store(g.iter().any(|(_, k)| k.active()), Ordering::Relaxed);
+            let home_held = plan
+                .iter()
+                .find(|w| w.primary)
+                .is_some_and(|w| g.iter().any(|(n, k)| *n == w.name && k.active()));
+            if !home_held {
+                rf_win::dock::system::set_own_band(None);
             }
-        }
-        // (what is really held: a call Windows refused, or a shell that came in between, leaves nothing)
-        HOLDS.store(g.iter().any(|(_, k)| k.active()), Ordering::Relaxed);
-        let home_held = plan.iter().find(|w| w.primary).is_some_and(|w| g.iter().any(|(n, k)| *n == w.name && k.active()));
-        if !home_held {
-            rf_win::dock::system::set_own_band(None);
-        }
-    });
+        });
     if let Err(e) = spawned {
         log::warn!("work area: the thread did not start: {e}");
     }
@@ -371,27 +461,78 @@ mod tests {
         assert!(!work_area_wanted(Some(" 0 ")));
     }
 
-    fn display(name: &str, primary: bool, rect: Rect, work: Rect) -> rf_win::dock::monitors::Display {
-        rf_win::dock::monitors::Display { name: name.into(), info: rf_win::dock::MonitorInfo { handle: 1, rect, work, dpi: 96 }, primary }
+    fn display(
+        name: &str,
+        primary: bool,
+        rect: Rect,
+        work: Rect,
+    ) -> rf_win::dock::monitors::Display {
+        rf_win::dock::monitors::Display {
+            name: name.into(),
+            info: rf_win::dock::MonitorInfo {
+                handle: 1,
+                rect,
+                work,
+                dpi: 96,
+            },
+            primary,
+        }
     }
 
     #[test]
     fn every_monitor_with_a_dock_band_is_kept_and_the_primary_always() {
         // the user's desk on 2026-11-23: Explorer closed, its taskbar's 48 px still out of both work areas
-        let (m1, m2) = (Rect::new(0, 0, 2560, 1440), Rect::new(2560, -618, 4000, 1942));
-        let d = [display("A", true, m1, Rect { bottom: 1392, ..m1 }), display("B", false, m2, Rect { bottom: 1894, ..m2 })];
+        let (m1, m2) = (
+            Rect::new(0, 0, 2560, 1440),
+            Rect::new(2560, -618, 4000, 1942),
+        );
+        let d = [
+            display("A", true, m1, Rect { bottom: 1392, ..m1 }),
+            display("B", false, m2, Rect { bottom: 1894, ..m2 }),
+        ];
         let plan = work_plan(&d, Some(78), &[("B".into(), 78)], &[]);
         assert_eq!(plan.len(), 2);
-        assert_eq!((plan[0].name.as_str(), plan[0].primary, plan[0].band, plan[0].work.bottom), ("A", true, 78, 1392));
-        assert_eq!((plan[1].name.as_str(), plan[1].primary, plan[1].band), ("B", false, 78));
+        assert_eq!(
+            (
+                plan[0].name.as_str(),
+                plan[0].primary,
+                plan[0].band,
+                plan[0].work.bottom
+            ),
+            ("A", true, 78, 1392)
+        );
+        assert_eq!(
+            (plan[1].name.as_str(), plan[1].primary, plan[1].band),
+            ("B", false, 78)
+        );
         // a second monitor with a dock that reserves nothing is still kept (band 0), so the old taskbar band is given back
         let plan = work_plan(&d, Some(78), &[], &["B".into()]);
-        assert_eq!(plan.iter().map(|w| (w.name.as_str(), w.band)).collect::<Vec<_>>(), [("A", 78), ("B", 0)]);
-        assert_eq!(plan[1].work.bottom, 1894, "the monitor's own old work area is kept as the before value");
+        assert_eq!(
+            plan.iter()
+                .map(|w| (w.name.as_str(), w.band))
+                .collect::<Vec<_>>(),
+            [("A", 78), ("B", 0)]
+        );
+        assert_eq!(
+            plan[1].work.bottom, 1894,
+            "the monitor's own old work area is kept as the before value"
+        );
         // a second monitor without a dock is left as it is
-        assert_eq!(work_plan(&d, Some(78), &[], &[]).iter().map(|w| w.name.as_str()).collect::<Vec<_>>(), ["A"]);
+        assert_eq!(
+            work_plan(&d, Some(78), &[], &[])
+                .iter()
+                .map(|w| w.name.as_str())
+                .collect::<Vec<_>>(),
+            ["A"]
+        );
         // the home dock reserves nothing: the primary is still kept (band 0), so the islands stand on the bottom edge
-        assert_eq!(work_plan(&d, None, &[], &[]).iter().map(|w| (w.name.as_str(), w.band)).collect::<Vec<_>>(), [("A", 0)]);
+        assert_eq!(
+            work_plan(&d, None, &[], &[])
+                .iter()
+                .map(|w| (w.name.as_str(), w.band))
+                .collect::<Vec<_>>(),
+            [("A", 0)]
+        );
     }
 
     #[test]
@@ -399,26 +540,56 @@ mod tests {
         // (issue 2761: with the shell's own keys gone the part gives the volume its visual back; issue 2698: beside Explorer
         // nothing is taken, so no key is answered twice)
         assert!(keys_wanted(true, Shell::Nobody));
-        assert!(!keys_wanted(true, Shell::Explorer), "Explorer answers beside itself");
-        assert!(!keys_wanted(true, Shell::Foreign), "another shell answers beside itself");
-        assert!(!keys_wanted(false, Shell::Nobody), "held off: the keys stay dead, as the override intends");
+        assert!(
+            !keys_wanted(true, Shell::Explorer),
+            "Explorer answers beside itself"
+        );
+        assert!(
+            !keys_wanted(true, Shell::Foreign),
+            "another shell answers beside itself"
+        );
+        assert!(
+            !keys_wanted(false, Shell::Nobody),
+            "held off: the keys stay dead, as the override intends"
+        );
     }
 
     #[test]
     fn a_change_of_the_mode_is_said_once_and_the_same_mode_is_silent() {
-        assert_eq!(change_line(None, ShellMode::Beside).as_deref(), Some("shell host: mode beside"));
-        assert_eq!(change_line(Some(ShellMode::Beside), ShellMode::Shell).as_deref(), Some("shell host: mode beside -> shell"));
-        assert_eq!(change_line(Some(ShellMode::Shell), ShellMode::Beside).as_deref(), Some("shell host: mode shell -> beside"));
+        assert_eq!(
+            change_line(None, ShellMode::Beside).as_deref(),
+            Some("shell host: mode beside")
+        );
+        assert_eq!(
+            change_line(Some(ShellMode::Beside), ShellMode::Shell).as_deref(),
+            Some("shell host: mode beside -> shell")
+        );
+        assert_eq!(
+            change_line(Some(ShellMode::Shell), ShellMode::Beside).as_deref(),
+            Some("shell host: mode shell -> beside")
+        );
         assert_eq!(change_line(Some(ShellMode::Shell), ShellMode::Shell), None);
     }
 
     #[test]
     fn a_stop_job_that_hangs_does_not_hold_the_caller_for_longer_than_the_wait() {
         let t0 = std::time::Instant::now();
-        let finished = run_waiting("t-hang", std::time::Duration::from_millis(100), || std::thread::sleep(std::time::Duration::from_secs(3)));
-        assert!(!finished, "a job that outlasts the wait is reported as unfinished");
-        assert!(t0.elapsed() < std::time::Duration::from_secs(2), "the caller was held for {:?}", t0.elapsed());
-        assert!(run_waiting("t-quick", std::time::Duration::from_secs(5), || {}), "a job that is done in time is reported as done");
+        let finished = run_waiting("t-hang", std::time::Duration::from_millis(100), || {
+            std::thread::sleep(std::time::Duration::from_secs(3))
+        });
+        assert!(
+            !finished,
+            "a job that outlasts the wait is reported as unfinished"
+        );
+        assert!(
+            t0.elapsed() < std::time::Duration::from_secs(2),
+            "the caller was held for {:?}",
+            t0.elapsed()
+        );
+        assert!(
+            run_waiting("t-quick", std::time::Duration::from_secs(5), || {}),
+            "a job that is done in time is reported as done"
+        );
     }
 
     /// A shell look the test sets, and a system that holds one value and counts the writes.
@@ -444,11 +615,20 @@ mod tests {
     }
 
     #[test]
-    fn the_hosts_minimized_windows_wiring_hides_with_no_shell_leaves_a_shell_alone_and_puts_the_old_value_back_on_stop() {
+    fn the_hosts_minimized_windows_wiring_hides_with_no_shell_leaves_a_shell_alone_and_puts_the_old_value_back_on_stop()
+     {
         use rf_win::shellhost::appcmd::Shell;
-        let before = minimized::Metrics { width: 160, horz_gap: 4, vert_gap: 4, arrange: 0 };
+        let before = minimized::Metrics {
+            width: 160,
+            horz_gap: 4,
+            vert_gap: 4,
+            arrange: 0,
+        };
         let state = FakeState(std::cell::Cell::new(Shell::Nobody));
-        let mut api = FakeMetrics { now: before, writes: 0 };
+        let mut api = FakeMetrics {
+            now: before,
+            writes: 0,
+        };
         let mut slot: Option<MinimizedKeeper> = None;
         // a start with a shell: nothing is written, nothing logged
         state.0.set(Shell::Explorer);
@@ -456,15 +636,31 @@ mod tests {
         assert_eq!(api.writes, 0);
         // the shell goes away: the bars are hidden, once
         state.0.set(Shell::Nobody);
-        assert!(minimized_sync(&mut slot, &state, &mut api).unwrap().contains("hidden"));
+        assert!(
+            minimized_sync(&mut slot, &state, &mut api)
+                .unwrap()
+                .contains("hidden")
+        );
         assert!(api.now.hidden() && api.writes == 1);
-        assert_eq!(minimized_sync(&mut slot, &state, &mut api), None, "asked again, nothing more is written");
+        assert_eq!(
+            minimized_sync(&mut slot, &state, &mut api),
+            None,
+            "asked again, nothing more is written"
+        );
         assert_eq!(api.writes, 1);
         // Explorer comes back: its own value is not overwritten
         state.0.set(Shell::Explorer);
-        assert!(minimized_sync(&mut slot, &state, &mut api).unwrap().contains("left to it"));
+        assert!(
+            minimized_sync(&mut slot, &state, &mut api)
+                .unwrap()
+                .contains("left to it")
+        );
         assert_eq!(api.writes, 1);
-        assert_eq!(minimized_stop(&mut slot, &state, &mut api), None, "nothing is held any more, so nothing is put back");
+        assert_eq!(
+            minimized_stop(&mut slot, &state, &mut api),
+            None,
+            "nothing is held any more, so nothing is put back"
+        );
         // the shell goes away again and the host ends while it is still the only shell: the metrics from before are put back exactly
         api.now = before;
         state.0.set(Shell::Nobody);
@@ -481,11 +677,23 @@ mod tests {
     fn the_real_minimized_metrics_writer_is_reached_only_from_here_and_off_the_interface_thread() {
         let here = include_str!("live.rs");
         let code = &here[..here.find("#[cfg(test)]").unwrap()];
-        assert_eq!(code.matches("SystemMetrics").count(), 3, "the import and the two uses, in stop and in sync_minimized");
+        assert_eq!(
+            code.matches("SystemMetrics").count(),
+            3,
+            "the import and the two uses, in stop and in sync_minimized"
+        );
         let sync = &code[code.find("fn sync_minimized").unwrap()..];
         assert!(sync[..1200].contains("thread::Builder"), "a worker thread");
-        for other in [include_str!("mod.rs"), include_str!("cover.rs"), include_str!("../dock/host.rs"), include_str!("../lib.rs")] {
-            assert!(!other.contains("SystemMetrics"), "another file reaches the real writer");
+        for other in [
+            include_str!("mod.rs"),
+            include_str!("cover.rs"),
+            include_str!("../dock/host.rs"),
+            include_str!("../lib.rs"),
+        ] {
+            assert!(
+                !other.contains("SystemMetrics"),
+                "another file reaches the real writer"
+            );
         }
     }
 
@@ -504,13 +712,31 @@ mod tests {
     fn the_real_work_area_setter_is_reached_only_from_here_and_only_with_no_shell() {
         let here = include_str!("live.rs");
         let code = &here[..here.find("#[cfg(test)]").unwrap()];
-        assert_eq!(code.matches("SystemSetter").count(), 5, "the import, the use in stop and the three in sync_work_area");
+        assert_eq!(
+            code.matches("SystemSetter").count(),
+            5,
+            "the import, the use in stop and the three in sync_work_area"
+        );
         let sync = &code[code.find("fn sync_work_area").unwrap()..];
-        assert!(sync[..200].contains("work_area_wanted"), "the variable is checked first");
-        let (mode, thread) = (sync.find("current() != Some(ShellMode::Shell)").unwrap(), sync.find("thread::Builder").unwrap());
+        assert!(
+            sync[..200].contains("work_area_wanted"),
+            "the variable is checked first"
+        );
+        let (mode, thread) = (
+            sync.find("current() != Some(ShellMode::Shell)").unwrap(),
+            sync.find("thread::Builder").unwrap(),
+        );
         assert!(mode < thread, "beside Explorer nothing starts");
-        for other in [include_str!("mod.rs"), include_str!("cover.rs"), include_str!("../dock/host.rs"), include_str!("../lib.rs")] {
-            assert!(!other.contains("SystemSetter"), "another file reaches the real setter");
+        for other in [
+            include_str!("mod.rs"),
+            include_str!("cover.rs"),
+            include_str!("../dock/host.rs"),
+            include_str!("../lib.rs"),
+        ] {
+            assert!(
+                !other.contains("SystemSetter"),
+                "another file reaches the real setter"
+            );
         }
     }
 }

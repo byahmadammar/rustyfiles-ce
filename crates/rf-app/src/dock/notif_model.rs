@@ -54,7 +54,11 @@ pub fn leave_delay(i: usize, n: usize) -> u32 {
 
 /// How long the whole leaving of `n` takes, ms: when the last one has gone.
 pub fn leave_total(n: usize) -> u32 {
-    if n == 0 { 0 } else { leave_delay(n - 1, n) + LEAVE_MS }
+    if n == 0 {
+        0
+    } else {
+        leave_delay(n - 1, n) + LEAVE_MS
+    }
 }
 
 /// A leaving notification `since_ms` after its own start: how opaque it is and how far it has slid (logical px). It picks up speed
@@ -68,12 +72,17 @@ pub fn leave_frame(since_ms: i64) -> (f32, f32) {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Content {
     /// The list has not been read yet (its size is guessed from the last count).
-    Loading { items: usize },
+    Loading {
+        items: usize,
+    },
     /// Access is not granted: one line and a button.
     NoAccess,
     /// "Bildirim yok".
     Empty,
-    List { groups: usize, items: usize },
+    List {
+        groups: usize,
+        items: usize,
+    },
 }
 
 /// The window's height for what it shows: the header, the content as estimated, the padding; held between a small and a large size
@@ -164,13 +173,23 @@ mod tests {
 
     #[test]
     fn notifications_leave_one_after_the_other_and_many_of_them_do_not_take_longer() {
-        use super::{LEAVE_APART_MS, LEAVE_MS, LEAVE_SLIDE, LEAVE_SPREAD_MS, leave_delay, leave_frame, leave_total};
+        use super::{
+            LEAVE_APART_MS, LEAVE_MS, LEAVE_SLIDE, LEAVE_SPREAD_MS, leave_delay, leave_frame,
+            leave_total,
+        };
         // one: at once
         assert_eq!((leave_delay(0, 1), leave_total(1)), (0, LEAVE_MS));
         // a few: each a fixed time after the one before
-        assert_eq!([leave_delay(0, 4), leave_delay(1, 4), leave_delay(3, 4)], [0, LEAVE_APART_MS, 3 * LEAVE_APART_MS]);
+        assert_eq!(
+            [leave_delay(0, 4), leave_delay(1, 4), leave_delay(3, 4)],
+            [0, LEAVE_APART_MS, 3 * LEAVE_APART_MS]
+        );
         // many: closer together, so the last starts within the spread
-        assert!(leave_delay(39, 40) <= LEAVE_SPREAD_MS && leave_delay(39, 40) > LEAVE_SPREAD_MS - 40, "{}", leave_delay(39, 40));
+        assert!(
+            leave_delay(39, 40) <= LEAVE_SPREAD_MS && leave_delay(39, 40) > LEAVE_SPREAD_MS - 40,
+            "{}",
+            leave_delay(39, 40)
+        );
         assert!(leave_delay(1, 40) > 0 && leave_delay(1, 40) < LEAVE_APART_MS);
         assert!(leave_total(40) <= LEAVE_SPREAD_MS + LEAVE_MS);
         assert_eq!(leave_total(0), 0);
@@ -194,14 +213,31 @@ mod tests {
     }
 
     fn tr_en(s: &'static str) -> &'static str {
-        crate::i18n_en::EN.iter().find(|(k, _)| *k == s).map(|(_, v)| *v).unwrap_or_else(|| panic!("no English pair for {s:?}"))
+        crate::i18n_en::EN
+            .iter()
+            .find(|(k, _)| *k == s)
+            .map(|(_, v)| *v)
+            .unwrap_or_else(|| panic!("no English pair for {s:?}"))
     }
 
-    const TR: Words = Words { tr: tr_tr, pct: |p| format!("%{p}") };
-    const EN: Words = Words { tr: tr_en, pct: |p| format!("{p}%") };
+    const TR: Words = Words {
+        tr: tr_tr,
+        pct: |p| format!("%{p}"),
+    };
+    const EN: Words = Words {
+        tr: tr_en,
+        pct: |p| format!("{p}%"),
+    };
 
     fn toast(id: u32, app_id: &str, created: i64) -> Toast {
-        Toast { id, app_id: app_id.into(), app: app_id.into(), title: String::new(), body: String::new(), created }
+        Toast {
+            id,
+            app_id: app_id.into(),
+            app: app_id.into(),
+            title: String::new(),
+            body: String::new(),
+            created,
+        }
     }
 
     #[test]
@@ -216,7 +252,11 @@ mod tests {
         assert_eq!(say(Ago::Yesterday, TR), "dün");
         assert_eq!(say(Ago::Yesterday, EN), "yesterday");
         assert_eq!(say(Ago::Date, TR), "12.11.2026");
-        assert_eq!(say(Ago::Date, EN), "12.11.2026", "the date is already in the user's own format");
+        assert_eq!(
+            say(Ago::Date, EN),
+            "12.11.2026",
+            "the date is already in the user's own format"
+        );
     }
 
     #[test]
@@ -227,11 +267,23 @@ mod tests {
                 assert!(!line.is_empty() && !line.contains('\n'), "{a:?}: {line:?}");
             }
         }
-        assert_ne!(access_line(Access::Denied, TR), access_line(Access::Unavailable, TR));
-        assert_eq!(access_line(Access::Denied, EN), "Notification access is off. Allow it in Windows.");
+        assert_ne!(
+            access_line(Access::Denied, TR),
+            access_line(Access::Unavailable, TR)
+        );
+        assert_eq!(
+            access_line(Access::Denied, EN),
+            "Notification access is off. Allow it in Windows."
+        );
         assert_eq!(unknown_app(EN), "Unknown app");
         // the other words of the panel
-        for k in ["Bildirimler", "Bildirim yok", "Tümünü temizle", "Bu bildirimi kaldır", "Bildirim ayarlarını aç"] {
+        for k in [
+            "Bildirimler",
+            "Bildirim yok",
+            "Tümünü temizle",
+            "Bu bildirimi kaldır",
+            "Bildirim ayarlarını aç",
+        ] {
             assert!(!tr_en(k).is_empty());
         }
     }
@@ -242,14 +294,55 @@ mod tests {
         assert_eq!(h(Content::Empty), h(Content::Loading { items: 0 }));
         assert!(h(Content::Empty) >= MIN_H);
         assert!(h(Content::NoAccess) >= h(Content::Empty));
-        assert!(h(Content::List { groups: 1, items: 1 }) > h(Content::Empty) - 1.0);
-        assert!(h(Content::List { groups: 2, items: 3 }) > h(Content::List { groups: 1, items: 1 }));
-        assert_eq!(h(Content::List { groups: 30, items: 90 }), MAX_H, "a long list scrolls inside the largest panel");
+        assert!(
+            h(Content::List {
+                groups: 1,
+                items: 1
+            }) > h(Content::Empty) - 1.0
+        );
+        assert!(
+            h(Content::List {
+                groups: 2,
+                items: 3
+            }) > h(Content::List {
+                groups: 1,
+                items: 1
+            })
+        );
+        assert_eq!(
+            h(Content::List {
+                groups: 30,
+                items: 90
+            }),
+            MAX_H,
+            "a long list scrolls inside the largest panel"
+        );
         // the guess before the first reading is a list of that many
-        assert_eq!(h(Content::Loading { items: 4 }), h(Content::List { groups: 2, items: 4 }));
-        assert!(h(Content::List { groups: 3, items: 6 }) <= MAX_H);
+        assert_eq!(
+            h(Content::Loading { items: 4 }),
+            h(Content::List {
+                groups: 2,
+                items: 4
+            })
+        );
+        assert!(
+            h(Content::List {
+                groups: 3,
+                items: 6
+            }) <= MAX_H
+        );
         // one notification of three lines fits without scrolling: header, gap, heading, gap, the row, the padding
-        assert!(h(Content::List { groups: 1, items: 1 }) >= HEADER_H + GAP + GROUP_H + GAP + (16.0 + 4.0 + 20.0 + 2.0 + 3.0 * 16.0) + 2.0 * PAD);
+        assert!(
+            h(Content::List {
+                groups: 1,
+                items: 1
+            }) >= HEADER_H
+                + GAP
+                + GROUP_H
+                + GAP
+                + (16.0 + 4.0 + 20.0 + 2.0 + 3.0 * 16.0)
+                + 2.0 * PAD
+        );
     }
 
     #[test]
@@ -261,7 +354,11 @@ mod tests {
         assert_eq!(step_cursor(&o, Some(7), true), Some(7), "no wrapping");
         assert_eq!(step_cursor(&o, Some(5), false), Some(5));
         assert_eq!(step_cursor(&o, Some(7), false), Some(6));
-        assert_eq!(step_cursor(&o, Some(99), true), Some(5), "a cursor that is gone starts over");
+        assert_eq!(
+            step_cursor(&o, Some(99), true),
+            Some(5),
+            "a cursor that is gone starts over"
+        );
         assert_eq!(step_cursor(&[], Some(1), true), None);
     }
 

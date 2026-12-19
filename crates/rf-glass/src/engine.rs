@@ -39,23 +39,37 @@ use std::time::{Duration, Instant};
 use crossbeam_channel::{Receiver, RecvTimeoutError};
 use windows::Win32::Foundation::{HANDLE, HWND, LUID, POINT, RECT};
 use windows::Win32::Graphics::Direct3D11::ID3D11Texture2D;
-use windows::Win32::Graphics::DirectComposition::{DCompositionCreateDevice, IDCompositionDevice, IDCompositionTarget, IDCompositionVisual};
+use windows::Win32::Graphics::DirectComposition::{
+    DCompositionCreateDevice, IDCompositionDevice, IDCompositionTarget, IDCompositionVisual,
+};
 use windows::Win32::Graphics::Dwm::{
-    DWM_WINDOW_CORNER_PREFERENCE, DWMWA_CLOAKED, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DEFAULT, DWMWCP_DONOTROUND, DWMWCP_ROUNDSMALL, DwmFlush, DwmGetWindowAttribute,
+    DWM_WINDOW_CORNER_PREFERENCE, DWMWA_CLOAKED, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DEFAULT,
+    DWMWCP_DONOTROUND, DWMWCP_ROUNDSMALL, DwmFlush, DwmGetWindowAttribute,
 };
-use windows::Win32::Graphics::Dxgi::Common::{DXGI_ALPHA_MODE_PREMULTIPLIED, DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_FORMAT_UNKNOWN, DXGI_SAMPLE_DESC};
+use windows::Win32::Graphics::Dxgi::Common::{
+    DXGI_ALPHA_MODE_PREMULTIPLIED, DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_FORMAT_UNKNOWN,
+    DXGI_SAMPLE_DESC,
+};
 use windows::Win32::Graphics::Dxgi::{
-    CreateDXGIFactory1, DXGI_PRESENT, DXGI_SCALING_STRETCH, DXGI_SWAP_CHAIN_DESC1, DXGI_SWAP_CHAIN_FLAG, DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL,
-    DXGI_USAGE_RENDER_TARGET_OUTPUT, IDXGIDevice, IDXGIDevice3, IDXGIFactory2, IDXGISwapChain1,
+    CreateDXGIFactory1, DXGI_PRESENT, DXGI_SCALING_STRETCH, DXGI_SWAP_CHAIN_DESC1,
+    DXGI_SWAP_CHAIN_FLAG, DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL, DXGI_USAGE_RENDER_TARGET_OUTPUT,
+    IDXGIDevice, IDXGIDevice3, IDXGIFactory2, IDXGISwapChain1,
 };
-use windows::Win32::Graphics::Gdi::{ClientToScreen, EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow};
+use windows::Win32::Graphics::Gdi::{
+    ClientToScreen, EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITOR_DEFAULTTONEAREST,
+    MONITORINFO, MonitorFromWindow,
+};
 use windows::Win32::System::StationsAndDesktops::{
-    CloseDesktop, DESKTOP_CONTROL_FLAGS, DESKTOP_READOBJECTS, GetUserObjectInformationW, OpenInputDesktop, UOI_NAME,
+    CloseDesktop, DESKTOP_CONTROL_FLAGS, DESKTOP_READOBJECTS, GetUserObjectInformationW,
+    OpenInputDesktop, UOI_NAME,
 };
 use windows::Win32::System::WinRT::{RO_INIT_MULTITHREADED, RoInitialize, RoUninitialize};
-use windows::Win32::UI::HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForWindow, SetThreadDpiAwarenessContext};
+use windows::Win32::UI::HiDpi::{
+    DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForWindow, SetThreadDpiAwarenessContext,
+};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GA_ROOTOWNER, GetAncestor, GetClientRect, GetCursorPos, GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible, IsZoomed, WindowFromPoint,
+    GA_ROOTOWNER, GetAncestor, GetClientRect, GetCursorPos, GetWindowThreadProcessId, IsIconic,
+    IsWindow, IsWindowVisible, IsZoomed, WindowFromPoint,
 };
 use windows::core::{BOOL, Interface};
 
@@ -63,7 +77,9 @@ use super::capture::{Dirty, MonError, Monitor, Pumped, is_device_lost, locate};
 use super::cover;
 use super::crossproc::{self, Foreign};
 use super::geom::Rc;
-use super::gpu::{self, Geometry, Gpu, LensList, Look, Region, Renderer, glass_pass, region_pad, reuse};
+use super::gpu::{
+    self, Geometry, Gpu, LensList, Look, Region, Renderer, glass_pass, region_pad, reuse,
+};
 use super::lens::LensSet;
 use super::rest::{self, Care};
 use super::retry::SessionRetry;
@@ -115,7 +131,11 @@ const FROZEN_NET: Duration = Duration::from_millis(1000);
 /// How often the power state (and with it the capture rate) is looked at.
 /// The pauses before a capture session that could not be opened again (after it had worked in this run) is tried once more. A failure
 /// after the last of them is a real one: the process goes over to Desktop Duplication.
-const REOPEN_PAUSES: [Duration; 3] = [Duration::from_secs(1), Duration::from_secs(2), Duration::from_secs(5)];
+const REOPEN_PAUSES: [Duration; 3] = [
+    Duration::from_secs(1),
+    Duration::from_secs(2),
+    Duration::from_secs(5),
+];
 const POWER_CHECK_EVERY: Duration = Duration::from_secs(5);
 const STATS_EVERY: Duration = Duration::from_secs(5);
 const DEVICE_CHECK_EVERY: Duration = Duration::from_secs(1);
@@ -137,10 +157,19 @@ fn desktop_name_ready(name: &str) -> bool {
 fn input_desktop_ready() -> bool {
     // SAFETY: a read-only handle to the input desktop, closed here; the name is copied into a buffer of 64 wide characters.
     unsafe {
-        let Ok(desk) = OpenInputDesktop(DESKTOP_CONTROL_FLAGS(0), false, DESKTOP_READOBJECTS) else { return false };
+        let Ok(desk) = OpenInputDesktop(DESKTOP_CONTROL_FLAGS(0), false, DESKTOP_READOBJECTS)
+        else {
+            return false;
+        };
         let mut name = [0u16; 64];
         let mut needed = 0u32;
-        let read = GetUserObjectInformationW(HANDLE(desk.0), UOI_NAME, Some(name.as_mut_ptr() as *mut _), (name.len() * 2) as u32, Some(&mut needed));
+        let read = GetUserObjectInformationW(
+            HANDLE(desk.0),
+            UOI_NAME,
+            Some(name.as_mut_ptr() as *mut _),
+            (name.len() * 2) as u32,
+            Some(&mut needed),
+        );
         let _ = CloseDesktop(desk);
         if read.is_err() {
             return false;
@@ -166,7 +195,11 @@ fn idle_wait(covered: bool, frozen: bool, events: bool) -> Duration {
 }
 
 fn quiet_wait_ms(mode: CaptureMode, lens_held: bool) -> u32 {
-    if lens_held && mode != CaptureMode::Session { LENS_WAIT_MS } else { QUIET_WAIT_MS }
+    if lens_held && mode != CaptureMode::Session {
+        LENS_WAIT_MS
+    } else {
+        QUIET_WAIT_MS
+    }
 }
 
 fn hwnd_of(h: isize) -> HWND {
@@ -180,7 +213,11 @@ enum Fail {
 }
 
 fn ctx(what: &str, e: windows::core::Error) -> Fail {
-    if is_device_lost(&e) { Fail::Device(format!("{what}: {e}")) } else { Fail::Window(format!("{what}: {e}")) }
+    if is_device_lost(&e) {
+        Fail::Device(format!("{what}: {e}"))
+    } else {
+        Fail::Window(format!("{what}: {e}"))
+    }
 }
 
 /// The device-wide objects, made when the first window needs them and dropped when the last one is gone.
@@ -194,14 +231,27 @@ struct Gfx {
 impl Gfx {
     /// On the adapter the monitor `hmon` is attached to (a duplication only works on the device of its own adapter).
     unsafe fn new(hmon: isize) -> Result<Gfx, String> {
-        let l = locate(hmon).map_err(|e| format!("the window's monitor is not among the DXGI outputs: {e}"))?;
-        let luid = l.adapter.GetDesc1().map_err(|e| format!("adapter description: {e}"))?.AdapterLuid;
-        let gpu = Gpu::on_adapter(&l.adapter).map_err(|e| format!("cannot create the D3D11 device: {e}"))?;
+        let l = locate(hmon)
+            .map_err(|e| format!("the window's monitor is not among the DXGI outputs: {e}"))?;
+        let luid = l
+            .adapter
+            .GetDesc1()
+            .map_err(|e| format!("adapter description: {e}"))?
+            .AdapterLuid;
+        let gpu = Gpu::on_adapter(&l.adapter)
+            .map_err(|e| format!("cannot create the D3D11 device: {e}"))?;
         let r = Renderer::new(gpu, false)?;
         let dxgi_dev: IDXGIDevice = r.g.dev.cast().map_err(|e| format!("IDXGIDevice: {e}"))?;
-        let dcomp: IDCompositionDevice = DCompositionCreateDevice(&dxgi_dev).map_err(|e| format!("cannot create the DirectComposition device: {e}"))?;
-        let factory: IDXGIFactory2 = CreateDXGIFactory1().map_err(|e| format!("cannot create the DXGI factory: {e}"))?;
-        Ok(Gfx { r, factory, dcomp, luid })
+        let dcomp: IDCompositionDevice = DCompositionCreateDevice(&dxgi_dev)
+            .map_err(|e| format!("cannot create the DirectComposition device: {e}"))?;
+        let factory: IDXGIFactory2 =
+            CreateDXGIFactory1().map_err(|e| format!("cannot create the DXGI factory: {e}"))?;
+        Ok(Gfx {
+            r,
+            factory,
+            dcomp,
+            luid,
+        })
     }
 
     /// Lets the driver release the memory it caches for this device (what Windows asks of an app that goes to the background). Nothing
@@ -250,7 +300,11 @@ fn root_at_pointer() -> isize {
             return 0;
         }
         let h = WindowFromPoint(p);
-        if h.0.is_null() { 0 } else { GetAncestor(h, GA_ROOTOWNER).0 as isize }
+        if h.0.is_null() {
+            0
+        } else {
+            GetAncestor(h, GA_ROOTOWNER).0 as isize
+        }
     }
 }
 
@@ -271,7 +325,10 @@ impl Target {
             Height: h,
             Format: DXGI_FORMAT_B8G8R8A8_UNORM,
             Stereo: BOOL(0),
-            SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+            SampleDesc: DXGI_SAMPLE_DESC {
+                Count: 1,
+                Quality: 0,
+            },
             BufferUsage: DXGI_USAGE_RENDER_TARGET_OUTPUT,
             BufferCount: 2,
             Scaling: DXGI_SCALING_STRETCH,
@@ -279,14 +336,35 @@ impl Target {
             AlphaMode: DXGI_ALPHA_MODE_PREMULTIPLIED,
             Flags: 0,
         };
-        let sc = gfx.factory.CreateSwapChainForComposition(&gfx.r.g.dev, &desc, None).map_err(|e| ctx("creating the swap chain", e))?;
-        let visual = gfx.dcomp.CreateVisual().map_err(|e| ctx("creating the visual", e))?;
-        visual.SetContent(&sc).map_err(|e| ctx("putting the swap chain into the visual", e))?;
+        let sc = gfx
+            .factory
+            .CreateSwapChainForComposition(&gfx.r.g.dev, &desc, None)
+            .map_err(|e| ctx("creating the swap chain", e))?;
+        let visual = gfx
+            .dcomp
+            .CreateVisual()
+            .map_err(|e| ctx("creating the visual", e))?;
+        visual
+            .SetContent(&sc)
+            .map_err(|e| ctx("putting the swap chain into the visual", e))?;
         // topmost = false: composed behind the target GPUI made on the same window with topmost = true
-        let target = gfx.dcomp.CreateTargetForHwnd(hwnd_of(hwnd), false).map_err(|e| ctx("creating the composition target", e))?;
-        target.SetRoot(&visual).map_err(|e| ctx("setting the root visual", e))?;
-        gfx.dcomp.Commit().map_err(|e| ctx("committing the composition", e))?;
-        let t = Target { sc, _visual: visual, target, w, h };
+        let target = gfx
+            .dcomp
+            .CreateTargetForHwnd(hwnd_of(hwnd), false)
+            .map_err(|e| ctx("creating the composition target", e))?;
+        target
+            .SetRoot(&visual)
+            .map_err(|e| ctx("setting the root visual", e))?;
+        gfx.dcomp
+            .Commit()
+            .map_err(|e| ctx("committing the composition", e))?;
+        let t = Target {
+            sc,
+            _visual: visual,
+            target,
+            w,
+            h,
+        };
         // both flip buffers must hold a cleared frame before the first draw, or DirectComposition may show uninitialised memory
         for _ in 0..2 {
             t.clear_and_present(gfx)?;
@@ -295,20 +373,32 @@ impl Target {
     }
 
     unsafe fn clear_and_present(&self, gfx: &Gfx) -> Result<(), Fail> {
-        let back: ID3D11Texture2D = self.sc.GetBuffer(0).map_err(|e| ctx("swap chain buffer", e))?;
+        let back: ID3D11Texture2D = self
+            .sc
+            .GetBuffer(0)
+            .map_err(|e| ctx("swap chain buffer", e))?;
         let mut rtv = None;
-        gfx.r.g.dev.CreateRenderTargetView(&back, None, Some(&mut rtv)).map_err(|e| ctx("render target view", e))?;
+        gfx.r
+            .g
+            .dev
+            .CreateRenderTargetView(&back, None, Some(&mut rtv))
+            .map_err(|e| ctx("render target view", e))?;
         if let Some(rtv) = rtv {
             gfx.r.g.ctx.ClearRenderTargetView(&rtv, &[0.0; 4]);
         }
-        self.sc.Present(0, DXGI_PRESENT(0)).ok().map_err(|e| ctx("Present", e))
+        self.sc
+            .Present(0, DXGI_PRESENT(0))
+            .ok()
+            .map_err(|e| ctx("Present", e))
     }
 
     unsafe fn resize(&mut self, gfx: &Gfx, w: u32, h: u32) -> Result<(), Fail> {
         // ResizeBuffers fails while anything still holds a buffer: nothing outside a draw does, and ClearState lets go of the context's
         gfx.r.g.ctx.ClearState();
         gfx.r.g.ctx.Flush();
-        self.sc.ResizeBuffers(0, w, h, DXGI_FORMAT_UNKNOWN, DXGI_SWAP_CHAIN_FLAG(0)).map_err(|e| ctx("resizing the swap chain", e))?;
+        self.sc
+            .ResizeBuffers(0, w, h, DXGI_FORMAT_UNKNOWN, DXGI_SWAP_CHAIN_FLAG(0))
+            .map_err(|e| ctx("resizing the swap chain", e))?;
         self.w = w;
         self.h = h;
         Ok(())
@@ -363,7 +453,11 @@ impl WinGeo {
         std::iter::once(self.hmon).chain(self.also.iter().copied().filter(|&m| m != 0))
     }
     fn radius_px(&self) -> f32 {
-        if self.square { 0.0 } else { self.round * self.scale() }
+        if self.square {
+            0.0
+        } else {
+            self.round * self.scale()
+        }
     }
 }
 
@@ -390,17 +484,36 @@ const DWM_ASK_EVERY: Duration = Duration::from_millis(250);
 
 unsafe fn ask_dwm(h: HWND, now: Instant) -> DwmFacts {
     let mut cloaked = 0u32;
-    let cloaked = DwmGetWindowAttribute(h, DWMWA_CLOAKED, &mut cloaked as *mut u32 as *mut c_void, size_of::<u32>() as u32).is_ok() && cloaked != 0;
+    let cloaked = DwmGetWindowAttribute(
+        h,
+        DWMWA_CLOAKED,
+        &mut cloaked as *mut u32 as *mut c_void,
+        size_of::<u32>() as u32,
+    )
+    .is_ok()
+        && cloaked != 0;
     // What the system does with the corners: the attribute does not exist before Windows 11 (the call fails: square corners there).
     let mut pref = DWMWCP_DEFAULT;
-    let round = if DwmGetWindowAttribute(h, DWMWA_WINDOW_CORNER_PREFERENCE, &mut pref as *mut _ as *mut c_void, size_of::<DWM_WINDOW_CORNER_PREFERENCE>() as u32).is_err() || pref == DWMWCP_DONOTROUND {
+    let round = if DwmGetWindowAttribute(
+        h,
+        DWMWA_WINDOW_CORNER_PREFERENCE,
+        &mut pref as *mut _ as *mut c_void,
+        size_of::<DWM_WINDOW_CORNER_PREFERENCE>() as u32,
+    )
+    .is_err()
+        || pref == DWMWCP_DONOTROUND
+    {
         0.0
     } else if pref == DWMWCP_ROUNDSMALL {
         WINDOW_RADIUS_SMALL
     } else {
         WINDOW_RADIUS
     };
-    DwmFacts { at: now, cloaked, round }
+    DwmFacts {
+        at: now,
+        cloaked,
+        round,
+    }
 }
 
 unsafe fn measure(hwnd: isize, dwm: &mut BTreeMap<isize, DwmFacts>, now: Instant) -> Seen {
@@ -428,7 +541,10 @@ unsafe fn measure(hwnd: isize, dwm: &mut BTreeMap<isize, DwmFacts>, now: Instant
     if GetClientRect(h, &mut rc).is_err() || !ClientToScreen(h, &mut origin).as_bool() {
         return Seen::Hidden;
     }
-    let (w, ht) = ((rc.right - rc.left).max(0) as u32, (rc.bottom - rc.top).max(0) as u32);
+    let (w, ht) = (
+        (rc.right - rc.left).max(0) as u32,
+        (rc.bottom - rc.top).max(0) as u32,
+    );
     if w == 0 || ht == 0 {
         return Seen::Hidden;
     }
@@ -437,26 +553,58 @@ unsafe fn measure(hwnd: isize, dwm: &mut BTreeMap<isize, DwmFacts>, now: Instant
         d => d,
     };
     let hmon = MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST);
-    let mut mi = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+    let mut mi = MONITORINFO {
+        cbSize: size_of::<MONITORINFO>() as u32,
+        ..Default::default()
+    };
     let covers = GetMonitorInfoW(hmon, &mut mi).as_bool()
         && origin.x <= mi.rcMonitor.left
         && origin.y <= mi.rcMonitor.top
         && origin.x + w as i32 >= mi.rcMonitor.right
         && origin.y + ht as i32 >= mi.rcMonitor.bottom;
-    let also = monitors_also(RECT { left: origin.x, top: origin.y, right: origin.x + w as i32, bottom: origin.y + ht as i32 }, hmon.0 as isize);
+    let also = monitors_also(
+        RECT {
+            left: origin.x,
+            top: origin.y,
+            right: origin.x + w as i32,
+            bottom: origin.y + ht as i32,
+        },
+        hmon.0 as isize,
+    );
     let maximized = IsZoomed(h).as_bool();
-    Seen::Shown(WinGeo { x: origin.x, y: origin.y, w, h: ht, dpi, square: covers || maximized, maximized, round: facts.round, hmon: hmon.0 as isize, also })
+    Seen::Shown(WinGeo {
+        x: origin.x,
+        y: origin.y,
+        w,
+        h: ht,
+        dpi,
+        square: covers || maximized,
+        maximized,
+        round: facts.round,
+        hmon: hmon.0 as isize,
+        also,
+    })
 }
 
 /// The monitors other than `main` that `r` (screen px) lies on, two at most.
 unsafe fn monitors_also(r: RECT, main: isize) -> [isize; 2] {
-    unsafe extern "system" fn each(m: HMONITOR, _: HDC, _: *mut RECT, data: windows::Win32::Foundation::LPARAM) -> BOOL {
+    unsafe extern "system" fn each(
+        m: HMONITOR,
+        _: HDC,
+        _: *mut RECT,
+        data: windows::Win32::Foundation::LPARAM,
+    ) -> BOOL {
         let v = &mut *(data.0 as *mut Vec<isize>);
         v.push(m.0 as isize);
         BOOL(1)
     }
     let mut found: Vec<isize> = Vec::new();
-    let _ = EnumDisplayMonitors(None, Some(&r), Some(each), windows::Win32::Foundation::LPARAM(&mut found as *mut Vec<isize> as isize));
+    let _ = EnumDisplayMonitors(
+        None,
+        Some(&r),
+        Some(each),
+        windows::Win32::Foundation::LPARAM(&mut found as *mut Vec<isize> as isize),
+    );
     let mut out = [0isize; 2];
     for (slot, m) in out.iter_mut().zip(found.into_iter().filter(|&m| m != main)) {
         *slot = m;
@@ -490,7 +638,16 @@ struct Stats {
 
 impl Stats {
     fn new(now: Instant) -> Stats {
-        Stats { since: now, frames: 0, with_image: 0, presented: 0, skipped: 0, reused: 0, prep: Duration::ZERO, glass: Duration::ZERO }
+        Stats {
+            since: now,
+            frames: 0,
+            with_image: 0,
+            presented: 0,
+            skipped: 0,
+            reused: 0,
+            prep: Duration::ZERO,
+            glass: Duration::ZERO,
+        }
     }
 }
 
@@ -529,7 +686,10 @@ fn thread_cycles() -> u64 {
     let mut c = 0u64;
     // SAFETY: a query about the calling thread, into a value of this function's own
     unsafe {
-        QueryThreadCycleTime(windows::Win32::System::Threading::GetCurrentThread().0, &mut c);
+        QueryThreadCycleTime(
+            windows::Win32::System::Threading::GetCurrentThread().0,
+            &mut c,
+        );
     }
     c
 }
@@ -542,7 +702,10 @@ struct Lap {
 
 impl Lap {
     fn start(on: bool) -> Lap {
-        Lap { on, last: if on { thread_cycles() } else { 0 } }
+        Lap {
+            on,
+            last: if on { thread_cycles() } else { 0 },
+        }
     }
 
     fn mark(&mut self, turns: &mut Turns, phase: usize) {
@@ -565,19 +728,34 @@ impl Turns {
         }
         let per = |n: u32| n as f64 / secs;
         let cmds: u32 = self.commands.values().sum();
-        let names: Vec<String> = self.commands.iter().map(|(k, v)| format!("{k} {:.1}", per(*v))).collect();
-        let parts: Vec<String> = PHASES.iter().zip(self.cycles).map(|(name, c)| format!("{name} {:.1}", c as f64 / secs / 1e6)).collect();
+        let names: Vec<String> = self
+            .commands
+            .iter()
+            .map(|(k, v)| format!("{k} {:.1}", per(*v)))
+            .collect();
+        let parts: Vec<String> = PHASES
+            .iter()
+            .zip(self.cycles)
+            .map(|(name, c)| format!("{name} {:.1}", c as f64 / secs / 1e6))
+            .collect();
         let line = format!(
             "glass engine thread: {:.0} turns/s, {:.1} commands/s ({}), {:.1} frame waits/s ended by a frame, {:.1} ended without one, {:.1} command waits/s ran out; million CPU cycles/s of this thread: {}",
             per(self.turns),
             per(cmds),
-            if names.is_empty() { "none".to_string() } else { names.join(", ") },
+            if names.is_empty() {
+                "none".to_string()
+            } else {
+                names.join(", ")
+            },
             per(self.frames),
             per(self.no_frame),
             per(self.timeouts),
             parts.join(", "),
         );
-        *self = Turns { since: Some(now), ..Turns::default() };
+        *self = Turns {
+            since: Some(now),
+            ..Turns::default()
+        };
         Some(line)
     }
 }
@@ -713,12 +891,19 @@ impl Win {
     /// worth it right now: the shape of a covered window moved (it may be in view now), or the glass was nothing at all (an island
     /// attached with an empty shape, which is never "covered") and now has an area.
     fn set_options(&mut self, opts: GlassOptions) -> bool {
-        let before = GlassOptions { dark: self.dark, radius_px: self.radius_px, cut_corners: self.cut_corners, shape: self.shape, shadow: self.shadow };
+        let before = GlassOptions {
+            dark: self.dark,
+            radius_px: self.radius_px,
+            cut_corners: self.cut_corners,
+            shape: self.shape,
+            shadow: self.shadow,
+        };
         if before == opts {
             return false;
         }
         let relook = before.shape != opts.shape && (self.covered || shape_is_empty(before.shape));
-        let cheap = before.only_the_shape_differs(&opts) || before.only_the_shape_and_radius_differ(&opts);
+        let cheap =
+            before.only_the_shape_differs(&opts) || before.only_the_shape_and_radius_differ(&opts);
         self.dark = opts.dark;
         self.radius_px = opts.radius_px;
         self.cut_corners = opts.cut_corners;
@@ -740,7 +925,8 @@ impl Win {
     /// The glass's shape changed a moment ago: it is being animated (a dock island that widens under the pointer, or that goes thin
     /// or grows back because a window was maximised or closed).
     fn shape_moving(&self, now: Instant) -> bool {
-        self.shape_changed.is_some_and(|t| now.saturating_duration_since(t) < SHAPE_ACTIVE)
+        self.shape_changed
+            .is_some_and(|t| now.saturating_duration_since(t) < SHAPE_ACTIVE)
     }
 
     /// Whether a draw that is waiting may take its turn now. `rest::draw_due`, and a window whose shape is moving always may: every
@@ -755,7 +941,13 @@ impl Win {
     /// the display's rate for the length of the animation (about a quarter of a second), as a window that moves has it
     /// (`geometry_changed`).
     fn draw_due(&self, now: Instant, gap: Duration) -> bool {
-        self.shape_moving(now) || rest::draw_due(self.care, self.stale, self.last_draw.map(|t| now.saturating_duration_since(t)), gap)
+        self.shape_moving(now)
+            || rest::draw_due(
+                self.care,
+                self.stale,
+                self.last_draw.map(|t| now.saturating_duration_since(t)),
+                gap,
+            )
     }
 
     /// Something behind the glass or about the glass itself changed: draw again, from a new backdrop.
@@ -789,8 +981,23 @@ fn glass_on_screen(geo: &WinGeo, shape: Option<[f32; 4]>) -> Option<Rc> {
     if geo.w == 0 || geo.h == 0 || shape_is_empty(shape) {
         return None;
     }
-    let [x, y, gw, gh] = Geometry { w: geo.w, h: geo.h, origin: (0, 0), scale: 1.0, radius_px: 0.0, cut_corners: false, shape, shadow: None }.glass_rect();
-    let r = Rc::new(geo.x + x.floor() as i32, geo.y + y.floor() as i32, geo.x + (x + gw).ceil() as i32, geo.y + (y + gh).ceil() as i32);
+    let [x, y, gw, gh] = Geometry {
+        w: geo.w,
+        h: geo.h,
+        origin: (0, 0),
+        scale: 1.0,
+        radius_px: 0.0,
+        cut_corners: false,
+        shape,
+        shadow: None,
+    }
+    .glass_rect();
+    let r = Rc::new(
+        geo.x + x.floor() as i32,
+        geo.y + y.floor() as i32,
+        geo.x + (x + gw).ceil() as i32,
+        geo.y + (y + gh).ceil() as i32,
+    );
     (!r.is_empty()).then_some(r)
 }
 
@@ -814,14 +1021,22 @@ pub(crate) fn apply_tint_opacity_override(look: &mut Look, dark: bool, op: f32) 
         look.tint[3] = alpha;
         look.lum = lum;
     } else {
-        look.tint[3] = if t <= 0.5 { t * 1.40 } else { 0.70 + (t - 0.5) * 0.44 };
+        look.tint[3] = if t <= 0.5 {
+            t * 1.40
+        } else {
+            0.70 + (t - 0.5) * 0.44
+        };
         look.lum = 1.0;
     }
 }
 
 unsafe fn draw(gfx: &Gfx, mon: &Monitor, others: &[&Monitor], w: &mut Win) -> Result<Drawn, Fail> {
-    let geo = w.geo.ok_or_else(|| Fail::Window("drawn before it was measured".into()))?;
-    let mirror = mon.mirror().ok_or_else(|| Fail::Window("no mirror of the monitor".into()))?;
+    let geo = w
+        .geo
+        .ok_or_else(|| Fail::Window("drawn before it was measured".into()))?;
+    let mirror = mon
+        .mirror()
+        .ok_or_else(|| Fail::Window("no mirror of the monitor".into()))?;
 
     // the swap chain: made on the first draw, resized when the client area changed
     let first_draw = w.target.is_none();
@@ -838,10 +1053,15 @@ unsafe fn draw(gfx: &Gfx, mon: &Monitor, others: &[&Monitor], w: &mut Win) -> Re
     // the backdrop pyramid: allocated generously, so a live resize does not make a new one at every step
     let pad = region_pad(geo.scale());
     if !w.region.as_ref().is_some_and(|r| r.fits(geo.w, geo.h, pad)) {
-        w.region = Some(Region::new(&gfx.r.g, geo.w, geo.h, pad).map_err(|e| ctx("creating the backdrop texture", e))?);
+        w.region = Some(
+            Region::new(&gfx.r.g, geo.w, geo.h, pad)
+                .map_err(|e| ctx("creating the backdrop texture", e))?,
+        );
         w.stale = true; // the new texture is empty
     }
-    let (Some(region), Some(target)) = (w.region.as_ref(), w.target.as_ref()) else { return Err(Fail::Window("lost its resources".into())) };
+    let (Some(region), Some(target)) = (w.region.as_ref(), w.target.as_ref()) else {
+        return Err(Fail::Window("lost its resources".into()));
+    };
 
     let mrect = mon.rect();
     let mut g = Geometry {
@@ -860,8 +1080,13 @@ unsafe fn draw(gfx: &Gfx, mon: &Monitor, others: &[&Monitor], w: &mut Win) -> Re
     // The settings' look; a shape below 160 CSS px (by the GLASS's short side, not the window's) gets its rim bounded by the shape
     // (a window never does, a dock island does). The look is part of what the loop guard compares, so a change of the settings (or of
     // the theme) is drawn.
-    let params = geo.window_look(super::look(), super::FLAT_MAXIMIZED.load(std::sync::atomic::Ordering::Acquire));
-    let mut look = Look::regular(w.dark, &params).sized(glass_w.min(glass_h) / geo.scale()).rim_capped(super::rim_cap(w.hwnd));
+    let params = geo.window_look(
+        super::look(),
+        super::FLAT_MAXIMIZED.load(std::sync::atomic::Ordering::Acquire),
+    );
+    let mut look = Look::regular(w.dark, &params)
+        .sized(glass_w.min(glass_h) / geo.scale())
+        .rim_capped(super::rim_cap(w.hwnd));
     if let Some(op) = super::tint_opacity_override() {
         apply_tint_opacity_override(&mut look, w.dark, op);
     }
@@ -876,13 +1101,18 @@ unsafe fn draw(gfx: &Gfx, mon: &Monitor, others: &[&Monitor], w: &mut Win) -> Re
         _ => {
             let extra: Vec<(&gpu::Source, (i32, i32))> = others
                 .iter()
-                .filter_map(|m| m.mirror().map(|s| (s, (m.rect().left - mrect.left, m.rect().top - mrect.top))))
+                .filter_map(|m| {
+                    m.mirror()
+                        .map(|s| (s, (m.rect().left - mrect.left, m.rect().top - mrect.top)))
+                })
                 .collect();
             let prepared = gpu::prep_with(&gfx.r, region, mirror, &extra, &g, &look, false);
             // THE LOOP GUARD. Our own Present can make the compositor produce a new duplication frame whose picture (without our excluded
             // window) is unchanged; drawing for it would keep the engine busy at the refresh rate for ever. So a coarse level of the backdrop
             // is read back, and when it, the geometry, the look and the lenses all equal the last presented state, nothing is drawn.
-            let read = region.read_back(&gfx.r.g, g.glass_rect()).map_err(|e| ctx("reading the backdrop back", e))?;
+            let read = region
+                .read_back(&gfx.r.g, g.glass_rect())
+                .map_err(|e| ctx("reading the backdrop back", e))?;
             // the same bytes tell how bright the backdrop under the glass (the SHAPE, when there is one) is (`backdrop_luma`); no extra
             // pass, copy or wait
             if let Some(luma) = read.luma {
@@ -896,18 +1126,37 @@ unsafe fn draw(gfx: &Gfx, mon: &Monitor, others: &[&Monitor], w: &mut Win) -> Re
     prepared.set_effects(w.effects, geo.scale());
     let t1 = Instant::now();
     w.stats.prep += t1 - t0;
-    let now = Presented { hash, geo: g, look, lenses, effects: w.effects };
+    let now = Presented {
+        hash,
+        geo: g,
+        look,
+        lenses,
+        effects: w.effects,
+    };
     if w.presented == Some(now) {
         gfx.r.unbind();
         w.stats.skipped += 1;
         return Ok(Drawn::Skipped);
     }
-    let back: ID3D11Texture2D = target.sc.GetBuffer(0).map_err(|e| ctx("swap chain buffer", e))?;
+    let back: ID3D11Texture2D = target
+        .sc
+        .GetBuffer(0)
+        .map_err(|e| ctx("swap chain buffer", e))?;
     let mut rtv = None;
-    gfx.r.g.dev.CreateRenderTargetView(&back, None, Some(&mut rtv)).map_err(|e| ctx("render target view", e))?;
-    let Some(rtv) = rtv else { return Err(Fail::Window("no render target view".into())) };
+    gfx.r
+        .g
+        .dev
+        .CreateRenderTargetView(&back, None, Some(&mut rtv))
+        .map_err(|e| ctx("render target view", e))?;
+    let Some(rtv) = rtv else {
+        return Err(Fail::Window("no render target view".into()));
+    };
     glass_pass(&gfx.r, region, &prepared, &g, &rtv);
-    target.sc.Present(0, DXGI_PRESENT(0)).ok().map_err(|e| ctx("Present", e))?;
+    target
+        .sc
+        .Present(0, DXGI_PRESENT(0))
+        .ok()
+        .map_err(|e| ctx("Present", e))?;
     super::bump_present_seq(w.hwnd);
     w.stats.glass += t1.elapsed();
     w.stats.presented += 1;
@@ -944,7 +1193,13 @@ impl Parking {
     }
 
     /// `open`: the monitors that have a session; `want`: those with a glass that is seen.
-    fn update(&mut self, open: &[isize], want: &BTreeSet<isize>, now: Instant, grace: Duration) -> ParkChange {
+    fn update(
+        &mut self,
+        open: &[isize],
+        want: &BTreeSet<isize>,
+        now: Instant,
+        grace: Duration,
+    ) -> ParkChange {
         self.since.retain(|k, _| open.contains(k));
         let mut change = ParkChange::default();
         for k in open {
@@ -956,7 +1211,12 @@ impl Parking {
                 self.since.entry(*k).or_insert(now);
             }
         }
-        change.expired = self.since.iter().filter(|(_, t)| now.duration_since(**t) >= grace).map(|(k, _)| *k).collect();
+        change.expired = self
+            .since
+            .iter()
+            .filter(|(_, t)| now.duration_since(**t) >= grace)
+            .map(|(k, _)| *k)
+            .collect();
         for k in &change.expired {
             self.since.remove(k);
         }
@@ -1174,7 +1434,10 @@ impl Engine {
                     // been handled since (it lifts the flag) and this command comes after it in the queue.
                     let _ = super::set_affinity(hwnd, true);
                 }
-                let w = self.wins.entry(hwnd).or_insert_with(|| Win::new(hwnd, opts));
+                let w = self
+                    .wins
+                    .entry(hwnd)
+                    .or_insert_with(|| Win::new(hwnd, opts));
                 w.set_options(opts);
             }
             Cmd::SetOptions { hwnd, opts } => {
@@ -1217,7 +1480,12 @@ impl Engine {
                     w.restale();
                 }
             }
-            Cmd::SetLens { hwnd, slot, lens, animate } => {
+            Cmd::SetLens {
+                hwnd,
+                slot,
+                lens,
+                animate,
+            } => {
                 // a window the engine does not know (detached since, or failed) has nothing to put a lens on
                 if let Some(w) = self.wins.get_mut(&hwnd) {
                     w.lenses.set(slot as usize, lens, animate);
@@ -1255,7 +1523,14 @@ impl Engine {
             .values()
             // (a window whose shape is moving is not held back: `Win::draw_due`)
             .filter(|w| w.active() && w.dirty && !w.shape_moving(now))
-            .filter_map(|w| rest::draw_wait(w.care, w.stale, w.last_draw.map(|t| now.saturating_duration_since(t)), gap))
+            .filter_map(|w| {
+                rest::draw_wait(
+                    w.care,
+                    w.stale,
+                    w.last_draw.map(|t| now.saturating_duration_since(t)),
+                    gap,
+                )
+            })
             .min()
     }
 
@@ -1274,10 +1549,20 @@ impl Engine {
         } else if self.shape_moving() {
             SHAPE_WAIT_MS
         } else if self.last_activity.elapsed() > QUIET_AFTER {
-            let ms = quiet_wait_ms(self.mode, self.wins.values().any(|w| w.active() && w.lenses.occupied()));
+            let ms = quiet_wait_ms(
+                self.mode,
+                self.wins
+                    .values()
+                    .any(|w| w.active() && w.lenses.occupied()),
+            );
             // Seen glass but none in front: nothing it would notice in time needs a shorter wait (`rest.rs`). Only for a capture session,
             // whose wait also ends for a command; Desktop Duplication's cannot be interrupted, so a longer wait would delay a lens.
-            rest::quiet_wait_ms(ms, self.mode == CaptureMode::Session, self.none_in_front(), self.foreign_seen)
+            rest::quiet_wait_ms(
+                ms,
+                self.mode == CaptureMode::Session,
+                self.none_in_front(),
+                self.foreign_seen,
+            )
         } else if self.mode == CaptureMode::Session && self.none_in_front() {
             // NOT QUIET, BUT NOTHING IN FRONT. The short wait exists to notice a glass window that MOVES (nothing says so: its place is
             // read every turn), and a window that is neither in front nor under the pointer is not being dragged. Everything else it
@@ -1325,7 +1610,15 @@ impl Engine {
         let rules = rest::rules_on();
         let mut thawed = false;
         for w in self.wins.values_mut().filter(|w| w.visible && !w.covered) {
-            let (facts, last) = rest::facts_of(root_owner(w.hwnd), fg_root, under_pointer, w.last_front, now, freeze_all && w.freezable, w.had_picture);
+            let (facts, last) = rest::facts_of(
+                root_owner(w.hwnd),
+                fg_root,
+                under_pointer,
+                w.last_front,
+                now,
+                freeze_all && w.freezable,
+                w.had_picture,
+            );
             w.last_front = last;
             w.care = rest::care_under(rules, &facts);
             thawed |= w.set_frozen(w.care == Care::Frozen);
@@ -1333,7 +1626,13 @@ impl Engine {
         if thawed {
             self.last_activity = now;
         }
-        super::set_not_front(self.wins.values().filter(|w| w.visible && w.care != Care::Front).map(|w| w.hwnd).collect());
+        super::set_not_front(
+            self.wins
+                .values()
+                .filter(|w| w.visible && w.care != Care::Front)
+                .map(|w| w.hwnd)
+                .collect(),
+        );
     }
 
     /// Tells every capture how fast its monitor's glass wants frames: the normal rate while some glass on it is in front, a slower one
@@ -1341,7 +1640,12 @@ impl Engine {
     fn sync_pace(&mut self) {
         let power = self.power;
         for (hmon, m) in self.mons.iter_mut() {
-            let pace = rest::pace(self.wins.values().filter(|w| w.active() && w.geo.is_some_and(|g| g.hmon == *hmon)).map(|w| w.care));
+            let pace = rest::pace(
+                self.wins
+                    .values()
+                    .filter(|w| w.active() && w.geo.is_some_and(|g| g.hmon == *hmon))
+                    .map(|w| w.care),
+            );
             if unsafe { m.set_pace(pace, power) } {
                 log::debug!("glass: monitor {hmon:#x} is paced {pace:?}");
             }
@@ -1376,19 +1680,27 @@ impl Engine {
 
     /// The windows that are shown and not hidden under others.
     fn active_set(&self) -> BTreeSet<isize> {
-        self.wins.values().filter(|w| w.active()).map(|w| w.hwnd).collect()
+        self.wins
+            .values()
+            .filter(|w| w.active())
+            .map(|w| w.hwnd)
+            .collect()
     }
 
     /// Whether a lens of a visible window is moving or fading: the engine then draws once per display refresh.
     fn lens_active(&self) -> bool {
-        self.wins.values().any(|w| w.active() && w.lenses.animating())
+        self.wins
+            .values()
+            .any(|w| w.active() && w.lenses.animating())
     }
 
     /// Whether a visible window's glass shape changed a moment ago (an island widening under the pointer sends a new shape for every
     /// frame of the animation, and each must be drawn about when the UI draws its scene: soon after it arrives, not at the next refresh).
     fn shape_moving(&self) -> bool {
         let now = Instant::now();
-        self.wins.values().any(|w| w.active() && w.shape_moving(now))
+        self.wins
+            .values()
+            .any(|w| w.active() && w.shape_moving(now))
     }
 
     /// Whether the display paces the loop: a lens moves or fades. (Not a shape: see the module docs.)
@@ -1405,7 +1717,9 @@ impl Engine {
                 w.lens_tick = None;
                 continue;
             }
-            let dt = w.lens_tick.map_or(0.0, |t| now.duration_since(t).as_secs_f32());
+            let dt = w
+                .lens_tick
+                .map_or(0.0, |t| now.duration_since(t).as_secs_f32());
             w.lens_tick = Some(now);
             w.lenses.advance(dt);
             if !w.lenses.animating() {
@@ -1459,7 +1773,11 @@ impl Engine {
         } else if !self.wins.values().any(|w| w.active()) {
             // Nobody can see any glass. A window that is only covered is looked at often (it may come into view any moment); one that
             // is hidden is waited for as before.
-            let wait = idle_wait(self.wins.values().any(|w| w.visible && w.covered), self.wins.values().any(|w| w.visible && w.frozen), watch::running());
+            let wait = idle_wait(
+                self.wins.values().any(|w| w.visible && w.covered),
+                self.wins.values().any(|w| w.visible && w.frozen),
+                watch::running(),
+            );
             if !self.wait_command(wait) {
                 return false;
             }
@@ -1527,7 +1845,10 @@ impl Engine {
         if !waited && !appeared && self.wins.values().any(|w| w.active()) {
             // no AcquireNextFrame wait happened this turn (a duplication is being rebuilt, or failed and backs off, or leaves its frames
             // alone for a while: then exactly that long): never spin
-            let wait = self.throttle.take().map_or_else(|| Duration::from_millis(self.frame_wait_ms() as u64), |left| left.max(Duration::from_millis(1)));
+            let wait = self.throttle.take().map_or_else(
+                || Duration::from_millis(self.frame_wait_ms() as u64),
+                |left| left.max(Duration::from_millis(1)),
+            );
             return self.wait_command(wait);
         }
         true
@@ -1583,7 +1904,11 @@ impl Engine {
     /// a look tells), slowly otherwise (a window that goes under others is only a saving missed for a moment). The dock's islands are
     /// always in view, so "some glass is uncovered" must not set the pace: the main window under a browser would be noticed 500 ms late.
     fn cover_interval(&self) -> Duration {
-        if self.wins.values().any(|w| w.visible && w.covered) { COVER_POLL } else { COVER_EVERY }
+        if self.wins.values().any(|w| w.visible && w.covered) {
+            COVER_POLL
+        } else {
+            COVER_EVERY
+        }
     }
 
     /// Looks at the z order and marks the glass windows that other windows hide completely (and unmarks those that are in view again).
@@ -1598,9 +1923,17 @@ impl Engine {
             return;
         }
         let fg = cover::foreground();
-        let fg_rect = if self.wins.values().any(|w| w.visible && w.covered) { cover::window_rect(fg) } else { None };
+        let fg_rect = if self.wins.values().any(|w| w.visible && w.covered) {
+            cover::window_rect(fg)
+        } else {
+            None
+        };
         let fg_moved = fg_rect != self.last_fg_rect;
-        if !(self.cover_due || fg != self.last_foreground || fg_moved || self.last_cover_check.elapsed() >= self.cover_interval()) {
+        if !(self.cover_due
+            || fg != self.last_foreground
+            || fg_moved
+            || self.last_cover_check.elapsed() >= self.cover_interval())
+        {
             return;
         }
         self.cover_due = false;
@@ -1608,7 +1941,12 @@ impl Engine {
         self.last_fg_rect = fg_rect;
         self.last_cover_check = Instant::now();
         // what each visible glass shows, on the screen
-        let mine: Vec<(isize, Rc)> = self.wins.values().filter(|w| w.visible).filter_map(|w| Some((w.hwnd, glass_on_screen(&w.geo?, w.shape)?))).collect();
+        let mine: Vec<(isize, Rc)> = self
+            .wins
+            .values()
+            .filter(|w| w.visible)
+            .filter_map(|w| Some((w.hwnd, glass_on_screen(&w.geo?, w.shape)?)))
+            .collect();
         let answer = cover::covered_windows(&mine);
         self.apply_cover(&answer, Instant::now());
     }
@@ -1619,13 +1957,17 @@ impl Engine {
         let mut uncovered = false;
         for w in self.wins.values_mut().filter(|w| w.visible) {
             let Some(geo) = w.geo else { continue };
-            let covered = glass_on_screen(&geo, w.shape).is_some() && answer.get(&w.hwnd).copied().unwrap_or(false);
+            let covered = glass_on_screen(&geo, w.shape).is_some()
+                && answer.get(&w.hwnd).copied().unwrap_or(false);
             let was = w.covered;
             if w.set_covered(covered) {
                 log::debug!("glass: window {:#x} is in view again", w.hwnd);
                 uncovered = true;
             } else if covered && !was {
-                log::debug!("glass: window {:#x} is covered by other windows: no work is done for it", w.hwnd);
+                log::debug!(
+                    "glass: window {:#x} is covered by other windows: no work is done for it",
+                    w.hwnd
+                );
             }
         }
         if uncovered {
@@ -1640,21 +1982,36 @@ impl Engine {
             return;
         }
         // nothing in view, nothing to gain (and nothing to count): the look waits for glass to be seen
-        let Some(hmon) = self.wins.values().filter(|w| w.active()).find_map(|w| w.geo.map(|g| g.hmon)) else { return };
+        let Some(hmon) = self
+            .wins
+            .values()
+            .filter(|w| w.active())
+            .find_map(|w| w.geo.map(|g| g.hmon))
+        else {
+            return;
+        };
         let power = self.power;
         let tried = match wgc::access() {
-            Access::Allowed => self.gfx.as_ref().map(|gfx| unsafe { Monitor::open_session(&gfx.r.g, hmon, power) }),
+            Access::Allowed => self
+                .gfx
+                .as_ref()
+                .map(|gfx| unsafe { Monitor::open_session(&gfx.r.g, hmon, power) }),
             other => Some(Err(other.why_not().unwrap_or("not allowed").to_string())),
         };
         match tried {
             Some(Ok(m)) => {
-                log::info!("glass: a capture session could be made again; going back to it, rustyfiles windows are visible to screenshots and recordings again");
+                log::info!(
+                    "glass: a capture session could be made again; going back to it, rustyfiles windows are visible to screenshots and recordings again"
+                );
                 self.switch_to_session(hmon, m);
             }
             Some(Err(why)) => {
                 if let Some(r) = self.session_retry.as_mut() {
                     r.failed(now);
-                    log::info!("glass: the capture session still cannot be made ({why}); try {} of the schedule failed", r.failures());
+                    log::info!(
+                        "glass: the capture session still cannot be made ({why}); try {} of the schedule failed",
+                        r.failures()
+                    );
                 }
             }
             None => {}
@@ -1698,7 +2055,9 @@ impl Engine {
             log::info!("glass: the user's desktop is in front again; the screen capture starts");
             self.input_desktop_waiting = false;
         } else if !ready && !self.input_desktop_waiting {
-            log::info!("glass: the input desktop is not the user's yet (a lock screen or a secure desktop is in front); the screen capture waits");
+            log::info!(
+                "glass: the input desktop is not the user's yet (a lock screen or a secure desktop is in front); the screen capture waits"
+            );
             self.input_desktop_waiting = true;
         }
         self.input_desktop = Some((now, ready));
@@ -1709,9 +2068,17 @@ impl Engine {
     /// longer seen is kept for `SESSION_GRACE` (and not used), then closed, and opened again when a glass needs it. The first one made
     /// also decides the backend.
     fn sync_monitors(&mut self) {
-        let want: BTreeSet<isize> = self.wins.values().filter(|w| w.active()).filter_map(|w| w.geo).flat_map(|g| g.monitors().collect::<Vec<_>>()).collect();
+        let want: BTreeSet<isize> = self
+            .wins
+            .values()
+            .filter(|w| w.active())
+            .filter_map(|w| w.geo)
+            .flat_map(|g| g.monitors().collect::<Vec<_>>())
+            .collect();
         let open: Vec<isize> = self.mons.keys().copied().collect();
-        let change = self.parked.update(&open, &want, Instant::now(), SESSION_GRACE);
+        let change = self
+            .parked
+            .update(&open, &want, Instant::now(), SESSION_GRACE);
         for k in change.resumed {
             // back in use after a pause: it was not pumped meanwhile, so its mirror and the frames queued in it are old; a new picture
             // is asked for and nothing is drawn until it is in
@@ -1762,7 +2129,9 @@ impl Engine {
         let access = wgc::access();
         // a system that says no is a decision, a session that fails with the permission there is a failure that may pass
         let failure = matches!(access, Access::Allowed);
-        match wgc::pick_backend(access, || unsafe { Monitor::open_session(&gfx.r.g, hmon, power) }) {
+        match wgc::pick_backend(access, || unsafe {
+            Monitor::open_session(&gfx.r.g, hmon, power)
+        }) {
             Ok(m) => {
                 self.mons.insert(hmon, m);
                 self.session_worked = true;
@@ -1771,7 +2140,9 @@ impl Engine {
                 // The registry is read AFTER the mode is published: a popup that registered before this read is in the snapshot, one that
                 // registers later sees `Session` and sends ExtrasChanged. Read before, one in between would be in neither.
                 self.excl.set_extras(super::extras_snapshot());
-                log::info!("glass: screen capture through a Windows.Graphics.Capture session; rustyfiles windows stay visible to screenshots and recordings");
+                log::info!(
+                    "glass: screen capture through a Windows.Graphics.Capture session; rustyfiles windows stay visible to screenshots and recordings"
+                );
                 // no window carries the flag any more (an earlier mode of this process may have set it)
                 let mut all: Vec<isize> = self.wins.keys().copied().collect();
                 all.extend(self.excl.extras().iter().copied());
@@ -1787,21 +2158,32 @@ impl Engine {
     /// picture BEFORE any capture is made, and the sessions (if there are any) are closed. `fell_back`: a session was in use and failed.
     fn use_affinity(&mut self, why: &str, fell_back: bool, failure: bool) {
         if fell_back {
-            log::info!("glass: the capture session failed ({why}); falling back to Desktop Duplication, rustyfiles windows are hidden from screenshots and recordings");
+            log::info!(
+                "glass: the capture session failed ({why}); falling back to Desktop Duplication, rustyfiles windows are hidden from screenshots and recordings"
+            );
         } else {
-            log::info!("glass: screen capture through Desktop Duplication, rustyfiles windows are hidden from screenshots and recordings ({why})");
+            log::info!(
+                "glass: screen capture through Desktop Duplication, rustyfiles windows are hidden from screenshots and recordings ({why})"
+            );
         }
         self.mode = CaptureMode::Affinity;
         set_mode(CaptureMode::Affinity);
         self.session_retry = failure.then(|| SessionRetry::new(Instant::now()));
         if failure {
-            log::info!("glass: a capture session will be tried again in {} s, and every {} s after the first minutes", super::retry::PAUSES[0].as_secs(), super::retry::LAST_PAUSE.as_secs());
+            log::info!(
+                "glass: a capture session will be tried again in {} s, and every {} s after the first minutes",
+                super::retry::PAUSES[0].as_secs(),
+                super::retry::LAST_PAUSE.as_secs()
+            );
         }
         self.mons.clear();
         let keys: Vec<isize> = self.wins.keys().copied().collect();
         for k in keys {
             if let Err(e) = super::set_affinity(k, true) {
-                self.fail_window(k, &format!("the window cannot be excluded from screen capture: {e}"));
+                self.fail_window(
+                    k,
+                    &format!("the window cannot be excluded from screen capture: {e}"),
+                );
             }
         }
         for h in super::extras_snapshot() {
@@ -1859,7 +2241,10 @@ impl Engine {
     fn open_monitor(&mut self, hmon: isize) {
         if self.mode == CaptureMode::Session {
             let power = self.power;
-            let opened = self.gfx.as_ref().map(|gfx| unsafe { Monitor::open_session(&gfx.r.g, hmon, power) });
+            let opened = self
+                .gfx
+                .as_ref()
+                .map(|gfx| unsafe { Monitor::open_session(&gfx.r.g, hmon, power) });
             match opened {
                 Some(Ok(m)) => {
                     self.mons.insert(hmon, m);
@@ -1869,15 +2254,22 @@ impl Engine {
                 }
                 // Sessions worked in this run: this failure is probably a passing one (a display waking up, a mode change). The
                 // windows keep their last picture and the session is tried again after a pause; only repeated failures change the backend.
-                Some(Err(why)) if self.session_worked && self.reopen.failed(hmon, Instant::now()) == Retry::Later => {
-                    log::info!("glass: the capture session of monitor {hmon:#x} could not be opened again ({why}); trying again shortly");
+                Some(Err(why))
+                    if self.session_worked
+                        && self.reopen.failed(hmon, Instant::now()) == Retry::Later =>
+                {
+                    log::info!(
+                        "glass: the capture session of monitor {hmon:#x} could not be opened again ({why}); trying again shortly"
+                    );
                     return;
                 }
                 Some(Err(why)) => self.use_affinity(&why, true, true),
                 None => return,
             }
         }
-        let Some(luid) = self.gfx.as_ref().map(|g| g.luid) else { return };
+        let Some(luid) = self.gfx.as_ref().map(|g| g.luid) else {
+            return;
+        };
         match unsafe { Monitor::open(hmon, luid) } {
             Ok(m) => {
                 self.mons.insert(hmon, m);
@@ -1890,7 +2282,9 @@ impl Engine {
     /// the capture the ones that lie above one of ours: two glass windows of two processes that read each other build up a flat red and
     /// blue (see `crossproc.rs`). One walk of the top-level windows, a property test per window.
     fn scan_foreign(&mut self, now: Instant) {
-        if !std::mem::take(&mut self.scan_now) && now.saturating_duration_since(self.last_scan) < crossproc::SCAN_EVERY {
+        if !std::mem::take(&mut self.scan_now)
+            && now.saturating_duration_since(self.last_scan) < crossproc::SCAN_EVERY
+        {
             return;
         }
         let seen: Vec<&Win> = self.wins.values().filter(|w| w.active()).collect();
@@ -1899,7 +2293,12 @@ impl Engine {
         }
         self.last_scan = now;
         // the glass reads this far around itself; a window whose edge is nearer than that can show in the frost
-        let margin = seen.iter().filter_map(|w| w.geo).map(|g| region_pad(g.scale())).max().unwrap_or(0) as i32;
+        let margin = seen
+            .iter()
+            .filter_map(|w| w.geo)
+            .map(|g| region_pad(g.scale()))
+            .max()
+            .unwrap_or(0) as i32;
         let mine: BTreeSet<isize> = self.wins.keys().copied().collect();
         let (order, menus) = crossproc::scan(&mine);
         // (a menu is no glass window: it does not shorten the quiet wait the way a glass window of another process does)
@@ -1909,11 +2308,20 @@ impl Engine {
         // the held windows, each to its list: the menus (any program's) apart from the glass windows of our other processes
         self.menus.extend(menus);
         self.menus.retain(|h| self.foreign.set().contains(h));
-        let glass: BTreeSet<isize> = self.foreign.set().difference(&self.menus).copied().collect();
+        let glass: BTreeSet<isize> = self
+            .foreign
+            .set()
+            .difference(&self.menus)
+            .copied()
+            .collect();
         let a = self.excl.set_foreign(&glass);
         let b = self.excl.set_menus(&self.menus);
         if a || b {
-            log::debug!("glass: left out of the capture: {} glass windows of other processes, {} menus", glass.len(), self.menus.len());
+            log::debug!(
+                "glass: left out of the capture: {} glass windows of other processes, {} menus",
+                glass.len(),
+                self.menus.len()
+            );
         }
     }
 
@@ -1930,25 +2338,45 @@ impl Engine {
         if self.mode == CaptureMode::Session {
             self.scan_foreign(now);
         }
-        let Some(gfx) = self.gfx.as_ref() else { return false };
+        let Some(gfx) = self.gfx.as_ref() else {
+            return false;
+        };
         if self.mode == CaptureMode::Session {
             // menus and flyouts show without telling the engine
             self.excl.poll_extras(wgc::probe_window);
             self.excl.settle(now, wgc::is_window);
         }
         // only monitors with a glass that is seen are looked at; the others hold their session for a while (`parked`)
-        let in_use: BTreeSet<isize> = self.wins.values().filter(|w| w.active()).filter_map(|w| w.geo).flat_map(|g| g.monitors().collect::<Vec<_>>()).collect();
+        let in_use: BTreeSet<isize> = self
+            .wins
+            .values()
+            .filter(|w| w.active())
+            .filter_map(|w| w.geo)
+            .flat_map(|g| g.monitors().collect::<Vec<_>>())
+            .collect();
         let mut budget = self.frame_wait_ms(); // the first monitor that is waited on waits, the others only look
         // A frame on another monitor ends that wait too, or a long quiet wait (`quiet_wait_ms`) would delay the notice of it by as much.
         // With one monitor this is an empty list and costs nothing.
-        let others: Vec<Receiver<()>> = if in_use.len() > 1 { self.mons.iter().filter(|(h, _)| in_use.contains(h)).filter_map(|(_, m)| m.wake().cloned()).collect() } else { Vec::new() };
+        let others: Vec<Receiver<()>> = if in_use.len() > 1 {
+            self.mons
+                .iter()
+                .filter(|(h, _)| in_use.contains(h))
+                .filter_map(|(_, m)| m.wake().cloned())
+                .collect()
+        } else {
+            Vec::new()
+        };
         let mut waited = false;
         let mut errors: Vec<(isize, MonError)> = vec![];
         let mut fresh: Vec<(isize, Dirty)> = vec![];
         for (&hmon, m) in self.mons.iter_mut().filter(|(h, _)| in_use.contains(h)) {
             match unsafe { m.pump(&gfx.r.g, budget, &self.excl, Some(&self.rx), &others) } {
                 Ok(Pumped::NoWait) => {}
-                Ok(Pumped::Waited { frame, image, dirty }) => {
+                Ok(Pumped::Waited {
+                    frame,
+                    image,
+                    dirty,
+                }) => {
                     if budget > 0 {
                         waited = true;
                         budget = 0;
@@ -1958,7 +2386,11 @@ impl Engine {
                             self.turns.no_frame += 1;
                         }
                     }
-                    for w in self.wins.values_mut().filter(|w| w.geo.is_some_and(|g| g.hmon == hmon)) {
+                    for w in self
+                        .wins
+                        .values_mut()
+                        .filter(|w| w.geo.is_some_and(|g| g.hmon == hmon))
+                    {
                         w.stats.frames += frame as u32;
                         w.stats.with_image += image as u32;
                     }
@@ -1971,11 +2403,18 @@ impl Engine {
         }
         // a Desktop Duplication monitor that is leaving its frames alone says for how long: the turn then waits exactly that
         if !waited {
-            self.throttle = self.mons.iter().filter(|(h, _)| in_use.contains(h)).filter_map(|(_, m)| m.throttled_for()).min();
+            self.throttle = self
+                .mons
+                .iter()
+                .filter(|(h, _)| in_use.contains(h))
+                .filter_map(|(_, m)| m.throttled_for())
+                .min();
         }
         // only the windows whose backdrop (their rectangle and the padding the glass reads around it) was touched are drawn again
         for (hmon, dirty) in fresh {
-            let Some(r) = self.mons.get(&hmon).map(|m| m.rect()) else { continue };
+            let Some(r) = self.mons.get(&hmon).map(|m| m.rect()) else {
+                continue;
+            };
             self.note_fresh(hmon, r, &dirty);
         }
         for (hmon, e) in errors {
@@ -2002,7 +2441,9 @@ impl Engine {
     fn note_fresh(&mut self, hmon: isize, r: RECT, dirty: &Dirty) -> bool {
         let mut touched = false;
         for w in self.wins.values_mut().filter(|w| w.active()) {
-            let Some(g) = w.geo.filter(|g| g.on(hmon)) else { continue };
+            let Some(g) = w.geo.filter(|g| g.on(hmon)) else {
+                continue;
+            };
             if dirty.touches(g.x - r.left, g.y - r.top, g.w, g.h, region_pad(g.scale())) {
                 w.restale();
                 touched = true;
@@ -2017,18 +2458,28 @@ impl Engine {
     fn draw_dirty(&mut self) {
         let now = Instant::now();
         let gap = rest::gap_for(rest::behind_fps());
-        let todo: Vec<isize> =
-            self.wins.values().filter(|w| w.active() && w.dirty && w.draw_due(now, gap)).map(|w| w.hwnd).collect();
+        let todo: Vec<isize> = self
+            .wins
+            .values()
+            .filter(|w| w.active() && w.dirty && w.draw_due(now, gap))
+            .map(|w| w.hwnd)
+            .collect();
         for k in todo {
             let Some(gfx) = self.gfx.as_ref() else { return };
-            let Some(w) = self.wins.get_mut(&k) else { continue };
+            let Some(w) = self.wins.get_mut(&k) else {
+                continue;
+            };
             let looked = w.stale;
-            let Some(hmon) = w.geo.map(|g| g.hmon) else { continue };
+            let Some(hmon) = w.geo.map(|g| g.hmon) else {
+                continue;
+            };
             // A parked session has not been resumed yet (see `sync_monitors`): its mirror is from before the pause.
             if self.parked.is_parked(hmon) {
                 continue;
             }
-            let Some(mon) = self.mons.get(&hmon) else { continue };
+            let Some(mon) = self.mons.get(&hmon) else {
+                continue;
+            };
             // Pure reuse draws (shape/effects/lens changes on an already-prepared backdrop) do not read a fresh screen capture,
             // so allow them while a WGC exclusion-list update briefly clears `has_image` (e.g. detaching a backdrop while unclipping an island).
             let reuse_ok = !w.stale && w.presented.is_some() && mon.mirror().is_some();
@@ -2116,24 +2567,32 @@ impl Engine {
     /// which would be a stall of the draw loop every `ACCESS_CHECK_EVERY` (15 refreshes at 200 Hz, if a lens happens to be sliding then).
     /// Starts a check when one is due and none is running; returns the reason when a finished check says the permission is withdrawn.
     /// Only a definite "no" counts: a read that failed just now says nothing about the permission.
-    fn access_tick(&mut self, now: Instant, check: impl FnOnce() -> Access + Send + 'static) -> Option<String> {
+    fn access_tick(
+        &mut self,
+        now: Instant,
+        check: impl FnOnce() -> Access + Send + 'static,
+    ) -> Option<String> {
         if let Some(job) = &self.access_job {
             match job.try_recv() {
                 Ok(Access::Not(why)) => {
                     self.access_job = None;
                     return Some(why);
                 }
-                Ok(_) | Err(crossbeam_channel::TryRecvError::Disconnected) => self.access_job = None,
+                Ok(_) | Err(crossbeam_channel::TryRecvError::Disconnected) => {
+                    self.access_job = None
+                }
                 Err(crossbeam_channel::TryRecvError::Empty) => {}
             }
         } else if now.duration_since(self.last_access_check) >= ACCESS_CHECK_EVERY {
             self.last_access_check = now;
             let (tx, rx) = crossbeam_channel::bounded(1);
             // WinRT needs the thread to be in an apartment; the check ends the thread, nothing is kept
-            let spawned = std::thread::Builder::new().name("rf-glass-access".into()).spawn(move || {
-                let _apartment = Apartment::enter();
-                let _ = tx.send(check());
-            });
+            let spawned = std::thread::Builder::new()
+                .name("rf-glass-access".into())
+                .spawn(move || {
+                    let _apartment = Apartment::enter();
+                    let _ = tx.send(check());
+                });
             if spawned.is_ok() {
                 self.access_job = Some(rx);
             }
@@ -2159,7 +2618,12 @@ impl Engine {
     }
 
     fn fail_on_monitor(&mut self, hmon: isize, why: &str) {
-        let victims: Vec<isize> = self.wins.values().filter(|w| w.active() && w.geo.is_some_and(|g| g.hmon == hmon)).map(|w| w.hwnd).collect();
+        let victims: Vec<isize> = self
+            .wins
+            .values()
+            .filter(|w| w.active() && w.geo.is_some_and(|g| g.hmon == hmon))
+            .map(|w| w.hwnd)
+            .collect();
         for k in victims {
             self.fail_window(k, why);
         }
@@ -2213,7 +2677,10 @@ mod tests {
         assert!(desktop_name_ready("Default"));
         assert!(desktop_name_ready("default"));
         assert!(desktop_name_ready("Default\0"));
-        assert!(!desktop_name_ready("Winlogon"), "the lock screen and a secure desktop");
+        assert!(
+            !desktop_name_ready("Winlogon"),
+            "the lock screen and a secure desktop"
+        );
         assert!(!desktop_name_ready("Secure Desktop"));
         assert!(!desktop_name_ready(""));
     }
@@ -2245,14 +2712,23 @@ mod tests {
             e.wins.insert(hwnd, w);
         }
         e.command(Cmd::LookChanged);
-        assert!(e.wins.values().all(|w| w.dirty && w.stale), "a window was not marked by the look change");
+        assert!(
+            e.wins.values().all(|w| w.dirty && w.stale),
+            "a window was not marked by the look change"
+        );
     }
 
     /// A change of the shape alone (the dock's island widening under the pointer) draws again from the backdrop the window already has:
     /// no new copy of the screen, no new blur pyramid, no read back. Anything else about the options is a new backdrop pass as before.
     #[test]
     fn a_shape_change_is_one_draw_and_not_a_new_backdrop() {
-        let island = GlassOptions { radius_px: Some(24.0), cut_corners: true, shape: Some([28.0, 28.0, 300.0, 48.0]), shadow: Some(Shadow::SOFT), ..GlassOptions::window(true) };
+        let island = GlassOptions {
+            radius_px: Some(24.0),
+            cut_corners: true,
+            shape: Some([28.0, 28.0, 300.0, 48.0]),
+            shadow: Some(Shadow::SOFT),
+            ..GlassOptions::window(true)
+        };
         let mut w = Win::new(1, island);
         assert!(w.dirty && w.stale, "a new window needs everything");
         let settled = |w: &mut Win| {
@@ -2265,16 +2741,39 @@ mod tests {
         w.set_options(island);
         assert!(!w.dirty && !w.stale && w.shape_changed.is_none());
         // a wider shape: one draw, and the engine does not wait long for a frame for a moment
-        w.set_options(GlassOptions { shape: Some([8.0, 28.0, 340.0, 48.0]), ..island });
-        assert!(w.dirty && !w.stale, "the backdrop is the one the region holds");
+        w.set_options(GlassOptions {
+            shape: Some([8.0, 28.0, 340.0, 48.0]),
+            ..island
+        });
+        assert!(
+            w.dirty && !w.stale,
+            "the backdrop is the one the region holds"
+        );
         assert_eq!(w.shape, Some([8.0, 28.0, 340.0, 48.0]));
         assert!(w.shape_changed.is_some());
         // the shadow going on or off is as cheap
         settled(&mut w);
-        w.set_options(GlassOptions { shape: Some([8.0, 28.0, 340.0, 48.0]), shadow: None, ..island });
+        w.set_options(GlassOptions {
+            shape: Some([8.0, 28.0, 340.0, 48.0]),
+            shadow: None,
+            ..island
+        });
         assert!(w.dirty && !w.stale);
         // a theme, a radius or a corner change is a new backdrop pass, as before
-        for changed in [GlassOptions { dark: false, ..island }, GlassOptions { radius_px: Some(12.0), ..island }, GlassOptions { cut_corners: false, ..island }] {
+        for changed in [
+            GlassOptions {
+                dark: false,
+                ..island
+            },
+            GlassOptions {
+                radius_px: Some(12.0),
+                ..island
+            },
+            GlassOptions {
+                cut_corners: false,
+                ..island
+            },
+        ] {
             settled(&mut w);
             w.set_options(island);
             settled(&mut w);
@@ -2286,7 +2785,11 @@ mod tests {
         settled(&mut w);
         w.set_options(island);
         settled(&mut w);
-        w.set_options(GlassOptions { radius_px: Some(12.0), shape: Some([8.0, 28.0, 340.0, 300.0]), ..island });
+        w.set_options(GlassOptions {
+            radius_px: Some(12.0),
+            shape: Some([8.0, 28.0, 340.0, 300.0]),
+            ..island
+        });
         assert!(w.dirty && !w.stale, "shape and radius together");
         assert_eq!(w.radius_px, Some(12.0));
         // What the draw takes from it: the radius the draw uses is worked out from the window's options at EVERY draw (`effective_radius`
@@ -2298,14 +2801,31 @@ mod tests {
         for i in 1..=20 {
             let t = i as f32 / 20.0;
             let (radius, height) = (24.0 + (8.0 - 24.0) * t, 48.0 + (700.0 - 48.0) * t);
-            w.set_options(GlassOptions { radius_px: Some(radius), shape: Some([8.0, 28.0, 340.0 + 300.0 * t, height]), ..island });
+            w.set_options(GlassOptions {
+                radius_px: Some(radius),
+                shape: Some([8.0, 28.0, 340.0 + 300.0 * t, height]),
+                ..island
+            });
             assert!(w.dirty && !w.stale, "frame {i}: no new backdrop");
-            let drawn = effective_radius(w.radius_px, 8.0, (340.0 + 300.0 * t) as u32, height as u32);
-            assert_eq!(drawn, radius.min((340.0 + 300.0 * t).min(height).floor() / 2.0), "frame {i}: the radius of the moment is the one drawn");
+            let drawn =
+                effective_radius(w.radius_px, 8.0, (340.0 + 300.0 * t) as u32, height as u32);
+            assert_eq!(
+                drawn,
+                radius.min((340.0 + 300.0 * t).min(height).floor() / 2.0),
+                "frame {i}: the radius of the moment is the one drawn"
+            );
             settled(&mut w);
         }
-        w.set_options(GlassOptions { radius_px: Some(12.0), shape: Some([8.0, 28.0, 340.0, 300.0]), dark: false, ..island });
-        assert!(w.dirty && w.stale, "a theme change is a new backdrop pass even with a new shape");
+        w.set_options(GlassOptions {
+            radius_px: Some(12.0),
+            shape: Some([8.0, 28.0, 340.0, 300.0]),
+            dark: false,
+            ..island
+        });
+        assert!(
+            w.dirty && w.stale,
+            "a theme change is a new backdrop pass even with a new shape"
+        );
     }
 
     /// While a shape changes the engine takes each new one at once (a short wait for a frame, and not paced by the display, which would
@@ -2315,20 +2835,46 @@ mod tests {
         let mut e = idle_engine(CaptureMode::Off);
         // just after activity, so the plain wait is the frame wait (the quiet one is tested apart)
         e.last_activity = Instant::now();
-        let mut w = Win::new(1, GlassOptions { shape: Some([0.0, 0.0, 10.0, 10.0]), ..GlassOptions::window(true) });
+        let mut w = Win::new(
+            1,
+            GlassOptions {
+                shape: Some([0.0, 0.0, 10.0, 10.0]),
+                ..GlassOptions::window(true)
+            },
+        );
         w.visible = true;
         e.wins.insert(1, w);
-        assert!(!e.shape_moving(), "a window with a shape that never changed is at rest");
+        assert!(
+            !e.shape_moving(),
+            "a window with a shape that never changed is at rest"
+        );
         assert_eq!(e.frame_wait_ms(), FRAME_WAIT_MS);
-        e.command(Cmd::SetOptions { hwnd: 1, opts: GlassOptions { shape: Some([0.0, 0.0, 20.0, 10.0]), ..GlassOptions::window(true) } });
+        e.command(Cmd::SetOptions {
+            hwnd: 1,
+            opts: GlassOptions {
+                shape: Some([0.0, 0.0, 20.0, 10.0]),
+                ..GlassOptions::window(true)
+            },
+        });
         assert!(e.shape_moving(), "the shape changed a moment ago");
-        assert!(!e.paced(), "the display does not pace a shape: every frame would be a refresh late");
-        assert_eq!(e.frame_wait_ms(), SHAPE_WAIT_MS, "a short wait, so the next shape is taken soon after it is sent");
-        e.wins.get_mut(&1).unwrap().shape_changed = Some(Instant::now() - SHAPE_ACTIVE - Duration::from_millis(1));
+        assert!(
+            !e.paced(),
+            "the display does not pace a shape: every frame would be a refresh late"
+        );
+        assert_eq!(
+            e.frame_wait_ms(),
+            SHAPE_WAIT_MS,
+            "a short wait, so the next shape is taken soon after it is sent"
+        );
+        e.wins.get_mut(&1).unwrap().shape_changed =
+            Some(Instant::now() - SHAPE_ACTIVE - Duration::from_millis(1));
         assert!(!e.shape_moving(), "and at rest again after a moment");
         e.wins.get_mut(&1).unwrap().visible = false;
         e.wins.get_mut(&1).unwrap().shape_changed = Some(Instant::now());
-        assert!(!e.shape_moving(), "a hidden window does not keep the loop running");
+        assert!(
+            !e.shape_moving(),
+            "a hidden window does not keep the loop running"
+        );
     }
 
     /// On a quiet desktop the quiet wait is long (main's rule); a shape that moves still cuts it to the short one in both capture modes,
@@ -2337,15 +2883,34 @@ mod tests {
     fn a_moving_shape_wins_over_the_quiet_wait_and_the_quiet_wait_comes_back() {
         for mode in [CaptureMode::Session, CaptureMode::Affinity] {
             let mut e = idle_engine(mode);
-            let mut w = Win::new(1, GlassOptions { shape: Some([0.0, 0.0, 10.0, 10.0]), ..GlassOptions::window(true) });
+            let mut w = Win::new(
+                1,
+                GlassOptions {
+                    shape: Some([0.0, 0.0, 10.0, 10.0]),
+                    ..GlassOptions::window(true)
+                },
+            );
             w.visible = true;
             e.wins.insert(1, w);
-            assert_eq!(e.frame_wait_ms(), QUIET_WAIT_MS, "{mode:?}: a quiet desktop");
-            e.command(Cmd::SetOptions { hwnd: 1, opts: GlassOptions { shape: Some([0.0, 0.0, 20.0, 10.0]), ..GlassOptions::window(true) } });
+            assert_eq!(
+                e.frame_wait_ms(),
+                QUIET_WAIT_MS,
+                "{mode:?}: a quiet desktop"
+            );
+            e.command(Cmd::SetOptions {
+                hwnd: 1,
+                opts: GlassOptions {
+                    shape: Some([0.0, 0.0, 20.0, 10.0]),
+                    ..GlassOptions::window(true)
+                },
+            });
             assert_eq!(e.frame_wait_ms(), SHAPE_WAIT_MS, "{mode:?}: a moving shape");
             // (a command counts as activity; let the desktop be quiet again as well as the shape at rest)
-            e.last_activity = Instant::now().checked_sub(QUIET_AFTER * 2).unwrap_or_else(Instant::now);
-            e.wins.get_mut(&1).unwrap().shape_changed = Some(Instant::now() - SHAPE_ACTIVE - Duration::from_millis(1));
+            e.last_activity = Instant::now()
+                .checked_sub(QUIET_AFTER * 2)
+                .unwrap_or_else(Instant::now);
+            e.wins.get_mut(&1).unwrap().shape_changed =
+                Some(Instant::now() - SHAPE_ACTIVE - Duration::from_millis(1));
             assert_eq!(e.frame_wait_ms(), QUIET_WAIT_MS, "{mode:?}: at rest again");
         }
     }
@@ -2353,10 +2918,34 @@ mod tests {
     /// The look is part of what the loop guard compares: the same picture with another look is not skipped.
     #[test]
     fn the_loop_guard_sees_a_new_look() {
-        let geo = Geometry { w: 400, h: 300, origin: (0, 0), scale: 1.0, radius_px: 8.0, cut_corners: false, shape: None, shadow: None };
+        let geo = Geometry {
+            w: 400,
+            h: 300,
+            origin: (0, 0),
+            scale: 1.0,
+            radius_px: 8.0,
+            cut_corners: false,
+            shape: None,
+            shadow: None,
+        };
         let lenses = LensList::default();
-        let a = Presented { hash: 7, geo, look: Look::regular(false, &LookParams::DEFAULT), lenses, effects: super::super::GlassEffects::default() };
-        let b = Presented { look: Look::regular(false, &LookParams { frost: 80.0, ..LookParams::DEFAULT }), ..a };
+        let a = Presented {
+            hash: 7,
+            geo,
+            look: Look::regular(false, &LookParams::DEFAULT),
+            lenses,
+            effects: super::super::GlassEffects::default(),
+        };
+        let b = Presented {
+            look: Look::regular(
+                false,
+                &LookParams {
+                    frost: 80.0,
+                    ..LookParams::DEFAULT
+                },
+            ),
+            ..a
+        };
         let same = a;
         assert!(same == a && a != b);
     }
@@ -2365,7 +2954,9 @@ mod tests {
         let (_tx, rx) = crossbeam_channel::unbounded();
         let mut e = Engine::new(rx);
         // quiet for longer than QUIET_AFTER
-        e.last_activity = Instant::now().checked_sub(QUIET_AFTER * 2).unwrap_or_else(Instant::now);
+        e.last_activity = Instant::now()
+            .checked_sub(QUIET_AFTER * 2)
+            .unwrap_or_else(Instant::now);
         e.mode = mode;
         e
     }
@@ -2375,8 +2966,20 @@ mod tests {
         let mut w = Win::new(hwnd, GlassOptions::window(true));
         w.visible = true;
         w.dirty = false;
-        w.lenses.set(0, Some(super::super::LensSpec { key: 1, rect: [10.0, 10.0, 80.0, 30.0], clip: [0.0, 0.0, 200.0, 100.0], radius: 15.0 }), false);
-        assert!(w.lenses.occupied() && !w.lenses.animating(), "the lens is placed and at rest");
+        w.lenses.set(
+            0,
+            Some(super::super::LensSpec {
+                key: 1,
+                rect: [10.0, 10.0, 80.0, 30.0],
+                clip: [0.0, 0.0, 200.0, 100.0],
+                radius: 15.0,
+            }),
+            false,
+        );
+        assert!(
+            w.lenses.occupied() && !w.lenses.animating(),
+            "the lens is placed and at rest"
+        );
         w
     }
 
@@ -2385,11 +2988,18 @@ mod tests {
     #[test]
     fn a_resting_lens_shortens_the_quiet_wait_only_where_a_command_cannot_end_it() {
         let turns_a_second = |ms: u32| 1000.0 / ms as f64;
-        for (mode, want) in [(CaptureMode::Session, QUIET_WAIT_MS), (CaptureMode::Affinity, LENS_WAIT_MS)] {
+        for (mode, want) in [
+            (CaptureMode::Session, QUIET_WAIT_MS),
+            (CaptureMode::Affinity, LENS_WAIT_MS),
+        ] {
             let mut e = idle_engine(mode);
             e.wins.insert(1, window_with_resting_lens(1));
             assert_eq!(e.frame_wait_ms(), want, "{mode:?} with a lens at rest");
-            println!("{mode:?}, lens at rest, idle desktop: wait {} ms = {:.0} turns a second", e.frame_wait_ms(), turns_a_second(e.frame_wait_ms()));
+            println!(
+                "{mode:?}, lens at rest, idle desktop: wait {} ms = {:.0} turns a second",
+                e.frame_wait_ms(),
+                turns_a_second(e.frame_wait_ms())
+            );
         }
         // without a lens both wait the same
         for mode in [CaptureMode::Session, CaptureMode::Affinity] {
@@ -2414,10 +3024,25 @@ mod tests {
         e.last_activity = Instant::now();
         e.wins.insert(1, window_with_resting_lens(1));
         assert_eq!(e.frame_wait_ms(), FRAME_WAIT_MS, "just after activity");
-        e.last_activity = Instant::now().checked_sub(QUIET_AFTER * 2).unwrap_or_else(Instant::now);
-        e.wins.get_mut(&1).unwrap().lenses.set(0, Some(super::super::LensSpec { key: 2, rect: [100.0, 10.0, 80.0, 30.0], clip: [0.0, 0.0, 200.0, 100.0], radius: 15.0 }), true);
+        e.last_activity = Instant::now()
+            .checked_sub(QUIET_AFTER * 2)
+            .unwrap_or_else(Instant::now);
+        e.wins.get_mut(&1).unwrap().lenses.set(
+            0,
+            Some(super::super::LensSpec {
+                key: 2,
+                rect: [100.0, 10.0, 80.0, 30.0],
+                clip: [0.0, 0.0, 200.0, 100.0],
+                radius: 15.0,
+            }),
+            true,
+        );
         assert!(e.lens_active());
-        assert_eq!(e.frame_wait_ms(), 0, "a sliding lens: the display paces the turn");
+        assert_eq!(
+            e.frame_wait_ms(),
+            0,
+            "a sliding lens: the display paces the turn"
+        );
     }
 
     /// The permission look runs on a thread of its own: `housekeeping` only starts it (and later collects the answer), so the draw loop
@@ -2442,7 +3067,10 @@ mod tests {
             Access::Not("withdrawn".into())
         };
         assert!(e.access_tick(due, check).is_none());
-        assert_ne!(worker.recv_timeout(timeout).unwrap(), std::thread::current().id());
+        assert_ne!(
+            worker.recv_timeout(timeout).unwrap(),
+            std::thread::current().id()
+        );
         assert!(e.access_job.is_some());
         // Even a second deadline must not replace the check in flight.
         assert!(e.access_tick(next_due, unexpected).is_none());
@@ -2462,7 +3090,18 @@ mod tests {
     // --- glass that is seen -----------------------------------------------------------------------------------------------------------
 
     fn geo_at(x: i32, y: i32, w: u32, h: u32, hmon: isize) -> WinGeo {
-        WinGeo { x, y, w, h, dpi: 96, square: false, maximized: false, round: 8.0, hmon, also: [0; 2] }
+        WinGeo {
+            x,
+            y,
+            w,
+            h,
+            dpi: 96,
+            square: false,
+            maximized: false,
+            round: 8.0,
+            hmon,
+            also: [0; 2],
+        }
     }
 
     #[test]
@@ -2473,7 +3112,13 @@ mod tests {
         assert_eq!(geo.window_look(p, true), p);
         geo.maximized = true;
         assert_eq!(geo.window_look(p, false), p);
-        assert_eq!(geo.window_look(p, true), LookParams { refraction: 0.0, ..p });
+        assert_eq!(
+            geo.window_look(p, true),
+            LookParams {
+                refraction: 0.0,
+                ..p
+            }
+        );
     }
 
     /// A window that is shown, measured, drawn and at rest.
@@ -2483,14 +3128,35 @@ mod tests {
         w.geo = Some(geo);
         w.dirty = false;
         w.stale = false;
-        let g = Geometry { w: geo.w, h: geo.h, origin: (geo.x, geo.y), scale: 1.0, radius_px: 8.0, cut_corners: false, shape: None, shadow: None };
-        w.presented = Some(Presented { hash: 7, geo: g, look: Look::regular(true, &LookParams::DEFAULT), lenses: LensList::default(), effects: super::super::GlassEffects::default() });
+        let g = Geometry {
+            w: geo.w,
+            h: geo.h,
+            origin: (geo.x, geo.y),
+            scale: 1.0,
+            radius_px: 8.0,
+            cut_corners: false,
+            shape: None,
+            shadow: None,
+        };
+        w.presented = Some(Presented {
+            hash: 7,
+            geo: g,
+            look: Look::regular(true, &LookParams::DEFAULT),
+            lenses: LensList::default(),
+            effects: super::super::GlassEffects::default(),
+        });
         w
     }
 
     /// A dock island as the dock attaches it: a window much larger than its glass, with the shape still empty.
     fn island(hwnd: isize, shape: [f32; 4]) -> Win {
-        let opts = GlassOptions { radius_px: Some(24.0), cut_corners: true, shape: Some(shape), shadow: Some(Shadow::SOFT), ..GlassOptions::window(true) };
+        let opts = GlassOptions {
+            radius_px: Some(24.0),
+            cut_corners: true,
+            shape: Some(shape),
+            shadow: Some(Shadow::SOFT),
+            ..GlassOptions::window(true)
+        };
         let mut w = Win::new(hwnd, opts);
         w.visible = true;
         w.geo = Some(geo_at(100, 1300, 720, 96, 1));
@@ -2501,7 +3167,8 @@ mod tests {
     fn showing_an_island_between_visibility_polls_refreshes_its_frame_and_exclusion() {
         let mut e = idle_engine(CaptureMode::Session);
         for hwnd in [1, 2] {
-            e.wins.insert(hwnd, settled_window(hwnd, geo_at(0, 0, 400, 80, 1)));
+            e.wins
+                .insert(hwnd, settled_window(hwnd, geo_at(0, 0, 400, 80, 1)));
             e.excl.attach(hwnd);
             e.excl.set_visible(hwnd, true);
         }
@@ -2523,13 +3190,25 @@ mod tests {
     fn a_window_that_comes_into_view_is_drawn_at_once_from_a_fresh_backdrop_and_never_skipped() {
         let mut w = settled_window(1, geo_at(0, 0, 400, 300, 1));
         assert!(w.active());
-        assert!(!w.set_covered(true), "going under other windows is not coming into view");
+        assert!(
+            !w.set_covered(true),
+            "going under other windows is not coming into view"
+        );
         assert!(w.covered && !w.active());
-        assert!(!w.dirty && !w.stale && w.presented.is_some(), "being covered marks nothing and forgets nothing");
+        assert!(
+            !w.dirty && !w.stale && w.presented.is_some(),
+            "being covered marks nothing and forgets nothing"
+        );
         assert!(!w.set_covered(true), "still covered: nothing");
         assert!(w.set_covered(false), "in view again");
-        assert!(w.dirty && w.stale, "drawn again, from a new backdrop and not from the one it had");
-        assert!(w.presented.is_none(), "and presented even if the loop guard remembers the same picture");
+        assert!(
+            w.dirty && w.stale,
+            "drawn again, from a new backdrop and not from the one it had"
+        );
+        assert!(
+            w.presented.is_none(),
+            "and presented even if the loop guard remembers the same picture"
+        );
         assert!(!w.set_covered(false), "in view and still in view: nothing");
     }
 
@@ -2538,23 +3217,46 @@ mod tests {
     fn glass_that_is_covered_does_not_keep_the_engine_busy() {
         let mut e = idle_engine(CaptureMode::Session);
         let mut w = settled_window(1, geo_at(0, 0, 400, 300, 1));
-        let spec = |key, x| Some(super::super::LensSpec { key, rect: [x, 10.0, 80.0, 30.0], clip: [0.0, 0.0, 400.0, 300.0], radius: 15.0 });
+        let spec = |key, x| {
+            Some(super::super::LensSpec {
+                key,
+                rect: [x, 10.0, 80.0, 30.0],
+                clip: [0.0, 0.0, 400.0, 300.0],
+                radius: 15.0,
+            })
+        };
         w.lenses.set(0, spec(1, 10.0), false);
         w.lenses.set(0, spec(2, 100.0), true);
         w.shape_changed = Some(Instant::now());
         e.wins.insert(1, w);
-        assert!(e.lens_active() && e.shape_moving() && e.paced(), "an uncovered one does");
+        assert!(
+            e.lens_active() && e.shape_moving() && e.paced(),
+            "an uncovered one does"
+        );
         e.wins.get_mut(&1).unwrap().covered = true;
-        assert!(!e.lens_active() && !e.shape_moving() && !e.paced(), "a covered one does not");
+        assert!(
+            !e.lens_active() && !e.shape_moving() && !e.paced(),
+            "a covered one does not"
+        );
         assert!(!e.wins.values().any(|w| w.active()));
         e.advance_lenses();
-        assert!(e.wins.get(&1).unwrap().lens_tick.is_none(), "its lens is not stepped");
+        assert!(
+            e.wins.get(&1).unwrap().lens_tick.is_none(),
+            "its lens is not stepped"
+        );
         // the wait of a turn with nothing to do is the long one: no lens counts
-        e.last_activity = Instant::now().checked_sub(QUIET_AFTER * 2).unwrap_or_else(Instant::now);
+        e.last_activity = Instant::now()
+            .checked_sub(QUIET_AFTER * 2)
+            .unwrap_or_else(Instant::now);
         assert_eq!(e.frame_wait_ms(), QUIET_WAIT_MS);
         // it is not among the windows a frame is drawn for
         e.wins.get_mut(&1).unwrap().dirty = true;
-        let todo: Vec<isize> = e.wins.values().filter(|w| w.active() && w.dirty).map(|w| w.hwnd).collect();
+        let todo: Vec<isize> = e
+            .wins
+            .values()
+            .filter(|w| w.active() && w.dirty)
+            .map(|w| w.hwnd)
+            .collect();
         assert!(todo.is_empty());
     }
 
@@ -2564,28 +3266,62 @@ mod tests {
     #[test]
     fn an_island_with_an_empty_shape_is_not_covered_and_its_real_shape_is_drawn_at_once() {
         let geo = geo_at(100, 1300, 720, 96, 1);
-        assert_eq!(glass_on_screen(&geo, Some([0.0; 4])), None, "an empty shape shows nothing");
+        assert_eq!(
+            glass_on_screen(&geo, Some([0.0; 4])),
+            None,
+            "an empty shape shows nothing"
+        );
         assert_eq!(glass_on_screen(&geo, Some([20.0, 10.0, 0.0, 48.0])), None);
-        assert_eq!(glass_on_screen(&geo, Some([20.0, 10.5, 300.0, 48.0])), Some(Rc::new(120, 1310, 420, 1359)), "a shape is rounded out to whole pixels");
-        assert_eq!(glass_on_screen(&geo, None), Some(Rc::new(100, 1300, 820, 1396)), "a window shows its client area");
+        assert_eq!(
+            glass_on_screen(&geo, Some([20.0, 10.5, 300.0, 48.0])),
+            Some(Rc::new(120, 1310, 420, 1359)),
+            "a shape is rounded out to whole pixels"
+        );
+        assert_eq!(
+            glass_on_screen(&geo, None),
+            Some(Rc::new(100, 1300, 820, 1396)),
+            "a window shows its client area"
+        );
         assert_eq!(glass_on_screen(&geo_at(0, 0, 0, 30, 1), None), None);
 
         let mut e = idle_engine(CaptureMode::Session);
         e.wins.insert(1, island(1, [0.0; 4]));
-        e.wins.insert(2, settled_window(2, geo_at(0, 0, 400, 300, 1)));
+        e.wins
+            .insert(2, settled_window(2, geo_at(0, 0, 400, 300, 1)));
         // the look at the z order says that everything on the screen is covered
         let all_covered = BTreeMap::from([(1isize, true), (2isize, true)]);
         e.apply_cover(&all_covered, Instant::now());
-        assert!(!e.wins.get(&1).unwrap().covered, "an island with an empty shape is waiting for its shape, not hidden");
-        assert!(e.wins.get(&2).unwrap().covered, "an ordinary window under others is");
+        assert!(
+            !e.wins.get(&1).unwrap().covered,
+            "an island with an empty shape is waiting for its shape, not hidden"
+        );
+        assert!(
+            e.wins.get(&2).unwrap().covered,
+            "an ordinary window under others is"
+        );
 
         // its first real shape arrives: nothing is waited for
         e.cover_due = false;
-        e.command(Cmd::SetOptions { hwnd: 1, opts: GlassOptions { radius_px: Some(24.0), cut_corners: true, shape: Some([20.0, 10.0, 300.0, 48.0]), shadow: Some(Shadow::SOFT), ..GlassOptions::window(true) } });
-        assert!(e.cover_due, "a glass that was nothing and is something now is looked at at once");
+        e.command(Cmd::SetOptions {
+            hwnd: 1,
+            opts: GlassOptions {
+                radius_px: Some(24.0),
+                cut_corners: true,
+                shape: Some([20.0, 10.0, 300.0, 48.0]),
+                shadow: Some(Shadow::SOFT),
+                ..GlassOptions::window(true)
+            },
+        });
+        assert!(
+            e.cover_due,
+            "a glass that was nothing and is something now is looked at at once"
+        );
         e.cover_due = false;
         e.apply_cover(&all_covered, Instant::now());
-        assert!(e.wins.get(&1).unwrap().covered, "and a glass with an area that is under others is covered, as any");
+        assert!(
+            e.wins.get(&1).unwrap().covered,
+            "and a glass with an area that is under others is covered, as any"
+        );
     }
 
     /// A covered window whose shape moves may come into view by it; a shape that moves in a window in view changes nothing about that.
@@ -2593,15 +3329,36 @@ mod tests {
     fn a_shape_that_moves_in_a_covered_window_asks_for_a_new_look_at_the_z_order() {
         let mut e = idle_engine(CaptureMode::Session);
         e.wins.insert(1, island(1, [20.0, 10.0, 300.0, 48.0]));
-        let moved = |x: f32| GlassOptions { radius_px: Some(24.0), cut_corners: true, shape: Some([x, 10.0, 300.0, 48.0]), shadow: Some(Shadow::SOFT), ..GlassOptions::window(true) };
+        let moved = |x: f32| GlassOptions {
+            radius_px: Some(24.0),
+            cut_corners: true,
+            shape: Some([x, 10.0, 300.0, 48.0]),
+            shadow: Some(Shadow::SOFT),
+            ..GlassOptions::window(true)
+        };
         e.cover_due = false;
-        e.command(Cmd::SetOptions { hwnd: 1, opts: moved(30.0) });
-        assert!(!e.cover_due, "a shape that moves in a window in view: the walk is not made per animation frame");
+        e.command(Cmd::SetOptions {
+            hwnd: 1,
+            opts: moved(30.0),
+        });
+        assert!(
+            !e.cover_due,
+            "a shape that moves in a window in view: the walk is not made per animation frame"
+        );
         e.wins.get_mut(&1).unwrap().covered = true;
-        e.command(Cmd::SetOptions { hwnd: 1, opts: moved(40.0) });
-        assert!(e.cover_due, "a covered window whose glass moved may be in view now");
+        e.command(Cmd::SetOptions {
+            hwnd: 1,
+            opts: moved(40.0),
+        });
+        assert!(
+            e.cover_due,
+            "a covered window whose glass moved may be in view now"
+        );
         e.cover_due = false;
-        e.command(Cmd::SetOptions { hwnd: 1, opts: moved(40.0) });
+        e.command(Cmd::SetOptions {
+            hwnd: 1,
+            opts: moved(40.0),
+        });
         assert!(!e.cover_due, "the same options again: nothing");
     }
 
@@ -2611,13 +3368,26 @@ mod tests {
     fn the_z_order_is_looked_at_often_while_any_glass_is_covered_whatever_else_is_in_view() {
         let mut e = idle_engine(CaptureMode::Session);
         e.wins.insert(1, island(1, [20.0, 10.0, 300.0, 48.0]));
-        e.wins.insert(2, settled_window(2, geo_at(0, 0, 400, 300, 1)));
-        assert_eq!(e.cover_interval(), COVER_EVERY, "everything in view: no hurry");
+        e.wins
+            .insert(2, settled_window(2, geo_at(0, 0, 400, 300, 1)));
+        assert_eq!(
+            e.cover_interval(),
+            COVER_EVERY,
+            "everything in view: no hurry"
+        );
         e.wins.get_mut(&2).unwrap().covered = true;
-        assert_eq!(e.cover_interval(), COVER_POLL, "one covered window while the island is in view: the short interval");
+        assert_eq!(
+            e.cover_interval(),
+            COVER_POLL,
+            "one covered window while the island is in view: the short interval"
+        );
         assert!(COVER_POLL <= Duration::from_millis(100));
         e.wins.get_mut(&2).unwrap().visible = false;
-        assert_eq!(e.cover_interval(), COVER_EVERY, "a hidden window is not covered, it is waited for as before");
+        assert_eq!(
+            e.cover_interval(),
+            COVER_EVERY,
+            "a hidden window is not covered, it is waited for as before"
+        );
     }
 
     /// What a window reports while its glass is covered or its capture sleeps is the state it had: `Running` stays `Running` (the app
@@ -2632,7 +3402,8 @@ mod tests {
             st.insert(starting, GlassState::Starting);
         }
         let mut e = idle_engine(CaptureMode::Session);
-        e.wins.insert(running, settled_window(running, geo_at(0, 0, 400, 300, 1)));
+        e.wins
+            .insert(running, settled_window(running, geo_at(0, 0, 400, 300, 1)));
         let mut never_drawn = settled_window(starting, geo_at(500, 0, 400, 300, 1));
         never_drawn.presented = None;
         e.wins.insert(starting, never_drawn);
@@ -2642,10 +3413,18 @@ mod tests {
             e.apply_cover(&answer, Instant::now());
             e.sync_monitors(); // nothing is shown: no monitor wanted, none opened, no device made
             assert!(e.wins.values().all(|w| w.covered), "round {round}");
-            assert_eq!(states(), (GlassState::Running, GlassState::Starting), "covered, round {round}");
+            assert_eq!(
+                states(),
+                (GlassState::Running, GlassState::Starting),
+                "covered, round {round}"
+            );
             e.apply_cover(&BTreeMap::new(), Instant::now());
             assert!(e.wins.values().all(|w| !w.covered));
-            assert_eq!(states(), (GlassState::Running, GlassState::Starting), "in view again, round {round}");
+            assert_eq!(
+                states(),
+                (GlassState::Running, GlassState::Starting),
+                "in view again, round {round}"
+            );
         }
         super::super::forget(running);
         super::super::forget(starting);
@@ -2654,22 +3433,39 @@ mod tests {
     /// A failure to open a capture session again, after sessions worked in this run, is tried again after a pause; only the fourth in a
     /// row changes the backend. A success starts the count again, and monitors count apart.
     #[test]
-    fn a_session_that_cannot_be_opened_again_is_tried_again_before_the_process_gives_the_backend_up() {
+    fn a_session_that_cannot_be_opened_again_is_tried_again_before_the_process_gives_the_backend_up()
+     {
         let t0 = Instant::now();
         let mut r = Reopen::default();
         assert!(r.due(1, t0), "nothing failed yet");
         assert_eq!(r.failed(1, t0), Retry::Later);
-        assert!(!r.due(1, t0 + Duration::from_millis(900)), "paused for a second");
+        assert!(
+            !r.due(1, t0 + Duration::from_millis(900)),
+            "paused for a second"
+        );
         assert!(r.due(1, t0 + Duration::from_secs(1)));
         assert!(r.due(2, t0), "another monitor is not held back");
         let t1 = t0 + Duration::from_secs(1);
         assert_eq!(r.failed(1, t1), Retry::Later);
-        assert!(!r.due(1, t1 + Duration::from_millis(1900)) && r.due(1, t1 + Duration::from_secs(2)), "then two seconds");
+        assert!(
+            !r.due(1, t1 + Duration::from_millis(1900)) && r.due(1, t1 + Duration::from_secs(2)),
+            "then two seconds"
+        );
         let t2 = t1 + Duration::from_secs(2);
         assert_eq!(r.failed(1, t2), Retry::Later);
-        assert!(!r.due(1, t2 + Duration::from_millis(4900)) && r.due(1, t2 + Duration::from_secs(5)), "then five");
-        assert_eq!(r.failed(1, t2 + Duration::from_secs(5)), Retry::GiveUp, "the fourth in a row is a real failure");
-        assert!(r.due(1, t2 + Duration::from_secs(5)), "and the count starts again");
+        assert!(
+            !r.due(1, t2 + Duration::from_millis(4900)) && r.due(1, t2 + Duration::from_secs(5)),
+            "then five"
+        );
+        assert_eq!(
+            r.failed(1, t2 + Duration::from_secs(5)),
+            Retry::GiveUp,
+            "the fourth in a row is a real failure"
+        );
+        assert!(
+            r.due(1, t2 + Duration::from_secs(5)),
+            "and the count starts again"
+        );
         // a success clears the count
         assert_eq!(r.failed(3, t0), Retry::Later);
         assert_eq!(r.failed(3, t0 + Duration::from_secs(1)), Retry::Later);
@@ -2677,7 +3473,11 @@ mod tests {
         assert!(r.due(3, t0));
         assert_eq!(r.failed(3, t0), Retry::Later);
         assert_eq!(r.failed(3, t0 + Duration::from_secs(1)), Retry::Later);
-        assert_eq!(r.failed(3, t0 + Duration::from_secs(3)), Retry::Later, "three failures are still not enough after a success");
+        assert_eq!(
+            r.failed(3, t0 + Duration::from_secs(3)),
+            Retry::Later,
+            "three failures are still not enough after a success"
+        );
     }
 
     /// Only a picture that touched some glass is activity. A frame that changed something else on the monitor (a caret that blinks, a
@@ -2685,17 +3485,43 @@ mod tests {
     /// hundred turns a second, instead of 20.
     #[test]
     fn a_picture_that_touches_no_glass_is_not_activity() {
-        let mon = RECT { left: 0, top: 0, right: 2560, bottom: 1440 };
+        let mon = RECT {
+            left: 0,
+            top: 0,
+            right: 2560,
+            bottom: 1440,
+        };
         let mut e = idle_engine(CaptureMode::Session);
-        e.wins.insert(1, settled_window(1, geo_at(1000, 500, 400, 300, 7)));
-        let far = Dirty::Rects(vec![RECT { left: 10, top: 10, right: 40, bottom: 30 }]);
-        let near = Dirty::Rects(vec![RECT { left: 1100, top: 600, right: 1120, bottom: 620 }]);
-        let quiet = |e: &mut Engine| e.last_activity = Instant::now().checked_sub(QUIET_AFTER * 2).unwrap_or_else(Instant::now);
+        e.wins
+            .insert(1, settled_window(1, geo_at(1000, 500, 400, 300, 7)));
+        let far = Dirty::Rects(vec![RECT {
+            left: 10,
+            top: 10,
+            right: 40,
+            bottom: 30,
+        }]);
+        let near = Dirty::Rects(vec![RECT {
+            left: 1100,
+            top: 600,
+            right: 1120,
+            bottom: 620,
+        }]);
+        let quiet = |e: &mut Engine| {
+            e.last_activity = Instant::now()
+                .checked_sub(QUIET_AFTER * 2)
+                .unwrap_or_else(Instant::now)
+        };
         assert!(e.last_activity.elapsed() > QUIET_AFTER);
         assert!(!e.note_fresh(7, mon, &far));
-        assert!(e.last_activity.elapsed() > QUIET_AFTER, "a change elsewhere on the monitor leaves the quiet clock running");
+        assert!(
+            e.last_activity.elapsed() > QUIET_AFTER,
+            "a change elsewhere on the monitor leaves the quiet clock running"
+        );
         assert_eq!(e.frame_wait_ms(), QUIET_WAIT_MS);
-        assert!(!e.wins.get(&1).unwrap().dirty && !e.wins.get(&1).unwrap().stale, "and the window is not drawn again");
+        assert!(
+            !e.wins.get(&1).unwrap().dirty && !e.wins.get(&1).unwrap().stale,
+            "and the window is not drawn again"
+        );
         assert!(!e.note_fresh(7, mon, &Dirty::none()));
         // another monitor's picture is not this window's
         assert!(!e.note_fresh(9, mon, &near));
@@ -2703,7 +3529,10 @@ mod tests {
         assert!(e.note_fresh(7, mon, &near), "a change under the window is");
         assert!(e.last_activity.elapsed() < QUIET_AFTER);
         let w = e.wins.get(&1).unwrap();
-        assert!(w.dirty && w.stale, "and the window is drawn again from a new backdrop");
+        assert!(
+            w.dirty && w.stale,
+            "and the window is drawn again from a new backdrop"
+        );
         // a picture of the whole monitor (the first one, or after a new exclusion list) touches every window
         quiet(&mut e);
         assert!(e.note_fresh(7, mon, &Dirty::All));
@@ -2732,7 +3561,10 @@ mod tests {
         assert!(!p.is_parked(1), "wanted again: resumed, no longer parked");
         p.update(&[1], &want(&[]), t0 + Duration::from_secs(3), grace);
         p.update(&[1], &want(&[]), t0 + Duration::from_secs(9), grace);
-        assert!(!p.is_parked(1), "closed after the grace time: nothing is kept");
+        assert!(
+            !p.is_parked(1),
+            "closed after the grace time: nothing is kept"
+        );
     }
 
     /// A capture is kept for the grace time after its last seen glass went, closed then, and one that is used again has missed frames.
@@ -2746,24 +3578,68 @@ mod tests {
         // two monitors with a session, glass seen on both
         assert_eq!(p.update(&[1, 2], &want(&[1, 2]), t0, grace), nothing);
         // the glass on 2 is covered: its session is kept
-        assert_eq!(p.update(&[1, 2], &want(&[1]), t0 + Duration::from_secs(1), grace), nothing);
-        assert_eq!(p.update(&[1, 2], &want(&[1]), t0 + Duration::from_millis(5900), grace), nothing, "4.9 s: still kept");
+        assert_eq!(
+            p.update(&[1, 2], &want(&[1]), t0 + Duration::from_secs(1), grace),
+            nothing
+        );
+        assert_eq!(
+            p.update(
+                &[1, 2],
+                &want(&[1]),
+                t0 + Duration::from_millis(5900),
+                grace
+            ),
+            nothing,
+            "4.9 s: still kept"
+        );
         // it comes back in time: kept, and told that its mirror was not kept up to date
-        let c = p.update(&[1, 2], &want(&[1, 2]), t0 + Duration::from_millis(5950), grace);
-        assert_eq!(c, ParkChange { resumed: vec![2], expired: vec![] });
+        let c = p.update(
+            &[1, 2],
+            &want(&[1, 2]),
+            t0 + Duration::from_millis(5950),
+            grace,
+        );
+        assert_eq!(
+            c,
+            ParkChange {
+                resumed: vec![2],
+                expired: vec![]
+            }
+        );
         // covered again, for good: closed after the grace time, counted from when it was parked
-        assert_eq!(p.update(&[1, 2], &want(&[1]), t0 + Duration::from_secs(10), grace), nothing);
-        assert_eq!(p.update(&[1, 2], &want(&[1]), t0 + Duration::from_secs(14), grace), nothing);
+        assert_eq!(
+            p.update(&[1, 2], &want(&[1]), t0 + Duration::from_secs(10), grace),
+            nothing
+        );
+        assert_eq!(
+            p.update(&[1, 2], &want(&[1]), t0 + Duration::from_secs(14), grace),
+            nothing
+        );
         let c = p.update(&[1, 2], &want(&[1]), t0 + Duration::from_secs(15), grace);
-        assert_eq!(c, ParkChange { resumed: vec![], expired: vec![2] });
+        assert_eq!(
+            c,
+            ParkChange {
+                resumed: vec![],
+                expired: vec![2]
+            }
+        );
         // closed: the next look sees one session, and the one for 2 is forgotten
-        assert_eq!(p.update(&[1], &want(&[1]), t0 + Duration::from_secs(16), grace), nothing);
+        assert_eq!(
+            p.update(&[1], &want(&[1]), t0 + Duration::from_secs(16), grace),
+            nothing
+        );
         // nothing seen anywhere: closed once, after the grace time
-        assert_eq!(p.update(&[1], &want(&[]), t0 + Duration::from_secs(20), grace), nothing);
+        assert_eq!(
+            p.update(&[1], &want(&[]), t0 + Duration::from_secs(20), grace),
+            nothing
+        );
         let c = p.update(&[1], &want(&[]), t0 + Duration::from_secs(25), grace);
         assert_eq!(c.expired, vec![1]);
         // a session that was closed by someone else (a failed monitor) is forgotten without being closed again
-        assert_eq!(p.update(&[], &want(&[]), t0 + Duration::from_secs(40), grace), nothing);
+        assert_eq!(
+            p.update(&[], &want(&[]), t0 + Duration::from_secs(40), grace),
+            nothing
+        );
     }
 
     /// The real thing, with no window: a capture session that was not used for a while holds frames from before the pause (the pool
@@ -2773,17 +3649,33 @@ mod tests {
     fn a_session_that_is_used_again_after_a_pause_never_draws_from_the_frames_queued_before_it() {
         let _quiet = crate::TEST_QUIET.lock().unwrap_or_else(|p| p.into_inner());
         let _apartment = super::super::check::enter_apartment();
-        match super::super::check::probe_resume(Duration::from_millis(1500), Duration::from_millis(1500), (0, 0)) {
+        match super::super::check::probe_resume(
+            Duration::from_millis(1500),
+            Duration::from_millis(1500),
+            (0, 0),
+        ) {
             Err(e) => println!("not run: {e}"),
             Ok(r) => {
                 println!("{r:?}");
                 if !r.frame_was_queued {
-                    println!("the capture service made no frame for the forced list: nothing to test");
+                    println!(
+                        "the capture service made no frame for the forced list: nothing to test"
+                    );
                     return;
                 }
-                assert!(!r.ready_right_after, "the mirror must not be ready before a picture made after the resume is in");
-                assert!(!r.old_frame_accepted, "a frame queued before the pause was taken as the picture");
-                assert!(r.fresh_ms.is_some_and(|ms| ms < 1000.0), "a new picture must follow the resume at once: {:?}", r.fresh_ms);
+                assert!(
+                    !r.ready_right_after,
+                    "the mirror must not be ready before a picture made after the resume is in"
+                );
+                assert!(
+                    !r.old_frame_accepted,
+                    "a frame queued before the pause was taken as the picture"
+                );
+                assert!(
+                    r.fresh_ms.is_some_and(|ms| ms < 1000.0),
+                    "a new picture must follow the resume at once: {:?}",
+                    r.fresh_ms
+                );
             }
         }
     }
@@ -2800,16 +3692,31 @@ mod tests {
         w.had_picture = true;
         e.wins.insert(1, w);
         assert!(e.active_set().contains(&1));
-        assert!(!e.wins.get_mut(&1).unwrap().set_frozen(true), "freezing is not thawing");
+        assert!(
+            !e.wins.get_mut(&1).unwrap().set_frozen(true),
+            "freezing is not thawing"
+        );
         let w = e.wins.get(&1).unwrap();
         assert!(w.frozen && !w.active(), "frozen glass is not worked for");
-        assert!(!w.dirty && !w.stale && w.presented.is_some(), "freezing forgets nothing: the picture on the screen stays");
+        assert!(
+            !w.dirty && !w.stale && w.presented.is_some(),
+            "freezing forgets nothing: the picture on the screen stays"
+        );
         assert!(e.active_set().is_empty() && !e.paced() && !e.shape_moving());
-        assert!(!e.wins.get_mut(&1).unwrap().set_frozen(true), "still frozen: nothing");
+        assert!(
+            !e.wins.get_mut(&1).unwrap().set_frozen(true),
+            "still frozen: nothing"
+        );
         assert!(e.wins.get_mut(&1).unwrap().set_frozen(false), "thawed");
         let w = e.wins.get(&1).unwrap();
-        assert!(w.dirty && w.stale && w.presented.is_none() && w.active(), "drawn from a fresh backdrop, and presented whatever the loop guard remembers");
-        assert!(!e.wins.get_mut(&1).unwrap().set_frozen(false), "thawed and still thawed: nothing");
+        assert!(
+            w.dirty && w.stale && w.presented.is_none() && w.active(),
+            "drawn from a fresh backdrop, and presented whatever the loop guard remembers"
+        );
+        assert!(
+            !e.wins.get_mut(&1).unwrap().set_frozen(false),
+            "thawed and still thawed: nothing"
+        );
     }
 
     /// Windows that are hidden lose the frozen mark with the rest of what they knew about being seen; a window freezes only when the
@@ -2817,8 +3724,14 @@ mod tests {
     #[test]
     fn only_a_marked_window_with_a_picture_is_to_freeze() {
         let mut e = idle_engine(CaptureMode::Session);
-        e.command(Cmd::Attach { hwnd: 1, opts: GlassOptions::window(true) });
-        assert!(!e.wins[&1].freezable, "no window freezes unless the app says so (a dock island, a menu)");
+        e.command(Cmd::Attach {
+            hwnd: 1,
+            opts: GlassOptions::window(true),
+        });
+        assert!(
+            !e.wins[&1].freezable,
+            "no window freezes unless the app says so (a dock island, a menu)"
+        );
         e.command(Cmd::Freezable { hwnd: 1, on: true });
         assert!(e.wins[&1].freezable);
         e.command(Cmd::Freezable { hwnd: 1, on: false });
@@ -2838,7 +3751,11 @@ mod tests {
         a.care = Care::Behind;
         e.wins.insert(1, a);
         assert!(e.none_in_front());
-        assert_eq!(e.frame_wait_ms(), 100, "twice the 50 ms of a quiet desktop with something in front");
+        assert_eq!(
+            e.frame_wait_ms(),
+            100,
+            "twice the 50 ms of a quiet desktop with something in front"
+        );
         // a glass window of another process was seen at the last scan: the turn stays as short as the scan (crossproc.rs)
         e.foreign_seen = true;
         assert_eq!(e.frame_wait_ms(), QUIET_WAIT_MS);
@@ -2883,10 +3800,14 @@ mod tests {
     #[test]
     fn the_idle_clock_runs_only_for_a_window_that_is_not_worked_for() {
         let mut e = idle_engine(CaptureMode::Session);
-        e.wins.insert(1, settled_window(1, geo_at(0, 0, 400, 300, 1)));
+        e.wins
+            .insert(1, settled_window(1, geo_at(0, 0, 400, 300, 1)));
         let t0 = Instant::now();
         e.trim_idle(t0);
-        assert_eq!(e.wins[&1].idle_since, None, "a window that is worked for is never idle");
+        assert_eq!(
+            e.wins[&1].idle_since, None,
+            "a window that is worked for is never idle"
+        );
         e.wins.get_mut(&1).unwrap().covered = true;
         e.trim_idle(t0);
         assert_eq!(e.wins[&1].idle_since, Some(t0));
@@ -2894,7 +3815,10 @@ mod tests {
         assert_eq!(e.wins[&1].idle_since, Some(t0), "the clock keeps its start");
         e.wins.get_mut(&1).unwrap().covered = false;
         e.trim_idle(t0 + Duration::from_secs(4));
-        assert_eq!(e.wins[&1].idle_since, None, "seen again: the clock starts over");
+        assert_eq!(
+            e.wins[&1].idle_since, None,
+            "seen again: the clock starts over"
+        );
     }
 
     /// A window that is not in front draws at most 20 times a second even when the capture is fast (another window of its monitor is in
@@ -2909,9 +3833,18 @@ mod tests {
         behind.stale = true;
         behind.last_draw = Some(Instant::now());
         e.wins.insert(1, behind);
-        let held = e.draw_wait().expect("a window that drew a moment ago waits");
-        assert!(held <= Duration::from_millis(50) && held > Duration::ZERO, "{held:?}");
-        assert!(e.frame_wait_ms() <= 50, "the turn does not wait past the moment the window may draw: {}", e.frame_wait_ms());
+        let held = e
+            .draw_wait()
+            .expect("a window that drew a moment ago waits");
+        assert!(
+            held <= Duration::from_millis(50) && held > Duration::ZERO,
+            "{held:?}"
+        );
+        assert!(
+            e.frame_wait_ms() <= 50,
+            "the turn does not wait past the moment the window may draw: {}",
+            e.frame_wait_ms()
+        );
         // the gap is over: its turn
         e.wins.get_mut(&1).unwrap().last_draw = Some(Instant::now() - Duration::from_millis(60));
         assert_eq!(e.draw_wait(), None);
@@ -2927,7 +3860,6 @@ mod tests {
         assert_eq!(e.draw_wait(), None);
     }
 
-
     /// A window that is not in front and has a new backdrop waiting is held to its own rate; while its glass's SHAPE is being animated
     /// it is not (the islands of a dock that goes thin or grows back): every shape is a frame the UI draws at the display's rate.
     #[test]
@@ -2941,13 +3873,29 @@ mod tests {
         behind.last_draw = Some(Instant::now());
         e.wins.insert(1, behind);
         let gap = rest::gap_for(rest::BEHIND_FPS);
-        assert!(e.draw_wait().is_some() && !e.wins[&1].draw_due(Instant::now(), gap), "held: it drew a moment ago");
+        assert!(
+            e.draw_wait().is_some() && !e.wins[&1].draw_due(Instant::now(), gap),
+            "held: it drew a moment ago"
+        );
         // a new shape arrives (the backdrop is still waiting, the last draw is still a moment ago)
-        e.command(Cmd::SetOptions { hwnd: 1, opts: GlassOptions { shape: Some([0.0, 10.0, 400.0, 40.0]), ..GlassOptions::window(true) } });
+        e.command(Cmd::SetOptions {
+            hwnd: 1,
+            opts: GlassOptions {
+                shape: Some([0.0, 10.0, 400.0, 40.0]),
+                ..GlassOptions::window(true)
+            },
+        });
         let w = &e.wins[&1];
         assert!(w.dirty && w.stale && w.care == Care::Behind);
-        assert!(w.draw_due(Instant::now(), gap), "its shape is moving: drawn now");
-        assert_eq!(e.draw_wait(), None, "and the loop does not wait for its gap");
+        assert!(
+            w.draw_due(Instant::now(), gap),
+            "its shape is moving: drawn now"
+        );
+        assert_eq!(
+            e.draw_wait(),
+            None,
+            "and the loop does not wait for its gap"
+        );
         // the shape rests: the window is held to its own rate again
         let w = e.wins.get_mut(&1).unwrap();
         w.shape_changed = Some(Instant::now() - SHAPE_ACTIVE - Duration::from_millis(1));
@@ -2971,15 +3919,36 @@ mod tests {
         assert_eq!(before, Care::Behind);
         // not moved: held to its own rate when the backdrop is new
         w.restale();
-        assert!(!rest::draw_due(w.care, w.stale, Some(Duration::from_millis(5)), rest::gap_for(rest::BEHIND_FPS)));
+        assert!(!rest::draw_due(
+            w.care,
+            w.stale,
+            Some(Duration::from_millis(5)),
+            rest::gap_for(rest::BEHIND_FPS)
+        ));
         // moved
         w.geometry_changed(geo_at(10, 0, 500, 300, 1), now);
         assert_eq!(w.care, Care::Front);
         assert!(w.dirty && w.stale && !w.covered);
         assert_eq!(w.geo, Some(geo_at(10, 0, 500, 300, 1)));
-        assert!(rest::draw_due(w.care, w.stale, Some(Duration::from_millis(5)), rest::gap_for(rest::BEHIND_FPS)), "drawn at once, not at the slow rate");
+        assert!(
+            rest::draw_due(
+                w.care,
+                w.stale,
+                Some(Duration::from_millis(5)),
+                rest::gap_for(rest::BEHIND_FPS)
+            ),
+            "drawn at once, not at the slow rate"
+        );
         // the clock the next update_care reads keeps it in front for HOLD
-        let (facts, _) = rest::facts_of(0, 0, 0, w.last_front, now + Duration::from_millis(100), false, true);
+        let (facts, _) = rest::facts_of(
+            0,
+            0,
+            0,
+            w.last_front,
+            now + Duration::from_millis(100),
+            false,
+            true,
+        );
         assert_eq!(rest::care(&facts), Care::Front);
         let (facts, _) = rest::facts_of(0, 0, 0, w.last_front, now + rest::HOLD, false, true);
         assert_eq!(rest::care(&facts), Care::Behind, "and not for ever");
@@ -2992,17 +3961,32 @@ mod tests {
         assert!(!f.active());
         f.geometry_changed(geo_at(0, 0, 600, 300, 1), now);
         assert!(f.active() && !f.frozen && f.care == Care::Front);
-        assert!(f.presented.is_none(), "presented whatever the loop guard remembers");
+        assert!(
+            f.presented.is_none(),
+            "presented whatever the loop guard remembers"
+        );
     }
 
     /// How long the loop sleeps when no glass is worked for: covered glass is looked at often, glass that is only frozen sleeps long
     /// when the foreground window is watched by an event and as often as covered glass when it is not, hidden glass as before.
     #[test]
     fn the_idle_sleep_depends_on_what_can_wake_the_loop() {
-        assert_eq!(idle_wait(true, false, true), COVER_POLL, "covered: nothing tells when it comes into view");
+        assert_eq!(
+            idle_wait(true, false, true),
+            COVER_POLL,
+            "covered: nothing tells when it comes into view"
+        );
         assert_eq!(idle_wait(true, true, true), COVER_POLL);
-        assert_eq!(idle_wait(false, true, true), FROZEN_NET, "frozen: an event thaws it");
-        assert_eq!(idle_wait(false, true, false), COVER_POLL, "no event: it is looked at on a clock, as before");
+        assert_eq!(
+            idle_wait(false, true, true),
+            FROZEN_NET,
+            "frozen: an event thaws it"
+        );
+        assert_eq!(
+            idle_wait(false, true, false),
+            COVER_POLL,
+            "no event: it is looked at on a clock, as before"
+        );
         assert_eq!(idle_wait(false, false, true), IDLE_WAIT);
         assert_eq!(idle_wait(false, false, false), IDLE_WAIT);
         assert!(FROZEN_NET > COVER_POLL && FROZEN_NET <= Duration::from_secs(2));
@@ -3013,7 +3997,10 @@ mod tests {
     fn the_wake_counters_report_per_second_after_the_period_and_start_over() {
         let t0 = Instant::now();
         let mut t = Turns::default();
-        assert!(t.report(t0).is_none(), "the first look only starts the clock");
+        assert!(
+            t.report(t0).is_none(),
+            "the first look only starts the clock"
+        );
         t.turns = 500;
         t.frames = 10;
         t.no_frame = 20;
@@ -3023,10 +4010,18 @@ mod tests {
         let line = t.report(t0 + STATS_EVERY).expect("due");
         assert!(line.contains("100 turns/s"), "{line}");
         assert!(line.contains("1.0 commands/s (care 1.0)"), "{line}");
-        assert!(line.contains("2.0 frame waits/s ended by a frame, 4.0 ended without one, 1.0 command waits/s"), "{line}");
+        assert!(
+            line.contains(
+                "2.0 frame waits/s ended by a frame, 4.0 ended without one, 1.0 command waits/s"
+            ),
+            "{line}"
+        );
         assert_eq!(t.turns, 0);
         assert!(t.commands.is_empty());
-        assert!(t.report(t0 + STATS_EVERY + Duration::from_secs(1)).is_none());
+        assert!(
+            t.report(t0 + STATS_EVERY + Duration::from_secs(1))
+                .is_none()
+        );
     }
 
     /// A command is counted by its name.

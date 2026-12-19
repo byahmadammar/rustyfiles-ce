@@ -9,7 +9,10 @@
 fn main() {
     use windows::Win32::Graphics::Gdi::{CreateDCW, DeleteDC, TextOutW};
     use windows::Win32::Storage::Xps::{DOCINFOW, EndDoc, EndPage, StartDocW, StartPage};
-    use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoInitializeEx, CoRegisterClassObject, IClassFactory, REGCLS_MULTIPLEUSE};
+    use windows::Win32::System::Com::{
+        CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoInitializeEx, CoRegisterClassObject,
+        IClassFactory, REGCLS_MULTIPLEUSE,
+    };
     use windows::Win32::UI::Shell::FileSaveDialog;
     use windows::core::{GUID, IUnknown, Interface, PCWSTR, w};
 
@@ -21,16 +24,35 @@ fn main() {
     unsafe {
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
         let mut f: *mut std::ffi::c_void = std::ptr::null_mut();
-        let hr = rustyfiles_dialog::DllGetClassObject(&FileSaveDialog as *const GUID, &IClassFactory::IID, &mut f);
+        let hr = rustyfiles_dialog::DllGetClassObject(
+            &FileSaveDialog as *const GUID,
+            &IClassFactory::IID,
+            &mut f,
+        );
         assert!(hr.is_ok(), "class object: {hr:?}");
         let factory = IClassFactory::from_raw(f);
         let unk: IUnknown = factory.cast().unwrap();
-        let cookie = CoRegisterClassObject(&FileSaveDialog, &unk, CLSCTX_INPROC_SERVER, REGCLS_MULTIPLEUSE).expect("register");
+        let cookie = CoRegisterClassObject(
+            &FileSaveDialog,
+            &unk,
+            CLSCTX_INPROC_SERVER,
+            REGCLS_MULTIPLEUSE,
+        )
+        .expect("register");
         println!("FileSaveDialog served by this build (cookie {cookie})");
 
-        let dc = CreateDCW(w!("WINSPOOL"), w!("Microsoft Print to PDF"), PCWSTR::null(), None);
+        let dc = CreateDCW(
+            w!("WINSPOOL"),
+            w!("Microsoft Print to PDF"),
+            PCWSTR::null(),
+            None,
+        );
         assert!(!dc.is_invalid(), "no printer DC");
-        let di = DOCINFOW { cbSize: std::mem::size_of::<DOCINFOW>() as i32, lpszDocName: w!("rustyfiles print test"), ..Default::default() };
+        let di = DOCINFOW {
+            cbSize: std::mem::size_of::<DOCINFOW>() as i32,
+            lpszDocName: w!("rustyfiles print test"),
+            ..Default::default()
+        };
         let job = StartDocW(dc, &di);
         println!("StartDoc -> {job}");
         if job > 0 {

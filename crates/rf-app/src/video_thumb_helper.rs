@@ -41,21 +41,23 @@ pub fn run() -> i32 {
     // mode 15.3 s / 8.1 s (it starved for CPU beside other busy programs), so not that one.
     lower_priority();
     let (tx, rx) = std::sync::mpsc::channel();
-    let reader = std::thread::Builder::new().name("rf-thumb-helper-in".into()).spawn(move || {
-        let mut stdin = std::io::BufReader::new(std::io::stdin());
-        loop {
-            match crate::video_thumb::read_request(&mut stdin) {
-                Ok(Some(req)) => {
-                    if tx.send(req).is_err() {
-                        return;
+    let reader = std::thread::Builder::new()
+        .name("rf-thumb-helper-in".into())
+        .spawn(move || {
+            let mut stdin = std::io::BufReader::new(std::io::stdin());
+            loop {
+                match crate::video_thumb::read_request(&mut stdin) {
+                    Ok(Some(req)) => {
+                        if tx.send(req).is_err() {
+                            return;
+                        }
                     }
+                    // the parent is gone (or sent what is no request): end now, also when a decode is hanging
+                    Ok(None) => std::process::exit(0),
+                    Err(_) => std::process::exit(1),
                 }
-                // the parent is gone (or sent what is no request): end now, also when a decode is hanging
-                Ok(None) => std::process::exit(0),
-                Err(_) => std::process::exit(1),
             }
-        }
-    });
+        });
     if reader.is_err() {
         return 1;
     }
@@ -66,8 +68,16 @@ pub fn run() -> i32 {
             Ok(r) => r,
             Err(RecvTimeoutError::Timeout) | Err(RecvTimeoutError::Disconnected) => return 0,
         };
-        let pic = if allowed(&path) { std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| make(&mut converters, &path, size.clamp(16, 1024)))).unwrap_or(None) } else { None };
-        if crate::video_thumb::write_reply(&mut out, pic.as_ref()).is_err() || out.flush().is_err() {
+        let pic = if allowed(&path) {
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                make(&mut converters, &path, size.clamp(16, 1024))
+            }))
+            .unwrap_or(None)
+        } else {
+            None
+        };
+        if crate::video_thumb::write_reply(&mut out, pic.as_ref()).is_err() || out.flush().is_err()
+        {
             return 1;
         }
     }
@@ -85,10 +95,15 @@ fn allowed(path: &Path) -> bool {
 /// Opens the file, decodes its first picture and makes the thumbnail on the GPU.
 fn make(converters: &mut HashMap<usize, Converter>, path: &Path, size: u32) -> Option<Bgra> {
     // (only the start of a Matroska file is indexed: its whole table of a long film took over 5 s, issue 2116)
-    let mut dec = rustdecoder::mkv::with_head_only(|| rustdecoder::VideoDecoder::open(path)).ok()?;
+    let mut dec =
+        rustdecoder::mkv::with_head_only(|| rustdecoder::VideoDecoder::open(path)).ok()?;
     let frame = dec.next_frame().ok()??;
     let info = dec.info().clone();
-    let params = Params { colour: Colorimetry::from_vui(&info.vui, info.width, info.height), rotation: info.rotation, flip: false };
+    let params = Params {
+        colour: Colorimetry::from_vui(&info.vui, info.width, info.height),
+        rotation: info.rotation,
+        flip: false,
+    };
     let gpu = dec.gpu();
     // (a device taken from rustdecoder's idle pool comes back as itself, so its converter is found again by the device's address)
     let key = windows::core::Interface::as_raw(&gpu.device) as usize;
@@ -106,20 +121,33 @@ fn make(converters: &mut HashMap<usize, Converter>, path: &Path, size: u32) -> O
         converters.insert(key, conv);
     }
     let (w, h, mut data) = r.ok()?;
-    if w == 0 || h == 0 || w > crate::video_thumb::MAX_SIDE || h > crate::video_thumb::MAX_SIDE || data.len() != (w * h * 4) as usize || is_black(&data) {
+    if w == 0
+        || h == 0
+        || w > crate::video_thumb::MAX_SIDE
+        || h > crate::video_thumb::MAX_SIDE
+        || data.len() != (w * h * 4) as usize
+        || is_black(&data)
+    {
         return None;
     }
     // (the picture of a video is opaque)
     for p in data.chunks_exact_mut(4) {
         p[3] = 255;
     }
-    Some(Bgra { width: w, height: h, data })
+    Some(Bgra {
+        width: w,
+        height: h,
+        data,
+    })
 }
 
 /// This process's CPU priority below normal (see `run`). Nothing happens when Windows refuses. `RUSTYFILES_VIDEO_PRIORITY` =
 /// `normal` or `background` (Windows' background mode) instead, for measuring the choice.
 fn lower_priority() {
-    use windows::Win32::System::Threading::{BELOW_NORMAL_PRIORITY_CLASS, GetCurrentProcess, PROCESS_MODE_BACKGROUND_BEGIN, SetPriorityClass};
+    use windows::Win32::System::Threading::{
+        BELOW_NORMAL_PRIORITY_CLASS, GetCurrentProcess, PROCESS_MODE_BACKGROUND_BEGIN,
+        SetPriorityClass,
+    };
     let how = std::env::var("RUSTYFILES_VIDEO_PRIORITY").unwrap_or_default();
     unsafe {
         let _ = match how.trim() {

@@ -2,7 +2,10 @@
 
 use std::sync::Mutex;
 
-use windows::Win32::System::Com::{CLSCTX_LOCAL_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx, CoUninitialize, IServiceProvider};
+use windows::Win32::System::Com::{
+    CLSCTX_LOCAL_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx,
+    CoUninitialize, IServiceProvider,
+};
 use windows::core::{GUID, HRESULT, IUnknown_Vtbl, Interface, Result};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -22,7 +25,11 @@ impl View {
 
 const IMMERSIVE_SHELL: GUID = GUID::from_u128(0xc2f03a33_21f5_47fa_b4bb_156362a2f239);
 
-windows_core::imp::define_interface!(ITouchKeyboardExperienceManager, ITouchKeyboardExperienceManager_Vtbl, 0x9516d866_ca0f_40ca_8997_efa618b50f99);
+windows_core::imp::define_interface!(
+    ITouchKeyboardExperienceManager,
+    ITouchKeyboardExperienceManager_Vtbl,
+    0x9516d866_ca0f_40ca_8997_efa618b50f99
+);
 
 #[repr(C)]
 pub struct ITouchKeyboardExperienceManager_Vtbl {
@@ -35,7 +42,9 @@ pub struct ITouchKeyboardExperienceManager_Vtbl {
 pub fn show(view: View) -> Result<()> {
     // A stalled shell request must not tie up more workers or queue up requests for a later foreground window.
     static REQUEST: Mutex<()> = Mutex::new(());
-    let Ok(_request) = REQUEST.try_lock() else { return Ok(()) };
+    let Ok(_request) = REQUEST.try_lock() else {
+        return Ok(());
+    };
     if super::mode::detect() != super::ShellMode::Shell {
         return Ok(());
     }
@@ -46,8 +55,10 @@ pub fn show(view: View) -> Result<()> {
     unsafe {
         CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok()?;
         let result = (|| {
-            let shell: IServiceProvider = CoCreateInstance(&IMMERSIVE_SHELL, None, CLSCTX_LOCAL_SERVER)?;
-            let manager: ITouchKeyboardExperienceManager = shell.QueryService(&ITouchKeyboardExperienceManager::IID)?;
+            let shell: IServiceProvider =
+                CoCreateInstance(&IMMERSIVE_SHELL, None, CLSCTX_LOCAL_SERVER)?;
+            let manager: ITouchKeyboardExperienceManager =
+                shell.QueryService(&ITouchKeyboardExperienceManager::IID)?;
             (manager.vtable().on_shell_hotkey)(manager.as_raw(), view as i32).ok()
         })();
         CoUninitialize();
@@ -59,7 +70,9 @@ pub fn show(view: View) -> Result<()> {
 /// switcher (part of Explorer) does. False when no window is in front. Posted, not sent: a program that hangs holds nothing up.
 pub fn next_keyboard_layout() -> bool {
     use windows::Win32::Foundation::{LPARAM, WPARAM};
-    use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, PostMessageW, WM_INPUTLANGCHANGEREQUEST};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GetForegroundWindow, PostMessageW, WM_INPUTLANGCHANGEREQUEST,
+    };
     // INPUTLANGCHANGE_FORWARD with HKL_NEXT: "the next layout in the list", whichever one is active now
     const INPUTLANGCHANGE_FORWARD: usize = 0x0002;
     const HKL_NEXT: isize = 1;
@@ -68,6 +81,12 @@ pub fn next_keyboard_layout() -> bool {
         if front.0.is_null() {
             return false;
         }
-        PostMessageW(Some(front), WM_INPUTLANGCHANGEREQUEST, WPARAM(INPUTLANGCHANGE_FORWARD), LPARAM(HKL_NEXT)).is_ok()
+        PostMessageW(
+            Some(front),
+            WM_INPUTLANGCHANGEREQUEST,
+            WPARAM(INPUTLANGCHANGE_FORWARD),
+            LPARAM(HKL_NEXT),
+        )
+        .is_ok()
     }
 }

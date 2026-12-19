@@ -15,20 +15,36 @@ fn main() {
     let runs: usize = a.next().expect("runs").parse().unwrap();
     let cfg = std::env::temp_dir().join("rf-versions-cfg");
     let _ = std::fs::create_dir_all(&cfg);
-    let _ = std::fs::write(cfg.join("settings.toml"), "restore_session = false\nrun_in_background = false\nauto_update = false\nstar_asked = true\nstarts = 1\n");
+    let _ = std::fs::write(
+        cfg.join("settings.toml"),
+        "restore_session = false\nrun_in_background = false\nauto_update = false\nstar_asked = true\nstarts = 1\n",
+    );
     let mut apps: Vec<(String, App)> = a
         .map(|s| {
             let (label, exe) = s.split_once('=').expect("label=exe");
             let env = vec![
                 ("RUSTYFILES_MULTI_INSTANCE".into(), "1".into()),
-                ("RUSTYFILES_CONFIG_DIR".into(), cfg.to_string_lossy().into_owned()),
+                (
+                    "RUSTYFILES_CONFIG_DIR".into(),
+                    cfg.to_string_lossy().into_owned(),
+                ),
                 ("RUSTYFILES_MUTE".into(), "1".into()),
                 ("RUSTYFILES_NO_INDEX".into(), "1".into()),
             ];
-            (label.to_string(), App { kind: AppKind::Rustyfiles, exe: PathBuf::from(exe), env })
+            (
+                label.to_string(),
+                App {
+                    kind: AppKind::Rustyfiles,
+                    exe: PathBuf::from(exe),
+                    env,
+                },
+            )
         })
         .collect();
-    let explorer = rf_win::bench::detect().into_iter().find(|x| x.kind == AppKind::Explorer).unwrap();
+    let explorer = rf_win::bench::detect()
+        .into_iter()
+        .find(|x| x.kind == AppKind::Explorer)
+        .unwrap();
     apps.push(("File Explorer".into(), explorer));
     let cancel = AtomicBool::new(false);
     let mut results: Vec<Vec<rf_win::bench::OpenResult>> = vec![Vec::new(); apps.len()];
@@ -36,7 +52,12 @@ fn main() {
         for (k, (label, app)) in apps.iter().enumerate() {
             match measure_open(app, &folder, Duration::from_secs(45), &cancel) {
                 Ok(m) => {
-                    eprintln!("run {r} {label}: {:.0} ms, cpu {:.0} ms, private {} MB", m.settled_ms, m.cpu_ms, m.private >> 20);
+                    eprintln!(
+                        "run {r} {label}: {:.0} ms, cpu {:.0} ms, private {} MB",
+                        m.settled_ms,
+                        m.cpu_ms,
+                        m.private >> 20
+                    );
                     if r > 0 {
                         results[k].push(m);
                     }
@@ -53,7 +74,13 @@ fn main() {
             cpu.sort_by(f64::total_cmp);
             let mut mem: Vec<u64> = rs.iter().map(|x| x.private).collect();
             mem.sort();
-            println!("{label:>14}: open {:.0} ms (window {:.0}), cpu {:.0} ms, private {} MB", m.settled_ms, m.window_ms, cpu[cpu.len() / 2], mem[mem.len() / 2] >> 20);
+            println!(
+                "{label:>14}: open {:.0} ms (window {:.0}), cpu {:.0} ms, private {} MB",
+                m.settled_ms,
+                m.window_ms,
+                cpu[cpu.len() / 2],
+                mem[mem.len() / 2] >> 20
+            );
         }
     }
 }

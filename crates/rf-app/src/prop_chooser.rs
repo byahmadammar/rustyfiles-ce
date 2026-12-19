@@ -24,20 +24,29 @@ impl Global for Host {}
 
 /// Opens the chooser over the window for the folder view `target`: what is ticked goes to that view's columns (the folder's own, or Settings',
 /// as the view decides: issue 755). `None`: Settings' columns.
-pub fn open_for(target: Option<WeakEntity<crate::folder_view::FolderView>>, window: &mut Window, cx: &mut App) {
+pub fn open_for(
+    target: Option<WeakEntity<crate::folder_view::FolderView>>,
+    window: &mut Window,
+    cx: &mut App,
+) {
     if is_open(window, cx) {
         return;
     }
     crate::hover_tip::dismiss(cx);
     let restore = window.focused(cx);
     let view = cx.new(|cx| ChooserView::new(target, window, cx));
-    view.read(cx).input.clone().update(cx, |s, cx| s.focus(window, cx));
+    view.read(cx)
+        .input
+        .clone()
+        .update(cx, |s, cx| s.focus(window, cx));
     cx.set_global(Host(Some((window.window_handle(), view, restore))));
     window.refresh();
 }
 
 pub fn close(window: &mut Window, cx: &mut App) {
-    let Some(Some((_, _, restore))) = cx.try_global::<Host>().map(|h| h.0.clone()) else { return };
+    let Some(Some((_, _, restore))) = cx.try_global::<Host>().map(|h| h.0.clone()) else {
+        return;
+    };
     cx.set_global(Host(None));
     if let Some(f) = restore {
         window.focus(&f, cx);
@@ -52,7 +61,9 @@ pub fn overlay(window: &Window, cx: &App) -> Option<AnyElement> {
 }
 
 pub fn is_open(window: &Window, cx: &App) -> bool {
-    cx.try_global::<Host>().and_then(|h| h.0.as_ref()).is_some_and(|(handle, _, _)| *handle == window.window_handle())
+    cx.try_global::<Host>()
+        .and_then(|h| h.0.as_ref())
+        .is_some_and(|(handle, _, _)| *handle == window.window_handle())
 }
 
 struct ChooserView {
@@ -81,7 +92,11 @@ fn category_name(c: Option<Category>) -> &'static str {
 }
 
 impl ChooserView {
-    fn new(target: Option<WeakEntity<crate::folder_view::FolderView>>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    fn new(
+        target: Option<WeakEntity<crate::folder_view::FolderView>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let input = cx.new(|cx| InputState::new(window, cx).placeholder(t!("Özellik ara…")));
         let sub = cx.subscribe_in(&input, window, |this, _, ev: &InputEvent, _, cx| {
             if let InputEvent::Change = ev {
@@ -104,7 +119,10 @@ impl ChooserView {
         if known.is_none() {
             // the schema is loaded off the UI thread (it takes a moment the first time)
             cx.spawn(async move |this, cx| {
-                let list = cx.background_executor().spawn(async move { rf_win::propcols::list_properties(Listing::Viewable) }).await;
+                let list = cx
+                    .background_executor()
+                    .spawn(async move { rf_win::propcols::list_properties(Listing::Viewable) })
+                    .await;
                 let list = prop_cols::set_property_list(list);
                 let _ = this.update(cx, |v, cx| {
                     v.all = list;
@@ -118,7 +136,11 @@ impl ChooserView {
     }
 
     fn refilter(&mut self, cx: &mut Context<Self>) {
-        let pairs: Vec<(String, String)> = self.all.iter().map(|p| (p.canonical.clone(), p.display.clone())).collect();
+        let pairs: Vec<(String, String)> = self
+            .all
+            .iter()
+            .map(|p| (p.canonical.clone(), p.display.clone()))
+            .collect();
         let q = self.input.read(cx).value().to_string();
         self.rows = pc::chooser_rows(&pairs, &q);
         self.scroll.scroll_to_item(0, ScrollStrategy::Top);
@@ -140,19 +162,35 @@ impl ChooserView {
             Some(view) => view.update(cx, |v, cx| v.update_cols(cx, change)),
             None => crate::settings::update(cx, |s| change(&mut s.columns)),
         }
-        self.note = full.then(|| format!("{} {}", t!("Bu kadar özellik sütunu seçilebilir:"), pc::MAX_COLUMNS).into());
+        self.note = full.then(|| {
+            format!(
+                "{} {}",
+                t!("Bu kadar özellik sütunu seçilebilir:"),
+                pc::MAX_COLUMNS
+            )
+            .into()
+        });
         cx.notify();
     }
 
-    fn render_rows(&mut self, range: std::ops::Range<usize>, window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
+    fn render_rows(
+        &mut self,
+        range: std::ops::Range<usize>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
         let p = Palette::for_window(window);
         let chosen = match self.target.as_ref().and_then(|t| t.upgrade()) {
             Some(view) => ChosenColumns::from_setting(&view.read(cx).col_prefs(cx).properties),
-            None => ChosenColumns::from_setting(&cx.global::<crate::settings::Settings>().columns.properties),
+            None => ChosenColumns::from_setting(
+                &cx.global::<crate::settings::Settings>().columns.properties,
+            ),
         };
         let mut out = Vec::with_capacity(range.len());
         for r in range {
-            let Some(row) = self.rows.get(r).copied() else { break };
+            let Some(row) = self.rows.get(r).copied() else {
+                break;
+            };
             match row {
                 ChooserRow::Heading(c) => out.push(
                     // (the same height as a property row: a virtual list measures one row and lays out all by it)
@@ -169,7 +207,9 @@ impl ChooserView {
                         .into_any_element(),
                 ),
                 ChooserRow::Item(i) => {
-                    let Some(info) = self.all.get(i) else { continue };
+                    let Some(info) = self.all.get(i) else {
+                        continue;
+                    };
                     let on = chosen.contains(&info.canonical);
                     out.push(
                         h_flex()
@@ -193,10 +233,30 @@ impl ChooserView {
                                     .border_1()
                                     .when(on, |d| d.bg(p.accent).border_color(p.accent))
                                     .when(!on, |d| d.border_color(p.text_tertiary))
-                                    .when(on, |d| d.child(Icon::new(L::Check).size(px(11.)).text_color(p.accent_text))),
+                                    .when(on, |d| {
+                                        d.child(
+                                            Icon::new(L::Check)
+                                                .size(px(11.))
+                                                .text_color(p.accent_text),
+                                        )
+                                    }),
                             )
-                            .child(div().flex_1().min_w_0().whitespace_nowrap().overflow_hidden().text_ellipsis().child(info.display.clone()))
-                            .child(div().text_xs().text_color(p.text_tertiary).whitespace_nowrap().child(info.canonical.clone()))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .whitespace_nowrap()
+                                    .overflow_hidden()
+                                    .text_ellipsis()
+                                    .child(info.display.clone()),
+                            )
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(p.text_tertiary)
+                                    .whitespace_nowrap()
+                                    .child(info.canonical.clone()),
+                            )
                             .on_click(cx.listener(move |this, _, _, cx| this.toggle(i, cx)))
                             .into_any_element(),
                     );
@@ -211,13 +271,25 @@ impl Render for ChooserView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = Palette::for_window(window);
         let n = self.rows.len();
-        let list = uniform_list("pc-list", n, cx.processor(|this, range, window, cx| this.render_rows(range, window, cx)))
-            .track_scroll(&self.scroll)
-            .flex_1()
-            .px_2();
+        let list = uniform_list(
+            "pc-list",
+            n,
+            cx.processor(|this, range, window, cx| this.render_rows(range, window, cx)),
+        )
+        .track_scroll(&self.scroll)
+        .flex_1()
+        .px_2();
         let empty = (n == 0).then(|| {
-            let msg = if self.loaded { t!("Eşleşen özellik yok") } else { t!("Özellikler yükleniyor…") };
-            div().p_4().text_sm().text_color(p.text_secondary).child(msg)
+            let msg = if self.loaded {
+                t!("Eşleşen özellik yok")
+            } else {
+                t!("Özellikler yükleniyor…")
+            };
+            div()
+                .p_4()
+                .text_sm()
+                .text_color(p.text_secondary)
+                .child(msg)
         });
         div()
             .id("prop-chooser-layer")
@@ -231,7 +303,10 @@ impl Render for ChooserView {
             // well, a Discord report on 1.0.0)
             .occlude()
             .track_focus(&self.focus)
-            .on_mouse_down(MouseButton::Left, cx.listener(|_, _, window, cx| close(window, cx)))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|_, _, window, cx| close(window, cx)),
+            )
             .capture_key_down(cx.listener(|_, ev: &KeyDownEvent, window, cx| {
                 if ev.keystroke.key == "escape" {
                     cx.stop_propagation();
@@ -256,7 +331,12 @@ impl Render for ChooserView {
                         v_flex()
                             .p_4()
                             .gap_3()
-                            .child(div().text_lg().font_weight(FontWeight::SEMIBOLD).child(t!("Sütunları seç")))
+                            .child(
+                                div()
+                                    .text_lg()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .child(t!("Sütunları seç")),
+                            )
                             .child(
                                 div()
                                     .h(px(34.))
@@ -267,7 +347,15 @@ impl Render for ChooserView {
                                     .bg(p.content_bg)
                                     .border_1()
                                     .border_color(p.accent)
-                                    .child(crate::text_menu::input(&self.input).appearance(false).prefix(Icon::new(L::Search).size(px(14.)).text_color(p.text_secondary))),
+                                    .child(
+                                        crate::text_menu::input(&self.input)
+                                            .appearance(false)
+                                            .prefix(
+                                                Icon::new(L::Search)
+                                                    .size(px(14.))
+                                                    .text_color(p.text_secondary),
+                                            ),
+                                    ),
                             ),
                     )
                     .child(list)
@@ -281,7 +369,13 @@ impl Render for ChooserView {
                             .bg(p.hover)
                             .border_t_1()
                             .border_color(p.divider)
-                            .child(div().flex_1().text_xs().text_color(p.text_secondary).children(self.note.clone()))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .text_xs()
+                                    .text_color(p.text_secondary)
+                                    .children(self.note.clone()),
+                            )
                             .child(
                                 div()
                                     .id("pc-done")

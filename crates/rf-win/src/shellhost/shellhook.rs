@@ -94,7 +94,8 @@ pub(crate) unsafe fn write_min_rect(lp: isize, rc: [i16; 4]) {
 /// WHY: with no Explorer the minimize animation flies to wherever the shell says the window's button is. Once this host hid the
 /// minimized windows (the task manager window below), nobody answered that question any more and Windows minimized with no
 /// animation at all.
-static MIN_TARGETS: std::sync::Mutex<Vec<(u32, Vec<(isize, [i32; 4])>)>> = std::sync::Mutex::new(Vec::new());
+static MIN_TARGETS: std::sync::Mutex<Vec<(u32, Vec<(isize, [i32; 4])>)>> =
+    std::sync::Mutex::new(Vec::new());
 
 /// The island `island` says where its windows' icons are now (an empty list: it has none, or it is gone).
 pub fn set_min_targets(island: u32, targets: Vec<(isize, [i32; 4])>) {
@@ -107,8 +108,14 @@ pub fn set_min_targets(island: u32, targets: Vec<(isize, [i32; 4])>) {
 
 /// The icon a window minimizes to: of the islands that show it, the one for which `on_windows_monitor` holds (the island on the
 /// monitor the window is on), else the first. `None`: no island shows this window.
-pub fn min_target(all: &[(u32, Vec<(isize, [i32; 4])>)], hwnd: isize, on_windows_monitor: &dyn Fn(&[i32; 4]) -> bool) -> Option<[i32; 4]> {
-    let mut found = all.iter().filter_map(|(_, list)| list.iter().find(|(h, _)| *h == hwnd).map(|(_, r)| *r));
+pub fn min_target(
+    all: &[(u32, Vec<(isize, [i32; 4])>)],
+    hwnd: isize,
+    on_windows_monitor: &dyn Fn(&[i32; 4]) -> bool,
+) -> Option<[i32; 4]> {
+    let mut found = all
+        .iter()
+        .filter_map(|(_, list)| list.iter().find(|(h, _)| *h == hwnd).map(|(_, r)| *r));
     let first = found.next()?;
     if on_windows_monitor(&first) {
         return Some(first);
@@ -120,19 +127,32 @@ pub fn min_target(all: &[(u32, Vec<(isize, [i32; 4])>)], hwnd: isize, on_windows
 /// as it would alone).
 unsafe fn answer_min_rect(lp: isize) -> bool {
     use windows::Win32::Foundation::POINT;
-    use windows::Win32::Graphics::Gdi::{MONITOR_DEFAULTTONEAREST, MonitorFromPoint, MonitorFromWindow};
+    use windows::Win32::Graphics::Gdi::{
+        MONITOR_DEFAULTTONEAREST, MonitorFromPoint, MonitorFromWindow,
+    };
     if lp == 0 {
         return false;
     }
     unsafe {
         let info = &mut *(lp as *mut ShellHookMinRect);
         let mon = MonitorFromWindow(info.hwnd, MONITOR_DEFAULTTONEAREST);
-        let same = |r: &[i32; 4]| MonitorFromPoint(POINT { x: (r[0] + r[2]) / 2, y: (r[1] + r[3]) / 2 }, MONITOR_DEFAULTTONEAREST) == mon;
+        let same = |r: &[i32; 4]| {
+            MonitorFromPoint(
+                POINT {
+                    x: (r[0] + r[2]) / 2,
+                    y: (r[1] + r[3]) / 2,
+                },
+                MONITOR_DEFAULTTONEAREST,
+            ) == mon
+        };
         let all = MIN_TARGETS.lock().unwrap_or_else(|p| p.into_inner());
         match min_target(&all, info.hwnd.0 as isize, &same) {
             Some(r) => {
                 info.rc = pack_small_rect(r);
-                log::info!("shell hook: window {:#x} minimizes to {r:?}", info.hwnd.0 as isize);
+                log::info!(
+                    "shell hook: window {:#x} minimizes to {r:?}",
+                    info.hwnd.0 as isize
+                );
                 true
             }
             None => false,
@@ -148,7 +168,11 @@ pub struct ShellHook {
 
 fn shell_hook_message() -> u32 {
     static ID: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
-    *ID.get_or_init(|| unsafe { windows::Win32::UI::WindowsAndMessaging::RegisterWindowMessageW(windows::core::w!("SHELLHOOK")) })
+    *ID.get_or_init(|| unsafe {
+        windows::Win32::UI::WindowsAndMessaging::RegisterWindowMessageW(windows::core::w!(
+            "SHELLHOOK"
+        ))
+    })
 }
 
 impl ShellHook {
@@ -157,7 +181,9 @@ impl ShellHook {
     pub fn start() -> anyhow::Result<ShellHook> {
         let (cmd_tx, cmd_rx) = channel::<u16>();
         let (ready_tx, ready_rx) = channel::<Result<isize, String>>();
-        let thread = std::thread::Builder::new().name("rf-shellhook".into()).spawn(move || run(cmd_tx, ready_tx))?;
+        let thread = std::thread::Builder::new()
+            .name("rf-shellhook".into())
+            .spawn(move || run(cmd_tx, ready_tx))?;
         let hwnd = match ready_rx.recv_timeout(Duration::from_secs(5)) {
             Ok(Ok(h)) => h,
             Ok(Err(e)) => anyhow::bail!(e),
@@ -165,18 +191,23 @@ impl ShellHook {
         };
         // From here on the value exists, so that a failure below drops it (and `Drop` closes the registered window and ends its thread)
         // instead of leaving a window behind that is registered as a shell hook for the rest of the process.
-        let hook = ShellHook { hwnd, thread: Some(thread) };
+        let hook = ShellHook {
+            hwnd,
+            thread: Some(thread),
+        };
         // The worker: one key after another. The shell is looked at again for each key, here and not in the window procedure (opening a
         // process to read its name blocks a little).
-        std::thread::Builder::new().name("rf-shellhook-keys".into()).spawn(move || {
-            let mut ex = Executor::new();
-            let mut out = SystemOutputs;
-            while let Ok(code) = cmd_rx.recv() {
-                let shell = appcmd::shell_now();
-                let d = appcmd::act(code, shell, &mut ex, Instant::now(), &mut out);
-                log::debug!("shell hook: command {code}, shell {shell:?}: {d:?}");
-            }
-        })?;
+        std::thread::Builder::new()
+            .name("rf-shellhook-keys".into())
+            .spawn(move || {
+                let mut ex = Executor::new();
+                let mut out = SystemOutputs;
+                while let Ok(code) = cmd_rx.recv() {
+                    let shell = appcmd::shell_now();
+                    let d = appcmd::act(code, shell, &mut ex, Instant::now(), &mut out);
+                    log::debug!("shell hook: command {code}, shell {shell:?}: {d:?}");
+                }
+            })?;
         Ok(hook)
     }
 }
@@ -186,7 +217,12 @@ impl Drop for ShellHook {
         use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
         use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_CLOSE};
         unsafe {
-            let _ = PostMessageW(Some(HWND(self.hwnd as *mut _)), WM_CLOSE, WPARAM(0), LPARAM(0));
+            let _ = PostMessageW(
+                Some(HWND(self.hwnd as *mut _)),
+                WM_CLOSE,
+                WPARAM(0),
+                LPARAM(0),
+            );
         }
         if let Some(t) = self.thread.take()
             && t.thread().id() != std::thread::current().id()
@@ -199,7 +235,9 @@ impl Drop for ShellHook {
 fn run(tx: Sender<u16>, ready: Sender<Result<isize, String>>) {
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows::Win32::UI::WindowsAndMessaging::{
-        CreateWindowExW, DispatchMessageW, GetMessageW, MSG, RegisterClassExW, RegisterShellHookWindow, TranslateMessage, WNDCLASSEXW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_POPUP,
+        CreateWindowExW, DispatchMessageW, GetMessageW, MSG, RegisterClassExW,
+        RegisterShellHookWindow, TranslateMessage, WNDCLASSEXW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+        WS_POPUP,
     };
     use windows::core::w;
     unsafe {
@@ -211,10 +249,35 @@ fn run(tx: Sender<u16>, ready: Sender<Result<isize, String>>) {
             }
         };
         let class = w!("RustyfilesShellHook");
-        let wc = WNDCLASSEXW { cbSize: size_of::<WNDCLASSEXW>() as u32, lpfnWndProc: Some(wndproc), hInstance: hinst.into(), lpszClassName: class, ..Default::default() };
+        let wc = WNDCLASSEXW {
+            cbSize: size_of::<WNDCLASSEXW>() as u32,
+            lpfnWndProc: Some(wndproc),
+            hInstance: hinst.into(),
+            lpszClassName: class,
+            ..Default::default()
+        };
         RegisterClassExW(&wc);
-        let state = Box::into_raw(Box::new(State { tx, message: shell_hook_message(), hinst: hinst.into(), taskman: None, taskman_warned: false }));
-        let hwnd = match CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, class, w!(""), WS_POPUP, 0, 0, 0, 0, None, None, Some(hinst.into()), Some(state as *const _)) {
+        let state = Box::into_raw(Box::new(State {
+            tx,
+            message: shell_hook_message(),
+            hinst: hinst.into(),
+            taskman: None,
+            taskman_warned: false,
+        }));
+        let hwnd = match CreateWindowExW(
+            WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+            class,
+            w!(""),
+            WS_POPUP,
+            0,
+            0,
+            0,
+            0,
+            None,
+            None,
+            Some(hinst.into()),
+            Some(state as *const _),
+        ) {
             Ok(h) => h,
             Err(e) => {
                 drop(Box::from_raw(state));
@@ -227,7 +290,10 @@ fn run(tx: Sender<u16>, ready: Sender<Result<isize, String>>) {
             let _ = ready.send(Err("RegisterShellHookWindow failed".into()));
             return;
         }
-        let ptr = windows::Win32::UI::WindowsAndMessaging::GetWindowLongPtrW(hwnd, windows::Win32::UI::WindowsAndMessaging::GWLP_USERDATA) as *mut State;
+        let ptr = windows::Win32::UI::WindowsAndMessaging::GetWindowLongPtrW(
+            hwnd,
+            windows::Win32::UI::WindowsAndMessaging::GWLP_USERDATA,
+        ) as *mut State;
         if !ptr.is_null() {
             ensure_taskman(&mut *ptr, false);
         }
@@ -246,7 +312,8 @@ fn run(tx: Sender<u16>, ready: Sender<Result<isize, String>>) {
     }
 }
 
-type SetTaskman = unsafe extern "system" fn(windows::Win32::Foundation::HWND) -> windows::core::BOOL;
+type SetTaskman =
+    unsafe extern "system" fn(windows::Win32::Foundation::HWND) -> windows::core::BOOL;
 type GetTaskman = unsafe extern "system" fn() -> windows::Win32::Foundation::HWND;
 
 /// `SetTaskmanWindow` and `GetTaskmanWindow` of user32, found by name once: they are exported but not in the import library (the
@@ -261,7 +328,10 @@ fn taskman_calls() -> Option<(SetTaskman, GetTaskman)> {
             let user32 = GetModuleHandleW(w!("user32.dll")).ok()?;
             let set = GetProcAddress(user32, s!("SetTaskmanWindow"))?;
             let get = GetProcAddress(user32, s!("GetTaskmanWindow"))?;
-            Some((std::mem::transmute::<unsafe extern "system" fn() -> isize, SetTaskman>(set), std::mem::transmute::<unsafe extern "system" fn() -> isize, GetTaskman>(get)))
+            Some((
+                std::mem::transmute::<unsafe extern "system" fn() -> isize, SetTaskman>(set),
+                std::mem::transmute::<unsafe extern "system" fn() -> isize, GetTaskman>(get),
+            ))
         }
     })
 }
@@ -278,15 +348,27 @@ pub enum TaskmanAction {
 }
 
 /// Decides whether the shell hook should register or reclaim `SetTaskmanWindow`, and whether to reuse its existing hidden window.
-pub fn taskman_action(shell_missing: bool, taskman_missing: bool, existing_window_valid: bool) -> TaskmanAction {
+pub fn taskman_action(
+    shell_missing: bool,
+    taskman_missing: bool,
+    existing_window_valid: bool,
+) -> TaskmanAction {
     if !shell_missing || !taskman_missing {
         return TaskmanAction::Keep;
     }
-    if existing_window_valid { TaskmanAction::ReRegisterExisting } else { TaskmanAction::CreateAndRegister }
+    if existing_window_valid {
+        TaskmanAction::ReRegisterExisting
+    } else {
+        TaskmanAction::CreateAndRegister
+    }
 }
 
 /// Whether the periodic shell watch should wake the shell hook to reclaim `SetTaskmanWindow`.
-pub fn should_reclaim_taskman(hook_active: bool, shell_missing: bool, taskman_missing: bool) -> bool {
+pub fn should_reclaim_taskman(
+    hook_active: bool,
+    shell_missing: bool,
+    taskman_missing: bool,
+) -> bool {
     hook_active && shell_missing && taskman_missing
 }
 
@@ -301,13 +383,30 @@ pub fn ensure_taskman_if_missing() {
     if hook == 0 {
         return;
     }
-    let Some((_, get_taskman)) = taskman_calls() else { return };
-    let shell_missing = unsafe { windows::Win32::UI::WindowsAndMessaging::GetShellWindow().0.is_null() };
+    let Some((_, get_taskman)) = taskman_calls() else {
+        return;
+    };
+    let shell_missing = unsafe {
+        windows::Win32::UI::WindowsAndMessaging::GetShellWindow()
+            .0
+            .is_null()
+    };
     let taskman_missing = unsafe { get_taskman().0.is_null() };
-    if should_reclaim_taskman(true, shell_missing, taskman_missing) && !TASKMAN_RECLAIM_QUEUED.swap(true, Ordering::AcqRel) {
+    if should_reclaim_taskman(true, shell_missing, taskman_missing)
+        && !TASKMAN_RECLAIM_QUEUED.swap(true, Ordering::AcqRel)
+    {
         use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
         use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
-        if unsafe { PostMessageW(Some(HWND(hook as *mut _)), WM_ENSURE_TASKMAN, WPARAM(0), LPARAM(0)) }.is_err() {
+        if unsafe {
+            PostMessageW(
+                Some(HWND(hook as *mut _)),
+                WM_ENSURE_TASKMAN,
+                WPARAM(0),
+                LPARAM(0),
+            )
+        }
+        .is_err()
+        {
             TASKMAN_RECLAIM_QUEUED.store(false, Ordering::Release);
         }
     }
@@ -317,9 +416,14 @@ pub fn ensure_taskman_if_missing() {
 /// `GetTaskmanWindow()` is null (see the module). When reclaiming a lost registration (`reclaim == true`), also hides any minimized
 /// windows that already fell back to bottom-left title bars on a one-shot background thread.
 unsafe fn ensure_taskman(state: &mut State, reclaim: bool) {
-    use windows::Win32::UI::WindowsAndMessaging::{CreateWindowExW, DestroyWindow, GetShellWindow, IsWindow, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_POPUP};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        CreateWindowExW, DestroyWindow, GetShellWindow, IsWindow, WS_EX_NOACTIVATE,
+        WS_EX_TOOLWINDOW, WS_POPUP,
+    };
     use windows::core::w;
-    let Some((set_taskman, get_taskman)) = taskman_calls() else { return };
+    let Some((set_taskman, get_taskman)) = taskman_calls() else {
+        return;
+    };
     unsafe {
         let shell_missing = GetShellWindow().0.is_null();
         let taskman_missing = get_taskman().0.is_null();
@@ -331,7 +435,20 @@ unsafe fn ensure_taskman(state: &mut State, reclaim: bool) {
             TaskmanAction::Keep => return,
             TaskmanAction::ReRegisterExisting => (state.taskman.unwrap(), false),
             TaskmanAction::CreateAndRegister => {
-                let Ok(h) = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, w!("STATIC"), w!(""), WS_POPUP, 0, 0, 0, 0, None, None, Some(state.hinst), None) else {
+                let Ok(h) = CreateWindowExW(
+                    WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+                    w!("STATIC"),
+                    w!(""),
+                    WS_POPUP,
+                    0,
+                    0,
+                    0,
+                    0,
+                    None,
+                    None,
+                    Some(state.hinst),
+                    None,
+                ) else {
                     return;
                 };
                 (h, true)
@@ -341,8 +458,12 @@ unsafe fn ensure_taskman(state: &mut State, reclaim: bool) {
             state.taskman = Some(hwnd);
             state.taskman_warned = false;
             if reclaim {
-                log::info!("shell host: the task manager window was lost - ours is registered again, so that minimized windows stay hidden");
-                if !super::minimized::left_alone(std::env::var(super::minimized::ENV_KEEP).ok().as_deref()) {
+                log::info!(
+                    "shell host: the task manager window was lost - ours is registered again, so that minimized windows stay hidden"
+                );
+                if !super::minimized::left_alone(
+                    std::env::var(super::minimized::ENV_KEEP).ok().as_deref(),
+                ) {
                     let _ = std::thread::Builder::new().name("rf-taskman-park".into()).spawn(|| {
                         let moved = super::minimized::park_shown_bars();
                         if moved > 0 {
@@ -351,12 +472,16 @@ unsafe fn ensure_taskman(state: &mut State, reclaim: bool) {
                     });
                 }
             } else {
-                log::info!("shell host: no task manager window - ours is registered, so that minimized windows are hidden");
+                log::info!(
+                    "shell host: no task manager window - ours is registered, so that minimized windows are hidden"
+                );
             }
         } else {
             if !state.taskman_warned {
                 state.taskman_warned = true;
-                log::warn!("shell host: the task manager window could not be registered; minimized windows stay as title bars");
+                log::warn!(
+                    "shell host: the task manager window could not be registered; minimized windows stay as title bars"
+                );
             }
             if created {
                 let _ = DestroyWindow(hwnd);
@@ -365,10 +490,16 @@ unsafe fn ensure_taskman(state: &mut State, reclaim: bool) {
     }
 }
 
-unsafe extern "system" fn wndproc(hwnd: windows::Win32::Foundation::HWND, msg: u32, wp: windows::Win32::Foundation::WPARAM, lp: windows::Win32::Foundation::LPARAM) -> windows::Win32::Foundation::LRESULT {
+unsafe extern "system" fn wndproc(
+    hwnd: windows::Win32::Foundation::HWND,
+    msg: u32,
+    wp: windows::Win32::Foundation::WPARAM,
+    lp: windows::Win32::Foundation::LPARAM,
+) -> windows::Win32::Foundation::LRESULT {
     use windows::Win32::Foundation::LRESULT;
     use windows::Win32::UI::WindowsAndMessaging::{
-        CREATESTRUCTW, DefWindowProcW, DeregisterShellHookWindow, DestroyWindow, GWLP_USERDATA, GetWindowLongPtrW, PostQuitMessage, SetWindowLongPtrW, WM_CLOSE, WM_DESTROY, WM_NCCREATE,
+        CREATESTRUCTW, DefWindowProcW, DeregisterShellHookWindow, DestroyWindow, GWLP_USERDATA,
+        GetWindowLongPtrW, PostQuitMessage, SetWindowLongPtrW, WM_CLOSE, WM_DESTROY, WM_NCCREATE,
     };
     unsafe {
         if msg == WM_NCCREATE {
@@ -391,7 +522,12 @@ unsafe extern "system" fn wndproc(hwnd: windows::Win32::Foundation::HWND, msg: u
                 LRESULT(0)
             }
             WM_DESTROY => {
-                let _ = HOOK_HWND.compare_exchange(hwnd.0 as isize, 0, Ordering::AcqRel, Ordering::Relaxed);
+                let _ = HOOK_HWND.compare_exchange(
+                    hwnd.0 as isize,
+                    0,
+                    Ordering::AcqRel,
+                    Ordering::Relaxed,
+                );
                 TASKMAN_RECLAIM_QUEUED.store(false, Ordering::Release);
                 let _ = DeregisterShellHookWindow(hwnd);
                 SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
@@ -429,8 +565,14 @@ mod taskman_tests {
         assert_eq!(taskman_action(false, false, true), TaskmanAction::Keep);
         assert_eq!(taskman_action(true, false, true), TaskmanAction::Keep);
         assert_eq!(taskman_action(true, false, false), TaskmanAction::Keep);
-        assert_eq!(taskman_action(true, true, true), TaskmanAction::ReRegisterExisting);
-        assert_eq!(taskman_action(true, true, false), TaskmanAction::CreateAndRegister);
+        assert_eq!(
+            taskman_action(true, true, true),
+            TaskmanAction::ReRegisterExisting
+        );
+        assert_eq!(
+            taskman_action(true, true, false),
+            TaskmanAction::CreateAndRegister
+        );
     }
 
     #[test]
@@ -451,13 +593,19 @@ mod min_target_tests {
     fn a_window_minimizes_to_its_icon_on_its_own_monitor() {
         let home = [900, 1366, 960, 1448];
         let second = [2900, 1868, 2960, 1950];
-        let all = vec![(0u32, vec![(11isize, home), (12, [960, 1366, 1020, 1448])]), (1u32, vec![(11isize, second)])];
+        let all = vec![
+            (0u32, vec![(11isize, home), (12, [960, 1366, 1020, 1448])]),
+            (1u32, vec![(11isize, second)]),
+        ];
         let on_second = |r: &[i32; 4]| r[0] >= 2560;
         let on_home = |r: &[i32; 4]| r[0] < 2560;
         assert_eq!(min_target(&all, 11, &on_home), Some(home));
         assert_eq!(min_target(&all, 11, &on_second), Some(second));
         // shown by one island only: that one, wherever the window is
-        assert_eq!(min_target(&all, 12, &on_second), Some([960, 1366, 1020, 1448]));
+        assert_eq!(
+            min_target(&all, 12, &on_second),
+            Some([960, 1366, 1020, 1448])
+        );
         // a window no island shows is not ours to place
         assert_eq!(min_target(&all, 99, &on_home), None);
         assert_eq!(min_target(&[], 11, &on_home), None);
@@ -468,18 +616,36 @@ mod min_target_tests {
         use std::mem::{offset_of, size_of};
         use windows::Win32::Foundation::HWND;
         use windows::Win32::UI::WindowsAndMessaging::SHELLHOOKINFO;
-        assert_eq!(offset_of!(ShellHookMinRect, hwnd), offset_of!(SHELLHOOKINFO, hwnd));
-        assert_eq!(offset_of!(ShellHookMinRect, rc), offset_of!(SHELLHOOKINFO, rc));
+        assert_eq!(
+            offset_of!(ShellHookMinRect, hwnd),
+            offset_of!(SHELLHOOKINFO, hwnd)
+        );
+        assert_eq!(
+            offset_of!(ShellHookMinRect, rc),
+            offset_of!(SHELLHOOKINFO, rc)
+        );
         assert_eq!(size_of::<ShellHookMinRect>(), size_of::<HWND>() + 8);
         assert!(size_of::<ShellHookMinRect>() <= size_of::<SHELLHOOKINFO>());
     }
 
     #[test]
     fn pack_small_rect_keeps_signed_monitor_coordinates_and_clamps_extremes() {
-        assert_eq!(pack_small_rect([1563, 1383, 1623, 1443]), [1563, 1383, 1623, 1443]);
-        assert_eq!(pack_small_rect([-3274, 2046, -3214, 2106]), [-3274, 2046, -3214, 2106]);
-        assert_eq!(pack_small_rect([-1920, -1080, -1860, -1020]), [-1920, -1080, -1860, -1020]);
-        assert_eq!(pack_small_rect([i32::MIN, -40_000, 40_000, i32::MAX]), [i16::MIN, i16::MIN, i16::MAX, i16::MAX]);
+        assert_eq!(
+            pack_small_rect([1563, 1383, 1623, 1443]),
+            [1563, 1383, 1623, 1443]
+        );
+        assert_eq!(
+            pack_small_rect([-3274, 2046, -3214, 2106]),
+            [-3274, 2046, -3214, 2106]
+        );
+        assert_eq!(
+            pack_small_rect([-1920, -1080, -1860, -1020]),
+            [-1920, -1080, -1860, -1020]
+        );
+        assert_eq!(
+            pack_small_rect([i32::MIN, -40_000, 40_000, i32::MAX]),
+            [i16::MIN, i16::MIN, i16::MAX, i16::MAX]
+        );
     }
 
     #[test]
@@ -487,9 +653,22 @@ mod min_target_tests {
         use windows::Win32::Foundation::{HWND, RECT};
         use windows::Win32::UI::WindowsAndMessaging::SHELLHOOKINFO;
         let sentinel_hwnd = HWND(0x1234usize as *mut _);
-        let mut info = SHELLHOOKINFO { hwnd: sentinel_hwnd, rc: RECT { left: 0x1111_2222, top: 0x3333_4444, right: 0x5555_6666, bottom: 0x7777_8888 } };
+        let mut info = SHELLHOOKINFO {
+            hwnd: sentinel_hwnd,
+            rc: RECT {
+                left: 0x1111_2222,
+                top: 0x3333_4444,
+                right: 0x5555_6666,
+                bottom: 0x7777_8888,
+            },
+        };
         // Negative X monitor: all four 16-bit edges land in the first 8 bytes of `rc`; `hwnd` and the trailing 8 bytes stay intact.
-        unsafe { write_min_rect((&raw mut info) as isize, pack_small_rect([-3274, 2046, -3214, 2106])) };
+        unsafe {
+            write_min_rect(
+                (&raw mut info) as isize,
+                pack_small_rect([-3274, 2046, -3214, 2106]),
+            )
+        };
         assert_eq!(info.hwnd, sentinel_hwnd);
         let view = unsafe { &*((&raw const info) as *const ShellHookMinRect) };
         assert_eq!(view.rc, [-3274, 2046, -3214, 2106]);

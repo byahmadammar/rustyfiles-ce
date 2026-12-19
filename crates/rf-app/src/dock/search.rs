@@ -43,7 +43,13 @@ impl Entry {
     }
 
     pub fn is_app(&self) -> bool {
-        matches!(self, Entry::Item(Item { target: Target::App { .. }, .. }))
+        matches!(
+            self,
+            Entry::Item(Item {
+                target: Target::App { .. },
+                ..
+            })
+        )
     }
 }
 
@@ -54,7 +60,10 @@ pub fn entries(query: &str, local: &[Item], files: &[Item], state: Files) -> Vec
     let merged = merge(query, local.to_vec(), files.to_vec());
     let mut out: Vec<Entry> = merged.into_iter().map(Entry::Item).collect();
     if state == Files::NoMain {
-        let at = out.iter().position(|e| matches!(e, Entry::Item(i) if i.section > Section::Files)).unwrap_or(out.len());
+        let at = out
+            .iter()
+            .position(|e| matches!(e, Entry::Item(i) if i.section > Section::Files))
+            .unwrap_or(out.len());
         out.insert(at, Entry::StartMain);
     }
     out
@@ -74,7 +83,10 @@ impl Selection {
     /// never the default: Enter on a query must not start a program the user did not ask for). A chosen row that is no longer there
     /// (the query changed) falls back to that too.
     pub fn index(&self, rows: &[Entry]) -> usize {
-        let default = rows.iter().position(|e| !matches!(e, Entry::StartMain)).unwrap_or(0);
+        let default = rows
+            .iter()
+            .position(|e| !matches!(e, Entry::StartMain))
+            .unwrap_or(0);
         match self {
             Selection::First => default,
             Selection::Row(k) => rows.iter().position(|e| e.key() == *k).unwrap_or(default),
@@ -83,7 +95,8 @@ impl Selection {
 
     /// The selection after the user moved to index `ix` of `rows`.
     pub fn at(rows: &[Entry], ix: usize) -> Selection {
-        rows.get(ix).map_or(Selection::First, |e| Selection::Row(e.key()))
+        rows.get(ix)
+            .map_or(Selection::First, |e| Selection::Row(e.key()))
     }
 }
 
@@ -93,15 +106,24 @@ impl Selection {
 /// this, Enter in the few milliseconds before the file answer arrives would open the web search for "rapor.docx", or the app that
 /// stands first until the file the user always opens arrives.
 pub fn enter_must_wait(sel: &Selection, rows: &[Entry], files: Files, best_is_file: bool) -> bool {
-    *sel == Selection::First && files == Files::Pending && (best_is_file || !rows.get(sel.index(rows)).is_some_and(Entry::is_app))
+    *sel == Selection::First
+        && files == Files::Pending
+        && (best_is_file || !rows.get(sel.index(rows)).is_some_and(Entry::is_app))
 }
 
 /// A file the main app found, as a row: the name, and the folder it is in under it.
 pub fn item_of(h: &crate::search_pipe::Hit) -> Item {
     Item {
-        target: Target::Path { path: h.path.clone(), dir: h.dir },
+        target: Target::Path {
+            path: h.path.clone(),
+            dir: h.dir,
+        },
         title: crate::quick_search::file_name(&h.path),
-        detail: h.path.parent().map(|d| d.display().to_string()).unwrap_or_default(),
+        detail: h
+            .path
+            .parent()
+            .map(|d| d.display().to_string())
+            .unwrap_or_default(),
         section: Section::Files,
         score: h.score,
         origin: if h.from_everything {
@@ -150,11 +172,25 @@ mod tests {
     }
 
     fn app(name: &str) -> Item {
-        item(Section::Apps, Target::App { id: format!("id-{name}"), name: name.into() }, name)
+        item(
+            Section::Apps,
+            Target::App {
+                id: format!("id-{name}"),
+                name: name.into(),
+            },
+            name,
+        )
     }
 
     fn file(path: &str) -> Item {
-        item(Section::Files, Target::Path { path: path.into(), dir: false }, path)
+        item(
+            Section::Files,
+            Target::Path {
+                path: path.into(),
+                dir: false,
+            },
+            path,
+        )
     }
 
     fn web(q: &str) -> Item {
@@ -166,31 +202,67 @@ mod tests {
     }
 
     fn titles(rows: &[Entry]) -> Vec<String> {
-        rows.iter().map(|e| match e {
-            Entry::Item(i) => i.title.clone(),
-            Entry::StartMain => "<start main>".into(),
-        }).collect()
+        rows.iter()
+            .map(|e| match e {
+                Entry::Item(i) => i.title.clone(),
+                Entry::StartMain => "<start main>".into(),
+            })
+            .collect()
     }
 
     #[test]
     fn local_rows_come_at_once_and_the_files_slot_in_between_apps_and_the_rest() {
         let local = vec![app("Notepad"), mark("https://a.example/"), web("not")];
         // before the files: the local rows alone, the web row last
-        assert_eq!(titles(&entries("", &local, &[], Files::Pending)), ["Notepad", "https://a.example/", "not"]);
+        assert_eq!(
+            titles(&entries("", &local, &[], Files::Pending)),
+            ["Notepad", "https://a.example/", "not"]
+        );
         // the files arrive: after the apps, before the bookmarks and the web
-        let got = entries("", &local, &[file("C:\\notes.txt"), file("C:\\notebook.md")], Files::Done(Index::Ready));
-        assert_eq!(titles(&got), ["Notepad", "C:\\notes.txt", "C:\\notebook.md", "https://a.example/", "not"]);
+        let got = entries(
+            "",
+            &local,
+            &[file("C:\\notes.txt"), file("C:\\notebook.md")],
+            Files::Done(Index::Ready),
+        );
+        assert_eq!(
+            titles(&got),
+            [
+                "Notepad",
+                "C:\\notes.txt",
+                "C:\\notebook.md",
+                "https://a.example/",
+                "not"
+            ]
+        );
     }
 
     #[test]
     fn with_no_main_app_one_row_offers_to_start_it_where_the_files_would_be() {
         let local = vec![app("Notepad"), web("not")];
-        assert_eq!(titles(&entries("", &local, &[], Files::NoMain)), ["Notepad", "<start main>", "not"]);
+        assert_eq!(
+            titles(&entries("", &local, &[], Files::NoMain)),
+            ["Notepad", "<start main>", "not"]
+        );
         // no web row (nothing but apps): the offer is last
-        assert_eq!(titles(&entries("", &[app("A")], &[], Files::NoMain)), ["A", "<start main>"]);
+        assert_eq!(
+            titles(&entries("", &[app("A")], &[], Files::NoMain)),
+            ["A", "<start main>"]
+        );
         // and never when a main app has answered, or is still being asked
-        for s in [Files::Idle, Files::Pending, Files::Silent, Files::Starting, Files::Done(Index::Building), Files::Done(Index::Off), Files::Done(Index::Ready)] {
-            assert!(!entries("", &local, &[], s).contains(&Entry::StartMain), "{s:?}");
+        for s in [
+            Files::Idle,
+            Files::Pending,
+            Files::Silent,
+            Files::Starting,
+            Files::Done(Index::Building),
+            Files::Done(Index::Off),
+            Files::Done(Index::Ready),
+        ] {
+            assert!(
+                !entries("", &local, &[], s).contains(&Entry::StartMain),
+                "{s:?}"
+            );
         }
     }
 
@@ -204,7 +276,12 @@ mod tests {
         let chosen = Selection::at(&rows, 0);
         assert_eq!(chosen.index(&rows), 0);
         // Enter does not wait for files that are not coming
-        assert!(!enter_must_wait(&Selection::First, &rows, Files::NoMain, false));
+        assert!(!enter_must_wait(
+            &Selection::First,
+            &rows,
+            Files::NoMain,
+            false
+        ));
         // only the offer, nothing else: it is the row there is
         assert_eq!(Selection::First.index(&[Entry::StartMain]), 0);
     }
@@ -215,7 +292,12 @@ mod tests {
         let sel = Selection::First;
         assert_eq!(sel.index(&a), 0);
         // files arrive: the first row is still the first row
-        let b = entries("", &[app("A"), web("q")], &[file("C:\\q.txt")], Files::Done(Index::Ready));
+        let b = entries(
+            "",
+            &[app("A"), web("q")],
+            &[file("C:\\q.txt")],
+            Files::Done(Index::Ready),
+        );
         assert_eq!(sel.index(&b), 0);
     }
 
@@ -227,7 +309,12 @@ mod tests {
         let chosen = Selection::at(&before, 2);
         assert_eq!(titles(&before)[chosen.index(&before)], "q");
         // two files arrive above it: it is now the fifth row, and still the selected one
-        let after = entries("", &local, &[file("C:\\q.txt"), file("C:\\q2.txt")], Files::Done(Index::Ready));
+        let after = entries(
+            "",
+            &local,
+            &[file("C:\\q.txt"), file("C:\\q2.txt")],
+            Files::Done(Index::Ready),
+        );
         assert_eq!(chosen.index(&after), 4);
         assert_eq!(titles(&after)[chosen.index(&after)], "q");
         // a chosen row that went away (the query changed) falls back to the first
@@ -242,7 +329,12 @@ mod tests {
         let local = vec![web("q")];
         let first = entries("", &local, &[file("C:\\b.txt")], Files::Done(Index::Ready));
         let chosen = Selection::at(&first, 0);
-        let second = entries("", &local, &[file("C:\\a.txt"), file("C:\\b.txt")], Files::Done(Index::Ready));
+        let second = entries(
+            "",
+            &local,
+            &[file("C:\\a.txt"), file("C:\\b.txt")],
+            Files::Done(Index::Ready),
+        );
         assert_eq!(titles(&second)[chosen.index(&second)], "C:\\b.txt");
     }
 
@@ -251,16 +343,43 @@ mod tests {
         let apps_first = entries("", &[app("Notepad"), web("note")], &[], Files::Pending);
         let web_first = entries("", &[web("rapor.docx")], &[], Files::Pending);
         // an app is a sure thing: no wait
-        assert!(!enter_must_wait(&Selection::First, &apps_first, Files::Pending, false));
+        assert!(!enter_must_wait(
+            &Selection::First,
+            &apps_first,
+            Files::Pending,
+            false
+        ));
         // only the web row: the files may be better
-        assert!(enter_must_wait(&Selection::First, &web_first, Files::Pending, false));
+        assert!(enter_must_wait(
+            &Selection::First,
+            &web_first,
+            Files::Pending,
+            false
+        ));
         // the user chose a row: it is theirs
-        assert!(!enter_must_wait(&Selection::at(&web_first, 0), &web_first, Files::Pending, false));
+        assert!(!enter_must_wait(
+            &Selection::at(&web_first, 0),
+            &web_first,
+            Files::Pending,
+            false
+        ));
         // the answer is in (or will never come): open now
-        for s in [Files::Done(Index::Ready), Files::NoMain, Files::Silent, Files::Idle, Files::Starting] {
-            assert!(!enter_must_wait(&Selection::First, &web_first, s, false), "{s:?}");
+        for s in [
+            Files::Done(Index::Ready),
+            Files::NoMain,
+            Files::Silent,
+            Files::Idle,
+            Files::Starting,
+        ] {
+            assert!(
+                !enter_must_wait(&Selection::First, &web_first, s, false),
+                "{s:?}"
+            );
         }
-        assert!(enter_must_wait(&Selection::First, &[], Files::Pending, false), "no rows at all yet");
+        assert!(
+            enter_must_wait(&Selection::First, &[], Files::Pending, false),
+            "no rows at all yet"
+        );
     }
 
     #[test]
@@ -268,11 +387,31 @@ mod tests {
         // an app stands first and the files are on their way: Enter opens the app at once, unless what the user opened for these
         // letters before is a file, which is about to become the first row
         let rows = entries("", &[app("Rapor Aracı"), web("rap")], &[], Files::Pending);
-        assert!(!enter_must_wait(&Selection::First, &rows, Files::Pending, false));
-        assert!(enter_must_wait(&Selection::First, &rows, Files::Pending, true));
+        assert!(!enter_must_wait(
+            &Selection::First,
+            &rows,
+            Files::Pending,
+            false
+        ));
+        assert!(enter_must_wait(
+            &Selection::First,
+            &rows,
+            Files::Pending,
+            true
+        ));
         // the files are there, or the user chose a row: nothing to wait for
-        assert!(!enter_must_wait(&Selection::First, &rows, Files::Done(Index::Ready), true));
-        assert!(!enter_must_wait(&Selection::at(&rows, 0), &rows, Files::Pending, true));
+        assert!(!enter_must_wait(
+            &Selection::First,
+            &rows,
+            Files::Done(Index::Ready),
+            true
+        ));
+        assert!(!enter_must_wait(
+            &Selection::at(&rows, 0),
+            &rows,
+            Files::Pending,
+            true
+        ));
     }
 
     #[test]
@@ -287,7 +426,13 @@ mod tests {
         assert_eq!(i.title, "Çalışma");
         assert_eq!(i.detail, r"C:\Users\Özgür\Belgeler");
         assert_eq!((i.section, i.score), (Section::Files, 640));
-        assert_eq!(i.target, Target::Path { path: h.path.clone(), dir: true });
+        assert_eq!(
+            i.target,
+            Target::Path {
+                path: h.path.clone(),
+                dir: true
+            }
+        );
         // the local rows and the piped one merge by section whatever order they arrive in
         let rows = entries("", &[web("x"), app("A")], &[i], Files::Done(Index::Ready));
         assert_eq!(titles(&rows), ["A", "Çalışma", "x"]);
@@ -302,7 +447,10 @@ mod tests {
 
     #[test]
     fn the_index_gives_a_note_when_it_is_not_ready() {
-        assert_eq!(note(Files::Done(Index::Building)), Some(Note::IndexBuilding));
+        assert_eq!(
+            note(Files::Done(Index::Building)),
+            Some(Note::IndexBuilding)
+        );
         assert_eq!(note(Files::Done(Index::Off)), Some(Note::IndexOff));
         assert_eq!(note(Files::Done(Index::Ready)), None);
         assert_eq!(note(Files::Pending), None);
@@ -327,13 +475,24 @@ mod tests {
             let t = std::time::Instant::now();
             let mut rows = 0;
             for _ in 0..runs {
-                rows = crate::quick_search::search_local(q, crate::settings::WebSearch::Google, true).len();
+                rows =
+                    crate::quick_search::search_local(q, crate::settings::WebSearch::Google, true)
+                        .len();
             }
-            eprintln!("search_local({q:?}) with bookmarks: {} rows, {} us each", rows, t.elapsed().as_micros() / runs as u128);
+            eprintln!(
+                "search_local({q:?}) with bookmarks: {} rows, {} us each",
+                rows,
+                t.elapsed().as_micros() / runs as u128
+            );
         }
         let t = std::time::Instant::now();
-        let rows = crate::quick_search::search_local("not", crate::settings::WebSearch::Google, false);
+        let rows =
+            crate::quick_search::search_local("not", crate::settings::WebSearch::Google, false);
         let merged = entries("", &rows, &[], Files::Pending);
-        eprintln!("entries: {} rows ({} us, first call incl. nothing cached)", merged.len(), t.elapsed().as_micros());
+        eprintln!(
+            "entries: {} rows ({} us, first call incl. nothing cached)",
+            merged.len(),
+            t.elapsed().as_micros()
+        );
     }
 }

@@ -16,8 +16,8 @@ use std::time::Duration;
 use common::av::*;
 use common::have_ffmpeg;
 use rustdecoder::audio_out::{AudioOutput, AudioSink, OutputOptions};
-use rustdecoder::player::{FakeTime, TimeSource};
 use rustdecoder::playback::Playback;
+use rustdecoder::player::{FakeTime, TimeSource};
 
 #[derive(Debug, Clone, PartialEq)]
 enum Ev {
@@ -49,10 +49,17 @@ struct FakeSink {
 
 impl FakeSink {
     fn new(time: Arc<FakeTime>) -> Arc<Self> {
-        Arc::new(FakeSink { time, st: Mutex::new(St::default()) })
+        Arc::new(FakeSink {
+            time,
+            st: Mutex::new(St::default()),
+        })
     }
     fn played(&self, s: &St) -> f64 {
-        if s.running { s.played + (self.time.now() - s.since) } else { s.played }
+        if s.running {
+            s.played + (self.time.now() - s.since)
+        } else {
+            s.played
+        }
     }
     fn last(&self) -> (usize, Vec<f32>) {
         let s = self.st.lock().unwrap();
@@ -168,7 +175,9 @@ fn step(pb: &mut Playback, time: &FakeTime) -> Option<rustdecoder::player::Shown
 fn pictures_follow_the_audio_clock_in_order(clip: PathBuf) {
     let time = Arc::new(FakeTime::new());
     let sink = FakeSink::new(time.clone());
-    let Some(mut pb) = open(&clip, sink.clone()) else { return };
+    let Some(mut pb) = open(&clip, sink.clone()) else {
+        return;
+    };
     assert!(pb.has_audio(), "{}", pb.audio_note());
     pb.play();
     let mut last_serial = 0;
@@ -176,12 +185,22 @@ fn pictures_follow_the_audio_clock_in_order(clip: PathBuf) {
     let mut shown = 0;
     let mut worst_lag = 0.0f64;
     for _ in 0..150 {
-        let Some(f) = step(&mut pb, &time) else { continue };
+        let Some(f) = step(&mut pb, &time) else {
+            continue;
+        };
         let now = pb.time();
-        assert!(f.pts <= now + 1e-9, "a picture from the future: {} at {now}", f.pts);
+        assert!(
+            f.pts <= now + 1e-9,
+            "a picture from the future: {} at {now}",
+            f.pts
+        );
         worst_lag = worst_lag.max(now - f.pts);
         if f.serial != last_serial {
-            assert!(f.pts > last_pts, "pictures out of order: {} after {last_pts}", f.pts);
+            assert!(
+                f.pts > last_pts,
+                "pictures out of order: {} after {last_pts}",
+                f.pts
+            );
             last_pts = f.pts;
             last_serial = f.serial;
             shown += 1;
@@ -191,8 +210,16 @@ fn pictures_follow_the_audio_clock_in_order(clip: PathBuf) {
         assert!((a - now).abs() < 1e-6, "audio {a} clock {now}");
     }
     let st = pb.stats();
-    println!("2.5 s at 60 Hz: {shown} pictures, dropped {}, late {}, worst lag {:.1} ms", st.dropped, st.late, worst_lag * 1000.0);
-    assert!(shown >= 70 && shown <= 76, "{shown} pictures in 2.5 s of 30 fps");
+    println!(
+        "2.5 s at 60 Hz: {shown} pictures, dropped {}, late {}, worst lag {:.1} ms",
+        st.dropped,
+        st.late,
+        worst_lag * 1000.0
+    );
+    assert!(
+        shown >= 70 && shown <= 76,
+        "{shown} pictures in 2.5 s of 30 fps"
+    );
     assert_eq!(st.dropped, 0);
     // (Matroska times are whole milliseconds: a frame can sit up to 0.7 ms off its true time)
     assert!(worst_lag <= 1.0 / 30.0 + 0.002);
@@ -203,21 +230,29 @@ fn pictures_follow_the_audio_clock_in_order(clip: PathBuf) {
     for e in &log {
         match e {
             Ev::Push { pts, frames } => {
-                assert!((pts - next).abs() < 1e-6, "audio gap: block at {pts}, expected {next}");
+                assert!(
+                    (pts - next).abs() < 1e-6,
+                    "audio gap: block at {pts}, expected {next}"
+                );
                 next = pts + *frames as f64 / 48000.0;
                 total += frames;
             }
             Ev::Flush => panic!("flush without a seek"),
         }
     }
-    println!("audio queued: {total} frames ({next:.3} s) in {} blocks", log.len());
+    println!(
+        "audio queued: {total} frames ({next:.3} s) in {} blocks",
+        log.len()
+    );
     assert!(next >= 2.5, "audio ahead of the clock");
 }
 
 fn seeking_lands_both_sides_on_the_target(clip: PathBuf) {
     let time = Arc::new(FakeTime::new());
     let sink = FakeSink::new(time.clone());
-    let Some(mut pb) = open(&clip, sink.clone()) else { return };
+    let Some(mut pb) = open(&clip, sink.clone()) else {
+        return;
+    };
     pb.play();
     for _ in 0..20 {
         step(&mut pb, &time);
@@ -225,7 +260,11 @@ fn seeking_lands_both_sides_on_the_target(clip: PathBuf) {
     for (n, target) in [1.5f64, 0.2, 2.9, 0.0].into_iter().enumerate() {
         pb.seek(target);
         assert!(pb.is_playing());
-        assert!((pb.time() - target).abs() < 1e-9, "clock at {} after seek to {target}", pb.time());
+        assert!(
+            (pb.time() - target).abs() < 1e-9,
+            "clock at {} after seek to {target}",
+            pb.time()
+        );
         // audio: flushed, then the first block queued starts exactly at the target
         let mut first_block = None;
         for _ in 0..200 {
@@ -239,8 +278,13 @@ fn seeking_lands_both_sides_on_the_target(clip: PathBuf) {
             }
             std::thread::sleep(Duration::from_millis(5));
         }
-        let Some(Ev::Push { pts, .. }) = first_block else { panic!("no audio after the seek to {target}") };
-        assert!((pts - target).abs() < 1.0 / 48000.0, "audio restarts at {pts}, target {target}");
+        let Some(Ev::Push { pts, .. }) = first_block else {
+            panic!("no audio after the seek to {target}")
+        };
+        assert!(
+            (pts - target).abs() < 1.0 / 48000.0,
+            "audio restarts at {pts}, target {target}"
+        );
         // video: the first picture is the one at or just before the target
         let mut first = None;
         for _ in 0..30 {
@@ -251,8 +295,15 @@ fn seeking_lands_both_sides_on_the_target(clip: PathBuf) {
         }
         let f = first.expect("no picture after the seek");
         let after = pb.time();
-        println!("seek {n} to {target}: audio restarts at {pts:.6}, first picture {:.4} (clock {after:.4})", f.pts);
-        assert!(f.pts <= after + 1e-9 && after - f.pts <= 1.0 / 30.0 + 1e-6, "picture {} for clock {after}", f.pts);
+        println!(
+            "seek {n} to {target}: audio restarts at {pts:.6}, first picture {:.4} (clock {after:.4})",
+            f.pts
+        );
+        assert!(
+            f.pts <= after + 1e-9 && after - f.pts <= 1.0 / 30.0 + 1e-6,
+            "picture {} for clock {after}",
+            f.pts
+        );
         // and they keep going together
         let mut last = f.pts;
         for _ in 0..30 {
@@ -264,7 +315,11 @@ fn seeking_lands_both_sides_on_the_target(clip: PathBuf) {
             }
         }
         let a = pb.audio_position().unwrap();
-        assert!((a - pb.time()).abs() < 1e-6, "audio {a} clock {}", pb.time());
+        assert!(
+            (a - pb.time()).abs() < 1e-6,
+            "audio {a} clock {}",
+            pb.time()
+        );
     }
 }
 
@@ -273,7 +328,9 @@ fn paused_playback_stands_still() {
     let Some(clip) = clip() else { return };
     let time = Arc::new(FakeTime::new());
     let sink = FakeSink::new(time.clone());
-    let Some(mut pb) = open(&clip, sink) else { return };
+    let Some(mut pb) = open(&clip, sink) else {
+        return;
+    };
     pb.play();
     for _ in 0..30 {
         step(&mut pb, &time);
@@ -304,7 +361,10 @@ fn no_audio_track_keeps_the_system_clock() {
 
 #[test]
 fn muted_device_clock_runs_in_real_time() {
-    let out = match AudioOutput::open(OutputOptions { muted: true, volume: 1.0 }) {
+    let out = match AudioOutput::open(OutputOptions {
+        muted: true,
+        volume: 1.0,
+    }) {
         Ok(o) => o,
         Err(e) => {
             eprintln!("skipped: {e}");
@@ -315,12 +375,19 @@ fn muted_device_clock_runs_in_real_time() {
     println!("device: {} Hz {} ch ({})", rate, ch, out.device_name());
     let src_rate = 44100u32; // different from the device's on most machines: the resampler runs
     out.set_input(src_rate, 2);
-    let tone: Vec<f32> = (0..src_rate as usize * 2).flat_map(|i| {
-        let v = (i as f64 * 2.0 * std::f64::consts::PI * 440.0 / src_rate as f64).sin() as f32 * 0.5;
-        [v, v]
-    }).collect();
+    let tone: Vec<f32> = (0..src_rate as usize * 2)
+        .flat_map(|i| {
+            let v = (i as f64 * 2.0 * std::f64::consts::PI * 440.0 / src_rate as f64).sin() as f32
+                * 0.5;
+            [v, v]
+        })
+        .collect();
     out.push(10.0, &tone);
-    assert!((out.buffered() - 2.0).abs() < 0.05, "buffered {}", out.buffered());
+    assert!(
+        (out.buffered() - 2.0).abs() < 0.05,
+        "buffered {}",
+        out.buffered()
+    );
     let clock = out.time_source();
     let c0 = clock.now();
     out.play();
@@ -335,7 +402,11 @@ fn muted_device_clock_runs_in_real_time() {
     let wall = t0.elapsed().as_secs_f64();
     let adv = clock.now() - c0;
     let pos = out.position().unwrap();
-    println!("muted device: clock advanced {adv:.4} s in {wall:.4} s wall, position {pos:.4}, {} device periods, {} under-runs", out.device_periods(), out.underruns());
+    println!(
+        "muted device: clock advanced {adv:.4} s in {wall:.4} s wall, position {pos:.4}, {} device periods, {} under-runs",
+        out.device_periods(),
+        out.underruns()
+    );
     assert!((adv - wall).abs() < 0.06, "clock {adv} wall {wall}");
     assert!((pos - 10.0 - adv).abs() < 0.03);
     assert!(out.device_periods() > 5);
@@ -375,7 +446,10 @@ fn muted_device_under_run_stops_the_clock() {
     out.play();
     std::thread::sleep(Duration::from_millis(900));
     let adv = clock.now() - c0;
-    println!("0.3 s queued, 0.9 s wall: clock advanced {adv:.3} s, under-runs {}", out.underruns());
+    println!(
+        "0.3 s queued, 0.9 s wall: clock advanced {adv:.3} s, under-runs {}",
+        out.underruns()
+    );
     assert!(adv > 0.25 && adv < 0.36, "{adv}");
     assert!(out.underruns() >= 1);
     // end of data: silence is time again
@@ -400,13 +474,47 @@ macro_rules! both {
     };
 }
 
-both!(pictures_follow_the_audio_clock_in_order, seeking_lands_both_sides_on_the_target);
+both!(
+    pictures_follow_the_audio_clock_in_order,
+    seeking_lands_both_sides_on_the_target
+);
 
 // ------------------------------------------------------------------ Matroska / WebM
 
-const MKV_H264: &[&str] = &["-c:v", "libx264", "-pix_fmt", "yuv420p", "-preset", "veryfast", "-x264-params", "log-level=error:keyint=15:min-keyint=15:bframes=3:scenecut=0"];
-const MKV_HEVC: &[&str] = &["-c:v", "libx265", "-pix_fmt", "yuv420p", "-preset", "ultrafast", "-x265-params", "log-level=error:keyint=15:min-keyint=15"];
-const MKV_VP9: &[&str] = &["-c:v", "libvpx-vp9", "-pix_fmt", "yuv420p", "-deadline", "good", "-cpu-used", "5", "-g", "15", "-b:v", "1M"];
+const MKV_H264: &[&str] = &[
+    "-c:v",
+    "libx264",
+    "-pix_fmt",
+    "yuv420p",
+    "-preset",
+    "veryfast",
+    "-x264-params",
+    "log-level=error:keyint=15:min-keyint=15:bframes=3:scenecut=0",
+];
+const MKV_HEVC: &[&str] = &[
+    "-c:v",
+    "libx265",
+    "-pix_fmt",
+    "yuv420p",
+    "-preset",
+    "ultrafast",
+    "-x265-params",
+    "log-level=error:keyint=15:min-keyint=15",
+];
+const MKV_VP9: &[&str] = &[
+    "-c:v",
+    "libvpx-vp9",
+    "-pix_fmt",
+    "yuv420p",
+    "-deadline",
+    "good",
+    "-cpu-used",
+    "5",
+    "-g",
+    "15",
+    "-b:v",
+    "1M",
+];
 
 fn mkv_clip(name: &str, video: &[&str], audio: &[&str]) -> Option<PathBuf> {
     if !have_ffmpeg() {
@@ -473,16 +581,24 @@ fragmented! {
 #[test]
 fn mkv_without_a_decoder_plays_without_sound_and_says_so() {
     let name = "pb_vp9_ac3.mkv";
-    let Some(clip) = mkv_clip(name, MKV_VP9, &["-c:a", "ac3", "-b:a", "128k"]) else { return };
+    let Some(clip) = mkv_clip(name, MKV_VP9, &["-c:a", "ac3", "-b:a", "128k"]) else {
+        return;
+    };
     let time = Arc::new(FakeTime::new());
     let sink = FakeSink::new(time);
-    let Some(mut pb) = open(&clip, sink) else { return };
+    let Some(mut pb) = open(&clip, sink) else {
+        return;
+    };
     if pb.has_audio() {
         println!("{name}: this machine has an AC-3 decoder");
         return;
     }
     println!("{name}: audio note: {}", pb.audio_note());
-    assert!(pb.audio_note().contains("not playable") && pb.audio_note().contains("AC-3"), "{}", pb.audio_note());
+    assert!(
+        pb.audio_note().contains("not playable") && pb.audio_note().contains("AC-3"),
+        "{}",
+        pb.audio_note()
+    );
     pb.play();
     let t0 = std::time::Instant::now();
     let mut shown = 0;
@@ -497,7 +613,10 @@ fn mkv_without_a_decoder_plays_without_sound_and_says_so() {
         }
         std::thread::sleep(Duration::from_millis(8));
     }
-    println!("{name}: {shown} pictures in 1.2 s of wall time, clock at {:.3}", pb.time());
+    println!(
+        "{name}: {shown} pictures in 1.2 s of wall time, clock at {:.3}",
+        pb.time()
+    );
     assert!(shown >= 25, "{shown}");
     assert!(pb.time() > 1.0 && pb.time() < 1.5);
 }
@@ -517,11 +636,52 @@ fn clip_prores() -> Option<PathBuf> {
         return Some(out);
     }
     let tmp = out.with_file_name("part-av_prores_pcm_st48.mov");
-    let tmp = tmp.with_file_name(format!("{}{:?}-{}", std::process::id(), std::thread::current().id(), tmp.file_name().unwrap().to_string_lossy()));
+    let tmp = tmp.with_file_name(format!(
+        "{}{:?}-{}",
+        std::process::id(),
+        std::thread::current().id(),
+        tmp.file_name().unwrap().to_string_lossy()
+    ));
     let status = std::process::Command::new("ffmpeg")
-        .args(["-y", "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=640x360:rate=30", "-f", "lavfi", "-i", "sine=f=440:r=48000:d=3", "-f", "lavfi", "-i", "sine=f=660:r=48000:d=3"])
-        .args(["-filter_complex", "[1:a][2:a]amerge=inputs=2[a]", "-map", "0:v", "-map", "[a]", "-t", "3"])
-        .args(["-c:v", "prores_ks", "-profile:v", "3", "-pix_fmt", "yuv422p10le", "-c:a", "pcm_s16le", "-f", "mov"])
+        .args([
+            "-y",
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=size=640x360:rate=30",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=f=440:r=48000:d=3",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=f=660:r=48000:d=3",
+        ])
+        .args([
+            "-filter_complex",
+            "[1:a][2:a]amerge=inputs=2[a]",
+            "-map",
+            "0:v",
+            "-map",
+            "[a]",
+            "-t",
+            "3",
+        ])
+        .args([
+            "-c:v",
+            "prores_ks",
+            "-profile:v",
+            "3",
+            "-pix_fmt",
+            "yuv422p10le",
+            "-c:a",
+            "pcm_s16le",
+            "-f",
+            "mov",
+        ])
         .arg(&tmp)
         .status()
         .expect("ffmpeg");
@@ -543,7 +703,16 @@ mod mpegts {
             eprintln!("skipped: ffmpeg not found");
             return None;
         }
-        let v = &["-c:v", "libx264", "-pix_fmt", "yuv420p", "-preset", "veryfast", "-x264-params", "log-level=error:keyint=15:min-keyint=15:bframes=3:scenecut=0"];
+        let v = &[
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+            "-preset",
+            "veryfast",
+            "-x264-params",
+            "log-level=error:keyint=15:min-keyint=15:bframes=3:scenecut=0",
+        ];
         Some(common::make_av("pb_h264_aac.ts", v, AAC, &["-f", "mpegts"]))
     }
     #[test]
@@ -591,11 +760,52 @@ fn clip_dnxhr() -> Option<PathBuf> {
         return Some(out);
     }
     let tmp = out.with_file_name("part-av_dnxhr_pcm_st48.mov");
-    let tmp = tmp.with_file_name(format!("{}{:?}-{}", std::process::id(), std::thread::current().id(), tmp.file_name().unwrap().to_string_lossy()));
+    let tmp = tmp.with_file_name(format!(
+        "{}{:?}-{}",
+        std::process::id(),
+        std::thread::current().id(),
+        tmp.file_name().unwrap().to_string_lossy()
+    ));
     let status = std::process::Command::new("ffmpeg")
-        .args(["-y", "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=640x360:rate=30", "-f", "lavfi", "-i", "sine=f=440:r=48000:d=3", "-f", "lavfi", "-i", "sine=f=660:r=48000:d=3"])
-        .args(["-filter_complex", "[1:a][2:a]amerge=inputs=2[a]", "-map", "0:v", "-map", "[a]", "-t", "3"])
-        .args(["-c:v", "dnxhd", "-profile:v", "dnxhr_hq", "-pix_fmt", "yuv422p", "-c:a", "pcm_s16le", "-f", "mov"])
+        .args([
+            "-y",
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=size=640x360:rate=30",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=f=440:r=48000:d=3",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=f=660:r=48000:d=3",
+        ])
+        .args([
+            "-filter_complex",
+            "[1:a][2:a]amerge=inputs=2[a]",
+            "-map",
+            "0:v",
+            "-map",
+            "[a]",
+            "-t",
+            "3",
+        ])
+        .args([
+            "-c:v",
+            "dnxhd",
+            "-profile:v",
+            "dnxhr_hq",
+            "-pix_fmt",
+            "yuv422p",
+            "-c:a",
+            "pcm_s16le",
+            "-f",
+            "mov",
+        ])
         .arg(&tmp)
         .status()
         .expect("ffmpeg");
@@ -629,7 +839,10 @@ mod dnxhr {
 /// clock goes on from where it was, the queued sound keeps flowing and the movie position follows.
 #[test]
 fn device_reopen_keeps_the_clock_and_the_sound() {
-    let out = match AudioOutput::open(OutputOptions { muted: true, volume: 1.0 }) {
+    let out = match AudioOutput::open(OutputOptions {
+        muted: true,
+        volume: 1.0,
+    }) {
         Ok(o) => o,
         Err(e) => {
             eprintln!("skipped: {e}");
@@ -638,10 +851,13 @@ fn device_reopen_keeps_the_clock_and_the_sound() {
     };
     let src_rate = 44100u32;
     out.set_input(src_rate, 2);
-    let tone: Vec<f32> = (0..src_rate as usize * 4).flat_map(|i| {
-        let v = (i as f64 * 2.0 * std::f64::consts::PI * 440.0 / src_rate as f64).sin() as f32 * 0.5;
-        [v, v]
-    }).collect();
+    let tone: Vec<f32> = (0..src_rate as usize * 4)
+        .flat_map(|i| {
+            let v = (i as f64 * 2.0 * std::f64::consts::PI * 440.0 / src_rate as f64).sin() as f32
+                * 0.5;
+            [v, v]
+        })
+        .collect();
     out.push(10.0, &tone);
     let clock = out.time_source();
     out.play();
@@ -659,17 +875,29 @@ fn device_reopen_keeps_the_clock_and_the_sound() {
         // the clock never goes back and does not jump: only the time the reopen took passes (the
         // sound the old device had been given and not played went back into the queue)
         let step = after - before;
-        println!("reopen {round}: took {took:.3} s, clock {before:.3} -> {after:.3} (+{step:.3}), position {pos_before:.3} -> {pos_after:.3}, buffered {:.3}", out.buffered());
+        println!(
+            "reopen {round}: took {took:.3} s, clock {before:.3} -> {after:.3} (+{step:.3}), position {pos_before:.3} -> {pos_after:.3}, buffered {:.3}",
+            out.buffered()
+        );
         assert!(step >= 0.0 && step < took + 0.03, "clock stepped by {step}");
-        assert!((pos_after - 10.0 - after).abs() < 0.03, "position {pos_after} against clock {after}");
+        assert!(
+            (pos_after - 10.0 - after).abs() < 0.03,
+            "position {pos_after} against clock {after}"
+        );
         assert_eq!(out.reopens(), round);
         // runs on in real time, and the new stream is alive
         let t1 = std::time::Instant::now();
         std::thread::sleep(Duration::from_millis(400));
         let adv = clock.now() - after;
         let wall = t1.elapsed().as_secs_f64();
-        assert!((adv - wall).abs() < 0.06, "after the reopen: clock {adv} wall {wall}");
-        assert!(out.device_periods() > periods + 10, "no device periods on the new stream");
+        assert!(
+            (adv - wall).abs() < 0.06,
+            "after the reopen: clock {adv} wall {wall}"
+        );
+        assert!(
+            out.device_periods() > periods + 10,
+            "no device periods on the new stream"
+        );
     }
     // the sound went on being consumed: 4 s pushed, the clock's seconds gone, the device buffer
     // (100 ms) filled
@@ -683,7 +911,10 @@ fn device_reopen_keeps_the_clock_and_the_sound() {
     let p2 = clock.now();
     assert!(p2 >= p && p2 - p < 0.1, "{p} {p2}");
     std::thread::sleep(Duration::from_millis(200));
-    assert!((clock.now() - p2).abs() < 1e-6, "the clock ran while paused");
+    assert!(
+        (clock.now() - p2).abs() < 1e-6,
+        "the clock ran while paused"
+    );
     // play, flush and a new position still work on the new stream
     out.flush();
     assert!(out.position().is_none());
@@ -721,9 +952,15 @@ fn switching_the_audio_track_while_playing() {
     let clip = two_languages("mkv", &["-c:a", "pcm_s16le"]);
     let time = Arc::new(FakeTime::new());
     let sink = FakeSink::new(time.clone());
-    let Some(mut pb) = open(&clip, sink.clone()) else { return };
+    let Some(mut pb) = open(&clip, sink.clone()) else {
+        return;
+    };
     assert_eq!(pb.audio_tracks().len(), 2);
-    assert_eq!(pb.audio_track(), Some(1), "the default (English, 880 Hz) plays first");
+    assert_eq!(
+        pb.audio_track(),
+        Some(1),
+        "the default (English, 880 Hz) plays first"
+    );
     pb.play();
     for _ in 0..20 {
         step(&mut pb, &time);
@@ -740,17 +977,34 @@ fn switching_the_audio_track_while_playing() {
     assert_eq!(pb.audio_track(), Some(0));
     assert!(pb.is_playing());
     let log = sink.log();
-    assert_eq!(log.iter().filter(|e| **e == Ev::Flush).count(), flushes + 1, "one flush for the switch");
+    assert_eq!(
+        log.iter().filter(|e| **e == Ev::Flush).count(),
+        flushes + 1,
+        "one flush for the switch"
+    );
     let flush = log.iter().rposition(|e| *e == Ev::Flush).unwrap();
     // the new track is queued from the clock time of the switch, no later than it, no sooner
     // than one sample before
-    let Some(Ev::Push { pts, .. }) = log[flush..].iter().find(|e| matches!(e, Ev::Push { .. })).cloned() else { panic!("no sound after the switch") };
-    assert!((pts - t).abs() < 1.0 / 48000.0 + 1e-9, "new track starts at {pts}, switch at {t}");
+    let Some(Ev::Push { pts, .. }) = log[flush..]
+        .iter()
+        .find(|e| matches!(e, Ev::Push { .. }))
+        .cloned()
+    else {
+        panic!("no sound after the switch")
+    };
+    assert!(
+        (pts - t).abs() < 1.0 / 48000.0 + 1e-9,
+        "new track starts at {pts}, switch at {t}"
+    );
     let (ch, pcm) = wait_block(&mut pb, &time, &sink);
     assert!((zero_cross_freq(&pcm, ch, 48000) - 440.0).abs() < 8.0);
     // audio and video clock stay one clock
     let a = pb.audio_position().unwrap();
-    assert!((a - pb.time()).abs() < 0.05, "audio {a} clock {}", pb.time());
+    assert!(
+        (a - pb.time()).abs() < 0.05,
+        "audio {a} clock {}",
+        pb.time()
+    );
     // and back, while paused
     pb.pause();
     pb.set_audio_track(1).unwrap();
@@ -766,10 +1020,17 @@ fn camera_tracks_play_as_front_pair_and_stay_aligned_over_a_seek() {
     if !have_ffmpeg() {
         return eprintln!("skipped: ffmpeg not found");
     }
-    let clip = make("tracks_4mono.mxf", &[440, 550, 660, 770], common::tracks::PCM24, &[]);
+    let clip = make(
+        "tracks_4mono.mxf",
+        &[440, 550, 660, 770],
+        common::tracks::PCM24,
+        &[],
+    );
     let time = Arc::new(FakeTime::new());
     let sink = FakeSink::new(time.clone());
-    let Some(mut pb) = open(&clip, sink.clone()) else { return };
+    let Some(mut pb) = open(&clip, sink.clone()) else {
+        return;
+    };
     assert_eq!(pb.audio_tracks().len(), 1);
     assert_eq!(pb.audio_tracks()[0].channels, 4);
     pb.play();

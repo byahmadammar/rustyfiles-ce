@@ -98,7 +98,9 @@ impl LookSettings {
     }
 
     pub fn load() -> LookSettings {
-        let Some(p) = path() else { return LookSettings::default() };
+        let Some(p) = path() else {
+            return LookSettings::default();
+        };
         let mut s = LookSettings::load_from(&p);
         // Keep on top is off by default now, as Quick Look on the Mac goes behind when another app comes forward. A file from before had it on by default for everyone: it is turned off once; turned on
         // again after that, it stays on.
@@ -163,9 +165,17 @@ pub fn update(cx: &mut App, f: impl FnOnce(&mut LookSettings)) {
     cx.refresh_windows();
     // (the page reads the file again, so a change that was not written seems to do nothing: say why)
     if let Some((p, e)) = failed {
-        let text = format!("{}\n\n{}: {e}", t!("DirectLook ayarları kaydedilemedi. Taşınabilir sürüm, yazılabilir bir klasörde olmalı (Program Files'ın dışında)."), p.display());
+        let text = format!(
+            "{}\n\n{}: {e}",
+            t!(
+                "DirectLook ayarları kaydedilemedi. Taşınabilir sürüm, yazılabilir bir klasörde olmalı (Program Files'ın dışında)."
+            ),
+            p.display()
+        );
         if let Some(w) = cx.active_window() {
-            let _ = w.update(cx, |_, window, cx| crate::prompt::notice(t!("DirectLook"), text, window, cx));
+            let _ = w.update(cx, |_, window, cx| {
+                crate::prompt::notice(t!("DirectLook"), text, window, cx)
+            });
         }
     }
 }
@@ -185,7 +195,13 @@ mod tests {
     #[test]
     fn defaults_follow_quicklook() {
         let s = LookSettings::default();
-        assert!(!s.look_topmost && !s.look_system_wide && s.look_hold_to_close && s.look_transition && !s.look_focus_on_open);
+        assert!(
+            !s.look_topmost
+                && !s.look_system_wide
+                && s.look_hold_to_close
+                && s.look_transition
+                && !s.look_focus_on_open
+        );
         assert_eq!(s.look_ext_blocklist, ".insv");
         assert_eq!(s.look_volume, 1.0);
     }
@@ -205,7 +221,10 @@ mod tests {
         let l = LookSettings::load_from(&p);
         assert!(!l.look_topmost && l.look_transition);
         // dosya yok: varsayılan
-        assert_eq!(LookSettings::load_from(&dir.join("yok.toml")), LookSettings::default());
+        assert_eq!(
+            LookSettings::load_from(&dir.join("yok.toml")),
+            LookSettings::default()
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

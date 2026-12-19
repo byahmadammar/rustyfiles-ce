@@ -18,7 +18,8 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-pub const MANIFEST_URL: &str = "https://raw.githubusercontent.com/gelenmedya/rustyfiles/main/addons.json";
+pub const MANIFEST_URL: &str =
+    "https://raw.githubusercontent.com/gelenmedya/rustyfiles/main/addons.json";
 
 #[derive(Clone, Debug, Deserialize)]
 pub struct Manifest {
@@ -104,7 +105,11 @@ pub struct Installed {
 
 /// This machine's processor as the list names it.
 pub fn arch() -> &'static str {
-    if cfg!(target_arch = "aarch64") { "arm64" } else { "x64" }
+    if cfg!(target_arch = "aarch64") {
+        "arm64"
+    } else {
+        "x64"
+    }
 }
 
 impl AddonInfo {
@@ -145,7 +150,8 @@ fn root_for(base: &Path, own_folder: bool) -> PathBuf {
 
 /// Whether this copy keeps everything in its own data folder (a test copy, the portable copy).
 fn keeps_own_folder() -> bool {
-    std::env::var_os("RUSTYFILES_CONFIG_DIR").is_some_and(|d| !d.is_empty()) || rf_win::portable::data_dir().is_some()
+    std::env::var_os("RUSTYFILES_CONFIG_DIR").is_some_and(|d| !d.is_empty())
+        || rf_win::portable::data_dir().is_some()
 }
 
 /// Where add-ons were installed up to 1.3.0-beta.1: inside rustyfiles' own folder. What is still there is moved out by
@@ -164,18 +170,28 @@ const IN_START: [(&str, &str); 2] = [("inalterm", "inalterm"), ("hypertask", "Hy
 
 /// The user's Start menu programs folder.
 fn start_menu_dir() -> Option<PathBuf> {
-    std::env::var_os("APPDATA").map(|d| PathBuf::from(d).join(r"Microsoft\Windows\Start Menu\Programs")).filter(|d| d.is_dir())
+    std::env::var_os("APPDATA")
+        .map(|d| PathBuf::from(d).join(r"Microsoft\Windows\Start Menu\Programs"))
+        .filter(|d| d.is_dir())
 }
 
 /// Whether `target` is the program of an add-on of ours, in either add-ons folder.
 fn in_our_folders(target: &Path) -> bool {
-    [root(), old_root()].into_iter().flatten().any(|r| target.starts_with(r))
+    [root(), old_root()]
+        .into_iter()
+        .flatten()
+        .any(|r| target.starts_with(r))
 }
 
 /// What an entry needs: written when missing (only where `create` says so: the Start menu, not the desktop) or pointing at another
 /// version of the add-on, removed when the add-on is gone. A shortcut of that name that points elsewhere (the user's own, a copy
 /// built by hand) is never touched. Pure.
-fn start_entry_action(existing: Option<&Path>, program: Option<&Path>, create: bool, ours: impl Fn(&Path) -> bool) -> Option<bool> {
+fn start_entry_action(
+    existing: Option<&Path>,
+    program: Option<&Path>,
+    create: bool,
+    ours: impl Fn(&Path) -> bool,
+) -> Option<bool> {
     match (existing, program) {
         (Some(e), _) if !ours(e) => None,
         (Some(e), Some(p)) if e == p => None,
@@ -215,10 +231,24 @@ pub fn sync_start_entries() {
     let start = start_menu_dir();
     for (id, name) in IN_START {
         let program = program(id);
-        let places = [start.as_ref().map(|d| (d.join(format!("{name}.lnk")), true)), desktop_link(id).map(|l| (l, false))];
+        let places = [
+            start
+                .as_ref()
+                .map(|d| (d.join(format!("{name}.lnk")), true)),
+            desktop_link(id).map(|l| (l, false)),
+        ];
         for (link, create) in places.into_iter().flatten() {
-            let existing = link.is_file().then(|| rf_win::shortcut::resolve(&link).map(|i| i.target).unwrap_or_default());
-            match start_entry_action(existing.as_deref(), program.as_deref(), create, in_our_folders) {
+            let existing = link.is_file().then(|| {
+                rf_win::shortcut::resolve(&link)
+                    .map(|i| i.target)
+                    .unwrap_or_default()
+            });
+            match start_entry_action(
+                existing.as_deref(),
+                program.as_deref(),
+                create,
+                in_our_folders,
+            ) {
                 Some(true) => {
                     if let Some(p) = &program
                         && let Err(e) = rf_win::shortcut::create(&link, p)
@@ -237,13 +267,19 @@ pub fn sync_start_entries() {
 
 pub(crate) fn dir_of(id: &str) -> Option<PathBuf> {
     // (an id from the list becomes a folder name: only plain names)
-    if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+    if id.is_empty()
+        || !id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+    {
         return None;
     }
     let new = root()?.join(id);
     // an add-on not moved yet (it was running at every start since the update) stays in use where it is
     if !new.join(INSTALLED).is_file()
-        && let Some(old) = old_root().map(|r| r.join(id)).filter(|o| *o != new && o.join(INSTALLED).is_file())
+        && let Some(old) = old_root()
+            .map(|r| r.join(id))
+            .filter(|o| *o != new && o.join(INSTALLED).is_file())
     {
         return Some(old);
     }
@@ -258,7 +294,9 @@ pub(crate) fn dir_of(id: &str) -> Option<PathBuf> {
 /// leaves the add-on working from its old place. The browser extension's folder is NOT moved: a browser remembers an extension
 /// loaded by hand by its folder ([`extension_dir`]).
 pub fn move_out_of_the_app_folder() -> Vec<String> {
-    let (Some(old), Some(new)) = (old_root(), root()) else { return Vec::new() };
+    let (Some(old), Some(new)) = (old_root(), root()) else {
+        return Vec::new();
+    };
     if old == new || !old.is_dir() {
         return Vec::new();
     }
@@ -268,7 +306,11 @@ pub fn move_out_of_the_app_folder() -> Vec<String> {
         let _ = std::fs::rename(old.join("logos"), new.join("logos"));
     }
     if !moved.is_empty() {
-        log::info!("add-ons: moved out of rustyfiles' own folder to {}: {}", new.display(), moved.join(", "));
+        log::info!(
+            "add-ons: moved out of rustyfiles' own folder to {}: {}",
+            new.display(),
+            moved.join(", ")
+        );
         CHANGES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     }
     moved
@@ -277,7 +319,9 @@ pub fn move_out_of_the_app_folder() -> Vec<String> {
 /// [`move_out_of_the_app_folder`] between two folders. Pure but for the disk.
 fn move_addons(old: &Path, new: &Path) -> Vec<String> {
     let mut moved = Vec::new();
-    let Ok(rd) = std::fs::read_dir(old) else { return moved };
+    let Ok(rd) = std::fs::read_dir(old) else {
+        return moved;
+    };
     for e in rd.flatten() {
         let from = e.path();
         let id = e.file_name().to_string_lossy().into_owned();
@@ -290,7 +334,12 @@ fn move_addons(old: &Path, new: &Path) -> Vec<String> {
             continue;
         }
         let parts: Vec<_> = std::fs::read_dir(&from)
-            .map(|r| r.flatten().map(|p| p.file_name()).filter(|n| n != INSTALLED && n != EXTENSION_DIR).collect())
+            .map(|r| {
+                r.flatten()
+                    .map(|p| p.file_name())
+                    .filter(|n| n != INSTALLED && n != EXTENSION_DIR)
+                    .collect()
+            })
             .unwrap_or_default();
         let mut done = Vec::new();
         let mut whole = true;
@@ -308,7 +357,9 @@ fn move_addons(old: &Path, new: &Path) -> Vec<String> {
                 let _ = std::fs::rename(to.join(&name), from.join(&name));
             }
             let _ = std::fs::remove_dir(&to);
-            log::info!("add-ons: {id} is in use, it stays in rustyfiles' own folder until a later start");
+            log::info!(
+                "add-ons: {id} is in use, it stays in rustyfiles' own folder until a later start"
+            );
             continue;
         }
         // (the folder goes when nothing of it is left; the extension's folder keeps it otherwise)
@@ -325,7 +376,8 @@ fn move_addons(old: &Path, new: &Path) -> Vec<String> {
 pub(crate) fn valid_version(v: &str) -> bool {
     !v.is_empty()
         && v.len() <= 64
-        && v.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-' || c == '_')
+        && v.chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-' || c == '_')
         && v.split('.').all(|part| !part.is_empty())
 }
 
@@ -333,7 +385,10 @@ pub(crate) fn valid_version(v: &str) -> bool {
 pub fn installed(id: &str) -> Option<Installed> {
     let d = dir_of(id)?;
     let i: Installed = serde_json::from_slice(&std::fs::read(d.join(INSTALLED)).ok()?).ok()?;
-    (valid_version(&i.version) && !i.exe.contains(['/', '\\', ':']) && d.join(&i.version).join(&i.exe).is_file()).then_some(i)
+    (valid_version(&i.version)
+        && !i.exe.contains(['/', '\\', ':'])
+        && d.join(&i.version).join(&i.exe).is_file())
+    .then_some(i)
 }
 
 /// The folder name of an add-on's browser extension, beside its version folders.
@@ -343,7 +398,9 @@ const EXTENSION_DIR: &str = "extension";
 /// by its folder, so the folder must not move when the add-on is updated.
 pub fn extension_dir(id: &str) -> Option<PathBuf> {
     // (an extension unpacked before the add-ons moved out of rustyfiles' folder stays there, where the browser knows it)
-    if let Some(old) = old_root().map(|r| r.join(id).join(EXTENSION_DIR)).filter(|d| d.join("manifest.json").is_file())
+    if let Some(old) = old_root()
+        .map(|r| r.join(id).join(EXTENSION_DIR))
+        .filter(|d| d.join("manifest.json").is_file())
         && dir_of(id).is_some()
     {
         return Some(old);
@@ -353,7 +410,9 @@ pub fn extension_dir(id: &str) -> Option<PathBuf> {
 
 /// The version of the extension unpacked in `dir` (its manifest's "version"), when there is one.
 fn extension_version_in(dir: &Path) -> Option<String> {
-    let manifest: serde_json::Value = serde_json::from_slice(&std::fs::read(dir.join(EXTENSION_DIR).join("manifest.json")).ok()?).ok()?;
+    let manifest: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(dir.join(EXTENSION_DIR).join("manifest.json")).ok()?)
+            .ok()?;
     manifest.get("version")?.as_str().map(str::to_string)
 }
 
@@ -364,7 +423,11 @@ pub fn extension_version(id: &str) -> Option<String> {
 
 /// Brings `file` (the extension's zip), checks its SHA-256 and unpacks it into `dir`'s extension folder, in place of what was
 /// there. Gives the folder. A zip that is not the listed one, or that has no manifest.json at its top, changes nothing.
-fn unpack_extension(dir: &Path, file: &FileRef, cancelled: &dyn Fn() -> bool) -> Result<PathBuf, String> {
+fn unpack_extension(
+    dir: &Path,
+    file: &FileRef,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<PathBuf, String> {
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     let zip = dir.join(".extension.zip");
     let sha = match download(&file.url, &zip, file.size, &|_| {}, cancelled) {
@@ -399,8 +462,14 @@ fn unpack_extension(dir: &Path, file: &FileRef, cancelled: &dyn Fn() -> bool) ->
 }
 
 /// Puts the browser extension of `info` ready in its folder ([`extension_dir`]): downloaded, checked, unpacked. Blocking.
-pub fn install_extension(info: &AddonInfo, cancelled: &dyn Fn() -> bool) -> Result<PathBuf, String> {
-    let file = info.extension.as_ref().ok_or_else(|| format!("{} has no browser extension in the list", info.name))?;
+pub fn install_extension(
+    info: &AddonInfo,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<PathBuf, String> {
+    let file = info
+        .extension
+        .as_ref()
+        .ok_or_else(|| format!("{} has no browser extension in the list", info.name))?;
     let ext = extension_dir(&info.id).ok_or("no folder for add-ons")?;
     let dir = ext.parent().ok_or("no folder for add-ons")?;
     unpack_extension(dir, file, cancelled)
@@ -414,7 +483,13 @@ pub fn program(id: &str) -> Option<PathBuf> {
 
 /// Whether `a` is a newer version than `b` (dotted numbers; a part that is not a number counts as 0).
 pub fn newer(a: &str, b: &str) -> bool {
-    let parts = |v: &str| -> Vec<u64> { v.trim_start_matches('v').split(['.', '-']).take(3).map(|p| p.parse().unwrap_or(0)).collect() };
+    let parts = |v: &str| -> Vec<u64> {
+        v.trim_start_matches('v')
+            .split(['.', '-'])
+            .take(3)
+            .map(|p| p.parse().unwrap_or(0))
+            .collect()
+    };
     parts(a) > parts(b)
 }
 
@@ -431,7 +506,11 @@ fn agent_with(body_limit: std::time::Duration) -> ureq::Agent {
         .timeout_connect(Some(std::time::Duration::from_secs(15)))
         .timeout_recv_body(Some(body_limit))
         .http_status_as_error(false)
-        .tls_config(ureq::tls::TlsConfig::builder().root_certs(ureq::tls::RootCerts::PlatformVerifier).build());
+        .tls_config(
+            ureq::tls::TlsConfig::builder()
+                .root_certs(ureq::tls::RootCerts::PlatformVerifier)
+                .build(),
+        );
     if let Some(proxy) = proxy() {
         config = config.proxy(Some(proxy));
     }
@@ -461,7 +540,9 @@ fn proxy() -> Option<ureq::Proxy> {
 /// whatever protocol it serves.
 #[cfg(windows)]
 fn windows_proxy() -> Option<String> {
-    let key = windows_registry::CURRENT_USER.open(r"Software\Microsoft\Windows\CurrentVersion\Internet Settings").ok()?;
+    let key = windows_registry::CURRENT_USER
+        .open(r"Software\Microsoft\Windows\CurrentVersion\Internet Settings")
+        .ok()?;
     if key.get_u32("ProxyEnable").ok()? == 0 {
         return None;
     }
@@ -491,11 +572,16 @@ fn proxy_url(server: &str) -> Option<String> {
 /// Reads the add-ons list. In CE Stable, remote executable add-on manifests are disabled by default
 /// for supply-chain safety; only an explicit local file path via `RUSTYFILES_ADDONS_MANIFEST` is accepted.
 pub fn fetch_manifest() -> Result<Manifest, String> {
-    let Some(from) = std::env::var("RUSTYFILES_ADDONS_MANIFEST").ok().filter(|s| !s.is_empty()) else {
+    let Some(from) = std::env::var("RUSTYFILES_ADDONS_MANIFEST")
+        .ok()
+        .filter(|s| !s.is_empty())
+    else {
         return Err("Remote executable add-ons are disabled in RustyFiles CE for security.".into());
     };
     if from.starts_with("http://") || from.starts_with("https://") {
-        return Err("Remote add-on manifest URLs are disabled in RustyFiles CE for security.".into());
+        return Err(
+            "Remote add-on manifest URLs are disabled in RustyFiles CE for security.".into(),
+        );
     }
     let local = rf_win::drives::validate_local_disk_path(&from)?;
     serde_json::from_slice(&read_source(&local.to_string_lossy())?).map_err(|e| e.to_string())
@@ -515,7 +601,11 @@ pub(crate) fn read_source_max(from: &str, max: u64) -> Result<Vec<u8>, String> {
             return Err(format!("HTTP {}", resp.status().as_u16()));
         }
         let mut v = Vec::new();
-        resp.into_body().into_reader().take(max + 1).read_to_end(&mut v).map_err(|e| e.to_string())?;
+        resp.into_body()
+            .into_reader()
+            .take(max + 1)
+            .read_to_end(&mut v)
+            .map_err(|e| e.to_string())?;
         if v.len() as u64 > max {
             return Err(format!("the list is larger than {} MB", max >> 20));
         }
@@ -563,7 +653,12 @@ enum Got {
 
 /// One request for `url` from the byte the sink stands at. A transfer that breaks off is not an error here: the caller asks again
 /// from where it stopped.
-fn fetch(url: &str, sink: &mut Sink, body_limit: std::time::Duration, cancelled: &dyn Fn() -> bool) -> Result<Got, String> {
+fn fetch(
+    url: &str,
+    sink: &mut Sink,
+    body_limit: std::time::Duration,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<Got, String> {
     let from = sink.done;
     let mut req = agent_with(body_limit).get(url);
     if from > 0 {
@@ -603,14 +698,32 @@ const DRY_TRIES: u32 = 3;
 /// from nothing. Now the next request asks for the rest (`Range`), the file and its hash go on from where they stood, and the
 /// download is given up only when [`DRY_TRIES`] requests in a row bring nothing. The SHA-256 check afterwards is unchanged, so a
 /// file put together wrongly is still refused.
-pub(crate) fn download(url: &str, to: &Path, total: u64, progress: &dyn Fn(u64), cancelled: &dyn Fn() -> bool) -> Result<String, String> {
+pub(crate) fn download(
+    url: &str,
+    to: &Path,
+    total: u64,
+    progress: &dyn Fn(u64),
+    cancelled: &dyn Fn() -> bool,
+) -> Result<String, String> {
     download_within(BODY_LIMIT, url, to, total, progress, cancelled)
 }
 
 /// [`download`] with the time one request may take (the tests use a short one).
-fn download_within(body_limit: std::time::Duration, url: &str, to: &Path, total: u64, progress: &dyn Fn(u64), cancelled: &dyn Fn() -> bool) -> Result<String, String> {
+fn download_within(
+    body_limit: std::time::Duration,
+    url: &str,
+    to: &Path,
+    total: u64,
+    progress: &dyn Fn(u64),
+    cancelled: &dyn Fn() -> bool,
+) -> Result<String, String> {
     let out = std::fs::File::create(to).map_err(|e| format!("{}: {e}", to.display()))?;
-    let mut sink = Sink { out, hash: Sha256::new(), done: 0, progress };
+    let mut sink = Sink {
+        out,
+        hash: Sha256::new(),
+        done: 0,
+        progress,
+    };
     if !(url.starts_with("http://") || url.starts_with("https://")) {
         let local = rf_win::drives::validate_local_disk_path(url)?;
         let mut reader = std::fs::File::open(&local).map_err(|e| format!("{url}: {e}"))?;
@@ -643,21 +756,40 @@ fn download_within(body_limit: std::time::Duration, url: &str, to: &Path, total:
                 }
                 std::thread::sleep(std::time::Duration::from_millis(400 * u64::from(dry)));
             }
-            log::info!("add-on download: broke off at {} of {total} bytes ({why}); asking for the rest", sink.done);
+            log::info!(
+                "add-on download: broke off at {} of {total} bytes ({why}); asking for the rest",
+                sink.done
+            );
         }
     }
-    Ok(sink.hash.finalize().iter().map(|b| format!("{b:02x}")).collect())
+    Ok(sink
+        .hash
+        .finalize()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect())
 }
 
 /// Installs (or updates to) `info`'s version for this machine: download, SHA-256 check, unpack beside any older version, switch
 /// `installed.json`, remove the older versions. Blocking.
-pub fn install(info: &AddonInfo, progress: &dyn Fn(u64, u64), cancelled: &dyn Fn() -> bool) -> Result<Installed, String> {
-    let file = info.file().ok_or_else(|| format!("no {} build of {}", arch(), info.name))?;
+pub fn install(
+    info: &AddonInfo,
+    progress: &dyn Fn(u64, u64),
+    cancelled: &dyn Fn() -> bool,
+) -> Result<Installed, String> {
+    let file = info
+        .file()
+        .ok_or_else(|| format!("no {} build of {}", arch(), info.name))?;
     if file.url.starts_with("http://") || file.url.starts_with("https://") {
-        return Err("Remote executable add-on downloads are disabled in RustyFiles CE for security.".into());
+        return Err(
+            "Remote executable add-on downloads are disabled in RustyFiles CE for security.".into(),
+        );
     }
     if !valid_version(&info.version) {
-        return Err(format!("the list names a version that is no plain version: {:?}", info.version));
+        return Err(format!(
+            "the list names a version that is no plain version: {:?}",
+            info.version
+        ));
     }
     let dir = dir_of(&info.id).ok_or("no folder for add-ons")?;
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
@@ -694,8 +826,15 @@ pub fn install(info: &AddonInfo, progress: &dyn Fn(u64, u64), cancelled: &dyn Fn
     let target = dir.join(&info.version);
     let _ = std::fs::remove_dir_all(&target);
     std::fs::rename(&staging, &target).map_err(|e| e.to_string())?;
-    let now = Installed { version: info.version.clone(), exe };
-    std::fs::write(dir.join(INSTALLED), serde_json::to_vec_pretty(&now).unwrap_or_default()).map_err(|e| e.to_string())?;
+    let now = Installed {
+        version: info.version.clone(),
+        exe,
+    };
+    std::fs::write(
+        dir.join(INSTALLED),
+        serde_json::to_vec_pretty(&now).unwrap_or_default(),
+    )
+    .map_err(|e| e.to_string())?;
     // the older versions (one still running keeps its files until it ends: what cannot be removed now is left)
     if let Ok(rd) = std::fs::read_dir(&dir) {
         for e in rd.flatten() {
@@ -711,7 +850,11 @@ pub fn install(info: &AddonInfo, progress: &dyn Fn(u64, u64), cancelled: &dyn Fn
         && info.extension.is_some()
         && let Err(e) = install_extension(info, cancelled)
     {
-        log::warn!("add-on {}: its browser extension was not brought up to {}: {e}", info.id, info.version);
+        log::warn!(
+            "add-on {}: its browser extension was not brought up to {}: {e}",
+            info.id,
+            info.version
+        );
     }
     CHANGES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     // (the Start menu entry names the version's folder: it follows the new one)
@@ -723,7 +866,10 @@ pub fn install(info: &AddonInfo, progress: &dyn Fn(u64, u64), cancelled: &dyn Fn
 pub fn remove(id: &str) -> Result<(), String> {
     let dir = dir_of(id).ok_or("no folder for add-ons")?;
     // (with its browser extension, which may still be in rustyfiles' own folder: see [`extension_dir`])
-    if let Some(old) = old_root().map(|r| r.join(id)).filter(|o| *o != dir && o.is_dir()) {
+    if let Some(old) = old_root()
+        .map(|r| r.join(id))
+        .filter(|o| *o != dir && o.is_dir())
+    {
         let _ = std::fs::remove_dir_all(old);
     }
     let r = std::fs::remove_dir_all(&dir).map_err(|e| e.to_string());
@@ -744,12 +890,36 @@ mod tests {
         let v1 = Path::new(r"C:\a\rustyfiles-addons\inalterm\0.1.3\inalterm.exe");
         let v2 = Path::new(r"C:\a\rustyfiles-addons\inalterm\0.1.4\inalterm.exe");
         let own = Path::new(r"D:\dev\inalterm\target\release\inalterm.exe");
-        assert_eq!(super::start_entry_action(None, Some(v1), true, ours), Some(true), "installed, no entry: written");
-        assert_eq!(super::start_entry_action(None, Some(v1), false, ours), None, "no desktop shortcut unless asked for");
-        assert_eq!(super::start_entry_action(Some(v1), Some(v1), true, ours), None, "already right");
-        assert_eq!(super::start_entry_action(Some(v1), Some(v2), false, ours), Some(true), "an update moves it, the desktop's too");
-        assert_eq!(super::start_entry_action(Some(v1), None, false, ours), Some(false), "removed with the add-on");
-        assert_eq!(super::start_entry_action(Some(own), Some(v1), true, ours), None, "the user's own shortcut stays");
+        assert_eq!(
+            super::start_entry_action(None, Some(v1), true, ours),
+            Some(true),
+            "installed, no entry: written"
+        );
+        assert_eq!(
+            super::start_entry_action(None, Some(v1), false, ours),
+            None,
+            "no desktop shortcut unless asked for"
+        );
+        assert_eq!(
+            super::start_entry_action(Some(v1), Some(v1), true, ours),
+            None,
+            "already right"
+        );
+        assert_eq!(
+            super::start_entry_action(Some(v1), Some(v2), false, ours),
+            Some(true),
+            "an update moves it, the desktop's too"
+        );
+        assert_eq!(
+            super::start_entry_action(Some(v1), None, false, ours),
+            Some(false),
+            "removed with the add-on"
+        );
+        assert_eq!(
+            super::start_entry_action(Some(own), Some(v1), true, ours),
+            None,
+            "the user's own shortcut stays"
+        );
         assert_eq!(super::start_entry_action(Some(own), None, true, ours), None);
         assert_eq!(super::start_entry_action(None, None, true, ours), None);
     }
@@ -758,7 +928,10 @@ mod tests {
     fn add_ons_live_beside_the_app_folder_and_a_test_copy_keeps_its_own() {
         use std::path::Path;
         let base = Path::new(r"C:\Users\u\AppData\Local\rustyfiles");
-        assert_eq!(super::root_for(base, false), Path::new(r"C:\Users\u\AppData\Local\rustyfiles-addons"));
+        assert_eq!(
+            super::root_for(base, false),
+            Path::new(r"C:\Users\u\AppData\Local\rustyfiles-addons")
+        );
         assert_eq!(super::root_for(base, true), base.join("addons"));
     }
 
@@ -766,11 +939,18 @@ mod tests {
     fn add_ons_move_out_whole_and_the_extension_stays() {
         let t = std::env::temp_dir().join(format!("rf-addons-move-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&t);
-        let (old, new) = (t.join("rustyfiles").join("addons"), t.join("rustyfiles-addons"));
+        let (old, new) = (
+            t.join("rustyfiles").join("addons"),
+            t.join("rustyfiles-addons"),
+        );
         let term = old.join("inalterm");
         std::fs::create_dir_all(term.join("0.1.3")).unwrap();
         std::fs::write(term.join("0.1.3").join("inalterm.exe"), b"x").unwrap();
-        std::fs::write(term.join("installed.json"), br#"{"version":"0.1.3","exe":"inalterm.exe"}"#).unwrap();
+        std::fs::write(
+            term.join("installed.json"),
+            br#"{"version":"0.1.3","exe":"inalterm.exe"}"#,
+        )
+        .unwrap();
         let hd = old.join("hyperdownload");
         std::fs::create_dir_all(hd.join("1.0.0")).unwrap();
         std::fs::create_dir_all(hd.join("extension")).unwrap();
@@ -782,11 +962,19 @@ mod tests {
         let mut moved = super::move_addons(&old, &new);
         moved.sort();
         assert_eq!(moved, ["hyperdownload", "inalterm"]);
-        assert!(new.join("inalterm").join("0.1.3").join("inalterm.exe").is_file());
+        assert!(
+            new.join("inalterm")
+                .join("0.1.3")
+                .join("inalterm.exe")
+                .is_file()
+        );
         assert!(new.join("inalterm").join("installed.json").is_file());
         assert!(!term.exists(), "an emptied folder goes");
         assert!(new.join("hyperdownload").join("1.0.0").is_dir());
-        assert!(hd.join("extension").join("manifest.json").is_file(), "the browser knows the extension by its folder");
+        assert!(
+            hd.join("extension").join("manifest.json").is_file(),
+            "the browser knows the extension by its folder"
+        );
         assert!(!new.join("hyperdownload").join("extension").exists());
         assert!(old.join("half").is_dir());
         // a second run finds nothing more to move
@@ -800,15 +988,24 @@ mod tests {
         use std::os::windows::fs::OpenOptionsExt;
         let t = std::env::temp_dir().join(format!("rf-addons-busy-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&t);
-        let (old, new) = (t.join("rustyfiles").join("addons"), t.join("rustyfiles-addons"));
+        let (old, new) = (
+            t.join("rustyfiles").join("addons"),
+            t.join("rustyfiles-addons"),
+        );
         let a = old.join("hypertask");
         std::fs::create_dir_all(a.join("2.0.0")).unwrap();
         std::fs::write(a.join("2.0.0").join("hypertask.exe"), b"x").unwrap();
         std::fs::write(a.join("installed.json"), b"{}").unwrap();
         // (held open without delete sharing, as a running program's image is)
-        let held = std::fs::OpenOptions::new().read(true).share_mode(1).open(a.join("2.0.0").join("hypertask.exe")).unwrap();
+        let held = std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(1)
+            .open(a.join("2.0.0").join("hypertask.exe"))
+            .unwrap();
         assert!(super::move_addons(&old, &new).is_empty());
-        assert!(a.join("installed.json").is_file() && a.join("2.0.0").join("hypertask.exe").is_file());
+        assert!(
+            a.join("installed.json").is_file() && a.join("2.0.0").join("hypertask.exe").is_file()
+        );
         assert!(!new.join("hypertask").exists());
         drop(held);
         assert_eq!(super::move_addons(&old, &new), ["hypertask"]);
@@ -820,10 +1017,15 @@ mod tests {
         for ok in ["1.2.0", "0.3.0-beta.1", "2026_12"] {
             assert!(super::valid_version(ok), "{ok}");
         }
-        for bad in ["", "..", "../x", r"..\..\x", "1..2", ".hidden", "1.2.", r"C:\x", "a/b", "1.2.0 "] {
+        for bad in [
+            "", "..", "../x", r"..\..\x", "1..2", ".hidden", "1.2.", r"C:\x", "a/b", "1.2.0 ",
+        ] {
             assert!(!super::valid_version(bad), "{bad:?}");
         }
-        assert!(!super::valid_version(&"9".repeat(65)), "a name of any length");
+        assert!(
+            !super::valid_version(&"9".repeat(65)),
+            "a name of any length"
+        );
     }
 
     use super::*;
@@ -835,7 +1037,10 @@ mod tests {
                           {"id":"b","name":"B","version":"0.1.0","license":"MIT","source":"s","experimental":true}]}"#,
         )
         .unwrap();
-        assert!(!m.addons[0].experimental, "an add-on that does not say so is not experimental");
+        assert!(
+            !m.addons[0].experimental,
+            "an add-on that does not say so is not experimental"
+        );
         assert!(m.addons[1].experimental);
     }
 
@@ -850,13 +1055,27 @@ mod tests {
         )
         .unwrap();
         let made: Vec<Maker> = m.addons.iter().map(AddonInfo::maker).collect();
-        assert_eq!(made, [Maker::Rustyfiles, Maker::Rustyfiles, Maker::Community, Maker::Rustyfiles]);
+        assert_eq!(
+            made,
+            [
+                Maker::Rustyfiles,
+                Maker::Rustyfiles,
+                Maker::Community,
+                Maker::Rustyfiles
+            ]
+        );
         assert_eq!(m.addons[2].author.as_deref(), Some("chip"));
         assert!(m.addons[0].author.is_none());
         // the real list says so for each of ours
-        let real: Manifest = serde_json::from_slice(include_bytes!("../../../addons.json")).unwrap();
+        let real: Manifest =
+            serde_json::from_slice(include_bytes!("../../../addons.json")).unwrap();
         // (a community add-on says "community" and names its author)
-        assert!(real.addons.iter().all(|a| a.by.as_deref() == Some("rustyfiles") || a.by.as_deref().is_some_and(|b| b.eq_ignore_ascii_case("community") && a.author.is_some())));
+        assert!(real.addons.iter().all(|a| {
+            a.by.as_deref() == Some("rustyfiles")
+                || a.by
+                    .as_deref()
+                    .is_some_and(|b| b.eq_ignore_ascii_case("community") && a.author.is_some())
+        }));
     }
 
     #[test]
@@ -871,13 +1090,22 @@ mod tests {
     /// A server on this machine that sends at most `chunk` bytes of `body` per request and then closes the connection, as a
     /// transfer that breaks off; with `continues` it goes on from the `Range` asked for, without it it always starts again.
     /// Returns its address and the count of requests it got.
-    fn breaking_server(body: Vec<u8>, chunk: usize, continues: bool) -> (String, std::sync::Arc<std::sync::atomic::AtomicU32>) {
+    fn breaking_server(
+        body: Vec<u8>,
+        chunk: usize,
+        continues: bool,
+    ) -> (String, std::sync::Arc<std::sync::atomic::AtomicU32>) {
         stalling_server(body, chunk, continues, std::time::Duration::ZERO)
     }
 
     /// The same, but after its part the server keeps the connection open and silent for `stall` (a slow line: the request's time
     /// runs out with the body unfinished).
-    fn stalling_server(body: Vec<u8>, chunk: usize, continues: bool, stall: std::time::Duration) -> (String, std::sync::Arc<std::sync::atomic::AtomicU32>) {
+    fn stalling_server(
+        body: Vec<u8>,
+        chunk: usize,
+        continues: bool,
+        stall: std::time::Duration,
+    ) -> (String, std::sync::Arc<std::sync::atomic::AtomicU32>) {
         use std::io::{BufRead, BufReader, Write};
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}/addon.zip", listener.local_addr().unwrap());
@@ -898,8 +1126,16 @@ mod tests {
                 }
                 let from = if continues { asked.min(body.len()) } else { 0 };
                 let rest = &body[from..];
-                let status = if from > 0 { "206 Partial Content" } else { "200 OK" };
-                let _ = write!(stream, "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", rest.len());
+                let status = if from > 0 {
+                    "206 Partial Content"
+                } else {
+                    "200 OK"
+                };
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    rest.len()
+                );
                 let _ = stream.write_all(&rest[..rest.len().min(chunk)]);
                 let _ = stream.flush();
                 if !stall.is_zero() && rest.len() > chunk {
@@ -921,12 +1157,28 @@ mod tests {
         let make = |version: &str| -> FileRef {
             let src = base.join(format!("src-{version}"));
             std::fs::create_dir_all(&src).unwrap();
-            std::fs::write(src.join("manifest.json"), format!("{{\"manifest_version\": 3, \"version\": \"{version}\"}}")).unwrap();
+            std::fs::write(
+                src.join("manifest.json"),
+                format!("{{\"manifest_version\": 3, \"version\": \"{version}\"}}"),
+            )
+            .unwrap();
             std::fs::write(src.join("background.js"), b"// nothing").unwrap();
             let zip = base.join(format!("ext-{version}.zip"));
-            rf_archive::compress(&[src.join("manifest.json"), src.join("background.js")], &zip, rf_archive::Format::Zip, 5, &mut |_| {}, &|| false).unwrap();
+            rf_archive::compress(
+                &[src.join("manifest.json"), src.join("background.js")],
+                &zip,
+                rf_archive::Format::Zip,
+                5,
+                &mut |_| {},
+                &|| false,
+            )
+            .unwrap();
             let bytes = std::fs::read(&zip).unwrap();
-            FileRef { url: zip.to_string_lossy().into_owned(), sha256: sha_of(&bytes), size: bytes.len() as u64 }
+            FileRef {
+                url: zip.to_string_lossy().into_owned(),
+                sha256: sha_of(&bytes),
+                size: bytes.len() as u64,
+            }
         };
         let dir = base.join("addon");
         let first = unpack_extension(&dir, &make("0.1.0"), &|| false).unwrap();
@@ -949,13 +1201,19 @@ mod tests {
     #[test]
     fn the_list_may_name_an_extension_and_an_older_list_has_none() {
         let with: Manifest = serde_json::from_str(r#"{"addons":[{"id":"x","name":"X","version":"1.0.0","license":"MIT","source":"","files":{},"extension":{"url":"https://example.com/e.zip","sha256":"ab"}}]}"#).unwrap();
-        assert_eq!(with.addons[0].extension.as_ref().map(|e| e.url.as_str()), Some("https://example.com/e.zip"));
+        assert_eq!(
+            with.addons[0].extension.as_ref().map(|e| e.url.as_str()),
+            Some("https://example.com/e.zip")
+        );
         let without: Manifest = serde_json::from_str(r#"{"addons":[{"id":"x","name":"X","version":"1.0.0","license":"MIT","source":"","files":{}}]}"#).unwrap();
         assert!(without.addons[0].extension.is_none());
     }
 
     fn sha_of(bytes: &[u8]) -> String {
-        Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
+        Sha256::digest(bytes)
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect()
     }
 
     fn scratch_file(name: &str) -> std::path::PathBuf {
@@ -966,7 +1224,9 @@ mod tests {
     /// same file.
     #[test]
     fn a_download_that_breaks_off_goes_on_from_where_it_stopped() {
-        let body: Vec<u8> = (0..1_000_000u32).map(|i| (i.wrapping_mul(2_654_435_761) >> 24) as u8).collect();
+        let body: Vec<u8> = (0..1_000_000u32)
+            .map(|i| (i.wrapping_mul(2_654_435_761) >> 24) as u8)
+            .collect();
         let (url, hits) = breaking_server(body.clone(), 300_000, true);
         let to = scratch_file("resume.zip");
         let told = std::cell::Cell::new(0u64);
@@ -982,10 +1242,25 @@ mod tests {
     /// request brings the rest.
     #[test]
     fn a_download_whose_request_runs_out_of_time_goes_on_too() {
-        let body: Vec<u8> = (0..400_000u32).map(|i| (i.wrapping_mul(40_503) >> 8) as u8).collect();
-        let (url, hits) = stalling_server(body.clone(), 150_000, true, std::time::Duration::from_secs(4));
+        let body: Vec<u8> = (0..400_000u32)
+            .map(|i| (i.wrapping_mul(40_503) >> 8) as u8)
+            .collect();
+        let (url, hits) = stalling_server(
+            body.clone(),
+            150_000,
+            true,
+            std::time::Duration::from_secs(4),
+        );
         let to = scratch_file("slow.zip");
-        let sha = download_within(std::time::Duration::from_millis(700), &url, &to, body.len() as u64, &|_| {}, &|| false).unwrap();
+        let sha = download_within(
+            std::time::Duration::from_millis(700),
+            &url,
+            &to,
+            body.len() as u64,
+            &|_| {},
+            &|| false,
+        )
+        .unwrap();
         assert_eq!(sha, sha_of(&body));
         assert_eq!(hits.load(std::sync::atomic::Ordering::Relaxed), 3);
         let _ = std::fs::remove_file(&to);
@@ -1008,20 +1283,35 @@ mod tests {
         let (url, hits) = breaking_server(vec![9u8; 100_000], 30_000, false);
         let to = scratch_file("again.zip");
         assert!(download(&url, &to, 100_000, &|_| {}, &|| false).is_err());
-        assert_eq!(hits.load(std::sync::atomic::Ordering::Relaxed), 1 + DRY_TRIES);
+        assert_eq!(
+            hits.load(std::sync::atomic::Ordering::Relaxed),
+            1 + DRY_TRIES
+        );
         let _ = std::fs::remove_file(&to);
     }
 
     #[test]
     fn the_registry_proxy_value_turns_into_a_proxy_url() {
         // one proxy for every protocol
-        assert_eq!(proxy_url("127.0.0.1:7890").as_deref(), Some("http://127.0.0.1:7890"));
+        assert_eq!(
+            proxy_url("127.0.0.1:7890").as_deref(),
+            Some("http://127.0.0.1:7890")
+        );
         // per-protocol entries: the proxy itself is still plain HTTP
-        assert_eq!(proxy_url("http=10.0.0.2:8080;https=10.0.0.2:8080").as_deref(), Some("http://10.0.0.2:8080"));
+        assert_eq!(
+            proxy_url("http=10.0.0.2:8080;https=10.0.0.2:8080").as_deref(),
+            Some("http://10.0.0.2:8080")
+        );
         // SOCKS5, as WinINET writes it
-        assert_eq!(proxy_url("socks=10.0.0.3:1080").as_deref(), Some("socks5://10.0.0.3:1080"));
+        assert_eq!(
+            proxy_url("socks=10.0.0.3:1080").as_deref(),
+            Some("socks5://10.0.0.3:1080")
+        );
         // entries of protocols we cannot speak are skipped
-        assert_eq!(proxy_url("ftp=10.0.0.4:21;http=10.0.0.4:8080").as_deref(), Some("http://10.0.0.4:8080"));
+        assert_eq!(
+            proxy_url("ftp=10.0.0.4:21;http=10.0.0.4:8080").as_deref(),
+            Some("http://10.0.0.4:8080")
+        );
         assert!(proxy_url(";=;").is_none());
     }
 
@@ -1033,7 +1323,11 @@ mod tests {
         )
         .unwrap();
         let a = &m.addons[0];
-        assert_eq!(a.file().map(|f| f.url.ends_with(&format!("-{}.zip", arch()))), Some(true));
+        assert_eq!(
+            a.file()
+                .map(|f| f.url.ends_with(&format!("-{}.zip", arch()))),
+            Some(true)
+        );
         // a list from a later version with fields this one does not know is still read
         let later: Manifest = serde_json::from_str(r#"{"addons":[{"id":"x","name":"X","version":"1","license":"MIT","source":"s","new":1}],"more":true}"#).unwrap();
         assert!(later.addons[0].file().is_none());
@@ -1051,17 +1345,57 @@ mod tests {
         std::fs::create_dir_all(&src).unwrap();
         std::fs::write(src.join("demo.exe"), b"MZ demo").unwrap();
         let zip = tmp.join("demo.zip");
-        rf_archive::compress(&[src.join("demo.exe")], &zip, rf_archive::Format::Zip, 5, &mut |_| {}, &|| false).unwrap();
-        let sha: String = Sha256::digest(std::fs::read(&zip).unwrap()).iter().map(|b| format!("{b:02x}")).collect();
-        let mut info = AddonInfo { id: "demo".into(), name: "Demo".into(), version: "0.1.0".into(), license: "MIT".into(), source: String::new(), extension: None, files: Default::default(), experimental: false, by: None, author: None, icon: None, summary: None, description: None, usage: None, screenshots: Vec::new() };
-        info.files.insert(arch().into(), FileRef { url: zip.display().to_string(), sha256: "00".into(), size: 0 });
+        rf_archive::compress(
+            &[src.join("demo.exe")],
+            &zip,
+            rf_archive::Format::Zip,
+            5,
+            &mut |_| {},
+            &|| false,
+        )
+        .unwrap();
+        let sha: String = Sha256::digest(std::fs::read(&zip).unwrap())
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        let mut info = AddonInfo {
+            id: "demo".into(),
+            name: "Demo".into(),
+            version: "0.1.0".into(),
+            license: "MIT".into(),
+            source: String::new(),
+            extension: None,
+            files: Default::default(),
+            experimental: false,
+            by: None,
+            author: None,
+            icon: None,
+            summary: None,
+            description: None,
+            usage: None,
+            screenshots: Vec::new(),
+        };
+        info.files.insert(
+            arch().into(),
+            FileRef {
+                url: zip.display().to_string(),
+                sha256: "00".into(),
+                size: 0,
+            },
+        );
         let err = install(&info, &|_, _| {}, &|| false).unwrap_err();
         assert!(err.contains("SHA-256"), "{err}");
-        assert!(installed("demo").is_none(), "nothing installed from a wrong file");
+        assert!(
+            installed("demo").is_none(),
+            "nothing installed from a wrong file"
+        );
         info.files.get_mut(arch()).unwrap().sha256 = sha.to_uppercase();
         let got = install(&info, &|_, _| {}, &|| false).unwrap();
         assert_eq!(installed("demo"), Some(got));
-        assert!(program("demo").unwrap().ends_with("0.1.0/demo.exe") || program("demo").unwrap().ends_with(r"0.1.0\demo.exe"));
+        assert!(
+            program("demo").unwrap().ends_with("0.1.0/demo.exe")
+                || program("demo").unwrap().ends_with(r"0.1.0\demo.exe")
+        );
         // an update replaces it and the old version's folder goes
         info.version = "0.2.0".into();
         install(&info, &|_, _| {}, &|| false).unwrap();
@@ -1080,9 +1414,19 @@ mod tests {
         )
         .unwrap();
         let a = &new.addons[0];
-        assert_eq!((a.summary.as_deref(), a.description.as_deref(), a.usage.as_deref()), (Some("one line"), Some("long"), Some("how")));
+        assert_eq!(
+            (
+                a.summary.as_deref(),
+                a.description.as_deref(),
+                a.usage.as_deref()
+            ),
+            (Some("one line"), Some("long"), Some("how"))
+        );
         assert_eq!(a.screenshots.len(), 2);
-        let old: Manifest = serde_json::from_str(r#"{"addons":[{"id":"x","name":"X","version":"1.0.0","license":"MIT","source":""}]}"#).unwrap();
+        let old: Manifest = serde_json::from_str(
+            r#"{"addons":[{"id":"x","name":"X","version":"1.0.0","license":"MIT","source":""}]}"#,
+        )
+        .unwrap();
         assert!(old.addons[0].summary.is_none() && old.addons[0].screenshots.is_empty());
     }
 }

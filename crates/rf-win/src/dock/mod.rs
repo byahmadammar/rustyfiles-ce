@@ -90,10 +90,10 @@ pub mod empty_spot;
 pub mod fullscreen;
 pub mod gaps;
 pub mod grow;
-pub mod hyperisland;
 pub mod grow_panels;
 pub mod hit;
 pub mod hover;
+pub mod hyperisland;
 pub mod icon_shadow;
 pub mod iconload;
 pub mod iconpick;
@@ -111,10 +111,13 @@ pub mod ownpins;
 pub mod panel;
 pub mod pinorder;
 pub mod pins;
+pub mod power;
 pub mod preview;
 pub mod recents;
-pub mod power;
 pub mod resample;
+pub mod size;
+pub mod size_live;
+pub mod spring;
 pub mod startapps;
 pub mod startdrag;
 pub mod startkeys;
@@ -125,9 +128,6 @@ pub mod startpins;
 pub mod startrecent;
 pub mod startuser;
 pub mod status_order;
-pub mod size;
-pub mod spring;
-pub mod size_live;
 pub mod system;
 pub mod taskmgr;
 pub mod thin;
@@ -141,7 +141,9 @@ pub mod winops;
 pub mod zoomwatch;
 
 pub use layout::{Islands, Rect, Widths};
-pub use model::{ClickAction, DockApp, DockItem, HiddenPlaces, IconSource, Launch, PinnedApp, Place};
+pub use model::{
+    ClickAction, DockApp, DockItem, HiddenPlaces, IconSource, Launch, PinnedApp, Place,
+};
 pub use system::{DockSystem, MonitorInfo, SystemEvent, primary_monitor};
 
 /// The window in front for the click decision: its root owner (a dialog of an app counts as that app being in front), 0 when none.
@@ -151,7 +153,8 @@ pub use system::{DockSystem, MonitorInfo, SystemEvent, primary_monitor};
 /// is the app that is in front: without this the dock lit no app for a moment when WeChat embedded a page and the page took the focus
 /// (issue: the front indicator went out and came back; Windows' taskbar does not blink there).
 pub fn foreground_root() -> isize {
-    root_in_front(unsafe { windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow() }).0 as isize
+    root_in_front(unsafe { windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow() }).0
+        as isize
 }
 
 /// [`foreground_root`] as a function of the window in front, with its root owner and root read: [`choose_root`] decides.
@@ -166,12 +169,20 @@ fn root_in_front(fg: windows::Win32::Foundation::HWND) -> windows::Win32::Founda
 }
 
 /// The window that stands for the one in front, from its root owner and its root. Pure.
-fn choose_root(fg: windows::Win32::Foundation::HWND, owner: windows::Win32::Foundation::HWND, root: windows::Win32::Foundation::HWND) -> windows::Win32::Foundation::HWND {
+fn choose_root(
+    fg: windows::Win32::Foundation::HWND,
+    owner: windows::Win32::Foundation::HWND,
+    root: windows::Win32::Foundation::HWND,
+) -> windows::Win32::Foundation::HWND {
     let owner = if owner.0.is_null() { fg } else { owner };
     let root = if root.0.is_null() { fg } else { root };
     // (an owned dialog's root owner is its app and its root itself: keep the owner; only an ownerless window that is in a parent chain
     // answers itself as root owner and another window as root)
-    if owner == fg && root != fg { root } else { owner }
+    if owner == fg && root != fg {
+        root
+    } else {
+        owner
+    }
 }
 
 #[cfg(test)]
@@ -185,9 +196,21 @@ mod tests {
 
     #[test]
     fn the_window_in_front_is_its_root_owner_or_the_window_it_is_embedded_in() {
-        assert_eq!(choose_root(h(1), h(1), h(1)), h(1), "a plain window stands for itself");
-        assert_eq!(choose_root(h(2), h(1), h(2)), h(1), "a dialog stands for the app that owns it");
-        assert_eq!(choose_root(h(2), h(2), h(1)), h(1), "an embedded view stands for the window that hosts it");
+        assert_eq!(
+            choose_root(h(1), h(1), h(1)),
+            h(1),
+            "a plain window stands for itself"
+        );
+        assert_eq!(
+            choose_root(h(2), h(1), h(2)),
+            h(1),
+            "a dialog stands for the app that owns it"
+        );
+        assert_eq!(
+            choose_root(h(2), h(2), h(1)),
+            h(1),
+            "an embedded view stands for the window that hosts it"
+        );
         assert_eq!(choose_root(h(0), h(0), h(0)), h(0), "nothing in front");
     }
 }

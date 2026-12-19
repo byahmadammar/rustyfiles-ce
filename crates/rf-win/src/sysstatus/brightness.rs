@@ -23,14 +23,25 @@
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, channel};
 
-use windows::Win32::Devices::Display::{DISPLAY_BRIGHTNESS, IOCTL_VIDEO_QUERY_DISPLAY_BRIGHTNESS, IOCTL_VIDEO_SET_DISPLAY_BRIGHTNESS};
-use windows::Win32::Devices::Display::{DestroyPhysicalMonitors, GetMonitorBrightness, GetNumberOfPhysicalMonitorsFromHMONITOR, GetPhysicalMonitorsFromHMONITOR, PHYSICAL_MONITOR, SetMonitorBrightness};
+use windows::Win32::Devices::Display::{
+    DISPLAY_BRIGHTNESS, IOCTL_VIDEO_QUERY_DISPLAY_BRIGHTNESS, IOCTL_VIDEO_SET_DISPLAY_BRIGHTNESS,
+};
+use windows::Win32::Devices::Display::{
+    DestroyPhysicalMonitors, GetMonitorBrightness, GetNumberOfPhysicalMonitorsFromHMONITOR,
+    GetPhysicalMonitorsFromHMONITOR, PHYSICAL_MONITOR, SetMonitorBrightness,
+};
 use windows::Win32::Devices::Display::{GetVCPFeatureAndVCPFeatureReply, SetVCPFeature};
-use windows::Win32::Foundation::{CloseHandle, GENERIC_READ, GENERIC_WRITE, HANDLE, LPARAM, POINT, RECT};
-use windows::Win32::Storage::FileSystem::{CreateFileW, FILE_FLAGS_AND_ATTRIBUTES, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING};
+use windows::Win32::Foundation::{
+    CloseHandle, GENERIC_READ, GENERIC_WRITE, HANDLE, LPARAM, POINT, RECT,
+};
+use windows::Win32::Graphics::Gdi::{
+    EnumDisplayMonitors, HDC, HMONITOR, MONITOR_DEFAULTTOPRIMARY, MonitorFromPoint,
+};
+use windows::Win32::Storage::FileSystem::{
+    CreateFileW, FILE_FLAGS_AND_ATTRIBUTES, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
+};
 use windows::Win32::System::IO::DeviceIoControl;
 use windows::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
-use windows::Win32::Graphics::Gdi::{EnumDisplayMonitors, HDC, HMONITOR, MONITOR_DEFAULTTOPRIMARY, MonitorFromPoint};
 use windows::core::BOOL;
 
 use super::{Shared, Subscription, init_mta};
@@ -70,7 +81,11 @@ pub fn from_fraction(min: u32, max: u32, fraction: f32) -> u32 {
     if max <= min {
         return min;
     }
-    let f = if fraction.is_nan() { 0.0 } else { fraction.clamp(0.0, 1.0) };
+    let f = if fraction.is_nan() {
+        0.0
+    } else {
+        fraction.clamp(0.0, 1.0)
+    };
     min + (f * (max - min) as f32).round() as u32
 }
 
@@ -101,12 +116,20 @@ pub fn open(callback: impl Fn(&BrightnessSnapshot) + Send + 'static) -> Brightne
     let queue = Shared::<u32>::new();
     let (tx, rx) = channel::<Msg>();
     let q = queue.clone();
-    let spawned = std::thread::Builder::new().name("rf-brightness".into()).spawn(move || work(rx, q, callback));
+    let spawned = std::thread::Builder::new()
+        .name("rf-brightness".into())
+        .spawn(move || work(rx, q, callback));
     if let Err(e) = spawned {
         log::warn!("brightness: the thread did not start: {e}");
     }
     let quit = tx.clone();
-    Brightness { queue, wake: tx, _end: Subscription::new(move || { let _ = quit.send(Msg::Quit); }) }
+    Brightness {
+        queue,
+        wake: tx,
+        _end: Subscription::new(move || {
+            let _ = quit.send(Msg::Quit);
+        }),
+    }
 }
 
 /// Reads once on the calling thread (a probe). Blocks for as long as the monitor takes (and a few tries, see [`TRIES`]).
@@ -134,7 +157,10 @@ fn first_reading() -> (Option<Monitors>, BrightnessSnapshot) {
         if snap.available {
             break;
         }
-        log::debug!("brightness: no answer from the monitor (try {} of {TRIES})", attempt + 1);
+        log::debug!(
+            "brightness: no answer from the monitor (try {} of {TRIES})",
+            attempt + 1
+        );
     }
     (monitors, snap)
 }
@@ -143,7 +169,9 @@ fn work(rx: Receiver<Msg>, queue: Arc<Shared<u32>>, callback: impl Fn(&Brightnes
     init_mta();
     let (monitors, snap) = first_reading();
     callback(&snap);
-    let Some(m) = monitors.filter(|_| snap.available) else { return };
+    let Some(m) = monitors.filter(|_| snap.available) else {
+        return;
+    };
     while let Ok(msg) = rx.recv() {
         if matches!(msg, Msg::Quit) {
             break;
@@ -179,12 +207,22 @@ impl Screens {
 
 /// The displays in the order of the panel's rows: the primary one first, the others as Windows lists them.
 pub fn primary_first<T: PartialEq + Copy>(all: Vec<T>, primary: T) -> Vec<T> {
-    let mut out: Vec<T> = all.iter().copied().filter(|m| *m == primary).take(1).collect();
+    let mut out: Vec<T> = all
+        .iter()
+        .copied()
+        .filter(|m| *m == primary)
+        .take(1)
+        .collect();
     out.extend(all.into_iter().filter(|m| *m != primary));
     out
 }
 
-unsafe extern "system" fn collect_display(monitor: HMONITOR, _: HDC, _: *mut RECT, list: LPARAM) -> BOOL {
+unsafe extern "system" fn collect_display(
+    monitor: HMONITOR,
+    _: HDC,
+    _: *mut RECT,
+    list: LPARAM,
+) -> BOOL {
     // SAFETY: `list` is the vector `displays` passes for the time of the call
     unsafe { (*(list.0 as *mut Vec<isize>)).push(monitor.0 as isize) };
     BOOL(1)
@@ -193,7 +231,12 @@ unsafe extern "system" fn collect_display(monitor: HMONITOR, _: HDC, _: *mut REC
 fn displays() -> Vec<isize> {
     let mut all: Vec<isize> = Vec::new();
     let primary = unsafe {
-        let _ = EnumDisplayMonitors(None, None, Some(collect_display), LPARAM(&mut all as *mut Vec<isize> as isize));
+        let _ = EnumDisplayMonitors(
+            None,
+            None,
+            Some(collect_display),
+            LPARAM(&mut all as *mut Vec<isize> as isize),
+        );
         MonitorFromPoint(POINT { x: 0, y: 0 }, MONITOR_DEFAULTTOPRIMARY).0 as isize
     };
     primary_first(all, primary)
@@ -209,24 +252,69 @@ pub fn lcd_level(on_mains: u8, on_battery: u8, mains_now: bool) -> u32 {
 
 impl Lcd {
     fn open() -> Option<Lcd> {
-        unsafe { CreateFileW(windows::core::w!(r"\\.\LCD"), (GENERIC_READ | GENERIC_WRITE).0, FILE_SHARE_READ | FILE_SHARE_WRITE, None, OPEN_EXISTING, FILE_FLAGS_AND_ATTRIBUTES(0), None) }.ok().map(Lcd)
+        unsafe {
+            CreateFileW(
+                windows::core::w!(r"\\.\LCD"),
+                (GENERIC_READ | GENERIC_WRITE).0,
+                FILE_SHARE_READ | FILE_SHARE_WRITE,
+                None,
+                OPEN_EXISTING,
+                FILE_FLAGS_AND_ATTRIBUTES(0),
+                None,
+            )
+        }
+        .ok()
+        .map(Lcd)
     }
 
     fn read(&self) -> Option<BrightnessSnapshot> {
         let (mut levels, mut got) = (DISPLAY_BRIGHTNESS::default(), 0u32);
-        unsafe { DeviceIoControl(self.0, IOCTL_VIDEO_QUERY_DISPLAY_BRIGHTNESS, None, 0, Some(&mut levels as *mut _ as *mut _), size_of::<DISPLAY_BRIGHTNESS>() as u32, Some(&mut got), None) }.ok()?;
+        unsafe {
+            DeviceIoControl(
+                self.0,
+                IOCTL_VIDEO_QUERY_DISPLAY_BRIGHTNESS,
+                None,
+                0,
+                Some(&mut levels as *mut _ as *mut _),
+                size_of::<DISPLAY_BRIGHTNESS>() as u32,
+                Some(&mut got),
+                None,
+            )
+        }
+        .ok()?;
         let mut power = SYSTEM_POWER_STATUS::default();
         let mains = unsafe { GetSystemPowerStatus(&mut power) }.is_ok() && power.ACLineStatus == 1;
-        Some(BrightnessSnapshot { available: true, min: 0, value: lcd_level(levels.ucACBrightness, levels.ucDCBrightness, mains), max: 100 })
+        Some(BrightnessSnapshot {
+            available: true,
+            min: 0,
+            value: lcd_level(levels.ucACBrightness, levels.ucDCBrightness, mains),
+            max: 100,
+        })
     }
 
     /// Sets the level for both ways of running (as Windows' own slider does).
     fn write(&self, value: u32) {
         const BOTH: u8 = 3;
         let level = value.min(100) as u8;
-        let (levels, mut got) = (DISPLAY_BRIGHTNESS { ucDisplayPolicy: BOTH, ucACBrightness: level, ucDCBrightness: level }, 0u32);
+        let (levels, mut got) = (
+            DISPLAY_BRIGHTNESS {
+                ucDisplayPolicy: BOTH,
+                ucACBrightness: level,
+                ucDCBrightness: level,
+            },
+            0u32,
+        );
         unsafe {
-            let _ = DeviceIoControl(self.0, IOCTL_VIDEO_SET_DISPLAY_BRIGHTNESS, Some(&levels as *const _ as *const _), size_of::<DISPLAY_BRIGHTNESS>() as u32, None, 0, Some(&mut got), None);
+            let _ = DeviceIoControl(
+                self.0,
+                IOCTL_VIDEO_SET_DISPLAY_BRIGHTNESS,
+                Some(&levels as *const _ as *const _),
+                size_of::<DISPLAY_BRIGHTNESS>() as u32,
+                None,
+                0,
+                Some(&mut got),
+                None,
+            );
         }
     }
 }
@@ -245,42 +333,60 @@ pub fn open_all(callback: impl Fn(&[BrightnessSnapshot]) + Send + 'static) -> Sc
     let queue = Arc::new(std::sync::Mutex::new(Vec::new()));
     let (tx, rx) = channel::<Msg>();
     let q = queue.clone();
-    let spawned = std::thread::Builder::new().name("rf-brightness".into()).spawn(move || {
-        init_mta();
-        // (each display gets the tries of the first reading: `TRIES`)
-        // (a laptop's own panel first, when it answers; then the displays that are asked over DDC/CI)
-        let lcd = Lcd::open().and_then(|l| l.read().map(|s| (l, s)));
-        let opened: Vec<(Option<Monitors>, BrightnessSnapshot)> = displays().into_iter().map(|d| reading_of(|| Monitors::of(HMONITOR(d as *mut _)))).collect();
-        let snaps: Vec<BrightnessSnapshot> = lcd.iter().map(|(_, s)| *s).chain(opened.iter().map(|(_, s)| *s)).collect();
-        let first_ddc = usize::from(lcd.is_some());
-        callback(&snaps);
-        if !snaps.iter().any(|s| s.available) {
-            return;
-        }
-        while let Ok(msg) = rx.recv() {
-            if matches!(msg, Msg::Quit) {
-                break;
+    let spawned = std::thread::Builder::new()
+        .name("rf-brightness".into())
+        .spawn(move || {
+            init_mta();
+            // (each display gets the tries of the first reading: `TRIES`)
+            // (a laptop's own panel first, when it answers; then the displays that are asked over DDC/CI)
+            let lcd = Lcd::open().and_then(|l| l.read().map(|s| (l, s)));
+            let opened: Vec<(Option<Monitors>, BrightnessSnapshot)> = displays()
+                .into_iter()
+                .map(|d| reading_of(|| Monitors::of(HMONITOR(d as *mut _))))
+                .collect();
+            let snaps: Vec<BrightnessSnapshot> = lcd
+                .iter()
+                .map(|(_, s)| *s)
+                .chain(opened.iter().map(|(_, s)| *s))
+                .collect();
+            let first_ddc = usize::from(lcd.is_some());
+            callback(&snaps);
+            if !snaps.iter().any(|s| s.available) {
+                return;
             }
-            let asked: Vec<Option<u32>> = q.lock().map(|mut q| q.iter_mut().map(Option::take).collect()).unwrap_or_default();
-            for (i, v) in asked.into_iter().enumerate() {
-                let Some(v) = v else { continue };
-                if i < first_ddc {
-                    if let Some((panel, snap)) = &lcd {
-                        panel.write(v.clamp(snap.min, snap.max));
+            while let Ok(msg) = rx.recv() {
+                if matches!(msg, Msg::Quit) {
+                    break;
+                }
+                let asked: Vec<Option<u32>> = q
+                    .lock()
+                    .map(|mut q| q.iter_mut().map(Option::take).collect())
+                    .unwrap_or_default();
+                for (i, v) in asked.into_iter().enumerate() {
+                    let Some(v) = v else { continue };
+                    if i < first_ddc {
+                        if let Some((panel, snap)) = &lcd {
+                            panel.write(v.clamp(snap.min, snap.max));
+                        }
+                    } else if let Some((Some(m), snap)) = opened.get(i - first_ddc)
+                        && snap.available
+                    {
+                        m.write(v.clamp(snap.min, snap.max));
                     }
-                } else if let Some((Some(m), snap)) = opened.get(i - first_ddc)
-                    && snap.available
-                {
-                    m.write(v.clamp(snap.min, snap.max));
                 }
             }
-        }
-    });
+        });
     if let Err(e) = spawned {
         log::warn!("brightness: the thread did not start: {e}");
     }
     let quit = tx.clone();
-    Screens { queue, wake: tx, _end: Subscription::new(move || { let _ = quit.send(Msg::Quit); }) }
+    Screens {
+        queue,
+        wake: tx,
+        _end: Subscription::new(move || {
+            let _ = quit.send(Msg::Quit);
+        }),
+    }
 }
 
 /// A display and its brightness, with the tries of a first reading.
@@ -336,7 +442,11 @@ impl Monitors {
             }
             let mut all = vec![PHYSICAL_MONITOR::default(); n as usize];
             GetPhysicalMonitorsFromHMONITOR(hmon, &mut all).ok()?;
-            Some(Monitors { all, answered: Default::default(), last_write: Default::default() })
+            Some(Monitors {
+                all,
+                answered: Default::default(),
+                last_write: Default::default(),
+            })
         }
     }
 
@@ -347,17 +457,39 @@ impl Monitors {
             let handle = m.hPhysicalMonitor;
             let (mut cur, mut max) = (0u32, 0u32);
             // (a nonzero return is success)
-            if unsafe { GetVCPFeatureAndVCPFeatureReply(handle, VCP_LUMINANCE, None, &mut cur, Some(&mut max)) } != 0 && max > 0 {
+            if unsafe {
+                GetVCPFeatureAndVCPFeatureReply(
+                    handle,
+                    VCP_LUMINANCE,
+                    None,
+                    &mut cur,
+                    Some(&mut max),
+                )
+            } != 0
+                && max > 0
+            {
                 self.answered.set(Some((i, true)));
-                return Some(BrightnessSnapshot { available: true, min: 0, value: cur.min(max), max });
+                return Some(BrightnessSnapshot {
+                    available: true,
+                    min: 0,
+                    value: cur.min(max),
+                    max,
+                });
             }
         }
         for (i, m) in self.all.iter().enumerate() {
             let handle = m.hPhysicalMonitor;
             let (mut min, mut cur, mut max) = (0u32, 0u32, 0u32);
-            if unsafe { GetMonitorBrightness(handle, &mut min, &mut cur, &mut max) } != 0 && max > min {
+            if unsafe { GetMonitorBrightness(handle, &mut min, &mut cur, &mut max) } != 0
+                && max > min
+            {
                 self.answered.set(Some((i, false)));
-                return Some(BrightnessSnapshot { available: true, min, value: cur, max });
+                return Some(BrightnessSnapshot {
+                    available: true,
+                    min,
+                    value: cur,
+                    max,
+                });
             }
         }
         None
@@ -365,9 +497,15 @@ impl Monitors {
 
     /// Sets the monitor that answered the reading, the way it answered, after the gap since the last write.
     fn write(&self, value: u32) {
-        let Some((i, direct)) = self.answered.get() else { return };
+        let Some((i, direct)) = self.answered.get() else {
+            return;
+        };
         let Some(m) = self.all.get(i) else { return };
-        if let Some(wait) = self.last_write.get().and_then(|t| WRITE_GAP.checked_sub(t.elapsed())) {
+        if let Some(wait) = self
+            .last_write
+            .get()
+            .and_then(|t| WRITE_GAP.checked_sub(t.elapsed()))
+        {
             std::thread::sleep(wait);
         }
         let handle = m.hPhysicalMonitor;
@@ -398,14 +536,22 @@ mod tests {
     fn a_laptops_panel_shows_the_level_of_how_it_runs_now() {
         assert_eq!(lcd_level(80, 40, true), 80);
         assert_eq!(lcd_level(80, 40, false), 40);
-        assert_eq!(lcd_level(250, 0, true), 100, "a level past the top is the top");
+        assert_eq!(
+            lcd_level(250, 0, true),
+            100,
+            "a level past the top is the top"
+        );
     }
 
     #[test]
     fn the_primary_display_is_the_first_row_and_the_others_keep_their_order() {
         assert_eq!(primary_first(vec![7, 3, 9], 3), [3, 7, 9]);
         assert_eq!(primary_first(vec![3, 7, 9], 3), [3, 7, 9]);
-        assert_eq!(primary_first(vec![7, 9], 3), [7, 9], "a primary that is not listed adds nothing");
+        assert_eq!(
+            primary_first(vec![7, 9], 3),
+            [7, 9],
+            "a primary that is not listed adds nothing"
+        );
         assert_eq!(primary_first(Vec::<i32>::new(), 3), Vec::<i32>::new());
     }
 
@@ -417,20 +563,35 @@ mod tests {
         let screens = open_all(move |list| {
             let _ = tx.send(list.to_vec());
         });
-        let list = rx.recv_timeout(std::time::Duration::from_secs(8)).expect("a reading");
+        let list = rx
+            .recv_timeout(std::time::Duration::from_secs(8))
+            .expect("a reading");
         drop(screens);
-        println!("displays {} answering {}", list.len(), list.iter().filter(|s| s.available).count());
+        println!(
+            "displays {} answering {}",
+            list.len(),
+            list.iter().filter(|s| s.available).count()
+        );
     }
 
     #[test]
     fn the_slider_and_the_monitors_range_map_both_ways() {
         // the two monitors measured on the development machine answered 0..=100; others use other ranges
         for (min, max) in [(0u32, 100u32), (10, 90), (0, 255), (5, 6)] {
-            let s = |value| BrightnessSnapshot { available: true, min, value, max };
+            let s = |value| BrightnessSnapshot {
+                available: true,
+                min,
+                value,
+                max,
+            };
             assert_eq!(s(min).fraction(), 0.0);
             assert_eq!(s(max).fraction(), 1.0);
             for v in min..=max {
-                assert_eq!(s(0).value_at(s(v).fraction()), v, "range {min}..={max}, value {v}");
+                assert_eq!(
+                    s(0).value_at(s(v).fraction()),
+                    v,
+                    "range {min}..={max}, value {v}"
+                );
             }
         }
     }

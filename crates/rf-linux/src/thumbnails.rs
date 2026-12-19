@@ -18,21 +18,29 @@ use crate::thumbs::Bgra;
 // Pictures
 // ---------------------------------------------------------------------------------------------------------------------
 
-pub const DECODABLE: &[&str] = &["png", "jpg", "jpeg", "jpe", "jfif", "gif", "webp", "bmp", "ico", "tif", "tiff", "qoi"];
+pub const DECODABLE: &[&str] = &[
+    "png", "jpg", "jpeg", "jpe", "jfif", "gif", "webp", "bmp", "ico", "tif", "tiff", "qoi",
+];
 
 pub fn decodable(path: &Path) -> bool {
     ext_of(path).is_some_and(|e| DECODABLE.contains(&e.as_str()))
 }
 
 fn ext_of(path: &Path) -> Option<String> {
-    path.extension().and_then(|e| e.to_str()).map(|e| e.to_ascii_lowercase())
+    path.extension()
+        .and_then(|e| e.to_str())
+        .map(|e| e.to_ascii_lowercase())
 }
 
 /// The picture, turned the way its EXIF says, as RGBA.
 pub fn open_oriented(path: &Path) -> anyhow::Result<image::RgbaImage> {
     use image::ImageDecoder;
-    let mut decoder = image::ImageReader::open(path)?.with_guessed_format()?.into_decoder()?;
-    let orientation = decoder.orientation().unwrap_or(image::metadata::Orientation::NoTransforms);
+    let mut decoder = image::ImageReader::open(path)?
+        .with_guessed_format()?
+        .into_decoder()?;
+    let orientation = decoder
+        .orientation()
+        .unwrap_or(image::metadata::Orientation::NoTransforms);
     let mut img = image::DynamicImage::from_decoder(decoder)?;
     img.apply_orientation(orientation);
     Ok(img.into_rgba8())
@@ -46,7 +54,10 @@ pub fn fit(img: image::RgbaImage, max_side: u32) -> image::RgbaImage {
         return img;
     }
     let scale = max_side as f64 / longest as f64;
-    let (nw, nh) = (((w as f64 * scale).round() as u32).max(1), ((h as f64 * scale).round() as u32).max(1));
+    let (nw, nh) = (
+        ((w as f64 * scale).round() as u32).max(1),
+        ((h as f64 * scale).round() as u32).max(1),
+    );
     // `thumbnail` is image's fast box-filter resize, made for exactly this
     image::imageops::thumbnail(&img, nw, nh)
 }
@@ -56,7 +67,11 @@ pub fn to_bgra(img: &image::RgbaImage) -> Bgra {
     for px in data.chunks_exact_mut(4) {
         px.swap(0, 2);
     }
-    Bgra { width: img.width(), height: img.height(), data }
+    Bgra {
+        width: img.width(),
+        height: img.height(),
+        data,
+    }
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -65,7 +80,10 @@ pub fn to_bgra(img: &image::RgbaImage) -> Bgra {
 
 /// `$XDG_CACHE_HOME/thumbnails`, or `~/.cache/thumbnails`.
 fn cache_root() -> Option<PathBuf> {
-    std::env::var_os("XDG_CACHE_HOME").map(PathBuf::from).or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".cache"))).map(|c| c.join("thumbnails"))
+    std::env::var_os("XDG_CACHE_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".cache")))
+        .map(|c| c.join("thumbnails"))
 }
 
 /// The cache's size folder for a wanted size, and its pixel size.
@@ -85,11 +103,21 @@ fn md5_hex(s: &str) -> String {
 }
 
 fn mtime_secs(path: &Path) -> Option<u64> {
-    std::fs::metadata(path).ok()?.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok().map(|d| d.as_secs())
+    std::fs::metadata(path)
+        .ok()?
+        .modified()
+        .ok()?
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()
+        .map(|d| d.as_secs())
 }
 
 fn cache_file(root: &Path, path: &Path, size: u32) -> Option<(PathBuf, String)> {
-    let abs = if path.is_absolute() { path.to_path_buf() } else { std::env::current_dir().ok()?.join(path) };
+    let abs = if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        std::env::current_dir().ok()?.join(path)
+    };
     let uri = uri_of(&abs);
     let (dir, _) = bucket(size);
     Some((root.join(dir).join(format!("{}.png", md5_hex(&uri))), uri))
@@ -102,21 +130,40 @@ fn read_cached(root: &Path, path: &Path, size: u32) -> Option<image::RgbaImage> 
     let (_, px) = bucket(size);
     for s in [px, 256, 512, 1024].into_iter().filter(|s| *s >= px) {
         let (file, _) = cache_file(root, path, s)?;
-        let Ok(f) = std::fs::File::open(&file) else { continue };
+        let Ok(f) = std::fs::File::open(&file) else {
+            continue;
+        };
         let decoder = png::Decoder::new(std::io::BufReader::new(f));
-        let Ok(mut reader) = decoder.read_info() else { continue };
-        let mtime = reader.info().uncompressed_latin1_text.iter().find(|t| t.keyword == "Thumb::MTime").and_then(|t| t.text.parse::<u64>().ok());
+        let Ok(mut reader) = decoder.read_info() else {
+            continue;
+        };
+        let mtime = reader
+            .info()
+            .uncompressed_latin1_text
+            .iter()
+            .find(|t| t.keyword == "Thumb::MTime")
+            .and_then(|t| t.text.parse::<u64>().ok());
         if mtime != Some(want) {
             continue;
         }
-        let Some(buf_size) = reader.output_buffer_size() else { continue };
+        let Some(buf_size) = reader.output_buffer_size() else {
+            continue;
+        };
         let mut buf = vec![0; buf_size];
-        let Ok(info) = reader.next_frame(&mut buf) else { continue };
+        let Ok(info) = reader.next_frame(&mut buf) else {
+            continue;
+        };
         buf.truncate(info.buffer_size());
         let rgba: Vec<u8> = match info.color_type {
             png::ColorType::Rgba => buf,
-            png::ColorType::Rgb => buf.chunks_exact(3).flat_map(|p| [p[0], p[1], p[2], 255]).collect(),
-            png::ColorType::GrayscaleAlpha => buf.chunks_exact(2).flat_map(|p| [p[0], p[0], p[0], p[1]]).collect(),
+            png::ColorType::Rgb => buf
+                .chunks_exact(3)
+                .flat_map(|p| [p[0], p[1], p[2], 255])
+                .collect(),
+            png::ColorType::GrayscaleAlpha => buf
+                .chunks_exact(2)
+                .flat_map(|p| [p[0], p[0], p[0], p[1]])
+                .collect(),
             png::ColorType::Grayscale => buf.iter().flat_map(|&g| [g, g, g, 255]).collect(),
             _ => continue,
         };
@@ -130,7 +177,9 @@ fn read_cached(root: &Path, path: &Path, size: u32) -> Option<image::RgbaImage> 
 
 /// Writes the thumbnail the way the spec asks (a temporary file renamed over, mode 0600, with its URI and mtime).
 fn write_cached(root: &Path, path: &Path, size: u32, img: &image::RgbaImage) {
-    let (Some((file, uri)), Some(mtime)) = (cache_file(root, path, size), mtime_secs(path)) else { return };
+    let (Some((file, uri)), Some(mtime)) = (cache_file(root, path, size), mtime_secs(path)) else {
+        return;
+    };
     // the cache's own folder holds nothing worth a thumbnail of a thumbnail
     if path.starts_with(root) {
         return;
@@ -139,10 +188,19 @@ fn write_cached(root: &Path, path: &Path, size: u32, img: &image::RgbaImage) {
     if std::fs::create_dir_all(dir).is_err() {
         return;
     }
-    let tmp = dir.join(format!(".{}.{}.tmp", file.file_name().unwrap_or_default().to_string_lossy(), std::process::id()));
+    let tmp = dir.join(format!(
+        ".{}.{}.tmp",
+        file.file_name().unwrap_or_default().to_string_lossy(),
+        std::process::id()
+    ));
     let ok = (|| -> anyhow::Result<()> {
         use std::os::unix::fs::OpenOptionsExt;
-        let f = std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&tmp)?;
+        let f = std::fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .mode(0o600)
+            .open(&tmp)?;
         let mut enc = png::Encoder::new(std::io::BufWriter::new(f), img.width(), img.height());
         enc.set_color(png::ColorType::Rgba);
         enc.set_depth(png::BitDepth::Eight);
@@ -175,7 +233,9 @@ fn write_cached(root: &Path, path: &Path, size: u32, img: &image::RgbaImage) {
 /// (a link put there by another user) and a thumbnailer would then write through it.
 fn private_dir() -> Option<PathBuf> {
     use std::os::unix::fs::{DirBuilderExt, MetadataExt};
-    let base = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
+    let base = std::env::var_os("XDG_RUNTIME_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir);
     let dir = base.join(format!("rf-thumbs-{}", unsafe { libc::getuid() }));
     let _ = std::fs::DirBuilder::new().mode(0o700).create(&dir);
     let m = std::fs::symlink_metadata(&dir).ok()?;
@@ -192,7 +252,8 @@ fn data_dirs() -> Vec<PathBuf> {
     if let Some(d) = dirs::data_dir() {
         v.push(d);
     }
-    let sys = std::env::var("XDG_DATA_DIRS").unwrap_or_else(|_| "/usr/local/share:/usr/share".into());
+    let sys =
+        std::env::var("XDG_DATA_DIRS").unwrap_or_else(|_| "/usr/local/share:/usr/share".into());
     v.extend(sys.split(':').filter(|s| !s.is_empty()).map(PathBuf::from));
     v
 }
@@ -202,15 +263,23 @@ fn thumbnailers() -> &'static [Thumbnailer] {
     T.get_or_init(|| {
         let mut out = Vec::new();
         for d in data_dirs() {
-            let Ok(rd) = std::fs::read_dir(d.join("thumbnailers")) else { continue };
+            let Ok(rd) = std::fs::read_dir(d.join("thumbnailers")) else {
+                continue;
+            };
             for e in rd.flatten() {
-                let Ok(text) = std::fs::read_to_string(e.path()) else { continue };
+                let Ok(text) = std::fs::read_to_string(e.path()) else {
+                    continue;
+                };
                 let (mut exec, mut mimes) = (String::new(), Vec::new());
                 for line in text.lines() {
                     if let Some(v) = line.strip_prefix("Exec=") {
                         exec = v.trim().to_string();
                     } else if let Some(v) = line.strip_prefix("MimeType=") {
-                        mimes = v.split(';').filter(|m| !m.is_empty()).map(str::to_string).collect();
+                        mimes = v
+                            .split(';')
+                            .filter(|m| !m.is_empty())
+                            .map(str::to_string)
+                            .collect();
                     }
                 }
                 if !exec.is_empty() && !mimes.is_empty() {
@@ -224,18 +293,22 @@ fn thumbnailers() -> &'static [Thumbnailer] {
 
 /// Extension to MIME type, from the shared MIME database's glob list (read once).
 pub fn mime_of(path: &Path) -> Option<&'static str> {
-    static GLOBS: std::sync::OnceLock<std::collections::HashMap<String, String>> = std::sync::OnceLock::new();
+    static GLOBS: std::sync::OnceLock<std::collections::HashMap<String, String>> =
+        std::sync::OnceLock::new();
     let map = GLOBS.get_or_init(|| {
         let mut m = std::collections::HashMap::new();
         for d in data_dirs().into_iter().rev() {
-            let Ok(text) = std::fs::read_to_string(d.join("mime/globs2")) else { continue };
+            let Ok(text) = std::fs::read_to_string(d.join("mime/globs2")) else {
+                continue;
+            };
             for line in text.lines().filter(|l| !l.starts_with('#')) {
                 let mut parts = line.splitn(3, ':');
                 let (_, mime, glob) = (parts.next(), parts.next(), parts.next());
                 if let (Some(mime), Some(glob)) = (mime, glob) {
                     if let Some(ext) = glob.split(':').next().and_then(|g| g.strip_prefix("*.")) {
                         if !ext.contains(['*', '[', '?']) {
-                            m.entry(ext.to_ascii_lowercase()).or_insert_with(|| mime.to_string());
+                            m.entry(ext.to_ascii_lowercase())
+                                .or_insert_with(|| mime.to_string());
                         }
                     }
                 }
@@ -247,12 +320,18 @@ pub fn mime_of(path: &Path) -> Option<&'static str> {
 }
 
 pub fn has_system_thumbnailer(path: &Path) -> bool {
-    mime_of(path).is_some_and(|m| thumbnailers().iter().any(|t| t.mimes.iter().any(|x| x == m)))
+    mime_of(path).is_some_and(|m| {
+        thumbnailers()
+            .iter()
+            .any(|t| t.mimes.iter().any(|x| x == m))
+    })
 }
 
 fn run_thumbnailer(path: &Path, px: u32) -> Option<image::RgbaImage> {
     let mime = mime_of(path)?;
-    let t = thumbnailers().iter().find(|t| t.mimes.iter().any(|x| x == mime))?;
+    let t = thumbnailers()
+        .iter()
+        .find(|t| t.mimes.iter().any(|x| x == mime))?;
     let out = private_dir()?.join(format!("{}-{:x}.png", std::process::id(), {
         use std::hash::{Hash, Hasher};
         let mut h = std::collections::hash_map::DefaultHasher::new();
@@ -263,17 +342,29 @@ fn run_thumbnailer(path: &Path, px: u32) -> Option<image::RgbaImage> {
     let args: Vec<String> = split_args(&t.exec)
         .into_iter()
         .map(|a| {
-            a.replace("%i", &path.to_string_lossy()).replace("%u", &uri).replace("%o", &out.to_string_lossy()).replace("%s", &px.to_string()).replace("%%", "%")
+            a.replace("%i", &path.to_string_lossy())
+                .replace("%u", &uri)
+                .replace("%o", &out.to_string_lossy())
+                .replace("%s", &px.to_string())
+                .replace("%%", "%")
         })
         .collect();
     let (prog, rest) = args.split_first()?;
-    let mut child = Command::new(prog).args(rest).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().ok()?;
+    let mut child = Command::new(prog)
+        .args(rest)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
     // a thumbnailer that hangs (a broken file) is given up on: the worker is not held for longer
     let start = std::time::Instant::now();
     loop {
         match child.try_wait() {
             Ok(Some(_)) => break,
-            Ok(None) if start.elapsed() < Duration::from_secs(10) => std::thread::sleep(Duration::from_millis(15)),
+            Ok(None) if start.elapsed() < Duration::from_secs(10) => {
+                std::thread::sleep(Duration::from_millis(15))
+            }
             _ => {
                 let _ = child.kill();
                 let _ = child.wait();
@@ -353,7 +444,9 @@ fn thumbnail_in(root: &Path, path: &Path, size: u32) -> Option<Bgra> {
     let made = if decodable(path) {
         open_oriented(path).ok().map(|i| fit(i, px))
     } else if has_system_thumbnailer(path) {
-        run_thumbnailer(path, px).map(|i| fit(i, px)).filter(|i| i.width() > 0)
+        run_thumbnailer(path, px)
+            .map(|i| fit(i, px))
+            .filter(|i| i.width() > 0)
     } else {
         None
     }?;
@@ -383,7 +476,9 @@ mod tests {
         let d = scratch("cache");
         let cache = d.join("cache");
         let p = d.join("pic.png");
-        image::RgbaImage::from_fn(400, 200, |x, _| image::Rgba([(x % 256) as u8, 0, 0, 255])).save(&p).unwrap();
+        image::RgbaImage::from_fn(400, 200, |x, _| image::Rgba([(x % 256) as u8, 0, 0, 255]))
+            .save(&p)
+            .unwrap();
         let t = thumbnail_in(&cache, &p, 96).unwrap();
         assert_eq!((t.width, t.height, t.data.len()), (96, 48, 96 * 48 * 4));
         // written where the spec says, with its URI and the file's time
@@ -394,7 +489,12 @@ mod tests {
         assert!(uri.starts_with("file:///"));
         // the file changed: the cached one is not used any more
         let later = std::time::SystemTime::now() + Duration::from_secs(5);
-        std::fs::File::options().write(true).open(&p).unwrap().set_modified(later).unwrap();
+        std::fs::File::options()
+            .write(true)
+            .open(&p)
+            .unwrap()
+            .set_modified(later)
+            .unwrap();
         assert!(read_cached(&cache, &p, 96).is_none());
         let _ = std::fs::remove_dir_all(&d);
     }
@@ -405,12 +505,21 @@ mod tests {
         assert_eq!(bucket(200), ("large", 256));
         assert_eq!(bucket(1000), ("xx-large", 1024));
         // the example of the thumbnail managing standard
-        assert_eq!(md5_hex("file:///home/jens/photos/me.png"), "c6ee772d9e49320e97ec29a7eb5b1697");
-        assert_eq!(uri_of(Path::new("/tmp/a b/ç (1).txt")), "file:///tmp/a%20b/%C3%A7%20(1).txt");
+        assert_eq!(
+            md5_hex("file:///home/jens/photos/me.png"),
+            "c6ee772d9e49320e97ec29a7eb5b1697"
+        );
+        assert_eq!(
+            uri_of(Path::new("/tmp/a b/ç (1).txt")),
+            "file:///tmp/a%20b/%C3%A7%20(1).txt"
+        );
     }
 
     #[test]
     fn exec_lines_split_like_a_shell() {
-        assert_eq!(split_args(r#"thumb -s %s "%i" '%o'"#), vec!["thumb", "-s", "%s", "%i", "%o"]);
+        assert_eq!(
+            split_args(r#"thumb -s %s "%i" '%o'"#),
+            vec!["thumb", "-s", "%s", "%i", "%o"]
+        );
     }
 }

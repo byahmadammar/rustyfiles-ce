@@ -9,7 +9,8 @@ use crate::{Result, avi, mkv, mp4, mxf, ps, ts};
 /// The names the containers `read` sniffs are usually stored under, lower case: a cheap test before a file is opened. A caller
 /// that offers a video's first picture should not skip a clip the player opens (issue 1342).
 pub const EXTENSIONS: &[&str] = &[
-    "mp4", "m4v", "mov", "3gp", "3g2", "mkv", "webm", "ts", "m2ts", "mts", "avi", "mpg", "mpeg", "m2v", "vob", "mxf",
+    "mp4", "m4v", "mov", "3gp", "3g2", "mkv", "webm", "ts", "m2ts", "mts", "avi", "mpg", "mpeg",
+    "m2v", "vob", "mxf",
 ];
 
 /// Reads the track tables of `r`, picking the reader from the first bytes.

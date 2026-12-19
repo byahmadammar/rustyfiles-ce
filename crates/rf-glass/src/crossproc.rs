@@ -47,7 +47,10 @@ use std::time::{Duration, Instant};
 
 use windows::Win32::Foundation::{HANDLE, HWND, LPARAM, RECT};
 use windows::Win32::System::Threading::GetCurrentProcessId;
-use windows::Win32::UI::WindowsAndMessaging::{EnumWindows, GCW_ATOM, GetClassLongPtrW, GetPropW, GetWindowRect, GetWindowThreadProcessId, IsIconic, IsWindowVisible, RemovePropW, SetPropW};
+use windows::Win32::UI::WindowsAndMessaging::{
+    EnumWindows, GCW_ATOM, GetClassLongPtrW, GetPropW, GetWindowRect, GetWindowThreadProcessId,
+    IsIconic, IsWindowVisible, RemovePropW, SetPropW,
+};
 use windows::core::{BOOL, w};
 
 use super::geom::Rc;
@@ -81,7 +84,10 @@ pub(crate) fn mark(hwnd: isize, on: bool) {
     unsafe {
         let h = HWND(hwnd as *mut _);
         let mut pid = 0u32;
-        if hwnd == 0 || GetWindowThreadProcessId(h, Some(&mut pid)) == 0 || pid != GetCurrentProcessId() {
+        if hwnd == 0
+            || GetWindowThreadProcessId(h, Some(&mut pid)) == 0
+            || pid != GetCurrentProcessId()
+        {
             return;
         }
         if on {
@@ -110,7 +116,14 @@ pub(super) struct Entry {
 /// The windows of other processes that this process leaves out of its capture: of the entries given from the TOP of the z order down,
 /// every foreign one that lies above one of ours and, grown by `margin` px on every side, meets it. See the module docs for why.
 pub(super) fn foreign_above(order: &[Entry], margin: i32) -> BTreeSet<isize> {
-    let grow = |r: Rc| Rc::new(r.l.saturating_sub(margin), r.t.saturating_sub(margin), r.r.saturating_add(margin), r.b.saturating_add(margin));
+    let grow = |r: Rc| {
+        Rc::new(
+            r.l.saturating_sub(margin),
+            r.t.saturating_sub(margin),
+            r.r.saturating_add(margin),
+            r.b.saturating_add(margin),
+        )
+    };
     let mut out = BTreeSet::new();
     for (i, e) in order.iter().enumerate().filter(|(_, e)| !e.mine) {
         let near = grow(e.rect);
@@ -134,7 +147,10 @@ pub(super) struct Foreign {
 impl Foreign {
     #[cfg(test)]
     fn with_hold(hold: Duration) -> Foreign {
-        Foreign { hold: Some(hold), ..Foreign::default() }
+        Foreign {
+            hold: Some(hold),
+            ..Foreign::default()
+        }
     }
 
     fn hold(&self) -> Duration {
@@ -148,13 +164,23 @@ impl Foreign {
     /// Takes in what the rule wants now: a window that is wanted is listed at once; one that is not wanted any more leaves `hold` after
     /// it was first seen unwanted, or at once when it is no window any more (its number could be handed to somebody else's window,
     /// which would then be cut out of the picture). Returns whether the set changed.
-    pub(super) fn update(&mut self, wanted: &BTreeSet<isize>, now: Instant, mut exists: impl FnMut(isize) -> bool) -> bool {
+    pub(super) fn update(
+        &mut self,
+        wanted: &BTreeSet<isize>,
+        now: Instant,
+        mut exists: impl FnMut(isize) -> bool,
+    ) -> bool {
         let mut changed = false;
         for &h in wanted {
             self.leaving.remove(&h);
             changed |= self.set.insert(h);
         }
-        let unwanted: Vec<isize> = self.set.iter().copied().filter(|h| !wanted.contains(h)).collect();
+        let unwanted: Vec<isize> = self
+            .set
+            .iter()
+            .copied()
+            .filter(|h| !wanted.contains(h))
+            .collect();
         for h in unwanted {
             let since = *self.leaving.entry(h).or_insert(now);
             if now.saturating_duration_since(since) >= self.hold() || !exists(h) {
@@ -194,7 +220,12 @@ pub(super) struct Refused {
 /// The steps are apart on purpose: a menu belongs to ANY program (an elevated one too), and a list refused because of one must not
 /// take the glass windows of our own processes out with it. `send(with)` makes one call. An error of the send with none of them is
 /// returned as it is.
-pub(super) fn send_list<T, E>(refused: &mut Refused, has_glass: bool, has_menus: bool, mut send: impl FnMut(With) -> Result<T, E>) -> Result<T, E> {
+pub(super) fn send_list<T, E>(
+    refused: &mut Refused,
+    has_glass: bool,
+    has_menus: bool,
+    mut send: impl FnMut(With) -> Result<T, E>,
+) -> Result<T, E> {
     let glass = has_glass && !refused.glass;
     if has_menus && !refused.menus {
         match send(With::All) {
@@ -203,20 +234,29 @@ pub(super) fn send_list<T, E>(refused: &mut Refused, has_glass: bool, has_menus:
             Err(_) if glass => match send(With::Glass) {
                 Ok(v) => {
                     refused.menus = true;
-                    log::warn!("glass: the capture service refused an exclusion list with another program's menu; menus stay in the picture for this session");
+                    log::warn!(
+                        "glass: the capture service refused an exclusion list with another program's menu; menus stay in the picture for this session"
+                    );
                     return Ok(v);
                 }
                 Err(_) => {
                     let v = send(With::None)?;
-                    *refused = Refused { menus: true, glass: true };
-                    log::warn!("glass: the capture service refused an exclusion list with windows of other processes; leaving them out is off for this session");
+                    *refused = Refused {
+                        menus: true,
+                        glass: true,
+                    };
+                    log::warn!(
+                        "glass: the capture service refused an exclusion list with windows of other processes; leaving them out is off for this session"
+                    );
                     return Ok(v);
                 }
             },
             Err(_) => {
                 let v = send(With::None)?;
                 refused.menus = true;
-                log::warn!("glass: the capture service refused an exclusion list with another program's menu; menus stay in the picture for this session");
+                log::warn!(
+                    "glass: the capture service refused an exclusion list with another program's menu; menus stay in the picture for this session"
+                );
                 return Ok(v);
             }
         }
@@ -229,7 +269,9 @@ pub(super) fn send_list<T, E>(refused: &mut Refused, has_glass: bool, has_menus:
         Err(_) => {
             let v = send(With::None)?;
             refused.glass = true;
-            log::warn!("glass: the capture service refused an exclusion list with windows of other processes; leaving them out is off for this session");
+            log::warn!(
+                "glass: the capture service refused an exclusion list with windows of other processes; leaving them out is off for this session"
+            );
             Ok(v)
         }
     }
@@ -274,7 +316,11 @@ unsafe extern "system" fn each(h: HWND, lp: LPARAM) -> BOOL {
         }
         let mut r = RECT::default();
         if GetWindowRect(h, &mut r).is_ok() {
-            w.out.push(Entry { hwnd: key, mine, rect: Rc::new(r.left, r.top, r.right, r.bottom) });
+            w.out.push(Entry {
+                hwnd: key,
+                mine,
+                rect: Rc::new(r.left, r.top, r.right, r.bottom),
+            });
         }
     }
     BOOL(1)
@@ -283,7 +329,12 @@ unsafe extern "system" fn each(h: HWND, lp: LPARAM) -> BOOL {
 /// The visible glass windows of this process (`mine`) and of other processes, and the open popup menus of any program (entries that
 /// are not `mine`, named again in the second value), from the top of the z order down. Reads windows only.
 pub(super) fn scan(mine: &BTreeSet<isize>) -> (Vec<Entry>, BTreeSet<isize>) {
-    let mut walk = Walk { mine, pid: unsafe { GetCurrentProcessId() }, out: Vec::new(), menus: BTreeSet::new() };
+    let mut walk = Walk {
+        mine,
+        pid: unsafe { GetCurrentProcessId() },
+        out: Vec::new(),
+        menus: BTreeSet::new(),
+    };
     unsafe {
         let _ = EnumWindows(Some(each), LPARAM(&mut walk as *mut Walk as isize));
     }
@@ -307,7 +358,10 @@ unsafe extern "system" fn collect_marked_pid(h: HWND, lp: LPARAM) -> BOOL {
 pub(super) fn marked_pids() -> BTreeSet<u32> {
     let mut pids = BTreeSet::new();
     unsafe {
-        let _ = EnumWindows(Some(collect_marked_pid), LPARAM(&mut pids as *mut BTreeSet<u32> as isize));
+        let _ = EnumWindows(
+            Some(collect_marked_pid),
+            LPARAM(&mut pids as *mut BTreeSet<u32> as isize),
+        );
     }
     pids
 }
@@ -317,7 +371,11 @@ mod tests {
     use super::*;
 
     fn e(hwnd: isize, mine: bool, l: i32, t: i32, r: i32, b: i32) -> Entry {
-        Entry { hwnd, mine, rect: Rc::new(l, t, r, b) }
+        Entry {
+            hwnd,
+            mine,
+            rect: Rc::new(l, t, r, b),
+        }
     }
 
     /// The case of the report: a window of another process in front of ours, overlapping it. Ours leaves the front one out of its
@@ -327,11 +385,20 @@ mod tests {
         let front = 1;
         let back = 2;
         // z order, top first. The process of `back` sees `front` as foreign
-        let seen_by_back = [e(front, false, 300, 150, 1300, 790), e(back, true, 40, 40, 1040, 680)];
+        let seen_by_back = [
+            e(front, false, 300, 150, 1300, 790),
+            e(back, true, 40, 40, 1040, 680),
+        ];
         assert_eq!(foreign_above(&seen_by_back, 0), BTreeSet::from([front]));
         // the process of `front` sees `back` as foreign, below its own window
-        let seen_by_front = [e(front, true, 300, 150, 1300, 790), e(back, false, 40, 40, 1040, 680)];
-        assert!(foreign_above(&seen_by_front, 0).is_empty(), "the window in front must see the one behind it");
+        let seen_by_front = [
+            e(front, true, 300, 150, 1300, 790),
+            e(back, false, 40, 40, 1040, 680),
+        ];
+        assert!(
+            foreign_above(&seen_by_front, 0).is_empty(),
+            "the window in front must see the one behind it"
+        );
     }
 
     /// Both processes apply the rule to the same z order, so what one leaves out the other does not: that is what keeps the two
@@ -348,7 +415,10 @@ mod tests {
             };
             let a_leaves_out_b = foreign_above(&from_a, 0).contains(&20);
             let b_leaves_out_a = foreign_above(&from_b, 0).contains(&10);
-            assert!(a_leaves_out_b != b_leaves_out_a, "exactly one of the two leaves the other out (front_first = {front_first})");
+            assert!(
+                a_leaves_out_b != b_leaves_out_a,
+                "exactly one of the two leaves the other out (front_first = {front_first})"
+            );
         }
     }
 
@@ -356,8 +426,15 @@ mod tests {
     fn a_foreign_window_that_is_not_near_is_not_listed() {
         let order = [e(1, false, 1000, 0, 1500, 400), e(2, true, 0, 0, 500, 400)];
         assert!(foreign_above(&order, 0).is_empty(), "side by side");
-        assert!(foreign_above(&order, 400).is_empty(), "500 px apart, beyond a 400 px margin");
-        assert_eq!(foreign_above(&order, 501), BTreeSet::from([1]), "within a 501 px margin");
+        assert!(
+            foreign_above(&order, 400).is_empty(),
+            "500 px apart, beyond a 400 px margin"
+        );
+        assert_eq!(
+            foreign_above(&order, 501),
+            BTreeSet::from([1]),
+            "within a 501 px margin"
+        );
     }
 
     #[test]
@@ -378,7 +455,11 @@ mod tests {
     /// process, which is the price of one capture per process).
     #[test]
     fn a_foreign_window_between_two_of_ours_is_left_out() {
-        let order = [e(3, true, 0, 0, 800, 600), e(1, false, 100, 100, 600, 500), e(2, true, 50, 50, 700, 550)];
+        let order = [
+            e(3, true, 0, 0, 800, 600),
+            e(1, false, 100, 100, 600, 500),
+            e(2, true, 50, 50, 700, 550),
+        ];
         assert_eq!(foreign_above(&order, 0), BTreeSet::from([1]));
     }
 
@@ -391,7 +472,10 @@ mod tests {
 
     #[test]
     fn a_huge_margin_does_not_overflow() {
-        let order = [e(1, false, i32::MAX - 5, 0, i32::MAX, 10), e(2, true, 0, 0, 10, 10)];
+        let order = [
+            e(1, false, i32::MAX - 5, 0, i32::MAX, 10),
+            e(2, true, 0, 0, 10, 10),
+        ];
         let _ = foreign_above(&order, i32::MAX);
     }
 
@@ -421,7 +505,14 @@ mod tests {
             // sees[p] = the processes whose windows process p's picture holds
             let mut sees = [[false; 3]; 3];
             for (p, row) in sees.iter_mut().enumerate() {
-                let es: Vec<Entry> = order.iter().map(|&w| Entry { hwnd: w as isize, mine: proc_of[w] == p, rect }).collect();
+                let es: Vec<Entry> = order
+                    .iter()
+                    .map(|&w| Entry {
+                        hwnd: w as isize,
+                        mine: proc_of[w] == p,
+                        rect,
+                    })
+                    .collect();
                 let left_out = foreign_above(&es, 0);
                 for &w in &order {
                     if proc_of[w] != p && !left_out.contains(&(w as isize)) {
@@ -432,9 +523,15 @@ mod tests {
             // a cycle of any length in `sees` is a loop of pictures
             for a in 0..3 {
                 for b in 0..3 {
-                    assert!(!(a != b && sees[a][b] && sees[b][a]), "two processes see each other in the order {order:?}");
+                    assert!(
+                        !(a != b && sees[a][b] && sees[b][a]),
+                        "two processes see each other in the order {order:?}"
+                    );
                     for c in 0..3 {
-                        assert!(!(a != b && b != c && c != a && sees[a][b] && sees[b][c] && sees[c][a]), "a cycle of three in the order {order:?}");
+                        assert!(
+                            !(a != b && b != c && c != a && sees[a][b] && sees[b][c] && sees[c][a]),
+                            "a cycle of three in the order {order:?}"
+                        );
                     }
                 }
             }
@@ -443,8 +540,26 @@ mod tests {
 
     /// A real window of this process, never shown: a message-only window of a system class.
     fn hidden_window() -> HWND {
-        use windows::Win32::UI::WindowsAndMessaging::{CreateWindowExW, HWND_MESSAGE, WINDOW_EX_STYLE, WS_POPUP};
-        unsafe { CreateWindowExW(WINDOW_EX_STYLE(0), w!("STATIC"), w!("glass-test"), WS_POPUP, 0, 0, 10, 10, Some(HWND_MESSAGE), None, None, None).expect("a message-only window") }
+        use windows::Win32::UI::WindowsAndMessaging::{
+            CreateWindowExW, HWND_MESSAGE, WINDOW_EX_STYLE, WS_POPUP,
+        };
+        unsafe {
+            CreateWindowExW(
+                WINDOW_EX_STYLE(0),
+                w!("STATIC"),
+                w!("glass-test"),
+                WS_POPUP,
+                0,
+                0,
+                10,
+                10,
+                Some(HWND_MESSAGE),
+                None,
+                None,
+                None,
+            )
+            .expect("a message-only window")
+        }
     }
 
     #[test]
@@ -475,7 +590,10 @@ mod tests {
         let h = hidden_window();
         mark(h.0 as isize, true);
         let seen = scan(&BTreeSet::from([h.0 as isize]));
-        assert!(seen.0.iter().all(|e| e.hwnd != h.0 as isize), "a window that is not visible is not listed");
+        assert!(
+            seen.0.iter().all(|e| e.hwnd != h.0 as isize),
+            "a window that is not visible is not listed"
+        );
         unsafe { DestroyWindow(h).expect("destroy") };
     }
 
@@ -488,11 +606,26 @@ mod tests {
         let t0 = Instant::now();
         let mut f = Foreign::default();
         assert!(f.update(&set_of(&[7]), t0, |_| true), "listed at once");
-        assert!(!f.update(&set_of(&[7]), t0 + Duration::from_millis(10), |_| true), "nothing new, nothing to send");
-        assert!(!f.update(&set_of(&[]), t0 + Duration::from_millis(20), |_| true), "no longer wanted: still listed");
+        assert!(
+            !f.update(&set_of(&[7]), t0 + Duration::from_millis(10), |_| true),
+            "nothing new, nothing to send"
+        );
+        assert!(
+            !f.update(&set_of(&[]), t0 + Duration::from_millis(20), |_| true),
+            "no longer wanted: still listed"
+        );
         assert!(f.set().contains(&7));
-        assert!(!f.update(&set_of(&[]), t0 + Duration::from_millis(20) + HOLD - Duration::from_millis(1), |_| true));
-        assert!(f.update(&set_of(&[]), t0 + Duration::from_millis(20) + HOLD, |_| true), "it leaves after the hold");
+        assert!(!f.update(
+            &set_of(&[]),
+            t0 + Duration::from_millis(20) + HOLD - Duration::from_millis(1),
+            |_| true
+        ));
+        assert!(
+            f.update(&set_of(&[]), t0 + Duration::from_millis(20) + HOLD, |_| {
+                true
+            }),
+            "it leaves after the hold"
+        );
         assert!(f.set().is_empty());
     }
 
@@ -504,7 +637,14 @@ mod tests {
         f.update(&set_of(&[7]), t0, |_| true);
         f.update(&set_of(&[]), t0 + Duration::from_millis(10), |_| true);
         f.update(&set_of(&[7]), t0 + Duration::from_millis(200), |_| true);
-        assert!(!f.update(&set_of(&[]), t0 + Duration::from_millis(210) + Duration::from_millis(100), |_| true), "the clock started again at 210 ms");
+        assert!(
+            !f.update(
+                &set_of(&[]),
+                t0 + Duration::from_millis(210) + Duration::from_millis(100),
+                |_| true
+            ),
+            "the clock started again at 210 ms"
+        );
         assert!(f.set().contains(&7));
     }
 
@@ -522,7 +662,13 @@ mod tests {
     /// P's, window 2 is Q's. Before the change P is in front (or Q, with `p_goes_back` false); at 1000 ms the order flips. Each process
     /// scans every `SCAN_EVERY` from its own phase and its new list reaches its capture `latency` ms later. Returns the number of
     /// milliseconds in which NEITHER capture left the other's glass out: both pictures then hold each other (the loop of the report).
-    fn both_include_ms(hold: Duration, phase_p: u64, phase_q: u64, latency: u64, p_goes_back: bool) -> u32 {
+    fn both_include_ms(
+        hold: Duration,
+        phase_p: u64,
+        phase_q: u64,
+        latency: u64,
+        p_goes_back: bool,
+    ) -> u32 {
         let base = Instant::now();
         let at = |ms: u64| base + Duration::from_millis(ms);
         let every = SCAN_EVERY.as_millis() as u64;
@@ -535,7 +681,13 @@ mod tests {
         for ms in 0..3000u64 {
             let p_front = (ms < 1000) == p_goes_back;
             // the rule's answer: a process leaves the other's window out when it is above its own
-            let want = |other_above: bool, w: isize| if other_above { set_of(&[w]) } else { set_of(&[]) };
+            let want = |other_above: bool, w: isize| {
+                if other_above {
+                    set_of(&[w])
+                } else {
+                    set_of(&[])
+                }
+            };
             if ms % every == phase_p % every && fp.update(&want(!p_front, 2), at(ms), |_| true) {
                 pending_p.push((ms + latency, fp.set().contains(&2)));
             }
@@ -571,7 +723,10 @@ mod tests {
                 worst = worst.max(both_include_ms(Duration::ZERO, phase_p, phase_q, 5, true));
             }
         }
-        assert!(worst > 0, "with no hold some interleaving must show both pictures holding each other");
+        assert!(
+            worst > 0,
+            "with no hold some interleaving must show both pictures holding each other"
+        );
     }
 
     /// With the hold there is no moment in which both hold each other, whatever the phases of the two scans, the direction of the change
@@ -582,7 +737,11 @@ mod tests {
             for latency in [0, 5, 40, 100] {
                 for phase_q in (0..50).step_by(3) {
                     for phase_p in (0..50).step_by(3) {
-                        assert_eq!(both_include_ms(HOLD, phase_p, phase_q, latency, p_goes_back), 0, "phases {phase_p}/{phase_q}, latency {latency} ms, p_goes_back {p_goes_back}");
+                        assert_eq!(
+                            both_include_ms(HOLD, phase_p, phase_q, latency, p_goes_back),
+                            0,
+                            "phases {phase_p}/{phase_q}, latency {latency} ms, p_goes_back {p_goes_back}"
+                        );
                     }
                 }
             }
@@ -595,11 +754,21 @@ mod tests {
         let mut calls = vec![];
         let r: Result<u32, &str> = send_list(&mut refused, true, false, |with| {
             calls.push(with);
-            if with == With::None { Ok(5) } else { Err("refused") }
+            if with == With::None {
+                Ok(5)
+            } else {
+                Err("refused")
+            }
         });
         assert_eq!(r, Ok(5));
         assert_eq!(calls, vec![With::Glass, With::None]);
-        assert_eq!(refused, Refused { menus: false, glass: true });
+        assert_eq!(
+            refused,
+            Refused {
+                menus: false,
+                glass: true
+            }
+        );
         // the next list does not try again
         let mut calls = vec![];
         let _: Result<u32, &str> = send_list(&mut refused, true, false, |with| {
@@ -614,7 +783,11 @@ mod tests {
         let mut refused = Refused::default();
         let r: Result<u32, &str> = send_list(&mut refused, true, false, |_| Err("broken"));
         assert_eq!(r, Err("broken"));
-        assert_eq!(refused, Refused::default(), "a session that is broken is not a refusal of foreign windows");
+        assert_eq!(
+            refused,
+            Refused::default(),
+            "a session that is broken is not a refusal of foreign windows"
+        );
         let r: Result<u32, &str> = send_list(&mut refused, true, true, |_| Err("broken"));
         assert_eq!(r, Err("broken"));
         assert_eq!(refused, Refused::default(), "nor with a menu in the list");
@@ -635,11 +808,21 @@ mod tests {
         let mut calls = vec![];
         let r: Result<u32, &str> = send_list(&mut refused, true, true, |with| {
             calls.push(with);
-            if with == With::All { Err("refused") } else { Ok(7) }
+            if with == With::All {
+                Err("refused")
+            } else {
+                Ok(7)
+            }
         });
         assert_eq!(r, Ok(7));
         assert_eq!(calls, vec![With::All, With::Glass]);
-        assert_eq!(refused, Refused { menus: true, glass: false });
+        assert_eq!(
+            refused,
+            Refused {
+                menus: true,
+                glass: false
+            }
+        );
         // from then on menus are not tried, the glass windows are
         let mut calls = vec![];
         let _: Result<u32, &str> = send_list(&mut refused, true, true, |with| {
@@ -652,17 +835,45 @@ mod tests {
         let mut calls = vec![];
         let r: Result<u32, &str> = send_list(&mut refused, false, true, |with| {
             calls.push(with);
-            if with == With::None { Ok(2) } else { Err("refused") }
+            if with == With::None {
+                Ok(2)
+            } else {
+                Err("refused")
+            }
         });
-        assert_eq!((r, calls, refused), (Ok(2), vec![With::All, With::None], Refused { menus: true, glass: false }));
+        assert_eq!(
+            (r, calls, refused),
+            (
+                Ok(2),
+                vec![With::All, With::None],
+                Refused {
+                    menus: true,
+                    glass: false
+                }
+            )
+        );
         // everything foreign refused: both remembered, the plain list goes
         let mut refused = Refused::default();
         let mut calls = vec![];
         let r: Result<u32, &str> = send_list(&mut refused, true, true, |with| {
             calls.push(with);
-            if with == With::None { Ok(3) } else { Err("refused") }
+            if with == With::None {
+                Ok(3)
+            } else {
+                Err("refused")
+            }
         });
-        assert_eq!((r, calls, refused), (Ok(3), vec![With::All, With::Glass, With::None], Refused { menus: true, glass: true }));
+        assert_eq!(
+            (r, calls, refused),
+            (
+                Ok(3),
+                vec![With::All, With::Glass, With::None],
+                Refused {
+                    menus: true,
+                    glass: true
+                }
+            )
+        );
         // an accepted list remembers nothing
         let mut refused = Refused::default();
         let _: Result<u32, &str> = send_list(&mut refused, true, true, |_| Ok(1));
@@ -686,12 +897,19 @@ mod tests {
         assert!(ex.set_menus(&set_of(&[77])) && ex.has_menus());
         assert!(ex.version() > v2);
         assert_eq!(ex.list_for(With::All), vec![10, 30, 77]);
-        assert_eq!(ex.list_for(With::Glass), vec![10, 30], "a session that was refused a menu keeps our glass windows out");
+        assert_eq!(
+            ex.list_for(With::Glass),
+            vec![10, 30],
+            "a session that was refused a menu keeps our glass windows out"
+        );
         assert_eq!(ex.list_for(With::None), vec![10]);
         assert!(!ex.set_menus(&set_of(&[77])), "the same menus send nothing");
         assert!(ex.set_menus(&BTreeSet::new()) && !ex.has_menus());
         let v = ex.version();
-        assert!(!ex.set_foreign(&set_of(&[30, 10])), "the same set sends nothing");
+        assert!(
+            !ex.set_foreign(&set_of(&[30, 10])),
+            "the same set sends nothing"
+        );
         assert_eq!(ex.version(), v);
         assert!(ex.set_foreign(&set_of(&[])));
         assert!(!ex.has_foreign());

@@ -141,7 +141,13 @@ pub fn pic_params(p: &PicInfo) -> PicParams {
         | b(sps.amp_enabled) << 1
         | b(sps.sao_enabled) << 2
         | b(pcm.is_some()) << 3
-        | pcm.map_or(0, |c| (c.bit_depth_luma as u32 - 1) << 4 | (c.bit_depth_chroma as u32 - 1) << 8 | (c.log2_min_size as u32 - 3) << 12 | (c.log2_diff_max_min_size as u32) << 14 | b(c.loop_filter_disabled) << 16)
+        | pcm.map_or(0, |c| {
+            (c.bit_depth_luma as u32 - 1) << 4
+                | (c.bit_depth_chroma as u32 - 1) << 8
+                | (c.log2_min_size as u32 - 3) << 12
+                | (c.log2_diff_max_min_size as u32) << 14
+                | b(c.loop_filter_disabled) << 16
+        })
         | b(sps.long_term_refs_present) << 17
         | b(sps.temporal_mvp_enabled) << 18
         | b(sps.strong_intra_smoothing) << 19
@@ -183,7 +189,11 @@ pub fn pic_params(p: &PicInfo) -> PicParams {
         let (cols, rows) = (t.columns as u32, t.rows as u32);
         let (mut used_w, mut used_h) = (0u32, 0u32);
         for i in 0..(cols - 1) as usize {
-            let w = if t.uniform_spacing { (i as u32 + 1) * wc / cols - i as u32 * wc / cols } else { t.column_widths[i] as u32 };
+            let w = if t.uniform_spacing {
+                (i as u32 + 1) * wc / cols - i as u32 * wc / cols
+            } else {
+                t.column_widths[i] as u32
+            };
             used_w += w;
             if i < 19 {
                 pp.column_width_minus1[i] = (w - 1) as u16;
@@ -191,7 +201,11 @@ pub fn pic_params(p: &PicInfo) -> PicParams {
         }
         let _ = used_w;
         for i in 0..(rows - 1) as usize {
-            let h = if t.uniform_spacing { (i as u32 + 1) * hc / rows - i as u32 * hc / rows } else { t.row_heights[i] as u32 };
+            let h = if t.uniform_spacing {
+                (i as u32 + 1) * hc / rows - i as u32 * hc / rows
+            } else {
+                t.row_heights[i] as u32
+            };
             used_h += h;
             if i < 21 {
                 pp.row_height_minus1[i] = (h - 1) as u16;
@@ -210,7 +224,13 @@ pub fn pic_params(p: &PicInfo) -> PicParams {
         pp.ref_pic_list[i] = entry(r.surface, r.mark == RefMark::Long);
         pp.pic_order_cnt_val_list[i] = r.poc;
     }
-    let index_of = |surface: usize| p.refs.iter().take(15).position(|r| r.surface == surface).map_or(0xff, |i| i as u8);
+    let index_of = |surface: usize| {
+        p.refs
+            .iter()
+            .take(15)
+            .position(|r| r.surface == surface)
+            .map_or(0xff, |i| i as u8)
+    };
     let fill = |dst: &mut [u8; 8], src: &[usize]| {
         *dst = [0xff; 8];
         for (d, &s) in dst.iter_mut().zip(src) {

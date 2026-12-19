@@ -27,7 +27,9 @@ use std::time::{Duration, SystemTime};
 use parking_lot::{Condvar, Mutex};
 use rf_core::attrs;
 use windows::Win32::Storage::FileSystem::{GetDiskFreeSpaceW, GetVolumePathNameW};
-use windows::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL};
+use windows::Win32::System::Threading::{
+    GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL,
+};
 use windows::core::PCWSTR;
 
 pub use crate::hash::Cancelled;
@@ -52,13 +54,20 @@ fn counts_in_folder(a: u32, reparse_tag: u32) -> bool {
 /// What a WOF file holds on the disk. Its own stream is sparse. The compressed bytes live in the
 /// WofCompressedData stream so that stream is the measure (#2409).
 fn wof_held_bytes(path: &Path, size: u64) -> Option<u64> {
-    let listed = crate::fileinfo::streams(path).into_iter().find(|(name, _)| name == "WofCompressedData").map(|(_, bytes)| bytes).filter(|bytes| *bytes > 0 && *bytes < size);
+    let listed = crate::fileinfo::streams(path)
+        .into_iter()
+        .find(|(name, _)| name == "WofCompressedData")
+        .map(|(_, bytes)| bytes)
+        .filter(|bytes| *bytes > 0 && *bytes < size);
     if listed.is_some() {
         return listed;
     }
     let mut stream = path.as_os_str().to_owned();
     stream.push(":WofCompressedData:$DATA");
-    let direct = std::fs::metadata(PathBuf::from(stream)).ok().map(|m| m.len()).filter(|bytes| *bytes > 0 && *bytes < size);
+    let direct = std::fs::metadata(PathBuf::from(stream))
+        .ok()
+        .map(|m| m.len())
+        .filter(|bytes| *bytes > 0 && *bytes < size);
     direct.or_else(|| crate::fileinfo::held_bytes(path))
 }
 
@@ -100,7 +109,14 @@ pub(crate) fn cluster_size(dir: &Path) -> Option<u64> {
     unsafe {
         GetVolumePathNameW(PCWSTR(src.as_ptr()), &mut root).ok()?;
         let (mut spc, mut bps) = (0u32, 0u32);
-        GetDiskFreeSpaceW(PCWSTR(root.as_ptr()), Some(&mut spc), Some(&mut bps), None, None).ok()?;
+        GetDiskFreeSpaceW(
+            PCWSTR(root.as_ptr()),
+            Some(&mut spc),
+            Some(&mut bps),
+            None,
+            None,
+        )
+        .ok()?;
         let c = spc as u64 * bps as u64;
         (c > 0).then_some(c)
     }
@@ -157,8 +173,21 @@ fn lane_for(root: &Path) -> Option<Arc<Lane>> {
         .entry(letter)
         .or_insert_with(|| {
             let hdd = crate::drives::seek_penalty(root) == Some(true);
-            log::debug!("foldersize: drive {}: {}", letter as char, if hdd { "spinning, 2 at once" } else { "not limited" });
-            hdd.then(|| Arc::new(Lane { busy: AtomicUsize::new(0), cap: HDD_LANES }))
+            log::debug!(
+                "foldersize: drive {}: {}",
+                letter as char,
+                if hdd {
+                    "spinning, 2 at once"
+                } else {
+                    "not limited"
+                }
+            );
+            hdd.then(|| {
+                Arc::new(Lane {
+                    busy: AtomicUsize::new(0),
+                    cap: HDD_LANES,
+                })
+            })
         })
         .clone()
 }
@@ -173,15 +202,23 @@ struct Sched {
 fn sched() -> &'static Sched {
     static S: OnceLock<&'static Sched> = OnceLock::new();
     S.get_or_init(|| {
-        let s: &'static Sched = Box::leak(Box::new(Sched { jobs: Mutex::new(Vec::new()), cv: Condvar::new(), next: AtomicUsize::new(0) }));
-        let n = std::thread::available_parallelism().map_or(4, |n| n.get()).clamp(4, 8);
+        let s: &'static Sched = Box::leak(Box::new(Sched {
+            jobs: Mutex::new(Vec::new()),
+            cv: Condvar::new(),
+            next: AtomicUsize::new(0),
+        }));
+        let n = std::thread::available_parallelism()
+            .map_or(4, |n| n.get())
+            .clamp(4, 8);
         for k in 0..n {
-            let _ = std::thread::Builder::new().name(format!("rf-dirsize-{k}")).spawn(move || {
-                unsafe {
-                    let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
-                }
-                worker(s)
-            });
+            let _ = std::thread::Builder::new()
+                .name(format!("rf-dirsize-{k}"))
+                .spawn(move || {
+                    unsafe {
+                        let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+                    }
+                    worker(s)
+                });
         }
         s
     })
@@ -250,11 +287,15 @@ fn worker(s: &'static Sched) {
 fn finish(s: &Sched, job: &Job) {
     let slot = &job.batch.slots[job.i];
     if !job.batch.stop.load(Ordering::Relaxed) {
-        let size = slot.c.snapshot(slot.cluster.get().copied().flatten().is_some());
+        let size = slot
+            .c
+            .snapshot(slot.cluster.get().copied().flatten().is_some());
         shared_cache().insert_at(&job.root, size, slot.mtime.get().copied().flatten());
     }
     slot.done.store(true, Ordering::Release);
-    s.jobs.lock().retain(|j| !(Arc::ptr_eq(&j.batch, &job.batch) && j.i == job.i));
+    s.jobs
+        .lock()
+        .retain(|j| !(Arc::ptr_eq(&j.batch, &job.batch) && j.i == job.i));
 }
 
 /// A folder of a WSL distribution that holds no files of its own disk: the kernel's views (`/proc`, `/sys`, `/dev`) and the
@@ -263,8 +304,14 @@ fn finish(s: &Sched, job: &Job) {
 fn wsl_not_on_disk(dir: &Path) -> bool {
     let s = dir.to_string_lossy();
     // (the host's name in either case; the folders inside are Linux's, where case counts)
-    let host = |p: &str| s.get(..p.len()).filter(|h| h.eq_ignore_ascii_case(p)).map(|_| &s[p.len()..]);
-    let Some(rest) = host(r"\\wsl.localhost\").or_else(|| host(r"\\wsl$\")) else { return false };
+    let host = |p: &str| {
+        s.get(..p.len())
+            .filter(|h| h.eq_ignore_ascii_case(p))
+            .map(|_| &s[p.len()..])
+    };
+    let Some(rest) = host(r"\\wsl.localhost\").or_else(|| host(r"\\wsl$\")) else {
+        return false;
+    };
     let parts: Vec<&str> = rest.split('\\').filter(|p| !p.is_empty()).collect();
     match parts.as_slice() {
         [_, top] => matches!(*top, "proc" | "sys" | "dev"),
@@ -288,7 +335,9 @@ fn process(s: &Sched, job: &Job, dir: PathBuf) {
             slot.c.bytes.store(c.bytes, Ordering::Relaxed);
             slot.c.files.store(c.files, Ordering::Relaxed);
             slot.c.dirs.store(c.dirs, Ordering::Relaxed);
-            slot.c.allocated.store(c.allocated.unwrap_or(0), Ordering::Relaxed);
+            slot.c
+                .allocated
+                .store(c.allocated.unwrap_or(0), Ordering::Relaxed);
             let _ = slot.cluster.set(c.allocated.map(|_| 1));
             let _ = slot.mtime.set(dir_mtime(&job.root));
             slot.pending.store(0, Ordering::Release);
@@ -338,7 +387,9 @@ fn process(s: &Sched, job: &Job, dir: PathBuf) {
                 } else if a & (attrs::COMPRESSED | SPARSE_FILE | attrs::REPARSE_POINT) != 0 {
                     crate::fileinfo::held_bytes(&path).unwrap_or(size)
                 } else if size > cl && (compacted_here || probes_left > 0) {
-                    let held = crate::fileinfo::held_bytes(&path).map(|held| held.min(size)).unwrap_or(size);
+                    let held = crate::fileinfo::held_bytes(&path)
+                        .map(|held| held.min(size))
+                        .unwrap_or(size);
                     if held < size {
                         compacted_here = true;
                     } else {
@@ -357,7 +408,9 @@ fn process(s: &Sched, job: &Job, dir: PathBuf) {
     }
     slot.c.bytes.fetch_add(bytes, Ordering::Relaxed);
     slot.c.files.fetch_add(files, Ordering::Relaxed);
-    slot.c.dirs.fetch_add(subdirs.len() as u64, Ordering::Relaxed);
+    slot.c
+        .dirs
+        .fetch_add(subdirs.len() as u64, Ordering::Relaxed);
     slot.c.allocated.fetch_add(alloc, Ordering::Relaxed);
     if !subdirs.is_empty() {
         slot.pending.fetch_add(subdirs.len(), Ordering::AcqRel);
@@ -411,12 +464,28 @@ pub struct SizeBatch {
 impl SizeBatch {
     /// Starts at once and returns immediately (nothing touches the disk on the calling thread).
     pub fn start(dirs: Vec<PathBuf>) -> Arc<Self> {
-        let b = Arc::new(SizeBatch { slots: dirs.iter().map(|d| Slot { seed: shared_cache().provisional(d), ..Default::default() }).collect(), stop: AtomicBool::new(false) });
+        let b = Arc::new(SizeBatch {
+            slots: dirs
+                .iter()
+                .map(|d| Slot {
+                    seed: shared_cache().provisional(d),
+                    ..Default::default()
+                })
+                .collect(),
+            stop: AtomicBool::new(false),
+        });
         let s = sched();
         let mut jobs = s.jobs.lock();
         for (i, dir) in dirs.into_iter().enumerate() {
             b.slots[i].pending.store(1, Ordering::Relaxed);
-            jobs.push(Arc::new(Job { batch: b.clone(), i, root: dir.clone(), todo: Mutex::new(vec![dir]), started: AtomicBool::new(false), lane: OnceLock::new() }));
+            jobs.push(Arc::new(Job {
+                batch: b.clone(),
+                i,
+                root: dir.clone(),
+                todo: Mutex::new(vec![dir]),
+                started: AtomicBool::new(false),
+                lane: OnceLock::new(),
+            }));
         }
         drop(jobs);
         s.cv.notify_all();
@@ -466,7 +535,10 @@ pub fn folder_size(
     cancelled: &dyn Fn() -> bool,
     progress: &mut dyn FnMut(&FolderSize),
 ) -> anyhow::Result<FolderSize> {
-    anyhow::ensure!(dir.is_dir(), crate::tr::tr("Klasör bulunamadı: {path}").replace("{path}", &dir.display().to_string()));
+    anyhow::ensure!(
+        dir.is_dir(),
+        crate::tr::tr("Klasör bulunamadı: {path}").replace("{path}", &dir.display().to_string())
+    );
     // measure afresh (Properties / preview ask for the truth, the cache may be stale)
     shared_cache().invalidate(dir);
     let b = SizeBatch::start(vec![dir.to_path_buf()]);
@@ -534,7 +606,13 @@ fn dir_mtime(dir: &Path) -> Option<SystemTime> {
 
 impl FolderSizeCache {
     pub fn new(capacity: usize) -> Self {
-        Self { map: Mutex::new(HashMap::new()), seq: AtomicU64::new(1), capacity: capacity.max(16), dirty: Mutex::new(false), dirty_cv: Condvar::new() }
+        Self {
+            map: Mutex::new(HashMap::new()),
+            seq: AtomicU64::new(1),
+            capacity: capacity.max(16),
+            dirty: Mutex::new(false),
+            dirty_cv: Condvar::new(),
+        }
     }
 
     fn mark_dirty(&self) {
@@ -572,7 +650,15 @@ impl FolderSizeCache {
                 let cut = seqs[seqs.len() / 2];
                 map.retain(|_, e| e.seq > cut);
             }
-            map.insert(key(dir), CacheEntry { mtime, size, seq: self.seq.fetch_add(1, Ordering::Relaxed), provisional: false });
+            map.insert(
+                key(dir),
+                CacheEntry {
+                    mtime,
+                    size,
+                    seq: self.seq.fetch_add(1, Ordering::Relaxed),
+                    provisional: false,
+                },
+            );
         }
         self.mark_dirty();
     }
@@ -581,7 +667,9 @@ impl FolderSizeCache {
     pub fn invalidate(&self, dir: &Path) {
         let k = key(dir);
         let prefix = format!("{k}\\");
-        self.map.lock().retain(|p, _| *p != k && !p.starts_with(&prefix));
+        self.map
+            .lock()
+            .retain(|p, _| *p != k && !p.starts_with(&prefix));
         self.mark_dirty();
     }
 
@@ -591,7 +679,9 @@ impl FolderSizeCache {
         let k = key(dir);
         let prefix = format!("{k}\\");
         let above: Vec<String> = dir.ancestors().skip(1).map(key).collect();
-        self.map.lock().retain(|p, _| *p != k && !p.starts_with(&prefix) && !above.contains(p));
+        self.map
+            .lock()
+            .retain(|p, _| *p != k && !p.starts_with(&prefix) && !above.contains(p));
         self.mark_dirty();
     }
 
@@ -626,7 +716,9 @@ impl FolderSizeCache {
     pub fn save_to(&self, path: &Path, limit: usize) -> std::io::Result<()> {
         let mut rows: Vec<(u64, String, FolderSize)> = {
             let map = self.map.lock();
-            map.iter().map(|(k, e)| (e.seq, k.clone(), e.size)).collect()
+            map.iter()
+                .map(|(k, e)| (e.seq, k.clone(), e.size))
+                .collect()
         };
         rows.sort_unstable_by_key(|r| r.0);
         let skip = rows.len().saturating_sub(limit);
@@ -660,20 +752,32 @@ impl FolderSizeCache {
     /// and never replace anything measured in this run. A missing, truncated, corrupt or
     /// foreign file is ignored. Returns how many folders were taken.
     pub fn load_from(&self, path: &Path) -> usize {
-        let Ok(data) = std::fs::read(path) else { return 0 };
+        let Ok(data) = std::fs::read(path) else {
+            return 0;
+        };
         let Some(rows) = parse_file(&data) else {
-            log::debug!("foldersize: ignoring unreadable cache file {}", path.display());
+            log::debug!(
+                "foldersize: ignoring unreadable cache file {}",
+                path.display()
+            );
             return 0;
         };
         let mut map = self.map.lock();
         let mut taken = 0;
         // rows are oldest first: when there are more than fit, the newest ones are kept
-        let skip = rows.len().saturating_sub(self.capacity.saturating_sub(map.len()));
+        let skip = rows
+            .len()
+            .saturating_sub(self.capacity.saturating_sub(map.len()));
         for (k, size) in rows.into_iter().skip(skip) {
             if let std::collections::hash_map::Entry::Vacant(v) = map.entry(k) {
                 // below everything measured in this run (those start at 1), so the next
                 // eviction takes these first
-                v.insert(CacheEntry { mtime: None, size, seq: 0, provisional: true });
+                v.insert(CacheEntry {
+                    mtime: None,
+                    size,
+                    seq: 0,
+                    provisional: true,
+                });
                 taken += 1;
             }
         }
@@ -687,26 +791,28 @@ impl FolderSizeCache {
     }
 
     fn persist_with(&'static self, path: PathBuf, delay: Duration, limit: usize) {
-        let _ = std::thread::Builder::new().name("rf-dirsize-save".into()).spawn(move || {
-            unsafe {
-                let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
-            }
-            let n = self.load_from(&path);
-            log::debug!("foldersize: {n} remembered sizes from {}", path.display());
-            loop {
-                {
-                    let mut d = self.dirty.lock();
-                    while !*d {
-                        self.dirty_cv.wait(&mut d);
+        let _ = std::thread::Builder::new()
+            .name("rf-dirsize-save".into())
+            .spawn(move || {
+                unsafe {
+                    let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+                }
+                let n = self.load_from(&path);
+                log::debug!("foldersize: {n} remembered sizes from {}", path.display());
+                loop {
+                    {
+                        let mut d = self.dirty.lock();
+                        while !*d {
+                            self.dirty_cv.wait(&mut d);
+                        }
+                    }
+                    std::thread::sleep(delay);
+                    *self.dirty.lock() = false;
+                    if let Err(e) = self.save_to(&path, limit) {
+                        log::debug!("foldersize: could not write {}: {e}", path.display());
                     }
                 }
-                std::thread::sleep(delay);
-                *self.dirty.lock() = false;
-                if let Err(e) = self.save_to(&path, limit) {
-                    log::debug!("foldersize: could not write {}: {e}", path.display());
-                }
-            }
-        });
+            });
     }
 }
 
@@ -715,7 +821,9 @@ const FILE_MAGIC: &[u8; 8] = b"RFSIZE\x00\x01";
 const NO_ALLOC: u64 = u64::MAX;
 
 fn fnv1a(b: &[u8]) -> u64 {
-    b.iter().fold(0xcbf29ce484222325, |h, &x| (h ^ x as u64).wrapping_mul(0x100000001b3))
+    b.iter().fold(0xcbf29ce484222325, |h, &x| {
+        (h ^ x as u64).wrapping_mul(0x100000001b3)
+    })
 }
 
 /// The rows of a cache file, or `None` when it is not exactly what `save_to` writes.
@@ -741,7 +849,15 @@ fn parse_file(data: &[u8]) -> Option<Vec<(String, FolderSize)>> {
         for x in &mut v {
             *x = u64::from_le_bytes(take(8)?.try_into().ok()?);
         }
-        rows.push((k, FolderSize { bytes: v[0], files: v[1], dirs: v[2], allocated: (v[3] != NO_ALLOC).then_some(v[3]) }));
+        rows.push((
+            k,
+            FolderSize {
+                bytes: v[0],
+                files: v[1],
+                dirs: v[2],
+                allocated: (v[3] != NO_ALLOC).then_some(v[3]),
+            },
+        ));
     }
     (at == body.len()).then_some(rows)
 }
@@ -756,7 +872,10 @@ mod tests {
     /// and counted, and the lane is handed back with the work.
     #[test]
     fn full_lanes_are_passed_over() {
-        let b = Arc::new(SizeBatch { slots: vec![Slot::default(), Slot::default()], stop: AtomicBool::new(false) });
+        let b = Arc::new(SizeBatch {
+            slots: vec![Slot::default(), Slot::default()],
+            stop: AtomicBool::new(false),
+        });
         let job = |i: usize, dirs: &[&str], lane: Option<Arc<Lane>>| {
             let j = Job {
                 batch: b.clone(),
@@ -769,8 +888,14 @@ mod tests {
             let _ = j.lane.set(lane);
             Arc::new(j)
         };
-        let hdd = Arc::new(Lane { busy: AtomicUsize::new(0), cap: 2 });
-        let jobs = vec![job(0, &["D:\\a", "D:\\a\\1", "D:\\a\\2"], Some(hdd.clone())), job(1, &["C:\\b", "C:\\b\\1"], None)];
+        let hdd = Arc::new(Lane {
+            busy: AtomicUsize::new(0),
+            cap: 2,
+        });
+        let jobs = vec![
+            job(0, &["D:\\a", "D:\\a\\1", "D:\\a\\2"], Some(hdd.clone())),
+            job(1, &["C:\\b", "C:\\b\\1"], None),
+        ];
         // two places on the spinning disk
         let (_, d1, l1) = pick(&jobs, 0).unwrap();
         let (_, d2, l2) = pick(&jobs, 0).unwrap();
@@ -816,7 +941,12 @@ mod tests {
         let f = root.join("zeros.bin");
         std::fs::write(&f, vec![0u8; 4 << 20]).unwrap();
         // NTFS compression through Windows' own tool; a temp folder on a volume without it is not a failure here
-        let ok = std::process::Command::new("compact").args(["/c", "/q"]).arg(&f).output().map(|o| o.status.success()).unwrap_or(false);
+        let ok = std::process::Command::new("compact")
+            .args(["/c", "/q"])
+            .arg(&f)
+            .output()
+            .map(|o| o.status.success())
+            .unwrap_or(false);
         let held = crate::fileinfo::held_bytes(&f).unwrap();
         if ok && held < 4 << 20 {
             let s = folder_size(&root, &|| false, &mut |_| {}).unwrap();
@@ -833,7 +963,10 @@ mod tests {
         assert!(counts_in_folder(0, 0));
         assert!(counts_in_folder(attrs::DIRECTORY, 0));
         assert!(counts_in_folder(attrs::REPARSE_POINT, WOF_TAG));
-        assert!(!counts_in_folder(attrs::REPARSE_POINT | attrs::DIRECTORY, WOF_TAG));
+        assert!(!counts_in_folder(
+            attrs::REPARSE_POINT | attrs::DIRECTORY,
+            WOF_TAG
+        ));
         for tag in [0xA000_0003, 0xA000_000C, 0x9000_001A, 0x8000_0013, 0] {
             assert!(!counts_in_folder(attrs::REPARSE_POINT, tag), "{tag:#x}");
         }
@@ -847,14 +980,25 @@ mod tests {
         std::fs::create_dir_all(&root).unwrap();
         let f = root.join("zeros.bin");
         std::fs::write(&f, vec![0u8; 4 << 20]).unwrap();
-        let ok = std::process::Command::new("compact").args(["/c", "/q", "/exe:lzx"]).arg(&f).output().map(|o| o.status.success()).unwrap_or(false);
+        let ok = std::process::Command::new("compact")
+            .args(["/c", "/q", "/exe:lzx"])
+            .arg(&f)
+            .output()
+            .map(|o| o.status.success())
+            .unwrap_or(false);
         let held = crate::fileinfo::held_bytes(&f).unwrap_or(4 << 20);
-        let stream = crate::fileinfo::streams(&f).into_iter().find(|(name, _)| name == "WofCompressedData").map(|(_, bytes)| bytes);
-        let compressed = stream.is_some_and(|bytes| bytes > 0 && bytes < 1 << 20) || (held > 0 && held < 1 << 20);
+        let stream = crate::fileinfo::streams(&f)
+            .into_iter()
+            .find(|(name, _)| name == "WofCompressedData")
+            .map(|(_, bytes)| bytes);
+        let compressed = stream.is_some_and(|bytes| bytes > 0 && bytes < 1 << 20)
+            || (held > 0 && held < 1 << 20);
         if ok && compressed {
             let s = folder_size(&root, &|| false, &mut |_| {}).unwrap();
             assert_eq!((s.bytes, s.files), (4 << 20, 1));
-            let file_attrs = std::fs::symlink_metadata(&f).map(|m| m.file_attributes()).unwrap_or(0);
+            let file_attrs = std::fs::symlink_metadata(&f)
+                .map(|m| m.file_attributes())
+                .unwrap_or(0);
             let (mut find_attrs, mut find_tag) = (0, 0);
             let _ = crate::search::for_each_raw(&root, |d| {
                 if from_wide(&d.cFileName) == "zeros.bin" {
@@ -864,8 +1008,20 @@ mod tests {
             });
             let mut direct_path = f.as_os_str().to_owned();
             direct_path.push(":WofCompressedData:$DATA");
-            let direct = std::fs::metadata(PathBuf::from(direct_path)).ok().map(|m| m.len());
-            assert!(s.allocated.unwrap() > 0 && s.allocated.unwrap() < 1 << 20, "allocated {:?} held {} stream {:?} attrs {:#x} find attrs {:#x} find tag {:#x} direct {:?}", s.allocated, held, stream, file_attrs, find_attrs, find_tag, direct);
+            let direct = std::fs::metadata(PathBuf::from(direct_path))
+                .ok()
+                .map(|m| m.len());
+            assert!(
+                s.allocated.unwrap() > 0 && s.allocated.unwrap() < 1 << 20,
+                "allocated {:?} held {} stream {:?} attrs {:#x} find attrs {:#x} find tag {:#x} direct {:?}",
+                s.allocated,
+                held,
+                stream,
+                file_attrs,
+                find_attrs,
+                find_tag,
+                direct
+            );
         }
         std::fs::remove_dir_all(&root).unwrap();
     }
@@ -873,7 +1029,12 @@ mod tests {
     #[test]
     fn a_wsl_distributions_kernel_views_and_windows_drives_are_not_measured() {
         let no = |p: &str| super::wsl_not_on_disk(Path::new(p));
-        for p in [r"\\wsl.localhost\docker-desktop\proc", r"\\wsl$\Ubuntu\sys", r"\\WSL.LOCALHOST\Ubuntu\dev", r"\\wsl.localhost\Ubuntu\mnt\c"] {
+        for p in [
+            r"\\wsl.localhost\docker-desktop\proc",
+            r"\\wsl$\Ubuntu\sys",
+            r"\\WSL.LOCALHOST\Ubuntu\dev",
+            r"\\wsl.localhost\Ubuntu\mnt\c",
+        ] {
             assert!(no(p), "{p}");
         }
         for p in [
@@ -903,7 +1064,11 @@ mod tests {
             .map(|o| o.status.success())
             .unwrap_or(false);
         let s = folder_size(&root, &|| false, &mut |_| {}).unwrap();
-        assert_eq!((s.bytes, s.files, s.dirs), (76_000, 3, 3), "junction was followed (created: {ok})");
+        assert_eq!(
+            (s.bytes, s.files, s.dirs),
+            (76_000, 3, 3),
+            "junction was followed (created: {ok})"
+        );
         if ok {
             let _ = std::fs::remove_dir(&link);
         }
@@ -916,14 +1081,24 @@ mod tests {
         let root = tree("cancel");
         let e = folder_size(&root, &|| true, &mut |_| {}).unwrap_err();
         assert!(e.downcast_ref::<Cancelled>().is_some());
-        assert!(folder_size(Path::new(r"C:\definitely\not\here\rf"), &|| false, &mut |_| {}).is_err());
+        assert!(
+            folder_size(
+                Path::new(r"C:\definitely\not\here\rf"),
+                &|| false,
+                &mut |_| {}
+            )
+            .is_err()
+        );
         std::fs::remove_dir_all(&root).unwrap();
     }
 
     fn wait(b: &SizeBatch) {
         let t = Instant::now();
         while !b.finished() {
-            assert!(t.elapsed() < Duration::from_secs(10), "batch did not finish");
+            assert!(
+                t.elapsed() < Duration::from_secs(10),
+                "batch did not finish"
+            );
             std::thread::sleep(Duration::from_millis(2));
         }
     }
@@ -947,7 +1122,9 @@ mod tests {
         // second time from the cache, same answer
         let b2 = SizeBatch::start(vec![r2.clone()]);
         wait(&b2);
-        assert!(matches!(b2.state(0), SizeState::Done(s) if s.bytes == 100_000 && s.allocated.is_some()));
+        assert!(
+            matches!(b2.state(0), SizeState::Done(s) if s.bytes == 100_000 && s.allocated.is_some())
+        );
         shared_cache().invalidate(&r1);
         shared_cache().invalidate(&r2);
         std::fs::remove_dir_all(&r1).unwrap();
@@ -1001,13 +1178,21 @@ mod tests {
         }
         let beside = root.join("beside");
         std::fs::create_dir_all(&beside).unwrap();
-        cache.get_or_compute(&beside, &|| false, &mut |_| {}).unwrap();
+        cache
+            .get_or_compute(&beside, &|| false, &mut |_| {})
+            .unwrap();
         // a deletion in a/b: none of the folders above it sees its last-write time move
         cache.invalidate_up(&root.join("a").join("b"));
-        assert!(cache.get(&root.join("a").join("b")).is_none(), "the folder itself");
+        assert!(
+            cache.get(&root.join("a").join("b")).is_none(),
+            "the folder itself"
+        );
         assert!(cache.get(&root.join("a")).is_none(), "its parent");
         assert!(cache.get(&root).is_none(), "further up");
-        assert!(cache.get(&beside).is_some(), "a folder beside them keeps its size");
+        assert!(
+            cache.get(&beside).is_some(),
+            "a folder beside them keeps its size"
+        );
     }
 
     #[test]
@@ -1031,12 +1216,23 @@ mod tests {
         std::thread::sleep(Duration::from_millis(50));
         std::fs::write(root.join("new.txt"), b"hello").unwrap();
         assert!(cache.get(&root).is_none());
-        assert_eq!(cache.get_or_compute(&root, &|| false, &mut |_| {}).unwrap().bytes, 76_015);
+        assert_eq!(
+            cache
+                .get_or_compute(&root, &|| false, &mut |_| {})
+                .unwrap()
+                .bytes,
+            76_015
+        );
         std::fs::remove_dir_all(&root).unwrap();
     }
 
     fn fs(bytes: u64) -> FolderSize {
-        FolderSize { bytes, files: 2, dirs: 1, allocated: Some(bytes + 100) }
+        FolderSize {
+            bytes,
+            files: 2,
+            dirs: 1,
+            allocated: Some(bytes + 100),
+        }
     }
 
     fn temp_file(tag: &str) -> PathBuf {
@@ -1051,14 +1247,28 @@ mod tests {
         let path = temp_file("rt");
         let a = FolderSizeCache::default();
         a.insert_at(Path::new(r"C:\Data\One"), fs(10), None);
-        a.insert_at(Path::new(r"C:\Data\Two\"), FolderSize { allocated: None, ..fs(20) }, None);
+        a.insert_at(
+            Path::new(r"C:\Data\Two\"),
+            FolderSize {
+                allocated: None,
+                ..fs(20)
+            },
+            None,
+        );
         a.save_to(&path, 100).unwrap();
-        assert!(!path.with_extension("tmp").exists(), "temporary file left behind");
+        assert!(
+            !path.with_extension("tmp").exists(),
+            "temporary file left behind"
+        );
         let b = FolderSizeCache::default();
         assert_eq!(b.load_from(&path), 2);
         // case-insensitive key, trailing slash ignored, "unknown on disk" stays unknown
         assert_eq!(b.provisional(Path::new(r"c:\data\one")), Some(fs(10)));
-        assert_eq!(b.provisional(Path::new(r"C:\Data\Two")).map(|s| s.allocated), Some(None));
+        assert_eq!(
+            b.provisional(Path::new(r"C:\Data\Two"))
+                .map(|s| s.allocated),
+            Some(None)
+        );
         // remembered values never count as measured
         assert!(b.get(Path::new(r"C:\Data\One")).is_none());
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
@@ -1090,7 +1300,10 @@ mod tests {
         let sum = fnv1a(&lie);
         lie.extend_from_slice(&sum.to_le_bytes());
         assert_eq!(load(&lie), 0, "lying count");
-        assert_eq!(FolderSizeCache::default().load_from(&path.with_file_name("missing.bin")), 0);
+        assert_eq!(
+            FolderSizeCache::default().load_from(&path.with_file_name("missing.bin")),
+            0
+        );
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
     }
 
@@ -1110,7 +1323,10 @@ mod tests {
         // a reader with less room takes the newest of what is stored
         let small = FolderSizeCache::new(16);
         assert_eq!(small.load_from(&path), 16);
-        assert!(small.provisional(Path::new(r"C:\f49")).is_some() && small.provisional(Path::new(r"C:\f33")).is_none());
+        assert!(
+            small.provisional(Path::new(r"C:\f49")).is_some()
+                && small.provisional(Path::new(r"C:\f33")).is_none()
+        );
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
     }
 
@@ -1131,12 +1347,18 @@ mod tests {
         fresh.invalidate(&root);
         assert!(fresh.load_from(&path) >= 1);
         assert_eq!(fresh.provisional(&root).map(|s| s.bytes), Some(76_000));
-        assert!(fresh.get(&root).is_none(), "a remembered value must not pass as measured");
+        assert!(
+            fresh.get(&root).is_none(),
+            "a remembered value must not pass as measured"
+        );
 
         let b = SizeBatch::start(vec![root.clone()]);
         // right after the start the old value is what the batch shows (or the fresh one, if the
         // workers were quicker): never a partial count
-        assert!(matches!(b.state(0), SizeState::Provisional(s) if s.bytes == 76_000) || matches!(b.state(0), SizeState::Done(_)));
+        assert!(
+            matches!(b.state(0), SizeState::Provisional(s) if s.bytes == 76_000)
+                || matches!(b.state(0), SizeState::Done(_))
+        );
         wait(&b);
         assert!(matches!(b.state(0), SizeState::Done(s) if s.bytes == 76_500));
         assert!(fresh.provisional(&root).is_none());
@@ -1156,7 +1378,10 @@ mod tests {
         }
         let t = Instant::now();
         while !path.exists() {
-            assert!(t.elapsed() < Duration::from_secs(5), "cache file was not written");
+            assert!(
+                t.elapsed() < Duration::from_secs(5),
+                "cache file was not written"
+            );
             std::thread::sleep(Duration::from_millis(10));
         }
         std::thread::sleep(Duration::from_millis(150));

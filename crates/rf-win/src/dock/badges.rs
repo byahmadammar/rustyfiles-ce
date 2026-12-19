@@ -47,7 +47,13 @@ pub fn taskband(wanted: bool, ours: isize, explorers: isize) -> isize {
 
 /// What one overlay message does to the badges; `true` when something the dock shows changed. `picture` is `None` when the badge is
 /// taken away. Windows that are gone (`alive` says no) lose theirs on the way, so a closed program's badge does not stay.
-pub fn apply(badges: &mut HashMap<isize, Badge>, hwnd: isize, picture: Option<IconBitmap>, generation: u64, alive: impl Fn(isize) -> bool) -> bool {
+pub fn apply(
+    badges: &mut HashMap<isize, Badge>,
+    hwnd: isize,
+    picture: Option<IconBitmap>,
+    generation: u64,
+    alive: impl Fn(isize) -> bool,
+) -> bool {
     let before = badges.len();
     badges.retain(|h, _| alive(*h));
     let mut changed = badges.len() != before;
@@ -56,7 +62,13 @@ pub fn apply(badges: &mut HashMap<isize, Badge>, hwnd: isize, picture: Option<Ic
     }
     match picture {
         Some(p) => {
-            badges.insert(hwnd, Badge { picture: Arc::new(p), generation });
+            badges.insert(
+                hwnd,
+                Badge {
+                    picture: Arc::new(p),
+                    generation,
+                },
+            );
             changed = true;
         }
         None => changed |= badges.remove(&hwnd).is_some(),
@@ -90,17 +102,30 @@ pub fn overlay(hwnd: isize, picture: Option<IconBitmap>, alive: impl Fn(isize) -
     let set = picture.is_some();
     let changed = {
         let mut guard = BADGES.lock().unwrap_or_else(|e| e.into_inner());
-        apply(guard.get_or_insert_with(HashMap::new), hwnd, picture, generation, alive)
+        apply(
+            guard.get_or_insert_with(HashMap::new),
+            hwnd,
+            picture,
+            generation,
+            alive,
+        )
     };
     if changed {
-        log::debug!("dock: window {hwnd:#x} {} a badge", if set { "has" } else { "no longer has" });
+        log::debug!(
+            "dock: window {hwnd:#x} {} a badge",
+            if set { "has" } else { "no longer has" }
+        );
         notify();
     }
 }
 
 /// Forgets every badge (the setting went off, the tray host stopped: nothing would take them away any more).
 pub fn clear() {
-    let had = BADGES.lock().unwrap_or_else(|e| e.into_inner()).take().is_some_and(|b| !b.is_empty());
+    let had = BADGES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .take()
+        .is_some_and(|b| !b.is_empty());
     if had {
         notify();
     }
@@ -167,7 +192,8 @@ pub fn enlarged(p: &IconBitmap, k: u32) -> Option<IconBitmap> {
         }
     }
     let src = image::RgbaImage::from_raw(p.width, p.height, pre)?;
-    let mut out = image::imageops::resize(&src, w, h, image::imageops::FilterType::CatmullRom).into_raw();
+    let mut out =
+        image::imageops::resize(&src, w, h, image::imageops::FilterType::CatmullRom).into_raw();
     for px in out.chunks_exact_mut(4) {
         let a = px[3] as u32;
         if a == 0 {
@@ -214,11 +240,20 @@ mod tests {
         let mut b = HashMap::new();
         let all = |_: isize| true;
         assert!(apply(&mut b, 10, Some(pic()), 1, all), "a badge comes");
-        assert!(apply(&mut b, 10, Some(pic()), 2, all), "a new picture is news");
+        assert!(
+            apply(&mut b, 10, Some(pic()), 2, all),
+            "a new picture is news"
+        );
         assert_eq!(b[&10].generation, 2);
         assert!(apply(&mut b, 10, None, 3, all), "taken away");
-        assert!(!apply(&mut b, 10, None, 4, all), "taken away again: nothing new");
-        assert!(!apply(&mut b, 0, Some(pic()), 5, all), "no window, no badge");
+        assert!(
+            !apply(&mut b, 10, None, 4, all),
+            "taken away again: nothing new"
+        );
+        assert!(
+            !apply(&mut b, 0, Some(pic()), 5, all),
+            "no window, no badge"
+        );
         assert!(b.is_empty());
     }
 
@@ -237,7 +272,10 @@ mod tests {
         assert_eq!(drawn(32, 60.0, 2), (1, 32.0));
         for icon in [37.0f32, 44.0, 61.6, 88.0, 123.0] {
             let (k, side) = drawn(16, icon, 4);
-            assert!(k >= 1 && side == (16 * k) as f32 && side <= icon * MAX_SHARE + 0.001, "{icon}: {k} {side}");
+            assert!(
+                k >= 1 && side == (16 * k) as f32 && side <= icon * MAX_SHARE + 0.001,
+                "{icon}: {k} {side}"
+            );
         }
     }
 
@@ -268,21 +306,40 @@ mod tests {
                 assert!(px(x)[2] > 200 && px(x)[0] < 40, "x {x}: {:?}", px(x));
             }
         }
-        assert_eq!(enlarged(&p, 1).unwrap().bgra, p.bgra, "once: the same picture");
+        assert_eq!(
+            enlarged(&p, 1).unwrap().bgra,
+            p.bgra,
+            "once: the same picture"
+        );
         let big = IconBitmap::new(16, 16, vec![0; 16 * 16 * 4]).unwrap();
         assert!(enlarged(&big, 5).is_none(), "80 px is beyond what is kept");
     }
 
     #[test]
     fn repeating_pixels_keeps_their_colours_and_places() {
-        let (a, b, c, d) = ([1, 2, 3, 255], [4, 5, 6, 128], [7, 8, 9, 0], [10, 11, 12, 255]);
+        let (a, b, c, d) = (
+            [1, 2, 3, 255],
+            [4, 5, 6, 128],
+            [7, 8, 9, 0],
+            [10, 11, 12, 255],
+        );
         let p = IconBitmap::new(2, 2, [a, b, c, d].concat()).unwrap();
         let r = repeated(&p, 2).unwrap();
         assert_eq!((r.width, r.height), (4, 4));
         let px = |x: usize, y: usize| r.bgra[(y * 4 + x) * 4..(y * 4 + x) * 4 + 4].to_vec();
-        assert_eq!((px(0, 0), px(1, 1), px(2, 0), px(3, 1)), (a.to_vec(), a.to_vec(), b.to_vec(), b.to_vec()));
-        assert_eq!((px(0, 2), px(1, 3), px(2, 2), px(3, 3)), (c.to_vec(), c.to_vec(), d.to_vec(), d.to_vec()));
-        assert_eq!(repeated(&p, 1).unwrap().bgra, p.bgra, "once: the same picture");
+        assert_eq!(
+            (px(0, 0), px(1, 1), px(2, 0), px(3, 1)),
+            (a.to_vec(), a.to_vec(), b.to_vec(), b.to_vec())
+        );
+        assert_eq!(
+            (px(0, 2), px(1, 3), px(2, 2), px(3, 3)),
+            (c.to_vec(), c.to_vec(), d.to_vec(), d.to_vec())
+        );
+        assert_eq!(
+            repeated(&p, 1).unwrap().bgra,
+            p.bgra,
+            "once: the same picture"
+        );
         let big = IconBitmap::new(16, 16, vec![0; 16 * 16 * 4]).unwrap();
         assert!(repeated(&big, 4).is_some(), "64 px is kept");
         assert!(repeated(&big, 5).is_none(), "80 px is beyond what is kept");
@@ -292,7 +349,10 @@ mod tests {
     fn a_closed_windows_badge_goes_with_the_next_message() {
         let mut b = HashMap::new();
         apply(&mut b, 10, Some(pic()), 1, |_| true);
-        assert!(apply(&mut b, 20, None, 2, |h| h != 10), "10 is gone: its badge too, though 20 had none");
+        assert!(
+            apply(&mut b, 20, None, 2, |h| h != 10),
+            "10 is gone: its badge too, though 20 had none"
+        );
         assert!(b.is_empty());
     }
 }

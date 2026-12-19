@@ -24,7 +24,12 @@ pub struct RulesFile {
 
 impl Default for RulesFile {
     fn default() -> Self {
-        Self { version: VERSION, auto_enabled: false, next_id: 1, rules: Vec::new() }
+        Self {
+            version: VERSION,
+            auto_enabled: false,
+            next_id: 1,
+            rules: Vec::new(),
+        }
     }
 }
 
@@ -35,9 +40,14 @@ pub enum LoadOutcome {
     Loaded(RulesFile),
     /// The file is broken (or from a newer build): it was renamed to `moved_to` (None when the
     /// rename failed too) and nothing was loaded.
-    Corrupt { moved_to: Option<PathBuf>, reason: String },
+    Corrupt {
+        moved_to: Option<PathBuf>,
+        reason: String,
+    },
     /// The file could not be read at all (locked, no access): left where it is.
-    Unreadable { reason: String },
+    Unreadable {
+        reason: String,
+    },
 }
 
 impl RulesFile {
@@ -46,8 +56,14 @@ impl RulesFile {
             Ok(t) => t,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return LoadOutcome::Missing,
             // not valid UTF-8 text: a broken file, not a locked one
-            Err(e) if e.kind() == std::io::ErrorKind::InvalidData => return corrupt(path, e.to_string()),
-            Err(e) => return LoadOutcome::Unreadable { reason: e.to_string() },
+            Err(e) if e.kind() == std::io::ErrorKind::InvalidData => {
+                return corrupt(path, e.to_string());
+            }
+            Err(e) => {
+                return LoadOutcome::Unreadable {
+                    reason: e.to_string(),
+                };
+            }
         };
         let text = text.trim_start_matches('\u{feff}');
         let value: serde_json::Value = match serde_json::from_str(text) {
@@ -58,9 +74,15 @@ impl RulesFile {
         if !value.is_object() {
             return corrupt(path, "the file is not a JSON object".into());
         }
-        let version = value.get("version").and_then(serde_json::Value::as_u64).unwrap_or(1);
+        let version = value
+            .get("version")
+            .and_then(serde_json::Value::as_u64)
+            .unwrap_or(1);
         if version > VERSION as u64 {
-            return corrupt(path, format!("version {version}, this build reads up to {VERSION}"));
+            return corrupt(
+                path,
+                format!("version {version}, this build reads up to {VERSION}"),
+            );
         }
         match serde_json::from_value::<RulesFile>(value) {
             Ok(mut f) => {
@@ -105,7 +127,9 @@ impl RulesFile {
 
     /// Adds a rule with a fresh id; returns the id.
     pub fn add(&mut self, mut rule: Rule) -> u32 {
-        let id = self.next_id.max(self.rules.iter().map(|r| r.id + 1).max().unwrap_or(1));
+        let id = self
+            .next_id
+            .max(self.rules.iter().map(|r| r.id + 1).max().unwrap_or(1));
         self.next_id = id + 1;
         rule.id = id;
         self.rules.push(rule);
@@ -130,7 +154,9 @@ impl RulesFile {
 
     /// Moves the rule one place up (-1) or down (+1): the order decides which rule wins.
     pub fn shift(&mut self, id: u32, by: i32) {
-        let Some(i) = self.rules.iter().position(|r| r.id == id) else { return };
+        let Some(i) = self.rules.iter().position(|r| r.id == id) else {
+            return;
+        };
         let j = i as i64 + by as i64;
         if j >= 0 && (j as usize) < self.rules.len() {
             self.rules.swap(i, j as usize);
@@ -145,8 +171,14 @@ impl RulesFile {
 
 /// Renames the broken file to `<name>.bozuk-<ms>`; the user can mend and put it back.
 fn corrupt(path: &Path, reason: String) -> LoadOutcome {
-    let ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
-    let mut name = path.file_name().map(|n| n.to_os_string()).unwrap_or_default();
+    let ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    let mut name = path
+        .file_name()
+        .map(|n| n.to_os_string())
+        .unwrap_or_default();
     name.push(format!(".bozuk-{ms}"));
     let aside = path.with_file_name(name);
     let moved_to = std::fs::rename(path, &aside).ok().map(|_| aside);
@@ -159,7 +191,8 @@ mod tests {
     use crate::organize::rule::{Action, Cmp, Condition, FileKind, Join, NameOp, TimeField};
 
     fn temp(name: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("rf-organize-store-{}-{name}", std::process::id()));
+        let d =
+            std::env::temp_dir().join(format!("rf-organize-store-{}-{name}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         d
@@ -172,13 +205,29 @@ mod tests {
             subfolders: true,
             join: Join::Any,
             conditions: vec![
-                Condition::Name { op: NameOp::Wildcard, text: "IMG_*.jp?".into() },
-                Condition::Extension { list: vec!["jpg".into(), "png".into()] },
-                Condition::Kind { kinds: vec![FileKind::Image, FileKind::Video] },
-                Condition::Size { cmp: Cmp::Greater, bytes: 5 << 20 },
-                Condition::Age { field: TimeField::Created, cmp: Cmp::Less, days: 14 },
+                Condition::Name {
+                    op: NameOp::Wildcard,
+                    text: "IMG_*.jp?".into(),
+                },
+                Condition::Extension {
+                    list: vec!["jpg".into(), "png".into()],
+                },
+                Condition::Kind {
+                    kinds: vec![FileKind::Image, FileKind::Video],
+                },
+                Condition::Size {
+                    cmp: Cmp::Greater,
+                    bytes: 5 << 20,
+                },
+                Condition::Age {
+                    field: TimeField::Created,
+                    cmp: Cmp::Less,
+                    days: 14,
+                },
             ],
-            action: Action::MoveToTemplate { template: r"C:\Users\Ali\Pictures\{year}\{month}".into() },
+            action: Action::MoveToTemplate {
+                template: r"C:\Users\Ali\Pictures\{year}\{month}".into(),
+            },
             auto: true,
             ..Rule::default()
         }
@@ -189,28 +238,44 @@ mod tests {
         let dir = temp("round");
         let path = dir.join("organizer.json");
         assert_eq!(RulesFile::load(&path), LoadOutcome::Missing);
-        let mut f = RulesFile { auto_enabled: true, ..RulesFile::default() };
+        let mut f = RulesFile {
+            auto_enabled: true,
+            ..RulesFile::default()
+        };
         let a = f.add(sample());
         let mut second = sample();
         second.name = "ikinci".into();
         second.action = Action::Recycle;
         let b = f.add(second);
         let mut third = sample();
-        third.action = Action::Rename { template: "{year}-{name}.{ext}".into() };
+        third.action = Action::Rename {
+            template: "{year}-{name}.{ext}".into(),
+        };
         third.enabled = false;
         f.add(third);
         let mut fourth = sample();
-        fourth.action = Action::MoveTo { folder: PathBuf::from(r"D:\Arşiv") };
+        fourth.action = Action::MoveTo {
+            folder: PathBuf::from(r"D:\Arşiv"),
+        };
         f.add(fourth);
         assert_eq!((a, b), (1, 2));
         f.save(&path).unwrap();
-        let LoadOutcome::Loaded(back) = RulesFile::load(&path) else { panic!("not loaded") };
+        let LoadOutcome::Loaded(back) = RulesFile::load(&path) else {
+            panic!("not loaded")
+        };
         assert_eq!(back, f);
         // the format is plain JSON with a version
         let text = std::fs::read_to_string(&path).unwrap();
-        assert!(text.contains("\"version\": 1") && text.contains("\"auto_enabled\": true"), "{text}");
+        assert!(
+            text.contains("\"version\": 1") && text.contains("\"auto_enabled\": true"),
+            "{text}"
+        );
         // no temporary file stays behind
-        let names: Vec<String> = std::fs::read_dir(&dir).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+        let names: Vec<String> = std::fs::read_dir(&dir)
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect();
         assert_eq!(names, ["organizer.json"]);
         std::fs::remove_dir_all(&dir).unwrap();
     }
@@ -220,12 +285,23 @@ mod tests {
         let dir = temp("corrupt");
         let path = dir.join("organizer.json");
         std::fs::write(&path, "{ \"rules\": [ {oops").unwrap();
-        let LoadOutcome::Corrupt { moved_to, reason } = RulesFile::load(&path) else { panic!("not corrupt") };
+        let LoadOutcome::Corrupt { moved_to, reason } = RulesFile::load(&path) else {
+            panic!("not corrupt")
+        };
         assert!(!reason.is_empty());
         let aside = moved_to.expect("renamed");
-        assert!(aside.file_name().unwrap().to_string_lossy().starts_with("organizer.json.bozuk-"));
+        assert!(
+            aside
+                .file_name()
+                .unwrap()
+                .to_string_lossy()
+                .starts_with("organizer.json.bozuk-")
+        );
         assert!(!path.exists());
-        assert_eq!(std::fs::read_to_string(&aside).unwrap(), "{ \"rules\": [ {oops");
+        assert_eq!(
+            std::fs::read_to_string(&aside).unwrap(),
+            "{ \"rules\": [ {oops"
+        );
         // the next load sees no file: the broken one is not read again, not overwritten
         assert_eq!(RulesFile::load(&path), LoadOutcome::Missing);
         std::fs::remove_dir_all(&dir).unwrap();
@@ -234,16 +310,37 @@ mod tests {
     #[test]
     fn wrong_shapes_are_corrupt_too() {
         let dir = temp("shape");
-        for (i, text) in ["[]", "42", "{\"rules\": 5}", "{\"rules\": [{\"action\": {\"type\": \"explode\"}}]}", "\u{0}\u{1}"].iter().enumerate() {
+        for (i, text) in [
+            "[]",
+            "42",
+            "{\"rules\": 5}",
+            "{\"rules\": [{\"action\": {\"type\": \"explode\"}}]}",
+            "\u{0}\u{1}",
+        ]
+        .iter()
+        .enumerate()
+        {
             let path = dir.join(format!("o{i}.json"));
             std::fs::write(&path, text).unwrap();
-            assert!(matches!(RulesFile::load(&path), LoadOutcome::Corrupt { moved_to: Some(_), .. }), "{text}");
+            assert!(
+                matches!(
+                    RulesFile::load(&path),
+                    LoadOutcome::Corrupt {
+                        moved_to: Some(_),
+                        ..
+                    }
+                ),
+                "{text}"
+            );
             assert!(!path.exists(), "{text}");
         }
         // not even text
         let path = dir.join("bin.json");
         std::fs::write(&path, [0xff, 0xfe, 0xfd, 0x80]).unwrap();
-        assert!(matches!(RulesFile::load(&path), LoadOutcome::Corrupt { .. }));
+        assert!(matches!(
+            RulesFile::load(&path),
+            LoadOutcome::Corrupt { .. }
+        ));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -252,7 +349,9 @@ mod tests {
         let dir = temp("newer");
         let path = dir.join("organizer.json");
         std::fs::write(&path, "{\"version\": 99, \"rules\": []}").unwrap();
-        let LoadOutcome::Corrupt { moved_to, reason } = RulesFile::load(&path) else { panic!() };
+        let LoadOutcome::Corrupt { moved_to, reason } = RulesFile::load(&path) else {
+            panic!()
+        };
         assert!(reason.contains("99"));
         assert!(moved_to.unwrap().exists());
         std::fs::remove_dir_all(&dir).unwrap();
@@ -267,23 +366,45 @@ mod tests {
             "\u{feff}{\"version\": 1, \"rules\": [{\"id\": 5, \"name\": \"a\", \"folder\": \"C:\\\\x\"}, {\"id\": 5, \"name\": \"b\"}, {\"name\": \"c\"}]}",
         )
         .unwrap();
-        let LoadOutcome::Loaded(f) = RulesFile::load(&path) else { panic!() };
+        let LoadOutcome::Loaded(f) = RulesFile::load(&path) else {
+            panic!()
+        };
         assert!(!f.auto_enabled, "off unless the file says so");
         let ids: Vec<u32> = f.rules.iter().map(|r| r.id).collect();
         assert_eq!(ids, [5, 6, 7]);
         assert_eq!(f.next_id, 8);
-        assert!(f.rules.iter().all(|r| r.enabled && !r.auto && !r.subfolders));
+        assert!(
+            f.rules
+                .iter()
+                .all(|r| r.enabled && !r.auto && !r.subfolders)
+        );
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
     fn editing_the_list() {
         let mut f = RulesFile::default();
-        let a = f.add(Rule { name: "a".into(), ..Rule::default() });
-        let b = f.add(Rule { name: "b".into(), ..Rule::default() });
-        let c = f.put(Rule { name: "c".into(), ..Rule::default() });
+        let a = f.add(Rule {
+            name: "a".into(),
+            ..Rule::default()
+        });
+        let b = f.add(Rule {
+            name: "b".into(),
+            ..Rule::default()
+        });
+        let c = f.put(Rule {
+            name: "c".into(),
+            ..Rule::default()
+        });
         assert_eq!([a, b, c], [1, 2, 3]);
-        assert_eq!(f.put(Rule { id: b, name: "B".into(), ..Rule::default() }), b);
+        assert_eq!(
+            f.put(Rule {
+                id: b,
+                name: "B".into(),
+                ..Rule::default()
+            }),
+            b
+        );
         assert_eq!(f.rule(b).unwrap().name, "B");
         f.shift(c, -1);
         assert_eq!(f.rules.iter().map(|r| r.id).collect::<Vec<_>>(), [1, 3, 2]);

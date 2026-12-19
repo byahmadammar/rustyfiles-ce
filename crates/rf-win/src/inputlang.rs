@@ -19,10 +19,15 @@
 //! the question is sent with a short time limit and gives up on a window that does not answer, so a hung program costs nothing.
 
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
-use windows::Win32::Globalization::{GetLocaleInfoEx, LCIDToLocaleName, LOCALE_SISO639LANGNAME2, LOCALE_SLOCALIZEDDISPLAYNAME};
+use windows::Win32::Globalization::{
+    GetLocaleInfoEx, LCIDToLocaleName, LOCALE_SISO639LANGNAME2, LOCALE_SLOCALIZEDDISPLAYNAME,
+};
 use windows::Win32::UI::Input::Ime::ImmGetDefaultIMEWnd;
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyboardLayout, GetKeyboardLayoutList, HKL};
-use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId, SMTO_ABORTIFHUNG, SMTO_BLOCK, SendMessageTimeoutW};
+use windows::Win32::UI::WindowsAndMessaging::{
+    GetForegroundWindow, GetWindowThreadProcessId, SMTO_ABORTIFHUNG, SMTO_BLOCK,
+    SendMessageTimeoutW,
+};
 
 /// `WM_IME_CONTROL` and its requests (imm.h).
 const WM_IME_CONTROL: u32 = 0x0283;
@@ -62,8 +67,20 @@ pub fn ime_symbol(lang: u16, open: bool, conv: u32) -> &'static str {
             (true, false, _, true) => "Ａ",
             (true, false, _, false) => "A",
         },
-        Some(0x12) => if native { "가" } else { "A" },
-        Some(_) => if native { "中" } else { "英" },
+        Some(0x12) => {
+            if native {
+                "가"
+            } else {
+                "A"
+            }
+        }
+        Some(_) => {
+            if native {
+                "中"
+            } else {
+                "英"
+            }
+        }
         None => "",
     }
 }
@@ -76,7 +93,15 @@ fn ime_ask(focus: HWND, request: usize, value: isize) -> Option<usize> {
             return None;
         }
         let mut out = 0usize;
-        let ok = SendMessageTimeoutW(ime, WM_IME_CONTROL, WPARAM(request), LPARAM(value), SMTO_ABORTIFHUNG | SMTO_BLOCK, IME_ASK_MS, Some(&mut out));
+        let ok = SendMessageTimeoutW(
+            ime,
+            WM_IME_CONTROL,
+            WPARAM(request),
+            LPARAM(value),
+            SMTO_ABORTIFHUNG | SMTO_BLOCK,
+            IME_ASK_MS,
+            Some(&mut out),
+        );
         (ok.0 != 0).then_some(out)
     }
 }
@@ -85,12 +110,19 @@ fn ime_ask(focus: HWND, request: usize, value: isize) -> Option<usize> {
 /// answer (a program that runs as administrator, or a hung one: the indicator then shows the language's name).
 fn ime_of(focus: isize, layout: isize) -> (String, Option<ImeMode>) {
     let lang = lang_id(layout);
-    let Some(family) = ime_family(lang) else { return (String::new(), None) };
+    let Some(family) = ime_family(lang) else {
+        return (String::new(), None);
+    };
     let hwnd = HWND(focus as *mut _);
-    let Some(open) = ime_ask(hwnd, IMC_GETOPENSTATUS, 0) else { return (String::new(), None) };
+    let Some(open) = ime_ask(hwnd, IMC_GETOPENSTATUS, 0) else {
+        return (String::new(), None);
+    };
     let conv = ime_ask(hwnd, IMC_GETCONVERSIONMODE, 0).unwrap_or(0) as u32;
     // (the mode's name is a Japanese IME's; a Chinese or Korean one has its own modes)
-    (ime_symbol(lang, open != 0, conv).to_string(), (family == 0x11).then(|| ime_mode(open != 0, conv)))
+    (
+        ime_symbol(lang, open != 0, conv).to_string(),
+        (family == 0x11).then(|| ime_mode(open != 0, conv)),
+    )
 }
 
 /// The input modes of a Japanese IME, as its own menu and Windows' list them.
@@ -106,13 +138,22 @@ pub enum ImeMode {
 }
 
 impl ImeMode {
-    pub const ALL: [ImeMode; 6] = [ImeMode::Hiragana, ImeMode::FullKatakana, ImeMode::FullAlpha, ImeMode::HalfKatakana, ImeMode::HalfAlpha, ImeMode::Direct];
+    pub const ALL: [ImeMode; 6] = [
+        ImeMode::Hiragana,
+        ImeMode::FullKatakana,
+        ImeMode::FullAlpha,
+        ImeMode::HalfKatakana,
+        ImeMode::HalfAlpha,
+        ImeMode::Direct,
+    ];
 
     /// The conversion-mode bits of the mode (native, katakana, full shape); `None` for [`ImeMode::Direct`], which is the IME off.
     fn bits(self) -> Option<u32> {
         match self {
             ImeMode::Hiragana => Some(IME_CMODE_NATIVE | IME_CMODE_FULLSHAPE),
-            ImeMode::FullKatakana => Some(IME_CMODE_NATIVE | IME_CMODE_KATAKANA | IME_CMODE_FULLSHAPE),
+            ImeMode::FullKatakana => {
+                Some(IME_CMODE_NATIVE | IME_CMODE_KATAKANA | IME_CMODE_FULLSHAPE)
+            }
             ImeMode::FullAlpha => Some(IME_CMODE_FULLSHAPE),
             ImeMode::HalfKatakana => Some(IME_CMODE_NATIVE | IME_CMODE_KATAKANA),
             ImeMode::HalfAlpha => Some(0),
@@ -127,12 +168,20 @@ pub fn ime_mode(open: bool, conv: u32) -> ImeMode {
         return ImeMode::Direct;
     }
     let bits = conv & (IME_CMODE_NATIVE | IME_CMODE_KATAKANA | IME_CMODE_FULLSHAPE);
-    ImeMode::ALL.into_iter().find(|m| m.bits() == Some(bits)).unwrap_or(if conv & IME_CMODE_NATIVE != 0 { ImeMode::Hiragana } else { ImeMode::HalfAlpha })
+    ImeMode::ALL
+        .into_iter()
+        .find(|m| m.bits() == Some(bits))
+        .unwrap_or(if conv & IME_CMODE_NATIVE != 0 {
+            ImeMode::Hiragana
+        } else {
+            ImeMode::HalfAlpha
+        })
 }
 
 /// The conversion mode that puts an IME in `mode` from `conv`, keeping its other bits (romaji input, for one). Pure.
 pub fn with_mode(conv: u32, mode: ImeMode) -> Option<u32> {
-    mode.bits().map(|b| (conv & !(IME_CMODE_NATIVE | IME_CMODE_KATAKANA | IME_CMODE_FULLSHAPE)) | b)
+    mode.bits()
+        .map(|b| (conv & !(IME_CMODE_NATIVE | IME_CMODE_KATAKANA | IME_CMODE_FULLSHAPE)) | b)
 }
 
 /// The window with the keyboard in the window in front, when it types through a Japanese IME that answers, and the IME's mode
@@ -155,7 +204,10 @@ pub fn set_ime_mode(focus: isize, mode: ImeMode) -> bool {
     let conv = ime_ask(hwnd, IMC_GETCONVERSIONMODE, 0).unwrap_or(0) as u32;
     match with_mode(conv, mode) {
         None => ime_ask(hwnd, IMC_SETOPENSTATUS, 0).is_some(),
-        Some(new) => ime_ask(hwnd, IMC_SETOPENSTATUS, 1).is_some() && ime_ask(hwnd, IMC_SETCONVERSIONMODE, new as isize).is_some(),
+        Some(new) => {
+            ime_ask(hwnd, IMC_SETOPENSTATUS, 1).is_some()
+                && ime_ask(hwnd, IMC_SETCONVERSIONMODE, new as isize).is_some()
+        }
     }
 }
 
@@ -178,13 +230,28 @@ pub struct ImeTool {
 /// The user's input methods as Windows 11's taskbar lists them: in the order of the layouts, a layout without an IME as itself and a
 /// language that types through one as each of its IMEs (`tools`, [`ime_tools`]); such a language without an IME read stays as its
 /// layout. `name_of` names a layout ([`layout_name`]). Pure.
-pub fn methods_of(layouts: &[isize], tools: &[ImeTool], name_of: impl Fn(isize) -> String) -> Vec<ImeTool> {
+pub fn methods_of(
+    layouts: &[isize],
+    tools: &[ImeTool],
+    name_of: impl Fn(isize) -> String,
+) -> Vec<ImeTool> {
     let mut out: Vec<ImeTool> = Vec::new();
     for &layout in layouts {
         let lang = lang_id(layout);
-        let its: Vec<&ImeTool> = if is_ime_language(layout) { tools.iter().filter(|t| t.lang == lang).collect() } else { Vec::new() };
+        let its: Vec<&ImeTool> = if is_ime_language(layout) {
+            tools.iter().filter(|t| t.lang == lang).collect()
+        } else {
+            Vec::new()
+        };
         if its.is_empty() {
-            out.push(ImeTool { name: name_of(layout), clsid: String::new(), profile: String::new(), lang, icon: None, layout });
+            out.push(ImeTool {
+                name: name_of(layout),
+                clsid: String::new(),
+                profile: String::new(),
+                lang,
+                icon: None,
+                layout,
+            });
         } else if !out.iter().any(|m| m.layout == 0 && m.lang == lang) {
             out.extend(its.into_iter().cloned());
         }
@@ -195,7 +262,11 @@ pub fn methods_of(layouts: &[isize], tools: &[ImeTool], name_of: impl Fn(isize) 
 /// Which of the input methods ([`methods_of`]) the window in front types with, its keyboard being in `layout`: the layout itself,
 /// or the IME in use ([`active_tool`]) when its language types through one. `None` when it cannot be told.
 pub fn active_method(methods: &[ImeTool], layout: isize) -> Option<usize> {
-    if is_ime_language(layout) { active_tool(methods) } else { methods.iter().position(|m| m.layout == layout) }
+    if is_ime_language(layout) {
+        active_tool(methods)
+    } else {
+        methods.iter().position(|m| m.layout == layout)
+    }
 }
 
 /// A language by the name Windows' own list of input methods gives it: the name of the user's language it belongs to, in the user's
@@ -204,9 +275,19 @@ pub fn active_method(methods: &[ImeTool], layout: isize) -> Option<usize> {
 pub fn language_name(lang: u16) -> String {
     // (the user's languages are the keys of this list, each with its input methods as "0411:..." values)
     let prefix = format!("{lang:04X}:");
-    let tag = windows_registry::CURRENT_USER.open(r"Control Panel\International\User Profile").ok().and_then(|p| {
-        p.keys().ok()?.find(|t| p.open(t).ok().is_some_and(|k| k.values().into_iter().flatten().any(|(n, _)| n.to_uppercase().starts_with(&prefix))))
-    });
+    let tag = windows_registry::CURRENT_USER
+        .open(r"Control Panel\International\User Profile")
+        .ok()
+        .and_then(|p| {
+            p.keys().ok()?.find(|t| {
+                p.open(t).ok().is_some_and(|k| {
+                    k.values()
+                        .into_iter()
+                        .flatten()
+                        .any(|(n, _)| n.to_uppercase().starts_with(&prefix))
+                })
+            })
+        });
     let tag = tag.or_else(|| {
         let mut name = [0u16; 85];
         let n = unsafe { LCIDToLocaleName(u32::from(lang), Some(&mut name), 0) };
@@ -215,7 +296,13 @@ pub fn language_name(lang: u16) -> String {
     let shown = tag.and_then(|t| {
         let t = crate::wide::wide(&t);
         let mut out = [0u16; 128];
-        let m = unsafe { GetLocaleInfoEx(windows::core::PCWSTR(t.as_ptr()), LOCALE_SLOCALIZEDDISPLAYNAME, Some(&mut out)) };
+        let m = unsafe {
+            GetLocaleInfoEx(
+                windows::core::PCWSTR(t.as_ptr()),
+                LOCALE_SLOCALIZEDDISPLAYNAME,
+                Some(&mut out),
+            )
+        };
         (m > 1).then(|| String::from_utf16_lossy(&out[..m as usize - 1]))
     });
     shown.unwrap_or_else(|| code(lang as isize))
@@ -225,11 +312,20 @@ pub fn language_name(lang: u16) -> String {
 /// display name in the registry; its language's name ([`language_name`]) when there is none.
 pub fn layout_name(layout: isize) -> String {
     let hi = ((layout as usize >> 16) & 0xFFFF) as u16;
-    let base = windows_registry::LOCAL_MACHINE.open(r"SYSTEM\CurrentControlSet\Control\Keyboard Layouts").ok();
+    let base = windows_registry::LOCAL_MACHINE
+        .open(r"SYSTEM\CurrentControlSet\Control\Keyboard Layouts")
+        .ok();
     // (the layout's key: "0000" and the handle's high word; a high word "Fxxx" names the layout by its "Layout Id")
     let klid = if hi & 0xF000 == 0xF000 {
         let id = format!("{:04x}", hi & 0x0FFF);
-        base.as_ref().and_then(|b| b.keys().ok()?.find(|k| b.open(k).ok().and_then(|x| x.get_string("Layout Id").ok()).is_some_and(|v| v.eq_ignore_ascii_case(&id))))
+        base.as_ref().and_then(|b| {
+            b.keys().ok()?.find(|k| {
+                b.open(k)
+                    .ok()
+                    .and_then(|x| x.get_string("Layout Id").ok())
+                    .is_some_and(|v| v.eq_ignore_ascii_case(&id))
+            })
+        })
     } else {
         Some(format!("0000{hi:04x}"))
     };
@@ -249,36 +345,76 @@ pub fn layout_name(layout: isize) -> String {
 /// inside the window's own thread, and no call from another program reaches it. The dock tells which IME is in use when it can
 /// ([`active_tool`]) and otherwise offers each IME the user has. Registry reads: call it off the interface thread.
 pub fn ime_tools() -> Vec<ImeTool> {
-    let Ok(profiles) = windows_registry::CURRENT_USER.open(r"Control Panel\International\User Profile") else { return Vec::new() };
+    let Ok(profiles) =
+        windows_registry::CURRENT_USER.open(r"Control Panel\International\User Profile")
+    else {
+        return Vec::new();
+    };
     let mut found: Vec<(u32, u16, String, String)> = Vec::new();
     for lang in profiles.keys().into_iter().flatten() {
-        let Ok(key) = profiles.open(&lang) else { continue };
+        let Ok(key) = profiles.open(&lang) else {
+            continue;
+        };
         for (name, value) in key.values().into_iter().flatten() {
             // ("0411:{text service}{profile}" = its place in the list; a keyboard layout is "0411:00000411")
             if let Some((lang, clsid, profile)) = parse_profile_entry(&name)
                 && ime_family(lang).is_some()
             {
-                found.push((u32::try_from(value).unwrap_or(u32::MAX), lang, clsid, profile));
+                found.push((
+                    u32::try_from(value).unwrap_or(u32::MAX),
+                    lang,
+                    clsid,
+                    profile,
+                ));
             }
         }
     }
     found.sort();
     let mut tools: Vec<ImeTool> = Vec::new();
     for (_, lang, clsid, profile) in found {
-        if tools.iter().any(|t| t.clsid == clsid && t.profile == profile) {
+        if tools
+            .iter()
+            .any(|t| t.clsid == clsid && t.profile == profile)
+        {
             continue;
         }
-        let at = format!(r"SOFTWARE\Microsoft\CTF\TIP\{clsid}\LanguageProfile\0x{:08x}\{profile}", lang);
+        let at = format!(
+            r"SOFTWARE\Microsoft\CTF\TIP\{clsid}\LanguageProfile\0x{:08x}\{profile}",
+            lang
+        );
         let key = windows_registry::LOCAL_MACHINE.open(&at).ok();
         // (the name Windows' Settings shows, "Display Description", is the IME's own: a build of Mozc calls itself "Mozkey" there
         // while its plain "Description" still says "Mozc"; the plain one only when the other cannot be read)
-        let shown = key.as_ref().and_then(|k| k.get_string("Display Description").ok()).and_then(|r| indirect_string(&r));
-        let name = shown.or_else(|| key.as_ref().and_then(|k| k.get_string("Description").ok())).filter(|n| !n.trim().is_empty()).unwrap_or_else(|| clsid.clone());
-        let icon = key.as_ref().and_then(|k| k.get_string("IconFile").ok()).filter(|f| !f.trim().is_empty()).map(|f| {
-            let index = key.as_ref().and_then(|k| k.get_u32("IconIndex").ok()).map_or(0, |i| i as i32);
-            (std::path::PathBuf::from(crate::localized::expand_env(&f)), index)
+        let shown = key
+            .as_ref()
+            .and_then(|k| k.get_string("Display Description").ok())
+            .and_then(|r| indirect_string(&r));
+        let name = shown
+            .or_else(|| key.as_ref().and_then(|k| k.get_string("Description").ok()))
+            .filter(|n| !n.trim().is_empty())
+            .unwrap_or_else(|| clsid.clone());
+        let icon = key
+            .as_ref()
+            .and_then(|k| k.get_string("IconFile").ok())
+            .filter(|f| !f.trim().is_empty())
+            .map(|f| {
+                let index = key
+                    .as_ref()
+                    .and_then(|k| k.get_u32("IconIndex").ok())
+                    .map_or(0, |i| i as i32);
+                (
+                    std::path::PathBuf::from(crate::localized::expand_env(&f)),
+                    index,
+                )
+            });
+        tools.push(ImeTool {
+            name,
+            clsid,
+            profile,
+            lang,
+            icon,
+            layout: 0,
         });
-        tools.push(ImeTool { name, clsid, profile, lang, icon, layout: 0 });
     }
     tools
 }
@@ -317,16 +453,33 @@ pub fn active_tool(tools: &[ImeTool]) -> Option<usize> {
 
 /// The IME of `tools` with this text service and profile (pure; any case, with or without braces).
 pub fn tool_of_profile(tools: &[ImeTool], clsid: &str, profile: &str) -> Option<usize> {
-    let bare = |s: &str| s.trim_start_matches('{').trim_end_matches('}').to_ascii_uppercase();
-    tools.iter().position(|t| bare(&t.clsid) == bare(clsid) && bare(&t.profile) == bare(profile))
+    let bare = |s: &str| {
+        s.trim_start_matches('{')
+            .trim_end_matches('}')
+            .to_ascii_uppercase()
+    };
+    tools
+        .iter()
+        .position(|t| bare(&t.clsid) == bare(clsid) && bare(&t.profile) == bare(profile))
 }
 
 /// Whether the user lets each app window keep its own input method (Settings > Time & language > Typing > Advanced keyboard
 /// settings): then there is no one IME of the session.
 fn input_per_window() -> bool {
-    use windows::Win32::UI::WindowsAndMessaging::{SPI_GETTHREADLOCALINPUTSETTINGS, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        SPI_GETTHREADLOCALINPUTSETTINGS, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW,
+    };
     let mut on = windows::core::BOOL(0);
-    unsafe { SystemParametersInfoW(SPI_GETTHREADLOCALINPUTSETTINGS, 0, Some(&mut on as *mut _ as *mut _), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0)) }.is_ok() && on.as_bool()
+    unsafe {
+        SystemParametersInfoW(
+            SPI_GETTHREADLOCALINPUTSETTINGS,
+            0,
+            Some(&mut on as *mut _ as *mut _),
+            SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+        )
+    }
+    .is_ok()
+        && on.as_bool()
 }
 
 /// The session's keyboard input as the dock's own text services thread was last told it: `Some(Some((text service, profile)))` for
@@ -355,15 +508,25 @@ pub fn session_profile() -> Option<Option<(String, String)>> {
 /// to `tell`. Runs for the life of the process (a reading costs next to nothing; the thread's messages are run between readings,
 /// as the framework sends it its news that way).
 fn watch_session_profile(tell: impl Fn(Option<(String, String)>)) -> windows::core::Result<()> {
-    use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx};
-    use windows::Win32::UI::TextServices::{CLSID_TF_InputProcessorProfiles, CLSID_TF_ThreadMgr, GUID_TFCAT_TIP_KEYBOARD, ITfInputProcessorProfileMgr, ITfThreadMgrEx, TF_INPUTPROCESSORPROFILE, TF_PROFILETYPE_INPUTPROCESSOR, TF_TMAE_NOACTIVATETIP};
-    use windows::Win32::UI::WindowsAndMessaging::{DispatchMessageW, MSG, PM_REMOVE, PeekMessageW, TranslateMessage};
+    use windows::Win32::System::Com::{
+        CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx,
+    };
+    use windows::Win32::UI::TextServices::{
+        CLSID_TF_InputProcessorProfiles, CLSID_TF_ThreadMgr, GUID_TFCAT_TIP_KEYBOARD,
+        ITfInputProcessorProfileMgr, ITfThreadMgrEx, TF_INPUTPROCESSORPROFILE,
+        TF_PROFILETYPE_INPUTPROCESSOR, TF_TMAE_NOACTIVATETIP,
+    };
+    use windows::Win32::UI::WindowsAndMessaging::{
+        DispatchMessageW, MSG, PM_REMOVE, PeekMessageW, TranslateMessage,
+    };
     unsafe {
         CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok()?;
-        let threads: ITfThreadMgrEx = CoCreateInstance(&CLSID_TF_ThreadMgr, None, CLSCTX_INPROC_SERVER)?;
+        let threads: ITfThreadMgrEx =
+            CoCreateInstance(&CLSID_TF_ThreadMgr, None, CLSCTX_INPROC_SERVER)?;
         let mut client = 0u32;
         threads.ActivateEx(&mut client, TF_TMAE_NOACTIVATETIP)?;
-        let profiles: ITfInputProcessorProfileMgr = CoCreateInstance(&CLSID_TF_InputProcessorProfiles, None, CLSCTX_INPROC_SERVER)?;
+        let profiles: ITfInputProcessorProfileMgr =
+            CoCreateInstance(&CLSID_TF_InputProcessorProfiles, None, CLSCTX_INPROC_SERVER)?;
         loop {
             let mut msg = MSG::default();
             while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
@@ -371,8 +534,16 @@ fn watch_session_profile(tell: impl Fn(Option<(String, String)>)) -> windows::co
                 DispatchMessageW(&msg);
             }
             let mut p = TF_INPUTPROCESSORPROFILE::default();
-            if profiles.GetActiveProfile(&GUID_TFCAT_TIP_KEYBOARD, &mut p).is_ok() {
-                tell((p.dwProfileType == TF_PROFILETYPE_INPUTPROCESSOR).then(|| (format!("{{{:?}}}", p.clsid), format!("{{{:?}}}", p.guidProfile))));
+            if profiles
+                .GetActiveProfile(&GUID_TFCAT_TIP_KEYBOARD, &mut p)
+                .is_ok()
+            {
+                tell((p.dwProfileType == TF_PROFILETYPE_INPUTPROCESSOR).then(|| {
+                    (
+                        format!("{{{:?}}}", p.clsid),
+                        format!("{{{:?}}}", p.guidProfile),
+                    )
+                }));
             }
             std::thread::sleep(std::time::Duration::from_millis(250));
         }
@@ -400,7 +571,12 @@ pub const SETTINGS_ARG: &str = "--ime-settings";
 
 /// The arguments that open an IME's settings in the helper process ([`settings_helper_main`]).
 pub fn settings_args(tool: &ImeTool) -> Vec<String> {
-    vec![SETTINGS_ARG.to_string(), tool.clsid.clone(), format!("{:04x}", tool.lang), tool.profile.clone()]
+    vec![
+        SETTINGS_ARG.to_string(),
+        tool.clsid.clone(),
+        format!("{:04x}", tool.lang),
+        tool.profile.clone(),
+    ]
 }
 
 /// The helper process: asks the IME to show its own settings, as Windows' Settings does with "Keyboard options"
@@ -410,13 +586,23 @@ pub fn settings_args(tool: &ImeTool) -> Vec<String> {
 /// page. No program is guessed by its name and started instead: a name pattern can match a program the user did not mean, and one
 /// in a folder the user can write to (issue 453, review).
 pub fn settings_helper_main(args: &[String]) -> i32 {
-    let [clsid_s, lang, profile_s] = args else { return 2 };
-    let (Some(clsid), Ok(lang), Some(profile)) = (parse_guid(clsid_s), u16::from_str_radix(lang, 16), parse_guid(profile_s)) else { return 2 };
+    let [clsid_s, lang, profile_s] = args else {
+        return 2;
+    };
+    let (Some(clsid), Ok(lang), Some(profile)) = (
+        parse_guid(clsid_s),
+        u16::from_str_radix(lang, 16),
+        parse_guid(profile_s),
+    ) else {
+        return 2;
+    };
     let Err(e) = show_ime_settings(&clsid, lang, &profile) else {
         wait_for_own_windows();
         return 0;
     };
-    log::warn!("ime settings: the IME did not show its settings ({e}); opening Windows' language page");
+    log::warn!(
+        "ime settings: the IME did not show its settings ({e}); opening Windows' language page"
+    );
     let _ = crate::shell::open(std::path::Path::new("ms-settings:regionlanguage"));
     1
 }
@@ -429,8 +615,14 @@ fn parse_guid(s: &str) -> Option<windows::core::GUID> {
 /// The IME's own object, made here, shows its settings. (Asked through a TSF thread manager instead, the IME is not active in this
 /// thread and there is no provider: TF_E_NOPROVIDER. Microsoft IME, Google Japanese Input and Mozc answer this way; an IME whose
 /// object has no `ITfFnConfigure` has no settings to offer here, as in Windows' Settings.)
-fn show_ime_settings(clsid: &windows::core::GUID, lang: u16, profile: &windows::core::GUID) -> windows::core::Result<()> {
-    use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx};
+fn show_ime_settings(
+    clsid: &windows::core::GUID,
+    lang: u16,
+    profile: &windows::core::GUID,
+) -> windows::core::Result<()> {
+    use windows::Win32::System::Com::{
+        CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx,
+    };
     use windows::Win32::UI::TextServices::ITfFnConfigure;
     unsafe {
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
@@ -449,16 +641,46 @@ fn show_ime_settings(clsid: &windows::core::GUID, lang: u16, profile: &windows::
 /// On a thread of its own: it starts COM in a single-threaded apartment, which a worker of the dock's pool may not be.
 pub fn activate_tool(tool: &ImeTool) -> bool {
     // (a keyboard layout of the input methods' list: the layout's profile, by its handle, as Windows' own list switches to it)
-    let ids = if tool.layout != 0 { Some((windows::core::GUID::zeroed(), windows::core::GUID::zeroed())) } else { parse_guid(&tool.clsid).zip(parse_guid(&tool.profile)) };
-    let (Some((clsid, profile)), lang, layout) = (ids, tool.lang, tool.layout) else { return false };
+    let ids = if tool.layout != 0 {
+        Some((windows::core::GUID::zeroed(), windows::core::GUID::zeroed()))
+    } else {
+        parse_guid(&tool.clsid).zip(parse_guid(&tool.profile))
+    };
+    let (Some((clsid, profile)), lang, layout) = (ids, tool.lang, tool.layout) else {
+        return false;
+    };
     let run = move || -> windows::core::Result<()> {
-        use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx, CoUninitialize};
-        use windows::Win32::UI::TextServices::{CLSID_TF_InputProcessorProfiles, ITfInputProcessorProfileMgr, TF_IPPMF_DONTCARECURRENTINPUTLANGUAGE, TF_IPPMF_FORSESSION, TF_PROFILETYPE_INPUTPROCESSOR, TF_PROFILETYPE_KEYBOARDLAYOUT};
-        let kind = if layout != 0 { TF_PROFILETYPE_KEYBOARDLAYOUT } else { TF_PROFILETYPE_INPUTPROCESSOR };
+        use windows::Win32::System::Com::{
+            CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx,
+            CoUninitialize,
+        };
+        use windows::Win32::UI::TextServices::{
+            CLSID_TF_InputProcessorProfiles, ITfInputProcessorProfileMgr,
+            TF_IPPMF_DONTCARECURRENTINPUTLANGUAGE, TF_IPPMF_FORSESSION,
+            TF_PROFILETYPE_INPUTPROCESSOR, TF_PROFILETYPE_KEYBOARDLAYOUT,
+        };
+        let kind = if layout != 0 {
+            TF_PROFILETYPE_KEYBOARDLAYOUT
+        } else {
+            TF_PROFILETYPE_INPUTPROCESSOR
+        };
         unsafe {
             let started = CoInitializeEx(None, COINIT_APARTMENTTHREADED).is_ok();
-            let done = CoCreateInstance::<_, ITfInputProcessorProfileMgr>(&CLSID_TF_InputProcessorProfiles, None, CLSCTX_INPROC_SERVER)
-                .and_then(|mgr| mgr.ActivateProfile(kind, lang, &clsid, &profile, HKL(layout as *mut _), TF_IPPMF_FORSESSION | TF_IPPMF_DONTCARECURRENTINPUTLANGUAGE));
+            let done = CoCreateInstance::<_, ITfInputProcessorProfileMgr>(
+                &CLSID_TF_InputProcessorProfiles,
+                None,
+                CLSCTX_INPROC_SERVER,
+            )
+            .and_then(|mgr| {
+                mgr.ActivateProfile(
+                    kind,
+                    lang,
+                    &clsid,
+                    &profile,
+                    HKL(layout as *mut _),
+                    TF_IPPMF_FORSESSION | TF_IPPMF_DONTCARECURRENTINPUTLANGUAGE,
+                )
+            });
             if started {
                 CoUninitialize();
             }
@@ -478,7 +700,10 @@ pub fn activate_tool(tool: &ImeTool) -> bool {
 /// Runs this thread's messages while a window of this process is shown (an IME's settings dialog in this process), and a moment
 /// after the IME started a program of its own.
 fn wait_for_own_windows() {
-    use windows::Win32::UI::WindowsAndMessaging::{DispatchMessageW, EnumWindows, IsWindowVisible, MSG, PM_REMOVE, PeekMessageW, TranslateMessage};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        DispatchMessageW, EnumWindows, IsWindowVisible, MSG, PM_REMOVE, PeekMessageW,
+        TranslateMessage,
+    };
     use windows::core::BOOL;
     unsafe extern "system" fn ours(hwnd: HWND, found: LPARAM) -> BOOL {
         let mut pid = 0u32;
@@ -536,17 +761,24 @@ pub fn toggled(lang: u16, open: bool, conv: u32) -> (bool, u32) {
 /// types in a language without an IME, or its IME did not take the request. Sends with a short time limit; call it off the
 /// interface thread.
 pub fn toggle_foreground_ime() -> bool {
-    let Some((focus, layout)) = of_foreground() else { return false };
+    let Some((focus, layout)) = of_foreground() else {
+        return false;
+    };
     let lang = lang_id(layout);
     if ime_family(lang).is_none() {
         return false;
     }
     let hwnd = HWND(focus as *mut _);
-    let Some(open) = ime_ask(hwnd, IMC_GETOPENSTATUS, 0) else { return false };
+    let Some(open) = ime_ask(hwnd, IMC_GETOPENSTATUS, 0) else {
+        return false;
+    };
     let conv = ime_ask(hwnd, IMC_GETCONVERSIONMODE, 0).unwrap_or(0) as u32;
     let (open_after, conv_after) = toggled(lang, open != 0, conv);
-    let opened = open_after == (open != 0) || ime_ask(hwnd, IMC_SETOPENSTATUS, isize::from(open_after)).is_some();
-    opened && (conv_after == conv || ime_ask(hwnd, IMC_SETCONVERSIONMODE, conv_after as isize).is_some())
+    let opened = open_after == (open != 0)
+        || ime_ask(hwnd, IMC_SETOPENSTATUS, isize::from(open_after)).is_some();
+    opened
+        && (conv_after == conv
+            || ime_ask(hwnd, IMC_SETCONVERSIONMODE, conv_after as isize).is_some())
 }
 
 /// The language part of a layout handle (its low word).
@@ -587,8 +819,15 @@ pub fn of_foreground() -> Option<(isize, isize)> {
         if fg_tid == 0 {
             return None;
         }
-        let mut info = GUITHREADINFO { cbSize: size_of::<GUITHREADINFO>() as u32, ..Default::default() };
-        let focus = if GetGUIThreadInfo(fg_tid, &mut info).is_ok() && !info.hwndFocus.0.is_null() { info.hwndFocus } else { fg };
+        let mut info = GUITHREADINFO {
+            cbSize: size_of::<GUITHREADINFO>() as u32,
+            ..Default::default()
+        };
+        let focus = if GetGUIThreadInfo(fg_tid, &mut info).is_ok() && !info.hwndFocus.0.is_null() {
+            info.hwndFocus
+        } else {
+            fg
+        };
         let tid = match GetWindowThreadProcessId(focus, None) {
             0 => fg_tid,
             t => t,
@@ -612,15 +851,29 @@ pub fn code(layout: isize) -> String {
         return String::new();
     }
     let mut out = [0u16; 16];
-    let m = unsafe { GetLocaleInfoEx(windows::core::PCWSTR(name.as_ptr()), LOCALE_SISO639LANGNAME2, Some(&mut out)) };
-    let three = if m > 1 { String::from_utf16_lossy(&out[..m as usize - 1]) } else { String::new() };
+    let m = unsafe {
+        GetLocaleInfoEx(
+            windows::core::PCWSTR(name.as_ptr()),
+            LOCALE_SISO639LANGNAME2,
+            Some(&mut out),
+        )
+    };
+    let three = if m > 1 {
+        String::from_utf16_lossy(&out[..m as usize - 1])
+    } else {
+        String::new()
+    };
     short_code(&three, &String::from_utf16_lossy(&name[..n as usize - 1]))
 }
 
 /// [`code`] from what Windows said (pure): the ISO name when there is one, else the language part of the locale name.
 pub fn short_code(iso3: &str, locale_name: &str) -> String {
     let iso = iso3.trim();
-    let text = if iso.is_empty() { locale_name.split(['-', '_']).next().unwrap_or("").trim() } else { iso };
+    let text = if iso.is_empty() {
+        locale_name.split(['-', '_']).next().unwrap_or("").trim()
+    } else {
+        iso
+    };
     text.chars().take(3).collect::<String>().to_uppercase()
 }
 
@@ -667,8 +920,17 @@ impl Current {
 pub fn current() -> Current {
     let list = layouts();
     let has_ime = list.iter().any(|l| is_ime_language(*l));
-    let methods = if has_ime { methods_of(&list, &ime_tools_cached(), |_| String::new()).len() } else { list.len() };
-    let mut now = Current { layouts: list.len(), methods, has_ime, ..Default::default() };
+    let methods = if has_ime {
+        methods_of(&list, &ime_tools_cached(), |_| String::new()).len()
+    } else {
+        list.len()
+    };
+    let mut now = Current {
+        layouts: list.len(),
+        methods,
+        has_ime,
+        ..Default::default()
+    };
     let front = if now.shown() { of_foreground() } else { None };
     now.no_window = now.shown() && front.is_none();
     if let Some((focus, layout)) = front {
@@ -703,29 +965,77 @@ mod tests {
         assert_eq!(short_code("", "tr-TR"), "TR");
         assert_eq!(short_code("  ", "sr-Cyrl-RS"), "SR");
         assert_eq!(short_code("", ""), "");
-        assert_eq!(short_code("longer", "x"), "LON", "never wider than the button");
+        assert_eq!(
+            short_code("longer", "x"),
+            "LON",
+            "never wider than the button"
+        );
     }
 
     #[test]
     fn the_input_methods_are_the_layouts_with_each_ime_in_its_languages_place() {
         let (ja, en, tr) = (0x0411_0411, 0x0409_0409, 0x041F_041F);
-        let ime = |name: &str, lang: u16| ImeTool { name: name.into(), clsid: format!("{{{name}}}"), profile: String::new(), lang, icon: None, layout: 0 };
-        let tools = [ime("Mozkey", 0x0411), ime("Google", 0x0411), ime("Korean", 0x0412)];
+        let ime = |name: &str, lang: u16| ImeTool {
+            name: name.into(),
+            clsid: format!("{{{name}}}"),
+            profile: String::new(),
+            lang,
+            icon: None,
+            layout: 0,
+        };
+        let tools = [
+            ime("Mozkey", 0x0411),
+            ime("Google", 0x0411),
+            ime("Korean", 0x0412),
+        ];
         let names = |l: &[ImeTool]| l.iter().map(|m| m.name.clone()).collect::<Vec<_>>();
         let named = |l: isize| format!("{l:x}");
         // (Windows 11's own list with the four Japanese IMEs and US English: the IMEs, then "ENG")
-        assert_eq!(names(&methods_of(&[ja, en], &tools, named)), ["Mozkey", "Google", "4090409"]);
-        assert_eq!(names(&methods_of(&[tr, ja], &tools, named)), ["41f041f", "Mozkey", "Google"]);
+        assert_eq!(
+            names(&methods_of(&[ja, en], &tools, named)),
+            ["Mozkey", "Google", "4090409"]
+        );
+        assert_eq!(
+            names(&methods_of(&[tr, ja], &tools, named)),
+            ["41f041f", "Mozkey", "Google"]
+        );
         // (without an IME, as before the IMEs were listed: one row a layout, so two layouts are two input methods and the button shows)
-        assert_eq!(names(&methods_of(&[tr, en], &[], named)), ["41f041f", "4090409"]);
-        assert_eq!(methods_of(&[tr, en], &tools, named).len(), 2, "IMEs of languages the user has no layout of are not counted");
-        assert_eq!(methods_of(&[tr], &tools, named).len(), 1, "one layout: nothing to switch to");
-        assert_eq!(methods_of(&[ja], &tools, named).len(), 2, "two IMEs of one language: something to switch to");
-        assert_eq!(names(&methods_of(&[ja], &[], named)), ["4110411"], "no IME read: the layout stands for its language");
-        assert_eq!(names(&methods_of(&[ja, 0xE001_0411_u32 as isize], &tools, named)), ["Mozkey", "Google"], "a language's IMEs once");
+        assert_eq!(
+            names(&methods_of(&[tr, en], &[], named)),
+            ["41f041f", "4090409"]
+        );
+        assert_eq!(
+            methods_of(&[tr, en], &tools, named).len(),
+            2,
+            "IMEs of languages the user has no layout of are not counted"
+        );
+        assert_eq!(
+            methods_of(&[tr], &tools, named).len(),
+            1,
+            "one layout: nothing to switch to"
+        );
+        assert_eq!(
+            methods_of(&[ja], &tools, named).len(),
+            2,
+            "two IMEs of one language: something to switch to"
+        );
+        assert_eq!(
+            names(&methods_of(&[ja], &[], named)),
+            ["4110411"],
+            "no IME read: the layout stands for its language"
+        );
+        assert_eq!(
+            names(&methods_of(&[ja, 0xE001_0411_u32 as isize], &tools, named)),
+            ["Mozkey", "Google"],
+            "a language's IMEs once"
+        );
         let list = methods_of(&[ja, en], &tools, named);
         assert_eq!((list[2].layout, list[0].layout), (en, 0));
-        assert_eq!(active_method(&list, en), Some(2), "a keyboard in front: its own row");
+        assert_eq!(
+            active_method(&list, en),
+            Some(2),
+            "a keyboard in front: its own row"
+        );
         assert_eq!(active_method(&list, tr), None);
     }
 
@@ -734,15 +1044,24 @@ mod tests {
     #[test]
     fn the_real_layouts_have_names() {
         let list = layouts();
-        assert!(!list.is_empty(), "a Windows session has at least one layout");
+        assert!(
+            !list.is_empty(),
+            "a Windows session has at least one layout"
+        );
         for l in &list {
             let c = code(*l);
-            assert!((2..=3).contains(&c.chars().count()) && c == c.to_uppercase(), "{l:#x}: {c:?}");
+            assert!(
+                (2..=3).contains(&c.chars().count()) && c == c.to_uppercase(),
+                "{l:#x}: {c:?}"
+            );
         }
         let now = current();
         assert_eq!(now.layouts, list.len());
         assert!(now.code.chars().count() <= 3);
-        assert!(now.shown() || now.code.is_empty(), "with one layout without an IME there is nothing to show");
+        assert!(
+            now.shown() || now.code.is_empty(),
+            "with one layout without an IME there is nothing to show"
+        );
         assert!(now.ime.is_empty() || now.has_ime);
     }
 
@@ -767,7 +1086,11 @@ mod tests {
     #[test]
     fn the_japanese_modes_read_and_set_keep_the_other_bits() {
         assert_eq!(ime_mode(false, 0x19), ImeMode::Direct);
-        assert_eq!(ime_mode(true, 0x19), ImeMode::Hiragana, "romaji (0x10) is not a mode of its own");
+        assert_eq!(
+            ime_mode(true, 0x19),
+            ImeMode::Hiragana,
+            "romaji (0x10) is not a mode of its own"
+        );
         assert_eq!(ime_mode(true, 0x0B), ImeMode::FullKatakana);
         assert_eq!(ime_mode(true, 0x08), ImeMode::FullAlpha);
         assert_eq!(ime_mode(true, 0x03), ImeMode::HalfKatakana);
@@ -786,47 +1109,153 @@ mod tests {
     #[test]
     fn a_click_turns_a_japanese_ime_off_and_switches_chinese_and_korean_inside() {
         let (ja, ko, zh) = (0x0411, 0x0412, 0x0804);
-        assert_eq!(toggled(ja, true, 0x19), (false, 0x19), "あ → A: the IME off");
+        assert_eq!(
+            toggled(ja, true, 0x19),
+            (false, 0x19),
+            "あ → A: the IME off"
+        );
         assert_eq!(toggled(ja, false, 0x19), (true, 0x19));
         assert_eq!(toggled(ko, true, 0x01), (true, 0x00), "가 → A: still on");
         assert_eq!(toggled(ko, true, 0x00), (true, 0x01));
-        assert_eq!(toggled(zh, true, 0x09), (true, 0x08), "中 → 英, keeping full shape");
-        assert_eq!(toggled(zh, false, 0x00), (true, 0x01), "an IME that was off: on, in its own letters");
+        assert_eq!(
+            toggled(zh, true, 0x09),
+            (true, 0x08),
+            "中 → 英, keeping full shape"
+        );
+        assert_eq!(
+            toggled(zh, false, 0x00),
+            (true, 0x01),
+            "an IME that was off: on, in its own letters"
+        );
         for (l, o, c) in [(ko, true, 0x01), (zh, true, 0x00), (zh, false, 0x08)] {
             let (o2, c2) = toggled(l, o, c);
-            assert_ne!(ime_symbol(l, o, c), ime_symbol(l, o2, c2), "{l:#x}: the symbol changes");
+            assert_ne!(
+                ime_symbol(l, o, c),
+                ime_symbol(l, o2, c2),
+                "{l:#x}: the symbol changes"
+            );
         }
     }
 
     #[test]
     fn the_sessions_ime_is_found_by_its_text_service_and_profile() {
-        let tool = |c: &str, p: &str| ImeTool { name: String::new(), clsid: c.into(), profile: p.into(), lang: 0x0411, icon: None, layout: 0 };
-        let tools = [tool("{10A67BC8-22FA-4A59-90DC-2546652C56BF}", "{186F700C-71CF-43FE-A00E-AACB1D9E6D3D}"), tool("{03B5835F-F03C-411B-9CE2-AA23E1171E36}", "{A76C93D9-5523-4E90-AAFA-4DB112F9AC76}")];
-        assert_eq!(tool_of_profile(&tools, "{03b5835f-f03c-411b-9ce2-aa23e1171e36}", "{A76C93D9-5523-4E90-AAFA-4DB112F9AC76}"), Some(1), "any case");
-        assert_eq!(tool_of_profile(&tools, "10A67BC8-22FA-4A59-90DC-2546652C56BF", "186F700C-71CF-43FE-A00E-AACB1D9E6D3D"), Some(0), "without braces");
-        assert_eq!(tool_of_profile(&tools, "{10A67BC8-22FA-4A59-90DC-2546652C56BF}", "{A76C93D9-5523-4E90-AAFA-4DB112F9AC76}"), None, "another profile of the same IME");
+        let tool = |c: &str, p: &str| ImeTool {
+            name: String::new(),
+            clsid: c.into(),
+            profile: p.into(),
+            lang: 0x0411,
+            icon: None,
+            layout: 0,
+        };
+        let tools = [
+            tool(
+                "{10A67BC8-22FA-4A59-90DC-2546652C56BF}",
+                "{186F700C-71CF-43FE-A00E-AACB1D9E6D3D}",
+            ),
+            tool(
+                "{03B5835F-F03C-411B-9CE2-AA23E1171E36}",
+                "{A76C93D9-5523-4E90-AAFA-4DB112F9AC76}",
+            ),
+        ];
+        assert_eq!(
+            tool_of_profile(
+                &tools,
+                "{03b5835f-f03c-411b-9ce2-aa23e1171e36}",
+                "{A76C93D9-5523-4E90-AAFA-4DB112F9AC76}"
+            ),
+            Some(1),
+            "any case"
+        );
+        assert_eq!(
+            tool_of_profile(
+                &tools,
+                "10A67BC8-22FA-4A59-90DC-2546652C56BF",
+                "186F700C-71CF-43FE-A00E-AACB1D9E6D3D"
+            ),
+            Some(0),
+            "without braces"
+        );
+        assert_eq!(
+            tool_of_profile(
+                &tools,
+                "{10A67BC8-22FA-4A59-90DC-2546652C56BF}",
+                "{A76C93D9-5523-4E90-AAFA-4DB112F9AC76}"
+            ),
+            None,
+            "another profile of the same IME"
+        );
     }
 
     #[test]
     fn the_ime_entries_of_the_users_language_list() {
         assert_eq!(
-            parse_profile_entry("0411:{10A67BC8-22FA-4A59-90DC-2546652C56BF}{186F700C-71CF-43FE-A00E-AACB1D9E6D3D}"),
-            Some((0x0411, "{10A67BC8-22FA-4A59-90DC-2546652C56BF}".to_string(), "{186F700C-71CF-43FE-A00E-AACB1D9E6D3D}".to_string()))
+            parse_profile_entry(
+                "0411:{10A67BC8-22FA-4A59-90DC-2546652C56BF}{186F700C-71CF-43FE-A00E-AACB1D9E6D3D}"
+            ),
+            Some((
+                0x0411,
+                "{10A67BC8-22FA-4A59-90DC-2546652C56BF}".to_string(),
+                "{186F700C-71CF-43FE-A00E-AACB1D9E6D3D}".to_string()
+            ))
         );
-        assert_eq!(parse_profile_entry("0411:00000411"), None, "a keyboard layout, not an IME");
+        assert_eq!(
+            parse_profile_entry("0411:00000411"),
+            None,
+            "a keyboard layout, not an IME"
+        );
         assert_eq!(parse_profile_entry("CachedLanguageName"), None);
-        assert_eq!(parse_profile_entry("0411:{10A67BC8-22FA-4A59-90DC-2546652C56BF}"), None, "no profile");
-        let t = ImeTool { name: "Mozkey".into(), clsid: "{A}".into(), profile: "{B}".into(), lang: 0x0411, icon: None, layout: 0 };
+        assert_eq!(
+            parse_profile_entry("0411:{10A67BC8-22FA-4A59-90DC-2546652C56BF}"),
+            None,
+            "no profile"
+        );
+        let t = ImeTool {
+            name: "Mozkey".into(),
+            clsid: "{A}".into(),
+            profile: "{B}".into(),
+            lang: 0x0411,
+            icon: None,
+            layout: 0,
+        };
         assert_eq!(settings_args(&t), ["--ime-settings", "{A}", "0411", "{B}"]);
-        assert_eq!(parse_guid("{10A67BC8-22FA-4A59-90DC-2546652C56BF}"), Some(windows::core::GUID::from_u128(0x10a67bc8_22fa_4a59_90dc_2546652c56bf)));
+        assert_eq!(
+            parse_guid("{10A67BC8-22FA-4A59-90DC-2546652C56BF}"),
+            Some(windows::core::GUID::from_u128(
+                0x10a67bc8_22fa_4a59_90dc_2546652c56bf
+            ))
+        );
     }
 
     #[test]
     fn one_input_method_with_an_ime_is_read_but_has_nothing_to_switch_to() {
-        let ja = Current { layouts: 1, methods: 1, code: "JPN".into(), has_ime: true, ime: "あ".into(), mode: Some(ImeMode::Hiragana), ime_layout: true, no_window: false, tool: None };
+        let ja = Current {
+            layouts: 1,
+            methods: 1,
+            code: "JPN".into(),
+            has_ime: true,
+            ime: "あ".into(),
+            mode: Some(ImeMode::Hiragana),
+            ime_layout: true,
+            no_window: false,
+            tool: None,
+        };
         assert!(ja.shown() && !ja.languages());
-        assert!(Current { methods: 2, ..ja.clone() }.languages(), "two IMEs of one layout: something to switch to");
-        assert!(!Current { layouts: 1, methods: 1, ..Default::default() }.shown());
+        assert!(
+            Current {
+                methods: 2,
+                ..ja.clone()
+            }
+            .languages(),
+            "two IMEs of one layout: something to switch to"
+        );
+        assert!(
+            !Current {
+                layouts: 1,
+                methods: 1,
+                ..Default::default()
+            }
+            .shown()
+        );
     }
 }
 
@@ -836,9 +1265,14 @@ mod manual {
     #[test]
     #[ignore]
     fn manual_read_the_language_of_the_window_in_front() {
-        let fg = unsafe { windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow() }.0 as isize;
+        let fg =
+            unsafe { windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow() }.0 as isize;
         let got = super::of_foreground();
-        println!("front {fg:#x}, keyboard's window and layout {got:x?}, code {:?}, layouts {}", got.map(|(_, l)| super::code(l)), super::layouts().len());
+        println!(
+            "front {fg:#x}, keyboard's window and layout {got:x?}, code {:?}, layouts {}",
+            got.map(|(_, l)| super::code(l)),
+            super::layouts().len()
+        );
         assert!(got.is_some_and(|(_, l)| !super::code(l).is_empty()));
     }
 
@@ -847,7 +1281,12 @@ mod manual {
     #[ignore]
     fn manual_list_the_ime_tools() {
         for t in super::ime_tools() {
-            println!("{:<28} {:?} icon {:?}", t.name, super::settings_args(&t), t.icon);
+            println!(
+                "{:<28} {:?} icon {:?}",
+                t.name,
+                super::settings_args(&t),
+                t.icon
+            );
         }
     }
 }

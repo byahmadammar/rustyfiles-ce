@@ -43,31 +43,42 @@
 //! --accept-other-hosts, --full-hex (dump up to 64 KiB per block instead of 1 KiB).
 
 use std::cell::RefCell;
-use std::ffi::c_void;
 use std::collections::HashSet;
+use std::ffi::c_void;
 use std::fs::OpenOptions;
 use std::io::{Read, Write};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicIsize, Ordering};
 use std::time::{Duration, Instant};
 
-use rf_win::tray_wire::dump::{LOG_HEADER, describe_block, existing_log_acceptable, hex_dump};
-use rf_win::tray_wire::forward::{Action, Method, Outcome, PickPolicy, SelfIdentity, WindowInfo, decide, method_for, real_tray_present, reply_for, should_log_local, should_retry};
 use rf_win::tray_wire::TRAY_CLASS;
+use rf_win::tray_wire::dump::{LOG_HEADER, describe_block, existing_log_acceptable, hex_dump};
+use rf_win::tray_wire::forward::{
+    Action, Method, Outcome, PickPolicy, SelfIdentity, WindowInfo, decide, method_for,
+    real_tray_present, reply_for, should_log_local, should_retry,
+};
 
 use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{COLOR_HIGHLIGHT, GetSysColorBrush};
 use windows::Win32::System::DataExchange::{COPYDATASTRUCT, GetClipboardFormatNameW};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows::Win32::UI::HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext};
-use windows::Win32::System::Threading::{OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW};
+use windows::Win32::System::Threading::{
+    OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
+};
+use windows::Win32::UI::HiDpi::{
+    DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext,
+};
 use windows::Win32::UI::WindowsAndMessaging::{
-    CS_DBLCLKS, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, EnumWindows, GetClassNameW, GetMessageW, GetWindowRect,
-    GWL_EXSTYLE, GetWindowLongPtrW, GetWindowThreadProcessId, HWND_BROADCAST, HWND_TOPMOST, IsWindow, KillTimer, MSG, PostMessageW, PostQuitMessage, RegisterClassExW,
-    RegisterWindowMessageW, LWA_ALPHA, SMTO_ABORTIFHUNG, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SendMessageTimeoutW,
-    SendNotifyMessageW, SetLayeredWindowAttributes, SetTimer, SetWindowLongPtrW, SetWindowPos, ShowWindow, TranslateMessage, UnregisterClassW, WM_CLOSE, WM_COPYDATA, WM_DESTROY,
-    WM_DISPLAYCHANGE, WM_ENDSESSION, WM_QUERYENDSESSION, WM_TIMER, WNDCLASSEXW, WS_CLIPCHILDREN, WS_CLIPSIBLINGS, WS_EX_LAYERED,
-    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
+    CS_DBLCLKS, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, EnumWindows,
+    GWL_EXSTYLE, GetClassNameW, GetMessageW, GetWindowLongPtrW, GetWindowRect,
+    GetWindowThreadProcessId, HWND_BROADCAST, HWND_TOPMOST, IsWindow, KillTimer, LWA_ALPHA, MSG,
+    PostMessageW, PostQuitMessage, RegisterClassExW, RegisterWindowMessageW, SMTO_ABORTIFHUNG,
+    SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SendMessageTimeoutW,
+    SendNotifyMessageW, SetLayeredWindowAttributes, SetTimer, SetWindowLongPtrW, SetWindowPos,
+    ShowWindow, TranslateMessage, UnregisterClassW, WM_CLOSE, WM_COPYDATA, WM_DESTROY,
+    WM_DISPLAYCHANGE, WM_ENDSESSION, WM_QUERYENDSESSION, WM_TIMER, WNDCLASSEXW, WS_CLIPCHILDREN,
+    WS_CLIPSIBLINGS, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+    WS_EX_TRANSPARENT, WS_POPUP,
 };
 use windows::core::{BOOL, PWSTR, w};
 
@@ -189,7 +200,12 @@ fn tray_windows() -> Vec<WindowInfo> {
         }
         let mut pid = 0u32;
         unsafe { GetWindowThreadProcessId(h, Some(&mut pid)) };
-        out.push(WindowInfo { hwnd: h.0 as isize, class, pid, exe: exe_name_of(pid) });
+        out.push(WindowInfo {
+            hwnd: h.0 as isize,
+            class,
+            pid,
+            exe: exe_name_of(pid),
+        });
         BOOL(1)
     }
     let mut out: Vec<WindowInfo> = Vec::new();
@@ -224,7 +240,15 @@ fn send_timeout(target: isize, msg: u32, wp: WPARAM, lp: LPARAM) -> Outcome {
             return Outcome::TargetGone;
         }
         let mut result = 0usize;
-        let r = SendMessageTimeoutW(h, msg, wp, lp, SMTO_ABORTIFHUNG, FORWARD_TIMEOUT_MS, Some(&mut result));
+        let r = SendMessageTimeoutW(
+            h,
+            msg,
+            wp,
+            lp,
+            SMTO_ABORTIFHUNG,
+            FORWARD_TIMEOUT_MS,
+            Some(&mut result),
+        );
         if r.0 != 0 {
             Outcome::Delivered(result as isize)
         } else if IsWindow(Some(h)).as_bool() {
@@ -274,11 +298,24 @@ fn on_copydata(sender: WPARAM, lp: LPARAM) -> LRESULT {
     if cds.is_null() {
         return LRESULT(0);
     }
-    let (dw_data, cb, data_ptr) = unsafe { ((*cds).dwData, (*cds).cbData as usize, (*cds).lpData as *const u8) };
-    let bytes: &[u8] = if cb == 0 || data_ptr.is_null() { &[] } else { unsafe { std::slice::from_raw_parts(data_ptr, cb) } };
+    let (dw_data, cb, data_ptr) = unsafe {
+        (
+            (*cds).dwData,
+            (*cds).cbData as usize,
+            (*cds).lpData as *const u8,
+        )
+    };
+    let bytes: &[u8] = if cb == 0 || data_ptr.is_null() {
+        &[]
+    } else {
+        unsafe { std::slice::from_raw_parts(data_ptr, cb) }
+    };
 
     // log and parse first, inside catch_unwind: a bug in the parser must never stop the message from being passed on
-    let seq = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| log_incoming(sender, dw_data, bytes))).unwrap_or(0);
+    let seq = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        log_incoming(sender, dw_data, bytes)
+    }))
+    .unwrap_or(0);
 
     let started = Instant::now();
     let (action, outcome) = forward_with_retry(WM_COPYDATA, sender, lp);
@@ -289,11 +326,18 @@ fn on_copydata(sender: WPARAM, lp: LPARAM) -> LRESULT {
     count_outcome(action, outcome);
     let how = match (action, outcome) {
         (Action::Refuse { .. }, _) => "REFUSED (no real tray window) reply=0".to_string(),
-        (Action::Forward { target }, Outcome::Delivered(r)) => format!("forwarded to {target:#x}, Explorer replied {r}"),
-        (Action::Forward { target }, Outcome::TimedOut) => format!("forward to {target:#x} TIMED OUT, reply=0"),
+        (Action::Forward { target }, Outcome::Delivered(r)) => {
+            format!("forwarded to {target:#x}, Explorer replied {r}")
+        }
+        (Action::Forward { target }, Outcome::TimedOut) => {
+            format!("forward to {target:#x} TIMED OUT, reply=0")
+        }
         (Action::Forward { target }, o) => format!("forward to {target:#x}: {o:?}, reply=0"),
     };
-    logln(&format!("#{seq} -> {how} ({} ms)", started.elapsed().as_millis()));
+    logln(&format!(
+        "#{seq} -> {how} ({} ms)",
+        started.elapsed().as_millis()
+    ));
     flush_log();
     LRESULT(reply)
 }
@@ -323,7 +367,11 @@ fn log_incoming(sender: WPARAM, dw_data: usize, bytes: &[u8]) -> u64 {
         pid
     };
     let sender_exe = exe_name_of(sender_pid).unwrap_or_else(|| "?".into());
-    logln(&format!("#{seq} COPYDATA from={:#x} ({sender_exe} pid {sender_pid}) dwData={dw_data} cbData={}", sender.0, bytes.len()));
+    logln(&format!(
+        "#{seq} COPYDATA from={:#x} ({sender_exe} pid {sender_pid}) dwData={dw_data} cbData={}",
+        sender.0,
+        bytes.len()
+    ));
     logln(&format!("#{seq}   {described}"));
     let cap = if full_hex { 64 * 1024 } else { 1024 };
     for line in hex_dump(bytes, cap).lines() {
@@ -341,20 +389,29 @@ fn pass_on_other(msg: u32, wp: WPARAM, lp: LPARAM, method: Method) -> LRESULT {
     });
     let (action, _) = current_action();
     let Action::Forward { target } = action else {
-        logln(&format!("msg {msg:#06x} wParam={:#x} lParam={:#x}: REFUSED (no real tray window)", wp.0, lp.0));
+        logln(&format!(
+            "msg {msg:#06x} wParam={:#x} lParam={:#x}: REFUSED (no real tray window)",
+            wp.0, lp.0
+        ));
         flush_log();
         return LRESULT(0);
     };
     match method {
         Method::Post => {
             let ok = unsafe { PostMessageW(Some(hwnd_of(target)), msg, wp, lp) }.is_ok();
-            logln(&format!("msg {msg:#06x} wParam={:#x} lParam={:#x}: posted to {target:#x} ok={ok}", wp.0, lp.0));
+            logln(&format!(
+                "msg {msg:#06x} wParam={:#x} lParam={:#x}: posted to {target:#x} ok={ok}",
+                wp.0, lp.0
+            ));
             flush_log();
             LRESULT(reply_for(Outcome::Posted))
         }
         _ => {
             let outcome = send_timeout(target, msg, wp, lp);
-            logln(&format!("msg {msg:#06x} wParam={:#x} lParam={:#x}: sent to {target:#x} -> {outcome:?}", wp.0, lp.0));
+            logln(&format!(
+                "msg {msg:#06x} wParam={:#x} lParam={:#x}: sent to {target:#x} -> {outcome:?}",
+                wp.0, lp.0
+            ));
             flush_log();
             LRESULT(reply_for(outcome))
         }
@@ -364,14 +421,24 @@ fn pass_on_other(msg: u32, wp: WPARAM, lp: LPARAM, method: Method) -> LRESULT {
 /// A registered message that is not passed on: written to the log the first time its id arrives, with its registered name.
 fn note_local(msg: u32, taskbar_created: u32, wp: WPARAM, lp: LPARAM) {
     let first = STATE.with(|s| {
-        s.try_borrow_mut().ok().and_then(|mut g| g.as_mut().map(|st| should_log_local(msg, taskbar_created, &mut st.local_seen))).unwrap_or(false)
+        s.try_borrow_mut()
+            .ok()
+            .and_then(|mut g| {
+                g.as_mut()
+                    .map(|st| should_log_local(msg, taskbar_created, &mut st.local_seen))
+            })
+            .unwrap_or(false)
     });
     if !first {
         return;
     }
     let mut buf = [0u16; 256];
     let n = unsafe { GetClipboardFormatNameW(msg, &mut buf) };
-    let name = if n > 0 { String::from_utf16_lossy(&buf[..n as usize]) } else { "?".to_string() };
+    let name = if n > 0 {
+        String::from_utf16_lossy(&buf[..n as usize])
+    } else {
+        "?".to_string()
+    };
     logln(&format!(
         "not relayed: registered message {msg:#06x} \"{name}\" wParam={:#x} lParam={:#x} (first of this id; later ones are not logged)",
         wp.0, lp.0
@@ -386,7 +453,15 @@ fn keep_on_top(hwnd: HWND) {
     let first = tray_windows().first().map(|w| w.hwnd);
     if first != Some(hwnd.0 as isize) {
         unsafe {
-            let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+            let _ = SetWindowPos(
+                hwnd,
+                Some(HWND_TOPMOST),
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+            );
         }
     }
 }
@@ -397,7 +472,15 @@ fn mirror_rect(hwnd: HWND) {
         let mut r = RECT::default();
         unsafe {
             if GetWindowRect(hwnd_of(target), &mut r).is_ok() {
-                let _ = SetWindowPos(hwnd, None, r.left, r.top, (r.right - r.left).max(1), (r.bottom - r.top).max(1), SWP_NOZORDER | SWP_NOACTIVATE);
+                let _ = SetWindowPos(
+                    hwnd,
+                    None,
+                    r.left,
+                    r.top,
+                    (r.right - r.left).max(1),
+                    (r.bottom - r.top).max(1),
+                    SWP_NOZORDER | SWP_NOACTIVATE,
+                );
             }
         }
     }
@@ -422,7 +505,10 @@ fn on_timer(hwnd: HWND, id: usize) {
             let (due, file) = STATE.with(|s| {
                 let g = s.borrow();
                 let st = g.as_ref().expect("state");
-                (st.deadline.is_some_and(|d| Instant::now() >= d), st.cfg.stop_file.clone())
+                (
+                    st.deadline.is_some_and(|d| Instant::now() >= d),
+                    st.cfg.stop_file.clone(),
+                )
             });
             if due {
                 logln("stopping: --seconds elapsed");
@@ -441,7 +527,12 @@ fn on_timer(hwnd: HWND, id: usize) {
 }
 
 unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
-    let tc = STATE.with(|s| s.try_borrow().ok().and_then(|g| g.as_ref().map(|st| st.taskbar_created)).unwrap_or(0));
+    let tc = STATE.with(|s| {
+        s.try_borrow()
+            .ok()
+            .and_then(|g| g.as_ref().map(|st| st.taskbar_created))
+            .unwrap_or(0)
+    });
     match msg {
         WM_COPYDATA => on_copydata(wp, lp),
         WM_TIMER => {
@@ -489,7 +580,10 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
 
 #[link(name = "kernel32")]
 unsafe extern "system" {
-    fn SetConsoleCtrlHandler(handler: Option<unsafe extern "system" fn(u32) -> i32>, add: i32) -> i32;
+    fn SetConsoleCtrlHandler(
+        handler: Option<unsafe extern "system" fn(u32) -> i32>,
+        add: i32,
+    ) -> i32;
 }
 
 /// Runs on a thread of its own: asks the window to close, which ends the run the same way `--seconds` does.
@@ -540,8 +634,12 @@ fn parse_args() -> Option<Config> {
 }
 
 fn usage() {
-    eprintln!("tray_spy: creates a window of class Shell_TrayWnd that logs and forwards the tray traffic (see the file header).");
-    eprintln!("It does nothing without --run. Options: --run --seconds N --out FILE --stop-file FILE --broadcast-start --broadcast-exit");
+    eprintln!(
+        "tray_spy: creates a window of class Shell_TrayWnd that logs and forwards the tray traffic (see the file header)."
+    );
+    eprintln!(
+        "It does nothing without --run. Options: --run --seconds N --out FILE --stop-file FILE --broadcast-start --broadcast-exit"
+    );
     eprintln!("         --show --allow-no-target --accept-other-hosts --full-hex");
 }
 
@@ -560,16 +658,27 @@ fn main() {
     unsafe {
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     }
-    let exe = std::env::current_exe().ok().and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned())).unwrap_or_else(|| "tray_spy.exe".into());
-    let policy = PickPolicy { accept_other_hosts: cfg.accept_other_hosts };
+    let exe = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
+        .unwrap_or_else(|| "tray_spy.exe".into());
+    let policy = PickPolicy {
+        accept_other_hosts: cfg.accept_other_hosts,
+    };
     let tc = unsafe { RegisterWindowMessageW(w!("TaskbarCreated")) };
 
     // is there a real tray to forward to? if not, refuse to start unless told to
-    let probe_me = SelfIdentity { hwnd: 0, pid: std::process::id(), exe: exe.clone() };
+    let probe_me = SelfIdentity {
+        hwnd: 0,
+        pid: std::process::id(),
+        exe: exe.clone(),
+    };
     let before = tray_windows();
     // only Explorer's own window opens the gate: a window of unknown owner could be another relay
     if !real_tray_present(&before, &probe_me) && !cfg.allow_no_target {
-        eprintln!("tray_spy: no Shell_TrayWnd owned by explorer.exe was found, so there is nothing to forward to. Not starting (--allow-no-target overrides).");
+        eprintln!(
+            "tray_spy: no Shell_TrayWnd owned by explorer.exe was found, so there is nothing to forward to. Not starting (--allow-no-target overrides)."
+        );
         return;
     }
     if let Action::Forward { target } = decide(&before, &probe_me, policy) {
@@ -579,9 +688,14 @@ fn main() {
     // an existing file is appended to only when it is empty or an earlier log of this program
     if cfg.out.exists() {
         let mut head = [0u8; 64];
-        let n = std::fs::File::open(&cfg.out).and_then(|mut f| f.read(&mut head)).unwrap_or(usize::MAX);
+        let n = std::fs::File::open(&cfg.out)
+            .and_then(|mut f| f.read(&mut head))
+            .unwrap_or(usize::MAX);
         if n == usize::MAX || !existing_log_acceptable(&head[..n]) {
-            eprintln!("tray_spy: {} exists and is not a tray_spy log (or cannot be read). Not touching it; pick another --out.", cfg.out.display());
+            eprintln!(
+                "tray_spy: {} exists and is not a tray_spy log (or cannot be read). Not touching it; pick another --out.",
+                cfg.out.display()
+            );
             return;
         }
     }
@@ -597,14 +711,19 @@ fn main() {
     }
 
     let deadline = (cfg.seconds > 0).then(|| Instant::now() + Duration::from_secs(cfg.seconds));
-    let (broadcast_start, broadcast_exit, show) = (cfg.broadcast_start, cfg.broadcast_exit, cfg.show);
+    let (broadcast_start, broadcast_exit, show) =
+        (cfg.broadcast_start, cfg.broadcast_exit, cfg.show);
     let out_path = cfg.out.clone();
     STATE.with(|s| {
         *s.borrow_mut() = Some(State {
             cfg,
             start: Instant::now(),
             log: std::io::BufWriter::with_capacity(LOG_BUFFER, file),
-            me: SelfIdentity { hwnd: 0, pid: std::process::id(), exe },
+            me: SelfIdentity {
+                hwnd: 0,
+                pid: std::process::id(),
+                exe,
+            },
             policy,
             taskbar_created: tc,
             counts: Counts::default(),
@@ -633,7 +752,10 @@ fn main() {
             ..Default::default()
         };
         if RegisterClassExW(&wc) == 0 {
-            eprintln!("tray_spy: RegisterClassExW failed: {}", windows::core::Error::from_thread());
+            eprintln!(
+                "tray_spy: RegisterClassExW failed: {}",
+                windows::core::Error::from_thread()
+            );
             return;
         }
         // created 1x1 and hidden; mirror_rect gives it the real tray's rectangle below. `--show` makes it visible at that size.
@@ -676,15 +798,26 @@ fn main() {
             broadcast_exit
         ));
         for w in tray_windows() {
-            logln(&format!("  tray window {:#x} class {} pid {} exe {:?}", w.hwnd, w.class, w.pid, w.exe));
+            logln(&format!(
+                "  tray window {:#x} class {} pid {} exe {:?}",
+                w.hwnd, w.class, w.pid, w.exe
+            ));
         }
-        eprintln!("tray_spy: running, window {:#x}, logging to {}", hwnd.0 as isize, out_path.display());
+        eprintln!(
+            "tray_spy: running, window {:#x}, logging to {}",
+            hwnd.0 as isize,
+            out_path.display()
+        );
 
         mirror_rect(hwnd);
         if show {
             // click-through first: an unpainted topmost rectangle over the taskbar would otherwise eat the user's clicks
             let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
-            SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex | (WS_EX_LAYERED.0 | WS_EX_TRANSPARENT.0) as isize);
+            SetWindowLongPtrW(
+                hwnd,
+                GWL_EXSTYLE,
+                ex | (WS_EX_LAYERED.0 | WS_EX_TRANSPARENT.0) as isize,
+            );
             let _ = SetLayeredWindowAttributes(hwnd, Default::default(), SHOW_ALPHA, LWA_ALPHA);
             let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
         }

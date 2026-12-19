@@ -23,8 +23,8 @@ use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoTa
 use windows::Win32::UI::Controls::{IImageList, ILD_TRANSPARENT};
 use windows::Win32::UI::Shell::Common::ITEMIDLIST;
 use windows::Win32::UI::Shell::{
-    IShellFolder, IShellIconOverlay, OI_DEFAULT, SHBindToObject, SHGetImageList, SHIL_EXTRALARGE, SHIL_JUMBO, SHIL_LARGE, SHIL_SMALL,
-    SHParseDisplayName,
+    IShellFolder, IShellIconOverlay, OI_DEFAULT, SHBindToObject, SHGetImageList, SHIL_EXTRALARGE,
+    SHIL_JUMBO, SHIL_LARGE, SHIL_SMALL, SHParseDisplayName,
 };
 use windows::Win32::UI::WindowsAndMessaging::DestroyIcon;
 use windows::core::{Interface, PCWSTR};
@@ -37,15 +37,17 @@ fn worker() -> &'static Mutex<mpsc::Sender<Job>> {
     static WORKER: OnceLock<Mutex<mpsc::Sender<Job>>> = OnceLock::new();
     WORKER.get_or_init(|| {
         let (tx, rx) = mpsc::channel::<Job>();
-        let _ = std::thread::Builder::new().name("overlays".into()).spawn(move || {
-            // SAFETY: COM is set up once for this thread, which lives as long as the process.
-            unsafe {
-                let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
-            }
-            for job in rx {
-                job();
-            }
-        });
+        let _ = std::thread::Builder::new()
+            .name("overlays".into())
+            .spawn(move || {
+                // SAFETY: COM is set up once for this thread, which lives as long as the process.
+                unsafe {
+                    let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+                }
+                for job in rx {
+                    job();
+                }
+            });
         Mutex::new(tx)
     })
 }
@@ -96,7 +98,9 @@ fn overlay_folder(dir: &Path) -> Option<(IShellFolder, IShellIconOverlay)> {
 pub fn indexes(dir: &Path, names: Vec<String>, cancel: Arc<AtomicBool>) -> Vec<(String, i32)> {
     let dir = dir.to_path_buf();
     on_worker(move || {
-        let Some((folder, overlay)) = overlay_folder(&dir) else { return Vec::new() };
+        let Some((folder, overlay)) = overlay_folder(&dir) else {
+            return Vec::new();
+        };
         let mut out = Vec::new();
         for name in names {
             if cancel.load(Ordering::Relaxed) {
@@ -105,7 +109,18 @@ pub fn indexes(dir: &Path, names: Vec<String>, cancel: Arc<AtomicBool>) -> Vec<(
             let mut w = wide(std::ffi::OsStr::new(&name));
             let mut child: *mut ITEMIDLIST = std::ptr::null_mut();
             // SAFETY: `w` is NUL-terminated and writable as the call wants; the child list is owned by `Pidl` from here.
-            if unsafe { folder.ParseDisplayName(windows::Win32::Foundation::HWND::default(), None, windows::core::PWSTR(w.as_mut_ptr()), None, &mut child, std::ptr::null_mut()) }.is_err() {
+            if unsafe {
+                folder.ParseDisplayName(
+                    windows::Win32::Foundation::HWND::default(),
+                    None,
+                    windows::core::PWSTR(w.as_mut_ptr()),
+                    None,
+                    &mut child,
+                    std::ptr::null_mut(),
+                )
+            }
+            .is_err()
+            {
                 continue;
             }
             let child = Pidl(child);

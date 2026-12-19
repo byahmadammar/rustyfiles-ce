@@ -17,10 +17,13 @@ use std::path::Path;
 use std::sync::atomic::{AtomicIsize, AtomicU32, Ordering};
 
 use windows::Win32::Foundation::{CloseHandle, FILETIME, HWND};
-use windows::Win32::System::Threading::{GetCurrentProcessId, GetExitCodeProcess, GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
+use windows::Win32::System::Threading::{
+    GetCurrentProcessId, GetExitCodeProcess, GetProcessTimes, OpenProcess,
+    PROCESS_QUERY_LIMITED_INFORMATION,
+};
 use windows::Win32::UI::WindowsAndMessaging::{
-    FindWindowExW, GetClassNameW, GetParent, GetShellWindow, GetWindowThreadProcessId, IsWindow, IsWindowVisible, SW_HIDE, SW_SHOWNA,
-    ShowWindowAsync,
+    FindWindowExW, GetClassNameW, GetParent, GetShellWindow, GetWindowThreadProcessId, IsWindow,
+    IsWindowVisible, SW_HIDE, SW_SHOWNA, ShowWindowAsync,
 };
 use windows::core::{PCWSTR, w};
 
@@ -45,7 +48,10 @@ pub struct Record {
 
 impl Record {
     pub fn to_text(&self) -> String {
-        format!("{HEADER}\n{} {} {} {}\n", self.hider_pid, self.hider_created, self.view, self.explorer_pid)
+        format!(
+            "{HEADER}\n{} {} {} {}\n",
+            self.hider_pid, self.hider_created, self.view, self.explorer_pid
+        )
     }
 
     pub fn parse(text: &str) -> Option<Record> {
@@ -54,7 +60,12 @@ impl Record {
             return None;
         }
         let mut f = lines.next()?.split_whitespace();
-        let rec = Record { hider_pid: f.next()?.parse().ok()?, hider_created: f.next()?.parse().ok()?, view: f.next()?.parse().ok()?, explorer_pid: f.next()?.parse().ok()? };
+        let rec = Record {
+            hider_pid: f.next()?.parse().ok()?,
+            hider_created: f.next()?.parse().ok()?,
+            view: f.next()?.parse().ok()?,
+            explorer_pid: f.next()?.parse().ok()?,
+        };
         (f.next().is_none() && rec.view != 0 && rec.explorer_pid != 0).then_some(rec)
     }
 }
@@ -70,11 +81,18 @@ pub enum Recovery {
 }
 
 /// The pure rule of [`recover`].
-pub fn recovery(hider_running: bool, window_is_it: bool, visible: bool, icons_off_in_windows: bool) -> Recovery {
+pub fn recovery(
+    hider_running: bool,
+    window_is_it: bool,
+    visible: bool,
+    icons_off_in_windows: bool,
+) -> Recovery {
     if hider_running {
         return Recovery::Leave;
     }
-    Recovery::Clear { show: window_is_it && !visible && !icons_off_in_windows }
+    Recovery::Clear {
+        show: window_is_it && !visible && !icons_off_in_windows,
+    }
 }
 
 fn hwnd(h: isize) -> HWND {
@@ -101,7 +119,10 @@ fn is_explorer_view(view: isize, explorer_pid: u32) -> bool {
     let h = hwnd(view);
     // SAFETY: these only read the window manager's state; a dead handle answers false / null.
     unsafe {
-        if !IsWindow(Some(h)).as_bool() || owner_pid(h) != explorer_pid || !class_is(h, "SysListView32") {
+        if !IsWindow(Some(h)).as_bool()
+            || owner_pid(h) != explorer_pid
+            || !class_is(h, "SysListView32")
+        {
             return false;
         }
         GetParent(h).is_ok_and(|p| !p.0.is_null() && class_is(p, "SHELLDLL_DefView"))
@@ -122,8 +143,13 @@ fn explorer_view() -> Option<(isize, u32)> {
     }
     // (Windows 10 and 11 up to 23H2 move the icons into a `WorkerW` above the wallpaper's once a wallpaper program asked for one)
     let anchor = hwnd(super::wallhost::explorer_desktop_anchor(shell.0 as isize));
-    let defview = unsafe { FindWindowExW(Some(anchor), None, w!("SHELLDLL_DefView"), PCWSTR::null()) }.ok().filter(|h| !h.0.is_null())?;
-    let view = unsafe { FindWindowExW(Some(defview), None, w!("SysListView32"), PCWSTR::null()) }.ok().filter(|h| !h.0.is_null())?;
+    let defview =
+        unsafe { FindWindowExW(Some(anchor), None, w!("SHELLDLL_DefView"), PCWSTR::null()) }
+            .ok()
+            .filter(|h| !h.0.is_null())?;
+    let view = unsafe { FindWindowExW(Some(defview), None, w!("SysListView32"), PCWSTR::null()) }
+        .ok()
+        .filter(|h| !h.0.is_null())?;
     (owner_pid(view) == pid).then_some((view.0 as isize, pid))
 }
 
@@ -134,9 +160,17 @@ fn still_running(pid: u32, created: u64) -> bool {
     const STILL_ACTIVE: u32 = 259;
     // SAFETY: the handle is closed here; the times and the code are plain out values.
     unsafe {
-        let Ok(handle) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else { return false };
-        let (mut made, mut ended, mut kernel, mut user) = (FILETIME::default(), FILETIME::default(), FILETIME::default(), FILETIME::default());
-        let same = GetProcessTimes(handle, &mut made, &mut ended, &mut kernel, &mut user).is_ok() && (u64::from(made.dwHighDateTime) << 32 | u64::from(made.dwLowDateTime)) == created;
+        let Ok(handle) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else {
+            return false;
+        };
+        let (mut made, mut ended, mut kernel, mut user) = (
+            FILETIME::default(),
+            FILETIME::default(),
+            FILETIME::default(),
+            FILETIME::default(),
+        );
+        let same = GetProcessTimes(handle, &mut made, &mut ended, &mut kernel, &mut user).is_ok()
+            && (u64::from(made.dwHighDateTime) << 32 | u64::from(made.dwLowDateTime)) == created;
         let mut code = 0u32;
         let alive = GetExitCodeProcess(handle, &mut code).is_ok() && code == STILL_ACTIVE;
         let _ = CloseHandle(handle);
@@ -147,13 +181,18 @@ fn still_running(pid: u32, created: u64) -> bool {
 /// Windows' own "Show desktop icons" is off (`Explorer\Advanced\HideIcons` = 1): Explorer keeps its icon window hidden itself, and it
 /// is not ours to show.
 fn icons_off_in_windows() -> bool {
-    windows_registry::CURRENT_USER.open(rf_core::desktop::virtuals::KEY_ADVANCED).and_then(|k| k.get_u32("HideIcons")).is_ok_and(|v| v == 1)
+    windows_registry::CURRENT_USER
+        .open(rf_core::desktop::virtuals::KEY_ADVANCED)
+        .and_then(|k| k.get_u32("HideIcons"))
+        .is_ok_and(|v| v == 1)
 }
 
 /// Hides Explorer's desktop icon window while it is visible (called again and again while the desktop is see-through: Explorer
 /// restarting, or Windows' "Show desktop icons" turned on, shows it again). `record`: where to write down what was hidden first.
 pub fn hide(record: Option<&Path>) {
-    let Some((view, explorer_pid)) = explorer_view() else { return };
+    let Some((view, explorer_pid)) = explorer_view() else {
+        return;
+    };
     let h = hwnd(view);
     // SAFETY: reads the window manager's state.
     if !unsafe { IsWindowVisible(h) }.as_bool() {
@@ -169,10 +208,18 @@ pub fn hide(record: Option<&Path>) {
     if let Some(path) = record {
         // SAFETY: `GetCurrentProcessId` has no preconditions.
         let me = unsafe { GetCurrentProcessId() };
-        let rec = Record { hider_pid: me, hider_created: crate::appvolume::created_at(me), view, explorer_pid };
+        let rec = Record {
+            hider_pid: me,
+            hider_created: crate::appvolume::created_at(me),
+            view,
+            explorer_pid,
+        };
         if let Err(e) = std::fs::write(path, rec.to_text()) {
             // (still hidden: every way out of this process gives it back; only a hard crash would leave it to Explorer's next start)
-            log::warn!("desktop: the record of Explorer's hidden icons could not be written to {}: {e}", path.display());
+            log::warn!(
+                "desktop: the record of Explorer's hidden icons could not be written to {}: {e}",
+                path.display()
+            );
         }
     }
     // (the process id first: a reader that sees the window sees its process too, a panic hook on another thread included)
@@ -180,7 +227,9 @@ pub fn hide(record: Option<&Path>) {
     HIDDEN.store(view, Ordering::Release);
     // SAFETY: posts the change; returns at once whatever Explorer is doing.
     let _ = unsafe { ShowWindowAsync(h, SW_HIDE) };
-    log::info!("desktop: Explorer's desktop icons hidden under the see-through desktop (issue 2782)");
+    log::info!(
+        "desktop: Explorer's desktop icons hidden under the see-through desktop (issue 2782)"
+    );
 }
 
 /// Shows the window this process hid, if it did. Safe to call any time, and twice.
@@ -192,7 +241,10 @@ pub fn show_back(record: Option<&Path>) {
         && let Err(e) = std::fs::remove_file(path)
         && e.kind() != std::io::ErrorKind::NotFound
     {
-        log::warn!("desktop: the record of Explorer's hidden icons could not be removed ({}): {e}", path.display());
+        log::warn!(
+            "desktop: the record of Explorer's hidden icons could not be removed ({}): {e}",
+            path.display()
+        );
     }
     log::info!("desktop: Explorer's desktop icons given back");
 }
@@ -220,7 +272,10 @@ pub fn recover(record: &Path) {
         Ok(t) => t,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return,
         Err(e) => {
-            log::warn!("desktop: the record of Explorer's hidden icons could not be read ({}): {e}", record.display());
+            log::warn!(
+                "desktop: the record of Explorer's hidden icons could not be read ({}): {e}",
+                record.display()
+            );
             return;
         }
     };
@@ -235,7 +290,9 @@ pub fn recover(record: &Path) {
             if action == (Recovery::Clear { show: true }) {
                 // SAFETY: posts the change.
                 let _ = unsafe { ShowWindowAsync(hwnd(rec.view), SW_SHOWNA) };
-                log::info!("desktop: Explorer's desktop icons, left hidden by a process that is gone, shown again");
+                log::info!(
+                    "desktop: Explorer's desktop icons, left hidden by a process that is gone, shown again"
+                );
             }
             action
         }
@@ -251,9 +308,24 @@ mod tests {
 
     #[test]
     fn a_record_reads_back_as_written_and_anything_else_is_refused() {
-        let rec = Record { hider_pid: 4242, hider_created: 133_900_000_000_000_000, view: 0x0002_01a4, explorer_pid: 7 };
+        let rec = Record {
+            hider_pid: 4242,
+            hider_created: 133_900_000_000_000_000,
+            view: 0x0002_01a4,
+            explorer_pid: 7,
+        };
         assert_eq!(Record::parse(&rec.to_text()), Some(rec));
-        for bad in ["", "rustyfiles explorer-icons 1\n", "rustyfiles explorer-icons 2\n1 2 3 4\n", "x\n1 2 3 4\n", "rustyfiles explorer-icons 1\n1 2 3\n", "rustyfiles explorer-icons 1\n1 2 3 4 5\n", "rustyfiles explorer-icons 1\n1 2 0 4\n", "rustyfiles explorer-icons 1\n1 2 3 0\n", "rustyfiles explorer-icons 1\n-1 2 3 4\n"] {
+        for bad in [
+            "",
+            "rustyfiles explorer-icons 1\n",
+            "rustyfiles explorer-icons 2\n1 2 3 4\n",
+            "x\n1 2 3 4\n",
+            "rustyfiles explorer-icons 1\n1 2 3\n",
+            "rustyfiles explorer-icons 1\n1 2 3 4 5\n",
+            "rustyfiles explorer-icons 1\n1 2 0 4\n",
+            "rustyfiles explorer-icons 1\n1 2 3 0\n",
+            "rustyfiles explorer-icons 1\n-1 2 3 4\n",
+        ] {
             assert_eq!(Record::parse(bad), None, "{bad:?}");
         }
     }
@@ -263,11 +335,23 @@ mod tests {
         // the dock still runs (this is a folder window starting): its record is its own
         assert_eq!(recovery(true, true, false, false), Recovery::Leave);
         // the dock is gone, the icons still hidden: shown again
-        assert_eq!(recovery(false, true, false, false), Recovery::Clear { show: true });
+        assert_eq!(
+            recovery(false, true, false, false),
+            Recovery::Clear { show: true }
+        );
         // Explorer started again (the handle is another window's, or none), or the icons are visible already: the file just goes
-        assert_eq!(recovery(false, false, false, false), Recovery::Clear { show: false });
-        assert_eq!(recovery(false, true, true, false), Recovery::Clear { show: false });
+        assert_eq!(
+            recovery(false, false, false, false),
+            Recovery::Clear { show: false }
+        );
+        assert_eq!(
+            recovery(false, true, true, false),
+            Recovery::Clear { show: false }
+        );
         // the user turned Windows' "Show desktop icons" off meanwhile: that is Explorer's to keep hidden
-        assert_eq!(recovery(false, true, false, true), Recovery::Clear { show: false });
+        assert_eq!(
+            recovery(false, true, false, true),
+            Recovery::Clear { show: false }
+        );
     }
 }

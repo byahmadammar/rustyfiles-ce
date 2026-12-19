@@ -28,11 +28,16 @@ const CLSIDS: [&str; 2] = [
 ];
 
 fn software_root(classes_root: &str) -> &str {
-    classes_root.strip_suffix(r"\Classes").unwrap_or(classes_root)
+    classes_root
+        .strip_suffix(r"\Classes")
+        .unwrap_or(classes_root)
 }
 
 fn state_key_path(classes_root: &str) -> String {
-    format!(r"{}\RustyFilesCE\DialogRegistration", software_root(classes_root))
+    format!(
+        r"{}\RustyFilesCE\DialogRegistration",
+        software_root(classes_root)
+    )
 }
 
 fn server_key(classes_root: &str, clsid: &str) -> String {
@@ -40,7 +45,10 @@ fn server_key(classes_root: &str, clsid: &str) -> String {
 }
 
 fn registered(classes_root: &str, clsid: &str) -> Option<String> {
-    CURRENT_USER.open(server_key(classes_root, clsid)).and_then(|k| k.get_string("")).ok()
+    CURRENT_USER
+        .open(server_key(classes_root, clsid))
+        .and_then(|k| k.get_string(""))
+        .ok()
 }
 
 fn normalize_path_id(raw: &str) -> String {
@@ -72,15 +80,22 @@ fn read_recorded_state(classes_root: &str) -> Option<RecordedState> {
     if state.get_string("OptIn").ok().as_deref() != Some("1") {
         return None;
     }
-    let owner_exe = state.get_string("OwnedExe").ok().filter(|s| !s.trim().is_empty())?;
+    let owner_exe = state
+        .get_string("OwnedExe")
+        .ok()
+        .filter(|s| !s.trim().is_empty())?;
     let d0 = state.get_string("WrittenDll_0").unwrap_or_default();
     let d1 = state.get_string("WrittenDll_1").unwrap_or_default();
-    Some(RecordedState { owner_exe, written_dlls: [d0, d1] })
+    Some(RecordedState {
+        owner_exe,
+        written_dlls: [d0, d1],
+    })
 }
 
 fn clsid_matches_recorded(classes_root: &str, idx: usize, rec: &RecordedState) -> bool {
     let expected = &rec.written_dlls[idx];
-    !expected.is_empty() && registered(classes_root, CLSIDS[idx]).is_some_and(|live| paths_equal(&live, expected))
+    !expected.is_empty()
+        && registered(classes_root, CLSIDS[idx]).is_some_and(|live| paths_equal(&live, expected))
 }
 
 /// Points both COM dialog classes at `dll` owned by `owner_exe`, snapshotting prior key existence
@@ -103,7 +118,8 @@ pub fn enable_for_owner(dll: &str, owner_exe: &str, classes_root: &str) -> anyho
             Some(k) => get_value_opt_checked(k, "")?,
             None => None,
         };
-        let already_saved = get_string_opt_checked(&state, &format!("PriorSaved_{idx}"))?.as_deref() == Some("1");
+        let already_saved =
+            get_string_opt_checked(&state, &format!("PriorSaved_{idx}"))?.as_deref() == Some("1");
         let prev_written = get_value_opt_checked(&state, &format!("WrittenVal_Dll_{idx}"))?;
         let keep_existing_snapshot = already_saved
             && match live_dll_val.as_ref() {
@@ -148,7 +164,9 @@ pub fn enable(dll: &str, classes_root: &str) -> anyhow::Result<()> {
 /// `owner_exe`, preserving foreign siblings, pre-existing empty keys, and modified `ThreadingModel`
 /// or DLL entries, while propagating any read/enumeration/restore error (`B02-07`).
 pub fn disable_for_owner(owner_exe: &str, classes_root: &str) -> anyhow::Result<()> {
-    let Some(state) = open_existing_key_rw_opt_checked(&CURRENT_USER, &state_key_path(classes_root))? else {
+    let Some(state) =
+        open_existing_key_rw_opt_checked(&CURRENT_USER, &state_key_path(classes_root))?
+    else {
         cleanup_ce_vendor_root_if_idle(classes_root)?;
         return Ok(());
     };
@@ -165,11 +183,13 @@ pub fn disable_for_owner(owner_exe: &str, classes_root: &str) -> anyhow::Result<
     for (idx, c) in CLSIDS.iter().enumerate() {
         let clsid_sub = format!(r"CLSID\{c}");
         let inproc_sub = format!(r"CLSID\{c}\InprocServer32");
-        let Some(expected_dll) = get_value_opt_checked(&state, &format!("WrittenVal_Dll_{idx}"))? else {
+        let Some(expected_dll) = get_value_opt_checked(&state, &format!("WrittenVal_Dll_{idx}"))?
+        else {
             continue;
         };
         let restoring_flag = format!("Restoring_{idx}");
-        let mut restoring = get_string_opt_checked(&state, &restoring_flag)?.as_deref() == Some("1");
+        let mut restoring =
+            get_string_opt_checked(&state, &restoring_flag)?.as_deref() == Some("1");
         if !restoring {
             let Some(inproc_ro) = open_key_opt_checked(&base, &inproc_sub)? else {
                 continue;
@@ -189,7 +209,13 @@ pub fn disable_for_owner(owner_exe: &str, classes_root: &str) -> anyhow::Result<
         }
 
         if restoring {
-            let _ = restore_value_if_exact_match(&base, &inproc_sub, &state, &format!("Dll_{idx}"), "")?;
+            let _ = restore_value_if_exact_match(
+                &base,
+                &inproc_sub,
+                &state,
+                &format!("Dll_{idx}"),
+                "",
+            )?;
             let _ = restore_value_if_exact_match(
                 &base,
                 &inproc_sub,
@@ -217,7 +243,9 @@ pub fn disable_for_owner(owner_exe: &str, classes_root: &str) -> anyhow::Result<
 
 /// Restores or removes CE dialog registrations for the active CE binary (or recorded test owner).
 pub fn disable(classes_root: &str) -> anyhow::Result<()> {
-    let Some(owner) = runtime_ce_exe_if_app_binary().or_else(|| read_recorded_state(classes_root).map(|r| r.owner_exe)) else {
+    let Some(owner) = runtime_ce_exe_if_app_binary()
+        .or_else(|| read_recorded_state(classes_root).map(|r| r.owner_exe))
+    else {
         cleanup_ce_vendor_root_if_idle(classes_root)?;
         return Ok(());
     };
@@ -226,31 +254,42 @@ pub fn disable(classes_root: &str) -> anyhow::Result<()> {
 
 /// The DLL paths the two classes are registered with now (ours or someone else's).
 pub fn registered_paths(classes_root: &str) -> Vec<String> {
-    CLSIDS.iter().filter_map(|c| registered(classes_root, c)).collect()
+    CLSIDS
+        .iter()
+        .filter_map(|c| registered(classes_root, c))
+        .collect()
 }
 
 pub fn any_ours_for_owner(owner_exe: &str, classes_root: &str) -> bool {
-    let Some(rec) = read_recorded_state(classes_root) else { return false };
+    let Some(rec) = read_recorded_state(classes_root) else {
+        return false;
+    };
     paths_equal(&rec.owner_exe, owner_exe)
         && (0..CLSIDS.len()).any(|idx| clsid_matches_recorded(classes_root, idx, &rec))
 }
 
 /// Whether either class is currently registered with this CE installation's recorded DLL.
 pub fn any_ours(classes_root: &str) -> bool {
-    let Some(owner) = runtime_ce_exe_if_app_binary().or_else(|| read_recorded_state(classes_root).map(|r| r.owner_exe)) else {
+    let Some(owner) = runtime_ce_exe_if_app_binary()
+        .or_else(|| read_recorded_state(classes_root).map(|r| r.owner_exe))
+    else {
         return false;
     };
     any_ours_for_owner(&owner, classes_root)
 }
 
 pub fn is_enabled_for_owner(owner_exe: &str, classes_root: &str) -> bool {
-    let Some(rec) = read_recorded_state(classes_root) else { return false };
+    let Some(rec) = read_recorded_state(classes_root) else {
+        return false;
+    };
     paths_equal(&rec.owner_exe, owner_exe)
         && (0..CLSIDS.len()).all(|idx| clsid_matches_recorded(classes_root, idx, &rec))
 }
 
 pub fn is_enabled(classes_root: &str) -> bool {
-    let Some(owner) = runtime_ce_exe_if_app_binary().or_else(|| read_recorded_state(classes_root).map(|r| r.owner_exe)) else {
+    let Some(owner) = runtime_ce_exe_if_app_binary()
+        .or_else(|| read_recorded_state(classes_root).map(|r| r.owner_exe))
+    else {
         return false;
     };
     is_enabled_for_owner(&owner, classes_root)
@@ -266,7 +305,9 @@ pub fn foreign_registered_dll(owner_exe: &str, classes_root: &str) -> Option<Str
             if trimmed.is_empty() {
                 continue;
             }
-            let owned_by_ce = rec.as_ref().is_some_and(|r| paths_equal(trimmed, &r.written_dlls[idx]));
+            let owned_by_ce = rec
+                .as_ref()
+                .is_some_and(|r| paths_equal(trimmed, &r.written_dlls[idx]));
             if !owned_by_ce {
                 return Some(trimmed.to_string());
             }
@@ -277,30 +318,41 @@ pub fn foreign_registered_dll(owner_exe: &str, classes_root: &str) -> Option<Str
 
 /// Removes a CE-owned registration whose recorded DLL no longer exists on disk.
 pub fn drop_dangling(classes_root: &str) -> bool {
-    let Some(rec) = read_recorded_state(classes_root) else { return false };
+    let Some(rec) = read_recorded_state(classes_root) else {
+        return false;
+    };
     if let Some(app_exe) = runtime_ce_exe_if_app_binary() {
         if !paths_equal(&rec.owner_exe, &app_exe) {
             return false;
         }
     }
     let dangling = (0..CLSIDS.len()).any(|idx| {
-        clsid_matches_recorded(classes_root, idx, &rec) && !Path::new(&rec.written_dlls[idx]).exists()
+        clsid_matches_recorded(classes_root, idx, &rec)
+            && !Path::new(&rec.written_dlls[idx]).exists()
     });
     dangling && disable_for_owner(&rec.owner_exe, classes_root).is_ok()
 }
 
 /// While enabled for this CE installation: updates the registered DLL copy path to `dll`.
 pub fn point_to(dll: &str, classes_root: &str) -> bool {
-    let Some(owner) = runtime_ce_exe_if_app_binary().or_else(|| read_recorded_state(classes_root).map(|r| r.owner_exe)) else {
+    let Some(owner) = runtime_ce_exe_if_app_binary()
+        .or_else(|| read_recorded_state(classes_root).map(|r| r.owner_exe))
+    else {
         return false;
     };
-    let differs = CLSIDS.iter().any(|c| registered(classes_root, c).is_none_or(|p| !paths_equal(&p, dll)));
-    is_enabled_for_owner(&owner, classes_root) && differs && enable_for_owner(dll, &owner, classes_root).is_ok()
+    let differs = CLSIDS
+        .iter()
+        .any(|c| registered(classes_root, c).is_none_or(|p| !paths_equal(&p, dll)));
+    is_enabled_for_owner(&owner, classes_root)
+        && differs
+        && enable_for_owner(dll, &owner, classes_root).is_ok()
 }
 
 /// While opted in by this CE installation, heals a moved CE DLL path to `dll`.
 pub fn heal(dll: &str, classes_root: &str) -> bool {
-    let Some(rec) = read_recorded_state(classes_root) else { return false };
+    let Some(rec) = read_recorded_state(classes_root) else {
+        return false;
+    };
     if let Some(app_exe) = runtime_ce_exe_if_app_binary() {
         if !paths_equal(&rec.owner_exe, &app_exe) {
             return false;
@@ -320,7 +372,10 @@ mod tests {
 
     #[test]
     fn enable_disable_heal_in_scratch_key() {
-        let root = format!(r"Software\rustyfiles-dlg-test-{}\Classes", std::process::id());
+        let root = format!(
+            r"Software\rustyfiles-dlg-test-{}\Classes",
+            std::process::id()
+        );
         let _ = CURRENT_USER.remove_tree(software_root(&root));
         let dir = std::env::temp_dir().join(format!("rf-dlg-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
@@ -330,7 +385,14 @@ mod tests {
         assert!(!is_enabled(&root));
         enable(&dll, &root).unwrap();
         assert!(is_enabled(&root));
-        assert_eq!(CURRENT_USER.open(server_key(&root, CLSIDS[1])).unwrap().get_string("ThreadingModel").unwrap(), "Apartment");
+        assert_eq!(
+            CURRENT_USER
+                .open(server_key(&root, CLSIDS[1]))
+                .unwrap()
+                .get_string("ThreadingModel")
+                .unwrap(),
+            "Apartment"
+        );
         // the DLL moved: heal points at the new one
         let moved = dir.join("yeni").join(DLL_NAME);
         std::fs::create_dir_all(moved.parent().unwrap()).unwrap();
@@ -338,7 +400,10 @@ mod tests {
         let moved_str = moved.to_string_lossy().into_owned();
         assert!(heal(&moved_str, &root));
         assert!(!heal(&moved_str, &root));
-        assert_eq!(registered(&root, CLSIDS[0]).as_deref(), Some(moved_str.as_str()));
+        assert_eq!(
+            registered(&root, CLSIDS[0]).as_deref(),
+            Some(moved_str.as_str())
+        );
         // the DLL vanished with nothing to replace it: drop_dangling gives Windows' own dialog back
         std::fs::remove_file(&moved).unwrap();
         assert!(any_ours(&root));
@@ -348,9 +413,15 @@ mod tests {
         CURRENT_USER
             .create(server_key(&root, CLSIDS[0]))
             .unwrap()
-            .set_string("", r"C:\Upstream\rustyfiles\dialog\1.2.2\rustyfiles_dialog.dll")
+            .set_string(
+                "",
+                r"C:\Upstream\rustyfiles\dialog\1.2.2\rustyfiles_dialog.dll",
+            )
             .unwrap();
-        assert!(!any_ours(&root), "upstream rustyfiles_dialog.dll must NOT be mistaken for CE");
+        assert!(
+            !any_ours(&root),
+            "upstream rustyfiles_dialog.dll must NOT be mistaken for CE"
+        );
         disable(&root).unwrap();
         assert_eq!(
             registered(&root, CLSIDS[0]).as_deref(),

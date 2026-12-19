@@ -30,8 +30,8 @@ use std::time::{Duration, Instant};
 
 use crossbeam_channel::{RecvTimeoutError, Sender};
 use gpui_kit::*;
-use rf_win::trayhost::{Counts, StallEvent, StallWatch, TrayHost, TrayHostConfig, TrayView};
 use rf_win::tray_wire::rect::RectPacking;
+use rf_win::trayhost::{Counts, StallEvent, StallWatch, TrayHost, TrayHostConfig, TrayView};
 
 use crate::dock::tray_feed::{self, Attachment};
 use crate::settings::Settings;
@@ -83,7 +83,12 @@ pub fn no_start_broadcast_from(value: Option<&str>) -> bool {
 }
 
 /// The host's configuration from the four variables.
-pub fn config_from(log_only: Option<&str>, packing: Option<&str>, visible: Option<&str>, no_start_broadcast: Option<&str>) -> TrayHostConfig {
+pub fn config_from(
+    log_only: Option<&str>,
+    packing: Option<&str>,
+    visible: Option<&str>,
+    no_start_broadcast: Option<&str>,
+) -> TrayHostConfig {
     TrayHostConfig {
         log_only: log_only_from(log_only),
         rect_packing: rect_packing_from(packing),
@@ -110,7 +115,11 @@ pub fn decide(want: bool, running: bool) -> Action {
 }
 
 /// Whether a status line is due: messages came since the last line, and the last line is old enough.
-pub fn report_due(messages_now: u64, messages_at_last_line: u64, since_last_line: Duration) -> bool {
+pub fn report_due(
+    messages_now: u64,
+    messages_at_last_line: u64,
+    since_last_line: Duration,
+) -> bool {
     messages_now != messages_at_last_line && since_last_line >= REPORT_EVERY
 }
 
@@ -120,7 +129,12 @@ pub fn status_line(counts: &Counts, icons: usize, log_only: bool) -> String {
 }
 
 fn counts_phrase(counts: &Counts, icons: usize, log_only: bool) -> String {
-    format!("{} {}; {}", icons, if log_only { "icons seen" } else { "icons held" }, counts.summary())
+    format!(
+        "{} {}; {}",
+        icons,
+        if log_only { "icons seen" } else { "icons held" },
+        counts.summary()
+    )
 }
 
 struct TrayGlobal {
@@ -139,7 +153,10 @@ impl Global for TrayGlobal {}
 /// The settings file was (re)read, or the host started: brings the tray host in line with the setting. Cheap when nothing changed.
 pub fn on_settings(cx: &mut App) {
     // (read by the tray host's window on its next tick: it names its own taskband window only while this is on)
-    rf_win::dock::badges::set_enabled(cx.try_global::<Settings>().is_some_and(|s| s.dock_app_badges));
+    rf_win::dock::badges::set_enabled(
+        cx.try_global::<Settings>()
+            .is_some_and(|s| s.dock_app_badges),
+    );
     let want = cx.try_global::<Settings>().is_some_and(wanted);
     match decide(want, cx.has_global::<TrayGlobal>()) {
         Action::Start => start(cx),
@@ -154,13 +171,22 @@ pub fn stop(cx: &mut App) {
         return;
     }
     crate::dock::parts_status::note(crate::dock::parts::Part::TrayHost, None);
-    let TrayGlobal { feed, mut host, view, log_only, quit } = cx.remove_global::<TrayGlobal>();
+    let TrayGlobal {
+        feed,
+        mut host,
+        view,
+        log_only,
+        quit,
+    } = cx.remove_global::<TrayGlobal>();
     drop(quit);
     // the strip stops reading the model, and is told it is gone, before the host's window goes
     drop(feed);
     let (counts, icons) = (view.counts(), view.icon_count());
     host.stop();
-    log::info!("tray host: stopped; {}", counts_phrase(&counts, icons, log_only));
+    log::info!(
+        "tray host: stopped; {}",
+        counts_phrase(&counts, icons, log_only)
+    );
 }
 
 /// What the dock reads (the strip, increment D3): `None` while the host is off.
@@ -179,7 +205,11 @@ fn start(cx: &mut App) {
     log::info!(
         "tray host: starting (log only: {}, rectangle answers: {}, window visible: {}, start broadcast: {})",
         if log_only { "yes" } else { "no" },
-        if cfg.rect_packing.is_some() { "ours" } else { "Explorer's" },
+        if cfg.rect_packing.is_some() {
+            "ours"
+        } else {
+            "Explorer's"
+        },
         if cfg.visible { "yes" } else { "no" },
         if cfg.broadcast_on_start { "yes" } else { "no" }
     );
@@ -188,7 +218,10 @@ fn start(cx: &mut App) {
         Ok(h) => h,
         Err(e) => {
             log::warn!("tray host: could not start: {e}");
-            crate::dock::parts_status::note(crate::dock::parts::Part::TrayHost, Some(crate::dock::parts::Why::NotStarted));
+            crate::dock::parts_status::note(
+                crate::dock::parts::Part::TrayHost,
+                Some(crate::dock::parts::Why::NotStarted),
+            );
             return;
         }
     };
@@ -197,7 +230,13 @@ fn start(cx: &mut App) {
     let feed = tray_feed::attach(view.clone(), host.events().clone());
     let (quit, quit_rx) = crossbeam_channel::bounded::<()>(0);
     spawn_reporter(view.clone(), quit_rx, log_only);
-    cx.set_global(TrayGlobal { feed, host, view, log_only, quit });
+    cx.set_global(TrayGlobal {
+        feed,
+        host,
+        view,
+        log_only,
+        quit,
+    });
 }
 
 /// One small thread. Every [`REPORT_POLL`] it (1) feeds the host thread's heartbeat to a stall watch, which logs once when the host
@@ -234,19 +273,42 @@ fn spawn_reporter(view: TrayView, quit: crossbeam_channel::Receiver<()>, log_onl
 
 #[cfg(test)]
 mod tests {
-    use super::{Action, REPORT_EVERY, Settings, config_from, decide, log_only_from, no_start_broadcast_from, rect_packing_from, report_due, status_line, visible_from, wanted};
-    use rf_win::trayhost::Counts;
+    use super::{
+        Action, REPORT_EVERY, Settings, config_from, decide, log_only_from,
+        no_start_broadcast_from, rect_packing_from, report_due, status_line, visible_from, wanted,
+    };
     use rf_win::tray_wire::rect::RectPacking;
+    use rf_win::trayhost::Counts;
 
     #[test]
     fn the_tray_host_comes_with_the_dock_switch_unless_its_own_value_holds_it_off() {
-        assert!(!wanted(&Settings::default()), "the dock is off: no tray host");
-        assert!(!wanted(&Settings::parse_lenient_pub("theme = \"dark\"\n").unwrap()));
-        let on = Settings { dock_enabled: true, ..Default::default() };
+        assert!(
+            !wanted(&Settings::default()),
+            "the dock is off: no tray host"
+        );
+        assert!(!wanted(
+            &Settings::parse_lenient_pub("theme = \"dark\"\n").unwrap()
+        ));
+        let on = Settings {
+            dock_enabled: true,
+            ..Default::default()
+        };
         let text = toml::to_string(&on).unwrap();
         assert!(wanted(&Settings::parse_lenient_pub(&text).unwrap()));
-        assert!(!wanted(&Settings::parse_lenient_pub("dock_enabled = true\nshell_tray_host = false\n").unwrap()), "a false in the file holds it off");
-        assert!(!wanted(&Settings::parse_lenient_pub("dock_enabled = true\nshell_tray_host = \"evet\"\n").unwrap()), "a wrong value holds the part off");
+        assert!(
+            !wanted(
+                &Settings::parse_lenient_pub("dock_enabled = true\nshell_tray_host = false\n")
+                    .unwrap()
+            ),
+            "a false in the file holds it off"
+        );
+        assert!(
+            !wanted(
+                &Settings::parse_lenient_pub("dock_enabled = true\nshell_tray_host = \"evet\"\n")
+                    .unwrap()
+            ),
+            "a wrong value holds the part off"
+        );
     }
 
     #[test]
@@ -264,7 +326,10 @@ mod tests {
     #[test]
     fn the_packing_is_named_or_not_answered() {
         assert_eq!(rect_packing_from(Some("axes")), Some(RectPacking::Axes));
-        assert_eq!(rect_packing_from(Some(" Corners ")), Some(RectPacking::Corners));
+        assert_eq!(
+            rect_packing_from(Some(" Corners ")),
+            Some(RectPacking::Corners)
+        );
         assert_eq!(rect_packing_from(Some(" OFF ")), None);
         assert_eq!(rect_packing_from(Some("")), Some(RectPacking::OriginSize));
         assert_eq!(rect_packing_from(Some("1")), Some(RectPacking::OriginSize));
@@ -276,11 +341,17 @@ mod tests {
         let c = config_from(None, None, None, None);
         assert!(!c.log_only && !c.visible);
         assert_eq!(c.rect_packing, Some(RectPacking::OriginSize));
-        assert!(c.broadcast_on_start, "the default asks programs to add their icons again, as the model needs");
+        assert!(
+            c.broadcast_on_start,
+            "the default asks programs to add their icons again, as the model needs"
+        );
         let c = config_from(Some("1"), Some("axes"), None, Some("1"));
         assert!(c.log_only);
         assert_eq!(c.rect_packing, Some(RectPacking::Axes));
-        assert!(!c.broadcast_on_start, "the first careful run can leave the start broadcast out");
+        assert!(
+            !c.broadcast_on_start,
+            "the first careful run can leave the start broadcast out"
+        );
     }
 
     #[test]
@@ -298,19 +369,38 @@ mod tests {
         assert!(!report_due(5, 5, REPORT_EVERY * 10), "nothing came");
         assert!(!report_due(6, 5, REPORT_EVERY / 2), "too soon");
         assert!(report_due(6, 5, REPORT_EVERY));
-        assert!(!report_due(0, 0, REPORT_EVERY), "an idle host writes no line at all");
+        assert!(
+            !report_due(0, 0, REPORT_EVERY),
+            "an idle host writes no line at all"
+        );
     }
 
     #[test]
     fn the_status_line_has_counts_and_nothing_else() {
-        let c = Counts { adds: 3, forwarded: 5, ..Default::default() };
-        assert_eq!(status_line(&c, 3, false), "tray host: 3 icons held; adds 3, forwarded 5");
-        assert_eq!(status_line(&Counts::default(), 0, true), "tray host: 0 icons seen; nothing yet");
+        let c = Counts {
+            adds: 3,
+            forwarded: 5,
+            ..Default::default()
+        };
+        assert_eq!(
+            status_line(&c, 3, false),
+            "tray host: 3 icons held; adds 3, forwarded 5"
+        );
+        assert_eq!(
+            status_line(&Counts::default(), 0, true),
+            "tray host: 0 icons seen; nothing yet"
+        );
     }
 
     fn code() -> String {
         let src = include_str!("trayhost.rs");
-        src.split("#[cfg(test)]").next().unwrap_or(src).lines().filter(|l| !l.trim_start().starts_with("//")).collect::<Vec<_>>().join("\n")
+        src.split("#[cfg(test)]")
+            .next()
+            .unwrap_or(src)
+            .lines()
+            .filter(|l| !l.trim_start().starts_with("//"))
+            .collect::<Vec<_>>()
+            .join("\n")
     }
 
     #[test]
@@ -318,8 +408,13 @@ mod tests {
         let code = code();
         for stmt in code.split("log::").skip(1) {
             let line = stmt.split(");").next().unwrap_or("");
-            for banned in ["tip", "title", "name", "path", "exe", "text", "snapshot", "icons.", "{e:?}"] {
-                assert!(!line.contains(banned), "a log line mentions `{banned}`: {line}");
+            for banned in [
+                "tip", "title", "name", "path", "exe", "text", "snapshot", "icons.", "{e:?}",
+            ] {
+                assert!(
+                    !line.contains(banned),
+                    "a log line mentions `{banned}`: {line}"
+                );
             }
         }
     }
@@ -328,7 +423,18 @@ mod tests {
     fn the_app_side_calls_no_window_function_of_its_own() {
         // the window, the messages and the broadcast are the host's (rf_win::trayhost::win); this file only starts and stops it
         let code = code();
-        for banned in ["SetWindowsHookEx", "SendInput", "RegisterHotKey", "SetWindowPos", "ShowWindow", "PostMessage", "SendMessage", "CreateWindow", "windows::", "Shell_TrayWnd"] {
+        for banned in [
+            "SetWindowsHookEx",
+            "SendInput",
+            "RegisterHotKey",
+            "SetWindowPos",
+            "ShowWindow",
+            "PostMessage",
+            "SendMessage",
+            "CreateWindow",
+            "windows::",
+            "Shell_TrayWnd",
+        ] {
             assert!(!code.contains(banned), "{banned}");
         }
     }
@@ -337,9 +443,17 @@ mod tests {
     fn no_test_starts_the_host() {
         let src = include_str!("trayhost.rs");
         let tests = src.split("#[cfg(test)]").nth(1).unwrap_or_default();
-        let tests: String = tests.lines().filter(|l| !l.trim_start().starts_with("//")).collect::<Vec<_>>().join("\n");
+        let tests: String = tests
+            .lines()
+            .filter(|l| !l.trim_start().starts_with("//"))
+            .collect::<Vec<_>>()
+            .join("\n");
         // (the needles are built at run time, so that this file does not contain them in its tests)
-        for needle in [concat!("TrayHost::", "start("), concat!("fn ", "start("), concat!("on_", "settings(")] {
+        for needle in [
+            concat!("TrayHost::", "start("),
+            concat!("fn ", "start("),
+            concat!("on_", "settings("),
+        ] {
             assert!(!tests.contains(needle), "a test mentions {needle}");
         }
     }

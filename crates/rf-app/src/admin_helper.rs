@@ -44,9 +44,14 @@ pub fn check_version() {
         OUTDATED.store(false, Ordering::Relaxed);
         return;
     }
-    match rf_elevate::win::call(&rf_elevate::Request::Version).map(|a| rf_elevate::parse_version_answer(&a)) {
+    match rf_elevate::win::call(&rf_elevate::Request::Version)
+        .map(|a| rf_elevate::parse_version_answer(&a))
+    {
         Ok(Some((v, _))) if v < rf_elevate::HELPER_VERSION => {
-            log::warn!("admin helper: version {v} is set up, this build needs {}; the window asks to update it", rf_elevate::HELPER_VERSION);
+            log::warn!(
+                "admin helper: version {v} is set up, this build needs {}; the window asks to update it",
+                rf_elevate::HELPER_VERSION
+            );
             OUTDATED.store(true, Ordering::Relaxed);
         }
         // (a helper too old to answer a version at all is older still)
@@ -85,7 +90,9 @@ enum Outcome {
 fn words(o: Outcome) -> SharedString {
     match o {
         Outcome::Ready => t!("Hazır: yardımcı yönetici izniyle çalışıyor."),
-        Outcome::Limited => t!("Bu hesap yönetici değil: yardımcı kuruldu ama yönetici izni olmadan çalışıyor."),
+        Outcome::Limited => {
+            t!("Bu hesap yönetici değil: yardımcı kuruldu ama yönetici izni olmadan çalışıyor.")
+        }
         Outcome::Declined => t!("Windows izin vermedi; hiçbir şey değişmedi."),
         Outcome::Missing => t!("Yardımcı program uygulamanın yanında bulunamadı."),
         Outcome::Failed => t!("Yardımcı kurulamadı ya da kaldırılamadı."),
@@ -97,8 +104,13 @@ fn words(o: Outcome) -> SharedString {
 
 /// The blocking part of a turn: Windows' prompt, the helper's set-up or removal, then a question to the helper.
 fn turn(on: bool) -> Outcome {
-    let Some(sid) = rf_elevate::win::user_sid() else { return Outcome::Failed };
-    let Some(helper) = std::env::current_exe().ok().and_then(|e| e.parent().map(|d| d.join(rf_elevate::EXE_NAME))).filter(|p| p.is_file())
+    let Some(sid) = rf_elevate::win::user_sid() else {
+        return Outcome::Failed;
+    };
+    let Some(helper) = std::env::current_exe()
+        .ok()
+        .and_then(|e| e.parent().map(|d| d.join(rf_elevate::EXE_NAME)))
+        .filter(|p| p.is_file())
     else {
         return Outcome::Missing;
     };
@@ -107,7 +119,10 @@ fn turn(on: bool) -> Outcome {
         rf_elevate::win::PromptResult::Declined => return Outcome::Declined,
         rf_elevate::win::PromptResult::NotStarted => return Outcome::Missing,
         rf_elevate::win::PromptResult::Ran(code) if code != rf_elevate::exit::OK => {
-            log::warn!("admin helper: {} ended with {code}", if on { "install" } else { "uninstall" });
+            log::warn!(
+                "admin helper: {} ended with {code}",
+                if on { "install" } else { "uninstall" }
+            );
             return Outcome::Failed;
         }
         rf_elevate::win::PromptResult::Ran(_) => {}
@@ -115,7 +130,9 @@ fn turn(on: bool) -> Outcome {
     if !on {
         return Outcome::Removed;
     }
-    match rf_elevate::win::call(&rf_elevate::Request::Version).map(|a| rf_elevate::parse_version_answer(&a)) {
+    match rf_elevate::win::call(&rf_elevate::Request::Version)
+        .map(|a| rf_elevate::parse_version_answer(&a))
+    {
         Ok(Some((_, true))) => Outcome::Ready,
         Ok(Some((_, false))) => Outcome::Limited,
         Ok(None) | Err(_) => {
@@ -135,7 +152,11 @@ const MAX_RECORD: u32 = 100_000_000;
 /// request, a wrong or slow or cut answer, a cancel. Blocks: runs on the scan's own thread.
 ///
 /// Only the drive letter goes to the helper; it answers names, sizes and folders of that volume, and the tree is cut from it here.
-pub fn fast_tree(root: &std::path::Path, cancel: &AtomicBool, progress: &rf_win::diskusage::Progress) -> Option<rf_win::diskusage::DiskTree> {
+pub fn fast_tree(
+    root: &std::path::Path,
+    cancel: &AtomicBool,
+    progress: &rf_win::diskusage::Progress,
+) -> Option<rf_win::diskusage::DiskTree> {
     use rf_win::mft::{Name, Record, Table};
     if !ON.load(Ordering::Relaxed) {
         // (on the scan's thread: the same question the walk would have asked the helper first)
@@ -157,7 +178,10 @@ pub fn fast_tree(root: &std::path::Path, cancel: &AtomicBool, progress: &rf_win:
             table.add(Record {
                 number: l.record as u64,
                 dir: l.dir,
-                names: vec![Name { parent: l.parent as u64, name: l.name.to_string() }],
+                names: vec![Name {
+                    parent: l.parent as u64,
+                    name: l.name.to_string(),
+                }],
                 size: l.size,
                 has_size: !l.dir,
                 attrs: if l.dir { 0x10 } else { 0x20 },
@@ -174,7 +198,11 @@ pub fn fast_tree(root: &std::path::Path, cancel: &AtomicBool, progress: &rf_win:
     let read = started.elapsed();
     progress.entries.store(0, Ordering::Relaxed);
     let tree = rf_win::diskusage::DiskTree::from_mft(root, &table, cancel, progress);
-    log::info!("disk usage: {letter}: from the file table, {} entries, helper {read:?}, tree {:?}", table.links.len(), started.elapsed());
+    log::info!(
+        "disk usage: {letter}: from the file table, {} entries, helper {read:?}, tree {:?}",
+        table.links.len(),
+        started.elapsed()
+    );
     tree
 }
 
@@ -239,7 +267,12 @@ pub fn delete_shared(paths: &[std::path::PathBuf]) -> SharedDelete {
     if !ON.load(Ordering::Relaxed) {
         return SharedDelete::Unavailable;
     }
-    let req = rf_elevate::Request::DeleteShared(paths.iter().map(|p| p.to_string_lossy().into_owned()).collect());
+    let req = rf_elevate::Request::DeleteShared(
+        paths
+            .iter()
+            .map(|p| p.to_string_lossy().into_owned())
+            .collect(),
+    );
     match rf_elevate::win::call(&req) {
         Ok(ans) if ans == "ok" => SharedDelete::Done,
         Ok(ans) if ans == "declined" => SharedDelete::Declined,
@@ -271,7 +304,9 @@ pub fn usb_stop(letter: char) -> Result<String, String> {
         return Ok("USB\\VID_FAKE\\RF3020".to_string());
     }
     if !ON.load(Ordering::Relaxed) {
-        return Err(t!("Zorla durdurmak için yönetici yardımcısı gerekli: Ayarlar → Gelişmiş").to_string());
+        return Err(
+            t!("Zorla durdurmak için yönetici yardımcısı gerekli: Ayarlar → Gelişmiş").to_string(),
+        );
     }
     let req = rf_elevate::Request::UsbStop(letter.to_ascii_uppercase());
     match rf_elevate::win::call(&req) {
@@ -297,7 +332,9 @@ pub fn usb_resume(device_id: &str) -> Result<(), String> {
         return Ok(());
     }
     if !ON.load(Ordering::Relaxed) {
-        return Err(t!("Zorla durdurmak için yönetici yardımcısı gerekli: Ayarlar → Gelişmiş").to_string());
+        return Err(
+            t!("Zorla durdurmak için yönetici yardımcısı gerekli: Ayarlar → Gelişmiş").to_string(),
+        );
     }
     let req = rf_elevate::Request::UsbResume(device_id.to_string());
     match rf_elevate::win::call(&req) {

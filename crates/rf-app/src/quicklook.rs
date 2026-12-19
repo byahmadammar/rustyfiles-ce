@@ -22,7 +22,11 @@ const START_WAIT: Duration = Duration::from_secs(6);
 
 fn pipe() -> Option<&'static str> {
     static PIPE: OnceLock<Option<String>> = OnceLock::new();
-    PIPE.get_or_init(|| rf_win::dock::startuser::current_sid().map(|sid| format!(r"\\.\pipe\QuickLook.App.Pipe.{sid}"))).as_deref()
+    PIPE.get_or_init(|| {
+        rf_win::dock::startuser::current_sid()
+            .map(|sid| format!(r"\\.\pipe\QuickLook.App.Pipe.{sid}"))
+    })
+    .as_deref()
 }
 
 /// The line QuickLook reads: the message, the path, no options.
@@ -37,9 +41,16 @@ fn send(message: &str, path: &Path) -> bool {
     let until = Instant::now() + Duration::from_millis(400);
     loop {
         match std::fs::OpenOptions::new().write(true).open(pipe) {
-            Ok(mut f) => return f.write_all(line(message, path).as_bytes()).and_then(|_| f.flush()).is_ok(),
+            Ok(mut f) => {
+                return f
+                    .write_all(line(message, path).as_bytes())
+                    .and_then(|_| f.flush())
+                    .is_ok();
+            }
             // 231 = ERROR_PIPE_BUSY: between two connections
-            Err(e) if e.raw_os_error() == Some(231) && Instant::now() < until => std::thread::sleep(Duration::from_millis(20)),
+            Err(e) if e.raw_os_error() == Some(231) && Instant::now() < until => {
+                std::thread::sleep(Duration::from_millis(20))
+            }
             Err(_) => return false,
         }
     }
@@ -57,14 +68,21 @@ fn desktop_exe() -> Option<PathBuf> {
             places.push(PathBuf::from(d).join(r"QuickLook\QuickLook.exe"));
         }
     }
-    places.into_iter().find(|p| p.is_file()).or_else(|| rf_win::editors::registered_program("QuickLook", "QuickLook.exe"))
+    places
+        .into_iter()
+        .find(|p| p.is_file())
+        .or_else(|| rf_win::editors::registered_program("QuickLook", "QuickLook.exe"))
 }
 
 /// A chosen executable must be an absolute path to classic QuickLook, since the preview uses its pipe.
 pub fn valid_override(exe: &Path) -> bool {
     exe.is_absolute()
-        && exe.to_str().is_some_and(|text| !text.contains(['|', '\0', '\r', '\n']))
-        && exe.file_name().is_some_and(|name| name.eq_ignore_ascii_case("QuickLook.exe"))
+        && exe
+            .to_str()
+            .is_some_and(|text| !text.contains(['|', '\0', '\r', '\n']))
+        && exe
+            .file_name()
+            .is_some_and(|name| name.eq_ignore_ascii_case("QuickLook.exe"))
 }
 
 /// Starts QuickLook; false when it is not installed (or would not start). The Store package is started the way the Start menu
@@ -72,14 +90,23 @@ pub fn valid_override(exe: &Path) -> bool {
 /// 2026-11-19 with 4.5.0; through Explorer the pipe was there within a second).
 fn start(exe: &Path) -> bool {
     if !exe.as_os_str().is_empty() {
-        let Some(dir) = exe.parent().filter(|_| valid_override(exe)) else { return false };
+        let Some(dir) = exe.parent().filter(|_| valid_override(exe)) else {
+            return false;
+        };
         // A portable copy can keep its plug-ins and other files next to the executable.
-        return std::process::Command::new(exe).current_dir(dir).spawn().is_ok();
+        return std::process::Command::new(exe)
+            .current_dir(dir)
+            .spawn()
+            .is_ok();
     }
     if let Some(exe) = desktop_exe() {
         return std::process::Command::new(exe).spawn().is_ok();
     }
-    store_installed() && std::process::Command::new("explorer.exe").arg(format!(r"shell:AppsFolder\{STORE_AUMID}")).spawn().is_ok()
+    store_installed()
+        && std::process::Command::new("explorer.exe")
+            .arg(format!(r"shell:AppsFolder\{STORE_AUMID}"))
+            .spawn()
+            .is_ok()
 }
 
 /// The Store package is installed for this user (its key in the package repository). Asking Explorer for a package that is not
@@ -91,7 +118,9 @@ fn store_installed() -> bool {
     else {
         return false;
     };
-    packages.keys().is_ok_and(|mut keys| keys.any(|k| k.starts_with(name) && k.ends_with(publisher)))
+    packages
+        .keys()
+        .is_ok_and(|mut keys| keys.any(|k| k.starts_with(name) && k.ends_with(publisher)))
 }
 
 /// Space: QuickLook opens `path`, or closes the preview of it. Starts QuickLook when it is not running; false when it could not be
@@ -136,7 +165,8 @@ fn real_path(path: PathBuf) -> Option<PathBuf> {
 /// Whether following the selection to `path` is worth extracting it: passing over a big member
 /// of an archive must not decode it on the way. The same limit DirectLook follows with.
 fn follow_worth_extracting(path: &Path, size: u64) -> bool {
-    crate::archive_view::split_inside(path).is_none() || size <= crate::archive_view::PREVIEW_EXTRACT_MAX
+    crate::archive_view::split_inside(path).is_none()
+        || size <= crate::archive_view::PREVIEW_EXTRACT_MAX
 }
 
 /// Space in the list with QuickLook chosen: on a worker, as everything here blocks.
@@ -148,7 +178,11 @@ pub fn space(path: PathBuf, exe: PathBuf) {
             return;
         };
         let ok = toggle(&path, &exe);
-        log::info!("quicklook: Space on {} -> {}", path.display(), if ok { "sent" } else { "not reached" });
+        log::info!(
+            "quicklook: Space on {} -> {}",
+            path.display(),
+            if ok { "sent" } else { "not reached" }
+        );
         if ok {
             USED.store(true, std::sync::atomic::Ordering::Relaxed);
         }
@@ -189,13 +223,22 @@ mod tests {
 
     #[test]
     fn the_line_is_message_path_and_empty_options() {
-        assert_eq!(line(TOGGLE, Path::new(r"C:\A folder\photo.jpg")), "QuickLook.App.PipeMessages.Toggle|C:\\A folder\\photo.jpg|\r\n");
+        assert_eq!(
+            line(TOGGLE, Path::new(r"C:\A folder\photo.jpg")),
+            "QuickLook.App.PipeMessages.Toggle|C:\\A folder\\photo.jpg|\r\n"
+        );
     }
 
     #[test]
     fn an_override_names_classic_quicklook_at_an_absolute_path() {
         assert!(valid_override(Path::new(r"C:\Portable Apps\QUICKLOOK.EXE")));
-        for path in ["", "QuickLook.exe", r"C:QuickLook.exe", r"C:\Portable\QuickLook.Next.App.exe", r"C:\Portable|Other\QuickLook.exe"] {
+        for path in [
+            "",
+            "QuickLook.exe",
+            r"C:QuickLook.exe",
+            r"C:\Portable\QuickLook.Next.App.exe",
+            r"C:\Portable|Other\QuickLook.exe",
+        ] {
             assert!(!valid_override(Path::new(path)), "{path:?}");
         }
     }
@@ -237,8 +280,14 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let zip = dir.join("paket.zip");
         std::fs::write(&zip, b"PK").unwrap();
-        assert!(follow_worth_extracting(&zip.join("a.txt"), crate::archive_view::PREVIEW_EXTRACT_MAX));
-        assert!(!follow_worth_extracting(&zip.join("a.txt"), crate::archive_view::PREVIEW_EXTRACT_MAX + 1));
+        assert!(follow_worth_extracting(
+            &zip.join("a.txt"),
+            crate::archive_view::PREVIEW_EXTRACT_MAX
+        ));
+        assert!(!follow_worth_extracting(
+            &zip.join("a.txt"),
+            crate::archive_view::PREVIEW_EXTRACT_MAX + 1
+        ));
         assert!(follow_worth_extracting(&dir.join("big.bin"), u64::MAX));
         std::fs::remove_dir_all(&dir).unwrap();
     }

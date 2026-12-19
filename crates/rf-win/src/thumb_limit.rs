@@ -64,16 +64,27 @@ fn root_of(path: &Path) -> PathBuf {
 /// Runs `job` (`path`'s shell call) on a thread of its own and waits [`LIMIT`] for it: its answer when it came back in time,
 /// [`NoAnswer::TooSlow`] when it did not, [`NoAnswer::RootLeft`] when `path`'s root already has [`STUCK_LIMIT`] calls given up on
 /// and still out (then `job` is not run at all).
-pub fn run<T: Send + 'static>(path: &Path, job: impl FnOnce() -> T + Send + 'static) -> Result<T, NoAnswer> {
+pub fn run<T: Send + 'static>(
+    path: &Path,
+    job: impl FnOnce() -> T + Send + 'static,
+) -> Result<T, NoAnswer> {
     run_with(LIMIT, &root_of(path), job)
 }
 
 /// [`run`] with a wait of the caller's own.
-pub fn run_within<T: Send + 'static>(wait: Duration, path: &Path, job: impl FnOnce() -> T + Send + 'static) -> Result<T, NoAnswer> {
+pub fn run_within<T: Send + 'static>(
+    wait: Duration,
+    path: &Path,
+    job: impl FnOnce() -> T + Send + 'static,
+) -> Result<T, NoAnswer> {
     run_with(wait, &root_of(path), job)
 }
 
-fn run_with<T: Send + 'static>(wait: Duration, root: &Path, job: impl FnOnce() -> T + Send + 'static) -> Result<T, NoAnswer> {
+fn run_with<T: Send + 'static>(
+    wait: Duration,
+    root: &Path,
+    job: impl FnOnce() -> T + Send + 'static,
+) -> Result<T, NoAnswer> {
     if with_stuck(|stuck| stuck.get(root).is_some_and(|&out| out >= STUCK_LIMIT)) {
         return Err(NoAnswer::RootLeft);
     }
@@ -81,25 +92,30 @@ fn run_with<T: Send + 'static>(wait: Duration, root: &Path, job: impl FnOnce() -
     let state = Arc::new(AtomicU8::new(RUNNING));
     let (thread_root, thread_state) = (root.to_path_buf(), state.clone());
     let background = BACKGROUND.with(|b| b.get());
-    let spawned = std::thread::Builder::new().name("rf-thumb-shell".into()).spawn(move || {
-        if background {
-            use windows::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_MODE_BACKGROUND_BEGIN, THREAD_PRIORITY_BELOW_NORMAL};
-            unsafe {
-                let _ = SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN);
-                let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+    let spawned = std::thread::Builder::new()
+        .name("rf-thumb-shell".into())
+        .spawn(move || {
+            if background {
+                use windows::Win32::System::Threading::{
+                    GetCurrentThread, SetThreadPriority, THREAD_MODE_BACKGROUND_BEGIN,
+                    THREAD_PRIORITY_BELOW_NORMAL,
+                };
+                unsafe {
+                    let _ = SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN);
+                    let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+                }
             }
-        }
-        let answer = job();
-        // (a call that was given up on frees its root for the next try once it comes back)
-        with_stuck(|stuck| {
-            if thread_state.swap(BACK, Ordering::SeqCst) == GIVEN_UP
-                && let Some(out) = stuck.get_mut(&thread_root)
-            {
-                *out = out.saturating_sub(1);
-            }
+            let answer = job();
+            // (a call that was given up on frees its root for the next try once it comes back)
+            with_stuck(|stuck| {
+                if thread_state.swap(BACK, Ordering::SeqCst) == GIVEN_UP
+                    && let Some(out) = stuck.get_mut(&thread_root)
+                {
+                    *out = out.saturating_sub(1);
+                }
+            });
+            let _ = tx.send(answer);
         });
-        let _ = tx.send(answer);
-    });
     if spawned.is_err() {
         return Err(NoAnswer::TooSlow);
     }
@@ -109,7 +125,9 @@ fn run_with<T: Send + 'static>(wait: Duration, root: &Path, job: impl FnOnce() -
         Err(RecvTimeoutError::Disconnected) => Err(NoAnswer::TooSlow),
         Err(RecvTimeoutError::Timeout) => {
             let given_up = with_stuck(|stuck| {
-                let given_up = state.compare_exchange(RUNNING, GIVEN_UP, Ordering::SeqCst, Ordering::SeqCst).is_ok();
+                let given_up = state
+                    .compare_exchange(RUNNING, GIVEN_UP, Ordering::SeqCst, Ordering::SeqCst)
+                    .is_ok();
                 if given_up {
                     *stuck.entry(root.to_path_buf()).or_insert(0) += 1;
                 }
@@ -142,10 +160,20 @@ mod tests {
     fn a_call_that_never_answers_is_given_up_on_and_another_root_is_answered() {
         let hung = root("never");
         let started = Instant::now();
-        let answer = run_with(Duration::from_millis(100), &hung, || std::thread::sleep(Duration::from_secs(3)));
+        let answer = run_with(Duration::from_millis(100), &hung, || {
+            std::thread::sleep(Duration::from_secs(3))
+        });
         assert_eq!(answer, Err(NoAnswer::TooSlow), "the call was given up on");
-        assert!(started.elapsed() < Duration::from_secs(2), "and not waited out: {:?}", started.elapsed());
-        assert_eq!(run_with(Duration::from_millis(100), &root("other"), || 7), Ok(7), "another root is still asked");
+        assert!(
+            started.elapsed() < Duration::from_secs(2),
+            "and not waited out: {:?}",
+            started.elapsed()
+        );
+        assert_eq!(
+            run_with(Duration::from_millis(100), &root("other"), || 7),
+            Ok(7),
+            "another root is still asked"
+        );
     }
 
     /// Two calls under one root that never came back: the root is not asked again (each would hold a thread for good).
@@ -153,11 +181,20 @@ mod tests {
     fn a_root_with_two_calls_still_out_is_not_asked_again() {
         let stuck = root("two-out");
         for _ in 0..STUCK_LIMIT {
-            assert_eq!(run_with(Duration::from_millis(100), &stuck, || std::thread::sleep(Duration::from_secs(3))), Err(NoAnswer::TooSlow));
+            assert_eq!(
+                run_with(Duration::from_millis(100), &stuck, || std::thread::sleep(
+                    Duration::from_secs(3)
+                )),
+                Err(NoAnswer::TooSlow)
+            );
         }
         let asked = Arc::new(AtomicBool::new(false));
         let a = asked.clone();
-        assert_eq!(run_with(Duration::from_millis(100), &stuck, move || a.store(true, Ordering::SeqCst)), Err(NoAnswer::RootLeft));
+        assert_eq!(
+            run_with(Duration::from_millis(100), &stuck, move || a
+                .store(true, Ordering::SeqCst)),
+            Err(NoAnswer::RootLeft)
+        );
         assert!(!asked.load(Ordering::SeqCst), "the root was left alone");
     }
 
@@ -166,7 +203,11 @@ mod tests {
     fn a_call_that_answers_frees_its_root() {
         let root = root("answers");
         for i in 0..3 {
-            assert_eq!(run_with(Duration::from_secs(5), &root, move || i), Ok(i), "call {i}");
+            assert_eq!(
+                run_with(Duration::from_secs(5), &root, move || i),
+                Ok(i),
+                "call {i}"
+            );
         }
     }
 
@@ -197,14 +238,24 @@ mod tests {
     fn a_root_is_asked_again_once_its_calls_given_up_on_come_back() {
         let root = root("back");
         for _ in 0..STUCK_LIMIT {
-            assert_eq!(run_with(Duration::from_millis(50), &root, || std::thread::sleep(Duration::from_secs(2))), Err(NoAnswer::TooSlow));
+            assert_eq!(
+                run_with(Duration::from_millis(50), &root, || std::thread::sleep(
+                    Duration::from_secs(2)
+                )),
+                Err(NoAnswer::TooSlow)
+            );
         }
-        assert_eq!(run_with(Duration::from_millis(50), &root, || ()), Err(NoAnswer::RootLeft));
+        assert_eq!(
+            run_with(Duration::from_millis(50), &root, || ()),
+            Err(NoAnswer::RootLeft)
+        );
         let started = Instant::now();
         loop {
             match run_with(Duration::from_secs(5), &root, || 7) {
                 Ok(v) => break assert_eq!(v, 7),
-                Err(NoAnswer::RootLeft) if started.elapsed() < Duration::from_secs(15) => std::thread::sleep(Duration::from_millis(20)),
+                Err(NoAnswer::RootLeft) if started.elapsed() < Duration::from_secs(15) => {
+                    std::thread::sleep(Duration::from_millis(20))
+                }
                 other => panic!("the root was not asked again: {other:?}"),
             }
         }

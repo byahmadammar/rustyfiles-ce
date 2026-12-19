@@ -8,13 +8,16 @@ use crossbeam_channel::{Receiver, Sender};
 use parking_lot::Mutex;
 use windows::Win32::Foundation::SIZE;
 use windows::Win32::Graphics::Gdi::{
-    BI_RGB, BITMAP, BITMAPINFO, BITMAPINFOHEADER, DIB_RGB_COLORS, DIBSECTION, DeleteObject, GetDC, GetDIBits, GetObjectW, HBITMAP,
-    HGDIOBJ, ReleaseDC,
+    BI_RGB, BITMAP, BITMAPINFO, BITMAPINFOHEADER, DIB_RGB_COLORS, DIBSECTION, DeleteObject, GetDC,
+    GetDIBits, GetObjectW, HBITMAP, HGDIOBJ, ReleaseDC,
 };
-use windows::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL, THREAD_MODE_BACKGROUND_BEGIN, THREAD_MODE_BACKGROUND_END};
+use windows::Win32::System::Threading::{
+    GetCurrentThread, SetThreadPriority, THREAD_MODE_BACKGROUND_BEGIN, THREAD_MODE_BACKGROUND_END,
+    THREAD_PRIORITY_BELOW_NORMAL,
+};
 use windows::Win32::UI::Shell::{
-    IShellItemImageFactory, SHCreateItemFromParsingName, SIIGBF, SIIGBF_BIGGERSIZEOK, SIIGBF_ICONONLY,
-    SIIGBF_RESIZETOFIT, SIIGBF_THUMBNAILONLY,
+    IShellItemImageFactory, SHCreateItemFromParsingName, SIIGBF, SIIGBF_BIGGERSIZEOK,
+    SIIGBF_ICONONLY, SIIGBF_RESIZETOFIT, SIIGBF_THUMBNAILONLY,
 };
 use windows::core::PCWSTR;
 
@@ -49,7 +52,12 @@ pub enum Kind {
 /// showed its picture.
 pub fn has_provider(ext: &str) -> bool {
     static KNOWN: Mutex<Option<std::collections::HashMap<String, bool>>> = Mutex::new(None);
-    if ext.is_empty() || ext.len() > 32 || !ext.chars().all(|c| c.is_alphanumeric() || matches!(c, '-' | '_' | '+' | '~')) {
+    if ext.is_empty()
+        || ext.len() > 32
+        || !ext
+            .chars()
+            .all(|c| c.is_alphanumeric() || matches!(c, '-' | '_' | '+' | '~'))
+    {
         return false;
     }
     if let Some(&known) = KNOWN.lock().get_or_insert_with(Default::default).get(ext) {
@@ -57,7 +65,10 @@ pub fn has_provider(ext: &str) -> bool {
     }
     // (asked outside the lock: two threads may both ask about a new extension, and both get the same answer)
     let found = provider_of(ext).is_some_and(|p| Some(&p) != none_provider().as_ref());
-    KNOWN.lock().get_or_insert_with(Default::default).insert(ext.to_string(), found);
+    KNOWN
+        .lock()
+        .get_or_insert_with(Default::default)
+        .insert(ext.to_string(), found);
     found
 }
 
@@ -65,23 +76,37 @@ pub fn has_provider(ext: &str) -> bool {
 /// is no sign that this type has a picture of its own.
 fn none_provider() -> Option<String> {
     static NONE: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
-    NONE.get_or_init(|| provider_of("rustyfiles-no-such-type")).clone()
+    NONE.get_or_init(|| provider_of("rustyfiles-no-such-type"))
+        .clone()
 }
 
 /// The class of the thumbnail provider the shell would use for this extension (IThumbnailProvider, or the older IExtractImage).
 fn provider_of(ext: &str) -> Option<String> {
     use windows::Win32::UI::Shell::{ASSOCF_NONE, ASSOCSTR_SHELLEXTENSION, AssocQueryStringW};
     let dotted = wide(&format!(".{ext}"));
-    ["{E357FCCD-A995-4576-B01F-234630154E96}", "{BB2E617C-0920-11D1-9A0B-00C04FC2D6C1}"].iter().find_map(|interface| {
+    [
+        "{E357FCCD-A995-4576-B01F-234630154E96}",
+        "{BB2E617C-0920-11D1-9A0B-00C04FC2D6C1}",
+    ]
+    .iter()
+    .find_map(|interface| {
         let interface = wide(interface);
         let mut buf = [0u16; 64];
         let mut len = buf.len() as u32;
         // SAFETY: both strings end in a zero and `len` is the buffer's size in characters
         let hr = unsafe {
-            AssocQueryStringW(ASSOCF_NONE, ASSOCSTR_SHELLEXTENSION, PCWSTR(dotted.as_ptr()), PCWSTR(interface.as_ptr()), Some(windows::core::PWSTR(buf.as_mut_ptr())), &mut len)
+            AssocQueryStringW(
+                ASSOCF_NONE,
+                ASSOCSTR_SHELLEXTENSION,
+                PCWSTR(dotted.as_ptr()),
+                PCWSTR(interface.as_ptr()),
+                Some(windows::core::PWSTR(buf.as_mut_ptr())),
+                &mut len,
+            )
         };
         let end = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
-        (hr == windows::Win32::Foundation::S_OK && end > 0).then(|| String::from_utf16_lossy(&buf[..end]).to_uppercase())
+        (hr == windows::Win32::Foundation::S_OK && end > 0)
+            .then(|| String::from_utf16_lossy(&buf[..end]).to_uppercase())
     })
 }
 
@@ -98,18 +123,29 @@ fn foreign_picture_provider(ext: &str) -> bool {
     }
     let found = provider_of(&ext).is_some_and(|clsid| {
         use windows::Win32::System::Registry::HKEY_CLASSES_ROOT;
-        let dll = crate::bench::reg_string(HKEY_CLASSES_ROOT, &format!("CLSID\\{clsid}\\InprocServer32"), "");
+        let dll = crate::bench::reg_string(
+            HKEY_CLASSES_ROOT,
+            &format!("CLSID\\{clsid}\\InprocServer32"),
+            "",
+        );
         let windir = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".to_string());
         dll.is_some_and(|d| dll_is_outside_windows(&d, &windir))
     });
-    KNOWN.lock().get_or_insert_with(Default::default).insert(ext, found);
+    KNOWN
+        .lock()
+        .get_or_insert_with(Default::default)
+        .insert(ext, found);
     found
 }
 
 /// Whether a provider's `InprocServer32` value names a DLL outside the Windows folder. A bare file name (`thumbcache.dll`) is looked
 /// up in the system folder, so it is Windows'; a value with no name at all is not a foreign DLL. Pure.
 fn dll_is_outside_windows(dll: &str, windir: &str) -> bool {
-    let dll = dll.trim().trim_matches('"').replace('/', "\\").to_ascii_lowercase();
+    let dll = dll
+        .trim()
+        .trim_matches('"')
+        .replace('/', "\\")
+        .to_ascii_lowercase();
     let windir = windir.trim_end_matches('\\').to_ascii_lowercase();
     if dll.is_empty() || !dll.contains('\\') {
         return false;
@@ -131,7 +167,10 @@ pub fn keep_gdiplus_alive() {
     static ONCE: std::sync::Once = std::sync::Once::new();
     ONCE.call_once(|| unsafe {
         let mut token = 0usize;
-        let input = GdiplusStartupInput { GdiplusVersion: 1, ..Default::default() };
+        let input = GdiplusStartupInput {
+            GdiplusVersion: 1,
+            ..Default::default()
+        };
         let st = GdiplusStartup(&mut token, &input, std::ptr::null_mut());
         if st != Status(0) {
             log::warn!("GdiplusStartup: {st:?}");
@@ -144,7 +183,11 @@ pub fn keep_gdiplus_alive() {
 /// when the design sits beside the page). An Illustrator file that is a PDF and has no saved
 /// thumbnail gets its first artboard drawn.
 fn design_thumbnail(path: &Path, size: u32) -> Option<Bgra> {
-    let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
     if !crate::design::is_design_ext(&ext) {
         return None;
     }
@@ -165,7 +208,11 @@ fn design_thumbnail(path: &Path, size: u32) -> Option<Bgra> {
     std::thread::spawn(move || -> Option<Bgra> {
         let pdf = crate::look::pdf::Pdf::open(&p, None).ok()?;
         let (w, h) = pdf.page_size(0).ok()?;
-        let width = if h > w { (size as f32 * w / h.max(1.0)).round() as u32 } else { size };
+        let width = if h > w {
+            (size as f32 * w / h.max(1.0)).round() as u32
+        } else {
+            size
+        };
         pdf.render(0, width.max(16)).ok()
     })
     .join()
@@ -176,7 +223,8 @@ fn design_thumbnail(path: &Path, size: u32) -> Option<Bgra> {
 /// A maker of video thumbnails that the program registers (`set_video_thumbnail`): this crate does not depend on the video engine
 /// (rustdecoder, in rf-app), so the engine's maker is handed in. It answers `None` for anything it cannot or may not do, and the
 /// shell makes the thumbnail then, as before.
-static VIDEO_THUMBNAIL: std::sync::OnceLock<fn(&Path, u32) -> Option<Bgra>> = std::sync::OnceLock::new();
+static VIDEO_THUMBNAIL: std::sync::OnceLock<fn(&Path, u32) -> Option<Bgra>> =
+    std::sync::OnceLock::new();
 
 /// Registers the maker of video thumbnails (once; a second call is ignored).
 pub fn set_video_thumbnail(f: fn(&Path, u32) -> Option<Bgra>) {
@@ -193,7 +241,11 @@ fn stand_in_dir() -> std::path::PathBuf {
 /// the item's extension; made by the worker that asks for its icon. Pure.
 pub fn stand_in(is_dir: bool, ext: &str) -> std::path::PathBuf {
     // (a server's name may hold what a Windows name cannot: such an extension is left out, and the file has the plain file's icon)
-    let fits = !ext.is_empty() && ext.len() <= 32 && !ext.chars().any(|c| c.is_control() || r#"<>:"/\|?*. "#.contains(c));
+    let fits = !ext.is_empty()
+        && ext.len() <= 32
+        && !ext
+            .chars()
+            .any(|c| c.is_control() || r#"<>:"/\|?*. "#.contains(c));
     stand_in_dir().join(match (is_dir, fits) {
         (true, _) => "folder".to_string(),
         (false, true) => format!("item.{ext}"),
@@ -204,7 +256,11 @@ pub fn stand_in(is_dir: bool, ext: &str) -> std::path::PathBuf {
 pub fn get_image(path: &Path, size: u32, kind: Kind) -> anyhow::Result<Bgra> {
     if path.starts_with(stand_in_dir()) && !path.exists() {
         let _ = std::fs::create_dir_all(stand_in_dir());
-        let _ = if path.file_name().is_some_and(|n| n == "folder") { std::fs::create_dir(path) } else { std::fs::write(path, b"") };
+        let _ = if path.file_name().is_some_and(|n| n == "folder") {
+            std::fs::create_dir(path)
+        } else {
+            std::fs::write(path, b"")
+        };
     }
     if matches!(kind, Kind::Thumbnail) {
         if let Some(b) = design_thumbnail(path, size) {
@@ -231,7 +287,9 @@ pub fn get_image(path: &Path, size: u32, kind: Kind) -> anyhow::Result<Bgra> {
             return Ok(b);
         }
         // SVG drawings from the file itself (issue 1001): Windows has no thumbnail provider for them either
-        if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("svg"))
+        if path
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("svg"))
             && let Some(b) = crate::look::decode::svg_thumbnail(path, size)
         {
             return Ok(b);
@@ -249,11 +307,17 @@ pub fn get_image(path: &Path, size: u32, kind: Kind) -> anyhow::Result<Bgra> {
     // one slot every plain folder shares, and a NAS's `#recycle` with the Recycle Bin in its desktop.ini gave all of them that icon
     // (issue 917).
     if matches!(kind, Kind::Icon | Kind::Thumbnail)
-        && std::fs::metadata(path).is_ok_and(|m| folder_has_own_icon(std::os::windows::fs::MetadataExt::file_attributes(&m)))
+        && std::fs::metadata(path).is_ok_and(|m| {
+            folder_has_own_icon(std::os::windows::fs::MetadataExt::file_attributes(&m))
+        })
         && let Some((file, index)) = crate::folder_custom::folder_icon(path)
     {
         let file = std::path::PathBuf::from(crate::folder_custom::expand_env(&file));
-        let file = if file.is_relative() { path.join(file) } else { file };
+        let file = if file.is_relative() {
+            path.join(file)
+        } else {
+            file
+        };
         // (never from another computer than the folder's own: `folder_custom::icon_on_another_computer`)
         if !crate::folder_custom::icon_on_another_computer(&file, Some(path))
             && let Some(b) = crate::dock::icons::extract_resource(&file, index, size)
@@ -266,7 +330,10 @@ pub fn get_image(path: &Path, size: u32, kind: Kind) -> anyhow::Result<Bgra> {
     // JPEGs was scrolled). A file our decoders cannot read still goes to the shell, as before.
     if matches!(kind, Kind::Thumbnail)
         && is_common_picture(path)
-        && path.extension().and_then(|e| e.to_str()).is_some_and(foreign_picture_provider)
+        && path
+            .extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(foreign_picture_provider)
         && let Some(b) = crate::look::decode::own_picture_thumbnail(path, size)
     {
         return Ok(b);
@@ -281,8 +348,13 @@ pub fn get_image(path: &Path, size: u32, kind: Kind) -> anyhow::Result<Bgra> {
             match thumb_limit::run(path, move || shell_image(&p, size, kind)) {
                 Ok(answer) => answer,
                 Err(why) => {
-                    log::warn!("thumbnail: the shell gave no answer for {} ({why:?})", path.display());
-                    Err(anyhow::anyhow!("the shell thumbnail did not answer: {why:?}"))
+                    log::warn!(
+                        "thumbnail: the shell gave no answer for {} ({why:?})",
+                        path.display()
+                    );
+                    Err(anyhow::anyhow!(
+                        "the shell thumbnail did not answer: {why:?}"
+                    ))
                 }
             }
         }
@@ -293,29 +365,46 @@ pub fn get_image(path: &Path, size: u32, kind: Kind) -> anyhow::Result<Bgra> {
 fn shell_image(path: &Path, size: u32, kind: Kind) -> anyhow::Result<Bgra> {
     ensure_com();
     let w = wide(path);
-    let factory: IShellItemImageFactory = match unsafe { SHCreateItemFromParsingName(PCWSTR(w.as_ptr()), None) } {
-        Ok(f) => f,
-        // A phone's photo (issue 2978: every one stayed an icon, an Android phone over MTP in the report, an iPhone here): its folder
-        // does not take its parsing name back, so it is found the way a phone's folder is opened (see `shellfolder::bind`).
-        Err(e) => match path.to_str().filter(|s| s.starts_with("::")) {
-            Some(name) => windows::core::Interface::cast(&crate::shellfolder::bind(name).map_err(|_| e)?)?,
-            None => return Err(e.into()),
-        },
+    let factory: IShellItemImageFactory =
+        match unsafe { SHCreateItemFromParsingName(PCWSTR(w.as_ptr()), None) } {
+            Ok(f) => f,
+            // A phone's photo (issue 2978: every one stayed an icon, an Android phone over MTP in the report, an iPhone here): its folder
+            // does not take its parsing name back, so it is found the way a phone's folder is opened (see `shellfolder::bind`).
+            Err(e) => match path.to_str().filter(|s| s.starts_with("::")) {
+                Some(name) => {
+                    windows::core::Interface::cast(&crate::shellfolder::bind(name).map_err(|_| e)?)?
+                }
+                None => return Err(e.into()),
+            },
+        };
+    let sz = SIZE {
+        cx: size as i32,
+        cy: size as i32,
     };
-    let sz = SIZE { cx: size as i32, cy: size as i32 };
     // A folder preview is drawn by the shell at 256 px. Asked at a medium tile size it can come back flattened with no
     // see through ground and the alpha check below then takes it for a black square and shows the plain folder instead
     // (issue 2495: previews stood at small and large grid sizes and vanished at the medium ones). It is asked at its own
     // size here and brought to the tile by fit_to on the worker.
     let thumb_px = thumbnail_ask_px(size, matches!(kind, Kind::Thumbnail) && path.is_dir());
-    let thumb_sz = SIZE { cx: thumb_px as i32, cy: thumb_px as i32 };
+    let thumb_sz = SIZE {
+        cx: thumb_px as i32,
+        cy: thumb_px as i32,
+    };
     // An icon asked at a size it has no image for (53, 105 px: a tile at 175 %) is stretched by the shell itself, with a dark rim
     // around its edges; it is asked at the next size icons are drawn at and brought down here with a proper filter (issue 253).
     let icon_px = icon_step(size);
-    let icon_sz = SIZE { cx: icon_px as i32, cy: icon_px as i32 };
+    let icon_sz = SIZE {
+        cx: icon_px as i32,
+        cy: icon_px as i32,
+    };
     let hbmp = match kind {
         Kind::Icon => unsafe { factory.GetImage(icon_sz, SIIGBF_ICONONLY | SIIGBF_BIGGERSIZEOK)? },
-        Kind::Thumbnail => match unsafe { factory.GetImage(thumb_sz, SIIGBF(SIIGBF_THUMBNAILONLY.0 | SIIGBF_RESIZETOFIT.0 | SIIGBF_BIGGERSIZEOK.0)) } {
+        Kind::Thumbnail => match unsafe {
+            factory.GetImage(
+                thumb_sz,
+                SIIGBF(SIIGBF_THUMBNAILONLY.0 | SIIGBF_RESIZETOFIT.0 | SIIGBF_BIGGERSIZEOK.0),
+            )
+        } {
             Ok(h) => h,
             Err(_) => {
                 // A common picture the shell gives no thumbnail for is decoded here before it falls back to its icon (issue 1440:
@@ -329,7 +418,12 @@ fn shell_image(path: &Path, size: u32, kind: Kind) -> anyhow::Result<Bgra> {
                 unsafe { factory.GetImage(sz, SIIGBF_ICONONLY | SIIGBF_BIGGERSIZEOK)? }
             }
         },
-        Kind::ThumbnailOnly => unsafe { factory.GetImage(sz, SIIGBF(SIIGBF_THUMBNAILONLY.0 | SIIGBF_RESIZETOFIT.0 | SIIGBF_BIGGERSIZEOK.0))? },
+        Kind::ThumbnailOnly => unsafe {
+            factory.GetImage(
+                sz,
+                SIIGBF(SIIGBF_THUMBNAILONLY.0 | SIIGBF_RESIZETOFIT.0 | SIIGBF_BIGGERSIZEOK.0),
+            )?
+        },
     };
     let r = hbitmap_to_bgra(hbmp);
     unsafe {
@@ -342,7 +436,8 @@ fn shell_image(path: &Path, size: u32, kind: Kind) -> anyhow::Result<Bgra> {
     // some with programs' pictures in them) the shell hands it over with no alpha at all, and it came out as a black square with the
     // folder in it: such a folder gets its icon instead.
     if matches!(kind, Kind::Thumbnail)
-        && r.as_ref().is_ok_and(|b| b.data.chunks_exact(4).all(|p| p[3] == 255))
+        && r.as_ref()
+            .is_ok_and(|b| b.data.chunks_exact(4).all(|p| p[3] == 255))
         && std::fs::metadata(path).is_ok_and(|m| m.is_dir())
     {
         let hbmp = unsafe { factory.GetImage(sz, SIIGBF_ICONONLY | SIIGBF_BIGGERSIZEOK)? };
@@ -358,7 +453,11 @@ fn shell_image(path: &Path, size: u32, kind: Kind) -> anyhow::Result<Bgra> {
 /// The picture types every PC can show, which our own decoders read without Windows' codecs. Pure.
 fn is_common_picture(path: &Path) -> bool {
     path.extension().and_then(|e| e.to_str()).is_some_and(|e| {
-        ["jpg", "jpeg", "jfif", "png", "bmp", "gif", "webp", "tif", "tiff"].iter().any(|x| e.eq_ignore_ascii_case(x))
+        [
+            "jpg", "jpeg", "jfif", "png", "bmp", "gif", "webp", "tif", "tiff",
+        ]
+        .iter()
+        .any(|x| e.eq_ignore_ascii_case(x))
     })
 }
 
@@ -373,7 +472,11 @@ fn thumbnail_ask_px(size: u32, folder: bool) -> u32 {
 
 /// The icon size to ask the shell for, for a picture `size` px big.
 fn icon_step(size: u32) -> u32 {
-    ICON_STEPS.iter().copied().find(|&s| s >= size).unwrap_or(size)
+    ICON_STEPS
+        .iter()
+        .copied()
+        .find(|&s| s >= size)
+        .unwrap_or(size)
 }
 
 /// How many pixels of a picture are kept (its longer side), for a request of `size` that may name its box (`fit`).
@@ -402,10 +505,12 @@ fn kept_px(size: u32, fit: Option<u32>) -> u32 {
 /// picture's edge otherwise.
 fn fit_to(b: Bgra, size: u32) -> Bgra {
     let longest = b.width.max(b.height);
-    if size == 0 || longest <= size || b.data.len() != (b.width as usize) * (b.height as usize) * 4 {
+    if size == 0 || longest <= size || b.data.len() != (b.width as usize) * (b.height as usize) * 4
+    {
         return b;
     }
-    let side = |v: u32| ((v as u64 * size as u64 + longest as u64 / 2) / longest as u64).max(1) as u32;
+    let side =
+        |v: u32| ((v as u64 * size as u64 + longest as u64 / 2) / longest as u64).max(1) as u32;
     let (w, h) = (side(b.width), side(b.height));
     let mut data = b.data;
     for p in data.chunks_exact_mut(4) {
@@ -416,8 +521,15 @@ fn fit_to(b: Bgra, size: u32) -> Bgra {
             p[2] = ((p[2] as u32 * a + 127) / 255) as u8;
         }
     }
-    let Some(src) = image::RgbaImage::from_raw(b.width, b.height, data) else { return Bgra { width: 0, height: 0, data: Vec::new() } };
-    let mut data = image::imageops::resize(&src, w, h, image::imageops::FilterType::CatmullRom).into_raw();
+    let Some(src) = image::RgbaImage::from_raw(b.width, b.height, data) else {
+        return Bgra {
+            width: 0,
+            height: 0,
+            data: Vec::new(),
+        };
+    };
+    let mut data =
+        image::imageops::resize(&src, w, h, image::imageops::FilterType::CatmullRom).into_raw();
     for p in data.chunks_exact_mut(4) {
         let a = p[3] as u32;
         if a != 0 && a != 255 {
@@ -426,7 +538,11 @@ fn fit_to(b: Bgra, size: u32) -> Bgra {
             p[2] = ((p[2] as u32 * 255 + a / 2) / a).min(255) as u8;
         }
     }
-    Bgra { width: w, height: h, data }
+    Bgra {
+        width: w,
+        height: h,
+        data,
+    }
 }
 
 /// The file's own picture only (a song's cover art, a video's frame), never its type's icon: `None` when it has none. Blocking.
@@ -434,15 +550,27 @@ pub fn picture_only(path: &Path, size: u32) -> Option<Bgra> {
     keep_gdiplus_alive();
     // (a provider that never answers must not hold the preview's lane for good either: as in `get_image`)
     let p = path.to_path_buf();
-    thumb_limit::run(path, move || picture_only_shell(&p, size)).ok().flatten()
+    thumb_limit::run(path, move || picture_only_shell(&p, size))
+        .ok()
+        .flatten()
 }
 
 fn picture_only_shell(path: &Path, size: u32) -> Option<Bgra> {
     ensure_com();
     let w = wide(path);
-    let factory: IShellItemImageFactory = unsafe { SHCreateItemFromParsingName(PCWSTR(w.as_ptr()), None) }.ok()?;
-    let sz = SIZE { cx: size as i32, cy: size as i32 };
-    let hbmp = unsafe { factory.GetImage(sz, SIIGBF(SIIGBF_THUMBNAILONLY.0 | SIIGBF_RESIZETOFIT.0 | SIIGBF_BIGGERSIZEOK.0)) }.ok()?;
+    let factory: IShellItemImageFactory =
+        unsafe { SHCreateItemFromParsingName(PCWSTR(w.as_ptr()), None) }.ok()?;
+    let sz = SIZE {
+        cx: size as i32,
+        cy: size as i32,
+    };
+    let hbmp = unsafe {
+        factory.GetImage(
+            sz,
+            SIIGBF(SIIGBF_THUMBNAILONLY.0 | SIIGBF_RESIZETOFIT.0 | SIIGBF_BIGGERSIZEOK.0),
+        )
+    }
+    .ok()?;
     let r = hbitmap_to_bgra(hbmp).ok();
     unsafe {
         let _ = DeleteObject(HGDIOBJ(hbmp.0));
@@ -453,10 +581,20 @@ fn picture_only_shell(path: &Path, size: u32) -> Option<Bgra> {
 fn hbitmap_to_bgra(hbmp: HBITMAP) -> anyhow::Result<Bgra> {
     unsafe {
         let mut ds = DIBSECTION::default();
-        let n = GetObjectW(HGDIOBJ(hbmp.0), std::mem::size_of::<DIBSECTION>() as i32, Some(&mut ds as *mut _ as *mut _));
-        anyhow::ensure!(n as usize >= std::mem::size_of::<BITMAP>(), "GetObject failed");
+        let n = GetObjectW(
+            HGDIOBJ(hbmp.0),
+            std::mem::size_of::<DIBSECTION>() as i32,
+            Some(&mut ds as *mut _ as *mut _),
+        );
+        anyhow::ensure!(
+            n as usize >= std::mem::size_of::<BITMAP>(),
+            "GetObject failed"
+        );
         let bm = ds.dsBm;
-        anyhow::ensure!(!bm.bmBits.is_null() && bm.bmBitsPixel == 32, "unsupported bitmap");
+        anyhow::ensure!(
+            !bm.bmBits.is_null() && bm.bmBitsPixel == 32,
+            "unsupported bitmap"
+        );
         let w = bm.bmWidth as u32;
         let h = bm.bmHeight.unsigned_abs();
         // Let GDI hand the rows over top-down: the DIB's own row order can't be trusted (for
@@ -476,7 +614,15 @@ fn hbitmap_to_bgra(hbmp: HBITMAP) -> anyhow::Result<Bgra> {
             ..Default::default()
         };
         let dc = GetDC(None);
-        let lines = GetDIBits(dc, hbmp, 0, h, Some(data.as_mut_ptr() as *mut _), &mut bmi, DIB_RGB_COLORS);
+        let lines = GetDIBits(
+            dc,
+            hbmp,
+            0,
+            h,
+            Some(data.as_mut_ptr() as *mut _),
+            &mut bmi,
+            DIB_RGB_COLORS,
+        );
         ReleaseDC(None, dc);
         anyhow::ensure!(lines as u32 == h, "GetDIBits failed");
         let any_alpha = data.chunks_exact(4).any(|p| p[3] != 0);
@@ -496,7 +642,11 @@ fn hbitmap_to_bgra(hbmp: HBITMAP) -> anyhow::Result<Bgra> {
                 }
             }
         }
-        Ok(Bgra { width: w, height: h, data })
+        Ok(Bgra {
+            width: w,
+            height: h,
+            data,
+        })
     }
 }
 
@@ -515,7 +665,21 @@ pub fn folder_has_own_icon(attrs: u32) -> bool {
 /// A type that says so in the registry is one too (issue 2692: Cimatron `.elt` files each carry an icon of their own, and the first
 /// one stood for all of them).
 pub fn has_unique_icon(ext: &str) -> bool {
-    matches!(ext, "exe" | "lnk" | "ico" | "url" | "cur" | "ani" | "scr" | "cpl" | "msc" | "appref-ms" | "website" | "cdr") || registered_per_file_icon(ext)
+    matches!(
+        ext,
+        "exe"
+            | "lnk"
+            | "ico"
+            | "url"
+            | "cur"
+            | "ani"
+            | "scr"
+            | "cpl"
+            | "msc"
+            | "appref-ms"
+            | "website"
+            | "cdr"
+    ) || registered_per_file_icon(ext)
 }
 
 /// Whether a type's registered `DefaultIcon` is `%1` (the file itself holds its icon, as an .exe does), or a program registered an
@@ -523,7 +687,12 @@ pub fn has_unique_icon(ext: &str) -> bool {
 /// type with neither keeps one shared icon for all its files, as before.
 fn registered_per_file_icon(ext: &str) -> bool {
     static KNOWN: Mutex<Option<std::collections::HashMap<String, bool>>> = Mutex::new(None);
-    if ext.is_empty() || ext.len() > 32 || !ext.chars().all(|c| c.is_alphanumeric() || matches!(c, '-' | '_' | '+' | '~')) {
+    if ext.is_empty()
+        || ext.len() > 32
+        || !ext
+            .chars()
+            .all(|c| c.is_alphanumeric() || matches!(c, '-' | '_' | '+' | '~'))
+    {
         return false;
     }
     if let Some(&known) = KNOWN.lock().get_or_insert_with(Default::default).get(ext) {
@@ -531,7 +700,10 @@ fn registered_per_file_icon(ext: &str) -> bool {
     }
     // (asked outside the lock, as `has_provider` does)
     let found = icon_registration(ext);
-    KNOWN.lock().get_or_insert_with(Default::default).insert(ext.to_string(), found);
+    KNOWN
+        .lock()
+        .get_or_insert_with(Default::default)
+        .insert(ext.to_string(), found);
     found
 }
 
@@ -539,26 +711,48 @@ fn registered_per_file_icon(ext: &str) -> bool {
 fn is_file_icon_value(text: &str) -> bool {
     let t = text.trim().trim_matches('"');
     let t = t.strip_prefix('@').unwrap_or(t);
-    t == "%1" || t.strip_prefix("%1,").is_some_and(|i| i.trim().trim_start_matches('-').chars().all(|c| c.is_ascii_digit()))
+    t == "%1"
+        || t.strip_prefix("%1,").is_some_and(|i| {
+            i.trim()
+                .trim_start_matches('-')
+                .chars()
+                .all(|c| c.is_ascii_digit())
+        })
 }
 
 fn icon_registration(ext: &str) -> bool {
-    use windows::Win32::UI::Shell::{ASSOCF_NONE, ASSOCSTR, ASSOCSTR_DEFAULTICON, ASSOCSTR_SHELLEXTENSION, AssocQueryStringW};
+    use windows::Win32::UI::Shell::{
+        ASSOCF_NONE, ASSOCSTR, ASSOCSTR_DEFAULTICON, ASSOCSTR_SHELLEXTENSION, AssocQueryStringW,
+    };
     let dotted = wide(&format!(".{ext}"));
     let query = |what: ASSOCSTR, extra: Option<&[u16]>| -> Option<String> {
         let mut buf = [0u16; 260];
         let mut len = buf.len() as u32;
         let extra = extra.map_or(PCWSTR::null(), |e| PCWSTR(e.as_ptr()));
         // SAFETY: the strings end in a zero and `len` is the buffer's size in characters
-        let hr = unsafe { AssocQueryStringW(ASSOCF_NONE, what, PCWSTR(dotted.as_ptr()), extra, Some(windows::core::PWSTR(buf.as_mut_ptr())), &mut len) };
+        let hr = unsafe {
+            AssocQueryStringW(
+                ASSOCF_NONE,
+                what,
+                PCWSTR(dotted.as_ptr()),
+                extra,
+                Some(windows::core::PWSTR(buf.as_mut_ptr())),
+                &mut len,
+            )
+        };
         let end = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
-        (hr == windows::Win32::Foundation::S_OK && end > 0).then(|| String::from_utf16_lossy(&buf[..end]))
+        (hr == windows::Win32::Foundation::S_OK && end > 0)
+            .then(|| String::from_utf16_lossy(&buf[..end]))
     };
     if query(ASSOCSTR_DEFAULTICON, None).is_some_and(|v| is_file_icon_value(&v)) {
         return true;
     }
     // IExtractIconW: the handler a program registered to give each file its icon
-    query(ASSOCSTR_SHELLEXTENSION, Some(&wide("{000214FA-0000-0000-C000-000000000046}"))).is_some()
+    query(
+        ASSOCSTR_SHELLEXTENSION,
+        Some(&wide("{000214FA-0000-0000-C000-000000000046}")),
+    )
+    .is_some()
 }
 
 pub struct Request {
@@ -580,7 +774,16 @@ pub struct Request {
 
 impl Request {
     pub fn new(key: u64, path: PathBuf, size: u32, kind: Kind) -> Self {
-        Self { key, path, size, kind, urgent: false, fit: None, keep_icon: false, queued: std::time::Instant::now() }
+        Self {
+            key,
+            path,
+            size,
+            kind,
+            urgent: false,
+            fit: None,
+            keep_icon: false,
+            queued: std::time::Instant::now(),
+        }
     }
 }
 
@@ -634,7 +837,11 @@ fn urgent_image(path: &Path, size: u32, kind: Kind) -> Option<Bgra> {
 /// change while the shortcut file does not (its program was updated), so an icon served from the file is made again once the
 /// workers have nothing else to do (`REFRESH`), and the file then holds the new one: a changed icon is late by one start at most.
 fn make_or_read(req: &Request) -> Option<Arc<Bgra>> {
-    let make = || get_image(&req.path, req.size, req.kind).ok().map(|b| Arc::new(fit_to(b, kept_px(req.size, req.fit))));
+    let make = || {
+        get_image(&req.path, req.size, req.kind)
+            .ok()
+            .map(|b| Arc::new(fit_to(b, kept_px(req.size, req.fit))))
+    };
     let kind = match req.kind {
         Kind::Thumbnail => 1,
         Kind::ThumbnailOnly => 2,
@@ -645,7 +852,11 @@ fn make_or_read(req: &Request) -> Option<Arc<Bgra>> {
     // a folder is not a file: the shell keeps no picture of it, so a tile of a folder of albums was drawn again on every
     // visit, 43 ms a tile against 1.7 ms read back (issue 1342)
     let kind = if req.path.is_dir() { 3 } else { kind };
-    let Some((store, key)) = crate::thumb_disk::key_for(&req.path, req.size, req.fit.unwrap_or(0), kind) else { return make() };
+    let Some((store, key)) =
+        crate::thumb_disk::key_for(&req.path, req.size, req.fit.unwrap_or(0), kind)
+    else {
+        return make();
+    };
     if let Some(b) = crate::thumb_disk::get_safe(&store, &key) {
         if kind == 4 {
             let mut r = REFRESH.lock();
@@ -686,10 +897,16 @@ fn refresh_kept_icons(stack: &Mutex<Vec<Request>>, foreground: bool) {
         thumb_limit::set_background(true);
     }
     while stack.lock().is_empty() {
-        let Some(req) = REFRESH.lock().pop() else { break };
-        let Ok(b) = get_image(&req.path, req.size, req.kind) else { continue };
+        let Some(req) = REFRESH.lock().pop() else {
+            break;
+        };
+        let Ok(b) = get_image(&req.path, req.size, req.kind) else {
+            continue;
+        };
         let b = fit_to(b, kept_px(req.size, req.fit));
-        if let Some((store, key)) = crate::thumb_disk::key_for(&req.path, req.size, req.fit.unwrap_or(0), 4) {
+        if let Some((store, key)) =
+            crate::thumb_disk::key_for(&req.path, req.size, req.fit.unwrap_or(0), 4)
+        {
             crate::thumb_disk::put_safe(&store, &key, &b);
         }
     }
@@ -726,7 +943,14 @@ impl Lane {
                             let Some(req) = req else { break };
                             let started = std::time::Instant::now();
                             let image = urgent_image(&req.path, req.size, req.kind).map(Arc::new);
-                            on_done(Response { key: req.key, image, dropped: false, waited: started - req.queued, took: started.elapsed(), urgent: true });
+                            on_done(Response {
+                                key: req.key,
+                                image,
+                                dropped: false,
+                                waited: started - req.queued,
+                                took: started.elapsed(),
+                                urgent: true,
+                            });
                         }
                     }
                 })
@@ -756,12 +980,19 @@ fn is_quick(req: &Request) -> bool {
         || is_common_picture(&req.path)
         || crate::embedded_thumb::handles(&req.path)
         || crate::psd_thumb::handles(&req.path)
-        || req.path.extension().is_some_and(|e| e.eq_ignore_ascii_case("svg"))
+        || req
+            .path
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("svg"))
 }
 
 /// The index `take_next` serves: the first request the caller may take in the newest frame that
 /// holds one, so a worker that takes only quick requests keeps the frame order of the rest.
-fn next_index<T>(stack: &[T], at: impl Fn(&T) -> std::time::Instant, may_take: impl Fn(&T) -> bool) -> Option<usize> {
+fn next_index<T>(
+    stack: &[T],
+    at: impl Fn(&T) -> std::time::Instant,
+    may_take: impl Fn(&T) -> bool,
+) -> Option<usize> {
     let mut end = stack.len();
     while end > 0 {
         let start = frame_start(&stack[..end], &at)?;
@@ -806,7 +1037,11 @@ impl ThumbPool {
     /// `new` with workers at normal priority when `foreground`. For the desktop of rustyfiles as the shell: at sign-in everything
     /// starts at once, and workers in background mode (lowest CPU and I/O priority) left the desktop, which is all the user looks at
     /// then, without its icons for seconds (the user's PC, 2026-12-11).
-    pub fn with_priority(workers: usize, foreground: bool, on_done: impl Fn(Response) + Send + Sync + 'static) -> Self {
+    pub fn with_priority(
+        workers: usize,
+        foreground: bool,
+        on_done: impl Fn(Response) + Send + Sync + 'static,
+    ) -> Self {
         let stack: Arc<Mutex<Vec<Request>>> = Arc::new(Mutex::new(Vec::new()));
         let (wake, rx): (Sender<()>, Receiver<()>) = crossbeam_channel::unbounded();
         let (wake_quick, rx_quick): (Sender<()>, Receiver<()>) = crossbeam_channel::unbounded();
@@ -815,16 +1050,26 @@ impl ThumbPool {
         for i in 0..=workers {
             let quick_only = i == workers;
             let stack = stack.clone();
-            let rx = if quick_only { rx_quick.clone() } else { rx.clone() };
+            let rx = if quick_only {
+                rx_quick.clone()
+            } else {
+                rx.clone()
+            };
             let on_done = on_done.clone();
             std::thread::Builder::new()
-                .name(if quick_only { "rf-thumb-quick".to_string() } else { format!("rf-thumb-{i}") })
+                .name(if quick_only {
+                    "rf-thumb-quick".to_string()
+                } else {
+                    format!("rf-thumb-{i}")
+                })
                 .spawn(move || {
                     if !foreground {
                         unsafe {
                             // Background mode lowers CPU *and* I/O priority: never compete with the user's work.
-                            let _ = SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN);
-                            let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+                            let _ =
+                                SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN);
+                            let _ =
+                                SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
                         }
                         // (the shell calls this worker makes run on threads of their own: they start in background mode too)
                         thumb_limit::set_background(true);
@@ -836,7 +1081,14 @@ impl ThumbPool {
                             let Some(req) = req else { break };
                             let started = std::time::Instant::now();
                             let image = make_or_read(&req);
-                            on_done(Response { key: req.key, image, dropped: false, waited: started - req.queued, took: started.elapsed(), urgent: false });
+                            on_done(Response {
+                                key: req.key,
+                                image,
+                                dropped: false,
+                                waited: started - req.queued,
+                                took: started.elapsed(),
+                                urgent: false,
+                            });
                         }
                         // (not the quick worker: refreshing a kept icon can hold it as a slow handler would)
                         if !quick_only {
@@ -846,7 +1098,13 @@ impl ThumbPool {
                 })
                 .ok();
         }
-        Self { stack, wake, wake_quick, on_done, lane: std::sync::OnceLock::new() }
+        Self {
+            stack,
+            wake,
+            wake_quick,
+            on_done,
+            lane: std::sync::OnceLock::new(),
+        }
     }
 
     pub fn request(&self, req: Request) {
@@ -856,12 +1114,23 @@ impl ThumbPool {
         let quick = is_quick(&req);
         let mut s = self.stack.lock();
         // Bound the backlog: drop the oldest (scrolled-away) requests.
-        let dropped: Vec<Request> = if s.len() > 512 { s.drain(0..256).collect() } else { Vec::new() };
+        let dropped: Vec<Request> = if s.len() > 512 {
+            s.drain(0..256).collect()
+        } else {
+            Vec::new()
+        };
         s.push(req);
         drop(s);
         // Tell the cache so those slots don't stay "pending" forever (they will be re-requested).
         for d in dropped {
-            (self.on_done)(Response { key: d.key, image: None, dropped: true, waited: d.queued.elapsed(), took: std::time::Duration::ZERO, urgent: d.urgent });
+            (self.on_done)(Response {
+                key: d.key,
+                image: None,
+                dropped: true,
+                waited: d.queued.elapsed(),
+                took: std::time::Duration::ZERO,
+                urgent: d.urgent,
+            });
         }
         let _ = self.wake.send(());
         if quick {
@@ -878,7 +1147,14 @@ impl ThumbPool {
         q.push(req);
         drop(q);
         for d in dropped {
-            (self.on_done)(Response { key: d.key, image: None, dropped: true, waited: d.queued.elapsed(), took: std::time::Duration::ZERO, urgent: true });
+            (self.on_done)(Response {
+                key: d.key,
+                image: None,
+                dropped: true,
+                waited: d.queued.elapsed(),
+                took: std::time::Duration::ZERO,
+                urgent: true,
+            });
         }
         let _ = lane.wake.send(());
     }
@@ -906,10 +1182,23 @@ mod tests {
         assert_eq!(super::frame_start(&[ms(5)], |x| *x), Some(0));
         assert_eq!(super::frame_start::<Instant>(&[], |x| *x), None);
         // the quick worker takes the first quick request of the newest frame that holds one
-        let timed = [(ms(0), true), (ms(100), false), (ms(101), true), (ms(102), true)];
+        let timed = [
+            (ms(0), true),
+            (ms(100), false),
+            (ms(101), true),
+            (ms(102), true),
+        ];
         assert_eq!(super::next_index(&timed, |x| x.0, |x| x.1), Some(2));
-        assert_eq!(super::next_index(&timed[..2], |x| x.0, |x| x.1), Some(0), "an older frame still serves");
-        assert_eq!(super::next_index(&timed[1..2], |x| x.0, |x| x.1), None, "nothing quick is waiting");
+        assert_eq!(
+            super::next_index(&timed[..2], |x| x.0, |x| x.1),
+            Some(0),
+            "an older frame still serves"
+        );
+        assert_eq!(
+            super::next_index(&timed[1..2], |x| x.0, |x| x.1),
+            None,
+            "nothing quick is waiting"
+        );
     }
 
     #[test]
@@ -925,7 +1214,9 @@ mod tests {
         assert!(super::is_file_icon_value("\"%1\""));
         assert!(super::is_file_icon_value("%1,0"));
         assert!(super::is_file_icon_value("@%1"));
-        assert!(!super::is_file_icon_value(r"%SystemRoot%\system32\imageres.dll,-102"));
+        assert!(!super::is_file_icon_value(
+            r"%SystemRoot%\system32\imageres.dll,-102"
+        ));
         assert!(!super::is_file_icon_value(r"C:\x\app.exe,1"));
         assert!(!super::is_file_icon_value(""));
         // a text file has one icon for all
@@ -953,21 +1244,48 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("rf-own-thumb-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("Armadura 59656325.jpg");
-        image::RgbImage::from_fn(192, 268, |x, y| image::Rgb([(x % 256) as u8, (y % 256) as u8, 90])).save(&file).unwrap();
+        image::RgbImage::from_fn(192, 268, |x, y| {
+            image::Rgb([(x % 256) as u8, (y % 256) as u8, 90])
+        })
+        .save(&file)
+        .unwrap();
         let b = super::super::look::decode::own_picture_thumbnail(&file, 64).expect("a thumbnail");
-        assert!(b.width.max(b.height) <= 64 && b.height > b.width, "{}x{}", b.width, b.height);
+        assert!(
+            b.width.max(b.height) <= 64 && b.height > b.width,
+            "{}x{}",
+            b.width,
+            b.height
+        );
         let _ = std::fs::remove_dir_all(&dir);
-        assert!(super::is_common_picture(Path::new("a.JPG")) && super::is_common_picture(Path::new("b.png")));
-        assert!(!super::is_common_picture(Path::new("c.mp4")) && !super::is_common_picture(Path::new("d")));
+        assert!(
+            super::is_common_picture(Path::new("a.JPG"))
+                && super::is_common_picture(Path::new("b.png"))
+        );
+        assert!(
+            !super::is_common_picture(Path::new("c.mp4"))
+                && !super::is_common_picture(Path::new("d"))
+        );
     }
 
     #[test]
     fn a_provider_dll_outside_windows_is_foreign() {
         let win = r"C:\Windows";
-        assert!(dll_is_outside_windows(r#""D:\Synology\Thumb\thumb.dll""#, win));
-        assert!(dll_is_outside_windows(r"C:\Program Files\Pack\codec.dll", win));
-        assert!(!dll_is_outside_windows(r"C:\Windows\System32\windowscodecs.dll", win));
-        assert!(!dll_is_outside_windows(r"c:\windows\system32\x.dll", r"C:\Windows\"));
+        assert!(dll_is_outside_windows(
+            r#""D:\Synology\Thumb\thumb.dll""#,
+            win
+        ));
+        assert!(dll_is_outside_windows(
+            r"C:\Program Files\Pack\codec.dll",
+            win
+        ));
+        assert!(!dll_is_outside_windows(
+            r"C:\Windows\System32\windowscodecs.dll",
+            win
+        ));
+        assert!(!dll_is_outside_windows(
+            r"c:\windows\system32\x.dll",
+            r"C:\Windows\"
+        ));
         assert!(!dll_is_outside_windows("thumbcache.dll", win));
         assert!(!dll_is_outside_windows("", win));
         assert!(dll_is_outside_windows(r"C:\WindowsPack\x.dll", win));
@@ -999,14 +1317,40 @@ mod tests {
     #[test]
     fn a_videos_first_thumbnail_does_not_stay_at_the_frames_size() {
         use super::{Bgra, fit_to, kept_px};
-        assert_eq!((kept_px(144, None), kept_px(144, Some(144)), kept_px(96, None)), (432, 144, 288));
-        let frame = || Bgra { width: 1280, height: 720, data: vec![255; 1280 * 720 * 4] };
+        assert_eq!(
+            (
+                kept_px(144, None),
+                kept_px(144, Some(144)),
+                kept_px(96, None)
+            ),
+            (432, 144, 288)
+        );
+        let frame = || Bgra {
+            width: 1280,
+            height: 720,
+            data: vec![255; 1280 * 720 * 4],
+        };
         let kept = fit_to(frame(), kept_px(144, None));
-        assert_eq!((kept.width, kept.height), (432, 243), "a list that asked in the interface's pixels");
+        assert_eq!(
+            (kept.width, kept.height),
+            (432, 243),
+            "a list that asked in the interface's pixels"
+        );
         let tile = fit_to(frame(), kept_px(144, Some(144)));
-        assert_eq!((tile.width, tile.height), (144, 81), "a tile that named its box");
+        assert_eq!(
+            (tile.width, tile.height),
+            (144, 81),
+            "a tile that named its box"
+        );
         // Windows' usual thumbnail for the same request is left as it is
-        let usual = fit_to(Bgra { width: 256, height: 144, data: vec![9; 256 * 144 * 4] }, kept_px(144, None));
+        let usual = fit_to(
+            Bgra {
+                width: 256,
+                height: 144,
+                data: vec![9; 256 * 144 * 4],
+            },
+            kept_px(144, None),
+        );
         assert_eq!((usual.width, usual.height, usual.data[0]), (256, 144, 9));
     }
 
@@ -1024,32 +1368,79 @@ mod tests {
                 data[i..i + 4].copy_from_slice(&[40, 200, 250, 255]);
             }
         }
-        let b = fit_to(Bgra { width: w, height: h, data }, 168);
+        let b = fit_to(
+            Bgra {
+                width: w,
+                height: h,
+                data,
+            },
+            168,
+        );
         assert_eq!((b.width, b.height, b.data.len()), (168, 168, 168 * 168 * 4));
-        let at = |x: u32, y: u32| -> [u8; 4] { b.data[((y * 168 + x) * 4) as usize..][..4].try_into().unwrap() };
-        assert_eq!(at(84, 84), [40, 200, 250, 255], "the middle keeps its colour");
+        let at = |x: u32, y: u32| -> [u8; 4] {
+            b.data[((y * 168 + x) * 4) as usize..][..4]
+                .try_into()
+                .unwrap()
+        };
+        assert_eq!(
+            at(84, 84),
+            [40, 200, 250, 255],
+            "the middle keeps its colour"
+        );
         assert_eq!(at(2, 2)[3], 0, "the frame stays transparent");
         // on the edge of the square the pixels are part see-through, and their colour is still the square's, not darkened by
         // the transparent ground's black
-        let edge = (0..168).map(|x| at(x, 84)).find(|p| p[3] > 20 && p[3] < 235).expect("a part see-through pixel on the edge");
-        assert!(edge[0].abs_diff(40) <= 12 && edge[1].abs_diff(200) <= 12 && edge[2].abs_diff(250) <= 12, "{edge:?}");
+        let edge = (0..168)
+            .map(|x| at(x, 84))
+            .find(|p| p[3] > 20 && p[3] < 235)
+            .expect("a part see-through pixel on the edge");
+        assert!(
+            edge[0].abs_diff(40) <= 12
+                && edge[1].abs_diff(200) <= 12
+                && edge[2].abs_diff(250) <= 12,
+            "{edge:?}"
+        );
         // the longer side decides, and a picture that fits already is left as it is
-        let wide = fit_to(Bgra { width: 200, height: 100, data: vec![255; 200 * 100 * 4] }, 100);
+        let wide = fit_to(
+            Bgra {
+                width: 200,
+                height: 100,
+                data: vec![255; 200 * 100 * 4],
+            },
+            100,
+        );
         assert_eq!((wide.width, wide.height), (100, 50));
-        let small = fit_to(Bgra { width: 48, height: 48, data: vec![7; 48 * 48 * 4] }, 168);
+        let small = fit_to(
+            Bgra {
+                width: 48,
+                height: 48,
+                data: vec![7; 48 * 48 * 4],
+            },
+            168,
+        );
         assert_eq!((small.width, small.height, small.data[0]), (48, 48, 7));
     }
 
     #[test]
     fn a_type_has_a_thumbnail_provider_only_when_one_is_registered_for_it() {
         // (Windows registers one for its own picture types; nothing does for a type nobody knows, a name that is no extension, or none)
-        assert!(super::has_provider("jpg"), "{:?}", super::provider_of("jpg"));
+        assert!(
+            super::has_provider("jpg"),
+            "{:?}",
+            super::provider_of("jpg")
+        );
         assert!(!super::has_provider("rustyfiles-another-unknown-type"));
         assert!(!super::has_provider(""));
         assert!(!super::has_provider(r"a\b"));
         // what this machine says about the types the list never asked for (printed for a look: `-- --nocapture`)
-        for ext in ["mp3", "m4a", "opus", "flac", "wav", "ttf", "otf", "txt", "exe", "lnk", "url", "zip", "msi", "html", "svg", "docx", "swf", "pcraft"] {
-            println!("{ext}: {:?}", super::provider_of(ext).filter(|p| Some(p) != super::none_provider().as_ref()));
+        for ext in [
+            "mp3", "m4a", "opus", "flac", "wav", "ttf", "otf", "txt", "exe", "lnk", "url", "zip",
+            "msi", "html", "svg", "docx", "swf", "pcraft",
+        ] {
+            println!(
+                "{ext}: {:?}",
+                super::provider_of(ext).filter(|p| Some(p) != super::none_provider().as_ref())
+            );
         }
     }
 
@@ -1076,12 +1467,19 @@ mod tests {
             }
         }
         unsafe {
-            let f: IWICImagingFactory = CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER).unwrap();
-            let bmp = f.CreateBitmapFromMemory(w, h, &GUID_WICPixelFormat24bppBGR, w * 3, &px).unwrap();
+            let f: IWICImagingFactory =
+                CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER).unwrap();
+            let bmp = f
+                .CreateBitmapFromMemory(w, h, &GUID_WICPixelFormat24bppBGR, w * 3, &px)
+                .unwrap();
             let stream = f.CreateStream().unwrap();
             let pw = wide(&p);
-            stream.InitializeFromFilename(PCWSTR(pw.as_ptr()), GENERIC_WRITE.0).unwrap();
-            let enc = f.CreateEncoder(&GUID_ContainerFormatJpeg, std::ptr::null()).unwrap();
+            stream
+                .InitializeFromFilename(PCWSTR(pw.as_ptr()), GENERIC_WRITE.0)
+                .unwrap();
+            let enc = f
+                .CreateEncoder(&GUID_ContainerFormatJpeg, std::ptr::null())
+                .unwrap();
             enc.Initialize(&stream, WICBitmapEncoderNoCache).unwrap();
             let (mut fe, mut props) = (None, None);
             enc.CreateNewFrame(&mut fe, &mut props).unwrap();
@@ -1096,13 +1494,22 @@ mod tests {
         }
         crate::rotate::rotate(&p, true).unwrap();
         let img = get_image(&p, 64, Kind::Thumbnail).unwrap();
-        assert!(img.height > img.width, "portrait after the turn: {}x{}", img.width, img.height);
+        assert!(
+            img.height > img.width,
+            "portrait after the turn: {}x{}",
+            img.width,
+            img.height
+        );
         let at = |x: u32, y: u32| {
             let i = ((y * img.width + x) * 4) as usize;
             (img.data[i + 2], img.data[i + 1], img.data[i])
         };
         let (r, g, b) = at(img.width - 3, 3);
-        assert!(r > 180 && g < 90 && b < 90, "top-right should be red, got {:?}", (r, g, b));
+        assert!(
+            r > 180 && g < 90 && b < 90,
+            "top-right should be red, got {:?}",
+            (r, g, b)
+        );
         let (r, _, _) = at(img.width - 3, img.height - 3);
         assert!(r < 120, "bottom-right should not be red");
         let _ = std::fs::remove_dir_all(&dir);
@@ -1132,15 +1539,27 @@ mod tests {
             let gate = Arc::new((std::sync::Mutex::new(false), std::sync::Condvar::new()));
             let g = gate.clone();
             let pool = ThumbPool::new(workers, move |r| {
-                let priority = unsafe { windows::Win32::System::Threading::GetThreadPriority(GetCurrentThread()) };
+                let priority = unsafe {
+                    windows::Win32::System::Threading::GetThreadPriority(GetCurrentThread())
+                };
                 if r.key < 100 && !r.dropped {
                     let _ = etx.send(r.key);
                     let (m, cv) = &*g;
                     let _guard = cv.wait_while(m.lock().unwrap(), |open| !*open).unwrap();
                 }
-                let _ = tx.send(Seen { key: r.key, dropped: r.dropped, urgent: r.urgent, priority });
+                let _ = tx.send(Seen {
+                    key: r.key,
+                    dropped: r.dropped,
+                    urgent: r.urgent,
+                    priority,
+                });
             });
-            Self { pool, seen, entered, gate }
+            Self {
+                pool,
+                seen,
+                entered,
+                gate,
+            }
         }
 
         fn open(&self) {
@@ -1168,7 +1587,11 @@ mod tests {
         let t = GatedPool::new(1);
         for key in 1..=LANE_THREADS as u64 {
             t.ask(key, true);
-            assert_eq!(t.entered.recv_timeout(WAIT).unwrap(), key, "the lane thread took it");
+            assert_eq!(
+                t.entered.recv_timeout(WAIT).unwrap(),
+                key,
+                "the lane thread took it"
+            );
         }
         // (the lane is now full of work: nothing below can start)
         for key in 100..110u64 {
@@ -1177,12 +1600,22 @@ mod tests {
         let mut dropped = Vec::new();
         for _ in 0..(10 - URGENT_KEEP) {
             let s = t.seen.recv_timeout(WAIT).unwrap();
-            assert!(s.dropped && s.urgent, "an older request was answered as dropped");
+            assert!(
+                s.dropped && s.urgent,
+                "an older request was answered as dropped"
+            );
             dropped.push(s.key);
         }
         dropped.sort_unstable();
-        assert_eq!(dropped, (100..110 - URGENT_KEEP as u64).collect::<Vec<_>>(), "the oldest ones are the dropped");
-        assert!(t.seen.try_recv().is_err(), "nothing else was answered while the lane was busy");
+        assert_eq!(
+            dropped,
+            (100..110 - URGENT_KEEP as u64).collect::<Vec<_>>(),
+            "the oldest ones are the dropped"
+        );
+        assert!(
+            t.seen.try_recv().is_err(),
+            "nothing else was answered while the lane was busy"
+        );
         t.open();
         let mut made = Vec::new();
         while made.len() < LANE_THREADS + URGENT_KEEP {
@@ -1191,9 +1624,14 @@ mod tests {
             made.push(s.key);
         }
         made.sort_unstable();
-        let mut want: Vec<u64> = (1..=LANE_THREADS as u64).chain(110 - URGENT_KEEP as u64..110).collect();
+        let mut want: Vec<u64> = (1..=LANE_THREADS as u64)
+            .chain(110 - URGENT_KEEP as u64..110)
+            .collect();
         want.sort_unstable();
-        assert_eq!(made, want, "the two that were being made and the newest waiting ones");
+        assert_eq!(
+            made, want,
+            "the two that were being made and the newest waiting ones"
+        );
     }
 
     /// The picture the user looks at is not behind the list's tiles: with every worker stopped on one, an urgent
@@ -1203,11 +1641,17 @@ mod tests {
         let t = GatedPool::new(2);
         t.ask(1, false);
         t.ask(2, false);
-        let mut stopped = [t.entered.recv_timeout(WAIT).unwrap(), t.entered.recv_timeout(WAIT).unwrap()];
+        let mut stopped = [
+            t.entered.recv_timeout(WAIT).unwrap(),
+            t.entered.recv_timeout(WAIT).unwrap(),
+        ];
         stopped.sort_unstable();
         assert_eq!(stopped, [1, 2], "both workers are stopped on a tile");
         t.ask(150, true);
-        let s = t.seen.recv_timeout(WAIT).expect("the urgent request is answered while the workers are busy");
+        let s = t
+            .seen
+            .recv_timeout(WAIT)
+            .expect("the urgent request is answered while the workers are busy");
         assert_eq!((s.key, s.dropped, s.urgent), (150, false, true));
         assert_eq!(s.priority, 0, "the lane runs at normal priority");
         t.open();
@@ -1215,7 +1659,10 @@ mod tests {
         for _ in 0..2 {
             workers.push(t.seen.recv_timeout(WAIT).unwrap());
         }
-        assert!(workers.iter().all(|w| !w.urgent && w.priority < 0), "the workers run below normal priority");
+        assert!(
+            workers.iter().all(|w| !w.urgent && w.priority < 0),
+            "the workers run below normal priority"
+        );
     }
 
     /// Issue 2397: as many slow thumbnail handlers as there are workers held every worker, and the
@@ -1226,15 +1673,28 @@ mod tests {
         let t = GatedPool::new(2);
         t.ask_named(1, false, "rf-thumb-no-such-file.skp");
         t.ask_named(2, false, "rf-thumb-no-such-file.3dm");
-        let mut stopped = [t.entered.recv_timeout(WAIT).unwrap(), t.entered.recv_timeout(WAIT).unwrap()];
+        let mut stopped = [
+            t.entered.recv_timeout(WAIT).unwrap(),
+            t.entered.recv_timeout(WAIT).unwrap(),
+        ];
         stopped.sort_unstable();
-        assert_eq!(stopped, [1, 2], "both workers are stopped on a slow handler file");
+        assert_eq!(
+            stopped,
+            [1, 2],
+            "both workers are stopped on a slow handler file"
+        );
         t.ask_named(150, false, "rf-thumb-no-such-file.jpg");
-        let s = t.seen.recv_timeout(WAIT).expect("the picture is answered while the workers are busy");
+        let s = t
+            .seen
+            .recv_timeout(WAIT)
+            .expect("the picture is answered while the workers are busy");
         assert_eq!((s.key, s.dropped, s.urgent), (150, false, false));
         t.open();
         for _ in 0..2 {
-            assert!(t.seen.recv_timeout(WAIT).unwrap().key < 100, "the slow files are answered after the gate opens");
+            assert!(
+                t.seen.recv_timeout(WAIT).unwrap().key < 100,
+                "the slow files are answered after the gate opens"
+            );
         }
     }
 
@@ -1243,7 +1703,10 @@ mod tests {
         const DIR: u32 = 0x10;
         assert!(!folder_has_own_icon(DIR));
         assert!(!folder_has_own_icon(DIR | 0x2), "hidden");
-        assert!(!folder_has_own_icon(DIR | 0x20 | 0x2000), "archive, not indexed");
+        assert!(
+            !folder_has_own_icon(DIR | 0x20 | 0x2000),
+            "archive, not indexed"
+        );
         assert!(folder_has_own_icon(DIR | 0x1));
         assert!(folder_has_own_icon(DIR | 0x4));
         assert!(folder_has_own_icon(DIR | 0x1 | 0x4 | 0x2));
@@ -1259,32 +1722,63 @@ mod tests {
         std::fs::create_dir_all(&plain).unwrap();
         std::fs::create_dir_all(&own).unwrap();
         // (shell32's icon 15 is the computer: nothing like a folder)
-        crate::folder_custom::set_folder_icon(&own, Some((r"C:\Windows\System32\shell32.dll", 15))).unwrap();
-        let attrs_of = |p: &Path| unsafe { windows::Win32::Storage::FileSystem::GetFileAttributesW(windows::core::PCWSTR(crate::wide::wide(p).as_ptr())) };
+        crate::folder_custom::set_folder_icon(&own, Some((r"C:\Windows\System32\shell32.dll", 15)))
+            .unwrap();
+        let attrs_of = |p: &Path| unsafe {
+            windows::Win32::Storage::FileSystem::GetFileAttributesW(windows::core::PCWSTR(
+                crate::wide::wide(p).as_ptr(),
+            ))
+        };
         let (a_plain, a_own) = (attrs_of(&plain), attrs_of(&own));
-        let (i_plain, i_own) = (get_image(&plain, 32, Kind::Icon).unwrap(), get_image(&own, 32, Kind::Icon).unwrap());
-        let (t_plain, t_own) = (get_image(&plain, 32, Kind::Thumbnail).unwrap(), get_image(&own, 32, Kind::Thumbnail).unwrap());
+        let (i_plain, i_own) = (
+            get_image(&plain, 32, Kind::Icon).unwrap(),
+            get_image(&own, 32, Kind::Icon).unwrap(),
+        );
+        let (t_plain, t_own) = (
+            get_image(&plain, 32, Kind::Thumbnail).unwrap(),
+            get_image(&own, 32, Kind::Thumbnail).unwrap(),
+        );
         // (the folder is read-only now: take the mark off so that the scratch folder can be removed)
         let _ = crate::folder_custom::set_folder_icon(&own, None);
         let _ = std::fs::remove_dir_all(&base);
-        assert!(!folder_has_own_icon(a_plain) && folder_has_own_icon(a_own), "plain {a_plain:#x}, customised {a_own:#x}");
-        assert!(i_plain.data != i_own.data, "the customised folder's picture is the plain folder's");
-        assert!(t_plain.data != t_own.data, "the customised folder's thumbnail must keep its custom icon");
+        assert!(
+            !folder_has_own_icon(a_plain) && folder_has_own_icon(a_own),
+            "plain {a_plain:#x}, customised {a_own:#x}"
+        );
+        assert!(
+            i_plain.data != i_own.data,
+            "the customised folder's picture is the plain folder's"
+        );
+        assert!(
+            t_plain.data != t_own.data,
+            "the customised folder's thumbnail must keep its custom icon"
+        );
     }
 
     /// A desktop.ini in a folder that is neither read-only nor a system folder is not read, as the shell does not read it: the
     /// folder is drawn as a plain one (issue 917, a Synology share's `#recycle` naming the Recycle Bin icon).
     #[test]
     fn an_unmarked_folder_with_a_desktop_ini_is_drawn_plain() {
-        let base = std::env::temp_dir().join(format!("rf-foldericon-unmarked-{}", std::process::id()));
+        let base =
+            std::env::temp_dir().join(format!("rf-foldericon-unmarked-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         let (plain, recycle) = (base.join("plain"), base.join("#recycle"));
         std::fs::create_dir_all(&plain).unwrap();
         std::fs::create_dir_all(&recycle).unwrap();
-        std::fs::write(recycle.join("desktop.ini"), "[.ShellClassInfo]\r\nIconFile=%SystemRoot%\\system32\\SHELL32.dll\r\nIconIndex=32\r\n").unwrap();
-        let (i_plain, i_recycle) = (get_image(&plain, 32, Kind::Icon).unwrap(), get_image(&recycle, 32, Kind::Icon).unwrap());
+        std::fs::write(
+            recycle.join("desktop.ini"),
+            "[.ShellClassInfo]\r\nIconFile=%SystemRoot%\\system32\\SHELL32.dll\r\nIconIndex=32\r\n",
+        )
+        .unwrap();
+        let (i_plain, i_recycle) = (
+            get_image(&plain, 32, Kind::Icon).unwrap(),
+            get_image(&recycle, 32, Kind::Icon).unwrap(),
+        );
         let _ = std::fs::remove_dir_all(&base);
-        assert!(i_plain.data == i_recycle.data, "an unmarked folder took the icon its desktop.ini names");
+        assert!(
+            i_plain.data == i_recycle.data,
+            "an unmarked folder took the icon its desktop.ini names"
+        );
     }
 
     #[test]

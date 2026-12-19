@@ -18,31 +18,46 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, TryRecvError};
 use std::time::Duration;
 
-use windows::Win32::Foundation::{CloseHandle, ERROR_ELEVATION_REQUIRED, ERROR_MORE_DATA, ERROR_NO_MORE_ITEMS, ERROR_SUCCESS, HANDLE, WAIT_OBJECT_0, WAIT_TIMEOUT};
-use windows::Win32::Security::{GetTokenInformation, TOKEN_QUERY, TOKEN_STATISTICS, TokenStatistics};
+use windows::Win32::Foundation::{
+    CloseHandle, ERROR_ELEVATION_REQUIRED, ERROR_MORE_DATA, ERROR_NO_MORE_ITEMS, ERROR_SUCCESS,
+    HANDLE, WAIT_OBJECT_0, WAIT_TIMEOUT,
+};
+use windows::Win32::Security::{
+    GetTokenInformation, TOKEN_QUERY, TOKEN_STATISTICS, TokenStatistics,
+};
 use windows::Win32::Storage::FileSystem::{GetDriveTypeW, GetLongPathNameW};
-use windows::Win32::System::Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS};
+use windows::Win32::System::Diagnostics::ToolHelp::{
+    CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
+};
 use windows::Win32::System::Registry::{
-    HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_QUERY_VALUE, KEY_SET_VALUE, KEY_WOW64_32KEY, KEY_WOW64_64KEY, REG_BINARY, REG_DWORD,
-    REG_EXPAND_SZ, REG_SZ, RegCloseKey, RegDeleteValueW, RegEnumValueW, RegOpenKeyExW, RegQueryInfoKeyW,
+    HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_QUERY_VALUE, KEY_SET_VALUE, KEY_WOW64_32KEY,
+    KEY_WOW64_64KEY, REG_BINARY, REG_DWORD, REG_EXPAND_SZ, REG_SZ, RegCloseKey, RegDeleteValueW,
+    RegEnumValueW, RegOpenKeyExW, RegQueryInfoKeyW,
 };
 use windows::Win32::System::SystemInformation::{GetSystemDirectoryW, GetWindowsDirectoryW};
 use windows::Win32::System::Threading::{
-    CreateProcessW, GetCurrentProcess, GetCurrentProcessId, GetExitCodeProcess, OpenProcessToken, PROCESS_INFORMATION, STARTF_USESHOWWINDOW, STARTUPINFOW, WaitForSingleObject,
+    CreateProcessW, GetCurrentProcess, GetCurrentProcessId, GetExitCodeProcess, OpenProcessToken,
+    PROCESS_INFORMATION, STARTF_USESHOWWINDOW, STARTUPINFOW, WaitForSingleObject,
 };
 use windows::Win32::UI::Shell::{
-    FOLDERID_CommonStartup, FOLDERID_Startup, KF_FLAG_DEFAULT, SEE_MASK_DOENVSUBST, SEE_MASK_FLAG_NO_UI, SEE_MASK_NOASYNC, SEE_MASK_NOCLOSEPROCESS,
-    SHELLEXECUTEINFOW, SHGetKnownFolderPath, ShellExecuteExW,
+    FOLDERID_CommonStartup, FOLDERID_Startup, KF_FLAG_DEFAULT, SEE_MASK_DOENVSUBST,
+    SEE_MASK_FLAG_NO_UI, SEE_MASK_NOASYNC, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW,
+    SHGetKnownFolderPath, ShellExecuteExW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_CLEANBOOT, SW_SHOWNORMAL};
 use windows::core::{GUID, PCWSTR, PWSTR};
 
-use super::collect::{FolderFile, Machine, ProcessSnapshot, RegistryRead, RunningImages, RunningSet, ShortcutData, Shortcuts, StartupFolders, collect};
+use super::collect::{
+    FolderFile, Machine, ProcessSnapshot, RegistryRead, RunningImages, RunningSet, ShortcutData,
+    Shortcuts, StartupFolders, collect,
+};
 use super::command::{Environment, Files, expand_with};
 use super::gate::ShellModeToken;
 use super::model::{Hive, Presence, RegData, RegValue, Source, SourceKind, StartupEntry, View};
 use super::plan::PlanOptions;
-use super::run::{LaunchError, LaunchOutcome, LaunchRequest, Launcher, Pacer, RunOnceStore, SessionMarker};
+use super::run::{
+    LaunchError, LaunchOutcome, LaunchRequest, Launcher, Pacer, RunOnceStore, SessionMarker,
+};
 use crate::wide::{from_wide, wide};
 
 /// The longest the shell thread is waited for when reading one shortcut.
@@ -64,7 +79,10 @@ pub fn is_safe_mode() -> bool {
 
 /// The plan options for this session: the defaults, with Safe Mode read from the system.
 pub fn session_options() -> PlanOptions {
-    PlanOptions { safe_mode: is_safe_mode(), ..PlanOptions::default() }
+    PlanOptions {
+        safe_mode: is_safe_mode(),
+        ..PlanOptions::default()
+    }
 }
 
 /// Every entry Windows would start at sign-in for this user, read from the real machine. Read-only. May block.
@@ -97,7 +115,12 @@ fn view_flag(view: View) -> windows::Win32::System::Registry::REG_SAM_FLAGS {
 
 fn decode_value(ty: u32, bytes: &[u8]) -> RegData {
     let text = |b: &[u8]| {
-        let units: Vec<u16> = b.as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes(*c)).collect();
+        let units: Vec<u16> = b
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|c| u16::from_le_bytes(*c))
+            .collect();
         from_wide(&units)
     };
     if ty == REG_SZ.0 {
@@ -122,7 +145,14 @@ impl RegistryRead for SystemRegistry {
         let mut h = HKEY::default();
         // SAFETY: `sub` is NUL-terminated and outlives the call; `h` is a valid out-pointer; the key is closed below.
         unsafe {
-            if RegOpenKeyExW(root_of(hive), PCWSTR(sub.as_ptr()), None, KEY_QUERY_VALUE | view_flag(view), &mut h) != ERROR_SUCCESS {
+            if RegOpenKeyExW(
+                root_of(hive),
+                PCWSTR(sub.as_ptr()),
+                None,
+                KEY_QUERY_VALUE | view_flag(view),
+                &mut h,
+            ) != ERROR_SUCCESS
+            {
                 return None;
             }
             let out = enum_values(h);
@@ -136,7 +166,22 @@ impl RegistryRead for SystemRegistry {
 unsafe fn enum_values(h: HKEY) -> Vec<RegValue> {
     let (mut count, mut max_name, mut max_data) = (0u32, 0u32, 0u32);
     // SAFETY: the out-pointers are valid for the call.
-    let info = unsafe { RegQueryInfoKeyW(h, None, None, None, None, None, None, Some(&mut count), Some(&mut max_name), Some(&mut max_data), None, None) };
+    let info = unsafe {
+        RegQueryInfoKeyW(
+            h,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            Some(&mut count),
+            Some(&mut max_name),
+            Some(&mut max_data),
+            None,
+            None,
+        )
+    };
     if info != ERROR_SUCCESS {
         return Vec::new();
     }
@@ -149,14 +194,28 @@ unsafe fn enum_values(h: HKEY) -> Vec<RegValue> {
         let mut data_len = data_buf.len() as u32;
         let mut ty = 0u32;
         // SAFETY: the buffers are as long as the lengths say.
-        let r = unsafe { RegEnumValueW(h, i, Some(PWSTR(name_buf.as_mut_ptr())), &mut name_len, None, Some(&mut ty), Some(data_buf.as_mut_ptr()), Some(&mut data_len)) };
+        let r = unsafe {
+            RegEnumValueW(
+                h,
+                i,
+                Some(PWSTR(name_buf.as_mut_ptr())),
+                &mut name_len,
+                None,
+                Some(&mut ty),
+                Some(data_buf.as_mut_ptr()),
+                Some(&mut data_len),
+            )
+        };
         if r == ERROR_NO_MORE_ITEMS {
             break;
         }
         if r == ERROR_MORE_DATA {
             // grew since the size was asked for: not a start-up command, and not worth a second try
             if let Some(name) = name_buf.get(..name_len as usize) {
-                out.push(RegValue { name: String::from_utf16_lossy(name), data: RegData::Other(ty) });
+                out.push(RegValue {
+                    name: String::from_utf16_lossy(name),
+                    data: RegData::Other(ty),
+                });
             }
             continue;
         }
@@ -168,7 +227,10 @@ unsafe fn enum_values(h: HKEY) -> Vec<RegValue> {
             // the key's (Default) value: not a named entry
             continue;
         }
-        out.push(RegValue { name, data: decode_value(ty, &data_buf[..(data_len as usize).min(data_buf.len())]) });
+        out.push(RegValue {
+            name,
+            data: decode_value(ty, &data_buf[..(data_len as usize).min(data_buf.len())]),
+        });
     }
     out
 }
@@ -242,8 +304,16 @@ pub struct SystemShortcuts {
 impl Shortcuts for SystemShortcuts {
     fn read(&self, path: &str) -> Option<ShortcutData> {
         let p = PathBuf::from(path);
-        let d = self.gave_up.through(|| crate::sta::call(SHELL_LIMIT, move || crate::shortcut::details(&p).ok()))??;
-        Some(ShortcutData { target: d.target, args: d.args, working_dir: d.working_dir, show: d.show, run_as_admin: d.run_as_admin })
+        let d = self.gave_up.through(|| {
+            crate::sta::call(SHELL_LIMIT, move || crate::shortcut::details(&p).ok())
+        })??;
+        Some(ShortcutData {
+            target: d.target,
+            args: d.args,
+            working_dir: d.working_dir,
+            show: d.show,
+            run_as_admin: d.run_as_admin,
+        })
     }
 }
 
@@ -274,9 +344,14 @@ impl RunningImages for SystemProcesses {
         let mut out = ProcessSnapshot::default();
         // SAFETY: the snapshot handle is used and closed here; `e.dwSize` is set as the API asks.
         unsafe {
-            let Ok(snap) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else { return out };
+            let Ok(snap) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else {
+                return out;
+            };
             let ours = session_of(GetCurrentProcessId());
-            let mut e = PROCESSENTRY32W { dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
+            let mut e = PROCESSENTRY32W {
+                dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32,
+                ..Default::default()
+            };
             let mut more = Process32FirstW(snap, &mut e).is_ok();
             while more {
                 let pid = e.th32ProcessID;
@@ -299,7 +374,9 @@ pub(crate) fn is_network_path(path: &str, drive_is_remote: impl Fn(char) -> bool
     let p = path.trim_start();
     if let Some(rest) = p.strip_prefix(r"\\?\") {
         // `\\?\UNC\server\share` is a network path; `\\?\C:\x` is a local one that is only spelled long
-        return rest.get(..4).is_some_and(|u| u.eq_ignore_ascii_case(r"UNC\"));
+        return rest
+            .get(..4)
+            .is_some_and(|u| u.eq_ignore_ascii_case(r"UNC\"));
     }
     if p.starts_with(r"\\") || p.starts_with("//") {
         return true;
@@ -326,7 +403,11 @@ pub struct SystemFiles {
 }
 
 impl SystemFiles {
-    fn probe(&self, path: &str, want: impl Fn(&std::fs::Metadata) -> bool + Send + 'static) -> bool {
+    fn probe(
+        &self,
+        path: &str,
+        want: impl Fn(&std::fs::Metadata) -> bool + Send + 'static,
+    ) -> bool {
         if path.contains('\0') {
             return false;
         }
@@ -373,7 +454,9 @@ pub struct SystemEnv;
 
 impl Environment for SystemEnv {
     fn expand(&self, s: &str) -> String {
-        expand_with(s, &|name| std::env::var_os(name).map(|v| v.to_string_lossy().into_owned()))
+        expand_with(s, &|name| {
+            std::env::var_os(name).map(|v| v.to_string_lossy().into_owned())
+        })
     }
 
     /// The system folder, the Windows folder, then `PATH`. The application's folder and the current folder, which come first in a
@@ -411,7 +494,11 @@ pub(crate) fn windows_dir() -> String {
     let mut buf = vec![0u16; 512];
     // SAFETY: the buffer is as long as it is said to be.
     let n = unsafe { GetWindowsDirectoryW(Some(&mut buf)) } as usize;
-    if n == 0 || n > buf.len() { String::new() } else { String::from_utf16_lossy(&buf[..n]) }
+    if n == 0 || n > buf.len() {
+        String::new()
+    } else {
+        String::from_utf16_lossy(&buf[..n])
+    }
 }
 
 /// Starts programs.
@@ -435,7 +522,13 @@ impl ShellLauncher {
     }
 }
 
-fn shell_execute(file: &str, params: &str, dir: &str, show: i32, keep_process: bool) -> Result<Option<isize>, LaunchError> {
+fn shell_execute(
+    file: &str,
+    params: &str,
+    dir: &str,
+    show: i32,
+    keep_process: bool,
+) -> Result<Option<isize>, LaunchError> {
     let (file, params, dir) = (wide(file), wide(params), wide(dir));
     let mut mask = SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI | SEE_MASK_DOENVSUBST;
     if keep_process {
@@ -445,8 +538,16 @@ fn shell_execute(file: &str, params: &str, dir: &str, show: i32, keep_process: b
         cbSize: std::mem::size_of::<SHELLEXECUTEINFOW>() as u32,
         fMask: mask,
         lpFile: PCWSTR(file.as_ptr()),
-        lpParameters: if params.len() > 1 { PCWSTR(params.as_ptr()) } else { PCWSTR::null() },
-        lpDirectory: if dir.len() > 1 { PCWSTR(dir.as_ptr()) } else { PCWSTR::null() },
+        lpParameters: if params.len() > 1 {
+            PCWSTR(params.as_ptr())
+        } else {
+            PCWSTR::null()
+        },
+        lpDirectory: if dir.len() > 1 {
+            PCWSTR(dir.as_ptr())
+        } else {
+            PCWSTR::null()
+        },
         nShow: show,
         ..Default::default()
     };
@@ -457,10 +558,20 @@ fn shell_execute(file: &str, params: &str, dir: &str, show: i32, keep_process: b
 }
 
 /// `CreateProcess` on `program` (an absolute path), the command line `"program" args`. The process handle comes back when `keep_process`.
-fn create_process(program: &str, args: &str, dir: &str, show: i32, keep_process: bool) -> Result<Option<isize>, LaunchError> {
+fn create_process(
+    program: &str,
+    args: &str,
+    dir: &str,
+    show: i32,
+    keep_process: bool,
+) -> Result<Option<isize>, LaunchError> {
     let app = wide(program);
     // CreateProcessW may write into the command line buffer, so it is a buffer of our own
-    let mut cmd = wide(if args.is_empty() { format!("\"{program}\"") } else { format!("\"{program}\" {args}") });
+    let mut cmd = wide(if args.is_empty() {
+        format!("\"{program}\"")
+    } else {
+        format!("\"{program}\" {args}")
+    });
     let dir_w = wide(dir);
     let si = STARTUPINFOW {
         cb: std::mem::size_of::<STARTUPINFOW>() as u32,
@@ -479,17 +590,23 @@ fn create_process(program: &str, args: &str, dir: &str, show: i32, keep_process:
             false,
             Default::default(),
             None,
-            if dir.is_empty() { PCWSTR::null() } else { PCWSTR(dir_w.as_ptr()) },
+            if dir.is_empty() {
+                PCWSTR::null()
+            } else {
+                PCWSTR(dir_w.as_ptr())
+            },
             &si,
             &mut pi,
         )
     };
     if let Err(e) = created {
-        return Err(LaunchError::Failed(if e.code() == windows::core::HRESULT::from_win32(ERROR_ELEVATION_REQUIRED.0) {
-            "the program asks for administrator rights; not started".to_string()
-        } else {
-            e.to_string()
-        }));
+        return Err(LaunchError::Failed(
+            if e.code() == windows::core::HRESULT::from_win32(ERROR_ELEVATION_REQUIRED.0) {
+                "the program asks for administrator rights; not started".to_string()
+            } else {
+                e.to_string()
+            },
+        ));
     }
     // SAFETY: handles CreateProcess just gave us.
     unsafe {
@@ -504,7 +621,10 @@ fn create_process(program: &str, args: &str, dir: &str, show: i32, keep_process:
 }
 
 fn is_exe(program: &str) -> bool {
-    program.rsplit(['\\', '/']).next().is_some_and(|n| n.to_lowercase().ends_with(".exe"))
+    program
+        .rsplit(['\\', '/'])
+        .next()
+        .is_some_and(|n| n.to_lowercase().ends_with(".exe"))
 }
 
 /// What one slice of waiting for a process found.
@@ -517,7 +637,11 @@ pub(crate) enum Slice {
 
 /// Waits for a process to end, in slices, looking for a stop request before each. `wait_slice(ms)` waits that long at most. The time
 /// that passed is counted from the slices, not read from a clock, so that the loop is the same on a fake.
-pub(crate) fn wait_in_slices(total_ms: u32, stop: &dyn Fn() -> bool, mut wait_slice: impl FnMut(u32) -> Slice) -> Result<LaunchOutcome, LaunchError> {
+pub(crate) fn wait_in_slices(
+    total_ms: u32,
+    stop: &dyn Fn() -> bool,
+    mut wait_slice: impl FnMut(u32) -> Slice,
+) -> Result<LaunchOutcome, LaunchError> {
     let mut waited = 0u32;
     loop {
         if stop() {
@@ -530,12 +654,18 @@ pub(crate) fn wait_in_slices(total_ms: u32, stop: &dyn Fn() -> bool, mut wait_sl
         match wait_slice(slice) {
             Slice::Ended(code) => return Ok(LaunchOutcome::Exited(code)),
             Slice::NotYet => waited += slice,
-            Slice::Broken => return Err(LaunchError::Failed("waiting for the process failed".into())),
+            Slice::Broken => {
+                return Err(LaunchError::Failed("waiting for the process failed".into()));
+            }
         }
     }
 }
 
-fn wait_for_handle(h: HANDLE, total_ms: u32, stop: &dyn Fn() -> bool) -> Result<LaunchOutcome, LaunchError> {
+fn wait_for_handle(
+    h: HANDLE,
+    total_ms: u32,
+    stop: &dyn Fn() -> bool,
+) -> Result<LaunchOutcome, LaunchError> {
     // SAFETY: `h` is a process handle the caller owns for the length of the wait.
     wait_in_slices(total_ms, stop, |ms| unsafe {
         let r = WaitForSingleObject(h, ms);
@@ -558,7 +688,10 @@ impl Launcher for ShellLauncher {
     fn already_running(&mut self, entry: &StartupEntry) -> bool {
         // a fresh look: the list was read some time ago
         let now = RunningSet::new(&SystemProcesses.snapshot());
-        matches!(now.state_of(&entry.program, entry.presence == Presence::Found), super::model::Running::Yes | super::model::Running::Maybe)
+        matches!(
+            now.state_of(&entry.program, entry.presence == Presence::Found),
+            super::model::Running::Yes | super::model::Running::Maybe
+        )
     }
 
     fn launch(&mut self, req: &LaunchRequest) -> Result<LaunchOutcome, LaunchError> {
@@ -570,13 +703,21 @@ impl Launcher for ShellLauncher {
         } else {
             let (file, params, dir) = match &e.file_path {
                 Some(p) => (p.clone(), String::new(), String::new()),
-                None if e.program.is_empty() => return Err(LaunchError::Failed("the command names no program".into())),
+                None if e.program.is_empty() => {
+                    return Err(LaunchError::Failed("the command names no program".into()));
+                }
                 None => (e.program.clone(), e.args.clone(), e.working_dir.clone()),
             };
             // When the shell thread does not answer in time, the job stays queued there and may still start the program later: the
             // answer is "unknown", and it is said so.
-            crate::sta::call(LAUNCH_LIMIT, move || shell_execute(&file, &params, &dir, show, wait.is_some()))
-                .ok_or_else(|| LaunchError::Failed("the shell thread did not answer in time; the program may still start".into()))??
+            crate::sta::call(LAUNCH_LIMIT, move || {
+                shell_execute(&file, &params, &dir, show, wait.is_some())
+            })
+            .ok_or_else(|| {
+                LaunchError::Failed(
+                    "the shell thread did not answer in time; the program may still start".into(),
+                )
+            })??
         };
         let (Some(h), Some(ms)) = (handle, wait) else {
             if let Some(h) = handle {
@@ -616,18 +757,30 @@ impl RunOnceStore for RegistryRunOnce {
         if name.is_empty() || name.contains('\0') {
             return Err("no valid value name".into());
         }
-        let Some((hive, view, key)) = source.registry_key() else { return Err("no registry key".into()) };
+        let Some((hive, view, key)) = source.registry_key() else {
+            return Err("no registry key".into());
+        };
         let (sub, value) = (wide(key), wide(name));
         let mut h = HKEY::default();
         // SAFETY: the strings are NUL-terminated and outlive the calls; the key is closed below.
         unsafe {
-            let opened = RegOpenKeyExW(root_of(hive), PCWSTR(sub.as_ptr()), None, KEY_SET_VALUE | view_flag(view), &mut h);
+            let opened = RegOpenKeyExW(
+                root_of(hive),
+                PCWSTR(sub.as_ptr()),
+                None,
+                KEY_SET_VALUE | view_flag(view),
+                &mut h,
+            );
             if opened != ERROR_SUCCESS {
                 return Err(format!("opening the RunOnce key failed ({})", opened.0));
             }
             let deleted = RegDeleteValueW(h, PCWSTR(value.as_ptr()));
             let _ = RegCloseKey(h);
-            if deleted == ERROR_SUCCESS { Ok(()) } else { Err(format!("deleting the value failed ({})", deleted.0)) }
+            if deleted == ERROR_SUCCESS {
+                Ok(())
+            } else {
+                Err(format!("deleting the value failed ({})", deleted.0))
+            }
         }
     }
 }
@@ -641,10 +794,19 @@ pub fn logon_session_key() -> Option<String> {
         OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token).ok()?;
         let mut stats = TOKEN_STATISTICS::default();
         let mut returned = 0u32;
-        let got = GetTokenInformation(token, TokenStatistics, Some(&mut stats as *mut _ as *mut _), std::mem::size_of::<TOKEN_STATISTICS>() as u32, &mut returned);
+        let got = GetTokenInformation(
+            token,
+            TokenStatistics,
+            Some(&mut stats as *mut _ as *mut _),
+            std::mem::size_of::<TOKEN_STATISTICS>() as u32,
+            &mut returned,
+        );
         let _ = CloseHandle(token);
         got.ok()?;
-        Some(format!("{:x}-{:x}", stats.AuthenticationId.HighPart, stats.AuthenticationId.LowPart))
+        Some(format!(
+            "{:x}-{:x}",
+            stats.AuthenticationId.HighPart, stats.AuthenticationId.LowPart
+        ))
     }
 }
 
@@ -661,7 +823,10 @@ impl FileSessionMarker {
     pub const FILE_NAME: &'static str = "shell-startup-session.txt";
 
     pub fn new(dir: &Path, key: &str) -> FileSessionMarker {
-        FileSessionMarker { path: dir.join(Self::FILE_NAME), key: key.trim().to_string() }
+        FileSessionMarker {
+            path: dir.join(Self::FILE_NAME),
+            key: key.trim().to_string(),
+        }
     }
 
     /// For this sign-in; `None` when the logon session cannot be read (the caller then decides what to do without a memory).
@@ -672,7 +837,8 @@ impl FileSessionMarker {
 
 impl SessionMarker for FileSessionMarker {
     fn already_ran(&self) -> bool {
-        !self.key.is_empty() && std::fs::read_to_string(&self.path).is_ok_and(|t| t.trim() == self.key)
+        !self.key.is_empty()
+            && std::fs::read_to_string(&self.path).is_ok_and(|t| t.trim() == self.key)
     }
 
     fn mark_ran(&mut self) {
@@ -704,7 +870,12 @@ pub struct ThreadPacer {
 
 impl ThreadPacer {
     pub fn new(ready: Option<Receiver<()>>, stop: Option<Receiver<()>>) -> ThreadPacer {
-        ThreadPacer { ready, ready_seen: false, stop, stopped: false }
+        ThreadPacer {
+            ready,
+            ready_seen: false,
+            stop,
+            stopped: false,
+        }
     }
 }
 
@@ -726,7 +897,9 @@ impl Pacer for ThreadPacer {
             return true;
         }
         let Some(rx) = &self.ready else { return true };
-        self.ready_seen = rx.recv_timeout(Duration::from_millis(u64::from(limit_ms))).is_ok();
+        self.ready_seen = rx
+            .recv_timeout(Duration::from_millis(u64::from(limit_ms)))
+            .is_ok();
         self.ready_seen
     }
 
@@ -752,11 +925,20 @@ mod tests {
             assert!(e.ordinal >= 1, "entry {i}");
             assert!(!e.name.is_empty());
             // an entry's approval is "not applicable" exactly for the sources without an approval key
-            assert_eq!(e.approval == super::super::model::Approval::NotApplicable, e.source.approval_key().is_none(), "{}", e.source.label());
+            assert_eq!(
+                e.approval == super::super::model::Approval::NotApplicable,
+                e.source.approval_key().is_none(),
+                "{}",
+                e.source.label()
+            );
         }
         // ordinals count up from 1 within a source
         for s in Source::ALL {
-            let o: Vec<usize> = list.iter().filter(|e| e.source == s).map(|e| e.ordinal).collect();
+            let o: Vec<usize> = list
+                .iter()
+                .filter(|e| e.source == s)
+                .map(|e| e.ordinal)
+                .collect();
             assert_eq!(o, (1..=o.len()).collect::<Vec<_>>(), "{}", s.label());
         }
         // sources come in order
@@ -766,10 +948,26 @@ mod tests {
     #[test]
     fn a_key_that_is_not_there_is_none_and_a_key_that_is_there_lists_values() {
         let r = SystemRegistry;
-        assert!(r.values(Hive::CurrentUser, View::Native, r"Software\rustyfiles-no-such-key-9f3a").is_none());
+        assert!(
+            r.values(
+                Hive::CurrentUser,
+                View::Native,
+                r"Software\rustyfiles-no-such-key-9f3a"
+            )
+            .is_none()
+        );
         // every Windows has this key; its values (if any) have names
-        let v = r.values(Hive::LocalMachine, View::Native, r"SOFTWARE\Microsoft\Windows NT\CurrentVersion").unwrap();
-        assert!(v.iter().any(|x| x.name == "ProductName" && matches!(x.data, RegData::Sz(_))));
+        let v = r
+            .values(
+                Hive::LocalMachine,
+                View::Native,
+                r"SOFTWARE\Microsoft\Windows NT\CurrentVersion",
+            )
+            .unwrap();
+        assert!(
+            v.iter()
+                .any(|x| x.name == "ProductName" && matches!(x.data, RegData::Sz(_)))
+        );
     }
 
     #[test]
@@ -777,7 +975,10 @@ mod tests {
         let e = SystemEnv;
         let windir = std::env::var("SystemRoot").unwrap();
         assert_eq!(e.expand("%SystemRoot%\\x"), format!("{windir}\\x"));
-        assert_eq!(e.expand("%rustyfiles_no_such_var_7%"), "%rustyfiles_no_such_var_7%");
+        assert_eq!(
+            e.expand("%rustyfiles_no_such_var_7%"),
+            "%rustyfiles_no_such_var_7%"
+        );
         let dirs = e.search_dirs();
         assert!(dirs.iter().any(|d| d.to_lowercase().ends_with("system32")));
     }
@@ -797,7 +998,10 @@ mod tests {
 
     #[test]
     fn this_process_is_among_the_running_images_of_its_session() {
-        let me = std::env::current_exe().unwrap().to_string_lossy().into_owned();
+        let me = std::env::current_exe()
+            .unwrap()
+            .to_string_lossy()
+            .into_owned();
         let images = SystemProcesses.images();
         assert!(images.iter().any(|p| super::super::command::path_key(p) == super::super::command::path_key(&me)), "{} images", images.len());
     }
@@ -807,7 +1011,10 @@ mod tests {
         let (ready_tx, ready_rx) = std::sync::mpsc::channel::<()>();
         let (stop_tx, stop_rx) = std::sync::mpsc::channel::<()>();
         let mut p = ThreadPacer::new(Some(ready_rx), Some(stop_rx));
-        assert!(!p.wait_shell_ready(20), "nothing was sent: the limit runs out");
+        assert!(
+            !p.wait_shell_ready(20),
+            "nothing was sent: the limit runs out"
+        );
         ready_tx.send(()).unwrap();
         assert!(p.wait_shell_ready(1_000));
         assert!(p.wait_shell_ready(0), "once seen, always ready");
@@ -817,7 +1024,10 @@ mod tests {
         stop_tx.send(()).unwrap();
         let t = std::time::Instant::now();
         p.wait(5_000);
-        assert!(t.elapsed() < Duration::from_secs(2), "a stop ends a wait at once");
+        assert!(
+            t.elapsed() < Duration::from_secs(2),
+            "a stop ends a wait at once"
+        );
         assert!(p.stop_requested());
         // without channels: ready at once, never stopped
         let mut q = ThreadPacer::default();
@@ -827,9 +1037,15 @@ mod tests {
     }
 
     #[test]
-    fn the_run_once_store_refuses_everything_that_is_not_a_runonce_source_without_touching_the_registry() {
+    fn the_run_once_store_refuses_everything_that_is_not_a_runonce_source_without_touching_the_registry()
+     {
         let mut s = RegistryRunOnce::new(&ShellModeToken::for_tests());
-        for src in [Source::RunUser, Source::RunMachine, Source::PolicyRunUser, Source::StartupFolderUser] {
+        for src in [
+            Source::RunUser,
+            Source::RunMachine,
+            Source::PolicyRunUser,
+            Source::StartupFolderUser,
+        ] {
             assert!(s.delete(src, "x").is_err(), "{}", src.label());
         }
         // an empty or NUL-holding name is refused before any key is opened
@@ -841,9 +1057,29 @@ mod tests {
     fn after_one_missing_answer_the_rest_are_not_asked() {
         let gate = GiveUp::default();
         let asked = Cell::new(0);
-        assert_eq!(gate.through(|| { asked.set(asked.get() + 1); Some(1) }), Some(1));
-        assert_eq!(gate.through(|| { asked.set(asked.get() + 1); None::<i32> }), None, "this one gets no answer");
-        assert_eq!(gate.through(|| { asked.set(asked.get() + 1); Some(3) }), None, "and the next is not even asked");
+        assert_eq!(
+            gate.through(|| {
+                asked.set(asked.get() + 1);
+                Some(1)
+            }),
+            Some(1)
+        );
+        assert_eq!(
+            gate.through(|| {
+                asked.set(asked.get() + 1);
+                None::<i32>
+            }),
+            None,
+            "this one gets no answer"
+        );
+        assert_eq!(
+            gate.through(|| {
+                asked.set(asked.get() + 1);
+                Some(3)
+            }),
+            None,
+            "and the next is not even asked"
+        );
         assert_eq!(asked.get(), 2);
     }
 
@@ -854,11 +1090,16 @@ mod tests {
         assert!(is_network_path(r"\\server\share\x.exe", none));
         assert!(is_network_path("//server/share/x.exe", none));
         assert!(is_network_path(r"\\?\UNC\server\share\x.exe", none));
-        assert!(!is_network_path(r"\\?\C:\x.exe", none), "long spelling of a local path");
+        assert!(
+            !is_network_path(r"\\?\C:\x.exe", none),
+            "long spelling of a local path"
+        );
         assert!(!is_network_path(r"C:\x.exe", none));
         assert!(is_network_path(r"Z:\x.exe", z));
         assert!(!is_network_path(r"Y:\x.exe", z));
-        assert!(!is_network_path("x.exe", z) && !is_network_path("", z) && !is_network_path("Z", z));
+        assert!(
+            !is_network_path("x.exe", z) && !is_network_path("", z) && !is_network_path("Z", z)
+        );
     }
 
     #[test]
@@ -866,32 +1107,63 @@ mod tests {
         let never = || false;
         // the process ends in the third slice
         let mut n = 0;
-        let r = wait_in_slices(10_000, &never, |ms| { n += 1; assert!(ms <= STOP_POLL_MS); if n == 3 { Slice::Ended(7) } else { Slice::NotYet } });
+        let r = wait_in_slices(10_000, &never, |ms| {
+            n += 1;
+            assert!(ms <= STOP_POLL_MS);
+            if n == 3 {
+                Slice::Ended(7)
+            } else {
+                Slice::NotYet
+            }
+        });
         assert_eq!(r, Ok(LaunchOutcome::Exited(7)));
         // it never ends: the slices add up to the limit, the last one cut short
         let mut slices = Vec::new();
-        let r = wait_in_slices(600, &never, |ms| { slices.push(ms); Slice::NotYet });
+        let r = wait_in_slices(600, &never, |ms| {
+            slices.push(ms);
+            Slice::NotYet
+        });
         assert_eq!(r, Err(LaunchError::TimedOut));
         assert_eq!(slices, vec![250, 250, 100]);
         // a stop request is looked for before every slice
         let asked = Cell::new(0);
-        let stop = || { asked.set(asked.get() + 1); asked.get() > 2 };
+        let stop = || {
+            asked.set(asked.get() + 1);
+            asked.get() > 2
+        };
         let mut slices = 0;
-        let r = wait_in_slices(60_000, &stop, |_| { slices += 1; Slice::NotYet });
+        let r = wait_in_slices(60_000, &stop, |_| {
+            slices += 1;
+            Slice::NotYet
+        });
         assert_eq!(r, Err(LaunchError::Interrupted));
-        assert_eq!(slices, 2, "two slices were waited, the third question was a stop");
+        assert_eq!(
+            slices, 2,
+            "two slices were waited, the third question was a stop"
+        );
         // a stop that is already there waits not at all
         let r = wait_in_slices(60_000, &|| true, |_| panic!("no wait"));
         assert_eq!(r, Err(LaunchError::Interrupted));
         // a broken wait is a failure, and a zero limit is a time-out at once
-        assert!(matches!(wait_in_slices(1_000, &never, |_| Slice::Broken), Err(LaunchError::Failed(_))));
-        assert_eq!(wait_in_slices(0, &never, |_| panic!("no wait")), Err(LaunchError::TimedOut));
+        assert!(matches!(
+            wait_in_slices(1_000, &never, |_| Slice::Broken),
+            Err(LaunchError::Failed(_))
+        ));
+        assert_eq!(
+            wait_in_slices(0, &never, |_| panic!("no wait")),
+            Err(LaunchError::TimedOut)
+        );
     }
 
     #[test]
     fn only_exe_files_are_started_without_the_shell() {
         assert!(is_exe(r"C:\a\b.exe") && is_exe(r"C:\a\B.EXE") && is_exe("c:/a/b.exe"));
-        assert!(!is_exe(r"C:\a\b.bat") && !is_exe(r"C:\a\b.exe.txt") && !is_exe("") && !is_exe(r"C:\a\.exe\x"));
+        assert!(
+            !is_exe(r"C:\a\b.bat")
+                && !is_exe(r"C:\a\b.exe.txt")
+                && !is_exe("")
+                && !is_exe(r"C:\a\.exe\x")
+        );
     }
 
     #[test]
@@ -903,7 +1175,14 @@ mod tests {
 
     #[test]
     fn the_file_marker_remembers_its_own_sign_in_only() {
-        let dir = std::env::temp_dir().join(format!("rf-startup-marker-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        let dir = std::env::temp_dir().join(format!(
+            "rf-startup-marker-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
         let mut first = FileSessionMarker::new(&dir.join("deeper"), "1a-2b");
         assert!(!first.already_ran(), "no file yet");
         first.mark_ran();
@@ -915,7 +1194,12 @@ mod tests {
         let mut second = FileSessionMarker::new(&dir.join("deeper"), "1a-2c");
         second.mark_ran();
         assert!(second.already_ran() && !first.already_ran());
-        assert!(!dir.join("deeper").join("shell-startup-session.tmp").exists(), "no half-written file is left");
+        assert!(
+            !dir.join("deeper")
+                .join("shell-startup-session.tmp")
+                .exists(),
+            "no half-written file is left"
+        );
         // a marker with no key never claims anything and writes nothing
         let mut none = FileSessionMarker::new(&dir.join("other"), "  ");
         none.mark_ran();

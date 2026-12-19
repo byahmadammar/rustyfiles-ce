@@ -73,27 +73,90 @@ const LENS_24: [u8; 256] = [4, 4, 6, 7, 8, 9, 9, 10, 10, 11, 11, 11, 11, 11, 12,
 /// The pair tables by number (0, 4 and 14 are not used; 16 to 23 share table 16's codes, 24 to 31 table 24's).
 pub(crate) fn pair_table(n: usize) -> Option<PairTable> {
     Some(match n {
-        1 => PairTable { xlen: 2, codes: &CODES_1, lens: &LENS_1 },
-        2 => PairTable { xlen: 3, codes: &CODES_2, lens: &LENS_2 },
-        3 => PairTable { xlen: 3, codes: &CODES_3, lens: &LENS_3 },
-        5 => PairTable { xlen: 4, codes: &CODES_5, lens: &LENS_5 },
-        6 => PairTable { xlen: 4, codes: &CODES_6, lens: &LENS_6 },
-        7 => PairTable { xlen: 6, codes: &CODES_7, lens: &LENS_7 },
-        8 => PairTable { xlen: 6, codes: &CODES_8, lens: &LENS_8 },
-        9 => PairTable { xlen: 6, codes: &CODES_9, lens: &LENS_9 },
-        10 => PairTable { xlen: 8, codes: &CODES_10, lens: &LENS_10 },
-        11 => PairTable { xlen: 8, codes: &CODES_11, lens: &LENS_11 },
-        12 => PairTable { xlen: 8, codes: &CODES_12, lens: &LENS_12 },
-        13 => PairTable { xlen: 16, codes: &CODES_13, lens: &LENS_13 },
-        15 => PairTable { xlen: 16, codes: &CODES_15, lens: &LENS_15 },
-        16..=23 => PairTable { xlen: 16, codes: &CODES_16, lens: &LENS_16 },
-        24..=31 => PairTable { xlen: 16, codes: &CODES_24, lens: &LENS_24 },
+        1 => PairTable {
+            xlen: 2,
+            codes: &CODES_1,
+            lens: &LENS_1,
+        },
+        2 => PairTable {
+            xlen: 3,
+            codes: &CODES_2,
+            lens: &LENS_2,
+        },
+        3 => PairTable {
+            xlen: 3,
+            codes: &CODES_3,
+            lens: &LENS_3,
+        },
+        5 => PairTable {
+            xlen: 4,
+            codes: &CODES_5,
+            lens: &LENS_5,
+        },
+        6 => PairTable {
+            xlen: 4,
+            codes: &CODES_6,
+            lens: &LENS_6,
+        },
+        7 => PairTable {
+            xlen: 6,
+            codes: &CODES_7,
+            lens: &LENS_7,
+        },
+        8 => PairTable {
+            xlen: 6,
+            codes: &CODES_8,
+            lens: &LENS_8,
+        },
+        9 => PairTable {
+            xlen: 6,
+            codes: &CODES_9,
+            lens: &LENS_9,
+        },
+        10 => PairTable {
+            xlen: 8,
+            codes: &CODES_10,
+            lens: &LENS_10,
+        },
+        11 => PairTable {
+            xlen: 8,
+            codes: &CODES_11,
+            lens: &LENS_11,
+        },
+        12 => PairTable {
+            xlen: 8,
+            codes: &CODES_12,
+            lens: &LENS_12,
+        },
+        13 => PairTable {
+            xlen: 16,
+            codes: &CODES_13,
+            lens: &LENS_13,
+        },
+        15 => PairTable {
+            xlen: 16,
+            codes: &CODES_15,
+            lens: &LENS_15,
+        },
+        16..=23 => PairTable {
+            xlen: 16,
+            codes: &CODES_16,
+            lens: &LENS_16,
+        },
+        24..=31 => PairTable {
+            xlen: 16,
+            codes: &CODES_24,
+            lens: &LENS_24,
+        },
         _ => return None,
     })
 }
 
 /// The extra bits after a 15 of tables 16 to 31 (`LINBITS[n]`).
-pub(crate) const LINBITS: [u32; 32] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 2, 3, 4, 6, 8, 10, 13, 4, 5, 6, 7, 8, 9, 11, 13];
+pub(crate) const LINBITS: [u32; 32] = [
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 2, 3, 4, 6, 8, 10, 13, 4, 5, 6, 7, 8, 9, 11,
+    13,
+];
 
 /// Count1 table A, by `v * 8 + w * 4 + x * 2 + y` (table B is the four bits themselves, inverted).
 pub(crate) const QUAD_A_CODES: [u32; 16] = [1, 5, 4, 5, 6, 5, 4, 4, 7, 3, 6, 0, 7, 2, 3, 1];

@@ -1,31 +1,31 @@
 //! rf-core: platform-independent model for rustyfiles (entries, sorting, filtering, navigation).
 
-pub mod ical;
 pub mod addrcmd;
+pub mod dcjpeg;
 pub mod entry;
 pub mod filediff;
 pub mod format;
+pub mod freedesktop_trash;
 pub mod history;
 pub mod hotkey;
+pub mod ical;
 pub mod media_duration;
-pub mod tr;
 pub mod namefilter;
 pub mod navtree;
 pub mod openrules;
 pub mod organize;
 pub mod panecompare;
 pub mod previewpane;
-pub mod freedesktop_trash;
-pub mod recycle_bin;
 pub mod propcols;
+pub mod recycle_bin;
 pub mod rename;
 pub mod shelf;
 pub mod sort;
 pub mod sortkeys;
-pub mod dcjpeg;
-pub mod thumbcache;
 pub mod tags;
+pub mod thumbcache;
 pub mod touched;
+pub mod tr;
 pub mod transfer;
 pub mod treemap;
 
@@ -42,7 +42,10 @@ pub fn backup_corrupt_checked(path: &std::path::Path) -> std::io::Result<std::pa
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_millis())
         .unwrap_or(0);
-    let base_name = path.file_name().map(|n| n.to_os_string()).unwrap_or_default();
+    let base_name = path
+        .file_name()
+        .map(|n| n.to_os_string())
+        .unwrap_or_default();
     let seq = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let mut name = base_name.clone();
     name.push(format!(".bozuk-{ms}-{}-{seq}", std::process::id()));
@@ -70,7 +73,12 @@ pub fn read_config(path: &std::path::Path) -> std::io::Result<String> {
     for attempt in 0..3 {
         match std::fs::read_to_string(path) {
             Ok(t) => return Ok(t),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound || e.kind() == std::io::ErrorKind::InvalidData => return Err(e),
+            Err(e)
+                if e.kind() == std::io::ErrorKind::NotFound
+                    || e.kind() == std::io::ErrorKind::InvalidData =>
+            {
+                return Err(e);
+            }
             Err(e) => {
                 last = Some(e);
                 if attempt < 2 {

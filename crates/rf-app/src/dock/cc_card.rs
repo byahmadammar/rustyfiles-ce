@@ -21,12 +21,15 @@ use crate::t;
 use crate::theme::Palette;
 
 fn desc() -> &'static str {
-    t!("İşaretli olanlar panelde görünür; gizlemek ya da geri getirmek için üzerine tıklayın. Bilgisayarda olmayan bir şey (pil, Wi-Fi) zaten gösterilmez.")
+    t!(
+        "İşaretli olanlar panelde görünür; gizlemek ya da geri getirmek için üzerine tıklayın. Bilgisayarda olmayan bir şey (pil, Wi-Fi) zaten gösterilmez."
+    )
 }
 
 pub(crate) fn card(p: &Palette, s: &Settings, live: bool) -> Div {
     let words = Words::current();
-    let (accent, border, hover, pressed, secondary) = (p.accent, p.border, p.hover, p.pressed, p.text_secondary);
+    let (accent, border, hover, pressed, secondary) =
+        (p.accent, p.border, p.hover, p.pressed, p.text_secondary);
     let chip = |key: &'static str, label: &'static str| -> AnyElement {
         let shown = !s.dock_cc_hidden.iter().any(|h| h == key);
         h_flex()
@@ -44,17 +47,41 @@ pub(crate) fn card(p: &Palette, s: &Settings, live: bool) -> Div {
             .child(Icon::new(if shown { L::Check } else { L::EyeOff }).size(px(14.)))
             .child(label)
             .when(live, |d| {
-                d.cursor_pointer().hover(move |d| d.bg(pressed)).on_click(move |_, _, cx| settings::update(cx, move |s| s.dock_cc_hidden = cc_model::with_hidden(&s.dock_cc_hidden, key, shown)))
+                d.cursor_pointer()
+                    .hover(move |d| d.bg(pressed))
+                    .on_click(move |_, _, cx| {
+                        settings::update(cx, move |s| {
+                            s.dock_cc_hidden = cc_model::with_hidden(&s.dock_cc_hidden, key, shown)
+                        })
+                    })
             })
             .into_any_element()
     };
     let group = |title: &'static str, chips: Vec<AnyElement>| {
-        v_flex().pl(px(50.)).pr_4().pb_3().gap_2().child(div().text_xs().text_color(secondary).child(title)).child(h_flex().flex_wrap().gap_2().children(chips))
+        v_flex()
+            .pl(px(50.))
+            .pr_4()
+            .pb_3()
+            .gap_2()
+            .child(div().text_xs().text_color(secondary).child(title))
+            .child(h_flex().flex_wrap().gap_2().children(chips))
     };
-    let parts: Vec<AnyElement> = cc_model::PARTS.into_iter().map(|key| chip(key, cc_model::part_name(key, words))).collect();
-    let quick: Vec<AnyElement> = Quick::ALL.into_iter().map(|q| chip(q.key(), q.name(words))).collect();
+    let parts: Vec<AnyElement> = cc_model::PARTS
+        .into_iter()
+        .map(|key| chip(key, cc_model::part_name(key, words)))
+        .collect();
+    let quick: Vec<AnyElement> = Quick::ALL
+        .into_iter()
+        .map(|q| chip(q.key(), q.name(words)))
+        .collect();
     let inner = v_flex()
-        .child(card_body(p, L::SlidersHorizontal, t!("Denetim merkezinde gösterilenler").into(), Some(desc().into()), None))
+        .child(card_body(
+            p,
+            L::SlidersHorizontal,
+            t!("Denetim merkezinde gösterilenler").into(),
+            Some(desc().into()),
+            None,
+        ))
         .child(group(t!("Kartlar ve döşemeler"), parts))
         .child(group(t!("Hızlı düğmeler"), quick));
     shell(p).child(if live { inner } else { inner.opacity(0.55) })

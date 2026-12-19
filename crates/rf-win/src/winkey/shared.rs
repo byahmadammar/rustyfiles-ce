@@ -29,12 +29,18 @@ pub struct Clock {
 
 impl Clock {
     pub fn real() -> Clock {
-        Clock { epoch: Instant::now(), manual: None }
+        Clock {
+            epoch: Instant::now(),
+            manual: None,
+        }
     }
 
     /// A clock that only moves when [`Clock::set`] says so (for tests).
     pub fn manual() -> Clock {
-        Clock { epoch: Instant::now(), manual: Some(AtomicU64::new(0)) }
+        Clock {
+            epoch: Instant::now(),
+            manual: Some(AtomicU64::new(0)),
+        }
     }
 
     pub fn now_ms(&self) -> u64 {
@@ -70,7 +76,10 @@ impl Tracked {
     }
 
     pub const fn from_bits(b: u8) -> Tracked {
-        Tracked { win: b & 1 != 0, alt: b & 2 != 0 }
+        Tracked {
+            win: b & 1 != 0,
+            alt: b & 2 != 0,
+        }
     }
 }
 
@@ -174,18 +183,21 @@ impl Shared {
     /// The interface thread is alive: stamps the heartbeat and tells the layer whether a full-screen program is in front.
     pub fn beat(&self, fullscreen: bool) {
         self.fullscreen.store(fullscreen, Ordering::Relaxed);
-        self.heartbeat.store(self.clock.now_ms().saturating_add(1), Ordering::Release);
+        self.heartbeat
+            .store(self.clock.now_ms().saturating_add(1), Ordering::Release);
     }
 
     /// The switcher closed by itself (a card was chosen, Escape, a click, the foreground was lost): the chord of that opening is over.
     pub fn chord_closed(&self, seq: u16) {
-        self.chord_reset.store(u32::from(seq) << 1, Ordering::Release);
+        self.chord_reset
+            .store(u32::from(seq) << 1, Ordering::Release);
     }
 
     /// The switcher could not be opened: the chord of that opening is given up at once, and Alt+Tab goes to Windows until Alt is
     /// released.
     pub fn give_up(&self, seq: u16) {
-        self.chord_reset.store((u32::from(seq) << 1) | 1, Ordering::Release);
+        self.chord_reset
+            .store((u32::from(seq) << 1) | 1, Ordering::Release);
     }
 
     /// Ends the chord of the latest opening from the interface side, without waiting for a key event or for the switcher to say so
@@ -270,7 +282,10 @@ impl Shared {
 
     /// Win+A and Win+N are to be taken ([`Shared::panel_on`]).
     pub fn set_panels(&self, control_centre: bool, notifications: bool) {
-        self.panels_on.store(u8::from(control_centre) | (u8::from(notifications) << 1), Ordering::Relaxed);
+        self.panels_on.store(
+            u8::from(control_centre) | (u8::from(notifications) << 1),
+            Ordering::Relaxed,
+        );
     }
 
     /// True when the whole layer must pass every key: the heartbeat is stale or was never made (the interface's thread is not
@@ -298,7 +313,10 @@ impl Shared {
 
     /// The next opening's number (never 0).
     pub fn next_seq(&self) -> u16 {
-        let n = self.open_seq.fetch_add(1, Ordering::Relaxed).wrapping_add(1);
+        let n = self
+            .open_seq
+            .fetch_add(1, Ordering::Relaxed)
+            .wrapping_add(1);
         ((n & 0xFFFF) as u16).max(1)
     }
 
@@ -308,7 +326,10 @@ impl Shared {
         if v == 0 {
             return None;
         }
-        Some(Reset { seq: (v >> 1) as u16, give_up: v & 1 != 0 })
+        Some(Reset {
+            seq: (v >> 1) as u16,
+            give_up: v & 1 != 0,
+        })
     }
 
     pub fn set_chord_held(&self, held: bool) {
@@ -377,7 +398,10 @@ mod tests {
         clock.set(100);
         s.beat(true);
         assert!(s.standing_down());
-        assert!(!s.stale(), "the interface is alive: the Windows key is still ours");
+        assert!(
+            !s.stale(),
+            "the interface is alive: the Windows key is still ours"
+        );
         s.beat(false);
         assert!(!s.standing_down());
         // a stale beat stands everything down, full screen or not
@@ -390,10 +414,22 @@ mod tests {
         let (_, s) = shared();
         assert_eq!(s.take_reset(), None);
         s.chord_closed(7);
-        assert_eq!(s.take_reset(), Some(Reset { seq: 7, give_up: false }));
+        assert_eq!(
+            s.take_reset(),
+            Some(Reset {
+                seq: 7,
+                give_up: false
+            })
+        );
         assert_eq!(s.take_reset(), None);
         s.give_up(65_535);
-        assert_eq!(s.take_reset(), Some(Reset { seq: 65_535, give_up: true }));
+        assert_eq!(
+            s.take_reset(),
+            Some(Reset {
+                seq: 65_535,
+                give_up: true
+            })
+        );
     }
 
     #[test]
@@ -441,7 +477,10 @@ mod tests {
         }
         done.store(true, Ordering::Release);
         reader.join().unwrap();
-        assert_eq!(lost, 0, "a reset was overwritten by the take that was reading the one before");
+        assert_eq!(
+            lost, 0,
+            "a reset was overwritten by the take that was reading the one before"
+        );
     }
 
     #[test]
@@ -459,7 +498,14 @@ mod tests {
         for b in 0..4u8 {
             assert_eq!(Tracked::from_bits(b).bits(), b);
         }
-        assert_eq!(Tracked { win: true, alt: false }.bits(), 1);
+        assert_eq!(
+            Tracked {
+                win: true,
+                alt: false
+            }
+            .bits(),
+            1
+        );
     }
 
     #[test]
@@ -478,6 +524,12 @@ mod tests {
         s.set_chord_held(true);
         s.close_current_chord();
         assert!(!s.chord_held());
-        assert_eq!(s.take_reset(), Some(Reset { seq, give_up: false }));
+        assert_eq!(
+            s.take_reset(),
+            Some(Reset {
+                seq,
+                give_up: false
+            })
+        );
     }
 }

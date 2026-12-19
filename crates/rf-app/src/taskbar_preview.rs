@@ -32,7 +32,13 @@ pub fn open(cx: &mut App) {
     let display = cx.primary_display().map(|d| d.bounds());
     let (w, h) = (px(960.), px(56.));
     let bounds = match display {
-        Some(d) => Bounds::new(point(d.origin.x + (d.size.width - w) / 2., d.origin.y + d.size.height - h - px(64.)), size(w, h)),
+        Some(d) => Bounds::new(
+            point(
+                d.origin.x + (d.size.width - w) / 2.,
+                d.origin.y + d.size.height - h - px(64.),
+            ),
+            size(w, h),
+        ),
         None => Bounds::new(point(px(100.), px(100.)), size(w, h)),
     };
     let opts = WindowOptions {
@@ -53,13 +59,22 @@ pub fn open(cx: &mut App) {
             cx.spawn(async move |this, cx| {
                 use futures::StreamExt;
                 while rx.next().await.is_some() {
-                    if this.update(cx, |b: &mut BarPreview, cx| b.refresh(cx)).is_err() {
+                    if this
+                        .update(cx, |b: &mut BarPreview, cx| b.refresh(cx))
+                        .is_err()
+                    {
                         break;
                     }
                 }
             })
             .detach();
-            let mut b = BarPreview { groups: Vec::new(), icons: HashMap::new(), own, front: 0, _watch: watch };
+            let mut b = BarPreview {
+                groups: Vec::new(),
+                icons: HashMap::new(),
+                own,
+                front: 0,
+                _watch: watch,
+            };
             b.refresh(cx);
             b
         })
@@ -72,18 +87,30 @@ pub fn open(cx: &mut App) {
 impl BarPreview {
     fn refresh(&mut self, cx: &mut Context<Self>) {
         let own = self.own;
-        let tasks: Vec<Task> = tasklist::tasks().into_iter().filter(|t| t.hwnd != own).collect();
-        self.front = unsafe { windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow().0 as isize };
+        let tasks: Vec<Task> = tasklist::tasks()
+            .into_iter()
+            .filter(|t| t.hwnd != own)
+            .collect();
+        self.front =
+            unsafe { windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow().0 as isize };
         // keep the buttons in the order they first appeared (a taskbar doesn't reshuffle)
         let mut groups: Vec<Group> = Vec::new();
         for g in &self.groups {
-            groups.push(Group { key: g.key.clone(), exe: g.exe.clone(), windows: Vec::new() });
+            groups.push(Group {
+                key: g.key.clone(),
+                exe: g.exe.clone(),
+                windows: Vec::new(),
+            });
         }
         for t in tasks {
             let k = t.group();
             match groups.iter_mut().find(|g| g.key == k) {
                 Some(g) => g.windows.push(t),
-                None => groups.push(Group { key: k, exe: t.exe.clone(), windows: vec![t] }),
+                None => groups.push(Group {
+                    key: k,
+                    exe: t.exe.clone(),
+                    windows: vec![t],
+                }),
             }
         }
         groups.retain(|g| !g.windows.is_empty());
@@ -93,13 +120,20 @@ impl BarPreview {
                     self.icons.insert(exe.clone(), None);
                     let task = cx.background_executor().spawn({
                         let exe = exe.clone();
-                        async move { rf_win::thumbs::get_image(&exe, 32, rf_win::thumbs::Kind::Icon).ok() }
+                        async move {
+                            rf_win::thumbs::get_image(&exe, 32, rf_win::thumbs::Kind::Icon).ok()
+                        }
                     });
                     cx.spawn(async move |this, cx| {
                         let Some(bgra) = task.await else { return };
                         let _ = this.update(cx, |b, cx| {
-                            if let Some(buf) = image::RgbaImage::from_raw(bgra.width, bgra.height, bgra.data) {
-                                b.icons.insert(exe, Some(Arc::new(RenderImage::new(vec![image::Frame::new(buf)]))));
+                            if let Some(buf) =
+                                image::RgbaImage::from_raw(bgra.width, bgra.height, bgra.data)
+                            {
+                                b.icons.insert(
+                                    exe,
+                                    Some(Arc::new(RenderImage::new(vec![image::Frame::new(buf)]))),
+                                );
                                 cx.notify();
                             }
                         });
@@ -118,7 +152,11 @@ impl BarPreview {
         let Some(w) = g.windows.first() else { return };
         use windows::Win32::Foundation::HWND;
         use windows::Win32::UI::WindowsAndMessaging::{SW_MINIMIZE, SW_RESTORE, ShowWindowAsync};
-        let (hwnd, minimized, in_front) = (w.hwnd, w.minimized, g.windows.iter().any(|w| w.hwnd == self.front));
+        let (hwnd, minimized, in_front) = (
+            w.hwnd,
+            w.minimized,
+            g.windows.iter().any(|w| w.hwnd == self.front),
+        );
         // From a task, not from inside this update, and without waiting for the window's program: one of the windows may be our own,
         // and a size change that arrives while the app is borrowed is dropped by GPUI (see `Workspace::toggle_compact`).
         cx.spawn(async move |this, cx| {
@@ -146,9 +184,25 @@ impl Render for BarPreview {
         let mut row = h_flex().size_full().px_2().gap_1().items_center();
         for (ix, g) in self.groups.iter().enumerate() {
             let active = g.windows.iter().any(|w| w.hwnd == self.front);
-            let title: SharedString = g.windows.first().map(|w| w.title.clone()).unwrap_or_default().into();
-            let tip = g.windows.iter().map(|w| w.title.clone()).collect::<Vec<_>>().join("\n");
-            let icon: AnyElement = match g.exe.as_ref().and_then(|e| self.icons.get(e)).cloned().flatten() {
+            let title: SharedString = g
+                .windows
+                .first()
+                .map(|w| w.title.clone())
+                .unwrap_or_default()
+                .into();
+            let tip = g
+                .windows
+                .iter()
+                .map(|w| w.title.clone())
+                .collect::<Vec<_>>()
+                .join("\n");
+            let icon: AnyElement = match g
+                .exe
+                .as_ref()
+                .and_then(|e| self.icons.get(e))
+                .cloned()
+                .flatten()
+            {
                 Some(img) => gpui_kit::img(img).size(px(24.)).into_any_element(),
                 None => div()
                     .size(px(24.))
@@ -173,15 +227,28 @@ impl Render for BarPreview {
                     .when(active, |d| d.bg(p.hover))
                     .hover(|s| s.bg(p.hover))
                     .active(|s| s.bg(p.pressed))
-                    .tooltip(move |w, cx| gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(w, cx))
+                    .tooltip(move |w, cx| {
+                        gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(w, cx)
+                    })
                     .child(icon)
                     // running mark: wide and accent when in front, a dot otherwise; a number
                     // for more than one window
-                    .child(div().h(px(3.)).rounded_full().w(px(if active { 16. } else { 6. })).bg(if active { p.accent } else { p.text_tertiary }))
+                    .child(
+                        div()
+                            .h(px(3.))
+                            .rounded_full()
+                            .w(px(if active { 16. } else { 6. }))
+                            .bg(if active { p.accent } else { p.text_tertiary }),
+                    )
                     .on_click(cx.listener(move |b, _, _, cx| b.click(ix, cx))),
             );
             if g.windows.len() > 1 {
-                row = row.child(div().text_xs().text_color(p.text_secondary).child(g.windows.len().to_string()));
+                row = row.child(
+                    div()
+                        .text_xs()
+                        .text_color(p.text_secondary)
+                        .child(g.windows.len().to_string()),
+                );
             }
         }
         div().size_full().text_color(p.text).child(row)

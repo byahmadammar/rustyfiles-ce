@@ -21,7 +21,11 @@ impl Drop for Watch {
     fn drop(&mut self) {
         let one: u64 = 1;
         unsafe {
-            libc::write(self.stop.as_raw_fd(), &one as *const u64 as *const libc::c_void, 8);
+            libc::write(
+                self.stop.as_raw_fd(),
+                &one as *const u64 as *const libc::c_void,
+                8,
+            );
         }
     }
 }
@@ -31,10 +35,18 @@ pub struct Burst {
     pub rescan: bool,
 }
 
-pub fn watch(dir: &Path, debounce: Duration, on_change: impl Fn(Burst) + Send + 'static) -> anyhow::Result<Watch> {
+pub fn watch(
+    dir: &Path,
+    debounce: Duration,
+    on_change: impl Fn(Burst) + Send + 'static,
+) -> anyhow::Result<Watch> {
     use std::os::unix::ffi::OsStrExt;
     let fd = unsafe { libc::inotify_init1(libc::IN_NONBLOCK | libc::IN_CLOEXEC) };
-    anyhow::ensure!(fd >= 0, "inotify_init1: {}", std::io::Error::last_os_error());
+    anyhow::ensure!(
+        fd >= 0,
+        "inotify_init1: {}",
+        std::io::Error::last_os_error()
+    );
     let ino = unsafe { OwnedFd::from_raw_fd(fd) };
     let c = std::ffi::CString::new(dir.as_os_str().as_bytes())?;
     let mask = libc::IN_CREATE
@@ -48,12 +60,19 @@ pub fn watch(dir: &Path, debounce: Duration, on_change: impl Fn(Burst) + Send + 
         | libc::IN_MOVE_SELF
         | libc::IN_ONLYDIR;
     let wd = unsafe { libc::inotify_add_watch(fd, c.as_ptr(), mask) };
-    anyhow::ensure!(wd >= 0, "inotify_add_watch {}: {}", dir.display(), std::io::Error::last_os_error());
+    anyhow::ensure!(
+        wd >= 0,
+        "inotify_add_watch {}: {}",
+        dir.display(),
+        std::io::Error::last_os_error()
+    );
     let ev = unsafe { libc::eventfd(0, libc::EFD_CLOEXEC | libc::EFD_NONBLOCK) };
     anyhow::ensure!(ev >= 0, "eventfd: {}", std::io::Error::last_os_error());
     let stop = Arc::new(unsafe { OwnedFd::from_raw_fd(ev) });
     let stop_thread = stop.clone();
-    std::thread::Builder::new().name("rf-inotify".into()).spawn(move || run(ino, stop_thread, debounce, on_change))?;
+    std::thread::Builder::new()
+        .name("rf-inotify".into())
+        .spawn(move || run(ino, stop_thread, debounce, on_change))?;
     Ok(Watch { stop })
 }
 
@@ -75,8 +94,16 @@ fn run(ino: OwnedFd, stop: Arc<OwnedFd>, debounce: Duration, on_change: impl Fn(
             }
         };
         let mut fds = [
-            libc::pollfd { fd: ino.as_raw_fd(), events: libc::POLLIN, revents: 0 },
-            libc::pollfd { fd: stop.as_raw_fd(), events: libc::POLLIN, revents: 0 },
+            libc::pollfd {
+                fd: ino.as_raw_fd(),
+                events: libc::POLLIN,
+                revents: 0,
+            },
+            libc::pollfd {
+                fd: stop.as_raw_fd(),
+                events: libc::POLLIN,
+                revents: 0,
+            },
         ];
         let r = unsafe { libc::poll(fds.as_mut_ptr(), 2, timeout_ms) };
         if r < 0 && std::io::Error::last_os_error().kind() != std::io::ErrorKind::Interrupted {
@@ -86,19 +113,36 @@ fn run(ino: OwnedFd, stop: Arc<OwnedFd>, debounce: Duration, on_change: impl Fn(
             return;
         }
         if fds[0].revents & libc::POLLIN != 0 {
-            let n = unsafe { libc::read(ino.as_raw_fd(), buf.as_mut_ptr() as *mut libc::c_void, buf.len()) };
+            let n = unsafe {
+                libc::read(
+                    ino.as_raw_fd(),
+                    buf.as_mut_ptr() as *mut libc::c_void,
+                    buf.len(),
+                )
+            };
             if n > 0 {
                 let mut off = 0usize;
                 let header = std::mem::size_of::<libc::inotify_event>();
                 while off + header <= n as usize {
-                    let e: libc::inotify_event = unsafe { std::ptr::read_unaligned(buf.as_ptr().add(off) as *const libc::inotify_event) };
+                    let e: libc::inotify_event = unsafe {
+                        std::ptr::read_unaligned(buf.as_ptr().add(off) as *const libc::inotify_event)
+                    };
                     let name_bytes = &buf[off + header..off + header + e.len as usize];
                     off += header + e.len as usize;
-                    if e.mask & (libc::IN_Q_OVERFLOW | libc::IN_DELETE_SELF | libc::IN_MOVE_SELF | libc::IN_IGNORED) != 0 {
+                    if e.mask
+                        & (libc::IN_Q_OVERFLOW
+                            | libc::IN_DELETE_SELF
+                            | libc::IN_MOVE_SELF
+                            | libc::IN_IGNORED)
+                        != 0
+                    {
                         rescan = true;
                         continue;
                     }
-                    let end = name_bytes.iter().position(|&b| b == 0).unwrap_or(name_bytes.len());
+                    let end = name_bytes
+                        .iter()
+                        .position(|&b| b == 0)
+                        .unwrap_or(name_bytes.len());
                     if end == 0 {
                         continue;
                     }
@@ -121,7 +165,10 @@ fn run(ino: OwnedFd, stop: Arc<OwnedFd>, debounce: Duration, on_change: impl Fn(
         }
         if let Some(f) = first {
             if last.elapsed() >= debounce || f.elapsed() >= debounce * 5 {
-                on_change(Burst { names: std::mem::take(&mut names), rescan: std::mem::take(&mut rescan) });
+                on_change(Burst {
+                    names: std::mem::take(&mut names),
+                    rescan: std::mem::take(&mut rescan),
+                });
                 first = None;
             }
         }
@@ -145,7 +192,9 @@ mod tests {
         let (mut names, mut rescan) = (Vec::new(), false);
         let end = Instant::now() + Duration::from_secs(5);
         while !done(&names, rescan) {
-            let Ok(b) = rx.recv_timeout(end.saturating_duration_since(Instant::now())) else { break };
+            let Ok(b) = rx.recv_timeout(end.saturating_duration_since(Instant::now())) else {
+                break;
+            };
             names.extend(b.names);
             rescan |= b.rescan;
         }

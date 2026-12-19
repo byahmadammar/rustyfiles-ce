@@ -41,31 +41,53 @@ struct LocaleNames {
 fn locale_names(locale: &'static str) -> Option<&'static LocaleNames> {
     use std::collections::HashMap;
     use std::sync::{Mutex, OnceLock};
-    static KEPT: OnceLock<Mutex<HashMap<&'static str, Option<&'static LocaleNames>>>> = OnceLock::new();
-    let mut kept = KEPT.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner());
-    *kept.entry(locale).or_insert_with(|| read_locale_names(locale).map(|n| &*Box::leak(Box::new(n))))
+    static KEPT: OnceLock<Mutex<HashMap<&'static str, Option<&'static LocaleNames>>>> =
+        OnceLock::new();
+    let mut kept = KEPT
+        .get_or_init(Default::default)
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    *kept
+        .entry(locale)
+        .or_insert_with(|| read_locale_names(locale).map(|n| &*Box::leak(Box::new(n))))
 }
 
 fn read_locale_names(locale: &str) -> Option<LocaleNames> {
-    use windows::Win32::Globalization::{GetLocaleInfoEx, LOCALE_SABBREVDAYNAME1, LOCALE_SDAYNAME1, LOCALE_SMONTHNAME1, LOCALE_SSHORTESTDAYNAME1};
+    use windows::Win32::Globalization::{
+        GetLocaleInfoEx, LOCALE_SABBREVDAYNAME1, LOCALE_SDAYNAME1, LOCALE_SMONTHNAME1,
+        LOCALE_SSHORTESTDAYNAME1,
+    };
     let name: Vec<u16> = locale.encode_utf16().chain(std::iter::once(0)).collect();
     let read = |what: u32| -> Option<&'static str> {
         let mut buf = [0u16; 80];
-        let n = unsafe { GetLocaleInfoEx(windows::core::PCWSTR(name.as_ptr()), what, Some(&mut buf)) };
+        let n =
+            unsafe { GetLocaleInfoEx(windows::core::PCWSTR(name.as_ptr()), what, Some(&mut buf)) };
         let text = String::from_utf16_lossy(&buf[..(n.max(1) as usize - 1).min(buf.len())]);
         (n > 1).then(|| &*Box::leak(capital(&text).into_boxed_str()))
     };
     // (LOCALE_SMONTHNAME1..12 and LOCALE_SDAYNAME1..7 follow each other; day 1 is Monday)
-    let months: Vec<&'static str> = (0..12).map(|i| read(LOCALE_SMONTHNAME1 + i)).collect::<Option<_>>()?;
-    let days: Vec<&'static str> = (0..7).map(|i| read(LOCALE_SDAYNAME1 + i)).collect::<Option<_>>()?;
-    let short: Vec<&'static str> = (0..7).map(|i| read(LOCALE_SSHORTESTDAYNAME1 + i).or_else(|| read(LOCALE_SABBREVDAYNAME1 + i))).collect::<Option<_>>()?;
-    Some(LocaleNames { months: months.try_into().ok()?, days: days.try_into().ok()?, short: short.try_into().ok()? })
+    let months: Vec<&'static str> = (0..12)
+        .map(|i| read(LOCALE_SMONTHNAME1 + i))
+        .collect::<Option<_>>()?;
+    let days: Vec<&'static str> = (0..7)
+        .map(|i| read(LOCALE_SDAYNAME1 + i))
+        .collect::<Option<_>>()?;
+    let short: Vec<&'static str> = (0..7)
+        .map(|i| read(LOCALE_SSHORTESTDAYNAME1 + i).or_else(|| read(LOCALE_SABBREVDAYNAME1 + i)))
+        .collect::<Option<_>>()?;
+    Some(LocaleNames {
+        months: months.try_into().ok()?,
+        days: days.try_into().ok()?,
+        short: short.try_into().ok()?,
+    })
 }
 
 /// The word with its first letter in capitals (Windows gives Russian months and days in lower case; the panel shows them alone).
 fn capital(word: &str) -> String {
     let mut c = word.chars();
-    c.next().map(|f| f.to_uppercase().chain(c).collect()).unwrap_or_default()
+    c.next()
+        .map(|f| f.to_uppercase().chain(c).collect())
+        .unwrap_or_default()
 }
 
 /// Today's long date in a locale's own words and order, as Windows writes it with the weekday in front ("воскресенье, 13 декабря
@@ -74,11 +96,26 @@ fn locale_long_date(d: Date, locale: &str) -> Option<String> {
     use windows::Win32::Foundation::SYSTEMTIME;
     use windows::Win32::Globalization::{ENUM_DATE_FORMATS_FLAGS, GetDateFormatEx};
     let name: Vec<u16> = locale.encode_utf16().chain(std::iter::once(0)).collect();
-    let format: Vec<u16> = "dddd, d MMMM yyyy".encode_utf16().chain(std::iter::once(0)).collect();
-    let st = SYSTEMTIME { wYear: u16::try_from(d.year).ok()?, wMonth: u16::from(d.month), wDay: u16::from(d.day), ..Default::default() };
+    let format: Vec<u16> = "dddd, d MMMM yyyy"
+        .encode_utf16()
+        .chain(std::iter::once(0))
+        .collect();
+    let st = SYSTEMTIME {
+        wYear: u16::try_from(d.year).ok()?,
+        wMonth: u16::from(d.month),
+        wDay: u16::from(d.day),
+        ..Default::default()
+    };
     let mut buf = [0u16; 128];
     let n = unsafe {
-        GetDateFormatEx(windows::core::PCWSTR(name.as_ptr()), ENUM_DATE_FORMATS_FLAGS(0), Some(&st), windows::core::PCWSTR(format.as_ptr()), Some(&mut buf), windows::core::PCWSTR::null())
+        GetDateFormatEx(
+            windows::core::PCWSTR(name.as_ptr()),
+            ENUM_DATE_FORMATS_FLAGS(0),
+            Some(&st),
+            windows::core::PCWSTR(format.as_ptr()),
+            Some(&mut buf),
+            windows::core::PCWSTR::null(),
+        )
     };
     (n > 1).then(|| capital(&String::from_utf16_lossy(&buf[..n as usize - 1])))
 }
@@ -141,15 +178,24 @@ pub fn civil_from_days(days: i64) -> (i32, u8, u8) {
 impl Date {
     /// The date, or `None` when the month or the day does not exist.
     pub fn new(year: i32, month: u8, day: u8) -> Option<Date> {
-        ((1..=12).contains(&month) && day >= 1 && day <= days_in_month(year, month)).then_some(Date { year, month, day })
+        ((1..=12).contains(&month) && day >= 1 && day <= days_in_month(year, month))
+            .then_some(Date { year, month, day })
     }
 
     pub fn first() -> Date {
-        Date { year: MIN_YEAR, month: 1, day: 1 }
+        Date {
+            year: MIN_YEAR,
+            month: 1,
+            day: 1,
+        }
     }
 
     pub fn last() -> Date {
-        Date { year: MAX_YEAR, month: 12, day: 31 }
+        Date {
+            year: MAX_YEAR,
+            month: 12,
+            day: 31,
+        }
     }
 
     pub fn days(self) -> i64 {
@@ -208,20 +254,32 @@ pub type Grid = [[Cell; 7]; 6];
 /// January 1900 starts in December 1899): they are only dimmed days.
 pub fn month_grid(year: i32, month: u8, first_dow: u8, today: Option<Date>) -> Grid {
     let month = month.clamp(1, 12);
-    let first = Date { year, month, day: 1 };
+    let first = Date {
+        year,
+        month,
+        day: 1,
+    };
     let back = i64::from((first.weekday() + 7 - first_dow % 7) % 7);
     let start = first.days() - back;
     std::array::from_fn(|row| {
         std::array::from_fn(|col| {
             let date = Date::from_days(start + (row * 7 + col) as i64);
-            Cell { date, in_month: date.year == year && date.month == month, today: today == Some(date) }
+            Cell {
+                date,
+                in_month: date.year == year && date.month == month,
+                today: today == Some(date),
+            }
         })
     })
 }
 
 /// Windows' value of the first day of the week as a number 0 (Monday) .. 6 (Sunday); anything that is not such a number is Monday.
 pub fn parse_first_dow(text: &str) -> u8 {
-    text.trim().parse::<u8>().ok().filter(|n| *n <= 6).unwrap_or(0)
+    text.trim()
+        .parse::<u8>()
+        .ok()
+        .filter(|n| *n <= 6)
+        .unwrap_or(0)
 }
 
 /// The weekday numbers in the order the columns of a grid starting on `first_dow` have them.
@@ -231,14 +289,67 @@ pub fn column_weekdays(first_dow: u8) -> [u8; 7] {
 
 // ------------------------------------------------------------------ names
 
-const MONTHS_TR: [&str; 12] = ["Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık"];
-const MONTHS_EN: [&str; 12] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
-const DAYS_TR: [&str; 7] = ["Pazartesi", "Salı", "Çarşamba", "Perşembe", "Cuma", "Cumartesi", "Pazar"];
-const DAYS_EN: [&str; 7] = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+const MONTHS_TR: [&str; 12] = [
+    "Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim",
+    "Kasım", "Aralık",
+];
+const MONTHS_EN: [&str; 12] = [
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
+];
+const DAYS_TR: [&str; 7] = [
+    "Pazartesi",
+    "Salı",
+    "Çarşamba",
+    "Perşembe",
+    "Cuma",
+    "Cumartesi",
+    "Pazar",
+];
+const DAYS_EN: [&str; 7] = [
+    "Monday",
+    "Tuesday",
+    "Wednesday",
+    "Thursday",
+    "Friday",
+    "Saturday",
+    "Sunday",
+];
 const DAYS_SHORT_TR: [&str; 7] = ["Pt", "Sa", "Ça", "Pe", "Cu", "Ct", "Pz"];
 const DAYS_SHORT_EN: [&str; 7] = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"];
-const MONTHS_ES: [&str; 12] = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"];
-const DAYS_ES: [&str; 7] = ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"];
+const MONTHS_ES: [&str; 12] = [
+    "Enero",
+    "Febrero",
+    "Marzo",
+    "Abril",
+    "Mayo",
+    "Junio",
+    "Julio",
+    "Agosto",
+    "Septiembre",
+    "Octubre",
+    "Noviembre",
+    "Diciembre",
+];
+const DAYS_ES: [&str; 7] = [
+    "Lunes",
+    "Martes",
+    "Miércoles",
+    "Jueves",
+    "Viernes",
+    "Sábado",
+    "Domingo",
+];
 const DAYS_SHORT_ES: [&str; 7] = ["Lu", "Ma", "Mi", "Ju", "Vi", "Sá", "Do"];
 
 /// A month's name (1 January .. 12 December). An impossible number gives an empty name.
@@ -249,7 +360,10 @@ pub fn month_name(month: u8, lang: Lang) -> &'static str {
         Lang::En => &MONTHS_EN,
         Lang::Locale(l) => locale_names(l).map_or(&MONTHS_EN, |n| &n.months),
     };
-    table.get(usize::from(month).wrapping_sub(1)).copied().unwrap_or("")
+    table
+        .get(usize::from(month).wrapping_sub(1))
+        .copied()
+        .unwrap_or("")
 }
 
 /// A weekday's name (0 Monday .. 6 Sunday).
@@ -282,10 +396,28 @@ pub fn month_title(year: i32, month: u8, lang: Lang) -> String {
 /// Today's long date, the top of the panel: "12 Kasım 2026 Perşembe" / "Thursday, November 12, 2026".
 pub fn long_date(d: Date, lang: Lang) -> String {
     match lang {
-        Lang::Tr => format!("{} {} {} {}", d.day, month_name(d.month, lang), d.year, day_name(d.weekday(), lang)),
-        Lang::En => format!("{}, {} {}, {}", day_name(d.weekday(), lang), month_name(d.month, lang), d.day, d.year),
+        Lang::Tr => format!(
+            "{} {} {} {}",
+            d.day,
+            month_name(d.month, lang),
+            d.year,
+            day_name(d.weekday(), lang)
+        ),
+        Lang::En => format!(
+            "{}, {} {}, {}",
+            day_name(d.weekday(), lang),
+            month_name(d.month, lang),
+            d.day,
+            d.year
+        ),
         // (Spanish writes a month in lower case inside a date; it starts with a capital only where it stands first)
-        Lang::Es => format!("{}, {} de {} de {}", day_name(d.weekday(), lang), d.day, month_name(d.month, lang).to_lowercase(), d.year),
+        Lang::Es => format!(
+            "{}, {} de {} de {}",
+            day_name(d.weekday(), lang),
+            d.day,
+            month_name(d.month, lang).to_lowercase(),
+            d.year
+        ),
         Lang::Locale(l) => locale_long_date(d, l).unwrap_or_else(|| long_date(d, Lang::En)),
     }
 }
@@ -317,7 +449,8 @@ impl LocalizedLabels {
             self.month_key = Some((year, month));
         }
         if self.date_key != Some(today) {
-            self.long_date = windows_long_date(today, lang).unwrap_or_else(|| long_date(today, fallback_lang(lang)));
+            self.long_date = windows_long_date(today, lang)
+                .unwrap_or_else(|| long_date(today, fallback_lang(lang)));
             self.date_key = Some(today);
         }
     }
@@ -331,7 +464,9 @@ impl LocalizedLabels {
     }
 
     pub fn day_short(&self, weekday: u8) -> &str {
-        self.weekdays.get(usize::from(weekday)).map_or("", String::as_str)
+        self.weekdays
+            .get(usize::from(weekday))
+            .map_or("", String::as_str)
     }
 }
 
@@ -349,7 +484,10 @@ fn windows_locale_name(lang: CalendarLocale) -> (Vec<u16>, bool) {
         CalendarLocale::Named(name) => name,
         CalendarLocale::System => return (Vec::new(), true),
     };
-    (name.encode_utf16().chain(std::iter::once(0)).collect(), false)
+    (
+        name.encode_utf16().chain(std::iter::once(0)).collect(),
+        false,
+    )
 }
 
 fn windows_date(
@@ -362,23 +500,57 @@ fn windows_date(
     use windows::Win32::Globalization::GetDateFormatEx;
     use windows::core::PCWSTR;
     let (locale_name, use_user_locale) = windows_locale_name(lang);
-    let locale = if use_user_locale { PCWSTR::null() } else { PCWSTR(locale_name.as_ptr()) };
-    let date = SYSTEMTIME { wYear: date.year as u16, wMonth: u16::from(date.month), wDay: u16::from(date.day), ..Default::default() };
-    let pattern_wide: Vec<u16> = pattern.map(|value| value.encode_utf16().chain(std::iter::once(0)).collect()).unwrap_or_default();
-    let pattern = if pattern_wide.is_empty() { PCWSTR::null() } else { PCWSTR(pattern_wide.as_ptr()) };
-    let required = unsafe { GetDateFormatEx(locale, flags, Some(&date), pattern, None, PCWSTR::null()) };
+    let locale = if use_user_locale {
+        PCWSTR::null()
+    } else {
+        PCWSTR(locale_name.as_ptr())
+    };
+    let date = SYSTEMTIME {
+        wYear: date.year as u16,
+        wMonth: u16::from(date.month),
+        wDay: u16::from(date.day),
+        ..Default::default()
+    };
+    let pattern_wide: Vec<u16> = pattern
+        .map(|value| value.encode_utf16().chain(std::iter::once(0)).collect())
+        .unwrap_or_default();
+    let pattern = if pattern_wide.is_empty() {
+        PCWSTR::null()
+    } else {
+        PCWSTR(pattern_wide.as_ptr())
+    };
+    let required =
+        unsafe { GetDateFormatEx(locale, flags, Some(&date), pattern, None, PCWSTR::null()) };
     if required <= 1 {
         return None;
     }
     let mut buffer = vec![0u16; required as usize];
-    let written = unsafe { GetDateFormatEx(locale, flags, Some(&date), pattern, Some(&mut buffer), PCWSTR::null()) };
+    let written = unsafe {
+        GetDateFormatEx(
+            locale,
+            flags,
+            Some(&date),
+            pattern,
+            Some(&mut buffer),
+            PCWSTR::null(),
+        )
+    };
     (written > 1).then(|| String::from_utf16_lossy(&buffer[..written as usize - 1]))
 }
 
 fn windows_month_title(year: i32, month: u8, lang: CalendarLocale) -> Option<String> {
     use windows::Win32::Globalization::{ENUM_DATE_FORMATS_FLAGS, LOCALE_SYEARMONTH};
     let pattern = windows_locale_text(lang, LOCALE_SYEARMONTH)?;
-    windows_date(Date { year, month, day: 1 }, lang, ENUM_DATE_FORMATS_FLAGS(0), Some(&pattern))
+    windows_date(
+        Date {
+            year,
+            month,
+            day: 1,
+        },
+        lang,
+        ENUM_DATE_FORMATS_FLAGS(0),
+        Some(&pattern),
+    )
 }
 
 fn windows_long_date(date: Date, lang: CalendarLocale) -> Option<String> {
@@ -389,7 +561,10 @@ fn windows_long_date(date: Date, lang: CalendarLocale) -> Option<String> {
 fn windows_weekday_short(lang: CalendarLocale, weekday: u8) -> Option<String> {
     use windows::Win32::Globalization::{LOCALE_SABBREVDAYNAME1, LOCALE_SSHORTESTDAYNAME1};
     let offset = u32::from(weekday % 7);
-    for kind in [LOCALE_SSHORTESTDAYNAME1 + offset, LOCALE_SABBREVDAYNAME1 + offset] {
+    for kind in [
+        LOCALE_SSHORTESTDAYNAME1 + offset,
+        LOCALE_SABBREVDAYNAME1 + offset,
+    ] {
         if let Some(value) = windows_locale_text(lang, kind).filter(|value| !value.is_empty()) {
             return Some(value);
         }
@@ -401,7 +576,11 @@ fn windows_locale_text(lang: CalendarLocale, kind: u32) -> Option<String> {
     use windows::Win32::Globalization::GetLocaleInfoEx;
     use windows::core::PCWSTR;
     let (locale_name, use_user_locale) = windows_locale_name(lang);
-    let locale = if use_user_locale { PCWSTR::null() } else { PCWSTR(locale_name.as_ptr()) };
+    let locale = if use_user_locale {
+        PCWSTR::null()
+    } else {
+        PCWSTR(locale_name.as_ptr())
+    };
     let mut buffer = [0u16; 128];
     let length = unsafe { GetLocaleInfoEx(locale, kind, Some(&mut buffer)) };
     (length > 1).then(|| String::from_utf16_lossy(&buffer[..length as usize - 1]))
@@ -460,7 +639,11 @@ pub fn first_day_of_week() -> u8 {
     let mut buf = [0u16; 8];
     // (LOCALE_NAME_USER_DEFAULT is a null name)
     let n = unsafe { GetLocaleInfoEx(PCWSTR::null(), LOCALE_IFIRSTDAYOFWEEK, Some(&mut buf)) };
-    if n > 1 { parse_first_dow(&crate::wide::from_wide(&buf)) } else { 0 }
+    if n > 1 {
+        parse_first_dow(&crate::wide::from_wide(&buf))
+    } else {
+        0
+    }
 }
 
 /// The short pattern with seconds in it: `H:mm` becomes `H:mm:ss`, `h:mm tt` becomes `h:mm:ss tt`, `HH.mm` becomes `HH.mm.ss` (the
@@ -470,8 +653,17 @@ pub fn with_seconds(pattern: &str) -> String {
     if pattern.contains('s') {
         return pattern.to_string();
     }
-    let Some(at) = pattern.find("mm") else { return "HH:mm:ss".to_string() };
-    let sep: String = pattern[..at].chars().rev().take_while(|c| !c.is_alphabetic()).collect::<Vec<_>>().into_iter().rev().collect();
+    let Some(at) = pattern.find("mm") else {
+        return "HH:mm:ss".to_string();
+    };
+    let sep: String = pattern[..at]
+        .chars()
+        .rev()
+        .take_while(|c| !c.is_alphabetic())
+        .collect::<Vec<_>>()
+        .into_iter()
+        .rev()
+        .collect();
     let sep = if sep.is_empty() { ":" } else { sep.as_str() };
     let end = at + 2;
     format!("{}{sep}ss{}", &pattern[..end], &pattern[end..])
@@ -486,13 +678,22 @@ fn locale_text(lctype: u32) -> String {
 pub fn long_time_pattern() -> String {
     use windows::Win32::Globalization::{LOCALE_SSHORTTIME, LOCALE_STIMEFORMAT};
     let long = locale_text(LOCALE_STIMEFORMAT);
-    if long.contains('s') { long } else { with_seconds(&locale_text(LOCALE_SSHORTTIME)) }
+    if long.contains('s') {
+        long
+    } else {
+        with_seconds(&locale_text(LOCALE_SSHORTTIME))
+    }
 }
 
 /// Today's date by the local clock, held inside the panel's years.
 pub fn today() -> Date {
     let t = super::clock::local_time();
-    Date { year: i32::from(t.year), month: t.month, day: t.day }.clamped()
+    Date {
+        year: i32::from(t.year),
+        month: t.month,
+        day: t.day,
+    }
+    .clamped()
 }
 
 #[cfg(test)]
@@ -505,11 +706,22 @@ mod tests {
 
     #[test]
     fn leap_years_follow_the_gregorian_rule() {
-        for (y, leap) in [(1900, false), (1904, true), (2000, true), (2024, true), (2026, false), (2028, true), (2100, false)] {
+        for (y, leap) in [
+            (1900, false),
+            (1904, true),
+            (2000, true),
+            (2024, true),
+            (2026, false),
+            (2028, true),
+            (2100, false),
+        ] {
             assert_eq!(is_leap(y), leap, "{y}");
             assert_eq!(days_in_month(y, 2), if leap { 29 } else { 28 }, "{y}");
         }
-        assert_eq!([1, 3, 4, 6, 11, 12].map(|m| days_in_month(2026, m)), [31, 31, 30, 30, 30, 31]);
+        assert_eq!(
+            [1, 3, 4, 6, 11, 12].map(|m| days_in_month(2026, m)),
+            [31, 31, 30, 30, 30, 31]
+        );
         assert_eq!(days_in_month(2026, 0), 0);
         assert_eq!(days_in_month(2026, 13), 0);
     }
@@ -553,14 +765,22 @@ mod tests {
         assert_eq!(d(2026, 1, 1).add_days(-1), d(2025, 12, 31));
         assert_eq!(d(2024, 2, 28).add_days(1), d(2024, 2, 29));
         assert_eq!(d(2026, 2, 28).add_days(1), d(2026, 3, 1));
-        assert_eq!(d(2026, 3, 31).add_months(1), d(2026, 4, 30), "a day the month does not have becomes its last");
+        assert_eq!(
+            d(2026, 3, 31).add_months(1),
+            d(2026, 4, 30),
+            "a day the month does not have becomes its last"
+        );
         assert_eq!(d(2024, 1, 31).add_months(1), d(2024, 2, 29));
         assert_eq!(d(2026, 12, 15).add_months(1), d(2027, 1, 15));
         assert_eq!(d(2026, 1, 15).add_months(-1), d(2025, 12, 15));
         assert_eq!(d(2026, 11, 12).add_months(-23), d(2024, 12, 12));
         // the ends
         assert_eq!(d(1900, 1, 1).add_days(-1), d(1900, 1, 1));
-        assert_eq!(d(1900, 1, 20).add_months(-1), d(1900, 1, 1), "clamped to the first day of the first year");
+        assert_eq!(
+            d(1900, 1, 20).add_months(-1),
+            d(1900, 1, 1),
+            "clamped to the first day of the first year"
+        );
         assert_eq!(d(2100, 12, 31).add_days(1), d(2100, 12, 31));
         assert_eq!(d(2100, 12, 5).add_months(1), d(2100, 12, 31));
     }
@@ -584,26 +804,43 @@ mod tests {
             let g = month_grid(2026, 2, first, None);
             let flat: Vec<Date> = g.iter().flatten().map(|c| c.date).collect();
             assert_eq!(flat.len(), 42);
-            assert!(flat.windows(2).all(|w| w[1].days() == w[0].days() + 1), "first day {first}");
+            assert!(
+                flat.windows(2).all(|w| w[1].days() == w[0].days() + 1),
+                "first day {first}"
+            );
             // the column heads and the cells agree: row 0 column i is a day with the head's weekday
             for (i, wd) in column_weekdays(first).into_iter().enumerate() {
                 assert_eq!(g[0][i].date.weekday(), wd, "first day {first}, column {i}");
             }
             // each day of the month appears once, as in_month
-            assert_eq!(g.iter().flatten().filter(|c| c.in_month).count(), 28, "February 2026");
+            assert_eq!(
+                g.iter().flatten().filter(|c| c.in_month).count(),
+                28,
+                "February 2026"
+            );
         }
     }
 
     #[test]
     fn leap_february_and_the_month_lengths_show_in_the_grid() {
-        let in_month = |y, m| month_grid(y, m, 0, None).iter().flatten().filter(|c| c.in_month).count();
+        let in_month = |y, m| {
+            month_grid(y, m, 0, None)
+                .iter()
+                .flatten()
+                .filter(|c| c.in_month)
+                .count()
+        };
         assert_eq!(in_month(2024, 2), 29);
         assert_eq!(in_month(2023, 2), 28);
         assert_eq!(in_month(1900, 2), 28, "1900 is not a leap year");
         assert_eq!(in_month(2000, 2), 29);
         assert_eq!(in_month(2100, 2), 28);
         for m in 1..=12 {
-            assert_eq!(in_month(2026, m), usize::from(days_in_month(2026, m)), "month {m}");
+            assert_eq!(
+                in_month(2026, m),
+                usize::from(days_in_month(2026, m)),
+                "month {m}"
+            );
         }
     }
 
@@ -620,8 +857,22 @@ mod tests {
         assert_eq!(g.iter().flatten().filter(|c| c.today).count(), 1);
         assert!(!g.iter().flatten().find(|c| c.today).unwrap().in_month);
         // a month far away has no today
-        assert_eq!(month_grid(2025, 3, 0, Some(today)).iter().flatten().filter(|c| c.today).count(), 0);
-        assert_eq!(month_grid(2026, 11, 0, None).iter().flatten().filter(|c| c.today).count(), 0);
+        assert_eq!(
+            month_grid(2025, 3, 0, Some(today))
+                .iter()
+                .flatten()
+                .filter(|c| c.today)
+                .count(),
+            0
+        );
+        assert_eq!(
+            month_grid(2026, 11, 0, None)
+                .iter()
+                .flatten()
+                .filter(|c| c.today)
+                .count(),
+            0
+        );
     }
 
     #[test]
@@ -630,7 +881,11 @@ mod tests {
         // 1900-01-01 is a Monday: the grid starts on it
         assert_eq!(g[0][0].date, d(1900, 1, 1));
         let g = month_grid(1900, 1, 6, None);
-        assert_eq!(g[0][0].date, d(1899, 12, 31), "Sunday first: the week of the 1st starts in 1899");
+        assert_eq!(
+            g[0][0].date,
+            d(1899, 12, 31),
+            "Sunday first: the week of the 1st starts in 1899"
+        );
         assert!(!g[0][0].in_month);
         let g = month_grid(2100, 12, 0, None);
         assert_eq!(g.iter().flatten().filter(|c| c.in_month).count(), 31);
@@ -684,19 +939,34 @@ mod tests {
         }
         assert_eq!(month_title(2026, 11, Lang::Tr), "Kasım 2026");
         assert_eq!(month_title(2026, 11, Lang::En), "November 2026");
-        assert_eq!(long_date(d(2026, 11, 12), Lang::Tr), "12 Kasım 2026 Perşembe");
-        assert_eq!(long_date(d(2026, 11, 12), Lang::En), "Thursday, November 12, 2026");
+        assert_eq!(
+            long_date(d(2026, 11, 12), Lang::Tr),
+            "12 Kasım 2026 Perşembe"
+        );
+        assert_eq!(
+            long_date(d(2026, 11, 12), Lang::En),
+            "Thursday, November 12, 2026"
+        );
         // any other language: Windows' own names for it, with the month as the language writes it inside a date (issue 2350)
         let ru = Lang::Locale("ru");
         assert_eq!(month_name(12, ru), "Декабрь");
         assert_eq!(day_name(0, ru), "Понедельник");
         assert_eq!(day_short(6, ru), "Вс");
         assert_eq!(month_title(2026, 12, ru), "Декабрь 2026");
-        assert_eq!(long_date(d(2026, 12, 13), ru), "Воскресенье, 13 декабря 2026");
+        assert_eq!(
+            long_date(d(2026, 12, 13), ru),
+            "Воскресенье, 13 декабря 2026"
+        );
         // a locale Windows does not know: the English names
         assert_eq!(month_name(12, Lang::Locale("zz-nowhere")), "December");
-        assert_eq!(long_date(d(2024, 2, 29), Lang::En), "Thursday, February 29, 2024");
-        assert_eq!(long_date(d(2026, 12, 6), Lang::Es), "Domingo, 6 de diciembre de 2026");
+        assert_eq!(
+            long_date(d(2024, 2, 29), Lang::En),
+            "Thursday, February 29, 2024"
+        );
+        assert_eq!(
+            long_date(d(2026, 12, 6), Lang::Es),
+            "Domingo, 6 de diciembre de 2026"
+        );
         assert_eq!(month_title(2026, 12, Lang::Es), "Diciembre 2026");
         assert_eq!(day_short(6, Lang::Es), "Do");
     }
@@ -705,17 +975,35 @@ mod tests {
     fn localized_labels_follow_windows_grammar_and_refresh_for_the_selected_month() {
         let mut labels = LocalizedLabels::default();
         labels.update(CalendarLocale::Named("ru-RU"), 2026, 11, d(2026, 11, 12));
-        assert!(labels.month_title().to_lowercase().contains("ноябр"), "{}", labels.month_title());
-        assert!(labels.long_date().to_lowercase().contains("ноября"), "{}", labels.long_date());
+        assert!(
+            labels.month_title().to_lowercase().contains("ноябр"),
+            "{}",
+            labels.month_title()
+        );
+        assert!(
+            labels.long_date().to_lowercase().contains("ноября"),
+            "{}",
+            labels.long_date()
+        );
         assert_eq!(labels.day_short(0).to_lowercase(), "пн");
         let november = labels.month_title().to_owned();
         labels.update(CalendarLocale::Named("ru-RU"), 2026, 12, d(2026, 11, 12));
         assert_ne!(labels.month_title(), november);
-        assert!(labels.month_title().to_lowercase().contains("декабр"), "{}", labels.month_title());
+        assert!(
+            labels.month_title().to_lowercase().contains("декабр"),
+            "{}",
+            labels.month_title()
+        );
         let russian_long_date = labels.long_date().to_owned();
         labels.update(CalendarLocale::Named("en-US"), 2026, 11, d(2026, 11, 12));
         assert_eq!(labels.month_title(), "November 2026");
-        assert!(labels.long_date().contains("November") && labels.long_date().contains("12") && labels.long_date().contains("2026"), "{}", labels.long_date());
+        assert!(
+            labels.long_date().contains("November")
+                && labels.long_date().contains("12")
+                && labels.long_date().contains("2026"),
+            "{}",
+            labels.long_date()
+        );
         assert_eq!(labels.day_short(0), "Mo");
         assert_ne!(labels.long_date(), russian_long_date);
     }
@@ -745,13 +1033,25 @@ mod tests {
     fn seconds_are_added_to_a_short_pattern_keeping_its_clock() {
         assert_eq!(with_seconds("H:mm"), "H:mm:ss");
         assert_eq!(with_seconds("HH:mm"), "HH:mm:ss");
-        assert_eq!(with_seconds("h:mm tt"), "h:mm:ss tt", "a 12-hour clock stays one");
+        assert_eq!(
+            with_seconds("h:mm tt"),
+            "h:mm:ss tt",
+            "a 12-hour clock stays one"
+        );
         assert_eq!(with_seconds("tt h:mm"), "tt h:mm:ss");
-        assert_eq!(with_seconds("HH.mm"), "HH.mm.ss", "the separator between hours and minutes is reused");
+        assert_eq!(
+            with_seconds("HH.mm"),
+            "HH.mm.ss",
+            "the separator between hours and minutes is reused"
+        );
         assert_eq!(with_seconds("HH:mm:ss"), "HH:mm:ss", "already has seconds");
         assert_eq!(with_seconds("h:mm:ss tt"), "h:mm:ss tt");
         assert_eq!(with_seconds(""), "HH:mm:ss");
-        assert_eq!(with_seconds("H"), "HH:mm:ss", "no minutes: the fixed pattern");
+        assert_eq!(
+            with_seconds("H"),
+            "HH:mm:ss",
+            "no minutes: the fixed pattern"
+        );
     }
 
     /// Read-only: what this machine's locale says.

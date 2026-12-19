@@ -32,13 +32,24 @@ impl ShellModeToken {
     }
 
     /// The decision, on a list.
-    pub(crate) fn check(snap: &ProcessSnapshot, windows_dir: &str) -> Result<ShellModeToken, Refusal> {
+    pub(crate) fn check(
+        snap: &ProcessSnapshot,
+        windows_dir: &str,
+    ) -> Result<ShellModeToken, Refusal> {
         if snap.images.is_empty() && snap.unreadable_names.is_empty() {
             return Err(Refusal::ProcessListUnreadable);
         }
-        let explorer = path_key(&format!("{}\\explorer.exe", windows_dir.trim_end_matches(['\\', '/'])));
+        let explorer = path_key(&format!(
+            "{}\\explorer.exe",
+            windows_dir.trim_end_matches(['\\', '/'])
+        ));
         // An Explorer whose path could not be read is still an Explorer: refuse on the name alone.
-        if snap.images.iter().any(|p| path_key(p) == explorer) || snap.unreadable_names.iter().any(|n| n.eq_ignore_ascii_case("explorer.exe")) {
+        if snap.images.iter().any(|p| path_key(p) == explorer)
+            || snap
+                .unreadable_names
+                .iter()
+                .any(|n| n.eq_ignore_ascii_case("explorer.exe"))
+        {
             return Err(Refusal::ExplorerRunning);
         }
         Ok(ShellModeToken(()))
@@ -56,27 +67,45 @@ mod tests {
     use super::*;
 
     fn snap(images: &[&str], unreadable: &[&str]) -> ProcessSnapshot {
-        ProcessSnapshot { images: images.iter().map(|s| s.to_string()).collect(), unreadable_names: unreadable.iter().map(|s| s.to_string()).collect() }
+        ProcessSnapshot {
+            images: images.iter().map(|s| s.to_string()).collect(),
+            unreadable_names: unreadable.iter().map(|s| s.to_string()).collect(),
+        }
     }
 
     #[test]
     fn no_explorer_in_the_session_gives_a_token() {
-        let s = snap(&[r"C:\Windows\System32\sihost.exe", r"C:\x\rustyfiles.exe"], &[]);
+        let s = snap(
+            &[r"C:\Windows\System32\sihost.exe", r"C:\x\rustyfiles.exe"],
+            &[],
+        );
         assert!(ShellModeToken::check(&s, r"C:\Windows").is_ok());
     }
 
     #[test]
     fn the_windows_explorer_in_any_spelling_is_refused() {
-        for p in [r"C:\Windows\explorer.exe", r"c:\WINDOWS\Explorer.EXE", r"C:/Windows//explorer.exe", r"\\?\C:\Windows\explorer.exe"] {
+        for p in [
+            r"C:\Windows\explorer.exe",
+            r"c:\WINDOWS\Explorer.EXE",
+            r"C:/Windows//explorer.exe",
+            r"\\?\C:\Windows\explorer.exe",
+        ] {
             let s = snap(&[p, r"C:\x\rustyfiles.exe"], &[]);
-            assert_eq!(ShellModeToken::check(&s, r"C:\Windows\").unwrap_err(), Refusal::ExplorerRunning, "{p}");
+            assert_eq!(
+                ShellModeToken::check(&s, r"C:\Windows\").unwrap_err(),
+                Refusal::ExplorerRunning,
+                "{p}"
+            );
         }
     }
 
     #[test]
     fn an_explorer_whose_path_cannot_be_read_is_refused_by_its_name() {
         let s = snap(&[r"C:\x\rustyfiles.exe"], &["Explorer.EXE"]);
-        assert_eq!(ShellModeToken::check(&s, r"C:\Windows").unwrap_err(), Refusal::ExplorerRunning);
+        assert_eq!(
+            ShellModeToken::check(&s, r"C:\Windows").unwrap_err(),
+            Refusal::ExplorerRunning
+        );
     }
 
     #[test]
@@ -87,7 +116,10 @@ mod tests {
 
     #[test]
     fn an_empty_process_list_is_no_answer_and_so_a_refusal() {
-        assert_eq!(ShellModeToken::check(&snap(&[], &[]), r"C:\Windows").unwrap_err(), Refusal::ProcessListUnreadable);
+        assert_eq!(
+            ShellModeToken::check(&snap(&[], &[]), r"C:\Windows").unwrap_err(),
+            Refusal::ProcessListUnreadable
+        );
     }
 
     #[test]

@@ -36,7 +36,10 @@ pub struct HostLaunch {
 /// What ended a wait.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Wait {
-    HostExited { pid: u32, code: i32 },
+    HostExited {
+        pid: u32,
+        code: i32,
+    },
     HostReady,
     /// The extra waitable (the escape chord's event) was signalled.
     Extra,

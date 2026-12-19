@@ -22,7 +22,10 @@ static MARKS: Mutex<Option<Marks>> = Mutex::new(None);
 /// A cut of `paths` is being put on the clipboard (or `None`: a copy, which ends an earlier cut's marks).
 pub fn cutting(paths: Option<&[PathBuf]>) {
     let mut m = MARKS.lock().unwrap_or_else(|e| e.into_inner());
-    *m = paths.map(|p| Marks { paths: p.iter().cloned().collect(), seq: None });
+    *m = paths.map(|p| Marks {
+        paths: p.iter().cloned().collect(),
+        seq: None,
+    });
 }
 
 /// The clipboard now holds the cut (called on the thread that wrote it, right after).
@@ -50,7 +53,11 @@ pub fn any() -> bool {
 
 /// Whether `path` is cut (call after [`any`]).
 pub fn is_cut(path: &Path) -> bool {
-    MARKS.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|m| m.paths.contains(path))
+    MARKS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        .is_some_and(|m| m.paths.contains(path))
 }
 
 /// Esc cancels a pending cut (issue 1927): the marks go, and the clipboard is emptied so a later paste cannot still
@@ -89,7 +96,9 @@ pub fn pasted(kind: Transfer, paths: &[PathBuf]) {
 /// The marks go if they are of a cut that `paths` were moved out of (an earlier cut of other items keeps its own).
 fn forget(paths: &[PathBuf]) {
     let mut m = MARKS.lock().unwrap_or_else(|e| e.into_inner());
-    if m.as_ref().is_some_and(|marks| paths.iter().any(|p| marks.paths.contains(p))) {
+    if m.as_ref()
+        .is_some_and(|marks| paths.iter().any(|p| marks.paths.contains(p)))
+    {
         *m = None;
     }
 }
@@ -99,7 +108,10 @@ fn forget(paths: &[PathBuf]) {
 /// thread, and one changed in between.
 fn empty_if_cut(paths: Vec<PathBuf>) {
     rf_win::sta::run_clipboard(move |owner| {
-        let clip = rf_win::clipboard::get_files(owner).map_err(|e| log::warn!("clipboard: {e:#}")).ok().flatten();
+        let clip = rf_win::clipboard::get_files(owner)
+            .map_err(|e| log::warn!("clipboard: {e:#}"))
+            .ok()
+            .flatten();
         if clip.is_some_and(|(clip, kind)| is_our_cut(&clip, kind, &paths))
             && let Err(e) = rf_win::clipboard::clear(owner)
         {
@@ -119,21 +131,56 @@ mod tests {
 
     #[test]
     fn only_the_same_files_to_be_moved_are_our_cut() {
-        let paths = vec![PathBuf::from(r"C:\a\one.txt"), PathBuf::from(r"C:\a\two.txt")];
+        let paths = vec![
+            PathBuf::from(r"C:\a\one.txt"),
+            PathBuf::from(r"C:\a\two.txt"),
+        ];
         assert!(is_our_cut(&paths, Transfer::Move, &paths));
-        assert!(is_our_cut(&paths.iter().rev().cloned().collect::<Vec<_>>(), Transfer::Move, &paths), "the order on the clipboard does not matter");
-        assert!(!is_our_cut(&paths, Transfer::Copy, &paths), "a copy is not a pending move");
-        assert!(!is_our_cut(&paths[..1], Transfer::Move, &paths), "fewer files are another cut");
-        assert!(!is_our_cut(&[PathBuf::from(r"C:\a\one.txt"), PathBuf::from(r"C:\b\three.txt")], Transfer::Move, &paths), "other files are another program's");
+        assert!(
+            is_our_cut(
+                &paths.iter().rev().cloned().collect::<Vec<_>>(),
+                Transfer::Move,
+                &paths
+            ),
+            "the order on the clipboard does not matter"
+        );
+        assert!(
+            !is_our_cut(&paths, Transfer::Copy, &paths),
+            "a copy is not a pending move"
+        );
+        assert!(
+            !is_our_cut(&paths[..1], Transfer::Move, &paths),
+            "fewer files are another cut"
+        );
+        assert!(
+            !is_our_cut(
+                &[
+                    PathBuf::from(r"C:\a\one.txt"),
+                    PathBuf::from(r"C:\b\three.txt")
+                ],
+                Transfer::Move,
+                &paths
+            ),
+            "other files are another program's"
+        );
     }
 
     #[test]
     fn a_pasted_cut_loses_its_marks_and_another_cut_keeps_them() {
-        let cut = vec![PathBuf::from(r"C:\a\one.txt"), PathBuf::from(r"C:\a\two.txt")];
+        let cut = vec![
+            PathBuf::from(r"C:\a\one.txt"),
+            PathBuf::from(r"C:\a\two.txt"),
+        ];
         cutting(Some(&cut));
         forget(&[PathBuf::from(r"C:\b\other.txt")]);
-        assert!(is_cut(&cut[0]), "a paste of other items leaves this cut as it was");
+        assert!(
+            is_cut(&cut[0]),
+            "a paste of other items leaves this cut as it was"
+        );
         forget(&cut);
-        assert!(!is_cut(&cut[0]) && !is_cut(&cut[1]), "once moved, the items are no longer drawn as cut");
+        assert!(
+            !is_cut(&cut[0]) && !is_cut(&cut[1]),
+            "once moved, the items are no longer drawn as cut"
+        );
     }
 }

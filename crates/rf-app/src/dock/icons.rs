@@ -19,18 +19,30 @@ pub const RETRY_AFTER: Duration = Duration::from_secs(6);
 
 enum State {
     /// Being loaded; `tries` counts the asks so far, this one included.
-    Loading { tries: u8 },
+    Loading {
+        tries: u8,
+    },
     Ready(Arc<RenderImage>),
     /// Was ready, but at a size that is not wanted any more (the dock's size or the display scale changed): still drawn, so the icon does
     /// not flash back to its letter, and to be asked for again.
     Stale(Arc<RenderImage>),
     /// A stale icon whose new bitmap is being loaded: still drawn until it arrives. `tries` counts the asks of the new bitmap so far.
-    Refreshing { img: Arc<RenderImage>, tries: u8 },
+    Refreshing {
+        img: Arc<RenderImage>,
+        tries: u8,
+    },
     /// The new bitmap of a stale icon could not be had: the old one is still drawn (it is of another size, so a little soft or
     /// enlarged), and the new one is asked for again after [`RETRY_AFTER`] while `tries` is below [`MAX_TRIES`].
-    RefreshFailed { img: Arc<RenderImage>, tries: u8, at: Instant },
+    RefreshFailed {
+        img: Arc<RenderImage>,
+        tries: u8,
+        at: Instant,
+    },
     /// The last ask failed. Asked again after [`RETRY_AFTER`] while `tries` is below [`MAX_TRIES`].
-    Missing { tries: u8, at: Instant },
+    Missing {
+        tries: u8,
+        at: Instant,
+    },
 }
 
 #[derive(Default)]
@@ -42,7 +54,12 @@ impl IconCache {
     /// The finished icon for this key (`plan::icon_key`), if there is one.
     pub fn get(&self, key: &str) -> Option<Arc<RenderImage>> {
         match self.map.get(key) {
-            Some(State::Ready(img) | State::Stale(img) | State::Refreshing { img, .. } | State::RefreshFailed { img, .. }) => Some(img.clone()),
+            Some(
+                State::Ready(img)
+                | State::Stale(img)
+                | State::Refreshing { img, .. }
+                | State::RefreshFailed { img, .. },
+            ) => Some(img.clone()),
             _ => None,
         }
     }
@@ -53,7 +70,8 @@ impl IconCache {
         match self.map.get(key) {
             Some(State::Stale(img)) => {
                 let img = img.clone();
-                self.map.insert(key.to_string(), State::Refreshing { img, tries: 1 });
+                self.map
+                    .insert(key.to_string(), State::Refreshing { img, tries: 1 });
                 return true;
             }
             Some(State::RefreshFailed { img, tries, at }) => {
@@ -61,17 +79,23 @@ impl IconCache {
                     return false;
                 }
                 let (img, tries) = (img.clone(), *tries + 1);
-                self.map.insert(key.to_string(), State::Refreshing { img, tries });
+                self.map
+                    .insert(key.to_string(), State::Refreshing { img, tries });
                 return true;
             }
             _ => {}
         }
         let tries = match self.map.get(key) {
             None => 0,
-            Some(State::Missing { tries, at }) if *tries < MAX_TRIES && now.saturating_duration_since(*at) >= RETRY_AFTER => *tries,
+            Some(State::Missing { tries, at })
+                if *tries < MAX_TRIES && now.saturating_duration_since(*at) >= RETRY_AFTER =>
+            {
+                *tries
+            }
             Some(_) => return false,
         };
-        self.map.insert(key.to_string(), State::Loading { tries: tries + 1 });
+        self.map
+            .insert(key.to_string(), State::Loading { tries: tries + 1 });
         true
     }
 
@@ -86,9 +110,18 @@ impl IconCache {
                 // the new size could not be had: the old bitmap is still a picture of the app (a little soft), better than the letter,
                 // and the new one is asked for again a few times - a hiccup of the shell or of a package folder must not leave the
                 // icon at the wrong size for good
-                let Some(State::Refreshing { img, tries }) = self.map.remove(key) else { return false };
+                let Some(State::Refreshing { img, tries }) = self.map.remove(key) else {
+                    return false;
+                };
                 if tries < MAX_TRIES {
-                    self.map.insert(key.to_string(), State::RefreshFailed { img, tries, at: now });
+                    self.map.insert(
+                        key.to_string(),
+                        State::RefreshFailed {
+                            img,
+                            tries,
+                            at: now,
+                        },
+                    );
                     true
                 } else {
                     self.map.insert(key.to_string(), State::Ready(img));
@@ -100,7 +133,8 @@ impl IconCache {
                     Some(State::Loading { tries }) => *tries,
                     _ => 1,
                 };
-                self.map.insert(key.to_string(), State::Missing { tries, at: now });
+                self.map
+                    .insert(key.to_string(), State::Missing { tries, at: now });
                 tries < MAX_TRIES
             }
         }
@@ -117,7 +151,11 @@ impl IconCache {
     pub fn mark_stale(&mut self) {
         let old = std::mem::take(&mut self.map);
         for (key, state) in old {
-            if let State::Ready(img) | State::Stale(img) | State::Refreshing { img, .. } | State::RefreshFailed { img, .. } = state {
+            if let State::Ready(img)
+            | State::Stale(img)
+            | State::Refreshing { img, .. }
+            | State::RefreshFailed { img, .. } = state
+            {
                 self.map.insert(key, State::Stale(img));
             }
         }
@@ -127,7 +165,12 @@ impl IconCache {
     /// [`mark_stale`](Self::mark_stale). False when it has no picture yet: the load on its way, or the next one, asks the shell anyway.
     pub fn mark_stale_key(&mut self, key: &str) -> bool {
         match self.map.remove(key) {
-            Some(State::Ready(img) | State::Stale(img) | State::Refreshing { img, .. } | State::RefreshFailed { img, .. }) => {
+            Some(
+                State::Ready(img)
+                | State::Stale(img)
+                | State::Refreshing { img, .. }
+                | State::RefreshFailed { img, .. },
+            ) => {
                 self.map.insert(key.to_string(), State::Stale(img));
                 true
             }
@@ -190,14 +233,23 @@ static LOADS: Mutex<Vec<((String, Vec<u32>), Weak<SharedLoad>)>> = Mutex::new(Ve
 /// again. The second return value is the load, to be held for [`SHARE_LINGER`] after the caller is done so that a dock that asks a
 /// moment later finds it; dropped, the pictures are freed. With `shared` false (one dock) this is [`load_levels`] and nothing is kept.
 /// Worker thread only.
-pub fn load_levels_shared(key: &str, srcs: &[IconSource], sizes: &[u32], shared: bool) -> (Option<Vec<rf_win::thumbs::Bgra>>, Option<Arc<SharedLoad>>) {
+pub fn load_levels_shared(
+    key: &str,
+    srcs: &[IconSource],
+    sizes: &[u32],
+    shared: bool,
+) -> (Option<Vec<rf_win::thumbs::Bgra>>, Option<Arc<SharedLoad>>) {
     if !shared {
         return (load_levels(srcs, sizes), None);
     }
     let load = {
         let mut loads = LOADS.lock().unwrap_or_else(|p| p.into_inner());
         loads.retain(|(_, w)| w.strong_count() > 0);
-        match loads.iter().find(|((k, s), _)| k == key && s == sizes).and_then(|(_, w)| w.upgrade()) {
+        match loads
+            .iter()
+            .find(|((k, s), _)| k == key && s == sizes)
+            .and_then(|(_, w)| w.upgrade())
+        {
             Some(load) => load,
             None => {
                 let load = Arc::new(SharedLoad::new());
@@ -214,7 +266,10 @@ pub fn load_levels_shared(key: &str, srcs: &[IconSource], sizes: &[u32], shared:
 /// Lets go of the loads of `key` that docks still hold for each other ([`SHARE_LINGER`]): what the icon shows has changed, and a dock
 /// that asks now must get a new picture, not the one made a moment ago.
 pub fn forget_shared(key: &str) {
-    LOADS.lock().unwrap_or_else(|p| p.into_inner()).retain(|((k, _), w)| k != key && w.strong_count() > 0);
+    LOADS
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .retain(|((k, _), w)| k != key && w.strong_count() > 0);
 }
 
 /// The set of pictures a [`load_levels`] gave, ready to draw. UI thread.
@@ -242,19 +297,33 @@ mod tests {
         let (b, load_b) = load_levels_shared("test-share-1", &[], &[44, 66], true);
         assert!(a.is_none() && b.is_none());
         let (load_a, load_b) = (load_a.expect("held"), load_b.expect("held"));
-        assert!(Arc::ptr_eq(&load_a, &load_b), "the second dock took the first one's load");
+        assert!(
+            Arc::ptr_eq(&load_a, &load_b),
+            "the second dock took the first one's load"
+        );
         // another size list (a monitor of another scale) or another icon is another load
         let (_, other_sizes) = load_levels_shared("test-share-1", &[], &[44, 88], true);
         let (_, other_icon) = load_levels_shared("test-share-2", &[], &[44, 66], true);
-        assert!(!Arc::ptr_eq(&load_a, &other_sizes.as_ref().expect("held").clone()));
-        assert!(!Arc::ptr_eq(&load_a, &other_icon.as_ref().expect("held").clone()));
+        assert!(!Arc::ptr_eq(
+            &load_a,
+            &other_sizes.as_ref().expect("held").clone()
+        ));
+        assert!(!Arc::ptr_eq(
+            &load_a,
+            &other_icon.as_ref().expect("held").clone()
+        ));
         // one dock alone keeps nothing
         let (_, alone) = load_levels_shared("test-share-1", &[], &[44, 66], false);
         assert!(alone.is_none());
         // a load nobody holds is gone: the list does not grow for ever
         drop((load_a, load_b, other_sizes, other_icon));
         let _ = load_levels_shared("test-share-3", &[], &[44], true);
-        let left = LOADS.lock().unwrap().iter().filter(|((k, _), _)| k.starts_with("test-share-1") || k.starts_with("test-share-2")).count();
+        let left = LOADS
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|((k, _), _)| k.starts_with("test-share-1") || k.starts_with("test-share-2"))
+            .count();
         assert_eq!(left, 0, "released loads are forgotten");
     }
 
@@ -262,10 +331,18 @@ mod tests {
     fn a_changed_icon_keeps_its_picture_until_the_new_one_is_there() {
         let mut c = IconCache::default();
         let t = Instant::now();
-        assert!(!c.mark_stale_key("bin"), "never asked for: nothing to ask again");
+        assert!(
+            !c.mark_stale_key("bin"),
+            "never asked for: nothing to ask again"
+        );
         assert!(c.start_loading("bin", t));
-        assert!(!c.mark_stale_key("bin"), "still loading: that load asks the shell anyway");
-        let img = Arc::new(RenderImage::new(vec![image::Frame::new(image::RgbaImage::new(1, 1))]));
+        assert!(
+            !c.mark_stale_key("bin"),
+            "still loading: that load asks the shell anyway"
+        );
+        let img = Arc::new(RenderImage::new(vec![image::Frame::new(
+            image::RgbaImage::new(1, 1),
+        )]));
         c.finish("bin", Some(img), t);
         assert!(c.start_loading("other", t));
         assert!(c.mark_stale_key("bin"));
@@ -280,7 +357,10 @@ mod tests {
         let held = held.expect("held");
         forget_shared("test-forget-1");
         let (_, next) = load_levels_shared("test-forget-1", &[], &[44], true);
-        assert!(!Arc::ptr_eq(&held, &next.expect("held")), "a new load, not the lingering one");
+        assert!(
+            !Arc::ptr_eq(&held, &next.expect("held")),
+            "a new load, not the lingering one"
+        );
     }
 
     #[test]
@@ -304,7 +384,10 @@ mod tests {
                 asks += 1;
                 let retry = c.finish("a", None, t);
                 assert_eq!(retry, asks < MAX_TRIES, "ask {asks}");
-                assert!(!c.start_loading("a", t), "not at once: the shell needs a moment");
+                assert!(
+                    !c.start_loading("a", t),
+                    "not at once: the shell needs a moment"
+                );
             }
             t += RETRY_AFTER;
         }
@@ -320,14 +403,21 @@ mod tests {
         assert!(c.finish("a", None, t));
         let later = t + RETRY_AFTER;
         assert!(c.start_loading("a", later));
-        let img = Arc::new(RenderImage::new(vec![image::Frame::new(image::RgbaImage::new(1, 1))]));
+        let img = Arc::new(RenderImage::new(vec![image::Frame::new(
+            image::RgbaImage::new(1, 1),
+        )]));
         assert!(!c.finish("a", Some(img), later));
         assert!(c.get("a").is_some());
-        assert!(!c.start_loading("a", later + RETRY_AFTER * 10), "a finished icon is not asked for again");
+        assert!(
+            !c.start_loading("a", later + RETRY_AFTER * 10),
+            "a finished icon is not asked for again"
+        );
     }
 
     fn picture() -> Arc<RenderImage> {
-        Arc::new(RenderImage::new(vec![image::Frame::new(image::RgbaImage::new(1, 1))]))
+        Arc::new(RenderImage::new(vec![image::Frame::new(
+            image::RgbaImage::new(1, 1),
+        )]))
     }
 
     #[test]
@@ -354,7 +444,10 @@ mod tests {
         let new = picture();
         assert!(!c.finish("a", Some(new.clone()), t));
         assert!(Arc::ptr_eq(&c.get("a").unwrap(), &new));
-        assert!(!c.start_loading("a", t + RETRY_AFTER * 10), "a finished icon is not asked for again");
+        assert!(
+            !c.start_loading("a", t + RETRY_AFTER * 10),
+            "a finished icon is not asked for again"
+        );
     }
 
     #[test]
@@ -367,7 +460,10 @@ mod tests {
         c.mark_stale();
         assert!(c.start_loading("a", t));
         assert!(c.finish("a", None, t), "the caller is told to look again");
-        assert!(Arc::ptr_eq(&c.get("a").unwrap(), &old), "the old picture stays on show");
+        assert!(
+            Arc::ptr_eq(&c.get("a").unwrap(), &old),
+            "the old picture stays on show"
+        );
         assert!(!c.start_loading("a", t), "not at once");
         t += RETRY_AFTER;
         assert!(c.start_loading("a", t), "after a while");
@@ -376,11 +472,15 @@ mod tests {
         let new = picture();
         assert!(!c.finish("a", Some(new.clone()), t));
         assert!(Arc::ptr_eq(&c.get("a").unwrap(), &new));
-        assert!(!c.start_loading("a", t + RETRY_AFTER * 10), "a finished icon is not asked for again");
+        assert!(
+            !c.start_loading("a", t + RETRY_AFTER * 10),
+            "a finished icon is not asked for again"
+        );
     }
 
     #[test]
-    fn an_icon_whose_new_size_never_comes_is_asked_for_a_few_times_and_then_left_with_the_old_picture() {
+    fn an_icon_whose_new_size_never_comes_is_asked_for_a_few_times_and_then_left_with_the_old_picture()
+     {
         let mut c = IconCache::default();
         let mut t = Instant::now();
         let old = picture();

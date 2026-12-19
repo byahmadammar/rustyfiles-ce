@@ -63,7 +63,11 @@ pub struct Request {
 /// (it names the button once, or not at all). Pure.
 pub fn folder_label_from(for_folder: &str, for_file: &str) -> String {
     let (folder, file) = (for_folder.trim(), for_file.trim());
-    if folder.is_empty() || folder == file { String::new() } else { folder.to_string() }
+    if folder.is_empty() || folder == file {
+        String::new()
+    } else {
+        folder.to_string()
+    }
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, Default)]
@@ -78,8 +82,15 @@ pub struct Response {
 }
 
 /// Returns `<PortableRoot>\data` when `dir` is `<PortableRoot>\current` and `<PortableRoot>\.portable` exists.
-pub fn portable_data_dir_for_dir(dir: &std::path::Path, is_file: &dyn Fn(&std::path::Path) -> bool) -> Option<std::path::PathBuf> {
-    if !dir.file_name()?.to_string_lossy().eq_ignore_ascii_case("current") {
+pub fn portable_data_dir_for_dir(
+    dir: &std::path::Path,
+    is_file: &dyn Fn(&std::path::Path) -> bool,
+) -> Option<std::path::PathBuf> {
+    if !dir
+        .file_name()?
+        .to_string_lossy()
+        .eq_ignore_ascii_case("current")
+    {
         return None;
     }
     let root = dir.parent()?;
@@ -98,7 +109,11 @@ pub fn windows_apps_path() -> Option<std::path::PathBuf> {
     {
         return Some(portable.join(WINDOWS_APPS_FILE));
     }
-    std::env::var_os("LOCALAPPDATA").map(|base| std::path::PathBuf::from(base).join("RustyFilesCE").join(WINDOWS_APPS_FILE))
+    std::env::var_os("LOCALAPPDATA").map(|base| {
+        std::path::PathBuf::from(base)
+            .join("RustyFilesCE")
+            .join(WINDOWS_APPS_FILE)
+    })
 }
 
 pub const WINDOWS_APPS_FILE: &str = "dialog-windows-apps.txt";
@@ -106,12 +121,19 @@ pub const WINDOWS_APPS_FILE: &str = "dialog-windows-apps.txt";
 /// Whether the list file's text names `exe` (any case; blank lines and lines starting with '#' are not names). Pure.
 pub fn windows_app_listed(text: &str, exe: &str) -> bool {
     let exe = exe.trim();
-    !exe.is_empty() && text.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')).any(|l| l.eq_ignore_ascii_case(exe))
+    !exe.is_empty()
+        && text
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty() && !l.starts_with('#'))
+            .any(|l| l.eq_ignore_ascii_case(exe))
 }
 
 /// The list file's text for these programs.
 pub fn windows_apps_text(apps: &[String]) -> String {
-    let mut out = String::from("# Programs whose Open / Save windows stay Windows' own. Written by rustyfiles from Settings > Advanced.\n");
+    let mut out = String::from(
+        "# Programs whose Open / Save windows stay Windows' own. Written by rustyfiles from Settings > Advanced.\n",
+    );
     for a in apps {
         out.push_str(a.trim());
         out.push('\n');
@@ -131,17 +153,24 @@ pub fn read_msg<T: for<'a> Deserialize<'a>>(r: &mut impl Read) -> std::io::Resul
     r.read_exact(&mut len)?;
     let len = u32::from_le_bytes(len) as usize;
     if len > 16 << 20 {
-        return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, "message too large"));
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "message too large",
+        ));
     }
     let mut body = vec![0u8; len];
     r.read_exact(&mut body)?;
-    serde_json::from_slice(&body).map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))
+    serde_json::from_slice(&body)
+        .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))
 }
 
 /// Does `name` match one of the patterns of `spec` ("*.txt;*.md", "*.*", "*")?
 pub fn matches(spec: &str, name: &str) -> bool {
     let name = name.to_lowercase();
-    spec.split(';').map(|p| p.trim().to_lowercase()).filter(|p| !p.is_empty()).any(|p| glob(&p, &name))
+    spec.split(';')
+        .map(|p| p.trim().to_lowercase())
+        .filter(|p| !p.is_empty())
+        .any(|p| glob(&p, &name))
 }
 
 fn glob(p: &str, s: &str) -> bool {
@@ -175,7 +204,11 @@ fn glob(p: &str, s: &str) -> bool {
 
 /// The first concrete extension of a spec ("*.txt;*.md" -> "txt"), for adding to saved names.
 pub fn first_ext(spec: &str) -> Option<String> {
-    spec.split(';').map(str::trim).find_map(|p| p.strip_prefix("*.").filter(|e| !e.is_empty() && !e.contains(['*', '?'])).map(str::to_string))
+    spec.split(';').map(str::trim).find_map(|p| {
+        p.strip_prefix("*.")
+            .filter(|e| !e.is_empty() && !e.contains(['*', '?']))
+            .map(str::to_string)
+    })
 }
 
 /// How one pick ends, as the dialog's `Show` sees it.
@@ -215,8 +248,14 @@ pub fn pick_end(answer: Option<&Response>, refused: bool) -> PickEnd {
 /// for a folder that has gone (a drive that is not connected, a folder deleted since the app remembered it) instead of failing to
 /// open. Windows' own dialog does the same (issue 589). `is_dir` is the disk's answer, given as an argument so that a test needs no
 /// real folders.
-pub fn nearest_existing_folder(folder: &std::path::Path, is_dir: &dyn Fn(&std::path::Path) -> bool) -> Option<std::path::PathBuf> {
-    folder.ancestors().find(|a| !a.as_os_str().is_empty() && is_dir(a)).map(std::path::Path::to_path_buf)
+pub fn nearest_existing_folder(
+    folder: &std::path::Path,
+    is_dir: &dyn Fn(&std::path::Path) -> bool,
+) -> Option<std::path::PathBuf> {
+    folder
+        .ancestors()
+        .find(|a| !a.as_os_str().is_empty() && is_dir(a))
+        .map(std::path::Path::to_path_buf)
 }
 
 #[cfg(test)]
@@ -228,8 +267,14 @@ mod tests {
         assert!(super::windows_app_listed(&text, "myapp.exe"));
         assert!(super::windows_app_listed(&text, "OTHER.EXE"));
         assert!(!super::windows_app_listed(&text, "notepad.exe"));
-        assert!(!super::windows_app_listed(&text, ""), "an app that did not say its name is never listed");
-        assert!(!super::windows_app_listed("# myapp.exe\n", "myapp.exe"), "a comment is not a name");
+        assert!(
+            !super::windows_app_listed(&text, ""),
+            "an app that did not say its name is never listed"
+        );
+        assert!(
+            !super::windows_app_listed("# myapp.exe\n", "myapp.exe"),
+            "a comment is not a name"
+        );
     }
 
     use super::*;
@@ -279,7 +324,11 @@ mod tests {
             let _ = super::read_msg::<Response>(&mut bytes.as_slice());
         }
         let mut wrong_shape = Vec::new();
-        super::write_msg(&mut wrong_shape, &serde_json::json!({ "mode": 7, "paths": "x" })).unwrap();
+        super::write_msg(
+            &mut wrong_shape,
+            &serde_json::json!({ "mode": 7, "paths": "x" }),
+        )
+        .unwrap();
         assert!(super::read_msg::<Response>(&mut wrong_shape.as_slice()).is_err());
         let huge = (u32::MAX).to_le_bytes();
         assert!(super::read_msg::<Request>(&mut huge.as_slice()).is_err());
@@ -287,7 +336,16 @@ mod tests {
 
     #[test]
     fn round_trip() {
-        let r = Request { mode: Mode::Save, title: "Kaydet".into(), filters: vec![Filter { name: "Metin".into(), spec: "*.txt".into() }], filter_index: 1, ..Default::default() };
+        let r = Request {
+            mode: Mode::Save,
+            title: "Kaydet".into(),
+            filters: vec![Filter {
+                name: "Metin".into(),
+                spec: "*.txt".into(),
+            }],
+            filter_index: 1,
+            ..Default::default()
+        };
         let mut buf = Vec::new();
         write_msg(&mut buf, &r).unwrap();
         assert_eq!(read_msg::<Request>(&mut buf.as_slice()).unwrap(), r);
@@ -298,15 +356,50 @@ mod tests {
     /// all, never a cancel that drops the selection.
     #[test]
     fn a_cancel_is_only_the_users_dismissal() {
-        let picked = Response { ok: true, paths: vec![r"C:\Users\me\a.txt".into()], filter_index: 1, windows: false };
+        let picked = Response {
+            ok: true,
+            paths: vec![r"C:\Users\me\a.txt".into()],
+            filter_index: 1,
+            windows: false,
+        };
         assert_eq!(pick_end(Some(&picked), false), PickEnd::Taken);
-        assert_eq!(pick_end(Some(&picked), true), PickEnd::Refused, "OnFileOk refused it: asked again, not cancelled");
-        let empty = Response { paths: Vec::new(), ..picked.clone() };
-        assert_eq!(pick_end(Some(&empty), false), PickEnd::Windows, "a success with no path is no answer, not a cancel");
-        let cancelled = Response { ok: false, paths: Vec::new(), filter_index: 1, windows: false };
+        assert_eq!(
+            pick_end(Some(&picked), true),
+            PickEnd::Refused,
+            "OnFileOk refused it: asked again, not cancelled"
+        );
+        let empty = Response {
+            paths: Vec::new(),
+            ..picked.clone()
+        };
+        assert_eq!(
+            pick_end(Some(&empty), false),
+            PickEnd::Windows,
+            "a success with no path is no answer, not a cancel"
+        );
+        let cancelled = Response {
+            ok: false,
+            paths: Vec::new(),
+            filter_index: 1,
+            windows: false,
+        };
         assert_eq!(pick_end(Some(&cancelled), false), PickEnd::Cancelled);
-        assert_eq!(pick_end(None, false), PickEnd::Windows, "no answer: Windows' dialog");
-        assert_eq!(pick_end(Some(&Response { windows: true, ..Default::default() }), false), PickEnd::Windows, "the user chose Windows' dialog");
+        assert_eq!(
+            pick_end(None, false),
+            PickEnd::Windows,
+            "no answer: Windows' dialog"
+        );
+        assert_eq!(
+            pick_end(
+                Some(&Response {
+                    windows: true,
+                    ..Default::default()
+                }),
+                false
+            ),
+            PickEnd::Windows,
+            "the user chose Windows' dialog"
+        );
     }
 
     #[test]
@@ -326,9 +419,19 @@ mod tests {
     fn a_folder_that_is_gone_starts_in_the_nearest_one_that_exists() {
         use std::path::{Path, PathBuf};
         let existing = |p: &Path| matches!(p.to_str(), Some("a") | Some("a/b"));
-        assert_eq!(nearest_existing_folder(Path::new("a/b/c/d"), &existing), Some(PathBuf::from("a/b")));
-        assert_eq!(nearest_existing_folder(Path::new("a/b"), &existing), Some(PathBuf::from("a/b")));
-        assert_eq!(nearest_existing_folder(Path::new("x/y"), &existing), None, "nothing above it exists");
+        assert_eq!(
+            nearest_existing_folder(Path::new("a/b/c/d"), &existing),
+            Some(PathBuf::from("a/b"))
+        );
+        assert_eq!(
+            nearest_existing_folder(Path::new("a/b"), &existing),
+            Some(PathBuf::from("a/b"))
+        );
+        assert_eq!(
+            nearest_existing_folder(Path::new("x/y"), &existing),
+            None,
+            "nothing above it exists"
+        );
         assert_eq!(nearest_existing_folder(Path::new(""), &existing), None);
     }
 }

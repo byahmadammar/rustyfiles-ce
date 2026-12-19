@@ -50,7 +50,13 @@ pub struct HoverTipMachine<K> {
 
 impl<K> Default for HoverTipMachine<K> {
     fn default() -> Self {
-        Self { shown: None, dwell: None, leave_due: None, on_item: None, suppressed: None }
+        Self {
+            shown: None,
+            dwell: None,
+            leave_due: None,
+            on_item: None,
+            suppressed: None,
+        }
     }
 }
 
@@ -66,7 +72,11 @@ impl<K: Clone + PartialEq> HoverTipMachine<K> {
     fn hide(&mut self) -> TipOutput<K> {
         self.dwell = None;
         self.leave_due = None;
-        if self.shown.take().is_some() { TipOutput::Hide } else { TipOutput::Nothing }
+        if self.shown.take().is_some() {
+            TipOutput::Hide
+        } else {
+            TipOutput::Nothing
+        }
     }
 
     pub fn dismiss(&mut self) -> TipOutput<K> {
@@ -81,7 +91,11 @@ impl<K: Clone + PartialEq> HoverTipMachine<K> {
                 self.hide()
             }
             TipInput::Leave(k) => {
-                if self.on_item.as_ref() == Some(&k) { self.input(now_ms, TipInput::Item(None)) } else { TipOutput::Nothing }
+                if self.on_item.as_ref() == Some(&k) {
+                    self.input(now_ms, TipInput::Item(None))
+                } else {
+                    TipOutput::Nothing
+                }
             }
             TipInput::Item(k) => {
                 self.on_item = k.clone();
@@ -176,18 +190,37 @@ fn text_units(s: &str) -> usize {
 }
 
 /// Logical size `(width, height)` for `item_tip_card` plus card padding and border.
-pub fn estimate_card_size(title: &str, rows: &[(&'static str, String)], has_git: bool) -> (f32, f32) {
-    let longest_row = rows.iter().map(|(l, v)| text_units(l) + text_units(v) + 4).max().unwrap_or(0);
+pub fn estimate_card_size(
+    title: &str,
+    rows: &[(&'static str, String)],
+    has_git: bool,
+) -> (f32, f32) {
+    let longest_row = rows
+        .iter()
+        .map(|(l, v)| text_units(l) + text_units(v) + 4)
+        .max()
+        .unwrap_or(0);
     let chars = text_units(title).max(longest_row);
     let w = (chars as f32 * 7.2 + 44.0).clamp(220.0, 360.0);
-    let title_lines = ((text_units(title) as f32 * 7.8) / (w - 36.0)).ceil().clamp(1.0, 3.0);
+    let title_lines = ((text_units(title) as f32 * 7.8) / (w - 36.0))
+        .ceil()
+        .clamp(1.0, 3.0);
     let row_count = rows.len() + usize::from(has_git);
     // A long value (a folder's path) wraps in its column and the card must be as tall as that: the window was made one line a
     // row high and the path's second line was cut off (Discord, 2026-12-09, a Russian card). The value column is the card's width
     // less its padding, the label column (TIP_LABEL_W) and the gap; text_xs runs about 6.8 px a character, wider for Cyrillic.
     let value_w = (w - 24.0 - 96.0 - 12.0).max(60.0);
-    let wrapped: f32 = rows.iter().map(|(_, v)| ((text_units(v) as f32 * 6.8) / value_w).ceil().max(1.0) - 1.0).sum();
-    let h = 20.0 + title_lines * 20.0 + if row_count > 0 { 17.0 + row_count as f32 * 20.0 + wrapped * 16.0 } else { 0.0 };
+    let wrapped: f32 = rows
+        .iter()
+        .map(|(_, v)| ((text_units(v) as f32 * 6.8) / value_w).ceil().max(1.0) - 1.0)
+        .sum();
+    let h = 20.0
+        + title_lines * 20.0
+        + if row_count > 0 {
+            17.0 + row_count as f32 * 20.0 + wrapped * 16.0
+        } else {
+            0.0
+        };
     (w, h.max(44.0))
 }
 
@@ -210,7 +243,12 @@ pub fn place_tip(cursor: (i32, i32), size_logical: (f32, f32), scale: f32, work:
     let max_top = (work.bottom - h).max(work.top);
     left = left.clamp(work.left, max_left);
     top = top.clamp(work.top, max_top);
-    Rect { left, top, right: left + w, bottom: top + h }
+    Rect {
+        left,
+        top,
+        right: left + w,
+        bottom: top + h,
+    }
 }
 
 pub type ItemTipKey = (isize, String);
@@ -298,15 +336,23 @@ pub fn update_media(path: &PathBuf, media: Vec<(&'static str, String)>, cx: &mut
     {
         d.media = media.clone();
     }
-    let Some(h) = cx.try_global::<HoverTipHost>() else { return };
+    let Some(h) = cx.try_global::<HoverTipHost>() else {
+        return;
+    };
     if !h.shown {
         return;
     }
-    let Some(mut data) = h.shown_data.clone().filter(|d| d.path.as_ref() == Some(path)) else {
+    let Some(mut data) = h
+        .shown_data
+        .clone()
+        .filter(|d| d.path.as_ref() == Some(path))
+    else {
         return;
     };
     data.media = media;
-    let Some(key) = h.machine.shown().cloned() else { return };
+    let Some(key) = h.machine.shown().cloned() else {
+        return;
+    };
     host_g(cx).shown_data = Some(data);
     cx.defer(move |cx| show_now(key, true, cx));
 }
@@ -322,15 +368,23 @@ pub fn update_folder_size(path: &PathBuf, size: Option<String>, cx: &mut App) {
     {
         d.folder_size = size.clone();
     }
-    let Some(h) = cx.try_global::<HoverTipHost>() else { return };
+    let Some(h) = cx.try_global::<HoverTipHost>() else {
+        return;
+    };
     if !h.shown {
         return;
     }
-    let Some(mut data) = h.shown_data.clone().filter(|d| d.path.as_ref() == Some(path) && d.folder_size != size) else {
+    let Some(mut data) = h
+        .shown_data
+        .clone()
+        .filter(|d| d.path.as_ref() == Some(path) && d.folder_size != size)
+    else {
         return;
     };
     data.folder_size = size;
-    let Some(key) = h.machine.shown().cloned() else { return };
+    let Some(key) = h.machine.shown().cloned() else {
+        return;
+    };
     host_g(cx).shown_data = Some(data);
     cx.defer(move |cx| show_now(key, true, cx));
 }
@@ -381,7 +435,9 @@ fn act(out: TipOutput<ItemTipKey>, cx: &mut App) {
         }
         TipOutput::Hide => {
             cx.spawn(async move |cx| {
-                let Some((handle, hwnd)) = cx.update(hide_begin) else { return };
+                let Some((handle, hwnd)) = cx.update(hide_begin) else {
+                    return;
+                };
                 geo::hide(hwnd);
                 cx.update(|cx| {
                     let _ = handle.update(cx, |v, _, cx| v.on_hidden(cx));
@@ -396,12 +452,17 @@ fn act(out: TipOutput<ItemTipKey>, cx: &mut App) {
 fn rearm(cx: &mut App) {
     let (due, now) = {
         let host = host_g(cx);
-        (host.machine.deadline(), host.t0.elapsed().as_millis() as u64)
+        (
+            host.machine.deadline(),
+            host.t0.elapsed().as_millis() as u64,
+        )
     };
     let timer = due.map(|due| {
         let wait = due.saturating_sub(now);
         cx.spawn(async move |cx| {
-            cx.background_executor().timer(Duration::from_millis(wait)).await;
+            cx.background_executor()
+                .timer(Duration::from_millis(wait))
+                .await;
             cx.update(tick);
         })
     });
@@ -409,7 +470,9 @@ fn rearm(cx: &mut App) {
 }
 
 fn tick(cx: &mut App) {
-    let Some(host) = cx.try_global::<HoverTipHost>() else { return };
+    let Some(host) = cx.try_global::<HoverTipHost>() else {
+        return;
+    };
     let now = host.t0.elapsed().as_millis() as u64;
     let out = cx.global_mut::<HoverTipHost>().machine.tick(now);
     act(out, cx);
@@ -417,13 +480,19 @@ fn tick(cx: &mut App) {
 }
 
 fn ensure_window(data: &ItemTipData, cx: &mut App) -> Option<(WindowHandle<HoverTipView>, isize)> {
-    if let Some(m) = cx.try_global::<HoverTipHost>().and_then(|h| h.made.as_ref()).cloned()
+    if let Some(m) = cx
+        .try_global::<HoverTipHost>()
+        .and_then(|h| h.made.as_ref())
+        .cloned()
         && m.handle.update(cx, |_, _, _| ()).is_ok()
     {
         return Some((m.handle, m.hwnd));
     }
     let opts = WindowOptions {
-        window_bounds: Some(WindowBounds::Windowed(Bounds::new(point(px(0.), px(0.)), size(px(260.), px(120.))))),
+        window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+            point(px(0.), px(0.)),
+            size(px(260.), px(120.)),
+        ))),
         display_id: data.display,
         titlebar: None,
         focus: false,
@@ -435,7 +504,9 @@ fn ensure_window(data: &ItemTipData, cx: &mut App) -> Option<(WindowHandle<Hover
         window_background: WindowBackgroundAppearance::Transparent,
         ..Default::default()
     };
-    let handle = cx.open_window_sync(opts, move |_, cx| cx.new(|_| HoverTipView::new())).ok()?;
+    let handle = cx
+        .open_window_sync(opts, move |_, cx| cx.new(|_| HoverTipView::new()))
+        .ok()?;
     let hwnd = handle
         .update(cx, |_, window, _| crate::look::window::hwnd_of(window))
         .ok()
@@ -450,12 +521,17 @@ fn ensure_window(data: &ItemTipData, cx: &mut App) -> Option<(WindowHandle<Hover
 
 impl Clone for Made {
     fn clone(&self) -> Self {
-        Self { handle: self.handle, hwnd: self.hwnd }
+        Self {
+            handle: self.handle,
+            hwnd: self.hwnd,
+        }
     }
 }
 
 fn show_now(key: ItemTipKey, is_swap: bool, cx: &mut App) {
-    let Some(h) = cx.try_global::<HoverTipHost>() else { return };
+    let Some(h) = cx.try_global::<HoverTipHost>() else {
+        return;
+    };
     if h.machine.shown() != Some(&key) {
         return;
     }
@@ -476,13 +552,20 @@ fn show_now(key: ItemTipKey, is_swap: bool, cx: &mut App) {
         dismiss(cx);
         return;
     }
-    let Some((handle, hwnd)) = ensure_window(&data, cx) else { return };
+    let Some((handle, hwnd)) = ensure_window(&data, cx) else {
+        return;
+    };
     let Some(cursor) = geo::cursor() else {
         dismiss(cx);
         return;
     };
     let rows = match data.path.as_ref() {
-        Some(p) => crate::preview::item_property_rows(p, &data.entry, data.folder_size.clone(), &data.media),
+        Some(p) => crate::preview::item_property_rows(
+            p,
+            &data.entry,
+            data.folder_size.clone(),
+            &data.media,
+        ),
         None => Vec::new(),
     };
     let size_logical = estimate_card_size(data.entry.shown(), &rows, data.git.is_some());
@@ -499,13 +582,18 @@ fn show_now(key: ItemTipKey, is_swap: bool, cx: &mut App) {
     if !is_swap && let (Some(list), Some(path)) = (data.measure.clone(), data.path.clone()) {
         let _ = list.update(cx, |v, cx| v.hover_card_opened(&path, cx));
     }
-    let _ = handle.update(cx, |v, _, cx| v.set_data(data, size_logical.0, generation, cx));
+    let _ = handle.update(cx, |v, _, cx| {
+        v.set_data(data, size_logical.0, generation, cx)
+    });
     cx.spawn(async move |cx| {
         // Wait for a frame every time so the new item is laid out before the window is moved and resized.
         let _ = handle.update(cx, |_, window, _| window.refresh());
-        cx.background_executor().timer(Duration::from_millis(17)).await;
+        cx.background_executor()
+            .timer(Duration::from_millis(17))
+            .await;
         if cx.update(|cx| {
-            cx.try_global::<HoverTipHost>().is_none_or(|h| h.generation != generation)
+            cx.try_global::<HoverTipHost>()
+                .is_none_or(|h| h.generation != generation)
                 || crate::fluent_menu::is_open(cx)
                 || rf_win::dock::foreground_root() != owner_hwnd
         }) {
@@ -513,7 +601,10 @@ fn show_now(key: ItemTipKey, is_swap: bool, cx: &mut App) {
         }
         // Measured, not estimated: wrapped values (a long Location path) made the estimated window too short and cut
         // the last row (Git).
-        let measured = handle.update(cx, |v, _, _| v.measured(generation)).ok().flatten();
+        let measured = handle
+            .update(cx, |v, _, _| v.measured(generation))
+            .ok()
+            .flatten();
         let h = measured.map_or(size_logical.1, window_height_for);
         let rect = place_tip(cursor, (size_logical.0, h), scale, work);
         rf_win::window::set_dark_mode(hwnd, dark);
@@ -523,12 +614,26 @@ fn show_now(key: ItemTipKey, is_swap: bool, cx: &mut App) {
             rf_win::window::set_cloaked(hwnd, true);
             geo::show_at(hwnd, rect);
             let _ = handle.update(cx, |_, window, _| window.refresh());
-            cx.background_executor().timer(Duration::from_millis(34)).await;
-            let after = handle.update(cx, |v, _, _| v.measured(generation)).ok().flatten();
+            cx.background_executor()
+                .timer(Duration::from_millis(34))
+                .await;
+            let after = handle
+                .update(cx, |v, _, _| v.measured(generation))
+                .ok()
+                .flatten();
             let (same_generation, current) = cx.update(|cx| {
-                cx.try_global::<HoverTipHost>().map_or((false, false), |h| (h.generation == generation, h.generation == generation && h.shown))
+                cx.try_global::<HoverTipHost>().map_or((false, false), |h| {
+                    (
+                        h.generation == generation,
+                        h.generation == generation && h.shown,
+                    )
+                })
             });
-            if let Some(m) = after.filter(|_| current).map(window_height_for).filter(|m| (m - h).abs() >= 1.0) {
+            if let Some(m) = after
+                .filter(|_| current)
+                .map(window_height_for)
+                .filter(|m| (m - h).abs() >= 1.0)
+            {
                 geo::show_at(hwnd, place_tip(cursor, (size_logical.0, m), scale, work));
             }
             // A newer show owns the window and uncloaks it itself; a dismissed tip is hidden anyway.
@@ -582,7 +687,9 @@ fn start_looking(generation: u64, owner_hwnd: isize, cx: &mut App) {
 }
 
 fn look_once(generation: u64, owner_hwnd: isize, cx: &mut App) -> bool {
-    let Some(h) = cx.try_global::<HoverTipHost>() else { return false };
+    let Some(h) = cx.try_global::<HoverTipHost>() else {
+        return false;
+    };
     if !h.shown || h.generation != generation {
         return false;
     }
@@ -613,7 +720,12 @@ pub struct HoverTipView {
 
 impl HoverTipView {
     fn new() -> Self {
-        Self { data: None, tip_w: 220.0, generation: 0, probe: Rc::new(Cell::new(None)) }
+        Self {
+            data: None,
+            tip_w: 220.0,
+            generation: 0,
+            probe: Rc::new(Cell::new(None)),
+        }
     }
 
     fn set_data(&mut self, data: ItemTipData, tip_w: f32, generation: u64, cx: &mut Context<Self>) {
@@ -626,7 +738,10 @@ impl HoverTipView {
 
     /// The content height measured for `generation`, if the card was laid out for that item already.
     fn measured(&self, generation: u64) -> Option<f32> {
-        self.probe.get().filter(|(g, _)| *g == generation).map(|(_, h)| h)
+        self.probe
+            .get()
+            .filter(|(g, _)| *g == generation)
+            .map(|(_, h)| h)
     }
 
     fn on_hidden(&mut self, cx: &mut Context<Self>) {
@@ -641,7 +756,16 @@ impl Render for HoverTipView {
             return div().size_full().into_any_element();
         };
         let p = Palette::for_window(window);
-        let card = crate::folder_view::item_tip_card(&d.entry, d.path.as_ref(), d.folder_size.clone(), &d.media, d.git, &p, window, self.tip_w);
+        let card = crate::folder_view::item_tip_card(
+            &d.entry,
+            d.path.as_ref(),
+            d.folder_size.clone(),
+            &d.media,
+            d.git,
+            &p,
+            window,
+            self.tip_w,
+        );
         let probe = self.probe.clone();
         let generation = self.generation;
         // The fixed width (window width minus padding and border) makes the measured height the one the final window gets,
@@ -686,18 +810,35 @@ mod tests {
         assert_eq!(super::text_units("ab"), 2);
         assert_eq!(super::text_units("文件"), 4);
         let (latin, _) = super::estimate_card_size("abcdefghijklmnopqrst", &[], false);
-        let (chinese, _) = super::estimate_card_size("文件夹文件夹文件夹文件夹文件夹文件夹文件夹", &[], false);
+        let (chinese, _) =
+            super::estimate_card_size("文件夹文件夹文件夹文件夹文件夹文件夹文件夹", &[], false);
         assert!(chinese > latin);
     }
 
-    use super::{DWELL_MS as D, HoverTipMachine, Rect, TipInput, TipOutput, estimate_card_size, place_tip};
+    use super::{
+        DWELL_MS as D, HoverTipMachine, Rect, TipInput, TipOutput, estimate_card_size, place_tip,
+    };
 
     #[test]
     fn a_long_path_makes_the_card_taller() {
-        let short = estimate_card_size("resources", &[("Тип", "Папка".into()), ("Расположение", r"C:\Cloud".into())], false);
+        let short = estimate_card_size(
+            "resources",
+            &[
+                ("Тип", "Папка".into()),
+                ("Расположение", r"C:\Cloud".into()),
+            ],
+            false,
+        );
         let long = estimate_card_size(
             "resources",
-            &[("Тип", "Папка".into()), ("Расположение", r"C:\Cloud\Yandex.Disk\Protocol2077\CFxOwl\txData\resources\more\and\more".into())],
+            &[
+                ("Тип", "Папка".into()),
+                (
+                    "Расположение",
+                    r"C:\Cloud\Yandex.Disk\Protocol2077\CFxOwl\txData\resources\more\and\more"
+                        .into(),
+                ),
+            ],
             false,
         );
         assert!(long.1 >= short.1 + 16.0, "{short:?} {long:?}");
@@ -788,7 +929,12 @@ mod tests {
 
     #[test]
     fn place_tip_flips_and_clamps_within_monitor_work_area() {
-        let work = Rect { left: 1920, top: 0, right: 3840, bottom: 1040 };
+        let work = Rect {
+            left: 1920,
+            top: 0,
+            right: 3840,
+            bottom: 1040,
+        };
         let r = place_tip((3800, 1020), (300.0, 140.0), 1.0, work);
         assert!(r.right <= work.right && r.left >= work.left);
         assert!(r.bottom <= work.bottom && r.top >= work.top);

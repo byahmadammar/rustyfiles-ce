@@ -172,7 +172,11 @@ impl HashPanel {
     }
 
     fn values(&self) -> Option<[&str; 6]> {
-        self.hashes.as_ref().map(|h| [&*h.md5, &*h.sha1, &*h.sha256, &*h.sha384, &*h.sha512, &*h.crc32])
+        self.hashes.as_ref().map(|h| {
+            [
+                &*h.md5, &*h.sha1, &*h.sha256, &*h.sha384, &*h.sha512, &*h.crc32,
+            ]
+        })
     }
 
     fn ensure_inputs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -180,12 +184,16 @@ impl HashPanel {
             return;
         }
         for _ in 0..ALGOS.len() {
-            let input = cx.new(|cx| InputState::new(window, cx).placeholder(crate::t!("Karşılaştır: hash yapıştır")));
-            self._subs.push(cx.subscribe_in(&input, window, |_, _, ev: &InputEvent, _, cx| {
-                if matches!(ev, InputEvent::Change) {
-                    cx.notify();
-                }
-            }));
+            let input = cx.new(|cx| {
+                InputState::new(window, cx).placeholder(crate::t!("Karşılaştır: hash yapıştır"))
+            });
+            self._subs.push(
+                cx.subscribe_in(&input, window, |_, _, ev: &InputEvent, _, cx| {
+                    if matches!(ev, InputEvent::Change) {
+                        cx.notify();
+                    }
+                }),
+            );
             self.compare.push(input);
         }
     }
@@ -194,7 +202,9 @@ impl HashPanel {
         cx.write_to_clipboard(ClipboardItem::new_string(text));
         self.copied = Some(i);
         self._copy_task = Some(cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(Duration::from_millis(1500)).await;
+            cx.background_executor()
+                .timer(Duration::from_millis(1500))
+                .await;
             let _ = this.update(cx, |v, cx| {
                 v.copied = None;
                 cx.notify();
@@ -209,12 +219,18 @@ impl HashPanel {
 /// one has its extra characters marked as different. (A Discord request: say WHERE it differs, not only that it does.)
 fn diff_marks(computed: &str, typed: &str) -> Vec<(Option<char>, bool)> {
     let (a, b): (Vec<char>, Vec<char>) = (computed.chars().collect(), typed.chars().collect());
-    (0..a.len().max(b.len())).map(|i| (b.get(i).copied(), a.get(i) != b.get(i))).collect()
+    (0..a.len().max(b.len()))
+        .map(|i| (b.get(i).copied(), a.get(i) != b.get(i)))
+        .collect()
 }
 
 /// Lowercases and strips whitespace / `0x` so pasted hashes compare cleanly.
 fn normalize(s: &str) -> String {
-    let t: String = s.chars().filter(|c| !c.is_whitespace()).collect::<String>().to_lowercase();
+    let t: String = s
+        .chars()
+        .filter(|c| !c.is_whitespace())
+        .collect::<String>()
+        .to_lowercase();
     t.strip_prefix("0x").map(str::to_string).unwrap_or(t)
 }
 
@@ -225,7 +241,11 @@ impl Render for HashPanel {
         let green: Hsla = rgb(GREEN).into();
         let name = rf_core::history::display_name(&self.path);
 
-        let frac = if self.total > 0 { (self.done as f32 / self.total as f32).clamp(0., 1.) } else { 0. };
+        let frac = if self.total > 0 {
+            (self.done as f32 / self.total as f32).clamp(0., 1.)
+        } else {
+            0.
+        };
         let running = self.phase == Phase::Running;
 
         let header = v_flex()
@@ -239,7 +259,12 @@ impl Render for HashPanel {
                     .whitespace_nowrap()
                     .child(name),
             )
-            .child(div().text_xs().text_color(p.text_secondary).child(format::size(self.total)));
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(p.text_secondary)
+                    .child(format::size(self.total)),
+            );
 
         let status: AnyElement = match &self.phase {
             Phase::Running => v_flex()
@@ -255,9 +280,17 @@ impl Render for HashPanel {
                                 .rounded_full()
                                 .bg(p.hover)
                                 .overflow_hidden()
-                                .child(div().h_full().w(relative(frac)).rounded_full().bg(p.accent)),
+                                .child(
+                                    div().h_full().w(relative(frac)).rounded_full().bg(p.accent),
+                                ),
                         )
-                        .child(div().w(px(36.)).text_xs().text_color(p.text_secondary).child(crate::i18n::pct(frac * 100.)))
+                        .child(
+                            div()
+                                .w(px(36.))
+                                .text_xs()
+                                .text_color(p.text_secondary)
+                                .child(crate::i18n::pct(frac * 100.)),
+                        )
                         .child(
                             div()
                                 .id("hp-cancel")
@@ -272,12 +305,11 @@ impl Render for HashPanel {
                                 .on_click(cx.listener(|this, _, _, cx| this.cancel(cx))),
                         ),
                 )
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(p.text_tertiary)
-                        .child(format!("{} / {}", format::size(self.done), format::size(self.total))),
-                )
+                .child(div().text_xs().text_color(p.text_tertiary).child(format!(
+                    "{} / {}",
+                    format::size(self.done),
+                    format::size(self.total)
+                )))
                 .into_any_element(),
             Phase::Cancelled => div()
                 .id("hp-retry")
@@ -322,7 +354,14 @@ impl Render for HashPanel {
                         h_flex()
                             .items_center()
                             .gap_1()
-                            .child(div().flex_1().text_xs().font_weight(FontWeight::SEMIBOLD).text_color(p.text_secondary).child(*algo))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .text_xs()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(p.text_secondary)
+                                    .child(*algo),
+                            )
                             .child(
                                 div()
                                     .id(("hp-copy", i))
@@ -331,12 +370,16 @@ impl Render for HashPanel {
                                     .items_center()
                                     .justify_center()
                                     .rounded(theme::RADIUS_SM)
-                                    .when(value.is_some(), |d| d.cursor_pointer().hover(|s| s.bg(p.pressed)))
+                                    .when(value.is_some(), |d| {
+                                        d.cursor_pointer().hover(|s| s.bg(p.pressed))
+                                    })
                                     .when(value.is_none(), |d| d.opacity(0.4))
                                     .child(if copied {
                                         Icon::new(L::Check).size(px(14.)).text_color(green)
                                     } else {
-                                        Icon::new(L::Copy).size(px(14.)).text_color(p.text_secondary)
+                                        Icon::new(L::Copy)
+                                            .size(px(14.))
+                                            .text_color(p.text_secondary)
                                     })
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         if let Some(v) = copy_val.clone() {
@@ -356,14 +399,23 @@ impl Render for HashPanel {
                         None => div()
                             .text_xs()
                             .text_color(p.text_tertiary)
-                            .child(if running { t!("Hesaplanıyor…") } else { "—" })
+                            .child(if running {
+                                t!("Hesaplanıyor…")
+                            } else {
+                                "—"
+                            })
                             .into_any_element(),
                     })
                     .child(
                         h_flex()
                             .gap_1()
                             .items_center()
-                            .child(div().flex_1().min_w_0().child(crate::text_menu::input(&self.compare[i])))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .child(crate::text_menu::input(&self.compare[i])),
+                            )
                             .children(verdict.map(|ok| {
                                 Icon::new(if ok { L::CircleCheck } else { L::CircleX })
                                     .size(px(18.))
@@ -373,19 +425,32 @@ impl Render for HashPanel {
                     // where a pasted hash differs: its characters, the different ones in red, missing ones as a faint dot
                     .when(verdict == Some(false), |c| {
                         let marks = diff_marks(value.as_deref().unwrap_or_default(), &typed);
-                        c.child(h_flex().flex_wrap().text_xs().font_family("Consolas").children(marks.into_iter().map(|(ch, differs)| {
-                            let shown = ch.map_or_else(|| "·".to_string(), |c| c.to_string());
-                            div().child(shown).text_color(match (ch, differs) {
-                                (None, _) => p.text_tertiary,
-                                (Some(_), true) => p.danger,
-                                (Some(_), false) => p.text_secondary,
-                            })
-                        })))
+                        c.child(
+                            h_flex()
+                                .flex_wrap()
+                                .text_xs()
+                                .font_family("Consolas")
+                                .children(marks.into_iter().map(|(ch, differs)| {
+                                    let shown =
+                                        ch.map_or_else(|| "·".to_string(), |c| c.to_string());
+                                    div().child(shown).text_color(match (ch, differs) {
+                                        (None, _) => p.text_tertiary,
+                                        (Some(_), true) => p.danger,
+                                        (Some(_), false) => p.text_secondary,
+                                    })
+                                })),
+                        )
                     }),
             );
         }
 
-        v_flex().w_full().gap_3().p_3().child(header).child(status).child(rows)
+        v_flex()
+            .w_full()
+            .gap_3()
+            .p_3()
+            .child(header)
+            .child(status)
+            .child(rows)
     }
 }
 
@@ -394,10 +459,29 @@ mod diff_tests {
     #[test]
     fn the_places_that_differ_are_marked_and_missing_ones_are_empty() {
         let m = super::diff_marks("abcd", "abxd");
-        assert_eq!(m, vec![(Some('a'), false), (Some('b'), false), (Some('x'), true), (Some('d'), false)]);
+        assert_eq!(
+            m,
+            vec![
+                (Some('a'), false),
+                (Some('b'), false),
+                (Some('x'), true),
+                (Some('d'), false)
+            ]
+        );
         let short = super::diff_marks("abcd", "ab");
-        assert_eq!(short, vec![(Some('a'), false), (Some('b'), false), (None, true), (None, true)]);
+        assert_eq!(
+            short,
+            vec![
+                (Some('a'), false),
+                (Some('b'), false),
+                (None, true),
+                (None, true)
+            ]
+        );
         let long = super::diff_marks("ab", "abz");
-        assert_eq!(long, vec![(Some('a'), false), (Some('b'), false), (Some('z'), true)]);
+        assert_eq!(
+            long,
+            vec![(Some('a'), false), (Some('b'), false), (Some('z'), true)]
+        );
     }
 }

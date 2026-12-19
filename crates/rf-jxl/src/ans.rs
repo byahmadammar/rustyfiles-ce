@@ -30,7 +30,11 @@ pub fn split_value(v: u32) -> (u32, u32, u32) {
     } else {
         let n = 31 - v.leading_zeros();
         let nbits = n - 2;
-        (16 + ((n - 4) << 2) + ((v >> nbits) & 3), nbits, v & ((1 << nbits) - 1))
+        (
+            16 + ((n - 4) << 2) + ((v >> nbits) & 3),
+            nbits,
+            v & ((1 << nbits) - 1),
+        )
     }
 }
 
@@ -38,12 +42,26 @@ pub fn split_value(v: u32) -> (u32, u32, u32) {
 fn xlogx_table() -> &'static [f32] {
     use std::sync::OnceLock;
     static T: OnceLock<Vec<f32>> = OnceLock::new();
-    T.get_or_init(|| (0..8192u32).map(|c| if c == 0 { 0.0 } else { c as f32 * (c as f32).log2() }).collect())
+    T.get_or_init(|| {
+        (0..8192u32)
+            .map(|c| {
+                if c == 0 {
+                    0.0
+                } else {
+                    c as f32 * (c as f32).log2()
+                }
+            })
+            .collect()
+    })
 }
 
 #[inline(always)]
 fn xlogx(t: &[f32], c: u32) -> f32 {
-    if (c as usize) < t.len() { t[c as usize] } else { c as f32 * (c as f32).log2() }
+    if (c as usize) < t.len() {
+        t[c as usize]
+    } else {
+        c as f32 * (c as f32).log2()
+    }
 }
 
 /// Bits an ideal coder needs for the counts as one distribution.
@@ -80,7 +98,12 @@ enum Form {
     Two(u8, u8, u16),
     /// `omit` is the symbol whose count is left out of the header (it gets what the others leave of 4096); the header
     /// still names it by `omit_class`, the biggest class of all.
-    Complex { shift: u32, alphabet: usize, omit: usize, omit_class: u32 },
+    Complex {
+        shift: u32,
+        alphabet: usize,
+        omit: usize,
+        omit_class: u32,
+    },
 }
 
 #[derive(Clone)]
@@ -125,7 +148,11 @@ fn normalize(counts: &[u32; ALPHA]) -> [u16; ALPHA] {
                 b = i;
             }
         }
-        let take = if diff > 0 { diff } else { -((d[b] as i32 - 1).min(-diff)) };
+        let take = if diff > 0 {
+            diff
+        } else {
+            -((d[b] as i32 - 1).min(-diff))
+        };
         d[b] = (d[b] as i32 + take) as u16;
         diff -= take;
         if take == 0 {
@@ -137,7 +164,13 @@ fn normalize(counts: &[u32; ALPHA]) -> [u16; ALPHA] {
 
 /// The class a stored count has: 0 for none, 1 for one, else 1 + floor(log2) (its "prefix" symbol in the header).
 fn class_of(d: u16) -> u32 {
-    if d == 0 { 0 } else if d == 1 { 1 } else { 16 - d.leading_zeros() }
+    if d == 0 {
+        0
+    } else if d == 1 {
+        1
+    } else {
+        16 - d.leading_zeros()
+    }
 }
 
 /// How many mantissa bits a count of that class is stored with at this `shift`.
@@ -167,7 +200,12 @@ fn quantize(dist: &[u16; ALPHA], shift: u32) -> Option<([u16; ALPHA], usize, u32
     if omit == usize::MAX {
         return None;
     }
-    let others: u32 = q.iter().enumerate().filter(|&(i, _)| i != omit).map(|(_, &v)| v as u32).sum();
+    let others: u32 = q
+        .iter()
+        .enumerate()
+        .filter(|&(i, _)| i != omit)
+        .map(|(_, &v)| v as u32)
+        .sum();
     if others >= SUM {
         return None;
     }
@@ -176,7 +214,13 @@ fn quantize(dist: &[u16; ALPHA], shift: u32) -> Option<([u16; ALPHA], usize, u32
 }
 
 /// Bits the header spends on a "complex" distribution.
-fn complex_header_bits(q: &[u16; ALPHA], shift: u32, alphabet: usize, omit: usize, omit_class: u32) -> u32 {
+fn complex_header_bits(
+    q: &[u16; ALPHA],
+    shift: u32,
+    alphabet: usize,
+    omit: usize,
+    omit_class: u32,
+) -> u32 {
     let len = shift_len(shift);
     let mut bits = len + if len < 3 { 1 } else { 0 } + len;
     bits += u8_bits(alphabet as u32 - 3);
@@ -200,7 +244,11 @@ fn shift_len(shift: u32) -> u32 {
 }
 
 fn u8_bits(v: u32) -> u32 {
-    if v == 0 { 1 } else { 1 + 3 + (31 - v.leading_zeros()) }
+    if v == 0 {
+        1
+    } else {
+        1 + 3 + (31 - v.leading_zeros())
+    }
 }
 
 fn put_u8(bw: &mut BitWriter, v: u32) {
@@ -244,7 +292,8 @@ impl ClusterCode {
         } else if nsym == 2 {
             let first = counts.iter().position(|&c| c > 0).unwrap();
             let total = counts[first] + counts[max_sym];
-            let p = ((counts[first] as u64 * SUM as u64 + total as u64 / 2) / total as u64).clamp(1, SUM as u64 - 1) as u16;
+            let p = ((counts[first] as u64 * SUM as u64 + total as u64 / 2) / total as u64)
+                .clamp(1, SUM as u64 - 1) as u16;
             dist[first] = p;
             dist[max_sym] = SUM as u16 - p;
             form = Form::Two(first as u8, max_sym as u8, p);
@@ -255,8 +304,11 @@ impl ClusterCode {
             let mut best: Option<(f32, u32, [u16; ALPHA], usize, u32)> = None;
             let t = xlogx_table();
             for shift in 0..=13u32 {
-                let Some((q, omit, omit_class)) = quantize(&norm, shift) else { continue };
-                let mut bits = complex_header_bits(&q, shift, alphabet.max(3), omit, omit_class) as f32;
+                let Some((q, omit, omit_class)) = quantize(&norm, shift) else {
+                    continue;
+                };
+                let mut bits =
+                    complex_header_bits(&q, shift, alphabet.max(3), omit, omit_class) as f32;
                 for i in 0..ALPHA {
                     if counts[i] > 0 {
                         bits += counts[i] as f32 * (12.0 - xlogx(t, q[i] as u32) / q[i] as f32);
@@ -268,7 +320,12 @@ impl ClusterCode {
             }
             let (_, shift, q, omit, omit_class) = best.expect("some shift always works");
             dist = q;
-            form = Form::Complex { shift, alphabet: alphabet.max(3), omit, omit_class };
+            form = Form::Complex {
+                shift,
+                alphabet: alphabet.max(3),
+                omit,
+                omit_class,
+            };
         }
         let mut recip = [0u64; ALPHA];
         for (r, &d) in recip.iter_mut().zip(dist.iter()) {
@@ -277,7 +334,13 @@ impl ClusterCode {
                 *r = ((1u128 << (32 + l)) / d as u128) as u64 + 1;
             }
         }
-        let mut c = ClusterCode { dist, form, inv_start: [0; ALPHA], inv: Vec::new(), recip };
+        let mut c = ClusterCode {
+            dist,
+            form,
+            inv_start: [0; ALPHA],
+            inv: Vec::new(),
+            recip,
+        };
         c.build_inverse();
         c
     }
@@ -297,7 +360,12 @@ impl ClusterCode {
         let bucket_size = 1u16 << LOG_BUCKET;
         let mut b = [B::default(); ALPHA];
         for i in 0..ALPHA {
-            b[i] = B { dist: self.dist[i], alias_symbol: i as u16, alias_offset: 0, alias_cutoff: self.dist[i] };
+            b[i] = B {
+                dist: self.dist[i],
+                alias_symbol: i as u16,
+                alias_offset: 0,
+                alias_cutoff: self.dist[i],
+            };
         }
         let mut under = Vec::new();
         let mut over = Vec::new();
@@ -333,7 +401,10 @@ impl ClusterCode {
             let (sym, off) = if b[i].alias_cutoff == bucket_size || pos < b[i].alias_cutoff {
                 (i, pos)
             } else {
-                (b[i].alias_symbol as usize, b[i].alias_offset - b[i].alias_cutoff + pos)
+                (
+                    b[i].alias_symbol as usize,
+                    b[i].alias_offset - b[i].alias_cutoff + pos,
+                )
             };
             debug_assert!(off < self.dist[sym]);
             self.inv[(self.inv_start[sym] + off) as usize] = idx as u16;
@@ -352,7 +423,12 @@ impl ClusterCode {
                 put_u8(bw, *b as u32);
                 bw.put(*p as u64, 12);
             }
-            Form::Complex { shift, alphabet, omit, omit_class } => {
+            Form::Complex {
+                shift,
+                alphabet,
+                omit,
+                omit_class,
+            } => {
                 let (omit, omit_class) = (*omit, *omit_class);
                 bw.put(0, 2);
                 let len = shift_len(*shift);
@@ -365,7 +441,11 @@ impl ClusterCode {
                 bw.put((*shift - ((1 << len) - 1)) as u64, len);
                 put_u8(bw, *alphabet as u32 - 3);
                 for i in 0..*alphabet {
-                    let c = if i == omit { omit_class } else { class_of(self.dist[i]) };
+                    let c = if i == omit {
+                        omit_class
+                    } else {
+                        class_of(self.dist[i])
+                    };
                     let (code, n) = PREFIX_CODES[c as usize];
                     bw.put(code as u64, n);
                 }
@@ -469,7 +549,10 @@ pub fn build_codes(num_contexts: usize, streams: &[&[Token]]) -> Codes {
         }
     }
     let clusters = clusters.iter().map(ClusterCode::new).collect();
-    Codes { context_map, clusters }
+    Codes {
+        context_map,
+        clusters,
+    }
 }
 
 impl Codes {
@@ -555,8 +638,18 @@ pub fn write_context_map(bw: &mut BitWriter, map: &[u8], num_clusters: usize) {
     // The general way: the entries as tokens of a small code of their own, with or without move to front.
     let mut best: Option<BitWriter> = None;
     for mtf in [false, true] {
-        let vals: Vec<u8> = if mtf { move_to_front(map) } else { map.to_vec() };
-        let toks: Vec<Token> = vals.iter().map(|&v| Token { ctx: 0, val: v as u32 }).collect();
+        let vals: Vec<u8> = if mtf {
+            move_to_front(map)
+        } else {
+            map.to_vec()
+        };
+        let toks: Vec<Token> = vals
+            .iter()
+            .map(|&v| Token {
+                ctx: 0,
+                val: v as u32,
+            })
+            .collect();
         let codes = build_codes(1, &[&toks]);
         let mut w = BitWriter::new();
         w.put(0, 1); // not simple
@@ -615,7 +708,12 @@ mod tests {
         counts[39] = 100_000;
         let code = ClusterCode::new(&counts);
         assert_eq!(code.dist.iter().map(|&d| d as u32).sum::<u32>(), SUM);
-        assert!(counts.iter().zip(code.dist.iter()).all(|(&c, &d)| c == 0 || d > 0));
+        assert!(
+            counts
+                .iter()
+                .zip(code.dist.iter())
+                .all(|(&c, &d)| c == 0 || d > 0)
+        );
     }
 
     #[test]

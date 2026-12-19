@@ -91,7 +91,8 @@ pub fn restore_last_deleted() {
 }
 
 /// Whether a start of Task Manager is under way or has just been made (a second right click in that moment must not start another).
-static TASK_MANAGER: std::sync::Mutex<rf_win::dock::taskmgr::StartGate> = std::sync::Mutex::new(rf_win::dock::taskmgr::StartGate::new());
+static TASK_MANAGER: std::sync::Mutex<rf_win::dock::taskmgr::StartGate> =
+    std::sync::Mutex::new(rf_win::dock::taskmgr::StartGate::new());
 
 /// The clock the gate is timed on: milliseconds since the first look at it.
 fn gate_ms() -> u64 {
@@ -111,12 +112,25 @@ fn gate_ms() -> u64 {
 /// rustyfiles' language and theme; a second start brings its window forward, as with Windows' one. If it cannot be started, Windows'
 /// Task Manager is, so the click is never lost.
 pub fn open_task_manager() {
-    let go = TASK_MANAGER.lock().map(|mut g| g.begin(gate_ms())).unwrap_or(false);
+    let go = TASK_MANAGER
+        .lock()
+        .map(|mut g| g.begin(gate_ms()))
+        .unwrap_or(false);
     if !go {
         return;
     }
-    let addon = if crate::settings::dock_hypertask() { crate::addons::program(HYPERTASK_ADDON) } else { None };
-    let addon = addon.map(|path| addon_launch(path, crate::i18n::active().code(), crate::settings::theme_override()));
+    let addon = if crate::settings::dock_hypertask() {
+        crate::addons::program(HYPERTASK_ADDON)
+    } else {
+        None
+    };
+    let addon = addon.map(|path| {
+        addon_launch(
+            path,
+            crate::i18n::active().code(),
+            crate::settings::theme_override(),
+        )
+    });
     rf_win::sta::run(move |_| {
         let started = match addon {
             Some(launch) => rf_win::dock::launch::start(&launch).or_else(|e| {
@@ -128,7 +142,9 @@ pub fn open_task_manager() {
         match started {
             Ok(()) => {}
             // the user said no at the prompt Task Manager's manifest asked for: an answer, not a fault
-            Err(e) if rf_win::dock::taskmgr::was_cancelled(&e) => log::debug!("dock: Task Manager was not started: the prompt was declined"),
+            Err(e) if rf_win::dock::taskmgr::was_cancelled(&e) => {
+                log::debug!("dock: Task Manager was not started: the prompt was declined")
+            }
             Err(e) => log::warn!("dock: cannot start Task Manager: {e:#}"),
         }
         if let Ok(mut g) = TASK_MANAGER.lock() {
@@ -143,39 +159,70 @@ const HYPERTASK_ADDON: &str = "hypertask";
 /// How HyperTask is started: its program, with the language rustyfiles shows and its light/dark/black choice, so the
 /// add-on's window matches from its first frame. Both are plain codes ("ru-RU", "dark"), never with a space or a quote.
 fn addon_launch(path: std::path::PathBuf, lang: &str, theme: crate::settings::ThemePref) -> Launch {
-    Launch::Exe { path, args: format!("--lang {lang} --theme {}", theme.code()) }
+    Launch::Exe {
+        path,
+        args: format!("--lang {lang} --theme {}", theme.code()),
+    }
 }
 
 /// A click on an app: start, bring forward or minimise, as `rf_win::dock::model::click_action` decides.
 pub fn click_app(app: &DockApp, foreground: isize) {
-    perform(rf_win::dock::model::click_action(&app.windows, foreground, rf_win::window::is_minimized(foreground)), app.launch.clone(), |_| {});
+    perform(
+        rf_win::dock::model::click_action(
+            &app.windows,
+            foreground,
+            rf_win::window::is_minimized(foreground),
+        ),
+        app.launch.clone(),
+        |_| {},
+    );
 }
 
 /// [`click_app`] that says how it went: `done` is called from the worker thread when the action is over, with `None` when it worked and
 /// with the sentence for the user (`shellless::start_failure_text`, the one the Start panel shows) when it failed. The dock's icon shakes
 /// on it.
-pub fn click_app_reporting(app: &DockApp, foreground: isize, done: impl FnOnce(Option<String>) + Send + 'static) {
-    perform(rf_win::dock::model::click_action(&app.windows, foreground, rf_win::window::is_minimized(foreground)), app.launch.clone(), done);
+pub fn click_app_reporting(
+    app: &DockApp,
+    foreground: isize,
+    done: impl FnOnce(Option<String>) + Send + 'static,
+) {
+    perform(
+        rf_win::dock::model::click_action(
+            &app.windows,
+            foreground,
+            rf_win::window::is_minimized(foreground),
+        ),
+        app.launch.clone(),
+        done,
+    );
 }
 
 /// A middle click on an app: another instance.
 pub fn middle_click_app(app: &DockApp) {
-    perform(rf_win::dock::model::middle_click_action(), app.launch.clone(), |_| {});
+    perform(
+        rf_win::dock::model::middle_click_action(),
+        app.launch.clone(),
+        |_| {},
+    );
 }
 
-fn perform(action: ClickAction, launch: Option<Launch>, done: impl FnOnce(Option<String>) + Send + 'static) {
+fn perform(
+    action: ClickAction,
+    launch: Option<Launch>,
+    done: impl FnOnce(Option<String>) + Send + 'static,
+) {
     // Every action talks to another program: starting it, or sending a window of it a show / minimise request. A program that
     // hangs would hold up whichever thread asks, so none of it runs on the UI thread. Any thread of this process may bring a window
     // forward: what lets it is that the process has just received the user's click, not which thread handles it.
-    std::thread::spawn(move || {
-        match rf_win::dock::launch::perform(action, launch.as_ref()) {
+    std::thread::spawn(
+        move || match rf_win::dock::launch::perform(action, launch.as_ref()) {
             Ok(()) => done(None),
             Err(e) => {
                 log::warn!("dock: {action:?} failed: {e:#}");
                 done(Some(crate::shellless::start_failure_text(&e)));
             }
-        }
-    });
+        },
+    );
 }
 
 #[cfg(test)]
@@ -191,22 +238,41 @@ mod tests {
     fn the_start_panels_actions_use_the_command_lines_rustyfiles_understands() {
         assert_eq!(background_main_args(), vec!["--no-window".to_string()]);
         assert_eq!(settings_args(), vec!["--settings=general".to_string()]);
-        assert_eq!(show_in_folder_args(std::path::Path::new(r"C:\Users\x\a b\c.txt")), vec![r"/select,C:\Users\x\a b\c.txt".to_string()]);
+        assert_eq!(
+            show_in_folder_args(std::path::Path::new(r"C:\Users\x\a b\c.txt")),
+            vec![r"/select,C:\Users\x\a b\c.txt".to_string()]
+        );
     }
 
     #[test]
     fn task_manager_is_started_on_the_shell_thread_and_not_on_a_thread_of_our_own() {
         let src = include_str!("actions.rs");
-        let body = src.split("pub fn open_task_manager()").nth(1).and_then(|rest| rest.split("\n}").next()).expect("the function is there");
-        assert!(body.contains("rf_win::sta::run("), "the shell call belongs on the shell thread");
-        assert!(!body.contains("thread::spawn"), "a worker that calls the shell becomes an apartment that never pumps");
+        let body = src
+            .split("pub fn open_task_manager()")
+            .nth(1)
+            .and_then(|rest| rest.split("\n}").next())
+            .expect("the function is there");
+        assert!(
+            body.contains("rf_win::sta::run("),
+            "the shell call belongs on the shell thread"
+        );
+        assert!(
+            !body.contains("thread::spawn"),
+            "a worker that calls the shell becomes an apartment that never pumps"
+        );
     }
 
     #[test]
     fn hypertask_gets_the_language_and_theme() {
         let path = std::path::PathBuf::from(r"C:\data\addons\hypertask\0.1.1\hypertask.exe");
         let launch = addon_launch(path.clone(), "ru-RU", crate::settings::ThemePref::Black);
-        assert_eq!(launch, Launch::Exe { path, args: "--lang ru-RU --theme black".into() });
+        assert_eq!(
+            launch,
+            Launch::Exe {
+                path,
+                args: "--lang ru-RU --theme black".into()
+            }
+        );
     }
 
     #[test]

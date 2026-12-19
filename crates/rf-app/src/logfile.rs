@@ -27,12 +27,17 @@ pub fn filter_override() -> Option<String> {
 }
 
 fn filter_from(text: &str) -> Option<String> {
-    text.lines().map(str::trim).find(|l| !l.is_empty() && !l.starts_with('#')).filter(|l| l.len() <= 500).map(str::to_string)
+    text.lines()
+        .map(str::trim)
+        .find(|l| !l.is_empty() && !l.starts_with('#'))
+        .filter(|l| l.len() <= 500)
+        .map(str::to_string)
 }
 
 /// Writes the filter (`off` or an empty one removes the file).
 pub fn set_filter_override(filter: &str) -> std::io::Result<()> {
-    let dir = crate::settings::app_dir().ok_or_else(|| std::io::Error::other("no settings folder"))?;
+    let dir =
+        crate::settings::app_dir().ok_or_else(|| std::io::Error::other("no settings folder"))?;
     let file = dir.join(FILTER_FILE);
     let filter = filter.trim();
     if filter.is_empty() || filter == "off" {
@@ -57,7 +62,12 @@ pub struct Tee {
 impl Tee {
     pub fn new() -> Tee {
         let path = path();
-        let mut t = Tee { file: None, path, written: 0, echo: true };
+        let mut t = Tee {
+            file: None,
+            path,
+            written: 0,
+            echo: true,
+        };
         t.open();
         t
     }
@@ -74,7 +84,11 @@ impl Tee {
             let _ = std::fs::rename(path, &old);
         }
         self.file = OpenOptions::new().create(true).append(true).open(path).ok();
-        self.written = self.file.as_ref().and_then(|f| f.metadata().ok()).map_or(0, |m| m.len());
+        self.written = self
+            .file
+            .as_ref()
+            .and_then(|f| f.metadata().ok())
+            .map_or(0, |m| m.len());
     }
 }
 
@@ -116,10 +130,17 @@ mod tests {
 
     #[test]
     fn the_filter_file_gives_its_first_real_line() {
-        assert_eq!(filter_from("# a comment\n\n  warn,rf_app::dock=debug  \nignored\n").as_deref(), Some("warn,rf_app::dock=debug"));
+        assert_eq!(
+            filter_from("# a comment\n\n  warn,rf_app::dock=debug  \nignored\n").as_deref(),
+            Some("warn,rf_app::dock=debug")
+        );
         assert_eq!(filter_from(""), None);
         assert_eq!(filter_from("# only a comment\n"), None);
-        assert_eq!(filter_from(&"x".repeat(501)), None, "a runaway file is not a filter");
+        assert_eq!(
+            filter_from(&"x".repeat(501)),
+            None,
+            "a runaway file is not a filter"
+        );
     }
 
     /// A full log is put aside as `.old` and a new one starts; lines are never lost in between.
@@ -129,7 +150,12 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join(NAME);
-        let mut t = Tee { file: None, path: Some(path.clone()), written: 0, echo: false };
+        let mut t = Tee {
+            file: None,
+            path: Some(path.clone()),
+            written: 0,
+            echo: false,
+        };
         t.open();
         let line = format!("{}\n", "x".repeat(1023));
         for _ in 0..1024 {
@@ -138,7 +164,12 @@ mod tests {
         // exactly 1 MB written: the file was put aside, the next line starts a new one
         t.write_all(b"after\n").unwrap();
         t.flush().unwrap();
-        assert_eq!(std::fs::metadata(dir.join("rustyfiles.log.old")).unwrap().len(), MAX_BYTES);
+        assert_eq!(
+            std::fs::metadata(dir.join("rustyfiles.log.old"))
+                .unwrap()
+                .len(),
+            MAX_BYTES
+        );
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "after\n");
         drop(t);
         let _ = std::fs::remove_dir_all(&dir);

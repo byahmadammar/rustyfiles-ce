@@ -71,8 +71,15 @@ pub(super) fn start(cx: &mut App) {
                 }
             }
             cx.update(|cx| {
-                if let Some(full) = full && cx.try_global::<BinState>().is_some_and(|s| s.full != Some(full)) {
-                    log::info!("dock: the recycle bin is {} now", if full { "full" } else { "empty" });
+                if let Some(full) = full
+                    && cx
+                        .try_global::<BinState>()
+                        .is_some_and(|s| s.full != Some(full))
+                {
+                    log::info!(
+                        "dock: the recycle bin is {} now",
+                        if full { "full" } else { "empty" }
+                    );
                     // a picture another dock made a moment ago is of the old state
                     super::icons::forget_shared(&icon_key());
                     cx.update_global::<BinState, _>(|s, _| s.full = Some(full));
@@ -85,7 +92,11 @@ pub(super) fn start(cx: &mut App) {
             while pokes.try_recv().is_ok() {}
         }
     });
-    cx.set_global(BinState { full: None, _feed: feed, _tick: tick });
+    cx.set_global(BinState {
+        full: None,
+        _feed: feed,
+        _tick: tick,
+    });
 }
 
 pub(super) fn stop(cx: &mut App) {
@@ -96,7 +107,10 @@ pub(super) fn stop(cx: &mut App) {
 
 /// Runs the Recycle Bin watch only while the bin is shown on the middle island.
 pub(super) fn on_settings(cx: &mut App) {
-    if cx.try_global::<crate::settings::Settings>().is_some_and(|s| s.dock_hide_recycle_bin) {
+    if cx
+        .try_global::<crate::settings::Settings>()
+        .is_some_and(|s| s.dock_hide_recycle_bin)
+    {
         stop(cx);
     } else {
         start(cx);

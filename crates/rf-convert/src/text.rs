@@ -69,10 +69,15 @@ impl TextFormat {
 pub fn text_targets<'a>(exts: impl IntoIterator<Item = &'a str>) -> Vec<TextFormat> {
     let mut common: Option<Vec<TextFormat>> = None;
     for ext in exts {
-        let Some(f) = TextFormat::of_ext(ext) else { return Vec::new() };
+        let Some(f) = TextFormat::of_ext(ext) else {
+            return Vec::new();
+        };
         common = Some(match common {
             None => f.targets().to_vec(),
-            Some(so_far) => so_far.into_iter().filter(|t| f.targets().contains(t)).collect(),
+            Some(so_far) => so_far
+                .into_iter()
+                .filter(|t| f.targets().contains(t))
+                .collect(),
         });
     }
     common.unwrap_or_default()
@@ -85,7 +90,16 @@ pub fn decode_text(bytes: &[u8]) -> String {
         return String::from_utf8_lossy(rest).into_owned();
     }
     let utf16 = |rest: &[u8], le: bool| {
-        let units: Vec<u16> = rest.chunks_exact(2).map(|c| if le { u16::from_le_bytes([c[0], c[1]]) } else { u16::from_be_bytes([c[0], c[1]]) }).collect();
+        let units: Vec<u16> = rest
+            .chunks_exact(2)
+            .map(|c| {
+                if le {
+                    u16::from_le_bytes([c[0], c[1]])
+                } else {
+                    u16::from_be_bytes([c[0], c[1]])
+                }
+            })
+            .collect();
         String::from_utf16_lossy(&units)
     };
     if let Some(rest) = bytes.strip_prefix(&[0xFF, 0xFE]) {
@@ -98,7 +112,12 @@ pub fn decode_text(bytes: &[u8]) -> String {
 }
 
 /// `text` (of format `from`) as format `to`. `title` names an HTML page. An error for a pair that is not offered.
-pub fn convert_text(text: &str, from: TextFormat, to: TextFormat, title: &str) -> anyhow::Result<String> {
+pub fn convert_text(
+    text: &str,
+    from: TextFormat,
+    to: TextFormat,
+    title: &str,
+) -> anyhow::Result<String> {
     let text = text.replace("\r\n", "\n");
     Ok(match (from, to) {
         (TextFormat::Txt, TextFormat::Md) => plain_to_markdown(&text),
@@ -107,11 +126,13 @@ pub fn convert_text(text: &str, from: TextFormat, to: TextFormat, title: &str) -
             let mut options = markdown::Options::gfm();
             // (the page itself forbids scripts: see `page`)
             options.compile.allow_dangerous_html = true;
-            let body = markdown::to_html_with_options(&text, &options).map_err(|m| anyhow::anyhow!("{m}"))?;
+            let body = markdown::to_html_with_options(&text, &options)
+                .map_err(|m| anyhow::anyhow!("{m}"))?;
             page(title, &body)
         }
         (TextFormat::Md, TextFormat::Txt) => {
-            let tree = markdown::to_mdast(&text, &markdown::ParseOptions::gfm()).map_err(|m| anyhow::anyhow!("{m}"))?;
+            let tree = markdown::to_mdast(&text, &markdown::ParseOptions::gfm())
+                .map_err(|m| anyhow::anyhow!("{m}"))?;
             let mut out = String::new();
             md_plain(&tree, &mut out, 0);
             tidy_lines(&out)
@@ -123,14 +144,29 @@ pub fn convert_text(text: &str, from: TextFormat, to: TextFormat, title: &str) -
 
 /// One text file converted: `source` read, turned into `to`, written next to it under a free name. Gives the new file.
 pub fn convert_text_file(source: &Path, to: TextFormat) -> anyhow::Result<PathBuf> {
-    let from = TextFormat::of_ext(&crate::ext_of(source)).ok_or_else(|| anyhow::anyhow!("{} is no text file the converter takes", source.display()))?;
+    let from = TextFormat::of_ext(&crate::ext_of(source)).ok_or_else(|| {
+        anyhow::anyhow!("{} is no text file the converter takes", source.display())
+    })?;
     let size = std::fs::metadata(source)?.len();
-    anyhow::ensure!(size <= MAX_TEXT_BYTES, "the file is larger than {} MB", MAX_TEXT_BYTES / 1024 / 1024);
+    anyhow::ensure!(
+        size <= MAX_TEXT_BYTES,
+        "the file is larger than {} MB",
+        MAX_TEXT_BYTES / 1024 / 1024
+    );
     let text = decode_text(&std::fs::read(source)?);
-    let title = source.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+    let title = source
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_default();
     let out = convert_text(&text, from, to, &title)?;
-    let dir = source.parent().ok_or_else(|| anyhow::anyhow!("{} has no folder", source.display()))?;
-    Ok(crate::write_new(dir, &crate::target_name(source, to.ext()), out.as_bytes())?)
+    let dir = source
+        .parent()
+        .ok_or_else(|| anyhow::anyhow!("{} has no folder", source.display()))?;
+    Ok(crate::write_new(
+        dir,
+        &crate::target_name(source, to.ext()),
+        out.as_bytes(),
+    )?)
 }
 
 /// Plain text that reads back the same as Markdown: the signs Markdown acts on are escaped, a line that would start a heading, a
@@ -141,7 +177,10 @@ fn plain_to_markdown(text: &str) -> String {
     for (i, line) in lines.iter().enumerate() {
         let mut esc = String::with_capacity(line.len());
         for c in line.chars() {
-            if matches!(c, '\\' | '`' | '*' | '_' | '[' | ']' | '<' | '>' | '|' | '~') {
+            if matches!(
+                c,
+                '\\' | '`' | '*' | '_' | '[' | ']' | '<' | '>' | '|' | '~'
+            ) {
                 esc.push('\\');
             }
             esc.push(c);
@@ -158,7 +197,11 @@ fn plain_to_markdown(text: &str) -> String {
             rest.to_string()
         };
         // (four spaces of indent would make a code block: Markdown's non-breaking spaces keep the indent as it was)
-        let pad = if lead >= 4 { pad.replace(' ', "&#32;") } else { pad.to_string() };
+        let pad = if lead >= 4 {
+            pad.replace(' ', "&#32;")
+        } else {
+            pad.to_string()
+        };
         out.push_str(&pad);
         out.push_str(&rest);
         let next_blank = lines.get(i + 1).is_none_or(|l| l.trim().is_empty());
@@ -176,7 +219,11 @@ fn plain_to_markdown(text: &str) -> String {
 /// Plain text as an HTML page's body: the paragraphs (between empty lines) as `<p>`, their lines kept with `<br>`.
 fn plain_to_html_body(text: &str) -> String {
     let mut out = String::new();
-    for para in text.split("\n\n").map(|p| p.trim_matches('\n')).filter(|p| !p.trim().is_empty()) {
+    for para in text
+        .split("\n\n")
+        .map(|p| p.trim_matches('\n'))
+        .filter(|p| !p.trim().is_empty())
+    {
         out.push_str("<p>");
         out.push_str(&escape_html(para).replace('\n', "<br>\n"));
         out.push_str("</p>\n");
@@ -238,7 +285,10 @@ fn md_plain(node: &markdown::mdast::Node, out: &mut String, depth: usize) {
         // HTML written in the Markdown: its words (a README's centred heading), a line of its own when it is a block of lines
         Node::Html(h) => {
             let v = h.value.trim();
-            if v.eq_ignore_ascii_case("<br>") || v.eq_ignore_ascii_case("<br/>") || v.eq_ignore_ascii_case("<br />") {
+            if v.eq_ignore_ascii_case("<br>")
+                || v.eq_ignore_ascii_case("<br/>")
+                || v.eq_ignore_ascii_case("<br />")
+            {
                 out.push('\n');
             } else {
                 let words = html_to_plain(v);
@@ -312,7 +362,10 @@ fn md_plain(node: &markdown::mdast::Node, out: &mut String, depth: usize) {
             kids(out, depth);
             block_end(out);
         }
-        Node::Paragraph(_) | Node::Heading(_) | Node::Blockquote(_) | Node::FootnoteDefinition(_) => {
+        Node::Paragraph(_)
+        | Node::Heading(_)
+        | Node::Blockquote(_)
+        | Node::FootnoteDefinition(_) => {
             kids(out, depth);
             block_end(out);
         }
@@ -348,10 +401,44 @@ fn tidy_lines(s: &str) -> String {
 /// references are read. Spaces and line ends inside the text count as one space, except inside `<pre>`.
 fn html_to_plain(html: &str) -> String {
     const BLOCKS: &[&str] = &[
-        "p", "div", "br", "hr", "h1", "h2", "h3", "h4", "h5", "h6", "li", "ul", "ol", "tr", "table", "blockquote", "pre", "section", "article",
-        "header", "footer", "nav", "aside", "main", "figure", "figcaption", "dl", "dt", "dd", "address", "form", "fieldset", "details", "summary",
+        "p",
+        "div",
+        "br",
+        "hr",
+        "h1",
+        "h2",
+        "h3",
+        "h4",
+        "h5",
+        "h6",
+        "li",
+        "ul",
+        "ol",
+        "tr",
+        "table",
+        "blockquote",
+        "pre",
+        "section",
+        "article",
+        "header",
+        "footer",
+        "nav",
+        "aside",
+        "main",
+        "figure",
+        "figcaption",
+        "dl",
+        "dt",
+        "dd",
+        "address",
+        "form",
+        "fieldset",
+        "details",
+        "summary",
     ];
-    const SKIP: &[&str] = &["script", "style", "head", "noscript", "template", "svg", "title"];
+    const SKIP: &[&str] = &[
+        "script", "style", "head", "noscript", "template", "svg", "title",
+    ];
     let mut out = String::with_capacity(html.len() / 2);
     let mut rest = html;
     let mut pre = 0usize;
@@ -392,7 +479,12 @@ fn html_to_plain(html: &str) -> String {
         let tag = &rest[1..gt];
         rest = &rest[gt + 1..];
         let closing = tag.starts_with('/');
-        let name: String = tag.trim_start_matches('/').chars().take_while(|c| c.is_ascii_alphanumeric()).collect::<String>().to_ascii_lowercase();
+        let name: String = tag
+            .trim_start_matches('/')
+            .chars()
+            .take_while(|c| c.is_ascii_alphanumeric())
+            .collect::<String>()
+            .to_ascii_lowercase();
         if let Some(s) = &skip {
             if closing && name == *s {
                 skip = None;
@@ -404,7 +496,11 @@ fn html_to_plain(html: &str) -> String {
             continue;
         }
         if name == "pre" {
-            pre = if closing { pre.saturating_sub(1) } else { pre + 1 };
+            pre = if closing {
+                pre.saturating_sub(1)
+            } else {
+                pre + 1
+            };
         }
         if name == "td" || name == "th" {
             if closing {
@@ -427,7 +523,22 @@ fn html_to_plain(html: &str) -> String {
                 out.push('\n');
             }
             // (a paragraph, heading or table ends with an empty line after it)
-            if closing && matches!(name.as_str(), "p" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "table" | "blockquote" | "pre" | "ul" | "ol") {
+            if closing
+                && matches!(
+                    name.as_str(),
+                    "p" | "h1"
+                        | "h2"
+                        | "h3"
+                        | "h4"
+                        | "h5"
+                        | "h6"
+                        | "table"
+                        | "blockquote"
+                        | "pre"
+                        | "ul"
+                        | "ol"
+                )
+            {
                 out.push('\n');
             }
         }
@@ -472,7 +583,9 @@ pub(crate) fn decode_entities(s: &str) -> String {
             "copy" => Some('©'),
             "reg" => Some('®'),
             "euro" => Some('€'),
-            n if n.starts_with("#x") || n.starts_with("#X") => u32::from_str_radix(&n[2..], 16).ok().and_then(char::from_u32),
+            n if n.starts_with("#x") || n.starts_with("#X") => u32::from_str_radix(&n[2..], 16)
+                .ok()
+                .and_then(char::from_u32),
             n if n.starts_with('#') => n[1..].parse::<u32>().ok().and_then(char::from_u32),
             _ => None,
         };
@@ -503,8 +616,15 @@ mod tests {
     #[test]
     fn a_selection_gets_the_targets_every_file_has() {
         assert_eq!(text_targets(["txt"]), [TextFormat::Md, TextFormat::Html]);
-        assert_eq!(text_targets(["md", "markdown"]), [TextFormat::Html, TextFormat::Txt]);
-        assert_eq!(text_targets(["txt", "md"]), [TextFormat::Html], "the one both have");
+        assert_eq!(
+            text_targets(["md", "markdown"]),
+            [TextFormat::Html, TextFormat::Txt]
+        );
+        assert_eq!(
+            text_targets(["txt", "md"]),
+            [TextFormat::Html],
+            "the one both have"
+        );
         assert_eq!(text_targets(["htm"]), [TextFormat::Txt]);
         assert!(text_targets(["txt", "png"]).is_empty());
         assert!(text_targets([]).is_empty());
@@ -534,19 +654,43 @@ mod tests {
         let html = convert_text(md, TextFormat::Md, TextFormat::Html, "My <notes>").unwrap();
         assert!(html.starts_with("<!DOCTYPE html>") && html.contains("<meta charset=\"utf-8\">"));
         assert!(html.contains("<title>My &lt;notes&gt;</title>"));
-        assert!(html.contains("<h1>Title</h1>") && html.contains("<strong>bold</strong>") && html.contains("<table>"));
-        assert!(html.contains("<meta http-equiv=\"Content-Security-Policy\" content=\"script-src 'none';"), "no script of the Markdown runs");
+        assert!(
+            html.contains("<h1>Title</h1>")
+                && html.contains("<strong>bold</strong>")
+                && html.contains("<table>")
+        );
+        assert!(
+            html.contains(
+                "<meta http-equiv=\"Content-Security-Policy\" content=\"script-src 'none';"
+            ),
+            "no script of the Markdown runs"
+        );
         let txt = convert_text(md, TextFormat::Md, TextFormat::Txt, "").unwrap();
-        assert_eq!(txt, "Title\n\nSome bold and a link (https://example.com).\n\n- one\n- [x] two\n\na\tb\n1\t2\n");
+        assert_eq!(
+            txt,
+            "Title\n\nSome bold and a link (https://example.com).\n\n- one\n- [x] two\n\na\tb\n1\t2\n"
+        );
         // a README's HTML heading gives its words
         let readme = "<p align=\"center\">\n  <b>A file manager.</b><br>\n  Written in Rust.\n</p>\n\nText.\n";
-        assert_eq!(convert_text(readme, TextFormat::Md, TextFormat::Txt, "").unwrap(), "A file manager.\nWritten in Rust.\n\nText.\n");
+        assert_eq!(
+            convert_text(readme, TextFormat::Md, TextFormat::Txt, "").unwrap(),
+            "A file manager.\nWritten in Rust.\n\nText.\n"
+        );
     }
 
     #[test]
     fn plain_text_as_a_page_keeps_its_paragraphs_and_lines() {
-        let html = convert_text("a < b\nnext\r\n\r\nsecond", TextFormat::Txt, TextFormat::Html, "x").unwrap();
-        assert!(html.contains("<p>a &lt; b<br>\nnext</p>\n<p>second</p>"), "{html}");
+        let html = convert_text(
+            "a < b\nnext\r\n\r\nsecond",
+            TextFormat::Txt,
+            TextFormat::Html,
+            "x",
+        )
+        .unwrap();
+        assert!(
+            html.contains("<p>a &lt; b<br>\nnext</p>\n<p>second</p>"),
+            "{html}"
+        );
     }
 
     #[test]
@@ -576,8 +720,15 @@ mod tests {
         std::fs::write(dir.join("notes.html"), "taken").unwrap();
         let made = convert_text_file(&src, TextFormat::Html).unwrap();
         assert_eq!(made, dir.join("notes (2).html"));
-        assert!(std::fs::read_to_string(&made).unwrap().contains("<h1>Hi</h1>"));
-        assert_eq!(std::fs::read_to_string(dir.join("notes.html")).unwrap(), "taken");
+        assert!(
+            std::fs::read_to_string(&made)
+                .unwrap()
+                .contains("<h1>Hi</h1>")
+        );
+        assert_eq!(
+            std::fs::read_to_string(dir.join("notes.html")).unwrap(),
+            "taken"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

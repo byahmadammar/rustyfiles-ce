@@ -56,21 +56,40 @@ mod tests {
 
     #[test]
     fn every_group_has_its_own_words() {
-        let labels: Vec<&str> = GROUPS.iter().map(|c| condition_label(*c).unwrap_or_else(|| panic!("{c:?} has no text"))).collect();
-        assert!(labels.iter().all(|l| !l.trim().is_empty() && l.chars().count() <= 24), "{labels:?}");
+        let labels: Vec<&str> = GROUPS
+            .iter()
+            .map(|c| condition_label(*c).unwrap_or_else(|| panic!("{c:?} has no text")))
+            .collect();
+        assert!(
+            labels
+                .iter()
+                .all(|l| !l.trim().is_empty() && l.chars().count() <= 24),
+            "{labels:?}"
+        );
         let distinct: std::collections::HashSet<_> = labels.iter().collect();
-        assert_eq!(distinct.len(), GROUPS.len(), "two groups share a text: {labels:?}");
+        assert_eq!(
+            distinct.len(),
+            GROUPS.len(),
+            "two groups share a text: {labels:?}"
+        );
         assert_eq!(condition_label(Condition::Unknown), None);
     }
 
     /// Every WMO code Open-Meteo documents has words, and a code nobody knows has none.
     #[test]
     fn every_documented_code_has_words() {
-        for code in [0u8, 1, 2, 3, 45, 48, 51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 71, 73, 75, 77, 80, 81, 82, 85, 86, 95, 96, 99] {
+        for code in [
+            0u8, 1, 2, 3, 45, 48, 51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 71, 73, 75, 77, 80, 81,
+            82, 85, 86, 95, 96, 99,
+        ] {
             assert!(code_label(code).is_some(), "code {code}");
         }
         for code in 0..=255u8 {
-            assert_eq!(code_label(code).is_some(), condition(code) != Condition::Unknown, "code {code}");
+            assert_eq!(
+                code_label(code).is_some(),
+                condition(code) != Condition::Unknown,
+                "code {code}"
+            );
         }
         for code in [4u8, 10, 44, 100, 255] {
             assert_eq!(code_label(code), None, "code {code}");

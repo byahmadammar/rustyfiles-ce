@@ -26,7 +26,11 @@ pub enum StartKind {
 pub fn classify_start(error_text: &str, shell_present: bool) -> StartKind {
     let l = error_text.to_ascii_lowercase();
     if l.contains("0x80040154") {
-        return if shell_present { StartKind::ClassMissing } else { StartKind::NoShell };
+        return if shell_present {
+            StartKind::ClassMissing
+        } else {
+            StartKind::NoShell
+        };
     }
     if l.contains("0x80070002") || l.contains("0x80070003") || l.contains("0x8007007b") {
         return StartKind::Gone;
@@ -53,9 +57,16 @@ pub fn start_failure_text(err: &anyhow::Error) -> String {
 fn brief(text: &str) -> String {
     let last = text.rsplit("; ").next().unwrap_or(text);
     // (the start code labels each attempt: "the shell: ...", "directly: ...")
-    let last = ["the shell: ", "directly: "].iter().find_map(|p| last.strip_prefix(p)).unwrap_or(last);
+    let last = ["the shell: ", "directly: "]
+        .iter()
+        .find_map(|p| last.strip_prefix(p))
+        .unwrap_or(last);
     let one_line: String = last.split_whitespace().collect::<Vec<_>>().join(" ");
-    if one_line.chars().count() > 90 { format!("{}…", one_line.chars().take(89).collect::<String>()) } else { one_line }
+    if one_line.chars().count() > 90 {
+        format!("{}…", one_line.chars().take(89).collect::<String>())
+    } else {
+        one_line
+    }
 }
 
 /// What the Status Center shows for a failed file operation: a true sentence for the failures the shell's absence causes, the error's
@@ -83,7 +94,11 @@ pub fn op_failure_text(err: &anyhow::Error) -> String {
     }
     // issue 3283: a folder asked into itself, refused before anything was made
     if let Some(n) = err.downcast_ref::<rf_win::fileops::IntoOwnFolder>() {
-        let name = n.folder.file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_else(|| n.folder.display().to_string());
+        let name = n
+            .folder
+            .file_name()
+            .map(|f| f.to_string_lossy().into_owned())
+            .unwrap_or_else(|| n.folder.display().to_string());
         return crate::t!("{name} kendi içine ya da kendi alt klasörüne kopyalanamaz ya da taşınamaz. Hiçbir şey değiştirilmedi.").replace("{name}", &name);
     }
     if let Some(s) = err.downcast_ref::<EngineStalled>() {
@@ -97,19 +112,30 @@ fn held_skipped_text(s: &rf_win::fileops::HeldSkipped) -> String {
     let delete = s.held == rf_win::fileops::Held::Delete;
     match s.left.as_slice() {
         [one] => {
-            let name = one.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| one.display().to_string());
+            let name = one
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_else(|| one.display().to_string());
             let t = if delete {
-                crate::t!("{name} başka bir programda açık olduğu için atlandı; geri kalanı silindi.")
+                crate::t!(
+                    "{name} başka bir programda açık olduğu için atlandı; geri kalanı silindi."
+                )
             } else {
-                crate::t!("{name} başka bir programda açık olduğu için atlandı; geri kalanı taşındı.")
+                crate::t!(
+                    "{name} başka bir programda açık olduğu için atlandı; geri kalanı taşındı."
+                )
             };
             t.replace("{name}", &name)
         }
         many => {
             let t = if delete {
-                crate::t!("{n} öğe başka bir programda açık olduğu için atlandı; geri kalanı silindi.")
+                crate::t!(
+                    "{n} öğe başka bir programda açık olduğu için atlandı; geri kalanı silindi."
+                )
             } else {
-                crate::t!("{n} öğe başka bir programda açık olduğu için atlandı; geri kalanı taşındı.")
+                crate::t!(
+                    "{n} öğe başka bir programda açık olduğu için atlandı; geri kalanı taşındı."
+                )
             };
             t.replace("{n}", &many.len().to_string())
         }
@@ -124,11 +150,34 @@ mod tests {
     #[test]
     fn skipping_held_items_says_what_was_left_and_that_the_rest_was_done() {
         use rf_win::fileops::{Held, HeldSkipped};
-        let one: anyhow::Error = HeldSkipped { held: Held::Delete, left: vec![std::path::PathBuf::from("a.log")] }.into();
+        let one: anyhow::Error = HeldSkipped {
+            held: Held::Delete,
+            left: vec![std::path::PathBuf::from("a.log")],
+        }
+        .into();
         let text = op_failure_text(&one);
-        assert!(text.contains("a.log") && text.contains(crate::t!("{name} başka bir programda açık olduğu için atlandı; geri kalanı silindi.").split("{name}").nth(1).unwrap()), "{text}");
-        let two: anyhow::Error = HeldSkipped { held: Held::Move, left: vec!["a".into(), "b".into()] }.into();
-        assert_eq!(op_failure_text(&two), crate::t!("{n} öğe başka bir programda açık olduğu için atlandı; geri kalanı taşındı.").replace("{n}", "2"));
+        assert!(
+            text.contains("a.log")
+                && text.contains(
+                    crate::t!(
+                        "{name} başka bir programda açık olduğu için atlandı; geri kalanı silindi."
+                    )
+                    .split("{name}")
+                    .nth(1)
+                    .unwrap()
+                ),
+            "{text}"
+        );
+        let two: anyhow::Error = HeldSkipped {
+            held: Held::Move,
+            left: vec!["a".into(), "b".into()],
+        }
+        .into();
+        assert_eq!(
+            op_failure_text(&two),
+            crate::t!("{n} öğe başka bir programda açık olduğu için atlandı; geri kalanı taşındı.")
+                .replace("{n}", "2")
+        );
     }
 
     #[test]
@@ -141,15 +190,33 @@ mod tests {
 
     #[test]
     fn a_missing_file_is_the_only_start_that_says_moved_or_removed() {
-        assert_eq!(classify_start("Sistem belirtilen dosyayı bulamıyor. (0x80070002)", true), StartKind::Gone);
-        assert_eq!(classify_start("The system cannot find the path specified. (0x80070003)", false), StartKind::Gone);
-        assert_eq!(classify_start("Erişim engellendi. (0x80070005)", true), StartKind::Other);
-        assert_eq!(classify_start("the shell did not answer in 15s", true), StartKind::Busy);
+        assert_eq!(
+            classify_start("Sistem belirtilen dosyayı bulamıyor. (0x80070002)", true),
+            StartKind::Gone
+        );
+        assert_eq!(
+            classify_start(
+                "The system cannot find the path specified. (0x80070003)",
+                false
+            ),
+            StartKind::Gone
+        );
+        assert_eq!(
+            classify_start("Erişim engellendi. (0x80070005)", true),
+            StartKind::Other
+        );
+        assert_eq!(
+            classify_start("the shell did not answer in 15s", true),
+            StartKind::Busy
+        );
     }
 
     #[test]
     fn an_unknown_failure_shows_its_own_last_reason_in_one_short_line() {
-        assert_eq!(brief("first attempt failed; the shell: Erişim engellendi. (0x80070005)"), "Erişim engellendi. (0x80070005)");
+        assert_eq!(
+            brief("first attempt failed; the shell: Erişim engellendi. (0x80070005)"),
+            "Erişim engellendi. (0x80070005)"
+        );
         let long = "x ".repeat(200);
         assert!(brief(&long).chars().count() <= 90);
         assert_eq!(brief("a\n  b"), "a b");
@@ -157,16 +224,38 @@ mod tests {
 
     #[test]
     fn the_file_engine_errors_have_their_own_sentences() {
-        let e: anyhow::Error = NoShellEngine { op: Op::RecycleDelete }.into();
-        assert_ne!(op_failure_text(&e), format!("{e:#}"), "the raw English text is not shown as it is");
-        let s: anyhow::Error = EngineStalled { op: Op::Copy, waited: std::time::Duration::from_secs(60) }.into();
+        let e: anyhow::Error = NoShellEngine {
+            op: Op::RecycleDelete,
+        }
+        .into();
+        assert_ne!(
+            op_failure_text(&e),
+            format!("{e:#}"),
+            "the raw English text is not shown as it is"
+        );
+        let s: anyhow::Error = EngineStalled {
+            op: Op::Copy,
+            waited: std::time::Duration::from_secs(60),
+        }
+        .into();
         assert!(op_failure_text(&s).contains("60"));
         // an operation our engine did part of is told as partly done, with the count
-        let p: anyhow::Error = PartlyDone { op: Op::Move, left: Some(3) }.into();
+        let p: anyhow::Error = PartlyDone {
+            op: Op::Move,
+            left: Some(3),
+        }
+        .into();
         let text = op_failure_text(&p);
-        assert!(text.contains('3') && !text.contains("{n}") && text.contains("Geri kalan"), "{text}");
+        assert!(
+            text.contains('3') && !text.contains("{n}") && text.contains("Geri kalan"),
+            "{text}"
+        );
         assert!(!text.contains("Hiçbir şey değiştirilmedi"), "{text}");
-        let d: anyhow::Error = PartlyDone { op: Op::PermanentDelete, left: None }.into();
+        let d: anyhow::Error = PartlyDone {
+            op: Op::PermanentDelete,
+            left: None,
+        }
+        .into();
         assert!(op_failure_text(&d).contains("geri kalanı silindi"));
         // anything else is its own text
         assert_eq!(op_failure_text(&anyhow::anyhow!("disk full")), "disk full");

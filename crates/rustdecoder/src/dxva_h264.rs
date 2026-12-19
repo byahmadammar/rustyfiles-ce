@@ -120,8 +120,15 @@ pub fn pic_params(p: &PicInfo) -> PicParams {
         pp.ref_frame_list[i] = entry(r.surface, long);
         // order counts and reference flags per field: a field that is not a reference counts as absent
         let (top, bottom) = (r.marks[0] != RefMark::Unused, r.marks[1] != RefMark::Unused);
-        pp.field_order_cnt_list[i] = [if top { r.top_poc } else { 0 }, if bottom { r.bottom_poc } else { 0 }];
-        pp.frame_num_list[i] = if long { r.long_idx as u16 } else { r.frame_num as u16 };
+        pp.field_order_cnt_list[i] = [
+            if top { r.top_poc } else { 0 },
+            if bottom { r.bottom_poc } else { 0 },
+        ];
+        pp.frame_num_list[i] = if long {
+            r.long_idx as u16
+        } else {
+            r.frame_num as u16
+        };
         used |= (top as u32 | (bottom as u32) << 1) << (2 * i);
     }
     pp.used_for_reference_flags = used;
@@ -146,7 +153,10 @@ pub fn pic_params(p: &PicInfo) -> PicParams {
 }
 
 pub fn qmatrix(m: &Matrices) -> QMatrix {
-    QMatrix { lists4x4: m.l4, lists8x8: m.l8 }
+    QMatrix {
+        lists4x4: m.l4,
+        lists8x8: m.l8,
+    }
 }
 
 #[cfg(test)]

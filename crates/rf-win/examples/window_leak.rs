@@ -24,9 +24,12 @@ fn main() -> anyhow::Result<()> {
     let log = std::env::temp_dir().join("rf-window-leak.log");
     let launch = |first: bool| -> anyhow::Result<std::process::Child> {
         let mut c = Command::new(&exe);
-        c.arg(&folder).env("RUSTYFILES_CONFIG_DIR", &cfg).env("RUSTYFILES_MUTE", "1");
+        c.arg(&folder)
+            .env("RUSTYFILES_CONFIG_DIR", &cfg)
+            .env("RUSTYFILES_MUTE", "1");
         if first {
-            c.env("RUST_LOG", "info").stderr(std::fs::File::create(&log)?);
+            c.env("RUST_LOG", "info")
+                .stderr(std::fs::File::create(&log)?);
         }
         Ok(c.spawn()?)
     };
@@ -39,7 +42,10 @@ fn main() -> anyhow::Result<()> {
         }
         let t = Instant::now();
         let hwnd = loop {
-            if let Some((h, _)) = windows_of(pid).into_iter().find(|(_, title)| !title.is_empty()) {
+            if let Some((h, _)) = windows_of(pid)
+                .into_iter()
+                .find(|(_, title)| !title.is_empty())
+            {
                 break h;
             }
             anyhow::ensure!(t.elapsed() < Duration::from_secs(20), "no window {i}");
@@ -49,16 +55,28 @@ fn main() -> anyhow::Result<()> {
         post_close(hwnd);
         let t = Instant::now();
         while windows_of(pid).iter().any(|(h, _)| *h == hwnd) {
-            anyhow::ensure!(t.elapsed() < Duration::from_secs(10), "window {i} didn't close");
+            anyhow::ensure!(
+                t.elapsed() < Duration::from_secs(10),
+                "window {i} didn't close"
+            );
             std::thread::sleep(Duration::from_millis(50));
         }
         std::thread::sleep(Duration::from_millis(2000));
-        let (ws, private, handles) = process_memory(pid).ok_or_else(|| anyhow::anyhow!("process gone"))?;
-        println!("after close {i:2}: {:6.0} MB private, {:5.0} MB working set, {handles:5} handles", mb(private), mb(ws));
+        let (ws, private, handles) =
+            process_memory(pid).ok_or_else(|| anyhow::anyhow!("process gone"))?;
+        println!(
+            "after close {i:2}: {:6.0} MB private, {:5.0} MB working set, {handles:5} handles",
+            mb(private),
+            mb(ws)
+        );
     }
     std::thread::sleep(Duration::from_secs(10));
     if let Some((ws, private, handles)) = process_memory(pid) {
-        println!("after idle:     {:6.0} MB private, {:5.0} MB working set, {handles:5} handles", mb(private), mb(ws));
+        println!(
+            "after idle:     {:6.0} MB private, {:5.0} MB working set, {handles:5} handles",
+            mb(private),
+            mb(ws)
+        );
     }
     let _ = primary.kill();
     Ok(())

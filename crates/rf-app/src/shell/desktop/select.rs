@@ -47,8 +47,18 @@ pub struct Mods {
 
 /// The item to move the cursor to, or `None` when there is nowhere to go (the cursor stays).
 pub fn neighbour(items: &[Placed], from: Option<&ItemId>, dir: Dir) -> Option<ItemId> {
-    let first = || items.iter().min_by_key(|p| (p.cell.col, p.cell.row)).map(|p| p.id.clone());
-    let last = || items.iter().max_by_key(|p| (p.cell.col, p.cell.row)).map(|p| p.id.clone());
+    let first = || {
+        items
+            .iter()
+            .min_by_key(|p| (p.cell.col, p.cell.row))
+            .map(|p| p.id.clone())
+    };
+    let last = || {
+        items
+            .iter()
+            .max_by_key(|p| (p.cell.col, p.cell.row))
+            .map(|p| p.id.clone())
+    };
     match dir {
         Dir::Home => return first(),
         Dir::End => return last(),
@@ -59,14 +69,28 @@ pub fn neighbour(items: &[Placed], from: Option<&ItemId>, dir: Dir) -> Option<It
     };
     let c = cur.cell;
     let pick = match dir {
-        Dir::Down => items.iter().filter(|p| p.cell.col == c.col && p.cell.row > c.row).min_by_key(|p| p.cell.row),
-        Dir::Up => items.iter().filter(|p| p.cell.col == c.col && p.cell.row < c.row).max_by_key(|p| p.cell.row),
+        Dir::Down => items
+            .iter()
+            .filter(|p| p.cell.col == c.col && p.cell.row > c.row)
+            .min_by_key(|p| p.cell.row),
+        Dir::Up => items
+            .iter()
+            .filter(|p| p.cell.col == c.col && p.cell.row < c.row)
+            .max_by_key(|p| p.cell.row),
         Dir::Right => {
-            let col = items.iter().filter(|p| p.cell.col > c.col).map(|p| p.cell.col).min()?;
+            let col = items
+                .iter()
+                .filter(|p| p.cell.col > c.col)
+                .map(|p| p.cell.col)
+                .min()?;
             nearest_row(items, col, c.row)
         }
         Dir::Left => {
-            let col = items.iter().filter(|p| p.cell.col < c.col).map(|p| p.cell.col).max()?;
+            let col = items
+                .iter()
+                .filter(|p| p.cell.col < c.col)
+                .map(|p| p.cell.col)
+                .max()?;
             nearest_row(items, col, c.row)
         }
         Dir::Home | Dir::End => None,
@@ -75,14 +99,21 @@ pub fn neighbour(items: &[Placed], from: Option<&ItemId>, dir: Dir) -> Option<It
 }
 
 fn nearest_row(items: &[Placed], col: u32, row: u32) -> Option<&Placed> {
-    items.iter().filter(|p| p.cell.col == col).min_by_key(|p| ((p.cell.row as i64 - row as i64).abs(), p.cell.row))
+    items
+        .iter()
+        .filter(|p| p.cell.col == col)
+        .min_by_key(|p| ((p.cell.row as i64 - row as i64).abs(), p.cell.row))
 }
 
 /// The items whose cell is in the rectangle of cells spanned by `a` and `b` (both ends included).
 pub fn cells_between(items: &[Placed], a: Cell, b: Cell) -> BTreeSet<ItemId> {
     let (c0, c1) = (a.col.min(b.col), a.col.max(b.col));
     let (r0, r1) = (a.row.min(b.row), a.row.max(b.row));
-    items.iter().filter(|p| (c0..=c1).contains(&p.cell.col) && (r0..=r1).contains(&p.cell.row)).map(|p| p.id.clone()).collect()
+    items
+        .iter()
+        .filter(|p| (c0..=c1).contains(&p.cell.col) && (r0..=r1).contains(&p.cell.row))
+        .map(|p| p.id.clone())
+        .collect()
 }
 
 /// The items the rubber band touches.
@@ -90,12 +121,21 @@ pub fn band_hits(items: &[Placed], band: Rect) -> BTreeSet<ItemId> {
     if band.is_empty() {
         return BTreeSet::new();
     }
-    items.iter().filter(|p| !p.hit.intersect(&band).is_empty()).map(|p| p.id.clone()).collect()
+    items
+        .iter()
+        .filter(|p| !p.hit.intersect(&band).is_empty())
+        .map(|p| p.id.clone())
+        .collect()
 }
 
 /// The rectangle between two canvas points, however they are ordered, at least one pixel in each direction.
 pub fn rect_of(a: (i32, i32), b: (i32, i32)) -> Rect {
-    Rect::new(a.0.min(b.0), a.1.min(b.1), a.0.max(b.0) + 1, a.1.max(b.1) + 1)
+    Rect::new(
+        a.0.min(b.0),
+        a.1.min(b.1),
+        a.0.max(b.0) + 1,
+        a.1.max(b.1) + 1,
+    )
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -147,8 +187,14 @@ impl Selection {
         self.pending_narrow = None;
         self.pending_toggle = None;
         if m.shift {
-            let anchor = self.anchor.clone().filter(|a| cell_of(items, a).is_some()).unwrap_or_else(|| id.clone());
-            let (Some(a), Some(b)) = (cell_of(items, &anchor), cell_of(items, id)) else { return self.only(id) };
+            let anchor = self
+                .anchor
+                .clone()
+                .filter(|a| cell_of(items, a).is_some())
+                .unwrap_or_else(|| id.clone());
+            let (Some(a), Some(b)) = (cell_of(items, &anchor), cell_of(items, id)) else {
+                return self.only(id);
+            };
             let range = cells_between(items, a, b);
             if m.ctrl {
                 self.selected.extend(range);
@@ -194,8 +240,18 @@ impl Selection {
     }
 
     /// The rubber band is at `band` (canvas pixels); `base` is what was selected when it started, kept when `additive`.
-    pub fn rubber_band(&mut self, base: &BTreeSet<ItemId>, band: Rect, items: &[Placed], additive: bool) {
-        let mut next = if additive { base.clone() } else { BTreeSet::new() };
+    pub fn rubber_band(
+        &mut self,
+        base: &BTreeSet<ItemId>,
+        band: Rect,
+        items: &[Placed],
+        additive: bool,
+    ) {
+        let mut next = if additive {
+            base.clone()
+        } else {
+            BTreeSet::new()
+        };
         next.extend(band_hits(items, band));
         self.selected = next;
         self.pending_narrow = None;
@@ -214,7 +270,12 @@ impl Selection {
             return;
         };
         if extend {
-            let anchor = self.anchor.clone().filter(|a| cell_of(items, a).is_some()).or_else(|| self.cursor.clone()).unwrap_or_else(|| to.clone());
+            let anchor = self
+                .anchor
+                .clone()
+                .filter(|a| cell_of(items, a).is_some())
+                .or_else(|| self.cursor.clone())
+                .unwrap_or_else(|| to.clone());
             if let (Some(a), Some(b)) = (cell_of(items, &anchor), cell_of(items, &to)) {
                 self.selected = cells_between(items, a, b);
             }
@@ -237,10 +298,18 @@ impl Selection {
         if self.anchor.as_ref().is_some_and(|c| !there.contains(c)) {
             self.anchor = None;
         }
-        if self.pending_narrow.as_ref().is_some_and(|c| !there.contains(c)) {
+        if self
+            .pending_narrow
+            .as_ref()
+            .is_some_and(|c| !there.contains(c))
+        {
             self.pending_narrow = None;
         }
-        if self.pending_toggle.as_ref().is_some_and(|c| !there.contains(c)) {
+        if self
+            .pending_toggle
+            .as_ref()
+            .is_some_and(|c| !there.contains(c))
+        {
             self.pending_toggle = None;
         }
     }
@@ -250,7 +319,12 @@ impl Selection {
         if self.selected.remove(from) {
             self.selected.insert(to.clone());
         }
-        for slot in [&mut self.cursor, &mut self.anchor, &mut self.pending_narrow, &mut self.pending_toggle] {
+        for slot in [
+            &mut self.cursor,
+            &mut self.anchor,
+            &mut self.pending_narrow,
+            &mut self.pending_toggle,
+        ] {
             if slot.as_ref() == Some(from) {
                 *slot = Some(to.clone());
             }
@@ -268,11 +342,17 @@ mod tests {
     /// `(name, col, row)`; the hit rectangle is the 75-pixel cell shrunk by 5.
     fn grid(spec: &[(&str, u32, u32)]) -> Vec<Placed> {
         spec.iter()
-            .map(|(n, c, r)| Placed { id: id(n), cell: Cell::new(*c, *r), hit: Rect::from_size(*c as i32 * 75 + 5, *r as i32 * 75 + 5, 65, 65) })
+            .map(|(n, c, r)| Placed {
+                id: id(n),
+                cell: Cell::new(*c, *r),
+                hit: Rect::from_size(*c as i32 * 75 + 5, *r as i32 * 75 + 5, 65, 65),
+            })
             .collect()
     }
     fn names(s: &BTreeSet<ItemId>) -> Vec<String> {
-        s.iter().map(|i| i.as_str().trim_start_matches("u:").to_string()).collect()
+        s.iter()
+            .map(|i| i.as_str().trim_start_matches("u:").to_string())
+            .collect()
     }
 
     //   col0   col1   col2   col3
@@ -281,17 +361,37 @@ mod tests {
     // r2  .      .      f      g
     // r3  c      .      .      .
     fn sparse() -> Vec<Placed> {
-        grid(&[("a", 0, 0), ("b", 0, 1), ("c", 0, 3), ("d", 1, 1), ("e", 2, 0), ("f", 2, 2), ("g", 3, 2)])
+        grid(&[
+            ("a", 0, 0),
+            ("b", 0, 1),
+            ("c", 0, 3),
+            ("d", 1, 1),
+            ("e", 2, 0),
+            ("f", 2, 2),
+            ("g", 3, 2),
+        ])
     }
 
     #[test]
     fn down_and_up_stay_in_the_column_and_skip_empty_cells() {
         let it = sparse();
-        assert_eq!(neighbour(&it, Some(&id("b")), Dir::Down), Some(id("c")), "the empty cell (0,2) is skipped");
+        assert_eq!(
+            neighbour(&it, Some(&id("b")), Dir::Down),
+            Some(id("c")),
+            "the empty cell (0,2) is skipped"
+        );
         assert_eq!(neighbour(&it, Some(&id("c")), Dir::Up), Some(id("b")));
-        assert_eq!(neighbour(&it, Some(&id("c")), Dir::Down), None, "the end of the column is the end: no jump to the next column");
+        assert_eq!(
+            neighbour(&it, Some(&id("c")), Dir::Down),
+            None,
+            "the end of the column is the end: no jump to the next column"
+        );
         assert_eq!(neighbour(&it, Some(&id("a")), Dir::Up), None);
-        assert_eq!(neighbour(&it, Some(&id("d")), Dir::Down), None, "d is alone in its column");
+        assert_eq!(
+            neighbour(&it, Some(&id("d")), Dir::Down),
+            None,
+            "d is alone in its column"
+        );
     }
 
     #[test]
@@ -330,26 +430,79 @@ mod tests {
         let mut s = Selection::default();
         s.press(&id("a"), Mods::default(), &it);
         assert_eq!(names(&s.selected), ["a"]);
-        s.press(&id("e"), Mods { ctrl: true, shift: false }, &it);
-        assert_eq!(names(&s.selected), ["a", "e"], "an unselected item is added at once");
-        s.press(&id("a"), Mods { ctrl: true, shift: false }, &it);
-        assert_eq!(names(&s.selected), ["a", "e"], "a selected one stays until the button comes up");
+        s.press(
+            &id("e"),
+            Mods {
+                ctrl: true,
+                shift: false,
+            },
+            &it,
+        );
+        assert_eq!(
+            names(&s.selected),
+            ["a", "e"],
+            "an unselected item is added at once"
+        );
+        s.press(
+            &id("a"),
+            Mods {
+                ctrl: true,
+                shift: false,
+            },
+            &it,
+        );
+        assert_eq!(
+            names(&s.selected),
+            ["a", "e"],
+            "a selected one stays until the button comes up"
+        );
         s.release();
         assert_eq!(names(&s.selected), ["e"], "ctrl toggles off on release");
         s.only(&id("e"));
         // shift from the anchor (e at (2,0)) to f (2,2): the column segment
-        s.press(&id("f"), Mods { ctrl: false, shift: true }, &it);
+        s.press(
+            &id("f"),
+            Mods {
+                ctrl: false,
+                shift: true,
+            },
+            &it,
+        );
         assert_eq!(names(&s.selected), ["e", "f"]);
         // shift to d (1,1): rectangle cols 1..=2, rows 0..=1 -> d, e (f is on row 2)
-        s.press(&id("d"), Mods { ctrl: false, shift: true }, &it);
+        s.press(
+            &id("d"),
+            Mods {
+                ctrl: false,
+                shift: true,
+            },
+            &it,
+        );
         assert_eq!(names(&s.selected), ["d", "e"]);
         assert_eq!(s.cursor, Some(id("d")));
         assert_eq!(s.anchor, Some(id("e")), "the anchor does not move");
         // ctrl+shift adds
-        s.press(&id("a"), Mods { ctrl: true, shift: false }, &it);
+        s.press(
+            &id("a"),
+            Mods {
+                ctrl: true,
+                shift: false,
+            },
+            &it,
+        );
         s.release();
-        s.press(&id("c"), Mods { ctrl: true, shift: true }, &it);
-        assert!(names(&s.selected).contains(&"d".to_string()) && names(&s.selected).contains(&"c".to_string()));
+        s.press(
+            &id("c"),
+            Mods {
+                ctrl: true,
+                shift: true,
+            },
+            &it,
+        );
+        assert!(
+            names(&s.selected).contains(&"d".to_string())
+                && names(&s.selected).contains(&"c".to_string())
+        );
     }
 
     #[test]
@@ -382,18 +535,39 @@ mod tests {
         let it = sparse();
         let mut s = Selection::default();
         s.select_all(&it);
-        s.press(&id("d"), Mods { ctrl: true, shift: false }, &it);
+        s.press(
+            &id("d"),
+            Mods {
+                ctrl: true,
+                shift: false,
+            },
+            &it,
+        );
         s.drag_began();
         s.release();
         assert_eq!(s.selected.len(), 7, "the drag keeps every item selected");
         // a Ctrl press on an item that is not selected adds it, and a drag from there takes the group along
         s.only(&id("a"));
-        s.press(&id("b"), Mods { ctrl: true, shift: false }, &it);
+        s.press(
+            &id("b"),
+            Mods {
+                ctrl: true,
+                shift: false,
+            },
+            &it,
+        );
         s.drag_began();
         s.release();
         assert_eq!(names(&s.selected), ["a", "b"]);
         // a pending toggle does not survive the item vanishing
-        s.press(&id("a"), Mods { ctrl: true, shift: false }, &it);
+        s.press(
+            &id("a"),
+            Mods {
+                ctrl: true,
+                shift: false,
+            },
+            &it,
+        );
         let fewer: Vec<Placed> = it.iter().filter(|p| p.id != id("a")).cloned().collect();
         s.retain_existing(&fewer);
         s.release();

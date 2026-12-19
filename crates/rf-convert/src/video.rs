@@ -27,7 +27,17 @@ pub enum VideoTarget {
 
 impl VideoTarget {
     /// Every target, in the order the menu shows them.
-    pub const ALL: [VideoTarget; 9] = [Self::Mp4H264, Self::Mp4Hevc, Self::Mp4Av1, Self::M4a, Self::Mp3, Self::Wav, Self::Gif, Self::FramePng, Self::FrameJpeg];
+    pub const ALL: [VideoTarget; 9] = [
+        Self::Mp4H264,
+        Self::Mp4Hevc,
+        Self::Mp4Av1,
+        Self::M4a,
+        Self::Mp3,
+        Self::Wav,
+        Self::Gif,
+        Self::FramePng,
+        Self::FrameJpeg,
+    ];
 
     /// The extension of the file this makes, without the dot.
     pub fn ext(self) -> &'static str {
@@ -54,18 +64,20 @@ impl VideoTarget {
 
     /// The target a CLI word or a helper key names (`mp4` is H.264, `h265` is HEVC, `av1` is AV1), in any case.
     pub fn of_key(word: &str) -> Option<Self> {
-        Some(match word.trim_start_matches('.').to_ascii_lowercase().as_str() {
-            "mp4" | "h264" | "avc" => Self::Mp4H264,
-            "hevc" | "h265" => Self::Mp4Hevc,
-            "av1" => Self::Mp4Av1,
-            "m4a" | "aac" => Self::M4a,
-            "mp3" => Self::Mp3,
-            "wav" => Self::Wav,
-            "gif" => Self::Gif,
-            "png" => Self::FramePng,
-            "jpg" | "jpeg" => Self::FrameJpeg,
-            _ => return None,
-        })
+        Some(
+            match word.trim_start_matches('.').to_ascii_lowercase().as_str() {
+                "mp4" | "h264" | "avc" => Self::Mp4H264,
+                "hevc" | "h265" => Self::Mp4Hevc,
+                "av1" => Self::Mp4Av1,
+                "m4a" | "aac" => Self::M4a,
+                "mp3" => Self::Mp3,
+                "wav" => Self::Wav,
+                "gif" => Self::Gif,
+                "png" => Self::FramePng,
+                "jpg" | "jpeg" => Self::FrameJpeg,
+                _ => return None,
+            },
+        )
     }
 
     /// The name in the menu where it is the same in every language (the others are said by the interface).
@@ -101,7 +113,10 @@ impl VideoTarget {
 
 /// The extensions (lower case, no dot) of the files taken as videos: whatever Media Foundation opens. `ts` is left out on purpose: in
 /// a programmer's folder it is TypeScript far more often than a transport stream (a `.m2ts` or `.mts` is the camera's).
-const VIDEO_EXTS: &[&str] = &["mp4", "m4v", "mov", "mkv", "avi", "wmv", "asf", "3gp", "3g2", "webm", "mpg", "mpeg", "m2ts", "mts", "mxf", "dvr-ms", "wtv"];
+const VIDEO_EXTS: &[&str] = &[
+    "mp4", "m4v", "mov", "mkv", "avi", "wmv", "asf", "3gp", "3g2", "webm", "mpg", "mpeg", "m2ts",
+    "mts", "mxf", "dvr-ms", "wtv",
+];
 
 /// Whether a file with this extension (lower case, no dot) is a video the converter takes.
 pub fn is_video(ext: &str) -> bool {
@@ -121,7 +136,10 @@ pub struct Encoders {
 
 /// The targets to offer for a selection of files with these extensions (lower case, no dot): nothing unless every file is a video
 /// (the entry is for a selection that converts whole). Targets that need an encoder the PC lacks are left out.
-pub fn video_targets<'a>(exts: impl IntoIterator<Item = &'a str>, have: Encoders) -> Vec<VideoTarget> {
+pub fn video_targets<'a>(
+    exts: impl IntoIterator<Item = &'a str>,
+    have: Encoders,
+) -> Vec<VideoTarget> {
     let mut any = false;
     for ext in exts {
         if !is_video(ext) {
@@ -132,7 +150,14 @@ pub fn video_targets<'a>(exts: impl IntoIterator<Item = &'a str>, have: Encoders
     if !any {
         return Vec::new();
     }
-    VideoTarget::ALL.into_iter().filter(|t| (have.hevc || *t != VideoTarget::Mp4Hevc) && (have.av1 || *t != VideoTarget::Mp4Av1) && (have.mp3 || *t != VideoTarget::Mp3)).collect()
+    VideoTarget::ALL
+        .into_iter()
+        .filter(|t| {
+            (have.hevc || *t != VideoTarget::Mp4Hevc)
+                && (have.av1 || *t != VideoTarget::Mp4Av1)
+                && (have.mp3 || *t != VideoTarget::Mp3)
+        })
+        .collect()
 }
 
 /// How good a video or a sound is made: the bits it may use.
@@ -222,7 +247,13 @@ pub struct VideoOptions {
 
 impl Default for VideoOptions {
     fn default() -> Self {
-        Self { short_side: None, quality: VideoQuality::Medium, fps: 10, gif_side: 480, at_secs: 0.0 }
+        Self {
+            short_side: None,
+            quality: VideoQuality::Medium,
+            fps: 10,
+            gif_side: 480,
+            at_secs: 0.0,
+        }
     }
 }
 
@@ -234,7 +265,8 @@ pub fn fit_short_side(w: u32, h: u32, limit: Option<u32>) -> (u32, u32) {
     match limit {
         Some(l) if l >= 2 && l < short => {
             // (to the nearest even number, not down: 853.3 becomes 854)
-            let scale = |v: u32| even(((v as f64 * l as f64 / short as f64 / 2.0).round() * 2.0) as u32);
+            let scale =
+                |v: u32| even(((v as f64 * l as f64 / short as f64 / 2.0).round() * 2.0) as u32);
             (scale(w), scale(h))
         }
         _ => (even(w), even(h)),
@@ -275,7 +307,11 @@ pub fn rate_from_times(times: &[i64]) -> Option<f64> {
     // the span of the times is no measure, and a few missing pictures make a few long gaps that the middle one ignores)
     let mut sorted = times.to_vec();
     sorted.sort_unstable();
-    let mut gaps: Vec<i64> = sorted.windows(2).map(|w| w[1] - w[0]).filter(|g| *g > 0).collect();
+    let mut gaps: Vec<i64> = sorted
+        .windows(2)
+        .map(|w| w[1] - w[0])
+        .filter(|g| *g > 0)
+        .collect();
     gaps.sort_unstable();
     let middle = *gaps.get(gaps.len() / 2)?;
     Some(1e7 / middle as f64)
@@ -284,10 +320,25 @@ pub fn rate_from_times(times: &[i64]) -> Option<f64> {
 /// A frame rate as the numerator and denominator an encoder is told: a common rate (23.976, 24, 25, 29.97, 30, 50, 59.94, 60...)
 /// when `fps` is within 1.5 % of one, else the nearest whole number (never below 1 or above 120).
 pub fn nice_rate(fps: f64) -> (u32, u32) {
-    const COMMON: [(u32, u32); 10] = [(24_000, 1001), (24, 1), (25, 1), (30_000, 1001), (30, 1), (50, 1), (60_000, 1001), (60, 1), (120, 1), (15, 1)];
+    const COMMON: [(u32, u32); 10] = [
+        (24_000, 1001),
+        (24, 1),
+        (25, 1),
+        (30_000, 1001),
+        (30, 1),
+        (50, 1),
+        (60_000, 1001),
+        (60, 1),
+        (120, 1),
+        (15, 1),
+    ];
     // (an exact one first: 29.97 is NTSC, 30.0 is 30; then the nearest within a measuring error, whole rates before NTSC ones)
     for tolerance in [0.0005, 0.015] {
-        for (n, d) in COMMON.iter().filter(|(_, d)| *d == 1).chain(COMMON.iter().filter(|(_, d)| *d != 1)) {
+        for (n, d) in COMMON
+            .iter()
+            .filter(|(_, d)| *d == 1)
+            .chain(COMMON.iter().filter(|(_, d)| *d != 1))
+        {
             let rate = *n as f64 / *d as f64;
             if (fps - rate).abs() <= rate * tolerance {
                 return (*n, *d);
@@ -319,7 +370,11 @@ pub fn mp3_bytes_per_sec(quality: VideoQuality) -> u32 {
 /// (never below 1). An unknown length (0) keeps the asked rate.
 pub fn gif_fps(asked: u32, duration_secs: f64) -> f64 {
     let asked = asked.clamp(1, 30) as f64;
-    if duration_secs > 0.0 { asked.min(GIF_MAX_FRAMES as f64 / duration_secs).max(1.0) } else { asked }
+    if duration_secs > 0.0 {
+        asked.min(GIF_MAX_FRAMES as f64 / duration_secs).max(1.0)
+    } else {
+        asked
+    }
 }
 
 /// The delay, in hundredths of a second, of the GIF frame on the grid of `fps` frames a second at position `k`: the gap to the next
@@ -351,13 +406,18 @@ impl VideoJob {
             self.options.quality.key().into(),
             self.options.fps.to_string(),
             self.options.gif_side.to_string(),
-            format!("{}", (self.options.at_secs.max(0.0) * 1000.0).round() as u64),
+            format!(
+                "{}",
+                (self.options.at_secs.max(0.0) * 1000.0).round() as u64
+            ),
         ]
     }
 
     /// The job the arguments say; `None` when they do not make one (the helper then does nothing).
     pub fn from_args(args: &[String]) -> Option<Self> {
-        let [source, dest, target, short, quality, fps, gif_side, at_ms] = args else { return None };
+        let [source, dest, target, short, quality, fps, gif_side, at_ms] = args else {
+            return None;
+        };
         let short: u32 = short.parse().ok()?;
         Some(Self {
             source: PathBuf::from(source),
@@ -383,8 +443,16 @@ pub fn reserve_new(dir: &Path, name: &str) -> std::io::Result<PathBuf> {
         _ => (name, ""),
     };
     for n in 1u32.. {
-        let path = if n == 1 { dir.join(name) } else { dir.join(format!("{stem} ({n}){ext}")) };
-        match std::fs::OpenOptions::new().write(true).create_new(true).open(&path) {
+        let path = if n == 1 {
+            dir.join(name)
+        } else {
+            dir.join(format!("{stem} ({n}){ext}"))
+        };
+        match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path)
+        {
             Ok(_) => return Ok(path),
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
             Err(e) => return Err(e),
@@ -405,15 +473,26 @@ pub struct GifWriter<W: std::io::Write> {
 impl<W: std::io::Write> GifWriter<W> {
     /// Starts a GIF of `width` x `height` pixels that plays for ever.
     pub fn new(out: W, width: u32, height: u32) -> anyhow::Result<Self> {
-        anyhow::ensure!((1..=65_535).contains(&width) && (1..=65_535).contains(&height), "a GIF cannot be {width}x{height}");
+        anyhow::ensure!(
+            (1..=65_535).contains(&width) && (1..=65_535).contains(&height),
+            "a GIF cannot be {width}x{height}"
+        );
         let mut encoder = gif::Encoder::new(out, width as u16, height as u16, &[])?;
         encoder.set_repeat(gif::Repeat::Infinite)?;
-        Ok(Self { encoder, width: width as u16, height: height as u16, frames: 0 })
+        Ok(Self {
+            encoder,
+            width: width as u16,
+            height: height as u16,
+            frames: 0,
+        })
     }
 
     /// Adds a frame shown for `delay_cs` hundredths of a second. `rgba` is destroyed (the palette work happens in it).
     pub fn push(&mut self, rgba: &mut [u8], delay_cs: u16) -> anyhow::Result<()> {
-        anyhow::ensure!(rgba.len() == self.width as usize * self.height as usize * 4, "the frame's data does not fit the GIF's size");
+        anyhow::ensure!(
+            rgba.len() == self.width as usize * self.height as usize * 4,
+            "the frame's data does not fit the GIF's size"
+        );
         // (transparent pixels are not made: a video's frames are all solid)
         let mut frame = gif::Frame::from_rgba_speed(self.width, self.height, rgba, 10);
         frame.delay = delay_cs;
@@ -480,19 +559,58 @@ mod tests {
 
     #[test]
     fn a_selection_of_videos_is_offered_the_video_targets_and_nothing_else_is() {
-        let every = Encoders { hevc: true, av1: true, mp3: true };
+        let every = Encoders {
+            hevc: true,
+            av1: true,
+            mp3: true,
+        };
         let all = video_targets(["mp4", "mkv"], every);
         assert_eq!(all, VideoTarget::ALL.to_vec());
-        let no_hevc = video_targets(["mov"], Encoders { hevc: false, av1: false, mp3: true });
-        assert!(!no_hevc.contains(&VideoTarget::Mp4Hevc), "HEVC only where the PC has the encoder");
-        assert!(!no_hevc.contains(&VideoTarget::Mp4Av1), "AV1 only where the PC has the encoder");
-        assert!(video_targets(["mov"], Encoders { hevc: false, av1: true, mp3: false }).contains(&VideoTarget::Mp4Av1));
-        assert!(!video_targets(["mov"], Encoders::default()).contains(&VideoTarget::Mp3), "MP3 only where the PC has the encoder");
+        let no_hevc = video_targets(
+            ["mov"],
+            Encoders {
+                hevc: false,
+                av1: false,
+                mp3: true,
+            },
+        );
+        assert!(
+            !no_hevc.contains(&VideoTarget::Mp4Hevc),
+            "HEVC only where the PC has the encoder"
+        );
+        assert!(
+            !no_hevc.contains(&VideoTarget::Mp4Av1),
+            "AV1 only where the PC has the encoder"
+        );
+        assert!(
+            video_targets(
+                ["mov"],
+                Encoders {
+                    hevc: false,
+                    av1: true,
+                    mp3: false
+                }
+            )
+            .contains(&VideoTarget::Mp4Av1)
+        );
+        assert!(
+            !video_targets(["mov"], Encoders::default()).contains(&VideoTarget::Mp3),
+            "MP3 only where the PC has the encoder"
+        );
         assert!(no_hevc.contains(&VideoTarget::Mp4H264) && no_hevc.contains(&VideoTarget::Gif));
-        assert!(video_targets(["mp4", "txt"], every).is_empty(), "not all videos");
+        assert!(
+            video_targets(["mp4", "txt"], every).is_empty(),
+            "not all videos"
+        );
         assert!(video_targets([], every).is_empty());
-        assert!(video_targets(["ts"], every).is_empty(), "a .ts is TypeScript until proven otherwise");
-        assert!(video_targets(["gif"], every).is_empty(), "a gif is a picture, the picture converter's");
+        assert!(
+            video_targets(["ts"], every).is_empty(),
+            "a .ts is TypeScript until proven otherwise"
+        );
+        assert!(
+            video_targets(["gif"], every).is_empty(),
+            "a gif is a picture, the picture converter's"
+        );
     }
 
     #[test]
@@ -503,17 +621,33 @@ mod tests {
         assert_eq!(VideoTarget::of_key("jpeg"), Some(VideoTarget::FrameJpeg));
         assert_eq!(VideoTarget::of_key("docx"), None);
         for t in VideoTarget::ALL {
-            assert_eq!(VideoTarget::of_key(t.key()), Some(t), "{t:?} is found again by its own key");
+            assert_eq!(
+                VideoTarget::of_key(t.key()),
+                Some(t),
+                "{t:?} is found again by its own key"
+            );
         }
     }
 
     #[test]
     fn a_size_keeps_its_shape_stays_even_and_never_grows() {
         assert_eq!(fit_short_side(1920, 1080, Some(720)), (1280, 720));
-        assert_eq!(fit_short_side(1080, 1920, Some(720)), (720, 1280), "a portrait video limits its short side too");
+        assert_eq!(
+            fit_short_side(1080, 1920, Some(720)),
+            (720, 1280),
+            "a portrait video limits its short side too"
+        );
         assert_eq!(fit_short_side(1920, 1080, None), (1920, 1080));
-        assert_eq!(fit_short_side(640, 360, Some(1080)), (640, 360), "never bigger");
-        assert_eq!(fit_short_side(1919, 1079, None), (1918, 1078), "odd sides are made even");
+        assert_eq!(
+            fit_short_side(640, 360, Some(1080)),
+            (640, 360),
+            "never bigger"
+        );
+        assert_eq!(
+            fit_short_side(1919, 1079, None),
+            (1918, 1078),
+            "odd sides are made even"
+        );
         assert_eq!(fit_short_side(3840, 2160, Some(480)), (854, 480));
         assert_eq!(fit_long_side(1920, 1080, 480), (480, 270));
         assert_eq!(fit_long_side(200, 100, 480), (200, 100));
@@ -523,14 +657,32 @@ mod tests {
     fn the_bitrate_follows_the_picture_and_stays_in_bounds() {
         let q = VideoQuality::Medium;
         let hd = video_bitrate(1920, 1080, 30.0, q, false);
-        assert!((4_500_000..5_500_000).contains(&hd), "1080p30 at medium is about 5 Mbit/s, got {hd}");
-        assert!(video_bitrate(1920, 1080, 30.0, q, true) < hd, "HEVC needs less");
-        assert!(video_bitrate_share(1920, 1080, 30.0, q, AV1_SHARE) < video_bitrate(1920, 1080, 30.0, q, true), "AV1 needs less still");
+        assert!(
+            (4_500_000..5_500_000).contains(&hd),
+            "1080p30 at medium is about 5 Mbit/s, got {hd}"
+        );
+        assert!(
+            video_bitrate(1920, 1080, 30.0, q, true) < hd,
+            "HEVC needs less"
+        );
+        assert!(
+            video_bitrate_share(1920, 1080, 30.0, q, AV1_SHARE)
+                < video_bitrate(1920, 1080, 30.0, q, true),
+            "AV1 needs less still"
+        );
         assert!(video_bitrate(1920, 1080, 30.0, VideoQuality::High, false) > hd);
         assert!(video_bitrate(1920, 1080, 30.0, VideoQuality::Low, false) < hd);
         assert_eq!(video_bitrate(64, 64, 1.0, q, false), 250_000, "a floor");
-        assert_eq!(video_bitrate(7680, 4320, 120.0, VideoQuality::High, false), 60_000_000, "a ceiling");
-        assert_eq!(VideoQuality::from_percent(90), VideoQuality::Medium, "the CLI's default gives the middle");
+        assert_eq!(
+            video_bitrate(7680, 4320, 120.0, VideoQuality::High, false),
+            60_000_000,
+            "a ceiling"
+        );
+        assert_eq!(
+            VideoQuality::from_percent(90),
+            VideoQuality::Medium,
+            "the CLI's default gives the middle"
+        );
         assert_eq!(VideoQuality::from_percent(30), VideoQuality::Low);
         assert_eq!(VideoQuality::from_percent(100), VideoQuality::High);
     }
@@ -540,9 +692,16 @@ mod tests {
         assert_eq!(gif_fps(10, 20.0), 10.0);
         assert_eq!(gif_fps(10, 300.0), 2.0, "600 frames over five minutes");
         assert_eq!(gif_fps(10, 100_000.0), 1.0, "never below one");
-        assert_eq!(gif_fps(10, 0.0), 10.0, "an unknown length keeps the asked rate");
+        assert_eq!(
+            gif_fps(10, 0.0),
+            10.0,
+            "an unknown length keeps the asked rate"
+        );
         let total: u32 = (0..15).map(|k| gif_delay(k, 15.0) as u32).sum();
-        assert_eq!(total, 100, "15 frames at 15 per second last exactly one second");
+        assert_eq!(
+            total, 100,
+            "15 frames at 15 per second last exactly one second"
+        );
         assert_eq!(gif_delay(0, 10.0), 10);
     }
 
@@ -552,7 +711,13 @@ mod tests {
             source: PathBuf::from(r"C:\a b\clip.mkv"),
             dest: PathBuf::from(r"C:\a b\clip.mp4"),
             target: VideoTarget::Mp4Hevc,
-            options: VideoOptions { short_side: Some(720), quality: VideoQuality::High, fps: 15, gif_side: 640, at_secs: 12.5 },
+            options: VideoOptions {
+                short_side: Some(720),
+                quality: VideoQuality::High,
+                fps: 15,
+                gif_side: 640,
+                at_secs: 12.5,
+            },
         };
         assert_eq!(VideoJob::from_args(&job.to_args()), Some(job));
         let mut args = VideoJob {
@@ -564,14 +729,21 @@ mod tests {
         .to_args();
         assert!(VideoJob::from_args(&args).is_some());
         args[2] = "docx".into();
-        assert_eq!(VideoJob::from_args(&args), None, "a target it does not know");
+        assert_eq!(
+            VideoJob::from_args(&args),
+            None,
+            "a target it does not know"
+        );
         assert_eq!(VideoJob::from_args(&args[..3]), None, "too few");
     }
 
     #[test]
     fn the_real_frame_rate_comes_from_the_times_and_is_made_a_common_one() {
         // 30 pictures a second, out of order and rounded to milliseconds as an MKV has them
-        let ts: Vec<i64> = [0, 33, 67, 100, 133, 167, 200, 233, 267, 300].iter().map(|ms| ms * 10_000).collect();
+        let ts: Vec<i64> = [0, 33, 67, 100, 133, 167, 200, 233, 267, 300]
+            .iter()
+            .map(|ms| ms * 10_000)
+            .collect();
         let mut shuffled = ts.clone();
         shuffled.swap(2, 3);
         let r = rate_from_times(&shuffled).unwrap();
@@ -606,11 +778,18 @@ mod tests {
             let mut g = GifWriter::new(&mut out, 4, 2).unwrap();
             g.push(&mut [255u8, 0, 0, 255].repeat(8), 10).unwrap();
             g.push(&mut [0u8, 0, 255, 255].repeat(8), 20).unwrap();
-            assert!(g.push(&mut [0u8; 12], 5).is_err(), "a frame of the wrong size");
+            assert!(
+                g.push(&mut [0u8; 12], 5).is_err(),
+                "a frame of the wrong size"
+            );
             assert_eq!(g.frames(), 2);
             g.finish().unwrap();
         }
-        let frames = image::codecs::gif::GifDecoder::new(std::io::Cursor::new(out)).unwrap().into_frames().collect_frames().unwrap();
+        let frames = image::codecs::gif::GifDecoder::new(std::io::Cursor::new(out))
+            .unwrap()
+            .into_frames()
+            .collect_frames()
+            .unwrap();
         assert_eq!(frames.len(), 2);
         assert_eq!(frames[0].buffer().dimensions(), (4, 2));
         assert_eq!(frames[0].delay().numer_denom_ms(), (100, 1));

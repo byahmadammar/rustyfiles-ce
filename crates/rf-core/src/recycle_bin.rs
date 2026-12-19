@@ -15,7 +15,11 @@ pub fn key_of(parsing_path: &str) -> String {
 /// The rows a command (restore, delete for good) applies to: the selected ones that are shown, in the order they are shown.
 /// A selected row the search filter hides is never acted on.
 pub fn command_targets(shown: &[usize], selected: &HashSet<usize>) -> Vec<usize> {
-    shown.iter().copied().filter(|i| selected.contains(i)).collect()
+    shown
+        .iter()
+        .copied()
+        .filter(|i| selected.contains(i))
+        .collect()
 }
 
 /// What a click on a row makes of the selection, and the row the next Shift+click counts from: a plain click selects that row
@@ -25,10 +29,21 @@ pub fn command_targets(shown: &[usize], selected: &HashSet<usize>) -> Vec<usize>
 ///
 /// WHY (issue 28: "only one file can be selected at a time for deletion in the recycle bin"): the page knew the plain click and
 /// Ctrl+click and nothing else, so a run of files could only be picked one Ctrl+click at a time.
-pub fn click_selection(shown: &[usize], selected: &HashSet<usize>, anchor: Option<usize>, clicked: usize, ctrl: bool, shift: bool) -> (HashSet<usize>, Option<usize>) {
+pub fn click_selection(
+    shown: &[usize],
+    selected: &HashSet<usize>,
+    anchor: Option<usize>,
+    clicked: usize,
+    ctrl: bool,
+    shift: bool,
+) -> (HashSet<usize>, Option<usize>) {
     let place = |row: usize| shown.iter().position(|r| *r == row);
     if shift && let (Some(from), Some(to)) = (anchor.and_then(place), place(clicked)) {
-        let mut out = if ctrl { selected.clone() } else { HashSet::new() };
+        let mut out = if ctrl {
+            selected.clone()
+        } else {
+            HashSet::new()
+        };
         out.extend(shown[from.min(to)..=from.max(to)].iter().copied());
         return (out, anchor);
     }
@@ -47,13 +62,22 @@ pub fn click_selection(shown: &[usize], selected: &HashSet<usize>, anchor: Optio
 pub fn sweep_selection(shown: &[usize], from: usize, to: usize) -> HashSet<usize> {
     let last = shown.len().saturating_sub(1);
     let (a, b) = (from.min(to).min(last), from.max(to).min(last));
-    shown.get(a..=b).map(|r| r.iter().copied().collect()).unwrap_or_default()
+    shown
+        .get(a..=b)
+        .map(|r| r.iter().copied().collect())
+        .unwrap_or_default()
 }
 
 /// A selection box drawn from the empty space of the list (issue 200): the shown rows whose band of height `row_h` meets the box's
 /// vertical span `top..=bottom` (in the rows' own coordinates: 0 is the first row's top edge), together with `base` (what was selected
 /// before, when Ctrl or Shift was held). The rows fill the list's width, so only the vertical span decides.
-pub fn band_selection(shown: &[usize], base: &HashSet<usize>, top: f32, bottom: f32, row_h: f32) -> HashSet<usize> {
+pub fn band_selection(
+    shown: &[usize],
+    base: &HashSet<usize>,
+    top: f32,
+    bottom: f32,
+    row_h: f32,
+) -> HashSet<usize> {
     let mut out = base.clone();
     if shown.is_empty() || row_h <= 0.0 || !top.is_finite() || !bottom.is_finite() {
         return out;
@@ -65,13 +89,21 @@ pub fn band_selection(shown: &[usize], base: &HashSet<usize>, top: f32, bottom: 
     }
     let first = (top.max(0.0) / row_h).floor() as usize;
     let last = ((bottom.min(end - 0.001)) / row_h).floor() as usize;
-    out.extend(shown[first.min(shown.len() - 1)..=last.min(shown.len() - 1)].iter().copied());
+    out.extend(
+        shown[first.min(shown.len() - 1)..=last.min(shown.len() - 1)]
+            .iter()
+            .copied(),
+    );
     out
 }
 
 /// Every shown row that is not selected, for "invert selection".
 pub fn inverted(shown: &[usize], selected: &HashSet<usize>) -> HashSet<usize> {
-    shown.iter().copied().filter(|r| !selected.contains(r)).collect()
+    shown
+        .iter()
+        .copied()
+        .filter(|r| !selected.contains(r))
+        .collect()
 }
 
 #[cfg(test)]
@@ -85,13 +117,19 @@ mod selection_tests {
         let shown = [7, 3, 9, 4];
         let none = HashSet::new();
         // from under the last row (y 130) up into the second row (y 40): rows 1 to 3, rows 32 high
-        assert_eq!(band_selection(&shown, &none, 130.0, 40.0, 32.0), set(&[3, 9, 4]));
+        assert_eq!(
+            band_selection(&shown, &none, 130.0, 40.0, 32.0),
+            set(&[3, 9, 4])
+        );
         // a box that touches only the empty space selects nothing
         assert_eq!(band_selection(&shown, &none, 140.0, 200.0, 32.0), set(&[]));
         // from above the first row down into it
         assert_eq!(band_selection(&shown, &none, -10.0, 5.0, 32.0), set(&[7]));
         // with Ctrl the rows selected before stay
-        assert_eq!(band_selection(&shown, &set(&[7]), 100.0, 127.0, 32.0), set(&[7, 4]));
+        assert_eq!(
+            band_selection(&shown, &set(&[7]), 100.0, 127.0, 32.0),
+            set(&[7, 4])
+        );
         assert_eq!(band_selection(&[], &none, 0.0, 50.0, 32.0), set(&[]));
     }
 
@@ -107,37 +145,77 @@ mod selection_tests {
         assert_eq!(sweep_selection(&SHOWN, 1, 3), set(&[2, 9, 4]));
         assert_eq!(sweep_selection(&SHOWN, 4, 2), set(&[9, 4, 0]));
         assert_eq!(sweep_selection(&SHOWN, 5, 5), set(&[5]));
-        assert_eq!(sweep_selection(&SHOWN, 2, 99), set(&[9, 4, 0, 5]), "past the last row: up to the last one");
+        assert_eq!(
+            sweep_selection(&SHOWN, 2, 99),
+            set(&[9, 4, 0, 5]),
+            "past the last row: up to the last one"
+        );
         assert!(sweep_selection(&[], 0, 3).is_empty());
     }
 
     #[test]
     fn a_plain_click_selects_one_row_and_ctrl_adds_or_removes() {
-        assert_eq!(click_selection(&SHOWN, &set(&[7, 2]), Some(7), 9, false, false), (set(&[9]), Some(9)));
-        assert_eq!(click_selection(&SHOWN, &set(&[9]), Some(9), 4, true, false), (set(&[9, 4]), Some(4)));
-        assert_eq!(click_selection(&SHOWN, &set(&[9, 4]), Some(4), 9, true, false), (set(&[4]), Some(9)), "a second Ctrl+click takes the row away");
+        assert_eq!(
+            click_selection(&SHOWN, &set(&[7, 2]), Some(7), 9, false, false),
+            (set(&[9]), Some(9))
+        );
+        assert_eq!(
+            click_selection(&SHOWN, &set(&[9]), Some(9), 4, true, false),
+            (set(&[9, 4]), Some(4))
+        );
+        assert_eq!(
+            click_selection(&SHOWN, &set(&[9, 4]), Some(4), 9, true, false),
+            (set(&[4]), Some(9)),
+            "a second Ctrl+click takes the row away"
+        );
     }
 
     #[test]
     fn shift_selects_the_shown_rows_between_the_anchor_and_the_click() {
-        assert_eq!(click_selection(&SHOWN, &set(&[2]), Some(2), 0, false, true), (set(&[2, 9, 4, 0]), Some(2)), "downwards, the anchor stays");
-        assert_eq!(click_selection(&SHOWN, &set(&[2, 9, 4, 0]), Some(2), 7, false, true), (set(&[7, 2]), Some(2)), "upwards from the same anchor: a new range");
-        assert_eq!(click_selection(&SHOWN, &set(&[5]), Some(2), 9, true, true), (set(&[5, 2, 9]), Some(2)), "with Ctrl: added to what is selected");
-        assert_eq!(click_selection(&SHOWN, &set(&[4]), Some(4), 4, false, true), (set(&[4]), Some(4)), "on the anchor itself: that row");
+        assert_eq!(
+            click_selection(&SHOWN, &set(&[2]), Some(2), 0, false, true),
+            (set(&[2, 9, 4, 0]), Some(2)),
+            "downwards, the anchor stays"
+        );
+        assert_eq!(
+            click_selection(&SHOWN, &set(&[2, 9, 4, 0]), Some(2), 7, false, true),
+            (set(&[7, 2]), Some(2)),
+            "upwards from the same anchor: a new range"
+        );
+        assert_eq!(
+            click_selection(&SHOWN, &set(&[5]), Some(2), 9, true, true),
+            (set(&[5, 2, 9]), Some(2)),
+            "with Ctrl: added to what is selected"
+        );
+        assert_eq!(
+            click_selection(&SHOWN, &set(&[4]), Some(4), 4, false, true),
+            (set(&[4]), Some(4)),
+            "on the anchor itself: that row"
+        );
     }
 
     #[test]
     fn shift_without_an_anchor_that_is_shown_is_a_plain_click() {
-        assert_eq!(click_selection(&SHOWN, &set(&[]), None, 4, false, true), (set(&[4]), Some(4)));
+        assert_eq!(
+            click_selection(&SHOWN, &set(&[]), None, 4, false, true),
+            (set(&[4]), Some(4))
+        );
         // the anchor was filtered away by the search box
-        assert_eq!(click_selection(&SHOWN, &set(&[]), Some(33), 4, false, true), (set(&[4]), Some(4)));
+        assert_eq!(
+            click_selection(&SHOWN, &set(&[]), Some(33), 4, false, true),
+            (set(&[4]), Some(4))
+        );
     }
 
     #[test]
     fn inverting_takes_the_shown_rows_that_were_not_selected() {
         assert_eq!(inverted(&SHOWN, &set(&[7, 9, 5])), set(&[2, 4, 0]));
         assert_eq!(inverted(&SHOWN, &set(&[])), set(&SHOWN));
-        assert_eq!(inverted(&SHOWN, &set(&[7, 2, 9, 4, 0, 5, 88])), set(&[]), "a selected row that is not shown is not brought in");
+        assert_eq!(
+            inverted(&SHOWN, &set(&[7, 2, 9, 4, 0, 5, 88])),
+            set(&[]),
+            "a selected row that is not shown is not brought in"
+        );
     }
 }
 
@@ -201,7 +279,11 @@ pub struct DeleteReport {
 
 impl DeleteReport {
     pub fn all_done(&self) -> bool {
-        !self.unknown && self.error.is_none() && self.left == 0 && self.collateral == 0 && self.deleted == self.requested
+        !self.unknown
+            && self.error.is_none()
+            && self.left == 0
+            && self.collateral == 0
+            && self.deleted == self.requested
     }
 }
 
@@ -256,7 +338,10 @@ pub fn delete_through(backend: &dyn BinBackend, keys: &[String]) -> DeleteReport
             let asked_set: HashSet<&String> = asked.iter().collect();
             r.left = asked.iter().filter(|k| after.contains(*k)).count();
             r.deleted = r.requested - r.left;
-            r.collateral = before.iter().filter(|k| !asked_set.contains(k) && !after.contains(*k)).count();
+            r.collateral = before
+                .iter()
+                .filter(|k| !asked_set.contains(k) && !after.contains(*k))
+                .count();
         }
         Err(e) => {
             // the outcome is unknown: nothing is claimed
@@ -312,7 +397,14 @@ pub struct BinSettingsEdit {
 /// The controls as they start out.
 pub fn initial_edit(s: &BinSettings) -> BinSettingsEdit {
     BinSettingsEdit {
-        volumes: s.volumes.iter().map(|v| VolumeEdit { remove_immediately: v.remove_immediately, size_text: v.max_mb.map(|m| m.to_string()).unwrap_or_default() }).collect(),
+        volumes: s
+            .volumes
+            .iter()
+            .map(|v| VolumeEdit {
+                remove_immediately: v.remove_immediately,
+                size_text: v.max_mb.map(|m| m.to_string()).unwrap_or_default(),
+            })
+            .collect(),
         confirm_delete: s.confirm_delete,
     }
 }
@@ -354,7 +446,11 @@ pub fn plan(now: &BinSettings, edit: &BinSettingsEdit) -> Result<Changes, Vec<(u
     let mut changes = Changes::default();
     let mut problems = Vec::new();
     for (i, (v, e)) in now.volumes.iter().zip(&edit.volumes).enumerate() {
-        let mut c = VolumeChange { id: v.id.clone(), max_mb: None, remove_immediately: None };
+        let mut c = VolumeChange {
+            id: v.id.clone(),
+            max_mb: None,
+            remove_immediately: None,
+        };
         if e.remove_immediately != v.remove_immediately {
             c.remove_immediately = Some(e.remove_immediately);
         }
@@ -379,7 +475,11 @@ pub fn plan(now: &BinSettings, edit: &BinSettingsEdit) -> Result<Changes, Vec<(u
     if !now.confirm_locked && edit.confirm_delete != now.confirm_delete {
         changes.confirm_delete = Some(edit.confirm_delete);
     }
-    if problems.is_empty() { Ok(changes) } else { Err(problems) }
+    if problems.is_empty() {
+        Ok(changes)
+    } else {
+        Err(problems)
+    }
 }
 
 fn parse_size(text: &str, capacity_mb: u64) -> Result<Option<u32>, Problem> {
@@ -415,13 +515,22 @@ pub enum SaveOutcome {
 }
 
 /// The Save button: validates, and writes only the differences. A problem is returned before anything is written.
-pub fn save(store: &dyn BinSettingsStore, now: &BinSettings, edit: &BinSettingsEdit) -> Result<SaveOutcome, SaveError> {
+pub fn save(
+    store: &dyn BinSettingsStore,
+    now: &BinSettings,
+    edit: &BinSettingsEdit,
+) -> Result<SaveOutcome, SaveError> {
     let changes = plan(now, edit).map_err(SaveError::Invalid)?;
     if changes.is_empty() {
         return Ok(SaveOutcome::Unchanged);
     }
-    store.write(&changes).map_err(|e| SaveError::Failed(format!("{e:#}")))?;
-    Ok(SaveOutcome::Saved { volumes: changes.volumes.len(), confirm: changes.confirm_delete.is_some() })
+    store
+        .write(&changes)
+        .map_err(|e| SaveError::Failed(format!("{e:#}")))?;
+    Ok(SaveOutcome::Saved {
+        volumes: changes.volumes.len(),
+        confirm: changes.confirm_delete.is_some(),
+    })
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -447,7 +556,13 @@ mod tests {
 
     impl FakeBin {
         fn new(items: &[&str]) -> Self {
-            FakeBin { items: RefCell::new(items.iter().map(|s| s.to_string()).collect()), stuck: vec![], also_deletes: None, fail_with: None, calls: RefCell::new(vec![]) }
+            FakeBin {
+                items: RefCell::new(items.iter().map(|s| s.to_string()).collect()),
+                stuck: vec![],
+                also_deletes: None,
+                fail_with: None,
+                calls: RefCell::new(vec![]),
+            }
         }
     }
 
@@ -499,16 +614,36 @@ mod tests {
     #[test]
     fn the_confirmation_counts_items_folders_and_bytes() {
         let f = delete_facts([(true, 0), (false, 10), (false, 32)]);
-        assert_eq!(f, DeleteFacts { count: 3, folders: 1, bytes: 42 });
+        assert_eq!(
+            f,
+            DeleteFacts {
+                count: 3,
+                folders: 1,
+                bytes: 42
+            }
+        );
         assert_eq!(delete_facts([]), DeleteFacts::default());
-        assert_eq!(delete_facts([(false, u64::MAX), (false, 5)]).bytes, u64::MAX);
+        assert_eq!(
+            delete_facts([(false, u64::MAX), (false, 5)]).bytes,
+            u64::MAX
+        );
     }
 
     #[test]
     fn exactly_the_asked_items_are_deleted() {
         let bin = FakeBin::new(&["a", "b", "c", "d"]);
         let r = delete_through(&bin, &s(&["B", "c"]));
-        assert_eq!(r, DeleteReport { requested: 2, deleted: 2, left: 0, collateral: 0, error: None, unknown: false });
+        assert_eq!(
+            r,
+            DeleteReport {
+                requested: 2,
+                deleted: 2,
+                left: 0,
+                collateral: 0,
+                error: None,
+                unknown: false
+            }
+        );
         assert!(r.all_done());
         assert_eq!(*bin.items.borrow(), s(&["a", "d"]));
         // the backend was asked for the two keys, once
@@ -574,7 +709,9 @@ mod tests {
                 Err(anyhow::Error::new(TimedOut))
             }
         }
-        let bin = Stuck { lists: RefCell::new(0) };
+        let bin = Stuck {
+            lists: RefCell::new(0),
+        };
         let r = delete_through(&bin, &s(&["a"]));
         assert!(r.unknown && !r.all_done());
         // neither "deleted" nor "left" is claimed, and the (blocked) shell thread was not asked for a second listing
@@ -591,13 +728,22 @@ mod tests {
         impl BinBackend for DiesAfter {
             fn list_keys(&self) -> anyhow::Result<Vec<String>> {
                 *self.lists.borrow_mut() += 1;
-                if *self.lists.borrow() == 1 { Ok(vec!["a".into()]) } else { Err(anyhow::anyhow!("gone")) }
+                if *self.lists.borrow() == 1 {
+                    Ok(vec!["a".into()])
+                } else {
+                    Err(anyhow::anyhow!("gone"))
+                }
             }
             fn delete_keys(&self, _: &[String]) -> anyhow::Result<()> {
                 Ok(())
             }
         }
-        let r = delete_through(&DiesAfter { lists: RefCell::new(0) }, &s(&["a"]));
+        let r = delete_through(
+            &DiesAfter {
+                lists: RefCell::new(0),
+            },
+            &s(&["a"]),
+        );
         assert!(r.unknown && !r.all_done());
         assert_eq!((r.deleted, r.left), (0, 0));
     }
@@ -650,8 +796,20 @@ mod tests {
     fn settings() -> BinSettings {
         BinSettings {
             volumes: vec![
-                VolumeBin { id: "{AAA}".into(), label: "C:".into(), capacity_mb: 500_000, max_mb: Some(10_000), remove_immediately: false },
-                VolumeBin { id: "{BBB}".into(), label: "D:".into(), capacity_mb: 1_000, max_mb: None, remove_immediately: false },
+                VolumeBin {
+                    id: "{AAA}".into(),
+                    label: "C:".into(),
+                    capacity_mb: 500_000,
+                    max_mb: Some(10_000),
+                    remove_immediately: false,
+                },
+                VolumeBin {
+                    id: "{BBB}".into(),
+                    label: "D:".into(),
+                    capacity_mb: 1_000,
+                    max_mb: None,
+                    remove_immediately: false,
+                },
             ],
             confirm_delete: true,
             confirm_locked: false,
@@ -679,8 +837,20 @@ mod tests {
     #[test]
     fn the_controls_start_as_the_settings_read() {
         let e = initial_edit(&settings());
-        assert_eq!(e.volumes[0], VolumeEdit { remove_immediately: false, size_text: "10000".into() });
-        assert_eq!(e.volumes[1], VolumeEdit { remove_immediately: false, size_text: String::new() });
+        assert_eq!(
+            e.volumes[0],
+            VolumeEdit {
+                remove_immediately: false,
+                size_text: "10000".into()
+            }
+        );
+        assert_eq!(
+            e.volumes[1],
+            VolumeEdit {
+                remove_immediately: false,
+                size_text: String::new()
+            }
+        );
         assert!(e.confirm_delete);
         // untouched controls plan nothing
         assert_eq!(plan(&settings(), &e), Ok(Changes::default()));
@@ -693,7 +863,14 @@ mod tests {
         e.volumes[0].size_text = " 2048 ".into();
         e.confirm_delete = false;
         let c = plan(&now, &e).unwrap();
-        assert_eq!(c.volumes, vec![VolumeChange { id: "{AAA}".into(), max_mb: Some(2048), remove_immediately: None }]);
+        assert_eq!(
+            c.volumes,
+            vec![VolumeChange {
+                id: "{AAA}".into(),
+                max_mb: Some(2048),
+                remove_immediately: None
+            }]
+        );
         assert_eq!(c.confirm_delete, Some(false));
         // a first custom size on the drive that had none, and the immediate removal of the first
         let mut e = initial_edit(&now);
@@ -702,8 +879,22 @@ mod tests {
         e.volumes[0].size_text = "not looked at".into();
         let c = plan(&now, &e).unwrap();
         assert_eq!(c.volumes.len(), 2);
-        assert_eq!(c.volumes[0], VolumeChange { id: "{AAA}".into(), max_mb: None, remove_immediately: Some(true) });
-        assert_eq!(c.volumes[1], VolumeChange { id: "{BBB}".into(), max_mb: Some(500), remove_immediately: None });
+        assert_eq!(
+            c.volumes[0],
+            VolumeChange {
+                id: "{AAA}".into(),
+                max_mb: None,
+                remove_immediately: Some(true)
+            }
+        );
+        assert_eq!(
+            c.volumes[1],
+            VolumeChange {
+                id: "{BBB}".into(),
+                max_mb: Some(500),
+                remove_immediately: None
+            }
+        );
         assert_eq!(c.confirm_delete, None);
     }
 
@@ -721,7 +912,10 @@ mod tests {
         assert_eq!(with("12a"), Err(vec![(1, Problem::NotANumber)]));
         assert_eq!(with("-5"), Err(vec![(1, Problem::NotANumber)]));
         assert_eq!(with("1.5"), Err(vec![(1, Problem::NotANumber)]));
-        assert_eq!(with("99999999999999999999"), Err(vec![(1, Problem::TooBig(1_000))]));
+        assert_eq!(
+            with("99999999999999999999"),
+            Err(vec![(1, Problem::TooBig(1_000))])
+        );
         // empty on a drive without a custom size: nothing to do
         assert_eq!(with(""), Ok(Changes::default()));
         // a custom size cannot be emptied away
@@ -750,24 +944,47 @@ mod tests {
     #[test]
     fn save_writes_only_on_a_valid_change() {
         let now = settings();
-        let store = FakeStore { now: now.clone(), written: RefCell::new(vec![]), fail: false };
+        let store = FakeStore {
+            now: now.clone(),
+            written: RefCell::new(vec![]),
+            fail: false,
+        };
         // nothing changed: nothing written
-        assert_eq!(save(&store, &now, &initial_edit(&now)), Ok(SaveOutcome::Unchanged));
+        assert_eq!(
+            save(&store, &now, &initial_edit(&now)),
+            Ok(SaveOutcome::Unchanged)
+        );
         assert!(store.written.borrow().is_empty());
         // a problem: nothing written
         let mut bad = initial_edit(&now);
         bad.volumes[0].size_text = "0".into();
         bad.confirm_delete = false;
-        assert_eq!(save(&store, &now, &bad), Err(SaveError::Invalid(vec![(0, Problem::TooSmall)])));
+        assert_eq!(
+            save(&store, &now, &bad),
+            Err(SaveError::Invalid(vec![(0, Problem::TooSmall)]))
+        );
         assert!(store.written.borrow().is_empty());
         // a good change: written once, with only the differences
         let mut good = initial_edit(&now);
         good.confirm_delete = false;
-        assert_eq!(save(&store, &now, &good), Ok(SaveOutcome::Saved { volumes: 0, confirm: true }));
+        assert_eq!(
+            save(&store, &now, &good),
+            Ok(SaveOutcome::Saved {
+                volumes: 0,
+                confirm: true
+            })
+        );
         assert_eq!(store.written.borrow().len(), 1);
         assert_eq!(store.written.borrow()[0].confirm_delete, Some(false));
         // the store failing is an error, not a success
-        let broken = FakeStore { now: now.clone(), written: RefCell::new(vec![]), fail: true };
-        assert_eq!(save(&broken, &now, &good), Err(SaveError::Failed("registry refused".into())));
+        let broken = FakeStore {
+            now: now.clone(),
+            written: RefCell::new(vec![]),
+            fail: true,
+        };
+        assert_eq!(
+            save(&broken, &now, &good),
+            Err(SaveError::Failed("registry refused".into()))
+        );
     }
 }

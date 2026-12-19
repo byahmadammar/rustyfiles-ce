@@ -7,9 +7,16 @@
 
 use std::time::{Duration, Instant};
 
-use windows::Win32::Foundation::{CloseHandle, ERROR_ALREADY_EXISTS, GetLastError, HANDLE, WAIT_OBJECT_0};
-use windows::Win32::System::Console::{CTRL_LOGOFF_EVENT, CTRL_SHUTDOWN_EVENT, SetConsoleCtrlHandler};
-use windows::Win32::System::Threading::{CreateEventW, EVENT_MODIFY_STATE, OpenEventW, SYNCHRONIZATION_SYNCHRONIZE, SetEvent, WaitForSingleObject};
+use windows::Win32::Foundation::{
+    CloseHandle, ERROR_ALREADY_EXISTS, GetLastError, HANDLE, WAIT_OBJECT_0,
+};
+use windows::Win32::System::Console::{
+    CTRL_LOGOFF_EVENT, CTRL_SHUTDOWN_EVENT, SetConsoleCtrlHandler,
+};
+use windows::Win32::System::Threading::{
+    CreateEventW, EVENT_MODIFY_STATE, OpenEventW, SYNCHRONIZATION_SYNCHRONIZE, SetEvent,
+    WaitForSingleObject,
+};
 use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_SHUTTINGDOWN};
 use windows::core::{BOOL, PCWSTR};
 
@@ -27,11 +34,17 @@ pub struct Names {
 
 impl Names {
     pub fn real() -> Names {
-        Names { shell_ready: "ShellReadyEvent".into(), escape: "Local\\rustyfiles-shellguard-escape".into() }
+        Names {
+            shell_ready: "ShellReadyEvent".into(),
+            escape: "Local\\rustyfiles-shellguard-escape".into(),
+        }
     }
 
     pub fn test() -> Names {
-        Names { shell_ready: "Local\\rustyfiles-test-ShellReadyEvent".into(), escape: "Local\\rustyfiles-test-shellguard-escape".into() }
+        Names {
+            shell_ready: "Local\\rustyfiles-test-ShellReadyEvent".into(),
+            escape: "Local\\rustyfiles-test-shellguard-escape".into(),
+        }
     }
 }
 
@@ -46,7 +59,11 @@ pub struct RealSession {
 
 impl RealSession {
     pub fn new(names: Names) -> RealSession {
-        RealSession { names, ready: None, panic_ack_ms: PANIC_ACK_MS }
+        RealSession {
+            names,
+            ready: None,
+            panic_ack_ms: PANIC_ACK_MS,
+        }
     }
 
     /// For tests: how long to wait for a guard's answer to `--panic`.
@@ -98,7 +115,8 @@ impl Session for RealSession {
         }
         let name = wide(&self.names.shell_ready);
         // SAFETY: `name` is NUL-terminated. Manual reset, not signalled.
-        let h = unsafe { CreateEventW(None, true, false, PCWSTR(name.as_ptr())) }.map_err(|e| e.to_string())?;
+        let h = unsafe { CreateEventW(None, true, false, PCWSTR(name.as_ptr())) }
+            .map_err(|e| e.to_string())?;
         // SAFETY: reads the thread's last error right after the call.
         if unsafe { GetLastError() } == ERROR_ALREADY_EXISTS {
             // Someone else (a guard that did not exit, or Explorer) made it first; we share it and may signal it, which is harmless.
@@ -108,7 +126,9 @@ impl Session for RealSession {
     }
 
     fn signal_shell_ready(&mut self) -> Result<(), String> {
-        let Some(h) = self.ready else { return Err("ShellReadyEvent was never created".into()) };
+        let Some(h) = self.ready else {
+            return Err("ShellReadyEvent was never created".into());
+        };
         // SAFETY: `h` is the event created above.
         unsafe { SetEvent(HANDLE(h as *mut _)) }.map_err(|e| e.to_string())
     }
@@ -125,7 +145,13 @@ impl Session for RealSession {
     fn signal_running_guard_panic(&mut self) -> bool {
         let name = wide(&self.names.escape);
         // SAFETY: `name` is NUL-terminated.
-        match unsafe { OpenEventW(EVENT_MODIFY_STATE | SYNCHRONIZATION_SYNCHRONIZE, false, PCWSTR(name.as_ptr())) } {
+        match unsafe {
+            OpenEventW(
+                EVENT_MODIFY_STATE | SYNCHRONIZATION_SYNCHRONIZE,
+                false,
+                PCWSTR(name.as_ptr()),
+            )
+        } {
             Ok(h) => {
                 // SAFETY: `h` was just opened.
                 let mut taken = unsafe { SetEvent(h) }.is_ok();

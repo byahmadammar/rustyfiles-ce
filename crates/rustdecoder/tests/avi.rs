@@ -19,8 +19,26 @@ use std::path::Path;
 use common::*;
 use rustdecoder::mp4::{Codec, Kind, Storage, Track};
 
-const H264: &[&str] = &["-c:v", "libx264", "-pix_fmt", "yuv420p", "-preset", "veryfast", "-x264-params", "keyint=30:bframes=0"];
-const H264_B: &[&str] = &["-c:v", "libx264", "-pix_fmt", "yuv420p", "-preset", "veryfast", "-x264-params", "keyint=30:bframes=3"];
+const H264: &[&str] = &[
+    "-c:v",
+    "libx264",
+    "-pix_fmt",
+    "yuv420p",
+    "-preset",
+    "veryfast",
+    "-x264-params",
+    "keyint=30:bframes=0",
+];
+const H264_B: &[&str] = &[
+    "-c:v",
+    "libx264",
+    "-pix_fmt",
+    "yuv420p",
+    "-preset",
+    "veryfast",
+    "-x264-params",
+    "keyint=30:bframes=3",
+];
 const AVI: &[&str] = &["-f", "avi"];
 
 fn raw_bytes(f: &mut File, t: &Track, i: usize) -> Vec<u8> {
@@ -37,7 +55,12 @@ fn raw_bytes(f: &mut File, t: &Track, i: usize) -> Vec<u8> {
 
 fn check_track(clip: &Path, t: &Track, stream: &str, times: bool) -> usize {
     let want = ffprobe_full(clip, stream);
-    assert_eq!(t.samples.len(), want.len(), "{}: {stream} packet count", clip.display());
+    assert_eq!(
+        t.samples.len(),
+        want.len(),
+        "{}: {stream} packet count",
+        clip.display()
+    );
     let mut f = File::open(clip).unwrap();
     for (i, (s, w)) in t.samples.iter().zip(&want).enumerate() {
         assert_eq!(s.key, w.key, "{stream} packet {i}: key");
@@ -71,15 +94,30 @@ fn open(clip: &Path) -> rustdecoder::mp4::Movie {
     rustdecoder::container::read(&mut File::open(clip).unwrap()).unwrap()
 }
 
-fn check_clip(name: &str, video: &[&str], audio: &[&str], a_ok: fn(&Codec) -> bool, a_fmt: (u32, u16), b_frames: bool) {
+fn check_clip(
+    name: &str,
+    video: &[&str],
+    audio: &[&str],
+    a_ok: fn(&Codec) -> bool,
+    a_fmt: (u32, u16),
+    b_frames: bool,
+) {
     if !have_ffmpeg() {
         eprintln!("skipped: ffmpeg not found");
         return;
     }
     let clip = make_av(name, video, audio, AVI);
     let movie = open(&clip);
-    let v = movie.tracks.iter().find(|t| t.kind == Kind::Video).expect("video track");
-    assert!(matches!(v.codec, Codec::H264 { .. }), "{name}: {:?}", v.codec);
+    let v = movie
+        .tracks
+        .iter()
+        .find(|t| t.kind == Kind::Video)
+        .expect("video track");
+    assert!(
+        matches!(v.codec, Codec::H264 { .. }),
+        "{name}: {:?}",
+        v.codec
+    );
     assert_eq!((v.width, v.height), (640, 360));
     let nv = check_track(&clip, v, "v:0", !b_frames);
     check_nal_lengths(&clip, v);
@@ -87,38 +125,93 @@ fn check_clip(name: &str, video: &[&str], audio: &[&str], a_ok: fn(&Codec) -> bo
         let mut pts: Vec<i64> = v.samples.iter().map(|s| s.pts).collect();
         assert!(v.samples.iter().all(|s| s.dts <= s.pts), "dts after pts");
         pts.sort_unstable();
-        let step = v.samples.iter().map(|s| s.dts).max().unwrap() / (v.samples.len() as i64 - 1).max(1);
-        assert!(pts.windows(2).all(|w| w[1] - w[0] == step.max(1)), "display slots are not a dense run: {:?}", &pts[..10]);
+        let step =
+            v.samples.iter().map(|s| s.dts).max().unwrap() / (v.samples.len() as i64 - 1).max(1);
+        assert!(
+            pts.windows(2).all(|w| w[1] - w[0] == step.max(1)),
+            "display slots are not a dense run: {:?}",
+            &pts[..10]
+        );
         assert_eq!(pts[0], 0);
     }
-    let a = movie.tracks.iter().find(|t| t.kind == Kind::Audio).expect("audio track");
+    let a = movie
+        .tracks
+        .iter()
+        .find(|t| t.kind == Kind::Audio)
+        .expect("audio track");
     assert!(a_ok(&a.codec), "{name}: audio {:?}", a.codec);
     assert_eq!((a.sample_rate, a.channels), a_fmt);
     let na = check_track(&clip, a, "a:0", false);
     // audio times: the end of the last chunk is the length of the sound (3 s)
     let last = a.samples.last().unwrap();
-    assert!(a.seconds(last.pts) <= 3.1 && a.seconds(last.pts) > 2.5, "{name}: last audio chunk at {}", a.seconds(last.pts));
-    eprintln!("{name}: {nv} video + {na} audio packets match ffprobe (timescale v {} a {}), movie {:.2} s", v.timescale, a.timescale, movie.duration_secs());
+    assert!(
+        a.seconds(last.pts) <= 3.1 && a.seconds(last.pts) > 2.5,
+        "{name}: last audio chunk at {}",
+        a.seconds(last.pts)
+    );
+    eprintln!(
+        "{name}: {nv} video + {na} audio packets match ffprobe (timescale v {} a {}), movie {:.2} s",
+        v.timescale,
+        a.timescale,
+        movie.duration_secs()
+    );
 }
 
 #[test]
 fn h264_pcm() {
-    check_clip("a_h264_pcm.avi", H264, &["-c:a", "pcm_s16le"], |c| matches!(c, Codec::Pcm { bits: 16, float: false, big_endian: false }), (48000, 1), false);
+    check_clip(
+        "a_h264_pcm.avi",
+        H264,
+        &["-c:a", "pcm_s16le"],
+        |c| {
+            matches!(
+                c,
+                Codec::Pcm {
+                    bits: 16,
+                    float: false,
+                    big_endian: false
+                }
+            )
+        },
+        (48000, 1),
+        false,
+    );
 }
 
 #[test]
 fn h264_mp3_with_b_frames() {
-    check_clip("a_h264_mp3_b.avi", H264_B, &["-c:a", "libmp3lame", "-b:a", "128k"], |c| matches!(c, Codec::Mp3), (48000, 1), true);
+    check_clip(
+        "a_h264_mp3_b.avi",
+        H264_B,
+        &["-c:a", "libmp3lame", "-b:a", "128k"],
+        |c| matches!(c, Codec::Mp3),
+        (48000, 1),
+        true,
+    );
 }
 
 #[test]
 fn h264_aac() {
-    check_clip("a_h264_aac.avi", H264, &["-c:a", "aac", "-b:a", "96k"], |c| matches!(c, Codec::Aac { .. }), (48000, 1), false);
+    check_clip(
+        "a_h264_aac.avi",
+        H264,
+        &["-c:a", "aac", "-b:a", "96k"],
+        |c| matches!(c, Codec::Aac { .. }),
+        (48000, 1),
+        false,
+    );
 }
 
 #[test]
 fn h264_ac3() {
-    check_clip("a_h264_ac3.avi", H264, &["-c:a", "ac3", "-b:a", "192k"], |c| matches!(c, Codec::Ac3 { .. }), (48000, 1), false);
+    check_clip(
+        "a_h264_ac3.avi",
+        H264,
+        &["-c:a", "ac3", "-b:a", "192k"],
+        |c| matches!(c, Codec::Ac3 { .. }),
+        (48000, 1),
+        false,
+    );
 }
 
 #[test]
@@ -126,7 +219,12 @@ fn mjpeg_is_listed() {
     if !have_ffmpeg() {
         return;
     }
-    let clip = make_av("a_mjpeg_pcm.avi", &["-c:v", "mjpeg", "-pix_fmt", "yuvj420p"], &["-c:a", "pcm_s16le"], AVI);
+    let clip = make_av(
+        "a_mjpeg_pcm.avi",
+        &["-c:v", "mjpeg", "-pix_fmt", "yuvj420p"],
+        &["-c:a", "pcm_s16le"],
+        AVI,
+    );
     let movie = open(&clip);
     let v = movie.tracks.iter().find(|t| t.kind == Kind::Video).unwrap();
     assert_eq!(&v.fourcc, b"MJPG");
@@ -164,7 +262,20 @@ fn strl(video: bool, indx: Option<Vec<u8>>) -> Vec<u8> {
     strh.extend_from_slice(if video { b"vids" } else { b"auds" });
     strh.extend_from_slice(if video { b"MJPG" } else { &[0; 4] });
     // flags, priority+language, initialFrames, scale, rate, start, length, buffer, quality, sampleSize
-    strh.extend_from_slice(&le32(&[0, 0, 0, 1, if video { 25 } else { 8000 }, 0, 10, 0, 0, if video { 0 } else { 1 }, 0, 0]));
+    strh.extend_from_slice(&le32(&[
+        0,
+        0,
+        0,
+        1,
+        if video { 25 } else { 8000 },
+        0,
+        10,
+        0,
+        0,
+        if video { 0 } else { 1 },
+        0,
+        0,
+    ]));
     let mut strf = Vec::new();
     if video {
         strf.extend_from_slice(&le32(&[40, 64, 48, 0x0018_0001]));
@@ -186,7 +297,10 @@ fn strl(video: bool, indx: Option<Vec<u8>>) -> Vec<u8> {
 
 fn hdrl(indx: [Option<Vec<u8>>; 2]) -> Vec<u8> {
     let [iv, ia] = indx;
-    let mut b = chunk(b"avih", &le32(&[40000, 0, 0, 0x10, 10, 0, 2, 0, 64, 48, 0, 0, 0, 0, 0]));
+    let mut b = chunk(
+        b"avih",
+        &le32(&[40000, 0, 0, 0x10, 10, 0, 2, 0, 64, 48, 0, 0, 0, 0, 0]),
+    );
     b.extend(strl(true, iv));
     b.extend(strl(false, ia));
     list(b"hdrl", &b)
@@ -246,7 +360,10 @@ fn riff(kind: &[u8; 4], parts: &[Vec<u8>]) -> Vec<u8> {
 #[test]
 fn walk_without_an_index_and_with_rec_lists() {
     let movi = list(b"movi", &movi_with(0..8, true));
-    let file = riff(b"AVI ", &[hdrl([None, None]), chunk(b"JUNK", &[0; 13]), movi]);
+    let file = riff(
+        b"AVI ",
+        &[hdrl([None, None]), chunk(b"JUNK", &[0; 13]), movi],
+    );
     // no idx1: everything is found by walking, every frame counts as a sync sample
     check_synthetic("walk", &file, 8, &(0..8).collect::<Vec<_>>());
 }
@@ -263,12 +380,25 @@ fn idx1_relative_and_absolute_offsets() {
         for n in 0..6 {
             for (id, len, key) in [(b"00dc", frame(n).len(), n % 3 == 0), (b"01wb", 320, true)] {
                 let o = if absolute { movi_fourcc + off } else { off };
-                idx.extend_from_slice(&le32(&[u32::from_le_bytes(*id), if key { 0x10 } else { 0 }, o as u32, len as u32]));
+                idx.extend_from_slice(&le32(&[
+                    u32::from_le_bytes(*id),
+                    if key { 0x10 } else { 0 },
+                    o as u32,
+                    len as u32,
+                ]));
                 off += 8 + len + len % 2;
             }
         }
-        let file = riff(b"AVI ", &[head, list(b"movi", &movi_body), chunk(b"idx1", &idx)]);
-        check_synthetic(if absolute { "idx1_abs" } else { "idx1_rel" }, &file, 6, &[0, 3]);
+        let file = riff(
+            b"AVI ",
+            &[head, list(b"movi", &movi_body), chunk(b"idx1", &idx)],
+        );
+        check_synthetic(
+            if absolute { "idx1_abs" } else { "idx1_rel" },
+            &file,
+            6,
+            &[0, 3],
+        );
     }
 }
 
@@ -283,7 +413,10 @@ fn a_cut_file_keeps_its_whole_chunks() {
     std::fs::write(&path, &file).unwrap();
     let movie = open(&path);
     let (v, a) = (movie.tracks[0].samples.len(), movie.tracks[1].samples.len());
-    assert!((4..8).contains(&v) && (3..8).contains(&a) && v.abs_diff(a) <= 1, "{v} frames, {a} sound chunks");
+    assert!(
+        (4..8).contains(&v) && (3..8).contains(&a) && v.abs_diff(a) <= 1,
+        "{v} frames, {a} sound chunks"
+    );
     let mut f = File::open(&path).unwrap();
     let mut buf = Vec::new();
     for n in 0..v {
@@ -313,7 +446,10 @@ fn opendml_super_index_over_two_riff_parts() {
     // then fill in the real positions.
     let header = |pos: &[[(u64, u32); 2]; 2]| -> Vec<u8> {
         let [pv, pa] = [0, 1].map(|s| vec![pos[0][s], pos[1][s]]);
-        hdrl([Some(super_index(b"00dc", &pv)), Some(super_index(b"01wb", &pa))])
+        hdrl([
+            Some(super_index(b"00dc", &pv)),
+            Some(super_index(b"01wb", &pa)),
+        ])
     };
     let h0 = header(&[[(0u64, 0u32); 2]; 2]);
     // layout: RIFF header 12, hdrl, movi LIST header 12, chunks, ix chunks
@@ -347,7 +483,10 @@ fn opendml_super_index_over_two_riff_parts() {
     let (c1, v1, a1, _) = part_chunks(0..5);
     let movi1_start = 12 + h0.len() + 12; // first chunk header
     let base1 = movi1_start as u64; // entries are offsets from the base to the chunk data
-    let (v1_rel, a1_rel): (Vec<_>, Vec<_>) = (v1.iter().map(|&(o, s)| (o, s)).collect(), a1.iter().map(|&(o, s)| (o, s)).collect());
+    let (v1_rel, a1_rel): (Vec<_>, Vec<_>) = (
+        v1.iter().map(|&(o, s)| (o, s)).collect(),
+        a1.iter().map(|&(o, s)| (o, s)).collect(),
+    );
     let keys1 = [true, false, false, false, false];
     let ix00_1 = chunk(b"ix00", &ix(b"00dc", base1, &v1_rel, &keys1));
     let ix01_1 = chunk(b"ix01", &ix(b"01wb", base1, &a1_rel, &[true; 5]));
@@ -364,7 +503,16 @@ fn opendml_super_index_over_two_riff_parts() {
     let p_ix01_1 = p_ix00_1 + ix00_1.len() as u64;
     let p_ix00_2 = base2 + c2.len() as u64;
     let p_ix01_2 = p_ix00_2 + ix00_2.len() as u64;
-    let pos = [[(p_ix00_1, ix00_1.len() as u32), (p_ix01_1, ix01_1.len() as u32)], [(p_ix00_2, ix00_2.len() as u32), (p_ix01_2, ix01_2.len() as u32)]];
+    let pos = [
+        [
+            (p_ix00_1, ix00_1.len() as u32),
+            (p_ix01_1, ix01_1.len() as u32),
+        ],
+        [
+            (p_ix00_2, ix00_2.len() as u32),
+            (p_ix01_2, ix01_2.len() as u32),
+        ],
+    ];
     let h = header(&pos);
     assert_eq!(h.len(), h0.len());
     let movi1 = list(b"movi", &[&c1[..], &ix00_1, &ix01_1].concat());
@@ -381,7 +529,9 @@ fn opendml_super_index_over_two_riff_parts() {
 #[test]
 #[ignore]
 fn big_opendml() {
-    let Some(clip) = std::env::var_os("RUSTDECODER_BIG_AVI") else { return };
+    let Some(clip) = std::env::var_os("RUSTDECODER_BIG_AVI") else {
+        return;
+    };
     let clip = std::path::PathBuf::from(clip);
     let movie = open(&clip);
     let v = &movie.tracks[0];
@@ -389,8 +539,16 @@ fn big_opendml() {
     let nv = check_track(&clip, v, "v:0", true);
     let na = check_track(&clip, a, "a:0", true);
     let len = std::fs::metadata(&clip).unwrap().len();
-    assert!(v.samples.last().unwrap().offset > 1 << 30, "the last frame is past 1 GB");
-    eprintln!("{}: {:.2} GB, {nv} video + {na} audio packets match ffprobe, last frame at byte {}", clip.display(), len as f64 / 1e9, v.samples.last().unwrap().offset);
+    assert!(
+        v.samples.last().unwrap().offset > 1 << 30,
+        "the last frame is past 1 GB"
+    );
+    eprintln!(
+        "{}: {:.2} GB, {nv} video + {na} audio packets match ffprobe, last frame at byte {}",
+        clip.display(),
+        len as f64 / 1e9,
+        v.samples.last().unwrap().offset
+    );
 }
 
 #[cfg(windows)]
@@ -402,7 +560,9 @@ mod decode {
             return;
         }
         let clip = make_av(name, video, audio, AVI);
-        let Some((n, first)) = ffcompare::compare_decode(&clip, 100_000) else { return };
+        let Some((n, first)) = ffcompare::compare_decode(&clip, 100_000) else {
+            return;
+        };
         eprintln!("{name}: {n} frames decoded on the GPU and compared with ffmpeg: {first:?}");
         assert_eq!(n, 90, "{name}: frame count");
         assert_eq!(first, None, "{name}");
@@ -415,6 +575,10 @@ mod decode {
 
     #[test]
     fn h264_mp3_with_b_frames() {
-        decode("a_h264_mp3_b.avi", H264_B, &["-c:a", "libmp3lame", "-b:a", "128k"]);
+        decode(
+            "a_h264_mp3_b.avi",
+            H264_B,
+            &["-c:a", "libmp3lame", "-b:a", "128k"],
+        );
     }
 }

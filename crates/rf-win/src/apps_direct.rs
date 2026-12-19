@@ -25,56 +25,92 @@ const SEARCH_DEPTH: u32 = 3;
 pub fn is_shortcut_named(file_name: &std::ffi::OsStr, app_name: &str) -> bool {
     let f = file_name.to_string_lossy();
     match f.rsplit_once('.') {
-        Some((stem, ext)) => ext.eq_ignore_ascii_case("lnk") && stem.to_lowercase() == app_name.trim().to_lowercase(),
+        Some((stem, ext)) => {
+            ext.eq_ignore_ascii_case("lnk") && stem.to_lowercase() == app_name.trim().to_lowercase()
+        }
         None => false,
     }
 }
 
 /// The first shortcut named for `app_name` under `roots` (depth-limited) that `confirm` accepts. `confirm` reads the shortcut and says
 /// whether its target is the entry's target: a second shortcut of the same name that starts something else is not the entry.
-pub fn find_shortcut_in(roots: &[PathBuf], app_name: &str, confirm: &dyn Fn(&Path) -> bool) -> Option<PathBuf> {
-    fn walk(dir: &Path, depth: u32, app_name: &str, confirm: &dyn Fn(&Path) -> bool) -> Option<PathBuf> {
+pub fn find_shortcut_in(
+    roots: &[PathBuf],
+    app_name: &str,
+    confirm: &dyn Fn(&Path) -> bool,
+) -> Option<PathBuf> {
+    fn walk(
+        dir: &Path,
+        depth: u32,
+        app_name: &str,
+        confirm: &dyn Fn(&Path) -> bool,
+    ) -> Option<PathBuf> {
         let rd = std::fs::read_dir(dir).ok()?;
         let mut subdirs = Vec::new();
         for e in rd.flatten() {
             let p = e.path();
             match e.file_type() {
-                Ok(t) if t.is_file() && is_shortcut_named(&e.file_name(), app_name) && confirm(&p) => return Some(p),
+                Ok(t)
+                    if t.is_file()
+                        && is_shortcut_named(&e.file_name(), app_name)
+                        && confirm(&p) =>
+                {
+                    return Some(p);
+                }
                 Ok(t) if t.is_dir() && depth > 0 => subdirs.push(p),
                 _ => {}
             }
         }
         // (files of this level first, then the folders below: the shallow shortcut is the likelier one)
-        subdirs.into_iter().find_map(|d| walk(&d, depth - 1, app_name, confirm))
+        subdirs
+            .into_iter()
+            .find_map(|d| walk(&d, depth - 1, app_name, confirm))
     }
-    roots.iter().find_map(|r| walk(r, SEARCH_DEPTH, app_name, confirm))
+    roots
+        .iter()
+        .find_map(|r| walk(r, SEARCH_DEPTH, app_name, confirm))
 }
 
 /// The two Start-menu program folders (all users, then this user's), those that exist.
 pub fn start_menu_roots() -> Vec<PathBuf> {
-    ["ProgramData", "APPDATA"].iter().filter_map(std::env::var_os).map(|d| PathBuf::from(d).join(r"Microsoft\Windows\Start Menu\Programs")).filter(|p| p.is_dir()).collect()
+    ["ProgramData", "APPDATA"]
+        .iter()
+        .filter_map(std::env::var_os)
+        .map(|d| PathBuf::from(d).join(r"Microsoft\Windows\Start Menu\Programs"))
+        .filter(|p| p.is_dir())
+        .collect()
 }
 
 /// Whether two program paths name the same file (case and slash style do not matter).
 pub fn same_target(a: &Path, b: &Path) -> bool {
-    let norm = |p: &Path| p.to_string_lossy().replace('/', "\\").trim_end_matches('\\').to_lowercase();
+    let norm = |p: &Path| {
+        p.to_string_lossy()
+            .replace('/', "\\")
+            .trim_end_matches('\\')
+            .to_lowercase()
+    };
     !a.as_os_str().is_empty() && norm(a) == norm(b)
 }
 
 /// The shortcut file of an entry: found by name in the Start menu and confirmed by its target. Reads shortcuts through COM: shell thread.
 pub fn find_shortcut(app_name: &str, target: &Path) -> Option<PathBuf> {
-    find_shortcut_in(&start_menu_roots(), app_name, &|lnk| crate::shortcut::resolve(lnk).is_ok_and(|info| same_target(&info.target, target)))
+    find_shortcut_in(&start_menu_roots(), app_name, &|lnk| {
+        crate::shortcut::resolve(lnk).is_ok_and(|info| same_target(&info.target, target))
+    })
 }
 
 /// `System.Link.Arguments` of an AppsFolder item (`shell:AppsFolder\<id>`), when it has any.
 pub fn arguments_of(parsing: &str) -> Option<String> {
     use windows::Win32::System::Com::StructuredStorage::PropVariantToStringAlloc;
-    use windows::Win32::UI::Shell::PropertiesSystem::{GPS_DEFAULT, IPropertyStore, PSGetPropertyKeyFromName, SHGetPropertyStoreFromParsingName};
+    use windows::Win32::UI::Shell::PropertiesSystem::{
+        GPS_DEFAULT, IPropertyStore, PSGetPropertyKeyFromName, SHGetPropertyStoreFromParsingName,
+    };
     use windows::core::{PCWSTR, w};
     crate::shell::ensure_com();
     let path = crate::wide::wide(parsing);
     unsafe {
-        let store: IPropertyStore = SHGetPropertyStoreFromParsingName(PCWSTR(path.as_ptr()), None, GPS_DEFAULT).ok()?;
+        let store: IPropertyStore =
+            SHGetPropertyStoreFromParsingName(PCWSTR(path.as_ptr()), None, GPS_DEFAULT).ok()?;
         let mut key = Default::default();
         PSGetPropertyKeyFromName(w!("System.Link.Arguments"), &mut key).ok()?;
         let v = store.GetValue(&key).ok()?;
@@ -94,17 +130,32 @@ mod tests {
     fn a_shortcut_is_the_one_the_entry_names() {
         assert!(is_shortcut_named(OsStr::new("Notepad++.lnk"), "Notepad++"));
         assert!(is_shortcut_named(OsStr::new("NOTEPAD++.LNK"), "notepad++"));
-        assert!(is_shortcut_named(OsStr::new("IDLE (Python 3.12 64-bit).lnk"), " IDLE (Python 3.12 64-bit) "));
+        assert!(is_shortcut_named(
+            OsStr::new("IDLE (Python 3.12 64-bit).lnk"),
+            " IDLE (Python 3.12 64-bit) "
+        ));
         assert!(!is_shortcut_named(OsStr::new("Notepad++.url"), "Notepad++"));
-        assert!(!is_shortcut_named(OsStr::new("Notepad++ Help.lnk"), "Notepad++"));
+        assert!(!is_shortcut_named(
+            OsStr::new("Notepad++ Help.lnk"),
+            "Notepad++"
+        ));
         assert!(!is_shortcut_named(OsStr::new("Notepad++"), "Notepad++"));
     }
 
     #[test]
     fn the_same_program_by_two_spellings_is_one_target() {
-        assert!(same_target(Path::new(r"C:\Program Files\X\x.exe"), Path::new(r"c:/program files/x/X.EXE")));
-        assert!(!same_target(Path::new(r"C:\a\x.exe"), Path::new(r"C:\b\x.exe")));
-        assert!(!same_target(Path::new(""), Path::new("")), "an empty target confirms nothing");
+        assert!(same_target(
+            Path::new(r"C:\Program Files\X\x.exe"),
+            Path::new(r"c:/program files/x/X.EXE")
+        ));
+        assert!(!same_target(
+            Path::new(r"C:\a\x.exe"),
+            Path::new(r"C:\b\x.exe")
+        ));
+        assert!(
+            !same_target(Path::new(""), Path::new("")),
+            "an empty target confirms nothing"
+        );
     }
 
     fn scratch(name: &str) -> PathBuf {
@@ -123,13 +174,25 @@ mod tests {
         std::fs::write(root.join("Other.lnk"), b"z").unwrap();
         let wanted = root.join("Vendor/Tool.lnk");
         let confirm = |p: &Path| std::fs::read(p).map(|b| b == b"y").unwrap_or(false);
-        assert_eq!(find_shortcut_in(std::slice::from_ref(&root), "Tool", &confirm), Some(wanted));
+        assert_eq!(
+            find_shortcut_in(std::slice::from_ref(&root), "Tool", &confirm),
+            Some(wanted)
+        );
         // nobody confirms: not found, and nothing is guessed from the name alone
-        assert_eq!(find_shortcut_in(std::slice::from_ref(&root), "Tool", &|_| false), None);
+        assert_eq!(
+            find_shortcut_in(std::slice::from_ref(&root), "Tool", &|_| false),
+            None
+        );
         // a name nothing carries
-        assert_eq!(find_shortcut_in(std::slice::from_ref(&root), "Nothing", &|_| true), None);
+        assert_eq!(
+            find_shortcut_in(std::slice::from_ref(&root), "Nothing", &|_| true),
+            None
+        );
         // a root that does not exist is skipped
-        assert_eq!(find_shortcut_in(&[root.join("missing"), root.clone()], "Other", &|_| true), Some(root.join("Other.lnk")));
+        assert_eq!(
+            find_shortcut_in(&[root.join("missing"), root.clone()], "Other", &|_| true),
+            Some(root.join("Other.lnk"))
+        );
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -138,7 +201,10 @@ mod tests {
         let root = scratch("deep");
         std::fs::create_dir_all(root.join("a/b/c/d")).unwrap();
         std::fs::write(root.join("a/b/c/d/Deep.lnk"), b"x").unwrap();
-        assert_eq!(find_shortcut_in(std::slice::from_ref(&root), "Deep", &|_| true), None);
+        assert_eq!(
+            find_shortcut_in(std::slice::from_ref(&root), "Deep", &|_| true),
+            None
+        );
         std::fs::write(root.join("a/b/c/Near.lnk"), b"x").unwrap();
         assert!(find_shortcut_in(std::slice::from_ref(&root), "Near", &|_| true).is_some());
         let _ = std::fs::remove_dir_all(&root);

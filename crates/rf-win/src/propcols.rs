@@ -24,8 +24,8 @@
 
 use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use parking_lot::{Condvar, Mutex};
@@ -34,15 +34,19 @@ use rf_core::propcols::{PropCell, PropKind, PropValue};
 use windows::Win32::Foundation::PROPERTYKEY;
 use windows::Win32::System::Com::CoTaskMemFree;
 use windows::Win32::System::Com::StructuredStorage::{
-    PROPVARIANT, PropVariantToBoolean, PropVariantToDouble, PropVariantToFileTime, PropVariantToInt64, PropVariantToUInt64,
+    PROPVARIANT, PropVariantToBoolean, PropVariantToDouble, PropVariantToFileTime,
+    PropVariantToInt64, PropVariantToUInt64,
 };
 use windows::Win32::System::Variant::{
-    PSTF_UTC, VT_BOOL, VT_FILETIME, VT_I1, VT_I2, VT_I4, VT_I8, VT_INT, VT_NULL, VT_R4, VT_R8, VT_UI1, VT_UI2, VT_UI4, VT_UI8, VT_UINT,
+    PSTF_UTC, VT_BOOL, VT_FILETIME, VT_I1, VT_I2, VT_I4, VT_I8, VT_INT, VT_NULL, VT_R4, VT_R8,
+    VT_UI1, VT_UI2, VT_UI4, VT_UI8, VT_UINT,
 };
 use windows::Win32::UI::Shell::PropertiesSystem::{
-    GETPROPERTYSTOREFLAGS, GPS_BESTEFFORT, GPS_NO_OPLOCK, IPropertyDescription, IPropertyDescriptionList, IPropertyStore, PDEF_COLUMN,
-    PDEF_VIEWABLE, PDFF_DEFAULT, PDTF_MASK_ALL, PDTF_MULTIPLEVALUES, PDVF_HIDDEN, PROPDESC_ENUMFILTER, PSEnumeratePropertyDescriptions,
-    PSFormatForDisplayAlloc, PSGetPropertyDescriptionByName, PSGetPropertyKeyFromName, SHGetPropertyStoreFromParsingName,
+    GETPROPERTYSTOREFLAGS, GPS_BESTEFFORT, GPS_NO_OPLOCK, IPropertyDescription,
+    IPropertyDescriptionList, IPropertyStore, PDEF_COLUMN, PDEF_VIEWABLE, PDFF_DEFAULT,
+    PDTF_MASK_ALL, PDTF_MULTIPLEVALUES, PDVF_HIDDEN, PROPDESC_ENUMFILTER,
+    PSEnumeratePropertyDescriptions, PSFormatForDisplayAlloc, PSGetPropertyDescriptionByName,
+    PSGetPropertyKeyFromName, SHGetPropertyStoreFromParsingName,
 };
 use windows::core::{Interface, PCWSTR, PWSTR};
 
@@ -121,18 +125,33 @@ fn info_of(d: &IPropertyDescription) -> Option<PropInfo> {
             return None;
         }
         let kind = kind_of_vartype(d.GetPropertyType().unwrap_or(0));
-        let multiple = d.GetTypeFlags(PDTF_MASK_ALL).is_ok_and(|f| f.0 & PDTF_MULTIPLEVALUES.0 != 0);
+        let multiple = d
+            .GetTypeFlags(PDTF_MASK_ALL)
+            .is_ok_and(|f| f.0 & PDTF_MULTIPLEVALUES.0 != 0);
         // the schema gives characters; seven pixels a character and some padding suits the 14 px text
         let chars = d.GetDefaultColumnWidth().unwrap_or(0);
-        let default_width = if chars == 0 { rf_core::propcols::DEFAULT_WIDTH } else { (chars * 7 + 16).clamp(90, 260) as u16 };
-        Some(PropInfo { canonical, display: display.trim().to_string(), kind, default_width, multiple })
+        let default_width = if chars == 0 {
+            rf_core::propcols::DEFAULT_WIDTH
+        } else {
+            (chars * 7 + 16).clamp(90, 260) as u16
+        };
+        Some(PropInfo {
+            canonical,
+            display: display.trim().to_string(),
+            kind,
+            default_width,
+            multiple,
+        })
     }
 }
 
 fn enumerate(filter: PROPDESC_ENUMFILTER) -> Vec<PropInfo> {
     let mut raw = std::ptr::null_mut();
     let list: IPropertyDescriptionList = unsafe {
-        if PSEnumeratePropertyDescriptions(filter, &IPropertyDescriptionList::IID, &mut raw).is_err() || raw.is_null() {
+        if PSEnumeratePropertyDescriptions(filter, &IPropertyDescriptionList::IID, &mut raw)
+            .is_err()
+            || raw.is_null()
+        {
             return Vec::new();
         }
         IPropertyDescriptionList::from_raw(raw)
@@ -171,7 +190,12 @@ pub fn describe(names: &[Arc<str>]) -> Vec<Option<PropInfo>> {
                 let w = wide(&**n);
                 let mut raw = std::ptr::null_mut();
                 unsafe {
-                    PSGetPropertyDescriptionByName(PCWSTR(w.as_ptr()), &IPropertyDescription::IID, &mut raw).ok()?;
+                    PSGetPropertyDescriptionByName(
+                        PCWSTR(w.as_ptr()),
+                        &IPropertyDescription::IID,
+                        &mut raw,
+                    )
+                    .ok()?;
                     if raw.is_null() {
                         return None;
                     }
@@ -215,12 +239,19 @@ pub struct SystemSource {
 impl SystemSource {
     /// `limit`: the longest one file may take once the shell thread has started on it.
     pub fn new(limit: Duration) -> Self {
-        Self { limit, flags: GPS_BESTEFFORT | GPS_NO_OPLOCK, keys: Arc::new(Mutex::new(HashMap::new())) }
+        Self {
+            limit,
+            flags: GPS_BESTEFFORT | GPS_NO_OPLOCK,
+            keys: Arc::new(Mutex::new(HashMap::new())),
+        }
     }
 
     /// The same with other `GETPROPERTYSTOREFLAGS` (the probe compares flag sets).
     pub fn with_flags(limit: Duration, flags: i32) -> Self {
-        Self { flags: GETPROPERTYSTOREFLAGS(flags), ..Self::new(limit) }
+        Self {
+            flags: GETPROPERTYSTOREFLAGS(flags),
+            ..Self::new(limit)
+        }
     }
 }
 
@@ -230,7 +261,9 @@ fn key_of(keys: &KeyMap, name: &Arc<str>) -> Option<PROPERTYKEY> {
     }
     let w = wide(&**name);
     let mut key = PROPERTYKEY::default();
-    let k = unsafe { PSGetPropertyKeyFromName(PCWSTR(w.as_ptr()), &mut key) }.ok().map(|_| key);
+    let k = unsafe { PSGetPropertyKeyFromName(PCWSTR(w.as_ptr()), &mut key) }
+        .ok()
+        .map(|_| key);
     keys.lock().insert(name.clone(), k);
     k
 }
@@ -238,7 +271,11 @@ fn key_of(keys: &KeyMap, name: &Arc<str>) -> Option<PROPERTYKEY> {
 /// A date property's value; a zero time (a handler that has no date but answers with an empty
 /// FILETIME) is no value, so it sorts with the files that have none and not before every real date.
 pub fn date_value(ticks: u64) -> PropValue {
-    if ticks == 0 { PropValue::Empty } else { PropValue::Int(filetime_to_unix_ms(ticks)) }
+    if ticks == 0 {
+        PropValue::Empty
+    } else {
+        PropValue::Int(filetime_to_unix_ms(ticks))
+    }
 }
 
 fn value_of(pv: &PROPVARIANT, text: &str) -> PropValue {
@@ -249,12 +286,24 @@ fn value_of(pv: &PROPVARIANT, text: &str) -> PropValue {
     }
     unsafe {
         match vt {
-            VT_I1 | VT_I2 | VT_I4 | VT_I8 | VT_INT | VT_UI1 | VT_UI2 | VT_UI4 | VT_UINT => PropVariantToInt64(pv).map(PropValue::Int).unwrap_or_default(),
-            VT_UI8 => PropVariantToUInt64(pv).map(|v| PropValue::Int(v.min(i64::MAX as u64) as i64)).unwrap_or_default(),
-            VT_R4 | VT_R8 => PropVariantToDouble(pv).map(PropValue::float).unwrap_or_default(),
-            VT_BOOL => PropVariantToBoolean(pv).map(|b| PropValue::Int(i64::from(b.as_bool()))).unwrap_or_default(),
+            VT_I1 | VT_I2 | VT_I4 | VT_I8 | VT_INT | VT_UI1 | VT_UI2 | VT_UI4 | VT_UINT => {
+                PropVariantToInt64(pv)
+                    .map(PropValue::Int)
+                    .unwrap_or_default()
+            }
+            VT_UI8 => PropVariantToUInt64(pv)
+                .map(|v| PropValue::Int(v.min(i64::MAX as u64) as i64))
+                .unwrap_or_default(),
+            VT_R4 | VT_R8 => PropVariantToDouble(pv)
+                .map(PropValue::float)
+                .unwrap_or_default(),
+            VT_BOOL => PropVariantToBoolean(pv)
+                .map(|b| PropValue::Int(i64::from(b.as_bool())))
+                .unwrap_or_default(),
             VT_FILETIME => PropVariantToFileTime(pv, PSTF_UTC)
-                .map(|ft| date_value((u64::from(ft.dwHighDateTime) << 32) | u64::from(ft.dwLowDateTime)))
+                .map(|ft| {
+                    date_value((u64::from(ft.dwHighDateTime) << 32) | u64::from(ft.dwLowDateTime))
+                })
                 .unwrap_or_default(),
             _ => PropValue::text(text),
         }
@@ -262,7 +311,9 @@ fn value_of(pv: &PROPVARIANT, text: &str) -> PropValue {
 }
 
 fn read_cell(store: &IPropertyStore, key: &PROPERTYKEY) -> PropCell {
-    let Ok(pv) = (unsafe { store.GetValue(key) }) else { return PropCell::empty() };
+    let Ok(pv) = (unsafe { store.GetValue(key) }) else {
+        return PropCell::empty();
+    };
     if pv.is_empty() || pv.vt() == VT_NULL {
         return PropCell::empty();
     }
@@ -280,14 +331,20 @@ fn read_cell(store: &IPropertyStore, key: &PROPERTYKEY) -> PropCell {
     PropCell::new(&text, value)
 }
 
-fn read_on_sta(path: &Path, names: &[Arc<str>], keys: &KeyMap, flags: GETPROPERTYSTOREFLAGS) -> Result<Vec<PropCell>, ReadFail> {
+fn read_on_sta(
+    path: &Path,
+    names: &[Arc<str>],
+    keys: &KeyMap,
+    flags: GETPROPERTYSTOREFLAGS,
+) -> Result<Vec<PropCell>, ReadFail> {
     // (the parsing name wants backslashes: a path built with a slash somewhere is not found)
     let mut w = wide(path);
     for c in w.iter_mut().filter(|c| **c == u16::from(b'/')) {
         *c = u16::from(b'\\');
     }
     let store: IPropertyStore =
-        unsafe { SHGetPropertyStoreFromParsingName(PCWSTR(w.as_ptr()), None, flags) }.map_err(|_| ReadFail::Unavailable)?;
+        unsafe { SHGetPropertyStoreFromParsingName(PCWSTR(w.as_ptr()), None, flags) }
+            .map_err(|_| ReadFail::Unavailable)?;
     Ok(names
         .iter()
         .map(|n| match key_of(keys, n) {
@@ -316,11 +373,17 @@ pub const COMMENT: &str = "System.Comment";
 /// machine. A Chinese note in GBK must not turn into replacement marks (issue 2038).
 fn ini_text(bytes: &[u8], acp: u32) -> String {
     if let Some(rest) = bytes.strip_prefix(&[0xFF, 0xFE]) {
-        let units: Vec<u16> = rest.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+        let units: Vec<u16> = rest
+            .chunks_exact(2)
+            .map(|c| u16::from_le_bytes([c[0], c[1]]))
+            .collect();
         return String::from_utf16_lossy(&units);
     }
     if let Some(rest) = bytes.strip_prefix(&[0xFE, 0xFF]) {
-        let units: Vec<u16> = rest.chunks_exact(2).map(|c| u16::from_be_bytes([c[0], c[1]])).collect();
+        let units: Vec<u16> = rest
+            .chunks_exact(2)
+            .map(|c| u16::from_be_bytes([c[0], c[1]]))
+            .collect();
         return String::from_utf16_lossy(&units);
     }
     let bytes = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(bytes);
@@ -345,10 +408,12 @@ fn ini_text(bytes: &[u8], acp: u32) -> String {
 /// Explorer only honours `desktop.ini` in a folder marked read only or system so only those are read.
 fn folder_cells(path: &Path, attributes: u32, names: &[Arc<str>]) -> Vec<PropCell> {
     let note = if attributes & (attrs::READONLY | attrs::SYSTEM) != 0 {
-        std::fs::read(path.join("desktop.ini")).ok().and_then(|bytes| {
-            let acp = unsafe { windows::Win32::Globalization::GetACP() };
-            rf_core::wintags::folder_note(&ini_text(&bytes, acp))
-        })
+        std::fs::read(path.join("desktop.ini"))
+            .ok()
+            .and_then(|bytes| {
+                let acp = unsafe { windows::Win32::Globalization::GetACP() };
+                rf_core::wintags::folder_note(&ini_text(&bytes, acp))
+            })
     } else {
         None
     };
@@ -367,7 +432,11 @@ fn folder_cells(path: &Path, attributes: u32, names: &[Arc<str>]) -> Vec<PropCel
 /// which charged a file for the time other shell work spent in front of it. A job that did not get
 /// its turn in time is skipped when its turn comes (the file is not read for nobody). `None`: out of
 /// time. Never call it from the shell thread itself (the job would wait for its own turn).
-fn call_timed<R: Send + 'static>(queue_wait: Duration, run_limit: Duration, f: impl FnOnce() -> R + Send + 'static) -> Option<R> {
+fn call_timed<R: Send + 'static>(
+    queue_wait: Duration,
+    run_limit: Duration,
+    f: impl FnOnce() -> R + Send + 'static,
+) -> Option<R> {
     let (started_tx, started_rx) = std::sync::mpsc::sync_channel::<()>(1);
     let (tx, rx) = std::sync::mpsc::sync_channel::<R>(1);
     let skip = Arc::new(AtomicBool::new(false));
@@ -408,8 +477,15 @@ impl PropSource for SystemSource {
             }
             Err(_) => return Err(ReadFail::Unavailable),
         }
-        let (p, n, keys, flags) = (path.to_path_buf(), names.to_vec(), self.keys.clone(), self.flags);
-        match call_timed(QUEUE_WAIT, self.limit, move || read_on_sta(&p, &n, &keys, flags)) {
+        let (p, n, keys, flags) = (
+            path.to_path_buf(),
+            names.to_vec(),
+            self.keys.clone(),
+            self.flags,
+        );
+        match call_timed(QUEUE_WAIT, self.limit, move || {
+            read_on_sta(&p, &n, &keys, flags)
+        }) {
             Some(r) => r,
             None => Err(ReadFail::Timeout),
         }
@@ -428,8 +504,13 @@ pub struct FakeSource {
 }
 
 impl FakeSource {
-    pub fn new(answer: impl Fn(&Path, &[Arc<str>]) -> Result<Vec<PropCell>, ReadFail> + Send + Sync + 'static) -> Self {
-        Self { answer: Box::new(answer), calls: AtomicUsize::new(0) }
+    pub fn new(
+        answer: impl Fn(&Path, &[Arc<str>]) -> Result<Vec<PropCell>, ReadFail> + Send + Sync + 'static,
+    ) -> Self {
+        Self {
+            answer: Box::new(answer),
+            calls: AtomicUsize::new(0),
+        }
     }
 }
 
@@ -534,10 +615,21 @@ impl ReadQueue {
     /// `sink` gets every answer, on the queue's thread.
     pub fn new(src: Arc<dyn PropSource>, sink: impl Fn(Done) + Send + Sync + 'static) -> Self {
         let shared = Arc::new(QueueShared {
-            state: Mutex::new(QueueState { jobs: VecDeque::new(), names: Arc::from(Vec::new()), quit: false, paused_until: None, running: false, current: None }),
+            state: Mutex::new(QueueState {
+                jobs: VecDeque::new(),
+                names: Arc::from(Vec::new()),
+                quit: false,
+                paused_until: None,
+                running: false,
+                current: None,
+            }),
             wake: Condvar::new(),
         });
-        Self { src, sink: Arc::new(sink), shared }
+        Self {
+            src,
+            sink: Arc::new(sink),
+            shared,
+        }
     }
 
     /// Replaces the waiting jobs. Does nothing while the queue is paused after a stall.
@@ -549,7 +641,10 @@ impl ReadQueue {
         st.paused_until = None;
         st.names = names;
         let current = st.current.clone();
-        st.jobs = jobs.into_iter().filter(|j| Some(&j.path) != current.as_ref()).collect();
+        st.jobs = jobs
+            .into_iter()
+            .filter(|j| Some(&j.path) != current.as_ref())
+            .collect();
         let start = !st.running && !st.jobs.is_empty();
         if start {
             st.running = true;
@@ -557,7 +652,9 @@ impl ReadQueue {
         drop(st);
         if start {
             let (src, sink, shared) = (self.src.clone(), self.sink.clone(), self.shared.clone());
-            let spawned = std::thread::Builder::new().name("rf-propread".into()).spawn(move || run_queue(src, sink, shared));
+            let spawned = std::thread::Builder::new()
+                .name("rf-propread".into())
+                .spawn(move || run_queue(src, sink, shared));
             if spawned.is_err() {
                 self.shared.state.lock().running = false;
             }
@@ -578,7 +675,11 @@ impl ReadQueue {
 
     /// Whether the queue is paused after a stall.
     pub fn paused(&self) -> bool {
-        self.shared.state.lock().paused_until.is_some_and(|t| Instant::now() < t)
+        self.shared
+            .state
+            .lock()
+            .paused_until
+            .is_some_and(|t| Instant::now() < t)
     }
 }
 
@@ -592,7 +693,11 @@ impl Drop for ReadQueue {
     }
 }
 
-fn run_queue(src: Arc<dyn PropSource>, sink: Arc<dyn Fn(Done) + Send + Sync>, shared: Arc<QueueShared>) {
+fn run_queue(
+    src: Arc<dyn PropSource>,
+    sink: Arc<dyn Fn(Done) + Send + Sync>,
+    shared: Arc<QueueShared>,
+) {
     let mut strikes = 0;
     loop {
         let (job, names) = {
@@ -607,7 +712,12 @@ fn run_queue(src: Arc<dyn PropSource>, sink: Arc<dyn Fn(Done) + Send + Sync>, sh
                     break (j, st.names.clone());
                 }
                 // idle: wait for work, and leave for good when nobody asks for a minute
-                if shared.wake.wait_for(&mut st, Duration::from_secs(60)).timed_out() && st.jobs.is_empty() {
+                if shared
+                    .wake
+                    .wait_for(&mut st, Duration::from_secs(60))
+                    .timed_out()
+                    && st.jobs.is_empty()
+                {
                     st.running = false;
                     return;
                 }
@@ -651,8 +761,16 @@ mod tests {
         assert_eq!(kind_of_vartype(5), PropKind::Number); // R8
         assert_eq!(kind_of_vartype(64), PropKind::DateTime);
         assert_eq!(kind_of_vartype(11), PropKind::Bool);
-        assert_eq!(kind_of_vartype(0x1000 | 31), PropKind::Text, "a list of strings");
-        assert_eq!(kind_of_vartype(0x1000 | 19), PropKind::Text, "a list of numbers is shown as text");
+        assert_eq!(
+            kind_of_vartype(0x1000 | 31),
+            PropKind::Text,
+            "a list of strings"
+        );
+        assert_eq!(
+            kind_of_vartype(0x1000 | 19),
+            PropKind::Text,
+            "a list of numbers is shown as text"
+        );
     }
 
     #[test]
@@ -667,17 +785,25 @@ mod tests {
     #[test]
     fn file_times_become_unix_milliseconds() {
         assert_eq!(filetime_to_unix_ms(116_444_736_000_000_000), 0, "1970");
-        assert_eq!(filetime_to_unix_ms(116_444_736_000_000_000 + 10_000_000), 1000);
+        assert_eq!(
+            filetime_to_unix_ms(116_444_736_000_000_000 + 10_000_000),
+            1000
+        );
         assert_eq!(filetime_to_unix_ms(0), 0);
     }
 
     #[test]
     fn a_batch_reads_in_order_and_stops_when_cancelled() {
-        let src = FakeSource::new(|p, n| Ok(n.iter().map(|_| cell(&p.to_string_lossy())).collect()));
-        let jobs: Vec<(usize, PathBuf)> = (0..5).map(|i| (i, PathBuf::from(format!("f{i}")))).collect();
+        let src =
+            FakeSource::new(|p, n| Ok(n.iter().map(|_| cell(&p.to_string_lossy())).collect()));
+        let jobs: Vec<(usize, PathBuf)> = (0..5)
+            .map(|i| (i, PathBuf::from(format!("f{i}"))))
+            .collect();
         let cancel = AtomicBool::new(false);
         let mut got = Vec::new();
-        let end = read_batch(&src, jobs.clone(), &names(&["a", "b"]), &cancel, |t, r| got.push((t, r.unwrap().len())));
+        let end = read_batch(&src, jobs.clone(), &names(&["a", "b"]), &cancel, |t, r| {
+            got.push((t, r.unwrap().len()))
+        });
         assert_eq!(end, BatchEnd::Finished);
         assert_eq!(got, vec![(0, 2), (1, 2), (2, 2), (3, 2), (4, 2)]);
 
@@ -694,29 +820,64 @@ mod tests {
 
     #[test]
     fn one_slow_file_does_not_stop_the_batch_but_three_in_a_row_do_on_a_fake_source() {
-        let src = FakeSource::new(|p, _| if p.to_string_lossy().starts_with("slow") { Err(ReadFail::Timeout) } else { Ok(vec![cell("x")]) });
+        let src = FakeSource::new(|p, _| {
+            if p.to_string_lossy().starts_with("slow") {
+                Err(ReadFail::Timeout)
+            } else {
+                Ok(vec![cell("x")])
+            }
+        });
         let cancel = AtomicBool::new(false);
         let run = |files: &[&str]| {
             let mut fails = 0;
-            let end = read_batch(&src, files.iter().enumerate().map(|(i, f)| (i, PathBuf::from(f))), &names(&["a"]), &cancel, |_, r| {
-                fails += usize::from(r.is_err());
-            });
+            let end = read_batch(
+                &src,
+                files.iter().enumerate().map(|(i, f)| (i, PathBuf::from(f))),
+                &names(&["a"]),
+                &cancel,
+                |_, r| {
+                    fails += usize::from(r.is_err());
+                },
+            );
             (end, fails)
         };
-        assert_eq!(run(&["a", "slow1", "b", "slow2", "c", "slow3", "d"]), (BatchEnd::Finished, 3), "answers in between reset the count");
-        assert_eq!(run(&["a", "slow1", "slow2", "slow3", "b", "c"]), (BatchEnd::Stalled, 3));
+        assert_eq!(
+            run(&["a", "slow1", "b", "slow2", "c", "slow3", "d"]),
+            (BatchEnd::Finished, 3),
+            "answers in between reset the count"
+        );
+        assert_eq!(
+            run(&["a", "slow1", "slow2", "slow3", "b", "c"]),
+            (BatchEnd::Stalled, 3)
+        );
     }
 
     #[test]
     fn a_zero_date_is_no_value_and_the_attributes_decide_what_is_read() {
-        assert_eq!(date_value(0), PropValue::Empty, "an empty FILETIME sorts with the files that have no date");
-        assert_eq!(date_value(116_444_736_000_000_000 + 10_000_000), PropValue::Int(1000));
-        assert_eq!(precheck(attrs::RECALL_ON_DATA_ACCESS), Err(ReadFail::OnlineOnly));
-        assert_eq!(precheck(attrs::OFFLINE | attrs::ARCHIVE), Err(ReadFail::OnlineOnly));
+        assert_eq!(
+            date_value(0),
+            PropValue::Empty,
+            "an empty FILETIME sorts with the files that have no date"
+        );
+        assert_eq!(
+            date_value(116_444_736_000_000_000 + 10_000_000),
+            PropValue::Int(1000)
+        );
+        assert_eq!(
+            precheck(attrs::RECALL_ON_DATA_ACCESS),
+            Err(ReadFail::OnlineOnly)
+        );
+        assert_eq!(
+            precheck(attrs::OFFLINE | attrs::ARCHIVE),
+            Err(ReadFail::OnlineOnly)
+        );
         assert_eq!(precheck(attrs::DIRECTORY), Err(ReadFail::Unavailable));
         assert_eq!(precheck(attrs::ARCHIVE | attrs::HIDDEN), Ok(()));
         // a placeholder folder is still never opened
-        assert_eq!(precheck(attrs::DIRECTORY | attrs::RECALL_ON_OPEN), Err(ReadFail::OnlineOnly));
+        assert_eq!(
+            precheck(attrs::DIRECTORY | attrs::RECALL_ON_OPEN),
+            Err(ReadFail::OnlineOnly)
+        );
     }
 
     #[test]
@@ -724,12 +885,18 @@ mod tests {
         let text = "[.ShellClassInfo]\r\nInfoTip=\u{6e38}\u{620f}\u{5e93}\r\n";
         let mut utf16 = vec![0xFF, 0xFE];
         utf16.extend(text.encode_utf16().flat_map(|u| u.to_le_bytes()));
-        assert_eq!(rf_core::wintags::folder_note(&ini_text(&utf16, 936)).as_deref(), Some("\u{6e38}\u{620f}\u{5e93}"));
+        assert_eq!(
+            rf_core::wintags::folder_note(&ini_text(&utf16, 936)).as_deref(),
+            Some("\u{6e38}\u{620f}\u{5e93}")
+        );
         // the same note as GBK bytes from a Chinese Windows machine (issue 2038)
         let mut gbk = b"[.ShellClassInfo]\r\nInfoTip=".to_vec();
         gbk.extend_from_slice(&[0xD3, 0xCE, 0xCF, 0xB7, 0xBF, 0xE2]);
         gbk.extend_from_slice(b"\r\n");
-        assert_eq!(rf_core::wintags::folder_note(&ini_text(&gbk, 936)).as_deref(), Some("\u{6e38}\u{620f}\u{5e93}"));
+        assert_eq!(
+            rf_core::wintags::folder_note(&ini_text(&gbk, 936)).as_deref(),
+            Some("\u{6e38}\u{620f}\u{5e93}")
+        );
     }
 
     #[test]
@@ -737,10 +904,22 @@ mod tests {
         // the shell thread is busy for 300 ms with something else (a menu, an icon)
         crate::sta::run(|_| std::thread::sleep(Duration::from_millis(300)));
         // the job itself takes no time: it must be answered although it waited longer than its run limit
-        assert_eq!(call_timed(Duration::from_secs(10), Duration::from_millis(100), || 7), Some(7));
+        assert_eq!(
+            call_timed(Duration::from_secs(10), Duration::from_millis(100), || 7),
+            Some(7)
+        );
         // a job that really is slow once it has started is out of time
-        assert_eq!(call_timed(Duration::from_secs(10), Duration::from_millis(50), || std::thread::sleep(Duration::from_millis(400))), None);
-        assert_eq!(call_timed(Duration::from_secs(10), Duration::from_secs(10), || 1), Some(1), "the thread lives on");
+        assert_eq!(
+            call_timed(Duration::from_secs(10), Duration::from_millis(50), || {
+                std::thread::sleep(Duration::from_millis(400))
+            }),
+            None
+        );
+        assert_eq!(
+            call_timed(Duration::from_secs(10), Duration::from_secs(10), || 1),
+            Some(1),
+            "the thread lives on"
+        );
     }
 
     #[test]
@@ -748,10 +927,23 @@ mod tests {
         let ran = Arc::new(AtomicBool::new(false));
         crate::sta::run(|_| std::thread::sleep(Duration::from_millis(300)));
         let r = ran.clone();
-        assert_eq!(call_timed(Duration::from_millis(50), Duration::from_secs(10), move || r.store(true, Ordering::SeqCst)), None);
+        assert_eq!(
+            call_timed(
+                Duration::from_millis(50),
+                Duration::from_secs(10),
+                move || r.store(true, Ordering::SeqCst)
+            ),
+            None
+        );
         // a later job goes behind the sleeping one and the abandoned one; when it is answered the abandoned one has had its turn
-        assert_eq!(call_timed(Duration::from_secs(10), Duration::from_secs(10), || 1), Some(1));
-        assert!(!ran.load(Ordering::SeqCst), "nobody was waiting for that file any more, so it was not read");
+        assert_eq!(
+            call_timed(Duration::from_secs(10), Duration::from_secs(10), || 1),
+            Some(1)
+        );
+        assert!(
+            !ran.load(Ordering::SeqCst),
+            "nobody was waiting for that file any more, so it was not read"
+        );
     }
 
     #[test]
@@ -762,14 +954,33 @@ mod tests {
             _ => Ok(vec![cell("v")]),
         });
         let mut out = Vec::new();
-        read_batch(&src, [("cloud", PathBuf::from("cloud")), ("gone", PathBuf::from("gone")), ("ok", PathBuf::from("ok"))], &names(&["a"]), &AtomicBool::new(false), |t, r| {
-            out.push((t, r.map(|v| v.len())))
-        });
-        assert_eq!(out, vec![("cloud", Err(ReadFail::OnlineOnly)), ("gone", Err(ReadFail::Unavailable)), ("ok", Ok(1))]);
+        read_batch(
+            &src,
+            [
+                ("cloud", PathBuf::from("cloud")),
+                ("gone", PathBuf::from("gone")),
+                ("ok", PathBuf::from("ok")),
+            ],
+            &names(&["a"]),
+            &AtomicBool::new(false),
+            |t, r| out.push((t, r.map(|v| v.len()))),
+        );
+        assert_eq!(
+            out,
+            vec![
+                ("cloud", Err(ReadFail::OnlineOnly)),
+                ("gone", Err(ReadFail::Unavailable)),
+                ("ok", Ok(1))
+            ]
+        );
     }
 
     fn job(name: &str) -> QueueJob {
-        QueueJob { path: PathBuf::from(name), size: 1, modified_ms: 1 }
+        QueueJob {
+            path: PathBuf::from(name),
+            size: 1,
+            modified_ms: 1,
+        }
     }
 
     #[test]
@@ -790,7 +1001,10 @@ mod tests {
         let q = ReadQueue::new(src.clone(), move |d| {
             let _ = tx.lock().send(d.job.path.to_string_lossy().into_owned());
         });
-        q.replace(Arc::from(names(&["a"])), vec![job("first"), job("old1"), job("old2")]);
+        q.replace(
+            Arc::from(names(&["a"])),
+            vec![job("first"), job("old1"), job("old2")],
+        );
         while !first_started.load(Ordering::SeqCst) {
             std::thread::sleep(Duration::from_millis(2));
         }
@@ -798,9 +1012,14 @@ mod tests {
         q.replace(Arc::from(names(&["a"])), vec![job("new1"), job("new2")]);
         assert_eq!(q.waiting(), 2);
         gate_tx.send(()).unwrap();
-        let got: Vec<String> = (0..3).map(|_| rx.recv_timeout(Duration::from_secs(10)).unwrap()).collect();
+        let got: Vec<String> = (0..3)
+            .map(|_| rx.recv_timeout(Duration::from_secs(10)).unwrap())
+            .collect();
         assert_eq!(got, vec!["first", "new1", "new2"]);
-        assert!(rx.recv_timeout(Duration::from_millis(100)).is_err(), "old1 and old2 were never read");
+        assert!(
+            rx.recv_timeout(Duration::from_millis(100)).is_err(),
+            "old1 and old2 were never read"
+        );
         assert_eq!(src.calls.load(Ordering::SeqCst), 3);
     }
 
@@ -812,7 +1031,10 @@ mod tests {
         let q = ReadQueue::new(src.clone(), move |_| {
             let _ = tx.lock().send(());
         });
-        q.replace(Arc::from(names(&["a"])), (0..10).map(|i| job(&format!("f{i}"))).collect());
+        q.replace(
+            Arc::from(names(&["a"])),
+            (0..10).map(|i| job(&format!("f{i}"))).collect(),
+        );
         for _ in 0..STRIKES {
             rx.recv_timeout(Duration::from_secs(10)).unwrap();
         }
@@ -822,7 +1044,11 @@ mod tests {
             std::thread::sleep(Duration::from_millis(2));
         }
         assert!(q.paused());
-        assert_eq!(src.calls.load(Ordering::SeqCst), STRIKES, "the rest of the rows was not tried");
+        assert_eq!(
+            src.calls.load(Ordering::SeqCst),
+            STRIKES,
+            "the rest of the rows was not tried"
+        );
         q.replace(Arc::from(names(&["a"])), vec![job("again")]);
         assert_eq!(q.waiting(), 0, "a request during the pause is not queued");
     }
@@ -857,7 +1083,12 @@ mod tests {
         let file = dir.join("a.txt");
         std::fs::write(&file, vec![b'x'; 1536]).unwrap();
         let src = SystemSource::new(Duration::from_secs(20));
-        let wanted = names(&["System.Size", "System.ItemTypeText", "System.Media.Duration", "No.Such.Property"]);
+        let wanted = names(&[
+            "System.Size",
+            "System.ItemTypeText",
+            "System.Media.Duration",
+            "No.Such.Property",
+        ]);
         let r = src.read(&file, &wanted);
         let folder = src.read(&dir, &wanted);
         let missing = src.read(&dir.join("nope.txt"), &wanted);
@@ -868,7 +1099,10 @@ mod tests {
         assert!(!cells[0].text.is_empty(), "and has the text Explorer shows");
         assert!(!cells[1].text.is_empty());
         assert!(cells[2].value.is_empty(), "a text file has no duration");
-        assert!(cells[3].value.is_empty(), "an unknown name is an empty cell, not an error");
+        assert!(
+            cells[3].value.is_empty(),
+            "an unknown name is an empty cell, not an error"
+        );
         assert_eq!(folder, Err(ReadFail::Unavailable));
         assert_eq!(missing, Err(ReadFail::Unavailable));
     }
@@ -877,10 +1111,14 @@ mod tests {
     fn the_system_lists_properties_with_display_names_and_describes_them_by_name() {
         let all = list_properties(Listing::Viewable);
         assert!(all.len() > 100, "{} properties", all.len());
-        let dur = all.iter().find(|p| p.canonical == "System.Media.Duration").expect("duration is listed");
+        let dur = all
+            .iter()
+            .find(|p| p.canonical == "System.Media.Duration")
+            .expect("duration is listed");
         assert!(!dur.display.is_empty());
         assert_eq!(dur.kind, PropKind::Number);
-        let distinct: std::collections::HashSet<&str> = all.iter().map(|p| p.canonical.as_str()).collect();
+        let distinct: std::collections::HashSet<&str> =
+            all.iter().map(|p| p.canonical.as_str()).collect();
         assert_eq!(distinct.len(), all.len(), "no property twice");
         let d = describe(&names(&["System.Photo.DateTaken", "No.Such.Property"]));
         assert_eq!(d.len(), 2);

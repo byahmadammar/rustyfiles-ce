@@ -46,18 +46,36 @@ pub struct Device {
 /// energy one, with two names and the same address (seen with "Alex's iPhone", not connected, and "4", connected,
 /// both with the phone's battery). Two entries of one address are one device: connected if either is, under the longer of the two
 /// names (the short one is what the low energy side happens to call itself), where the first of them stood.
-pub fn with_details(mut devices: Vec<Device>, addresses: &[(String, String)], batteries: &[(String, u8)], audio: &[String], sound: &[(String, bool, bool)]) -> Vec<Device> {
+pub fn with_details(
+    mut devices: Vec<Device>,
+    addresses: &[(String, String)],
+    batteries: &[(String, u8)],
+    audio: &[String],
+    sound: &[(String, bool, bool)],
+) -> Vec<Device> {
     for d in &mut devices {
-        d.address = addresses.iter().find(|(name, _)| *name == d.name).map(|(_, a)| a.clone());
+        d.address = addresses
+            .iter()
+            .find(|(name, _)| *name == d.name)
+            .map(|(_, a)| a.clone());
         if let Some(a) = &d.address {
-            d.battery = batteries.iter().find(|(b, _)| b == a).map(|(_, level)| *level);
+            d.battery = batteries
+                .iter()
+                .find(|(b, _)| b == a)
+                .map(|(_, level)| *level);
             d.audio = audio.contains(a);
-            (d.music, d.voice) = sound.iter().find(|(b, ..)| b == a).map_or((false, false), |&(_, music, voice)| (music, voice));
+            (d.music, d.voice) = sound
+                .iter()
+                .find(|(b, ..)| b == a)
+                .map_or((false, false), |&(_, music, voice)| (music, voice));
         }
     }
     let mut out: Vec<Device> = Vec::new();
     for d in devices {
-        match out.iter_mut().find(|o| o.address.is_some() && o.address == d.address) {
+        match out
+            .iter_mut()
+            .find(|o| o.address.is_some() && o.address == d.address)
+        {
             Some(first) => {
                 first.connected |= d.connected;
                 first.music |= d.music;
@@ -83,11 +101,24 @@ pub fn with_details(mut devices: Vec<Device>, addresses: &[(String, String)], ba
 /// The list of devices as it is shown: every paired device once, the connected ones first (in the order Windows gave them), the
 /// others by name. A device that is connected without being in the list of paired ones is in it all the same.
 pub fn devices_of(paired: Vec<String>, connected: &[String]) -> Vec<Device> {
-    let mut out: Vec<Device> = connected.iter().map(|n| Device { name: n.clone(), connected: true, ..Default::default() }).collect();
-    let mut rest: Vec<String> = paired.into_iter().filter(|n| !connected.contains(n)).collect();
+    let mut out: Vec<Device> = connected
+        .iter()
+        .map(|n| Device {
+            name: n.clone(),
+            connected: true,
+            ..Default::default()
+        })
+        .collect();
+    let mut rest: Vec<String> = paired
+        .into_iter()
+        .filter(|n| !connected.contains(n))
+        .collect();
     rest.sort_by_key(|n| n.to_lowercase());
     rest.dedup();
-    out.extend(rest.into_iter().map(|name| Device { name, ..Default::default() }));
+    out.extend(rest.into_iter().map(|name| Device {
+        name,
+        ..Default::default()
+    }));
     out
 }
 
@@ -133,7 +164,12 @@ const HOLD_WAIT: Duration = Duration::from_secs(1);
 
 /// What to tell after a reading. `transient` says the reading saw no radio, or a radio whose state was not known yet; `held` counts
 /// the readings in a row that were not believed (kept by the caller). Pure, so the rule is tested without a radio.
-fn steady(last: Option<&BluetoothSnapshot>, now: BluetoothSnapshot, transient: bool, held: &mut u32) -> BluetoothSnapshot {
+fn steady(
+    last: Option<&BluetoothSnapshot>,
+    now: BluetoothSnapshot,
+    transient: bool,
+    held: &mut u32,
+) -> BluetoothSnapshot {
     if let Some(last) = last
         && transient
         && last.available
@@ -150,7 +186,9 @@ fn steady(last: Option<&BluetoothSnapshot>, now: BluetoothSnapshot, transient: b
 /// it says the radio cannot be switched while the last good reading had it on (issue 3228: a connected radio that turns into
 /// "unavailable" for a moment must not take the tile's connected state with it).
 fn doubtful(last: Option<&BluetoothSnapshot>, now: &BluetoothSnapshot, transient: bool) -> bool {
-    transient || (now.power == Power::Disabled && last.is_some_and(|l| l.available && l.power == Power::On))
+    transient
+        || (now.power == Power::Disabled
+            && last.is_some_and(|l| l.available && l.power == Power::On))
 }
 
 /// How long after the start or after a word from Windows the quick reading goes on for a follower that is not a panel, and how often
@@ -185,67 +223,85 @@ pub fn subscribe(callback: impl Fn(&BluetoothSnapshot) + Send + Sync + 'static) 
 
 /// Follows Bluetooth (see the module docs): `callback` is called from the thread of its own, at once with the first reading and at
 /// every change after it.
-pub fn subscribe_paced(pace: Pace, callback: impl Fn(&BluetoothSnapshot) + Send + Sync + 'static) -> Subscription {
+pub fn subscribe_paced(
+    pace: Pace,
+    callback: impl Fn(&BluetoothSnapshot) + Send + Sync + 'static,
+) -> Subscription {
     let (tx, rx) = channel::<Msg>();
     let wake = tx.clone();
-    let spawned = std::thread::Builder::new().name("rf-bluetooth".into()).spawn(move || {
-        init_mta();
-        let mut keep = Follow::new(&wake);
-        let mut shown: Option<BluetoothSnapshot> = None;
-        let mut good: Option<BluetoothSnapshot> = cached();
-        let tell = |shown: &mut Option<BluetoothSnapshot>, s: BluetoothSnapshot| {
-            if shown.as_ref() != Some(&s) {
-                // (counts only: no name and no address goes into the log)
-                let count = |has: fn(&Device) -> bool| s.devices.iter().filter(|d| has(d)).count();
-                log::info!("bluetooth: {} connected, {} with music, {} with voice, {} with a battery", s.connected.len(), count(|d| d.music), count(|d| d.voice), count(|d| d.battery.is_some()));
-                callback(&s);
-                *shown = Some(s);
-            }
-        };
-        let mut held = 0u32;
-        let mut read_and_tell = |shown: &mut Option<BluetoothSnapshot>, good: &mut Option<BluetoothSnapshot>, held: &mut u32| {
-            let (now, transient) = read_with_doubt();
-            let transient = doubtful(good.as_ref(), &now, transient);
-            let s = steady(good.as_ref(), now, transient, held);
-            if !transient {
-                *good = Some(s.clone());
-            }
-            tell(shown, s);
-        };
-        read_and_tell(&mut shown, &mut good, &mut held);
-        let mut heard = std::time::Instant::now();
-        loop {
-            // (a reading that was not believed is looked at again soon)
-            let wait = if held > 0 && held < HOLD_READS { HOLD_WAIT } else { wait_for(pace, heard.elapsed()) };
-            let msg = match rx.recv_timeout(wait) {
-                Ok(msg) => msg,
-                // (music or voice can come or go with no word from the connection watchers: look again; the same reading is not told)
-                Err(RecvTimeoutError::Timeout) => {
-                    read_and_tell(&mut shown, &mut good, &mut held);
-                    continue;
+    let spawned = std::thread::Builder::new()
+        .name("rf-bluetooth".into())
+        .spawn(move || {
+            init_mta();
+            let mut keep = Follow::new(&wake);
+            let mut shown: Option<BluetoothSnapshot> = None;
+            let mut good: Option<BluetoothSnapshot> = cached();
+            let tell = |shown: &mut Option<BluetoothSnapshot>, s: BluetoothSnapshot| {
+                if shown.as_ref() != Some(&s) {
+                    // (counts only: no name and no address goes into the log)
+                    let count =
+                        |has: fn(&Device) -> bool| s.devices.iter().filter(|d| has(d)).count();
+                    log::info!(
+                        "bluetooth: {} connected, {} with music, {} with voice, {} with a battery",
+                        s.connected.len(),
+                        count(|d| d.music),
+                        count(|d| d.voice),
+                        count(|d| d.battery.is_some())
+                    );
+                    callback(&s);
+                    *shown = Some(s);
                 }
-                Err(RecvTimeoutError::Disconnected) => break,
             };
-            if matches!(msg, Msg::Quit) {
-                break;
-            }
-            heard = std::time::Instant::now();
-            loop {
-                match rx.recv_timeout(BURST) {
-                    Ok(Msg::Quit) => {
-                        keep.stop();
-                        return;
-                    }
-                    Ok(Msg::Read) => continue,
-                    Err(_) => break,
+            let mut held = 0u32;
+            let mut read_and_tell = |shown: &mut Option<BluetoothSnapshot>,
+                                     good: &mut Option<BluetoothSnapshot>,
+                                     held: &mut u32| {
+                let (now, transient) = read_with_doubt();
+                let transient = doubtful(good.as_ref(), &now, transient);
+                let s = steady(good.as_ref(), now, transient, held);
+                if !transient {
+                    *good = Some(s.clone());
                 }
-            }
-            // the radio may have appeared or gone since the handlers were put on it
-            keep.refresh_radio(&wake);
+                tell(shown, s);
+            };
             read_and_tell(&mut shown, &mut good, &mut held);
-        }
-        keep.stop();
-    });
+            let mut heard = std::time::Instant::now();
+            loop {
+                // (a reading that was not believed is looked at again soon)
+                let wait = if held > 0 && held < HOLD_READS {
+                    HOLD_WAIT
+                } else {
+                    wait_for(pace, heard.elapsed())
+                };
+                let msg = match rx.recv_timeout(wait) {
+                    Ok(msg) => msg,
+                    // (music or voice can come or go with no word from the connection watchers: look again; the same reading is not told)
+                    Err(RecvTimeoutError::Timeout) => {
+                        read_and_tell(&mut shown, &mut good, &mut held);
+                        continue;
+                    }
+                    Err(RecvTimeoutError::Disconnected) => break,
+                };
+                if matches!(msg, Msg::Quit) {
+                    break;
+                }
+                heard = std::time::Instant::now();
+                loop {
+                    match rx.recv_timeout(BURST) {
+                        Ok(Msg::Quit) => {
+                            keep.stop();
+                            return;
+                        }
+                        Ok(Msg::Read) => continue,
+                        Err(_) => break,
+                    }
+                }
+                // the radio may have appeared or gone since the handlers were put on it
+                keep.refresh_radio(&wake);
+                read_and_tell(&mut shown, &mut good, &mut held);
+            }
+            keep.stop();
+        });
     if let Err(e) = spawned {
         log::warn!("bluetooth: the thread did not start: {e}");
     }
@@ -283,7 +339,12 @@ fn remember(snapshot: &BluetoothSnapshot) {
 /// reads as unavailable until a later reading finds the radio. No adapter means no tile as before.
 fn without_radio(adapter_present: bool, version: Option<&'static str>) -> BluetoothSnapshot {
     if adapter_present {
-        BluetoothSnapshot { available: true, power: Power::Disabled, version, ..Default::default() }
+        BluetoothSnapshot {
+            available: true,
+            power: Power::Disabled,
+            version,
+            ..Default::default()
+        }
     } else {
         BluetoothSnapshot::default()
     }
@@ -296,7 +357,12 @@ fn read() -> BluetoothSnapshot {
 /// The reading, and whether it is in doubt: no radio in the listing, or a radio that does not know its state yet (what an adapter
 /// that is coming up says). The state `Unknown` reads as off, and a missing radio as unavailable (see `power_of`, `without_radio`).
 fn read_with_doubt() -> (BluetoothSnapshot, bool) {
-    let Some(radio) = radio() else { return (without_radio(super::btaudio::adapter_present(), adapter_version()), true) };
+    let Some(radio) = radio() else {
+        return (
+            without_radio(super::btaudio::adapter_present(), adapter_version()),
+            true,
+        );
+    };
     let doubt = radio.State().map_or(true, |s| s == RadioState::Unknown);
     let snapshot = read_radio(&radio);
     if !doubt && snapshot.power != Power::Disabled {
@@ -309,17 +375,38 @@ fn read_radio(radio: &Radio) -> BluetoothSnapshot {
     let power = super::radio::power_of(radio);
     let version = adapter_version();
     if power != Power::On {
-        return BluetoothSnapshot { available: true, power, version, ..Default::default() };
+        return BluetoothSnapshot {
+            available: true,
+            power,
+            version,
+            ..Default::default()
+        };
     }
     let (connected, mut addresses) = found(selectors());
     let (paired, more) = found(paired_selectors());
     addresses.extend(more);
     // (one walk over the sound endpoints, which opens nothing on their drivers: this is read again every few seconds)
     let sounds = super::btaudio::sounds();
-    let devices = with_details(devices_of(paired, &connected), &addresses, &super::btaudio::battery_levels(), &super::btaudio::audio_of(&sounds), &super::btaudio::sound_links(&sounds));
+    let devices = with_details(
+        devices_of(paired, &connected),
+        &addresses,
+        &super::btaudio::battery_levels(),
+        &super::btaudio::audio_of(&sounds),
+        &super::btaudio::sound_links(&sounds),
+    );
     // (the names the tile tells are the rows' own: a device listed twice is told once, by the name its row has)
-    let connected = devices.iter().filter(|d| d.connected).map(|d| d.name.clone()).collect();
-    BluetoothSnapshot { available: true, power, connected, devices, version }
+    let connected = devices
+        .iter()
+        .filter(|d| d.connected)
+        .map(|d| d.name.clone())
+        .collect();
+    BluetoothSnapshot {
+        available: true,
+        power,
+        connected,
+        devices,
+        version,
+    }
 }
 
 fn paired_selectors() -> Vec<windows::core::HSTRING> {
@@ -335,10 +422,14 @@ fn paired_selectors() -> Vec<windows::core::HSTRING> {
 
 fn selectors() -> Vec<windows::core::HSTRING> {
     let mut v = Vec::new();
-    if let Ok(s) = BluetoothDevice::GetDeviceSelectorFromConnectionStatus(BluetoothConnectionStatus::Connected) {
+    if let Ok(s) =
+        BluetoothDevice::GetDeviceSelectorFromConnectionStatus(BluetoothConnectionStatus::Connected)
+    {
         v.push(s);
     }
-    if let Ok(s) = BluetoothLEDevice::GetDeviceSelectorFromConnectionStatus(BluetoothConnectionStatus::Connected) {
+    if let Ok(s) = BluetoothLEDevice::GetDeviceSelectorFromConnectionStatus(
+        BluetoothConnectionStatus::Connected,
+    ) {
         v.push(s);
     }
     v
@@ -349,14 +440,23 @@ fn selectors() -> Vec<windows::core::HSTRING> {
 fn found(selectors: Vec<windows::core::HSTRING>) -> (Vec<String>, Vec<(String, String)>) {
     let (mut names, mut addresses): (Vec<String>, Vec<(String, String)>) = (Vec::new(), Vec::new());
     for sel in selectors {
-        let Some(found) = DeviceInformation::FindAllAsyncAqsFilter(&sel).ok().and_then(|op| op.join().ok()) else { continue };
+        let Some(found) = DeviceInformation::FindAllAsyncAqsFilter(&sel)
+            .ok()
+            .and_then(|op| op.join().ok())
+        else {
+            continue;
+        };
         for d in found {
             if let Ok(n) = d.Name() {
                 let n = n.to_string();
                 if n.trim().is_empty() {
                     continue;
                 }
-                if let Some(a) = d.Id().ok().and_then(|id| super::btaudio::address_of_winrt_id(&id.to_string())) {
+                if let Some(a) = d
+                    .Id()
+                    .ok()
+                    .and_then(|id| super::btaudio::address_of_winrt_id(&id.to_string()))
+                {
                     addresses.push((n.clone(), a));
                 }
                 if !names.contains(&n) {
@@ -376,10 +476,15 @@ struct Follow {
 
 impl Follow {
     fn new(wake: &Sender<Msg>) -> Follow {
-        let mut f = Follow { radio: None, watchers: Vec::new() };
+        let mut f = Follow {
+            radio: None,
+            watchers: Vec::new(),
+        };
         f.refresh_radio(wake);
         for sel in selectors() {
-            let Ok(w) = DeviceInformation::CreateWatcherAqsFilter(&sel) else { continue };
+            let Ok(w) = DeviceInformation::CreateWatcherAqsFilter(&sel) else {
+                continue;
+            };
             let (a, u, r) = (poke(wake), poke(wake), poke(wake));
             let tokens = (
                 w.Added(&TypedEventHandler::new(move |_, _| {
@@ -453,16 +558,44 @@ mod tests {
     fn a_device_gets_its_battery_and_its_sound_by_its_address() {
         let names = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
         let list = devices_of(names(&["Kulaklık", "Fare", "Klavye"]), &names(&["Fare"]));
-        let addresses = vec![("Fare".to_string(), "F00DCAFE0001".to_string()), ("Kulaklık".to_string(), "94DB56ABCDEF".to_string())];
-        let out = with_details(list, &addresses, &[("F00DCAFE0001".to_string(), 49)], &["94DB56ABCDEF".to_string()], &[]);
-        let shown: Vec<(&str, Option<u8>, bool, bool)> = out.iter().map(|d| (d.name.as_str(), d.battery, d.audio, d.address.is_some())).collect();
-        assert_eq!(shown, [("Fare", Some(49), false, true), ("Klavye", None, false, false), ("Kulaklık", None, true, true)]);
+        let addresses = vec![
+            ("Fare".to_string(), "F00DCAFE0001".to_string()),
+            ("Kulaklık".to_string(), "94DB56ABCDEF".to_string()),
+        ];
+        let out = with_details(
+            list,
+            &addresses,
+            &[("F00DCAFE0001".to_string(), 49)],
+            &["94DB56ABCDEF".to_string()],
+            &[],
+        );
+        let shown: Vec<(&str, Option<u8>, bool, bool)> = out
+            .iter()
+            .map(|d| (d.name.as_str(), d.battery, d.audio, d.address.is_some()))
+            .collect();
+        assert_eq!(
+            shown,
+            [
+                ("Fare", Some(49), false, true),
+                ("Klavye", None, false, false),
+                ("Kulaklık", None, true, true)
+            ]
+        );
         // a phone that Windows lists twice (classic and low energy, one address): one row, connected, under its longer name
         let twice = devices_of(names(&["Alex's iPhone", "Klavye"]), &names(&["4"]));
-        let phone = vec![("4".to_string(), "AABBCCDDEEFF".to_string()), ("Alex's iPhone".to_string(), "AABBCCDDEEFF".to_string())];
+        let phone = vec![
+            ("4".to_string(), "AABBCCDDEEFF".to_string()),
+            ("Alex's iPhone".to_string(), "AABBCCDDEEFF".to_string()),
+        ];
         let out = with_details(twice, &phone, &[("AABBCCDDEEFF".to_string(), 49)], &[], &[]);
-        let shown: Vec<(&str, bool, Option<u8>)> = out.iter().map(|d| (d.name.as_str(), d.connected, d.battery)).collect();
-        assert_eq!(shown, [("Alex's iPhone", true, Some(49)), ("Klavye", false, None)]);
+        let shown: Vec<(&str, bool, Option<u8>)> = out
+            .iter()
+            .map(|d| (d.name.as_str(), d.connected, d.battery))
+            .collect();
+        assert_eq!(
+            shown,
+            [("Alex's iPhone", true, Some(49)), ("Klavye", false, None)]
+        );
         // two devices without an address are two devices, whatever their names
         let none = with_details(devices_of(names(&["a", "b"]), &[]), &[], &[], &[], &[]);
         assert_eq!(none.len(), 2);
@@ -472,19 +605,60 @@ mod tests {
     fn music_and_voice_go_to_the_row_of_the_address_and_survive_two_entries_becoming_one() {
         let names = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
         let list = devices_of(names(&["Headset LE", "Mouse"]), &names(&["Headset"]));
-        let addresses = vec![("Headset".to_string(), "A".to_string()), ("Headset LE".to_string(), "A".to_string()), ("Mouse".to_string(), "B".to_string())];
-        let sound = [("A".to_string(), true, true), ("C".to_string(), true, false)];
-        let out = with_details(list, &addresses, &[("A".to_string(), 40)], &["A".to_string()], &sound);
-        let shown: Vec<(&str, bool, bool, Option<u8>)> = out.iter().map(|d| (d.name.as_str(), d.music, d.voice, d.battery)).collect();
-        assert_eq!(shown, [("Headset LE", true, true, Some(40)), ("Mouse", false, false, None)]);
+        let addresses = vec![
+            ("Headset".to_string(), "A".to_string()),
+            ("Headset LE".to_string(), "A".to_string()),
+            ("Mouse".to_string(), "B".to_string()),
+        ];
+        let sound = [
+            ("A".to_string(), true, true),
+            ("C".to_string(), true, false),
+        ];
+        let out = with_details(
+            list,
+            &addresses,
+            &[("A".to_string(), 40)],
+            &["A".to_string()],
+            &sound,
+        );
+        let shown: Vec<(&str, bool, bool, Option<u8>)> = out
+            .iter()
+            .map(|d| (d.name.as_str(), d.music, d.voice, d.battery))
+            .collect();
+        assert_eq!(
+            shown,
+            [
+                ("Headset LE", true, true, Some(40)),
+                ("Mouse", false, false, None)
+            ]
+        );
         // the flags and the battery of the second entry reach the one row, also when the first had none
         let two = vec![
-            Device { name: "a".into(), connected: true, ..Default::default() },
-            Device { name: "bb".into(), ..Default::default() },
+            Device {
+                name: "a".into(),
+                connected: true,
+                ..Default::default()
+            },
+            Device {
+                name: "bb".into(),
+                ..Default::default()
+            },
         ];
-        let one_address = vec![("a".to_string(), "A".to_string()), ("bb".to_string(), "A".to_string())];
-        let out = with_details(two, &one_address, &[("A".to_string(), 7)], &[], &[("A".to_string(), false, true)]);
-        assert_eq!((out.len(), out[0].music, out[0].voice, out[0].battery), (1, false, true, Some(7)));
+        let one_address = vec![
+            ("a".to_string(), "A".to_string()),
+            ("bb".to_string(), "A".to_string()),
+        ];
+        let out = with_details(
+            two,
+            &one_address,
+            &[("A".to_string(), 7)],
+            &[],
+            &[("A".to_string(), false, true)],
+        );
+        assert_eq!(
+            (out.len(), out[0].music, out[0].voice, out[0].battery),
+            (1, false, true, Some(7))
+        );
     }
 
     /// Issue 1325: earbuds Windows' own Settings shows as "Paired" were shown as connected: their low energy side stays connected
@@ -493,22 +667,56 @@ mod tests {
     #[test]
     fn earbuds_whose_sound_is_not_connected_are_not_connected() {
         let names = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
-        let list = devices_of(names(&["Buds Pro", "Fare"]), &names(&["Buds Pro LE", "Fare"]));
-        let addresses = vec![("Buds Pro".to_string(), "A".to_string()), ("Buds Pro LE".to_string(), "A".to_string()), ("Fare".to_string(), "B".to_string())];
-        let out = with_details(list.clone(), &addresses, &[("A".to_string(), 80)], &["A".to_string()], &[("A".to_string(), false, false)]);
+        let list = devices_of(
+            names(&["Buds Pro", "Fare"]),
+            &names(&["Buds Pro LE", "Fare"]),
+        );
+        let addresses = vec![
+            ("Buds Pro".to_string(), "A".to_string()),
+            ("Buds Pro LE".to_string(), "A".to_string()),
+            ("Fare".to_string(), "B".to_string()),
+        ];
+        let out = with_details(
+            list.clone(),
+            &addresses,
+            &[("A".to_string(), 80)],
+            &["A".to_string()],
+            &[("A".to_string(), false, false)],
+        );
         let shown: Vec<(&str, bool)> = out.iter().map(|d| (d.name.as_str(), d.connected)).collect();
         assert_eq!(shown, [("Buds Pro LE", false), ("Fare", true)]);
         // their sound connected: connected
-        let out = with_details(list, &addresses, &[], &["A".to_string()], &[("A".to_string(), true, false)]);
+        let out = with_details(
+            list,
+            &addresses,
+            &[],
+            &["A".to_string()],
+            &[("A".to_string(), true, false)],
+        );
         assert!(out[0].connected);
     }
 
     #[test]
     fn the_paired_devices_are_listed_once_with_the_connected_ones_first() {
         let names = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
-        let list = devices_of(names(&["Klavye", "kulaklık", "Fare", "Hoparlör", "Fare"]), &names(&["Fare", "Kumanda"]));
-        let shown: Vec<(&str, bool)> = list.iter().map(|d| (d.name.as_str(), d.connected)).collect();
-        assert_eq!(shown, [("Fare", true), ("Kumanda", true), ("Hoparlör", false), ("Klavye", false), ("kulaklık", false)]);
+        let list = devices_of(
+            names(&["Klavye", "kulaklık", "Fare", "Hoparlör", "Fare"]),
+            &names(&["Fare", "Kumanda"]),
+        );
+        let shown: Vec<(&str, bool)> = list
+            .iter()
+            .map(|d| (d.name.as_str(), d.connected))
+            .collect();
+        assert_eq!(
+            shown,
+            [
+                ("Fare", true),
+                ("Kumanda", true),
+                ("Hoparlör", false),
+                ("Klavye", false),
+                ("kulaklık", false)
+            ]
+        );
         assert!(devices_of(Vec::new(), &[]).is_empty());
     }
 
@@ -529,9 +737,16 @@ mod tests {
     fn a_background_follower_looks_often_only_just_after_a_word_from_windows() {
         let s = Duration::from_secs;
         assert_eq!(wait_for(Pace::Panel, s(0)), REFRESH);
-        assert_eq!(wait_for(Pace::Panel, s(3600)), REFRESH, "an open panel keeps its pace");
+        assert_eq!(
+            wait_for(Pace::Panel, s(3600)),
+            REFRESH,
+            "an open panel keeps its pace"
+        );
         assert_eq!(wait_for(Pace::Background, s(0)), REFRESH);
-        assert_eq!(wait_for(Pace::Background, SETTLE - Duration::from_millis(1)), REFRESH);
+        assert_eq!(
+            wait_for(Pace::Background, SETTLE - Duration::from_millis(1)),
+            REFRESH
+        );
         assert_eq!(wait_for(Pace::Background, SETTLE), IDLE);
         assert_eq!(wait_for(Pace::Background, s(3600)), IDLE);
     }
@@ -539,7 +754,12 @@ mod tests {
     /// Issue 3228: an adapter that is coming up leaves the radio listing or says "unknown" for a moment; the tile must not follow.
     #[test]
     fn a_reading_with_no_radio_in_it_is_not_believed_at_once_and_not_for_ever() {
-        let on = BluetoothSnapshot { available: true, power: Power::On, connected: vec!["Fare".into()], ..Default::default() };
+        let on = BluetoothSnapshot {
+            available: true,
+            power: Power::On,
+            connected: vec!["Fare".into()],
+            ..Default::default()
+        };
         let gone = without_radio(true, None);
         let mut held = 0;
         // the radio is missing for a moment: the last good reading stays, for as many readings as it is allowed to
@@ -550,23 +770,51 @@ mod tests {
         assert_eq!(steady(Some(&on), gone.clone(), true, &mut held), gone);
         assert_eq!(steady(Some(&on), gone.clone(), true, &mut held), gone);
         // a real reading is told as it is and the hold starts afresh
-        let off = BluetoothSnapshot { available: true, power: Power::Off, ..Default::default() };
+        let off = BluetoothSnapshot {
+            available: true,
+            power: Power::Off,
+            ..Default::default()
+        };
         assert_eq!(steady(Some(&on), off.clone(), false, &mut held), off);
         assert_eq!(held, 0);
         assert_eq!(steady(Some(&off), gone.clone(), true, &mut held), off);
         // nothing told before, or a machine with no adapter: nothing to hold
         let mut fresh = 0;
         assert_eq!(steady(None, gone.clone(), true, &mut fresh), gone);
-        assert_eq!(fresh, 1, "a first reading that saw no radio is asked again after a second, not after the full refresh");
-        assert_eq!(steady(Some(&BluetoothSnapshot::default()), BluetoothSnapshot::default(), true, &mut fresh), BluetoothSnapshot::default());
+        assert_eq!(
+            fresh, 1,
+            "a first reading that saw no radio is asked again after a second, not after the full refresh"
+        );
+        assert_eq!(
+            steady(
+                Some(&BluetoothSnapshot::default()),
+                BluetoothSnapshot::default(),
+                true,
+                &mut fresh
+            ),
+            BluetoothSnapshot::default()
+        );
     }
 
     /// Issue 3228: a connected radio that reads "disabled" for a moment must not turn the tile unavailable.
     #[test]
     fn a_disabled_reading_does_not_take_back_a_radio_that_was_on() {
-        let on = BluetoothSnapshot { available: true, power: Power::On, connected: vec!["Fare".into()], ..Default::default() };
-        let off = BluetoothSnapshot { available: true, power: Power::Off, ..Default::default() };
-        let disabled = BluetoothSnapshot { available: true, power: Power::Disabled, ..Default::default() };
+        let on = BluetoothSnapshot {
+            available: true,
+            power: Power::On,
+            connected: vec!["Fare".into()],
+            ..Default::default()
+        };
+        let off = BluetoothSnapshot {
+            available: true,
+            power: Power::Off,
+            ..Default::default()
+        };
+        let disabled = BluetoothSnapshot {
+            available: true,
+            power: Power::Disabled,
+            ..Default::default()
+        };
         assert!(doubtful(Some(&on), &disabled, false));
         assert!(doubtful(Some(&on), &disabled, true));
         assert!(!doubtful(Some(&off), &disabled, false));

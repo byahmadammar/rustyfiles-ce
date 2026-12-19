@@ -24,7 +24,17 @@ pub fn compare_decode(clip: &Path, max: usize) -> Option<(usize, Option<String>)
     let mut ff = Command::new("ffmpeg")
         .args(["-v", "error", "-noautorotate", "-i"])
         .arg(clip)
-        .args(["-fps_mode", "passthrough", "-frames:v", &max.to_string(), "-f", "rawvideo", "-pix_fmt", "nv12", "-"])
+        .args([
+            "-fps_mode",
+            "passthrough",
+            "-frames:v",
+            &max.to_string(),
+            "-f",
+            "rawvideo",
+            "-pix_fmt",
+            "nv12",
+            "-",
+        ])
         .stdout(Stdio::piped())
         .spawn()
         .expect("ffmpeg");
@@ -34,15 +44,31 @@ pub fn compare_decode(clip: &Path, max: usize) -> Option<(usize, Option<String>)
     let mut ref_frame = vec![0u8; y_len + w * (h / 2)];
     let (mut frames, mut first) = (0usize, None);
     while frames < max {
-        let Some(f) = dec.next_frame().unwrap() else { break };
+        let Some(f) = dec.next_frame().unwrap() else {
+            break;
+        };
         let planes = dec.read_back(&f).unwrap();
         if out.read_exact(&mut ref_frame).is_err() {
-            first = Some(format!("ffmpeg has fewer frames than we decoded (we are at {frames})"));
+            first = Some(format!(
+                "ffmpeg has fewer frames than we decoded (we are at {frames})"
+            ));
             break;
         }
         let (ry, ruv) = ref_frame.split_at(y_len);
-        let bad = planes.y.iter().zip(ry).position(|(a, b)| *a != *b as u16).map(|i| format!("Y {i}"));
-        let bad = bad.or_else(|| planes.uv.iter().zip(ruv).position(|(a, b)| *a != *b as u16).map(|i| format!("UV {i}")));
+        let bad = planes
+            .y
+            .iter()
+            .zip(ry)
+            .position(|(a, b)| *a != *b as u16)
+            .map(|i| format!("Y {i}"));
+        let bad = bad.or_else(|| {
+            planes
+                .uv
+                .iter()
+                .zip(ruv)
+                .position(|(a, b)| *a != *b as u16)
+                .map(|i| format!("UV {i}"))
+        });
         if let Some(b) = bad {
             first.get_or_insert(format!("frame {frames} (POC {}): {b}", f.poc));
         }

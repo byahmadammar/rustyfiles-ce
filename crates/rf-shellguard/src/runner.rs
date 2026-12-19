@@ -41,7 +41,8 @@ pub fn make_facts(
         // A state file we could not read may have hidden a pending restore: restoring twice is harmless.
         pending_restore: file.pending_restore() || file.is_corrupt(),
         // The first run, an unknown build and a changed build all get the self-test.
-        build_changed: !(build.is_some() && file.last_known_good_build().map(str::to_owned) == build),
+        build_changed: !(build.is_some()
+            && file.last_known_good_build().map(str::to_owned) == build),
         // A recorded failure to clear the value only matters while the value is still there.
         unresolved: file.unresolved().filter(|_| value_present != Some(false)),
         crashes: file.crashes(),
@@ -57,7 +58,16 @@ pub fn gather_facts(sys: &mut Sys, cfg: &RunConfig, file: &ShellStateFile) -> Fa
     let (safe_mode, shift_held) = (sys.session.safe_mode(), sys.session.shift_held());
     // --panic wants Explorer whatever is running, so it does not ask.
     let explorer_is_shell = !cfg.panic && sys.procs.explorer_owns_shell_window();
-    make_facts(file, build, safe_mode, shift_held, cfg.panic, panic_delegated, value_present, explorer_is_shell)
+    make_facts(
+        file,
+        build,
+        safe_mode,
+        shift_held,
+        cfg.panic,
+        panic_delegated,
+        value_present,
+        explorer_is_shell,
+    )
 }
 
 struct Runner<'s, 'a> {
@@ -101,7 +111,12 @@ impl Runner<'_, '_> {
         (self.log)(&format!("action: {}", action.describe()));
         let kind = action.kind();
         let ok = match action {
-            Action::ClaimIdentity => self.sys.session.create_shell_ready_event().map_err(|e| (self.log)(&format!("ShellReadyEvent: {e}"))).is_ok(),
+            Action::ClaimIdentity => self
+                .sys
+                .session
+                .create_shell_ready_event()
+                .map_err(|e| (self.log)(&format!("ShellReadyEvent: {e}")))
+                .is_ok(),
             Action::StartHost => {
                 return Some(match self.sys.procs.spawn_host(&self.cfg.launch) {
                     Ok(pid) => {
@@ -118,14 +133,23 @@ impl Runner<'_, '_> {
                     }
                 });
             }
-            Action::SignalShellReady => self.sys.session.signal_shell_ready().map_err(|e| (self.log)(&format!("ShellReadyEvent: {e}"))).is_ok(),
+            Action::SignalShellReady => self
+                .sys
+                .session
+                .signal_shell_ready()
+                .map_err(|e| (self.log)(&format!("ShellReadyEvent: {e}")))
+                .is_ok(),
             Action::ReleaseIdentity => {
                 self.sys.session.release_identity();
                 true
             }
             Action::ClearShellValue => match self.sys.registry.delete_shell_value() {
                 Ok(was_there) => {
-                    (self.log)(if was_there { "the Shell value is deleted" } else { "there was no Shell value" });
+                    (self.log)(if was_there {
+                        "the Shell value is deleted"
+                    } else {
+                        "there was no Shell value"
+                    });
                     true
                 }
                 Err(e) => {
@@ -196,16 +220,27 @@ pub fn run_guard(sys: &mut Sys, cfg: &RunConfig, log: &mut dyn FnMut(&str)) -> R
     (log)(&format!("state file: {:?}", file.status));
     let facts = gather_facts(sys, cfg, &file);
     (log)(&format!("facts: {facts:?}"));
-    if !cfg.panic && let Err(e) = sys.hotkey.arm() {
+    if !cfg.panic
+        && let Err(e) = sys.hotkey.arm()
+    {
         // Not fatal: the Shift-at-sign-in route and --panic remain.
         (log)(&format!("the escape chord could not be armed: {e}"));
     }
 
     // --panic that found no guard to hand the job to: a host that outlived its guard is ended by the id the guard left.
-    if cfg.panic && !facts.panic_delegated && let Some(pid) = file.host_pid() {
+    if cfg.panic
+        && !facts.panic_delegated
+        && let Some(pid) = file.host_pid()
+    {
         sys.procs.adopt_host(pid, &cfg.launch.exe);
     }
-    let mut r = Runner { sys, cfg, start_corrupt: file.is_corrupt(), exit_code: 0, log };
+    let mut r = Runner {
+        sys,
+        cfg,
+        start_corrupt: file.is_corrupt(),
+        exit_code: 0,
+        log,
+    };
     let mut state = State::new();
     let mut queue: VecDeque<Event> = VecDeque::from([Event::Boot(facts)]);
     loop {
@@ -220,7 +255,10 @@ pub fn run_guard(sys: &mut Sys, cfg: &RunConfig, log: &mut dyn FnMut(&str)) -> R
                 }
             }
             if state.is_done() {
-                return RunReport { outcome: state.outcome(), exit_code: r.exit_code };
+                return RunReport {
+                    outcome: state.outcome(),
+                    exit_code: r.exit_code,
+                };
             }
         }
         let now = r.sys.clock.now_ms();
@@ -230,7 +268,11 @@ pub fn run_guard(sys: &mut Sys, cfg: &RunConfig, log: &mut dyn FnMut(&str)) -> R
                 r.forget_host();
                 // A host that ends while Windows signs the user out or shuts down has not crashed and has not been asked to
                 // leave: it was told to close. Whatever its exit code, the guard leaves everything as it is.
-                if r.sys.session.session_ending() { Event::SessionEnding } else { Event::HostExited { pid, code } }
+                if r.sys.session.session_ending() {
+                    Event::SessionEnding
+                } else {
+                    Event::HostExited { pid, code }
+                }
             }
             Wait::HostReady => Event::HostReady,
             // The wake of the escape event: the press is still there for `take_pressed` (the event is manual-reset, so the
@@ -244,7 +286,9 @@ pub fn run_guard(sys: &mut Sys, cfg: &RunConfig, log: &mut dyn FnMut(&str)) -> R
                     continue;
                 }
             }
-            Wait::Timeout => Event::Tick { host_hung: matches!(state.phase, Phase::Running { .. }) && r.sys.procs.host_hung() },
+            Wait::Timeout => Event::Tick {
+                host_hung: matches!(state.phase, Phase::Running { .. }) && r.sys.procs.host_hung(),
+            },
         };
         queue.push_back(ev);
     }

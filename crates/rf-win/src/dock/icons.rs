@@ -14,7 +14,10 @@ use crate::thumbs::{Bgra, Kind};
 /// What to ask the shell for when `px` is wanted: the next size up of the sizes icons are usually drawn in, so the shell hands back
 /// a frame that is sharper than needed and our own resampling brings it down (a frame scaled UP by the shell is always soft).
 pub fn request_size(px: u32) -> u32 {
-    [32u32, 48, 64, 96, 128, 256].into_iter().find(|&s| s >= px).unwrap_or(256)
+    [32u32, 48, 64, 96, 128, 256]
+        .into_iter()
+        .find(|&s| s >= px)
+        .unwrap_or(256)
 }
 
 /// The icon for `src`, `px` x `px`, straight (not premultiplied) BGRA with alpha, top-down rows. A picture that is not square is
@@ -33,7 +36,9 @@ pub(super) fn raw_icon(src: &IconSource, px: u32) -> anyhow::Result<Bgra> {
         IconSource::Shell(name) => shell(Path::new(name))?,
         IconSource::Packaged(id) => shell(Path::new(&crate::apps::parsing_of(id)))?,
         // (an icon file on another computer is not opened, by this call or by the shell after it)
-        IconSource::Resource { file, .. } if crate::folder_custom::icon_on_another_computer(file, None) => {
+        IconSource::Resource { file, .. }
+            if crate::folder_custom::icon_on_another_computer(file, None) =>
+        {
             anyhow::bail!("the icon file is on another computer")
         }
         IconSource::Resource { file, index } => match extract_resource(file, *index, px) {
@@ -41,7 +46,9 @@ pub(super) fn raw_icon(src: &IconSource, px: u32) -> anyhow::Result<Bgra> {
             // a damaged or moved icon file: what the shell shows for the file itself
             None => shell(file)?,
         },
-        IconSource::Window(hwnd) => window_icon(*hwnd, px).ok_or_else(|| anyhow::anyhow!("window {hwnd:#x} has no icon"))?,
+        IconSource::Window(hwnd) => {
+            window_icon(*hwnd, px).ok_or_else(|| anyhow::anyhow!("window {hwnd:#x} has no icon"))?
+        }
     };
     Ok(got)
 }
@@ -53,7 +60,9 @@ pub fn icon_bgra_chain(srcs: &[IconSource], px: u32) -> anyhow::Result<Bgra> {
     let mut first_error = None;
     for src in srcs {
         let t = std::time::Instant::now();
-        log::debug!("dock icon: asking {src:?} at {px} px on tid {}", unsafe { windows::Win32::System::Threading::GetCurrentThreadId() });
+        log::debug!("dock icon: asking {src:?} at {px} px on tid {}", unsafe {
+            windows::Win32::System::Threading::GetCurrentThreadId()
+        });
         match icon_bgra(src, px) {
             Ok(b) => {
                 log::debug!("dock icon: {src:?} gave a picture in {:?}", t.elapsed());
@@ -76,7 +85,11 @@ fn shell_icon(p: &Path, size: u32) -> anyhow::Result<Bgra> {
     let mut tries = 0;
     loop {
         match crate::thumbs::get_image(p, size, Kind::Icon) {
-            Err(e) if tries < 8 && e.downcast_ref::<windows::core::Error>().is_some_and(|w| w.code().0 == E_PENDING) => {
+            Err(e)
+                if tries < 8
+                    && e.downcast_ref::<windows::core::Error>()
+                        .is_some_and(|w| w.code().0 == E_PENDING) =>
+            {
                 tries += 1;
                 std::thread::sleep(std::time::Duration::from_millis(25));
             }
@@ -93,7 +106,8 @@ const SHELL_QUEUE_CAP: std::time::Duration = std::time::Duration::from_secs(60);
 /// The shell's icon for `p`, asked on the shell thread and waited for here, with a limit (see [`crate::sta::call`] for what happened
 /// when the dock's worker threads asked the shell themselves).
 fn on_shell_thread(p: std::path::PathBuf, size: u32) -> anyhow::Result<Bgra> {
-    match crate::sta::call_from_start(SHELL_TIMEOUT, SHELL_QUEUE_CAP, move || shell_icon(&p, size)) {
+    match crate::sta::call_from_start(SHELL_TIMEOUT, SHELL_QUEUE_CAP, move || shell_icon(&p, size))
+    {
         Some(r) => r,
         None => anyhow::bail!("the shell did not give the icon in {SHELL_TIMEOUT:?}"),
     }
@@ -115,7 +129,11 @@ pub fn fit_square(img: &Bgra, px: u32) -> Bgra {
     if img.width == px && img.height == px && img.data.len() == (px * px * 4) as usize {
         return img.clone();
     }
-    let mut out = Bgra { width: px, height: px, data: vec![0; (px * px * 4) as usize] };
+    let mut out = Bgra {
+        width: px,
+        height: px,
+        data: vec![0; (px * px * 4) as usize],
+    };
     if img.width == 0 || img.height == 0 || img.data.len() < (img.width * img.height * 4) as usize {
         return out;
     }
@@ -127,7 +145,8 @@ pub fn fit_square(img: &Bgra, px: u32) -> Bgra {
     for y in 0..dh {
         let from = (y * dw * 4) as usize;
         let to = (((y + oy) * px + ox) * 4) as usize;
-        out.data[to..to + (dw * 4) as usize].copy_from_slice(&scaled[from..from + (dw * 4) as usize]);
+        out.data[to..to + (dw * 4) as usize]
+            .copy_from_slice(&scaled[from..from + (dw * 4) as usize]);
     }
     out
 }
@@ -137,14 +156,18 @@ fn resample(src: &Bgra, dw: u32, dh: u32) -> Vec<u8> {
     // premultiplied floats
     let pre: Vec<[f32; 4]> = src
         .data
-        .as_chunks::<4>().0.iter()
+        .as_chunks::<4>()
+        .0
+        .iter()
         .take(sw * sh)
         .map(|p| {
             let a = p[3] as f32 / 255.0;
             [p[0] as f32 * a, p[1] as f32 * a, p[2] as f32 * a, a * 255.0]
         })
         .collect();
-    let at = |x: isize, y: isize| pre[y.clamp(0, sh as isize - 1) as usize * sw + x.clamp(0, sw as isize - 1) as usize];
+    let at = |x: isize, y: isize| {
+        pre[y.clamp(0, sh as isize - 1) as usize * sw + x.clamp(0, sw as isize - 1) as usize]
+    };
     let (fx, fy) = (sw as f32 / dw as f32, sh as f32 / dh as f32);
     let mut out = vec![0u8; (dw * dh * 4) as usize];
     for dy in 0..dh as usize {
@@ -182,9 +205,15 @@ fn resample(src: &Bgra, dw: u32, dh: u32) -> Vec<u8> {
                 let (x0, y0) = (cx.floor(), cy.floor());
                 let (tx, ty) = (cx - x0, cy - y0);
                 let (x0, y0) = (x0 as isize, y0 as isize);
-                let (p00, p10, p01, p11) = (at(x0, y0), at(x0 + 1, y0), at(x0, y0 + 1), at(x0 + 1, y0 + 1));
+                let (p00, p10, p01, p11) = (
+                    at(x0, y0),
+                    at(x0 + 1, y0),
+                    at(x0, y0 + 1),
+                    at(x0 + 1, y0 + 1),
+                );
                 for c in 0..4 {
-                    acc[c] = (p00[c] * (1.0 - tx) + p10[c] * tx) * (1.0 - ty) + (p01[c] * (1.0 - tx) + p11[c] * tx) * ty;
+                    acc[c] = (p00[c] * (1.0 - tx) + p10[c] * tx) * (1.0 - ty)
+                        + (p01[c] * (1.0 - tx) + p11[c] * tx) * ty;
                 }
             }
             let a = acc[3];
@@ -209,7 +238,9 @@ pub(crate) fn extract_resource(file: &Path, index: i32, px: u32) -> Option<Bgra>
     let n = w.len().min(buf.len() - 1);
     buf[..n].copy_from_slice(&w[..n]);
     let mut icons = [HICON::default()];
-    let got = unsafe { PrivateExtractIconsW(&buf, index, px as i32, px as i32, Some(&mut icons), None, 0) };
+    let got = unsafe {
+        PrivateExtractIconsW(&buf, index, px as i32, px as i32, Some(&mut icons), None, 0)
+    };
     if got == 0 || got == u32::MAX || icons[0].is_invalid() {
         return None;
     }
@@ -223,11 +254,24 @@ pub(crate) fn extract_resource(file: &Path, index: i32, px: u32) -> Option<Bgra>
 /// The icon a window has set itself (or its class has), asked without ever waiting long for a window that does not answer.
 pub(super) fn window_icon(hwnd: isize, px: u32) -> Option<Bgra> {
     use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
-    use windows::Win32::UI::WindowsAndMessaging::{GCLP_HICON, GCLP_HICONSM, GetClassLongPtrW, HICON, ICON_BIG, ICON_SMALL2, SMTO_ABORTIFHUNG, SMTO_BLOCK, SendMessageTimeoutW, WM_GETICON};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GCLP_HICON, GCLP_HICONSM, GetClassLongPtrW, HICON, ICON_BIG, ICON_SMALL2, SMTO_ABORTIFHUNG,
+        SMTO_BLOCK, SendMessageTimeoutW, WM_GETICON,
+    };
     let h = HWND(hwnd as *mut _);
     let ask = |kind: u32| -> Option<HICON> {
         let mut out = 0usize;
-        let r = unsafe { SendMessageTimeoutW(h, WM_GETICON, WPARAM(kind as usize), LPARAM(0), SMTO_ABORTIFHUNG | SMTO_BLOCK, 100, Some(&mut out)) };
+        let r = unsafe {
+            SendMessageTimeoutW(
+                h,
+                WM_GETICON,
+                WPARAM(kind as usize),
+                LPARAM(0),
+                SMTO_ABORTIFHUNG | SMTO_BLOCK,
+                100,
+                Some(&mut out),
+            )
+        };
         (r.0 != 0 && out != 0).then_some(HICON(out as *mut _))
     };
     let class = |idx| {
@@ -235,14 +279,20 @@ pub(super) fn window_icon(hwnd: isize, px: u32) -> Option<Bgra> {
         (v != 0).then_some(HICON(v as *mut _))
     };
     // never destroyed: these belong to the window or its class
-    let icon = ask(ICON_BIG).or_else(|| ask(ICON_SMALL2)).or_else(|| class(GCLP_HICON)).or_else(|| class(GCLP_HICONSM))?;
+    let icon = ask(ICON_BIG)
+        .or_else(|| ask(ICON_SMALL2))
+        .or_else(|| class(GCLP_HICON))
+        .or_else(|| class(GCLP_HICONSM))?;
     let _ = px;
     hicon_to_bgra(icon)
 }
 
 /// An `HICON` as straight-alpha BGRA at its own size. An icon without an alpha channel gets its transparency from its mask.
 pub(crate) fn hicon_to_bgra(icon: windows::Win32::UI::WindowsAndMessaging::HICON) -> Option<Bgra> {
-    use windows::Win32::Graphics::Gdi::{BI_RGB, BITMAP, BITMAPINFO, BITMAPINFOHEADER, DIB_RGB_COLORS, DeleteObject, GetDC, GetDIBits, GetObjectW, HGDIOBJ, ReleaseDC};
+    use windows::Win32::Graphics::Gdi::{
+        BI_RGB, BITMAP, BITMAPINFO, BITMAPINFOHEADER, DIB_RGB_COLORS, DeleteObject, GetDC,
+        GetDIBits, GetObjectW, HGDIOBJ, ReleaseDC,
+    };
     use windows::Win32::UI::WindowsAndMessaging::{GetIconInfo, ICONINFO};
     unsafe {
         let mut ii = ICONINFO::default();
@@ -261,7 +311,14 @@ pub(crate) fn hicon_to_bgra(icon: windows::Win32::UI::WindowsAndMessaging::HICON
             return None;
         }
         let mut bm = BITMAP::default();
-        if GetObjectW(HGDIOBJ(ii.hbmColor.0), size_of::<BITMAP>() as i32, Some(&mut bm as *mut _ as *mut _)) == 0 || bm.bmWidth <= 0 || bm.bmHeight <= 0 {
+        if GetObjectW(
+            HGDIOBJ(ii.hbmColor.0),
+            size_of::<BITMAP>() as i32,
+            Some(&mut bm as *mut _ as *mut _),
+        ) == 0
+            || bm.bmWidth <= 0
+            || bm.bmHeight <= 0
+        {
             free(&ii);
             return None;
         }
@@ -281,12 +338,24 @@ pub(crate) fn hicon_to_bgra(icon: windows::Win32::UI::WindowsAndMessaging::HICON
                 ..Default::default()
             };
             let dc = GetDC(None);
-            let lines = GetDIBits(dc, bmp, 0, h, Some(data.as_mut_ptr() as *mut _), &mut bmi, DIB_RGB_COLORS);
+            let lines = GetDIBits(
+                dc,
+                bmp,
+                0,
+                h,
+                Some(data.as_mut_ptr() as *mut _),
+                &mut bmi,
+                DIB_RGB_COLORS,
+            );
             ReleaseDC(None, dc);
             (lines as u32 == h).then_some(data)
         };
         let color = read(ii.hbmColor);
-        let mask = if ii.hbmMask.is_invalid() { None } else { read(ii.hbmMask) };
+        let mask = if ii.hbmMask.is_invalid() {
+            None
+        } else {
+            read(ii.hbmMask)
+        };
         free(&ii);
         let mut data = color?;
         if data.as_chunks::<4>().0.iter().all(|p| p[3] == 0) {
@@ -296,7 +365,11 @@ pub(crate) fn hicon_to_bgra(icon: windows::Win32::UI::WindowsAndMessaging::HICON
                 p[3] = if opaque { 255 } else { 0 };
             }
         }
-        Some(Bgra { width: w, height: h, data })
+        Some(Bgra {
+            width: w,
+            height: h,
+            data,
+        })
     }
 }
 
@@ -305,7 +378,16 @@ mod tests {
     use super::*;
 
     fn solid(w: u32, h: u32, bgra: [u8; 4]) -> Bgra {
-        Bgra { width: w, height: h, data: bgra.iter().copied().cycle().take((w * h * 4) as usize).collect() }
+        Bgra {
+            width: w,
+            height: h,
+            data: bgra
+                .iter()
+                .copied()
+                .cycle()
+                .take((w * h * 4) as usize)
+                .collect(),
+        }
     }
 
     fn at(b: &Bgra, x: u32, y: u32) -> [u8; 4] {
@@ -336,12 +418,21 @@ mod tests {
             let f = fit_square(&solid(from, from, [10, 200, 90, 255]), to);
             assert_eq!((f.width, f.height), (to, to));
             for (x, y) in [(0, 0), (to / 2, to / 2), (to - 1, to - 1)] {
-                assert_eq!(at(&f, x, y), [10, 200, 90, 255], "{from} -> {to} at {x},{y}");
+                assert_eq!(
+                    at(&f, x, y),
+                    [10, 200, 90, 255],
+                    "{from} -> {to} at {x},{y}"
+                );
             }
             let t = fit_square(&solid(from, from, [40, 60, 80, 128]), to);
             let p = at(&t, to / 2, to / 2);
             assert_eq!(p[3], 128);
-            assert!((p[0] as i32 - 40).abs() <= 1 && (p[1] as i32 - 60).abs() <= 1 && (p[2] as i32 - 80).abs() <= 1, "{p:?}");
+            assert!(
+                (p[0] as i32 - 40).abs() <= 1
+                    && (p[1] as i32 - 60).abs() <= 1
+                    && (p[2] as i32 - 80).abs() <= 1,
+                "{p:?}"
+            );
         }
     }
 
@@ -356,8 +447,14 @@ mod tests {
             }
         }
         let f = fit_square(&b, 44);
-        let edge = (0..44).map(|x| at(&f, x, 22)).find(|p| p[3] > 0 && p[3] < 255).expect("a partly covered pixel");
-        assert!(edge[2] >= 250 && edge[0] <= 3, "the boundary is red, not dark red: {edge:?}");
+        let edge = (0..44)
+            .map(|x| at(&f, x, 22))
+            .find(|p| p[3] > 0 && p[3] < 255)
+            .expect("a partly covered pixel");
+        assert!(
+            edge[2] >= 250 && edge[0] <= 3,
+            "the boundary is red, not dark red: {edge:?}"
+        );
         assert_eq!(at(&f, 2, 22), [0, 0, 255, 255]);
         assert_eq!(at(&f, 40, 22)[3], 0);
     }
@@ -374,7 +471,14 @@ mod tests {
 
     #[test]
     fn nonsense_input_gives_a_transparent_square_not_a_panic() {
-        let f = fit_square(&Bgra { width: 4, height: 4, data: vec![0; 3] }, 8);
+        let f = fit_square(
+            &Bgra {
+                width: 4,
+                height: 4,
+                data: vec![0; 3],
+            },
+            8,
+        );
         assert_eq!((f.width, f.height, f.data.len()), (8, 8, 256));
         assert!(f.data.iter().all(|&b| b == 0));
         assert!(icon_bgra(&IconSource::File("x".into()), 0).is_err());
@@ -387,9 +491,16 @@ mod tests {
         let bad = IconSource::File(r"C:\no\such\program.exe".into());
         // a window that does not exist has no icon either
         let no_window = IconSource::Window(0x7fff_0001);
-        let img = icon_bgra_chain(&[bad.clone(), no_window.clone(), good.clone()], 44).expect("the third source works");
+        let img = icon_bgra_chain(&[bad.clone(), no_window.clone(), good.clone()], 44)
+            .expect("the third source works");
         assert_eq!((img.width, img.height), (44, 44));
-        assert_eq!(icon_bgra_chain(&[good.clone(), bad.clone()], 44).unwrap().data, icon_bgra(&good, 44).unwrap().data, "the first that works is the one used");
+        assert_eq!(
+            icon_bgra_chain(&[good.clone(), bad.clone()], 44)
+                .unwrap()
+                .data,
+            icon_bgra(&good, 44).unwrap().data,
+            "the first that works is the one used"
+        );
         // nothing works: an error, not a panic (the dock draws its letter)
         assert!(icon_bgra_chain(&[bad, no_window], 44).is_err());
         assert!(icon_bgra_chain(&[], 44).is_err());
@@ -407,8 +518,14 @@ mod tests {
     fn a_program_has_an_icon_at_the_exact_size_with_alpha() {
         let img = icon_bgra(&IconSource::File(r"C:\Windows\explorer.exe".into()), 44).unwrap();
         assert_eq!((img.width, img.height), (44, 44));
-        assert!(img.data.as_chunks::<4>().0.iter().any(|p| p[3] == 255), "something opaque");
-        assert!(img.data.as_chunks::<4>().0.iter().any(|p| p[3] < 255), "and something transparent around it");
+        assert!(
+            img.data.as_chunks::<4>().0.iter().any(|p| p[3] == 255),
+            "something opaque"
+        );
+        assert!(
+            img.data.as_chunks::<4>().0.iter().any(|p| p[3] < 255),
+            "and something transparent around it"
+        );
     }
 
     #[test]
@@ -424,7 +541,14 @@ mod tests {
 
     #[test]
     fn an_icon_stored_in_a_file_is_found_by_index() {
-        let img = icon_bgra(&IconSource::Resource { file: r"C:\Windows\System32\shell32.dll".into(), index: 3 }, 44).unwrap();
+        let img = icon_bgra(
+            &IconSource::Resource {
+                file: r"C:\Windows\System32\shell32.dll".into(),
+                index: 3,
+            },
+            44,
+        )
+        .unwrap();
         assert_eq!((img.width, img.height), (44, 44));
         assert!(img.data.as_chunks::<4>().0.iter().any(|p| p[3] > 0));
     }

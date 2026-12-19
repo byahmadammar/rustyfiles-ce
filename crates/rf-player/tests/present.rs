@@ -10,7 +10,10 @@ fn converts_bt709_limited_gray() {
     let f = Frame::yuv420_solid(16, 16, 126, 128, 128);
     let rgba = render_offscreen(&f, 16, 16).unwrap();
     let (r, g, b) = px(&rgba, 16, 0, 0);
-    assert!((r as i32 - 128).abs() <= 2 && r == g && g == b, "{r} {g} {b}");
+    assert!(
+        (r as i32 - 128).abs() <= 2 && r == g && g == b,
+        "{r} {g} {b}"
+    );
 }
 
 #[test]
@@ -42,5 +45,9 @@ fn decoded_frame_renders() {
     assert_eq!(rgba.len(), 160 * 90 * 4);
     // testsrc2 renkli: tek renkli olmamalı.
     let first = px(&rgba, 160, 0, 0);
-    assert!((0..90).step_by(10).any(|y| (0..160).step_by(10).any(|x| px(&rgba, 160, x, y) != first)));
+    assert!(
+        (0..90)
+            .step_by(10)
+            .any(|y| (0..160).step_by(10).any(|x| px(&rgba, 160, x, y) != first))
+    );
 }

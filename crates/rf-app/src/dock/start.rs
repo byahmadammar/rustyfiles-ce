@@ -141,7 +141,10 @@ fn free_link_path(dir: &std::path::Path, name: &str) -> PathBuf {
     if !first.exists() {
         return first;
     }
-    (2..1000).map(|n| dir.join(format!("{name} ({n}).lnk"))).find(|p| !p.exists()).unwrap_or(first)
+    (2..1000)
+        .map(|n| dir.join(format!("{name} ({n}).lnk")))
+        .find(|p| !p.exists())
+        .unwrap_or(first)
 }
 
 impl AppMenu {
@@ -312,16 +315,25 @@ fn pins_path() -> Option<PathBuf> {
 /// never written over. Blocks (disk, the shell): a worker thread.
 fn load_or_seed_pins(apps: &[AppEntry]) -> Option<PinFile> {
     let path = pins_path();
-    let loaded = path.as_ref().map_or(Loaded::Absent, |p| startpins::load_checked(p));
+    let loaded = path
+        .as_ref()
+        .map_or(Loaded::Absent, |p| startpins::load_checked(p));
     match startpins::plan(loaded, !apps.is_empty()) {
         Plan::Use(f) => Some(f),
         Plan::Wait => None,
         Plan::Seed { base, set_aside } => {
             if set_aside && let Some(p) = &path {
                 match startpins::set_aside(p) {
-                    Ok(to) => log::warn!("start pins: {} could not be read, kept as {}", p.display(), to.display()),
+                    Ok(to) => log::warn!(
+                        "start pins: {} could not be read, kept as {}",
+                        p.display(),
+                        to.display()
+                    ),
                     Err(e) => {
-                        log::warn!("start pins: {} could not be read nor set aside ({e}); left alone", p.display());
+                        log::warn!(
+                            "start pins: {} could not be read nor set aside ({e}); left alone",
+                            p.display()
+                        );
                         return None;
                     }
                 }
@@ -380,7 +392,9 @@ pub fn pin_dock_app(app: rf_win::dock::DockApp, pin: bool, cx: &mut App) {
     let mut done = false;
     if let Some(view) = super::panel::view(cx).filter(|v| v.read(cx).pins_loaded) {
         view.update(cx, |s, cx| {
-            let Some(i) = startpins::app_for_dock(&app, &s.apps) else { return };
+            let Some(i) = startpins::app_for_dock(&app, &s.apps) else {
+                return;
+            };
             let entry = s.apps[i].clone();
             if !set_pin(&mut s.pins, &entry, pin) {
                 return;
@@ -397,10 +411,14 @@ pub fn pin_dock_app(app: rf_win::dock::DockApp, pin: bool, cx: &mut App) {
     std::thread::spawn(move || {
         let apps = quick_search::apps();
         let Some(i) = startpins::app_for_dock(&app, &apps) else {
-            log::info!("start pins: the dock's app is not in All apps, so it cannot be pinned in Start");
+            log::info!(
+                "start pins: the dock's app is not in All apps, so it cannot be pinned in Start"
+            );
             return;
         };
-        let Some(mut pins) = load_or_seed_pins(&apps) else { return };
+        let Some(mut pins) = load_or_seed_pins(&apps) else {
+            return;
+        };
         if set_pin(&mut pins, &apps[i], pin) {
             save_pins(pins);
         }
@@ -421,13 +439,22 @@ fn set_pin(pins: &mut PinFile, app: &AppEntry, pin: bool) -> bool {
 }
 
 impl StartView {
-    pub fn new(island: Rc<RefCell<IslandGlass>>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let input = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder_for(FieldAt::Top)));
-        let subs = vec![cx.subscribe_in(&input, window, |this: &mut Self, _, ev: &InputEvent, _, cx| {
-            if let InputEvent::Change = ev {
-                this.on_query_changed(cx);
-            }
-        })];
+    pub fn new(
+        island: Rc<RefCell<IslandGlass>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let input =
+            cx.new(|cx| InputState::new(window, cx).placeholder(placeholder_for(FieldAt::Top)));
+        let subs = vec![cx.subscribe_in(
+            &input,
+            window,
+            |this: &mut Self, _, ev: &InputEvent, _, cx| {
+                if let InputEvent::Change = ev {
+                    this.on_query_changed(cx);
+                }
+            },
+        )];
         let me = StartView {
             island,
             hwnd: crate::look::window::hwnd_of(window),
@@ -587,8 +614,13 @@ impl StartView {
         if short != self.placeholder_short {
             self.placeholder_short = short;
             // (in the island's row the word is drawn by the row itself, in the island's own colour and place: `render_row_field`)
-            let text = if short { "" } else { placeholder_for(FieldAt::Top) };
-            self.input.update(cx, |s, cx| s.set_placeholder(text, window, cx));
+            let text = if short {
+                ""
+            } else {
+                placeholder_for(FieldAt::Top)
+            };
+            self.input
+                .update(cx, |s, cx| s.set_placeholder(text, window, cx));
         }
     }
 
@@ -600,7 +632,12 @@ impl StartView {
     }
 
     /// Opens the text-box right-click menu for the search field at `screen_pos` (logical screen coords).
-    pub fn open_field_menu(&mut self, screen_pos: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn open_field_menu(
+        &mut self,
+        screen_pos: Point<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if self.open() {
             self.focus_field(window, cx);
             let at = screen_pos - window.bounds().origin;
@@ -612,11 +649,17 @@ impl StartView {
     pub fn on_shown(&mut self, dark: bool, window: &mut Window, cx: &mut Context<Self>) {
         if self.popup.is_none() && self.shown {
             // an island growing into this panel: its glass is a shape in the window that the growth moves (grow_host.rs)
-            self.popup = Some(match super::grow_host::shape_for_attach(PanelId::START, cx) {
-                Some((shape, radius)) => PopupGlass::start_dock_panel_shaped(self.hwnd, dark, shape, radius),
-                None => PopupGlass::start_dock_panel(self.hwnd, dark),
-            });
-            self._watch = Some(glass_watch::watch(cx, |this: &mut Self| this.popup.as_mut()));
+            self.popup = Some(
+                match super::grow_host::shape_for_attach(PanelId::START, cx) {
+                    Some((shape, radius)) => {
+                        PopupGlass::start_dock_panel_shaped(self.hwnd, dark, shape, radius)
+                    }
+                    None => PopupGlass::start_dock_panel(self.hwnd, dark),
+                },
+            );
+            self._watch = Some(glass_watch::watch(cx, |this: &mut Self| {
+                this.popup.as_mut()
+            }));
         }
         self.sync_placeholder(window, cx);
         self.focus_field(window, cx);
@@ -717,7 +760,11 @@ impl StartView {
                     let rows = startlist::rows(&v, turkish);
                     (v, rows)
                 });
-                let pins = if have_pins { None } else { load_or_seed_pins(&list) };
+                let pins = if have_pins {
+                    None
+                } else {
+                    load_or_seed_pins(&list)
+                };
                 // (a domain account's display name can take a moment to come from the server: not on the UI thread)
                 let user = (!have_user).then(rf_win::dock::power::display_name);
                 let avatar = want_avatar.map(rf_win::dock::startuser::account_picture);
@@ -755,7 +802,11 @@ impl StartView {
     fn rebuild_pin_cells(&mut self) {
         // (`resolve` and `shown_in` choose the same pins in the same order: a shown pin's file position and its app go together)
         let shown = rf_win::dock::startdrag::shown_in(&self.pins, &self.apps);
-        let app_of: std::collections::HashMap<usize, usize> = shown.iter().copied().zip(self.pins.resolve(&self.apps).into_iter().map(|(i, _)| i)).collect();
+        let app_of: std::collections::HashMap<usize, usize> = shown
+            .iter()
+            .copied()
+            .zip(self.pins.resolve(&self.apps).into_iter().map(|(i, _)| i))
+            .collect();
         self.pin_places = rf_win::dock::startdrag::tiles(&self.pins.pins, &shown);
         self.pin_cells.clear();
         self.pin_folders.clear();
@@ -763,10 +814,18 @@ impl StartView {
             let apps: Vec<usize> = tile.iter().filter_map(|p| app_of.get(p).copied()).collect();
             self.pin_cells.push(apps.first().copied().unwrap_or(0));
             let name = self.pins.pins.get(tile[0]).and_then(|p| p.folder.clone());
-            self.pin_folders.push(name.filter(|_| apps.len() > 1).map(|name| folder::PinFolder { name, apps }));
+            self.pin_folders.push(
+                name.filter(|_| apps.len() > 1)
+                    .map(|name| folder::PinFolder { name, apps }),
+            );
         }
         // (an open folder that is no folder any more, or another one now, closes)
-        if self.folder.as_ref().is_some_and(|f| self.pin_folders.get(f.tile).and_then(Option::as_ref).is_none_or(|g| g.name != f.name)) {
+        if self.folder.as_ref().is_some_and(|f| {
+            self.pin_folders
+                .get(f.tile)
+                .and_then(Option::as_ref)
+                .is_none_or(|g| g.name != f.name)
+        }) {
             self.folder = None;
         }
         if let Some(Spot::Pin(i)) = self.spot
@@ -817,7 +876,8 @@ impl StartView {
         let query = self.query.clone();
         let s = cx.global::<Settings>();
         let (engine, bookmarks) = (s.web_search, s.quick_search_bookmarks);
-        let work = cx.background_spawn(async move { quick_search::search_local(&query, engine, bookmarks) });
+        let work = cx
+            .background_spawn(async move { quick_search::search_local(&query, engine, bookmarks) });
         self._search = Some(cx.spawn(async move |this, cx| {
             let local = work.await;
             let _ = this.update(cx, |me, cx| {
@@ -843,7 +903,10 @@ impl StartView {
         if self.files_state != Files::Starting {
             self.files_state = Files::Pending;
         }
-        let req = search_pipe::Request { id, query: self.query.clone() };
+        let req = search_pipe::Request {
+            id,
+            query: self.query.clone(),
+        };
         let ask = cx.background_spawn(async move { search_pipe::ask(&req) });
         self._files = Some(cx.spawn(async move |this, cx| {
             let sent = ask.await;
@@ -914,7 +977,13 @@ impl StartView {
     }
 
     fn must_wait(&self) -> bool {
-        self.local_for != self.generation || search::enter_must_wait(&self.selection, &self.entries, self.files_state, self.best_is_file)
+        self.local_for != self.generation
+            || search::enter_must_wait(
+                &self.selection,
+                &self.entries,
+                self.files_state,
+                self.best_is_file,
+            )
     }
 
     fn move_selection(&mut self, up: bool) {
@@ -959,7 +1028,12 @@ impl StartView {
     /// Runs a start, a sign-out or the like off the UI thread and closes the panel when it went through. A failure that is reported
     /// within `OUTCOME_WAIT` keeps the panel open with `failure` said in it; a call that takes longer (a sleep returns only when the PC
     /// wakes, Windows' consent prompt waits for the user) is not waited for. Declining the consent prompt is not a failure.
-    fn run_then_close(&mut self, failure: impl FnOnce(&anyhow::Error) -> String + 'static, job: impl FnOnce() -> anyhow::Result<()> + Send + 'static, cx: &mut Context<Self>) {
+    fn run_then_close(
+        &mut self,
+        failure: impl FnOnce(&anyhow::Error) -> String + 'static,
+        job: impl FnOnce() -> anyhow::Result<()> + Send + 'static,
+        cx: &mut Context<Self>,
+    ) {
         Self::let_it_come_forward();
         self.closing = true;
         self.notice = None;
@@ -998,14 +1072,21 @@ impl StartView {
             return;
         }
         quick_search::remember(&Item {
-            target: Target::App { id: app.id.clone(), name: app.name.clone() },
+            target: Target::App {
+                id: app.id.clone(),
+                name: app.name.clone(),
+            },
             title: app.name.clone(),
             detail: String::new(),
             section: Section::Apps,
             score: 0,
             origin: rf_win::everything::SearchHitOrigin::Native,
         });
-        self.run_then_close(crate::shellless::start_failure_text, move || startapps::launch(&app), cx);
+        self.run_then_close(
+            crate::shellless::start_failure_text,
+            move || startapps::launch(&app),
+            cx,
+        );
     }
 
     fn launch_app_as_admin(&mut self, app: AppEntry, cx: &mut Context<Self>) {
@@ -1013,7 +1094,11 @@ impl StartView {
             return;
         }
         // Windows shows its consent prompt: the user asked for it with this click
-        self.run_then_close(crate::shellless::start_failure_text, move || startapps::launch_as_admin(&app), cx);
+        self.run_then_close(
+            crate::shellless::start_failure_text,
+            move || startapps::launch_as_admin(&app),
+            cx,
+        );
     }
 
     /// Puts a shortcut of `app` on the user's desktop, under a free name: a copy of the Start menu's shortcut for a classic app, one made
@@ -1023,7 +1108,10 @@ impl StartView {
             let made = rf_win::sta::call(Duration::from_secs(15), move || {
                 let link = rf_win::dock::startdrag::link_for(&app, &app_link_cache())?;
                 let desktop = rf_win::desktop::items::user_desktop_dir()?;
-                let to = free_link_path(&desktop, &rf_win::dock::startdrag::link_file_name(&app.name, &app.id));
+                let to = free_link_path(
+                    &desktop,
+                    &rf_win::dock::startdrag::link_file_name(&app.name, &app.id),
+                );
                 std::fs::copy(&link, &to).ok().map(|_| to)
             });
             if made.flatten().is_none() {
@@ -1045,7 +1133,12 @@ impl StartView {
         Self::let_it_come_forward();
         std::thread::spawn(move || {
             // (the path is not logged: it can be a document from the user's recent files)
-            if rf_win::sta::call(Duration::from_secs(15), move || rf_win::openrules::open(&path)).and_then(Result::ok).is_none() {
+            if rf_win::sta::call(Duration::from_secs(15), move || {
+                rf_win::openrules::open(&path)
+            })
+            .and_then(Result::ok)
+            .is_none()
+            {
                 log::warn!("start: a file or folder could not be opened");
             }
         });
@@ -1076,7 +1169,13 @@ impl StartView {
         self.open_menu_with(app, at, true, cx);
     }
 
-    fn open_menu_with(&mut self, app: AppEntry, at: Point<Pixels>, in_folder: bool, cx: &mut Context<Self>) {
+    fn open_menu_with(
+        &mut self,
+        app: AppEntry,
+        at: Point<Pixels>,
+        in_folder: bool,
+        cx: &mut Context<Self>,
+    ) {
         if !self.live() {
             return;
         }
@@ -1084,9 +1183,17 @@ impl StartView {
         self.app_hi = 0;
         let id = app.id.clone();
         let a = app.clone();
-        self.app_menu = Some(AppMenu { app, at, location: None, in_folder });
+        self.app_menu = Some(AppMenu {
+            app,
+            at,
+            location: None,
+            in_folder,
+        });
         cx.spawn(async move |this, cx| {
-            let loc = cx.background_executor().spawn(async move { startapps::location(&a) }).await;
+            let loc = cx
+                .background_executor()
+                .spawn(async move { startapps::location(&a) })
+                .await;
             let _ = this.update(cx, |me, cx| {
                 if let Some(m) = me.app_menu.as_mut()
                     && m.app.id == id
@@ -1105,7 +1212,9 @@ impl StartView {
         if !self.live() {
             return;
         }
-        let Some(m) = self.app_menu.take() else { return };
+        let Some(m) = self.app_menu.take() else {
+            return;
+        };
         // The quiet time starts AFTER the row's work: each of these checks `live()` itself, and with the quiet time set first that
         // check said no, so the menu's rows did nothing at all (issue 76: "when I try to pin an application in the start menu,
         // nothing happens").
@@ -1133,9 +1242,19 @@ impl StartView {
     fn keyboard_menu_target(&self) -> Option<(AppEntry, Point<Pixels>)> {
         if !self.query.trim().is_empty() {
             return match self.entries.get(self.sel_ix) {
-                Some(Entry::Item(Item { target: Target::App { id, name }, .. })) => {
-                    Some((AppEntry { id: id.clone(), name: name.clone() }, point(px(PAD + 60.0), px(RESULTS_TOP + 24.0 + self.sel_ix.min(8) as f32 * RESULT_H))))
-                }
+                Some(Entry::Item(Item {
+                    target: Target::App { id, name },
+                    ..
+                })) => Some((
+                    AppEntry {
+                        id: id.clone(),
+                        name: name.clone(),
+                    },
+                    point(
+                        px(PAD + 60.0),
+                        px(RESULTS_TOP + 24.0 + self.sel_ix.min(8) as f32 * RESULT_H),
+                    ),
+                )),
                 _ => None,
             };
         }
@@ -1144,15 +1263,34 @@ impl StartView {
                 if self.folder_at(i).is_some() {
                     return None;
                 }
-                let app = self.pin_cells.get(i).and_then(|&a| self.apps.get(a)).cloned()?;
-                let (col, row) = (i % page::COLS, (i % self.layout.per_page.max(1)) / page::COLS);
+                let app = self
+                    .pin_cells
+                    .get(i)
+                    .and_then(|&a| self.apps.get(a))
+                    .cloned()?;
+                let (col, row) = (
+                    i % page::COLS,
+                    (i % self.layout.per_page.max(1)) / page::COLS,
+                );
                 let top = RESULTS_TOP + page::HEAD_H;
-                Some((app, point(px(PAD + col as f32 * CELL_W + CELL_W / 2.0), px(top + row as f32 * page::TILE_H + page::TILE_H / 2.0))))
+                Some((
+                    app,
+                    point(
+                        px(PAD + col as f32 * CELL_W + CELL_W / 2.0),
+                        px(top + row as f32 * page::TILE_H + page::TILE_H / 2.0),
+                    ),
+                ))
             }
             // (a recommended entry is a document: it has no app menu)
             (_, _, Some(Cursor::App(j))) => {
                 let app = self.apps.get(j).cloned()?;
-                Some((app, point(px(PAD + 80.0), px(RESULTS_TOP + page::HEAD_H + PANEL_H / 4.0))))
+                Some((
+                    app,
+                    point(
+                        px(PAD + 80.0),
+                        px(RESULTS_TOP + page::HEAD_H + PANEL_H / 4.0),
+                    ),
+                ))
             }
             _ => None,
         }
@@ -1169,7 +1307,11 @@ impl StartView {
                     self.open_folder(i, cx);
                     None
                 }
-                (Page::Home, Some(Spot::Pin(i)), _) => self.pin_cells.get(i).and_then(|&a| self.apps.get(a)).cloned(),
+                (Page::Home, Some(Spot::Pin(i)), _) => self
+                    .pin_cells
+                    .get(i)
+                    .and_then(|&a| self.apps.get(a))
+                    .cloned(),
                 (Page::Home, Some(Spot::Rec(j)), _) => {
                     self.activate_rec(j, how, cx);
                     None
@@ -1186,7 +1328,9 @@ impl StartView {
             self.pending = Some(how);
             return;
         }
-        let Some(entry) = self.entries.get(self.sel_ix).cloned() else { return };
+        let Some(entry) = self.entries.get(self.sel_ix).cloned() else {
+            return;
+        };
         match entry {
             Entry::StartMain => self.start_main(cx),
             Entry::Item(item) => {
@@ -1197,17 +1341,28 @@ impl StartView {
                         if matches!(how, How::Open) {
                             quick_search::remember_pick(&self.query, &item.target);
                         }
-                        self.activate_app(AppEntry { id: id.clone(), name: name.clone() }, how, cx);
+                        self.activate_app(
+                            AppEntry {
+                                id: id.clone(),
+                                name: name.clone(),
+                            },
+                            how,
+                            cx,
+                        );
                         return;
                     }
                     (Target::Path { path, .. }, How::ShowInFolder) => {
-                        let Ok(verified) = quick_search::authorize_quick_search_path(item.origin, path) else {
+                        let Ok(verified) =
+                            quick_search::authorize_quick_search_path(item.origin, path)
+                        else {
                             return;
                         };
                         self.show_app_location(verified, cx);
                     }
                     (Target::Path { path, dir: true }, How::Open) => {
-                        let Ok(verified) = quick_search::authorize_quick_search_path(item.origin, path) else {
+                        let Ok(verified) =
+                            quick_search::authorize_quick_search_path(item.origin, path)
+                        else {
                             return;
                         };
                         Self::let_it_come_forward();
@@ -1215,7 +1370,9 @@ impl StartView {
                         self.finish(cx);
                     }
                     (Target::Path { path, dir: false }, How::Open) => {
-                        let Ok(verified) = quick_search::authorize_quick_search_path(item.origin, path) else {
+                        let Ok(verified) =
+                            quick_search::authorize_quick_search_path(item.origin, path)
+                        else {
                             return;
                         };
                         Self::open_in_shell(verified);
@@ -1235,7 +1392,12 @@ impl StartView {
                         let launch = launch.clone();
                         Self::let_it_come_forward();
                         std::thread::spawn(move || {
-                            if rf_win::sta::call(Duration::from_secs(15), move || crate::settings_rows::open(&launch)).and_then(Result::ok).is_none() {
+                            if rf_win::sta::call(Duration::from_secs(15), move || {
+                                crate::settings_rows::open(&launch)
+                            })
+                            .and_then(Result::ok)
+                            .is_none()
+                            {
                                 log::warn!("start: a settings page could not be opened");
                             }
                         });
@@ -1264,7 +1426,10 @@ impl StartView {
                 // the program's place is found on the shell thread; the panel closes when it is known
                 cx.spawn(async move |this, cx| {
                     let a = app.clone();
-                    let loc = cx.background_executor().spawn(async move { startapps::location(&a) }).await;
+                    let loc = cx
+                        .background_executor()
+                        .spawn(async move { startapps::location(&a) })
+                        .await;
                     let _ = this.update(cx, |me, cx| match loc {
                         Some(p) => me.show_app_location(p, cx),
                         // (a Store app has no program to show; starting it would not be what was asked)
@@ -1286,8 +1451,13 @@ impl StartView {
         self.rebuild_entries();
         self._starter = Some(cx.spawn(async move |this, cx| {
             for _ in 0..MAIN_WAIT_TRIES {
-                cx.background_executor().timer(Duration::from_millis(1500)).await;
-                let up = cx.background_executor().spawn(async { search_pipe::main_is_running() }).await;
+                cx.background_executor()
+                    .timer(Duration::from_millis(1500))
+                    .await;
+                let up = cx
+                    .background_executor()
+                    .spawn(async { search_pipe::main_is_running() })
+                    .await;
                 if up {
                     let _ = this.update(cx, |me, cx| {
                         if me.shown && !me.query.trim().is_empty() {
@@ -1324,7 +1494,9 @@ impl StartView {
                 self.confirm_yes = false;
                 // "Evet" is drawn faint until it counts: drawn again when it starts to
                 self._grace = Some(cx.spawn(async move |this, cx| {
-                    cx.background_executor().timer(Duration::from_millis(power::CONFIRM_GRACE_MS + 20)).await;
+                    cx.background_executor()
+                        .timer(Duration::from_millis(power::CONFIRM_GRACE_MS + 20))
+                        .await;
                     let _ = this.update(cx, |_, cx| cx.notify());
                 }));
             }
@@ -1337,14 +1509,17 @@ impl StartView {
 
     /// Whether an "Evet" counts yet.
     fn yes_counts(&self) -> bool {
-        self.power_since.is_some_and(|t| power::yes_counts(t.elapsed().as_millis() as u64))
+        self.power_since
+            .is_some_and(|t| power::yes_counts(t.elapsed().as_millis() as u64))
     }
 
     fn choose_power(&mut self, action: PowerAction, cx: &mut Context<Self>) {
         if !self.live() {
             return;
         }
-        let (menu, step) = self.power.choose(action, super::skip_power_confirmation(cx));
+        let (menu, step) = self
+            .power
+            .choose(action, super::skip_power_confirmation(cx));
         self.quiet();
         self.set_power(menu, cx);
         self.run_power(step, cx);
@@ -1363,7 +1538,11 @@ impl StartView {
     fn run_power(&mut self, step: PowerStep, cx: &mut Context<Self>) {
         if let PowerStep::Run(action) = step {
             // the real call, and only here: the user's click (or Enter) on the item, after the question where it has one
-            self.run_then_close(|_| t!("Bu işlem yapılamadı. Yeniden deneyin.").to_string(), move || power::perform(action), cx);
+            self.run_then_close(
+                |_| t!("Bu işlem yapılamadı. Yeniden deneyin.").to_string(),
+                move || power::perform(action),
+                cx,
+            );
         }
         cx.notify();
     }
@@ -1414,7 +1593,9 @@ impl StartView {
             return;
         }
         self.notice = None;
-        let footer = self.page_focus.is_focused(window) || self.settings_focus.is_focused(window) || self.power_focus.is_focused(window);
+        let footer = self.page_focus.is_focused(window)
+            || self.settings_focus.is_focused(window)
+            || self.power_focus.is_focused(window);
 
         // the power menu and the app menu take the keys while they are open
         if self.power != PowerMenu::Closed {
@@ -1425,13 +1606,18 @@ impl StartView {
                     cx.stop_propagation();
                 }
                 (PowerMenu::Open, "up" | "down") => {
-                    self.power_hi = startlist::step_results(self.power_hi, key == "up", self.power_items.len());
+                    self.power_hi =
+                        startlist::step_results(self.power_hi, key == "up", self.power_items.len());
                     cx.stop_propagation();
                     cx.notify();
                 }
                 (PowerMenu::Open, "enter") => {
                     cx.stop_propagation();
-                    if let Some(&action) = self.power_items.get(self.power_hi).or(self.power_items.last()) {
+                    if let Some(&action) = self
+                        .power_items
+                        .get(self.power_hi)
+                        .or(self.power_items.last())
+                    {
                         self.choose_power(action, cx);
                     }
                 }
@@ -1474,7 +1660,10 @@ impl StartView {
         }
         // an open folder: Escape closes it; its name field takes the keys while it has them; any other key closes it and does its work
         if let Some(f) = &self.folder {
-            let naming = f.input.as_ref().is_some_and(|i| i.read(cx).focus_handle(cx).is_focused(window));
+            let naming = f
+                .input
+                .as_ref()
+                .is_some_and(|i| i.read(cx).focus_handle(cx).is_focused(window));
             if key == "escape" {
                 cx.stop_propagation();
                 self.close_folder(cx);
@@ -1489,7 +1678,10 @@ impl StartView {
             self.close_folder(cx);
         }
         // the detail pane's keys, while results are shown (Tab into it, its rows, Ctrl+Shift+Enter)
-        if !self.query.trim().is_empty() && !self.entries.is_empty() && self.pane_key(key, m, !footer, cx) {
+        if !self.query.trim().is_empty()
+            && !self.entries.is_empty()
+            && self.pane_key(key, m, !footer, cx)
+        {
             cx.stop_propagation();
             return;
         }
@@ -1497,7 +1689,14 @@ impl StartView {
             cx.stop_propagation();
             return;
         }
-        if !m.control && !m.alt && !m.platform && key == "f4" && self.query.trim().is_empty() && self.overview && self.apps_ready {
+        if !m.control
+            && !m.alt
+            && !m.platform
+            && key == "f4"
+            && self.query.trim().is_empty()
+            && self.overview
+            && self.apps_ready
+        {
             self.open_alphabet(window, cx);
             cx.stop_propagation();
             return;
@@ -1508,7 +1707,14 @@ impl StartView {
             return;
         }
         // typing from the bottom row's buttons goes to the field: the field takes the focus, and the character that follows is typed
-        if footer && ev.keystroke.key_char.is_some() && !m.control && !m.alt && !m.platform && key != "space" && key != "enter" {
+        if footer
+            && ev.keystroke.key_char.is_some()
+            && !m.control
+            && !m.alt
+            && !m.platform
+            && key != "space"
+            && key != "enter"
+        {
             self.focus_field(window, cx);
         }
         let searching = !self.query.trim().is_empty();
@@ -1522,12 +1728,16 @@ impl StartView {
                     }
                     // (the all-apps page steps back to the home page first; only the home page closes the panel)
                     page::Escape::Back => self.set_page(Page::Home, window, cx),
-                    page::Escape::Close => cx.defer(|cx| super::panel::close(CloseCause::Escape, cx)),
+                    page::Escape::Close => {
+                        cx.defer(|cx| super::panel::close(CloseCause::Escape, cx))
+                    }
                 }
             }
             // Backspace on an empty search has nothing to delete: on the all-apps page it goes back
             // (a held key that has just emptied the field does not go on to leave the page)
-            "backspace" if !ev.is_held && page::backspace_goes_back(self.page, self.query.is_empty()) => {
+            "backspace"
+                if !ev.is_held && page::backspace_goes_back(self.page, self.query.is_empty()) =>
+            {
                 cx.stop_propagation();
                 self.set_page(Page::Home, window, cx);
             }
@@ -1542,25 +1752,49 @@ impl StartView {
                 if searching {
                     self.move_selection(key == "up");
                 } else {
-                    self.move_cursor(if key == "up" { Move::Up } else { Move::Down }, field_at(cx));
+                    self.move_cursor(
+                        if key == "up" { Move::Up } else { Move::Down },
+                        field_at(cx),
+                    );
                 }
                 cx.notify();
             }
             "pagedown" | "pageup" if !searching => {
                 cx.stop_propagation();
-                self.move_cursor(if key == "pageup" { Move::PageUp } else { Move::PageDown }, field_at(cx));
+                self.move_cursor(
+                    if key == "pageup" {
+                        Move::PageUp
+                    } else {
+                        Move::PageDown
+                    },
+                    field_at(cx),
+                );
                 cx.notify();
             }
             // left and right are the text field's, except while the cursor is in the pinned grid or the recommended entries
             "left" | "right" if !searching && self.page == Page::Home && self.spot.is_some() => {
                 cx.stop_propagation();
-                self.move_cursor(if key == "left" { Move::Left } else { Move::Right }, field_at(cx));
+                self.move_cursor(
+                    if key == "left" {
+                        Move::Left
+                    } else {
+                        Move::Right
+                    },
+                    field_at(cx),
+                );
                 cx.notify();
             }
             // (on a button of the bottom row Enter is the button's: it is clicked by the key's release)
             "enter" if !footer => {
                 cx.stop_propagation();
-                self.activate(if m.control { How::ShowInFolder } else { How::Open }, cx);
+                self.activate(
+                    if m.control {
+                        How::ShowInFolder
+                    } else {
+                        How::Open
+                    },
+                    cx,
+                );
             }
             _ => {}
         }
@@ -1572,17 +1806,36 @@ impl StartView {
     fn move_cursor(&mut self, mv: Move, field: FieldAt) {
         if self.overview && self.page == Page::Home {
             if self.cursor == Some(Cursor::App(0)) && mv == Move::Up && !self.pin_cells.is_empty() {
-                let end = page::page_range(self.grid_page, self.layout.per_page, self.pin_cells.len()).end;
-                self.spot = end.checked_sub(1).map(|j| Spot::Pin(j / page::COLS * page::COLS));
+                let end =
+                    page::page_range(self.grid_page, self.layout.per_page, self.pin_cells.len())
+                        .end;
+                self.spot = end
+                    .checked_sub(1)
+                    .map(|j| Spot::Pin(j / page::COLS * page::COLS));
                 self.cursor = None;
                 return;
             }
             let last_pin_row = match self.spot {
-                Some(Spot::Pin(i)) => i / page::COLS + 1 >= page::page_range(self.grid_page, self.layout.per_page, self.pin_cells.len()).end.div_ceil(page::COLS),
+                Some(Spot::Pin(i)) => {
+                    i / page::COLS + 1
+                        >= page::page_range(
+                            self.grid_page,
+                            self.layout.per_page,
+                            self.pin_cells.len(),
+                        )
+                        .end
+                        .div_ceil(page::COLS)
+                }
                 _ => false,
             };
-            let from_lower_field = field == FieldAt::Bottom && self.spot.is_none() && matches!(mv, Move::Up | Move::PageUp);
-            if self.cursor.is_some() || self.pin_cells.is_empty() || (last_pin_row && mv == Move::Down) || from_lower_field {
+            let from_lower_field = field == FieldAt::Bottom
+                && self.spot.is_none()
+                && matches!(mv, Move::Up | Move::PageUp);
+            if self.cursor.is_some()
+                || self.pin_cells.is_empty()
+                || (last_pin_row && mv == Move::Down)
+                || from_lower_field
+            {
                 self.spot = None;
                 self.move_list_cursor(mv, if last_pin_row { FieldAt::Top } else { field });
                 return;
@@ -1591,7 +1844,15 @@ impl StartView {
         match self.page {
             Page::Home => {
                 let (per, shown) = (self.layout.per_page, self.rec_shown());
-                self.spot = startkeys::home_step(field, self.spot, mv, self.grid_page, per, self.pin_cells.len(), shown);
+                self.spot = startkeys::home_step(
+                    field,
+                    self.spot,
+                    mv,
+                    self.grid_page,
+                    per,
+                    self.pin_cells.len(),
+                    shown,
+                );
                 if let Some(Spot::Pin(i)) = self.spot {
                     self.grid_page = page::page_of(i, per);
                 }
@@ -1601,11 +1862,18 @@ impl StartView {
     }
 
     fn move_list_cursor(&mut self, mv: Move, field: FieldAt) {
-        self.cursor = startkeys::list_step(field, self.cursor, mv, self.apps.len(), self.nearest_app_to_field());
+        self.cursor = startkeys::list_step(
+            field,
+            self.cursor,
+            mv,
+            self.apps.len(),
+            self.nearest_app_to_field(),
+        );
         if let Some(Cursor::App(j)) = self.cursor
             && let Some(row) = startlist::row_of_app(&self.rows, j)
         {
-            self.list_scroll.scroll_to_item(row, ScrollStrategy::Nearest);
+            self.list_scroll
+                .scroll_to_item(row, ScrollStrategy::Nearest);
         }
     }
 
@@ -1615,7 +1883,12 @@ impl StartView {
         let state = self.list_scroll.0.borrow();
         // (`last_item_size.item` is the list's own box as the last layout saw it)
         let viewport = state.last_item_size?.item.height;
-        startlist::last_visible_app(&self.rows, -f32::from(state.base_handle.offset().y), f32::from(viewport), ROW_H)
+        startlist::last_visible_app(
+            &self.rows,
+            -f32::from(state.base_handle.offset().y),
+            f32::from(viewport),
+            ROW_H,
+        )
     }
 
     /// Shows a page ("Tümü", "Geri", Escape, Backspace). The keyboard goes to the field; the all-apps list starts at its top.
@@ -1657,13 +1930,25 @@ impl StartView {
             return;
         }
         self.spot = None;
-        self.cursor = match self.rows.get(row + 1) { Some(Row::App(i)) => Some(Cursor::App(*i)), _ => None };
+        self.cursor = match self.rows.get(row + 1) {
+            Some(Row::App(i)) => Some(Cursor::App(*i)),
+            _ => None,
+        };
         self.close_alphabet(window, cx);
-        self.list_scroll.scroll_to_item_strict(row, ScrollStrategy::Top);
+        self.list_scroll
+            .scroll_to_item_strict(row, ScrollStrategy::Top);
     }
 
-    fn alphabet_key(&mut self, key: &str, shift: bool, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        let Some(at) = self.alphabet else { return false };
+    fn alphabet_key(
+        &mut self,
+        key: &str,
+        shift: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(at) = self.alphabet else {
+            return false;
+        };
         let cells = startlist::jump_index(&self.rows, self.turkish);
         let step = match key {
             "escape" | "backspace" | "f4" => {
@@ -1685,9 +1970,14 @@ impl StartView {
         };
         // Try the same column first on vertical movement; sparse letters may leave this column empty.
         let len = cells.len() as isize;
-        let next_in = |delta: isize| (1..=len).map(|i| (at as isize + i * delta).rem_euclid(len) as usize)
-            .find(|&i| i != at && cells[i].1.is_some());
-        self.alphabet = next_in(step).or_else(|| next_in(step.signum())).or(Some(at));
+        let next_in = |delta: isize| {
+            (1..=len)
+                .map(|i| (at as isize + i * delta).rem_euclid(len) as usize)
+                .find(|&i| i != at && cells[i].1.is_some())
+        };
+        self.alphabet = next_in(step)
+            .or_else(|| next_in(step.signum()))
+            .or(Some(at));
         cx.notify();
         true
     }
@@ -1699,7 +1989,15 @@ impl StartView {
     }
 
     /// The picture for `key` if it has arrived (a first-letter box until then); starts loading it when nobody has.
-    fn picture(&mut self, key: String, src: IconSource, name: &str, logical: f32, pal: Palette, cx: &mut Context<Self>) -> AnyElement {
+    fn picture(
+        &mut self,
+        key: String,
+        src: IconSource,
+        name: &str,
+        logical: f32,
+        pal: Palette,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let px_size = self.icon_px(logical);
         let key = format!("{key}@{px_size}");
         if let Some(img) = self.icons.get(&key) {
@@ -1709,9 +2007,14 @@ impl StartView {
             let k = key.clone();
             cx.spawn(async move |this, cx| {
                 let srcs = vec![src];
-                let bgra = cx.background_executor().spawn(async move { icons::load_bgra(&srcs, px_size) }).await;
+                let bgra = cx
+                    .background_executor()
+                    .spawn(async move { icons::load_bgra(&srcs, px_size) })
+                    .await;
                 let retry = this.update(cx, |me, cx| {
-                    let retry = me.icons.finish(&k, bgra.and_then(icons::to_image), Instant::now());
+                    let retry = me
+                        .icons
+                        .finish(&k, bgra.and_then(icons::to_image), Instant::now());
                     cx.notify();
                     retry
                 });
@@ -1734,14 +2037,29 @@ impl StartView {
             .into_any_element()
     }
 
-    fn app_picture(&mut self, app: &AppEntry, logical: f32, pal: Palette, cx: &mut Context<Self>) -> AnyElement {
-        self.picture(format!("app:{}", app.id), IconSource::Packaged(app.id.clone()), &app.name, logical, pal, cx)
+    fn app_picture(
+        &mut self,
+        app: &AppEntry,
+        logical: f32,
+        pal: Palette,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        self.picture(
+            format!("app:{}", app.id),
+            IconSource::Packaged(app.id.clone()),
+            &app.name,
+            logical,
+            pal,
+            cx,
+        )
     }
 }
 
 /// The answer of the main app, from the dock's pipe (called by the host's message loop).
 pub fn on_files_reply(line: &str, cx: &mut App) {
-    let Some(reply) = search_pipe::decode_reply(line) else { return };
+    let Some(reply) = search_pipe::decode_reply(line) else {
+        return;
+    };
     if let Some(view) = super::panel::view(cx) {
         view.update(cx, |v, cx| v.files_arrived(reply, cx));
     }
@@ -1767,12 +2085,27 @@ impl Render for StartView {
         let grown = super::grow_host::view_frame(PanelId::START, cx);
         // (whether the plain fill is whole: while the glass grows, the engine's own report at this frame decides, not this view's watch,
         // which is up to 50 ms late and used to paint one opaque dark frame at the start of the motion, see `Run::wash`)
-        let plain = grown.map_or_else(|| self.popup.as_ref().is_none_or(|g| g.fallback()), |g| g.plain);
+        let plain = grown.map_or_else(
+            || self.popup.as_ref().is_none_or(|g| g.fallback()),
+            |g| g.plain,
+        );
         let fill = glass_watch::dock_panel_fill(dark, plain);
         let frame = match (self.anim, grown) {
-            (_, Some(_)) => geo::Frame { opacity: 1.0, drop_px: 0.0, done: true },
-            (Some((t, opening)), None) => geo::frame(t.elapsed().as_millis() as u32, opening, crate::settings::animations()),
-            (None, None) => geo::Frame { opacity: 1.0, drop_px: 0.0, done: true },
+            (_, Some(_)) => geo::Frame {
+                opacity: 1.0,
+                drop_px: 0.0,
+                done: true,
+            },
+            (Some((t, opening)), None) => geo::frame(
+                t.elapsed().as_millis() as u32,
+                opening,
+                crate::settings::animations(),
+            ),
+            (None, None) => geo::Frame {
+                opacity: 1.0,
+                drop_px: 0.0,
+                done: true,
+            },
         };
         if !frame.done || grown.is_some_and(|g| g.moving) {
             window.request_animation_frame();
@@ -1798,31 +2131,82 @@ impl Render for StartView {
         let grown_head = grown.and_then(|g| g.layout.map(|l| (l, g)));
         let top = match grown_head {
             Some((l, g)) => self.render_grown_head(l.head, g.content, pal, theme, cx),
-            None => self.render_search_field(pal, crate::seasonal::on_dock(cx)).into_any_element(),
+            None => self
+                .render_search_field(pal, crate::seasonal::on_dock(cx))
+                .into_any_element(),
         };
-        let own_row = grown_head.is_none().then(|| (div().h(px(page::DIVIDER_H)).w_full().bg(pal.separator().hsla()), self.render_footer(pal, theme, cx)));
+        let own_row = grown_head.is_none().then(|| {
+            (
+                div()
+                    .h(px(page::DIVIDER_H))
+                    .w_full()
+                    .bg(pal.separator().hsla()),
+                self.render_footer(pal, theme, cx),
+            )
+        });
         // (the grown panel's content stands in the rectangle `grow_head::layout` gives, 24 px under the header; the ordinary panel's
         // follows its field in the flow, with the same 24 px between)
         let rest = v_flex()
             .flex_1()
             .min_h_0()
             .when_some(grown, |d, g| d.opacity(g.content))
-            .child(div().flex_1().min_h_0().when(grown_head.is_none(), |d| d.mt(px(page::SECTION_GAP))).child(body))
-            .when_some(notice, |d, n| d.child(div().h(px(page::NOTICE_H)).flex_shrink_0().px(px(PAD)).flex().items_center().text_xs().text_color(pal.text_secondary().hsla()).truncate().child(n)))
+            .child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .when(grown_head.is_none(), |d| d.mt(px(page::SECTION_GAP)))
+                    .child(body),
+            )
+            .when_some(notice, |d, n| {
+                d.child(
+                    div()
+                        .h(px(page::NOTICE_H))
+                        .flex_shrink_0()
+                        .px(px(PAD))
+                        .flex()
+                        .items_center()
+                        .text_xs()
+                        .text_color(pal.text_secondary().hsla())
+                        .truncate()
+                        .child(n),
+                )
+            })
             .when_some(own_row, |d, (line, footer)| d.child(line).child(footer));
         // the panel's search field in the island's row, and the hairline over the row (the right island's panels have the same)
-        let row_field = grown_head.map(|(l, g)| self.render_row_field(l, g.field_alpha, g.grow, pal, cx));
+        let row_field =
+            grown_head.map(|(l, g)| self.render_row_field(l, g.field_alpha, g.grow, pal, cx));
         let row_line = grown.and_then(|g| super::grow_view::hairline(&g, pal));
         let content = match grown_head {
             Some((l, _)) => {
                 let [x, y, w, h] = l.content;
-                div().size_full().relative().child(top).child(rest.absolute().left(px(x)).top(px(y)).w(px(w)).h(px(h))).into_any_element()
+                div()
+                    .size_full()
+                    .relative()
+                    .child(top)
+                    .child(rest.absolute().left(px(x)).top(px(y)).w(px(w)).h(px(h)))
+                    .into_any_element()
             }
-            None => v_flex().size_full().when(grown.is_none(), |d| d.opacity(frame.opacity).mt(px(frame.drop_px))).child(top).child(rest).into_any_element(),
+            None => v_flex()
+                .size_full()
+                .when(grown.is_none(), |d| {
+                    d.opacity(frame.opacity).mt(px(frame.drop_px))
+                })
+                .child(top)
+                .child(rest)
+                .into_any_element(),
         };
         // the plain fill: the whole window as an ordinary panel; the glass's own rectangle while it grows (the window is bigger than that)
         // (it comes in with the growth: the island's glass has none, so the first and the last frame carry no step in the tone)
-        let wash = grown.map(|g| div().absolute().left(px(g.wash[0])).top(px(g.wash[1])).w(px(g.wash[2])).h(px(g.wash[3])).rounded(px(g.wash_radius)).bg(fill.opacity(g.wash_alpha)));
+        let wash = grown.map(|g| {
+            div()
+                .absolute()
+                .left(px(g.wash[0]))
+                .top(px(g.wash[1]))
+                .w(px(g.wash[2]))
+                .h(px(g.wash[3]))
+                .rounded(px(g.wash_radius))
+                .bg(fill.opacity(g.wash_alpha))
+        });
         // the panel's own part of the window: all of it, or, while the island's glass has grown into it, what is above the island's row
         let extra = grown.map_or(0.0, |g| g.extra_bottom);
         self.ensure_folder_field(window, cx);
@@ -1838,11 +2222,24 @@ impl Render for StartView {
             .when(grown.is_none(), |d| d.bg(fill))
             .text_color(pal.text().hsla())
             .text_size(px(13.))
-            .capture_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| this.on_key(ev, window, cx)))
+            .capture_key_down(
+                cx.listener(|this, ev: &KeyDownEvent, window, cx| this.on_key(ev, window, cx)),
+            )
             // a click anywhere in the panel leaves the keyboard in the field: typing goes there wherever the click was
-            .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| this.focus_field(window, cx)))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, window, cx| this.focus_field(window, cx)),
+            )
             .children(wash)
-            .child(div().absolute().top_0().left_0().right_0().bottom(px(extra)).child(content))
+            .child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .right_0()
+                    .bottom(px(extra))
+                    .child(content),
+            )
             // (the island's row is in the part the content leaves; the menus and their backdrops come after it, over all of it)
             .children(row_line)
             .children(row_field)
@@ -1882,7 +2279,12 @@ fn theme_of(pal: Palette) -> ThemePalette {
 
 impl StartView {
     /// With a query: the rows of the quick search, sectioned.
-    fn render_results(&mut self, pal: Palette, theme: ThemePalette, cx: &mut Context<Self>) -> AnyElement {
+    fn render_results(
+        &mut self,
+        pal: Palette,
+        theme: ThemePalette,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let (hover, sel_fill) = (pal.hover_fill().hsla(), theme.selection);
         let (secondary, tertiary) = (pal.text_secondary().hsla(), pal.text_secondary().hsla());
         let entries = self.entries.clone();
@@ -1898,7 +2300,15 @@ impl StartView {
             };
             if last != Some(section) {
                 last = Some(section);
-                list = list.child(div().px(px(10.)).pt(px(10.)).pb(px(4.)).text_xs().text_color(tertiary).child(quick_search::section_title(section)));
+                list = list.child(
+                    div()
+                        .px(px(10.))
+                        .pt(px(10.))
+                        .pb(px(4.))
+                        .text_xs()
+                        .text_color(tertiary)
+                        .child(quick_search::section_title(section)),
+                );
                 child += 1;
             }
             if ix == self.sel_ix {
@@ -1930,7 +2340,13 @@ impl StartView {
                 }
             };
             let app_for_menu = match entry {
-                Entry::Item(Item { target: Target::App { id, name }, .. }) => Some(AppEntry { id: id.clone(), name: name.clone() }),
+                Entry::Item(Item {
+                    target: Target::App { id, name },
+                    ..
+                }) => Some(AppEntry {
+                    id: id.clone(),
+                    name: name.clone(),
+                }),
                 _ => None,
             };
             let mut row = h_flex()
@@ -1945,13 +2361,29 @@ impl StartView {
                 .cursor_pointer()
                 .when(sel, |d| d.bg(sel_fill).child(theme::selection_pill(&theme)))
                 .when(!sel, |d| d.hover(move |s| s.bg(hover)))
-                .child(div().size(px(28.)).flex_shrink_0().flex().items_center().justify_center().child(icon))
+                .child(
+                    div()
+                        .size(px(28.))
+                        .flex_shrink_0()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(icon),
+                )
                 .child(
                     v_flex()
                         .flex_1()
                         .min_w_0()
                         .child(div().text_sm().truncate().child(title))
-                        .when(!detail.is_empty(), |d| d.child(div().text_xs().text_color(tertiary).truncate().child(detail))),
+                        .when(!detail.is_empty(), |d| {
+                            d.child(
+                                div()
+                                    .text_xs()
+                                    .text_color(tertiary)
+                                    .truncate()
+                                    .child(detail),
+                            )
+                        }),
                 )
                 // The small arrow at the row's end: this row's details beside the list, without opening it (a click on the row itself
                 // opens it). It shows on the row under the pointer and stays on the selected one, pointing at the pane.
@@ -1967,7 +2399,11 @@ impl StartView {
                         .opacity(if sel { 1.0 } else { 0.0 })
                         .group_hover("start-result", |s| s.opacity(1.0))
                         .when(!sel, |d| d.hover(move |s| s.bg(hover)))
-                        .child(Icon::new(L::ChevronRight).size(px(14.)).text_color(tertiary))
+                        .child(
+                            Icon::new(L::ChevronRight)
+                                .size(px(14.))
+                                .text_color(tertiary),
+                        )
                         .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                             cx.stop_propagation();
                             this.selection = Selection::at(&this.entries, ix);
@@ -1980,10 +2416,22 @@ impl StartView {
                     this.selection = Selection::at(&this.entries, ix);
                     this.sel_ix = ix;
                     this.pending = None;
-                    this.activate(if ev.modifiers().control { How::ShowInFolder } else { How::Open }, cx);
+                    this.activate(
+                        if ev.modifiers().control {
+                            How::ShowInFolder
+                        } else {
+                            How::Open
+                        },
+                        cx,
+                    );
                 }));
             if let Some(app) = app_for_menu {
-                row = row.on_mouse_down(MouseButton::Right, cx.listener(move |this, ev: &MouseDownEvent, _, cx| this.open_menu(app.clone(), ev.position, cx)));
+                row = row.on_mouse_down(
+                    MouseButton::Right,
+                    cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
+                        this.open_menu(app.clone(), ev.position, cx)
+                    }),
+                );
             }
             list = list.child(row);
         }
@@ -1991,9 +2439,17 @@ impl StartView {
             self.results_scroll.scroll_to_item(selected_child);
         }
         // Ctrl+Enter does something for a file or folder, and for an app that has a program to show; for the rest it is not offered
-        let can_show = matches!(self.entries.get(self.sel_ix), Some(Entry::Item(Item { target: Target::Path { .. } | Target::App { .. }, .. })));
+        let can_show = matches!(
+            self.entries.get(self.sel_ix),
+            Some(Entry::Item(Item {
+                target: Target::Path { .. } | Target::App { .. },
+                ..
+            }))
+        );
         let note = search::note(self.files_state).map(|n| match n {
-            Note::IndexBuilding => t!("Dosya dizini hazırlanıyor: bazı dosyalar henüz çıkmayabilir"),
+            Note::IndexBuilding => {
+                t!("Dosya dizini hazırlanıyor: bazı dosyalar henüz çıkmayabilir")
+            }
             Note::IndexOff => t!("Dosya araması kapalı: Ayarlar'da ad dizinini açın"),
             Note::MainStarting => t!("Ana uygulama başlatılıyor: dosyalar birazdan gelir"),
         });
@@ -2002,7 +2458,16 @@ impl StartView {
         let has_pane = pane.is_some();
         v_flex()
             .size_full()
-            .when_some(note, |d, n| d.child(div().px(px(PAD)).pt(px(8.)).text_xs().text_color(tertiary).child(n)))
+            .when_some(note, |d, n| {
+                d.child(
+                    div()
+                        .px(px(PAD))
+                        .pt(px(8.))
+                        .text_xs()
+                        .text_color(tertiary)
+                        .child(n),
+                )
+            })
             .child(
                 h_flex()
                     .flex_1()
@@ -2012,14 +2477,26 @@ impl StartView {
                         div()
                             .id("start-results")
                             .h_full()
-                            .when(has_pane, |d| d.w(px(rf_win::dock::startpane::LIST_W)).flex_shrink_0())
+                            .when(has_pane, |d| {
+                                d.w(px(rf_win::dock::startpane::LIST_W)).flex_shrink_0()
+                            })
                             .when(!has_pane, |d| d.flex_1())
                             .min_h_0()
                             .overflow_y_scroll()
                             .track_scroll(&self.results_scroll)
                             .child(list),
                     )
-                    .when_some(pane, |d, pane| d.child(div().h_full().flex_1().min_w_0().border_l_1().border_color(pal.separator().hsla()).child(pane))),
+                    .when_some(pane, |d, pane| {
+                        d.child(
+                            div()
+                                .h_full()
+                                .flex_1()
+                                .min_w_0()
+                                .border_l_1()
+                                .border_color(pal.separator().hsla())
+                                .child(pane),
+                        )
+                    }),
             )
             .when(!entries.is_empty(), |d| {
                 d.child(
@@ -2043,7 +2520,12 @@ impl StartView {
 
     /// The power menu and the app menu, drawn over the panel with a backdrop that closes them. They are placed from the panel's real
     /// size (its window is shorter than the design size on a small screen), the power menu from the bottom edge.
-    fn render_overlays(&mut self, pal: Palette, window: &Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
+    fn render_overlays(
+        &mut self,
+        pal: Palette,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
         let mut out = Vec::new();
         let dark = pal.mix < 0.5;
         let menu_fill = glass_watch::dock_panel_fill(dark, true);
@@ -2076,14 +2558,26 @@ impl StartView {
         let backdrop = backdrop_of;
         // A menu as wide as its longest row, never narrower than it was and never wider than the panel: a longer translation ran
         // out of the fixed width (Discord, 2026-12-09: Russian "Run as administrator" in a pinned app's menu).
-        let (row_px, row_style) = (rems(0.875).to_pixels(window.rem_size()), window.text_style());
+        let (row_px, row_style) = (
+            rems(0.875).to_pixels(window.rem_size()),
+            window.text_style(),
+        );
         let fit_w = |labels: &[&str], at_least: f32| -> f32 {
             let widest = labels
                 .iter()
-                .map(|l| f32::from(window.text_system().layout_line(*l, row_px, &[row_style.to_run(l.len())], None).width))
+                .map(|l| {
+                    f32::from(
+                        window
+                            .text_system()
+                            .layout_line(*l, row_px, &[row_style.to_run(l.len())], None)
+                            .width,
+                    )
+                })
                 .fold(0.0f32, f32::max);
             // the column's padding, the row's padding, the icon and the gap beside it
-            (widest + 2.0 * 6.0 + 2.0 * 10.0 + 16.0 + 12.0 + 2.0).max(at_least).min((view_w - 16.0).max(at_least))
+            (widest + 2.0 * 6.0 + 2.0 * 10.0 + 16.0 + 12.0 + 2.0)
+                .max(at_least)
+                .min((view_w - 16.0).max(at_least))
         };
 
         // ---- the open folder (under the app menu, which an app in it opens)
@@ -2102,7 +2596,10 @@ impl StartView {
                 AppMenuItem::OutOfFolder => (L::LogOut, t!("Klasörden çıkar")),
                 AppMenuItem::DesktopShortcut => (L::Link, t!("Masaüstünde kısayol oluştur")),
             };
-            let menu_w = fit_w(&items.iter().map(|&it| label_of(it).1).collect::<Vec<_>>(), MENU_W);
+            let menu_w = fit_w(
+                &items.iter().map(|&it| label_of(it).1).collect::<Vec<_>>(),
+                MENU_W,
+            );
             let h = items.len() as f32 * MENU_ROW + 12.0;
             let x = f32::from(m.at.x).min(view_w - menu_w - 8.0).max(8.0);
             let y = f32::from(m.at.y).min(view_h - h - 8.0).max(8.0);
@@ -2123,7 +2620,10 @@ impl StartView {
                 .occlude();
             for (i, it) in items.into_iter().enumerate() {
                 let (icon, label) = label_of(it);
-                col = col.child(item(("m", i), icon, label, i == hi).on_click(cx.listener(move |this, _, _, cx| this.app_menu_do(it, cx))));
+                col = col.child(
+                    item(("m", i), icon, label, i == hi)
+                        .on_click(cx.listener(move |this, _, _, cx| this.app_menu_do(it, cx))),
+                );
             }
             out.push(col.into_any_element());
         }
@@ -2138,7 +2638,12 @@ impl StartView {
                 let counts = self.yes_counts();
                 let yes_on = self.confirm_yes;
                 let field = pal.field_fill().hsla();
-                let answer = |id: &'static str, label: &'static str, yes: bool, hot: bool, faint: bool, cx: &mut Context<Self>| {
+                let answer = |id: &'static str,
+                              label: &'static str,
+                              yes: bool,
+                              hot: bool,
+                              faint: bool,
+                              cx: &mut Context<Self>| {
                     div()
                         .id(id)
                         .flex_1()
@@ -2179,9 +2684,20 @@ impl StartView {
                                 .border_color(border)
                                 .shadow_lg()
                                 .occlude()
-                                .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).child(power_label(action)))
+                                .child(
+                                    div()
+                                        .text_sm()
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .child(power_label(action)),
+                                )
                                 .child(div().text_sm().child(t!("Emin misiniz?")))
-                                .child(h_flex().gap_2().mt(px(4.)).child(no_button).child(yes_button)),
+                                .child(
+                                    h_flex()
+                                        .gap_2()
+                                        .mt(px(4.))
+                                        .child(no_button)
+                                        .child(yes_button),
+                                ),
                         )
                         .into_any_element(),
                 );
@@ -2196,7 +2712,14 @@ impl StartView {
                         Some(h) => d.top(px(h.power_menu_top())),
                         None => d.bottom(px(BOTTOM_H + 6.0)),
                     })
-                    .w(px(fit_w(&self.power_items.iter().map(|&a| power_label(a)).collect::<Vec<_>>(), MENU_W)))
+                    .w(px(fit_w(
+                        &self
+                            .power_items
+                            .iter()
+                            .map(|&a| power_label(a))
+                            .collect::<Vec<_>>(),
+                        MENU_W,
+                    )))
                     .p(px(6.))
                     .rounded(theme::RADIUS)
                     .bg(menu_fill)
@@ -2205,7 +2728,15 @@ impl StartView {
                     .shadow_lg()
                     .occlude();
                 for (i, action) in self.power_items.clone().into_iter().enumerate() {
-                    col = col.child(item(("p", i), power_icon(action), power_label(action), i == self.power_hi).on_click(cx.listener(move |this, _, _, cx| this.choose_power(action, cx))));
+                    col = col.child(
+                        item(
+                            ("p", i),
+                            power_icon(action),
+                            power_label(action),
+                            i == self.power_hi,
+                        )
+                        .on_click(cx.listener(move |this, _, _, cx| this.choose_power(action, cx))),
+                    );
                 }
                 out.push(col.into_any_element());
             }
@@ -2215,7 +2746,9 @@ impl StartView {
 }
 
 /// A mouse press outside a menu or the question: it goes away (and the click is not passed on to what lies under it).
-fn dismiss_listener(cx: &mut Context<StartView>) -> impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static {
+fn dismiss_listener(
+    cx: &mut Context<StartView>,
+) -> impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static {
     cx.listener(|this: &mut StartView, _: &MouseDownEvent, _, cx| {
         this.app_menu = None;
         this.quiet();
@@ -2226,7 +2759,12 @@ fn dismiss_listener(cx: &mut Context<StartView>) -> impl Fn(&MouseDownEvent, &mu
 }
 
 fn backdrop_of(cx: &mut Context<StartView>) -> Stateful<Div> {
-    div().id("start-overlay-backdrop").absolute().inset_0().on_mouse_down(MouseButton::Left, dismiss_listener(cx)).on_mouse_down(MouseButton::Right, dismiss_listener(cx))
+    div()
+        .id("start-overlay-backdrop")
+        .absolute()
+        .inset_0()
+        .on_mouse_down(MouseButton::Left, dismiss_listener(cx))
+        .on_mouse_down(MouseButton::Right, dismiss_listener(cx))
 }
 
 pub(super) fn power_label(a: PowerAction) -> &'static str {
@@ -2254,7 +2792,11 @@ pub(super) fn power_icon(a: PowerAction) -> L {
 #[cfg(test)]
 mod tests {
     // (not `super::*`: gpui's own `test` attribute would come with it)
-    use super::{AppMenu, AppMenuItem, AUTO_START_EVERY, CELL_W, FieldAt, PAD, PANEL_H, PANEL_W, PowerAction, QUIET, acts, auto_start_due, pins_path, placeholder_for, power_icon, power_label, startpins};
+    use super::{
+        AUTO_START_EVERY, AppMenu, AppMenuItem, CELL_W, FieldAt, PAD, PANEL_H, PANEL_W,
+        PowerAction, QUIET, acts, auto_start_due, pins_path, placeholder_for, power_icon,
+        power_label, startpins,
+    };
     use crate::t;
     use std::time::{Duration, Instant};
 
@@ -2269,7 +2811,15 @@ mod tests {
     }
 
     fn menu(location: Option<&str>) -> AppMenu {
-        AppMenu { app: rf_win::apps::App { name: "Paint".into(), id: "p!App".into() }, at: gpui_kit::point(gpui_kit::px(0.), gpui_kit::px(0.)), location: location.map(Into::into), in_folder: false }
+        AppMenu {
+            app: rf_win::apps::App {
+                name: "Paint".into(),
+                id: "p!App".into(),
+            },
+            at: gpui_kit::point(gpui_kit::px(0.), gpui_kit::px(0.)),
+            location: location.map(Into::into),
+            in_folder: false,
+        }
     }
 
     /// The field in the island's row shows the word the island's own field shows (a long sentence was cut mid-word in the 220 unit pill:
@@ -2277,20 +2827,53 @@ mod tests {
     #[test]
     fn the_field_in_the_islands_row_has_the_islands_word_and_the_one_at_the_top_its_sentence() {
         assert_eq!(placeholder_for(FieldAt::Bottom), t!("Ara"));
-        assert_eq!(placeholder_for(FieldAt::Top), t!("Uygulama, dosya ya da web'de ara"));
+        assert_eq!(
+            placeholder_for(FieldAt::Top),
+            t!("Uygulama, dosya ya da web'de ara")
+        );
         // the word fits the room the pill leaves for text at the widest letters the font has (14 units each), the sentence does not
         let room = crate::dock::plan::SEARCH_TEXT_ROOM;
         assert!(placeholder_for(FieldAt::Bottom).chars().count() as f32 * 14.0 <= room);
-        assert!(t!("Uygulama, dosya ya da web'de ara").chars().count() as f32 * 7.0 > room, "the sentence needs more than the room even at 7 units a letter");
+        assert!(
+            t!("Uygulama, dosya ya da web'de ara").chars().count() as f32 * 7.0 > room,
+            "the sentence needs more than the room even at 7 units a letter"
+        );
     }
 
     #[test]
     fn the_app_menu_offers_the_folder_only_when_the_shell_found_a_program() {
-        assert_eq!(menu(None).items(), [AppMenuItem::Pin, AppMenuItem::PinDock, AppMenuItem::Admin, AppMenuItem::DesktopShortcut]);
-        assert_eq!(menu(Some(r"C:\Windows\mspaint.exe")).items(), [AppMenuItem::Pin, AppMenuItem::PinDock, AppMenuItem::Admin, AppMenuItem::Location, AppMenuItem::DesktopShortcut]);
+        assert_eq!(
+            menu(None).items(),
+            [
+                AppMenuItem::Pin,
+                AppMenuItem::PinDock,
+                AppMenuItem::Admin,
+                AppMenuItem::DesktopShortcut
+            ]
+        );
+        assert_eq!(
+            menu(Some(r"C:\Windows\mspaint.exe")).items(),
+            [
+                AppMenuItem::Pin,
+                AppMenuItem::PinDock,
+                AppMenuItem::Admin,
+                AppMenuItem::Location,
+                AppMenuItem::DesktopShortcut
+            ]
+        );
         let mut m = menu(None);
         m.in_folder = true;
-        assert_eq!(m.items(), [AppMenuItem::Pin, AppMenuItem::PinDock, AppMenuItem::OutOfFolder, AppMenuItem::Admin, AppMenuItem::DesktopShortcut], "an app in a folder can be taken out");
+        assert_eq!(
+            m.items(),
+            [
+                AppMenuItem::Pin,
+                AppMenuItem::PinDock,
+                AppMenuItem::OutOfFolder,
+                AppMenuItem::Admin,
+                AppMenuItem::DesktopShortcut
+            ],
+            "an app in a folder can be taken out"
+        );
     }
 
     #[test]
@@ -2304,15 +2887,24 @@ mod tests {
         // a menu item was clicked a moment ago: the second click of the double click is not a click on what lies under the menu
         let quiet = now + QUIET;
         assert!(!acts(true, false, now, quiet));
-        assert!(!acts(true, false, now + QUIET - Duration::from_millis(1), quiet));
+        assert!(!acts(
+            true,
+            false,
+            now + QUIET - Duration::from_millis(1),
+            quiet
+        ));
         assert!(acts(true, false, quiet, quiet));
     }
 
     #[test]
     fn every_power_item_has_its_own_label_and_picture() {
-        let labels: std::collections::HashSet<_> = PowerAction::ALL.iter().map(|a| power_label(*a)).collect();
+        let labels: std::collections::HashSet<_> =
+            PowerAction::ALL.iter().map(|a| power_label(*a)).collect();
         assert_eq!(labels.len(), PowerAction::ALL.len());
-        let icons: std::collections::HashSet<_> = PowerAction::ALL.iter().map(|a| format!("{:?}", power_icon(*a))).collect();
+        let icons: std::collections::HashSet<_> = PowerAction::ALL
+            .iter()
+            .map(|a| format!("{:?}", power_icon(*a)))
+            .collect();
         assert_eq!(icons.len(), PowerAction::ALL.len());
     }
 

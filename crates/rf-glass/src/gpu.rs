@@ -8,13 +8,19 @@ use std::ffi::c_void;
 use super::{LookParams, MAX_LENSES, Shadow, luma};
 
 use windows::Win32::Foundation::{HMODULE, RECT};
-use windows::Win32::Graphics::Direct3D::Fxc::{D3DCOMPILE_IEEE_STRICTNESS, D3DCOMPILE_OPTIMIZATION_LEVEL3, D3DCompile};
+use windows::Win32::Graphics::Direct3D::Fxc::{
+    D3DCOMPILE_IEEE_STRICTNESS, D3DCOMPILE_OPTIMIZATION_LEVEL3, D3DCompile,
+};
 use windows::Win32::Graphics::Direct3D::{
-    D3D_DRIVER_TYPE, D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_UNKNOWN, D3D_DRIVER_TYPE_WARP, D3D_FEATURE_LEVEL_11_0,
-    D3D_FEATURE_LEVEL_11_1, D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST, D3D_SRV_DIMENSION_TEXTURE2D, ID3DBlob,
+    D3D_DRIVER_TYPE, D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_UNKNOWN, D3D_DRIVER_TYPE_WARP,
+    D3D_FEATURE_LEVEL_11_0, D3D_FEATURE_LEVEL_11_1, D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST,
+    D3D_SRV_DIMENSION_TEXTURE2D, ID3DBlob,
 };
 use windows::Win32::Graphics::Direct3D11::*;
-use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT, DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_FORMAT_R10G10B10A2_UNORM, DXGI_FORMAT_R16G16B16A16_FLOAT, DXGI_SAMPLE_DESC};
+use windows::Win32::Graphics::Dxgi::Common::{
+    DXGI_FORMAT, DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_FORMAT_R10G10B10A2_UNORM,
+    DXGI_FORMAT_R16G16B16A16_FLOAT, DXGI_SAMPLE_DESC,
+};
 use windows::Win32::Graphics::Dxgi::IDXGIAdapter;
 use windows::core::{Interface, PCSTR};
 
@@ -100,7 +106,16 @@ impl LensLook {
             depth: 0.9,
             zoom: 1.04,
             bright: 1.08,
-            tint: [1.0, 1.0, 1.0, if dark { 0.10 } else { pane_tint + (1.0 - pane_tint) * 0.4 }],
+            tint: [
+                1.0,
+                1.0,
+                1.0,
+                if dark {
+                    0.10
+                } else {
+                    pane_tint + (1.0 - pane_tint) * 0.4
+                },
+            ],
             highlight: 0.6,
             dark_line: 0.2,
             shadow: 0.22,
@@ -113,7 +128,11 @@ impl LensLook {
 /// A value that is `def` at `at` on the 0..=100 scale, `lo` at 0 and `hi` at 100, straight lines between. Exactly `def` at `at`, so
 /// the default setting gives the shipped numbers to the last bit.
 fn piece(v: f32, at: f32, lo: f32, def: f32, hi: f32) -> f32 {
-    if v <= at { def + (def - lo) * (v / at - 1.0) } else { def + (hi - def) * ((v - at) / (100.0 - at)) }
+    if v <= at {
+        def + (def - lo) * (v / at - 1.0)
+    } else {
+        def + (hi - def) * ((v - at) / (100.0 - at))
+    }
 }
 
 /// A shape whose short side is this many CSS px or more keeps the window's rim as it is: its band is capped by `max_bezel` (44 px)
@@ -142,7 +161,10 @@ impl Look {
         if short_side_css.is_nan() || short_side_css >= RIM_BOUND_BELOW {
             return self;
         }
-        Look { bezel: self.bezel.min(RIM_SHARE_MAX), ..self }
+        Look {
+            bezel: self.bezel.min(RIM_SHARE_MAX),
+            ..self
+        }
     }
 
     /// This look with the rim band capped at `cap` CSS px (`None`: as it is). The band is `max(4, min(max_bezel, short * bezel))`, so
@@ -151,7 +173,10 @@ impl Look {
     /// number leaves the look alone; one below the band's own floor of 4 px is that floor.
     pub(super) fn rim_capped(self, cap: Option<f32>) -> Look {
         match cap {
-            Some(c) if c.is_finite() => Look { max_bezel: self.max_bezel.min(c.max(4.0)), ..self },
+            Some(c) if c.is_finite() => Look {
+                max_bezel: self.max_bezel.min(c.max(4.0)),
+                ..self
+            },
             _ => self,
         }
     }
@@ -173,7 +198,10 @@ impl Look {
         let p = p.clamped();
         let d = LookParams::DEFAULT;
         let (tint_alpha, lum) = if dark {
-            (piece(p.tint, d.tint, 0.0, 0.10, 0.20), piece(p.tint, d.tint, 1.0, 0.80, 0.60))
+            (
+                piece(p.tint, d.tint, 0.0, 0.10, 0.20),
+                piece(p.tint, d.tint, 1.0, 0.80, 0.60),
+            )
         } else {
             (piece(p.tint, d.tint, 0.0, 0.70, 0.92), 1.0)
         };
@@ -190,7 +218,11 @@ impl Look {
             saturate: piece(p.saturation, d.saturation, 1.0, 2.252, 3.0),
             lum,
             contrast: if dark { 1.0 } else { 0.9 },
-            tint: if dark { [20.0 / 255.0, 20.0 / 255.0, 24.0 / 255.0, tint_alpha] } else { [1.0, 1.0, 1.0, tint_alpha] },
+            tint: if dark {
+                [20.0 / 255.0, 20.0 / 255.0, 24.0 / 255.0, tint_alpha]
+            } else {
+                [1.0, 1.0, 1.0, tint_alpha]
+            },
             rim: 0.25,
             rim_width: 0.3,
             shade: 0.03,
@@ -264,10 +296,19 @@ impl LensList {
     pub(super) fn from_draws(it: impl IntoIterator<Item = LensDraw>) -> LensList {
         let mut out = LensList::default();
         for d in it {
-            let finite = d.rect.iter().chain(&d.clip).chain([&d.radius, &d.opacity]).all(|v| v.is_finite());
-            if finite && d.rect[2] > 0.0 && d.rect[3] > 0.0 && d.opacity > 0.0 && out.n < MAX_LENSES {
+            let finite = d
+                .rect
+                .iter()
+                .chain(&d.clip)
+                .chain([&d.radius, &d.opacity])
+                .all(|v| v.is_finite());
+            if finite && d.rect[2] > 0.0 && d.rect[3] > 0.0 && d.opacity > 0.0 && out.n < MAX_LENSES
+            {
                 // above 1 the shader's blend weight would turn negative and invert the glass under the lens
-                out.l[out.n] = LensDraw { opacity: d.opacity.min(1.0), ..d };
+                out.l[out.n] = LensDraw {
+                    opacity: d.opacity.min(1.0),
+                    ..d
+                };
                 out.n += 1;
             }
         }
@@ -313,7 +354,10 @@ impl Geometry {
     /// glass that is the whole window has none (exactly zero), so the numbers of a window do not change.
     pub(super) fn centre_shift(&self) -> [f32; 2] {
         let [x, y, w, h] = self.glass_rect();
-        [x + w / 2.0 - self.w as f32 / 2.0, y + h / 2.0 - self.h as f32 / 2.0]
+        [
+            x + w / 2.0 - self.w as f32 / 2.0,
+            y + h / 2.0 - self.h as f32 / 2.0,
+        ]
     }
 }
 
@@ -323,7 +367,10 @@ pub(super) fn clamp_rect(r: [f32; 4], w: f32, h: f32) -> [f32; 4] {
         return [0.0; 4];
     }
     let (x0, y0) = (r[0].clamp(0.0, w), r[1].clamp(0.0, h));
-    let (x1, y1) = ((r[0] + r[2].max(0.0)).clamp(0.0, w), (r[1] + r[3].max(0.0)).clamp(0.0, h));
+    let (x1, y1) = (
+        (r[0] + r[2].max(0.0)).clamp(0.0, w),
+        (r[1] + r[3].max(0.0)).clamp(0.0, h),
+    );
     [x0, y0, (x1 - x0).max(0.0), (y1 - y0).max(0.0)]
 }
 
@@ -340,9 +387,19 @@ fn make_cb(g: &Geometry, look: &Look, src: (u32, u32), region: &Region, check: b
     let sh = g.shadow.map_or([0.0; 3], |sh| [sh.opacity, sh.dy, sh.blur]);
     Cb {
         win: [g.w as f32, g.h as f32, region.w as f32, region.h as f32],
-        reg: [(g.origin.0 - pad as i32) as f32, (g.origin.1 - pad as i32) as f32, src.0 as f32, src.1 as f32],
+        reg: [
+            (g.origin.0 - pad as i32) as f32,
+            (g.origin.1 - pad as i32) as f32,
+            src.0 as f32,
+            src.1 as f32,
+        ],
         // (half sizes never quite zero: an empty shape then covers no pixel, instead of a division in the corner maths)
-        shape: [(gw / (2.0 * s)).max(1e-3), (gh / (2.0 * s)).max(1e-3), g.radius_px / s, s],
+        shape: [
+            (gw / (2.0 * s)).max(1e-3),
+            (gh / (2.0 * s)).max(1e-3),
+            g.radius_px / s,
+            s,
+        ],
         a: [look.depth, look.bezel, look.max_bezel, look.zoom],
         b: [look.dispersion, look.blur, look.saturate, look.lum],
         c: [look.contrast, look.rim, look.rim_width, look.shade],
@@ -353,7 +410,12 @@ fn make_cb(g: &Geometry, look: &Look, src: (u32, u32), region: &Region, check: b
         // x: non-finite check, y: debug 0, z: region pad, w: smooth sampling (never the point mode)
         ext: [check as u8 as f32, 0.0, pad as f32, 0.0],
         sub: [sub[0], sub[1], 0.0, 0.0],
-        opt: [(!(g.cut_corners || g.shape.is_some())) as u8 as f32, look.rim_frost, 0.0, 0.0],
+        opt: [
+            (!(g.cut_corners || g.shape.is_some())) as u8 as f32,
+            look.rim_frost,
+            0.0,
+            0.0,
+        ],
         rim_edge: [1.0; 4],
         clip: [-1.0; 4],
         effect: [1.0, 0.0, 0.0, 0.0],
@@ -383,7 +445,9 @@ impl Gpu {
         if !force_warp {
             match Gpu::create(None, D3D_DRIVER_TYPE_HARDWARE) {
                 Ok(g) => return Ok(g),
-                Err(e) => log::debug!("glass: no hardware device for the offscreen picture ({e}); using WARP"),
+                Err(e) => log::debug!(
+                    "glass: no hardware device for the offscreen picture ({e}); using WARP"
+                ),
             }
         }
         Gpu::create(None, D3D_DRIVER_TYPE_WARP)
@@ -409,7 +473,11 @@ impl Gpu {
     }
 }
 
-pub(super) unsafe fn compile(entry: &str, target: &str, extra_flags: u32) -> Result<Vec<u8>, String> {
+pub(super) unsafe fn compile(
+    entry: &str,
+    target: &str,
+    extra_flags: u32,
+) -> Result<Vec<u8>, String> {
     let (mut blob, mut err): (Option<ID3DBlob>, Option<ID3DBlob>) = (None, None);
     let (n, e, t) = ("glass.hlsl\0", format!("{entry}\0"), format!("{target}\0"));
     let r = D3DCompile(
@@ -427,7 +495,13 @@ pub(super) unsafe fn compile(entry: &str, target: &str, extra_flags: u32) -> Res
     );
     if let Err(er) = r {
         let m = err
-            .map(|b| String::from_utf8_lossy(std::slice::from_raw_parts(b.GetBufferPointer() as *const u8, b.GetBufferSize())).into_owned())
+            .map(|b| {
+                String::from_utf8_lossy(std::slice::from_raw_parts(
+                    b.GetBufferPointer() as *const u8,
+                    b.GetBufferSize(),
+                ))
+                .into_owned()
+            })
             .unwrap_or_default();
         return Err(format!("shader {entry}: {er}: {m}"));
     }
@@ -455,7 +529,8 @@ pub(super) mod embedded {
     pub const PS_CROP: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/ps_crop.dxbc"));
     pub const PS_DOWN: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/ps_down.dxbc"));
     pub const PS_GLASS: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/ps_glass.dxbc"));
-    pub const PS_GLASS_STRICT: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/ps_glass_strict.dxbc"));
+    pub const PS_GLASS_STRICT: &[u8] =
+        include_bytes!(concat!(env!("OUT_DIR"), "/ps_glass_strict.dxbc"));
 }
 
 /// Where a shader's bytecode comes from.
@@ -470,13 +545,19 @@ pub(super) enum Shaders {
 
 unsafe fn create_vs(dev: &ID3D11Device, bytes: &[u8]) -> Result<ID3D11VertexShader, String> {
     let mut vs = None;
-    dev.CreateVertexShader(bytes, None::<&ID3D11ClassLinkage>, Some(&mut vs)).map_err(|e| format!("CreateVertexShader: {e}"))?;
+    dev.CreateVertexShader(bytes, None::<&ID3D11ClassLinkage>, Some(&mut vs))
+        .map_err(|e| format!("CreateVertexShader: {e}"))?;
     vs.ok_or_else(|| "CreateVertexShader: no shader".to_string())
 }
 
-unsafe fn create_ps(dev: &ID3D11Device, bytes: &[u8], entry: &str) -> Result<ID3D11PixelShader, String> {
+unsafe fn create_ps(
+    dev: &ID3D11Device,
+    bytes: &[u8],
+    entry: &str,
+) -> Result<ID3D11PixelShader, String> {
     let mut ps = None;
-    dev.CreatePixelShader(bytes, None::<&ID3D11ClassLinkage>, Some(&mut ps)).map_err(|e| format!("CreatePixelShader {entry}: {e}"))?;
+    dev.CreatePixelShader(bytes, None::<&ID3D11ClassLinkage>, Some(&mut ps))
+        .map_err(|e| format!("CreatePixelShader {entry}: {e}"))?;
     ps.ok_or_else(|| format!("CreatePixelShader {entry}: no shader"))
 }
 
@@ -489,14 +570,29 @@ impl Renderer {
 
     /// The compile took about 160 ms of CPU at every start of the engine, so the bytecode comes from the build (`build.rs`); the run-time
     /// compile stays as the way out when the build could not make a shader or this device does not take one.
-    pub(super) unsafe fn with_shaders(g: Gpu, strict: bool, from: Shaders) -> Result<Renderer, String> {
-        let prebuilt = |bytes: &'static [u8]| if from == Shaders::Embedded { bytes } else { &[] };
-        let mkps = |bytes: &'static [u8], entry: &str, flags: u32| -> Result<ID3D11PixelShader, String> {
+    pub(super) unsafe fn with_shaders(
+        g: Gpu,
+        strict: bool,
+        from: Shaders,
+    ) -> Result<Renderer, String> {
+        let prebuilt = |bytes: &'static [u8]| {
+            if from == Shaders::Embedded {
+                bytes
+            } else {
+                &[]
+            }
+        };
+        let mkps = |bytes: &'static [u8],
+                    entry: &str,
+                    flags: u32|
+         -> Result<ID3D11PixelShader, String> {
             let bytes = prebuilt(bytes);
             if !bytes.is_empty() {
                 match create_ps(&g.dev, bytes, entry) {
                     Ok(ps) => return Ok(ps),
-                    Err(e) => log::warn!("glass: the device refused a shader made at build time ({e}); compiling it"),
+                    Err(e) => log::warn!(
+                        "glass: the device refused a shader made at build time ({e}); compiling it"
+                    ),
                 }
             }
             create_ps(&g.dev, &compile(entry, "ps_5_0", flags)?, entry)
@@ -510,8 +606,15 @@ impl Renderer {
         };
         let ps_crop = mkps(embedded::PS_CROP, "PSCrop", 0)?;
         let ps_down = mkps(embedded::PS_DOWN, "PSDown", 0)?;
-        let ps_glass =
-            if strict { mkps(embedded::PS_GLASS_STRICT, "PSGlass", D3DCOMPILE_IEEE_STRICTNESS)? } else { mkps(embedded::PS_GLASS, "PSGlass", 0)? };
+        let ps_glass = if strict {
+            mkps(
+                embedded::PS_GLASS_STRICT,
+                "PSGlass",
+                D3DCOMPILE_IEEE_STRICTNESS,
+            )?
+        } else {
+            mkps(embedded::PS_GLASS, "PSGlass", 0)?
+        };
         let (mut cbuf, mut smp, mut smp_ani) = (None, None, None);
         g.dev
             .CreateBuffer(
@@ -538,8 +641,12 @@ impl Renderer {
             MaxLOD: f32::MAX,
             ..Default::default()
         };
-        g.dev.CreateSamplerState(&sampler(D3D11_FILTER_MIN_MAG_MIP_LINEAR, 1), Some(&mut smp)).map_err(|e| format!("CreateSamplerState: {e}"))?;
-        g.dev.CreateSamplerState(&sampler(D3D11_FILTER_ANISOTROPIC, 16), Some(&mut smp_ani)).map_err(|e| format!("CreateSamplerState: {e}"))?;
+        g.dev
+            .CreateSamplerState(&sampler(D3D11_FILTER_MIN_MAG_MIP_LINEAR, 1), Some(&mut smp))
+            .map_err(|e| format!("CreateSamplerState: {e}"))?;
+        g.dev
+            .CreateSamplerState(&sampler(D3D11_FILTER_ANISOTROPIC, 16), Some(&mut smp_ani))
+            .map_err(|e| format!("CreateSamplerState: {e}"))?;
         let mut scissor = None;
         g.dev
             .CreateRasterizerState(
@@ -554,30 +661,60 @@ impl Renderer {
             )
             .map_err(|e| format!("CreateRasterizerState: {e}"))?;
         match (cbuf, smp, smp_ani, scissor) {
-            (Some(cb), Some(smp), Some(smp_ani), Some(scissor)) => Ok(Renderer { g, vs, ps_crop, ps_down, ps_glass, cb, smp, smp_ani, scissor }),
+            (Some(cb), Some(smp), Some(smp_ani), Some(scissor)) => Ok(Renderer {
+                g,
+                vs,
+                ps_crop,
+                ps_down,
+                ps_glass,
+                cb,
+                smp,
+                smp_ani,
+                scissor,
+            }),
             _ => Err("D3D11 returned no object".into()),
         }
     }
 
-    unsafe fn pass(&self, ps: &ID3D11PixelShader, rtv: &ID3D11RenderTargetView, w: u32, h: u32, srv: &ID3D11ShaderResourceView, cb: &Cb) {
+    unsafe fn pass(
+        &self,
+        ps: &ID3D11PixelShader,
+        rtv: &ID3D11RenderTargetView,
+        w: u32,
+        h: u32,
+        srv: &ID3D11ShaderResourceView,
+        cb: &Cb,
+    ) {
         let c = &self.g.ctx;
         c.PSSetShaderResources(0, Some(&[None])); // never bound for reading and writing at once
         c.UpdateSubresource(&self.cb, 0, None, cb as *const Cb as *const c_void, 0, 0);
         c.OMSetRenderTargets(Some(&[Some(rtv.clone())]), None::<&ID3D11DepthStencilView>);
-        c.RSSetViewports(Some(&[D3D11_VIEWPORT { TopLeftX: 0.0, TopLeftY: 0.0, Width: w as f32, Height: h as f32, MinDepth: 0.0, MaxDepth: 1.0 }]));
+        c.RSSetViewports(Some(&[D3D11_VIEWPORT {
+            TopLeftX: 0.0,
+            TopLeftY: 0.0,
+            Width: w as f32,
+            Height: h as f32,
+            MinDepth: 0.0,
+            MaxDepth: 1.0,
+        }]));
         c.IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
         c.VSSetShader(&self.vs, None);
         c.PSSetShader(ps, None);
         c.PSSetConstantBuffers(0, Some(&[Some(self.cb.clone())]));
         c.PSSetShaderResources(0, Some(&[Some(srv.clone())]));
-        c.PSSetSamplers(0, Some(&[Some(self.smp.clone()), Some(self.smp_ani.clone())]));
+        c.PSSetSamplers(
+            0,
+            Some(&[Some(self.smp.clone()), Some(self.smp_ani.clone())]),
+        );
         c.Draw(3, 0);
     }
 
     /// Unbind the render target and the texture, so a later resize or release of the swap chain's buffer is not held up by this context.
     pub(super) unsafe fn unbind(&self) {
         self.g.ctx.PSSetShaderResources(0, Some(&[None]));
-        self.g.ctx.OMSetRenderTargets(None, None::<&ID3D11DepthStencilView>);
+        self.g
+            .ctx
+            .OMSetRenderTargets(None, None::<&ID3D11DepthStencilView>);
     }
 }
 
@@ -585,7 +722,14 @@ impl Renderer {
 // Textures
 // ---------------------------------------------------------------------------------------------------------------------------------
 
-pub(super) unsafe fn tex2d(g: &Gpu, w: u32, h: u32, mips: u32, fmt: DXGI_FORMAT, bind: u32) -> R<ID3D11Texture2D> {
+pub(super) unsafe fn tex2d(
+    g: &Gpu,
+    w: u32,
+    h: u32,
+    mips: u32,
+    fmt: DXGI_FORMAT,
+    bind: u32,
+) -> R<ID3D11Texture2D> {
     let mut t = None;
     g.dev.CreateTexture2D(
         &D3D11_TEXTURE2D_DESC {
@@ -594,7 +738,10 @@ pub(super) unsafe fn tex2d(g: &Gpu, w: u32, h: u32, mips: u32, fmt: DXGI_FORMAT,
             MipLevels: mips,
             ArraySize: 1,
             Format: fmt,
-            SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+            SampleDesc: DXGI_SAMPLE_DESC {
+                Count: 1,
+                Quality: 0,
+            },
             Usage: D3D11_USAGE_DEFAULT,
             BindFlags: bind,
             CPUAccessFlags: 0,
@@ -606,14 +753,21 @@ pub(super) unsafe fn tex2d(g: &Gpu, w: u32, h: u32, mips: u32, fmt: DXGI_FORMAT,
     t.ok_or_else(fail)
 }
 
-pub(super) unsafe fn rtv_mip(g: &Gpu, t: &ID3D11Texture2D, fmt: DXGI_FORMAT, mip: u32) -> R<ID3D11RenderTargetView> {
+pub(super) unsafe fn rtv_mip(
+    g: &Gpu,
+    t: &ID3D11Texture2D,
+    fmt: DXGI_FORMAT,
+    mip: u32,
+) -> R<ID3D11RenderTargetView> {
     let mut v = None;
     g.dev.CreateRenderTargetView(
         t,
         Some(&D3D11_RENDER_TARGET_VIEW_DESC {
             Format: fmt,
             ViewDimension: D3D11_RTV_DIMENSION_TEXTURE2D,
-            Anonymous: D3D11_RENDER_TARGET_VIEW_DESC_0 { Texture2D: D3D11_TEX2D_RTV { MipSlice: mip } },
+            Anonymous: D3D11_RENDER_TARGET_VIEW_DESC_0 {
+                Texture2D: D3D11_TEX2D_RTV { MipSlice: mip },
+            },
         }),
         Some(&mut v),
     )?;
@@ -622,18 +776,36 @@ pub(super) unsafe fn rtv_mip(g: &Gpu, t: &ID3D11Texture2D, fmt: DXGI_FORMAT, mip
 
 /// A private BGRA render target of `w` x `h` px (what a swap chain's buffer is, for the measurements that draw without a window).
 pub(super) unsafe fn offscreen_target(g: &Gpu, w: u32, h: u32) -> R<ID3D11RenderTargetView> {
-    let t = tex2d(g, w, h, 1, DXGI_FORMAT_B8G8R8A8_UNORM, D3D11_BIND_RENDER_TARGET.0 as u32)?;
+    let t = tex2d(
+        g,
+        w,
+        h,
+        1,
+        DXGI_FORMAT_B8G8R8A8_UNORM,
+        D3D11_BIND_RENDER_TARGET.0 as u32,
+    )?;
     rtv_mip(g, &t, DXGI_FORMAT_B8G8R8A8_UNORM, 0)
 }
 
-unsafe fn srv_mip(g: &Gpu, t: &ID3D11Texture2D, fmt: DXGI_FORMAT, mip: u32, count: u32) -> R<ID3D11ShaderResourceView> {
+unsafe fn srv_mip(
+    g: &Gpu,
+    t: &ID3D11Texture2D,
+    fmt: DXGI_FORMAT,
+    mip: u32,
+    count: u32,
+) -> R<ID3D11ShaderResourceView> {
     let mut v = None;
     g.dev.CreateShaderResourceView(
         t,
         Some(&D3D11_SHADER_RESOURCE_VIEW_DESC {
             Format: fmt,
             ViewDimension: D3D_SRV_DIMENSION_TEXTURE2D,
-            Anonymous: D3D11_SHADER_RESOURCE_VIEW_DESC_0 { Texture2D: D3D11_TEX2D_SRV { MostDetailedMip: mip, MipLevels: count } },
+            Anonymous: D3D11_SHADER_RESOURCE_VIEW_DESC_0 {
+                Texture2D: D3D11_TEX2D_SRV {
+                    MostDetailedMip: mip,
+                    MipLevels: count,
+                },
+            },
         }),
         Some(&mut v),
     )?;
@@ -679,24 +851,57 @@ pub(super) struct Source {
 
 impl Source {
     pub(super) unsafe fn new(g: &Gpu, w: u32, h: u32, data: Option<&[u8]>) -> R<Source> {
-        let tex = tex2d(g, w, h, 1, DXGI_FORMAT_B8G8R8A8_UNORM, D3D11_BIND_SHADER_RESOURCE.0 as u32)?;
+        let tex = tex2d(
+            g,
+            w,
+            h,
+            1,
+            DXGI_FORMAT_B8G8R8A8_UNORM,
+            D3D11_BIND_SHADER_RESOURCE.0 as u32,
+        )?;
         if let Some(d) = data {
-            g.ctx.UpdateSubresource(&tex, 0, None, d.as_ptr() as *const c_void, w * 4, 0);
+            g.ctx
+                .UpdateSubresource(&tex, 0, None, d.as_ptr() as *const c_void, w * 4, 0);
         }
         let srv = srv_mip(g, &tex, DXGI_FORMAT_B8G8R8A8_UNORM, 0, 1)?;
-        Ok(Source { tex, srv, w, h, hdr: None, rotation: Rotation::Identity })
+        Ok(Source {
+            tex,
+            srv,
+            w,
+            h,
+            hdr: None,
+            rotation: Rotation::Identity,
+        })
     }
 
     /// A mirror for an HDR desktop: the duplicated frames are copied in as they come (FP16), and the crop pass tone maps them.
     pub(super) unsafe fn new_hdr(g: &Gpu, w: u32, h: u32, sdr_white: f32) -> R<Source> {
-        let tex = tex2d(g, w, h, 1, DXGI_FORMAT_R16G16B16A16_FLOAT, D3D11_BIND_SHADER_RESOURCE.0 as u32)?;
+        let tex = tex2d(
+            g,
+            w,
+            h,
+            1,
+            DXGI_FORMAT_R16G16B16A16_FLOAT,
+            D3D11_BIND_SHADER_RESOURCE.0 as u32,
+        )?;
         let srv = srv_mip(g, &tex, DXGI_FORMAT_R16G16B16A16_FLOAT, 0, 1)?;
-        Ok(Source { tex, srv, w, h, hdr: Some(sdr_white), rotation: Rotation::Identity })
+        Ok(Source {
+            tex,
+            srv,
+            w,
+            h,
+            hdr: Some(sdr_white),
+            rotation: Rotation::Identity,
+        })
     }
 
     /// Upright desktop dimensions in pixels (swapped when rotated 90 or 270 degrees).
     pub(super) fn desktop_size(&self) -> (u32, u32) {
-        if self.rotation.swaps_axes() { (self.h, self.w) } else { (self.w, self.h) }
+        if self.rotation.swaps_axes() {
+            (self.h, self.w)
+        } else {
+            (self.w, self.h)
+        }
     }
 }
 
@@ -744,14 +949,23 @@ impl Region {
         let (rw, rh) = region_size(w, h, pad);
         // levels as in the experiment (nine), fewer only if the texture is too small for them
         let levels = MAX_LEVELS.min(32 - rw.min(rh).leading_zeros());
-        let tex = tex2d(g, rw, rh, levels, fmt, (D3D11_BIND_RENDER_TARGET.0 | D3D11_BIND_SHADER_RESOURCE.0) as u32)?;
+        let tex = tex2d(
+            g,
+            rw,
+            rh,
+            levels,
+            fmt,
+            (D3D11_BIND_RENDER_TARGET.0 | D3D11_BIND_SHADER_RESOURCE.0) as u32,
+        )?;
         let (mut rtv, mut srv) = (vec![], vec![]);
         for m in 0..levels {
             rtv.push(rtv_mip(g, &tex, fmt, m)?);
             srv.push(srv_mip(g, &tex, fmt, m, 1)?);
         }
         let full_srv = srv_mip(g, &tex, fmt, 0, levels)?;
-        let guard_level = (0..levels).find(|&l| (rw >> l) <= GUARD_WIDTH).unwrap_or(levels - 1);
+        let guard_level = (0..levels)
+            .find(|&l| (rw >> l) <= GUARD_WIDTH)
+            .unwrap_or(levels - 1);
         let mut d = D3D11_TEXTURE2D_DESC::default();
         tex.GetDesc(&mut d);
         d.Width = (rw >> guard_level).max(1);
@@ -764,7 +978,18 @@ impl Region {
         let mut st = None;
         g.dev.CreateTexture2D(&d, None, Some(&mut st))?;
         let staging = st.ok_or_else(fail)?;
-        Ok(Region { w: rw, h: rh, pad, levels, tex, rtv, srv, full_srv, guard_level, staging })
+        Ok(Region {
+            w: rw,
+            h: rh,
+            pad,
+            levels,
+            tex,
+            rtv,
+            srv,
+            full_srv,
+            guard_level,
+            staging,
+        })
     }
 
     /// Whether this region is the right one for a glass of this size, or has to be allocated again.
@@ -780,14 +1005,19 @@ impl Region {
     /// brightness are both about `glass`: one definition of "the texels under the glass" (`fingerprint_texels`, `luma::glass_texels`).
     pub(super) unsafe fn read_back(&self, g: &Gpu, glass: [f32; 4]) -> R<Readback> {
         let l = self.guard_level;
-        g.ctx.CopySubresourceRegion(&self.staging, 0, 0, 0, 0, &self.tex, l, None);
+        g.ctx
+            .CopySubresourceRegion(&self.staging, 0, 0, 0, 0, &self.tex, l, None);
         let mut m = D3D11_MAPPED_SUBRESOURCE::default();
-        g.ctx.Map(&self.staging, 0, D3D11_MAP_READ, 0, Some(&mut m))?;
+        g.ctx
+            .Map(&self.staging, 0, D3D11_MAP_READ, 0, Some(&mut m))?;
         let (lw, lh) = ((self.w >> l).max(1), (self.h >> l).max(1));
         let (x0, x1, y0, y1) = fingerprint_texels(glass, self.pad, l, (lw, lh));
         let mut h: u64 = 0xcbf2_9ce4_8422_2325;
         for y in y0..y1 {
-            let row = std::slice::from_raw_parts((m.pData as *const u8).add((y * m.RowPitch) as usize + (x0 * 4) as usize), ((x1 - x0) * 4) as usize);
+            let row = std::slice::from_raw_parts(
+                (m.pData as *const u8).add((y * m.RowPitch) as usize + (x0 * 4) as usize),
+                ((x1 - x0) * 4) as usize,
+            );
             let (words, _) = row.as_chunks::<4>();
             for px in words {
                 h = (h ^ u32::from_le_bytes(*px) as u64).wrapping_mul(0x0100_0000_01b3);
@@ -798,7 +1028,11 @@ impl Region {
         let pitch = m.RowPitch as usize;
         let luma = if rect.2 > rect.0 && rect.3 > rect.1 {
             let len = pitch * (rect.3 as usize - 1) + rect.2 as usize * 4;
-            luma::mean_luma(std::slice::from_raw_parts(m.pData as *const u8, len), pitch, rect)
+            luma::mean_luma(
+                std::slice::from_raw_parts(m.pData as *const u8, len),
+                pitch,
+                rect,
+            )
         } else {
             None
         };
@@ -825,7 +1059,12 @@ pub(super) struct Readback {
 /// The texels of pyramid level `level` (of `size` texels) the loop guard hashes for a glass at `glass` (x, y, w, h in window px, the
 /// region's origin being `pad` px up and left of the window): the glass and its padding, rounded out to whole texels, as `x0..x1`,
 /// `y0..y1`. For a glass that is the whole window this starts at 0 and is the rectangle the guard always hashed.
-pub(super) fn fingerprint_texels(glass: [f32; 4], pad: u32, level: u32, size: (u32, u32)) -> (u32, u32, u32, u32) {
+pub(super) fn fingerprint_texels(
+    glass: [f32; 4],
+    pad: u32,
+    level: u32,
+    size: (u32, u32),
+) -> (u32, u32, u32, u32) {
     let step = (1u32 << level) as f32;
     // window px x is region px x + pad; the glass's padded area starts at x - pad, which is region px x
     let span = |start: f32, len: f32, full: u32| {
@@ -874,18 +1113,32 @@ impl Prepared {
     pub(super) fn set_effects(&mut self, effects: super::GlassEffects, _scale: f32) {
         self.cb.rim_edge = effects.rim_edges;
         self.cb.clip = effects.clip_rect.unwrap_or([-1.0; 4]);
-        self.cb.effect = [effects.opacity, effects.acrylic, effects.blur_under, effects.blur_under_dark];
+        self.cb.effect = [
+            effects.opacity,
+            effects.acrylic,
+            effects.blur_under,
+            effects.blur_under_dark,
+        ];
     }
 }
 
 /// A draw for a backdrop that is still the one `prep` last put into the region (only the lenses moved): the constant buffer, without
 /// the copy and the pyramid passes.
 pub(super) fn reuse(region: &Region, src: &Source, geo: &Geometry, look: &Look) -> Prepared {
-    Prepared { cb: make_cb(geo, look, src.desktop_size(), region, false) }
+    Prepared {
+        cb: make_cb(geo, look, src.desktop_size(), region, false),
+    }
 }
 
 /// Passes 1 and 2: copy the glass rectangle plus padding out of the source, then build the blur pyramid.
-pub(super) unsafe fn prep(r: &Renderer, region: &Region, src: &Source, geo: &Geometry, look: &Look, check: bool) -> Prepared {
+pub(super) unsafe fn prep(
+    r: &Renderer,
+    region: &Region,
+    src: &Source,
+    geo: &Geometry,
+    look: &Look,
+    check: bool,
+) -> Prepared {
     prep_with(r, region, src, &[], geo, look, check)
 }
 
@@ -893,34 +1146,81 @@ pub(super) unsafe fn prep(r: &Renderer, region: &Region, src: &Source, geo: &Geo
 /// region (x0, y0, x1, y1, region px) that lies on that monitor. `origin` is the window in its own monitor's px, `pad` the region's
 /// padding, `delta` the other monitor's top left minus this one's (desktop px, the same unit on every monitor), `src` the other
 /// picture's size. `None` when the region does not reach that monitor.
-pub(super) fn other_monitor_crop(origin: (i32, i32), pad: u32, region: (u32, u32), delta: (i32, i32), src: (u32, u32)) -> Option<([f32; 2], [u32; 4])> {
+pub(super) fn other_monitor_crop(
+    origin: (i32, i32),
+    pad: u32,
+    region: (u32, u32),
+    delta: (i32, i32),
+    src: (u32, u32),
+) -> Option<([f32; 2], [u32; 4])> {
     // region px (0, 0) is this monitor's px (origin - pad); in the other monitor's px that is (origin - pad - delta)
-    let (ox, oy) = (origin.0 - pad as i32 - delta.0, origin.1 - pad as i32 - delta.1);
+    let (ox, oy) = (
+        origin.0 - pad as i32 - delta.0,
+        origin.1 - pad as i32 - delta.1,
+    );
     let x0 = (-ox).clamp(0, region.0 as i32);
     let y0 = (-oy).clamp(0, region.1 as i32);
     let x1 = (src.0 as i32 - ox).clamp(0, region.0 as i32);
     let y1 = (src.1 as i32 - oy).clamp(0, region.1 as i32);
-    (x1 > x0 && y1 > y0).then_some(([ox as f32, oy as f32], [x0 as u32, y0 as u32, x1 as u32, y1 as u32]))
+    (x1 > x0 && y1 > y0).then_some((
+        [ox as f32, oy as f32],
+        [x0 as u32, y0 as u32, x1 as u32, y1 as u32],
+    ))
 }
 
 /// [`prep`], with the part of the region that lies on other monitors copied out of THEIR pictures (issue 383: a window across two
 /// monitors had glass on one half only, and the backdrop jumped to the other monitor's when the window's middle crossed over). `extra`
 /// are those pictures with their top left minus this monitor's, desktop px.
-pub(super) unsafe fn prep_with(r: &Renderer, region: &Region, src: &Source, extra: &[(&Source, (i32, i32))], geo: &Geometry, look: &Look, check: bool) -> Prepared {
+pub(super) unsafe fn prep_with(
+    r: &Renderer,
+    region: &Region,
+    src: &Source,
+    extra: &[(&Source, (i32, i32))],
+    geo: &Geometry,
+    look: &Look,
+    check: bool,
+) -> Prepared {
     let mut cb = make_cb(geo, look, src.desktop_size(), region, check);
     mark_source(&mut cb, src);
-    r.pass(&r.ps_crop, &region.rtv[0], region.w, region.h, &src.srv, &cb);
+    r.pass(
+        &r.ps_crop,
+        &region.rtv[0],
+        region.w,
+        region.h,
+        &src.srv,
+        &cb,
+    );
     if !extra.is_empty() {
         let c = &r.g.ctx;
         for (other, delta) in extra {
             let (ow, oh) = other.desktop_size();
-            let Some((reg, [x0, y0, x1, y1])) = other_monitor_crop(geo.origin, region.pad, (region.w, region.h), *delta, (ow, oh)) else { continue };
+            let Some((reg, [x0, y0, x1, y1])) = other_monitor_crop(
+                geo.origin,
+                region.pad,
+                (region.w, region.h),
+                *delta,
+                (ow, oh),
+            ) else {
+                continue;
+            };
             let mut ocb = cb;
             ocb.reg = [reg[0], reg[1], ow as f32, oh as f32];
             mark_source(&mut ocb, other);
             c.RSSetState(&r.scissor);
-            c.RSSetScissorRects(Some(&[RECT { left: x0 as i32, top: y0 as i32, right: x1 as i32, bottom: y1 as i32 }]));
-            r.pass(&r.ps_crop, &region.rtv[0], region.w, region.h, &other.srv, &ocb);
+            c.RSSetScissorRects(Some(&[RECT {
+                left: x0 as i32,
+                top: y0 as i32,
+                right: x1 as i32,
+                bottom: y1 as i32,
+            }]));
+            r.pass(
+                &r.ps_crop,
+                &region.rtv[0],
+                region.w,
+                region.h,
+                &other.srv,
+                &ocb,
+            );
         }
         c.RSSetState(None);
     }
@@ -934,7 +1234,13 @@ pub(super) unsafe fn prep_with(r: &Renderer, region: &Region, src: &Source, extr
 }
 
 /// Pass 3: the glass into `rtv`, which is `geo.w` x `geo.h`.
-pub(super) unsafe fn glass_pass(r: &Renderer, region: &Region, p: &Prepared, geo: &Geometry, rtv: &ID3D11RenderTargetView) {
+pub(super) unsafe fn glass_pass(
+    r: &Renderer,
+    region: &Region,
+    p: &Prepared,
+    geo: &Geometry,
+    rtv: &ID3D11RenderTargetView,
+) {
     r.pass(&r.ps_glass, rtv, geo.w, geo.h, &region.full_srv, &p.cb);
     r.unbind();
 }
@@ -944,7 +1250,13 @@ pub(super) unsafe fn glass_pass(r: &Renderer, region: &Region, p: &Prepared, geo
 // ---------------------------------------------------------------------------------------------------------------------------------
 
 /// Copy a whole texture into a staging texture and return the bytes, `bpp` bytes per pixel, tightly packed.
-pub(super) unsafe fn readback(g: &Gpu, tex: &ID3D11Texture2D, w: u32, h: u32, bpp: u32) -> R<Vec<u8>> {
+pub(super) unsafe fn readback(
+    g: &Gpu,
+    tex: &ID3D11Texture2D,
+    w: u32,
+    h: u32,
+    bpp: u32,
+) -> R<Vec<u8>> {
     let mut d = D3D11_TEXTURE2D_DESC::default();
     tex.GetDesc(&mut d);
     d.Usage = D3D11_USAGE_STAGING;
@@ -959,7 +1271,10 @@ pub(super) unsafe fn readback(g: &Gpu, tex: &ID3D11Texture2D, w: u32, h: u32, bp
     g.ctx.Map(&st, 0, D3D11_MAP_READ, 0, Some(&mut m))?;
     let mut out = Vec::with_capacity((w * h * bpp) as usize);
     for y in 0..h {
-        out.extend_from_slice(std::slice::from_raw_parts((m.pData as *const u8).add((y * m.RowPitch) as usize), (w * bpp) as usize));
+        out.extend_from_slice(std::slice::from_raw_parts(
+            (m.pData as *const u8).add((y * m.RowPitch) as usize),
+            (w * bpp) as usize,
+        ));
     }
     g.ctx.Unmap(&st, 0);
     Ok(out)
@@ -978,27 +1293,74 @@ pub(super) struct Opts {
 /// Draw the glass over a picture into a private texture. `src_bgra` is tightly packed BGRA8, `rect` the glass in picture px. Returns the
 /// glass's pixels, premultiplied BGRA, `rect` sized. `opts` is for the tests; the public function passes the shipped look and lets the
 /// hardware go first.
-pub(super) fn render(src_bgra: &[u8], src_w: u32, src_h: u32, rect: (i32, i32, u32, u32), radius_px: f32, scale: f32, opts: &Opts) -> Result<Vec<u8>, String> {
-    let mut v = render_frames(src_bgra, (src_w, src_h), &free_standing(rect, radius_px, scale), opts, &[LensList::default()])?;
+pub(super) fn render(
+    src_bgra: &[u8],
+    src_w: u32,
+    src_h: u32,
+    rect: (i32, i32, u32, u32),
+    radius_px: f32,
+    scale: f32,
+    opts: &Opts,
+) -> Result<Vec<u8>, String> {
+    let mut v = render_frames(
+        src_bgra,
+        (src_w, src_h),
+        &free_standing(rect, radius_px, scale),
+        opts,
+        &[LensList::default()],
+    )?;
     v.pop().ok_or_else(|| "no picture".to_string())
 }
 
 /// The geometry of a glass that cuts its own corners (the offscreen pictures; a window leaves that to the system).
 pub(super) fn free_standing(rect: (i32, i32, u32, u32), radius_px: f32, scale: f32) -> Geometry {
-    Geometry { w: rect.2, h: rect.3, origin: (rect.0, rect.1), scale, radius_px, cut_corners: true, shape: None, shadow: None }
+    Geometry {
+        w: rect.2,
+        h: rect.3,
+        origin: (rect.0, rect.1),
+        scale,
+        radius_px,
+        cut_corners: true,
+        shape: None,
+        shadow: None,
+    }
 }
 
 /// The same for several pictures of one glass that differ in their lenses only: the backdrop is prepared once and one device is made.
-pub(super) fn render_frames(src_bgra: &[u8], src: (u32, u32), geo: &Geometry, opts: &Opts, frames: &[LensList]) -> Result<Vec<Vec<u8>>, String> {
+pub(super) fn render_frames(
+    src_bgra: &[u8],
+    src: (u32, u32),
+    geo: &Geometry,
+    opts: &Opts,
+    frames: &[LensList],
+) -> Result<Vec<Vec<u8>>, String> {
     let (look, force_warp) = (&opts.look, opts.force_warp);
     let ((src_w, src_h), (w, h)) = (src, (geo.w, geo.h));
-    if src_w == 0 || src_h == 0 || w == 0 || h == 0 || src_w > OFFSCREEN_MAX || src_h > OFFSCREEN_MAX || w > OFFSCREEN_MAX || h > OFFSCREEN_MAX {
-        return Err(format!("picture {src_w}x{src_h} or rectangle {w}x{h} is empty or too large"));
+    if src_w == 0
+        || src_h == 0
+        || w == 0
+        || h == 0
+        || src_w > OFFSCREEN_MAX
+        || src_h > OFFSCREEN_MAX
+        || w > OFFSCREEN_MAX
+        || h > OFFSCREEN_MAX
+    {
+        return Err(format!(
+            "picture {src_w}x{src_h} or rectangle {w}x{h} is empty or too large"
+        ));
     }
     if src_bgra.len() as u64 != src_w as u64 * src_h as u64 * 4 {
-        return Err(format!("the picture has {} bytes, {src_w}x{src_h} BGRA needs {}", src_bgra.len(), src_w as u64 * src_h as u64 * 4));
+        return Err(format!(
+            "the picture has {} bytes, {src_w}x{src_h} BGRA needs {}",
+            src_bgra.len(),
+            src_w as u64 * src_h as u64 * 4
+        ));
     }
-    if !(geo.scale.is_finite() && geo.scale > 0.0 && geo.radius_px.is_finite() && geo.radius_px >= 0.0) {
+    if !(geo.scale.is_finite()
+        && geo.scale > 0.0
+        && geo.radius_px.is_finite()
+        && geo.radius_px >= 0.0)
+    {
         return Err("scale must be positive and the radius not negative".into());
     }
     unsafe {
@@ -1009,33 +1371,72 @@ pub(super) fn render_frames(src_bgra: &[u8], src: (u32, u32), geo: &Geometry, op
 
 /// A device and the compiled shaders for offscreen pictures: hardware if there is any (unless `force_warp`), else WARP.
 pub(super) unsafe fn offscreen_renderer(force_warp: bool) -> Result<Renderer, String> {
-    let gpu = Gpu::offscreen(force_warp).map_err(|e| format!("no D3D11 device, not even WARP: {e}"))?;
+    let gpu =
+        Gpu::offscreen(force_warp).map_err(|e| format!("no D3D11 device, not even WARP: {e}"))?;
     Renderer::new(gpu, true)
 }
 
 /// The drawing of `render` on a renderer the caller holds (arguments already checked), without lenses.
 #[cfg(test)]
-pub(super) unsafe fn render_on(r: &Renderer, src_bgra: &[u8], src_w: u32, src_h: u32, geo: &Geometry, look: &Look) -> Result<Vec<u8>, String> {
+pub(super) unsafe fn render_on(
+    r: &Renderer,
+    src_bgra: &[u8],
+    src_w: u32,
+    src_h: u32,
+    geo: &Geometry,
+    look: &Look,
+) -> Result<Vec<u8>, String> {
     render_on_lenses(r, src_bgra, src_w, src_h, geo, look, &LensList::default())
 }
 
 /// The same with lenses.
 #[cfg(test)]
-pub(super) unsafe fn render_on_lenses(r: &Renderer, src_bgra: &[u8], src_w: u32, src_h: u32, geo: &Geometry, look: &Look, lenses: &LensList) -> Result<Vec<u8>, String> {
-    let mut v = render_on_frames(r, src_bgra, src_w, src_h, geo, look, std::slice::from_ref(lenses))?;
+pub(super) unsafe fn render_on_lenses(
+    r: &Renderer,
+    src_bgra: &[u8],
+    src_w: u32,
+    src_h: u32,
+    geo: &Geometry,
+    look: &Look,
+    lenses: &LensList,
+) -> Result<Vec<u8>, String> {
+    let mut v = render_on_frames(
+        r,
+        src_bgra,
+        src_w,
+        src_h,
+        geo,
+        look,
+        std::slice::from_ref(lenses),
+    )?;
     v.pop().ok_or_else(|| "no picture".to_string())
 }
 
 /// One picture per entry of `frames`; the backdrop is copied and blurred once.
-pub(super) unsafe fn render_on_frames(r: &Renderer, src_bgra: &[u8], src_w: u32, src_h: u32, geo: &Geometry, look: &Look, frames: &[LensList]) -> Result<Vec<Vec<u8>>, String> {
+pub(super) unsafe fn render_on_frames(
+    r: &Renderer,
+    src_bgra: &[u8],
+    src_w: u32,
+    src_h: u32,
+    geo: &Geometry,
+    look: &Look,
+    frames: &[LensList],
+) -> Result<Vec<Vec<u8>>, String> {
     let (w, h, scale) = (geo.w, geo.h, geo.scale);
     {
         let e = |what: &'static str| move |er: windows::core::Error| format!("{what}: {er}");
         let src = Source::new(&r.g, src_w, src_h, Some(src_bgra)).map_err(e("source texture"))?;
         let region = Region::new(&r.g, w, h, region_pad(scale)).map_err(e("region texture"))?;
         let prepared = prep(r, &region, &src, geo, look, true);
-        let off = tex2d(&r.g, w, h, 1, DXGI_FORMAT_B8G8R8A8_UNORM, (D3D11_BIND_RENDER_TARGET.0 | D3D11_BIND_SHADER_RESOURCE.0) as u32)
-            .map_err(e("target texture"))?;
+        let off = tex2d(
+            &r.g,
+            w,
+            h,
+            1,
+            DXGI_FORMAT_B8G8R8A8_UNORM,
+            (D3D11_BIND_RENDER_TARGET.0 | D3D11_BIND_SHADER_RESOURCE.0) as u32,
+        )
+        .map_err(e("target texture"))?;
         let rtv = rtv_mip(&r.g, &off, DXGI_FORMAT_B8G8R8A8_UNORM, 0).map_err(e("target view"))?;
         let mut pictures = Vec::with_capacity(frames.len());
         for lenses in frames {

@@ -78,7 +78,11 @@ pub fn actions(kind: Kind, f: Facts) -> Vec<Act> {
             if f.has_program {
                 v.push(Act::Location);
             }
-            v.push(if f.pinned_start { Act::UnpinStart } else { Act::PinStart });
+            v.push(if f.pinned_start {
+                Act::UnpinStart
+            } else {
+                Act::PinStart
+            });
             v.push(Act::PinDock);
             v.push(Act::Uninstall);
             v
@@ -86,7 +90,11 @@ pub fn actions(kind: Kind, f: Facts) -> Vec<Act> {
         Kind::Program => {
             let mut v = vec![Act::Open, Act::Admin, Act::Location];
             if f.pin_start {
-                v.push(if f.pinned_start { Act::UnpinStart } else { Act::PinStart });
+                v.push(if f.pinned_start {
+                    Act::UnpinStart
+                } else {
+                    Act::PinStart
+                });
             }
             v.push(Act::CopyPath);
             v
@@ -94,7 +102,11 @@ pub fn actions(kind: Kind, f: Facts) -> Vec<Act> {
         Kind::File => {
             let mut v = vec![Act::Open, Act::OpenWith, Act::Location];
             if f.pin_start {
-                v.push(if f.pinned_start { Act::UnpinStart } else { Act::PinStart });
+                v.push(if f.pinned_start {
+                    Act::UnpinStart
+                } else {
+                    Act::PinStart
+                });
             }
             v.push(Act::CopyPath);
             v
@@ -102,7 +114,11 @@ pub fn actions(kind: Kind, f: Facts) -> Vec<Act> {
         Kind::Folder => {
             let mut v = vec![Act::Open, Act::Location];
             if f.pin_start {
-                v.push(if f.pinned_start { Act::UnpinStart } else { Act::PinStart });
+                v.push(if f.pinned_start {
+                    Act::UnpinStart
+                } else {
+                    Act::PinStart
+                });
             }
             v.push(Act::CopyPath);
             v
@@ -182,8 +198,24 @@ mod tests {
 
     #[test]
     fn opening_is_always_first_and_every_kind_has_it() {
-        for kind in [Kind::App, Kind::Program, Kind::File, Kind::Folder, Kind::Link, Kind::Web, Kind::Setting, Kind::StartMain] {
-            for f in [Facts::default(), Facts { has_program: true, pinned_start: true, pin_start: true }] {
+        for kind in [
+            Kind::App,
+            Kind::Program,
+            Kind::File,
+            Kind::Folder,
+            Kind::Link,
+            Kind::Web,
+            Kind::Setting,
+            Kind::StartMain,
+        ] {
+            for f in [
+                Facts::default(),
+                Facts {
+                    has_program: true,
+                    pinned_start: true,
+                    pin_start: true,
+                },
+            ] {
                 let a = actions(kind, f);
                 assert_eq!(a[0], Act::Open, "{kind:?}");
                 let unique: std::collections::HashSet<Act> = a.iter().copied().collect();
@@ -194,46 +226,138 @@ mod tests {
 
     #[test]
     fn an_app_offers_its_folder_only_when_it_has_a_program_and_pins_by_what_it_is_now() {
-        let classic = actions(Kind::App, Facts { has_program: true, pinned_start: false, ..Default::default() });
-        assert_eq!(classic, [Act::Open, Act::Admin, Act::Location, Act::PinStart, Act::PinDock, Act::Uninstall]);
-        let packaged = actions(Kind::App, Facts { has_program: false, pinned_start: true, ..Default::default() });
-        assert_eq!(packaged, [Act::Open, Act::Admin, Act::UnpinStart, Act::PinDock, Act::Uninstall]);
+        let classic = actions(
+            Kind::App,
+            Facts {
+                has_program: true,
+                pinned_start: false,
+                ..Default::default()
+            },
+        );
+        assert_eq!(
+            classic,
+            [
+                Act::Open,
+                Act::Admin,
+                Act::Location,
+                Act::PinStart,
+                Act::PinDock,
+                Act::Uninstall
+            ]
+        );
+        let packaged = actions(
+            Kind::App,
+            Facts {
+                has_program: false,
+                pinned_start: true,
+                ..Default::default()
+            },
+        );
+        assert_eq!(
+            packaged,
+            [
+                Act::Open,
+                Act::Admin,
+                Act::UnpinStart,
+                Act::PinDock,
+                Act::Uninstall
+            ]
+        );
         // removal is last, and apart
         assert_eq!(*classic.last().unwrap(), Act::Uninstall);
         assert!(starts_group(&classic, classic.len() - 1));
         // the pins begin a group; the second pin row does not begin another
         assert!(starts_group(&classic, 3) && !starts_group(&classic, 4));
-        assert!(!starts_group(&classic, 0) && !starts_group(&classic, 1) && !starts_group(&classic, 2));
+        assert!(
+            !starts_group(&classic, 0) && !starts_group(&classic, 1) && !starts_group(&classic, 2)
+        );
     }
 
     #[test]
     fn files_folders_and_links() {
-        assert_eq!(actions(Kind::File, Facts::default()), [Act::Open, Act::OpenWith, Act::Location, Act::CopyPath]);
+        assert_eq!(
+            actions(Kind::File, Facts::default()),
+            [Act::Open, Act::OpenWith, Act::Location, Act::CopyPath]
+        );
         // a program file is started (also as administrator), never "opened with"
-        assert_eq!(actions(Kind::Program, Facts::default()), [Act::Open, Act::Admin, Act::Location, Act::CopyPath]);
-        assert!(is_program_ext("exe") && is_program_ext("cmd") && is_program_ext("bat") && is_program_ext("com"));
-        assert!(!is_program_ext("txt") && !is_program_ext("") && !is_program_ext("lnk") && !is_program_ext("msi"));
-        assert_eq!(actions(Kind::Folder, Facts::default()), [Act::Open, Act::Location, Act::CopyPath]);
-        assert_eq!(actions(Kind::Link, Facts::default()), [Act::Open, Act::CopyLink]);
+        assert_eq!(
+            actions(Kind::Program, Facts::default()),
+            [Act::Open, Act::Admin, Act::Location, Act::CopyPath]
+        );
+        assert!(
+            is_program_ext("exe")
+                && is_program_ext("cmd")
+                && is_program_ext("bat")
+                && is_program_ext("com")
+        );
+        assert!(
+            !is_program_ext("txt")
+                && !is_program_ext("")
+                && !is_program_ext("lnk")
+                && !is_program_ext("msi")
+        );
+        assert_eq!(
+            actions(Kind::Folder, Facts::default()),
+            [Act::Open, Act::Location, Act::CopyPath]
+        );
+        assert_eq!(
+            actions(Kind::Link, Facts::default()),
+            [Act::Open, Act::CopyLink]
+        );
         for kind in [Kind::Web, Kind::Setting, Kind::StartMain] {
             assert_eq!(actions(kind, Facts::default()), [Act::Open]);
         }
         let file = actions(Kind::File, Facts::default());
-        assert!((0..file.len()).all(|i| !starts_group(&file, i)), "nothing lasting among a file's actions");
+        assert!(
+            (0..file.len()).all(|i| !starts_group(&file, i)),
+            "nothing lasting among a file's actions"
+        );
         // a file or program that is an installed app can be pinned in Start as that app, and then the pin row begins a group
-        let pinned_file = Facts { pin_start: true, pinned_start: true, ..Default::default() };
-        assert_eq!(actions(Kind::Program, pinned_file), [Act::Open, Act::Admin, Act::Location, Act::UnpinStart, Act::CopyPath]);
-        assert_eq!(actions(Kind::File, pinned_file), [Act::Open, Act::OpenWith, Act::Location, Act::UnpinStart, Act::CopyPath]);
-        assert_eq!(actions(Kind::Folder, pinned_file), [Act::Open, Act::Location, Act::UnpinStart, Act::CopyPath]);
+        let pinned_file = Facts {
+            pin_start: true,
+            pinned_start: true,
+            ..Default::default()
+        };
+        assert_eq!(
+            actions(Kind::Program, pinned_file),
+            [
+                Act::Open,
+                Act::Admin,
+                Act::Location,
+                Act::UnpinStart,
+                Act::CopyPath
+            ]
+        );
+        assert_eq!(
+            actions(Kind::File, pinned_file),
+            [
+                Act::Open,
+                Act::OpenWith,
+                Act::Location,
+                Act::UnpinStart,
+                Act::CopyPath
+            ]
+        );
+        assert_eq!(
+            actions(Kind::Folder, pinned_file),
+            [Act::Open, Act::Location, Act::UnpinStart, Act::CopyPath]
+        );
         assert!(starts_group(&actions(Kind::File, pinned_file), 3));
-        let unpinned_file = Facts { pin_start: true, ..Default::default() };
+        let unpinned_file = Facts {
+            pin_start: true,
+            ..Default::default()
+        };
         assert_eq!(actions(Kind::File, unpinned_file)[3], Act::PinStart);
     }
 
     #[test]
     fn enter_with_the_modifier_keys_is_the_three_ways_of_opening() {
         assert_eq!(enter_act(false, false), Act::Open);
-        assert_eq!(enter_act(false, true), Act::Open, "Shift alone is nothing special");
+        assert_eq!(
+            enter_act(false, true),
+            Act::Open,
+            "Shift alone is nothing special"
+        );
         assert_eq!(enter_act(true, false), Act::Location);
         assert_eq!(enter_act(true, true), Act::Admin);
         // and the pane writes exactly those keys beside those actions
@@ -246,7 +370,11 @@ mod tests {
     #[test]
     fn the_jump_list_is_cut_to_a_glance_and_no_heading_stands_over_nothing() {
         assert_eq!(jump_shown(&[2, 3], 7), [2, 3]);
-        assert_eq!(jump_shown(&[4, 10, 5], 7), [4, 3, 0], "the third section has no line left");
+        assert_eq!(
+            jump_shown(&[4, 10, 5], 7),
+            [4, 3, 0],
+            "the third section has no line left"
+        );
         assert_eq!(jump_shown(&[10], 7), [7]);
         assert_eq!(jump_shown(&[], 7), Vec::<usize>::new());
         assert_eq!(jump_shown(&[0, 2], 7), [0, 2]);
@@ -259,7 +387,11 @@ mod tests {
         assert_eq!(jump_order(5, Some(3)), [3, 4, 0, 1, 2]);
         assert_eq!(jump_order(3, None), [0, 1, 2]);
         assert_eq!(jump_order(2, Some(0)), [0, 1], "only tasks");
-        assert_eq!(jump_order(2, Some(9)), [0, 1], "an index past the end is no tasks");
+        assert_eq!(
+            jump_order(2, Some(9)),
+            [0, 1],
+            "an index past the end is no tasks"
+        );
         assert_eq!(jump_order(0, None), Vec::<usize>::new());
     }
 
@@ -268,14 +400,21 @@ mod tests {
         assert_eq!(step(0, false, 4), 1);
         assert_eq!(step(3, false, 4), 0);
         assert_eq!(step(0, true, 4), 3);
-        assert_eq!(step(9, true, 4), 2, "a cursor past the end (the rows became fewer) counts from the last row");
+        assert_eq!(
+            step(9, true, 4),
+            2,
+            "a cursor past the end (the rows became fewer) counts from the last row"
+        );
         assert_eq!(step(0, false, 0), 0);
     }
 
     #[test]
     fn the_list_and_the_pane_share_the_panels_width() {
         let pane = super::super::startpage::PANEL_W - LIST_W;
-        assert!(pane >= 320.0, "room for an action with its keys beside it: {pane}");
+        assert!(
+            pane >= 320.0,
+            "room for an action with its keys beside it: {pane}"
+        );
         assert!(LIST_W >= 260.0, "room for a result's name");
     }
 }

@@ -47,16 +47,26 @@ pub fn decide(text: &str, places: &[PathBuf], exists: &dyn Fn(&Path) -> bool) ->
         return Intent::Neither;
     }
     let readings = split_command(t);
-    if readings.is_empty() { Intent::Neither } else { Intent::Command(readings) }
+    if readings.is_empty() {
+        Intent::Neither
+    } else {
+        Intent::Command(readings)
+    }
 }
 
 /// `https://example.com`, `mailto:x`-style text is never a program. (The field has no web behaviour of its own: such text goes the
 /// way every other missing path goes.)
 pub fn looks_like_url(t: &str) -> bool {
     let first = t.split_whitespace().next().unwrap_or("");
-    let Some(i) = first.find("://") else { return false };
+    let Some(i) = first.find("://") else {
+        return false;
+    };
     let scheme = &first[..i];
-    scheme.len() >= 2 && scheme.starts_with(|c: char| c.is_ascii_alphabetic()) && scheme.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
+    scheme.len() >= 2
+        && scheme.starts_with(|c: char| c.is_ascii_alphabetic())
+        && scheme
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
 }
 
 /// How the shell is asked for a target: an address it hands to its protocol handler, or an item of its namespace.
@@ -72,7 +82,14 @@ pub struct Launch<'a> {
 /// What the shell should be given for `target` (issue 2203: the links in Settings did nothing).
 pub fn launch(target: &Path) -> Launch<'_> {
     let address = looks_like_url(&target.to_string_lossy());
-    Launch { address, dir: if address { None } else { target.parent().filter(|p| !p.as_os_str().is_empty()) } }
+    Launch {
+        address,
+        dir: if address {
+            None
+        } else {
+            target.parent().filter(|p| !p.as_os_str().is_empty())
+        },
+    }
 }
 
 /// Text that can only be a place, so the field may go there at once without asking the disk whether anything is there: a
@@ -103,7 +120,10 @@ fn is_single_token(raw: &str) -> bool {
     if !raw.contains(char::is_whitespace) {
         return true;
     }
-    raw.len() >= 2 && raw.starts_with('"') && raw.ends_with('"') && !raw[1..raw.len() - 1].contains('"')
+    raw.len() >= 2
+        && raw.starts_with('"')
+        && raw.ends_with('"')
+        && !raw[1..raw.len() - 1].contains('"')
 }
 
 /// The path with `.` and `..` folded away by reading it, without asking the disk (a `..` after a folder name removes that name; a
@@ -111,7 +131,9 @@ fn is_single_token(raw: &str) -> bool {
 /// they are: Windows takes those literally.
 pub fn normalize_lexical(p: &Path) -> PathBuf {
     use std::path::Component;
-    if p.components().any(|c| matches!(c, Component::Prefix(pc) if pc.kind().is_verbatim())) {
+    if p.components()
+        .any(|c| matches!(c, Component::Prefix(pc) if pc.kind().is_verbatim()))
+    {
         return p.to_path_buf();
     }
     let mut out: Vec<Component> = Vec::new();
@@ -128,7 +150,11 @@ pub fn normalize_lexical(p: &Path) -> PathBuf {
             _ => out.push(c),
         }
     }
-    if out.is_empty() { PathBuf::from(".") } else { out.iter().collect() }
+    if out.is_empty() {
+        PathBuf::from(".")
+    } else {
+        out.iter().collect()
+    }
 }
 
 /// Splits typed text into the program and its arguments.
@@ -150,12 +176,22 @@ pub fn split_command(text: &str) -> Vec<CommandLine> {
             None => (rest, ""),
         };
         let program = program.trim();
-        return if program.is_empty() { Vec::new() } else { vec![CommandLine { program: program.to_string(), args: args.to_string() }] };
+        return if program.is_empty() {
+            Vec::new()
+        } else {
+            vec![CommandLine {
+                program: program.to_string(),
+                args: args.to_string(),
+            }]
+        };
     }
     let mut out = Vec::new();
     let mut push = |end: usize| {
         let (program, args) = (&t[..end], t[end..].trim_start());
-        out.push(CommandLine { program: program.to_string(), args: args.to_string() });
+        out.push(CommandLine {
+            program: program.to_string(),
+            args: args.to_string(),
+        });
     };
     let first_end = t.find(char::is_whitespace).unwrap_or(t.len());
     push(first_end);
@@ -164,11 +200,15 @@ pub fn split_command(text: &str) -> Vec<CommandLine> {
         while let Some(off) = t[at..].find(char::is_whitespace) {
             let sp = at + off;
             // a run of spaces counts as one boundary
-            let next = t[sp..].find(|c: char| !c.is_whitespace()).map_or(t.len(), |n| sp + n);
+            let next = t[sp..]
+                .find(|c: char| !c.is_whitespace())
+                .map_or(t.len(), |n| sp + n);
             if next >= t.len() {
                 break;
             }
-            let end = t[next..].find(char::is_whitespace).map_or(t.len(), |n| next + n);
+            let end = t[next..]
+                .find(char::is_whitespace)
+                .map_or(t.len(), |n| next + n);
             if end > first_end {
                 push(end);
             }
@@ -209,7 +249,11 @@ pub fn candidate_names(program: &str) -> Vec<String> {
 /// The key under `App Paths` for a program name: `wt` -> `wt.exe` (the registry lists programs by their `.exe` name).
 pub fn app_paths_name(program: &str) -> String {
     let lower = program.to_ascii_lowercase();
-    if lower.ends_with(".exe") { program.to_string() } else { format!("{program}.exe") }
+    if lower.ends_with(".exe") {
+        program.to_string()
+    } else {
+        format!("{program}.exe")
+    }
 }
 
 /// `~`, `~\…` and `~/…` with the `~` replaced by `home` (the user's folder), as shells read them (issue 212); `None` for any other text
@@ -270,14 +314,19 @@ pub fn root_on_home_drive(s: &str, home_drive: &str) -> String {
 /// anything else (a relative name, `ftp://…`, `shell:…`, an alias) comes back as it was. Nothing is read from the disk.
 pub fn tidy_typed_path(s: &str) -> String {
     let b = s.as_bytes();
-    let drive = b.len() >= 2 && b[0].is_ascii_alphabetic() && b[1] == b':' && !s[2..].starts_with("//");
+    let drive =
+        b.len() >= 2 && b[0].is_ascii_alphabetic() && b[1] == b':' && !s[2..].starts_with("//");
     let unc = (s.starts_with(r"\\") || s.starts_with("//")) && !s.contains("://");
     if !drive && !unc {
         return s.to_string();
     }
     let flipped = s.replace('/', r"\");
     // separators run together become one, except the two that start a `\\server` path
-    let (head, rest) = if unc { (r"\\", &flipped[2..]) } else { ("", flipped.as_str()) };
+    let (head, rest) = if unc {
+        (r"\\", &flipped[2..])
+    } else {
+        ("", flipped.as_str())
+    };
     let mut out = String::with_capacity(s.len());
     out.push_str(head);
     let mut last_sep = unc;
@@ -304,7 +353,12 @@ mod tests {
     /// Issue 2203: a link in Settings did nothing. An address is no shell item and has no folder.
     #[test]
     fn an_address_is_launched_as_an_address() {
-        for url in ["https://github.com/gelenmedya/rustyfiles", "https://rustyfiles.com", "ms-windows-store://pdp/?ProductId=9N240DPGLG00", "ftp://host:21/DCIM"] {
+        for url in [
+            "https://github.com/gelenmedya/rustyfiles",
+            "https://rustyfiles.com",
+            "ms-windows-store://pdp/?ProductId=9N240DPGLG00",
+            "ftp://host:21/DCIM",
+        ] {
             let l = launch(Path::new(url));
             assert_eq!(l.dir, None, "{url}");
             assert!(l.address, "{url}");
@@ -323,9 +377,18 @@ mod tests {
     fn a_tilde_at_the_start_is_the_users_folder() {
         let home = r"C:\Users\ada";
         assert_eq!(super::expand_home("~", home).as_deref(), Some(home));
-        assert_eq!(super::expand_home(r"~\Downloads", home).as_deref(), Some(r"C:\Users\ada\Downloads"));
-        assert_eq!(super::expand_home("~/Desktop", home).as_deref(), Some(r"C:\Users\ada/Desktop"));
-        assert_eq!(super::expand_home(r"~\", r"C:\Users\ada\").as_deref(), Some(r"C:\Users\ada\"));
+        assert_eq!(
+            super::expand_home(r"~\Downloads", home).as_deref(),
+            Some(r"C:\Users\ada\Downloads")
+        );
+        assert_eq!(
+            super::expand_home("~/Desktop", home).as_deref(),
+            Some(r"C:\Users\ada/Desktop")
+        );
+        assert_eq!(
+            super::expand_home(r"~\", r"C:\Users\ada\").as_deref(),
+            Some(r"C:\Users\ada\")
+        );
         // not a home folder: another user's, a short name, a name that only starts with the sign, no home known
         for t in ["~ada", r"C:\PROGRA~1", "x~", "~.txt"] {
             assert_eq!(super::expand_home(t, home), None, "{t}");
@@ -336,27 +399,45 @@ mod tests {
     use super::*;
 
     fn cl(p: &str, a: &str) -> CommandLine {
-        CommandLine { program: p.into(), args: a.into() }
+        CommandLine {
+            program: p.into(),
+            args: a.into(),
+        }
     }
 
     #[test]
     fn splits_the_first_word_from_the_arguments() {
         assert_eq!(split_command("cmd"), vec![cl("cmd", "")]);
         assert_eq!(split_command("  cmd /k dir  "), vec![cl("cmd", "/k dir")]);
-        assert_eq!(split_command("powershell   -NoExit -Command \"ls\""), vec![cl("powershell", "-NoExit -Command \"ls\"")]);
+        assert_eq!(
+            split_command("powershell   -NoExit -Command \"ls\""),
+            vec![cl("powershell", "-NoExit -Command \"ls\"")]
+        );
         assert_eq!(split_command(""), vec![]);
         assert_eq!(split_command("   "), vec![]);
     }
 
     #[test]
     fn a_quoted_first_part_is_the_program() {
-        assert_eq!(split_command(r#""C:\Program Files\Git\git.exe" status -s"#), vec![cl(r"C:\Program Files\Git\git.exe", "status -s")]);
-        assert_eq!(split_command(r#""C:\a b\x.exe""#), vec![cl(r"C:\a b\x.exe", "")]);
+        assert_eq!(
+            split_command(r#""C:\Program Files\Git\git.exe" status -s"#),
+            vec![cl(r"C:\Program Files\Git\git.exe", "status -s")]
+        );
+        assert_eq!(
+            split_command(r#""C:\a b\x.exe""#),
+            vec![cl(r"C:\a b\x.exe", "")]
+        );
         // an unterminated quote takes the rest as the program
-        assert_eq!(split_command(r#""C:\a b\x.exe /s"#), vec![cl(r"C:\a b\x.exe /s", "")]);
+        assert_eq!(
+            split_command(r#""C:\a b\x.exe /s"#),
+            vec![cl(r"C:\a b\x.exe /s", "")]
+        );
         assert_eq!(split_command(r#""" arg"#), vec![]);
         // quotes inside the arguments are left alone
-        assert_eq!(split_command(r#"cmd /c "echo hi""#), vec![cl("cmd", r#"/c "echo hi""#)]);
+        assert_eq!(
+            split_command(r#"cmd /c "echo hi""#),
+            vec![cl("cmd", r#"/c "echo hi""#)]
+        );
     }
 
     #[test]
@@ -372,20 +453,40 @@ mod tests {
             ]
         );
         // a name that is not a full path has one reading only
-        assert_eq!(split_command("my program here"), vec![cl("my", "program here")]);
-        assert_eq!(split_command(r"tools\x.exe a b"), vec![cl(r"tools\x.exe", "a b")]);
+        assert_eq!(
+            split_command("my program here"),
+            vec![cl("my", "program here")]
+        );
+        assert_eq!(
+            split_command(r"tools\x.exe a b"),
+            vec![cl(r"tools\x.exe", "a b")]
+        );
         // several spaces in a row, trailing space
-        assert_eq!(split_command("C:\\a  b\\x.exe  /s").first(), Some(&cl("C:\\a", "b\\x.exe  /s")));
+        assert_eq!(
+            split_command("C:\\a  b\\x.exe  /s").first(),
+            Some(&cl("C:\\a", "b\\x.exe  /s"))
+        );
         assert!(split_command("C:\\a  b\\x.exe  /s").contains(&cl("C:\\a  b\\x.exe", "/s")));
     }
 
     #[test]
     fn candidate_file_names() {
-        assert_eq!(candidate_names("cmd"), ["cmd.com", "cmd.exe", "cmd.bat", "cmd.cmd"]);
+        assert_eq!(
+            candidate_names("cmd"),
+            ["cmd.com", "cmd.exe", "cmd.bat", "cmd.cmd"]
+        );
         assert_eq!(candidate_names("cmd.exe"), ["cmd.exe"]);
         assert_eq!(candidate_names("CMD.EXE"), ["CMD.EXE"]);
         assert_eq!(candidate_names("run.Bat"), ["run.Bat"]);
-        assert_eq!(candidate_names(r"C:\a b\tool"), [r"C:\a b\tool.com", r"C:\a b\tool.exe", r"C:\a b\tool.bat", r"C:\a b\tool.cmd"]);
+        assert_eq!(
+            candidate_names(r"C:\a b\tool"),
+            [
+                r"C:\a b\tool.com",
+                r"C:\a b\tool.exe",
+                r"C:\a b\tool.bat",
+                r"C:\a b\tool.cmd"
+            ]
+        );
         // a dot in the name is not an executable extension
         assert_eq!(candidate_names("python3.11")[1], "python3.11.exe");
         // a dot in a folder name is not the file's extension
@@ -397,24 +498,56 @@ mod tests {
     }
 
     #[test]
-
-    #[cfg_attr(not(windows), ignore = "Windows paths and APIs; a Unix test comes when the Mac port uses this")]
+    #[cfg_attr(
+        not(windows),
+        ignore = "Windows paths and APIs; a Unix test comes when the Mac port uses this"
+    )]
     fn place_command_or_neither() {
         let folder = PathBuf::from(r"D:\Work");
-        let exists = |p: &Path| p == Path::new(r"D:\Work") || p == Path::new(r"D:\Work\cmd") || p == Path::new(r"C:\Users\x");
+        let exists = |p: &Path| {
+            p == Path::new(r"D:\Work")
+                || p == Path::new(r"D:\Work\cmd")
+                || p == Path::new(r"C:\Users\x")
+        };
         // an existing place wins
-        assert_eq!(decide(r"C:\Users\x", &[PathBuf::from(r"C:\Users\x")], &exists), Intent::Place(PathBuf::from(r"C:\Users\x")));
+        assert_eq!(
+            decide(r"C:\Users\x", &[PathBuf::from(r"C:\Users\x")], &exists),
+            Intent::Place(PathBuf::from(r"C:\Users\x"))
+        );
         // the same name in the open folder wins over the program of that name
-        assert_eq!(decide("cmd", &[PathBuf::from("cmd"), folder.join("cmd")], &exists), Intent::Place(folder.join("cmd")));
+        assert_eq!(
+            decide("cmd", &[PathBuf::from("cmd"), folder.join("cmd")], &exists),
+            Intent::Place(folder.join("cmd"))
+        );
         // no such place: a command
-        assert_eq!(decide("cmd /k dir", &[PathBuf::from("cmd /k dir"), folder.join("cmd /k dir")], &exists), Intent::Command(vec![cl("cmd", "/k dir")]));
-        assert_eq!(decide("wt", &[PathBuf::from("wt")], &|_| false), Intent::Command(vec![cl("wt", "")]));
+        assert_eq!(
+            decide(
+                "cmd /k dir",
+                &[PathBuf::from("cmd /k dir"), folder.join("cmd /k dir")],
+                &exists
+            ),
+            Intent::Command(vec![cl("cmd", "/k dir")])
+        );
+        assert_eq!(
+            decide("wt", &[PathBuf::from("wt")], &|_| false),
+            Intent::Command(vec![cl("wt", "")])
+        );
         // a place is tried in order
-        assert_eq!(decide("x", &[PathBuf::from("first"), PathBuf::from("second")], &|p| p == Path::new("second")), Intent::Place(PathBuf::from("second")));
+        assert_eq!(
+            decide(
+                "x",
+                &[PathBuf::from("first"), PathBuf::from("second")],
+                &|p| p == Path::new("second")
+            ),
+            Intent::Place(PathBuf::from("second"))
+        );
         // empty and web addresses are neither
         assert_eq!(decide("", &[], &exists), Intent::Neither);
         assert_eq!(decide("   ", &[], &exists), Intent::Neither);
-        assert_eq!(decide("https://example.com/a b", &[], &exists), Intent::Neither);
+        assert_eq!(
+            decide("https://example.com/a b", &[], &exists),
+            Intent::Neither
+        );
         assert_eq!(decide("HTTP://example.com", &[], &exists), Intent::Neither);
         // a quoted empty program is neither
         assert_eq!(decide("\"\"", &[], &exists), Intent::Neither);
@@ -433,17 +566,48 @@ mod tests {
 
     #[test]
     fn what_can_only_be_a_place() {
-        for t in ["home", "Ana Sayfa", "shell:Downloads", "@proje", "@proje\\src", r"\\server\share", "//server/share", r"C:\Users\", "D:", "c:", "https://x.y", r#""C:\Program Files\""#, ""] {
+        for t in [
+            "home",
+            "Ana Sayfa",
+            "shell:Downloads",
+            "@proje",
+            "@proje\\src",
+            r"\\server\share",
+            "//server/share",
+            r"C:\Users\",
+            "D:",
+            "c:",
+            "https://x.y",
+            r#""C:\Program Files\""#,
+            "",
+        ] {
             assert!(is_plain_place(t), "{t}");
         }
-        for t in ["cmd", "cmd /k dir", r"C:\Windows", r"C:\Windows\notepad", "docs", "%USERPROFILE%", "..", r"..\x", "wt -d ."] {
+        for t in [
+            "cmd",
+            "cmd /k dir",
+            r"C:\Windows",
+            r"C:\Windows\notepad",
+            "docs",
+            "%USERPROFILE%",
+            "..",
+            r"..\x",
+            "wt -d .",
+        ] {
             assert!(!is_plain_place(t), "{t}");
         }
     }
 
     #[test]
     fn a_command_whose_text_ends_with_a_separator_is_still_a_command() {
-        for t in [r"explorer C:\Users\", r"cmd /k cd C:\", r"wt -d C:\", r"code .\", r"cmd /c dir C:/", r#"  wt -d "C:\a b\"  "#] {
+        for t in [
+            r"explorer C:\Users\",
+            r"cmd /k cd C:\",
+            r"wt -d C:\",
+            r"code .\",
+            r"cmd /c dir C:/",
+            r#"  wt -d "C:\a b\"  "#,
+        ] {
             assert!(!is_plain_place(t), "{t}");
         }
         // a single folder path, quoted or not, is still a place
@@ -451,12 +615,21 @@ mod tests {
         assert!(is_plain_place(r#""C:\Program Files\""#));
         assert!(!is_plain_place(r#""C:\Program Files\" /s"#));
         // and the text really is a command when no place exists
-        assert_eq!(decide(r"cmd /k cd C:\", &[PathBuf::from(r"cmd /k cd C:\")], &|_| false), Intent::Command(vec![cl("cmd", r"/k cd C:\")]));
+        assert_eq!(
+            decide(
+                r"cmd /k cd C:\",
+                &[PathBuf::from(r"cmd /k cd C:\")],
+                &|_| false
+            ),
+            Intent::Command(vec![cl("cmd", r"/k cd C:\")])
+        );
     }
 
     #[test]
-
-    #[cfg_attr(not(windows), ignore = "Windows paths and APIs; a Unix test comes when the Mac port uses this")]
+    #[cfg_attr(
+        not(windows),
+        ignore = "Windows paths and APIs; a Unix test comes when the Mac port uses this"
+    )]
     fn lexical_normalising() {
         let n = |s: &str| normalize_lexical(Path::new(s));
         assert_eq!(n(r"C:\a\b\.."), PathBuf::from(r"C:\a"));
@@ -465,7 +638,10 @@ mod tests {
         assert_eq!(n(r"..\x"), PathBuf::from(r"..\x"));
         assert_eq!(n(r"a\..\..\x"), PathBuf::from(r"..\x"));
         assert_eq!(n(r"a\.."), PathBuf::from("."));
-        assert_eq!(n(r"\\server\share\a\..\b"), PathBuf::from(r"\\server\share\b"));
+        assert_eq!(
+            n(r"\\server\share\a\..\b"),
+            PathBuf::from(r"\\server\share\b")
+        );
         // verbatim paths are literal
         assert_eq!(n(r"\\?\C:\a\..\b"), PathBuf::from(r"\\?\C:\a\..\b"));
     }
@@ -473,7 +649,10 @@ mod tests {
     #[test]
     fn variables_are_expanded_and_unknown_ones_stay() {
         let lookup = |n: &str| (n == "WINDIR").then(|| r"C:\Windows".to_string());
-        assert_eq!(expand_vars(r"%WINDIR%\system32\cmd.exe", &lookup), r"C:\Windows\system32\cmd.exe");
+        assert_eq!(
+            expand_vars(r"%WINDIR%\system32\cmd.exe", &lookup),
+            r"C:\Windows\system32\cmd.exe"
+        );
         assert_eq!(expand_vars(r"%NOPE%\x", &lookup), r"%NOPE%\x");
         assert_eq!(expand_vars("100% sure", &lookup), "100% sure");
         assert_eq!(expand_vars("%%", &lookup), "%%");
@@ -523,7 +702,15 @@ mod tidy_tests {
 
     #[test]
     fn anything_else_is_left_alone() {
-        for s in ["ftp://host/dir", "shell:Downloads", "notes", r"work\notes", "@docs/sub", "http://x.y/z", "c://odd"] {
+        for s in [
+            "ftp://host/dir",
+            "shell:Downloads",
+            "notes",
+            r"work\notes",
+            "@docs/sub",
+            "http://x.y/z",
+            "c://odd",
+        ] {
             assert_eq!(t(s), s, "{s}");
         }
     }

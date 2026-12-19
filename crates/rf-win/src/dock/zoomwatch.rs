@@ -24,9 +24,9 @@
 
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, Sender};
-use std::sync::Arc;
 use std::time::Duration;
 
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
@@ -121,7 +121,10 @@ unsafe extern "system" fn on_event(
     _time: u32,
 ) {
     use windows::Win32::Graphics::Gdi::{MONITOR_DEFAULTTONULL, MonitorFromWindow};
-    use windows::Win32::UI::WindowsAndMessaging::{EVENT_OBJECT_DESTROY, EVENT_OBJECT_LOCATIONCHANGE, EVENT_SYSTEM_MOVESIZEEND, GWL_STYLE, GetWindowLongPtrW};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        EVENT_OBJECT_DESTROY, EVENT_OBJECT_LOCATIONCHANGE, EVENT_SYSTEM_MOVESIZEEND, GWL_STYLE,
+        GetWindowLongPtrW,
+    };
     STATE.with(|s| {
         let mut s = s.borrow_mut();
         let Some(st) = s.as_mut() else { return };
@@ -143,7 +146,11 @@ unsafe extern "system" fn on_event(
                 } else {
                     let maximized = style & WS_MAXIMIZE != 0;
                     // (the monitor is asked only for a maximised window: a handful, and only when it moves)
-                    let monitor = if maximized { unsafe { MonitorFromWindow(hwnd, MONITOR_DEFAULTTONULL) }.0 as isize } else { 0 };
+                    let monitor = if maximized {
+                        unsafe { MonitorFromWindow(hwnd, MONITOR_DEFAULTTONULL) }.0 as isize
+                    } else {
+                        0
+                    };
                     st.zoomed.moved(h, maximized, monitor)
                 }
             }
@@ -165,13 +172,19 @@ fn maximized_windows() -> Vec<(isize, isize)> {
         let out = unsafe { &mut *(l.0 as *mut Vec<(isize, isize)>) };
         let style = unsafe { GetWindowLongPtrW(h, GWL_STYLE) } as u32;
         if style & WS_MAXIMIZE != 0 {
-            out.push((h.0 as isize, unsafe { MonitorFromWindow(h, MONITOR_DEFAULTTONULL) }.0 as isize));
+            out.push((
+                h.0 as isize,
+                unsafe { MonitorFromWindow(h, MONITOR_DEFAULTTONULL) }.0 as isize,
+            ));
         }
         BOOL(1)
     }
     let mut out = Vec::new();
     unsafe {
-        let _ = EnumWindows(Some(each), LPARAM(&mut out as *mut Vec<(isize, isize)> as isize));
+        let _ = EnumWindows(
+            Some(each),
+            LPARAM(&mut out as *mut Vec<(isize, isize)> as isize),
+        );
     }
     out
 }
@@ -207,7 +220,8 @@ impl ZoomWatch {
     pub fn start(on_change: impl Fn() + Send + 'static) -> anyhow::Result<ZoomWatch> {
         use windows::Win32::UI::Accessibility::{SetWinEventHook, UnhookWinEvent};
         use windows::Win32::UI::WindowsAndMessaging::{
-            DispatchMessageW, EVENT_OBJECT_DESTROY, EVENT_OBJECT_LOCATIONCHANGE, EVENT_SYSTEM_MOVESIZEEND, GetMessageW, MSG, TranslateMessage, WINEVENT_OUTOFCONTEXT,
+            DispatchMessageW, EVENT_OBJECT_DESTROY, EVENT_OBJECT_LOCATIONCHANGE,
+            EVENT_SYSTEM_MOVESIZEEND, GetMessageW, MSG, TranslateMessage, WINEVENT_OUTOFCONTEXT,
         };
         let stats = Arc::new(Stats::default());
         let shared = Arc::new(Shared::default());
@@ -261,22 +275,24 @@ impl ZoomWatch {
             STATE.with(|s| *s.borrow_mut() = None);
         })?;
         let told = stats.clone();
-        std::thread::Builder::new().name("rf-zoomwatch-coalesce".into()).spawn(move || {
-            while rx.recv().is_ok() {
-                // a maximise comes with a burst (the window's own steps, the work area's)
-                let until = std::time::Instant::now() + Duration::from_millis(30);
-                loop {
-                    let left = until.saturating_duration_since(std::time::Instant::now());
-                    match rx.recv_timeout(left) {
-                        Ok(()) => {}
-                        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => break,
-                        Err(_) => return,
+        std::thread::Builder::new()
+            .name("rf-zoomwatch-coalesce".into())
+            .spawn(move || {
+                while rx.recv().is_ok() {
+                    // a maximise comes with a burst (the window's own steps, the work area's)
+                    let until = std::time::Instant::now() + Duration::from_millis(30);
+                    loop {
+                        let left = until.saturating_duration_since(std::time::Instant::now());
+                        match rx.recv_timeout(left) {
+                            Ok(()) => {}
+                            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => break,
+                            Err(_) => return,
+                        }
                     }
+                    told.told.fetch_add(1, Ordering::Relaxed);
+                    on_change();
                 }
-                told.told.fetch_add(1, Ordering::Relaxed);
-                on_change();
-            }
-        })?;
+            })?;
         Ok(ZoomWatch { shared, stats })
     }
 
@@ -311,14 +327,22 @@ pub fn stands_on_band(monitor: isize, glass: Option<Rect>) -> bool {
     stands_on_edge(monitor, glass, super::layout::DockEdge::Bottom)
 }
 
-pub fn stands_on_edge(monitor: isize, glass: Option<Rect>, position: super::layout::DockEdge) -> bool {
+pub fn stands_on_edge(
+    monitor: isize,
+    glass: Option<Rect>,
+    position: super::layout::DockEdge,
+) -> bool {
     band_on_edge(monitor, glass, position).0
 }
 
 /// [`stands_on_edge`], and also whether the window that stands there is MAXIMISED: `.1` ignores a window that is only docked to the
 /// band's edge (snapped to a half or a quarter, or pushed against it), which the backdrop's "hide when maximized" switch must not
 /// count (an invisible Explorer frame docked to the work area hid the bar for good).
-pub fn band_on_edge(monitor: isize, glass: Option<Rect>, position: super::layout::DockEdge) -> (bool, bool) {
+pub fn band_on_edge(
+    monitor: isize,
+    glass: Option<Rect>,
+    position: super::layout::DockEdge,
+) -> (bool, bool) {
     use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, HMONITOR, MONITORINFO};
     use windows::Win32::UI::WindowsAndMessaging::EnumWindows;
     use windows::core::BOOL;
@@ -338,10 +362,29 @@ pub fn band_on_edge(monitor: isize, glass: Option<Rect>, position: super::layout
     }
     // the edge a docked window stands on: the monitor's work area as it is now
     let edge = glass.and_then(|glass| {
-        let mut mi = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
-        unsafe { GetMonitorInfoW(HMONITOR(monitor as *mut _), &mut mi) }.as_bool().then_some(Edge { work_bottom: if position == super::layout::DockEdge::Right { mi.rcWork.right } else { mi.rcWork.bottom }, glass: super::layout::edge_axes(glass, position), position })
+        let mut mi = MONITORINFO {
+            cbSize: size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
+        unsafe { GetMonitorInfoW(HMONITOR(monitor as *mut _), &mut mi) }
+            .as_bool()
+            .then_some(Edge {
+                work_bottom: if position == super::layout::DockEdge::Right {
+                    mi.rcWork.right
+                } else {
+                    mi.rcWork.bottom
+                },
+                glass: super::layout::edge_axes(glass, position),
+                position,
+            })
     });
-    let mut walk = Walk { monitor, pid: std::process::id(), edge, found: false, zoomed: false };
+    let mut walk = Walk {
+        monitor,
+        pid: std::process::id(),
+        edge,
+        found: false,
+        zoomed: false,
+    };
     unsafe {
         let _ = EnumWindows(Some(each), LPARAM(&mut walk as *mut Walk as isize));
     }
@@ -382,13 +425,20 @@ fn is_docked(h: HWND, style: u32, edge: Option<Edge>) -> bool {
         return false;
     }
     let rect = super::layout::edge_axes(Rect::new(r.left, r.top, r.right, r.bottom), edge.position);
-    if rect.bottom < edge.work_bottom - super::thin::DOCK_ABOVE { return false; }
+    if rect.bottom < edge.work_bottom - super::thin::DOCK_ABOVE {
+        return false;
+    }
     // (the invisible frame under the edge is as thick as the window's own scale makes it)
     let scale = match unsafe { GetDpiForWindow(h) } {
         0 => 1.0,
         dpi => dpi as f32 / 96.0,
     };
-    super::thin::docked_under(rect, edge.work_bottom, edge.glass, super::thin::dock_below_px(scale))
+    super::thin::docked_under(
+        rect,
+        edge.work_bottom,
+        edge.glass,
+        super::thin::dock_below_px(scale),
+    )
 }
 
 /// Where the pointer is (device px) and whether a mouse button is held. Two system calls, no allocation: the thin dock asks every 60 ms
@@ -396,12 +446,16 @@ fn is_docked(h: HWND, style: u32, edge: Option<Edge>) -> bool {
 /// the region leaves). `None` when the position cannot be read (the desktop is locked).
 pub fn pointer() -> Option<(i32, i32, bool)> {
     use windows::Win32::Foundation::POINT;
-    use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_MBUTTON, VK_RBUTTON};
+    use windows::Win32::UI::Input::KeyboardAndMouse::{
+        GetAsyncKeyState, VK_LBUTTON, VK_MBUTTON, VK_RBUTTON,
+    };
     use windows::Win32::UI::WindowsAndMessaging::GetCursorPos;
     let mut p = POINT::default();
     unsafe {
         GetCursorPos(&mut p).ok()?;
-        let down = [VK_LBUTTON, VK_RBUTTON, VK_MBUTTON].iter().any(|k| GetAsyncKeyState(k.0 as i32) < 0);
+        let down = [VK_LBUTTON, VK_RBUTTON, VK_MBUTTON]
+            .iter()
+            .any(|k| GetAsyncKeyState(k.0 as i32) < 0);
         Some((p.x, p.y, down))
     }
 }
@@ -411,7 +465,10 @@ pub fn pointer() -> Option<(i32, i32, bool)> {
 fn facts_of(h: HWND, walk: &Walk) -> Option<WinFacts> {
     use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
     use windows::Win32::Graphics::Gdi::{MONITOR_DEFAULTTONULL, MonitorFromWindow};
-    use windows::Win32::UI::WindowsAndMessaging::{GW_OWNER, GWL_EXSTYLE, GWL_STYLE, GetClassNameW, GetWindow, GetWindowLongPtrW, GetWindowThreadProcessId, IsIconic, IsWindowVisible};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GW_OWNER, GWL_EXSTYLE, GWL_STYLE, GetClassNameW, GetWindow, GetWindowLongPtrW,
+        GetWindowThreadProcessId, IsIconic, IsWindowVisible,
+    };
     let (monitor, own_pid) = (walk.monitor, walk.pid);
     unsafe {
         let style = GetWindowLongPtrW(h, GWL_STYLE) as u32;
@@ -421,7 +478,9 @@ fn facts_of(h: HWND, walk: &Walk) -> Option<WinFacts> {
             return None;
         }
         let mut cloaked: u32 = 0;
-        let is_cloaked = DwmGetWindowAttribute(h, DWMWA_CLOAKED, &mut cloaked as *mut u32 as *mut _, 4).is_ok() && cloaked != 0;
+        let is_cloaked =
+            DwmGetWindowAttribute(h, DWMWA_CLOAKED, &mut cloaked as *mut u32 as *mut _, 4).is_ok()
+                && cloaked != 0;
         let mut pid = 0u32;
         GetWindowThreadProcessId(h, Some(&mut pid));
         let mut class = [0u16; 128];
@@ -460,7 +519,11 @@ mod tests {
         let t = std::time::Instant::now();
         let w = ZoomWatch::start(|| {}).unwrap();
         // (it returns before the hook thread is up: a UI thread must not wait for it)
-        assert!(t.elapsed() < Duration::from_millis(500), "{:?}", t.elapsed());
+        assert!(
+            t.elapsed() < Duration::from_millis(500),
+            "{:?}",
+            t.elapsed()
+        );
         let stats = w.stats();
         drop(w);
         assert!(t.elapsed() < Duration::from_secs(2));
@@ -476,7 +539,8 @@ mod tests {
             let shared = w.shared.clone();
             drop(w);
             let t = std::time::Instant::now();
-            while shared.thread.load(Ordering::SeqCst) == 0 && t.elapsed() < Duration::from_secs(5) {
+            while shared.thread.load(Ordering::SeqCst) == 0 && t.elapsed() < Duration::from_secs(5)
+            {
                 std::thread::sleep(Duration::from_millis(1));
             }
             // the thread has told its id (so it saw the stop) - and its message loop ends, which the Arc count shows: the owner's and
@@ -485,7 +549,11 @@ mod tests {
             while Arc::strong_count(&shared) > 1 && t.elapsed() < Duration::from_secs(5) {
                 std::thread::sleep(Duration::from_millis(1));
             }
-            assert_eq!(Arc::strong_count(&shared), 1, "the hook thread is still running");
+            assert_eq!(
+                Arc::strong_count(&shared),
+                1,
+                "the hook thread is still running"
+            );
         }
     }
 
@@ -497,9 +565,15 @@ mod tests {
     #[test]
     fn a_maximise_and_a_restore_are_news_and_the_pixels_between_are_not() {
         let mut z = ZoomSet::default();
-        assert!(!z.moved(1, false, 0), "a window that moves about is not news");
+        assert!(
+            !z.moved(1, false, 0),
+            "a window that moves about is not news"
+        );
         assert!(z.moved(1, true, MON_A), "maximised");
-        assert!(!z.moved(1, true, MON_A), "the steps of the animation, the work area's resize");
+        assert!(
+            !z.moved(1, true, MON_A),
+            "the steps of the animation, the work area's resize"
+        );
         assert!(z.moved(1, false, 0), "restored");
         assert!(!z.moved(1, false, 0));
         assert!(z.is_empty());
@@ -512,8 +586,14 @@ mod tests {
         z.seed([(7, MON_A), (8, MON_B)]);
         assert_eq!(z.len(), 2);
         assert!(!z.moved(7, true, MON_A), "still maximised: nothing new");
-        assert!(z.moved(7, false, 0), "the restore button: the dock must read again");
-        assert!(z.destroyed(8), "and a seeded window that goes away is heard, too");
+        assert!(
+            z.moved(7, false, 0),
+            "the restore button: the dock must read again"
+        );
+        assert!(
+            z.destroyed(8),
+            "and a seeded window that goes away is heard, too"
+        );
         assert!(z.is_empty());
         // without the seed the restore would have been (false, false): nothing
         let mut unseeded = ZoomSet::default();
@@ -536,7 +616,13 @@ mod tests {
         let mut z = ZoomSet::default();
         assert!(z.moved(5, true, MON_A));
         assert!(z.destroyed(5));
-        assert!(!z.destroyed(5), "a window that was not maximised is not news when it goes");
-        assert!(z.moved(5, true, MON_B), "the new window with the old handle");
+        assert!(
+            !z.destroyed(5),
+            "a window that was not maximised is not news when it goes"
+        );
+        assert!(
+            z.moved(5, true, MON_B),
+            "the new window with the old handle"
+        );
     }
 }

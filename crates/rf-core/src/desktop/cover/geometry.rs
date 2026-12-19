@@ -28,7 +28,12 @@ pub fn cover_rect(monitor: Rect) -> Rect {
     if monitor.height() <= TRIMMED_ROWS || monitor.width() <= 0 {
         return monitor;
     }
-    Rect::new(monitor.left, monitor.top, monitor.right, monitor.bottom - TRIMMED_ROWS)
+    Rect::new(
+        monitor.left,
+        monitor.top,
+        monitor.right,
+        monitor.bottom - TRIMMED_ROWS,
+    )
 }
 
 /// The outer rectangle a window must be set to after it was placed, or `None` when it is fine. `got`: what `GetWindowRect` says now;
@@ -36,8 +41,15 @@ pub fn cover_rect(monitor: Rect) -> Rect {
 /// that came out larger than the cover rectangle on any side (an invisible resize frame that was not expected) is set to exactly it;
 /// one that is smaller or equal is left alone (it cannot be taken for a full-screen window).
 pub fn outer_correction(got: Rect, limit: Rect) -> Option<Rect> {
-    let inside = got.left >= limit.left && got.top >= limit.top && got.right <= limit.right && got.bottom <= limit.bottom;
-    if inside || limit.is_empty() { None } else { Some(limit) }
+    let inside = got.left >= limit.left
+        && got.top >= limit.top
+        && got.right <= limit.right
+        && got.bottom <= limit.bottom;
+    if inside || limit.is_empty() {
+        None
+    } else {
+        Some(limit)
+    }
 }
 
 /// `SWP_NOSIZE` and `SWP_NOMOVE` of `SetWindowPos`, as they arrive in `WINDOWPOS::flags`.
@@ -60,13 +72,22 @@ pub struct Pos {
 /// something had already pushed it away. The result is the position the system is told to apply. `None` for `want` (the window has
 /// not been placed yet) leaves the request as it is.
 pub fn pinned(asked: Pos, want: Option<Rect>) -> Pos {
-    let Some(w) = want.filter(|w| !w.is_empty()) else { return asked };
-    Pos { x: w.left, y: w.top, cx: w.width(), cy: w.height(), flags: asked.flags & !(SWP_NOSIZE | SWP_NOMOVE) }
+    let Some(w) = want.filter(|w| !w.is_empty()) else {
+        return asked;
+    };
+    Pos {
+        x: w.left,
+        y: w.top,
+        cx: w.width(),
+        cy: w.height(),
+        flags: asked.flags & !(SWP_NOSIZE | SWP_NOMOVE),
+    }
 }
 
 /// Whether [`pinned`] changed anything of the request (what is logged: it names a program that tried to move the desktop).
 pub fn was_overruled(asked: Pos, kept: Pos) -> bool {
-    (asked.flags & SWP_NOMOVE == 0 && (asked.x, asked.y) != (kept.x, kept.y)) || (asked.flags & SWP_NOSIZE == 0 && (asked.cx, asked.cy) != (kept.cx, kept.cy))
+    (asked.flags & SWP_NOMOVE == 0 && (asked.x, asked.y) != (kept.x, kept.y))
+        || (asked.flags & SWP_NOSIZE == 0 && (asked.cx, asked.cy) != (kept.cx, kept.cy))
 }
 
 /// Whether the CLIENT area of a placed cover window is the whole cover rectangle. The outer rectangle is pinned to it, so a client
@@ -91,7 +112,12 @@ pub struct MinMax {
 /// [`MinMax`] for the cover rectangle `want` of a window on the monitor `monitor`.
 pub fn min_max(want: Rect, monitor: Rect) -> MinMax {
     let size = (want.width().max(1), want.height().max(1));
-    MinMax { max_size: size, max_pos: (want.left - monitor.left, want.top - monitor.top), min_track: size, max_track: size }
+    MinMax {
+        max_size: size,
+        max_pos: (want.left - monitor.left, want.top - monitor.top),
+        min_track: size,
+        max_track: size,
+    }
 }
 
 /// Whether a system command (`WM_SYSCOMMAND`, `wParam & 0xFFF0`) changes the size or place of the window or minimizes it: a cover
@@ -107,7 +133,11 @@ const SC_MAXIMIZE: usize = 0xF030;
 
 /// What a full-screen test asks: does the window reach every edge of the monitor?
 pub fn covers_monitor(window: Rect, monitor: Rect) -> bool {
-    !monitor.is_empty() && window.left <= monitor.left && window.top <= monitor.top && window.right >= monitor.right && window.bottom >= monitor.bottom
+    !monitor.is_empty()
+        && window.left <= monitor.left
+        && window.top <= monitor.top
+        && window.right >= monitor.right
+        && window.bottom >= monitor.bottom
 }
 
 #[cfg(test)]
@@ -137,8 +167,14 @@ mod tests {
     #[test]
     fn it_stays_inside_its_own_monitor() {
         let w = cover_rect(PORTRAIT);
-        assert_eq!((w.left, w.top, w.right), (PORTRAIT.left, PORTRAIT.top, PORTRAIT.right));
-        assert!(w.intersect(&PRIMARY).is_empty(), "it does not reach into the monitor next to it");
+        assert_eq!(
+            (w.left, w.top, w.right),
+            (PORTRAIT.left, PORTRAIT.top, PORTRAIT.right)
+        );
+        assert!(
+            w.intersect(&PRIMARY).is_empty(),
+            "it does not reach into the monitor next to it"
+        );
         assert_eq!(w.width(), PORTRAIT.width());
         assert_eq!(w.height(), PORTRAIT.height() - TRIMMED_ROWS);
     }
@@ -148,22 +184,36 @@ mod tests {
         assert_eq!(cover_rect(Rect::default()), Rect::default());
         assert_eq!(cover_rect(Rect::new(0, 0, 100, 1)), Rect::new(0, 0, 100, 1));
         assert_eq!(cover_rect(Rect::new(0, 0, 0, 100)), Rect::new(0, 0, 0, 100));
-        assert!(!covers_monitor(Rect::new(0, 0, 10, 10), Rect::default()), "an empty monitor is covered by nothing");
+        assert!(
+            !covers_monitor(Rect::new(0, 0, 10, 10), Rect::default()),
+            "an empty monitor is covered by nothing"
+        );
     }
 
     #[test]
     fn a_placed_window_that_came_out_too_big_is_set_to_the_cover_rectangle() {
         let want = cover_rect(PRIMARY);
-        assert_eq!(outer_correction(want, want), None, "as asked: nothing to do");
+        assert_eq!(
+            outer_correction(want, want),
+            None,
+            "as asked: nothing to do"
+        );
         // an invisible 8 px frame on the left, right and bottom, as the dock's pop-ups have
         let framed = Rect::new(want.left - 8, want.top, want.right + 8, want.bottom + 8);
         assert_eq!(outer_correction(framed, want), Some(want));
         // the bottom row alone would already make it a full-screen window
         assert_eq!(outer_correction(PRIMARY, want), Some(want));
-        assert!(!covers_monitor(outer_correction(framed, want).unwrap(), PRIMARY));
+        assert!(!covers_monitor(
+            outer_correction(framed, want).unwrap(),
+            PRIMARY
+        ));
         // smaller is fine (it cannot be taken for a full-screen window)
         assert_eq!(outer_correction(Rect::new(0, 0, 2559, 1438), want), None);
-        assert_eq!(outer_correction(framed, Rect::default()), None, "no monitor, nothing to correct to");
+        assert_eq!(
+            outer_correction(framed, Rect::default()),
+            None,
+            "no monitor, nothing to correct to"
+        );
     }
 
     #[test]
@@ -176,7 +226,13 @@ mod tests {
     #[test]
     fn a_cover_window_refuses_every_rectangle_but_its_own() {
         let want = cover_rect(PRIMARY);
-        let at = |x, y, cx, cy, flags| Pos { x, y, cx, cy, flags };
+        let at = |x, y, cx, cy, flags| Pos {
+            x,
+            y,
+            cx,
+            cy,
+            flags,
+        };
         // the maximized frame of the trial: 2576 x 1447 at -8,-4
         let kept = pinned(at(-8, -4, 2576, 1447, 0), Some(want));
         assert_eq!((kept.x, kept.y, kept.cx, kept.cy), (0, 0, 2560, 1439));
@@ -184,16 +240,25 @@ mod tests {
         // a call that only moves the z-order keeps the rectangle too (and puts it right if it was pushed away)
         let z = pinned(at(0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE), Some(want));
         assert_eq!((z.x, z.y, z.cx, z.cy, z.flags), (0, 0, 2560, 1439, 0));
-        assert!(!was_overruled(at(0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE), z), "a z-order call asked for no rectangle, so nothing was overruled");
+        assert!(
+            !was_overruled(at(0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE), z),
+            "a z-order call asked for no rectangle, so nothing was overruled"
+        );
         // the right rectangle passes unchanged and is not reported
         let same = pinned(at(0, 0, 2560, 1439, 0x10), Some(want));
         assert!(!was_overruled(at(0, 0, 2560, 1439, 0x10), same));
         assert_eq!(same.flags, 0x10, "other flags (no activate ...) stay");
         // other flags survive the clearing of the two
-        assert_eq!(pinned(at(5, 5, 5, 5, 0x10 | SWP_NOSIZE), Some(want)).flags, 0x10);
+        assert_eq!(
+            pinned(at(5, 5, 5, 5, 0x10 | SWP_NOSIZE), Some(want)).flags,
+            0x10
+        );
         // not placed yet: the request is the toolkit's own
         assert_eq!(pinned(at(1, 2, 3, 4, 0), None), at(1, 2, 3, 4, 0));
-        assert_eq!(pinned(at(1, 2, 3, 4, 0), Some(Rect::default())), at(1, 2, 3, 4, 0));
+        assert_eq!(
+            pinned(at(1, 2, 3, 4, 0), Some(Rect::default())),
+            at(1, 2, 3, 4, 0)
+        );
         // a monitor with a negative origin (the portrait one)
         let p = cover_rect(PORTRAIT);
         let k = pinned(at(0, 0, 1, 1, 0), Some(p));
@@ -213,8 +278,14 @@ mod tests {
     fn maximizing_gives_the_cover_rectangle_and_nothing_larger() {
         let want = cover_rect(PRIMARY);
         let m = min_max(want, PRIMARY);
-        assert_eq!((m.max_size, m.max_pos, m.min_track, m.max_track), ((2560, 1439), (0, 0), (2560, 1439), (2560, 1439)));
-        assert!(m.max_size.1 < PRIMARY.height(), "never the whole monitor: that is a full-screen window to the dock");
+        assert_eq!(
+            (m.max_size, m.max_pos, m.min_track, m.max_track),
+            ((2560, 1439), (0, 0), (2560, 1439), (2560, 1439))
+        );
+        assert!(
+            m.max_size.1 < PRIMARY.height(),
+            "never the whole monitor: that is a full-screen window to the dock"
+        );
         // on the portrait monitor the position is relative to the monitor
         let m = min_max(cover_rect(PORTRAIT), PORTRAIT);
         assert_eq!((m.max_pos, m.max_size), ((0, 0), (1440, 2559)));
@@ -224,9 +295,17 @@ mod tests {
 
     #[test]
     fn the_system_commands_that_would_resize_move_or_minimize_the_desktop_are_refused() {
-        for (cmd, name) in [(0xF000, "size"), (0xF010, "move"), (0xF020, "minimize"), (0xF030, "maximize")] {
+        for (cmd, name) in [
+            (0xF000, "size"),
+            (0xF010, "move"),
+            (0xF020, "minimize"),
+            (0xF030, "maximize"),
+        ] {
             assert!(refused_command(cmd), "{name}");
-            assert!(refused_command(cmd | 0x2), "{name}: the low four bits carry the mouse side");
+            assert!(
+                refused_command(cmd | 0x2),
+                "{name}: the low four bits carry the mouse side"
+            );
         }
         // restore, close, the menu and the task list are not ours to refuse here
         for cmd in [0xF120usize, 0xF060, 0xF100, 0xF130, 0xF140, 0xF170] {

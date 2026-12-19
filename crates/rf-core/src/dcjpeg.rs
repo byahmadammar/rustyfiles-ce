@@ -66,7 +66,14 @@ fn ac_entry(consume: u32, adv: u32, extra: u32) -> u32 {
 }
 
 fn build(counts: &[u8], vals: &[u8]) -> Option<Huff> {
-    let mut h = Huff { lut: vec![0; 1 << LUT_BITS], aclut: vec![0; 1 << AC_BITS], maxcode: [-1; 18], valptr: [0; 17], mincode: [0; 17], vals: vals.to_vec() };
+    let mut h = Huff {
+        lut: vec![0; 1 << LUT_BITS],
+        aclut: vec![0; 1 << AC_BITS],
+        maxcode: [-1; 18],
+        valptr: [0; 17],
+        mincode: [0; 17],
+        vals: vals.to_vec(),
+    };
     let mut code: i32 = 0;
     let mut k: i32 = 0;
     for len in 1..=16usize {
@@ -84,7 +91,11 @@ fn build(counts: &[u8], vals: &[u8]) -> Option<Huff> {
                     let rs = vals[(k + i) as usize] as u32;
                     let (r, sz, l) = (rs >> 4, rs & 15, len as u32);
                     let e = if sz == 0 {
-                        if r == 15 { ac_entry(l, 16, 0) } else { ac_entry(l, 64, 0) }
+                        if r == 15 {
+                            ac_entry(l, 16, 0)
+                        } else {
+                            ac_entry(l, 64, 0)
+                        }
                     } else if l + sz <= AC_BITS {
                         ac_entry(l + sz, r + 1, 0)
                     } else {
@@ -173,7 +184,11 @@ impl<'a> Bits<'a> {
             let code = (self.buf >> (64 - len)) as i32;
             if code <= h.maxcode[len] {
                 self.consume(len as u32);
-                return h.vals.get((h.valptr[len] + code - h.mincode[len]) as usize).copied().unwrap_or(0);
+                return h
+                    .vals
+                    .get((h.valptr[len] + code - h.mincode[len]) as usize)
+                    .copied()
+                    .unwrap_or(0);
             }
         }
         self.consume(16);
@@ -189,7 +204,11 @@ impl<'a> Bits<'a> {
         }
         let v = (self.buf >> (64 - s)) as i32;
         self.consume(s);
-        if v < (1 << (s - 1)) { v - (1 << s) + 1 } else { v }
+        if v < (1 << (s - 1)) {
+            v - (1 << s) + 1
+        } else {
+            v
+        }
     }
 }
 
@@ -207,7 +226,13 @@ struct Comp {
 ///
 /// A damaged file must not panic here: the release build aborts on a panic (`panic = "abort"`), so there is no `catch_unwind` to
 /// lean on. Every read of the file's bytes is checked, and a test feeds the decoder damaged files.
-pub fn decode(bytes: &[u8], size: u32, threads: usize, skip_rows: bool, prep: &(dyn Fn() + Sync)) -> Option<DcJpeg> {
+pub fn decode(
+    bytes: &[u8],
+    size: u32,
+    threads: usize,
+    skip_rows: bool,
+    prep: &(dyn Fn() + Sync),
+) -> Option<DcJpeg> {
     if !bytes.starts_with(&[0xFF, 0xD8]) {
         return None;
     }
@@ -245,7 +270,11 @@ pub fn decode(bytes: &[u8], size: u32, threads: usize, skip_rows: bool, prep: &(
                         return None;
                     }
                     let t = seg.get(j + 1..j + 1 + if pq == 0 { 64 } else { 128 })?;
-                    qt[tq][0] = if pq == 0 { t[0] as i32 } else { u16::from_be_bytes([t[0], t[1]]) as i32 };
+                    qt[tq][0] = if pq == 0 {
+                        t[0] as i32
+                    } else {
+                        u16::from_be_bytes([t[0], t[1]]) as i32
+                    };
                     j += 1 + t.len();
                 }
             }
@@ -260,7 +289,11 @@ pub fn decode(bytes: &[u8], size: u32, threads: usize, skip_rows: bool, prep: &(
                     let total: usize = counts.iter().map(|&c| c as usize).sum();
                     let vals = seg.get(j + 17..j + 17 + total)?;
                     let t = build(counts, vals)?;
-                    if tc == 0 { dc_tables[th] = Some(t) } else { ac_tables[th] = Some(t) }
+                    if tc == 0 {
+                        dc_tables[th] = Some(t)
+                    } else {
+                        ac_tables[th] = Some(t)
+                    }
                     j += 17 + total;
                 }
             }
@@ -284,7 +317,16 @@ pub fn decode(bytes: &[u8], size: u32, threads: usize, skip_rows: bool, prep: &(
                 }
                 for c in 0..n {
                     let b = seg.get(6 + c * 3..9 + c * 3)?;
-                    comps.push((b[0], Comp { h: (b[1] >> 4) as usize, v: (b[1] & 15) as usize, q: b[2] as i32, dc: 0, ac: 0 }));
+                    comps.push((
+                        b[0],
+                        Comp {
+                            h: (b[1] >> 4) as usize,
+                            v: (b[1] & 15) as usize,
+                            q: b[2] as i32,
+                            dc: 0,
+                            ac: 0,
+                        },
+                    ));
                 }
             }
             0xC3 | 0xC5..=0xC7 | 0xC9..=0xCB | 0xCD..=0xCF => return None, // lossless, arithmetic
@@ -316,7 +358,10 @@ pub fn decode(bytes: &[u8], size: u32, threads: usize, skip_rows: bool, prep: &(
     if comps.len() == 3 && comps[0].0 == b'R' && comps[1].0 == b'G' && comps[2].0 == b'B' {
         return None;
     }
-    if comps.iter().any(|(_, c)| c.h == 0 || c.v == 0 || c.h > 4 || c.v > 4) {
+    if comps
+        .iter()
+        .any(|(_, c)| c.h == 0 || c.v == 0 || c.h > 4 || c.v > 4)
+    {
         return None;
     }
     let mut comps: Vec<Comp> = comps.into_iter().map(|(_, c)| c).collect();
@@ -354,17 +399,37 @@ pub fn decode(bytes: &[u8], size: u32, threads: usize, skip_rows: bool, prep: &(
     // the block grid of the largest sampling, and the thumbnail inside it
     let (bw0, bh0) = (mcux * hmax, mcuy * vmax);
     let long = bw0.max(bh0);
-    let (ow, oh) = ((bw0 * size as usize / long).clamp(1, bw0), (bh0 * size as usize / long).clamp(1, bh0));
+    let (ow, oh) = (
+        (bw0 * size as usize / long).clamp(1, bw0),
+        (bh0 * size as usize / long).clamp(1, bh0),
+    );
 
     if progressive {
         // the first scan has to be the DC of every component, at its full strength (no successive approximation from below)
         if scan[0] != 0 || scan[1] != 0 || scan[2] != 0 || scan[3] > 4 {
             return None;
         }
-        let out = prog::dc_scan(&bytes[data_start..], &comps, &dc_tables, mcux, mcuy, per_mcu, dri, scan[3])?;
+        let out = prog::dc_scan(
+            &bytes[data_start..],
+            &comps,
+            &dc_tables,
+            mcux,
+            mcuy,
+            per_mcu,
+            dri,
+            scan[3],
+        )?;
         let all = vec![true; mcuy];
         let (rgb, bw, bh) = planes_to_rgb(&comps, &out, mcux, mcuy, hmax, vmax, &all);
-        return Some(DcJpeg { rgb, bw, bh, ow, oh, segments_total: 1, segments_decoded: 1 });
+        return Some(DcJpeg {
+            rgb,
+            bw,
+            bh,
+            ow,
+            oh,
+            segments_total: 1,
+            segments_decoded: 1,
+        });
     }
 
     // the restart intervals: where each begins in the entropy-coded data
@@ -407,14 +472,37 @@ pub fn decode(bytes: &[u8], size: u32, threads: usize, skip_rows: bool, prep: &(
     }
     let decoded = need.iter().filter(|&&n| n).count();
 
-    let dcs: Vec<&Huff> = comps.iter().map(|c| dc_tables[c.dc].as_ref().unwrap()).collect();
-    let acs: Vec<&Huff> = comps.iter().map(|c| ac_tables[c.ac].as_ref().unwrap()).collect();
-    let slot_comp: Vec<usize> = comps.iter().enumerate().flat_map(|(ci, c)| std::iter::repeat_n(ci, c.h * c.v)).collect();
+    let dcs: Vec<&Huff> = comps
+        .iter()
+        .map(|c| dc_tables[c.dc].as_ref().unwrap())
+        .collect();
+    let acs: Vec<&Huff> = comps
+        .iter()
+        .map(|c| ac_tables[c.ac].as_ref().unwrap())
+        .collect();
+    let slot_comp: Vec<usize> = comps
+        .iter()
+        .enumerate()
+        .flat_map(|(ci, c)| std::iter::repeat_n(ci, c.h * c.v))
+        .collect();
     let speculative = dri == 0 && threads > 1;
-    let mut out = if speculative { spec::decode(data, &slot_comp, &dcs, &acs, total * per_mcu, threads, prep)? } else { vec![0i16; total * per_mcu] };
+    let mut out = if speculative {
+        spec::decode(data, &slot_comp, &dcs, &acs, total * per_mcu, threads, prep)?
+    } else {
+        vec![0i16; total * per_mcu]
+    };
     let decode_seg = |s: usize, dst: &mut [i16]| {
-        let end = if s + 1 < starts.len() { starts[s + 1] } else { data.len() };
-        let mut b = Bits { d: &data[starts[s]..end], pos: 0, buf: 0, n: 0 };
+        let end = if s + 1 < starts.len() {
+            starts[s + 1]
+        } else {
+            data.len()
+        };
+        let mut b = Bits {
+            d: &data[starts[s]..end],
+            pos: 0,
+            buf: 0,
+            n: 0,
+        };
         let mut pred = [0i32; 4];
         let mcus = dst.len() / per_mcu;
         let mut o = 0;
@@ -469,7 +557,11 @@ pub fn decode(bytes: &[u8], size: u32, threads: usize, skip_rows: bool, prep: &(
         }
     };
     if !speculative {
-        let mut chunks: Vec<(usize, &mut [i16])> = out.chunks_mut(seg_mcus * per_mcu).enumerate().filter(|(s, _)| need[*s]).collect();
+        let mut chunks: Vec<(usize, &mut [i16])> = out
+            .chunks_mut(seg_mcus * per_mcu)
+            .enumerate()
+            .filter(|(s, _)| need[*s])
+            .collect();
         let threads = threads.max(1).min(chunks.len().max(1));
         if threads == 1 {
             for (s, dst) in chunks.iter_mut() {
@@ -493,14 +585,30 @@ pub fn decode(bytes: &[u8], size: u32, threads: usize, skip_rows: bool, prep: &(
 
     // blocks to an RGB picture at block resolution of the largest sampling
     let (rgb, bw, bh) = planes_to_rgb(&comps, &out, mcux, mcuy, hmax, vmax, &wanted_mcu_rows);
-    Some(DcJpeg { rgb, bw, bh, ow, oh, segments_total: nseg, segments_decoded: decoded })
+    Some(DcJpeg {
+        rgb,
+        bw,
+        bh,
+        ow,
+        oh,
+        segments_total: nseg,
+        segments_decoded: decoded,
+    })
 }
 
 /// The blocks to an RGB picture at the block resolution of the largest sampling: a pixel a block, the chroma of a block taken
 /// from the block of its own sampling that covers it. MCU rows not marked in `wanted` are left black; the thumbnail never reads
 /// them (see `sample_row`).
 #[allow(clippy::too_many_arguments)]
-fn planes_to_rgb(comps: &[Comp], out: &[i16], mcux: usize, mcuy: usize, hmax: usize, vmax: usize, wanted: &[bool]) -> (Vec<u8>, usize, usize) {
+fn planes_to_rgb(
+    comps: &[Comp],
+    out: &[i16],
+    mcux: usize,
+    mcuy: usize,
+    hmax: usize,
+    vmax: usize,
+    wanted: &[bool],
+) -> (Vec<u8>, usize, usize) {
     let (bw, bh) = (mcux * hmax, mcuy * vmax);
     let per_mcu: usize = comps.iter().map(|c| c.h * c.v).sum();
     let mut rgb = vec![0u8; bw * bh * 3];
@@ -531,7 +639,11 @@ fn planes_to_rgb(comps: &[Comp], out: &[i16], mcux: usize, mcuy: usize, hmax: us
                         (y, y, y)
                     } else {
                         let (y, cb, cr) = (pick(0), pick(1) - 128.0, pick(2) - 128.0);
-                        (y + 1.402 * cr, y - 0.344136 * cb - 0.714136 * cr, y + 1.772 * cb)
+                        (
+                            y + 1.402 * cr,
+                            y - 0.344136 * cb - 0.714136 * cr,
+                            y + 1.772 * cb,
+                        )
                     };
                     rgb[px * 3] = r.clamp(0.0, 255.0) as u8;
                     rgb[px * 3 + 1] = g.clamp(0.0, 255.0) as u8;
@@ -553,7 +665,16 @@ mod prog {
 
     /// The DC values of the first scan, laid out as the baseline decoder lays its blocks out (MCU by MCU, component by
     /// component inside one); `al` is how many low bits the scan leaves out (its successive approximation).
-    pub fn dc_scan(data: &[u8], comps: &[Comp], dc: &[Option<Huff>], mcux: usize, mcuy: usize, per_mcu: usize, dri: usize, al: u8) -> Option<Vec<i16>> {
+    pub fn dc_scan(
+        data: &[u8],
+        comps: &[Comp],
+        dc: &[Option<Huff>],
+        mcux: usize,
+        mcuy: usize,
+        per_mcu: usize,
+        dri: usize,
+        al: u8,
+    ) -> Option<Vec<i16>> {
         let total = mcux * mcuy;
         let mut out = vec![0i16; total * per_mcu];
         let mut offs = [0usize; 4];
@@ -576,11 +697,19 @@ mod prog {
                 }
             }
         }
-        let tables: Vec<&Huff> = comps.iter().map(|c| dc[c.dc].as_ref()).collect::<Option<_>>()?;
+        let tables: Vec<&Huff> = comps
+            .iter()
+            .map(|c| dc[c.dc].as_ref())
+            .collect::<Option<_>>()?;
         let mut m = 0usize;
         for (s, &from) in starts.iter().enumerate() {
             let end = starts.get(s + 1).copied().unwrap_or(data.len());
-            let mut b = Bits { d: data.get(from..end)?, pos: 0, buf: 0, n: 0 };
+            let mut b = Bits {
+                d: data.get(from..end)?,
+                pos: 0,
+                buf: 0,
+                n: 0,
+            };
             let mut pred = [0i32; 4];
             let here = if dri > 0 { dri.min(total - m) } else { total };
             for _ in 0..here {
@@ -666,7 +795,11 @@ mod spec {
                 let code = (p >> (64 - len)) as i32;
                 if code <= h.maxcode[len] {
                     self.bit += len as u64;
-                    return h.vals.get((h.valptr[len] + code - h.mincode[len]) as usize).copied().unwrap_or(0);
+                    return h
+                        .vals
+                        .get((h.valptr[len] + code - h.mincode[len]) as usize)
+                        .copied()
+                        .unwrap_or(0);
                 }
             }
             self.bit += 16;
@@ -681,7 +814,11 @@ mod spec {
             } else {
                 let v = (self.peek() >> (64 - s)) as i32;
                 self.bit += s as u64;
-                if v < (1 << (s - 1)) { v - (1 << s) + 1 } else { v }
+                if v < (1 << (s - 1)) {
+                    v - (1 << s) + 1
+                } else {
+                    v
+                }
             };
             let mut k = 1;
             while k < 64 {
@@ -712,7 +849,15 @@ mod spec {
         }
     }
 
-    pub fn decode(data: &[u8], slot_comp: &[usize], dcs: &[&Huff], acs: &[&Huff], blocks: usize, threads: usize, prep: &(dyn Fn() + Sync)) -> Option<Vec<i16>> {
+    pub fn decode(
+        data: &[u8],
+        slot_comp: &[usize],
+        dcs: &[&Huff],
+        acs: &[&Huff],
+        blocks: usize,
+        threads: usize,
+        prep: &(dyn Fn() + Sync),
+    ) -> Option<Vec<i16>> {
         let d = unstuff(data);
         let bits = ((d.len() - PAD) * 8) as u64;
         let per_mcu = slot_comp.len();
@@ -736,7 +881,11 @@ mod spec {
                             let at = r.bit;
                             let ci = slot_comp[slot];
                             let diff = r.block(dcs[ci], acs[ci]);
-                            recs.push(Rec { bit: at, slot: slot as u8, diff });
+                            recs.push(Rec {
+                                bit: at,
+                                slot: slot as u8,
+                                diff,
+                            });
                             slot = (slot + 1) % per_mcu;
                         }
                         (recs, r.bit, slot)
@@ -783,7 +932,11 @@ mod spec {
                             let at = r.bit;
                             let ci = slot_comp[slot];
                             let diff = r.block(dcs[ci], acs[ci]);
-                            ext.push(Rec { bit: at, slot: slot as u8, diff });
+                            ext.push(Rec {
+                                bit: at,
+                                slot: slot as u8,
+                                diff,
+                            });
                             slot = (slot + 1) % per_mcu;
                         }
                     })

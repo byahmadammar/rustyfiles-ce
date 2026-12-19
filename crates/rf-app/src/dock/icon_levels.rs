@@ -32,7 +32,11 @@ impl Levels {
     /// The set for pictures of these sizes (ascending), or `None` when there is nothing to draw.
     pub fn new(sizes: Vec<u32>, images: Vec<Arc<RenderImage>>) -> Option<Self> {
         let shadows = images.iter().map(|_| OnceLock::new()).collect();
-        (!sizes.is_empty() && sizes.len() == images.len()).then_some(Levels { sizes, images, shadows })
+        (!sizes.is_empty() && sizes.len() == images.len()).then_some(Levels {
+            sizes,
+            images,
+            shadows,
+        })
     }
 
     fn at(&self, drawn_px: f32) -> usize {
@@ -47,7 +51,9 @@ impl Levels {
     /// The shadow layer of the picture `pick` gives (made once).
     pub fn shadow(&self, drawn_px: f32) -> Option<Arc<RenderImage>> {
         let i = self.at(drawn_px);
-        self.shadows[i].get_or_init(|| super::icon_shadow::of(&self.images[i])).clone()
+        self.shadows[i]
+            .get_or_init(|| super::icon_shadow::of(&self.images[i]))
+            .clone()
     }
 
     /// The largest picture (what a menu or a preview that draws the icon at its own size starts from).
@@ -62,7 +68,10 @@ impl Levels {
     }
 
     fn into_images(self) -> Vec<Arc<RenderImage>> {
-        let shadows = self.shadows.into_iter().filter_map(|s| s.into_inner().flatten());
+        let shadows = self
+            .shadows
+            .into_iter()
+            .filter_map(|s| s.into_inner().flatten());
         self.images.into_iter().chain(shadows).collect()
     }
 }
@@ -85,7 +94,10 @@ impl LevelStore {
 
     /// When more than `limit` sets are held, lets go of the ones `live` does not name. Returns them, to be retired.
     pub fn prune(&mut self, live: &HashSet<String>, limit: usize) -> Vec<Levels> {
-        prune_keys(self.map.keys().map(String::as_str), live, limit).into_iter().filter_map(|k| self.map.remove(&k)).collect()
+        prune_keys(self.map.keys().map(String::as_str), live, limit)
+            .into_iter()
+            .filter_map(|k| self.map.remove(&k))
+            .collect()
     }
 
     #[cfg(test)]
@@ -95,12 +107,20 @@ impl LevelStore {
 }
 
 /// The keys a store of `held` keys drops when it holds more than `limit`: those not in `live`, in key order.
-pub fn prune_keys<'a>(held: impl Iterator<Item = &'a str>, live: &HashSet<String>, limit: usize) -> Vec<String> {
+pub fn prune_keys<'a>(
+    held: impl Iterator<Item = &'a str>,
+    live: &HashSet<String>,
+    limit: usize,
+) -> Vec<String> {
     let held: Vec<&str> = held.collect();
     if held.len() <= limit {
         return Vec::new();
     }
-    let mut dead: Vec<String> = held.into_iter().filter(|k| !live.contains(*k)).map(str::to_string).collect();
+    let mut dead: Vec<String> = held
+        .into_iter()
+        .filter(|k| !live.contains(*k))
+        .map(str::to_string)
+        .collect();
     dead.sort();
     dead
 }
@@ -124,7 +144,9 @@ mod tests {
     use super::*;
 
     fn picture() -> Arc<RenderImage> {
-        Arc::new(RenderImage::new(vec![image::Frame::new(image::RgbaImage::new(1, 1))]))
+        Arc::new(RenderImage::new(vec![image::Frame::new(
+            image::RgbaImage::new(1, 1),
+        )]))
     }
 
     fn set(sizes: &[u32]) -> Levels {
@@ -134,10 +156,19 @@ mod tests {
     #[test]
     fn the_picture_drawn_is_the_smallest_that_is_not_smaller_than_the_icon() {
         let l = set(&[44, 55, 69]);
-        assert!(Arc::ptr_eq(l.pick(44.0), &l.images[0]), "at rest: the rest picture, one pixel to one");
+        assert!(
+            Arc::ptr_eq(l.pick(44.0), &l.images[0]),
+            "at rest: the rest picture, one pixel to one"
+        );
         assert!(Arc::ptr_eq(l.pick(50.0), &l.images[1]));
-        assert!(Arc::ptr_eq(l.pick(68.2), &l.images[2]), "at the peak: the peak picture");
-        assert!(Arc::ptr_eq(l.pick(90.0), &l.images[2]), "bigger than all: the biggest");
+        assert!(
+            Arc::ptr_eq(l.pick(68.2), &l.images[2]),
+            "at the peak: the peak picture"
+        );
+        assert!(
+            Arc::ptr_eq(l.pick(90.0), &l.images[2]),
+            "bigger than all: the biggest"
+        );
         assert!(Arc::ptr_eq(l.top(), &l.images[2]));
         assert_eq!(l.bytes(), (44 * 44 + 55 * 55 + 69 * 69) * 4);
     }
@@ -148,16 +179,30 @@ mod tests {
         for p in buf.pixels_mut().skip(48 * 16).take(48 * 16) {
             *p = image::Rgba([255, 255, 255, 255]);
         }
-        let l = Levels::new(vec![48], vec![Arc::new(RenderImage::new(vec![image::Frame::new(buf)]))]).unwrap();
+        let l = Levels::new(
+            vec![48],
+            vec![Arc::new(RenderImage::new(vec![image::Frame::new(buf)]))],
+        )
+        .unwrap();
         let a = l.shadow(48.0).expect("a shadow");
-        assert!(Arc::ptr_eq(&a, &l.shadow(40.0).expect("the same picture, the same shadow")));
+        assert!(Arc::ptr_eq(
+            &a,
+            &l.shadow(40.0).expect("the same picture, the same shadow")
+        ));
         assert_eq!(a.size(0), l.pick(48.0).size(0));
         let px = a.as_bytes(0).unwrap();
         assert!(px.chunks_exact(4).any(|p| p[3] > 0));
-        assert!(px.chunks_exact(4).all(|p| p[..3] == [0, 0, 0]), "the shadow, not a copy of the white picture");
+        assert!(
+            px.chunks_exact(4).all(|p| p[..3] == [0, 0, 0]),
+            "the shadow, not a copy of the white picture"
+        );
         assert_eq!(l.into_images().len(), 2, "the picture and its shadow");
         let bare = set(&[44]);
-        assert_eq!(bare.into_images().len(), 1, "no shadow asked for, none to give back");
+        assert_eq!(
+            bare.into_images().len(),
+            1,
+            "no shadow asked for, none to give back"
+        );
     }
 
     #[test]
@@ -171,10 +216,19 @@ mod tests {
     fn a_store_lets_go_of_the_dead_only_when_it_holds_too_many() {
         let live: HashSet<String> = ["a", "b"].iter().map(|s| s.to_string()).collect();
         let held = ["a", "b", "c", "d"];
-        assert!(prune_keys(held.into_iter(), &live, 4).is_empty(), "not over the limit: nothing goes, an app that comes back finds its icon");
-        assert_eq!(prune_keys(held.into_iter(), &live, 3), vec!["c".to_string(), "d".to_string()]);
+        assert!(
+            prune_keys(held.into_iter(), &live, 4).is_empty(),
+            "not over the limit: nothing goes, an app that comes back finds its icon"
+        );
+        assert_eq!(
+            prune_keys(held.into_iter(), &live, 3),
+            vec!["c".to_string(), "d".to_string()]
+        );
         // the dock's own are never dropped, however low the limit
-        assert_eq!(prune_keys(["a", "b", "c"].into_iter(), &live, 0), vec!["c".to_string()]);
+        assert_eq!(
+            prune_keys(["a", "b", "c"].into_iter(), &live, 0),
+            vec!["c".to_string()]
+        );
     }
 
     #[test]

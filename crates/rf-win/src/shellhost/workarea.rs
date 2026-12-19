@@ -84,8 +84,17 @@ pub fn target(monitor: Rect, thickness: i32) -> Rect {
 }
 
 pub fn target_on(monitor: Rect, thickness: i32, edge: DockEdge) -> Rect {
-    let [left, top, right, bottom] = rf_shellguard::tbwork::monitor_less_band_on([monitor.left, monitor.top, monitor.right, monitor.bottom], thickness, edge);
-    Rect { left, top, right, bottom }
+    let [left, top, right, bottom] = rf_shellguard::tbwork::monitor_less_band_on(
+        [monitor.left, monitor.top, monitor.right, monitor.bottom],
+        thickness,
+        edge,
+    );
+    Rect {
+        left,
+        top,
+        right,
+        bottom,
+    }
 }
 
 impl WorkAreaKeeper {
@@ -105,11 +114,26 @@ impl WorkAreaKeeper {
 
     /// Brings the work area in line: `thickness` Some = the monitor less the band; None = put back what was there. `work`: the work area
     /// of `monitor` now.
-    pub fn apply(&mut self, state: &dyn ShellState, setter: &mut dyn WorkAreaSetter, thickness: Option<i32>, monitor: Rect, work: Rect) -> Done {
+    pub fn apply(
+        &mut self,
+        state: &dyn ShellState,
+        setter: &mut dyn WorkAreaSetter,
+        thickness: Option<i32>,
+        monitor: Rect,
+        work: Rect,
+    ) -> Done {
         self.apply_on(state, setter, thickness, monitor, work, DockEdge::Bottom)
     }
 
-    pub fn apply_on(&mut self, state: &dyn ShellState, setter: &mut dyn WorkAreaSetter, thickness: Option<i32>, monitor: Rect, work: Rect, edge: DockEdge) -> Done {
+    pub fn apply_on(
+        &mut self,
+        state: &dyn ShellState,
+        setter: &mut dyn WorkAreaSetter,
+        thickness: Option<i32>,
+        monitor: Rect,
+        work: Rect,
+        edge: DockEdge,
+    ) -> Done {
         // lock 1: the shell is looked at now, not remembered
         let shell = state.shell();
         if shell != Shell::Nobody {
@@ -149,7 +173,9 @@ impl WorkAreaKeeper {
                 }
             }
             None => {
-                let Some(back) = self.before.take() else { return Done::Nothing };
+                let Some(back) = self.before.take() else {
+                    return Done::Nothing;
+                };
                 self.applied = None;
                 if setter.set(back) {
                     self.last_held = None;
@@ -179,9 +205,24 @@ impl WorkAreaSetter for SystemSetter {
             return false;
         }
         use windows::Win32::Foundation::RECT;
-        use windows::Win32::UI::WindowsAndMessaging::{SPI_SETWORKAREA, SPIF_SENDCHANGE, SystemParametersInfoW};
-        let mut r = RECT { left: rc.left, top: rc.top, right: rc.right, bottom: rc.bottom };
-        let ok = unsafe { SystemParametersInfoW(SPI_SETWORKAREA, 0, Some(&mut r as *mut RECT as *mut _), SPIF_SENDCHANGE) }.is_ok();
+        use windows::Win32::UI::WindowsAndMessaging::{
+            SPI_SETWORKAREA, SPIF_SENDCHANGE, SystemParametersInfoW,
+        };
+        let mut r = RECT {
+            left: rc.left,
+            top: rc.top,
+            right: rc.right,
+            bottom: rc.bottom,
+        };
+        let ok = unsafe {
+            SystemParametersInfoW(
+                SPI_SETWORKAREA,
+                0,
+                Some(&mut r as *mut RECT as *mut _),
+                SPIF_SENDCHANGE,
+            )
+        }
+        .is_ok();
         if !ok {
             log::warn!("work area: Windows did not take {rc:?}");
         }
@@ -223,11 +264,17 @@ mod tests {
         let mut k = WorkAreaKeeper::new();
         let want = target(MON, 78);
         // a new host finds the work area already the monitor less its band: nothing is set, but the band counts as ours
-        assert_eq!(k.apply(&state, &mut set, Some(78), MON, want), Done::Nothing);
+        assert_eq!(
+            k.apply(&state, &mut set, Some(78), MON, want),
+            Done::Nothing
+        );
         assert!(set.calls.is_empty());
         assert!(k.active(), "or the islands are placed above their own band");
         // giving the band back puts the whole monitor back
-        assert_eq!(k.apply(&state, &mut set, None, MON, want), Done::Restored(MON));
+        assert_eq!(
+            k.apply(&state, &mut set, None, MON, want),
+            Done::Restored(MON)
+        );
         assert_eq!(set.calls, vec![MON]);
         assert!(!k.active());
     }
@@ -235,29 +282,58 @@ mod tests {
     #[test]
     fn the_target_is_the_monitor_less_the_band_at_the_bottom() {
         assert_eq!(target(MON, 78), Rect::new(0, 0, 2560, 1362));
-        assert_eq!(target(MON, 0), Rect::new(0, 0, 2560, 1439), "a band is at least one pixel");
-        assert_eq!(target(Rect::new(0, 0, 100, 50), 500), Rect::new(0, 0, 100, 1), "never an empty or inverted work area");
+        assert_eq!(
+            target(MON, 0),
+            Rect::new(0, 0, 2560, 1439),
+            "a band is at least one pixel"
+        );
+        assert_eq!(
+            target(Rect::new(0, 0, 100, 50), 500),
+            Rect::new(0, 0, 100, 1),
+            "never an empty or inverted work area"
+        );
     }
 
     #[test]
     fn with_nobody_owning_the_shell_window_the_band_is_taken_and_given_back() {
-        let (st, mut s, mut k) = (State(Cell::new(Shell::Nobody)), Setter::default(), WorkAreaKeeper::new());
-        assert_eq!(k.apply(&st, &mut s, Some(78), MON, FULL), Done::Set(Rect::new(0, 0, 2560, 1362)));
+        let (st, mut s, mut k) = (
+            State(Cell::new(Shell::Nobody)),
+            Setter::default(),
+            WorkAreaKeeper::new(),
+        );
+        assert_eq!(
+            k.apply(&st, &mut s, Some(78), MON, FULL),
+            Done::Set(Rect::new(0, 0, 2560, 1362))
+        );
         assert!(k.active());
         // already as wanted: nothing is sent again
-        assert_eq!(k.apply(&st, &mut s, Some(78), MON, Rect::new(0, 0, 2560, 1362)), Done::Nothing);
+        assert_eq!(
+            k.apply(&st, &mut s, Some(78), MON, Rect::new(0, 0, 2560, 1362)),
+            Done::Nothing
+        );
         assert_eq!(k.held(), Some(Held::AsWanted));
         assert_eq!(s.calls.len(), 1);
         // the host stops (or the band is switched off) with still no shell: what was there comes back
-        assert_eq!(k.apply(&st, &mut s, None, MON, Rect::new(0, 0, 2560, 1362)), Done::Restored(FULL));
+        assert_eq!(
+            k.apply(&st, &mut s, None, MON, Rect::new(0, 0, 2560, 1362)),
+            Done::Restored(FULL)
+        );
         assert!(!k.active());
-        assert_eq!(k.apply(&st, &mut s, None, MON, FULL), Done::Nothing, "only once");
+        assert_eq!(
+            k.apply(&st, &mut s, None, MON, FULL),
+            Done::Nothing,
+            "only once"
+        );
     }
 
     #[test]
     fn it_cannot_be_reached_while_explorer_owns_the_shell_window() {
         for shell in [Shell::Explorer, Shell::Foreign] {
-            let (st, mut s, mut k) = (State(Cell::new(shell)), Setter::default(), WorkAreaKeeper::new());
+            let (st, mut s, mut k) = (
+                State(Cell::new(shell)),
+                Setter::default(),
+                WorkAreaKeeper::new(),
+            );
             for t in [Some(1), Some(78), Some(5000), None] {
                 for work in [FULL, Rect::new(0, 0, 2560, 1392), target(MON, 78)] {
                     assert_eq!(k.apply(&st, &mut s, t, MON, work), Done::Nothing);
@@ -270,19 +346,40 @@ mod tests {
 
     #[test]
     fn explorer_coming_back_stops_it_at_once_and_it_does_not_put_anything_back() {
-        let (st, mut s, mut k) = (State(Cell::new(Shell::Nobody)), Setter::default(), WorkAreaKeeper::new());
+        let (st, mut s, mut k) = (
+            State(Cell::new(Shell::Nobody)),
+            Setter::default(),
+            WorkAreaKeeper::new(),
+        );
         k.apply(&st, &mut s, Some(78), MON, FULL);
         st.0.set(Shell::Explorer);
         let calls = s.calls.len();
-        assert_eq!(k.apply(&st, &mut s, Some(78), MON, target(MON, 78)), Done::Nothing);
-        assert_eq!(k.apply(&st, &mut s, None, MON, target(MON, 78)), Done::Nothing);
-        assert_eq!(s.calls.len(), calls, "Explorer sets the work area itself; we do not fight it");
+        assert_eq!(
+            k.apply(&st, &mut s, Some(78), MON, target(MON, 78)),
+            Done::Nothing
+        );
+        assert_eq!(
+            k.apply(&st, &mut s, None, MON, target(MON, 78)),
+            Done::Nothing
+        );
+        assert_eq!(
+            s.calls.len(),
+            calls,
+            "Explorer sets the work area itself; we do not fight it"
+        );
         assert!(!k.active());
     }
 
     #[test]
     fn a_refusal_is_reported_and_leaves_nothing_to_put_back() {
-        let (st, mut s, mut k) = (State(Cell::new(Shell::Nobody)), Setter { refuse: true, ..Default::default() }, WorkAreaKeeper::new());
+        let (st, mut s, mut k) = (
+            State(Cell::new(Shell::Nobody)),
+            Setter {
+                refuse: true,
+                ..Default::default()
+            },
+            WorkAreaKeeper::new(),
+        );
         assert_eq!(k.apply(&st, &mut s, Some(78), MON, FULL), Done::Nothing);
         assert_eq!(k.held(), Some(Held::Refused));
         assert!(!k.active());

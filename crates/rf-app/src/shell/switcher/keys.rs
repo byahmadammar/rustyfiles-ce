@@ -23,7 +23,13 @@ pub fn key_of(name: &str) -> Key {
 
 /// A key press in the switcher's window.
 pub fn key_down(name: &str, shift: bool, alt: bool) -> KeyInput {
-    KeyInput { key: key_of(name), down: true, shift, alt, injected: false }
+    KeyInput {
+        key: key_of(name),
+        down: true,
+        shift,
+        alt,
+        injected: false,
+    }
 }
 
 #[cfg(test)]
@@ -36,7 +42,12 @@ mod tests {
         assert_eq!(key_of("escape"), Key::Escape);
         assert_eq!(key_of("enter"), Key::Enter);
         assert_eq!(key_of("`"), Key::Grave);
-        for (n, k) in [("left", Key::Left), ("right", Key::Right), ("up", Key::Up), ("down", Key::Down)] {
+        for (n, k) in [
+            ("left", Key::Left),
+            ("right", Key::Right),
+            ("up", Key::Up),
+            ("down", Key::Down),
+        ] {
             assert_eq!(key_of(n), k);
         }
         assert_eq!((key_of("w"), key_of("delete")), (Key::Close, Key::Close));

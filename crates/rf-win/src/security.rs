@@ -7,11 +7,15 @@ use std::path::Path;
 
 use anyhow::{Result, anyhow};
 use windows::Win32::Foundation::{HLOCAL, LocalFree, WIN32_ERROR};
-use windows::Win32::NetworkManagement::NetManagement::{NetApiBufferFree, NetUserGetInfo, USER_INFO_10};
-use windows::Win32::Security::Authorization::{ConvertSidToStringSidW, GetNamedSecurityInfoW, SE_FILE_OBJECT};
+use windows::Win32::NetworkManagement::NetManagement::{
+    NetApiBufferFree, NetUserGetInfo, USER_INFO_10,
+};
+use windows::Win32::Security::Authorization::{
+    ConvertSidToStringSidW, GetNamedSecurityInfoW, SE_FILE_OBJECT,
+};
 use windows::Win32::Security::{
-    ACL, DACL_SECURITY_INFORMATION, GetAce, GetSecurityDescriptorControl, LookupAccountSidW, OWNER_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR,
-    PSID, SID_NAME_USE, SidTypeUser,
+    ACL, DACL_SECURITY_INFORMATION, GetAce, GetSecurityDescriptorControl, LookupAccountSidW,
+    OWNER_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID, SID_NAME_USE, SidTypeUser,
 };
 use windows::core::{PCWSTR, PWSTR};
 
@@ -75,7 +79,17 @@ unsafe fn display_name(sid: PSID, sid_text: &str) -> String {
     let mut domain = vec![0u16; 256];
     let (mut nl, mut dl) = (name.len() as u32, domain.len() as u32);
     let mut kind = SID_NAME_USE(0);
-    let ok = unsafe { LookupAccountSidW(PCWSTR::null(), sid, Some(PWSTR(name.as_mut_ptr())), &mut nl, Some(PWSTR(domain.as_mut_ptr())), &mut dl, &mut kind) };
+    let ok = unsafe {
+        LookupAccountSidW(
+            PCWSTR::null(),
+            sid,
+            Some(PWSTR(name.as_mut_ptr())),
+            &mut nl,
+            Some(PWSTR(domain.as_mut_ptr())),
+            &mut dl,
+            &mut kind,
+        )
+    };
     if ok.is_err() {
         return sid_text.to_string();
     }
@@ -84,12 +98,20 @@ unsafe fn display_name(sid: PSID, sid_text: &str) -> String {
     if name.is_empty() {
         return sid_text.to_string();
     }
-    if domain.is_empty() || domain.eq_ignore_ascii_case("NT AUTHORITY") || domain.eq_ignore_ascii_case("NT SERVICE") || domain.eq_ignore_ascii_case("Window Manager") {
+    if domain.is_empty()
+        || domain.eq_ignore_ascii_case("NT AUTHORITY")
+        || domain.eq_ignore_ascii_case("NT SERVICE")
+        || domain.eq_ignore_ascii_case("Window Manager")
+    {
         return name;
     }
     let computer = std::env::var("COMPUTERNAME").unwrap_or_default();
     // BUILTIN groups are shown under the PC's own name, like Explorer does
-    let shown_domain = if domain.eq_ignore_ascii_case("BUILTIN") && !computer.is_empty() { computer.clone() } else { domain.clone() };
+    let shown_domain = if domain.eq_ignore_ascii_case("BUILTIN") && !computer.is_empty() {
+        computer.clone()
+    } else {
+        domain.clone()
+    };
     let mut first = name.clone();
     if kind == SidTypeUser && domain.eq_ignore_ascii_case(&computer) {
         // a local account: use its full name if it has one (a domain account would mean a network call)
@@ -109,7 +131,14 @@ unsafe fn local_full_name(user: &str) -> Option<String> {
             return None;
         }
         let info = &*(buf as *const USER_INFO_10);
-        let full = if info.usri10_full_name.is_null() { String::new() } else { from_wide(std::slice::from_raw_parts(info.usri10_full_name.0, wcslen(info.usri10_full_name.0))) };
+        let full = if info.usri10_full_name.is_null() {
+            String::new()
+        } else {
+            from_wide(std::slice::from_raw_parts(
+                info.usri10_full_name.0,
+                wcslen(info.usri10_full_name.0),
+            ))
+        };
         let _ = NetApiBufferFree(Some(buf.cast()));
         let full = full.trim().to_string();
         (!full.is_empty()).then_some(full)
@@ -122,11 +151,24 @@ pub fn owner_sid(path: &Path) -> Option<String> {
     let mut owner = PSID::default();
     let mut sd = PSECURITY_DESCRIPTOR::default();
     unsafe {
-        let r: WIN32_ERROR = GetNamedSecurityInfoW(PCWSTR(name.as_ptr()), SE_FILE_OBJECT, OWNER_SECURITY_INFORMATION, Some(&mut owner), None, None, None, &mut sd);
+        let r: WIN32_ERROR = GetNamedSecurityInfoW(
+            PCWSTR(name.as_ptr()),
+            SE_FILE_OBJECT,
+            OWNER_SECURITY_INFORMATION,
+            Some(&mut owner),
+            None,
+            None,
+            None,
+            &mut sd,
+        );
         if r.0 != 0 {
             return None;
         }
-        let out = if owner.0.is_null() { None } else { sid_string(owner) };
+        let out = if owner.0.is_null() {
+            None
+        } else {
+            sid_string(owner)
+        };
         let _ = LocalFree(Some(HLOCAL(sd.0)));
         out
     }
@@ -139,7 +181,16 @@ pub fn read(path: &Path) -> Result<Security> {
     let mut dacl: *mut ACL = std::ptr::null_mut();
     let mut sd = PSECURITY_DESCRIPTOR::default();
     unsafe {
-        let r: WIN32_ERROR = GetNamedSecurityInfoW(PCWSTR(name.as_ptr()), SE_FILE_OBJECT, OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION, Some(&mut owner), None, Some(&mut dacl), None, &mut sd);
+        let r: WIN32_ERROR = GetNamedSecurityInfoW(
+            PCWSTR(name.as_ptr()),
+            SE_FILE_OBJECT,
+            OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION,
+            Some(&mut owner),
+            None,
+            Some(&mut dacl),
+            None,
+            &mut sd,
+        );
         if r.0 != 0 {
             return Err(anyhow!("could not read the permissions (error {})", r.0));
         }
@@ -154,7 +205,10 @@ unsafe fn read_descriptor(owner: PSID, dacl: *mut ACL, sd: PSECURITY_DESCRIPTOR)
     let mut names: HashMap<String, String> = HashMap::new();
     let mut resolve = |sid: PSID| -> Option<(String, String)> {
         let text = unsafe { sid_string(sid)? };
-        let shown = names.entry(text.clone()).or_insert_with(|| unsafe { display_name(sid, &text) }).clone();
+        let shown = names
+            .entry(text.clone())
+            .or_insert_with(|| unsafe { display_name(sid, &text) })
+            .clone();
         Some((text, shown))
     };
     if !owner.0.is_null() {
@@ -178,14 +232,23 @@ unsafe fn read_descriptor(owner: PSID, dacl: *mut ACL, sd: PSECURITY_DESCRIPTOR)
         }
         // plain allow / deny ACEs share one layout: header, mask, SID; object and callback ACEs are skipped
         let (ty, flags) = unsafe { ((*(p as *const u8)), *(p as *const u8).add(1)) };
-        if (ty != ACCESS_ALLOWED_ACE_TYPE && ty != ACCESS_DENIED_ACE_TYPE) || flags & INHERIT_ONLY_ACE != 0 {
+        if (ty != ACCESS_ALLOWED_ACE_TYPE && ty != ACCESS_DENIED_ACE_TYPE)
+            || flags & INHERIT_ONLY_ACE != 0
+        {
             continue;
         }
         let mask = unsafe { *((p as *const u8).add(4) as *const u32) };
         let sid = PSID(unsafe { (p as *mut u8).add(8) }.cast());
-        let Some((text, shown)) = resolve(sid) else { continue };
+        let Some((text, shown)) = resolve(sid) else {
+            continue;
+        };
         let at = *index.entry(text.clone()).or_insert_with(|| {
-            out.entries.push(Entry { name: shown, sid: text, allow: 0, deny: 0 });
+            out.entries.push(Entry {
+                name: shown,
+                sid: text,
+                allow: 0,
+                deny: 0,
+            });
             out.entries.len() - 1
         });
         if ty == ACCESS_ALLOWED_ACE_TYPE {
@@ -210,7 +273,15 @@ pub enum Right {
     Special,
 }
 
-pub const RIGHTS: [Right; 7] = [Right::Full, Right::Modify, Right::ReadExecute, Right::List, Right::Read, Right::Write, Right::Special];
+pub const RIGHTS: [Right; 7] = [
+    Right::Full,
+    Right::Modify,
+    Right::ReadExecute,
+    Right::List,
+    Right::Read,
+    Right::Write,
+    Right::Special,
+];
 
 const GENERIC_READ: u32 = 0x8000_0000;
 const GENERIC_WRITE: u32 = 0x4000_0000;
@@ -284,12 +355,37 @@ mod tests {
 
     #[test]
     fn truth_table() {
-        let all = vec![Right::Full, Right::Modify, Right::ReadExecute, Right::Read, Right::Write];
+        let all = vec![
+            Right::Full,
+            Right::Modify,
+            Right::ReadExecute,
+            Right::Read,
+            Right::Write,
+        ];
         assert_eq!(ticks(0x1F01FF, false), all);
-        assert_eq!(ticks(0x1F01FF, true), vec![Right::Full, Right::Modify, Right::ReadExecute, Right::List, Right::Read, Right::Write]);
-        assert_eq!(ticks(0x1301BF, false), vec![Right::Modify, Right::ReadExecute, Right::Read, Right::Write]);
-        assert_eq!(ticks(0x1200A9, false), vec![Right::ReadExecute, Right::Read]);
-        assert_eq!(ticks(0x1200A9, true), vec![Right::ReadExecute, Right::List, Right::Read]);
+        assert_eq!(
+            ticks(0x1F01FF, true),
+            vec![
+                Right::Full,
+                Right::Modify,
+                Right::ReadExecute,
+                Right::List,
+                Right::Read,
+                Right::Write
+            ]
+        );
+        assert_eq!(
+            ticks(0x1301BF, false),
+            vec![Right::Modify, Right::ReadExecute, Right::Read, Right::Write]
+        );
+        assert_eq!(
+            ticks(0x1200A9, false),
+            vec![Right::ReadExecute, Right::Read]
+        );
+        assert_eq!(
+            ticks(0x1200A9, true),
+            vec![Right::ReadExecute, Right::List, Right::Read]
+        );
         assert_eq!(ticks(0x120089, false), vec![Right::Read]);
         assert_eq!(ticks(0x120116, false), vec![Right::Write]);
         assert_eq!(ticks(0, false), vec![]);
@@ -299,7 +395,10 @@ mod tests {
     fn generic_bits_are_mapped() {
         assert_eq!(ticks(GENERIC_ALL, false), ticks(FILE_ALL_ACCESS, false));
         assert_eq!(ticks(GENERIC_READ, false), vec![Right::Read]);
-        assert_eq!(ticks(GENERIC_READ | GENERIC_EXECUTE, true), vec![Right::ReadExecute, Right::List, Right::Read]);
+        assert_eq!(
+            ticks(GENERIC_READ | GENERIC_EXECUTE, true),
+            vec![Right::ReadExecute, Right::List, Right::Read]
+        );
         assert_eq!(ticks(GENERIC_WRITE, false), vec![Right::Write]);
     }
 
@@ -308,9 +407,22 @@ mod tests {
         // WRITE_DAC alone
         assert_eq!(ticks(0x40000, false), vec![Right::Special]);
         // read plus take-ownership
-        assert_eq!(ticks(0x120089 | 0x80000, false), vec![Right::Read, Right::Special]);
+        assert_eq!(
+            ticks(0x120089 | 0x80000, false),
+            vec![Right::Read, Right::Special]
+        );
         // delete child on a folder with modify rights
-        assert_eq!(ticks(0x1301BF | 0x40, true), vec![Right::Modify, Right::ReadExecute, Right::List, Right::Read, Right::Write, Right::Special]);
+        assert_eq!(
+            ticks(0x1301BF | 0x40, true),
+            vec![
+                Right::Modify,
+                Right::ReadExecute,
+                Right::List,
+                Right::Read,
+                Right::Write,
+                Right::Special
+            ]
+        );
     }
 
     #[test]
@@ -327,7 +439,9 @@ mod tests {
         assert!(
             s.entries.iter().any(|e| {
                 let n = e.name.to_lowercase();
-                n.contains("administrators") || n.contains("system") || (!user.is_empty() && n.contains(&user))
+                n.contains("administrators")
+                    || n.contains("system")
+                    || (!user.is_empty() && n.contains(&user))
             }),
             "{s:?}"
         );

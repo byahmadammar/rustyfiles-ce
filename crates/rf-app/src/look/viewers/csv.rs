@@ -27,7 +27,11 @@ struct Table {
 
 /// The separator that splits the first lines most consistently.
 pub(crate) fn detect(sample: &str) -> char {
-    let lines: Vec<&str> = sample.lines().take(20).filter(|l| !l.trim().is_empty()).collect();
+    let lines: Vec<&str> = sample
+        .lines()
+        .take(20)
+        .filter(|l| !l.trim().is_empty())
+        .collect();
     let mut best = (',', 0usize);
     for sep in ['\t', ';', ',', '|'] {
         let counts: Vec<usize> = lines.iter().map(|l| l.matches(sep).count()).collect();
@@ -41,7 +45,10 @@ pub(crate) fn detect(sample: &str) -> char {
         return best.0;
     }
     // ragged: the most frequent one
-    ['\t', ';', ','].into_iter().max_by_key(|s| sample.matches(*s).count()).unwrap_or(',')
+    ['\t', ';', ',']
+        .into_iter()
+        .max_by_key(|s| sample.matches(*s).count())
+        .unwrap_or(',')
 }
 
 /// RFC 4180-style parsing: quotes, doubled quotes, separators and line breaks inside quotes.
@@ -94,10 +101,17 @@ pub(crate) fn parse(text: &str, sep: char, max_rows: usize) -> (Vec<Vec<String>>
 fn load(path: &std::path::Path) -> std::io::Result<Table> {
     use std::io::Read;
     let mut buf = Vec::new();
-    std::fs::File::open(path)?.take(READ_MAX).read_to_end(&mut buf)?;
+    std::fs::File::open(path)?
+        .take(READ_MAX)
+        .read_to_end(&mut buf)?;
     let text = String::from_utf8_lossy(&buf).into_owned();
     let text = text.trim_start_matches('\u{feff}');
-    let sep = if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("tsv")) { '\t' } else {
+    let sep = if path
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("tsv"))
+    {
+        '\t'
+    } else {
         // (64 KB, cut back to a character boundary: a multi-byte letter may straddle it)
         let mut cut = text.len().min(64 << 10);
         while !text.is_char_boundary(cut) {
@@ -136,10 +150,16 @@ impl Viewer for CsvViewer {
     fn render(&mut self, window: &mut Window, _cx: &mut App) -> AnyElement {
         let p = crate::theme::Palette::for_window(window);
         let Some(t) = &self.table else {
-            return div().size_full().p_4().text_color(p.danger).child(self.error.clone().unwrap_or_default()).into_any_element();
+            return div()
+                .size_full()
+                .p_4()
+                .text_color(p.danger)
+                .child(self.error.clone().unwrap_or_default())
+                .into_any_element();
         };
         let char_w = 8.6;
-        let col_w: std::rc::Rc<Vec<f32>> = std::rc::Rc::new(t.widths.iter().map(|&w| w as f32 * char_w + 24.0).collect());
+        let col_w: std::rc::Rc<Vec<f32>> =
+            std::rc::Rc::new(t.widths.iter().map(|&w| w as f32 * char_w + 24.0).collect());
         let total: f32 = col_w.iter().sum::<f32>() + 48.0;
         // one row (only the rows on screen are built: the list below is virtual)
         let row = move |ri: usize, r: &[String], col_w: &[f32]| -> AnyElement {
@@ -151,7 +171,19 @@ impl Viewer for CsvViewer {
                 .items_center()
                 .when(header, |d| d.bg(p.hover).font_weight(FontWeight::SEMIBOLD))
                 .when(!header && ri % 2 == 0, |d| d.bg(p.tile_bg))
-                .child(div().w(px(48.)).flex_shrink_0().px_2().text_right().text_color(p.text_tertiary).child(if header { String::new() } else { ri.to_string() }));
+                .child(
+                    div()
+                        .w(px(48.))
+                        .flex_shrink_0()
+                        .px_2()
+                        .text_right()
+                        .text_color(p.text_tertiary)
+                        .child(if header {
+                            String::new()
+                        } else {
+                            ri.to_string()
+                        }),
+                );
             for (ci, w) in col_w.iter().enumerate() {
                 let v = r.get(ci).cloned().unwrap_or_default();
                 line = line.child(
@@ -179,7 +211,15 @@ impl Viewer for CsvViewer {
                     if i < body_rows {
                         row(i + 1, &table.rows[i + 1], &widths)
                     } else {
-                        div().h(px(26.)).px_3().flex().items_center().text_xs().text_color(p.text_secondary).child(format!("+{} {}", table.more, crate::t!("satır daha"))).into_any_element()
+                        div()
+                            .h(px(26.))
+                            .px_3()
+                            .flex()
+                            .items_center()
+                            .text_xs()
+                            .text_color(p.text_secondary)
+                            .child(format!("+{} {}", table.more, crate::t!("satır daha")))
+                            .into_any_element()
                     }
                 })
                 .collect()
@@ -200,7 +240,15 @@ impl Viewer for CsvViewer {
             .text_color(p.text)
             .text_sm()
             .font_family("Cascadia Mono")
-            .child(div().flex().flex_col().w(px(total)).h_full().children(header).child(list))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .w(px(total))
+                    .h_full()
+                    .children(header)
+                    .child(list),
+            )
             .into_any_element()
     }
     fn cleanup(&mut self) {
@@ -218,9 +266,19 @@ mod tests {
         assert_eq!(detect("ad;soyad;yaş\nAli;Veli;3\n"), ';');
         assert_eq!(detect("a,b,c\n1,2,3\n"), ',');
         assert_eq!(detect("a\tb\n1\t2\n"), '\t');
-        let (rows, more) = parse("ad,not\n\"Yılmaz, Ali\",\"satır\nkırık \"\"tırnak\"\"\"\nx,y\n", ',', 10);
+        let (rows, more) = parse(
+            "ad,not\n\"Yılmaz, Ali\",\"satır\nkırık \"\"tırnak\"\"\"\nx,y\n",
+            ',',
+            10,
+        );
         assert_eq!(more, 0);
-        assert_eq!(rows[1], vec!["Yılmaz, Ali".to_string(), "satır\nkırık \"tırnak\"".to_string()]);
+        assert_eq!(
+            rows[1],
+            vec![
+                "Yılmaz, Ali".to_string(),
+                "satır\nkırık \"tırnak\"".to_string()
+            ]
+        );
         assert_eq!(rows[2], vec!["x".to_string(), "y".to_string()]);
         let (rows, more) = parse("1\n2\n3\n4\n", ',', 2);
         assert_eq!((rows.len(), more), (2, 2));

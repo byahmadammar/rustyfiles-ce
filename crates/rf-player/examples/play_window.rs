@@ -6,9 +6,9 @@ use std::time::Duration;
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::WindowsAndMessaging::{
-    CS_HREDRAW, CS_VREDRAW, CW_USEDEFAULT, CreateWindowExW, DefWindowProcW, DispatchMessageW, GetClientRect, MSG, PM_REMOVE,
-    PeekMessageW, PostQuitMessage, RegisterClassW, SW_SHOW, ShowWindow, TranslateMessage, WM_DESTROY, WM_QUIT, WNDCLASSW,
-    WS_OVERLAPPEDWINDOW,
+    CS_HREDRAW, CS_VREDRAW, CW_USEDEFAULT, CreateWindowExW, DefWindowProcW, DispatchMessageW,
+    GetClientRect, MSG, PM_REMOVE, PeekMessageW, PostQuitMessage, RegisterClassW, SW_SHOW,
+    ShowWindow, TranslateMessage, WM_DESTROY, WM_QUIT, WNDCLASSW, WS_OVERLAPPEDWINDOW,
 };
 use windows::core::w;
 
@@ -28,10 +28,25 @@ fn shot(hwnd: HWND, path: &str) {
         // PW_RENDERFULLCONTENT: DirectX içeriği de, pencere arkada kalsa bile.
         let _ = PrintWindow(hwnd, mem, PRINT_WINDOW_FLAGS(2));
         let mut bi = BITMAPINFO::default();
-        bi.bmiHeader = BITMAPINFOHEADER { biSize: 40, biWidth: w, biHeight: h, biPlanes: 1, biBitCount: 24, ..Default::default() };
+        bi.bmiHeader = BITMAPINFOHEADER {
+            biSize: 40,
+            biWidth: w,
+            biHeight: h,
+            biPlanes: 1,
+            biBitCount: 24,
+            ..Default::default()
+        };
         let stride = ((w * 3 + 3) & !3) as usize;
         let mut px = vec![0u8; stride * h as usize];
-        GetDIBits(mem, bmp, 0, h as u32, Some(px.as_mut_ptr() as *mut _), &mut bi, DIB_RGB_COLORS);
+        GetDIBits(
+            mem,
+            bmp,
+            0,
+            h as u32,
+            Some(px.as_mut_ptr() as *mut _),
+            &mut bi,
+            DIB_RGB_COLORS,
+        );
         SelectObject(mem, old);
         let _ = DeleteObject(bmp.into());
         let _ = DeleteDC(mem);
@@ -94,7 +109,11 @@ fn main() -> anyhow::Result<()> {
         )?;
         let _ = ShowWindow(hwnd, SW_SHOW);
         let mut presenter = rf_player::Presenter::new(hwnd.0 as isize)?;
-        let sink: Box<dyn rf_player::AudioSink> = if sound { rf_player::wasapi_sink()? } else { Box::new(rf_player::NullSink::new(48000, 2)) };
+        let sink: Box<dyn rf_player::AudioSink> = if sound {
+            rf_player::wasapi_sink()?
+        } else {
+            Box::new(rf_player::NullSink::new(48000, 2))
+        };
         let mut player = rf_player::Player::new(media, sink);
         player.play();
         let mut shown = f64::NAN;
@@ -119,7 +138,10 @@ fn main() -> anyhow::Result<()> {
                     presenter.present(&f);
                 }
             }
-            if let Some(p) = shot_path.as_deref().filter(|_| !shot_done && started.elapsed() > Duration::from_millis(1500)) {
+            if let Some(p) = shot_path
+                .as_deref()
+                .filter(|_| !shot_done && started.elapsed() > Duration::from_millis(1500))
+            {
                 shot(hwnd, p);
                 shot_done = true;
             }

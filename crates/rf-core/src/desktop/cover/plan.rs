@@ -47,7 +47,9 @@ pub fn reconcile(have: &[Have], want: &[Want]) -> Vec<Op> {
     for w in want {
         match have.iter().find(|h| h.key == w.key) {
             None => ops.push(Op::Create(w.key.clone())),
-            Some(h) if h.rect != w.rect || h.scale_percent != w.scale_percent => ops.push(Op::Place(w.key.clone())),
+            Some(h) if h.rect != w.rect || h.scale_percent != w.scale_percent => {
+                ops.push(Op::Place(w.key.clone()))
+            }
             Some(h) if h.work != w.work => ops.push(Op::Relayout(w.key.clone())),
             Some(_) => {}
         }
@@ -69,7 +71,12 @@ pub struct Debounce {
 
 impl Debounce {
     pub const fn new(quiet_ms: u64, max_ms: u64) -> Debounce {
-        Debounce { quiet_ms, max_ms, first: None, last: None }
+        Debounce {
+            quiet_ms,
+            max_ms,
+            first: None,
+            last: None,
+        }
     }
 
     /// An event arrived.
@@ -86,7 +93,10 @@ impl Debounce {
     /// Whether the work should be done now.
     pub fn due(&self, now_ms: u64) -> bool {
         match (self.first, self.last) {
-            (Some(first), Some(last)) => now_ms.saturating_sub(last) >= self.quiet_ms || now_ms.saturating_sub(first) >= self.max_ms,
+            (Some(first), Some(last)) => {
+                now_ms.saturating_sub(last) >= self.quiet_ms
+                    || now_ms.saturating_sub(first) >= self.max_ms
+            }
             _ => false,
         }
     }
@@ -111,10 +121,20 @@ mod tests {
     use super::*;
 
     fn want(key: &str, l: i32, t: i32, w: i32, h: i32, pct: u32) -> Want {
-        Want { key: key.into(), rect: Rect::new(l, t, l + w, t + h), scale_percent: pct, work: Rect::new(0, 0, w, h - 48) }
+        Want {
+            key: key.into(),
+            rect: Rect::new(l, t, l + w, t + h),
+            scale_percent: pct,
+            work: Rect::new(0, 0, w, h - 48),
+        }
     }
     fn have(w: &Want) -> Have {
-        Have { key: w.key.clone(), rect: w.rect, scale_percent: w.scale_percent, work: w.work }
+        Have {
+            key: w.key.clone(),
+            rect: w.rect,
+            scale_percent: w.scale_percent,
+            work: w.work,
+        }
     }
 
     #[test]
@@ -128,17 +148,33 @@ mod tests {
     fn a_monitor_plugged_in_gets_a_window_and_one_unplugged_loses_it() {
         let a = want("A", 0, 0, 2560, 1440, 100);
         let b = want("B", 2560, -618, 1440, 2560, 100);
-        assert_eq!(reconcile(&[have(&a)], &[a.clone(), b.clone()]), [Op::Create("B".into())]);
-        assert_eq!(reconcile(&[have(&a), have(&b)], &[a]), [Op::Remove("B".into())]);
+        assert_eq!(
+            reconcile(&[have(&a)], &[a.clone(), b.clone()]),
+            [Op::Create("B".into())]
+        );
+        assert_eq!(
+            reconcile(&[have(&a), have(&b)], &[a]),
+            [Op::Remove("B".into())]
+        );
         assert_eq!(reconcile(&[], &[b]), [Op::Create("B".into())]);
     }
 
     #[test]
-    fn a_monitor_that_changed_resolution_or_scale_or_place_is_placed_again_and_the_window_is_kept() {
+    fn a_monitor_that_changed_resolution_or_scale_or_place_is_placed_again_and_the_window_is_kept()
+    {
         let a = want("A", 0, 0, 2560, 1440, 100);
-        assert_eq!(reconcile(&[have(&a)], &[want("A", 0, 0, 1920, 1080, 100)]), [Op::Place("A".into())]);
-        assert_eq!(reconcile(&[have(&a)], &[want("A", 0, 0, 2560, 1440, 125)]), [Op::Place("A".into())]);
-        assert_eq!(reconcile(&[have(&a)], &[want("A", 1920, 0, 2560, 1440, 100)]), [Op::Place("A".into())]);
+        assert_eq!(
+            reconcile(&[have(&a)], &[want("A", 0, 0, 1920, 1080, 100)]),
+            [Op::Place("A".into())]
+        );
+        assert_eq!(
+            reconcile(&[have(&a)], &[want("A", 0, 0, 2560, 1440, 125)]),
+            [Op::Place("A".into())]
+        );
+        assert_eq!(
+            reconcile(&[have(&a)], &[want("A", 1920, 0, 2560, 1440, 100)]),
+            [Op::Place("A".into())]
+        );
     }
 
     #[test]
@@ -153,14 +189,20 @@ mod tests {
     fn a_monitor_swapped_for_another_removes_first_then_creates() {
         let a = want("A", 0, 0, 2560, 1440, 100);
         let c = want("C", 0, 0, 1920, 1080, 100);
-        assert_eq!(reconcile(&[have(&a)], &[c]), [Op::Remove("A".into()), Op::Create("C".into())]);
+        assert_eq!(
+            reconcile(&[have(&a)], &[c]),
+            [Op::Remove("A".into()), Op::Create("C".into())]
+        );
     }
 
     #[test]
     fn all_monitors_gone_removes_every_window() {
         let a = want("A", 0, 0, 100, 100, 100);
         let b = want("B", 100, 0, 100, 100, 100);
-        assert_eq!(reconcile(&[have(&a), have(&b)], &[]), [Op::Remove("A".into()), Op::Remove("B".into())]);
+        assert_eq!(
+            reconcile(&[have(&a), have(&b)], &[]),
+            [Op::Remove("A".into()), Op::Remove("B".into())]
+        );
     }
 
     #[test]

@@ -49,19 +49,54 @@ fn data(hwnd: u32, uid: u32, flags: u32) -> NotifyIconData {
 }
 
 fn block(m: Nim, d: NotifyIconData) -> Vec<u8> {
-    NotifyIconRequest { message: m, data: d, trailing_len: 0, trailing_word: None }.encode()
+    NotifyIconRequest {
+        message: m,
+        data: d,
+        trailing_len: 0,
+        trailing_word: None,
+    }
+    .encode()
 }
 
 fn adoption() -> Vec<serde_json::Value> {
-    let raw = Raw { msg: 0x4A, wparam: 1, lparam: 2 };
+    let raw = Raw {
+        msg: 0x4A,
+        wparam: 1,
+        lparam: 2,
+    };
     // (name, explorer's answer, flags of the modify, a window for the owner?)
     let cases: [(&str, Outcome, u32, bool); 6] = [
-        ("full modify, Explorer accepted", Outcome::Delivered(1), nif::MESSAGE | nif::ICON | nif::TIP, true),
-        ("full modify, Explorer refused", Outcome::Delivered(0), nif::MESSAGE | nif::ICON | nif::TIP, true),
-        ("full modify, Explorer silent", Outcome::TimedOut, nif::MESSAGE | nif::ICON | nif::TIP, true),
+        (
+            "full modify, Explorer accepted",
+            Outcome::Delivered(1),
+            nif::MESSAGE | nif::ICON | nif::TIP,
+            true,
+        ),
+        (
+            "full modify, Explorer refused",
+            Outcome::Delivered(0),
+            nif::MESSAGE | nif::ICON | nif::TIP,
+            true,
+        ),
+        (
+            "full modify, Explorer silent",
+            Outcome::TimedOut,
+            nif::MESSAGE | nif::ICON | nif::TIP,
+            true,
+        ),
         ("tip only", Outcome::Delivered(1), nif::TIP, true),
-        ("picture without a callback", Outcome::Delivered(1), nif::ICON | nif::TIP, true),
-        ("full modify, owner window not a window", Outcome::Delivered(1), nif::MESSAGE | nif::ICON | nif::TIP, false),
+        (
+            "picture without a callback",
+            Outcome::Delivered(1),
+            nif::ICON | nif::TIP,
+            true,
+        ),
+        (
+            "full modify, owner window not a window",
+            Outcome::Delivered(1),
+            nif::MESSAGE | nif::ICON | nif::TIP,
+            false,
+        ),
     ];
     cases
         .into_iter()
@@ -88,20 +123,49 @@ fn adoption() -> Vec<serde_json::Value> {
 fn duplicates() -> serde_json::Value {
     let win = "C:\\Windows";
     let owners: [(&str, Owner); 5] = [
-        ("explorer.exe in Windows", Owner::Path("C:\\Windows\\explorer.exe")),
-        ("a driver's control panel", Owner::Path("C:\\Program Files\\Vendor\\Audio\\panel.exe")),
-        ("explorer.exe elsewhere", Owner::Path("D:\\Tools\\explorer.exe")),
-        ("only the name explorer.exe known", Owner::Name("explorer.exe")),
+        (
+            "explorer.exe in Windows",
+            Owner::Path("C:\\Windows\\explorer.exe"),
+        ),
+        (
+            "a driver's control panel",
+            Owner::Path("C:\\Program Files\\Vendor\\Audio\\panel.exe"),
+        ),
+        (
+            "explorer.exe elsewhere",
+            Owner::Path("D:\\Tools\\explorer.exe"),
+        ),
+        (
+            "only the name explorer.exe known",
+            Owner::Name("explorer.exe"),
+        ),
         ("nothing known", Owner::Unknown),
     ];
     let guids: [(&str, Option<WireGuid>); 4] = [
-        ("volume GUID", Some(own_icons::system_guid(SystemIcon::Volume))),
-        ("network GUID", Some(own_icons::system_guid(SystemIcon::Network))),
-        ("power GUID", Some(own_icons::system_guid(SystemIcon::Power))),
+        (
+            "volume GUID",
+            Some(own_icons::system_guid(SystemIcon::Volume)),
+        ),
+        (
+            "network GUID",
+            Some(own_icons::system_guid(SystemIcon::Network)),
+        ),
+        (
+            "power GUID",
+            Some(own_icons::system_guid(SystemIcon::Power)),
+        ),
         ("no GUID", None),
     ];
-    let dock = OwnButtons { volume: true, network: true, power: false };
-    let no_volume = OwnButtons { volume: false, network: true, power: false };
+    let dock = OwnButtons {
+        volume: true,
+        network: true,
+        power: false,
+    };
+    let no_volume = OwnButtons {
+        volume: false,
+        network: true,
+        power: false,
+    };
     let mut rows = Vec::new();
     for (oname, owner) in owners {
         for (gname, guid) in guids {
@@ -117,15 +181,22 @@ fn duplicates() -> serde_json::Value {
 }
 
 fn guid_icon(n: u8) -> StableId {
-    StableId::from_guid(&format!("{{fa4e0000-0000-4000-8000-0000000000{n:02x}}}")).expect("a valid guid")
+    StableId::from_guid(&format!("{{fa4e0000-0000-4000-8000-0000000000{n:02x}}}"))
+        .expect("a valid guid")
 }
 
 fn names(ids: &[usize], present: &[StableId]) -> Vec<String> {
-    ids.iter().map(|&i| present[i].as_str().to_string()).collect()
+    ids.iter()
+        .map(|&i| present[i].as_str().to_string())
+        .collect()
 }
 
 fn placement() -> serde_json::Value {
-    let present = vec![StableId::from_program("C:\\Apps\\Mail.exe", 1), guid_icon(2), StableId::from_program("C:\\Apps\\Cloud.exe", 3)];
+    let present = vec![
+        StableId::from_program("C:\\Apps\\Mail.exe", 1),
+        guid_icon(2),
+        StableId::from_program("C:\\Apps\\Cloud.exe", 3),
+    ];
     let mut order = TrayOrder::new();
     let fresh = order.arrange(&present);
     // the user drags the third icon, then the first, to the strip
@@ -134,12 +205,21 @@ fn placement() -> serde_json::Value {
     let placed = order.arrange(&present);
     let text = order.to_json();
     // a new run: the file is read, the programs arrive in another order, and a new one is among them
-    let later = vec![guid_icon(2), StableId::from_program("C:\\Apps\\New.exe", 9), StableId::from_program("C:\\Apps\\Mail.exe", 1), StableId::from_program("C:\\Apps\\Cloud.exe", 3)];
-    let again = TrayOrder::parse(&text).expect("the file reads back").arrange(&later);
+    let later = vec![
+        guid_icon(2),
+        StableId::from_program("C:\\Apps\\New.exe", 9),
+        StableId::from_program("C:\\Apps\\Mail.exe", 1),
+        StableId::from_program("C:\\Apps\\Cloud.exe", 3),
+    ];
+    let again = TrayOrder::parse(&text)
+        .expect("the file reads back")
+        .arrange(&later);
     // a file from before `shown` existed
     let old = r#"{"version":1,"order":["guid:{fa4e0000-0000-4000-8000-000000000001}","guid:{fa4e0000-0000-4000-8000-000000000002}"],"hidden":["guid:{fa4e0000-0000-4000-8000-000000000002}"]}"#;
     let old_present = vec![guid_icon(1), guid_icon(2), guid_icon(3)];
-    let migrated = TrayOrder::parse(old).expect("an old file reads").arrange(&old_present);
+    let migrated = TrayOrder::parse(old)
+        .expect("an old file reads")
+        .arrange(&old_present);
     json!({
         "empty_list": { "strip": names(&fresh.strip(), &present), "panel": names(&fresh.hidden_list(), &present) },
         "after_two_drags": { "strip": names(&placed.strip(), &present), "panel": names(&placed.hidden_list(), &present) },
@@ -150,7 +230,11 @@ fn placement() -> serde_json::Value {
 }
 
 fn panel() -> serde_json::Value {
-    let screens = [("1366 x 768 laptop, 100 %", 1366.0, 728.0), ("1920 x 1080, 125 %", 1536.0, 854.0), ("2560 x 1440, 100 %", 2560.0, 1392.0)];
+    let screens = [
+        ("1366 x 768 laptop, 100 %", 1366.0, 728.0),
+        ("1920 x 1080, 125 %", 1536.0, 854.0),
+        ("2560 x 1440, 100 %", 2560.0, 1392.0),
+    ];
     let mut rows = Vec::new();
     for (name, w, h) in screens {
         let lim = ts::OvfLimits::for_work(w, h);
@@ -160,7 +244,10 @@ fn panel() -> serde_json::Value {
             rows.push(json!({ "screen": name, "icons": n, "columns": g.cols, "rows": g.rows, "all_shown": g.shown == n, "panel_px": [pw, ph], "limit_px": [lim.max_w, lim.max_h] }));
         }
     }
-    let tr = ts::ovf_empty("Gizli simge yok", "Gizlemek için simgeleri buraya sürükleyin");
+    let tr = ts::ovf_empty(
+        "Gizli simge yok",
+        "Gizlemek için simgeleri buraya sürükleyin",
+    );
     let en = ts::ovf_empty("No hidden icons", "Drag icons here to hide them");
     json!({
         "grids": rows,

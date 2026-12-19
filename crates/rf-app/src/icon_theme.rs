@@ -1,7 +1,12 @@
 //! Selectable file-icon packs. The default (`Windows`) asks the shell as before; a freedesktop pack
 //! installed in `icon-themes/` overrides generic icons by extension or [`Category`] before the shell request is made.
 
-use std::{collections::HashMap, path::{Path, PathBuf}, sync::{Arc, Mutex, OnceLock}, time::SystemTime};
+use std::{
+    collections::HashMap,
+    path::{Path, PathBuf},
+    sync::{Arc, Mutex, OnceLock},
+    time::SystemTime,
+};
 
 use gpui_kit::RenderImage;
 
@@ -48,7 +53,8 @@ static THEME_CACHE: OnceLock<Mutex<HashMap<String, Option<(PathBuf, Theme)>>>> =
 static EFFECTIVE_CACHE: OnceLock<Mutex<HashMap<(String, bool), String>>> = OnceLock::new();
 /// Resolved asset path per pack, icon names and size. Without this every visible row repeats
 /// dozens of `is_file` calls over the pack's directories.
-static RESOLVED_CACHE: OnceLock<Mutex<HashMap<(String, String, u32), Option<PathBuf>>>> = OnceLock::new();
+static RESOLVED_CACHE: OnceLock<Mutex<HashMap<(String, String, u32), Option<PathBuf>>>> =
+    OnceLock::new();
 /// Rasterized artwork. Cleared with the other caches when the pack or the OS appearance changes.
 static DECODE_CACHE: OnceLock<Mutex<HashMap<String, Option<Arc<RenderImage>>>>> = OnceLock::new();
 /// The installed-pack list is read at most once per directory change, not on every Settings render.
@@ -59,16 +65,24 @@ static PACKS_CACHE: OnceLock<Mutex<Option<(Option<SystemTime>, Vec<String>)>>> =
 pub fn clear_caches() {
     for clear in [
         || {
-            if let Some(c) = THEME_CACHE.get() { c.lock().unwrap().clear(); }
+            if let Some(c) = THEME_CACHE.get() {
+                c.lock().unwrap().clear();
+            }
         },
         || {
-            if let Some(c) = EFFECTIVE_CACHE.get() { c.lock().unwrap().clear(); }
+            if let Some(c) = EFFECTIVE_CACHE.get() {
+                c.lock().unwrap().clear();
+            }
         },
         || {
-            if let Some(c) = RESOLVED_CACHE.get() { c.lock().unwrap().clear(); }
+            if let Some(c) = RESOLVED_CACHE.get() {
+                c.lock().unwrap().clear();
+            }
         },
         || {
-            if let Some(c) = DECODE_CACHE.get() { c.lock().unwrap().clear(); }
+            if let Some(c) = DECODE_CACHE.get() {
+                c.lock().unwrap().clear();
+            }
         },
     ] {
         clear();
@@ -80,10 +94,18 @@ pub fn clear_caches() {
 
 /// Rescan the pack folder. Called when the Settings dropdown opens: a pack installed while the app runs shows at once.
 pub fn refresh_packs() {
-    if let Some(c) = THEME_CACHE.get() { c.lock().unwrap().clear(); }
-    if let Some(c) = EFFECTIVE_CACHE.get() { c.lock().unwrap().clear(); }
-    if let Some(c) = RESOLVED_CACHE.get() { c.lock().unwrap().clear(); }
-    if let Some(c) = PACKS_CACHE.get() { *c.lock().unwrap() = None; }
+    if let Some(c) = THEME_CACHE.get() {
+        c.lock().unwrap().clear();
+    }
+    if let Some(c) = EFFECTIVE_CACHE.get() {
+        c.lock().unwrap().clear();
+    }
+    if let Some(c) = RESOLVED_CACHE.get() {
+        c.lock().unwrap().clear();
+    }
+    if let Some(c) = PACKS_CACHE.get() {
+        *c.lock().unwrap() = None;
+    }
 }
 
 /// Folder names of installed freedesktop packs. A pack is a directory with an `index.theme`.
@@ -123,7 +145,9 @@ pub fn theme_variants(pack: &str) -> Vec<(String, String)> {
 fn variants_from(pack: &str, packs: &[String]) -> Vec<(String, String)> {
     let base = pack
         .rsplit_once('-')
-        .filter(|(base, suffix)| !base.is_empty() && !suffix.is_empty() && packs.iter().any(|p| p == base))
+        .filter(|(base, suffix)| {
+            !base.is_empty() && !suffix.is_empty() && packs.iter().any(|p| p == base)
+        })
         .map(|(base, _)| base)
         .unwrap_or(pack);
     let mut out: Vec<(String, String)> = packs
@@ -158,12 +182,19 @@ fn appearance_pack(pack: &str, dark: bool, packs: &[String]) -> String {
         return pack.to_string();
     }
     let base = variants[0].1.clone();
-    let suffix = |p: &str| p.strip_prefix(&base).and_then(|s| s.strip_prefix('-')).unwrap_or("").to_ascii_lowercase();
+    let suffix = |p: &str| {
+        p.strip_prefix(&base)
+            .and_then(|s| s.strip_prefix('-'))
+            .unwrap_or("")
+            .to_ascii_lowercase()
+    };
     if !suffix(pack).is_empty() {
         return pack.to_string();
     }
     let members = if dark {
-        variants.iter().find(|(_, p)| matches!(suffix(p).as_str(), "dark" | "black"))
+        variants
+            .iter()
+            .find(|(_, p)| matches!(suffix(p).as_str(), "dark" | "black"))
     } else {
         variants.iter().find(|(_, p)| suffix(p) == "light")
     };
@@ -197,7 +228,8 @@ fn pack_root_in(root: Option<PathBuf>, name: &str) -> Option<PathBuf> {
     if name.is_empty() || name.contains(['/', '\\']) || name == "." || name == ".." {
         return None;
     }
-    root.map(|d| d.join(name)).filter(|p| p.join("index.theme").is_file())
+    root.map(|d| d.join(name))
+        .filter(|p| p.join("index.theme").is_file())
 }
 
 #[derive(Default)]
@@ -214,7 +246,10 @@ struct RawDirSection {
 /// Symbolic subtrees and UI-chrome contexts (`actions`, `status`, `panel`, ...) hold monochrome toolbar
 /// glyphs (`actions/16/directory.svg`, `places/symbolic/folder.svg`), not file-manager item icons.
 fn is_item_icon_dir(rel: &str, context: &str) -> bool {
-    if matches!(context, "actions" | "animations" | "status" | "emblems" | "emotes" | "panel" | "stock" | "intl") {
+    if matches!(
+        context,
+        "actions" | "animations" | "status" | "emblems" | "emotes" | "panel" | "stock" | "intl"
+    ) {
         return false;
     }
     for seg in rel.split(['/', '\\']) {
@@ -222,7 +257,10 @@ fn is_item_icon_dir(rel: &str, context: &str) -> bool {
         if s == "symbolic" || s.starts_with("symbolic-") || s.ends_with("-symbolic") {
             return false;
         }
-        if matches!(s.as_str(), "actions" | "animations" | "status" | "emblems" | "emotes" | "panel") {
+        if matches!(
+            s.as_str(),
+            "actions" | "animations" | "status" | "emblems" | "emotes" | "panel"
+        ) {
             return false;
         }
     }
@@ -246,7 +284,9 @@ fn parse_index(root: &Path) -> Option<Theme> {
             section = inner.trim().to_ascii_lowercase();
             continue;
         }
-        let Some((key, value)) = line.split_once('=') else { continue };
+        let Some((key, value)) = line.split_once('=') else {
+            continue;
+        };
         let (key, value) = (key.trim().to_ascii_lowercase(), value.trim());
         if section == "icon theme" {
             match key.as_str() {
@@ -281,7 +321,11 @@ fn parse_index(root: &Path) -> Option<Theme> {
         .into_iter()
         .chain(scaled_directories)
         // `Directories` comes from a third-party pack: never let it point outside the pack folder.
-        .filter(|rel| Path::new(rel).components().all(|c| matches!(c, std::path::Component::Normal(_))))
+        .filter(|rel| {
+            Path::new(rel)
+                .components()
+                .all(|c| matches!(c, std::path::Component::Normal(_)))
+        })
         .filter(|rel| {
             let low = rel.to_ascii_lowercase();
             if seen.contains(&low) {
@@ -299,22 +343,49 @@ fn parse_index(root: &Path) -> Option<Theme> {
                 return None;
             }
             let size = raw.and_then(|r| r.size).unwrap_or(0);
-            let looks_scalable = rel.split(['/', '\\']).any(|s| s.to_ascii_lowercase().starts_with("scalable"));
+            let looks_scalable = rel
+                .split(['/', '\\'])
+                .any(|s| s.to_ascii_lowercase().starts_with("scalable"));
             let kind = raw
                 .and_then(|r| r.kind)
-                .unwrap_or(if looks_scalable || size == 0 { DirKind::Scalable } else { DirKind::Threshold });
+                .unwrap_or(if looks_scalable || size == 0 {
+                    DirKind::Scalable
+                } else {
+                    DirKind::Threshold
+                });
             let scale = raw.and_then(|r| r.scale).unwrap_or(1).max(1);
             let threshold = raw.and_then(|r| r.threshold).unwrap_or(2);
-            let min_size = raw.and_then(|r| r.min_size).unwrap_or(if kind == DirKind::Scalable { 1 } else { size });
-            let max_size = raw.and_then(|r| r.max_size).unwrap_or(if kind == DirKind::Scalable { u32::MAX } else { size });
-            Some(ThemeDir { rel, size, scale, min_size, max_size, threshold, kind })
+            let min_size = raw
+                .and_then(|r| r.min_size)
+                .unwrap_or(if kind == DirKind::Scalable { 1 } else { size });
+            let max_size = raw
+                .and_then(|r| r.max_size)
+                .unwrap_or(if kind == DirKind::Scalable {
+                    u32::MAX
+                } else {
+                    size
+                });
+            Some(ThemeDir {
+                rel,
+                size,
+                scale,
+                min_size,
+                max_size,
+                threshold,
+                kind,
+            })
         })
         .collect();
     Some(Theme { inherits, dirs })
 }
 
 fn split_names(value: &str) -> Vec<String> {
-    value.split(',').map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned).collect()
+    value
+        .split(',')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+        .collect()
 }
 
 fn theme(pack: &str) -> Option<(PathBuf, Theme)> {
@@ -337,7 +408,10 @@ fn dir_rank(d: &ThemeDir, px: u32) -> (u8, u32, u32) {
     match d.kind {
         DirKind::Fixed if d.size == px => (0, 0, scale_tie),
         DirKind::Threshold if d.size == px => (0, 0, scale_tie),
-        DirKind::Threshold if px >= d.size.saturating_sub(d.threshold) && px <= d.size.saturating_add(d.threshold) => {
+        DirKind::Threshold
+            if px >= d.size.saturating_sub(d.threshold)
+                && px <= d.size.saturating_add(d.threshold) =>
+        {
             (1, d.size.abs_diff(px), scale_tie)
         }
         DirKind::Scalable if px >= d.min_size && px <= d.max_size => {
@@ -346,7 +420,11 @@ fn dir_rank(d: &ThemeDir, px: u32) -> (u8, u32, u32) {
         }
         DirKind::Fixed | DirKind::Threshold => (3, d.size.abs_diff(px), scale_tie),
         DirKind::Scalable => {
-            let dist = if px < d.min_size { d.min_size - px } else { px - d.max_size };
+            let dist = if px < d.min_size {
+                d.min_size - px
+            } else {
+                px - d.max_size
+            };
             (3, dist, scale_tie)
         }
     }
@@ -354,7 +432,13 @@ fn dir_rank(d: &ThemeDir, px: u32) -> (u8, u32, u32) {
 
 /// Freedesktop `FindBestIcon`: each candidate name is searched across ranked directories before falling back
 /// to the next name, then across inherited themes.
-fn find_icon(root: &Path, t: &Theme, names: &[&str], px: u32, visited: &mut Vec<String>) -> Option<PathBuf> {
+fn find_icon(
+    root: &Path,
+    t: &Theme,
+    names: &[&str],
+    px: u32,
+    visited: &mut Vec<String>,
+) -> Option<PathBuf> {
     let mut dirs: Vec<&ThemeDir> = t.dirs.iter().collect();
     dirs.sort_by_key(|d| dir_rank(d, px));
     for name in names {
@@ -419,7 +503,11 @@ pub(crate) fn raster_svg_bytes(svg: &[u8], px: u32) -> Option<Arc<RenderImage>> 
     let px = raster_px(px);
     let scale = px as f32 / tree.size().width().max(tree.size().height()).max(1.);
     let mut pix = tiny_skia::Pixmap::new(px, px)?;
-    resvg::render(&tree, tiny_skia::Transform::from_scale(scale, scale), &mut pix.as_mut());
+    resvg::render(
+        &tree,
+        tiny_skia::Transform::from_scale(scale, scale),
+        &mut pix.as_mut(),
+    );
     // `Pixmap` stores premultiplied RGBA. GPUI expects straight alpha; passing premultiplied bytes darkens the icon edges.
     let mut bytes = pix.take();
     for pixel in bytes.chunks_exact_mut(4) {
@@ -446,7 +534,10 @@ fn decode(path: &Path, px: u32) -> Option<Arc<RenderImage>> {
         return hit.clone();
     }
     let bytes = read_asset(path)?;
-    let img = if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("svg")) {
+    let img = if path
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("svg"))
+    {
         raster_svg_bytes(&bytes, px)
     } else {
         image::load_from_memory(&bytes).ok().map(|i| {
@@ -510,7 +601,10 @@ pub fn image_names(cat: Category, ext: &str) -> Vec<&'static str> {
 }
 
 /// Keep the resolved path once per pack, icon-name list and size: the file walk is the expensive part.
-fn cached_path(key: (String, String, u32), lookup: impl FnOnce() -> Option<PathBuf>) -> Option<PathBuf> {
+fn cached_path(
+    key: (String, String, u32),
+    lookup: impl FnOnce() -> Option<PathBuf>,
+) -> Option<PathBuf> {
     let cache = RESOLVED_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
     if let Some(hit) = cache.lock().unwrap().get(&key) {
         return hit.clone();
@@ -523,19 +617,67 @@ fn cached_path(key: (String, String, u32), lookup: impl FnOnce() -> Option<PathB
 /// Icons used on the first paint of a folder, Home and the sidebar. Rasterizing them on a worker
 /// before the first list render keeps the SVG parse and tiny-skia work off the UI thread.
 const PREWARM_NAMES: &[&str] = &[
-    "folder", "inode-directory", "directory", "user-desktop", "folder-desktop", "folder-downloads", "folder-download",
-    "user-downloads", "folder-documents", "user-documents", "folder-pictures", "folder-picture",
-    "user-pictures", "folder-music", "user-music", "folder-video", "folder-videos", "user-videos",
-    "user-home", "folder-home", "drive-harddisk", "drive-harddisk-system", "drive-removable-media",
-    "drive-harddisk-usb", "drive-optical", "drive-cdrom", "network-server", "network-workgroup",
-    "folder-network", "folder-remote", "folder-cloud", "utilities-terminal", "terminal", "user-trash",
-    "text-x-generic", "image-x-generic", "video-x-generic", "audio-x-generic", "package-x-generic",
-    "application-x-executable", "application-pdf", "application-zip", "application-x-rar",
-    "application-x-7z-compressed", "application-x-tar", "application-x-compressed-tar",
-    "application-x-xz-compressed-tar", "application-x-bzip-compressed-tar", "application-zstd",
-    "application-x-iso", "x-office-document", "x-office-spreadsheet", "x-office-presentation",
-    "text-x-python", "text-x-rust", "text-x-javascript", "text-html", "text-css", "text-xml",
-    "application-json", "application-x-shellscript",
+    "folder",
+    "inode-directory",
+    "directory",
+    "user-desktop",
+    "folder-desktop",
+    "folder-downloads",
+    "folder-download",
+    "user-downloads",
+    "folder-documents",
+    "user-documents",
+    "folder-pictures",
+    "folder-picture",
+    "user-pictures",
+    "folder-music",
+    "user-music",
+    "folder-video",
+    "folder-videos",
+    "user-videos",
+    "user-home",
+    "folder-home",
+    "drive-harddisk",
+    "drive-harddisk-system",
+    "drive-removable-media",
+    "drive-harddisk-usb",
+    "drive-optical",
+    "drive-cdrom",
+    "network-server",
+    "network-workgroup",
+    "folder-network",
+    "folder-remote",
+    "folder-cloud",
+    "utilities-terminal",
+    "terminal",
+    "user-trash",
+    "text-x-generic",
+    "image-x-generic",
+    "video-x-generic",
+    "audio-x-generic",
+    "package-x-generic",
+    "application-x-executable",
+    "application-pdf",
+    "application-zip",
+    "application-x-rar",
+    "application-x-7z-compressed",
+    "application-x-tar",
+    "application-x-compressed-tar",
+    "application-x-xz-compressed-tar",
+    "application-x-bzip-compressed-tar",
+    "application-zstd",
+    "application-x-iso",
+    "x-office-document",
+    "x-office-spreadsheet",
+    "x-office-presentation",
+    "text-x-python",
+    "text-x-rust",
+    "text-x-javascript",
+    "text-html",
+    "text-css",
+    "text-xml",
+    "application-json",
+    "application-x-shellscript",
 ];
 
 /// Resolve and rasterize the common icons. Called on a background executor; the decode cache is
@@ -586,14 +728,17 @@ fn is_special_parent_root(parent: &Path, roots: &[String]) -> bool {
         if let Some(rest) = key[3..].strip_prefix("users\\") {
             return match rest.split_once('\\') {
                 None => !rest.is_empty(),
-                Some((user, sub)) => !user.is_empty() && !sub.contains('\\') && sub.starts_with("onedrive"),
+                Some((user, sub)) => {
+                    !user.is_empty() && !sub.contains('\\') && sub.starts_with("onedrive")
+                }
             };
         }
     }
     false
 }
 
-static KNOWN: OnceLock<(Vec<(String, &'static [&'static str], bool)>, Vec<String>)> = OnceLock::new();
+static KNOWN: OnceLock<(Vec<(String, &'static [&'static str], bool)>, Vec<String>)> =
+    OnceLock::new();
 
 /// Load the known-folder paths once, before any row asks for an icon. Called at startup and when a
 /// pack is selected, so the COM lookups never happen on a rendered row's thread.
@@ -615,13 +760,26 @@ fn known_paths() -> &'static (Vec<(String, &'static [&'static str], bool)>, Vec<
         ];
         let known = all
             .iter()
-            .filter_map(|k| k.path().map(|p| (norm_path_key(&p), known_folder_names(*k), !matches!(k, KnownFolder::Profile))))
+            .filter_map(|k| {
+                k.path().map(|p| {
+                    (
+                        norm_path_key(&p),
+                        known_folder_names(*k),
+                        !matches!(k, KnownFolder::Profile),
+                    )
+                })
+            })
             .collect();
         let mut roots = Vec::new();
         if let Some(p) = KnownFolder::Profile.path() {
             roots.push(norm_path_key(&p));
         }
-        for var in ["USERPROFILE", "OneDrive", "OneDriveConsumer", "OneDriveCommercial"] {
+        for var in [
+            "USERPROFILE",
+            "OneDrive",
+            "OneDriveConsumer",
+            "OneDriveCommercial",
+        ] {
             if let Ok(val) = std::env::var(var) {
                 if !val.trim().is_empty() {
                     roots.push(norm_path_key(Path::new(val.trim())));
@@ -640,13 +798,17 @@ pub fn special_folder_names(path: &Path) -> &'static [&'static str] {
     if let Some((_, names, _)) = known.iter().find(|(p, _, _)| full == *p) {
         return names;
     }
-    let Some(parent) = path.parent() else { return &[] };
+    let Some(parent) = path.parent() else {
+        return &[];
+    };
     if !is_special_parent_root(parent, roots) {
         return &[];
     }
     // Direct child of a profile/OneDrive root: compare the leaf with the localized known-folder paths,
     // not with a hard-coded language list.
-    let Some(leaf) = path.file_name().map(|n| norm_path_key(Path::new(n))) else { return &[] };
+    let Some(leaf) = path.file_name().map(|n| norm_path_key(Path::new(n))) else {
+        return &[];
+    };
     known
         .iter()
         .find(|(p, _, can_match_leaf)| {
@@ -674,7 +836,13 @@ fn known_folder_names(kind: rf_win::known::KnownFolder) -> &'static [&'static st
 
 /// Only the cache's tests need a sync entry point now: every UI surface queues pack work instead.
 #[cfg(test)]
-pub fn image(theme: IconThemePref, pack: &str, cat: Category, ext: &str, px: u32) -> Option<Arc<RenderImage>> {
+pub fn image(
+    theme: IconThemePref,
+    pack: &str,
+    cat: Category,
+    ext: &str,
+    px: u32,
+) -> Option<Arc<RenderImage>> {
     match theme {
         IconThemePref::Windows | IconThemePref::Legacy => None,
         IconThemePref::Freedesktop => {
@@ -701,7 +869,11 @@ mod tests {
     }
 
     fn temp_root(tag: &str) -> PathBuf {
-        let root = std::env::temp_dir().join(format!("rustyfiles-icon-{tag}-{}-{}", std::process::id(), SEQ.fetch_add(1, Ordering::Relaxed)));
+        let root = std::env::temp_dir().join(format!(
+            "rustyfiles-icon-{tag}-{}-{}",
+            std::process::id(),
+            SEQ.fetch_add(1, Ordering::Relaxed)
+        ));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).unwrap();
         root
@@ -734,11 +906,27 @@ mod tests {
     }
 
     fn fixed_dir(rel: &str, size: u32) -> ThemeDir {
-        ThemeDir { rel: rel.into(), size, scale: 1, min_size: size, max_size: size, threshold: 2, kind: DirKind::Fixed }
+        ThemeDir {
+            rel: rel.into(),
+            size,
+            scale: 1,
+            min_size: size,
+            max_size: size,
+            threshold: 2,
+            kind: DirKind::Fixed,
+        }
     }
 
     fn scalable_dir(rel: &str, size: u32) -> ThemeDir {
-        ThemeDir { rel: rel.into(), size, scale: 1, min_size: 1, max_size: u32::MAX, threshold: 2, kind: DirKind::Scalable }
+        ThemeDir {
+            rel: rel.into(),
+            size,
+            scale: 1,
+            min_size: 1,
+            max_size: u32::MAX,
+            threshold: 2,
+            kind: DirKind::Scalable,
+        }
     }
 
     #[test]
@@ -750,12 +938,22 @@ mod tests {
         std::fs::create_dir_all(&big).unwrap();
         std::fs::write(small.join("text-x-generic.png"), b"png").unwrap();
         std::fs::write(big.join("text-x-generic.svg"), b"<svg/>").unwrap();
-        let t = Theme { inherits: Vec::new(), dirs: vec![fixed_dir("16x16/mimetypes", 16), scalable_dir("scalable/mimetypes", 0)] };
+        let t = Theme {
+            inherits: Vec::new(),
+            dirs: vec![
+                fixed_dir("16x16/mimetypes", 16),
+                scalable_dir("scalable/mimetypes", 0),
+            ],
+        };
         let names = vec!["text-x-generic"];
         let found = find_icon(&root, &t, &names, 16, &mut Vec::new()).unwrap();
         assert_eq!(found, small.join("text-x-generic.png"));
         let found = find_icon(&root, &t, &names, 64, &mut Vec::new()).unwrap();
-        assert_eq!(found, big.join("text-x-generic.svg"), "scalable artwork beats a 16px panel icon at 64px");
+        assert_eq!(
+            found,
+            big.join("text-x-generic.svg"),
+            "scalable artwork beats a 16px panel icon at 64px"
+        );
         std::fs::remove_dir_all(root).ok();
     }
 
@@ -767,7 +965,13 @@ mod tests {
         std::fs::create_dir_all(&small).unwrap();
         std::fs::create_dir_all(&big).unwrap();
         std::fs::write(big.join("text-x-generic.svg"), b"<svg/>").unwrap();
-        let t = Theme { inherits: Vec::new(), dirs: vec![fixed_dir("16x16/mimetypes", 16), scalable_dir("scalable/mimetypes", 0)] };
+        let t = Theme {
+            inherits: Vec::new(),
+            dirs: vec![
+                fixed_dir("16x16/mimetypes", 16),
+                scalable_dir("scalable/mimetypes", 0),
+            ],
+        };
         let names = vec!["text-x-generic"];
         let found = find_icon(&root, &t, &names, 16, &mut Vec::new()).unwrap();
         assert_eq!(found, big.join("text-x-generic.svg"));
@@ -780,7 +984,10 @@ mod tests {
         let path = root.join("folder.svg");
         std::fs::write(&path, "<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24'><rect width='24' height='24' fill='red'/></svg>").unwrap();
         let img = decode(&path, 16).unwrap();
-        assert_eq!(img.as_bytes(0).unwrap().len(), (raster_px(16) * raster_px(16) * 4) as usize);
+        assert_eq!(
+            img.as_bytes(0).unwrap().len(),
+            (raster_px(16) * raster_px(16) * 4) as usize
+        );
         std::fs::remove_dir_all(root).ok();
     }
 
@@ -792,8 +999,16 @@ mod tests {
         let img = decode(&path, 16).unwrap();
         let bytes = img.as_bytes(0).unwrap();
         let px = ((8 * raster_px(16) + 8) * 4) as usize;
-        assert!(bytes[px] > 200, "white at 50% must stay white, got {}", bytes[px]);
-        assert!((bytes[px + 3] as i32 - 128).abs() < 16, "alpha should stay ~128, got {}", bytes[px + 3]);
+        assert!(
+            bytes[px] > 200,
+            "white at 50% must stay white, got {}",
+            bytes[px]
+        );
+        assert!(
+            (bytes[px + 3] as i32 - 128).abs() < 16,
+            "alpha should stay ~128, got {}",
+            bytes[px + 3]
+        );
         std::fs::remove_dir_all(root).ok();
     }
 
@@ -815,7 +1030,11 @@ mod tests {
 
     #[test]
     fn a_resolved_icon_path_is_only_looked_up_once() {
-        let key = (format!("lookup-cache-{}", SEQ.fetch_add(1, Ordering::Relaxed)), "folder\0directory".into(), 16);
+        let key = (
+            format!("lookup-cache-{}", SEQ.fetch_add(1, Ordering::Relaxed)),
+            "folder\0directory".into(),
+            16,
+        );
         let path = PathBuf::from(r"C:\theme\folder.svg");
         let calls = Cell::new(0);
         let first = cached_path(key.clone(), || {
@@ -833,24 +1052,47 @@ mod tests {
 
     #[test]
     fn base_variant_follows_the_app_but_explicit_choices_stay() {
-        let packs: Vec<String> = ["Papirus", "Papirus-Dark", "Papirus-Light", "Papirus-Blue", "KDE-Modern-Classic"]
-            .iter()
-            .map(|s| s.to_string())
-            .collect();
+        let packs: Vec<String> = [
+            "Papirus",
+            "Papirus-Dark",
+            "Papirus-Light",
+            "Papirus-Blue",
+            "KDE-Modern-Classic",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
         assert_eq!(appearance_pack("Papirus", true, &packs), "Papirus-Dark");
         assert_eq!(appearance_pack("Papirus", false, &packs), "Papirus-Light");
-        assert_eq!(appearance_pack("Papirus-Dark", false, &packs), "Papirus-Dark");
-        assert_eq!(appearance_pack("Papirus-Light", true, &packs), "Papirus-Light");
-        assert_eq!(appearance_pack("Papirus-Blue", true, &packs), "Papirus-Blue");
-        assert_eq!(appearance_pack("KDE-Modern-Classic", true, &packs), "KDE-Modern-Classic");
+        assert_eq!(
+            appearance_pack("Papirus-Dark", false, &packs),
+            "Papirus-Dark"
+        );
+        assert_eq!(
+            appearance_pack("Papirus-Light", true, &packs),
+            "Papirus-Light"
+        );
+        assert_eq!(
+            appearance_pack("Papirus-Blue", true, &packs),
+            "Papirus-Blue"
+        );
+        assert_eq!(
+            appearance_pack("KDE-Modern-Classic", true, &packs),
+            "KDE-Modern-Classic"
+        );
     }
 
     #[test]
     fn variants_group_sibling_packs() {
-        let packs: Vec<String> = ["Papirus", "Papirus-Dark", "Papirus-Light", "KDE-Modern-Classic"]
-            .iter()
-            .map(|s| s.to_string())
-            .collect();
+        let packs: Vec<String> = [
+            "Papirus",
+            "Papirus-Dark",
+            "Papirus-Light",
+            "KDE-Modern-Classic",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
         let variants = variants_from("Papirus-Dark", &packs);
         let names: Vec<&str> = variants.iter().map(|(_, p)| p.as_str()).collect();
         assert_eq!(names, ["Papirus", "Papirus-Dark", "Papirus-Light"]);
@@ -861,12 +1103,30 @@ mod tests {
 
     #[test]
     fn special_folders_get_their_own_icon_names_without_leaking_to_subfolders() {
-        assert_eq!(special_folder_names(Path::new(r"C:\Users\x\Downloads"))[0], "folder-downloads");
-        assert_eq!(special_folder_names(Path::new(r"C:\Users\x\Documents"))[0], "folder-documents");
-        assert_eq!(special_folder_names(Path::new(r"C:\Users\x\OneDrive\Pictures"))[0], "folder-pictures");
-        assert!(special_folder_names(Path::new(r"C:\Users\x\Downloads\Subfolder")).is_empty(), "subfolders inside Downloads stay plain folders");
-        assert!(special_folder_names(Path::new(r"C:\Users\x\Downloads\Pictures")).is_empty(), "a nested Pictures inside Downloads stays a plain folder");
-        assert!(special_folder_names(Path::new(r"H:\Workspace\repo\Documents")).is_empty(), "project folders named Documents stay plain folders");
+        assert_eq!(
+            special_folder_names(Path::new(r"C:\Users\x\Downloads"))[0],
+            "folder-downloads"
+        );
+        assert_eq!(
+            special_folder_names(Path::new(r"C:\Users\x\Documents"))[0],
+            "folder-documents"
+        );
+        assert_eq!(
+            special_folder_names(Path::new(r"C:\Users\x\OneDrive\Pictures"))[0],
+            "folder-pictures"
+        );
+        assert!(
+            special_folder_names(Path::new(r"C:\Users\x\Downloads\Subfolder")).is_empty(),
+            "subfolders inside Downloads stay plain folders"
+        );
+        assert!(
+            special_folder_names(Path::new(r"C:\Users\x\Downloads\Pictures")).is_empty(),
+            "a nested Pictures inside Downloads stays a plain folder"
+        );
+        assert!(
+            special_folder_names(Path::new(r"H:\Workspace\repo\Documents")).is_empty(),
+            "project folders named Documents stay plain folders"
+        );
         assert!(special_folder_names(Path::new(r"C:\Users\x\Random")).is_empty());
     }
 
@@ -881,7 +1141,10 @@ mod tests {
             let Some(path) = kind.path() else { continue };
             assert_eq!(special_folder_names(&path)[0], expected, "{kind:?}");
             let nested = path.join("Subfolder");
-            assert!(special_folder_names(&nested).is_empty(), "a folder inside {kind:?} stays plain");
+            assert!(
+                special_folder_names(&nested).is_empty(),
+                "a folder inside {kind:?} stays plain"
+            );
         }
     }
 
@@ -900,9 +1163,25 @@ mod tests {
         let root = temp_root("pack-name");
         std::fs::create_dir_all(root.join("Valid")).unwrap();
         std::fs::write(root.join("Valid/index.theme"), "[Icon Theme]\nName=Valid\n").unwrap();
-        assert_eq!(pack_root_in(Some(root.clone()), "Valid"), Some(root.join("Valid")));
-        for bad in ["", ".", "..", "Valid/Sub", r"Valid\Sub", "/abs", r"C:\abs", "Missing"] {
-            assert_eq!(pack_root_in(Some(root.clone()), bad), None, "{bad} must not be a pack");
+        assert_eq!(
+            pack_root_in(Some(root.clone()), "Valid"),
+            Some(root.join("Valid"))
+        );
+        for bad in [
+            "",
+            ".",
+            "..",
+            "Valid/Sub",
+            r"Valid\Sub",
+            "/abs",
+            r"C:\abs",
+            "Missing",
+        ] {
+            assert_eq!(
+                pack_root_in(Some(root.clone()), bad),
+                None,
+                "{bad} must not be a pack"
+            );
         }
         std::fs::remove_dir_all(root).ok();
     }
@@ -951,16 +1230,31 @@ mod tests {
         std::fs::write(dir.join("folder.svg"), b"<svg/>").unwrap();
         std::fs::write(dir.join("folder.png"), b"png").unwrap();
         std::fs::write(fallback_dir.join("inode-directory.svg"), b"<svg/>").unwrap();
-        let t = Theme { inherits: Vec::new(), dirs: vec![fixed_dir("32x32/mimetypes", 32), fixed_dir("32x32/places", 32)] };
+        let t = Theme {
+            inherits: Vec::new(),
+            dirs: vec![
+                fixed_dir("32x32/mimetypes", 32),
+                fixed_dir("32x32/places", 32),
+            ],
+        };
         let found = find_icon(&root, &t, FOLDER_NAMES, 32, &mut Vec::new()).unwrap();
-        assert_eq!(found, dir.join("folder.svg"), "`folder` in places beats `inode-directory` in an earlier mimetypes dir, and svg beats png");
+        assert_eq!(
+            found,
+            dir.join("folder.svg"),
+            "`folder` in places beats `inode-directory` in an earlier mimetypes dir, and svg beats png"
+        );
         std::fs::remove_dir_all(root).ok();
     }
 
     #[test]
     fn actions_symbolic_and_panel_dirs_never_hijack_folder_icons() {
         let root = temp_root("kora-papirus");
-        for rel in ["16x16/actions", "16x16/places", "places/symbolic", "places/scalable"] {
+        for rel in [
+            "16x16/actions",
+            "16x16/places",
+            "places/symbolic",
+            "places/scalable",
+        ] {
             std::fs::create_dir_all(root.join(rel)).unwrap();
         }
         std::fs::write(root.join("16x16/actions/directory.svg"), b"<svg/>").unwrap();
@@ -978,14 +1272,21 @@ mod tests {
         .unwrap();
         let t = parse_index(&root).unwrap();
         let found = find_icon(&root, &t, FOLDER_NAMES, 32, &mut Vec::new()).unwrap();
-        assert_eq!(found, root.join("places/scalable/folder.svg"), "32px folder lookup skips actions, symbolic and 16pt panel glyphs");
+        assert_eq!(
+            found,
+            root.join("places/scalable/folder.svg"),
+            "32px folder lookup skips actions, symbolic and 16pt panel glyphs"
+        );
         std::fs::remove_dir_all(root).ok();
     }
 
     #[test]
     fn inheritance_cycles_do_not_hang_the_lookup() {
         let root = temp_root("cycle");
-        let t = Theme { inherits: vec!["self".into()], dirs: Vec::new() };
+        let t = Theme {
+            inherits: vec!["self".into()],
+            dirs: Vec::new(),
+        };
         let found = find_icon(&root, &t, &["folder"], 16, &mut vec!["self".into()]);
         assert_eq!(found, None, "the visited pack is not opened again");
         std::fs::remove_dir_all(root).ok();
@@ -1001,19 +1302,29 @@ mod tests {
         let png = root.join("red.png");
         red.save(&png).unwrap();
         let href = format!("file:///{}", png.to_string_lossy().replace('\\', "/"));
-        let svg = format!("<svg xmlns='http://www.w3.org/2000/svg' xmlns:xlink='http://www.w3.org/1999/xlink' width='16' height='16'><image xlink:href='{href}' width='16' height='16'/></svg>");
+        let svg = format!(
+            "<svg xmlns='http://www.w3.org/2000/svg' xmlns:xlink='http://www.w3.org/1999/xlink' width='16' height='16'><image xlink:href='{href}' width='16' height='16'/></svg>"
+        );
         let path = root.join("external.svg");
         std::fs::write(&path, svg).unwrap();
         let bytes = decode(&path, 16).unwrap().as_bytes(0).unwrap().to_vec();
         // decode swaps to BGRA, so a loaded red pixel would be [0, 0, 255, 255].
-        assert_ne!(&bytes[..4], &[0, 0, 255, 255], "SVG must not read files from the pack's host");
+        assert_ne!(
+            &bytes[..4],
+            &[0, 0, 255, 255],
+            "SVG must not read files from the pack's host"
+        );
         assert_eq!(bytes[3], 0, "the unresolved image draws nothing");
         std::fs::remove_dir_all(root).ok();
     }
 
     #[test]
     fn decode_caches_missing_files() {
-        let key = (format!("decode-miss-{}", SEQ.fetch_add(1, Ordering::Relaxed)), "missing".into(), 16);
+        let key = (
+            format!("decode-miss-{}", SEQ.fetch_add(1, Ordering::Relaxed)),
+            "missing".into(),
+            16,
+        );
         let path = PathBuf::from(format!(r"C:\rustyfiles-no-such-icon-{}.png", key.0));
         let calls = Cell::new(0);
         let lookup = || {
@@ -1037,13 +1348,19 @@ mod tests {
     #[test]
     fn extension_aliases_share_their_icon_names() {
         for ext in ["tgz", "gz"] {
-            assert_eq!(freedesktop_name(Category::Archive, ext), "application-x-compressed-tar");
+            assert_eq!(
+                freedesktop_name(Category::Archive, ext),
+                "application-x-compressed-tar"
+            );
         }
         for ext in ["doc", "docx", "odt", "rtf"] {
             assert_eq!(freedesktop_name(Category::Other, ext), "x-office-document");
         }
         assert_eq!(freedesktop_name(Category::Other, "zst"), "application-zstd");
-        assert_eq!(freedesktop_name(Category::Executable, "msix"), "application-x-executable");
+        assert_eq!(
+            freedesktop_name(Category::Executable, "msix"),
+            "application-x-executable"
+        );
         assert_eq!(freedesktop_name(Category::Video, "mkv"), "video-x-generic");
     }
 }

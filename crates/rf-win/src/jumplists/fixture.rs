@@ -43,7 +43,10 @@ fn property_block(strings: &[(u128, u32, &str)], bools: &[(u128, u32, bool)]) ->
         val.extend(utf16(s));
         val.extend_from_slice(&[0, 0]);
         // the string part (not the whole value) is padded to four bytes, as the shell writes it
-        val.resize(val.len() + (4 - (s.encode_utf16().count() * 2 + 2) % 4) % 4, 0);
+        val.resize(
+            val.len() + (4 - (s.encode_utf16().count() * 2 + 2) % 4) % 4,
+            0,
+        );
         all.push((*g, val));
     }
     for (g, pid, b) in bools {
@@ -193,7 +196,11 @@ pub fn lnk(l: &L) -> Vec<u8> {
     if let Some(a) = &l.aumid {
         strings.push((APP_USER_MODEL, 5, a));
     }
-    let bools: Vec<(u128, u32, bool)> = if l.separator { vec![(APP_USER_MODEL, 6, true)] } else { vec![] };
+    let bools: Vec<(u128, u32, bool)> = if l.separator {
+        vec![(APP_USER_MODEL, 6, true)]
+    } else {
+        vec![]
+    };
     if !strings.is_empty() || !bools.is_empty() {
         body.extend(property_block(&strings, &bools));
     }
@@ -215,7 +222,13 @@ pub fn lnk(l: &L) -> Vec<u8> {
 
 /// A custom-destinations file.
 pub fn custom_file(categories: &[(CategoryKind, Vec<L>)]) -> Vec<u8> {
-    let cats: Vec<RawCategory> = categories.iter().map(|(k, ls)| RawCategory { kind: k.clone(), links: ls.iter().map(lnk).collect() }).collect();
+    let cats: Vec<RawCategory> = categories
+        .iter()
+        .map(|(k, ls)| RawCategory {
+            kind: k.clone(),
+            links: ls.iter().map(lnk).collect(),
+        })
+        .collect();
     super::custom::build(&cats)
 }
 
@@ -224,10 +237,16 @@ pub fn custom_file(categories: &[(CategoryKind, Vec<L>)]) -> Vec<u8> {
 pub fn automatic_file(version: u32, entries: &[(DestEntry, Option<L>)]) -> Vec<u8> {
     let mut cf = cfb::CompoundFile::create(Cursor::new(Vec::new())).unwrap();
     let rows: Vec<DestEntry> = entries.iter().map(|(e, _)| e.clone()).collect();
-    cf.create_stream("/DestList").unwrap().write_all(&destlist::build(version, &rows)).unwrap();
+    cf.create_stream("/DestList")
+        .unwrap()
+        .write_all(&destlist::build(version, &rows))
+        .unwrap();
     for (e, l) in entries {
         if let Some(l) = l {
-            cf.create_stream(format!("/{:x}", e.number)).unwrap().write_all(&lnk(l)).unwrap();
+            cf.create_stream(format!("/{:x}", e.number))
+                .unwrap()
+                .write_all(&lnk(l))
+                .unwrap();
         }
     }
     cf.flush().unwrap();

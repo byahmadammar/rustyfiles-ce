@@ -20,14 +20,21 @@ fn blur_line(src: &[f32], dst: &mut [f32], r: usize) {
     let n = src.len();
     let k = (2 * r + 1) as f32;
     for (i, d) in dst.iter_mut().enumerate() {
-        *d = src[i.saturating_sub(r)..(i + r + 1).min(n)].iter().sum::<f32>() / k;
+        *d = src[i.saturating_sub(r)..(i + r + 1).min(n)]
+            .iter()
+            .sum::<f32>()
+            / k;
     }
 }
 
 /// The shadow of `src`: the same size, black, with the icon's alpha moved down and blurred (two box passes along each axis).
 pub fn shadow(src: &Bgra) -> Bgra {
     let (w, h) = (src.width as usize, src.height as usize);
-    let mut out = Bgra { width: src.width, height: src.height, data: vec![0; w * h * 4] };
+    let mut out = Bgra {
+        width: src.width,
+        height: src.height,
+        data: vec![0; w * h * 4],
+    };
     if w == 0 || h == 0 || src.data.len() < w * h * 4 {
         return out;
     }
@@ -66,7 +73,11 @@ mod tests {
     use super::*;
 
     fn square(size: u32, from: u32, to: u32, alpha: u8) -> Bgra {
-        let mut b = Bgra { width: size, height: size, data: vec![0; (size * size * 4) as usize] };
+        let mut b = Bgra {
+            width: size,
+            height: size,
+            data: vec![0; (size * size * 4) as usize],
+        };
         for y in from..to {
             for x in from..to {
                 let i = ((y * size + x) * 4) as usize;
@@ -95,14 +106,20 @@ mod tests {
             let (from, to) = (size * 3 / 8, size * 5 / 8);
             let s = shadow(&square(size, from, to, 255));
             let mid = size / 2;
-            assert!(alpha(&s, mid, to) > 0, "just below the bottom edge ({size} px)");
+            assert!(
+                alpha(&s, mid, to) > 0,
+                "just below the bottom edge ({size} px)"
+            );
             assert!(alpha(&s, mid, to + 1) > 0);
             // the shift and the blur together reach `2 * reach - reach` above the top edge: the rows above that are clear
             let clear = from.saturating_sub(reach(size) as u32 + 1);
             for y in 0..clear {
                 assert!((0..size).all(|x| alpha(&s, x, y) == 0), "row {y} of {size}");
             }
-            assert!(alpha(&s, mid, mid) > alpha(&s, mid, from.saturating_sub(1)), "denser under the icon than at its top edge");
+            assert!(
+                alpha(&s, mid, mid) > alpha(&s, mid, from.saturating_sub(1)),
+                "denser under the icon than at its top edge"
+            );
         }
     }
 
@@ -113,18 +130,37 @@ mod tests {
         let top = s.data.chunks_exact(4).map(|p| p[3]).max().unwrap();
         assert!(top > 0 && top as f32 <= STRENGTH * 255.0 + 1.0, "{top}");
         // a half see-through icon casts half the shadow
-        let half = shadow(&square(64, 8, 56, 128)).data.chunks_exact(4).map(|p| p[3]).max().unwrap();
+        let half = shadow(&square(64, 8, 56, 128))
+            .data
+            .chunks_exact(4)
+            .map(|p| p[3])
+            .max()
+            .unwrap();
         assert!(half < top);
     }
 
     #[test]
     fn reach_grows_with_the_icon() {
-        assert_eq!([reach(16), reach(24), reach(32), reach(48), reach(64), reach(137)], [1, 1, 1, 2, 2, 4]);
+        assert_eq!(
+            [
+                reach(16),
+                reach(24),
+                reach(32),
+                reach(48),
+                reach(64),
+                reach(137)
+            ],
+            [1, 1, 1, 2, 2, 4]
+        );
     }
 
     #[test]
     fn a_bitmap_shorter_than_it_says_gives_an_empty_shadow() {
-        let s = shadow(&Bgra { width: 8, height: 8, data: vec![255; 10] });
+        let s = shadow(&Bgra {
+            width: 8,
+            height: 8,
+            data: vec![255; 10],
+        });
         assert!(s.data.iter().all(|&b| b == 0));
     }
 }

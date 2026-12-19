@@ -12,9 +12,15 @@
 use std::ffi::c_void;
 
 use windows::Win32::Foundation::{LPARAM, RECT};
-use windows::Win32::Graphics::Gdi::{EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITORINFOEXW};
-use windows::Win32::UI::HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetThreadDpiAwarenessContext};
-use windows::Win32::UI::WindowsAndMessaging::{SPI_SETWORKAREA, SPIF_SENDCHANGE, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW};
+use windows::Win32::Graphics::Gdi::{
+    EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITORINFOEXW,
+};
+use windows::Win32::UI::HiDpi::{
+    DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetThreadDpiAwarenessContext,
+};
+use windows::Win32::UI::WindowsAndMessaging::{
+    SPI_SETWORKAREA, SPIF_SENDCHANGE, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW,
+};
 use windows::core::BOOL;
 
 use crate::statefile::WorkAreaRec;
@@ -43,9 +49,22 @@ pub fn set_work_area(rect: [i32; 4]) -> Result<(), String> {
     if right <= left || bottom <= top {
         return Err("an empty rectangle".into());
     }
-    let mut r = RECT { left, top, right, bottom };
+    let mut r = RECT {
+        left,
+        top,
+        right,
+        bottom,
+    };
     // SAFETY: `r` is a valid RECT for the call. Not persisted (no SPIF_UPDATEINIFILE).
-    aware(|| unsafe { SystemParametersInfoW(SPI_SETWORKAREA, 0, Some(&mut r as *mut RECT as *mut c_void), SPIF_SENDCHANGE) }).map_err(|e| e.to_string())
+    aware(|| unsafe {
+        SystemParametersInfoW(
+            SPI_SETWORKAREA,
+            0,
+            Some(&mut r as *mut RECT as *mut c_void),
+            SPIF_SENDCHANGE,
+        )
+    })
+    .map_err(|e| e.to_string())
 }
 
 /// Holds the work area of a monitor for a host that keeps Explorer's taskbar hidden.
@@ -61,22 +80,47 @@ pub fn hold_work_area(to: [i32; 4]) -> Result<(), String> {
     if right <= left || bottom <= top {
         return Err("an empty rectangle".into());
     }
-    let mut r = RECT { left, top, right, bottom };
+    let mut r = RECT {
+        left,
+        top,
+        right,
+        bottom,
+    };
     // SAFETY: `r` is a valid RECT for the call. Not persisted and not broadcast (no flags).
-    aware(|| unsafe { SystemParametersInfoW(SPI_SETWORKAREA, 0, Some(&mut r as *mut RECT as *mut c_void), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0)) }).map_err(|e| e.to_string())
+    aware(|| unsafe {
+        SystemParametersInfoW(
+            SPI_SETWORKAREA,
+            0,
+            Some(&mut r as *mut RECT as *mut c_void),
+            SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+        )
+    })
+    .map_err(|e| e.to_string())
 }
 
-unsafe extern "system" fn monitor_cb(hmon: HMONITOR, _dc: HDC, _r: *mut RECT, lparam: LPARAM) -> BOOL {
+unsafe extern "system" fn monitor_cb(
+    hmon: HMONITOR,
+    _dc: HDC,
+    _r: *mut RECT,
+    lparam: LPARAM,
+) -> BOOL {
     // SAFETY: lparam is the address of the Vec on the caller's stack, alive during EnumDisplayMonitors.
     unsafe {
         let list = &mut *(lparam.0 as *mut Vec<MonitorGeom>);
         let mut mi = MONITORINFOEXW::default();
         mi.monitorInfo.cbSize = size_of::<MONITORINFOEXW>() as u32;
         if GetMonitorInfoW(hmon, &mut mi.monitorInfo as *mut _ as *mut _).as_bool() {
-            let name = String::from_utf16_lossy(&mi.szDevice).trim_end_matches('\0').to_string();
+            let name = String::from_utf16_lossy(&mi.szDevice)
+                .trim_end_matches('\0')
+                .to_string();
             let (r, w) = (mi.monitorInfo.rcMonitor, mi.monitorInfo.rcWork);
             // MONITORINFOF_PRIMARY = 1
-            list.push(MonitorGeom { id: name, rect: [r.left, r.top, r.right, r.bottom], work: [w.left, w.top, w.right, w.bottom], primary: mi.monitorInfo.dwFlags & 1 != 0 });
+            list.push(MonitorGeom {
+                id: name,
+                rect: [r.left, r.top, r.right, r.bottom],
+                work: [w.left, w.top, w.right, w.bottom],
+                primary: mi.monitorInfo.dwFlags & 1 != 0,
+            });
         }
     }
     BOOL(1)
@@ -87,14 +131,26 @@ fn monitors_now() -> Vec<MonitorGeom> {
     let mut v: Vec<MonitorGeom> = Vec::new();
     // SAFETY: `v` outlives the call.
     aware(|| unsafe {
-        let _ = EnumDisplayMonitors(None, None, Some(monitor_cb), LPARAM(&mut v as *mut Vec<MonitorGeom> as isize));
+        let _ = EnumDisplayMonitors(
+            None,
+            None,
+            Some(monitor_cb),
+            LPARAM(&mut v as *mut Vec<MonitorGeom> as isize),
+        );
     });
     v
 }
 
 /// The rectangles of Explorer's taskbars that are shown now, in physical pixels. Read-only.
 fn shown_taskbars() -> Vec<[i32; 4]> {
-    aware(crate::win::tbwin::list_taskbar_windows).map(|l| l.iter().filter(|w| w.explorer && w.visible).map(|w| w.rect).collect()).unwrap_or_default()
+    aware(crate::win::tbwin::list_taskbar_windows)
+        .map(|l| {
+            l.iter()
+                .filter(|w| w.explorer && w.visible)
+                .map(|w| w.rect)
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 pub struct RealWorkAreas;
@@ -103,7 +159,15 @@ impl WorkAreas for RealWorkAreas {
     fn restore(&mut self, saved: &[WorkAreaRec]) -> Result<(), String> {
         // (the host is gone or leaving; the taskbar has just been shown again, so its rectangle is the one Explorer reserves)
         let back = tbwork::work_restore(saved, &monitors_now(), &shown_taskbars(), None);
-        let failed = back.put.iter().filter(|rect| set_work_area(**rect).is_err()).count();
-        if failed == 0 { Ok(()) } else { Err(format!("{failed} work area(s) could not be restored")) }
+        let failed = back
+            .put
+            .iter()
+            .filter(|rect| set_work_area(**rect).is_err())
+            .count();
+        if failed == 0 {
+            Ok(())
+        } else {
+            Err(format!("{failed} work area(s) could not be restored"))
+        }
     }
 }

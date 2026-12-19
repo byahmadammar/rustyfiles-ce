@@ -13,7 +13,10 @@ pub enum Bookmark {
     /// A folder or a file (a path), or a web address.
     Link { name: String, target: String },
     /// A group of bookmarks: a menu on the bar.
-    Folder { name: String, children: Vec<Bookmark> },
+    Folder {
+        name: String,
+        children: Vec<Bookmark>,
+    },
 }
 
 impl Bookmark {
@@ -25,8 +28,14 @@ impl Bookmark {
 
     /// The bookmark of a folder or file of this PC, under its own name.
     pub fn for_path(path: &Path) -> Self {
-        let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| path.to_string_lossy().into_owned());
-        Bookmark::Link { name, target: path.to_string_lossy().into_owned() }
+        let name = path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| path.to_string_lossy().into_owned());
+        Bookmark::Link {
+            name,
+            target: path.to_string_lossy().into_owned(),
+        }
     }
 }
 
@@ -34,7 +43,8 @@ impl Bookmark {
 pub fn local_path(target: &str) -> Option<PathBuf> {
     let t = target.trim();
     let b = t.as_bytes();
-    let is_path = (b.len() >= 2 && b[1] == b':' && b[0].is_ascii_alphabetic()) || t.starts_with("\\\\");
+    let is_path =
+        (b.len() >= 2 && b[1] == b':' && b[0].is_ascii_alphabetic()) || t.starts_with("\\\\");
     is_path.then(|| PathBuf::from(t))
 }
 
@@ -87,7 +97,9 @@ pub(crate) fn save_to(path: &Path, list: &[Bookmark]) -> std::io::Result<()> {
     static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     if path.is_file() {
         let existing_corrupt = match rf_core::read_config(path) {
-            Ok(txt) => serde_json::from_str::<Vec<Bookmark>>(txt.trim_start_matches('\u{feff}')).is_err(),
+            Ok(txt) => {
+                serde_json::from_str::<Vec<Bookmark>>(txt.trim_start_matches('\u{feff}')).is_err()
+            }
             Err(e) if e.kind() == std::io::ErrorKind::InvalidData => true,
             Err(_) => false,
         };
@@ -135,11 +147,19 @@ pub fn update(cx: &mut App, f: impl FnOnce(&mut Vec<Bookmark>)) {
 // ---- The Netscape bookmark file ("bookmarks.html")
 
 fn unescape(s: &str) -> String {
-    s.trim().replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&#39;", "'").replace("&amp;", "&")
+    s.trim()
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&#39;", "'")
+        .replace("&amp;", "&")
 }
 
 fn escape(s: &str) -> String {
-    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
 }
 
 /// The value of attribute `name` in the text of a tag (`A HREF="…" ADD_DATE="…"`), whatever its case.
@@ -156,7 +176,9 @@ fn percent_decode(s: &str) -> String {
     let mut i = 0;
     while i < b.len() {
         if b[i] == b'%' && i + 2 < b.len() {
-            if let Ok(v) = u8::from_str_radix(std::str::from_utf8(&b[i + 1..i + 3]).unwrap_or(""), 16) {
+            if let Ok(v) =
+                u8::from_str_radix(std::str::from_utf8(&b[i + 1..i + 3]).unwrap_or(""), 16)
+            {
                 out.push(v);
                 i += 3;
                 continue;
@@ -172,7 +194,26 @@ fn percent_encode_path(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for c in s.chars() {
         match c {
-            'A'..='Z' | 'a'..='z' | '0'..='9' | '-' | '_' | '.' | '~' | '/' | ':' | '(' | ')' | '!' | '$' | '\'' | '*' | ',' | ';' | '=' | '@' | '+' => out.push(c),
+            'A'..='Z'
+            | 'a'..='z'
+            | '0'..='9'
+            | '-'
+            | '_'
+            | '.'
+            | '~'
+            | '/'
+            | ':'
+            | '('
+            | ')'
+            | '!'
+            | '$'
+            | '\''
+            | '*'
+            | ','
+            | ';'
+            | '='
+            | '@'
+            | '+' => out.push(c),
             _ => {
                 let mut buf = [0u8; 4];
                 for byte in c.encode_utf8(&mut buf).bytes() {
@@ -187,7 +228,10 @@ fn percent_encode_path(s: &str) -> String {
 /// A bookmark file's address as a link's target: `file:///E:/Juegos/Mi%20carpeta` is the path `E:\Juegos\Mi carpeta`.
 fn target_of(href: &str) -> String {
     let h = href.trim();
-    match h.strip_prefix("file:///").or_else(|| h.strip_prefix("FILE:///")) {
+    match h
+        .strip_prefix("file:///")
+        .or_else(|| h.strip_prefix("FILE:///"))
+    {
         Some(rest) => percent_decode(rest).replace('/', "\\"),
         None => match h.strip_prefix("file://") {
             // a share: file://server/share
@@ -221,14 +265,19 @@ pub fn parse_html(text: &str) -> Vec<Bookmark> {
     let mut i = 0;
     while let Some(off) = lower[i..].find('<') {
         let start = i + off;
-        let Some(len) = lower[start..].find('>') else { break };
+        let Some(len) = lower[start..].find('>') else {
+            break;
+        };
         let end = start + len;
         let tag = &lower[start + 1..end];
         let raw = &text[start + 1..end];
         i = end + 1;
         if tag.starts_with("h3") {
             let close = lower[i..].find("</h3>").map_or(i, |o| i + o);
-            header = Some((unescape(&text[i..close]), tag.contains("personal_toolbar_folder=\"true\"")));
+            header = Some((
+                unescape(&text[i..close]),
+                tag.contains("personal_toolbar_folder=\"true\""),
+            ));
             i = close;
         } else if tag == "a" || tag.starts_with("a ") {
             let close = lower[i..].find("</a>").map_or(i, |o| i + o);
@@ -236,7 +285,11 @@ pub fn parse_html(text: &str) -> Vec<Bookmark> {
             if let Some(href) = attr(raw, "href") {
                 // (an address in the file is written as HTML: `&amp;` for `&`)
                 let target = target_of(&unescape(&href));
-                let name = if name.is_empty() { target.clone() } else { name };
+                let name = if name.is_empty() {
+                    target.clone()
+                } else {
+                    name
+                };
                 if let Some(top) = stack.last_mut() {
                     top.1.push(Bookmark::Link { name, target });
                 }
@@ -286,17 +339,27 @@ pub fn to_html(items: &[Bookmark]) -> String {
         for b in items {
             match b {
                 Bookmark::Link { name, target } => {
-                    out.push_str(&format!("{pad}<DT><A HREF=\"{}\">{}</A>\n", escape(&href_of(target)), escape(name)));
+                    out.push_str(&format!(
+                        "{pad}<DT><A HREF=\"{}\">{}</A>\n",
+                        escape(&href_of(target)),
+                        escape(name)
+                    ));
                 }
                 Bookmark::Folder { name, children } => {
-                    out.push_str(&format!("{pad}<DT><H3>{}</H3>\n{pad}<DL><p>\n", escape(name)));
+                    out.push_str(&format!(
+                        "{pad}<DT><H3>{}</H3>\n{pad}<DL><p>\n",
+                        escape(name)
+                    ));
                     write(out, children, depth + 1);
                     out.push_str(&format!("{pad}</DL><p>\n"));
                 }
             }
         }
     }
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
     let mut out = String::from(
         "<!DOCTYPE NETSCAPE-Bookmark-file-1>\n<!-- This is an automatically generated file.\n     It will be read and overwritten.\n     DO NOT EDIT! -->\n<META HTTP-EQUIV=\"Content-Type\" CONTENT=\"text/html; charset=UTF-8\">\n<TITLE>Bookmarks</TITLE>\n<H1>Bookmarks</H1>\n<DL><p>\n",
     );
@@ -334,12 +397,21 @@ mod tests {
         assert_eq!(
             items,
             vec![
-                Bookmark::Link { name: "My Folder".into(), target: r"D:\Projects\My Folder".into() },
+                Bookmark::Link {
+                    name: "My Folder".into(),
+                    target: r"D:\Projects\My Folder".into()
+                },
                 Bookmark::Folder {
                     name: "More".into(),
-                    children: vec![Bookmark::Link { name: "Web & more".into(), target: "https://example.com/a?b=1&c=2".into() }]
+                    children: vec![Bookmark::Link {
+                        name: "Web & more".into(),
+                        target: "https://example.com/a?b=1&c=2".into()
+                    }]
                 },
-                Bookmark::Link { name: "Tools".into(), target: r"C:\Tools".into() },
+                Bookmark::Link {
+                    name: "Tools".into(),
+                    target: r"C:\Tools".into()
+                },
             ]
         );
     }
@@ -362,7 +434,8 @@ mod tests {
 
     #[test]
     fn a03_reads_self_contained_bookmarks_html_file() {
-        let dir = std::env::temp_dir().join(format!("rf-bookmarks-html-a03-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("rf-bookmarks-html-a03-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("bookmarks_export.html");
@@ -403,14 +476,22 @@ mod tests {
     #[test]
     fn a11_save_aborts_if_corrupt_bookmarks_backup_fails() {
         use std::os::windows::fs::OpenOptionsExt;
-        let dir = std::env::temp_dir().join(format!("rf-bookmarks-a11-lock-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("rf-bookmarks-a11-lock-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("bookmarks.json");
         std::fs::write(&path, "{CORRUPT-DATA").unwrap();
         // Hold without FILE_SHARE_DELETE so rename/backup MUST fail.
-        let _lock = std::fs::OpenOptions::new().read(true).share_mode(1).open(&path).unwrap();
-        assert!(super::save_to(&path, &[]).is_err(), "save must abort when corrupt backup fails");
+        let _lock = std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(1)
+            .open(&path)
+            .unwrap();
+        assert!(
+            super::save_to(&path, &[]).is_err(),
+            "save must abort when corrupt backup fails"
+        );
         drop(_lock);
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "{CORRUPT-DATA}");
         let _ = std::fs::remove_dir_all(&dir);

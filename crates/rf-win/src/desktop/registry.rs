@@ -25,7 +25,9 @@ impl RegRead for SystemRegistry {
         Some(v.to_vec())
     }
     fn subkeys(&self, hive: Hive, key: &str) -> Vec<String> {
-        open(hive, key).and_then(|k| k.keys().ok().map(|it| it.collect())).unwrap_or_default()
+        open(hive, key)
+            .and_then(|k| k.keys().ok().map(|it| it.collect()))
+            .unwrap_or_default()
     }
 }
 
@@ -38,13 +40,38 @@ mod tests {
     fn reads_the_real_registry() {
         let r = SystemRegistry;
         // Windows always has a ProductName under HKLM (a string), a build number (a string) and sub-keys under Software
-        assert!(r.string(Hive::LocalMachine, r"SOFTWARE\Microsoft\Windows NT\CurrentVersion", "ProductName").is_some());
-        assert!(r.dword(Hive::LocalMachine, r"SOFTWARE\Microsoft\Windows NT\CurrentVersion", "ProductName").is_none(), "a string is not a dword");
-        assert!(r.string(Hive::LocalMachine, r"SOFTWARE\Microsoft\Windows NT\CurrentVersion", "NoSuchValueAnywhere").is_none());
+        assert!(
+            r.string(
+                Hive::LocalMachine,
+                r"SOFTWARE\Microsoft\Windows NT\CurrentVersion",
+                "ProductName"
+            )
+            .is_some()
+        );
+        assert!(
+            r.dword(
+                Hive::LocalMachine,
+                r"SOFTWARE\Microsoft\Windows NT\CurrentVersion",
+                "ProductName"
+            )
+            .is_none(),
+            "a string is not a dword"
+        );
+        assert!(
+            r.string(
+                Hive::LocalMachine,
+                r"SOFTWARE\Microsoft\Windows NT\CurrentVersion",
+                "NoSuchValueAnywhere"
+            )
+            .is_none()
+        );
         assert!(r.string(Hive::CurrentUser, r"No\Such\Key", "x").is_none());
         assert!(!r.subkeys(Hive::CurrentUser, "Software").is_empty());
         assert!(r.subkeys(Hive::CurrentUser, r"No\Such\Key").is_empty());
         // a binary value: the build's UBR is a dword, not binary, so use the digital product id's cousin that always exists
-        assert!(r.binary(Hive::CurrentUser, r"Control Panel\Desktop", "NoSuchBinary").is_none());
+        assert!(
+            r.binary(Hive::CurrentUser, r"Control Panel\Desktop", "NoSuchBinary")
+                .is_none()
+        );
     }
 }

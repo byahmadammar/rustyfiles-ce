@@ -40,7 +40,9 @@ use std::time::{Duration, Instant};
 use crate::dock::model::{IconSource, looks_packaged};
 
 pub use rules::{Counts, Desktop, Options};
-pub use source::{ComRoute, is_shell_window, mark_shell_window, monitor_at_cursor, unmark_shell_window};
+pub use source::{
+    ComRoute, is_shell_window, mark_shell_window, monitor_at_cursor, unmark_shell_window,
+};
 
 /// One window of the switcher's list.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -75,7 +77,10 @@ impl SwitchItem {
         self.icon_chain_with(crate::dock::linkicon::start_menu_icon)
     }
 
-    fn icon_chain_with(&self, start_menu_icon: impl Fn(&Path) -> Option<IconSource>) -> Vec<IconSource> {
+    fn icon_chain_with(
+        &self,
+        start_menu_icon: impl Fn(&Path) -> Option<IconSource>,
+    ) -> Vec<IconSource> {
         let mut chain = Vec::new();
         match (&self.app_id, &self.exe) {
             (Some(id), _) if looks_packaged(id) => chain.push(IconSource::Packaged(id.clone())),
@@ -98,7 +103,10 @@ impl SwitchItem {
     /// Whether the icon's key means the same thing at the next opening: a program or a package does; a window's own handle does
     /// not (Windows hands a destroyed window's handle value to another one), so that icon is asked for again every time.
     pub fn icon_key_is_stable(&self) -> bool {
-        !matches!(self.icon_chain().first(), Some(IconSource::Window(_)) | None)
+        !matches!(
+            self.icon_chain().first(),
+            Some(IconSource::Window(_)) | None
+        )
     }
 }
 
@@ -146,14 +154,23 @@ pub fn list(route: ComRoute, opts: Options) -> Listing {
 
     let t2 = Instant::now();
     let (mut chosen, counts) = rules::select(&facts, &desktops, opts);
-    let front_listed = rules::promote_foreground(&mut chosen, &facts, crate::dock::foreground_root());
+    let front_listed =
+        rules::promote_foreground(&mut chosen, &facts, crate::dock::foreground_root());
     let mut exes: HashMap<u32, (Option<PathBuf>, Option<String>)> = HashMap::new();
     let items = chosen
         .iter()
         .map(|c| {
             let f = &facts[c.index];
             let pid = source::app_process(f.hwnd, &f.class, f.pid);
-            let (exe, app_id) = exes.entry(pid).or_insert_with(|| (source::exe_of(pid), crate::dock::identity::process_aumid(pid))).clone();
+            let (exe, app_id) = exes
+                .entry(pid)
+                .or_insert_with(|| {
+                    (
+                        source::exe_of(pid),
+                        crate::dock::identity::process_aumid(pid),
+                    )
+                })
+                .clone();
             SwitchItem {
                 hwnd: f.hwnd,
                 title: f.title.clone(),
@@ -168,7 +185,17 @@ pub fn list(route: ComRoute, opts: Options) -> Listing {
         })
         .collect();
     let t_items = t2.elapsed();
-    Listing { items, front_listed, counts, took: Timings { facts: t_facts, desktops: t_desktops, items: t_items, total: t0.elapsed() } }
+    Listing {
+        items,
+        front_listed,
+        counts,
+        took: Timings {
+            facts: t_facts,
+            desktops: t_desktops,
+            items: t_items,
+            total: t0.elapsed(),
+        },
+    }
 }
 
 #[cfg(test)]
@@ -192,31 +219,67 @@ mod tests {
     #[test]
     fn the_icon_chain_is_the_apps_own_then_its_window() {
         let plain = item(None, Some(r"C:\x\a.exe"));
-        assert_eq!(plain.icon_chain_with(|_| None), vec![IconSource::File(PathBuf::from(r"C:\x\a.exe")), IconSource::Window(9)]);
+        assert_eq!(
+            plain.icon_chain_with(|_| None),
+            vec![
+                IconSource::File(PathBuf::from(r"C:\x\a.exe")),
+                IconSource::Window(9)
+            ]
+        );
         let none = item(None, None);
         assert_eq!(none.icon_chain_with(|_| None), vec![IconSource::Window(9)]);
     }
 
     #[test]
     fn the_icon_a_start_menu_shortcut_was_given_comes_before_the_programs_own() {
-        let chosen = IconSource::File(PathBuf::from(r"C:\Users\u\AppData\Roaming\ytm-rs\data\icons\official.ico"));
+        let chosen = IconSource::File(PathBuf::from(
+            r"C:\Users\u\AppData\Roaming\ytm-rs\data\icons\official.ico",
+        ));
         let app = item(None, Some(r"C:\x\ytm-rs.exe"));
-        let chain = app.icon_chain_with(|p| (p == Path::new(r"C:\x\ytm-rs.exe")).then(|| chosen.clone()));
-        assert_eq!(chain, vec![chosen.clone(), IconSource::File(PathBuf::from(r"C:\x\ytm-rs.exe")), IconSource::Window(9)]);
-        let pk = item(Some("Microsoft.WindowsCalculator_8wekyb3d8bbwe!App"), Some(r"C:\Program Files\WindowsApps\x\calc.exe"));
-        assert_eq!(pk.icon_chain_with(|_| Some(chosen.clone()))[0], IconSource::Packaged("Microsoft.WindowsCalculator_8wekyb3d8bbwe!App".into()), "a package keeps its own");
+        let chain =
+            app.icon_chain_with(|p| (p == Path::new(r"C:\x\ytm-rs.exe")).then(|| chosen.clone()));
+        assert_eq!(
+            chain,
+            vec![
+                chosen.clone(),
+                IconSource::File(PathBuf::from(r"C:\x\ytm-rs.exe")),
+                IconSource::Window(9)
+            ]
+        );
+        let pk = item(
+            Some("Microsoft.WindowsCalculator_8wekyb3d8bbwe!App"),
+            Some(r"C:\Program Files\WindowsApps\x\calc.exe"),
+        );
+        assert_eq!(
+            pk.icon_chain_with(|_| Some(chosen.clone()))[0],
+            IconSource::Packaged("Microsoft.WindowsCalculator_8wekyb3d8bbwe!App".into()),
+            "a package keeps its own"
+        );
     }
 
     #[test]
     fn a_packaged_app_asks_for_its_package_not_for_its_program_under_windowsapps() {
-        let pk = item(Some("Microsoft.WindowsCalculator_8wekyb3d8bbwe!App"), Some(r"C:\Program Files\WindowsApps\x\calc.exe"));
-        assert_eq!(pk.icon_chain_with(|_| None), vec![IconSource::Packaged("Microsoft.WindowsCalculator_8wekyb3d8bbwe!App".into()), IconSource::Window(9)]);
+        let pk = item(
+            Some("Microsoft.WindowsCalculator_8wekyb3d8bbwe!App"),
+            Some(r"C:\Program Files\WindowsApps\x\calc.exe"),
+        );
+        assert_eq!(
+            pk.icon_chain_with(|_| None),
+            vec![
+                IconSource::Packaged("Microsoft.WindowsCalculator_8wekyb3d8bbwe!App".into()),
+                IconSource::Window(9)
+            ]
+        );
     }
 
     #[test]
     fn an_icon_is_kept_by_where_it_comes_from_and_how_big_it_was_drawn() {
         let a = item(None, Some(r"C:\x\a.exe"));
-        assert_ne!(a.icon_key(32), a.icon_key(48), "another size is another bitmap");
+        assert_ne!(
+            a.icon_key(32),
+            a.icon_key(48),
+            "another size is another bitmap"
+        );
         assert_eq!(a.icon_key(32), item(None, Some(r"C:\x\a.exe")).icon_key(32));
         assert_ne!(a.icon_key(32), item(None, Some(r"C:\x\b.exe")).icon_key(32));
         assert!(a.icon_key_is_stable());
@@ -229,7 +292,10 @@ mod tests {
         // a window's handle value is reused by Windows: the card of another app must not inherit this one's icon
         let w = item(None, None);
         assert!(!w.icon_key_is_stable());
-        let other = SwitchItem { hwnd: 77, ..item(None, None) };
+        let other = SwitchItem {
+            hwnd: 77,
+            ..item(None, None)
+        };
         assert_ne!(w.icon_key(32), other.icon_key(32));
     }
 
@@ -252,9 +318,22 @@ mod tests {
             ("mod.rs", include_str!("mod.rs")),
         ];
         for (name, text) in files {
-            let code: String =
-                text.split("#[cfg(test)]").next().unwrap_or(text).lines().filter(|l| !l.trim_start().starts_with("//")).collect::<Vec<_>>().join("\n");
-            for call in ["SendInput", "keybd_event", "PostMessageW", "SendMessageW", "SendNotifyMessage", "RegisterHotKey"] {
+            let code: String = text
+                .split("#[cfg(test)]")
+                .next()
+                .unwrap_or(text)
+                .lines()
+                .filter(|l| !l.trim_start().starts_with("//"))
+                .collect::<Vec<_>>()
+                .join("\n");
+            for call in [
+                "SendInput",
+                "keybd_event",
+                "PostMessageW",
+                "SendMessageW",
+                "SendNotifyMessage",
+                "RegisterHotKey",
+            ] {
                 assert!(!code.contains(call), "{name} uses {call}");
             }
         }
@@ -262,8 +341,18 @@ mod tests {
 
     #[test]
     fn groups_are_the_package_then_the_program_case_insensitively() {
-        assert_eq!(group_of(&Some("Pkg_abc!App".into()), &Some(PathBuf::from("C:\\A.exe")), 1), "pkg_abc!app");
-        assert_eq!(group_of(&None, &Some(PathBuf::from(r"C:\A\Chrome.exe")), 1), r"c:\a\chrome.exe");
+        assert_eq!(
+            group_of(
+                &Some("Pkg_abc!App".into()),
+                &Some(PathBuf::from("C:\\A.exe")),
+                1
+            ),
+            "pkg_abc!app"
+        );
+        assert_eq!(
+            group_of(&None, &Some(PathBuf::from(r"C:\A\Chrome.exe")), 1),
+            r"c:\a\chrome.exe"
+        );
         assert_eq!(group_of(&None, &None, 7), "pid:7");
     }
 
@@ -286,7 +375,10 @@ mod tests {
     fn the_real_list_obeys_the_rules() {
         let l = list(ComRoute::CallingThread, Options::default());
         assert_eq!(l.counts.listed, l.items.len());
-        assert_eq!(l.counts.minimized, l.items.iter().filter(|i| i.minimized).count());
+        assert_eq!(
+            l.counts.minimized,
+            l.items.iter().filter(|i| i.minimized).count()
+        );
         let mut seen = std::collections::HashSet::new();
         for i in &l.items {
             assert!(seen.insert(i.hwnd), "a window is listed once");

@@ -37,7 +37,10 @@ pub enum Kind {
 
 pub fn is_elf(path: &Path) -> bool {
     let mut m = [0u8; 4];
-    std::fs::File::open(path).and_then(|mut f| f.read_exact(&mut m)).is_ok() && m == *b"\x7fELF"
+    std::fs::File::open(path)
+        .and_then(|mut f| f.read_exact(&mut m))
+        .is_ok()
+        && m == *b"\x7fELF"
 }
 
 /// Up to this much of the file is read (headers and the dynamic section are near the start).
@@ -68,15 +71,27 @@ pub fn parse(b: &[u8]) -> Option<ElfInfo> {
     };
     let u16_at = |o: usize| -> Option<u64> {
         let s: [u8; 2] = b.get(o..o + 2)?.try_into().ok()?;
-        Some(if le { u16::from_le_bytes(s) } else { u16::from_be_bytes(s) } as u64)
+        Some(if le {
+            u16::from_le_bytes(s)
+        } else {
+            u16::from_be_bytes(s)
+        } as u64)
     };
     let u32_at = |o: usize| -> Option<u64> {
         let s: [u8; 4] = b.get(o..o + 4)?.try_into().ok()?;
-        Some(if le { u32::from_le_bytes(s) } else { u32::from_be_bytes(s) } as u64)
+        Some(if le {
+            u32::from_le_bytes(s)
+        } else {
+            u32::from_be_bytes(s)
+        } as u64)
     };
     let u64_at = |o: usize| -> Option<u64> {
         let s: [u8; 8] = b.get(o..o + 8)?.try_into().ok()?;
-        Some(if le { u64::from_le_bytes(s) } else { u64::from_be_bytes(s) })
+        Some(if le {
+            u64::from_le_bytes(s)
+        } else {
+            u64::from_be_bytes(s)
+        })
     };
     let word = |o: usize| if bits == 64 { u64_at(o) } else { u32_at(o) };
     let os = match b.get(7)? {
@@ -89,8 +104,18 @@ pub fn parse(b: &[u8]) -> Option<ElfInfo> {
     };
     let ty = u16_at(16)?;
     let machine = machine_name(u16_at(18)?);
-    let (phoff, phentsize, phnum) = if bits == 64 { (u64_at(32)?, u16_at(54)?, u16_at(56)?) } else { (u32_at(28)?, u16_at(42)?, u16_at(44)?) };
-    let mut out = ElfInfo { bits, little_endian: le, machine, os, ..Default::default() };
+    let (phoff, phentsize, phnum) = if bits == 64 {
+        (u64_at(32)?, u16_at(54)?, u16_at(56)?)
+    } else {
+        (u32_at(28)?, u16_at(42)?, u16_at(44)?)
+    };
+    let mut out = ElfInfo {
+        bits,
+        little_endian: le,
+        machine,
+        os,
+        ..Default::default()
+    };
     // program headers: the loader, the loadable segments (to map addresses to file offsets) and
     // the dynamic section
     let mut loads: Vec<(u64, u64, u64)> = Vec::new(); // (vaddr, offset, filesz)
@@ -100,16 +125,25 @@ pub fn parse(b: &[u8]) -> Option<ElfInfo> {
         // (a file cut short: what was read so far stands)
         let ph = || -> Option<(u64, u64, u64, u64)> {
             let p_type = u32_at(h)?;
-            let (offset, vaddr, filesz) = if bits == 64 { (u64_at(h + 8)?, u64_at(h + 16)?, u64_at(h + 32)?) } else { (u32_at(h + 4)?, u32_at(h + 8)?, u32_at(h + 16)?) };
+            let (offset, vaddr, filesz) = if bits == 64 {
+                (u64_at(h + 8)?, u64_at(h + 16)?, u64_at(h + 32)?)
+            } else {
+                (u32_at(h + 4)?, u32_at(h + 8)?, u32_at(h + 16)?)
+            };
             Some((p_type, offset, vaddr, filesz))
         };
-        let Some((p_type, offset, vaddr, filesz)) = ph() else { break };
+        let Some((p_type, offset, vaddr, filesz)) = ph() else {
+            break;
+        };
         match p_type {
             1 => loads.push((vaddr, offset, filesz)),
             2 => dynamic = Some((offset, filesz)),
             3 => {
                 if let Some(s) = b.get(offset as usize..offset.saturating_add(filesz) as usize) {
-                    out.interpreter = s.split(|&c| c == 0).next().map(|s| String::from_utf8_lossy(s).into_owned());
+                    out.interpreter = s
+                        .split(|&c| c == 0)
+                        .next()
+                        .map(|s| String::from_utf8_lossy(s).into_owned());
                 }
             }
             _ => {}
@@ -129,7 +163,9 @@ pub fn parse(b: &[u8]) -> Option<ElfInfo> {
         let (mut strtab, mut needed, mut soname) = (None, Vec::new(), None);
         for k in 0..(size / ent).min(4096) {
             let e = (off + k * ent) as usize;
-            let (Some(tag), Some(val)) = (word(e), word(e + ent as usize / 2)) else { break };
+            let (Some(tag), Some(val)) = (word(e), word(e + ent as usize / 2)) else {
+                break;
+            };
             match tag {
                 0 => break,
                 1 => needed.push(val),
@@ -140,12 +176,20 @@ pub fn parse(b: &[u8]) -> Option<ElfInfo> {
         }
         if let Some(addr) = strtab {
             // the string table's address → where it is in the file
-            if let Some(base) = loads.iter().find(|(v, _, sz)| addr >= *v && addr < v + sz).map(|(v, o, _)| addr - v + o) {
+            if let Some(base) = loads
+                .iter()
+                .find(|(v, _, sz)| addr >= *v && addr < v + sz)
+                .map(|(v, o, _)| addr - v + o)
+            {
                 let s = |i: u64| -> Option<String> {
                     let st = b.get((base + i) as usize..)?;
                     Some(String::from_utf8_lossy(st.split(|&c| c == 0).next()?).into_owned())
                 };
-                out.needed = needed.into_iter().filter_map(s).filter(|n| !n.is_empty()).collect();
+                out.needed = needed
+                    .into_iter()
+                    .filter_map(s)
+                    .filter(|n| !n.is_empty())
+                    .collect();
                 out.soname = soname.and_then(s);
             }
         }
@@ -217,8 +261,14 @@ mod tests {
         }
         ph(&mut b, 2, 2, 0x280, 0x10280, 80);
         let i = parse(&b).unwrap();
-        assert_eq!((i.bits, i.little_endian, i.machine.as_str(), i.kind, i.os), (64, true, "x86-64", Kind::Executable, Some("Linux")));
-        assert_eq!(i.interpreter.as_deref(), Some("/lib64/ld-linux-x86-64.so.2"));
+        assert_eq!(
+            (i.bits, i.little_endian, i.machine.as_str(), i.kind, i.os),
+            (64, true, "x86-64", Kind::Executable, Some("Linux"))
+        );
+        assert_eq!(
+            i.interpreter.as_deref(),
+            Some("/lib64/ld-linux-x86-64.so.2")
+        );
         assert_eq!(i.needed, ["libc.so.6", "libm.so.6"]);
         assert_eq!(i.soname.as_deref(), Some("libornek.so.1"));
         // cut short: no panic, still the header

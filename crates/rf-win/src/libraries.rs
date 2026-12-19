@@ -4,10 +4,12 @@
 
 use std::path::PathBuf;
 
-use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, CoTaskMemFree, STGM_READ};
+use windows::Win32::System::Com::{
+    CLSCTX_INPROC_SERVER, CoCreateInstance, CoTaskMemFree, STGM_READ,
+};
 use windows::Win32::UI::Shell::{
-    DSFT_DETECT, IShellItem, IShellItemArray, IShellLibrary, LFF_FORCEFILESYSTEM, SHCreateItemFromParsingName,
-    SIGDN_FILESYSPATH, SIGDN_NORMALDISPLAY, ShellLibrary,
+    DSFT_DETECT, IShellItem, IShellItemArray, IShellLibrary, LFF_FORCEFILESYSTEM,
+    SHCreateItemFromParsingName, SIGDN_FILESYSPATH, SIGDN_NORMALDISPLAY, ShellLibrary,
 };
 use windows::core::PCWSTR;
 
@@ -45,10 +47,14 @@ pub fn load(file: &std::path::Path) -> Option<Library> {
     let w = wide(file);
     unsafe {
         let item: IShellItem = SHCreateItemFromParsingName(PCWSTR(w.as_ptr()), None).ok()?;
-        let lib: IShellLibrary = CoCreateInstance(&ShellLibrary, None, CLSCTX_INPROC_SERVER).ok()?;
+        let lib: IShellLibrary =
+            CoCreateInstance(&ShellLibrary, None, CLSCTX_INPROC_SERVER).ok()?;
         lib.LoadLibraryFromItem(&item, STGM_READ.0).ok()?;
-        let name = display(&item, SIGDN_NORMALDISPLAY)
-            .unwrap_or_else(|| file.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default());
+        let name = display(&item, SIGDN_NORMALDISPLAY).unwrap_or_else(|| {
+            file.file_stem()
+                .map(|s| s.to_string_lossy().into_owned())
+                .unwrap_or_default()
+        });
         let mut folders = Vec::new();
         if let Ok(arr) = lib.GetFolders::<IShellItemArray>(LFF_FORCEFILESYSTEM) {
             let n = arr.GetCount().unwrap_or(0);
@@ -65,18 +71,30 @@ pub fn load(file: &std::path::Path) -> Option<Library> {
             .ok()
             .and_then(|it| display(&it, SIGDN_FILESYSPATH))
             .map(PathBuf::from);
-        Some(Library { file: file.to_path_buf(), name, folders, default_save })
+        Some(Library {
+            file: file.to_path_buf(),
+            name,
+            folders,
+            default_save,
+        })
     }
 }
 
 /// All libraries of the current user, sorted by name. Libraries with no file-system folder
 /// (empty, or only non-FS locations) are skipped.
 pub fn list() -> Vec<Library> {
-    let Some(dir) = libraries_dir() else { return Vec::new() };
-    let Ok(rd) = std::fs::read_dir(&dir) else { return Vec::new() };
+    let Some(dir) = libraries_dir() else {
+        return Vec::new();
+    };
+    let Ok(rd) = std::fs::read_dir(&dir) else {
+        return Vec::new();
+    };
     let mut out: Vec<Library> = rd
         .filter_map(|e| e.ok().map(|e| e.path()))
-        .filter(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case("library-ms")))
+        .filter(|p| {
+            p.extension()
+                .is_some_and(|x| x.eq_ignore_ascii_case("library-ms"))
+        })
         .filter_map(|p| load(&p))
         .filter(|l| !l.folders.is_empty())
         .collect();

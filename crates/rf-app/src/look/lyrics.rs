@@ -69,6 +69,13 @@ mod tests {
     fn multiple_stamps_and_offset() {
         let l = parse_lrc("[offset:+500]\n[00:02.00][00:10.00]nakarat\n[00:05]ara");
         // LRC: artı ofset sözleri erken gösterir
-        assert_eq!(l, vec![(1.5, "nakarat".into()), (4.5, "ara".into()), (9.5, "nakarat".into())]);
+        assert_eq!(
+            l,
+            vec![
+                (1.5, "nakarat".into()),
+                (4.5, "ara".into()),
+                (9.5, "nakarat".into())
+            ]
+        );
     }
 }

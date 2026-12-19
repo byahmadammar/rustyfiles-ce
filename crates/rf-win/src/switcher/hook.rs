@@ -43,7 +43,9 @@ pub type OnRaw = Box<dyn FnMut(&RawKey) -> bool + Send>;
 pub trait KeyFeed {
     /// The chord's view of the events. The default makes it from [`KeyFeed::start_raw`].
     fn start(&mut self, mut on_key: OnKey) -> anyhow::Result<()> {
-        self.start_raw(Box::new(move |k| on_key(translate(k.vk, k.scan, k.flags, k.down, k.mods))))
+        self.start_raw(Box::new(move |k| {
+            on_key(translate(k.vk, k.scan, k.flags, k.down, k.mods))
+        }))
     }
     /// Every event, as it came, with the Shift and Ctrl state the feed has kept.
     fn start_raw(&mut self, on_raw: OnRaw) -> anyhow::Result<()>;
@@ -54,7 +56,10 @@ pub trait KeyFeed {
 
 /// The chord wired to a callback: the function a feed calls for each event. `on_reaction` is called for every event that has an
 /// effect or needs the Alt mask, with the whole reaction, and must return at once (post it to the UI thread).
-pub fn chord_callback(chord: Arc<parking_lot::Mutex<Chord>>, on_reaction: impl Fn(Reaction) + Send + 'static) -> OnKey {
+pub fn chord_callback(
+    chord: Arc<parking_lot::Mutex<Chord>>,
+    on_reaction: impl Fn(Reaction) + Send + 'static,
+) -> OnKey {
     Box::new(move |k| {
         let r: Reaction = chord.lock().feed(k);
         if r.effect.is_some() || r.mask_alt {
@@ -108,7 +113,18 @@ pub fn key_of(vk: u32, scan: u32) -> Key {
 }
 
 fn is_modifier(vk: u32) -> bool {
-    matches!(vk, VK_SHIFT | VK_LSHIFT | VK_RSHIFT | VK_CONTROL | VK_LCONTROL | VK_RCONTROL | VK_MENU | VK_LMENU | VK_RMENU)
+    matches!(
+        vk,
+        VK_SHIFT
+            | VK_LSHIFT
+            | VK_RSHIFT
+            | VK_CONTROL
+            | VK_LCONTROL
+            | VK_RCONTROL
+            | VK_MENU
+            | VK_LMENU
+            | VK_RMENU
+    )
 }
 
 /// Which Shift and Ctrl keys are down, kept from the hook's own key events.
@@ -123,7 +139,12 @@ pub struct Mods {
 impl Mods {
     /// The state when the hook starts (`GetAsyncKeyState` of each key, read by the caller).
     pub fn seeded(lshift: bool, rshift: bool, lctrl: bool, rctrl: bool) -> Mods {
-        Mods { lshift, rshift, lctrl, rctrl }
+        Mods {
+            lshift,
+            rshift,
+            lctrl,
+            rctrl,
+        }
     }
 
     /// One key event. The generic codes (`VK_SHIFT`, `VK_CONTROL`) are not sent to a low-level hook, but count if they come.
@@ -158,7 +179,13 @@ pub fn translate(vk: u32, scan: u32, flags: u32, down: bool, mods: Mods) -> KeyI
         _ if down && mods.ctrl() => Key::Other,
         k => k,
     };
-    KeyInput { key, down, shift: mods.shift(), alt: flags & LLKHF_ALTDOWN != 0, injected: flags & LLKHF_INJECTED != 0 }
+    KeyInput {
+        key,
+        down,
+        shift: mods.shift(),
+        alt: flags & LLKHF_ALTDOWN != 0,
+        injected: flags & LLKHF_INJECTED != 0,
+    }
 }
 
 // ---------------------------------------------------------------- the event as it came
@@ -198,7 +225,14 @@ impl RawTracker {
 
     pub fn observe(&mut self, vk: u32, scan: u32, flags: u32, down: bool) -> RawKey {
         self.mods.observe(vk, down);
-        RawKey { vk, scan, flags, down, mods: self.mods, late: false }
+        RawKey {
+            vk,
+            scan,
+            flags,
+            down,
+            mods: self.mods,
+            late: false,
+        }
     }
 }
 
@@ -248,7 +282,10 @@ fn post_quit(thread_id: u32) {
 
 impl LowLevelHook {
     pub fn new() -> LowLevelHook {
-        LowLevelHook { thread: None, thread_id: 0 }
+        LowLevelHook {
+            thread: None,
+            thread_id: 0,
+        }
     }
 }
 
@@ -278,9 +315,15 @@ pub(crate) fn is_tracked_late(vk: u32, flags: u32) -> bool {
     !own_mask && matches!(vk, VK_LMENU | VK_RMENU | VK_MENU | 0x5B | 0x5C)
 }
 
-unsafe extern "system" fn hook_proc(code: i32, wp: windows::Win32::Foundation::WPARAM, lp: windows::Win32::Foundation::LPARAM) -> windows::Win32::Foundation::LRESULT {
+unsafe extern "system" fn hook_proc(
+    code: i32,
+    wp: windows::Win32::Foundation::WPARAM,
+    lp: windows::Win32::Foundation::LPARAM,
+) -> windows::Win32::Foundation::LRESULT {
     use windows::Win32::Foundation::LRESULT;
-    use windows::Win32::UI::WindowsAndMessaging::{CallNextHookEx, KBDLLHOOKSTRUCT, WM_KEYDOWN, WM_SYSKEYDOWN};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        CallNextHookEx, KBDLLHOOKSTRUCT, WM_KEYDOWN, WM_SYSKEYDOWN,
+    };
     if code >= 0 {
         // SAFETY: for a WH_KEYBOARD_LL hook with code >= 0, lparam points to a KBDLLHOOKSTRUCT.
         let info = unsafe { &*(lp.0 as *const KBDLLHOOKSTRUCT) };
@@ -299,12 +342,19 @@ unsafe extern "system" fn hook_proc(code: i32, wp: windows::Win32::Foundation::W
         // system: the key passes and the hook stays.
         let swallow = CALLBACK.with(|c| match c.try_borrow_mut() {
             Ok(mut slot) => {
-                let swallow = slot.as_mut().is_some_and(|f| std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(&raw))).unwrap_or(false));
+                let swallow = slot.as_mut().is_some_and(|f| {
+                    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(&raw)))
+                        .unwrap_or(false)
+                });
                 // the events that came in meanwhile have passed already: the layer only brings its belief up to date
                 loop {
                     let late = DEFERRED.with(|d| {
                         let mut d = d.borrow_mut();
-                        if d.is_empty() { None } else { Some(d.remove(0)) }
+                        if d.is_empty() {
+                            None
+                        } else {
+                            Some(d.remove(0))
+                        }
                     });
                     let Some(mut late) = late else { break };
                     late.late = true;
@@ -338,54 +388,66 @@ impl KeyFeed for LowLevelHook {
     /// INSTALLS A SYSTEM-WIDE KEYBOARD HOOK. Called only by `rf_win::winkey::KeyService`.
     fn start_raw(&mut self, on_raw: OnRaw) -> anyhow::Result<()> {
         use windows::Win32::System::Threading::GetCurrentThreadId;
-        use windows::Win32::UI::WindowsAndMessaging::{DispatchMessageW, GetMessageW, MSG, PM_NOREMOVE, PeekMessageW, SetWindowsHookExW, TranslateMessage, UnhookWindowsHookEx, WH_KEYBOARD_LL};
+        use windows::Win32::UI::WindowsAndMessaging::{
+            DispatchMessageW, GetMessageW, MSG, PM_NOREMOVE, PeekMessageW, SetWindowsHookExW,
+            TranslateMessage, UnhookWindowsHookEx, WH_KEYBOARD_LL,
+        };
         if self.thread.is_some() {
             return Ok(());
         }
         let (tx, rx) = std::sync::mpsc::channel::<anyhow::Result<u32>>();
         let handshake = Arc::new(Handshake::default());
         let for_thread = handshake.clone();
-        let thread = std::thread::Builder::new().name("rf-keys-hook".into()).spawn(move || {
-            CALLBACK.with(|c| *c.borrow_mut() = Some(on_raw));
-            TRACKER.with(|m| m.set(RawTracker::seeded(Mods::seeded(async_down(VK_LSHIFT), async_down(VK_RSHIFT), async_down(VK_LCONTROL), async_down(VK_RCONTROL)))));
-            hook_thread_priority();
-            let hook = unsafe { SetWindowsHookExW(WH_KEYBOARD_LL, Some(hook_proc), None, 0) };
-            let hook = match hook {
-                Ok(h) => h,
-                Err(e) => {
-                    let _ = tx.send(Err(e.into()));
+        let thread = std::thread::Builder::new()
+            .name("rf-keys-hook".into())
+            .spawn(move || {
+                CALLBACK.with(|c| *c.borrow_mut() = Some(on_raw));
+                TRACKER.with(|m| {
+                    m.set(RawTracker::seeded(Mods::seeded(
+                        async_down(VK_LSHIFT),
+                        async_down(VK_RSHIFT),
+                        async_down(VK_LCONTROL),
+                        async_down(VK_RCONTROL),
+                    )))
+                });
+                hook_thread_priority();
+                let hook = unsafe { SetWindowsHookExW(WH_KEYBOARD_LL, Some(hook_proc), None, 0) };
+                let hook = match hook {
+                    Ok(h) => h,
+                    Err(e) => {
+                        let _ = tx.send(Err(e.into()));
+                        return;
+                    }
+                };
+                // (raw keyboard input in this process would keep the hook from being called while a window of ours is in front: issue 2918)
+                let _up = crate::sysstatus::hyperwatch::HookUp::new();
+                // the thread's queue exists before the id is handed out: a WM_QUIT posted at once is not lost
+                let mut probe = MSG::default();
+                unsafe {
+                    let _ = PeekMessageW(&mut probe, None, 0, 0, PM_NOREMOVE);
+                }
+                let id = unsafe { GetCurrentThreadId() };
+                let _ = tx.send(Ok(id));
+                if !for_thread.publish(id) {
+                    // the starter gave up waiting and returned an error: nobody will stop this thread, so it removes its own hook
+                    unsafe {
+                        let _ = UnhookWindowsHookEx(hook);
+                    }
+                    CALLBACK.with(|c| *c.borrow_mut() = None);
                     return;
                 }
-            };
-            // (raw keyboard input in this process would keep the hook from being called while a window of ours is in front: issue 2918)
-            let _up = crate::sysstatus::hyperwatch::HookUp::new();
-            // the thread's queue exists before the id is handed out: a WM_QUIT posted at once is not lost
-            let mut probe = MSG::default();
-            unsafe {
-                let _ = PeekMessageW(&mut probe, None, 0, 0, PM_NOREMOVE);
-            }
-            let id = unsafe { GetCurrentThreadId() };
-            let _ = tx.send(Ok(id));
-            if !for_thread.publish(id) {
-                // the starter gave up waiting and returned an error: nobody will stop this thread, so it removes its own hook
+                let mut msg = MSG::default();
+                while unsafe { GetMessageW(&mut msg, None, 0, 0) }.0 > 0 {
+                    unsafe {
+                        let _ = TranslateMessage(&msg);
+                        DispatchMessageW(&msg);
+                    }
+                }
                 unsafe {
                     let _ = UnhookWindowsHookEx(hook);
                 }
                 CALLBACK.with(|c| *c.borrow_mut() = None);
-                return;
-            }
-            let mut msg = MSG::default();
-            while unsafe { GetMessageW(&mut msg, None, 0, 0) }.0 > 0 {
-                unsafe {
-                    let _ = TranslateMessage(&msg);
-                    DispatchMessageW(&msg);
-                }
-            }
-            unsafe {
-                let _ = UnhookWindowsHookEx(hook);
-            }
-            CALLBACK.with(|c| *c.borrow_mut() = None);
-        })?;
+            })?;
         match rx.recv_timeout(std::time::Duration::from_secs(5)) {
             Ok(Ok(id)) => {
                 self.thread_id = id;
@@ -444,7 +506,11 @@ thread_local! {
     static CANARY_EVENTS: std::cell::RefCell<Option<Arc<std::sync::atomic::AtomicU64>>> = const { std::cell::RefCell::new(None) };
 }
 
-unsafe extern "system" fn canary_proc(code: i32, wp: windows::Win32::Foundation::WPARAM, lp: windows::Win32::Foundation::LPARAM) -> windows::Win32::Foundation::LRESULT {
+unsafe extern "system" fn canary_proc(
+    code: i32,
+    wp: windows::Win32::Foundation::WPARAM,
+    lp: windows::Win32::Foundation::LPARAM,
+) -> windows::Win32::Foundation::LRESULT {
     use windows::Win32::UI::WindowsAndMessaging::CallNextHookEx;
     if code >= 0 {
         CANARY_EVENTS.with(|e| {
@@ -458,7 +524,11 @@ unsafe extern "system" fn canary_proc(code: i32, wp: windows::Win32::Foundation:
 
 impl CanaryHook {
     pub fn new() -> CanaryHook {
-        CanaryHook { thread: None, thread_id: 0, events: Arc::new(std::sync::atomic::AtomicU64::new(0)) }
+        CanaryHook {
+            thread: None,
+            thread_id: 0,
+            events: Arc::new(std::sync::atomic::AtomicU64::new(0)),
+        }
     }
 }
 
@@ -471,7 +541,10 @@ impl Default for CanaryHook {
 impl CanaryHook {
     /// Starts the canary thread and installs its hook. Safe to call while it is already running.
     pub fn start(&mut self) -> anyhow::Result<()> {
-        use windows::Win32::UI::WindowsAndMessaging::{DispatchMessageW, GetMessageW, MSG, PM_NOREMOVE, PeekMessageW, SetWindowsHookExW, TranslateMessage, UnhookWindowsHookEx, WH_KEYBOARD_LL};
+        use windows::Win32::UI::WindowsAndMessaging::{
+            DispatchMessageW, GetMessageW, MSG, PM_NOREMOVE, PeekMessageW, SetWindowsHookExW,
+            TranslateMessage, UnhookWindowsHookEx, WH_KEYBOARD_LL,
+        };
         if self.thread.is_some() {
             return Ok(());
         }
@@ -479,44 +552,46 @@ impl CanaryHook {
         let handshake = Arc::new(Handshake::default());
         let for_thread = handshake.clone();
         let events = self.events.clone();
-        let thread = std::thread::Builder::new().name("rf-keys-canary".into()).spawn(move || {
-            CANARY_EVENTS.with(|c| *c.borrow_mut() = Some(events));
-            hook_thread_priority();
-            let hook = unsafe { SetWindowsHookExW(WH_KEYBOARD_LL, Some(canary_proc), None, 0) };
-            let hook = match hook {
-                Ok(h) => h,
-                Err(e) => {
-                    let _ = tx.send(Err(e.into()));
+        let thread = std::thread::Builder::new()
+            .name("rf-keys-canary".into())
+            .spawn(move || {
+                CANARY_EVENTS.with(|c| *c.borrow_mut() = Some(events));
+                hook_thread_priority();
+                let hook = unsafe { SetWindowsHookExW(WH_KEYBOARD_LL, Some(canary_proc), None, 0) };
+                let hook = match hook {
+                    Ok(h) => h,
+                    Err(e) => {
+                        let _ = tx.send(Err(e.into()));
+                        return;
+                    }
+                };
+                // the thread's queue exists before the id is handed out: a WM_QUIT posted at once is not lost
+                let mut probe = MSG::default();
+                unsafe {
+                    let _ = PeekMessageW(&mut probe, None, 0, 0, PM_NOREMOVE);
+                }
+                let id = unsafe { windows::Win32::System::Threading::GetCurrentThreadId() };
+                let _ = tx.send(Ok(id));
+                if !for_thread.publish(id) {
+                    // the starter gave up waiting and returned an error: nobody will stop this thread, so it removes its own hook
+                    unsafe {
+                        let _ = UnhookWindowsHookEx(hook);
+                    }
+                    CANARY_EVENTS.with(|c| *c.borrow_mut() = None);
                     return;
                 }
-            };
-            // the thread's queue exists before the id is handed out: a WM_QUIT posted at once is not lost
-            let mut probe = MSG::default();
-            unsafe {
-                let _ = PeekMessageW(&mut probe, None, 0, 0, PM_NOREMOVE);
-            }
-            let id = unsafe { windows::Win32::System::Threading::GetCurrentThreadId() };
-            let _ = tx.send(Ok(id));
-            if !for_thread.publish(id) {
-                // the starter gave up waiting and returned an error: nobody will stop this thread, so it removes its own hook
+                let mut msg = MSG::default();
+                while unsafe { GetMessageW(&mut msg, None, 0, 0) }.0 > 0 {
+                    unsafe {
+                        let _ = TranslateMessage(&msg);
+                        DispatchMessageW(&msg);
+                    }
+                }
                 unsafe {
                     let _ = UnhookWindowsHookEx(hook);
                 }
                 CANARY_EVENTS.with(|c| *c.borrow_mut() = None);
-                return;
-            }
-            let mut msg = MSG::default();
-            while unsafe { GetMessageW(&mut msg, None, 0, 0) }.0 > 0 {
-                unsafe {
-                    let _ = TranslateMessage(&msg);
-                    DispatchMessageW(&msg);
-                }
-            }
-            unsafe {
-                let _ = UnhookWindowsHookEx(hook);
-            }
-            CANARY_EVENTS.with(|c| *c.borrow_mut() = None);
-        })?;
+            })?;
         match rx.recv_timeout(std::time::Duration::from_secs(5)) {
             Ok(Ok(id)) => {
                 self.thread_id = id;
@@ -626,9 +701,15 @@ mod tests {
     fn a_windows_key_or_alt_that_came_in_during_the_callback_is_kept_but_our_mask_key_is_not() {
         for vk in [VK_LMENU, VK_RMENU, VK_MENU, 0x5B, 0x5C] {
             assert!(is_tracked_late(vk, 0), "{vk:#x}");
-            assert!(is_tracked_late(vk, LLKHF_INJECTED), "an injected Windows key or Alt counts too: {vk:#x}");
+            assert!(
+                is_tracked_late(vk, LLKHF_INJECTED),
+                "an injected Windows key or Alt counts too: {vk:#x}"
+            );
         }
-        assert!(!is_tracked_late(0xE8, LLKHF_INJECTED), "the mask key is ours");
+        assert!(
+            !is_tracked_late(0xE8, LLKHF_INJECTED),
+            "the mask key is ours"
+        );
         assert!(!is_tracked_late(VK_TAB, 0));
     }
 
@@ -640,9 +721,17 @@ mod tests {
         assert_eq!(key_of(VK_MENU, 0x38), Key::Alt);
         assert_eq!(key_of(0x41, 0x1E), Key::Other);
         assert_eq!(key_of(VK_ESCAPE, 0x01), Key::Escape);
-        assert_eq!((key_of(VK_W, 0x11), key_of(VK_DELETE, 0x53)), (Key::Close, Key::Close));
+        assert_eq!(
+            (key_of(VK_W, 0x11), key_of(VK_DELETE, 0x53)),
+            (Key::Close, Key::Close)
+        );
         assert_eq!(key_of(VK_RETURN, 0x1C), Key::Enter);
-        for (vk, k) in [(VK_LEFT, Key::Left), (VK_RIGHT, Key::Right), (VK_UP, Key::Up), (VK_DOWN, Key::Down)] {
+        for (vk, k) in [
+            (VK_LEFT, Key::Left),
+            (VK_RIGHT, Key::Right),
+            (VK_UP, Key::Up),
+            (VK_DOWN, Key::Down),
+        ] {
             assert_eq!(key_of(vk, 0x4B), k);
         }
     }
@@ -651,7 +740,11 @@ mod tests {
     fn the_same_app_key_is_the_key_above_tab_by_its_scan_code_on_any_layout() {
         // US layout: the back quote is VK_OEM_3 (0xC0); on a layout where that key types a letter it has another virtual-key code
         assert_eq!(key_of(0xC0, SCAN_ABOVE_TAB), Key::Grave);
-        assert_eq!(key_of(0xDC, SCAN_ABOVE_TAB), Key::Grave, "another layout's code for the same key");
+        assert_eq!(
+            key_of(0xDC, SCAN_ABOVE_TAB),
+            Key::Grave,
+            "another layout's code for the same key"
+        );
         // and VK_OEM_3 on some other physical key (a typing key of another layout) is not it
         assert_eq!(key_of(0xC0, 0x27), Key::Other);
         // a modifier is never taken for it
@@ -662,7 +755,13 @@ mod tests {
     fn the_hook_flags_become_alt_and_injected() {
         let k = translate(VK_TAB, 0x0F, LLKHF_ALTDOWN, true, Mods::default());
         assert!(k.alt && !k.injected && k.down && !k.shift);
-        let k = translate(VK_TAB, 0x0F, LLKHF_INJECTED, false, Mods::seeded(true, false, false, false));
+        let k = translate(
+            VK_TAB,
+            0x0F,
+            LLKHF_INJECTED,
+            false,
+            Mods::seeded(true, false, false, false),
+        );
         assert!(!k.alt && k.injected && !k.down && k.shift);
     }
 
@@ -697,11 +796,23 @@ mod tests {
         let mut mods = Mods::default();
         mods.observe(VK_LCONTROL, true); // the made-up Ctrl
         assert!(!feed.push(translate(VK_RMENU, 0x38, LLKHF_ALTDOWN, true, mods)));
-        assert!(!feed.push(translate(0xC0, SCAN_ABOVE_TAB, LLKHF_ALTDOWN, true, mods)), "AltGr + the key above Tab types its character");
-        assert!(!feed.push(translate(VK_TAB, 0x0F, LLKHF_ALTDOWN, true, mods)), "Ctrl+Alt+Tab is Windows' own");
+        assert!(
+            !feed.push(translate(0xC0, SCAN_ABOVE_TAB, LLKHF_ALTDOWN, true, mods)),
+            "AltGr + the key above Tab types its character"
+        );
+        assert!(
+            !feed.push(translate(VK_TAB, 0x0F, LLKHF_ALTDOWN, true, mods)),
+            "Ctrl+Alt+Tab is Windows' own"
+        );
         assert!(!chord.lock().is_open());
         // without the Ctrl it is the chord
-        assert!(feed.push(translate(0xC0, SCAN_ABOVE_TAB, LLKHF_ALTDOWN, true, Mods::default())));
+        assert!(feed.push(translate(
+            0xC0,
+            SCAN_ABOVE_TAB,
+            LLKHF_ALTDOWN,
+            true,
+            Mods::default()
+        )));
         assert!(chord.lock().is_open());
     }
 
@@ -712,28 +823,47 @@ mod tests {
         let s2 = seen.clone();
         let mut feed = FakeFeed::default();
         assert!(!feed.running());
-        feed.start(chord_callback(chord, move |r| s2.lock().unwrap().push(r))).unwrap();
+        feed.start(chord_callback(chord, move |r| s2.lock().unwrap().push(r)))
+            .unwrap();
         assert!(feed.running());
         // Alt+Tab, Tab again, release both, release Alt
         let none = Mods::default();
-        assert!(feed.push(translate(VK_TAB, 0x0F, LLKHF_ALTDOWN, true, none)), "the Tab is swallowed");
+        assert!(
+            feed.push(translate(VK_TAB, 0x0F, LLKHF_ALTDOWN, true, none)),
+            "the Tab is swallowed"
+        );
         assert!(feed.push(translate(VK_TAB, 0x0F, LLKHF_ALTDOWN, true, none)));
-        assert!(feed.push(translate(VK_TAB, 0x0F, 0, false, none)), "its release too");
-        assert!(!feed.push(translate(VK_LMENU, 0x38, 0, false, none)), "the Alt release is not");
+        assert!(
+            feed.push(translate(VK_TAB, 0x0F, 0, false, none)),
+            "its release too"
+        );
+        assert!(
+            !feed.push(translate(VK_LMENU, 0x38, 0, false, none)),
+            "the Alt release is not"
+        );
         let reactions = seen.lock().unwrap().clone();
         let effects: Vec<Option<Effect>> = reactions.iter().map(|r| r.effect).collect();
         assert_eq!(
             effects,
             vec![
-                Some(Effect::Open { scope: super::super::chord::Scope::AllWindows, backwards: false }),
+                Some(Effect::Open {
+                    scope: super::super::chord::Scope::AllWindows,
+                    backwards: false
+                }),
                 Some(Effect::Step { backwards: false }),
                 Some(Effect::Choose)
             ]
         );
-        assert!(reactions[2].mask_alt, "the host is told the Alt release needs the mask key");
+        assert!(
+            reactions[2].mask_alt,
+            "the host is told the Alt release needs the mask key"
+        );
         feed.stop();
         assert!(!feed.running());
-        assert!(!feed.push(translate(VK_TAB, 0x0F, LLKHF_ALTDOWN, true, none)), "a stopped feed swallows nothing");
+        assert!(
+            !feed.push(translate(VK_TAB, 0x0F, LLKHF_ALTDOWN, true, none)),
+            "a stopped feed swallows nothing"
+        );
     }
 
     #[test]
@@ -752,7 +882,10 @@ mod tests {
         feed.push_raw(VK_TAB, 0x0F, LLKHF_INJECTED, true);
         let seen = seen.lock().unwrap().clone();
         assert_eq!(seen.len(), 3);
-        assert!(seen[0].mods.shift() && seen[1].mods.shift(), "Shift is kept from the events");
+        assert!(
+            seen[0].mods.shift() && seen[1].mods.shift(),
+            "Shift is kept from the events"
+        );
         assert_eq!(seen[1].vk, 0x5B);
         assert!(seen[2].injected() && !seen[1].injected());
         feed.stop();
@@ -781,22 +914,36 @@ mod tests {
         feed.start(chord_callback(chord.clone(), |_| {})).unwrap();
         let mut tracker = RawTracker::default();
         let raw = tracker.observe(VK_TAB, 0x0F, LLKHF_ALTDOWN, true);
-        assert!((feed.0.as_mut().unwrap())(&raw), "Alt+Tab reaches the chord and is swallowed");
+        assert!(
+            (feed.0.as_mut().unwrap())(&raw),
+            "Alt+Tab reaches the chord and is swallowed"
+        );
         assert!(chord.lock().is_open());
     }
 
     #[test]
     fn a_hook_thread_that_comes_up_after_the_starter_gave_up_ends_itself() {
         let h = Handshake::default();
-        assert_eq!(h.abandon(), None, "the thread is not up yet: the starter has nobody to tell");
-        assert!(!h.publish(77), "it comes up late, sees the flag, and must remove its hook and end");
+        assert_eq!(
+            h.abandon(),
+            None,
+            "the thread is not up yet: the starter has nobody to tell"
+        );
+        assert!(
+            !h.publish(77),
+            "it comes up late, sees the flag, and must remove its hook and end"
+        );
     }
 
     #[test]
     fn a_hook_thread_that_is_already_up_when_the_starter_gives_up_is_told_to_quit() {
         let h = Handshake::default();
         assert!(h.publish(77), "published in time: it goes on");
-        assert_eq!(h.abandon(), Some(77), "the starter gives up after all and quits it by its id");
+        assert_eq!(
+            h.abandon(),
+            Some(77),
+            "the starter gives up after all and quits it by its id"
+        );
     }
 
     #[test]
@@ -813,7 +960,9 @@ mod tests {
 /// hook, installed it again five times within a minute and turned itself off for five minutes, Win+Shift+S with it. The callback
 /// does almost nothing, so the priority costs the machine nothing.
 pub fn hook_thread_priority() {
-    use windows::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_TIME_CRITICAL};
+    use windows::Win32::System::Threading::{
+        GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_TIME_CRITICAL,
+    };
     // SAFETY: the current thread's own pseudo handle.
     let _ = unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL) };
 }

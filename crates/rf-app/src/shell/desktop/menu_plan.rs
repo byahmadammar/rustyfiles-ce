@@ -113,7 +113,10 @@ pub fn item_menu(sel: &[Kind], ctx: ItemCtx) -> Vec<Row<ItemCmd>> {
         open.push(Row::Cmd(Compress, !ctx.read_only));
     }
     if one_virtual == Some(VirtualKind::RecycleBin) {
-        open.push(Row::Cmd(EmptyBin, ctx.bin_full && !ctx.read_only && !ctx.bin_locked));
+        open.push(Row::Cmd(
+            EmptyBin,
+            ctx.bin_full && !ctx.read_only && !ctx.bin_locked,
+        ));
     }
     if single && ctx.dock_pin {
         open.push(Row::Cmd(PinToDock, true));
@@ -142,13 +145,39 @@ pub struct Quick {
 
 pub fn item_quick(sel: &[Kind], ctx: ItemCtx) -> Quick {
     // only the user's own files change: not the Public Desktop's (administrator rights) and not a system icon
-    let own = !sel.is_empty() && sel.iter().all(|k| matches!(k, Kind::File { origin: Origin::User, .. }));
+    let own = !sel.is_empty()
+        && sel.iter().all(|k| {
+            matches!(
+                k,
+                Kind::File {
+                    origin: Origin::User,
+                    ..
+                }
+            )
+        });
     let can_change = own && !ctx.read_only;
     // ...except a delete, which takes the Public Desktop's items too, after a question and Windows' administrator prompt (the rule is
     // `policy::delete_items`; a scratch desktop, `bin_locked`, leaves the real Public Desktop alone)
-    let origins: Option<Vec<Origin>> = sel.iter().map(|k| if let Kind::File { origin, .. } = k { Some(*origin) } else { None }).collect();
-    let delete = !sel.is_empty() && origins.is_some_and(|o| super::policy::delete_items(ctx.read_only, ctx.bin_locked, &o).is_ok());
-    Quick { cut: can_change, copy: sel.iter().any(|k| !k.is_virtual()), rename: can_change && sel.len() == 1, delete }
+    let origins: Option<Vec<Origin>> = sel
+        .iter()
+        .map(|k| {
+            if let Kind::File { origin, .. } = k {
+                Some(*origin)
+            } else {
+                None
+            }
+        })
+        .collect();
+    let delete = !sel.is_empty()
+        && origins.is_some_and(|o| {
+            super::policy::delete_items(ctx.read_only, ctx.bin_locked, &o).is_ok()
+        });
+    Quick {
+        cut: can_change,
+        copy: sel.iter().any(|k| !k.is_virtual()),
+        rename: can_change && sel.len() == 1,
+        delete,
+    }
 }
 
 // ---------------------------------------------------------------- the empty desktop
@@ -219,7 +248,11 @@ pub enum BgCmd {
 /// "more options".
 pub fn background_menu(ctx: &BgCtx) -> Vec<Row<BgCmd>> {
     use BgCmd::*;
-    let view = vec![Row::Cmd(View, true), Row::Cmd(SortBy, true), Row::Cmd(Refresh, true)];
+    let view = vec![
+        Row::Cmd(View, true),
+        Row::Cmd(SortBy, true),
+        Row::Cmd(Refresh, true),
+    ];
     let mut ours = Vec::new();
     if paste_enabled(ctx) {
         ours.push(Row::Cmd(Paste, true));
@@ -240,13 +273,21 @@ pub fn background_menu(ctx: &BgCtx) -> Vec<Row<BgCmd>> {
         pages.push(Row::Cmd(NextBackground, true));
     }
     pages.extend([Row::Cmd(DisplaySettings, true), Row::Cmd(Personalize, true)]);
-    let terminal: Vec<Row<BgCmd>> = if ctx.has_folder { vec![Row::Cmd(OpenTerminal, true)] } else { Vec::new() };
+    let terminal: Vec<Row<BgCmd>> = if ctx.has_folder {
+        vec![Row::Cmd(OpenTerminal, true)]
+    } else {
+        Vec::new()
+    };
     join(vec![view, ours, make, pages, terminal, vec![Row::More]])
 }
 
 /// Ours, put at the head of "more options" so that the top level stays Windows 11's: empty without a folder to open.
 pub fn more_prefix(ctx: &BgCtx) -> Vec<BgCmd> {
-    if ctx.has_folder { vec![BgCmd::OpenInRustyfiles] } else { Vec::new() }
+    if ctx.has_folder {
+        vec![BgCmd::OpenInRustyfiles]
+    } else {
+        Vec::new()
+    }
 }
 
 /// Whether the paste rows are offered (Windows 11's desktop menu has no paste button above it; ours are rows, [`BgCmd::Paste`]).
@@ -270,7 +311,11 @@ pub enum ViewCmd {
 pub fn view_menu(ctx: &BgCtx) -> Vec<Row<ViewCmd>> {
     use ViewCmd::*;
     join(vec![
-        vec![Row::Cmd(Size(IconSize::Large), true), Row::Cmd(Size(IconSize::Medium), true), Row::Cmd(Size(IconSize::Small), true)],
+        vec![
+            Row::Cmd(Size(IconSize::Large), true),
+            Row::Cmd(Size(IconSize::Medium), true),
+            Row::Cmd(Size(IconSize::Small), true),
+        ],
         // (the arrangement is our own layout file: allowed in the protected preview, like moving an icon)
         vec![Row::Cmd(AutoArrange, true), Row::Cmd(AlignToGrid, true)],
         vec![Row::Cmd(ShowIcons, !ctx.icons_forced_hidden)],
@@ -278,7 +323,11 @@ pub fn view_menu(ctx: &BgCtx) -> Vec<Row<ViewCmd>> {
 }
 
 /// The keys that choose a size on the desktop, as Explorer's: Ctrl+Shift+2 large, 3 medium, 4 small.
-pub const SIZE_KEYS: [(IconSize, &str); 3] = [(IconSize::Large, "ctrl-shift-2"), (IconSize::Medium, "ctrl-shift-3"), (IconSize::Small, "ctrl-shift-4")];
+pub const SIZE_KEYS: [(IconSize, &str); 3] = [
+    (IconSize::Large, "ctrl-shift-2"),
+    (IconSize::Medium, "ctrl-shift-3"),
+    (IconSize::Small, "ctrl-shift-4"),
+];
 
 /// The hint shown at the right of a size row.
 pub fn size_hint(size: IconSize) -> &'static str {
@@ -290,7 +339,12 @@ pub fn size_hint(size: IconSize) -> &'static str {
 }
 
 /// Sıralama ölçütü: Ad, Boyut, Öğe türü, Değiştirme tarihi.
-pub const SORT_ORDER: [SortName; 4] = [SortName::Name, SortName::Size, SortName::Type, SortName::Modified];
+pub const SORT_ORDER: [SortName; 4] = [
+    SortName::Name,
+    SortName::Size,
+    SortName::Type,
+    SortName::Modified,
+];
 
 /// The mark at the right of a sort row: the chosen key shows which way the order runs (an arrow up for ascending, down for
 /// descending), the others show nothing. Without it a descending desktop looks like an ascending one, and picking the marked key to
@@ -302,7 +356,11 @@ pub fn sort_hint(current: SortName, descending: bool, row: SortName) -> Option<&
 /// What choosing the sort key `chosen` does when the desktop is sorted by `current` (`descending`): the key already in use turns the
 /// order round, as it does in Explorer; another key sorts ascending.
 pub fn sort_choice(current: SortName, descending: bool, chosen: SortName) -> (SortName, bool) {
-    if chosen == current { (chosen, !descending) } else { (chosen, false) }
+    if chosen == current {
+        (chosen, !descending)
+    } else {
+        (chosen, false)
+    }
 }
 
 #[cfg(test)]
@@ -312,21 +370,44 @@ mod tests {
 
     const U: Origin = Origin::User;
     fn file() -> Kind {
-        Kind::File { dir: false, origin: U }
+        Kind::File {
+            dir: false,
+            origin: U,
+        }
     }
     fn dir() -> Kind {
-        Kind::File { dir: true, origin: U }
+        Kind::File {
+            dir: true,
+            origin: U,
+        }
     }
     fn public() -> Kind {
-        Kind::File { dir: false, origin: Origin::Public }
+        Kind::File {
+            dir: false,
+            origin: Origin::Public,
+        }
     }
     fn v(k: VirtualKind) -> Kind {
         Kind::Virtual(k)
     }
     fn cmds(rows: &[Row<ItemCmd>]) -> Vec<(ItemCmd, bool)> {
-        rows.iter().filter_map(|r| if let Row::Cmd(c, e) = r { Some((*c, *e)) } else { None }).collect()
+        rows.iter()
+            .filter_map(|r| {
+                if let Row::Cmd(c, e) = r {
+                    Some((*c, *e))
+                } else {
+                    None
+                }
+            })
+            .collect()
     }
-    const RW: ItemCtx = ItemCtx { read_only: false, bin_full: true, bin_locked: false, compress: true, dock_pin: false };
+    const RW: ItemCtx = ItemCtx {
+        read_only: false,
+        bin_full: true,
+        bin_locked: false,
+        compress: true,
+        dock_pin: false,
+    };
 
     #[test]
     fn a_file_has_open_open_with_shortcut_path_and_properties() {
@@ -352,27 +433,70 @@ mod tests {
     fn open_file_location_is_the_one_selected_items_and_none_of_a_system_icon() {
         // right under Open, in the group where Windows' own menu has it
         assert_eq!(cmds(&item_menu(&[dir()], RW))[1], (OpenLocation, true));
-        assert!(cmds(&item_menu(&[public()], RW)).contains(&(OpenLocation, true)), "a Public Desktop item is somewhere too");
+        assert!(
+            cmds(&item_menu(&[public()], RW)).contains(&(OpenLocation, true)),
+            "a Public Desktop item is somewhere too"
+        );
         // (the protected preview looks at a folder without changing anything)
-        assert!(cmds(&item_menu(&[file()], ItemCtx { read_only: true, bin_full: false, bin_locked: false, compress: true, dock_pin: false })).contains(&(OpenLocation, true)));
+        assert!(
+            cmds(&item_menu(
+                &[file()],
+                ItemCtx {
+                    read_only: true,
+                    bin_full: false,
+                    bin_locked: false,
+                    compress: true,
+                    dock_pin: false
+                }
+            ))
+            .contains(&(OpenLocation, true))
+        );
         // two items can be in two folders: no one folder holds the selection
-        assert!(!cmds(&item_menu(&[file(), dir()], RW)).iter().any(|(c, _)| *c == OpenLocation));
-        assert!(!cmds(&item_menu(&[file(), v(VirtualKind::ThisPc)], RW)).iter().any(|(c, _)| *c == OpenLocation));
-        assert!(!cmds(&item_menu(&[v(VirtualKind::RecycleBin)], RW)).iter().any(|(c, _)| *c == OpenLocation));
+        assert!(
+            !cmds(&item_menu(&[file(), dir()], RW))
+                .iter()
+                .any(|(c, _)| *c == OpenLocation)
+        );
+        assert!(
+            !cmds(&item_menu(&[file(), v(VirtualKind::ThisPc)], RW))
+                .iter()
+                .any(|(c, _)| *c == OpenLocation)
+        );
+        assert!(
+            !cmds(&item_menu(&[v(VirtualKind::RecycleBin)], RW))
+                .iter()
+                .any(|(c, _)| *c == OpenLocation)
+        );
     }
 
     #[test]
     fn a_folder_or_several_items_have_no_open_with_but_may_get_a_shortcut() {
-        assert!(!cmds(&item_menu(&[dir()], RW)).iter().any(|(c, _)| *c == OpenWith));
+        assert!(
+            !cmds(&item_menu(&[dir()], RW))
+                .iter()
+                .any(|(c, _)| *c == OpenWith)
+        );
         let two = cmds(&item_menu(&[file(), file()], RW));
-        assert!(!two.iter().any(|(c, _)| *c == OpenWith), "Open with is for one file");
+        assert!(
+            !two.iter().any(|(c, _)| *c == OpenWith),
+            "Open with is for one file"
+        );
         assert!(two.contains(&(CreateShortcut, true)));
         assert!(two.contains(&(Properties, true)));
     }
 
     #[test]
     fn the_read_only_preview_makes_no_shortcut_but_still_opens_and_shows_properties() {
-        let m = cmds(&item_menu(&[file()], ItemCtx { read_only: true, bin_full: false, bin_locked: false, compress: true, dock_pin: false }));
+        let m = cmds(&item_menu(
+            &[file()],
+            ItemCtx {
+                read_only: true,
+                bin_full: false,
+                bin_locked: false,
+                compress: true,
+                dock_pin: false,
+            },
+        ));
         assert!(m.contains(&(CreateShortcut, false)));
         assert!(m.contains(&(Open, true)) && m.contains(&(Properties, true)));
     }
@@ -387,26 +511,88 @@ mod tests {
         // (issue 2094: the desktop menu follows the Clicking Compress setting like a file window does)
         assert!(cmds(&item_menu(&[dir()], RW)).contains(&(Compress, true)));
         assert!(cmds(&item_menu(&[file(), dir()], RW)).contains(&(Compress, true)));
-        assert!(!cmds(&item_menu(&[v(VirtualKind::ThisPc)], RW)).iter().any(|(c, _)| *c == Compress));
-        assert!(!cmds(&item_menu(&[file(), v(VirtualKind::ThisPc)], RW)).iter().any(|(c, _)| *c == Compress));
-        let off = ItemCtx { compress: false, ..RW };
-        assert!(!cmds(&item_menu(&[file()], off)).iter().any(|(c, _)| *c == Compress), "switched off in Settings stays off");
-        let ro = ItemCtx { read_only: true, ..RW };
-        assert!(cmds(&item_menu(&[file()], ro)).contains(&(Compress, false)), "the protected preview makes no archive");
+        assert!(
+            !cmds(&item_menu(&[v(VirtualKind::ThisPc)], RW))
+                .iter()
+                .any(|(c, _)| *c == Compress)
+        );
+        assert!(
+            !cmds(&item_menu(&[file(), v(VirtualKind::ThisPc)], RW))
+                .iter()
+                .any(|(c, _)| *c == Compress)
+        );
+        let off = ItemCtx {
+            compress: false,
+            ..RW
+        };
+        assert!(
+            !cmds(&item_menu(&[file()], off))
+                .iter()
+                .any(|(c, _)| *c == Compress),
+            "switched off in Settings stays off"
+        );
+        let ro = ItemCtx {
+            read_only: true,
+            ..RW
+        };
+        assert!(
+            cmds(&item_menu(&[file()], ro)).contains(&(Compress, false)),
+            "the protected preview makes no archive"
+        );
     }
 
     #[test]
     fn the_recycle_bin_can_be_opened_emptied_and_asked_about() {
         let m = item_menu(&[v(VirtualKind::RecycleBin)], RW);
-        assert_eq!(m, [Row::Cmd(Open, true), Row::Cmd(EmptyBin, true), Row::Sep, Row::Cmd(Properties, true), Row::Sep, Row::More]);
+        assert_eq!(
+            m,
+            [
+                Row::Cmd(Open, true),
+                Row::Cmd(EmptyBin, true),
+                Row::Sep,
+                Row::Cmd(Properties, true),
+                Row::Sep,
+                Row::More
+            ]
+        );
         // an empty bin has nothing to empty, and the protected preview does not empty it
-        assert!(cmds(&item_menu(&[v(VirtualKind::RecycleBin)], ItemCtx { read_only: false, bin_full: false, bin_locked: false, compress: true, dock_pin: false })).contains(&(EmptyBin, false)));
-        assert!(cmds(&item_menu(&[v(VirtualKind::RecycleBin)], ItemCtx { read_only: true, bin_full: true, bin_locked: false, compress: true, dock_pin: false })).contains(&(EmptyBin, false)));
+        assert!(
+            cmds(&item_menu(
+                &[v(VirtualKind::RecycleBin)],
+                ItemCtx {
+                    read_only: false,
+                    bin_full: false,
+                    bin_locked: false,
+                    compress: true,
+                    dock_pin: false
+                }
+            ))
+            .contains(&(EmptyBin, false))
+        );
+        assert!(
+            cmds(&item_menu(
+                &[v(VirtualKind::RecycleBin)],
+                ItemCtx {
+                    read_only: true,
+                    bin_full: true,
+                    bin_locked: false,
+                    compress: true,
+                    dock_pin: false
+                }
+            ))
+            .contains(&(EmptyBin, false))
+        );
     }
 
     #[test]
     fn a_scratch_desktops_bin_is_the_real_one_and_cannot_be_emptied_from_there() {
-        let scratch = ItemCtx { read_only: false, bin_full: true, bin_locked: true, compress: true, dock_pin: false };
+        let scratch = ItemCtx {
+            read_only: false,
+            bin_full: true,
+            bin_locked: true,
+            compress: true,
+            dock_pin: false,
+        };
         let m = cmds(&item_menu(&[v(VirtualKind::RecycleBin)], scratch));
         assert!(m.contains(&(EmptyBin, false)), "shown dimmed, not usable");
         // everything else of the bin's menu still works there
@@ -417,21 +603,48 @@ mod tests {
 
     #[test]
     fn no_other_icon_offers_to_empty_the_bin_or_make_shortcuts_to_itself() {
-        for k in [VirtualKind::ThisPc, VirtualKind::UserFiles, VirtualKind::Network, VirtualKind::ControlPanel] {
+        for k in [
+            VirtualKind::ThisPc,
+            VirtualKind::UserFiles,
+            VirtualKind::Network,
+            VirtualKind::ControlPanel,
+        ] {
             let m = cmds(&item_menu(&[v(k)], RW));
             for bad in [EmptyBin, OpenWith, CreateShortcut, CopyPath, OpenLocation] {
                 assert!(!m.iter().any(|(c, _)| *c == bad), "{k:?} offers {bad:?}");
             }
             assert!(m.contains(&(Open, true)));
         }
-        assert!(!cmds(&item_menu(&[file()], RW)).iter().any(|(x, _)| *x == EmptyBin), "a file has no Empty Recycle Bin");
+        assert!(
+            !cmds(&item_menu(&[file()], RW))
+                .iter()
+                .any(|(x, _)| *x == EmptyBin),
+            "a file has no Empty Recycle Bin"
+        );
     }
 
     #[test]
     fn this_pc_has_open_and_properties_and_control_panel_only_open() {
-        assert_eq!(item_menu(&[v(VirtualKind::ThisPc)], RW), [Row::Cmd(Open, true), Row::Sep, Row::Cmd(Properties, true), Row::Sep, Row::More]);
-        assert_eq!(item_menu(&[v(VirtualKind::ControlPanel)], RW), [Row::Cmd(Open, true), Row::Sep, Row::More], "an applet list has no Properties");
-        assert!(virtual_has_properties(VirtualKind::Network) && virtual_has_properties(VirtualKind::UserFiles) && !virtual_has_properties(VirtualKind::ControlPanel));
+        assert_eq!(
+            item_menu(&[v(VirtualKind::ThisPc)], RW),
+            [
+                Row::Cmd(Open, true),
+                Row::Sep,
+                Row::Cmd(Properties, true),
+                Row::Sep,
+                Row::More
+            ]
+        );
+        assert_eq!(
+            item_menu(&[v(VirtualKind::ControlPanel)], RW),
+            [Row::Cmd(Open, true), Row::Sep, Row::More],
+            "an applet list has no Properties"
+        );
+        assert!(
+            virtual_has_properties(VirtualKind::Network)
+                && virtual_has_properties(VirtualKind::UserFiles)
+                && !virtual_has_properties(VirtualKind::ControlPanel)
+        );
     }
 
     #[test]
@@ -439,8 +652,14 @@ mod tests {
         let m = cmds(&item_menu(&[file(), v(VirtualKind::ThisPc)], RW));
         assert!(m.contains(&(Open, true)));
         assert!(m.contains(&(Properties, false)));
-        assert!(!m.iter().any(|(c, _)| matches!(c, CreateShortcut | CopyPath | OpenWith)));
-        let two_icons = cmds(&item_menu(&[v(VirtualKind::ThisPc), v(VirtualKind::Network)], RW));
+        assert!(
+            !m.iter()
+                .any(|(c, _)| matches!(c, CreateShortcut | CopyPath | OpenWith))
+        );
+        let two_icons = cmds(&item_menu(
+            &[v(VirtualKind::ThisPc), v(VirtualKind::Network)],
+            RW,
+        ));
         assert!(two_icons.contains(&(Properties, false)));
     }
 
@@ -458,11 +677,24 @@ mod tests {
             vec![v(VirtualKind::Network), v(VirtualKind::UserFiles)],
         ];
         for sel in sels {
-            for ctx in [RW, ItemCtx { read_only: true, bin_full: false, bin_locked: false, compress: true, dock_pin: false }] {
+            for ctx in [
+                RW,
+                ItemCtx {
+                    read_only: true,
+                    bin_full: false,
+                    bin_locked: false,
+                    compress: true,
+                    dock_pin: false,
+                },
+            ] {
                 let m = item_menu(&sel, ctx);
                 assert!(matches!(m.first(), Some(Row::Cmd(Open, true))), "{sel:?}");
                 assert_eq!(m.last(), Some(&Row::More));
-                assert!(m.windows(2).all(|w| !(w[0] == Row::Sep && w[1] == Row::Sep)), "{sel:?}");
+                assert!(
+                    m.windows(2)
+                        .all(|w| !(w[0] == Row::Sep && w[1] == Row::Sep)),
+                    "{sel:?}"
+                );
                 assert!(!matches!(m.last(), Some(Row::Sep)));
             }
         }
@@ -470,20 +702,94 @@ mod tests {
 
     #[test]
     fn the_quick_buttons_follow_who_owns_the_item() {
-        let q = |sel: &[Kind], ro: bool| item_quick(sel, ItemCtx { read_only: ro, bin_full: false, bin_locked: false, compress: true, dock_pin: false });
-        assert_eq!(q(&[file()], false), Quick { cut: true, copy: true, rename: true, delete: true });
-        assert_eq!(q(&[file(), dir()], false), Quick { cut: true, copy: true, rename: false, delete: true }, "rename is for one");
-        assert_eq!(q(&[public()], false), Quick { cut: false, copy: true, rename: false, delete: true }, "the Public Desktop is copied, and deleted only for everyone");
-        assert_eq!(q(&[file(), public()], false), Quick { cut: false, copy: true, rename: false, delete: true });
-        assert_eq!(q(&[v(VirtualKind::RecycleBin)], false), Quick { cut: false, copy: false, rename: false, delete: false }, "a system icon is not a file");
-        assert_eq!(q(&[file()], true), Quick { cut: false, copy: true, rename: false, delete: false }, "the protected preview only copies");
+        let q = |sel: &[Kind], ro: bool| {
+            item_quick(
+                sel,
+                ItemCtx {
+                    read_only: ro,
+                    bin_full: false,
+                    bin_locked: false,
+                    compress: true,
+                    dock_pin: false,
+                },
+            )
+        };
+        assert_eq!(
+            q(&[file()], false),
+            Quick {
+                cut: true,
+                copy: true,
+                rename: true,
+                delete: true
+            }
+        );
+        assert_eq!(
+            q(&[file(), dir()], false),
+            Quick {
+                cut: true,
+                copy: true,
+                rename: false,
+                delete: true
+            },
+            "rename is for one"
+        );
+        assert_eq!(
+            q(&[public()], false),
+            Quick {
+                cut: false,
+                copy: true,
+                rename: false,
+                delete: true
+            },
+            "the Public Desktop is copied, and deleted only for everyone"
+        );
+        assert_eq!(
+            q(&[file(), public()], false),
+            Quick {
+                cut: false,
+                copy: true,
+                rename: false,
+                delete: true
+            }
+        );
+        assert_eq!(
+            q(&[v(VirtualKind::RecycleBin)], false),
+            Quick {
+                cut: false,
+                copy: false,
+                rename: false,
+                delete: false
+            },
+            "a system icon is not a file"
+        );
+        assert_eq!(
+            q(&[file()], true),
+            Quick {
+                cut: false,
+                copy: true,
+                rename: false,
+                delete: false
+            },
+            "the protected preview only copies"
+        );
         assert!(q(&[file(), v(VirtualKind::ThisPc)], false).copy);
-        assert_eq!(q(&[], false), Quick { cut: false, copy: false, rename: false, delete: false });
+        assert_eq!(
+            q(&[], false),
+            Quick {
+                cut: false,
+                copy: false,
+                rename: false,
+                delete: false
+            }
+        );
     }
 
     #[test]
     fn single_item_offers_pin_to_dock_when_supported() {
-        let ctx = ItemCtx { dock_pin: true, ..RW };
+        let ctx = ItemCtx {
+            dock_pin: true,
+            ..RW
+        };
         let m = cmds(&item_menu(&[v(VirtualKind::ThisPc)], ctx));
         assert!(m.contains(&(PinToDock, true)));
         let multi = cmds(&item_menu(&[v(VirtualKind::ThisPc), file()], ctx));
@@ -493,15 +799,29 @@ mod tests {
     // ---- the empty desktop
 
     fn bg(f: impl FnOnce(&mut BgCtx)) -> Vec<Row<BgCmd>> {
-        let mut c = BgCtx { has_folder: true, ..Default::default() };
+        let mut c = BgCtx {
+            has_folder: true,
+            ..Default::default()
+        };
         f(&mut c);
         background_menu(&c)
     }
     fn bg_cmds(rows: &[Row<BgCmd>]) -> Vec<(BgCmd, bool)> {
-        rows.iter().filter_map(|r| if let Row::Cmd(c, e) = r { Some((c.clone(), *e)) } else { None }).collect()
+        rows.iter()
+            .filter_map(|r| {
+                if let Row::Cmd(c, e) = r {
+                    Some((c.clone(), *e))
+                } else {
+                    None
+                }
+            })
+            .collect()
     }
     fn no_doubled_or_edge_separators<C: PartialEq>(m: &[Row<C>]) -> bool {
-        m.windows(2).all(|w| !(w[0] == Row::Sep && w[1] == Row::Sep)) && !matches!(m.first(), Some(Row::Sep)) && !matches!(m.last(), Some(Row::Sep))
+        m.windows(2)
+            .all(|w| !(w[0] == Row::Sep && w[1] == Row::Sep))
+            && !matches!(m.first(), Some(Row::Sep))
+            && !matches!(m.last(), Some(Row::Sep))
     }
 
     #[test]
@@ -528,7 +848,8 @@ mod tests {
     }
 
     #[test]
-    fn our_paste_undo_and_redo_rows_are_one_group_directly_under_refresh_and_only_when_they_can_act() {
+    fn our_paste_undo_and_redo_rows_are_one_group_directly_under_refresh_and_only_when_they_can_act()
+     {
         use BgCmd::*;
         let full = bg(|c| {
             c.clipboard_files = true;
@@ -560,10 +881,18 @@ mod tests {
         // each appears alone when only its own condition holds
         let only_undo = bg(|c| c.undo = Some("Silme".into()));
         assert_eq!(bg_cmds(&only_undo)[3], (Undo("Silme".into()), true));
-        assert!(!bg_cmds(&only_undo).iter().any(|(c, _)| matches!(c, Paste | PasteShortcut | Redo(_))));
+        assert!(
+            !bg_cmds(&only_undo)
+                .iter()
+                .any(|(c, _)| matches!(c, Paste | PasteShortcut | Redo(_)))
+        );
         let only_paste = bg_cmds(&bg(|c| c.clipboard_files = true));
         assert!(only_paste.contains(&(Paste, true)) && only_paste.contains(&(PasteShortcut, true)));
-        assert!(!only_paste.iter().any(|(c, _)| matches!(c, Undo(_) | Redo(_))));
+        assert!(
+            !only_paste
+                .iter()
+                .any(|(c, _)| matches!(c, Undo(_) | Redo(_)))
+        );
         // the protected preview changes nothing: none of the four, whatever the clipboard and the undo stack hold
         let ro = bg_cmds(&bg(|c| {
             c.read_only = true;
@@ -571,7 +900,11 @@ mod tests {
             c.undo = Some("Silme".into());
             c.redo = Some("Silme".into());
         }));
-        assert!(!ro.iter().any(|(c, _)| matches!(c, Paste | PasteShortcut | Undo(_) | Redo(_))), "{ro:?}");
+        assert!(
+            !ro.iter()
+                .any(|(c, _)| matches!(c, Paste | PasteShortcut | Undo(_) | Redo(_))),
+            "{ro:?}"
+        );
         assert!(ro.contains(&(New, false)), "New is there and dimmed");
     }
 
@@ -591,10 +924,28 @@ mod tests {
                         c.redo = Some("b".into());
                     }
                 });
-                assert!(no_doubled_or_edge_separators(&m), "{flags} {has_folder}: {m:?}");
+                assert!(
+                    no_doubled_or_edge_separators(&m),
+                    "{flags} {has_folder}: {m:?}"
+                );
                 assert_eq!(m.last(), Some(&Row::More));
                 for (c, _) in bg_cmds(&m) {
-                    assert!(matches!(c, View | SortBy | Refresh | Paste | PasteShortcut | Undo(_) | Redo(_) | New | DisplaySettings | Personalize | OpenTerminal), "{c:?} at the top level");
+                    assert!(
+                        matches!(
+                            c,
+                            View | SortBy
+                                | Refresh
+                                | Paste
+                                | PasteShortcut
+                                | Undo(_)
+                                | Redo(_)
+                                | New
+                                | DisplaySettings
+                                | Personalize
+                                | OpenTerminal
+                        ),
+                        "{c:?} at the top level"
+                    );
                 }
             }
         }
@@ -602,11 +953,21 @@ mod tests {
 
     #[test]
     fn open_in_rustyfiles_is_the_first_of_more_options_and_only_with_a_folder() {
-        let with = BgCtx { has_folder: true, ..Default::default() };
-        let without = BgCtx { has_folder: false, ..Default::default() };
+        let with = BgCtx {
+            has_folder: true,
+            ..Default::default()
+        };
+        let without = BgCtx {
+            has_folder: false,
+            ..Default::default()
+        };
         assert_eq!(more_prefix(&with), [BgCmd::OpenInRustyfiles]);
         assert!(more_prefix(&without).is_empty());
-        assert!(!bg_cmds(&background_menu(&with)).iter().any(|(c, _)| *c == BgCmd::OpenInRustyfiles));
+        assert!(
+            !bg_cmds(&background_menu(&with))
+                .iter()
+                .any(|(c, _)| *c == BgCmd::OpenInRustyfiles)
+        );
     }
 
     #[test]
@@ -614,17 +975,36 @@ mod tests {
         let m = bg(|c| c.has_folder = false);
         let cmds = bg_cmds(&m);
         assert!(!cmds.iter().any(|(c, _)| *c == BgCmd::OpenTerminal));
-        assert!(cmds.contains(&(BgCmd::DisplaySettings, true)) && cmds.contains(&(BgCmd::Personalize, true)));
-        assert!(!cmds.iter().any(|(c, _)| *c == BgCmd::NextBackground), "no slideshow: no next background");
-        let with = bg_cmds(&background_menu(&BgCtx { slideshow: true, ..Default::default() }));
-        assert!(with.contains(&(BgCmd::NextBackground, true)), "a running slideshow offers the next background");
+        assert!(
+            cmds.contains(&(BgCmd::DisplaySettings, true))
+                && cmds.contains(&(BgCmd::Personalize, true))
+        );
+        assert!(
+            !cmds.iter().any(|(c, _)| *c == BgCmd::NextBackground),
+            "no slideshow: no next background"
+        );
+        let with = bg_cmds(&background_menu(&BgCtx {
+            slideshow: true,
+            ..Default::default()
+        }));
+        assert!(
+            with.contains(&(BgCmd::NextBackground, true)),
+            "a running slideshow offers the next background"
+        );
         assert!(no_doubled_or_edge_separators(&m));
     }
 
     #[test]
     fn paste_needs_files_on_the_clipboard_and_a_writable_desktop() {
-        assert!(paste_enabled(&BgCtx { clipboard_files: true, ..Default::default() }));
-        assert!(!paste_enabled(&BgCtx { clipboard_files: true, read_only: true, ..Default::default() }));
+        assert!(paste_enabled(&BgCtx {
+            clipboard_files: true,
+            ..Default::default()
+        }));
+        assert!(!paste_enabled(&BgCtx {
+            clipboard_files: true,
+            read_only: true,
+            ..Default::default()
+        }));
         assert!(!paste_enabled(&BgCtx::default()));
     }
 
@@ -646,18 +1026,42 @@ mod tests {
             ]
         );
         // the layout is our own file: the protected preview keeps all of it
-        assert_eq!(view_menu(&BgCtx { read_only: true, ..Default::default() }), m);
+        assert_eq!(
+            view_menu(&BgCtx {
+                read_only: true,
+                ..Default::default()
+            }),
+            m
+        );
         // the settings hide every icon: the switch cannot bring them back, so it is shown dimmed
-        assert_eq!(view_menu(&BgCtx { icons_forced_hidden: true, ..Default::default() }).last(), Some(&Row::Cmd(ShowIcons, false)));
+        assert_eq!(
+            view_menu(&BgCtx {
+                icons_forced_hidden: true,
+                ..Default::default()
+            })
+            .last(),
+            Some(&Row::Cmd(ShowIcons, false))
+        );
         assert!(no_doubled_or_edge_separators(&m));
     }
 
     #[test]
     fn the_size_keys_are_explorers_and_each_has_its_hint() {
-        assert_eq!(SIZE_KEYS, [(IconSize::Large, "ctrl-shift-2"), (IconSize::Medium, "ctrl-shift-3"), (IconSize::Small, "ctrl-shift-4")]);
+        assert_eq!(
+            SIZE_KEYS,
+            [
+                (IconSize::Large, "ctrl-shift-2"),
+                (IconSize::Medium, "ctrl-shift-3"),
+                (IconSize::Small, "ctrl-shift-4")
+            ]
+        );
         for (size, key) in SIZE_KEYS {
             // the hint is the key written as the menus write it
-            let written: String = key.split('-').map(|w| w[..1].to_uppercase() + &w[1..]).collect::<Vec<_>>().join("+");
+            let written: String = key
+                .split('-')
+                .map(|w| w[..1].to_uppercase() + &w[1..])
+                .collect::<Vec<_>>()
+                .join("+");
             assert_eq!(size_hint(size), written, "{size:?}");
         }
         // every size is reachable
@@ -667,19 +1071,48 @@ mod tests {
     }
 
     #[test]
-    fn the_sort_menu_lists_ad_boyut_oge_turu_degistirme_tarihi_and_the_chosen_key_turns_the_order_round() {
-        assert_eq!(SORT_ORDER, [SortName::Name, SortName::Size, SortName::Type, SortName::Modified]);
+    fn the_sort_menu_lists_ad_boyut_oge_turu_degistirme_tarihi_and_the_chosen_key_turns_the_order_round()
+     {
+        assert_eq!(
+            SORT_ORDER,
+            [
+                SortName::Name,
+                SortName::Size,
+                SortName::Type,
+                SortName::Modified
+            ]
+        );
         // another key: ascending; the same key: the other way round, and back
-        assert_eq!(sort_choice(SortName::Name, false, SortName::Size), (SortName::Size, false));
-        assert_eq!(sort_choice(SortName::Name, true, SortName::Size), (SortName::Size, false), "a new key starts ascending");
-        assert_eq!(sort_choice(SortName::Size, false, SortName::Size), (SortName::Size, true));
-        assert_eq!(sort_choice(SortName::Size, true, SortName::Size), (SortName::Size, false));
+        assert_eq!(
+            sort_choice(SortName::Name, false, SortName::Size),
+            (SortName::Size, false)
+        );
+        assert_eq!(
+            sort_choice(SortName::Name, true, SortName::Size),
+            (SortName::Size, false),
+            "a new key starts ascending"
+        );
+        assert_eq!(
+            sort_choice(SortName::Size, false, SortName::Size),
+            (SortName::Size, true)
+        );
+        assert_eq!(
+            sort_choice(SortName::Size, true, SortName::Size),
+            (SortName::Size, false)
+        );
     }
 
     #[test]
     fn the_chosen_sort_key_shows_which_way_the_order_runs_and_no_other_row_shows_anything() {
-        assert_eq!(sort_hint(SortName::Name, false, SortName::Name), Some("\u{2191}"));
-        assert_eq!(sort_hint(SortName::Name, true, SortName::Name), Some("\u{2193}"), "a descending desktop does not look like an ascending one");
+        assert_eq!(
+            sort_hint(SortName::Name, false, SortName::Name),
+            Some("\u{2191}")
+        );
+        assert_eq!(
+            sort_hint(SortName::Name, true, SortName::Name),
+            Some("\u{2193}"),
+            "a descending desktop does not look like an ascending one"
+        );
         for row in SORT_ORDER.into_iter().filter(|r| *r != SortName::Size) {
             assert_eq!(sort_hint(SortName::Size, true, row), None, "{row:?}");
         }

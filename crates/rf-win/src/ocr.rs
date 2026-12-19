@@ -49,7 +49,12 @@ impl Text {
 
     /// Every word with its place, in reading order.
     pub fn words(&self) -> impl Iterator<Item = (At, &Word)> {
-        self.lines.iter().enumerate().flat_map(|(l, words)| words.iter().enumerate().map(move |(w, word)| ((l, w), word)))
+        self.lines.iter().enumerate().flat_map(|(l, words)| {
+            words
+                .iter()
+                .enumerate()
+                .map(move |(w, word)| ((l, w), word))
+        })
     }
 
     /// The first and the last word, for "select all". `None` when nothing was read.
@@ -61,7 +66,9 @@ impl Text {
 
     /// All of it: a line of the picture is a line of the text.
     pub fn all(&self) -> String {
-        self.bounds().map(|(a, b)| self.between(a, b)).unwrap_or_default()
+        self.bounds()
+            .map(|(a, b)| self.between(a, b))
+            .unwrap_or_default()
     }
 
     /// The text from word `a` to word `b` (either way round), both included.
@@ -71,9 +78,19 @@ impl Text {
         let mut out = Vec::new();
         for (l, words) in self.lines.iter().enumerate().take(to.0 + 1).skip(from.0) {
             let start = if l == from.0 { from.1 } else { 0 };
-            let end = if l == to.0 { (to.1 + 1).min(words.len()) } else { words.len() };
+            let end = if l == to.0 {
+                (to.1 + 1).min(words.len())
+            } else {
+                words.len()
+            };
             if start < end {
-                out.push(words[start..end].iter().map(|w| w.text.as_str()).collect::<Vec<_>>().join(gap));
+                out.push(
+                    words[start..end]
+                        .iter()
+                        .map(|w| w.text.as_str())
+                        .collect::<Vec<_>>()
+                        .join(gap),
+                );
             }
         }
         out.join("\r\n")
@@ -87,7 +104,10 @@ impl Text {
 
     /// The word under a point of the picture, allowing `margin` pixels around each word.
     pub fn word_under(&self, x: f32, y: f32, margin: f32) -> Option<At> {
-        self.words().filter(|(_, w)| w.distance(x, y) <= margin).min_by(|a, b| a.1.distance(x, y).total_cmp(&b.1.distance(x, y))).map(|(at, _)| at)
+        self.words()
+            .filter(|(_, w)| w.distance(x, y) <= margin)
+            .min_by(|a, b| a.1.distance(x, y).total_cmp(&b.1.distance(x, y)))
+            .map(|(at, _)| at)
     }
 
     /// The word nearest to a point of the picture: where a selection being dragged ends. The line comes first (the one the point is
@@ -96,11 +116,23 @@ impl Text {
     pub fn nearest(&self, x: f32, y: f32) -> Option<At> {
         let off_line = |words: &[Word]| {
             let top = words.iter().map(|w| w.y).fold(f32::INFINITY, f32::min);
-            let bottom = words.iter().map(|w| w.y + w.h).fold(f32::NEG_INFINITY, f32::max);
+            let bottom = words
+                .iter()
+                .map(|w| w.y + w.h)
+                .fold(f32::NEG_INFINITY, f32::max);
             (top - y).max(y - bottom).max(0.0)
         };
-        let (l, words) = self.lines.iter().enumerate().filter(|(_, w)| !w.is_empty()).min_by(|a, b| off_line(a.1).total_cmp(&off_line(b.1)))?;
-        let w = words.iter().enumerate().min_by(|a, b| a.1.distance(x, y).total_cmp(&b.1.distance(x, y)))?.0;
+        let (l, words) = self
+            .lines
+            .iter()
+            .enumerate()
+            .filter(|(_, w)| !w.is_empty())
+            .min_by(|a, b| off_line(a.1).total_cmp(&off_line(b.1)))?;
+        let w = words
+            .iter()
+            .enumerate()
+            .min_by(|a, b| a.1.distance(x, y).total_cmp(&b.1.distance(x, y)))?
+            .0;
         Some((l, w))
     }
 }
@@ -133,7 +165,11 @@ impl From<windows::core::Error> for OcrError {
 
 /// Languages whose words are written without spaces between them.
 fn spaced_language(tag: &str) -> bool {
-    let primary = tag.split(['-', '_']).next().unwrap_or("").to_ascii_lowercase();
+    let primary = tag
+        .split(['-', '_'])
+        .next()
+        .unwrap_or("")
+        .to_ascii_lowercase();
     !matches!(primary.as_str(), "ja" | "zh" | "th" | "lo" | "km" | "my")
 }
 
@@ -185,37 +221,66 @@ fn prepared(img: &Bgra, scale: f32) -> Option<Bgra> {
         }
     }
     if (scale - 1.0).abs() < f32::EPSILON {
-        return Some(Bgra { width: img.width, height: img.height, data });
+        return Some(Bgra {
+            width: img.width,
+            height: img.height,
+            data,
+        });
     }
     use fast_image_resize::{FilterType, PixelType, ResizeAlg, ResizeOptions, Resizer, images};
     let nw = ((img.width as f32 * scale).round() as u32).max(1);
     let nh = ((img.height as f32 * scale).round() as u32).max(1);
     let src = images::ImageRef::new(img.width, img.height, &data, PixelType::U8x4).ok()?;
     let mut dst = images::Image::new(nw, nh, PixelType::U8x4);
-    let options = ResizeOptions::new().resize_alg(ResizeAlg::Convolution(FilterType::Bilinear)).use_alpha(false);
+    let options = ResizeOptions::new()
+        .resize_alg(ResizeAlg::Convolution(FilterType::Bilinear))
+        .use_alpha(false);
     Resizer::new().resize(&src, &mut dst, &options).ok()?;
-    Some(Bgra { width: nw, height: nh, data: dst.into_vec() })
+    Some(Bgra {
+        width: nw,
+        height: nh,
+        data: dst.into_vec(),
+    })
 }
 
 /// Reads the text of a picture (B G R A, top row first). Blocks for tens to hundreds of milliseconds: a worker thread only.
 pub fn recognize(img: &Bgra) -> Result<Text, OcrError> {
-    if img.width == 0 || img.height == 0 || img.data.len() != img.width as usize * img.height as usize * 4 {
-        return Err(OcrError::Failed("the picture is not the size it says".into()));
+    if img.width == 0
+        || img.height == 0
+        || img.data.len() != img.width as usize * img.height as usize * 4
+    {
+        return Err(OcrError::Failed(
+            "the picture is not the size it says".into(),
+        ));
     }
     ensure_apartment();
-    let scale = read_scale(img.width, img.height, OcrEngine::MaxImageDimension().unwrap_or(2600));
+    let scale = read_scale(
+        img.width,
+        img.height,
+        OcrEngine::MaxImageDimension().unwrap_or(2600),
+    );
     read_at(img, scale)
 }
 
 /// [`recognize`] at a given scale.
 fn read_at(img: &Bgra, scale: f32) -> Result<Text, OcrError> {
     let engine = engine()?;
-    let spaced = engine.RecognizerLanguage().and_then(|l| l.LanguageTag()).map(|t| spaced_language(&t.to_string())).unwrap_or(true);
-    let pixels = prepared(img, scale).ok_or_else(|| OcrError::Failed("the picture could not be resized".into()))?;
+    let spaced = engine
+        .RecognizerLanguage()
+        .and_then(|l| l.LanguageTag())
+        .map(|t| spaced_language(&t.to_string()))
+        .unwrap_or(true);
+    let pixels = prepared(img, scale)
+        .ok_or_else(|| OcrError::Failed("the picture could not be resized".into()))?;
     let writer = DataWriter::new()?;
     writer.WriteBytes(&pixels.data)?;
     let buffer = writer.DetachBuffer()?;
-    let bitmap = SoftwareBitmap::CreateCopyFromBuffer(&buffer, BitmapPixelFormat::Bgra8, pixels.width as i32, pixels.height as i32)?;
+    let bitmap = SoftwareBitmap::CreateCopyFromBuffer(
+        &buffer,
+        BitmapPixelFormat::Bgra8,
+        pixels.width as i32,
+        pixels.height as i32,
+    )?;
     drop(pixels);
     let result = engine.RecognizeAsync(&bitmap)?.join()?;
     let mut lines = Vec::new();
@@ -224,7 +289,13 @@ fn read_at(img: &Bgra, scale: f32) -> Result<Text, OcrError> {
         for word in line.Words()? {
             let r = word.BoundingRect()?;
             // (the boxes come back in the pixels that were read: back to the picture's own)
-            words.push(Word { text: word.Text()?.to_string(), x: r.X / scale, y: r.Y / scale, w: r.Width / scale, h: r.Height / scale });
+            words.push(Word {
+                text: word.Text()?.to_string(),
+                x: r.X / scale,
+                y: r.Y / scale,
+                w: r.Width / scale,
+                h: r.Height / scale,
+            });
         }
         if !words.is_empty() {
             lines.push(words);
@@ -235,13 +306,19 @@ fn read_at(img: &Bgra, scale: f32) -> Result<Text, OcrError> {
 
 /// [`recognize`] for an encoded picture (a PNG from the clipboard or a snip).
 pub fn recognize_encoded(bytes: &[u8]) -> Result<Text, OcrError> {
-    let img = image::load_from_memory(bytes).map_err(|e| OcrError::Failed(e.to_string()))?.into_rgba8();
+    let img = image::load_from_memory(bytes)
+        .map_err(|e| OcrError::Failed(e.to_string()))?
+        .into_rgba8();
     let (width, height) = img.dimensions();
     let mut data = img.into_raw();
     for px in data.chunks_exact_mut(4) {
         px.swap(0, 2);
     }
-    recognize(&Bgra { width, height, data })
+    recognize(&Bgra {
+        width,
+        height,
+        data,
+    })
 }
 
 #[cfg(test)]
@@ -249,13 +326,23 @@ mod tests {
     use super::*;
 
     fn word(text: &str, x: f32, y: f32) -> Word {
-        Word { text: text.into(), x, y, w: 40.0, h: 12.0 }
+        Word {
+            text: text.into(),
+            x,
+            y,
+            w: 40.0,
+            h: 12.0,
+        }
     }
 
     fn sample(spaced: bool) -> Text {
         Text {
             lines: vec![
-                vec![word("Bonjour", 10.0, 10.0), word("le", 60.0, 10.0), word("monde", 110.0, 10.0)],
+                vec![
+                    word("Bonjour", 10.0, 10.0),
+                    word("le", 60.0, 10.0),
+                    word("monde", 110.0, 10.0),
+                ],
                 vec![word("Deuxième", 10.0, 30.0), word("ligne", 60.0, 30.0)],
             ],
             spaced,
@@ -276,7 +363,14 @@ mod tests {
 
     #[test]
     fn words_of_languages_without_spaces_are_joined_without_them() {
-        let t = Text { lines: vec![vec![word("日", 0.0, 0.0), word("本", 40.0, 0.0), word("語", 80.0, 0.0)]], spaced: false };
+        let t = Text {
+            lines: vec![vec![
+                word("日", 0.0, 0.0),
+                word("本", 40.0, 0.0),
+                word("語", 80.0, 0.0),
+            ]],
+            spaced: false,
+        };
         assert_eq!(t.all(), "日本語");
         assert!(!spaced_language("ja"));
         assert!(!spaced_language("zh-Hans-CN"));
@@ -287,7 +381,10 @@ mod tests {
 
     #[test]
     fn nothing_read_is_empty_and_selects_nothing() {
-        let t = Text { lines: vec![], spaced: true };
+        let t = Text {
+            lines: vec![],
+            spaced: true,
+        };
         assert!(t.is_empty());
         assert_eq!(t.bounds(), None);
         assert_eq!(t.all(), "");
@@ -327,10 +424,18 @@ mod tests {
 
     #[test]
     fn see_through_pixels_are_laid_on_white() {
-        let img = Bgra { width: 2, height: 1, data: vec![0, 0, 0, 0, 10, 20, 30, 255] };
+        let img = Bgra {
+            width: 2,
+            height: 1,
+            data: vec![0, 0, 0, 0, 10, 20, 30, 255],
+        };
         let p = prepared(&img, 1.0).unwrap();
         assert_eq!(p.data, vec![255, 255, 255, 255, 10, 20, 30, 255]);
-        let half = Bgra { width: 1, height: 1, data: vec![0, 0, 0, 128] };
+        let half = Bgra {
+            width: 1,
+            height: 1,
+            data: vec![0, 0, 0, 128],
+        };
         assert_eq!(prepared(&half, 1.0).unwrap().data, vec![127, 127, 127, 255]);
         let big = prepared(&img, 2.0).unwrap();
         assert_eq!((big.width, big.height, big.data.len()), (4, 2, 32));
@@ -344,9 +449,16 @@ mod tests {
         let texts: String = lines
             .iter()
             .enumerate()
-            .map(|(i, l)| format!(r#"<text x="12" y="{}" font-family="Segoe UI" font-size="{size}">{l}</text>"#, size + line_h * i as f32))
+            .map(|(i, l)| {
+                format!(
+                    r#"<text x="12" y="{}" font-family="Segoe UI" font-size="{size}">{l}</text>"#,
+                    size + line_h * i as f32
+                )
+            })
             .collect();
-        let svg = format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}"><rect width="100%" height="100%" fill="white"/>{texts}</svg>"#);
+        let svg = format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}"><rect width="100%" height="100%" fill="white"/>{texts}</svg>"#
+        );
         let mut opt = usvg::Options::default();
         opt.fontdb_mut().load_system_fonts();
         let tree = usvg::Tree::from_str(&svg, &opt).unwrap();
@@ -356,7 +468,11 @@ mod tests {
         for px in data.chunks_exact_mut(4) {
             px.swap(0, 2);
         }
-        Bgra { width: w, height: h, data }
+        Bgra {
+            width: w,
+            height: h,
+            data,
+        }
     }
 
     /// Windows' own engine on text drawn here, at the size of a screen's text: runs only where an OCR language is installed (a build
@@ -371,6 +487,9 @@ mod tests {
         assert_eq!(text.all(), lines.join("\r\n"));
         // the boxes are on the picture that was given, not on the larger one that was read
         let first = &text.lines[0][0];
-        assert!(first.x >= 8.0 && first.x <= 16.0 && first.y >= 2.0 && first.y <= 15.0, "{first:?}");
+        assert!(
+            first.x >= 8.0 && first.x <= 16.0 && first.y >= 2.0 && first.y <= 15.0,
+            "{first:?}"
+        );
     }
 }

@@ -28,7 +28,15 @@ struct Clip<'a> {
 
 impl<'a> Clip<'a> {
     fn svt(name: &'a str, args: &'a [&'a str]) -> Self {
-        Self { name, size: "640x360", secs: 3, pix_fmt: "yuv420p", encoder: "libsvtav1", args, vf: "" }
+        Self {
+            name,
+            size: "640x360",
+            secs: 3,
+            pix_fmt: "yuv420p",
+            encoder: "libsvtav1",
+            args,
+            vf: "",
+        }
     }
 }
 
@@ -42,7 +50,12 @@ fn make_clip(c: &Clip) -> PathBuf {
     }
     let ext = out.extension().unwrap().to_string_lossy().to_string();
     let tmp = out.with_file_name(format!("part-{}", c.name));
-    let tmp = tmp.with_file_name(format!("{}{:?}-{}", std::process::id(), std::thread::current().id(), tmp.file_name().unwrap().to_string_lossy()));
+    let tmp = tmp.with_file_name(format!(
+        "{}{:?}-{}",
+        std::process::id(),
+        std::thread::current().id(),
+        tmp.file_name().unwrap().to_string_lossy()
+    ));
     let vf = match c.vf {
         "" => "noise=alls=6:allf=t".to_string(),
         "clean" => "null".to_string(),
@@ -51,7 +64,16 @@ fn make_clip(c: &Clip) -> PathBuf {
     let status = Command::new("ffmpeg")
         .args(["-y", "-v", "error", "-f", "lavfi", "-i"])
         .arg(format!("testsrc2=size={}:rate=30", c.size))
-        .args(["-t", &c.secs.to_string(), "-vf", &vf, "-pix_fmt", c.pix_fmt, "-c:v", c.encoder])
+        .args([
+            "-t",
+            &c.secs.to_string(),
+            "-vf",
+            &vf,
+            "-pix_fmt",
+            c.pix_fmt,
+            "-c:v",
+            c.encoder,
+        ])
         .args(c.args)
         .args(["-f", if ext == "mp4" { "mp4" } else { "webm" }])
         .arg(&tmp)
@@ -91,17 +113,34 @@ fn compare(clip: &Path) -> Option<Report> {
     let mut ff = Command::new("ffmpeg")
         .args(["-v", "error", "-noautorotate", "-c:v", "libdav1d", "-i"])
         .arg(clip)
-        .args(["-noautoscale", "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", if ten { "p010le" } else { "nv12" }, "-"])
+        .args([
+            "-noautoscale",
+            "-fps_mode",
+            "passthrough",
+            "-f",
+            "rawvideo",
+            "-pix_fmt",
+            if ten { "p010le" } else { "nv12" },
+            "-",
+        ])
         .stdout(Stdio::piped())
         .spawn()
         .expect("ffmpeg");
     let mut out = ff.stdout.take().unwrap();
-    let mut report = Report { frames: 0, first_mismatch: None, fps: 0.0, sizes: Vec::new(), bad: 0 };
+    let mut report = Report {
+        frames: 0,
+        first_mismatch: None,
+        fps: 0.0,
+        sizes: Vec::new(),
+        bad: 0,
+    };
     let t0 = std::time::Instant::now();
     let bytes = if ten { 2 } else { 1 };
     let mut ref_frame = Vec::new();
     loop {
-        let Some(f) = dec.next_frame().unwrap() else { break };
+        let Some(f) = dec.next_frame().unwrap() else {
+            break;
+        };
         let planes = dec.read_back(&f).unwrap();
         let (w, h) = (planes.width as usize, planes.height as usize);
         if report.sizes.last() != Some(&(w as u32, h as u32)) {
@@ -110,17 +149,39 @@ fn compare(clip: &Path) -> Option<Report> {
         let y_len = w * h * bytes;
         ref_frame.resize(y_len + w.div_ceil(2) * 2 * h.div_ceil(2) * bytes, 0);
         if out.read_exact(&mut ref_frame).is_err() {
-            report.first_mismatch = Some(format!("ffmpeg has fewer frames than we decoded (we are at {})", report.frames));
+            report.first_mismatch = Some(format!(
+                "ffmpeg has fewer frames than we decoded (we are at {})",
+                report.frames
+            ));
             break;
         }
         let (ry, ruv) = ref_frame.split_at(y_len);
         let at = |plane: &[u8], i: usize| -> u16 {
-            if ten { u16::from_le_bytes([plane[2 * i], plane[2 * i + 1]]) >> 6 } else { plane[i] as u16 }
+            if ten {
+                u16::from_le_bytes([plane[2 * i], plane[2 * i + 1]]) >> 6
+            } else {
+                plane[i] as u16
+            }
         };
-        let bad = planes.y.iter().enumerate().find(|(i, v)| **v != at(ry, *i)).map(|(i, v)| format!("Y x={} y={} gpu={} ffmpeg={}", i % w, i / w, v, at(ry, i)));
-        let bad = bad.or_else(|| planes.uv.iter().enumerate().find(|(i, v)| **v != at(ruv, *i)).map(|(i, v)| format!("UV x={} y={} gpu={} ffmpeg={}", i % w, i / w, v, at(ruv, i))));
+        let bad = planes
+            .y
+            .iter()
+            .enumerate()
+            .find(|(i, v)| **v != at(ry, *i))
+            .map(|(i, v)| format!("Y x={} y={} gpu={} ffmpeg={}", i % w, i / w, v, at(ry, i)));
+        let bad = bad.or_else(|| {
+            planes
+                .uv
+                .iter()
+                .enumerate()
+                .find(|(i, v)| **v != at(ruv, *i))
+                .map(|(i, v)| format!("UV x={} y={} gpu={} ffmpeg={}", i % w, i / w, v, at(ruv, i)))
+        });
         if let Some(b) = bad {
-            report.first_mismatch.get_or_insert(format!("frame {} (pts {}, {w}x{h}): {b}", report.frames, f.pts));
+            report.first_mismatch.get_or_insert(format!(
+                "frame {} (pts {}, {w}x{h}): {b}",
+                report.frames, f.pts
+            ));
             report.bad += 1;
         }
         report.frames += 1;
@@ -129,7 +190,10 @@ fn compare(clip: &Path) -> Option<Report> {
     if report.first_mismatch.is_none() {
         let mut extra = [0u8; 1];
         if out.read(&mut extra).unwrap_or(0) > 0 {
-            report.first_mismatch = Some(format!("ffmpeg has more frames than the {} we decoded", report.frames));
+            report.first_mismatch = Some(format!(
+                "ffmpeg has more frames than the {} we decoded",
+                report.frames
+            ));
         }
     }
     let _ = ff.kill();
@@ -139,7 +203,10 @@ fn compare(clip: &Path) -> Option<Report> {
 
 fn check_path(name: &str, clip: &Path, frames: usize) {
     let Some(r) = compare(clip) else { return };
-    eprintln!("{name}: {} frames compared with ffmpeg ({:.0} fps incl. read-back), sizes {:?}: {:?} ({} frames differ)", r.frames, r.fps, r.sizes, r.first_mismatch, r.bad);
+    eprintln!(
+        "{name}: {} frames compared with ffmpeg ({:.0} fps incl. read-back), sizes {:?}: {:?} ({} frames differ)",
+        r.frames, r.fps, r.sizes, r.first_mismatch, r.bad
+    );
     assert_eq!(r.frames, frames, "{name}: frame count");
     assert_eq!(r.first_mismatch, None, "{name}");
 }
@@ -179,26 +246,70 @@ fn svt_10_bit_webm() {
 
 #[test]
 fn svt_tiles_720p() {
-    let mut c = Clip::svt("av1_svt_tiles.mp4", &["-b:v", "2M", "-g", "60", "-svtav1-params", "tile-columns=2:tile-rows=1"]);
+    let mut c = Clip::svt(
+        "av1_svt_tiles.mp4",
+        &[
+            "-b:v",
+            "2M",
+            "-g",
+            "60",
+            "-svtav1-params",
+            "tile-columns=2:tile-rows=1",
+        ],
+    );
     c.size = "1280x720";
     check(c, 90);
 }
 
 #[test]
 fn svt_film_grain() {
-    check(Clip::svt("av1_svt_grain.mp4", &["-b:v", "1M", "-g", "60", "-svtav1-params", "film-grain=8"]), 90);
+    check(
+        Clip::svt(
+            "av1_svt_grain.mp4",
+            &["-b:v", "1M", "-g", "60", "-svtav1-params", "film-grain=8"],
+        ),
+        90,
+    );
 }
 
 #[test]
 fn libaom_defaults() {
-    let mut c = Clip::svt("av1_aom.mp4", &["-b:v", "1M", "-cpu-used", "6", "-g", "60", "-lag-in-frames", "16", "-row-mt", "1"]);
+    let mut c = Clip::svt(
+        "av1_aom.mp4",
+        &[
+            "-b:v",
+            "1M",
+            "-cpu-used",
+            "6",
+            "-g",
+            "60",
+            "-lag-in-frames",
+            "16",
+            "-row-mt",
+            "1",
+        ],
+    );
     c.encoder = "libaom-av1";
     check(c, 90);
 }
 
 #[test]
 fn libaom_tiles_and_odd_size() {
-    let mut c = Clip::svt("av1_aom_odd.webm", &["-b:v", "800k", "-cpu-used", "6", "-g", "60", "-tiles", "2x2", "-row-mt", "1"]);
+    let mut c = Clip::svt(
+        "av1_aom_odd.webm",
+        &[
+            "-b:v",
+            "800k",
+            "-cpu-used",
+            "6",
+            "-g",
+            "60",
+            "-tiles",
+            "2x2",
+            "-row-mt",
+            "1",
+        ],
+    );
     c.encoder = "libaom-av1";
     c.size = "642x362";
     check(c, 90);
@@ -206,7 +317,20 @@ fn libaom_tiles_and_odd_size() {
 
 /// A libaom clip with `-aom-params`.
 fn aom(name: &str, params: &str, extra: &[&str]) {
-    let mut args = vec!["-b:v", "1M", "-cpu-used", "6", "-g", "60", "-lag-in-frames", "16", "-row-mt", "1", "-aom-params", params];
+    let mut args = vec![
+        "-b:v",
+        "1M",
+        "-cpu-used",
+        "6",
+        "-g",
+        "60",
+        "-lag-in-frames",
+        "16",
+        "-row-mt",
+        "1",
+        "-aom-params",
+        params,
+    ];
     args.extend_from_slice(extra);
     let mut c = Clip::svt(name, &args);
     c.encoder = "libaom-av1";
@@ -230,17 +354,49 @@ fn libaom_delta_q_and_delta_lf() {
 
 #[test]
 fn svt_superres_fixed() {
-    check(Clip::svt("av1_svt_superres_fixed.mp4", &["-b:v", "1M", "-g", "60", "-svtav1-params", "superres-mode=1:superres-denom=12"]), 90);
+    check(
+        Clip::svt(
+            "av1_svt_superres_fixed.mp4",
+            &[
+                "-b:v",
+                "1M",
+                "-g",
+                "60",
+                "-svtav1-params",
+                "superres-mode=1:superres-denom=12",
+            ],
+        ),
+        90,
+    );
 }
 
 #[test]
 fn svt_superres_random() {
-    check(Clip::svt("av1_svt_superres.mp4", &["-b:v", "1M", "-g", "60", "-svtav1-params", "superres-mode=2"]), 90);
+    check(
+        Clip::svt(
+            "av1_svt_superres.mp4",
+            &[
+                "-b:v",
+                "1M",
+                "-g",
+                "60",
+                "-svtav1-params",
+                "superres-mode=2",
+            ],
+        ),
+        90,
+    );
 }
 
 #[test]
 fn svt_random_frame_sizes_reference_scaling() {
-    check(Clip::svt("av1_svt_resize.mp4", &["-b:v", "1M", "-g", "60", "-svtav1-params", "resize-mode=2"]), 90);
+    check(
+        Clip::svt(
+            "av1_svt_resize.mp4",
+            &["-b:v", "1M", "-g", "60", "-svtav1-params", "resize-mode=2"],
+        ),
+        90,
+    );
 }
 
 #[test]
@@ -260,7 +416,11 @@ fn libaom_screen_content() {
 
 #[test]
 fn libaom_128_superblocks_and_tile_groups() {
-    aom("av1_aom_sb128.mp4", "sb-size=128:tile-columns=2:num-tile-groups=2", &[]);
+    aom(
+        "av1_aom_sb128.mp4",
+        "sb-size=128:tile-columns=2:num-tile-groups=2",
+        &[],
+    );
 }
 
 /// Decode speed of a 1080p clip, no read-back (printed, not asserted: it depends on the machine).
@@ -287,7 +447,12 @@ fn decode_speed_1080p() {
         n += 1;
     }
     dec.wait_idle().unwrap();
-    eprintln!("1080p AV1: {n} frames in {:.2} s = {:.0} fps on {}", t0.elapsed().as_secs_f64(), n as f64 / t0.elapsed().as_secs_f64(), dec.adapter());
+    eprintln!(
+        "1080p AV1: {n} frames in {:.2} s = {:.0} fps on {}",
+        t0.elapsed().as_secs_f64(),
+        n as f64 / t0.elapsed().as_secs_f64(),
+        dec.adapter()
+    );
     assert_eq!(n, 180);
 }
 
@@ -306,7 +471,15 @@ fn seek_to_a_key_frame() {
         }
         Err(e) => panic!("{e}"),
     };
-    let key = dec.track().samples.iter().enumerate().skip(1).find(|(_, s)| s.key).map(|(i, _)| i).expect("a second key frame");
+    let key = dec
+        .track()
+        .samples
+        .iter()
+        .enumerate()
+        .skip(1)
+        .find(|(_, s)| s.key)
+        .map(|(i, _)| i)
+        .expect("a second key frame");
     let mut from_start = Vec::new();
     while let Some(f) = dec.next_frame().unwrap() {
         if f.pts >= dec.track().samples[key].pts {

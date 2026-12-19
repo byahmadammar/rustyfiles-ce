@@ -19,7 +19,11 @@ pub fn nal_ranges(data: &[u8]) -> Vec<(usize, usize)> {
     }
     let mut out = Vec::with_capacity(starts.len());
     for (k, &s) in starts.iter().enumerate() {
-        let mut e = if k + 1 < starts.len() { starts[k + 1] - 3 } else { data.len() };
+        let mut e = if k + 1 < starts.len() {
+            starts[k + 1] - 3
+        } else {
+            data.len()
+        };
         while e > s && data[e - 1] == 0 {
             e -= 1;
         }
@@ -71,7 +75,14 @@ pub fn avcc_from(data: &[u8]) -> Option<Vec<u8>> {
     if pps.is_empty() {
         return None;
     }
-    let mut v = vec![1, first[1], first[2], first[3], 0xff, 0xe0 | sps.len().min(31) as u8];
+    let mut v = vec![
+        1,
+        first[1],
+        first[2],
+        first[3],
+        0xff,
+        0xe0 | sps.len().min(31) as u8,
+    ];
     for u in sps.iter().take(31) {
         v.extend_from_slice(&(u.len() as u16).to_be_bytes());
         v.extend_from_slice(u);
@@ -124,19 +135,29 @@ mod tests {
 
     #[test]
     fn splits_three_and_four_byte_start_codes() {
-        let d = [0, 0, 0, 1, 0x67, 1, 2, 0, 0, 1, 0x68, 3, 0, 0, 0, 0, 1, 0x65, 9, 9];
+        let d = [
+            0, 0, 0, 1, 0x67, 1, 2, 0, 0, 1, 0x68, 3, 0, 0, 0, 0, 1, 0x65, 9, 9,
+        ];
         let r = nal_ranges(&d);
         assert_eq!(r, [(4, 7), (10, 12), (17, 20)]);
         let mut out = Vec::new();
         to_length_prefixed(&d, &mut out);
-        assert_eq!(out, [0, 0, 0, 3, 0x67, 1, 2, 0, 0, 0, 2, 0x68, 3, 0, 0, 0, 3, 0x65, 9, 9]);
+        assert_eq!(
+            out,
+            [
+                0, 0, 0, 3, 0x67, 1, 2, 0, 0, 0, 2, 0x68, 3, 0, 0, 0, 3, 0x65, 9, 9
+            ]
+        );
         assert!(is_annexb(&d));
         assert!(!is_annexb(&out));
     }
 
     #[test]
     fn avcc_has_parameter_sets() {
-        let d = [0, 0, 0, 1, 0x67, 0x64, 0, 0x28, 0xac, 0, 0, 0, 1, 0x68, 0xee, 0x3c, 0x80, 0, 0, 0, 1, 0x65, 1];
+        let d = [
+            0, 0, 0, 1, 0x67, 0x64, 0, 0x28, 0xac, 0, 0, 0, 1, 0x68, 0xee, 0x3c, 0x80, 0, 0, 0, 1,
+            0x65, 1,
+        ];
         let c = avcc_from(&d).unwrap();
         let cfg = crate::nal::avcc(&c).unwrap();
         assert_eq!(cfg.len_size, 4);
@@ -146,7 +167,10 @@ mod tests {
 
     #[test]
     fn hvcc_has_parameter_sets() {
-        let d = [0, 0, 0, 1, 0x40, 1, 0xaa, 0, 0, 0, 1, 0x42, 1, 0xbb, 0, 0, 0, 1, 0x44, 1, 0xcc, 0, 0, 1, 0x26, 1, 5];
+        let d = [
+            0, 0, 0, 1, 0x40, 1, 0xaa, 0, 0, 0, 1, 0x42, 1, 0xbb, 0, 0, 0, 1, 0x44, 1, 0xcc, 0, 0,
+            1, 0x26, 1, 5,
+        ];
         let c = hvcc_from(&d).unwrap();
         let cfg = crate::nal::hvcc(&c).unwrap();
         assert_eq!(cfg.len_size, 4);

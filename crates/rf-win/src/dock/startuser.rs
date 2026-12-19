@@ -49,7 +49,9 @@ pub fn order(available: &[u32], want: u32) -> Vec<u32> {
 /// Whether the file named by a registry value is one to read: a picture format we decode, by its extension.
 pub fn is_picture_name(path: &str) -> bool {
     let l = path.to_ascii_lowercase();
-    [".jpg", ".jpeg", ".png", ".bmp"].iter().any(|e| l.ends_with(e))
+    [".jpg", ".jpeg", ".png", ".bmp"]
+        .iter()
+        .any(|e| l.ends_with(e))
 }
 
 /// The biggest square that fits in a `w` x `h` picture, centred: (left, top, side). Account pictures are square already; one that is
@@ -75,7 +77,14 @@ pub fn decode_square(bytes: &[u8], px: u32) -> Option<Bgra> {
     for p in data.as_chunks_mut::<4>().0 {
         p.swap(0, 2);
     }
-    Some(crate::dock::icons::fit_square(&Bgra { width: side, height: side, data }, px))
+    Some(crate::dock::icons::fit_square(
+        &Bgra {
+            width: side,
+            height: side,
+            data,
+        },
+        px,
+    ))
 }
 
 /// The text of the signed-in user's SID ("S-1-5-21-..."), from the process's token.
@@ -99,7 +108,14 @@ unsafe fn sid_of_token(token: HANDLE) -> Option<String> {
         }
         // (8-byte aligned: TOKEN_USER holds a pointer)
         let mut buf = vec![0u64; (need as usize).div_ceil(8)];
-        GetTokenInformation(token, TokenUser, Some(buf.as_mut_ptr().cast()), need, &mut need).ok()?;
+        GetTokenInformation(
+            token,
+            TokenUser,
+            Some(buf.as_mut_ptr().cast()),
+            need,
+            &mut need,
+        )
+        .ok()?;
         let user = &*(buf.as_ptr() as *const TOKEN_USER);
         let mut text = windows::core::PWSTR::null();
         ConvertSidToStringSidW(user.User.Sid, &mut text).ok()?;
@@ -111,8 +127,18 @@ unsafe fn sid_of_token(token: HANDLE) -> Option<String> {
 
 /// The paths Windows lists for this account, by size (only the sizes it has a value for). Reads the registry.
 fn listed(sid: &str) -> Vec<(u32, String)> {
-    let Ok(key) = windows_registry::LOCAL_MACHINE.open(key_path(sid)) else { return Vec::new() };
-    SIZES.iter().filter_map(|&s| key.get_string(value_name(s)).ok().filter(|p| is_picture_name(p)).map(|p| (s, p))).collect()
+    let Ok(key) = windows_registry::LOCAL_MACHINE.open(key_path(sid)) else {
+        return Vec::new();
+    };
+    SIZES
+        .iter()
+        .filter_map(|&s| {
+            key.get_string(value_name(s))
+                .ok()
+                .filter(|p| is_picture_name(p))
+                .map(|p| (s, p))
+        })
+        .collect()
 }
 
 /// The user's account picture as a `px` x `px` BGRA bitmap, or `None` when the account has none (or it cannot be read). Blocks.
@@ -121,12 +147,19 @@ pub fn account_picture(px: u32) -> Option<Bgra> {
     let files = listed(&sid);
     let sizes: Vec<u32> = files.iter().map(|(s, _)| *s).collect();
     for size in order(&sizes, px) {
-        let Some((_, path)) = files.iter().find(|(s, _)| *s == size) else { continue };
-        let Ok(meta) = std::fs::metadata(path) else { continue };
+        let Some((_, path)) = files.iter().find(|(s, _)| *s == size) else {
+            continue;
+        };
+        let Ok(meta) = std::fs::metadata(path) else {
+            continue;
+        };
         if !meta.is_file() || meta.len() > MAX_FILE {
             continue;
         }
-        if let Some(b) = std::fs::read(path).ok().and_then(|bytes| decode_square(&bytes, px)) {
+        if let Some(b) = std::fs::read(path)
+            .ok()
+            .and_then(|bytes| decode_square(&bytes, px))
+        {
             return Some(b);
         }
     }
@@ -138,13 +171,25 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_smallest_picture_that_is_big_enough_is_tried_first_then_the_smaller_ones_biggest_first() {
+    fn the_smallest_picture_that_is_big_enough_is_tried_first_then_the_smaller_ones_biggest_first()
+    {
         let all = SIZES;
-        assert_eq!(order(&all, 28), [32, 40, 48, 64, 96, 192, 208, 240, 424, 448, 1080, ]);
+        assert_eq!(
+            order(&all, 28),
+            [32, 40, 48, 64, 96, 192, 208, 240, 424, 448, 1080,]
+        );
         assert_eq!(order(&all, 56)[..3], [64, 96, 192]);
-        assert_eq!(order(&all, 56)[order(&all, 56).len() - 3..], [48, 40, 32], "the smaller ones last, the biggest of them first");
+        assert_eq!(
+            order(&all, 56)[order(&all, 56).len() - 3..],
+            [48, 40, 32],
+            "the smaller ones last, the biggest of them first"
+        );
         assert_eq!(order(&[96, 32], 70), [96, 32]);
-        assert_eq!(order(&[32, 48], 70), [48, 32], "all too small: the biggest first");
+        assert_eq!(
+            order(&[32, 48], 70),
+            [48, 32],
+            "all too small: the biggest first"
+        );
         assert_eq!(order(&[64], 64), [64], "an exact size");
         assert!(order(&[], 28).is_empty());
         assert_eq!(order(&[96, 96, 32], 28), [32, 96], "no repeats");
@@ -153,12 +198,17 @@ mod tests {
     #[test]
     fn the_registry_names_are_the_ones_windows_writes() {
         assert_eq!(value_name(96), "Image96");
-        assert_eq!(key_path("S-1-5-21-1-2-3-1001"), r"SOFTWARE\Microsoft\Windows\CurrentVersion\AccountPicture\Users\S-1-5-21-1-2-3-1001");
+        assert_eq!(
+            key_path("S-1-5-21-1-2-3-1001"),
+            r"SOFTWARE\Microsoft\Windows\CurrentVersion\AccountPicture\Users\S-1-5-21-1-2-3-1001"
+        );
     }
 
     #[test]
     fn only_picture_files_are_read() {
-        assert!(is_picture_name(r"C:\Users\Public\AccountPictures\S-1\x-Image96.jpg"));
+        assert!(is_picture_name(
+            r"C:\Users\Public\AccountPictures\S-1\x-Image96.jpg"
+        ));
         assert!(is_picture_name(r"C:\a\b.PNG"));
         assert!(is_picture_name(r"C:\a\b.bmp"));
         assert!(!is_picture_name(r"C:\a\b.accountpicture-ms"));
@@ -178,15 +228,31 @@ mod tests {
         // a 4 x 2 picture: the left half red, the right half blue, fully opaque
         let mut img = image::RgbaImage::new(4, 2);
         for (x, _, p) in img.enumerate_pixels_mut() {
-            *p = if x < 2 { image::Rgba([255, 0, 0, 255]) } else { image::Rgba([0, 0, 255, 255]) };
+            *p = if x < 2 {
+                image::Rgba([255, 0, 0, 255])
+            } else {
+                image::Rgba([0, 0, 255, 255])
+            };
         }
         let mut bytes = Vec::new();
-        img.write_to(&mut std::io::Cursor::new(&mut bytes), image::ImageFormat::Png).unwrap();
+        img.write_to(
+            &mut std::io::Cursor::new(&mut bytes),
+            image::ImageFormat::Png,
+        )
+        .unwrap();
         let b = decode_square(&bytes, 2).expect("decodes");
         assert_eq!((b.width, b.height, b.data.len()), (2, 2, 16));
         // the square cut from the middle of 4 x 2 is the 2 x 2 in the middle: one red column and one blue column
-        assert_eq!(&b.data[0..4], [0, 0, 255, 255], "red, as blue-green-red-alpha");
-        assert_eq!(&b.data[4..8], [255, 0, 0, 255], "blue, as blue-green-red-alpha");
+        assert_eq!(
+            &b.data[0..4],
+            [0, 0, 255, 255],
+            "red, as blue-green-red-alpha"
+        );
+        assert_eq!(
+            &b.data[4..8],
+            [255, 0, 0, 255],
+            "blue, as blue-green-red-alpha"
+        );
         assert!(decode_square(b"not a picture", 32).is_none());
         assert!(decode_square(&bytes, 0).is_none());
         assert!(decode_square(&bytes, 5000).is_none());
@@ -204,7 +270,12 @@ mod tests {
         let t = std::time::Instant::now();
         match account_picture(56) {
             Some(b) => {
-                eprintln!("account picture read: {} x {} in {} ms", b.width, b.height, t.elapsed().as_millis());
+                eprintln!(
+                    "account picture read: {} x {} in {} ms",
+                    b.width,
+                    b.height,
+                    t.elapsed().as_millis()
+                );
                 assert_eq!((b.width, b.height, b.data.len()), (56, 56, 56 * 56 * 4));
             }
             None => eprintln!("no account picture ({} sizes listed)", listed_sizes.len()),

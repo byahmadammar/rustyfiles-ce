@@ -76,7 +76,11 @@ impl Tree {
                 let last_a = i + 1 == pa.len();
                 let last_b = i + 1 == pb.len();
                 if last_a != last_b {
-                    return if last_a { std::cmp::Ordering::Greater } else { std::cmp::Ordering::Less };
+                    return if last_a {
+                        std::cmp::Ordering::Greater
+                    } else {
+                        std::cmp::Ordering::Less
+                    };
                 }
                 let c = rf_core::sort::natural_cmp(&pa[i].to_lowercase(), &pb[i].to_lowercase());
                 if c != std::cmp::Ordering::Equal {
@@ -100,7 +104,13 @@ impl Tree {
                 nodes[n].end = Some(nodes.len());
             }
             for d in &dirs[keep..] {
-                nodes.push(Node { name: d.to_string(), depth: stack.len(), files: pos..pos, end: Some(0), bytes: 0 });
+                nodes.push(Node {
+                    name: d.to_string(),
+                    depth: stack.len(),
+                    files: pos..pos,
+                    end: Some(0),
+                    bytes: 0,
+                });
                 stack.push((d.to_string(), nodes.len() - 1));
             }
             let bytes = files[ix].1;
@@ -108,8 +118,17 @@ impl Tree {
                 nodes[*n].files.end = pos + 1;
                 nodes[*n].bytes += bytes;
             }
-            let name = p.last().map(|s| s.to_string()).unwrap_or_else(|| files[ix].0.clone());
-            nodes.push(Node { name, depth: stack.len(), files: pos..pos + 1, end: None, bytes });
+            let name = p
+                .last()
+                .map(|s| s.to_string())
+                .unwrap_or_else(|| files[ix].0.clone());
+            nodes.push(Node {
+                name,
+                depth: stack.len(),
+                files: pos..pos + 1,
+                end: None,
+                bytes,
+            });
         }
         while let Some((_, n)) = stack.pop() {
             nodes[n].end = Some(nodes.len());
@@ -128,13 +147,21 @@ impl Tree {
         while i < nodes.len() && nodes[i].is_folder() {
             open[i] = true;
             let end = nodes[i].end.expect("a folder");
-            let children = (i + 1..end).filter(|&c| nodes[c].depth == nodes[i].depth + 1).count();
+            let children = (i + 1..end)
+                .filter(|&c| nodes[c].depth == nodes[i].depth + 1)
+                .count();
             if children != 1 {
                 break;
             }
             i += 1;
         }
-        Tree { order, nodes, checked, open, sizes: files.iter().map(|f| f.1).collect() }
+        Tree {
+            order,
+            nodes,
+            checked,
+            open,
+            sizes: files.iter().map(|f| f.1).collect(),
+        }
     }
 
     /// The nodes shown, top to bottom: everything not inside a closed folder.
@@ -153,7 +180,10 @@ impl Tree {
 
     pub fn mark(&self, node: usize) -> Mark {
         let r = self.nodes[node].files.clone();
-        let on = self.order[r.clone()].iter().filter(|&&f| self.checked[f]).count();
+        let on = self.order[r.clone()]
+            .iter()
+            .filter(|&&f| self.checked[f])
+            .count();
         if on == 0 {
             Mark::None
         } else if on == r.len() {
@@ -177,12 +207,19 @@ impl Tree {
 
     /// The bytes of the ticked files.
     pub fn chosen_bytes(&self) -> u64 {
-        self.checked.iter().zip(&self.sizes).filter(|(c, _)| **c).map(|(_, b)| *b).sum()
+        self.checked
+            .iter()
+            .zip(&self.sizes)
+            .filter(|(c, _)| **c)
+            .map(|(_, b)| *b)
+            .sum()
     }
 
     /// The ticked files' original indexes, in their original order.
     pub fn chosen(&self) -> Vec<usize> {
-        (0..self.checked.len()).filter(|&i| self.checked[i]).collect()
+        (0..self.checked.len())
+            .filter(|&i| self.checked[i])
+            .collect()
     }
 }
 
@@ -192,13 +229,27 @@ struct Host(Option<(AnyWindowHandle, Entity<ChoiceView>, Option<FocusHandle>)>);
 impl Global for Host {}
 
 /// Opens the choice over `window`. A choice still open there answers "cancelled" first.
-pub fn open(name: String, files: Vec<(String, u64)>, suggested: Vec<usize>, reply: Sender<Option<Vec<usize>>>, window: &mut Window, cx: &mut App) {
+pub fn open(
+    name: String,
+    files: Vec<(String, u64)>,
+    suggested: Vec<usize>,
+    reply: Sender<Option<Vec<usize>>>,
+    window: &mut Window,
+    cx: &mut App,
+) {
     if is_open(window, cx) {
         close(window, cx);
     }
     crate::hover_tip::dismiss(cx);
     let restore = window.focused(cx);
-    let view = cx.new(|cx| ChoiceView { tree: Tree::new(&files, &suggested), name: name.into(), reply: Some(reply), error: None, scroll: UniformListScrollHandle::new(), focus: cx.focus_handle() });
+    let view = cx.new(|cx| ChoiceView {
+        tree: Tree::new(&files, &suggested),
+        name: name.into(),
+        reply: Some(reply),
+        error: None,
+        scroll: UniformListScrollHandle::new(),
+        focus: cx.focus_handle(),
+    });
     let focus = view.read(cx).focus.clone();
     window.focus(&focus, cx);
     cx.set_global(Host(Some((window.window_handle(), view, restore))));
@@ -209,7 +260,9 @@ pub fn open(name: String, files: Vec<(String, u64)>, suggested: Vec<usize>, repl
 /// updated (updating it again there panicked: Escape and Cancel closed rustyfiles). An answer not given by then is "cancelled",
 /// given when the view goes (`Drop`), so the download's thread never waits for ever.
 fn close(window: &mut Window, cx: &mut App) {
-    let Some(Some((_, _, restore))) = cx.try_global::<Host>().map(|h| h.0.clone()) else { return };
+    let Some(Some((_, _, restore))) = cx.try_global::<Host>().map(|h| h.0.clone()) else {
+        return;
+    };
     cx.set_global(Host(None));
     if let Some(f) = restore {
         window.focus(&f, cx);
@@ -224,7 +277,9 @@ pub fn overlay(window: &Window, cx: &App) -> Option<AnyElement> {
 }
 
 pub fn is_open(window: &Window, cx: &App) -> bool {
-    cx.try_global::<Host>().and_then(|h| h.0.as_ref()).is_some_and(|(handle, _, _)| *handle == window.window_handle())
+    cx.try_global::<Host>()
+        .and_then(|h| h.0.as_ref())
+        .is_some_and(|(handle, _, _)| *handle == window.window_handle())
 }
 
 struct ChoiceView {
@@ -254,7 +309,12 @@ impl ChoiceView {
         close(window, cx);
     }
 
-    fn render_rows(&mut self, range: std::ops::Range<usize>, window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
+    fn render_rows(
+        &mut self,
+        range: std::ops::Range<usize>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
         let p = Palette::for_window(window);
         let rows = self.tree.rows();
         let mut out = Vec::new();
@@ -275,8 +335,12 @@ impl ChoiceView {
                 .items_center()
                 .justify_center()
                 .when(on, |d| d.bg(p.accent))
-                .when(mark == Mark::All, |d| d.child(Icon::new(L::Check).size(px(12.)).text_color(p.accent_text)))
-                .when(mark == Mark::Some, |d| d.child(Icon::new(L::Minus).size(px(12.)).text_color(p.accent_text)));
+                .when(mark == Mark::All, |d| {
+                    d.child(Icon::new(L::Check).size(px(12.)).text_color(p.accent_text))
+                })
+                .when(mark == Mark::Some, |d| {
+                    d.child(Icon::new(L::Minus).size(px(12.)).text_color(p.accent_text))
+                });
             let chevron = div()
                 .id(("tc-chev", n))
                 .size(px(18.))
@@ -287,7 +351,15 @@ impl ChoiceView {
                 .rounded(px(4.))
                 .when(folder, |d| {
                     d.hover(|s| s.bg(p.hover))
-                        .child(Icon::new(if open { L::ChevronDown } else { L::ChevronRight }).size(px(14.)).text_color(p.text_secondary))
+                        .child(
+                            Icon::new(if open {
+                                L::ChevronDown
+                            } else {
+                                L::ChevronRight
+                            })
+                            .size(px(14.))
+                            .text_color(p.text_secondary),
+                        )
                         .on_click(cx.listener(move |v, _, _, cx| {
                             cx.stop_propagation();
                             v.tree.open[n] = !v.tree.open[n];
@@ -308,9 +380,26 @@ impl ChoiceView {
                     .hover(|s| s.bg(p.hover))
                     .child(chevron)
                     .child(box_el)
-                    .child(Icon::new(if folder { L::Folder } else { L::File }).size(px(15.)).text_color(if folder { p.accent } else { p.text_secondary }))
-                    .child(div().flex_1().min_w_0().truncate().text_sm().child(node.name.clone()))
-                    .child(div().flex_shrink_0().text_xs().text_color(p.text_secondary).child(rf_core::format::size(node.bytes)))
+                    .child(
+                        Icon::new(if folder { L::Folder } else { L::File })
+                            .size(px(15.))
+                            .text_color(if folder { p.accent } else { p.text_secondary }),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .text_sm()
+                            .child(node.name.clone()),
+                    )
+                    .child(
+                        div()
+                            .flex_shrink_0()
+                            .text_xs()
+                            .text_color(p.text_secondary)
+                            .child(rf_core::format::size(node.bytes)),
+                    )
                     .on_click(cx.listener(move |v, _, _, cx| {
                         v.tree.toggle(n);
                         v.error = None;
@@ -335,10 +424,31 @@ impl Render for ChoiceView {
         let n = self.tree.rows().len();
         let chosen = self.tree.chosen();
         let bytes = self.tree.chosen_bytes();
-        let summary = format!("{} / {} · {}", chosen.len(), self.tree.checked.len(), rf_core::format::size(bytes));
-        let list = uniform_list("tc-list", n, cx.processor(|this, range, window, cx| this.render_rows(range, window, cx))).track_scroll(&self.scroll).flex_1().px_2();
+        let summary = format!(
+            "{} / {} · {}",
+            chosen.len(),
+            self.tree.checked.len(),
+            rf_core::format::size(bytes)
+        );
+        let list = uniform_list(
+            "tc-list",
+            n,
+            cx.processor(|this, range, window, cx| this.render_rows(range, window, cx)),
+        )
+        .track_scroll(&self.scroll)
+        .flex_1()
+        .px_2();
         let small = |id: &'static str, label: SharedString| {
-            div().id(id).px_2().py_1().rounded(theme::RADIUS_SM).text_xs().cursor_pointer().bg(p.hover).hover(|s| s.bg(p.border)).child(label)
+            div()
+                .id(id)
+                .px_2()
+                .py_1()
+                .rounded(theme::RADIUS_SM)
+                .text_xs()
+                .cursor_pointer()
+                .bg(p.hover)
+                .hover(|s| s.bg(p.border))
+                .child(label)
         };
         let button = |id: &'static str, label: SharedString, primary: bool| {
             div()
@@ -348,10 +458,21 @@ impl Render for ChoiceView {
                 .rounded(theme::RADIUS_SM)
                 .text_sm()
                 .cursor_pointer()
-                .when(primary, |d| d.bg(p.accent).text_color(p.accent_text).border_2().border_color(transparent_black()))
+                .when(primary, |d| {
+                    d.bg(p.accent)
+                        .text_color(p.accent_text)
+                        .border_2()
+                        .border_color(transparent_black())
+                })
                 .when(!primary, |d| d.bg(p.hover))
-                .when(primary, |d| d.hover(|s| p.dialog_primary_hover(s)).active(|s| s.bg(p.dialog_colored_button(p.accent, true))))
-                .when(!primary, |d| d.hover(|s| s.bg(p.dialog_button_hover())).active(|s| s.bg(p.dialog_button_pressed())))
+                .when(primary, |d| {
+                    d.hover(|s| p.dialog_primary_hover(s))
+                        .active(|s| s.bg(p.dialog_colored_button(p.accent, true)))
+                })
+                .when(!primary, |d| {
+                    d.hover(|s| s.bg(p.dialog_button_hover()))
+                        .active(|s| s.bg(p.dialog_button_pressed()))
+                })
                 .child(label)
         };
         div()
@@ -364,17 +485,19 @@ impl Render for ChoiceView {
             .bg(hsla(0., 0., 0., 0.35))
             .occlude()
             .track_focus(&self.focus)
-            .capture_key_down(cx.listener(|v, ev: &KeyDownEvent, window, cx| match ev.keystroke.key.as_str() {
-                "escape" => {
-                    cx.stop_propagation();
-                    v.answer(None);
-                    close(window, cx);
+            .capture_key_down(cx.listener(|v, ev: &KeyDownEvent, window, cx| {
+                match ev.keystroke.key.as_str() {
+                    "escape" => {
+                        cx.stop_propagation();
+                        v.answer(None);
+                        close(window, cx);
+                    }
+                    "enter" => {
+                        cx.stop_propagation();
+                        v.download(window, cx);
+                    }
+                    _ => {}
                 }
-                "enter" => {
-                    cx.stop_propagation();
-                    v.download(window, cx);
-                }
-                _ => {}
             }))
             .child(
                 v_flex()
@@ -395,8 +518,19 @@ impl Render for ChoiceView {
                         v_flex()
                             .p_4()
                             .gap_1()
-                            .child(div().text_lg().font_weight(FontWeight::SEMIBOLD).truncate().child(self.name.clone()))
-                            .child(div().text_sm().text_color(p.text_secondary).child(t!("İndirilecek dosyaları seçin"))),
+                            .child(
+                                div()
+                                    .text_lg()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .truncate()
+                                    .child(self.name.clone()),
+                            )
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .text_color(p.text_secondary)
+                                    .child(t!("İndirilecek dosyaları seçin")),
+                            ),
                     )
                     .child(
                         h_flex()
@@ -404,31 +538,60 @@ impl Render for ChoiceView {
                             .pb_2()
                             .gap_2()
                             .items_center()
-                            .child(small("tc-all", t!("Tümünü seç").into()).on_click(cx.listener(|v, _, _, cx| {
-                                v.tree.set_all(true);
-                                v.error = None;
-                                cx.notify();
-                            })))
-                            .child(small("tc-none", t!("Seçimi kaldır").into()).on_click(cx.listener(|v, _, _, cx| {
-                                v.tree.set_all(false);
-                                cx.notify();
-                            })))
+                            .child(
+                                small("tc-all", t!("Tümünü seç").into()).on_click(cx.listener(
+                                    |v, _, _, cx| {
+                                        v.tree.set_all(true);
+                                        v.error = None;
+                                        cx.notify();
+                                    },
+                                )),
+                            )
+                            .child(small("tc-none", t!("Seçimi kaldır").into()).on_click(
+                                cx.listener(|v, _, _, cx| {
+                                    v.tree.set_all(false);
+                                    cx.notify();
+                                }),
+                            ))
                             .child(div().flex_1())
                             .child(div().text_xs().text_color(p.text_secondary).child(summary)),
                     )
-                    .child(div().mx_4().flex_1().min_h_0().flex().flex_col().rounded(theme::RADIUS_SM).border_1().border_color(p.border).bg(p.content_bg).py_1().child(list))
+                    .child(
+                        div()
+                            .mx_4()
+                            .flex_1()
+                            .min_h_0()
+                            .flex()
+                            .flex_col()
+                            .rounded(theme::RADIUS_SM)
+                            .border_1()
+                            .border_color(p.border)
+                            .bg(p.content_bg)
+                            .py_1()
+                            .child(list),
+                    )
                     .child(
                         h_flex()
                             .p_4()
                             .gap_2()
                             .items_center()
-                            .children(self.error.clone().map(|e| div().flex_1().text_sm().text_color(p.danger).child(e)))
+                            .children(
+                                self.error.clone().map(|e| {
+                                    div().flex_1().text_sm().text_color(p.danger).child(e)
+                                }),
+                            )
                             .when(self.error.is_none(), |d| d.child(div().flex_1()))
-                            .child(button("tc-cancel", t!("İptal").into(), false).on_click(cx.listener(|v, _, window, cx| {
-                                v.answer(None);
-                                close(window, cx);
-                            })))
-                            .child(button("tc-download", t!("İndir").into(), true).on_click(cx.listener(|v, _, window, cx| v.download(window, cx)))),
+                            .child(button("tc-cancel", t!("İptal").into(), false).on_click(
+                                cx.listener(|v, _, window, cx| {
+                                    v.answer(None);
+                                    close(window, cx);
+                                }),
+                            ))
+                            .child(
+                                button("tc-download", t!("İndir").into(), true).on_click(
+                                    cx.listener(|v, _, window, cx| v.download(window, cx)),
+                                ),
+                            ),
                     ),
             )
     }
@@ -443,16 +606,35 @@ mod tests {
     }
 
     fn names(t: &Tree) -> Vec<String> {
-        t.rows().iter().map(|&n| format!("{}{}", "  ".repeat(t.nodes[n].depth), t.nodes[n].name)).collect()
+        t.rows()
+            .iter()
+            .map(|&n| format!("{}{}", "  ".repeat(t.nodes[n].depth), t.nodes[n].name))
+            .collect()
     }
 
     /// HyperDownload issue 4: the files as folders, folders first, natural order.
     #[test]
     fn a_torrents_files_become_a_tree() {
-        let f = files(&["Show/S01/E10.mkv", "Show/S01/E2.mkv", "Show/readme.txt", "Show/S02/E1.mkv"]);
+        let f = files(&[
+            "Show/S01/E10.mkv",
+            "Show/S01/E2.mkv",
+            "Show/readme.txt",
+            "Show/S02/E1.mkv",
+        ]);
         let mut t = Tree::new(&f, &[0, 1, 2, 3]);
         t.open.iter_mut().for_each(|o| *o = true);
-        assert_eq!(names(&t), ["Show", "  S01", "    E2.mkv", "    E10.mkv", "  S02", "    E1.mkv", "  readme.txt"]);
+        assert_eq!(
+            names(&t),
+            [
+                "Show",
+                "  S01",
+                "    E2.mkv",
+                "    E10.mkv",
+                "  S02",
+                "    E1.mkv",
+                "  readme.txt"
+            ]
+        );
         // the folder's size is its files'
         assert_eq!(t.nodes[0].bytes, 40);
     }
@@ -461,7 +643,11 @@ mod tests {
     fn a_folder_opens_down_to_where_it_branches_and_hides_its_rows_when_closed() {
         let f = files(&["Show/S01/E1.mkv", "Show/S02/E1.mkv"]);
         let mut t = Tree::new(&f, &[]);
-        assert_eq!(names(&t), ["Show", "  S01", "  S02"], "the single top folder is open, the season folders closed");
+        assert_eq!(
+            names(&t),
+            ["Show", "  S01", "  S02"],
+            "the single top folder is open, the season folders closed"
+        );
         t.open[0] = false;
         assert_eq!(names(&t), ["Show"]);
     }
@@ -485,7 +671,15 @@ mod tests {
     /// Several folders at the top: all closed, all in view (the first one used to be open, the others far below it).
     #[test]
     fn several_things_at_the_top_start_closed() {
-        let t = Tree::new(&files(&["Extras/a.jpg", "Extras/b.jpg", "Season 1/e1.mkv", "readme.txt"]), &[]);
+        let t = Tree::new(
+            &files(&[
+                "Extras/a.jpg",
+                "Extras/b.jpg",
+                "Season 1/e1.mkv",
+                "readme.txt",
+            ]),
+            &[],
+        );
         assert_eq!(names(&t), ["Extras", "Season 1", "readme.txt"]);
     }
 
@@ -500,14 +694,20 @@ mod tests {
     /// The point of it: a big torrent is built at once (the list draws only what is on the screen).
     #[test]
     fn ten_thousand_files_are_quick() {
-        let paths: Vec<String> = (0..10_000).map(|i| format!("Big/part{}/file{i}.bin", i / 100)).collect();
+        let paths: Vec<String> = (0..10_000)
+            .map(|i| format!("Big/part{}/file{i}.bin", i / 100))
+            .collect();
         let f: Vec<(String, u64)> = paths.iter().map(|p| (p.clone(), 1)).collect();
         let t0 = std::time::Instant::now();
         let mut t = Tree::new(&f, &(0..10_000).collect::<Vec<_>>());
         t.toggle(0);
         let _ = t.rows();
         let _ = t.chosen_bytes();
-        assert!(t0.elapsed() < std::time::Duration::from_millis(500), "{:?}", t0.elapsed());
+        assert!(
+            t0.elapsed() < std::time::Duration::from_millis(500),
+            "{:?}",
+            t0.elapsed()
+        );
         assert_eq!(t.chosen().len(), 0);
     }
 }

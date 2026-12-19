@@ -15,7 +15,10 @@ use std::time::{Duration, Instant};
 
 use futures::StreamExt as _;
 use futures::channel::mpsc;
-use rf_core::navtree::{Change, DirItem, ListFailure, LoadRequest, NavTree, NodeId, RootKind, RootSpec, Row, RowKind, SLOW_LOAD_MS, TreeFilter, TreeKey, norm, scroll_goal, visible_range};
+use rf_core::navtree::{
+    Change, DirItem, ListFailure, LoadRequest, NavTree, NodeId, RootKind, RootSpec, Row, RowKind,
+    SLOW_LOAD_MS, TreeFilter, TreeKey, norm, scroll_goal, visible_range,
+};
 use rf_win::DriveKind;
 use rf_win::listing::ListError;
 use rf_win::watch::DirWatch;
@@ -82,7 +85,11 @@ pub(crate) fn bar_thumb(x: f32, most: f32, width: f32) -> (f32, f32) {
 /// The other way round: where the tree stands when the thumb's left edge is `left` pixels into a track `track` pixels wide.
 pub(crate) fn bar_slide(left: f32, track: f32, most: f32, width: f32) -> f32 {
     let room = track * (1.0 - bar_thumb(0.0, most, width).1);
-    if room <= 0.0 { 0.0 } else { most * (left / room).clamp(0.0, 1.0) }
+    if room <= 0.0 {
+        0.0
+    } else {
+        most * (left / room).clamp(0.0, 1.0)
+    }
 }
 
 /// The tree's place sideways: how far it is moved to the left, and the slide that takes it there.
@@ -94,13 +101,26 @@ struct Slide {
 }
 
 impl Slide {
-    const REST: Slide = Slide { from: 0.0, to: 0.0, since: None };
+    const REST: Slide = Slide {
+        from: 0.0,
+        to: 0.0,
+        since: None,
+    };
 
     /// Where the tree is now, and whether it is still on its way.
     fn at(&self, now: Instant) -> (f32, bool) {
-        let Some(since) = self.since else { return (self.to, false) };
+        let Some(since) = self.since else {
+            return (self.to, false);
+        };
         let x = now.saturating_duration_since(since).as_secs_f32() * 1000.0 / SLIDE_MS;
-        if x >= 1.0 { (self.to, false) } else { (self.from + (self.to - self.from) * rf_win::dock::spring::curve_with(x, 0.0), true) }
+        if x >= 1.0 {
+            (self.to, false)
+        } else {
+            (
+                self.from + (self.to - self.from) * rf_win::dock::spring::curve_with(x, 0.0),
+                true,
+            )
+        }
     }
 
     /// Sends it to `to`: from where it is at this moment (a slide that is turned around does not jump), or at once.
@@ -108,7 +128,11 @@ impl Slide {
         if (to - self.to).abs() < 0.5 {
             return;
         }
-        *self = Slide { from: self.at(now).0, to, since: animated.then_some(now) };
+        *self = Slide {
+            from: self.at(now).0,
+            to,
+            since: animated.then_some(now),
+        };
     }
 }
 /// How long a slow listing's spinner pulses (three pulses), then it stands still: a listing that hangs (an offline share) must not
@@ -242,7 +266,11 @@ struct TreeBarDrag;
 
 impl Holder {
     pub(super) fn scroll_handle(&self) -> &ScrollHandle {
-        if self.in_peek { &self.peek_scroll } else { &self.scroll }
+        if self.in_peek {
+            &self.peek_scroll
+        } else {
+            &self.scroll
+        }
     }
 
     pub(super) fn view(&self) -> Option<Entity<SidebarTree>> {
@@ -287,8 +315,14 @@ fn read_changes(dir: &Path, names: Vec<String>) -> Result<Vec<Change>, ListError
         .into_iter()
         .map(|n| {
             rf_win::stat_entry(dir, &n).map(|e| match e {
-                Some(e) if e.is_dir() => Change { name: e.name.to_string(), item: Some(dir_item(&e)) },
-                _ => Change { name: n, item: None },
+                Some(e) if e.is_dir() => Change {
+                    name: e.name.to_string(),
+                    item: Some(dir_item(&e)),
+                },
+                _ => Change {
+                    name: n,
+                    item: None,
+                },
             })
         })
         .collect()
@@ -319,7 +353,11 @@ fn root_icon_names(kind: RootKind) -> &'static [&'static str] {
     match kind {
         RootKind::Profile => &["user-home", "folder-home"],
         RootKind::Fixed => &["drive-harddisk", "drive-harddisk-system"],
-        RootKind::Removable => &["drive-removable-media", "drive-harddisk-usb", "drive-harddisk"],
+        RootKind::Removable => &[
+            "drive-removable-media",
+            "drive-harddisk-usb",
+            "drive-harddisk",
+        ],
         RootKind::External => &["drive-harddisk-usb", "drive-harddisk"],
         RootKind::Network => &["network-server", "folder-remote"],
         RootKind::Optical => &["drive-optical", "drive-cdrom"],
@@ -327,7 +365,12 @@ fn root_icon_names(kind: RootKind) -> &'static [&'static str] {
 }
 
 impl SidebarTree {
-    fn new(places: Entity<Places>, images: Entity<crate::image_cache::ImageCache>, scroll: ScrollHandle, cx: &mut Context<Self>) -> Self {
+    fn new(
+        places: Entity<Places>,
+        images: Entity<crate::image_cache::ImageCache>,
+        scroll: ScrollHandle,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let (tx, mut rx) = mpsc::unbounded::<Msg>();
         let task = cx.spawn(async move |this, cx| {
             while let Some(msg) = rx.next().await {
@@ -388,14 +431,29 @@ impl SidebarTree {
         }
         let mut specs = Vec::new();
         if let Some(home) = self.home.clone() {
-            specs.push(RootSpec { label: rf_core::history::display_name(&home), path: home, kind: RootKind::Profile });
+            specs.push(RootSpec {
+                label: rf_core::history::display_name(&home),
+                path: home,
+                kind: RootKind::Profile,
+            });
         }
         for d in &places.drives {
             // (an external hard disk is a fixed disk to Windows; it gets the eject button all the same, discussion 762)
-            let kind = if d.external { RootKind::External } else { root_kind(d.kind) };
-            specs.push(RootSpec { path: d.root.clone(), label: crate::places::drive_name(d), kind });
+            let kind = if d.external {
+                RootKind::External
+            } else {
+                root_kind(d.kind)
+            };
+            specs.push(RootSpec {
+                path: d.root.clone(),
+                label: crate::places::drive_name(d),
+                kind,
+            });
         }
-        let key: Vec<(PathBuf, String, RootKind)> = specs.iter().map(|s| (s.path.clone(), s.label.clone(), s.kind)).collect();
+        let key: Vec<(PathBuf, String, RootKind)> = specs
+            .iter()
+            .map(|s| (s.path.clone(), s.label.clone(), s.kind))
+            .collect();
         if key == self.last_roots {
             return;
         }
@@ -406,20 +464,35 @@ impl SidebarTree {
     }
 
     /// Called by the window at every frame the section is drawn: the settings that shape the tree and the open folder.
-    pub fn sync(&mut self, cur: Option<&Path>, home: bool, shown_elsewhere: bool, lens: Option<(u64, isize)>, cx: &mut Context<Self>) {
+    pub fn sync(
+        &mut self,
+        cur: Option<&Path>,
+        home: bool,
+        shown_elsewhere: bool,
+        lens: Option<(u64, isize)>,
+        cx: &mut Context<Self>,
+    ) {
         if self.shown_elsewhere != shown_elsewhere || self.lens != lens {
             self.shown_elsewhere = shown_elsewhere;
             self.lens = lens;
             cx.notify();
         }
         // Home is no folder, so the follow step has no row to scroll to and the sidebar stayed where the last folder had left it
-        if scroll_to_top_for_home(self.was_home, home, cx.global::<crate::settings::Settings>().sidebar_tree_follow) {
+        if scroll_to_top_for_home(
+            self.was_home,
+            home,
+            cx.global::<crate::settings::Settings>().sidebar_tree_follow,
+        ) {
             self.to_top = true;
             cx.notify();
         }
         self.was_home = home;
         let s = cx.global::<crate::settings::Settings>();
-        let filter = TreeFilter { show_hidden: s.show_hidden, show_system: s.show_system_files, dot_hidden: !s.show_dot_files };
+        let filter = TreeFilter {
+            show_hidden: s.show_hidden,
+            show_system: s.show_system_files,
+            dot_hidden: !s.show_dot_files,
+        };
         // (a place the sidebar already shows selected, a pinned Desktop, is not opened in the tree as well: Discord, 2026-11-29, a click
         // on the pinned Desktop unfolded the whole user folder below)
         let follow = s.sidebar_tree_follow && !shown_elsewhere;
@@ -459,14 +532,21 @@ impl SidebarTree {
         if self.model.any_loading() {
             // wake up once the first listing has taken long enough to show the spinner
             cx.spawn(async move |this, cx| {
-                cx.background_executor().timer(Duration::from_millis(SLOW_LOAD_MS + 30)).await;
+                cx.background_executor()
+                    .timer(Duration::from_millis(SLOW_LOAD_MS + 30))
+                    .await;
                 let _ = this.update(cx, |_, cx| cx.notify());
             })
             .detach();
         }
     }
 
-    fn finish_load(&mut self, req: LoadRequest, result: Result<Vec<DirItem>, ListFailure>, cx: &mut Context<Self>) {
+    fn finish_load(
+        &mut self,
+        req: LoadRequest,
+        result: Result<Vec<DirItem>, ListFailure>,
+        cx: &mut Context<Self>,
+    ) {
         let more = self.model.apply_listing(&req, result, self.now());
         self.start_loads(more, cx);
         self.after_change(cx);
@@ -496,7 +576,12 @@ impl SidebarTree {
 
     /// One watcher per open folder (never more than the model allows), none for closed ones.
     fn sync_watchers(&mut self, cx: &mut Context<Self>) {
-        let want: HashMap<String, PathBuf> = self.model.watch_set().into_iter().map(|p| (norm(&p), p)).collect();
+        let want: HashMap<String, PathBuf> = self
+            .model
+            .watch_set()
+            .into_iter()
+            .map(|p| (norm(&p), p))
+            .collect();
         self.watchers.retain(|k, _| want.contains_key(k));
         self.pending_watch.retain(|k| want.contains_key(k));
         self.wanted = want.keys().cloned().collect();
@@ -545,7 +630,9 @@ impl SidebarTree {
     }
 
     fn click_row(&mut self, id: NodeId, ctrl: bool, cx: &mut Context<Self>) {
-        let Some(path) = self.model.path_of(id).map(Path::to_path_buf) else { return };
+        let Some(path) = self.model.path_of(id).map(Path::to_path_buf) else {
+            return;
+        };
         if ctrl {
             self.model.set_cursor(id);
             cx.emit(TreeEvent::OpenTab(path, false));
@@ -611,7 +698,12 @@ impl SidebarTree {
         }
         if key == "menu" || (key == "f10" && m.shift) {
             if let Some(row) = self.model.cursor_row()
-                && let Some(path) = self.model.rows().get(row).and_then(|r| self.model.path_of(r.id)).map(Path::to_path_buf)
+                && let Some(path) = self
+                    .model
+                    .rows()
+                    .get(row)
+                    .and_then(|r| self.model.path_of(r.id))
+                    .map(Path::to_path_buf)
             {
                 cx.stop_propagation();
                 cx.emit(TreeEvent::KeyMenu(path, self.row_anchor(row)));
@@ -644,7 +736,10 @@ impl SidebarTree {
         if let Some(ch) = typed
             && !ch.is_empty()
             && ch.chars().all(|c| !c.is_control() && !c.is_whitespace())
-            && !matches!(key, "up" | "down" | "left" | "right" | "home" | "end" | "enter" | "escape" | "tab")
+            && !matches!(
+                key,
+                "up" | "down" | "left" | "right" | "home" | "end" | "enter" | "escape" | "tab"
+            )
         {
             cx.stop_propagation();
             let now = self.now();
@@ -655,11 +750,19 @@ impl SidebarTree {
                 .filter(|r| r.kind == rf_core::navtree::RowKind::Node)
                 .map(|r| (r.id, self.model.info(r, now).label.to_string()))
                 .collect();
-            let cursor = self.model.cursor_row().and_then(|i| self.model.rows().get(i)).map(|r| r.id);
+            let cursor = self
+                .model
+                .cursor_row()
+                .and_then(|i| self.model.rows().get(i))
+                .map(|r| r.id);
             if let Some(id) = self.typed.key(ch, now, &items, cursor.as_ref()) {
                 self.model.set_cursor(id);
                 if let Some(row) = self.model.cursor_row() {
-                    self.goal = Some(Goal { row, centre: false, tries: 2 });
+                    self.goal = Some(Goal {
+                        row,
+                        centre: false,
+                        tries: 2,
+                    });
                 }
                 cx.notify();
             }
@@ -690,7 +793,12 @@ impl SidebarTree {
     /// Asks the window to rename the folder under the keyboard's row (a drive's root has no name to change: the window ignores it).
     fn rename_cursor(&mut self, cx: &mut Context<Self>) {
         if let Some(row) = self.model.cursor_row()
-            && let Some(path) = self.model.rows().get(row).and_then(|r| self.model.path_of(r.id)).map(Path::to_path_buf)
+            && let Some(path) = self
+                .model
+                .rows()
+                .get(row)
+                .and_then(|r| self.model.path_of(r.id))
+                .map(Path::to_path_buf)
         {
             cx.emit(TreeEvent::Rename(path));
         }
@@ -711,7 +819,11 @@ impl SidebarTree {
         {
             self.model.set_cursor(id);
         }
-        self.goal = Some(Goal { row, centre: false, tries: 2 });
+        self.goal = Some(Goal {
+            row,
+            centre: false,
+            tries: 2,
+        });
         cx.notify();
     }
 
@@ -719,7 +831,11 @@ impl SidebarTree {
         let r = self.model.key(k, self.now());
         self.start_loads(r.loads, cx);
         if let Some(row) = r.cursor_row {
-            self.goal = Some(Goal { row, centre: false, tries: 2 });
+            self.goal = Some(Goal {
+                row,
+                centre: false,
+                tries: 2,
+            });
         }
         if let Some((id, path)) = r.navigate {
             self.select(id, path, cx);
@@ -736,7 +852,11 @@ impl SidebarTree {
         let most = sideways_most(self.deepest.1, self.tree_w.get());
         let to = (self.slide.to + dx).clamp(0.0, most);
         if (to - self.slide.to).abs() > 0.01 {
-            self.slide = Slide { from: to, to, since: None };
+            self.slide = Slide {
+                from: to,
+                to,
+                since: None,
+            };
             cx.notify();
         }
         most > 0.0
@@ -747,7 +867,13 @@ impl SidebarTree {
     fn sideways_state(&self) -> Option<(f32, f32, f32)> {
         let width = self.tree_w.get();
         let most = sideways_most(self.deepest.1, width);
-        (most > 0.5).then(|| (self.slide.at(Instant::now()).0.clamp(0.0, most), most, width))
+        (most > 0.5).then(|| {
+            (
+                self.slide.at(Instant::now()).0.clamp(0.0, most),
+                most,
+                width,
+            )
+        })
     }
 
     /// The bar's thumb was put `left` pixels into its track (a drag, a click on the track): the tree goes there at once.
@@ -756,7 +882,11 @@ impl SidebarTree {
         let most = sideways_most(self.deepest.1, width);
         let to = bar_slide(left, track, most, width);
         if (to - self.slide.to).abs() > 0.01 || self.slide.since.is_some() {
-            self.slide = Slide { from: to, to, since: None };
+            self.slide = Slide {
+                from: to,
+                to,
+                since: None,
+            };
             cx.notify();
         }
     }
@@ -771,7 +901,11 @@ impl SidebarTree {
         let rows = self.model.rows();
         let at_row = |i: usize| rows.get(i).map(|r| (r.id, r.depth));
         let marked = mark.and_then(|(i, _)| at_row(i));
-        let cursor = if focused { self.model.cursor_row().and_then(at_row) } else { None };
+        let cursor = if focused {
+            self.model.cursor_row().and_then(at_row)
+        } else {
+            None
+        };
         if rows.len() != self.deepest.0 {
             self.deepest = (rows.len(), rows.iter().map(|r| r.depth).max().unwrap_or(0));
         }
@@ -807,8 +941,14 @@ impl SidebarTree {
     /// Where a menu for a row opens when it comes from the keyboard: under the row, kept inside the sidebar's visible part.
     fn row_anchor(&self, row: usize) -> Point<Pixels> {
         let b = self.scroll.bounds();
-        let top = f32::from(b.origin.y) + f32::from(self.scroll.offset().y) + self.tree_top.get() + row as f32 * self.row_h;
-        let y = (top + self.row_h).clamp(f32::from(b.origin.y) + self.row_h, f32::from(b.origin.y + b.size.height).max(f32::from(b.origin.y) + self.row_h));
+        let top = f32::from(b.origin.y)
+            + f32::from(self.scroll.offset().y)
+            + self.tree_top.get()
+            + row as f32 * self.row_h;
+        let y = (top + self.row_h).clamp(
+            f32::from(b.origin.y) + self.row_h,
+            f32::from(b.origin.y + b.size.height).max(f32::from(b.origin.y) + self.row_h),
+        );
         point(b.origin.x + px(40.), px(y))
     }
 
@@ -824,9 +964,13 @@ impl SidebarTree {
         let row_top = self.tree_top.get() + goal.row as f32 * self.row_h;
         let want = scroll_goal(cur, view_h, row_top, self.row_h, goal.centre);
         if (want - cur).abs() > 0.5 {
-            self.scroll.set_offset(point(self.scroll.offset().x, px(-want)));
+            self.scroll
+                .set_offset(point(self.scroll.offset().x, px(-want)));
         }
-        self.goal = (goal.tries > 1).then_some(Goal { tries: goal.tries - 1, ..goal });
+        self.goal = (goal.tries > 1).then_some(Goal {
+            tries: goal.tries - 1,
+            ..goal
+        });
         if self.goal.is_some() {
             cx.notify();
         }
@@ -844,8 +988,20 @@ impl SidebarTree {
         }
     }
 
-    fn render_row(&self, ix: usize, row: Row, frame: &Frame, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
-        let Frame { mark, focused, now, aside } = *frame;
+    fn render_row(
+        &self,
+        ix: usize,
+        row: Row,
+        frame: &Frame,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let Frame {
+            mark,
+            focused,
+            now,
+            aside,
+        } = *frame;
         let mut info = self.model.info(&row, now);
         let is_open = info.selected;
         // (one selected row in the whole sidebar: see `shown_elsewhere`)
@@ -858,7 +1014,11 @@ impl SidebarTree {
         let cut = lead.min(0.);
         let deep = row.depth > TOOLTIP_PAST_LEVEL;
         if row.kind == RowKind::Error {
-            let text = if info.not_found { t!("Klasör bulunamadı").to_string() } else { format!("{}: {}", t!("Açılamadı"), info.error.unwrap_or_default()) };
+            let text = if info.not_found {
+                t!("Klasör bulunamadı").to_string()
+            } else {
+                format!("{}: {}", t!("Açılamadı"), info.error.unwrap_or_default())
+            };
             return h_flex()
                 .id(("tree-err", id as usize))
                 .h(px(self.row_h))
@@ -872,7 +1032,15 @@ impl SidebarTree {
                 .text_color(p.text_tertiary)
                 .hover(|s| s.bg(p.hover))
                 .child(Icon::new(L::TriangleAlert).size(px(12.)).flex_shrink_0())
-                .child(div().flex_1().min_w_0().overflow_hidden().text_ellipsis().whitespace_nowrap().child(text))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .overflow_hidden()
+                        .text_ellipsis()
+                        .whitespace_nowrap()
+                        .child(text),
+                )
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.retry(id, cx)))
                 .into_any_element();
         }
@@ -881,10 +1049,27 @@ impl SidebarTree {
         // the open folder's branch is closed (or it is not listed): the closest open folder above it carries a quieter mark
         let covers = !selected && mark == Some((ix, false));
         let cursor = info.cursor && focused;
-        let (expanded, can_expand, root, hidden, slow) = (info.expanded, info.can_expand, info.root, info.hidden, info.slow);
-        let freedesktop = matches!(crate::settings::icon_theme(), crate::settings::IconThemePref::Freedesktop);
+        let (expanded, can_expand, root, hidden, slow) = (
+            info.expanded,
+            info.can_expand,
+            info.root,
+            info.hidden,
+            info.slow,
+        );
+        let freedesktop = matches!(
+            crate::settings::icon_theme(),
+            crate::settings::IconThemePref::Freedesktop
+        );
         let req_px = crate::image_cache::ICON_PX;
-        let (dir, name) = (info.path.parent().unwrap_or_else(|| std::path::Path::new("")), info.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default());
+        let (dir, name) = (
+            info.path
+                .parent()
+                .unwrap_or_else(|| std::path::Path::new("")),
+            info.path
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default(),
+        );
         let e = rf_core::Entry::new(&name, rf_core::EntryKind::Dir, 0, 0, 0, 0x10 | 0x1);
         // Pack lookup (including `desktop.ini`) runs on a worker. The shell call stays the native path when no pack is active.
         let folder_picture = if freedesktop {
@@ -895,24 +1080,40 @@ impl SidebarTree {
             if root.is_none() {
                 names.extend_from_slice(crate::icon_theme::FOLDER_NAMES);
             }
-            match self.images.update(cx, |c, cx| c.themed_or_native_picture(dir, &e, &names, req_px, false, cx)) {
+            match self.images.update(cx, |c, cx| {
+                c.themed_or_native_picture(dir, &e, &names, req_px, false, cx)
+            }) {
                 crate::image_cache::PackPicture::Ready(im) => Some(im),
                 _ => None,
             }
-        } else if (info.own_icon || crate::image_cache::folder_icon_given(info.path)) && root.is_none() {
+        } else if (info.own_icon || crate::image_cache::folder_icon_given(info.path))
+            && root.is_none()
+        {
             // (only a folder whose desktop.ini names a picture: issue 225; one given its first icon since it was listed: issue 349)
-            self.images.update(cx, |c, cx| if c.folder_names_icon(info.path, cx) { c.icon(dir, &e, cx) } else { None })
+            self.images.update(cx, |c, cx| {
+                if c.folder_names_icon(info.path, cx) {
+                    c.icon(dir, &e, cx)
+                } else {
+                    None
+                }
+            })
         } else {
             None
         };
-        let tag_dot = info.path.parent().and_then(|_| crate::tags::first_color(info.path, cx));
+        let tag_dot = info
+            .path
+            .parent()
+            .and_then(|_| crate::tags::first_color(info.path, cx));
         // Windows' own pictures for the roots: the Explorer look's, or the other look's with its switch on (issue 1211)
         let windows_icons = {
             let s = cx.global::<crate::settings::Settings>();
             s.windows_file_explorer_theme || s.sidebar_windows_icons
         };
         let root_drive_icon = (windows_icons
-            && matches!(root, Some(RootKind::Fixed | RootKind::Removable | RootKind::Network | RootKind::Optical)))
+            && matches!(
+                root,
+                Some(RootKind::Fixed | RootKind::Removable | RootKind::Network | RootKind::Optical)
+            ))
         .then(|| {
             self.images.update(cx, |images, cx| {
                 images.shell_icon_ui(&info.path.to_string_lossy(), 16, cx)
@@ -925,18 +1126,37 @@ impl SidebarTree {
             Some(_) => p.text_secondary,
             None => theme::kind_color(crate::icons::Category::Folder, p.dark),
         };
-        let icon_color = if hidden { icon_color.opacity(0.55) } else { icon_color };
+        let icon_color = if hidden {
+            icon_color.opacity(0.55)
+        } else {
+            icon_color
+        };
         let chevron: AnyElement = if slow {
             // the first listing is taking long: a quiet pulse where the chevron goes
             div()
-                .child(Icon::new(L::LoaderCircle).size(px(12.)).text_color(p.text_tertiary))
-                .with_animation(("tree-wait", id as usize), Animation::new(Duration::from_millis(WAIT_PULSE_MS)), |el, t| {
-                    let t = (t * 3.).fract();
-                    el.opacity(0.35 + 0.65 * (1. - (2. * t - 1.).abs()))
-                })
+                .child(
+                    Icon::new(L::LoaderCircle)
+                        .size(px(12.))
+                        .text_color(p.text_tertiary),
+                )
+                .with_animation(
+                    ("tree-wait", id as usize),
+                    Animation::new(Duration::from_millis(WAIT_PULSE_MS)),
+                    |el, t| {
+                        let t = (t * 3.).fract();
+                        el.opacity(0.35 + 0.65 * (1. - (2. * t - 1.).abs()))
+                    },
+                )
                 .into_any_element()
         } else if can_expand {
-            Icon::new(if expanded { L::ChevronDown } else { L::ChevronRight }).size(px(12.)).text_color(p.text_tertiary).into_any_element()
+            Icon::new(if expanded {
+                L::ChevronDown
+            } else {
+                L::ChevronRight
+            })
+            .size(px(12.))
+            .text_color(p.text_tertiary)
+            .into_any_element()
         } else {
             div().into_any_element()
         };
@@ -944,9 +1164,17 @@ impl SidebarTree {
         let (drop_bg, drop_border) = (p.selection, p.accent);
         let full_name = deep.then(|| SharedString::from(crate::rtl::display_text(&info.label)));
         // a USB stick's or a disc's root: "Güvenle çıkar" at the row's end, as in Explorer's navigation pane
-        let eject_letter = matches!(root, Some(RootKind::Removable | RootKind::Optical | RootKind::External))
-            .then(|| info.path.to_str().and_then(|s| s.chars().next()).filter(|c| c.is_ascii_alphabetic()))
-            .flatten();
+        let eject_letter = matches!(
+            root,
+            Some(RootKind::Removable | RootKind::Optical | RootKind::External)
+        )
+        .then(|| {
+            info.path
+                .to_str()
+                .and_then(|s| s.chars().next())
+                .filter(|c| c.is_ascii_alphabetic())
+        })
+        .flatten();
         let eject_hover = p.pressed;
         let row_h = self.row_h;
         h_flex()
@@ -967,16 +1195,28 @@ impl SidebarTree {
             .text_sm()
             .relative()
             .when(cut < 0., |d| d.overflow_hidden())
-            .when(selected && lens.is_none(), |d| d.bg(p.selection).child(theme::selection_pill(p)))
+            .when(selected && lens.is_none(), |d| {
+                d.bg(p.selection).child(theme::selection_pill(p))
+            })
             .when_some(lens, |d, (key, hwnd)| {
                 // (while the row moves with a scroll the scene paints the pill itself: the engine's lens would trail the row)
-                let moving = crate::glass::lens_phase(hwnd, crate::glass::SLOT_SIDEBAR) != crate::glass::LensPhase::Rest;
-                d.when(moving, |d| d.child(crate::glass::lens_stand_in(p.dark, row_h))).child(crate::glass::lens_probe(crate::glass::SLOT_SIDEBAR, key))
+                let moving = crate::glass::lens_phase(hwnd, crate::glass::SLOT_SIDEBAR)
+                    != crate::glass::LensPhase::Rest;
+                d.when(moving, |d| {
+                    d.child(crate::glass::lens_stand_in(p.dark, row_h))
+                })
+                .child(crate::glass::lens_probe(crate::glass::SLOT_SIDEBAR, key))
             })
             .when(covers, |d| d.bg(p.hover))
             .when(cursor && !selected, |d| d.bg(p.pressed))
-            .when(!selected && !covers && !cursor, |d| d.hover(|s| s.bg(p.hover)))
-            .when_some(full_name, |d, name| d.tooltip(move |w, cx| gpui_kit::component::tooltip::Tooltip::new(name.clone()).build(w, cx)))
+            .when(!selected && !covers && !cursor, |d| {
+                d.hover(|s| s.bg(p.hover))
+            })
+            .when_some(full_name, |d, name| {
+                d.tooltip(move |w, cx| {
+                    gpui_kit::component::tooltip::Tooltip::new(name.clone()).build(w, cx)
+                })
+            })
             .child(
                 div()
                     .id(("tree-chev", id as usize))
@@ -1010,7 +1250,9 @@ impl SidebarTree {
                             .text_color(icon_color)
                             .into_any_element(),
                     })
-                    .when_some(tag_dot, |d, c| d.child(crate::tags::corner_dot(c, p.card_bg))),
+                    .when_some(tag_dot, |d, c| {
+                        d.child(crate::tags::corner_dot(c, p.card_bg))
+                    }),
             )
             .child(
                 div()
@@ -1033,12 +1275,21 @@ impl SidebarTree {
                         .justify_center()
                         .rounded(theme::RADIUS_SM)
                         .hover(move |s| s.bg(eject_hover))
-                        .tooltip(|w, cx| gpui_kit::component::tooltip::Tooltip::new(crate::i18n::t("Güvenle çıkar")).build(w, cx))
+                        .tooltip(|w, cx| {
+                            gpui_kit::component::tooltip::Tooltip::new(crate::i18n::t(
+                                "Güvenle çıkar",
+                            ))
+                            .build(w, cx)
+                        })
                         .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
                             cx.stop_propagation();
                             cx.emit(TreeEvent::Eject(letter));
                         }))
-                        .child(Icon::new(L::Eject).size(px(14.)).text_color(p.text_tertiary)),
+                        .child(
+                            Icon::new(L::Eject)
+                                .size(px(14.))
+                                .text_color(p.text_tertiary),
+                        ),
                 )
             })
             .on_click(cx.listener(move |this, ev: &ClickEvent, window, cx| {
@@ -1073,7 +1324,11 @@ impl SidebarTree {
             // files and folders dropped here go into this folder, exactly as on any other sidebar row
             .drag_over::<ExternalPaths>({
                 let cue_dir = drop_dir.clone();
-                move |s, _, _, cx| s.bg(crate::spring_load::cue(&cue_dir, drop_bg, drop_border, cx)).border_1().border_color(drop_border)
+                move |s, _, _, cx| {
+                    s.bg(crate::spring_load::cue(&cue_dir, drop_bg, drop_border, cx))
+                        .border_1()
+                        .border_color(drop_border)
+                }
             })
             .on_drag_move::<ExternalPaths>(crate::folder_view::drop_effect_over(drop_dir.clone()))
             // files held over a folder of the tree open it, as a click on it does
@@ -1083,7 +1338,8 @@ impl SidebarTree {
                     let open = {
                         let (tree, dir) = (tree.clone(), dir.clone());
                         move |_: &mut Window, cx: &mut App| {
-                            let _ = tree.update(cx, |_, cx| cx.emit(TreeEvent::Navigate(dir.clone())));
+                            let _ =
+                                tree.update(cx, |_, cx| cx.emit(TreeEvent::Navigate(dir.clone())));
                         }
                     };
                     let inside = ev.bounds.contains(&ev.event.position) && !is_open;
@@ -1098,7 +1354,14 @@ impl SidebarTree {
 impl Render for SidebarTree {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = Palette::for_window(window);
-        self.row_h = if cx.global::<crate::settings::Settings>().sidebar_extra_compact { 22. } else { ROW_H };
+        self.row_h = if cx
+            .global::<crate::settings::Settings>()
+            .sidebar_extra_compact
+        {
+            22.
+        } else {
+            ROW_H
+        };
         let now = self.now();
         if let Some(row) = self.model.take_scroll_target() {
             // The sidebar is never scrolled under the pointer: a click on a pinned folder, a drive or a tag is a navigation too, and
@@ -1106,13 +1369,20 @@ impl Render for SidebarTree {
             // branch is still opened and the folder marked; it is scrolled to when the navigation came from somewhere else.
             let sidebar = self.scroll.bounds();
             if !sidebar.contains(&window.mouse_position()) {
-                self.goal = Some(Goal { row, centre: true, tries: 2 });
+                self.goal = Some(Goal {
+                    row,
+                    centre: true,
+                    tries: 2,
+                });
             }
         }
         // Home has just opened (a new tab, the Home button): the sidebar shows its top again, as the pointer-free rule above says for
         // a scroll the user did not ask for with the wheel (issue 3186)
-        if std::mem::take(&mut self.to_top) && !self.scroll.bounds().contains(&window.mouse_position()) {
-            self.scroll.set_offset(point(self.scroll.offset().x, px(0.)));
+        if std::mem::take(&mut self.to_top)
+            && !self.scroll.bounds().contains(&window.mouse_position())
+        {
+            self.scroll
+                .set_offset(point(self.scroll.offset().x, px(0.)));
             self.goal = None;
         }
         self.apply_goal(cx);
@@ -1121,16 +1391,28 @@ impl Render for SidebarTree {
         // where the scroll area is now tells which rows are in view.
         let view_h = f32::from(self.scroll.bounds().size.height);
         let into_tree = -f32::from(self.scroll.offset().y) - self.tree_top.get();
-        let (first, last) = visible_range(n, into_tree, view_h, self.row_h, OVERSCAN, FIRST_FRAME_ROWS);
-        let in_view = self.model.marked_row().is_none_or(|(row, _)| (first..last).contains(&row));
+        let (first, last) =
+            visible_range(n, into_tree, view_h, self.row_h, OVERSCAN, FIRST_FRAME_ROWS);
+        let in_view = self
+            .model
+            .marked_row()
+            .is_none_or(|(row, _)| (first..last).contains(&row));
         if in_view != self.selected_in_view {
             // (the window decides who has the lens when it builds the sidebar: it is asked again)
             self.selected_in_view = in_view;
             cx.notify();
         }
-        let (mark, focused) = (self.model.marked_row().filter(|_| !self.shown_elsewhere), self.focus.is_focused(window));
+        let (mark, focused) = (
+            self.model.marked_row().filter(|_| !self.shown_elsewhere),
+            self.focus.is_focused(window),
+        );
         let aside = self.sideways(mark, focused, window);
-        let frame = Frame { mark, focused, now, aside };
+        let frame = Frame {
+            mark,
+            focused,
+            now,
+            aside,
+        };
         let rows: Vec<AnyElement> = (first..last)
             .map(|ix| {
                 let row = self.model.rows()[ix];
@@ -1194,7 +1476,14 @@ impl Render for SidebarTree {
                 }
             }))
             .child(probe)
-            .child(v_flex().absolute().top(px(first as f32 * self.row_h)).left_0().w_full().children(rows))
+            .child(
+                v_flex()
+                    .absolute()
+                    .top(px(first as f32 * self.row_h))
+                    .left_0()
+                    .w_full()
+                    .children(rows),
+            )
     }
 }
 
@@ -1217,7 +1506,9 @@ impl Workspace {
         let (places, scroll) = (self.places.clone(), self.side_tree.scroll.clone());
         let images = self.images.clone();
         let view = cx.new(|cx| SidebarTree::new(places, images, scroll, cx));
-        let sub = cx.subscribe_in(&view, window, |this, _, ev: &TreeEvent, window, cx| this.on_tree_event(ev, window, cx));
+        let sub = cx.subscribe_in(&view, window, |this, _, ev: &TreeEvent, window, cx| {
+            this.on_tree_event(ev, window, cx)
+        });
         self.side_tree.view = Some(view);
         self.side_tree.sub = Some(sub);
     }
@@ -1231,13 +1522,21 @@ impl Workspace {
     /// Whether the "Klasörler" section is folded shut with a click on its heading (`Settings::sidebar_folded`): the heading stays,
     /// the tree is not drawn.
     pub(super) fn tree_folded(&self, cx: &App) -> bool {
-        cx.global::<crate::settings::Settings>().sidebar_section_folded("folders")
+        cx.global::<crate::settings::Settings>()
+            .sidebar_section_folded("folders")
     }
 
     /// The folder tree's focus, when the tree is on screen (the setting is on, the sidebar is open and not the rail, the section is
     /// not folded): a stop of Tab.
     pub(super) fn tree_focus(&self, cx: &App) -> Option<FocusHandle> {
-        (self.sidebar_open && self.shows_tree(self.sidebar_rail) && !self.tree_folded(cx)).then(|| self.side_tree.view.as_ref().map(|v| v.read(cx).focus.clone())).flatten()
+        (self.sidebar_open && self.shows_tree(self.sidebar_rail) && !self.tree_folded(cx))
+            .then(|| {
+                self.side_tree
+                    .view
+                    .as_ref()
+                    .map(|v| v.read(cx).focus.clone())
+            })
+            .flatten()
     }
 
     /// The keyboard came to the tree with Tab: see `SidebarTree::keyboard_entered`.
@@ -1255,16 +1554,24 @@ impl Workspace {
         match ev {
             // not `navigate`: that gives the focus to the file list, and the tree keeps it like Explorer's navigation pane does
             TreeEvent::Navigate(path) => {
-                self.active_tab().clone().update(cx, |v, cx| v.navigate(Location::Path(path.clone()), cx));
+                self.active_tab()
+                    .clone()
+                    .update(cx, |v, cx| v.navigate(Location::Path(path.clone()), cx));
                 self.search.update(cx, |s, cx| s.set_value("", window, cx));
             }
-            TreeEvent::OpenTab(path, shift) => self.open_tab_as_set(Location::Path(path.clone()), *shift, window, cx),
+            TreeEvent::OpenTab(path, shift) => {
+                self.open_tab_as_set(Location::Path(path.clone()), *shift, window, cx)
+            }
             TreeEvent::Menu(path) => self.sidebar_menu(path.clone(), window, cx),
             // from the keyboard: not the physical Shift key's classic menu, and next to the row, not at the mouse
-            TreeEvent::KeyMenu(path, at) => self.sidebar_menu_at(path.clone(), false, *at, window, cx),
+            TreeEvent::KeyMenu(path, at) => {
+                self.sidebar_menu_at(path.clone(), false, *at, window, cx)
+            }
             TreeEvent::Leave => {
                 self.focus_active(window, cx);
-                self.active_tab().clone().update(cx, |v, cx| v.keyboard_entered(cx));
+                self.active_tab()
+                    .clone()
+                    .update(cx, |v, cx| v.keyboard_entered(cx));
             }
             TreeEvent::Rename(path) => self.rename_place(path.clone(), window, cx),
             TreeEvent::Eject(letter) => self.eject_drive(*letter, window, cx),
@@ -1273,19 +1580,41 @@ impl Workspace {
 
     /// Adds the "Klasörler" section to the sidebar column (when the setting is on, the sidebar is not the rail) and the sidebar's own
     /// menu on a right click in it (the sidebar's rows that have a menu of their own keep it).
-    pub(super) fn append_tree(&mut self, col: Stateful<Div>, cur: &Location, shown_elsewhere: bool, rail: bool, p: &Palette, cx: &mut Context<Self>) -> Stateful<Div> {
+    pub(super) fn append_tree(
+        &mut self,
+        col: Stateful<Div>,
+        cur: &Location,
+        shown_elsewhere: bool,
+        rail: bool,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
         if rail {
             return col;
         }
         // With the setting off the sidebar is exactly as it was: not even a handler is added.
-        let Some(view) = self.side_tree.view.clone().filter(|_| !self.side_tree.in_peek) else { return col };
+        let Some(view) = self
+            .side_tree
+            .view
+            .clone()
+            .filter(|_| !self.side_tree.in_peek)
+        else {
+            return col;
+        };
         let col = col.on_mouse_down(
             MouseButton::Right,
             cx.listener(|this, _: &MouseDownEvent, window, cx| this.sidebar_own_menu(window, cx)),
         );
         let folded = self.tree_folded(cx);
         let heading = self.sidebar_fold(
-            div().px_2().pt_3().pb_1().text_xs().font_weight(FontWeight::SEMIBOLD).text_color(p.text_tertiary).child(t!("Klasörler")),
+            div()
+                .px_2()
+                .pt_3()
+                .pb_1()
+                .text_xs()
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(p.text_tertiary)
+                .child(t!("Klasörler")),
             t!("Klasörler"),
             "folders",
             folded,
@@ -1304,11 +1633,23 @@ impl Workspace {
         };
         // Over glass the selected row of the sidebar is a lens. No other row has it this frame (they were built first or are known
         // not to be selected): the tree's selected row takes it, and the window is told that the lens is in use.
-        let lens = (self.sidebar_lens && !shown_elsewhere && !self.sidebar_lens_claimed.get() && view.read(cx).has_selected_row()).then(|| {
+        let lens = (self.sidebar_lens
+            && !shown_elsewhere
+            && !self.sidebar_lens_claimed.get()
+            && view.read(cx).has_selected_row())
+        .then(|| {
             self.sidebar_lens_claimed.set(true);
             (crate::glass::key_of(cur), self.glass_hwnd)
         });
-        view.update(cx, |t, cx| t.sync(path.as_deref(), matches!(cur, Location::Home), shown_elsewhere, lens, cx));
+        view.update(cx, |t, cx| {
+            t.sync(
+                path.as_deref(),
+                matches!(cur, Location::Home),
+                shown_elsewhere,
+                lens,
+                cx,
+            )
+        });
         // (room for the sideways bar under the last row, so that the bar never covers a folder)
         let bar = view.read(cx).sideways_state().is_some();
         col.track_scroll(&self.side_tree.scroll).child(
@@ -1324,15 +1665,28 @@ impl Workspace {
     /// its thumb is dragged, a click on the track puts the thumb's middle there (issue 359: "I cannot use the horizontal
     /// scrollbar to scroll to the left ... and I don't know how to reset it"; until then only Shift and the wheel, or a
     /// touchpad, moved it). `right` keeps it clear of the sidebar's own scrollbar.
-    pub(super) fn tree_sideways_bar(&self, right: f32, thumb: Hsla, thumb_hover: Hsla, cx: &mut Context<Self>) -> Option<AnyElement> {
+    pub(super) fn tree_sideways_bar(
+        &self,
+        right: f32,
+        thumb: Hsla,
+        thumb_hover: Hsla,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
         // (no tree on screen to move sideways while its section is folded)
         if self.tree_folded(cx) {
             return None;
         }
-        let view = self.side_tree.view.clone().filter(|_| !self.side_tree.in_peek)?;
+        let view = self
+            .side_tree
+            .view
+            .clone()
+            .filter(|_| !self.side_tree.in_peek)?;
         let (x, most, width) = view.read(cx).sideways_state()?;
         let (start, share) = bar_thumb(x, most, width);
-        let (track, grab) = (self.side_tree.bar_track.clone(), self.side_tree.bar_grab.clone());
+        let (track, grab) = (
+            self.side_tree.bar_track.clone(),
+            self.side_tree.bar_grab.clone(),
+        );
         let probe = canvas(
             {
                 let track = track.clone();
@@ -1358,7 +1712,14 @@ impl Workspace {
                 grab.set(f32::from(at.x));
                 cx.new(|_| ResizeGhost)
             })
-            .child(div().w_full().h(px(4.)).rounded_full().bg(thumb).group_hover("tree-sideways-thumb", move |s| s.h(px(6.)).bg(thumb_hover)));
+            .child(
+                div()
+                    .w_full()
+                    .h(px(4.))
+                    .rounded_full()
+                    .bg(thumb)
+                    .group_hover("tree-sideways-thumb", move |s| s.h(px(6.)).bg(thumb_hover)),
+            );
         Some(
             div()
                 .id("tree-sideways-bar")
@@ -1384,7 +1745,10 @@ impl Workspace {
                     }),
                 )
                 .on_drag_move(cx.listener(|this, ev: &DragMoveEvent<TreeBarDrag>, _, cx| {
-                    let (left, wide) = (f32::from(ev.bounds.origin.x), f32::from(ev.bounds.size.width));
+                    let (left, wide) = (
+                        f32::from(ev.bounds.origin.x),
+                        f32::from(ev.bounds.size.width),
+                    );
                     let at = f32::from(ev.event.position.x) - left - this.side_tree.bar_grab.get();
                     if let Some(view) = this.side_tree.view.clone() {
                         view.update(cx, |t, cx| t.slide_bar_to(at, wide, cx));
@@ -1400,17 +1764,33 @@ impl Workspace {
         use crate::fluent_menu::{Item, Menu, MenuIcon};
         let s = cx.global::<crate::settings::Settings>();
         let (on, follow) = (s.sidebar_tree, s.sidebar_tree_follow);
-        let mut items = vec![Item::action(t!("Klasör ağacı"), MenuIcon::Lucide(L::FolderTree), move |_, cx| {
-            crate::settings::update(cx, |s| s.sidebar_tree = !on)
-        })
-        .checked(on)];
+        let mut items = vec![
+            Item::action(
+                t!("Klasör ağacı"),
+                MenuIcon::Lucide(L::FolderTree),
+                move |_, cx| crate::settings::update(cx, |s| s.sidebar_tree = !on),
+            )
+            .checked(on),
+        ];
         if on {
-            items.push(Item::action(t!("Açık klasörü izle"), MenuIcon::Lucide(L::Crosshair), move |_, cx| {
-                crate::settings::update(cx, |s| s.sidebar_tree_follow = !follow)
-            })
-            .checked(follow));
+            items.push(
+                Item::action(
+                    t!("Açık klasörü izle"),
+                    MenuIcon::Lucide(L::Crosshair),
+                    move |_, cx| crate::settings::update(cx, |s| s.sidebar_tree_follow = !follow),
+                )
+                .checked(follow),
+            );
         }
-        crate::fluent_menu::show(Menu { quick: Vec::new(), items }, window.mouse_position(), window, cx);
+        crate::fluent_menu::show(
+            Menu {
+                quick: Vec::new(),
+                items,
+            },
+            window.mouse_position(),
+            window,
+            cx,
+        );
     }
 }
 
@@ -1424,7 +1804,10 @@ fn scroll_to_top_for_home(was_home: bool, home: bool, follow: bool) -> bool {
 #[cfg(test)]
 mod tests {
     // (not `super::*`: the window module's glob imports bring GPUI's own `test` attribute along)
-    use super::{DriveKind, Duration, ListFailure, Msg, NavTree, PathBuf, RootKind, RootSpec, list_folders, read_changes, root_kind};
+    use super::{
+        DriveKind, Duration, ListFailure, Msg, NavTree, PathBuf, RootKind, RootSpec, list_folders,
+        read_changes, root_kind,
+    };
     use std::time::Instant;
 
     fn scratch(name: &str) -> PathBuf {
@@ -1438,19 +1821,44 @@ mod tests {
     #[test]
     fn the_sidebar_goes_back_to_its_top_when_home_opens() {
         use super::scroll_to_top_for_home;
-        assert!(scroll_to_top_for_home(false, true, true), "a folder was open, now Home");
-        assert!(!scroll_to_top_for_home(true, true, true), "Home stays open: the user's scrolling is left alone");
-        assert!(!scroll_to_top_for_home(false, false, true), "another folder or place: the follow step decides");
-        assert!(!scroll_to_top_for_home(false, true, false), "with the follow setting off the sidebar is never moved");
+        assert!(
+            scroll_to_top_for_home(false, true, true),
+            "a folder was open, now Home"
+        );
+        assert!(
+            !scroll_to_top_for_home(true, true, true),
+            "Home stays open: the user's scrolling is left alone"
+        );
+        assert!(
+            !scroll_to_top_for_home(false, false, true),
+            "another folder or place: the follow step decides"
+        );
+        assert!(
+            !scroll_to_top_for_home(false, true, false),
+            "with the follow setting off the sidebar is never moved"
+        );
     }
 
     /// A folder's children stand to the right of it at every depth a tree is opened to, by the same step.
     #[test]
     fn every_level_is_indented_more_than_its_parent() {
         use super::indent_of;
-        assert_eq!((indent_of(0), indent_of(1), indent_of(6), indent_of(7), indent_of(40)), (0., 16., 96., 112., 640.));
+        assert_eq!(
+            (
+                indent_of(0),
+                indent_of(1),
+                indent_of(6),
+                indent_of(7),
+                indent_of(40)
+            ),
+            (0., 16., 96., 112., 640.)
+        );
         for depth in 0..60 {
-            assert_eq!(indent_of(depth + 1) - indent_of(depth), super::INDENT, "level {depth} and its children");
+            assert_eq!(
+                indent_of(depth + 1) - indent_of(depth),
+                super::INDENT,
+                "level {depth} and its children"
+            );
         }
     }
 
@@ -1460,21 +1868,51 @@ mod tests {
     fn the_sideways_bar_shows_where_the_tree_stands_and_takes_it_there() {
         use super::{BAR_THUMB_LEAST, bar_slide, bar_thumb};
         let (w, most, track) = (240.0, 80.0, 200.0);
-        assert_eq!(bar_thumb(0., most, w), (0.0, 0.75), "at rest: at the left, three quarters of the track");
-        assert_eq!(bar_thumb(most, most, w), (0.25, 0.75), "moved all the way: at the right end");
-        assert_eq!(bar_thumb(most * 2., most, w), (0.25, 0.75), "never past the end");
-        assert_eq!(bar_thumb(0., 0., w), (0.0, 1.0), "nothing to move: the whole track");
-        assert_eq!(bar_thumb(0., 100_000., w).1, BAR_THUMB_LEAST, "a very deep tree: the thumb can still be grabbed");
+        assert_eq!(
+            bar_thumb(0., most, w),
+            (0.0, 0.75),
+            "at rest: at the left, three quarters of the track"
+        );
+        assert_eq!(
+            bar_thumb(most, most, w),
+            (0.25, 0.75),
+            "moved all the way: at the right end"
+        );
+        assert_eq!(
+            bar_thumb(most * 2., most, w),
+            (0.25, 0.75),
+            "never past the end"
+        );
+        assert_eq!(
+            bar_thumb(0., 0., w),
+            (0.0, 1.0),
+            "nothing to move: the whole track"
+        );
+        assert_eq!(
+            bar_thumb(0., 100_000., w).1,
+            BAR_THUMB_LEAST,
+            "a very deep tree: the thumb can still be grabbed"
+        );
         // the thumb's room is a quarter of the track, 50 px: half of it is half of the way
         assert_eq!(bar_slide(0., track, most, w), 0.);
         assert_eq!(bar_slide(25., track, most, w), 40.);
         assert_eq!(bar_slide(50., track, most, w), most);
-        assert_eq!((bar_slide(-30., track, most, w), bar_slide(900., track, most, w)), (0., most), "dragged past an end: held there");
+        assert_eq!(
+            (
+                bar_slide(-30., track, most, w),
+                bar_slide(900., track, most, w)
+            ),
+            (0., most),
+            "dragged past an end: held there"
+        );
         assert_eq!(bar_slide(10., 0., most, w), 0., "a track not measured yet");
         // and back: the tree put where the thumb was dropped shows the thumb at that very place
         for left in [0.0_f32, 10., 33., 50.] {
             let x = bar_slide(left, track, most, w);
-            assert!((bar_thumb(x, most, w).0 * track - left).abs() < 0.01, "thumb at {left}");
+            assert!(
+                (bar_thumb(x, most, w).0 * track - left).abs() < 0.01,
+                "thumb at {left}"
+            );
         }
     }
 
@@ -1484,20 +1922,57 @@ mod tests {
         use super::{NAME_ROOM, ROW_LEAD, ROW_TAIL, indent_of, sideways_goal, sideways_most};
         let w = 240.0;
         let need = |depth: u16| indent_of(depth) + ROW_LEAD + NAME_ROOM + ROW_TAIL - w;
-        assert_eq!(sideways_goal(0., indent_of(3), w), 0., "a shallow row: nothing moves");
-        assert_eq!((need(8), sideways_goal(0., indent_of(8), w)), (40., 40.), "by exactly what its name is short of");
-        assert_eq!(sideways_goal(60., indent_of(8), w), 60., "moved enough already: it stays");
-        assert_eq!(sideways_goal(100., indent_of(2), w), 32., "moved past a shallow row's start: back to it, no further");
+        assert_eq!(
+            sideways_goal(0., indent_of(3), w),
+            0.,
+            "a shallow row: nothing moves"
+        );
+        assert_eq!(
+            (need(8), sideways_goal(0., indent_of(8), w)),
+            (40., 40.),
+            "by exactly what its name is short of"
+        );
+        assert_eq!(
+            sideways_goal(60., indent_of(8), w),
+            60.,
+            "moved enough already: it stays"
+        );
+        assert_eq!(
+            sideways_goal(100., indent_of(2), w),
+            32.,
+            "moved past a shallow row's start: back to it, no further"
+        );
         assert_eq!(sideways_goal(100., indent_of(0), w), 0.);
-        assert_eq!(sideways_goal(0., indent_of(1), 60.), 16., "a sidebar too narrow for the name's room: the row's start wins");
-        assert_eq!(sideways_goal(12., indent_of(9), 0.), 12., "not measured yet: left as it is");
+        assert_eq!(
+            sideways_goal(0., indent_of(1), 60.),
+            16.,
+            "a sidebar too narrow for the name's room: the row's start wins"
+        );
+        assert_eq!(
+            sideways_goal(12., indent_of(9), 0.),
+            12.,
+            "not measured yet: left as it is"
+        );
         // by hand: as far as the deepest row needs, and not at all when no row is deep
-        assert_eq!((sideways_most(8, w), sideways_most(2, w), sideways_most(30, 0.)), (40., 0., 0.));
+        assert_eq!(
+            (
+                sideways_most(8, w),
+                sideways_most(2, w),
+                sideways_most(30, 0.)
+            ),
+            (40., 0., 0.)
+        );
         // and whatever the depth, the row it was moved for has its start in view and its name its room
         for depth in 0..40u16 {
             let x = sideways_goal(0., indent_of(depth), w);
-            assert!(x <= indent_of(depth), "level {depth}: the chevron is in view");
-            assert!(indent_of(depth) + ROW_LEAD + NAME_ROOM + ROW_TAIL - x <= w + 0.01, "level {depth}: the name has its room");
+            assert!(
+                x <= indent_of(depth),
+                "level {depth}: the chevron is in view"
+            );
+            assert!(
+                indent_of(depth) + ROW_LEAD + NAME_ROOM + ROW_TAIL - x <= w + 0.01,
+                "level {depth}: the name has its room"
+            );
         }
     }
 
@@ -1522,7 +1997,14 @@ mod tests {
         s.go(50., t0, false);
         assert_eq!(s.at(t0), (50., false));
         s.go(50.3, t0, true);
-        assert_eq!(s, Slide { from: 0., to: 50., since: None });
+        assert_eq!(
+            s,
+            Slide {
+                from: 0.,
+                to: 50.,
+                since: None
+            }
+        );
     }
 
     #[test]
@@ -1533,11 +2015,20 @@ mod tests {
         }
         std::fs::write(d.join("dosya.txt"), b"x").unwrap();
         // a hidden folder: the attribute is set on the folder this test made
-        let ok = std::process::Command::new("attrib").arg("+h").arg(d.join("gizli")).status().map(|s| s.success()).unwrap_or(false);
+        let ok = std::process::Command::new("attrib")
+            .arg("+h")
+            .arg(d.join("gizli"))
+            .status()
+            .map(|s| s.success())
+            .unwrap_or(false);
         let mut got = list_folders(&d).unwrap();
         got.sort_by(|a, b| a.name.cmp(&b.name));
         let names: Vec<&str> = got.iter().map(|i| i.name.as_str()).collect();
-        assert_eq!(names, ["a10", "a2", "b", "gizli"], "a file is not a tree node");
+        assert_eq!(
+            names,
+            ["a10", "a2", "b", "gizli"],
+            "a file is not a tree node"
+        );
         if ok {
             assert!(got.iter().find(|i| i.name == "gizli").unwrap().hidden);
         }
@@ -1552,7 +2043,11 @@ mod tests {
         std::fs::create_dir(d.join("Yeni")).unwrap();
         std::fs::write(d.join("dosya.txt"), b"x").unwrap();
         let got = read_changes(&d, vec!["yeni".into(), "dosya.txt".into(), "yok".into()]).unwrap();
-        assert_eq!(got[0].item.as_ref().map(|i| i.name.as_str()), Some("Yeni"), "the name as the disk spells it");
+        assert_eq!(
+            got[0].item.as_ref().map(|i| i.name.as_str()),
+            Some("Yeni"),
+            "the name as the disk spells it"
+        );
         assert!(got[1].item.is_none() && got[2].item.is_none());
         // a name that can't be a file name can't be told
         assert!(read_changes(&d, vec!["a*b".into()]).is_err());
@@ -1565,11 +2060,24 @@ mod tests {
         let d = scratch("follow");
         std::fs::create_dir(d.join("birinci")).unwrap();
         let mut tree = NavTree::new();
-        tree.set_roots(vec![RootSpec { path: d.clone(), label: "kök".into(), kind: RootKind::Fixed }], 0);
+        tree.set_roots(
+            vec![RootSpec {
+                path: d.clone(),
+                label: "kök".into(),
+                kind: RootKind::Fixed,
+            }],
+            0,
+        );
         let root = tree.rows()[0].id;
         let req = tree.toggle(root, 0).remove(0);
         tree.apply_listing(&req, list_folders(&req.path), 1);
-        let names = |t: &NavTree| t.rows().iter().skip(1).map(|r| t.info(r, 0).label.to_string()).collect::<Vec<_>>();
+        let names = |t: &NavTree| {
+            t.rows()
+                .iter()
+                .skip(1)
+                .map(|r| t.info(r, 0).label.to_string())
+                .collect::<Vec<_>>()
+        };
         assert_eq!(names(&tree), ["birinci"]);
         // watch what the tree says to watch, and feed what the watcher reports back into the model, as the view does
         assert_eq!(tree.watch_set(), std::slice::from_ref(&d));

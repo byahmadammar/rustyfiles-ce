@@ -24,7 +24,11 @@ pub const NOTICE_BOTTOM: f32 = 96.0;
 pub const NOTICE_MS: u64 = 6_000;
 
 fn scale_of(m: &Monitor) -> f32 {
-    if m.scale.is_finite() && m.scale > 0.0 { m.scale } else { 1.0 }
+    if m.scale.is_finite() && m.scale > 0.0 {
+        m.scale
+    } else {
+        1.0
+    }
 }
 
 /// A rectangle of `logical` size centred on `across` (left to right) and `top` device px from `y`.
@@ -37,13 +41,23 @@ fn centred(across: &Rect, y: i32, w: f32, h: f32, scale: f32) -> Rect {
 /// The toolbar: centred at the top of the monitor.
 pub fn toolbar_rect(m: &Monitor) -> Rect {
     let s = scale_of(m);
-    centred(&m.rect, m.rect.top + (TOOLBAR_TOP * s).round() as i32, TOOLBAR_W, TOOLBAR_H, s)
+    centred(
+        &m.rect,
+        m.rect.top + (TOOLBAR_TOP * s).round() as i32,
+        TOOLBAR_W,
+        TOOLBAR_H,
+        s,
+    )
 }
 
 /// The notice: centred above the bottom of the monitor's work area. A work area that is missing or empty falls back to the monitor.
 pub fn notice_rect(m: &Monitor, work: &Rect) -> Rect {
     let s = scale_of(m);
-    let area = if work.is_empty() { m.rect } else { work.intersect(&m.rect) };
+    let area = if work.is_empty() {
+        m.rect
+    } else {
+        work.intersect(&m.rect)
+    };
     let area = if area.is_empty() { m.rect } else { area };
     let h = (NOTICE_H * s).round() as i32;
     let y = (area.bottom - (NOTICE_BOTTOM * s).round() as i32 - h).max(area.top);
@@ -52,12 +66,17 @@ pub fn notice_rect(m: &Monitor, work: &Rect) -> Rect {
 
 /// The monitor the toolbar goes to: the one under the pointer when the snip began, else the first (the primary).
 pub fn toolbar_monitor(pointer: Option<(i32, i32)>, monitors: &[Monitor]) -> usize {
-    pointer.and_then(|p| rf_win::snip::geom::nearest_monitor(p, monitors)).unwrap_or(0)
+    pointer
+        .and_then(|p| rf_win::snip::geom::nearest_monitor(p, monitors))
+        .unwrap_or(0)
 }
 
 /// The monitor a finished snip's notice goes to: the one under the middle of the region.
 pub fn notice_monitor(region: &Rect, monitors: &[Monitor]) -> usize {
-    let mid = ((region.left + region.right) / 2, (region.top + region.bottom) / 2);
+    let mid = (
+        (region.left + region.right) / 2,
+        (region.top + region.bottom) / 2,
+    );
     rf_win::snip::geom::nearest_monitor(mid, monitors).unwrap_or(0)
 }
 
@@ -159,7 +178,9 @@ pub fn offers_save(o: &Outcome) -> bool {
 pub enum TextRead {
     Reading,
     /// On the clipboard; the first line is shown.
-    Copied { first_line: String },
+    Copied {
+        first_line: String,
+    },
     /// The engine found no text in the picture.
     Empty,
     /// Windows has no OCR language here.
@@ -218,18 +239,35 @@ impl SessionWatch {
     }
 
     pub fn new_with_ours(foreground: isize, ours: bool, screen: [i32; 5]) -> SessionWatch {
-        SessionWatch { foreground, baseline_ours: ours, screen }
+        SessionWatch {
+            foreground,
+            baseline_ours: ours,
+            screen,
+        }
     }
 
     /// `foreground_now`: 0 when there is none at this moment (it happens while the foreground changes hands, and is not a change);
     /// `ours`: that window belongs to this process (the overlay's own windows never take the foreground, but if the toolkit gives one
     /// to one of them it is not another program coming in front).
     #[cfg(test)]
-    pub fn check(&mut self, elapsed_ms: u64, foreground_now: isize, ours: bool, screen_now: [i32; 5]) -> Option<EndReason> {
+    pub fn check(
+        &mut self,
+        elapsed_ms: u64,
+        foreground_now: isize,
+        ours: bool,
+        screen_now: [i32; 5],
+    ) -> Option<EndReason> {
         self.check_drag(elapsed_ms, foreground_now, ours, false, screen_now)
     }
 
-    pub fn check_drag(&mut self, elapsed_ms: u64, foreground_now: isize, ours: bool, dragging: bool, screen_now: [i32; 5]) -> Option<EndReason> {
+    pub fn check_drag(
+        &mut self,
+        elapsed_ms: u64,
+        foreground_now: isize,
+        ours: bool,
+        dragging: bool,
+        screen_now: [i32; 5],
+    ) -> Option<EndReason> {
         if screen_now != self.screen {
             return Some(EndReason::DisplaysChanged);
         }
@@ -281,7 +319,10 @@ mod tests {
     use super::*;
 
     fn mon(l: i32, t: i32, r: i32, b: i32, scale: f32) -> Monitor {
-        Monitor { rect: Rect::new(l, t, r, b), scale }
+        Monitor {
+            rect: Rect::new(l, t, r, b),
+            scale,
+        }
     }
 
     #[test]
@@ -295,7 +336,10 @@ mod tests {
         assert_eq!((r.width(), r.height()), (606, 78));
         assert_eq!(r.top, -400 + 30);
         assert_eq!(r.left, -2560 + (2560 - 606) / 2);
-        assert!(r.right <= 0 && r.left >= -2560, "inside its own monitor, which has a negative origin");
+        assert!(
+            r.right <= 0 && r.left >= -2560,
+            "inside its own monitor, which has a negative origin"
+        );
     }
 
     #[test]
@@ -309,7 +353,10 @@ mod tests {
         // no work area known: the monitor stands in for it
         assert_eq!(notice_rect(&m, &Rect::default()).bottom, 1080 - 96);
         // a work area that is not on this monitor at all is not believed
-        assert_eq!(notice_rect(&m, &Rect::new(5000, 0, 6000, 500)).bottom, 1080 - 96);
+        assert_eq!(
+            notice_rect(&m, &Rect::new(5000, 0, 6000, 500)).bottom,
+            1080 - 96
+        );
         // a very short monitor keeps the notice on it
         let tiny = mon(0, 0, 800, 120, 1.0);
         assert!(notice_rect(&tiny, &tiny.rect).top >= 0);
@@ -322,12 +369,17 @@ mod tests {
     }
 
     #[test]
-    fn the_toolbar_goes_to_the_monitor_under_the_pointer_and_the_notice_to_the_one_with_the_region() {
+    fn the_toolbar_goes_to_the_monitor_under_the_pointer_and_the_notice_to_the_one_with_the_region()
+    {
         let ms = [mon(0, 0, 1920, 1080, 1.0), mon(-1440, -560, 0, 2000, 1.5)];
         assert_eq!(toolbar_monitor(Some((100, 100)), &ms), 0);
         assert_eq!(toolbar_monitor(Some((-100, 100)), &ms), 1);
         assert_eq!(toolbar_monitor(None, &ms), 0);
-        assert_eq!(toolbar_monitor(Some((500, 1500)), &ms), 0, "a gap between monitors is the nearest one's");
+        assert_eq!(
+            toolbar_monitor(Some((500, 1500)), &ms),
+            0,
+            "a gap between monitors is the nearest one's"
+        );
         assert_eq!(notice_monitor(&Rect::new(-1000, 0, -800, 100), &ms), 1);
         assert_eq!(notice_monitor(&Rect::new(10, 10, 110, 60), &ms), 0);
         // a region across both: the middle decides
@@ -338,7 +390,10 @@ mod tests {
     fn with_no_hole_everything_is_dimmed() {
         assert_eq!(dim_strips(100.0, 50.0, None), vec![(0.0, 0.0, 100.0, 50.0)]);
         // a hole wholly outside the window (it is on another monitor) is no hole here
-        assert_eq!(dim_strips(100.0, 50.0, Some((200.0, 10.0, 30.0, 30.0))), vec![(0.0, 0.0, 100.0, 50.0)]);
+        assert_eq!(
+            dim_strips(100.0, 50.0, Some((200.0, 10.0, 30.0, 30.0))),
+            vec![(0.0, 0.0, 100.0, 50.0)]
+        );
     }
 
     /// The area covered by the strips plus the hole equals the window, and no two strips overlap.
@@ -347,11 +402,17 @@ mod tests {
         let clipped = clip_to(hole, w, h);
         let area = |r: &LRect| r.2 * r.3;
         let total: f32 = strips.iter().map(area).sum::<f32>() + clipped.map_or(0.0, |c| area(&c));
-        assert!((total - w * h).abs() < 0.01, "{strips:?} + {clipped:?} do not make {w}x{h}");
+        assert!(
+            (total - w * h).abs() < 0.01,
+            "{strips:?} + {clipped:?} do not make {w}x{h}"
+        );
         for (i, a) in strips.iter().enumerate() {
             assert!(a.2 > 0.0 && a.3 > 0.0, "empty strip {a:?}");
             for b in &strips[i + 1..] {
-                let (ox, oy) = ((a.0 + a.2).min(b.0 + b.2) - a.0.max(b.0), (a.1 + a.3).min(b.1 + b.3) - a.1.max(b.1));
+                let (ox, oy) = (
+                    (a.0 + a.2).min(b.0 + b.2) - a.0.max(b.0),
+                    (a.1 + a.3).min(b.1 + b.3) - a.1.max(b.1),
+                );
                 assert!(ox <= 0.0 || oy <= 0.0, "{a:?} overlaps {b:?}");
             }
         }
@@ -365,10 +426,16 @@ mod tests {
         assert_partition(200.0, 100.0, (120.0, 60.0, 80.0, 40.0));
         // the whole window
         assert_partition(200.0, 100.0, (0.0, 0.0, 200.0, 100.0));
-        assert!(dim_strips(200.0, 100.0, Some((0.0, 0.0, 200.0, 100.0))).is_empty(), "a clear window needs no dim");
+        assert!(
+            dim_strips(200.0, 100.0, Some((0.0, 0.0, 200.0, 100.0))).is_empty(),
+            "a clear window needs no dim"
+        );
         // a hole that runs off the window on the left and the top (the drag came from another monitor)
         assert_partition(200.0, 100.0, (-40.0, -10.0, 100.0, 50.0));
-        assert_eq!(clip_to((-40.0, -10.0, 100.0, 50.0), 200.0, 100.0), Some((0.0, 0.0, 60.0, 40.0)));
+        assert_eq!(
+            clip_to((-40.0, -10.0, 100.0, 50.0), 200.0, 100.0),
+            Some((0.0, 0.0, 60.0, 40.0))
+        );
         // and beyond the right and bottom
         assert_partition(200.0, 100.0, (150.0, 80.0, 500.0, 500.0));
     }
@@ -376,14 +443,27 @@ mod tests {
     #[test]
     fn the_size_label_reads_width_times_height() {
         assert_eq!(size_text(1280, 720), "1280 \u{d7} 720");
-        assert!(label_width(size_text(1280, 720).chars().count()) > label_width(size_text(9, 9).chars().count()));
+        assert!(
+            label_width(size_text(1280, 720).chars().count())
+                > label_width(size_text(9, 9).chars().count())
+        );
     }
 
     fn outcome(size: bool, copied: bool, saved: Option<bool>, png: bool) -> Outcome {
         Outcome {
             size: size.then_some((10, 10)),
-            copied: if copied { Ok(Written::All) } else { Err("busy".into()) },
-            saved: saved.map(|ok| if ok { Ok(PathBuf::from("x.png")) } else { Err("disk full".into()) }),
+            copied: if copied {
+                Ok(Written::All)
+            } else {
+                Err("busy".into())
+            },
+            saved: saved.map(|ok| {
+                if ok {
+                    Ok(PathBuf::from("x.png"))
+                } else {
+                    Err("disk full".into())
+                }
+            }),
             has_png: png,
         }
     }
@@ -391,20 +471,48 @@ mod tests {
     #[test]
     fn the_notice_says_what_became_of_the_snip() {
         assert_eq!(headline(&outcome(true, true, None, true)), Headline::Copied);
-        assert_eq!(headline(&outcome(true, true, Some(true), true)), Headline::CopiedAndSaved);
-        assert_eq!(headline(&outcome(true, true, Some(false), true)), Headline::Copied, "a file that failed to write does not make the copy worse");
-        assert_eq!(headline(&outcome(true, false, Some(true), true)), Headline::SavedOnly);
-        assert_eq!(headline(&outcome(true, false, None, true)), Headline::NotCopied);
-        assert_eq!(headline(&outcome(false, false, None, false)), Headline::Failed);
+        assert_eq!(
+            headline(&outcome(true, true, Some(true), true)),
+            Headline::CopiedAndSaved
+        );
+        assert_eq!(
+            headline(&outcome(true, true, Some(false), true)),
+            Headline::Copied,
+            "a file that failed to write does not make the copy worse"
+        );
+        assert_eq!(
+            headline(&outcome(true, false, Some(true), true)),
+            Headline::SavedOnly
+        );
+        assert_eq!(
+            headline(&outcome(true, false, None, true)),
+            Headline::NotCopied
+        );
+        assert_eq!(
+            headline(&outcome(false, false, None, false)),
+            Headline::Failed
+        );
     }
 
     #[test]
     fn kaydet_is_offered_only_while_there_is_a_picture_not_yet_written() {
         assert!(offers_save(&outcome(true, true, None, true)));
-        assert!(offers_save(&outcome(true, false, None, true)), "the clipboard failed: the file is still a way to keep it");
-        assert!(offers_save(&outcome(true, true, Some(false), true)), "an automatic save that failed can be tried by hand");
-        assert!(!offers_save(&outcome(true, true, Some(true), true)), "already saved");
-        assert!(!offers_save(&outcome(false, false, None, false)), "no picture");
+        assert!(
+            offers_save(&outcome(true, false, None, true)),
+            "the clipboard failed: the file is still a way to keep it"
+        );
+        assert!(
+            offers_save(&outcome(true, true, Some(false), true)),
+            "an automatic save that failed can be tried by hand"
+        );
+        assert!(
+            !offers_save(&outcome(true, true, Some(true), true)),
+            "already saved"
+        );
+        assert!(
+            !offers_save(&outcome(false, false, None, false)),
+            "no picture"
+        );
     }
 
     #[test]
@@ -412,11 +520,25 @@ mod tests {
         let o = outcome(true, true, None, true);
         assert!(offers_text(&o, None));
         assert!(!offers_text(&o, Some(&TextRead::Reading)));
-        assert!(!offers_text(&o, Some(&TextRead::Copied { first_line: "x".into() })));
-        assert!(!offers_text(&o, Some(&TextRead::Empty)), "nothing more to find in the same picture");
-        assert!(!offers_text(&o, Some(&TextRead::NoLanguage)), "the same answer would come again");
+        assert!(!offers_text(
+            &o,
+            Some(&TextRead::Copied {
+                first_line: "x".into()
+            })
+        ));
+        assert!(
+            !offers_text(&o, Some(&TextRead::Empty)),
+            "nothing more to find in the same picture"
+        );
+        assert!(
+            !offers_text(&o, Some(&TextRead::NoLanguage)),
+            "the same answer would come again"
+        );
         assert!(offers_text(&o, Some(&TextRead::Failed)));
-        assert!(!offers_text(&outcome(false, false, None, false), None), "no picture");
+        assert!(
+            !offers_text(&outcome(false, false, None, false), None),
+            "no picture"
+        );
     }
 
     #[test]
@@ -428,22 +550,32 @@ mod tests {
     }
 
     #[test]
-    fn an_overlay_nobody_closed_goes_when_another_program_comes_to_the_front_or_the_screen_changes_or_it_is_too_old() {
+    fn an_overlay_nobody_closed_goes_when_another_program_comes_to_the_front_or_the_screen_changes_or_it_is_too_old()
+     {
         let screen = [0, 0, 2560, 1440, 1];
         let mut w = SessionWatch::new(0x1000, screen);
         // the same program in front, the same screen, a minute in: left alone
         assert_eq!(w.check(60_000, 0x1000, false, screen), None);
         // another program in front (Alt+Tab, a pop-up, a lock screen)
-        assert_eq!(w.check(60_000, 0x2000, false, screen), Some(EndReason::ForegroundChanged));
+        assert_eq!(
+            w.check(60_000, 0x2000, false, screen),
+            Some(EndReason::ForegroundChanged)
+        );
         // no foreground window for a moment while it changes hands is not a change
         assert_eq!(w.check(60_000, 0, false, screen), None);
         // a window of our own in front is not another program
         assert_eq!(w.check(60_000, 0x3000, true, screen), None);
         // a monitor plugged or unplugged
-        assert_eq!(w.check(1_000, 0x1000, false, [0, 0, 4480, 1440, 2]), Some(EndReason::DisplaysChanged));
+        assert_eq!(
+            w.check(1_000, 0x1000, false, [0, 0, 4480, 1440, 2]),
+            Some(EndReason::DisplaysChanged)
+        );
         // too old
         assert_eq!(w.check(SESSION_MAX_MS - 1, 0x1000, false, screen), None);
-        assert_eq!(w.check(SESSION_MAX_MS, 0x1000, false, screen), Some(EndReason::TimedOut));
+        assert_eq!(
+            w.check(SESSION_MAX_MS, 0x1000, false, screen),
+            Some(EndReason::TimedOut)
+        );
     }
 
     #[test]
@@ -451,13 +583,27 @@ mod tests {
         let screen = [0, 0, 1920, 1080, 1];
         // the program in front when the overlay appeared was not yet the one the user is in (a panel was closing)
         let mut w = SessionWatch::new(0x10, screen);
-        assert_eq!(w.check(50, 0x20, false, screen), None, "inside the grace time the newer window is taken as the baseline");
+        assert_eq!(
+            w.check(50, 0x20, false, screen),
+            None,
+            "inside the grace time the newer window is taken as the baseline"
+        );
         assert_eq!(w.check(FOREGROUND_GRACE_MS - 1, 0x20, false, screen), None);
-        assert_eq!(w.check(FOREGROUND_GRACE_MS, 0x20, false, screen), None, "and it is the one to stay with");
-        assert_eq!(w.check(FOREGROUND_GRACE_MS + 10, 0x10, false, screen), Some(EndReason::ForegroundChanged));
+        assert_eq!(
+            w.check(FOREGROUND_GRACE_MS, 0x20, false, screen),
+            None,
+            "and it is the one to stay with"
+        );
+        assert_eq!(
+            w.check(FOREGROUND_GRACE_MS + 10, 0x10, false, screen),
+            Some(EndReason::ForegroundChanged)
+        );
         // a screen change counts even inside the grace time
         let mut w = SessionWatch::new(0x10, screen);
-        assert_eq!(w.check(10, 0x10, false, [0, 0, 1280, 720, 1]), Some(EndReason::DisplaysChanged));
+        assert_eq!(
+            w.check(10, 0x10, false, [0, 0, 1280, 720, 1]),
+            Some(EndReason::DisplaysChanged)
+        );
     }
 
     #[test]
@@ -465,21 +611,42 @@ mod tests {
         let screen = [0, 0, 1920, 1080, 1];
         // started with one of rustyfiles' own panels in front: the first external window after grace becomes the baseline
         let mut w = SessionWatch::new_with_ours(0x10, true, screen);
-        assert_eq!(w.check_drag(FOREGROUND_GRACE_MS + 100, 0x20, false, false, screen), None);
-        assert_eq!(w.check_drag(FOREGROUND_GRACE_MS + 200, 0x20, false, false, screen), None);
+        assert_eq!(
+            w.check_drag(FOREGROUND_GRACE_MS + 100, 0x20, false, false, screen),
+            None
+        );
+        assert_eq!(
+            w.check_drag(FOREGROUND_GRACE_MS + 200, 0x20, false, false, screen),
+            None
+        );
         // a different external window later still cancels when not dragging
-        assert_eq!(w.check_drag(FOREGROUND_GRACE_MS + 300, 0x30, false, false, screen), Some(EndReason::ForegroundChanged));
+        assert_eq!(
+            w.check_drag(FOREGROUND_GRACE_MS + 300, 0x30, false, false, screen),
+            Some(EndReason::ForegroundChanged)
+        );
         // an active drag adopts foreground handoffs instead of tearing down the selection
         let mut d = SessionWatch::new(0x10, screen);
-        assert_eq!(d.check_drag(FOREGROUND_GRACE_MS + 50, 0x20, false, true, screen), None);
-        assert_eq!(d.check_drag(FOREGROUND_GRACE_MS + 100, 0x20, false, false, screen), None);
+        assert_eq!(
+            d.check_drag(FOREGROUND_GRACE_MS + 50, 0x20, false, true, screen),
+            None
+        );
+        assert_eq!(
+            d.check_drag(FOREGROUND_GRACE_MS + 100, 0x20, false, false, screen),
+            None
+        );
     }
 
     #[test]
     fn a_snip_process_does_not_end_under_work_that_is_still_going() {
         assert!(nothing_left(false, 0, false, false));
-        assert!(!nothing_left(true, 0, false, false), "the picture is being taken");
-        assert!(!nothing_left(false, 1, false, false), "a copy or a Kaydet is writing: closing the notice must not end the process under it");
+        assert!(
+            !nothing_left(true, 0, false, false),
+            "the picture is being taken"
+        );
+        assert!(
+            !nothing_left(false, 1, false, false),
+            "a copy or a Kaydet is writing: closing the notice must not end the process under it"
+        );
         assert!(!nothing_left(false, 0, true, false), "the overlay is up");
         assert!(!nothing_left(false, 0, false, true), "the notice is up");
     }

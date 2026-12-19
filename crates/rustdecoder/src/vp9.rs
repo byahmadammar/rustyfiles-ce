@@ -13,7 +13,9 @@ use crate::{Error, Result};
 /// Splits a packet into its frames (a "superframe": hidden frames and the shown one sent
 /// together, with an index of the sizes at the end). A packet without an index is one frame.
 pub fn split_superframe(data: &[u8]) -> Result<Vec<&[u8]>> {
-    let Some(&last) = data.last() else { return Ok(Vec::new()) };
+    let Some(&last) = data.last() else {
+        return Ok(Vec::new());
+    };
     if last & 0xe0 == 0xc0 {
         let frames = (last & 7) as usize + 1;
         let mag = ((last >> 3) & 3) as usize + 1;
@@ -141,7 +143,17 @@ fn su(b: &mut BitReader, n: u32) -> Result<i32> {
 
 impl Parser {
     pub fn new() -> Self {
-        Self { ref_dims: [(0, 0); 8], ref_deltas: [1, 0, -1, -1], mode_deltas: [0; 2], seg: Segmentation::default(), bit_depth: 8, subsampling: (true, true), color_space: 2, full_range: false, have_color: false }
+        Self {
+            ref_dims: [(0, 0); 8],
+            ref_deltas: [1, 0, -1, -1],
+            mode_deltas: [0; 2],
+            seg: Segmentation::default(),
+            bit_depth: 8,
+            subsampling: (true, true),
+            color_space: 2,
+            full_range: false,
+            have_color: false,
+        }
     }
 
     /// Forgets everything (after a seek: the next frame is a key frame).
@@ -167,7 +179,11 @@ impl Parser {
     }
 
     fn color_config(&mut self, b: &mut BitReader, profile: u8) -> Result<()> {
-        self.bit_depth = if profile >= 2 { if b.flag()? { 12 } else { 10 } } else { 8 };
+        self.bit_depth = if profile >= 2 {
+            if b.flag()? { 12 } else { 10 }
+        } else {
+            8
+        };
         self.color_space = b.bits(3)? as u8;
         if self.color_space != 7 {
             self.full_range = b.flag()?;
@@ -263,7 +279,11 @@ impl Parser {
             h.refresh_frame_flags = 0xff;
         } else {
             h.intra_only = if h.show_frame { false } else { b.flag()? };
-            h.reset_frame_context = if h.error_resilient { 0 } else { b.bits(2)? as u8 };
+            h.reset_frame_context = if h.error_resilient {
+                0
+            } else {
+                b.bits(2)? as u8
+            };
             if h.intra_only {
                 self.sync(&mut b)?;
                 if profile > 0 {
@@ -292,7 +312,9 @@ impl Parser {
                     if b.flag()? {
                         let (w, hh) = self.ref_dims[h.ref_frame_idx[i] as usize];
                         if w == 0 {
-                            return Err(Error::Invalid("VP9 frame sized from an empty reference slot"));
+                            return Err(Error::Invalid(
+                                "VP9 frame sized from an empty reference slot",
+                            ));
                         }
                         h.width = w;
                         h.height = hh;
@@ -346,7 +368,8 @@ impl Parser {
         h.mode_deltas = self.mode_deltas;
         // quantization_params
         h.base_qindex = b.bits(8)? as u8;
-        let delta = |b: &mut BitReader| -> Result<i8> { Ok(if b.flag()? { su(b, 4)? as i8 } else { 0 }) };
+        let delta =
+            |b: &mut BitReader| -> Result<i8> { Ok(if b.flag()? { su(b, 4)? as i8 } else { 0 }) };
         h.y_dc_delta_q = delta(&mut b)?;
         h.uv_dc_delta_q = delta(&mut b)?;
         h.uv_ac_delta_q = delta(&mut b)?;
@@ -362,7 +385,11 @@ impl Parser {
                 }
                 self.seg.temporal_update = b.flag()?;
                 for i in 0..3 {
-                    self.seg.pred_probs[i] = if self.seg.temporal_update && b.flag()? { b.bits(8)? as u8 } else { 255 };
+                    self.seg.pred_probs[i] = if self.seg.temporal_update && b.flag()? {
+                        b.bits(8)? as u8
+                    } else {
+                        255
+                    };
                 }
             }
             if b.flag()? {

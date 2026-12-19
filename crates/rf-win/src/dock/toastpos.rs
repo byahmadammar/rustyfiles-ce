@@ -21,11 +21,15 @@
 use std::sync::OnceLock;
 
 use windows::Win32::Foundation::{HWND, RECT};
-use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow};
+use windows::Win32::Graphics::Gdi::{
+    GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow,
+};
 use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook};
 use windows::Win32::UI::WindowsAndMessaging::{
-    DispatchMessageW, EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_SHOW, GWL_EXSTYLE, GWL_STYLE, GetClassNameW, GetMessageW, GetWindowLongW, GetWindowRect, MSG,
-    SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER, SetWindowPos, TranslateMessage, WINEVENT_OUTOFCONTEXT, WS_CHILD, WS_EX_NOACTIVATE, WS_EX_TOPMOST,
+    DispatchMessageW, EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_SHOW, GWL_EXSTYLE, GWL_STYLE,
+    GetClassNameW, GetMessageW, GetWindowLongW, GetWindowRect, MSG, SWP_NOACTIVATE, SWP_NOSIZE,
+    SWP_NOZORDER, SetWindowPos, TranslateMessage, WINEVENT_OUTOFCONTEXT, WS_CHILD,
+    WS_EX_NOACTIVATE, WS_EX_TOPMOST,
 };
 
 /// A banner is narrower and lower than this (physical px); the notification centre is not.
@@ -45,7 +49,11 @@ pub fn lift_for(win: RECT, work_bottom: i32, screen_bottom: i32) -> i32 {
         return 0;
     }
     let gap = work_bottom - win.bottom;
-    if (1..=MAX_LIFT).contains(&gap) || (gap < 0 && win.top < work_bottom) { gap } else { 0 }
+    if (1..=MAX_LIFT).contains(&gap) || (gap < 0 && win.top < work_bottom) {
+        gap
+    } else {
+        0
+    }
 }
 
 fn is_core_window(hwnd: HWND) -> bool {
@@ -57,12 +65,21 @@ fn is_core_window(hwnd: HWND) -> bool {
 /// Whether the window belongs to ShellExperienceHost (the banners' host; the class alone is shared by every Store app).
 fn is_shell_experience(hwnd: HWND) -> bool {
     let mut pid = 0u32;
-    unsafe { windows::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId(hwnd, Some(&mut pid)) };
+    unsafe {
+        windows::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId(hwnd, Some(&mut pid))
+    };
     static KNOWN: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
     if pid != 0 && KNOWN.load(std::sync::atomic::Ordering::Relaxed) == pid {
         return true;
     }
-    let yes = crate::tasklist::process_exe_path(pid).and_then(|p| p.file_name().map(|n| n.to_string_lossy().eq_ignore_ascii_case("ShellExperienceHost.exe"))).unwrap_or(false);
+    let yes = crate::tasklist::process_exe_path(pid)
+        .and_then(|p| {
+            p.file_name().map(|n| {
+                n.to_string_lossy()
+                    .eq_ignore_ascii_case("ShellExperienceHost.exe")
+            })
+        })
+        .unwrap_or(false);
     if yes {
         KNOWN.store(pid, std::sync::atomic::Ordering::Relaxed);
     }
@@ -94,19 +111,44 @@ fn place(hwnd: HWND) {
         return;
     }
     let mon = unsafe { MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST) };
-    let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+    let mut info = MONITORINFO {
+        cbSize: size_of::<MONITORINFO>() as u32,
+        ..Default::default()
+    };
     if !unsafe { GetMonitorInfoW(mon, &mut info) }.as_bool() {
         return;
     }
     let dy = lift_for(win, info.rcWork.bottom, info.rcMonitor.bottom);
     if dy != 0 {
         // (its own move comes back as a location change, which then finds it in place)
-        let _ = unsafe { SetWindowPos(hwnd, None, win.left, win.top + dy, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE) };
-        log::debug!("dock: Windows' notification banner moved {} px {}, to stand above the dock", dy.abs(), if dy > 0 { "down" } else { "up" });
+        let _ = unsafe {
+            SetWindowPos(
+                hwnd,
+                None,
+                win.left,
+                win.top + dy,
+                0,
+                0,
+                SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+            )
+        };
+        log::debug!(
+            "dock: Windows' notification banner moved {} px {}, to stand above the dock",
+            dy.abs(),
+            if dy > 0 { "down" } else { "up" }
+        );
     }
 }
 
-unsafe extern "system" fn on_event(_h: HWINEVENTHOOK, _event: u32, hwnd: HWND, id_object: i32, id_child: i32, _thread: u32, _time: u32) {
+unsafe extern "system" fn on_event(
+    _h: HWINEVENTHOOK,
+    _event: u32,
+    hwnd: HWND,
+    id_object: i32,
+    id_child: i32,
+    _thread: u32,
+    _time: u32,
+) {
     // whole windows only (the caret and the pointer move all the time)
     if id_object == 0 && id_child == 0 && !hwnd.is_invalid() {
         place(hwnd);
@@ -119,19 +161,37 @@ pub fn start() {
     if STARTED.set(()).is_err() {
         return;
     }
-    let spawned = std::thread::Builder::new().name("rf-dock-toasts".into()).spawn(|| unsafe {
-        let a = SetWinEventHook(EVENT_OBJECT_SHOW, EVENT_OBJECT_SHOW, None, Some(on_event), 0, 0, WINEVENT_OUTOFCONTEXT);
-        let b = SetWinEventHook(EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_LOCATIONCHANGE, None, Some(on_event), 0, 0, WINEVENT_OUTOFCONTEXT);
-        if a.is_invalid() && b.is_invalid() {
-            log::warn!("dock: cannot watch Windows' notification banners");
-            return;
-        }
-        let mut msg = MSG::default();
-        while GetMessageW(&mut msg, None, 0, 0).as_bool() {
-            let _ = TranslateMessage(&msg);
-            DispatchMessageW(&msg);
-        }
-    });
+    let spawned = std::thread::Builder::new()
+        .name("rf-dock-toasts".into())
+        .spawn(|| unsafe {
+            let a = SetWinEventHook(
+                EVENT_OBJECT_SHOW,
+                EVENT_OBJECT_SHOW,
+                None,
+                Some(on_event),
+                0,
+                0,
+                WINEVENT_OUTOFCONTEXT,
+            );
+            let b = SetWinEventHook(
+                EVENT_OBJECT_LOCATIONCHANGE,
+                EVENT_OBJECT_LOCATIONCHANGE,
+                None,
+                Some(on_event),
+                0,
+                0,
+                WINEVENT_OUTOFCONTEXT,
+            );
+            if a.is_invalid() && b.is_invalid() {
+                log::warn!("dock: cannot watch Windows' notification banners");
+                return;
+            }
+            let mut msg = MSG::default();
+            while GetMessageW(&mut msg, None, 0, 0).as_bool() {
+                let _ = TranslateMessage(&msg);
+                DispatchMessageW(&msg);
+            }
+        });
     if let Err(e) = spawned {
         log::warn!("dock: cannot watch Windows' notification banners: {e}");
     }
@@ -142,40 +202,100 @@ mod tests {
     use super::*;
 
     fn r(l: i32, t: i32, rr: i32, b: i32) -> RECT {
-        RECT { left: l, top: t, right: rr, bottom: b }
+        RECT {
+            left: l,
+            top: t,
+            right: rr,
+            bottom: b,
+        }
     }
 
     #[test]
     fn a_banner_above_the_reserved_band_comes_down_to_it() {
         // measured on a real PC: the banner's window 2164,1184 - 2560,1336, the work area ending at 1392 on a 1440 screen
         assert_eq!(lift_for(r(2164, 1184, 2560, 1336), 1392, 1440), 56);
-        assert_eq!(lift_for(r(2164, 1240, 2560, 1392), 1392, 1440), 0, "already in place: its own move is not moved again");
-        assert_eq!(lift_for(r(2164, 1184, 2560, 1336), 1440, 1440), 0, "no reserved band: the banner would cover the dock");
-        assert_eq!(lift_for(r(1900, 300, 2560, 1380), 1392, 1440), 0, "the notification centre is no banner");
-        assert_eq!(lift_for(r(2164, 600, 2560, 900), 1392, 1440), 0, "far above: not a banner Windows put there");
+        assert_eq!(
+            lift_for(r(2164, 1240, 2560, 1392), 1392, 1440),
+            0,
+            "already in place: its own move is not moved again"
+        );
+        assert_eq!(
+            lift_for(r(2164, 1184, 2560, 1336), 1440, 1440),
+            0,
+            "no reserved band: the banner would cover the dock"
+        );
+        assert_eq!(
+            lift_for(r(1900, 300, 2560, 1380), 1392, 1440),
+            0,
+            "the notification centre is no banner"
+        );
+        assert_eq!(
+            lift_for(r(2164, 600, 2560, 900), 1392, 1440),
+            0,
+            "far above: not a banner Windows put there"
+        );
     }
 
     /// A real banner: the banner's top 9 px above the dock's band, the rest under the dock and off the screen.
     #[test]
     fn a_banner_that_hangs_below_the_work_area_comes_up_to_it() {
         // its window while it opens: a sliver, which is not moved (moving it is what left the grown banner hanging)
-        assert_eq!(lift_for(r(2164, 1327, 2560, 1336), 1392, 1440), 0, "9 px high: still opening");
+        assert_eq!(
+            lift_for(r(2164, 1327, 2560, 1336), 1392, 1440),
+            0,
+            "9 px high: still opening"
+        );
         // grown downward from where the sliver had been put: 250 px from 1383
-        assert_eq!(lift_for(r(2164, 1383, 2560, 1633), 1392, 1440), -241, "back up, to stand on the work area's bottom");
-        assert_eq!(lift_for(r(2164, 1142, 2560, 1392), 1392, 1440), 0, "and then it is in place");
-        assert_eq!(lift_for(r(2164, 1300, 2560, 1420), 1392, 1440), -28, "hanging into the dock's band only");
-        assert_eq!(lift_for(r(2164, 1400, 2560, 1500), 1392, 1440), 0, "wholly in the band and below: nothing Windows shows as a banner");
-        assert_eq!(lift_for(r(2164, 1383, 2560, 1633), 1440, 1440), 0, "no reserved band: left alone, as before");
+        assert_eq!(
+            lift_for(r(2164, 1383, 2560, 1633), 1392, 1440),
+            -241,
+            "back up, to stand on the work area's bottom"
+        );
+        assert_eq!(
+            lift_for(r(2164, 1142, 2560, 1392), 1392, 1440),
+            0,
+            "and then it is in place"
+        );
+        assert_eq!(
+            lift_for(r(2164, 1300, 2560, 1420), 1392, 1440),
+            -28,
+            "hanging into the dock's band only"
+        );
+        assert_eq!(
+            lift_for(r(2164, 1400, 2560, 1500), 1392, 1440),
+            0,
+            "wholly in the band and below: nothing Windows shows as a banner"
+        );
+        assert_eq!(
+            lift_for(r(2164, 1383, 2560, 1633), 1440, 1440),
+            0,
+            "no reserved band: left alone, as before"
+        );
     }
 
     #[test]
     fn only_non_activating_topmost_top_level_core_windows_are_treated_as_toasts() {
         // Measured live on Windows 10 for ShellExperienceHost's DevicesFlowUI ("Add Bluetooth or other device", issue 1911):
         // initially WS_POPUP with WS_EX_NOREDIRECTIONBITMAP only, then WS_CHILD inside ApplicationFrameWindow.
-        assert!(!is_toast_styles(0x9400_0000, 0x0020_0000), "unparented DevicesFlowUI modal must be ignored");
-        assert!(!is_toast_styles(0x5400_0000, 0x0028_0000), "parented DevicesFlowUI child CoreWindow must be ignored");
-        assert!(!is_toast_styles(0x9400_0000, WS_EX_TOPMOST.0), "activating topmost flyouts must be ignored");
-        assert!(!is_toast_styles(0x9400_0000 | WS_CHILD.0, WS_EX_NOACTIVATE.0 | WS_EX_TOPMOST.0), "child windows must be ignored");
+        assert!(
+            !is_toast_styles(0x9400_0000, 0x0020_0000),
+            "unparented DevicesFlowUI modal must be ignored"
+        );
+        assert!(
+            !is_toast_styles(0x5400_0000, 0x0028_0000),
+            "parented DevicesFlowUI child CoreWindow must be ignored"
+        );
+        assert!(
+            !is_toast_styles(0x9400_0000, WS_EX_TOPMOST.0),
+            "activating topmost flyouts must be ignored"
+        );
+        assert!(
+            !is_toast_styles(
+                0x9400_0000 | WS_CHILD.0,
+                WS_EX_NOACTIVATE.0 | WS_EX_TOPMOST.0
+            ),
+            "child windows must be ignored"
+        );
         // Floating Windows toast banner: top-level WS_POPUP + WS_EX_NOACTIVATE | WS_EX_TOPMOST (plus WS_EX_TOOLWINDOW / NOREDIRECTIONBITMAP).
         assert!(is_toast_styles(0x9400_0000, 0x0820_0088));
     }

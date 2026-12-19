@@ -123,7 +123,9 @@ impl SpeedMeter {
             // moved it, and that movement belongs to the window it arrived in)
             let (t0, d0) = self.samples[at - 1];
             let d = match self.samples.get(at) {
-                Some(&(t1, d1)) if t1 - t0 <= STALL_SECS => d0 + (d1.saturating_sub(d0) as f64 * (cutoff - t0) / (t1 - t0)) as u64,
+                Some(&(t1, d1)) if t1 - t0 <= STALL_SECS => {
+                    d0 + (d1.saturating_sub(d0) as f64 * (cutoff - t0) / (t1 - t0)) as u64
+                }
                 _ => d0,
             };
             (cutoff, d)
@@ -131,7 +133,11 @@ impl SpeedMeter {
         if now - end_t >= STALL_SECS {
             // nothing came for a while: the average runs out to 0 as the old samples leave the window
             let span = (now - base_t).max(MIN_SPAN_SECS);
-            return Some(if base_t >= end_t { 0.0 } else { end_d.saturating_sub(base_d) as f64 / span });
+            return Some(if base_t >= end_t {
+                0.0
+            } else {
+                end_d.saturating_sub(base_d) as f64 / span
+            });
         }
         let span = now.max(end_t) - base_t;
         if end_t <= base_t || span < MIN_SPAN_SECS {
@@ -145,7 +151,10 @@ impl SpeedMeter {
 /// said: nothing left, no (or a zero) rate, or an absurdly long time.
 pub fn eta_secs(remaining: u64, rate: Option<f64>) -> Option<f64> {
     let rate = rate?;
-    if remaining == 0 || rate.partial_cmp(&0.0) != Some(std::cmp::Ordering::Greater) || !rate.is_finite() {
+    if remaining == 0
+        || rate.partial_cmp(&0.0) != Some(std::cmp::Ordering::Greater)
+        || !rate.is_finite()
+    {
         return None;
     }
     let s = remaining as f64 / rate;
@@ -201,7 +210,11 @@ impl SpeedHistory {
             .iter()
             .enumerate()
             .map(|(i, &b)| {
-                let secs = if i + 1 == n { (now - self.at as f64 * BUCKET_SECS).clamp(0.5, BUCKET_SECS) } else { BUCKET_SECS };
+                let secs = if i + 1 == n {
+                    (now - self.at as f64 * BUCKET_SECS).clamp(0.5, BUCKET_SECS)
+                } else {
+                    BUCKET_SECS
+                };
                 b as f64 / secs
             })
             .collect()
@@ -241,10 +254,17 @@ impl OpStats {
         let use_bytes = bytes.1 > 0;
         if self.on_bytes.is_some_and(|b| b != use_bytes) {
             // the engine changed under us (our engine handed leftovers to the shell's): two scales must not mix
-            self.meter = SpeedMeter { paused: self.meter.paused, ..Default::default() };
+            self.meter = SpeedMeter {
+                paused: self.meter.paused,
+                ..Default::default()
+            };
         }
         self.on_bytes = Some(use_bytes);
-        let done = if use_bytes { bytes.0 } else { u64::from(units.0) };
+        let done = if use_bytes {
+            bytes.0
+        } else {
+            u64::from(units.0)
+        };
         self.meter.push(t, done);
         if use_bytes {
             self.history.push(t, bytes.0);
@@ -263,13 +283,28 @@ impl OpStats {
     pub fn pace(&self, now: f64, units: (u32, u32), bytes: (u64, u64)) -> Pace {
         let use_bytes = self.on_bytes == Some(true);
         let rate = self.meter.rate(now);
-        let remaining = if use_bytes { bytes.1.saturating_sub(bytes.0) } else { u64::from(units.1.saturating_sub(units.0)) };
+        let remaining = if use_bytes {
+            bytes.1.saturating_sub(bytes.0)
+        } else {
+            u64::from(units.1.saturating_sub(units.0))
+        };
         // no total (git, network) = no time left
         let known = if use_bytes { bytes.1 > 0 } else { units.1 > 0 };
         // the speed shown is the run's average (calm to read); the time left follows the last seconds, so it bends when the speed
         // really changes (a USB stick whose cache filled up)
-        let speed = if use_bytes { self.meter.average(now).or(rate) } else { None };
-        Pace { speed, eta_secs: if known { eta_secs(remaining, rate) } else { None } }
+        let speed = if use_bytes {
+            self.meter.average(now).or(rate)
+        } else {
+            None
+        };
+        Pace {
+            speed,
+            eta_secs: if known {
+                eta_secs(remaining, rate)
+            } else {
+                None
+            },
+        }
     }
 
     pub fn bars(&self, now: f64) -> Vec<f32> {
@@ -300,9 +335,14 @@ pub enum Strip {
     Nothing,
     /// A running operation (the one with a question first, otherwise the newest) and how many
     /// others run besides it.
-    Running { index: usize, others: usize },
+    Running {
+        index: usize,
+        others: usize,
+    },
     /// A failure nobody has looked at yet, while nothing runs.
-    Failed { index: usize },
+    Failed {
+        index: usize,
+    },
 }
 
 pub fn strip_pick(ops: &[Brief]) -> Strip {
@@ -310,9 +350,15 @@ pub fn strip_pick(ops: &[Brief]) -> Strip {
     let shown = |o: &Brief| o.running && (o.noticed || o.asking);
     let running = ops.iter().filter(|o| shown(o)).count();
     // a question cannot wait behind a newer operation: the copy is stopped until it is answered
-    let pick = ops.iter().rposition(|o| shown(o) && o.asking).or_else(|| ops.iter().rposition(shown));
+    let pick = ops
+        .iter()
+        .rposition(|o| shown(o) && o.asking)
+        .or_else(|| ops.iter().rposition(shown));
     if let Some(index) = pick {
-        return Strip::Running { index, others: running - 1 };
+        return Strip::Running {
+            index,
+            others: running - 1,
+        };
     }
     match ops.iter().rposition(|o| o.failed && !o.dismissed) {
         Some(index) => Strip::Failed { index },
@@ -361,7 +407,13 @@ pub fn strip_fit(avail: f32, others: usize) -> StripFit {
     let text = take(TEXT_W, &mut still);
     let speed = take(SPEED_W, &mut still);
     let eta = take(ETA_W, &mut still);
-    StripFit { buttons, chip, text, speed, eta }
+    StripFit {
+        buttons,
+        chip,
+        text,
+        speed,
+        eta,
+    }
 }
 
 /// What else the status bar holds besides the strip, so the room left for the strip can be
@@ -465,7 +517,9 @@ pub fn card_stage(c: &CardIn) -> Stage {
         // the result of an operation whose card never showed would be a flash out of nowhere
         Some(_) if c.ran_ms < CARD_APPEAR_MS => Stage::Hidden,
         Some(Outcome::Done) if c.since_end_ms < CARD_DONE_MS => Stage::Result(Outcome::Done),
-        Some(Outcome::Cancelled) if c.since_end_ms < CARD_CANCELLED_MS => Stage::Result(Outcome::Cancelled),
+        Some(Outcome::Cancelled) if c.since_end_ms < CARD_CANCELLED_MS => {
+            Stage::Result(Outcome::Cancelled)
+        }
         Some(_) => Stage::Hidden,
     }
 }
@@ -488,14 +542,22 @@ pub fn stack(cards: &[(u64, Stage)]) -> Stack {
         Stage::Result(_) => 3,
         Stage::Hidden => 4,
     };
-    let mut live: Vec<(usize, u64)> = cards.iter().enumerate().filter(|(_, c)| c.1 != Stage::Hidden).map(|(i, c)| (i, c.0)).collect();
+    let mut live: Vec<(usize, u64)> = cards
+        .iter()
+        .enumerate()
+        .filter(|(_, c)| c.1 != Stage::Hidden)
+        .map(|(i, c)| (i, c.0))
+        .collect();
     // best first; among equals the newest (the later index) first
     live.sort_by_key(|&(i, _)| (rank(cards[i].1), std::cmp::Reverse(i)));
     let more = live.len().saturating_sub(MAX_CARDS);
     live.truncate(MAX_CARDS);
     // drawn by age: older above, newest at the bottom
     live.sort_by_key(|&(i, _)| i);
-    Stack { shown: live.into_iter().map(|(_, id)| id).collect(), more }
+    Stack {
+        shown: live.into_iter().map(|(_, id)| id).collect(),
+        more,
+    }
 }
 
 /// `name` cut to at most `max` characters with "…" in the middle, the end (the extension) kept
@@ -503,7 +565,11 @@ pub fn stack(cards: &[(u64, Stage)]) -> Stack {
 pub fn middle_truncate(name: &str, max: usize) -> String {
     let chars: Vec<char> = name.chars().collect();
     if chars.len() <= max || max < 3 {
-        return if max < 3 && chars.len() > max { chars.into_iter().take(max).collect() } else { name.to_string() };
+        return if max < 3 && chars.len() > max {
+            chars.into_iter().take(max).collect()
+        } else {
+            name.to_string()
+        };
     }
     let keep = max - 1;
     let ext = name.rfind('.').map_or(0, |i| name[i..].chars().count());
@@ -543,25 +609,44 @@ pub enum Ring {
     /// Only the faint track (animations off, before the first report: there is no amount to show).
     Track,
     /// The arc from 12 o'clock clockwise, `steps` of [`RING_STEPS`] long (1 ..= RING_STEPS).
-    Arc { steps: usize, alpha: f32 },
+    Arc {
+        steps: usize,
+        alpha: f32,
+    },
     /// A quarter-circle arc starting at `start` (of [`RING_STEPS`]).
-    Spin { start: usize },
+    Spin {
+        start: usize,
+    },
 }
 
 /// The ring for a moment. `fraction`: the overall progress of what runs (`None` before any
 /// operation has reported a total). `running`: something runs. `since_end_ms`: how long ago
 /// the last operation ended, when none runs. `ms`: any steadily growing clock (the spin's phase).
-pub fn ring(running: bool, fraction: Option<f32>, since_end_ms: Option<u64>, animations: bool, ms: u64) -> Ring {
+pub fn ring(
+    running: bool,
+    fraction: Option<f32>,
+    since_end_ms: Option<u64>,
+    animations: bool,
+    ms: u64,
+) -> Ring {
     if running {
         return match fraction {
-            Some(f) => Ring::Arc { steps: arc_steps(f), alpha: 1.0 },
-            None if animations => Ring::Spin { start: ((ms % SPIN_MS) * RING_STEPS as u64 / SPIN_MS) as usize },
+            Some(f) => Ring::Arc {
+                steps: arc_steps(f),
+                alpha: 1.0,
+            },
+            None if animations => Ring::Spin {
+                start: ((ms % SPIN_MS) * RING_STEPS as u64 / SPIN_MS) as usize,
+            },
             None => Ring::Track,
         };
     }
     match since_end_ms {
         // closed, then gone. Without animations it just goes: no fade to watch
-        Some(e) if animations && e < RING_FADE_MS => Ring::Arc { steps: RING_STEPS, alpha: 1.0 - e as f32 / RING_FADE_MS as f32 },
+        Some(e) if animations && e < RING_FADE_MS => Ring::Arc {
+            steps: RING_STEPS,
+            alpha: 1.0 - e as f32 / RING_FADE_MS as f32,
+        },
         _ => Ring::None,
     }
 }
@@ -569,9 +654,17 @@ pub fn ring(running: bool, fraction: Option<f32>, since_end_ms: Option<u64>, ani
 /// The steps of a ring that shows `fraction`: at least one while anything is done at all, so a
 /// start is not an empty circle; the last step is only reached at the very end.
 pub fn arc_steps(fraction: f32) -> usize {
-    let f = if fraction.is_finite() { fraction.clamp(0.0, 1.0) } else { 0.0 };
+    let f = if fraction.is_finite() {
+        fraction.clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
     let s = (f * RING_STEPS as f32).round() as usize;
-    if f >= 1.0 { RING_STEPS } else { s.clamp(1, RING_STEPS - 1) }
+    if f >= 1.0 {
+        RING_STEPS
+    } else {
+        s.clamp(1, RING_STEPS - 1)
+    }
 }
 
 /// The attention pulse at `ms` after its cause: how far it has grown (0 ..= 1) and how visible it
@@ -589,20 +682,34 @@ pub fn pulse(ms: u64) -> Option<(f32, f32)> {
 /// The pulse on the animation's own clock: `t` runs 0 to 1 over [`PULSE_MS`]. The animation has a
 /// fixed length, so the shape never depends on how old the pulse was when it was first drawn.
 pub fn pulse_at(t: f32) -> (f32, f32) {
-    let t = if t.is_finite() { t.clamp(0.0, 1.0) } else { 1.0 };
+    let t = if t.is_finite() {
+        t.clamp(0.0, 1.0)
+    } else {
+        1.0
+    };
     pulse((t * PULSE_MS as f32) as u64).unwrap_or((1.0, 0.0))
 }
 
 /// How visible a closed ring still is at `t` (0 to 1 over [`RING_FADE_MS`]).
 pub fn fade_alpha(t: f32) -> f32 {
-    1.0 - if t.is_finite() { t.clamp(0.0, 1.0) } else { 1.0 }
+    1.0 - if t.is_finite() {
+        t.clamp(0.0, 1.0)
+    } else {
+        1.0
+    }
 }
 
 /// The coverage (0 = nothing, 255 = full) of an arc of the ring on a `size` x `size` picture:
 /// from `start` steps past 12 o'clock, clockwise, `sweep` steps long (a full circle when it is
 /// [`RING_STEPS`] or more), `thickness` thick with its outer edge `margin` pixels inside the
 /// picture. Supersampled 4 x 4, with rounded ends. Row by row, one byte a pixel.
-pub fn ring_coverage(size: usize, margin: f32, thickness: f32, start: usize, sweep: usize) -> Vec<u8> {
+pub fn ring_coverage(
+    size: usize,
+    margin: f32,
+    thickness: f32,
+    start: usize,
+    sweep: usize,
+) -> Vec<u8> {
     let c = size as f32 / 2.0;
     let r_out = c - margin;
     let r_in = r_out - thickness;
@@ -681,7 +788,11 @@ mod tests {
         m.push(0.1, 1000);
         assert_eq!(m.rate(0.1), None, "one report is not a rate");
         m.push(0.2, 2000);
-        assert_eq!(m.rate(0.2), None, "a tenth of a second is not enough to tell");
+        assert_eq!(
+            m.rate(0.2),
+            None,
+            "a tenth of a second is not enough to tell"
+        );
         m.push(1.0, 10_000);
         assert!(m.rate(1.0).is_some());
     }
@@ -693,21 +804,34 @@ mod tests {
         let mut done = steady(&mut m, 0.0, 6.0, 1_000_000.0, 0);
         done = steady(&mut m, 6.0, 1.0, 50_000_000.0, done);
         let during = m.rate(7.0).unwrap();
-        assert!(during > 5_000_000.0 && during < 20_000_000.0, "the burst is averaged with the 4 s before it: {during}");
+        assert!(
+            during > 5_000_000.0 && during < 20_000_000.0,
+            "the burst is averaged with the 4 s before it: {during}"
+        );
         steady(&mut m, 7.0, 6.0, 1_000_000.0, done);
         let after = m.rate(13.0).unwrap();
-        assert!((after - 1_000_000.0).abs() < 100_000.0, "ten seconds later the burst is forgotten: {after}");
+        assert!(
+            (after - 1_000_000.0).abs() < 100_000.0,
+            "ten seconds later the burst is forgotten: {after}"
+        );
     }
 
     #[test]
     fn a_stall_runs_the_speed_out_to_zero() {
         let mut m = SpeedMeter::default();
         let done = steady(&mut m, 0.0, 5.0, 1_000_000.0, 0);
-        assert!(m.rate(5.2).unwrap() > 500_000.0, "a short silence is not a stall");
+        assert!(
+            m.rate(5.2).unwrap() > 500_000.0,
+            "a short silence is not a stall"
+        );
         // the disk stops answering: no reports
         let mid = m.rate(7.0).unwrap();
         assert!(mid > 0.0 && mid < 1_000_000.0, "falling: {mid}");
-        assert_eq!(m.rate(12.0), Some(0.0), "after the window has passed it is 0");
+        assert_eq!(
+            m.rate(12.0),
+            Some(0.0),
+            "after the window has passed it is 0"
+        );
         // and it recovers
         steady(&mut m, 12.0, 3.0, 2_000_000.0, done);
         assert!(m.rate(15.0).unwrap() > 1_000_000.0);
@@ -726,7 +850,10 @@ mod tests {
         assert_eq!(m.rate(3600.0), None, "starting over");
         steady(&mut m, 3600.0, 3.0, 1_000_000.0, done);
         let r = m.rate(3603.0).unwrap();
-        assert!((r - 1_000_000.0).abs() < 50_000.0, "the hour away is not counted: {r}");
+        assert!(
+            (r - 1_000_000.0).abs() < 50_000.0,
+            "the hour away is not counted: {r}"
+        );
     }
 
     #[test]
@@ -747,10 +874,18 @@ mod tests {
     fn the_time_left() {
         assert_eq!(eta_secs(1000, Some(100.0)), Some(10.0));
         assert_eq!(eta_secs(0, Some(100.0)), None, "nothing left");
-        assert_eq!(eta_secs(1000, Some(0.0)), None, "a stalled copy has no end in sight");
+        assert_eq!(
+            eta_secs(1000, Some(0.0)),
+            None,
+            "a stalled copy has no end in sight"
+        );
         assert_eq!(eta_secs(1000, None), None);
         assert_eq!(eta_secs(1000, Some(f64::NAN)), None);
-        assert_eq!(eta_secs(u64::MAX, Some(1.0)), None, "years are not an estimate");
+        assert_eq!(
+            eta_secs(u64::MAX, Some(1.0)),
+            None,
+            "years are not an estimate"
+        );
     }
 
     #[test]
@@ -793,7 +928,10 @@ mod tests {
         let avg = m.average(t).unwrap();
         assert!((avg - 20_000_000.0).abs() < 1_000_000.0, "{avg}");
         let now = m.rate(t).unwrap();
-        assert!((now - 30_000_000.0).abs() < 1_500_000.0, "the time left still follows the last seconds: {now}");
+        assert!(
+            (now - 30_000_000.0).abs() < 1_500_000.0,
+            "the time left still follows the last seconds: {now}"
+        );
     }
 
     #[test]
@@ -820,7 +958,11 @@ mod tests {
             t += 0.1;
             s.update(t, (1000, 1000), ((t * 1_000_000.0) as u64, 8_000_000));
         }
-        assert!(s.pace(t, (1000, 1000), ((t * 1_000_000.0) as u64, 8_000_000)).speed.is_some());
+        assert!(
+            s.pace(t, (1000, 1000), ((t * 1_000_000.0) as u64, 8_000_000))
+                .speed
+                .is_some()
+        );
         // the check starts counting its own units from 0
         let mut u = 0u32;
         while u < 400 {
@@ -853,13 +995,24 @@ mod tests {
             let t = i as f64 * 0.1;
             s.update(t, (i * 10, 1000), ((i as u64) * 1_000_000, 100_000_000));
         }
-        assert!(s.pace(6.0, (590, 1000), (59_000_000, 100_000_000)).speed.is_some());
+        assert!(
+            s.pace(6.0, (590, 1000), (59_000_000, 100_000_000))
+                .speed
+                .is_some()
+        );
         s.pause();
-        assert_eq!(s.pace(7.0, (590, 1000), (59_000_000, 100_000_000)), Pace::default());
+        assert_eq!(
+            s.pace(7.0, (590, 1000), (59_000_000, 100_000_000)),
+            Pace::default()
+        );
         s.resume(10.0);
         // right after it goes on: the speed shown is the run's average so far (10 MB/s), the time left waits for new reports
         let pace = s.pace(10.0, (590, 1000), (59_000_000, 100_000_000));
-        assert!(pace.speed.is_some_and(|v| (v - 10_000_000.0).abs() < 500_000.0), "{pace:?}");
+        assert!(
+            pace.speed
+                .is_some_and(|v| (v - 10_000_000.0).abs() < 500_000.0),
+            "{pace:?}"
+        );
         assert_eq!(pace.eta_secs, None);
     }
 
@@ -877,7 +1030,10 @@ mod tests {
         h.push(8.1, done);
         let bars = h.bars(8.1);
         assert_eq!(bars.len(), 5);
-        assert!((bars[0] - 1_000_000.0).abs() < 150_000.0 && (bars[1] - 1_000_000.0).abs() < 150_000.0, "{bars:?}");
+        assert!(
+            (bars[0] - 1_000_000.0).abs() < 150_000.0 && (bars[1] - 1_000_000.0).abs() < 150_000.0,
+            "{bars:?}"
+        );
         assert_eq!((bars[2], bars[3]), (0.0, 0.0), "{bars:?}");
         let n = normalized(&bars);
         assert!(n.iter().all(|&v| (0.0..=1.0).contains(&v)));
@@ -898,16 +1054,40 @@ mod tests {
     // ---- the strip ----
 
     fn run(asking: bool) -> Brief {
-        Brief { running: true, noticed: true, asking, failed: false, dismissed: false }
+        Brief {
+            running: true,
+            noticed: true,
+            asking,
+            failed: false,
+            dismissed: false,
+        }
     }
     fn fresh() -> Brief {
-        Brief { running: true, noticed: false, asking: false, failed: false, dismissed: false }
+        Brief {
+            running: true,
+            noticed: false,
+            asking: false,
+            failed: false,
+            dismissed: false,
+        }
     }
     fn fail(dismissed: bool) -> Brief {
-        Brief { running: false, noticed: true, asking: false, failed: true, dismissed }
+        Brief {
+            running: false,
+            noticed: true,
+            asking: false,
+            failed: true,
+            dismissed,
+        }
     }
     fn done() -> Brief {
-        Brief { running: false, noticed: true, asking: false, failed: false, dismissed: false }
+        Brief {
+            running: false,
+            noticed: true,
+            asking: false,
+            failed: false,
+            dismissed: false,
+        }
     }
 
     #[test]
@@ -915,49 +1095,125 @@ mod tests {
         // just started: nothing (so the status bar does not jump on Home or Settings either)
         assert_eq!(strip_pick(&[fresh()]), Strip::Nothing);
         // an older one keeps the strip and does not count the fresh one as "+1" yet
-        assert_eq!(strip_pick(&[run(false), fresh()]), Strip::Running { index: 0, others: 0 });
+        assert_eq!(
+            strip_pick(&[run(false), fresh()]),
+            Strip::Running {
+                index: 0,
+                others: 0
+            }
+        );
         // a question does not wait
-        let ask = Brief { asking: true, ..fresh() };
-        assert_eq!(strip_pick(&[ask]), Strip::Running { index: 0, others: 0 });
+        let ask = Brief {
+            asking: true,
+            ..fresh()
+        };
+        assert_eq!(
+            strip_pick(&[ask]),
+            Strip::Running {
+                index: 0,
+                others: 0
+            }
+        );
         // a failure is not delayed either
-        assert_eq!(strip_pick(&[Brief { running: false, failed: true, ..fresh() }]), Strip::Failed { index: 0 });
+        assert_eq!(
+            strip_pick(&[Brief {
+                running: false,
+                failed: true,
+                ..fresh()
+            }]),
+            Strip::Failed { index: 0 }
+        );
     }
 
     #[test]
     fn the_strip_shows_the_newest_running_one_and_counts_the_rest() {
         assert_eq!(strip_pick(&[]), Strip::Nothing);
         assert_eq!(strip_pick(&[done(), fail(true)]), Strip::Nothing);
-        assert_eq!(strip_pick(&[run(false)]), Strip::Running { index: 0, others: 0 });
-        assert_eq!(strip_pick(&[run(false), done(), run(false), run(false)]), Strip::Running { index: 3, others: 2 });
+        assert_eq!(
+            strip_pick(&[run(false)]),
+            Strip::Running {
+                index: 0,
+                others: 0
+            }
+        );
+        assert_eq!(
+            strip_pick(&[run(false), done(), run(false), run(false)]),
+            Strip::Running {
+                index: 3,
+                others: 2
+            }
+        );
         // a finished one after a running one does not take the strip
-        assert_eq!(strip_pick(&[run(false), done()]), Strip::Running { index: 0, others: 0 });
+        assert_eq!(
+            strip_pick(&[run(false), done()]),
+            Strip::Running {
+                index: 0,
+                others: 0
+            }
+        );
     }
 
     #[test]
     fn a_question_comes_before_a_newer_operation() {
-        assert_eq!(strip_pick(&[run(true), run(false)]), Strip::Running { index: 0, others: 1 });
-        assert_eq!(strip_pick(&[run(true), run(true), run(false)]), Strip::Running { index: 1, others: 2 });
+        assert_eq!(
+            strip_pick(&[run(true), run(false)]),
+            Strip::Running {
+                index: 0,
+                others: 1
+            }
+        );
+        assert_eq!(
+            strip_pick(&[run(true), run(true), run(false)]),
+            Strip::Running {
+                index: 1,
+                others: 2
+            }
+        );
     }
 
     #[test]
     fn a_failure_is_shown_until_it_is_looked_at_and_never_over_a_running_one() {
         assert_eq!(strip_pick(&[fail(false)]), Strip::Failed { index: 0 });
-        assert_eq!(strip_pick(&[fail(false), fail(false), done()]), Strip::Failed { index: 1 });
+        assert_eq!(
+            strip_pick(&[fail(false), fail(false), done()]),
+            Strip::Failed { index: 1 }
+        );
         assert_eq!(strip_pick(&[fail(true)]), Strip::Nothing);
-        assert_eq!(strip_pick(&[fail(false), run(false)]), Strip::Running { index: 1, others: 0 });
+        assert_eq!(
+            strip_pick(&[fail(false), run(false)]),
+            Strip::Running {
+                index: 1,
+                others: 0
+            }
+        );
     }
 
     #[test]
     fn a_narrow_window_loses_the_time_then_the_speed_then_the_text() {
         let full = strip_fit(2000.0, 2);
-        assert_eq!(full, StripFit { buttons: true, chip: true, text: true, speed: true, eta: true });
+        assert_eq!(
+            full,
+            StripFit {
+                buttons: true,
+                chip: true,
+                text: true,
+                speed: true,
+                eta: true
+            }
+        );
         // find where each piece drops, walking the width down
         let mut order = Vec::new();
         let mut prev = full;
         let mut w = 1000.0;
         while w > 100.0 {
             let f = strip_fit(w, 2);
-            for (name, was, is) in [("eta", prev.eta, f.eta), ("speed", prev.speed, f.speed), ("text", prev.text, f.text), ("chip", prev.chip, f.chip), ("buttons", prev.buttons, f.buttons)] {
+            for (name, was, is) in [
+                ("eta", prev.eta, f.eta),
+                ("speed", prev.speed, f.speed),
+                ("text", prev.text, f.text),
+                ("chip", prev.chip, f.chip),
+                ("buttons", prev.buttons, f.buttons),
+            ] {
                 if was && !is {
                     order.push(name);
                 }
@@ -982,16 +1238,37 @@ mod tests {
         let f = strip_fit(1000.0, 0);
         assert!(!f.chip && f.buttons && f.text && f.speed && f.eta);
         // the bar and the percent are always there: even nothing fits is the base
-        assert_eq!(strip_fit(0.0, 0), StripFit { buttons: false, chip: false, text: false, speed: false, eta: false });
+        assert_eq!(
+            strip_fit(0.0, 0),
+            StripFit {
+                buttons: false,
+                chip: false,
+                text: false,
+                speed: false,
+                eta: false
+            }
+        );
     }
 
     // ---- the card ----
 
     fn running(ms: u64) -> CardIn {
-        CardIn { outcome: None, ran_ms: ms, since_end_ms: 0, asking: false, dismissed: false }
+        CardIn {
+            outcome: None,
+            ran_ms: ms,
+            since_end_ms: 0,
+            asking: false,
+            dismissed: false,
+        }
     }
     fn ended(o: Outcome, ran: u64, since: u64) -> CardIn {
-        CardIn { outcome: Some(o), ran_ms: ran, since_end_ms: since, asking: false, dismissed: false }
+        CardIn {
+            outcome: Some(o),
+            ran_ms: ran,
+            since_end_ms: since,
+            asking: false,
+            dismissed: false,
+        }
     }
 
     #[test]
@@ -1005,22 +1282,43 @@ mod tests {
     #[test]
     fn a_short_operation_never_flashes_a_card_not_even_its_result() {
         assert_eq!(card_stage(&ended(Outcome::Done, 200, 10)), Stage::Hidden);
-        assert_eq!(card_stage(&ended(Outcome::Cancelled, 599, 10)), Stage::Hidden);
+        assert_eq!(
+            card_stage(&ended(Outcome::Cancelled, 599, 10)),
+            Stage::Hidden
+        );
     }
 
     #[test]
     fn a_result_stays_four_seconds() {
-        assert_eq!(card_stage(&ended(Outcome::Done, 5000, 0)), Stage::Result(Outcome::Done));
-        assert_eq!(card_stage(&ended(Outcome::Done, 5000, 3999)), Stage::Result(Outcome::Done));
+        assert_eq!(
+            card_stage(&ended(Outcome::Done, 5000, 0)),
+            Stage::Result(Outcome::Done)
+        );
+        assert_eq!(
+            card_stage(&ended(Outcome::Done, 5000, 3999)),
+            Stage::Result(Outcome::Done)
+        );
         assert_eq!(card_stage(&ended(Outcome::Done, 5000, 4000)), Stage::Hidden);
-        assert_eq!(card_stage(&ended(Outcome::Cancelled, 5000, 1999)), Stage::Result(Outcome::Cancelled));
-        assert_eq!(card_stage(&ended(Outcome::Cancelled, 5000, 2000)), Stage::Hidden);
+        assert_eq!(
+            card_stage(&ended(Outcome::Cancelled, 5000, 1999)),
+            Stage::Result(Outcome::Cancelled)
+        );
+        assert_eq!(
+            card_stage(&ended(Outcome::Cancelled, 5000, 2000)),
+            Stage::Hidden
+        );
     }
 
     #[test]
     fn a_failure_stays_until_sent_away_even_after_a_short_run() {
-        assert_eq!(card_stage(&ended(Outcome::Failed, 50, 0)), Stage::Result(Outcome::Failed));
-        assert_eq!(card_stage(&ended(Outcome::Failed, 50, 3_600_000)), Stage::Result(Outcome::Failed));
+        assert_eq!(
+            card_stage(&ended(Outcome::Failed, 50, 0)),
+            Stage::Result(Outcome::Failed)
+        );
+        assert_eq!(
+            card_stage(&ended(Outcome::Failed, 50, 3_600_000)),
+            Stage::Result(Outcome::Failed)
+        );
         let mut c = ended(Outcome::Failed, 50, 10);
         c.dismissed = true;
         assert_eq!(card_stage(&c), Stage::Hidden);
@@ -1042,7 +1340,11 @@ mod tests {
         let s = stack(&[(1, run), (2, run), (3, run)]);
         assert_eq!((s.shown.as_slice(), s.more), (&[1, 2, 3][..], 0));
         let s = stack(&[(1, run), (2, run), (3, run), (4, run), (5, run)]);
-        assert_eq!(s.shown, vec![3, 4, 5], "the newest three, drawn oldest on top");
+        assert_eq!(
+            s.shown,
+            vec![3, 4, 5],
+            "the newest three, drawn oldest on top"
+        );
         assert_eq!(s.more, 2);
         assert_eq!(stack(&[(1, Stage::Hidden)]), Stack::default());
         assert_eq!(stack(&[]), Stack::default());
@@ -1051,11 +1353,27 @@ mod tests {
     #[test]
     fn a_question_and_a_failure_beat_what_merely_runs() {
         let run = Stage::Running;
-        let s = stack(&[(1, Stage::Asking), (2, run), (3, run), (4, run), (5, Stage::Result(Outcome::Failed)), (6, Stage::Result(Outcome::Done))]);
-        assert_eq!(s.shown, vec![1, 4, 5], "the question, the failure and the newest runner");
+        let s = stack(&[
+            (1, Stage::Asking),
+            (2, run),
+            (3, run),
+            (4, run),
+            (5, Stage::Result(Outcome::Failed)),
+            (6, Stage::Result(Outcome::Done)),
+        ]);
+        assert_eq!(
+            s.shown,
+            vec![1, 4, 5],
+            "the question, the failure and the newest runner"
+        );
         assert_eq!(s.more, 3);
         // a finished copy gives its place to a running one
-        let s = stack(&[(1, Stage::Result(Outcome::Done)), (2, run), (3, run), (4, run)]);
+        let s = stack(&[
+            (1, Stage::Result(Outcome::Done)),
+            (2, run),
+            (3, run),
+            (4, run),
+        ]);
         assert_eq!(s.shown, vec![2, 3, 4]);
         assert_eq!(s.more, 1);
     }
@@ -1063,14 +1381,23 @@ mod tests {
     #[test]
     fn long_names_are_cut_in_the_middle_and_keep_their_ending() {
         assert_eq!(middle_truncate("kısa.txt", 20), "kısa.txt");
-        assert_eq!(middle_truncate("tam yirmi karakter.", 19), "tam yirmi karakter.");
+        assert_eq!(
+            middle_truncate("tam yirmi karakter.", 19),
+            "tam yirmi karakter."
+        );
         let cut = middle_truncate("yaz_tatili_2025_final_v3.mp4", 20);
         assert_eq!(cut.chars().count(), 20, "{cut}");
-        assert!(cut.starts_with("yaz_ta") && cut.ends_with("v3.mp4") && cut.contains('…'), "{cut}");
+        assert!(
+            cut.starts_with("yaz_ta") && cut.ends_with("v3.mp4") && cut.contains('…'),
+            "{cut}"
+        );
         // no extension: both ends
         let cut = middle_truncate("abcdefghijklmnopqrstuvwxyz", 11);
         assert_eq!(cut.chars().count(), 11);
-        assert!(cut.starts_with("abc") && cut.ends_with("xyz") && cut.contains('…'), "{cut}");
+        assert!(
+            cut.starts_with("abc") && cut.ends_with("xyz") && cut.contains('…'),
+            "{cut}"
+        );
         // an extension longer than the room does not eat the start
         let cut = middle_truncate("a.verylongextensionhere", 10);
         assert_eq!(cut.chars().count(), 10);
@@ -1107,32 +1434,63 @@ mod tests {
     #[test]
     fn before_the_first_report_a_short_arc_goes_round() {
         assert_eq!(ring(true, None, None, true, 0), Ring::Spin { start: 0 });
-        assert_eq!(ring(true, None, None, true, SPIN_MS / 2), Ring::Spin { start: RING_STEPS / 2 });
-        assert_eq!(ring(true, None, None, true, SPIN_MS), Ring::Spin { start: 0 });
-        let starts: std::collections::BTreeSet<usize> = (0..SPIN_MS).step_by(10).map(|ms| match ring(true, None, None, true, ms) {
-            Ring::Spin { start } => start,
-            r => panic!("{r:?}"),
-        }).collect();
+        assert_eq!(
+            ring(true, None, None, true, SPIN_MS / 2),
+            Ring::Spin {
+                start: RING_STEPS / 2
+            }
+        );
+        assert_eq!(
+            ring(true, None, None, true, SPIN_MS),
+            Ring::Spin { start: 0 }
+        );
+        let starts: std::collections::BTreeSet<usize> = (0..SPIN_MS)
+            .step_by(10)
+            .map(|ms| match ring(true, None, None, true, ms) {
+                Ring::Spin { start } => start,
+                r => panic!("{r:?}"),
+            })
+            .collect();
         assert_eq!(starts.len(), RING_STEPS, "it visits every position");
         assert!(starts.iter().all(|&s| s < RING_STEPS));
     }
 
     #[test]
     fn with_animations_off_the_ring_only_shows_the_amount() {
-        assert_eq!(ring(true, None, None, false, 500), Ring::Track, "nothing to show, nothing moves");
-        assert_eq!(ring(true, Some(0.5), None, false, 500), Ring::Arc { steps: RING_STEPS / 2, alpha: 1.0 });
-        assert_eq!(ring(false, None, Some(100), false, 0), Ring::None, "it just goes at the end");
+        assert_eq!(
+            ring(true, None, None, false, 500),
+            Ring::Track,
+            "nothing to show, nothing moves"
+        );
+        assert_eq!(
+            ring(true, Some(0.5), None, false, 500),
+            Ring::Arc {
+                steps: RING_STEPS / 2,
+                alpha: 1.0
+            }
+        );
+        assert_eq!(
+            ring(false, None, Some(100), false, 0),
+            Ring::None,
+            "it just goes at the end"
+        );
     }
 
     #[test]
     fn a_finished_ring_closes_and_fades() {
-        assert_eq!(ring(false, None, None, true, 0), Ring::None, "nothing animates when nothing runs");
+        assert_eq!(
+            ring(false, None, None, true, 0),
+            Ring::None,
+            "nothing animates when nothing runs"
+        );
         match ring(false, Some(1.0), Some(0), true, 0) {
             Ring::Arc { steps, alpha } => assert_eq!((steps, alpha), (RING_STEPS, 1.0)),
             r => panic!("{r:?}"),
         }
         match ring(false, None, Some(RING_FADE_MS / 2), true, 0) {
-            Ring::Arc { steps, alpha } => assert!(steps == RING_STEPS && (alpha - 0.5).abs() < 0.01),
+            Ring::Arc { steps, alpha } => {
+                assert!(steps == RING_STEPS && (alpha - 0.5).abs() < 0.01)
+            }
             r => panic!("{r:?}"),
         }
         assert_eq!(ring(false, None, Some(RING_FADE_MS), true, 0), Ring::None);
@@ -1164,7 +1522,9 @@ mod tests {
         let mut last = (0.0, 1.0);
         for i in 0..=100 {
             let (g, a) = pulse_at(i as f32 / 100.0);
-            assert!(g >= last.0 && a <= last.1 && (0.0..=1.0).contains(&g) && (0.0..=1.0).contains(&a));
+            assert!(
+                g >= last.0 && a <= last.1 && (0.0..=1.0).contains(&g) && (0.0..=1.0).contains(&a)
+            );
             last = (g, a);
         }
         assert_eq!(fade_alpha(0.0), 1.0);
@@ -1188,27 +1548,77 @@ mod tests {
         let empty = BarContents::default();
         // nothing else in the bar: all but the frame
         assert_eq!(strip_room(1000.0, empty), 952.0);
-        let busy = BarContents { items: true, selected: true, git: true, ide: true, update: true, ..empty };
-        assert!(strip_room(1000.0, busy) < strip_room(1000.0, BarContents { items: true, ..empty }));
+        let busy = BarContents {
+            items: true,
+            selected: true,
+            git: true,
+            ide: true,
+            update: true,
+            ..empty
+        };
+        assert!(
+            strip_room(1000.0, busy)
+                < strip_room(
+                    1000.0,
+                    BarContents {
+                        items: true,
+                        ..empty
+                    }
+                )
+        );
         // never negative
         assert_eq!(strip_room(100.0, busy), 0.0);
         assert_eq!(strip_room(0.0, empty), 0.0);
         // the compact overlay (420 px, no sidebar) with just the count still has room for the bar and buttons
-        let compact = strip_room(420.0 - 10.0, BarContents { items: true, ..empty });
+        let compact = strip_room(
+            420.0 - 10.0,
+            BarContents {
+                items: true,
+                ..empty
+            },
+        );
         assert!(compact >= 140.0 + 10.0 + 56.0, "{compact}");
         let f = strip_fit(compact, 0);
         assert!(f.buttons);
         // more in the bar, less for the strip
-        let a = strip_room(900.0, BarContents { items: true, ..empty });
-        let b = strip_room(900.0, BarContents { items: true, git: true, ..empty });
+        let a = strip_room(
+            900.0,
+            BarContents {
+                items: true,
+                ..empty
+            },
+        );
+        let b = strip_room(
+            900.0,
+            BarContents {
+                items: true,
+                git: true,
+                ..empty
+            },
+        );
         assert!(b < a);
     }
 
     #[test]
     fn strip_room_accounts_for_selected_media_duration() {
         let empty = BarContents::default();
-        let without = strip_room(1000.0, BarContents { items: true, selected: true, ..empty });
-        let with_duration = strip_room(1000.0, BarContents { items: true, selected: true, duration: true, ..empty });
+        let without = strip_room(
+            1000.0,
+            BarContents {
+                items: true,
+                selected: true,
+                ..empty
+            },
+        );
+        let with_duration = strip_room(
+            1000.0,
+            BarContents {
+                items: true,
+                selected: true,
+                duration: true,
+                ..empty
+            },
+        );
         assert!(with_duration < without);
         assert_eq!(without - with_duration, 160.0 + GAP_W);
     }
@@ -1248,20 +1658,38 @@ mod tests {
         let size = 64;
         // a quarter: from 12 o'clock to 3 o'clock
         let px = ring_coverage(size, 3.0, 4.0, 0, RING_STEPS / 4);
-        assert!(at(&px, size, 32 + 10, 32 - 27) > 200, "just right of the top is inside");
-        assert!(at(&px, size, 32 + 27, 32) > 100, "the 3 o'clock end (a rounded cap)");
-        assert_eq!(at(&px, size, 32 - 10, 32 - 27), 0, "just left of the top is outside");
+        assert!(
+            at(&px, size, 32 + 10, 32 - 27) > 200,
+            "just right of the top is inside"
+        );
+        assert!(
+            at(&px, size, 32 + 27, 32) > 100,
+            "the 3 o'clock end (a rounded cap)"
+        );
+        assert_eq!(
+            at(&px, size, 32 - 10, 32 - 27),
+            0,
+            "just left of the top is outside"
+        );
         assert_eq!(at(&px, size, 32, 32 + 27), 0, "the bottom is outside");
         assert_eq!(at(&px, size, 32 - 27, 32), 0, "the left is outside");
         // the same quarter started half a turn later is the other side
         let px = ring_coverage(size, 3.0, 4.0, RING_STEPS / 2, RING_STEPS / 4);
-        assert!(at(&px, size, 32 - 10, 32 + 25) > 200, "past 6 o'clock towards 9");
+        assert!(
+            at(&px, size, 32 - 10, 32 + 25) > 200,
+            "past 6 o'clock towards 9"
+        );
         assert_eq!(at(&px, size, 32 + 10, 32 - 27), 0);
     }
 
     #[test]
     fn more_steps_cover_more() {
-        let sum = |steps| ring_coverage(64, 3.0, 4.0, 0, steps).iter().map(|&v| u64::from(v)).sum::<u64>();
+        let sum = |steps| {
+            ring_coverage(64, 3.0, 4.0, 0, steps)
+                .iter()
+                .map(|&v| u64::from(v))
+                .sum::<u64>()
+        };
         let mut last = 0;
         for s in 1..=RING_STEPS {
             let v = sum(s);
@@ -1270,6 +1698,9 @@ mod tests {
         }
         let full = sum(RING_STEPS);
         let half = sum(RING_STEPS / 2);
-        assert!(half * 2 > full && half * 2 < full + full / 4, "half is about half (plus the caps): {half} {full}");
+        assert!(
+            half * 2 > full && half * 2 < full + full / 4,
+            "half is about half (plus the caps): {half} {full}"
+        );
     }
 }

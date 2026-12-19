@@ -16,8 +16,14 @@ fn main() {
                 for px in d.chunks_exact_mut(4) {
                     px.swap(0, 2);
                 }
-                image::RgbaImage::from_raw(b.width, b.height, d).unwrap().save(out.join(format!("{i:02}.png"))).unwrap();
-                println!("{i:02} ok   {:>4}x{:<4} {ms:>5} ms {mb:>5} MB  {f}", b.width, b.height);
+                image::RgbaImage::from_raw(b.width, b.height, d)
+                    .unwrap()
+                    .save(out.join(format!("{i:02}.png")))
+                    .unwrap();
+                println!(
+                    "{i:02} ok   {:>4}x{:<4} {ms:>5} ms {mb:>5} MB  {f}",
+                    b.width, b.height
+                );
             }
             None => println!("{i:02} NONE           {ms:>5} ms {mb:>5} MB  {f}"),
         }

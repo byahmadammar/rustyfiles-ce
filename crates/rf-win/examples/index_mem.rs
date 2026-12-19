@@ -29,7 +29,11 @@ fn main() -> anyhow::Result<()> {
     for _ in 0..3 {
         let t = Instant::now();
         let hits = ix.search(&pattern, None, false, 10_000).unwrap_or_default();
-        println!("search {pattern:?}: {} hits in {:.1} ms", hits.len(), t.elapsed().as_secs_f64() * 1000.0);
+        println!(
+            "search {pattern:?}: {} hits in {:.1} ms",
+            hits.len(),
+            t.elapsed().as_secs_f64() * 1000.0
+        );
     }
     let out = std::env::temp_dir().join("rf-index-mem.rfidx");
     let t = Instant::now();

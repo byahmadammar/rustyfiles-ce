@@ -16,7 +16,11 @@ use rf_core::desktop::grid::IconSize;
 use super::menu_plan::SIZE_KEYS;
 
 /// The virtual key of the digit that chooses each size (2, 3, 4).
-const DIGIT_KEYS: [(IconSize, u16); 3] = [(IconSize::Large, 0x32), (IconSize::Medium, 0x33), (IconSize::Small, 0x34)];
+const DIGIT_KEYS: [(IconSize, u16); 3] = [
+    (IconSize::Large, 0x32),
+    (IconSize::Medium, 0x33),
+    (IconSize::Small, 0x34),
+];
 
 /// The layout-independent chords: `ctrl-shift-2` ... (what the menu's hints say).
 pub fn plain_keys() -> [(&'static str, IconSize); 3] {
@@ -44,26 +48,48 @@ mod tests {
     use super::*;
 
     fn layout<'a>(pairs: &'a [(u16, &'a str)]) -> impl Fn(u16) -> Option<String> + 'a {
-        move |vk| pairs.iter().find(|(k, _)| *k == vk).map(|(_, c)| c.to_string())
+        move |vk| {
+            pairs
+                .iter()
+                .find(|(k, _)| *k == vk)
+                .map(|(_, c)| c.to_string())
+        }
     }
 
     #[test]
     fn the_plain_chords_are_explorers_three() {
-        assert_eq!(plain_keys(), [("ctrl-shift-2", IconSize::Large), ("ctrl-shift-3", IconSize::Medium), ("ctrl-shift-4", IconSize::Small)]);
+        assert_eq!(
+            plain_keys(),
+            [
+                ("ctrl-shift-2", IconSize::Large),
+                ("ctrl-shift-3", IconSize::Medium),
+                ("ctrl-shift-4", IconSize::Small)
+            ]
+        );
     }
 
     #[test]
     fn on_turkish_q_all_three_sizes_have_a_key_and_the_third_is_ctrl_plus() {
         // Shift+2 is ", Shift+3 is ^ (a dead key GPUI still reports), Shift+4 is +
         let tr = layout(&[(0x32, "\""), (0x33, "^"), (0x34, "+")]);
-        assert_eq!(layout_keys(tr), vec![("ctrl-\"".to_string(), IconSize::Large), ("ctrl-^".to_string(), IconSize::Medium), ("ctrl-+".to_string(), IconSize::Small)]);
+        assert_eq!(
+            layout_keys(tr),
+            vec![
+                ("ctrl-\"".to_string(), IconSize::Large),
+                ("ctrl-^".to_string(), IconSize::Medium),
+                ("ctrl-+".to_string(), IconSize::Small)
+            ]
+        );
     }
 
     #[test]
     fn on_us_layout_the_symbols_are_bound() {
         let us = layout(&[(0x32, "@"), (0x33, "#"), (0x34, "$")]);
         let k = layout_keys(us);
-        assert_eq!(k.iter().map(|(s, _)| s.as_str()).collect::<Vec<_>>(), ["ctrl-@", "ctrl-#", "ctrl-$"]);
+        assert_eq!(
+            k.iter().map(|(s, _)| s.as_str()).collect::<Vec<_>>(),
+            ["ctrl-@", "ctrl-#", "ctrl-$"]
+        );
     }
 
     #[test]
@@ -76,9 +102,14 @@ mod tests {
     #[test]
     fn every_form_is_a_keystroke_the_toolkit_can_parse() {
         let tr = layout(&[(0x32, "\""), (0x33, "^"), (0x34, "+")]);
-        let all = plain_keys().map(|(k, _)| k.to_string()).into_iter().chain(layout_keys(tr).into_iter().map(|(k, _)| k));
+        let all = plain_keys()
+            .map(|(k, _)| k.to_string())
+            .into_iter()
+            .chain(layout_keys(tr).into_iter().map(|(k, _)| k));
         for k in all {
-            let ok = gpui_kit::Keystroke::parse_with_os(k.as_str(), gpui_kit::OperatingSystem::Windows).is_ok();
+            let ok =
+                gpui_kit::Keystroke::parse_with_os(k.as_str(), gpui_kit::OperatingSystem::Windows)
+                    .is_ok();
             assert!(ok, "{k}");
         }
     }
@@ -86,6 +117,9 @@ mod tests {
     #[test]
     fn a_key_the_layout_does_not_type_is_left_out() {
         let partial = layout(&[(0x34, "+")]);
-        assert_eq!(layout_keys(partial), vec![("ctrl-+".to_string(), IconSize::Small)]);
+        assert_eq!(
+            layout_keys(partial),
+            vec![("ctrl-+".to_string(), IconSize::Small)]
+        );
     }
 }

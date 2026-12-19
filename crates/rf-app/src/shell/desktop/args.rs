@@ -50,7 +50,10 @@ pub fn parse(args: &[String], env_dir: Option<&str>) -> PreviewArgs {
         if low == ARG {
             continue;
         }
-        if let Some(v) = low.strip_prefix("--folder=").map(|_| a["--folder=".len()..].to_string()) {
+        if let Some(v) = low
+            .strip_prefix("--folder=")
+            .map(|_| a["--folder=".len()..].to_string())
+        {
             out.folder = Some(clean(&v)).filter(|p| !p.as_os_str().is_empty());
         } else if low == "--folder" {
             match it.next_if(|n| !n.starts_with("--")) {
@@ -59,10 +62,16 @@ pub fn parse(args: &[String], env_dir: Option<&str>) -> PreviewArgs {
             }
         } else if low == "--writable" {
             out.writable = true;
-        } else if let Some(v) = low.strip_prefix("--monitor=").map(|_| a["--monitor=".len()..].to_string()) {
+        } else if let Some(v) = low
+            .strip_prefix("--monitor=")
+            .map(|_| a["--monitor=".len()..].to_string())
+        {
             out.monitor = v.trim().parse().ok().filter(|n| *n >= 1);
         } else if low == "--monitor" {
-            out.monitor = it.next_if(|n| !n.starts_with("--")).and_then(|v| v.trim().parse().ok()).filter(|n| *n >= 1);
+            out.monitor = it
+                .next_if(|n| !n.starts_with("--"))
+                .and_then(|v| v.trim().parse().ok())
+                .filter(|n| *n >= 1);
         } else {
             out.ignored.push(a.clone());
         }
@@ -108,7 +117,11 @@ mod tests {
             vec!["--desktop-preview", "--folder", r#""C:\Temp\fake desktop""#],
         ] {
             let a = p(&args, None);
-            assert_eq!(a.folder, Some(PathBuf::from(r"C:\Temp\fake desktop")), "{args:?}");
+            assert_eq!(
+                a.folder,
+                Some(PathBuf::from(r"C:\Temp\fake desktop")),
+                "{args:?}"
+            );
             assert!(a.scratch() && !a.read_only());
         }
     }
@@ -118,7 +131,10 @@ mod tests {
         let a = p(&["--desktop-preview"], Some(r"C:\Temp\env desktop"));
         assert_eq!(a.folder, Some(PathBuf::from(r"C:\Temp\env desktop")));
         assert!(!a.read_only());
-        let a = p(&["--desktop-preview", "--folder", r"C:\arg"], Some(r"C:\env"));
+        let a = p(
+            &["--desktop-preview", "--folder", r"C:\arg"],
+            Some(r"C:\env"),
+        );
         assert_eq!(a.folder, Some(PathBuf::from(r"C:\arg")));
         // an empty variable means no scratch folder
         assert_eq!(p(&["--desktop-preview"], Some("  ")).folder, None);
@@ -135,10 +151,22 @@ mod tests {
 
     #[test]
     fn monitors_count_from_one() {
-        assert_eq!(p(&["--desktop-preview", "--monitor", "2"], None).monitor, Some(2));
-        assert_eq!(p(&["--desktop-preview", "--monitor=3"], None).monitor, Some(3));
-        assert_eq!(p(&["--desktop-preview", "--monitor", "0"], None).monitor, None);
-        assert_eq!(p(&["--desktop-preview", "--monitor", "x"], None).monitor, None);
+        assert_eq!(
+            p(&["--desktop-preview", "--monitor", "2"], None).monitor,
+            Some(2)
+        );
+        assert_eq!(
+            p(&["--desktop-preview", "--monitor=3"], None).monitor,
+            Some(3)
+        );
+        assert_eq!(
+            p(&["--desktop-preview", "--monitor", "0"], None).monitor,
+            None
+        );
+        assert_eq!(
+            p(&["--desktop-preview", "--monitor", "x"], None).monitor,
+            None
+        );
     }
 
     #[test]

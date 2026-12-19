@@ -8,10 +8,12 @@ static IEC: AtomicBool = AtomicBool::new(false);
 static DATE_STYLE: AtomicU8 = AtomicU8::new(0);
 /// How the system writes a local date and time (Windows' short date and time, set by the app at start: `set_system_format`).
 /// Unset (tests, other platforms): "05.11.2026 13:45".
-static SYSTEM_FORMAT: std::sync::OnceLock<fn(&chrono::DateTime<Local>) -> Option<String>> = std::sync::OnceLock::new();
+static SYSTEM_FORMAT: std::sync::OnceLock<fn(&chrono::DateTime<Local>) -> Option<String>> =
+    std::sync::OnceLock::new();
 /// The same for the date alone ("17.11.2026"), for the places that show a day and no time: `set_system_date`.
 /// Unset (tests, other platforms): "05.11.2026".
-static SYSTEM_DATE: std::sync::OnceLock<fn(&chrono::DateTime<Local>) -> Option<String>> = std::sync::OnceLock::new();
+static SYSTEM_DATE: std::sync::OnceLock<fn(&chrono::DateTime<Local>) -> Option<String>> =
+    std::sync::OnceLock::new();
 
 /// Gives the date code the system's own way of writing a local date and time (issue 59: "Format of the creation date or last
 /// modified date should adhere to the date/time format settings defined by the OS"). Set once.
@@ -26,12 +28,18 @@ pub fn set_system_date(f: fn(&chrono::DateTime<Local>) -> Option<String>) {
 
 /// A local date and time as the system writes it, else "05.11.2026 13:45".
 fn local(dt: &chrono::DateTime<Local>) -> String {
-    SYSTEM_FORMAT.get().and_then(|f| f(dt)).unwrap_or_else(|| dt.format("%d.%m.%Y %H:%M").to_string())
+    SYSTEM_FORMAT
+        .get()
+        .and_then(|f| f(dt))
+        .unwrap_or_else(|| dt.format("%d.%m.%Y %H:%M").to_string())
 }
 
 /// A local date as the system writes it, else "05.11.2026".
 fn local_date(dt: &chrono::DateTime<Local>) -> String {
-    SYSTEM_DATE.get().and_then(|f| f(dt)).unwrap_or_else(|| dt.format("%d.%m.%Y").to_string())
+    SYSTEM_DATE
+        .get()
+        .and_then(|f| f(dt))
+        .unwrap_or_else(|| dt.format("%d.%m.%Y").to_string())
 }
 
 /// How dates are shown (Settings → General → Date format).
@@ -109,7 +117,12 @@ pub fn units_for(code: &str) -> Option<Units> {
         "pl-PL" | "pl" => ("B", LATIN, LATIN_IEC),
         _ => return None,
     };
-    Some(Units { bytes, units, iec, mark: ',' })
+    Some(Units {
+        bytes,
+        units,
+        iec,
+        mark: ',',
+    })
 }
 
 /// The words of the relative times ("5 minutes ago"), in the UI language.
@@ -173,7 +186,12 @@ fn relative(kind: Relative, n: i64, en: bool) -> String {
 /// "0 bayt", "512 bayt", "1,2 KB", "34,5 MB", "1,02 GB" (Turkish decimal comma).
 pub fn size(bytes: u64) -> String {
     let decimal = DECIMAL.load(Ordering::Relaxed);
-    size_with(bytes, ENGLISH.load(Ordering::Relaxed), decimal, !decimal && IEC.load(Ordering::Relaxed))
+    size_with(
+        bytes,
+        ENGLISH.load(Ordering::Relaxed),
+        decimal,
+        !decimal && IEC.load(Ordering::Relaxed),
+    )
 }
 
 fn size_with(bytes: u64, en: bool, decimal: bool, iec: bool) -> String {
@@ -184,9 +202,23 @@ fn size_with(bytes: u64, en: bool, decimal: bool, iec: bool) -> String {
 fn size_in(bytes: u64, en: bool, decimal: bool, iec: bool, own: Option<&Units>) -> String {
     let base: f64 = if decimal { 1000.0 } else { 1024.0 };
     let mut units: [&str; 6] = if iec {
-        [if en { "bytes" } else { "bayt" }, "KiB", "MiB", "GiB", "TiB", "PiB"]
+        [
+            if en { "bytes" } else { "bayt" },
+            "KiB",
+            "MiB",
+            "GiB",
+            "TiB",
+            "PiB",
+        ]
     } else {
-        [if en { "bytes" } else { "bayt" }, "KB", "MB", "GB", "TB", "PB"]
+        [
+            if en { "bytes" } else { "bayt" },
+            "KB",
+            "MB",
+            "GB",
+            "TB",
+            "PB",
+        ]
     };
     if let Some(o) = own {
         let names = if iec { &o.iec } else { &o.units };
@@ -194,7 +226,11 @@ fn size_in(bytes: u64, en: bool, decimal: bool, iec: bool, own: Option<&Units>) 
     }
     if (bytes as f64) < base {
         // ("1 byte", not "1 bytes")
-        let word = if bytes == 1 && units[0] == "bytes" { "byte" } else { units[0] };
+        let word = if bytes == 1 && units[0] == "bytes" {
+            "byte"
+        } else {
+            units[0]
+        };
         return format!("{bytes} {word}");
     }
     let mut v = bytes as f64;
@@ -233,7 +269,10 @@ mod units_tests {
     #[test]
     fn a_cyrillic_language_has_its_own_size_names_and_comma() {
         let ru = units_for("ru-RU").unwrap();
-        assert_eq!(size_in(1536 * 1024, true, false, false, Some(&ru)), "1,50 МБ");
+        assert_eq!(
+            size_in(1536 * 1024, true, false, false, Some(&ru)),
+            "1,50 МБ"
+        );
         assert_eq!(size_in(14, true, false, false, Some(&ru)), "14 байт");
         assert_eq!(size_in(1536, true, false, true, Some(&ru)), "1,50 КиБ");
         assert!(units_for("de-DE").is_none(), "the others keep KB, MB");
@@ -243,14 +282,20 @@ mod units_tests {
     #[test]
     fn polish_writes_a_decimal_comma_and_b_and_the_mac_codes_count() {
         let pl = units_for("pl-PL").unwrap();
-        assert_eq!(size_in(1536 * 1024, true, false, false, Some(&pl)), "1,50 MB");
+        assert_eq!(
+            size_in(1536 * 1024, true, false, false, Some(&pl)),
+            "1,50 MB"
+        );
         assert_eq!(size_in(0, true, false, false, Some(&pl)), "0 B");
         assert_eq!(size_in(1536, true, false, true, Some(&pl)), "1,50 KiB");
         assert_eq!(units_for("pl"), Some(pl));
         assert_eq!(units_for("ru"), units_for("ru-RU"));
         assert_eq!(units_for("sr"), units_for("sr-Cyrl"));
         assert!(units_for("zh-Hans").is_none());
-        assert!(units_for("sr-Latn").is_none(), "Latin-script Serbian keeps KB, MB");
+        assert!(
+            units_for("sr-Latn").is_none(),
+            "Latin-script Serbian keeps KB, MB"
+        );
     }
 
     #[test]
@@ -309,7 +354,9 @@ pub fn date(ms: i64) -> String {
     if ms == 0 {
         return String::new();
     }
-    let chrono::LocalResult::Single(dt) = Local.timestamp_millis_opt(ms) else { return String::new() };
+    let chrono::LocalResult::Single(dt) = Local.timestamp_millis_opt(ms) else {
+        return String::new();
+    };
     local_date(&dt)
 }
 
@@ -318,7 +365,9 @@ fn datetime_with(ms: i64, style: DateStyle, now: i64, en: bool) -> String {
     if ms == 0 {
         return String::new();
     }
-    let chrono::LocalResult::Single(dt) = Local.timestamp_millis_opt(ms) else { return String::new() };
+    let chrono::LocalResult::Single(dt) = Local.timestamp_millis_opt(ms) else {
+        return String::new();
+    };
     match style {
         DateStyle::Universal => dt.format("%Y-%m-%d %H:%M").to_string(),
         DateStyle::Local => local(&dt),
@@ -382,12 +431,29 @@ mod tests {
     fn relative_and_formats() {
         let now = 1_800_000_000_000i64;
         // nothing handed over yet: the words follow the `en` flag, as they did before `set_relative_words`
-        assert_eq!(datetime_with(now - 10_000, DateStyle::Relative, now, false), "az önce");
-        assert_eq!(datetime_with(now - 5 * 60_000, DateStyle::Relative, now, false), "5 dakika önce");
-        assert_eq!(datetime_with(now - 3 * 3_600_000, DateStyle::Relative, now, true), "3 h ago");
-        assert_eq!(datetime_with(now - 2 * 86_400_000, DateStyle::Relative, now, false), "2 gün önce");
-        assert!(datetime_with(now - 30 * 86_400_000, DateStyle::Relative, now, false).contains('.'));
-        assert_eq!(datetime_with(now, DateStyle::Universal, now, false).len(), 16);
+        assert_eq!(
+            datetime_with(now - 10_000, DateStyle::Relative, now, false),
+            "az önce"
+        );
+        assert_eq!(
+            datetime_with(now - 5 * 60_000, DateStyle::Relative, now, false),
+            "5 dakika önce"
+        );
+        assert_eq!(
+            datetime_with(now - 3 * 3_600_000, DateStyle::Relative, now, true),
+            "3 h ago"
+        );
+        assert_eq!(
+            datetime_with(now - 2 * 86_400_000, DateStyle::Relative, now, false),
+            "2 gün önce"
+        );
+        assert!(
+            datetime_with(now - 30 * 86_400_000, DateStyle::Relative, now, false).contains('.')
+        );
+        assert_eq!(
+            datetime_with(now, DateStyle::Universal, now, false).len(),
+            16
+        );
         // and once the UI language hands its words over, they are the ones every relative time says, whatever `en` holds.
         // (one value for the whole process, so the fallback above is asked for first, in this same test)
         fn german(kind: Relative) -> &'static str {
@@ -400,22 +466,40 @@ mod tests {
         }
         set_relative_words(german);
         for en in [false, true] {
-            assert_eq!(datetime_with(now - 10_000, DateStyle::Relative, now, en), "gerade eben");
-            assert_eq!(datetime_with(now - 5 * 60_000, DateStyle::Relative, now, en), "vor 5 Min.");
-            assert_eq!(datetime_with(now - 3 * 3_600_000, DateStyle::Relative, now, en), "vor 3 Std.");
-            assert_eq!(datetime_with(now - 2 * 86_400_000, DateStyle::Relative, now, en), "vor 2 Tagen");
+            assert_eq!(
+                datetime_with(now - 10_000, DateStyle::Relative, now, en),
+                "gerade eben"
+            );
+            assert_eq!(
+                datetime_with(now - 5 * 60_000, DateStyle::Relative, now, en),
+                "vor 5 Min."
+            );
+            assert_eq!(
+                datetime_with(now - 3 * 3_600_000, DateStyle::Relative, now, en),
+                "vor 3 Std."
+            );
+            assert_eq!(
+                datetime_with(now - 2 * 86_400_000, DateStyle::Relative, now, en),
+                "vor 2 Tagen"
+            );
         }
         assert_eq!(size_with(1500, false, true, false), "1,50 KB");
         assert_eq!(size_with(1500, false, false, false), "1,46 KB");
         assert_eq!(size_with(1500, true, false, true), "1.46 KiB");
-        assert_eq!(size_with(3 * 1024 * 1024 * 1024, true, false, true), "3.00 GiB");
+        assert_eq!(
+            size_with(3 * 1024 * 1024 * 1024, true, false, true),
+            "3.00 GiB"
+        );
         assert_eq!(size_with(512, true, false, true), "512 bytes");
     }
 
     #[test]
     fn filetime() {
         // 2000-01-01T00:00:00Z
-        assert_eq!(filetime_to_unix_ms(125_911_584_000_000_000), 946_684_800_000);
+        assert_eq!(
+            filetime_to_unix_ms(125_911_584_000_000_000),
+            946_684_800_000
+        );
         assert_eq!(filetime_to_unix_ms(0), 0);
     }
 
@@ -426,12 +510,18 @@ mod tests {
         let day = date(ms);
         assert!(!day.is_empty());
         assert!(!day.contains(':'), "no time: {day}");
-        assert!(day.contains("2027") || day.contains("27"), "the year is there: {day}");
+        assert!(
+            day.contains("2027") || day.contains("27"),
+            "the year is there: {day}"
+        );
         assert_eq!(date(0), "");
         // A time before 1970 is a real date, not "no date" (issue 2615: a file date was empty for any year before 1970).
         // The earliest NTFS date is 1601-01-01; local time can put it a day either side, so only the day is checked.
         let oldest = datetime_with(-11_644_473_600_000, DateStyle::Universal, 0, false);
-        assert!(oldest.starts_with("1601-01-01") || oldest.starts_with("1600-12-31"), "{oldest}");
+        assert!(
+            oldest.starts_with("1601-01-01") || oldest.starts_with("1600-12-31"),
+            "{oldest}"
+        );
         assert!(!date(-1_000_000_000_000).is_empty(), "a 1938 date is shown");
     }
 
@@ -469,6 +559,9 @@ mod tests {
         assert_eq!(duration_secs_from_100ns(14_999_999), Some(1));
         assert_eq!(duration_secs_from_100ns(15_000_000), Some(2));
         assert_eq!(duration_secs_from_100ns(50 * 16_000_000), Some(80));
-        assert_eq!(duration_secs_from_100ns(u64::MAX), Some(u64::MAX / 10_000_000));
+        assert_eq!(
+            duration_secs_from_100ns(u64::MAX),
+            Some(u64::MAX / 10_000_000)
+        );
     }
 }

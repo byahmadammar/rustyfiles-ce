@@ -18,14 +18,21 @@ fn main() {
     match rf_win::recycle::attribute_survey() {
         Ok((items, folder, folder_stream, fs_dir, disagree)) => {
             println!("bin items: {items}");
-            println!("  shell says folder: {folder}; folder and stream: {folder_stream}; file system says directory: {fs_dir}; shell folder but file-system file: {disagree}");
+            println!(
+                "  shell says folder: {folder}; folder and stream: {folder_stream}; file system says directory: {fs_dir}; shell folder but file-system file: {disagree}"
+            );
         }
         Err(e) => println!("bin survey failed: {e:#}"),
     }
     match rf_win::recycle::list() {
         Ok(v) => {
             let dirs = v.iter().filter(|i| i.is_dir).count();
-            println!("list(): {} items, {} drawn as folders, {} as files", v.len(), dirs, v.len() - dirs);
+            println!(
+                "list(): {} items, {} drawn as folders, {} as files",
+                v.len(),
+                dirs,
+                v.len() - dirs
+            );
         }
         Err(e) => println!("list failed: {e:#}"),
     }
@@ -33,16 +40,30 @@ fn main() {
         Ok(s) => {
             let custom = s.volumes.iter().filter(|v| v.max_mb.is_some()).count();
             let nuke = s.volumes.iter().filter(|v| v.remove_immediately).count();
-            println!("settings: {} drives, {custom} with a custom size, {nuke} remove-immediately, confirmation {}, fixed by policy {}", s.volumes.len(), s.confirm_delete, s.confirm_locked);
+            println!(
+                "settings: {} drives, {custom} with a custom size, {nuke} remove-immediately, confirmation {}, fixed by policy {}",
+                s.volumes.len(),
+                s.confirm_delete,
+                s.confirm_locked
+            );
         }
         Err(e) => println!("settings failed: {e:#}"),
     }
     // the raw ShellState value (read only): byte 4 holds the first bit field, bit 0x04 = fNoConfirmRecycle
-    let raw = CURRENT_USER.open(r"Software\Microsoft\Windows\CurrentVersion\Explorer").ok().and_then(|k| k.get_value("ShellState").ok());
+    let raw = CURRENT_USER
+        .open(r"Software\Microsoft\Windows\CurrentVersion\Explorer")
+        .ok()
+        .and_then(|k| k.get_value("ShellState").ok());
     match raw {
         Some(v) => {
             let b = v.to_vec();
-            println!("ShellState: {} bytes; fNoConfirmRecycle bit {}", b.len(), b.get(4).map(|x| x & 0x04 != 0).map_or("unknown".to_string(), |x| x.to_string()));
+            println!(
+                "ShellState: {} bytes; fNoConfirmRecycle bit {}",
+                b.len(),
+                b.get(4)
+                    .map(|x| x & 0x04 != 0)
+                    .map_or("unknown".to_string(), |x| x.to_string())
+            );
         }
         None => println!("ShellState: not present"),
     }

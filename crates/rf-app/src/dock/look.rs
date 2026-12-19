@@ -25,10 +25,16 @@ impl Tint {
     pub fn mix(a: Tint, b: Tint, t: f32) -> Tint {
         let t = t.clamp(0.0, 1.0);
         let ch = |shift: u32| {
-            let (x, y) = (((a.rgb >> shift) & 0xFF) as f32, ((b.rgb >> shift) & 0xFF) as f32);
+            let (x, y) = (
+                ((a.rgb >> shift) & 0xFF) as f32,
+                ((b.rgb >> shift) & 0xFF) as f32,
+            );
             (x + (y - x) * t).round() as u32
         };
-        Tint { rgb: ch(16) << 16 | ch(8) << 8 | ch(0), alpha: a.alpha + (b.alpha - a.alpha) * t }
+        Tint {
+            rgb: ch(16) << 16 | ch(8) << 8 | ch(0),
+            alpha: a.alpha + (b.alpha - a.alpha) * t,
+        }
     }
 }
 
@@ -43,7 +49,9 @@ impl Palette {
     /// A palette at rest in the dark look (`true`) or the light one.
     #[cfg(test)]
     pub fn of(dark: bool) -> Palette {
-        Palette { mix: if dark { 0.0 } else { 1.0 } }
+        Palette {
+            mix: if dark { 0.0 } else { 1.0 },
+        }
     }
 
     fn pick(self, f: impl Fn(bool) -> Tint) -> Tint {
@@ -191,7 +199,13 @@ fn fallback_fill_for(dark: bool, glass_available: bool, plain: bool, opacity: Op
         let alpha = opacity.map_or(1.0, |v| f32::from(v.min(100)) / 100.0);
         return Tint::new(rgb, alpha);
     }
-    let alpha = if !glass_available { 1.0 } else if dark { 0.72 } else { 0.78 };
+    let alpha = if !glass_available {
+        1.0
+    } else if dark {
+        0.72
+    } else {
+        0.78
+    };
     Tint::new(rgb, alpha)
 }
 
@@ -202,7 +216,11 @@ pub fn fallback_fill(dark: bool) -> Tint {
         let plain = !crate::settings::glass_available() || plain();
         let p = app_theme(dark);
         let (rgb, _) = solid_bar_rgb(&p);
-        let alpha = if plain { opacity().map_or(1.0, |v| f32::from(v.min(100)) / 100.0) } else { 0.82 };
+        let alpha = if plain {
+            opacity().map_or(1.0, |v| f32::from(v.min(100)) / 100.0)
+        } else {
+            0.82
+        };
         return Tint::new(rgb, alpha);
     }
     fallback_fill_for(dark, crate::settings::glass_available(), plain(), opacity())
@@ -212,14 +230,22 @@ pub fn text(dark: bool) -> Tint {
     if follows_app_theme() {
         return tint_of(app_theme(dark).text);
     }
-    if dark { Tint::new(0xFFFFFF, 0.94) } else { Tint::new(0x1A1A1A, 0.92) }
+    if dark {
+        Tint::new(0xFFFFFF, 0.94)
+    } else {
+        Tint::new(0x1A1A1A, 0.92)
+    }
 }
 
 pub fn text_secondary(dark: bool) -> Tint {
     if follows_app_theme() {
         return tint_of(app_theme(dark).text_secondary);
     }
-    if dark { Tint::new(0xFFFFFF, 0.70) } else { Tint::new(0x000000, 0.62) }
+    if dark {
+        Tint::new(0xFFFFFF, 0.70)
+    } else {
+        Tint::new(0x000000, 0.62)
+    }
 }
 
 /// The search field: white at 10 % on the dark glass, a dark veil of the same weight on the light one (white on light glass would
@@ -231,7 +257,11 @@ pub fn field_fill(dark: bool) -> Tint {
             return t;
         }
     }
-    if dark { Tint::new(0xFFFFFF, 0.10) } else { Tint::new(0x000000, 0.07) }
+    if dark {
+        Tint::new(0xFFFFFF, 0.10)
+    } else {
+        Tint::new(0x000000, 0.07)
+    }
 }
 
 /// A button under the pointer.
@@ -239,7 +269,11 @@ pub fn hover_fill(dark: bool) -> Tint {
     if follows_app_theme() {
         return tint_of(app_theme(dark).hover);
     }
-    if dark { Tint::new(0xFFFFFF, 0.10) } else { Tint::new(0x000000, 0.08) }
+    if dark {
+        Tint::new(0xFFFFFF, 0.10)
+    } else {
+        Tint::new(0x000000, 0.08)
+    }
 }
 
 /// A button being pressed.
@@ -247,19 +281,31 @@ pub fn pressed_fill(dark: bool) -> Tint {
     if follows_app_theme() {
         return tint_of(app_theme(dark).pressed);
     }
-    if dark { Tint::new(0xFFFFFF, 0.16) } else { Tint::new(0x000000, 0.13) }
+    if dark {
+        Tint::new(0xFFFFFF, 0.16)
+    } else {
+        Tint::new(0x000000, 0.13)
+    }
 }
 
 /// The plate under a control while a button is held down on it: clearly stronger than the hover plate and the pressed fill, so that a
 /// click can be seen on the island's buttons, the clock, the search field and the tray strip (the Start logo and the dock's icons have
 /// presses of their own).
 pub fn press_plate(dark: bool) -> Tint {
-    if dark { Tint::new(0xFFFFFF, 0.24) } else { Tint::new(0x000000, 0.19) }
+    if dark {
+        Tint::new(0xFFFFFF, 0.24)
+    } else {
+        Tint::new(0x000000, 0.19)
+    }
 }
 
 /// The thin separator of the middle and the right island.
 pub fn separator(dark: bool) -> Tint {
-    if dark { Tint::new(0xFFFFFF, 0.22) } else { Tint::new(0x000000, 0.20) }
+    if dark {
+        Tint::new(0xFFFFFF, 0.22)
+    } else {
+        Tint::new(0x000000, 0.20)
+    }
 }
 
 /// The mark under a running app: quiet for a running app, full for the one in front.
@@ -289,7 +335,11 @@ pub fn running_dot_size(in_front: bool) -> (f32, f32) {
 
 /// The placeholder drawn while an icon loads (or when the app has none).
 pub fn placeholder_fill(dark: bool) -> Tint {
-    if dark { Tint::new(0xFFFFFF, 0.14) } else { Tint::new(0x000000, 0.10) }
+    if dark {
+        Tint::new(0xFFFFFF, 0.14)
+    } else {
+        Tint::new(0x000000, 0.10)
+    }
 }
 
 /// Resolves RustyFiles' active theme palette (Light / Dark / OLED Black / custom `theme.toml` + custom accent)
@@ -300,7 +350,11 @@ pub fn app_theme(system_dark: bool) -> crate::theme::Palette {
         crate::settings::ThemePref::Dark => crate::theme::Palette::dark(),
         crate::settings::ThemePref::Black => crate::theme::Palette::black(),
         crate::settings::ThemePref::System => {
-            if system_dark { crate::theme::Palette::dark() } else { crate::theme::Palette::light() }
+            if system_dark {
+                crate::theme::Palette::dark()
+            } else {
+                crate::theme::Palette::light()
+            }
         }
     };
     crate::themes::apply(&mut p);
@@ -342,11 +396,26 @@ mod tests {
 
     #[test]
     fn solid_background_stays_opaque_until_opacity_is_set() {
-        assert_eq!(fallback_fill_for(true, true, true, None), Tint::new(0x1C1C1E, 1.0));
-        assert_eq!(fallback_fill_for(false, true, true, None), Tint::new(0xF5F5F7, 1.0));
-        assert_eq!(fallback_fill_for(true, true, true, Some(40)), Tint::new(0x1C1C1E, 0.40));
-        assert_eq!(fallback_fill_for(false, true, true, Some(0)), Tint::new(0xF5F5F7, 0.0));
-        assert_eq!(fallback_fill_for(true, false, false, None), Tint::new(0x1C1C1E, 1.0));
+        assert_eq!(
+            fallback_fill_for(true, true, true, None),
+            Tint::new(0x1C1C1E, 1.0)
+        );
+        assert_eq!(
+            fallback_fill_for(false, true, true, None),
+            Tint::new(0xF5F5F7, 1.0)
+        );
+        assert_eq!(
+            fallback_fill_for(true, true, true, Some(40)),
+            Tint::new(0x1C1C1E, 0.40)
+        );
+        assert_eq!(
+            fallback_fill_for(false, true, true, Some(0)),
+            Tint::new(0xF5F5F7, 0.0)
+        );
+        assert_eq!(
+            fallback_fill_for(true, false, false, None),
+            Tint::new(0x1C1C1E, 1.0)
+        );
     }
 
     #[test]
@@ -414,10 +483,17 @@ mod tests {
         assert_eq!(Palette::of(true).text(), text(true));
         assert_eq!(Palette::of(false).text(), text(false));
         assert_eq!(Palette::of(true).fallback_fill(), fallback_fill(true));
-        assert_eq!(Palette::of(false).running_dot(true), running_dot(false, true));
+        assert_eq!(
+            Palette::of(false).running_dot(true),
+            running_dot(false, true)
+        );
         let mid = Palette { mix: 0.5 }.text();
         let (d, l) = (text(true), text(false));
-        assert!(mid.rgb > l.rgb && mid.rgb < d.rgb, "between the dark text colour and the light one: {:06x}", mid.rgb);
+        assert!(
+            mid.rgb > l.rgb && mid.rgb < d.rgb,
+            "between the dark text colour and the light one: {:06x}",
+            mid.rgb
+        );
         assert!(mid.alpha > l.alpha.min(d.alpha) - 1e-6 && mid.alpha < d.alpha.max(l.alpha) + 1e-6);
     }
 
@@ -445,6 +521,10 @@ mod tests {
         assert_eq!(Env::read(1.5).unit(), 1.5);
         assert_eq!(Env::read_sized(1.0, 1.4).unit(), 1.4);
         assert!((Env::read_sized(1.5, 0.85).unit() - 1.275).abs() < 1e-6);
-        assert_eq!(Env::read_sized(1.0, f32::NAN).size, 1.0, "a broken size reads as the default");
+        assert_eq!(
+            Env::read_sized(1.0, f32::NAN).size,
+            1.0,
+            "a broken size reads as the default"
+        );
     }
 }

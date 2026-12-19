@@ -12,8 +12,8 @@ use windows::Win32::System::Ole::{DROPEFFECT_COPY, DROPEFFECT_LINK, DROPEFFECT_N
 use windows::Win32::System::SystemServices::{MK_LBUTTON, MODIFIERKEYS_FLAGS};
 use windows::Win32::UI::Shell::Common::ITEMIDLIST;
 use windows::Win32::UI::Shell::{
-    FOLDERID_SendTo, IShellFolder, IShellItem, KF_FLAG_DEFAULT, SHBindToParent, SHCreateItemFromParsingName, SHGetKnownFolderPath,
-    SIGDN_NORMALDISPLAY,
+    FOLDERID_SendTo, IShellFolder, IShellItem, KF_FLAG_DEFAULT, SHBindToParent,
+    SHCreateItemFromParsingName, SHGetKnownFolderPath, SIGDN_NORMALDISPLAY,
 };
 use windows::core::PCWSTR;
 
@@ -40,8 +40,12 @@ pub fn folder() -> Option<PathBuf> {
 /// The SendTo folder's entries sorted by name, as Explorer lists them; hidden and system files (its `desktop.ini`) left out. Call on a
 /// thread with COM (the names come from the shell): the shell STA thread.
 pub fn targets() -> Vec<Target> {
-    let Some(dir) = folder() else { return Vec::new() };
-    let Ok(read) = std::fs::read_dir(&dir) else { return Vec::new() };
+    let Some(dir) = folder() else {
+        return Vec::new();
+    };
+    let Ok(read) = std::fs::read_dir(&dir) else {
+        return Vec::new();
+    };
     let mut out: Vec<Target> = read
         .flatten()
         .filter_map(|e| {
@@ -60,7 +64,10 @@ pub fn targets() -> Vec<Target> {
 
 /// A name without the shell: the file name without its extension (`Documents.mydocs` → `Documents`).
 fn fallback_name(path: &Path) -> String {
-    path.file_stem().or(path.file_name()).map(|s| s.to_string_lossy().into_owned()).unwrap_or_default()
+    path.file_stem()
+        .or(path.file_name())
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_default()
 }
 
 fn display_name(path: &Path) -> Option<String> {
@@ -122,7 +129,12 @@ pub fn drop_on(owner: HWND, target: &Path, items: &[PathBuf]) -> anyhow::Result<
 /// Drops `data` on the folder `dir` with the effect `effect`, as a drag let go over it in File Explorer: the folder's own drop handler
 /// does what Explorer would (the Recycle Bin's items are restored into it under their own names, `recycle::drop_into`). Call on the
 /// shell STA thread with its owner window.
-pub(crate) fn drop_data(owner: HWND, dir: &Path, data: &windows::Win32::System::Com::IDataObject, effect: windows::Win32::System::Ole::DROPEFFECT) -> anyhow::Result<()> {
+pub(crate) fn drop_data(
+    owner: HWND,
+    dir: &Path,
+    data: &windows::Win32::System::Com::IDataObject,
+    effect: windows::Win32::System::Ole::DROPEFFECT,
+) -> anyhow::Result<()> {
     let drop = drop_target(owner, dir)?;
     let pt = POINTL::default();
     let mut e = effect;
@@ -155,8 +167,14 @@ mod tests {
 
     #[test]
     fn a_name_without_the_shell_drops_the_extension() {
-        assert_eq!(fallback_name(Path::new(r"C:\x\SendTo\Documents.mydocs")), "Documents");
-        assert_eq!(fallback_name(Path::new(r"C:\x\SendTo\Transcode for Discord.lnk")), "Transcode for Discord");
+        assert_eq!(
+            fallback_name(Path::new(r"C:\x\SendTo\Documents.mydocs")),
+            "Documents"
+        );
+        assert_eq!(
+            fallback_name(Path::new(r"C:\x\SendTo\Transcode for Discord.lnk")),
+            "Transcode for Discord"
+        );
         assert_eq!(fallback_name(Path::new(r"C:\x\SendTo\noext")), "noext");
     }
 
@@ -165,7 +183,11 @@ mod tests {
         crate::shell::ensure_com();
         let Some(dir) = folder() else { return };
         assert!(dir.ends_with("SendTo"), "{}", dir.display());
-        assert!(targets().iter().all(|t| !t.path.file_name().is_some_and(|n| n.eq_ignore_ascii_case("desktop.ini"))));
+        assert!(targets().iter().all(|t| {
+            !t.path
+                .file_name()
+                .is_some_and(|n| n.eq_ignore_ascii_case("desktop.ini"))
+        }));
     }
 
     /// Drops a file on a Python script in a temporary folder and waits for the script to write down what it was given, as Explorer's
@@ -178,9 +200,13 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let script = dir.join("echo.py");
-        std::fs::write(&script, "import sys, pathlib
+        std::fs::write(
+            &script,
+            "import sys, pathlib
 pathlib.Path(sys.argv[0]).with_name('out.txt').write_text('|'.join(sys.argv[1:]))
-").unwrap();
+",
+        )
+        .unwrap();
         let input = dir.join("clip.mp4");
         std::fs::write(&input, b"x").unwrap();
         drop_on(HWND::default(), &script, std::slice::from_ref(&input)).unwrap();
@@ -193,7 +219,10 @@ pathlib.Path(sys.argv[0]).with_name('out.txt').write_text('|'.join(sys.argv[1:])
         }
         let got = std::fs::read_to_string(&out).unwrap_or_default();
         let _ = std::fs::remove_dir_all(&dir);
-        assert!(got.eq_ignore_ascii_case(&input.to_string_lossy()), "the script got {got:?}");
+        assert!(
+            got.eq_ignore_ascii_case(&input.to_string_lossy()),
+            "the script got {got:?}"
+        );
     }
 
     /// Sends a file of a temporary folder to "Compressed (zipped) folder" and waits for the zip to appear next to it, as Explorer's
@@ -202,8 +231,14 @@ pathlib.Path(sys.argv[0]).with_name('out.txt').write_text('|'.join(sys.argv[1:])
     #[ignore]
     fn manual_send_to_the_zip_entry() {
         crate::shell::ensure_com();
-        let zip_target = targets().into_iter().find(|t| t.path.extension().is_some_and(|e| e.eq_ignore_ascii_case("ZFSendToTarget")));
-        let Some(zip_target) = zip_target else { panic!("no Compressed (zipped) folder entry in SendTo") };
+        let zip_target = targets().into_iter().find(|t| {
+            t.path
+                .extension()
+                .is_some_and(|e| e.eq_ignore_ascii_case("ZFSendToTarget"))
+        });
+        let Some(zip_target) = zip_target else {
+            panic!("no Compressed (zipped) folder entry in SendTo")
+        };
         println!("entry: {} ({})", zip_target.name, zip_target.path.display());
         let dir = std::env::temp_dir().join(format!("rf-sendto-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
@@ -212,14 +247,23 @@ pathlib.Path(sys.argv[0]).with_name('out.txt').write_text('|'.join(sys.argv[1:])
         send(HWND::default(), &zip_target.path, &[file]).unwrap();
         let start = std::time::Instant::now();
         let zip = loop {
-            let found = std::fs::read_dir(&dir).unwrap().flatten().map(|e| e.path()).find(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("zip")));
+            let found = std::fs::read_dir(&dir)
+                .unwrap()
+                .flatten()
+                .map(|e| e.path())
+                .find(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("zip")));
             if let Some(z) = found.filter(|z| std::fs::metadata(z).is_ok_and(|m| m.len() > 0)) {
                 break z;
             }
-            assert!(start.elapsed() < std::time::Duration::from_secs(15), "no zip after 15 s");
+            assert!(
+                start.elapsed() < std::time::Duration::from_secs(15),
+                "no zip after 15 s"
+            );
             // the zip is written by the shell on this thread's message loop
             unsafe {
-                use windows::Win32::UI::WindowsAndMessaging::{DispatchMessageW, MSG, PM_REMOVE, PeekMessageW, TranslateMessage};
+                use windows::Win32::UI::WindowsAndMessaging::{
+                    DispatchMessageW, MSG, PM_REMOVE, PeekMessageW, TranslateMessage,
+                };
                 let mut msg = MSG::default();
                 while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
                     let _ = TranslateMessage(&msg);
@@ -254,12 +298,18 @@ pathlib.Path(sys.argv[0]).with_name('out.txt').write_text('|'.join(sys.argv[1:])
             if let Ok(s) = std::fs::read_to_string(&out) {
                 break s;
             }
-            assert!(start.elapsed() < std::time::Duration::from_secs(15), "the script did not run in 15 s");
+            assert!(
+                start.elapsed() < std::time::Duration::from_secs(15),
+                "the script did not run in 15 s"
+            );
             std::thread::sleep(std::time::Duration::from_millis(100));
         };
-        println!("the script got {:?} after {:?}", got.trim(), start.elapsed());
+        println!(
+            "the script got {:?} after {:?}",
+            got.trim(),
+            start.elapsed()
+        );
         assert_eq!(got.trim(), file.to_string_lossy());
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
-

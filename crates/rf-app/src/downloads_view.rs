@@ -78,41 +78,96 @@ pub fn is_searching(v: &Value) -> bool {
         && v.get("status").and_then(Value::as_str) == Some("waiting")
         && num(v, "totalLength") == 0
         && v.get("hdChoice").and_then(Value::as_bool) != Some(true)
-        && v.get("errorMessage").and_then(Value::as_str).is_none_or(str::is_empty)
+        && v.get("errorMessage")
+            .and_then(Value::as_str)
+            .is_none_or(str::is_empty)
 }
 
 fn num(v: &Value, k: &str) -> u64 {
-    v.get(k).and_then(|x| x.as_str().and_then(|s| s.parse().ok()).or(x.as_u64())).unwrap_or(0)
+    v.get(k)
+        .and_then(|x| x.as_str().and_then(|s| s.parse().ok()).or(x.as_u64()))
+        .unwrap_or(0)
 }
 
 /// One download from aria2's status object (with HyperDownload's own fields).
 pub fn live_of(v: &Value) -> Live {
     let torrent = v.get("hdKind").and_then(Value::as_str) == Some("torrent");
-    let file = v.pointer("/files/0/path").and_then(Value::as_str).filter(|p| !p.is_empty()).map(PathBuf::from);
+    let file = v
+        .pointer("/files/0/path")
+        .and_then(Value::as_str)
+        .filter(|p| !p.is_empty())
+        .map(PathBuf::from);
     let name = if torrent {
-        v.get("hdTitle").and_then(Value::as_str).filter(|s| !s.is_empty()).or_else(|| v.pointer("/bittorrent/info/name").and_then(Value::as_str)).unwrap_or_default().to_string()
+        v.get("hdTitle")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+            .or_else(|| v.pointer("/bittorrent/info/name").and_then(Value::as_str))
+            .unwrap_or_default()
+            .to_string()
     } else {
-        file.as_ref().and_then(|f| f.file_name()).map(|n| n.to_string_lossy().into_owned()).or_else(|| v.pointer("/files/0/uris/0/uri").and_then(Value::as_str).map(crate::hyperdownload::label_of)).unwrap_or_default()
+        file.as_ref()
+            .and_then(|f| f.file_name())
+            .map(|n| n.to_string_lossy().into_owned())
+            .or_else(|| {
+                v.pointer("/files/0/uris/0/uri")
+                    .and_then(Value::as_str)
+                    .map(crate::hyperdownload::label_of)
+            })
+            .unwrap_or_default()
     };
     let segments = v
         .get("hdSegments")
         .and_then(Value::as_array)
-        .map(|a| a.iter().filter_map(|s| Some((s.get(0)?.as_u64()?, s.get(1)?.as_u64()?, s.get(2)?.as_u64()?, s.get(3)?.as_bool()?))).collect())
+        .map(|a| {
+            a.iter()
+                .filter_map(|s| {
+                    Some((
+                        s.get(0)?.as_u64()?,
+                        s.get(1)?.as_u64()?,
+                        s.get(2)?.as_u64()?,
+                        s.get(3)?.as_bool()?,
+                    ))
+                })
+                .collect()
+        })
         .unwrap_or_default();
-    let (total, done, speed) = (num(v, "totalLength"), num(v, "completedLength"), num(v, "downloadSpeed"));
-    let eta = v.get("hdEta").and_then(Value::as_u64).or_else(|| (speed > 0 && total > done).then(|| (total - done) / speed));
+    let (total, done, speed) = (
+        num(v, "totalLength"),
+        num(v, "completedLength"),
+        num(v, "downloadSpeed"),
+    );
+    let eta = v
+        .get("hdEta")
+        .and_then(Value::as_u64)
+        .or_else(|| (speed > 0 && total > done).then(|| (total - done) / speed));
     Live {
-        gid: v.get("gid").and_then(Value::as_str).unwrap_or_default().to_string(),
+        gid: v
+            .get("gid")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string(),
         torrent,
         name,
-        status: v.get("status").and_then(Value::as_str).unwrap_or_default().to_string(),
+        status: v
+            .get("status")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string(),
         total,
         done,
         speed,
         links: num(v, "connections"),
         segments,
-        map: v.get("hdMap").and_then(Value::as_str).unwrap_or_default().to_string(),
-        error: v.get("errorMessage").and_then(Value::as_str).unwrap_or_default().to_string(),
+        map: v
+            .get("hdMap")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string(),
+        error: v
+            .get("errorMessage")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string(),
         choosing: v.get("hdChoice").and_then(Value::as_bool) == Some(true),
         seeding: v.get("hdSeeding").and_then(Value::as_bool) == Some(true),
         uploaded: num(v, "uploadLength"),
@@ -124,23 +179,49 @@ pub fn live_of(v: &Value) -> Live {
 /// The bar of a magnet still looking for its peers: a stripe that goes along it (still, with animations off), in place of an empty
 /// "0 %" (the user, 2026-12-08: a magnet stood at "%0, 0 bayt" with no sign that anything was going on).
 pub fn searching_bar(id: impl Into<ElementId>, p: &Palette) -> AnyElement {
-    let stripe = div().absolute().top_0().h_full().w(relative(0.3)).rounded_full().bg(ember().opacity(0.7));
+    let stripe = div()
+        .absolute()
+        .top_0()
+        .h_full()
+        .w(relative(0.3))
+        .rounded_full()
+        .bg(ember().opacity(0.7));
     let stripe = if crate::settings::animations() {
         stripe
-            .with_animation(id, Animation::new(Duration::from_millis(1400)).repeat().with_easing(ease_in_out), |el, t| el.left(relative(t * 1.3 - 0.3)))
+            .with_animation(
+                id,
+                Animation::new(Duration::from_millis(1400))
+                    .repeat()
+                    .with_easing(ease_in_out),
+                |el, t| el.left(relative(t * 1.3 - 0.3)),
+            )
             .into_any_element()
     } else {
         stripe.left(relative(0.35)).into_any_element()
     };
-    div().relative().h(px(6.)).w_full().rounded_full().overflow_hidden().bg(p.divider).child(stripe).into_any_element()
+    div()
+        .relative()
+        .h(px(6.))
+        .w_full()
+        .rounded_full()
+        .overflow_hidden()
+        .bg(p.divider)
+        .child(stripe)
+        .into_any_element()
 }
 
 /// One look at the add-on: its downloads (torrents with their piece maps), or `None` when it is not running.
 fn fetch(rpc: &Option<Rpc>) -> (Option<Rpc>, Option<Vec<Live>>) {
-    let rpc = rpc.clone().filter(|r| r.call("aria2.getVersion", vec![]).is_ok()).or_else(crate::hyperdownload::running);
+    let rpc = rpc
+        .clone()
+        .filter(|r| r.call("aria2.getVersion", vec![]).is_ok())
+        .or_else(crate::hyperdownload::running);
     let Some(r) = rpc else { return (None, None) };
     let mut all: Vec<Value> = Vec::new();
-    for (m, p) in [("aria2.tellActive", vec![]), ("aria2.tellWaiting", vec![json!(0), json!(1000)])] {
+    for (m, p) in [
+        ("aria2.tellActive", vec![]),
+        ("aria2.tellWaiting", vec![json!(0), json!(1000)]),
+    ] {
         if let Ok(Value::Array(a)) = r.call(m, p) {
             all.extend(a);
         }
@@ -152,7 +233,11 @@ fn fetch(rpc: &Option<Rpc>) -> (Option<Rpc>, Option<Vec<Live>>) {
             if l.torrent
                 && let Ok(full) = r.call("aria2.tellStatus", vec![json!(l.gid)])
             {
-                l.map = full.get("hdMap").and_then(Value::as_str).unwrap_or_default().to_string();
+                l.map = full
+                    .get("hdMap")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_string();
             }
             l
         })
@@ -188,14 +273,21 @@ impl DownloadsView {
     pub fn new(windowed: bool, cx: &mut Context<Self>) -> Self {
         let watch = cx.spawn(async move |this, cx| {
             loop {
-                let Ok(rpc) = this.update(cx, |v, _| v.rpc.clone()) else { break };
-                let (rpc, live) = cx.background_executor().spawn(async move { fetch(&rpc) }).await;
+                let Ok(rpc) = this.update(cx, |v, _| v.rpc.clone()) else {
+                    break;
+                };
+                let (rpc, live) = cx
+                    .background_executor()
+                    .spawn(async move { fetch(&rpc) })
+                    .await;
                 let reload = this.update(cx, |v, cx| {
                     v.rpc = rpc;
                     let total: u64 = live.as_ref().map_or(0, |l| l.iter().map(|d| d.speed).sum());
                     // nothing downloading (all finished, cancelled or paused): the skyline goes, it does not stand on for a minute
                     // as if something were still running (HyperDownload issue 3)
-                    let running = live.as_ref().is_some_and(|l| l.iter().any(|d| d.status == "active" && !d.seeding));
+                    let running = live
+                        .as_ref()
+                        .is_some_and(|l| l.iter().any(|d| d.status == "active" && !d.seeding));
                     let emptied = !running && total == 0 && !v.speeds.is_empty();
                     if running || total > 0 {
                         v.speeds.push_back(total);
@@ -235,7 +327,17 @@ impl DownloadsView {
                 cx.background_executor().timer(EVERY).await;
             }
         });
-        DownloadsView { rpc: None, live: None, speeds: VecDeque::new(), history: Vec::new(), there: Vec::new(), free: None, history_gen: 0, windowed, _watch: watch }
+        DownloadsView {
+            rpc: None,
+            live: None,
+            speeds: VecDeque::new(),
+            history: Vec::new(),
+            there: Vec::new(),
+            free: None,
+            history_gen: 0,
+            windowed,
+            _watch: watch,
+        }
     }
 
     /// Pauses, resumes or cancels one download (off the UI thread).
@@ -265,10 +367,31 @@ impl DownloadsView {
             row = row.child(if s == 0 {
                 div().flex_1()
             } else {
-                div().flex_1().h(relative(f.max(0.03))).rounded_t(px(1.5)).bg(ember().opacity(if newest { 0.95 } else { 0.22 + 0.38 * (i as f32 / n as f32) }))
+                div()
+                    .flex_1()
+                    .h(relative(f.max(0.03)))
+                    .rounded_t(px(1.5))
+                    .bg(ember().opacity(if newest {
+                        0.95
+                    } else {
+                        0.22 + 0.38 * (i as f32 / n as f32)
+                    }))
             });
         }
-        div().relative().h(px(36.)).w_full().child(div().absolute().bottom_0().left_0().right_0().h(px(1.)).bg(p.divider)).child(row)
+        div()
+            .relative()
+            .h(px(36.))
+            .w_full()
+            .child(
+                div()
+                    .absolute()
+                    .bottom_0()
+                    .left_0()
+                    .right_0()
+                    .h(px(1.))
+                    .bg(p.divider),
+            )
+            .child(row)
     }
 }
 
@@ -289,14 +412,39 @@ fn icon_button(id: impl Into<ElementId>, icon: L, tip: &'static str, p: &Palette
 }
 
 /// The molten bar of an HTTP download: its pieces side by side, each as wide as its share of the file.
-pub fn segment_bar(segs: &[(u64, u64, u64, bool)], total: u64, done: u64, p: &Palette) -> AnyElement {
+pub fn segment_bar(
+    segs: &[(u64, u64, u64, bool)],
+    total: u64,
+    done: u64,
+    p: &Palette,
+) -> AnyElement {
     let track = p.divider;
     if segs.is_empty() || total == 0 {
         // (no size known: one bar of what came, or nothing yet)
-        let f = if total > 0 { done as f32 / total as f32 } else { 0.0 };
-        return div().h(px(6.)).w_full().rounded_full().bg(track).child(div().h_full().w(relative(f.clamp(0.0, 1.0))).rounded_full().bg(ember())).into_any_element();
+        let f = if total > 0 {
+            done as f32 / total as f32
+        } else {
+            0.0
+        };
+        return div()
+            .h(px(6.))
+            .w_full()
+            .rounded_full()
+            .bg(track)
+            .child(
+                div()
+                    .h_full()
+                    .w(relative(f.clamp(0.0, 1.0)))
+                    .rounded_full()
+                    .bg(ember()),
+            )
+            .into_any_element();
     }
-    let span_all: u64 = segs.iter().map(|s| s.1.saturating_sub(s.0)).sum::<u64>().max(1);
+    let span_all: u64 = segs
+        .iter()
+        .map(|s| s.1.saturating_sub(s.0))
+        .sum::<u64>()
+        .max(1);
     let mut row = h_flex().h(px(6.)).w_full();
     let last = segs.len() - 1;
     for (i, &(start, end, written, active)) in segs.iter().enumerate() {
@@ -309,8 +457,16 @@ pub fn segment_bar(segs: &[(u64, u64, u64, bool)], total: u64, done: u64, p: &Pa
             .justify_end()
             .rounded_full()
             .bg(ember())
-            .when(active && f < 1.0, |d| d.child(div().h_full().w(px(3.)).rounded_full().bg(ember_hot())));
-        row = row.child(div().h_full().w(relative(share)).when(i < last, |d| d.pr(px(2.))).child(div().size_full().rounded_full().bg(track).child(fill)));
+            .when(active && f < 1.0, |d| {
+                d.child(div().h_full().w(px(3.)).rounded_full().bg(ember_hot()))
+            });
+        row = row.child(
+            div()
+                .h_full()
+                .w(relative(share))
+                .when(i < last, |d| d.pr(px(2.)))
+                .child(div().size_full().rounded_full().bg(track).child(fill)),
+        );
     }
     row.into_any_element()
 }
@@ -320,11 +476,24 @@ pub fn map_bar(map: &str, total: u64, done: u64, p: &Palette) -> AnyElement {
     if map.is_empty() {
         return segment_bar(&[], total, done, p);
     }
-    let cells: Vec<f32> = map.bytes().map(|b| f32::from(b.saturating_sub(b'0').min(9)) / 9.0).collect();
+    let cells: Vec<f32> = map
+        .bytes()
+        .map(|b| f32::from(b.saturating_sub(b'0').min(9)) / 9.0)
+        .collect();
     let n = cells.len().min(MAP_CELLS).max(1);
-    let mut row = h_flex().h(px(6.)).w_full().rounded_full().overflow_hidden().bg(p.divider);
+    let mut row = h_flex()
+        .h(px(6.))
+        .w_full()
+        .rounded_full()
+        .overflow_hidden()
+        .bg(p.divider);
     for f in cells.into_iter().take(n) {
-        row = row.child(div().h_full().w(relative(1.0 / n as f32)).when(f > 0.0, |d| d.bg(ember().opacity(0.2 + 0.8 * f))));
+        row = row.child(
+            div()
+                .h_full()
+                .w(relative(1.0 / n as f32))
+                .when(f > 0.0, |d| d.bg(ember().opacity(0.2 + 0.8 * f))),
+        );
     }
     row.into_any_element()
 }
@@ -340,7 +509,8 @@ pub enum Shape {
     Map(String, u64, u64),
 }
 
-static SHAPES: std::sync::Mutex<Option<std::collections::HashMap<u64, Shape>>> = std::sync::Mutex::new(None);
+static SHAPES: std::sync::Mutex<Option<std::collections::HashMap<u64, Shape>>> =
+    std::sync::Mutex::new(None);
 
 /// The bar of the download behind the Status Center card `card` (`None`: the card is done with it). From the download's thread.
 pub fn set_shape(card: u64, shape: Option<Shape>) {
@@ -359,7 +529,18 @@ pub fn set_shape(card: u64, shape: Option<Shape>) {
 /// A status object's bar.
 pub fn shape_of(v: &Value) -> Shape {
     let l = live_of(v);
-    if l.torrent { Shape::Map(v.get("hdMap").and_then(Value::as_str).unwrap_or_default().to_string(), l.total, l.done) } else { Shape::Segments(l.segments, l.total, l.done) }
+    if l.torrent {
+        Shape::Map(
+            v.get("hdMap")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string(),
+            l.total,
+            l.done,
+        )
+    } else {
+        Shape::Segments(l.segments, l.total, l.done)
+    }
 }
 
 /// The molten bar for a card, when the card is a download's.
@@ -382,15 +563,44 @@ impl Render for DownloadsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = Palette::for_window(window);
         let me = cx.entity().downgrade();
-        let mut list = v_flex().id("dl-list").flex_1().min_h_0().overflow_y_scroll().px_3().pb_4();
+        let mut list = v_flex()
+            .id("dl-list")
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll()
+            .px_3()
+            .pb_4();
 
         // --- what is downloading
         // a finished torrent that goes on sharing is a finished download: it lists under "Bitenler", not here
-        let (seeding, live): (Vec<Live>, Vec<Live>) = self.live.clone().unwrap_or_default().into_iter().partition(|d| d.seeding);
-        list = list.child(section_title(t!("İndiriliyor"), Some(live.len().to_string()), None, &p));
+        let (seeding, live): (Vec<Live>, Vec<Live>) = self
+            .live
+            .clone()
+            .unwrap_or_default()
+            .into_iter()
+            .partition(|d| d.seeding);
+        list = list.child(section_title(
+            t!("İndiriliyor"),
+            Some(live.len().to_string()),
+            None,
+            &p,
+        ));
         if live.is_empty() {
-            let line = if self.live.is_none() { t!("HyperDownload şu an çalışmıyor: bir indirme başlayınca kendiliğinden açılır.") } else { t!("Şu an inen bir şey yok. Bir bağlantıyı herhangi bir klasöre yapıştırın ya da buradan ekleyin.") };
-            list = list.child(div().px_2().py_3().text_sm().text_color(p.text_secondary).child(line));
+            let line = if self.live.is_none() {
+                t!("HyperDownload şu an çalışmıyor: bir indirme başlayınca kendiliğinden açılır.")
+            } else {
+                t!(
+                    "Şu an inen bir şey yok. Bir bağlantıyı herhangi bir klasöre yapıştırın ya da buradan ekleyin."
+                )
+            };
+            list = list.child(
+                div()
+                    .px_2()
+                    .py_3()
+                    .text_sm()
+                    .text_color(p.text_secondary)
+                    .child(line),
+            );
         }
         for d in &live {
             list = list.child(live_row(d, &p, me.clone()));
@@ -398,9 +608,18 @@ impl Render for DownloadsView {
 
         // --- what was downloaded
         let total_size: u64 = self.history.iter().map(|e| e.size).sum();
-        let summary = (!self.history.is_empty()).then(|| format!("{} {}, {}", self.history.len(), t!("dosya"), format::size(total_size)));
+        let summary = (!self.history.is_empty()).then(|| {
+            format!(
+                "{} {}, {}",
+                self.history.len(),
+                t!("dosya"),
+                format::size(total_size)
+            )
+        });
         let nothing_finished = self.history.is_empty() && seeding.is_empty();
-        let free = self.free.map(|f| format!("{} {}", format::size(f), t!("boş (İndirilenler)")));
+        let free = self
+            .free
+            .map(|f| format!("{} {}", format::size(f), t!("boş (İndirilenler)")));
         let clear = (!self.history.is_empty()).then(|| {
             div()
                 .id("dl-clear")
@@ -416,31 +635,61 @@ impl Render for DownloadsView {
                 .into_any_element()
         });
         list = list.child(div().h(px(1.)).mx_2().mt_3().bg(p.divider));
-        list = list.child(section_title(t!("Bitenler"), summary, Some((free, clear)), &p));
+        list = list.child(section_title(
+            t!("Bitenler"),
+            summary,
+            Some((free, clear)),
+            &p,
+        ));
         for d in &seeding {
             list = list.child(seeding_row(d, &p, me.clone()));
         }
         if nothing_finished {
-            list = list.child(div().px_2().py_3().text_sm().text_color(p.text_secondary).child(t!("Biten indirmeler burada, kapladıkları yerle birlikte listelenir.")));
+            list = list.child(
+                div()
+                    .px_2()
+                    .py_3()
+                    .text_sm()
+                    .text_color(p.text_secondary)
+                    .child(t!(
+                        "Biten indirmeler burada, kapladıkları yerle birlikte listelenir."
+                    )),
+            );
         }
         for (i, e) in self.history.iter().enumerate() {
             let there = self.there.get(i).copied().unwrap_or(true);
             list = list.child(done_row(i, e, there, &p));
         }
 
-        v_flex().size_full().text_color(p.text).child(self.render_header_el(&p, cx)).child(div().h(px(1.)).bg(p.divider)).child(list)
+        v_flex()
+            .size_full()
+            .text_color(p.text)
+            .child(self.render_header_el(&p, cx))
+            .child(div().h(px(1.)).bg(p.divider))
+            .child(list)
     }
 }
 
 impl DownloadsView {
     fn render_header_el(&self, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
-        let total: u64 = self.live.as_ref().map_or(0, |l| l.iter().map(|d| d.speed).sum());
+        let total: u64 = self
+            .live
+            .as_ref()
+            .map_or(0, |l| l.iter().map(|d| d.speed).sum());
         let add = crate::settings_view::button("dl-add", p, t!("Bağlantı ekle"), |window, cx| {
             if let Some(dir) = dirs::download_dir() {
                 crate::hyperdownload::ask_link(dir, window, cx);
             }
         });
-        let pop = (!self.windowed).then(|| icon_button("dl-window", L::PictureInPicture2, t!("Ayrı pencerede aç"), p).on_click(|_, _, cx| open_window(cx)));
+        let pop = (!self.windowed).then(|| {
+            icon_button(
+                "dl-window",
+                L::PictureInPicture2,
+                t!("Ayrı pencerede aç"),
+                p,
+            )
+            .on_click(|_, _, cx| open_window(cx))
+        });
         let _ = cx;
         v_flex()
             .gap_2()
@@ -451,10 +700,36 @@ impl DownloadsView {
                 h_flex()
                     .gap_3()
                     .items_center()
-                    .child(div().size(px(28.)).flex().items_center().justify_center().rounded(px(7.)).bg(ember().opacity(0.14)).child(Icon::new(L::ArrowDownToLine).size(px(16.)).text_color(ember())))
-                    .child(div().text_xl().font_weight(FontWeight::SEMIBOLD).child("HyperDownload"))
+                    .child(
+                        div()
+                            .size(px(28.))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .rounded(px(7.))
+                            .bg(ember().opacity(0.14))
+                            .child(
+                                Icon::new(L::ArrowDownToLine)
+                                    .size(px(16.))
+                                    .text_color(ember()),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .text_xl()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child("HyperDownload"),
+                    )
                     .child(div().flex_1())
-                    .when(total > 0, |d| d.child(div().text_lg().font_weight(FontWeight::SEMIBOLD).text_color(ember()).child(crate::transfer_view::speed_text(total as f64))))
+                    .when(total > 0, |d| {
+                        d.child(
+                            div()
+                                .text_lg()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(ember())
+                                .child(crate::transfer_view::speed_text(total as f64)),
+                        )
+                    })
                     .child(add)
                     .children(pop),
             )
@@ -464,7 +739,12 @@ impl DownloadsView {
 }
 
 /// A section's title line: its name, a count or summary beside it, and at the right what it offers.
-fn section_title(name: &'static str, beside: Option<String>, right: Option<(Option<String>, Option<AnyElement>)>, p: &Palette) -> AnyElement {
+fn section_title(
+    name: &'static str,
+    beside: Option<String>,
+    right: Option<(Option<String>, Option<AnyElement>)>,
+    p: &Palette,
+) -> AnyElement {
     let (note, action) = right.unwrap_or((None, None));
     h_flex()
         .px_2()
@@ -472,7 +752,12 @@ fn section_title(name: &'static str, beside: Option<String>, right: Option<(Opti
         .pb_1()
         .gap_2()
         .items_center()
-        .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).child(name))
+        .child(
+            div()
+                .text_sm()
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(name),
+        )
         .children(beside.map(|b| div().text_xs().text_color(p.text_tertiary).child(b)))
         .child(div().flex_1())
         .children(note.map(|n| div().text_xs().text_color(p.text_tertiary).child(n)))
@@ -482,7 +767,14 @@ fn section_title(name: &'static str, beside: Option<String>, right: Option<(Opti
 
 /// The numbers' columns: fixed widths, right-aligned, so they do not dance while they change.
 fn col(w: f32, text: impl Into<SharedString>, color: Hsla) -> Div {
-    div().w(px(w)).flex_shrink_0().text_right().text_xs().text_color(color).whitespace_nowrap().child(text.into())
+    div()
+        .w(px(w))
+        .flex_shrink_0()
+        .text_right()
+        .text_xs()
+        .text_color(color)
+        .whitespace_nowrap()
+        .child(text.into())
 }
 
 fn live_row(d: &Live, p: &Palette, me: WeakEntity<DownloadsView>) -> AnyElement {
@@ -504,7 +796,11 @@ fn live_row(d: &Live, p: &Palette, me: WeakEntity<DownloadsView>) -> AnyElement 
     } else {
         String::new()
     };
-    let eta = d.eta.filter(|_| !paused && d.speed > 0).map(eta_text).unwrap_or_default();
+    let eta = d
+        .eta
+        .filter(|_| !paused && d.speed > 0)
+        .map(eta_text)
+        .unwrap_or_default();
     let caption = if d.searching {
         t!("Eşler aranıyor…").to_string()
     } else if d.choosing {
@@ -526,13 +822,29 @@ fn live_row(d: &Live, p: &Palette, me: WeakEntity<DownloadsView>) -> AnyElement 
         segment_bar(&d.segments, d.total, d.done, p)
     };
     let (g1, g2, m1, m2) = (d.gid.clone(), d.gid.clone(), me.clone(), me);
-    let toggle = icon_button(("dl-toggle", hash_of(&d.gid)), if paused || failed { L::Play } else { L::Pause }, if paused || failed { t!("Sürdür") } else { t!("Duraklat") }, p).on_click(move |_, _, cx| {
-        let method = if paused || failed { "aria2.unpause" } else { "aria2.pause" };
+    let toggle = icon_button(
+        ("dl-toggle", hash_of(&d.gid)),
+        if paused || failed { L::Play } else { L::Pause },
+        if paused || failed {
+            t!("Sürdür")
+        } else {
+            t!("Duraklat")
+        },
+        p,
+    )
+    .on_click(move |_, _, cx| {
+        let method = if paused || failed {
+            "aria2.unpause"
+        } else {
+            "aria2.pause"
+        };
         let _ = m1.update(cx, |v, cx| v.command(method, g1.clone(), cx));
     });
-    let cancel = icon_button(("dl-cancel", hash_of(&d.gid)), L::X, t!("İptal"), p).on_click(move |_, _, cx| {
-        let _ = m2.update(cx, |v, cx| v.command("aria2.remove", g2.clone(), cx));
-    });
+    let cancel = icon_button(("dl-cancel", hash_of(&d.gid)), L::X, t!("İptal"), p).on_click(
+        move |_, _, cx| {
+            let _ = m2.update(cx, |v, cx| v.command("aria2.remove", g2.clone(), cx));
+        },
+    );
     h_flex()
         .px_2()
         .py_2()
@@ -540,7 +852,21 @@ fn live_row(d: &Live, p: &Palette, me: WeakEntity<DownloadsView>) -> AnyElement 
         .items_center()
         .rounded(theme::RADIUS_SM)
         .hover(|s| s.bg(p.hover))
-        .child(div().size(px(32.)).flex_shrink_0().flex().items_center().justify_center().rounded(px(8.)).bg(p.card_bg).child(Icon::new(if d.torrent { L::Magnet } else { L::FileDown }).size(px(16.)).text_color(p.text_secondary)))
+        .child(
+            div()
+                .size(px(32.))
+                .flex_shrink_0()
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(px(8.))
+                .bg(p.card_bg)
+                .child(
+                    Icon::new(if d.torrent { L::Magnet } else { L::FileDown })
+                        .size(px(16.))
+                        .text_color(p.text_secondary),
+                ),
+        )
         .child(
             v_flex()
                 .flex_1()
@@ -550,14 +876,33 @@ fn live_row(d: &Live, p: &Palette, me: WeakEntity<DownloadsView>) -> AnyElement 
                     h_flex()
                         .gap_3()
                         .items_center()
-                        .child(div().flex_1().min_w_0().truncate().text_sm().font_weight(FontWeight::MEDIUM).child(d.name.clone()))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .truncate()
+                                .text_sm()
+                                .font_weight(FontWeight::MEDIUM)
+                                .child(d.name.clone()),
+                        )
                         .child(col(150., sizes, p.text_secondary))
-                        .child(col(90., speed, if paused { p.text_tertiary } else { p.text }))
+                        .child(col(
+                            90.,
+                            speed,
+                            if paused { p.text_tertiary } else { p.text },
+                        ))
                         .child(col(70., eta, p.text_secondary)),
                 )
                 .child(div().w_full().child(bar))
                 // (own line: at the bar's side the longer texts ran over it)
-                .child(div().w_full().truncate().text_xs().text_color(if failed { p.danger } else { p.text_tertiary }).child(caption)),
+                .child(
+                    div()
+                        .w_full()
+                        .truncate()
+                        .text_xs()
+                        .text_color(if failed { p.danger } else { p.text_tertiary })
+                        .child(caption),
+                ),
         )
         .child(h_flex().flex_shrink_0().gap_1().child(toggle).child(cancel))
         .into_any_element()
@@ -565,14 +910,32 @@ fn live_row(d: &Live, p: &Palette, me: WeakEntity<DownloadsView>) -> AnyElement 
 
 /// The line under a seeding torrent: its peers, its share ratio and what it has sent. Pure.
 fn seeding_caption(d: &Live) -> String {
-    let ratio = if d.total > 0 { d.uploaded as f64 / d.total as f64 } else { 0.0 };
-    format!("{} {} · {} {:.2} · {} {}", d.links, t!("eş"), t!("oran"), ratio, format::size(d.uploaded), t!("gönderildi"))
+    let ratio = if d.total > 0 {
+        d.uploaded as f64 / d.total as f64
+    } else {
+        0.0
+    };
+    format!(
+        "{} {} · {} {:.2} · {} {}",
+        d.links,
+        t!("eş"),
+        t!("oran"),
+        ratio,
+        format::size(d.uploaded),
+        t!("gönderildi")
+    )
 }
 
 /// A finished torrent that goes on sharing, in the Finished list: a full bar, what it gives back, and a button to stop sharing.
 fn seeding_row(d: &Live, p: &Palette, me: WeakEntity<DownloadsView>) -> AnyElement {
     let gid = d.gid.clone();
-    let stop = icon_button(("dl-seed-stop", hash_of(&d.gid)), L::X, t!("Paylaşımı durdur"), p).on_click(move |_, _, cx| {
+    let stop = icon_button(
+        ("dl-seed-stop", hash_of(&d.gid)),
+        L::X,
+        t!("Paylaşımı durdur"),
+        p,
+    )
+    .on_click(move |_, _, cx| {
         let _ = me.update(cx, |v, cx| v.command("aria2.remove", gid.clone(), cx));
     });
     h_flex()
@@ -582,7 +945,17 @@ fn seeding_row(d: &Live, p: &Palette, me: WeakEntity<DownloadsView>) -> AnyEleme
         .items_center()
         .rounded(theme::RADIUS_SM)
         .hover(|s| s.bg(p.hover))
-        .child(div().size(px(32.)).flex_shrink_0().flex().items_center().justify_center().rounded(px(8.)).bg(p.card_bg).child(Icon::new(L::FolderDown).size(px(16.)).text_color(ember())))
+        .child(
+            div()
+                .size(px(32.))
+                .flex_shrink_0()
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(px(8.))
+                .bg(p.card_bg)
+                .child(Icon::new(L::FolderDown).size(px(16.)).text_color(ember())),
+        )
         .child(
             v_flex()
                 .flex_1()
@@ -592,13 +965,32 @@ fn seeding_row(d: &Live, p: &Palette, me: WeakEntity<DownloadsView>) -> AnyEleme
                     h_flex()
                         .gap_3()
                         .items_center()
-                        .child(div().flex_1().min_w_0().truncate().text_sm().font_weight(FontWeight::MEDIUM).child(d.name.clone()))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .truncate()
+                                .text_sm()
+                                .font_weight(FontWeight::MEDIUM)
+                                .child(d.name.clone()),
+                        )
                         .child(col(90., format::size(d.total), p.text_secondary))
                         .child(col(90., t!("Seed ediliyor"), ember())),
                 )
                 // (the whole file is there: a full bar, whatever the piece map says)
-                .child(div().w_full().child(map_bar("", d.total.max(1), d.total.max(1), p)))
-                .child(div().w_full().truncate().text_xs().text_color(p.text_tertiary).child(seeding_caption(d))),
+                .child(
+                    div()
+                        .w_full()
+                        .child(map_bar("", d.total.max(1), d.total.max(1), p)),
+                )
+                .child(
+                    div()
+                        .w_full()
+                        .truncate()
+                        .text_xs()
+                        .text_color(p.text_tertiary)
+                        .child(seeding_caption(d)),
+                ),
         )
         .child(h_flex().flex_shrink_0().child(stop))
         .into_any_element()
@@ -620,7 +1012,14 @@ fn source_tip(source: &str) -> String {
         return tip;
     }
     // the site, then the end of the path (the file's own name is there)
-    let tail: String = path.chars().rev().take(MAX.saturating_sub(host.chars().count() + 3)).collect::<Vec<_>>().into_iter().rev().collect();
+    let tail: String = path
+        .chars()
+        .rev()
+        .take(MAX.saturating_sub(host.chars().count() + 3))
+        .collect::<Vec<_>>()
+        .into_iter()
+        .rev()
+        .collect();
     format!("{host}/…{tail}")
 }
 
@@ -641,12 +1040,32 @@ fn done_row(i: usize, e: &Entry, there: bool, p: &Palette) -> AnyElement {
         .items_center()
         .rounded(theme::RADIUS_SM)
         .hover(|s| s.bg(p.hover))
-        .when(there, |d| d.cursor_pointer().on_click(move |ev, _, cx| {
-            if ev.click_count() >= 2 {
-                crate::folder_view::open_in_background(open.clone(), cx);
-            }
-        }))
-        .child(div().size(px(32.)).flex_shrink_0().flex().items_center().justify_center().rounded(px(8.)).bg(p.card_bg).child(Icon::new(if e.torrent { L::FolderDown } else { L::FileCheck }).size(px(16.)).text_color(if there { ember() } else { p.text_tertiary })))
+        .when(there, |d| {
+            d.cursor_pointer().on_click(move |ev, _, cx| {
+                if ev.click_count() >= 2 {
+                    crate::folder_view::open_in_background(open.clone(), cx);
+                }
+            })
+        })
+        .child(
+            div()
+                .size(px(32.))
+                .flex_shrink_0()
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(px(8.))
+                .bg(p.card_bg)
+                .child(
+                    Icon::new(if e.torrent {
+                        L::FolderDown
+                    } else {
+                        L::FileCheck
+                    })
+                    .size(px(16.))
+                    .text_color(if there { ember() } else { p.text_tertiary }),
+                ),
+        )
         // where it came from is the name's tooltip, not the row's: the row stays hovered over its buttons, and its tooltip came up
         // there before theirs (hyperdownload issue 8)
         .child(
@@ -659,11 +1078,15 @@ fn done_row(i: usize, e: &Entry, there: bool, p: &Palette) -> AnyElement {
                 .when(!there, |d| d.text_color(p.text_tertiary).line_through())
                 .when(!e.source.is_empty() && !is_gid(&e.source), |d| {
                     let src: SharedString = source_tip(&e.source).into();
-                    d.tooltip(move |w, cx| gpui_kit::component::tooltip::Tooltip::new(src.clone()).build(w, cx))
+                    d.tooltip(move |w, cx| {
+                        gpui_kit::component::tooltip::Tooltip::new(src.clone()).build(w, cx)
+                    })
                 })
                 .child(e.name.clone()),
         )
-        .when(!there, |d| d.child(col(80., t!("Silinmiş"), p.text_tertiary)))
+        .when(!there, |d| {
+            d.child(col(80., t!("Silinmiş"), p.text_tertiary))
+        })
         .child(col(90., format::size(e.size), p.text_secondary))
         .child(col(130., when, p.text_tertiary))
         .child(
@@ -671,13 +1094,21 @@ fn done_row(i: usize, e: &Entry, there: bool, p: &Palette) -> AnyElement {
                 .flex_shrink_0()
                 .gap_1()
                 .when(there, |d| {
-                    d.child(icon_button(("dl-show", i), L::FolderOpen, t!("Klasörde göster"), p).on_click(move |_, window, cx| {
-                        // (after this window's own update is over: see `show_in_folder_from`)
-                        let (from, file) = (window.window_handle(), show.clone());
-                        cx.defer(move |cx| crate::workspace::show_in_folder_from(from, &file, cx));
-                    }))
+                    d.child(
+                        icon_button(("dl-show", i), L::FolderOpen, t!("Klasörde göster"), p)
+                            .on_click(move |_, window, cx| {
+                                // (after this window's own update is over: see `show_in_folder_from`)
+                                let (from, file) = (window.window_handle(), show.clone());
+                                cx.defer(move |cx| {
+                                    crate::workspace::show_in_folder_from(from, &file, cx)
+                                });
+                            }),
+                    )
                 })
-                .child(icon_button(("dl-forget", i), L::X, t!("Listeden kaldır"), p).on_click(move |_, _, _| hd_history::forget(&forget))),
+                .child(
+                    icon_button(("dl-forget", i), L::X, t!("Listeden kaldır"), p)
+                        .on_click(move |_, _, _| hd_history::forget(&forget)),
+                ),
         )
         .into_any_element()
 }
@@ -709,7 +1140,14 @@ impl Render for DownloadsWindow {
                     .h(theme::TITLEBAR_H)
                     .bg(p.titlebar_bg)
                     .border_color(gpui_kit::transparent_black())
-                    .child(h_flex().gap_2().items_center().text_xs().text_color(p.text_secondary).child("HyperDownload")),
+                    .child(
+                        h_flex()
+                            .gap_2()
+                            .items_center()
+                            .text_xs()
+                            .text_color(p.text_secondary)
+                            .child("HyperDownload"),
+                    ),
             )
             .child(div().flex_1().min_h_0().child(self.view.clone()))
             // (issue 2371: Add link asks through the prompt dialog and this window must paint it or the click shows nothing)
@@ -720,7 +1158,8 @@ impl Render for DownloadsWindow {
 /// HyperDownload's own window (the page's button); one at a time: a second ask brings the first forward.
 pub fn open_window(cx: &mut App) {
     if let Some(h) = cx.try_global::<OpenWindow>().and_then(|w| w.0)
-        && h.update(cx, |_, window, _| window.activate_window()).is_ok()
+        && h.update(cx, |_, window, _| window.activate_window())
+            .is_ok()
     {
         return;
     }
@@ -728,7 +1167,9 @@ pub fn open_window(cx: &mut App) {
     let options = WindowOptions {
         window_bounds: Some(bounds),
         window_min_size: Some(size(px(560.), px(360.))),
-        window_background: crate::theme::cleartype_material(WindowBackgroundAppearance::MicaBackdrop),
+        window_background: crate::theme::cleartype_material(
+            WindowBackgroundAppearance::MicaBackdrop,
+        ),
         ..gpui_kit::component::TitleBar::window_options()
     };
     // (the window opens through a task, a tick later: a second ask in between must not make a second window)
@@ -771,9 +1212,14 @@ mod tests {
         let l = live_of(&v);
         assert_eq!(l.name, "ubuntu.iso");
         assert_eq!((l.total, l.done, l.speed, l.links), (1000, 400, 100, 8));
-        assert_eq!(l.segments, vec![(0, 500, 300, true), (500, 1000, 100, false)]);
+        assert_eq!(
+            l.segments,
+            vec![(0, 500, 300, true), (500, 1000, 100, false)]
+        );
         assert_eq!(l.eta, Some(6));
-        let t = live_of(&json!({ "gid": "x", "status": "paused", "hdKind": "torrent", "hdTitle": "Film (2026)", "bittorrent": { "info": { "name": "Film.2026.1080p" } }, "hdEta": 40 }));
+        let t = live_of(
+            &json!({ "gid": "x", "status": "paused", "hdKind": "torrent", "hdTitle": "Film (2026)", "bittorrent": { "info": { "name": "Film.2026.1080p" } }, "hdEta": 40 }),
+        );
         assert!(t.torrent);
         assert!(!t.searching);
         assert_eq!(t.name, "Film (2026)");
@@ -810,11 +1256,21 @@ mod source_tip_tests {
 
     #[test]
     fn a_long_signed_link_shows_its_site_and_the_end_of_its_path() {
-        assert_eq!(source_tip("https://example.com/a/file.zip?sig=123456789"), "example.com/a/file.zip");
+        assert_eq!(
+            source_tip("https://example.com/a/file.zip?sig=123456789"),
+            "example.com/a/file.zip"
+        );
         assert_eq!(source_tip("https://user:pw@host.net"), "host.net");
-        let long = format!("https://drive.example.com/{}/movie.mkv?token={}", "1234567890".repeat(10), "9".repeat(200));
+        let long = format!(
+            "https://drive.example.com/{}/movie.mkv?token={}",
+            "1234567890".repeat(10),
+            "9".repeat(200)
+        );
         let tip = source_tip(&long);
-        assert!(tip.starts_with("drive.example.com/…") && tip.ends_with("movie.mkv"), "{tip}");
+        assert!(
+            tip.starts_with("drive.example.com/…") && tip.ends_with("movie.mkv"),
+            "{tip}"
+        );
         assert!(tip.chars().count() <= 62, "{tip}");
     }
 

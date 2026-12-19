@@ -89,7 +89,10 @@ impl KeyProbe for SystemProbe {
 }
 
 fn read_tracked(p: &dyn KeyProbe) -> Tracked {
-    Tracked { win: p.down(VK_LWIN) || p.down(VK_RWIN), alt: p.down(VK_LMENU) || p.down(VK_RMENU) }
+    Tracked {
+        win: p.down(VK_LWIN) || p.down(VK_RWIN),
+        alt: p.down(VK_LMENU) || p.down(VK_RMENU),
+    }
 }
 
 /// Counts consecutive beats at which the layer's belief and the keyboard disagree.
@@ -200,12 +203,28 @@ impl KeyService<LowLevelHook> {
     /// The real service: the system's hook, the system's `SendInput`, the keyboard's own state. Nothing is installed until
     /// [`KeyService::set_wanted`] asks for it.
     pub fn system(deliver: Deliver, log_only: bool) -> KeyService<LowLevelHook> {
-        KeyService::new(LowLevelHook::new(), Arc::new(SendInputMask), Box::new(SystemProbe), Box::new(CanaryHook::new()), deliver, Arc::new(Clock::real()), log_only)
+        KeyService::new(
+            LowLevelHook::new(),
+            Arc::new(SendInputMask),
+            Box::new(SystemProbe),
+            Box::new(CanaryHook::new()),
+            deliver,
+            Arc::new(Clock::real()),
+            log_only,
+        )
     }
 }
 
 impl<F: KeyFeed> KeyService<F> {
-    pub fn new(feed: F, mask: Arc<dyn MaskSender>, probe: Box<dyn KeyProbe>, canary: Box<dyn Canary>, deliver: Deliver, clock: Arc<Clock>, log_only: bool) -> KeyService<F> {
+    pub fn new(
+        feed: F,
+        mask: Arc<dyn MaskSender>,
+        probe: Box<dyn KeyProbe>,
+        canary: Box<dyn Canary>,
+        deliver: Deliver,
+        clock: Arc<Clock>,
+        log_only: bool,
+    ) -> KeyService<F> {
         KeyService {
             feed,
             mask,
@@ -285,8 +304,17 @@ impl<F: KeyFeed> KeyService<F> {
             let dispatcher = spawn_dispatcher(shared.clone(), stop.clone(), self.deliver.clone());
             // (the first beat, so that the hook does not start out failing open for a quarter of a second)
             shared.beat(false);
-            self.running = Some(Running { shared, dispatcher, stop });
-            log::info!("keys: layer on (windows key: {}, switcher: {}, log only: {})", yn(win_key), yn(own_switcher), yn(self.log_only));
+            self.running = Some(Running {
+                shared,
+                dispatcher,
+                stop,
+            });
+            log::info!(
+                "keys: layer on (windows key: {}, switcher: {}, log only: {})",
+                yn(win_key),
+                yn(own_switcher),
+                yn(self.log_only)
+            );
             return self.install();
         }
         if let Some(r) = &self.running {
@@ -341,15 +369,21 @@ impl<F: KeyFeed> KeyService<F> {
     /// The interface thread is alive: stamps the heartbeat, hands over whether a full-screen program is in front, and checks that the
     /// hook is still being called. Call it every [`HEARTBEAT_EVERY_MS`](super::shared::HEARTBEAT_EVERY_MS).
     pub fn heartbeat(&mut self, fullscreen: bool) -> Beat {
-        let Some(shared) = self.running.as_ref().map(|r| r.shared.clone()) else { return Beat::Idle };
+        let Some(shared) = self.running.as_ref().map(|r| r.shared.clone()) else {
+            return Beat::Idle;
+        };
         let now = self.clock.now_ms();
-        let stalled = self.last_beat.is_some_and(|l| now.saturating_sub(l) > STALL_MS);
+        let stalled = self
+            .last_beat
+            .is_some_and(|l| now.saturating_sub(l) > STALL_MS);
         self.last_beat = Some(now);
         shared.beat(fullscreen);
         let failures = shared.mask_failures();
         if failures > self.mask_failures_logged {
             self.mask_failures_logged = failures;
-            log::warn!("keys: the system did not take the mask key {failures} time(s); Windows' own Start may open as well");
+            log::warn!(
+                "keys: the system did not take the mask key {failures} time(s); Windows' own Start may open as well"
+            );
         }
         if self.gave_up {
             let waited = now.saturating_sub(self.gave_up_at.unwrap_or(now));
@@ -357,7 +391,10 @@ impl<F: KeyFeed> KeyService<F> {
                 return Beat::GaveUp;
             }
             // the pause is over: from scratch, as after a switch off and on
-            log::warn!("keys: the layer was off for {} s after the hook kept getting lost; trying the hook again", waited / 1000);
+            log::warn!(
+                "keys: the layer was off for {} s after the hook kept getting lost; trying the hook again",
+                waited / 1000
+            );
             self.gave_up = false;
             self.gave_up_at = None;
             self.installs.clear();
@@ -413,33 +450,46 @@ impl<F: KeyFeed> KeyService<F> {
         }
         self.chord_strikes = self.chord_strikes.saturating_add(1);
         if self.chord_strikes == 2 {
-            log::warn!("keys: Alt was let go where the hook could not see it; the switcher is closed");
+            log::warn!(
+                "keys: Alt was let go where the hook could not see it; the switcher is closed"
+            );
             shared.close_current_chord();
             (self.deliver)(Posted::Lost);
         }
     }
 
     fn reinstall(&mut self, why: Why, now: u64, shared: &Arc<Shared>) -> Beat {
-        self.installs.retain(|t| now.saturating_sub(*t) <= WINDOW_MS);
+        self.installs
+            .retain(|t| now.saturating_sub(*t) <= WINDOW_MS);
         if self.installs.len() >= MAX_REINSTALLS {
             self.gave_up = true;
             self.gave_up_at = Some(now);
             self.canary.stop();
             self.feed.stop();
             self.unanswered_strikes = 0;
-            log::error!("keys: the hook keeps getting lost; the keyboard layer is off for {} minutes (or until the settings are switched off and on again)", GIVE_UP_COOLDOWN_MS / 60_000);
+            log::error!(
+                "keys: the hook keeps getting lost; the keyboard layer is off for {} minutes (or until the settings are switched off and on again)",
+                GIVE_UP_COOLDOWN_MS / 60_000
+            );
             return Beat::GaveUp;
         }
-        if self.installs.last().is_some_and(|t| now.saturating_sub(*t) < MIN_GAP_MS) {
+        if self
+            .installs
+            .last()
+            .is_some_and(|t| now.saturating_sub(*t) < MIN_GAP_MS)
+        {
             return Beat::Deferred(why);
         }
-        log::warn!("keys: installing the hook again ({})", match why {
-            Why::ThreadEnded => "the hook's thread had ended",
-            Why::Stall => "the process was away for a long moment",
-            Why::Disagreement => "the hook stopped seeing the keys",
-            Why::Unanswered => "keys were struck that the hook was not called for",
-            Why::Pause => "the pause after giving up is over",
-        });
+        log::warn!(
+            "keys: installing the hook again ({})",
+            match why {
+                Why::ThreadEnded => "the hook's thread had ended",
+                Why::Stall => "the process was away for a long moment",
+                Why::Disagreement => "the hook stopped seeing the keys",
+                Why::Unanswered => "keys were struck that the hook was not called for",
+                Why::Pause => "the pause after giving up is over",
+            }
+        );
         self.feed.stop();
         self.watchdog.clear();
         self.chord_strikes = 0;
@@ -455,16 +505,23 @@ impl<F: KeyFeed> KeyService<F> {
     /// Installs the hook with a fresh layer, seeded from the keyboard's state. The canary goes in after the hook, so that Windows
     /// calls it for every event first.
     fn install(&mut self) -> anyhow::Result<()> {
-        let Some(shared) = self.running.as_ref().map(|r| r.shared.clone()) else { return Ok(()) };
+        let Some(shared) = self.running.as_ref().map(|r| r.shared.clone()) else {
+            return Ok(());
+        };
         let now = self.clock.now_ms();
         self.installs.push(now);
         self.canary.stop();
         let (l, r) = (self.probe.down(VK_LWIN), self.probe.down(VK_RWIN));
         let (lalt, ralt) = (self.probe.down(VK_LMENU), self.probe.down(VK_RMENU));
-        let mut layer = KeyLayer::new(shared.clone(), self.mask.clone(), l, r).with_alt_held(lalt, ralt).with_probe(self.probe.clone());
+        let mut layer = KeyLayer::new(shared.clone(), self.mask.clone(), l, r)
+            .with_alt_held(lalt, ralt)
+            .with_probe(self.probe.clone());
         shared.set_chord_held(false);
         let _ = shared.take_reset();
-        shared.set_believed(Tracked { win: l || r, alt: lalt || ralt });
+        shared.set_believed(Tracked {
+            win: l || r,
+            alt: lalt || ralt,
+        });
         // every event the hook is called for is counted in the shared state, against the canary's count at the beats
         let counted = shared.clone();
         let started = self.feed.start_raw(Box::new(move |k| {
@@ -497,7 +554,9 @@ impl<F: KeyFeed> KeyService<F> {
     /// [`KeyService::stop`] with the reason that goes into the log line (`keys: layer off, hook removed (<why>)`). A reason is a short
     /// phrase of the host's, never a key.
     pub fn stop_because(&mut self, why: &str) {
-        let Some(mut r) = self.running.take() else { return };
+        let Some(mut r) = self.running.take() else {
+            return;
+        };
         self.canary.stop();
         self.feed.stop();
         r.stop.store(true, std::sync::atomic::Ordering::Release);
@@ -523,7 +582,11 @@ fn yn(b: bool) -> &'static str {
 }
 
 /// The thread that carries posts from the ring to the interface. Wakes when the hook posts; ends when told.
-fn spawn_dispatcher(shared: Arc<Shared>, stop: Arc<std::sync::atomic::AtomicBool>, deliver: Deliver) -> Option<JoinHandle<()>> {
+fn spawn_dispatcher(
+    shared: Arc<Shared>,
+    stop: Arc<std::sync::atomic::AtomicBool>,
+    deliver: Deliver,
+) -> Option<JoinHandle<()>> {
     let for_waker = shared.clone();
     let handle = std::thread::Builder::new()
         .name("rf-keys-post".into())
@@ -597,8 +660,23 @@ mod tests {
         let got: Arc<Mutex<Vec<Posted>>> = Default::default();
         let g = got.clone();
         let deliver: Deliver = Arc::new(move |p| g.lock().push(p));
-        let svc = KeyService::new(FakeFeed::default(), mask.clone(), Box::new(SharedProbe(probe.clone())), Box::new(SharedCanary(canary.clone())), deliver, clock.clone(), log_only);
-        Rig { svc, clock, mask, probe, canary, got }
+        let svc = KeyService::new(
+            FakeFeed::default(),
+            mask.clone(),
+            Box::new(SharedProbe(probe.clone())),
+            Box::new(SharedCanary(canary.clone())),
+            deliver,
+            clock.clone(),
+            log_only,
+        );
+        Rig {
+            svc,
+            clock,
+            mask,
+            probe,
+            canary,
+            got,
+        }
     }
 
     fn rig() -> Rig {
@@ -629,11 +707,17 @@ mod tests {
         r.svc.set_wanted(true, false).unwrap();
         assert!(r.svc.installed());
         r.svc.set_wanted(true, true).unwrap();
-        assert!(r.svc.installed(), "a second setting changes nothing about the hook");
+        assert!(
+            r.svc.installed(),
+            "a second setting changes nothing about the hook"
+        );
         r.svc.set_wanted(false, true).unwrap();
         assert!(r.svc.installed(), "one is still on");
         r.svc.set_wanted(false, false).unwrap();
-        assert!(!r.svc.installed() && !r.svc.wanted(), "both off: the hook is removed");
+        assert!(
+            !r.svc.installed() && !r.svc.wanted(),
+            "both off: the hook is removed"
+        );
         assert!(r.svc.shared().is_none());
     }
 
@@ -655,7 +739,10 @@ mod tests {
         // (the feed went with the service; the dispatcher ended: the shared state has no waiting thread left to wake)
         shared.post(Posted::StartTap);
         std::thread::sleep(std::time::Duration::from_millis(30));
-        assert!(r.got.lock().is_empty(), "nothing is delivered after the service is gone");
+        assert!(
+            r.got.lock().is_empty(),
+            "nothing is delivered after the service is gone"
+        );
     }
 
     #[test]
@@ -686,8 +773,20 @@ mod tests {
         f.push_raw(VK_LMENU, 0x38, 0, false);
         let got = wait_for(&r.got, 2);
         assert_eq!(got.len(), 2, "{got:?}");
-        assert!(matches!(got[0], Posted::Chord { effect: crate::switcher::chord::Effect::Open { .. }, .. }));
-        assert!(matches!(got[1], Posted::Chord { effect: crate::switcher::chord::Effect::Choose, .. }));
+        assert!(matches!(
+            got[0],
+            Posted::Chord {
+                effect: crate::switcher::chord::Effect::Open { .. },
+                ..
+            }
+        ));
+        assert!(matches!(
+            got[1],
+            Posted::Chord {
+                effect: crate::switcher::chord::Effect::Choose,
+                ..
+            }
+        ));
     }
 
     #[test]
@@ -707,7 +806,10 @@ mod tests {
         r.clock.set(1_000 + STALE_AFTER_MS + 10);
         let f = r.svc.feed_mut();
         f.push_raw(VK_LMENU, 0x38, LLKHF_ALTDOWN, true);
-        assert!(!f.push_raw(VK_TAB, 0x0F, LLKHF_ALTDOWN, true), "stuck interface: Alt+Tab is Windows'");
+        assert!(
+            !f.push_raw(VK_TAB, 0x0F, LLKHF_ALTDOWN, true),
+            "stuck interface: Alt+Tab is Windows'"
+        );
     }
 
     #[test]
@@ -726,9 +828,18 @@ mod tests {
     #[test]
     fn the_watchdog_needs_two_beats_in_a_row_to_disagree() {
         let mut w = Watchdog::default();
-        let down = Tracked { win: true, alt: false };
-        assert!(!w.step(Tracked::default(), down), "one beat: a key may have gone down a moment ago");
-        assert!(w.step(Tracked::default(), down), "two beats: the hook is not seeing it");
+        let down = Tracked {
+            win: true,
+            alt: false,
+        };
+        assert!(
+            !w.step(Tracked::default(), down),
+            "one beat: a key may have gone down a moment ago"
+        );
+        assert!(
+            w.step(Tracked::default(), down),
+            "two beats: the hook is not seeing it"
+        );
         let mut w = Watchdog::default();
         assert!(!w.step(Tracked::default(), down));
         assert!(!w.step(down, down), "agreement in between clears it");
@@ -771,7 +882,8 @@ mod tests {
     }
 
     #[test]
-    fn a_keyboard_that_shows_a_held_key_the_hook_never_saw_installs_the_hook_again_at_the_second_beat() {
+    fn a_keyboard_that_shows_a_held_key_the_hook_never_saw_installs_the_hook_again_at_the_second_beat()
+     {
         let mut r = rig();
         r.svc.set_wanted(true, true).unwrap();
         r.clock.set(1_300);
@@ -791,7 +903,9 @@ mod tests {
         let mut r = rig();
         r.svc.set_wanted(true, true).unwrap();
         r.svc.heartbeat(false);
-        r.svc.feed_mut().push_raw(VK_LMENU, 0x38, LLKHF_ALTDOWN, true);
+        r.svc
+            .feed_mut()
+            .push_raw(VK_LMENU, 0x38, LLKHF_ALTDOWN, true);
         r.probe.set(VK_LMENU, true);
         for t in [1_300u64, 1_550, 1_800, 2_050] {
             r.clock.set(t);
@@ -800,7 +914,8 @@ mod tests {
     }
 
     #[test]
-    fn a_tab_the_hook_swallowed_is_not_compared_with_the_keyboard_so_cycling_does_not_reinstall_the_hook() {
+    fn a_tab_the_hook_swallowed_is_not_compared_with_the_keyboard_so_cycling_does_not_reinstall_the_hook()
+     {
         // Whether GetAsyncKeyState shows a key that a low-level hook swallowed is not known (not run here). If it does, holding Tab
         // during Alt+Tab would look like a hook that stopped seeing the keys: reinstalled mid-chord, the switcher closed. Tab is
         // therefore not among the compared keys: Alt and the Windows keys tell a dropped hook just as well.
@@ -810,28 +925,45 @@ mod tests {
         let f = r.svc.feed_mut();
         f.push_raw(VK_LMENU, 0x38, LLKHF_ALTDOWN, true);
         r.probe.set(VK_LMENU, true);
-        assert!(r.svc.feed_mut().push_raw(VK_TAB, 0x0F, LLKHF_ALTDOWN, true), "swallowed");
+        assert!(
+            r.svc.feed_mut().push_raw(VK_TAB, 0x0F, LLKHF_ALTDOWN, true),
+            "swallowed"
+        );
         r.probe.set(VK_TAB, true); // the case in doubt: the keyboard shows the swallowed Tab as held
         for t in [1_300u64, 1_550, 1_800, 2_050, 2_300] {
             r.clock.set(t);
             assert_eq!(r.svc.heartbeat(false), Beat::Fine, "at {t}");
         }
         let got = wait_for(&r.got, 1);
-        assert_eq!(got.len(), 1, "only the opening was posted: no Lost, the switcher stays: {got:?}");
+        assert_eq!(
+            got.len(),
+            1,
+            "only the opening was posted: no Lost, the switcher stays: {got:?}"
+        );
     }
 
     #[test]
-    fn a_chord_left_open_with_alt_up_on_the_keyboard_is_closed_after_two_beats_and_stops_swallowing() {
+    fn a_chord_left_open_with_alt_up_on_the_keyboard_is_closed_after_two_beats_and_stops_swallowing()
+     {
         // Alt went down and came up where the hook cannot see (a window of a higher integrity level), and a Tab was seen in between
         // with the "Alt is down" flag: the chord opens as held and its Alt release never comes. The keyboard says Alt is up.
         let mut r = rig();
         r.svc.set_wanted(false, true).unwrap();
         r.svc.heartbeat(false);
-        assert!(r.svc.feed_mut().push_raw(VK_TAB, 0x0F, LLKHF_ALTDOWN, true), "opens");
-        r.svc.feed_mut().push_raw(VK_TAB, 0x0F, LLKHF_ALTDOWN, false);
+        assert!(
+            r.svc.feed_mut().push_raw(VK_TAB, 0x0F, LLKHF_ALTDOWN, true),
+            "opens"
+        );
+        r.svc
+            .feed_mut()
+            .push_raw(VK_TAB, 0x0F, LLKHF_ALTDOWN, false);
         r.clock.set(1_300);
         assert_eq!(r.svc.heartbeat(false), Beat::Fine);
-        assert_eq!(wait_for(&r.got, 1).len(), 1, "one beat is not yet a verdict");
+        assert_eq!(
+            wait_for(&r.got, 1).len(),
+            1,
+            "one beat is not yet a verdict"
+        );
         r.clock.set(1_550);
         assert_eq!(r.svc.heartbeat(false), Beat::Fine);
         let got = wait_for(&r.got, 2);
@@ -845,16 +977,24 @@ mod tests {
         let mut r = rig();
         r.svc.set_wanted(false, true).unwrap();
         r.svc.heartbeat(false);
-        r.svc.feed_mut().push_raw(VK_LMENU, 0x38, LLKHF_ALTDOWN, true);
+        r.svc
+            .feed_mut()
+            .push_raw(VK_LMENU, 0x38, LLKHF_ALTDOWN, true);
         r.probe.set(VK_LMENU, true);
         assert!(r.svc.feed_mut().push_raw(VK_TAB, 0x0F, LLKHF_ALTDOWN, true));
         for t in (1..=8).map(|i| 1_000 + i * 250) {
             r.clock.set(t);
             assert_eq!(r.svc.heartbeat(false), Beat::Fine);
         }
-        assert!(r.svc.feed_mut().push_raw(0x25, 0x4B, LLKHF_ALTDOWN, true), "still ours: the arrow moves in the switcher");
+        assert!(
+            r.svc.feed_mut().push_raw(0x25, 0x4B, LLKHF_ALTDOWN, true),
+            "still ours: the arrow moves in the switcher"
+        );
         std::thread::sleep(std::time::Duration::from_millis(30));
-        assert_eq!(r.got.lock().iter().filter(|p| **p == Posted::Lost).count(), 0);
+        assert_eq!(
+            r.got.lock().iter().filter(|p| **p == Posted::Lost).count(),
+            0
+        );
     }
 
     #[test]
@@ -866,7 +1006,10 @@ mod tests {
         r.svc.feed_mut().stop();
         t += 100;
         r.clock.set(t);
-        assert!(matches!(r.svc.heartbeat(false), Beat::Deferred(Why::ThreadEnded)), "less than the minimum gap since the install");
+        assert!(
+            matches!(r.svc.heartbeat(false), Beat::Deferred(Why::ThreadEnded)),
+            "less than the minimum gap since the install"
+        );
         let mut reinstalled = 0;
         for _ in 0..20 {
             t += MIN_GAP_MS + 100;
@@ -880,7 +1023,10 @@ mod tests {
         }
         assert!(reinstalled < MAX_REINSTALLS, "{reinstalled}");
         assert_eq!(r.svc.heartbeat(false), Beat::GaveUp);
-        assert!(!r.svc.feed_mut().running(), "gave up: the hook is out and stays out");
+        assert!(
+            !r.svc.feed_mut().running(),
+            "gave up: the hook is out and stays out"
+        );
         // switching the settings off and on starts afresh
         r.svc.set_wanted(false, false).unwrap();
         r.svc.set_wanted(true, false).unwrap();
@@ -888,13 +1034,22 @@ mod tests {
     }
 
     #[test]
-    fn a_hook_that_cannot_be_installed_is_reported_and_tried_again_at_the_beats_within_the_limits() {
+    fn a_hook_that_cannot_be_installed_is_reported_and_tried_again_at_the_beats_within_the_limits()
+    {
         let clock = Arc::new(Clock::manual());
         clock.set(500);
         let got: Arc<Mutex<Vec<Posted>>> = Default::default();
         let g = got.clone();
         let deliver: Deliver = Arc::new(move |p| g.lock().push(p));
-        let mut svc = KeyService::new(RefusingFeed::default(), Arc::new(FakeMask::default()), Box::new(SharedProbe(Arc::new(FakeProbe::default()))), Box::new(FakeCanary::default()), deliver, clock.clone(), false);
+        let mut svc = KeyService::new(
+            RefusingFeed::default(),
+            Arc::new(FakeMask::default()),
+            Box::new(SharedProbe(Arc::new(FakeProbe::default()))),
+            Box::new(FakeCanary::default()),
+            deliver,
+            clock.clone(),
+            false,
+        );
         assert!(svc.set_wanted(true, true).is_err());
         assert!(svc.wanted() && !svc.installed());
         clock.set(500 + MIN_GAP_MS + 1);
@@ -959,9 +1114,15 @@ mod tests {
         let mut r = rig();
         r.svc.set_combos(true);
         r.svc.set_wanted(true, false).unwrap();
-        assert!(r.svc.shared().unwrap().combos_on(), "remembered from before the layer started");
+        assert!(
+            r.svc.shared().unwrap().combos_on(),
+            "remembered from before the layer started"
+        );
         r.svc.set_combos(false);
-        assert!(!r.svc.shared().unwrap().combos_on(), "applied to the running layer");
+        assert!(
+            !r.svc.shared().unwrap().combos_on(),
+            "applied to the running layer"
+        );
         r.svc.set_wanted(false, false).unwrap();
         r.svc.set_combos(true);
         r.svc.set_wanted(true, false).unwrap();
@@ -975,11 +1136,19 @@ mod tests {
         let mut r = rig();
         r.svc.set_wanted(true, true).unwrap();
         assert!(r.svc.installed());
-        assert_eq!(r.canary.lock().started(), 1, "the canary went in with the hook");
+        assert_eq!(
+            r.canary.lock().started(),
+            1,
+            "the canary went in with the hook"
+        );
         r.svc.heartbeat(false);
         r.canary.lock().advance();
         r.clock.set(3_500);
-        assert_eq!(r.svc.heartbeat(false), Beat::Fine, "one beat of unanswered keys is not yet a verdict");
+        assert_eq!(
+            r.svc.heartbeat(false),
+            Beat::Fine,
+            "one beat of unanswered keys is not yet a verdict"
+        );
         r.canary.lock().advance();
         r.clock.set(3_750);
         assert_eq!(r.svc.heartbeat(false), Beat::Reinstalled(Why::Unanswered));
@@ -1011,7 +1180,11 @@ mod tests {
             r.clock.set(t);
             assert_eq!(r.svc.heartbeat(false), Beat::Fine, "at {t}");
         }
-        assert_eq!(r.canary.lock().started(), 1, "the canary was not churned while the keyboard was quiet");
+        assert_eq!(
+            r.canary.lock().started(),
+            1,
+            "the canary was not churned while the keyboard was quiet"
+        );
     }
 
     #[test]
@@ -1019,7 +1192,9 @@ mod tests {
         let mut r = rig();
         r.svc.set_wanted(false, true).unwrap();
         r.svc.heartbeat(false);
-        r.svc.feed_mut().push_raw(VK_LMENU, 0x38, LLKHF_ALTDOWN, true);
+        r.svc
+            .feed_mut()
+            .push_raw(VK_LMENU, 0x38, LLKHF_ALTDOWN, true);
         r.probe.set(VK_LMENU, true);
         assert!(r.svc.feed_mut().push_raw(VK_TAB, 0x0F, LLKHF_ALTDOWN, true));
         assert!(r.svc.shared().unwrap().chord_held());
@@ -1030,7 +1205,10 @@ mod tests {
         r.svc.feed_mut().stop();
         r.clock.set(1_000 + MIN_GAP_MS + 10);
         assert_eq!(r.svc.heartbeat(false), Beat::Reinstalled(Why::ThreadEnded));
-        assert!(!r.svc.shared().unwrap().chord_held(), "fresh layer starts with chord closed");
+        assert!(
+            !r.svc.shared().unwrap().chord_held(),
+            "fresh layer starts with chord closed"
+        );
         let _ = wait_for(&r.got, 1);
         r.got.lock().clear();
         // Subsequent beats with Alt up must NOT fire a phantom second Posted::Lost.
@@ -1039,7 +1217,11 @@ mod tests {
             assert_eq!(r.svc.heartbeat(false), Beat::Fine, "at {t}");
         }
         std::thread::sleep(std::time::Duration::from_millis(25));
-        assert!(r.got.lock().is_empty(), "unexpected phantom posts: {:?}", r.got.lock());
+        assert!(
+            r.got.lock().is_empty(),
+            "unexpected phantom posts: {:?}",
+            r.got.lock()
+        );
     }
 
     #[test]
@@ -1068,5 +1250,4 @@ mod tests {
         let svc = KeyService::system(Arc::new(|_: Posted| {}), true);
         assert!(!svc.installed() && !svc.wanted());
     }
-
 }

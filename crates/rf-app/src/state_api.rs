@@ -39,7 +39,11 @@ pub fn apply(on: bool, cx: &mut App) {
         if tx.unbounded_send(back).is_err() {
             return "{\"version\":1,\"error\":\"rustyfiles is closing\"}".to_string();
         }
-        answer.recv_timeout(Duration::from_secs(2)).unwrap_or_else(|_| "{\"version\":1,\"error\":\"rustyfiles did not answer\"}".to_string())
+        answer
+            .recv_timeout(Duration::from_secs(2))
+            .unwrap_or_else(|_| {
+                "{\"version\":1,\"error\":\"rustyfiles did not answer\"}".to_string()
+            })
     });
     if !served {
         log::warn!("state API: the pipe could not be started");
@@ -86,7 +90,12 @@ pub fn json(cx: &mut App) -> String {
             let v = v.read(cx);
             let loc = v.location();
             let path = loc.path().map(|p| p.to_string_lossy().into_owned());
-            let selection: Vec<String> = v.selection_paths().into_iter().take(SELECTION_MOST).map(|p| p.to_string_lossy().into_owned()).collect();
+            let selection: Vec<String> = v
+                .selection_paths()
+                .into_iter()
+                .take(SELECTION_MOST)
+                .map(|p| p.to_string_lossy().into_owned())
+                .collect();
             (path, kind_of(loc), selection)
         };
         let tabs: Vec<Value> = w
@@ -117,7 +126,9 @@ pub fn cli_main() -> i32 {
             0
         }
         None => {
-            write_out("{\"version\":1,\"error\":\"rustyfiles is not running, or Settings > Advanced > 'Let scripts read the open folders' is off\"}");
+            write_out(
+                "{\"version\":1,\"error\":\"rustyfiles is not running, or Settings > Advanced > 'Let scripts read the open folders' is off\"}",
+            );
             1
         }
     }

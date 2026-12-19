@@ -25,7 +25,9 @@ pub struct Held {
 
 impl Held {
     fn flags(self) -> u8 {
-        (if self.ctrl { CTRL } else { 0 }) | (if self.alt { ALT } else { 0 }) | (if self.shift { SHIFT } else { 0 })
+        (if self.ctrl { CTRL } else { 0 })
+            | (if self.alt { ALT } else { 0 })
+            | (if self.shift { SHIFT } else { 0 })
     }
 }
 
@@ -87,8 +89,13 @@ pub fn decide(vk: u8, held: Held) -> Decision {
         return Decision::Refused(Refusal::KeyNotAllowed);
     }
     // the control's rule: no modifier, or Shift alone, is not a valid combination; it is completed to Ctrl + Alt
-    let mods = if mods & (CTRL | ALT) == 0 { CTRL | ALT } else { mods };
-    let reserved = (mods & ALT != 0 && mods & CTRL == 0 && (vk == VK_F4 || vk == VK_SPACE)) || (mods & (CTRL | ALT) == (CTRL | ALT) && vk == VK_DELETE);
+    let mods = if mods & (CTRL | ALT) == 0 {
+        CTRL | ALT
+    } else {
+        mods
+    };
+    let reserved = (mods & ALT != 0 && mods & CTRL == 0 && (vk == VK_F4 || vk == VK_SPACE))
+        || (mods & (CTRL | ALT) == (CTRL | ALT) && vk == VK_DELETE);
     if reserved {
         return Decision::Refused(Refusal::Reserved);
     }
@@ -106,7 +113,11 @@ pub fn vk_from_key_name(key: &str) -> Option<u8> {
             _ => None,
         };
     }
-    if let Some(n) = key.strip_prefix('f').and_then(|n| n.parse::<u8>().ok()).filter(|n| (1..=24).contains(n)) {
+    if let Some(n) = key
+        .strip_prefix('f')
+        .and_then(|n| n.parse::<u8>().ok())
+        .filter(|n| (1..=24).contains(n))
+    {
         return Some(0x6f + n);
     }
     Some(match key {
@@ -191,7 +202,13 @@ pub fn parse(s: &str) -> Option<u16> {
     let mut mods = 0u8;
     let mut vk = None;
     // "Num +" has a plus in its name: take it out before splitting
-    let norm = s.trim().replace("Num +", "Num\u{1}plus").replace("Num -", "Num\u{1}minus").replace("Num *", "Num\u{1}star").replace("Num /", "Num\u{1}slash").replace("Num .", "Num\u{1}dot");
+    let norm = s
+        .trim()
+        .replace("Num +", "Num\u{1}plus")
+        .replace("Num -", "Num\u{1}minus")
+        .replace("Num *", "Num\u{1}star")
+        .replace("Num /", "Num\u{1}slash")
+        .replace("Num .", "Num\u{1}dot");
     for part in norm.split('+') {
         let part = part.trim().replace('\u{1}', " ");
         if part.is_empty() {
@@ -222,7 +239,11 @@ fn vk_from_text(name: &str) -> Option<u8> {
             _ => None,
         };
     }
-    if let Some(n) = name.strip_prefix('f').and_then(|n| n.parse::<u8>().ok()).filter(|n| (1..=24).contains(n)) {
+    if let Some(n) = name
+        .strip_prefix('f')
+        .and_then(|n| n.parse::<u8>().ok())
+        .filter(|n| (1..=24).contains(n))
+    {
         return Some(0x6f + n);
     }
     if let Some(n) = name.strip_prefix("num ") {
@@ -232,7 +253,9 @@ fn vk_from_text(name: &str) -> Option<u8> {
             "*" | "star" => Some(0x6a),
             "/" | "slash" => Some(0x6f),
             "." | "dot" => Some(0x6e),
-            d if d.len() == 1 && d.as_bytes()[0].is_ascii_digit() => Some(0x60 + (d.as_bytes()[0] - b'0')),
+            d if d.len() == 1 && d.as_bytes()[0].is_ascii_digit() => {
+                Some(0x60 + (d.as_bytes()[0] - b'0'))
+            }
             _ => None,
         };
     }
@@ -264,31 +287,59 @@ mod tests {
     use super::*;
 
     const fn held(ctrl: bool, alt: bool, shift: bool) -> Held {
-        Held { ctrl, alt, shift, win: false }
+        Held {
+            ctrl,
+            alt,
+            shift,
+            win: false,
+        }
     }
 
     #[test]
     fn a_letter_alone_or_with_shift_is_completed_to_ctrl_alt() {
-        assert_eq!(decide(b'K', held(false, false, false)), Decision::Set(word(b'K', CTRL | ALT)));
-        assert_eq!(decide(b'K', held(false, false, true)), Decision::Set(word(b'K', CTRL | ALT)));
+        assert_eq!(
+            decide(b'K', held(false, false, false)),
+            Decision::Set(word(b'K', CTRL | ALT))
+        );
+        assert_eq!(
+            decide(b'K', held(false, false, true)),
+            Decision::Set(word(b'K', CTRL | ALT))
+        );
         assert_eq!(text(word(b'K', CTRL | ALT)), "Ctrl + Alt + K");
     }
 
     #[test]
     fn modifiers_that_are_given_are_kept() {
-        assert_eq!(decide(b'K', held(true, true, false)), Decision::Set(word(b'K', CTRL | ALT)));
-        assert_eq!(decide(b'K', held(true, false, true)), Decision::Set(word(b'K', CTRL | SHIFT)));
-        assert_eq!(decide(b'7', held(false, true, false)), Decision::Set(word(b'7', ALT)));
+        assert_eq!(
+            decide(b'K', held(true, true, false)),
+            Decision::Set(word(b'K', CTRL | ALT))
+        );
+        assert_eq!(
+            decide(b'K', held(true, false, true)),
+            Decision::Set(word(b'K', CTRL | SHIFT))
+        );
+        assert_eq!(
+            decide(b'7', held(false, true, false)),
+            Decision::Set(word(b'7', ALT))
+        );
         // function keys: alone they too become Ctrl + Alt, with modifiers they stay
-        assert_eq!(decide(0x74, held(false, false, false)), Decision::Set(word(0x74, CTRL | ALT)));
-        assert_eq!(decide(0x74, held(true, false, true)), Decision::Set(word(0x74, CTRL | SHIFT)));
+        assert_eq!(
+            decide(0x74, held(false, false, false)),
+            Decision::Set(word(0x74, CTRL | ALT))
+        );
+        assert_eq!(
+            decide(0x74, held(true, false, true)),
+            Decision::Set(word(0x74, CTRL | SHIFT))
+        );
         assert_eq!(text(word(0x74, CTRL | SHIFT)), "Ctrl + Shift + F5");
         assert_eq!(text(word(0x87, ALT)), "Alt + F24");
     }
 
     #[test]
     fn extended_keys_carry_the_ext_flag() {
-        let Decision::Set(w) = decide(0x25, held(true, true, false)) else { panic!() };
+        let Decision::Set(w) = decide(0x25, held(true, true, false)) else {
+            panic!()
+        };
         assert_eq!(w, word(0x25, CTRL | ALT | EXT));
         assert_eq!(text(w), "Ctrl + Alt + Left");
     }
@@ -296,26 +347,66 @@ mod tests {
     #[test]
     fn backspace_and_delete_clear_only_when_no_modifier_is_held() {
         assert_eq!(decide(VK_BACK, held(false, false, false)), Decision::Clear);
-        assert_eq!(decide(VK_DELETE, held(false, false, false)), Decision::Clear);
+        assert_eq!(
+            decide(VK_DELETE, held(false, false, false)),
+            Decision::Clear
+        );
         // Ctrl + Delete is a combination, Ctrl + Alt + Delete is Windows'
-        assert_eq!(decide(VK_DELETE, held(true, false, false)), Decision::Set(word(VK_DELETE, CTRL | EXT)));
-        assert_eq!(decide(VK_DELETE, held(true, true, false)), Decision::Refused(Refusal::Reserved));
+        assert_eq!(
+            decide(VK_DELETE, held(true, false, false)),
+            Decision::Set(word(VK_DELETE, CTRL | EXT))
+        );
+        assert_eq!(
+            decide(VK_DELETE, held(true, true, false)),
+            Decision::Refused(Refusal::Reserved)
+        );
         // Backspace with a modifier is not a key a shortcut can be
-        assert_eq!(decide(VK_BACK, held(true, false, false)), Decision::Refused(Refusal::KeyNotAllowed));
+        assert_eq!(
+            decide(VK_BACK, held(true, false, false)),
+            Decision::Refused(Refusal::KeyNotAllowed)
+        );
     }
 
     #[test]
     fn refused_combinations() {
         for vk in [0x1b, 0x09, 0x0d, 0x2c, 0x13, 0x14, 0xba] {
-            assert_eq!(decide(vk, held(true, true, false)), Decision::Refused(Refusal::KeyNotAllowed), "vk {vk:#x}");
+            assert_eq!(
+                decide(vk, held(true, true, false)),
+                Decision::Refused(Refusal::KeyNotAllowed),
+                "vk {vk:#x}"
+            );
         }
-        assert_eq!(decide(0x11, held(true, false, false)), Decision::Refused(Refusal::OnlyModifier));
-        assert_eq!(decide(b'A', Held { win: true, ..held(true, false, false) }), Decision::Refused(Refusal::WinKey));
-        assert_eq!(decide(VK_F4, held(false, true, false)), Decision::Refused(Refusal::Reserved));
-        assert_eq!(decide(VK_SPACE, held(false, true, false)), Decision::Refused(Refusal::Reserved));
+        assert_eq!(
+            decide(0x11, held(true, false, false)),
+            Decision::Refused(Refusal::OnlyModifier)
+        );
+        assert_eq!(
+            decide(
+                b'A',
+                Held {
+                    win: true,
+                    ..held(true, false, false)
+                }
+            ),
+            Decision::Refused(Refusal::WinKey)
+        );
+        assert_eq!(
+            decide(VK_F4, held(false, true, false)),
+            Decision::Refused(Refusal::Reserved)
+        );
+        assert_eq!(
+            decide(VK_SPACE, held(false, true, false)),
+            Decision::Refused(Refusal::Reserved)
+        );
         // Ctrl + Alt + F4 and Alt + Shift + F4 are not Windows' own
-        assert_eq!(decide(VK_F4, held(true, true, false)), Decision::Set(word(VK_F4, CTRL | ALT)));
-        assert_eq!(decide(VK_F4, held(true, false, false)), Decision::Set(word(VK_F4, CTRL)));
+        assert_eq!(
+            decide(VK_F4, held(true, true, false)),
+            Decision::Set(word(VK_F4, CTRL | ALT))
+        );
+        assert_eq!(
+            decide(VK_F4, held(true, false, false)),
+            Decision::Set(word(VK_F4, CTRL))
+        );
     }
 
     #[test]
@@ -335,16 +426,37 @@ mod tests {
 
     #[test]
     fn text_and_word_go_both_ways() {
-        for vk in (b'A'..=b'Z').chain(b'0'..=b'9').chain(0x70..=0x87).chain(0x60..=0x69).chain([0x6a, 0x6b, 0x6d, 0x6e, 0x6f]).chain(0x20..=0x28).chain([0x2d, 0x2e]) {
-            for mods in [0, CTRL, ALT, CTRL | ALT, CTRL | SHIFT, CTRL | ALT | SHIFT, SHIFT] {
+        for vk in (b'A'..=b'Z')
+            .chain(b'0'..=b'9')
+            .chain(0x70..=0x87)
+            .chain(0x60..=0x69)
+            .chain([0x6a, 0x6b, 0x6d, 0x6e, 0x6f])
+            .chain(0x20..=0x28)
+            .chain([0x2d, 0x2e])
+        {
+            for mods in [
+                0,
+                CTRL,
+                ALT,
+                CTRL | ALT,
+                CTRL | SHIFT,
+                CTRL | ALT | SHIFT,
+                SHIFT,
+            ] {
                 let mods = mods | if is_extended(vk) { EXT } else { 0 };
                 let w = word(vk, mods);
                 assert_eq!(parse(&text(w)), Some(w), "{}", text(w));
             }
         }
         assert_eq!(parse("ctrl+alt+k"), Some(word(b'K', CTRL | ALT)));
-        assert_eq!(parse("  Alt + Ctrl + Num +  "), Some(word(0x6b, CTRL | ALT)));
-        assert_eq!(parse("Ctrl + Alt + Page Up"), Some(word(0x21, CTRL | ALT | EXT)));
+        assert_eq!(
+            parse("  Alt + Ctrl + Num +  "),
+            Some(word(0x6b, CTRL | ALT))
+        );
+        assert_eq!(
+            parse("Ctrl + Alt + Page Up"),
+            Some(word(0x21, CTRL | ALT | EXT))
+        );
         assert_eq!(parse(""), None);
         assert_eq!(parse("Ctrl + Alt"), None);
         assert_eq!(parse("Ctrl + A + B"), None);

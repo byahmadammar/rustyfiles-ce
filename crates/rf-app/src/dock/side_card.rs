@@ -13,7 +13,10 @@ use gpui_kit::*;
 use rf_win::dock::size_live as live;
 
 use crate::settings::{self, Settings};
-use crate::settings_view::{SliderSpec, button, card as setting_card, hg_focus, slider_dragged, slider_for, slider_frozen, switch};
+use crate::settings_view::{
+    SliderSpec, button, card as setting_card, hg_focus, slider_dragged, slider_for, slider_frozen,
+    switch,
+};
 use crate::t;
 use crate::theme::Palette;
 
@@ -35,7 +38,8 @@ fn pos_to_pct(pos: u8) -> u8 {
 
 fn shown_pct(s: &Settings) -> u8 {
     if s.dock_side_same {
-        ((u32::from(s.dock_size.permille()) + 5) / 10).clamp(u32::from(MIN_PCT), u32::from(MAX_PCT)) as u8
+        ((u32::from(s.dock_size.permille()) + 5) / 10).clamp(u32::from(MIN_PCT), u32::from(MAX_PCT))
+            as u8
     } else {
         s.dock_side_size.clamp(MIN_PCT, MAX_PCT)
     }
@@ -97,9 +101,14 @@ pub(crate) fn card(p: &Palette, s: &Settings, cx: &mut App) -> AnyElement {
 
     let next_same = !s.dock_side_same;
     let same_toggle: AnyElement = if live_dock {
-        switch("dock-side-same", p, s.dock_side_same, move |_, cx| settings::update(cx, move |s| s.dock_side_same = next_same))
+        switch("dock-side-same", p, s.dock_side_same, move |_, cx| {
+            settings::update(cx, move |s| s.dock_side_same = next_same)
+        })
     } else {
-        div().opacity(0.45).child(switch("dock-side-same", p, s.dock_side_same, |_, _| {})).into_any_element()
+        div()
+            .opacity(0.45)
+            .child(switch("dock-side-same", p, s.dock_side_same, |_, _| {}))
+            .into_any_element()
     };
 
     let control = v_flex()
@@ -126,7 +135,12 @@ pub(crate) fn card(p: &Palette, s: &Settings, cx: &mut App) -> AnyElement {
             h_flex()
                 .gap_2()
                 .items_center()
-                .child(div().text_xs().text_color(p.text_secondary).child(t!("Dock ile aynı")))
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(p.text_secondary)
+                        .child(t!("Dock ile aynı")),
+                )
                 .child(same_toggle),
         )
         .into_any_element();

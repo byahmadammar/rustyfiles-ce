@@ -146,7 +146,9 @@ pub enum NetStatus {
     Ready,
     /// Discovery could not start (no network, or on macOS the Local Network permission was refused): sending to a known address may
     /// still work, but no device will be listed.
-    DiscoveryUnavailable { reason: String },
+    DiscoveryUnavailable {
+        reason: String,
+    },
 }
 
 /// Everything the crate tells the app. Called from the crate's own threads.
@@ -186,16 +188,36 @@ pub struct Nearby {
 
 impl Nearby {
     /// Starts listening (and, with `config.discovery`, advertising at [`Visibility::Trusted`] and browsing).
-    pub fn start(config: Config, listener: Arc<dyn NearbyListener>) -> Result<Arc<Nearby>, NearbyError> {
+    pub fn start(
+        config: Config,
+        listener: Arc<dyn NearbyListener>,
+    ) -> Result<Arc<Nearby>, NearbyError> {
         let net = |e: anyhow::Error| NearbyError::Network(format!("{e:#}"));
         let dir = PathBuf::from(&config.state_dir);
-        let me = identity::Identity::load_or_create(&dir).map_err(|e| NearbyError::Io(format!("{e:#}")))?;
-        let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).thread_name("rf-nearby").enable_all().build().map_err(|e| NearbyError::Io(e.to_string()))?;
+        let me = identity::Identity::load_or_create(&dir)
+            .map_err(|e| NearbyError::Io(format!("{e:#}")))?;
+        let rt = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .thread_name("rf-nearby")
+            .enable_all()
+            .build()
+            .map_err(|e| NearbyError::Io(e.to_string()))?;
         let server = tls::server_config(&me).map_err(net)?;
         let client = tls::client_config(&me).map_err(net)?;
         let endpoint = {
             let _guard = rt.enter();
-            quinn::Endpoint::server(server, SocketAddr::from((if config.local_only { [127, 0, 0, 1] } else { [0, 0, 0, 0] }, config.port))).map_err(|e| NearbyError::Network(e.to_string()))?
+            quinn::Endpoint::server(
+                server,
+                SocketAddr::from((
+                    if config.local_only {
+                        [127, 0, 0, 1]
+                    } else {
+                        [0, 0, 0, 0]
+                    },
+                    config.port,
+                )),
+            )
+            .map_err(|e| NearbyError::Network(e.to_string()))?
         };
         let inner = Arc::new(Inner {
             trust: Mutex::new(trust::TrustStore::load(&dir)),
@@ -249,12 +271,17 @@ impl Nearby {
                     inner.advertise();
                     inner.listener.status(NetStatus::Ready);
                 }
-                Err(e) => inner.listener.status(NetStatus::DiscoveryUnavailable { reason: format!("{e:#}") }),
+                Err(e) => inner.listener.status(NetStatus::DiscoveryUnavailable {
+                    reason: format!("{e:#}"),
+                }),
             }
         } else {
             inner.listener.status(NetStatus::Ready);
         }
-        Ok(Arc::new(Nearby { inner, rt: Mutex::new(Some(rt)) }))
+        Ok(Arc::new(Nearby {
+            inner,
+            rt: Mutex::new(Some(rt)),
+        }))
     }
 
     /// This device's id (what the others know it by).
@@ -269,7 +296,11 @@ impl Nearby {
 
     /// The UDP port this device listens on.
     pub fn port(&self) -> u16 {
-        self.inner.endpoint.local_addr().map(|a| a.port()).unwrap_or(0)
+        self.inner
+            .endpoint
+            .local_addr()
+            .map(|a| a.port())
+            .unwrap_or(0)
     }
 
     pub fn visibility(&self) -> Visibility {
@@ -286,8 +317,14 @@ impl Nearby {
             self.spawn(async move {
                 tokio::time::sleep(std::time::Duration::from_secs(u64::from(minutes) * 60)).await;
                 // (only when nothing changed it in the meantime)
-                if inner.vis_epoch.compare_exchange(epoch, epoch + 1, Ordering::Relaxed, Ordering::Relaxed).is_ok() {
-                    inner.vis.store(Visibility::Trusted as u8, Ordering::Relaxed);
+                if inner
+                    .vis_epoch
+                    .compare_exchange(epoch, epoch + 1, Ordering::Relaxed, Ordering::Relaxed)
+                    .is_ok()
+                {
+                    inner
+                        .vis
+                        .store(Visibility::Trusted as u8, Ordering::Relaxed);
                     inner.advertise();
                     inner.listener.visibility_changed(Visibility::Trusted);
                 }
@@ -298,9 +335,18 @@ impl Nearby {
     /// Looks for the devices again now and announces this one again: the list starts over and fills as they answer (for a device
     /// that came up and was missed). Discovery otherwise runs all the time; nothing to do without it.
     pub fn refresh(&self) {
-        self.inner.peers.lock().unwrap_or_else(|e| e.into_inner()).clear();
+        self.inner
+            .peers
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clear();
         self.inner.notify_peers();
-        if let Some(d) = self.inner.discovery.lock().unwrap_or_else(|e| e.into_inner()).as_ref()
+        if let Some(d) = self
+            .inner
+            .discovery
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
             && let Err(e) = d.browse_again(Arc::downgrade(&self.inner))
         {
             log::warn!("nearby: cannot look again: {e:#}");
@@ -335,14 +381,19 @@ impl Nearby {
 
     /// Sends files and folders to a device seen on the network. Returns the transfer id at once; the rest comes to the listener.
     pub fn send(&self, peer_id: String, paths: Vec<String>) -> Result<u64, NearbyError> {
-        let addrs = self.inner.addrs_of(&peer_id).ok_or_else(|| NearbyError::UnknownPeer(peer_id.clone()))?;
+        let addrs = self
+            .inner
+            .addrs_of(&peer_id)
+            .ok_or_else(|| NearbyError::UnknownPeer(peer_id.clone()))?;
         Ok(self.spawn_send(addrs, peer_id, paths))
     }
 
     /// [`send`](Self::send) to an address (`host:port`) instead of a discovered device: for a device the network does not list, and
     /// for tests.
     pub fn send_to_address(&self, address: String, paths: Vec<String>) -> Result<u64, NearbyError> {
-        let addr: SocketAddr = address.parse().map_err(|_| NearbyError::UnknownPeer(address.clone()))?;
+        let addr: SocketAddr = address
+            .parse()
+            .map_err(|_| NearbyError::UnknownPeer(address.clone()))?;
         Ok(self.spawn_send(vec![addr], String::new(), paths))
     }
 
@@ -368,8 +419,18 @@ impl Nearby {
 
     /// Starts pairing with a device seen on the network: both devices then show the same code ([`NearbyListener::pairing_code`]).
     pub fn pair(&self, peer_id: String) -> Result<(), NearbyError> {
-        let addrs = self.inner.addrs_of(&peer_id).ok_or_else(|| NearbyError::UnknownPeer(peer_id.clone()))?;
-        let name = self.inner.peers.lock().unwrap_or_else(|e| e.into_inner()).get(&peer_id).map(|s| s.name.clone()).unwrap_or_default();
+        let addrs = self
+            .inner
+            .addrs_of(&peer_id)
+            .ok_or_else(|| NearbyError::UnknownPeer(peer_id.clone()))?;
+        let name = self
+            .inner
+            .peers
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(&peer_id)
+            .map(|s| s.name.clone())
+            .unwrap_or_default();
         let inner = self.inner.clone();
         self.spawn(transfer::pair_with(inner, addrs, peer_id, name));
         Ok(())
@@ -382,7 +443,9 @@ impl Nearby {
         let moved = {
             let mut l = self.inner.link.lock().unwrap_or_else(|e| e.into_inner());
             let (k0, m0) = *l;
-            let moved = k0 != kind || (m0 == 0) != (mbps == 0) || (f64::from(m0) - f64::from(mbps)).abs() > f64::from(m0) * 0.2;
+            let moved = k0 != kind
+                || (m0 == 0) != (mbps == 0)
+                || (f64::from(m0) - f64::from(mbps)).abs() > f64::from(m0) * 0.2;
             if moved {
                 *l = (kind, mbps);
             }
@@ -397,13 +460,22 @@ impl Nearby {
     /// Measures the speed to a device seen on the network, both ways (about five seconds; nothing is written, nothing is asked
     /// there). The result comes to [`NearbyListener::speed_measured`]. Returns the test's id.
     pub fn measure_speed(&self, peer_id: String) -> Result<u64, NearbyError> {
-        let addrs = self.inner.addrs_of(&peer_id).ok_or_else(|| NearbyError::UnknownPeer(peer_id.clone()))?;
+        let addrs = self
+            .inner
+            .addrs_of(&peer_id)
+            .ok_or_else(|| NearbyError::UnknownPeer(peer_id.clone()))?;
         Ok(self.spawn_speed(addrs, peer_id))
     }
 
     /// [`measure_speed`](Self::measure_speed) to a device at an address (`host:port`).
-    pub fn measure_speed_address(&self, address: String, peer_id: String) -> Result<u64, NearbyError> {
-        let addr: SocketAddr = address.parse().map_err(|_| NearbyError::UnknownPeer(address.clone()))?;
+    pub fn measure_speed_address(
+        &self,
+        address: String,
+        peer_id: String,
+    ) -> Result<u64, NearbyError> {
+        let addr: SocketAddr = address
+            .parse()
+            .map_err(|_| NearbyError::UnknownPeer(address.clone()))?;
         Ok(self.spawn_speed(vec![addr], peer_id))
     }
 
@@ -420,15 +492,28 @@ impl Nearby {
 
     /// [`pair`](Self::pair) with a device at an address (`host:port`).
     pub fn pair_with_address(&self, address: String, peer_id: String) -> Result<(), NearbyError> {
-        let addr: SocketAddr = address.parse().map_err(|_| NearbyError::UnknownPeer(address.clone()))?;
+        let addr: SocketAddr = address
+            .parse()
+            .map_err(|_| NearbyError::UnknownPeer(address.clone()))?;
         let inner = self.inner.clone();
-        self.spawn(transfer::pair_with(inner, vec![addr], peer_id, String::new()));
+        self.spawn(transfer::pair_with(
+            inner,
+            vec![addr],
+            peer_id,
+            String::new(),
+        ));
         Ok(())
     }
 
     /// This side's answer to the code shown for a pairing with `peer`.
     pub fn confirm_pairing(&self, peer: String, ok: bool) {
-        if let Some(w) = self.inner.pairings.lock().unwrap_or_else(|e| e.into_inner()).remove(&peer) {
+        if let Some(w) = self
+            .inner
+            .pairings
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(&peer)
+        {
             let _ = w.tx.send(ok);
         }
     }
@@ -436,7 +521,8 @@ impl Nearby {
     /// Removes a paired device: its offers are asked again from now on.
     pub fn forget(&self, peer_id: String) -> Result<(), NearbyError> {
         let mut t = self.inner.trust.lock().unwrap_or_else(|e| e.into_inner());
-        t.remove(&peer_id).map_err(|e| NearbyError::Io(e.to_string()))?;
+        t.remove(&peer_id)
+            .map_err(|e| NearbyError::Io(e.to_string()))?;
         drop(t);
         self.inner.notify_peers();
         Ok(())
@@ -444,15 +530,31 @@ impl Nearby {
 
     /// Stops a transfer (either side). Its end is still reported, with `cancelled`.
     pub fn cancel(&self, transfer: u64) {
-        self.inner.cancelled.lock().unwrap_or_else(|e| e.into_inner()).insert(transfer);
-        if let Some(c) = self.inner.conns.lock().unwrap_or_else(|e| e.into_inner()).get(&transfer) {
+        self.inner
+            .cancelled
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(transfer);
+        if let Some(c) = self
+            .inner
+            .conns
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(&transfer)
+        {
             c.close(3u32.into(), b"cancelled");
         }
     }
 
     /// Stops advertising, listening and every transfer. The handle is of no use afterwards.
     pub fn stop(&self) {
-        if let Some(d) = self.inner.discovery.lock().unwrap_or_else(|e| e.into_inner()).take() {
+        if let Some(d) = self
+            .inner
+            .discovery
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take()
+        {
             d.shutdown();
         }
         self.inner.endpoint.close(0u32.into(), b"stopped");
@@ -556,21 +658,54 @@ impl Inner {
         let port = self.endpoint.local_addr().map(|a| a.port()).unwrap_or(0);
         let (kind, mbps) = *self.link.lock().unwrap_or_else(|e| e.into_inner());
         let link = discovery::link_text(kind, mbps);
-        if let Some(d) = self.discovery.lock().unwrap_or_else(|e| e.into_inner()).as_ref()
-            && let Err(e) = d.advertise(&self.me.id, &self.cfg.name, &self.cfg.os, port, vis, link.as_deref())
+        if let Some(d) = self
+            .discovery
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+            && let Err(e) = d.advertise(
+                &self.me.id,
+                &self.cfg.name,
+                &self.cfg.os,
+                port,
+                vis,
+                link.as_deref(),
+            )
         {
             log::warn!("nearby: cannot advertise: {e:#}");
         }
     }
 
     pub(crate) fn trusts(&self, fingerprint: &str) -> bool {
-        self.trust.lock().unwrap_or_else(|e| e.into_inner()).trusts(fingerprint)
+        self.trust
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .trusts(fingerprint)
     }
 
     pub(crate) fn trust_device(&self, id: &str, name: &str, fingerprint: &str) {
-        let name = if name.is_empty() { self.peers.lock().unwrap_or_else(|e| e.into_inner()).get(id).map(|s| s.name.clone()).unwrap_or_else(|| id.to_string()) } else { name.to_string() };
-        let device = trust::TrustedDevice { id: id.to_string(), name, fingerprint: fingerprint.to_string(), ..Default::default() };
-        if let Err(e) = self.trust.lock().unwrap_or_else(|e| e.into_inner()).add(device) {
+        let name = if name.is_empty() {
+            self.peers
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .get(id)
+                .map(|s| s.name.clone())
+                .unwrap_or_else(|| id.to_string())
+        } else {
+            name.to_string()
+        };
+        let device = trust::TrustedDevice {
+            id: id.to_string(),
+            name,
+            fingerprint: fingerprint.to_string(),
+            ..Default::default()
+        };
+        if let Err(e) = self
+            .trust
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .add(device)
+        {
             log::warn!("nearby: cannot keep the trusted device: {e}");
         }
         self.notify_peers();
@@ -579,13 +714,21 @@ impl Inner {
     /// Registers an offer and tells the listener; the receiver gets the user's answer (a folder, or None for no).
     pub(crate) fn ask(&self, offer: Offer) -> oneshot::Receiver<Option<PathBuf>> {
         let (tx, rx) = oneshot::channel();
-        self.offers.lock().unwrap_or_else(|e| e.into_inner()).insert(offer.id, tx);
+        self.offers
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(offer.id, tx);
         self.listener.offer(offer);
         rx
     }
 
     fn decide(&self, offer_id: u64, dest: Option<PathBuf>) {
-        if let Some(tx) = self.offers.lock().unwrap_or_else(|e| e.into_inner()).remove(&offer_id) {
+        if let Some(tx) = self
+            .offers
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(&offer_id)
+        {
             let _ = tx.send(dest);
         }
     }
@@ -600,13 +743,20 @@ impl Inner {
     }
 
     pub(crate) fn end_asking(&self, device: &str) {
-        self.asking.lock().unwrap_or_else(|e| e.into_inner()).remove(device);
+        self.asking
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(device);
     }
 
     /// Waits for this side's user on a pairing with `peer` over a connection this side opened (`outgoing`) or the peer did. `None`
     /// when another pairing with the same device is waiting already and wins over this one (see [`crossing_winner`]); a waiting one
     /// that loses gets no answer (its receiver ends) and steps back quietly.
-    pub(crate) fn ask_pairing(&self, peer: &str, outgoing: bool) -> Option<(u64, oneshot::Receiver<bool>)> {
+    pub(crate) fn ask_pairing(
+        &self,
+        peer: &str,
+        outgoing: bool,
+    ) -> Option<(u64, oneshot::Receiver<bool>)> {
         let mut map = self.pairings.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(w) = map.get(peer)
             && !w.tx.is_closed()
@@ -619,7 +769,14 @@ impl Inner {
         }
         let (tx, rx) = oneshot::channel();
         let ticket = self.next_id();
-        map.insert(peer.to_string(), PairingWait { tx, outgoing, ticket });
+        map.insert(
+            peer.to_string(),
+            PairingWait {
+                tx,
+                outgoing,
+                ticket,
+            },
+        );
         Some((ticket, rx))
     }
 
@@ -632,15 +789,24 @@ impl Inner {
     }
 
     pub(crate) fn track(&self, tid: u64, conn: quinn::Connection) {
-        self.conns.lock().unwrap_or_else(|e| e.into_inner()).insert(tid, conn);
+        self.conns
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(tid, conn);
     }
 
     pub(crate) fn forget_transfer(&self, tid: u64) {
-        self.conns.lock().unwrap_or_else(|e| e.into_inner()).remove(&tid);
+        self.conns
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(&tid);
     }
 
     pub(crate) fn was_cancelled(&self, tid: u64) -> bool {
-        self.cancelled.lock().unwrap_or_else(|e| e.into_inner()).contains(&tid)
+        self.cancelled
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .contains(&tid)
     }
 
     pub(crate) fn addrs_of(&self, peer_id: &str) -> Option<Vec<SocketAddr>> {
@@ -654,12 +820,21 @@ impl Inner {
         if seen.id == self.me.id || seen.proto != proto::PROTOCOL {
             return;
         }
-        self.peers.lock().unwrap_or_else(|e| e.into_inner()).insert(seen.id.clone(), seen);
+        self.peers
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(seen.id.clone(), seen);
         self.notify_peers();
     }
 
     pub(crate) fn peer_gone(&self, id: &str) {
-        if self.peers.lock().unwrap_or_else(|e| e.into_inner()).remove(id).is_some() {
+        if self
+            .peers
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(id)
+            .is_some()
+        {
             self.notify_peers();
         }
     }
@@ -670,7 +845,8 @@ impl Inner {
         let mut list: Vec<Peer> = peers
             .values()
             .map(|s| {
-                let (estimate_bps, estimate_source, rtt_ms) = self.estimate(&s.id, (s.link_kind, s.link_mbps), &trust);
+                let (estimate_bps, estimate_source, rtt_ms) =
+                    self.estimate(&s.id, (s.link_kind, s.link_mbps), &trust);
                 Peer {
                     id: s.id.clone(),
                     name: s.name.clone(),
@@ -686,14 +862,28 @@ impl Inner {
             // (a device that shows itself to its trusted devices only is listed by those alone)
             .filter(|p| p.trusted || peers.get(&p.id).is_some_and(|s| s.vis != "trusted"))
             .collect();
-        list.sort_by(|a, b| b.trusted.cmp(&a.trusted).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())));
+        list.sort_by(|a, b| {
+            b.trusted
+                .cmp(&a.trusted)
+                .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+        });
         list
     }
 
     /// A device's speed estimate: this run's speed test or transfer, else the one kept for a trusted device, else the slower of the
     /// two links at what such a link gives in practice (Wi-Fi about half its rate, Ethernet nine tenths).
-    fn estimate(&self, id: &str, link: (LinkKind, u32), trust: &trust::TrustStore) -> (u64, EstimateSource, u32) {
-        let known = self.known.lock().unwrap_or_else(|e| e.into_inner()).get(id).copied();
+    fn estimate(
+        &self,
+        id: &str,
+        link: (LinkKind, u32),
+        trust: &trust::TrustStore,
+    ) -> (u64, EstimateSource, u32) {
+        let known = self
+            .known
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(id)
+            .copied();
         let rtt = known.map(|k| k.rtt_ms).unwrap_or(0);
         if let Some(k) = known
             && k.bps > 0
@@ -703,7 +893,15 @@ impl Inner {
         if let Some(d) = trust.devices().iter().find(|d| d.id == id)
             && d.speed_bps > 0
         {
-            return (d.speed_bps, if d.speed_measured { EstimateSource::Measured } else { EstimateSource::Transfer }, rtt);
+            return (
+                d.speed_bps,
+                if d.speed_measured {
+                    EstimateSource::Measured
+                } else {
+                    EstimateSource::Transfer
+                },
+                rtt,
+            );
         }
         let own = *self.link.lock().unwrap_or_else(|e| e.into_inner());
         let eff = |k: LinkKind| match k {
@@ -729,8 +927,20 @@ impl Inner {
             return;
         }
         // (one lock at a time: `peer_list` takes the trust store before this map)
-        self.known.lock().unwrap_or_else(|e| e.into_inner()).insert(id.to_string(), Known { bps, source, rtt_ms });
-        if let Err(e) = self.trust.lock().unwrap_or_else(|e| e.into_inner()).set_speed(id, bps, source == EstimateSource::Measured) {
+        self.known.lock().unwrap_or_else(|e| e.into_inner()).insert(
+            id.to_string(),
+            Known {
+                bps,
+                source,
+                rtt_ms,
+            },
+        );
+        if let Err(e) = self
+            .trust
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .set_speed(id, bps, source == EstimateSource::Measured)
+        {
             log::warn!("nearby: cannot keep a speed: {e}");
         }
         self.notify_peers();
@@ -739,21 +949,39 @@ impl Inner {
     /// A round trip seen with a device, when nothing else was learnt.
     pub(crate) fn note_rtt(&self, id: &str, rtt_ms: u32) {
         let mut known = self.known.lock().unwrap_or_else(|e| e.into_inner());
-        known.entry(id.to_string()).or_insert(Known { bps: 0, source: EstimateSource::Unknown, rtt_ms }).rtt_ms = rtt_ms;
+        known
+            .entry(id.to_string())
+            .or_insert(Known {
+                bps: 0,
+                source: EstimateSource::Unknown,
+                rtt_ms,
+            })
+            .rtt_ms = rtt_ms;
     }
 
     pub(crate) fn begin_measuring(&self, peer: &str) -> bool {
-        self.measuring.lock().unwrap_or_else(|e| e.into_inner()).insert(peer.to_string())
+        self.measuring
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(peer.to_string())
     }
 
     pub(crate) fn end_measuring(&self, peer: &str) {
-        self.measuring.lock().unwrap_or_else(|e| e.into_inner()).remove(peer);
+        self.measuring
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(peer);
     }
 
     /// Takes a place for a speed test `peer` runs against this device: one at a time each, one every few seconds each, a few at once.
     pub(crate) fn begin_speed_test(&self, peer: &str) -> bool {
         let mut t = self.speed_tests.lock().unwrap_or_else(|e| e.into_inner());
-        if t.running.contains(peer) || t.running.len() >= transfer::SPEED_AT_ONCE || t.last.get(peer).is_some_and(|at| at.elapsed() < transfer::SPEED_SPACING) {
+        if t.running.contains(peer)
+            || t.running.len() >= transfer::SPEED_AT_ONCE
+            || t.last
+                .get(peer)
+                .is_some_and(|at| at.elapsed() < transfer::SPEED_SPACING)
+        {
             return false;
         }
         t.last.insert(peer.to_string(), std::time::Instant::now());
@@ -761,7 +989,11 @@ impl Inner {
     }
 
     pub(crate) fn end_speed_test(&self, peer: &str) {
-        self.speed_tests.lock().unwrap_or_else(|e| e.into_inner()).running.remove(peer);
+        self.speed_tests
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .running
+            .remove(peer);
     }
 
     fn notify_peers(&self) {
@@ -774,9 +1006,16 @@ impl Inner {
 /// announcement can hold its IPv6 address alone, its IPv4 one coming a few seconds later: such an address is left out, so the
 /// sender waits for the IPv4 one instead of failing (the first Windows to Mac transfer, 2026-12-13).
 fn usable_addrs(addrs: &[IpAddr], port: u16, endpoint_v6: bool) -> Vec<SocketAddr> {
-    let mut addrs: Vec<IpAddr> = addrs.iter().copied().filter(|a| endpoint_v6 || a.is_ipv4()).collect();
+    let mut addrs: Vec<IpAddr> = addrs
+        .iter()
+        .copied()
+        .filter(|a| endpoint_v6 || a.is_ipv4())
+        .collect();
     addrs.sort_by_key(|a| a.is_ipv6());
-    addrs.into_iter().map(|a| SocketAddr::new(a, port)).collect()
+    addrs
+        .into_iter()
+        .map(|a| SocketAddr::new(a, port))
+        .collect()
 }
 
 #[cfg(test)]
@@ -791,9 +1030,15 @@ mod addr_tests {
         // a Mac's first announcement, its IPv6 address alone: nothing to try yet
         assert!(usable_addrs(&[v6], 55771, false).is_empty());
         // the IPv4 address once it came
-        assert_eq!(usable_addrs(&[v6, v4], 55771, false), vec![SocketAddr::new(v4, 55771)]);
+        assert_eq!(
+            usable_addrs(&[v6, v4], 55771, false),
+            vec![SocketAddr::new(v4, 55771)]
+        );
         // a dual-stack endpoint keeps both, IPv4 first
-        assert_eq!(usable_addrs(&[v6, v4], 1, true), vec![SocketAddr::new(v4, 1), SocketAddr::new(v6, 1)]);
+        assert_eq!(
+            usable_addrs(&[v6, v4], 1, true),
+            vec![SocketAddr::new(v4, 1), SocketAddr::new(v6, 1)]
+        );
     }
 }
 

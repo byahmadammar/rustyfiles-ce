@@ -18,7 +18,11 @@ pub struct TrayView {
 
 impl TrayView {
     pub fn new(shared: Arc<Shared>, owners: Arc<dyn OwnerSend>, log_only: bool) -> TrayView {
-        TrayView { shared, owners, log_only }
+        TrayView {
+            shared,
+            owners,
+            log_only,
+        }
     }
 
     /// LOG-ONLY mode: the host keeps counts only; there is no model to read and nothing to click.
@@ -108,12 +112,24 @@ mod tests {
         let v = TrayView::new(s.clone(), Arc::new(owners.clone()), false);
         assert_eq!(v.generation(), 0);
         assert!(v.snapshot_if_changed(0).is_none());
-        s.apply(&req(Nim::Add, data(0x40, 1, nif::MESSAGE)), Prepared { owner: Some((9, "x.exe".into())), ..Default::default() });
+        s.apply(
+            &req(Nim::Add, data(0x40, 1, nif::MESSAGE)),
+            Prepared {
+                owner: Some((9, "x.exe".into())),
+                ..Default::default()
+            },
+        );
         let snap = v.snapshot_if_changed(0).expect("changed");
         assert_eq!(snap.icons.len(), 1);
         assert_eq!(v.icon_count(), 1);
         let id = snap.icons[0].id;
-        let out = v.click(&ClickRequest { id, event: HostEvent::LeftClick, cursor: Point::default(), icon_top_left: Point::default(), opts: Default::default() });
+        let out = v.click(&ClickRequest {
+            id,
+            event: HostEvent::LeftClick,
+            cursor: Point::default(),
+            icon_top_left: Point::default(),
+            opts: Default::default(),
+        });
         assert_eq!(out, ClickOutcome::Sent(2));
         owners.remove_window(0x40);
         assert_eq!(v.sweep(), 1);
@@ -127,6 +143,15 @@ mod tests {
         let v = TrayView::new(Arc::new(s), Arc::new(FakeOwners::new()), true);
         assert!(v.log_only());
         assert_eq!(v.sweep(), 0);
-        assert_eq!(v.click(&ClickRequest { id: IconId(1), event: HostEvent::LeftClick, cursor: Point::default(), icon_top_left: Point::default(), opts: Default::default() }), ClickOutcome::UnknownIcon);
+        assert_eq!(
+            v.click(&ClickRequest {
+                id: IconId(1),
+                event: HostEvent::LeftClick,
+                cursor: Point::default(),
+                icon_top_left: Point::default(),
+                opts: Default::default()
+            }),
+            ClickOutcome::UnknownIcon
+        );
     }
 }

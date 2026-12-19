@@ -21,8 +21,26 @@ use crate::theme::Palette;
 
 /// The palette's colours a theme may set, by their names in `theme.toml`.
 pub const COLOR_KEYS: &[&str] = &[
-    "window_bg", "titlebar_bg", "sidebar_bg", "content_bg", "card_bg", "bar_bg", "tile_bg", "tile_hover", "border", "divider", "text",
-    "text_secondary", "text_tertiary", "accent", "accent_text", "hover", "pressed", "selection", "selection_border", "tab_active",
+    "window_bg",
+    "titlebar_bg",
+    "sidebar_bg",
+    "content_bg",
+    "card_bg",
+    "bar_bg",
+    "tile_bg",
+    "tile_hover",
+    "border",
+    "divider",
+    "text",
+    "text_secondary",
+    "text_tertiary",
+    "accent",
+    "accent_text",
+    "hover",
+    "pressed",
+    "selection",
+    "selection_border",
+    "tab_active",
     "danger",
 ];
 
@@ -71,7 +89,11 @@ pub fn is_safe_theme_name(name: &str) -> bool {
 
 /// The theme in use (`""`: none). Called when the settings change.
 pub fn set(name: &str) {
-    let now = CURRENT.read().ok().and_then(|c| c.as_ref().map(|t| t.name.clone())).unwrap_or_default();
+    let now = CURRENT
+        .read()
+        .ok()
+        .and_then(|c| c.as_ref().map(|t| t.name.clone()))
+        .unwrap_or_default();
     if now == name && !name.is_empty() {
         return;
     }
@@ -96,7 +118,10 @@ fn current() -> Option<Arc<Theme>> {
 
 /// Reads a theme folder. Colours that cannot be read are left out and logged.
 pub fn load(folder: &Path, name: &str) -> Theme {
-    let mut t = Theme { name: name.to_string(), ..Default::default() };
+    let mut t = Theme {
+        name: name.to_string(),
+        ..Default::default()
+    };
     let file = folder.join("theme.toml");
     match std::fs::read(&file) {
         Ok(bytes) => match toml_text(&bytes) {
@@ -104,19 +129,37 @@ pub fn load(folder: &Path, name: &str) -> Theme {
                 Ok((dark, light)) => (t.dark, t.light) = (dark, light),
                 Err(e) => log::warn!("theme {name}: theme.toml: {e}"),
             },
-            None => log::warn!("theme {name}: theme.toml is not UTF-8 or UTF-16 text; its colours are not used"),
+            None => log::warn!(
+                "theme {name}: theme.toml is not UTF-8 or UTF-16 text; its colours are not used"
+            ),
         },
         // (a theme of icons only has no theme.toml)
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
         Err(e) => log::warn!("theme {name}: theme.toml: {e}"),
     }
-    for e in std::fs::read_dir(folder.join("icons")).into_iter().flatten().flatten() {
+    for e in std::fs::read_dir(folder.join("icons"))
+        .into_iter()
+        .flatten()
+        .flatten()
+    {
         let p = e.path();
-        let ext = p.extension().map(|x| x.to_string_lossy().to_lowercase()).unwrap_or_default();
-        let Some(stem) = p.file_stem().map(|s| s.to_string_lossy().to_lowercase()) else { continue };
+        let ext = p
+            .extension()
+            .map(|x| x.to_string_lossy().to_lowercase())
+            .unwrap_or_default();
+        let Some(stem) = p.file_stem().map(|s| s.to_string_lossy().to_lowercase()) else {
+            continue;
+        };
         if ICON_EXTS.contains(&ext.as_str()) {
             // (one picture per name: an .svg is preferred, then a .png)
-            let better = |old: &PathBuf| rank(&ext) < rank(&old.extension().map(|x| x.to_string_lossy().to_lowercase()).unwrap_or_default());
+            let better = |old: &PathBuf| {
+                rank(&ext)
+                    < rank(
+                        &old.extension()
+                            .map(|x| x.to_string_lossy().to_lowercase())
+                            .unwrap_or_default(),
+                    )
+            };
             if t.icons.get(&stem).is_none_or(better) {
                 t.icons.insert(stem, p);
             }
@@ -130,7 +173,18 @@ pub fn load(folder: &Path, name: &str) -> Theme {
 /// The text of a theme file: UTF-8, or UTF-16 with its byte order mark, which Windows PowerShell's `>` writes. A byte order mark
 /// is dropped. Issue 997: a theme.toml written that way was read as no file at all, without a word in the log. Pure.
 pub(crate) fn toml_text(bytes: &[u8]) -> Option<String> {
-    let units = |be: bool| bytes[2..].chunks_exact(2).map(|c| if be { u16::from_be_bytes([c[0], c[1]]) } else { u16::from_le_bytes([c[0], c[1]]) }).collect::<Vec<u16>>();
+    let units = |be: bool| {
+        bytes[2..]
+            .chunks_exact(2)
+            .map(|c| {
+                if be {
+                    u16::from_be_bytes([c[0], c[1]])
+                } else {
+                    u16::from_le_bytes([c[0], c[1]])
+                }
+            })
+            .collect::<Vec<u16>>()
+    };
     match bytes {
         [0xFF, 0xFE, ..] => String::from_utf16(&units(false)).ok(),
         [0xFE, 0xFF, ..] => String::from_utf16(&units(true)).ok(),
@@ -140,14 +194,19 @@ pub(crate) fn toml_text(bytes: &[u8]) -> Option<String> {
 }
 
 fn rank(ext: &str) -> usize {
-    ICON_EXTS.iter().position(|e| *e == ext).map_or(usize::MAX, |i| [1, 0, 2][i])
+    ICON_EXTS
+        .iter()
+        .position(|e| *e == ext)
+        .map_or(usize::MAX, |i| [1, 0, 2][i])
 }
 
 /// `[dark]` and `[light]` of a `theme.toml`. Pure.
 pub fn parse_colors(text: &str) -> Result<(Vec<(String, Hsla)>, Vec<(String, Hsla)>), String> {
     let table: toml::Table = text.parse().map_err(|e: toml::de::Error| e.to_string())?;
     let part = |key: &str| -> Vec<(String, Hsla)> {
-        let Some(toml::Value::Table(t)) = table.get(key) else { return Vec::new() };
+        let Some(toml::Value::Table(t)) = table.get(key) else {
+            return Vec::new();
+        };
         t.iter()
             .filter(|(k, _)| {
                 let known = COLOR_KEYS.contains(&k.as_str());
@@ -225,7 +284,12 @@ pub fn icon_file(is_dir: bool, ext: &str, own_picture: bool) -> Option<PathBuf> 
 }
 
 /// [`icon_file`] for a given set of pictures. Pure.
-fn pick_icon(icons: &HashMap<String, PathBuf>, is_dir: bool, ext: &str, own_picture: bool) -> Option<PathBuf> {
+fn pick_icon(
+    icons: &HashMap<String, PathBuf>,
+    is_dir: bool,
+    ext: &str,
+    own_picture: bool,
+) -> Option<PathBuf> {
     if is_dir {
         return icons.get("folder").cloned();
     }
@@ -258,34 +322,79 @@ accent = \"#4CC3FF\"
             let (dark, _) = parse_colors(&read).unwrap();
             assert_eq!(dark.len(), 1);
         }
-        assert!(toml_text(&[0xC3, 0x28]).is_none(), "bytes that are no text are refused, not read as an empty file");
+        assert!(
+            toml_text(&[0xC3, 0x28]).is_none(),
+            "bytes that are no text are refused, not read as an empty file"
+        );
     }
 
     #[test]
     fn colours_are_read_by_the_palettes_names() {
         let (dark, light) = parse_colors("[dark]\naccent = \"#88C0D0\"\nwindow_bg = \"#2E3440CC\"\nnot_a_colour = \"#FFFFFF\"\ntext = \"blue\"\n[light]\naccent = \"#5E81AC\"\n").unwrap();
         let keys: Vec<&str> = dark.iter().map(|(k, _)| k.as_str()).collect();
-        assert_eq!(keys, ["accent", "window_bg"], "unknown keys and colours that are no #RRGGBB are left out");
+        assert_eq!(
+            keys,
+            ["accent", "window_bg"],
+            "unknown keys and colours that are no #RRGGBB are left out"
+        );
         assert_eq!(light.len(), 1);
-        assert!((dark[1].1.a - 0.8).abs() < 0.01, "#RRGGBBAA keeps its alpha");
+        assert!(
+            (dark[1].1.a - 0.8).abs() < 0.01,
+            "#RRGGBBAA keeps its alpha"
+        );
         assert!(parse_colors("[dark\n").is_err());
     }
 
     #[test]
     fn a_program_keeps_its_own_icon_unless_its_extension_has_a_picture() {
-        let icons: HashMap<String, PathBuf> =
-            [("folder", "f.svg"), ("file", "x.svg"), ("pdf", "pdf.png"), ("lnk", "lnk.svg")].into_iter().map(|(k, v)| (k.to_string(), PathBuf::from(v))).collect();
-        assert_eq!(pick_icon(&icons, true, "", true), Some(PathBuf::from("f.svg")));
-        assert_eq!(pick_icon(&icons, false, "PDF", false), Some(PathBuf::from("pdf.png")));
-        assert_eq!(pick_icon(&icons, false, "txt", false), Some(PathBuf::from("x.svg")), "any other file");
-        assert_eq!(pick_icon(&icons, false, "exe", true), None, "a program's own icon stays");
-        assert_eq!(pick_icon(&icons, false, "lnk", true), Some(PathBuf::from("lnk.svg")), "unless its extension has a picture");
+        let icons: HashMap<String, PathBuf> = [
+            ("folder", "f.svg"),
+            ("file", "x.svg"),
+            ("pdf", "pdf.png"),
+            ("lnk", "lnk.svg"),
+        ]
+        .into_iter()
+        .map(|(k, v)| (k.to_string(), PathBuf::from(v)))
+        .collect();
+        assert_eq!(
+            pick_icon(&icons, true, "", true),
+            Some(PathBuf::from("f.svg"))
+        );
+        assert_eq!(
+            pick_icon(&icons, false, "PDF", false),
+            Some(PathBuf::from("pdf.png"))
+        );
+        assert_eq!(
+            pick_icon(&icons, false, "txt", false),
+            Some(PathBuf::from("x.svg")),
+            "any other file"
+        );
+        assert_eq!(
+            pick_icon(&icons, false, "exe", true),
+            None,
+            "a program's own icon stays"
+        );
+        assert_eq!(
+            pick_icon(&icons, false, "lnk", true),
+            Some(PathBuf::from("lnk.svg")),
+            "unless its extension has a picture"
+        );
     }
 
     #[test]
     fn theme_names_reject_unc_and_traversal() {
         assert!(is_safe_theme_name("nord-dark"));
-        for bad in ["", ".", "..", r"\\host\share", "//host/share", r"\\?\UNC\host\share", "file://host/t", "C:\\theme", "a/b"] {
+        for bad in [
+            "",
+            ".",
+            "..",
+            r"\\host\share",
+            "//host/share",
+            r"\\?\UNC\host\share",
+            "file://host/t",
+            "C:\\theme",
+            "a/b",
+        ] {
             assert!(!is_safe_theme_name(bad), "must reject theme name {bad:?}");
         }
     }

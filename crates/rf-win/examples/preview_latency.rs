@@ -20,8 +20,8 @@
 //! `RF_URGENT=1` asks for the pane's pictures the way the fixed app does (see `req`).
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, unbounded};
@@ -66,9 +66,18 @@ impl Harness {
     fn new() -> Self {
         let (tx, rx) = unbounded();
         // the same worker count rule as image_cache.rs
-        let workers = std::thread::available_parallelism().map(|n| (n.get() / 4).clamp(2, 4)).unwrap_or(2);
+        let workers = std::thread::available_parallelism()
+            .map(|n| (n.get() / 4).clamp(2, 4))
+            .unwrap_or(2);
         let pool = ThumbPool::new(workers, move |r: Response| {
-            let _ = tx.send(Done { key: r.key, at: Instant::now(), dropped: r.dropped, ok: r.image.is_some(), waited: r.waited, took: r.took });
+            let _ = tx.send(Done {
+                key: r.key,
+                at: Instant::now(),
+                dropped: r.dropped,
+                ok: r.image.is_some(),
+                waited: r.waited,
+                took: r.took,
+            });
         });
         Self { pool, rx }
     }
@@ -91,7 +100,17 @@ impl Harness {
             // (a request starved for 30 s is reported as not answered: the run goes on)
             let Ok(d) = self.rx.recv_timeout(Duration::from_secs(30)) else {
                 let at = Instant::now();
-                return (at - t0, Done { key, at, dropped: false, ok: false, waited: at - t0, took: Duration::ZERO });
+                return (
+                    at - t0,
+                    Done {
+                        key,
+                        at,
+                        dropped: false,
+                        ok: false,
+                        waited: at - t0,
+                        took: Duration::ZERO,
+                    },
+                );
             };
             if d.key == key {
                 ANSWERED.store(true, Ordering::SeqCst);
@@ -121,12 +140,18 @@ fn make_jpeg(path: &Path, w: u32, h: u32, phase: u32) {
     let img = image::RgbImage::from_fn(w, h, |x, y| {
         // smooth gradients and a few soft shapes plus fine noise: a photo-like few hundred KB at 1920 x 1080
         let (fx, fy) = (x as f32 / w as f32, y as f32 / h as f32);
-        let hash = (x.wrapping_mul(73856093) ^ y.wrapping_mul(19349663) ^ phase.wrapping_mul(83492791)) % 29;
+        let hash =
+            (x.wrapping_mul(73856093) ^ y.wrapping_mul(19349663) ^ phase.wrapping_mul(83492791))
+                % 29;
         let wave = ((fx * 9.0 + phase as f32).sin() * (fy * 7.0).cos() * 40.0) as i32;
         let r = (60.0 + 150.0 * fx) as i32 + wave + hash as i32 - 14;
         let g = (40.0 + 160.0 * fy) as i32 - wave + hash as i32 - 14;
         let b = (200.0 - 120.0 * fx * fy) as i32 + wave / 2 + hash as i32 - 14;
-        image::Rgb([r.clamp(0, 255) as u8, g.clamp(0, 255) as u8, b.clamp(0, 255) as u8])
+        image::Rgb([
+            r.clamp(0, 255) as u8,
+            g.clamp(0, 255) as u8,
+            b.clamp(0, 255) as u8,
+        ])
     });
     let f = std::fs::File::create(path).unwrap();
     let mut enc = JpegEncoder::new_with_quality(std::io::BufWriter::new(f), 88);
@@ -164,10 +189,18 @@ fn make_files(list_n: usize, pane_n: usize, with_big: bool) -> Files {
     let big = dir.join("big.jpg");
     if with_big {
         make_jpeg(&big, 8000, 6000, 5);
-        println!("big picture: 8000 x 6000 JPEG, {} KB", std::fs::metadata(&big).map(|m| m.len()).unwrap_or(0) / 1024);
+        println!(
+            "big picture: 8000 x 6000 JPEG, {} KB",
+            std::fs::metadata(&big).map(|m| m.len()).unwrap_or(0) / 1024
+        );
     }
     let _ = std::fs::remove_file(&base);
-    Files { dir, list, pane, big }
+    Files {
+        dir,
+        list,
+        pane,
+        big,
+    }
 }
 
 /// Keeps every logical processor busy at normal priority until dropped (a busy machine: the browser
@@ -182,7 +215,9 @@ impl Load {
                 let mut x = 1u64;
                 while !s.load(Ordering::Relaxed) {
                     for _ in 0..10_000 {
-                        x = x.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+                        x = x
+                            .wrapping_mul(6364136223846793005)
+                            .wrapping_add(1442695040888963407);
                     }
                     std::hint::black_box(x);
                 }
@@ -202,29 +237,55 @@ fn line(name: &str, vals: &[f64]) {
     v.sort_by(|a, b| a.partial_cmp(b).unwrap());
     let med = v.get(v.len() / 2).copied().unwrap_or(0.0);
     let all: Vec<String> = vals.iter().map(|x| format!("{x:.0}")).collect();
-    println!("{name:<58} median {med:>6.0} ms   max {:>6.0} ms   [{}]", v.last().copied().unwrap_or(0.0), all.join(" "));
+    println!(
+        "{name:<58} median {med:>6.0} ms   max {:>6.0} ms   [{}]",
+        v.last().copied().unwrap_or(0.0),
+        all.join(" ")
+    );
 }
 
 fn main() {
     let mode = std::env::args().nth(1).unwrap_or_else(|| "warm".into());
     // `load` = every logical processor busy, `load=N` = N busy threads
     let load = std::env::args().find_map(|a| match a.as_str() {
-        "load" => Some(std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4)),
+        "load" => Some(
+            std::thread::available_parallelism()
+                .map(|n| n.get())
+                .unwrap_or(4),
+        ),
         _ => a.strip_prefix("load=").and_then(|n| n.parse().ok()),
     });
-    println!("mode {mode}, load {load:?} busy threads, urgent {}, {} logical processors", urgent_on(), std::thread::available_parallelism().map(|n| n.get()).unwrap_or(0));
+    println!(
+        "mode {mode}, load {load:?} busy threads, urgent {}, {} logical processors",
+        urgent_on(),
+        std::thread::available_parallelism()
+            .map(|n| n.get())
+            .unwrap_or(0)
+    );
     // `class=below|idle`: this process runs at a lower priority class, as the dialog does when the program that opened it was
     // started that way (a child process inherits its parent's class)
     if let Some(c) = std::env::args().find_map(|a| a.strip_prefix("class=").map(str::to_string)) {
-        use windows::Win32::System::Threading::{BELOW_NORMAL_PRIORITY_CLASS, GetCurrentProcess, IDLE_PRIORITY_CLASS, SetPriorityClass};
-        let class = if c == "idle" { IDLE_PRIORITY_CLASS } else { BELOW_NORMAL_PRIORITY_CLASS };
+        use windows::Win32::System::Threading::{
+            BELOW_NORMAL_PRIORITY_CLASS, GetCurrentProcess, IDLE_PRIORITY_CLASS, SetPriorityClass,
+        };
+        let class = if c == "idle" {
+            IDLE_PRIORITY_CLASS
+        } else {
+            BELOW_NORMAL_PRIORITY_CLASS
+        };
         unsafe { SetPriorityClass(GetCurrentProcess(), class).ok() };
         println!("process priority class: {c}");
     }
     match mode.as_str() {
         "spin" => {
-            let n: usize = std::env::args().nth(2).and_then(|a| a.parse().ok()).unwrap_or(16);
-            let secs: u64 = std::env::args().nth(3).and_then(|a| a.parse().ok()).unwrap_or(30);
+            let n: usize = std::env::args()
+                .nth(2)
+                .and_then(|a| a.parse().ok())
+                .unwrap_or(16);
+            let secs: u64 = std::env::args()
+                .nth(3)
+                .and_then(|a| a.parse().ok())
+                .unwrap_or(30);
             let _l = Load::start(n);
             std::thread::sleep(Duration::from_secs(secs));
         }
@@ -246,9 +307,21 @@ fn cold(load: Option<usize>) {
     let h = Harness::new();
     let mut others = Vec::new();
     let (t, d) = h.ask_wait(req(&f.pane[0], PANE_PX, true), &mut others);
-    println!("cold: first pane picture {:.0} ms (waited {:.0}, made in {:.0}, ok {})", ms(t), ms(d.waited), ms(d.took), d.ok);
+    println!(
+        "cold: first pane picture {:.0} ms (waited {:.0}, made in {:.0}, ok {})",
+        ms(t),
+        ms(d.waited),
+        ms(d.took),
+        d.ok
+    );
     let (t, d) = h.ask_wait(req(&f.pane[1], PANE_PX, true), &mut others);
-    println!("cold: second pane picture {:.0} ms (waited {:.0}, made in {:.0}, ok {})", ms(t), ms(d.waited), ms(d.took), d.ok);
+    println!(
+        "cold: second pane picture {:.0} ms (waited {:.0}, made in {:.0}, ok {})",
+        ms(t),
+        ms(d.waited),
+        ms(d.took),
+        d.ok
+    );
     let _ = std::fs::remove_dir_all(&f.dir);
 }
 
@@ -270,7 +343,10 @@ fn warm(load: Option<usize>) {
     line("1. idle pool, 1920x1080 at 384 px", &v);
 
     // 2. the list is making its tiles: N pictures asked at the tile size, then the user clicks one
-    for (name, n) in [("2. 60 list tiles queued (a window of tiles)", 60usize), ("3. 300 list tiles queued (scrolled a lot)", 300)] {
+    for (name, n) in [
+        ("2. 60 list tiles queued (a window of tiles)", 60usize),
+        ("3. 300 list tiles queued (scrolled a lot)", 300),
+    ] {
         let mut v = Vec::new();
         let mut list_total = Vec::new();
         for round in 0..3 {
@@ -298,7 +374,11 @@ fn warm(load: Option<usize>) {
     // 4. one big picture
     others.clear();
     let (t, d) = h.ask_wait(req(&f.big, PANE_PX, true), &mut others);
-    println!("4. big 8000x6000 picture alone, 384 px: {:.0} ms (made in {:.0})", ms(t), ms(d.took));
+    println!(
+        "4. big 8000x6000 picture alone, 384 px: {:.0} ms (made in {:.0})",
+        ms(t),
+        ms(d.took)
+    );
     // ... with the list busy
     others.clear();
     for p in f.list.iter().take(60) {
@@ -308,7 +388,12 @@ fn warm(load: Option<usize>) {
     let big2 = f.dir.join("big2.jpg");
     std::fs::copy(&f.big, &big2).unwrap();
     let (t, d) = h.ask_wait(req(&big2, PANE_PX, true), &mut others);
-    println!("5. big picture with 60 list tiles queued: {:.0} ms (waited {:.0}, made in {:.0})", ms(t), ms(d.waited), ms(d.took));
+    println!(
+        "5. big picture with 60 list tiles queued: {:.0} ms (waited {:.0}, made in {:.0})",
+        ms(t),
+        ms(d.waited),
+        ms(d.took)
+    );
     h.drain(60, &mut others);
 
     // 6. the same file at the sizes the pane and Quick Look ask for
@@ -327,10 +412,14 @@ fn warm(load: Option<usize>) {
 /// Unlike `warm` it never waits for the list to finish, which on a starved pool takes minutes.
 fn busy(load: Option<usize>) {
     // `rounds=N`: how many times the click is repeated (stalls are rare: report the maximum, not only the median)
-    let rounds: usize = std::env::args().find_map(|a| a.strip_prefix("rounds=").and_then(|n| n.parse().ok())).unwrap_or(4);
+    let rounds: usize = std::env::args()
+        .find_map(|a| a.strip_prefix("rounds=").and_then(|n| n.parse().ok()))
+        .unwrap_or(4);
     let f = make_files(240, rounds + 4, false);
     // `age=SECS`: let the files settle first (an antivirus scans files that were just written)
-    if let Some(secs) = std::env::args().find_map(|a| a.strip_prefix("age=").and_then(|n| n.parse::<u64>().ok())) {
+    if let Some(secs) =
+        std::env::args().find_map(|a| a.strip_prefix("age=").and_then(|n| n.parse::<u64>().ok()))
+    {
         std::thread::sleep(Duration::from_secs(secs));
     }
     let h = Harness::new();
@@ -346,7 +435,13 @@ fn busy(load: Option<usize>) {
         std::thread::sleep(Duration::from_millis(150));
         let (t, d) = h.ask_wait(req(&f.pane[1 + round], PANE_PX, true), &mut others);
         if ms(t) > 1000.0 || rounds <= 4 {
-            println!("  round {round}: pane picture {:.0} ms (waited {:.0}, made in {:.0}, ok {})", ms(t), ms(d.waited), ms(d.took), d.ok);
+            println!(
+                "  round {round}: pane picture {:.0} ms (waited {:.0}, made in {:.0}, ok {})",
+                ms(t),
+                ms(d.waited),
+                ms(d.took),
+                d.ok
+            );
         }
         v.push(ms(t));
     }
@@ -359,7 +454,10 @@ fn busy(load: Option<usize>) {
 /// the other and alternating, with no queue at all: only the thread's priority differs.
 fn prio(load: Option<usize>) {
     use rf_win::thumbs::get_image;
-    use windows::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_MODE_BACKGROUND_BEGIN, THREAD_PRIORITY_BELOW_NORMAL};
+    use windows::Win32::System::Threading::{
+        GetCurrentThread, SetThreadPriority, THREAD_MODE_BACKGROUND_BEGIN,
+        THREAD_PRIORITY_BELOW_NORMAL,
+    };
     let f = make_files(0, 24, true);
     let _l = load.map(Load::start);
     // (a thread starved for 30 s is reported as 30000: the run goes on without waiting for it)
@@ -387,7 +485,10 @@ fn prio(load: Option<usize>) {
         background.push(run(f.pane[2 + 2 * i].clone(), PANE_PX, true));
     }
     line("1920x1080 at 384 px, normal-priority thread", &normal);
-    line("1920x1080 at 384 px, background-mode thread (pool worker)", &background);
+    line(
+        "1920x1080 at 384 px, background-mode thread (pool worker)",
+        &background,
+    );
     let (mut normal, mut background) = (Vec::new(), Vec::new());
     for i in 0..if load.is_some() { 1 } else { 3 } {
         let a = f.dir.join(format!("bigA{i}.jpg"));
@@ -398,7 +499,10 @@ fn prio(load: Option<usize>) {
         background.push(run(b, PANE_PX, true));
     }
     line("8000x6000 at 384 px, normal-priority thread", &normal);
-    line("8000x6000 at 384 px, background-mode thread (pool worker)", &background);
+    line(
+        "8000x6000 at 384 px, background-mode thread (pool worker)",
+        &background,
+    );
     drop(_l);
     let _ = std::fs::remove_dir_all(&f.dir);
 }
@@ -406,7 +510,9 @@ fn prio(load: Option<usize>) {
 /// Arrow keys through many files at 30 ms: every file asks for its picture; how many are really made?
 fn walk() {
     // `gap=N`: milliseconds between two files (the keyboard repeat is about 30)
-    let gap: u64 = std::env::args().find_map(|a| a.strip_prefix("gap=").and_then(|n| n.parse().ok())).unwrap_or(30);
+    let gap: u64 = std::env::args()
+        .find_map(|a| a.strip_prefix("gap=").and_then(|n| n.parse().ok()))
+        .unwrap_or(30);
     let f = make_files(0, 40, false);
     let h = Harness::new();
     let mut others = Vec::new();
@@ -449,7 +555,10 @@ fn walk() {
     }
     println!(
         "walk: 30 files asked {gap} ms apart; answers {seen}, pictures made {made}, dropped {dropped}; the last file's picture {}",
-        last_at.map_or("never".to_string(), |d| format!("{:.0} ms after the first ask", ms(d)))
+        last_at.map_or("never".to_string(), |d| format!(
+            "{:.0} ms after the first ask",
+            ms(d)
+        ))
     );
     let _ = std::fs::remove_dir_all(&f.dir);
 }
@@ -468,7 +577,11 @@ fn make_one(kind: &str, path: &Path, size: u32) -> bool {
 /// always inside a call, holding whatever that call holds) while a thread at normal priority makes the pane's
 /// picture, round after round; the normal thread's slowest round is what tells whether the two share a lock.
 fn iso(load: Option<usize>) {
-    let arg = |k: &str, d: &str| std::env::args().find_map(|a| a.strip_prefix(k).map(str::to_string)).unwrap_or_else(|| d.to_string());
+    let arg = |k: &str, d: &str| {
+        std::env::args()
+            .find_map(|a| a.strip_prefix(k).map(str::to_string))
+            .unwrap_or_else(|| d.to_string())
+    };
     let (bg, fg) = (arg("bg=", "shell"), arg("fg=", "shell"));
     let rounds: usize = arg("rounds=", "20").parse().unwrap_or(20);
     let f = make_files(120, rounds + 2, false);
@@ -480,7 +593,10 @@ fn iso(load: Option<usize>) {
     let late = std::env::args().any(|a| a == "late");
     let spawn_bg = |list: Vec<PathBuf>, stop: Arc<AtomicBool>, bg: String, from: usize| {
         std::thread::spawn(move || {
-            use windows::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_MODE_BACKGROUND_BEGIN, THREAD_PRIORITY_BELOW_NORMAL};
+            use windows::Win32::System::Threading::{
+                GetCurrentThread, SetThreadPriority, THREAD_MODE_BACKGROUND_BEGIN,
+                THREAD_PRIORITY_BELOW_NORMAL,
+            };
             unsafe {
                 let _ = SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN);
                 let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
@@ -515,7 +631,17 @@ fn iso(load: Option<usize>) {
         assert!(ok);
         v.push(ms(t.elapsed()));
     }
-    line(&format!("iso: {bgn} background thread(s) make {bg}{}, normal thread makes {fg}", if late { " (started after the load)" } else { "" }), &v);
+    line(
+        &format!(
+            "iso: {bgn} background thread(s) make {bg}{}, normal thread makes {fg}",
+            if late {
+                " (started after the load)"
+            } else {
+                ""
+            }
+        ),
+        &v,
+    );
     stop.store(true, Ordering::Relaxed);
     drop(_l);
     for t in bg_threads {
@@ -529,10 +655,20 @@ fn iso(load: Option<usize>) {
 /// own the heap lock), and the addresses are turned into `module!export+offset` after they are let go.
 mod stacks {
     use windows::Win32::Foundation::{CloseHandle, HANDLE};
-    use windows::Win32::System::Diagnostics::Debug::{CONTEXT, CONTEXT_FULL_AMD64, RtlLookupFunctionEntry};
-    use windows::Win32::System::Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, TH32CS_SNAPTHREAD, THREADENTRY32, Thread32First, Thread32Next};
-    use windows::Win32::System::LibraryLoader::{GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, GetModuleFileNameW, GetModuleHandleExW};
-    use windows::Win32::System::Threading::{GetCurrentProcessId, GetCurrentThreadId, OpenThread, ResumeThread, SuspendThread, THREAD_GET_CONTEXT, THREAD_QUERY_LIMITED_INFORMATION, THREAD_SUSPEND_RESUME, GetThreadDescription};
+    use windows::Win32::System::Diagnostics::Debug::{
+        CONTEXT, CONTEXT_FULL_AMD64, RtlLookupFunctionEntry,
+    };
+    use windows::Win32::System::Diagnostics::ToolHelp::{
+        CreateToolhelp32Snapshot, TH32CS_SNAPTHREAD, THREADENTRY32, Thread32First, Thread32Next,
+    };
+    use windows::Win32::System::LibraryLoader::{
+        GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+        GetModuleFileNameW, GetModuleHandleExW,
+    };
+    use windows::Win32::System::Threading::{
+        GetCurrentProcessId, GetCurrentThreadId, GetThreadDescription, OpenThread, ResumeThread,
+        SuspendThread, THREAD_GET_CONTEXT, THREAD_QUERY_LIMITED_INFORMATION, THREAD_SUSPEND_RESUME,
+    };
     use windows::core::PCWSTR;
 
     // (declared here: the windows crate gates these two behind its Win32_System_Kernel feature, which the workspace does not enable)
@@ -565,8 +701,13 @@ mod stacks {
         let (pid, me) = unsafe { (GetCurrentProcessId(), GetCurrentThreadId()) };
         let mut tids = Vec::new();
         unsafe {
-            let Ok(snap) = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0) else { return Vec::new() };
-            let mut e = THREADENTRY32 { dwSize: std::mem::size_of::<THREADENTRY32>() as u32, ..Default::default() };
+            let Ok(snap) = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0) else {
+                return Vec::new();
+            };
+            let mut e = THREADENTRY32 {
+                dwSize: std::mem::size_of::<THREADENTRY32>() as u32,
+                ..Default::default()
+            };
             if Thread32First(snap, &mut e).is_ok() {
                 loop {
                     if e.th32OwnerProcessID == pid && e.th32ThreadID != me {
@@ -579,13 +720,29 @@ mod stacks {
             }
             let _ = CloseHandle(snap);
         }
-        let handles: Vec<(u32, HANDLE)> = tids.iter().filter_map(|&t| unsafe { OpenThread(THREAD_GET_CONTEXT | THREAD_SUSPEND_RESUME | THREAD_QUERY_LIMITED_INFORMATION, false, t).ok().map(|h| (t, h)) }).collect();
+        let handles: Vec<(u32, HANDLE)> = tids
+            .iter()
+            .filter_map(|&t| unsafe {
+                OpenThread(
+                    THREAD_GET_CONTEXT | THREAD_SUSPEND_RESUME | THREAD_QUERY_LIMITED_INFORMATION,
+                    false,
+                    t,
+                )
+                .ok()
+                .map(|h| (t, h))
+            })
+            .collect();
         // no allocation between the first suspend and the last resume: the frames go into storage made before
         let mut out: Vec<Snap> = handles
             .iter()
             .map(|&(tid, h)| Snap {
                 tid,
-                name: unsafe { GetThreadDescription(h).ok().map(|p| p.to_string().unwrap_or_default()).unwrap_or_default() },
+                name: unsafe {
+                    GetThreadDescription(h)
+                        .ok()
+                        .map(|p| p.to_string().unwrap_or_default())
+                        .unwrap_or_default()
+                },
                 frames: Vec::with_capacity(max_frames),
             })
             .collect();
@@ -615,7 +772,16 @@ mod stacks {
                         continue;
                     }
                     let (mut handler, mut frame) = (std::ptr::null_mut(), 0u64);
-                    RtlVirtualUnwind(UNW_FLAG_NHANDLER, base, c.0.Rip, rf as *const _, &mut c.0, &mut handler, &mut frame, std::ptr::null_mut());
+                    RtlVirtualUnwind(
+                        UNW_FLAG_NHANDLER,
+                        base,
+                        c.0.Rip,
+                        rf as *const _,
+                        &mut c.0,
+                        &mut handler,
+                        &mut frame,
+                        std::ptr::null_mut(),
+                    );
                 }
             }
             for &(_, h) in &handles {
@@ -630,11 +796,18 @@ mod stacks {
 
     /// `module!nearest export+offset` for an address (the export table only: no symbol files, nothing is fetched).
     pub fn name(addr: usize) -> String {
-        use windows::Win32::System::Diagnostics::Debug::{SYMBOL_INFO, SYMOPT_DEFERRED_LOADS, SYMOPT_EXACT_SYMBOLS, SymFromAddr, SymInitialize, SymSetOptions};
+        use windows::Win32::System::Diagnostics::Debug::{
+            SYMBOL_INFO, SYMOPT_DEFERRED_LOADS, SYMOPT_EXACT_SYMBOLS, SymFromAddr, SymInitialize,
+            SymSetOptions,
+        };
         static INIT: std::sync::Once = std::sync::Once::new();
         INIT.call_once(|| unsafe {
             SymSetOptions(SYMOPT_DEFERRED_LOADS | SYMOPT_EXACT_SYMBOLS);
-            let _ = SymInitialize(windows::Win32::System::Threading::GetCurrentProcess(), windows::core::PCSTR::null(), true);
+            let _ = SymInitialize(
+                windows::Win32::System::Threading::GetCurrentProcess(),
+                windows::core::PCSTR::null(),
+                true,
+            );
         });
         unsafe {
             let mut buf = [0u8; std::mem::size_of::<SYMBOL_INFO>() + 256];
@@ -642,13 +815,34 @@ mod stacks {
             (*info).SizeOfStruct = std::mem::size_of::<SYMBOL_INFO>() as u32;
             (*info).MaxNameLen = 255;
             let mut disp = 0u64;
-            if SymFromAddr(windows::Win32::System::Threading::GetCurrentProcess(), addr as u64, Some(&mut disp), info).is_ok() {
-                let n = std::slice::from_raw_parts((*info).Name.as_ptr() as *const u8, (*info).NameLen as usize);
+            if SymFromAddr(
+                windows::Win32::System::Threading::GetCurrentProcess(),
+                addr as u64,
+                Some(&mut disp),
+                info,
+            )
+            .is_ok()
+            {
+                let n = std::slice::from_raw_parts(
+                    (*info).Name.as_ptr() as *const u8,
+                    (*info).NameLen as usize,
+                );
                 let mut m = Default::default();
-                let module = if GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, PCWSTR(addr as *const u16), &mut m).is_ok() {
+                let module = if GetModuleHandleExW(
+                    GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS
+                        | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                    PCWSTR(addr as *const u16),
+                    &mut m,
+                )
+                .is_ok()
+                {
                     let mut b = [0u16; 260];
                     let k = GetModuleFileNameW(Some(m), &mut b) as usize;
-                    String::from_utf16_lossy(&b[..k]).rsplit(std::path::MAIN_SEPARATOR).next().unwrap_or("?").to_string()
+                    String::from_utf16_lossy(&b[..k])
+                        .rsplit(std::path::MAIN_SEPARATOR)
+                        .next()
+                        .unwrap_or("?")
+                        .to_string()
                 } else {
                     "?".to_string()
                 };
@@ -661,13 +855,24 @@ mod stacks {
     fn name_by_module(addr: usize) -> String {
         unsafe {
             let mut m = Default::default();
-            if GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, PCWSTR(addr as *const u16), &mut m).is_err() {
+            if GetModuleHandleExW(
+                GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS
+                    | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                PCWSTR(addr as *const u16),
+                &mut m,
+            )
+            .is_err()
+            {
                 return format!("?{addr:x}");
             }
             let mut buf = [0u16; 260];
             let n = GetModuleFileNameW(Some(m), &mut buf) as usize;
             let path = String::from_utf16_lossy(&buf[..n]);
-            let file = path.rsplit(std::path::MAIN_SEPARATOR).next().unwrap_or("?").to_string();
+            let file = path
+                .rsplit(std::path::MAIN_SEPARATOR)
+                .next()
+                .unwrap_or("?")
+                .to_string();
             format!("{file}+{:x}", addr - m.0 as usize)
         }
     }
@@ -690,7 +895,9 @@ fn dump_waiting_threads(why: &str) {
 /// The Open dialog is a process of its own that has just started: no thread has made a picture yet when the folder's
 /// tiles are asked for and the user clicks one.
 fn coldlist(load: Option<usize>) {
-    let delay: u64 = std::env::args().find_map(|a| a.strip_prefix("delay=").and_then(|n| n.parse().ok())).unwrap_or(150);
+    let delay: u64 = std::env::args()
+        .find_map(|a| a.strip_prefix("delay=").and_then(|n| n.parse().ok()))
+        .unwrap_or(150);
     let f = make_files(60, 3, false);
     let _l = load.map(Load::start);
     let h = Harness::new();
@@ -700,9 +907,21 @@ fn coldlist(load: Option<usize>) {
     }
     std::thread::sleep(Duration::from_millis(delay));
     let (t, d) = h.ask_wait(req(&f.pane[0], PANE_PX, true), &mut others);
-    println!("coldlist: pane picture {:.0} ms (waited {:.0}, made in {:.0}, ok {})", ms(t), ms(d.waited), ms(d.took), d.ok);
+    println!(
+        "coldlist: pane picture {:.0} ms (waited {:.0}, made in {:.0}, ok {})",
+        ms(t),
+        ms(d.waited),
+        ms(d.took),
+        d.ok
+    );
     let (t, d) = h.ask_wait(req(&f.pane[1], PANE_PX, true), &mut others);
-    println!("coldlist: second pane picture {:.0} ms (waited {:.0}, made in {:.0}, ok {})", ms(t), ms(d.waited), ms(d.took), d.ok);
+    println!(
+        "coldlist: second pane picture {:.0} ms (waited {:.0}, made in {:.0}, ok {})",
+        ms(t),
+        ms(d.waited),
+        ms(d.took),
+        d.ok
+    );
     drop(_l);
     let _ = std::fs::remove_dir_all(&f.dir);
 }
@@ -711,13 +930,18 @@ fn coldlist(load: Option<usize>) {
 /// by a thread of its own that stands in for the lane, with the call named by `pane=shell|wic|image`.
 /// `fresh` starts that thread new for every picture, `cold` makes the process cold: nothing is warmed first.
 fn busy2(load: Option<usize>) {
-    let arg = |k: &str, d: &str| std::env::args().find_map(|a| a.strip_prefix(k).map(str::to_string)).unwrap_or_else(|| d.to_string());
+    let arg = |k: &str, d: &str| {
+        std::env::args()
+            .find_map(|a| a.strip_prefix(k).map(str::to_string))
+            .unwrap_or_else(|| d.to_string())
+    };
     let kind = arg("pane=", "shell");
     let rounds: usize = arg("rounds=", "3").parse().unwrap_or(3);
     let cold = std::env::args().any(|a| a == "cold");
     let f = make_files(240, rounds + 4, false);
     let h = Harness::new();
-    let (job_tx, job_rx) = std::sync::mpsc::channel::<(PathBuf, std::sync::mpsc::Sender<(f64, bool)>)>();
+    let (job_tx, job_rx) =
+        std::sync::mpsc::channel::<(PathBuf, std::sync::mpsc::Sender<(f64, bool)>)>();
     let k2 = kind.clone();
     std::thread::spawn(move || {
         while let Ok((p, back)) = job_rx.recv() {
@@ -730,7 +954,9 @@ fn busy2(load: Option<usize>) {
         let (tx, rx) = std::sync::mpsc::channel();
         let t = Instant::now();
         job_tx.send((p.to_path_buf(), tx)).unwrap();
-        let r = rx.recv_timeout(Duration::from_secs(60)).unwrap_or((60000.0, false));
+        let r = rx
+            .recv_timeout(Duration::from_secs(60))
+            .unwrap_or((60000.0, false));
         (ms(t.elapsed()).max(r.0), r.1)
     };
     if !cold {
@@ -747,7 +973,10 @@ fn busy2(load: Option<usize>) {
         assert!(ok, "the {kind} call failed");
         v.push(t);
     }
-    line(&format!("busy2: pane by {kind}{}", if cold { " (cold)" } else { "" }), &v);
+    line(
+        &format!("busy2: pane by {kind}{}", if cold { " (cold)" } else { "" }),
+        &v,
+    );
     drop(_l);
     let _ = std::fs::remove_dir_all(&f.dir);
 }

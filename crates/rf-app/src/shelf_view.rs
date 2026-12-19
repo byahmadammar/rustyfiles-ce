@@ -32,7 +32,10 @@ pub struct ShelfView {
 
 impl ShelfView {
     pub fn new(_cx: &mut Context<Self>) -> Self {
-        Self { shelf: Shelf::default(), _prune: None }
+        Self {
+            shelf: Shelf::default(),
+            _prune: None,
+        }
     }
 
     pub fn add(&mut self, paths: Vec<PathBuf>, cx: &mut Context<Self>) -> usize {
@@ -49,7 +52,12 @@ impl ShelfView {
     /// Drops items that were deleted/moved elsewhere (stats on a background thread).
     pub fn prune(&mut self, cx: &mut Context<Self>) {
         let items = self.shelf.items().to_vec();
-        let work = cx.background_spawn(async move { items.into_iter().filter(|p| !p.exists()).collect::<Vec<_>>() });
+        let work = cx.background_spawn(async move {
+            items
+                .into_iter()
+                .filter(|p| !p.exists())
+                .collect::<Vec<_>>()
+        });
         self._prune = Some(cx.spawn(async move |this, cx| {
             let gone = work.await;
             if !gone.is_empty() {
@@ -63,7 +71,13 @@ impl ShelfView {
         }));
     }
 
-    fn button(id: &'static str, label: &'static str, icon: L, p: &Palette, primary: bool) -> Stateful<Div> {
+    fn button(
+        id: &'static str,
+        label: &'static str,
+        icon: L,
+        p: &Palette,
+        primary: bool,
+    ) -> Stateful<Div> {
         h_flex()
             .id(id)
             .gap_1()
@@ -94,8 +108,20 @@ impl Render for ShelfView {
                     .gap_1p5()
                     .items_center()
                     .child(Icon::new(L::Inbox).size(px(14.)).text_color(p.accent))
-                    .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).child(crate::t!("Raf")))
-                    .when(!empty, |d| d.child(div().text_xs().text_color(p.text_tertiary).child(format!("{}", items.len())))),
+                    .child(
+                        div()
+                            .text_sm()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(crate::t!("Raf")),
+                    )
+                    .when(!empty, |d| {
+                        d.child(
+                            div()
+                                .text_xs()
+                                .text_color(p.text_tertiary)
+                                .child(format!("{}", items.len())),
+                        )
+                    }),
             )
             .child(
                 div()
@@ -132,10 +158,17 @@ impl Render for ShelfView {
                 )
                 .into_any_element()
         } else {
-            let mut list = v_flex().id("shelf-list").flex_1().overflow_y_scroll().gap_0p5();
+            let mut list = v_flex()
+                .id("shelf-list")
+                .flex_1()
+                .overflow_y_scroll()
+                .gap_0p5();
             for (i, path) in items.iter().enumerate() {
                 let name = rf_core::history::display_name(path);
-                let parent = path.parent().map(rf_core::history::display_name).unwrap_or_default();
+                let parent = path
+                    .parent()
+                    .map(rf_core::history::display_name)
+                    .unwrap_or_default();
                 let is_dir_guess = path.extension().is_none();
                 let reveal = path.clone();
                 let remove = path.clone();
@@ -158,13 +191,24 @@ impl Render for ShelfView {
                         .child(
                             Icon::new(if is_dir_guess { L::Folder } else { L::File })
                                 .size(px(16.))
-                                .text_color(if is_dir_guess { p.accent } else { p.text_secondary }),
+                                .text_color(if is_dir_guess {
+                                    p.accent
+                                } else {
+                                    p.text_secondary
+                                }),
                         )
                         .child(
                             v_flex()
                                 .flex_1()
                                 .min_w_0()
-                                .child(div().text_xs().overflow_hidden().text_ellipsis().whitespace_nowrap().child(crate::rtl::display_text(&name)))
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .overflow_hidden()
+                                        .text_ellipsis()
+                                        .whitespace_nowrap()
+                                        .child(crate::rtl::display_text(&name)),
+                                )
                                 .child(
                                     div()
                                         .text_xs()
@@ -201,23 +245,39 @@ impl Render for ShelfView {
         let actions = h_flex()
             .gap_1()
             .flex_wrap()
-            .child(Self::button("shelf-copy", crate::t!("Buraya kopyala"), L::Copy, &p, true).on_click(cx.listener(|this, _, _, cx| {
-                let items = this.shelf.items().to_vec();
-                if !items.is_empty() {
-                    cx.emit(ShelfEvent::Transfer(Transfer::Copy, items));
-                }
-            })))
-            .child(Self::button("shelf-move", crate::t!("Buraya taşı"), L::FolderInput, &p, false).on_click(cx.listener(|this, _, _, cx| {
-                let items = this.shelf.items().to_vec();
-                if !items.is_empty() {
-                    // the workspace clears the shelf once the move has actually started
-                    cx.emit(ShelfEvent::Transfer(Transfer::Move, items));
-                }
-            })))
-            .child(Self::button("shelf-clear", crate::t!("Temizle"), L::Trash, &p, false).on_click(cx.listener(|this, _, _, cx| {
-                this.shelf.clear();
-                cx.notify();
-            })));
+            .child(
+                Self::button("shelf-copy", crate::t!("Buraya kopyala"), L::Copy, &p, true)
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        let items = this.shelf.items().to_vec();
+                        if !items.is_empty() {
+                            cx.emit(ShelfEvent::Transfer(Transfer::Copy, items));
+                        }
+                    })),
+            )
+            .child(
+                Self::button(
+                    "shelf-move",
+                    crate::t!("Buraya taşı"),
+                    L::FolderInput,
+                    &p,
+                    false,
+                )
+                .on_click(cx.listener(|this, _, _, cx| {
+                    let items = this.shelf.items().to_vec();
+                    if !items.is_empty() {
+                        // the workspace clears the shelf once the move has actually started
+                        cx.emit(ShelfEvent::Transfer(Transfer::Move, items));
+                    }
+                })),
+            )
+            .child(
+                Self::button("shelf-clear", crate::t!("Temizle"), L::Trash, &p, false).on_click(
+                    cx.listener(|this, _, _, cx| {
+                        this.shelf.clear();
+                        cx.notify();
+                    }),
+                ),
+            );
 
         // files and folders dropped here go on the Shelf (issue 454: only the menu and Ctrl+Shift+S put them there); the panel shows
         // it takes them while they are over it

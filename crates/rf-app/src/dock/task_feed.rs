@@ -30,7 +30,10 @@ struct Feed {
     watch: Option<TaskWatch>,
 }
 
-static FEED: Mutex<Feed> = Mutex::new(Feed { listeners: Vec::new(), watch: None });
+static FEED: Mutex<Feed> = Mutex::new(Feed {
+    listeners: Vec::new(),
+    watch: None,
+});
 /// Counts the task-list events (a window came, went, was shown, hidden, minimised, restored or took the front).
 static EVENTS: AtomicU64 = AtomicU64::new(0);
 
@@ -48,11 +51,25 @@ pub fn subscribe(tx: UnboundedSender<()>) {
     feed.listeners.push(tx);
     if feed.watch.is_none() {
         // (a window that only changes its title is not news: the dock shows no titles)
-        feed.watch = tasklist::watch(on_change).map_err(|e| log::warn!("dock: cannot watch the task windows: {e:#}")).ok();
+        feed.watch = tasklist::watch(on_change)
+            .map_err(|e| log::warn!("dock: cannot watch the task windows: {e:#}"))
+            .ok();
         // a window that asks for attention (or stops) is news too: its icon gets or loses its dot
-        rf_win::dock::attention::start(|| on_change(Changes { list: false, titles: false, active: true }));
+        rf_win::dock::attention::start(|| {
+            on_change(Changes {
+                list: false,
+                titles: false,
+                active: true,
+            })
+        });
         // so is a badge an app puts on its taskbar button, or takes away
-        rf_win::dock::badges::on_change(|| on_change(Changes { list: false, titles: false, active: true }));
+        rf_win::dock::badges::on_change(|| {
+            on_change(Changes {
+                list: false,
+                titles: false,
+                active: true,
+            })
+        });
         // Windows' notification banners stand right above the dock, not where Windows' own margin puts them
         rf_win::dock::toastpos::start();
     }
@@ -100,7 +117,11 @@ pub fn running_groups(shared: bool) -> Groups {
         return l.groups.clone();
     }
     let groups = rf_win::dock::identity::running_groups();
-    *cache = Some(Listing { events: seen, at: Instant::now(), groups: groups.clone() });
+    *cache = Some(Listing {
+        events: seen,
+        at: Instant::now(),
+        groups: groups.clone(),
+    });
     groups
 }
 
@@ -110,9 +131,18 @@ mod tests {
 
     #[test]
     fn a_listing_is_reused_only_when_no_event_came_and_it_is_young() {
-        assert!(reusable(5, 5, Duration::from_millis(30)), "the second dock takes the first one's answer");
-        assert!(!reusable(5, 6, Duration::from_millis(30)), "a window event since: list again");
-        assert!(!reusable(5, 5, FRESH), "a watch that never speaks does not keep a listing for ever");
+        assert!(
+            reusable(5, 5, Duration::from_millis(30)),
+            "the second dock takes the first one's answer"
+        );
+        assert!(
+            !reusable(5, 6, Duration::from_millis(30)),
+            "a window event since: list again"
+        );
+        assert!(
+            !reusable(5, 5, FRESH),
+            "a watch that never speaks does not keep a listing for ever"
+        );
         assert!(!reusable(5, 5, Duration::from_secs(30)));
     }
 

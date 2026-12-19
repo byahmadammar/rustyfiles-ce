@@ -120,10 +120,17 @@ pub fn pic_params(p: &PicInfo) -> PicParams {
         ref_frame_coded_width: rw,
         ref_frame_coded_height: rh,
         frame_refs,
-        ref_frame_sign_bias: [h.sign_bias[0] as i8, h.sign_bias[1] as i8, h.sign_bias[2] as i8, h.sign_bias[3] as i8],
+        ref_frame_sign_bias: [
+            h.sign_bias[0] as i8,
+            h.sign_bias[1] as i8,
+            h.sign_bias[2] as i8,
+            h.sign_bias[3] as i8,
+        ],
         filter_level: h.filter_level as i8,
         sharpness_level: h.sharpness,
-        control_flags: h.lf_delta_enabled as u8 | (h.lf_delta_update as u8) << 1 | (p.use_prev_mvs as u8) << 2,
+        control_flags: h.lf_delta_enabled as u8
+            | (h.lf_delta_update as u8) << 1
+            | (p.use_prev_mvs as u8) << 2,
         ref_deltas: h.ref_deltas,
         mode_deltas: h.mode_deltas,
         base_qindex: h.base_qindex as i16,
@@ -131,7 +138,10 @@ pub fn pic_params(p: &PicInfo) -> PicParams {
         uv_dc_delta_q: h.uv_dc_delta_q,
         uv_ac_delta_q: h.uv_ac_delta_q,
         segments: Segmentation {
-            flags: seg.enabled as u8 | (seg.update_map as u8) << 1 | (seg.temporal_update as u8) << 2 | (seg.abs_delta as u8) << 3,
+            flags: seg.enabled as u8
+                | (seg.update_map as u8) << 1
+                | (seg.temporal_update as u8) << 2
+                | (seg.abs_delta as u8) << 3,
             tree_probs: seg.tree_probs,
             pred_probs: seg.pred_probs,
             feature_data: seg.feature_data,

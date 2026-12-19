@@ -18,13 +18,17 @@ pub fn load() -> Tags {
 
 /// The tagged paths at or under `roots`: what a move of them has to carry along (asked before the move starts).
 pub fn under(cx: &App, roots: &[PathBuf]) -> Vec<PathBuf> {
-    cx.try_global::<Tags>().map(|t| t.0.under(roots)).unwrap_or_default()
+    cx.try_global::<Tags>()
+        .map(|t| t.0.under(roots))
+        .unwrap_or_default()
 }
 
 /// Tags go where a finished move took their items (`moves` from `rf_core::tags::moved_to`).
 pub fn follow(cx: &mut App, moves: &[(PathBuf, PathBuf)]) {
     if !moves.is_empty() {
-        update(cx, |t| moves.iter().for_each(|(from, to)| t.moved(from, to)));
+        update(cx, |t| {
+            moves.iter().for_each(|(from, to)| t.moved(from, to))
+        });
     }
 }
 
@@ -55,8 +59,14 @@ pub fn forget_deleted(cx: &mut App, paths: Vec<PathBuf>) {
         return;
     }
     cx.spawn(async move |cx| {
-        let gone: Vec<PathBuf> =
-            cx.background_spawn(async move { tagged.into_iter().filter(|p| std::fs::symlink_metadata(p).is_err()).collect() }).await;
+        let gone: Vec<PathBuf> = cx
+            .background_spawn(async move {
+                tagged
+                    .into_iter()
+                    .filter(|p| std::fs::symlink_metadata(p).is_err())
+                    .collect()
+            })
+            .await;
         if !gone.is_empty() {
             let _ = cx.update(|cx| update(cx, |t| t.forget(&gone)));
         }
@@ -74,10 +84,17 @@ pub fn prune_gone(cx: &mut App) {
         return;
     }
     cx.spawn(async move |cx| {
-        cx.background_executor().timer(std::time::Duration::from_secs(20)).await;
-        let gone: Vec<PathBuf> = cx.background_spawn(async move { paths.into_iter().filter(|p| is_gone(p)).collect() }).await;
+        cx.background_executor()
+            .timer(std::time::Duration::from_secs(20))
+            .await;
+        let gone: Vec<PathBuf> = cx
+            .background_spawn(async move { paths.into_iter().filter(|p| is_gone(p)).collect() })
+            .await;
         if !gone.is_empty() {
-            log::info!("tags: {} tagged item(s) no longer on the disk were forgotten", gone.len());
+            log::info!(
+                "tags: {} tagged item(s) no longer on the disk were forgotten",
+                gone.len()
+            );
             let _ = cx.update(|cx| update(cx, |t| t.forget(&gone)));
         }
     })
@@ -126,9 +143,13 @@ pub fn menu_items(paths: &[PathBuf], cx: &App) -> Vec<crate::fluent_menu::Item> 
         .map(|d| {
             let all = !paths.is_empty() && paths.iter().all(|p| store.has(p, d.id));
             let (paths, id) = (paths.to_vec(), d.id);
-            Item::action(crate::i18n::td(&d.name), MenuIcon::Dot(color(d.color)), move |_, cx| {
-                update(cx, |t| t.toggle(&paths, id));
-            })
+            Item::action(
+                crate::i18n::td(&d.name),
+                MenuIcon::Dot(color(d.color)),
+                move |_, cx| {
+                    update(cx, |t| t.toggle(&paths, id));
+                },
+            )
             .checked(all)
         })
         .collect()
@@ -185,7 +206,11 @@ pub fn parse_query(text: &str) -> Vec<(Join, String)> {
 /// The paths a tag query gives: the terms are applied left to right (no brackets). `with`
 /// gives the paths of a tag by its (case-folded) name, empty for a name no tag has; `all` is
 /// every tagged path (what a query starting with NOT takes from).
-pub fn eval_query(terms: &[(Join, String)], with: &dyn Fn(&str) -> Vec<PathBuf>, all: &dyn Fn() -> Vec<PathBuf>) -> Vec<PathBuf> {
+pub fn eval_query(
+    terms: &[(Join, String)],
+    with: &dyn Fn(&str) -> Vec<PathBuf>,
+    all: &dyn Fn() -> Vec<PathBuf>,
+) -> Vec<PathBuf> {
     use std::collections::BTreeSet;
     let mut set: BTreeSet<PathBuf> = BTreeSet::new();
     for (i, (join, name)) in terms.iter().enumerate() {
@@ -212,8 +237,21 @@ mod tests {
     #[test]
     fn tag_queries_with_and_or_not() {
         assert_eq!(parse_query("kırmızı"), vec![(Join::Or, "kırmızı".into())]);
-        assert_eq!(parse_query("kırmızı and iş dosyası"), vec![(Join::Or, "kırmızı".into()), (Join::And, "iş dosyası".into())]);
-        assert_eq!(parse_query("kırmızı veya mavi değil bitti"), vec![(Join::Or, "kırmızı".into()), (Join::Or, "mavi".into()), (Join::Not, "bitti".into())]);
+        assert_eq!(
+            parse_query("kırmızı and iş dosyası"),
+            vec![
+                (Join::Or, "kırmızı".into()),
+                (Join::And, "iş dosyası".into())
+            ]
+        );
+        assert_eq!(
+            parse_query("kırmızı veya mavi değil bitti"),
+            vec![
+                (Join::Or, "kırmızı".into()),
+                (Join::Or, "mavi".into()),
+                (Join::Not, "bitti".into())
+            ]
+        );
         assert_eq!(parse_query("not bitti"), vec![(Join::Not, "bitti".into())]);
         assert_eq!(parse_query("  "), vec![]);
 
@@ -255,9 +293,14 @@ mod prune_tests {
         std::fs::remove_file(&file).unwrap();
         assert!(is_gone(&file));
         assert!(!is_gone(std::path::Path::new(r"\\server\share\yok.txt")));
-        let absent = ('D'..='Z').map(|l| format!("{l}:\\")).find(|r| !std::path::Path::new(r).exists());
+        let absent = ('D'..='Z')
+            .map(|l| format!("{l}:\\"))
+            .find(|r| !std::path::Path::new(r).exists());
         if let Some(root) = absent {
-            assert!(!is_gone(&std::path::Path::new(&root).join("yok.txt")), "an unplugged drive keeps its tags");
+            assert!(
+                !is_gone(&std::path::Path::new(&root).join("yok.txt")),
+                "an unplugged drive keeps its tags"
+            );
         }
         std::fs::remove_dir_all(&dir).unwrap();
     }

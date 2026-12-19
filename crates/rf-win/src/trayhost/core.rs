@@ -33,10 +33,10 @@ use super::clicks::{self, ClickOutcome, ClickRequest};
 use super::model::{ApplyNote, ImageUpdate, Prepared};
 use super::shared::{Shared, bump};
 use super::traits::{Clock, IconPixels, OwnerSend, Raw, Relay, Relayed};
+use crate::tray_wire::appbar::AbMessage;
 use crate::tray_wire::forward::{Method, Outcome, reply_for};
 use crate::tray_wire::notify::{BalloonKind, Nim, NotifyIconRequest};
 use crate::tray_wire::rect::{IconRectQuery, RectPacking, pack_reply};
-use crate::tray_wire::appbar::AbMessage;
 use crate::tray_wire::{DW_ICON_RECT, IconKey, TrayRequest, WireError, parse_copydata};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -78,8 +78,23 @@ struct Own {
 }
 
 impl Core {
-    pub fn new(shared: Arc<Shared>, cfg: CoreConfig, relay: Box<dyn Relay>, pixels: Box<dyn IconPixels>, owners: Arc<dyn OwnerSend>, clock: Box<dyn Clock>) -> Core {
-        Core { shared, cfg, relay, pixels, owners, clock, unknown_lines_left: AtomicU32::new(UNKNOWN_LINES) }
+    pub fn new(
+        shared: Arc<Shared>,
+        cfg: CoreConfig,
+        relay: Box<dyn Relay>,
+        pixels: Box<dyn IconPixels>,
+        owners: Arc<dyn OwnerSend>,
+        clock: Box<dyn Clock>,
+    ) -> Core {
+        Core {
+            shared,
+            cfg,
+            relay,
+            pixels,
+            owners,
+            clock,
+            unknown_lines_left: AtomicU32::new(UNKNOWN_LINES),
+        }
     }
 
     pub fn config(&self) -> CoreConfig {
@@ -124,7 +139,14 @@ impl Core {
             }
         };
         // Step 3: our own handling. The sender is still waiting for our return, so its picture is still there.
-        let own = self.guarded(|| self.own_step(early_parse.unwrap_or_else(|| parse_copydata(dw_data, bytes)), verdict)).flatten();
+        let own = self
+            .guarded(|| {
+                self.own_step(
+                    early_parse.unwrap_or_else(|| parse_copydata(dw_data, bytes)),
+                    verdict,
+                )
+            })
+            .flatten();
         match relayed {
             // The one answer of Explorer's that is not passed back: its NO to an add of an icon it already has, when that icon is
             // NEW to us. The start broadcast makes every running program add its icon again; for the program that add is the first
@@ -132,7 +154,11 @@ impl Core {
             // version only after an add that worked (Qt: `NIM_SETVERSION` follows a successful `NIM_ADD`): the version stayed
             // unknown here, the icon got the messages of version 0, and its menu never opened (issue 22). Told "yes", the program
             // goes on to `NIM_SETVERSION`, which Explorer accepts for the icon it holds, and both lists agree.
-            Relayed::Done(Outcome::Delivered(0)) if own.is_some_and(|o| o.new_icon) && !self.cfg.answer_first_add_as_explorer => 1,
+            Relayed::Done(Outcome::Delivered(0))
+                if own.is_some_and(|o| o.new_icon) && !self.cfg.answer_first_add_as_explorer =>
+            {
+                1
+            }
             // A forward that did not wait (a message delivered while this thread already waited for Explorer) has no answer
             // from Explorer: the sender gets what a tray of our own would say, as if there were no Explorer at all.
             Relayed::Done(Outcome::Posted) => isize::from(own.is_some_and(|o| o.answer)),
@@ -148,7 +174,9 @@ impl Core {
             Ok(v) => Some(v),
             Err(_) => {
                 bump(&self.shared.counters.handler_panics);
-                log::error!("tray host: the handler panicked; the message was passed on before it ran");
+                log::error!(
+                    "tray host: the handler panicked; the message was passed on before it ran"
+                );
                 None
             }
         }
@@ -197,7 +225,11 @@ impl Core {
     // ---------------------------------------------------------------- own handling
 
     /// Step 3. Returns the answer a tray would give (used only when there was nobody to pass the message to).
-    fn own_step(&self, parsed: Result<TrayRequest, WireError>, verdict: Option<bool>) -> Option<Own> {
+    fn own_step(
+        &self,
+        parsed: Result<TrayRequest, WireError>,
+        verdict: Option<bool>,
+    ) -> Option<Own> {
         let c = &self.shared.counters;
         match parsed {
             Err(WireError::UnknownKind(_)) => {
@@ -213,7 +245,14 @@ impl Core {
                 if verdict == Some(false) {
                     bump(&c.explorer_refused);
                 }
-                Some(if self.cfg.log_only { Own { answer: self.count_step(&req), new_icon: false } } else { self.model_step(&req, verdict) })
+                Some(if self.cfg.log_only {
+                    Own {
+                        answer: self.count_step(&req),
+                        new_icon: false,
+                    }
+                } else {
+                    self.model_step(&req, verdict)
+                })
             }
             Ok(TrayRequest::IconRect(_)) => {
                 // (not answered here: no packing is set, the icon is unknown to the interface, or the rectangle does not fit)
@@ -286,17 +325,27 @@ impl Core {
         let prep = self.prepare(req, verdict);
         let out = self.shared.apply(req, prep);
         self.count_nim(req.message, Some(out.note));
-        if matches!(out.note, ApplyNote::ModifyUnknown | ApplyNote::DeleteUnknown | ApplyNote::VersionRefused) {
+        if matches!(
+            out.note,
+            ApplyNote::ModifyUnknown | ApplyNote::DeleteUnknown | ApplyNote::VersionRefused
+        ) {
             self.say_unknown(req, verdict);
         }
-        if out.events.iter().any(|e| matches!(e, super::model::TrayEvent::Balloon(_))) {
+        if out
+            .events
+            .iter()
+            .any(|e| matches!(e, super::model::TrayEvent::Balloon(_)))
+        {
             bump(&self.shared.counters.balloons);
         }
         let new_icon = req.message == Nim::Add && out.note == ApplyNote::Added;
         if new_icon && verdict == Some(false) {
             bump(&self.shared.counters.first_add_refused);
         }
-        Own { answer: out.answer, new_icon }
+        Own {
+            answer: out.answer,
+            new_icon,
+        }
     }
 
     /// One log line for a request about an icon the host never saw added, so that a run says WHOSE icons are missing (the counters
@@ -304,11 +353,18 @@ impl Core {
     /// whether it is one of the dock's own indicators, what Explorer answered and what the request carried. Only the first
     /// [`UNKNOWN_LINES`] of a run, and the owner is looked up only while lines are left.
     fn say_unknown(&self, req: &NotifyIconRequest, verdict: Option<bool>) {
-        if self.unknown_lines_left.try_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_sub(1)).is_err() {
+        if self
+            .unknown_lines_left
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_sub(1))
+            .is_err()
+        {
             return;
         }
         let d = &req.data;
-        let owner_exe = self.owners.owner_pid(d.hwnd_handle()).and_then(|pid| self.owners.owner_exe(pid));
+        let owner_exe = self
+            .owners
+            .owner_pid(d.hwnd_handle())
+            .and_then(|pid| self.owners.owner_exe(pid));
         let line = super::adopt::unknown_line(&super::adopt::UnknownFacts {
             message: req.message,
             owner: super::adopt::owner_kind(owner_exe.as_deref()),
@@ -326,7 +382,11 @@ impl Core {
     /// Reads, from the sender's process, what the model needs and the sender may take away: the pictures. Done before the model is
     /// locked, and (since Explorer has the message by now) while the sender is still waiting for our return.
     fn prepare(&self, req: &NotifyIconRequest, verdict: Option<bool>) -> Prepared {
-        let mut prep = Prepared { now_ms: self.clock.now_ms(), explorer_accepted: verdict, ..Prepared::default() };
+        let mut prep = Prepared {
+            now_ms: self.clock.now_ms(),
+            explorer_accepted: verdict,
+            ..Prepared::default()
+        };
         if !matches!(req.message, Nim::Add | Nim::Modify) {
             return prep;
         }
@@ -352,9 +412,14 @@ impl Core {
         // (an add always; a modify only when it could become an add: the icon is not in the model and the request carries a callback and
         // a picture, see `adopt.rs`. A stream of updates for icons we hold costs no process lookup.)
         // (the cheap fields of the request first: the model's lock is taken only for a modify that has the pieces of an add)
-        if req.message == Nim::Add || (super::adopt::could_become_add(req) && !self.shared.knows(req)) {
+        if req.message == Nim::Add
+            || (super::adopt::could_become_add(req) && !self.shared.knows(req))
+        {
             let hwnd = d.hwnd_handle();
-            prep.owner = self.owners.owner_pid(hwnd).map(|pid| (pid, self.owners.owner_exe(pid).unwrap_or_default()));
+            prep.owner = self
+                .owners
+                .owner_pid(hwnd)
+                .map(|pid| (pid, self.owners.owner_exe(pid).unwrap_or_default()));
         }
         prep
     }
@@ -365,7 +430,9 @@ impl Core {
         let part = q.part()?;
         let rect = {
             let st = self.shared.state.lock();
-            st.model.find_query(&q.key()).and_then(|i| st.rects.get(&i.id).copied().or(st.fallback_rect))
+            st.model
+                .find_query(&q.key())
+                .and_then(|i| st.rects.get(&i.id).copied().or(st.fallback_rect))
         };
         let v = pack_reply(packing, part, rect?)?;
         bump(&self.shared.counters.rect_answered);
@@ -379,7 +446,9 @@ mod tests {
     use super::super::model::{IconId, test_util::*};
     use super::*;
     use crate::tray_wire::notify::{nif, tests_support::golden_full};
-    use crate::tray_wire::{DW_APPBAR, DW_ICON_RECT, DW_NOTIFY_ICON, DW_SERVICE_OBJECT, Rect, WireGuid};
+    use crate::tray_wire::{
+        DW_APPBAR, DW_ICON_RECT, DW_NOTIFY_ICON, DW_SERVICE_OBJECT, Rect, WireGuid,
+    };
 
     struct Rig {
         core: Core,
@@ -395,12 +464,29 @@ mod tests {
         let pixels = FakePixels::with_log(log.clone());
         let owners = FakeOwners::new();
         let (shared, _rx) = Shared::new();
-        let core = Core::new(Arc::new(shared), cfg, Box::new(relay.clone()), Box::new(pixels.clone()), Arc::new(owners.clone()), Box::new(ManualClock::default()));
-        Rig { core, relay, pixels, owners, log }
+        let core = Core::new(
+            Arc::new(shared),
+            cfg,
+            Box::new(relay.clone()),
+            Box::new(pixels.clone()),
+            Arc::new(owners.clone()),
+            Box::new(ManualClock::default()),
+        );
+        Rig {
+            core,
+            relay,
+            pixels,
+            owners,
+            log,
+        }
     }
 
     fn raw() -> Raw {
-        Raw { msg: 0x4A, wparam: 0x77, lparam: 0xABCD }
+        Raw {
+            msg: 0x4A,
+            wparam: 0x77,
+            lparam: 0xABCD,
+        }
     }
 
     /// A `dwData = 1` block built from a request.
@@ -420,7 +506,11 @@ mod tests {
         r.relay.set_outcome(Outcome::Delivered(42));
         let b = icon_block(Nim::Add, 1, 1, nif::MESSAGE, 0);
         assert_eq!(r.core.on_copydata(DW_NOTIFY_ICON, &b, raw()), 42);
-        assert_eq!(r.relay.relayed(), vec![(raw(), Method::Send)], "the message as it came: same wParam, same lParam");
+        assert_eq!(
+            r.relay.relayed(),
+            vec![(raw(), Method::Send)],
+            "the message as it came: same wParam, same lParam"
+        );
         // Explorer says no: the sender hears no
         r.relay.set_outcome(Outcome::Delivered(0));
         assert_eq!(r.core.on_copydata(DW_NOTIFY_ICON, &b, raw()), 0);
@@ -430,19 +520,31 @@ mod tests {
         r.relay.set_outcome(Outcome::TargetGone);
         assert_eq!(r.core.on_copydata(DW_NOTIFY_ICON, &b, raw()), 0);
         let c = r.core.shared.counters.snapshot();
-        assert_eq!((c.forwarded, c.forward_timed_out, c.forward_target_gone), (2, 1, 1));
+        assert_eq!(
+            (c.forwarded, c.forward_timed_out, c.forward_target_gone),
+            (2, 1, 1)
+        );
     }
 
     #[test]
     fn appbar_service_object_and_unknown_kinds_are_passed_on_and_change_no_model() {
         let r = rig(Some(200), CoreConfig::default());
-        for (dw, bytes) in [(DW_APPBAR, vec![0u8; 64]), (DW_SERVICE_OBJECT, vec![0u8; 20]), (7usize, vec![1u8; 10]), (DW_APPBAR, vec![])] {
+        for (dw, bytes) in [
+            (DW_APPBAR, vec![0u8; 64]),
+            (DW_SERVICE_OBJECT, vec![0u8; 20]),
+            (7usize, vec![1u8; 10]),
+            (DW_APPBAR, vec![]),
+        ] {
             assert_eq!(r.core.on_copydata(dw, &bytes, raw()), 1);
         }
         assert_eq!(r.relay.relayed().len(), 4);
         assert_eq!(r.core.shared.generation(), 0);
         let c = r.core.shared.counters.snapshot();
-        assert_eq!((c.appbar, c.service, c.unknown_kind, c.unparsed), (1, 1, 1, 1), "the empty appbar block is a parse failure");
+        assert_eq!(
+            (c.appbar, c.service, c.unknown_kind, c.unparsed),
+            (1, 1, 1, 1),
+            "the empty appbar block is a parse failure"
+        );
         assert_eq!(c.messages, 4);
     }
 
@@ -455,7 +557,12 @@ mod tests {
             hwnd,
             callback_message: 0x8001,
             edge: 3,
-            rect: Rect { left: 0, top: 1362, right: 2560, bottom: 1440 },
+            rect: Rect {
+                left: 0,
+                top: 1362,
+                right: 2560,
+                bottom: 1440,
+            },
             lparam: 0,
             message,
             shared_memory: 0x1234,
@@ -474,26 +581,68 @@ mod tests {
         r.owners.add_window(0x88, std::process::id() + 1);
         // Explorer accepts the registration and the positions
         r.relay.set_outcome(Outcome::Delivered(1));
-        assert_eq!(r.core.on_copydata(DW_APPBAR, &appbar_block(AbMessage::New, 0x77), raw()), 1);
-        assert_eq!(r.core.on_copydata(DW_APPBAR, &appbar_block(AbMessage::SetPos, 0x77), raw()), 1);
-        assert_eq!(r.core.on_copydata(DW_APPBAR, &appbar_block(AbMessage::New, 0x88), raw()), 1);
+        assert_eq!(
+            r.core
+                .on_copydata(DW_APPBAR, &appbar_block(AbMessage::New, 0x77), raw()),
+            1
+        );
+        assert_eq!(
+            r.core
+                .on_copydata(DW_APPBAR, &appbar_block(AbMessage::SetPos, 0x77), raw()),
+            1
+        );
+        assert_eq!(
+            r.core
+                .on_copydata(DW_APPBAR, &appbar_block(AbMessage::New, 0x88), raw()),
+            1
+        );
         // Explorer refuses a registration: the sender hears 0, and the number says so (`explorer_refused` is for icons only)
         r.relay.set_outcome(Outcome::Delivered(0));
-        assert_eq!(r.core.on_copydata(DW_APPBAR, &appbar_block(AbMessage::New, 0x77), raw()), 0);
+        assert_eq!(
+            r.core
+                .on_copydata(DW_APPBAR, &appbar_block(AbMessage::New, 0x77), raw()),
+            0
+        );
         // a position that returns 0 is not a refused registration
-        assert_eq!(r.core.on_copydata(DW_APPBAR, &appbar_block(AbMessage::QueryPos, 0x77), raw()), 0);
+        assert_eq!(
+            r.core
+                .on_copydata(DW_APPBAR, &appbar_block(AbMessage::QueryPos, 0x77), raw()),
+            0
+        );
         // no answer at all (a timeout) says nothing about the registration
         r.relay.set_outcome(Outcome::TimedOut);
-        assert_eq!(r.core.on_copydata(DW_APPBAR, &appbar_block(AbMessage::New, 0x77), raw()), 0);
+        assert_eq!(
+            r.core
+                .on_copydata(DW_APPBAR, &appbar_block(AbMessage::New, 0x77), raw()),
+            0
+        );
         let c = r.core.shared.counters.snapshot();
-        assert_eq!((c.appbar, c.appbar_own, c.appbar_new_refused, c.explorer_refused), (6, 5, 1, 0), "{c:?}");
-        assert_eq!(r.relay.relayed().len(), 6, "every one of them went to Explorer's window");
+        assert_eq!(
+            (
+                c.appbar,
+                c.appbar_own,
+                c.appbar_new_refused,
+                c.explorer_refused
+            ),
+            (6, 5, 1, 0),
+            "{c:?}"
+        );
+        assert_eq!(
+            r.relay.relayed().len(),
+            6,
+            "every one of them went to Explorer's window"
+        );
     }
 
     #[test]
     fn a_block_that_does_not_parse_is_still_passed_on() {
         let r = rig(Some(200), CoreConfig::default());
-        for bytes in [vec![], vec![1, 2, 3], vec![0u8; 964], golden_full()[..20].to_vec()] {
+        for bytes in [
+            vec![],
+            vec![1, 2, 3],
+            vec![0u8; 964],
+            golden_full()[..20].to_vec(),
+        ] {
             assert_eq!(r.core.on_copydata(DW_NOTIFY_ICON, &bytes, raw()), 1);
         }
         assert_eq!(r.relay.relayed().len(), 4);
@@ -510,10 +659,17 @@ mod tests {
         let b = icon_block(Nim::Add, 1, 1, nif::MESSAGE | nif::ICON, 0xFFFF_FF00);
         r.core.on_copydata(DW_NOTIFY_ICON, &b, raw());
         let log = r.log.lock().clone();
-        assert_eq!(log, vec!["relay".to_string(), "pixels 0xffffffffffffff00".to_string()], "Explorer first, then our own reading");
+        assert_eq!(
+            log,
+            vec!["relay".to_string(), "pixels 0xffffffffffffff00".to_string()],
+            "Explorer first, then our own reading"
+        );
         let snap = r.core.shared.snapshot();
         assert_eq!(snap.icons.len(), 1);
-        assert_eq!(snap.icons[0].image.as_ref().map(|i| (i.width, i.height)), Some((16, 16)));
+        assert_eq!(
+            snap.icons[0].image.as_ref().map(|i| (i.width, i.height)),
+            Some((16, 16))
+        );
     }
 
     #[test]
@@ -527,7 +683,11 @@ mod tests {
             *s2.lock() = Some((c.unparsed, c.notify, c.adds, c.unknown_kind));
         }));
         r.core.on_copydata(DW_NOTIFY_ICON, &[1, 2, 3], raw());
-        assert_eq!(*seen.lock(), Some((0, 0, 0, 0)), "at the moment Explorer got the message nothing had been parsed or counted");
+        assert_eq!(
+            *seen.lock(),
+            Some((0, 0, 0, 0)),
+            "at the moment Explorer got the message nothing had been parsed or counted"
+        );
         assert_eq!(r.core.shared.counters.snapshot().unparsed, 1);
     }
 
@@ -549,7 +709,11 @@ mod tests {
         // the start broadcast: the program adds again, Explorer (which has the icon) refuses
         r.relay.set_outcome(Outcome::Delivered(0));
         r.core.on_copydata(DW_NOTIFY_ICON, &add, raw());
-        assert_eq!(r.core.shared.snapshot().icons[0].version.raw(), 4, "Explorer kept version 4, so does the model");
+        assert_eq!(
+            r.core.shared.snapshot().icons[0].version.raw(),
+            4,
+            "Explorer kept version 4, so does the model"
+        );
         // Explorer accepted the add (it had lost the icon): a new life, version 0
         r.relay.set_outcome(Outcome::Delivered(1));
         r.core.on_copydata(DW_NOTIFY_ICON, &add, raw());
@@ -562,7 +726,11 @@ mod tests {
         // the point of the start broadcast: Explorer has the icon already and refuses the duplicate; the model must still learn it
         let r = rig(Some(200), CoreConfig::default());
         r.relay.set_outcome(Outcome::Delivered(0));
-        r.core.on_copydata(DW_NOTIFY_ICON, &icon_block(Nim::Add, 1, 1, nif::MESSAGE, 0), raw());
+        r.core.on_copydata(
+            DW_NOTIFY_ICON,
+            &icon_block(Nim::Add, 1, 1, nif::MESSAGE, 0),
+            raw(),
+        );
         assert_eq!(r.core.shared.snapshot().icons.len(), 1);
     }
 
@@ -570,37 +738,61 @@ mod tests {
     fn a_modify_or_version_change_that_explorer_refused_is_not_applied_and_reads_no_pixels() {
         let r = rig(Some(200), CoreConfig::default());
         r.pixels.set(0x77, 16, 16, 1);
-        r.core.on_copydata(DW_NOTIFY_ICON, &icon_block(Nim::Add, 1, 1, nif::MESSAGE, 0), raw());
+        r.core.on_copydata(
+            DW_NOTIFY_ICON,
+            &icon_block(Nim::Add, 1, 1, nif::MESSAGE, 0),
+            raw(),
+        );
         r.relay.set_outcome(Outcome::Delivered(0));
         let mut d = data(1, 1, nif::TIP | nif::ICON);
         d.tip = "changed".into();
         d.icon = 0x77;
-        r.core.on_copydata(DW_NOTIFY_ICON, &block(&req(Nim::Modify, d)), raw());
+        r.core
+            .on_copydata(DW_NOTIFY_ICON, &block(&req(Nim::Modify, d)), raw());
         r.core.on_copydata(DW_NOTIFY_ICON, &version_msg(4), raw());
         let i = &r.core.shared.snapshot().icons[0];
-        assert_eq!((i.tip.as_str(), i.version.raw(), i.image.is_some()), ("", 0, false));
-        assert!(r.pixels.reads().is_empty(), "no picture is read for a request that is not applied");
+        assert_eq!(
+            (i.tip.as_str(), i.version.raw(), i.image.is_some()),
+            ("", 0, false)
+        );
+        assert!(
+            r.pixels.reads().is_empty(),
+            "no picture is read for a request that is not applied"
+        );
         assert_eq!(r.core.shared.counters.snapshot().explorer_refused, 2);
     }
 
     #[test]
     fn a_delete_is_applied_whatever_explorer_said() {
         let r = rig(Some(200), CoreConfig::default());
-        r.core.on_copydata(DW_NOTIFY_ICON, &icon_block(Nim::Add, 1, 1, nif::MESSAGE, 0), raw());
+        r.core.on_copydata(
+            DW_NOTIFY_ICON,
+            &icon_block(Nim::Add, 1, 1, nif::MESSAGE, 0),
+            raw(),
+        );
         r.relay.set_outcome(Outcome::Delivered(0));
-        r.core.on_copydata(DW_NOTIFY_ICON, &icon_block(Nim::Delete, 1, 1, 0, 0), raw());
-        assert!(r.core.shared.snapshot().icons.is_empty(), "a ghost is worse than a missed icon");
+        r.core
+            .on_copydata(DW_NOTIFY_ICON, &icon_block(Nim::Delete, 1, 1, 0, 0), raw());
+        assert!(
+            r.core.shared.snapshot().icons.is_empty(),
+            "a ghost is worse than a missed icon"
+        );
     }
 
     #[test]
     fn a_timeout_or_a_vanished_window_is_no_verdict_and_the_request_is_applied() {
         for o in [Outcome::TimedOut, Outcome::TargetGone] {
             let r = rig(Some(200), CoreConfig::default());
-            r.core.on_copydata(DW_NOTIFY_ICON, &icon_block(Nim::Add, 1, 1, nif::MESSAGE, 0), raw());
+            r.core.on_copydata(
+                DW_NOTIFY_ICON,
+                &icon_block(Nim::Add, 1, 1, nif::MESSAGE, 0),
+                raw(),
+            );
             r.relay.set_outcome(o);
             let mut d = data(1, 1, nif::TIP);
             d.tip = "later".into();
-            r.core.on_copydata(DW_NOTIFY_ICON, &block(&req(Nim::Modify, d)), raw());
+            r.core
+                .on_copydata(DW_NOTIFY_ICON, &block(&req(Nim::Modify, d)), raw());
             assert_eq!(r.core.shared.snapshot().icons[0].tip, "later", "{o:?}");
         }
     }
@@ -611,10 +803,32 @@ mod tests {
         let r = rig(Some(200), CoreConfig::default());
         r.relay.set_outcome(Outcome::Posted);
         let add = icon_block(Nim::Add, 1, 1, nif::MESSAGE, 0);
-        assert_eq!(r.core.on_copydata(DW_NOTIFY_ICON, &add, raw()), 1, "a new icon: the add worked at this tray");
-        assert_eq!(r.core.on_copydata(DW_NOTIFY_ICON, &add, raw()), 0, "the same icon again");
-        assert_eq!(r.core.on_copydata(DW_NOTIFY_ICON, &icon_block(Nim::Modify, 1, 1, nif::TIP, 0), raw()), 1);
-        assert_eq!(r.core.on_copydata(DW_NOTIFY_ICON, &icon_block(Nim::Modify, 9, 9, nif::TIP, 0), raw()), 0);
+        assert_eq!(
+            r.core.on_copydata(DW_NOTIFY_ICON, &add, raw()),
+            1,
+            "a new icon: the add worked at this tray"
+        );
+        assert_eq!(
+            r.core.on_copydata(DW_NOTIFY_ICON, &add, raw()),
+            0,
+            "the same icon again"
+        );
+        assert_eq!(
+            r.core.on_copydata(
+                DW_NOTIFY_ICON,
+                &icon_block(Nim::Modify, 1, 1, nif::TIP, 0),
+                raw()
+            ),
+            1
+        );
+        assert_eq!(
+            r.core.on_copydata(
+                DW_NOTIFY_ICON,
+                &icon_block(Nim::Modify, 9, 9, nif::TIP, 0),
+                raw()
+            ),
+            0
+        );
     }
 
     #[test]
@@ -627,7 +841,11 @@ mod tests {
         assert!(r.core.shared.snapshot().icons[0].image.is_none());
         // a null handle clears, and nothing is read
         let before = r.pixels.reads().len();
-        r.core.on_copydata(DW_NOTIFY_ICON, &icon_block(Nim::Modify, 1, 1, nif::ICON, 0), raw());
+        r.core.on_copydata(
+            DW_NOTIFY_ICON,
+            &icon_block(Nim::Modify, 1, 1, nif::ICON, 0),
+            raw(),
+        );
         assert_eq!(r.pixels.reads().len(), before);
     }
 
@@ -636,12 +854,24 @@ mod tests {
         let r = rig(Some(200), CoreConfig::default());
         r.owners.add_window(1, 50);
         r.owners.set_exe(50, "tool.exe");
-        r.core.on_copydata(DW_NOTIFY_ICON, &icon_block(Nim::Add, 1, 1, nif::MESSAGE, 0), raw());
+        r.core.on_copydata(
+            DW_NOTIFY_ICON,
+            &icon_block(Nim::Add, 1, 1, nif::MESSAGE, 0),
+            raw(),
+        );
         let i = &r.core.shared.snapshot().icons[0];
         assert_eq!((i.owner_pid, i.owner_exe.as_str()), (50, "tool.exe"));
         r.owners.remove_window(1);
-        r.core.on_copydata(DW_NOTIFY_ICON, &icon_block(Nim::Modify, 1, 1, nif::TIP, 0), raw());
-        assert_eq!(r.core.shared.snapshot().icons[0].owner_pid, 50, "a modify does not ask again");
+        r.core.on_copydata(
+            DW_NOTIFY_ICON,
+            &icon_block(Nim::Modify, 1, 1, nif::TIP, 0),
+            raw(),
+        );
+        assert_eq!(
+            r.core.shared.snapshot().icons[0].owner_pid,
+            50,
+            "a modify does not ask again"
+        );
     }
 
     fn late_modify(hwnd: u32, uid: u32) -> Vec<u8> {
@@ -658,21 +888,49 @@ mod tests {
         let r = rig(Some(200), CoreConfig::default());
         r.relay.set_outcome(Outcome::Delivered(0));
         let add = icon_block(Nim::Add, 0x10, 1, nif::MESSAGE | nif::TIP, 0);
-        assert_eq!(r.core.on_copydata(DW_NOTIFY_ICON, &add, raw()), 1, "new to us: the add worked at this tray");
-        assert!(!r.core.shared.snapshot().icons[0].version_known, "Explorer holds a version we never saw");
+        assert_eq!(
+            r.core.on_copydata(DW_NOTIFY_ICON, &add, raw()),
+            1,
+            "new to us: the add worked at this tray"
+        );
+        assert!(
+            !r.core.shared.snapshot().icons[0].version_known,
+            "Explorer holds a version we never saw"
+        );
         assert_eq!(r.core.shared.counters.snapshot().first_add_refused, 1);
         // (the comparison run of `CoreConfig::answer_first_add_as_explorer` hears Explorer's no, as every run did until 0.8.0)
-        let old = rig(Some(200), CoreConfig { answer_first_add_as_explorer: true, ..Default::default() });
+        let old = rig(
+            Some(200),
+            CoreConfig {
+                answer_first_add_as_explorer: true,
+                ..Default::default()
+            },
+        );
         old.relay.set_outcome(Outcome::Delivered(0));
         assert_eq!(old.core.on_copydata(DW_NOTIFY_ICON, &add, raw()), 0);
-        assert_eq!(r.core.on_copydata(DW_NOTIFY_ICON, &add, raw()), 0, "the model holds it now: Explorer's answer goes back");
+        assert_eq!(
+            r.core.on_copydata(DW_NOTIFY_ICON, &add, raw()),
+            0,
+            "the model holds it now: Explorer's answer goes back"
+        );
         // a modify that Explorer refuses is still refused
-        assert_eq!(r.core.on_copydata(DW_NOTIFY_ICON, &icon_block(Nim::Modify, 0x10, 1, nif::TIP, 0), raw()), 0);
+        assert_eq!(
+            r.core.on_copydata(
+                DW_NOTIFY_ICON,
+                &icon_block(Nim::Modify, 0x10, 1, nif::TIP, 0),
+                raw()
+            ),
+            0
+        );
         // the program, told yes, sets its version: Explorer accepts that for the icon it holds
         r.relay.set_outcome(Outcome::Delivered(1));
         let mut v = data(0x10, 1, 0);
         v.timeout_or_version = 4;
-        assert_eq!(r.core.on_copydata(DW_NOTIFY_ICON, &block(&req(Nim::SetVersion, v)), raw()), 1);
+        assert_eq!(
+            r.core
+                .on_copydata(DW_NOTIFY_ICON, &block(&req(Nim::SetVersion, v)), raw()),
+            1
+        );
         let icon = r.core.shared.snapshot().icons[0].clone();
         assert!(icon.version_known && icon.version.raw() == 4);
     }
@@ -683,14 +941,28 @@ mod tests {
         r.pixels.set(0x77, 16, 16, 1);
         r.owners.add_window(9, 60);
         r.owners.set_exe(60, "late.exe");
-        r.core.on_copydata(DW_NOTIFY_ICON, &late_modify(9, 4), raw());
+        r.core
+            .on_copydata(DW_NOTIFY_ICON, &late_modify(9, 4), raw());
         let snap = r.core.shared.snapshot();
         assert_eq!(snap.icons.len(), 1);
-        assert_eq!((snap.icons[0].owner_pid, snap.icons[0].owner_exe.as_str()), (60, "late.exe"));
+        assert_eq!(
+            (snap.icons[0].owner_pid, snap.icons[0].owner_exe.as_str()),
+            (60, "late.exe")
+        );
         assert!(snap.icons[0].image.is_some());
         let c = r.core.shared.counters.snapshot();
-        assert_eq!((c.adopted, c.adopted_version_guessed, c.modify_unknown, c.modifies), (1, 1, 0, 0));
-        assert!(c.summary().contains("adopted 1") && c.summary().contains("adopted_version_guessed 1"));
+        assert_eq!(
+            (
+                c.adopted,
+                c.adopted_version_guessed,
+                c.modify_unknown,
+                c.modifies
+            ),
+            (1, 1, 0, 0)
+        );
+        assert!(
+            c.summary().contains("adopted 1") && c.summary().contains("adopted_version_guessed 1")
+        );
     }
 
     #[test]
@@ -700,20 +972,26 @@ mod tests {
             r.pixels.set(0x77, 16, 16, 1);
             r.owners.add_window(9, 60);
             r.relay.set_outcome(outcome);
-            r.core.on_copydata(DW_NOTIFY_ICON, &late_modify(9, 4), raw());
+            r.core
+                .on_copydata(DW_NOTIFY_ICON, &late_modify(9, 4), raw());
             assert!(r.core.shared.snapshot().icons.is_empty(), "{outcome:?}");
         }
         // an owner that is not a window: nothing to click, nothing added (the counted note is the old one)
         let r = rig(Some(200), CoreConfig::default());
         r.pixels.set(0x77, 16, 16, 1);
-        r.core.on_copydata(DW_NOTIFY_ICON, &late_modify(9, 4), raw());
+        r.core
+            .on_copydata(DW_NOTIFY_ICON, &late_modify(9, 4), raw());
         assert!(r.core.shared.snapshot().icons.is_empty());
         assert_eq!(r.core.shared.counters.snapshot().modify_unknown, 1);
         // no Explorer at all: the table says an unknown modify is false, and the model agrees
         let r = rig(None, CoreConfig::default());
         r.pixels.set(0x77, 16, 16, 1);
         r.owners.add_window(9, 60);
-        assert_eq!(r.core.on_copydata(DW_NOTIFY_ICON, &late_modify(9, 4), raw()), 0);
+        assert_eq!(
+            r.core
+                .on_copydata(DW_NOTIFY_ICON, &late_modify(9, 4), raw()),
+            0
+        );
         assert!(r.core.shared.snapshot().icons.is_empty());
     }
 
@@ -724,49 +1002,129 @@ mod tests {
         r.owners.add_window(9, 60);
         let mut v = data(9, 4, 0);
         v.timeout_or_version = 4;
-        r.core.on_copydata(DW_NOTIFY_ICON, &block(&req(Nim::SetVersion, v)), raw());
-        r.core.on_copydata(DW_NOTIFY_ICON, &late_modify(9, 4), raw());
+        r.core
+            .on_copydata(DW_NOTIFY_ICON, &block(&req(Nim::SetVersion, v)), raw());
+        r.core
+            .on_copydata(DW_NOTIFY_ICON, &late_modify(9, 4), raw());
         assert_eq!(r.core.shared.snapshot().icons[0].version.raw(), 4);
         let c = r.core.shared.counters.snapshot();
-        assert_eq!((c.adopted, c.adopted_version_guessed), (1, 0), "the version was seen, so nothing was guessed");
+        assert_eq!(
+            (c.adopted, c.adopted_version_guessed),
+            (1, 0),
+            "the version was seen, so nothing was guessed"
+        );
     }
 
     #[test]
     fn requests_about_unknown_icons_are_described_a_bounded_number_of_times() {
         let r = rig(Some(200), CoreConfig::default());
-        assert_eq!(r.core.unknown_lines_left.load(Ordering::Relaxed), UNKNOWN_LINES);
+        assert_eq!(
+            r.core.unknown_lines_left.load(Ordering::Relaxed),
+            UNKNOWN_LINES
+        );
         let del = |uid: u32| block(&req(Nim::Delete, data(9, uid, 0)));
         r.core.on_copydata(DW_NOTIFY_ICON, &del(1), raw());
-        assert_eq!(r.core.unknown_lines_left.load(Ordering::Relaxed), UNKNOWN_LINES - 1, "an unknown delete is described once");
+        assert_eq!(
+            r.core.unknown_lines_left.load(Ordering::Relaxed),
+            UNKNOWN_LINES - 1,
+            "an unknown delete is described once"
+        );
         for uid in 2..(UNKNOWN_LINES + 30) {
             r.core.on_copydata(DW_NOTIFY_ICON, &del(uid), raw());
         }
-        assert_eq!(r.core.unknown_lines_left.load(Ordering::Relaxed), 0, "and then no more, however many come");
-        assert_eq!(r.core.shared.counters.snapshot().delete_unknown as u32, UNKNOWN_LINES + 29, "the counter still counts every one");
+        assert_eq!(
+            r.core.unknown_lines_left.load(Ordering::Relaxed),
+            0,
+            "and then no more, however many come"
+        );
+        assert_eq!(
+            r.core.shared.counters.snapshot().delete_unknown as u32,
+            UNKNOWN_LINES + 29,
+            "the counter still counts every one"
+        );
         // an icon the host holds is not described when it is deleted
         let r = rig(Some(200), CoreConfig::default());
         r.owners.add_window(9, 60);
-        r.core.on_copydata(DW_NOTIFY_ICON, &block(&req(Nim::Add, data(9, 1, nif::MESSAGE))), raw());
-        r.core.on_copydata(DW_NOTIFY_ICON, &block(&req(Nim::Delete, data(9, 1, 0))), raw());
-        assert_eq!(r.core.unknown_lines_left.load(Ordering::Relaxed), UNKNOWN_LINES);
+        r.core.on_copydata(
+            DW_NOTIFY_ICON,
+            &block(&req(Nim::Add, data(9, 1, nif::MESSAGE))),
+            raw(),
+        );
+        r.core.on_copydata(
+            DW_NOTIFY_ICON,
+            &block(&req(Nim::Delete, data(9, 1, 0))),
+            raw(),
+        );
+        assert_eq!(
+            r.core.unknown_lines_left.load(Ordering::Relaxed),
+            UNKNOWN_LINES
+        );
     }
 
     #[test]
     fn with_no_tray_window_of_explorers_a_tray_answers_by_the_table() {
         let r = rig(None, CoreConfig::default());
         let add = icon_block(Nim::Add, 1, 1, nif::MESSAGE, 0);
-        assert_eq!(r.core.on_copydata(DW_NOTIFY_ICON, &add, raw()), 1, "a new icon");
-        assert_eq!(r.core.on_copydata(DW_NOTIFY_ICON, &add, raw()), 0, "the same icon again");
-        assert_eq!(r.core.on_copydata(DW_NOTIFY_ICON, &icon_block(Nim::Modify, 1, 1, nif::TIP, 0), raw()), 1);
-        assert_eq!(r.core.on_copydata(DW_NOTIFY_ICON, &icon_block(Nim::Modify, 9, 9, nif::TIP, 0), raw()), 0);
+        assert_eq!(
+            r.core.on_copydata(DW_NOTIFY_ICON, &add, raw()),
+            1,
+            "a new icon"
+        );
+        assert_eq!(
+            r.core.on_copydata(DW_NOTIFY_ICON, &add, raw()),
+            0,
+            "the same icon again"
+        );
+        assert_eq!(
+            r.core.on_copydata(
+                DW_NOTIFY_ICON,
+                &icon_block(Nim::Modify, 1, 1, nif::TIP, 0),
+                raw()
+            ),
+            1
+        );
+        assert_eq!(
+            r.core.on_copydata(
+                DW_NOTIFY_ICON,
+                &icon_block(Nim::Modify, 9, 9, nif::TIP, 0),
+                raw()
+            ),
+            0
+        );
         let mut v = data(1, 1, 0);
         v.timeout_or_version = 4;
-        assert_eq!(r.core.on_copydata(DW_NOTIFY_ICON, &block(&req(Nim::SetVersion, v.clone())), raw()), 1);
+        assert_eq!(
+            r.core.on_copydata(
+                DW_NOTIFY_ICON,
+                &block(&req(Nim::SetVersion, v.clone())),
+                raw()
+            ),
+            1
+        );
         v.timeout_or_version = 2;
-        assert_eq!(r.core.on_copydata(DW_NOTIFY_ICON, &block(&req(Nim::SetVersion, v)), raw()), 0);
-        assert_eq!(r.core.on_copydata(DW_NOTIFY_ICON, &icon_block(Nim::SetFocus, 1, 1, 0, 0), raw()), 1);
-        assert_eq!(r.core.on_copydata(DW_NOTIFY_ICON, &icon_block(Nim::Delete, 9, 9, 0, 0), raw()), 0);
-        assert_eq!(r.core.on_copydata(DW_NOTIFY_ICON, &icon_block(Nim::Delete, 1, 1, 0, 0), raw()), 1);
+        assert_eq!(
+            r.core
+                .on_copydata(DW_NOTIFY_ICON, &block(&req(Nim::SetVersion, v)), raw()),
+            0
+        );
+        assert_eq!(
+            r.core.on_copydata(
+                DW_NOTIFY_ICON,
+                &icon_block(Nim::SetFocus, 1, 1, 0, 0),
+                raw()
+            ),
+            1
+        );
+        assert_eq!(
+            r.core
+                .on_copydata(DW_NOTIFY_ICON, &icon_block(Nim::Delete, 9, 9, 0, 0), raw()),
+            0
+        );
+        assert_eq!(
+            r.core
+                .on_copydata(DW_NOTIFY_ICON, &icon_block(Nim::Delete, 1, 1, 0, 0), raw()),
+            1
+        );
         // everything that is not an icon: 0
         assert_eq!(r.core.on_copydata(DW_APPBAR, &[0; 64], raw()), 0);
         assert_eq!(r.core.on_copydata(DW_SERVICE_OBJECT, &[0; 20], raw()), 0);
@@ -782,18 +1140,33 @@ mod tests {
         assert_eq!(r.core.on_copydata(DW_NOTIFY_ICON, &add, raw()), 1);
         r.relay.set_target(Some(300));
         r.relay.set_outcome(Outcome::Delivered(5));
-        assert_eq!(r.core.on_copydata(DW_NOTIFY_ICON, &icon_block(Nim::Modify, 1, 1, nif::TIP, 0), raw()), 5);
+        assert_eq!(
+            r.core.on_copydata(
+                DW_NOTIFY_ICON,
+                &icon_block(Nim::Modify, 1, 1, nif::TIP, 0),
+                raw()
+            ),
+            5
+        );
     }
 
     #[test]
     fn taskbar_created_makes_the_relay_look_again_and_keeps_the_model() {
         let r = rig(Some(200), CoreConfig::default());
-        r.core.on_copydata(DW_NOTIFY_ICON, &icon_block(Nim::Add, 1, 1, nif::MESSAGE, 0), raw());
+        r.core.on_copydata(
+            DW_NOTIFY_ICON,
+            &icon_block(Nim::Add, 1, 1, nif::MESSAGE, 0),
+            raw(),
+        );
         r.core.on_taskbar_created();
         assert_eq!(r.relay.invalidations(), 1);
         assert_eq!(r.core.shared.snapshot().icons.len(), 1);
         // the programs add again: merged, not doubled
-        r.core.on_copydata(DW_NOTIFY_ICON, &icon_block(Nim::Add, 1, 1, nif::MESSAGE, 0), raw());
+        r.core.on_copydata(
+            DW_NOTIFY_ICON,
+            &icon_block(Nim::Add, 1, 1, nif::MESSAGE, 0),
+            raw(),
+        );
         assert_eq!(r.core.shared.snapshot().icons.len(), 1);
         assert_eq!(r.core.shared.counters.snapshot().re_adds, 1);
     }
@@ -807,15 +1180,30 @@ mod tests {
             }
         }
         let log = new_log();
-        let relay = Arc::new(FakeRelay::new(Some(200), Outcome::Delivered(7)).with_log(log.clone()));
+        let relay =
+            Arc::new(FakeRelay::new(Some(200), Outcome::Delivered(7)).with_log(log.clone()));
         let (shared, _rx) = Shared::new();
-        let core = Core::new(Arc::new(shared), CoreConfig::default(), Box::new(relay.clone()), Box::new(Boom), Arc::new(FakeOwners::new()), Box::new(ManualClock::default()));
+        let core = Core::new(
+            Arc::new(shared),
+            CoreConfig::default(),
+            Box::new(relay.clone()),
+            Box::new(Boom),
+            Arc::new(FakeOwners::new()),
+            Box::new(ManualClock::default()),
+        );
         let b = icon_block(Nim::Add, 1, 1, nif::MESSAGE | nif::ICON, 0x55);
         assert_eq!(core.on_copydata(DW_NOTIFY_ICON, &b, raw()), 7);
         assert_eq!(relay.relayed().len(), 1);
         assert_eq!(core.shared.counters.snapshot().handler_panics, 1);
         // and the host goes on working
-        assert_eq!(core.on_copydata(DW_NOTIFY_ICON, &icon_block(Nim::Add, 2, 1, nif::MESSAGE, 0), raw()), 7);
+        assert_eq!(
+            core.on_copydata(
+                DW_NOTIFY_ICON,
+                &icon_block(Nim::Add, 2, 1, nif::MESSAGE, 0),
+                raw()
+            ),
+            7
+        );
     }
 
     #[test]
@@ -831,11 +1219,19 @@ mod tests {
             // (only the first entry triggers the nested one)
             if na.lock().is_none() {
                 *na.lock() = Some(0);
-                let v = inner.on_copydata(DW_NOTIFY_ICON, &icon_block(Nim::Add, 2, 2, nif::MESSAGE, 0), raw());
+                let v = inner.on_copydata(
+                    DW_NOTIFY_ICON,
+                    &icon_block(Nim::Add, 2, 2, nif::MESSAGE, 0),
+                    raw(),
+                );
                 *na.lock() = Some(v);
             }
         }));
-        let v = core.on_copydata(DW_NOTIFY_ICON, &icon_block(Nim::Add, 1, 1, nif::MESSAGE, 0), raw());
+        let v = core.on_copydata(
+            DW_NOTIFY_ICON,
+            &icon_block(Nim::Add, 1, 1, nif::MESSAGE, 0),
+            raw(),
+        );
         assert_eq!(v, 1);
         assert_eq!(*nested_answer.lock(), Some(1));
         assert_eq!(core.shared.snapshot().icons.len(), 2);
@@ -846,7 +1242,11 @@ mod tests {
     fn the_256_icon_bound_holds_and_the_message_still_goes_to_explorer() {
         let r = rig(Some(200), CoreConfig::default());
         for i in 0..300u32 {
-            r.core.on_copydata(DW_NOTIFY_ICON, &icon_block(Nim::Add, 1000 + i, 1, nif::MESSAGE, 0), raw());
+            r.core.on_copydata(
+                DW_NOTIFY_ICON,
+                &icon_block(Nim::Add, 1000 + i, 1, nif::MESSAGE, 0),
+                raw(),
+            );
         }
         assert_eq!(r.core.shared.snapshot().icons.len(), 256);
         assert_eq!(r.relay.relayed().len(), 300);
@@ -856,27 +1256,70 @@ mod tests {
     // ---- rectangles
 
     fn rect_query(hwnd: u32, uid: u32, message: i32) -> Vec<u8> {
-        let q = IconRectQuery { magic: 0x3475_3423, message, cb_size: 40, hwnd, uid, guid: WireGuid::default(), trailing_len: 0 };
+        let q = IconRectQuery {
+            magic: 0x3475_3423,
+            message,
+            cb_size: 40,
+            hwnd,
+            uid,
+            guid: WireGuid::default(),
+            trailing_len: 0,
+        };
         q.encode()
     }
 
     fn with_icon_at(cfg: CoreConfig) -> Rig {
         let r = rig(Some(200), cfg);
-        r.core.on_copydata(DW_NOTIFY_ICON, &icon_block(Nim::Add, 0x10, 3, nif::MESSAGE, 0), raw());
+        r.core.on_copydata(
+            DW_NOTIFY_ICON,
+            &icon_block(Nim::Add, 0x10, 3, nif::MESSAGE, 0),
+            raw(),
+        );
         let id = r.core.shared.snapshot().icons[0].id;
-        r.core.shared.set_icon_rects(&[(id, Rect { left: 2319, top: 1392, right: 2335, bottom: 1424 })]);
+        r.core.shared.set_icon_rects(&[(
+            id,
+            Rect {
+                left: 2319,
+                top: 1392,
+                right: 2335,
+                bottom: 1424,
+            },
+        )]);
         r
     }
 
     #[test]
     fn a_rectangle_query_is_answered_from_the_interfaces_rectangle_once_the_packing_is_known() {
-        let r = with_icon_at(CoreConfig { rect_packing: Some(RectPacking::Corners), ..Default::default() });
+        let r = with_icon_at(CoreConfig {
+            rect_packing: Some(RectPacking::Corners),
+            ..Default::default()
+        });
         let before = r.relay.relayed().len();
-        let first = r.core.on_copydata(DW_ICON_RECT, &rect_query(0x10, 3, 1), raw());
-        let second = r.core.on_copydata(DW_ICON_RECT, &rect_query(0x10, 3, 2), raw());
-        assert_eq!(r.relay.relayed().len(), before, "answered here, not passed on");
-        let rc = crate::tray_wire::rect::unpack_replies(RectPacking::Corners, first as u32, second as u32);
-        assert_eq!(rc, Rect { left: 2319, top: 1392, right: 2335, bottom: 1424 });
+        let first = r
+            .core
+            .on_copydata(DW_ICON_RECT, &rect_query(0x10, 3, 1), raw());
+        let second = r
+            .core
+            .on_copydata(DW_ICON_RECT, &rect_query(0x10, 3, 2), raw());
+        assert_eq!(
+            r.relay.relayed().len(),
+            before,
+            "answered here, not passed on"
+        );
+        let rc = crate::tray_wire::rect::unpack_replies(
+            RectPacking::Corners,
+            first as u32,
+            second as u32,
+        );
+        assert_eq!(
+            rc,
+            Rect {
+                left: 2319,
+                top: 1392,
+                right: 2335,
+                bottom: 1424
+            }
+        );
         assert_eq!(r.core.shared.counters.snapshot().rect_answered, 2);
     }
 
@@ -884,38 +1327,114 @@ mod tests {
     fn without_a_known_packing_or_a_known_place_the_query_goes_to_explorer() {
         let r = with_icon_at(CoreConfig::default());
         let before = r.relay.relayed().len();
-        r.core.on_copydata(DW_ICON_RECT, &rect_query(0x10, 3, 1), raw());
-        assert_eq!(r.relay.relayed().len(), before + 1, "packing unknown: Explorer answers");
-        let r = with_icon_at(CoreConfig { rect_packing: Some(RectPacking::Axes), ..Default::default() });
+        r.core
+            .on_copydata(DW_ICON_RECT, &rect_query(0x10, 3, 1), raw());
+        assert_eq!(
+            r.relay.relayed().len(),
+            before + 1,
+            "packing unknown: Explorer answers"
+        );
+        let r = with_icon_at(CoreConfig {
+            rect_packing: Some(RectPacking::Axes),
+            ..Default::default()
+        });
         let before = r.relay.relayed().len();
-        r.core.on_copydata(DW_ICON_RECT, &rect_query(0x99, 3, 1), raw());
-        r.core.on_copydata(DW_ICON_RECT, &rect_query(0x10, 3, 7), raw());
-        assert_eq!(r.relay.relayed().len(), before + 2, "an unknown icon and an unknown part are Explorer's");
+        r.core
+            .on_copydata(DW_ICON_RECT, &rect_query(0x99, 3, 1), raw());
+        r.core
+            .on_copydata(DW_ICON_RECT, &rect_query(0x10, 3, 7), raw());
+        assert_eq!(
+            r.relay.relayed().len(),
+            before + 2,
+            "an unknown icon and an unknown part are Explorer's"
+        );
         // an icon with no rectangle reported
         let (shared, _rx) = Shared::new();
-        let r2 = Core::new(Arc::new(shared), CoreConfig { rect_packing: Some(RectPacking::Axes), ..Default::default() }, Box::new(FakeRelay::new(None, Outcome::Posted)), Box::new(FakePixels::new()), Arc::new(FakeOwners::new()), Box::new(ManualClock::default()));
-        assert_eq!(r2.on_copydata(DW_ICON_RECT, &rect_query(0x10, 3, 1), raw()), 0, "no icon, nobody else: 0");
+        let r2 = Core::new(
+            Arc::new(shared),
+            CoreConfig {
+                rect_packing: Some(RectPacking::Axes),
+                ..Default::default()
+            },
+            Box::new(FakeRelay::new(None, Outcome::Posted)),
+            Box::new(FakePixels::new()),
+            Arc::new(FakeOwners::new()),
+            Box::new(ManualClock::default()),
+        );
+        assert_eq!(
+            r2.on_copydata(DW_ICON_RECT, &rect_query(0x10, 3, 1), raw()),
+            0,
+            "no icon, nobody else: 0"
+        );
     }
 
     #[test]
     fn a_new_icon_not_drawn_yet_is_answered_with_the_fallback_place() {
-        let r = rig(None, CoreConfig { rect_packing: Some(RectPacking::OriginSize), ..Default::default() });
-        r.core.shared.set_fallback_rect(Some(Rect { left: 1626, top: 1041, right: 1649, bottom: 1064 }));
-        r.core.on_copydata(DW_NOTIFY_ICON, &icon_block(Nim::Add, 0x10, 3, nif::MESSAGE, 0), raw());
-        let second = r.core.on_copydata(DW_ICON_RECT, &rect_query(0x10, 3, 2), raw());
-        let first = r.core.on_copydata(DW_ICON_RECT, &rect_query(0x10, 3, 1), raw());
-        let rc = crate::tray_wire::rect::unpack_replies(RectPacking::OriginSize, first as u32, second as u32);
-        assert_eq!(rc, Rect { left: 1626, top: 1041, right: 1649, bottom: 1064 });
-        assert_eq!(r.core.on_copydata(DW_ICON_RECT, &rect_query(0x99, 3, 1), raw()), 0, "an icon the tray does not hold gets no place");
+        let r = rig(
+            None,
+            CoreConfig {
+                rect_packing: Some(RectPacking::OriginSize),
+                ..Default::default()
+            },
+        );
+        r.core.shared.set_fallback_rect(Some(Rect {
+            left: 1626,
+            top: 1041,
+            right: 1649,
+            bottom: 1064,
+        }));
+        r.core.on_copydata(
+            DW_NOTIFY_ICON,
+            &icon_block(Nim::Add, 0x10, 3, nif::MESSAGE, 0),
+            raw(),
+        );
+        let second = r
+            .core
+            .on_copydata(DW_ICON_RECT, &rect_query(0x10, 3, 2), raw());
+        let first = r
+            .core
+            .on_copydata(DW_ICON_RECT, &rect_query(0x10, 3, 1), raw());
+        let rc = crate::tray_wire::rect::unpack_replies(
+            RectPacking::OriginSize,
+            first as u32,
+            second as u32,
+        );
+        assert_eq!(
+            rc,
+            Rect {
+                left: 1626,
+                top: 1041,
+                right: 1649,
+                bottom: 1064
+            }
+        );
+        assert_eq!(
+            r.core
+                .on_copydata(DW_ICON_RECT, &rect_query(0x99, 3, 1), raw()),
+            0,
+            "an icon the tray does not hold gets no place"
+        );
     }
 
     #[test]
     fn a_rectangle_beyond_sixteen_bits_is_left_to_explorer() {
-        let r = with_icon_at(CoreConfig { rect_packing: Some(RectPacking::Axes), ..Default::default() });
+        let r = with_icon_at(CoreConfig {
+            rect_packing: Some(RectPacking::Axes),
+            ..Default::default()
+        });
         let id = r.core.shared.snapshot().icons[0].id;
-        r.core.shared.set_icon_rects(&[(id, Rect { left: 40_000, top: 0, right: 40_016, bottom: 32 })]);
+        r.core.shared.set_icon_rects(&[(
+            id,
+            Rect {
+                left: 40_000,
+                top: 0,
+                right: 40_016,
+                bottom: 32,
+            },
+        )]);
         let before = r.relay.relayed().len();
-        r.core.on_copydata(DW_ICON_RECT, &rect_query(0x10, 3, 1), raw());
+        r.core
+            .on_copydata(DW_ICON_RECT, &rect_query(0x10, 3, 1), raw());
         assert_eq!(r.relay.relayed().len(), before + 1);
     }
 
@@ -923,17 +1442,35 @@ mod tests {
 
     #[test]
     fn log_only_reads_no_pixels_keeps_no_text_and_still_forwards() {
-        let r = rig(Some(200), CoreConfig { log_only: true, rect_packing: Some(RectPacking::Axes), ..Default::default() });
+        let r = rig(
+            Some(200),
+            CoreConfig {
+                log_only: true,
+                rect_packing: Some(RectPacking::Axes),
+                ..Default::default()
+            },
+        );
         r.pixels.set(0x77, 16, 16, 1);
         let mut d = data(1, 1, nif::MESSAGE | nif::ICON | nif::TIP | nif::INFO);
         d.icon = 0x77;
         d.tip = "a secret tooltip".into();
         d.info = "a secret balloon".into();
         d.info_title = "t".into();
-        assert_eq!(r.core.on_copydata(DW_NOTIFY_ICON, &block(&req(Nim::Add, d)), raw()), 1);
+        assert_eq!(
+            r.core
+                .on_copydata(DW_NOTIFY_ICON, &block(&req(Nim::Add, d)), raw()),
+            1
+        );
         assert!(r.pixels.reads().is_empty(), "no HICON is read");
-        assert!(r.core.shared.snapshot().icons.is_empty(), "the model stays empty");
-        assert_eq!(r.core.shared.icon_count(true), 1, "but the icons are counted");
+        assert!(
+            r.core.shared.snapshot().icons.is_empty(),
+            "the model stays empty"
+        );
+        assert_eq!(
+            r.core.shared.icon_count(true),
+            1,
+            "but the icons are counted"
+        );
         assert_eq!(r.relay.relayed().len(), 1);
         let c = r.core.shared.counters.snapshot();
         assert_eq!((c.adds, c.balloons), (1, 1));
@@ -941,19 +1478,40 @@ mod tests {
         assert!(!format!("{c:?}").contains("secret"));
         assert!(!c.summary().contains("secret"));
         // rectangle queries are not answered, clicks are off, the sweep does nothing
-        r.core.on_copydata(DW_ICON_RECT, &rect_query(1, 1, 1), raw());
+        r.core
+            .on_copydata(DW_ICON_RECT, &rect_query(1, 1, 1), raw());
         assert_eq!(r.relay.relayed().len(), 2);
-        assert_eq!(r.core.click(&ClickRequest { id: IconId(1), event: crate::tray_wire::click::HostEvent::LeftClick, cursor: Default::default(), icon_top_left: Default::default(), opts: Default::default() }), ClickOutcome::UnknownIcon);
+        assert_eq!(
+            r.core.click(&ClickRequest {
+                id: IconId(1),
+                event: crate::tray_wire::click::HostEvent::LeftClick,
+                cursor: Default::default(),
+                icon_top_left: Default::default(),
+                opts: Default::default()
+            }),
+            ClickOutcome::UnknownIcon
+        );
         assert_eq!(r.core.sweep(), 0);
     }
 
     #[test]
     fn log_only_with_no_tray_window_answers_by_the_keys_seen() {
-        let r = rig(None, CoreConfig { log_only: true, rect_packing: None, ..Default::default() });
+        let r = rig(
+            None,
+            CoreConfig {
+                log_only: true,
+                rect_packing: None,
+                ..Default::default()
+            },
+        );
         let add = icon_block(Nim::Add, 1, 1, nif::MESSAGE, 0);
         assert_eq!(r.core.on_copydata(DW_NOTIFY_ICON, &add, raw()), 1);
         assert_eq!(r.core.on_copydata(DW_NOTIFY_ICON, &add, raw()), 0);
-        assert_eq!(r.core.on_copydata(DW_NOTIFY_ICON, &icon_block(Nim::Delete, 1, 1, 0, 0), raw()), 1);
+        assert_eq!(
+            r.core
+                .on_copydata(DW_NOTIFY_ICON, &icon_block(Nim::Delete, 1, 1, 0, 0), raw()),
+            1
+        );
         assert_eq!(r.core.shared.icon_count(true), 0);
     }
 
@@ -966,7 +1524,13 @@ mod tests {
         let r = rig(Some(200), CoreConfig::default());
         let mut sent = 0usize;
         for round in 0..6000u32 {
-            let dw = [DW_NOTIFY_ICON, DW_NOTIFY_ICON, DW_APPBAR, DW_SERVICE_OBJECT, 9][rng.below(5) as usize];
+            let dw = [
+                DW_NOTIFY_ICON,
+                DW_NOTIFY_ICON,
+                DW_APPBAR,
+                DW_SERVICE_OBJECT,
+                9,
+            ][rng.below(5) as usize];
             let bytes = match round % 3 {
                 0 => {
                     let n = rng.below(1200) as usize;
@@ -987,7 +1551,11 @@ mod tests {
             };
             r.core.on_copydata(dw, &bytes, raw());
             sent += 1;
-            assert_eq!(r.relay.relayed().len(), sent, "round {round}: one pass-on per message");
+            assert_eq!(
+                r.relay.relayed().len(),
+                sent,
+                "round {round}: one pass-on per message"
+            );
         }
         assert!(r.core.shared.snapshot().icons.len() <= 256);
         assert_eq!(r.core.shared.counters.snapshot().handler_panics, 0);

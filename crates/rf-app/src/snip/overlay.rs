@@ -29,10 +29,22 @@ pub struct OverlayView {
 }
 
 impl OverlayView {
-    pub fn new(ix: usize, state: Entity<State>, image: Arc<RenderImage>, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        ix: usize,
+        state: Entity<State>,
+        image: Arc<RenderImage>,
+        cx: &mut Context<Self>,
+    ) -> Self {
         // every overlay redraws when the model changes (a drag that began on another monitor shows here too)
         let sub = cx.observe(&state, |_, _, cx| cx.notify());
-        OverlayView { ix, state, image, last: None, pointer: None, _sub: sub }
+        OverlayView {
+            ix,
+            state,
+            image,
+            last: None,
+            pointer: None,
+            _sub: sub,
+        }
     }
 
     /// The window is going: its picture leaves the toolkit's atlas now (a screen is tens of megabytes).
@@ -105,7 +117,12 @@ impl Render for OverlayView {
         let (w, h) = (f32::from(size.width), f32::from(size.height));
         let (m, target, limit, mode) = {
             let st = self.state.read(cx);
-            (st.model.monitors()[self.ix], st.model.highlight(), st.model.limit(), st.model.mode())
+            (
+                st.model.monitors()[self.ix],
+                st.model.highlight(),
+                st.model.limit(),
+                st.model.mode(),
+            )
         };
         let hole = target.map(|r| geom::to_local(&m, r));
         let dim: Hsla = hsla(0.0, 0.0, 0.0, DIM);
@@ -118,14 +135,39 @@ impl Render for OverlayView {
             .overflow_hidden()
             .bg(black())
             .cursor_crosshair()
-            .child(img(self.image.clone()).absolute().top_0().left_0().size_full().object_fit(ObjectFit::Fill));
+            .child(
+                img(self.image.clone())
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .size_full()
+                    .object_fit(ObjectFit::Fill),
+            );
         for (x, y, sw, sh) in plan::dim_strips(w, h, hole) {
-            root = root.child(div().absolute().left(px(x)).top(px(y)).w(px(sw)).h(px(sh)).bg(dim));
+            root = root.child(
+                div()
+                    .absolute()
+                    .left(px(x))
+                    .top(px(y))
+                    .w(px(sw))
+                    .h(px(sh))
+                    .bg(dim),
+            );
         }
         if let Some((x, y, hw, hh)) = hole.and_then(|r| plan::clip_to(r, w, h)) {
             // the outline: thicker in the window mode (it points at a thing) than around a region
-            let outline = div().absolute().left(px(x)).top(px(y)).w(px(hw)).h(px(hh)).border_color(accent());
-            root = root.child(if mode == model::Mode::Window { outline.border_4() } else { outline.border_1() });
+            let outline = div()
+                .absolute()
+                .left(px(x))
+                .top(px(y))
+                .w(px(hw))
+                .h(px(hh))
+                .border_color(accent());
+            root = root.child(if mode == model::Mode::Window {
+                outline.border_4()
+            } else {
+                outline.border_1()
+            });
         }
         if let Some(r) = target {
             // the label goes to the overlay that holds its corner
@@ -133,7 +175,14 @@ impl Render for OverlayView {
             let lw = (plan::label_width(text.chars().count()) * m.scale).round() as i32;
             let lh = (plan::LABEL_H * m.scale).round() as i32;
             let at = model::label_place(r, (lw, lh), &limit);
-            if self.state.read(cx).model.monitors().get(self.ix).is_some_and(|mm| mm.rect.contains(at.0, at.1)) {
+            if self
+                .state
+                .read(cx)
+                .model
+                .monitors()
+                .get(self.ix)
+                .is_some_and(|mm| mm.rect.contains(at.0, at.1))
+            {
                 let (lx, ly, ..) = geom::to_local(&m, Rect::new(at.0, at.1, at.0 + 1, at.1 + 1));
                 root = root.child(
                     div()
@@ -156,22 +205,33 @@ impl Render for OverlayView {
         if let Some(at) = self.pointer {
             root = root.children(cross_at(at));
         }
-        root.on_mouse_move(cx.listener(|this, ev: &MouseMoveEvent, _, cx| this.moved(ev.position, cx)))
-            .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
-                if !*hovered && this.pointer.take().is_some() {
-                    cx.notify();
-                }
-            }))
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|this, ev: &MouseDownEvent, _, cx| {
-                    this.pressed(ev.position, cx);
-                }),
-            )
-            .on_mouse_down(MouseButton::Right, cx.listener(|this, _: &MouseDownEvent, _, cx| this.cancelled(cx)))
-            .on_mouse_up(MouseButton::Left, cx.listener(|this, ev: &MouseUpEvent, _, cx| this.released(ev.position, cx)))
-            // (a drag is delivered to the window it began in, also when the button comes up beyond its edge)
-            .on_mouse_up_out(MouseButton::Left, cx.listener(|this, ev: &MouseUpEvent, _, cx| this.released(ev.position, cx)))
+        root.on_mouse_move(
+            cx.listener(|this, ev: &MouseMoveEvent, _, cx| this.moved(ev.position, cx)),
+        )
+        .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
+            if !*hovered && this.pointer.take().is_some() {
+                cx.notify();
+            }
+        }))
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(|this, ev: &MouseDownEvent, _, cx| {
+                this.pressed(ev.position, cx);
+            }),
+        )
+        .on_mouse_down(
+            MouseButton::Right,
+            cx.listener(|this, _: &MouseDownEvent, _, cx| this.cancelled(cx)),
+        )
+        .on_mouse_up(
+            MouseButton::Left,
+            cx.listener(|this, ev: &MouseUpEvent, _, cx| this.released(ev.position, cx)),
+        )
+        // (a drag is delivered to the window it began in, also when the button comes up beyond its edge)
+        .on_mouse_up_out(
+            MouseButton::Left,
+            cx.listener(|this, ev: &MouseUpEvent, _, cx| this.released(ev.position, cx)),
+        )
     }
 }
 
@@ -185,7 +245,15 @@ fn cross_at(at: Point<Pixels>) -> Vec<Div> {
     let (x, y) = (f32::from(at.x).round(), f32::from(at.y).round());
     let edge = hsla(0.0, 0.0, 0.0, 0.65);
     let line = hsla(0.0, 0.0, 1.0, 0.95);
-    let bar = |left: f32, top: f32, w: f32, h: f32, c: Hsla| div().absolute().left(px(left)).top(px(top)).w(px(w)).h(px(h)).bg(c);
+    let bar = |left: f32, top: f32, w: f32, h: f32, c: Hsla| {
+        div()
+            .absolute()
+            .left(px(left))
+            .top(px(top))
+            .w(px(w))
+            .h(px(h))
+            .bg(c)
+    };
     let a = CROSS_ARM;
     vec![
         bar(x - a - 1.0, y - 1.0, 2.0 * a + 3.0, 3.0, edge),

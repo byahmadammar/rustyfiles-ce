@@ -39,7 +39,10 @@ impl Discovery {
         let daemon = ServiceDaemon::new()?;
         let rx = daemon.browse(SERVICE)?;
         listen(rx, inner)?;
-        Ok(Discovery { daemon, registered: Mutex::new(None) })
+        Ok(Discovery {
+            daemon,
+            registered: Mutex::new(None),
+        })
     }
 
     /// Browses anew: the network is asked again at once (the daemon otherwise asks again only now and then). The thread of the
@@ -53,7 +56,15 @@ impl Discovery {
     /// Advertises this device (or stops, with `vis` None). An earlier advertisement is updated in place: unregistering it first sent
     /// a goodbye that the other devices act on a second later (RFC 6762's one-second grace), after the new announcement had arrived,
     /// and they dropped this device from their lists at every refresh and every change of visibility (seen on Windows and Mac).
-    pub fn advertise(&self, id: &str, name: &str, os: &str, port: u16, vis: Option<&str>, link: Option<&str>) -> anyhow::Result<()> {
+    pub fn advertise(
+        &self,
+        id: &str,
+        name: &str,
+        os: &str,
+        port: u16,
+        vis: Option<&str>,
+        link: Option<&str>,
+    ) -> anyhow::Result<()> {
         let mut reg = self.registered.lock().unwrap_or_else(|e| e.into_inner());
         let Some(vis) = vis else {
             if let Some(full) = reg.take() {
@@ -70,7 +81,8 @@ impl Discovery {
         if let Some(link) = link {
             props.insert("link".to_string(), link.to_string());
         }
-        let info = ServiceInfo::new(SERVICE, id, &format!("{id}.local."), "", port, props)?.enable_addr_auto();
+        let info = ServiceInfo::new(SERVICE, id, &format!("{id}.local."), "", port, props)?
+            .enable_addr_auto();
         let full = info.get_fullname().to_string();
         self.daemon.register(info)?;
         *reg = Some(full);
@@ -84,24 +96,26 @@ impl Discovery {
 }
 
 fn listen(rx: mdns_sd::Receiver<ServiceEvent>, inner: Weak<Inner>) -> anyhow::Result<()> {
-    std::thread::Builder::new().name("rf-nearby-mdns".into()).spawn(move || {
-        while let Ok(event) = rx.recv() {
-            let Some(inner) = inner.upgrade() else { break };
-            match event {
-                ServiceEvent::ServiceResolved(info) => {
-                    if let Some(seen) = parse(&info) {
-                        inner.peer_seen(seen);
+    std::thread::Builder::new()
+        .name("rf-nearby-mdns".into())
+        .spawn(move || {
+            while let Ok(event) = rx.recv() {
+                let Some(inner) = inner.upgrade() else { break };
+                match event {
+                    ServiceEvent::ServiceResolved(info) => {
+                        if let Some(seen) = parse(&info) {
+                            inner.peer_seen(seen);
+                        }
                     }
+                    ServiceEvent::ServiceRemoved(_, fullname) => {
+                        let id = fullname.split('.').next().unwrap_or_default().to_string();
+                        inner.peer_gone(&id);
+                    }
+                    ServiceEvent::SearchStopped(_) => break,
+                    _ => {}
                 }
-                ServiceEvent::ServiceRemoved(_, fullname) => {
-                    let id = fullname.split('.').next().unwrap_or_default().to_string();
-                    inner.peer_gone(&id);
-                }
-                ServiceEvent::SearchStopped(_) => break,
-                _ => {}
             }
-        }
-    })?;
+        })?;
     Ok(())
 }
 

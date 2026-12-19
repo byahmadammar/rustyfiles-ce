@@ -112,7 +112,17 @@ impl Plan {
     /// Nothing but the background colour.
     pub fn solid(target: Size) -> Plan {
         let all = Rect::from_size(0, 0, target.w, target.h);
-        Plan { target, src: Rect::default(), dst: Rect::default(), bars: if all.is_empty() { Vec::new() } else { vec![all] }, tile: None }
+        Plan {
+            target,
+            src: Rect::default(),
+            dst: Rect::default(),
+            bars: if all.is_empty() {
+                Vec::new()
+            } else {
+                vec![all]
+            },
+            tile: None,
+        }
     }
     pub fn has_picture(&self) -> bool {
         !self.dst.is_empty() || self.tile.is_some()
@@ -134,7 +144,11 @@ fn bars_around(outer: Size, inner: Rect) -> Vec<Rect> {
     let (w, h) = (outer.w as i32, outer.h as i32);
     let all = Rect::new(0, 0, w, h);
     if inner.is_empty() {
-        return if all.is_empty() { Vec::new() } else { vec![all] };
+        return if all.is_empty() {
+            Vec::new()
+        } else {
+            vec![all]
+        };
     }
     [
         Rect::new(0, 0, w, inner.top),
@@ -182,7 +196,13 @@ fn cover_crop(pw: i64, ph: i64, tw: i64, th: i64, top: (i64, i64)) -> Rect {
 /// * `picture`: the decoded picture's size in pixels.
 /// * `monitor`: the monitor's rectangle in virtual-screen coordinates, physical pixels.
 /// * `virtual_screen`: the bounding rectangle of all monitors (it matters for span and, with [`TileAnchor::VirtualScreen`], tile).
-pub fn plan(position: Position, picture: Size, monitor: Rect, virtual_screen: Rect, anchor: TileAnchor) -> Plan {
+pub fn plan(
+    position: Position,
+    picture: Size,
+    monitor: Rect,
+    virtual_screen: Rect,
+    anchor: TileAnchor,
+) -> Plan {
     let target = monitor.size();
     if picture.is_empty() || target.is_empty() {
         return Plan::solid(target);
@@ -192,7 +212,13 @@ pub fn plan(position: Position, picture: Size, monitor: Rect, virtual_screen: Re
     let whole_src = Rect::new(0, 0, pw as i32, ph as i32);
     let whole_dst = Rect::new(0, 0, mw as i32, mh as i32);
     match position {
-        Position::Stretch => Plan { target, src: whole_src, dst: whole_dst, bars: Vec::new(), tile: None },
+        Position::Stretch => Plan {
+            target,
+            src: whole_src,
+            dst: whole_dst,
+            bars: Vec::new(),
+            tile: None,
+        },
         Position::Center => {
             let (ox, oy) = ((mw - pw).div_euclid(2), (mh - ph).div_euclid(2));
             // a picture larger than the monitor loses its overhang on both sides, a smaller one is surrounded by bars
@@ -200,7 +226,13 @@ pub fn plan(position: Position, picture: Size, monitor: Rect, virtual_screen: Re
             let (sy, dy, h) = if oy >= 0 { (0, oy, ph) } else { (-oy, 0, mh) };
             let src = Rect::new(sx as i32, sy as i32, (sx + w) as i32, (sy + h) as i32);
             let dst = Rect::new(dx as i32, dy as i32, (dx + w) as i32, (dy + h) as i32);
-            Plan { target, src, dst, bars: bars_around(target, dst), tile: None }
+            Plan {
+                target,
+                src,
+                dst,
+                bars: bars_around(target, dst),
+                tile: None,
+            }
         }
         Position::Fit => {
             let (dw, dh) = if mw * ph <= mh * pw {
@@ -210,9 +242,21 @@ pub fn plan(position: Position, picture: Size, monitor: Rect, virtual_screen: Re
             };
             let (x, y) = ((mw - dw) / 2, (mh - dh) / 2);
             let dst = Rect::new(x as i32, y as i32, (x + dw) as i32, (y + dh) as i32);
-            Plan { target, src: whole_src, dst, bars: bars_around(target, dst), tile: None }
+            Plan {
+                target,
+                src: whole_src,
+                dst,
+                bars: bars_around(target, dst),
+                tile: None,
+            }
         }
-        Position::Fill => Plan { target, src: cover_crop(pw, ph, mw, mh, FILL_TOP), dst: whole_dst, bars: Vec::new(), tile: None },
+        Position::Fill => Plan {
+            target,
+            src: cover_crop(pw, ph, mw, mh, FILL_TOP),
+            dst: whole_dst,
+            bars: Vec::new(),
+            tile: None,
+        },
         Position::Tile => {
             let origin = |anchor_at: i32, pic: i64| -> i32 {
                 let r = (anchor_at as i64).rem_euclid(pic);
@@ -220,12 +264,24 @@ pub fn plan(position: Position, picture: Size, monitor: Rect, virtual_screen: Re
             };
             let tile = match anchor {
                 TileAnchor::Monitor => (0, 0),
-                TileAnchor::VirtualScreen => (origin(virtual_screen.left - monitor.left, pw), origin(virtual_screen.top - monitor.top, ph)),
+                TileAnchor::VirtualScreen => (
+                    origin(virtual_screen.left - monitor.left, pw),
+                    origin(virtual_screen.top - monitor.top, ph),
+                ),
             };
-            Plan { target, src: whole_src, dst: whole_dst, bars: Vec::new(), tile: Some(tile) }
+            Plan {
+                target,
+                src: whole_src,
+                dst: whole_dst,
+                bars: Vec::new(),
+                tile: Some(tile),
+            }
         }
         Position::Span => {
-            let (vw, vh) = (virtual_screen.width() as i64, virtual_screen.height() as i64);
+            let (vw, vh) = (
+                virtual_screen.width() as i64,
+                virtual_screen.height() as i64,
+            );
             if vw <= 0 || vh <= 0 || virtual_screen.intersect(&monitor) != monitor {
                 // the monitor is not inside the virtual screen it was given: nothing sensible to cut, treat the monitor alone
                 return plan(Position::Fill, picture, monitor, virtual_screen, anchor);
@@ -233,21 +289,43 @@ pub fn plan(position: Position, picture: Size, monitor: Rect, virtual_screen: Re
             let crop = cover_crop(pw, ph, vw, vh, SPAN_TOP);
             let (cw, ch) = (crop.width() as i64, crop.height() as i64);
             // each edge is rounded on its own, so neighbouring monitors meet without a gap or an overlap
-            let edge = |rel: i32, total: i64, len: i64, start: i32| start + mul_div_round(rel as i64, len, total) as i32;
-            let (rx0, rx1) = (monitor.left - virtual_screen.left, monitor.right - virtual_screen.left);
-            let (ry0, ry1) = (monitor.top - virtual_screen.top, monitor.bottom - virtual_screen.top);
+            let edge = |rel: i32, total: i64, len: i64, start: i32| {
+                start + mul_div_round(rel as i64, len, total) as i32
+            };
+            let (rx0, rx1) = (
+                monitor.left - virtual_screen.left,
+                monitor.right - virtual_screen.left,
+            );
+            let (ry0, ry1) = (
+                monitor.top - virtual_screen.top,
+                monitor.bottom - virtual_screen.top,
+            );
             let (x0, x1) = (edge(rx0, vw, cw, crop.left), edge(rx1, vw, cw, crop.left));
             let (y0, y1) = (edge(ry0, vh, ch, crop.top), edge(ry1, vh, ch, crop.top));
             let src = Rect::new(x0, y0, x1.max(x0 + 1), y1.max(y0 + 1));
-            Plan { target, src, dst: whole_dst, bars: Vec::new(), tile: None }
+            Plan {
+                target,
+                src,
+                dst: whole_dst,
+                bars: Vec::new(),
+                tile: None,
+            }
         }
     }
 }
 
 /// The plans for every monitor of a set (same order), sharing the virtual screen.
-pub fn plan_all(position: Position, picture: Size, monitors: &[Rect], anchor: TileAnchor) -> Vec<Plan> {
+pub fn plan_all(
+    position: Position,
+    picture: Size,
+    monitors: &[Rect],
+    anchor: TileAnchor,
+) -> Vec<Plan> {
     let v = super::geom::virtual_screen(monitors);
-    monitors.iter().map(|m| plan(position, picture, *m, v, anchor)).collect()
+    monitors
+        .iter()
+        .map(|m| plan(position, picture, *m, v, anchor))
+        .collect()
 }
 
 #[cfg(test)]
@@ -259,12 +337,25 @@ mod tests {
     const V: Rect = Rect::new(-1440, -560, 1920, 2000);
 
     fn one(position: Position, pw: u32, ph: u32, monitor: Rect) -> Plan {
-        plan(position, Size::new(pw, ph), monitor, monitor, TileAnchor::VirtualScreen)
+        plan(
+            position,
+            Size::new(pw, ph),
+            monitor,
+            monitor,
+            TileAnchor::VirtualScreen,
+        )
     }
 
     #[test]
     fn dwpos_numbers_and_registry_styles() {
-        for (n, p) in [(0, Position::Center), (1, Position::Tile), (2, Position::Stretch), (3, Position::Fit), (4, Position::Fill), (5, Position::Span)] {
+        for (n, p) in [
+            (0, Position::Center),
+            (1, Position::Tile),
+            (2, Position::Stretch),
+            (3, Position::Fit),
+            (4, Position::Fill),
+            (5, Position::Span),
+        ] {
             assert_eq!(Position::from_dwpos(n), Some(p));
             assert_eq!(p.to_dwpos(), n);
         }
@@ -293,9 +384,18 @@ mod tests {
         assert_eq!(p.dst, Rect::new(560, 240, 1360, 840));
         assert_eq!(
             p.bars,
-            vec![Rect::new(0, 0, 1920, 240), Rect::new(0, 840, 1920, 1080), Rect::new(0, 240, 560, 840), Rect::new(1360, 240, 1920, 840)]
+            vec![
+                Rect::new(0, 0, 1920, 240),
+                Rect::new(0, 840, 1920, 1080),
+                Rect::new(0, 240, 560, 840),
+                Rect::new(1360, 240, 1920, 840)
+            ]
         );
-        assert_eq!(p.scaled_size(), Size::new(800, 600), "centre does not scale");
+        assert_eq!(
+            p.scaled_size(),
+            Size::new(800, 600),
+            "centre does not scale"
+        );
     }
 
     #[test]
@@ -308,20 +408,29 @@ mod tests {
         let q = one(Position::Center, 3000, 600, LANDSCAPE);
         assert_eq!(q.src, Rect::new(540, 0, 2460, 600));
         assert_eq!(q.dst, Rect::new(0, 240, 1920, 840));
-        assert_eq!(q.bars, vec![Rect::new(0, 0, 1920, 240), Rect::new(0, 840, 1920, 1080)]);
+        assert_eq!(
+            q.bars,
+            vec![Rect::new(0, 0, 1920, 240), Rect::new(0, 840, 1920, 1080)]
+        );
     }
 
     #[test]
     fn center_with_an_odd_difference_puts_the_spare_pixel_right_and_below() {
         let p = one(Position::Center, 100, 100, Rect::new(0, 0, 101, 101));
         assert_eq!(p.dst, Rect::new(0, 0, 100, 100));
-        assert_eq!(p.bars, vec![Rect::new(0, 100, 101, 101), Rect::new(100, 0, 101, 100)]);
+        assert_eq!(
+            p.bars,
+            vec![Rect::new(0, 100, 101, 101), Rect::new(100, 0, 101, 100)]
+        );
     }
 
     #[test]
     fn stretch_uses_everything() {
         let p = one(Position::Stretch, 4000, 3000, LANDSCAPE);
-        assert_eq!((p.src, p.dst), (Rect::new(0, 0, 4000, 3000), Rect::new(0, 0, 1920, 1080)));
+        assert_eq!(
+            (p.src, p.dst),
+            (Rect::new(0, 0, 4000, 3000), Rect::new(0, 0, 1920, 1080))
+        );
         assert!(p.bars.is_empty() && p.tile.is_none());
     }
 
@@ -331,11 +440,17 @@ mod tests {
         let p = one(Position::Fit, 4000, 3000, LANDSCAPE);
         assert_eq!(p.src, Rect::new(0, 0, 4000, 3000));
         assert_eq!(p.dst, Rect::new(240, 0, 1680, 1080));
-        assert_eq!(p.bars, vec![Rect::new(0, 0, 240, 1080), Rect::new(1680, 0, 1920, 1080)]);
+        assert_eq!(
+            p.bars,
+            vec![Rect::new(0, 0, 240, 1080), Rect::new(1680, 0, 1920, 1080)]
+        );
         // 3:1 on 16:9: letterbox
         let q = one(Position::Fit, 3000, 1000, LANDSCAPE);
         assert_eq!(q.dst, Rect::new(0, 220, 1920, 860));
-        assert_eq!(q.bars, vec![Rect::new(0, 0, 1920, 220), Rect::new(0, 860, 1920, 1080)]);
+        assert_eq!(
+            q.bars,
+            vec![Rect::new(0, 0, 1920, 220), Rect::new(0, 860, 1920, 1080)]
+        );
         // a picture smaller than the monitor is enlarged: 100x100 on 200x100
         let r = one(Position::Fit, 100, 100, Rect::new(0, 0, 200, 100));
         assert_eq!(r.dst, Rect::new(50, 0, 150, 100));
@@ -353,7 +468,13 @@ mod tests {
         assert_eq!(p.dst, Rect::new(0, 0, 1920, 1080));
         // the measured case: the user's square picture on a 2560 x 1440 monitor. 3384 rows are shown, 877 of the other 2632 are cut
         // at the top; on the screen that is 373 px of 1120, which is what Explorer's own desktop shows
-        let u = plan(Position::Fill, Size::new(6016, 6016), Rect::new(0, 0, 2560, 1440), Rect::new(0, 0, 2560, 1440), TileAnchor::VirtualScreen);
+        let u = plan(
+            Position::Fill,
+            Size::new(6016, 6016),
+            Rect::new(0, 0, 2560, 1440),
+            Rect::new(0, 0, 2560, 1440),
+            TileAnchor::VirtualScreen,
+        );
         assert_eq!(u.src, Rect::new(0, 877, 6016, 4261));
         assert_eq!((u.src.top as f64 * 2560.0 / 6016.0).round() as i32, 373);
         // the portrait monitor takes a narrow middle slice (1687.5 rounds up to 1688)
@@ -383,9 +504,15 @@ mod tests {
         for left in [-1441, -1440, -7, 0, 99, 100, 101] {
             let m = Rect::new(left, 0, left + 500, 500);
             let v = Rect::new(-1440, 0, 1000, 500);
-            let (ox, _) = plan(Position::Tile, pic, m, v, TileAnchor::VirtualScreen).tile.unwrap();
+            let (ox, _) = plan(Position::Tile, pic, m, v, TileAnchor::VirtualScreen)
+                .tile
+                .unwrap();
             assert!((-99..=0).contains(&ox), "{left}: {ox}");
-            assert_eq!((m.left + ox - v.left).rem_euclid(100), 0, "tile edges line up with the virtual screen: {left}");
+            assert_eq!(
+                (m.left + ox - v.left).rem_euclid(100),
+                0,
+                "tile edges line up with the virtual screen: {left}"
+            );
         }
     }
 
@@ -417,14 +544,31 @@ mod tests {
     #[test]
     fn span_on_a_single_monitor_is_fill() {
         let pic = Size::new(4000, 3000);
-        let s = plan(Position::Span, pic, LANDSCAPE, LANDSCAPE, TileAnchor::VirtualScreen);
-        let f = plan(Position::Fill, pic, LANDSCAPE, LANDSCAPE, TileAnchor::VirtualScreen);
+        let s = plan(
+            Position::Span,
+            pic,
+            LANDSCAPE,
+            LANDSCAPE,
+            TileAnchor::VirtualScreen,
+        );
+        let f = plan(
+            Position::Fill,
+            pic,
+            LANDSCAPE,
+            LANDSCAPE,
+            TileAnchor::VirtualScreen,
+        );
         assert_eq!(s, f);
     }
 
     #[test]
     fn plan_all_shares_the_virtual_screen() {
-        let ps = plan_all(Position::Span, Size::new(6720, 5120), &[LANDSCAPE, PORTRAIT], TileAnchor::VirtualScreen);
+        let ps = plan_all(
+            Position::Span,
+            Size::new(6720, 5120),
+            &[LANDSCAPE, PORTRAIT],
+            TileAnchor::VirtualScreen,
+        );
         assert_eq!(ps[0].src, Rect::new(2880, 1120, 6720, 3280));
         assert_eq!(ps[1].src, Rect::new(0, 0, 2880, 5120));
     }
@@ -434,11 +578,30 @@ mod tests {
         let p = one(Position::Fill, 0, 0, LANDSCAPE);
         assert!(!p.has_picture());
         assert_eq!(p.bars, vec![Rect::new(0, 0, 1920, 1080)]);
-        let q = plan(Position::Fill, Size::new(10, 10), Rect::default(), V, TileAnchor::Monitor);
+        let q = plan(
+            Position::Fill,
+            Size::new(10, 10),
+            Rect::default(),
+            V,
+            TileAnchor::Monitor,
+        );
         assert!(q.bars.is_empty() && !q.has_picture());
         // a 1 x 1 picture is fine in every mode
-        for pos in [Position::Center, Position::Tile, Position::Stretch, Position::Fit, Position::Fill, Position::Span] {
-            let p = plan(pos, Size::new(1, 1), LANDSCAPE, V, TileAnchor::VirtualScreen);
+        for pos in [
+            Position::Center,
+            Position::Tile,
+            Position::Stretch,
+            Position::Fit,
+            Position::Fill,
+            Position::Span,
+        ] {
+            let p = plan(
+                pos,
+                Size::new(1, 1),
+                LANDSCAPE,
+                V,
+                TileAnchor::VirtualScreen,
+            );
             assert!(p.has_picture(), "{pos:?}");
         }
     }

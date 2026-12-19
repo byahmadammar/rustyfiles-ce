@@ -8,10 +8,12 @@
 //! meets the rectangle. One `EnumWindows` pass: well under a millisecond with a few dozen windows.
 
 use windows::Win32::Foundation::{HWND, LPARAM, RECT};
-use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute};
+use windows::Win32::Graphics::Dwm::{
+    DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute,
+};
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GW_OWNER, GWL_EXSTYLE, GetClassNameW, GetWindow, GetWindowLongPtrW, GetWindowThreadProcessId, IsIconic, IsWindowVisible,
-    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    EnumWindows, GW_OWNER, GWL_EXSTYLE, GetClassNameW, GetWindow, GetWindowLongPtrW,
+    GetWindowThreadProcessId, IsIconic, IsWindowVisible, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
 };
 use windows::core::BOOL;
 
@@ -24,7 +26,10 @@ pub fn meets(a: Rect, b: Rect) -> bool {
 
 /// The classes of the desktop's own windows, which cover the whole screen and are never "a window over the dock".
 fn is_desktop_class(class: &str) -> bool {
-    matches!(class, "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd")
+    matches!(
+        class,
+        "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd"
+    )
 }
 
 struct Walk<'a> {
@@ -38,7 +43,11 @@ pub fn window_over(areas: &[Rect]) -> bool {
     if areas.is_empty() {
         return false;
     }
-    let mut walk = Walk { areas, own_pid: std::process::id(), found: false };
+    let mut walk = Walk {
+        areas,
+        own_pid: std::process::id(),
+        found: false,
+    };
     // SAFETY: `walk` lives on this stack frame through EnumWindows, which calls back on this thread only.
     unsafe {
         let _ = EnumWindows(Some(each), LPARAM(&mut walk as *mut Walk<'_> as isize));
@@ -54,7 +63,9 @@ unsafe extern "system" fn each(h: HWND, lparam: LPARAM) -> BOOL {
             return BOOL(1);
         }
         let ex = GetWindowLongPtrW(h, GWL_EXSTYLE) as u32;
-        if ex & (WS_EX_TOOLWINDOW.0 | WS_EX_NOACTIVATE.0) != 0 || GetWindow(h, GW_OWNER).is_ok_and(|o| !o.is_invalid()) {
+        if ex & (WS_EX_TOOLWINDOW.0 | WS_EX_NOACTIVATE.0) != 0
+            || GetWindow(h, GW_OWNER).is_ok_and(|o| !o.is_invalid())
+        {
             return BOOL(1);
         }
         let mut pid = 0u32;
@@ -63,7 +74,12 @@ unsafe extern "system" fn each(h: HWND, lparam: LPARAM) -> BOOL {
             return BOOL(1);
         }
         let mut cloaked = 0u32;
-        let _ = DwmGetWindowAttribute(h, DWMWA_CLOAKED, &mut cloaked as *mut u32 as *mut _, size_of::<u32>() as u32);
+        let _ = DwmGetWindowAttribute(
+            h,
+            DWMWA_CLOAKED,
+            &mut cloaked as *mut u32 as *mut _,
+            size_of::<u32>() as u32,
+        );
         if cloaked != 0 {
             return BOOL(1);
         }
@@ -73,10 +89,22 @@ unsafe extern "system" fn each(h: HWND, lparam: LPARAM) -> BOOL {
             return BOOL(1);
         }
         let mut r = RECT::default();
-        if DwmGetWindowAttribute(h, DWMWA_EXTENDED_FRAME_BOUNDS, &mut r as *mut RECT as *mut _, size_of::<RECT>() as u32).is_err() {
+        if DwmGetWindowAttribute(
+            h,
+            DWMWA_EXTENDED_FRAME_BOUNDS,
+            &mut r as *mut RECT as *mut _,
+            size_of::<RECT>() as u32,
+        )
+        .is_err()
+        {
             return BOOL(1);
         }
-        let frame = Rect { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+        let frame = Rect {
+            left: r.left,
+            top: r.top,
+            right: r.right,
+            bottom: r.bottom,
+        };
         if walk.areas.iter().any(|a| meets(frame, *a)) {
             walk.found = true;
             // (stops the walk)
@@ -92,10 +120,48 @@ mod tests {
 
     #[test]
     fn rectangles_meet_only_when_they_share_area() {
-        let dock = Rect { left: 0, top: 1380, right: 2560, bottom: 1440 };
-        assert!(meets(Rect { left: 100, top: 100, right: 900, bottom: 1400 }, dock), "a window reaching into the dock's band");
-        assert!(!meets(Rect { left: 100, top: 100, right: 900, bottom: 1380 }, dock), "a window ending at its top edge");
-        assert!(!meets(Rect { left: 2560, top: 1300, right: 3000, bottom: 1440 }, dock), "a window on the next monitor");
+        let dock = Rect {
+            left: 0,
+            top: 1380,
+            right: 2560,
+            bottom: 1440,
+        };
+        assert!(
+            meets(
+                Rect {
+                    left: 100,
+                    top: 100,
+                    right: 900,
+                    bottom: 1400
+                },
+                dock
+            ),
+            "a window reaching into the dock's band"
+        );
+        assert!(
+            !meets(
+                Rect {
+                    left: 100,
+                    top: 100,
+                    right: 900,
+                    bottom: 1380
+                },
+                dock
+            ),
+            "a window ending at its top edge"
+        );
+        assert!(
+            !meets(
+                Rect {
+                    left: 2560,
+                    top: 1300,
+                    right: 3000,
+                    bottom: 1440
+                },
+                dock
+            ),
+            "a window on the next monitor"
+        );
         assert!(is_desktop_class("WorkerW") && !is_desktop_class("Chrome_WidgetWin_1"));
     }
 }

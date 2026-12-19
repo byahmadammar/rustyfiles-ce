@@ -5,11 +5,15 @@ use std::os::windows::fs::MetadataExt;
 use std::path::Path;
 
 use windows::Win32::Storage::FileSystem::{
-    CreateFileW, DecryptFileW, EncryptFileW, FILE_ATTRIBUTE_HIDDEN, FILE_ATTRIBUTE_READONLY, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAGS_AND_ATTRIBUTES,
-    FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, GetCompressedFileSizeW, GetDiskFreeSpaceW, GetVolumeInformationW, GetVolumePathNameW,
-    INVALID_FILE_SIZE, OPEN_EXISTING, SetFileAttributesW,
+    CreateFileW, DecryptFileW, EncryptFileW, FILE_ATTRIBUTE_HIDDEN, FILE_ATTRIBUTE_READONLY,
+    FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAGS_AND_ATTRIBUTES, FILE_SHARE_DELETE, FILE_SHARE_READ,
+    FILE_SHARE_WRITE, GetCompressedFileSizeW, GetDiskFreeSpaceW, GetVolumeInformationW,
+    GetVolumePathNameW, INVALID_FILE_SIZE, OPEN_EXISTING, SetFileAttributesW,
 };
-use windows::Win32::UI::Shell::{ASSOCF_INIT_IGNOREUNKNOWN, ASSOCSTR, ASSOCSTR_FRIENDLYAPPNAME, ASSOCSTR_FRIENDLYDOCNAME, AssocQueryStringW};
+use windows::Win32::UI::Shell::{
+    ASSOCF_INIT_IGNOREUNKNOWN, ASSOCSTR, ASSOCSTR_FRIENDLYAPPNAME, ASSOCSTR_FRIENDLYDOCNAME,
+    AssocQueryStringW,
+};
 use windows::core::{PCWSTR, PWSTR, w};
 
 use crate::wide::{from_wide, wide};
@@ -47,11 +51,22 @@ fn ms(t: std::io::Result<std::time::SystemTime>) -> i64 {
 pub fn keeping_access_time<T>(path: &Path, read: impl FnOnce() -> T) -> T {
     use std::os::windows::fs::OpenOptionsExt;
     // FILE_READ_ATTRIBUTES | FILE_WRITE_ATTRIBUTES, and backup semantics so that a folder opens too
-    let keeper = std::fs::OpenOptions::new().access_mode(0x80 | 0x100).share_mode(7).custom_flags(0x0200_0000).open(path).ok();
-    let before = keeper.as_ref().and_then(|f| f.metadata().ok()).and_then(|m| m.accessed().ok());
+    let keeper = std::fs::OpenOptions::new()
+        .access_mode(0x80 | 0x100)
+        .share_mode(7)
+        .custom_flags(0x0200_0000)
+        .open(path)
+        .ok();
+    let before = keeper
+        .as_ref()
+        .and_then(|f| f.metadata().ok())
+        .and_then(|m| m.accessed().ok());
     let out = read();
     if let (Some(f), Some(before)) = (keeper.as_ref(), before)
-        && f.metadata().ok().and_then(|m| m.accessed().ok()).is_some_and(|now| now != before)
+        && f.metadata()
+            .ok()
+            .and_then(|m| m.accessed().ok())
+            .is_some_and(|now| now != before)
     {
         let _ = f.set_times(std::fs::FileTimes::new().set_accessed(before));
     }
@@ -111,7 +126,16 @@ fn cluster_size(path: &Path) -> Option<u64> {
     }
     let w = wide(r);
     let (mut spc, mut bps, mut free, mut total) = (0u32, 0u32, 0u32, 0u32);
-    unsafe { GetDiskFreeSpaceW(PCWSTR(w.as_ptr()), Some(&mut spc), Some(&mut bps), Some(&mut free), Some(&mut total)) }.ok()?;
+    unsafe {
+        GetDiskFreeSpaceW(
+            PCWSTR(w.as_ptr()),
+            Some(&mut spc),
+            Some(&mut bps),
+            Some(&mut free),
+            Some(&mut total),
+        )
+    }
+    .ok()?;
     Some(spc as u64 * bps as u64)
 }
 
@@ -133,7 +157,16 @@ fn assoc_string(path: &Path, what: ASSOCSTR, verb: PCWSTR) -> Option<String> {
     let mut buf = [0u16; 1024];
     let mut len = buf.len() as u32;
     unsafe {
-        AssocQueryStringW(ASSOCF_INIT_IGNOREUNKNOWN, what, PCWSTR(ext.as_ptr()), verb, Some(PWSTR(buf.as_mut_ptr())), &mut len).ok().ok()?;
+        AssocQueryStringW(
+            ASSOCF_INIT_IGNOREUNKNOWN,
+            what,
+            PCWSTR(ext.as_ptr()),
+            verb,
+            Some(PWSTR(buf.as_mut_ptr())),
+            &mut len,
+        )
+        .ok()
+        .ok()?;
     }
     Some(from_wide(&buf)).filter(|s| !s.trim().is_empty())
 }
@@ -150,11 +183,21 @@ pub fn zone_blocked(path: &Path) -> bool {
     std::fs::read(zone_stream(path)).is_ok_and(|b| {
         // usually ANSI, sometimes UTF-16 (written by other tools)
         let text = if b.starts_with(&[0xff, 0xfe]) {
-            String::from_utf16_lossy(&b[2..].chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect::<Vec<_>>())
+            String::from_utf16_lossy(
+                &b[2..]
+                    .chunks_exact(2)
+                    .map(|c| u16::from_le_bytes([c[0], c[1]]))
+                    .collect::<Vec<_>>(),
+            )
         } else {
             String::from_utf8_lossy(&b).into_owned()
         };
-        text.lines().any(|l| l.trim().strip_prefix("ZoneId=").and_then(|v| v.trim().parse::<u32>().ok()).is_some_and(|z| z >= 3))
+        text.lines().any(|l| {
+            l.trim()
+                .strip_prefix("ZoneId=")
+                .and_then(|v| v.trim().parse::<u32>().ok())
+                .is_some_and(|z| z >= 3)
+        })
     })
 }
 
@@ -162,12 +205,22 @@ pub fn zone_blocked(path: &Path) -> bool {
 /// The unnamed stream, which is the file's own content, is left out. Empty on file systems
 /// without streams and for items that can't be read.
 pub fn streams(path: &Path) -> Vec<(String, u64)> {
-    use windows::Win32::Storage::FileSystem::{FindClose, FindFirstStreamW, FindNextStreamW, FindStreamInfoStandard, WIN32_FIND_STREAM_DATA};
+    use windows::Win32::Storage::FileSystem::{
+        FindClose, FindFirstStreamW, FindNextStreamW, FindStreamInfoStandard,
+        WIN32_FIND_STREAM_DATA,
+    };
     let mut out = Vec::new();
     let w = wide(path);
     let mut data = WIN32_FIND_STREAM_DATA::default();
     unsafe {
-        let Ok(h) = FindFirstStreamW(PCWSTR(w.as_ptr()), FindStreamInfoStandard, &mut data as *mut _ as *mut _, Some(0)) else { return out };
+        let Ok(h) = FindFirstStreamW(
+            PCWSTR(w.as_ptr()),
+            FindStreamInfoStandard,
+            &mut data as *mut _ as *mut _,
+            Some(0),
+        ) else {
+            return out;
+        };
         loop {
             // ":name:$DATA" (the unnamed one is "::$DATA")
             let raw = from_wide(&data.cStreamName);
@@ -195,7 +248,10 @@ fn stream_name(raw: &str) -> Option<&str> {
 /// streams (FAT32, exFAT) cannot carry the mark: an error, which the caller may ignore.
 pub fn mark_downloaded(path: &Path, from: &str) -> std::io::Result<()> {
     let from: String = from.chars().filter(|c| !c.is_control()).collect();
-    std::fs::write(zone_stream(path), format!("[ZoneTransfer]\r\nZoneId=3\r\nReferrerUrl={from}\r\n"))
+    std::fs::write(
+        zone_stream(path),
+        format!("[ZoneTransfer]\r\nZoneId=3\r\nReferrerUrl={from}\r\n"),
+    )
 }
 
 /// Removes the downloaded mark (the Zone.Identifier stream), as Explorer's "Unblock" does.
@@ -221,7 +277,8 @@ pub fn set_flags(path: &Path, readonly: Option<bool>, hidden: Option<bool>) -> s
         return Ok(());
     }
     let w = wide(path);
-    unsafe { SetFileAttributesW(PCWSTR(w.as_ptr()), FILE_FLAGS_AND_ATTRIBUTES(a)) }.map_err(|e| std::io::Error::from_raw_os_error(e.code().0 & 0xFFFF))
+    unsafe { SetFileAttributesW(PCWSTR(w.as_ptr()), FILE_FLAGS_AND_ATTRIBUTES(a)) }
+        .map_err(|e| std::io::Error::from_raw_os_error(e.code().0 & 0xFFFF))
 }
 
 pub const ARCHIVE: u32 = 0x20;
@@ -254,14 +311,20 @@ fn set_attrs_changed(path: &Path, set: u32, clear: u32) -> std::io::Result<bool>
     // SetFileAttributes refuses 0: "no attributes" is FILE_ATTRIBUTE_NORMAL
     let a = if a == 0 { 0x80 } else { a };
     let w = wide(path);
-    unsafe { SetFileAttributesW(PCWSTR(w.as_ptr()), FILE_FLAGS_AND_ATTRIBUTES(a)) }.map_err(os_err)?;
+    unsafe { SetFileAttributesW(PCWSTR(w.as_ptr()), FILE_FLAGS_AND_ATTRIBUTES(a)) }
+        .map_err(os_err)?;
     Ok(true)
 }
 
 /// `set_attrs` on the folder and everything under it (reparse points / junctions are changed themselves but
 /// not entered). Returns how many items changed; the first error stops. `cancel` is polled per item and ends
 /// the walk early with what was done so far.
-pub fn set_attrs_tree(dir: &Path, set: u32, clear: u32, cancel: &dyn Fn() -> bool) -> std::io::Result<usize> {
+pub fn set_attrs_tree(
+    dir: &Path,
+    set: u32,
+    clear: u32,
+    cancel: &dyn Fn() -> bool,
+) -> std::io::Result<usize> {
     let mut changed = 0usize;
     if cancel() {
         return Ok(0);
@@ -311,7 +374,18 @@ pub fn set_compressed(path: &Path, on: bool) -> std::io::Result<()> {
     .map_err(os_err)?;
     let fmt: u16 = if on { 1 } else { 0 }; // COMPRESSION_FORMAT_DEFAULT / COMPRESSION_FORMAT_NONE
     let mut ret = 0u32;
-    let r = unsafe { DeviceIoControl(h, FSCTL_SET_COMPRESSION, Some(&fmt as *const u16 as *const _), 2, None, 0, Some(&mut ret), None) };
+    let r = unsafe {
+        DeviceIoControl(
+            h,
+            FSCTL_SET_COMPRESSION,
+            Some(&fmt as *const u16 as *const _),
+            2,
+            None,
+            0,
+            Some(&mut ret),
+            None,
+        )
+    };
     let _ = unsafe { windows::Win32::Foundation::CloseHandle(h) };
     r.map_err(os_err)
 }
@@ -335,7 +409,18 @@ pub fn volume_caps(path: &Path) -> (bool, bool) {
         return (false, false);
     }
     let mut flags = 0u32;
-    if unsafe { GetVolumeInformationW(PCWSTR(root.as_ptr()), None, None, None, Some(&mut flags), None) }.is_err() {
+    if unsafe {
+        GetVolumeInformationW(
+            PCWSTR(root.as_ptr()),
+            None,
+            None,
+            None,
+            Some(&mut flags),
+            None,
+        )
+    }
+    .is_err()
+    {
         return (false, false);
     }
     (flags & 0x10 != 0, flags & 0x2_0000 != 0)
@@ -345,14 +430,24 @@ pub fn volume_caps(path: &Path) -> (bool, bool) {
 /// (REG_MULTI_SZ values holding `Path=...`). Case-insensitive; admin shares (ending in `$`) are ignored.
 /// None when not shared or the list is not readable.
 pub fn share_of(dir: &Path) -> Option<String> {
-    let key = windows_registry::LOCAL_MACHINE.open(r"SYSTEM\CurrentControlSet\Services\LanmanServer\Shares").ok()?;
-    let want = dir.to_string_lossy().trim_end_matches(['\\', '/']).to_lowercase();
+    let key = windows_registry::LOCAL_MACHINE
+        .open(r"SYSTEM\CurrentControlSet\Services\LanmanServer\Shares")
+        .ok()?;
+    let want = dir
+        .to_string_lossy()
+        .trim_end_matches(['\\', '/'])
+        .to_lowercase();
     for (name, _) in key.values().ok()? {
         if name.ends_with('$') {
             continue;
         }
-        let Ok(lines) = key.get_multi_string(&name) else { continue };
-        let path = lines.iter().find_map(|l| l.strip_prefix("Path=")).map(|p| p.trim_end_matches(['\\', '/']).to_lowercase());
+        let Ok(lines) = key.get_multi_string(&name) else {
+            continue;
+        };
+        let path = lines
+            .iter()
+            .find_map(|l| l.strip_prefix("Path="))
+            .map(|p| p.trim_end_matches(['\\', '/']).to_lowercase());
         if path.as_deref() == Some(want.as_str()) {
             let pc = std::env::var("COMPUTERNAME").unwrap_or_default();
             return Some(format!(r"\\{pc}\{name}"));
@@ -370,11 +465,21 @@ mod tests {
         let file = dir.join("x.txt");
         std::fs::write(&file, b"x").unwrap();
         let old = std::time::SystemTime::now() - std::time::Duration::from_secs(5 * 24 * 3600);
-        std::fs::File::options().write(true).open(&file).unwrap().set_times(std::fs::FileTimes::new().set_accessed(old)).unwrap();
+        std::fs::File::options()
+            .write(true)
+            .open(&file)
+            .unwrap()
+            .set_times(std::fs::FileTimes::new().set_accessed(old))
+            .unwrap();
         let was = std::fs::metadata(&file).unwrap().accessed().unwrap();
         // the stamp NTFS puts on a read, made by hand so the test does not depend on the volume's last-access setting
         let out = keeping_access_time(&file, || {
-            std::fs::File::options().write(true).open(&file).unwrap().set_times(std::fs::FileTimes::new().set_accessed(std::time::SystemTime::now())).unwrap();
+            std::fs::File::options()
+                .write(true)
+                .open(&file)
+                .unwrap()
+                .set_times(std::fs::FileTimes::new().set_accessed(std::time::SystemTime::now()))
+                .unwrap();
             7
         });
         assert_eq!(out, 7);
@@ -387,7 +492,10 @@ mod tests {
     /// A stream written to a file is listed with its size; the file's own content is not.
     #[test]
     fn named_streams_are_listed() {
-        assert_eq!(super::stream_name(":Zone.Identifier:$DATA"), Some("Zone.Identifier"));
+        assert_eq!(
+            super::stream_name(":Zone.Identifier:$DATA"),
+            Some("Zone.Identifier")
+        );
     }
 
     #[test]
@@ -472,7 +580,11 @@ mod tests {
         let p = std::env::temp_dir().join(format!("rf-zone-{}.exe", std::process::id()));
         std::fs::write(&p, b"MZ").unwrap();
         assert!(!super::zone_blocked(&p));
-        std::fs::write(super::zone_stream(&p), "[ZoneTransfer]\r\nZoneId=3\r\nHostUrl=https://example.com/\r\n").unwrap();
+        std::fs::write(
+            super::zone_stream(&p),
+            "[ZoneTransfer]\r\nZoneId=3\r\nHostUrl=https://example.com/\r\n",
+        )
+        .unwrap();
         assert!(super::zone_blocked(&p));
         super::unblock(&p).unwrap();
         assert!(!super::zone_blocked(&p));
@@ -514,13 +626,30 @@ mod tests {
         for p in [&f, &dir] {
             let (full, light) = (info(p).unwrap(), info_for_totals(p).unwrap());
             assert_eq!(
-                (light.is_dir, light.size, light.size_on_disk, light.attrs, light.created_ms, light.modified_ms),
-                (full.is_dir, full.size, full.size_on_disk, full.attrs, full.created_ms, full.modified_ms)
+                (
+                    light.is_dir,
+                    light.size,
+                    light.size_on_disk,
+                    light.attrs,
+                    light.created_ms,
+                    light.modified_ms
+                ),
+                (
+                    full.is_dir,
+                    full.size,
+                    full.size_on_disk,
+                    full.attrs,
+                    full.created_ms,
+                    full.modified_ms
+                )
             );
             assert_eq!((light.opens_with, light.type_name), (None, None));
         }
         let full = info(&f).unwrap();
-        assert_eq!((full.opens_with, full.type_name), (opens_with(&f), type_name(&f)));
+        assert_eq!(
+            (full.opens_with, full.type_name),
+            (opens_with(&f), type_name(&f))
+        );
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

@@ -86,7 +86,11 @@ pub fn at_position(position: u8) -> u16 {
 /// The value shown next to the slider: "%100" in Turkish, "100%" in English. A value between two whole percents is rounded.
 pub fn percent_text(permille: u16, turkish: bool) -> String {
     let percent = (u32::from(permille) + 5) / 10;
-    if turkish { format!("%{percent}") } else { format!("{percent}%") }
+    if turkish {
+        format!("%{percent}")
+    } else {
+        format!("{percent}%")
+    }
 }
 
 /// The widest the left island gets, dock units (the logo, a long search field and the weather; the number `size`'s 1366 test uses).
@@ -108,7 +112,10 @@ pub fn fit_to_width(permille: u16, work_width_logical: f32) -> u16 {
     if !work_width_logical.is_finite() || work_width_logical <= 0.0 {
         return permille;
     }
-    let right = RIGHT_BASE + tray_strip::strip_limit(work_width_logical) + 2.0 * tray_strip::SEP_GAP + tray_strip::SEP_W;
+    let right = RIGHT_BASE
+        + tray_strip::strip_limit(work_width_logical)
+        + 2.0 * tray_strip::SEP_GAP
+        + tray_strip::SEP_W;
     let needed = WIDEST_LEFT + right + 2.0 * layout::MARGIN_SIDE + layout::MIN_GAP;
     // (rounded down, then the layout's own pixel rounding has a pixel or two of play: a little under is what keeps the test exact)
     let room = (f64::from(work_width_logical) / f64::from(needed) * 1000.0 - 1.0).floor();
@@ -145,7 +152,11 @@ pub fn parse_message(line: &str) -> Option<Msg> {
         "1" => true,
         _ => return None,
     };
-    it.next().is_none().then_some(Msg { stamp, permille, released })
+    it.next().is_none().then_some(Msg {
+        stamp,
+        permille,
+        released,
+    })
 }
 
 /// The messages waiting to be sent. A step that is followed by anything is stale (the next message carries the newer value), so only
@@ -157,7 +168,9 @@ pub struct Outbox {
 
 impl Outbox {
     pub const fn new() -> Outbox {
-        Outbox { queue: VecDeque::new() }
+        Outbox {
+            queue: VecDeque::new(),
+        }
     }
 
     pub fn push(&mut self, m: Msg) {
@@ -232,12 +245,26 @@ impl Redo {
 
 /// Every step of a drag, at most once a frame. All of it is a few arithmetic results, three window moves and a redraw; nothing here waits
 /// for the disk, the shell or another program.
-pub const WHILE_DRAGGING: Redo = Redo { environment: true, windows: true, close_panels: true, tray_strip: true, reserved_band: false, icons: false };
+pub const WHILE_DRAGGING: Redo = Redo {
+    environment: true,
+    windows: true,
+    close_panels: true,
+    tray_strip: true,
+    reserved_band: false,
+    icons: false,
+};
 
 /// Once, when the slider is let go or has rested for [`IDLE`]. The band is deferred because changing it resizes other programs'
 /// windows (a drag would shake the whole desktop for every step); the icons because each step would ask the shell and the packages for
 /// every icon again at a size that is gone by the time the picture arrives.
-pub const AT_REST: Redo = Redo { environment: false, windows: false, close_panels: false, tray_strip: false, reserved_band: true, icons: true };
+pub const AT_REST: Redo = Redo {
+    environment: false,
+    windows: false,
+    close_panels: false,
+    tray_strip: false,
+    reserved_band: true,
+    icons: true,
+};
 
 /// A size that arrives from the settings file (a change made by hand, a reload when nothing was dragged): everything at once.
 pub const FROM_FILE: Redo = Redo {
@@ -321,7 +348,17 @@ impl Live {
     /// A dock that has laid itself out at `at` and done all its work for it.
     pub fn new(at: u16) -> Live {
         let at = clamp(at);
-        Live { stamp: 0, wanted: at, laid_at: at, dirty: false, last_layout: None, idle_at: None, last_msg: None, armed: None, recheck_asked: false }
+        Live {
+            stamp: 0,
+            wanted: at,
+            laid_at: at,
+            dirty: false,
+            last_layout: None,
+            idle_at: None,
+            last_msg: None,
+            armed: None,
+            recheck_asked: false,
+        }
     }
 
     /// The size the islands are laid out at now.
@@ -349,7 +386,10 @@ impl Live {
         if self.layout_due(now) {
             self.lay_out(now, &mut acts);
         }
-        Out { acts, wake: self.next_wake(now) }
+        Out {
+            acts,
+            wake: self.next_wake(now),
+        }
     }
 
     /// A timer asked for by an earlier [`Out::wake`] fired (it may have fired a little early or late; this is safe to call at any time).
@@ -365,12 +405,19 @@ impl Live {
             self.idle_at = None;
             self.settle(&mut acts);
         }
-        Out { acts, wake: self.next_wake(now) }
+        Out {
+            acts,
+            wake: self.next_wake(now),
+        }
     }
 
     /// The settings file was read and says `from_file`. While a slider is at work the file may hold an earlier step.
     pub fn file(&mut self, now: Instant, from_file: u16) -> File {
-        if let Some(since) = self.last_msg.map(|t| now.saturating_duration_since(t)).filter(|since| *since < HOLD) {
+        if let Some(since) = self
+            .last_msg
+            .map(|t| now.saturating_duration_since(t))
+            .filter(|since| *since < HOLD)
+        {
             // (the file may be the one that is right and the message that carried its value lost: look again when the hold is over)
             let recheck = (!self.recheck_asked).then(|| {
                 self.recheck_asked = true;
@@ -400,7 +447,10 @@ impl Live {
     }
 
     fn layout_due(&self, now: Instant) -> bool {
-        self.laid_at != self.wanted && self.last_layout.is_none_or(|t| now.saturating_duration_since(t) >= FRAME)
+        self.laid_at != self.wanted
+            && self
+                .last_layout
+                .is_none_or(|t| now.saturating_duration_since(t) >= FRAME)
     }
 
     fn lay_out(&mut self, now: Instant, acts: &mut Vec<Act>) {
@@ -434,7 +484,10 @@ impl Live {
             return None;
         }
         self.armed = Some(at);
-        Some(at.saturating_duration_since(now).max(Duration::from_millis(1)))
+        Some(
+            at.saturating_duration_since(now)
+                .max(Duration::from_millis(1)),
+        )
     }
 }
 
@@ -443,17 +496,28 @@ mod tests {
     use super::*;
 
     fn msg(stamp: u64, permille: u16, released: bool) -> Msg {
-        Msg { stamp, permille, released }
+        Msg {
+            stamp,
+            permille,
+            released,
+        }
     }
 
     // ---- the range and the readings
 
     #[test]
     fn the_range_the_step_and_the_default() {
-        assert_eq!((MIN, MAX, STEP, DEFAULT, POSITIONS), (500, 1500, 50, 1000, 20));
+        assert_eq!(
+            (MIN, MAX, STEP, DEFAULT, POSITIONS),
+            (500, 1500, 50, 1000, 20)
+        );
         assert_eq!(at_position(0), 500);
         assert_eq!(at_position(POSITIONS), 1500);
-        assert_eq!(at_position(10), DEFAULT, "the default is a step of the slider");
+        assert_eq!(
+            at_position(10),
+            DEFAULT,
+            "the default is a step of the slider"
+        );
         assert_eq!(at_position(200), 1500);
         for p in 0..=POSITIONS {
             assert_eq!(position_of(at_position(p)), p);
@@ -478,7 +542,11 @@ mod tests {
     fn numbers_load_as_numbers_and_what_is_outside_the_range_is_cut() {
         assert_eq!(from_number(1.0), 1000);
         assert_eq!(from_number(1.25), 1250);
-        assert_eq!(from_number(1.23), 1230, "a number between two steps is kept as it is");
+        assert_eq!(
+            from_number(1.23),
+            1230,
+            "a number between two steps is kept as it is"
+        );
         assert_eq!(from_number(0.5), 500);
         assert_eq!(from_number(0.75), 750);
         assert_eq!(from_number(1.5), 1500);
@@ -491,7 +559,11 @@ mod tests {
         assert_eq!(from_number(2.0), 1500);
         assert_eq!(from_number(1e300), 1500);
         assert_eq!(from_number(f64::INFINITY), 1500);
-        assert_eq!(from_number(f64::NAN), DEFAULT, "NaN is nothing to cut: the default");
+        assert_eq!(
+            from_number(f64::NAN),
+            DEFAULT,
+            "NaN is nothing to cut: the default"
+        );
     }
 
     #[test]
@@ -504,7 +576,12 @@ mod tests {
         assert_eq!(from_legacy_name("gigantic"), None);
         assert_eq!(from_legacy_name(""), None);
         // the numbers are the old DockSize factors
-        for (name, f) in [("small", 0.85f32), ("medium", 1.0), ("large", 1.2), ("xlarge", 1.4)] {
+        for (name, f) in [
+            ("small", 0.85f32),
+            ("medium", 1.0),
+            ("large", 1.2),
+            ("xlarge", 1.4),
+        ] {
             assert_eq!(factor(from_legacy_name(name).unwrap()), f, "{name}");
             assert_eq!(legacy_name(from_legacy_name(name).unwrap()), Some(name));
         }
@@ -528,17 +605,41 @@ mod tests {
 
     #[test]
     fn a_message_round_trips_and_a_wrong_line_is_nothing() {
-        for m in [msg(1, 750, false), msg(1731234567890, 1000, true), msg(u64::MAX, 1500, false)] {
+        for m in [
+            msg(1, 750, false),
+            msg(1731234567890, 1000, true),
+            msg(u64::MAX, 1500, false),
+        ] {
             assert_eq!(parse_message(&message(m)), Some(m));
         }
         assert_eq!(message(msg(7, 1250, true)), "size 7 1250 1");
         // a value outside the range is cut, not refused
-        assert_eq!(parse_message("size 5 3000 0").map(|m| m.permille), Some(1500));
+        assert_eq!(
+            parse_message("size 5 3000 0").map(|m| m.permille),
+            Some(1500)
+        );
         assert_eq!(parse_message("size 5 10 0").map(|m| m.permille), Some(500));
-        for bad in ["", "size", "size 5", "size 5 1000", "size 5 1000 2", "size x 1000 0", "size 5 -3 0", "size 5 1000 0 extra", "reload", "stop", "ping", "sizes 5 1000 0", "size 5 1e3 0"] {
+        for bad in [
+            "",
+            "size",
+            "size 5",
+            "size 5 1000",
+            "size 5 1000 2",
+            "size x 1000 0",
+            "size 5 -3 0",
+            "size 5 1000 0 extra",
+            "reload",
+            "stop",
+            "ping",
+            "sizes 5 1000 0",
+            "size 5 1e3 0",
+        ] {
             assert_eq!(parse_message(bad), None, "{bad:?}");
         }
-        assert_eq!(parse_message("  size  5  1000  0  ").map(|m| m.stamp), Some(5));
+        assert_eq!(
+            parse_message("  size  5  1000  0  ").map(|m| m.stamp),
+            Some(5)
+        );
     }
 
     #[test]
@@ -569,13 +670,47 @@ mod tests {
 
     #[test]
     fn while_dragging_the_band_and_the_icons_wait_and_at_rest_only_they_are_done() {
-        const { assert!(WHILE_DRAGGING.environment && WHILE_DRAGGING.windows && WHILE_DRAGGING.tray_strip && WHILE_DRAGGING.close_panels); }
-        const { assert!(!WHILE_DRAGGING.reserved_band, "the band resizes other programs' windows"); }
-        const { assert!(!WHILE_DRAGGING.icons, "icons asked for at a size that is gone when they arrive"); }
-        const { assert!(AT_REST.reserved_band && AT_REST.icons); }
-        const { assert!(!AT_REST.windows && !AT_REST.environment && !AT_REST.close_panels && !AT_REST.tray_strip, "nothing is laid out twice"); }
+        const {
+            assert!(
+                WHILE_DRAGGING.environment
+                    && WHILE_DRAGGING.windows
+                    && WHILE_DRAGGING.tray_strip
+                    && WHILE_DRAGGING.close_panels
+            );
+        }
+        const {
+            assert!(
+                !WHILE_DRAGGING.reserved_band,
+                "the band resizes other programs' windows"
+            );
+        }
+        const {
+            assert!(
+                !WHILE_DRAGGING.icons,
+                "icons asked for at a size that is gone when they arrive"
+            );
+        }
+        const {
+            assert!(AT_REST.reserved_band && AT_REST.icons);
+        }
+        const {
+            assert!(
+                !AT_REST.windows
+                    && !AT_REST.environment
+                    && !AT_REST.close_panels
+                    && !AT_REST.tray_strip,
+                "nothing is laid out twice"
+            );
+        }
         // together they are the whole of what a size from the file always redid, and every piece is done by exactly one of the two
-        let all = Redo { environment: true, windows: true, close_panels: true, tray_strip: true, reserved_band: true, icons: true };
+        let all = Redo {
+            environment: true,
+            windows: true,
+            close_panels: true,
+            tray_strip: true,
+            reserved_band: true,
+            icons: true,
+        };
         assert_eq!(FROM_FILE, all);
         for (d, r) in [
             (WHILE_DRAGGING.environment, AT_REST.environment),
@@ -585,7 +720,10 @@ mod tests {
             (WHILE_DRAGGING.reserved_band, AT_REST.reserved_band),
             (WHILE_DRAGGING.icons, AT_REST.icons),
         ] {
-            assert!(d != r, "a piece of work is done while dragging or at rest, not both and not neither");
+            assert!(
+                d != r,
+                "a piece of work is done while dragging or at rest, not both and not neither"
+            );
         }
         assert_eq!(Act::Layout(1000).redo(), WHILE_DRAGGING);
         assert_eq!(Act::Settle(1000).redo(), AT_REST);
@@ -606,14 +744,21 @@ mod tests {
         let (mut l, t0) = live();
         let out = l.message(t0, msg(1, 1100, false));
         assert_eq!(out.acts, vec![Act::Layout(1100)]);
-        assert_eq!(out.wake, Some(IDLE), "the rest check is the only thing to wait for");
+        assert_eq!(
+            out.wake,
+            Some(IDLE),
+            "the rest check is the only thing to wait for"
+        );
         assert_eq!(l.laid_at(), 1100);
     }
 
     #[test]
     fn steps_inside_one_frame_are_one_layout_with_the_newest_value() {
         let (mut l, t0) = live();
-        assert_eq!(l.message(t0, msg(1, 1100, false)).acts, vec![Act::Layout(1100)]);
+        assert_eq!(
+            l.message(t0, msg(1, 1100, false)).acts,
+            vec![Act::Layout(1100)]
+        );
         // five more steps in the next 10 ms: nothing laid out, the frame's end is asked for once
         let mut asked = 0;
         for (i, w) in [2u64, 4, 6, 8, 10].into_iter().enumerate() {
@@ -637,7 +782,11 @@ mod tests {
         assert_eq!(out.wake, Some(ms(13)));
         let early = l.tick(t0 + ms(10));
         assert!(early.acts.is_empty());
-        assert_eq!(early.wake, Some(ms(6)), "the same frame's end, asked for again");
+        assert_eq!(
+            early.wake,
+            Some(ms(6)),
+            "the same frame's end, asked for again"
+        );
         assert_eq!(l.tick(t0 + ms(16)).acts, vec![Act::Layout(1200)]);
     }
 
@@ -656,13 +805,20 @@ mod tests {
                 layouts += l.tick(now).acts.len();
             }
             let out = l.message(now, msg(stamp, 750 + (i as u16 % 16) * 50, false));
-            layouts += out.acts.iter().filter(|a| matches!(a, Act::Layout(_))).count();
+            layouts += out
+                .acts
+                .iter()
+                .filter(|a| matches!(a, Act::Layout(_)))
+                .count();
             if let Some(w) = out.wake {
                 due = Some(due.map_or(now + w, |d: Instant| d.min(now + w)));
             }
         }
         assert!(layouts <= 1000 / 16 + 2, "{layouts} layouts in 1000 ms");
-        assert!(layouts >= 1000 / 16 - 2, "{layouts}: the dock follows the slider, it does not freeze");
+        assert!(
+            layouts >= 1000 / 16 - 2,
+            "{layouts}: the dock follows the slider, it does not freeze"
+        );
     }
 
     #[test]
@@ -693,11 +849,24 @@ mod tests {
     fn a_drag_that_comes_back_to_where_it_began_still_settles() {
         // the icons asked for pictures at the sizes in between: the end of the drag asks again at the size it ended at
         let (mut l, t0) = live();
-        assert_eq!(l.message(t0, msg(1, 1300, false)).acts, vec![Act::Layout(1300)]);
-        assert_eq!(l.message(t0 + ms(40), msg(2, DEFAULT, false)).acts, vec![Act::Layout(DEFAULT)]);
-        assert_eq!(l.message(t0 + ms(80), msg(3, DEFAULT, true)).acts, vec![Act::Settle(DEFAULT)]);
+        assert_eq!(
+            l.message(t0, msg(1, 1300, false)).acts,
+            vec![Act::Layout(1300)]
+        );
+        assert_eq!(
+            l.message(t0 + ms(40), msg(2, DEFAULT, false)).acts,
+            vec![Act::Layout(DEFAULT)]
+        );
+        assert_eq!(
+            l.message(t0 + ms(80), msg(3, DEFAULT, true)).acts,
+            vec![Act::Settle(DEFAULT)]
+        );
         // and only once
-        assert!(l.message(t0 + ms(90), msg(4, DEFAULT, true)).acts.is_empty());
+        assert!(
+            l.message(t0 + ms(90), msg(4, DEFAULT, true))
+                .acts
+                .is_empty()
+        );
     }
 
     #[test]
@@ -756,11 +925,20 @@ mod tests {
     fn an_older_message_that_arrives_late_is_dropped() {
         let (mut l, t0) = live();
         l.message(t0, msg(10, 1200, false));
-        assert!(l.message(t0 + ms(1), msg(9, 800, false)).acts.is_empty(), "older");
-        assert!(l.message(t0 + ms(1), msg(10, 800, false)).acts.is_empty(), "the same stamp twice");
+        assert!(
+            l.message(t0 + ms(1), msg(9, 800, false)).acts.is_empty(),
+            "older"
+        );
+        assert!(
+            l.message(t0 + ms(1), msg(10, 800, false)).acts.is_empty(),
+            "the same stamp twice"
+        );
         // the release came first, then a step that was sent before it: the step must not undo the release
         let mut l = Live::new(DEFAULT);
-        assert_eq!(l.message(t0, msg(20, 1300, true)).acts, vec![Act::Layout(1300), Act::Settle(1300)]);
+        assert_eq!(
+            l.message(t0, msg(20, 1300, true)).acts,
+            vec![Act::Layout(1300), Act::Settle(1300)]
+        );
         let late = l.message(t0 + ms(1), msg(19, 1250, false));
         assert!(late.acts.is_empty() && late.wake.is_none());
         assert_eq!(l.laid_at(), 1300);
@@ -774,9 +952,15 @@ mod tests {
         assert!(matches!(l.file(t0 + ms(300), 1100), File::Keep { .. }));
         // and just after the release too (the file is saved a moment after it)
         l.message(t0 + ms(400), msg(2, 1200, true));
-        assert!(matches!(l.file(t0 + ms(400) + ms(1400), 1100), File::Keep { .. }));
+        assert!(matches!(
+            l.file(t0 + ms(400) + ms(1400), 1100),
+            File::Keep { .. }
+        ));
         // later the file is the truth again
-        assert_eq!(l.file(t0 + ms(400) + HOLD, 1100), File::Take { settle: false });
+        assert_eq!(
+            l.file(t0 + ms(400) + HOLD, 1100),
+            File::Take { settle: false }
+        );
         assert_eq!(l.laid_at(), 1100);
     }
 
@@ -798,7 +982,11 @@ mod tests {
         l.message(t0, msg(1, 1200, false));
         // no release, no rest check (the timers were lost) - a file read long after finds the sizes equal and the work pending
         assert_eq!(l.file(t0 + ms(5000), 1200), File::Take { settle: true });
-        assert_eq!(l.file(t0 + ms(5001), 1200), File::Take { settle: false }, "once");
+        assert_eq!(
+            l.file(t0 + ms(5001), 1200),
+            File::Take { settle: false },
+            "once"
+        );
     }
 
     #[test]
@@ -818,20 +1006,46 @@ mod tests {
         for width in [1024i32, 1280, 1366, 1440, 1920, 2560] {
             let work = Rect::new(0, 0, width, 720);
             let logical = width as f32;
-            let widest_right = RIGHT_BASE + tray_strip::strip_limit(logical) + 2.0 * tray_strip::SEP_GAP + tray_strip::SEP_W;
+            let widest_right = RIGHT_BASE
+                + tray_strip::strip_limit(logical)
+                + 2.0 * tray_strip::SEP_GAP
+                + tray_strip::SEP_W;
             for p in 0..=POSITIONS {
                 let fitted = fit_to_width(at_position(p), logical);
-                assert!(fitted <= at_position(p) && fitted >= MIN, "{width} px, position {p}");
+                assert!(
+                    fitted <= at_position(p) && fitted >= MIN,
+                    "{width} px, position {p}"
+                );
                 let u = unit(1.0, factor(fitted));
                 for icons in [4usize, 14] {
                     let middle = layout::middle_width(&vec![44.0; icons], 1);
-                    let i = layout::islands(work, u, Widths { left: WIDEST_LEFT, middle, right: widest_right });
-                    assert!(i.left.right + px(MIN_GAP, u) <= i.right.left, "{width} px, position {p} ({fitted}), {icons} icons: the side islands meet: {i:?}");
+                    let i = layout::islands(
+                        work,
+                        u,
+                        Widths {
+                            left: WIDEST_LEFT,
+                            middle,
+                            right: widest_right,
+                        },
+                    );
+                    assert!(
+                        i.left.right + px(MIN_GAP, u) <= i.right.left,
+                        "{width} px, position {p} ({fitted}), {icons} icons: the side islands meet: {i:?}"
+                    );
                     if i.middle.width() > 0 {
-                        assert!(i.left.right + px(MIN_GAP, u) <= i.middle.left, "{width} px, position {p}: {i:?}");
-                        assert!(i.middle.right + px(MIN_GAP, u) <= i.right.left, "{width} px, position {p}: {i:?}");
+                        assert!(
+                            i.left.right + px(MIN_GAP, u) <= i.middle.left,
+                            "{width} px, position {p}: {i:?}"
+                        );
+                        assert!(
+                            i.middle.right + px(MIN_GAP, u) <= i.right.left,
+                            "{width} px, position {p}: {i:?}"
+                        );
                     }
-                    assert!(work.covers(&i.left) && work.covers(&i.right) && work.covers(&i.middle), "{width} px, position {p}: inside the screen");
+                    assert!(
+                        work.covers(&i.left) && work.covers(&i.right) && work.covers(&i.middle),
+                        "{width} px, position {p}: inside the screen"
+                    );
                 }
             }
         }
@@ -863,14 +1077,28 @@ mod tests {
 
     #[test]
     fn what_a_redo_performs_is_listed_in_order_and_the_dock_runs_exactly_that() {
-        assert_eq!(WHILE_DRAGGING.steps(), vec![Step::Environment, Step::ClosePanels, Step::TrayStrip, Step::Windows]);
+        assert_eq!(
+            WHILE_DRAGGING.steps(),
+            vec![
+                Step::Environment,
+                Step::ClosePanels,
+                Step::TrayStrip,
+                Step::Windows
+            ]
+        );
         assert_eq!(AT_REST.steps(), vec![Step::ReservedBand, Step::Icons]);
         assert_eq!(FROM_FILE.steps().len(), 6);
         // the acts map to those lists (the dock performs `act.redo().steps()`)
         assert_eq!(Act::Layout(1100).redo().steps(), WHILE_DRAGGING.steps());
         assert_eq!(Act::Settle(1100).redo().steps(), AT_REST.steps());
         // a step of a drag never reaches the other programs' windows or the shell for icons
-        assert!(!Act::Layout(1100).redo().steps().iter().any(|s| matches!(s, Step::ReservedBand | Step::Icons)));
+        assert!(
+            !Act::Layout(1100)
+                .redo()
+                .steps()
+                .iter()
+                .any(|s| matches!(s, Step::ReservedBand | Step::Icons))
+        );
     }
 
     #[test]
@@ -915,13 +1143,24 @@ mod tests {
     fn a_clock_that_went_back_does_not_silence_the_slider() {
         let (mut l, t0) = live();
         // a settings window whose clock was far ahead
-        assert_eq!(l.message(t0, msg(5_000_000_000_000, 1200, true)).acts, vec![Act::Layout(1200), Act::Settle(1200)]);
+        assert_eq!(
+            l.message(t0, msg(5_000_000_000_000, 1200, true)).acts,
+            vec![Act::Layout(1200), Act::Settle(1200)]
+        );
         // the clock is put right and the next message is from a smaller stamp: it is taken, not dropped for ever
         let out = l.message(t0 + ms(30), msg(1_000_000_000_000, 1300, true));
         assert_eq!(out.acts, vec![Act::Layout(1300), Act::Settle(1300)]);
         // the messages that follow count from the new stamp, and an overtaken one is still dropped
-        assert!(l.message(t0 + ms(40), msg(1_000_000_000_000 - 3, 800, false)).acts.is_empty());
-        assert_eq!(l.message(t0 + ms(50), msg(1_000_000_000_001, 1400, false)).acts, vec![Act::Layout(1400)]);
+        assert!(
+            l.message(t0 + ms(40), msg(1_000_000_000_000 - 3, 800, false))
+                .acts
+                .is_empty()
+        );
+        assert_eq!(
+            l.message(t0 + ms(50), msg(1_000_000_000_001, 1400, false))
+                .acts,
+            vec![Act::Layout(1400)]
+        );
     }
 
     #[test]
@@ -929,13 +1168,21 @@ mod tests {
         let (mut l, t0) = live();
         l.message(t0, msg(1, 1200, false));
         // the file holds an earlier step (the release and the last step never arrived): kept, and a look is asked for at the hold's end
-        let File::Keep { recheck: Some(after) } = l.file(t0 + ms(400), 1100) else { panic!("a look at the file should be asked for") };
+        let File::Keep {
+            recheck: Some(after),
+        } = l.file(t0 + ms(400), 1100)
+        else {
+            panic!("a look at the file should be asked for")
+        };
         assert!(after >= HOLD - ms(400));
         // asked for once, however many reads land in the meantime
         assert_eq!(l.file(t0 + ms(500), 1100), File::Keep { recheck: None });
         // the look is made at the hold's end and the file is the truth again
         l.recheck_fired();
-        assert_eq!(l.file(t0 + ms(400) + after, 1250), File::Take { settle: false });
+        assert_eq!(
+            l.file(t0 + ms(400) + after, 1250),
+            File::Take { settle: false }
+        );
         assert_eq!(l.laid_at(), 1250);
     }
 

@@ -25,9 +25,12 @@ use windows::Win32::Graphics::Dwm::{DWMWA_EXCLUDED_FROM_PEEK, DwmSetWindowAttrib
 use windows::Win32::Graphics::Gdi::{BLACK_BRUSH, GetStockObject, HBRUSH};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, GW_HWNDPREV, GWL_EXSTYLE, GetClassNameW, GetWindow, GetWindowLongPtrW, HWND_TOP, IsWindowVisible, LWA_ALPHA, RegisterClassExW, SW_SHOWNOACTIVATE,
-    SWP_HIDEWINDOW, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SetLayeredWindowAttributes, SetWindowPos, ShowWindow, WINDOWPOS, WM_NCDESTROY, WM_SHOWWINDOW,
-    WM_WINDOWPOSCHANGING, WNDCLASSEXW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, GW_HWNDPREV, GWL_EXSTYLE, GetClassNameW,
+    GetWindow, GetWindowLongPtrW, HWND_TOP, IsWindowVisible, LWA_ALPHA, RegisterClassExW,
+    SW_SHOWNOACTIVATE, SWP_HIDEWINDOW, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE,
+    SWP_NOZORDER, SWP_SHOWWINDOW, SetLayeredWindowAttributes, SetWindowPos, ShowWindow, WINDOWPOS,
+    WM_NCDESTROY, WM_SHOWWINDOW, WM_WINDOWPOSCHANGING, WNDCLASSEXW, WS_EX_LAYERED,
+    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
 };
 use windows::core::{PCWSTR, w};
 
@@ -60,7 +63,11 @@ pub fn is_patch(hwnd: isize) -> bool {
 
 /// The rectangles of an owner's patches, as they were asked for (for the log and the live check).
 pub fn of(owner: isize) -> Vec<Rect> {
-    list().iter().filter(|p| p.owner == owner).map(|p| p.rect).collect()
+    list()
+        .iter()
+        .filter(|p| p.owner == owner)
+        .map(|p| p.rect)
+        .collect()
 }
 
 unsafe extern "system" fn patch_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
@@ -69,14 +76,21 @@ unsafe extern "system" fn patch_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARA
         WM_NCDESTROY => list().retain(|p| p.hwnd != key),
         // Who shows and hides a patch is worth a line (it happens when it is made, and when its owner is minimized and comes back):
         // `cause` 0 is a ShowWindow call, 1 the owner being minimized, 3 the owner coming back.
-        WM_SHOWWINDOW => log::info!("corner patch: {key:#x} {} (cause {})", if wp.0 != 0 { "is shown" } else { "is hidden" }, lp.0),
+        WM_SHOWWINDOW => log::info!(
+            "corner patch: {key:#x} {} (cause {})",
+            if wp.0 != 0 { "is shown" } else { "is hidden" },
+            lp.0
+        ),
         WM_WINDOWPOSCHANGING => {
             let pos = lp.0 as *const WINDOWPOS;
             // SAFETY: for this message `lParam` points at the WINDOWPOS the system is about to apply
             if let Some(pos) = unsafe { pos.as_ref() }
                 && pos.flags.0 & SWP_HIDEWINDOW.0 != 0
             {
-                log::info!("corner patch: {key:#x} is being hidden by a position change (flags {:#x})", pos.flags.0);
+                log::info!(
+                    "corner patch: {key:#x} is being hidden by a position change (flags {:#x})",
+                    pos.flags.0
+                );
             }
         }
         _ => {}
@@ -94,8 +108,14 @@ pub fn unchanged(have: &[Rect], want: &[Rect]) -> bool {
 /// none: a patch shown before its owner would stand above every program. Must run on the thread that owns `owner`. Cheap when
 /// nothing changed.
 pub fn set(owner: isize, rects: &[Rect]) {
-    let old: Vec<Patch> = list().iter().filter(|p| p.owner == owner).copied().collect();
-    let shown = crate::window::exists(owner) && super::cover::is_ours(owner) && unsafe { IsWindowVisible(hwnd_of(owner)) }.as_bool();
+    let old: Vec<Patch> = list()
+        .iter()
+        .filter(|p| p.owner == owner)
+        .copied()
+        .collect();
+    let shown = crate::window::exists(owner)
+        && super::cover::is_ours(owner)
+        && unsafe { IsWindowVisible(hwnd_of(owner)) }.as_bool();
     let want: &[Rect] = if shown { rects } else { &[] };
     if unchanged(&old.iter().map(|p| p.rect).collect::<Vec<_>>(), want) {
         return;
@@ -106,7 +126,11 @@ pub fn set(owner: isize, rects: &[Rect]) {
     }
     for r in want {
         if let Some(hwnd) = create(owner, *r) {
-            list().push(Patch { owner, hwnd, rect: *r });
+            list().push(Patch {
+                owner,
+                hwnd,
+                rect: *r,
+            });
         }
     }
     log::debug!("corner patch: {owner:#x} has {} patch(es)", of(owner).len());
@@ -129,7 +153,20 @@ fn create(owner: isize, r: Rect) -> Option<isize> {
             RegisterClassExW(&wc);
         });
         let ex = WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
-        let h = match CreateWindowExW(ex, CLASS, w!(""), WS_POPUP, r.left, r.top, r.width().max(1), r.height().max(1), Some(hwnd_of(owner)), None, Some(hinst.into()), None) {
+        let h = match CreateWindowExW(
+            ex,
+            CLASS,
+            w!(""),
+            WS_POPUP,
+            r.left,
+            r.top,
+            r.width().max(1),
+            r.height().max(1),
+            Some(hwnd_of(owner)),
+            None,
+            Some(hinst.into()),
+            None,
+        ) {
             Ok(h) => h,
             Err(e) => {
                 log::warn!("corner patch: a patch for {owner:#x} could not be made: {e}");
@@ -138,11 +175,18 @@ fn create(owner: isize, r: Rect) -> Option<isize> {
         };
         let _ = SetLayeredWindowAttributes(h, COLORREF(0), 255, LWA_ALPHA);
         let on: u32 = 1;
-        let _ = DwmSetWindowAttribute(h, DWMWA_EXCLUDED_FROM_PEEK, &on as *const u32 as *const _, size_of::<u32>() as u32);
+        let _ = DwmSetWindowAttribute(
+            h,
+            DWMWA_EXCLUDED_FROM_PEEK,
+            &on as *const u32 as *const _,
+            size_of::<u32>() as u32,
+        );
         // Shown directly above its owner: under the window that stands above the owner now. (Behind a topmost window would make the
         // patch topmost; a topmost window above the owner means the owner is the first ordinary window, and the top of the ordinary
         // windows is then the place.)
-        let above = GetWindow(hwnd_of(owner), GW_HWNDPREV).ok().filter(|p| !p.0.is_null());
+        let above = GetWindow(hwnd_of(owner), GW_HWNDPREV)
+            .ok()
+            .filter(|p| !p.0.is_null());
         let after = match above {
             Some(p) if GetWindowLongPtrW(p, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST.0 == 0 => p,
             _ => HWND_TOP,
@@ -151,16 +195,44 @@ fn create(owner: isize, r: Rect) -> Option<isize> {
         // TWO STEPS: the place first, the show afterwards. Asked for in one call (the place together with SWP_SHOWWINDOW) a patch
         // came back placed and NOT shown, with no error (seen live, 2026-11-13: both patches of the main monitor on one start, one
         // of them on the next); shown on its own it is on the screen every time.
-        if let Err(e) = SetWindowPos(h, Some(after), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER) {
+        if let Err(e) = SetWindowPos(
+            h,
+            Some(after),
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER,
+        ) {
             let mut name = [0u16; 64];
             let n = GetClassNameW(after, &mut name).max(0) as usize;
-            log::warn!("corner patch: {key:#x} could not be put under {:#x} ({}): {e}", after.0 as isize, String::from_utf16_lossy(&name[..n]));
+            log::warn!(
+                "corner patch: {key:#x} could not be put under {:#x} ({}): {e}",
+                after.0 as isize,
+                String::from_utf16_lossy(&name[..n])
+            );
         }
-        let _ = SetWindowPos(h, None, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_SHOWWINDOW);
+        let _ = SetWindowPos(
+            h,
+            None,
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE
+                | SWP_NOSIZE
+                | SWP_NOZORDER
+                | SWP_NOACTIVATE
+                | SWP_NOOWNERZORDER
+                | SWP_SHOWWINDOW,
+        );
         if !IsWindowVisible(h).as_bool() {
             // (a patch that is not on the screen is the line of wallpaper it is for)
             let _ = ShowWindow(h, SW_SHOWNOACTIVATE);
-            log::warn!("corner patch: {key:#x} was not shown by its placement; asked again: {}", IsWindowVisible(h).as_bool());
+            log::warn!(
+                "corner patch: {key:#x} was not shown by its placement; asked again: {}",
+                IsWindowVisible(h).as_bool()
+            );
         }
         Some(key)
     }
@@ -172,12 +244,21 @@ mod tests {
 
     #[test]
     fn the_same_rectangles_in_the_same_order_are_left_alone() {
-        let (a, b) = (Rect::new(0, 1439, 9, 1440), Rect::new(2551, 1439, 2560, 1440));
+        let (a, b) = (
+            Rect::new(0, 1439, 9, 1440),
+            Rect::new(2551, 1439, 2560, 1440),
+        );
         assert!(unchanged(&[], &[]));
         assert!(unchanged(&[a, b], &[a, b]));
-        assert!(!unchanged(&[a, b], &[a]), "a corner went (the radius is 0 now)");
+        assert!(
+            !unchanged(&[a, b], &[a]),
+            "a corner went (the radius is 0 now)"
+        );
         assert!(!unchanged(&[], &[a, b]), "the first time");
-        assert!(!unchanged(&[a, b], &[a, Rect::new(2546, 1439, 2560, 1440)]), "another radius");
+        assert!(
+            !unchanged(&[a, b], &[a, Rect::new(2546, 1439, 2560, 1440)]),
+            "another radius"
+        );
     }
 
     #[test]

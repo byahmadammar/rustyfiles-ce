@@ -41,8 +41,14 @@ pub struct IconBitmap {
 impl IconBitmap {
     /// `None` when the size is zero, beyond [`MAX_ICON_PX`], or does not match the data.
     pub fn new(width: u32, height: u32, bgra: Vec<u8>) -> Option<IconBitmap> {
-        let ok = (1..=MAX_ICON_PX).contains(&width) && (1..=MAX_ICON_PX).contains(&height) && bgra.len() == (width * height * 4) as usize;
-        ok.then_some(IconBitmap { width, height, bgra })
+        let ok = (1..=MAX_ICON_PX).contains(&width)
+            && (1..=MAX_ICON_PX).contains(&height)
+            && bgra.len() == (width * height * 4) as usize;
+        ok.then_some(IconBitmap {
+            width,
+            height,
+            bgra,
+        })
     }
 }
 
@@ -272,13 +278,19 @@ impl TrayModel {
     /// An icon by the key a rectangle query names (GUID, or window and id).
     pub fn find_query(&self, key: &IconKey) -> Option<&TrayIcon> {
         match key {
-            IconKey::Guid(g) => self.icons.iter().find(|i| matches!(i.key, IconKey::Guid(k) if k == *g)),
+            IconKey::Guid(g) => self
+                .icons
+                .iter()
+                .find(|i| matches!(i.key, IconKey::Guid(k) if k == *g)),
             IconKey::Wnd { hwnd, uid } => self.find_wnd(*hwnd, *uid),
         }
     }
 
     pub fn snapshot(&self) -> Snapshot {
-        Snapshot { generation: self.generation, icons: self.icons.clone() }
+        Snapshot {
+            generation: self.generation,
+            icons: self.icons.clone(),
+        }
     }
 
     fn bump(&mut self) -> u64 {
@@ -288,7 +300,9 @@ impl TrayModel {
 
     /// Removes an icon (it was deleted, or its owner is gone). False when there was none.
     pub fn remove(&mut self, id: IconId) -> bool {
-        let Some(at) = self.icons.iter().position(|i| i.id == id) else { return false };
+        let Some(at) = self.icons.iter().position(|i| i.id == id) else {
+            return false;
+        };
         self.icons.remove(at);
         self.bump();
         true
@@ -299,9 +313,16 @@ impl TrayModel {
         let d = &req.data;
         let key = d.key();
         let pos = self.icons.iter().position(|i| i.key == key);
-        let outcome = |answer, note, events: Vec<TrayEvent>, removed| ApplyOutcome { answer, events, note, removed };
+        let outcome = |answer, note, events: Vec<TrayEvent>, removed| ApplyOutcome {
+            answer,
+            events,
+            note,
+            removed,
+        };
         // a modify that carries everything an add carries, for an icon Explorer has and we never saw added, is the add we missed
-        let adopting = req.message == Nim::Modify && pos.is_none() && super::adopt::modify_as_add(req, &prep).is_ok();
+        let adopting = req.message == Nim::Modify
+            && pos.is_none()
+            && super::adopt::modify_as_add(req, &prep).is_ok();
         let message = if adopting { Nim::Add } else { req.message };
         match message {
             Nim::Add => {
@@ -398,7 +419,9 @@ impl TrayModel {
                 outcome(fresh, note, events, None)
             }
             Nim::Modify => {
-                let Some(at) = pos else { return outcome(false, ApplyNote::ModifyUnknown, vec![], None) };
+                let Some(at) = pos else {
+                    return outcome(false, ApplyNote::ModifyUnknown, vec![], None);
+                };
                 let (changes, new_balloon) = self.merge(at, req, prep);
                 let id = self.icons[at].id;
                 let mut events = Vec::new();
@@ -415,7 +438,12 @@ impl TrayModel {
                     let id = self.icons[at].id;
                     self.icons.remove(at);
                     self.bump();
-                    outcome(true, ApplyNote::Deleted, vec![TrayEvent::Removed(id)], Some(id))
+                    outcome(
+                        true,
+                        ApplyNote::Deleted,
+                        vec![TrayEvent::Removed(id)],
+                        Some(id),
+                    )
                 }
                 None => {
                     self.pending_versions.remove(&key);
@@ -428,7 +456,8 @@ impl TrayModel {
                     if pos.is_none()
                         && prep.explorer_accepted == Some(true)
                         && let Some(v) = d.requested_version()
-                        && (self.pending_versions.len() < MAX_ICONS || self.pending_versions.contains_key(&key))
+                        && (self.pending_versions.len() < MAX_ICONS
+                            || self.pending_versions.contains_key(&key))
                     {
                         self.pending_versions.insert(key, v);
                     }
@@ -440,7 +469,10 @@ impl TrayModel {
                     self.icons[at].version = v;
                     let g = self.bump();
                     self.icons[at].generation = g;
-                    events.push(TrayEvent::Changed(self.icons[at].id, Changes(Changes::VERSION)));
+                    events.push(TrayEvent::Changed(
+                        self.icons[at].id,
+                        Changes(Changes::VERSION),
+                    ));
                 }
                 outcome(true, ApplyNote::VersionSet, events, None)
             }
@@ -530,7 +562,10 @@ impl TrayModel {
 
     /// `(id, window, owner pid)` of every icon, for the sweep that looks for owners that are gone.
     pub fn owners(&self) -> Vec<(IconId, isize, u32)> {
-        self.icons.iter().map(|i| (i.id, i.hwnd_handle(), i.owner_pid)).collect()
+        self.icons
+            .iter()
+            .map(|i| (i.id, i.hwnd_handle(), i.owner_pid))
+            .collect()
     }
 }
 
@@ -546,7 +581,10 @@ impl TrayIcon {
     pub fn stable_key(&self) -> StableKey {
         match self.key {
             IconKey::Guid(g) => StableKey::Guid(g),
-            IconKey::Wnd { uid, .. } => StableKey::ExeUid { exe: self.owner_exe.to_ascii_lowercase(), uid },
+            IconKey::Wnd { uid, .. } => StableKey::ExeUid {
+                exe: self.owner_exe.to_ascii_lowercase(),
+                uid,
+            },
         }
     }
 }
@@ -554,7 +592,7 @@ impl TrayIcon {
 #[cfg(test)]
 pub(crate) mod test_util {
     use super::*;
-    use crate::tray_wire::notify::{NotifyIconData, DataTier, nif};
+    use crate::tray_wire::notify::{DataTier, NotifyIconData, nif};
 
     pub fn data(hwnd: u32, uid: u32, flags: u32) -> NotifyIconData {
         NotifyIconData {
@@ -578,7 +616,12 @@ pub(crate) mod test_util {
     }
 
     pub fn req(m: Nim, d: NotifyIconData) -> NotifyIconRequest {
-        NotifyIconRequest { message: m, data: d, trailing_len: 0, trailing_word: None }
+        NotifyIconRequest {
+            message: m,
+            data: d,
+            trailing_len: 0,
+            trailing_word: None,
+        }
     }
 
     pub fn add(hwnd: u32, uid: u32) -> NotifyIconRequest {
@@ -613,7 +656,10 @@ mod tests {
         assert_eq!(o.note, ApplyNote::ReAdded);
         assert_eq!(m.len(), 1);
         // modify known / unknown
-        assert!(m.apply(&req(Nim::Modify, data(1, 1, nif::TIP)), none()).answer);
+        assert!(
+            m.apply(&req(Nim::Modify, data(1, 1, nif::TIP)), none())
+                .answer
+        );
         let o = m.apply(&req(Nim::Modify, data(9, 9, nif::TIP)), none());
         assert!(!o.answer);
         assert_eq!(o.note, ApplyNote::ModifyUnknown);
@@ -634,7 +680,15 @@ mod tests {
     fn set_version_takes_only_0_3_4_on_a_known_icon() {
         let mut m = TrayModel::new();
         m.apply(&add(1, 1), none());
-        for (v, ok) in [(4u32, true), (3, true), (0, true), (1, false), (2, false), (5, false), (99, false)] {
+        for (v, ok) in [
+            (4u32, true),
+            (3, true),
+            (0, true),
+            (1, false),
+            (2, false),
+            (5, false),
+            (99, false),
+        ] {
             let mut d = data(1, 1, 0);
             d.timeout_or_version = v;
             let o = m.apply(&req(Nim::SetVersion, d), none());
@@ -664,8 +718,14 @@ mod tests {
         m.apply(&req(Nim::SetVersion, d), none());
         assert_eq!(m.icons()[0].version, IconVersion::V4);
         let o = m.apply(&add(1, 1), none());
-        assert_eq!(m.icons()[0].version, IconVersion::V0, "Windows forgets the version at every add");
-        assert!(matches!(o.events.as_slice(), [TrayEvent::Changed(_, c)] if c.has(Changes::VERSION)));
+        assert_eq!(
+            m.icons()[0].version,
+            IconVersion::V0,
+            "Windows forgets the version at every add"
+        );
+        assert!(
+            matches!(o.events.as_slice(), [TrayEvent::Changed(_, c)] if c.has(Changes::VERSION))
+        );
     }
 
     #[test]
@@ -678,7 +738,13 @@ mod tests {
         let mut d = data(1, 1, nif::ICON);
         d.tip = "stale".into();
         d.callback_message = 0x9999;
-        m.apply(&req(Nim::Modify, d), Prepared { image: ImageUpdate::Set(bitmap(16, 16, 7)), ..none() });
+        m.apply(
+            &req(Nim::Modify, d),
+            Prepared {
+                image: ImageUpdate::Set(bitmap(16, 16, 7)),
+                ..none()
+            },
+        );
         let i = &m.icons()[0];
         assert_eq!(i.tip, "first");
         assert_eq!(i.callback, Some(0x8005));
@@ -704,11 +770,32 @@ mod tests {
     #[test]
     fn icon_clear_keeps_and_replaces() {
         let mut m = TrayModel::new();
-        m.apply(&req(Nim::Add, data(1, 1, nif::MESSAGE | nif::ICON)), Prepared { image: ImageUpdate::Set(bitmap(16, 16, 1)), ..none() });
+        m.apply(
+            &req(Nim::Add, data(1, 1, nif::MESSAGE | nif::ICON)),
+            Prepared {
+                image: ImageUpdate::Set(bitmap(16, 16, 1)),
+                ..none()
+            },
+        );
         assert!(m.icons()[0].image.is_some());
-        m.apply(&req(Nim::Modify, data(1, 1, nif::ICON)), Prepared { image: ImageUpdate::Keep, ..none() });
-        assert!(m.icons()[0].image.is_some(), "a picture that could not be read leaves the old one");
-        m.apply(&req(Nim::Modify, data(1, 1, nif::ICON)), Prepared { image: ImageUpdate::Clear, ..none() });
+        m.apply(
+            &req(Nim::Modify, data(1, 1, nif::ICON)),
+            Prepared {
+                image: ImageUpdate::Keep,
+                ..none()
+            },
+        );
+        assert!(
+            m.icons()[0].image.is_some(),
+            "a picture that could not be read leaves the old one"
+        );
+        m.apply(
+            &req(Nim::Modify, data(1, 1, nif::ICON)),
+            Prepared {
+                image: ImageUpdate::Clear,
+                ..none()
+            },
+        );
         assert!(m.icons()[0].image.is_none());
     }
 
@@ -782,13 +869,35 @@ mod tests {
         assert_eq!(m.generation(), g2);
         assert!(o.events.is_empty());
         // the same picture again is no change; a different one is, and stamps image_generation
-        let o = m.apply(&req(Nim::Modify, data(1, 1, nif::ICON)), Prepared { image: ImageUpdate::Set(bitmap(16, 16, 5)), ..none() });
+        let o = m.apply(
+            &req(Nim::Modify, data(1, 1, nif::ICON)),
+            Prepared {
+                image: ImageUpdate::Set(bitmap(16, 16, 5)),
+                ..none()
+            },
+        );
         let g3 = m.generation();
         assert!(g3 > g2 && !o.events.is_empty());
-        assert_eq!(m.icons()[0].image_generation, g3, "the picture's stamp is the generation of the change");
-        m.apply(&req(Nim::Modify, data(1, 1, nif::ICON)), Prepared { image: ImageUpdate::Set(bitmap(16, 16, 5)), ..none() });
+        assert_eq!(
+            m.icons()[0].image_generation,
+            g3,
+            "the picture's stamp is the generation of the change"
+        );
+        m.apply(
+            &req(Nim::Modify, data(1, 1, nif::ICON)),
+            Prepared {
+                image: ImageUpdate::Set(bitmap(16, 16, 5)),
+                ..none()
+            },
+        );
         assert_eq!(m.generation(), g3);
-        m.apply(&req(Nim::Modify, data(1, 1, nif::ICON)), Prepared { image: ImageUpdate::Set(bitmap(16, 16, 6)), ..none() });
+        m.apply(
+            &req(Nim::Modify, data(1, 1, nif::ICON)),
+            Prepared {
+                image: ImageUpdate::Set(bitmap(16, 16, 6)),
+                ..none()
+            },
+        );
         assert!(m.generation() > g3);
         // a second icon: the first one's stamp is untouched
         let stamp = m.icons()[0].generation;
@@ -810,7 +919,10 @@ mod tests {
         let mut d = data(1, 1, nif::TIP);
         d.tip = "t".into();
         let o = m.apply(&req(Nim::Modify, d), none());
-        assert_eq!(o.events, vec![TrayEvent::Changed(id, Changes(Changes::TIP))]);
+        assert_eq!(
+            o.events,
+            vec![TrayEvent::Changed(id, Changes(Changes::TIP))]
+        );
         let o = m.apply(&req(Nim::Delete, data(1, 1, 0)), none());
         assert_eq!(o.events, vec![TrayEvent::Removed(id)]);
         assert_eq!(o.removed, Some(id));
@@ -835,11 +947,20 @@ mod tests {
         d.info = "body".into();
         d.info_title = "title".into();
         d.info_flags = 1;
-        let o = m.apply(&req(Nim::Modify, d.clone()), Prepared { now_ms: 42, ..none() });
+        let o = m.apply(
+            &req(Nim::Modify, d.clone()),
+            Prepared {
+                now_ms: 42,
+                ..none()
+            },
+        );
         let id = m.icons()[0].id;
         assert_eq!(o.events, vec![TrayEvent::Balloon(id)]);
         let b = m.icons()[0].balloon.clone().unwrap();
-        assert_eq!((b.title.as_str(), b.text.as_str(), b.seq, b.at_ms), ("title", "body", 1, 42));
+        assert_eq!(
+            (b.title.as_str(), b.text.as_str(), b.seq, b.at_ms),
+            ("title", "body", 1, 42)
+        );
         // an empty text removes the balloon, and says nothing
         d.info.clear();
         let o = m.apply(&req(Nim::Modify, d), none());
@@ -857,29 +978,71 @@ mod tests {
     #[test]
     fn owner_is_taken_at_add_and_a_re_add_refreshes_it() {
         let mut m = TrayModel::new();
-        m.apply(&add(1, 1), Prepared { owner: Some((10, "a.exe".into())), ..none() });
-        assert_eq!((m.icons()[0].owner_pid, m.icons()[0].owner_exe.as_str()), (10, "a.exe"));
+        m.apply(
+            &add(1, 1),
+            Prepared {
+                owner: Some((10, "a.exe".into())),
+                ..none()
+            },
+        );
+        assert_eq!(
+            (m.icons()[0].owner_pid, m.icons()[0].owner_exe.as_str()),
+            (10, "a.exe")
+        );
         m.apply(&req(Nim::Modify, data(1, 1, nif::TIP)), none());
         assert_eq!(m.icons()[0].owner_pid, 10, "a modify keeps the owner");
-        m.apply(&add(1, 1), Prepared { owner: Some((11, "b.exe".into())), ..none() });
+        m.apply(
+            &add(1, 1),
+            Prepared {
+                owner: Some((11, "b.exe".into())),
+                ..none()
+            },
+        );
         assert_eq!(m.icons()[0].owner_pid, 11);
     }
 
     #[test]
     fn stable_keys_do_not_use_the_window() {
         let mut m = TrayModel::new();
-        m.apply(&add(5, 3), Prepared { owner: Some((1, "Chrome.EXE".into())), ..none() });
+        m.apply(
+            &add(5, 3),
+            Prepared {
+                owner: Some((1, "Chrome.EXE".into())),
+                ..none()
+            },
+        );
         let k1 = m.icons()[0].stable_key();
-        assert_eq!(k1, StableKey::ExeUid { exe: "chrome.exe".into(), uid: 3 });
+        assert_eq!(
+            k1,
+            StableKey::ExeUid {
+                exe: "chrome.exe".into(),
+                uid: 3
+            }
+        );
         let mut m2 = TrayModel::new();
-        m2.apply(&add(999, 3), Prepared { owner: Some((77, "chrome.exe".into())), ..none() });
-        assert_eq!(m2.icons()[0].stable_key(), k1, "another window, another pid, the same icon for the user's order");
+        m2.apply(
+            &add(999, 3),
+            Prepared {
+                owner: Some((77, "chrome.exe".into())),
+                ..none()
+            },
+        );
+        assert_eq!(
+            m2.icons()[0].stable_key(),
+            k1,
+            "another window, another pid, the same icon for the user's order"
+        );
     }
 
     // ---- a modify for an icon we never saw added
 
     fn adoptable() -> Prepared {
-        Prepared { image: ImageUpdate::Set(bitmap(16, 16, 3)), owner: Some((50, "a.exe".into())), explorer_accepted: Some(true), ..none() }
+        Prepared {
+            image: ImageUpdate::Set(bitmap(16, 16, 3)),
+            owner: Some((50, "a.exe".into())),
+            explorer_accepted: Some(true),
+            ..none()
+        }
     }
 
     fn full_modify(hwnd: u32, uid: u32) -> NotifyIconRequest {
@@ -892,25 +1055,73 @@ mod tests {
     fn a_full_modify_that_explorer_accepted_for_an_unknown_icon_is_taken_as_the_add_we_missed() {
         let mut m = TrayModel::new();
         let o = m.apply(&full_modify(5, 2), adoptable());
-        assert_eq!(o.note, ApplyNote::AdoptedVersionGuessed, "no version was seen: version 0 is a guess and is counted as one");
+        assert_eq!(
+            o.note,
+            ApplyNote::AdoptedVersionGuessed,
+            "no version was seen: version 0 is a guess and is counted as one"
+        );
         assert!(o.answer);
         assert!(matches!(o.events.as_slice(), [TrayEvent::Added(_)]));
         assert_eq!(m.len(), 1);
         let i = &m.icons()[0];
-        assert_eq!((i.hwnd, i.uid, i.callback, i.tip.as_str(), i.owner_pid, i.version), (5, 2, Some(0x8005), "late", 50, IconVersion::V0));
+        assert_eq!(
+            (
+                i.hwnd,
+                i.uid,
+                i.callback,
+                i.tip.as_str(),
+                i.owner_pid,
+                i.version
+            ),
+            (5, 2, Some(0x8005), "late", 50, IconVersion::V0)
+        );
         assert!(i.image.is_some());
         // the next modify of it is an ordinary modify
-        assert_eq!(m.apply(&full_modify(5, 2), Prepared { explorer_accepted: Some(true), ..none() }).note, ApplyNote::Modified);
+        assert_eq!(
+            m.apply(
+                &full_modify(5, 2),
+                Prepared {
+                    explorer_accepted: Some(true),
+                    ..none()
+                }
+            )
+            .note,
+            ApplyNote::Modified
+        );
         assert_eq!(m.len(), 1);
     }
 
     #[test]
     fn nothing_is_invented_without_proof_or_without_the_pieces() {
         for (prep, why) in [
-            (Prepared { explorer_accepted: Some(false), ..adoptable() }, "Explorer refused"),
-            (Prepared { explorer_accepted: None, ..adoptable() }, "no verdict"),
-            (Prepared { image: ImageUpdate::Keep, ..adoptable() }, "no picture"),
-            (Prepared { owner: None, ..adoptable() }, "no owner"),
+            (
+                Prepared {
+                    explorer_accepted: Some(false),
+                    ..adoptable()
+                },
+                "Explorer refused",
+            ),
+            (
+                Prepared {
+                    explorer_accepted: None,
+                    ..adoptable()
+                },
+                "no verdict",
+            ),
+            (
+                Prepared {
+                    image: ImageUpdate::Keep,
+                    ..adoptable()
+                },
+                "no picture",
+            ),
+            (
+                Prepared {
+                    owner: None,
+                    ..adoptable()
+                },
+                "no owner",
+            ),
         ] {
             let mut m = TrayModel::new();
             let o = m.apply(&full_modify(5, 2), prep);
@@ -928,26 +1139,62 @@ mod tests {
         let mut m = TrayModel::new();
         let mut v = data(5, 2, 0);
         v.timeout_or_version = 4;
-        let o = m.apply(&req(Nim::SetVersion, v.clone()), Prepared { explorer_accepted: Some(true), ..none() });
-        assert_eq!(o.note, ApplyNote::VersionRefused, "still no icon to give a version to");
+        let o = m.apply(
+            &req(Nim::SetVersion, v.clone()),
+            Prepared {
+                explorer_accepted: Some(true),
+                ..none()
+            },
+        );
+        assert_eq!(
+            o.note,
+            ApplyNote::VersionRefused,
+            "still no icon to give a version to"
+        );
         let o = m.apply(&full_modify(5, 2), adoptable());
-        assert_eq!(o.note, ApplyNote::Adopted, "the version was seen, so nothing was guessed");
+        assert_eq!(
+            o.note,
+            ApplyNote::Adopted,
+            "the version was seen, so nothing was guessed"
+        );
         assert_eq!(m.icons()[0].version, IconVersion::V4);
         // a refused version is not remembered; a delete forgets one
         let mut m = TrayModel::new();
-        m.apply(&req(Nim::SetVersion, v.clone()), Prepared { explorer_accepted: Some(false), ..none() });
+        m.apply(
+            &req(Nim::SetVersion, v.clone()),
+            Prepared {
+                explorer_accepted: Some(false),
+                ..none()
+            },
+        );
         m.apply(&full_modify(5, 2), adoptable());
         assert_eq!(m.icons()[0].version, IconVersion::V0);
         let mut m = TrayModel::new();
-        m.apply(&req(Nim::SetVersion, v), Prepared { explorer_accepted: Some(true), ..none() });
+        m.apply(
+            &req(Nim::SetVersion, v),
+            Prepared {
+                explorer_accepted: Some(true),
+                ..none()
+            },
+        );
         m.apply(&req(Nim::Delete, data(5, 2, 0)), none());
         m.apply(&full_modify(5, 2), adoptable());
-        assert_eq!(m.icons()[0].version, IconVersion::V0, "the program deleted its icon: what it said before is gone");
+        assert_eq!(
+            m.icons()[0].version,
+            IconVersion::V0,
+            "the program deleted its icon: what it said before is gone"
+        );
         // an ordinary add starts the version over, so a version seen before it is stale and must not leak into a later adoption
         let mut m = TrayModel::new();
         let mut v = data(6, 1, 0);
         v.timeout_or_version = 3;
-        m.apply(&req(Nim::SetVersion, v), Prepared { explorer_accepted: Some(true), ..none() });
+        m.apply(
+            &req(Nim::SetVersion, v),
+            Prepared {
+                explorer_accepted: Some(true),
+                ..none()
+            },
+        );
         m.apply(&add(6, 1), none());
         m.apply(&req(Nim::Delete, data(6, 1, 0)), none());
         m.apply(&full_modify(6, 1), adoptable());
@@ -960,7 +1207,13 @@ mod tests {
         for i in 0..(MAX_ICONS as u32 + 50) {
             let mut v = data(1000 + i, 1, 0);
             v.timeout_or_version = 3;
-            m.apply(&req(Nim::SetVersion, v), Prepared { explorer_accepted: Some(true), ..none() });
+            m.apply(
+                &req(Nim::SetVersion, v),
+                Prepared {
+                    explorer_accepted: Some(true),
+                    ..none()
+                },
+            );
         }
         assert_eq!(m.pending_versions.len(), MAX_ICONS);
     }

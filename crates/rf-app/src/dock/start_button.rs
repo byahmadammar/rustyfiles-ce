@@ -108,8 +108,16 @@ pub fn gradient_at(t: f32) -> u32 {
 /// graphite one on the light glass, and between them in between.
 pub fn gradient_at_on(t: f32, light: f32) -> u32 {
     let light = light.clamp(0.0, 1.0);
-    let from = Tint::mix(Tint::new(GRADIENT_FROM, 1.0), Tint::new(GRADIENT_FROM_LIGHT, 1.0), light);
-    let to = Tint::mix(Tint::new(GRADIENT_TO, 1.0), Tint::new(GRADIENT_TO_LIGHT, 1.0), light);
+    let from = Tint::mix(
+        Tint::new(GRADIENT_FROM, 1.0),
+        Tint::new(GRADIENT_FROM_LIGHT, 1.0),
+        light,
+    );
+    let to = Tint::mix(
+        Tint::new(GRADIENT_TO, 1.0),
+        Tint::new(GRADIENT_TO_LIGHT, 1.0),
+        light,
+    );
     Tint::mix(from, to, t).rgb
 }
 
@@ -120,7 +128,11 @@ pub fn lifted(c: u32, glow: f32, spread: f32, light: f32) -> u32 {
     if amount <= 0.0 {
         return c;
     }
-    let toward = Tint::mix(Tint::new(0xFFFFFF, 1.0), Tint::new(0x000000, 1.0), light.clamp(0.0, 1.0));
+    let toward = Tint::mix(
+        Tint::new(0xFFFFFF, 1.0),
+        Tint::new(0x000000, 1.0),
+        light.clamp(0.0, 1.0),
+    );
     Tint::mix(Tint::new(c, 1.0), toward, amount).rgb
 }
 
@@ -170,7 +182,10 @@ pub fn logo_geometry(scale: f32, scale_factor: f32) -> LogoGeometry {
     let side = (LOGO_SIDE * k).round().max(3.0);
     let gap = (GAP * k).round().max(1.0);
     let square = ((side - gap) / 2.0).round().max(1.0);
-    LogoGeometry { square: square as u32, gap: gap as u32 }
+    LogoGeometry {
+        square: square as u32,
+        gap: gap as u32,
+    }
 }
 
 /// One square of the logo in device px, from the top left corner of the logo's box.
@@ -186,28 +201,55 @@ pub struct Placed {
 /// logo never moves the island's layout. Each square's inner corner stays at the middle of the logo: a spread above 0 moves it out
 /// by whole pixels, one below 0 closes its half of the gap (never more, so two squares at most touch), and its size grows or shrinks
 /// outward from that corner.
-pub fn layout(frames: [Frame; DIAGONALS], k: f32, scale_factor: f32) -> (u32, [Placed; 4], LogoGeometry) {
+pub fn layout(
+    frames: [Frame; DIAGONALS],
+    k: f32,
+    scale_factor: f32,
+) -> (u32, [Placed; 4], LogoGeometry) {
     let rest = logo_geometry(k, scale_factor);
     let kd = k.max(0.0) * scale_factor.max(0.25);
     let (sq, gap) = (rest.square as i32, rest.gap as i32);
     // the room the largest burst needs on each side: the same roundings as below at the largest spread and size
-    let pad = (SPREAD_OVERSHOOT * SPREAD_PX * kd).round() as i32 + ((sq as f32 * OVERSHOOT).round() as i32 - sq).max(0);
+    let pad = (SPREAD_OVERSHOOT * SPREAD_PX * kd).round() as i32
+        + ((sq as f32 * OVERSHOOT).round() as i32 - sq).max(0);
     let side = 2 * pad + 2 * sq + gap;
     // the inner edge of the left (top) squares at rest; the right (bottom) ones begin a gap after it
     let a = pad + sq;
     let (near_cap, far_cap) = (gap / 2, gap - gap / 2);
     // how far a square's inner edge stands out from its place at rest, along one axis (`cap` is its half of the gap)
     let out = |spread: f32, cap: i32| -> i32 {
-        if spread >= 0.0 { (spread * SPREAD_PX * kd).round() as i32 } else { -((-spread).min(1.0) * cap as f32).round() as i32 }
+        if spread >= 0.0 {
+            (spread * SPREAD_PX * kd).round() as i32
+        } else {
+            -((-spread).min(1.0) * cap as f32).round() as i32
+        }
     };
-    let mut placed = [Placed { x: 0, y: 0, side: 0 }; 4];
+    let mut placed = [Placed {
+        x: 0,
+        y: 0,
+        side: 0,
+    }; 4];
     for (i, p) in placed.iter_mut().enumerate() {
         let (row, col) = (i / 2, i % 2);
         let f = frames[row + col];
-        let f = Frame { scale: f.scale.clamp(0.0, OVERSHOOT), spread: f.spread.min(SPREAD_OVERSHOOT), glow: f.glow };
+        let f = Frame {
+            scale: f.scale.clamp(0.0, OVERSHOOT),
+            spread: f.spread.min(SPREAD_OVERSHOOT),
+            glow: f.glow,
+        };
         let s = ((sq as f32) * f.scale.max(0.0)).round().max(1.0) as i32;
-        let at = |far: bool| if far { a + gap + out(f.spread, far_cap) } else { a - out(f.spread, near_cap) - s };
-        *p = Placed { x: at(col == 1), y: at(row == 1), side: s as u32 };
+        let at = |far: bool| {
+            if far {
+                a + gap + out(f.spread, far_cap)
+            } else {
+                a - out(f.spread, near_cap) - s
+            }
+        };
+        *p = Placed {
+            x: at(col == 1),
+            y: at(row == 1),
+            side: s as u32,
+        };
     }
     (side as u32, placed, rest)
 }
@@ -251,7 +293,10 @@ struct Track {
 
 impl Track {
     fn at_rest(v: f32) -> Track {
-        Track { base: v, segs: Vec::new() }
+        Track {
+            base: v,
+            segs: Vec::new(),
+        }
     }
 
     fn value(&self, now: u64) -> f32 {
@@ -272,7 +317,9 @@ impl Track {
 
     /// Still moving, or about to: a stretch has not ended yet.
     fn busy(&self, now: u64) -> bool {
-        self.segs.last().is_some_and(|s| now < s.start + u64::from(s.dur))
+        self.segs
+            .last()
+            .is_some_and(|s| now < s.start + u64::from(s.dur))
     }
 
     /// Continue from the value at `now` along `steps` (`(delay from now, ms, to, ease)`, one after the other). No stretches at all, or
@@ -283,7 +330,13 @@ impl Track {
         let mut segs = Vec::with_capacity(steps.len());
         for &(delay, dur, to, ease) in steps {
             at += u64::from(delay);
-            segs.push(Seg { start: at, dur, from, to, ease });
+            segs.push(Seg {
+                start: at,
+                dur,
+                from,
+                to,
+                ease,
+            });
             at += u64::from(dur);
             from = to;
         }
@@ -298,7 +351,12 @@ impl Track {
 }
 
 /// The same steps for the three diagonals, each [`STAGGER_MS`] after the one before (all at once with animations off).
-fn go_wave(tracks: &mut [Track; DIAGONALS], now: u64, animate: bool, steps: &[(u32, u32, f32, Ease)]) {
+fn go_wave(
+    tracks: &mut [Track; DIAGONALS],
+    now: u64,
+    animate: bool,
+    steps: &[(u32, u32, f32, Ease)],
+) {
     for (d, track) in tracks.iter_mut().enumerate() {
         let mut steps = steps.to_vec();
         if animate && let Some(first) = steps.first_mut() {
@@ -367,12 +425,20 @@ impl StartButton {
 
     /// The three diagonals at `now`.
     pub fn frames(&self, now: u64) -> [Frame; DIAGONALS] {
-        std::array::from_fn(|d| Frame { scale: self.scale[d].value(now), spread: self.spread[d].value(now), glow: self.glow[d].value(now) })
+        std::array::from_fn(|d| Frame {
+            scale: self.scale[d].value(now),
+            spread: self.spread[d].value(now),
+            glow: self.glow[d].value(now),
+        })
     }
 
     /// Whether anything is still moving at `now` (the island asks for another frame only then).
     pub fn moving(&self, now: u64) -> bool {
-        self.scale.iter().chain(&self.spread).chain(&self.glow).any(|t| t.busy(now))
+        self.scale
+            .iter()
+            .chain(&self.spread)
+            .chain(&self.glow)
+            .any(|t| t.busy(now))
     }
 
     pub fn is_pressed(&self) -> bool {
@@ -392,13 +458,22 @@ impl StartButton {
         if self.hovered && !self.pressed {
             let target = self.rest();
             let ease = if target > 1.0 { Ease::Out } else { Ease::InOut };
-            go_wave(&mut self.scale, now, animate, &[(0, if animate { HOVER_MS } else { 0 }, target, ease)]);
+            go_wave(
+                &mut self.scale,
+                now,
+                animate,
+                &[(0, if animate { HOVER_MS } else { 0 }, target, ease)],
+            );
         }
     }
 
     /// The size the squares come to rest at now: a little larger under the pointer when hover growth is enabled.
     fn rest(&self) -> f32 {
-        if self.hovered && self.hover_grow { HOVER_SCALE } else { 1.0 }
+        if self.hovered && self.hover_grow {
+            HOVER_SCALE
+        } else {
+            1.0
+        }
     }
 
     /// The logo lights up or goes back as the states ask: lit while the Start panel is open.
@@ -409,14 +484,35 @@ impl StartButton {
         }
         self.glow_goal = goal;
         let ease = if goal > 0.0 { Ease::Out } else { Ease::InOut };
-        go_wave(&mut self.glow, now, animate, &[(0, if animate { GLOW_MS } else { 0 }, goal, ease)]);
+        go_wave(
+            &mut self.glow,
+            now,
+            animate,
+            &[(0, if animate { GLOW_MS } else { 0 }, goal, ease)],
+        );
     }
 
     /// The squares burst out from where they are, a little past their place, and close again at the size at rest.
     fn burst(&mut self, now: u64) {
         let rest = self.rest();
-        go_wave(&mut self.scale, now, true, &[(0, RELEASE_UP_MS, OVERSHOOT, Ease::Out), (0, RELEASE_SETTLE_MS, rest, Ease::InOut)]);
-        go_wave(&mut self.spread, now, true, &[(0, RELEASE_UP_MS, SPREAD_OVERSHOOT, Ease::Out), (0, RELEASE_SETTLE_MS, 0.0, Ease::InOut)]);
+        go_wave(
+            &mut self.scale,
+            now,
+            true,
+            &[
+                (0, RELEASE_UP_MS, OVERSHOOT, Ease::Out),
+                (0, RELEASE_SETTLE_MS, rest, Ease::InOut),
+            ],
+        );
+        go_wave(
+            &mut self.spread,
+            now,
+            true,
+            &[
+                (0, RELEASE_UP_MS, SPREAD_OVERSHOOT, Ease::Out),
+                (0, RELEASE_SETTLE_MS, 0.0, Ease::InOut),
+            ],
+        );
     }
 
     /// The pointer came onto the button: the squares grow a little, in a wave (not while a press holds them small or hover growth is off).
@@ -426,7 +522,17 @@ impl StartButton {
         }
         self.hovered = true;
         if !self.pressed && self.hover_grow {
-            go_wave(&mut self.scale, now, animate, &[(0, if animate { HOVER_MS } else { 0 }, HOVER_SCALE, Ease::Out)]);
+            go_wave(
+                &mut self.scale,
+                now,
+                animate,
+                &[(
+                    0,
+                    if animate { HOVER_MS } else { 0 },
+                    HOVER_SCALE,
+                    Ease::Out,
+                )],
+            );
         }
     }
 
@@ -438,7 +544,12 @@ impl StartButton {
         }
         self.hovered = false;
         if !self.pressed && self.hover_grow {
-            go_wave(&mut self.scale, now, animate, &[(0, if animate { HOVER_MS } else { 0 }, 1.0, Ease::InOut)]);
+            go_wave(
+                &mut self.scale,
+                now,
+                animate,
+                &[(0, if animate { HOVER_MS } else { 0 }, 1.0, Ease::InOut)],
+            );
         }
     }
 
@@ -449,8 +560,28 @@ impl StartButton {
         }
         self.pressed = true;
         self.last_press = Some(now);
-        go_wave(&mut self.scale, now, animate, &[(0, if animate { PRESS_MS } else { 0 }, PRESS_SCALE, Ease::Out)]);
-        go_wave(&mut self.spread, now, animate, &[(0, if animate { SPREAD_PRESS_MS } else { 0 }, SPREAD_PRESSED, Ease::Out)]);
+        go_wave(
+            &mut self.scale,
+            now,
+            animate,
+            &[(
+                0,
+                if animate { PRESS_MS } else { 0 },
+                PRESS_SCALE,
+                Ease::Out,
+            )],
+        );
+        go_wave(
+            &mut self.spread,
+            now,
+            animate,
+            &[(
+                0,
+                if animate { SPREAD_PRESS_MS } else { 0 },
+                SPREAD_PRESSED,
+                Ease::Out,
+            )],
+        );
     }
 
     /// The mouse button went up: inside the button the squares burst out and close again; outside they ease back into their place.
@@ -476,14 +607,21 @@ impl StartButton {
             return;
         }
         self.panel_open = open;
-        let own = self.pressed || self.last_press.is_some_and(|t| now.saturating_sub(t) < OWN_CLICK_MS);
+        let own = self.pressed
+            || self
+                .last_press
+                .is_some_and(|t| now.saturating_sub(t) < OWN_CLICK_MS);
         if open && animate && !own {
             let rest = self.rest();
             go_wave(
                 &mut self.scale,
                 now,
                 true,
-                &[(0, PRESS_MS, PRESS_SCALE, Ease::Out), (0, RELEASE_UP_MS, OVERSHOOT, Ease::Out), (0, RELEASE_SETTLE_MS, rest, Ease::InOut)],
+                &[
+                    (0, PRESS_MS, PRESS_SCALE, Ease::Out),
+                    (0, RELEASE_UP_MS, OVERSHOOT, Ease::Out),
+                    (0, RELEASE_SETTLE_MS, rest, Ease::InOut),
+                ],
             );
             go_wave(
                 &mut self.spread,
@@ -491,7 +629,12 @@ impl StartButton {
                 true,
                 &[
                     (0, SPREAD_PRESS_MS, SPREAD_PRESSED, Ease::Out),
-                    (PRESS_MS.saturating_sub(SPREAD_PRESS_MS), RELEASE_UP_MS, SPREAD_OVERSHOOT, Ease::Out),
+                    (
+                        PRESS_MS.saturating_sub(SPREAD_PRESS_MS),
+                        RELEASE_UP_MS,
+                        SPREAD_OVERSHOOT,
+                        Ease::Out,
+                    ),
                     (0, RELEASE_SETTLE_MS, 0.0, Ease::InOut),
                 ],
             );
@@ -505,7 +648,13 @@ impl StartButton {
 /// The logo for the diagonals' `frames` at the dock's size `k` on a screen of `scale_factor` device px per logical px, on a glass of
 /// lightness `light`: four squares of the gradient placed by [`layout`] in a box of a fixed size.
 /// `snow`: the New Year's snow on the two top squares (`seasonal.rs`), which moves with them.
-pub fn logo(frames: [Frame; DIAGONALS], k: f32, scale_factor: f32, light: f32, snow: bool) -> impl IntoElement {
+pub fn logo(
+    frames: [Frame; DIAGONALS],
+    k: f32,
+    scale_factor: f32,
+    light: f32,
+    snow: bool,
+) -> impl IntoElement {
     let (side, placed, rest) = layout(frames, k, scale_factor);
     let logical = move |device: f32| px(device / scale_factor);
     let radius = px(CORNER * k);
@@ -514,7 +663,10 @@ pub fn logo(frames: [Frame; DIAGONALS], k: f32, scale_factor: f32, light: f32, s
         let (row, col) = (i / 2, i % 2);
         let f = frames[row + col];
         let (from, to) = square_stops_on(row, col, rest.square as f32, rest.gap as f32, light);
-        let (from, to) = (lifted(from, f.glow, f.spread, light), lifted(to, f.glow, f.spread, light));
+        let (from, to) = (
+            lifted(from, f.glow, f.spread, light),
+            lifted(to, f.glow, f.spread, light),
+        );
         squares.push(
             div()
                 .absolute()
@@ -522,15 +674,34 @@ pub fn logo(frames: [Frame; DIAGONALS], k: f32, scale_factor: f32, light: f32, s
                 .top(logical(p.y as f32))
                 .size(logical(p.side as f32))
                 .rounded(radius)
-                .bg(linear_gradient(135., linear_color_stop(rgb(from), STOP_START), linear_color_stop(rgb(to), STOP_END))),
+                .bg(linear_gradient(
+                    135.,
+                    linear_color_stop(rgb(from), STOP_START),
+                    linear_color_stop(rgb(to), STOP_END),
+                )),
         );
     }
     let caps = if snow {
-        placed[..2].iter().map(|p| crate::seasonal::snow_on_square(f32::from(logical(p.x as f32)), f32::from(logical(p.y as f32)), f32::from(logical(p.side as f32)), light < 0.5)).collect()
+        placed[..2]
+            .iter()
+            .map(|p| {
+                crate::seasonal::snow_on_square(
+                    f32::from(logical(p.x as f32)),
+                    f32::from(logical(p.y as f32)),
+                    f32::from(logical(p.side as f32)),
+                    light < 0.5,
+                )
+            })
+            .collect()
     } else {
         Vec::new()
     };
-    div().relative().flex_none().size(logical(side as f32)).children(squares).children(caps)
+    div()
+        .relative()
+        .flex_none()
+        .size(logical(side as f32))
+        .children(squares)
+        .children(caps)
 }
 
 const MAX_START_ICON_BYTES: u64 = 16 * 1024 * 1024;
@@ -568,7 +739,10 @@ impl CustomIcon {
                 return (&f.image, Some((acc - pos).max(1)));
             }
         }
-        (&self.frames[0].image, Some(self.frames[0].delay_ms.max(1) as u64))
+        (
+            &self.frames[0].image,
+            Some(self.frames[0].delay_ms.max(1) as u64),
+        )
     }
 }
 
@@ -592,30 +766,48 @@ fn collect_animated_frames<'a>(frames: image::Frames<'a>) -> Option<CustomIcon> 
     for frame in frames.take(MAX_ANIMATED_FRAMES) {
         let Ok(frame) = frame else { break };
         let (n, d) = frame.delay().numer_denom_ms();
-        let delay_ms = if d == 0 || n == 0 { 80 } else { (n / d).max(20) };
+        let delay_ms = if d == 0 || n == 0 {
+            80
+        } else {
+            (n / d).max(20)
+        };
         total_ms += delay_ms as u64;
-        out.push(CustomIconFrame { image: rgba_to_render_image(frame.into_buffer()), delay_ms });
+        out.push(CustomIconFrame {
+            image: rgba_to_render_image(frame.into_buffer()),
+            delay_ms,
+        });
     }
-    (out.len() > 1).then(|| CustomIcon { frames: Arc::from(out), total_ms })
+    (out.len() > 1).then(|| CustomIcon {
+        frames: Arc::from(out),
+        total_ms,
+    })
 }
 
 fn decode_raster_custom_icon(bytes: &[u8]) -> Option<CustomIcon> {
     use image::AnimationDecoder as _;
-    let reader = image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format().ok();
+    let reader = image::ImageReader::new(std::io::Cursor::new(bytes))
+        .with_guessed_format()
+        .ok();
     if let Some(format) = reader.and_then(|r| r.format()) {
         let anim = match format {
-            image::ImageFormat::Gif => image::codecs::gif::GifDecoder::new(std::io::Cursor::new(bytes))
-                .ok()
-                .and_then(|dec| collect_animated_frames(dec.into_frames())),
-            image::ImageFormat::WebP => image::codecs::webp::WebPDecoder::new(std::io::Cursor::new(bytes))
-                .ok()
-                .filter(|dec| dec.has_animation())
-                .and_then(|dec| collect_animated_frames(dec.into_frames())),
-            image::ImageFormat::Png => image::codecs::png::PngDecoder::new(std::io::Cursor::new(bytes))
-                .ok()
-                .filter(|dec| dec.is_apng().unwrap_or(false))
-                .and_then(|dec| dec.apng().ok())
-                .and_then(|apng| collect_animated_frames(apng.into_frames())),
+            image::ImageFormat::Gif => {
+                image::codecs::gif::GifDecoder::new(std::io::Cursor::new(bytes))
+                    .ok()
+                    .and_then(|dec| collect_animated_frames(dec.into_frames()))
+            }
+            image::ImageFormat::WebP => {
+                image::codecs::webp::WebPDecoder::new(std::io::Cursor::new(bytes))
+                    .ok()
+                    .filter(|dec| dec.has_animation())
+                    .and_then(|dec| collect_animated_frames(dec.into_frames()))
+            }
+            image::ImageFormat::Png => {
+                image::codecs::png::PngDecoder::new(std::io::Cursor::new(bytes))
+                    .ok()
+                    .filter(|dec| dec.is_apng().unwrap_or(false))
+                    .and_then(|dec| dec.apng().ok())
+                    .and_then(|apng| collect_animated_frames(apng.into_frames()))
+            }
             _ => None,
         };
         if anim.is_some() {
@@ -623,8 +815,14 @@ fn decode_raster_custom_icon(bytes: &[u8]) -> Option<CustomIcon> {
         }
     }
     let decoded = image::load_from_memory(bytes).ok()?;
-    let frame = CustomIconFrame { image: rgba_to_render_image(decoded.to_rgba8()), delay_ms: 0 };
-    Some(CustomIcon { frames: Arc::from([frame]), total_ms: 0 })
+    let frame = CustomIconFrame {
+        image: rgba_to_render_image(decoded.to_rgba8()),
+        delay_ms: 0,
+    };
+    Some(CustomIcon {
+        frames: Arc::from([frame]),
+        total_ms: 0,
+    })
 }
 
 /// Loads and decodes a custom Start button image or animation (`PNG`, `APNG`, `SVG`, `ICO`, `JPG`, `WebP`, `BMP`, `GIF`).
@@ -645,7 +843,9 @@ pub fn load_custom_icon_media(path: &str, px_size: u32) -> Option<CustomIcon> {
         return None;
     }
     let bytes = std::fs::read(file_path).ok()?;
-    let is_svg = file_path.extension().is_some_and(|e| e.eq_ignore_ascii_case("svg"));
+    let is_svg = file_path
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("svg"));
     decode_custom_icon_media(&bytes, is_svg, px_size)
 }
 
@@ -690,7 +890,11 @@ fn raster_start_svg(svg: &[u8], px_size: u32) -> Option<Arc<RenderImage>> {
     let tx = (px_size as f32 - size.width() * scale) * 0.5;
     let ty = (px_size as f32 - size.height() * scale) * 0.5;
     let mut pix = tiny_skia::Pixmap::new(px_size, px_size)?;
-    resvg::render(&tree, tiny_skia::Transform::from_scale(scale, scale).post_translate(tx, ty), &mut pix.as_mut());
+    resvg::render(
+        &tree,
+        tiny_skia::Transform::from_scale(scale, scale).post_translate(tx, ty),
+        &mut pix.as_mut(),
+    );
     // Premultiplied RGBA -> straight BGRA for GPUI.
     let mut bytes = pix.take();
     for pixel in bytes.chunks_exact_mut(4) {
@@ -711,7 +915,12 @@ fn raster_start_svg(svg: &[u8], px_size: u32) -> Option<Arc<RenderImage>> {
 }
 
 /// Renders a custom Start button image inside the full [`super::plan::LOGO`] slot, preserving hover/press scale animation.
-pub fn custom_logo(img: Arc<RenderImage>, frames: [Frame; DIAGONALS], k: f32, _scale_factor: f32) -> impl IntoElement {
+pub fn custom_logo(
+    img: Arc<RenderImage>,
+    frames: [Frame; DIAGONALS],
+    k: f32,
+    _scale_factor: f32,
+) -> impl IntoElement {
     let box_side = super::plan::LOGO * k;
     let draw_side = (box_side * frames[0].scale.clamp(0.5, OVERSHOOT)).max(4.0);
     div()
@@ -721,17 +930,22 @@ pub fn custom_logo(img: Arc<RenderImage>, frames: [Frame; DIAGONALS], k: f32, _s
         .justify_center()
         .flex_none()
         .size(px(box_side))
-        .child(gpui_kit::img(img).size(px(draw_side)).object_fit(ObjectFit::Contain))
+        .child(
+            gpui_kit::img(img)
+                .size(px(draw_side))
+                .object_fit(ObjectFit::Contain),
+        )
 }
 
 #[cfg(test)]
 mod tests {
     // (not `super::*`: the toolkit's glob brings a `test` macro that would shadow `#[test]`)
     use super::{
-        CORNER, DIAGONALS, Frame, GAP, GLOW_MS, GRADIENT_FROM, GRADIENT_FROM_LIGHT, GRADIENT_TO, GRADIENT_TO_LIGHT, HOVER_MS,
-        HOVER_SCALE, LOGO_SIDE, OUTSIDE_MS, OVERSHOOT, PRESS_MS, PRESS_SCALE, Placed, RELEASE_MS, RELEASE_UP_MS, SPREAD_OVERSHOOT,
-        SPREAD_PRESS_MS, SPREAD_PRESSED, SQUARE, STAGGER_MS, STOP_END, STOP_START, StartButton, Tint, gradient_at, gradient_at_on, layout,
-        lifted, logo_geometry, square_stops,
+        CORNER, DIAGONALS, Frame, GAP, GLOW_MS, GRADIENT_FROM, GRADIENT_FROM_LIGHT, GRADIENT_TO,
+        GRADIENT_TO_LIGHT, HOVER_MS, HOVER_SCALE, LOGO_SIDE, OUTSIDE_MS, OVERSHOOT, PRESS_MS,
+        PRESS_SCALE, Placed, RELEASE_MS, RELEASE_UP_MS, SPREAD_OVERSHOOT, SPREAD_PRESS_MS,
+        SPREAD_PRESSED, SQUARE, STAGGER_MS, STOP_END, STOP_START, StartButton, Tint, gradient_at,
+        gradient_at_on, layout, lifted, logo_geometry, square_stops,
     };
 
     const ON: bool = true;
@@ -749,7 +963,9 @@ mod tests {
 
     /// Every diagonal's spread at every ms.
     fn spreads(b: &StartButton, from: u64, to: u64) -> Vec<f32> {
-        (from..=to).flat_map(|t| b.frames(t).map(|f| f.spread)).collect()
+        (from..=to)
+            .flat_map(|t| b.frames(t).map(|f| f.spread))
+            .collect()
     }
 
     fn max(v: &[f32]) -> f32 {
@@ -757,7 +973,11 @@ mod tests {
     }
 
     fn f(scale: f32, spread: f32, glow: f32) -> Frame {
-        Frame { scale, spread, glow }
+        Frame {
+            scale,
+            spread,
+            glow,
+        }
     }
 
     fn at_rest() -> Frame {
@@ -775,7 +995,9 @@ mod tests {
     }
 
     fn all_near(b: &StartButton, t: u64, want: Frame) -> bool {
-        b.frames(t).iter().all(|g| near(g.scale, want.scale) && near(g.spread, want.spread) && near(g.glow, want.glow))
+        b.frames(t).iter().all(|g| {
+            near(g.scale, want.scale) && near(g.spread, want.spread) && near(g.glow, want.glow)
+        })
     }
 
     #[test]
@@ -794,13 +1016,20 @@ mod tests {
         assert!(b.moving(1010));
         // the first diagonal starts at once, the others one and two staggers later
         let g = b.frames(1000 + u64::from(STAGGER_MS));
-        assert!(g[0].scale > 1.0 && g[1].scale == 1.0 && g[2].scale == 1.0, "{g:?}");
+        assert!(
+            g[0].scale > 1.0 && g[1].scale == 1.0 && g[2].scale == 1.0,
+            "{g:?}"
+        );
         assert!(near(b.frame(1000 + u64::from(HOVER_MS)).scale, HOVER_SCALE));
         let end = 1000 + u64::from(HOVER_MS) + WAVE;
         assert!(all_near(&b, end, hovered()), "{:?}", b.frames(end));
         assert!(!b.moving(end));
         // never past it, and no gap and no light
-        assert!(sample(&b, 1000, 1600).iter().all(|s| *s >= 1.0 && *s <= HOVER_SCALE + 1e-4));
+        assert!(
+            sample(&b, 1000, 1600)
+                .iter()
+                .all(|s| *s >= 1.0 && *s <= HOVER_SCALE + 1e-4)
+        );
         assert!(spreads(&b, 1000, 1600).iter().all(|s| *s == 0.0));
         assert!((1000..1600).all(|t| b.frames(t).iter().all(|g| g.glow == 0.0)));
         // leaving: back to the size at rest
@@ -819,14 +1048,24 @@ mod tests {
         assert!(b.is_pressed());
         // eased out: past half of the way after half of the time
         let half = b.frame(1000 + u64::from(PRESS_MS) / 2).scale;
-        assert!(half < (1.0 + PRESS_SCALE) / 2.0, "eased out, not linear: {half}");
+        assert!(
+            half < (1.0 + PRESS_SCALE) / 2.0,
+            "eased out, not linear: {half}"
+        );
         assert!(near(b.frame(1000 + u64::from(PRESS_MS)).scale, PRESS_SCALE));
-        assert!(near(b.frame(1000 + u64::from(SPREAD_PRESS_MS)).spread, SPREAD_PRESSED));
+        assert!(near(
+            b.frame(1000 + u64::from(SPREAD_PRESS_MS)).spread,
+            SPREAD_PRESSED
+        ));
         // it holds there for as long as the button is down, every square
         assert!(all_near(&b, 9000, f(PRESS_SCALE, SPREAD_PRESSED, 0.0)));
         assert!(!b.moving(9000));
         // never smaller than the pressed size on the way
-        assert!(sample(&b, 1000, 1200).iter().all(|s| *s >= PRESS_SCALE - 1e-4));
+        assert!(
+            sample(&b, 1000, 1200)
+                .iter()
+                .all(|s| *s >= PRESS_SCALE - 1e-4)
+        );
     }
 
     #[test]
@@ -838,11 +1077,20 @@ mod tests {
         assert_eq!(RELEASE_MS, 340);
         let s = sample(&b, 2000, 2600);
         assert!(near(max(&s), OVERSHOOT), "springs to {}", max(&s));
-        assert!(s.iter().all(|v| *v >= PRESS_SCALE - 1e-4 && *v <= OVERSHOOT + 1e-4));
+        assert!(
+            s.iter()
+                .all(|v| *v >= PRESS_SCALE - 1e-4 && *v <= OVERSHOOT + 1e-4)
+        );
         assert!(near(max(&spreads(&b, 2000, 2600)), SPREAD_OVERSHOOT));
         // the peak is at the end of the way up
-        assert!(near(b.frame(2000 + u64::from(RELEASE_UP_MS)).scale, OVERSHOOT));
-        assert!(near(b.frame(2000 + u64::from(RELEASE_UP_MS)).spread, SPREAD_OVERSHOOT));
+        assert!(near(
+            b.frame(2000 + u64::from(RELEASE_UP_MS)).scale,
+            OVERSHOOT
+        ));
+        assert!(near(
+            b.frame(2000 + u64::from(RELEASE_UP_MS)).spread,
+            SPREAD_OVERSHOOT
+        ));
         // then back in place at the size under the pointer: the gap is gone again
         let end = 2000 + u64::from(RELEASE_MS);
         assert!(near(b.frame(end).scale, HOVER_SCALE) && near(b.frame(end).spread, 0.0));
@@ -861,7 +1109,10 @@ mod tests {
         let s = sample(&b, 1500, 1900);
         assert!(s.iter().all(|v| *v <= HOVER_SCALE + 1e-4), "no overshoot");
         assert!(s.windows(2).all(|w| w[1] >= w[0] - 1e-5), "only up");
-        assert!(spreads(&b, 1500, 1900).iter().all(|v| *v <= 1e-4), "never apart");
+        assert!(
+            spreads(&b, 1500, 1900).iter().all(|v| *v <= 1e-4),
+            "never apart"
+        );
         assert!(all_near(&b, 1500 + u64::from(OUTSIDE_MS) + WAVE, hovered()));
     }
 
@@ -875,11 +1126,17 @@ mod tests {
         b.leave(1300, ON);
         assert!(b.is_pressed(), "still held");
         assert!(!b.is_hovered());
-        assert!(all_near(&b, 2000, f(PRESS_SCALE, SPREAD_PRESSED, 0.0)), "still small and closed");
+        assert!(
+            all_near(&b, 2000, f(PRESS_SCALE, SPREAD_PRESSED, 0.0)),
+            "still small and closed"
+        );
         // the pointer is told to be back; the button comes up inside
         b.enter(2100, ON);
         b.release(2100, true, ON);
-        assert!(near(max(&sample(&b, 2100, 2600)), OVERSHOOT), "the burst plays");
+        assert!(
+            near(max(&sample(&b, 2100, 2600)), OVERSHOOT),
+            "the burst plays"
+        );
         assert!(all_near(&b, 2100 + u64::from(RELEASE_MS) + WAVE, hovered()));
     }
 
@@ -891,7 +1148,10 @@ mod tests {
         b.leave(1300, ON);
         b.release(1700, false, ON);
         assert!(!b.is_pressed());
-        assert!(sample(&b, 1700, 2000).iter().all(|v| *v <= 1.0 + 1e-4), "no burst outside");
+        assert!(
+            sample(&b, 1700, 2000).iter().all(|v| *v <= 1.0 + 1e-4),
+            "no burst outside"
+        );
         assert!(all_near(&b, 1700 + u64::from(OUTSIDE_MS) + WAVE, at_rest()));
         // a second mouse-up changes nothing
         let before = b.clone();
@@ -907,7 +1167,10 @@ mod tests {
         b.leave(150, ON);
         b.enter(170, ON);
         assert!(b.is_pressed() && b.is_hovered());
-        assert!(all_near(&b, 1000, f(PRESS_SCALE, SPREAD_PRESSED, 0.0)), "no growing while held");
+        assert!(
+            all_near(&b, 1000, f(PRESS_SCALE, SPREAD_PRESSED, 0.0)),
+            "no growing while held"
+        );
         b.release(1000, true, ON);
         assert!(near(max(&sample(&b, 1000, 1400)), OVERSHOOT));
     }
@@ -925,7 +1188,11 @@ mod tests {
         b.press(at, ON);
         assert_eq!(b.frames(at), before, "no jump");
         assert!(b.frame(at + 10).scale <= before[0].scale);
-        assert!(b.frames(at + u64::from(PRESS_MS) + WAVE).iter().all(|g| near(g.scale, PRESS_SCALE)));
+        assert!(
+            b.frames(at + u64::from(PRESS_MS) + WAVE)
+                .iter()
+                .all(|g| near(g.scale, PRESS_SCALE))
+        );
         // and once more on the way up from the overshoot
         b.release(at + 500, true, ON);
         let t = at + 500 + u64::from(RELEASE_UP_MS) + 10;
@@ -936,7 +1203,8 @@ mod tests {
     }
 
     #[test]
-    fn an_open_panel_keeps_the_logo_lit_with_the_squares_in_place_and_a_closed_one_lets_the_glow_go() {
+    fn an_open_panel_keeps_the_logo_lit_with_the_squares_in_place_and_a_closed_one_lets_the_glow_go()
+     {
         let mut b = StartButton::new();
         b.enter(0, ON);
         b.press(1000, ON);
@@ -962,7 +1230,11 @@ mod tests {
         assert!(all_near(&b, 1900, hovered()));
         assert!(sample(&b, 1900, 2400).iter().all(|s| near(*s, HOVER_SCALE)));
         assert!(spreads(&b, 1900, 2400).iter().all(|s| *s == 0.0));
-        assert!(all_near(&b, 1900 + u64::from(GLOW_MS) + WAVE, f(HOVER_SCALE, 0.0, 1.0)));
+        assert!(all_near(
+            &b,
+            1900 + u64::from(GLOW_MS) + WAVE,
+            f(HOVER_SCALE, 0.0, 1.0)
+        ));
         // while the button is still down it is the press itself
         let mut c = StartButton::new();
         c.press(100, ON);
@@ -976,7 +1248,10 @@ mod tests {
         b.panel_changed(true, 5000, ON);
         assert!(b.moving(5010));
         assert!(near(b.frame(5000 + u64::from(PRESS_MS)).scale, PRESS_SCALE));
-        assert!(near(b.frame(5000 + u64::from(SPREAD_PRESS_MS)).spread, SPREAD_PRESSED));
+        assert!(near(
+            b.frame(5000 + u64::from(SPREAD_PRESS_MS)).spread,
+            SPREAD_PRESSED
+        ));
         let s = sample(&b, 5000, 5600);
         assert!(near(max(&s), OVERSHOOT));
         assert!(s.iter().all(|v| *v >= PRESS_SCALE - 1e-4));
@@ -1000,7 +1275,10 @@ mod tests {
         assert!(b.is_hovered());
         assert!(!b.moving(100));
         assert_eq!(b.frames(100), [at_rest(); DIAGONALS]);
-        assert_eq!(b.frames(100 + u64::from(HOVER_MS) + u64::from(STAGGER_MS) * 2), [at_rest(); DIAGONALS]);
+        assert_eq!(
+            b.frames(100 + u64::from(HOVER_MS) + u64::from(STAGGER_MS) * 2),
+            [at_rest(); DIAGONALS]
+        );
         b.press(400, ON);
         b.release(500, true, ON);
         let settled = 500 + u64::from(RELEASE_MS) + u64::from(STAGGER_MS) * 2;
@@ -1023,11 +1301,17 @@ mod tests {
         assert_eq!(b.frames(100), [hovered(); DIAGONALS]);
         assert!(!b.moving(100));
         b.press(200, OFF);
-        assert_eq!(b.frames(200), [f(PRESS_SCALE, SPREAD_PRESSED, 0.0); DIAGONALS]);
+        assert_eq!(
+            b.frames(200),
+            [f(PRESS_SCALE, SPREAD_PRESSED, 0.0); DIAGONALS]
+        );
         assert!(!b.moving(200));
         b.release(300, true, OFF);
         assert_eq!(b.frames(300), [hovered(); DIAGONALS]);
-        assert!(sample(&b, 300, 399).iter().all(|v| *v == HOVER_SCALE), "no burst");
+        assert!(
+            sample(&b, 300, 399).iter().all(|v| *v == HOVER_SCALE),
+            "no burst"
+        );
         b.panel_changed(true, 400, OFF);
         b.leave(500, OFF);
         assert_eq!(b.frames(500), [lit(); DIAGONALS]);
@@ -1084,7 +1368,11 @@ mod tests {
                 assert_eq!(p[1].x - (p[0].x + s as i32), rest.gap as i32);
                 assert_eq!(p[2].y - (p[0].y + s as i32), rest.gap as i32);
                 assert_eq!((p[0].x, p[0].y), (p[2].x, p[1].y));
-                assert_eq!(p[0].x, side as i32 - (p[1].x + s as i32), "as much room on the left as on the right");
+                assert_eq!(
+                    p[0].x,
+                    side as i32 - (p[1].x + s as i32),
+                    "as much room on the left as on the right"
+                );
                 assert!(rest.gap >= 1);
                 // lit is the same place
                 assert_eq!(layout([lit(); DIAGONALS], k, sf).1, p);
@@ -1105,20 +1393,41 @@ mod tests {
                         // the diagonals at different points of a wave too
                         for frames in [
                             [f(scale, spread, 0.0); DIAGONALS],
-                            [f(scale, spread, 1.0), at_rest(), f(OVERSHOOT, SPREAD_PRESSED, 0.0)],
-                            [f(PRESS_SCALE, SPREAD_OVERSHOOT, 0.0), f(scale, spread, 0.5), f(1.0, SPREAD_PRESSED, 1.0)],
+                            [
+                                f(scale, spread, 1.0),
+                                at_rest(),
+                                f(OVERSHOOT, SPREAD_PRESSED, 0.0),
+                            ],
+                            [
+                                f(PRESS_SCALE, SPREAD_OVERSHOOT, 0.0),
+                                f(scale, spread, 0.5),
+                                f(1.0, SPREAD_PRESSED, 1.0),
+                            ],
                         ] {
                             let (side, p, _) = layout(frames, k, sf);
-                            assert_eq!(*box_side.get_or_insert(side), side, "the box never changes");
-                            assert!(side <= button, "sf {sf} k {k}: box {side} in a button of {button}");
+                            assert_eq!(
+                                *box_side.get_or_insert(side),
+                                side,
+                                "the box never changes"
+                            );
+                            assert!(
+                                side <= button,
+                                "sf {sf} k {k}: box {side} in a button of {button}"
+                            );
                             for (i, a) in p.iter().enumerate() {
                                 assert!(a.side >= 1);
                                 assert!(
-                                    a.x >= 0 && a.y >= 0 && a.x + a.side as i32 <= side as i32 && a.y + a.side as i32 <= side as i32,
+                                    a.x >= 0
+                                        && a.y >= 0
+                                        && a.x + a.side as i32 <= side as i32
+                                        && a.y + a.side as i32 <= side as i32,
                                     "sf {sf} k {k} {frames:?}: {a:?} out of {side}"
                                 );
                                 for b in &p[i + 1..] {
-                                    assert!(!rects_overlap(*a, *b), "sf {sf} k {k} {frames:?}: {a:?} {b:?}");
+                                    assert!(
+                                        !rects_overlap(*a, *b),
+                                        "sf {sf} k {k} {frames:?}: {a:?} {b:?}"
+                                    );
                                 }
                             }
                         }
@@ -1137,7 +1446,10 @@ mod tests {
             let (_, rest, _) = layout([at_rest(); DIAGONALS], k, 1.0);
             let (_, big, _) = layout([hovered(); DIAGONALS], k, 1.0);
             assert_eq!(big[0].side, rest[0].side + 1, "k {k}");
-            assert_eq!(big[0].x + big[0].side as i32, rest[0].x + rest[0].side as i32);
+            assert_eq!(
+                big[0].x + big[0].side as i32,
+                rest[0].x + rest[0].side as i32
+            );
             assert_eq!(big[3].x, rest[3].x);
         }
         let k = 1.0;
@@ -1154,7 +1466,10 @@ mod tests {
         assert_eq!(closed[0].y + closed[0].side as i32, closed[2].y);
         // smaller squares keep their inner corner at the middle: the logo shrinks towards its centre
         let (_, small, _) = layout([f(PRESS_SCALE, 0.0, 0.0); DIAGONALS], k, 1.0);
-        assert_eq!(small[0].x + small[0].side as i32, rest[0].x + rest[0].side as i32);
+        assert_eq!(
+            small[0].x + small[0].side as i32,
+            rest[0].x + rest[0].side as i32
+        );
         assert_eq!(small[3].x, rest[3].x);
         assert!(small[0].side < rest[0].side);
     }
@@ -1162,11 +1477,18 @@ mod tests {
     // ---- colours
 
     fn channels(c: u32) -> [i32; 3] {
-        [((c >> 16) & 0xFF) as i32, ((c >> 8) & 0xFF) as i32, (c & 0xFF) as i32]
+        [
+            ((c >> 16) & 0xFF) as i32,
+            ((c >> 8) & 0xFF) as i32,
+            (c & 0xFF) as i32,
+        ]
     }
 
     fn close_to(a: u32, b: u32, tol: i32) -> bool {
-        channels(a).iter().zip(channels(b)).all(|(x, y)| (x - y).abs() <= tol)
+        channels(a)
+            .iter()
+            .zip(channels(b))
+            .all(|(x, y)| (x - y).abs() <= tol)
     }
 
     fn sum(c: u32) -> i32 {
@@ -1177,7 +1499,12 @@ mod tests {
     fn the_four_squares_read_as_one_gradient_from_white_to_silver() {
         for (square, gap) in [(8.0, 1.5), (8.0, 2.0), (13.0, 2.0), (17.0, 3.0)] {
             let side = 2.0 * square + gap;
-            let all = [square_stops(0, 0, square, gap), square_stops(0, 1, square, gap), square_stops(1, 0, square, gap), square_stops(1, 1, square, gap)];
+            let all = [
+                square_stops(0, 0, square, gap),
+                square_stops(0, 1, square, gap),
+                square_stops(1, 0, square, gap),
+                square_stops(1, 1, square, gap),
+            ];
             // the corners of the whole logo show exactly the two tuned colours: nothing is clamped away
             assert_eq!(all[0].0, GRADIENT_FROM);
             assert_eq!(all[3].1, GRADIENT_TO);
@@ -1193,12 +1520,19 @@ mod tests {
             // the middle of a square's piece is the big gradient at the middle of that square
             let (a, b) = all[3];
             let mid = square + gap + square / 2.0;
-            assert!(close_to(Tint::mix(Tint::new(a, 1.0), Tint::new(b, 1.0), 0.5).rgb, want(mid, mid), 1));
+            assert!(close_to(
+                Tint::mix(Tint::new(a, 1.0), Tint::new(b, 1.0), 0.5).rgb,
+                want(mid, mid),
+                1
+            ));
         }
         assert_eq!(gradient_at(0.0), GRADIENT_FROM);
         assert_eq!(gradient_at(1.0), GRADIENT_TO);
         // the ends of the shader's run sit a corner away from the centre, so that no corner is clamped
-        assert!((STOP_START - (0.5 - 1.0 / 2f32.sqrt())).abs() < 1e-6 && (STOP_END - (0.5 + 1.0 / 2f32.sqrt())).abs() < 1e-6);
+        assert!(
+            (STOP_START - (0.5 - 1.0 / 2f32.sqrt())).abs() < 1e-6
+                && (STOP_END - (0.5 + 1.0 / 2f32.sqrt())).abs() < 1e-6
+        );
         const { assert!(STOP_START < 0.0 && STOP_END > 1.0) };
     }
 
@@ -1208,7 +1542,10 @@ mod tests {
         assert_eq!(gradient_at_on(1.0, 0.0), GRADIENT_TO);
         assert_eq!(gradient_at_on(0.0, 1.0), GRADIENT_FROM_LIGHT);
         assert_eq!(gradient_at_on(1.0, 1.0), GRADIENT_TO_LIGHT);
-        assert!(sum(GRADIENT_FROM_LIGHT) < sum(GRADIENT_TO) && sum(GRADIENT_TO_LIGHT) < sum(GRADIENT_FROM_LIGHT));
+        assert!(
+            sum(GRADIENT_FROM_LIGHT) < sum(GRADIENT_TO)
+                && sum(GRADIENT_TO_LIGHT) < sum(GRADIENT_FROM_LIGHT)
+        );
         let half = sum(gradient_at_on(0.5, 0.5));
         assert!(half < sum(gradient_at_on(0.5, 0.0)) && half > sum(gradient_at_on(0.5, 1.0)));
         // a mix out of range is taken as its end
@@ -1224,7 +1561,11 @@ mod tests {
         let lit = lifted(GRADIENT_TO, 1.0, 0.0, 0.0);
         let flash = lifted(GRADIENT_TO, 1.0, SPREAD_OVERSHOOT, 0.0);
         assert!(sum(GRADIENT_TO) < sum(lit) && sum(lit) < sum(flash));
-        assert_eq!(lifted(0xFFFFFF, 1.0, 0.0, 0.0), 0xFFFFFF, "white stays white");
+        assert_eq!(
+            lifted(0xFFFFFF, 1.0, 0.0, 0.0),
+            0xFFFFFF,
+            "white stays white"
+        );
         // on the light glass towards black
         assert!(sum(lifted(GRADIENT_FROM_LIGHT, 1.0, 0.0, 1.0)) < sum(GRADIENT_FROM_LIGHT));
     }
@@ -1234,7 +1575,12 @@ mod tests {
         assert_eq!(LOGO_SIDE, 2.0 * SQUARE + GAP);
         const { assert!(CORNER > 0.0 && CORNER < SQUARE / 4.0, "slightly rounded") };
         const { assert!(SPREAD_PRESSED < 0.0 && SPREAD_OVERSHOOT > 0.0) };
-        const { assert!(PRESS_SCALE < 1.0 && 1.0 < HOVER_SCALE && HOVER_SCALE < OVERSHOOT, "the burst goes past the size under the pointer") };
+        const {
+            assert!(
+                PRESS_SCALE < 1.0 && 1.0 < HOVER_SCALE && HOVER_SCALE < OVERSHOOT,
+                "the burst goes past the size under the pointer"
+            )
+        };
     }
 
     #[test]
@@ -1254,7 +1600,8 @@ mod tests {
             b"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\"><rect width=\"24\" height=\"24\" fill=\"#ff0000\"/></svg>",
         )
         .unwrap();
-        let svg_img = super::load_custom_icon(&svg_path.display().to_string(), 48).expect("svg should decode");
+        let svg_img = super::load_custom_icon(&svg_path.display().to_string(), 48)
+            .expect("svg should decode");
         assert_eq!(svg_img.size(0).width.0, 48);
 
         let png_path = dir.join("test.png");
@@ -1263,7 +1610,8 @@ mod tests {
             *p = image::Rgba([0, 128, 255, 255]);
         }
         rgba.save(&png_path).unwrap();
-        let png_img = super::load_custom_icon(&png_path.display().to_string(), 48).expect("png should decode");
+        let png_img = super::load_custom_icon(&png_path.display().to_string(), 48)
+            .expect("png should decode");
         assert_eq!(png_img.size(0).width.0, 8);
 
         let _ = std::fs::remove_dir_all(&dir);
@@ -1271,7 +1619,8 @@ mod tests {
 
     #[test]
     fn custom_icon_media_decodes_multi_frame_gif_and_advances_frames() {
-        let dir = std::env::temp_dir().join(format!("rf_start_anim_gif_test_{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("rf_start_anim_gif_test_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let gif_path = dir.join("anim.gif");
@@ -1279,7 +1628,8 @@ mod tests {
         let mut bytes = Vec::new();
         {
             let mut enc = image::codecs::gif::GifEncoder::new(&mut bytes);
-            enc.set_repeat(image::codecs::gif::Repeat::Infinite).unwrap();
+            enc.set_repeat(image::codecs::gif::Repeat::Infinite)
+                .unwrap();
             let f1 = image::Frame::from_parts(
                 image::RgbaImage::from_pixel(4, 4, image::Rgba([255, 0, 0, 255])),
                 0,
@@ -1296,7 +1646,8 @@ mod tests {
         }
         std::fs::write(&gif_path, &bytes).unwrap();
 
-        let media = super::load_custom_icon_media(&gif_path.display().to_string(), 48).expect("animated gif should decode");
+        let media = super::load_custom_icon_media(&gif_path.display().to_string(), 48)
+            .expect("animated gif should decode");
         assert!(media.is_animated());
         assert_eq!(media.frames.len(), 2);
         assert_eq!(media.total_ms, 220);
@@ -1315,14 +1666,16 @@ mod tests {
 
     #[test]
     fn custom_icon_media_static_icon_returns_no_next_delay() {
-        let dir = std::env::temp_dir().join(format!("rf_start_static_media_test_{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("rf_start_static_media_test_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let png_path = dir.join("static.png");
         let rgba = image::RgbaImage::from_pixel(8, 8, image::Rgba([10, 20, 30, 255]));
         rgba.save(&png_path).unwrap();
 
-        let media = super::load_custom_icon_media(&png_path.display().to_string(), 48).expect("static png should decode");
+        let media = super::load_custom_icon_media(&png_path.display().to_string(), 48)
+            .expect("static png should decode");
         assert!(!media.is_animated());
         assert_eq!(media.frames.len(), 1);
         let (_, wait) = media.frame_at(500);

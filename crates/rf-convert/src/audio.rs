@@ -116,8 +116,13 @@ pub fn audio_targets<'a>(exts: impl IntoIterator<Item = &'a str>) -> Vec<AudioFo
             Some(_) => None,
         });
     }
-    let Some(all_are) = all_are else { return Vec::new() };
-    AudioFormat::ALL.into_iter().filter(|f| Some(*f) != all_are).collect()
+    let Some(all_are) = all_are else {
+        return Vec::new();
+    };
+    AudioFormat::ALL
+        .into_iter()
+        .filter(|f| Some(*f) != all_are)
+        .collect()
 }
 
 /// How audio is written.
@@ -137,7 +142,13 @@ pub struct AudioOptions {
 
 impl Default for AudioOptions {
     fn default() -> Self {
-        Self { bitrate_kbps: 192, sample_rate: None, channels: None, bits: None, keep_tags: true }
+        Self {
+            bitrate_kbps: 192,
+            sample_rate: None,
+            channels: None,
+            bits: None,
+            keep_tags: true,
+        }
     }
 }
 
@@ -173,8 +184,13 @@ impl MediaSource for Counting {
 }
 
 enum Engine {
-    Symphonia { decoder: Box<dyn Decoder>, buf: Option<SampleBuffer<f32>> },
-    Opus { decoder: filmcraft_opus::Decoder },
+    Symphonia {
+        decoder: Box<dyn Decoder>,
+        buf: Option<SampleBuffer<f32>>,
+    },
+    Opus {
+        decoder: filmcraft_opus::Decoder,
+    },
 }
 
 /// An audio file being decoded to interleaved 32-bit float samples.
@@ -197,42 +213,87 @@ pub struct AudioReader {
 impl AudioReader {
     /// Opens `path` and decodes up to its first sound. An error says what is wrong with the file.
     pub fn open(path: &Path) -> anyhow::Result<Self> {
-        let file = File::open(path).with_context(|| format!("{} cannot be opened", path.display()))?;
+        let file =
+            File::open(path).with_context(|| format!("{} cannot be opened", path.display()))?;
         let len = file.metadata().map(|m| m.len()).unwrap_or(0);
         let pos = Arc::new(AtomicU64::new(0));
-        let mss = MediaSourceStream::new(Box::new(Counting { file, pos: pos.clone() }), Default::default());
+        let mss = MediaSourceStream::new(
+            Box::new(Counting {
+                file,
+                pos: pos.clone(),
+            }),
+            Default::default(),
+        );
         let mut hint = Hint::new();
         if let Some(ext) = path.extension().and_then(|e| e.to_str()) {
             hint.with_extension(ext);
         }
         let probed = symphonia::default::get_probe()
-            .format(&hint, mss, &FormatOptions { enable_gapless: true, ..Default::default() }, &MetadataOptions::default())
+            .format(
+                &hint,
+                mss,
+                &FormatOptions {
+                    enable_gapless: true,
+                    ..Default::default()
+                },
+                &MetadataOptions::default(),
+            )
             .map_err(|_| anyhow::anyhow!("this is not an audio file the converter reads"))?;
         let format = probed.format;
-        let track = format.tracks().iter().find(|t| t.codec_params.codec != CODEC_TYPE_NULL).context("the file has no sound")?;
+        let track = format
+            .tracks()
+            .iter()
+            .find(|t| t.codec_params.codec != CODEC_TYPE_NULL)
+            .context("the file has no sound")?;
         let track_id = track.id;
         let params = track.codec_params.clone();
         let bits_per_sample = params.bits_per_sample.or(params.bits_per_coded_sample);
         let engine = if params.codec == CODEC_TYPE_OPUS {
-            let head = params.extra_data.as_deref().context("the Opus file has no header")?;
-            let mut decoder = filmcraft_opus::Decoder::new(head).map_err(|e| anyhow::anyhow!("Opus: {e}"))?;
+            let head = params
+                .extra_data
+                .as_deref()
+                .context("the Opus file has no header")?;
+            let mut decoder =
+                filmcraft_opus::Decoder::new(head).map_err(|e| anyhow::anyhow!("Opus: {e}"))?;
             decoder.set_trim_pre_skip(true);
             Engine::Opus { decoder }
         } else {
-            let decoder = symphonia::default::get_codecs().make(&params, &DecoderOptions::default()).map_err(|_| anyhow::anyhow!("the sound's coding is not one the converter reads"))?;
+            let decoder = symphonia::default::get_codecs()
+                .make(&params, &DecoderOptions::default())
+                .map_err(|_| {
+                    anyhow::anyhow!("the sound's coding is not one the converter reads")
+                })?;
             Engine::Symphonia { decoder, buf: None }
         };
-        let mut reader = Self { format, engine, track_id, pos, len, block: Vec::new(), first: None, sample_rate: 0, channels: 0, bits_per_sample };
+        let mut reader = Self {
+            format,
+            engine,
+            track_id,
+            pos,
+            len,
+            block: Vec::new(),
+            first: None,
+            sample_rate: 0,
+            channels: 0,
+            bits_per_sample,
+        };
         // the first sound: its size says the channels and the rate
         let first = reader.decode_next()?.context("the file has no sound")?;
-        ensure!(reader.channels > 0 && reader.sample_rate > 0, "the file's sound has no channels or no sample rate");
+        ensure!(
+            reader.channels > 0 && reader.sample_rate > 0,
+            "the file's sound has no channels or no sample rate"
+        );
         reader.first = Some(first);
         Ok(reader)
     }
 
     /// How much of the file has been read, 0 to 1.
     pub fn fraction(&self) -> f32 {
-        if self.len == 0 { 0.0 } else { (self.pos.load(Ordering::Relaxed) as f64 / self.len as f64).min(1.0) as f32 }
+        if self.len == 0 {
+            0.0
+        } else {
+            (self.pos.load(Ordering::Relaxed) as f64 / self.len as f64).min(1.0) as f32
+        }
     }
 
     /// The next run of decoded samples, interleaved; `None` at the end of the file. A damaged part is skipped, not an error.
@@ -274,8 +335,14 @@ impl AudioReader {
                             self.sample_rate = spec.rate;
                         }
                         // (a change of channels or rate in the middle of a file would make a mess of the result: say so)
-                        ensure!(spec.channels.count() as u16 == self.channels && spec.rate == self.sample_rate, "the sound changes its channels or sample rate in the middle");
-                        if buf.as_ref().is_none_or(|b| b.capacity() < decoded.capacity() * spec.channels.count()) {
+                        ensure!(
+                            spec.channels.count() as u16 == self.channels
+                                && spec.rate == self.sample_rate,
+                            "the sound changes its channels or sample rate in the middle"
+                        );
+                        if buf.as_ref().is_none_or(|b| {
+                            b.capacity() < decoded.capacity() * spec.channels.count()
+                        }) {
                             *buf = Some(SampleBuffer::<f32>::new(decoded.capacity() as u64, spec));
                         }
                         let b = buf.as_mut().expect("just made");
@@ -332,14 +399,32 @@ pub fn mix_channels(input: &[f32], src: usize, dst: usize, out: &mut Vec<f32>) {
         let (l, r) = match src {
             1 => (frame[0], frame[0]),
             2 => (frame[0], frame[1]),
-            3 => ((frame[0] + K * frame[2]) / (1.0 + K), (frame[1] + K * frame[2]) / (1.0 + K)),
-            4 => ((frame[0] + K * frame[2]) / (1.0 + K), (frame[1] + K * frame[3]) / (1.0 + K)),
-            5 => ((frame[0] + K * frame[2] + K * frame[3]) / (1.0 + 2.0 * K), (frame[1] + K * frame[2] + K * frame[4]) / (1.0 + 2.0 * K)),
+            3 => (
+                (frame[0] + K * frame[2]) / (1.0 + K),
+                (frame[1] + K * frame[2]) / (1.0 + K),
+            ),
+            4 => (
+                (frame[0] + K * frame[2]) / (1.0 + K),
+                (frame[1] + K * frame[3]) / (1.0 + K),
+            ),
+            5 => (
+                (frame[0] + K * frame[2] + K * frame[3]) / (1.0 + 2.0 * K),
+                (frame[1] + K * frame[2] + K * frame[4]) / (1.0 + 2.0 * K),
+            ),
             _ => {
-                let (ls, rs) = (frame.get(4).copied().unwrap_or(0.0), frame.get(5).copied().unwrap_or(0.0));
-                let (lb, rb) = (frame.get(6).copied().unwrap_or(0.0), frame.get(7).copied().unwrap_or(0.0));
+                let (ls, rs) = (
+                    frame.get(4).copied().unwrap_or(0.0),
+                    frame.get(5).copied().unwrap_or(0.0),
+                );
+                let (lb, rb) = (
+                    frame.get(6).copied().unwrap_or(0.0),
+                    frame.get(7).copied().unwrap_or(0.0),
+                );
                 let norm = 1.0 + 2.0 * K + if src > 6 { K } else { 0.0 };
-                ((frame[0] + K * frame[2] + K * ls + K * lb) / norm, (frame[1] + K * frame[2] + K * rs + K * rb) / norm)
+                (
+                    (frame[0] + K * frame[2] + K * ls + K * lb) / norm,
+                    (frame[1] + K * frame[2] + K * rs + K * rb) / norm,
+                )
             }
         };
         if dst == 1 {
@@ -383,11 +468,17 @@ impl Resampler {
                     .map(|k| {
                         // the tap's input sample is `k - half + 1` frames from the integer part of the position
                         let x = (k as f64 - half as f64 + 1.0) - frac;
-                        let sinc = if x.abs() < 1e-12 { 1.0 } else { (std::f64::consts::PI * x * cutoff).sin() / (std::f64::consts::PI * x * cutoff) };
+                        let sinc = if x.abs() < 1e-12 {
+                            1.0
+                        } else {
+                            (std::f64::consts::PI * x * cutoff).sin()
+                                / (std::f64::consts::PI * x * cutoff)
+                        };
                         let w = (x / half as f64 + 1.0) * 0.5; // 0 to 1 across the kernel
                         let window = if (0.0..=1.0).contains(&w) {
                             let t = 2.0 * std::f64::consts::PI * w;
-                            0.35875 - 0.48829 * t.cos() + 0.14128 * (2.0 * t).cos() - 0.01168 * (3.0 * t).cos()
+                            0.35875 - 0.48829 * t.cos() + 0.14128 * (2.0 * t).cos()
+                                - 0.01168 * (3.0 * t).cos()
                         } else {
                             0.0
                         };
@@ -403,7 +494,15 @@ impl Resampler {
             })
             .collect();
         // (the kernel reaches `half` frames before the first sample: silence there)
-        Self { channels, step, half, phases, buf: vec![0.0; half * channels], pos: half as f64, input_frames: 0 }
+        Self {
+            channels,
+            step,
+            half,
+            phases,
+            buf: vec![0.0; half * channels],
+            pos: half as f64,
+            input_frames: 0,
+        }
     }
 
     /// Feeds `input` (interleaved) and appends the output samples that are ready to `out`.
@@ -473,8 +572,12 @@ pub fn transcode(
     cancel: &dyn Fn() -> bool,
 ) -> anyhow::Result<bool> {
     let (src_ch, dst_ch) = (reader.channels as usize, dst_channels as usize);
-    ensure!(src_ch == dst_ch || (dst_ch == 1 || dst_ch == 2), "{src_ch} channels cannot be made {dst_ch}");
-    let mut resampler = (reader.sample_rate != dst_rate).then(|| Resampler::new(reader.sample_rate, dst_rate, dst_ch));
+    ensure!(
+        src_ch == dst_ch || (dst_ch == 1 || dst_ch == 2),
+        "{src_ch} channels cannot be made {dst_ch}"
+    );
+    let mut resampler = (reader.sample_rate != dst_rate)
+        .then(|| Resampler::new(reader.sample_rate, dst_rate, dst_ch));
     let (mut mixed, mut resampled) = (Vec::new(), Vec::new());
     while let Some(block) = reader.next_block()? {
         if cancel() {
@@ -505,7 +608,12 @@ pub fn transcode(
 }
 
 /// The rate and the channels the result gets, when the encoder has no say (WAV, FLAC).
-pub fn plain_output(src_rate: u32, src_channels: u16, format: AudioFormat, options: &AudioOptions) -> (u32, u16) {
+pub fn plain_output(
+    src_rate: u32,
+    src_channels: u16,
+    format: AudioFormat,
+    options: &AudioOptions,
+) -> (u32, u16) {
     let channels = options.channels.unwrap_or(match format {
         // FLAC keeps up to eight channels; the rest of the formats here are stereo at most
         AudioFormat::Flac => src_channels.min(8),
@@ -516,7 +624,13 @@ pub fn plain_output(src_rate: u32, src_channels: u16, format: AudioFormat, optio
 
 /// The bit depth of a FLAC or WAV result: what was asked, else 24 for a source that has more than 16, else 16.
 pub fn output_bits(options: &AudioOptions, source_bits: Option<u32>) -> u8 {
-    options.bits.filter(|b| matches!(b, 16 | 24)).unwrap_or(if source_bits.is_some_and(|b| b > 16) { 24 } else { 16 })
+    options.bits.filter(|b| matches!(b, 16 | 24)).unwrap_or(
+        if source_bits.is_some_and(|b| b > 16) {
+            24
+        } else {
+            16
+        },
+    )
 }
 
 /// One sample as an integer of `bits` bits.
@@ -535,7 +649,10 @@ pub struct WavSink<W: Write + Seek> {
 
 impl<W: Write + Seek> WavSink<W> {
     pub fn new(mut w: W, rate: u32, channels: u16, bits: u8) -> anyhow::Result<Self> {
-        ensure!(matches!(bits, 16 | 24) && (1..=2).contains(&channels), "a WAV of {channels} channels and {bits} bits is not made");
+        ensure!(
+            matches!(bits, 16 | 24) && (1..=2).contains(&channels),
+            "a WAV of {channels} channels and {bits} bits is not made"
+        );
         let block_align = channels * (bits as u16 / 8);
         let mut h = Vec::with_capacity(44);
         h.extend_from_slice(b"RIFF\0\0\0\0WAVEfmt ");
@@ -548,7 +665,11 @@ impl<W: Write + Seek> WavSink<W> {
         h.extend_from_slice(&(bits as u16).to_le_bytes());
         h.extend_from_slice(b"data\0\0\0\0");
         w.write_all(&h)?;
-        Ok(Self { w, bits, data_bytes: 0 })
+        Ok(Self {
+            w,
+            bits,
+            data_bytes: 0,
+        })
     }
 }
 
@@ -561,7 +682,10 @@ impl<W: Write + Seek> PcmSink for WavSink<W> {
         }
         self.data_bytes += bytes.len() as u64;
         // (the sizes are 32 bits: a WAV of more than 4 GB is not one)
-        ensure!(self.data_bytes < u32::MAX as u64 - 64, "the result is too long for a WAV file (4 GB)");
+        ensure!(
+            self.data_bytes < u32::MAX as u64 - 64,
+            "the result is too long for a WAV file (4 GB)"
+        );
         self.w.write_all(&bytes)?;
         Ok(())
     }
@@ -607,7 +731,9 @@ impl<W: Write + Seek> FlacSink<W> {
             matches!(bits, 16 | 24) && (1..=8).contains(&channels) && (1..=655_350).contains(&rate),
             "a FLAC of {rate} Hz, {channels} channels and {bits} bits is not made"
         );
-        let info = flacenc::component::StreamInfo::new(rate as usize, channels as usize, bits as usize).map_err(|e| anyhow::anyhow!("FLAC: {e:?}"))?;
+        let info =
+            flacenc::component::StreamInfo::new(rate as usize, channels as usize, bits as usize)
+                .map_err(|e| anyhow::anyhow!("FLAC: {e:?}"))?;
         info.verify().map_err(|e| anyhow::anyhow!("FLAC: {e:?}"))?;
         // "fLaC", then one metadata block (the last): the stream info, with its numbers still to come
         w.write_all(b"fLaC")?;
@@ -633,14 +759,25 @@ impl<W: Write + Seek> FlacSink<W> {
         use flacenc::error::Verify;
         use flacenc::source::{Fill, FrameBuf};
         let samples: Vec<i32> = self.pending.drain(..frames * self.channels).collect();
-        let mut fb = FrameBuf::with_size(self.channels, frames.max(flacenc::constant::MIN_BLOCK_SIZE))
+        let mut fb =
+            FrameBuf::with_size(self.channels, frames.max(flacenc::constant::MIN_BLOCK_SIZE))
+                .map_err(|e| anyhow::anyhow!("FLAC: {e:?}"))?;
+        fb.fill_interleaved(&samples)
             .map_err(|e| anyhow::anyhow!("FLAC: {e:?}"))?;
-        fb.fill_interleaved(&samples).map_err(|e| anyhow::anyhow!("FLAC: {e:?}"))?;
-        self.ctx.fill_interleaved(&samples).map_err(|e| anyhow::anyhow!("FLAC: {e:?}"))?;
-        let config = self.config.clone().into_verified().map_err(|e| anyhow::anyhow!("FLAC: {e:?}"))?;
-        let frame = flacenc::encode_fixed_size_frame(&config, &fb, self.frame_no, &self.info).map_err(|e| anyhow::anyhow!("FLAC: {e:?}"))?;
+        self.ctx
+            .fill_interleaved(&samples)
+            .map_err(|e| anyhow::anyhow!("FLAC: {e:?}"))?;
+        let config = self
+            .config
+            .clone()
+            .into_verified()
+            .map_err(|e| anyhow::anyhow!("FLAC: {e:?}"))?;
+        let frame = flacenc::encode_fixed_size_frame(&config, &fb, self.frame_no, &self.info)
+            .map_err(|e| anyhow::anyhow!("FLAC: {e:?}"))?;
         let mut sink = flacenc::bitsink::ByteSink::new();
-        frame.write(&mut sink).map_err(|e| anyhow::anyhow!("FLAC: {e:?}"))?;
+        frame
+            .write(&mut sink)
+            .map_err(|e| anyhow::anyhow!("FLAC: {e:?}"))?;
         self.w.write_all(sink.as_slice())?;
         self.frame_no += 1;
         self.total += frames as u64;
@@ -650,7 +787,8 @@ impl<W: Write + Seek> FlacSink<W> {
 
 impl<W: Write + Seek> PcmSink for FlacSink<W> {
     fn write(&mut self, interleaved: &[f32]) -> anyhow::Result<()> {
-        self.pending.extend(interleaved.iter().map(|&x| quantize(x, self.bits)));
+        self.pending
+            .extend(interleaved.iter().map(|&x| quantize(x, self.bits)));
         while self.pending.len() >= FLAC_BLOCK * self.channels {
             self.encode(FLAC_BLOCK)?;
         }
@@ -667,7 +805,10 @@ impl<W: Write + Seek> PcmSink for FlacSink<W> {
         si.extend_from_slice(&self.block.to_be_bytes());
         si.extend_from_slice(&self.block.to_be_bytes());
         si.extend_from_slice(&[0u8; 6]);
-        let packed: u64 = ((self.rate as u64) << 44) | (((self.channels - 1) as u64) << 41) | (((self.bits - 1) as u64) << 36) | (self.total & 0xF_FFFF_FFFF);
+        let packed: u64 = ((self.rate as u64) << 44)
+            | (((self.channels - 1) as u64) << 41)
+            | (((self.bits - 1) as u64) << 36)
+            | (self.total & 0xF_FFFF_FFFF);
         si.extend_from_slice(&packed.to_be_bytes());
         si.extend_from_slice(&self.ctx.md5_digest());
         self.w.seek(SeekFrom::Start(8))?;
@@ -685,8 +826,16 @@ pub fn create_new_in(dir: &Path, name: &str) -> std::io::Result<(File, std::path
         _ => (name, ""),
     };
     for n in 1u32.. {
-        let path = if n == 1 { dir.join(name) } else { dir.join(format!("{stem} ({n}){ext}")) };
-        match std::fs::OpenOptions::new().write(true).create_new(true).open(&path) {
+        let path = if n == 1 {
+            dir.join(name)
+        } else {
+            dir.join(format!("{stem} ({n}){ext}"))
+        };
+        match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path)
+        {
             Ok(file) => return Ok((file, path)),
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
             Err(e) => return Err(e),
@@ -701,13 +850,16 @@ pub fn copy_tags(source: &Path, dest: &Path, format: AudioFormat) -> anyhow::Res
     use lofty::file::TaggedFileExt;
     use lofty::tag::TagExt;
     let tagged = lofty::read_from_path(source).map_err(|e| anyhow::anyhow!("tags: {e}"))?;
-    let Some(tag) = tagged.primary_tag().or_else(|| tagged.first_tag()) else { return Ok(()) };
+    let Some(tag) = tagged.primary_tag().or_else(|| tagged.first_tag()) else {
+        return Ok(());
+    };
     let mut tag = tag.clone();
     tag.re_map(format.tag_type());
     if tag.is_empty() {
         return Ok(());
     }
-    tag.save_to_path(dest, lofty::config::WriteOptions::default()).map_err(|e| anyhow::anyhow!("tags: {e}"))
+    tag.save_to_path(dest, lofty::config::WriteOptions::default())
+        .map_err(|e| anyhow::anyhow!("tags: {e}"))
 }
 
 #[cfg(test)]
@@ -721,11 +873,29 @@ mod tests {
 
     #[test]
     fn targets_leave_out_what_every_file_already_is() {
-        assert_eq!(ext_list(&["wav"]), [AudioFormat::Mp3, AudioFormat::Flac, AudioFormat::M4a]);
-        assert_eq!(ext_list(&["flac", "flac"]), [AudioFormat::Mp3, AudioFormat::M4a, AudioFormat::Wav]);
-        assert_eq!(ext_list(&["ogg"]), AudioFormat::ALL, "Vorbis is read but not written");
-        assert_eq!(ext_list(&["opus", "mp3"]), AudioFormat::ALL, "a mixed selection offers every target");
-        assert_eq!(ext_list(&["aac"]), [AudioFormat::Mp3, AudioFormat::Flac, AudioFormat::Wav], "AAC is the M4A target's coding");
+        assert_eq!(
+            ext_list(&["wav"]),
+            [AudioFormat::Mp3, AudioFormat::Flac, AudioFormat::M4a]
+        );
+        assert_eq!(
+            ext_list(&["flac", "flac"]),
+            [AudioFormat::Mp3, AudioFormat::M4a, AudioFormat::Wav]
+        );
+        assert_eq!(
+            ext_list(&["ogg"]),
+            AudioFormat::ALL,
+            "Vorbis is read but not written"
+        );
+        assert_eq!(
+            ext_list(&["opus", "mp3"]),
+            AudioFormat::ALL,
+            "a mixed selection offers every target"
+        );
+        assert_eq!(
+            ext_list(&["aac"]),
+            [AudioFormat::Mp3, AudioFormat::Flac, AudioFormat::Wav],
+            "AAC is the M4A target's coding"
+        );
         assert!(ext_list(&["wav", "png"]).is_empty(), "not all audio");
         assert!(ext_list(&[]).is_empty());
         assert!(is_audio("opus") && is_audio("aiff") && !is_audio("mp4") && !is_audio("txt"));
@@ -749,7 +919,12 @@ mod tests {
 
     #[test]
     fn the_resampler_keeps_a_tone_and_the_length() {
-        for &(from, to) in &[(44_100u32, 48_000u32), (48_000, 44_100), (96_000, 44_100), (22_050, 44_100)] {
+        for &(from, to) in &[
+            (44_100u32, 48_000u32),
+            (48_000, 44_100),
+            (96_000, 44_100),
+            (22_050, 44_100),
+        ] {
             let input = sine(from, 1.0, 1000.0, 2);
             let mut r = Resampler::new(from, to, 2);
             let mut out = Vec::new();
@@ -758,14 +933,31 @@ mod tests {
             }
             r.finish(&mut out);
             let frames = out.len() / 2;
-            assert!((frames as i64 - to as i64).abs() <= 2, "{from} to {to}: {frames} frames for a second");
+            assert!(
+                (frames as i64 - to as i64).abs() <= 2,
+                "{from} to {to}: {frames} frames for a second"
+            );
             // the middle of the result is the same tone: same level
             let mid = &out[(to as usize / 4) * 2..(to as usize * 3 / 4) * 2];
-            assert!((rms(mid) - 0.5 / 2f32.sqrt()).abs() < 0.01, "{from} to {to}: level {}", rms(mid));
+            assert!(
+                (rms(mid) - 0.5 / 2f32.sqrt()).abs() < 0.01,
+                "{from} to {to}: level {}",
+                rms(mid)
+            );
             // and the right frequency: count the rising zero crossings of the left channel in the middle
-            let crossings = mid.chunks_exact(2).map(|f| f[0]).collect::<Vec<_>>().windows(2).filter(|w| w[0] < 0.0 && w[1] >= 0.0).count();
+            let crossings = mid
+                .chunks_exact(2)
+                .map(|f| f[0])
+                .collect::<Vec<_>>()
+                .windows(2)
+                .filter(|w| w[0] < 0.0 && w[1] >= 0.0)
+                .count();
             let secs = (mid.len() / 2) as f32 / to as f32;
-            assert!((crossings as f32 / secs - 1000.0).abs() < 10.0, "{from} to {to}: {} Hz", crossings as f32 / secs);
+            assert!(
+                (crossings as f32 / secs - 1000.0).abs() < 10.0,
+                "{from} to {to}: {} Hz",
+                crossings as f32 / secs
+            );
         }
     }
 
@@ -778,7 +970,10 @@ mod tests {
         assert_eq!(out, [0.3, 0.3]);
         // 5.1: L R C LFE Ls Rs. A steady signal on every channel but the bass stays within range, the bass is dropped
         mix_channels(&[0.1, 0.1, 0.0, 0.9, 0.0, 0.0], 6, 2, &mut out);
-        assert!(out[0] > 0.0 && out[0] < 0.1 && (out[0] - out[1]).abs() < 1e-6, "{out:?}");
+        assert!(
+            out[0] > 0.0 && out[0] < 0.1 && (out[0] - out[1]).abs() < 1e-6,
+            "{out:?}"
+        );
         mix_channels(&[0.5; 12], 6, 6, &mut out);
         assert_eq!(out.len(), 12);
     }
@@ -795,7 +990,10 @@ mod tests {
         assert_eq!(&b[0..4], b"RIFF");
         // (nine data bytes: a pad byte follows, and the RIFF size counts it)
         assert_eq!(b.len(), 44 + 9 + 1);
-        assert_eq!(u32::from_le_bytes(b[4..8].try_into().unwrap()) as usize, b.len() - 8);
+        assert_eq!(
+            u32::from_le_bytes(b[4..8].try_into().unwrap()) as usize,
+            b.len() - 8
+        );
         assert_eq!(u32::from_le_bytes(b[24..28].try_into().unwrap()), 48_000);
         assert_eq!(u16::from_le_bytes(b[34..36].try_into().unwrap()), 24);
         let data = u32::from_le_bytes(b[40..44].try_into().unwrap()) as usize;
@@ -807,7 +1005,8 @@ mod tests {
     }
 
     fn tmp(name: &str) -> std::path::PathBuf {
-        let d = std::env::temp_dir().join(format!("rf-convert-audio-{name}-{}", std::process::id()));
+        let d =
+            std::env::temp_dir().join(format!("rf-convert-audio-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         d
@@ -838,7 +1037,8 @@ mod tests {
         let flac = dir.join("a.flac");
         let reader = AudioReader::open(&wav).unwrap();
         assert_eq!((reader.sample_rate, reader.channels), (44_100, 2));
-        let sink = Box::new(FlacSink::new(std::fs::File::create(&flac).unwrap(), 44_100, 2, 16).unwrap());
+        let sink =
+            Box::new(FlacSink::new(std::fs::File::create(&flac).unwrap(), 44_100, 2, 16).unwrap());
         let mut last = 0.0;
         assert!(transcode(reader, 44_100, 2, sink, &mut |p| last = p, &|| false).unwrap());
         assert_eq!(last, 1.0);
@@ -846,15 +1046,33 @@ mod tests {
         let (b, rb, cb) = decode_all(&flac);
         assert_eq!((ra, ca), (rb, cb));
         assert_eq!(a.len(), b.len(), "the same number of samples");
-        assert!(a == b, "a 16-bit file through FLAC is bit for bit what it was");
-        assert!(std::fs::metadata(&flac).unwrap().len() < std::fs::metadata(&wav).unwrap().len(), "FLAC is smaller");
+        assert!(
+            a == b,
+            "a 16-bit file through FLAC is bit for bit what it was"
+        );
+        assert!(
+            std::fs::metadata(&flac).unwrap().len() < std::fs::metadata(&wav).unwrap().len(),
+            "FLAC is smaller"
+        );
         // 24 bits, mono, a length that is no multiple of the block
         let mono = sine(48_000, 0.37, 1000.0, 1);
         let wav24 = dir.join("m.wav");
         write_wav(&wav24, 48_000, 1, 24, &mono);
         let flac24 = dir.join("m.flac");
-        let sink = Box::new(FlacSink::new(std::fs::File::create(&flac24).unwrap(), 48_000, 1, 24).unwrap());
-        assert!(transcode(AudioReader::open(&wav24).unwrap(), 48_000, 1, sink, &mut |_| {}, &|| false).unwrap());
+        let sink = Box::new(
+            FlacSink::new(std::fs::File::create(&flac24).unwrap(), 48_000, 1, 24).unwrap(),
+        );
+        assert!(
+            transcode(
+                AudioReader::open(&wav24).unwrap(),
+                48_000,
+                1,
+                sink,
+                &mut |_| {},
+                &|| false
+            )
+            .unwrap()
+        );
         assert!(decode_all(&wav24).0 == decode_all(&flac24).0);
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -865,8 +1083,19 @@ mod tests {
         let wav = dir.join("a.wav");
         write_wav(&wav, 48_000, 2, 16, &sine(48_000, 1.0, 500.0, 2));
         let out = dir.join("b.wav");
-        let sink = Box::new(WavSink::new(std::fs::File::create(&out).unwrap(), 22_050, 1, 16).unwrap());
-        assert!(transcode(AudioReader::open(&wav).unwrap(), 22_050, 1, sink, &mut |_| {}, &|| false).unwrap());
+        let sink =
+            Box::new(WavSink::new(std::fs::File::create(&out).unwrap(), 22_050, 1, 16).unwrap());
+        assert!(
+            transcode(
+                AudioReader::open(&wav).unwrap(),
+                22_050,
+                1,
+                sink,
+                &mut |_| {},
+                &|| false
+            )
+            .unwrap()
+        );
         let (b, rate, ch) = decode_all(&out);
         assert_eq!((rate, ch), (22_050, 1));
         assert!((b.len() as i64 - 22_050).abs() <= 2);
@@ -879,14 +1108,30 @@ mod tests {
         let wav = dir.join("a.wav");
         write_wav(&wav, 44_100, 2, 16, &sine(44_100, 1.0, 500.0, 2));
         let sink = Box::new(WavSink::new(Cursor::new(Vec::new()), 44_100, 2, 16).unwrap());
-        assert!(!transcode(AudioReader::open(&wav).unwrap(), 44_100, 2, sink, &mut |_| {}, &|| true).unwrap());
+        assert!(
+            !transcode(
+                AudioReader::open(&wav).unwrap(),
+                44_100,
+                2,
+                sink,
+                &mut |_| {},
+                &|| true
+            )
+            .unwrap()
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn what_is_no_audio_is_said_and_never_a_panic() {
         let dir = tmp("junk");
-        for (name, bytes) in [("a.mp3", b"this is not music at all".to_vec()), ("b.flac", vec![0u8; 500]), ("c.wav", b"RIFF".to_vec()), ("d.ogg", vec![7u8; 10_000]), ("e.m4a", Vec::new())] {
+        for (name, bytes) in [
+            ("a.mp3", b"this is not music at all".to_vec()),
+            ("b.flac", vec![0u8; 500]),
+            ("c.wav", b"RIFF".to_vec()),
+            ("d.ogg", vec![7u8; 10_000]),
+            ("e.m4a", Vec::new()),
+        ] {
             let p = dir.join(name);
             std::fs::write(&p, bytes).unwrap();
             assert!(AudioReader::open(&p).is_err(), "{name}");
@@ -905,14 +1150,27 @@ mod tests {
         let mut t = Tag::new(TagType::RiffInfo);
         t.set_title("Song".into());
         t.set_artist("Artist".into());
-        t.save_to_path(&wav, lofty::config::WriteOptions::default()).unwrap();
+        t.save_to_path(&wav, lofty::config::WriteOptions::default())
+            .unwrap();
         let flac = dir.join("a.flac");
-        let sink = Box::new(FlacSink::new(std::fs::File::create(&flac).unwrap(), 44_100, 2, 16).unwrap());
-        transcode(AudioReader::open(&wav).unwrap(), 44_100, 2, sink, &mut |_| {}, &|| false).unwrap();
+        let sink =
+            Box::new(FlacSink::new(std::fs::File::create(&flac).unwrap(), 44_100, 2, 16).unwrap());
+        transcode(
+            AudioReader::open(&wav).unwrap(),
+            44_100,
+            2,
+            sink,
+            &mut |_| {},
+            &|| false,
+        )
+        .unwrap();
         copy_tags(&wav, &flac, AudioFormat::Flac).unwrap();
         let read = lofty::read_from_path(&flac).unwrap();
         let tag = read.primary_tag().expect("a tag");
-        assert_eq!((tag.title().as_deref(), tag.artist().as_deref()), (Some("Song"), Some("Artist")));
+        assert_eq!(
+            (tag.title().as_deref(), tag.artist().as_deref()),
+            (Some("Song"), Some("Artist"))
+        );
         // the sound is still all there after the tag was written
         assert!(decode_all(&flac).0.len() > 40_000);
         let _ = std::fs::remove_dir_all(&dir);
@@ -961,19 +1219,31 @@ mod tests {
                 let l = ((2.0 * std::f32::consts::PI * (220.0 + 1800.0 * t) * t).sin() * 0.85
                     + (2.0 * std::f32::consts::PI * 3300.0 * t).cos() * 0.25)
                     .clamp(-1.0, 1.0);
-                let r = if i == 0 { -1.0 } else if i + 1 == frames { 1.0 } else { -l * 0.5 };
+                let r = if i == 0 {
+                    -1.0
+                } else if i + 1 == frames {
+                    1.0
+                } else {
+                    -l * 0.5
+                };
                 samples.push(l);
                 samples.push(r);
             }
             let flac_path = dir.join(format!("boundary_{frames}.flac"));
             {
-                let mut sink = Box::new(FlacSink::new(File::create(&flac_path).unwrap(), 48_000, 2, 24).unwrap());
+                let mut sink = Box::new(
+                    FlacSink::new(File::create(&flac_path).unwrap(), 48_000, 2, 24).unwrap(),
+                );
                 sink.write(&samples).unwrap();
                 sink.finish().unwrap();
             }
             let (decoded, rate, ch) = decode_all(&flac_path);
             assert_eq!((rate, ch), (48_000, 2));
-            assert_eq!(decoded.len(), frames * 2, "frame count mismatch for {frames}");
+            assert_eq!(
+                decoded.len(),
+                frames * 2,
+                "frame count mismatch for {frames}"
+            );
         }
 
         // 4a. Maximum 8-channel (7.1) 24-bit multi-block encoding exercising Constant (DC),
@@ -1002,7 +1272,8 @@ mod tests {
         }
         let flac_8ch = dir.join("multi_8ch_24bit.flac");
         {
-            let mut sink = Box::new(FlacSink::new(File::create(&flac_8ch).unwrap(), 44_100, 8, 24).unwrap());
+            let mut sink =
+                Box::new(FlacSink::new(File::create(&flac_8ch).unwrap(), 44_100, 8, 24).unwrap());
             for chunk in multi.chunks(1111 * 8) {
                 sink.write(chunk).unwrap();
             }
@@ -1016,7 +1287,10 @@ mod tests {
             .zip(dec8.iter())
             .map(|(a, b)| (a - b).abs())
             .fold(0.0f32, f32::max);
-        assert!(max_err < 1e-5, "24-bit 8ch FLAC lossless quantization error too high: {max_err}");
+        assert!(
+            max_err < 1e-5,
+            "24-bit 8ch FLAC lossless quantization error too high: {max_err}"
+        );
 
         // 4b. High-entropy uncompressible 8-channel 24-bit white-noise block exercising `Verbatim` subframes:
         let verbatim_frames = 64usize;
@@ -1029,7 +1303,8 @@ mod tests {
         }
         let flac_verb = dir.join("verbatim_8ch_24bit.flac");
         {
-            let mut sink = Box::new(FlacSink::new(File::create(&flac_verb).unwrap(), 48_000, 8, 24).unwrap());
+            let mut sink =
+                Box::new(FlacSink::new(File::create(&flac_verb).unwrap(), 48_000, 8, 24).unwrap());
             sink.write(&noise_8ch).unwrap();
             sink.finish().unwrap();
         }
@@ -1046,7 +1321,10 @@ mod tests {
         ] {
             let bad = dir.join(name);
             std::fs::write(&bad, slice).unwrap();
-            assert!(AudioReader::open(&bad).is_err(), "{name} must return Err, not panic");
+            assert!(
+                AudioReader::open(&bad).is_err(),
+                "{name} must return Err, not panic"
+            );
         }
 
         let _ = std::fs::remove_dir_all(&dir);

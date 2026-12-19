@@ -9,27 +9,66 @@
 use crate::icons::{Category, KNOWN_EXTS, category_for_ext};
 
 /// "kind" in the languages we know it in (lower case, as `fold` leaves them).
-const KEYS: [&str; 14] = ["kind", "type", "tür", "tur", "art", "typ", "tipo", "clase", "genre", "soort", "rodzaj", "вид", "тип", "نوع"];
+const KEYS: [&str; 14] = [
+    "kind", "type", "tür", "tur", "art", "typ", "tipo", "clase", "genre", "soort", "rodzaj", "вид",
+    "тип", "نوع",
+];
 
 /// The kinds a word names. "document" is what Explorer means by it: texts, sheets and PDFs too.
 fn kinds_of(word: &str) -> &'static [Category] {
     use Category::*;
     match word {
-        "picture" | "pictures" | "image" | "images" | "photo" | "photos" | "pic" | "pics" | "resim" | "resimler" | "fotoğraf" | "fotograf"
-        | "görüntü" | "görsel" | "bild" | "bilder" | "foto" | "fotos" | "imagen" | "imagem" | "immagine" | "afbeelding" | "obraz"
-        | "изображение" | "фото" | "صورة" | "صور" => &[Image],
-        "video" | "videos" | "movie" | "movies" | "film" | "filme" | "vídeo" | "видео" | "wideo" | "فيديو" | "أفلام" | "افلام" => &[Video],
-        "music" | "audio" | "song" | "songs" | "sound" | "müzik" | "muzik" | "ses" | "şarkı" | "musik" | "música" | "musica" | "musique"
-        | "muziek" | "muzyka" | "музыка" | "صوت" | "صوتيات" | "موسيقى" => &[Audio],
-        "document" | "documents" | "doc" | "docs" | "belge" | "belgeler" | "doküman" | "dokument" | "dokumente" | "documento"
-        | "documentos" | "документ" | "مستند" | "مستندات" | "وثيقة" | "وثائق" => &[Document, Spreadsheet, Pdf, Text],
-        "archive" | "archives" | "zip" | "compressed" | "arşiv" | "arsiv" | "archiv" | "archivo" | "arquivo" | "архив"
-        | "أرشيف" | "ارشيف" | "مضغوط" => &[Archive],
-        "program" | "programs" | "app" | "apps" | "exe" | "uygulama" | "programm" | "programme" | "programa" | "программа"
-        | "تطبيق" | "تطبيقات" | "برنامج" | "برامج" => &[Executable],
-        "code" | "kod" | "código" | "codigo" | "код" | "كود" | "برمجة" | "شفرة" => &[Code],
-        "text" | "txt" | "metin" | "texto" | "texte" | "текст" | "نص" | "نصوص" => &[Text],
-        "spreadsheet" | "spreadsheets" | "sheet" | "table" | "tablo" | "tabelle" | "جدول" | "جداول" => &[Spreadsheet],
+        "picture"
+        | "pictures"
+        | "image"
+        | "images"
+        | "photo"
+        | "photos"
+        | "pic"
+        | "pics"
+        | "resim"
+        | "resimler"
+        | "fotoğraf"
+        | "fotograf"
+        | "görüntü"
+        | "görsel"
+        | "bild"
+        | "bilder"
+        | "foto"
+        | "fotos"
+        | "imagen"
+        | "imagem"
+        | "immagine"
+        | "afbeelding"
+        | "obraz"
+        | "изображение"
+        | "фото"
+        | "صورة"
+        | "صور" => &[Image],
+        "video" | "videos" | "movie" | "movies" | "film" | "filme" | "vídeo" | "видео"
+        | "wideo" | "فيديو" | "أفلام" | "افلام" => &[Video],
+        "music" | "audio" | "song" | "songs" | "sound" | "müzik" | "muzik" | "ses" | "şarkı"
+        | "musik" | "música" | "musica" | "musique" | "muziek" | "muzyka" | "музыка" | "صوت"
+        | "صوتيات" | "موسيقى" => &[Audio],
+        "document" | "documents" | "doc" | "docs" | "belge" | "belgeler" | "doküman"
+        | "dokument" | "dokumente" | "documento" | "documentos" | "документ" | "مستند"
+        | "مستندات" | "وثيقة" | "وثائق" => &[Document, Spreadsheet, Pdf, Text],
+        "archive" | "archives" | "zip" | "compressed" | "arşiv" | "arsiv" | "archiv"
+        | "archivo" | "arquivo" | "архив" | "أرشيف" | "ارشيف" | "مضغوط" => {
+            &[Archive]
+        }
+        "program" | "programs" | "app" | "apps" | "exe" | "uygulama" | "programm" | "programme"
+        | "programa" | "программа" | "تطبيق" | "تطبيقات" | "برنامج" | "برامج" => {
+            &[Executable]
+        }
+        "code" | "kod" | "código" | "codigo" | "код" | "كود" | "برمجة" | "شفرة" => {
+            &[Code]
+        }
+        "text" | "txt" | "metin" | "texto" | "texte" | "текст" | "نص" | "نصوص" => {
+            &[Text]
+        }
+        "spreadsheet" | "spreadsheets" | "sheet" | "table" | "tablo" | "tabelle" | "جدول"
+        | "جداول" => &[Spreadsheet],
         "pdf" => &[Pdf],
         _ => &[],
     }
@@ -47,7 +86,13 @@ fn kind_word(word: &str) -> Option<Vec<&'static str>> {
     if kinds.is_empty() {
         return None;
     }
-    Some(KNOWN_EXTS.iter().copied().filter(|e| kinds.contains(&category_for_ext(e))).collect())
+    Some(
+        KNOWN_EXTS
+            .iter()
+            .copied()
+            .filter(|e| kinds.contains(&category_for_ext(e)))
+            .collect(),
+    )
 }
 
 /// `text` with each kind word replaced by the `ext:` list of that kind. A text with none comes back as it is (no copy made of its
@@ -66,7 +111,9 @@ fn expand_joined(text: &str, sep: &str) -> String {
         return text.to_string();
     }
     text.split_whitespace()
-        .map(|w| kind_word(w).map_or_else(|| w.to_string(), |exts| format!("ext:{}", exts.join(sep))))
+        .map(|w| {
+            kind_word(w).map_or_else(|| w.to_string(), |exts| format!("ext:{}", exts.join(sep)))
+        })
         .collect::<Vec<_>>()
         .join(" ")
 }
@@ -83,28 +130,61 @@ mod tests {
         // Windows' own spellings: with "=", in German and in Turkish
         for q in ["art:=video", "tür:video", "Kind:=Videos", "TYPE:film"] {
             let f = rf_core::namefilter::parse(&expand(q));
-            assert!(f.name.is_empty() && f.ext_ok("x.mov") && !f.ext_ok("x.png"), "{q}");
+            assert!(
+                f.name.is_empty() && f.ext_ok("x.mov") && !f.ext_ok("x.png"),
+                "{q}"
+            );
         }
         let docs = rf_core::namefilter::parse(&expand("kind:document"));
-        assert!(docs.ext_ok("a.docx") && docs.ext_ok("a.pdf") && docs.ext_ok("a.xlsx") && docs.ext_ok("a.txt") && !docs.ext_ok("a.mp3"));
+        assert!(
+            docs.ext_ok("a.docx")
+                && docs.ext_ok("a.pdf")
+                && docs.ext_ok("a.xlsx")
+                && docs.ext_ok("a.txt")
+                && !docs.ext_ok("a.mp3")
+        );
         let pics = rf_core::namefilter::parse(&expand("tür:resim"));
         assert!(pics.ext_ok("a.jpg") && pics.ext_ok("a.heic") && !pics.ext_ok("a.mp4"));
     }
 
     #[test]
     fn other_texts_stay_as_they_are() {
-        for q in ["", "rapor", "C:\\a b", "kind:", "kind:nothing-we-know", "note: video", "tag:video", "ext:pdf", "*.mp4"] {
+        for q in [
+            "",
+            "rapor",
+            "C:\\a b",
+            "kind:",
+            "kind:nothing-we-know",
+            "note: video",
+            "tag:video",
+            "ext:pdf",
+            "*.mp4",
+        ] {
             assert_eq!(expand(q), q, "{q}");
             assert_eq!(expand_for_everything(q), q, "{q}");
         }
         let ev = expand_for_everything("نوع:فيديو تقرير");
-        assert!(ev.starts_with("ext:mp4;mov;") && ev.contains(";mkv") && ev.ends_with(" تقرير"), "{ev}");
+        assert!(
+            ev.starts_with("ext:mp4;mov;") && ev.contains(";mkv") && ev.ends_with(" تقرير"),
+            "{ev}"
+        );
     }
 
     #[test]
     fn every_kind_has_extensions_and_every_listed_extension_a_kind() {
         use Category::*;
-        for k in [Image, Video, Audio, Archive, Code, Document, Spreadsheet, Pdf, Executable, Text] {
+        for k in [
+            Image,
+            Video,
+            Audio,
+            Archive,
+            Code,
+            Document,
+            Spreadsheet,
+            Pdf,
+            Executable,
+            Text,
+        ] {
             assert!(KNOWN_EXTS.iter().any(|e| category_for_ext(e) == k), "{k:?}");
         }
         for e in KNOWN_EXTS {

@@ -40,7 +40,9 @@ use std::time::{Duration, Instant};
 
 use windows::Win32::Foundation::{HANDLE, HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::Graphics::Direct3D11::*;
-use windows::Win32::Graphics::Dxgi::Common::{DXGI_ALPHA_MODE_IGNORE, DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_FORMAT_UNKNOWN, DXGI_SAMPLE_DESC};
+use windows::Win32::Graphics::Dxgi::Common::{
+    DXGI_ALPHA_MODE_IGNORE, DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_FORMAT_UNKNOWN, DXGI_SAMPLE_DESC,
+};
 use windows::Win32::Graphics::Dxgi::*;
 use windows::Win32::Graphics::Gdi::{BLACK_BRUSH, GetStockObject, HBRUSH};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -50,8 +52,8 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{TME_LEAVE, TRACKMOUSEEVENT, Tr
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{Interface, w};
 
-use crate::player::Shown;
 use crate::playback::{Playback, PlaybackOptions};
+use crate::player::Shown;
 use crate::present::{Colorimetry, Converter, Params, Target, rotated_size};
 use crate::{Error, Result};
 
@@ -62,11 +64,27 @@ const FLAGS: i32 = DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT.0;
 #[derive(Debug, Clone)]
 pub enum Placement {
     /// A window of its own with a title bar; `width` x `height` is the client size.
-    TopLevel { title: String, width: u32, height: u32 },
+    TopLevel {
+        title: String,
+        width: u32,
+        height: u32,
+    },
     /// A borderless popup owned by `owner` (an HWND as `isize`), at screen coordinates.
-    Popup { owner: isize, x: i32, y: i32, width: u32, height: u32 },
+    Popup {
+        owner: isize,
+        x: i32,
+        y: i32,
+        width: u32,
+        height: u32,
+    },
     /// A child window of `parent`, at client coordinates of the parent.
-    Child { parent: isize, x: i32, y: i32, width: u32, height: u32 },
+    Child {
+        parent: isize,
+        x: i32,
+        y: i32,
+        width: u32,
+        height: u32,
+    },
     /// A window made by the caller (an HWND as `isize`); it must outlive the [`VideoWindow`].
     Existing(isize),
 }
@@ -91,7 +109,16 @@ pub struct WindowOptions {
 
 impl Default for WindowOptions {
     fn default() -> Self {
-        WindowOptions { background: [0.0, 0.0, 0.0, 1.0], audio: true, muted: false, volume: 1.0, looping: false, autoplay: true, visible: true, ring: 6 }
+        WindowOptions {
+            background: [0.0, 0.0, 0.0, 1.0],
+            audio: true,
+            muted: false,
+            volume: 1.0,
+            looping: false,
+            autoplay: true,
+            visible: true,
+            ring: 6,
+        }
     }
 }
 
@@ -157,7 +184,12 @@ impl Capture {
     /// `[r, g, b, a]` at a pixel.
     pub fn pixel(&self, x: u32, y: u32) -> [u8; 4] {
         let i = ((y * self.width + x) * 4) as usize;
-        [self.bgra[i + 2], self.bgra[i + 1], self.bgra[i], self.bgra[i + 3]]
+        [
+            self.bgra[i + 2],
+            self.bgra[i + 1],
+            self.bgra[i],
+            self.bgra[i + 3],
+        ]
     }
 
     /// Mean `[r, g, b]` over a rectangle.
@@ -171,7 +203,8 @@ impl Capture {
                 }
             }
         }
-        let n = (w.min(self.width - x.min(self.width)) * h.min(self.height - y.min(self.height))).max(1) as f64;
+        let n = (w.min(self.width - x.min(self.width)) * h.min(self.height - y.min(self.height)))
+            .max(1) as f64;
         [sum[0] as f64 / n, sum[1] as f64 / n, sum[2] as f64 / n]
     }
 }
@@ -192,7 +225,11 @@ pub fn letterbox(cw: u32, ch: u32, vw: u32, vh: u32) -> (i32, i32, u32, u32) {
 /// pixel aspect ratio (`display` against `coded`, from [`crate::decoder::StreamInfo`]).
 pub fn shown_size(frame: (u32, u32), coded: (u32, u32), display: (u32, u32)) -> (u32, u32) {
     if frame == coded || coded.0 == 0 || coded.1 == 0 || display.0 == 0 || display.1 == 0 {
-        return if frame == coded && display.0 > 0 && display.1 > 0 { display } else { frame };
+        return if frame == coded && display.0 > 0 && display.1 > 0 {
+            display
+        } else {
+            frame
+        };
     }
     let par = (display.0 as f64 * coded.1 as f64) / (display.1 as f64 * coded.0 as f64);
     (((frame.0 as f64 * par).round() as u32).max(1), frame.1)
@@ -241,20 +278,27 @@ thread_local! {
 }
 
 unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
-    let push = |e: WindowEvent| SHARED.with(|s| {
-        if let Some(s) = s.borrow().as_ref() {
-            let mut q = s.events.lock().unwrap();
-            // moves arrive by the hundred: one in the queue says it all
-            if e == WindowEvent::MouseMove && q.back() == Some(&e) {
-                return;
+    let push = |e: WindowEvent| {
+        SHARED.with(|s| {
+            if let Some(s) = s.borrow().as_ref() {
+                let mut q = s.events.lock().unwrap();
+                // moves arrive by the hundred: one in the queue says it all
+                if e == WindowEvent::MouseMove && q.back() == Some(&e) {
+                    return;
+                }
+                q.push_back(e);
             }
-            q.push_back(e);
-        }
-    });
+        })
+    };
     match msg {
         WM_MOUSEMOVE => {
             // ask for WM_MOUSELEAVE (the request ends with every leave)
-            let mut t = TRACKMOUSEEVENT { cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: hwnd, dwHoverTime: 0 };
+            let mut t = TRACKMOUSEEVENT {
+                cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32,
+                dwFlags: TME_LEAVE,
+                hwndTrack: hwnd,
+                dwHoverTime: 0,
+            };
             unsafe {
                 let _ = TrackMouseEvent(&mut t);
             }
@@ -265,7 +309,9 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
         WM_MOUSEACTIVATE => return LRESULT(MA_NOACTIVATE as isize),
         WM_LBUTTONDOWN => push(WindowEvent::Click),
         WM_LBUTTONDBLCLK => push(WindowEvent::DoubleClick),
-        WM_MOUSEWHEEL => push(WindowEvent::Wheel(((wp.0 >> 16) & 0xffff) as u16 as i16 as i32)),
+        WM_MOUSEWHEEL => push(WindowEvent::Wheel(
+            ((wp.0 >> 16) & 0xffff) as u16 as i16 as i32,
+        )),
         WM_CLOSE => {
             push(WindowEvent::Closed);
             SHARED.with(|s| {
@@ -283,7 +329,9 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
 fn register_class() {
     static ONCE: Once = Once::new();
     ONCE.call_once(|| unsafe {
-        let Ok(inst) = GetModuleHandleW(None) else { return };
+        let Ok(inst) = GetModuleHandleW(None) else {
+            return;
+        };
         let wc = WNDCLASSW {
             style: CS_DBLCLKS,
             lpfnWndProc: Some(wndproc),
@@ -297,15 +345,29 @@ fn register_class() {
     });
 }
 
-fn window_thread(place: Placement, visible: bool, shared: Arc<Shared>, tx: Sender<std::result::Result<isize, String>>) {
+fn window_thread(
+    place: Placement,
+    visible: bool,
+    shared: Arc<Shared>,
+    tx: Sender<std::result::Result<isize, String>>,
+) {
     SHARED.with(|s| *s.borrow_mut() = Some(shared));
     register_class();
     unsafe {
         let inst = GetModuleHandleW(None).unwrap_or_default();
         let hwnd = match &place {
-            Placement::TopLevel { title, width, height } => {
+            Placement::TopLevel {
+                title,
+                width,
+                height,
+            } => {
                 let style = WS_OVERLAPPEDWINDOW;
-                let mut r = RECT { left: 0, top: 0, right: *width as i32, bottom: *height as i32 };
+                let mut r = RECT {
+                    left: 0,
+                    top: 0,
+                    right: *width as i32,
+                    bottom: *height as i32,
+                };
                 let _ = AdjustWindowRectEx(&mut r, style, false, WINDOW_EX_STYLE(0));
                 let t: Vec<u16> = title.encode_utf16().chain(std::iter::once(0)).collect();
                 CreateWindowExW(
@@ -323,7 +385,13 @@ fn window_thread(place: Placement, visible: bool, shared: Arc<Shared>, tx: Sende
                     None,
                 )
             }
-            Placement::Popup { owner, x, y, width, height } => CreateWindowExW(
+            Placement::Popup {
+                owner,
+                x,
+                y,
+                width,
+                height,
+            } => CreateWindowExW(
                 WINDOW_EX_STYLE(WS_EX_TOOLWINDOW.0 | WS_EX_NOACTIVATE.0),
                 w!("rustdecoder.VideoWindow"),
                 w!(""),
@@ -337,7 +405,13 @@ fn window_thread(place: Placement, visible: bool, shared: Arc<Shared>, tx: Sende
                 Some(inst.into()),
                 None,
             ),
-            Placement::Child { parent, x, y, width, height } => CreateWindowExW(
+            Placement::Child {
+                parent,
+                x,
+                y,
+                width,
+                height,
+            } => CreateWindowExW(
                 WINDOW_EX_STYLE(0),
                 w!("rustdecoder.VideoWindow"),
                 w!(""),
@@ -379,7 +453,10 @@ fn client_size(hwnd: HWND) -> (u32, u32) {
             return (0, 0);
         }
     }
-    ((r.right - r.left).max(0) as u32, (r.bottom - r.top).max(0) as u32)
+    (
+        (r.right - r.left).max(0) as u32,
+        (r.bottom - r.top).max(0) as u32,
+    )
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -422,7 +499,10 @@ fn make_swap(device: &ID3D11Device, hwnd: HWND, size: (u32, u32)) -> Result<Swap
             Height: size.1.max(1),
             Format: DXGI_FORMAT_B8G8R8A8_UNORM,
             Stereo: false.into(),
-            SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+            SampleDesc: DXGI_SAMPLE_DESC {
+                Count: 1,
+                Quality: 0,
+            },
             BufferUsage: DXGI_USAGE_RENDER_TARGET_OUTPUT,
             BufferCount: BUFFERS,
             Scaling: DXGI_SCALING_STRETCH,
@@ -430,12 +510,20 @@ fn make_swap(device: &ID3D11Device, hwnd: HWND, size: (u32, u32)) -> Result<Swap
             AlphaMode: DXGI_ALPHA_MODE_IGNORE,
             Flags: FLAGS as u32,
         };
-        let sc = gpu("CreateSwapChainForHwnd", factory.CreateSwapChainForHwnd(device, hwnd, &desc, None, None))?;
+        let sc = gpu(
+            "CreateSwapChainForHwnd",
+            factory.CreateSwapChainForHwnd(device, hwnd, &desc, None, None),
+        )?;
         let _ = factory.MakeWindowAssociation(hwnd, DXGI_MWA_NO_ALT_ENTER);
         let sc2: IDXGISwapChain2 = gpu("IDXGISwapChain2", sc.cast())?;
         gpu("SetMaximumFrameLatency", sc2.SetMaximumFrameLatency(1))?;
         let waitable = sc2.GetFrameLatencyWaitableObject();
-        Ok(Swap { sc, waitable, size: (desc.Width, desc.Height), target: None })
+        Ok(Swap {
+            sc,
+            waitable,
+            size: (desc.Width, desc.Height),
+            target: None,
+        })
     }
 }
 
@@ -526,7 +614,16 @@ impl Render {
         unsafe {
             self.context.ClearState();
             self.context.Flush();
-            gpu("ResizeBuffers", self.swap.sc.ResizeBuffers(0, size.0, size.1, DXGI_FORMAT_UNKNOWN, DXGI_SWAP_CHAIN_FLAG(FLAGS)))?;
+            gpu(
+                "ResizeBuffers",
+                self.swap.sc.ResizeBuffers(
+                    0,
+                    size.0,
+                    size.1,
+                    DXGI_FORMAT_UNKNOWN,
+                    DXGI_SWAP_CHAIN_FLAG(FLAGS),
+                ),
+            )?;
         }
         self.swap.size = size;
         self.dirty = true;
@@ -555,7 +652,8 @@ impl Render {
             let (sw, sh) = shown_size((f.width, f.height), self.coded, self.display);
             let (vw, vh) = rotated_size(sw, sh, self.params.rotation);
             let r = letterbox(target.width, target.height, vw, vh);
-            self.conv.convert_rect(&f.source(), &self.params, &target, r)?;
+            self.conv
+                .convert_rect(&f.source(), &self.params, &target, r)?;
             self.drawn_serial = f.serial;
         }
         if !self.capture.is_empty() {
@@ -575,32 +673,50 @@ impl Render {
 
     fn read_back(&mut self, t: &Target) -> std::result::Result<Capture, String> {
         unsafe {
-            if self.staging.as_ref().is_none_or(|(_, w, h)| (*w, *h) != (t.width, t.height)) {
+            if self
+                .staging
+                .as_ref()
+                .is_none_or(|(_, w, h)| (*w, *h) != (t.width, t.height))
+            {
                 let d = D3D11_TEXTURE2D_DESC {
                     Width: t.width,
                     Height: t.height,
                     MipLevels: 1,
                     ArraySize: 1,
                     Format: DXGI_FORMAT_B8G8R8A8_UNORM,
-                    SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+                    SampleDesc: DXGI_SAMPLE_DESC {
+                        Count: 1,
+                        Quality: 0,
+                    },
                     Usage: D3D11_USAGE_STAGING,
                     CPUAccessFlags: D3D11_CPU_ACCESS_READ.0 as u32,
                     ..Default::default()
                 };
                 let mut s = None;
-                self.device.CreateTexture2D(&d, None, Some(&mut s)).map_err(|e| format!("staging: {e}"))?;
+                self.device
+                    .CreateTexture2D(&d, None, Some(&mut s))
+                    .map_err(|e| format!("staging: {e}"))?;
                 self.staging = Some((s.ok_or("no staging texture")?, t.width, t.height));
             }
             let staging = &self.staging.as_ref().unwrap().0;
             self.context.CopyResource(staging, &t.texture);
             let mut m = D3D11_MAPPED_SUBRESOURCE::default();
-            self.context.Map(staging, 0, D3D11_MAP_READ, 0, Some(&mut m)).map_err(|e| format!("Map: {e}"))?;
+            self.context
+                .Map(staging, 0, D3D11_MAP_READ, 0, Some(&mut m))
+                .map_err(|e| format!("Map: {e}"))?;
             let mut bgra = Vec::with_capacity((t.width * t.height * 4) as usize);
             for row in 0..t.height as usize {
-                bgra.extend_from_slice(std::slice::from_raw_parts((m.pData as *const u8).add(row * m.RowPitch as usize), t.width as usize * 4));
+                bgra.extend_from_slice(std::slice::from_raw_parts(
+                    (m.pData as *const u8).add(row * m.RowPitch as usize),
+                    t.width as usize * 4,
+                ));
             }
             self.context.Unmap(staging, 0);
-            Ok(Capture { width: t.width, height: t.height, bgra })
+            Ok(Capture {
+                width: t.width,
+                height: t.height,
+                bgra,
+            })
         }
     }
 
@@ -611,7 +727,11 @@ impl Render {
         s.playing = self.pb.is_playing();
         s.ended = self.ended;
         s.duration = (self.end - self.start).max(0.0);
-        s.position = if self.ended { s.duration } else { (time - self.start).clamp(0.0, s.duration) };
+        s.position = if self.ended {
+            s.duration
+        } else {
+            (time - self.start).clamp(0.0, s.duration)
+        };
         s.picture = self.shown.as_ref().map(|f| f.pts - self.start);
         s.audio_position = self.pb.audio_position().map(|p| p - self.start);
         s.has_audio = self.pb.has_audio();
@@ -626,7 +746,10 @@ impl Render {
         s.codec = self.codec;
         s.volume = self.volume;
         s.muted = self.muted;
-        if let Some(e) = error.map(str::to_string).or_else(|| self.pb.player.error().map(str::to_string)) {
+        if let Some(e) = error
+            .map(str::to_string)
+            .or_else(|| self.pb.player.error().map(str::to_string))
+        {
             s.error = Some(e);
         }
         s.closed = self.shared.closed.load(Ordering::SeqCst);
@@ -678,7 +801,11 @@ impl Render {
                 last_publish = Instant::now();
             }
             // sleep until the next look; a command wakes it at once
-            let wait = if self.pb.is_playing() { Duration::from_millis(1) } else { Duration::from_millis(10) };
+            let wait = if self.pb.is_playing() {
+                Duration::from_millis(1)
+            } else {
+                Duration::from_millis(10)
+            };
             match rx.recv_timeout(wait) {
                 Ok(c) => self.apply_queued(Some(c), &rx),
                 Err(RecvTimeoutError::Timeout) => {}
@@ -706,7 +833,17 @@ impl VideoWindow {
             closed: AtomicBool::new(false),
             hwnd: AtomicU64::new(0),
         });
-        let pb = Playback::open(path, PlaybackOptions { ring: opts.ring, audio: opts.audio, output: crate::audio_out::OutputOptions { muted: opts.muted, volume: opts.volume } })?;
+        let pb = Playback::open(
+            path,
+            PlaybackOptions {
+                ring: opts.ring,
+                audio: opts.audio,
+                output: crate::audio_out::OutputOptions {
+                    muted: opts.muted,
+                    volume: opts.volume,
+                },
+            },
+        )?;
         pb.set_volume(opts.volume);
         pb.set_muted(opts.muted);
 
@@ -716,7 +853,10 @@ impl VideoWindow {
                 let (tx, rx) = channel();
                 let s2 = shared.clone();
                 let visible = opts.visible;
-                let t = std::thread::Builder::new().name("rustdecoder-window".into()).spawn(move || window_thread(p, visible, s2, tx)).map_err(Error::Io)?;
+                let t = std::thread::Builder::new()
+                    .name("rustdecoder-window".into())
+                    .spawn(move || window_thread(p, visible, s2, tx))
+                    .map_err(Error::Io)?;
                 match rx.recv_timeout(Duration::from_secs(10)) {
                     Ok(Ok(h)) => (h, Some(t), true),
                     Ok(Err(e)) => {
@@ -757,7 +897,11 @@ impl VideoWindow {
                 return Err(e);
             }
         };
-        let params = Params { colour: Colorimetry::from_vui(&info.vui, info.width, info.height), rotation: info.rotation, flip: false };
+        let params = Params {
+            colour: Colorimetry::from_vui(&info.vui, info.width, info.height),
+            rotation: info.rotation,
+            flip: false,
+        };
         let codec = pb.player.codec_name();
         let mut r = Render {
             pb,
@@ -802,7 +946,14 @@ impl VideoWindow {
                 b.0.run(rx);
             })
             .map_err(Error::Io)?;
-        Ok(VideoWindow { shared, cmd, render: Some(render), window, hwnd, owns_window })
+        Ok(VideoWindow {
+            shared,
+            cmd,
+            render: Some(render),
+            window,
+            hwnd,
+            owns_window,
+        })
     }
 
     /// The window's HWND (as `isize`).
@@ -871,7 +1022,15 @@ impl VideoWindow {
     pub fn set_rect(&self, x: i32, y: i32, width: u32, height: u32) {
         if self.owns_window {
             unsafe {
-                let _ = SetWindowPos(HWND(self.hwnd as *mut _), None, x, y, width.max(1) as i32, height.max(1) as i32, SWP_NOACTIVATE | SWP_NOZORDER);
+                let _ = SetWindowPos(
+                    HWND(self.hwnd as *mut _),
+                    None,
+                    x,
+                    y,
+                    width.max(1) as i32,
+                    height.max(1) as i32,
+                    SWP_NOACTIVATE | SWP_NOZORDER,
+                );
             }
         }
     }
@@ -879,7 +1038,10 @@ impl VideoWindow {
     pub fn set_visible(&self, visible: bool) {
         if self.owns_window {
             unsafe {
-                let _ = ShowWindow(HWND(self.hwnd as *mut _), if visible { SW_SHOWNOACTIVATE } else { SW_HIDE });
+                let _ = ShowWindow(
+                    HWND(self.hwnd as *mut _),
+                    if visible { SW_SHOWNOACTIVATE } else { SW_HIDE },
+                );
             }
         }
     }
@@ -888,8 +1050,11 @@ impl VideoWindow {
     /// window shows, letterbox and all. Waits up to two seconds.
     pub fn capture(&self) -> std::result::Result<Capture, String> {
         let (tx, rx) = channel();
-        self.cmd.send(Cmd::Capture(tx)).map_err(|_| "the window is closed".to_string())?;
-        rx.recv_timeout(Duration::from_secs(2)).map_err(|_| "no answer from the render thread".to_string())?
+        self.cmd
+            .send(Cmd::Capture(tx))
+            .map_err(|_| "the window is closed".to_string())?;
+        rx.recv_timeout(Duration::from_secs(2))
+            .map_err(|_| "no answer from the render thread".to_string())?
     }
 }
 
@@ -903,7 +1068,12 @@ impl Drop for VideoWindow {
         }
         if self.owns_window {
             unsafe {
-                let _ = PostMessageW(Some(HWND(self.hwnd as *mut _)), WM_CLOSE, WPARAM(0), LPARAM(0));
+                let _ = PostMessageW(
+                    Some(HWND(self.hwnd as *mut _)),
+                    WM_CLOSE,
+                    WPARAM(0),
+                    LPARAM(0),
+                );
             }
             if let Some(w) = self.window.take() {
                 let _ = w.join();

@@ -18,7 +18,8 @@ use super::registry::{Hive, RegRead};
 pub const KEY_DESKTOP: &str = r"Control Panel\Desktop";
 pub const KEY_COLORS: &str = r"Control Panel\Colors";
 pub const KEY_WALLPAPERS: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\Wallpapers";
-pub const KEY_VIRTUAL_DESKTOPS: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\VirtualDesktops";
+pub const KEY_VIRTUAL_DESKTOPS: &str =
+    r"Software\Microsoft\Windows\CurrentVersion\Explorer\VirtualDesktops";
 
 /// Where the facts came from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -62,7 +63,13 @@ pub struct SlideshowInfo {
 
 impl SlideshowInfo {
     pub fn from_com(state: i32, options: i32, tick_ms: u32) -> Self {
-        SlideshowInfo { enabled: state & 1 != 0, running: state & 2 != 0, disabled_by_remote_session: state & 4 != 0, shuffle: options & 1 != 0, tick_ms }
+        SlideshowInfo {
+            enabled: state & 1 != 0,
+            running: state & 2 != 0,
+            disabled_by_remote_session: state & 4 != 0,
+            shuffle: options & 1 != 0,
+            tick_ms,
+        }
     }
 }
 
@@ -117,7 +124,12 @@ impl Wallpaper {
     /// desktop's value whose file is gone gives way to `WallPaper` (Explorer shows its transcoded copy then, too).
     pub fn pictures_with(&self, readable: &dyn Fn(&Path) -> bool) -> Vec<Option<PathBuf>> {
         let own = (self.source == Source::Registry)
-            .then(|| self.per_desktop.iter().find(|d| d.current).and_then(|d| d.picture.clone()))
+            .then(|| {
+                self.per_desktop
+                    .iter()
+                    .find(|d| d.current)
+                    .and_then(|d| d.picture.clone())
+            })
             .flatten()
             .filter(|p| readable(p));
         self.monitors
@@ -138,14 +150,32 @@ impl Wallpaper {
 /// The monitors the registry fallback paints: `(device, rect)`, the same picture on each.
 pub fn read_registry(reg: &dyn RegRead, monitors: &[(String, Rect)]) -> Wallpaper {
     let cu = Hive::CurrentUser;
-    let path = reg.string(cu, KEY_DESKTOP, "WallPaper").map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).map(PathBuf::from);
-    let style = reg.string(cu, KEY_DESKTOP, "WallpaperStyle").unwrap_or_default();
-    let tile = reg.string(cu, KEY_DESKTOP, "TileWallpaper").unwrap_or_default();
+    let path = reg
+        .string(cu, KEY_DESKTOP, "WallPaper")
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .map(PathBuf::from);
+    let style = reg
+        .string(cu, KEY_DESKTOP, "WallpaperStyle")
+        .unwrap_or_default();
+    let tile = reg
+        .string(cu, KEY_DESKTOP, "TileWallpaper")
+        .unwrap_or_default();
     let parsed = Position::from_registry(&style, &tile);
-    let background = reg.string(cu, KEY_COLORS, "Background").and_then(|s| Rgb::parse_triple(&s)).unwrap_or_default();
+    let background = reg
+        .string(cu, KEY_COLORS, "Background")
+        .and_then(|s| Rgb::parse_triple(&s))
+        .unwrap_or_default();
     Wallpaper {
         source: Source::Registry,
-        monitors: monitors.iter().map(|(d, r)| MonitorWallpaper { device: d.clone(), rect: *r, picture: path.clone() }).collect(),
+        monitors: monitors
+            .iter()
+            .map(|(d, r)| MonitorWallpaper {
+                device: d.clone(),
+                rect: *r,
+                picture: path.clone(),
+            })
+            .collect(),
         position: parsed.unwrap_or(Position::Fill),
         position_assumed: parsed.is_none(),
         background,
@@ -172,16 +202,30 @@ pub fn guid_string(b: &[u8]) -> Option<String> {
 /// is UNVERIFIED (test T2), which is why a change of that key is one of the wallpaper change causes.
 pub fn virtual_desktops(reg: &dyn RegRead) -> Vec<DesktopWallpaperValue> {
     let cu = Hive::CurrentUser;
-    let Some(ids) = reg.binary(cu, KEY_VIRTUAL_DESKTOPS, "VirtualDesktopIDs") else { return Vec::new() };
-    let current = reg.binary(cu, KEY_VIRTUAL_DESKTOPS, "CurrentVirtualDesktop").and_then(|b| guid_string(&b));
+    let Some(ids) = reg.binary(cu, KEY_VIRTUAL_DESKTOPS, "VirtualDesktopIDs") else {
+        return Vec::new();
+    };
+    let current = reg
+        .binary(cu, KEY_VIRTUAL_DESKTOPS, "CurrentVirtualDesktop")
+        .and_then(|b| guid_string(&b));
     ids.as_chunks::<16>()
         .0
         .iter()
         .filter_map(|c| guid_string(c))
         .map(|guid| {
             let key = format!(r"{KEY_VIRTUAL_DESKTOPS}\Desktops\{guid}");
-            let picture = reg.string(cu, &key, "Wallpaper").map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).map(PathBuf::from);
-            DesktopWallpaperValue { current: current.as_deref().is_some_and(|c| c.eq_ignore_ascii_case(&guid)), desktop: guid, picture }
+            let picture = reg
+                .string(cu, &key, "Wallpaper")
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .map(PathBuf::from);
+            DesktopWallpaperValue {
+                current: current
+                    .as_deref()
+                    .is_some_and(|c| c.eq_ignore_ascii_case(&guid)),
+                desktop: guid,
+                picture,
+            }
         })
         .collect()
 }
@@ -189,7 +233,9 @@ pub fn virtual_desktops(reg: &dyn RegRead) -> Vec<DesktopWallpaperValue> {
 /// `HKCU\Control Panel\Desktop\WallPaper` points at `TranscodedWallpaper`, a copy with no extension (PNG for a PNG, JPEG for a JPEG).
 /// Decoding must sniff the bytes ([`sniff_format`]) and never trust the name.
 pub fn is_transcoded_copy(p: &Path) -> bool {
-    p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.to_ascii_lowercase().starts_with("transcodedwallpaper"))
+    p.file_name()
+        .and_then(|n| n.to_str())
+        .is_some_and(|n| n.to_ascii_lowercase().starts_with("transcodedwallpaper"))
 }
 
 /// The file type from the first bytes, for the picture formats a wallpaper can be. `None` for anything else.
@@ -262,7 +308,13 @@ pub struct Changed {
 
 impl Changed {
     pub fn any(&self) -> bool {
-        self.first || self.monitors || self.pictures || self.rewritten || self.position || self.background || self.kind
+        self.first
+            || self.monitors
+            || self.pictures
+            || self.rewritten
+            || self.position
+            || self.background
+            || self.kind
     }
 }
 
@@ -280,7 +332,14 @@ fn normalized_monitors(w: &Wallpaper, stamps: &[Option<FileStamp>]) -> Normalize
         .monitors
         .iter()
         .enumerate()
-        .map(|(i, m)| (m.device.clone(), m.rect, pics.get(i).cloned().flatten(), stamps.get(i).copied().flatten()))
+        .map(|(i, m)| {
+            (
+                m.device.clone(),
+                m.rect,
+                pics.get(i).cloned().flatten(),
+                stamps.get(i).copied().flatten(),
+            )
+        })
         .collect();
     entries.sort_by(|a, b| (a.1.left, a.1.top, &a.0).cmp(&(b.1.left, b.1.top, &b.0)));
     entries
@@ -288,13 +347,23 @@ fn normalized_monitors(w: &Wallpaper, stamps: &[Option<FileStamp>]) -> Normalize
 
 impl Tracker {
     pub fn update(&mut self, now: Wallpaper, stamper: &dyn Stamper) -> Option<Changed> {
-        let stamps: Vec<Option<FileStamp>> = now.pictures().iter().map(|p| p.as_deref().and_then(|p| stamper.stamp(p))).collect();
+        let stamps: Vec<Option<FileStamp>> = now
+            .pictures()
+            .iter()
+            .map(|p| p.as_deref().and_then(|p| stamper.stamp(p)))
+            .collect();
         let changed = match &self.last {
-            None => Changed { first: true, ..Default::default() },
+            None => Changed {
+                first: true,
+                ..Default::default()
+            },
             Some((old, old_stamps)) => {
                 let a = normalized_monitors(old, old_stamps);
                 let b = normalized_monitors(&now, &stamps);
-                let monitors = a.iter().map(|e| (&e.0, e.1)).ne(b.iter().map(|e| (&e.0, e.1)));
+                let monitors = a
+                    .iter()
+                    .map(|e| (&e.0, e.1))
+                    .ne(b.iter().map(|e| (&e.0, e.1)));
                 let pictures = a.iter().map(|e| &e.2).ne(b.iter().map(|e| &e.2));
                 let rewritten = !pictures && a.iter().map(|e| e.3).ne(b.iter().map(|e| e.3));
                 Changed {
@@ -343,7 +412,8 @@ impl CacheKey {
         background: Rgb,
         anchor: TileAnchor,
     ) -> Self {
-        let uses_arrangement = position == Position::Span || (position == Position::Tile && anchor == TileAnchor::VirtualScreen);
+        let uses_arrangement = position == Position::Span
+            || (position == Position::Tile && anchor == TileAnchor::VirtualScreen);
         CacheKey {
             path: normalise_path(path),
             modified_ms: stamp.modified_ms,
@@ -351,7 +421,11 @@ impl CacheKey {
             target: monitor.size(),
             position,
             background,
-            anchor: if position == Position::Tile { anchor } else { TileAnchor::default() },
+            anchor: if position == Position::Tile {
+                anchor
+            } else {
+                TileAnchor::default()
+            },
             placement: uses_arrangement.then_some((monitor, virtual_screen)),
         }
     }
@@ -359,7 +433,10 @@ impl CacheKey {
     /// A line that holds every field; the disk cache hashes it for the file name.
     pub fn canonical(&self) -> String {
         let place = match self.placement {
-            Some((m, v)) => format!("{},{},{},{}|{},{},{},{}", m.left, m.top, m.right, m.bottom, v.left, v.top, v.right, v.bottom),
+            Some((m, v)) => format!(
+                "{},{},{},{}|{},{},{},{}",
+                m.left, m.top, m.right, m.bottom, v.left, v.top, v.right, v.bottom
+            ),
             None => "-".into(),
         };
         format!(
@@ -390,12 +467,19 @@ mod tests {
     use crate::desktop::registry::MemRegistry;
 
     fn mons() -> Vec<(String, Rect)> {
-        vec![("A".into(), Rect::new(0, 0, 1920, 1080)), ("B".into(), Rect::new(-1440, -560, 0, 2000))]
+        vec![
+            ("A".into(), Rect::new(0, 0, 1920, 1080)),
+            ("B".into(), Rect::new(-1440, -560, 0, 2000)),
+        ]
     }
 
     fn base() -> MemRegistry {
         MemRegistry::new()
-            .cu_string(KEY_DESKTOP, "WallPaper", r"C:\Users\x\AppData\Roaming\Microsoft\Windows\Themes\TranscodedWallpaper")
+            .cu_string(
+                KEY_DESKTOP,
+                "WallPaper",
+                r"C:\Users\x\AppData\Roaming\Microsoft\Windows\Themes\TranscodedWallpaper",
+            )
             .cu_string(KEY_DESKTOP, "WallpaperStyle", "10")
             .cu_string(KEY_DESKTOP, "TileWallpaper", "0")
             .cu_string(KEY_COLORS, "Background", "195 0 82")
@@ -403,8 +487,10 @@ mod tests {
     }
 
     #[test]
-
-    #[cfg_attr(not(windows), ignore = "Windows paths and APIs; a Unix test comes when the Mac port uses this")]
+    #[cfg_attr(
+        not(windows),
+        ignore = "Windows paths and APIs; a Unix test comes when the Mac port uses this"
+    )]
     fn registry_fallback_reads_the_observed_values() {
         let w = read_registry(&base(), &mons());
         assert_eq!(w.source, Source::Registry);
@@ -413,7 +499,11 @@ mod tests {
         assert_eq!(w.background, Rgb(195, 0, 82));
         assert_eq!(w.kind, BackgroundKind::Picture);
         assert_eq!(w.monitors.len(), 2);
-        assert!(w.monitors.iter().all(|m| m.picture.as_deref().is_some_and(is_transcoded_copy)));
+        assert!(
+            w.monitors
+                .iter()
+                .all(|m| m.picture.as_deref().is_some_and(is_transcoded_copy))
+        );
         assert!(w.per_desktop.is_empty());
     }
 
@@ -428,7 +518,9 @@ mod tests {
         let r = MemRegistry::new().cu_string(KEY_DESKTOP, "WallPaper", "  ");
         assert!(read_registry(&r, &mons()).monitors[0].picture.is_none());
         // tile wins over the style number
-        let r = base().cu_string(KEY_DESKTOP, "WallpaperStyle", "0").cu_string(KEY_DESKTOP, "TileWallpaper", "1");
+        let r = base()
+            .cu_string(KEY_DESKTOP, "WallpaperStyle", "0")
+            .cu_string(KEY_DESKTOP, "TileWallpaper", "1");
         assert_eq!(read_registry(&r, &mons()).position, Position::Tile);
         // a style this code does not know is assumed Fill, and says so
         let r = base().cu_string(KEY_DESKTOP, "WallpaperStyle", "99");
@@ -442,9 +534,18 @@ mod tests {
         let w = read_registry(&r, &mons());
         assert_eq!(w.kind, BackgroundKind::SolidColor);
         assert!(w.pictures().iter().all(|p| p.is_none()));
-        assert_eq!(BackgroundKind::from_registry(Some(7)), BackgroundKind::Unknown(7));
-        assert_eq!(BackgroundKind::from_registry(Some(3)), BackgroundKind::Spotlight);
-        assert_eq!(BackgroundKind::from_registry(Some(2)), BackgroundKind::Slideshow);
+        assert_eq!(
+            BackgroundKind::from_registry(Some(7)),
+            BackgroundKind::Unknown(7)
+        );
+        assert_eq!(
+            BackgroundKind::from_registry(Some(3)),
+            BackgroundKind::Spotlight
+        );
+        assert_eq!(
+            BackgroundKind::from_registry(Some(2)),
+            BackgroundKind::Slideshow
+        );
     }
 
     fn guid_bytes(d1: u32, d2: u16, d3: u16, d4: [u8; 8]) -> Vec<u8> {
@@ -457,14 +558,24 @@ mod tests {
 
     #[test]
     fn guid_strings_use_windows_byte_order() {
-        let b = guid_bytes(0x1122_3344, 0x5566, 0x7788, [0x99, 0xAA, 0xBB, 0xCC, 0xDD, 0xEE, 0xFF, 0x00]);
-        assert_eq!(guid_string(&b).as_deref(), Some("{11223344-5566-7788-99aa-bbccddeeff00}"));
+        let b = guid_bytes(
+            0x1122_3344,
+            0x5566,
+            0x7788,
+            [0x99, 0xAA, 0xBB, 0xCC, 0xDD, 0xEE, 0xFF, 0x00],
+        );
+        assert_eq!(
+            guid_string(&b).as_deref(),
+            Some("{11223344-5566-7788-99aa-bbccddeeff00}")
+        );
         assert_eq!(guid_string(&b[..15]), None);
     }
 
     #[test]
-
-    #[cfg_attr(not(windows), ignore = "Windows paths and APIs; a Unix test comes when the Mac port uses this")]
+    #[cfg_attr(
+        not(windows),
+        ignore = "Windows paths and APIs; a Unix test comes when the Mac port uses this"
+    )]
     fn per_virtual_desktop_values() {
         let a = guid_bytes(0xAAAA_0001, 1, 2, [3; 8]);
         let b = guid_bytes(0xBBBB_0002, 4, 5, [6; 8]);
@@ -473,31 +584,66 @@ mod tests {
         let r = base()
             .cu_binary(KEY_VIRTUAL_DESKTOPS, "VirtualDesktopIDs", &both)
             .cu_binary(KEY_VIRTUAL_DESKTOPS, "CurrentVirtualDesktop", &b)
-            .cu_string(&format!(r"{KEY_VIRTUAL_DESKTOPS}\Desktops\{ga}"), "Wallpaper", r"D:\one.jpg")
-            .cu_string(&format!(r"{KEY_VIRTUAL_DESKTOPS}\Desktops\{}", gb.to_uppercase()), "Wallpaper", r"D:\two.png");
+            .cu_string(
+                &format!(r"{KEY_VIRTUAL_DESKTOPS}\Desktops\{ga}"),
+                "Wallpaper",
+                r"D:\one.jpg",
+            )
+            .cu_string(
+                &format!(r"{KEY_VIRTUAL_DESKTOPS}\Desktops\{}", gb.to_uppercase()),
+                "Wallpaper",
+                r"D:\two.png",
+            );
         let w = read_registry(&r, &mons());
         assert_eq!(w.per_desktop.len(), 2);
         assert_eq!(w.per_desktop[0].desktop, ga);
         assert!(!w.per_desktop[0].current && w.per_desktop[1].current);
-        assert_eq!(w.per_desktop[1].picture.as_deref(), Some(Path::new(r"D:\two.png")));
+        assert_eq!(
+            w.per_desktop[1].picture.as_deref(),
+            Some(Path::new(r"D:\two.png"))
+        );
         // the registry source prefers the current desktop's own (original) picture over the transcoded copy
-        assert!(w.pictures().iter().all(|p| p.as_deref() == Some(Path::new(r"D:\two.png"))));
+        assert!(
+            w.pictures()
+                .iter()
+                .all(|p| p.as_deref() == Some(Path::new(r"D:\two.png")))
+        );
         // ... the COM source does not (it already answers for the current desktop)
         let mut c = w.clone();
         c.source = Source::DesktopWallpaperCom;
-        assert!(c.pictures().iter().all(|p| p.as_deref().is_some_and(is_transcoded_copy)));
+        assert!(
+            c.pictures()
+                .iter()
+                .all(|p| p.as_deref().is_some_and(is_transcoded_copy))
+        );
         // a desktop's value whose file is gone gives way to the transcoded copy (the black desktop of 2026-12-16)
-        assert!(w.pictures_with(&|p| is_transcoded_copy(p)).iter().all(|p| p.as_deref().is_some_and(is_transcoded_copy)));
+        assert!(
+            w.pictures_with(&|p| is_transcoded_copy(p))
+                .iter()
+                .all(|p| p.as_deref().is_some_and(is_transcoded_copy))
+        );
         // a WallPaper that is an original itself (set through the system call, which with no Explorer never reaches the desktop's
         // value) is the last word, unless its own file is gone
         let mut set_by_call = w.clone();
         for m in &mut set_by_call.monitors {
             m.picture = Some(PathBuf::from(r"D:\new.png"));
         }
-        assert!(set_by_call.pictures().iter().all(|p| p.as_deref() == Some(Path::new(r"D:\new.png"))));
-        assert!(set_by_call.pictures_with(&|p| p != Path::new(r"D:\new.png")).iter().all(|p| p.as_deref() == Some(Path::new(r"D:\two.png"))));
+        assert!(
+            set_by_call
+                .pictures()
+                .iter()
+                .all(|p| p.as_deref() == Some(Path::new(r"D:\new.png")))
+        );
+        assert!(
+            set_by_call
+                .pictures_with(&|p| p != Path::new(r"D:\new.png"))
+                .iter()
+                .all(|p| p.as_deref() == Some(Path::new(r"D:\two.png")))
+        );
         // a desktop without a value falls back to the registry's WallPaper
-        let r2 = base().cu_binary(KEY_VIRTUAL_DESKTOPS, "VirtualDesktopIDs", &a).cu_binary(KEY_VIRTUAL_DESKTOPS, "CurrentVirtualDesktop", &a);
+        let r2 = base()
+            .cu_binary(KEY_VIRTUAL_DESKTOPS, "VirtualDesktopIDs", &a)
+            .cu_binary(KEY_VIRTUAL_DESKTOPS, "CurrentVirtualDesktop", &a);
         let w2 = read_registry(&r2, &mons());
         assert!(w2.per_desktop[0].current && w2.per_desktop[0].picture.is_none());
         assert!(w2.pictures()[0].as_deref().is_some_and(is_transcoded_copy));
@@ -512,10 +658,15 @@ mod tests {
     }
 
     #[test]
-
-    #[cfg_attr(not(windows), ignore = "Windows paths and APIs; a Unix test comes when the Mac port uses this")]
+    #[cfg_attr(
+        not(windows),
+        ignore = "Windows paths and APIs; a Unix test comes when the Mac port uses this"
+    )]
     fn file_types_are_sniffed_from_bytes() {
-        assert_eq!(sniff_format(&[0x89, b'P', b'N', b'G', 13, 10, 26, 10]), Some("png"));
+        assert_eq!(
+            sniff_format(&[0x89, b'P', b'N', b'G', 13, 10, 26, 10]),
+            Some("png")
+        );
         assert_eq!(sniff_format(&[0xFF, 0xD8, 0xFF, 0xE0]), Some("jpeg"));
         assert_eq!(sniff_format(b"BM\x00\x00"), Some("bmp"));
         assert_eq!(sniff_format(b"RIFF\x10\0\0\0WEBPVP8 "), Some("webp"));
@@ -524,8 +675,12 @@ mod tests {
         assert_eq!(sniff_format(&[0x49, 0x49, 0xBC, 0x01]), Some("jxr"));
         assert_eq!(sniff_format(b"%PDF-1.7"), None);
         assert_eq!(sniff_format(&[]), None);
-        assert!(is_transcoded_copy(Path::new(r"C:\a\Themes\TranscodedWallpaper")));
-        assert!(is_transcoded_copy(Path::new(r"C:\a\Themes\TranscodedWallpaperCache\x\transcodedwallpaper_1f")));
+        assert!(is_transcoded_copy(Path::new(
+            r"C:\a\Themes\TranscodedWallpaper"
+        )));
+        assert!(is_transcoded_copy(Path::new(
+            r"C:\a\Themes\TranscodedWallpaperCache\x\transcodedwallpaper_1f"
+        )));
         assert!(!is_transcoded_copy(Path::new(r"C:\a\photo.jpg")));
     }
 
@@ -539,13 +694,23 @@ mod tests {
     struct FakeStamps(std::cell::RefCell<Vec<(PathBuf, FileStamp)>>);
     impl Stamper for FakeStamps {
         fn stamp(&self, p: &Path) -> Option<FileStamp> {
-            self.0.borrow().iter().find(|(q, _)| q == p).map(|(_, s)| *s)
+            self.0
+                .borrow()
+                .iter()
+                .find(|(q, _)| q == p)
+                .map(|(_, s)| *s)
         }
     }
 
     #[test]
     fn the_tracker_tells_what_changed() {
-        let stamps = FakeStamps(std::cell::RefCell::new(vec![(PathBuf::from(r"D:\a.png"), FileStamp { modified_ms: 10, size: 5 })]));
+        let stamps = FakeStamps(std::cell::RefCell::new(vec![(
+            PathBuf::from(r"D:\a.png"),
+            FileStamp {
+                modified_ms: 10,
+                size: 5,
+            },
+        )]));
         let mk = |pic: &str, pos: Position, bg: Rgb| {
             let mut w = read_registry(&MemRegistry::new(), &mons());
             for m in &mut w.monitors {
@@ -556,74 +721,322 @@ mod tests {
             w
         };
         let mut t = Tracker::default();
-        assert!(t.update(mk(r"D:\a.png", Position::Fill, Rgb(0, 0, 0)), &stamps).unwrap().first);
+        assert!(
+            t.update(mk(r"D:\a.png", Position::Fill, Rgb(0, 0, 0)), &stamps)
+                .unwrap()
+                .first
+        );
         // the same again: nothing
-        assert_eq!(t.update(mk(r"D:\a.png", Position::Fill, Rgb(0, 0, 0)), &stamps), None);
+        assert_eq!(
+            t.update(mk(r"D:\a.png", Position::Fill, Rgb(0, 0, 0)), &stamps),
+            None
+        );
         // position only
-        let c = t.update(mk(r"D:\a.png", Position::Fit, Rgb(0, 0, 0)), &stamps).unwrap();
+        let c = t
+            .update(mk(r"D:\a.png", Position::Fit, Rgb(0, 0, 0)), &stamps)
+            .unwrap();
         assert!(c.position && !c.pictures && !c.rewritten && !c.background);
         // background only
-        let c = t.update(mk(r"D:\a.png", Position::Fit, Rgb(1, 2, 3)), &stamps).unwrap();
+        let c = t
+            .update(mk(r"D:\a.png", Position::Fit, Rgb(1, 2, 3)), &stamps)
+            .unwrap();
         assert!(c.background && !c.position);
         // the same path, the file rewritten in place (the transcoded copy)
-        stamps.0.borrow_mut()[0].1 = FileStamp { modified_ms: 99, size: 5 };
-        let c = t.update(mk(r"D:\a.png", Position::Fit, Rgb(1, 2, 3)), &stamps).unwrap();
+        stamps.0.borrow_mut()[0].1 = FileStamp {
+            modified_ms: 99,
+            size: 5,
+        };
+        let c = t
+            .update(mk(r"D:\a.png", Position::Fit, Rgb(1, 2, 3)), &stamps)
+            .unwrap();
         assert!(c.rewritten && !c.pictures);
-        assert_eq!(t.update(mk(r"D:\a.png", Position::Fit, Rgb(1, 2, 3)), &stamps), None);
+        assert_eq!(
+            t.update(mk(r"D:\a.png", Position::Fit, Rgb(1, 2, 3)), &stamps),
+            None
+        );
         // another picture
-        let c = t.update(mk(r"D:\b.png", Position::Fit, Rgb(1, 2, 3)), &stamps).unwrap();
+        let c = t
+            .update(mk(r"D:\b.png", Position::Fit, Rgb(1, 2, 3)), &stamps)
+            .unwrap();
         assert!(c.pictures && !c.rewritten);
         // a monitor arrives
         let mut w = mk(r"D:\b.png", Position::Fit, Rgb(1, 2, 3));
-        w.monitors.push(MonitorWallpaper { device: "C".into(), rect: Rect::new(1920, 0, 3840, 1080), picture: Some(PathBuf::from(r"D:\b.png")) });
+        w.monitors.push(MonitorWallpaper {
+            device: "C".into(),
+            rect: Rect::new(1920, 0, 3840, 1080),
+            picture: Some(PathBuf::from(r"D:\b.png")),
+        });
         assert!(t.update(w, &stamps).unwrap().monitors);
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn key(path: &str, mtime: i64, size: u64, mon: Rect, v: Rect, pos: Position, bg: Rgb, anchor: TileAnchor) -> CacheKey {
-        CacheKey::new(Path::new(path), FileStamp { modified_ms: mtime, size }, mon, v, pos, bg, anchor)
+    fn key(
+        path: &str,
+        mtime: i64,
+        size: u64,
+        mon: Rect,
+        v: Rect,
+        pos: Position,
+        bg: Rgb,
+        anchor: TileAnchor,
+    ) -> CacheKey {
+        CacheKey::new(
+            Path::new(path),
+            FileStamp {
+                modified_ms: mtime,
+                size,
+            },
+            mon,
+            v,
+            pos,
+            bg,
+            anchor,
+        )
     }
 
     #[test]
     fn the_cache_key_changes_with_what_changes_the_pixels() {
         let m = Rect::new(0, 0, 1920, 1080);
         let v = Rect::new(-1440, -560, 1920, 2000);
-        let base = key(r"D:\a.png", 10, 5, m, v, Position::Fill, Rgb(0, 0, 0), TileAnchor::VirtualScreen);
+        let base = key(
+            r"D:\a.png",
+            10,
+            5,
+            m,
+            v,
+            Position::Fill,
+            Rgb(0, 0, 0),
+            TileAnchor::VirtualScreen,
+        );
         let same = |k: &CacheKey| k.canonical() == base.canonical();
-        assert!(same(&key(r"d:/A.PNG", 10, 5, m, v, Position::Fill, Rgb(0, 0, 0), TileAnchor::VirtualScreen)), "case and slash do not matter");
-        assert!(same(&key(r"\\?\D:\a.png", 10, 5, m, v, Position::Fill, Rgb(0, 0, 0), TileAnchor::VirtualScreen)), "nor does the long-path prefix");
+        assert!(
+            same(&key(
+                r"d:/A.PNG",
+                10,
+                5,
+                m,
+                v,
+                Position::Fill,
+                Rgb(0, 0, 0),
+                TileAnchor::VirtualScreen
+            )),
+            "case and slash do not matter"
+        );
+        assert!(
+            same(&key(
+                r"\\?\D:\a.png",
+                10,
+                5,
+                m,
+                v,
+                Position::Fill,
+                Rgb(0, 0, 0),
+                TileAnchor::VirtualScreen
+            )),
+            "nor does the long-path prefix"
+        );
         // moving the monitors around does not matter for fill
-        assert!(same(&key(r"D:\a.png", 10, 5, m, Rect::new(0, 0, 1920, 1080), Position::Fill, Rgb(0, 0, 0), TileAnchor::VirtualScreen)));
-        assert!(same(&key(r"D:\a.png", 10, 5, m, v, Position::Fill, Rgb(0, 0, 0), TileAnchor::Monitor)), "anchor is only for tile");
+        assert!(same(&key(
+            r"D:\a.png",
+            10,
+            5,
+            m,
+            Rect::new(0, 0, 1920, 1080),
+            Position::Fill,
+            Rgb(0, 0, 0),
+            TileAnchor::VirtualScreen
+        )));
+        assert!(
+            same(&key(
+                r"D:\a.png",
+                10,
+                5,
+                m,
+                v,
+                Position::Fill,
+                Rgb(0, 0, 0),
+                TileAnchor::Monitor
+            )),
+            "anchor is only for tile"
+        );
         // but all of these do
-        assert!(!same(&key(r"D:\b.png", 10, 5, m, v, Position::Fill, Rgb(0, 0, 0), TileAnchor::VirtualScreen)), "path");
-        assert!(!same(&key(r"D:\a.png", 11, 5, m, v, Position::Fill, Rgb(0, 0, 0), TileAnchor::VirtualScreen)), "modified time (rewritten in place)");
-        assert!(!same(&key(r"D:\a.png", 10, 6, m, v, Position::Fill, Rgb(0, 0, 0), TileAnchor::VirtualScreen)), "size");
-        assert!(!same(&key(r"D:\a.png", 10, 5, Rect::new(0, 0, 2560, 1440), v, Position::Fill, Rgb(0, 0, 0), TileAnchor::VirtualScreen)), "target size");
-        assert!(!same(&key(r"D:\a.png", 10, 5, m, v, Position::Fit, Rgb(0, 0, 0), TileAnchor::VirtualScreen)), "mode");
-        assert!(!same(&key(r"D:\a.png", 10, 5, m, v, Position::Fill, Rgb(0, 0, 1), TileAnchor::VirtualScreen)), "bars are baked in");
+        assert!(
+            !same(&key(
+                r"D:\b.png",
+                10,
+                5,
+                m,
+                v,
+                Position::Fill,
+                Rgb(0, 0, 0),
+                TileAnchor::VirtualScreen
+            )),
+            "path"
+        );
+        assert!(
+            !same(&key(
+                r"D:\a.png",
+                11,
+                5,
+                m,
+                v,
+                Position::Fill,
+                Rgb(0, 0, 0),
+                TileAnchor::VirtualScreen
+            )),
+            "modified time (rewritten in place)"
+        );
+        assert!(
+            !same(&key(
+                r"D:\a.png",
+                10,
+                6,
+                m,
+                v,
+                Position::Fill,
+                Rgb(0, 0, 0),
+                TileAnchor::VirtualScreen
+            )),
+            "size"
+        );
+        assert!(
+            !same(&key(
+                r"D:\a.png",
+                10,
+                5,
+                Rect::new(0, 0, 2560, 1440),
+                v,
+                Position::Fill,
+                Rgb(0, 0, 0),
+                TileAnchor::VirtualScreen
+            )),
+            "target size"
+        );
+        assert!(
+            !same(&key(
+                r"D:\a.png",
+                10,
+                5,
+                m,
+                v,
+                Position::Fit,
+                Rgb(0, 0, 0),
+                TileAnchor::VirtualScreen
+            )),
+            "mode"
+        );
+        assert!(
+            !same(&key(
+                r"D:\a.png",
+                10,
+                5,
+                m,
+                v,
+                Position::Fill,
+                Rgb(0, 0, 1),
+                TileAnchor::VirtualScreen
+            )),
+            "bars are baked in"
+        );
         // span depends on where the monitor is
-        let s1 = key(r"D:\a.png", 10, 5, m, v, Position::Span, Rgb(0, 0, 0), TileAnchor::VirtualScreen);
-        let s2 = key(r"D:\a.png", 10, 5, m, Rect::new(0, 0, 3840, 1080), Position::Span, Rgb(0, 0, 0), TileAnchor::VirtualScreen);
+        let s1 = key(
+            r"D:\a.png",
+            10,
+            5,
+            m,
+            v,
+            Position::Span,
+            Rgb(0, 0, 0),
+            TileAnchor::VirtualScreen,
+        );
+        let s2 = key(
+            r"D:\a.png",
+            10,
+            5,
+            m,
+            Rect::new(0, 0, 3840, 1080),
+            Position::Span,
+            Rgb(0, 0, 0),
+            TileAnchor::VirtualScreen,
+        );
         assert_ne!(s1.canonical(), s2.canonical());
         // tile depends on the arrangement only when anchored at the virtual screen
-        let t1 = key(r"D:\a.png", 10, 5, m, v, Position::Tile, Rgb(0, 0, 0), TileAnchor::VirtualScreen);
-        let t2 = key(r"D:\a.png", 10, 5, m, Rect::new(0, 0, 3840, 1080), Position::Tile, Rgb(0, 0, 0), TileAnchor::VirtualScreen);
-        let t3 = key(r"D:\a.png", 10, 5, m, v, Position::Tile, Rgb(0, 0, 0), TileAnchor::Monitor);
-        let t4 = key(r"D:\a.png", 10, 5, m, Rect::new(0, 0, 3840, 1080), Position::Tile, Rgb(0, 0, 0), TileAnchor::Monitor);
+        let t1 = key(
+            r"D:\a.png",
+            10,
+            5,
+            m,
+            v,
+            Position::Tile,
+            Rgb(0, 0, 0),
+            TileAnchor::VirtualScreen,
+        );
+        let t2 = key(
+            r"D:\a.png",
+            10,
+            5,
+            m,
+            Rect::new(0, 0, 3840, 1080),
+            Position::Tile,
+            Rgb(0, 0, 0),
+            TileAnchor::VirtualScreen,
+        );
+        let t3 = key(
+            r"D:\a.png",
+            10,
+            5,
+            m,
+            v,
+            Position::Tile,
+            Rgb(0, 0, 0),
+            TileAnchor::Monitor,
+        );
+        let t4 = key(
+            r"D:\a.png",
+            10,
+            5,
+            m,
+            Rect::new(0, 0, 3840, 1080),
+            Position::Tile,
+            Rgb(0, 0, 0),
+            TileAnchor::Monitor,
+        );
         assert_ne!(t1.canonical(), t2.canonical());
         assert_eq!(t3.canonical(), t4.canonical());
-        assert!(base.canonical().starts_with("rfwall2|d:\\a.png|10|5|1920x1080|4|"));
+        assert!(
+            base.canonical()
+                .starts_with("rfwall2|d:\\a.png|10|5|1920x1080|4|")
+        );
     }
 
     #[test]
     fn tracker_ignores_monitor_enumeration_order_when_wallpapers_match() {
         let stamps = FakeStamps(std::cell::RefCell::new(vec![
-            (PathBuf::from(r"D:\primary.png"), FileStamp { modified_ms: 10, size: 5 }),
-            (PathBuf::from(r"D:\secondary.png"), FileStamp { modified_ms: 20, size: 7 }),
+            (
+                PathBuf::from(r"D:\primary.png"),
+                FileStamp {
+                    modified_ms: 10,
+                    size: 5,
+                },
+            ),
+            (
+                PathBuf::from(r"D:\secondary.png"),
+                FileStamp {
+                    modified_ms: 20,
+                    size: 7,
+                },
+            ),
         ]));
-        let m1 = MonitorWallpaper { device: "M1".into(), rect: Rect::new(0, 0, 2560, 1440), picture: Some(PathBuf::from(r"D:\primary.png")) };
-        let m2 = MonitorWallpaper { device: "M2".into(), rect: Rect::new(2560, 0, 4480, 1080), picture: Some(PathBuf::from(r"D:\secondary.png")) };
+        let m1 = MonitorWallpaper {
+            device: "M1".into(),
+            rect: Rect::new(0, 0, 2560, 1440),
+            picture: Some(PathBuf::from(r"D:\primary.png")),
+        };
+        let m2 = MonitorWallpaper {
+            device: "M2".into(),
+            rect: Rect::new(2560, 0, 4480, 1080),
+            picture: Some(PathBuf::from(r"D:\secondary.png")),
+        };
         let wp = |monitors: Vec<MonitorWallpaper>| Wallpaper {
             source: Source::DesktopWallpaperCom,
             monitors,
@@ -635,7 +1048,15 @@ mod tests {
             per_desktop: Vec::new(),
         };
         let mut t = Tracker::default();
-        assert!(t.update(wp(vec![m1.clone(), m2.clone()]), &stamps).unwrap().first);
-        assert_eq!(t.update(wp(vec![m2, m1]), &stamps), None, "reordered monitors must not fire a wallpaper change");
+        assert!(
+            t.update(wp(vec![m1.clone(), m2.clone()]), &stamps)
+                .unwrap()
+                .first
+        );
+        assert_eq!(
+            t.update(wp(vec![m2, m1]), &stamps),
+            None,
+            "reordered monitors must not fire a wallpaper change"
+        );
     }
 }

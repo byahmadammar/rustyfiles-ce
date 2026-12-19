@@ -34,7 +34,13 @@ pub struct JumpApp {
 impl JumpApp {
     pub fn of(app: &DockApp) -> JumpApp {
         let (aumid, exe) = rf_win::dock::model::jump_identity(app);
-        JumpApp { key: app.key.clone(), name: app.name.clone(), pinned: app.pinned, aumid, exe }
+        JumpApp {
+            key: app.key.clone(),
+            name: app.name.clone(),
+            pinned: app.pinned,
+            aumid,
+            exe,
+        }
     }
 }
 
@@ -46,13 +52,21 @@ pub fn display_name(app: &JumpApp) -> Option<String> {
     if app.pinned {
         return None;
     }
-    let known = rf_win::dock::launch::known_names(rf_win::dock::launch::packaged_id(app.aumid.as_deref()), app.exe.as_deref());
+    let known = rf_win::dock::launch::known_names(
+        rf_win::dock::launch::packaged_id(app.aumid.as_deref()),
+        app.exe.as_deref(),
+    );
     better_name(app, &known)
 }
 
 /// [`display_name`] over already-asked names (pure).
 fn better_name(app: &JumpApp, known: &rf_win::dock::launch::KnownNames) -> Option<String> {
-    rf_win::dock::appmenu::better_name(app.pinned, &app.name, known.display.as_deref(), known.description.as_deref())
+    rf_win::dock::appmenu::better_name(
+        app.pinned,
+        &app.name,
+        known.display.as_deref(),
+        known.description.as_deref(),
+    )
 }
 
 /// What an entry does when chosen. The menu keeps it and hands it back to [`run`]; it never looks inside.
@@ -89,9 +103,21 @@ pub fn sections(app: &JumpApp) -> Vec<Section> {
         // (a line between groups of tasks starts a new block without a heading)
         let mut title = Some(title);
         for group in items.split(|i| matches!(i.target, JumpTarget::Separator)) {
-            let entries: Vec<Entry> = group.iter().filter_map(|i| Some(Entry { title: i.title.clone(), icon: i.icon.clone(), action: encode(&i.target)? })).collect();
+            let entries: Vec<Entry> = group
+                .iter()
+                .filter_map(|i| {
+                    Some(Entry {
+                        title: i.title.clone(),
+                        icon: i.icon.clone(),
+                        action: encode(&i.target)?,
+                    })
+                })
+                .collect();
             if !entries.is_empty() {
-                out.push(Section { title: title.take(), entries });
+                out.push(Section {
+                    title: title.take(),
+                    entries,
+                });
             }
         }
     };
@@ -99,7 +125,11 @@ pub fn sections(app: &JumpApp) -> Vec<Section> {
     for c in &list.custom {
         push(c.name.clone(), &c.items);
     }
-    let automatic = if list.which == Which::Frequent { t!("Sık kullanılanlar") } else { t!("Son kullanılanlar") };
+    let automatic = if list.which == Which::Frequent {
+        t!("Sık kullanılanlar")
+    } else {
+        t!("Son kullanılanlar")
+    };
     push(automatic.to_string(), list.automatic());
     push(t!("Görevler").to_string(), &list.tasks);
     out
@@ -116,8 +146,13 @@ const SEP: char = '\u{1f}';
 fn app_key(app: &JumpApp) -> AppKey {
     let key = app.key.trim();
     let is_path = key.contains('\\') || key.contains('/');
-    let aumid = app.aumid.clone().or_else(|| (!key.is_empty() && !is_path && !key.starts_with("pid:")).then(|| key.to_string()));
-    let exe = app.exe.clone().or_else(|| is_path.then(|| PathBuf::from(key)));
+    let aumid = app.aumid.clone().or_else(|| {
+        (!key.is_empty() && !is_path && !key.starts_with("pid:")).then(|| key.to_string())
+    });
+    let exe = app
+        .exe
+        .clone()
+        .or_else(|| is_path.then(|| PathBuf::from(key)));
     AppKey { aumid, exe }
 }
 
@@ -126,8 +161,20 @@ fn encode(t: &JumpTarget) -> Option<Action> {
     let path = |p: &std::path::Path| p.to_string_lossy().into_owned();
     match t {
         JumpTarget::File(p) => Some(Action(format!("file{SEP}{}", path(p)))),
-        JumpTarget::Link { program, arguments, working_dir, aumid } => Some(Action(
-            ["link", &path(program), arguments, &working_dir.as_deref().map(path).unwrap_or_default(), aumid.as_deref().unwrap_or_default()].join(&SEP.to_string()),
+        JumpTarget::Link {
+            program,
+            arguments,
+            working_dir,
+            aumid,
+        } => Some(Action(
+            [
+                "link",
+                &path(program),
+                arguments,
+                &working_dir.as_deref().map(path).unwrap_or_default(),
+                aumid.as_deref().unwrap_or_default(),
+            ]
+            .join(&SEP.to_string()),
         )),
         JumpTarget::Separator => None,
     }
@@ -140,7 +187,12 @@ fn decode(a: &Action) -> Option<JumpTarget> {
     match parts.as_slice() {
         ["file", p] if !p.is_empty() => Some(JumpTarget::File(PathBuf::from(p))),
         ["link", program, arguments, dir, aumid] if !program.is_empty() || !aumid.is_empty() => {
-            Some(JumpTarget::Link { program: PathBuf::from(program), arguments: arguments.to_string(), working_dir: some(dir).map(PathBuf::from), aumid: some(aumid) })
+            Some(JumpTarget::Link {
+                program: PathBuf::from(program),
+                arguments: arguments.to_string(),
+                working_dir: some(dir).map(PathBuf::from),
+                aumid: some(aumid),
+            })
         }
         _ => None,
     }
@@ -149,7 +201,11 @@ fn decode(a: &Action) -> Option<JumpTarget> {
 /// Runs an entry's action (starts the task, opens the document). Blocks: a worker thread only.
 pub fn run(_app: &JumpApp, action: &Action) -> anyhow::Result<()> {
     let target = decode(action).ok_or_else(|| anyhow::anyhow!("not an entry of a jump list"))?;
-    rf_win::jumplists::open(&JumpItem { title: String::new(), icon: None, target })
+    rf_win::jumplists::open(&JumpItem {
+        title: String::new(),
+        icon: None,
+        target,
+    })
 }
 
 #[cfg(test)]
@@ -158,30 +214,66 @@ mod tests {
     use rf_win::dock::Launch;
 
     fn app(key: &str, launch: Option<Launch>, icon: IconSource) -> DockApp {
-        DockApp { key: key.into(), name: "x".into(), pinned: true, launch, icon, windows: vec![], active: false }
+        DockApp {
+            key: key.into(),
+            name: "x".into(),
+            pinned: true,
+            launch,
+            icon,
+            windows: vec![],
+            active: false,
+        }
     }
 
     #[test]
     fn a_packaged_app_is_found_by_its_package_id_and_a_classic_one_by_its_program() {
-        let p = JumpApp::of(&app("microsoft.paint_8wekyb3d8bbwe!app", Some(Launch::Packaged("Microsoft.Paint_8wekyb3d8bbwe!App".into())), IconSource::Packaged("x".into())));
-        assert_eq!(p.aumid.as_deref(), Some("Microsoft.Paint_8wekyb3d8bbwe!App"));
+        let p = JumpApp::of(&app(
+            "microsoft.paint_8wekyb3d8bbwe!app",
+            Some(Launch::Packaged("Microsoft.Paint_8wekyb3d8bbwe!App".into())),
+            IconSource::Packaged("x".into()),
+        ));
+        assert_eq!(
+            p.aumid.as_deref(),
+            Some("Microsoft.Paint_8wekyb3d8bbwe!App")
+        );
         assert_eq!(p.exe, None);
-        let c = JumpApp::of(&app(r"c:\a\code.exe", Some(Launch::Exe { path: PathBuf::from(r"C:\a\Code.exe"), args: String::new() }), IconSource::File(PathBuf::from(r"C:\a\Code.exe"))));
+        let c = JumpApp::of(&app(
+            r"c:\a\code.exe",
+            Some(Launch::Exe {
+                path: PathBuf::from(r"C:\a\Code.exe"),
+                args: String::new(),
+            }),
+            IconSource::File(PathBuf::from(r"C:\a\Code.exe")),
+        ));
         assert_eq!(c.aumid, None);
         assert_eq!(c.exe, Some(PathBuf::from(r"C:\a\Code.exe")));
     }
 
     #[test]
     fn a_pinned_shortcut_app_still_gives_its_program_when_the_icon_names_it() {
-        let a = JumpApp::of(&app("k", Some(Launch::Link(PathBuf::from(r"C:\pins\X.lnk"))), IconSource::File(PathBuf::from(r"C:\a\x.exe"))));
+        let a = JumpApp::of(&app(
+            "k",
+            Some(Launch::Link(PathBuf::from(r"C:\pins\X.lnk"))),
+            IconSource::File(PathBuf::from(r"C:\a\x.exe")),
+        ));
         assert_eq!(a.exe, Some(PathBuf::from(r"C:\a\x.exe")));
-        let none = JumpApp::of(&app("k", Some(Launch::Link(PathBuf::from(r"C:\pins\X.lnk"))), IconSource::Window(5)));
+        let none = JumpApp::of(&app(
+            "k",
+            Some(Launch::Link(PathBuf::from(r"C:\pins\X.lnk"))),
+            IconSource::Window(5),
+        ));
         assert_eq!(none.exe, None);
     }
 
     #[test]
     fn an_app_with_nothing_to_go_by_has_no_jump_list_and_a_strange_action_runs_nothing() {
-        let a = JumpApp { key: "pid:42".into(), name: "x".into(), pinned: false, aumid: None, exe: None };
+        let a = JumpApp {
+            key: "pid:42".into(),
+            name: "x".into(),
+            pinned: false,
+            aumid: None,
+            exe: None,
+        };
         assert!(app_key(&a).is_empty());
         assert!(sections(&a).is_empty());
         assert!(run(&a, &Action("anything".into())).is_err());
@@ -191,33 +283,98 @@ mod tests {
     #[test]
     fn the_dock_s_key_becomes_the_reader_s_identity() {
         // an explicit AppUserModelID is the key itself
-        let k = app_key(&JumpApp { key: "microsoft.visualstudiocode".into(), name: "x".into(), pinned: false, aumid: None, exe: Some(PathBuf::from(r"C:\a\Code.exe")) });
-        assert_eq!((k.aumid.as_deref(), k.exe), (Some("microsoft.visualstudiocode"), Some(PathBuf::from(r"C:\a\Code.exe"))));
+        let k = app_key(&JumpApp {
+            key: "microsoft.visualstudiocode".into(),
+            name: "x".into(),
+            pinned: false,
+            aumid: None,
+            exe: Some(PathBuf::from(r"C:\a\Code.exe")),
+        });
+        assert_eq!(
+            (k.aumid.as_deref(), k.exe),
+            (
+                Some("microsoft.visualstudiocode"),
+                Some(PathBuf::from(r"C:\a\Code.exe"))
+            )
+        );
         // a path key is the program; the program's own spelling wins when it is known
-        let k = app_key(&JumpApp { key: r"c:\a\code.exe".into(), name: "x".into(), pinned: false, aumid: None, exe: Some(PathBuf::from(r"C:\a\Code.exe")) });
-        assert_eq!((k.aumid, k.exe), (None, Some(PathBuf::from(r"C:\a\Code.exe"))));
-        let k = app_key(&JumpApp { key: r"c:\a\code.exe".into(), name: "x".into(), pinned: false, aumid: None, exe: None });
+        let k = app_key(&JumpApp {
+            key: r"c:\a\code.exe".into(),
+            name: "x".into(),
+            pinned: false,
+            aumid: None,
+            exe: Some(PathBuf::from(r"C:\a\Code.exe")),
+        });
+        assert_eq!(
+            (k.aumid, k.exe),
+            (None, Some(PathBuf::from(r"C:\a\Code.exe")))
+        );
+        let k = app_key(&JumpApp {
+            key: r"c:\a\code.exe".into(),
+            name: "x".into(),
+            pinned: false,
+            aumid: None,
+            exe: None,
+        });
         assert_eq!(k.exe, Some(PathBuf::from(r"c:\a\code.exe")));
         // a packaged app's id as the launcher has it
-        let k = app_key(&JumpApp { key: "microsoft.paint_8wekyb3d8bbwe!app".into(), name: "x".into(), pinned: false, aumid: Some("Microsoft.Paint_8wekyb3d8bbwe!App".into()), exe: None });
-        assert_eq!(k.aumid.as_deref(), Some("Microsoft.Paint_8wekyb3d8bbwe!App"));
+        let k = app_key(&JumpApp {
+            key: "microsoft.paint_8wekyb3d8bbwe!app".into(),
+            name: "x".into(),
+            pinned: false,
+            aumid: Some("Microsoft.Paint_8wekyb3d8bbwe!App".into()),
+            exe: None,
+        });
+        assert_eq!(
+            k.aumid.as_deref(),
+            Some("Microsoft.Paint_8wekyb3d8bbwe!App")
+        );
     }
 
     fn named(name: &str, pinned: bool) -> JumpApp {
-        JumpApp { key: "k".into(), name: name.into(), pinned, aumid: None, exe: None }
+        JumpApp {
+            key: "k".into(),
+            name: name.into(),
+            pinned,
+            aumid: None,
+            exe: None,
+        }
     }
 
     #[test]
     fn a_running_app_nobody_pinned_gets_the_name_the_shell_shows_and_a_pinned_one_keeps_its_own() {
         use rf_win::dock::launch::KnownNames;
-        let known = KnownNames { display: Some("Terminal".into()), description: Some("Windows Terminal".into()) };
-        assert_eq!(better_name(&named("WindowsTerminal", false), &known).as_deref(), Some("Terminal"));
-        assert_eq!(better_name(&named("WindowsTerminal", true), &known), None, "a pin's name stays");
+        let known = KnownNames {
+            display: Some("Terminal".into()),
+            description: Some("Windows Terminal".into()),
+        };
+        assert_eq!(
+            better_name(&named("WindowsTerminal", false), &known).as_deref(),
+            Some("Terminal")
+        );
+        assert_eq!(
+            better_name(&named("WindowsTerminal", true), &known),
+            None,
+            "a pin's name stays"
+        );
         // nothing better known, or the same: the dock's name stays
-        assert_eq!(better_name(&named("Code", false), &KnownNames::default()), None);
-        assert_eq!(better_name(&named("Terminal", false), &known), None, "already the name: nothing to change");
-        let described = KnownNames { display: None, description: Some("Visual Studio Code".into()) };
-        assert_eq!(better_name(&named("Code", false), &described).as_deref(), Some("Visual Studio Code"));
+        assert_eq!(
+            better_name(&named("Code", false), &KnownNames::default()),
+            None
+        );
+        assert_eq!(
+            better_name(&named("Terminal", false), &known),
+            None,
+            "already the name: nothing to change"
+        );
+        let described = KnownNames {
+            display: None,
+            description: Some("Visual Studio Code".into()),
+        };
+        assert_eq!(
+            better_name(&named("Code", false), &described).as_deref(),
+            Some("Visual Studio Code")
+        );
     }
 
     #[test]
@@ -238,9 +395,24 @@ mod tests {
     fn an_action_carries_its_whole_target_and_comes_back_the_same() {
         let targets = [
             JumpTarget::File(PathBuf::from(r"C:\Belgeler\rapor 2026.docx")),
-            JumpTarget::Link { program: PathBuf::from(r"C:\a\app.exe"), arguments: "--new-window \"a b\"".into(), working_dir: Some(PathBuf::from(r"C:\a")), aumid: None },
-            JumpTarget::Link { program: PathBuf::from(r"C:\a\app.exe"), arguments: String::new(), working_dir: None, aumid: None },
-            JumpTarget::Link { program: PathBuf::new(), arguments: "x".into(), working_dir: None, aumid: Some("Pkg_1!App".into()) },
+            JumpTarget::Link {
+                program: PathBuf::from(r"C:\a\app.exe"),
+                arguments: "--new-window \"a b\"".into(),
+                working_dir: Some(PathBuf::from(r"C:\a")),
+                aumid: None,
+            },
+            JumpTarget::Link {
+                program: PathBuf::from(r"C:\a\app.exe"),
+                arguments: String::new(),
+                working_dir: None,
+                aumid: None,
+            },
+            JumpTarget::Link {
+                program: PathBuf::new(),
+                arguments: "x".into(),
+                working_dir: None,
+                aumid: Some("Pkg_1!App".into()),
+            },
         ];
         for t in targets {
             let a = encode(&t).unwrap();
@@ -249,7 +421,10 @@ mod tests {
         assert_eq!(encode(&JumpTarget::Separator), None);
         // text this file did not write names nothing: no program and no id, a missing field, another word
         let sep = SEP.to_string();
-        assert_eq!(decode(&Action(["link", "", "args", "", ""].join(&sep))), None);
+        assert_eq!(
+            decode(&Action(["link", "", "args", "", ""].join(&sep))),
+            None
+        );
         assert_eq!(decode(&Action(["link", "a.exe"].join(&sep))), None);
         assert_eq!(decode(&Action(["file", ""].join(&sep))), None);
         assert_eq!(decode(&Action(["run", "a.exe"].join(&sep))), None);

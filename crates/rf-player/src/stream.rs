@@ -26,7 +26,12 @@ pub struct HttpReader {
 
 fn agent() -> ureq::Agent {
     // (a piece not downloaded yet is waited for by the server: a read can take a while on a slow torrent)
-    ureq::Agent::config_builder().timeout_connect(Some(Duration::from_secs(5))).timeout_recv_body(Some(Duration::from_secs(120))).http_status_as_error(false).build().into()
+    ureq::Agent::config_builder()
+        .timeout_connect(Some(Duration::from_secs(5)))
+        .timeout_recv_body(Some(Duration::from_secs(120)))
+        .http_status_as_error(false)
+        .build()
+        .into()
 }
 
 /// `bytes 0-0/12345` → 12345.
@@ -38,27 +43,59 @@ impl HttpReader {
     /// Opens the stream: its length from the answer to a one-byte range.
     pub fn open(url: &str) -> anyhow::Result<HttpReader> {
         let agent = agent();
-        let resp = agent.get(url).header("Range", "bytes=0-0").call().with_context(|| url.to_string())?;
+        let resp = agent
+            .get(url)
+            .header("Range", "bytes=0-0")
+            .call()
+            .with_context(|| url.to_string())?;
         if resp.status().as_u16() != 206 {
-            return Err(anyhow!("the stream did not answer a range (HTTP {})", resp.status().as_u16()));
+            return Err(anyhow!(
+                "the stream did not answer a range (HTTP {})",
+                resp.status().as_u16()
+            ));
         }
-        let len = resp.headers().get("content-range").and_then(|v| v.to_str().ok()).and_then(total_of).ok_or_else(|| anyhow!("the stream did not say its length"))?;
-        Ok(HttpReader { url: url.to_string(), len, agent, blocks: Mutex::new(VecDeque::new()) })
+        let len = resp
+            .headers()
+            .get("content-range")
+            .and_then(|v| v.to_str().ok())
+            .and_then(total_of)
+            .ok_or_else(|| anyhow!("the stream did not say its length"))?;
+        Ok(HttpReader {
+            url: url.to_string(),
+            len,
+            agent,
+            blocks: Mutex::new(VecDeque::new()),
+        })
     }
 
     fn block(&self, start: u64) -> io::Result<Arc<Vec<u8>>> {
-        if let Some(b) = self.blocks.lock().unwrap().iter().find(|(s, _)| *s == start).map(|(_, b)| b.clone()) {
+        if let Some(b) = self
+            .blocks
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|(s, _)| *s == start)
+            .map(|(_, b)| b.clone())
+        {
             return Ok(b);
         }
         let end = (start + BLOCK).min(self.len) - 1;
-        let resp = self.agent.get(&self.url).header("Range", format!("bytes={start}-{end}")).call().map_err(io::Error::other)?;
+        let resp = self
+            .agent
+            .get(&self.url)
+            .header("Range", format!("bytes={start}-{end}"))
+            .call()
+            .map_err(io::Error::other)?;
         if resp.status().as_u16() != 206 {
             return Err(io::Error::other(format!("HTTP {}", resp.status().as_u16())));
         }
         let mut data = Vec::with_capacity((end + 1 - start) as usize);
         io::Read::read_to_end(&mut resp.into_body().into_reader(), &mut data)?;
         if data.len() as u64 != end + 1 - start {
-            return Err(io::Error::new(io::ErrorKind::UnexpectedEof, "the stream sent less than asked"));
+            return Err(io::Error::new(
+                io::ErrorKind::UnexpectedEof,
+                "the stream sent less than asked",
+            ));
         }
         let b = Arc::new(data);
         let mut kept = self.blocks.lock().unwrap();
@@ -77,7 +114,10 @@ impl ByteReader for HttpReader {
 
     fn read_at(&self, offset: u64, buf: &mut [u8]) -> io::Result<()> {
         if offset + buf.len() as u64 > self.len {
-            return Err(io::Error::new(io::ErrorKind::UnexpectedEof, "read past the end of the stream"));
+            return Err(io::Error::new(
+                io::ErrorKind::UnexpectedEof,
+                "read past the end of the stream",
+            ));
         }
         let mut done = 0usize;
         while done < buf.len() {
@@ -97,17 +137,29 @@ impl ByteReader for HttpReader {
 pub fn open_stream(url: &str, name: &str) -> anyhow::Result<Media> {
     crate::png::register();
     let reader = HttpReader::open(url)?;
-    let src = open_reader_within(name, Arc::new(reader), &filmcraft_codecs::reader_openers(), &filmcraft_codecs::openers(), crate::source::WHOLE_FILE_MAX)
-        .map_err(|e| anyhow!("{name}: {e}"))?;
+    let src = open_reader_within(
+        name,
+        Arc::new(reader),
+        &filmcraft_codecs::reader_openers(),
+        &filmcraft_codecs::openers(),
+        crate::source::WHOLE_FILE_MAX,
+    )
+    .map_err(|e| anyhow!("{name}: {e}"))?;
     Ok(Media::from_source(src))
 }
 
 /// The first `n` bytes of the stream (what a viewer looks at to tell the kind of file).
 pub fn head(url: &str, n: usize) -> Vec<u8> {
-    let Ok(r) = HttpReader::open(url) else { return Vec::new() };
+    let Ok(r) = HttpReader::open(url) else {
+        return Vec::new();
+    };
     let n = (n as u64).min(r.len) as usize;
     let mut buf = vec![0u8; n];
-    if r.read_at(0, &mut buf).is_ok() { buf } else { Vec::new() }
+    if r.read_at(0, &mut buf).is_ok() {
+        buf
+    } else {
+        Vec::new()
+    }
 }
 
 #[cfg(test)]
@@ -117,7 +169,9 @@ mod tests {
 
     #[test]
     fn a_stream_is_read_in_blocks_across_their_edges() {
-        let body: Vec<u8> = (0..(3 * BLOCK + 123) as u32).map(|i| (i.wrapping_mul(2_654_435_761) >> 24) as u8).collect();
+        let body: Vec<u8> = (0..(3 * BLOCK + 123) as u32)
+            .map(|i| (i.wrapping_mul(2_654_435_761) >> 24) as u8)
+            .collect();
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
         let served = Arc::new(body.clone());
@@ -157,7 +211,11 @@ mod tests {
         let mut small = vec![0u8; 10];
         r.read_at(100, &mut small).unwrap();
         assert_eq!(small, body[100..110]);
-        assert_eq!(asked.load(std::sync::atomic::Ordering::SeqCst), before, "a kept block is not asked again");
+        assert_eq!(
+            asked.load(std::sync::atomic::Ordering::SeqCst),
+            before,
+            "a kept block is not asked again"
+        );
         // the short last block, and past the end
         let mut tail = vec![0u8; 123];
         r.read_at(3 * BLOCK, &mut tail).unwrap();

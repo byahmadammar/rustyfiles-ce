@@ -59,21 +59,34 @@ pub fn paint_session(rgb: (u8, u8, u8)) -> bool {
     use windows::Win32::Foundation::COLORREF;
     use windows::Win32::Graphics::Gdi::{COLOR_BACKGROUND, SetSysColors};
     let index = [COLOR_BACKGROUND.0];
-    let colour = [COLORREF(rgb.0 as u32 | (rgb.1 as u32) << 8 | (rgb.2 as u32) << 16)];
+    let colour = [COLORREF(
+        rgb.0 as u32 | (rgb.1 as u32) << 8 | (rgb.2 as u32) << 16,
+    )];
     // SAFETY: one element in each array, as the count says.
     unsafe { SetSysColors(1, index.as_ptr(), colour.as_ptr()) }.is_ok()
 }
 
 fn wallpaper_is_a_picture() -> bool {
-    windows_registry::CURRENT_USER.open(DESKTOP).ok().and_then(|k| k.get_string("WallPaper").ok()).is_some_and(|w| !w.trim().is_empty())
+    windows_registry::CURRENT_USER
+        .open(DESKTOP)
+        .ok()
+        .and_then(|k| k.get_string("WallPaper").ok())
+        .is_some_and(|w| !w.trim().is_empty())
 }
 
 fn registry_value() -> Option<String> {
-    windows_registry::CURRENT_USER.open(COLORS).ok()?.get_string("Background").ok()
+    windows_registry::CURRENT_USER
+        .open(COLORS)
+        .ok()?
+        .get_string("Background")
+        .ok()
 }
 
 fn set_registry_value(v: &str) -> bool {
-    windows_registry::CURRENT_USER.create(COLORS).and_then(|k| k.set_string("Background", v)).is_ok()
+    windows_registry::CURRENT_USER
+        .create(COLORS)
+        .and_then(|k| k.set_string("Background", v))
+        .is_ok()
 }
 
 /// The shell's desktop found the wallpaper's colour: kept in `dir` for the guard and, while the wallpaper is a picture, written as
@@ -100,7 +113,9 @@ pub fn keep(dir: &Path, rgb: (u8, u8, u8)) -> bool {
 /// colour in Windows meanwhile, which then stays). Returns whether it was written back.
 pub fn give_back(dir: &Path) -> bool {
     let original = dir.join(ORIGINAL_FILE);
-    let Ok(theirs) = std::fs::read_to_string(&original) else { return false };
+    let Ok(theirs) = std::fs::read_to_string(&original) else {
+        return false;
+    };
     let ours = read_kept(dir);
     let now = registry_value();
     let restored = match (now.as_deref().and_then(parse), ours) {

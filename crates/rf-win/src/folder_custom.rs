@@ -20,7 +20,16 @@ const ATTR_NORMAL: u32 = 0x80;
 /// is valid, otherwise one char per byte).
 fn decode(b: &[u8]) -> String {
     let u16s = |b: &[u8], le: bool| -> String {
-        let v: Vec<u16> = b.chunks_exact(2).map(|c| if le { u16::from_le_bytes([c[0], c[1]]) } else { u16::from_be_bytes([c[0], c[1]]) }).collect();
+        let v: Vec<u16> = b
+            .chunks_exact(2)
+            .map(|c| {
+                if le {
+                    u16::from_le_bytes([c[0], c[1]])
+                } else {
+                    u16::from_be_bytes([c[0], c[1]])
+                }
+            })
+            .collect();
         String::from_utf16_lossy(&v)
     };
     if b.starts_with(&[0xff, 0xfe]) {
@@ -62,7 +71,10 @@ fn get_key(lines: &[String], section: &str, key: &str) -> Option<String> {
     for l in lines {
         if let Some(s) = section_name(l) {
             inside = s.eq_ignore_ascii_case(section);
-        } else if inside && let Some((k, v)) = key_value(l) && k.eq_ignore_ascii_case(key) {
+        } else if inside
+            && let Some((k, v)) = key_value(l)
+            && k.eq_ignore_ascii_case(key)
+        {
             return Some(v.to_string());
         }
     }
@@ -86,7 +98,10 @@ fn remove_key(lines: &mut Vec<String>, section: &str, key: &str) {
 fn set_key(lines: &mut Vec<String>, section: &str, key: &str, value: &str) {
     remove_key(lines, section, key);
     let entry = format!("{key}={value}");
-    match lines.iter().position(|l| section_name(l).is_some_and(|s| s.eq_ignore_ascii_case(section))) {
+    match lines
+        .iter()
+        .position(|l| section_name(l).is_some_and(|s| s.eq_ignore_ascii_case(section)))
+    {
         Some(i) => lines.insert(i + 1, entry),
         None => {
             lines.insert(0, entry);
@@ -107,7 +122,12 @@ fn tidy(lines: &mut Vec<String>) -> bool {
             }
             if lines[i + 1..j].iter().any(|l| !l.trim().is_empty()) {
                 out.push(lines[i].clone());
-                out.extend(lines[i + 1..j].iter().filter(|l| !l.trim().is_empty()).cloned());
+                out.extend(
+                    lines[i + 1..j]
+                        .iter()
+                        .filter(|l| !l.trim().is_empty())
+                        .cloned(),
+                );
             }
             i = j;
         } else {
@@ -122,17 +142,22 @@ fn tidy(lines: &mut Vec<String>) -> bool {
 }
 
 fn read_lines(ini: &Path) -> Vec<String> {
-    std::fs::read(ini).map(|b| decode(&b).lines().map(str::to_string).collect()).unwrap_or_default()
+    std::fs::read(ini)
+        .map(|b| decode(&b).lines().map(str::to_string).collect())
+        .unwrap_or_default()
 }
 
 fn set_raw_attrs(path: &Path, attrs: u32) -> std::io::Result<()> {
     let w = wide(path);
-    unsafe { SetFileAttributesW(PCWSTR(w.as_ptr()), FILE_FLAGS_AND_ATTRIBUTES(attrs)) }.map_err(|e| std::io::Error::from_raw_os_error(e.code().0 & 0xFFFF))
+    unsafe { SetFileAttributesW(PCWSTR(w.as_ptr()), FILE_FLAGS_AND_ATTRIBUTES(attrs)) }
+        .map_err(|e| std::io::Error::from_raw_os_error(e.code().0 & 0xFFFF))
 }
 
 fn attrs_of(path: &Path) -> Option<u32> {
     use std::os::windows::fs::MetadataExt;
-    std::fs::symlink_metadata(path).ok().map(|m| m.file_attributes())
+    std::fs::symlink_metadata(path)
+        .ok()
+        .map(|m| m.file_attributes())
 }
 
 /// Parsed custom icon entry from a folder's `desktop.ini`.
@@ -148,14 +173,22 @@ pub fn folder_icon_info(dir: &Path) -> Option<FolderIcon> {
     if let Some(res) = get_key(&lines, SECTION, "IconResource").filter(|s| !s.is_empty()) {
         // "path,index"; the index may be negative (a resource id) and the path may itself hold commas
         let (file, index) = match res.rsplit_once(',') {
-            Some((f, i)) if i.trim().parse::<i32>().is_ok() => (f.trim().trim_matches('"').to_string(), i.trim().parse().unwrap_or(0)),
+            Some((f, i)) if i.trim().parse::<i32>().is_ok() => (
+                f.trim().trim_matches('"').to_string(),
+                i.trim().parse().unwrap_or(0),
+            ),
             _ => (res.trim_matches('"').to_string(), 0),
         };
         return Some(FolderIcon { file, index });
     }
     let file = get_key(&lines, SECTION, "IconFile").filter(|s| !s.is_empty())?;
-    let index = get_key(&lines, SECTION, "IconIndex").and_then(|s| s.parse().ok()).unwrap_or(0);
-    Some(FolderIcon { file: file.trim_matches('"').to_string(), index })
+    let index = get_key(&lines, SECTION, "IconIndex")
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(0);
+    Some(FolderIcon {
+        file: file.trim_matches('"').to_string(),
+        index,
+    })
 }
 
 /// The folder's own icon from its desktop.ini (`[.ShellClassInfo]` `IconResource=path,index`, or `IconFile` +
@@ -176,7 +209,12 @@ pub fn set_folder_icon(dir: &Path, icon: Option<(&str, i32)>) -> anyhow::Result<
         Some((file, index)) => {
             remove_key(&mut lines, SECTION, "IconFile");
             remove_key(&mut lines, SECTION, "IconIndex");
-            set_key(&mut lines, SECTION, "IconResource", &format!("{file},{index}"));
+            set_key(
+                &mut lines,
+                SECTION,
+                "IconResource",
+                &format!("{file},{index}"),
+            );
             tidy(&mut lines);
             if existed {
                 // a hidden + system file cannot be overwritten until those bits are off
@@ -217,7 +255,14 @@ pub fn set_folder_icon(dir: &Path, icon: Option<(&str, i32)>) -> anyhow::Result<
     }
     let w = wide(dir);
     // SAFETY: a NUL-terminated wide path, read during the call
-    unsafe { SHChangeNotify(SHCNE_UPDATEITEM, SHCNF_PATHW, Some(w.as_ptr() as *const _), None) };
+    unsafe {
+        SHChangeNotify(
+            SHCNE_UPDATEITEM,
+            SHCNF_PATHW,
+            Some(w.as_ptr() as *const _),
+            None,
+        )
+    };
     Ok(())
 }
 
@@ -256,9 +301,14 @@ fn remote_root(p: &Path) -> Option<String> {
     use std::path::{Component, Prefix};
     match p.components().next() {
         Some(Component::Prefix(pre)) => match pre.kind() {
-            Prefix::UNC(server, share) | Prefix::VerbatimUNC(server, share) => {
-                Some(format!(r"\\{}\{}", server.to_string_lossy(), share.to_string_lossy()).to_lowercase())
-            }
+            Prefix::UNC(server, share) | Prefix::VerbatimUNC(server, share) => Some(
+                format!(
+                    r"\\{}\{}",
+                    server.to_string_lossy(),
+                    share.to_string_lossy()
+                )
+                .to_lowercase(),
+            ),
             Prefix::Disk(_) | Prefix::VerbatimDisk(_) => None,
             _ => Some(String::new()),
         },
@@ -292,7 +342,13 @@ pub fn expand_env(s: &str) -> String {
         out.push_str(&rest[..a]);
         let after = &rest[a + 1..];
         match after.find('%') {
-            Some(b) if b > 0 && ICON_PATH_VARS.iter().any(|v| v.eq_ignore_ascii_case(&after[..b])) && std::env::var(&after[..b]).is_ok() => {
+            Some(b)
+                if b > 0
+                    && ICON_PATH_VARS
+                        .iter()
+                        .any(|v| v.eq_ignore_ascii_case(&after[..b]))
+                    && std::env::var(&after[..b]).is_ok() =>
+            {
                 out.push_str(&std::env::var(&after[..b]).unwrap_or_default());
                 rest = &after[b + 1..];
             }
@@ -311,7 +367,11 @@ pub fn expand_env(s: &str) -> String {
 /// cancelled. Must run on an STA thread with a message loop (callers use `crate::sta::run`).
 pub fn pick_icon(owner: HWND, file: &str, index: i32) -> Option<(String, i32)> {
     crate::shell::ensure_com();
-    let start = if file.is_empty() { r"%SystemRoot%\System32\shell32.dll".to_string() } else { file.to_string() };
+    let start = if file.is_empty() {
+        r"%SystemRoot%\System32\shell32.dll".to_string()
+    } else {
+        file.to_string()
+    };
     let start = expand_env(&start);
     let mut buf = [0u16; 520];
     let w = wide(&start);
@@ -324,7 +384,11 @@ pub fn pick_icon(owner: HWND, file: &str, index: i32) -> Option<(String, i32)> {
         return None;
     }
     let chosen = expand_env(&from_wide(&buf));
-    if chosen.is_empty() { None } else { Some((chosen, idx)) }
+    if chosen.is_empty() {
+        None
+    } else {
+        Some((chosen, idx))
+    }
 }
 
 #[cfg(test)]
@@ -332,7 +396,8 @@ mod tests {
     use super::*;
 
     fn temp(name: &str) -> std::path::PathBuf {
-        let d = std::env::temp_dir().join(format!("rf-folder-custom-{}-{name}", std::process::id()));
+        let d =
+            std::env::temp_dir().join(format!("rf-folder-custom-{}-{name}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
         d
     }
@@ -342,7 +407,10 @@ mod tests {
         let d = temp("a");
         assert_eq!(folder_icon(&d), None);
         set_folder_icon(&d, Some((r"C:\Windows\System32\shell32.dll", 4))).unwrap();
-        assert_eq!(folder_icon(&d), Some((r"C:\Windows\System32\shell32.dll".to_string(), 4)));
+        assert_eq!(
+            folder_icon(&d),
+            Some((r"C:\Windows\System32\shell32.dll".to_string(), 4))
+        );
         let ini = d.join("desktop.ini");
         let bytes = std::fs::read(&ini).unwrap();
         assert_eq!(&bytes[..2], &[0xff, 0xfe]); // UTF-16LE BOM like Explorer's
@@ -369,12 +437,20 @@ mod tests {
         set_folder_icon(&d, Some((r"C:\b.ico", 0))).unwrap();
         assert_eq!(folder_icon(&d), Some((r"C:\b.ico".to_string(), 0)));
         let text = decode(&std::fs::read(&ini).unwrap());
-        assert!(text.contains("InfoTip=Merhaba") && text.contains("[ViewState]") && !text.contains("IconIndex"), "{text}");
+        assert!(
+            text.contains("InfoTip=Merhaba")
+                && text.contains("[ViewState]")
+                && !text.contains("IconIndex"),
+            "{text}"
+        );
         set_folder_icon(&d, None).unwrap();
         assert_eq!(folder_icon(&d), None);
         // other content remains: file and READONLY stay
         let text = decode(&std::fs::read(&ini).unwrap());
-        assert!(text.contains("InfoTip=Merhaba") && !text.contains("IconResource"), "{text}");
+        assert!(
+            text.contains("InfoTip=Merhaba") && !text.contains("IconResource"),
+            "{text}"
+        );
         assert!(attrs_of(&d).unwrap() & ATTR_READONLY != 0);
         // clean up: hidden + system must come off before the tree can be removed
         set_raw_attrs(&ini, ATTR_NORMAL).unwrap();
@@ -388,7 +464,11 @@ mod tests {
         assert_eq!(expand_env("%NO_SUCH_VAR_X%\\a"), "%NO_SUCH_VAR_X%\\a");
         if let Ok(r) = std::env::var("SystemRoot") {
             assert_eq!(expand_env(r"%SystemRoot%\x"), format!(r"{r}\x"));
-            assert_eq!(expand_env(r"%systemroot%\x"), format!(r"{r}\x"), "any letter case, as Windows reads them");
+            assert_eq!(
+                expand_env(r"%systemroot%\x"),
+                format!(r"{r}\x"),
+                "any letter case, as Windows reads them"
+            );
         }
         // a variable that is no icon folder stays as written, whatever it holds (PATH is set on every PC)
         assert!(std::env::var("PATH").is_ok());
@@ -400,20 +480,50 @@ mod tests {
     fn an_icon_on_another_computer_is_told_from_one_at_home() {
         let p = Path::new;
         // on a drive, or beside the folder: never another computer
-        assert!(!icon_on_another_computer(p(r"C:\Windows\System32\shell32.dll"), Some(p(r"D:\Music"))));
+        assert!(!icon_on_another_computer(
+            p(r"C:\Windows\System32\shell32.dll"),
+            Some(p(r"D:\Music"))
+        ));
         assert!(!icon_on_another_computer(p(r"\\?\C:\Icons\a.ico"), None));
-        assert!(!icon_on_another_computer(p("folder.ico"), Some(p(r"\\nas\media\Films"))));
+        assert!(!icon_on_another_computer(
+            p("folder.ico"),
+            Some(p(r"\\nas\media\Films"))
+        ));
         // another host, from a local folder, from a shortcut, or from a folder on a different share or server
-        assert!(icon_on_another_computer(p(r"\\evil\x\a.ico"), Some(p(r"D:\Music"))));
+        assert!(icon_on_another_computer(
+            p(r"\\evil\x\a.ico"),
+            Some(p(r"D:\Music"))
+        ));
         assert!(icon_on_another_computer(p(r"\\evil\x\a.ico"), None));
-        assert!(icon_on_another_computer(p(r"\\evil\x\a.ico"), Some(p(r"\\nas\media\Films"))));
-        assert!(icon_on_another_computer(p(r"\\nas\other\a.ico"), Some(p(r"\\nas\media\Films"))));
-        assert!(icon_on_another_computer(p(r"\\?\UNC\evil\x\a.ico"), Some(p(r"D:\Music"))));
-        assert!(icon_on_another_computer(p("//evil/x/a.ico"), Some(p(r"D:\Music"))));
+        assert!(icon_on_another_computer(
+            p(r"\\evil\x\a.ico"),
+            Some(p(r"\\nas\media\Films"))
+        ));
+        assert!(icon_on_another_computer(
+            p(r"\\nas\other\a.ico"),
+            Some(p(r"\\nas\media\Films"))
+        ));
+        assert!(icon_on_another_computer(
+            p(r"\\?\UNC\evil\x\a.ico"),
+            Some(p(r"D:\Music"))
+        ));
+        assert!(icon_on_another_computer(
+            p("//evil/x/a.ico"),
+            Some(p(r"D:\Music"))
+        ));
         // the share the folder is on is already open (a NAS's own icons), in any letter case and spelling
-        assert!(!icon_on_another_computer(p(r"\\NAS\Media\icons\a.ico"), Some(p(r"\\nas\media\Films"))));
-        assert!(!icon_on_another_computer(p(r"\\?\UNC\nas\media\a.ico"), Some(p(r"\\nas\media\Films"))));
+        assert!(!icon_on_another_computer(
+            p(r"\\NAS\Media\icons\a.ico"),
+            Some(p(r"\\nas\media\Films"))
+        ));
+        assert!(!icon_on_another_computer(
+            p(r"\\?\UNC\nas\media\a.ico"),
+            Some(p(r"\\nas\media\Films"))
+        ));
         // a device path is no icon file
-        assert!(icon_on_another_computer(p(r"\\.\pipe\x"), Some(p(r"D:\Music"))));
+        assert!(icon_on_another_computer(
+            p(r"\\.\pipe\x"),
+            Some(p(r"D:\Music"))
+        ));
     }
 }

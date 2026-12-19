@@ -40,8 +40,17 @@ pub(super) const BEHIND_QUIET_WAIT_MS: u32 = 100;
 /// a capture session, some glass is seen and none is in front, and no glass window of another process of ours was seen at the last
 /// scan. Such a window is looked for once a turn (`crossproc.rs`, `SCAN_EVERY`) and the two processes must notice each other well
 /// inside `crossproc::HOLD`, so while one exists the turn stays as short as the scan clock.
-pub(super) fn quiet_wait_ms(base: u32, session: bool, none_in_front: bool, foreign_seen: bool) -> u32 {
-    if session && none_in_front && !foreign_seen { base.max(BEHIND_QUIET_WAIT_MS) } else { base }
+pub(super) fn quiet_wait_ms(
+    base: u32,
+    session: bool,
+    none_in_front: bool,
+    foreign_seen: bool,
+) -> u32 {
+    if session && none_in_front && !foreign_seen {
+        base.max(BEHIND_QUIET_WAIT_MS)
+    } else {
+        base
+    }
 }
 
 /// How long a window that is not worked for (hidden, minimised, covered, frozen) keeps its backdrop pyramid before it is given back.
@@ -80,7 +89,11 @@ pub(super) fn care(f: &Facts) -> Care {
     if f.front || f.pointer || f.since.is_some_and(|d| d < HOLD) {
         return Care::Front;
     }
-    if f.freeze && f.drawn { Care::Frozen } else { Care::Behind }
+    if f.freeze && f.drawn {
+        Care::Frozen
+    } else {
+        Care::Behind
+    }
 }
 
 /// [`care`] when the rules are on; `Front` for every window when they are off (`RUSTYFILES_GLASS_BG_FPS=0`, see [`rules_on`]).
@@ -92,11 +105,32 @@ pub(super) fn care_under(rules: bool, f: &Facts) -> Care {
 /// (`fg_root`) and of the window under the pointer (`under_pointer`), each 0 for none, when the window was last in front (`last_front`)
 /// and the clock. Returns the facts and the new `last_front`: now when the window is in front or the pointer is over it. A pointer on
 /// a window of another monitor is a window of another root, so it gives nothing to this one.
-pub(super) fn facts_of(own_root: isize, fg_root: isize, under_pointer: isize, last_front: Option<Instant>, now: Instant, freeze: bool, drawn: bool) -> (Facts, Option<Instant>) {
+pub(super) fn facts_of(
+    own_root: isize,
+    fg_root: isize,
+    under_pointer: isize,
+    last_front: Option<Instant>,
+    now: Instant,
+    freeze: bool,
+    drawn: bool,
+) -> (Facts, Option<Instant>) {
     let front = is_front(own_root, fg_root);
     let pointer = own_root != 0 && own_root == under_pointer;
-    let last = if front || pointer { Some(now) } else { last_front };
-    (Facts { front, pointer, since: last.map(|t| now.saturating_duration_since(t)), freeze, drawn }, last)
+    let last = if front || pointer {
+        Some(now)
+    } else {
+        last_front
+    };
+    (
+        Facts {
+            front,
+            pointer,
+            since: last.map(|t| now.saturating_duration_since(t)),
+            freeze,
+            drawn,
+        },
+        last,
+    )
 }
 
 /// Whether the rate rules are on: `RUSTYFILES_GLASS_BG_FPS=0` turns them off, every seen window is then in front (nothing is slowed or
@@ -117,7 +151,11 @@ pub(super) enum Pace {
 
 /// The pace a monitor needs: `Full` as soon as one window of it is in front. (A monitor with no seen glass has no session to pace.)
 pub(super) fn pace<I: IntoIterator<Item = Care>>(cares: I) -> Pace {
-    if cares.into_iter().any(|c| c == Care::Front) { Pace::Full } else { Pace::Slow }
+    if cares.into_iter().any(|c| c == Care::Front) {
+        Pace::Full
+    } else {
+        Pace::Slow
+    }
 }
 
 /// The shortest time between two frames for a pace, in 100 ns ticks: `normal` (what `wgc::interval_for` gives) for `Full`, and for
@@ -135,14 +173,25 @@ pub(super) fn interval_ticks(normal: i64, pace: Pace, fps: f64) -> i64 {
 /// are off, see [`rules_on`]; for comparing on a live desktop without a new build).
 pub(super) fn behind_fps() -> f64 {
     static FPS: std::sync::OnceLock<f64> = std::sync::OnceLock::new();
-    *FPS.get_or_init(|| std::env::var("RUSTYFILES_GLASS_BG_FPS").ok().and_then(|v| v.trim().parse::<f64>().ok()).filter(|v| v.is_finite() && *v >= 0.0).unwrap_or(BEHIND_FPS))
+    *FPS.get_or_init(|| {
+        std::env::var("RUSTYFILES_GLASS_BG_FPS")
+            .ok()
+            .and_then(|v| v.trim().parse::<f64>().ok())
+            .filter(|v| v.is_finite() && *v >= 0.0)
+            .unwrap_or(BEHIND_FPS)
+    })
 }
 
 /// Whether a window that has a draw waiting may take its turn now. A window in front always may. A window that is seen but not in
 /// front may draw because of a new backdrop (`stale`) only once the gap since its last such draw is over: the capture of its monitor
 /// can be fast because another window of that monitor is in front, and this one still follows the screen at `BEHIND_FPS`. A draw
 /// that only moves a lens or a shape (not `stale`) uses the backdrop the window has: cheap, and never held back.
-pub(super) fn draw_due(care: Care, stale: bool, since_last: Option<Duration>, gap: Duration) -> bool {
+pub(super) fn draw_due(
+    care: Care,
+    stale: bool,
+    since_last: Option<Duration>,
+    gap: Duration,
+) -> bool {
     match care {
         Care::Behind if stale => since_last.is_none_or(|d| d >= gap),
         _ => true,
@@ -150,14 +199,27 @@ pub(super) fn draw_due(care: Care, stale: bool, since_last: Option<Duration>, ga
 }
 
 /// How long until a window held back by [`draw_due`] may draw: `None` when it may now.
-pub(super) fn draw_wait(care: Care, stale: bool, since_last: Option<Duration>, gap: Duration) -> Option<Duration> {
-    if draw_due(care, stale, since_last, gap) { None } else { Some(gap - since_last.unwrap_or_default().min(gap)) }
+pub(super) fn draw_wait(
+    care: Care,
+    stale: bool,
+    since_last: Option<Duration>,
+    gap: Duration,
+) -> Option<Duration> {
+    if draw_due(care, stale, since_last, gap) {
+        None
+    } else {
+        Some(gap - since_last.unwrap_or_default().min(gap))
+    }
 }
 
 /// The time Desktop Duplication leaves between two frames it takes at a rate (`fps`): none when the rate is zero or not a number.
 /// Desktop Duplication has no minimum update interval of its own.
 pub(super) fn gap_for(fps: f64) -> Duration {
-    if fps > 0.0 && fps.is_finite() { Duration::from_secs_f64(1.0 / fps) } else { Duration::ZERO }
+    if fps > 0.0 && fps.is_finite() {
+        Duration::from_secs_f64(1.0 / fps)
+    } else {
+        Duration::ZERO
+    }
 }
 
 /// Whether a window of `hwnd` (as its root owner `own_root`) is in front when the foreground window has the root owner `fg_root`. The
@@ -172,37 +234,101 @@ mod tests {
     use super::*;
 
     fn facts() -> Facts {
-        Facts { front: false, pointer: false, since: None, freeze: false, drawn: true }
+        Facts {
+            front: false,
+            pointer: false,
+            since: None,
+            freeze: false,
+            drawn: true,
+        }
     }
 
     #[test]
     fn a_window_in_front_or_under_the_pointer_gets_the_full_rate() {
-        assert_eq!(care(&Facts { front: true, ..facts() }), Care::Front);
-        assert_eq!(care(&Facts { pointer: true, ..facts() }), Care::Front);
+        assert_eq!(
+            care(&Facts {
+                front: true,
+                ..facts()
+            }),
+            Care::Front
+        );
+        assert_eq!(
+            care(&Facts {
+                pointer: true,
+                ..facts()
+            }),
+            Care::Front
+        );
         // even when it asked to freeze
-        assert_eq!(care(&Facts { front: true, freeze: true, ..facts() }), Care::Front);
-        assert_eq!(care(&Facts { pointer: true, freeze: true, ..facts() }), Care::Front);
+        assert_eq!(
+            care(&Facts {
+                front: true,
+                freeze: true,
+                ..facts()
+            }),
+            Care::Front
+        );
+        assert_eq!(
+            care(&Facts {
+                pointer: true,
+                freeze: true,
+                ..facts()
+            }),
+            Care::Front
+        );
     }
 
     #[test]
     fn a_window_that_just_lost_the_front_keeps_the_full_rate_for_a_moment() {
-        let just = Facts { since: Some(HOLD - Duration::from_millis(1)), ..facts() };
+        let just = Facts {
+            since: Some(HOLD - Duration::from_millis(1)),
+            ..facts()
+        };
         assert_eq!(care(&just), Care::Front);
-        assert_eq!(care(&Facts { freeze: true, ..just }), Care::Front);
-        let later = Facts { since: Some(HOLD), ..facts() };
+        assert_eq!(
+            care(&Facts {
+                freeze: true,
+                ..just
+            }),
+            Care::Front
+        );
+        let later = Facts {
+            since: Some(HOLD),
+            ..facts()
+        };
         assert_eq!(care(&later), Care::Behind);
-        assert_eq!(care(&Facts { freeze: true, ..later }), Care::Frozen);
+        assert_eq!(
+            care(&Facts {
+                freeze: true,
+                ..later
+            }),
+            Care::Frozen
+        );
     }
 
     #[test]
     fn a_window_seen_and_not_in_front_is_slowed_or_frozen_as_it_asked() {
         assert_eq!(care(&facts()), Care::Behind);
-        assert_eq!(care(&Facts { freeze: true, ..facts() }), Care::Frozen);
+        assert_eq!(
+            care(&Facts {
+                freeze: true,
+                ..facts()
+            }),
+            Care::Frozen
+        );
     }
 
     #[test]
     fn a_window_with_no_picture_is_never_frozen() {
-        assert_eq!(care(&Facts { freeze: true, drawn: false, ..facts() }), Care::Behind, "it would stay empty");
+        assert_eq!(
+            care(&Facts {
+                freeze: true,
+                drawn: false,
+                ..facts()
+            }),
+            Care::Behind,
+            "it would stay empty"
+        );
     }
 
     #[test]
@@ -217,7 +343,11 @@ mod tests {
     fn the_slow_pace_is_twenty_frames_a_second_and_never_faster_than_the_normal_one() {
         let normal_60 = 166_666; // 16.7 ms
         assert_eq!(interval_ticks(normal_60, Pace::Full, BEHIND_FPS), normal_60);
-        assert_eq!(interval_ticks(normal_60, Pace::Slow, BEHIND_FPS), 500_000, "50 ms");
+        assert_eq!(
+            interval_ticks(normal_60, Pace::Slow, BEHIND_FPS),
+            500_000,
+            "50 ms"
+        );
         // on battery the normal rate is 30 a second (33 ms): the slow one is still 20
         assert_eq!(interval_ticks(333_333, Pace::Slow, BEHIND_FPS), 500_000);
         // a display or a setting that already gives less than 20 keeps it
@@ -225,7 +355,10 @@ mod tests {
         // 0 or nonsense: the old behaviour
         assert_eq!(interval_ticks(normal_60, Pace::Slow, 0.0), normal_60);
         assert_eq!(interval_ticks(normal_60, Pace::Slow, f64::NAN), normal_60);
-        assert_eq!(interval_ticks(normal_60, Pace::Slow, f64::INFINITY), normal_60);
+        assert_eq!(
+            interval_ticks(normal_60, Pace::Slow, f64::INFINITY),
+            normal_60
+        );
     }
 
     #[test]
@@ -241,7 +374,10 @@ mod tests {
         assert_eq!(gap_left(None, gap, t0), None);
         assert_eq!(gap_left(Some(t0), Duration::ZERO, t0), None);
         // 10 ms after a take 40 ms are left; after the gap, none
-        assert_eq!(gap_left(Some(t0), gap, t0 + Duration::from_millis(10)), Some(Duration::from_millis(40)));
+        assert_eq!(
+            gap_left(Some(t0), gap, t0 + Duration::from_millis(10)),
+            Some(Duration::from_millis(40))
+        );
         assert_eq!(gap_left(Some(t0), gap, t0 + gap), None);
         assert_eq!(gap_left(Some(t0), gap, t0 + gap * 3), None);
         // a clock that went back is not a reason to wait for ever
@@ -262,9 +398,17 @@ mod tests {
         // behind but only a lens or a shape moved (the backdrop is the one it has): never held back
         assert!(draw_due(Care::Behind, false, Some(ms(1)), gap));
         // a window with a zero gap (no rule: RUSTYFILES_GLASS_BG_FPS=0) is never held back
-        assert!(draw_due(Care::Behind, true, Some(Duration::ZERO), Duration::ZERO));
+        assert!(draw_due(
+            Care::Behind,
+            true,
+            Some(Duration::ZERO),
+            Duration::ZERO
+        ));
         // how long it waits
-        assert_eq!(draw_wait(Care::Behind, true, Some(ms(10)), gap), Some(ms(40)));
+        assert_eq!(
+            draw_wait(Care::Behind, true, Some(ms(10)), gap),
+            Some(ms(40))
+        );
         assert_eq!(draw_wait(Care::Behind, true, Some(gap * 2), gap), None);
         assert_eq!(draw_wait(Care::Front, true, Some(ms(10)), gap), None);
     }
@@ -272,27 +416,69 @@ mod tests {
     #[test]
     fn a_window_nobody_sees_gives_back_its_pyramid_after_a_while_and_not_before() {
         assert!(!trim_due(Duration::ZERO));
-        assert!(!trim_due(TRIM_AFTER - Duration::from_millis(1)), "an Alt+Tab does not pay for a new pyramid");
+        assert!(
+            !trim_due(TRIM_AFTER - Duration::from_millis(1)),
+            "an Alt+Tab does not pay for a new pyramid"
+        );
         assert!(trim_due(TRIM_AFTER));
         assert!(trim_due(TRIM_AFTER * 10));
-        assert!(TRIM_AFTER > Duration::from_secs(5), "longer than a capture session is kept after its last glass (SESSION_GRACE)");
+        assert!(
+            TRIM_AFTER > Duration::from_secs(5),
+            "longer than a capture session is kept after its last glass (SESSION_GRACE)"
+        );
     }
 
     #[test]
     fn with_the_rules_off_every_window_is_in_front() {
         assert_eq!(care_under(false, &facts()), Care::Front);
-        assert_eq!(care_under(false, &Facts { freeze: true, ..facts() }), Care::Front, "no freezing either");
+        assert_eq!(
+            care_under(
+                false,
+                &Facts {
+                    freeze: true,
+                    ..facts()
+                }
+            ),
+            Care::Front,
+            "no freezing either"
+        );
         assert_eq!(care_under(true, &facts()), Care::Behind);
-        assert_eq!(care_under(true, &Facts { freeze: true, ..facts() }), Care::Frozen);
+        assert_eq!(
+            care_under(
+                true,
+                &Facts {
+                    freeze: true,
+                    ..facts()
+                }
+            ),
+            Care::Frozen
+        );
     }
 
     #[test]
-    fn the_quiet_wait_is_longer_only_for_a_session_with_glass_seen_and_none_in_front_and_no_other_process_near() {
+    fn the_quiet_wait_is_longer_only_for_a_session_with_glass_seen_and_none_in_front_and_no_other_process_near()
+     {
         assert_eq!(quiet_wait_ms(50, true, true, false), BEHIND_QUIET_WAIT_MS);
-        assert_eq!(quiet_wait_ms(50, true, false, false), 50, "something is in front");
-        assert_eq!(quiet_wait_ms(50, false, true, false), 50, "Desktop Duplication's wait cannot be cut short by a command");
-        assert_eq!(quiet_wait_ms(50, true, true, true), 50, "a glass window of another process is looked for once a turn");
-        assert_eq!(quiet_wait_ms(250, true, true, false), 250, "never shorter than the wait it replaces");
+        assert_eq!(
+            quiet_wait_ms(50, true, false, false),
+            50,
+            "something is in front"
+        );
+        assert_eq!(
+            quiet_wait_ms(50, false, true, false),
+            50,
+            "Desktop Duplication's wait cannot be cut short by a command"
+        );
+        assert_eq!(
+            quiet_wait_ms(50, true, true, true),
+            50,
+            "a glass window of another process is looked for once a turn"
+        );
+        assert_eq!(
+            quiet_wait_ms(250, true, true, false),
+            250,
+            "never shorter than the wait it replaces"
+        );
     }
 
     #[test]

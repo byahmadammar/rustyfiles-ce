@@ -23,7 +23,9 @@ pub struct Hello {
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub enum Purpose {
-    Send { items: Vec<Item> },
+    Send {
+        items: Vec<Item>,
+    },
     Pair,
     /// A speed test: no file, no question; see `transfer::speed_serve`.
     Speed,
@@ -96,14 +98,19 @@ pub struct PairConfirm {
     pub ok: bool,
 }
 
-pub async fn write_frame<T: Serialize>(send: &mut quinn::SendStream, value: &T) -> anyhow::Result<()> {
+pub async fn write_frame<T: Serialize>(
+    send: &mut quinn::SendStream,
+    value: &T,
+) -> anyhow::Result<()> {
     let bytes = serde_json::to_vec(value)?;
     send.write_all(&(bytes.len() as u32).to_be_bytes()).await?;
     send.write_all(&bytes).await?;
     Ok(())
 }
 
-pub async fn read_frame<T: for<'de> Deserialize<'de>>(recv: &mut quinn::RecvStream) -> anyhow::Result<T> {
+pub async fn read_frame<T: for<'de> Deserialize<'de>>(
+    recv: &mut quinn::RecvStream,
+) -> anyhow::Result<T> {
     let mut len = [0u8; 4];
     recv.read_exact(&mut len).await?;
     let len = u32::from_be_bytes(len) as usize;
@@ -129,14 +136,21 @@ pub fn safe_parts(path: &str) -> Option<Vec<&str>> {
     }
     let parts: Vec<&str> = path.split('/').collect();
     let bad = |p: &&str| p.is_empty() || *p == "." || *p == ".." || p.chars().any(char::is_control);
-    if parts.iter().any(bad) { None } else { Some(parts) }
+    if parts.iter().any(bad) {
+        None
+    } else {
+        Some(parts)
+    }
 }
 
 /// A name from a peer as this platform can store it. On Windows: `<>:"|?*\` become `_`, trailing dots and spaces go, and a reserved
 /// device name (CON, NUL, COM1...) gets a leading `_`. Elsewhere a name is kept as it is (`/` and NUL can't occur: [`safe_parts`]).
 pub fn local_name(part: &str) -> String {
     if cfg!(windows) {
-        let mut s: String = part.chars().map(|c| if "<>:\"|?*\\".contains(c) { '_' } else { c }).collect();
+        let mut s: String = part
+            .chars()
+            .map(|c| if "<>:\"|?*\\".contains(c) { '_' } else { c })
+            .collect();
         while s.ends_with('.') || s.ends_with(' ') {
             s.pop();
         }
@@ -145,7 +159,9 @@ pub fn local_name(part: &str) -> String {
         }
         let base = s.split('.').next().unwrap_or_default().to_ascii_uppercase();
         let reserved = matches!(base.as_str(), "CON" | "PRN" | "AUX" | "NUL")
-            || (base.len() == 4 && (base.starts_with("COM") || base.starts_with("LPT")) && base.as_bytes()[3].is_ascii_digit());
+            || (base.len() == 4
+                && (base.starts_with("COM") || base.starts_with("LPT"))
+                && base.as_bytes()[3].is_ascii_digit());
         if reserved { format!("_{s}") } else { s }
     } else {
         part.to_string()
@@ -159,7 +175,15 @@ mod tests {
     #[test]
     fn paths_that_could_leave_the_folder_are_refused() {
         assert_eq!(safe_parts("a/b.txt"), Some(vec!["a", "b.txt"]));
-        for bad in ["", "/etc/passwd", "../x", "a/../../x", "a/./b", "a//b", "a\u{0}b"] {
+        for bad in [
+            "",
+            "/etc/passwd",
+            "../x",
+            "a/../../x",
+            "a/./b",
+            "a//b",
+            "a\u{0}b",
+        ] {
             assert_eq!(safe_parts(bad), None, "{bad:?}");
         }
     }
@@ -179,7 +203,19 @@ mod tests {
 
     #[test]
     fn messages_keep_their_shape_on_the_wire() {
-        let h = Hello { proto: 1, id: "x".into(), name: "n".into(), os: "windows".into(), purpose: Purpose::Send { items: vec![Item { path: "a".into(), size: 3, ..Default::default() }] } };
+        let h = Hello {
+            proto: 1,
+            id: "x".into(),
+            name: "n".into(),
+            os: "windows".into(),
+            purpose: Purpose::Send {
+                items: vec![Item {
+                    path: "a".into(),
+                    size: 3,
+                    ..Default::default()
+                }],
+            },
+        };
         let json = serde_json::to_string(&h).unwrap();
         assert!(json.contains("\"kind\":\"send\""), "{json}");
         assert_eq!(serde_json::from_str::<Hello>(&json).unwrap(), h);

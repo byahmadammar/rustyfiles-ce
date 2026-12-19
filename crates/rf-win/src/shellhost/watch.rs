@@ -60,7 +60,12 @@ pub struct ModeWatch {
 impl ModeWatch {
     /// Starts from the state the host found at its start (one full look, made by the caller).
     pub fn new(look: &dyn ShellLook) -> ModeWatch {
-        ModeWatch { mode: look.mode(), window: look.shell_window(), last_look_ms: None, owed: false }
+        ModeWatch {
+            mode: look.mode(),
+            window: look.shell_window(),
+            last_look_ms: None,
+            owed: false,
+        }
     }
 
     pub fn mode(&self) -> ShellMode {
@@ -73,7 +78,9 @@ impl ModeWatch {
         if cause == Cause::Tick && window == self.window && !self.owed {
             return Seen::Nothing;
         }
-        let throttled = self.last_look_ms.is_some_and(|t| now_ms.saturating_sub(t) < MIN_LOOK_MS);
+        let throttled = self
+            .last_look_ms
+            .is_some_and(|t| now_ms.saturating_sub(t) < MIN_LOOK_MS);
         if throttled {
             // (held back, not dropped: an announcement is answered by the next tick that may look)
             self.owed |= cause == Cause::Announced;
@@ -124,7 +131,12 @@ mod tests {
 
     impl Fake {
         fn explorer(window: isize) -> Fake {
-            Fake { window: Cell::new(Some(window)), mode: Cell::new(ShellMode::Beside), full_looks: Cell::new(0), cheap: Cell::new(0) }
+            Fake {
+                window: Cell::new(Some(window)),
+                mode: Cell::new(ShellMode::Beside),
+                full_looks: Cell::new(0),
+                cheap: Cell::new(0),
+            }
         }
         fn explorer_gone(&self) {
             self.window.set(None);
@@ -155,7 +167,11 @@ mod tests {
         for i in 0..100 {
             assert_eq!(w.check(&f, i * 2_000, Cause::Tick), Seen::Nothing);
         }
-        assert_eq!(f.full_looks.get(), full0, "no process is opened while nothing changes");
+        assert_eq!(
+            f.full_looks.get(),
+            full0,
+            "no process is opened while nothing changes"
+        );
         assert_eq!(f.cheap.get() - cheap0, 100);
     }
 
@@ -164,15 +180,31 @@ mod tests {
         let f = Fake::explorer(10);
         let mut w = ModeWatch::new(&f);
         f.explorer_gone();
-        assert_eq!(w.check(&f, 2_000, Cause::Tick), Seen::Changed { mode: ShellMode::Shell, mode_changed: true });
+        assert_eq!(
+            w.check(&f, 2_000, Cause::Tick),
+            Seen::Changed {
+                mode: ShellMode::Shell,
+                mode_changed: true
+            }
+        );
         assert_eq!(w.mode(), ShellMode::Shell);
         // still gone: quiet
         assert_eq!(w.check(&f, 4_000, Cause::Tick), Seen::Nothing);
         // it is back: the announcement is looked at at once (the last look was 2 s ago)
         f.explorer_back(99);
-        assert_eq!(w.check(&f, 4_000, Cause::Announced), Seen::Changed { mode: ShellMode::Beside, mode_changed: true });
+        assert_eq!(
+            w.check(&f, 4_000, Cause::Announced),
+            Seen::Changed {
+                mode: ShellMode::Beside,
+                mode_changed: true
+            }
+        );
         assert_eq!(w.mode(), ShellMode::Beside);
-        assert_eq!(w.check(&f, 6_000, Cause::Tick), Seen::Nothing, "and the tick that follows finds the same window");
+        assert_eq!(
+            w.check(&f, 6_000, Cause::Tick),
+            Seen::Nothing,
+            "and the tick that follows finds the same window"
+        );
     }
 
     #[test]
@@ -180,12 +212,30 @@ mod tests {
         let f = Fake::explorer(10);
         let mut w = ModeWatch::new(&f);
         f.explorer_gone();
-        assert!(matches!(w.check(&f, 10_000, Cause::Tick), Seen::Changed { .. }));
+        assert!(matches!(
+            w.check(&f, 10_000, Cause::Tick),
+            Seen::Changed { .. }
+        ));
         let looks = f.full_looks.get();
         f.explorer_back(11);
-        assert_eq!(w.check(&f, 10_500, Cause::Tick), Seen::Nothing, "held back: the last look was 500 ms ago");
-        assert_eq!(f.full_looks.get(), looks, "no second look inside the two seconds");
-        assert_eq!(w.check(&f, 12_000, Cause::Tick), Seen::Changed { mode: ShellMode::Beside, mode_changed: true }, "the next tick picks it up");
+        assert_eq!(
+            w.check(&f, 10_500, Cause::Tick),
+            Seen::Nothing,
+            "held back: the last look was 500 ms ago"
+        );
+        assert_eq!(
+            f.full_looks.get(),
+            looks,
+            "no second look inside the two seconds"
+        );
+        assert_eq!(
+            w.check(&f, 12_000, Cause::Tick),
+            Seen::Changed {
+                mode: ShellMode::Beside,
+                mode_changed: true
+            },
+            "the next tick picks it up"
+        );
     }
 
     #[test]
@@ -193,7 +243,13 @@ mod tests {
         let f = Fake::explorer(10);
         let mut w = ModeWatch::new(&f);
         f.window.set(Some(20));
-        assert_eq!(w.check(&f, 2_000, Cause::Tick), Seen::Changed { mode: ShellMode::Beside, mode_changed: false });
+        assert_eq!(
+            w.check(&f, 2_000, Cause::Tick),
+            Seen::Changed {
+                mode: ShellMode::Beside,
+                mode_changed: false
+            }
+        );
     }
 
     #[test]
@@ -201,7 +257,13 @@ mod tests {
         // Explorer announced a new taskbar; its desktop window handle looked the same: the parts that depend on it still hear
         let f = Fake::explorer(10);
         let mut w = ModeWatch::new(&f);
-        assert_eq!(w.check(&f, 5_000, Cause::Announced), Seen::Changed { mode: ShellMode::Beside, mode_changed: false });
+        assert_eq!(
+            w.check(&f, 5_000, Cause::Announced),
+            Seen::Changed {
+                mode: ShellMode::Beside,
+                mode_changed: false
+            }
+        );
     }
 
     #[test]
@@ -210,17 +272,42 @@ mod tests {
         // at most once in two seconds, whatever the number of announcements
         let f = Fake::explorer(10);
         let mut w = ModeWatch::new(&f);
-        assert!(matches!(w.check(&f, 10_000, Cause::Announced), Seen::Changed { .. }), "the first one is looked at at once");
+        assert!(
+            matches!(w.check(&f, 10_000, Cause::Announced), Seen::Changed { .. }),
+            "the first one is looked at at once"
+        );
         let looks = f.full_looks.get();
         for i in 1..200 {
-            assert_eq!(w.check(&f, 10_000 + i * 5, Cause::Announced), Seen::Nothing, "held back inside the two seconds");
+            assert_eq!(
+                w.check(&f, 10_000 + i * 5, Cause::Announced),
+                Seen::Nothing,
+                "held back inside the two seconds"
+            );
         }
-        assert_eq!(f.full_looks.get(), looks, "200 announcements, no further look");
+        assert_eq!(
+            f.full_looks.get(),
+            looks,
+            "200 announcements, no further look"
+        );
         // the announcements that were held back are not lost: the first tick that may look answers them
-        assert_eq!(w.check(&f, 11_000, Cause::Tick), Seen::Nothing, "still inside the two seconds");
-        assert_eq!(w.check(&f, 12_000, Cause::Tick), Seen::Changed { mode: ShellMode::Beside, mode_changed: false });
+        assert_eq!(
+            w.check(&f, 11_000, Cause::Tick),
+            Seen::Nothing,
+            "still inside the two seconds"
+        );
+        assert_eq!(
+            w.check(&f, 12_000, Cause::Tick),
+            Seen::Changed {
+                mode: ShellMode::Beside,
+                mode_changed: false
+            }
+        );
         assert_eq!(f.full_looks.get(), looks + 1);
-        assert_eq!(w.check(&f, 14_000, Cause::Tick), Seen::Nothing, "and once is enough");
+        assert_eq!(
+            w.check(&f, 14_000, Cause::Tick),
+            Seen::Nothing,
+            "and once is enough"
+        );
     }
 
     #[test]

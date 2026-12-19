@@ -64,7 +64,9 @@ pub(crate) struct ParDeflate<W: Write> {
 impl<W: Write> ParDeflate<W> {
     /// `level` 0 (stored) to 9.
     pub(crate) fn new(out: W, level: u32) -> Self {
-        let threads = std::thread::available_parallelism().map_or(4, |n| n.get()).clamp(1, 32);
+        let threads = std::thread::available_parallelism()
+            .map_or(4, |n| n.get())
+            .clamp(1, 32);
         let (jobs, inbox) = mpsc::sync_channel::<Job>(threads);
         let inbox = Arc::new(Mutex::new(inbox));
         let (report, done) = mpsc::channel::<Done>();
@@ -85,16 +87,35 @@ impl<W: Write> ParDeflate<W> {
             ahead: threads as u64 * 2,
             crc: crc32fast::Hasher::new(),
             size: 0,
-            pool: Pool { jobs: Some(jobs), workers },
+            pool: Pool {
+                jobs: Some(jobs),
+                workers,
+            },
         }
     }
 
     /// Hands the block being filled to the pool and writes what is back.
     fn send(&mut self, last: bool) -> io::Result<()> {
-        let data = std::mem::replace(&mut self.block, if last { Vec::new() } else { Vec::with_capacity(BLOCK) });
-        let dict = std::mem::replace(&mut self.tail, data[data.len().saturating_sub(WINDOW)..].to_vec());
+        let data = std::mem::replace(
+            &mut self.block,
+            if last {
+                Vec::new()
+            } else {
+                Vec::with_capacity(BLOCK)
+            },
+        );
+        let dict = std::mem::replace(
+            &mut self.tail,
+            data[data.len().saturating_sub(WINDOW)..].to_vec(),
+        );
         let jobs = self.pool.jobs.as_ref().ok_or_else(stopped)?;
-        jobs.send(Job { seq: self.sent, dict, data, last }).map_err(|_| stopped())?;
+        jobs.send(Job {
+            seq: self.sent,
+            dict,
+            data,
+            last,
+        })
+        .map_err(|_| stopped())?;
         self.sent += 1;
         self.write_back(false)
     }
@@ -122,7 +143,10 @@ impl<W: Write> ParDeflate<W> {
     pub(crate) fn finish(mut self) -> io::Result<(W, Totals)> {
         self.send(true)?;
         self.write_back(true)?;
-        let totals = Totals { size: self.size, crc: self.crc.clone().finalize() };
+        let totals = Totals {
+            size: self.size,
+            crc: self.crc.clone().finalize(),
+        };
         let ParDeflate { out, pool, .. } = self;
         drop(pool);
         Ok((out, totals))
@@ -170,7 +194,11 @@ fn deflate_block(c: &mut Compress, job: &Job) -> io::Result<Vec<u8>> {
     if !job.dict.is_empty() {
         c.set_dictionary(&job.dict).map_err(io::Error::other)?;
     }
-    let flush = if job.last { FlushCompress::Finish } else { FlushCompress::Sync };
+    let flush = if job.last {
+        FlushCompress::Finish
+    } else {
+        FlushCompress::Sync
+    };
     let mut out = Vec::with_capacity(job.data.len() / 2 + 4096);
     let start = c.total_in();
     loop {
@@ -178,7 +206,9 @@ fn deflate_block(c: &mut Compress, job: &Job) -> io::Result<Vec<u8>> {
             out.reserve(out.capacity().max(4096));
         }
         let taken = (c.total_in() - start) as usize;
-        let status = c.compress_vec(&job.data[taken..], &mut out, flush).map_err(io::Error::other)?;
+        let status = c
+            .compress_vec(&job.data[taken..], &mut out, flush)
+            .map_err(io::Error::other)?;
         let all_in = (c.total_in() - start) as usize == job.data.len();
         match status {
             Status::StreamEnd => return Ok(out),
@@ -195,7 +225,13 @@ pub(crate) struct ParGz<W: Write>(ParDeflate<W>);
 impl<W: Write> ParGz<W> {
     pub(crate) fn new(mut out: W, level: u32) -> io::Result<Self> {
         // magic, Deflate, no flags, no time, the level's XFL, system unknown (255)
-        let xfl = if level >= 9 { 2 } else if level <= 1 { 4 } else { 0 };
+        let xfl = if level >= 9 {
+            2
+        } else if level <= 1 {
+            4
+        } else {
+            0
+        };
         out.write_all(&[0x1f, 0x8b, 8, 0, 0, 0, 0, 0, xfl, 255])?;
         Ok(Self(ParDeflate::new(out, level)))
     }
@@ -225,7 +261,15 @@ mod tests {
 
     /// Text that compresses, with repeats that cross the blocks' edges (the dictionary's work), then bytes that do not.
     fn sample(len: usize) -> Vec<u8> {
-        let words = ["gökyüzü ", "ışıl ", "ışıl ", "deniz ", "kıyı ", "rüzgâr\n", "dalga "];
+        let words = [
+            "gökyüzü ",
+            "ışıl ",
+            "ışıl ",
+            "deniz ",
+            "kıyı ",
+            "rüzgâr\n",
+            "dalga ",
+        ];
         let mut v = Vec::with_capacity(len);
         let mut i = 0u32;
         while v.len() < len / 2 {
@@ -252,15 +296,30 @@ mod tests {
     #[test]
     fn any_inflater_reads_the_blocks_as_one_stream() {
         // empty, under a block, on a block's edge and either side of it, several blocks
-        for len in [0, 1, 5_000, BLOCK - 1, BLOCK, BLOCK + 1, 3 * BLOCK, 5 * BLOCK + 12_345] {
+        for len in [
+            0,
+            1,
+            5_000,
+            BLOCK - 1,
+            BLOCK,
+            BLOCK + 1,
+            3 * BLOCK,
+            5 * BLOCK + 12_345,
+        ] {
             let data = sample(len);
             for level in [0, 1, 6, 9] {
                 // (written in odd pieces, as tar writes: headers of 512 bytes, file data in other sizes)
                 let (packed, t) = deflate_all(&data, level, 7_919);
                 let mut got = Vec::new();
-                flate2::read::DeflateDecoder::new(&packed[..]).read_to_end(&mut got).unwrap();
+                flate2::read::DeflateDecoder::new(&packed[..])
+                    .read_to_end(&mut got)
+                    .unwrap();
                 assert!(got == data, "len {len} level {level}");
-                assert_eq!((t.size, t.crc), (len as u64, crc32fast::hash(&data)), "len {len} level {level}");
+                assert_eq!(
+                    (t.size, t.crc),
+                    (len as u64, crc32fast::hash(&data)),
+                    "len {len} level {level}"
+                );
             }
         }
     }
@@ -273,7 +332,12 @@ mod tests {
         one.write_all(&data).unwrap();
         let one = one.finish().unwrap();
         // the dictionary keeps matches across the edges
-        assert!(par.len() as f64 <= one.len() as f64 * 1.01 + 64.0, "{} vs {}", par.len(), one.len());
+        assert!(
+            par.len() as f64 <= one.len() as f64 * 1.01 + 64.0,
+            "{} vs {}",
+            par.len(),
+            one.len()
+        );
     }
 
     #[test]
@@ -287,7 +351,9 @@ mod tests {
         assert_eq!(file[..10], flate.finish().unwrap()[..10]);
         // GzDecoder checks the CRC-32 and the size in the trailer
         let mut got = Vec::new();
-        flate2::read::GzDecoder::new(&file[..]).read_to_end(&mut got).unwrap();
+        flate2::read::GzDecoder::new(&file[..])
+            .read_to_end(&mut got)
+            .unwrap();
         assert!(got == data);
     }
 

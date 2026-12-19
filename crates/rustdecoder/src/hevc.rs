@@ -44,7 +44,11 @@ pub fn nal_header(b: &mut BitReader) -> Result<NalHeader> {
     if t == 0 {
         return Err(Error::Invalid("nuh_temporal_id_plus1 is 0"));
     }
-    Ok(NalHeader { nal_unit_type, nuh_layer_id, temporal_id: t - 1 })
+    Ok(NalHeader {
+        nal_unit_type,
+        nuh_layer_id,
+        temporal_id: t - 1,
+    })
 }
 
 /// The NAL unit type, from the first byte.
@@ -71,13 +75,15 @@ pub struct ScalingList {
 
 /// Table 7-6: the default 8×8 intra lists (matrixId 0..2), coded order.
 const DEFAULT_INTRA: [u8; 64] = [
-    16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 17, 16, 17, 16, 17, 18, 17, 18, 18, 17, 18, 21, 19, 20, 21, 20, 19, 21, 24, 22, 22, 24, 24, 22, 22, 24, 25, 25,
-    27, 30, 27, 25, 25, 29, 31, 35, 35, 31, 29, 36, 41, 44, 41, 36, 47, 54, 54, 47, 65, 70, 65, 88, 88, 115,
+    16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 17, 16, 17, 16, 17, 18, 17, 18, 18, 17, 18, 21, 19, 20,
+    21, 20, 19, 21, 24, 22, 22, 24, 24, 22, 22, 24, 25, 25, 27, 30, 27, 25, 25, 29, 31, 35, 35, 31,
+    29, 36, 41, 44, 41, 36, 47, 54, 54, 47, 65, 70, 65, 88, 88, 115,
 ];
 /// Table 7-6: the default 8×8 inter lists (matrixId 3..5), coded order.
 const DEFAULT_INTER: [u8; 64] = [
-    16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 17, 17, 17, 17, 17, 18, 18, 18, 18, 18, 18, 20, 20, 20, 20, 20, 20, 20, 24, 24, 24, 24, 24, 24, 24, 24, 25, 25,
-    25, 25, 25, 25, 25, 28, 28, 28, 28, 28, 28, 33, 33, 33, 33, 33, 41, 41, 41, 41, 54, 54, 54, 71, 71, 91,
+    16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 17, 17, 17, 17, 17, 18, 18, 18, 18, 18, 18, 20, 20, 20,
+    20, 20, 20, 20, 24, 24, 24, 24, 24, 24, 24, 24, 25, 25, 25, 25, 25, 25, 25, 28, 28, 28, 28, 28,
+    28, 33, 33, 33, 33, 33, 41, 41, 41, 41, 54, 54, 54, 71, 71, 91,
 ];
 
 impl Default for ScalingList {
@@ -137,12 +143,20 @@ impl ScalingList {
             while m < 6 {
                 let coded = r!(b, flag, "scaling_list_pred_mode_flag[{}][{}]", size_id, m);
                 if !coded {
-                    let delta = r!(b, ue, "scaling_list_pred_matrix_id_delta[{}][{}]", size_id, m) as usize;
+                    let delta = r!(
+                        b,
+                        ue,
+                        "scaling_list_pred_matrix_id_delta[{}][{}]",
+                        size_id,
+                        m
+                    ) as usize;
                     if delta == 0 {
                         let d = ScalingList::default();
                         sl.set(size_id, m, &d.list(size_id, m), 16);
                     } else {
-                        let rm = m.checked_sub(delta * step).ok_or(Error::Invalid("scaling list reference"))?;
+                        let rm = m
+                            .checked_sub(delta * step)
+                            .ok_or(Error::Invalid("scaling list reference"))?;
                         let (v, dc) = (sl.list(size_id, rm), sl.dc(size_id, rm));
                         sl.set(size_id, m, &v, dc);
                     }
@@ -160,7 +174,8 @@ impl ScalingList {
                     }
                     let mut v = vec![0u8; n];
                     for (i, x) in v.iter_mut().enumerate() {
-                        let delta = r!(b, se, "scaling_list_delta_coeff[{}][{}][{}]", size_id, m, i);
+                        let delta =
+                            r!(b, se, "scaling_list_delta_coeff[{}][{}][{}]", size_id, m, i);
                         if !(-128..=127).contains(&delta) {
                             return Err(Error::Invalid("scaling_list_delta_coef"));
                         }
@@ -207,11 +222,22 @@ impl StRps {
 
     /// Like [`StRps::read`], also giving NumDeltaPocs of the set this one was predicted from
     /// (0 when it is coded directly): the GPU wants it for sets sent in a slice header.
-    pub fn read_with_ref(b: &mut BitReader, idx: usize, num_sets: usize, sets: &[StRps]) -> Result<(Self, usize)> {
+    pub fn read_with_ref(
+        b: &mut BitReader,
+        idx: usize,
+        num_sets: usize,
+        sets: &[StRps],
+    ) -> Result<(Self, usize)> {
         let predicted = idx != 0 && r!(b, flag, "inter_ref_pic_set_prediction_flag");
         if predicted {
-            let delta_idx = if idx == num_sets { r!(b, ue, "delta_idx_minus1") as usize + 1 } else { 1 };
-            let ref_idx = idx.checked_sub(delta_idx).ok_or(Error::Invalid("delta_idx_minus1"))?;
+            let delta_idx = if idx == num_sets {
+                r!(b, ue, "delta_idx_minus1") as usize + 1
+            } else {
+                1
+            };
+            let ref_idx = idx
+                .checked_sub(delta_idx)
+                .ok_or(Error::Invalid("delta_idx_minus1"))?;
             let rs = sets.get(ref_idx).ok_or(Error::Invalid("reference RPS"))?;
             let sign = r!(b, flag, "delta_rps_sign");
             let abs = r!(b, ue, "abs_delta_rps_minus1") as i32 + 1;
@@ -283,14 +309,16 @@ impl StRps {
                 let d = r!(b, ue, "delta_poc_s0_minus1[{}]", i) as i32 + 1;
                 poc -= d;
                 out.delta_poc_s0.push(poc);
-                out.used_s0.push(r!(b, flag, "used_by_curr_pic_s0_flag[{}]", i));
+                out.used_s0
+                    .push(r!(b, flag, "used_by_curr_pic_s0_flag[{}]", i));
             }
             poc = 0;
             for i in 0..np {
                 let d = r!(b, ue, "delta_poc_s1_minus1[{}]", i) as i32 + 1;
                 poc += d;
                 out.delta_poc_s1.push(poc);
-                out.used_s1.push(r!(b, flag, "used_by_curr_pic_s1_flag[{}]", i));
+                out.used_s1
+                    .push(r!(b, flag, "used_by_curr_pic_s1_flag[{}]", i));
             }
             Ok((out, 0))
         }
@@ -343,7 +371,12 @@ fn profile_tier_level(b: &mut BitReader, max_sub_layers_minus1: u8) -> Result<Pr
             b.skip(8)?;
         }
     }
-    Ok(Profile { profile_idc, tier, level_idc, compatibility })
+    Ok(Profile {
+        profile_idc,
+        tier,
+        level_idc,
+        compatibility,
+    })
 }
 
 /// The parts of the video parameter set a decoder needs (just its id: the rest repeats the SPS).
@@ -435,7 +468,10 @@ impl Sps {
     /// The picture size after the conformance window.
     pub fn display_size(&self) -> (u32, u32) {
         let (l, r, t, b) = self.crop;
-        (self.width.saturating_sub(l + r), self.height.saturating_sub(t + b))
+        (
+            self.width.saturating_sub(l + r),
+            self.height.saturating_sub(t + b),
+        )
     }
     pub fn log2_ctb_size(&self) -> u8 {
         self.log2_min_cb_size + self.log2_diff_max_min_cb_size
@@ -467,14 +503,22 @@ fn hrd_parameters(b: &mut BitReader, common: bool, max_sub_layers_minus1: u8) ->
     }
     for i in 0..=max_sub_layers_minus1 as usize {
         let general = r!(b, flag, "fixed_pic_rate_general_flag[{}]", i);
-        let within = if !general { r!(b, flag, "fixed_pic_rate_within_cvs_flag[{}]", i) } else { true };
+        let within = if !general {
+            r!(b, flag, "fixed_pic_rate_within_cvs_flag[{}]", i)
+        } else {
+            true
+        };
         let mut low_delay = false;
         if within {
             r!(b, ue, "elemental_duration_in_tc_minus1[{}]", i);
         } else {
             low_delay = r!(b, flag, "low_delay_hrd_flag[{}]", i);
         }
-        let cpb_cnt = if !low_delay { r!(b, ue, "cpb_cnt_minus1[{}]", i) as usize } else { 0 };
+        let cpb_cnt = if !low_delay {
+            r!(b, ue, "cpb_cnt_minus1[{}]", i) as usize
+        } else {
+            0
+        };
         if cpb_cnt > 31 {
             return Err(Error::Invalid("cpb_cnt_minus1"));
         }
@@ -496,11 +540,34 @@ fn hrd_parameters(b: &mut BitReader, common: bool, max_sub_layers_minus1: u8) ->
 }
 
 fn vui(b: &mut BitReader, max_sub_layers_minus1: u8) -> Result<Vui> {
-    let mut v = Vui { sar: (1, 1), colour_primaries: 2, transfer_characteristics: 2, matrix_coefficients: 2, ..Default::default() };
+    let mut v = Vui {
+        sar: (1, 1),
+        colour_primaries: 2,
+        transfer_characteristics: 2,
+        matrix_coefficients: 2,
+        ..Default::default()
+    };
     if r!(b, flag, "aspect_ratio_info_present_flag") {
         let idc = r!(b, u 8, "aspect_ratio_idc");
-        const SAR: [(u16, u16); 17] =
-            [(0, 0), (1, 1), (12, 11), (10, 11), (16, 11), (40, 33), (24, 11), (20, 11), (32, 11), (80, 33), (18, 11), (15, 11), (64, 33), (160, 99), (4, 3), (3, 2), (2, 1)];
+        const SAR: [(u16, u16); 17] = [
+            (0, 0),
+            (1, 1),
+            (12, 11),
+            (10, 11),
+            (16, 11),
+            (40, 33),
+            (24, 11),
+            (20, 11),
+            (32, 11),
+            (80, 33),
+            (18, 11),
+            (15, 11),
+            (64, 33),
+            (160, 99),
+            (4, 3),
+            (3, 2),
+            (2, 1),
+        ];
         if idc == 255 {
             let w = r!(b, u 16, "sar_width") as u16;
             let h = r!(b, u 16, "sar_height") as u16;
@@ -605,7 +672,11 @@ pub fn sps(b: &mut BitReader) -> Result<Sps> {
     }
     let ordering = r!(b, flag, "sps_sub_layer_ordering_info_present_flag");
     let (mut dpb, mut reorder, mut latency) = (0, 0, 0);
-    let first = if ordering { 0 } else { max_sub_layers_minus1 as usize };
+    let first = if ordering {
+        0
+    } else {
+        max_sub_layers_minus1 as usize
+    };
     for i in first..=max_sub_layers_minus1 as usize {
         dpb = r!(b, ue, "sps_max_dec_pic_buffering_minus1[{}]", i);
         reorder = r!(b, ue, "sps_max_num_reorder_pics[{}]", i);
@@ -618,11 +689,15 @@ pub fn sps(b: &mut BitReader) -> Result<Sps> {
     let log2_diff_max_min_cb_size = r!(b, ue, "log2_diff_max_min_luma_coding_block_size");
     let log2_min_tb_size = r!(b, ue, "log2_min_luma_transform_block_size_minus2") + 2;
     let log2_diff_max_min_tb_size = r!(b, ue, "log2_diff_max_min_luma_transform_block_size");
-    if log2_min_cb_size + log2_diff_max_min_cb_size > 6 || log2_min_tb_size + log2_diff_max_min_tb_size > 5 {
+    if log2_min_cb_size + log2_diff_max_min_cb_size > 6
+        || log2_min_tb_size + log2_diff_max_min_tb_size > 5
+    {
         return Err(Error::Invalid("block sizes"));
     }
-    let max_transform_hierarchy_depth_inter = r!(b, ue, "max_transform_hierarchy_depth_inter") as u8;
-    let max_transform_hierarchy_depth_intra = r!(b, ue, "max_transform_hierarchy_depth_intra") as u8;
+    let max_transform_hierarchy_depth_inter =
+        r!(b, ue, "max_transform_hierarchy_depth_inter") as u8;
+    let max_transform_hierarchy_depth_intra =
+        r!(b, ue, "max_transform_hierarchy_depth_intra") as u8;
     let scaling_list_enabled = r!(b, flag, "scaling_list_enabled_flag");
     let mut scaling_list = None;
     if scaling_list_enabled && r!(b, flag, "sps_scaling_list_data_present_flag") {
@@ -667,7 +742,13 @@ pub fn sps(b: &mut BitReader) -> Result<Sps> {
     let vui = if r!(b, flag, "vui_parameters_present_flag") {
         vui(b, max_sub_layers_minus1)?
     } else {
-        Vui { sar: (1, 1), colour_primaries: 2, transfer_characteristics: 2, matrix_coefficients: 2, ..Default::default() }
+        Vui {
+            sar: (1, 1),
+            colour_primaries: 2,
+            transfer_characteristics: 2,
+            matrix_coefficients: 2,
+            ..Default::default()
+        }
     };
     let mut range_extension = RangeExtension::default();
     if r!(b, flag, "sps_extension_present_flag") {
@@ -814,7 +895,11 @@ pub fn pps(b: &mut BitReader) -> Result<Pps> {
     let constrained_intra_pred = r!(b, flag, "constrained_intra_pred_flag");
     let transform_skip_enabled = r!(b, flag, "transform_skip_enabled_flag");
     let cu_qp_delta_enabled = r!(b, flag, "cu_qp_delta_enabled_flag");
-    let diff_cu_qp_delta_depth = if cu_qp_delta_enabled { r!(b, ue, "diff_cu_qp_delta_depth") as u8 } else { 0 };
+    let diff_cu_qp_delta_depth = if cu_qp_delta_enabled {
+        r!(b, ue, "diff_cu_qp_delta_depth") as u8
+    } else {
+        0
+    };
     let cb_qp_offset = r!(b, se, "pps_cb_qp_offset");
     let cr_qp_offset = r!(b, se, "pps_cr_qp_offset");
     if !(-12..=12).contains(&cb_qp_offset) || !(-12..=12).contains(&cr_qp_offset) {
@@ -844,11 +929,23 @@ pub fn pps(b: &mut BitReader) -> Result<Pps> {
             }
         }
         let loop_filter_across_tiles = r!(b, flag, "loop_filter_across_tiles_enabled_flag");
-        tiles = Some(Tiles { columns: cols as u16, rows: rows as u16, uniform_spacing, column_widths, row_heights, loop_filter_across_tiles });
+        tiles = Some(Tiles {
+            columns: cols as u16,
+            rows: rows as u16,
+            uniform_spacing,
+            column_widths,
+            row_heights,
+            loop_filter_across_tiles,
+        });
     }
     let loop_filter_across_slices = r!(b, flag, "pps_loop_filter_across_slices_enabled_flag");
     let deblocking_filter_control_present = r!(b, flag, "deblocking_filter_control_present_flag");
-    let (mut deblocking_filter_override_enabled, mut deblocking_filter_disabled, mut beta_offset_div2, mut tc_offset_div2) = (false, false, 0, 0);
+    let (
+        mut deblocking_filter_override_enabled,
+        mut deblocking_filter_disabled,
+        mut beta_offset_div2,
+        mut tc_offset_div2,
+    ) = (false, false, 0, 0);
     if deblocking_filter_control_present {
         deblocking_filter_override_enabled = r!(b, flag, "deblocking_filter_override_enabled_flag");
         deblocking_filter_disabled = r!(b, flag, "pps_deblocking_filter_disabled_flag");
@@ -860,13 +957,18 @@ pub fn pps(b: &mut BitReader) -> Result<Pps> {
             }
         }
     }
-    let scaling_list = if r!(b, flag, "pps_scaling_list_data_present_flag") { Some(ScalingList::read(b)?) } else { None };
+    let scaling_list = if r!(b, flag, "pps_scaling_list_data_present_flag") {
+        Some(ScalingList::read(b)?)
+    } else {
+        None
+    };
     let lists_modification_present = r!(b, flag, "lists_modification_present_flag");
     let log2_parallel_merge_level = r!(b, ue, "log2_parallel_merge_level_minus2") + 2;
     if log2_parallel_merge_level > 6 {
         return Err(Error::Invalid("log2_parallel_merge_level_minus2"));
     }
-    let slice_segment_header_extension_present = r!(b, flag, "slice_segment_header_extension_present_flag");
+    let slice_segment_header_extension_present =
+        r!(b, flag, "slice_segment_header_extension_present_flag");
     let mut range_extension = None;
     if r!(b, flag, "pps_extension_present_flag") {
         let range = r!(b, flag, "pps_range_extension_flag");
@@ -875,7 +977,11 @@ pub fn pps(b: &mut BitReader) -> Result<Pps> {
         r!(b, flag, "pps_scc_extension_flag");
         r!(b, u 4, "pps_extension_4bits");
         if range {
-            let log2_max_transform_skip_block_size = if transform_skip_enabled { r!(b, ue, "log2_max_transform_skip_block_size_minus2") as u8 + 2 } else { 2 };
+            let log2_max_transform_skip_block_size = if transform_skip_enabled {
+                r!(b, ue, "log2_max_transform_skip_block_size_minus2") as u8 + 2
+            } else {
+                2
+            };
             let cross_component_prediction = r!(b, flag, "cross_component_prediction_enabled_flag");
             let chroma_qp_offset_list_enabled = r!(b, flag, "chroma_qp_offset_list_enabled_flag");
             let (mut depth, mut cb, mut cr) = (0, Vec::new(), Vec::new());

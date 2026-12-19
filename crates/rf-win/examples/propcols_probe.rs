@@ -12,7 +12,13 @@ use std::time::{Duration, Instant};
 
 use rf_win::propcols::{self, Listing, PropSource, ReadFail, SystemSource};
 
-const WANTED: [&str; 5] = ["System.Media.Duration", "System.Image.Dimensions", "System.Photo.DateTaken", "System.Music.Artist", "System.Title"];
+const WANTED: [&str; 5] = [
+    "System.Media.Duration",
+    "System.Image.Dimensions",
+    "System.Photo.DateTaken",
+    "System.Music.Artist",
+    "System.Title",
+];
 
 fn batch(label: &str, flags: Option<i32>, files: &[PathBuf]) {
     let src: Arc<dyn PropSource> = match flags {
@@ -23,23 +29,38 @@ fn batch(label: &str, flags: Option<i32>, files: &[PathBuf]) {
     let mut with_value = [0usize; 5];
     let (mut ok, mut online, mut unavailable, mut timeout) = (0, 0, 0, 0);
     let t = Instant::now();
-    let end = propcols::read_batch(&*src, files.iter().cloned().enumerate(), &names, &AtomicBool::new(false), |_, r| match r {
-        Ok(cells) => {
-            ok += 1;
-            for (i, c) in cells.iter().enumerate() {
-                with_value[i] += usize::from(!c.value.is_empty());
+    let end = propcols::read_batch(
+        &*src,
+        files.iter().cloned().enumerate(),
+        &names,
+        &AtomicBool::new(false),
+        |_, r| match r {
+            Ok(cells) => {
+                ok += 1;
+                for (i, c) in cells.iter().enumerate() {
+                    with_value[i] += usize::from(!c.value.is_empty());
+                }
             }
-        }
-        Err(ReadFail::OnlineOnly) => online += 1,
-        Err(ReadFail::Unavailable) => unavailable += 1,
-        Err(ReadFail::Timeout) => timeout += 1,
-    });
+            Err(ReadFail::OnlineOnly) => online += 1,
+            Err(ReadFail::Unavailable) => unavailable += 1,
+            Err(ReadFail::Timeout) => timeout += 1,
+        },
+    );
     let ms = t.elapsed().as_secs_f64() * 1000.0;
-    println!("{label}: {end:?}; {ok} files read, {online} online-only skipped, {unavailable} unavailable, {timeout} timed out");
+    println!(
+        "{label}: {end:?}; {ok} files read, {online} online-only skipped, {unavailable} unavailable, {timeout} timed out"
+    );
     for (n, c) in WANTED.iter().zip(with_value) {
         println!("  {n}: {c} values");
     }
-    println!("  batch: {ms:.1} ms ({:.2} ms a file)", if files.is_empty() { 0.0 } else { ms / files.len() as f64 });
+    println!(
+        "  batch: {ms:.1} ms ({:.2} ms a file)",
+        if files.is_empty() {
+            0.0
+        } else {
+            ms / files.len() as f64
+        }
+    );
 }
 
 fn main() {
@@ -62,7 +83,10 @@ fn main() {
         columns.len(),
         t.elapsed().as_secs_f64() * 1000.0
     );
-    let known = WANTED.iter().filter(|w| viewable.iter().any(|p| p.canonical == **w)).count();
+    let known = WANTED
+        .iter()
+        .filter(|w| viewable.iter().any(|p| p.canonical == **w))
+        .count();
     println!("of the five common ones, {known} are in the list");
 
     // the first 200 files, in the order the file system gives them
@@ -80,7 +104,10 @@ fn main() {
             }
         }
     }
-    println!("folder: {} files taken, {folders} folders passed over", files.len());
+    println!(
+        "folder: {} files taken, {folders} folders passed over",
+        files.len()
+    );
     if files.is_empty() {
         return;
     }

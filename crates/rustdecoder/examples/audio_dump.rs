@@ -18,7 +18,11 @@ fn main() {
                 blocks += 1;
                 frames += b.samples.len() / ch;
                 if blocks <= 3 {
-                    eprintln!("block {blocks}: pts {:.6}, {} frames", b.pts, b.samples.len() / ch);
+                    eprintln!(
+                        "block {blocks}: pts {:.6}, {} frames",
+                        b.pts,
+                        b.samples.len() / ch
+                    );
                 }
             }
             Ok(None) => break,

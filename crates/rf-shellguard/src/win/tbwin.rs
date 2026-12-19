@@ -17,10 +17,14 @@ use std::ffi::c_void;
 use std::path::PathBuf;
 
 use windows::Win32::Foundation::{CloseHandle, FILETIME, HWND, LPARAM, RECT};
-use windows::Win32::System::Threading::{GetProcessTimes, OpenProcess, PROCESS_NAME_FORMAT, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW};
+use windows::Win32::System::Threading::{
+    GetProcessTimes, OpenProcess, PROCESS_NAME_FORMAT, PROCESS_QUERY_LIMITED_INFORMATION,
+    QueryFullProcessImageNameW,
+};
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GetClassNameW, GetWindowRect, GetWindowThreadProcessId, IsWindowVisible, SWP_ASYNCWINDOWPOS, SWP_HIDEWINDOW, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW,
-    SetWindowPos,
+    EnumWindows, GetClassNameW, GetWindowRect, GetWindowThreadProcessId, IsWindowVisible,
+    SWP_ASYNCWINDOWPOS, SWP_HIDEWINDOW, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
+    SWP_SHOWWINDOW, SetWindowPos,
 };
 use windows::core::{BOOL, PWSTR};
 
@@ -32,7 +36,12 @@ pub fn process_start_time(pid: u32) -> Option<u64> {
     // SAFETY: a query-only handle, used for one call and closed.
     unsafe {
         let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
-        let (mut created, mut exited, mut kernel, mut user) = (FILETIME::default(), FILETIME::default(), FILETIME::default(), FILETIME::default());
+        let (mut created, mut exited, mut kernel, mut user) = (
+            FILETIME::default(),
+            FILETIME::default(),
+            FILETIME::default(),
+            FILETIME::default(),
+        );
         let r = GetProcessTimes(h, &mut created, &mut exited, &mut kernel, &mut user);
         let _ = CloseHandle(h);
         r.ok()?;
@@ -41,7 +50,10 @@ pub fn process_start_time(pid: u32) -> Option<u64> {
 }
 
 fn windows_explorer_path() -> PathBuf {
-    let root = std::env::var_os("SystemRoot").filter(|v| !v.is_empty()).map(PathBuf::from).unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
+    let root = std::env::var_os("SystemRoot")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
     root.join("explorer.exe")
 }
 
@@ -51,15 +63,23 @@ pub fn runs_windows_explorer(pid: u32) -> bool {
     let mut len = buf.len() as u32;
     // SAFETY: query-only handle; `buf` holds `len` units.
     let path = unsafe {
-        let Ok(h) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else { return false };
-        let r = QueryFullProcessImageNameW(h, PROCESS_NAME_FORMAT(0), PWSTR(buf.as_mut_ptr()), &mut len);
+        let Ok(h) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else {
+            return false;
+        };
+        let r = QueryFullProcessImageNameW(
+            h,
+            PROCESS_NAME_FORMAT(0),
+            PWSTR(buf.as_mut_ptr()),
+            &mut len,
+        );
         let _ = CloseHandle(h);
         if r.is_err() {
             return false;
         }
         PathBuf::from(String::from_utf16_lossy(&buf[..len as usize]))
     };
-    path.as_os_str().eq_ignore_ascii_case(windows_explorer_path().as_os_str())
+    path.as_os_str()
+        .eq_ignore_ascii_case(windows_explorer_path().as_os_str())
 }
 
 struct Collect {
@@ -82,14 +102,21 @@ unsafe extern "system" fn collect_cb(hwnd: HWND, lparam: LPARAM) -> BOOL {
         }
         let mut pid = 0u32;
         GetWindowThreadProcessId(hwnd, Some(&mut pid));
-        let explorer = *c.explorer.entry(pid).or_insert_with(|| pid != 0 && runs_windows_explorer(pid));
+        let explorer = *c
+            .explorer
+            .entry(pid)
+            .or_insert_with(|| pid != 0 && runs_windows_explorer(pid));
         let mut r = RECT::default();
         let _ = GetWindowRect(hwnd, &mut r);
         c.found.push(LiveWindow {
             handle: hwnd.0 as isize,
             class,
             pid,
-            start: if pid != 0 { process_start_time(pid).unwrap_or(0) } else { 0 },
+            start: if pid != 0 {
+                process_start_time(pid).unwrap_or(0)
+            } else {
+                0
+            },
             explorer,
             visible: IsWindowVisible(hwnd).as_bool(),
             rect: [r.left, r.top, r.right, r.bottom],
@@ -100,9 +127,13 @@ unsafe extern "system" fn collect_cb(hwnd: HWND, lparam: LPARAM) -> BOOL {
 
 /// The taskbar-class windows that exist now. Read-only.
 pub fn list_taskbar_windows() -> Result<Vec<LiveWindow>, String> {
-    let mut c = Collect { found: Vec::new(), explorer: HashMap::new() };
+    let mut c = Collect {
+        found: Vec::new(),
+        explorer: HashMap::new(),
+    };
     // SAFETY: `c` outlives the call.
-    unsafe { EnumWindows(Some(collect_cb), LPARAM(&mut c as *mut Collect as isize)) }.map_err(|e| e.to_string())?;
+    unsafe { EnumWindows(Some(collect_cb), LPARAM(&mut c as *mut Collect as isize)) }
+        .map_err(|e| e.to_string())?;
     Ok(c.found)
 }
 
@@ -118,7 +149,10 @@ pub fn set_visible(t: &Target, visible: bool) -> Result<(), String> {
     unsafe {
         let mut buf = [0u16; 64];
         let n = GetClassNameW(hwnd, &mut buf);
-        if n <= 0 || String::from_utf16_lossy(&buf[..n as usize]) != t.class || !tbmodel::is_taskbar_class(&t.class) {
+        if n <= 0
+            || String::from_utf16_lossy(&buf[..n as usize]) != t.class
+            || !tbmodel::is_taskbar_class(&t.class)
+        {
             return Err("the window is not the one that was recorded (class)".into());
         }
         let mut pid = 0u32;
@@ -126,8 +160,21 @@ pub fn set_visible(t: &Target, visible: bool) -> Result<(), String> {
         if pid != t.pid || t.start == 0 || process_start_time(pid) != Some(t.start) {
             return Err("the window is not the one that was recorded (owner)".into());
         }
-        let action = if visible { SWP_SHOWWINDOW } else { SWP_HIDEWINDOW };
-        SetWindowPos(hwnd, None, 0, 0, 0, 0, action | SWP_ASYNCWINDOWPOS | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE).map_err(|e| e.to_string())
+        let action = if visible {
+            SWP_SHOWWINDOW
+        } else {
+            SWP_HIDEWINDOW
+        };
+        SetWindowPos(
+            hwnd,
+            None,
+            0,
+            0,
+            0,
+            0,
+            action | SWP_ASYNCWINDOWPOS | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+        )
+        .map_err(|e| e.to_string())
     }
 }
 
@@ -155,7 +202,11 @@ pub fn wait_hidden(targets: &[Target]) -> Vec<Target> {
         }
         std::thread::sleep(std::time::Duration::from_millis(50));
     }
-    targets.iter().filter(|t| is_visible(t.handle)).cloned().collect()
+    targets
+        .iter()
+        .filter(|t| is_visible(t.handle))
+        .cloned()
+        .collect()
 }
 
 /// Shows `targets` and waits until they are visible. `Err` names how many did not come back.
@@ -167,7 +218,14 @@ fn show_and_verify(targets: &[Target]) -> Result<(), String> {
         }
     }
     let hidden = wait_visible(targets);
-    if failed > 0 || hidden > 0 { Err(format!("{} taskbar window(s) did not come back", failed.max(hidden))) } else { Ok(()) }
+    if failed > 0 || hidden > 0 {
+        Err(format!(
+            "{} taskbar window(s) did not come back",
+            failed.max(hidden)
+        ))
+    } else {
+        Ok(())
+    }
 }
 
 /// Shows every hidden taskbar window of Explorer's, with no record to go by. Used by the panic hook and by the sweep.
@@ -175,7 +233,10 @@ pub fn sweep_show_all() -> Result<usize, String> {
     let live = list_taskbar_windows()?;
     let targets = tbmodel::plan_sweep(&live);
     show_and_verify(&targets)?;
-    Ok(live.iter().filter(|w| w.explorer && tbmodel::is_taskbar_class(&w.class)).count())
+    Ok(live
+        .iter()
+        .filter(|w| w.explorer && tbmodel::is_taskbar_class(&w.class))
+        .count())
 }
 
 /// The guard's real taskbar side.

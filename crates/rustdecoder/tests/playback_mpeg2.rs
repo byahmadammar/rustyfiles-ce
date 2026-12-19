@@ -13,8 +13,8 @@ use std::time::Duration;
 
 use common::{have_ffmpeg, make_av};
 use rustdecoder::audio_out::AudioSink;
-use rustdecoder::player::{FakeTime, TimeSource};
 use rustdecoder::playback::Playback;
+use rustdecoder::player::{FakeTime, TimeSource};
 
 #[derive(Debug, Clone, PartialEq)]
 enum Ev {
@@ -41,7 +41,11 @@ struct FakeSink {
 
 impl FakeSink {
     fn played(&self, s: &St) -> f64 {
-        if s.running { s.played + (self.time.now() - s.since) } else { s.played }
+        if s.running {
+            s.played + (self.time.now() - s.since)
+        } else {
+            s.played
+        }
     }
 }
 
@@ -113,11 +117,29 @@ fn mpeg2_ps_with_mp2_plays_and_seeks() {
         eprintln!("skipped: ffmpeg not found");
         return;
     }
-    let v = ["-c:v", "mpeg2video", "-pix_fmt", "yuv420p", "-b:v", "3M", "-g", "12", "-bf", "2", "-s", "640x360", "-r", "25"];
+    let v = [
+        "-c:v",
+        "mpeg2video",
+        "-pix_fmt",
+        "yuv420p",
+        "-b:v",
+        "3M",
+        "-g",
+        "12",
+        "-bf",
+        "2",
+        "-s",
+        "640x360",
+        "-r",
+        "25",
+    ];
     let a = ["-c:a", "mp2", "-b:a", "128k", "-ac", "2", "-ar", "48000"];
     let clip = make_av("pb_mpeg2_mp2.mpg", &v, &a, &["-f", "mpeg"]);
     let time = Arc::new(FakeTime::new());
-    let sink = Arc::new(FakeSink { time: time.clone(), st: Mutex::new(St::default()) });
+    let sink = Arc::new(FakeSink {
+        time: time.clone(),
+        st: Mutex::new(St::default()),
+    });
     let mut pb = match Playback::open_with_sink(&clip, 6, Some(sink.clone())) {
         Ok(p) => p,
         Err(rustdecoder::Error::Gpu(m)) => {
@@ -135,11 +157,21 @@ fn mpeg2_ps_with_mp2_plays_and_seeks() {
     let mut last_pts = -1.0;
     let mut shown = 0;
     for _ in 0..90 {
-        let Some(f) = step(&mut pb, &time) else { continue };
+        let Some(f) = step(&mut pb, &time) else {
+            continue;
+        };
         let now = pb.time();
-        assert!(f.pts <= now + 1e-9, "a picture from the future: {} at {now}", f.pts);
+        assert!(
+            f.pts <= now + 1e-9,
+            "a picture from the future: {} at {now}",
+            f.pts
+        );
         if f.serial != last_serial {
-            assert!(f.pts > last_pts, "pictures out of order: {} after {last_pts}", f.pts);
+            assert!(
+                f.pts > last_pts,
+                "pictures out of order: {} after {last_pts}",
+                f.pts
+            );
             last_pts = f.pts;
             last_serial = f.serial;
             shown += 1;
@@ -149,7 +181,10 @@ fn mpeg2_ps_with_mp2_plays_and_seeks() {
     }
     let st = pb.stats();
     println!("1.5 s at 60 Hz: {shown} pictures, dropped {}", st.dropped);
-    assert!((35..=39).contains(&shown), "{shown} pictures in 1.5 s of 25 fps");
+    assert!(
+        (35..=39).contains(&shown),
+        "{shown} pictures in 1.5 s of 25 fps"
+    );
     assert_eq!(st.dropped, 0);
     // the sound queued is one unbroken run (MP2 frames of 1152 samples)
     let mut next: Option<f64> = None;
@@ -158,7 +193,10 @@ fn mpeg2_ps_with_mp2_plays_and_seeks() {
         match e {
             Ev::Push { pts, frames } => {
                 if let Some(n) = next {
-                    assert!((pts - n).abs() < 1e-6, "audio gap: block at {pts}, expected {n}");
+                    assert!(
+                        (pts - n).abs() < 1e-6,
+                        "audio gap: block at {pts}, expected {n}"
+                    );
                 }
                 next = Some(pts + *frames as f64 / 48000.0);
                 total += frames;
@@ -171,7 +209,11 @@ fn mpeg2_ps_with_mp2_plays_and_seeks() {
     // seeks: the picture is at or just before the target
     for target in [1.0f64, 0.2, 0.0] {
         pb.seek(target);
-        assert!((pb.time() - target).abs() < 1e-3, "clock {} after a seek to {target}", pb.time());
+        assert!(
+            (pb.time() - target).abs() < 1e-3,
+            "clock {} after a seek to {target}",
+            pb.time()
+        );
         let mut first = None;
         for _ in 0..40 {
             if let Some(f) = step(&mut pb, &time) {
@@ -181,7 +223,14 @@ fn mpeg2_ps_with_mp2_plays_and_seeks() {
         }
         let f = first.expect("no picture after the seek");
         let after = pb.time();
-        println!("seek to {target}: first picture {:.4} (clock {after:.4})", f.pts);
-        assert!(f.pts <= after + 1e-9 && after - f.pts <= 1.0 / 25.0 + 1e-6, "picture {} for clock {after}", f.pts);
+        println!(
+            "seek to {target}: first picture {:.4} (clock {after:.4})",
+            f.pts
+        );
+        assert!(
+            f.pts <= after + 1e-9 && after - f.pts <= 1.0 / 25.0 + 1e-6,
+            "picture {} for clock {after}",
+            f.pts
+        );
     }
 }

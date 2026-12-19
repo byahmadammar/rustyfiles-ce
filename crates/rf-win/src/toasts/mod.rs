@@ -65,7 +65,13 @@ pub struct Toast {
 impl fmt::Debug for Toast {
     /// Never the texts: a stray `{:?}` in a log must not carry the user's notifications.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "Toast #{} (title {} chars, body {} chars)", self.id, self.title.chars().count(), self.body.chars().count())
+        write!(
+            f,
+            "Toast #{} (title {} chars, body {} chars)",
+            self.id,
+            self.title.chars().count(),
+            self.body.chars().count()
+        )
     }
 }
 
@@ -144,7 +150,9 @@ pub fn parse_fake(v: &str) -> Option<Fake> {
 }
 
 pub fn fake_from_env() -> Option<Fake> {
-    std::env::var("RUSTYFILES_TOASTS_FAKE").ok().and_then(|v| parse_fake(&v))
+    std::env::var("RUSTYFILES_TOASTS_FAKE")
+        .ok()
+        .and_then(|v| parse_fake(&v))
 }
 
 /// The variable that turns the x and "clear all" OFF in the real mode (`0`, `false`, `no` or `off`); see the header.
@@ -156,20 +164,56 @@ pub fn removal_enabled(fake: Option<Fake>, env: Option<&str>) -> bool {
     match fake {
         Some(Fake::Many | Fake::Arriving) => true,
         Some(_) => false,
-        None => !env.is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "0" | "false" | "no" | "off")),
+        None => !env.is_some_and(|v| {
+            matches!(
+                v.trim().to_ascii_lowercase().as_str(),
+                "0" | "false" | "no" | "off"
+            )
+        }),
     }
 }
 
 /// The invented list: three programs without an AppUserModelID (so a click starts nothing), a long title, a body of five lines, and
 /// ages of seconds, minutes, hours, a day and several days.
 pub fn fake_toasts(now: i64) -> Vec<Toast> {
-    let t = |id: u32, app: &str, title: &str, body: &str, age: i64| Toast { id, app_id: String::new(), app: app.into(), title: title.into(), body: body.into(), created: now - age };
+    let t = |id: u32, app: &str, title: &str, body: &str, age: i64| Toast {
+        id,
+        app_id: String::new(),
+        app: app.into(),
+        title: title.into(),
+        body: body.into(),
+        created: now - age,
+    };
     vec![
-        t(1001, "Deneme Posta", "Yeni ileti", "Toplantı yarın saat ikide.\nGündem ekte.", 20),
+        t(
+            1001,
+            "Deneme Posta",
+            "Yeni ileti",
+            "Toplantı yarın saat ikide.\nGündem ekte.",
+            20,
+        ),
         t(1002, "Deneme Posta", "Başka bir ileti", "", 5 * 60 + 10),
-        t(1003, "Deneme Sohbet", "Bir başlık, ekrana sığmayacak kadar uzun bir başlık olsun diye uzatılmış", "Birinci satır\nİkinci satır\nÜçüncü satır\nDördüncü satır\nBeşinci satır", 2 * 3_600 + 30),
-        t(1004, "Deneme Sohbet", "Kısa", "Tek satırlık bir metin.", 26 * 3_600),
-        t(1005, "Deneme Takvim", "Etkinlik", "Bu bir deneme bildirimidir; gerçek bir bildirim değildir.", 3 * 86_400),
+        t(
+            1003,
+            "Deneme Sohbet",
+            "Bir başlık, ekrana sığmayacak kadar uzun bir başlık olsun diye uzatılmış",
+            "Birinci satır\nİkinci satır\nÜçüncü satır\nDördüncü satır\nBeşinci satır",
+            2 * 3_600 + 30,
+        ),
+        t(
+            1004,
+            "Deneme Sohbet",
+            "Kısa",
+            "Tek satırlık bir metin.",
+            26 * 3_600,
+        ),
+        t(
+            1005,
+            "Deneme Takvim",
+            "Etkinlik",
+            "Bu bir deneme bildirimidir; gerçek bir bildirim değildir.",
+            3 * 86_400,
+        ),
     ]
 }
 
@@ -184,7 +228,11 @@ pub struct Snapshot {
 
 impl Snapshot {
     pub fn empty(access: Access) -> Snapshot {
-        Snapshot { access, toasts: Vec::new(), remove_refused: false }
+        Snapshot {
+            access,
+            toasts: Vec::new(),
+            remove_refused: false,
+        }
     }
 
     /// Whether the panel draws the x on its notifications and "clear all": there is a list to remove from and removing is not off.
@@ -206,7 +254,11 @@ pub struct Group {
 }
 
 fn group_key(t: &Toast) -> String {
-    if t.app_id.trim().is_empty() { t.app.trim().to_lowercase() } else { t.app_id.trim().to_lowercase() }
+    if t.app_id.trim().is_empty() {
+        t.app.trim().to_lowercase()
+    } else {
+        t.app_id.trim().to_lowercase()
+    }
 }
 
 fn newest_first(a: &Toast, b: &Toast) -> std::cmp::Ordering {
@@ -223,7 +275,14 @@ pub fn group(toasts: &[Toast]) -> Vec<Group> {
         let key = group_key(&toasts[i]);
         match groups.iter_mut().find(|(k, _)| *k == key) {
             Some((_, g)) => g.items.push(i),
-            None => groups.push((key, Group { app_id: toasts[i].app_id.clone(), app: toasts[i].app.clone(), items: vec![i] })),
+            None => groups.push((
+                key,
+                Group {
+                    app_id: toasts[i].app_id.clone(),
+                    app: toasts[i].app.clone(),
+                    items: vec![i],
+                },
+            )),
         }
     }
     // (the groups were opened in the order of their newest item, which is the order of `order`)
@@ -232,7 +291,10 @@ pub fn group(toasts: &[Toast]) -> Vec<Group> {
 
 /// The ids in the order they are drawn (group after group): what the keyboard walks along.
 pub fn draw_order(toasts: &[Toast], groups: &[Group]) -> Vec<u32> {
-    groups.iter().flat_map(|g| g.items.iter().map(|&i| toasts[i].id)).collect()
+    groups
+        .iter()
+        .flat_map(|g| g.items.iter().map(|&i| toasts[i].id))
+        .collect()
 }
 
 // ------------------------------------------------------------------ the three-line clamp
@@ -243,7 +305,12 @@ pub fn draw_order(toasts: &[Toast], groups: &[Group]) -> Vec<u32> {
 pub fn clamp_text(text: &str, max_lines: usize, max_chars: usize) -> String {
     let mut out = String::new();
     let mut cut = false;
-    for (lines, line) in text.split(['\n', '\r']).map(str::trim).filter(|l| !l.is_empty()).enumerate() {
+    for (lines, line) in text
+        .split(['\n', '\r'])
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .enumerate()
+    {
         if lines == max_lines {
             cut = true;
             break;
@@ -317,7 +384,13 @@ pub fn age_of(created: i64, now: i64, today: i64, then: impl FnOnce() -> i64) ->
 /// One turn of the reader, after Windows was asked: `read` is the list, or `None` when the list could not be had this time (a failed
 /// call is NOT an empty list: it must not empty the panel, clear the dot, or teach [`RemoveWatch`] that a removal worked). Returns the
 /// snapshot to tell the panel, or `None` when there is nothing new to tell.
-pub fn take_turn<'a>(read: Option<Snapshot>, removal: &mut RemoveWatch, refused: bool, removal_on: bool, last: &'a mut Option<Snapshot>) -> Option<&'a Snapshot> {
+pub fn take_turn<'a>(
+    read: Option<Snapshot>,
+    removal: &mut RemoveWatch,
+    refused: bool,
+    removal_on: bool,
+    last: &'a mut Option<Snapshot>,
+) -> Option<&'a Snapshot> {
     let mut snap = read?;
     // (the reader sees every reading, also the ones that are told to nobody because nothing changed)
     removal.polled(&snap.toasts.iter().map(|t| t.id).collect::<Vec<_>>());
@@ -357,7 +430,11 @@ pub fn diff(old: &[Toast], new: &[Toast]) -> Diff {
             Some(_) => {}
         }
     }
-    d.removed = old.iter().filter(|o| !new.iter().any(|n| n.id == o.id)).map(|o| o.id).collect();
+    d.removed = old
+        .iter()
+        .filter(|o| !new.iter().any(|n| n.id == o.id))
+        .map(|o| o.id)
+        .collect();
     d
 }
 
@@ -369,7 +446,12 @@ pub fn keep_cursor(old_order: &[u32], cursor: Option<u32>, new_order: &[u32]) ->
         return Some(c);
     }
     let at = old_order.iter().position(|&i| i == c)?;
-    old_order[at + 1..].iter().chain(old_order[..at].iter().rev()).copied().find(|i| new_order.contains(i)).or_else(|| new_order.first().copied())
+    old_order[at + 1..]
+        .iter()
+        .chain(old_order[..at].iter().rev())
+        .copied()
+        .find(|i| new_order.contains(i))
+        .or_else(|| new_order.first().copied())
 }
 
 // ------------------------------------------------------------------ does removing work
@@ -473,7 +555,15 @@ pub enum PanelWait {
 /// rewrite `wpndatabase.db*` on every poll on affected builds (~8 MB per notification per call, hundreds of MB when dozens are
 /// listed). Once access is granted and the list has been read, the open panel waits on the notification folder watch (with the same
 /// self-echo guard as the dot) instead of polling on a timer.
-pub fn panel_wait(fake: bool, removal_pending: bool, access: Option<Access>, hinted: bool, self_writes: bool, due: Option<Instant>, poll: Duration) -> PanelWait {
+pub fn panel_wait(
+    fake: bool,
+    removal_pending: bool,
+    access: Option<Access>,
+    hinted: bool,
+    self_writes: bool,
+    due: Option<Instant>,
+    poll: Duration,
+) -> PanelWait {
     if fake || removal_pending || !access.is_some_and(Access::may_read) {
         return PanelWait::Poll(poll);
     }
@@ -494,9 +584,16 @@ pub fn read_at(last_read: Option<Instant>, first_hint: Instant, last_hint: Insta
 }
 
 /// [`read_at`] with a gap of its own between two reads.
-fn read_after_gap(gap: Duration, last_read: Option<Instant>, first_hint: Instant, last_hint: Instant) -> Instant {
+fn read_after_gap(
+    gap: Duration,
+    last_read: Option<Instant>,
+    first_hint: Instant,
+    last_hint: Instant,
+) -> Instant {
     let earliest = last_read.map_or(first_hint, |t| t + gap);
-    (last_hint + HINT_SETTLE).min(first_hint + HINT_BURST_CAP).max(earliest)
+    (last_hint + HINT_SETTLE)
+        .min(first_hint + HINT_BURST_CAP)
+        .max(earliest)
 }
 
 /// What the dot's worker (and the open panel's folder watch) has been told and when it should read. Pure: the worker feeds it the time.
@@ -569,7 +666,8 @@ impl HintTimer {
 
     /// When to read, or `None` when nothing is waiting.
     pub fn due(&self, last_read: Option<Instant>) -> Option<Instant> {
-        self.burst.map(|(first, last)| read_after_gap(self.gap(), last_read, first, last))
+        self.burst
+            .map(|(first, last)| read_after_gap(self.gap(), last_read, first, last))
     }
 
     /// The shortest time between two reads now: [`HINT_MIN_GAP`], doubled for each read in a row that found nothing new, up to
@@ -580,7 +678,11 @@ impl HintTimer {
 
     /// How long after a read its own folder-change echo is ignored.
     pub fn echo_window(&self) -> Duration {
-        let shift = if self.self_writes { self.idle_reads } else { self.idle_reads.saturating_sub(2) };
+        let shift = if self.self_writes {
+            self.idle_reads
+        } else {
+            self.idle_reads.saturating_sub(2)
+        };
         (HINT_ECHO_BASE * 2u32.pow(shift.min(4))).min(HINT_ECHO_MAX)
     }
 
@@ -652,8 +754,13 @@ pub fn now_unix() -> i64 {
 pub fn local_clock(unix: i64) -> Option<crate::dock::clock::ClockTime> {
     use windows::Win32::Foundation::{FILETIME, SYSTEMTIME};
     use windows::Win32::System::Time::{FileTimeToSystemTime, SystemTimeToTzSpecificLocalTime};
-    let ticks = (unix + EPOCH_GAP_SECS).checked_mul(10_000_000).filter(|t| *t >= 0)?;
-    let ft = FILETIME { dwLowDateTime: (ticks & 0xFFFF_FFFF) as u32, dwHighDateTime: (ticks >> 32) as u32 };
+    let ticks = (unix + EPOCH_GAP_SECS)
+        .checked_mul(10_000_000)
+        .filter(|t| *t >= 0)?;
+    let ft = FILETIME {
+        dwLowDateTime: (ticks & 0xFFFF_FFFF) as u32,
+        dwHighDateTime: (ticks >> 32) as u32,
+    };
     let (mut utc, mut local) = (SYSTEMTIME::default(), SYSTEMTIME::default());
     unsafe {
         FileTimeToSystemTime(&ft, &mut utc).ok()?;
@@ -672,7 +779,9 @@ pub fn local_clock(unix: i64) -> Option<crate::dock::clock::ClockTime> {
 
 /// The local calendar day of a moment, as a day count (for [`ago`]). 0 when the moment cannot be converted.
 pub fn local_day(unix: i64) -> i64 {
-    local_clock(unix).map_or(0, |t| crate::dock::calendar::days_from_civil(i32::from(t.year), t.month, t.day))
+    local_clock(unix).map_or(0, |t| {
+        crate::dock::calendar::days_from_civil(i32::from(t.year), t.month, t.day)
+    })
 }
 
 #[cfg(test)]
@@ -680,7 +789,14 @@ mod tests {
     use super::*;
 
     fn toast(id: u32, app_id: &str, app: &str, created: i64) -> Toast {
-        Toast { id, app_id: app_id.into(), app: app.into(), title: format!("t{id}"), body: String::new(), created }
+        Toast {
+            id,
+            app_id: app_id.into(),
+            app: app.into(),
+            title: format!("t{id}"),
+            body: String::new(),
+            created,
+        }
     }
 
     #[test]
@@ -702,8 +818,16 @@ mod tests {
     /// why the check looks at the call with its opening bracket).
     #[test]
     fn the_call_that_asks_for_consent_is_never_made() {
-        for (name, src) in [("mod.rs", include_str!("mod.rs")), ("listener.rs", include_str!("listener.rs")), ("hint.rs", include_str!("hint.rs"))] {
-            let code: String = src.lines().filter(|l| !l.trim_start().starts_with("//")).collect::<Vec<_>>().join("\n");
+        for (name, src) in [
+            ("mod.rs", include_str!("mod.rs")),
+            ("listener.rs", include_str!("listener.rs")),
+            ("hint.rs", include_str!("hint.rs")),
+        ] {
+            let code: String = src
+                .lines()
+                .filter(|l| !l.trim_start().starts_with("//"))
+                .collect::<Vec<_>>()
+                .join("\n");
             // (built from two halves so that this test does not contain the name itself)
             let ask = ["Request", "AccessAsync("].concat();
             assert!(!code.contains(&ask), "{name} calls the consent API");
@@ -723,24 +847,54 @@ mod tests {
         let list = fake_toasts(now);
         let groups = group(&list);
         assert_eq!(groups.len(), 3, "three programs");
-        assert!(list.iter().all(|t| t.app_id.is_empty()), "a click starts nothing");
+        assert!(
+            list.iter().all(|t| t.app_id.is_empty()),
+            "a click starts nothing"
+        );
         let mut ids: Vec<u32> = list.iter().map(|t| t.id).collect();
         ids.sort_unstable();
         ids.dedup();
         assert_eq!(ids.len(), list.len());
         // every age bucket the panel words is in it
-        let kinds: Vec<Ago> = list.iter().map(|t| ago(now - t.created, local_day(now), local_day(t.created))).collect();
-        assert!(kinds.contains(&Ago::Now) && kinds.iter().any(|k| matches!(k, Ago::Minutes(_))) && kinds.iter().any(|k| matches!(k, Ago::Hours(_))));
+        let kinds: Vec<Ago> = list
+            .iter()
+            .map(|t| ago(now - t.created, local_day(now), local_day(t.created)))
+            .collect();
+        assert!(
+            kinds.contains(&Ago::Now)
+                && kinds.iter().any(|k| matches!(k, Ago::Minutes(_)))
+                && kinds.iter().any(|k| matches!(k, Ago::Hours(_)))
+        );
         assert!(kinds.contains(&Ago::Yesterday) || kinds.contains(&Ago::Date));
-        assert!(list.iter().any(|t| t.body.lines().count() > 3), "a body that gets cut");
-        assert!(list.iter().any(|t| t.title.chars().count() > 60), "a title that gets cut");
+        assert!(
+            list.iter().any(|t| t.body.lines().count() > 3),
+            "a body that gets cut"
+        );
+        assert!(
+            list.iter().any(|t| t.title.chars().count() > 60),
+            "a title that gets cut"
+        );
         assert!(list.iter().any(|t| t.body.is_empty()));
     }
 
     #[test]
     fn a_toast_never_shows_its_text_in_debug_output() {
-        let t = Toast { id: 7, app_id: "a".into(), app: "App".into(), title: "SECRET-TITLE".into(), body: "SECRET-BODY".into(), created: 0 };
-        let shown = format!("{t:?} {:?}", Snapshot { access: Access::Granted, toasts: vec![t.clone()], remove_refused: false });
+        let t = Toast {
+            id: 7,
+            app_id: "a".into(),
+            app: "App".into(),
+            title: "SECRET-TITLE".into(),
+            body: "SECRET-BODY".into(),
+            created: 0,
+        };
+        let shown = format!(
+            "{t:?} {:?}",
+            Snapshot {
+                access: Access::Granted,
+                toasts: vec![t.clone()],
+                remove_refused: false
+            }
+        );
         assert!(!shown.contains("SECRET"), "{shown}");
         assert!(shown.contains("#7"));
     }
@@ -756,7 +910,10 @@ mod tests {
         ];
         let g = group(&list);
         // mail has the newest (300), news next (250), chat last (200)
-        assert_eq!(g.iter().map(|g| g.app.as_str()).collect::<Vec<_>>(), ["Mail", "News", "Chat"]);
+        assert_eq!(
+            g.iter().map(|g| g.app.as_str()).collect::<Vec<_>>(),
+            ["Mail", "News", "Chat"]
+        );
         assert_eq!(g[0].items, vec![1, 4], "mail: id 2 (300) then id 5 (50)");
         assert_eq!(g[2].items, vec![2, 0], "chat: id 3 (200) then id 1 (100)");
         assert_eq!(draw_order(&list, &g), vec![2, 5, 4, 3, 1]);
@@ -768,14 +925,26 @@ mod tests {
 
     #[test]
     fn the_order_does_not_depend_on_how_windows_listed_them() {
-        let a = vec![toast(1, "x", "X", 100), toast(2, "x", "X", 100), toast(3, "y", "Y", 100)];
+        let a = vec![
+            toast(1, "x", "X", 100),
+            toast(2, "x", "X", 100),
+            toast(3, "y", "Y", 100),
+        ];
         let mut b = a.clone();
         b.reverse();
         let order = |l: &[Toast]| draw_order(l, &group(l));
-        assert_eq!(order(&a), order(&b), "equal times: the later id is the newer");
+        assert_eq!(
+            order(&a),
+            order(&b),
+            "equal times: the later id is the newer"
+        );
         assert_eq!(order(&a), vec![3, 2, 1]);
         // a group is its program's id, not its name; without an id, the name (any case) stands in
-        let l = vec![toast(1, "", "Photos", 10), toast(2, "", "photos", 20), toast(3, "p!app", "Photos", 30)];
+        let l = vec![
+            toast(1, "", "Photos", 10),
+            toast(2, "", "photos", 20),
+            toast(3, "p!app", "Photos", 30),
+        ];
         assert_eq!(group(&l).len(), 2);
         assert_eq!(group(&[]).len(), 0);
     }
@@ -783,12 +952,28 @@ mod tests {
     #[test]
     fn the_body_is_cut_to_three_lines_and_a_number_of_characters() {
         assert_eq!(clamp_text("a\nb\nc", 3, 100), "a\nb\nc");
-        assert_eq!(clamp_text("a\nb\nc\nd", 3, 100), "a\nb\nc…", "a fourth line is cut and says so");
-        assert_eq!(clamp_text("  a  \n\n  \r\nb\r\n", 3, 100), "a\nb", "blank lines and edge spaces go");
+        assert_eq!(
+            clamp_text("a\nb\nc\nd", 3, 100),
+            "a\nb\nc…",
+            "a fourth line is cut and says so"
+        );
+        assert_eq!(
+            clamp_text("  a  \n\n  \r\nb\r\n", 3, 100),
+            "a\nb",
+            "blank lines and edge spaces go"
+        );
         assert_eq!(clamp_text("", 3, 100), "");
         assert_eq!(clamp_text("\n \n", 3, 100), "");
-        assert_eq!(clamp_text("abcdefghij", 3, 5), "abcd…", "the length limit counts the ellipsis");
-        assert_eq!(clamp_text("abcde", 3, 5), "abcde", "exactly the limit is not cut");
+        assert_eq!(
+            clamp_text("abcdefghij", 3, 5),
+            "abcd…",
+            "the length limit counts the ellipsis"
+        );
+        assert_eq!(
+            clamp_text("abcde", 3, 5),
+            "abcde",
+            "exactly the limit is not cut"
+        );
         // characters, not bytes: a Turkish text is not cut inside a letter
         assert_eq!(clamp_text("çğıöşü çğıöşü", 3, 7), "çğıöşü…");
         // no ellipsis after an ellipsis
@@ -804,13 +989,21 @@ mod tests {
         // today is day 100
         assert_eq!(ago(0, 100, 100), Ago::Now);
         assert_eq!(ago(59, 100, 100), Ago::Now);
-        assert_eq!(ago(-30, 100, 100), Ago::Now, "a clock behind the notification's");
+        assert_eq!(
+            ago(-30, 100, 100),
+            Ago::Now,
+            "a clock behind the notification's"
+        );
         assert_eq!(ago(60, 100, 100), Ago::Minutes(1));
         assert_eq!(ago(5 * 60 + 59, 100, 100), Ago::Minutes(5));
         assert_eq!(ago(3_599, 100, 100), Ago::Minutes(59));
         assert_eq!(ago(3_600, 100, 100), Ago::Hours(1));
         assert_eq!(ago(2 * 3_600 + 5, 100, 100), Ago::Hours(2));
-        assert_eq!(ago(86_399, 100, 99), Ago::Hours(23), "three hours before midnight is still hours");
+        assert_eq!(
+            ago(86_399, 100, 99),
+            Ago::Hours(23),
+            "three hours before midnight is still hours"
+        );
         assert_eq!(ago(86_400, 100, 99), Ago::Yesterday);
         assert_eq!(ago(30 * 3_600, 100, 99), Ago::Yesterday);
         assert_eq!(ago(49 * 3_600, 100, 98), Ago::Date);
@@ -823,17 +1016,35 @@ mod tests {
         let mut b = a.clone();
         b.reverse();
         assert!(diff(&a, &a).is_empty());
-        assert!(diff(&a, &b).is_empty(), "only the order differs: nothing to redraw");
+        assert!(
+            diff(&a, &b).is_empty(),
+            "only the order differs: nothing to redraw"
+        );
         assert!(diff(&[], &[]).is_empty());
     }
 
     #[test]
     fn what_was_added_removed_or_changed_is_told_apart() {
-        let old = vec![toast(1, "x", "X", 1), toast(2, "y", "Y", 2), toast(3, "z", "Z", 3)];
-        let mut new = vec![toast(2, "y", "Y", 2), toast(3, "z", "Z", 3), toast(4, "w", "W", 4)];
+        let old = vec![
+            toast(1, "x", "X", 1),
+            toast(2, "y", "Y", 2),
+            toast(3, "z", "Z", 3),
+        ];
+        let mut new = vec![
+            toast(2, "y", "Y", 2),
+            toast(3, "z", "Z", 3),
+            toast(4, "w", "W", 4),
+        ];
         new[1].title = "other".into();
         let d = diff(&old, &new);
-        assert_eq!(d, Diff { added: vec![4], removed: vec![1], changed: vec![3] });
+        assert_eq!(
+            d,
+            Diff {
+                added: vec![4],
+                removed: vec![1],
+                changed: vec![3]
+            }
+        );
         assert!(!d.is_empty());
     }
 
@@ -866,16 +1077,25 @@ mod tests {
         w.asked([5]);
         assert!(w.pending());
         w.polled(&[5, 6]);
-        assert!(w.offer(), "one look is not enough: Windows may be a moment behind");
+        assert!(
+            w.offer(),
+            "one look is not enough: Windows may be a moment behind"
+        );
         assert!(w.pending(), "still waiting for its second look");
         w.polled(&[5, 6]);
-        assert!(!w.offer(), "still listed after two looks: the call is ignored");
+        assert!(
+            !w.offer(),
+            "still listed after two looks: the call is ignored"
+        );
         assert!(!w.pending(), "settled");
         // a removal that goes
         let mut w = RemoveWatch::default();
         w.asked([5]);
         w.polled(&[6]);
-        assert!(!w.pending(), "gone on the first look: no follow-up poll needed");
+        assert!(
+            !w.pending(),
+            "gone on the first look: no follow-up poll needed"
+        );
         w.polled(&[6]);
         assert!(w.offer());
         // once it has been seen to work, a notification that comes back is a program posting it again
@@ -901,7 +1121,10 @@ mod tests {
         // no read before: settle after the change
         assert_eq!(read_at(None, at(b, 0), at(b, 0)), at(b, 800));
         // a read long ago: the same
-        assert_eq!(read_at(Some(b), at(b, 20_000), at(b, 20_000)), at(b, 20_800));
+        assert_eq!(
+            read_at(Some(b), at(b, 20_000), at(b, 20_000)),
+            at(b, 20_800)
+        );
         // a read 1 s ago: the rest of the 3 s
         assert_eq!(read_at(Some(b), at(b, 1_000), at(b, 1_000)), at(b, 3_000));
         // 2.5 s ago: 500 ms are left, less than the settle time
@@ -918,7 +1141,11 @@ mod tests {
         t.hint(at(b, 500));
         assert_eq!(t.due(Some(b)), Some(at(b, 3_000)));
         t.hint(at(b, 1_000));
-        assert_eq!(t.due(Some(b)), Some(at(b, 3_000)), "still not before 3 s since the read");
+        assert_eq!(
+            t.due(Some(b)),
+            Some(at(b, 3_000)),
+            "still not before 3 s since the read"
+        );
         for ms in (1_000..2_900).step_by(100) {
             t.hint(at(b, ms));
             assert!(t.due(Some(b)).unwrap() >= at(b, 3_000), "hint at {ms} ms");
@@ -939,10 +1166,18 @@ mod tests {
         t.hint(b);
         t.hint(at(b, 350));
         t.hint(at(b, 1_999));
-        assert_eq!(t.due(Some(b)), None, "self-echoes never schedule another read");
+        assert_eq!(
+            t.due(Some(b)),
+            None,
+            "self-echoes never schedule another read"
+        );
         // a real notification arriving later is noticed at once
         t.hint(at(b, 5_000));
-        assert_eq!(t.due(Some(b)), Some(at(b, 5_800)), "later change is read normally");
+        assert_eq!(
+            t.due(Some(b)),
+            Some(at(b, 5_800)),
+            "later change is read normally"
+        );
         // second self-writing read does not spam the log again
         assert_eq!(t.read_done(true, at(b, 6_000), true), HintNotice::None);
         t.hint(at(b, 6_400));
@@ -950,7 +1185,11 @@ mod tests {
         // when the list becomes empty (wrote_self = false), no echo window blocks the next notification
         assert_eq!(t.read_done(true, at(b, 10_000), false), HintNotice::None);
         t.hint(at(b, 10_400));
-        assert_eq!(t.due(Some(at(b, 10_000))), Some(at(b, 13_000)), "non-writing read keeps immediate responsiveness");
+        assert_eq!(
+            t.due(Some(at(b, 10_000))),
+            Some(at(b, 13_000)),
+            "non-writing read keeps immediate responsiveness"
+        );
     }
 
     /// Issue 824: if a self-writing build flushes later than 2 s, the echo window doubles up to 30 s and stops hint reads altogether
@@ -980,14 +1219,25 @@ mod tests {
         }
         assert!(stopped, "hard stop engages on persistent self-writing loop");
         t.hint(cursor + Duration::from_secs(3_600));
-        assert_eq!(t.due(Some(cursor)), None, "stopped timer ignores further folder hints");
+        assert_eq!(
+            t.due(Some(cursor)),
+            None,
+            "stopped timer ignores further folder hints"
+        );
         // opening and closing the panel resets the stopped state (without a redundant read when the panel reported a count)
         t.set_paused(true, cursor + Duration::from_secs(3_610));
         t.panel_told(cursor + Duration::from_secs(3_611), true);
         t.set_paused(false, cursor + Duration::from_secs(3_620));
-        assert_eq!(t.due(Some(cursor + Duration::from_secs(3_611))), None, "panel already told the count: no redundant read on close");
+        assert_eq!(
+            t.due(Some(cursor + Duration::from_secs(3_611))),
+            None,
+            "panel already told the count: no redundant read on close"
+        );
         t.hint(cursor + Duration::from_secs(3_630));
-        assert!(t.due(Some(cursor + Duration::from_secs(3_611))).is_some(), "hints resume after the panel is used");
+        assert!(
+            t.due(Some(cursor + Duration::from_secs(3_611))).is_some(),
+            "hints resume after the panel is used"
+        );
     }
 
     /// Issue 824 fallback: even when no synchronous write is seen, a folder that keeps changing while the count stays slows down
@@ -1007,9 +1257,17 @@ mod tests {
         assert_eq!(t.gap(), HINT_MAX_GAP);
         // short echo after repeated unchanged reads is ignored; a later change still obeys the 60 s gap
         t.hint(at(b, 10_000));
-        assert_eq!(t.due(Some(at(b, 9_000))), None, "inside adaptive echo window");
+        assert_eq!(
+            t.due(Some(at(b, 9_000))),
+            None,
+            "inside adaptive echo window"
+        );
         t.hint(at(b, 40_000));
-        assert_eq!(t.due(Some(at(b, 9_000))), Some(at(b, 69_000)), "a minute after the last read");
+        assert_eq!(
+            t.due(Some(at(b, 9_000))),
+            Some(at(b, 69_000)),
+            "a minute after the last read"
+        );
         assert_eq!(t.read_done(true, at(b, 69_000), false), HintNotice::None);
         assert_eq!(t.gap(), HINT_MIN_GAP, "a new count: every 3 s again");
         t.read_done(false, at(b, 75_000), false);
@@ -1024,7 +1282,11 @@ mod tests {
         let mut t = HintTimer::default();
         t.hint(at(b, 100));
         t.set_paused(true, at(b, 200));
-        assert_eq!(t.due(None), None, "what waited is dropped: the panel reads the list itself");
+        assert_eq!(
+            t.due(None),
+            None,
+            "what waited is dropped: the panel reads the list itself"
+        );
         t.hint(at(b, 300));
         t.hint(at(b, 400));
         assert_eq!(t.due(None), None, "changes while open read nothing");
@@ -1032,18 +1294,38 @@ mod tests {
         assert_eq!(t.due(None), None, "opening twice changes nothing");
         // closed before the panel ever reported a reading: one read after settle
         t.set_paused(false, at(b, 10_000));
-        assert_eq!(t.due(Some(b)), Some(at(b, 10_800)), "closed without a panel reading: one read after the settle time");
+        assert_eq!(
+            t.due(Some(b)),
+            Some(at(b, 10_800)),
+            "closed without a panel reading: one read after the settle time"
+        );
         t.set_paused(false, at(b, 11_000));
-        assert_eq!(t.due(Some(b)), Some(at(b, 10_800)), "closing twice does not ask again");
+        assert_eq!(
+            t.due(Some(b)),
+            Some(at(b, 10_800)),
+            "closing twice does not ask again"
+        );
         // opened, panel reported a non-empty list, closed right after: no redundant read and panel's own echo is dropped
         t.set_paused(true, at(b, 20_000));
         t.panel_told(at(b, 20_200), true);
         t.set_paused(false, at(b, 20_400));
-        assert_eq!(t.due(Some(at(b, 20_200))), None, "panel already told the count");
+        assert_eq!(
+            t.due(Some(at(b, 20_200))),
+            None,
+            "panel already told the count"
+        );
         t.hint(at(b, 20_600));
-        assert_eq!(t.due(Some(at(b, 20_200))), None, "panel's own folder echo right after close is ignored");
+        assert_eq!(
+            t.due(Some(at(b, 20_200))),
+            None,
+            "panel's own folder echo right after close is ignored"
+        );
         t.hint(at(b, 23_000));
-        assert_eq!(t.due(Some(at(b, 20_200))), Some(at(b, 23_800)), "later real change is read");
+        assert_eq!(
+            t.due(Some(at(b, 20_200))),
+            Some(at(b, 23_800)),
+            "later real change is read"
+        );
     }
 
     #[test]
@@ -1051,18 +1333,58 @@ mod tests {
         let b = Instant::now();
         let poll = POLL_EVERY;
         // fake mode keeps polling so Fake::Arriving still ticks
-        assert_eq!(panel_wait(true, false, Some(Access::Granted), true, true, None, poll), PanelWait::Poll(poll));
+        assert_eq!(
+            panel_wait(true, false, Some(Access::Granted), true, true, None, poll),
+            PanelWait::Poll(poll)
+        );
         // pending removal confirmation gets its follow-up poll
-        assert_eq!(panel_wait(false, true, Some(Access::Granted), true, true, None, poll), PanelWait::Poll(poll));
+        assert_eq!(
+            panel_wait(false, true, Some(Access::Granted), true, true, None, poll),
+            PanelWait::Poll(poll)
+        );
         // waiting for permission (or failed initial read) keeps polling GetAccessStatus (writes 0 bytes)
-        assert_eq!(panel_wait(false, false, Some(Access::Denied), true, false, None, poll), PanelWait::Poll(poll));
-        assert_eq!(panel_wait(false, false, None, true, false, None, poll), PanelWait::Poll(poll));
+        assert_eq!(
+            panel_wait(false, false, Some(Access::Denied), true, false, None, poll),
+            PanelWait::Poll(poll)
+        );
+        assert_eq!(
+            panel_wait(false, false, None, true, false, None, poll),
+            PanelWait::Poll(poll)
+        );
         // normal open panel with folder watch: sleeps indefinitely when nothing changed, or until due
-        assert_eq!(panel_wait(false, false, Some(Access::Granted), true, true, None, poll), PanelWait::Until(None));
-        assert_eq!(panel_wait(false, false, Some(Access::Granted), true, false, Some(at(b, 5_000)), poll), PanelWait::Until(Some(at(b, 5_000))));
+        assert_eq!(
+            panel_wait(false, false, Some(Access::Granted), true, true, None, poll),
+            PanelWait::Until(None)
+        );
+        assert_eq!(
+            panel_wait(
+                false,
+                false,
+                Some(Access::Granted),
+                true,
+                false,
+                Some(at(b, 5_000)),
+                poll
+            ),
+            PanelWait::Until(Some(at(b, 5_000)))
+        );
         // without a folder watch: never polls blindly on a self-writing build; polls on a non-writing build
-        assert_eq!(panel_wait(false, false, Some(Access::Granted), false, true, None, poll), PanelWait::Until(None));
-        assert_eq!(panel_wait(false, false, Some(Access::Granted), false, false, None, poll), PanelWait::Poll(poll));
+        assert_eq!(
+            panel_wait(false, false, Some(Access::Granted), false, true, None, poll),
+            PanelWait::Until(None)
+        );
+        assert_eq!(
+            panel_wait(
+                false,
+                false,
+                Some(Access::Granted),
+                false,
+                false,
+                None,
+                poll
+            ),
+            PanelWait::Poll(poll)
+        );
     }
 
     #[test]
@@ -1072,7 +1394,10 @@ mod tests {
         assert!(removal_enabled(None, Some("1")));
         assert!(!removal_enabled(None, Some("0")));
         assert!(!removal_enabled(None, Some(" Off ")));
-        assert!(removal_enabled(Some(Fake::Many), None), "the made-up list is in memory");
+        assert!(
+            removal_enabled(Some(Fake::Many), None),
+            "the made-up list is in memory"
+        );
         for f in [Fake::Empty, Fake::Denied, Fake::NotAsked] {
             assert!(!removal_enabled(Some(f), None));
         }
@@ -1081,46 +1406,101 @@ mod tests {
     #[test]
     fn the_x_is_offered_only_for_a_readable_list_that_is_not_refused() {
         let list = vec![toast(1, "x", "X", 1)];
-        let ok = Snapshot { access: Access::Granted, toasts: list.clone(), remove_refused: false };
+        let ok = Snapshot {
+            access: Access::Granted,
+            toasts: list.clone(),
+            remove_refused: false,
+        };
         assert!(ok.removal_offered());
-        assert!(!Snapshot { remove_refused: true, ..ok.clone() }.removal_offered());
-        assert!(!Snapshot { toasts: vec![], ..ok.clone() }.removal_offered());
-        assert!(!Snapshot { access: Access::Denied, ..ok }.removal_offered());
+        assert!(
+            !Snapshot {
+                remove_refused: true,
+                ..ok.clone()
+            }
+            .removal_offered()
+        );
+        assert!(
+            !Snapshot {
+                toasts: vec![],
+                ..ok.clone()
+            }
+            .removal_offered()
+        );
+        assert!(
+            !Snapshot {
+                access: Access::Denied,
+                ..ok
+            }
+            .removal_offered()
+        );
     }
 
     #[test]
     fn a_notification_without_a_time_has_no_age() {
-        assert_eq!(age_of(0, 1_000, 100, || panic!("not asked for an unknown time")), None);
+        assert_eq!(
+            age_of(0, 1_000, 100, || panic!("not asked for an unknown time")),
+            None
+        );
         assert_eq!(age_of(-5, 1_000, 100, || panic!("not asked")), None);
         assert_eq!(age_of(940, 1_000, 100, || 100), Some(Ago::Minutes(1)));
     }
 
     #[test]
     fn a_poll_that_failed_is_not_an_empty_list() {
-        let list = Snapshot { access: Access::Granted, toasts: vec![toast(5, "x", "X", 10), toast(6, "y", "Y", 20)], remove_refused: false };
+        let list = Snapshot {
+            access: Access::Granted,
+            toasts: vec![toast(5, "x", "X", 10), toast(6, "y", "Y", 20)],
+            remove_refused: false,
+        };
         let (mut w, mut last) = (RemoveWatch::default(), None);
-        assert_eq!(take_turn(Some(list.clone()), &mut w, false, true, &mut last).map(|s| s.toasts.len()), Some(2));
-        assert_eq!(take_turn(Some(list.clone()), &mut w, false, true, &mut last), None, "the same list tells nobody");
+        assert_eq!(
+            take_turn(Some(list.clone()), &mut w, false, true, &mut last).map(|s| s.toasts.len()),
+            Some(2)
+        );
+        assert_eq!(
+            take_turn(Some(list.clone()), &mut w, false, true, &mut last),
+            None,
+            "the same list tells nobody"
+        );
         // the user asks for 5 to go; then reads fail: nothing is told, nothing is learnt
         w.asked([5]);
         for _ in 0..3 {
-            assert_eq!(take_turn(None, &mut w, false, true, &mut last), None, "a failed read tells nobody (the panel keeps its list)");
+            assert_eq!(
+                take_turn(None, &mut w, false, true, &mut last),
+                None,
+                "a failed read tells nobody (the panel keeps its list)"
+            );
         }
-        assert_eq!(last.as_ref().map(|s| s.toasts.len()), Some(2), "the last good reading is kept");
+        assert_eq!(
+            last.as_ref().map(|s| s.toasts.len()),
+            Some(2),
+            "the last good reading is kept"
+        );
         // so a removal that Windows then ignores is still caught: the failed reads must not have counted as "it is gone"
         assert!(take_turn(Some(list.clone()), &mut w, false, true, &mut last).is_none());
-        let told = take_turn(Some(list.clone()), &mut w, false, true, &mut last).map(|s| s.remove_refused);
-        assert_eq!(told, Some(true), "listed after two real looks: the x is withdrawn");
+        let told =
+            take_turn(Some(list.clone()), &mut w, false, true, &mut last).map(|s| s.remove_refused);
+        assert_eq!(
+            told,
+            Some(true),
+            "listed after two real looks: the x is withdrawn"
+        );
         // removing off: always refused
         let (mut w, mut last) = (RemoveWatch::default(), None);
-        assert_eq!(take_turn(Some(list), &mut w, false, false, &mut last).map(|s| s.remove_refused), Some(true));
+        assert_eq!(
+            take_turn(Some(list), &mut w, false, false, &mut last).map(|s| s.remove_refused),
+            Some(true)
+        );
     }
 
     #[test]
     fn windows_ticks_become_unix_seconds() {
         // 1970-01-01 in ticks
         assert_eq!(unix_from_ticks(116_444_736_000_000_000), 0);
-        assert_eq!(unix_from_ticks(116_444_736_000_000_000 + 10_000_000 * 86_400), 86_400);
+        assert_eq!(
+            unix_from_ticks(116_444_736_000_000_000 + 10_000_000 * 86_400),
+            86_400
+        );
         assert_eq!(unix_from_ticks(116_444_736_000_000_000 - 10_000_000), -1);
     }
 

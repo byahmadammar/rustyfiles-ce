@@ -36,7 +36,12 @@ pub struct TrayHostConfig {
 
 impl Default for TrayHostConfig {
     fn default() -> Self {
-        TrayHostConfig { log_only: false, rect_packing: None, broadcast_on_start: true, visible: false }
+        TrayHostConfig {
+            log_only: false,
+            rect_packing: None,
+            broadcast_on_start: true,
+            visible: false,
+        }
     }
 }
 
@@ -59,7 +64,13 @@ impl TrayHost {
         let handshake = Arc::new(Handshake::new());
         let (thread, done) = win::spawn(&cfg, shared.clone(), handshake.clone())?;
         let owners: Arc<dyn OwnerSend> = Arc::new(win::Win32Owners);
-        Ok(TrayHost { view: TrayView::new(shared, owners, cfg.log_only), events, handshake, done, thread: Some(thread) })
+        Ok(TrayHost {
+            view: TrayView::new(shared, owners, cfg.log_only),
+            events,
+            handshake,
+            done,
+            thread: Some(thread),
+        })
     }
 
     pub fn view(&self) -> TrayView {
@@ -74,7 +85,9 @@ impl TrayHost {
     /// Destroys the window FIRST, then asks programs to add their icons again. Waits for the thread to end, at most 3 s. Safe to
     /// call twice.
     pub fn stop(&mut self) {
-        let Some(thread) = self.thread.take() else { return };
+        let Some(thread) = self.thread.take() else {
+            return;
+        };
         win::request_close(self.handshake.hwnd());
         match self.done.recv_timeout(STOP_WAIT) {
             Ok(()) | Err(crossbeam_channel::RecvTimeoutError::Disconnected) => {
@@ -84,7 +97,10 @@ impl TrayHost {
                 // The thread is stuck (waiting for Explorer, most likely, for up to the forward limit). A window can only be destroyed by
                 // the thread that owns it, so nothing else can remove ours: it goes when the thread gets back to its loop, or with the
                 // process. Say so plainly.
-                log::error!("tray host: the thread did not end within {} s; its window stays until it does or the process ends", STOP_WAIT.as_secs());
+                log::error!(
+                    "tray host: the thread did not end within {} s; its window stays until it does or the process ends",
+                    STOP_WAIT.as_secs()
+                );
             }
         }
     }
@@ -104,7 +120,10 @@ mod tests {
     fn the_default_configuration_is_the_careful_one() {
         let c = TrayHostConfig::default();
         assert!(!c.log_only && !c.visible);
-        assert_eq!(c.rect_packing, None, "rectangle queries stay Explorer's until the packing is known");
+        assert_eq!(
+            c.rect_packing, None,
+            "rectangle queries stay Explorer's until the packing is known"
+        );
         assert!(c.broadcast_on_start);
     }
 }

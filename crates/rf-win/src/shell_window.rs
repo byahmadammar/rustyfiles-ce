@@ -18,10 +18,14 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use windows::Win32::Foundation::{E_NOINTERFACE, E_NOTIMPL, HWND, LPARAM, RECT, S_FALSE, SHANDLE_PTR, VARIANT_BOOL, VARIANT_FALSE, VARIANT_TRUE, WPARAM};
+use windows::Win32::Foundation::{
+    E_NOINTERFACE, E_NOTIMPL, HWND, LPARAM, RECT, S_FALSE, SHANDLE_PTR, VARIANT_BOOL,
+    VARIANT_FALSE, VARIANT_TRUE, WPARAM,
+};
 use windows::Win32::System::Com::{
-    CLSCTX_ALL, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, DISPATCH_FLAGS, DISPPARAMS, EXCEPINFO, IDispatch, IDispatch_Impl, IServiceProvider,
-    IServiceProvider_Impl, ITypeInfo,
+    CLSCTX_ALL, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree,
+    CoUninitialize, DISPATCH_FLAGS, DISPPARAMS, EXCEPINFO, IDispatch, IDispatch_Impl,
+    IServiceProvider, IServiceProvider_Impl, ITypeInfo,
 };
 use windows::Win32::System::Ole::IOleWindow_Impl;
 use windows::Win32::System::Threading::GetCurrentThreadId;
@@ -29,13 +33,19 @@ use windows::Win32::System::Variant::{InitVariantFromBuffer, VARIANT};
 use windows::Win32::UI::Controls::LPFNSVADDPROPSHEETPAGE;
 use windows::Win32::UI::Shell::Common::ITEMIDLIST;
 use windows::Win32::UI::Shell::{
-    FOLDERSETTINGS, ILCombine, ILFree, ILGetSize, IShellBrowser, IShellView, IShellView_Impl, IShellWindows, IWebBrowser_Impl, IWebBrowserApp, IWebBrowserApp_Impl, SHGetNameFromIDList,
-    SHParseDisplayName, SIGDN_FILESYSPATH, SVSI_EDIT, SVSI_ENSUREVISIBLE, SVSI_FOCUSED, SVSI_SELECT, SWC_BROWSER, ShellWindows, _SVGIO,
+    _SVGIO, FOLDERSETTINGS, ILCombine, ILFree, ILGetSize, IShellBrowser, IShellView,
+    IShellView_Impl, IShellWindows, IWebBrowser_Impl, IWebBrowserApp, IWebBrowserApp_Impl,
+    SHGetNameFromIDList, SHParseDisplayName, SIGDN_FILESYSPATH, SVSI_EDIT, SVSI_ENSUREVISIBLE,
+    SVSI_FOCUSED, SVSI_SELECT, SWC_BROWSER, ShellWindows,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DestroyWindow, DispatchMessageW, GetMessageW, KillTimer, MSG, PostMessageW, SetTimer, TranslateMessage, WINDOW_STYLE, WM_APP, WM_TIMER, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    CreateWindowExW, DestroyWindow, DispatchMessageW, GetMessageW, KillTimer, MSG, PostMessageW,
+    SetTimer, TranslateMessage, WINDOW_STYLE, WM_APP, WM_TIMER, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
 };
-use windows::core::{BOOL, BSTR, GUID, HRESULT, HSTRING, IUnknown, IUnknownImpl, Interface, PCWSTR, Ref, Result, implement, w};
+use windows::core::{
+    BOOL, BSTR, GUID, HRESULT, HSTRING, IUnknown, IUnknownImpl, Interface, PCWSTR, Ref, Result,
+    implement, w,
+};
 
 #[implement(IWebBrowserApp, IServiceProvider, IShellView)]
 struct ShellWindow {
@@ -59,10 +69,27 @@ impl IDispatch_Impl for ShellWindow_Impl {
     fn GetTypeInfo(&self, _: u32, _: u32) -> Result<ITypeInfo> {
         not_impl()
     }
-    fn GetIDsOfNames(&self, _: *const GUID, _: *const PCWSTR, _: u32, _: u32, _: *mut i32) -> Result<()> {
+    fn GetIDsOfNames(
+        &self,
+        _: *const GUID,
+        _: *const PCWSTR,
+        _: u32,
+        _: u32,
+        _: *mut i32,
+    ) -> Result<()> {
         not_impl()
     }
-    fn Invoke(&self, _: i32, _: *const GUID, _: u32, _: DISPATCH_FLAGS, _: *const DISPPARAMS, _: *mut VARIANT, _: *mut EXCEPINFO, _: *mut u32) -> Result<()> {
+    fn Invoke(
+        &self,
+        _: i32,
+        _: *const GUID,
+        _: u32,
+        _: DISPATCH_FLAGS,
+        _: *const DISPPARAMS,
+        _: *mut VARIANT,
+        _: *mut EXCEPINFO,
+        _: *mut u32,
+    ) -> Result<()> {
         not_impl()
     }
 }
@@ -80,7 +107,14 @@ impl IWebBrowser_Impl for ShellWindow_Impl {
     fn GoSearch(&self) -> Result<()> {
         not_impl()
     }
-    fn Navigate(&self, _: &BSTR, _: *const VARIANT, _: *const VARIANT, _: *const VARIANT, _: *const VARIANT) -> Result<()> {
+    fn Navigate(
+        &self,
+        _: &BSTR,
+        _: *const VARIANT,
+        _: *const VARIANT,
+        _: *const VARIANT,
+        _: *const VARIANT,
+    ) -> Result<()> {
         not_impl()
     }
     fn Refresh(&self) -> Result<()> {
@@ -212,12 +246,28 @@ impl IWebBrowserApp_Impl for ShellWindow_Impl {
 
 impl IServiceProvider_Impl for ShellWindow_Impl {
     /// Whatever service is named, the view (IShellView / IFolderView are asked for).
-    fn QueryService(&self, service: *const GUID, riid: *const GUID, ppv: *mut *mut core::ffi::c_void) -> Result<()> {
+    fn QueryService(
+        &self,
+        service: *const GUID,
+        riid: *const GUID,
+        ppv: *mut *mut core::ffi::c_void,
+    ) -> Result<()> {
         let unk: IUnknown = self.to_interface::<IShellView>().cast()?;
         let r = unsafe { unk.query(riid, ppv).ok() };
         if crate::handover::tracing() {
-            let g = |p: *const GUID| if p.is_null() { "-".to_string() } else { format!("{:?}", unsafe { *p }) };
-            crate::handover::trace(&format!("shell window: the shell asked for service {} as {}: {}", g(service), g(riid), if r.is_ok() { "given" } else { "not given" }));
+            let g = |p: *const GUID| {
+                if p.is_null() {
+                    "-".to_string()
+                } else {
+                    format!("{:?}", unsafe { *p })
+                }
+            };
+            crate::handover::trace(&format!(
+                "shell window: the shell asked for service {} as {}: {}",
+                g(service),
+                g(riid),
+                if r.is_ok() { "given" } else { "not given" }
+            ));
         }
         r
     }
@@ -245,7 +295,13 @@ impl IShellView_Impl for ShellWindow_Impl {
     fn Refresh(&self) -> Result<()> {
         Ok(())
     }
-    fn CreateViewWindow(&self, _: Ref<IShellView>, _: *const FOLDERSETTINGS, _: Ref<IShellBrowser>, _: *const RECT) -> Result<HWND> {
+    fn CreateViewWindow(
+        &self,
+        _: Ref<IShellView>,
+        _: *const FOLDERSETTINGS,
+        _: Ref<IShellBrowser>,
+        _: *const RECT,
+    ) -> Result<HWND> {
         not_impl()
     }
     fn DestroyViewWindow(&self) -> Result<()> {
@@ -263,7 +319,10 @@ impl IShellView_Impl for ShellWindow_Impl {
     /// The item to show selected: its full path goes to the waiting caller.
     fn SelectItem(&self, item: *const ITEMIDLIST, flags: u32) -> Result<()> {
         let wanted = (SVSI_SELECT.0 | SVSI_FOCUSED.0 | SVSI_ENSUREVISIBLE.0 | SVSI_EDIT.0) as u32;
-        crate::handover::trace(&format!("shell window: SelectItem, flags {flags:#x}, item {}", if item.is_null() { "none" } else { "given" }));
+        crate::handover::trace(&format!(
+            "shell window: SelectItem, flags {flags:#x}, item {}",
+            if item.is_null() { "none" } else { "given" }
+        ));
         if item.is_null() || flags & wanted == 0 {
             return Ok(());
         }
@@ -286,7 +345,12 @@ impl IShellView_Impl for ShellWindow_Impl {
         }
         Ok(())
     }
-    fn GetItemObject(&self, _: &_SVGIO, _: *const GUID, ppv: *mut *mut core::ffi::c_void) -> Result<()> {
+    fn GetItemObject(
+        &self,
+        _: &_SVGIO,
+        _: *const GUID,
+        ppv: *mut *mut core::ffi::c_void,
+    ) -> Result<()> {
         if !ppv.is_null() {
             unsafe { *ppv = std::ptr::null_mut() };
         }
@@ -319,7 +383,9 @@ unsafe fn id_lists(folder: &Path) -> Vec<Vec<u8>> {
         let mut out: Vec<Vec<u8>> = Vec::new();
         let mut take = |pidl: *mut ITEMIDLIST| {
             if !pidl.is_null() {
-                let bytes = std::slice::from_raw_parts(pidl as *const u8, ILGetSize(Some(pidl)) as usize).to_vec();
+                let bytes =
+                    std::slice::from_raw_parts(pidl as *const u8, ILGetSize(Some(pidl)) as usize)
+                        .to_vec();
                 CoTaskMemFree(Some(pidl as *const _));
                 if !out.contains(&bytes) {
                     out.push(bytes);
@@ -342,7 +408,10 @@ unsafe fn register_and_wait(folder: &Path, wait: Duration) -> Option<PathBuf> {
             return None;
         }
         let picked = Arc::new(Mutex::new(None));
-        let name = folder.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| folder.to_string_lossy().into_owned());
+        let name = folder
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| folder.to_string_lossy().into_owned());
         let windows: IShellWindows = match CoCreateInstance(&ShellWindows, None, CLSCTX_ALL) {
             Ok(w) => w,
             Err(e) => {
@@ -353,12 +422,41 @@ unsafe fn register_and_wait(folder: &Path, wait: Duration) -> Option<PathBuf> {
         // one invisible window (never shown, never activated, as Files' launcher) and one registration for each ID list
         let mut held: Vec<(HWND, IWebBrowserApp, Option<i32>)> = Vec::new();
         for bytes in &lists {
-            let Ok(location) = InitVariantFromBuffer(bytes.as_ptr().cast(), bytes.len() as u32) else { continue };
-            let Ok(hwnd) = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, w!("STATIC"), w!("rustyfiles shell window"), WINDOW_STYLE(0), 0, 0, 0, 0, None, None, None, None) else { continue };
-            let app: IWebBrowserApp = ShellWindow { hwnd, folder: bytes.clone(), name: name.clone(), picked: picked.clone() }.into();
+            let Ok(location) = InitVariantFromBuffer(bytes.as_ptr().cast(), bytes.len() as u32)
+            else {
+                continue;
+            };
+            let Ok(hwnd) = CreateWindowExW(
+                WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+                w!("STATIC"),
+                w!("rustyfiles shell window"),
+                WINDOW_STYLE(0),
+                0,
+                0,
+                0,
+                0,
+                None,
+                None,
+                None,
+                None,
+            ) else {
+                continue;
+            };
+            let app: IWebBrowserApp = ShellWindow {
+                hwnd,
+                folder: bytes.clone(),
+                name: name.clone(),
+                picked: picked.clone(),
+            }
+            .into();
             let registered = (|| -> Result<i32> {
                 let empty = VARIANT::default();
-                windows.RegisterPending(GetCurrentThreadId() as i32, &location, &empty, SWC_BROWSER)?;
+                windows.RegisterPending(
+                    GetCurrentThreadId() as i32,
+                    &location,
+                    &empty,
+                    SWC_BROWSER,
+                )?;
                 let dispatch: IDispatch = app.cast()?;
                 let cookie = windows.Register(&dispatch, hwnd.0 as isize as i32, SWC_BROWSER)?;
                 windows.OnNavigate(cookie, &location)?;
@@ -366,27 +464,51 @@ unsafe fn register_and_wait(folder: &Path, wait: Duration) -> Option<PathBuf> {
             })();
             match &registered {
                 Ok(_) => {
-                    crate::handover::trace(&format!("shell window: registered for {} (ID list of {} bytes)", folder.display(), bytes.len()));
+                    crate::handover::trace(&format!(
+                        "shell window: registered for {} (ID list of {} bytes)",
+                        folder.display(),
+                        bytes.len()
+                    ));
                     if crate::handover::tracing() {
                         let mut found = 0i32;
                         let empty = VARIANT::default();
-                        let seen = windows.FindWindowSW(&location, &empty, SWC_BROWSER, &mut found, windows::Win32::UI::Shell::SWFO_NEEDDISPATCH);
-                        crate::handover::trace(&format!("shell window: found again by that ID list: {}", if seen.is_ok() { "yes" } else { "no" }));
+                        let seen = windows.FindWindowSW(
+                            &location,
+                            &empty,
+                            SWC_BROWSER,
+                            &mut found,
+                            windows::Win32::UI::Shell::SWFO_NEEDDISPATCH,
+                        );
+                        crate::handover::trace(&format!(
+                            "shell window: found again by that ID list: {}",
+                            if seen.is_ok() { "yes" } else { "no" }
+                        ));
                     }
                 }
                 Err(e) => {
                     log::warn!("shell window for {}: {e}", folder.display());
-                    crate::handover::trace(&format!("shell window: registration for {} ({} bytes) failed: {e}", folder.display(), bytes.len()));
+                    crate::handover::trace(&format!(
+                        "shell window: registration for {} ({} bytes) failed: {e}",
+                        folder.display(),
+                        bytes.len()
+                    ));
                 }
             }
             held.push((hwnd, app, registered.ok()));
         }
         if let Some(&(main, _, _)) = held.iter().find(|h| h.2.is_some()) {
-            SetTimer(Some(main), 1, wait.as_millis().min(u32::MAX as u128) as u32, None);
+            SetTimer(
+                Some(main),
+                1,
+                wait.as_millis().min(u32::MAX as u128) as u32,
+                None,
+            );
             let mut msg = MSG::default();
             while GetMessageW(&mut msg, None, 0, 0).0 > 0 {
                 let ours = held.iter().any(|h| h.0 == msg.hwnd);
-                if ours && (msg.message == WM_PICKED || (msg.hwnd == main && msg.message == WM_TIMER)) {
+                if ours
+                    && (msg.message == WM_PICKED || (msg.hwnd == main && msg.message == WM_TIMER))
+                {
                     break;
                 }
                 let _ = TranslateMessage(&msg);
@@ -402,7 +524,11 @@ unsafe fn register_and_wait(folder: &Path, wait: Duration) -> Option<PathBuf> {
             drop(app);
         }
         let got = picked.lock().unwrap_or_else(|e| e.into_inner()).take();
-        crate::handover::trace(if got.is_some() { "shell window: an item to select came" } else { "shell window: no item came before the wait ended" });
+        crate::handover::trace(if got.is_some() {
+            "shell window: an item to select came"
+        } else {
+            "shell window: no item came before the wait ended"
+        });
         got
     }
 }
@@ -428,13 +554,20 @@ mod tests {
             let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
             let parse = |p: &Path| {
                 let mut pidl: *mut ITEMIDLIST = std::ptr::null_mut();
-                SHParseDisplayName(&HSTRING::from(p.as_os_str()), None, &mut pidl, 0, None).unwrap();
+                SHParseDisplayName(&HSTRING::from(p.as_os_str()), None, &mut pidl, 0, None)
+                    .unwrap();
                 pidl
             };
             let (f, d) = (parse(&file), parse(&dir));
             let parent = ILClone(f);
             let _ = ILRemoveLastID(Some(parent));
-            println!("file pidl {} bytes, its parent {} bytes, the folder {} bytes, parent == folder: {}", ILGetSize(Some(f)), ILGetSize(Some(parent)), ILGetSize(Some(d)), ILIsEqual(parent, d).as_bool());
+            println!(
+                "file pidl {} bytes, its parent {} bytes, the folder {} bytes, parent == folder: {}",
+                ILGetSize(Some(f)),
+                ILGetSize(Some(parent)),
+                ILGetSize(Some(d)),
+                ILIsEqual(parent, d).as_bool()
+            );
         }
     }
 
@@ -457,27 +590,34 @@ mod tests {
         if crate::engine_guard::not_run_without_shell("shell_window::tests::shell_select_round") {
             return;
         }
-        let dir = std::env::temp_dir().join(format!("rf-shellwin-{}-{chromium}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("rf-shellwin-{}-{chromium}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         // the shell answers with long names: where TEMP is given in its short form
         // (C:\Users\RUNNER~1\... on GitHub's runners) the folder is taken by its long name too
-        let dir = std::fs::canonicalize(&dir).map(|p| std::path::PathBuf::from(p.to_string_lossy().trim_start_matches(r"\\?\"))).unwrap_or(dir);
+        let dir = std::fs::canonicalize(&dir)
+            .map(|p| std::path::PathBuf::from(p.to_string_lossy().trim_start_matches(r"\\?\")))
+            .unwrap_or(dir);
         let file = dir.join("rapor ü.txt");
         std::fs::write(&file, b"x").unwrap();
         let d = dir.clone();
         let t0 = std::time::Instant::now();
-        let waiter = std::thread::spawn(move || (wait_for_select(&d, Duration::from_secs(10)), t0.elapsed()));
+        let waiter = std::thread::spawn(move || {
+            (wait_for_select(&d, Duration::from_secs(10)), t0.elapsed())
+        });
         // the shell's side, on another thread (its own apartment)
         let shell = std::thread::spawn({
             let dir = dir.clone();
             move || unsafe {
                 let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
-                let windows: IShellWindows = CoCreateInstance(&ShellWindows, None, CLSCTX_ALL).unwrap();
+                let windows: IShellWindows =
+                    CoCreateInstance(&ShellWindows, None, CLSCTX_ALL).unwrap();
                 let pidl = if chromium {
                     windows::Win32::UI::Shell::ILCreateFromPathW(&HSTRING::from(dir.as_os_str()))
                 } else {
                     let mut pidl: *mut ITEMIDLIST = std::ptr::null_mut();
-                    SHParseDisplayName(&HSTRING::from(dir.as_os_str()), None, &mut pidl, 0, None).unwrap();
+                    SHParseDisplayName(&HSTRING::from(dir.as_os_str()), None, &mut pidl, 0, None)
+                        .unwrap();
                     pidl
                 };
                 let loc = InitVariantFromBuffer(pidl as *const _, ILGetSize(Some(pidl))).unwrap();
@@ -485,7 +625,13 @@ mod tests {
                 let mut found = None;
                 for _ in 0..100 {
                     let mut hwnd = 0i32;
-                    if let Ok(disp) = windows.FindWindowSW(&loc, &empty, SWC_BROWSER, &mut hwnd, SWFO_NEEDDISPATCH) {
+                    if let Ok(disp) = windows.FindWindowSW(
+                        &loc,
+                        &empty,
+                        SWC_BROWSER,
+                        &mut hwnd,
+                        SWFO_NEEDDISPATCH,
+                    ) {
                         found = Some(disp);
                         break;
                     }
@@ -499,12 +645,25 @@ mod tests {
                 // the file's ID list relative to the folder: its last item
                 let mut fpidl: *mut ITEMIDLIST = std::ptr::null_mut();
                 if chromium {
-                    fpidl = windows::Win32::UI::Shell::ILCreateFromPathW(&HSTRING::from(dir.join("rapor ü.txt").as_os_str()));
+                    fpidl = windows::Win32::UI::Shell::ILCreateFromPathW(&HSTRING::from(
+                        dir.join("rapor ü.txt").as_os_str(),
+                    ));
                 } else {
-                    SHParseDisplayName(&HSTRING::from(dir.join("rapor ü.txt").as_os_str()), None, &mut fpidl, 0, None).unwrap();
+                    SHParseDisplayName(
+                        &HSTRING::from(dir.join("rapor ü.txt").as_os_str()),
+                        None,
+                        &mut fpidl,
+                        0,
+                        None,
+                    )
+                    .unwrap();
                 }
                 let child = windows::Win32::UI::Shell::ILFindLastID(fpidl);
-                view.SelectItem(child, (SVSI_SELECT.0 | SVSI_ENSUREVISIBLE.0 | SVSI_FOCUSED.0) as u32).unwrap();
+                view.SelectItem(
+                    child,
+                    (SVSI_SELECT.0 | SVSI_ENSUREVISIBLE.0 | SVSI_FOCUSED.0) as u32,
+                )
+                .unwrap();
                 CoTaskMemFree(Some(pidl as *const _));
                 CoTaskMemFree(Some(fpidl as *const _));
                 CoUninitialize();
@@ -516,7 +675,10 @@ mod tests {
         // the wait ends with the selection, not at its limit
         assert!(took < Duration::from_secs(5), "{took:?}");
         let _ = std::fs::remove_dir_all(&dir);
-        assert_eq!(got.as_deref().map(|p| p.to_string_lossy().to_lowercase()), Some(file.to_string_lossy().to_lowercase()));
+        assert_eq!(
+            got.as_deref().map(|p| p.to_string_lossy().to_lowercase()),
+            Some(file.to_string_lossy().to_lowercase())
+        );
     }
 
     /// Manual (issue 97): is our window for a folder found when the shell is given the folder the way Chromium names it
@@ -527,25 +689,45 @@ mod tests {
     fn probe_lookup_by_ilcreatefrompath() {
         let plain = std::env::temp_dir().join(format!("rf-shellwin-probe-{}", std::process::id()));
         std::fs::create_dir_all(&plain).unwrap();
-        for dir in [PathBuf::from(std::env::var("USERPROFILE").unwrap()).join("Downloads"), plain.clone()] {
+        for dir in [
+            PathBuf::from(std::env::var("USERPROFILE").unwrap()).join("Downloads"),
+            plain.clone(),
+        ] {
             let d = dir.clone();
             let waiter = std::thread::spawn(move || wait_for_select(&d, Duration::from_secs(3)));
             let found = unsafe {
                 let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
-                let windows: IShellWindows = CoCreateInstance(&ShellWindows, None, CLSCTX_ALL).unwrap();
-                let lookups = [("ILCreateFromPathW", windows::Win32::UI::Shell::ILCreateFromPathW(&HSTRING::from(dir.as_os_str()))), ("SHParseDisplayName", {
-                    let mut p: *mut ITEMIDLIST = std::ptr::null_mut();
-                    SHParseDisplayName(&HSTRING::from(dir.as_os_str()), None, &mut p, 0, None).unwrap();
-                    p
-                })];
+                let windows: IShellWindows =
+                    CoCreateInstance(&ShellWindows, None, CLSCTX_ALL).unwrap();
+                let lookups = [
+                    (
+                        "ILCreateFromPathW",
+                        windows::Win32::UI::Shell::ILCreateFromPathW(&HSTRING::from(
+                            dir.as_os_str(),
+                        )),
+                    ),
+                    ("SHParseDisplayName", {
+                        let mut p: *mut ITEMIDLIST = std::ptr::null_mut();
+                        SHParseDisplayName(&HSTRING::from(dir.as_os_str()), None, &mut p, 0, None)
+                            .unwrap();
+                        p
+                    }),
+                ];
                 let mut out = Vec::new();
                 std::thread::sleep(Duration::from_millis(300));
                 for (how, pidl) in lookups {
-                    let loc = InitVariantFromBuffer(pidl as *const _, ILGetSize(Some(pidl))).unwrap();
+                    let loc =
+                        InitVariantFromBuffer(pidl as *const _, ILGetSize(Some(pidl))).unwrap();
                     let empty = VARIANT::default();
                     let mut hwnd = 0i32;
-                    let ok = windows.FindWindowSW(&loc, &empty, SWC_BROWSER, &mut hwnd, SWFO_NEEDDISPATCH).is_ok();
-                    out.push(format!("{how} ({} bytes): {}", ILGetSize(Some(pidl)), if ok { "found" } else { "NOT found" }));
+                    let ok = windows
+                        .FindWindowSW(&loc, &empty, SWC_BROWSER, &mut hwnd, SWFO_NEEDDISPATCH)
+                        .is_ok();
+                    out.push(format!(
+                        "{how} ({} bytes): {}",
+                        ILGetSize(Some(pidl)),
+                        if ok { "found" } else { "NOT found" }
+                    ));
                     CoTaskMemFree(Some(pidl as *const _));
                 }
                 out

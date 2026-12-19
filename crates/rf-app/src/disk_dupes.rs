@@ -24,8 +24,15 @@ const ROW_H: f32 = 30.;
 enum State {
     /// Before a search (or after a cancelled one).
     Idle,
-    Searching { scan: DupScan, folder: PathBuf, started: Instant },
-    Done { folder: PathBuf, out: Outcome },
+    Searching {
+        scan: DupScan,
+        folder: PathBuf,
+        started: Instant,
+    },
+    Done {
+        folder: PathBuf,
+        out: Outcome,
+    },
 }
 
 /// A line of the results: a group's heading, or one of its files.
@@ -55,7 +62,17 @@ impl EventEmitter<DiskEvent> for DupesView {}
 
 impl DupesView {
     pub fn new(parent: WeakEntity<DiskUsageView>) -> Self {
-        Self { parent, state: State::Idle, ticks: Vec::new(), rows: Vec::new(), scroll: UniformListScrollHandle::new(), note: None, checking: false, moved: false, _poll: None }
+        Self {
+            parent,
+            state: State::Idle,
+            ticks: Vec::new(),
+            rows: Vec::new(),
+            scroll: UniformListScrollHandle::new(),
+            note: None,
+            checking: false,
+            moved: false,
+            _poll: None,
+        }
     }
 
     fn min_bytes(cx: &App) -> u64 {
@@ -63,17 +80,31 @@ impl DupesView {
     }
 
     fn start(&mut self, cx: &mut Context<Self>) {
-        let Some((tree, under, folder)) = self.parent.upgrade().and_then(|p| p.read(cx).search_target()) else { return };
-        self.state = State::Searching { scan: DupScan::start(tree, under, Self::min_bytes(cx)), folder, started: Instant::now() };
+        let Some((tree, under, folder)) = self
+            .parent
+            .upgrade()
+            .and_then(|p| p.read(cx).search_target())
+        else {
+            return;
+        };
+        self.state = State::Searching {
+            scan: DupScan::start(tree, under, Self::min_bytes(cx)),
+            folder,
+            started: Instant::now(),
+        };
         self.note = None;
         self.moved = false;
         self.ticks.clear();
         self.rows.clear();
         self._poll = Some(cx.spawn(async move |this, cx| {
             loop {
-                cx.background_executor().timer(Duration::from_millis(100)).await;
+                cx.background_executor()
+                    .timer(Duration::from_millis(100))
+                    .await;
                 let Ok(done) = this.update(cx, |v, cx| {
-                    let State::Searching { scan, folder, .. } = &v.state else { return true };
+                    let State::Searching { scan, folder, .. } = &v.state else {
+                        return true;
+                    };
                     let Some(out) = scan.take() else {
                         cx.notify();
                         return false;
@@ -83,7 +114,11 @@ impl DupesView {
                         v.state = State::Idle;
                         v.note = Some(t!("Arama durduruldu.").to_string());
                     } else {
-                        v.ticks = out.groups.iter().map(|g| spare_system(&g.files, keep_newest(&g.files))).collect();
+                        v.ticks = out
+                            .groups
+                            .iter()
+                            .map(|g| spare_system(&g.files, keep_newest(&g.files)))
+                            .collect();
                         v.state = State::Done { folder, out };
                         v.rebuild_rows();
                     }
@@ -112,7 +147,8 @@ impl DupesView {
         if let State::Done { out, .. } = &self.state {
             for (gi, g) in out.groups.iter().enumerate() {
                 self.rows.push(Row::Head(gi));
-                self.rows.extend((0..g.files.len()).map(|fi| Row::File(gi, fi)));
+                self.rows
+                    .extend((0..g.files.len()).map(|fi| Row::File(gi, fi)));
             }
         }
     }
@@ -125,13 +161,16 @@ impl DupesView {
     }
 
     fn toggle(&mut self, gi: usize, fi: usize, cx: &mut Context<Self>) {
-        let Some(t) = self.ticks.get_mut(gi) else { return };
+        let Some(t) = self.ticks.get_mut(gi) else {
+            return;
+        };
         if t[fi] {
             t[fi] = false;
         } else if may_tick(t, fi) {
             t[fi] = true;
         } else {
-            self.note = Some(t!("Her dosyanın bir kopyası kalır: sonuncusu işaretlenemez.").to_string());
+            self.note =
+                Some(t!("Her dosyanın bir kopyası kalır: sonuncusu işaretlenemez.").to_string());
         }
         cx.notify();
     }
@@ -141,7 +180,16 @@ impl DupesView {
             self.ticks = out
                 .groups
                 .iter()
-                .map(|g| spare_system(&g.files, if newest { keep_newest(&g.files) } else { keep_oldest(&g.files) }))
+                .map(|g| {
+                    spare_system(
+                        &g.files,
+                        if newest {
+                            keep_newest(&g.files)
+                        } else {
+                            keep_oldest(&g.files)
+                        },
+                    )
+                })
                 .collect();
             self.note = None;
             cx.notify();
@@ -164,12 +212,25 @@ impl DupesView {
     /// The ticked files: (path, size, when it was read as modified, what putting it away frees: nothing for a copy with other
     /// names, as they keep its content).
     fn ticked(&self) -> Vec<(PathBuf, u64, u64, u64)> {
-        let Some(out) = self.outcome() else { return Vec::new() };
+        let Some(out) = self.outcome() else {
+            return Vec::new();
+        };
         out.groups
             .iter()
             .zip(&self.ticks)
             .flat_map(|(g, t)| {
-                g.files.iter().zip(t).filter(|(_, on)| **on).map(move |(d, _)| (d.path.clone(), g.size, d.modified, if d.links.is_empty() { g.size } else { 0 }))
+                g.files
+                    .iter()
+                    .zip(t)
+                    .filter(|(_, on)| **on)
+                    .map(move |(d, _)| {
+                        (
+                            d.path.clone(),
+                            g.size,
+                            d.modified,
+                            if d.links.is_empty() { g.size } else { 0 },
+                        )
+                    })
             })
             .collect()
     }
@@ -241,13 +302,19 @@ impl DupesView {
 
     /// Files sent to the Recycle Bin leave their groups; a group with one copy left goes away.
     fn forget(&mut self, gone: &[PathBuf], cx: &mut Context<Self>) {
-        let State::Done { out, .. } = &mut self.state else { return };
+        let State::Done { out, .. } = &mut self.state else {
+            return;
+        };
         let gone: std::collections::HashSet<&Path> = gone.iter().map(PathBuf::as_path).collect();
         let mut ticks = std::mem::take(&mut self.ticks).into_iter();
         let mut kept_ticks = Vec::new();
         out.groups.retain_mut(|g| {
             let t = ticks.next().unwrap_or_default();
-            let (files, t): (Vec<Dup>, Vec<bool>) = std::mem::take(&mut g.files).into_iter().zip(t).filter(|(d, _)| !gone.contains(d.path.as_path())).unzip();
+            let (files, t): (Vec<Dup>, Vec<bool>) = std::mem::take(&mut g.files)
+                .into_iter()
+                .zip(t)
+                .filter(|(d, _)| !gone.contains(d.path.as_path()))
+                .unzip();
             g.files = files;
             if g.files.len() > 1 {
                 kept_ticks.push(t);
@@ -263,27 +330,53 @@ impl DupesView {
     }
 
     fn file_menu(&mut self, gi: usize, fi: usize, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(d) = self.outcome().and_then(|o| o.groups.get(gi)).and_then(|g| g.files.get(fi)) else { return };
+        let Some(d) = self
+            .outcome()
+            .and_then(|o| o.groups.get(gi))
+            .and_then(|g| g.files.get(fi))
+        else {
+            return;
+        };
         let path = d.path.clone();
         let folder = path.parent().map(Path::to_path_buf);
         let me = cx.entity().downgrade();
         let mut items = Vec::new();
         {
             let path = path.clone();
-            items.push(Item::action(t!("Aç"), MenuIcon::Lucide(L::SquareArrowOutUpRight), move |_, cx| crate::folder_view::open_in_background(path.clone(), cx)));
+            items.push(Item::action(
+                t!("Aç"),
+                MenuIcon::Lucide(L::SquareArrowOutUpRight),
+                move |_, cx| crate::folder_view::open_in_background(path.clone(), cx),
+            ));
         }
         {
             let (me, path) = (me.clone(), path.clone());
-            items.push(Item::action(t!("Klasörde göster"), MenuIcon::Lucide(L::FolderSearch), move |_, cx| {
-                let _ = me.update(cx, |_, cx| cx.emit(DiskEvent::ShowInFolder(path.clone())));
-            }));
+            items.push(Item::action(
+                t!("Klasörde göster"),
+                MenuIcon::Lucide(L::FolderSearch),
+                move |_, cx| {
+                    let _ = me.update(cx, |_, cx| cx.emit(DiskEvent::ShowInFolder(path.clone())));
+                },
+            ));
         }
         if let Some(folder) = folder {
-            items.push(Item::action(t!("Bu klasördeki kopyaları sakla"), MenuIcon::Lucide(L::Check), move |_, cx| {
-                let _ = me.update(cx, |v, cx| v.keep_in_folder(&folder, cx));
-            }));
+            items.push(Item::action(
+                t!("Bu klasördeki kopyaları sakla"),
+                MenuIcon::Lucide(L::Check),
+                move |_, cx| {
+                    let _ = me.update(cx, |v, cx| v.keep_in_folder(&folder, cx));
+                },
+            ));
         }
-        fluent_menu::show(Menu { quick: Vec::new(), items }, window.mouse_position(), window, cx);
+        fluent_menu::show(
+            Menu {
+                quick: Vec::new(),
+                items,
+            },
+            window.mouse_position(),
+            window,
+            cx,
+        );
     }
 }
 
@@ -291,25 +384,38 @@ impl DupesView {
 /// free nothing (its other names keep the content); all of them otherwise.
 fn keepable(files: &[Dup]) -> impl Iterator<Item = (usize, &Dup)> {
     let linked = files.iter().any(|d| !d.links.is_empty());
-    files.iter().enumerate().filter(move |(_, d)| !linked || !d.links.is_empty())
+    files
+        .iter()
+        .enumerate()
+        .filter(move |(_, d)| !linked || !d.links.is_empty())
 }
 
 /// Ticks for a group that keep its newest copy (the first of them on a tie) and tick the others.
 pub(crate) fn keep_newest(files: &[Dup]) -> Vec<bool> {
-    let keep = keepable(files).max_by(|(i, a), (j, b)| a.modified.cmp(&b.modified).then(j.cmp(i))).map_or(0, |(i, _)| i);
+    let keep = keepable(files)
+        .max_by(|(i, a), (j, b)| a.modified.cmp(&b.modified).then(j.cmp(i)))
+        .map_or(0, |(i, _)| i);
     (0..files.len()).map(|i| i != keep).collect()
 }
 
 /// Ticks that keep the oldest copy (the first of them on a tie).
 pub(crate) fn keep_oldest(files: &[Dup]) -> Vec<bool> {
-    let keep = keepable(files).min_by(|(i, a), (j, b)| a.modified.cmp(&b.modified).then(i.cmp(j))).map_or(0, |(i, _)| i);
+    let keep = keepable(files)
+        .min_by(|(i, a), (j, b)| a.modified.cmp(&b.modified).then(i.cmp(j)))
+        .map_or(0, |(i, _)| i);
     (0..files.len()).map(|i| i != keep).collect()
 }
 
 /// Ticks that keep every copy in `folder` (directly in it) and tick the others; `None` when the group has no copy there.
 pub(crate) fn keep_in(files: &[Dup], folder: &Path) -> Option<Vec<bool>> {
-    let inside: Vec<bool> = files.iter().map(|d| d.path.parent() == Some(folder)).collect();
-    inside.iter().any(|&i| i).then(|| inside.iter().map(|&i| !i).collect())
+    let inside: Vec<bool> = files
+        .iter()
+        .map(|d| d.path.parent() == Some(folder))
+        .collect();
+    inside
+        .iter()
+        .any(|&i| i)
+        .then(|| inside.iter().map(|&i| !i).collect())
 }
 
 /// The ticks with every protected copy left unticked ([`Dup::protected`]: under Windows, Program Files or ProgramData, in the bin,
@@ -331,7 +437,13 @@ pub(crate) fn may_tick(ticks: &[bool], i: usize) -> bool {
     ticks.iter().enumerate().any(|(j, &on)| j != i && !on)
 }
 
-fn btn(id: &'static str, p: &Palette, label: impl Into<SharedString>, primary: bool, enabled: bool) -> Stateful<Div> {
+fn btn(
+    id: &'static str,
+    p: &Palette,
+    label: impl Into<SharedString>,
+    primary: bool,
+    enabled: bool,
+) -> Stateful<Div> {
     div()
         .id(id)
         .h(px(30.))
@@ -342,8 +454,18 @@ fn btn(id: &'static str, p: &Palette, label: impl Into<SharedString>, primary: b
         .text_sm()
         .whitespace_nowrap()
         .when(primary, |d| d.bg(p.accent).text_color(p.accent_text))
-        .when(!primary, |d| d.bg(p.hover).border_1().border_color(p.border).text_color(p.text))
-        .when(enabled, |d| d.cursor_pointer().tab_index(0).active(|s| s.opacity(0.8)).when(!primary, |d| d.hover(|s| s.bg(p.pressed))))
+        .when(!primary, |d| {
+            d.bg(p.hover)
+                .border_1()
+                .border_color(p.border)
+                .text_color(p.text)
+        })
+        .when(enabled, |d| {
+            d.cursor_pointer()
+                .tab_index(0)
+                .active(|s| s.opacity(0.8))
+                .when(!primary, |d| d.hover(|s| s.bg(p.pressed)))
+        })
         .when(!enabled, |d| d.opacity(0.5))
         .child(label.into())
 }
@@ -353,17 +475,39 @@ impl Render for DupesView {
         let p = Palette::for_window(window);
         match &self.state {
             State::Idle => self.render_idle(&p, cx).into_any_element(),
-            State::Searching { scan, folder, started } => {
+            State::Searching {
+                scan,
+                folder,
+                started,
+            } => {
                 let pr = scan.progress();
-                let (files, files_total) = (pr.files_done.load(std::sync::atomic::Ordering::Relaxed), pr.files_total.load(std::sync::atomic::Ordering::Relaxed));
-                let (bytes, bytes_total) = (pr.bytes_done.load(std::sync::atomic::Ordering::Relaxed), pr.bytes_total.load(std::sync::atomic::Ordering::Relaxed));
-                let what = match pr.phase() {
-                    Phase::Sizes => t!("Boyutlar karşılaştırılıyor…").to_string(),
-                    Phase::Starts => t!("{n} dosyanın başı okunuyor…").replace("{n}", &files_total.to_string()),
-                    Phase::Whole | Phase::Done => t!("{n} dosya tamamen okunuyor…").replace("{n}", &files_total.to_string()),
+                let (files, files_total) = (
+                    pr.files_done.load(std::sync::atomic::Ordering::Relaxed),
+                    pr.files_total.load(std::sync::atomic::Ordering::Relaxed),
+                );
+                let (bytes, bytes_total) = (
+                    pr.bytes_done.load(std::sync::atomic::Ordering::Relaxed),
+                    pr.bytes_total.load(std::sync::atomic::Ordering::Relaxed),
+                );
+                let what =
+                    match pr.phase() {
+                        Phase::Sizes => t!("Boyutlar karşılaştırılıyor…").to_string(),
+                        Phase::Starts => t!("{n} dosyanın başı okunuyor…")
+                            .replace("{n}", &files_total.to_string()),
+                        Phase::Whole | Phase::Done => t!("{n} dosya tamamen okunuyor…")
+                            .replace("{n}", &files_total.to_string()),
+                    };
+                let frac = if bytes_total > 0 {
+                    (bytes as f32 / bytes_total as f32).clamp(0., 1.)
+                } else {
+                    0.
                 };
-                let frac = if bytes_total > 0 { (bytes as f32 / bytes_total as f32).clamp(0., 1.) } else { 0. };
-                let detail = format!("{files} / {files_total} · {} / {} · {} s", format::size(bytes), format::size(bytes_total), started.elapsed().as_secs());
+                let detail = format!(
+                    "{files} / {files_total} · {} / {} · {} s",
+                    format::size(bytes),
+                    format::size(bytes_total),
+                    started.elapsed().as_secs()
+                );
                 v_flex()
                     .size_full()
                     .items_center()
@@ -371,10 +515,31 @@ impl Render for DupesView {
                     .gap_2()
                     .child(Icon::new(L::Copy).size(px(36.)).text_color(p.accent))
                     .child(div().text_color(p.text).child(what))
-                    .child(div().text_xs().text_color(p.text_tertiary).child(folder.to_string_lossy().into_owned()))
-                    .child(div().w(px(320.)).h(px(4.)).rounded_full().bg(p.pressed).child(div().h_full().rounded_full().bg(p.accent).w(px(320. * frac))))
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(p.text_tertiary)
+                            .child(folder.to_string_lossy().into_owned()),
+                    )
+                    .child(
+                        div()
+                            .w(px(320.))
+                            .h(px(4.))
+                            .rounded_full()
+                            .bg(p.pressed)
+                            .child(
+                                div()
+                                    .h_full()
+                                    .rounded_full()
+                                    .bg(p.accent)
+                                    .w(px(320. * frac)),
+                            ),
+                    )
                     .child(div().text_sm().text_color(p.text_secondary).child(detail))
-                    .child(btn("dup-cancel", &p, t!("İptal"), false, true).on_click(cx.listener(|v, _, _, cx| v.cancel(cx))))
+                    .child(
+                        btn("dup-cancel", &p, t!("İptal"), false, true)
+                            .on_click(cx.listener(|v, _, _, cx| v.cancel(cx))),
+                    )
                     .into_any_element()
             }
             State::Done { .. } => self.render_done(&p, cx).into_any_element(),
@@ -384,10 +549,15 @@ impl Render for DupesView {
 
 impl DupesView {
     fn render_idle(&self, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement {
-        let folder = self.parent.upgrade().and_then(|v| v.read(cx).search_target()).map(|(_, _, f)| f);
+        let folder = self
+            .parent
+            .upgrade()
+            .and_then(|v| v.read(cx).search_target())
+            .map(|(_, _, f)| f);
         let min = Self::min_bytes(cx);
         let size_line = if min == 0 {
-            t!("Her boyuttaki dosya karşılaştırılır (Ayarlar › Dosyalar › Klasör boyutları).").to_string()
+            t!("Her boyuttaki dosya karşılaştırılır (Ayarlar › Dosyalar › Klasör boyutları).")
+                .to_string()
         } else {
             t!("{size} altındaki dosyalar dışarıda bırakılır (Ayarlar › Dosyalar › Klasör boyutları).").replace("{size}", &format::size(min))
         };
@@ -398,16 +568,38 @@ impl DupesView {
             .gap_2()
             .px_6()
             .child(Icon::new(L::Copy).size(px(36.)).text_color(p.accent))
-            .child(div().text_color(p.text).child(t!("Aynı içerikteki dosyaları bul")))
-            .when_some(folder, |d, f| d.child(div().text_sm().text_color(p.text_secondary).child(f.to_string_lossy().into_owned())))
+            .child(
+                div()
+                    .text_color(p.text)
+                    .child(t!("Aynı içerikteki dosyaları bul")),
+            )
+            .when_some(folder, |d, f| {
+                d.child(
+                    div()
+                        .text_sm()
+                        .text_color(p.text_secondary)
+                        .child(f.to_string_lossy().into_owned()),
+                )
+            })
             .child(div().text_xs().text_color(p.text_tertiary).child(size_line))
-            .child(div().text_xs().text_color(p.text_tertiary).child(t!("Karşılaştırmak için dosyalar okunur: büyük bir sürücüde bu biraz sürer.")))
-            .when_some(self.note.clone(), |d, n| d.child(div().text_xs().text_color(p.text_secondary).child(n)))
-            .child(div().pt_2().child(btn("dup-find", p, t!("Kopyaları bul"), true, true).on_click(cx.listener(|v, _, _, cx| v.start(cx)))))
+            .child(div().text_xs().text_color(p.text_tertiary).child(t!(
+                "Karşılaştırmak için dosyalar okunur: büyük bir sürücüde bu biraz sürer."
+            )))
+            .when_some(self.note.clone(), |d, n| {
+                d.child(div().text_xs().text_color(p.text_secondary).child(n))
+            })
+            .child(
+                div().pt_2().child(
+                    btn("dup-find", p, t!("Kopyaları bul"), true, true)
+                        .on_click(cx.listener(|v, _, _, cx| v.start(cx))),
+                ),
+            )
     }
 
     fn render_done(&self, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement {
-        let State::Done { out, folder } = &self.state else { unreachable!() };
+        let State::Done { out, folder } = &self.state else {
+            unreachable!()
+        };
         let wasted: u64 = out.groups.iter().map(|g| g.wasted()).sum();
         let ticked = self.ticked();
         let ticked_bytes: u64 = ticked.iter().map(|(.., frees)| frees).sum();
@@ -418,14 +610,21 @@ impl DupesView {
         } else {
             match out.groups.len() {
                 1 => t!("Kopyası olan 1 dosya · {size} boşaltılabilir").to_string(),
-                n => t!("Kopyası olan {groups} dosya · {size} boşaltılabilir").replace("{groups}", &n.to_string()),
+                n => t!("Kopyası olan {groups} dosya · {size} boşaltılabilir")
+                    .replace("{groups}", &n.to_string()),
             }
             .replace("{size}", &format::size(wasted))
         };
         if out.skipped > 0 {
             let skipped = match out.skipped {
-                1 => t!("1 dosya okunamadı (kullanımda, erişim yok, yalnızca çevrimiçi ya da değişti)").to_string(),
-                n => t!("{n} dosya okunamadı (kullanımda, erişim yok, yalnızca çevrimiçi ya da değişti)").replace("{n}", &n.to_string()),
+                1 => t!(
+                    "1 dosya okunamadı (kullanımda, erişim yok, yalnızca çevrimiçi ya da değişti)"
+                )
+                .to_string(),
+                n => t!(
+                    "{n} dosya okunamadı (kullanımda, erişim yok, yalnızca çevrimiçi ya da değişti)"
+                )
+                .replace("{n}", &n.to_string()),
             };
             summary.push_str(&format!("  ·  {skipped}"));
         }
@@ -433,7 +632,9 @@ impl DupesView {
         let recycle_label = if ticked.is_empty() {
             t!("Geri Dönüşüm Kutusu'na taşı").to_string()
         } else {
-            t!("{n} öğeyi Geri Dönüşüm Kutusu'na taşı ({size})").replace("{n}", &ticked.len().to_string()).replace("{size}", &format::size(ticked_bytes))
+            t!("{n} öğeyi Geri Dönüşüm Kutusu'na taşı ({size})")
+                .replace("{n}", &ticked.len().to_string())
+                .replace("{size}", &format::size(ticked_bytes))
         };
         let has = !out.groups.is_empty();
         let bar = h_flex()
@@ -443,35 +644,83 @@ impl DupesView {
             .items_center()
             .border_b_1()
             .border_color(p.divider)
-            .child(v_flex().flex_1().min_w_0().child(div().text_sm().text_color(p.text).child(summary)).child(
-                div().text_xs().text_color(p.text_tertiary).overflow_hidden().text_ellipsis().whitespace_nowrap().child(folder.to_string_lossy().into_owned()),
-            ))
+            .child(
+                v_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .child(div().text_sm().text_color(p.text).child(summary))
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(p.text_tertiary)
+                            .overflow_hidden()
+                            .text_ellipsis()
+                            .whitespace_nowrap()
+                            .child(folder.to_string_lossy().into_owned()),
+                    ),
+            )
             .when(has, |d| {
-                d.child(btn("dup-newest", p, t!("En yenisini sakla"), false, true).on_click(cx.listener(|v, _, _, cx| v.keep_all(true, cx))))
-                    .child(btn("dup-oldest", p, t!("En eskisini sakla"), false, true).on_click(cx.listener(|v, _, _, cx| v.keep_all(false, cx))))
+                d.child(
+                    btn("dup-newest", p, t!("En yenisini sakla"), false, true)
+                        .on_click(cx.listener(|v, _, _, cx| v.keep_all(true, cx))),
+                )
+                .child(
+                    btn("dup-oldest", p, t!("En eskisini sakla"), false, true)
+                        .on_click(cx.listener(|v, _, _, cx| v.keep_all(false, cx))),
+                )
             })
-            .child(btn("dup-again", p, t!("Yeniden ara"), false, true).on_click(cx.listener(|v, _, _, cx| v.start(cx))))
+            .child(
+                btn("dup-again", p, t!("Yeniden ara"), false, true)
+                    .on_click(cx.listener(|v, _, _, cx| v.start(cx))),
+            )
             .when(has, |d| {
-                d.child(btn("dup-recycle", p, recycle_label, true, can_recycle).when(can_recycle, |b| b.on_click(cx.listener(|v, _, window, cx| v.recycle(window, cx)))))
+                d.child(
+                    btn("dup-recycle", p, recycle_label, true, can_recycle)
+                        .when(can_recycle, |b| {
+                            b.on_click(cx.listener(|v, _, window, cx| v.recycle(window, cx)))
+                        }),
+                )
             });
-        let note = self.note.clone().map(|n| div().px_3().py_1().text_xs().text_color(p.text_secondary).border_b_1().border_color(p.divider).child(n));
+        let note = self.note.clone().map(|n| {
+            div()
+                .px_3()
+                .py_1()
+                .text_xs()
+                .text_color(p.text_secondary)
+                .border_b_1()
+                .border_color(p.divider)
+                .child(n)
+        });
         let body = if has {
             let pal = p;
             let pal = *pal;
-            uniform_list("dup-rows", self.rows.len(), cx.processor(move |v, range: std::ops::Range<usize>, _, cx| v.render_rows(range, &pal, cx)))
-                .track_scroll(&self.scroll)
-                .flex_1()
-                .min_h_0()
-                .p_1()
-                .into_any_element()
+            uniform_list(
+                "dup-rows",
+                self.rows.len(),
+                cx.processor(move |v, range: std::ops::Range<usize>, _, cx| {
+                    v.render_rows(range, &pal, cx)
+                }),
+            )
+            .track_scroll(&self.scroll)
+            .flex_1()
+            .min_h_0()
+            .p_1()
+            .into_any_element()
         } else {
             div().flex_1().into_any_element()
         };
         v_flex().size_full().child(bar).children(note).child(body)
     }
 
-    fn render_rows(&mut self, range: std::ops::Range<usize>, p: &Palette, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let Some(out) = self.outcome() else { return Vec::new() };
+    fn render_rows(
+        &mut self,
+        range: std::ops::Range<usize>,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
+        let Some(out) = self.outcome() else {
+            return Vec::new();
+        };
         range
             .filter_map(|i| {
                 let row = *self.rows.get(i)?;
@@ -487,15 +736,38 @@ impl DupesView {
                             .items_end()
                             .pb_1()
                             .text_xs()
-                            .child(div().font_weight(FontWeight::SEMIBOLD).text_color(p.text).child(format!("{} × {}", format::size(g.size), g.files.len())))
-                            .child(div().text_color(p.text_tertiary).child(t!("{size} boşaltılabilir").replace("{size}", &format::size(g.wasted()))))
+                            .child(
+                                div()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(p.text)
+                                    .child(format!("{} × {}", format::size(g.size), g.files.len())),
+                            )
+                            .child(
+                                div().text_color(p.text_tertiary).child(
+                                    t!("{size} boşaltılabilir")
+                                        .replace("{size}", &format::size(g.wasted())),
+                                ),
+                            )
                             .into_any_element()
                     }
                     Row::File(gi, fi) => {
                         let d = &out.groups[gi].files[fi];
-                        let on = self.ticks.get(gi).and_then(|t| t.get(fi)).copied().unwrap_or(false);
-                        let name = d.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-                        let dir = d.path.parent().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default();
+                        let on = self
+                            .ticks
+                            .get(gi)
+                            .and_then(|t| t.get(fi))
+                            .copied()
+                            .unwrap_or(false);
+                        let name = d
+                            .path
+                            .file_name()
+                            .map(|n| n.to_string_lossy().into_owned())
+                            .unwrap_or_default();
+                        let dir = d
+                            .path
+                            .parent()
+                            .map(|f| f.to_string_lossy().into_owned())
+                            .unwrap_or_default();
                         let when = format::datetime(format::filetime_to_unix_ms(d.modified));
                         let links = match d.links.len() {
                             0 => None,
@@ -523,23 +795,69 @@ impl DupesView {
                                     .justify_center()
                                     .rounded(px(4.))
                                     .border_1()
-                                    .when(on, |d| d.bg(p.accent).border_color(p.accent).child(Icon::new(L::Check).size(px(11.)).text_color(p.accent_text)))
+                                    .when(on, |d| {
+                                        d.bg(p.accent).border_color(p.accent).child(
+                                            Icon::new(L::Check)
+                                                .size(px(11.))
+                                                .text_color(p.accent_text),
+                                        )
+                                    })
                                     .when(!on, |d| d.border_color(p.text_tertiary)),
                             )
-                            .child(div().flex_shrink_0().max_w(px(260.)).overflow_hidden().text_ellipsis().whitespace_nowrap().text_color(p.text).child(name))
-                            .child(div().flex_1().min_w_0().overflow_hidden().text_ellipsis().whitespace_nowrap().text_xs().text_color(p.text_tertiary).child(dir))
-                            .children(links.map(|l| div().flex_shrink_0().text_xs().text_color(p.text_tertiary).child(l)))
-                            .child(div().flex_shrink_0().text_xs().text_color(p.text_secondary).child(when))
+                            .child(
+                                div()
+                                    .flex_shrink_0()
+                                    .max_w(px(260.))
+                                    .overflow_hidden()
+                                    .text_ellipsis()
+                                    .whitespace_nowrap()
+                                    .text_color(p.text)
+                                    .child(name),
+                            )
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .overflow_hidden()
+                                    .text_ellipsis()
+                                    .whitespace_nowrap()
+                                    .text_xs()
+                                    .text_color(p.text_tertiary)
+                                    .child(dir),
+                            )
+                            .children(links.map(|l| {
+                                div()
+                                    .flex_shrink_0()
+                                    .text_xs()
+                                    .text_color(p.text_tertiary)
+                                    .child(l)
+                            }))
+                            .child(
+                                div()
+                                    .flex_shrink_0()
+                                    .text_xs()
+                                    .text_color(p.text_secondary)
+                                    .child(when),
+                            )
                             .on_click(cx.listener(move |v, ev: &ClickEvent, _, cx| {
                                 if ev.click_count() >= 2 {
-                                    if let Some(d) = v.outcome().and_then(|o| o.groups.get(gi)).and_then(|g| g.files.get(fi)) {
+                                    if let Some(d) = v
+                                        .outcome()
+                                        .and_then(|o| o.groups.get(gi))
+                                        .and_then(|g| g.files.get(fi))
+                                    {
                                         crate::folder_view::open_in_background(d.path.clone(), cx);
                                     }
                                 } else {
                                     v.toggle(gi, fi, cx);
                                 }
                             }))
-                            .on_mouse_down(MouseButton::Right, cx.listener(move |v, _: &MouseDownEvent, window, cx| v.file_menu(gi, fi, window, cx)))
+                            .on_mouse_down(
+                                MouseButton::Right,
+                                cx.listener(move |v, _: &MouseDownEvent, window, cx| {
+                                    v.file_menu(gi, fi, window, cx)
+                                }),
+                            )
                             .into_any_element()
                     }
                 })
@@ -556,23 +874,38 @@ mod tests {
     use std::path::Path;
 
     fn dup(path: &str, modified: u64) -> Dup {
-        Dup { path: path.into(), modified, links: Vec::new(), protected: false }
+        Dup {
+            path: path.into(),
+            modified,
+            links: Vec::new(),
+            protected: false,
+        }
     }
 
     fn guarded(path: &str, modified: u64) -> Dup {
-        Dup { protected: true, ..dup(path, modified) }
+        Dup {
+            protected: true,
+            ..dup(path, modified)
+        }
     }
 
     #[test]
     fn protected_copies_are_never_ticked_by_themselves() {
-        let g = vec![guarded(r"C:\Windows\System32\a.dll", 1), guarded(r"C:\Windows\WinSxS\x\a.dll", 3), dup(r"C:\Users\me\a.dll", 2)];
+        let g = vec![
+            guarded(r"C:\Windows\System32\a.dll", 1),
+            guarded(r"C:\Windows\WinSxS\x\a.dll", 3),
+            dup(r"C:\Users\me\a.dll", 2),
+        ];
         assert_eq!(spare_system(&g, keep_newest(&g)), vec![false, false, true]);
         // every copy protected: nothing ticked, the group is only listed (#3251)
         let all = vec![guarded(r"C:\Windows\a", 1), guarded(r"C:\ProgramData\a", 2)];
         assert_eq!(spare_system(&all, keep_newest(&all)), vec![false, false]);
         assert_eq!(spare_system(&all, keep_oldest(&all)), vec![false, false]);
         // a protected copy kept as the newest one leaves the plain copy ticked
-        let mixed = vec![dup(r"C:\Users\me\a", 1), guarded(r"C:\Program Files\App\a", 2)];
+        let mixed = vec![
+            dup(r"C:\Users\me\a", 1),
+            guarded(r"C:\Program Files\App\a", 2),
+        ];
         assert_eq!(spare_system(&mixed, keep_newest(&mixed)), vec![true, false]);
     }
 
@@ -597,8 +930,15 @@ mod tests {
 
     #[test]
     fn the_copies_in_a_folder_stay() {
-        let g = [dup(r"C:\keep\x", 1), dup(r"C:\other\x", 2), dup(r"C:\keep\y", 3)];
-        assert_eq!(keep_in(&g, Path::new(r"C:\keep")), Some(vec![false, true, false]));
+        let g = [
+            dup(r"C:\keep\x", 1),
+            dup(r"C:\other\x", 2),
+            dup(r"C:\keep\y", 3),
+        ];
+        assert_eq!(
+            keep_in(&g, Path::new(r"C:\keep")),
+            Some(vec![false, true, false])
+        );
         // a folder with no copy changes nothing; one only below it is not in it
         assert_eq!(keep_in(&g, Path::new(r"C:\none")), None);
         assert_eq!(keep_in(&g, Path::new(r"C:\")), None);

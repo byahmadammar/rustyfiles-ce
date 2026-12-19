@@ -28,7 +28,10 @@ pub fn unique(base: &str, taken: impl Fn(&str) -> bool) -> String {
     if !taken(&first) {
         return first;
     }
-    (2..10_000).map(|n| format!("{base} ({n}).lnk")).find(|c| !taken(c)).unwrap_or_else(|| format!("{base} (10000).lnk"))
+    (2..10_000)
+        .map(|n| format!("{base} ({n}).lnk"))
+        .find(|c| !taken(c))
+        .unwrap_or_else(|| format!("{base} (10000).lnk"))
 }
 
 #[cfg(test)]
@@ -37,9 +40,19 @@ mod tests {
 
     #[test]
     fn a_created_shortcut_is_named_after_its_item_and_the_word_for_shortcut() {
-        assert_eq!(base_name("Notes.txt", Style::Created, "Kısayol"), "Notes.txt - Kısayol");
-        assert_eq!(base_name("Notes.txt", Style::Created, "Shortcut"), "Notes.txt - Shortcut");
-        assert_eq!(base_name("Projects", Style::Pasted, "Kısayol"), "Projects", "a pasted shortcut keeps the name");
+        assert_eq!(
+            base_name("Notes.txt", Style::Created, "Kısayol"),
+            "Notes.txt - Kısayol"
+        );
+        assert_eq!(
+            base_name("Notes.txt", Style::Created, "Shortcut"),
+            "Notes.txt - Shortcut"
+        );
+        assert_eq!(
+            base_name("Projects", Style::Pasted, "Kısayol"),
+            "Projects",
+            "a pasted shortcut keeps the name"
+        );
     }
 
     #[test]

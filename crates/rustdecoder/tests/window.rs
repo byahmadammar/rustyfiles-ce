@@ -16,8 +16,22 @@ use rustdecoder::window::{Placement, VideoWindow, WindowEvent, WindowOptions};
 const BG: [f32; 4] = [0.0, 0.5, 1.0, 1.0];
 
 fn open(clip: &Path, w: u32, h: u32) -> Option<VideoWindow> {
-    let opts = WindowOptions { background: BG, audio: false, visible: false, autoplay: true, ..Default::default() };
-    match VideoWindow::open(clip, Placement::TopLevel { title: "rustdecoder test".into(), width: w, height: h }, opts) {
+    let opts = WindowOptions {
+        background: BG,
+        audio: false,
+        visible: false,
+        autoplay: true,
+        ..Default::default()
+    };
+    match VideoWindow::open(
+        clip,
+        Placement::TopLevel {
+            title: "rustdecoder test".into(),
+            width: w,
+            height: h,
+        },
+        opts,
+    ) {
         Ok(v) => Some(v),
         Err(rustdecoder::Error::Gpu(m)) => {
             eprintln!("skipped: {m}");
@@ -30,7 +44,10 @@ fn open(clip: &Path, w: u32, h: u32) -> Option<VideoWindow> {
 fn wait_for(what: &str, mut f: impl FnMut() -> bool) {
     let t0 = Instant::now();
     while !f() {
-        assert!(t0.elapsed() < Duration::from_secs(20), "timed out waiting for {what}");
+        assert!(
+            t0.elapsed() < Duration::from_secs(20),
+            "timed out waiting for {what}"
+        );
         std::thread::sleep(Duration::from_millis(5));
     }
 }
@@ -41,9 +58,22 @@ fn resize(win: &VideoWindow, w: i32, h: i32) {
     unsafe {
         let hwnd = HWND(win.hwnd() as *mut _);
         // a client size of w x h
-        let mut r = RECT { left: 0, top: 0, right: w, bottom: h };
+        let mut r = RECT {
+            left: 0,
+            top: 0,
+            right: w,
+            bottom: h,
+        };
         let _ = AdjustWindowRectEx(&mut r, WS_OVERLAPPEDWINDOW, false, WINDOW_EX_STYLE(0));
-        let _ = SetWindowPos(hwnd, None, 0, 0, r.right - r.left, r.bottom - r.top, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+        let _ = SetWindowPos(
+            hwnd,
+            None,
+            0,
+            0,
+            r.right - r.left,
+            r.bottom - r.top,
+            SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE,
+        );
     }
 }
 
@@ -58,23 +88,48 @@ fn px(c: &[u8]) -> [f64; 3] {
 }
 
 fn run(clip: &Path) {
-    let Some(win) = open(clip, 640, 480) else { return };
-    wait_for("the first pictures", || win.state().picture.is_some() && win.state().presented >= 3);
+    let Some(win) = open(clip, 640, 480) else {
+        return;
+    };
+    wait_for("the first pictures", || {
+        win.state().picture.is_some() && win.state().presented >= 3
+    });
     let st = win.state();
     assert_eq!(st.size, (640, 480), "client size");
     assert_eq!(st.video_size, (640, 360));
-    eprintln!("{} {}x{} in {}x{}: presented {}", st.codec, st.video_size.0, st.video_size.1, st.size.0, st.size.1, st.presented);
+    eprintln!(
+        "{} {}x{} in {}x{}: presented {}",
+        st.codec, st.video_size.0, st.video_size.1, st.size.0, st.size.1, st.presented
+    );
 
     // 16:9 in 4:3: 60 px bars above and below, the background colour, the picture between
     let c = win.capture().unwrap();
     assert_eq!((c.width, c.height), (640, 480));
-    for (x, y) in [(0, 0), (639, 0), (320, 30), (0, 59), (639, 479), (320, 450), (10, 420 + 1)] {
-        assert!(is_bg(&px(&c.pixel(x, y))), "bar pixel at {x},{y}: {:?}", c.pixel(x, y));
+    for (x, y) in [
+        (0, 0),
+        (639, 0),
+        (320, 30),
+        (0, 59),
+        (639, 479),
+        (320, 450),
+        (10, 420 + 1),
+    ] {
+        assert!(
+            is_bg(&px(&c.pixel(x, y))),
+            "bar pixel at {x},{y}: {:?}",
+            c.pixel(x, y)
+        );
     }
     let picture_rows = (60..420).map(|y| c.mean(0, y, 640, 1)).collect::<Vec<_>>();
-    assert!(picture_rows.iter().all(|m| !is_bg(m)), "the bars reach into the picture");
+    assert!(
+        picture_rows.iter().all(|m| !is_bg(m)),
+        "the bars reach into the picture"
+    );
     let mid = c.mean(300, 200, 40, 40);
-    assert!(mid.iter().any(|&v| v > 5.0), "the picture is black: {mid:?}");
+    assert!(
+        mid.iter().any(|&v| v > 5.0),
+        "the picture is black: {mid:?}"
+    );
 
     // paused: no presents at all
     win.pause();
@@ -89,10 +144,16 @@ fn run(clip: &Path) {
     // a seek while paused lands on a new picture, and exactly one present follows
     let was = win.state().picture;
     win.seek(1.5);
-    wait_for("the picture after the seek", || win.state().picture.is_some_and(|p| (p - 1.5).abs() < 0.04));
+    wait_for("the picture after the seek", || {
+        win.state().picture.is_some_and(|p| (p - 1.5).abs() < 0.04)
+    });
     std::thread::sleep(Duration::from_millis(100));
     let n = win.state().presented;
-    assert!(n >= after + 1 && n <= after + 3, "presents for one seek: {}", n - after);
+    assert!(
+        n >= after + 1 && n <= after + 3,
+        "presents for one seek: {}",
+        n - after
+    );
     assert_ne!(was, win.state().picture);
     let c2 = win.capture().unwrap();
     assert_ne!(c.bgra, c2.bgra, "the picture did not change with the seek");
@@ -106,7 +167,10 @@ fn run(clip: &Path) {
     assert!(is_bg(&px(&c3.pixel(150, 100))), "{:?}", c3.pixel(150, 100));
     assert!(is_bg(&px(&c3.pixel(150, 500))), "{:?}", c3.pixel(150, 500));
     assert!(!is_bg(&px(&c3.pixel(150, 300))), "{:?}", c3.pixel(150, 300));
-    eprintln!("resized to 300x600: capture {}x{}, bars and picture as expected", c3.width, c3.height);
+    eprintln!(
+        "resized to 300x600: capture {}x{}, bars and picture as expected",
+        c3.width, c3.height
+    );
 
     // play again from the pause: pictures keep coming
     let p0 = win.state().presented;
@@ -123,7 +187,12 @@ fn hevc_into_a_hidden_window() {
         eprintln!("skipped: ffmpeg not found");
         return;
     }
-    run(&make_clip("w_hevc.mp4", "yuv420p", "bframes=2:keyint=30", false));
+    run(&make_clip(
+        "w_hevc.mp4",
+        "yuv420p",
+        "bframes=2:keyint=30",
+        false,
+    ));
 }
 
 #[test]
@@ -132,7 +201,11 @@ fn h264_into_a_hidden_window() {
         eprintln!("skipped: ffmpeg not found");
         return;
     }
-    run(&make_h264_clip("w_h264.mp4", "bframes=3:keyint=30:scenecut=0", false));
+    run(&make_h264_clip(
+        "w_h264.mp4",
+        "bframes=3:keyint=30:scenecut=0",
+        false,
+    ));
 }
 
 #[test]
@@ -142,13 +215,18 @@ fn volume_mute_and_end_of_stream() {
         return;
     }
     let clip = make_h264_clip("w_h264_end.mp4", "bframes=2:keyint=30", false);
-    let Some(win) = open(&clip, 320, 180) else { return };
+    let Some(win) = open(&clip, 320, 180) else {
+        return;
+    };
     // without a sound device in use these are no-ops, but they must not disturb anything
     win.set_volume(0.3);
     win.set_muted(true);
     wait_for("the end", || win.state().ended);
     let st = win.state();
-    eprintln!("ended at {:.2} of {:.2} s, {} shown, {} dropped", st.position, st.duration, st.shown, st.dropped);
+    eprintln!(
+        "ended at {:.2} of {:.2} s, {} shown, {} dropped",
+        st.position, st.duration, st.shown, st.dropped
+    );
     assert!(!st.playing);
     assert!((st.position - st.duration).abs() < 0.05);
     assert!(st.shown >= 85, "{} pictures shown of 90", st.shown);
@@ -169,7 +247,9 @@ fn mouse_messages_become_events() {
         return;
     }
     let clip = make_h264_clip("w_h264_events.mp4", "bframes=2:keyint=30", false);
-    let Some(win) = open(&clip, 320, 180) else { return };
+    let Some(win) = open(&clip, 320, 180) else {
+        return;
+    };
     let hwnd = HWND(win.hwnd() as *mut _);
     let post = |m: u32, wp: usize| unsafe {
         let _ = PostMessageW(Some(hwnd), m, WPARAM(wp), LPARAM((20 << 16) | 30));
@@ -184,7 +264,9 @@ fn mouse_messages_become_events() {
     let mut got = Vec::new();
     wait_for("the events", || {
         got.extend(win.take_events());
-        got.iter().position(|e| *e == WindowEvent::Wheel(120)).is_some_and(|i| got[i..].contains(&WindowEvent::Leave))
+        got.iter()
+            .position(|e| *e == WindowEvent::Wheel(120))
+            .is_some_and(|i| got[i..].contains(&WindowEvent::Leave))
     });
     // the three moves are one event (queued before anybody takes them; if the reader ran in
     // between there can be two)
@@ -194,5 +276,13 @@ fn mouse_messages_become_events() {
     assert_eq!(got.last(), Some(&WindowEvent::Leave));
     got.retain(|e| *e != WindowEvent::Leave);
     got.dedup();
-    assert_eq!(got, [WindowEvent::MouseMove, WindowEvent::Click, WindowEvent::DoubleClick, WindowEvent::Wheel(120)]);
+    assert_eq!(
+        got,
+        [
+            WindowEvent::MouseMove,
+            WindowEvent::Click,
+            WindowEvent::DoubleClick,
+            WindowEvent::Wheel(120)
+        ]
+    );
 }

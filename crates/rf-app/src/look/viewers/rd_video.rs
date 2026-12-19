@@ -28,7 +28,23 @@ pub struct Probe {
 /// card) is only known when the decoder opens; [`RdVideo::open`] fails then.
 pub fn probe(path: &Path) -> Option<Probe> {
     let ext = path.extension()?.to_str()?.to_ascii_lowercase();
-    if !matches!(ext.as_str(), "mp4" | "mov" | "m4v" | "mkv" | "webm" | "ts" | "m2ts" | "mts" | "avi" | "mxf" | "mpg" | "mpeg" | "vob" | "m2v") {
+    if !matches!(
+        ext.as_str(),
+        "mp4"
+            | "mov"
+            | "m4v"
+            | "mkv"
+            | "webm"
+            | "ts"
+            | "m2ts"
+            | "mts"
+            | "avi"
+            | "mxf"
+            | "mpg"
+            | "mpeg"
+            | "vob"
+            | "m2v"
+    ) {
         return None;
     }
     let movie = rustdecoder::container::read(&mut std::fs::File::open(path).ok()?).ok()?;
@@ -44,7 +60,11 @@ pub fn probe(path: &Path) -> Option<Probe> {
         _ => return None,
     };
     let (w, h) = rustdecoder::present::rotated_size(t.width, t.height, t.rotation);
-    Some(Probe { width: w, height: h, codec })
+    Some(Probe {
+        width: w,
+        height: h,
+        codec,
+    })
 }
 
 /// What a playing rustdecoder window needs from the viewer.
@@ -65,15 +85,39 @@ impl RdVideo {
     /// Opens `path` into a popup owned by `owner` (an HWND) at `rect` (left, top, right, bottom,
     /// screen pixels). Blocks while the decoder and the audio device start: run it off the UI
     /// thread. Fails when rustdecoder cannot play the file.
-    pub fn open(path: &Path, owner: isize, rect: [i32; 4], s: &Settings) -> Result<RdVideo, String> {
-        let place = Placement::Popup { owner, x: rect[0], y: rect[1], width: (rect[2] - rect[0]).max(1) as u32, height: (rect[3] - rect[1]).max(1) as u32 };
+    pub fn open(
+        path: &Path,
+        owner: isize,
+        rect: [i32; 4],
+        s: &Settings,
+    ) -> Result<RdVideo, String> {
+        let place = Placement::Popup {
+            owner,
+            x: rect[0],
+            y: rect[1],
+            width: (rect[2] - rect[0]).max(1) as u32,
+            height: (rect[3] - rect[1]).max(1) as u32,
+        };
         let muted = s.muted || std::env::var_os("RUSTYFILES_MUTE").is_some();
-        let opts = WindowOptions { background: [0.0, 0.0, 0.0, 1.0], audio: true, muted, volume: s.volume, looping: s.looping, autoplay: true, visible: true, ring: 6 };
+        let opts = WindowOptions {
+            background: [0.0, 0.0, 0.0, 1.0],
+            audio: true,
+            muted,
+            volume: s.volume,
+            looping: s.looping,
+            autoplay: true,
+            visible: true,
+            ring: 6,
+        };
         let win = VideoWindow::open(path, place, opts).map_err(|e| e.to_string())?;
         // a file that plays without sound says why in the log (issue 660: silent on some headphones, nothing written down)
         let st = win.state();
         if !st.has_audio && !st.audio_note.is_empty() && st.audio_note != "no audio track" {
-            log::warn!("directlook: no sound for {}: {}", path.display(), st.audio_note);
+            log::warn!(
+                "directlook: no sound for {}: {}",
+                path.display(),
+                st.audio_note
+            );
         }
         Ok(RdVideo { win: Some(win) })
     }
@@ -108,7 +152,12 @@ impl RdVideo {
 
     /// Follows the viewer window: `rect` as in [`RdVideo::open`].
     pub fn reposition(&self, rect: [i32; 4]) {
-        self.w().set_rect(rect[0], rect[1], (rect[2] - rect[0]).max(1) as u32, (rect[3] - rect[1]).max(1) as u32);
+        self.w().set_rect(
+            rect[0],
+            rect[1],
+            (rect[2] - rect[0]).max(1) as u32,
+            (rect[3] - rect[1]).max(1) as u32,
+        );
     }
 
     pub fn take_events(&self) -> Vec<rustdecoder::window::WindowEvent> {
@@ -120,7 +169,9 @@ impl Drop for RdVideo {
     fn drop(&mut self) {
         if let Some(w) = self.win.take() {
             w.set_visible(false);
-            let _ = std::thread::Builder::new().name("rd-video-teardown".into()).spawn(move || drop(w));
+            let _ = std::thread::Builder::new()
+                .name("rd-video-teardown".into())
+                .spawn(move || drop(w));
         }
     }
 }

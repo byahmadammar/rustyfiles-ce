@@ -48,12 +48,32 @@ pub struct Entry {
 }
 
 impl Entry {
-    pub fn new(name: &str, kind: EntryKind, size: u64, modified_ms: i64, created_ms: i64, attrs: u32) -> Self {
+    pub fn new(
+        name: &str,
+        kind: EntryKind,
+        size: u64,
+        modified_ms: i64,
+        created_ms: i64,
+        attrs: u32,
+    ) -> Self {
         let ext = match name.rfind('.') {
-            Some(i) if kind == EntryKind::File && i > 0 && i + 1 < name.len() => shared_ext(&name[i + 1..]),
+            Some(i) if kind == EntryKind::File && i > 0 && i + 1 < name.len() => {
+                shared_ext(&name[i + 1..])
+            }
             _ => shared_ext(""),
         };
-        Self { name: name.into(), ext, kind, size, modified_ms, created_ms, attrs, label: None, link: false, cloud: false }
+        Self {
+            name: name.into(),
+            ext,
+            kind,
+            size,
+            modified_ms,
+            created_ms,
+            attrs,
+            label: None,
+            link: false,
+            cloud: false,
+        }
     }
 
     /// The name to show (and sort and type-select by): the localized one when there is one.
@@ -117,7 +137,12 @@ impl Filter {
         }
         // (a shortcut is kept whatever the type filter: it may lead to a folder, and Windows' own dialog shows it; issue 1298)
         let shortcut = &*e.ext == "lnk";
-        if !e.is_dir() && (self.folders_only || (!self.patterns.is_empty() && !shortcut && !matches_patterns(&self.patterns, &e.name))) {
+        if !e.is_dir()
+            && (self.folders_only
+                || (!self.patterns.is_empty()
+                    && !shortcut
+                    && !matches_patterns(&self.patterns, &e.name)))
+        {
             return false;
         }
         // the shown (localized) name or the real one: "İndir" and "Down" both find Downloads
@@ -127,7 +152,8 @@ impl Filter {
         if !self.query.is_empty() {
             let kept = with_query(&self.query, |q| {
                 let found = |name: &str| q.finds(name);
-                !(q.by_ext.as_ref().is_some_and(|f| !f.ext_ok(&e.name)) || (!found(&e.name) && !e.label.as_deref().is_some_and(found)))
+                !(q.by_ext.as_ref().is_some_and(|f| !f.ext_ok(&e.name))
+                    || (!found(&e.name) && !e.label.as_deref().is_some_and(found)))
             });
             if !kept {
                 return false;
@@ -157,23 +183,41 @@ impl Query {
     /// `;` separates conditions once a regular expression is among them (`re:`), so a regex can be combined with the `*` / `?`
     /// patterns and plain words (issue 1788). Without one the text is a single condition: a `;` in a name is still found.
     fn new(query: &str) -> Self {
-        let by_ext = crate::namefilter::has_ext_word(query).then(|| crate::namefilter::parse(query));
+        let by_ext =
+            crate::namefilter::has_ext_word(query).then(|| crate::namefilter::parse(query));
         let text = by_ext.as_ref().map_or(query, |f| f.name.as_str());
-        let has_regex = text.split(';').any(|p| p.trim_start().get(..3).is_some_and(|q| q.eq_ignore_ascii_case("re:")));
+        let has_regex = text.split(';').any(|p| {
+            p.trim_start()
+                .get(..3)
+                .is_some_and(|q| q.eq_ignore_ascii_case("re:"))
+        });
         let cond = |p: &str| match regex_query(p) {
             Some(re) => Cond::Regex(re),
-            None if p.contains(['*', '?']) => Cond::Patterns(p.split(';').map(|p| fold_case(p.trim())).filter(|p| !p.is_empty()).collect()),
+            None if p.contains(['*', '?']) => Cond::Patterns(
+                p.split(';')
+                    .map(|p| fold_case(p.trim()))
+                    .filter(|p| !p.is_empty())
+                    .collect(),
+            ),
             // (folded once here, not once per name)
             None => Cond::Text(fold_case(p)),
         };
         let conds = if text.is_empty() {
             Vec::new()
         } else if has_regex {
-            text.split(';').map(str::trim).filter(|p| !p.is_empty()).map(cond).collect()
+            text.split(';')
+                .map(str::trim)
+                .filter(|p| !p.is_empty())
+                .map(cond)
+                .collect()
         } else {
             vec![cond(text)]
         };
-        Query { query: query.to_string(), by_ext, conds }
+        Query {
+            query: query.to_string(),
+            by_ext,
+            conds,
+        }
     }
 
     fn finds(&self, name: &str) -> bool {
@@ -206,10 +250,14 @@ fn matches_folded(patterns: &[String], name: &str) -> bool {
         return true;
     }
     if name.is_ascii() && patterns.iter().all(|p| p.is_ascii()) {
-        return patterns.iter().any(|p| glob_ascii(p.as_bytes(), name.as_bytes()));
+        return patterns
+            .iter()
+            .any(|p| glob_ascii(p.as_bytes(), name.as_bytes()));
     }
     let name: Vec<char> = fold_case(name).chars().collect();
-    patterns.iter().any(|p| glob(&p.chars().collect::<Vec<_>>(), &name))
+    patterns
+        .iter()
+        .any(|p| glob(&p.chars().collect::<Vec<_>>(), &name))
 }
 
 /// [`glob`] on an ASCII name against a lowercase ASCII pattern, without case.
@@ -241,7 +289,10 @@ fn glob_ascii(p: &[u8], s: &[u8]) -> bool {
 /// Case-insensitive, like Windows.
 pub fn matches_patterns(spec: &str, name: &str) -> bool {
     let name: Vec<char> = fold_case(name).chars().collect();
-    spec.split(';').map(|p| fold_case(p.trim())).filter(|p| !p.is_empty()).any(|p| p == "*" || p == "*.*" || glob(&p.chars().collect::<Vec<_>>(), &name))
+    spec.split(';')
+        .map(|p| fold_case(p.trim()))
+        .filter(|p| !p.is_empty())
+        .any(|p| p == "*" || p == "*.*" || glob(&p.chars().collect::<Vec<_>>(), &name))
 }
 
 /// '*' any run, '?' one character.
@@ -272,7 +323,10 @@ fn glob(p: &[char], s: &[char]) -> bool {
 pub fn contains_ignore_case(haystack: &str, needle: &str) -> bool {
     if needle.is_ascii() && haystack.is_ascii() {
         let n = needle.as_bytes();
-        haystack.as_bytes().windows(n.len()).any(|w| w.eq_ignore_ascii_case(n))
+        haystack
+            .as_bytes()
+            .windows(n.len())
+            .any(|w| w.eq_ignore_ascii_case(n))
     } else {
         fold_case(haystack).contains(&fold_case(needle))
     }
@@ -287,7 +341,10 @@ pub fn contains_folded(haystack: &str, folded_needle: &str) -> bool {
     }
     if folded_needle.is_ascii() && haystack.is_ascii() {
         let n = folded_needle.as_bytes();
-        return haystack.as_bytes().windows(n.len()).any(|w| w.eq_ignore_ascii_case(n));
+        return haystack
+            .as_bytes()
+            .windows(n.len())
+            .any(|w| w.eq_ignore_ascii_case(n));
     }
     thread_local! {
         static NAME: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
@@ -321,7 +378,11 @@ pub fn fold_case_into(s: &str, out: &mut String) {
         out.make_ascii_lowercase();
         return;
     }
-    let composed: std::borrow::Cow<str> = if is_nfc_quick(s.chars()) == IsNormalized::Yes { s.into() } else { s.nfc().collect::<String>().into() };
+    let composed: std::borrow::Cow<str> = if is_nfc_quick(s.chars()) == IsNormalized::Yes {
+        s.into()
+    } else {
+        s.nfc().collect::<String>().into()
+    };
     out.extend(
         composed
             .chars()
@@ -353,7 +414,9 @@ pub fn typeahead_row(names: &[impl AsRef<str>], typed: &str, from: usize) -> Opt
         return None;
     }
     let start = from % n;
-    (0..n).map(|k| (start + k) % n).find(|&i| fold_case(names[i].as_ref()).starts_with(&needle))
+    (0..n)
+        .map(|k| (start + k) % n)
+        .find(|&i| fold_case(names[i].as_ref()).starts_with(&needle))
 }
 
 /// The regular expression of a filter text written as `re:<pattern>` (the prefix in any case),
@@ -365,11 +428,17 @@ pub fn typeahead_row(names: &[impl AsRef<str>], typed: &str, from: usize) -> Opt
 /// The expression is matched against the shown name without case, like the rest of the filter
 /// (and Windows' own search box).
 fn regex_query(text: &str) -> Option<regex::Regex> {
-    let pattern = text.get(..3).filter(|p| p.eq_ignore_ascii_case("re:")).map(|_| text[3..].trim_start())?;
+    let pattern = text
+        .get(..3)
+        .filter(|p| p.eq_ignore_ascii_case("re:"))
+        .map(|_| text[3..].trim_start())?;
     if pattern.is_empty() {
         return None;
     }
-    regex::RegexBuilder::new(pattern).case_insensitive(true).build().ok()
+    regex::RegexBuilder::new(pattern)
+        .case_insensitive(true)
+        .build()
+        .ok()
 }
 
 #[cfg(test)]
@@ -389,10 +458,19 @@ mod fold_tests {
     fn nfd_and_arabic_tashkeel_matching() {
         // NFD names from macOS Finder/Safari matched against NFC keyboard input
         assert!(contains_ignore_case("cafe\u{0301}.pdf", "café"));
-        assert!(contains_ignore_case("go\u{0308}ru\u{0308}ntu\u{0308}.jpg", "görüntü"));
-        assert!(contains_ignore_case("ت\u{0627}\u{0654}مين_المشروع.pdf", "تأمين"));
+        assert!(contains_ignore_case(
+            "go\u{0308}ru\u{0308}ntu\u{0308}.jpg",
+            "görüntü"
+        ));
+        assert!(contains_ignore_case(
+            "ت\u{0627}\u{0654}مين_المشروع.pdf",
+            "تأمين"
+        ));
         // Vocalized (Tashkeel) and Kashida (Tatweel) Arabic filenames matched by plain query
-        assert!(contains_ignore_case("بِسْمِ_اللَّهِ.pdf", "بسم الله".split_whitespace().next().unwrap()));
+        assert!(contains_ignore_case(
+            "بِسْمِ_اللَّهِ.pdf",
+            "بسم الله".split_whitespace().next().unwrap()
+        ));
         assert!(contains_ignore_case("مُشْرُوعـنا.docx", "مشروعنا"));
         assert!(contains_ignore_case("ٱلْكِتَاب.pdf", "الكتاب"));
     }
@@ -431,12 +509,24 @@ mod tests {
 
     #[test]
     fn ext_parsing() {
-        assert_eq!(&*Entry::new("a.TXT", EntryKind::File, 0, 0, 0, 0).ext, "txt");
-        assert_eq!(&*Entry::new(".gitignore", EntryKind::File, 0, 0, 0, 0).ext, "");
+        assert_eq!(
+            &*Entry::new("a.TXT", EntryKind::File, 0, 0, 0, 0).ext,
+            "txt"
+        );
+        assert_eq!(
+            &*Entry::new(".gitignore", EntryKind::File, 0, 0, 0, 0).ext,
+            ""
+        );
         assert_eq!(&*Entry::new("noext", EntryKind::File, 0, 0, 0, 0).ext, "");
-        assert_eq!(&*Entry::new("trailing.", EntryKind::File, 0, 0, 0, 0).ext, "");
+        assert_eq!(
+            &*Entry::new("trailing.", EntryKind::File, 0, 0, 0, 0).ext,
+            ""
+        );
         assert_eq!(&*Entry::new("dir.d", EntryKind::Dir, 0, 0, 0, 0).ext, "");
-        assert_eq!(Entry::new("photo.jpeg", EntryKind::File, 0, 0, 0, 0).stem_len(), 5);
+        assert_eq!(
+            Entry::new("photo.jpeg", EntryKind::File, 0, 0, 0, 0).stem_len(),
+            5
+        );
         // lower-casing changes byte length: must not underflow or split a char
         let e = Entry::new("x.İİİ", EntryKind::File, 0, 0, 0, 0);
         assert_eq!(&e.name[..e.stem_len()], "x");
@@ -450,10 +540,16 @@ mod tests {
     fn a_dialog_type_filter_keeps_shortcuts() {
         let link = Entry::new("Projeler.lnk", EntryKind::File, 0, 0, 0, 0);
         let other = Entry::new("a.rs", EntryKind::File, 0, 0, 0, 0);
-        let f = Filter { patterns: "*.txt".into(), ..Default::default() };
+        let f = Filter {
+            patterns: "*.txt".into(),
+            ..Default::default()
+        };
         assert!(f.accepts(&link));
         assert!(!f.accepts(&other));
-        let folders = Filter { folders_only: true, ..Default::default() };
+        let folders = Filter {
+            folders_only: true,
+            ..Default::default()
+        };
         assert!(!folders.accepts(&link));
     }
 
@@ -464,21 +560,52 @@ mod tests {
         let f = Filter::default();
         assert!(!f.accepts(&hidden));
         assert!(f.accepts(&normal));
-        assert!(matches_patterns("*.txt;*.MD", "Notlar.md") && !matches_patterns("*.txt", "a.rs") && matches_patterns("*.*", "README"));
-        assert!(matches_patterns("rapor-??.pdf", "RAPOR-01.pdf") && !matches_patterns("rapor-??.pdf", "rapor-1.pdf"));
-        let f = Filter { query: "rap".into(), show_hidden: true, ..Default::default() };
+        assert!(
+            matches_patterns("*.txt;*.MD", "Notlar.md")
+                && !matches_patterns("*.txt", "a.rs")
+                && matches_patterns("*.*", "README")
+        );
+        assert!(
+            matches_patterns("rapor-??.pdf", "RAPOR-01.pdf")
+                && !matches_patterns("rapor-??.pdf", "rapor-1.pdf")
+        );
+        let f = Filter {
+            query: "rap".into(),
+            show_hidden: true,
+            ..Default::default()
+        };
         assert!(f.accepts(&normal));
         assert!(!f.accepts(&hidden));
         assert!(contains_ignore_case("Çalışma", "çalış"));
         // the folded needle finds what contains_ignore_case finds, for every mix of ASCII and other letters
         for (h, n) in [
-            ("İşlem raporu.txt", "işlem"), ("ılık.txt", "ilik"), ("IMG_001.jpg", "ımg"), ("Şeker.txt", "şek"), ("Şeker.txt", "sek"),
-            ("cafe\u{0301}.pdf", "café"), ("مُشْرُوعـنا.docx", "مشروعنا"), ("Report.PDF", "port"), ("Report.PDF", "PORT"), ("Çalışma", "A"),
-            ("ılık", "I"), ("abc", "\u{307}"), ("abc", "x"), ("", "a"), ("Rapor Şubat.PDF", "ş"), ("Rapor Şubat.PDF", "S"),
+            ("İşlem raporu.txt", "işlem"),
+            ("ılık.txt", "ilik"),
+            ("IMG_001.jpg", "ımg"),
+            ("Şeker.txt", "şek"),
+            ("Şeker.txt", "sek"),
+            ("cafe\u{0301}.pdf", "café"),
+            ("مُشْرُوعـنا.docx", "مشروعنا"),
+            ("Report.PDF", "port"),
+            ("Report.PDF", "PORT"),
+            ("Çalışma", "A"),
+            ("ılık", "I"),
+            ("abc", "\u{307}"),
+            ("abc", "x"),
+            ("", "a"),
+            ("Rapor Şubat.PDF", "ş"),
+            ("Rapor Şubat.PDF", "S"),
         ] {
-            assert_eq!(contains_folded(h, &fold_case(n)), contains_ignore_case(h, n), "{h:?} / {n:?}");
+            assert_eq!(
+                contains_folded(h, &fold_case(n)),
+                contains_ignore_case(h, n),
+                "{h:?} / {n:?}"
+            );
         }
-        assert!(contains_folded("abc", ""), "an empty needle finds everything");
+        assert!(
+            contains_folded("abc", ""),
+            "an empty needle finds everything"
+        );
         let mut buf = String::from("old");
         fold_case_into("ÇALIŞ", &mut buf);
         assert_eq!(buf, fold_case("ÇALIŞ"));
@@ -488,19 +615,37 @@ mod tests {
     fn a_query_with_a_star_is_a_pattern() {
         let pdf = Entry::new("Rapor.PDF", EntryKind::File, 0, 0, 0, 0);
         let txt = Entry::new("pdf notes.txt", EntryKind::File, 0, 0, 0, 0);
-        let f = Filter { query: "*.pdf".into(), ..Default::default() };
+        let f = Filter {
+            query: "*.pdf".into(),
+            ..Default::default()
+        };
         assert!(f.accepts(&pdf) && !f.accepts(&txt));
-        let f = Filter { query: "rap?r*".into(), ..Default::default() };
+        let f = Filter {
+            query: "rap?r*".into(),
+            ..Default::default()
+        };
         assert!(f.accepts(&pdf) && !f.accepts(&txt));
         // without one it stays "contains"
-        let f = Filter { query: "pdf".into(), ..Default::default() };
+        let f = Filter {
+            query: "pdf".into(),
+            ..Default::default()
+        };
         assert!(f.accepts(&pdf) && f.accepts(&txt));
         // an extension asked for, alone and beside a part of the name
-        let f = Filter { query: "ext:pdf".into(), ..Default::default() };
+        let f = Filter {
+            query: "ext:pdf".into(),
+            ..Default::default()
+        };
         assert!(f.accepts(&pdf) && !f.accepts(&txt));
-        let f = Filter { query: "notes ext:txt,md".into(), ..Default::default() };
+        let f = Filter {
+            query: "notes ext:txt,md".into(),
+            ..Default::default()
+        };
         assert!(f.accepts(&txt) && !f.accepts(&pdf));
-        let f = Filter { query: "rapor ext:txt".into(), ..Default::default() };
+        let f = Filter {
+            query: "rapor ext:txt".into(),
+            ..Default::default()
+        };
         assert!(!f.accepts(&txt) && !f.accepts(&pdf));
     }
 }
@@ -516,20 +661,40 @@ mod regex_filter_tests {
     /// Issue 1788: `re:` in the filter is a regular expression, not text to find in the name.
     #[test]
     fn a_regex_after_re_is_matched_as_one() {
-        let f = Filter { query: r"re:^rapor-\d+\.pdf$".into(), ..Default::default() };
+        let f = Filter {
+            query: r"re:^rapor-\d+\.pdf$".into(),
+            ..Default::default()
+        };
         assert!(f.accepts(&file("rapor-12.pdf")));
-        assert!(!f.accepts(&file("xrapor-12.pdf")), "the ^ is an anchor, not a character to find");
+        assert!(
+            !f.accepts(&file("xrapor-12.pdf")),
+            "the ^ is an anchor, not a character to find"
+        );
         assert!(!f.accepts(&file("rapor-x.pdf")));
         // the prefix is read in any case, and the expression ignores case like the rest of the filter
-        assert!(Filter { query: "RE:^readme".into(), ..Default::default() }.accepts(&file("README.md")));
+        assert!(
+            Filter {
+                query: "RE:^readme".into(),
+                ..Default::default()
+            }
+            .accepts(&file("README.md"))
+        );
         // the words beside it still work: an extension asked for, with a regex for the name
-        let g = Filter { query: "re:^a ext:pdf".into(), ..Default::default() };
-        assert!(g.accepts(&file("a.pdf")) && !g.accepts(&file("a.txt")) && !g.accepts(&file("b.pdf")));
+        let g = Filter {
+            query: "re:^a ext:pdf".into(),
+            ..Default::default()
+        };
+        assert!(
+            g.accepts(&file("a.pdf")) && !g.accepts(&file("a.txt")) && !g.accepts(&file("b.pdf"))
+        );
     }
 
     #[test]
     fn a_regex_and_a_pattern_can_be_asked_for_together() {
-        let f = Filter { query: r"re:^rapor-\d+\.pdf$;*.md".into(), ..Default::default() };
+        let f = Filter {
+            query: r"re:^rapor-\d+\.pdf$;*.md".into(),
+            ..Default::default()
+        };
         assert!(f.accepts(&file("rapor-12.pdf")), "the regex condition");
         assert!(f.accepts(&file("notes.md")), "the pattern beside it");
         assert!(!f.accepts(&file("notes.txt")));
@@ -538,22 +703,57 @@ mod regex_filter_tests {
     #[test]
     fn an_empty_or_broken_expression_stays_plain_text() {
         // it does not compile: the text is looked for as it is, so what was typed is still seen
-        assert!(Filter { query: "re:[".into(), ..Default::default() }.accepts(&file("re:[ notes.txt")));
+        assert!(
+            Filter {
+                query: "re:[".into(),
+                ..Default::default()
+            }
+            .accepts(&file("re:[ notes.txt"))
+        );
         // an empty pattern is no regex either: "re:" is text like any other
-        assert!(Filter { query: "re:".into(), ..Default::default() }.accepts(&file("re: notes.txt")));
+        assert!(
+            Filter {
+                query: "re:".into(),
+                ..Default::default()
+            }
+            .accepts(&file("re: notes.txt"))
+        );
         // a query without the prefix is filtered as it always was
-        assert!(Filter { query: "notes".into(), ..Default::default() }.accepts(&file("my notes.txt")));
+        assert!(
+            Filter {
+                query: "notes".into(),
+                ..Default::default()
+            }
+            .accepts(&file("my notes.txt"))
+        );
     }
 
     #[test]
     fn each_new_filter_text_is_matched_as_itself() {
         // a session types many expressions: every key of one makes a new one
         for i in 0..100 {
-            let f = Filter { query: format!("re:^n{i}$"), ..Default::default() };
-            assert!(f.accepts(&file(&format!("N{i}"))) && !f.accepts(&file(&format!("n{i}x"))), "{i}");
+            let f = Filter {
+                query: format!("re:^n{i}$"),
+                ..Default::default()
+            };
+            assert!(
+                f.accepts(&file(&format!("N{i}"))) && !f.accepts(&file(&format!("n{i}x"))),
+                "{i}"
+            );
         }
         let names = ["Rapor-12.PDF", "notes.md", "işlem.txt", "a;b.txt"];
-        let kept = |q: &str| names.iter().map(|n| Filter { query: q.into(), ..Default::default() }.accepts(&file(n))).collect::<Vec<_>>();
+        let kept = |q: &str| {
+            names
+                .iter()
+                .map(|n| {
+                    Filter {
+                        query: q.into(),
+                        ..Default::default()
+                    }
+                    .accepts(&file(n))
+                })
+                .collect::<Vec<_>>()
+        };
         assert_eq!(kept("*.pdf"), [true, false, false, false]);
         assert_eq!(kept("r?por*"), [true, false, false, false]);
         assert_eq!(kept("İŞ*.TXT"), [false, false, true, false]);

@@ -22,12 +22,27 @@ pub fn settings_on(s: &Settings) -> Vec<String> {
         ("dock_own_start", s.dock_own_start),
         ("dock_own_control_centre", s.dock_own_control_centre),
         // (the dock's parts: on when the one switch is on and the part is not held off by its own value, `dock::parts`)
-        ("shell_desktop_cover", crate::dock::parts::runs(s, Part::Desktop)),
+        (
+            "shell_desktop_cover",
+            crate::dock::parts::runs(s, Part::Desktop),
+        ),
         ("shell_win_key", crate::dock::parts::runs(s, Part::WinKey)),
-        ("shell_own_switcher", crate::dock::parts::runs(s, Part::Switcher)),
-        ("shell_tray_host", crate::dock::parts::runs(s, Part::TrayHost)),
-        ("shell_hide_taskbar", crate::dock::parts::runs(s, Part::Taskbar)),
-        ("shell_volume_keys", crate::dock::parts::runs(s, Part::VolumeKeys)),
+        (
+            "shell_own_switcher",
+            crate::dock::parts::runs(s, Part::Switcher),
+        ),
+        (
+            "shell_tray_host",
+            crate::dock::parts::runs(s, Part::TrayHost),
+        ),
+        (
+            "shell_hide_taskbar",
+            crate::dock::parts::runs(s, Part::Taskbar),
+        ),
+        (
+            "shell_volume_keys",
+            crate::dock::parts::runs(s, Part::VolumeKeys),
+        ),
     ]
     .into_iter()
     .filter(|(_, on)| *on)
@@ -38,7 +53,11 @@ pub fn settings_on(s: &Settings) -> Vec<String> {
 /// The report as text.
 pub fn report(args: &[String], settings: &Settings) -> String {
     let requested_mode = super::requested_mode(args).map(|m| m.name().to_string());
-    probe::gather(Inputs { requested_mode, settings_on: settings_on(settings) }).to_pretty_string()
+    probe::gather(Inputs {
+        requested_mode,
+        settings_on: settings_on(settings),
+    })
+    .to_pretty_string()
 }
 
 /// Runs the probe and returns the process's exit code.
@@ -60,23 +79,63 @@ mod tests {
     #[test]
     fn the_settings_that_are_on_are_named_and_the_experimental_one_is_not_by_default() {
         let on = settings_on(&Settings::default());
-        assert!(!on.contains(&"shell_desktop_cover".to_string()), "off with the dock");
-        assert!(!on.contains(&"dock_enabled".to_string()), "the dock is off by default too");
+        assert!(
+            !on.contains(&"shell_desktop_cover".to_string()),
+            "off with the dock"
+        );
+        assert!(
+            !on.contains(&"dock_enabled".to_string()),
+            "the dock is off by default too"
+        );
         assert!(on.contains(&"dock_reserve".to_string()));
-        let all = settings_on(&Settings { dock_enabled: true, ..Default::default() });
-        assert!(all.contains(&"shell_desktop_cover".to_string()) && all.contains(&"dock_enabled".to_string()), "the one switch brings the parts");
-        let held = settings_on(&Settings { dock_enabled: true, shell_win_key: false, ..Default::default() });
-        assert!(!held.contains(&"shell_win_key".to_string()) && held.contains(&"shell_tray_host".to_string()));
+        let all = settings_on(&Settings {
+            dock_enabled: true,
+            ..Default::default()
+        });
+        assert!(
+            all.contains(&"shell_desktop_cover".to_string())
+                && all.contains(&"dock_enabled".to_string()),
+            "the one switch brings the parts"
+        );
+        let held = settings_on(&Settings {
+            dock_enabled: true,
+            shell_win_key: false,
+            ..Default::default()
+        });
+        assert!(
+            !held.contains(&"shell_win_key".to_string())
+                && held.contains(&"shell_tray_host".to_string())
+        );
     }
 
     #[test]
     fn the_report_is_json_and_carries_what_was_asked() {
-        let text = report(&["--shell-probe".to_string(), "--mode".to_string(), "shell".to_string()], &Settings { dock_enabled: true, ..Default::default() });
+        let text = report(
+            &[
+                "--shell-probe".to_string(),
+                "--mode".to_string(),
+                "shell".to_string(),
+            ],
+            &Settings {
+                dock_enabled: true,
+                ..Default::default()
+            },
+        );
         let j: serde_json::Value = serde_json::from_str(&text).expect("JSON");
         assert_eq!(j["requested_mode"], "shell");
         assert!(j["mode"] == "beside" || j["mode"] == "shell");
-        assert!(j["settings_on"].as_array().unwrap().iter().any(|v| v == "shell_desktop_cover"));
+        assert!(
+            j["settings_on"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|v| v == "shell_desktop_cover")
+        );
         assert!(j["monitors"].as_array().is_some_and(|m| !m.is_empty()));
-        assert!(j["guard"]["program"].as_str().is_some_and(|p| p.ends_with(".exe")));
+        assert!(
+            j["guard"]["program"]
+                .as_str()
+                .is_some_and(|p| p.ends_with(".exe"))
+        );
     }
 }

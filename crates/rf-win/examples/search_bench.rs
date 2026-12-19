@@ -15,7 +15,12 @@ fn main() -> anyhow::Result<()> {
     // our name index: build once, then query
     let t = Instant::now();
     let ix = rf_win::nameindex::Index::build(&root, &std::sync::atomic::AtomicBool::new(false));
-    println!("  index build: {:.1?}, {} entries, {} MB", t.elapsed(), ix.live(), ix.memory() >> 20);
+    println!(
+        "  index build: {:.1?}, {} entries, {} MB",
+        t.elapsed(),
+        ix.live(),
+        ix.memory() >> 20
+    );
     if std::env::var_os("HEAVIEST").is_some() {
         for (p, c) in ix.heaviest(25, 3) {
             println!("    {c:>9}  {}", p.display());
@@ -37,11 +42,20 @@ fn main() -> anyhow::Result<()> {
                     first = Some(t.elapsed());
                 }
             })?;
-            println!("  run {run} index : first {:>8.1?}  all {:>8.1?}  {n} hits", first.unwrap_or_default(), t.elapsed());
+            println!(
+                "  run {run} index : first {:>8.1?}  all {:>8.1?}  {n} hits",
+                first.unwrap_or_default(),
+                t.elapsed()
+            );
         }
         let t = Instant::now();
         let mut first: Option<Duration> = None;
-        let q = rf_win::search::SearchQuery { root: root.clone(), pattern: query.clone(), include_hidden: false, max_results: 50_000 };
+        let q = rf_win::search::SearchQuery {
+            root: root.clone(),
+            pattern: query.clone(),
+            include_hidden: false,
+            max_results: 50_000,
+        };
         let s = rf_win::search::search(&q, &|| false, &mut |h| {
             if !h.is_empty() && first.is_none() {
                 first = Some(t.elapsed());

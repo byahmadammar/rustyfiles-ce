@@ -15,15 +15,19 @@ use windows::Win32::Graphics::Gdi::ClientToScreen;
 use windows::Win32::System::Ole::{SafeArrayCreateVector, SafeArrayPutElement};
 use windows::Win32::System::Variant::{VARIANT, VT_I4};
 use windows::Win32::UI::Accessibility::{
-    IInvokeProvider, IInvokeProvider_Impl, IRawElementProviderFragment, IRawElementProviderFragment_Impl,
-    IRawElementProviderFragmentRoot, IRawElementProviderFragmentRoot_Impl, IRawElementProviderSimple, IRawElementProviderSimple_Impl,
-    IValueProvider, IValueProvider_Impl, NavigateDirection, NavigateDirection_FirstChild, NavigateDirection_LastChild,
-    NavigateDirection_NextSibling, NavigateDirection_Parent, NavigateDirection_PreviousSibling, ProviderOptions,
-    ProviderOptions_ServerSideProvider, ProviderOptions_UseComThreading, UIA_AutomationIdPropertyId, UIA_ButtonControlTypeId,
-    UIA_ClassNamePropertyId, UIA_ControlTypePropertyId, UIA_EditControlTypeId, UIA_InvokePatternId, UIA_IsEnabledPropertyId,
-    UIA_IsInvokePatternAvailablePropertyId, UIA_IsKeyboardFocusablePropertyId, UIA_IsValuePatternAvailablePropertyId,
-    UIA_NamePropertyId, UIA_PATTERN_ID, UIA_PROPERTY_ID, UIA_ValuePatternId, UIA_WindowControlTypeId, UiaAppendRuntimeId,
-    UiaDisconnectProvider, UiaHostProviderFromHwnd, UiaRect, UiaReturnRawElementProvider, UiaRootObjectId,
+    IInvokeProvider, IInvokeProvider_Impl, IRawElementProviderFragment,
+    IRawElementProviderFragment_Impl, IRawElementProviderFragmentRoot,
+    IRawElementProviderFragmentRoot_Impl, IRawElementProviderSimple,
+    IRawElementProviderSimple_Impl, IValueProvider, IValueProvider_Impl, NavigateDirection,
+    NavigateDirection_FirstChild, NavigateDirection_LastChild, NavigateDirection_NextSibling,
+    NavigateDirection_Parent, NavigateDirection_PreviousSibling, ProviderOptions,
+    ProviderOptions_ServerSideProvider, ProviderOptions_UseComThreading,
+    UIA_AutomationIdPropertyId, UIA_ButtonControlTypeId, UIA_ClassNamePropertyId,
+    UIA_ControlTypePropertyId, UIA_EditControlTypeId, UIA_InvokePatternId, UIA_IsEnabledPropertyId,
+    UIA_IsInvokePatternAvailablePropertyId, UIA_IsKeyboardFocusablePropertyId,
+    UIA_IsValuePatternAvailablePropertyId, UIA_NamePropertyId, UIA_PATTERN_ID, UIA_PROPERTY_ID,
+    UIA_ValuePatternId, UIA_WindowControlTypeId, UiaAppendRuntimeId, UiaDisconnectProvider,
+    UiaHostProviderFromHwnd, UiaRect, UiaReturnRawElementProvider, UiaRootObjectId,
 };
 use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{GetWindowRect, WM_GETOBJECT, WM_NCDESTROY};
@@ -75,7 +79,12 @@ struct SharedState {
 
 impl SharedState {
     fn emit(&self, cmd: PickerUiaCmd) {
-        if let Some(cb) = self.on_cmd.lock().unwrap_or_else(|p| p.into_inner()).as_ref() {
+        if let Some(cb) = self
+            .on_cmd
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .as_ref()
+        {
             cb(cmd);
         }
     }
@@ -86,7 +95,9 @@ impl SharedState {
 
     fn window_rect(&self) -> UiaRect {
         let mut r = RECT::default();
-        if self.hwnd != 0 && unsafe { GetWindowRect(HWND(self.hwnd as *mut c_void), &mut r) }.is_ok() {
+        if self.hwnd != 0
+            && unsafe { GetWindowRect(HWND(self.hwnd as *mut c_void), &mut r) }.is_ok()
+        {
             UiaRect {
                 left: r.left as f64,
                 top: r.top as f64,
@@ -94,7 +105,12 @@ impl SharedState {
                 height: (r.bottom - r.top).max(1) as f64,
             }
         } else {
-            UiaRect { left: 0.0, top: 0.0, width: 800.0, height: 600.0 }
+            UiaRect {
+                left: 0.0,
+                top: 0.0,
+                width: 800.0,
+                height: 600.0,
+            }
         }
     }
 
@@ -105,7 +121,12 @@ impl SharedState {
         {
             let mut pt = POINT { x: l, y: t };
             if unsafe { ClientToScreen(HWND(self.hwnd as *mut c_void), &mut pt) }.as_bool() {
-                return UiaRect { left: pt.x as f64, top: pt.y as f64, width: w.max(1) as f64, height: h.max(1) as f64 };
+                return UiaRect {
+                    left: pt.x as f64,
+                    top: pt.y as f64,
+                    width: w.max(1) as f64,
+                    height: h.max(1) as f64,
+                };
             }
         }
         let w = self.window_rect();
@@ -176,7 +197,11 @@ fn runtime_id_array(child_id: i32) -> Result<*mut windows::Win32::System::Com::S
     }
 }
 
-#[implement(IRawElementProviderSimple, IRawElementProviderFragment, IRawElementProviderFragmentRoot)]
+#[implement(
+    IRawElementProviderSimple,
+    IRawElementProviderFragment,
+    IRawElementProviderFragmentRoot
+)]
 struct RootProvider {
     state: Arc<SharedState>,
 }
@@ -184,9 +209,20 @@ struct RootProvider {
 impl RootProvider {
     fn child(&self, kind: ChildKind) -> IRawElementProviderFragment {
         match kind {
-            ChildKind::Edit => EditProvider { state: self.state.clone() }.into(),
-            ChildKind::Accept => ButtonProvider { state: self.state.clone(), kind: ChildKind::Accept }.into(),
-            ChildKind::Cancel => ButtonProvider { state: self.state.clone(), kind: ChildKind::Cancel }.into(),
+            ChildKind::Edit => EditProvider {
+                state: self.state.clone(),
+            }
+            .into(),
+            ChildKind::Accept => ButtonProvider {
+                state: self.state.clone(),
+                kind: ChildKind::Accept,
+            }
+            .into(),
+            ChildKind::Cancel => ButtonProvider {
+                state: self.state.clone(),
+                kind: ChildKind::Cancel,
+            }
+            .into(),
         }
     }
 }
@@ -287,7 +323,9 @@ impl IRawElementProviderSimple_Impl for EditProvider_Impl {
             UIA_NamePropertyId => Ok(VARIANT::from(BSTR::from(self.state.edit_label.as_str()))),
             UIA_AutomationIdPropertyId => Ok(VARIANT::from(BSTR::from("1001"))),
             UIA_ClassNamePropertyId => Ok(VARIANT::from(BSTR::from("Edit"))),
-            UIA_IsEnabledPropertyId | UIA_IsKeyboardFocusablePropertyId | UIA_IsValuePatternAvailablePropertyId => Ok(VARIANT::from(true)),
+            UIA_IsEnabledPropertyId
+            | UIA_IsKeyboardFocusablePropertyId
+            | UIA_IsValuePatternAvailablePropertyId => Ok(VARIANT::from(true)),
             _ => Ok(VARIANT::default()),
         }
     }
@@ -319,7 +357,10 @@ impl IRawElementProviderFragment_Impl for EditProvider_Impl {
     }
 
     fn FragmentRoot(&self) -> Result<IRawElementProviderFragmentRoot> {
-        let root: IRawElementProviderFragmentRoot = RootProvider { state: self.state.clone() }.into();
+        let root: IRawElementProviderFragmentRoot = RootProvider {
+            state: self.state.clone(),
+        }
+        .into();
         Ok(root)
     }
 }
@@ -333,7 +374,12 @@ impl IValueProvider_Impl for EditProvider_Impl {
     }
 
     fn Value(&self) -> Result<BSTR> {
-        let text = self.state.name.lock().unwrap_or_else(|p| p.into_inner()).clone();
+        let text = self
+            .state
+            .name
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .clone();
         Ok(BSTR::from(text))
     }
 
@@ -342,7 +388,11 @@ impl IValueProvider_Impl for EditProvider_Impl {
     }
 }
 
-#[implement(IRawElementProviderSimple, IRawElementProviderFragment, IInvokeProvider)]
+#[implement(
+    IRawElementProviderSimple,
+    IRawElementProviderFragment,
+    IInvokeProvider
+)]
 struct ButtonProvider {
     state: Arc<SharedState>,
     kind: ChildKind,
@@ -372,7 +422,9 @@ impl IRawElementProviderSimple_Impl for ButtonProvider_Impl {
             UIA_NamePropertyId => Ok(VARIANT::from(BSTR::from(name))),
             UIA_AutomationIdPropertyId => Ok(VARIANT::from(BSTR::from(auto_id))),
             UIA_ClassNamePropertyId => Ok(VARIANT::from(BSTR::from("Button"))),
-            UIA_IsEnabledPropertyId | UIA_IsKeyboardFocusablePropertyId | UIA_IsInvokePatternAvailablePropertyId => Ok(VARIANT::from(true)),
+            UIA_IsEnabledPropertyId
+            | UIA_IsKeyboardFocusablePropertyId
+            | UIA_IsInvokePatternAvailablePropertyId => Ok(VARIANT::from(true)),
             _ => Ok(VARIANT::default()),
         }
     }
@@ -404,7 +456,10 @@ impl IRawElementProviderFragment_Impl for ButtonProvider_Impl {
     }
 
     fn FragmentRoot(&self) -> Result<IRawElementProviderFragmentRoot> {
-        let root: IRawElementProviderFragmentRoot = RootProvider { state: self.state.clone() }.into();
+        let root: IRawElementProviderFragmentRoot = RootProvider {
+            state: self.state.clone(),
+        }
+        .into();
         Ok(root)
     }
 }
@@ -421,15 +476,25 @@ impl IInvokeProvider_Impl for ButtonProvider_Impl {
     }
 }
 
-fn navigate_child(state: &Arc<SharedState>, kind: ChildKind, direction: NavigateDirection) -> Result<IRawElementProviderFragment> {
+fn navigate_child(
+    state: &Arc<SharedState>,
+    kind: ChildKind,
+    direction: NavigateDirection,
+) -> Result<IRawElementProviderFragment> {
     let idx = kind.index();
     match direction {
         NavigateDirection_Parent => {
-            let root: IRawElementProviderFragment = RootProvider { state: state.clone() }.into();
+            let root: IRawElementProviderFragment = RootProvider {
+                state: state.clone(),
+            }
+            .into();
             Ok(root)
         }
         NavigateDirection_PreviousSibling => {
-            let prev = idx.checked_sub(1).and_then(ChildKind::from_index).ok_or_else(windows::core::Error::empty)?;
+            let prev = idx
+                .checked_sub(1)
+                .and_then(ChildKind::from_index)
+                .ok_or_else(windows::core::Error::empty)?;
             Ok(make_child(state, prev))
         }
         NavigateDirection_NextSibling => {
@@ -442,9 +507,20 @@ fn navigate_child(state: &Arc<SharedState>, kind: ChildKind, direction: Navigate
 
 fn make_child(state: &Arc<SharedState>, kind: ChildKind) -> IRawElementProviderFragment {
     match kind {
-        ChildKind::Edit => EditProvider { state: state.clone() }.into(),
-        ChildKind::Accept => ButtonProvider { state: state.clone(), kind: ChildKind::Accept }.into(),
-        ChildKind::Cancel => ButtonProvider { state: state.clone(), kind: ChildKind::Cancel }.into(),
+        ChildKind::Edit => EditProvider {
+            state: state.clone(),
+        }
+        .into(),
+        ChildKind::Accept => ButtonProvider {
+            state: state.clone(),
+            kind: ChildKind::Accept,
+        }
+        .into(),
+        ChildKind::Cancel => ButtonProvider {
+            state: state.clone(),
+            kind: ChildKind::Cancel,
+        }
+        .into(),
     }
 }
 
@@ -453,7 +529,14 @@ struct SubclassData {
     state: Arc<SharedState>,
 }
 
-unsafe extern "system" fn subclass_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM, _uid: usize, refdata: usize) -> LRESULT {
+unsafe extern "system" fn subclass_proc(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+    _uid: usize,
+    refdata: usize,
+) -> LRESULT {
     if msg == WM_GETOBJECT && (lparam.0 as i32) == UiaRootObjectId && refdata != 0 {
         let data = unsafe { &*(refdata as *const SubclassData) };
         return unsafe { UiaReturnRawElementProvider(hwnd, wparam, lparam, &data.root) };
@@ -496,7 +579,16 @@ impl Drop for PickerUiaHandle {
     fn drop(&mut self) {
         self.state.clear_callback();
         if self.hwnd != 0 {
-            if unsafe { RemoveWindowSubclass(HWND(self.hwnd as *mut c_void), Some(subclass_proc), SUBCLASS_ID) }.as_bool() && self.subclass_ptr != 0 {
+            if unsafe {
+                RemoveWindowSubclass(
+                    HWND(self.hwnd as *mut c_void),
+                    Some(subclass_proc),
+                    SUBCLASS_ID,
+                )
+            }
+            .as_bool()
+                && self.subclass_ptr != 0
+            {
                 let data = unsafe { Box::from_raw(self.subclass_ptr as *mut SubclassData) };
                 let _ = unsafe { UiaDisconnectProvider(&data.root) };
             } else {
@@ -508,7 +600,11 @@ impl Drop for PickerUiaHandle {
 
 /// Attaches the UIA provider to `hwnd` via `SetWindowSubclass`. `on_cmd` is called directly from the provider when a UIA client sets
 /// the file name or invokes Accept / Cancel, so the caller can push into an async channel without polling.
-pub fn attach(hwnd: isize, cfg: PickerUiaConfig, on_cmd: impl Fn(PickerUiaCmd) + Send + Sync + 'static) -> Option<PickerUiaHandle> {
+pub fn attach(
+    hwnd: isize,
+    cfg: PickerUiaConfig,
+    on_cmd: impl Fn(PickerUiaCmd) + Send + Sync + 'static,
+) -> Option<PickerUiaHandle> {
     if hwnd == 0 {
         return None;
     }
@@ -522,15 +618,34 @@ pub fn attach(hwnd: isize, cfg: PickerUiaConfig, on_cmd: impl Fn(PickerUiaCmd) +
         drawn: Mutex::new([None; 3]),
         on_cmd: Mutex::new(Some(Box::new(on_cmd))),
     });
-    let root: IRawElementProviderSimple = RootProvider { state: state.clone() }.into();
-    let data = Box::new(SubclassData { root: root.clone(), state: state.clone() });
+    let root: IRawElementProviderSimple = RootProvider {
+        state: state.clone(),
+    }
+    .into();
+    let data = Box::new(SubclassData {
+        root: root.clone(),
+        state: state.clone(),
+    });
     let ptr = Box::into_raw(data) as usize;
-    let ok = unsafe { SetWindowSubclass(HWND(hwnd as *mut c_void), Some(subclass_proc), SUBCLASS_ID, ptr) }.as_bool();
+    let ok = unsafe {
+        SetWindowSubclass(
+            HWND(hwnd as *mut c_void),
+            Some(subclass_proc),
+            SUBCLASS_ID,
+            ptr,
+        )
+    }
+    .as_bool();
     if !ok {
         unsafe { drop(Box::from_raw(ptr as *mut SubclassData)) };
         return None;
     }
-    Some(PickerUiaHandle { hwnd, state, root, subclass_ptr: ptr })
+    Some(PickerUiaHandle {
+        hwnd,
+        state,
+        root,
+        subclass_ptr: ptr,
+    })
 }
 
 #[cfg(test)]
@@ -539,7 +654,8 @@ mod tests {
     use std::sync::mpsc;
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows::Win32::UI::WindowsAndMessaging::{
-        CreateWindowExW, DefWindowProcW, DestroyWindow, RegisterClassW, SendMessageW, WNDCLASSW, WS_OVERLAPPEDWINDOW,
+        CreateWindowExW, DefWindowProcW, DestroyWindow, RegisterClassW, SendMessageW, WNDCLASSW,
+        WS_OVERLAPPEDWINDOW,
     };
 
     #[test]
@@ -557,7 +673,10 @@ mod tests {
                 let _ = tx.send(cmd);
             }))),
         });
-        let root: IRawElementProviderFragment = RootProvider { state: state.clone() }.into();
+        let root: IRawElementProviderFragment = RootProvider {
+            state: state.clone(),
+        }
+        .into();
         let edit = unsafe { root.Navigate(NavigateDirection_FirstChild) }.expect("edit");
         let accept = unsafe { edit.Navigate(NavigateDirection_NextSibling) }.expect("accept");
         let cancel = unsafe { accept.Navigate(NavigateDirection_NextSibling) }.expect("cancel");
@@ -572,7 +691,10 @@ mod tests {
         let wide = crate::wide::wide("report.pdf");
         unsafe { val.SetValue(PCWSTR(wide.as_ptr())) }.unwrap();
         assert_eq!(unsafe { val.Value() }.unwrap().to_string(), "report.pdf");
-        assert_eq!(rx.try_recv().unwrap(), PickerUiaCmd::SetName("report.pdf".into()));
+        assert_eq!(
+            rx.try_recv().unwrap(),
+            PickerUiaCmd::SetName("report.pdf".into())
+        );
 
         let accept_inv: IInvokeProvider = accept.cast().unwrap();
         unsafe { accept_inv.Invoke() }.unwrap();
@@ -628,10 +750,18 @@ mod tests {
                 },
             )
             .expect("attach");
-            let res = SendMessageW(hwnd, WM_GETOBJECT, Some(WPARAM(0)), Some(LPARAM(UiaRootObjectId as isize)));
+            let res = SendMessageW(
+                hwnd,
+                WM_GETOBJECT,
+                Some(WPARAM(0)),
+                Some(LPARAM(UiaRootObjectId as isize)),
+            );
             assert_ne!(res.0, 0, "WM_GETOBJECT should return a UIA provider");
             drop(handle);
-            assert!(matches!(rx.try_recv(), Err(mpsc::TryRecvError::Disconnected)), "dropping handle must close the command channel");
+            assert!(
+                matches!(rx.try_recv(), Err(mpsc::TryRecvError::Disconnected)),
+                "dropping handle must close the command channel"
+            );
             let _ = DestroyWindow(hwnd);
         }
     }

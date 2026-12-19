@@ -9,12 +9,16 @@
 use std::path::PathBuf;
 
 use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, SIZE, TRUE, WPARAM};
-use windows::Win32::Graphics::Gdi::{BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CreateDIBSection, DIB_RGB_COLORS, HBITMAP};
+use windows::Win32::Graphics::Gdi::{
+    BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CreateDIBSection, DIB_RGB_COLORS, HBITMAP,
+};
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Ole::{DROPEFFECT_COPY, OleInitialize};
 use windows::Win32::System::Threading::GetCurrentProcessId;
-use windows::Win32::UI::Shell::{CLSID_DragDropHelper, IDragSourceHelper, IDropTargetHelper, SHDRAGIMAGE};
+use windows::Win32::UI::Shell::{
+    CLSID_DragDropHelper, IDragSourceHelper, IDropTargetHelper, SHDRAGIMAGE,
+};
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{BOOL, w};
 
@@ -65,7 +69,18 @@ fn pictures() -> (usize, Option<(i32, i32)>) {
 
 /// A 48 px orange square, as the picture of the drag.
 unsafe fn square() -> HBITMAP {
-    let info = BITMAPINFO { bmiHeader: BITMAPINFOHEADER { biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32, biWidth: 48, biHeight: -48, biPlanes: 1, biBitCount: 32, biCompression: BI_RGB.0, ..Default::default() }, ..Default::default() };
+    let info = BITMAPINFO {
+        bmiHeader: BITMAPINFOHEADER {
+            biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+            biWidth: 48,
+            biHeight: -48,
+            biPlanes: 1,
+            biBitCount: 32,
+            biCompression: BI_RGB.0,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
     let mut bits = std::ptr::null_mut();
     let bmp = unsafe { CreateDIBSection(None, &info, DIB_RGB_COLORS, &mut bits, None, 0).unwrap() };
     let px = unsafe { std::slice::from_raw_parts_mut(bits as *mut u32, 48 * 48) };
@@ -74,8 +89,14 @@ unsafe fn square() -> HBITMAP {
 }
 
 fn main() -> anyhow::Result<()> {
-    let args: Vec<i32> = std::env::args().skip(1).filter_map(|a| a.parse().ok()).collect();
-    let (x, y) = (args.first().copied().unwrap_or(200), args.get(1).copied().unwrap_or(200));
+    let args: Vec<i32> = std::env::args()
+        .skip(1)
+        .filter_map(|a| a.parse().ok())
+        .collect();
+    let (x, y) = (
+        args.first().copied().unwrap_or(200),
+        args.get(1).copied().unwrap_or(200),
+    );
     let dir = std::env::temp_dir().join(format!("rf-dragimage-{}", std::process::id()));
     std::fs::create_dir_all(&dir)?;
     let file: PathBuf = dir.join("a.txt");
@@ -83,26 +104,65 @@ fn main() -> anyhow::Result<()> {
     unsafe {
         OleInitialize(None)?;
         let hinst = GetModuleHandleW(None)?;
-        let wc = WNDCLASSW { lpfnWndProc: Some(proc_), hInstance: hinst.into(), lpszClassName: w!("rustyfiles.DragImageProbe"), ..Default::default() };
+        let wc = WNDCLASSW {
+            lpfnWndProc: Some(proc_),
+            hInstance: hinst.into(),
+            lpszClassName: w!("rustyfiles.DragImageProbe"),
+            ..Default::default()
+        };
         RegisterClassW(&wc);
         let make = || {
-            let h = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, w!("rustyfiles.DragImageProbe"), w!(""), WS_POPUP, x, y, 300, 200, None, None, Some(hinst.into()), None).unwrap();
+            let h = CreateWindowExW(
+                WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+                w!("rustyfiles.DragImageProbe"),
+                w!(""),
+                WS_POPUP,
+                x,
+                y,
+                300,
+                200,
+                None,
+                None,
+                Some(hinst.into()),
+                None,
+            )
+            .unwrap();
             let _ = ShowWindow(h, SW_SHOWNOACTIVATE);
             h
         };
         for leave_first in [false, true] {
             // (a new data object and helper pair each round, as each drag has)
             let data = rf_win::dnd::data_object(std::slice::from_ref(&file))?;
-            let source: IDragSourceHelper = CoCreateInstance(&CLSID_DragDropHelper, None, CLSCTX_INPROC_SERVER)?;
-            let image = SHDRAGIMAGE { sizeDragImage: SIZE { cx: 48, cy: 48 }, ptOffset: POINT { x: 24, y: 24 }, hbmpDragImage: square(), crColorKey: COLORREF(0xFFFF_FFFF) };
+            let source: IDragSourceHelper =
+                CoCreateInstance(&CLSID_DragDropHelper, None, CLSCTX_INPROC_SERVER)?;
+            let image = SHDRAGIMAGE {
+                sizeDragImage: SIZE { cx: 48, cy: 48 },
+                ptOffset: POINT { x: 24, y: 24 },
+                hbmpDragImage: square(),
+                crColorKey: COLORREF(0xFFFF_FFFF),
+            };
             source.InitializeFromBitmap(&image, &data)?;
-            let helper: IDropTargetHelper = CoCreateInstance(&CLSID_DragDropHelper, None, CLSCTX_INPROC_SERVER)?;
+            let helper: IDropTargetHelper =
+                CoCreateInstance(&CLSID_DragDropHelper, None, CLSCTX_INPROC_SERVER)?;
             let hwnd = make();
             pump(100);
-            println!("--- the window is destroyed {}", if leave_first { "after DragLeave" } else { "with nothing said to the helper" });
+            println!(
+                "--- the window is destroyed {}",
+                if leave_first {
+                    "after DragLeave"
+                } else {
+                    "with nothing said to the helper"
+                }
+            );
             println!("before the drag enters:      {:?}", pictures());
-            let pt = POINT { x: x + 150, y: y + 100 };
-            println!("DragEnter -> {:?}", helper.DragEnter(hwnd, &data, &pt, DROPEFFECT_COPY));
+            let pt = POINT {
+                x: x + 150,
+                y: y + 100,
+            };
+            println!(
+                "DragEnter -> {:?}",
+                helper.DragEnter(hwnd, &data, &pt, DROPEFFECT_COPY)
+            );
             pump(400);
             println!("over the window:             {:?}", pictures());
             if leave_first {

@@ -75,10 +75,12 @@ pub fn shrink_to_fit(bgra: &[u8], w: u32, h: u32, max: u32) -> Option<(u32, u32,
     for ty in 0..th {
         // the source rows and columns that fall under this target pixel (at least one)
         let y0 = (u64::from(ty) * u64::from(h) / u64::from(th)) as u32;
-        let y1 = ((u64::from(ty + 1) * u64::from(h)).div_ceil(u64::from(th)) as u32).clamp(y0 + 1, h);
+        let y1 =
+            ((u64::from(ty + 1) * u64::from(h)).div_ceil(u64::from(th)) as u32).clamp(y0 + 1, h);
         for tx in 0..tw {
             let x0 = (u64::from(tx) * u64::from(w) / u64::from(tw)) as u32;
-            let x1 = ((u64::from(tx + 1) * u64::from(w)).div_ceil(u64::from(tw)) as u32).clamp(x0 + 1, w);
+            let x1 = ((u64::from(tx + 1) * u64::from(w)).div_ceil(u64::from(tw)) as u32)
+                .clamp(x0 + 1, w);
             let (mut b, mut g, mut r, mut a, mut n) = (0u64, 0u64, 0u64, 0u64, 0u64);
             for sy in y0..y1 {
                 for sx in x0..x1 {
@@ -92,7 +94,9 @@ pub fn shrink_to_fit(bgra: &[u8], w: u32, h: u32, max: u32) -> Option<(u32, u32,
                 }
             }
             let o = ((ty * tw + tx) * 4) as usize;
-            if let (Some(bb), Some(gg), Some(rr)) = (b.checked_div(a), g.checked_div(a), r.checked_div(a)) {
+            if let (Some(bb), Some(gg), Some(rr)) =
+                (b.checked_div(a), g.checked_div(a), r.checked_div(a))
+            {
                 out[o] = bb as u8;
                 out[o + 1] = gg as u8;
                 out[o + 2] = rr as u8;
@@ -146,8 +150,14 @@ mod tests {
     fn wrong_sizes_are_refused() {
         assert!(from_color_and_mask(&[0; 7], None, 2, 1).is_none());
         assert!(from_color_and_mask(&[0; 8], Some(&[0; 4]), 2, 1).is_none());
-        assert!(from_monochrome(&[0; 8], 2, 1).is_none(), "the mask must be twice as tall");
-        assert!(from_color_and_mask(&[], None, u32::MAX, u32::MAX).is_none(), "no overflow on absurd sizes");
+        assert!(
+            from_monochrome(&[0; 8], 2, 1).is_none(),
+            "the mask must be twice as tall"
+        );
+        assert!(
+            from_color_and_mask(&[], None, u32::MAX, u32::MAX).is_none(),
+            "no overflow on absurd sizes"
+        );
         assert!(shrink_to_fit(&[0; 3], 1, 1, 64).is_none());
         assert!(shrink_to_fit(&[], 0, 0, 64).is_none());
     }
@@ -155,13 +165,23 @@ mod tests {
     #[test]
     fn monochrome_planes() {
         // 4 pixels of one row: AND plane then XOR plane
-        let and: Vec<u8> = [255u8, 0, 0, 255].iter().flat_map(|&v| px(v, v, v, 0)).collect();
-        let xor: Vec<u8> = [0u8, 0, 255, 255].iter().flat_map(|&v| px(v, v, v, 0)).collect();
+        let and: Vec<u8> = [255u8, 0, 0, 255]
+            .iter()
+            .flat_map(|&v| px(v, v, v, 0))
+            .collect();
+        let xor: Vec<u8> = [0u8, 0, 255, 255]
+            .iter()
+            .flat_map(|&v| px(v, v, v, 0))
+            .collect();
         let out = from_monochrome(&[and, xor].concat(), 4, 1).unwrap();
         assert_eq!(&out[0..4], &[0, 0, 0, 0], "AND 1, XOR 0: transparent");
         assert_eq!(&out[4..8], &[0, 0, 0, 255], "AND 0, XOR 0: black");
         assert_eq!(&out[8..12], &[255, 255, 255, 255], "AND 0, XOR 1: white");
-        assert_eq!(&out[12..16], &[255, 255, 255, 255], "AND 1, XOR 1: inverted, drawn white");
+        assert_eq!(
+            &out[12..16],
+            &[255, 255, 255, 255],
+            "AND 1, XOR 1: inverted, drawn white"
+        );
     }
 
     #[test]
@@ -176,10 +196,21 @@ mod tests {
 
     #[test]
     fn a_big_picture_shrinks_keeping_the_aspect_and_the_colour() {
-        let src: Vec<u8> = px(10, 20, 30, 255).iter().copied().cycle().take(256 * 256 * 4).collect();
+        let src: Vec<u8> = px(10, 20, 30, 255)
+            .iter()
+            .copied()
+            .cycle()
+            .take(256 * 256 * 4)
+            .collect();
         let (w, h, out) = shrink_to_fit(&src, 256, 256, 64).unwrap();
         assert_eq!((w, h), (64, 64));
-        assert!(out.as_chunks::<4>().0.iter().all(|p| p == &[10, 20, 30, 255]), "a flat picture stays flat");
+        assert!(
+            out.as_chunks::<4>()
+                .0
+                .iter()
+                .all(|p| p == &[10, 20, 30, 255]),
+            "a flat picture stays flat"
+        );
         // not square
         let src = vec![255u8; 200 * 100 * 4];
         let (w, h, out) = shrink_to_fit(&src, 200, 100, 64).unwrap();
@@ -196,7 +227,11 @@ mod tests {
         let src = [px(0, 0, 255, 255), px(0, 255, 0, 0)].concat();
         let (w, h, out) = shrink_to_fit(&src, 2, 1, 1).unwrap();
         assert_eq!((w, h), (1, 1));
-        assert_eq!(&out[0..3], &[0, 0, 255], "the colour is that of the opaque pixel");
+        assert_eq!(
+            &out[0..3],
+            &[0, 0, 255],
+            "the colour is that of the opaque pixel"
+        );
         assert_eq!(out[3], 127, "half the alpha");
     }
 
@@ -204,10 +239,19 @@ mod tests {
     fn to_icon_bitmap_bounds() {
         let b = to_icon_bitmap(vec![255; 128 * 128 * 4], 128, 128).unwrap();
         assert_eq!((b.width, b.height), (64, 64));
-        assert!(to_icon_bitmap(vec![0; 2049 * 4], 2049, 1).is_none(), "beyond the source limit");
+        assert!(
+            to_icon_bitmap(vec![0; 2049 * 4], 2049, 1).is_none(),
+            "beyond the source limit"
+        );
         // an app's one 1024 x 1024 picture, handed over as its tray icon: taken, and shrunk to what the model keeps
-        let big = to_icon_bitmap(vec![200; 1024 * 1024 * 4], 1024, 1024).expect("a 1024 px icon is read");
-        assert!(big.width <= MAX_ICON_PX && big.height <= MAX_ICON_PX && big.width == big.height, "{}x{}", big.width, big.height);
+        let big =
+            to_icon_bitmap(vec![200; 1024 * 1024 * 4], 1024, 1024).expect("a 1024 px icon is read");
+        assert!(
+            big.width <= MAX_ICON_PX && big.height <= MAX_ICON_PX && big.width == big.height,
+            "{}x{}",
+            big.width,
+            big.height
+        );
         assert!(to_icon_bitmap(vec![], 0, 0).is_none());
         assert!(to_icon_bitmap(vec![0; 10], 4, 4).is_none());
     }

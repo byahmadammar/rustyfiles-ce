@@ -31,7 +31,8 @@ fn ext_list(word: &str) -> Option<(bool, &str)> {
     };
     let head = word.get(..4)?;
     let rest = &word[4..];
-    (head.eq_ignore_ascii_case("ext:") && !rest.trim_matches(['.', ',', ';', '=']).is_empty()).then_some((out, rest))
+    (head.eq_ignore_ascii_case("ext:") && !rest.trim_matches(['.', ',', ';', '=']).is_empty())
+        .then_some((out, rest))
 }
 
 pub fn parse(text: &str) -> NameFilter {
@@ -44,7 +45,12 @@ pub fn parse(text: &str) -> NameFilter {
                 // ("ext:=pdf" too: Windows' own search writes its filters with "=")
                 for e in list.trim_start_matches('=').split([',', ';']) {
                     use unicode_normalization::UnicodeNormalization as _;
-                    let e: String = e.trim().trim_start_matches(['*', '.']).nfc().flat_map(char::to_lowercase).collect();
+                    let e: String = e
+                        .trim()
+                        .trim_start_matches(['*', '.'])
+                        .nfc()
+                        .flat_map(char::to_lowercase)
+                        .collect();
                     if !e.is_empty() && !exts.contains(&e) {
                         exts.push(e);
                     }
@@ -53,7 +59,11 @@ pub fn parse(text: &str) -> NameFilter {
             None => name.push(word),
         }
     }
-    NameFilter { name: name.join(" "), exts, not_exts }
+    NameFilter {
+        name: name.join(" "),
+        exts,
+        not_exts,
+    }
 }
 
 impl NameFilter {
@@ -88,22 +98,68 @@ mod tests {
 
     #[test]
     fn ext_words_are_taken_out_of_the_text() {
-        assert_eq!(parse("rapor ext:pdf"), NameFilter { name: "rapor".into(), exts: vec!["pdf".into()], not_exts: vec![] });
-        assert_eq!(parse("ext:.JPG,png;*.gif  yaz tatili"), NameFilter { name: "yaz tatili".into(), exts: vec!["jpg".into(), "png".into(), "gif".into()], not_exts: vec![] });
-        assert_eq!(parse("EXT:=mp4 ext:mov ext:mp4").exts, ["mp4", "mov"], "several words add up, each extension once");
+        assert_eq!(
+            parse("rapor ext:pdf"),
+            NameFilter {
+                name: "rapor".into(),
+                exts: vec!["pdf".into()],
+                not_exts: vec![]
+            }
+        );
+        assert_eq!(
+            parse("ext:.JPG,png;*.gif  yaz tatili"),
+            NameFilter {
+                name: "yaz tatili".into(),
+                exts: vec!["jpg".into(), "png".into(), "gif".into()],
+                not_exts: vec![]
+            }
+        );
+        assert_eq!(
+            parse("EXT:=mp4 ext:mov ext:mp4").exts,
+            ["mp4", "mov"],
+            "several words add up, each extension once"
+        );
         // nothing to take out
-        assert_eq!(parse("  my text.txt "), NameFilter { name: "my text.txt".into(), exts: vec![], not_exts: vec![] });
-        assert_eq!(parse("ext:"), NameFilter { name: "ext:".into(), exts: vec![], not_exts: vec![] }, "still being typed: a name");
+        assert_eq!(
+            parse("  my text.txt "),
+            NameFilter {
+                name: "my text.txt".into(),
+                exts: vec![],
+                not_exts: vec![]
+            }
+        );
+        assert_eq!(
+            parse("ext:"),
+            NameFilter {
+                name: "ext:".into(),
+                exts: vec![],
+                not_exts: vec![]
+            },
+            "still being typed: a name"
+        );
         assert_eq!(parse("next:pdf").exts, Vec::<String>::new());
-        assert!(has_ext_word("a ext:pdf") && !has_ext_word("a.ext b") && !has_ext_word("ext:") && !has_ext_word("ext:."));
+        assert!(
+            has_ext_word("a ext:pdf")
+                && !has_ext_word("a.ext b")
+                && !has_ext_word("ext:")
+                && !has_ext_word("ext:.")
+        );
     }
 
     #[test]
     fn the_extension_of_a_name_is_compared_without_case() {
         let f = parse("ext:pdf,jpeg");
         assert!(f.ext_ok("Rapor.PDF") && f.ext_ok("a.b.Jpeg"));
-        assert!(!f.ext_ok("rapor.pdf.txt") && !f.ext_ok("pdf") && !f.ext_ok(".pdf") && !f.ext_ok("rapor.pd"));
-        assert!(parse("rapor").ext_ok("anything"), "no extension asked for: any");
+        assert!(
+            !f.ext_ok("rapor.pdf.txt")
+                && !f.ext_ok("pdf")
+                && !f.ext_ok(".pdf")
+                && !f.ext_ok("rapor.pd")
+        );
+        assert!(
+            parse("rapor").ext_ok("anything"),
+            "no extension asked for: any"
+        );
         let tr = parse("ext:İŞ");
         assert!(tr.ext_ok("a.i̇ş"));
     }
@@ -112,10 +168,20 @@ mod tests {
     #[test]
     fn a_minus_ext_word_leaves_those_extensions_out() {
         let f = parse("-ext:lnk,url");
-        assert_eq!(f, NameFilter { name: String::new(), exts: vec![], not_exts: vec!["lnk".into(), "url".into()] });
+        assert_eq!(
+            f,
+            NameFilter {
+                name: String::new(),
+                exts: vec![],
+                not_exts: vec!["lnk".into(), "url".into()]
+            }
+        );
         assert!(has_ext_word("-ext:lnk") && !has_ext_word("-ext:") && !has_ext_word("-lnk"));
         assert!(!f.ext_ok("Chrome.LNK") && !f.ext_ok("site.url"));
-        assert!(f.ext_ok("rapor.pdf") && f.ext_ok("README") && f.ext_ok(".lnk"), "anything else stays, a name with no extension too");
+        assert!(
+            f.ext_ok("rapor.pdf") && f.ext_ok("README") && f.ext_ok(".lnk"),
+            "anything else stays, a name with no extension too"
+        );
         // with a list asked for and a name part
         let g = parse("rapor ext:pdf,docx -ext:docx");
         assert_eq!(g.name, "rapor");

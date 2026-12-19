@@ -110,13 +110,15 @@ fn answered_in_time(
     late: impl FnOnce(String) + Send + 'static,
 ) -> anyhow::Result<Option<Result<(), String>>> {
     let (tx, rx) = std::sync::mpsc::channel::<Result<(), String>>();
-    std::thread::Builder::new().name("rf-activate-app".into()).spawn(move || {
-        let answer = job();
-        // (the receiver is gone once the wait is over: then the send fails and the answer comes back inside the error)
-        if let Err(std::sync::mpsc::SendError(Err(e))) = tx.send(answer) {
-            late(e);
-        }
-    })?;
+    std::thread::Builder::new()
+        .name("rf-activate-app".into())
+        .spawn(move || {
+            let answer = job();
+            // (the receiver is gone once the wait is over: then the send fails and the answer comes back inside the error)
+            if let Err(std::sync::mpsc::SendError(Err(e))) = tx.send(answer) {
+                late(e);
+            }
+        })?;
     Ok(rx.recv_timeout(wait).ok())
 }
 
@@ -144,9 +146,15 @@ pub fn packaged_with(aumid: &str, args: &str, late: Late) -> anyhow::Result<()> 
             if late == Late::Shell {
                 // (shell calls from a thread of ours go through the one shell thread, see `sta::call`)
                 let target = format!("shell:AppsFolder\\{id_for_late}");
-                match crate::sta::call(Duration::from_secs(15), move || crate::shellfolder::open(&target)) {
-                    Some(Ok(())) => log::info!("activate: {id_for_late} started by the shell after the activation failed"),
-                    Some(Err(e)) => log::warn!("activate: the shell could not start {id_for_late} either: {e:#}"),
+                match crate::sta::call(Duration::from_secs(15), move || {
+                    crate::shellfolder::open(&target)
+                }) {
+                    Some(Ok(())) => log::info!(
+                        "activate: {id_for_late} started by the shell after the activation failed"
+                    ),
+                    Some(Err(e)) => log::warn!(
+                        "activate: the shell could not start {id_for_late} either: {e:#}"
+                    ),
                     None => log::warn!("activate: the shell did not answer for {id_for_late}"),
                 }
             }
@@ -160,18 +168,38 @@ pub fn packaged_with(aumid: &str, args: &str, late: Late) -> anyhow::Result<()> 
 
 /// One try: the manager made the given way, then the activation.
 fn try_once(ctx: Ctx, aumid: &str, args: &str) -> Result<(), Fail> {
-    use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CLSCTX_LOCAL_SERVER, CoCreateInstance};
-    use windows::Win32::UI::Shell::{AO_NONE, ApplicationActivationManager, IApplicationActivationManager};
+    use windows::Win32::System::Com::{
+        CLSCTX_INPROC_SERVER, CLSCTX_LOCAL_SERVER, CoCreateInstance,
+    };
+    use windows::Win32::UI::Shell::{
+        AO_NONE, ApplicationActivationManager, IApplicationActivationManager,
+    };
     ensure_com();
     let id = wide(aumid);
     let arguments = wide(args);
-    let arguments = if args.is_empty() { PCWSTR::null() } else { PCWSTR(arguments.as_ptr()) };
+    let arguments = if args.is_empty() {
+        PCWSTR::null()
+    } else {
+        PCWSTR(arguments.as_ptr())
+    };
     let clsctx = match ctx {
         Ctx::LocalServer => CLSCTX_LOCAL_SERVER,
         Ctx::InProcess => CLSCTX_INPROC_SERVER,
     };
-    let manager = unsafe { CoCreateInstance::<_, IApplicationActivationManager>(&ApplicationActivationManager, None, clsctx) }.map_err(|e| Fail::Create(e.to_string()))?;
-    unsafe { manager.ActivateApplication(PCWSTR(id.as_ptr()), arguments, AO_NONE) }.map(|_| ()).map_err(|e| Fail::Activate { code: e.code().0, text: e.to_string() })
+    let manager = unsafe {
+        CoCreateInstance::<_, IApplicationActivationManager>(
+            &ApplicationActivationManager,
+            None,
+            clsctx,
+        )
+    }
+    .map_err(|e| Fail::Create(e.to_string()))?;
+    unsafe { manager.ActivateApplication(PCWSTR(id.as_ptr()), arguments, AO_NONE) }
+        .map(|_| ())
+        .map_err(|e| Fail::Activate {
+            code: e.code().0,
+            text: e.to_string(),
+        })
 }
 
 #[cfg(test)]
@@ -182,8 +210,15 @@ mod tests {
     #[test]
     fn an_activation_that_does_not_answer_is_taken_as_started_and_an_error_in_time_is_an_error() {
         assert_eq!(activation_outcome(Some(Ok(()))), Ok(()));
-        assert_eq!(activation_outcome(Some(Err("activation: no such app".into()))), Err("activation: no such app".into()));
-        assert_eq!(activation_outcome(None), Ok(()), "with no Explorer the call starts the app and stays out");
+        assert_eq!(
+            activation_outcome(Some(Err("activation: no such app".into()))),
+            Err("activation: no such app".into())
+        );
+        assert_eq!(
+            activation_outcome(None),
+            Ok(()),
+            "with no Explorer the call starts the app and stays out"
+        );
     }
 
     /// An id that is no app: Windows' activation manager answers with an error, and it comes back as one. Starts nothing. Asked
@@ -191,7 +226,9 @@ mod tests {
     /// by design (that rule has its own test above).
     #[test]
     fn an_id_that_is_no_app_comes_back_as_an_error() {
-        let r = run_contexts(|ctx| try_once(ctx, "rustyfiles.test.NoSuchPackage_0000000000000!App", ""));
+        let r = run_contexts(|ctx| {
+            try_once(ctx, "rustyfiles.test.NoSuchPackage_0000000000000!App", "")
+        });
         let e = r.expect_err("nothing is installed under this id");
         assert!(e.starts_with("activation:"), "{e}");
     }
@@ -209,7 +246,11 @@ mod tests {
             },
             |_| {},
         );
-        assert!(t.elapsed() < Duration::from_secs(2), "the caller was held for {:?}", t.elapsed());
+        assert!(
+            t.elapsed() < Duration::from_secs(2),
+            "the caller was held for {:?}",
+            t.elapsed()
+        );
         assert_eq!(r.unwrap(), None, "silence");
         let _ = park_tx.send(());
     }
@@ -217,11 +258,18 @@ mod tests {
     #[test]
     fn an_error_in_time_reaches_the_caller_and_is_not_also_handed_to_the_late_step() {
         let (late_tx, late_rx) = std::sync::mpsc::channel::<String>();
-        let r = answered_in_time(Duration::from_secs(5), || Err("activation: no such app".into()), move |e| {
-            let _ = late_tx.send(e);
-        });
+        let r = answered_in_time(
+            Duration::from_secs(5),
+            || Err("activation: no such app".into()),
+            move |e| {
+                let _ = late_tx.send(e);
+            },
+        );
         assert_eq!(r.unwrap(), Some(Err("activation: no such app".into())));
-        assert!(late_rx.recv_timeout(Duration::from_millis(200)).is_err(), "the caller already has this error");
+        assert!(
+            late_rx.recv_timeout(Duration::from_millis(200)).is_err(),
+            "the caller already has this error"
+        );
     }
 
     #[test]
@@ -237,8 +285,15 @@ mod tests {
                 let _ = late_tx.send(e);
             },
         );
-        assert_eq!(r.unwrap(), None, "the caller was told 'started' after the wait");
-        assert_eq!(late_rx.recv_timeout(Duration::from_secs(3)).unwrap(), "activation: the app crashed while starting");
+        assert_eq!(
+            r.unwrap(),
+            None,
+            "the caller was told 'started' after the wait"
+        );
+        assert_eq!(
+            late_rx.recv_timeout(Duration::from_secs(3)).unwrap(),
+            "activation: the app crashed while starting"
+        );
     }
 
     #[test]
@@ -264,7 +319,10 @@ mod tests {
         let mut tried = Vec::new();
         let r = run_contexts(|c| {
             tried.push(c);
-            Err(Fail::Activate { code: 0x8007_0490_u32 as i32, text: "element not found".into() })
+            Err(Fail::Activate {
+                code: 0x8007_0490_u32 as i32,
+                text: "element not found".into(),
+            })
         });
         assert_eq!(r, Err("activation: element not found".into()));
         assert_eq!(tried, vec![Ctx::LocalServer]);
@@ -286,7 +344,10 @@ mod tests {
         let r = run_contexts(|c| {
             tried.push(c);
             match c {
-                Ctx::LocalServer => Err(Fail::Activate { code: 0x8007_06BA_u32 as i32, text: "the RPC server is unavailable".into() }),
+                Ctx::LocalServer => Err(Fail::Activate {
+                    code: 0x8007_06BA_u32 as i32,
+                    text: "the RPC server is unavailable".into(),
+                }),
                 Ctx::InProcess => Ok(()),
             }
         });
@@ -303,7 +364,14 @@ mod tests {
 
     #[test]
     fn only_the_servers_own_trouble_counts_as_trouble() {
-        for code in [0x8004_0154_u32, 0x8008_0005, 0x8007_06BA, 0x8007_06BE, 0x8001_0007, 0x8001_0108] {
+        for code in [
+            0x8004_0154_u32,
+            0x8008_0005,
+            0x8007_06BA,
+            0x8007_06BE,
+            0x8001_0007,
+            0x8001_0108,
+        ] {
             assert!(server_trouble(code as i32), "{code:#x}");
         }
         for code in [0x8007_0490_u32, 0x8007_0057, 0x8007_0005, 0x8007_0002] {

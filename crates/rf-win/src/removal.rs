@@ -30,18 +30,19 @@ use std::time::{Duration, Instant};
 use parking_lot::Mutex;
 use windows::Win32::Foundation::{CloseHandle, HANDLE, HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::Storage::FileSystem::{
-    CreateFileW, FILE_FLAG_BACKUP_SEMANTICS, FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, GetDriveTypeW,
-    GetLogicalDrives, OPEN_EXISTING,
+    CreateFileW, FILE_FLAG_BACKUP_SEMANTICS, FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE,
+    GetDriveTypeW, GetLogicalDrives, OPEN_EXISTING,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DBT_CUSTOMEVENT, DBT_DEVICEARRIVAL, DBT_DEVICEQUERYREMOVE, DBT_DEVICEQUERYREMOVEFAILED,
-    DBT_DEVICEREMOVECOMPLETE, DBT_DEVICEREMOVEPENDING, DBT_DEVTYP_HANDLE, DEV_BROADCAST_HANDLE, DEV_BROADCAST_HDR,
-    DEVICE_NOTIFY_WINDOW_HANDLE, DefWindowProcW, DispatchMessageW, GUID_IO_VOLUME_DISMOUNT, GUID_IO_VOLUME_DISMOUNT_FAILED,
-    GUID_IO_VOLUME_LOCK, GUID_IO_VOLUME_LOCK_FAILED, GUID_IO_VOLUME_MOUNT, GUID_IO_VOLUME_UNLOCK, GetMessageW, HDEVNOTIFY, MSG,
-    RegisterClassW, RegisterDeviceNotificationW,
-    SetTimer, TranslateMessage, UnregisterDeviceNotification, WM_DEVICECHANGE, WM_TIMER, WNDCLASSW, WS_EX_TOOLWINDOW,
-    WS_POPUP,
+    CreateWindowExW, DBT_CUSTOMEVENT, DBT_DEVICEARRIVAL, DBT_DEVICEQUERYREMOVE,
+    DBT_DEVICEQUERYREMOVEFAILED, DBT_DEVICEREMOVECOMPLETE, DBT_DEVICEREMOVEPENDING,
+    DBT_DEVTYP_HANDLE, DEV_BROADCAST_HANDLE, DEV_BROADCAST_HDR, DEVICE_NOTIFY_WINDOW_HANDLE,
+    DefWindowProcW, DispatchMessageW, GUID_IO_VOLUME_DISMOUNT, GUID_IO_VOLUME_DISMOUNT_FAILED,
+    GUID_IO_VOLUME_LOCK, GUID_IO_VOLUME_LOCK_FAILED, GUID_IO_VOLUME_MOUNT, GUID_IO_VOLUME_UNLOCK,
+    GetMessageW, HDEVNOTIFY, MSG, RegisterClassW, RegisterDeviceNotificationW, SetTimer,
+    TranslateMessage, UnregisterDeviceNotification, WM_DEVICECHANGE, WM_TIMER, WNDCLASSW,
+    WS_EX_TOOLWINDOW, WS_POPUP,
 };
 use windows::core::{PCWSTR, w};
 
@@ -89,7 +90,9 @@ pub fn start(on_query_remove: impl Fn(char, Sender<()>) + Send + 'static) {
 }
 
 /// [`start`], with a receiver that gets a message once the drives are registered.
-fn start_inner(on_query_remove: impl Fn(char, Sender<()>) + Send + 'static) -> Option<std::sync::mpsc::Receiver<()>> {
+fn start_inner(
+    on_query_remove: impl Fn(char, Sender<()>) + Send + 'static,
+) -> Option<std::sync::mpsc::Receiver<()>> {
     let cb = CALLBACK.get_or_init(|| Mutex::new(None));
     {
         let mut c = cb.lock();
@@ -99,30 +102,54 @@ fn start_inner(on_query_remove: impl Fn(char, Sender<()>) + Send + 'static) -> O
         *c = Some(Box::new(on_query_remove));
     }
     let (tx, rx) = std::sync::mpsc::channel::<()>();
-    let _ = std::thread::Builder::new().name("rf-removal".into()).spawn(move || unsafe {
-        let hinst = GetModuleHandleW(None).unwrap_or_default();
-        let class = w!("rustyfiles.DeviceRemoval");
-        let wc = WNDCLASSW { lpfnWndProc: Some(wndproc), hInstance: hinst.into(), lpszClassName: class, ..Default::default() };
-        RegisterClassW(&wc);
-        // A hidden top-level window (not message-only): volume arrival broadcasts only reach those.
-        let hwnd = CreateWindowExW(WS_EX_TOOLWINDOW, class, w!(""), WS_POPUP, 0, 0, 0, 0, None, None, Some(hinst.into()), None)
+    let _ = std::thread::Builder::new()
+        .name("rf-removal".into())
+        .spawn(move || unsafe {
+            let hinst = GetModuleHandleW(None).unwrap_or_default();
+            let class = w!("rustyfiles.DeviceRemoval");
+            let wc = WNDCLASSW {
+                lpfnWndProc: Some(wndproc),
+                hInstance: hinst.into(),
+                lpszClassName: class,
+                ..Default::default()
+            };
+            RegisterClassW(&wc);
+            // A hidden top-level window (not message-only): volume arrival broadcasts only reach those.
+            let hwnd = CreateWindowExW(
+                WS_EX_TOOLWINDOW,
+                class,
+                w!(""),
+                WS_POPUP,
+                0,
+                0,
+                0,
+                0,
+                None,
+                None,
+                Some(hinst.into()),
+                None,
+            )
             .unwrap_or_default();
-        state().lock().hwnd = hwnd.0 as isize;
-        sync(hwnd);
-        let _ = tx.send(());
-        // fallback for drives that appear without a broadcast (and expired grace periods)
-        SetTimer(Some(hwnd), 1, 3000, None);
-        let mut msg = MSG::default();
-        while GetMessageW(&mut msg, None, 0, 0).as_bool() {
-            let _ = TranslateMessage(&msg);
-            DispatchMessageW(&msg);
-        }
-    });
+            state().lock().hwnd = hwnd.0 as isize;
+            sync(hwnd);
+            let _ = tx.send(());
+            // fallback for drives that appear without a broadcast (and expired grace periods)
+            SetTimer(Some(hwnd), 1, 3000, None);
+            let mut msg = MSG::default();
+            while GetMessageW(&mut msg, None, 0, 0).as_bool() {
+                let _ = TranslateMessage(&msg);
+                DispatchMessageW(&msg);
+            }
+        });
     Some(rx)
 }
 
 fn system_drive() -> char {
-    std::env::var("SystemDrive").ok().and_then(|s| s.chars().next()).unwrap_or('C').to_ascii_uppercase()
+    std::env::var("SystemDrive")
+        .ok()
+        .and_then(|s| s.chars().next())
+        .unwrap_or('C')
+        .to_ascii_uppercase()
 }
 
 /// Registers new volumes, forgets vanished ones.
@@ -130,9 +157,15 @@ fn sync(hwnd: HWND) {
     let mask = unsafe { GetLogicalDrives() };
     let sys = system_drive();
     let mut st = state().lock();
-    st.released.retain(|l, t| t.elapsed() < RELEASE_GRACE && mask & (1 << (*l as u8 - b'A')) != 0);
+    st.released
+        .retain(|l, t| t.elapsed() < RELEASE_GRACE && mask & (1 << (*l as u8 - b'A')) != 0);
     st.refused.retain(|l| mask & (1 << (*l as u8 - b'A')) != 0);
-    let gone: Vec<char> = st.regs.keys().copied().filter(|l| mask & (1 << (*l as u8 - b'A')) == 0).collect();
+    let gone: Vec<char> = st
+        .regs
+        .keys()
+        .copied()
+        .filter(|l| mask & (1 << (*l as u8 - b'A')) == 0)
+        .collect();
     for l in gone {
         if let Some(r) = st.regs.remove(&l) {
             unregister(r);
@@ -140,7 +173,12 @@ fn sync(hwnd: HWND) {
     }
     for i in 0..26u8 {
         let l = (b'A' + i) as char;
-        if mask & (1 << i) == 0 || l == sys || st.regs.contains_key(&l) || st.released.contains_key(&l) || st.refused.contains(&l) {
+        if mask & (1 << i) == 0
+            || l == sys
+            || st.regs.contains_key(&l)
+            || st.released.contains_key(&l)
+            || st.refused.contains(&l)
+        {
             continue;
         }
         match register(hwnd, l) {
@@ -183,8 +221,15 @@ fn register(hwnd: HWND, letter: char) -> Result<Option<Reg>, ()> {
             dbch_handle: h,
             ..Default::default()
         };
-        match RegisterDeviceNotificationW(HANDLE(hwnd.0), &mut filter as *mut _ as *const _, DEVICE_NOTIFY_WINDOW_HANDLE) {
-            Ok(n) => Ok(Some(Reg { handle: h.0 as isize, notify: n.0 as isize })),
+        match RegisterDeviceNotificationW(
+            HANDLE(hwnd.0),
+            &mut filter as *mut _ as *const _,
+            DEVICE_NOTIFY_WINDOW_HANDLE,
+        ) {
+            Ok(n) => Ok(Some(Reg {
+                handle: h.0 as isize,
+                notify: n.0 as isize,
+            })),
             Err(e) => {
                 log::info!("{letter}: can't watch for removal ({e}), not trying again");
                 let _ = CloseHandle(h);
@@ -202,7 +247,12 @@ fn unregister(r: Reg) {
 }
 
 fn letter_for(handle: isize, notify: isize) -> Option<char> {
-    state().lock().regs.iter().find(|(_, r)| r.handle == handle || r.notify == notify).map(|(l, _)| *l)
+    state()
+        .lock()
+        .regs
+        .iter()
+        .find(|(_, r)| r.handle == handle || r.notify == notify)
+        .map(|(l, _)| *l)
 }
 
 unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
@@ -281,7 +331,11 @@ fn volume_word(guid: u128) -> Option<VolumeWord> {
     let is = |g: windows::core::GUID| g.to_u128() == guid;
     if is(GUID_IO_VOLUME_LOCK) || is(GUID_IO_VOLUME_DISMOUNT) {
         Some(VolumeWord::GetOutOfTheWay)
-    } else if is(GUID_IO_VOLUME_LOCK_FAILED) || is(GUID_IO_VOLUME_DISMOUNT_FAILED) || is(GUID_IO_VOLUME_UNLOCK) || is(GUID_IO_VOLUME_MOUNT) {
+    } else if is(GUID_IO_VOLUME_LOCK_FAILED)
+        || is(GUID_IO_VOLUME_DISMOUNT_FAILED)
+        || is(GUID_IO_VOLUME_UNLOCK)
+        || is(GUID_IO_VOLUME_MOUNT)
+    {
         Some(VolumeWord::ItStays)
     } else {
         None
@@ -300,7 +354,10 @@ fn let_go(letter: char) {
         st.released.insert(letter, Instant::now());
     }
     let (tx, rx) = std::sync::mpsc::channel();
-    if let Some(cb) = CALLBACK.get().and_then(|c| c.lock().as_ref().map(|f| f as *const OnQuery)) {
+    if let Some(cb) = CALLBACK
+        .get()
+        .and_then(|c| c.lock().as_ref().map(|f| f as *const OnQuery))
+    {
         // SAFETY: the callback is never replaced or dropped once set
         unsafe { (*cb)(letter, tx) };
         if rx.recv_timeout(APP_WAIT).is_ok() {
@@ -325,10 +382,23 @@ mod tests {
     /// it watched again; the other notices of a volume change nothing.
     #[test]
     fn a_lock_or_dismount_means_out_of_the_way_and_their_failure_means_it_stays() {
-        use windows::Win32::UI::WindowsAndMessaging::{GUID_IO_VOLUME_CHANGE, GUID_IO_VOLUME_NAME_CHANGE};
-        assert_eq!(volume_word(GUID_IO_VOLUME_LOCK.to_u128()), Some(VolumeWord::GetOutOfTheWay));
-        assert_eq!(volume_word(GUID_IO_VOLUME_DISMOUNT.to_u128()), Some(VolumeWord::GetOutOfTheWay));
-        for g in [GUID_IO_VOLUME_LOCK_FAILED, GUID_IO_VOLUME_DISMOUNT_FAILED, GUID_IO_VOLUME_UNLOCK, GUID_IO_VOLUME_MOUNT] {
+        use windows::Win32::UI::WindowsAndMessaging::{
+            GUID_IO_VOLUME_CHANGE, GUID_IO_VOLUME_NAME_CHANGE,
+        };
+        assert_eq!(
+            volume_word(GUID_IO_VOLUME_LOCK.to_u128()),
+            Some(VolumeWord::GetOutOfTheWay)
+        );
+        assert_eq!(
+            volume_word(GUID_IO_VOLUME_DISMOUNT.to_u128()),
+            Some(VolumeWord::GetOutOfTheWay)
+        );
+        for g in [
+            GUID_IO_VOLUME_LOCK_FAILED,
+            GUID_IO_VOLUME_DISMOUNT_FAILED,
+            GUID_IO_VOLUME_UNLOCK,
+            GUID_IO_VOLUME_MOUNT,
+        ] {
             assert_eq!(volume_word(g.to_u128()), Some(VolumeWord::ItStays));
         }
         assert_eq!(volume_word(GUID_IO_VOLUME_CHANGE.to_u128()), None);
@@ -367,15 +437,33 @@ mod tests {
         };
         let hwnd = HWND(hwnd as *mut _);
         let r = unsafe {
-            SendMessageW(hwnd, WM_DEVICECHANGE, Some(WPARAM(DBT_DEVICEQUERYREMOVE as usize)), Some(LPARAM(&mut msg as *mut _ as isize)))
+            SendMessageW(
+                hwnd,
+                WM_DEVICECHANGE,
+                Some(WPARAM(DBT_DEVICEQUERYREMOVE as usize)),
+                Some(LPARAM(&mut msg as *mut _ as isize)),
+            )
         };
         assert_eq!(r.0, 1, "removal allowed");
-        assert_eq!(seen_rx.recv_timeout(Duration::from_secs(1)).unwrap(), letter);
+        assert_eq!(
+            seen_rx.recv_timeout(Duration::from_secs(1)).unwrap(),
+            letter
+        );
         assert!(!registered().contains(&letter), "handle released");
         // the periodic sync must not grab it again while the removal is pending
         unsafe { SendMessageW(hwnd, WM_TIMER, Some(WPARAM(1)), Some(LPARAM(0))) };
         assert!(!registered().contains(&letter));
-        unsafe { SendMessageW(hwnd, WM_DEVICECHANGE, Some(WPARAM(DBT_DEVICEQUERYREMOVEFAILED as usize)), Some(LPARAM(&mut msg as *mut _ as isize))) };
-        assert!(registered().contains(&letter), "watched again after a failed removal");
+        unsafe {
+            SendMessageW(
+                hwnd,
+                WM_DEVICECHANGE,
+                Some(WPARAM(DBT_DEVICEQUERYREMOVEFAILED as usize)),
+                Some(LPARAM(&mut msg as *mut _ as isize)),
+            )
+        };
+        assert!(
+            registered().contains(&letter),
+            "watched again after a failed removal"
+        );
     }
 }

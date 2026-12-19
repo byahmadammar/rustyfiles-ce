@@ -54,7 +54,12 @@ impl DestList {
 
 /// UTF-16LE bytes (an odd last byte is ignored) as text.
 pub(super) fn utf16_le(raw: &[u8]) -> String {
-    let units: Vec<u16> = raw.as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes(*c)).collect();
+    let units: Vec<u16> = raw
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|c| u16::from_le_bytes(*c))
+        .collect();
     String::from_utf16_lossy(&units)
 }
 
@@ -82,11 +87,18 @@ pub fn parse(bytes: &[u8]) -> Option<DestList> {
     let mut entries = Vec::new();
     let mut at = 32usize;
     for _ in 0..(declared as usize).min(cap) {
-        let Some(e) = entry(bytes, at, version) else { break };
+        let Some(e) = entry(bytes, at, version) else {
+            break;
+        };
         at = e.1;
         entries.push(e.0);
     }
-    Some(DestList { version, declared_entries: declared, declared_pinned, entries })
+    Some(DestList {
+        version,
+        declared_entries: declared,
+        declared_pinned,
+        entries,
+    })
 }
 
 /// One entry at `at`, and where the next one starts.
@@ -94,7 +106,11 @@ fn entry(b: &[u8], at: usize, version: u32) -> Option<(DestEntry, usize)> {
     let number = u32_at(b, at + 88)?;
     let last_used = u64_at(b, at + 100)?;
     let pin_raw = u32_at(b, at + 108)? as i32;
-    let (uses, len_at, path_at) = if version == 1 { (0, at + 112, at + 114) } else { (u32_at(b, at + 116)?, at + 128, at + 130) };
+    let (uses, len_at, path_at) = if version == 1 {
+        (0, at + 112, at + 114)
+    } else {
+        (u32_at(b, at + 116)?, at + 128, at + 130)
+    };
     let chars = u16_at(b, len_at)? as usize;
     let raw = b.get(path_at..path_at + chars * 2)?;
     let path = utf16_le(raw);
@@ -111,7 +127,16 @@ fn entry(b: &[u8], at: usize, version: u32) -> Option<(DestEntry, usize)> {
         // the size field is not required of the last entry (a stream cut exactly at its path is still read)
         end.min(b.len())
     };
-    Some((DestEntry { number, pin: (pin_raw >= 0).then_some(pin_raw as u32), last_used, uses, path }, next))
+    Some((
+        DestEntry {
+            number,
+            pin: (pin_raw >= 0).then_some(pin_raw as u32),
+            last_used,
+            uses,
+            path,
+        },
+        next,
+    ))
 }
 
 /// Builds a `DestList` stream (for tests, here and elsewhere): the inverse of [`parse`], by the layout above.
@@ -165,7 +190,13 @@ mod tests {
     use super::*;
 
     fn e(number: u32, pin: Option<u32>, last_used: u64, path: &str) -> DestEntry {
-        DestEntry { number, pin, last_used, uses: number * 3, path: path.into() }
+        DestEntry {
+            number,
+            pin,
+            last_used,
+            uses: number * 3,
+            path: path.into(),
+        }
     }
 
     fn sample() -> Vec<DestEntry> {
@@ -182,16 +213,30 @@ mod tests {
     fn a_windows_10_list_round_trips_with_its_pins_in_order_and_the_rest_newest_first() {
         let d = parse(&build(3, &sample())).unwrap();
         assert_eq!((d.version, d.declared_pinned, d.entries.len()), (3, 2, 5));
-        assert_eq!(d.entries[2], sample()[2], "every field survives, the non-ASCII path too");
-        assert_eq!(d.pinned().iter().map(|e| e.number).collect::<Vec<_>>(), vec![1, 2], "pin 0 before pin 1, not file order");
-        assert_eq!(d.recent().iter().map(|e| e.number).collect::<Vec<_>>(), vec![9, 7, 5]);
+        assert_eq!(
+            d.entries[2],
+            sample()[2],
+            "every field survives, the non-ASCII path too"
+        );
+        assert_eq!(
+            d.pinned().iter().map(|e| e.number).collect::<Vec<_>>(),
+            vec![1, 2],
+            "pin 0 before pin 1, not file order"
+        );
+        assert_eq!(
+            d.recent().iter().map(|e| e.number).collect::<Vec<_>>(),
+            vec![9, 7, 5]
+        );
     }
 
     #[test]
     fn an_entry_with_an_extra_block_after_its_path_does_not_swallow_the_next_entries() {
         let rows = sample();
         let d = parse(&build_with_extra(6, &rows, &[2988, 0, 40, 0, 7])).unwrap();
-        assert_eq!(d.entries, rows, "all five entries, with the block sizes 2988, 40 and 7 skipped");
+        assert_eq!(
+            d.entries, rows,
+            "all five entries, with the block sizes 2988, 40 and 7 skipped"
+        );
         // a block that claims more than the stream holds ends the list there
         let mut b = build_with_extra(6, &rows[..1], &[10]);
         let at = 32 + 130 + rows[0].path.encode_utf16().count() * 2;

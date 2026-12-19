@@ -110,7 +110,10 @@ enum Shortcut {
 impl Shortcut {
     /// Whether the app may be dragged out of the panel as a file (the pointer says so before the copy is ready).
     fn may_leave(&self) -> bool {
-        matches!(self, Shortcut::Found(_) | Shortcut::Copying | Shortcut::Ready(_))
+        matches!(
+            self,
+            Shortcut::Found(_) | Shortcut::Copying | Shortcut::Ready(_)
+        )
     }
 }
 
@@ -191,7 +194,11 @@ fn primary_down() -> bool {
     use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_SWAPBUTTON};
     unsafe {
         // (GetAsyncKeyState reads the PHYSICAL buttons: with the buttons swapped the one under the index finger is the right one)
-        let vk = if GetSystemMetrics(SM_SWAPBUTTON) != 0 { VK_RBUTTON } else { VK_LBUTTON };
+        let vk = if GetSystemMetrics(SM_SWAPBUTTON) != 0 {
+            VK_RBUTTON
+        } else {
+            VK_LBUTTON
+        };
         (GetAsyncKeyState(i32::from(vk.0)) as u16 & 0x8000) != 0
     }
 }
@@ -214,7 +221,9 @@ fn window_rect(hwnd: isize) -> Option<rf_win::dock::layout::Rect> {
     use windows::Win32::UI::WindowsAndMessaging::GetWindowRect;
     let mut r = RECT::default();
     unsafe { GetWindowRect(HWND(hwnd as *mut _), &mut r).ok()? };
-    Some(rf_win::dock::layout::Rect::new(r.left, r.top, r.right, r.bottom))
+    Some(rf_win::dock::layout::Rect::new(
+        r.left, r.top, r.right, r.bottom,
+    ))
 }
 
 /// The top-level window at a screen point (device px), if any.
@@ -227,7 +236,11 @@ fn window_at(at: Option<(i32, i32)>) -> Option<isize> {
         return None;
     }
     let root = unsafe { GetAncestor(hwnd, GA_ROOT) };
-    Some(if root.0.is_null() { hwnd.0 as isize } else { root.0 as isize })
+    Some(if root.0.is_null() {
+        hwnd.0 as isize
+    } else {
+        root.0 as isize
+    })
 }
 
 /// Whether a screen point is on the dock's middle island: inside its glass and the window there is the island's own.
@@ -235,7 +248,8 @@ fn on_island(at: Option<(i32, i32)>, cx: &App) -> bool {
     // (the middle island of any monitor's dock)
     host::dock_monitors(cx).into_iter().any(|(mon, _)| {
         let island = host::island_window_on(mon, Kind::Middle, cx).map(|(_, h)| h);
-        rules::dropped_on_island(at, host::visible_glass_rect_on(mon, Kind::Middle, cx)) && rules::is_island_window(window_at(at), island)
+        rules::dropped_on_island(at, host::visible_glass_rect_on(mon, Kind::Middle, cx))
+            && rules::is_island_window(window_at(at), island)
     })
 }
 
@@ -279,19 +293,27 @@ impl StartView {
 
     /// Where tile `local` of the page is drawn while a tile is held, in cells (it slides).
     pub(super) fn slide_cell(&self, local: usize, now_ms: u64) -> (f32, f32) {
-        self.drag.carry.as_ref().map_or((0.0, 0.0), |c| c.slides.pos(local, now_ms))
+        self.drag
+            .carry
+            .as_ref()
+            .map_or((0.0, 0.0), |c| c.slides.pos(local, now_ms))
     }
 
     /// Whether the tiles are still sliding (another frame is wanted).
     pub(super) fn sliding(&self, now_ms: u64) -> bool {
-        self.drag.carry.as_ref().is_some_and(|c| !c.slides.settled(now_ms))
+        self.drag
+            .carry
+            .as_ref()
+            .is_some_and(|c| !c.slides.settled(now_ms))
     }
 
     /// The cell the held tile would land in, in cells: the empty place in the grid.
     pub(super) fn landing_cell(&self) -> Option<(f32, f32)> {
         let c = self.drag.carry.as_ref()?;
         let from = rules::local_slot(c.picked.slot()?, c.first, c.count)?;
-        let over = c.over.map(|s| rules::clamped_local_slot(s, c.first, c.count));
+        let over = c
+            .over
+            .map(|s| rules::clamped_local_slot(s, c.first, c.count));
         let cell = *rules::cells_while_held(c.count, from, over).get(from)?;
         Some(((cell % page::COLS) as f32, (cell / page::COLS) as f32))
     }
@@ -307,20 +329,38 @@ impl StartView {
         let b = self.drag.grid.get()?;
         let (first, count) = self.page_tiles();
         let local = rules::local_slot(slot, first, count)?;
-        Some(point(b.origin.x + px(CELL_W * (local % page::COLS) as f32), b.origin.y + px(page::TILE_H * (local / page::COLS) as f32)))
+        Some(point(
+            b.origin.x + px(CELL_W * (local % page::COLS) as f32),
+            b.origin.y + px(page::TILE_H * (local / page::COLS) as f32),
+        ))
     }
 
     fn grid_box(&self) -> Option<Grid> {
         let b = self.drag.grid.get()?;
         let (first, count) = self.page_tiles();
-        Some(Grid { origin: (f32::from(b.origin.x), f32::from(b.origin.y)), cell: (CELL_W, page::TILE_H), cols: page::COLS, rows: self.layout.rows, first, count })
+        Some(Grid {
+            origin: (f32::from(b.origin.x), f32::from(b.origin.y)),
+            cell: (CELL_W, page::TILE_H),
+            cols: page::COLS,
+            rows: self.layout.rows,
+            first,
+            count,
+        })
     }
 
     /// The rectangles a point is judged by. The grid is there only while the home page shows it.
     fn drag_scene(&self, window: &Window, cx: &App) -> Scene {
         let size = window.viewport_size();
-        let grid = if self.page == Page::Home && self.query.trim().is_empty() { self.grid_box() } else { None };
-        Scene { viewport: (f32::from(size.width), f32::from(size.height)), grid, island: host::visible_glass_rect(Kind::Middle, cx) }
+        let grid = if self.page == Page::Home && self.query.trim().is_empty() {
+            self.grid_box()
+        } else {
+            None
+        };
+        Scene {
+            viewport: (f32::from(size.width), f32::from(size.height)),
+            grid,
+            island: host::visible_glass_rect(Kind::Middle, cx),
+        }
     }
 
     // ------------------------------------------------------------------ drawing: the probes
@@ -328,7 +368,10 @@ impl StartView {
     /// Remembers the pinned grid's bounds for the next mouse move (an empty element the size of the grid).
     pub(super) fn grid_probe(&self) -> AnyElement {
         let seen = self.drag.grid.clone();
-        canvas(move |bounds, _, _| seen.set(Some(bounds)), |_, _, _, _| {}).absolute().size_full().into_any_element()
+        canvas(move |bounds, _, _| seen.set(Some(bounds)), |_, _, _, _| {})
+            .absolute()
+            .size_full()
+            .into_any_element()
     }
 
     /// The window-level listeners: the moves, the release and the presses, in the capture phase, so that they are heard wherever the
@@ -359,16 +402,27 @@ impl StartView {
             },
         )
         .absolute()
-        .size_full().into_any_element()
+        .size_full()
+        .into_any_element()
     }
 
     // ------------------------------------------------------------------ the press
 
     /// The primary button went down on something that can be picked up. `tile_origin` is the tile's top left corner in the window, when
     /// it is known (a pinned tile).
-    pub(super) fn drag_press(&mut self, picked: Picked, at: Point<Pixels>, tile_origin: Option<Point<Pixels>>, cx: &mut Context<Self>) {
+    pub(super) fn drag_press(
+        &mut self,
+        picked: Picked,
+        at: Point<Pixels>,
+        tile_origin: Option<Point<Pixels>>,
+        cx: &mut Context<Self>,
+    ) {
         // (before the pins have been read a reorder would write over a list that is still to come)
-        let ready = self.live() && !self.drag_active() && (!matches!(picked, Picked::Pin { .. } | Picked::Folder { .. }) || self.pins_loaded) && self.app_menu.is_none() && self.power == PowerMenu::Closed;
+        let ready = self.live()
+            && !self.drag_active()
+            && (!matches!(picked, Picked::Pin { .. } | Picked::Folder { .. }) || self.pins_loaded)
+            && self.app_menu.is_none()
+            && self.power == PowerMenu::Closed;
         if !ready {
             self.drag.press = None;
             return;
@@ -398,12 +452,17 @@ impl StartView {
     // ------------------------------------------------------------------ the moves
 
     fn drag_move(&mut self, ev: &MouseMoveEvent, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.shown || self.drag.handed_over || (self.drag.press.is_none() && self.drag.carry.is_none()) {
+        if !self.shown
+            || self.drag.handed_over
+            || (self.drag.press.is_none() && self.drag.carry.is_none())
+        {
             return;
         }
         let held = ev.pressed_button == Some(MouseButton::Left);
         if self.drag.carry.is_none() {
-            let Some(press) = &self.drag.press else { return };
+            let Some(press) = &self.drag.press else {
+                return;
+            };
             if !held {
                 // (the button is up and no release came: the press is over)
                 self.drag.press = None;
@@ -412,7 +471,11 @@ impl StartView {
             let scale = window.scale_factor().max(0.5);
             let (dx, dy) = rules::drag_distance();
             let d = ev.position - press.at;
-            if !rules::moved_enough(f32::from(d.x), f32::from(d.y), (dx as f32 / scale, dy as f32 / scale)) {
+            if !rules::moved_enough(
+                f32::from(d.x),
+                f32::from(d.y),
+                (dx as f32 / scale, dy as f32 / scale),
+            ) {
                 return;
             }
             self.begin_drag(cx);
@@ -427,7 +490,9 @@ impl StartView {
 
     /// The press has moved far enough: it is a drag.
     fn begin_drag(&mut self, cx: &mut Context<Self>) {
-        let Some(press) = self.drag.press.take() else { return };
+        let Some(press) = self.drag.press.take() else {
+            return;
+        };
         // whatever happens now, the release is not a click
         self.drag.click.drag_ended();
         let Press { picked, at, grab } = press;
@@ -437,10 +502,20 @@ impl StartView {
             return;
         }
         let (first, count) = self.page_tiles();
-        let cells: Vec<(f32, f32)> = (0..count).map(|j| ((j % page::COLS) as f32, (j / page::COLS) as f32)).collect();
-        let duration = if crate::settings::animations() { rules::SLIDE_MS } else { 0 };
+        let cells: Vec<(f32, f32)> = (0..count)
+            .map(|j| ((j % page::COLS) as f32, (j / page::COLS) as f32))
+            .collect();
+        let duration = if crate::settings::animations() {
+            rules::SLIDE_MS
+        } else {
+            0
+        };
         let looking = picked.app().cloned();
-        let shortcut = if picked.app().is_some() { Shortcut::Looking } else { Shortcut::Missing };
+        let shortcut = if picked.app().is_some() {
+            Shortcut::Looking
+        } else {
+            Shortcut::Missing
+        };
         self.drag.carry = Some(Carry {
             picked,
             pos: at,
@@ -461,7 +536,10 @@ impl StartView {
         if let Some(app) = looking {
             self.drag.shortcut_task = Some(cx.spawn(async move |this, cx| {
                 let who = app.id.clone();
-                let link = cx.background_executor().spawn(async move { rules::link_for(&app, &super::app_link_cache()) }).await;
+                let link = cx
+                    .background_executor()
+                    .spawn(async move { rules::link_for(&app, &super::app_link_cache()) })
+                    .await;
                 let _ = this.update(cx, |me, cx| {
                     if let Some(c) = me.drag.carry.as_mut()
                         && c.picked.app().is_some_and(|a| a.id == who)
@@ -476,7 +554,10 @@ impl StartView {
         self.drag.poll = Some(cx.spawn(async move |this, cx| {
             loop {
                 cx.background_executor().timer(POLL).await;
-                if !this.update(cx, |me, cx| me.poll_pointer(cx)).unwrap_or(false) {
+                if !this
+                    .update(cx, |me, cx| me.poll_pointer(cx))
+                    .unwrap_or(false)
+                {
                     break;
                 }
             }
@@ -486,7 +567,9 @@ impl StartView {
 
     /// One look at the left button. False when the drag is over.
     fn poll_pointer(&mut self, cx: &mut Context<Self>) -> bool {
-        let Some(c) = self.drag.carry.as_mut() else { return false };
+        let Some(c) = self.drag.carry.as_mut() else {
+            return false;
+        };
         // (the release itself is heard as a mouse event and ends the drag with its drop; a button that looks up for a few looks in a row
         // while no mouse event comes either is a lost pointer. Events that keep coming settle it: touch and pen do not set the button.)
         let quiet = u64::try_from(c.last_event.elapsed().as_millis()).unwrap_or(u64::MAX);
@@ -509,7 +592,9 @@ impl StartView {
         let c = self.drag.carry.as_ref()?;
         let onto = rules::local_slot(c.onto?, c.first, c.count)?;
         let from = rules::local_slot(c.picked.slot()?, c.first, c.count)?;
-        let hole = c.over.map(|s| rules::clamped_local_slot(s, c.first, c.count));
+        let hole = c
+            .over
+            .map(|s| rules::clamped_local_slot(s, c.first, c.count));
         let cell = *rules::cells_while_held(c.count, from, hole).get(onto)?;
         Some(((cell % page::COLS) as f32, (cell / page::COLS) as f32))
     }
@@ -518,7 +603,9 @@ impl StartView {
     fn carry_to(&mut self, pos: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         let scene = self.drag_scene(window, cx);
         let screen = geo::cursor().unwrap_or((i32::MIN, i32::MIN));
-        let Some(c) = self.drag.carry.as_mut() else { return };
+        let Some(c) = self.drag.carry.as_mut() else {
+            return;
+        };
         c.pos = pos;
         c.last_event = Instant::now();
         let at = rules::where_is((f32::from(pos.x), f32::from(pos.y)), screen, &scene);
@@ -532,11 +619,23 @@ impl StartView {
             (Item::Pinned | Item::Folder, Where::Grid(slot)) => Some(slot),
             _ => None,
         };
-        let middle = scene.grid.and_then(|g| g.middle_at((f32::from(pos.x), f32::from(pos.y))));
-        c.onto = match (item, middle, c.picked.slot().and_then(|s| rules::local_slot(s, c.first, c.count))) {
+        let middle = scene
+            .grid
+            .and_then(|g| g.middle_at((f32::from(pos.x), f32::from(pos.y))));
+        c.onto = match (
+            item,
+            middle,
+            c.picked
+                .slot()
+                .and_then(|s| rules::local_slot(s, c.first, c.count)),
+        ) {
             (Item::Pinned, Some(cell), Some(from)) => {
-                let hole = c.over.map(|s| rules::clamped_local_slot(s, c.first, c.count));
-                cell.checked_sub(c.first).and_then(|cell| rules::tile_in_cell(c.count, from, hole, cell)).map(|t| c.first + t)
+                let hole = c
+                    .over
+                    .map(|s| rules::clamped_local_slot(s, c.first, c.count));
+                cell.checked_sub(c.first)
+                    .and_then(|cell| rules::tile_in_cell(c.count, from, hole, cell))
+                    .map(|t| c.first + t)
             }
             _ => None,
         };
@@ -550,7 +649,8 @@ impl StartView {
         }
 
         // out in the open with a shortcut to carry: the system's drag takes over (once the copy it carries has been made)
-        let leave = rules::drop_for(item, at, c.picked.slot(), system_ok) == rules::Drop::HandToSystem;
+        let leave =
+            rules::drop_for(item, at, c.picked.slot(), system_ok) == rules::Drop::HandToSystem;
         c.outside = leave;
         let app = c.picked.app().cloned();
         let mut hand = None;
@@ -581,10 +681,17 @@ impl StartView {
     /// ready and the pointer is still outside, the system's drag takes over at once (the pointer need not move again).
     fn start_copy(&mut self, link: PathBuf, who: String, cx: &mut Context<Self>) {
         self.drag.shortcut_task = Some(cx.spawn(async move |this, cx| {
-            let copy = cx.background_executor().spawn(async move { prepare_copy(&link) }).await;
+            let copy = cx
+                .background_executor()
+                .spawn(async move { prepare_copy(&link) })
+                .await;
             let _ = this.update(cx, |me, cx| {
-                let Some(c) = me.drag.carry.as_mut() else { return };
-                let Some(app) = c.picked.app().filter(|a| a.id == who).cloned() else { return };
+                let Some(c) = me.drag.carry.as_mut() else {
+                    return;
+                };
+                let Some(app) = c.picked.app().filter(|a| a.id == who).cloned() else {
+                    return;
+                };
                 if !matches!(c.shortcut, Shortcut::Copying) {
                     return;
                 }
@@ -612,13 +719,19 @@ impl StartView {
         self.drag.press = None;
         let scene = self.drag_scene(window, cx);
         let screen = geo::cursor().unwrap_or((i32::MIN, i32::MIN));
-        let Some(c) = self.drag.carry.take() else { return };
+        let Some(c) = self.drag.carry.take() else {
+            return;
+        };
         self.drag.poll = None;
         self.drag.shortcut_task = None;
         crate::dock::drop_hint::set(false, cx);
         // (the release ends a drag: it is not a click on whatever lies under it)
         self.drag.click.drag_ended();
-        let at = rules::where_is((f32::from(ev.position.x), f32::from(ev.position.y)), screen, &scene);
+        let at = rules::where_is(
+            (f32::from(ev.position.x), f32::from(ev.position.y)),
+            screen,
+            &scene,
+        );
         // on the middle of another tile: into its folder
         if let (Some(onto), Some(from)) = (c.onto, c.picked.slot()) {
             self.commit_group(from, onto, cx);
@@ -690,7 +803,12 @@ impl StartView {
     /// from the panel would (the island's window takes the file drop as a copy and does nothing with it).
     ///
     /// The panel closes when something was dropped, and stays when the drag came to nothing or came back over the panel itself.
-    fn hand_to_system(&mut self, files: Vec<PathBuf>, app: Option<AppEntry>, cx: &mut Context<Self>) {
+    fn hand_to_system(
+        &mut self,
+        files: Vec<PathBuf>,
+        app: Option<AppEntry>,
+        cx: &mut Context<Self>,
+    ) {
         self.drag.handed_over = true;
         self.drag.carry = None;
         self.drag.press = None;
@@ -703,9 +821,12 @@ impl StartView {
             let _ = windows::Win32::UI::Input::KeyboardAndMouse::ReleaseCapture();
         }
         // (the pointer is read on the shell thread the moment the loop ends: it is where the drop was)
-        let (tx, rx) = futures::channel::oneshot::channel::<(Result<u32, String>, Option<(i32, i32)>)>();
+        let (tx, rx) =
+            futures::channel::oneshot::channel::<(Result<u32, String>, Option<(i32, i32)>)>();
         rf_win::sta::run_drag(move |owner| {
-            let done = rf_win::dnd::drag_out_copy_only(owner, ui_thread, &files).map(|effect| effect.0).map_err(|e| format!("{e:#}"));
+            let done = rf_win::dnd::drag_out_copy_only(owner, ui_thread, &files)
+                .map(|effect| effect.0)
+                .map_err(|e| format!("{e:#}"));
             let _ = tx.send((done, geo::cursor()));
         });
         // the island is lit while the pointer is over it (an app only: a file has nothing to do there)
@@ -713,7 +834,10 @@ impl StartView {
             cx.spawn(async move |this, cx| {
                 loop {
                     cx.background_executor().timer(POLL).await;
-                    if !this.update(cx, |me, cx| me.poll_over_island(cx)).unwrap_or(false) {
+                    if !this
+                        .update(cx, |me, cx| me.poll_over_island(cx))
+                        .unwrap_or(false)
+                    {
                         break;
                     }
                 }
@@ -734,7 +858,9 @@ impl StartView {
                 };
                 match done {
                     Ok(effect) => {
-                        let over_panel = window_rect(hwnd).zip(at).is_some_and(|(r, (x, y))| r.contains(x, y));
+                        let over_panel = window_rect(hwnd)
+                            .zip(at)
+                            .is_some_and(|(r, (x, y))| r.contains(x, y));
                         let on_island = on_island(at, cx);
                         // 0: nothing took it (Escape, or no target): nothing happened
                         if effect != 0 && !over_panel {
@@ -765,7 +891,11 @@ impl StartView {
     // ------------------------------------------------------------------ drawing: the held thing
 
     /// The held app following the pointer: a tile's worth for a pinned app, a row's worth for an app of the list.
-    pub(super) fn render_ghost(&mut self, pal: Palette, cx: &mut Context<Self>) -> Option<AnyElement> {
+    pub(super) fn render_ghost(
+        &mut self,
+        pal: Palette,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
         let (picked, pos, grab) = {
             let c = self.drag.carry.as_ref()?;
             (c.picked.clone(), c.pos, c.grab)
@@ -787,7 +917,17 @@ impl StartView {
                     .rounded(px(8.))
                     .bg(pal.pressed_fill().hsla())
                     .child(picture)
-                    .child(div().w_full().h(px(30.)).px(px(6.)).text_size(px(12.)).line_height(px(15.)).text_center().line_clamp(2).child(name.clone()))
+                    .child(
+                        div()
+                            .w_full()
+                            .h(px(30.))
+                            .px(px(6.))
+                            .text_size(px(12.))
+                            .line_height(px(15.))
+                            .text_center()
+                            .line_clamp(2)
+                            .child(name.clone()),
+                    )
                     .opacity(0.95)
                     .into_any_element(),
             );
@@ -808,7 +948,17 @@ impl StartView {
                     .rounded(px(8.))
                     .bg(pal.pressed_fill().hsla())
                     .child(icon)
-                    .child(div().w_full().h(px(30.)).px(px(6.)).text_size(px(12.)).line_height(px(15.)).text_center().line_clamp(2).child(app.name.clone()))
+                    .child(
+                        div()
+                            .w_full()
+                            .h(px(30.))
+                            .px(px(6.))
+                            .text_size(px(12.))
+                            .line_height(px(15.))
+                            .text_center()
+                            .line_clamp(2)
+                            .child(app.name.clone()),
+                    )
             }
             _ => {
                 let icon = self.app_picture(&app, 24.0, pal, cx);
@@ -824,7 +974,14 @@ impl StartView {
                     .rounded(px(8.))
                     .bg(pal.pressed_fill().hsla())
                     .child(icon)
-                    .child(div().flex_1().min_w_0().truncate().text_sm().child(app.name.clone()))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .text_sm()
+                            .child(app.name.clone()),
+                    )
             }
         };
         Some(ghost.opacity(0.95).into_any_element())
@@ -834,19 +991,30 @@ impl StartView {
 /// The tiles make room for the held one at slot `over` (`None`: none, they go back to their places).
 fn make_room(c: &mut Carry, over: Option<usize>) {
     c.over = over;
-    if let Some(from) = c.picked.slot().and_then(|s| rules::local_slot(s, c.first, c.count)) {
+    if let Some(from) = c
+        .picked
+        .slot()
+        .and_then(|s| rules::local_slot(s, c.first, c.count))
+    {
         let held_over = over.map(|s| rules::clamped_local_slot(s, c.first, c.count));
-        let cells: Vec<(f32, f32)> = rules::cells_while_held(c.count, from, held_over).into_iter().map(|cell| ((cell % page::COLS) as f32, (cell / page::COLS) as f32)).collect();
+        let cells: Vec<(f32, f32)> = rules::cells_while_held(c.count, from, held_over)
+            .into_iter()
+            .map(|cell| ((cell % page::COLS) as f32, (cell / page::COLS) as f32))
+            .collect();
         c.slides.retarget(&cells, crate::dock::backdrop::now_ms());
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{COPIES_KEPT, COPY_FOLDER, DragState, GHOST_ROW, POLL, Picked, Press, Task, copy_root, point, px, rules};
+    use super::{
+        COPIES_KEPT, COPY_FOLDER, DragState, GHOST_ROW, POLL, Picked, Press, Task, copy_root,
+        point, px, rules,
+    };
 
     #[test]
-    fn the_copies_of_shortcuts_live_in_the_temp_folder_and_are_kept_long_enough_for_a_slow_target() {
+    fn the_copies_of_shortcuts_live_in_the_temp_folder_and_are_kept_long_enough_for_a_slow_target()
+    {
         assert!(copy_root().starts_with(std::env::temp_dir()));
         assert_eq!(copy_root().file_name().unwrap(), COPY_FOLDER);
         assert!(COPIES_KEPT.as_secs() >= 600);
@@ -855,24 +1023,34 @@ mod tests {
     #[test]
     fn a_lost_pointer_is_found_well_within_a_second() {
         // the quiet that is waited for plus the looks
-        let at_most = rules::LostPointer::QUIET_MS + POLL.as_millis() as u64 * u64::from(rules::LostPointer::LOOKS);
+        let at_most = rules::LostPointer::QUIET_MS
+            + POLL.as_millis() as u64 * u64::from(rules::LostPointer::LOOKS);
         assert!(at_most <= 1000, "{at_most} ms");
         assert!(GHOST_ROW.0 > GHOST_ROW.1);
     }
 
     #[test]
     fn a_hand_over_whose_end_never_came_is_forgotten_when_the_panel_opens_again() {
-        let mut d = DragState { handed_over: true, ..Default::default() };
+        let mut d = DragState {
+            handed_over: true,
+            ..Default::default()
+        };
         // (the keyboard and new drags are refused while a hand-over is going; it was the bug that nothing ever cleared it)
         d.click.drag_ended();
         d.reset_open();
         assert!(!d.handed_over);
-        assert!(d.click.allow(), "and the silenced click of the last drag is forgotten too");
+        assert!(
+            d.click.allow(),
+            "and the silenced click of the last drag is forgotten too"
+        );
     }
 
     #[test]
     fn the_end_of_the_systems_loop_frees_the_state_even_when_it_gave_no_answer() {
-        let mut d = DragState { handed_over: true, ..Default::default() };
+        let mut d = DragState {
+            handed_over: true,
+            ..Default::default()
+        };
         d.end_hand_over();
         assert!(!d.handed_over);
     }
@@ -880,9 +1058,16 @@ mod tests {
     #[test]
     fn closing_the_panel_does_not_cancel_a_drag_that_is_in_the_systems_loop() {
         // (the island watch is the poll task: it must stay, and nothing is reported as cancelled)
-        let mut d = DragState { handed_over: true, poll: Some(Task::ready(())), ..Default::default() };
+        let mut d = DragState {
+            handed_over: true,
+            poll: Some(Task::ready(())),
+            ..Default::default()
+        };
         assert!(!d.cancel());
-        assert!(d.handed_over && d.poll.is_some(), "the island watch goes on until the loop's end");
+        assert!(
+            d.handed_over && d.poll.is_some(),
+            "the island watch goes on until the loop's end"
+        );
         // with no hand-over and nothing going on, nothing was cancelled either, and no click is silenced
         d.end_hand_over();
         assert!(d.poll.is_none());
@@ -892,8 +1077,15 @@ mod tests {
 
     #[test]
     fn a_press_that_is_put_back_silences_the_release_that_follows() {
-        let press = Press { picked: Picked::Rec { path: "x".into() }, at: point(px(0.), px(0.)), grab: point(px(0.), px(0.)) };
-        let mut d = DragState { press: Some(press), ..Default::default() };
+        let press = Press {
+            picked: Picked::Rec { path: "x".into() },
+            at: point(px(0.), px(0.)),
+            grab: point(px(0.), px(0.)),
+        };
+        let mut d = DragState {
+            press: Some(press),
+            ..Default::default()
+        };
         assert!(d.cancel());
         assert!(d.press.is_none());
         assert!(!d.click.allow(), "the release is not a click");

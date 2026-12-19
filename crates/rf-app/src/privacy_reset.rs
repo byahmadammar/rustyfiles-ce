@@ -17,7 +17,12 @@ pub struct PrivacyResetOutcome {
     pub errors: Vec<String>,
 }
 
-const HISTORY_FILES: &[&str] = &["folder_history.json", "foldersizes.bin", "hd_history.json", "rustyfiles.log"];
+const HISTORY_FILES: &[&str] = &[
+    "folder_history.json",
+    "foldersizes.bin",
+    "hd_history.json",
+    "rustyfiles.log",
+];
 
 const CACHE_DIRS: &[&str] = &["thumbs", "thumbcache", "cache", "index", "logs"];
 
@@ -40,7 +45,9 @@ pub fn reset_privacy_dirs_ex(
         Err(e) => {
             out.unresolved_recovery_count = 1;
             out.recovery_preserved = true;
-            out.errors.push(format!("Recovery inspection failed closed (preserved intact): {e}"));
+            out.errors.push(format!(
+                "Recovery inspection failed closed (preserved intact): {e}"
+            ));
         }
     }
 
@@ -126,7 +133,9 @@ mod tests {
         std::fs::write(root.join("rustyfiles.log"), "secret path").unwrap();
         std::fs::write(thumbs.join("a.bin"), b"thumb").unwrap();
         std::fs::write(logs.join("old.log"), b"log").unwrap();
-        let snap = crate::backups::snapshot_into(&root, &backups, "keep", 5).unwrap().unwrap();
+        let snap = crate::backups::snapshot_into(&root, &backups, "keep", 5)
+            .unwrap()
+            .unwrap();
         let jrn = recovery.join("active-job.jrn");
         let rnj = recovery.join("rename-123.rnj");
         std::fs::write(&jrn, b"B\tc\t0\t0\tdst\tsrc\n").unwrap();
@@ -136,7 +145,10 @@ mod tests {
         assert!(out.recovery_preserved);
         assert_eq!(out.unresolved_recovery_count, 2);
         assert_eq!(out.cleared_backups, 0);
-        assert!(snap.is_dir(), "backups must survive unless explicitly requested");
+        assert!(
+            snap.is_dir(),
+            "backups must survive unless explicitly requested"
+        );
         assert!(jrn.is_file());
         assert!(rnj.is_file());
         assert!(!root.join("folder_history.json").exists());

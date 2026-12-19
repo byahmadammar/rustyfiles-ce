@@ -29,7 +29,9 @@ pub fn units(sample: &[u8], len_size: usize) -> impl Iterator<Item = Result<&[u8
             p = sample.len();
             return Some(Err(Error::Invalid("NAL length cut short")));
         }
-        let n = sample[p..p + len_size].iter().fold(0usize, |a, &b| (a << 8) | b as usize);
+        let n = sample[p..p + len_size]
+            .iter()
+            .fold(0usize, |a, &b| (a << 8) | b as usize);
         p += len_size;
         if n > sample.len() - p {
             p = sample.len();
@@ -125,7 +127,9 @@ pub fn hvcc(b: &[u8]) -> Result<Config> {
             }
             let len = u16::from_be_bytes([b[p], b[p + 1]]) as usize;
             p += 2;
-            let u = b.get(p..p + len).ok_or(Error::Invalid("hvcC unit cut short"))?;
+            let u = b
+                .get(p..p + len)
+                .ok_or(Error::Invalid("hvcC unit cut short"))?;
             units.push(u.to_vec());
             p += len;
         }
@@ -142,7 +146,11 @@ pub fn avcc(b: &[u8]) -> Result<Config> {
     let mut p = 5usize;
     let mut units = Vec::new();
     for group in 0..2 {
-        let n = if group == 0 { b[p] & 0x1f } else { *b.get(p).ok_or(Error::Invalid("avcC cut short"))? };
+        let n = if group == 0 {
+            b[p] & 0x1f
+        } else {
+            *b.get(p).ok_or(Error::Invalid("avcC cut short"))?
+        };
         p += 1;
         for _ in 0..n {
             if p + 2 > b.len() {
@@ -150,7 +158,9 @@ pub fn avcc(b: &[u8]) -> Result<Config> {
             }
             let len = u16::from_be_bytes([b[p], b[p + 1]]) as usize;
             p += 2;
-            let u = b.get(p..p + len).ok_or(Error::Invalid("avcC unit cut short"))?;
+            let u = b
+                .get(p..p + len)
+                .ok_or(Error::Invalid("avcC unit cut short"))?;
             units.push(u.to_vec());
             p += len;
         }
@@ -162,7 +172,10 @@ pub fn avcc(b: &[u8]) -> Result<Config> {
 mod tests {
     #[test]
     fn unescape_removes_prevention_bytes() {
-        assert_eq!(super::unescape(&[0, 0, 3, 1, 0, 0, 3, 0, 0, 3]), [0, 0, 1, 0, 0, 0, 0]);
+        assert_eq!(
+            super::unescape(&[0, 0, 3, 1, 0, 0, 3, 0, 0, 3]),
+            [0, 0, 1, 0, 0, 0, 0]
+        );
         // a 03 not after two zeros stays
         assert_eq!(super::unescape(&[0, 3, 0, 0, 2, 3]), [0, 3, 0, 0, 2, 3]);
     }
@@ -170,11 +183,16 @@ mod tests {
     #[test]
     fn annexb_to_lengths() {
         // AUD, then a 4-byte start code SPS with trailing zeros, then a 3-byte start code slice
-        let s = [0, 0, 0, 1, 9, 0xf0, 0, 0, 0, 1, 0x67, 1, 2, 0, 0, 0, 0, 1, 0x65, 9, 8, 7];
+        let s = [
+            0, 0, 0, 1, 9, 0xf0, 0, 0, 0, 1, 0x67, 1, 2, 0, 0, 0, 0, 1, 0x65, 9, 8, 7,
+        ];
         let mut o = Vec::new();
         super::annexb_to_length_prefixed(&s, false, &mut o);
         assert_eq!(o, [0, 0, 0, 3, 0x67, 1, 2, 0, 0, 0, 4, 0x65, 9, 8, 7]);
-        assert_eq!(super::annexb_units(&[5, 5, 0, 0, 1, 1, 0, 0, 1, 2]).collect::<Vec<_>>(), [&[1u8][..], &[2u8][..]]);
+        assert_eq!(
+            super::annexb_units(&[5, 5, 0, 0, 1, 1, 0, 0, 1, 2]).collect::<Vec<_>>(),
+            [&[1u8][..], &[2u8][..]]
+        );
     }
 
     #[test]

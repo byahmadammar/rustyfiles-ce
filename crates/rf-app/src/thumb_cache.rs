@@ -80,10 +80,19 @@ pub fn budget(cx: &App) -> usize {
 
 /// (bytes charged, pictures tracked, caches alive) over every cache.
 pub fn totals(cx: &App) -> (usize, usize, usize) {
-    let Some(r) = cx.try_global::<Registry>() else { return (0, 0, 0) };
-    r.caches.iter().filter(|(w, _)| w.upgrade().is_some()).fold((0, 0, 0), |(b, i, n), (_, s)| {
-        (b + s.bytes.load(Ordering::Relaxed), i + s.images.load(Ordering::Relaxed), n + 1)
-    })
+    let Some(r) = cx.try_global::<Registry>() else {
+        return (0, 0, 0);
+    };
+    r.caches
+        .iter()
+        .filter(|(w, _)| w.upgrade().is_some())
+        .fold((0, 0, 0), |(b, i, n), (_, s)| {
+            (
+                b + s.bytes.load(Ordering::Relaxed),
+                i + s.images.load(Ordering::Relaxed),
+                n + 1,
+            )
+        })
 }
 
 /// Empties every cache. Only memory: see the module comment.
@@ -92,7 +101,10 @@ pub fn clear_all(cx: &mut App) -> Cleared {
         Some(r) => r.caches.iter().filter_map(|(w, _)| w.upgrade()).collect(),
         None => Vec::new(),
     };
-    let mut total = Cleared { images: 0, bytes: 0 };
+    let mut total = Cleared {
+        images: 0,
+        bytes: 0,
+    };
     for c in live {
         let (images, bytes) = c.update(cx, |c, cx| c.clear_all(cx));
         total.images += images;
@@ -100,7 +112,9 @@ pub fn clear_all(cx: &mut App) -> Cleared {
     }
     cx.default_global::<Registry>().last_clear = Some(total);
     // our own thumbnail files too (on a thread of its own: there can be tens of thousands)
-    rf_win::thumb_disk::clear_async(crate::settings::local_data_dir().map(|d| d.join("thumbcache")));
+    rf_win::thumb_disk::clear_async(
+        crate::settings::local_data_dir().map(|d| d.join("thumbcache")),
+    );
     total
 }
 
@@ -108,16 +122,33 @@ pub fn clear_all(cx: &mut App) -> Cleared {
 pub fn cards(p: &Palette, s: &Settings, cx: &App) -> Vec<AnyElement> {
     let current = thumbcache::limit_mb(s.thumb_cache_mb);
     let (bytes, images, caches) = totals(cx);
-    let mut now = format!("{} {} · {}", images, t!("görsel"), rf_core::format::size(bytes as u64));
+    let mut now = format!(
+        "{} {} · {}",
+        images,
+        t!("görsel"),
+        rf_core::format::size(bytes as u64)
+    );
     if caches > 1 {
         // (each window has its own cache with its own share of the limit: the sum can pass it)
         now = format!("{now} · {caches} {}", t!("önbellek toplamı"));
     }
     if let Some((files, disk_bytes)) = rf_win::thumb_disk::usage().filter(|_| s.thumb_disk_cache) {
-        now = format!("{now}. {}: {} {} · {}", t!("Diskte"), files, t!("dosya"), rf_core::format::size(disk_bytes));
+        now = format!(
+            "{now}. {}: {} {} · {}",
+            t!("Diskte"),
+            files,
+            t!("dosya"),
+            rf_core::format::size(disk_bytes)
+        );
     }
     if let Some(c) = cx.try_global::<Registry>().and_then(|r| r.last_clear) {
-        now = format!("{now}. {}: {} {} · {}", t!("Son temizlik"), c.images, t!("görsel"), rf_core::format::size(c.bytes as u64));
+        now = format!(
+            "{now}. {}: {} {} · {}",
+            t!("Son temizlik"),
+            c.images,
+            t!("görsel"),
+            rf_core::format::size(c.bytes as u64)
+        );
     }
     let mut choices: Vec<u32> = thumbcache::CHOICES_MB.to_vec();
     if !choices.contains(&current) {
@@ -137,13 +168,17 @@ pub fn cards(p: &Palette, s: &Settings, cx: &App) -> Vec<AnyElement> {
             p,
             L::Image,
             t!("Küçük resim önbelleği"),
-            Some(t!("Küçük resimler ve simgeler bellekte tutulur; sınır her pencerenin kendi önbelleği içindir ve aşılınca en eskiden kullanılanlar atılır. Windows'un kendi küçük resim önbelleğine dokunulmaz.")),
+            Some(t!(
+                "Küçük resimler ve simgeler bellekte tutulur; sınır her pencerenin kendi önbelleği içindir ve aşılınca en eskiden kullanılanlar atılır. Windows'un kendi küçük resim önbelleğine dokunulmaz."
+            )),
             select_box("thumb-limit", p, format!("{current} MB"), move |_| {
                 choices
                     .iter()
                     .map(|&mb| {
                         Choice::new(format!("{mb} MB"), mb == current, move |_, cx| {
-                            crate::settings::update(cx, |s| s.thumb_cache_mb = thumbcache::setting_for(mb));
+                            crate::settings::update(cx, |s| {
+                                s.thumb_cache_mb = thumbcache::setting_for(mb)
+                            });
                         })
                     })
                     .collect()
@@ -153,7 +188,9 @@ pub fn cards(p: &Palette, s: &Settings, cx: &App) -> Vec<AnyElement> {
             p,
             L::HardDrive,
             t!("Küçük resimleri diske de kaydet"),
-            Some(t!("Hazırlanan küçük resimler rustyfiles'ın kendi klasörüne de yazılır; bir klasör ikinci kez açılınca ya da program yeniden başlayınca diskten okunur. Dosya değişince yeniden hazırlanır. Yalnızca hız farkı yaratır.")),
+            Some(t!(
+                "Hazırlanan küçük resimler rustyfiles'ın kendi klasörüne de yazılır; bir klasör ikinci kez açılınca ya da program yeniden başlayınca diskten okunur. Dosya değişince yeniden hazırlanır. Yalnızca hız farkı yaratır."
+            )),
             switch("thumb-disk", p, disk_on, move |_, cx| {
                 crate::settings::update(cx, |s| s.thumb_disk_cache = !disk_on);
             }),
@@ -163,16 +200,23 @@ pub fn cards(p: &Palette, s: &Settings, cx: &App) -> Vec<AnyElement> {
             L::HardDrive,
             t!("Diskteki küçük resim sınırı"),
             Some(t!("Aşılınca en eskiden kullanılan dosyalar silinir.")),
-            select_box("thumb-disk-limit", p, format!("{disk_current} MB"), move |_| {
-                disk_choices
-                    .iter()
-                    .map(|&mb| {
-                        Choice::new(format!("{mb} MB"), mb == disk_current, move |_, cx| {
-                            crate::settings::update(cx, |s| s.thumb_disk_mb = thumbcache::disk_setting_for(mb));
+            select_box(
+                "thumb-disk-limit",
+                p,
+                format!("{disk_current} MB"),
+                move |_| {
+                    disk_choices
+                        .iter()
+                        .map(|&mb| {
+                            Choice::new(format!("{mb} MB"), mb == disk_current, move |_, cx| {
+                                crate::settings::update(cx, |s| {
+                                    s.thumb_disk_mb = thumbcache::disk_setting_for(mb)
+                                });
+                            })
                         })
-                    })
-                    .collect()
-            }),
+                        .collect()
+                },
+            ),
         ),
         card(
             p,
@@ -211,7 +255,10 @@ mod tests {
             ["Windows", "\\\\", "Explorer"].concat(),
             ["Windows", "/", "Explorer"].concat(),
         ];
-        for (name, src) in [("thumb_cache.rs", include_str!("thumb_cache.rs")), ("image_cache.rs", include_str!("image_cache.rs"))] {
+        for (name, src) in [
+            ("thumb_cache.rs", include_str!("thumb_cache.rs")),
+            ("image_cache.rs", include_str!("image_cache.rs")),
+        ] {
             // (this test module names the needles; the code above it must not)
             let code = src.split("#[cfg(test)]").next().unwrap_or(src);
             for n in &needles {

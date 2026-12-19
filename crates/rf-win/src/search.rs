@@ -11,12 +11,16 @@ use std::time::Duration;
 
 use crossbeam_channel::{RecvTimeoutError, Sender, unbounded};
 use rf_core::{Entry, attrs};
-use windows::Win32::Foundation::{ERROR_ACCESS_DENIED, ERROR_FILE_NOT_FOUND, ERROR_NO_MORE_FILES, GetLastError};
-use windows::Win32::Storage::FileSystem::{
-    FIND_FIRST_EX_LARGE_FETCH, FindClose, FindExInfoBasic, FindExSearchNameMatch, FindFirstFileExW, FindNextFileW,
-    WIN32_FIND_DATAW,
+use windows::Win32::Foundation::{
+    ERROR_ACCESS_DENIED, ERROR_FILE_NOT_FOUND, ERROR_NO_MORE_FILES, GetLastError,
 };
-use windows::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL};
+use windows::Win32::Storage::FileSystem::{
+    FIND_FIRST_EX_LARGE_FETCH, FindClose, FindExInfoBasic, FindExSearchNameMatch, FindFirstFileExW,
+    FindNextFileW, WIN32_FIND_DATAW,
+};
+use windows::Win32::System::Threading::{
+    GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL,
+};
 use windows::core::PCWSTR;
 
 use crate::listing::to_entry;
@@ -159,13 +163,21 @@ pub(crate) fn for_each_raw(dir: &Path, mut f: impl FnMut(&WIN32_FIND_DATAW)) -> 
     };
     let Ok(handle) = handle else {
         let e = unsafe { GetLastError() };
-        return if e == ERROR_FILE_NOT_FOUND { Ok(()) } else { Err(e.0) };
+        return if e == ERROR_FILE_NOT_FOUND {
+            Ok(())
+        } else {
+            Err(e.0)
+        };
     };
     let res = loop {
         f(&data);
         if unsafe { FindNextFileW(handle, &mut data) }.is_err() {
             let e = unsafe { GetLastError() };
-            break if e == ERROR_NO_MORE_FILES { Ok(()) } else { Err(e.0) };
+            break if e == ERROR_NO_MORE_FILES {
+                Ok(())
+            } else {
+                Err(e.0)
+            };
         }
     };
     unsafe {
@@ -211,7 +223,10 @@ fn walk<'s>(sc: &rayon::Scope<'s>, sh: &'s Shared<'s>, dir: PathBuf) {
                 sh.stop.store(true, Ordering::Relaxed);
                 return;
             }
-            batch.push(SearchHit { path: dir.join(&*entry.name), entry });
+            batch.push(SearchHit {
+                path: dir.join(&*entry.name),
+                entry,
+            });
             if batch.len() >= BATCH {
                 let _ = sh.tx.send(std::mem::take(&mut batch));
             }
@@ -242,16 +257,25 @@ pub fn search(
     cancelled: &dyn Fn() -> bool,
     on_batch: &mut dyn FnMut(Vec<SearchHit>),
 ) -> anyhow::Result<SearchStats> {
-    anyhow::ensure!(q.root.is_dir(), crate::tr::tr("Klasör bulunamadı: {path}").replace("{path}", &q.root.display().to_string()));
+    anyhow::ensure!(
+        q.root.is_dir(),
+        crate::tr::tr("Klasör bulunamadı: {path}").replace("{path}", &q.root.display().to_string())
+    );
     let matcher = Matcher::new(&q.pattern);
     let max = q.max_results;
     let stop = AtomicBool::new(false);
     let reserved = AtomicUsize::new(0);
-    let (dirs, entries, skipped) = (AtomicUsize::new(0), AtomicUsize::new(0), AtomicUsize::new(0));
+    let (dirs, entries, skipped) = (
+        AtomicUsize::new(0),
+        AtomicUsize::new(0),
+        AtomicUsize::new(0),
+    );
     let (tx, rx) = unbounded::<Vec<SearchHit>>();
 
     // as many as the folder size engine (measured there: 8 is the sweet spot on NVMe)
-    let threads = std::thread::available_parallelism().map_or(4, |n| n.get()).clamp(4, 8);
+    let threads = std::thread::available_parallelism()
+        .map_or(4, |n| n.get())
+        .clamp(4, 8);
     let pool = rayon::ThreadPoolBuilder::new()
         .num_threads(threads)
         .thread_name(|i| format!("rf-search-{i}"))
@@ -331,16 +355,31 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(root.join("a/b/c")).unwrap();
         std::fs::create_dir_all(root.join("d")).unwrap();
-        for f in ["Report.TXT", "a/report2.txt", "a/b/c/deep_report.md", "a/b/notes.txt", "d/İstanbul.txt", "d/other.bin"] {
+        for f in [
+            "Report.TXT",
+            "a/report2.txt",
+            "a/b/c/deep_report.md",
+            "a/b/notes.txt",
+            "d/İstanbul.txt",
+            "d/other.bin",
+        ] {
             std::fs::write(root.join(f), b"x").unwrap();
         }
         root
     }
 
     fn run(root: &Path, pat: &str, max: usize) -> (Vec<String>, SearchStats) {
-        let q = SearchQuery { root: root.to_path_buf(), pattern: pat.into(), include_hidden: false, max_results: max };
+        let q = SearchQuery {
+            root: root.to_path_buf(),
+            pattern: pat.into(),
+            include_hidden: false,
+            max_results: max,
+        };
         let mut names = Vec::new();
-        let st = search(&q, &|| false, &mut |b| names.extend(b.into_iter().map(|h| h.entry.name.to_string()))).unwrap();
+        let st = search(&q, &|| false, &mut |b| {
+            names.extend(b.into_iter().map(|h| h.entry.name.to_string()))
+        })
+        .unwrap();
         names.sort();
         (names, st)
     }
@@ -358,7 +397,10 @@ mod tests {
     #[test]
     fn wildcards() {
         let root = tree("glob");
-        assert_eq!(run(&root, "*.txt", 100).0, vec!["Report.TXT", "notes.txt", "report2.txt", "İstanbul.txt"]);
+        assert_eq!(
+            run(&root, "*.txt", 100).0,
+            vec!["Report.TXT", "notes.txt", "report2.txt", "İstanbul.txt"]
+        );
         assert_eq!(run(&root, "report?.txt", 100).0, vec!["report2.txt"]);
         assert_eq!(run(&root, "*", 100).0.len(), 6 + 4); // files + dirs a, b, c, d
         std::fs::remove_dir_all(&root).unwrap();
@@ -383,7 +425,12 @@ mod tests {
         let (n, st) = run(&root, "*.txt", 2);
         assert_eq!(n.len(), 2);
         assert!(st.truncated);
-        let q = SearchQuery { root: root.clone(), pattern: "*".into(), include_hidden: false, max_results: 100 };
+        let q = SearchQuery {
+            root: root.clone(),
+            pattern: "*".into(),
+            include_hidden: false,
+            max_results: 100,
+        };
         let mut got = 0;
         let st = search(&q, &|| true, &mut |b| got += b.len()).unwrap();
         assert!(st.cancelled);
@@ -398,7 +445,12 @@ mod tests {
         for i in 0..450 {
             std::fs::write(root.join(format!("f{i}.dat")), b"").unwrap();
         }
-        let q = SearchQuery { root: root.clone(), pattern: ".dat".into(), include_hidden: false, max_results: 10_000 };
+        let q = SearchQuery {
+            root: root.clone(),
+            pattern: ".dat".into(),
+            include_hidden: false,
+            max_results: 10_000,
+        };
         let mut sizes = Vec::new();
         search(&q, &|| false, &mut |b| sizes.push(b.len())).unwrap();
         assert_eq!(sizes.iter().sum::<usize>(), 450);

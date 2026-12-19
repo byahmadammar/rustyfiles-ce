@@ -29,7 +29,13 @@ pub enum OpenTest {
 }
 
 impl OpenTest {
-    pub const ALL: [OpenTest; 5] = [OpenTest::Start, OpenTest::Files1k, OpenTest::Files10k, OpenTest::Files100k, OpenTest::Images];
+    pub const ALL: [OpenTest; 5] = [
+        OpenTest::Start,
+        OpenTest::Files1k,
+        OpenTest::Files10k,
+        OpenTest::Files100k,
+        OpenTest::Images,
+    ];
 
     /// The test folder's name (also what the window titles are matched by).
     pub fn folder(self) -> &'static str {
@@ -142,7 +148,10 @@ pub fn bench_dir() -> PathBuf {
     if let Some(d) = crate::settings::local_data_dir() {
         return d.join("bench");
     }
-    std::env::var_os("LOCALAPPDATA").map_or_else(std::env::temp_dir, PathBuf::from).join("RustyFilesCE").join("bench")
+    std::env::var_os("LOCALAPPDATA")
+        .map_or_else(std::env::temp_dir, PathBuf::from)
+        .join("RustyFilesCE")
+        .join("bench")
 }
 
 /// rustyfiles kept running in the background between its runs, as it is for everyone who has that setting on (the default of a new
@@ -151,14 +160,22 @@ pub fn bench_dir() -> PathBuf {
 /// Until 1.2.0 the speed test measured rustyfiles only from scratch, so a card put a cold rustyfiles beside an Arke or Files that
 /// was already running (a card shared on 2026-12-10: Arke 300 ms *, rustyfiles 509 ms).
 pub fn rustyfiles_warm_app() -> App {
-    let exe = std::env::current_exe().map(|p| p.with_file_name("rustyfiles.exe")).unwrap_or_default();
+    let exe = std::env::current_exe()
+        .map(|p| p.with_file_name("rustyfiles.exe"))
+        .unwrap_or_default();
     let cfg = bench_dir().join("rustyfiles-warm");
     App {
         kind: AppKind::Rustyfiles,
         exe,
         env: vec![
-            ("RUSTYFILES_INSTANCE".into(), format!("speedtest{}", std::process::id())),
-            ("RUSTYFILES_CONFIG_DIR".into(), cfg.to_string_lossy().into_owned()),
+            (
+                "RUSTYFILES_INSTANCE".into(),
+                format!("speedtest{}", std::process::id()),
+            ),
+            (
+                "RUSTYFILES_CONFIG_DIR".into(),
+                cfg.to_string_lossy().into_owned(),
+            ),
             ("RUSTYFILES_MUTE".into(), "1".into()),
         ],
     }
@@ -186,14 +203,19 @@ impl Drop for WarmCopy {
 
 /// rustyfiles itself, started fresh with its own settings folder.
 pub fn rustyfiles_app() -> App {
-    let exe = std::env::current_exe().map(|p| p.with_file_name("rustyfiles.exe")).unwrap_or_default();
+    let exe = std::env::current_exe()
+        .map(|p| p.with_file_name("rustyfiles.exe"))
+        .unwrap_or_default();
     let cfg = bench_dir().join("rustyfiles-settings");
     App {
         kind: AppKind::Rustyfiles,
         exe,
         env: vec![
             ("RUSTYFILES_MULTI_INSTANCE".into(), "1".into()),
-            ("RUSTYFILES_CONFIG_DIR".into(), cfg.to_string_lossy().into_owned()),
+            (
+                "RUSTYFILES_CONFIG_DIR".into(),
+                cfg.to_string_lossy().into_owned(),
+            ),
             ("RUSTYFILES_MUTE".into(), "1".into()),
         ],
     }
@@ -201,7 +223,9 @@ pub fn rustyfiles_app() -> App {
 
 // ------------------------------------------------------------------ test folders
 
-const EXTS: [&str; 10] = ["txt", "pdf", "docx", "zip", "mp3", "rs", "md", "json", "csv", "log"];
+const EXTS: [&str; 10] = [
+    "txt", "pdf", "docx", "zip", "mp3", "rs", "md", "json", "csv", "log",
+];
 
 fn make_files(dir: &Path, n: usize, report: &dyn Fn(f32)) -> std::io::Result<()> {
     let done = dir.join(".rf-bench-done");
@@ -214,7 +238,10 @@ fn make_files(dir: &Path, n: usize, report: &dyn Fn(f32)) -> std::io::Result<()>
     for i in 0..n {
         // small enough to stay inside the file record: no clusters used
         let len = (i * 37) % 600;
-        std::fs::write(dir.join(format!("file {i:06}.{}", EXTS[i % EXTS.len()])), &body[..len])?;
+        std::fs::write(
+            dir.join(format!("file {i:06}.{}", EXTS[i % EXTS.len()])),
+            &body[..len],
+        )?;
         if i % 2000 == 0 {
             report(i as f32 / n as f32);
         }
@@ -249,7 +276,12 @@ fn make_images(dir: &Path, n: usize, report: &dyn Fn(f32)) -> anyhow::Result<()>
         let hue = (i * 47 % 360) as f32;
         let img = image::RgbImage::from_fn(w, h, |x, y| {
             let t = (x + y) as f32 / (w + h) as f32;
-            let c = |o: f32| (((hue + o) / 360.0 * std::f32::consts::TAU).sin() * 0.5 + 0.5) * 200.0 * (0.5 + t * 0.5) + 30.0;
+            let c = |o: f32| {
+                (((hue + o) / 360.0 * std::f32::consts::TAU).sin() * 0.5 + 0.5)
+                    * 200.0
+                    * (0.5 + t * 0.5)
+                    + 30.0
+            };
             image::Rgb([c(0.0) as u8, c(120.0) as u8, c(240.0) as u8])
         });
         img.save(dir.join(format!("picture {i:04}.png")))?;
@@ -274,13 +306,17 @@ fn make_copy_sources(root: &Path, report: &dyn Fn(f32)) -> std::io::Result<(Path
         let dir = small.join(format!("folder {d:03}"));
         std::fs::create_dir_all(&dir)?;
         for f in 0..100u32 {
-            let body: Vec<u8> = (0..4096u32).map(|i| ((i + f * 7 + d) % 251) as u8).collect();
+            let body: Vec<u8> = (0..4096u32)
+                .map(|i| ((i + f * 7 + d) % 251) as u8)
+                .collect();
             std::fs::write(dir.join(format!("file {f:03}.dat")), body)?;
         }
         report(d as f32 / 200.0);
     }
     use std::io::Write;
-    let chunk: Vec<u8> = (0..(4u32 << 20)).map(|i| (i.wrapping_mul(2654435761) >> 24) as u8).collect();
+    let chunk: Vec<u8> = (0..(4u32 << 20))
+        .map(|i| (i.wrapping_mul(2654435761) >> 24) as u8)
+        .collect();
     let mut f = std::io::BufWriter::new(std::fs::File::create(&big)?);
     for k in 0..256 {
         f.write_all(&chunk)?;
@@ -325,7 +361,11 @@ fn prepare_rustyfiles_settings() -> std::io::Result<()> {
 /// Removes the test folders.
 pub fn delete_test_files() -> std::io::Result<()> {
     let d = bench_dir();
-    if d.exists() { std::fs::remove_dir_all(d) } else { Ok(()) }
+    if d.exists() {
+        std::fs::remove_dir_all(d)
+    } else {
+        Ok(())
+    }
 }
 
 fn free_space(p: &Path) -> u64 {
@@ -333,7 +373,12 @@ fn free_space(p: &Path) -> u64 {
     let w: Vec<u16> = p.as_os_str().encode_wide().chain([0]).collect();
     let mut free = 0u64;
     unsafe {
-        let _ = windows::Win32::Storage::FileSystem::GetDiskFreeSpaceExW(windows::core::PCWSTR(w.as_ptr()), Some(&mut free), None, None);
+        let _ = windows::Win32::Storage::FileSystem::GetDiskFreeSpaceExW(
+            windows::core::PCWSTR(w.as_ptr()),
+            Some(&mut free),
+            None,
+            None,
+        );
     }
     free
 }
@@ -347,17 +392,33 @@ fn median(mut v: Vec<f64>) -> Option<f64> {
     v.sort_by(f64::total_cmp);
     let n = v.len();
     // an even count averages the middle two (taking v[n / 2] of two runs took the slower one)
-    Some(if n % 2 == 0 { (v[n / 2 - 1] + v[n / 2]) / 2.0 } else { v[n / 2] })
+    Some(if n % 2 == 0 {
+        (v[n / 2 - 1] + v[n / 2]) / 2.0
+    } else {
+        v[n / 2]
+    })
 }
 
 /// Our engine exactly as a paste uses it (thread count chosen for the disks).
 fn our_copy(sources: &[PathBuf], dest: &Path) -> anyhow::Result<()> {
-    let tracker = Arc::new(rf_win::fileops::Tracker::new(Box::new(|_, _, _| {}), Arc::new(AtomicBool::new(false))));
-    anyhow::ensure!(rf_win::fastcopy::transfer(rf_win::fileops::Transfer::Copy, sources, dest, tracker)?, "the copy stopped");
+    let tracker = Arc::new(rf_win::fileops::Tracker::new(
+        Box::new(|_, _, _| {}),
+        Arc::new(AtomicBool::new(false)),
+    ));
+    anyhow::ensure!(
+        rf_win::fastcopy::transfer(rf_win::fileops::Transfer::Copy, sources, dest, tracker)?,
+        "the copy stopped"
+    );
     Ok(())
 }
 
-fn versus(runs: usize, scratch: &Path, ours: &dyn Fn(&Path) -> anyhow::Result<()>, windows: &dyn Fn(&Path) -> anyhow::Result<()>, cancel: &AtomicBool) -> Versus {
+fn versus(
+    runs: usize,
+    scratch: &Path,
+    ours: &dyn Fn(&Path) -> anyhow::Result<()>,
+    windows: &dyn Fn(&Path) -> anyhow::Result<()>,
+    cancel: &AtomicBool,
+) -> Versus {
     let (mut a, mut b) = (Vec::new(), Vec::new());
     let (mut ac, mut bc, mut am, mut bm) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     for r in 0..runs {
@@ -376,7 +437,10 @@ fn versus(runs: usize, scratch: &Path, ours: &dyn Fn(&Path) -> anyhow::Result<()
                     [&mut ac, &mut bc][which].push(cost.cpu_ms);
                     [&mut am, &mut bm][which].push(cost.extra_mb);
                 }
-                (Err(e), _) => log::warn!("bench: {} failed: {e:#}", if which == 0 { "ours" } else { "windows" }),
+                (Err(e), _) => log::warn!(
+                    "bench: {} failed: {e:#}",
+                    if which == 0 { "ours" } else { "windows" }
+                ),
             }
             let _ = std::fs::remove_dir_all(&dest);
         }
@@ -386,7 +450,15 @@ fn versus(runs: usize, scratch: &Path, ours: &dyn Fn(&Path) -> anyhow::Result<()
             break;
         }
     }
-    Versus { ours_ms: median(a), windows_ms: median(b), ours_cpu_ms: median(ac), windows_cpu_ms: median(bc), ours_mb: median(am), windows_mb: median(bm), ..Default::default() }
+    Versus {
+        ours_ms: median(a),
+        windows_ms: median(b),
+        ours_cpu_ms: median(ac),
+        windows_cpu_ms: median(bc),
+        ours_mb: median(am),
+        windows_mb: median(bm),
+        ..Default::default()
+    }
 }
 
 /// Runs `plan`. `progress` is called from this thread; `cancel` stops between steps.
@@ -403,7 +475,11 @@ struct FilesSession {
     saved: Vec<(&'static str, Option<serde_json::Value>)>,
 }
 
-const FILES_SESSION_KEYS: [&str; 3] = ["ContinueLastSessionOnStartUp", "LastSessionTabList", "LastSessionSelectedTabIndex"];
+const FILES_SESSION_KEYS: [&str; 3] = [
+    "ContinueLastSessionOnStartUp",
+    "LastSessionTabList",
+    "LastSessionSelectedTabIndex",
+];
 
 impl FilesSession {
     fn settings_path() -> Option<PathBuf> {
@@ -413,8 +489,16 @@ impl FilesSession {
             .ok()?
             .flatten()
             .map(|e| e.path())
-            .filter(|p| p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("Files")))
-            .map(|p| p.join("LocalState").join("settings").join("user_settings.json"))
+            .filter(|p| {
+                p.file_name()
+                    .and_then(|n| n.to_str())
+                    .is_some_and(|n| n.starts_with("Files"))
+            })
+            .map(|p| {
+                p.join("LocalState")
+                    .join("settings")
+                    .join("user_settings.json")
+            })
             .find(|p| p.is_file())
     }
 
@@ -428,7 +512,9 @@ impl FilesSession {
 
     /// Files' own layout: two-space indent, CRLF.
     fn write(path: &Path, m: &serde_json::Map<String, serde_json::Value>) -> std::io::Result<()> {
-        let text = serde_json::to_string_pretty(m).map_err(std::io::Error::other)?.replace('\n', "\r\n");
+        let text = serde_json::to_string_pretty(m)
+            .map_err(std::io::Error::other)?
+            .replace('\n', "\r\n");
         let tmp = path.with_extension("json.rf-bench");
         std::fs::write(&tmp, text)?;
         std::fs::rename(&tmp, path)
@@ -437,8 +523,14 @@ impl FilesSession {
     fn begin() -> Option<Self> {
         let path = Self::settings_path()?;
         let mut m = Self::read(&path)?;
-        let saved = FILES_SESSION_KEYS.iter().map(|&k| (k, m.get(k).cloned())).collect();
-        m.insert("ContinueLastSessionOnStartUp".into(), serde_json::Value::Bool(false));
+        let saved = FILES_SESSION_KEYS
+            .iter()
+            .map(|&k| (k, m.get(k).cloned()))
+            .collect();
+        m.insert(
+            "ContinueLastSessionOnStartUp".into(),
+            serde_json::Value::Bool(false),
+        );
         if let Err(e) = Self::write(&path, &m) {
             log::warn!("bench: Files settings not changed: {e}");
             return None;
@@ -448,7 +540,9 @@ impl FilesSession {
     }
 
     fn restore(path: &Path, saved: &[(&'static str, Option<serde_json::Value>)]) -> bool {
-        let Some(mut m) = Self::read(path) else { return false };
+        let Some(mut m) = Self::read(path) else {
+            return false;
+        };
         if saved.iter().all(|(k, v)| m.get(*k) == v.as_ref()) {
             return true;
         }
@@ -477,8 +571,16 @@ impl Drop for FilesSession {
     }
 }
 
-pub fn run(plan: &Plan, progress: &dyn Fn(Progress), cancel: &AtomicBool) -> anyhow::Result<Results> {
-    let _files_session = if plan.apps.iter().any(|a| a.kind == AppKind::Files) { FilesSession::begin() } else { None };
+pub fn run(
+    plan: &Plan,
+    progress: &dyn Fn(Progress),
+    cancel: &AtomicBool,
+) -> anyhow::Result<Results> {
+    let _files_session = if plan.apps.iter().any(|a| a.kind == AppKind::Files) {
+        FilesSession::begin()
+    } else {
+        None
+    };
     let root = bench_dir();
     std::fs::create_dir_all(&root)?;
     prepare_rustyfiles_settings()?;
@@ -496,7 +598,9 @@ pub fn run(plan: &Plan, progress: &dyn Fn(Progress), cancel: &AtomicBool) -> any
     }
     let copy_ok = plan.copy && free_space(&root) > 4 << 30;
     let copy_src = if copy_ok || plan.engines {
-        Some(make_copy_sources(&root, &|f| progress(Progress::Preparing("copy".into(), f)))?)
+        Some(make_copy_sources(&root, &|f| {
+            progress(Progress::Preparing("copy".into(), f))
+        })?)
     } else {
         None
     };
@@ -513,7 +617,16 @@ pub fn run(plan: &Plan, progress: &dyn Fn(Progress), cancel: &AtomicBool) -> any
     let mut warm: Option<WarmCopy> = None;
     for &t in &plan.open {
         let dir = root.join(t.folder());
-        let mut per_app: Vec<AppRuns> = plan.apps.iter().map(|a| AppRuns { app: a.kind, runs: Vec::new(), error: None, version: app_version(a) }).collect();
+        let mut per_app: Vec<AppRuns> = plan
+            .apps
+            .iter()
+            .map(|a| AppRuns {
+                app: a.kind,
+                runs: Vec::new(),
+                error: None,
+                version: app_version(a),
+            })
+            .collect();
         // run 0 warms up (caches, the app's own first start); apps take turns each round
         for r in 0..=RUNS {
             for (k, app) in plan.apps.iter().enumerate() {
@@ -532,7 +645,10 @@ pub fn run(plan: &Plan, progress: &dyn Fn(Progress), cancel: &AtomicBool) -> any
                 match rf_win::bench::measure_open(app, &dir, OPEN_TIMEOUT, cancel) {
                     Ok(res) => {
                         if is_warm_copy(app) && warm.as_ref().is_none_or(|w| w.pid != res.pid) {
-                            warm = Some(WarmCopy { pid: res.pid, exe: app.exe.clone() });
+                            warm = Some(WarmCopy {
+                                pid: res.pid,
+                                exe: app.exe.clone(),
+                            });
                         }
                         if r > 0 {
                             per_app[k].runs.push(res);
@@ -547,7 +663,10 @@ pub fn run(plan: &Plan, progress: &dyn Fn(Progress), cancel: &AtomicBool) -> any
                 std::thread::sleep(Duration::from_millis(400));
             }
         }
-        open.push(OpenResults { test: t, apps: per_app });
+        open.push(OpenResults {
+            test: t,
+            apps: per_app,
+        });
     }
     drop(warm);
     // a window an app opened after its measurement gave up on it is asked to close too
@@ -565,13 +684,25 @@ pub fn run(plan: &Plan, progress: &dyn Fn(Progress), cancel: &AtomicBool) -> any
     if let (true, Some((small, big))) = (copy_ok, &copy_src) {
         step("copy: 10 000 small files".into());
         let s = [small.clone()];
-        let mut v = versus(2, &scratch, &|d| our_copy(&s, d), &|d| rf_win::bench::shell_copy_quiet(&s, d), cancel);
+        let mut v = versus(
+            2,
+            &scratch,
+            &|d| our_copy(&s, d),
+            &|d| rf_win::bench::shell_copy_quiet(&s, d),
+            cancel,
+        );
         v.files = 10_000;
         v.bytes = 10_000 * 4096;
         engines.copy_small = Some(v);
         step("copy: one 1 GB file".into());
         let b = [big.clone()];
-        let mut v = versus(2, &scratch, &|d| our_copy(&b, d), &|d| rf_win::bench::shell_copy_quiet(&b, d), cancel);
+        let mut v = versus(
+            2,
+            &scratch,
+            &|d| our_copy(&b, d),
+            &|d| rf_win::bench::shell_copy_quiet(&b, d),
+            cancel,
+        );
         v.files = 1;
         v.bytes = 1 << 30;
         engines.copy_big = Some(v);
@@ -581,7 +712,14 @@ pub fn run(plan: &Plan, progress: &dyn Fn(Progress), cancel: &AtomicBool) -> any
         let src = root.join(OpenTest::Files10k.folder());
         let zip = root.join("rf-bench 10000.zip");
         if !zip.exists() && src.exists() {
-            let _ = rf_archive::compress(&[src.clone()], &zip, rf_archive::Format::Zip, 5, &mut |_| {}, &|| false);
+            let _ = rf_archive::compress(
+                &[src.clone()],
+                &zip,
+                rf_archive::Format::Zip,
+                5,
+                &mut |_| {},
+                &|| false,
+            );
         }
         if zip.exists() {
             // Windows: copying out of the compressed folder (what Explorer's Extract does)
@@ -589,7 +727,11 @@ pub fn run(plan: &Plan, progress: &dyn Fn(Progress), cancel: &AtomicBool) -> any
             let mut v = versus(
                 2,
                 &scratch,
-                &|d| rf_archive::extract(&zip, d, &mut |_| {}, &|| false).map(|_| ()).map_err(|e| anyhow::anyhow!("{e}")),
+                &|d| {
+                    rf_archive::extract(&zip, d, &mut |_| {}, &|| false)
+                        .map(|_| ())
+                        .map_err(|e| anyhow::anyhow!("{e}"))
+                },
                 &|d| rf_win::bench::shell_copy_quiet(std::slice::from_ref(&inner), d),
                 cancel,
             );
@@ -597,8 +739,15 @@ pub fn run(plan: &Plan, progress: &dyn Fn(Progress), cancel: &AtomicBool) -> any
             engines.unzip = Some(v);
         }
         step("search".into());
-        let q = rf_win::search::SearchQuery { root: root.clone(), pattern: "file 0999".into(), include_hidden: false, max_results: 50_000 };
-        if let (Ok(s), cost) = rf_win::bench::measure_in_process(|| rf_win::search::search(&q, &|| false, &mut |_| {})) {
+        let q = rf_win::search::SearchQuery {
+            root: root.clone(),
+            pattern: "file 0999".into(),
+            include_hidden: false,
+            max_results: 50_000,
+        };
+        if let (Ok(s), cost) =
+            rf_win::bench::measure_in_process(|| rf_win::search::search(&q, &|| false, &mut |_| {}))
+        {
             engines.search_ms = Some(cost.ms);
             engines.search_cpu_ms = Some(cost.cpu_ms);
             engines.search_mb = Some(cost.extra_mb);
@@ -607,14 +756,29 @@ pub fn run(plan: &Plan, progress: &dyn Fn(Progress), cancel: &AtomicBool) -> any
     }
     let _ = std::fs::remove_dir_all(&scratch);
 
-    let when = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64);
-    let r = Results { when, version: crate::installer::version(), machine, open, engines };
-    let _ = std::fs::write(root.join("results.json"), serde_json::to_vec_pretty(&r).unwrap_or_default());
+    let when = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as i64);
+    let r = Results {
+        when,
+        version: crate::installer::version(),
+        machine,
+        open,
+        engines,
+    };
+    let _ = std::fs::write(
+        root.join("results.json"),
+        serde_json::to_vec_pretty(&r).unwrap_or_default(),
+    );
     // the test folders (over a gigabyte) are not left behind: only the results stay; the next test makes them again
     if let Ok(rd) = std::fs::read_dir(&root) {
         for e in rd.flatten().filter(|e| e.file_name() != "results.json") {
             let p = e.path();
-            let _ = if p.is_dir() { std::fs::remove_dir_all(&p) } else { std::fs::remove_file(&p) };
+            let _ = if p.is_dir() {
+                std::fs::remove_dir_all(&p)
+            } else {
+                std::fs::remove_file(&p)
+            };
         }
     }
     Ok(r)
@@ -656,10 +820,22 @@ mod tests {
         let scratch = root.join("scratch");
         std::fs::create_dir_all(&scratch).unwrap();
         let s = [src.clone()];
-        let v = versus(1, &scratch, &|d| our_copy(&s, d), &|d| rf_win::bench::shell_copy_quiet(&s, d), &AtomicBool::new(false));
+        let v = versus(
+            1,
+            &scratch,
+            &|d| our_copy(&s, d),
+            &|d| rf_win::bench::shell_copy_quiet(&s, d),
+            &AtomicBool::new(false),
+        );
         assert!(v.ours_ms.is_some() && v.windows_ms.is_some(), "{v:?}");
-        assert!(v.ours_cpu_ms.is_some_and(|c| c >= 0.0) && v.windows_cpu_ms.is_some_and(|c| c > 0.0), "{v:?}");
-        assert!(v.ours_mb.is_some_and(|m| m >= 0.0) && v.windows_mb.is_some_and(|m| m >= 0.0), "{v:?}");
+        assert!(
+            v.ours_cpu_ms.is_some_and(|c| c >= 0.0) && v.windows_cpu_ms.is_some_and(|c| c > 0.0),
+            "{v:?}"
+        );
+        assert!(
+            v.ours_mb.is_some_and(|m| m >= 0.0) && v.windows_mb.is_some_and(|m| m >= 0.0),
+            "{v:?}"
+        );
         eprintln!("{v:?}");
         let _ = std::fs::remove_dir_all(&root);
     }
@@ -672,10 +848,16 @@ mod tests {
         let path = dir.join("user_settings.json");
         std::fs::write(&path, "{\r\n  \"ShowShelfPane\": false,\r\n  \"ContinueLastSessionOnStartUp\": true,\r\n  \"LastSessionTabList\": [\r\n    \"C:\\\\Users\"\r\n  ]\r\n}").unwrap();
         let mut m = FilesSession::read(&path).unwrap();
-        let saved: Vec<_> = FILES_SESSION_KEYS.iter().map(|&k| (k, m.get(k).cloned())).collect();
+        let saved: Vec<_> = FILES_SESSION_KEYS
+            .iter()
+            .map(|&k| (k, m.get(k).cloned()))
+            .collect();
         // what the test leaves: Files' own writes of the bench tabs, plus an unrelated change
         m.insert("ContinueLastSessionOnStartUp".into(), false.into());
-        m.insert("LastSessionTabList".into(), serde_json::json!(["C:\\rf-bench 1000"]));
+        m.insert(
+            "LastSessionTabList".into(),
+            serde_json::json!(["C:\\rf-bench 1000"]),
+        );
         m.insert("LastSessionSelectedTabIndex".into(), 0.into());
         m.insert("ShowShelfPane".into(), true.into());
         FilesSession::write(&path, &m).unwrap();
@@ -685,7 +867,11 @@ mod tests {
         assert_eq!(back["LastSessionTabList"], serde_json::json!(["C:\\Users"]));
         assert!(!back.contains_key("LastSessionSelectedTabIndex"));
         assert_eq!(back["ShowShelfPane"], true);
-        assert!(std::fs::read_to_string(&path).unwrap().contains("\r\n  \"ShowShelfPane\""));
+        assert!(
+            std::fs::read_to_string(&path)
+                .unwrap()
+                .contains("\r\n  \"ShowShelfPane\"")
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -706,12 +892,25 @@ mod files_live {
     #[test]
     #[ignore]
     fn files_session_survives_a_real_test() {
-        let Some(files) = rf_win::bench::detect().into_iter().find(|a| a.kind == rf_win::bench::AppKind::Files) else { return };
+        let Some(files) = rf_win::bench::detect()
+            .into_iter()
+            .find(|a| a.kind == rf_win::bench::AppKind::Files)
+        else {
+            return;
+        };
         let path = super::FilesSession::settings_path().unwrap();
         let before = super::FilesSession::read(&path).unwrap();
-        let plan = super::Plan { apps: vec![files], open: vec![super::OpenTest::Files1k], copy: false, engines: false };
+        let plan = super::Plan {
+            apps: vec![files],
+            open: vec![super::OpenTest::Files1k],
+            copy: false,
+            engines: false,
+        };
         let r = super::run(&plan, &|_| {}, &std::sync::atomic::AtomicBool::new(false)).unwrap();
-        eprintln!("{:?}", r.open[0].apps[0].median().map(|m| (m.settled_ms, m.shared)));
+        eprintln!(
+            "{:?}",
+            r.open[0].apps[0].median().map(|m| (m.settled_ms, m.shared))
+        );
         std::thread::sleep(std::time::Duration::from_secs(17));
         let after = super::FilesSession::read(&path).unwrap();
         for k in super::FILES_SESSION_KEYS {
@@ -733,11 +932,20 @@ mod live_100k {
     fn open_100k() {
         use rf_win::bench::{App, AppKind};
         let fresh = super::rustyfiles_app();
-        let others = std::process::Command::new("tasklist").args(["/FI", "IMAGENAME eq rustyfiles.exe", "/NH"]).output().map(|o| String::from_utf8_lossy(&o.stdout).contains("rustyfiles.exe")).unwrap_or(true);
-        assert!(!others, "a rustyfiles is running: the warm runs would go to it");
+        let others = std::process::Command::new("tasklist")
+            .args(["/FI", "IMAGENAME eq rustyfiles.exe", "/NH"])
+            .output()
+            .map(|o| String::from_utf8_lossy(&o.stdout).contains("rustyfiles.exe"))
+            .unwrap_or(true);
+        assert!(
+            !others,
+            "a rustyfiles is running: the warm runs would go to it"
+        );
         let cfg = super::bench_dir().join("rustyfiles-warm");
         std::fs::create_dir_all(&cfg).unwrap();
-        std::fs::write(cfg.join("settings.toml"), "restore_session = false
+        std::fs::write(
+            cfg.join("settings.toml"),
+            "restore_session = false
 run_in_background = true
 auto_update = false
 star_asked = true
@@ -745,20 +953,59 @@ starts = 1
 search_index = false
 name_index = false
 directlook_enabled = false
-").unwrap();
+",
+        )
+        .unwrap();
         let warm = App {
             kind: AppKind::Rustyfiles,
             exe: fresh.exe.clone(),
-            env: vec![("RUSTYFILES_CONFIG_DIR".into(), cfg.to_string_lossy().into_owned()), ("RUSTYFILES_MUTE".into(), "1".into())],
+            env: vec![
+                (
+                    "RUSTYFILES_CONFIG_DIR".into(),
+                    cfg.to_string_lossy().into_owned(),
+                ),
+                ("RUSTYFILES_MUTE".into(), "1".into()),
+            ],
         };
         let mut apps = vec![fresh, warm];
-        apps.extend(rf_win::bench::detect().into_iter().filter(|a| matches!(a.kind, AppKind::Explorer | AppKind::Files)));
-        let names = ["rustyfiles, from scratch", "rustyfiles, already running", "File Explorer", "Files"];
-        let plan = super::Plan { apps, open: vec![super::OpenTest::Files100k], copy: false, engines: false };
+        apps.extend(
+            rf_win::bench::detect()
+                .into_iter()
+                .filter(|a| matches!(a.kind, AppKind::Explorer | AppKind::Files)),
+        );
+        let names = [
+            "rustyfiles, from scratch",
+            "rustyfiles, already running",
+            "File Explorer",
+            "Files",
+        ];
+        let plan = super::Plan {
+            apps,
+            open: vec![super::OpenTest::Files100k],
+            copy: false,
+            engines: false,
+        };
         let r = super::run(&plan, &|_| {}, &std::sync::atomic::AtomicBool::new(false)).unwrap();
         for (name, a) in names.iter().zip(&r.open[0].apps) {
-            let runs: Vec<String> = a.runs.iter().map(|x| format!("{:.0}{}{}", x.settled_ms, if x.shared { "*" } else { "" }, if x.timed_out { "!" } else { "" })).collect();
-            eprintln!("{name}: median {:?} ms; window {:?} ms; runs [{}] {:?}", a.median().map(|m| m.settled_ms.round()), a.median().map(|m| m.window_ms.round()), runs.join(", "), a.error);
+            let runs: Vec<String> = a
+                .runs
+                .iter()
+                .map(|x| {
+                    format!(
+                        "{:.0}{}{}",
+                        x.settled_ms,
+                        if x.shared { "*" } else { "" },
+                        if x.timed_out { "!" } else { "" }
+                    )
+                })
+                .collect();
+            eprintln!(
+                "{name}: median {:?} ms; window {:?} ms; runs [{}] {:?}",
+                a.median().map(|m| m.settled_ms.round()),
+                a.median().map(|m| m.window_ms.round()),
+                runs.join(", "),
+                a.error
+            );
         }
     }
 }
@@ -784,16 +1031,30 @@ mod live_arke {
         }
         let arke_exe = std::env::var_os("RF_BENCH_ARKE")
             .map(PathBuf::from)
-            .or_else(|| rf_win::bench::detect().into_iter().find(|a| a.kind == AppKind::Arke).map(|a| a.exe))
+            .or_else(|| {
+                rf_win::bench::detect()
+                    .into_iter()
+                    .find(|a| a.kind == AppKind::Arke)
+                    .map(|a| a.exe)
+            })
             .expect("no Arke: set RF_BENCH_ARKE");
-        let arke = App { kind: AppKind::Arke, exe: arke_exe.clone(), env: Vec::new() };
-        let explorer = rf_win::bench::detect().into_iter().find(|a| a.kind == AppKind::Explorer).unwrap();
+        let arke = App {
+            kind: AppKind::Arke,
+            exe: arke_exe.clone(),
+            env: Vec::new(),
+        };
+        let explorer = rf_win::bench::detect()
+            .into_iter()
+            .find(|a| a.kind == AppKind::Explorer)
+            .unwrap();
         super::prepare_rustyfiles_settings().unwrap();
         // rustyfiles kept running in the background with settings of its own (its pipe is named after its settings folder, so a
         // start hands the folder to this copy, never to the user's), as `live_100k`
         let cfg = super::bench_dir().join("rustyfiles-warm");
         std::fs::create_dir_all(&cfg).unwrap();
-        std::fs::write(cfg.join("settings.toml"), "restore_session = false
+        std::fs::write(
+            cfg.join("settings.toml"),
+            "restore_session = false
 run_in_background = true
 auto_update = false
 star_asked = true
@@ -801,11 +1062,19 @@ starts = 1
 search_index = false
 name_index = false
 directlook_enabled = false
-").unwrap();
+",
+        )
+        .unwrap();
         let warm = App {
             kind: AppKind::Rustyfiles,
             exe: ours.exe.clone(),
-            env: vec![("RUSTYFILES_CONFIG_DIR".into(), cfg.to_string_lossy().into_owned()), ("RUSTYFILES_MUTE".into(), "1".into())],
+            env: vec![
+                (
+                    "RUSTYFILES_CONFIG_DIR".into(),
+                    cfg.to_string_lossy().into_owned(),
+                ),
+                ("RUSTYFILES_MUTE".into(), "1".into()),
+            ],
         };
         // every process of one program (Arke's window and its shell host; the warm rustyfiles copy)
         let end_all = |exe: &std::path::Path| {
@@ -819,14 +1088,28 @@ directlook_enabled = false
                 if let Some((pid, path)) = line.trim().split_once('|')
                     && path.replace('/', "\\").to_lowercase() == image
                 {
-                    let _ = std::process::Command::new("taskkill").args(["/PID", pid, "/F"]).output();
+                    let _ = std::process::Command::new("taskkill")
+                        .args(["/PID", pid, "/F"])
+                        .output();
                 }
             }
             std::thread::sleep(Duration::from_millis(500));
         };
-        let folders = [super::OpenTest::Start, super::OpenTest::Files1k, super::OpenTest::Files10k, super::OpenTest::Files100k, super::OpenTest::Images];
+        let folders = [
+            super::OpenTest::Start,
+            super::OpenTest::Files1k,
+            super::OpenTest::Files10k,
+            super::OpenTest::Files100k,
+            super::OpenTest::Images,
+        ];
         let end_arke = || end_all(&arke_exe);
-        let names = ["rustyfiles, from scratch", "rustyfiles, already running", "File Explorer", "Arke, from scratch", "Arke, already running"];
+        let names = [
+            "rustyfiles, from scratch",
+            "rustyfiles, already running",
+            "File Explorer",
+            "Arke, from scratch",
+            "Arke, already running",
+        ];
         for t in folders {
             let dir = super::bench_dir().join(t.folder());
             // (Settings › Speed test removes its folders when it is done: they are made again here)
@@ -835,7 +1118,10 @@ directlook_enabled = false
             }
             let mut runs: Vec<Vec<rf_win::bench::OpenResult>> = vec![Vec::new(); names.len()];
             for round in 0..=super::RUNS {
-                for (k, app) in [&ours, &warm, &explorer, &arke, &arke].into_iter().enumerate() {
+                for (k, app) in [&ours, &warm, &explorer, &arke, &arke]
+                    .into_iter()
+                    .enumerate()
+                {
                     if k == 3 {
                         end_arke();
                     }
@@ -850,8 +1136,22 @@ directlook_enabled = false
             for (name, rs) in names.iter().zip(&runs) {
                 let mut ms: Vec<f64> = rs.iter().map(|r| r.settled_ms).collect();
                 ms.sort_by(f64::total_cmp);
-                let mid = rs.iter().min_by(|a, b| (a.settled_ms - ms[ms.len() / 2]).abs().total_cmp(&(b.settled_ms - ms[ms.len() / 2]).abs()));
-                let shown: Vec<String> = rs.iter().map(|r| format!("{:.0}{}{}", r.settled_ms, if r.shared { "*" } else { "" }, if r.timed_out { "!" } else { "" })).collect();
+                let mid = rs.iter().min_by(|a, b| {
+                    (a.settled_ms - ms[ms.len() / 2])
+                        .abs()
+                        .total_cmp(&(b.settled_ms - ms[ms.len() / 2]).abs())
+                });
+                let shown: Vec<String> = rs
+                    .iter()
+                    .map(|r| {
+                        format!(
+                            "{:.0}{}{}",
+                            r.settled_ms,
+                            if r.shared { "*" } else { "" },
+                            if r.timed_out { "!" } else { "" }
+                        )
+                    })
+                    .collect();
                 eprintln!(
                     "  {name}: median {:?} ms, memory {:?} MB; runs [{}] in {:?}",
                     mid.map(|m| m.settled_ms.round()),
@@ -899,13 +1199,23 @@ mod live_all {
         let warm = App {
             kind: AppKind::Rustyfiles,
             exe: ours.exe.clone(),
-            env: vec![("RUSTYFILES_CONFIG_DIR".into(), cfg.to_string_lossy().into_owned()), ("RUSTYFILES_MUTE".into(), "1".into())],
+            env: vec![
+                (
+                    "RUSTYFILES_CONFIG_DIR".into(),
+                    cfg.to_string_lossy().into_owned(),
+                ),
+                ("RUSTYFILES_MUTE".into(), "1".into()),
+            ],
         };
         let mut found = rf_win::bench::detect();
         if let Some(exe) = std::env::var_os("RF_BENCH_ARKE").map(PathBuf::from)
             && !found.iter().any(|a| a.kind == AppKind::Arke)
         {
-            found.push(App { kind: AppKind::Arke, exe, env: Vec::new() });
+            found.push(App {
+                kind: AppKind::Arke,
+                exe,
+                env: Vec::new(),
+            });
         }
         let get = |k: AppKind| found.iter().find(|a| a.kind == k).cloned();
 
@@ -921,14 +1231,19 @@ mod live_all {
                 if let Some((pid, path)) = line.trim().split_once('|')
                     && path.replace('/', "\\").to_lowercase() == image
                 {
-                    let _ = std::process::Command::new("taskkill").args(["/PID", pid, "/F"]).output();
+                    let _ = std::process::Command::new("taskkill")
+                        .args(["/PID", pid, "/F"])
+                        .output();
                 }
             }
             std::thread::sleep(Duration::from_millis(700));
         };
 
         // (name, app, ended before each run, only the start)
-        let mut entries: Vec<(&str, App, bool, bool)> = vec![("rustyfiles, from scratch", ours.clone(), false, false), ("rustyfiles, already running", warm.clone(), false, false)];
+        let mut entries: Vec<(&str, App, bool, bool)> = vec![
+            ("rustyfiles, from scratch", ours.clone(), false, false),
+            ("rustyfiles, already running", warm.clone(), false, false),
+        ];
         if let Some(a) = get(AppKind::Explorer) {
             entries.push(("File Explorer", a, false, false));
         }
@@ -939,10 +1254,22 @@ mod live_all {
             entries.push(("File Pilot, from scratch", a, true, false));
         }
         for (k, cold, running) in [
-            (AppKind::Arke, "Arke, from scratch", Some("Arke, already running")),
+            (
+                AppKind::Arke,
+                "Arke, from scratch",
+                Some("Arke, already running"),
+            ),
             (AppKind::ExplorerPlusPlus, "Explorer++, from scratch", None),
-            (AppKind::DoubleCommander, "Double Commander, from scratch", None),
-            (AppKind::Sigma, "Sigma, from scratch", Some("Sigma, already running")),
+            (
+                AppKind::DoubleCommander,
+                "Double Commander, from scratch",
+                None,
+            ),
+            (
+                AppKind::Sigma,
+                "Sigma, from scratch",
+                Some("Sigma, already running"),
+            ),
         ] {
             if let Some(a) = get(k) {
                 let start_only = !k.opens_a_folder();
@@ -952,8 +1279,15 @@ mod live_all {
                 }
             }
         }
-        eprintln!("apps: {}", entries.iter().map(|e| e.0).collect::<Vec<_>>().join(", "));
-        let _files = if entries.iter().any(|e| e.1.kind == AppKind::Files) { super::FilesSession::begin() } else { None };
+        eprintln!(
+            "apps: {}",
+            entries.iter().map(|e| e.0).collect::<Vec<_>>().join(", ")
+        );
+        let _files = if entries.iter().any(|e| e.1.kind == AppKind::Files) {
+            super::FilesSession::begin()
+        } else {
+            None
+        };
 
         let mut out = serde_json::Map::new();
         for t in super::OpenTest::ALL {
@@ -993,7 +1327,14 @@ mod live_all {
                     }
                     continue;
                 };
-                let m = runs[k].iter().min_by(|a, b| (a.settled_ms - mid).abs().total_cmp(&(b.settled_ms - mid).abs())).unwrap();
+                let m = runs[k]
+                    .iter()
+                    .min_by(|a, b| {
+                        (a.settled_ms - mid)
+                            .abs()
+                            .total_cmp(&(b.settled_ms - mid).abs())
+                    })
+                    .unwrap();
                 eprintln!(
                     "  {name:32} {:>7.0} ms  window {:>6.0} ms  cpu {:>6.0} ms  memory {:>4} MB  processes {}  runs {:?}{}",
                     m.settled_ms,
@@ -1002,7 +1343,11 @@ mod live_all {
                     m.private_ws >> 20,
                     m.processes,
                     ms.iter().map(|v| v.round()).collect::<Vec<_>>(),
-                    if runs[k].iter().any(|r| r.timed_out) { "  (timed out)" } else { "" }
+                    if runs[k].iter().any(|r| r.timed_out) {
+                        "  (timed out)"
+                    } else {
+                        ""
+                    }
                 );
                 row.insert(name.to_string(), serde_json::json!({ "ms": m.settled_ms, "window_ms": m.window_ms, "cpu_ms": m.cpu_ms, "memory_mb": m.private_ws >> 20, "processes": m.processes, "runs": ms, "shared": m.shared }));
             }
@@ -1024,7 +1369,12 @@ mod live_all {
         // (`run` saves its results as the speed test's last ones: those of Settings › Speed test are kept and put back)
         let last = super::bench_dir().join("results.json");
         let kept = std::fs::read(&last).ok();
-        let plan = super::Plan { apps: vec![ours], open: Vec::new(), copy: true, engines: true };
+        let plan = super::Plan {
+            apps: vec![ours],
+            open: Vec::new(),
+            copy: true,
+            engines: true,
+        };
         let r = super::run(&plan, &|_| {}, &cancel).unwrap();
         match kept {
             Some(b) => {
@@ -1034,11 +1384,24 @@ mod live_all {
                 let _ = std::fs::remove_file(&last);
             }
         }
-        eprintln!("\nengines: {}", serde_json::to_string(&r.engines).unwrap_or_default());
-        out.insert("engines".into(), serde_json::to_value(&r.engines).unwrap_or_default());
-        out.insert("machine".into(), serde_json::to_value(&r.machine).unwrap_or_default());
+        eprintln!(
+            "\nengines: {}",
+            serde_json::to_string(&r.engines).unwrap_or_default()
+        );
+        out.insert(
+            "engines".into(),
+            serde_json::to_value(&r.engines).unwrap_or_default(),
+        );
+        out.insert(
+            "machine".into(),
+            serde_json::to_value(&r.machine).unwrap_or_default(),
+        );
         let path = std::env::temp_dir().join("rf-bench-everyone.json");
-        std::fs::write(&path, serde_json::to_vec_pretty(&serde_json::Value::Object(out)).unwrap()).unwrap();
+        std::fs::write(
+            &path,
+            serde_json::to_vec_pretty(&serde_json::Value::Object(out)).unwrap(),
+        )
+        .unwrap();
         eprintln!("written: {}", path.display());
     }
 }

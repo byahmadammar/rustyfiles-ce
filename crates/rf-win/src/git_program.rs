@@ -32,7 +32,8 @@ static CHOSEN: Mutex<String> = Mutex::new(String::new());
 
 /// Sets the program Git commands run: a path or a name, or empty for `git` from the PATH.
 pub fn set(program: &str) {
-    *CHOSEN.lock().unwrap_or_else(|e| e.into_inner()) = program.trim().trim_matches('"').to_string();
+    *CHOSEN.lock().unwrap_or_else(|e| e.into_inner()) =
+        program.trim().trim_matches('"').to_string();
 }
 
 fn chosen() -> String {
@@ -53,14 +54,26 @@ pub(crate) fn command() -> Command {
     let mut c = Command::new(program);
     // (the variables `git::git_base` and `git::git_read` set reach a Git inside WSL only when they are named here; without them it may wait for a
     // password in a console nobody sees)
-    c.env("WSLENV", shared_with_wsl(std::env::var("WSLENV").ok().as_deref()));
+    c.env(
+        "WSLENV",
+        shared_with_wsl(std::env::var("WSLENV").ok().as_deref()),
+    );
     c
 }
 
 /// `WSLENV` with the variables of our Git commands added to what it already names.
 fn shared_with_wsl(current: Option<&str>) -> String {
-    let mut names: Vec<&str> = current.unwrap_or_default().split(':').filter(|n| !n.is_empty()).collect();
-    for ours in ["GIT_TERMINAL_PROMPT", "GIT_OPTIONAL_LOCKS", "GIT_NO_LAZY_FETCH", "GIT_ALLOW_PROTOCOL"] {
+    let mut names: Vec<&str> = current
+        .unwrap_or_default()
+        .split(':')
+        .filter(|n| !n.is_empty())
+        .collect();
+    for ours in [
+        "GIT_TERMINAL_PROMPT",
+        "GIT_OPTIONAL_LOCKS",
+        "GIT_NO_LAZY_FETCH",
+        "GIT_ALLOW_PROTOCOL",
+    ] {
         if !names.iter().any(|n| n.split('/').next() == Some(ours)) {
             names.push(ours);
         }
@@ -85,14 +98,19 @@ struct Seen {
 }
 
 fn seen() -> MutexGuard<'static, HashMap<String, Seen>> {
-    static SEEN: std::sync::LazyLock<Mutex<HashMap<String, Seen>>> = std::sync::LazyLock::new(Default::default);
+    static SEEN: std::sync::LazyLock<Mutex<HashMap<String, Seen>>> =
+        std::sync::LazyLock::new(Default::default);
     SEEN.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 /// The program a setting's text names.
 fn named(setting: &str) -> &str {
     let program = setting.trim().trim_matches('"');
-    if program.is_empty() { AUTOMATIC } else { program }
+    if program.is_empty() {
+        AUTOMATIC
+    } else {
+        program
+    }
 }
 
 fn stamp(program: &str) -> Option<(SystemTime, u64)> {
@@ -103,14 +121,23 @@ fn stamp(program: &str) -> Option<(SystemTime, u64)> {
 
 /// The version out of what `git --version` prints ("git version 2.51.0.windows.1"; a shell's greeting may stand before it).
 fn version_in(text: &str) -> Option<String> {
-    text.lines().find_map(|l| l.trim().strip_prefix("git version ")?.split_whitespace().next().map(str::to_string))
+    text.lines().find_map(|l| {
+        l.trim()
+            .strip_prefix("git version ")?
+            .split_whitespace()
+            .next()
+            .map(str::to_string)
+    })
 }
 
 /// Git for Windows' own program, by its version resource. (Not by the version it answers with: wslgit can pass that question on to
 /// a Windows Git and still give other commands to a shell.)
 fn is_native(program: &str) -> bool {
     let path = Path::new(program);
-    path.is_absolute() && crate::pe::info(path).and_then(|i| i.company).is_some_and(|c| c == "The Git Development Community")
+    path.is_absolute()
+        && crate::pe::info(path)
+            .and_then(|i| i.company)
+            .is_some_and(|c| c == "The Git Development Community")
 }
 
 /// Runs `program --version`: the version, and whether it had to be stopped.
@@ -150,7 +177,13 @@ fn ask(program: &str) -> (Option<String>, bool) {
 fn look(program: &str) -> Seen {
     let stamp = stamp(program);
     let (version, hung) = ask(program);
-    let now = Seen { version, hung, native: is_native(program), stamp, at: Instant::now() };
+    let now = Seen {
+        version,
+        hung,
+        native: is_native(program),
+        stamp,
+        at: Instant::now(),
+    };
     seen().insert(program.to_string(), now.clone());
     now
 }
@@ -159,7 +192,12 @@ fn look(program: &str) -> Seen {
 fn known(program: &str) -> Seen {
     let before = seen().get(program).cloned();
     match before {
-        Some(s) if s.stamp == stamp(program) && (s.version.is_some() || s.hung || s.at.elapsed() < FRESH) => s,
+        Some(s)
+            if s.stamp == stamp(program)
+                && (s.version.is_some() || s.hung || s.at.elapsed() < FRESH) =>
+        {
+            s
+        }
         _ => look(program),
     }
 }
@@ -209,7 +247,11 @@ pub(crate) fn check(c: &Command) -> io::Result<()> {
     }
     match refused(c.get_args()) {
         None => Ok(()),
-        Some(arg) => Err(io::Error::new(io::ErrorKind::InvalidInput, crate::tr::tr("bu metin seçilen Git programına güvenle verilemez: {arg}").replace("{arg}", &arg.to_string()))),
+        Some(arg) => Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            crate::tr::tr("bu metin seçilen Git programına güvenle verilemez: {arg}")
+                .replace("{arg}", &arg.to_string()),
+        )),
     }
 }
 
@@ -220,7 +262,9 @@ pub(crate) fn refused<'a>(args: impl Iterator<Item = &'a OsStr>) -> Option<Strin
     const PRINT_THROUGH_SHELL: [&str; 3] = ["rev-parse", "remote", "init"];
     let (mut command_seen, mut config_next) = (false, false);
     for arg in args {
-        let Some(arg) = arg.to_str() else { return Some(arg.to_string_lossy().into_owned()) };
+        let Some(arg) = arg.to_str() else {
+            return Some(arg.to_string_lossy().into_owned());
+        };
         let fine = if config_next {
             config_next = false;
             is_plain_config(arg)
@@ -258,7 +302,10 @@ fn is_plain(arg: &str) -> bool {
 /// `key=value` after `-c`. Narrower than [`is_plain`]: these switch off the programs a repository's filters name, so nothing may
 /// change the key on its way (wslgit rewrites what looks like a Windows path).
 fn is_plain_config(arg: &str) -> bool {
-    arg.chars().filter(|c| *c == '=').count() == 1 && arg.chars().all(|c| c.is_ascii_alphanumeric() || "._-=".contains(c))
+    arg.chars().filter(|c| *c == '=').count() == 1
+        && arg
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "._-=".contains(c))
 }
 
 #[cfg(test)]
@@ -271,36 +318,110 @@ mod tests {
 
     #[test]
     fn the_version_out_of_what_git_prints() {
-        assert_eq!(version_in("git version 2.51.0.windows.1\r\n").as_deref(), Some("2.51.0.windows.1"));
-        assert_eq!(version_in("git version 2.43.0\n").as_deref(), Some("2.43.0"));
-        assert_eq!(version_in("git version 2.39.5 (Apple Git-154)\n").as_deref(), Some("2.39.5"));
-        assert_eq!(version_in("Welcome to Ubuntu\ngit version 2.43.0\n").as_deref(), Some("2.43.0"), "a shell's greeting before it");
-        for other in ["", "git version \n", "bash: git: command not found\n", "Python 3.13.1\n", "my git version 2\n"] {
+        assert_eq!(
+            version_in("git version 2.51.0.windows.1\r\n").as_deref(),
+            Some("2.51.0.windows.1")
+        );
+        assert_eq!(
+            version_in("git version 2.43.0\n").as_deref(),
+            Some("2.43.0")
+        );
+        assert_eq!(
+            version_in("git version 2.39.5 (Apple Git-154)\n").as_deref(),
+            Some("2.39.5")
+        );
+        assert_eq!(
+            version_in("Welcome to Ubuntu\ngit version 2.43.0\n").as_deref(),
+            Some("2.43.0"),
+            "a shell's greeting before it"
+        );
+        for other in [
+            "",
+            "git version \n",
+            "bash: git: command not found\n",
+            "Python 3.13.1\n",
+            "my git version 2\n",
+        ] {
             assert_eq!(version_in(other), None, "{other:?}");
         }
     }
 
     #[test]
     fn our_variables_are_shared_with_wsl_once() {
-        const OURS: &str = "GIT_TERMINAL_PROMPT:GIT_OPTIONAL_LOCKS:GIT_NO_LAZY_FETCH:GIT_ALLOW_PROTOCOL";
+        const OURS: &str =
+            "GIT_TERMINAL_PROMPT:GIT_OPTIONAL_LOCKS:GIT_NO_LAZY_FETCH:GIT_ALLOW_PROTOCOL";
         assert_eq!(shared_with_wsl(None), OURS);
         assert_eq!(shared_with_wsl(Some("")), OURS);
         assert_eq!(shared_with_wsl(Some("A/p:B")), format!("A/p:B:{OURS}"));
-        assert_eq!(shared_with_wsl(Some("GIT_OPTIONAL_LOCKS/u:A")), "GIT_OPTIONAL_LOCKS/u:A:GIT_TERMINAL_PROMPT:GIT_NO_LAZY_FETCH:GIT_ALLOW_PROTOCOL");
+        assert_eq!(
+            shared_with_wsl(Some("GIT_OPTIONAL_LOCKS/u:A")),
+            "GIT_OPTIONAL_LOCKS/u:A:GIT_TERMINAL_PROMPT:GIT_NO_LAZY_FETCH:GIT_ALLOW_PROTOCOL"
+        );
     }
 
     /// The commands `git` runs, as it runs them.
     #[test]
     fn our_own_commands_are_fine() {
-        const C: [&str; 4] = ["-c", "core.fsmonitor=false", "-c", "core.untrackedCache=false"];
+        const C: [&str; 4] = [
+            "-c",
+            "core.fsmonitor=false",
+            "-c",
+            "core.untrackedCache=false",
+        ];
         let commands: &[&[&str]] = &[
-            &["-c", "filter.lfs.clean=", "-c", "filter.lfs.required=false", "--no-optional-locks", "status", "--porcelain=v2", "--branch", "-z"],
-            &["--no-optional-locks", "for-each-ref", "--format=%(HEAD)%00%(refname)%00%(upstream:short)%00%(upstream:track,nobracket)", "refs/heads"],
-            &["-c", "core.quotepath=false", "log", "--no-renames", "--format=%x01%h%x1f%s%x1f%an%x1f%ct", "--", "src/Program Files (x86)/C#"],
-            &["log", "-1", "--format=%h%x00%s%x00%an%x00%ct", "--", r"C:\repo\a b.txt"],
-            &["stash", "push", "--include-untracked", "-m", "rustyfiles checkout"],
-            &["remote", "add", "origin", "https://example.com/~me/repo.git"],
-            &["clone", "--progress", "--", "git@example.com:me/repo.git", "repo"],
+            &[
+                "-c",
+                "filter.lfs.clean=",
+                "-c",
+                "filter.lfs.required=false",
+                "--no-optional-locks",
+                "status",
+                "--porcelain=v2",
+                "--branch",
+                "-z",
+            ],
+            &[
+                "--no-optional-locks",
+                "for-each-ref",
+                "--format=%(HEAD)%00%(refname)%00%(upstream:short)%00%(upstream:track,nobracket)",
+                "refs/heads",
+            ],
+            &[
+                "-c",
+                "core.quotepath=false",
+                "log",
+                "--no-renames",
+                "--format=%x01%h%x1f%s%x1f%an%x1f%ct",
+                "--",
+                "src/Program Files (x86)/C#",
+            ],
+            &[
+                "log",
+                "-1",
+                "--format=%h%x00%s%x00%an%x00%ct",
+                "--",
+                r"C:\repo\a b.txt",
+            ],
+            &[
+                "stash",
+                "push",
+                "--include-untracked",
+                "-m",
+                "rustyfiles checkout",
+            ],
+            &[
+                "remote",
+                "add",
+                "origin",
+                "https://example.com/~me/repo.git",
+            ],
+            &[
+                "clone",
+                "--progress",
+                "--",
+                "git@example.com:me/repo.git",
+                "repo",
+            ],
             &["switch", "--track", "origin/özellik-1"],
             &["config", "-z", "--name-only", "--list"],
             &["init", "-q"],
@@ -313,14 +434,24 @@ mod tests {
 
     #[test]
     fn what_a_shell_would_act_on_is_refused() {
-        for name in ["a;calc", "a&calc", "a|calc", "`calc`", "$(calc)", "$HOME", "it's", "a\"b", "a>b", "a<b", "a\nb", "a!b", "a*", "a?", "{a,b}", "[ab]", "a^b", "a\\", "a＂b"] {
+        for name in [
+            "a;calc", "a&calc", "a|calc", "`calc`", "$(calc)", "$HOME", "it's", "a\"b", "a>b",
+            "a<b", "a\nb", "a!b", "a*", "a?", "{a,b}", "[ab]", "a^b", "a\\", "a＂b",
+        ] {
             assert_eq!(refuses(&["log", "--", name]).as_deref(), Some(name));
         }
     }
 
     #[test]
     fn a_filters_name_must_reach_git_as_it_is() {
-        for arg in ["filter.x;calc.clean=", "filter.x=c:/y.clean=", "filter.c:/y.clean=", "filter.[a].clean=", "filter.a b.clean=", r"filter.a\b.clean="] {
+        for arg in [
+            "filter.x;calc.clean=",
+            "filter.x=c:/y.clean=",
+            "filter.c:/y.clean=",
+            "filter.[a].clean=",
+            "filter.a b.clean=",
+            r"filter.a\b.clean=",
+        ] {
             assert_eq!(refuses(&["-c", arg, "status"]).as_deref(), Some(arg));
         }
     }
@@ -330,18 +461,28 @@ mod tests {
         for word in ["remote", "init", "rev-parse"] {
             assert_eq!(refuses(&["log", "--", word]).as_deref(), Some(word));
             assert_eq!(refuses(&["-c", word, "log"]).as_deref(), Some(word));
-            assert_eq!(refuses(&["log", "--", &format!("src/{word}")]), None, "only the whole argument is one");
+            assert_eq!(
+                refuses(&["log", "--", &format!("src/{word}")]),
+                None,
+                "only the whole argument is one"
+            );
         }
     }
 
     #[test]
     fn a_program_that_is_not_there_has_no_version() {
-        let program = std::env::temp_dir().join(format!("rf-no-git-{}.exe", std::process::id())).display().to_string();
+        let program = std::env::temp_dir()
+            .join(format!("rf-no-git-{}.exe", std::process::id()))
+            .display()
+            .to_string();
         assert_eq!(peek(&program), (None, false));
         assert!(refresh(&program), "from not looked at to not there");
         assert_eq!(peek(&program), (Some(None), true));
         assert!(!refresh(&program));
-        assert_eq!(check(&Command::new(&program)).unwrap_err().kind(), io::ErrorKind::NotFound);
+        assert_eq!(
+            check(&Command::new(&program)).unwrap_err().kind(),
+            io::ErrorKind::NotFound
+        );
         forget(&program);
         assert_eq!(peek(&program), (None, false));
     }

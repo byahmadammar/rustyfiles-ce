@@ -50,7 +50,14 @@ pub enum Part {
 
 impl Part {
     /// In the order the dock has always listed them (the order of `Keys::shell`).
-    pub const ALL: [Part; 6] = [Part::Desktop, Part::Taskbar, Part::WinKey, Part::Switcher, Part::TrayHost, Part::VolumeKeys];
+    pub const ALL: [Part; 6] = [
+        Part::Desktop,
+        Part::Taskbar,
+        Part::WinKey,
+        Part::Switcher,
+        Part::TrayHost,
+        Part::VolumeKeys,
+    ];
 
     /// The name of the part's own value in the settings file (the tests tie it to the struct).
     pub fn field(self) -> &'static str {
@@ -164,12 +171,19 @@ pub fn clear_overrides(s: &mut Settings) {
 /// with the dock off nothing runs either way, and the line is for the moment the user turns it on.
 pub fn held_off_line(s: &Settings) -> Option<String> {
     // (the desktop has its own switch on the Masaüstü page: a desktop that is off is a choice, not a thing to report)
-    let held: Vec<Part> = held_off(s).into_iter().filter(|p| *p != Part::Desktop).collect();
+    let held: Vec<Part> = held_off(s)
+        .into_iter()
+        .filter(|p| *p != Part::Desktop)
+        .collect();
     if !s.dock_enabled || held.is_empty() {
         return None;
     }
     let labels: Vec<&str> = held.iter().map(|p| p.label()).collect();
-    Some(format!("{} {}", t!("Ayar dosyası şunları kapalı tutuyor, bu yüzden çalışmıyor:"), labels.join(", ")))
+    Some(format!(
+        "{} {}",
+        t!("Ayar dosyası şunları kapalı tutuyor, bu yüzden çalışmıyor:"),
+        labels.join(", ")
+    ))
 }
 
 // ---------------------------------------------------------------- the texts of the one switch
@@ -181,22 +195,30 @@ pub fn switch_title() -> &'static str {
 /// What the one switch does, one short line each (the Settings search reads it, so the old names are in it: masaüstü, görev çubuğu,
 /// tepsi, Windows tuşu, Alt+Tab).
 pub fn switch_description() -> &'static str {
-    t!("Başlat, arama ve denetim merkeziyle ekranın altında üç yüzen ada.\nKendi masaüstümüz (duvar kâğıdı ve simgeler), Explorer'ınkinin üstünde.\nProgramların tepsi simgeleri Dock'ta.\nDock çalıştığı sürece Windows görev çubuğu gizlenir; Dock durunca geri gelir.\nWindows tuşu ve Alt+Tab, Windows'unkini değil rustyfiles'ınkini açar.")
+    t!(
+        "Başlat, arama ve denetim merkeziyle ekranın altında üç yüzen ada.\nKendi masaüstümüz (duvar kâğıdı ve simgeler), Explorer'ınkinin üstünde.\nProgramların tepsi simgeleri Dock'ta.\nDock çalıştığı sürece Windows görev çubuğu gizlenir; Dock durunca geri gelir.\nWindows tuşu ve Alt+Tab, Windows'unkini değil rustyfiles'ınkini açar."
+    )
 }
 
 /// The warning about the keyboard hook, under the switch.
 pub fn keyboard_warning() -> &'static str {
-    t!("Windows tuşu ve Alt+Tab için klavye, sistem genelinde bir kancayla dinlenir; yalnızca Windows tuşuna tek başına basmaya (ve Windows tuşuyla E ya da D'ye) ve Alt+Tab'a (açıkken Sekme, oklar, Enter, Esc ve Alt'ı bırakmaya da) bakılır, başka hiçbir tuşu saklamaz, kaydetmez ya da başka yere göndermez. Windows'un kendi Başlat menüsü ve öndeki programın menü çubuğu açılmasın diye tek bir görünmez, hiçbir şey yapmayan tuş gönderilir. Explorer kabuk değilken Win+E bir rustyfiles penceresi açar, Win+D masaüstünü gösterir; Windows tuşlu diğer kısayollara dokunulmaz. rustyfiles durursa ya da takılırsa Windows eski davranışına döner.")
+    t!(
+        "Windows tuşu ve Alt+Tab için klavye, sistem genelinde bir kancayla dinlenir; yalnızca Windows tuşuna tek başına basmaya (ve Windows tuşuyla E ya da D'ye) ve Alt+Tab'a (açıkken Sekme, oklar, Enter, Esc ve Alt'ı bırakmaya da) bakılır, başka hiçbir tuşu saklamaz, kaydetmez ya da başka yere göndermez. Windows'un kendi Başlat menüsü ve öndeki programın menü çubuğu açılmasın diye tek bir görünmez, hiçbir şey yapmayan tuş gönderilir. Explorer kabuk değilken Win+E bir rustyfiles penceresi açar, Win+D masaüstünü gösterir; Windows tuşlu diğer kısayollara dokunulmaz. rustyfiles durursa ya da takılırsa Windows eski davranışına döner."
+    )
 }
 
 /// The warning about the taskbar, under the switch.
 pub fn taskbar_warning() -> &'static str {
-    t!("Windows'un hiçbir görev çubuğu ayarı değiştirilmez. Görev çubuğu, Dock durunca geri gelir. Dock beklenmedik biçimde ölürse küçük bir yardımcı program (rustyfiles-shellguard.exe) onu bir iki saniye içinde geri getirir; yardımcı çalışmıyorsa görev çubuğu hiç gizlenmez.")
+    t!(
+        "Windows'un hiçbir görev çubuğu ayarı değiştirilmez. Görev çubuğu, Dock durunca geri gelir. Dock beklenmedik biçimde ölürse küçük bir yardımcı program (rustyfiles-shellguard.exe) onu bir iki saniye içinde geri getirir; yardımcı çalışmıyorsa görev çubuğu hiç gizlenmez."
+    )
 }
 
 /// The line on the Masaüstü page: the desktop has no switch of its own.
 pub fn desktop_comes_with_the_dock() -> &'static str {
-    t!("Masaüstü Dock'la birlikte gelir: açıp kapatmak için Dock sayfasındaki Dock anahtarı kullanılır. Burada yalnızca masaüstünün kendi seçimleri vardır.")
+    t!(
+        "Masaüstü Dock'la birlikte gelir: açıp kapatmak için Dock sayfasındaki Dock anahtarı kullanılır. Burada yalnızca masaüstünün kendi seçimleri vardır."
+    )
 }
 
 pub fn clear_button() -> &'static str {
@@ -236,21 +258,44 @@ impl Why {
     }
 
     pub fn from_token(token: &str) -> Option<Why> {
-        [Why::GuardMissing, Why::GuardNotConfirmed, Why::GuardLost, Why::RecordNotSaved, Why::HookRefused, Why::NotStarted].into_iter().find(|w| w.token() == token)
+        [
+            Why::GuardMissing,
+            Why::GuardNotConfirmed,
+            Why::GuardLost,
+            Why::RecordNotSaved,
+            Why::HookRefused,
+            Why::NotStarted,
+        ]
+        .into_iter()
+        .find(|w| w.token() == token)
     }
 
     /// The one honest line for a part that could not start. It always says the rest keep running.
     pub fn line(self, part: Part) -> String {
         let what = match (self, part) {
-            (Why::GuardMissing, _) => t!("Görev çubuğu gizlenemedi: rustyfiles-shellguard.exe program dosyasının yanında bulunamadı."),
-            (Why::GuardNotConfirmed, _) => t!("Görev çubuğu gizlenemedi: yardımcı program (rustyfiles-shellguard.exe) çalıştığını bildirmedi."),
-            (Why::GuardLost, _) => t!("Görev çubuğu geri getirildi: yardımcı program (rustyfiles-shellguard.exe) durdu."),
-            (Why::RecordNotSaved, _) => t!("Görev çubuğu gizlenemedi: geri getirme kaydı yazılamadığı için hiçbir şey gizlenmez."),
-            (Why::HookRefused, _) => t!("Windows tuşu ve Alt+Tab çalışmıyor: Windows klavye kancasını vermedi."),
+            (Why::GuardMissing, _) => t!(
+                "Görev çubuğu gizlenemedi: rustyfiles-shellguard.exe program dosyasının yanında bulunamadı."
+            ),
+            (Why::GuardNotConfirmed, _) => t!(
+                "Görev çubuğu gizlenemedi: yardımcı program (rustyfiles-shellguard.exe) çalıştığını bildirmedi."
+            ),
+            (Why::GuardLost, _) => t!(
+                "Görev çubuğu geri getirildi: yardımcı program (rustyfiles-shellguard.exe) durdu."
+            ),
+            (Why::RecordNotSaved, _) => t!(
+                "Görev çubuğu gizlenemedi: geri getirme kaydı yazılamadığı için hiçbir şey gizlenmez."
+            ),
+            (Why::HookRefused, _) => {
+                t!("Windows tuşu ve Alt+Tab çalışmıyor: Windows klavye kancasını vermedi.")
+            }
             (Why::NotStarted, Part::Desktop) => t!("Masaüstü başlatılamadı."),
             (Why::NotStarted, Part::Taskbar) => t!("Görev çubuğunu gizleme başlatılamadı."),
-            (Why::NotStarted, Part::WinKey | Part::Switcher) => t!("Windows tuşu ve Alt+Tab başlatılamadı."),
-            (Why::NotStarted, Part::TrayHost) => t!("Tepsi simgeleri toplanamıyor: tepsi penceresi kurulamadı."),
+            (Why::NotStarted, Part::WinKey | Part::Switcher) => {
+                t!("Windows tuşu ve Alt+Tab başlatılamadı.")
+            }
+            (Why::NotStarted, Part::TrayHost) => {
+                t!("Tepsi simgeleri toplanamıyor: tepsi penceresi kurulamadı.")
+            }
             (Why::NotStarted, Part::VolumeKeys) => t!("Ses ve medya tuşları başlatılamadı."),
         };
         format!("{what} {}", t!("Diğer parçalar çalışmaya devam ediyor."))
@@ -279,7 +324,11 @@ mod tests {
     /// its own desktop, and the Dock's switch on, whatever the file says. Outside the shell nothing changes.
     #[test]
     fn as_the_shell_the_dock_and_its_desktop_run_whatever_the_file_says() {
-        let mut s = Settings { dock_enabled: false, shell_desktop_cover: false, ..Default::default() };
+        let mut s = Settings {
+            dock_enabled: false,
+            shell_desktop_cover: false,
+            ..Default::default()
+        };
         hold_on(false, &mut s);
         assert!(!s.dock_enabled && !s.shell_desktop_cover);
         hold_on(true, &mut s);
@@ -287,7 +336,10 @@ mod tests {
     }
 
     fn on() -> Settings {
-        Settings { dock_enabled: true, ..Default::default() }
+        Settings {
+            dock_enabled: true,
+            ..Default::default()
+        }
     }
 
     fn with(part: Part, value: bool) -> Settings {
@@ -317,7 +369,10 @@ mod tests {
                 assert_eq!(runs(&s, p), p != held, "{p:?} with {held:?} held off");
             }
             // and with the switch off nothing runs whatever the overrides say
-            let off = Settings { dock_enabled: false, ..s };
+            let off = Settings {
+                dock_enabled: false,
+                ..s
+            };
             assert!(Part::ALL.iter().all(|&p| !runs(&off, p)));
         }
         // the order of the flags is the order of the parts (the dock's Keys rely on it)
@@ -332,7 +387,13 @@ mod tests {
             let mut s = Settings::default();
             p.set_own_value(&mut s, false);
             let after = serde_json::to_value(&s).unwrap();
-            let changed: Vec<_> = after.as_object().unwrap().iter().filter(|(k, v)| before.get(k.as_str()) != Some(*v)).map(|(k, _)| k.clone()).collect();
+            let changed: Vec<_> = after
+                .as_object()
+                .unwrap()
+                .iter()
+                .filter(|(k, v)| before.get(k.as_str()) != Some(*v))
+                .map(|(k, _)| k.clone())
+                .collect();
             assert_eq!(changed, [p.field()], "{p:?}");
             assert!(!p.own_value(&s));
         }
@@ -345,7 +406,8 @@ mod tests {
     // ---- what an old settings file becomes
 
     #[test]
-    fn a_file_from_before_the_dock_gets_the_dock_off_and_every_part_ready_for_when_it_is_turned_on() {
+    fn a_file_from_before_the_dock_gets_the_dock_off_and_every_part_ready_for_when_it_is_turned_on()
+    {
         let s = Settings::parse_lenient_pub("theme = \"dark\"\n").unwrap();
         assert!(!s.dock_enabled);
         assert!(held_off(&s).is_empty());
@@ -353,7 +415,8 @@ mod tests {
     }
 
     #[test]
-    fn a_file_from_before_with_the_dock_on_that_names_no_part_holds_them_all_off_until_the_user_says_otherwise() {
+    fn a_file_from_before_with_the_dock_on_that_names_no_part_holds_them_all_off_until_the_user_says_otherwise()
+     {
         // the case a save-by-key produces: an old file, the dock turned on later, no part ever written. The update must not give it a hook.
         let s = Settings::parse_migrated("dock_enabled = true\n").unwrap();
         assert!(s.dock_enabled && s.dock_one_switch);
@@ -368,7 +431,10 @@ mod tests {
 
     #[test]
     fn only_the_parts_the_file_does_not_name_are_held_and_a_named_true_is_kept() {
-        let s = Settings::parse_migrated("dock_enabled = true\nshell_win_key = true\nshell_tray_host = true\n").unwrap();
+        let s = Settings::parse_migrated(
+            "dock_enabled = true\nshell_win_key = true\nshell_tray_host = true\n",
+        )
+        .unwrap();
         assert_eq!(run_flags(&s), [false, false, true, false, true, false]);
     }
 
@@ -385,10 +451,16 @@ mod tests {
         let s = Settings::parse_migrated("theme = \"dark\"\n").unwrap();
         assert_eq!(run_flags(&s), [false; 6]);
         // (the user turning the switch on: the file then has the dock on AND the marker, since the first save wrote it)
-        let on = Settings { dock_enabled: true, ..s };
+        let on = Settings {
+            dock_enabled: true,
+            ..s
+        };
         assert_eq!(run_flags(&on), [true; 6]);
         let saved = toml::to_string_pretty(&on).unwrap();
-        assert_eq!(run_flags(&Settings::parse_migrated(&saved).unwrap()), [true; 6]);
+        assert_eq!(
+            run_flags(&Settings::parse_migrated(&saved).unwrap()),
+            [true; 6]
+        );
     }
 
     #[test]
@@ -401,11 +473,23 @@ mod tests {
         // (`adaptive_offered`, `background_offered` and `seasonal_reset_done` are other migrations' own changes, not part of this story)
         let mut changed: Vec<&str> = mine
             .iter()
-            .filter(|(k, v)| baseline.get(k.as_str()) != Some(*v) && !["adaptive_offered", "background_offered", "seasonal_reset_done"].contains(&k.as_str()))
+            .filter(|(k, v)| {
+                baseline.get(k.as_str()) != Some(*v)
+                    && ![
+                        "adaptive_offered",
+                        "background_offered",
+                        "seasonal_reset_done",
+                    ]
+                    .contains(&k.as_str())
+            })
             .map(|(k, _)| k.as_str())
             .collect();
         changed.sort_unstable();
-        let mut expect: Vec<&str> = Part::ALL.iter().map(|p| p.field()).chain(["dock_one_switch"]).collect();
+        let mut expect: Vec<&str> = Part::ALL
+            .iter()
+            .map(|p| p.field())
+            .chain(["dock_one_switch"])
+            .collect();
         expect.sort_unstable();
         assert_eq!(changed, expect);
         // and the file after that save (the old text with those keys put on top) still holds every part off
@@ -433,16 +517,30 @@ mod tests {
     fn a_file_that_names_a_part_as_true_keeps_it_and_one_that_names_it_false_holds_it_off() {
         let s = Settings::parse_migrated("dock_enabled = true\nshell_hide_taskbar = true\nshell_win_key = false\nshell_own_switcher = false\nshell_tray_host = false\nshell_desktop_cover = false\nshell_volume_keys = false\n").unwrap();
         assert_eq!(run_flags(&s), [false, true, false, false, false, false]);
-        assert_eq!(held_off(&s), [Part::Desktop, Part::WinKey, Part::Switcher, Part::TrayHost, Part::VolumeKeys]);
+        assert_eq!(
+            held_off(&s),
+            [
+                Part::Desktop,
+                Part::WinKey,
+                Part::Switcher,
+                Part::TrayHost,
+                Part::VolumeKeys
+            ]
+        );
     }
 
     #[test]
-    fn the_file_an_older_build_saved_with_the_old_defaults_holds_every_part_off_and_nobody_is_given_a_hook_by_an_update() {
+    fn the_file_an_older_build_saved_with_the_old_defaults_holds_every_part_off_and_nobody_is_given_a_hook_by_an_update()
+     {
         // what the old Settings::default() wrote: every part false, the dock on because the user had turned it on
         let text = "dock_enabled = true\nshell_desktop_cover = false\nshell_win_key = false\nshell_own_switcher = false\nshell_tray_host = false\nshell_hide_taskbar = false\n";
         let s = Settings::parse_migrated(text).unwrap();
         assert!(s.dock_enabled, "the dock stays on");
-        assert_eq!(run_flags(&s), [false; 6], "no hook, no hidden taskbar, no cover, no tray host for a file that says false");
+        assert_eq!(
+            run_flags(&s),
+            [false; 6],
+            "no hook, no hidden taskbar, no cover, no tray host for a file that says false"
+        );
         assert_eq!(held_off(&s), Part::ALL.to_vec());
         while_turkish(|| {
             let line = held_off_line(&s).expect("the page says so");
@@ -461,14 +559,19 @@ mod tests {
         assert_eq!(run_flags(&s), [true, false, false, false, true, true]);
         assert_eq!(held_off(&s), [Part::Taskbar, Part::WinKey, Part::Switcher]);
         // a wrong value of a setting that is not a part's own is still the default
-        assert!(!Settings::parse_lenient_pub("dock_one_switch = 3\n").unwrap().dock_one_switch);
+        assert!(
+            !Settings::parse_lenient_pub("dock_one_switch = 3\n")
+                .unwrap()
+                .dock_one_switch
+        );
         // (a value that is not even TOML makes the whole file unreadable, which is the old behaviour: the defaults, the dock off)
         assert!(Settings::parse_migrated("dock_enabled = true\nshell_tray_host = ture\n").is_err());
     }
 
     #[test]
     fn a_wrong_dock_value_means_the_dock_is_off_and_with_it_every_part() {
-        let s = Settings::parse_lenient_pub("dock_enabled = \"evet\"\nshell_win_key = true\n").unwrap();
+        let s =
+            Settings::parse_lenient_pub("dock_enabled = \"evet\"\nshell_win_key = true\n").unwrap();
         assert!(!s.dock_enabled);
         assert_eq!(run_flags(&s), [false; 6]);
     }
@@ -479,32 +582,72 @@ mod tests {
     fn the_page_lists_the_parts_held_off_only_while_the_switch_is_on_and_only_when_there_are_any() {
         while_turkish(|| {
             assert!(held_off_line(&on()).is_none(), "none held off");
-            let held = Settings { dock_enabled: true, shell_win_key: false, shell_own_switcher: false, ..Default::default() };
+            let held = Settings {
+                dock_enabled: true,
+                shell_win_key: false,
+                shell_own_switcher: false,
+                ..Default::default()
+            };
             let line = held_off_line(&held).unwrap();
-            assert!(line.contains("Windows tuşu") && line.contains("Alt+Tab"), "{line}");
-            assert!(!line.contains("masaüstü") && !line.contains("tepsi") && !line.contains("görev çubuğunu"), "only the held ones: {line}");
-            let off = Settings { dock_enabled: false, ..held };
-            assert!(held_off_line(&off).is_none(), "the switch is off: the line is for the moment it is turned on");
+            assert!(
+                line.contains("Windows tuşu") && line.contains("Alt+Tab"),
+                "{line}"
+            );
+            assert!(
+                !line.contains("masaüstü")
+                    && !line.contains("tepsi")
+                    && !line.contains("görev çubuğunu"),
+                "only the held ones: {line}"
+            );
+            let off = Settings {
+                dock_enabled: false,
+                ..held
+            };
+            assert!(
+                held_off_line(&off).is_none(),
+                "the switch is off: the line is for the moment it is turned on"
+            );
         });
     }
 
     #[test]
     fn the_button_clears_every_override_and_touches_nothing_else() {
-        let mut s = Settings { dock_enabled: true, shell_win_key: false, shell_hide_taskbar: false, shell_tray_host: false, dock_reserve: false, show_hidden: true, ..Default::default() };
+        let mut s = Settings {
+            dock_enabled: true,
+            shell_win_key: false,
+            shell_hide_taskbar: false,
+            shell_tray_host: false,
+            dock_reserve: false,
+            show_hidden: true,
+            ..Default::default()
+        };
         let before = serde_json::to_value(&s).unwrap();
         clear_overrides(&mut s);
         assert!(held_off(&s).is_empty());
         assert_eq!(run_flags(&s), [true; 6]);
         let after = serde_json::to_value(&s).unwrap();
-        let changed: Vec<_> = after.as_object().unwrap().iter().filter(|(k, v)| before.get(k.as_str()) != Some(*v)).map(|(k, _)| k.as_str().to_string()).collect();
+        let changed: Vec<_> = after
+            .as_object()
+            .unwrap()
+            .iter()
+            .filter(|(k, v)| before.get(k.as_str()) != Some(*v))
+            .map(|(k, _)| k.as_str().to_string())
+            .collect();
         let mut expect = vec!["shell_win_key", "shell_hide_taskbar", "shell_tray_host"];
         expect.sort_unstable();
         let mut changed = changed;
         changed.sort_unstable();
-        assert_eq!(changed, expect, "the button clears the three overrides that were set and nothing else");
+        assert_eq!(
+            changed, expect,
+            "the button clears the three overrides that were set and nothing else"
+        );
         assert!(s.dock_enabled && !s.dock_reserve && s.show_hidden);
         // and it does not turn the dock on
-        let mut off = Settings { dock_enabled: false, shell_win_key: false, ..Default::default() };
+        let mut off = Settings {
+            dock_enabled: false,
+            shell_win_key: false,
+            ..Default::default()
+        };
         clear_overrides(&mut off);
         assert!(!off.dock_enabled);
     }
@@ -514,19 +657,44 @@ mod tests {
     #[test]
     fn the_switch_is_found_by_the_old_names() {
         while_turkish(|| {
-            let hay = rf_core::entry::fold_case(&format!("{} {}", switch_title(), switch_description()));
-            for word in ["masaüstü", "görev çubuğu", "tepsi", "Windows tuşu", "Alt+Tab", "Başlat", "arama", "denetim merkezi"] {
-                assert!(hay.contains(&rf_core::entry::fold_case(word)), "the one switch's texts do not contain `{word}`");
+            let hay =
+                rf_core::entry::fold_case(&format!("{} {}", switch_title(), switch_description()));
+            for word in [
+                "masaüstü",
+                "görev çubuğu",
+                "tepsi",
+                "Windows tuşu",
+                "Alt+Tab",
+                "Başlat",
+                "arama",
+                "denetim merkezi",
+            ] {
+                assert!(
+                    hay.contains(&rf_core::entry::fold_case(word)),
+                    "the one switch's texts do not contain `{word}`"
+                );
             }
-            assert!(switch_description().lines().count() >= 4 && switch_description().lines().all(|l| l.chars().count() < 110), "a few short lines");
+            assert!(
+                switch_description().lines().count() >= 4
+                    && switch_description()
+                        .lines()
+                        .all(|l| l.chars().count() < 110),
+                "a few short lines"
+            );
         });
     }
 
     #[test]
     fn the_warnings_of_the_risky_parts_are_kept() {
         while_turkish(|| {
-            assert!(keyboard_warning().contains("başka hiçbir tuşu saklamaz, kaydetmez ya da başka yere göndermez"));
-            assert!(keyboard_warning().contains("rustyfiles durursa ya da takılırsa Windows eski davranışına döner"));
+            assert!(
+                keyboard_warning()
+                    .contains("başka hiçbir tuşu saklamaz, kaydetmez ya da başka yere göndermez")
+            );
+            assert!(
+                keyboard_warning()
+                    .contains("rustyfiles durursa ya da takılırsa Windows eski davranışına döner")
+            );
             assert!(taskbar_warning().contains("Dock durunca geri gelir"));
             assert!(taskbar_warning().contains("rustyfiles-shellguard.exe"));
             assert!(taskbar_warning().contains("yardımcı çalışmıyorsa görev çubuğu hiç gizlenmez"));
@@ -536,19 +704,37 @@ mod tests {
     #[test]
     fn every_text_has_its_english_pair() {
         while_turkish(|| {
-            let en: std::collections::HashSet<&str> = crate::i18n_en::EN.iter().map(|(k, _)| *k).collect();
-            for text in [switch_title(), switch_description(), keyboard_warning(), taskbar_warning(), desktop_comes_with_the_dock(), clear_button()] {
+            let en: std::collections::HashSet<&str> =
+                crate::i18n_en::EN.iter().map(|(k, _)| *k).collect();
+            for text in [
+                switch_title(),
+                switch_description(),
+                keyboard_warning(),
+                taskbar_warning(),
+                desktop_comes_with_the_dock(),
+                clear_button(),
+            ] {
                 assert!(en.contains(text), "no English for {text}");
             }
             for p in Part::ALL {
                 assert!(en.contains(p.label()), "{p:?}");
             }
-            for w in [Why::GuardMissing, Why::GuardNotConfirmed, Why::GuardLost, Why::RecordNotSaved, Why::HookRefused, Why::NotStarted] {
+            for w in [
+                Why::GuardMissing,
+                Why::GuardNotConfirmed,
+                Why::GuardLost,
+                Why::RecordNotSaved,
+                Why::HookRefused,
+                Why::NotStarted,
+            ] {
                 for p in Part::ALL {
                     let line = w.line(p);
                     // (the two halves are separate keys)
                     let (first, _) = line.rsplit_once(". ").unwrap();
-                    assert!(en.contains(format!("{first}.").as_str()), "no English for {first}");
+                    assert!(
+                        en.contains(format!("{first}.").as_str()),
+                        "no English for {first}"
+                    );
                 }
             }
             assert!(en.contains("Diğer parçalar çalışmaya devam ediyor."));
@@ -560,10 +746,22 @@ mod tests {
     fn a_failure_line_names_the_fault_and_says_the_rest_keep_running() {
         while_turkish(|| {
             let line = Why::GuardMissing.line(Part::Taskbar);
-            assert!(line.contains("rustyfiles-shellguard.exe") && line.ends_with("Diğer parçalar çalışmaya devam ediyor."), "{line}");
-            assert!(Why::HookRefused.line(Part::WinKey).contains("klavye kancasını"));
+            assert!(
+                line.contains("rustyfiles-shellguard.exe")
+                    && line.ends_with("Diğer parçalar çalışmaya devam ediyor."),
+                "{line}"
+            );
+            assert!(
+                Why::HookRefused
+                    .line(Part::WinKey)
+                    .contains("klavye kancasını")
+            );
             // the Windows key and Alt+Tab share one hook: one fault, said once
-            let lines = failure_lines(&[(Part::WinKey, Why::HookRefused), (Part::Switcher, Why::HookRefused), (Part::Taskbar, Why::GuardMissing)]);
+            let lines = failure_lines(&[
+                (Part::WinKey, Why::HookRefused),
+                (Part::Switcher, Why::HookRefused),
+                (Part::Taskbar, Why::GuardMissing),
+            ]);
             assert_eq!(lines.len(), 2, "{lines:?}");
             assert!(failure_lines(&[]).is_empty());
         });
@@ -574,7 +772,14 @@ mod tests {
         for p in Part::ALL {
             assert_eq!(Part::from_token(p.token()), Some(p));
         }
-        for w in [Why::GuardMissing, Why::GuardNotConfirmed, Why::GuardLost, Why::RecordNotSaved, Why::HookRefused, Why::NotStarted] {
+        for w in [
+            Why::GuardMissing,
+            Why::GuardNotConfirmed,
+            Why::GuardLost,
+            Why::RecordNotSaved,
+            Why::HookRefused,
+            Why::NotStarted,
+        ] {
             assert_eq!(Why::from_token(w.token()), Some(w));
         }
         assert_eq!(Part::from_token("nope"), None);

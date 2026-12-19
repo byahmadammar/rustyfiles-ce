@@ -16,7 +16,12 @@ pub struct Mapped(Vec<(char, String)>);
 impl Mapped {
     /// From (letter, the share's path) pairs, as the system tells them.
     pub fn new(list: impl IntoIterator<Item = (char, String)>) -> Self {
-        Self(list.into_iter().map(|(l, share)| (l.to_ascii_lowercase(), key(Path::new(&share)))).filter(|(_, k)| k.starts_with(r"\\")).collect())
+        Self(
+            list.into_iter()
+                .map(|(l, share)| (l.to_ascii_lowercase(), key(Path::new(&share))))
+                .filter(|(_, k)| k.starts_with(r"\\"))
+                .collect(),
+        )
     }
 
     /// [`key`], with a connected letter replaced by its share.
@@ -33,10 +38,12 @@ impl Mapped {
 
     /// The paths on connected letters that are the folder of `key` (none, or one for each letter its share is connected to).
     fn on_letters(&self, key: &str) -> impl Iterator<Item = String> {
-        self.0.iter().filter_map(move |(l, share)| match key.strip_prefix(share.as_str())? {
-            "" => Some(format!("{l}:\\")),
-            rest => rest.starts_with('\\').then(|| format!("{l}:{rest}")),
-        })
+        self.0
+            .iter()
+            .filter_map(move |(l, share)| match key.strip_prefix(share.as_str())? {
+                "" => Some(format!("{l}:\\")),
+                rest => rest.starts_with('\\').then(|| format!("{l}:{rest}")),
+            })
     }
 }
 
@@ -72,19 +79,38 @@ fn split(key: &str) -> Option<(String, &str)> {
     if dir.is_empty() || name.is_empty() {
         return None;
     }
-    Some((if dir.ends_with(':') { format!("{dir}\\") } else { dir.to_string() }, name))
+    Some((
+        if dir.ends_with(':') {
+            format!("{dir}\\")
+        } else {
+            dir.to_string()
+        },
+        name,
+    ))
 }
 
 impl Touched {
     /// What a transfer of `sources` into `dest` may change. `remote` says whether a path is on a drive whose change notices can't be
     /// relied on; it is asked once for each folder the items come from, and once for `dest`.
-    pub fn by_transfer(moved: bool, sources: &[PathBuf], dest: &Path, mapped: Mapped, mut remote: impl FnMut(&Path) -> bool) -> Self {
-        let mut t = Self { mapped, ..Self::default() };
+    pub fn by_transfer(
+        moved: bool,
+        sources: &[PathBuf],
+        dest: &Path,
+        mapped: Mapped,
+        mut remote: impl FnMut(&Path) -> bool,
+    ) -> Self {
+        let mut t = Self {
+            mapped,
+            ..Self::default()
+        };
         let (to, to_remote) = (t.mapped.key(dest), remote(dest));
         for s in sources {
             let from = t.mapped.key(s);
-            let Some((dir, name)) = split(&from) else { continue };
-            t.trees.insert(format!("{}\\{name}", to.trim_end_matches('\\')), to_remote);
+            let Some((dir, name)) = split(&from) else {
+                continue;
+            };
+            t.trees
+                .insert(format!("{}\\{name}", to.trim_end_matches('\\')), to_remote);
             if moved {
                 let remote = *t.dirs.entry(dir).or_insert_with(|| remote(s));
                 t.trees.insert(from, remote);
@@ -95,11 +121,20 @@ impl Touched {
     }
 
     /// What deleting `paths` may change. `remote` as in [`Self::by_transfer`], asked once for each folder the items are in.
-    pub fn by_delete(paths: &[PathBuf], mapped: Mapped, mut remote: impl FnMut(&Path) -> bool) -> Self {
-        let mut t = Self { mapped, ..Self::default() };
+    pub fn by_delete(
+        paths: &[PathBuf],
+        mapped: Mapped,
+        mut remote: impl FnMut(&Path) -> bool,
+    ) -> Self {
+        let mut t = Self {
+            mapped,
+            ..Self::default()
+        };
         for p in paths {
             let item = t.mapped.key(p);
-            let Some((dir, _)) = split(&item) else { continue };
+            let Some((dir, _)) = split(&item) else {
+                continue;
+            };
             let remote = *t.dirs.entry(dir).or_insert_with(|| remote(p));
             t.trees.insert(item, remote);
         }
@@ -111,7 +146,10 @@ impl Touched {
     /// list, and everything under it (an extraction fills a folder it made there). `remote` as in [`Self::by_transfer`], asked once
     /// for each folder.
     pub fn within(dirs: &[PathBuf], mapped: Mapped, mut remote: impl FnMut(&Path) -> bool) -> Self {
-        let mut t = Self { mapped, ..Self::default() };
+        let mut t = Self {
+            mapped,
+            ..Self::default()
+        };
         for d in dirs {
             let key = t.mapped.key(d);
             if t.dirs.contains_key(&key) {
@@ -146,7 +184,10 @@ impl Touched {
     pub fn inside(&self, dir: &Path) -> bool {
         let at = self.mapped.key(dir);
         let below = format!("{}\\", at.trim_end_matches('\\'));
-        self.dirs.keys().chain(self.trees.keys()).any(|k| *k == at || k.starts_with(&below))
+        self.dirs
+            .keys()
+            .chain(self.trees.keys())
+            .any(|k| *k == at || k.starts_with(&below))
     }
 
     /// The folders with a changed list that are on a drive whose change notices can't be relied on, in every spelling they may be
@@ -189,64 +230,162 @@ mod tests {
 
     #[test]
     fn a_move_changes_the_folder_it_takes_from_and_the_one_it_goes_to() {
-        let t = Touched::by_transfer(true, &paths(&[r"\\wsl.localhost\Ubuntu\home\me\a.txt"]), Path::new(r"C:\in"), Mapped::default(), unc);
-        assert_eq!(t.changed(Path::new(r"\\wsl.localhost\Ubuntu\home\me")), Some(true));
-        assert_eq!(t.changed(Path::new(r"\\WSL.LOCALHOST\ubuntu\home\me\")), Some(true), "case and a closing separator");
-        assert_eq!(t.changed(Path::new(r"C:\in")), Some(false), "a local folder has its watcher");
+        let t = Touched::by_transfer(
+            true,
+            &paths(&[r"\\wsl.localhost\Ubuntu\home\me\a.txt"]),
+            Path::new(r"C:\in"),
+            Mapped::default(),
+            unc,
+        );
+        assert_eq!(
+            t.changed(Path::new(r"\\wsl.localhost\Ubuntu\home\me")),
+            Some(true)
+        );
+        assert_eq!(
+            t.changed(Path::new(r"\\WSL.LOCALHOST\ubuntu\home\me\")),
+            Some(true),
+            "case and a closing separator"
+        );
+        assert_eq!(
+            t.changed(Path::new(r"C:\in")),
+            Some(false),
+            "a local folder has its watcher"
+        );
         assert_eq!(t.changed(Path::new(r"\\wsl.localhost\Ubuntu\home")), None);
-        assert_eq!(t.changed(Path::new(r"\\wsl.localhost\Ubuntu\home\me\other")), None);
-        assert_eq!(t.remote_dirs(), paths(&[r"\\wsl.localhost\ubuntu\home\me", r"\\wsl$\ubuntu\home\me"]));
+        assert_eq!(
+            t.changed(Path::new(r"\\wsl.localhost\Ubuntu\home\me\other")),
+            None
+        );
+        assert_eq!(
+            t.remote_dirs(),
+            paths(&[r"\\wsl.localhost\ubuntu\home\me", r"\\wsl$\ubuntu\home\me"])
+        );
     }
 
     #[test]
     fn a_change_anywhere_inside_a_folder_is_inside_it_and_nowhere_else() {
         let t = Touched::by_delete(&paths(&[r"C:\top\data\sub\g.bin"]), Mapped::default(), unc);
-        assert!(t.inside(Path::new(r"C:\top\data\sub")), "the folder the item was deleted from");
+        assert!(
+            t.inside(Path::new(r"C:\top\data\sub")),
+            "the folder the item was deleted from"
+        );
         assert!(t.inside(Path::new(r"C:\top\data")), "a folder above it");
         assert!(t.inside(Path::new(r"C:\")), "the drive");
-        assert!(t.inside(Path::new(r"c:\TOP\")), "case and a closing separator");
-        assert!(!t.inside(Path::new(r"C:\top\database")), "a name that only begins the same");
-        assert!(!t.inside(Path::new(r"C:\top\data\other")), "a folder beside it");
-        let m = Touched::by_transfer(false, &paths(&[r"D:\a.txt"]), Path::new(r"C:\top\in"), Mapped::default(), unc);
-        assert!(m.inside(Path::new(r"C:\top")), "a paste into a folder inside it");
-        assert!(!m.inside(Path::new(r"D:\")), "a copy changes nothing where it takes from");
+        assert!(
+            t.inside(Path::new(r"c:\TOP\")),
+            "case and a closing separator"
+        );
+        assert!(
+            !t.inside(Path::new(r"C:\top\database")),
+            "a name that only begins the same"
+        );
+        assert!(
+            !t.inside(Path::new(r"C:\top\data\other")),
+            "a folder beside it"
+        );
+        let m = Touched::by_transfer(
+            false,
+            &paths(&[r"D:\a.txt"]),
+            Path::new(r"C:\top\in"),
+            Mapped::default(),
+            unc,
+        );
+        assert!(
+            m.inside(Path::new(r"C:\top")),
+            "a paste into a folder inside it"
+        );
+        assert!(
+            !m.inside(Path::new(r"D:\")),
+            "a copy changes nothing where it takes from"
+        );
     }
 
     #[test]
     fn work_in_a_folder_changes_its_list_and_what_is_under_it() {
         let mut asked = 0;
-        let dirs = paths(&[r"\\wsl.localhost\Ubuntu\home\me", r"\\WSL.LOCALHOST\ubuntu\home\me\", r"C:\pics"]);
+        let dirs = paths(&[
+            r"\\wsl.localhost\Ubuntu\home\me",
+            r"\\WSL.LOCALHOST\ubuntu\home\me\",
+            r"C:\pics",
+        ]);
         let t = Touched::within(&dirs, Mapped::default(), |p| {
             asked += 1;
             unc(p)
         });
-        assert_eq!(asked, 2, "one question for each folder, whatever its spelling");
-        assert_eq!(t.changed(Path::new(r"\\wsl.localhost\Ubuntu\home\me")), Some(true), "an archive made there");
-        assert_eq!(t.changed(Path::new(r"\\wsl$\Ubuntu\home\me\archive")), Some(true), "the folder an extraction made there");
-        assert_eq!(t.changed(Path::new(r"C:\pics")), Some(false), "a local folder has its watcher");
-        assert_eq!(t.changed(Path::new(r"\\wsl.localhost\Ubuntu\home")), None, "the folder above is not changed");
-        assert!(t.inside(Path::new(r"\\wsl.localhost\Ubuntu\home")), "but its size is");
+        assert_eq!(
+            asked, 2,
+            "one question for each folder, whatever its spelling"
+        );
+        assert_eq!(
+            t.changed(Path::new(r"\\wsl.localhost\Ubuntu\home\me")),
+            Some(true),
+            "an archive made there"
+        );
+        assert_eq!(
+            t.changed(Path::new(r"\\wsl$\Ubuntu\home\me\archive")),
+            Some(true),
+            "the folder an extraction made there"
+        );
+        assert_eq!(
+            t.changed(Path::new(r"C:\pics")),
+            Some(false),
+            "a local folder has its watcher"
+        );
+        assert_eq!(
+            t.changed(Path::new(r"\\wsl.localhost\Ubuntu\home")),
+            None,
+            "the folder above is not changed"
+        );
+        assert!(
+            t.inside(Path::new(r"\\wsl.localhost\Ubuntu\home")),
+            "but its size is"
+        );
     }
 
     #[test]
     fn a_copy_leaves_the_folder_it_takes_from_alone() {
-        let t = Touched::by_transfer(false, &paths(&[r"\\nas\share\a.txt"]), Path::new(r"\\nas\in"), Mapped::default(), unc);
+        let t = Touched::by_transfer(
+            false,
+            &paths(&[r"\\nas\share\a.txt"]),
+            Path::new(r"\\nas\in"),
+            Mapped::default(),
+            unc,
+        );
         assert_eq!(t.changed(Path::new(r"\\nas\share")), None);
         assert_eq!(t.changed(Path::new(r"\\nas\in")), Some(true));
     }
 
     #[test]
     fn the_spellings_of_one_wsl_folder_are_the_same_folder() {
-        let t = Touched::by_transfer(true, &paths(&[r"\\wsl$\Ubuntu\tmp\a.txt"]), Path::new(r"C:\in"), Mapped::default(), unc);
-        assert_eq!(t.changed(Path::new(r"\\wsl.localhost\Ubuntu\tmp")), Some(true));
+        let t = Touched::by_transfer(
+            true,
+            &paths(&[r"\\wsl$\Ubuntu\tmp\a.txt"]),
+            Path::new(r"C:\in"),
+            Mapped::default(),
+            unc,
+        );
+        assert_eq!(
+            t.changed(Path::new(r"\\wsl.localhost\Ubuntu\tmp")),
+            Some(true)
+        );
         assert_eq!(t.changed(Path::new(r"\\?\UNC\wsl$\Ubuntu\tmp")), Some(true));
     }
 
     #[test]
     fn a_pane_in_a_moved_folder_or_in_one_that_was_merged_into_is_reached() {
-        let t = Touched::by_transfer(true, &paths(&[r"\\nas\share\album"]), Path::new(r"Z:\"), Mapped::default(), |p| unc(p) || p.starts_with(r"Z:\"));
+        let t = Touched::by_transfer(
+            true,
+            &paths(&[r"\\nas\share\album"]),
+            Path::new(r"Z:\"),
+            Mapped::default(),
+            |p| unc(p) || p.starts_with(r"Z:\"),
+        );
         assert_eq!(t.changed(Path::new(r"\\nas\share\album\2024")), Some(true));
-        assert_eq!(t.changed(Path::new(r"\\nas\share\albums")), None, "a name that only begins the same");
+        assert_eq!(
+            t.changed(Path::new(r"\\nas\share\albums")),
+            None,
+            "a name that only begins the same"
+        );
         assert_eq!(t.changed(Path::new(r"Z:\album\2024")), Some(true));
         assert_eq!(t.changed(Path::new(r"Z:\")), Some(true), "a drive's root");
         assert_eq!(t.changed(Path::new(r"Z:\other")), None);
@@ -254,40 +393,80 @@ mod tests {
 
     #[test]
     fn a_move_out_of_a_drives_root_names_that_root() {
-        let t = Touched::by_transfer(true, &paths(&[r"Z:\a.txt", r"Z:\b.txt"]), Path::new(r"C:\in"), Mapped::default(), |p| p.to_string_lossy().starts_with("Z:"));
+        let t = Touched::by_transfer(
+            true,
+            &paths(&[r"Z:\a.txt", r"Z:\b.txt"]),
+            Path::new(r"C:\in"),
+            Mapped::default(),
+            |p| p.to_string_lossy().starts_with("Z:"),
+        );
         assert_eq!(t.changed(Path::new(r"Z:\")), Some(true));
         assert_eq!(t.remote_dirs(), paths(&[r"z:\"]));
     }
 
     #[test]
     fn a_connected_letter_and_its_share_are_the_same_folder() {
-        let mapped = || Mapped::new([('Z', r"\\NAS\Media".to_string()), ('W', r"\\wsl$\Ubuntu".to_string()), ('Y', r"\\nas\media\deep".to_string())]);
+        let mapped = || {
+            Mapped::new([
+                ('Z', r"\\NAS\Media".to_string()),
+                ('W', r"\\wsl$\Ubuntu".to_string()),
+                ('Y', r"\\nas\media\deep".to_string()),
+            ])
+        };
         let net = |p: &Path| unc(p) || !p.to_string_lossy().starts_with("C:");
         // cut through the share, shown on the letter
-        let t = Touched::by_transfer(true, &paths(&[r"\\nas\media\new\a.txt"]), Path::new(r"C:\in"), mapped(), net);
+        let t = Touched::by_transfer(
+            true,
+            &paths(&[r"\\nas\media\new\a.txt"]),
+            Path::new(r"C:\in"),
+            mapped(),
+            net,
+        );
         assert_eq!(t.changed(Path::new(r"Z:\new")), Some(true));
         assert_eq!(t.changed(Path::new(r"\\?\Z:\New\")), Some(true));
         assert_eq!(t.changed(Path::new(r"Z:\")), None);
         assert_eq!(t.remote_dirs(), paths(&[r"\\nas\media\new", r"z:\new"]));
         // cut on the letter, shown through the share and through another letter
-        let t = Touched::by_transfer(true, &paths(&[r"Z:\deep\a.txt"]), Path::new(r"C:\in"), mapped(), net);
+        let t = Touched::by_transfer(
+            true,
+            &paths(&[r"Z:\deep\a.txt"]),
+            Path::new(r"C:\in"),
+            mapped(),
+            net,
+        );
         assert_eq!(t.changed(Path::new(r"\\nas\media\deep")), Some(true));
-        assert_eq!(t.changed(Path::new(r"Y:\")), Some(true), "a letter connected to a folder inside the share");
-        assert_eq!(t.remote_dirs(), paths(&[r"\\nas\media\deep", r"z:\deep", r"y:\"]));
+        assert_eq!(
+            t.changed(Path::new(r"Y:\")),
+            Some(true),
+            "a letter connected to a folder inside the share"
+        );
+        assert_eq!(
+            t.remote_dirs(),
+            paths(&[r"\\nas\media\deep", r"z:\deep", r"y:\"])
+        );
         // a letter's root, and a share whose name only begins the same
         let t = Touched::by_delete(&paths(&[r"Z:\a.txt", r"\\nas\media2\b.txt"]), mapped(), net);
         assert_eq!(t.changed(Path::new(r"\\nas\media")), Some(true));
         let dirs = t.remote_dirs();
         assert_eq!(dirs.len(), 3, "{dirs:?}");
-        assert!(dirs.contains(&PathBuf::from(r"z:\")) && dirs.contains(&PathBuf::from(r"\\nas\media2")));
+        assert!(
+            dirs.contains(&PathBuf::from(r"z:\")) && dirs.contains(&PathBuf::from(r"\\nas\media2"))
+        );
         // a WSL distribution on a letter, under either name of its server
-        let t = Touched::by_delete(&paths(&[r"\\wsl.localhost\Ubuntu\tmp\a.txt"]), mapped(), net);
+        let t = Touched::by_delete(
+            &paths(&[r"\\wsl.localhost\Ubuntu\tmp\a.txt"]),
+            mapped(),
+            net,
+        );
         assert_eq!(t.changed(Path::new(r"W:\tmp")), Some(true));
     }
 
     #[test]
     fn a_letter_that_is_not_connected_stays_itself() {
-        let mapped = Mapped::new([('Z', r"\\nas\media".to_string()), ('X', "not a share".to_string())]);
+        let mapped = Mapped::new([
+            ('Z', r"\\nas\media".to_string()),
+            ('X', "not a share".to_string()),
+        ]);
         let t = Touched::by_delete(&paths(&[r"X:\d\a.txt", r"C:\d\b.txt"]), mapped, |_| false);
         assert_eq!(t.changed(Path::new(r"X:\d")), Some(false));
         assert_eq!(t.changed(Path::new(r"C:\d")), Some(false));
@@ -296,22 +475,49 @@ mod tests {
 
     #[test]
     fn a_deletion_changes_the_folders_the_items_were_in_and_what_was_in_them() {
-        let t = Touched::by_delete(&paths(&[r"\\nas\share\album", r"\\wsl$\Ubuntu\tmp\a.txt", r"C:\x\b.txt"]), Mapped::default(), unc);
+        let t = Touched::by_delete(
+            &paths(&[
+                r"\\nas\share\album",
+                r"\\wsl$\Ubuntu\tmp\a.txt",
+                r"C:\x\b.txt",
+            ]),
+            Mapped::default(),
+            unc,
+        );
         assert_eq!(t.changed(Path::new(r"\\nas\share")), Some(true));
-        assert_eq!(t.changed(Path::new(r"\\nas\share\album\2024")), Some(true), "a pane in the deleted folder");
+        assert_eq!(
+            t.changed(Path::new(r"\\nas\share\album\2024")),
+            Some(true),
+            "a pane in the deleted folder"
+        );
         assert_eq!(t.changed(Path::new(r"\\nas\share\other")), None);
-        assert_eq!(t.changed(Path::new(r"\\wsl.localhost\Ubuntu\tmp")), Some(true));
-        assert_eq!(t.changed(Path::new(r"C:\x")), Some(false), "a local folder has its watcher");
+        assert_eq!(
+            t.changed(Path::new(r"\\wsl.localhost\Ubuntu\tmp")),
+            Some(true)
+        );
+        assert_eq!(
+            t.changed(Path::new(r"C:\x")),
+            Some(false),
+            "a local folder has its watcher"
+        );
     }
 
     #[test]
     fn each_folder_is_asked_about_once() {
         let mut asked = 0;
-        let sources: Vec<PathBuf> = (0..1000).map(|i| PathBuf::from(format!(r"Z:\from\{i}.txt"))).collect();
-        Touched::by_transfer(true, &sources, Path::new(r"C:\in"), Mapped::default(), |_| {
-            asked += 1;
-            true
-        });
+        let sources: Vec<PathBuf> = (0..1000)
+            .map(|i| PathBuf::from(format!(r"Z:\from\{i}.txt")))
+            .collect();
+        Touched::by_transfer(
+            true,
+            &sources,
+            Path::new(r"C:\in"),
+            Mapped::default(),
+            |_| {
+                asked += 1;
+                true
+            },
+        );
         assert_eq!(asked, 2);
     }
 }

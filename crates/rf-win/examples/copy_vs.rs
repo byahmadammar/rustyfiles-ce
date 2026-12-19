@@ -25,18 +25,28 @@ fn main() {
             std::fs::create_dir_all(&d).unwrap();
             let t = Instant::now();
             if which == 0 {
-                let tracker = Arc::new(Tracker::new(Box::new(|_, _, _| {}), Arc::new(AtomicBool::new(false))));
+                let tracker = Arc::new(Tracker::new(
+                    Box::new(|_, _, _| {}),
+                    Arc::new(AtomicBool::new(false)),
+                ));
                 rf_win::fastcopy::transfer(Transfer::Copy, &sources, &d, tracker).unwrap();
             } else {
                 rf_win::bench::shell_copy_quiet(&sources, &d).unwrap();
             }
             let ms = t.elapsed().as_secs_f64() * 1000.0;
-            println!("round {r} {}: {ms:.0} ms", if which == 0 { "ours   " } else { "windows" });
+            println!(
+                "round {r} {}: {ms:.0} ms",
+                if which == 0 { "ours   " } else { "windows" }
+            );
             [&mut ours, &mut win][which].push(ms);
             let _ = std::fs::remove_dir_all(&d);
         }
     }
     ours.sort_by(f64::total_cmp);
     win.sort_by(f64::total_cmp);
-    println!("median ours {:.0} ms, windows {:.0} ms", ours[ours.len() / 2], win[win.len() / 2]);
+    println!(
+        "median ours {:.0} ms, windows {:.0} ms",
+        ours[ours.len() / 2],
+        win[win.len() / 2]
+    );
 }

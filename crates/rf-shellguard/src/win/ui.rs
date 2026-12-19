@@ -2,7 +2,9 @@
 //! NOT RUN by the author of this crate (it opens a window).
 
 use windows::Win32::Globalization::GetUserDefaultUILanguage;
-use windows::Win32::UI::WindowsAndMessaging::{MB_ICONWARNING, MB_OK, MB_SETFOREGROUND, MessageBoxW};
+use windows::Win32::UI::WindowsAndMessaging::{
+    MB_ICONWARNING, MB_OK, MB_SETFOREGROUND, MessageBoxW,
+};
 use windows::core::PCWSTR;
 
 use super::wide;
@@ -15,7 +17,11 @@ pub struct RealUi;
 fn lang() -> Lang {
     // SAFETY: a plain query. The primary language is the low 10 bits; Turkish is 0x1f.
     let id = unsafe { GetUserDefaultUILanguage() };
-    if id & 0x3ff == 0x1f { Lang::Tr } else { Lang::En }
+    if id & 0x3ff == 0x1f {
+        Lang::Tr
+    } else {
+        Lang::En
+    }
 }
 
 impl Ui for RealUi {
@@ -27,7 +33,12 @@ impl Ui for RealUi {
         let (text, title) = (wide(&body), wide(messages::TITLE));
         // SAFETY: both strings are NUL-terminated. Blocks until the user closes it.
         unsafe {
-            MessageBoxW(None, PCWSTR(text.as_ptr()), PCWSTR(title.as_ptr()), MB_OK | MB_ICONWARNING | MB_SETFOREGROUND);
+            MessageBoxW(
+                None,
+                PCWSTR(text.as_ptr()),
+                PCWSTR(title.as_ptr()),
+                MB_OK | MB_ICONWARNING | MB_SETFOREGROUND,
+            );
         }
     }
 }

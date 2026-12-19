@@ -25,23 +25,45 @@ use crate::wide::{from_wide, wide};
 /// 0.9.4 opened it). Another packaged app may do anything with the launcher's activation, so it is started through the shell as
 /// before.
 pub fn opens_in_packaged_app(path: &Path) -> bool {
-    let Some(ext) = path.extension() else { return false };
+    let Some(ext) = path.extension() else {
+        return false;
+    };
     let ext = wide(format!(".{}", ext.to_string_lossy()));
     let mut buf = [0u16; 260];
     let mut len = buf.len() as u32;
-    let ok = unsafe { AssocQueryStringW(ASSOCF_INIT_IGNOREUNKNOWN, ASSOCSTR_PROGID, PCWSTR(ext.as_ptr()), w!("open"), Some(PWSTR(buf.as_mut_ptr())), &mut len) };
+    let ok = unsafe {
+        AssocQueryStringW(
+            ASSOCF_INIT_IGNOREUNKNOWN,
+            ASSOCSTR_PROGID,
+            PCWSTR(ext.as_ptr()),
+            w!("open"),
+            Some(PWSTR(buf.as_mut_ptr())),
+            &mut len,
+        )
+    };
     let progid = from_wide(&buf);
     ok.is_ok()
         && is_packaged_progid(&progid)
-        && crate::bench::reg_string(windows::Win32::System::Registry::HKEY_CLASSES_ROOT, &format!("{progid}\\Application"), "AppUserModelID")
-            .is_some_and(|id| walks_its_neighbours(&id))
+        && crate::bench::reg_string(
+            windows::Win32::System::Registry::HKEY_CLASSES_ROOT,
+            &format!("{progid}\\Application"),
+            "AppUserModelID",
+        )
+        .is_some_and(|id| walks_its_neighbours(&id))
 }
 
 /// The packaged apps that are told about a file's neighbours: Windows' Photos (and its older version), Media Player and Movies & TV,
 /// by the family of their AppUserModelID. Pure.
 pub fn walks_its_neighbours(aumid: &str) -> bool {
     let family = aumid.split('!').next().unwrap_or("").to_ascii_lowercase();
-    ["microsoft.windows.photos_", "microsoft.photoslegacy_", "microsoft.zunemusic_", "microsoft.zunevideo_"].iter().any(|f| family.starts_with(f))
+    [
+        "microsoft.windows.photos_",
+        "microsoft.photoslegacy_",
+        "microsoft.zunemusic_",
+        "microsoft.zunevideo_",
+    ]
+    .iter()
+    .any(|f| family.starts_with(f))
 }
 
 /// `AppX43hnxtbyyps62jhe9sqpdzxn1790zetc` is a packaged app's file type; `jpegfile` or `IrfanView.jpg` are not. Pure.
@@ -87,7 +109,10 @@ pub fn launch(path: &Path, property: &str, ascending: bool) -> anyhow::Result<()
     use std::os::windows::process::CommandExt;
     let exe = std::env::current_exe()?;
     // (only the file manager's exe answers the argument: DirectLook's would show a window)
-    if !exe.file_name().is_some_and(|n| n.eq_ignore_ascii_case("rustyfiles.exe")) {
+    if !exe
+        .file_name()
+        .is_some_and(|n| n.eq_ignore_ascii_case("rustyfiles.exe"))
+    {
         anyhow::bail!("not the file manager's process");
     }
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -104,7 +129,11 @@ pub fn launch(path: &Path, property: &str, ascending: bool) -> anyhow::Result<()
     let until = std::time::Instant::now() + std::time::Duration::from_secs(20);
     loop {
         if let Some(status) = child.try_wait()? {
-            return if status.success() { Ok(()) } else { Err(anyhow::anyhow!("the helper ended with {status}")) };
+            return if status.success() {
+                Ok(())
+            } else {
+                Err(anyhow::anyhow!("the helper ended with {status}"))
+            };
         }
         if std::time::Instant::now() > until {
             let _ = child.kill();
@@ -117,7 +146,9 @@ pub fn launch(path: &Path, property: &str, ascending: bool) -> anyhow::Result<()
 /// The helper process (`ARG`): launches and returns its exit code; the process must end right after.
 pub fn helper_main() -> i32 {
     let args: Vec<std::ffi::OsString> = std::env::args_os().collect();
-    let (Some(path), Some(property), Some(asc)) = (args.get(2), args.get(3), args.get(4)) else { return 2 };
+    let (Some(path), Some(property), Some(asc)) = (args.get(2), args.get(3), args.get(4)) else {
+        return 2;
+    };
     let property = property.to_string_lossy();
     match launch_in_this_process(Path::new(path), &property, asc.to_string_lossy() == "1") {
         Ok(()) => 0,
@@ -138,16 +169,29 @@ pub fn launch_in_this_process(path: &Path, property: &str, ascending: bool) -> a
     .map_err(|_| anyhow::anyhow!("the launcher's thread panicked"))?
 }
 
-fn launch_here(path: &Path, property: &str, ascending: bool) -> anyhow::Result<(LauncherOptions, windows::Storage::Search::StorageFileQueryResult)> {
+fn launch_here(
+    path: &Path,
+    property: &str,
+    ascending: bool,
+) -> anyhow::Result<(
+    LauncherOptions,
+    windows::Storage::Search::StorageFileQueryResult,
+)> {
     let dir = path.parent().ok_or_else(|| anyhow::anyhow!("no folder"))?;
     let file = StorageFile::GetFileFromPathAsync(&HSTRING::from(path.as_os_str()))?.join()?;
     let folder = StorageFolder::GetFolderFromPathAsync(&HSTRING::from(dir.as_os_str()))?.join()?;
     let no_filter: IIterable<HSTRING> = Vec::<HSTRING>::new().into();
-    let options = QueryOptions::CreateCommonFileQuery(windows::Storage::Search::CommonFileQuery::DefaultQuery, &no_filter)?;
+    let options = QueryOptions::CreateCommonFileQuery(
+        windows::Storage::Search::CommonFileQuery::DefaultQuery,
+        &no_filter,
+    )?;
     options.SetFolderDepth(FolderDepth::Shallow)?;
     let order = options.SortOrder()?;
     order.Clear()?;
-    order.Append(&windows::Storage::Search::SortEntry { PropertyName: HSTRING::from(property), AscendingOrder: ascending })?;
+    order.Append(&windows::Storage::Search::SortEntry {
+        PropertyName: HSTRING::from(property),
+        AscendingOrder: ascending,
+    })?;
     let query = folder.CreateFileQueryWithOptions(&options)?;
     let launch = LauncherOptions::new()?;
     launch.SetNeighboringFilesQuery(&query)?;
@@ -174,9 +218,16 @@ mod tests {
         assert!(!is_packaged_progid("嘉立创EDA.eprj2"));
         assert!(!is_packaged_progid("a立创"));
         assert!(!is_packaged_progid("立"));
-        assert!(walks_its_neighbours("Microsoft.Windows.Photos_8wekyb3d8bbwe!App"));
-        assert!(walks_its_neighbours("Microsoft.ZuneMusic_8wekyb3d8bbwe!Microsoft.ZuneMusic"));
-        assert!(!walks_its_neighbours("57469Pictureflect.PictureflectPhotoViewer_xxxx!App"), "another app opens through the shell");
+        assert!(walks_its_neighbours(
+            "Microsoft.Windows.Photos_8wekyb3d8bbwe!App"
+        ));
+        assert!(walks_its_neighbours(
+            "Microsoft.ZuneMusic_8wekyb3d8bbwe!Microsoft.ZuneMusic"
+        ));
+        assert!(
+            !walks_its_neighbours("57469Pictureflect.PictureflectPhotoViewer_xxxx!App"),
+            "another app opens through the shell"
+        );
         assert!(!walks_its_neighbours(""));
     }
 
@@ -186,10 +237,15 @@ mod tests {
     #[test]
     #[ignore]
     fn open_with_folder() {
-        let Ok(f) = std::env::var("RF_NEIGHBOUR_FILE") else { return };
+        let Ok(f) = std::env::var("RF_NEIGHBOUR_FILE") else {
+            return;
+        };
         let p = Path::new(&f);
         println!("packaged: {}", opens_in_packaged_app(p));
-        println!("{:?}", launch_in_this_process(p, sort_property(rf_core::sort::SortKey::Name), true));
+        println!(
+            "{:?}",
+            launch_in_this_process(p, sort_property(rf_core::sort::SortKey::Name), true)
+        );
     }
 
     /// Which file types this PC opens in an app that is told about the neighbours. A look: `-- --ignored --nocapture`.
@@ -197,7 +253,10 @@ mod tests {
     #[ignore]
     fn which_types_walk_their_folder_here() {
         for ext in ["jpg", "png", "heic", "mp4", "mp3", "pdf", "txt"] {
-            println!("{ext}: {}", opens_in_packaged_app(Path::new(&format!("x.{ext}"))));
+            println!(
+                "{ext}: {}",
+                opens_in_packaged_app(Path::new(&format!("x.{ext}")))
+            );
         }
     }
 }

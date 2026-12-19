@@ -49,11 +49,25 @@ impl ZKeeper {
         let now = bare::state_of(shell);
         let covers = z.covers();
         // while Show Desktop is on the covers are above the programs on purpose; only a change of state overrides that
-        let in_place = covers.is_empty() || z.raised() || zorder::is_in_place(&z.visible_order(), &covers, shell);
+        let in_place = covers.is_empty()
+            || z.raised()
+            || zorder::is_in_place(&z.visible_order(), &covers, shell);
         let fix = bare::fix_after(self.state, now, in_place);
         let before = std::mem::replace(&mut self.state, now);
         if before != now {
-            log::info!("cover: the shell's desktop window {} - the desktop windows go {}", if now == State::Bare { "is gone" } else { "is there" }, if now == State::Bare { "to the bottom" } else { "above it" });
+            log::info!(
+                "cover: the shell's desktop window {} - the desktop windows go {}",
+                if now == State::Bare {
+                    "is gone"
+                } else {
+                    "is there"
+                },
+                if now == State::Bare {
+                    "to the bottom"
+                } else {
+                    "above it"
+                }
+            );
         }
         let placed = fix == Fix::PlaceAgain && !covers.is_empty();
         if placed {
@@ -138,7 +152,13 @@ mod tests {
     impl Fake {
         fn beside() -> Fake {
             // taskbar, two programs, our two windows, Explorer's desktop
-            Fake { order: vec![1, 50, 51, 11, 12, DESKTOP], covers: vec![11, 12], shell: Some(DESKTOP), raised: false, placed: 0 }
+            Fake {
+                order: vec![1, 50, 51, 11, 12, DESKTOP],
+                covers: vec![11, 12],
+                shell: Some(DESKTOP),
+                raised: false,
+                placed: 0,
+            }
         }
         fn explorer_leaves(&mut self) {
             self.order.retain(|w| *w != DESKTOP);
@@ -170,9 +190,18 @@ mod tests {
             for c in self.covers.clone() {
                 let desktop = zorder::Desktop {
                     window: self.shell,
-                    above: self.shell.and_then(|d| self.order.iter().position(|w| *w == d)).and_then(|i| i.checked_sub(1)).map(|j| zorder::Neighbour { hwnd: self.order[j], topmost: self.order[j] == 1 }),
+                    above: self
+                        .shell
+                        .and_then(|d| self.order.iter().position(|w| *w == d))
+                        .and_then(|i| i.checked_sub(1))
+                        .map(|j| zorder::Neighbour {
+                            hwnd: self.order[j],
+                            topmost: self.order[j] == 1,
+                        }),
                 };
-                let Some(after) = zorder::target(c, false, &desktop, false) else { continue };
+                let Some(after) = zorder::target(c, false, &desktop, false) else {
+                    continue;
+                };
                 self.order.retain(|w| *w != c);
                 match Some(after) {
                     Some(HWND_BOTTOM) => self.order.push(c),
@@ -209,7 +238,11 @@ mod tests {
         let mut last = f.order[3..].to_vec();
         last.sort();
         assert_eq!(last, [11, 12], "ours are the last: {:?}", f.order);
-        assert!(f.order[..3].iter().all(|w| !f.covers.contains(w)), "no program is below ours: {:?}", f.order);
+        assert!(
+            f.order[..3].iter().all(|w| !f.covers.contains(w)),
+            "no program is below ours: {:?}",
+            f.order
+        );
         // and it is stable: a second look moves nothing
         assert_eq!(k.sync(&mut f), (State::Bare, false));
         assert_eq!(f.placed, 1);
@@ -225,7 +258,11 @@ mod tests {
         // the desktop window is above ours now: ours are invisible until they are placed again
         assert!(!zorder::is_in_place(&f.order, &f.covers, f.shell));
         assert_eq!(k.sync(&mut f), (State::Beside, true));
-        assert!(zorder::is_in_place(&f.order, &f.covers, f.shell), "{:?}", f.order);
+        assert!(
+            zorder::is_in_place(&f.order, &f.covers, f.shell),
+            "{:?}",
+            f.order
+        );
         assert_eq!(k.state(), State::Beside);
         // the desktop window is directly under our two
         let d = f.order.iter().position(|w| *w == DESKTOP).unwrap();

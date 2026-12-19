@@ -30,7 +30,10 @@ impl Stamp {
     /// `2024-05-01` or `2024-05-01 13:30:00` (`sep` between the two parts: a space, or `T` for JSON and ODS).
     pub fn iso(&self, sep: char) -> String {
         if self.time {
-            format!("{:04}-{:02}-{:02}{sep}{:02}:{:02}:{:02}", self.year, self.month, self.day, self.hour, self.minute, self.second)
+            format!(
+                "{:04}-{:02}-{:02}{sep}{:02}:{:02}:{:02}",
+                self.year, self.month, self.day, self.hour, self.minute, self.second
+            )
         } else {
             format!("{:04}-{:02}-{:02}", self.year, self.month, self.day)
         }
@@ -41,7 +44,9 @@ impl Stamp {
         let b = s.as_bytes();
         let digits = |r: std::ops::Range<usize>| -> Option<u32> {
             let part = b.get(r)?;
-            part.iter().all(u8::is_ascii_digit).then(|| part.iter().fold(0u32, |a, d| a * 10 + (d - b'0') as u32))
+            part.iter()
+                .all(u8::is_ascii_digit)
+                .then(|| part.iter().fold(0u32, |a, d| a * 10 + (d - b'0') as u32))
         };
         if b.len() < 10 || b[4] != b'-' || b[7] != b'-' {
             return None;
@@ -58,7 +63,15 @@ impl Stamp {
         if year < 1900 || day < 1 || day > longest {
             return None;
         }
-        let mut stamp = Stamp { year: year as u16, month: month as u8, day: day as u8, hour: 0, minute: 0, second: 0, time: false };
+        let mut stamp = Stamp {
+            year: year as u16,
+            month: month as u8,
+            day: day as u8,
+            hour: 0,
+            minute: 0,
+            second: 0,
+            time: false,
+        };
         if b.len() == 10 {
             return Some(stamp);
         }
@@ -95,7 +108,11 @@ pub enum Cell {
 
 /// A number as text: a whole one without a point, any other as the shortest text that reads back the same.
 pub fn number_text(n: f64) -> String {
-    if n.fract() == 0.0 && n.abs() < 1e15 { format!("{}", n as i64) } else { format!("{n}") }
+    if n.fract() == 0.0 && n.abs() < 1e15 {
+        format!("{}", n as i64)
+    } else {
+        format!("{n}")
+    }
 }
 
 impl Cell {
@@ -148,7 +165,11 @@ impl Cell {
             None => (unsigned, None),
         };
         let all_digits = |x: &str| !x.is_empty() && x.bytes().all(|c| c.is_ascii_digit());
-        if !all_digits(whole) || frac.is_some_and(|f| !all_digits(f)) || (whole.len() > 1 && whole.starts_with('0')) || whole.len() + frac.map_or(0, str::len) > 15 {
+        if !all_digits(whole)
+            || frac.is_some_and(|f| !all_digits(f))
+            || (whole.len() > 1 && whole.starts_with('0'))
+            || whole.len() + frac.map_or(0, str::len) > 15
+        {
             return Cell::Text(field.to_string());
         }
         if frac.is_none() && !s.starts_with("-0") {
@@ -197,7 +218,15 @@ pub enum TableFormat {
 }
 
 impl TableFormat {
-    pub const ALL: [TableFormat; 7] = [TableFormat::Csv, TableFormat::Tsv, TableFormat::Xlsx, TableFormat::Ods, TableFormat::Json, TableFormat::Html, TableFormat::Markdown];
+    pub const ALL: [TableFormat; 7] = [
+        TableFormat::Csv,
+        TableFormat::Tsv,
+        TableFormat::Xlsx,
+        TableFormat::Ods,
+        TableFormat::Json,
+        TableFormat::Html,
+        TableFormat::Markdown,
+    ];
 
     /// The format of a file extension (lower case, no dot) the converter READS as a table (`csv`, `xlsx`...; not `html` or `md`:
     /// those are text files to the converter), and the targets' own names.
@@ -268,7 +297,10 @@ pub struct TableOptions {
 
 impl Default for TableOptions {
     fn default() -> Self {
-        TableOptions { semicolon: false, compact_json: false }
+        TableOptions {
+            semicolon: false,
+            compact_json: false,
+        }
     }
 }
 
@@ -293,7 +325,10 @@ pub fn table_targets<'a>(exts: impl IntoIterator<Item = &'a str>) -> Vec<TableFo
         return Vec::new();
     }
     let same = all_are.flatten();
-    TableFormat::ALL.into_iter().filter(|&f| Some(f) != same).collect()
+    TableFormat::ALL
+        .into_iter()
+        .filter(|&f| Some(f) != same)
+        .collect()
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------------
@@ -301,13 +336,28 @@ pub fn table_targets<'a>(exts: impl IntoIterator<Item = &'a str>) -> Vec<TableFo
 
 /// The table file `source` read: by its extension, as a workbook (a CSV or JSON file is a workbook of one sheet).
 pub fn read_table(source: &Path) -> Result<Workbook> {
-    let size = std::fs::metadata(source).with_context(|| format!("{} cannot be read", source.display()))?.len();
-    anyhow::ensure!(size <= MAX_TABLE_BYTES, "the file is larger than {} MB", MAX_TABLE_BYTES / 1024 / 1024);
+    let size = std::fs::metadata(source)
+        .with_context(|| format!("{} cannot be read", source.display()))?
+        .len();
+    anyhow::ensure!(
+        size <= MAX_TABLE_BYTES,
+        "the file is larger than {} MB",
+        MAX_TABLE_BYTES / 1024 / 1024
+    );
     let ext = crate::ext_of(source);
-    let stem = source.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+    let stem = source
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_default();
     match ext.as_str() {
-        "csv" => Ok(vec![Sheet { name: stem, rows: parse_csv(&std::fs::read(source)?, None)? }]),
-        "tsv" | "tab" => Ok(vec![Sheet { name: stem, rows: parse_csv(&std::fs::read(source)?, Some('\t'))? }]),
+        "csv" => Ok(vec![Sheet {
+            name: stem,
+            rows: parse_csv(&std::fs::read(source)?, None)?,
+        }]),
+        "tsv" | "tab" => Ok(vec![Sheet {
+            name: stem,
+            rows: parse_csv(&std::fs::read(source)?, Some('\t'))?,
+        }]),
         "json" => parse_json(&std::fs::read(source)?, &stem),
         "xlsx" | "xlsm" | "xlsb" | "xls" | "ods" => read_workbook(source),
         _ => bail!("{} is no table file the converter takes", source.display()),
@@ -317,10 +367,13 @@ pub fn read_table(source: &Path) -> Result<Workbook> {
 /// An Excel or OpenDocument workbook, every sheet that holds cells (a chart sheet has none and is left out).
 fn read_workbook(source: &Path) -> Result<Workbook> {
     use calamine::{Data, Reader};
-    let mut wb = calamine::open_workbook_auto(source).map_err(|e| anyhow::anyhow!("not a workbook rustyfiles can read: {e}"))?;
+    let mut wb = calamine::open_workbook_auto(source)
+        .map_err(|e| anyhow::anyhow!("not a workbook rustyfiles can read: {e}"))?;
     let mut sheets = Vec::new();
     for name in wb.sheet_names() {
-        let Ok(range) = wb.worksheet_range(&name) else { continue };
+        let Ok(range) = wb.worksheet_range(&name) else {
+            continue;
+        };
         let rows = range
             .rows()
             .map(|row| {
@@ -332,12 +385,16 @@ fn read_workbook(source: &Path) -> Result<Workbook> {
                         // (beyond 2^53 a number would lose digits: it stays the text it is)
                         Data::Int(i) => Cell::Int(*i),
                         // (Excel keeps every number as a float: a whole one is the integer it shows)
-                        Data::Float(f) if f.is_finite() && f.fract() == 0.0 && f.abs() < 1e15 => Cell::Int(*f as i64),
+                        Data::Float(f) if f.is_finite() && f.fract() == 0.0 && f.abs() < 1e15 => {
+                            Cell::Int(*f as i64)
+                        }
                         Data::Float(f) if f.is_finite() => Cell::Number(*f),
                         Data::Float(f) => Cell::Text(f.to_string()),
                         Data::Bool(b) => Cell::Bool(*b),
                         Data::DateTime(dt) => excel_date(dt),
-                        Data::DateTimeIso(s) => Stamp::parse(s.trim_end_matches('Z')).map(Cell::Date).unwrap_or_else(|| Cell::Text(s.clone())),
+                        Data::DateTimeIso(s) => Stamp::parse(s.trim_end_matches('Z'))
+                            .map(Cell::Date)
+                            .unwrap_or_else(|| Cell::Text(s.clone())),
                         Data::DurationIso(s) => Cell::Text(s.clone()),
                         Data::Error(e) => Cell::Text(e.to_string()),
                     })
@@ -356,11 +413,24 @@ fn excel_date(dt: &calamine::ExcelDateTime) -> Cell {
     if dt.is_duration() || (0.0..1.0).contains(&v) {
         // (a time of day or a length of time: `hh:mm:ss`, hours past 24 counted)
         let secs = (v * 86400.0).round() as i64;
-        return Cell::Text(format!("{:02}:{:02}:{:02}", secs / 3600, secs / 60 % 60, secs % 60));
+        return Cell::Text(format!(
+            "{:02}:{:02}:{:02}",
+            secs / 3600,
+            secs / 60 % 60,
+            secs % 60
+        ));
     }
     let (year, month, day, hour, minute, second, _) = dt.to_ymd_hms_milli();
     let time = v.fract() != 0.0 && (hour, minute, second) != (0, 0, 0);
-    Cell::Date(Stamp { year, month, day, hour, minute, second, time })
+    Cell::Date(Stamp {
+        year,
+        month,
+        day,
+        hour,
+        minute,
+        second,
+        time,
+    })
 }
 
 /// The rows of a CSV or TSV file. Text as `text::decode_text` reads it, or as Windows-1254 (the Turkish ANSI Excel used to write)
@@ -381,7 +451,18 @@ pub fn parse_csv(bytes: &[u8], forced: Option<char>) -> Result<Vec<Vec<Cell>>> {
     let comma_decimal = sep == ';';
     let mut rows: Vec<Vec<Cell>> = Vec::new();
     for fields in split_csv(text, sep) {
-        rows.push(fields.iter().map(|(f, quoted)| if *quoted { quoted_cell(f) } else { Cell::infer(f, comma_decimal) }).collect());
+        rows.push(
+            fields
+                .iter()
+                .map(|(f, quoted)| {
+                    if *quoted {
+                        quoted_cell(f)
+                    } else {
+                        Cell::infer(f, comma_decimal)
+                    }
+                })
+                .collect(),
+        );
     }
     // (the blank lines at the end are no rows)
     while rows.last().is_some_and(|r| r.iter().all(Cell::is_empty)) {
@@ -392,11 +473,17 @@ pub fn parse_csv(bytes: &[u8], forced: Option<char>) -> Result<Vec<Vec<Cell>>> {
 
 /// A quoted field is text: `"007"`, `"2024-05-01"` were quoted by someone who meant text; an empty `""` stays empty.
 fn quoted_cell(f: &str) -> Cell {
-    if f.is_empty() { Cell::Empty } else { Cell::Text(f.to_string()) }
+    if f.is_empty() {
+        Cell::Empty
+    } else {
+        Cell::Text(f.to_string())
+    }
 }
 
 fn decode_table_text(bytes: &[u8]) -> String {
-    let utf8_ok = bytes.starts_with(&[0xFF, 0xFE]) || bytes.starts_with(&[0xFE, 0xFF]) || std::str::from_utf8(bytes).is_ok();
+    let utf8_ok = bytes.starts_with(&[0xFF, 0xFE])
+        || bytes.starts_with(&[0xFE, 0xFF])
+        || std::str::from_utf8(bytes).is_ok();
     if utf8_ok {
         return crate::text::decode_text(bytes);
     }
@@ -419,7 +506,12 @@ fn decode_table_text(bytes: &[u8]) -> String {
 fn guess_separator(text: &str) -> char {
     let mut best = (',', 0usize);
     for sep in [',', ';', '\t', '|'] {
-        let counts: Vec<usize> = split_csv(text.get(..text.len().min(64 * 1024)).unwrap_or(text), sep).into_iter().take(20).map(|r| r.len()).collect();
+        let counts: Vec<usize> =
+            split_csv(text.get(..text.len().min(64 * 1024)).unwrap_or(text), sep)
+                .into_iter()
+                .take(20)
+                .map(|r| r.len())
+                .collect();
         let first = counts.first().copied().unwrap_or(1);
         // (a separator splits every line into the same number of fields)
         let even = counts.iter().filter(|&&c| c == first).count();
@@ -513,7 +605,9 @@ impl<'de> serde::Deserialize<'de> for Node {
                 Ok(Node::Int(v))
             }
             fn visit_u64<E>(self, v: u64) -> std::result::Result<Node, E> {
-                Ok(i64::try_from(v).map(Node::Int).unwrap_or_else(|_| Node::Big(v.to_string())))
+                Ok(i64::try_from(v)
+                    .map(Node::Int)
+                    .unwrap_or_else(|_| Node::Big(v.to_string())))
             }
             fn visit_f64<E>(self, v: f64) -> std::result::Result<Node, E> {
                 Ok(Node::Number(v))
@@ -521,14 +615,20 @@ impl<'de> serde::Deserialize<'de> for Node {
             fn visit_str<E>(self, v: &str) -> std::result::Result<Node, E> {
                 Ok(Node::Str(v.to_string()))
             }
-            fn visit_seq<A: serde::de::SeqAccess<'de>>(self, mut a: A) -> std::result::Result<Node, A::Error> {
+            fn visit_seq<A: serde::de::SeqAccess<'de>>(
+                self,
+                mut a: A,
+            ) -> std::result::Result<Node, A::Error> {
                 let mut v = Vec::new();
                 while let Some(n) = a.next_element()? {
                     v.push(n);
                 }
                 Ok(Node::Array(v))
             }
-            fn visit_map<A: serde::de::MapAccess<'de>>(self, mut a: A) -> std::result::Result<Node, A::Error> {
+            fn visit_map<A: serde::de::MapAccess<'de>>(
+                self,
+                mut a: A,
+            ) -> std::result::Result<Node, A::Error> {
                 let mut v = Vec::new();
                 while let Some((k, n)) = a.next_entry::<String, Node>()? {
                     v.push((k, n));
@@ -547,12 +647,27 @@ impl Node {
             Node::Null => "null".into(),
             Node::Bool(b) => b.to_string(),
             Node::Int(i) => i.to_string(),
-            Node::Number(n) => serde_json::Number::from_f64(*n).map(|n| n.to_string()).unwrap_or_else(|| "null".into()),
+            Node::Number(n) => serde_json::Number::from_f64(*n)
+                .map(|n| n.to_string())
+                .unwrap_or_else(|| "null".into()),
             Node::Big(s) => s.clone(),
             Node::Str(s) => serde_json::to_string(s).unwrap_or_default(),
-            Node::Array(v) => format!("[{}]", v.iter().map(Node::json).collect::<Vec<_>>().join(",")),
+            Node::Array(v) => format!(
+                "[{}]",
+                v.iter().map(Node::json).collect::<Vec<_>>().join(",")
+            ),
             Node::Object(v) => {
-                format!("{{{}}}", v.iter().map(|(k, n)| format!("{}:{}", serde_json::to_string(k).unwrap_or_default(), n.json())).collect::<Vec<_>>().join(","))
+                format!(
+                    "{{{}}}",
+                    v.iter()
+                        .map(|(k, n)| format!(
+                            "{}:{}",
+                            serde_json::to_string(k).unwrap_or_default(),
+                            n.json()
+                        ))
+                        .collect::<Vec<_>>()
+                        .join(",")
+                )
             }
         }
     }
@@ -567,7 +682,9 @@ impl Node {
             Node::Big(s) => Cell::Text(s.clone()),
             // (a string stays text, even when it reads like a number: JSON said so; an ISO date is the one exception, JSON has no date
             // type and this is how a date goes through it)
-            Node::Str(s) if Stamp::parse(s).is_some() => Stamp::parse(s).map(Cell::Date).unwrap_or(Cell::Empty),
+            Node::Str(s) if Stamp::parse(s).is_some() => {
+                Stamp::parse(s).map(Cell::Date).unwrap_or(Cell::Empty)
+            }
             Node::Str(s) if s.is_empty() => Cell::Empty,
             Node::Str(s) => Cell::Text(s.clone()),
             nested => Cell::Text(nested.json()),
@@ -580,13 +697,26 @@ impl Node {
 /// a workbook, a sheet to a key.
 pub fn parse_json(bytes: &[u8], stem: &str) -> Result<Workbook> {
     let text = crate::text::decode_text(bytes);
-    let root: Node = serde_json::from_str(text.trim_start_matches('\u{feff}')).map_err(|e| anyhow::anyhow!("not JSON: {e}"))?;
+    let root: Node = serde_json::from_str(text.trim_start_matches('\u{feff}'))
+        .map_err(|e| anyhow::anyhow!("not JSON: {e}"))?;
     match root {
-        Node::Object(entries) if !entries.is_empty() && entries.iter().all(|(_, n)| matches!(n, Node::Array(_))) => entries
-            .into_iter()
-            .map(|(name, n)| Ok(Sheet { name, rows: rows_of(n)? }))
-            .collect(),
-        other => Ok(vec![Sheet { name: stem.to_string(), rows: rows_of(other)? }]),
+        Node::Object(entries)
+            if !entries.is_empty() && entries.iter().all(|(_, n)| matches!(n, Node::Array(_))) =>
+        {
+            entries
+                .into_iter()
+                .map(|(name, n)| {
+                    Ok(Sheet {
+                        name,
+                        rows: rows_of(n)?,
+                    })
+                })
+                .collect()
+        }
+        other => Ok(vec![Sheet {
+            name: stem.to_string(),
+            rows: rows_of(other)?,
+        }]),
     }
 }
 
@@ -597,7 +727,16 @@ fn rows_of(node: Node) -> Result<Vec<Vec<Cell>>> {
         _ => bail!("the JSON is no table: it is not a list of rows"),
     };
     if items.iter().all(|n| matches!(n, Node::Array(_))) {
-        return Ok(items.into_iter().map(|n| if let Node::Array(v) = n { v.iter().map(Node::cell).collect() } else { Vec::new() }).collect());
+        return Ok(items
+            .into_iter()
+            .map(|n| {
+                if let Node::Array(v) = n {
+                    v.iter().map(Node::cell).collect()
+                } else {
+                    Vec::new()
+                }
+            })
+            .collect());
     }
     if items.iter().all(|n| matches!(n, Node::Object(_))) {
         let mut keys: Vec<String> = Vec::new();
@@ -611,8 +750,16 @@ fn rows_of(node: Node) -> Result<Vec<Vec<Cell>>> {
                 }
             }
         }
-        let index: std::collections::HashMap<&str, usize> = keys.iter().enumerate().map(|(i, k)| (k.as_str(), i)).collect();
-        let mut rows = vec![keys.iter().map(|k| Cell::Text(k.clone())).collect::<Vec<_>>()];
+        let index: std::collections::HashMap<&str, usize> = keys
+            .iter()
+            .enumerate()
+            .map(|(i, k)| (k.as_str(), i))
+            .collect();
+        let mut rows = vec![
+            keys.iter()
+                .map(|k| Cell::Text(k.clone()))
+                .collect::<Vec<_>>(),
+        ];
         for n in &items {
             let mut row = vec![Cell::Empty; keys.len()];
             if let Node::Object(fields) = n {
@@ -624,7 +771,10 @@ fn rows_of(node: Node) -> Result<Vec<Vec<Cell>>> {
         }
         return Ok(rows);
     }
-    if items.iter().any(|n| matches!(n, Node::Array(_) | Node::Object(_))) {
+    if items
+        .iter()
+        .any(|n| matches!(n, Node::Array(_) | Node::Object(_)))
+    {
         bail!("the JSON list mixes rows of different kinds (objects, lists and plain values)");
     }
     // plain values: one column
@@ -638,27 +788,61 @@ fn rows_of(node: Node) -> Result<Vec<Vec<Cell>>> {
 
 /// A file name's part made of a sheet's name: the characters Windows does not allow in a name become `_`.
 fn safe_part(name: &str) -> String {
-    let s: String = name.chars().map(|c| if c.is_control() || "\\/:*?\"<>|".contains(c) { '_' } else { c }).collect();
+    let s: String = name
+        .chars()
+        .map(|c| {
+            if c.is_control() || "\\/:*?\"<>|".contains(c) {
+                '_'
+            } else {
+                c
+            }
+        })
+        .collect();
     let s = s.trim().trim_end_matches('.').trim();
-    if s.is_empty() { "sheet".into() } else { s.chars().take(80).collect() }
+    if s.is_empty() {
+        "sheet".into()
+    } else {
+        s.chars().take(80).collect()
+    }
 }
 
 /// `source` converted to `to`, next to it, never over a file. A workbook of several sheets becomes one workbook for XLSX and ODS and a
 /// file a sheet (`name - Sheet.csv`) for the other formats; the sheets with nothing in them are left out of those. Gives the new files.
-pub fn convert_table_file(source: &Path, to: TableFormat, options: &TableOptions) -> Result<Vec<PathBuf>> {
+pub fn convert_table_file(
+    source: &Path,
+    to: TableFormat,
+    options: &TableOptions,
+) -> Result<Vec<PathBuf>> {
     let workbook = read_table(source)?;
-    let dir = source.parent().ok_or_else(|| anyhow::anyhow!("{} has no folder", source.display()))?;
-    let stem = source.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+    let dir = source
+        .parent()
+        .ok_or_else(|| anyhow::anyhow!("{} has no folder", source.display()))?;
+    let stem = source
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_default();
     if to.holds_sheets() {
-        let bytes = if to == TableFormat::Xlsx { table_out::xlsx(&workbook)? } else { table_out::ods(&workbook)? };
-        return Ok(vec![crate::write_new(dir, &crate::target_name(source, to.ext()), &bytes)?]);
+        let bytes = if to == TableFormat::Xlsx {
+            table_out::xlsx(&workbook)?
+        } else {
+            table_out::ods(&workbook)?
+        };
+        return Ok(vec![crate::write_new(
+            dir,
+            &crate::target_name(source, to.ext()),
+            &bytes,
+        )?]);
     }
     let sheets: Vec<&Sheet> = workbook.iter().filter(|s| !s.is_empty()).collect();
     anyhow::ensure!(!sheets.is_empty(), "the file holds no data");
     let many = sheets.len() > 1;
     let mut made = Vec::new();
     for sheet in sheets {
-        let title = if sheet.name.is_empty() { stem.as_str() } else { sheet.name.as_str() };
+        let title = if sheet.name.is_empty() {
+            stem.as_str()
+        } else {
+            sheet.name.as_str()
+        };
         let bytes = match to {
             TableFormat::Csv => table_out::csv(sheet, if options.semicolon { ';' } else { ',' }),
             TableFormat::Tsv => table_out::csv(sheet, '\t'),
@@ -667,7 +851,11 @@ pub fn convert_table_file(source: &Path, to: TableFormat, options: &TableOptions
             TableFormat::Markdown => table_out::markdown(sheet),
             TableFormat::Xlsx | TableFormat::Ods => unreachable!("handled above"),
         };
-        let name = if many { format!("{stem} - {}.{}", safe_part(&sheet.name), to.ext()) } else { crate::target_name(source, to.ext()) };
+        let name = if many {
+            format!("{stem} - {}.{}", safe_part(&sheet.name), to.ext())
+        } else {
+            crate::target_name(source, to.ext())
+        };
         match crate::write_new(dir, &name, &bytes) {
             Ok(path) => made.push(path),
             Err(e) => {
@@ -691,7 +879,9 @@ mod tests {
     }
 
     fn text_rows(rows: &[Vec<Cell>]) -> Vec<Vec<String>> {
-        rows.iter().map(|r| r.iter().map(Cell::text).collect()).collect()
+        rows.iter()
+            .map(|r| r.iter().map(Cell::text).collect())
+            .collect()
     }
 
     #[test]
@@ -703,43 +893,91 @@ mod tests {
         assert_eq!(Cell::infer("TRUE", false), Cell::Bool(true));
         assert_eq!(Cell::infer("", false), Cell::Empty);
         // IDs stay text
-        for id in ["007", "+905321234567", "1e5", "1234567890123456", "1.2.3", "0x10", "-0", " 5"] {
+        for id in [
+            "007",
+            "+905321234567",
+            "1e5",
+            "1234567890123456",
+            "1.2.3",
+            "0x10",
+            "-0",
+            " 5",
+        ] {
             assert_eq!(Cell::infer(id, false), Cell::Text(id.into()), "{id}");
         }
         assert_eq!(Cell::infer("0.5", false), Cell::Number(0.5));
         assert_eq!(Cell::infer("0", false), Cell::Int(0));
         match Cell::infer("2024-02-29 13:05:09", false) {
-            Cell::Date(d) => assert_eq!((d.year, d.month, d.day, d.hour, d.minute, d.second, d.time), (2024, 2, 29, 13, 5, 9, true)),
+            Cell::Date(d) => assert_eq!(
+                (d.year, d.month, d.day, d.hour, d.minute, d.second, d.time),
+                (2024, 2, 29, 13, 5, 9, true)
+            ),
             other => panic!("{other:?}"),
         }
-        assert_eq!(Cell::infer("2023-02-29", false), Cell::Text("2023-02-29".into()), "a day that does not exist");
+        assert_eq!(
+            Cell::infer("2023-02-29", false),
+            Cell::Text("2023-02-29".into()),
+            "a day that does not exist"
+        );
         assert_eq!(Cell::infer("2024-05-01", false).text(), "2024-05-01");
     }
 
     #[test]
     fn the_targets_of_a_selection() {
         use TableFormat::*;
-        assert_eq!(table_targets(["csv"]), [Tsv, Xlsx, Ods, Json, Html, Markdown]);
-        assert_eq!(table_targets(["xls"]), TableFormat::ALL, "an XLS is no format we write");
-        assert_eq!(table_targets(["csv", "csv"]), [Tsv, Xlsx, Ods, Json, Html, Markdown]);
-        assert_eq!(table_targets(["csv", "xlsx"]), TableFormat::ALL, "a mixed selection");
+        assert_eq!(
+            table_targets(["csv"]),
+            [Tsv, Xlsx, Ods, Json, Html, Markdown]
+        );
+        assert_eq!(
+            table_targets(["xls"]),
+            TableFormat::ALL,
+            "an XLS is no format we write"
+        );
+        assert_eq!(
+            table_targets(["csv", "csv"]),
+            [Tsv, Xlsx, Ods, Json, Html, Markdown]
+        );
+        assert_eq!(
+            table_targets(["csv", "xlsx"]),
+            TableFormat::ALL,
+            "a mixed selection"
+        );
         assert!(table_targets(["csv", "png"]).is_empty());
-        assert!(table_targets(["md"]).is_empty(), "Markdown is a text file here");
+        assert!(
+            table_targets(["md"]).is_empty(),
+            "Markdown is a text file here"
+        );
         assert!(table_targets([]).is_empty());
         assert_eq!(TableFormat::of_target_name("md"), Some(Markdown));
     }
 
     #[test]
     fn csv_is_read_whatever_its_separator_and_quoting() {
-        let rows = parse_csv("a;b;c\r\n1;\"x;y\";3,5\r\n\"he said \"\"hi\"\"\";;\r\n\r\n".as_bytes(), None).unwrap();
-        assert_eq!(text_rows(&rows), [["a", "b", "c"], ["1", "x;y", "3.5"], ["he said \"hi\"", "", ""]]);
+        let rows = parse_csv(
+            "a;b;c\r\n1;\"x;y\";3,5\r\n\"he said \"\"hi\"\"\";;\r\n\r\n".as_bytes(),
+            None,
+        )
+        .unwrap();
+        assert_eq!(
+            text_rows(&rows),
+            [
+                ["a", "b", "c"],
+                ["1", "x;y", "3.5"],
+                ["he said \"hi\"", "", ""]
+            ]
+        );
         assert_eq!(rows[1][2], Cell::Number(3.5), "a decimal comma in a ; file");
         let rows = parse_csv(b"sep=|\nname|n\nx|1\n", None).unwrap();
         assert_eq!(text_rows(&rows), [["name", "n"], ["x", "1"]]);
         let rows = parse_csv("\u{feff}a,b\n\"multi\nline\",2".as_bytes(), None).unwrap();
         assert_eq!(text_rows(&rows), [["a", "b"], ["multi\nline", "2"]]);
         let rows = parse_csv(b"a\tb\n1,5\t2\n", None).unwrap();
-        assert_eq!(rows[1][0], Cell::Text("1,5".into()), "a tab file keeps its commas");
+        assert_eq!(
+            rows[1][0],
+            Cell::Text("1,5".into()),
+            "a tab file keeps its commas"
+        );
         // Windows-1254: İ ş ğ ı
         let rows = parse_csv(&[0xDD, b';', 0xFE, b'\n', 0xF0, b';', 0xFD], None).unwrap();
         assert_eq!(text_rows(&rows), [["İ", "ş"], ["ğ", "ı"]]);
@@ -747,14 +985,32 @@ mod tests {
 
     #[test]
     fn json_tables_keep_their_column_order() {
-        let wb = parse_json(br#"[{"z":1,"a":"x","n":null},{"a":"y","extra":true,"z":2.5}]"#, "f").unwrap();
-        assert_eq!(text_rows(&wb[0].rows), [vec!["z", "a", "n", "extra"], vec!["1", "x", "", ""], vec!["2.5", "y", "", "TRUE"]]);
+        let wb = parse_json(
+            br#"[{"z":1,"a":"x","n":null},{"a":"y","extra":true,"z":2.5}]"#,
+            "f",
+        )
+        .unwrap();
+        assert_eq!(
+            text_rows(&wb[0].rows),
+            [
+                vec!["z", "a", "n", "extra"],
+                vec!["1", "x", "", ""],
+                vec!["2.5", "y", "", "TRUE"]
+            ]
+        );
         assert_eq!(wb[0].rows[1][0], Cell::Int(1));
         let wb = parse_json(br#"{"One":[[1,2]],"Two":[{"k":"007"}]}"#, "f").unwrap();
-        assert_eq!(wb.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), ["One", "Two"]);
+        assert_eq!(
+            wb.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(),
+            ["One", "Two"]
+        );
         assert_eq!(wb[1].rows[1][0], Cell::Text("007".into()));
         let wb = parse_json(br#"[{"o":{"b":1,"a":[1,2]}}]"#, "f").unwrap();
-        assert_eq!(wb[0].rows[1][0], Cell::Text(r#"{"b":1,"a":[1,2]}"#.into()), "a nested value keeps its shape and order");
+        assert_eq!(
+            wb[0].rows[1][0],
+            Cell::Text(r#"{"b":1,"a":[1,2]}"#.into()),
+            "a nested value keeps its shape and order"
+        );
         assert!(parse_json(b"[{\"a\":1}, 5]", "f").is_err());
         assert!(parse_json(b"12", "f").is_err());
         assert!(parse_json(b"{not json", "f").is_err());
@@ -769,16 +1025,40 @@ mod tests {
         let src = dir.join("data.csv");
         std::fs::write(&src, "name,qty,price,ok,day,note\nçay,3,2.5,true,2024-05-01,\"a, \"\"b\"\"\"\nkahve,10,0.75,false,2024-05-02 08:30:00,007\n").unwrap();
         let expect = read_table(&src).unwrap();
-        for via in [TableFormat::Xlsx, TableFormat::Ods, TableFormat::Json, TableFormat::Tsv] {
+        for via in [
+            TableFormat::Xlsx,
+            TableFormat::Ods,
+            TableFormat::Json,
+            TableFormat::Tsv,
+        ] {
             let mid = convert_table_file(&src, via, &TableOptions::default()).unwrap();
             assert_eq!(mid.len(), 1);
             let back = read_table(&mid[0]).unwrap();
             assert_eq!(back.len(), 1, "{via:?}");
-            assert_eq!(text_rows(&back[0].rows), text_rows(&expect[0].rows), "{via:?}");
-            assert_eq!(back[0].rows[1][1], Cell::Int(3), "{via:?}: a number stays one");
-            assert_eq!(back[0].rows[1][3], Cell::Bool(true), "{via:?}: a truth value stays one");
-            assert!(matches!(back[0].rows[1][4], Cell::Date(_)), "{via:?}: a date stays one");
-            assert_eq!(back[0].rows[2][5], Cell::Text("007".into()), "{via:?}: an ID stays text");
+            assert_eq!(
+                text_rows(&back[0].rows),
+                text_rows(&expect[0].rows),
+                "{via:?}"
+            );
+            assert_eq!(
+                back[0].rows[1][1],
+                Cell::Int(3),
+                "{via:?}: a number stays one"
+            );
+            assert_eq!(
+                back[0].rows[1][3],
+                Cell::Bool(true),
+                "{via:?}: a truth value stays one"
+            );
+            assert!(
+                matches!(back[0].rows[1][4], Cell::Date(_)),
+                "{via:?}: a date stays one"
+            );
+            assert_eq!(
+                back[0].rows[2][5],
+                Cell::Text("007".into()),
+                "{via:?}: an ID stays text"
+            );
         }
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -787,33 +1067,63 @@ mod tests {
     fn sheets_become_files_and_nothing_is_replaced() {
         let dir = tmp("sheets");
         let wb = vec![
-            Sheet { name: "Sales".into(), rows: vec![vec![Cell::Text("a".into())], vec![Cell::Int(1)]] },
-            Sheet { name: "Empty".into(), rows: vec![] },
-            Sheet { name: "Q1/Q2".into(), rows: vec![vec![Cell::Text("b".into())], vec![Cell::Number(2.5)]] },
+            Sheet {
+                name: "Sales".into(),
+                rows: vec![vec![Cell::Text("a".into())], vec![Cell::Int(1)]],
+            },
+            Sheet {
+                name: "Empty".into(),
+                rows: vec![],
+            },
+            Sheet {
+                name: "Q1/Q2".into(),
+                rows: vec![vec![Cell::Text("b".into())], vec![Cell::Number(2.5)]],
+            },
         ];
         let book = dir.join("book.xlsx");
         std::fs::write(&book, table_out::xlsx(&wb).unwrap()).unwrap();
         std::fs::write(dir.join("book - Sales.csv"), "taken").unwrap();
         let made = convert_table_file(&book, TableFormat::Csv, &TableOptions::default()).unwrap();
-        let names: Vec<String> = made.iter().map(|p| p.file_name().unwrap().to_string_lossy().into_owned()).collect();
+        let names: Vec<String> = made
+            .iter()
+            .map(|p| p.file_name().unwrap().to_string_lossy().into_owned())
+            .collect();
         assert_eq!(names, ["book - Sales (2).csv", "book - Q1_Q2.csv"]);
-        assert_eq!(std::fs::read_to_string(dir.join("book - Sales.csv")).unwrap(), "taken");
+        assert_eq!(
+            std::fs::read_to_string(dir.join("book - Sales.csv")).unwrap(),
+            "taken"
+        );
         let bytes = std::fs::read(&made[1]).unwrap();
-        assert!(bytes.starts_with(&[0xEF, 0xBB, 0xBF]), "UTF-8 with its mark, for Excel");
+        assert!(
+            bytes.starts_with(&[0xEF, 0xBB, 0xBF]),
+            "UTF-8 with its mark, for Excel"
+        );
         // a workbook into a workbook keeps every sheet, empty ones too
         let ods = convert_table_file(&book, TableFormat::Ods, &TableOptions::default()).unwrap();
         let back = read_table(&ods[0]).unwrap();
-        assert_eq!(back.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), ["Sales", "Empty", "Q1/Q2"].map(|n| n.replace('/', "_")));
+        assert_eq!(
+            back.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(),
+            ["Sales", "Empty", "Q1/Q2"].map(|n| n.replace('/', "_"))
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn a_file_that_is_no_table_is_an_error_not_a_crash() {
         let dir = tmp("bad");
-        for (name, body) in [("a.xlsx", &b"PK\x03\x04 not really"[..]), ("b.ods", b"nope"), ("c.xls", b"\xD0\xCF\x11\xE0 broken"), ("d.json", b"[1,"), ("e.csv", b"")] {
+        for (name, body) in [
+            ("a.xlsx", &b"PK\x03\x04 not really"[..]),
+            ("b.ods", b"nope"),
+            ("c.xls", b"\xD0\xCF\x11\xE0 broken"),
+            ("d.json", b"[1,"),
+            ("e.csv", b""),
+        ] {
             let p = dir.join(name);
             std::fs::write(&p, body).unwrap();
-            assert!(convert_table_file(&p, TableFormat::Json, &TableOptions::default()).is_err(), "{name}");
+            assert!(
+                convert_table_file(&p, TableFormat::Json, &TableOptions::default()).is_err(),
+                "{name}"
+            );
         }
         let _ = std::fs::remove_dir_all(&dir);
     }

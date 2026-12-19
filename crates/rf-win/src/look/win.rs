@@ -1,11 +1,14 @@
 //! Önizleme penceresi için Win32 yardımcıları (üstte tut, konum, görev çubuğu, çalışma alanı).
 
 use windows::Win32::Foundation::{HWND, POINT};
-use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint, MonitorFromWindow};
+use windows::Win32::Graphics::Gdi::{
+    GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint, MonitorFromWindow,
+};
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, GWL_EXSTYLE, GWLP_HWNDPARENT, GetCursorPos, GetWindowLongPtrW, HWND_NOTOPMOST, HWND_TOPMOST, IsZoomed, SWP_FRAMECHANGED, SWP_NOACTIVATE,
-    SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetWindowLongPtrW, SetWindowPos, WINDOW_STYLE, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
+    CreateWindowExW, GWL_EXSTYLE, GWLP_HWNDPARENT, GetCursorPos, GetWindowLongPtrW, HWND_NOTOPMOST,
+    HWND_TOPMOST, IsZoomed, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
+    SetWindowLongPtrW, SetWindowPos, WINDOW_STYLE, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
 };
 use windows::core::PCWSTR;
 
@@ -14,7 +17,10 @@ fn h(hwnd: isize) -> HWND {
 }
 
 fn work_of(mon: windows::Win32::Graphics::Gdi::HMONITOR) -> [f32; 4] {
-    let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
+    let mut mi = MONITORINFO {
+        cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+        ..Default::default()
+    };
     let (mut dx, mut dy) = (96u32, 96u32);
     unsafe {
         let _ = GetMonitorInfoW(mon, &mut mi);
@@ -22,7 +28,12 @@ fn work_of(mon: windows::Win32::Graphics::Gdi::HMONITOR) -> [f32; 4] {
     }
     let s = dx.max(1) as f32 / 96.0;
     let r = mi.rcWork;
-    [r.left as f32 / s, r.top as f32 / s, (r.right - r.left) as f32 / s, (r.bottom - r.top) as f32 / s]
+    [
+        r.left as f32 / s,
+        r.top as f32 / s,
+        (r.right - r.left) as f32 / s,
+        (r.bottom - r.top) as f32 / s,
+    ]
 }
 
 /// İmlecin bulunduğu monitörün çalışma alanı, GPUI'nin mantıksal koordinatlarında (x, y, g, y).
@@ -50,7 +61,15 @@ pub fn allow_any_foreground() {
 
 pub fn set_topmost(hwnd: isize, on: bool) {
     unsafe {
-        let _ = SetWindowPos(h(hwnd), Some(if on { HWND_TOPMOST } else { HWND_NOTOPMOST }), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        let _ = SetWindowPos(
+            h(hwnd),
+            Some(if on { HWND_TOPMOST } else { HWND_NOTOPMOST }),
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+        );
     }
 }
 
@@ -73,7 +92,15 @@ pub fn set_rect(hwnd: isize, rect: [f32; 4], scale: f32) {
     unsafe {
         // A queued fit can reach the window after it has been maximized (issue 2002).
         if !IsZoomed(hwnd).as_bool() {
-            let _ = SetWindowPos(hwnd, None, p(rect[0]), p(rect[1]), p(rect[2]), p(rect[3]), SWP_NOZORDER | SWP_NOACTIVATE);
+            let _ = SetWindowPos(
+                hwnd,
+                None,
+                p(rect[0]),
+                p(rect[1]),
+                p(rect[2]),
+                p(rect[3]),
+                SWP_NOZORDER | SWP_NOACTIVATE,
+            );
         }
     }
 }
@@ -126,21 +153,41 @@ pub fn set_show_in_taskbar(hwnd: isize, show: bool) {
                 SetWindowLongPtrW(h(hwnd), GWLP_HWNDPARENT, owner);
             }
         }
-        let _ = SetWindowPos(h(hwnd), None, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+        let _ = SetWindowPos(
+            h(hwnd),
+            None,
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+        );
     }
 }
 
 /// Bu adla çalışan bir süreç var mı (ör. "QuickLook.exe"; büyük/küçük harf duyarsız).
 pub fn process_running(exe: &str) -> bool {
     use windows::Win32::Foundation::CloseHandle;
-    use windows::Win32::System::Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS};
+    use windows::Win32::System::Diagnostics::ToolHelp::{
+        CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW,
+        TH32CS_SNAPPROCESS,
+    };
     unsafe {
-        let Ok(snap) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else { return false };
-        let mut e = PROCESSENTRY32W { dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
+        let Ok(snap) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else {
+            return false;
+        };
+        let mut e = PROCESSENTRY32W {
+            dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32,
+            ..Default::default()
+        };
         let mut found = false;
         let mut ok = Process32FirstW(snap, &mut e).is_ok();
         while ok {
-            let n = e.szExeFile.iter().position(|c| *c == 0).unwrap_or(e.szExeFile.len());
+            let n = e
+                .szExeFile
+                .iter()
+                .position(|c| *c == 0)
+                .unwrap_or(e.szExeFile.len());
             if String::from_utf16_lossy(&e.szExeFile[..n]).eq_ignore_ascii_case(exe) {
                 found = true;
                 break;
@@ -166,7 +213,10 @@ pub fn pointer_in_top_strip(hwnd: isize, strip: i32) -> bool {
     let (mut p, mut r) = (POINT::default(), RECT::default());
     // SAFETY: plain reads of the pointer's place and of the window's client rectangle
     unsafe {
-        if GetCursorPos(&mut p).is_err() || !ScreenToClient(h(hwnd), &mut p).as_bool() || GetClientRect(h(hwnd), &mut r).is_err() {
+        if GetCursorPos(&mut p).is_err()
+            || !ScreenToClient(h(hwnd), &mut p).as_bool()
+            || GetClientRect(h(hwnd), &mut r).is_err()
+        {
             return false;
         }
     }
@@ -179,7 +229,9 @@ mod tests {
     fn a_maximized_preview_keeps_its_bounds_when_a_fit_runs() {
         use super::{CreateWindowExW, IsZoomed, PCWSTR, set_rect};
         use windows::Win32::Foundation::RECT;
-        use windows::Win32::UI::WindowsAndMessaging::{DestroyWindow, GetWindowRect, WS_MAXIMIZE, WS_OVERLAPPEDWINDOW};
+        use windows::Win32::UI::WindowsAndMessaging::{
+            DestroyWindow, GetWindowRect, WS_MAXIMIZE, WS_OVERLAPPEDWINDOW,
+        };
 
         // A hidden window can have the maximize style without taking focus from the desktop.
         let hwnd = unsafe {
@@ -188,10 +240,17 @@ mod tests {
                 windows::core::w!("STATIC"),
                 PCWSTR::null(),
                 WS_OVERLAPPEDWINDOW | WS_MAXIMIZE,
-                32, 32, 320, 240,
-                None, None, None, None,
+                32,
+                32,
+                320,
+                240,
+                None,
+                None,
+                None,
+                None,
             )
-        }.expect("create a maximized preview window");
+        }
+        .expect("create a maximized preview window");
         let (mut before, mut after) = (RECT::default(), RECT::default());
         unsafe {
             let maximized = IsZoomed(hwnd).as_bool();
@@ -203,7 +262,10 @@ mod tests {
             before_result.unwrap();
             after_result.unwrap();
         }
-        assert_eq!((before.left, before.top, before.right, before.bottom), (after.left, after.top, after.right, after.bottom));
+        assert_eq!(
+            (before.left, before.top, before.right, before.bottom),
+            (after.left, after.top, after.right, after.bottom)
+        );
     }
 
     #[test]
@@ -211,7 +273,10 @@ mod tests {
         use super::in_top_strip;
         assert!(in_top_strip((0, 0), 800, 36));
         assert!(in_top_strip((799, 35), 800, 36));
-        assert!(!in_top_strip((400, 36), 800, 36), "the first row under the strip");
+        assert!(
+            !in_top_strip((400, 36), 800, 36),
+            "the first row under the strip"
+        );
         assert!(!in_top_strip((800, 10), 800, 36), "right of the window");
         assert!(!in_top_strip((-1, 10), 800, 36));
         assert!(!in_top_strip((400, -1), 800, 36), "above the window");

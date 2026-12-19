@@ -16,16 +16,39 @@ use super::look::Palette;
 
 /// The panel's fill, over the glass of the moment. `fill` is `glass_watch::panel_fill(dark, g.plain)`.
 pub fn wash(g: &ViewFrame, fill: Hsla) -> Div {
-    div().absolute().left(px(g.wash[0])).top(px(g.wash[1])).w(px(g.wash[2])).h(px(g.wash[3])).rounded(px(g.wash_radius)).bg(fill.opacity(g.wash_alpha))
+    div()
+        .absolute()
+        .left(px(g.wash[0]))
+        .top(px(g.wash[1]))
+        .w(px(g.wash[2]))
+        .h(px(g.wash[3]))
+        .rounded(px(g.wash_radius))
+        .bg(fill.opacity(g.wash_alpha))
 }
 
 /// The line above the island's row, as wide as the glass is at this moment, as faint as the content is. `None` for a panel with a row
 /// of its own.
 pub fn hairline(g: &ViewFrame, pal: Palette) -> Option<Div> {
-    g.line_y.map(|y| div().absolute().left(px(g.wash[0])).top(px(y)).w(px(g.wash[2])).h(px(rf_win::dock::startpage::DIVIDER_H)).bg(pal.separator().hsla()).opacity(g.content))
+    g.line_y.map(|y| {
+        div()
+            .absolute()
+            .left(px(g.wash[0]))
+            .top(px(y))
+            .w(px(g.wash[2]))
+            .h(px(rf_win::dock::startpage::DIVIDER_H))
+            .bg(pal.separator().hsla())
+            .opacity(g.content)
+    })
 }
 
 /// The panel's body in its rectangle of the window, with the content's opacity of the moment.
 pub fn body(g: &ViewFrame, body: impl IntoElement) -> Div {
-    div().absolute().left(px(g.area[0])).top(px(g.area[1])).w(px(g.area[2])).h(px(g.area[3])).opacity(g.content).child(body)
+    div()
+        .absolute()
+        .left(px(g.area[0]))
+        .top(px(g.area[1]))
+        .w(px(g.area[2]))
+        .h(px(g.area[3]))
+        .opacity(g.content)
+        .child(body)
 }

@@ -17,7 +17,8 @@ use std::time::{Duration, Instant};
 use futures::StreamExt;
 use gpui_kit::*;
 use rf_win::dock::band_backdrop::{
-    self, Spec, Style, blur_under_weights, merge_bar_frame, morph_rect, pill_wipe_effects, to_local_shape,
+    self, Spec, Style, blur_under_weights, merge_bar_frame, morph_rect, pill_wipe_effects,
+    to_local_shape,
 };
 use rf_win::dock::layout::{DockEdge, Rect};
 use rf_win::glass::GlassEffects;
@@ -117,7 +118,10 @@ impl MonAnim {
     }
 
     fn is_animating(&self) -> bool {
-        self.arming_since.is_some() || self.disarming.is_some() || self.pending_style.is_some() || (self.progress - self.target).abs() > 0.001
+        self.arming_since.is_some()
+            || self.disarming.is_some()
+            || self.pending_style.is_some()
+            || (self.progress - self.target).abs() > 0.001
     }
 
     fn uses_glass_surface(&self) -> bool {
@@ -138,7 +142,11 @@ struct BackdropHost {
 impl Global for BackdropHost {}
 
 fn me(cx: &mut App) -> Option<&mut BackdropHost> {
-    if cx.has_global::<BackdropHost>() { Some(cx.global_mut::<BackdropHost>()) } else { None }
+    if cx.has_global::<BackdropHost>() {
+        Some(cx.global_mut::<BackdropHost>())
+    } else {
+        None
+    }
 }
 
 fn backdrop_duration(_style: Style, animations_on: bool) -> u64 {
@@ -157,7 +165,12 @@ fn blur_island_tone_lock(use_glass: bool, weight: f32, dark: bool) -> Option<boo
 
 /// When switching backdrop styles while the current backdrop is visible, queue the incoming style and retract the current one first
 /// so the outgoing backdrop plays its normal retract animation before the incoming one expands (issue 1065).
-fn resolve_style_change(current: Style, incoming: Style, active: bool, animations_on: bool) -> (Style, Option<Style>) {
+fn resolve_style_change(
+    current: Style,
+    incoming: Style,
+    active: bool,
+    animations_on: bool,
+) -> (Style, Option<Style>) {
     if incoming == current {
         (current, None)
     } else if active && animations_on {
@@ -220,7 +233,10 @@ fn hide_immediately(entry: &mut MonAnim, inp: MonInput) {
     entry.arming_since = None;
     entry.disarming = None;
     entry.fullscreen_hidden = inp.fullscreen;
-    entry.last = MonInput { style: next_style, ..inp };
+    entry.last = MonInput {
+        style: next_style,
+        ..inp
+    };
 }
 
 /// The first look after a fullscreen program leaves. A wanted bar stands whole at once so the dock comes back in the
@@ -243,7 +259,14 @@ fn stand_whole_after_fullscreen(entry: &mut MonAnim, want: f32, read_pending: bo
     }
 }
 
-fn step_linear(progress: &mut f32, from: f32, target: f32, started: Instant, dur_ms: u64, now: Instant) {
+fn step_linear(
+    progress: &mut f32,
+    from: f32,
+    target: f32,
+    started: Instant,
+    dur_ms: u64,
+    now: Instant,
+) {
     if (*progress - target).abs() <= 0.001 {
         return;
     }
@@ -251,7 +274,8 @@ fn step_linear(progress: &mut f32, from: f32, target: f32, started: Instant, dur
         *progress = target;
         return;
     }
-    let frac = (now.saturating_duration_since(started).as_secs_f32() * 1000.0 / dur_ms as f32).clamp(0.0, 1.0);
+    let frac = (now.saturating_duration_since(started).as_secs_f32() * 1000.0 / dur_ms as f32)
+        .clamp(0.0, 1.0);
     *progress = from + (target - from) * frac;
     if frac >= 1.0 {
         *progress = target;
@@ -287,7 +311,12 @@ enum StopAction {
 /// Reconciles live inputs (`Some` = backdrop setting on, `None` = Off) against current retract/active state so no early `refresh`
 /// call (e.g., from `apply_reloaded`, `request_layout`, or `thin`) can ever wipe `h.mons` before the Off retract animation plays
 /// (issue 1065).
-fn reconcile_stop_state(has_inputs: bool, stopping: bool, any_active: bool, animations_on: bool) -> StopAction {
+fn reconcile_stop_state(
+    has_inputs: bool,
+    stopping: bool,
+    any_active: bool,
+    animations_on: bool,
+) -> StopAction {
     if has_inputs {
         StopAction::RunActive
     } else if stopping || (any_active && animations_on) {
@@ -303,7 +332,9 @@ pub(super) fn start(cx: &mut App) {
 
 /// Starts, refreshes, or tears down the backdrop tasks when `dock_maximized_backdrop` or related dock settings change (issue 1065).
 pub(super) fn on_settings(cx: &mut App) {
-    let want_on = cx.try_global::<crate::settings::Settings>().is_some_and(|s| s.dock_maximized_backdrop.is_on());
+    let want_on = cx
+        .try_global::<crate::settings::Settings>()
+        .is_some_and(|s| s.dock_maximized_backdrop.is_on());
     match lifecycle_action(want_on, cx.has_global::<BackdropHost>()) {
         LifecycleAction::Start => start_running(cx),
         LifecycleAction::Refresh => {
@@ -314,7 +345,9 @@ pub(super) fn on_settings(cx: &mut App) {
         }
         LifecycleAction::Stop => {
             let animate_out = crate::settings::animations()
-                && cx.try_global::<BackdropHost>().is_some_and(|h| h.mons.iter().any(MonAnim::is_active));
+                && cx
+                    .try_global::<BackdropHost>()
+                    .is_some_and(|h| h.mons.iter().any(MonAnim::is_active));
             if animate_out {
                 if let Some(h) = me(cx) {
                     h.stopping = true;
@@ -386,7 +419,12 @@ pub(super) fn refresh(cx: &mut App) {
     let step = 'step: {
         let Some(h) = me(cx) else { return };
         let mut tone_refresh = false;
-        let action = reconcile_stop_state(inputs.is_some(), h.stopping, h.mons.iter().any(MonAnim::is_active), animations_on);
+        let action = reconcile_stop_state(
+            inputs.is_some(),
+            h.stopping,
+            h.mons.iter().any(MonAnim::is_active),
+            animations_on,
+        );
 
         match action {
             StopAction::StopNow => break 'step None,
@@ -417,7 +455,12 @@ pub(super) fn refresh(cx: &mut App) {
                         continue;
                     }
 
-                    let (next_style, pending) = resolve_style_change(entry.style, inp.style, entry.is_active(), animations_on);
+                    let (next_style, pending) = resolve_style_change(
+                        entry.style,
+                        inp.style,
+                        entry.is_active(),
+                        animations_on,
+                    );
                     if next_style != entry.style {
                         entry.style = next_style;
                         entry.arming_since = None;
@@ -433,7 +476,12 @@ pub(super) fn refresh(cx: &mut App) {
                         let keep_style = entry.style;
                         let keep_glass = entry.last.use_glass;
                         let keep_dark = entry.last.dark;
-                        entry.last = MonInput { style: keep_style, use_glass: keep_glass, dark: keep_dark, ..inp };
+                        entry.last = MonInput {
+                            style: keep_style,
+                            use_glass: keep_glass,
+                            dark: keep_dark,
+                            ..inp
+                        };
                     } else if inp.wanted || entry.is_active() {
                         entry.last = inp;
                     }
@@ -461,15 +509,34 @@ pub(super) fn refresh(cx: &mut App) {
                         continue;
                     }
                     stand_whole_after_fullscreen(entry, want, inp.read_pending);
-                    log::debug!("dock: backdrop of dock {}: wanted {} want {want} progress {:.2} behind {:#x}", inp.mon.0, inp.wanted, entry.progress, inp.behind_hwnd);
-                    advance_mon(entry, Some(inp), want, animations_on, now, &mut tone_refresh);
+                    log::debug!(
+                        "dock: backdrop of dock {}: wanted {} want {want} progress {:.2} behind {:#x}",
+                        inp.mon.0,
+                        inp.wanted,
+                        entry.progress,
+                        inp.behind_hwnd
+                    );
+                    advance_mon(
+                        entry,
+                        Some(inp),
+                        want,
+                        animations_on,
+                        now,
+                        &mut tone_refresh,
+                    );
                 }
             }
         }
 
         let mut specs = Vec::new();
         let mut handovers: Vec<(MonId, bool, bool, bool)> = Vec::new();
-        let mut effects: Vec<(MonId, GlassEffects, GlassEffects, GlassEffects, [Option<bool>; 3])> = Vec::new();
+        let mut effects: Vec<(
+            MonId,
+            GlassEffects,
+            GlassEffects,
+            GlassEffects,
+            [Option<bool>; 3],
+        )> = Vec::new();
         let mut need_anim = false;
         // the New Year's snow along each bar that is fully out (snow_strip.rs)
         let mut snow: Vec<super::snow_strip::Want> = Vec::new();
@@ -479,10 +546,21 @@ pub(super) fn refresh(cx: &mut App) {
             let inp = m.last;
             let visible = m.is_active() && inp.behind_hwnd != 0;
             if visible && m.progress >= 0.999 && !m.is_animating() {
-                snow.push(super::snow_strip::Want { mon: m.mon, band: inp.band, dark: inp.dark, behind: inp.behind_hwnd });
+                snow.push(super::snow_strip::Want {
+                    mon: m.mon,
+                    band: inp.band,
+                    dark: inp.dark,
+                    behind: inp.behind_hwnd,
+                });
             }
             if !visible {
-                effects.push((m.mon, GlassEffects::default(), GlassEffects::default(), GlassEffects::default(), [None; 3]));
+                effects.push((
+                    m.mon,
+                    GlassEffects::default(),
+                    GlassEffects::default(),
+                    GlassEffects::default(),
+                    [None; 3],
+                ));
                 handovers.push((m.mon, false, false, false));
                 continue;
             }
@@ -506,7 +584,8 @@ pub(super) fn refresh(cx: &mut App) {
                     let (bar_ltrb, radius_px, rim_edges) =
                         merge_bar_frame(start_rect, win_rect, inp.radius_px, inp.edge, m.progress);
                     let shape = to_local_shape(bar_ltrb, win_rect);
-                    let active_wipe = m.arming_since.is_none() && m.disarming.is_none() && m.progress > 0.001;
+                    let active_wipe =
+                        m.arming_since.is_none() && m.disarming.is_none() && m.progress > 0.001;
 
                     let (pl, pm, pr) = pill_wipe_effects(
                         active_wipe,
@@ -522,7 +601,11 @@ pub(super) fn refresh(cx: &mut App) {
                         m_fx = pm;
                         r_fx = pr;
                     } else {
-                        handover = (pl.clip_rect == Some([0.0; 4]), pm.clip_rect == Some([0.0; 4]), pr.clip_rect == Some([0.0; 4]));
+                        handover = (
+                            pl.clip_rect == Some([0.0; 4]),
+                            pm.clip_rect == Some([0.0; 4]),
+                            pr.clip_rect == Some([0.0; 4]),
+                        );
                     }
 
                     specs.push(Spec {
@@ -544,11 +627,18 @@ pub(super) fn refresh(cx: &mut App) {
                     let win_rect = inp.band;
                     let start_raw = inp.middle_glass.unwrap_or(win_rect);
                     let start_rect = inset_start_rect(start_raw, win_rect, inp.radius_px, inp.edge);
-                    let (bar_ltrb, radius_px) = morph_rect(start_rect, win_rect, inp.radius_px, 0.0, m.progress);
+                    let (bar_ltrb, radius_px) =
+                        morph_rect(start_rect, win_rect, inp.radius_px, 0.0, m.progress);
                     let shape = to_local_shape(bar_ltrb, win_rect);
                     let alpha = smooth_alpha(m.progress, 0.28);
                     if inp.use_glass {
-                        let (lw, mw, rw) = blur_under_weights(bar_ltrb, alpha, inp.left_glass, inp.right_glass, inp.edge);
+                        let (lw, mw, rw) = blur_under_weights(
+                            bar_ltrb,
+                            alpha,
+                            inp.left_glass,
+                            inp.right_glass,
+                            inp.edge,
+                        );
                         let dark_f = if inp.dark { 1.0 } else { 0.0 };
                         if lw > 0.0 {
                             l_fx.blur_under = lw;
@@ -587,7 +677,8 @@ pub(super) fn refresh(cx: &mut App) {
                     let win_rect = inp.band;
                     let start_raw = inp.middle_glass.unwrap_or(win_rect);
                     let start_rect = inset_start_rect(start_raw, win_rect, inp.radius_px, inp.edge);
-                    let (bar_ltrb, radius_px) = morph_rect(start_rect, win_rect, inp.radius_px, 0.0, m.progress);
+                    let (bar_ltrb, radius_px) =
+                        morph_rect(start_rect, win_rect, inp.radius_px, 0.0, m.progress);
                     let shape = to_local_shape(bar_ltrb, win_rect);
                     let alpha = smooth_alpha(m.progress, 0.35);
                     specs.push(Spec {
@@ -612,10 +703,19 @@ pub(super) fn refresh(cx: &mut App) {
         }
 
         let finished_stopping = h.stopping && !need_anim;
-        Some((specs, handovers, effects, need_anim, finished_stopping, tone_refresh, snow))
+        Some((
+            specs,
+            handovers,
+            effects,
+            need_anim,
+            finished_stopping,
+            tone_refresh,
+            snow,
+        ))
     };
 
-    let Some((specs, handovers, effects, need_anim, finished_stopping, tone_refresh, snow)) = step else {
+    let Some((specs, handovers, effects, need_anim, finished_stopping, tone_refresh, snow)) = step
+    else {
         super::snow_strip::stop(cx);
         stop_live(cx);
         return;
@@ -646,7 +746,14 @@ pub(super) fn refresh(cx: &mut App) {
     sync_animator(need_anim, cx);
 }
 
-fn advance_mon(entry: &mut MonAnim, live_inp: Option<MonInput>, want: f32, animations_on: bool, now: Instant, tone_refresh: &mut bool) {
+fn advance_mon(
+    entry: &mut MonAnim,
+    live_inp: Option<MonInput>,
+    want: f32,
+    animations_on: bool,
+    now: Instant,
+    tone_refresh: &mut bool,
+) {
     if want > 0.5 && entry.disarming.is_some() {
         entry.disarming = None;
     }
@@ -676,11 +783,16 @@ fn advance_mon(entry: &mut MonAnim, live_inp: Option<MonInput>, want: f32, anima
                 entry.from = 0.0;
                 entry.started = now;
                 entry.dur_ms = backdrop_duration(entry.style, animations_on);
-                entry.progress = if entry.dur_ms == 0 { entry.target } else { 0.01 };
+                entry.progress = if entry.dur_ms == 0 {
+                    entry.target
+                } else {
+                    0.01
+                };
             }
         }
     } else if let Some(mut d) = entry.disarming {
-        let timed_out = now.saturating_duration_since(d.since).as_millis() as u64 >= DISARM_TIMEOUT_MS;
+        let timed_out =
+            now.saturating_duration_since(d.since).as_millis() as u64 >= DISARM_TIMEOUT_MS;
         let done = if d.use_glass {
             if rf_win::glass::present_seq(entry.last.middle_hwnd) > d.mid_seq {
                 d.post_ticks = d.post_ticks.saturating_add(1);
@@ -692,7 +804,14 @@ fn advance_mon(entry: &mut MonAnim, live_inp: Option<MonInput>, want: f32, anima
         };
         entry.disarming = if done { None } else { Some(d) };
     } else {
-        step_linear(&mut entry.progress, entry.from, entry.target, entry.started, entry.dur_ms, now);
+        step_linear(
+            &mut entry.progress,
+            entry.from,
+            entry.target,
+            entry.started,
+            entry.dur_ms,
+            now,
+        );
         if prev_progress > 0.001 && entry.progress <= 0.001 && entry.target <= 0.001 {
             if entry.style == Style::MergeBar && entry.last.behind_hwnd != 0 {
                 entry.disarming = Some(DisarmState {
@@ -742,14 +861,16 @@ fn sync_animator(wanted: bool, cx: &mut App) {
     h.anim_alive = true;
     VSYNC_ON.store(true, Ordering::Release);
     let (tx, mut rx) = futures::channel::mpsc::unbounded::<()>();
-    let _ = std::thread::Builder::new().name("dock-vsync".into()).spawn(move || {
-        while VSYNC_ON.load(Ordering::Acquire) {
-            band_backdrop::wait_vsync();
-            if !VSYNC_ON.load(Ordering::Acquire) || tx.unbounded_send(()).is_err() {
-                break;
+    let _ = std::thread::Builder::new()
+        .name("dock-vsync".into())
+        .spawn(move || {
+            while VSYNC_ON.load(Ordering::Acquire) {
+                band_backdrop::wait_vsync();
+                if !VSYNC_ON.load(Ordering::Acquire) || tx.unbounded_send(()).is_err() {
+                    break;
+                }
             }
-        }
-    });
+        });
     let task = cx.spawn(async move |cx| {
         while rx.next().await.is_some() {
             // Coalesce any extra VSync ticks queued while the UI thread was busy
@@ -759,7 +880,8 @@ fn sync_animator(wanted: bool, cx: &mut App) {
                     return false;
                 }
                 refresh(cx);
-                cx.try_global::<BackdropHost>().is_some_and(|h| h.anim_alive)
+                cx.try_global::<BackdropHost>()
+                    .is_some_and(|h| h.anim_alive)
             });
             if !keep {
                 break;
@@ -794,9 +916,9 @@ mod tests {
     use rf_win::dock::layout::{DockEdge, Rect};
 
     use super::{
-        DisarmState, LifecycleAction, MonAnim, MonInput, StopAction, Style, blur_island_tone_lock, hide_immediately,
-        lifecycle_action, reconcile_stop_state, resolve_style_change, should_hide_immediately, smooth_alpha,
-        stand_whole_after_fullscreen,
+        DisarmState, LifecycleAction, MonAnim, MonInput, StopAction, Style, blur_island_tone_lock,
+        hide_immediately, lifecycle_action, reconcile_stop_state, resolve_style_change,
+        should_hide_immediately, smooth_alpha, stand_whole_after_fullscreen,
     };
     use crate::dock::host::MonId;
 
@@ -838,28 +960,64 @@ mod tests {
     #[test]
     fn reconcile_stop_state_retracts_on_off_and_cancels_if_reenabled() {
         // Off while active with animations: retract smoothly instead of wiping monitors
-        assert_eq!(reconcile_stop_state(false, false, true, true), StopAction::AnimateOut);
+        assert_eq!(
+            reconcile_stop_state(false, false, true, true),
+            StopAction::AnimateOut
+        );
         // Already stopping while Off: continue animating out
-        assert_eq!(reconcile_stop_state(false, true, true, true), StopAction::AnimateOut);
-        assert_eq!(reconcile_stop_state(false, true, false, false), StopAction::AnimateOut);
+        assert_eq!(
+            reconcile_stop_state(false, true, true, true),
+            StopAction::AnimateOut
+        );
+        assert_eq!(
+            reconcile_stop_state(false, true, false, false),
+            StopAction::AnimateOut
+        );
         // Off while idle or with animations disabled: tear down immediately
-        assert_eq!(reconcile_stop_state(false, false, false, true), StopAction::StopNow);
-        assert_eq!(reconcile_stop_state(false, false, true, false), StopAction::StopNow);
-        assert_eq!(reconcile_stop_state(false, false, false, false), StopAction::StopNow);
+        assert_eq!(
+            reconcile_stop_state(false, false, false, true),
+            StopAction::StopNow
+        );
+        assert_eq!(
+            reconcile_stop_state(false, false, true, false),
+            StopAction::StopNow
+        );
+        assert_eq!(
+            reconcile_stop_state(false, false, false, false),
+            StopAction::StopNow
+        );
         // Re-enabled while stopping or active: resume active mode
-        assert_eq!(reconcile_stop_state(true, true, true, true), StopAction::RunActive);
-        assert_eq!(reconcile_stop_state(true, false, false, false), StopAction::RunActive);
+        assert_eq!(
+            reconcile_stop_state(true, true, true, true),
+            StopAction::RunActive
+        );
+        assert_eq!(
+            reconcile_stop_state(true, false, false, false),
+            StopAction::RunActive
+        );
     }
 
     #[test]
     fn switching_styles_retracts_active_backdrop_before_swapping() {
         // Active with animations: keep current style and queue incoming so outgoing retracts smoothly first
-        assert_eq!(resolve_style_change(Style::MergeBar, Style::Solid, true, true), (Style::MergeBar, Some(Style::Solid)));
+        assert_eq!(
+            resolve_style_change(Style::MergeBar, Style::Solid, true, true),
+            (Style::MergeBar, Some(Style::Solid))
+        );
         // Changing back mid-retract clears the queue
-        assert_eq!(resolve_style_change(Style::MergeBar, Style::MergeBar, true, true), (Style::MergeBar, None));
+        assert_eq!(
+            resolve_style_change(Style::MergeBar, Style::MergeBar, true, true),
+            (Style::MergeBar, None)
+        );
         // Idle or animations off: swap immediately
-        assert_eq!(resolve_style_change(Style::MergeBar, Style::Solid, false, true), (Style::Solid, None));
-        assert_eq!(resolve_style_change(Style::MergeBar, Style::Blur, true, false), (Style::Blur, None));
+        assert_eq!(
+            resolve_style_change(Style::MergeBar, Style::Solid, false, true),
+            (Style::Solid, None)
+        );
+        assert_eq!(
+            resolve_style_change(Style::MergeBar, Style::Blur, true, false),
+            (Style::Blur, None)
+        );
     }
 
     #[test]
@@ -896,21 +1054,62 @@ mod tests {
         };
 
         // Known fullscreen always hides immediately without probing.
-        assert!(should_hide_immediately(true, 0.0, true, 1.0, false, || count_probe(false)));
-        assert!(should_hide_immediately(true, 1.0, true, 0.0, false, || count_probe(false)));
+        assert!(should_hide_immediately(true, 0.0, true, 1.0, false, || {
+            count_probe(false)
+        }));
+        assert!(should_hide_immediately(true, 1.0, true, 0.0, false, || {
+            count_probe(false)
+        }));
         assert_eq!(probes.get(), 0);
 
         // Steady/expanding, idle, or already mid-retract never probes on VSync frames.
-        assert!(!should_hide_immediately(false, 1.0, true, 1.0, false, || count_probe(true)));
-        assert!(!should_hide_immediately(false, 0.0, false, 0.0, false, || count_probe(true)));
-        assert!(!should_hide_immediately(false, 0.0, true, 0.0, false, || count_probe(true)));
+        assert!(!should_hide_immediately(
+            false,
+            1.0,
+            true,
+            1.0,
+            false,
+            || count_probe(true)
+        ));
+        assert!(!should_hide_immediately(
+            false,
+            0.0,
+            false,
+            0.0,
+            false,
+            || count_probe(true)
+        ));
+        assert!(!should_hide_immediately(
+            false,
+            0.0,
+            true,
+            0.0,
+            false,
+            || count_probe(true)
+        ));
         assert_eq!(probes.get(), 0);
 
         // Transitioning into a retract probes once: hides immediately if a full-screen window is already there,
         // otherwise lets the normal retract animation run.
-        assert!(should_hide_immediately(false, 0.0, true, 1.0, false, || count_probe(true)));
-        assert!(!should_hide_immediately(false, 0.0, true, 1.0, false, || count_probe(false)));
-        assert!(should_hide_immediately(false, 0.0, true, 0.0, true, || count_probe(true)));
+        assert!(should_hide_immediately(
+            false,
+            0.0,
+            true,
+            1.0,
+            false,
+            || count_probe(true)
+        ));
+        assert!(!should_hide_immediately(
+            false,
+            0.0,
+            true,
+            1.0,
+            false,
+            || count_probe(false)
+        ));
+        assert!(should_hide_immediately(false, 0.0, true, 0.0, true, || {
+            count_probe(true)
+        }));
         assert_eq!(probes.get(), 3);
     }
 
@@ -923,7 +1122,12 @@ mod tests {
         entry.target = 1.0;
         entry.dur_ms = 520;
         entry.arming_since = Some(now);
-        entry.disarming = Some(DisarmState { since: now, mid_seq: 7, post_ticks: 1, use_glass: true });
+        entry.disarming = Some(DisarmState {
+            since: now,
+            mid_seq: 7,
+            post_ticks: 1,
+            use_glass: true,
+        });
         entry.pending_style = Some(Style::Blur);
 
         hide_immediately(&mut entry, sample_input(Style::MergeBar, false, true));
@@ -936,7 +1140,11 @@ mod tests {
         assert_eq!(entry.dur_ms, 0);
         assert!(entry.arming_since.is_none());
         assert!(entry.disarming.is_none());
-        assert_eq!(entry.style, Style::Blur, "queued style settles cleanly while hidden");
+        assert_eq!(
+            entry.style,
+            Style::Blur,
+            "queued style settles cleanly while hidden"
+        );
         assert!(entry.pending_style.is_none());
         assert!(entry.last.fullscreen);
         assert!(entry.fullscreen_hidden);
@@ -950,7 +1158,10 @@ mod tests {
         entry.target = 1.0;
         hide_immediately(&mut entry, sample_input(Style::MergeBar, true, true));
         stand_whole_after_fullscreen(&mut entry, 1.0, false);
-        assert_eq!(entry.progress, 1.0, "the bar is whole at once and the islands never stand alone");
+        assert_eq!(
+            entry.progress, 1.0,
+            "the bar is whole at once and the islands never stand alone"
+        );
         assert_eq!(entry.target, 1.0);
         assert!(!entry.is_animating());
         assert!(!entry.fullscreen_hidden);
@@ -962,10 +1173,16 @@ mod tests {
         let mut entry = MonAnim::new(sample_input(Style::MergeBar, true, false), now);
         hide_immediately(&mut entry, sample_input(Style::MergeBar, false, true));
         stand_whole_after_fullscreen(&mut entry, 0.0, true);
-        assert!(entry.fullscreen_hidden, "the maximised read is still out so the stay is remembered");
+        assert!(
+            entry.fullscreen_hidden,
+            "the maximised read is still out so the stay is remembered"
+        );
         assert_eq!(entry.progress, 0.0);
         stand_whole_after_fullscreen(&mut entry, 0.0, false);
-        assert!(!entry.fullscreen_hidden, "not wanted on the way back so the next merge runs as a merge");
+        assert!(
+            !entry.fullscreen_hidden,
+            "not wanted on the way back so the next merge runs as a merge"
+        );
         assert_eq!(entry.progress, 0.0);
     }
 }

@@ -45,25 +45,41 @@ pub struct Matrices {
     pub l8: [[u8; 64]; 2],
 }
 
-const DEFAULT_4X4_INTRA: [u8; 16] = [6, 13, 13, 20, 20, 20, 28, 28, 28, 28, 32, 32, 32, 37, 37, 42];
-const DEFAULT_4X4_INTER: [u8; 16] = [10, 14, 14, 20, 20, 20, 24, 24, 24, 24, 27, 27, 27, 30, 30, 34];
+const DEFAULT_4X4_INTRA: [u8; 16] = [
+    6, 13, 13, 20, 20, 20, 28, 28, 28, 28, 32, 32, 32, 37, 37, 42,
+];
+const DEFAULT_4X4_INTER: [u8; 16] = [
+    10, 14, 14, 20, 20, 20, 24, 24, 24, 24, 27, 27, 27, 30, 30, 34,
+];
 const DEFAULT_8X8_INTRA: [u8; 64] = [
-    6, 10, 10, 13, 11, 13, 16, 16, 16, 16, 18, 18, 18, 18, 18, 23, 23, 23, 23, 23, 23, 25, 25, 25, 25, 25, 25, 25, 27, 27, 27, 27, 27, 27, 27, 27, 29, 29, 29, 29, 29, 29, 29, 31, 31, 31, 31, 31,
+    6, 10, 10, 13, 11, 13, 16, 16, 16, 16, 18, 18, 18, 18, 18, 23, 23, 23, 23, 23, 23, 25, 25, 25,
+    25, 25, 25, 25, 27, 27, 27, 27, 27, 27, 27, 27, 29, 29, 29, 29, 29, 29, 29, 31, 31, 31, 31, 31,
     31, 33, 33, 33, 33, 33, 36, 36, 36, 36, 38, 38, 38, 40, 40, 42,
 ];
 const DEFAULT_8X8_INTER: [u8; 64] = [
-    9, 13, 13, 15, 13, 15, 17, 17, 17, 17, 19, 19, 19, 19, 19, 21, 21, 21, 21, 21, 21, 22, 22, 22, 22, 22, 22, 22, 24, 24, 24, 24, 24, 24, 24, 24, 25, 25, 25, 25, 25, 25, 25, 27, 27, 27, 27, 27,
+    9, 13, 13, 15, 13, 15, 17, 17, 17, 17, 19, 19, 19, 19, 19, 21, 21, 21, 21, 21, 21, 22, 22, 22,
+    22, 22, 22, 22, 24, 24, 24, 24, 24, 24, 24, 24, 25, 25, 25, 25, 25, 25, 25, 27, 27, 27, 27, 27,
     27, 28, 28, 28, 28, 28, 30, 30, 30, 30, 32, 32, 32, 33, 33, 35,
 ];
 
 impl Matrices {
     pub fn flat() -> Self {
-        Self { l4: [[16; 16]; 6], l8: [[16; 64]; 2] }
+        Self {
+            l4: [[16; 16]; 6],
+            l8: [[16; 64]; 2],
+        }
     }
 
     pub fn defaults() -> Self {
         Self {
-            l4: [DEFAULT_4X4_INTRA, DEFAULT_4X4_INTRA, DEFAULT_4X4_INTRA, DEFAULT_4X4_INTER, DEFAULT_4X4_INTER, DEFAULT_4X4_INTER],
+            l4: [
+                DEFAULT_4X4_INTRA,
+                DEFAULT_4X4_INTRA,
+                DEFAULT_4X4_INTRA,
+                DEFAULT_4X4_INTER,
+                DEFAULT_4X4_INTER,
+                DEFAULT_4X4_INTER,
+            ],
             l8: [DEFAULT_8X8_INTRA, DEFAULT_8X8_INTER],
         }
     }
@@ -103,7 +119,11 @@ pub fn matrices(sps: &Sps, pps: &Pps) -> Matrices {
     match &pps.scaling {
         Some(s) => {
             let defaults = Matrices::defaults();
-            s.resolve(if sps.scaling.is_some() { &sps_m } else { &defaults })
+            s.resolve(if sps.scaling.is_some() {
+                &sps_m
+            } else {
+                &defaults
+            })
         }
         None => sps_m,
     }
@@ -130,7 +150,11 @@ fn scaling_spec(b: &mut BitReader, count: usize) -> Result<ScalingSpec> {
             v.push(cur as u8);
             last = cur;
         }
-        lists.push(if use_default { ListSpec::Default } else { ListSpec::Explicit(v) });
+        lists.push(if use_default {
+            ListSpec::Default
+        } else {
+            ListSpec::Explicit(v)
+        });
     }
     Ok(ScalingSpec { lists })
 }
@@ -187,7 +211,9 @@ impl Sps {
     pub fn level_dpb_frames(&self) -> usize {
         let max_dpb_mbs: u32 = match self.level_idc {
             9 | 10 => 396,
-            11 if self.constraint_flags & 0x10 != 0 && matches!(self.profile_idc, 66 | 77 | 88) => 396,
+            11 if self.constraint_flags & 0x10 != 0 && matches!(self.profile_idc, 66 | 77 | 88) => {
+                396
+            }
             11 => 900,
             12 | 13 | 20 => 2376,
             21 => 4752,
@@ -204,13 +230,33 @@ impl Sps {
 
     /// Frames the picture buffer holds: the stream's own limit if it states one, else the level's.
     pub fn dpb_size(&self) -> usize {
-        let base = self.max_dec_frame_buffering.map_or_else(|| self.level_dpb_frames(), |n| n as usize);
+        let base = self
+            .max_dec_frame_buffering
+            .map_or_else(|| self.level_dpb_frames(), |n| n as usize);
         base.max(self.max_num_ref_frames as usize).clamp(1, 16)
     }
 }
 
 /// `aspect_ratio_idc` 0..16 (Table E-1): sample aspect ratio, (0, 0) unspecified.
-const SAR: [(u16, u16); 17] = [(0, 0), (1, 1), (12, 11), (10, 11), (16, 11), (40, 33), (24, 11), (20, 11), (32, 11), (80, 33), (18, 11), (15, 11), (64, 33), (160, 99), (4, 3), (3, 2), (2, 1)];
+const SAR: [(u16, u16); 17] = [
+    (0, 0),
+    (1, 1),
+    (12, 11),
+    (10, 11),
+    (16, 11),
+    (40, 33),
+    (24, 11),
+    (20, 11),
+    (32, 11),
+    (80, 33),
+    (18, 11),
+    (15, 11),
+    (64, 33),
+    (160, 99),
+    (4, 3),
+    (3, 2),
+    (2, 1),
+];
 
 fn hrd(b: &mut BitReader) -> Result<()> {
     let cpb_cnt = b.ue()? + 1;
@@ -277,11 +323,23 @@ fn vui(b: &mut BitReader, sar: &mut (u16, u16)) -> Result<Option<(u8, u8)>> {
 
 /// The SPS RBSP after its NAL header byte (emulation prevention removed).
 pub fn sps(b: &mut BitReader) -> Result<Sps> {
-    let mut s = Sps { profile_idc: b.bits(8)? as u8, constraint_flags: b.bits(8)? as u8, level_idc: b.bits(8)? as u8, id: b.ue()?.min(255) as u8, chroma_format_idc: 1, bit_depth_luma: 8, bit_depth_chroma: 8, ..Default::default() };
+    let mut s = Sps {
+        profile_idc: b.bits(8)? as u8,
+        constraint_flags: b.bits(8)? as u8,
+        level_idc: b.bits(8)? as u8,
+        id: b.ue()?.min(255) as u8,
+        chroma_format_idc: 1,
+        bit_depth_luma: 8,
+        bit_depth_chroma: 8,
+        ..Default::default()
+    };
     if s.id > 31 {
         return Err(Error::Invalid("SPS id out of range"));
     }
-    if matches!(s.profile_idc, 100 | 110 | 122 | 244 | 44 | 83 | 86 | 118 | 128 | 138 | 139 | 134 | 135) {
+    if matches!(
+        s.profile_idc,
+        100 | 110 | 122 | 244 | 44 | 83 | 86 | 118 | 128 | 138 | 139 | 134 | 135
+    ) {
         s.chroma_format_idc = b.ue()?.min(3) as u8;
         if s.chroma_format_idc == 3 {
             s.separate_colour_plane = b.flag()?;
@@ -290,7 +348,10 @@ pub fn sps(b: &mut BitReader) -> Result<Sps> {
         s.bit_depth_chroma = 8 + b.ue()?.min(6) as u8;
         s.transform_bypass = b.flag()?;
         if b.flag()? {
-            s.scaling = Some(scaling_spec(b, if s.chroma_format_idc != 3 { 8 } else { 12 })?);
+            s.scaling = Some(scaling_spec(
+                b,
+                if s.chroma_format_idc != 3 { 8 } else { 12 },
+            )?);
         }
     }
     s.log2_max_frame_num = 4 + b.ue()?.min(12) as u8;
@@ -327,7 +388,11 @@ pub fn sps(b: &mut BitReader) -> Result<Sps> {
     s.direct_8x8_inference = b.flag()?;
     if b.flag()? {
         let (l, r, t, bo) = (b.ue()?, b.ue()?, b.ue()?, b.ue()?);
-        let (ux, uy) = if s.chroma_format_idc == 0 { (1, 2 - s.frame_mbs_only as u32) } else { (2, 2 * (2 - s.frame_mbs_only as u32)) };
+        let (ux, uy) = if s.chroma_format_idc == 0 {
+            (1, 2 - s.frame_mbs_only as u32)
+        } else {
+            (2, 2 * (2 - s.frame_mbs_only as u32))
+        };
         s.crop = (l * ux, r * ux, t * uy, bo * uy);
         let (w, h) = s.coded_size();
         if s.crop.0 + s.crop.1 >= w || s.crop.2 + s.crop.3 >= h {
@@ -373,7 +438,11 @@ pub fn pps(b: &mut BitReader, chroma_format_idc_of: impl Fn(u8) -> u8) -> Result
     if id > 255 || sps_id > 31 {
         return Err(Error::Invalid("PPS id out of range"));
     }
-    let mut p = Pps { id: id as u8, sps_id: sps_id as u8, ..Default::default() };
+    let mut p = Pps {
+        id: id as u8,
+        sps_id: sps_id as u8,
+        ..Default::default()
+    };
     p.entropy_coding_mode = b.flag()?;
     p.bottom_field_pic_order_in_frame_present = b.flag()?;
     if b.ue()? > 0 {
@@ -393,7 +462,11 @@ pub fn pps(b: &mut BitReader, chroma_format_idc_of: impl Fn(u8) -> u8) -> Result
     if b.more_rbsp_data() {
         p.transform_8x8_mode = b.flag()?;
         if b.flag()? {
-            let n = 6 + if chroma_format_idc_of(p.sps_id) != 3 { 2 } else { 6 } * p.transform_8x8_mode as usize;
+            let n = 6 + if chroma_format_idc_of(p.sps_id) != 3 {
+                2
+            } else {
+                6
+            } * p.transform_8x8_mode as usize;
             p.scaling = Some(scaling_spec(b, n)?);
         }
         p.second_chroma_qp_index_offset = b.se()? as i8;
@@ -409,7 +482,10 @@ pub enum Mmco {
     /// 2: a long-term picture is no longer used for reference.
     LongUnused { long_term_pic_num: u32 },
     /// 3: a short-term picture becomes long-term.
-    ShortToLong { diff_minus1: u32, long_term_frame_idx: u32 },
+    ShortToLong {
+        diff_minus1: u32,
+        long_term_frame_idx: u32,
+    },
     /// 4: the highest long-term frame index (plus 1).
     MaxLongIdx { plus1: u32 },
     /// 5: everything is unused for reference.
@@ -465,8 +541,18 @@ pub fn is_new_picture(a: &SliceHeader, b: &SliceHeader) -> bool {
 
 /// The slice header after the NAL header byte, with the parameter sets it names found through
 /// `pps_of` and `sps_of`.
-pub fn slice_header<'a>(b: &mut BitReader, nal_unit_type: u8, nal_ref_idc: u8, pps_of: impl Fn(u8) -> Option<&'a Pps>, sps_of: impl Fn(u8) -> Option<&'a Sps>) -> Result<SliceHeader> {
-    let mut h = SliceHeader { nal_unit_type, nal_ref_idc, ..Default::default() };
+pub fn slice_header<'a>(
+    b: &mut BitReader,
+    nal_unit_type: u8,
+    nal_ref_idc: u8,
+    pps_of: impl Fn(u8) -> Option<&'a Pps>,
+    sps_of: impl Fn(u8) -> Option<&'a Sps>,
+) -> Result<SliceHeader> {
+    let mut h = SliceHeader {
+        nal_unit_type,
+        nal_ref_idc,
+        ..Default::default()
+    };
     h.first_mb = b.ue()?;
     let st = b.ue()?;
     if st > 9 {
@@ -474,7 +560,8 @@ pub fn slice_header<'a>(b: &mut BitReader, nal_unit_type: u8, nal_ref_idc: u8, p
     }
     h.slice_type = (st % 5) as u8;
     let pps_id = b.ue()?;
-    let pps = pps_of(pps_id.min(255) as u8).ok_or(Error::Invalid("slice refers to a missing PPS"))?;
+    let pps =
+        pps_of(pps_id.min(255) as u8).ok_or(Error::Invalid("slice refers to a missing PPS"))?;
     let sps = sps_of(pps.sps_id).ok_or(Error::Invalid("slice refers to a missing SPS"))?;
     h.pps_id = pps_id as u8;
     if sps.separate_colour_plane {
@@ -506,7 +593,10 @@ pub fn slice_header<'a>(b: &mut BitReader, nal_unit_type: u8, nal_ref_idc: u8, p
         h.redundant_pic_cnt = b.ue()?;
     }
     let (p_like, b_slice) = (matches!(h.slice_type, 0 | 3 | 1), h.slice_type == 1);
-    let (mut n0, mut n1) = (pps.num_ref_idx_l0_default as u32, pps.num_ref_idx_l1_default as u32);
+    let (mut n0, mut n1) = (
+        pps.num_ref_idx_l0_default as u32,
+        pps.num_ref_idx_l1_default as u32,
+    );
     if b_slice {
         b.skip(1)?; // direct_spatial_mv_pred_flag
     }
@@ -536,7 +626,9 @@ pub fn slice_header<'a>(b: &mut BitReader, nal_unit_type: u8, nal_ref_idc: u8, p
                 }
             }
         }
-        if (pps.weighted_pred && matches!(h.slice_type, 0 | 3)) || (pps.weighted_bipred_idc == 1 && b_slice) {
+        if (pps.weighted_pred && matches!(h.slice_type, 0 | 3))
+            || (pps.weighted_bipred_idc == 1 && b_slice)
+        {
             b.ue()?;
             let chroma = sps.chroma_format_idc != 0 && !sps.separate_colour_plane;
             if chroma {
@@ -568,15 +660,24 @@ pub fn slice_header<'a>(b: &mut BitReader, nal_unit_type: u8, nal_ref_idc: u8, p
                     let op = b.ue()?;
                     h.mmco.push(match op {
                         0 => break,
-                        1 => Mmco::ShortUnused { diff_minus1: b.ue()? },
-                        2 => Mmco::LongUnused { long_term_pic_num: b.ue()? },
+                        1 => Mmco::ShortUnused {
+                            diff_minus1: b.ue()?,
+                        },
+                        2 => Mmco::LongUnused {
+                            long_term_pic_num: b.ue()?,
+                        },
                         3 => {
                             let diff_minus1 = b.ue()?;
-                            Mmco::ShortToLong { diff_minus1, long_term_frame_idx: b.ue()? }
+                            Mmco::ShortToLong {
+                                diff_minus1,
+                                long_term_frame_idx: b.ue()?,
+                            }
                         }
                         4 => Mmco::MaxLongIdx { plus1: b.ue()? },
                         5 => Mmco::Clear,
-                        6 => Mmco::CurrentToLong { long_term_frame_idx: b.ue()? },
+                        6 => Mmco::CurrentToLong {
+                            long_term_frame_idx: b.ue()?,
+                        },
                         _ => return Err(Error::Invalid("memory_management_control_operation")),
                     });
                     if h.mmco.len() > 66 {

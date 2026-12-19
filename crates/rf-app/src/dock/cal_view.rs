@@ -57,8 +57,21 @@ const AGENDA_H: f32 = AGENDA_LINES as f32 * AGENDA_LINE_H + AGENDA_LINE_H;
 /// additional clocks that is on (issue 767).
 pub fn height() -> f32 {
     let others = clock::other_clocks().len() as f32;
-    let agenda = if super::cal_feed::has_feed() { AGENDA_H + GAP } else { 0.0 };
-    2.0 * PAD + DATE_H + NAV_H + HEAD_H + 6.0 * CELL_H + TIME_H + LINK_H + 4.0 * GAP + others * OTHER_H + agenda
+    let agenda = if super::cal_feed::has_feed() {
+        AGENDA_H + GAP
+    } else {
+        0.0
+    };
+    2.0 * PAD
+        + DATE_H
+        + NAV_H
+        + HEAD_H
+        + 6.0 * CELL_H
+        + TIME_H
+        + LINK_H
+        + 4.0 * GAP
+        + others * OTHER_H
+        + agenda
 }
 
 pub fn size() -> (f32, f32) {
@@ -84,7 +97,10 @@ pub struct CalModel {
 
 impl CalModel {
     pub fn new(today: Date) -> CalModel {
-        CalModel { chosen: today, today }
+        CalModel {
+            chosen: today,
+            today,
+        }
     }
 
     /// A key of the grid.
@@ -99,7 +115,8 @@ impl CalModel {
 
     /// Whether the month button can go that way (the panel's years end at January 1900 and December 2100).
     pub fn can_step(&self, n: i32) -> bool {
-        self.chosen.add_months(n).year != self.chosen.year || self.chosen.add_months(n).month != self.chosen.month
+        self.chosen.add_months(n).year != self.chosen.year
+            || self.chosen.add_months(n).month != self.chosen.month
     }
 
     pub fn go_today(&mut self) {
@@ -119,7 +136,12 @@ impl CalModel {
     }
 
     pub fn grid(&self, first_dow: u8) -> Grid {
-        calendar::month_grid(self.chosen.year, self.chosen.month, first_dow, Some(self.today))
+        calendar::month_grid(
+            self.chosen.year,
+            self.chosen.month,
+            first_dow,
+            Some(self.today),
+        )
     }
 }
 
@@ -154,7 +176,11 @@ pub struct CalView {
 }
 
 impl CalView {
-    pub fn new(island: Rc<RefCell<IslandGlass>>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        island: Rc<RefCell<IslandGlass>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         CalView {
             island,
             hwnd: crate::look::window::hwnd_of(window),
@@ -177,7 +203,11 @@ impl CalView {
     }
 
     fn stop(&self, key: &'static str, i: usize, cx: &mut Context<Self>) -> FocusHandle {
-        self.stops.borrow_mut().entry((key, i)).or_insert_with(|| cx.focus_handle().tab_stop(true)).clone()
+        self.stops
+            .borrow_mut()
+            .entry((key, i))
+            .or_insert_with(|| cx.focus_handle().tab_stop(true))
+            .clone()
     }
 
     // ------------------------------------------------------------------ opening and closing (called by panel.rs)
@@ -211,11 +241,17 @@ impl CalView {
     pub fn on_shown(&mut self, dark: bool, window: &mut Window, cx: &mut Context<Self>) {
         if self.popup.is_none() && self.shown {
             // an island growing into this panel: its glass is a shape in the window that the growth moves (grow_host.rs)
-            self.popup = Some(match super::grow_host::shape_for_attach(super::panel::CALENDAR, cx) {
-                Some((shape, radius)) => PopupGlass::start_dock_panel_shaped(self.hwnd, dark, shape, radius),
-                None => PopupGlass::start_dock_panel(self.hwnd, dark),
-            });
-            self._watch = Some(glass_watch::watch(cx, |this: &mut Self| this.popup.as_mut()));
+            self.popup = Some(
+                match super::grow_host::shape_for_attach(super::panel::CALENDAR, cx) {
+                    Some((shape, radius)) => {
+                        PopupGlass::start_dock_panel_shaped(self.hwnd, dark, shape, radius)
+                    }
+                    None => PopupGlass::start_dock_panel(self.hwnd, dark),
+                },
+            );
+            self._watch = Some(glass_watch::watch(cx, |this: &mut Self| {
+                this.popup.as_mut()
+            }));
         }
         window.focus(&self.focus, cx);
         cx.notify();
@@ -243,7 +279,9 @@ impl CalView {
         self._tick = Some(cx.spawn(async move |this, cx| {
             loop {
                 let wait = ms_to_next_second(clock::local_time().millisecond) + 5;
-                cx.background_executor().timer(Duration::from_millis(wait)).await;
+                cx.background_executor()
+                    .timer(Duration::from_millis(wait))
+                    .await;
                 let alive = this.update(cx, |me, cx| {
                     if !me.shown {
                         return false;
@@ -298,7 +336,12 @@ impl CalView {
                         .justify_between()
                         .items_center()
                         .px_2()
-                        .child(div().text_color(look.pal.text_secondary().hsla()).truncate().child(c.name))
+                        .child(
+                            div()
+                                .text_color(look.pal.text_secondary().hsla())
+                                .truncate()
+                                .child(c.name),
+                        )
                         .child(div().child(when))
                         .into_any_element(),
                 )
@@ -308,10 +351,23 @@ impl CalView {
 
     // ------------------------------------------------------------------ drawing the parts
 
-    fn render_nav(&self, look: &Look, labels: &calendar::LocalizedLabels, cx: &mut Context<Self>) -> AnyElement {
+    fn render_nav(
+        &self,
+        look: &Look,
+        labels: &calendar::LocalizedLabels,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let (prev_ok, next_ok) = (self.model.can_step(-1), self.model.can_step(1));
-        let (prev_focus, title_focus, next_focus) = (self.stop("cal-prev", 0, cx), self.stop("cal-title", 0, cx), self.stop("cal-next", 0, cx));
-        let (hover, pressed, ring) = (look.pal.hover_fill().hsla(), look.pal.pressed_fill().hsla(), look.accent);
+        let (prev_focus, title_focus, next_focus) = (
+            self.stop("cal-prev", 0, cx),
+            self.stop("cal-title", 0, cx),
+            self.stop("cal-next", 0, cx),
+        );
+        let (hover, pressed, ring) = (
+            look.pal.hover_fill().hsla(),
+            look.pal.pressed_fill().hsla(),
+            look.accent,
+        );
         let title = div()
             .id("cal-title")
             .flex_1()
@@ -330,7 +386,9 @@ impl CalView {
             .focus_visible(move |s| s.border_color(ring))
             .hover(move |s| s.bg(hover))
             .active(move |s| s.bg(pressed))
-            .tooltip(move |w, cx| gpui_kit::component::tooltip::Tooltip::new(t!("Bugüne dön")).build(w, cx))
+            .tooltip(move |w, cx| {
+                gpui_kit::component::tooltip::Tooltip::new(t!("Bugüne dön")).build(w, cx)
+            })
             .child(labels.month_title().to_owned())
             .on_click(cx.listener(|this, _, _, cx| {
                 this.model.go_today();
@@ -343,13 +401,31 @@ impl CalView {
             .gap(px(4.))
             .child(title)
             .child(
-                panel_parts::round_button("cal-prev", L::ChevronLeft, 32.0, look, Some(&prev_focus), Some(t!("Önceki ay")), prev_ok).on_click(cx.listener(|this, _, _, cx| {
+                panel_parts::round_button(
+                    "cal-prev",
+                    L::ChevronLeft,
+                    32.0,
+                    look,
+                    Some(&prev_focus),
+                    Some(t!("Önceki ay")),
+                    prev_ok,
+                )
+                .on_click(cx.listener(|this, _, _, cx| {
                     this.model.step_month(-1);
                     cx.notify();
                 })),
             )
             .child(
-                panel_parts::round_button("cal-next", L::ChevronRight, 32.0, look, Some(&next_focus), Some(t!("Sonraki ay")), next_ok).on_click(cx.listener(|this, _, _, cx| {
+                panel_parts::round_button(
+                    "cal-next",
+                    L::ChevronRight,
+                    32.0,
+                    look,
+                    Some(&next_focus),
+                    Some(t!("Sonraki ay")),
+                    next_ok,
+                )
+                .on_click(cx.listener(|this, _, _, cx| {
                     this.model.step_month(1);
                     cx.notify();
                 })),
@@ -357,21 +433,47 @@ impl CalView {
             .into_any_element()
     }
 
-    fn render_grid(&self, look: &Look, labels: &calendar::LocalizedLabels, cx: &mut Context<Self>) -> AnyElement {
+    fn render_grid(
+        &self,
+        look: &Look,
+        labels: &calendar::LocalizedLabels,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let secondary = look.pal.text_secondary().hsla();
         let hover = look.pal.hover_fill().hsla();
         let mut heads = h_flex().w_full().h(px(HEAD_H)).flex_shrink_0();
         for wd in calendar::column_weekdays(self.first_dow) {
-            heads = heads.child(div().flex_1().min_w_0().flex().items_center().justify_center().text_xs().text_color(secondary).child(labels.day_short(wd).to_owned()));
+            heads = heads.child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .text_xs()
+                    .text_color(secondary)
+                    .child(labels.day_short(wd).to_owned()),
+            );
         }
         let mut rows = v_flex().w_full().flex_shrink_0().child(heads);
         let grid = self.model.grid(self.first_dow);
         // the days of the grid that have an event: a dot under the number
-        let marked: std::collections::HashSet<Date> = match (grid.first().and_then(|r| r.first()), grid.last().and_then(|r| r.last())) {
-            (Some(a), Some(b)) if super::cal_feed::has_feed() => super::cal_feed::events(a.date, b.date)
-                .into_iter()
-                .filter_map(|o| Date::new(chrono::Datelike::year(&o.day), chrono::Datelike::month(&o.day) as u8, chrono::Datelike::day(&o.day) as u8))
-                .collect(),
+        let marked: std::collections::HashSet<Date> = match (
+            grid.first().and_then(|r| r.first()),
+            grid.last().and_then(|r| r.last()),
+        ) {
+            (Some(a), Some(b)) if super::cal_feed::has_feed() => {
+                super::cal_feed::events(a.date, b.date)
+                    .into_iter()
+                    .filter_map(|o| {
+                        Date::new(
+                            chrono::Datelike::year(&o.day),
+                            chrono::Datelike::month(&o.day) as u8,
+                            chrono::Datelike::day(&o.day) as u8,
+                        )
+                    })
+                    .collect()
+            }
             _ => Default::default(),
         };
         for (r, row) in grid.iter().enumerate() {
@@ -416,11 +518,28 @@ impl CalView {
                                 .relative()
                                 .child(date.day.to_string())
                                 .when(marked.contains(&date), |d| {
-                                    d.child(div().absolute().bottom(px(3.)).size(px(4.)).rounded_full().bg(if cell.today { look.on_accent } else { look.accent }))
+                                    d.child(
+                                        div()
+                                            .absolute()
+                                            .bottom(px(3.))
+                                            .size(px(4.))
+                                            .rounded_full()
+                                            .bg(if cell.today {
+                                                look.on_accent
+                                            } else {
+                                                look.accent
+                                            }),
+                                    )
                                 }),
                         )
                         .on_hover(cx.listener(move |this, on: &bool, _, cx| {
-                            let next = if *on { Some(idx) } else if this.hot_day == Some(idx) { None } else { this.hot_day };
+                            let next = if *on {
+                                Some(idx)
+                            } else if this.hot_day == Some(idx) {
+                                None
+                            } else {
+                                this.hot_day
+                            };
                             if this.hot_day != next {
                                 this.hot_day = next;
                                 cx.notify();
@@ -446,31 +565,75 @@ impl CalView {
         let day = super::cal_feed::events(self.model.chosen, self.model.chosen);
         let mut col = v_flex().h(px(AGENDA_H)).flex_shrink_0().overflow_hidden();
         if day.is_empty() {
-            col = col.child(div().h(px(AGENDA_LINE_H)).flex().items_center().text_color(secondary).child(t!("Etkinlik yok")));
+            col = col.child(
+                div()
+                    .h(px(AGENDA_LINE_H))
+                    .flex()
+                    .items_center()
+                    .text_color(secondary)
+                    .child(t!("Etkinlik yok")),
+            );
         }
         for o in day.iter().take(AGENDA_LINES) {
-            let when = o.time.map_or_else(|| t!("Tüm gün").to_string(), |t| t.format("%H:%M").to_string());
+            let when = o.time.map_or_else(
+                || t!("Tüm gün").to_string(),
+                |t| t.format("%H:%M").to_string(),
+            );
             col = col.child(
                 h_flex()
                     .h(px(AGENDA_LINE_H))
                     .gap_2()
                     .min_w_0()
-                    .child(div().w(px(52.)).flex_shrink_0().text_color(secondary).child(when))
-                    .child(div().flex_1().min_w_0().overflow_hidden().text_ellipsis().whitespace_nowrap().child(o.summary.clone()))
+                    .child(
+                        div()
+                            .w(px(52.))
+                            .flex_shrink_0()
+                            .text_color(secondary)
+                            .child(when),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .overflow_hidden()
+                            .text_ellipsis()
+                            .whitespace_nowrap()
+                            .child(o.summary.clone()),
+                    )
                     .when(!o.location.is_empty(), |d| {
-                        d.child(div().max_w(px(90.)).flex_shrink_0().overflow_hidden().text_ellipsis().whitespace_nowrap().text_color(secondary).child(o.location.clone()))
+                        d.child(
+                            div()
+                                .max_w(px(90.))
+                                .flex_shrink_0()
+                                .overflow_hidden()
+                                .text_ellipsis()
+                                .whitespace_nowrap()
+                                .text_color(secondary)
+                                .child(o.location.clone()),
+                        )
                     }),
             );
         }
         if day.len() > AGENDA_LINES {
-            col = col.child(div().h(px(AGENDA_LINE_H)).flex().items_center().text_color(secondary).child(t!("+{n} daha").replace("{n}", &(day.len() - AGENDA_LINES).to_string())));
+            col = col.child(
+                div()
+                    .h(px(AGENDA_LINE_H))
+                    .flex()
+                    .items_center()
+                    .text_color(secondary)
+                    .child(t!("+{n} daha").replace("{n}", &(day.len() - AGENDA_LINES).to_string())),
+            );
         }
         Some(col.into_any_element())
     }
 
     fn render_link(&self, look: &Look, cx: &mut Context<Self>) -> AnyElement {
         let focus = self.stop("cal-settings", 0, cx);
-        let (hover, pressed, ring) = (look.pal.hover_fill().hsla(), look.pal.pressed_fill().hsla(), look.accent);
+        let (hover, pressed, ring) = (
+            look.pal.hover_fill().hsla(),
+            look.pal.pressed_fill().hsla(),
+            look.accent,
+        );
         let secondary = look.pal.text_secondary().hsla();
         h_flex()
             .id("cal-settings")
@@ -489,8 +652,18 @@ impl CalView {
             .focus_visible(move |s| s.border_color(ring))
             .hover(move |s| s.bg(hover))
             .active(move |s| s.bg(pressed))
-            .child(div().flex_1().min_w_0().truncate().child(t!("Tarih ve saat ayarları")))
-            .child(Icon::new(L::ExternalLink).size(px(14.)).text_color(secondary))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .child(t!("Tarih ve saat ayarları")),
+            )
+            .child(
+                Icon::new(L::ExternalLink)
+                    .size(px(14.))
+                    .text_color(secondary),
+            )
             .on_click(cx.listener(|this, _, _, cx| this.open_settings(cx)))
             .into_any_element()
     }
@@ -505,14 +678,33 @@ impl Render for CalView {
         let (pal, _) = super::host::frame_palette(&self.island, window);
         let look = Look::of(pal);
         let lang = calendar_lang(cx.global::<crate::settings::Settings>().language);
-        self.labels.update(lang, self.model.chosen.year, self.model.chosen.month, self.model.today);
+        self.labels.update(
+            lang,
+            self.model.chosen.year,
+            self.model.chosen.month,
+            self.model.today,
+        );
         let labels = &self.labels;
         // The island's glass is growing into this panel (`grow_host.rs`): the motion decides what is seen, the 120 ms easing stays out of it.
         let grown = super::grow_host::view_frame(super::panel::CALENDAR, cx);
-        let fill = glass_watch::dock_panel_fill(look.dark, grown.map_or_else(|| self.popup.as_ref().is_none_or(|g| g.fallback()), |g| g.plain));
+        let fill = glass_watch::dock_panel_fill(
+            look.dark,
+            grown.map_or_else(
+                || self.popup.as_ref().is_none_or(|g| g.fallback()),
+                |g| g.plain,
+            ),
+        );
         let frame = match (self.anim, grown) {
-            (_, Some(_)) | (None, None) => geo::Frame { opacity: 1.0, drop_px: 0.0, done: true },
-            (Some((t, opening)), None) => geo::frame(t.elapsed().as_millis() as u32, opening, crate::settings::animations()),
+            (_, Some(_)) | (None, None) => geo::Frame {
+                opacity: 1.0,
+                drop_px: 0.0,
+                done: true,
+            },
+            (Some((t, opening)), None) => geo::frame(
+                t.elapsed().as_millis() as u32,
+                opening,
+                crate::settings::animations(),
+            ),
         };
         if !frame.done || grown.is_some_and(|g| g.moving) {
             window.request_animation_frame();
@@ -524,7 +716,16 @@ impl Render for CalView {
             .gap(px(GAP))
             .opacity(frame.opacity)
             .mt(px(frame.drop_px))
-            .child(div().h(px(DATE_H)).flex_shrink_0().flex().items_center().text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).child(labels.long_date().to_owned()))
+            .child(
+                div()
+                    .h(px(DATE_H))
+                    .flex_shrink_0()
+                    .flex()
+                    .items_center()
+                    .text_size(px(15.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(labels.long_date().to_owned()),
+            )
             .child(self.render_nav(&look, labels, cx))
             .child(self.render_grid(&look, labels, cx))
             .children(self.render_agenda(&look))
@@ -590,10 +791,22 @@ mod tests {
 
     #[test]
     fn calendar_labels_use_the_selected_rustyfiles_language() {
-        assert_eq!(calendar_lang(crate::i18n::Lang::System), CalendarLocale::System);
-        assert_eq!(calendar_lang(crate::i18n::Lang::Tr), CalendarLocale::Turkish);
-        assert_eq!(calendar_lang(crate::i18n::Lang::En), CalendarLocale::English);
-        assert_eq!(calendar_lang(crate::i18n::Lang::from_code("ru-RU")), CalendarLocale::Named("ru-RU"));
+        assert_eq!(
+            calendar_lang(crate::i18n::Lang::System),
+            CalendarLocale::System
+        );
+        assert_eq!(
+            calendar_lang(crate::i18n::Lang::Tr),
+            CalendarLocale::Turkish
+        );
+        assert_eq!(
+            calendar_lang(crate::i18n::Lang::En),
+            CalendarLocale::English
+        );
+        assert_eq!(
+            calendar_lang(crate::i18n::Lang::from_code("ru-RU")),
+            CalendarLocale::Named("ru-RU")
+        );
     }
 
     #[test]
@@ -646,7 +859,11 @@ mod tests {
         m.key(Key::Right);
         m.key(Key::Right);
         m.new_day(d(2026, 11, 13));
-        assert_eq!(m.chosen, d(2026, 11, 14), "the user moved away: left where they put it");
+        assert_eq!(
+            m.chosen,
+            d(2026, 11, 14),
+            "the user moved away: left where they put it"
+        );
         assert_eq!(m.today, d(2026, 11, 13));
     }
 

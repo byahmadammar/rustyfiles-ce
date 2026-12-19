@@ -46,7 +46,13 @@ unsafe extern "system" {
 // Office's window process gives 0x5000 and `Kingsoft.Office.KPrometheus`; a process with no explicit id gives 0x0100 and its program.
 #[link(name = "ntdll")]
 unsafe extern "system" {
-    fn NtQueryInformationProcess(process: HANDLE, class: u32, info: *mut std::ffi::c_void, len: u32, written: *mut u32) -> i32;
+    fn NtQueryInformationProcess(
+        process: HANDLE,
+        class: u32,
+        info: *mut std::ffi::c_void,
+        len: u32,
+        written: *mut u32,
+    ) -> i32;
 }
 
 /// The identity the taskbar groups a process's windows by: the explicit AppUserModelID the process set for itself, else the
@@ -66,7 +72,12 @@ struct ShortcutIds {
 
 fn shortcut_ids() -> &'static std::sync::Mutex<ShortcutIds> {
     static IDS: std::sync::OnceLock<std::sync::Mutex<ShortcutIds>> = std::sync::OnceLock::new();
-    IDS.get_or_init(|| std::sync::Mutex::new(ShortcutIds { by_exe: HashMap::new(), built_at: None }))
+    IDS.get_or_init(|| {
+        std::sync::Mutex::new(ShortcutIds {
+            by_exe: HashMap::new(),
+            built_at: None,
+        })
+    })
 }
 
 /// The AppUserModelIDs the Start Menu shortcuts of `program` carry, read at most once a minute. A shortcut installed while the dock
@@ -83,7 +94,10 @@ fn shortcut_ids_of(program: &std::path::Path) -> Vec<String> {
 
 /// A program path as the ids are kept: lower case, backslashes.
 fn program_key(p: &std::path::Path) -> String {
-    p.to_string_lossy().replace('/', "\\").trim_end_matches('\\').to_lowercase()
+    p.to_string_lossy()
+        .replace('/', "\\")
+        .trim_end_matches('\\')
+        .to_lowercase()
 }
 
 /// Every Start Menu shortcut that names an AppUserModelID, by the program it starts.
@@ -103,7 +117,9 @@ fn collect_shortcut_ids(
     out: &mut HashMap<String, Vec<String>>,
     read: &impl Fn(&std::path::Path) -> Option<super::pins::LinkFacts>,
 ) {
-    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
     for entry in entries.flatten() {
         let path = entry.path();
         if entry.file_type().is_ok_and(|k| k.is_dir()) {
@@ -112,7 +128,10 @@ fn collect_shortcut_ids(
             }
             continue;
         }
-        if !path.extension().is_some_and(|e| e.eq_ignore_ascii_case("lnk")) {
+        if !path
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("lnk"))
+        {
             continue;
         }
         if let Some(facts) = read(&path) {
@@ -141,13 +160,19 @@ pub fn with_implicit_ids(
     tasks
         .into_iter()
         .map(|mut t| {
-            if t.app_id.is_none() && let Some(exe) = &t.exe {
+            if t.app_id.is_none()
+                && let Some(exe) = &t.exe
+            {
                 let id = decided.entry(program_key(exe)).or_insert_with(|| {
                     let candidates = shortcut_ids(exe);
                     if candidates.is_empty() {
                         return None;
                     }
-                    in_use(exe, &candidates).filter(|id| candidates.iter().any(|known| known.eq_ignore_ascii_case(id)))
+                    in_use(exe, &candidates).filter(|id| {
+                        candidates
+                            .iter()
+                            .any(|known| known.eq_ignore_ascii_case(id))
+                    })
                 });
                 t.app_id = id.clone();
             }
@@ -160,15 +185,25 @@ pub fn with_implicit_ids(
 /// program, not merely to a shortcut that names it. Blocks (it walks the processes and opens handles): the dock's listing thread.
 fn id_in_use(program: &std::path::Path, candidates: &[String]) -> Option<String> {
     use windows::Win32::Foundation::CloseHandle;
-    use windows::Win32::System::Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS};
+    use windows::Win32::System::Diagnostics::ToolHelp::{
+        CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW,
+        TH32CS_SNAPPROCESS,
+    };
     let name = program.file_name()?.to_string_lossy().into_owned();
     let snap = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) }.ok()?;
-    let mut entry = PROCESSENTRY32W { dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
+    let mut entry = PROCESSENTRY32W {
+        dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32,
+        ..Default::default()
+    };
     let mut found = None;
     unsafe {
         if Process32FirstW(snap, &mut entry).is_ok() {
             loop {
-                let end = entry.szExeFile.iter().position(|c| *c == 0).unwrap_or(entry.szExeFile.len());
+                let end = entry
+                    .szExeFile
+                    .iter()
+                    .position(|c| *c == 0)
+                    .unwrap_or(entry.szExeFile.len());
                 if String::from_utf16_lossy(&entry.szExeFile[..end]).eq_ignore_ascii_case(&name)
                     && let Some(id) = process_aumid(entry.th32ProcessID)
                     && let Some(candidate) = candidates.iter().find(|c| c.eq_ignore_ascii_case(&id))
@@ -194,7 +229,13 @@ fn explicit_aumid(pid: u32) -> Option<String> {
         let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
         let mut buf = [0u8; 1024];
         let mut written = 0u32;
-        let status = NtQueryInformationProcess(h, 50, buf.as_mut_ptr() as *mut _, buf.len() as u32, &mut written);
+        let status = NtQueryInformationProcess(
+            h,
+            50,
+            buf.as_mut_ptr() as *mut _,
+            buf.len() as u32,
+            &mut written,
+        );
         let _ = CloseHandle(h);
         // NTSTATUS >= 0 is success; a Windows without the class answers STATUS_INVALID_INFO_CLASS.
         if status < 0 {
@@ -216,7 +257,10 @@ fn explicit_aumid_from_info(buf: &[u8], written: u32) -> Option<String> {
     if flags & 0x1000 == 0 || len == 0 || len % 2 != 0 || 6 + len > written {
         return None;
     }
-    let units: Vec<u16> = buf[6..6 + len].chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+    let units: Vec<u16> = buf[6..6 + len]
+        .chunks_exact(2)
+        .map(|c| u16::from_le_bytes([c[0], c[1]]))
+        .collect();
     let id = String::from_utf16_lossy(&units);
     let id = id.trim_end_matches('\0');
     (!id.is_empty()).then(|| id.to_string())
@@ -237,7 +281,10 @@ fn packaged_aumid(pid: u32) -> Option<String> {
 
 /// Gives every task window that sets no AppUserModelID the one its process has (the explicit id it set, else its package's), asked
 /// with `lookup` once per process.
-pub fn with_process_ids(tasks: Vec<Task>, mut lookup: impl FnMut(u32) -> Option<String>) -> Vec<Task> {
+pub fn with_process_ids(
+    tasks: Vec<Task>,
+    mut lookup: impl FnMut(u32) -> Option<String>,
+) -> Vec<Task> {
     let mut seen: HashMap<u32, Option<String>> = HashMap::new();
     tasks
         .into_iter()
@@ -265,21 +312,50 @@ mod tests {
     use std::path::PathBuf;
 
     fn task(hwnd: isize, pid: u32, exe: &str, id: Option<&str>) -> Task {
-        Task { hwnd, title: String::new(), pid, exe: Some(PathBuf::from(exe)), app_id: id.map(String::from), minimized: false, relaunch: None }
+        Task {
+            hwnd,
+            title: String::new(),
+            pid,
+            exe: Some(PathBuf::from(exe)),
+            app_id: id.map(String::from),
+            minimized: false,
+            relaunch: None,
+        }
     }
 
     // The identities below are the ones found on this machine (see the dock_probe example): the windows of these apps set no
     // AppUserModelID, their processes' packages have the ids on the right.
-    const TELEGRAM: &str = "TelegramMessengerLLP.TelegramDesktop_t4vj0pshhgkwm!Telegram.TelegramDesktop.Store";
+    const TELEGRAM: &str =
+        "TelegramMessengerLLP.TelegramDesktop_t4vj0pshhgkwm!Telegram.TelegramDesktop.Store";
     const WHATSAPP: &str = "5319275A.WhatsAppDesktop_cv1g1gvanyjgm!App";
 
     #[test]
     fn a_window_without_an_id_takes_its_process_s_and_one_with_an_id_keeps_it() {
         let tasks = vec![
-            task(1, 10, r"C:\Program Files\WindowsApps\telegrammessengerllp.telegramdesktop_7.3.3.0_x64__t4vj0pshhgkwm\telegram.exe", None),
-            task(2, 11, r"C:\Program Files\Google\Chrome\Application\chrome.exe", Some("Chrome")),
-            task(3, 12, r"C:\Users\x\AppData\Local\Discord\app-1\discord.exe", None),
-            task(4, 13, r"C:\Program Files\WindowsApps\5319275a.whatsappdesktop_2.2642.101.0_x64__cv1g1gvanyjgm\whatsapp.root.exe", None),
+            task(
+                1,
+                10,
+                r"C:\Program Files\WindowsApps\telegrammessengerllp.telegramdesktop_7.3.3.0_x64__t4vj0pshhgkwm\telegram.exe",
+                None,
+            ),
+            task(
+                2,
+                11,
+                r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+                Some("Chrome"),
+            ),
+            task(
+                3,
+                12,
+                r"C:\Users\x\AppData\Local\Discord\app-1\discord.exe",
+                None,
+            ),
+            task(
+                4,
+                13,
+                r"C:\Program Files\WindowsApps\5319275a.whatsappdesktop_2.2642.101.0_x64__cv1g1gvanyjgm\whatsapp.root.exe",
+                None,
+            ),
         ];
         let out = with_process_ids(tasks, |pid| match pid {
             10 => Some(TELEGRAM.to_string()),
@@ -288,10 +364,21 @@ mod tests {
             _ => None,
         });
         assert_eq!(out[0].app_id.as_deref(), Some(TELEGRAM));
-        assert_eq!(out[1].app_id.as_deref(), Some("Chrome"), "the window's own id wins");
-        assert_eq!(out[2].app_id, None, "a program that sets neither id stays grouped by its path");
+        assert_eq!(
+            out[1].app_id.as_deref(),
+            Some("Chrome"),
+            "the window's own id wins"
+        );
+        assert_eq!(
+            out[2].app_id, None,
+            "a program that sets neither id stays grouped by its path"
+        );
         assert_eq!(out[0].group(), TELEGRAM.to_lowercase());
-        assert_eq!(out[3].group(), WHATSAPP.to_lowercase(), "no longer a group named after a path under WindowsApps");
+        assert_eq!(
+            out[3].group(),
+            WHATSAPP.to_lowercase(),
+            "no longer a group named after a path under WindowsApps"
+        );
     }
 
     #[test]
@@ -300,7 +387,13 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("rf-ids-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("sub")).unwrap();
-        for name in ["qq.lnk", "also.lnk", "other.lnk", "sub/both.lnk", "notes.txt"] {
+        for name in [
+            "qq.lnk",
+            "also.lnk",
+            "other.lnk",
+            "sub/both.lnk",
+            "notes.txt",
+        ] {
             std::fs::write(dir.join(name), b"").unwrap();
         }
         let facts = |target: &str, id: Option<&str>| LinkFacts {
@@ -320,9 +413,20 @@ mod tests {
         let mut out = HashMap::new();
         collect_shortcut_ids(&dir, 1, &mut out, &read);
         let qq = &out["c:\\program files\\tencent\\qqnt\\qq.exe"];
-        assert!(qq.len() == 1 && qq[0].eq_ignore_ascii_case("QQ"), "a program's id, once, whatever its case: {qq:?}");
-        assert_eq!(out["c:\\apps\\same.exe"], ["Same".to_string()], "a shortcut in a subfolder is read");
-        assert_eq!(out.len(), 2, "a shortcut that names no id adds nothing, and a file that is not one is not read");
+        assert!(
+            qq.len() == 1 && qq[0].eq_ignore_ascii_case("QQ"),
+            "a program's id, once, whatever its case: {qq:?}"
+        );
+        assert_eq!(
+            out["c:\\apps\\same.exe"],
+            ["Same".to_string()],
+            "a shortcut in a subfolder is read"
+        );
+        assert_eq!(
+            out.len(),
+            2,
+            "a shortcut that names no id adds nothing, and a file that is not one is not read"
+        );
         let mut missing = HashMap::new();
         collect_shortcut_ids(&dir.join("not-there"), 1, &mut missing, &read);
         assert!(missing.is_empty());
@@ -336,29 +440,57 @@ mod tests {
         let qq = r"C:\Program Files\Tencent\QQNT\QQ.exe";
         let tasks = vec![task(1, 10, qq, None), task(2, 11, qq, None)];
         let out = with_implicit_ids(tasks, |_| vec!["QQ".into()], |_, _| Some("QQ".into()));
-        assert_eq!(out.iter().map(|t| t.app_id.as_deref()).collect::<Vec<_>>(), [Some("QQ"), Some("QQ")]);
-        assert_eq!(tasklist::grouped(out).len(), 1, "one button, as Explorer has");
+        assert_eq!(
+            out.iter().map(|t| t.app_id.as_deref()).collect::<Vec<_>>(),
+            [Some("QQ"), Some("QQ")]
+        );
+        assert_eq!(
+            tasklist::grouped(out).len(),
+            1,
+            "one button, as Explorer has"
+        );
         // the program uses no id at all: its shortcut's id is not enough to start grouping it
-        let out = with_implicit_ids(vec![task(1, 20, r"C:\Windows\System32\cmd.exe", None)], |_| vec!["anaconda.CmdExe.anaconda3.base".into()], |_, _| None);
+        let out = with_implicit_ids(
+            vec![task(1, 20, r"C:\Windows\System32\cmd.exe", None)],
+            |_| vec!["anaconda.CmdExe.anaconda3.base".into()],
+            |_, _| None,
+        );
         assert_eq!(out[0].app_id, None);
         // an id the program does not use is not used, even if a lookup says so
-        let out = with_implicit_ids(vec![task(1, 10, qq, None)], |_| vec!["QQ".into()], |_, _| Some("Other".into()));
+        let out = with_implicit_ids(
+            vec![task(1, 10, qq, None)],
+            |_| vec!["QQ".into()],
+            |_, _| Some("Other".into()),
+        );
         assert_eq!(out[0].app_id, None);
         // a program whose shortcut names no id is not asked about processes
-        let out = with_implicit_ids(vec![task(1, 10, qq, None)], |_| Vec::new(), |_, _| panic!("asked about a program with no ids"));
+        let out = with_implicit_ids(
+            vec![task(1, 10, qq, None)],
+            |_| Vec::new(),
+            |_, _| panic!("asked about a program with no ids"),
+        );
         assert_eq!(out[0].app_id, None);
     }
 
     #[test]
     fn a_process_is_asked_once_however_many_windows_it_has() {
-        let tasks = vec![task(1, 10, "a.exe", None), task(2, 10, "a.exe", None), task(3, 10, "a.exe", None), task(4, 20, "b.exe", None)];
+        let tasks = vec![
+            task(1, 10, "a.exe", None),
+            task(2, 10, "a.exe", None),
+            task(3, 10, "a.exe", None),
+            task(4, 20, "b.exe", None),
+        ];
         let mut asked = Vec::new();
         let out = with_process_ids(tasks, |pid| {
             asked.push(pid);
             Some(format!("P{pid}_x!A"))
         });
         assert_eq!(asked, vec![10, 20]);
-        assert!(out.iter().take(3).all(|t| t.app_id.as_deref() == Some("P10_x!A")));
+        assert!(
+            out.iter()
+                .take(3)
+                .all(|t| t.app_id.as_deref() == Some("P10_x!A"))
+        );
         // so the three windows form one group
         assert_eq!(tasklist::grouped(out).len(), 2);
     }
@@ -380,16 +512,32 @@ mod tests {
     fn an_explicit_process_id_is_read_and_a_path_or_shortcut_is_not() {
         // The bytes measured on Windows 11 10.0.26300 for WPS Office's window process (pid 12684 of that run) and rustyfiles' own.
         let wps = info(0x5000, "Kingsoft.Office.KPrometheus");
-        assert_eq!(explicit_aumid_from_info(&wps, wps.len() as u32).as_deref(), Some("Kingsoft.Office.KPrometheus"));
+        assert_eq!(
+            explicit_aumid_from_info(&wps, wps.len() as u32).as_deref(),
+            Some("Kingsoft.Office.KPrometheus")
+        );
         let ours = info(0x5080, "velopack.rustyfiles");
-        assert_eq!(explicit_aumid_from_info(&ours, ours.len() as u32).as_deref(), Some("velopack.rustyfiles"));
+        assert_eq!(
+            explicit_aumid_from_info(&ours, ours.len() as u32).as_deref(),
+            Some("velopack.rustyfiles")
+        );
         // no explicit id: the class names the program (WPS helper) or the shortcut the process came from (WeChat)
         for (flags, path) in [
-            (0x0100, r"C:\Program Files\Kingsoft\WPS Office\12.1.0.29670\office6\wps.exe"),
-            (0x0801, r"C:\ProgramData\Microsoft\Windows\Start Menu\Programs\微信\微信.lnk"),
+            (
+                0x0100,
+                r"C:\Program Files\Kingsoft\WPS Office\12.1.0.29670\office6\wps.exe",
+            ),
+            (
+                0x0801,
+                r"C:\ProgramData\Microsoft\Windows\Start Menu\Programs\微信\微信.lnk",
+            ),
         ] {
             let buf = info(flags, path);
-            assert_eq!(explicit_aumid_from_info(&buf, buf.len() as u32), None, "{flags:#x} {path}");
+            assert_eq!(
+                explicit_aumid_from_info(&buf, buf.len() as u32),
+                None,
+                "{flags:#x} {path}"
+            );
         }
         // an explicit id cut short, an odd length and no id at all are refused, not half-read
         let full = info(0x5000, "Kingsoft.Office.KPrometheus");
@@ -412,10 +560,18 @@ mod tests {
             name: "WPS Office".into(),
             aumid: Some("kingsoft.office.kprometheus".into()),
             exe: Some(launcher.to_lowercase()),
-            launch: Launch::Exe { path: PathBuf::from(launcher), args: String::new() },
+            launch: Launch::Exe {
+                path: PathBuf::from(launcher),
+                args: String::new(),
+            },
             icon: IconSource::File(PathBuf::from(launcher)),
         };
-        let mut t = task(1, 12684, r"C:\Program Files\Kingsoft\WPS Office\12.1.0.29670\office6\wps.exe", None);
+        let mut t = task(
+            1,
+            12684,
+            r"C:\Program Files\Kingsoft\WPS Office\12.1.0.29670\office6\wps.exe",
+            None,
+        );
         let buf = info(0x5000, "Kingsoft.Office.KPrometheus");
         t.app_id = explicit_aumid_from_info(&buf, buf.len() as u32);
         assert_eq!(t.group(), "kingsoft.office.kprometheus");

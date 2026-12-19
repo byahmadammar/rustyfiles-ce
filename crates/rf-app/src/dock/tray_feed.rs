@@ -46,7 +46,9 @@ use rf_win::dock::tray_tip as rules;
 use rf_win::tray_wire::click::{ClickOptions, HostEvent};
 use rf_win::tray_wire::{self as wire, IconKey as WireKey, Point};
 use rf_win::trayhost::own_icons::{self, OwnButtons, Owner};
-use rf_win::trayhost::{ClickOutcome, ClickRequest, IconId, OwnerRef, Snapshot, TrayEvent, TrayView};
+use rf_win::trayhost::{
+    ClickOutcome, ClickRequest, IconId, OwnerRef, Snapshot, TrayEvent, TrayView,
+};
 
 use super::tray_source::{Bitmap, IconKey, Subscription, TrayClick, TrayIcon, TraySnapshot};
 
@@ -104,7 +106,9 @@ impl PathResolver for RealPaths {
 
 /// The identity the order file remembers an icon by (see the file's head).
 pub fn stable_id(icon: &rf_win::trayhost::TrayIcon, path: Option<&str>) -> StableId {
-    let exe = path.filter(|p| !p.trim().is_empty()).unwrap_or(icon.owner_exe.as_str());
+    let exe = path
+        .filter(|p| !p.trim().is_empty())
+        .unwrap_or(icon.owner_exe.as_str());
     match icon.key {
         WireKey::Guid(g) => StableId::of(Some(&g.to_string()), exe, icon.uid),
         WireKey::Wnd { uid, .. } => StableId::of(None, exe, uid),
@@ -138,19 +142,29 @@ pub fn host_event(kind: ClickKind) -> HostEvent {
 /// The options a strip event is delivered with. A hover asks for the rich popup pair so a version 4 program can show its own
 /// hover list and take it away again on the way out. Issue 3084 is QQ and its unread list.
 pub fn click_options(kind: ClickKind) -> ClickOptions {
-    ClickOptions { rich_popups: matches!(kind, ClickKind::HoverIn | ClickKind::HoverMove | ClickKind::HoverOut) }
+    ClickOptions {
+        rich_popups: matches!(
+            kind,
+            ClickKind::HoverIn | ClickKind::HoverMove | ClickKind::HoverOut
+        ),
+    }
 }
 
 /// What a click's outcome means for [`Feed::deliver_click`]: false when the icon is not there (any more), or is another program's now.
 /// An icon that never gave a callback message, or whose owner refused a message, is there: the click simply had nothing to do.
 pub fn icon_was_there(outcome: ClickOutcome) -> bool {
-    !matches!(outcome, ClickOutcome::UnknownIcon | ClickOutcome::OwnerGone | ClickOutcome::OwnerChanged)
+    !matches!(
+        outcome,
+        ClickOutcome::UnknownIcon | ClickOutcome::OwnerGone | ClickOutcome::OwnerChanged
+    )
 }
 
 /// The key the strip gets for the host's icon `id` of attach number `epoch` (see the file's head). `None` for a number that does not
 /// fit the lower half (the host never gets near it: it keeps 256 icons and numbers them one by one).
 pub fn compose_key(epoch: u32, id: IconId) -> Option<IconKey> {
-    u32::try_from(id.0).ok().map(|low| (u64::from(epoch) << 32) | u64::from(low))
+    u32::try_from(id.0)
+        .ok()
+        .map(|low| (u64::from(epoch) << 32) | u64::from(low))
 }
 
 /// The attach number and the host's icon number a key was made of.
@@ -174,7 +188,12 @@ const PATH_TRIES: u8 = 3;
 
 /// The host's rectangle for the dock's.
 pub fn wire_rect(r: Rect) -> wire::Rect {
-    wire::Rect { left: r.left, top: r.top, right: r.right, bottom: r.bottom }
+    wire::Rect {
+        left: r.left,
+        top: r.top,
+        right: r.right,
+        bottom: r.bottom,
+    }
 }
 
 /// What the pump remembers of an icon between two rebuilds, so that a picture is converted again only when it changed and the strip's
@@ -202,11 +221,17 @@ struct PathEntry {
 /// (issue 2741): `right.rs` tells the feed which buttons it draws now ([`set_buttons_shown`]) each time it works them out, and a
 /// change wakes the pump, since hiding a button is no tray event and the strip would otherwise keep the old answer until some
 /// program happened to change its icon. The defaults hold until then.
-pub const OWN_BUTTONS: OwnButtons = OwnButtons { volume: true, network: true, power: true };
+pub const OWN_BUTTONS: OwnButtons = OwnButtons {
+    volume: true,
+    network: true,
+    power: true,
+};
 
 /// The Windows directory (`C:\Windows`), where the programs of Windows itself live.
 fn windows_dir() -> String {
-    std::env::var("SystemRoot").or_else(|_| std::env::var("windir")).unwrap_or_else(|_| "C:\\Windows".to_string())
+    std::env::var("SystemRoot")
+        .or_else(|_| std::env::var("windir"))
+        .unwrap_or_else(|_| "C:\\Windows".to_string())
 }
 
 /// Counts of the last conversion, for the one log line that lets a run say what the strip is made of without naming anything: how many
@@ -309,9 +334,18 @@ impl Converter {
         // (the process number may have been reused by another program since the icon was added: a path that is not the program the host
         // recorded is not this icon's, and the reuse does not go away by asking again)
         let entry = match self.paths.exe_path(icon.owner_pid) {
-            Some(p) if path_is_program(&p, &icon.owner_exe) => PathEntry { path: Some(p), tries },
-            Some(_) => PathEntry { path: None, tries: PATH_TRIES },
-            None => PathEntry { path: None, tries: tries + 1 },
+            Some(p) if path_is_program(&p, &icon.owner_exe) => PathEntry {
+                path: Some(p),
+                tries,
+            },
+            Some(_) => PathEntry {
+                path: None,
+                tries: PATH_TRIES,
+            },
+            None => PathEntry {
+                path: None,
+                tries: tries + 1,
+            },
         };
         let found = entry.path.clone();
         self.path_cache.insert(key, entry);
@@ -322,7 +356,11 @@ impl Converter {
     /// `rf_win::trayhost::own_icons`. Only the three indicator GUIDs ever cost a process lookup.
     fn duplicates_own_button(&mut self, ic: &rf_win::trayhost::TrayIcon) -> bool {
         // Windows Security's icon is told by its program (no GUID of the indicator family): only that program's icons are looked up
-        if ic.owner_exe.trim().eq_ignore_ascii_case(own_icons::SECURITY_PROGRAM) {
+        if ic
+            .owner_exe
+            .trim()
+            .eq_ignore_ascii_case(own_icons::SECURITY_PROGRAM)
+        {
             if !self.security_shown {
                 return false;
             }
@@ -333,7 +371,9 @@ impl Converter {
             };
             return own_icons::is_security_program(owner, &self.windows_dir);
         }
-        let WireKey::Guid(guid) = ic.key else { return false };
+        let WireKey::Guid(guid) = ic.key else {
+            return false;
+        };
         if !own_icons::needs_owner_check(Some(&guid)) {
             return false;
         }
@@ -362,32 +402,57 @@ impl Converter {
             }
             counts.shown += 1;
             counts.with_guid += usize::from(matches!(ic.key, WireKey::Guid(_)));
-            counts.of_explorer += usize::from(ic.owner_exe.trim().eq_ignore_ascii_case("explorer.exe"));
+            counts.of_explorer +=
+                usize::from(ic.owner_exe.trim().eq_ignore_ascii_case("explorer.exe"));
             if self.duplicates_own_button(ic) {
                 counts.left_out += 1;
                 continue;
             }
-            let Some(key) = compose_key(self.epoch, ic.id) else { continue };
+            let Some(key) = compose_key(self.epoch, ic.id) else {
+                continue;
+            };
             let tip = rules::clean(&ic.tip);
             let id = {
                 let path = self.path_of(ic);
                 stable_id(ic, path.as_deref())
             };
             let (picture, generation) = match self.seen.get(&ic.id) {
-                Some(s) if s.image_generation == ic.image_generation && s.tip == tip => (s.picture.clone(), s.generation),
+                Some(s) if s.image_generation == ic.image_generation && s.tip == tip => {
+                    (s.picture.clone(), s.generation)
+                }
                 Some(s) if s.image_generation == ic.image_generation => {
                     self.next_generation += 1;
                     (s.picture.clone(), self.next_generation)
                 }
                 _ => {
                     self.next_generation += 1;
-                    let pic = ic.image.as_ref().map(|b| Arc::new(Bitmap { width: b.width, height: b.height, rgba: bgra_to_rgba(&b.bgra) }));
+                    let pic = ic.image.as_ref().map(|b| {
+                        Arc::new(Bitmap {
+                            width: b.width,
+                            height: b.height,
+                            rgba: bgra_to_rgba(&b.bgra),
+                        })
+                    });
                     (pic, self.next_generation)
                 }
             };
-            self.seen.insert(ic.id, Seen { image_generation: ic.image_generation, tip: tip.clone(), picture: picture.clone(), generation });
+            self.seen.insert(
+                ic.id,
+                Seen {
+                    image_generation: ic.image_generation,
+                    tip: tip.clone(),
+                    picture: picture.clone(),
+                    generation,
+                },
+            );
             owners.insert(key, (ic.hwnd_handle(), ic.owner_pid));
-            out.push(TrayIcon { key, id, tip, picture, generation });
+            out.push(TrayIcon {
+                key,
+                id,
+                tip,
+                picture,
+                generation,
+            });
         }
         self.owners = owners;
         self.counts = counts;
@@ -448,7 +513,9 @@ pub struct Feed {
 
 impl Feed {
     pub fn new() -> Arc<Feed> {
-        Arc::new(Feed { inner: Mutex::new(Inner::default()) })
+        Arc::new(Feed {
+            inner: Mutex::new(Inner::default()),
+        })
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, Inner> {
@@ -522,12 +589,18 @@ impl Feed {
                 // (detached meanwhile)
                 return false;
             }
-            if g.published.as_ref().is_some_and(|p| p.snap.icons == icons && p.owners == owners) {
+            if g.published
+                .as_ref()
+                .is_some_and(|p| p.snap.icons == icons && p.owners == owners)
+            {
                 return false;
             }
             g.seq += 1;
             let generation = g.seq;
-            g.published = Some(Published { snap: Arc::new(TraySnapshot { generation, icons }), owners });
+            g.published = Some(Published {
+                snap: Arc::new(TraySnapshot { generation, icons }),
+                owners,
+            });
             Feed::slots(&g)
         };
         Feed::notify(slots);
@@ -535,7 +608,13 @@ impl Feed {
     }
 
     /// Attaches a running host. An earlier one is detached first.
-    pub fn attach(self: &Arc<Self>, port: Arc<dyn HostPort>, events: Receiver<TrayEvent>, paths: Box<dyn PathResolver>, gap: Duration) -> Attachment {
+    pub fn attach(
+        self: &Arc<Self>,
+        port: Arc<dyn HostPort>,
+        events: Receiver<TrayEvent>,
+        paths: Box<dyn PathResolver>,
+        gap: Duration,
+    ) -> Attachment {
         self.detach();
         let log_only = port.log_only();
         let (quit_tx, quit_rx) = crossbeam_channel::bounded::<()>(0);
@@ -550,9 +629,16 @@ impl Feed {
             let (wake_tx, wake_rx) = crossbeam_channel::unbounded::<()>();
             // (the wake is in place before the pump starts, so a change told while it makes its first snapshot is not lost)
             self.lock().wake = Some(wake_tx);
-            let spawned = std::thread::Builder::new().name("rf-tray-feed".into()).spawn(move || run_pump(feed, port, events, wake_rx, quit_rx, paths, gap, epoch));
+            let spawned = std::thread::Builder::new()
+                .name("rf-tray-feed".into())
+                .spawn(move || run_pump(feed, port, events, wake_rx, quit_rx, paths, gap, epoch));
             match spawned {
-                Ok(thread) => self.lock().pump = Some(Pump { quit: quit_tx, thread: Some(thread) }),
+                Ok(thread) => {
+                    self.lock().pump = Some(Pump {
+                        quit: quit_tx,
+                        thread: Some(thread),
+                    })
+                }
                 Err(e) => {
                     log::warn!("tray feed: the pump thread could not start: {e}");
                     let mut g = self.lock();
@@ -561,7 +647,10 @@ impl Feed {
                 }
             }
         }
-        Attachment { feed: Some(self.clone()), epoch }
+        Attachment {
+            feed: Some(self.clone()),
+            epoch,
+        }
     }
 
     /// Ends the pump, forgets the host, and tells the subscribers the snapshot is gone. Safe to call at any time and twice.
@@ -606,14 +695,31 @@ impl Feed {
             let owner = g
                 .published
                 .as_ref()
-                .filter(|p| epoch == g.epoch && p.snap.icons.iter().any(|i| i.key == key && i.id == click.id))
+                .filter(|p| {
+                    epoch == g.epoch
+                        && p.snap
+                            .icons
+                            .iter()
+                            .any(|i| i.key == key && i.id == click.id)
+                })
                 .and_then(|p| p.owners.get(&key).copied());
             (g.port.clone(), owner)
         };
-        let (Some(port), Some(owner)) = (port, owner) else { return false };
-        let at = Point { x: click.at.0, y: click.at.1 };
+        let (Some(port), Some(owner)) = (port, owner) else {
+            return false;
+        };
+        let at = Point {
+            x: click.at.0,
+            y: click.at.1,
+        };
         // (a click from the keyboard carries the icon's corner as `at`: the engine anchors those events at `icon_top_left`)
-        let req = ClickRequest { id, event: host_event(click.kind), cursor: at, icon_top_left: at, opts: click_options(click.kind) };
+        let req = ClickRequest {
+            id,
+            event: host_event(click.kind),
+            cursor: at,
+            icon_top_left: at,
+            opts: click_options(click.kind),
+        };
         let outcome = port.click(&req, owner);
         log::debug!("tray feed: click {:?} -> {:?}", click.kind, outcome);
         icon_was_there(outcome)
@@ -647,13 +753,25 @@ impl Feed {
 
 impl Default for Inner {
     fn default() -> Self {
-        Inner { port: None, published: None, epoch: 0, seq: 0, subs: Vec::new(), next_sub: 0, pump: None, wake: None, shown: (OWN_BUTTONS, true) }
+        Inner {
+            port: None,
+            published: None,
+            epoch: 0,
+            seq: 0,
+            subs: Vec::new(),
+            next_sub: 0,
+            pump: None,
+            wake: None,
+            shown: (OWN_BUTTONS, true),
+        }
     }
 }
 
 impl Default for Feed {
     fn default() -> Self {
-        Feed { inner: Mutex::new(Inner::default()) }
+        Feed {
+            inner: Mutex::new(Inner::default()),
+        }
     }
 }
 
@@ -672,7 +790,16 @@ impl Drop for Attachment {
     }
 }
 
-fn run_pump(feed: Arc<Feed>, port: Arc<dyn HostPort>, events: Receiver<TrayEvent>, wake: Receiver<()>, quit: Receiver<()>, paths: Box<dyn PathResolver>, gap: Duration, epoch: u32) {
+fn run_pump(
+    feed: Arc<Feed>,
+    port: Arc<dyn HostPort>,
+    events: Receiver<TrayEvent>,
+    wake: Receiver<()>,
+    quit: Receiver<()>,
+    paths: Box<dyn PathResolver>,
+    gap: Duration,
+    epoch: u32,
+) {
     let mut conv = Converter::new(paths).with_epoch(epoch);
     // (what the strip is made of, as counts: said in the log when it changes, so that a run tells whether the duplicate rule found
     // anything (`left_out`) and how many icons are Explorer's own or carry a GUID, which is what the rule goes by)
@@ -683,8 +810,15 @@ fn run_pump(feed: Arc<Feed>, port: Arc<dyn HostPort>, events: Receiver<TrayEvent
         let icons = conv.convert(&port.snapshot());
         if conv.counts() != said {
             said = conv.counts();
-            let FeedCounts { shown, with_guid, of_explorer, left_out } = said;
-            log::info!("tray feed: {shown} icon(s) not hidden by their programs, {with_guid} with a GUID, {of_explorer} of Explorer, {left_out} left out as duplicates of the dock's own volume or network button");
+            let FeedCounts {
+                shown,
+                with_guid,
+                of_explorer,
+                left_out,
+            } = said;
+            log::info!(
+                "tray feed: {shown} icon(s) not hidden by their programs, {with_guid} with a GUID, {of_explorer} of Explorer, {left_out} left out as duplicates of the dock's own volume or network button"
+            );
         }
         feed.publish(icons, conv.owners());
     };
@@ -752,8 +886,8 @@ pub(super) fn report_fallback_rect(rect: Option<Rect>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rf_win::trayhost::testkit::{FakeHost, IconSpec};
     use rf_win::tray_wire::WireGuid;
+    use rf_win::trayhost::testkit::{FakeHost, IconSpec};
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     /// Paths from a table; counts how often it was asked.
@@ -771,7 +905,13 @@ mod tests {
 
     fn table(entries: &[(u32, &str)]) -> (Box<dyn PathResolver>, Arc<AtomicUsize>) {
         let asked = Arc::new(AtomicUsize::new(0));
-        (Box::new(Table { map: entries.iter().map(|(p, s)| (*p, s.to_string())).collect(), asked: asked.clone() }), asked)
+        (
+            Box::new(Table {
+                map: entries.iter().map(|(p, s)| (*p, s.to_string())).collect(),
+                asked: asked.clone(),
+            }),
+            asked,
+        )
     }
 
     fn pic(w: u32, h: u32, b: u8, g: u8, r: u8, a: u8) -> (u32, u32, Vec<u8>) {
@@ -790,12 +930,27 @@ mod tests {
     fn the_identity_is_the_guid_else_the_program_path_and_id() {
         let h = FakeHost::new(false);
         let mut with_guid = spec(1, 5, 10, "mail.exe", "a");
-        with_guid.guid = Some(WireGuid::from_parts(0x7820AE73, 0x23E3, 0x4229, [0x82, 0xC1, 0xE4, 0x1C, 0xB6, 0x7D, 0x5B, 0x9C]));
+        with_guid.guid = Some(WireGuid::from_parts(
+            0x7820AE73,
+            0x23E3,
+            0x4229,
+            [0x82, 0xC1, 0xE4, 0x1C, 0xB6, 0x7D, 0x5B, 0x9C],
+        ));
         h.add(&with_guid);
         h.add(&spec(2, 7, 20, "cloud.exe", "b"));
-        let icons = convert(&h, &[(10, "C:\\Apps\\Mail.exe"), (20, "C:\\Apps\\Cloud.EXE")]);
-        assert_eq!(icons[0].id, StableId::from_guid("{7820ae73-23e3-4229-82c1-e41cb67d5b9c}").unwrap());
-        assert_eq!(icons[1].id, StableId::from_program("c:\\apps\\cloud.exe", 7), "the path is resolved, lower-cased by the identity");
+        let icons = convert(
+            &h,
+            &[(10, "C:\\Apps\\Mail.exe"), (20, "C:\\Apps\\Cloud.EXE")],
+        );
+        assert_eq!(
+            icons[0].id,
+            StableId::from_guid("{7820ae73-23e3-4229-82c1-e41cb67d5b9c}").unwrap()
+        );
+        assert_eq!(
+            icons[1].id,
+            StableId::from_program("c:\\apps\\cloud.exe", 7),
+            "the path is resolved, lower-cased by the identity"
+        );
         assert_ne!(icons[0].key, icons[1].key);
     }
 
@@ -811,27 +966,47 @@ mod tests {
         let h = FakeHost::new(false);
         h.add(&system_spec(1, 10, "explorer.exe", Volume));
         h.add(&system_spec(2, 10, "explorer.exe", Network));
-        h.add(&spec(4, 7, 10, "explorer.exe", "an Explorer icon with no GUID"));
+        h.add(&spec(
+            4,
+            7,
+            10,
+            "explorer.exe",
+            "an Explorer icon with no GUID",
+        ));
         h.add(&spec(5, 1, 30, "vpn.exe", "a VPN"));
         let paths = [(10, "C:\\Windows\\explorer.exe"), (30, "C:\\Apps\\vpn.exe")];
         let (table_a, asked) = table(&paths);
         let mut c = Converter::new(table_a).with_buttons(OWN_BUTTONS, "C:\\Windows");
         let icons = c.convert(&h.view.snapshot());
         assert_eq!(c.counts().left_out, 2);
-        assert_eq!(icons.iter().map(|i| i.tip.as_str()).collect::<Vec<_>>(), vec!["an Explorer icon with no GUID", "a VPN"]);
+        assert_eq!(
+            icons.iter().map(|i| i.tip.as_str()).collect::<Vec<_>>(),
+            vec!["an Explorer icon with no GUID", "a VPN"]
+        );
         // the model still holds all four (Explorer's list and the click engine are untouched)
         assert_eq!(h.view.snapshot().icons.len(), 4);
         // one lookup per owner process: the two indicators share Explorer's
         assert_eq!(asked.load(Ordering::SeqCst), 2);
         // only while the dock shows the button: no volume button, Windows' volume icon is the only one
-        let mut c = Converter::new(table(&paths).0).with_buttons(OwnButtons { volume: false, network: true, power: false }, "C:\\Windows");
+        let mut c = Converter::new(table(&paths).0).with_buttons(
+            OwnButtons {
+                volume: false,
+                network: true,
+                power: false,
+            },
+            "C:\\Windows",
+        );
         let icons = c.convert(&h.view.snapshot());
         assert_eq!((c.counts().left_out, icons.len()), (1, 3));
         // an audio driver's icon that carries the indicator's GUID is not Windows': it stays
         let d = FakeHost::new(false);
         d.add(&system_spec(3, 20, "RtkNGUI64.exe", Volume));
-        let mut c = Converter::new(table(&[(20, "C:\\Program Files\\Realtek\\RtkNGUI64.exe")]).0).with_buttons(OWN_BUTTONS, "C:\\Windows");
-        assert_eq!((c.convert(&d.view.snapshot()).len(), c.counts().left_out), (1, 0));
+        let mut c = Converter::new(table(&[(20, "C:\\Program Files\\Realtek\\RtkNGUI64.exe")]).0)
+            .with_buttons(OWN_BUTTONS, "C:\\Windows");
+        assert_eq!(
+            (c.convert(&d.view.snapshot()).len(), c.counts().left_out),
+            (1, 0)
+        );
     }
 
     #[test]
@@ -843,23 +1018,46 @@ mod tests {
         h.add(&spec(4, 7, 10, "explorer.exe", "no GUID"));
         h.add(&system_spec(3, 20, "RtkNGUI64.exe", Power));
         h.add(&spec(5, 1, 30, "vpn.exe", "a VPN"));
-        let paths = [(10, r"C:\Windows\explorer.exe"), (20, r"C:\Program Files\Realtek\RtkNGUI64.exe"), (30, r"C:\Apps\vpn.exe")];
+        let paths = [
+            (10, r"C:\Windows\explorer.exe"),
+            (20, r"C:\Program Files\Realtek\RtkNGUI64.exe"),
+            (30, r"C:\Apps\vpn.exe"),
+        ];
         let mut c = Converter::new(table(&paths).0).with_buttons(OWN_BUTTONS, r"C:\Windows");
         c.convert(&h.view.snapshot());
-        assert_eq!(c.counts(), FeedCounts { shown: 5, with_guid: 3, of_explorer: 3, left_out: 2 });
+        assert_eq!(
+            c.counts(),
+            FeedCounts {
+                shown: 5,
+                with_guid: 3,
+                of_explorer: 3,
+                left_out: 2
+            }
+        );
         // nothing but numbers: the counts hold no text
-        assert_eq!(format!("{:?}", c.counts()), "FeedCounts { shown: 5, with_guid: 3, of_explorer: 3, left_out: 2 }");
+        assert_eq!(
+            format!("{:?}", c.counts()),
+            "FeedCounts { shown: 5, with_guid: 3, of_explorer: 3, left_out: 2 }"
+        );
     }
 
     #[test]
     fn an_owner_that_cannot_be_read_keeps_a_system_icon_unless_it_is_called_explorer() {
         use own_icons::SystemIcon::Volume;
-        for (exe, pid, kept) in [("somebody.exe", 10, true), ("Explorer.EXE", 11, false), ("", 0, true)] {
+        for (exe, pid, kept) in [
+            ("somebody.exe", 10, true),
+            ("Explorer.EXE", 11, false),
+            ("", 0, true),
+        ] {
             let h = FakeHost::new(false);
             h.add(&system_spec(1, pid, exe, Volume));
             let mut c = Converter::new(table(&[]).0).with_buttons(OWN_BUTTONS, "C:\\Windows");
             let icons = c.convert(&h.view.snapshot());
-            assert_eq!(icons.len() == 1, kept, "{exe:?}: only a file name of explorer.exe is taken for Windows' when the path cannot be had");
+            assert_eq!(
+                icons.len() == 1,
+                kept,
+                "{exe:?}: only a file name of explorer.exe is taken for Windows' when the path cannot be had"
+            );
         }
     }
 
@@ -867,10 +1065,26 @@ mod tests {
     fn the_buttons_the_feed_assumes_are_the_ones_the_right_island_draws() {
         let right = include_str!("right.rs");
         assert!(right.contains("\"dock-volume\"") && right.contains("\"dock-network\""));
-        assert!(right.contains("\"dock-battery\""), "the battery button (issue 149)");
-        assert_eq!(OWN_BUTTONS, OwnButtons { volume: true, network: true, power: true });
+        assert!(
+            right.contains("\"dock-battery\""),
+            "the battery button (issue 149)"
+        );
+        assert_eq!(
+            OWN_BUTTONS,
+            OwnButtons {
+                volume: true,
+                network: true,
+                power: true
+            }
+        );
         // and the island tells the feed the buttons it draws now, so hiding one gives Windows' icon back (issue 2741)
-        for told in ["set_buttons_shown", "Status::Volume", "Status::Network", "Status::Battery", "Status::Security"] {
+        for told in [
+            "set_buttons_shown",
+            "Status::Volume",
+            "Status::Network",
+            "Status::Battery",
+            "Status::Security",
+        ] {
             assert!(right.contains(told), "right.rs tells the feed about {told}");
         }
     }
@@ -887,7 +1101,11 @@ mod tests {
         let (paths, asked) = table(&[]);
         let mut c = Converter::new(paths);
         c.convert(&h.view.snapshot());
-        assert_eq!(asked.load(Ordering::SeqCst), 1, "only the owner with a process was looked up");
+        assert_eq!(
+            asked.load(Ordering::SeqCst),
+            1,
+            "only the owner with a process was looked up"
+        );
     }
 
     #[test]
@@ -921,7 +1139,11 @@ mod tests {
         assert!(p.is_whole());
         assert_eq!(&p.rgba[..4], &[30, 20, 10, 255], "red first");
         assert_eq!(icons[0].tip, "Posta\n3 yeni ileti");
-        assert_eq!(bgra_to_rgba(&[1, 2, 3, 4, 9]), vec![3, 2, 1, 4], "a stray byte is dropped, not carried");
+        assert_eq!(
+            bgra_to_rgba(&[1, 2, 3, 4, 9]),
+            vec![3, 2, 1, 4],
+            "a stray byte is dropped, not carried"
+        );
     }
 
     #[test]
@@ -935,12 +1157,18 @@ mod tests {
         assert_eq!(first.len(), 2);
         h.set_hidden(a.as_ref(), true);
         let hidden = c.convert(&h.view.snapshot());
-        assert_eq!(hidden.iter().map(|i| i.tip.as_str()).collect::<Vec<_>>(), vec!["b"]);
+        assert_eq!(
+            hidden.iter().map(|i| i.tip.as_str()).collect::<Vec<_>>(),
+            vec!["b"]
+        );
         h.set_hidden(a.as_ref(), false);
         let back = c.convert(&h.view.snapshot());
         assert_eq!(back.len(), 2);
         assert_eq!(back[1].key, first[1].key, "the other icon keeps its key");
-        assert_eq!(back[1].generation, first[1].generation, "and its generation: nothing about it changed");
+        assert_eq!(
+            back[1].generation, first[1].generation,
+            "and its generation: nothing about it changed"
+        );
     }
 
     #[test]
@@ -967,7 +1195,10 @@ mod tests {
         assert_eq!(after[0].picture.as_ref().unwrap().rgba[0], 9);
         // the picture Arc is reused while it does not change
         let again = c.convert(&h.view.snapshot());
-        assert!(Arc::ptr_eq(after[0].picture.as_ref().unwrap(), again[0].picture.as_ref().unwrap()));
+        assert!(Arc::ptr_eq(
+            after[0].picture.as_ref().unwrap(),
+            again[0].picture.as_ref().unwrap()
+        ));
     }
 
     #[test]
@@ -993,7 +1224,15 @@ mod tests {
         assert!(icon_was_there(ClickOutcome::Failed { sent: 0 }));
         assert!(!icon_was_there(ClickOutcome::UnknownIcon));
         assert!(!icon_was_there(ClickOutcome::OwnerGone));
-        assert_eq!(wire_rect(Rect::new(1, 2, 3, 4)), wire::Rect { left: 1, top: 2, right: 3, bottom: 4 });
+        assert_eq!(
+            wire_rect(Rect::new(1, 2, 3, 4)),
+            wire::Rect {
+                left: 1,
+                top: 2,
+                right: 3,
+                bottom: 4
+            }
+        );
     }
 
     // ------------------------------------------------------------ the feed over a fake host
@@ -1010,18 +1249,30 @@ mod tests {
     }
 
     fn attach_fake(feed: &Arc<Feed>, host: &FakeHost, paths: Box<dyn PathResolver>) -> Attachment {
-        feed.attach(Arc::new(host.view.clone()), host.events.clone(), paths, Duration::from_millis(5))
+        feed.attach(
+            Arc::new(host.view.clone()),
+            host.events.clone(),
+            paths,
+            Duration::from_millis(5),
+        )
     }
 
     /// Waits until the feed's snapshot satisfies `ok` (the pump runs on its own thread).
-    fn wait_for(feed: &Arc<Feed>, rx: &Receiver<()>, ok: impl Fn(&Option<TraySnapshot>) -> bool) -> Option<TraySnapshot> {
+    fn wait_for(
+        feed: &Arc<Feed>,
+        rx: &Receiver<()>,
+        ok: impl Fn(&Option<TraySnapshot>) -> bool,
+    ) -> Option<TraySnapshot> {
         let end = std::time::Instant::now() + WAIT;
         loop {
             let s = feed.snapshot();
             if ok(&s) {
                 return s;
             }
-            assert!(std::time::Instant::now() < end, "the feed never reached the expected state");
+            assert!(
+                std::time::Instant::now() < end,
+                "the feed never reached the expected state"
+            );
             let _ = rx.recv_timeout(Duration::from_millis(50));
         }
     }
@@ -1033,19 +1284,47 @@ mod tests {
         use own_icons::SystemIcon::Volume;
         let h = FakeHost::new(false);
         h.add(&system_spec(1, 10, "explorer.exe", Volume));
-        h.add(&spec(2, 0, 20, "SecurityHealthSystray.exe", "Windows Security"));
-        let paths = [(10, "C:\\Windows\\explorer.exe"), (20, "C:\\Windows\\System32\\SecurityHealthSystray.exe")];
+        h.add(&spec(
+            2,
+            0,
+            20,
+            "SecurityHealthSystray.exe",
+            "Windows Security",
+        ));
+        let paths = [
+            (10, "C:\\Windows\\explorer.exe"),
+            (20, "C:\\Windows\\System32\\SecurityHealthSystray.exe"),
+        ];
         let feed = Feed::new();
         let (_sub, rx) = counter(&feed);
         let _attached = attach_fake(&feed, &h, table(&paths).0);
         let snap = wait_for(&feed, &rx, |s| s.is_some());
-        assert_eq!(snap.unwrap().icons.len(), 0, "both icons duplicate a drawn button");
-        feed.set_buttons_shown(OwnButtons { volume: false, network: true, power: true }, false);
-        let snap = wait_for(&feed, &rx, |s| s.as_ref().is_some_and(|s| s.icons.len() == 2));
-        assert_eq!(snap.unwrap().icons.len(), 2, "the hidden buttons' icons are back");
+        assert_eq!(
+            snap.unwrap().icons.len(),
+            0,
+            "both icons duplicate a drawn button"
+        );
+        feed.set_buttons_shown(
+            OwnButtons {
+                volume: false,
+                network: true,
+                power: true,
+            },
+            false,
+        );
+        let snap = wait_for(&feed, &rx, |s| {
+            s.as_ref().is_some_and(|s| s.icons.len() == 2)
+        });
+        assert_eq!(
+            snap.unwrap().icons.len(),
+            2,
+            "the hidden buttons' icons are back"
+        );
         // and drawing the buttons again leaves them out again
         feed.set_buttons_shown(OWN_BUTTONS, true);
-        let snap = wait_for(&feed, &rx, |s| s.as_ref().is_some_and(|s| s.icons.is_empty()));
+        let snap = wait_for(&feed, &rx, |s| {
+            s.as_ref().is_some_and(|s| s.icons.is_empty())
+        });
         assert!(snap.unwrap().icons.is_empty());
     }
 
@@ -1055,7 +1334,14 @@ mod tests {
         assert!(feed.snapshot().is_none());
         assert!(!feed.attached());
         let id = StableId::from_program("x", 1);
-        assert!(!feed.deliver_click(1, TrayClick { kind: ClickKind::Left, at: (0, 0), id }));
+        assert!(!feed.deliver_click(
+            1,
+            TrayClick {
+                kind: ClickKind::Left,
+                at: (0, 0),
+                id
+            }
+        ));
         feed.report_icon_rects(&[(1, Rect::new(0, 0, 1, 1))]); // nothing to tell, and no panic
     }
 
@@ -1067,18 +1353,30 @@ mod tests {
         let a = spec(1, 1, 10, "a.exe", "bir");
         host.add(&a);
         let att = attach_fake(&feed, &host, table(&[(10, "C:\\a.exe")]).0);
-        let snap = wait_for(&feed, &rx, |s| s.as_ref().is_some_and(|s| s.icons.len() == 1)).unwrap();
+        let snap = wait_for(&feed, &rx, |s| {
+            s.as_ref().is_some_and(|s| s.icons.len() == 1)
+        })
+        .unwrap();
         assert_eq!(snap.icons[0].tip, "bir");
         let g0 = snap.generation;
         // a tip change, then an added icon
         host.set_tip(a.as_ref(), "iki");
-        let snap = wait_for(&feed, &rx, |s| s.as_ref().is_some_and(|s| s.icons[0].tip == "iki")).unwrap();
+        let snap = wait_for(&feed, &rx, |s| {
+            s.as_ref().is_some_and(|s| s.icons[0].tip == "iki")
+        })
+        .unwrap();
         assert!(snap.generation > g0);
         host.add(&spec(2, 2, 11, "b.exe", "uc"));
-        let snap = wait_for(&feed, &rx, |s| s.as_ref().is_some_and(|s| s.icons.len() == 2)).unwrap();
+        let snap = wait_for(&feed, &rx, |s| {
+            s.as_ref().is_some_and(|s| s.icons.len() == 2)
+        })
+        .unwrap();
         assert_eq!(snap.icons[1].tip, "uc");
         drop(att);
-        assert!(feed.snapshot().is_none(), "the host stopped: the snapshot is gone");
+        assert!(
+            feed.snapshot().is_none(),
+            "the host stopped: the snapshot is gone"
+        );
         assert!(!feed.attached());
     }
 
@@ -1096,7 +1394,11 @@ mod tests {
         drop(sub);
         drop(att);
         assert!(rx.try_recv().is_err(), "silent after its handle is dropped");
-        assert_eq!(rx2.try_iter().count(), 1, "the other subscriber was told the snapshot is gone, once");
+        assert_eq!(
+            rx2.try_iter().count(),
+            1,
+            "the other subscriber was told the snapshot is gone, once"
+        );
         // detaching again is harmless and tells nobody
         feed.detach();
         assert!(rx2.try_recv().is_err());
@@ -1117,12 +1419,18 @@ mod tests {
         host.balloon(a.as_ref());
         // a marker change that does alter the snapshot, to know the pump has been through the balloons
         host.set_tip(a.as_ref(), "marker");
-        wait_for(&feed, &rx, |s| s.as_ref().is_some_and(|s| s.icons[0].tip == "marker"));
-        assert!(rx.try_iter().count() <= 1, "the balloons alone woke nobody; the tip change woke at most once");
+        wait_for(&feed, &rx, |s| {
+            s.as_ref().is_some_and(|s| s.icons[0].tip == "marker")
+        });
+        assert!(
+            rx.try_iter().count() <= 1,
+            "the balloons alone woke nobody; the tip change woke at most once"
+        );
     }
 
     #[test]
-    fn a_burst_of_changes_wakes_the_interface_at_most_once_per_gap_and_the_last_change_is_always_seen() {
+    fn a_burst_of_changes_wakes_the_interface_at_most_once_per_gap_and_the_last_change_is_always_seen()
+     {
         let feed = Feed::new();
         let host = FakeHost::new(false);
         let a = spec(1, 1, 10, "a.exe", "0");
@@ -1131,9 +1439,16 @@ mod tests {
         // every wake-up is stamped on the pump's thread, inside the call
         let stamps: Arc<Mutex<Vec<std::time::Instant>>> = Arc::default();
         let log = stamps.clone();
-        let _stamp = feed.subscribe(Arc::new(move || log.lock().unwrap().push(std::time::Instant::now())));
+        let _stamp = feed.subscribe(Arc::new(move || {
+            log.lock().unwrap().push(std::time::Instant::now())
+        }));
         let gap = Duration::from_millis(40);
-        let _att = feed.attach(Arc::new(host.view.clone()), host.events.clone(), table(&[]).0, gap);
+        let _att = feed.attach(
+            Arc::new(host.view.clone()),
+            host.events.clone(),
+            table(&[]).0,
+            gap,
+        );
         wait_for(&feed, &rx, |s| s.is_some());
         let begun = std::time::Instant::now();
         // a change every ~2 ms for a while: far faster than the gap
@@ -1141,15 +1456,25 @@ mod tests {
             host.set_tip(a.as_ref(), &n.to_string());
             std::thread::sleep(Duration::from_millis(2));
         }
-        wait_for(&feed, &rx, |s| s.as_ref().is_some_and(|s| s.icons[0].tip == "100"));
+        wait_for(&feed, &rx, |s| {
+            s.as_ref().is_some_and(|s| s.icons[0].tip == "100")
+        });
         let stamps = stamps.lock().unwrap().clone();
         assert!(stamps.len() >= 2, "the burst was seen");
         for w in stamps.windows(2) {
-            assert!(w[1] - w[0] + Duration::from_millis(2) >= gap, "two rebuilds {:?} apart, the gap is {gap:?}", w[1] - w[0]);
+            assert!(
+                w[1] - w[0] + Duration::from_millis(2) >= gap,
+                "two rebuilds {:?} apart, the gap is {gap:?}",
+                w[1] - w[0]
+            );
         }
         let span = begun.elapsed();
         let most = (span.as_millis() / gap.as_millis()) as usize + 3;
-        assert!(stamps.len() <= most, "{} wake-ups in {span:?} for 100 changes (at most {most} at one per {gap:?})", stamps.len());
+        assert!(
+            stamps.len() <= most,
+            "{} wake-ups in {span:?} for 100 changes (at most {most} at one per {gap:?})",
+            stamps.len()
+        );
     }
 
     #[test]
@@ -1159,7 +1484,14 @@ mod tests {
         let att = attach_fake(&feed, &host, table(&[]).0);
         assert!(feed.attached());
         assert!(feed.snapshot().is_none());
-        assert!(!feed.deliver_click(1, TrayClick { kind: ClickKind::Left, at: (0, 0), id: StableId::from_program("x", 1) }));
+        assert!(!feed.deliver_click(
+            1,
+            TrayClick {
+                kind: ClickKind::Left,
+                at: (0, 0),
+                id: StableId::from_program("x", 1)
+            }
+        ));
         drop(att);
         assert!(!feed.attached());
     }
@@ -1171,19 +1503,51 @@ mod tests {
         host.add(&spec(0x40, 7, 50, "a.exe", "a"));
         host.add(&spec(0x41, 8, 51, "b.exe", "b"));
         let (_sub, rx) = counter(&feed);
-        let _att = attach_fake(&feed, &host, table(&[(50, "C:\\a.exe"), (51, "C:\\b.exe")]).0);
-        let snap = wait_for(&feed, &rx, |s| s.as_ref().is_some_and(|s| s.icons.len() == 2)).unwrap();
+        let _att = attach_fake(
+            &feed,
+            &host,
+            table(&[(50, "C:\\a.exe"), (51, "C:\\b.exe")]).0,
+        );
+        let snap = wait_for(&feed, &rx, |s| {
+            s.as_ref().is_some_and(|s| s.icons.len() == 2)
+        })
+        .unwrap();
         let (a, b) = (&snap.icons[0], &snap.icons[1]);
         // the identity belongs to the other icon: refused, nothing sent
-        assert!(!feed.deliver_click(a.key, TrayClick { kind: ClickKind::Left, at: (5, 6), id: b.id.clone() }));
+        assert!(!feed.deliver_click(
+            a.key,
+            TrayClick {
+                kind: ClickKind::Left,
+                at: (5, 6),
+                id: b.id.clone()
+            }
+        ));
         // an unknown key
-        assert!(!feed.deliver_click(9999, TrayClick { kind: ClickKind::Left, at: (5, 6), id: a.id.clone() }));
+        assert!(!feed.deliver_click(
+            9999,
+            TrayClick {
+                kind: ClickKind::Left,
+                at: (5, 6),
+                id: a.id.clone()
+            }
+        ));
         assert!(host.sent().is_empty());
         // the right pair: version 0 gets a button down and up on the callback message
-        assert!(feed.deliver_click(a.key, TrayClick { kind: ClickKind::Left, at: (5, 6), id: a.id.clone() }));
+        assert!(feed.deliver_click(
+            a.key,
+            TrayClick {
+                kind: ClickKind::Left,
+                at: (5, 6),
+                id: a.id.clone()
+            }
+        ));
         let sent = host.sent();
         assert_eq!(sent.len(), 2);
-        assert!(sent.iter().all(|s| s.0 == 0x40 && s.1 == 0x8005 && s.2 == 7), "to the owner of the first icon, with its id: {sent:?}");
+        assert!(
+            sent.iter()
+                .all(|s| s.0 == 0x40 && s.1 == 0x8005 && s.2 == 7),
+            "to the owner of the first icon, with its id: {sent:?}"
+        );
     }
 
     #[test]
@@ -1204,8 +1568,22 @@ mod tests {
         host.add(&b);
         assert_eq!(host.view.snapshot().icons.len(), 1);
         let i = &icons[0];
-        assert!(!feed.deliver_click(i.key, TrayClick { kind: ClickKind::Left, at: (1, 2), id: i.id.clone() }), "the user clicked A's picture");
-        assert!(host.sent().is_empty(), "nothing went to B: {:?}", host.sent());
+        assert!(
+            !feed.deliver_click(
+                i.key,
+                TrayClick {
+                    kind: ClickKind::Left,
+                    at: (1, 2),
+                    id: i.id.clone()
+                }
+            ),
+            "the user clicked A's picture"
+        );
+        assert!(
+            host.sent().is_empty(),
+            "nothing went to B: {:?}",
+            host.sent()
+        );
     }
 
     #[test]
@@ -1215,10 +1593,20 @@ mod tests {
         host.add(&spec(0x40, 7, 50, "a.exe", "a"));
         let (_sub, rx) = counter(&feed);
         let _att = attach_fake(&feed, &host, table(&[]).0);
-        let snap = wait_for(&feed, &rx, |s| s.as_ref().is_some_and(|s| s.icons.len() == 1)).unwrap();
+        let snap = wait_for(&feed, &rx, |s| {
+            s.as_ref().is_some_and(|s| s.icons.len() == 1)
+        })
+        .unwrap();
         host.owners.remove_window(0x40);
         let i = &snap.icons[0];
-        assert!(!feed.deliver_click(i.key, TrayClick { kind: ClickKind::Right, at: (0, 0), id: i.id.clone() }));
+        assert!(!feed.deliver_click(
+            i.key,
+            TrayClick {
+                kind: ClickKind::Right,
+                at: (0, 0),
+                id: i.id.clone()
+            }
+        ));
         assert!(host.sent().is_empty());
     }
 
@@ -1231,9 +1619,19 @@ mod tests {
         host.add(&s);
         let (_sub, rx) = counter(&feed);
         let _att = attach_fake(&feed, &host, table(&[]).0);
-        let snap = wait_for(&feed, &rx, |s| s.as_ref().is_some_and(|s| s.icons.len() == 1)).unwrap();
+        let snap = wait_for(&feed, &rx, |s| {
+            s.as_ref().is_some_and(|s| s.icons.len() == 1)
+        })
+        .unwrap();
         let i = &snap.icons[0];
-        assert!(feed.deliver_click(i.key, TrayClick { kind: ClickKind::KeySelect, at: (490, 590), id: i.id.clone() }));
+        assert!(feed.deliver_click(
+            i.key,
+            TrayClick {
+                kind: ClickKind::KeySelect,
+                at: (490, 590),
+                id: i.id.clone()
+            }
+        ));
         // version 4: MAKEWPARAM(x, y) is the anchor
         assert_eq!(host.sent()[0].2, (590usize << 16) | 490);
     }
@@ -1245,10 +1643,16 @@ mod tests {
         host.add(&spec(0x40, 7, 50, "a.exe", "a"));
         let (_sub, rx) = counter(&feed);
         let _att = attach_fake(&feed, &host, table(&[]).0);
-        let snap = wait_for(&feed, &rx, |s| s.as_ref().is_some_and(|s| s.icons.len() == 1)).unwrap();
+        let snap = wait_for(&feed, &rx, |s| {
+            s.as_ref().is_some_and(|s| s.icons.len() == 1)
+        })
+        .unwrap();
         let key = snap.icons[0].key;
         // (it must not panic or block; the host keeps only rectangles of icons it holds)
-        feed.report_icon_rects(&[(key, Rect::new(10, 20, 34, 44)), (4242, Rect::new(0, 0, 1, 1))]);
+        feed.report_icon_rects(&[
+            (key, Rect::new(10, 20, 34, 44)),
+            (4242, Rect::new(0, 0, 1, 1)),
+        ]);
         assert_eq!(host.rects(), vec![(10, 20, 34, 44)]);
     }
 
@@ -1261,13 +1665,23 @@ mod tests {
         second.add(&spec(2, 2, 11, "b.exe", "two"));
         let (_sub, rx) = counter(&feed);
         let a1 = attach_fake(&feed, &first, table(&[]).0);
-        wait_for(&feed, &rx, |s| s.as_ref().is_some_and(|s| s.icons[0].tip == "one"));
+        wait_for(&feed, &rx, |s| {
+            s.as_ref().is_some_and(|s| s.icons[0].tip == "one")
+        });
         let a2 = attach_fake(&feed, &second, table(&[]).0);
-        wait_for(&feed, &rx, |s| s.as_ref().is_some_and(|s| s.icons[0].tip == "two"));
+        wait_for(&feed, &rx, |s| {
+            s.as_ref().is_some_and(|s| s.icons[0].tip == "two")
+        });
         // the first guard is stale: dropping it must not take the second host away
         drop(a1);
         assert!(feed.attached());
-        assert_eq!(feed.snapshot().expect("the second host's snapshot stays").icons[0].tip, "two");
+        assert_eq!(
+            feed.snapshot()
+                .expect("the second host's snapshot stays")
+                .icons[0]
+                .tip,
+            "two"
+        );
         drop(a2);
         assert!(!feed.attached());
         assert!(feed.snapshot().is_none());
@@ -1280,27 +1694,58 @@ mod tests {
         let first = FakeHost::new(false);
         first.add(&spec(1, 1, 10, "a.exe", "one"));
         let att = attach_fake(&feed, &first, table(&[]).0);
-        let old = wait_for(&feed, &rx, |s| s.as_ref().is_some_and(|s| s.icons.len() == 1)).unwrap().icons.remove(0);
+        let old = wait_for(&feed, &rx, |s| {
+            s.as_ref().is_some_and(|s| s.icons.len() == 1)
+        })
+        .unwrap()
+        .icons
+        .remove(0);
         drop(att);
         // the new host numbers its icons from 1 again, and the program is the same
         let second = FakeHost::new(false);
         second.add(&spec(1, 1, 10, "a.exe", "one"));
         let _att = attach_fake(&feed, &second, table(&[]).0);
-        let new = wait_for(&feed, &rx, |s| s.as_ref().is_some_and(|s| s.icons.len() == 1)).unwrap().icons.remove(0);
-        assert_ne!(old.key, new.key, "a strip that caches by key and generation would show the old picture");
-        assert_eq!(old.id, new.id, "(the identity is the same program: the order file still applies)");
+        let new = wait_for(&feed, &rx, |s| {
+            s.as_ref().is_some_and(|s| s.icons.len() == 1)
+        })
+        .unwrap()
+        .icons
+        .remove(0);
+        assert_ne!(
+            old.key, new.key,
+            "a strip that caches by key and generation would show the old picture"
+        );
+        assert_eq!(
+            old.id, new.id,
+            "(the identity is the same program: the order file still applies)"
+        );
         // a click or a rectangle the strip made for the old host's icon does nothing to the new one
-        assert!(!feed.deliver_click(old.key, TrayClick { kind: ClickKind::Left, at: (0, 0), id: old.id.clone() }));
+        assert!(!feed.deliver_click(
+            old.key,
+            TrayClick {
+                kind: ClickKind::Left,
+                at: (0, 0),
+                id: old.id.clone()
+            }
+        ));
         feed.report_icon_rects(&[(old.key, Rect::new(1, 2, 3, 4))]);
         assert!(second.sent().is_empty());
         assert!(second.rects().is_empty());
-        assert!(feed.deliver_click(new.key, TrayClick { kind: ClickKind::Left, at: (0, 0), id: new.id.clone() }));
+        assert!(feed.deliver_click(
+            new.key,
+            TrayClick {
+                kind: ClickKind::Left,
+                at: (0, 0),
+                id: new.id.clone()
+            }
+        ));
         feed.report_icon_rects(&[(new.key, Rect::new(1, 2, 3, 4))]);
         assert_eq!(second.rects(), vec![(1, 2, 3, 4)]);
     }
 
     #[test]
-    fn an_owner_that_changes_under_the_same_icon_is_a_change_of_the_snapshot_and_clicks_then_go_to_the_new_owner() {
+    fn an_owner_that_changes_under_the_same_icon_is_a_change_of_the_snapshot_and_clicks_then_go_to_the_new_owner()
+     {
         let feed = Feed::new();
         let host = FakeHost::new(false);
         let mut a = spec(0x40, 7, 50, "a.exe", "tip");
@@ -1308,16 +1753,33 @@ mod tests {
         host.add(&a);
         let (_sub, rx) = counter(&feed);
         let _att = attach_fake(&feed, &host, table(&[]).0);
-        let first = wait_for(&feed, &rx, |s| s.as_ref().is_some_and(|s| s.icons.len() == 1)).unwrap();
+        let first = wait_for(&feed, &rx, |s| {
+            s.as_ref().is_some_and(|s| s.icons.len() == 1)
+        })
+        .unwrap();
         let mut b = spec(0x80, 7, 60, "b.exe", "tip");
         b.guid = a.guid;
         host.add(&b);
         let g0 = first.generation;
-        let second = wait_for(&feed, &rx, |s| s.as_ref().is_some_and(|s| s.generation > g0)).unwrap();
+        let second = wait_for(&feed, &rx, |s| {
+            s.as_ref().is_some_and(|s| s.generation > g0)
+        })
+        .unwrap();
         assert_eq!(second.icons, first.icons, "nothing the strip draws differs");
         let i = &second.icons[0];
-        assert!(feed.deliver_click(i.key, TrayClick { kind: ClickKind::Left, at: (1, 2), id: i.id.clone() }));
-        assert!(host.sent().iter().all(|m| m.0 == 0x80), "to the owner of the snapshot that was drawn last: {:?}", host.sent());
+        assert!(feed.deliver_click(
+            i.key,
+            TrayClick {
+                kind: ClickKind::Left,
+                at: (1, 2),
+                id: i.id.clone()
+            }
+        ));
+        assert!(
+            host.sent().iter().all(|m| m.0 == 0x80),
+            "to the owner of the snapshot that was drawn last: {:?}",
+            host.sent()
+        );
     }
 
     // ------------------------------------------------------------ paths
@@ -1332,22 +1794,39 @@ mod tests {
     impl PathResolver for Flaky {
         fn exe_path(&mut self, _pid: u32) -> Option<String> {
             let n = self.asked.fetch_add(1, Ordering::SeqCst);
-            if n < self.fail { None } else { self.path.clone() }
+            if n < self.fail {
+                None
+            } else {
+                self.path.clone()
+            }
         }
     }
 
     fn flaky(fail: usize, path: Option<&str>) -> (Box<dyn PathResolver>, Arc<AtomicUsize>) {
         let asked = Arc::new(AtomicUsize::new(0));
-        (Box::new(Flaky { fail, path: path.map(str::to_string), asked: asked.clone() }), asked)
+        (
+            Box::new(Flaky {
+                fail,
+                path: path.map(str::to_string),
+                asked: asked.clone(),
+            }),
+            asked,
+        )
     }
 
     #[test]
     fn a_path_is_the_programs_only_if_its_file_name_is_the_one_the_host_recorded() {
         assert!(path_is_program(r"C:\Apps\Mail.exe", "mail.exe"));
         assert!(path_is_program("C:/Apps/MAIL.EXE", "Mail.exe"));
-        assert!(path_is_program(r"C:\Apps\Anything.exe", ""), "no recorded name: nothing to compare");
+        assert!(
+            path_is_program(r"C:\Apps\Anything.exe", ""),
+            "no recorded name: nothing to compare"
+        );
         assert!(!path_is_program(r"C:\Apps\Other.exe", "mail.exe"));
-        assert!(!path_is_program(r"C:\Apps\xmail.exe", "mail.exe"), "a longer name is not the name");
+        assert!(
+            !path_is_program(r"C:\Apps\xmail.exe", "mail.exe"),
+            "a longer name is not the name"
+        );
     }
 
     #[test]
@@ -1358,9 +1837,17 @@ mod tests {
         let mut c = Converter::new(paths);
         for _ in 0..4 {
             let icons = c.convert(&h.view.snapshot());
-            assert_eq!(icons[0].id, StableId::from_program("mail.exe", 3), "the recorded file name stands in");
+            assert_eq!(
+                icons[0].id,
+                StableId::from_program("mail.exe", 3),
+                "the recorded file name stands in"
+            );
         }
-        assert_eq!(asked.load(Ordering::SeqCst), 1, "a path that belongs to another program is not asked for again");
+        assert_eq!(
+            asked.load(Ordering::SeqCst),
+            1,
+            "a path that belongs to another program is not asked for again"
+        );
     }
 
     #[test]
@@ -1370,10 +1857,20 @@ mod tests {
         // one failure: the next rebuild gets the path and the identity moves from the file name to the path
         let (paths, asked) = flaky(1, Some(r"C:\Apps\Mail.exe"));
         let mut c = Converter::new(paths);
-        assert_eq!(c.convert(&h.view.snapshot())[0].id, StableId::from_program("mail.exe", 3));
-        assert_eq!(c.convert(&h.view.snapshot())[0].id, StableId::from_program(r"c:\apps\mail.exe", 3));
+        assert_eq!(
+            c.convert(&h.view.snapshot())[0].id,
+            StableId::from_program("mail.exe", 3)
+        );
+        assert_eq!(
+            c.convert(&h.view.snapshot())[0].id,
+            StableId::from_program(r"c:\apps\mail.exe", 3)
+        );
         c.convert(&h.view.snapshot());
-        assert_eq!(asked.load(Ordering::SeqCst), 2, "a path that was read is kept");
+        assert_eq!(
+            asked.load(Ordering::SeqCst),
+            2,
+            "a path that was read is kept"
+        );
         // never readable: asked PATH_TRIES times, no more
         let (paths, asked) = flaky(usize::MAX, None);
         let mut c = Converter::new(paths);
@@ -1388,7 +1885,11 @@ mod tests {
         let k = compose_key(3, IconId(9)).unwrap();
         assert_eq!(split_key(k), (3, IconId(9)));
         assert_ne!(compose_key(1, IconId(1)), compose_key(2, IconId(1)));
-        assert_eq!(compose_key(0, IconId(5)), Some(5), "a converter that was given no number makes the host's own");
+        assert_eq!(
+            compose_key(0, IconId(5)),
+            Some(5),
+            "a converter that was given no number makes the host's own"
+        );
         assert_eq!(compose_key(1, IconId(u64::from(u32::MAX) + 1)), None);
     }
 
@@ -1403,7 +1904,10 @@ mod tests {
     impl PathResolver for OnThread {
         fn exe_path(&mut self, _pid: u32) -> Option<String> {
             let t = std::thread::current();
-            self.threads.lock().unwrap().push((t.id(), t.name().map(str::to_string)));
+            self.threads
+                .lock()
+                .unwrap()
+                .push((t.id(), t.name().map(str::to_string)));
             Some("C:\\a.exe".into())
         }
     }
@@ -1416,7 +1920,13 @@ mod tests {
         host.add(&spec(2, 2, 11, "a.exe", "b"));
         let threads = Arc::new(Mutex::new(Vec::new()));
         let (_sub, rx) = counter(&feed);
-        let _att = attach_fake(&feed, &host, Box::new(OnThread { threads: threads.clone() }));
+        let _att = attach_fake(
+            &feed,
+            &host,
+            Box::new(OnThread {
+                threads: threads.clone(),
+            }),
+        );
         wait_for(&feed, &rx, |s| s.is_some());
         let before = threads.lock().unwrap().len();
         assert!(before >= 2, "the lookups were made");
@@ -1425,18 +1935,37 @@ mod tests {
             let _ = feed.snapshot();
         }
         let i = feed.snapshot().unwrap().icons.remove(0);
-        feed.deliver_click(i.key, TrayClick { kind: ClickKind::Left, at: (0, 0), id: i.id.clone() });
+        feed.deliver_click(
+            i.key,
+            TrayClick {
+                kind: ClickKind::Left,
+                at: (0, 0),
+                id: i.id.clone(),
+            },
+        );
         feed.report_icon_rects(&[(i.key, Rect::new(0, 0, 1, 1))]);
         let seen = threads.lock().unwrap().clone();
         assert_eq!(seen.len(), before, "no lookup on the caller's thread");
         let me = std::thread::current().id();
-        assert!(seen.iter().all(|(id, name)| *id != me && name.as_deref() == Some("rf-tray-feed")), "{seen:?}");
+        assert!(
+            seen.iter()
+                .all(|(id, name)| *id != me && name.as_deref() == Some("rf-tray-feed")),
+            "{seen:?}"
+        );
     }
 
     fn code() -> String {
         let src = include_str!("tray_feed.rs");
-        src.split("#[cfg(test)]
-mod tests").next().unwrap_or(src).lines().filter(|l| !l.trim_start().starts_with("//")).collect::<Vec<_>>().join("\n")
+        src.split(
+            "#[cfg(test)]
+mod tests",
+        )
+        .next()
+        .unwrap_or(src)
+        .lines()
+        .filter(|l| !l.trim_start().starts_with("//"))
+        .collect::<Vec<_>>()
+        .join("\n")
     }
 
     #[test]
@@ -1446,19 +1975,54 @@ mod tests").next().unwrap_or(src).lines().filter(|l| !l.trim_start().starts_with
         for stmt in code.split("log::").skip(1) {
             statements += 1;
             let line = stmt.split(");").next().unwrap_or("");
-            for banned in ["tip", "title", "name", "path", "exe", "text", "snapshot", "icons", "picture"] {
-                assert!(!line.contains(banned), "a log line mentions `{banned}`: {line}");
+            for banned in [
+                "tip", "title", "name", "path", "exe", "text", "snapshot", "icons", "picture",
+            ] {
+                assert!(
+                    !line.contains(banned),
+                    "a log line mentions `{banned}`: {line}"
+                );
             }
             // and what it PRINTS is on a short list: an error, or the kind of click and what became of it
             let args: Vec<&str> = line.splitn(3, '"').collect();
-            let printed = args.get(2).map_or("", |a| a.trim().trim_start_matches(',').trim());
-            assert!(["", "click.kind, outcome"].contains(&printed), "a log line prints `{printed}`: {line}");
-            let placeholders: Vec<&str> = args.get(1).map_or(vec![], |f| f.split('{').skip(1).filter_map(|p| p.split('}').next()).collect());
+            let printed = args
+                .get(2)
+                .map_or("", |a| a.trim().trim_start_matches(',').trim());
+            assert!(
+                ["", "click.kind, outcome"].contains(&printed),
+                "a log line prints `{printed}`: {line}"
+            );
+            let placeholders: Vec<&str> = args.get(1).map_or(vec![], |f| {
+                f.split('{')
+                    .skip(1)
+                    .filter_map(|p| p.split('}').next())
+                    .collect()
+            });
             // (the others are counts of the strip's icons, see `FeedCounts`)
-            assert!(placeholders.iter().all(|p| ["", ":?", "e", "shown", "with_guid", "of_explorer", "left_out"].contains(p)), "a log line has {placeholders:?}: {line}");
+            assert!(
+                placeholders.iter().all(|p| [
+                    "",
+                    ":?",
+                    "e",
+                    "shown",
+                    "with_guid",
+                    "of_explorer",
+                    "left_out"
+                ]
+                .contains(p)),
+                "a log line has {placeholders:?}: {line}"
+            );
         }
         assert!(statements >= 2, "the scan found the log lines");
-        for banned in ["CreateWindow", "SendMessage", "PostMessage", "SetWindowPos", "ShowWindow", "windows::", "TrayHost::start"] {
+        for banned in [
+            "CreateWindow",
+            "SendMessage",
+            "PostMessage",
+            "SetWindowPos",
+            "ShowWindow",
+            "windows::",
+            "TrayHost::start",
+        ] {
             assert!(!code.contains(banned), "{banned}");
         }
     }

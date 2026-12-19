@@ -40,8 +40,16 @@ impl HotkeyState {
     /// `T` is the view that owns the field: it is redrawn when the field gains or loses the focus.
     pub fn new<T: 'static>(window: &mut Window, cx: &mut Context<T>) -> Self {
         let focus = cx.focus_handle();
-        let subs = vec![cx.on_focus(&focus, window, |_, _, cx| cx.notify()), cx.on_focus_out(&focus, window, |_, _, _, cx| cx.notify())];
-        Self { focus, message: None, focused: false, _subs: subs }
+        let subs = vec![
+            cx.on_focus(&focus, window, |_, _, cx| cx.notify()),
+            cx.on_focus_out(&focus, window, |_, _, _, cx| cx.notify()),
+        ];
+        Self {
+            focus,
+            message: None,
+            focused: false,
+            _subs: subs,
+        }
     }
 
     /// Called from the owner's render: remembers whether the field has the focus.
@@ -60,7 +68,12 @@ pub fn decide_keystroke(k: &Keystroke) -> Option<Decision> {
     if (k.key == "tab" || k.key == "escape") && !m.control && !m.alt && !m.platform {
         return None;
     }
-    let held = Held { ctrl: m.control, alt: m.alt, shift: m.shift, win: m.platform };
+    let held = Held {
+        ctrl: m.control,
+        alt: m.alt,
+        shift: m.shift,
+        win: m.platform,
+    };
     Some(match hotkey::vk_from_key_name(&k.key) {
         Some(vk) => hotkey::decide(vk, held),
         None => Decision::Refused(Refusal::KeyNotAllowed),
@@ -72,12 +85,18 @@ pub fn arm(focus: &FocusHandle, on_key: OnKey, window: &mut Window, cx: &mut App
     if cx.try_global::<Armed>().is_none() {
         cx.set_global(Armed::default());
         cx.intercept_keystrokes(|ev, window, cx| {
-            let Some((handle, on_key)) = cx.try_global::<Armed>().and_then(|a| a.0.clone()) else { return };
-            let Some(handle) = handle.upgrade() else { return };
+            let Some((handle, on_key)) = cx.try_global::<Armed>().and_then(|a| a.0.clone()) else {
+                return;
+            };
+            let Some(handle) = handle.upgrade() else {
+                return;
+            };
             if !handle.is_focused(window) {
                 return;
             }
-            let Some(decision) = decide_keystroke(&ev.keystroke) else { return };
+            let Some(decision) = decide_keystroke(&ev.keystroke) else {
+                return;
+            };
             cx.stop_propagation();
             on_key(decision, window, cx);
         })
@@ -109,7 +128,16 @@ pub fn row(
         .items_start()
         .py(px(4.))
         .text_sm()
-        .child(div().w(px(130.)).flex_shrink_0().h(px(30.)).flex().items_center().text_color(p.text_secondary).child(label))
+        .child(
+            div()
+                .w(px(130.))
+                .flex_shrink_0()
+                .h(px(30.))
+                .flex()
+                .items_center()
+                .text_color(p.text_secondary)
+                .child(label),
+        )
         .child(
             v_flex()
                 .flex_1()
@@ -126,7 +154,13 @@ pub fn row(
                         .rounded(theme::RADIUS_SM)
                         .bg(p.content_bg)
                         .border_1()
-                        .border_color(if state.message.is_some() { p.danger } else if focused { p.accent } else { p.border })
+                        .border_color(if state.message.is_some() {
+                            p.danger
+                        } else if focused {
+                            p.accent
+                        } else {
+                            p.border
+                        })
                         .cursor_pointer()
                         .when(dim, |d| d.text_color(p.text_tertiary))
                         .child(shown)
@@ -135,8 +169,19 @@ pub fn row(
                             cx.stop_propagation();
                         }),
                 )
-                .when(focused && state.message.is_none(), |d| d.child(div().text_xs().text_color(p.text_tertiary).child(t!("Silmek için Backspace"))))
-                .children(state.message.map(|m| div().text_xs().text_color(p.danger).child(m))),
+                .when(focused && state.message.is_none(), |d| {
+                    d.child(
+                        div()
+                            .text_xs()
+                            .text_color(p.text_tertiary)
+                            .child(t!("Silmek için Backspace")),
+                    )
+                })
+                .children(
+                    state
+                        .message
+                        .map(|m| div().text_xs().text_color(p.danger).child(m)),
+                ),
         )
         .into_any_element()
 }

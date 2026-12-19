@@ -23,7 +23,7 @@
 //! adaptive field / frame coding). MXF, DNxHD's usual wrapper, is not read either: only MOV.
 
 use crate::dnxtables::*;
-use crate::prores::{idct, Picture};
+use crate::prores::{Picture, idct};
 use crate::{Error, Result};
 
 /// Fig. 48: position in the bitstream order of the coefficient at row `v`, column `u`.
@@ -90,8 +90,17 @@ fn cid_params(cid: u32) -> Option<Cid> {
         1274 => (1, &W2_L, &W2_C),
         _ => return None,
     };
-    let p = if matches!(cid, 1235 | 1241 | 1250) { 8 } else { 32 };
-    Some(Cid { set, weights_luma: wl, weights_chroma: wc, p })
+    let p = if matches!(cid, 1235 | 1241 | 1250) {
+        8
+    } else {
+        32
+    };
+    Some(Cid {
+        set,
+        weights_luma: wl,
+        weights_chroma: wc,
+        p,
+    })
 }
 
 /// What a coding unit's header says.
@@ -168,13 +177,30 @@ pub fn parse_header(unit: &[u8]) -> Result<Header> {
         return Err(Error::Invalid("DNx scan index table"));
     }
     // A field of an interlaced frame holds half the lines
-    let height = if sst_interlaced && alpf.div_ceil(16) == ns { alpf * 2 } else { alpf };
+    let height = if sst_interlaced && alpf.div_ceil(16) == ns {
+        alpf * 2
+    } else {
+        alpf
+    };
     let (primaries, transfer, matrix) = match clv {
         0 => (1, 1, 1),
         1 | 2 => (9, 14, 9),
         _ => (2, 2, 2),
     };
-    Ok(Header { cid, width: spl as u32, height: height as u32, bits, chroma_444, rgb_format: clf != 0, interlaced: sst_interlaced, mb_rows: ns, colour_primaries: primaries, transfer, matrix, header_size })
+    Ok(Header {
+        cid,
+        width: spl as u32,
+        height: height as u32,
+        bits,
+        chroma_444,
+        rgb_format: clf != 0,
+        interlaced: sst_interlaced,
+        mb_rows: ns,
+        colour_primaries: primaries,
+        transfer,
+        matrix,
+        header_size,
+    })
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -272,7 +298,10 @@ fn tables(set: usize) -> &'static Tables {
         };
         Tables {
             // value: amplitude (7 bits) | run flag << 7 | index flag << 8 | end of block << 9
-            ac: Lut::new(ac.iter().map(|&(c, l, a, f)| (c, l, a as u16 | ((f as u16) << 7)))),
+            ac: Lut::new(
+                ac.iter()
+                    .map(|&(c, l, a, f)| (c, l, a as u16 | ((f as u16) << 7))),
+            ),
             run: Lut::new(run.iter().map(|&(c, l, v)| (c, l, v as u16))),
             dc: Lut::new(dc.iter().map(|&(c, l, v)| (c, l, v as u16))),
         }
@@ -312,14 +341,27 @@ struct Job {
 
 /// Reads one block into `blk` (dequantised, in raster order).
 #[inline(always)]
-fn read_block(br: &mut Bits, t: &Tables, dc_pred: &mut i32, weights: &[u8; 64], qsf: i64, p: i64, bits: u8, blk: &mut [i32; 64]) -> Result<()> {
+fn read_block(
+    br: &mut Bits,
+    t: &Tables,
+    dc_pred: &mut i32,
+    weights: &[u8; 64],
+    qsf: i64,
+    p: i64,
+    bits: u8,
+    blk: &mut [i32; 64],
+) -> Result<()> {
     *blk = [0; 64];
     let n = t.dc.read(br)? as u32;
     let delta = if n == 0 {
         0
     } else {
         let v = br.get(n) as i32;
-        if v >= 1 << (n - 1) { v } else { v + 1 - (1 << n) }
+        if v >= 1 << (n - 1) {
+            v
+        } else {
+            v + 1 - (1 << n)
+        }
     };
     *dc_pred = dc_pred.wrapping_add(delta);
     blk[0] = *dc_pred;
@@ -355,7 +397,10 @@ fn read_block(br: &mut Bits, t: &Tables, dc_pred: &mut i32, weights: &[u8; 64], 
 }
 
 fn decode_row(c: &Ctx, j: &Job) -> Result<()> {
-    let data = c.frame.get(j.at..j.end).ok_or(Error::Invalid("DNx row outside the frame"))?;
+    let data = c
+        .frame
+        .get(j.at..j.end)
+        .ok_or(Error::Invalid("DNx row outside the frame"))?;
     let mut br = Bits { d: data, pos: 0 };
     let bits = c.hdr.bits;
     let mid = 1i32 << (bits - 1);
@@ -389,8 +434,21 @@ fn decode_row(c: &Ctx, j: &Job) -> Result<()> {
                     _ => (2, 0, 8),
                 }
             };
-            let weights = if comp == 0 || c444 { c.cid.weights_luma } else { c.cid.weights_chroma };
-            read_block(&mut br, c.tables, &mut dc[comp], weights, qsf, c.cid.p, bits, &mut blk)?;
+            let weights = if comp == 0 || c444 {
+                c.cid.weights_luma
+            } else {
+                c.cid.weights_chroma
+            };
+            read_block(
+                &mut br,
+                c.tables,
+                &mut dc[comp],
+                weights,
+                qsf,
+                c.cid.p,
+                bits,
+                &mut blk,
+            )?;
             idct(&mut blk, idct_bits);
             let mbw_px = if comp == 0 || c444 { 16 } else { 8 };
             let x0 = mb * mbw_px + dx;
@@ -398,7 +456,11 @@ fn decode_row(c: &Ctx, j: &Job) -> Result<()> {
             let pp = c.planes[comp];
             for r in 0..8 {
                 let y = y0 + r;
-                let row = if c.hdr.interlaced { 2 * y + j.parity } else { y };
+                let row = if c.hdr.interlaced {
+                    2 * y + j.parity
+                } else {
+                    y
+                };
                 // SAFETY: this macroblock belongs to this row alone and lies inside the plane
                 unsafe {
                     let dst = pp.p.add(row * pp.stride + x0);
@@ -424,8 +486,20 @@ pub struct DnxDecoder {
 impl DnxDecoder {
     /// `threads` of 1 decodes on the calling thread; 0 uses every logical core.
     pub fn new(threads: usize) -> Self {
-        let threads = if threads == 0 { std::thread::available_parallelism().map_or(4, |n| n.get()) } else { threads };
-        let pool = if threads > 1 { rayon::ThreadPoolBuilder::new().num_threads(threads).thread_name(|i| format!("dnx-{i}")).build().ok() } else { None };
+        let threads = if threads == 0 {
+            std::thread::available_parallelism().map_or(4, |n| n.get())
+        } else {
+            threads
+        };
+        let pool = if threads > 1 {
+            rayon::ThreadPoolBuilder::new()
+                .num_threads(threads)
+                .thread_name(|i| format!("dnx-{i}"))
+                .build()
+                .ok()
+        } else {
+            None
+        };
         DnxDecoder { pool, threads }
     }
 
@@ -451,7 +525,9 @@ impl DnxDecoder {
         out.u.resize(out.stride_c * rows, 0);
         out.v.resize(out.stride_c * rows, 0);
         if (hdr.height as usize) > rows {
-            return Err(Error::Invalid("DNx picture taller than its macroblock rows"));
+            return Err(Error::Invalid(
+                "DNx picture taller than its macroblock rows",
+            ));
         }
 
         let mut jobs: Vec<Job> = Vec::new();
@@ -459,7 +535,11 @@ impl DnxDecoder {
         for f in 0..fields {
             let start = f * unit_len;
             let unit = &frame[start..frame.len().min(start + unit_len)];
-            let uh = if f == 0 { hdr.clone() } else { parse_header(unit)? };
+            let uh = if f == 0 {
+                hdr.clone()
+            } else {
+                parse_header(unit)?
+            };
             if uh.mb_rows != hdr.mb_rows || uh.header_size != hdr.header_size {
                 return Err(Error::Invalid("DNx coding units disagree"));
             }
@@ -472,7 +552,12 @@ impl DnxDecoder {
                 if idx[i] > idx[i + 1] || idx[i + 1] > unit.len() {
                     return Err(Error::Invalid("DNx scan index table"));
                 }
-                jobs.push(Job { at: start + idx[i], end: start + idx[i + 1], mb_y: i, parity: f });
+                jobs.push(Job {
+                    at: start + idx[i],
+                    end: start + idx[i + 1],
+                    mb_y: i,
+                    parity: f,
+                });
             }
         }
         let ctx = Ctx {
@@ -481,9 +566,18 @@ impl DnxDecoder {
             cid: &cid,
             tables: tables(cid.set),
             planes: [
-                PlanePtr { p: out.y.as_mut_ptr(), stride: out.stride_y },
-                PlanePtr { p: out.u.as_mut_ptr(), stride: out.stride_c },
-                PlanePtr { p: out.v.as_mut_ptr(), stride: out.stride_c },
+                PlanePtr {
+                    p: out.y.as_mut_ptr(),
+                    stride: out.stride_y,
+                },
+                PlanePtr {
+                    p: out.u.as_mut_ptr(),
+                    stride: out.stride_c,
+                },
+                PlanePtr {
+                    p: out.v.as_mut_ptr(),
+                    stride: out.stride_c,
+                },
             ],
             mb_w,
         };

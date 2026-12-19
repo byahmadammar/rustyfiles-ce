@@ -103,7 +103,12 @@ impl Global for NoticeHost {}
 /// A snip is over; a `--snip` process has nothing more to do when nothing of it is left.
 fn ended(cx: &mut App) {
     if STANDALONE.load(Ordering::Relaxed)
-        && plan::nothing_left(CAPTURING.load(Ordering::Relaxed), WORKING.load(Ordering::Relaxed), cx.has_global::<Session>(), cx.has_global::<NoticeHost>())
+        && plan::nothing_left(
+            CAPTURING.load(Ordering::Relaxed),
+            WORKING.load(Ordering::Relaxed),
+            cx.has_global::<Session>(),
+            cx.has_global::<NoticeHost>(),
+        )
     {
         cx.quit();
     }
@@ -150,20 +155,28 @@ pub fn start(cx: &mut App) {
     close_notice_window(cx);
     CAPTURING.store(true, Ordering::Relaxed);
     let (tx, rx) = futures::channel::oneshot::channel();
-    let spawned = std::thread::Builder::new().name("rf-snip-capture".into()).spawn(move || {
-        if settle {
-            std::thread::sleep(Duration::from_millis(90));
-        }
-        let _ = tx.send(rf_win::snip::capture::capture_all());
-    });
+    let spawned = std::thread::Builder::new()
+        .name("rf-snip-capture".into())
+        .spawn(move || {
+            if settle {
+                std::thread::sleep(Duration::from_millis(90));
+            }
+            let _ = tx.send(rf_win::snip::capture::capture_all());
+        });
     if let Err(e) = spawned {
         CAPTURING.store(false, Ordering::Relaxed);
-        return fail(&format!("the capture thread could not be started: {e}"), &[], cx);
+        return fail(
+            &format!("the capture thread could not be started: {e}"),
+            &[],
+            cx,
+        );
     }
     cx.spawn(async move |cx| {
         // (a picture that never comes must not hold every later snip back: after the ceiling the wait is given up, and the thread, if
         // it ever answers, finds nobody)
-        let timer = cx.background_executor().timer(Duration::from_millis(plan::CAPTURE_MAX_MS));
+        let timer = cx
+            .background_executor()
+            .timer(Duration::from_millis(plan::CAPTURE_MAX_MS));
         let res = match futures::future::select(rx, timer).await {
             futures::future::Either::Left((r, _)) => Some(r),
             futures::future::Either::Right(_) => None,
@@ -172,7 +185,9 @@ pub fn start(cx: &mut App) {
             CAPTURING.store(false, Ordering::Relaxed);
             match res {
                 Some(Ok(Ok(captured))) => begin(captured, cx),
-                Some(Ok(Err(e))) => fail(&format!("the screen could not be captured: {e}"), &[], cx),
+                Some(Ok(Err(e))) => {
+                    fail(&format!("the screen could not be captured: {e}"), &[], cx)
+                }
                 Some(Err(_)) => fail("the capture thread ended without a picture", &[], cx),
                 None => fail("the capture did not finish in time", &[], cx),
             }
@@ -207,7 +222,9 @@ pub fn active(cx: &App) -> bool {
 
 /// A snip may start unless a picture is being taken, an overlay is up or a copy is being made (a notice does not hold one back).
 fn busy_for_start(cx: &App) -> bool {
-    CAPTURING.load(Ordering::Relaxed) || WORKING.load(Ordering::Relaxed) > 0 || cx.has_global::<Session>()
+    CAPTURING.load(Ordering::Relaxed)
+        || WORKING.load(Ordering::Relaxed) > 0
+        || cx.has_global::<Session>()
 }
 
 fn display_of(m: &Monitor, infos: &[MonitorInfo], cx: &App) -> Option<DisplayId> {
@@ -216,15 +233,33 @@ fn display_of(m: &Monitor, infos: &[MonitorInfo], cx: &App) -> Option<DisplayId>
         .into_iter()
         .find(|d| {
             let b = d.bounds();
-            crate::shell::cover::is_same_display((f32::from(b.origin.x), f32::from(b.origin.y), f32::from(b.size.width), f32::from(b.size.height)), info)
+            crate::shell::cover::is_same_display(
+                (
+                    f32::from(b.origin.x),
+                    f32::from(b.origin.y),
+                    f32::from(b.size.width),
+                    f32::from(b.size.height),
+                ),
+                info,
+            )
         })
         .map(|d| d.id())
 }
 
 /// A pop-up of the toolkit made hidden: it is shown by `rf_win::snip::place` once it has its place, so it does not flash in the wrong one.
-fn hidden_popup(x: f32, y: f32, w: f32, h: f32, display: Option<DisplayId>, background: WindowBackgroundAppearance) -> WindowOptions {
+fn hidden_popup(
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    display: Option<DisplayId>,
+    background: WindowBackgroundAppearance,
+) -> WindowOptions {
     WindowOptions {
-        window_bounds: Some(WindowBounds::Windowed(Bounds::new(point(px(x), px(y)), size(px(w), px(h))))),
+        window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+            point(px(x), px(y)),
+            size(px(w), px(h)),
+        ))),
         display_id: display,
         titlebar: None,
         focus: false,
@@ -239,8 +274,18 @@ fn hidden_popup(x: f32, y: f32, w: f32, h: f32, display: Option<DisplayId>, back
 }
 
 fn begin(captured: Captured, cx: &mut App) {
-    let Captured { shot, monitors, windows, took } = captured;
-    log::info!("snip: {} monitor(s) captured in {} ms, {} window(s) listed", monitors.len(), took.as_millis(), windows.len());
+    let Captured {
+        shot,
+        monitors,
+        windows,
+        took,
+    } = captured;
+    log::info!(
+        "snip: {} monitor(s) captured in {} ms, {} window(s) listed",
+        monitors.len(),
+        took.as_millis(),
+        windows.len()
+    );
     let mut sources = Vec::with_capacity(shot.parts.len());
     for (rect, f) in shot.parts {
         // (the bytes move into the picture: no second copy of a screen)
@@ -250,22 +295,39 @@ fn begin(captured: Captured, cx: &mut App) {
         sources.push(source);
     }
     if sources.len() != monitors.len() {
-        return fail(&format!("{} pictures for {} monitors", sources.len(), monitors.len()), &monitors, cx);
+        return fail(
+            &format!("{} pictures for {} monitors", sources.len(), monitors.len()),
+            &monitors,
+            cx,
+        );
     }
     let infos = rf_win::desktop::monitors::list();
     let pointer = rf_win::snip::place::cursor();
     let on = plan::toolbar_monitor(pointer, &monitors);
-    let state = cx.new(|_| State { model: Model::new(monitors.clone(), windows), sources: sources.clone() });
+    let state = cx.new(|_| State {
+        model: Model::new(monitors.clone(), windows),
+        sources: sources.clone(),
+    });
 
     let mut overlays = Vec::new();
     let mut placed: Vec<(isize, Rect)> = Vec::new();
     for (i, m) in monitors.iter().enumerate() {
         let (x, y, w, h) = crate::shell::cover::logical_bounds(m.rect, m.scale);
-        let opts = hidden_popup(x, y, w, h, display_of(m, &infos, cx), WindowBackgroundAppearance::Opaque);
+        let opts = hidden_popup(
+            x,
+            y,
+            w,
+            h,
+            display_of(m, &infos, cx),
+            WindowBackgroundAppearance::Opaque,
+        );
         let (st, image) = (state.clone(), sources[i].image.clone());
-        match cx.open_window_sync(opts, move |_, cx| cx.new(|cx| OverlayView::new(i, st, image, cx))) {
+        match cx.open_window_sync(opts, move |_, cx| {
+            cx.new(|cx| OverlayView::new(i, st, image, cx))
+        }) {
             Ok(h) => {
-                if let Ok(hwnd) = h.update(cx, |_, window, _| crate::look::window::hwnd_of(window)) {
+                if let Ok(hwnd) = h.update(cx, |_, window, _| crate::look::window::hwnd_of(window))
+                {
                     placed.push((hwnd, m.rect));
                     overlays.push(h);
                 }
@@ -282,10 +344,22 @@ fn begin(captured: Captured, cx: &mut App) {
     let bar = plan::toolbar_rect(&monitors[on]);
     let (bx, by, bw, bh) = crate::shell::cover::logical_bounds(bar, monitors[on].scale);
     let toolbar_hwnd_and_handle = {
-        let opts = hidden_popup(bx, by, bw, bh, display_of(&monitors[on], &infos, cx), WindowBackgroundAppearance::Transparent);
+        let opts = hidden_popup(
+            bx,
+            by,
+            bw,
+            bh,
+            display_of(&monitors[on], &infos, cx),
+            WindowBackgroundAppearance::Transparent,
+        );
         let st = state.clone();
-        match cx.open_window_sync(opts, move |window, cx| cx.new(|cx| ToolbarView::new(st, window, cx))) {
-            Ok(h) => h.update(cx, |_, window, _| crate::look::window::hwnd_of(window)).ok().map(|hwnd| (hwnd, h)),
+        match cx.open_window_sync(opts, move |window, cx| {
+            cx.new(|cx| ToolbarView::new(st, window, cx))
+        }) {
+            Ok(h) => h
+                .update(cx, |_, window, _| crate::look::window::hwnd_of(window))
+                .ok()
+                .map(|hwnd| (hwnd, h)),
             Err(e) => {
                 log::warn!("snip: the toolbar could not be made: {e:#}");
                 None
@@ -299,21 +373,30 @@ fn begin(captured: Captured, cx: &mut App) {
     // the keyboard's state is looked at instead (and the key then also reaches the other program).
     let grab = EscapeGrab::start();
     if grab.is_none() {
-        log::warn!("snip: the Escape hook could not be installed; Escape cancels but also reaches the program underneath");
+        log::warn!(
+            "snip: the Escape hook could not be installed; Escape cancels but also reaches the program underneath"
+        );
     }
     let started = Instant::now();
     let fg0 = rf_win::snip::place::foreground();
     let fg0_ours = fg0 != 0 && rf_win::snip::place::is_ours(fg0);
-    let mut guard = plan::SessionWatch::new_with_ours(fg0, fg0_ours, rf_win::snip::place::screen_signature());
+    let mut guard =
+        plan::SessionWatch::new_with_ours(fg0, fg0_ours, rf_win::snip::place::screen_signature());
     let esc = cx.spawn(async move |cx| {
         let mut watch = plan::EscWatch::default();
         loop {
-            cx.background_executor().timer(Duration::from_millis(30)).await;
+            cx.background_executor()
+                .timer(Duration::from_millis(30))
+                .await;
             let keep_going = cx.update(|cx| {
                 if !cx.has_global::<Session>() {
                     return false;
                 }
-                let pressed = if rf_win::snip::escape::active() { rf_win::snip::escape::take_pressed() } else { watch.feed(rf_win::snip::place::escape_down()) };
+                let pressed = if rf_win::snip::escape::active() {
+                    rf_win::snip::escape::take_pressed()
+                } else {
+                    watch.feed(rf_win::snip::place::escape_down())
+                };
                 if pressed {
                     cancel(cx);
                     return false;
@@ -321,8 +404,16 @@ fn begin(captured: Captured, cx: &mut App) {
                 // nothing else ends an overlay nobody is looking at
                 let fg = rf_win::snip::place::foreground();
                 let ours = fg != 0 && rf_win::snip::place::is_ours(fg);
-                let dragging = cx.try_global::<Session>().is_some_and(|s| s.state.read(cx).model.dragging());
-                if let Some(why) = guard.check_drag(started.elapsed().as_millis() as u64, fg, ours, dragging, rf_win::snip::place::screen_signature()) {
+                let dragging = cx
+                    .try_global::<Session>()
+                    .is_some_and(|s| s.state.read(cx).model.dragging());
+                if let Some(why) = guard.check_drag(
+                    started.elapsed().as_millis() as u64,
+                    fg,
+                    ours,
+                    dragging,
+                    rf_win::snip::place::screen_signature(),
+                ) {
                     log::info!("snip: ended by the watch: {why:?}");
                     cancel(cx);
                     return false;
@@ -334,7 +425,13 @@ fn begin(captured: Captured, cx: &mut App) {
             }
         }
     });
-    cx.set_global(Session { state, overlays, toolbar, _tasks: vec![esc], _escape: grab });
+    cx.set_global(Session {
+        state,
+        overlays,
+        toolbar,
+        _tasks: vec![esc],
+        _escape: grab,
+    });
 
     // the style, the procedure, the place and the show: from the message loop, the overlays first and the toolbar above them
     let bar_handle = toolbar;
@@ -406,12 +503,18 @@ pub(crate) fn ui_font(cx: &App) -> gpui::SharedString {
     cx.try_global::<Settings>()
         .and_then(|s| s.font.clone())
         .map(Into::into)
-        .unwrap_or_else(|| gpui_kit::component::theme::Theme::global(cx).font_family.clone())
+        .unwrap_or_else(|| {
+            gpui_kit::component::theme::Theme::global(cx)
+                .font_family
+                .clone()
+        })
 }
 
 /// The user took `region` (device px of the virtual screen): the overlay goes away at once and the rest happens on a thread.
 fn take(region: Rect, cx: &mut App) {
-    let Some(session) = close_session(cx) else { return };
+    let Some(session) = close_session(cx) else {
+        return;
+    };
     let (sources, monitors) = {
         let st = session.state.read(cx);
         (st.sources.clone(), st.model.monitors().to_vec())
@@ -424,15 +527,21 @@ fn take(region: Rect, cx: &mut App) {
     }
     work_begin();
     let (tx, rx) = futures::channel::oneshot::channel();
-    let spawned = std::thread::Builder::new().name("rf-snip-copy".into()).spawn(move || {
-        let made = finish::run(&sources, region, autosave);
-        // (the pictures go with this thread: the memory is back before the notice has been read)
-        drop(sources);
-        let _ = tx.send(made);
-    });
+    let spawned = std::thread::Builder::new()
+        .name("rf-snip-copy".into())
+        .spawn(move || {
+            let made = finish::run(&sources, region, autosave);
+            // (the pictures go with this thread: the memory is back before the notice has been read)
+            drop(sources);
+            let _ = tx.send(made);
+        });
     if let Err(e) = spawned {
         // (the failure notice first: a `--snip` process ends when nothing is left, and the notice is what is left)
-        fail(&format!("the copy thread could not be started: {e}"), &monitors, cx);
+        fail(
+            &format!("the copy thread could not be started: {e}"),
+            &monitors,
+            cx,
+        );
         return work_end(cx);
     }
     cx.spawn(async move |cx| {
@@ -449,22 +558,42 @@ fn take(region: Rect, cx: &mut App) {
 }
 
 fn open_notice(made: finish::Made, on: usize, monitors: &[Monitor], cx: &mut App) {
-    let Some(m) = monitors.get(on) else { return ended(cx) };
+    let Some(m) = monitors.get(on) else {
+        return ended(cx);
+    };
     let o: &plan::Outcome = &made.outcome;
-    log::info!("snip: copied {}, saved {}", o.copied.is_ok(), matches!(o.saved, Some(Ok(_))));
+    log::info!(
+        "snip: copied {}, saved {}",
+        o.copied.is_ok(),
+        matches!(o.saved, Some(Ok(_)))
+    );
     let infos = rf_win::desktop::monitors::list();
-    let work = infos.iter().find(|i| i.rect == m.rect).map_or(m.rect, |i| i.work);
+    let work = infos
+        .iter()
+        .find(|i| i.rect == m.rect)
+        .map_or(m.rect, |i| i.work);
     let rect = plan::notice_rect(m, &work);
     let (x, y, w, h) = crate::shell::cover::logical_bounds(rect, m.scale);
-    let opts = hidden_popup(x, y, w, h, display_of(m, &infos, cx), WindowBackgroundAppearance::Transparent);
-    let handle = match cx.open_window_sync(opts, move |window, cx| cx.new(|cx| NoticeView::new(made, window, cx))) {
+    let opts = hidden_popup(
+        x,
+        y,
+        w,
+        h,
+        display_of(m, &infos, cx),
+        WindowBackgroundAppearance::Transparent,
+    );
+    let handle = match cx.open_window_sync(opts, move |window, cx| {
+        cx.new(|cx| NoticeView::new(made, window, cx))
+    }) {
         Ok(h) => h,
         Err(e) => {
             log::warn!("snip: the notice could not be made: {e:#}");
             return ended(cx);
         }
     };
-    let Ok(hwnd) = handle.update(cx, |_, window, _| crate::look::window::hwnd_of(window)) else { return ended(cx) };
+    let Ok(hwnd) = handle.update(cx, |_, window, _| crate::look::window::hwnd_of(window)) else {
+        return ended(cx);
+    };
     cx.set_global(NoticeHost { handle });
     cx.spawn(async move |cx| {
         rf_win::snip::place::prepare_small(hwnd);
@@ -505,14 +634,20 @@ pub fn settings_cards(p: &crate::theme::Palette, s: &Settings) -> Vec<AnyElement
             p,
             L::Scissors,
             t!("Her alıntıyı Resimler içindeki Ekran Görüntüleri klasörüne kaydet"),
-            Some(t!("Kapalıyken alıntı yalnızca panoya kopyalanır; bildirimdeki Kaydet düğmesi onu elle kaydeder. Açıkken her alıntı ayrıca Ekran alıntısı YYYY-AA-GG SSddss.png adıyla kaydedilir. Ekran alıntısı Explorer çalışmıyorken Win+Shift+S ile (Windows tuşu anahtarı açıkken), Dock'un denetim merkezindeki düğmeyle ya da rustyfiles.exe --snip ile başlar.")),
-            crate::settings_view::sw("snip-autosave", p, s.snip_autosave, |s, v| s.snip_autosave = v),
+            Some(t!(
+                "Kapalıyken alıntı yalnızca panoya kopyalanır; bildirimdeki Kaydet düğmesi onu elle kaydeder. Açıkken her alıntı ayrıca Ekran alıntısı YYYY-AA-GG SSddss.png adıyla kaydedilir. Ekran alıntısı Explorer çalışmıyorken Win+Shift+S ile (Windows tuşu anahtarı açıkken), Dock'un denetim merkezindeki düğmeyle ya da rustyfiles.exe --snip ile başlar."
+            )),
+            crate::settings_view::sw("snip-autosave", p, s.snip_autosave, |s, v| {
+                s.snip_autosave = v
+            }),
         ),
         crate::settings_view::card(
             p,
             L::Camera,
             t!("Alıntı alınınca ses çal"),
-            Some(t!("Bir alan seçip bırakınca kısa, yumuşak bir ses duyulur.")),
+            Some(t!(
+                "Bir alan seçip bırakınca kısa, yumuşak bir ses duyulur."
+            )),
             crate::settings_view::sw("snip-sound", p, s.snip_sound, |s, v| s.snip_sound = v),
         ),
     ]
@@ -533,15 +668,28 @@ mod tests {
 
     #[test]
     fn the_overlay_windows_are_made_hidden_and_never_take_the_focus() {
-        let o = hidden_popup(1.0, 2.0, 300.0, 200.0, None, WindowBackgroundAppearance::Opaque);
-        assert!(!o.show && !o.focus, "shown by `place` once placed, never focused");
+        let o = hidden_popup(
+            1.0,
+            2.0,
+            300.0,
+            200.0,
+            None,
+            WindowBackgroundAppearance::Opaque,
+        );
+        assert!(
+            !o.show && !o.focus,
+            "shown by `place` once placed, never focused"
+        );
         assert!(o.titlebar.is_none() && !o.is_movable && !o.is_resizable && !o.is_minimizable);
     }
 
     #[test]
     fn the_settings_card_is_off_by_default_and_changes_its_own_field() {
         let mut s = Settings::default();
-        assert!(!s.snip_autosave, "nothing changes for a user who does not ask");
+        assert!(
+            !s.snip_autosave,
+            "nothing changes for a user who does not ask"
+        );
         assert!(s.snip_sound, "the snip sound is on until turned off");
         s.snip_autosave = true;
         let json = serde_json::to_value(&s).unwrap();

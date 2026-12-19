@@ -25,13 +25,17 @@ use std::sync::Mutex;
 use rf_core::desktop::geom::Rect;
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::Graphics::Dwm::{
-    DWMNCRP_DISABLED, DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE, DWMWA_EXCLUDED_FROM_PEEK, DWMWA_NCRENDERING_POLICY, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND,
+    DWMNCRP_DISABLED, DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE, DWMWA_EXCLUDED_FROM_PEEK,
+    DWMWA_NCRENDERING_POLICY, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND,
     DwmSetWindowAttribute,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CallWindowProcW, DefWindowProcW, GCL_STYLE, HTCLIENT, SetCursor, WM_SETCURSOR, GWL_EXSTYLE, GWL_STYLE, GWLP_WNDPROC, GetClassLongPtrW, GetWindowLongPtrW, HWND_TOPMOST, SET_WINDOW_POS_FLAGS, SWP_FRAMECHANGED,
-    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SetClassLongPtrW, SetWindowLongPtrW, SetWindowPos, WINDOWPOS, WM_MOUSEACTIVATE,
-    WM_NCDESTROY, WM_WINDOWPOSCHANGING, WNDPROC, WS_CLIPCHILDREN, WS_CLIPSIBLINGS, WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_POPUP,
+    CallWindowProcW, DefWindowProcW, GCL_STYLE, GWL_EXSTYLE, GWL_STYLE, GWLP_WNDPROC,
+    GetClassLongPtrW, GetWindowLongPtrW, HTCLIENT, HWND_TOPMOST, SET_WINDOW_POS_FLAGS,
+    SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER,
+    SWP_SHOWWINDOW, SetClassLongPtrW, SetCursor, SetWindowLongPtrW, SetWindowPos, WINDOWPOS,
+    WM_MOUSEACTIVATE, WM_NCDESTROY, WM_SETCURSOR, WM_WINDOWPOSCHANGING, WNDPROC, WS_CLIPCHILDREN,
+    WS_CLIPSIBLINGS, WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_POPUP,
 };
 
 /// `CS_DROPSHADOW`: the window class asks for a shadow around its windows (the toolkit's class may).
@@ -87,13 +91,18 @@ unsafe extern "system" fn overlay_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPA
     let key = hwnd.0 as isize;
     // (the lock is held for a lookup only: a call out of here can come back in, for the same window)
     let prev = held().iter().find(|h| h.hwnd == key).map(|h| h.prev);
-    let Some(prev) = prev else { return unsafe { DefWindowProcW(hwnd, msg, wp, lp) } };
+    let Some(prev) = prev else {
+        return unsafe { DefWindowProcW(hwnd, msg, wp, lp) };
+    };
     if let Some(reply) = no_activate_reply(msg) {
         return LRESULT(reply);
     }
     // The overlay draws its own cross at the pointer. The toolkit's cross cursor was not put up on these windows (they never become
     // active), so the arrow stayed beside the drawn cross (2026-12-14); over the client area the pointer is taken away instead.
-    if msg == WM_SETCURSOR && (lp.0 & 0xFFFF) as u32 == HTCLIENT && held().iter().any(|h| h.hwnd == key && h.no_pointer) {
+    if msg == WM_SETCURSOR
+        && (lp.0 & 0xFFFF) as u32 == HTCLIENT
+        && held().iter().any(|h| h.hwnd == key && h.no_pointer)
+    {
         unsafe {
             SetCursor(None);
         }
@@ -106,9 +115,20 @@ unsafe extern "system" fn overlay_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPA
                 // SAFETY: for this message `lParam` points at the WINDOWPOS the system is about to apply
                 let pos = unsafe { &mut *pos };
                 let want = held().iter().find(|h| h.hwnd == key).and_then(|h| h.want);
-                let (moves, sizes) = (pos.flags.0 & SWP_NOMOVE.0 == 0, pos.flags.0 & SWP_NOSIZE.0 == 0);
-                let (x, y) = if moves { (pos.x, pos.y) } else { want.map_or((pos.x, pos.y), |w| (w.left, w.top)) };
-                let (cx, cy) = if sizes { (pos.cx, pos.cy) } else { want.map_or((pos.cx, pos.cy), |w| (w.width(), w.height())) };
+                let (moves, sizes) = (
+                    pos.flags.0 & SWP_NOMOVE.0 == 0,
+                    pos.flags.0 & SWP_NOSIZE.0 == 0,
+                );
+                let (x, y) = if moves {
+                    (pos.x, pos.y)
+                } else {
+                    want.map_or((pos.x, pos.y), |w| (w.left, w.top))
+                };
+                let (cx, cy) = if sizes {
+                    (pos.cx, pos.cy)
+                } else {
+                    want.map_or((pos.cx, pos.cy), |w| (w.width(), w.height()))
+                };
                 if let Some(w) = guarded_rect(want, moves, sizes, Rect::new(x, y, x + cx, y + cy)) {
                     pos.x = w.left;
                     pos.y = w.top;
@@ -124,7 +144,15 @@ unsafe extern "system" fn overlay_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPA
         _ => {}
     }
     // SAFETY: `prev` is what `SetWindowLongPtrW(GWLP_WNDPROC)` returned for this very window
-    unsafe { CallWindowProcW(std::mem::transmute::<isize, WNDPROC>(prev), hwnd, msg, wp, lp) }
+    unsafe {
+        CallWindowProcW(
+            std::mem::transmute::<isize, WNDPROC>(prev),
+            hwnd,
+            msg,
+            wp,
+            lp,
+        )
+    }
 }
 
 /// The style of an overlay: a plain pop-up, no caption and no sizing frame.
@@ -150,13 +178,26 @@ pub fn prepare(hwnd: isize) -> anyhow::Result<()> {
         SetWindowLongPtrW(h, GWL_STYLE, OVERLAY_STYLE as isize);
         let ex = GetWindowLongPtrW(h, GWL_EXSTYLE) as u32;
         SetWindowLongPtrW(h, GWL_EXSTYLE, overlay_ex_style(ex) as isize);
-        let _ = SetWindowPos(h, None, 0, 0, 0, 0, SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+        let _ = SetWindowPos(
+            h,
+            None,
+            0,
+            0,
+            0,
+            0,
+            SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+        );
         let class_style = GetClassLongPtrW(h, GCL_STYLE);
         if class_style & CS_DROPSHADOW != 0 {
             SetClassLongPtrW(h, GCL_STYLE, (class_style & !CS_DROPSHADOW) as isize);
         }
         let set = |attr, value: u32| {
-            if let Err(e) = DwmSetWindowAttribute(h, attr, &value as *const u32 as *const _, size_of::<u32>() as u32) {
+            if let Err(e) = DwmSetWindowAttribute(
+                h,
+                attr,
+                &value as *const u32 as *const _,
+                size_of::<u32>() as u32,
+            ) {
                 log::debug!("snip: DWM attribute {attr:?} not set on {hwnd:#x}: {e}");
             }
         };
@@ -179,11 +220,22 @@ fn install_proc(hwnd: isize) -> anyhow::Result<()> {
     if held().iter().any(|c| c.hwnd == hwnd) {
         return Ok(());
     }
-    let old = unsafe { SetWindowLongPtrW(hwnd_of(hwnd), GWLP_WNDPROC, overlay_proc as *const () as usize as isize) };
+    let old = unsafe {
+        SetWindowLongPtrW(
+            hwnd_of(hwnd),
+            GWLP_WNDPROC,
+            overlay_proc as *const () as usize as isize,
+        )
+    };
     if old == 0 {
         anyhow::bail!("the window procedure of {hwnd:#x} could not be replaced");
     }
-    held().push(Held { hwnd, prev: old, want: None, no_pointer: false });
+    held().push(Held {
+        hwnd,
+        prev: old,
+        want: None,
+        no_pointer: false,
+    });
     Ok(())
 }
 
@@ -197,8 +249,20 @@ pub fn place(hwnd: isize, monitor: Rect) -> bool {
     if let Some(c) = held().iter_mut().find(|c| c.hwnd == hwnd) {
         c.want = Some(monitor);
     }
-    let o = crate::desktop::cover::outer_for_client(monitor, crate::dock::panel::frame_insets(hwnd));
-    unsafe { SetWindowPos(hwnd_of(hwnd), Some(HWND_TOPMOST), o.left, o.top, o.width().max(1), o.height().max(1), SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_SHOWWINDOW).is_ok() }
+    let o =
+        crate::desktop::cover::outer_for_client(monitor, crate::dock::panel::frame_insets(hwnd));
+    unsafe {
+        SetWindowPos(
+            hwnd_of(hwnd),
+            Some(HWND_TOPMOST),
+            o.left,
+            o.top,
+            o.width().max(1),
+            o.height().max(1),
+            SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_SHOWWINDOW,
+        )
+        .is_ok()
+    }
 }
 
 /// Makes a small window of the toolkit (the toolbar, the notice) one that is never activated, by its style and by its own answer to a
@@ -212,7 +276,15 @@ pub fn prepare_small(hwnd: isize) -> bool {
     unsafe {
         let ex = GetWindowLongPtrW(h, GWL_EXSTYLE) as u32;
         SetWindowLongPtrW(h, GWL_EXSTYLE, overlay_ex_style(ex) as isize);
-        let _ = SetWindowPos(h, None, 0, 0, 0, 0, SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+        let _ = SetWindowPos(
+            h,
+            None,
+            0,
+            0,
+            0,
+            0,
+            SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+        );
     }
     // (the guard of the procedure has no place for this window, so it leaves its size and position to the toolkit)
     match install_proc(hwnd) {
@@ -232,16 +304,27 @@ pub fn foreground() -> isize {
 /// The virtual screen's rectangle and the number of monitors, as one value: it differs after a monitor was plugged, unplugged or moved
 /// and is cheap enough to ask every few milliseconds (two metrics, no enumeration).
 pub fn screen_signature() -> [i32; 5] {
-    use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_CMONITORS, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GetSystemMetrics, SM_CMONITORS, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN,
+        SM_YVIRTUALSCREEN,
+    };
     unsafe {
-        [GetSystemMetrics(SM_XVIRTUALSCREEN), GetSystemMetrics(SM_YVIRTUALSCREEN), GetSystemMetrics(SM_CXVIRTUALSCREEN), GetSystemMetrics(SM_CYVIRTUALSCREEN), GetSystemMetrics(SM_CMONITORS)]
+        [
+            GetSystemMetrics(SM_XVIRTUALSCREEN),
+            GetSystemMetrics(SM_YVIRTUALSCREEN),
+            GetSystemMetrics(SM_CXVIRTUALSCREEN),
+            GetSystemMetrics(SM_CYVIRTUALSCREEN),
+            GetSystemMetrics(SM_CMONITORS),
+        ]
     }
 }
 
 /// The pointer's place in the virtual screen (device pixels).
 pub fn cursor() -> Option<(i32, i32)> {
     let mut p = windows::Win32::Foundation::POINT::default();
-    unsafe { windows::Win32::UI::WindowsAndMessaging::GetCursorPos(&mut p) }.ok().map(|()| (p.x, p.y))
+    unsafe { windows::Win32::UI::WindowsAndMessaging::GetCursorPos(&mut p) }
+        .ok()
+        .map(|()| (p.x, p.y))
 }
 
 /// Whether Escape is down at this moment, whichever window has the keyboard. It looks at the one key, and only while an overlay is up;
@@ -255,7 +338,8 @@ pub fn escape_down() -> bool {
 /// Where the window is now (outer rectangle), for the check that it came out where it was placed.
 pub fn rect_of(hwnd: isize) -> Option<Rect> {
     let mut r = windows::Win32::Foundation::RECT::default();
-    unsafe { windows::Win32::UI::WindowsAndMessaging::GetWindowRect(hwnd_of(hwnd), &mut r) }.ok()?;
+    unsafe { windows::Win32::UI::WindowsAndMessaging::GetWindowRect(hwnd_of(hwnd), &mut r) }
+        .ok()?;
     Some(Rect::new(r.left, r.top, r.right, r.bottom))
 }
 
@@ -265,7 +349,18 @@ pub fn place_small(hwnd: isize, r: Rect) -> bool {
     if !is_ours(hwnd) {
         return false;
     }
-    unsafe { SetWindowPos(hwnd_of(hwnd), Some(HWND_TOPMOST), r.left, r.top, r.width().max(1), r.height().max(1), SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_SHOWWINDOW).is_ok() }
+    unsafe {
+        SetWindowPos(
+            hwnd_of(hwnd),
+            Some(HWND_TOPMOST),
+            r.left,
+            r.top,
+            r.width().max(1),
+            r.height().max(1),
+            SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_SHOWWINDOW,
+        )
+        .is_ok()
+    }
 }
 
 #[cfg(test)]
@@ -275,9 +370,17 @@ mod tests {
     #[test]
     fn the_overlay_is_a_plain_pop_up_and_a_tool_window_that_is_never_activated() {
         let ex = overlay_ex_style(WS_EX_APPWINDOW.0);
-        assert_eq!(ex & WS_EX_TOOLWINDOW.0, WS_EX_TOOLWINDOW.0, "no taskbar button, not in Alt+Tab");
+        assert_eq!(
+            ex & WS_EX_TOOLWINDOW.0,
+            WS_EX_TOOLWINDOW.0,
+            "no taskbar button, not in Alt+Tab"
+        );
         assert_eq!(ex & WS_EX_APPWINDOW.0, 0);
-        assert_eq!(ex & WS_EX_NOACTIVATE.0, WS_EX_NOACTIVATE.0, "a click must not raise it over its own toolbar");
+        assert_eq!(
+            ex & WS_EX_NOACTIVATE.0,
+            WS_EX_NOACTIVATE.0,
+            "a click must not raise it over its own toolbar"
+        );
         // and the style of a window that has other bits keeps them
         assert_eq!(overlay_ex_style(0x20) & 0x20, 0x20);
         assert_eq!(OVERLAY_STYLE & WS_POPUP.0, WS_POPUP.0);
@@ -289,7 +392,11 @@ mod tests {
         assert_eq!(no_activate_reply(WM_MOUSEACTIVATE), Some(3));
         assert_eq!(no_activate_reply(0x0021), Some(3));
         // every other message is the toolkit's
-        for msg in [0x0000, 0x0006 /* WM_ACTIVATE */, 0x0007, 0x0201 /* WM_LBUTTONDOWN */, 0x0046 /* WM_WINDOWPOSCHANGING */] {
+        for msg in [
+            0x0000, 0x0006, /* WM_ACTIVATE */
+            0x0007, 0x0201, /* WM_LBUTTONDOWN */
+            0x0046, /* WM_WINDOWPOSCHANGING */
+        ] {
             assert_eq!(no_activate_reply(msg), None, "{msg:#x}");
         }
     }
@@ -306,12 +413,24 @@ mod tests {
     fn the_guard_holds_the_rectangle_it_was_placed_at() {
         let want = Some(Rect::new(-1440, -560, 0, 2000));
         // the toolkit resizes it to a different rectangle: held
-        assert_eq!(guarded_rect(want, true, true, Rect::new(-1448, -564, 8, 2007)), want);
+        assert_eq!(
+            guarded_rect(want, true, true, Rect::new(-1448, -564, 8, 2007)),
+            want
+        );
         // a change that keeps the rectangle (a z-order change alone, or the same rectangle): left alone
-        assert_eq!(guarded_rect(want, false, false, Rect::new(0, 0, 10, 10)), None);
-        assert_eq!(guarded_rect(want, true, true, Rect::new(-1440, -560, 0, 2000)), None);
+        assert_eq!(
+            guarded_rect(want, false, false, Rect::new(0, 0, 10, 10)),
+            None
+        );
+        assert_eq!(
+            guarded_rect(want, true, true, Rect::new(-1440, -560, 0, 2000)),
+            None
+        );
         // before the first placement the guard does nothing
-        assert_eq!(guarded_rect(None, true, true, Rect::new(0, 0, 10, 10)), None);
+        assert_eq!(
+            guarded_rect(None, true, true, Rect::new(0, 0, 10, 10)),
+            None
+        );
     }
 
     #[test]

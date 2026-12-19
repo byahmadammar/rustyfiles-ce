@@ -102,7 +102,9 @@ pub fn media_foundation_available() -> bool {
 mod tests {
     use super::*;
     use windows::Win32::Foundation::FreeLibrary;
-    use windows::Win32::System::LibraryLoader::{GetModuleFileNameW, GetModuleHandleW, LoadLibraryW};
+    use windows::Win32::System::LibraryLoader::{
+        GetModuleFileNameW, GetModuleHandleW, LoadLibraryW,
+    };
     use windows::core::w;
 
     #[test]
@@ -121,7 +123,10 @@ mod tests {
 
         let err2 = harden_process_with(|_| 1, |_| 0)
             .expect_err("SetDefaultDllDirectories failure must return Err");
-        assert!(err2.to_string().contains("SetDefaultDllDirectories"), "{err2}");
+        assert!(
+            err2.to_string().contains("SetDefaultDllDirectories"),
+            "{err2}"
+        );
 
         assert!(harden_process_with(|_| 1, |_| 1).is_ok());
     }
@@ -139,7 +144,10 @@ mod tests {
         // 2. `mscms.dll` (a genuine PE DLL shadowing a real System32 library name)
         // 3. `version.dll` (a genuine PE DLL shadowing one of v1.3.0's 46 `/DELAYLOAD` DLLs)
         let sys_mscms = std::path::Path::new(r"C:\Windows\System32\mscms.dll");
-        assert!(sys_mscms.is_file(), "System32\\mscms.dll fixture source must exist");
+        assert!(
+            sys_mscms.is_file(),
+            "System32\\mscms.dll fixture source must exist"
+        );
         let decoy_unique = dir.join("rf_cwd_decoy_probe.dll");
         let decoy_shadow = dir.join("mscms.dll");
         let decoy_delayload = dir.join("version.dll");
@@ -164,7 +172,8 @@ mod tests {
         assert!(load_system(w!("rf_cwd_decoy_probe.dll")).is_err());
         assert!(unsafe { LoadLibraryW(w!("rf_cwd_decoy_probe.dll")) }.is_err());
         assert!(
-            unsafe { LoadLibraryExW(w!("rf_cwd_decoy_probe.dll"), None, Default::default()) }.is_err(),
+            unsafe { LoadLibraryExW(w!("rf_cwd_decoy_probe.dll"), None, Default::default()) }
+                .is_err(),
             "delayload-equivalent LoadLibraryExW(..., 0) must reject CWD decoy DLL"
         );
         assert!(

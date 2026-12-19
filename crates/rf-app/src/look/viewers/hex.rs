@@ -14,7 +14,9 @@ use crate::t;
 const SHOW_MAX: usize = 256 << 10;
 const ROW: usize = 16;
 /// Files the info card describes better (version resource, certificate fields).
-const INFO_CARD: &[&str] = &["exe", "dll", "sys", "ocx", "cpl", "scr", "drv", "efi", "mui", "ax", "cer", "crt", "der", "pem"];
+const INFO_CARD: &[&str] = &[
+    "exe", "dll", "sys", "ocx", "cpl", "scr", "drv", "efi", "mui", "ax", "cer", "crt", "der", "pem",
+];
 
 #[derive(Default)]
 pub struct HexViewer {
@@ -44,7 +46,10 @@ impl Viewer for HexViewer {
         Prepared::new((980.0, 680.0), super::file_name(&f.path))
     }
     fn render(&mut self, _window: &mut Window, _cx: &mut App) -> AnyElement {
-        self.view.as_ref().map_or_else(|| div().into_any_element(), |v| v.clone().into_any_element())
+        self.view.as_ref().map_or_else(
+            || div().into_any_element(),
+            |v| v.clone().into_any_element(),
+        )
     }
     fn cleanup(&mut self) {
         self.view = None;
@@ -83,7 +88,16 @@ pub(crate) fn row_text(bytes: &[u8], row: usize) -> (String, String, String) {
             None => hex.push_str("   "),
         }
     }
-    let ascii: String = chunk.iter().map(|&b| if (0x20..0x7f).contains(&b) { b as char } else { '·' }).collect();
+    let ascii: String = chunk
+        .iter()
+        .map(|&b| {
+            if (0x20..0x7f).contains(&b) {
+                b as char
+            } else {
+                '·'
+            }
+        })
+        .collect();
     (format!("{start:08X}"), hex.trim_end().to_string(), ascii)
 }
 
@@ -94,7 +108,13 @@ impl HexView {
             Err(e) => (Vec::new(), 0, Some(e.to_string())),
         };
         let stream = raw_video_stream(&bytes);
-        Self { bytes: Arc::new(bytes), stream, total, error, scroll: UniformListScrollHandle::new() }
+        Self {
+            bytes: Arc::new(bytes),
+            stream,
+            total,
+            error,
+            scroll: UniformListScrollHandle::new(),
+        }
     }
 }
 
@@ -109,7 +129,11 @@ fn raw_video_stream(bytes: &[u8]) -> Option<&'static str> {
     }
     // each NAL unit's two header bytes (the second may be missing at the end)
     let nals = || {
-        bytes.windows(3).enumerate().filter(|(_, w)| *w == [0, 0, 1]).map(|(i, _)| (bytes.get(i + 3).copied(), bytes.get(i + 4).copied()))
+        bytes
+            .windows(3)
+            .enumerate()
+            .filter(|(_, w)| *w == [0, 0, 1])
+            .map(|(i, _)| (bytes.get(i + 3).copied(), bytes.get(i + 4).copied()))
     };
     // H.265 first: a video, sequence or picture parameter set (types 32, 33, 34) or an access unit delimiter (35), layer 0 and a
     // temporal id of at least 1 in the second byte (an H.265 picture's header can look like an H.264 picture set, never the reverse
@@ -128,18 +152,31 @@ impl Render for HexView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = crate::theme::Palette::for_window(window);
         if let Some(e) = &self.error {
-            return div().size_full().p_4().text_color(p.danger).child(e.clone()).into_any_element();
+            return div()
+                .size_full()
+                .p_4()
+                .text_color(p.danger)
+                .child(e.clone())
+                .into_any_element();
         }
         let rows = self.bytes.len().div_ceil(ROW);
         let partial = (self.bytes.len() as u64) < self.total;
         let note = if partial {
-            format!("{} · {}", rf_core::format::size(self.total), t!("İlk 256 KB gösteriliyor"))
+            format!(
+                "{} · {}",
+                rf_core::format::size(self.total),
+                t!("İlk 256 KB gösteriliyor")
+            )
         } else {
             rf_core::format::size(self.total)
         };
         // (a raw video stream says what it is: issue 1044, a camera's .h265 opened as bytes with no word why)
         let note = match self.stream {
-            Some(codec) => format!("{note} · {}", t!("ham {codec} video akışı: kabı yok, bu yüzden oynatılamıyor").replace("{codec}", codec)),
+            Some(codec) => format!(
+                "{note} · {}",
+                t!("ham {codec} video akışı: kabı yok, bu yüzden oynatılamıyor")
+                    .replace("{codec}", codec)
+            ),
             None => note,
         };
         let mono = || div().font_family("Cascadia Mono").text_size(px(13.));
@@ -153,31 +190,49 @@ impl Render for HexView {
             .border_b_1()
             .border_color(p.divider)
             .child(mono().w(px(76.)).text_color(faint_c).child(t!("Ofset")))
-            .child(mono().w(px(420.)).text_color(faint_c).child("00 01 02 03 04 05 06 07  08 09 0A 0B 0C 0D 0E 0F"))
+            .child(
+                mono()
+                    .w(px(420.))
+                    .text_color(faint_c)
+                    .child("00 01 02 03 04 05 06 07  08 09 0A 0B 0C 0D 0E 0F"),
+            )
             .child(mono().text_color(faint_c).child("ASCII"));
         let bytes = self.bytes.clone();
         v_flex()
             .size_full()
             .bg(p.content_bg)
-            .child(h_flex().px_4().py_2().gap_3().items_center().text_sm().text_color(dim_c).child(note))
+            .child(
+                h_flex()
+                    .px_4()
+                    .py_2()
+                    .gap_3()
+                    .items_center()
+                    .text_sm()
+                    .text_color(dim_c)
+                    .child(note),
+            )
             .child(head)
             .child(
-                uniform_list("hex-rows", rows, cx.processor(move |_this, range: std::ops::Range<usize>, _window, _cx| {
-                    range
-                        .map(|r| {
-                            let (off, hex, ascii) = row_text(&bytes, r);
-                            h_flex()
-                                .px_4()
-                                .h(px(22.))
-                                .gap_6()
-                                .items_center()
-                                .child(mono().w(px(76.)).text_color(faint_c).child(off))
-                                .child(mono().w(px(420.)).text_color(text_c).child(hex))
-                                .child(mono().text_color(dim_c).child(ascii))
-                                .into_any_element()
-                        })
-                        .collect()
-                }))
+                uniform_list(
+                    "hex-rows",
+                    rows,
+                    cx.processor(move |_this, range: std::ops::Range<usize>, _window, _cx| {
+                        range
+                            .map(|r| {
+                                let (off, hex, ascii) = row_text(&bytes, r);
+                                h_flex()
+                                    .px_4()
+                                    .h(px(22.))
+                                    .gap_6()
+                                    .items_center()
+                                    .child(mono().w(px(76.)).text_color(faint_c).child(off))
+                                    .child(mono().w(px(420.)).text_color(text_c).child(hex))
+                                    .child(mono().text_color(dim_c).child(ascii))
+                                    .into_any_element()
+                            })
+                            .collect()
+                    }),
+                )
                 .track_scroll(&self.scroll)
                 .flex_1(),
             )
@@ -208,11 +263,21 @@ mod raw_stream_tests {
     /// Issue 1044: the reporter's file began 00 00 00 01 40 01 (an H.265 VPS).
     #[test]
     fn a_raw_video_stream_is_told_by_its_first_bytes() {
-        assert_eq!(raw_video_stream(&[0, 0, 0, 1, 0x40, 0x01, 0x0C]), Some("H.265"));
-        assert_eq!(raw_video_stream(&[0, 0, 0, 1, 0x67, 0x64, 0x00]), Some("H.264"));
+        assert_eq!(
+            raw_video_stream(&[0, 0, 0, 1, 0x40, 0x01, 0x0C]),
+            Some("H.265")
+        );
+        assert_eq!(
+            raw_video_stream(&[0, 0, 0, 1, 0x67, 0x64, 0x00]),
+            Some("H.264")
+        );
         assert_eq!(raw_video_stream(&[0, 0, 1, 0x09, 0xF0]), Some("H.264"));
         assert_eq!(raw_video_stream(b"PK a zip"), None);
-        assert_eq!(raw_video_stream(&[0, 0, 0, 1, 0x80]), None, "a forbidden bit set is no stream");
+        assert_eq!(
+            raw_video_stream(&[0, 0, 0, 1, 0x80]),
+            None,
+            "a forbidden bit set is no stream"
+        );
         assert_eq!(raw_video_stream(&[]), None);
     }
 

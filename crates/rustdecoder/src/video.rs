@@ -3,14 +3,14 @@
 use std::fs::File;
 use std::path::Path;
 
+use crate::av1dec::Av1Decoder;
 use crate::d3d11::{Gpu, Planes};
 use crate::decoder::{Frame, HevcDecoder, StreamInfo};
-use crate::h264dec::H264Decoder;
 use crate::dnxdec::DnxVideo;
+use crate::h264dec::H264Decoder;
+use crate::mp4::{Codec, Track};
 use crate::proresdec::ProResVideo;
 use crate::vp9dec::Vp9Decoder;
-use crate::av1dec::Av1Decoder;
-use crate::mp4::{Codec, Track};
 use crate::{Error, Result};
 
 pub enum VideoDecoder {
@@ -47,10 +47,16 @@ impl VideoDecoder {
             Codec::Hevc { .. } => Ok(Self::Hevc(HevcDecoder::open(path)?)),
             Codec::Vp9 { .. } => Ok(Self::Vp9(Vp9Decoder::open(path)?)),
             Codec::Av1 { .. } => Ok(Self::Av1(Av1Decoder::open(path)?)),
-            _ if &track.fourcc == b"mpg2" || &track.fourcc == b"mpg1" => Ok(Self::Mpeg2(crate::mpeg2dec::Mpeg2Decoder::open(path)?)),
-            _ if crate::prores::is_prores_fourcc(&track.fourcc) => Ok(Self::ProRes(ProResVideo::open(path)?)),
+            _ if &track.fourcc == b"mpg2" || &track.fourcc == b"mpg1" => {
+                Ok(Self::Mpeg2(crate::mpeg2dec::Mpeg2Decoder::open(path)?))
+            }
+            _ if crate::prores::is_prores_fourcc(&track.fourcc) => {
+                Ok(Self::ProRes(ProResVideo::open(path)?))
+            }
             _ if crate::dnx::is_dnx_fourcc(&track.fourcc) => Ok(Self::Dnx(DnxVideo::open(path)?)),
-            _ => Err(Error::Unsupported("video codec other than H.264, HEVC, VP9, AV1, ProRes and DNxHD / DNxHR")),
+            _ => Err(Error::Unsupported(
+                "video codec other than H.264, HEVC, VP9, AV1, ProRes and DNxHD / DNxHR",
+            )),
         }
     }
 

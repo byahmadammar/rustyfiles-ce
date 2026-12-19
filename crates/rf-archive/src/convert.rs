@@ -12,8 +12,9 @@ use std::time::{Duration, SystemTime};
 use anyhow::{Context, Result, anyhow};
 
 use super::{
-    CHUNK, Cancelled, CompressCtx, CompressOptions, Format, Kind, Options, Part, PasswordError, Progress, SOLID_BLOCK, compress_with, create_part,
-    extract, is_tar, kind_of, open_stream, own, own_archive, sanitize, source_len, split_name, sz_content_methods_mt, tar_mtime, unique_path,
+    CHUNK, Cancelled, CompressCtx, CompressOptions, Format, Kind, Options, Part, PasswordError,
+    Progress, SOLID_BLOCK, compress_with, create_part, extract, is_tar, kind_of, open_stream, own,
+    own_archive, sanitize, source_len, split_name, sz_content_methods_mt, tar_mtime, unique_path,
     zipwrite, zstd_encoder,
 };
 
@@ -46,7 +47,10 @@ pub(crate) fn convert(
     };
     let level = level.min(9);
     let dir = archive.parent().unwrap_or(Path::new("."));
-    let name = archive.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let name = archive
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
     let (stem, _) = split_name(&name);
     let stem = if stem.is_empty() { "Arşiv" } else { stem };
     let dest = unique_path(&dir.join(format!("{stem}.{}", format.extension())), true);
@@ -58,17 +62,30 @@ pub(crate) fn convert(
     // listed first, so names are checked before anything is written; a 7z needs the list too (a tar is read twice for it)
     let (list, total, base) = match &src {
         Source::Own(a) => {
-            let list = a.entries().iter().map(own_member).collect::<Result<Vec<_>>>()?.into_iter().flatten().collect::<Vec<_>>();
+            let list = a
+                .entries()
+                .iter()
+                .map(own_member)
+                .collect::<Result<Vec<_>>>()?
+                .into_iter()
+                .flatten()
+                .collect::<Vec<_>>();
             let total = list.iter().map(|m| m.size).sum();
             (list, total, 0)
         }
         Source::Tar(kind) if format == Format::SevenZ => {
             let len = source_len(archive)?;
-            (tar_list(*kind, archive, len * 2, progress, cancelled)?, len * 2, len)
+            (
+                tar_list(*kind, archive, len * 2, progress, cancelled)?,
+                len * 2,
+                len,
+            )
         }
         Source::Tar(_) => (Vec::new(), source_len(archive)?, 0),
     };
-    let file = create_part(&part_path).with_context(|| crate::tr::tr("Oluşturulamadı: {path}").replace("{path}", &part_path.display().to_string()))?;
+    let file = create_part(&part_path).with_context(|| {
+        crate::tr::tr("Oluşturulamadı: {path}").replace("{path}", &part_path.display().to_string())
+    })?;
     let mut part = Part::One(file, part_path.clone());
     let packed = AtomicU64::new(0);
     let (tx, rx) = sync_channel::<Msg>(AHEAD);
@@ -90,18 +107,32 @@ pub(crate) fn convert(
         error: None,
     };
     let mut quiet = |_: Progress| {};
-    let mut ctx = CompressCtx { progress: &mut quiet, cancelled, done: 0, total: 0, last_emit: 0, was_cancelled: false, current: String::new() };
+    let mut ctx = CompressCtx {
+        progress: &mut quiet,
+        cancelled,
+        done: 0,
+        total: 0,
+        last_emit: 0,
+        was_cancelled: false,
+        current: String::new(),
+    };
     let (src, packed) = (&src, &packed);
     let res = std::thread::scope(|sc| {
         let source = sc.spawn(move || src.send(archive, tx, packed));
         let written = match format {
             Format::Zip => zipwrite::write_stream(&mut s, &mut part, level, &mut ctx),
             Format::SevenZ => write_7z(&list, &mut s, &mut part, level),
-            Format::TarZst | Format::Tar | Format::TarGz => write_tar(format, &mut s, &mut part, level),
+            Format::TarZst | Format::Tar | Format::TarGz => {
+                write_tar(format, &mut s, &mut part, level)
+            }
         };
         // a writer that stopped early lets the source stop too
         s.rx = None;
-        let sent = source.join().unwrap_or_else(|_| Err(anyhow!(crate::tr::tr("Arşiv girdisi okunamadı: {name}").replace("{name}", &s.name))));
+        let sent = source.join().unwrap_or_else(|_| {
+            Err(anyhow!(
+                crate::tr::tr("Arşiv girdisi okunamadı: {name}").replace("{name}", &s.name)
+            ))
+        });
         match (written, sent) {
             (Ok(()), Ok(())) => Ok(()),
             // the source's own failure first: the writer's is what it caused
@@ -111,7 +142,10 @@ pub(crate) fn convert(
     });
     drop(part);
     let res = res.and_then(|()| {
-        fs::rename(&part_path, &dest).with_context(|| crate::tr::tr("Arşiv kaydedilemedi: {path}").replace("{path}", &dest.display().to_string()))
+        fs::rename(&part_path, &dest).with_context(|| {
+            crate::tr::tr("Arşiv kaydedilemedi: {path}")
+                .replace("{path}", &dest.display().to_string())
+        })
     });
     match res {
         Ok(()) => {
@@ -122,7 +156,11 @@ pub(crate) fn convert(
         }
         Err(e) => {
             let _ = fs::remove_file(&part_path);
-            if s.was_cancelled || ctx.was_cancelled || cancelled() { Err(Cancelled.into()) } else { Err(e) }
+            if s.was_cancelled || ctx.was_cancelled || cancelled() {
+                Err(Cancelled.into())
+            } else {
+                Err(e)
+            }
         }
     }
 }
@@ -142,19 +180,40 @@ fn through_folder(
         }
     }
     let dir = archive.parent().unwrap_or(Path::new("."));
-    let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
     let work = Gone(dir.join(format!(".rf-convert-{}-{stamp}", std::process::id())));
     let mut half = |p: Progress, second: bool| {
         let total = p.total_bytes.max(1);
-        progress(Progress { done_bytes: if second { total + p.done_bytes } else { p.done_bytes }, total_bytes: total * 2, current: p.current });
+        progress(Progress {
+            done_bytes: if second {
+                total + p.done_bytes
+            } else {
+                p.done_bytes
+            },
+            total_bytes: total * 2,
+            current: p.current,
+        });
     };
     extract(archive, &work.0, &mut |p| half(p, false), cancelled)?;
     let sources: Vec<PathBuf> = fs::read_dir(&work.0)?.flatten().map(|e| e.path()).collect();
-    let name = archive.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let name = archive
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
     let (stem, _) = split_name(&name);
     let stem = if stem.is_empty() { "Arşiv" } else { stem };
     let dest = unique_path(&dir.join(format!("{stem}.{}", format.extension())), true);
-    compress_with(&sources, &dest, format, level, &CompressOptions::default(), &mut |p| half(p, true), cancelled)?;
+    compress_with(
+        &sources,
+        &dest,
+        format,
+        level,
+        &CompressOptions::default(),
+        &mut |p| half(p, true),
+        cancelled,
+    )?;
     Ok(dest)
 }
 
@@ -168,10 +227,15 @@ enum Source {
 impl Source {
     /// `None` when only the folder way reads the archive.
     fn open(archive: &Path) -> Result<Option<Source>> {
-        let kind = kind_of(archive).with_context(|| crate::tr::tr("Desteklenmeyen arşiv türü: {path}").replace("{path}", &archive.display().to_string()))?;
+        let kind = kind_of(archive).with_context(|| {
+            crate::tr::tr("Desteklenmeyen arşiv türü: {path}")
+                .replace("{path}", &archive.display().to_string())
+        })?;
         match kind {
             Kind::Zip | Kind::SevenZ | Kind::Rar => {
-                let Some(a) = own_archive(archive, &Options::default())? else { return Ok(None) };
+                let Some(a) = own_archive(archive, &Options::default())? else {
+                    return Ok(None);
+                };
                 // no password is ever given here: such an archive fails as its extraction does, before anything is written
                 if a.needs_password() {
                     return Err(PasswordError::Required.into());
@@ -187,7 +251,13 @@ impl Source {
     fn send(&self, archive: &Path, tx: SyncSender<Msg>, packed: &AtomicU64) -> Result<()> {
         match self {
             Source::Own(a) => {
-                let mut sink = ChanSink { tx, buf: Vec::new(), open: false, gone: false, error: None };
+                let mut sink = ChanSink {
+                    tx,
+                    buf: Vec::new(),
+                    open: false,
+                    gone: false,
+                    error: None,
+                };
                 let r = a.extract(&mut sink);
                 if sink.gone {
                     return Ok(());
@@ -210,7 +280,10 @@ impl Source {
                     put(Msg::Member(m))?;
                     while !is_dir {
                         let mut chunk = Vec::with_capacity(CHUNK);
-                        let n = (&mut *data).take(CHUNK as u64).read_to_end(&mut chunk).context(crate::tr::tr("Tar girdisi okunamadı"))?;
+                        let n = (&mut *data)
+                            .take(CHUNK as u64)
+                            .read_to_end(&mut chunk)
+                            .context(crate::tr::tr("Tar girdisi okunamadı"))?;
                         packed.store(read.get(), Ordering::Relaxed);
                         if n == 0 {
                             break;
@@ -227,16 +300,26 @@ impl Source {
 
 /// A rarchive member as the new archive gets it; `None` for the archive's root and for links, which extraction skips too.
 fn own_member(e: &rarchive::Entry) -> Result<Option<Member>> {
-    let Some(rel) = sanitize(&own::display_name(e))? else { return Ok(None) };
+    let Some(rel) = sanitize(&own::display_name(e))? else {
+        return Ok(None);
+    };
     if e.is_link {
         return Ok(None);
     }
-    Ok(Some(Member { name: path_name(&rel), is_dir: e.is_dir, size: if e.is_dir { 0 } else { e.size }, mtime: own::mtime(e) }))
+    Ok(Some(Member {
+        name: path_name(&rel),
+        is_dir: e.is_dir,
+        size: if e.is_dir { 0 } else { e.size },
+        mtime: own::mtime(e),
+    }))
 }
 
 /// The name the new archive stores for a path `sanitize` made.
 fn path_name(rel: &Path) -> String {
-    rel.iter().map(|c| c.to_string_lossy()).collect::<Vec<_>>().join("/")
+    rel.iter()
+        .map(|c| c.to_string_lossy())
+        .collect::<Vec<_>>()
+        .join("/")
 }
 
 /// Hands what rarchive decodes to the channel, in chunks of [`CHUNK`].
@@ -295,7 +378,11 @@ impl rarchive::Sink for ChanSink {
 }
 
 /// A tar's folders and files as its extraction takes them (links left out, their names checked), with the compressed bytes read.
-fn tar_walk(kind: Kind, archive: &Path, each: &mut dyn FnMut(Member, &mut dyn Read, &Cell<u64>) -> Result<()>) -> Result<()> {
+fn tar_walk(
+    kind: Kind,
+    archive: &Path,
+    each: &mut dyn FnMut(Member, &mut dyn Read, &Cell<u64>) -> Result<()>,
+) -> Result<()> {
     let read = std::rc::Rc::new(Cell::new(0u64));
     let mut ar = tar::Archive::new(open_stream(kind, archive, read.clone())?);
     for e in ar.entries().context(crate::tr::tr("Tar okunamadı"))? {
@@ -303,9 +390,16 @@ fn tar_walk(kind: Kind, archive: &Path, each: &mut dyn FnMut(Member, &mut dyn Re
         let name = String::from_utf8_lossy(&e.path_bytes()).into_owned();
         let t = e.header().entry_type();
         if t.is_dir() || t.is_file() || t.is_contiguous() {
-            let Some(rel) = sanitize(&name)? else { continue };
+            let Some(rel) = sanitize(&name)? else {
+                continue;
+            };
             let mtime = e.header().mtime().ok().and_then(tar_mtime);
-            let m = Member { name: path_name(&rel), is_dir: t.is_dir(), size: if t.is_dir() { 0 } else { e.size() }, mtime };
+            let m = Member {
+                name: path_name(&rel),
+                is_dir: t.is_dir(),
+                size: if t.is_dir() { 0 } else { e.size() },
+                mtime,
+            };
             each(m, &mut e, &read)?;
         } else if t.is_symlink() || t.is_hard_link() {
             sanitize(&name)?;
@@ -315,7 +409,13 @@ fn tar_walk(kind: Kind, archive: &Path, each: &mut dyn FnMut(Member, &mut dyn Re
 }
 
 /// A tar's members, for a 7z: the first half of the progress, `total` being both halves.
-fn tar_list(kind: Kind, archive: &Path, total: u64, progress: &mut dyn FnMut(Progress), cancelled: &dyn Fn() -> bool) -> Result<Vec<Member>> {
+fn tar_list(
+    kind: Kind,
+    archive: &Path,
+    total: u64,
+    progress: &mut dyn FnMut(Progress),
+    cancelled: &dyn Fn() -> bool,
+) -> Result<Vec<Member>> {
     let mut list = Vec::new();
     let mut buf = vec![0u8; CHUNK];
     let mut last = 0u64;
@@ -327,9 +427,17 @@ fn tar_list(kind: Kind, archive: &Path, total: u64, progress: &mut dyn FnMut(Pro
             }
             if read.get().saturating_sub(last) >= 128 * 1024 {
                 last = read.get();
-                progress(Progress { done_bytes: last, total_bytes: total, current: m.name.clone() });
+                progress(Progress {
+                    done_bytes: last,
+                    total_bytes: total,
+                    current: m.name.clone(),
+                });
             }
-            if data.read(&mut buf).context(crate::tr::tr("Tar girdisi okunamadı"))? == 0 {
+            if data
+                .read(&mut buf)
+                .context(crate::tr::tr("Tar girdisi okunamadı"))?
+                == 0
+            {
                 break;
             }
         }
@@ -401,7 +509,8 @@ impl Stream<'_> {
 
     /// The current member's data does not add up: the source's error, if it has one, is what the user sees.
     fn fail(&mut self) -> io::Error {
-        let e = anyhow!(crate::tr::tr("Arşiv girdisi okunamadı: {name}").replace("{name}", &self.name));
+        let e =
+            anyhow!(crate::tr::tr("Arşiv girdisi okunamadı: {name}").replace("{name}", &self.name));
         let text = e.to_string();
         self.error.get_or_insert(e);
         io::Error::other(text)
@@ -411,7 +520,11 @@ impl Stream<'_> {
         let done = self.base + self.packed.map_or(self.done, |p| p.load(Ordering::Relaxed));
         if force || done.saturating_sub(self.last_emit) >= 128 * 1024 {
             self.last_emit = done;
-            (self.progress)(Progress { done_bytes: done.min(self.total), total_bytes: self.total, current: self.name.clone() });
+            (self.progress)(Progress {
+                done_bytes: done.min(self.total),
+                total_bytes: self.total,
+                current: self.name.clone(),
+            });
         }
     }
 }
@@ -451,8 +564,12 @@ impl Read for Stream<'_> {
 fn write_tar(format: Format, s: &mut Stream, part: &mut Part, level: u32) -> Result<()> {
     let out = BufWriter::with_capacity(CHUNK, part);
     match format {
-        Format::TarZst => tar_members(zstd_encoder(out, level)?, s)?.finish()?.flush()?,
-        Format::TarGz => tar_members(crate::pardeflate::ParGz::new(out, level)?, s)?.finish()?.flush()?,
+        Format::TarZst => tar_members(zstd_encoder(out, level)?, s)?
+            .finish()?
+            .flush()?,
+        Format::TarGz => tar_members(crate::pardeflate::ParGz::new(out, level)?, s)?
+            .finish()?
+            .flush()?,
         _ => tar_members(out, s)?.flush()?,
     }
     Ok(())
@@ -464,7 +581,12 @@ fn tar_members<W: Write>(w: W, s: &mut Stream) -> Result<W> {
         let mut h = tar::Header::new_gnu();
         h.set_uid(0);
         h.set_gid(0);
-        h.set_mtime(m.mtime.unwrap_or_else(SystemTime::now).duration_since(SystemTime::UNIX_EPOCH).map_or(0, |d| d.as_secs()));
+        h.set_mtime(
+            m.mtime
+                .unwrap_or_else(SystemTime::now)
+                .duration_since(SystemTime::UNIX_EPOCH)
+                .map_or(0, |d| d.as_secs()),
+        );
         if m.is_dir {
             h.set_mode(0o755);
             h.set_entry_type(tar::EntryType::Directory);
@@ -484,17 +606,23 @@ fn tar_members<W: Write>(w: W, s: &mut Stream) -> Result<W> {
 fn write_7z(list: &[Member], s: &mut Stream, part: &mut Part, level: u32) -> Result<()> {
     use sevenz_rust2::{ArchiveEntry, ArchiveWriter, NtTime, SourceReader};
     let entry = |m: &Member| {
-        let mut e = if m.is_dir { ArchiveEntry::new_directory(&m.name) } else { ArchiveEntry::new_file(&m.name) };
+        let mut e = if m.is_dir {
+            ArchiveEntry::new_directory(&m.name)
+        } else {
+            ArchiveEntry::new_file(&m.name)
+        };
         if let Ok(t) = NtTime::try_from(m.mtime.unwrap_or_else(SystemTime::now)) {
             e.last_modified_date = t;
             e.has_last_modified_date = true;
         }
         e
     };
-    let mut sw = ArchiveWriter::new(part).map_err(|e| anyhow::Error::new(e).context(crate::tr::tr("7z oluşturulamadı")))?;
+    let mut sw = ArchiveWriter::new(part)
+        .map_err(|e| anyhow::Error::new(e).context(crate::tr::tr("7z oluşturulamadı")))?;
     sw.set_content_methods(sz_content_methods_mt(level, None, true, None));
     for m in list.iter().filter(|m| m.is_dir || m.size == 0) {
-        sw.push_archive_entry::<&[u8]>(entry(m), None).map_err(|e| anyhow::Error::new(e).context("7z'ye eklenemedi"))?;
+        sw.push_archive_entry::<&[u8]>(entry(m), None)
+            .map_err(|e| anyhow::Error::new(e).context("7z'ye eklenemedi"))?;
     }
     let files: Vec<&Member> = list.iter().filter(|m| !m.is_dir && m.size > 0).collect();
     let cell = RefCell::new(&mut *s);
@@ -508,8 +636,18 @@ fn write_7z(list: &[Member], s: &mut Stream, part: &mut Part, level: u32) -> Res
         }
         let block = &files[start..end];
         let entries: Vec<ArchiveEntry> = block.iter().map(|m| entry(m)).collect();
-        let readers: Vec<SourceReader<Next>> = block.iter().map(|m| SourceReader::new(Next { s: &cell, m, started: false })).collect();
-        sw.push_archive_entries(entries, readers).map_err(|e| anyhow::Error::new(e).context("7z'ye eklenemedi"))?;
+        let readers: Vec<SourceReader<Next>> = block
+            .iter()
+            .map(|m| {
+                SourceReader::new(Next {
+                    s: &cell,
+                    m,
+                    started: false,
+                })
+            })
+            .collect();
+        sw.push_archive_entries(entries, readers)
+            .map_err(|e| anyhow::Error::new(e).context("7z'ye eklenemedi"))?;
         start = end;
     }
     // the folders and empty files after the last member with data are in already
@@ -553,7 +691,9 @@ impl Read for Next<'_, '_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Cancelled, CompressOptions, PasswordError, compress, compress_with, extract, list, rar};
+    use crate::{
+        Cancelled, CompressOptions, PasswordError, compress, compress_with, extract, list, rar,
+    };
     use std::collections::BTreeMap;
     use std::fs::File;
     use std::sync::atomic::AtomicU32;
@@ -563,7 +703,11 @@ mod tests {
 
     /// A fresh folder, under the parent the crate's other tests use (they sweep what a run leaves there).
     fn tmp(tag: &str) -> PathBuf {
-        let d = std::env::temp_dir().join("rf-archive-tests").join(format!("convert-{tag}-{}-{}", std::process::id(), N.fetch_add(1, Ordering::Relaxed)));
+        let d = std::env::temp_dir().join("rf-archive-tests").join(format!(
+            "convert-{tag}-{}-{}",
+            std::process::id(),
+            N.fetch_add(1, Ordering::Relaxed)
+        ));
         let _ = fs::remove_dir_all(&d);
         fs::create_dir_all(&d).unwrap();
         d
@@ -574,7 +718,9 @@ mod tests {
         let root = base.join("proje");
         fs::create_dir_all(root.join("alt/derin")).unwrap();
         fs::create_dir_all(root.join("boş klasör")).unwrap();
-        let big: Vec<u8> = (0..700_000u32).map(|i| (i.wrapping_mul(2_654_435_761) >> 13) as u8).collect();
+        let big: Vec<u8> = (0..700_000u32)
+            .map(|i| (i.wrapping_mul(2_654_435_761) >> 13) as u8)
+            .collect();
         let files: [(&str, &[u8]); 5] = [
             ("a.txt", b"merhaba dunya"),
             ("büyük.bin", &big),
@@ -586,7 +732,12 @@ mod tests {
             let p = root.join(name);
             fs::write(&p, data).unwrap();
             let t = UNIX_EPOCH + Duration::from_secs(1_600_000_000 + 86_402 * i as u64);
-            File::options().write(true).open(&p).unwrap().set_modified(t).unwrap();
+            File::options()
+                .write(true)
+                .open(&p)
+                .unwrap()
+                .set_modified(t)
+                .unwrap();
         }
         root
     }
@@ -601,7 +752,10 @@ mod tests {
                     out.insert(name.clone(), (true, Vec::new(), m.modified().unwrap()));
                     walk(&e.path(), &format!("{name}/"), out);
                 } else {
-                    out.insert(name, (false, fs::read(e.path()).unwrap(), m.modified().unwrap()));
+                    out.insert(
+                        name,
+                        (false, fs::read(e.path()).unwrap(), m.modified().unwrap()),
+                    );
                 }
             }
         }
@@ -612,7 +766,12 @@ mod tests {
 
     /// The folder holds only `keep`: no `.part`, no work folder, no half-written archive.
     fn only(dir: &Path, keep: &[&Path]) {
-        let left: Vec<PathBuf> = fs::read_dir(dir).unwrap().flatten().map(|e| e.path()).filter(|p| !keep.contains(&p.as_path())).collect();
+        let left: Vec<PathBuf> = fs::read_dir(dir)
+            .unwrap()
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| !keep.contains(&p.as_path()))
+            .collect();
         assert!(left.is_empty(), "left behind: {left:?}");
     }
 
@@ -622,26 +781,48 @@ mod tests {
         let made = convert(src, format, 5, &mut |p| last = p, &|| false).unwrap();
         let ext = format!(".{}", format.extension());
         assert!(made.to_string_lossy().ends_with(&ext), "{}", made.display());
-        assert!(last.done_bytes == last.total_bytes && last.total_bytes > 0, "{last:?}");
+        assert!(
+            last.done_bytes == last.total_bytes && last.total_bytes > 0,
+            "{last:?}"
+        );
         let (want, got) = (tmp("want"), tmp("got"));
         extract(src, &want, &mut |_| {}, &|| false).unwrap();
         extract(&made, &got, &mut |_| {}, &|| false).unwrap();
         let (want_all, got_all) = (snapshot(&want), snapshot(&got));
-        assert_eq!(want_all.keys().collect::<Vec<_>>(), got_all.keys().collect::<Vec<_>>(), "{} -> {ext}", src.display());
-        assert!(want_all.keys().any(|k| k.ends_with("boş klasör")), "{want_all:?}");
+        assert_eq!(
+            want_all.keys().collect::<Vec<_>>(),
+            got_all.keys().collect::<Vec<_>>(),
+            "{} -> {ext}",
+            src.display()
+        );
+        assert!(
+            want_all.keys().any(|k| k.ends_with("boş klasör")),
+            "{want_all:?}"
+        );
         for (name, (dir, bytes, t)) in &want_all {
             let (got_dir, got_bytes, got_t) = &got_all[name];
             assert_eq!(dir, got_dir, "{name}");
-            assert!(bytes == got_bytes, "{name}: the bytes differ ({} -> {ext})", src.display());
+            assert!(
+                bytes == got_bytes,
+                "{name}: the bytes differ ({} -> {ext})",
+                src.display()
+            );
             if !dir {
                 let diff = t.duration_since(*got_t).unwrap_or_else(|e| e.duration());
-                assert!(diff <= Duration::from_secs(2), "{name}: {diff:?} ({} -> {ext})", src.display());
+                assert!(
+                    diff <= Duration::from_secs(2),
+                    "{name}: {diff:?} ({} -> {ext})",
+                    src.display()
+                );
             }
         }
         let _ = fs::remove_file(&made);
         let _ = fs::remove_dir_all(&want);
         let _ = fs::remove_dir_all(&got);
-        only(src.parent().unwrap(), &[src, &src.parent().unwrap().join("proje")]);
+        only(
+            src.parent().unwrap(),
+            &[src, &src.parent().unwrap().join("proje")],
+        );
     }
 
     fn source(base: &Path, format: Format, name: &str) -> PathBuf {
@@ -655,7 +836,13 @@ mod tests {
     fn a_zip_converts_into_every_format() {
         let base = tmp("zip");
         let zip = source(&base, Format::Zip, "kaynak.zip");
-        for format in [Format::TarZst, Format::SevenZ, Format::Zip, Format::Tar, Format::TarGz] {
+        for format in [
+            Format::TarZst,
+            Format::SevenZ,
+            Format::Zip,
+            Format::Tar,
+            Format::TarGz,
+        ] {
             round_trip(&zip, format);
         }
         let _ = fs::remove_dir_all(&base);
@@ -685,7 +872,12 @@ mod tests {
         use rar::fixture::{Item, volume};
         let base = tmp("rar");
         let big: Vec<u8> = (0..300_000u32).map(|i| (i % 253) as u8).collect();
-        let items = [Item::Dir("d"), Item::File("d/a.txt", b"bir"), Item::File("b.bin", &big), Item::Dir("bos")];
+        let items = [
+            Item::Dir("d"),
+            Item::File("d/a.txt", b"bir"),
+            Item::File("b.bin", &big),
+            Item::Dir("bos"),
+        ];
         let rar = base.join("kaynak.rar");
         fs::write(&rar, volume(&items, 0, false)).unwrap();
         let made = convert(&rar, Format::TarZst, 5, &mut |_| {}, &|| false).unwrap();
@@ -703,12 +895,31 @@ mod tests {
     fn a_password_source_fails_and_leaves_nothing() {
         let base = tmp("pw");
         let root = tree(&base);
-        for (format, name, into) in [(Format::Zip, "gizli.zip", Format::TarZst), (Format::SevenZ, "gizli.7z", Format::Zip)] {
+        for (format, name, into) in [
+            (Format::Zip, "gizli.zip", Format::TarZst),
+            (Format::SevenZ, "gizli.7z", Format::Zip),
+        ] {
             let arch = base.join(name);
-            let opts = CompressOptions { password: Some("gizli-şifre".into()), ..Default::default() };
-            compress_with(&[root.clone()], &arch, format, 5, &opts, &mut |_| {}, &|| false).unwrap();
+            let opts = CompressOptions {
+                password: Some("gizli-şifre".into()),
+                ..Default::default()
+            };
+            compress_with(
+                &[root.clone()],
+                &arch,
+                format,
+                5,
+                &opts,
+                &mut |_| {},
+                &|| false,
+            )
+            .unwrap();
             let e = convert(&arch, into, 5, &mut |_| {}, &|| false).unwrap_err();
-            assert_eq!(e.downcast_ref::<PasswordError>(), Some(&PasswordError::Required), "{name}: {e:#}");
+            assert_eq!(
+                e.downcast_ref::<PasswordError>(),
+                Some(&PasswordError::Required),
+                "{name}: {e:#}"
+            );
             only(&base, &[&root, &arch, &base.join("gizli.zip")]);
         }
         let _ = fs::remove_dir_all(&base);
@@ -720,12 +931,35 @@ mod tests {
         let base = tmp("cancel");
         let zip = source(&base, Format::Zip, "kaynak.zip");
         let tgz = base.join("kaynak.tar.gz");
-        compress(&[base.join("proje")], &tgz, Format::TarGz, 5, &mut |_| {}, &|| false).unwrap();
+        compress(
+            &[base.join("proje")],
+            &tgz,
+            Format::TarGz,
+            5,
+            &mut |_| {},
+            &|| false,
+        )
+        .unwrap();
         // from the first check after the new archive's `.part` appears (counting checks or progress depends on timing)
-        let writing = || fs::read_dir(&base).unwrap().flatten().any(|e| e.file_name().to_string_lossy().ends_with(".part"));
-        for (src, format) in [(&zip, Format::Zip), (&zip, Format::SevenZ), (&zip, Format::TarZst), (&tgz, Format::Zip), (&tgz, Format::SevenZ)] {
+        let writing = || {
+            fs::read_dir(&base)
+                .unwrap()
+                .flatten()
+                .any(|e| e.file_name().to_string_lossy().ends_with(".part"))
+        };
+        for (src, format) in [
+            (&zip, Format::Zip),
+            (&zip, Format::SevenZ),
+            (&zip, Format::TarZst),
+            (&tgz, Format::Zip),
+            (&tgz, Format::SevenZ),
+        ] {
             let e = convert(src, format, 5, &mut |_| {}, &writing).unwrap_err();
-            assert!(e.downcast_ref::<Cancelled>().is_some(), "{} -> {format:?}: {e:#}", src.display());
+            assert!(
+                e.downcast_ref::<Cancelled>().is_some(),
+                "{} -> {format:?}: {e:#}",
+                src.display()
+            );
             only(&base, &[&zip, &tgz, &base.join("proje")]);
         }
         let _ = fs::remove_dir_all(&base);
@@ -757,7 +991,11 @@ mod tests {
         let base = tmp("names");
         let zip = source(&base, Format::Zip, "kaynak.zip");
         let names = |p: &Path| {
-            let mut v: Vec<(String, bool)> = list(p).unwrap().into_iter().map(|e| (e.path.trim_end_matches('/').to_string(), e.is_dir)).collect();
+            let mut v: Vec<(String, bool)> = list(p)
+                .unwrap()
+                .into_iter()
+                .map(|e| (e.path.trim_end_matches('/').to_string(), e.is_dir))
+                .collect();
             v.sort();
             v
         };

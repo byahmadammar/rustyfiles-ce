@@ -62,33 +62,64 @@ fn is_program(p: &std::path::Path) -> bool {
 /// Reads the facts of a result. Blocks (the shell, the disk): a worker thread only.
 fn read(entry: &Entry) -> Read {
     match entry {
-        Entry::Item(Item { target: Target::App { id, name }, .. }) => {
-            let app = AppEntry { id: id.clone(), name: name.clone() };
+        Entry::Item(Item {
+            target: Target::App { id, name },
+            ..
+        }) => {
+            let app = AppEntry {
+                id: id.clone(),
+                name: name.clone(),
+            };
             let program = startapps::location(&app);
             let exe = program.clone().filter(|p| is_program(p));
             let info = exe.as_deref().and_then(rf_win::pe::info);
             // (the app is named by the panel already: `pinned` keeps that name)
-            let jump_app = JumpApp { key: id.to_lowercase(), name: name.clone(), pinned: true, aumid: Some(id.clone()), exe };
+            let jump_app = JumpApp {
+                key: id.to_lowercase(),
+                name: name.clone(),
+                pinned: true,
+                aumid: Some(id.clone()),
+                exe,
+            };
             let jump = jump_source::sections(&jump_app);
             Read {
                 program,
-                company: info.as_ref().and_then(|i| i.company.clone()).filter(|s| !s.trim().is_empty()),
-                version: info.and_then(|i| i.product_version.or(i.version)).filter(|s| !s.trim().is_empty()),
+                company: info
+                    .as_ref()
+                    .and_then(|i| i.company.clone())
+                    .filter(|s| !s.trim().is_empty()),
+                version: info
+                    .and_then(|i| i.product_version.or(i.version))
+                    .filter(|s| !s.trim().is_empty()),
                 jump_app: Some(jump_app),
                 jump,
                 ..Default::default()
             }
         }
-        Entry::Item(Item { target: Target::Path { path, dir }, .. }) => {
+        Entry::Item(Item {
+            target: Target::Path { path, dir },
+            ..
+        }) => {
             let meta = std::fs::metadata(path).ok();
-            let modified_ms = meta.as_ref().and_then(|m| m.modified().ok()).and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_millis() as i64);
+            let modified_ms = meta
+                .as_ref()
+                .and_then(|m| m.modified().ok())
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .map(|d| d.as_millis() as i64);
             // (a program file says who made it and which version it is, like an app)
-            let info = (!dir && is_program(path)).then(|| rf_win::pe::info(path)).flatten();
+            let info = (!dir && is_program(path))
+                .then(|| rf_win::pe::info(path))
+                .flatten();
             Read {
                 size: meta.filter(|_| !dir).map(|m| m.len()),
                 modified_ms,
-                company: info.as_ref().and_then(|i| i.company.clone()).filter(|s| !s.trim().is_empty()),
-                version: info.and_then(|i| i.product_version.or(i.version)).filter(|s| !s.trim().is_empty()),
+                company: info
+                    .as_ref()
+                    .and_then(|i| i.company.clone())
+                    .filter(|s| !s.trim().is_empty()),
+                version: info
+                    .and_then(|i| i.product_version.or(i.version))
+                    .filter(|s| !s.trim().is_empty()),
                 ..Default::default()
             }
         }
@@ -102,7 +133,13 @@ pub(super) fn kind_of(entry: &Entry) -> Kind {
         Entry::Item(item) => match &item.target {
             Target::App { .. } => Kind::App,
             Target::Path { dir: true, .. } => Kind::Folder,
-            Target::Path { path, .. } if path.extension().is_some_and(|e| pane::is_program_ext(&e.to_string_lossy().to_lowercase())) => Kind::Program,
+            Target::Path { path, .. }
+                if path
+                    .extension()
+                    .is_some_and(|e| pane::is_program_ext(&e.to_string_lossy().to_lowercase())) =>
+            {
+                Kind::Program
+            }
             Target::Path { .. } => Kind::File,
             Target::Url { .. } => Kind::Link,
             Target::Web { .. } => Kind::Web,
@@ -160,23 +197,42 @@ impl StartView {
         if key == self.detail.key {
             return;
         }
-        self.detail = Detail { key: key.clone(), ..Default::default() };
+        self.detail = Detail {
+            key: key.clone(),
+            ..Default::default()
+        };
         self.pane_cursor = None;
         self._detail = None;
         let Some(entry) = entry else { return };
         // (nothing to read for a link, a web search, a settings page: they are "loaded" as they are)
-        if !matches!(kind_of(&entry), Kind::App | Kind::Program | Kind::File | Kind::Folder) {
+        if !matches!(
+            kind_of(&entry),
+            Kind::App | Kind::Program | Kind::File | Kind::Folder
+        ) {
             self.detail.loaded = true;
             return;
         }
         self._detail = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(REST).await;
-            let got = cx.background_executor().spawn(async move { read(&entry) }).await;
+            let got = cx
+                .background_executor()
+                .spawn(async move { read(&entry) })
+                .await;
             let _ = this.update(cx, |me, cx| {
                 if me.detail.key != key {
                     return;
                 }
-                me.detail = Detail { key, loaded: true, program: got.program, company: got.company, version: got.version, jump_app: got.jump_app, jump: got.jump, size: got.size, modified_ms: got.modified_ms };
+                me.detail = Detail {
+                    key,
+                    loaded: true,
+                    program: got.program,
+                    company: got.company,
+                    version: got.version,
+                    jump_app: got.jump_app,
+                    jump: got.jump,
+                    size: got.size,
+                    modified_ms: got.modified_ms,
+                };
                 cx.notify();
             });
         }));
@@ -184,7 +240,10 @@ impl StartView {
 
     fn pane_facts(&self, entry: &Entry) -> Facts {
         match entry {
-            Entry::Item(Item { target: Target::App { id, .. }, .. }) => Facts {
+            Entry::Item(Item {
+                target: Target::App { id, .. },
+                ..
+            }) => Facts {
                 // (offered until the shell has said that the app has no program: see the top of this file)
                 has_program: !self.detail.loaded || self.detail.program.is_some(),
                 pinned_start: self.pins.is_pinned(id),
@@ -193,10 +252,17 @@ impl StartView {
             // (a file, a folder or a program file that is an installed app's own program: the pin a Start tile can hold
             // is that app's, so the row is offered only when the app is found — a program file also by its file name,
             // a document or a folder only by its program, never by a name it merely shares with an app)
-            Entry::Item(Item { target: Target::Path { path, .. }, .. }) => {
+            Entry::Item(Item {
+                target: Target::Path { path, .. },
+                ..
+            }) => {
                 let by_name = matches!(kind_of(entry), Kind::Program);
                 match startpins::app_for_path(path, by_name, &self.apps) {
-                    Some(i) => Facts { pinned_start: self.pins.is_pinned(&self.apps[i].id), pin_start: true, ..Default::default() },
+                    Some(i) => Facts {
+                        pinned_start: self.pins.is_pinned(&self.apps[i].id),
+                        pin_start: true,
+                        ..Default::default()
+                    },
                     None => Facts::default(),
                 }
             }
@@ -208,11 +274,22 @@ impl StartView {
     /// glance.
     fn pane_jump(&self) -> Vec<(Option<String>, jump_source::Entry)> {
         let tasks = t!("Görevler");
-        let tasks_from = self.detail.jump.iter().position(|s| s.title.as_deref() == Some(tasks));
-        let sections: Vec<&jump_source::Section> = pane::jump_order(self.detail.jump.len(), tasks_from).into_iter().map(|i| &self.detail.jump[i]).collect();
+        let tasks_from = self
+            .detail
+            .jump
+            .iter()
+            .position(|s| s.title.as_deref() == Some(tasks));
+        let sections: Vec<&jump_source::Section> =
+            pane::jump_order(self.detail.jump.len(), tasks_from)
+                .into_iter()
+                .map(|i| &self.detail.jump[i])
+                .collect();
         let lens: Vec<usize> = sections.iter().map(|s| s.entries.len()).collect();
         let mut out = Vec::new();
-        for (section, take) in sections.into_iter().zip(pane::jump_shown(&lens, pane::JUMP_MAX)) {
+        for (section, take) in sections
+            .into_iter()
+            .zip(pane::jump_shown(&lens, pane::JUMP_MAX))
+        {
             for (i, e) in section.entries.iter().take(take).enumerate() {
                 out.push((if i == 0 { section.title.clone() } else { None }, e.clone()));
             }
@@ -222,14 +299,29 @@ impl StartView {
 
     /// The rows the keyboard goes through: the actions, then the jump list's lines.
     fn pane_rows(&self) -> Vec<PaneRow> {
-        let Some(entry) = self.entries.get(self.sel_ix) else { return Vec::new() };
-        let mut rows: Vec<PaneRow> = pane::actions(kind_of(entry), self.pane_facts(entry)).into_iter().map(PaneRow::Act).collect();
-        rows.extend(self.pane_jump().into_iter().map(|(_, e)| PaneRow::Jump(e.action)));
+        let Some(entry) = self.entries.get(self.sel_ix) else {
+            return Vec::new();
+        };
+        let mut rows: Vec<PaneRow> = pane::actions(kind_of(entry), self.pane_facts(entry))
+            .into_iter()
+            .map(PaneRow::Act)
+            .collect();
+        rows.extend(
+            self.pane_jump()
+                .into_iter()
+                .map(|(_, e)| PaneRow::Jump(e.action)),
+        );
         rows
     }
 
     /// A key while results are shown: the pane's part of it. True when the key was the pane's.
-    pub(super) fn pane_key(&mut self, key: &str, m: Modifiers, in_field: bool, cx: &mut Context<Self>) -> bool {
+    pub(super) fn pane_key(
+        &mut self,
+        key: &str,
+        m: Modifiers,
+        in_field: bool,
+        cx: &mut Context<Self>,
+    ) -> bool {
         match self.pane_cursor {
             None => match key {
                 "tab" if !m.shift && in_field && !self.pane_rows().is_empty() => {
@@ -280,16 +372,28 @@ impl StartView {
         if !self.live() {
             return;
         }
-        let Some(entry) = self.entries.get(self.sel_ix).cloned() else { return };
+        let Some(entry) = self.entries.get(self.sel_ix).cloned() else {
+            return;
+        };
         if !pane::actions(kind_of(&entry), self.pane_facts(&entry)).contains(&act) {
             return;
         }
         let app = match &entry {
-            Entry::Item(Item { target: Target::App { id, name }, .. }) => Some(AppEntry { id: id.clone(), name: name.clone() }),
+            Entry::Item(Item {
+                target: Target::App { id, name },
+                ..
+            }) => Some(AppEntry {
+                id: id.clone(),
+                name: name.clone(),
+            }),
             _ => None,
         };
         let path_with_origin = match &entry {
-            Entry::Item(Item { target: Target::Path { path, .. }, origin, .. }) => Some((path.clone(), *origin)),
+            Entry::Item(Item {
+                target: Target::Path { path, .. },
+                origin,
+                ..
+            }) => Some((path.clone(), *origin)),
             _ => None,
         };
         let path = path_with_origin.as_ref().map(|(p, _)| p.clone());
@@ -300,17 +404,25 @@ impl StartView {
                 if let Some(app) = app {
                     self.launch_app_as_admin(app, cx);
                 } else if let Some((raw_path, origin)) = path_with_origin {
-                    let verified = match crate::quick_search::authorize_quick_search_path(origin, &raw_path) {
+                    let verified = match crate::quick_search::authorize_quick_search_path(
+                        origin, &raw_path,
+                    ) {
                         Ok(v) => v,
                         Err(_) => {
-                            log::warn!("start_pane: blocked unauthorized Act::Admin target ({origin:?})");
+                            log::warn!(
+                                "start_pane: blocked unauthorized Act::Admin target ({origin:?})"
+                            );
                             self.say(t!("Dosya açılamadı"), cx);
                             cx.notify();
                             return;
                         }
                     };
                     // Windows shows its consent prompt: the user asked for it with this choice
-                    self.run_then_close(crate::shellless::start_failure_text, move || startapps::launch_file_as_admin(&verified), cx);
+                    self.run_then_close(
+                        crate::shellless::start_failure_text,
+                        move || startapps::launch_file_as_admin(&verified),
+                        cx,
+                    );
                 }
             }
             Act::PinStart | Act::UnpinStart => {
@@ -338,10 +450,14 @@ impl StartView {
             }
             Act::OpenWith => {
                 if let Some((raw_path, origin)) = path_with_origin {
-                    let verified = match crate::quick_search::authorize_quick_search_path(origin, &raw_path) {
+                    let verified = match crate::quick_search::authorize_quick_search_path(
+                        origin, &raw_path,
+                    ) {
                         Ok(v) => v,
                         Err(_) => {
-                            log::warn!("start_pane: blocked unauthorized Act::OpenWith target ({origin:?})");
+                            log::warn!(
+                                "start_pane: blocked unauthorized Act::OpenWith target ({origin:?})"
+                            );
                             self.say(t!("Dosya açılamadı"), cx);
                             cx.notify();
                             return;
@@ -349,7 +465,12 @@ impl StartView {
                     };
                     Self::let_it_come_forward();
                     std::thread::spawn(move || {
-                        if rf_win::sta::call(Duration::from_secs(15), move || rf_win::shell::open_with(&verified)).and_then(Result::ok).is_none() {
+                        if rf_win::sta::call(Duration::from_secs(15), move || {
+                            rf_win::shell::open_with(&verified)
+                        })
+                        .and_then(Result::ok)
+                        .is_none()
+                        {
                             log::warn!("start: the open-with dialog could not be shown");
                         }
                     });
@@ -363,7 +484,11 @@ impl StartView {
                 }
             }
             Act::CopyLink => {
-                if let Entry::Item(Item { target: Target::Url { url }, .. }) = &entry {
+                if let Entry::Item(Item {
+                    target: Target::Url { url },
+                    ..
+                }) = &entry
+                {
                     cx.write_to_clipboard(ClipboardItem::new_string(url.clone()));
                     self.say(t!("Bağlantı kopyalandı"), cx);
                 }
@@ -377,15 +502,34 @@ impl StartView {
         if !self.live() {
             return;
         }
-        let Some(app) = self.detail.jump_app.clone() else { return };
-        self.run_then_close(crate::shellless::start_failure_text, move || jump_source::run(&app, &action), cx);
+        let Some(app) = self.detail.jump_app.clone() else {
+            return;
+        };
+        self.run_then_close(
+            crate::shellless::start_failure_text,
+            move || jump_source::run(&app, &action),
+            cx,
+        );
     }
 
     /// The head's picture, the title and the line under it.
-    fn pane_head(&mut self, entry: &Entry, pal: Palette, cx: &mut Context<Self>) -> (SharedString, AnyElement, Option<String>) {
+    fn pane_head(
+        &mut self,
+        entry: &Entry,
+        pal: Palette,
+        cx: &mut Context<Self>,
+    ) -> (SharedString, AnyElement, Option<String>) {
         let secondary = pal.text_secondary().hsla();
         let glyph = |icon: L| {
-            div().size(px(pane::ICON)).rounded(px(14.)).bg(pal.placeholder_fill().hsla()).flex().items_center().justify_center().child(Icon::new(icon).size(px(26.)).text_color(secondary)).into_any_element()
+            div()
+                .size(px(pane::ICON))
+                .rounded(px(14.))
+                .bg(pal.placeholder_fill().hsla())
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(Icon::new(icon).size(px(26.)).text_color(secondary))
+                .into_any_element()
         };
         match entry {
             Entry::StartMain => (
@@ -423,22 +567,51 @@ impl StartView {
 
     /// The facts under the head, as label and value. A value that is still being read is a dash: its row keeps its place.
     fn pane_info(&self, entry: &Entry) -> Vec<(&'static str, String)> {
-        let Entry::Item(Item { target: Target::Path { path, dir }, .. }) = entry else { return Vec::new() };
+        let Entry::Item(Item {
+            target: Target::Path { path, dir },
+            ..
+        }) = entry
+        else {
+            return Vec::new();
+        };
         let pending = |v: Option<String>| v.unwrap_or_else(|| "\u{2013}".to_string());
-        let mut rows = vec![(t!("Konum"), path.parent().map(|p| p.display().to_string()).unwrap_or_default())];
+        let mut rows = vec![(
+            t!("Konum"),
+            path.parent()
+                .map(|p| p.display().to_string())
+                .unwrap_or_default(),
+        )];
         if !dir {
-            rows.push((t!("Boyut"), pending(self.detail.size.map(rf_core::format::size))));
+            rows.push((
+                t!("Boyut"),
+                pending(self.detail.size.map(rf_core::format::size)),
+            ));
         }
-        rows.push((t!("Değiştirme tarihi"), pending(self.detail.modified_ms.map(rf_core::format::datetime))));
+        rows.push((
+            t!("Değiştirme tarihi"),
+            pending(self.detail.modified_ms.map(rf_core::format::datetime)),
+        ));
         rows
     }
 
     /// The pane, for the selected result.
-    pub(super) fn render_pane(&mut self, pal: Palette, theme: ThemePalette, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn render_pane(
+        &mut self,
+        pal: Palette,
+        theme: ThemePalette,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         self.sync_detail(cx);
-        let Some(entry) = self.entries.get(self.sel_ix).cloned() else { return div().into_any_element() };
+        let Some(entry) = self.entries.get(self.sel_ix).cloned() else {
+            return div().into_any_element();
+        };
         let kind = kind_of(&entry);
-        let (secondary, hover, sep, sel_fill) = (pal.text_secondary().hsla(), pal.hover_fill().hsla(), pal.separator().hsla(), theme.selection);
+        let (secondary, hover, sep, sel_fill) = (
+            pal.text_secondary().hsla(),
+            pal.hover_fill().hsla(),
+            pal.separator().hsla(),
+            theme.selection,
+        );
         let (title, picture, sub) = self.pane_head(&entry, pal, cx);
         let acts = pane::actions(kind, self.pane_facts(&entry));
         let cursor = self.pane_cursor;
@@ -449,9 +622,37 @@ impl StartView {
                 .items_center()
                 .gap(px(4.))
                 .pb(px(14.))
-                .child(div().size(px(pane::ICON)).mb(px(6.)).flex().items_center().justify_center().child(picture))
-                .child(div().w_full().px(px(6.)).text_center().text_base().font_weight(FontWeight::SEMIBOLD).line_clamp(2).child(title))
-                .when_some(sub, |d, s| d.child(div().w_full().px(px(6.)).text_center().text_xs().text_color(secondary).line_clamp(3).child(s))),
+                .child(
+                    div()
+                        .size(px(pane::ICON))
+                        .mb(px(6.))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(picture),
+                )
+                .child(
+                    div()
+                        .w_full()
+                        .px(px(6.))
+                        .text_center()
+                        .text_base()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .line_clamp(2)
+                        .child(title),
+                )
+                .when_some(sub, |d, s| {
+                    d.child(
+                        div()
+                            .w_full()
+                            .px(px(6.))
+                            .text_center()
+                            .text_xs()
+                            .text_color(secondary)
+                            .line_clamp(3)
+                            .child(s),
+                    )
+                }),
         );
         let info = self.pane_info(&entry);
         if !info.is_empty() {
@@ -463,7 +664,13 @@ impl StartView {
                         .gap(px(8.))
                         .items_start()
                         .text_xs()
-                        .child(div().w(px(104.)).flex_shrink_0().text_color(secondary).child(label))
+                        .child(
+                            div()
+                                .w(px(104.))
+                                .flex_shrink_0()
+                                .text_color(secondary)
+                                .child(label),
+                        )
                         .child(div().flex_1().min_w_0().line_clamp(2).child(value)),
                 );
             }
@@ -488,22 +695,63 @@ impl StartView {
                     // (opening is the first thing asked for: its row carries a plate of its own, so the eye finds it)
                     .when(!on && i == 0, |d| d.bg(hover))
                     .when(!on, |d| d.hover(move |s| s.bg(sel_fill)))
-                    .child(Icon::new(icon).size(px(16.)).flex_shrink_0().text_color(if i == 0 { pal.text().hsla() } else { secondary }))
-                    .child(div().flex_1().min_w_0().text_sm().truncate().when(i == 0, |d| d.font_weight(FontWeight::MEDIUM)).child(label))
-                    .when_some(pane::shortcut(act), |d, keys| d.child(div().flex_shrink_0().text_xs().text_color(secondary).child(keys)))
-                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.pane_do(act, cx))),
+                    .child(
+                        Icon::new(icon)
+                            .size(px(16.))
+                            .flex_shrink_0()
+                            .text_color(if i == 0 { pal.text().hsla() } else { secondary }),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .text_sm()
+                            .truncate()
+                            .when(i == 0, |d| d.font_weight(FontWeight::MEDIUM))
+                            .child(label),
+                    )
+                    .when_some(pane::shortcut(act), |d, keys| {
+                        d.child(
+                            div()
+                                .flex_shrink_0()
+                                .text_xs()
+                                .text_color(secondary)
+                                .child(keys),
+                        )
+                    })
+                    .on_click(
+                        cx.listener(move |this, _: &ClickEvent, _, cx| this.pane_do(act, cx)),
+                    ),
             );
         }
         // an app's own jump list: its tasks and what it opened lately
         let mut row = acts.len();
         for (heading, e) in self.pane_jump() {
             if let Some(h) = heading {
-                col = col.child(div().px(px(10.)).pt(px(14.)).pb(px(4.)).text_xs().text_color(secondary).child(h));
+                col = col.child(
+                    div()
+                        .px(px(10.))
+                        .pt(px(14.))
+                        .pb(px(4.))
+                        .text_xs()
+                        .text_color(secondary)
+                        .child(h),
+                );
             }
             let on = cursor == Some(row);
             let picture = match &e.icon {
-                Some(src) => self.picture(format!("jump:{}", e.action.0.to_lowercase()), src.clone(), &e.title, 18.0, pal, cx),
-                None => Icon::new(L::File).size(px(16.)).text_color(secondary).into_any_element(),
+                Some(src) => self.picture(
+                    format!("jump:{}", e.action.0.to_lowercase()),
+                    src.clone(),
+                    &e.title,
+                    18.0,
+                    pal,
+                    cx,
+                ),
+                None => Icon::new(L::File)
+                    .size(px(16.))
+                    .text_color(secondary)
+                    .into_any_element(),
             };
             let action = e.action.clone();
             col = col.child(
@@ -517,13 +765,35 @@ impl StartView {
                     .cursor_pointer()
                     .when(on, |d| d.bg(sel_fill))
                     .when(!on, |d| d.hover(move |s| s.bg(hover)))
-                    .child(div().size(px(18.)).flex_shrink_0().flex().items_center().justify_center().child(picture))
-                    .child(div().flex_1().min_w_0().text_sm().truncate().child(e.title.clone()))
-                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.pane_run_jump(action.clone(), cx))),
+                    .child(
+                        div()
+                            .size(px(18.))
+                            .flex_shrink_0()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .child(picture),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .text_sm()
+                            .truncate()
+                            .child(e.title.clone()),
+                    )
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                        this.pane_run_jump(action.clone(), cx)
+                    })),
             );
             row += 1;
         }
-        div().id("start-pane").size_full().overflow_y_scroll().child(col).into_any_element()
+        div()
+            .id("start-pane")
+            .size_full()
+            .overflow_y_scroll()
+            .child(col)
+            .into_any_element()
     }
 }
 
@@ -545,14 +815,56 @@ mod tests {
 
     #[test]
     fn every_result_has_its_kind() {
-        assert_eq!(kind_of(&item(Target::App { id: "a".into(), name: "A".into() })), Kind::App);
-        assert_eq!(kind_of(&item(Target::Path { path: PathBuf::from(r"C:\x\y.txt"), dir: false })), Kind::File);
-        assert_eq!(kind_of(&item(Target::Path { path: PathBuf::from(r"C:\Windows\System32\CMD.EXE"), dir: false })), Kind::Program);
-        assert_eq!(kind_of(&item(Target::Path { path: PathBuf::from(r"C:\x\tool.exe"), dir: true })), Kind::Folder, "a folder named like a program");
-        assert_eq!(kind_of(&item(Target::Path { path: PathBuf::from(r"C:\x"), dir: true })), Kind::Folder);
-        assert_eq!(kind_of(&item(Target::Url { url: "https://example.com".into() })), Kind::Link);
+        assert_eq!(
+            kind_of(&item(Target::App {
+                id: "a".into(),
+                name: "A".into()
+            })),
+            Kind::App
+        );
+        assert_eq!(
+            kind_of(&item(Target::Path {
+                path: PathBuf::from(r"C:\x\y.txt"),
+                dir: false
+            })),
+            Kind::File
+        );
+        assert_eq!(
+            kind_of(&item(Target::Path {
+                path: PathBuf::from(r"C:\Windows\System32\CMD.EXE"),
+                dir: false
+            })),
+            Kind::Program
+        );
+        assert_eq!(
+            kind_of(&item(Target::Path {
+                path: PathBuf::from(r"C:\x\tool.exe"),
+                dir: true
+            })),
+            Kind::Folder,
+            "a folder named like a program"
+        );
+        assert_eq!(
+            kind_of(&item(Target::Path {
+                path: PathBuf::from(r"C:\x"),
+                dir: true
+            })),
+            Kind::Folder
+        );
+        assert_eq!(
+            kind_of(&item(Target::Url {
+                url: "https://example.com".into()
+            })),
+            Kind::Link
+        );
         assert_eq!(kind_of(&item(Target::Web { query: "q".into() })), Kind::Web);
-        assert_eq!(kind_of(&item(Target::Setting { launch: "ms-settings:display".into(), name: "Ekran".into() })), Kind::Setting);
+        assert_eq!(
+            kind_of(&item(Target::Setting {
+                launch: "ms-settings:display".into(),
+                name: "Ekran".into()
+            })),
+            Kind::Setting
+        );
         assert_eq!(kind_of(&Entry::StartMain), Kind::StartMain);
     }
 
@@ -560,17 +872,40 @@ mod tests {
     #[test]
     fn the_actions_of_a_kind_can_be_told_apart() {
         crate::dock_page::while_turkish(|| {
-            for kind in [Kind::App, Kind::Program, Kind::File, Kind::Folder, Kind::Link, Kind::Web, Kind::Setting, Kind::StartMain] {
-                for f in [pane::Facts::default(), pane::Facts { has_program: true, pinned_start: true, pin_start: true }] {
+            for kind in [
+                Kind::App,
+                Kind::Program,
+                Kind::File,
+                Kind::Folder,
+                Kind::Link,
+                Kind::Web,
+                Kind::Setting,
+                Kind::StartMain,
+            ] {
+                for f in [
+                    pane::Facts::default(),
+                    pane::Facts {
+                        has_program: true,
+                        pinned_start: true,
+                        pin_start: true,
+                    },
+                ] {
                     let acts = pane::actions(kind, f);
-                    let labels: std::collections::HashSet<&str> = acts.iter().map(|a| face(*a, kind).1).collect();
+                    let labels: std::collections::HashSet<&str> =
+                        acts.iter().map(|a| face(*a, kind).1).collect();
                     assert_eq!(labels.len(), acts.len(), "{kind:?}");
                     assert!(labels.iter().all(|l| !l.trim().is_empty()));
                 }
             }
             // opening a web search and starting the main app say what they do
-            assert_ne!(face(pane::Act::Open, Kind::Web).1, face(pane::Act::Open, Kind::App).1);
-            assert_ne!(face(pane::Act::Open, Kind::StartMain).1, face(pane::Act::Open, Kind::App).1);
+            assert_ne!(
+                face(pane::Act::Open, Kind::Web).1,
+                face(pane::Act::Open, Kind::App).1
+            );
+            assert_ne!(
+                face(pane::Act::Open, Kind::StartMain).1,
+                face(pane::Act::Open, Kind::App).1
+            );
         });
     }
 
@@ -579,17 +914,30 @@ mod tests {
         use rf_win::everything::SearchHitOrigin;
         // Remote UNC and nonexistent paths originating from EverythingIpc must be blocked before ShellExecute("runas") / OpenWith:
         let unc = PathBuf::from(r"\\attacker-share.invalid\payload\tool.exe");
-        assert!(crate::quick_search::authorize_quick_search_path(SearchHitOrigin::EverythingIpc, &unc).is_err());
+        assert!(
+            crate::quick_search::authorize_quick_search_path(SearchHitOrigin::EverythingIpc, &unc)
+                .is_err()
+        );
 
-        let missing = std::env::temp_dir().join(format!("rf-s5a-missing-{}.exe", std::process::id()));
+        let missing =
+            std::env::temp_dir().join(format!("rf-s5a-missing-{}.exe", std::process::id()));
         let _ = std::fs::remove_file(&missing);
-        assert!(crate::quick_search::authorize_quick_search_path(SearchHitOrigin::EverythingIpc, &missing).is_err());
+        assert!(
+            crate::quick_search::authorize_quick_search_path(
+                SearchHitOrigin::EverythingIpc,
+                &missing
+            )
+            .is_err()
+        );
 
         // Real caller-accessible local file returns a verified canonicalized PathBuf:
         let ok_file = std::env::temp_dir().join(format!("rf-s5a-valid-{}.txt", std::process::id()));
         std::fs::write(&ok_file, b"ok").unwrap();
-        let verified = crate::quick_search::authorize_quick_search_path(SearchHitOrigin::EverythingIpc, &ok_file)
-            .expect("caller-readable local file must authorize cleanly");
+        let verified = crate::quick_search::authorize_quick_search_path(
+            SearchHitOrigin::EverythingIpc,
+            &ok_file,
+        )
+        .expect("caller-readable local file must authorize cleanly");
         assert!(verified.is_file());
         let _ = std::fs::remove_file(&ok_file);
     }

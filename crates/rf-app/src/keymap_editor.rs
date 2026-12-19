@@ -58,7 +58,11 @@ pub fn pretty(keys: &str) -> String {
     // "ctrl--" means Ctrl + minus: keep the trailing '-' as the key
     if let Some(mods) = keys.strip_suffix("--") {
         let head = pretty(mods);
-        return if head.is_empty() { "-".into() } else { format!("{head}+-") };
+        return if head.is_empty() {
+            "-".into()
+        } else {
+            format!("{head}+-")
+        };
     }
     keys.split('-')
         .map(|p| match p {
@@ -69,7 +73,9 @@ pub fn pretty(keys: &str) -> String {
             k if k.chars().count() == 1 => k.to_uppercase(),
             k => {
                 let mut c = k.chars();
-                c.next().map(|f| f.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default()
+                c.next()
+                    .map(|f| f.to_uppercase().collect::<String>() + c.as_str())
+                    .unwrap_or_default()
             }
         })
         .collect::<Vec<_>>()
@@ -80,7 +86,9 @@ pub fn pretty(keys: &str) -> String {
 pub fn init(cx: &mut App) {
     cx.set_global(KeyCapture::default());
     cx.intercept_keystrokes(|ev, window, cx| {
-        let Some((action, started)) = cx.global::<KeyCapture>().0.clone() else { return };
+        let Some((action, started)) = cx.global::<KeyCapture>().0.clone() else {
+            return;
+        };
         let quick_search = action == crate::quick_search::CAPTURE_ACTION;
         let usb_stop = action == crate::usb_hotkey::CAPTURE_ACTION;
         if started.elapsed() > std::time::Duration::from_secs(15) {
@@ -107,8 +115,17 @@ pub fn init(cx: &mut App) {
             return;
         }
         // Delete or Backspace alone: the command keeps no shortcut at all (not for a global hotkey's)
-        let clear = !quick_search && !usb_stop && matches!(ev.keystroke.key.as_str(), "delete" | "backspace") && !ev.keystroke.modifiers.modified();
-        let Some(keys) = (if clear { Some(cleared_key(&action)) } else { keys_of(&ev.keystroke) }) else { return };
+        let clear = !quick_search
+            && !usb_stop
+            && matches!(ev.keystroke.key.as_str(), "delete" | "backspace")
+            && !ev.keystroke.modifiers.modified();
+        let Some(keys) = (if clear {
+            Some(cleared_key(&action))
+        } else {
+            keys_of(&ev.keystroke)
+        }) else {
+            return;
+        };
         cx.global_mut::<KeyCapture>().0 = None;
         if quick_search {
             // the quick search's global shortcut: a setting, not an action binding
@@ -157,9 +174,15 @@ pub fn start(action: String, cx: &mut App) {
         // shortcut comes back by itself, it would otherwise stay off until a key reaches us
         let wanted = action.clone();
         cx.spawn(async move |cx| {
-            cx.background_executor().timer(std::time::Duration::from_secs(16)).await;
+            cx.background_executor()
+                .timer(std::time::Duration::from_secs(16))
+                .await;
             cx.update(|cx| {
-                let still = cx.global::<KeyCapture>().0.as_ref().is_some_and(|(a, t)| *a == wanted && *t == started);
+                let still = cx
+                    .global::<KeyCapture>()
+                    .0
+                    .as_ref()
+                    .is_some_and(|(a, t)| *a == wanted && *t == started);
                 if still {
                     cx.global_mut::<KeyCapture>().0 = None;
                     if quick_search {
@@ -177,7 +200,8 @@ pub fn start(action: String, cx: &mut App) {
 }
 
 pub fn capturing(cx: &App) -> Option<String> {
-    cx.try_global::<KeyCapture>().and_then(|c| c.0.as_ref().map(|(a, _)| a.clone()))
+    cx.try_global::<KeyCapture>()
+        .and_then(|c| c.0.as_ref().map(|(a, _)| a.clone()))
 }
 
 /// User override for a command, if any (keys in GPUI syntax).
@@ -247,8 +271,13 @@ pub fn canon(shown: &str) -> String {
 /// Commands whose keys another command has too: action name → the other command's label.
 /// `entries` is (label, built-in keys as shown, action name); a custom shortcut replaces the
 /// built-in one in the comparison.
-pub fn conflicts(entries: &[(&'static str, &'static str, String)], custom: &dyn Fn(&str) -> Option<String>) -> std::collections::HashMap<String, &'static str> {
-    conflicts_on(entries, custom, &|digit| rf_win::keys::shifted_char(0x30 + digit as u16))
+pub fn conflicts(
+    entries: &[(&'static str, &'static str, String)],
+    custom: &dyn Fn(&str) -> Option<String>,
+) -> std::collections::HashMap<String, &'static str> {
+    conflicts_on(entries, custom, &|digit| {
+        rf_win::keys::shifted_char(0x30 + digit as u16)
+    })
 }
 
 /// A shortcut with Shift and a digit, in the form the keyboard gives it: "ctrl+shift+2" is "ctrl+@" on a US layout (GPUI reports
@@ -257,18 +286,40 @@ pub fn conflicts(entries: &[(&'static str, &'static str, String)], custom: &dyn 
 /// forms `actions::bind_layout_shifted` does not bind (a letter or digit, or a sign of the zoom keys) are left as they are.
 fn typed_form(canon: &str, shifted: &dyn Fn(u8) -> Option<String>) -> String {
     let parts: Vec<&str> = canon.split('+').collect();
-    let (Some(last), true) = (parts.last(), parts.contains(&"shift")) else { return canon.to_string() };
-    let Some(digit) = (last.len() == 1).then(|| last.as_bytes()[0]).filter(u8::is_ascii_digit) else { return canon.to_string() };
+    let (Some(last), true) = (parts.last(), parts.contains(&"shift")) else {
+        return canon.to_string();
+    };
+    let Some(digit) = (last.len() == 1)
+        .then(|| last.as_bytes()[0])
+        .filter(u8::is_ascii_digit)
+    else {
+        return canon.to_string();
+    };
     match shifted(digit - b'0') {
-        Some(ch) if !ch.chars().any(|c| c.is_alphanumeric()) && !matches!(ch.as_str(), "+" | "-" | "=") => {
-            let mods: Vec<&str> = parts[..parts.len() - 1].iter().copied().filter(|p| *p != "shift").collect();
-            if mods.is_empty() { ch } else { format!("{}+{ch}", mods.join("+")) }
+        Some(ch)
+            if !ch.chars().any(|c| c.is_alphanumeric())
+                && !matches!(ch.as_str(), "+" | "-" | "=") =>
+        {
+            let mods: Vec<&str> = parts[..parts.len() - 1]
+                .iter()
+                .copied()
+                .filter(|p| *p != "shift")
+                .collect();
+            if mods.is_empty() {
+                ch
+            } else {
+                format!("{}+{ch}", mods.join("+"))
+            }
         }
         _ => canon.to_string(),
     }
 }
 
-fn conflicts_on(entries: &[(&'static str, &'static str, String)], custom: &dyn Fn(&str) -> Option<String>, shifted: &dyn Fn(u8) -> Option<String>) -> std::collections::HashMap<String, &'static str> {
+fn conflicts_on(
+    entries: &[(&'static str, &'static str, String)],
+    custom: &dyn Fn(&str) -> Option<String>,
+    shifted: &dyn Fn(u8) -> Option<String>,
+) -> std::collections::HashMap<String, &'static str> {
     let keys: Vec<Option<String>> = entries
         .iter()
         .map(|(_, built_in, action)| match custom(action) {
@@ -282,7 +333,11 @@ fn conflicts_on(entries: &[(&'static str, &'static str, String)], custom: &dyn F
         let Some(k) = k else { continue };
         // only shortcuts the user set are reported: the built-in list may share a key between
         // commands that apply in different places
-        if let Some(j) = (0..keys.len()).find(|&j| j != i && keys[j].as_ref() == Some(k) && (custom(&entries[i].2).is_some() || custom(&entries[j].2).is_some())) {
+        if let Some(j) = (0..keys.len()).find(|&j| {
+            j != i
+                && keys[j].as_ref() == Some(k)
+                && (custom(&entries[i].2).is_some() || custom(&entries[j].2).is_some())
+        }) {
             out.insert(entries[i].2.clone(), entries[j].0);
         }
     }
@@ -292,7 +347,8 @@ fn conflicts_on(entries: &[(&'static str, &'static str, String)], custom: &dyn F
 pub fn reset(action: &str, cx: &mut App) {
     let action = action.to_string();
     crate::settings::update(cx, |s| {
-        s.keybindings.retain(|_, a| *a != action && a.strip_prefix("rustyfiles::") != Some(action.as_str()))
+        s.keybindings
+            .retain(|_, a| *a != action && a.strip_prefix("rustyfiles::") != Some(action.as_str()))
     });
     crate::actions::rebind(cx);
 }
@@ -315,13 +371,21 @@ mod tests {
         // (the action names a renamed command would no longer match; "Open" and "Redo" are not in Settings' list: they keep their keys)
         let entries = crate::command_palette::shortcut_entries();
         for (_, action) in super::MENU_KEYS {
-            assert!(entries.iter().any(|(_, _, a)| a == action) || ["OpenSelected", "Redo"].contains(action), "{action}");
+            assert!(
+                entries.iter().any(|(_, _, a)| a == action)
+                    || ["OpenSelected", "Redo"].contains(action),
+                "{action}"
+            );
         }
     }
 
     #[test]
     fn a_custom_shortcut_on_another_commands_keys_is_reported() {
-        let entries = [("Yeni sekme", "Ctrl+T", "NewTab".to_string()), ("Geri", "Alt+←", "GoBack".to_string()), ("Rafı göster/gizle", "", "ToggleShelf".to_string())];
+        let entries = [
+            ("Yeni sekme", "Ctrl+T", "NewTab".to_string()),
+            ("Geri", "Alt+←", "GoBack".to_string()),
+            ("Rafı göster/gizle", "", "ToggleShelf".to_string()),
+        ];
         let none = |_: &str| None;
         assert!(super::conflicts(&entries, &none).is_empty());
         // the shelf gets Ctrl+T: both commands are marked, each naming the other
@@ -332,7 +396,10 @@ mod tests {
         assert_eq!(c.len(), 2);
         // an arrow key, written the way GPUI names it
         let back = |a: &str| (a == "ToggleShelf").then(|| "alt-left".to_string());
-        assert_eq!(super::conflicts(&entries, &back).get("GoBack"), Some(&"Rafı göster/gizle"));
+        assert_eq!(
+            super::conflicts(&entries, &back).get("GoBack"),
+            Some(&"Rafı göster/gizle")
+        );
         // moving a command away from its built-in keys frees them
         let moved = |a: &str| match a {
             "NewTab" => Some("ctrl-alt-n".to_string()),
@@ -346,15 +413,26 @@ mod tests {
     /// cards layout already had those keys)
     #[test]
     fn a_recorded_shift_digit_is_the_same_keys_as_the_built_in_shortcut_written_with_shift() {
-        let us = |d: u8| [")", "!", "@", "#", "$", "%", "^", "&", "*", "("].get(d as usize).map(|s| s.to_string());
+        let us = |d: u8| {
+            [")", "!", "@", "#", "$", "%", "^", "&", "*", "("]
+                .get(d as usize)
+                .map(|s| s.to_string())
+        };
         assert_eq!(super::typed_form("ctrl+shift+2", &us), "ctrl+@");
         assert_eq!(super::typed_form("ctrl+@", &us), "ctrl+@");
-        assert_eq!(super::typed_form("ctrl+2", &us), "ctrl+2", "no Shift: the digit itself");
+        assert_eq!(
+            super::typed_form("ctrl+2", &us),
+            "ctrl+2",
+            "no Shift: the digit itself"
+        );
         assert_eq!(super::typed_form("ctrl+shift+k", &us), "ctrl+shift+k");
         // (Turkish Q: Shift+4 is "+", the zoom key: left as written, as it is left unbound)
         let tr = |d: u8| (d == 4).then(|| "+".to_string());
         assert_eq!(super::typed_form("ctrl+shift+4", &tr), "ctrl+shift+4");
-        let entries = [("Kart görünümü", "Ctrl+Shift+2", "ViewGrid".to_string()), ("Oturumu kaydet", "", "SaveSession".to_string())];
+        let entries = [
+            ("Kart görünümü", "Ctrl+Shift+2", "ViewGrid".to_string()),
+            ("Oturumu kaydet", "", "SaveSession".to_string()),
+        ];
         let recorded = |a: &str| (a == "SaveSession").then(|| "ctrl-@".to_string());
         let c = super::conflicts_on(&entries, &recorded, &us);
         assert_eq!(c.get("SaveSession"), Some(&"Kart görünümü"));

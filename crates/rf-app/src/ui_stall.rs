@@ -27,9 +27,14 @@ fn held(took: Duration) -> Duration {
 
 /// Starts the watch when the environment asks for it.
 pub fn start(cx: &mut App) {
-    let Some(text) = std::env::var_os("RUSTYFILES_TRACE_STALL") else { return };
+    let Some(text) = std::env::var_os("RUSTYFILES_TRACE_STALL") else {
+        return;
+    };
     let limit = limit_from(&text.to_string_lossy());
-    log::warn!("stall trace on: the UI thread held for more than {} ms is logged", limit.as_millis());
+    log::warn!(
+        "stall trace on: the UI thread held for more than {} ms is logged",
+        limit.as_millis()
+    );
     cx.spawn(async move |cx| {
         let mut longest = Duration::ZERO;
         loop {
@@ -38,7 +43,11 @@ pub fn start(cx: &mut App) {
             let late = held(t.elapsed());
             if late >= limit {
                 longest = longest.max(late);
-                log::warn!("ui stall: the UI thread was held for {} ms (longest so far {} ms)", late.as_millis(), longest.as_millis());
+                log::warn!(
+                    "ui stall: the UI thread was held for {} ms (longest so far {} ms)",
+                    late.as_millis(),
+                    longest.as_millis()
+                );
             }
         }
     })
@@ -62,6 +71,9 @@ mod tests {
     fn a_tick_that_came_on_time_held_nothing() {
         assert_eq!(held(Duration::from_millis(9)), Duration::ZERO);
         assert_eq!(held(Duration::from_millis(10)), Duration::ZERO);
-        assert_eq!(held(Duration::from_millis(1510)), Duration::from_millis(1500));
+        assert_eq!(
+            held(Duration::from_millis(1510)),
+            Duration::from_millis(1500)
+        );
     }
 }

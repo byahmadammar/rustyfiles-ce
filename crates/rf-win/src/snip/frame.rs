@@ -20,18 +20,29 @@ impl Frame {
         for _ in 0..width as usize * height as usize {
             v.extend_from_slice(&bgra);
         }
-        Frame { width, height, bgra: v }
+        Frame {
+            width,
+            height,
+            bgra: v,
+        }
     }
 
     /// Whether the buffer is the size the width and the height say.
     pub fn is_consistent(&self) -> bool {
-        self.bgra.len() == self.width as usize * self.height as usize * 4 && self.width > 0 && self.height > 0
+        self.bgra.len() == self.width as usize * self.height as usize * 4
+            && self.width > 0
+            && self.height > 0
     }
 
     /// The pixel at (x, y) as `[b, g, r, a]`.
     pub fn pixel(&self, x: u32, y: u32) -> [u8; 4] {
         let i = (y as usize * self.width as usize + x as usize) * 4;
-        [self.bgra[i], self.bgra[i + 1], self.bgra[i + 2], self.bgra[i + 3]]
+        [
+            self.bgra[i],
+            self.bgra[i + 1],
+            self.bgra[i + 2],
+            self.bgra[i + 3],
+        ]
     }
 }
 
@@ -71,7 +82,11 @@ pub fn crop_parts(parts: &[Part<'_>], region: Rect) -> Option<Frame> {
         return None;
     }
     let w = region.width() as usize;
-    let mut out = Frame::filled(region.width() as u32, region.height() as u32, [0, 0, 0, 255]);
+    let mut out = Frame::filled(
+        region.width() as u32,
+        region.height() as u32,
+        [0, 0, 0, 255],
+    );
     for p in parts {
         let cut = p.rect.intersect(&region);
         if cut.is_empty() {
@@ -79,7 +94,9 @@ pub fn crop_parts(parts: &[Part<'_>], region: Rect) -> Option<Frame> {
         }
         let run = cut.width() as usize * 4;
         for y in cut.top..cut.bottom {
-            let src = ((y - p.rect.top) as usize * p.width as usize + (cut.left - p.rect.left) as usize) * 4;
+            let src = ((y - p.rect.top) as usize * p.width as usize
+                + (cut.left - p.rect.left) as usize)
+                * 4;
             let dst = ((y - region.top) as usize * w + (cut.left - region.left) as usize) * 4;
             out.bgra[dst..dst + run].copy_from_slice(&p.bgra[src..src + run]);
         }
@@ -90,7 +107,16 @@ pub fn crop_parts(parts: &[Part<'_>], region: Rect) -> Option<Frame> {
 impl Shot {
     /// [`crop_parts`] over the frames of this capture.
     pub fn crop(&self, region: Rect) -> Option<Frame> {
-        let parts: Vec<Part<'_>> = self.parts.iter().map(|(rect, f)| Part { rect: *rect, width: f.width, height: f.height, bgra: &f.bgra }).collect();
+        let parts: Vec<Part<'_>> = self
+            .parts
+            .iter()
+            .map(|(rect, f)| Part {
+                rect: *rect,
+                width: f.width,
+                height: f.height,
+                bgra: &f.bgra,
+            })
+            .collect();
         crop_parts(&parts, region)
     }
 }
@@ -107,12 +133,21 @@ mod tests {
                 v.extend_from_slice(&[x as u8, y as u8, tag, 255]);
             }
         }
-        Frame { width: w, height: h, bgra: v }
+        Frame {
+            width: w,
+            height: h,
+            bgra: v,
+        }
     }
 
     fn two() -> Shot {
         // a 200x100 primary and a 120x300 monitor left of it and higher, like the portrait one in the geometry tests but small
-        Shot { parts: vec![(Rect::new(0, 0, 200, 100), marked(200, 100, 1)), (Rect::new(-120, -50, 0, 250), marked(120, 300, 2))] }
+        Shot {
+            parts: vec![
+                (Rect::new(0, 0, 200, 100), marked(200, 100, 1)),
+                (Rect::new(-120, -50, 0, 250), marked(120, 300, 2)),
+            ],
+        }
     }
 
     #[test]
@@ -142,8 +177,16 @@ mod tests {
         // below the primary (which ends at y = 100) and right of the left monitor: nothing there
         let f = s.crop(Rect::new(-10, 90, 20, 130)).unwrap();
         assert_eq!((f.width, f.height), (30, 40));
-        assert_eq!(f.pixel(0, 0), [110, 140, 2, 255], "left monitor, still on it");
-        assert_eq!(f.pixel(10, 5), [0, 95, 1, 255], "the primary, its last rows");
+        assert_eq!(
+            f.pixel(0, 0),
+            [110, 140, 2, 255],
+            "left monitor, still on it"
+        );
+        assert_eq!(
+            f.pixel(10, 5),
+            [0, 95, 1, 255],
+            "the primary, its last rows"
+        );
         assert_eq!(f.pixel(10, 20), [0, 0, 0, 255], "below the primary: black");
         assert_eq!(f.pixel(29, 39), [0, 0, 0, 255]);
     }
@@ -152,15 +195,33 @@ mod tests {
     fn a_region_the_picture_cannot_fill_is_refused() {
         let s = two();
         assert_eq!(s.crop(Rect::new(5, 5, 5, 50)), None, "empty");
-        let broken = Shot { parts: vec![(Rect::new(0, 0, 10, 10), marked(9, 10, 0))] };
-        assert_eq!(broken.crop(Rect::new(0, 0, 5, 5)), None, "a frame that is not the size of its rectangle");
-        let short = Shot { parts: vec![(Rect::new(0, 0, 2, 2), Frame { width: 2, height: 2, bgra: vec![0; 15] })] };
+        let broken = Shot {
+            parts: vec![(Rect::new(0, 0, 10, 10), marked(9, 10, 0))],
+        };
+        assert_eq!(
+            broken.crop(Rect::new(0, 0, 5, 5)),
+            None,
+            "a frame that is not the size of its rectangle"
+        );
+        let short = Shot {
+            parts: vec![(
+                Rect::new(0, 0, 2, 2),
+                Frame {
+                    width: 2,
+                    height: 2,
+                    bgra: vec![0; 15],
+                },
+            )],
+        };
         assert_eq!(short.crop(Rect::new(0, 0, 1, 1)), None);
     }
 
     #[test]
     fn a_whole_monitor_is_its_frame() {
         let s = two();
-        assert_eq!(s.crop(Rect::new(0, 0, 200, 100)).unwrap(), marked(200, 100, 1));
+        assert_eq!(
+            s.crop(Rect::new(0, 0, 200, 100)).unwrap(),
+            marked(200, 100, 1)
+        );
     }
 }

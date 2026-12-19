@@ -62,7 +62,9 @@ fn check_supported(sps: &Sps) -> Result<()> {
         return Err(Error::Unsupported("H.264 other than 8-bit"));
     }
     if sps.transform_bypass {
-        return Err(Error::Unsupported("H.264 lossless (qpprime_y_zero_transform_bypass)"));
+        return Err(Error::Unsupported(
+            "H.264 lossless (qpprime_y_zero_transform_bypass)",
+        ));
     }
     Ok(())
 }
@@ -71,20 +73,45 @@ impl H264Decoder {
     pub fn open(path: &Path) -> Result<Self> {
         let mut file = File::open(path)?;
         let movie = crate::container::read(&mut file)?;
-        let track = movie.video().ok_or(Error::Invalid("no video track"))?.clone();
-        let Codec::H264 { config } = &track.codec else { return Err(Error::Unsupported("not an H.264 track")) };
+        let track = movie
+            .video()
+            .ok_or(Error::Invalid("no video track"))?
+            .clone();
+        let Codec::H264 { config } = &track.codec else {
+            return Err(Error::Unsupported("not an H.264 track"));
+        };
         let cfg = nal::avcc(config)?;
         let mut sps = vec![None; 32];
         let mut pps = vec![None; 256];
         for u in &cfg.units {
             Self::param_set(&mut sps, &mut pps, u)?;
         }
-        let first = sps.iter().flatten().next().ok_or(Error::Invalid("no SPS in avcC"))?.clone();
+        let first = sps
+            .iter()
+            .flatten()
+            .next()
+            .ok_or(Error::Invalid("no SPS in avcC"))?
+            .clone();
         check_supported(&first)?;
         let (profile, format) = h264_profile();
         let gpu = Gpu::open(&profile, format)?;
         let (w, h) = first.display_size();
-        let info = StreamInfo { width: w, height: h, bit_depth: 8, frame_count: track.samples.len(), frame_rate: track.frame_rate(), timescale: track.timescale, rotation: track.rotation, display: crate::decoder::display_size(w, h, track.par, (first.sar.0 as u32, first.sar.1 as u32)), vui: Default::default() };
+        let info = StreamInfo {
+            width: w,
+            height: h,
+            bit_depth: 8,
+            frame_count: track.samples.len(),
+            frame_rate: track.frame_rate(),
+            timescale: track.timescale,
+            rotation: track.rotation,
+            display: crate::decoder::display_size(
+                w,
+                h,
+                track.par,
+                (first.sar.0 as u32, first.sar.1 as u32),
+            ),
+            vui: Default::default(),
+        };
         Ok(Self {
             file,
             len_size: cfg.len_size,
@@ -106,7 +133,9 @@ impl H264Decoder {
     }
 
     fn param_set(sps: &mut [Option<Sps>], pps: &mut [Option<Pps>], unit: &[u8]) -> Result<()> {
-        let Some(t) = h264::nal_unit_type(unit) else { return Ok(()) };
+        let Some(t) = h264::nal_unit_type(unit) else {
+            return Ok(());
+        };
         if t != nal_type::SPS && t != nal_type::PPS {
             return Ok(());
         }
@@ -117,7 +146,11 @@ impl H264Decoder {
             let id = s.id as usize;
             sps[id] = Some(s);
         } else {
-            let p = h264::pps(&mut b, |id| sps.get(id as usize).and_then(|s| s.as_ref()).map_or(1, |s| s.chroma_format_idc))?;
+            let p = h264::pps(&mut b, |id| {
+                sps.get(id as usize)
+                    .and_then(|s| s.as_ref())
+                    .map_or(1, |s| s.chroma_format_idc)
+            })?;
             let id = p.id as usize;
             pps[id] = Some(p);
         }
@@ -170,9 +203,21 @@ impl H264Decoder {
         self.dpb.release_held();
         loop {
             if let Some(f) = self.dpb.next_output() {
-                let a = self.active.as_ref().ok_or(Error::Invalid("frame without decoder"))?;
+                let a = self
+                    .active
+                    .as_ref()
+                    .ok_or(Error::Invalid("frame without decoder"))?;
                 let (w, h) = a.sps.display_size();
-                return Ok(Some(Frame { index: f.surface as u32, texture: a.hw.texture.clone(), poc: f.poc, pts: f.pts, width: w, height: h, crop: a.sps.crop, bit_depth: 8 }));
+                return Ok(Some(Frame {
+                    index: f.surface as u32,
+                    texture: a.hw.texture.clone(),
+                    poc: f.poc,
+                    pts: f.pts,
+                    width: w,
+                    height: h,
+                    crop: a.sps.crop,
+                    bit_depth: 8,
+                }));
             }
             if let Some(p) = self.queue.pop_front() {
                 if !self.matches(&p.sps) {
@@ -209,7 +254,11 @@ impl H264Decoder {
     }
 
     fn matches(&self, sps: &Sps) -> bool {
-        self.active.as_ref().is_some_and(|a| a.sps.coded_size() == sps.coded_size() && a.sps.crop == sps.crop && sps.dpb_size() + 3 <= a.pool)
+        self.active.as_ref().is_some_and(|a| {
+            a.sps.coded_size() == sps.coded_size()
+                && a.sps.crop == sps.crop
+                && sps.dpb_size() + 3 <= a.pool
+        })
     }
 
     fn init(&mut self, sps: &Sps) -> Result<()> {
@@ -219,9 +268,20 @@ impl H264Decoder {
         let pool = sps.dpb_size() + 3;
         let (w, h) = sps.coded_size();
         let hw = HwDecoder::with_alignment(&self.gpu, &profile, format, w, h, pool, 16, 2)?;
-        log::debug!("H.264 decoder on {}: {}x{}, {} surfaces, ConfigBitstreamRaw {}", self.gpu.adapter_name, w, h, pool, hw.config_bitstream_raw);
+        log::debug!(
+            "H.264 decoder on {}: {}x{}, {} surfaces, ConfigBitstreamRaw {}",
+            self.gpu.adapter_name,
+            w,
+            h,
+            pool,
+            hw.config_bitstream_raw
+        );
         self.dpb = Dpb::new(pool);
-        self.active = Some(Active { hw, sps: sps.clone(), pool });
+        self.active = Some(Active {
+            hw,
+            sps: sps.clone(),
+            pool,
+        });
         Ok(())
     }
 
@@ -247,17 +307,27 @@ impl H264Decoder {
             if u.is_empty() {
                 continue;
             }
-            let Some(t) = h264::nal_unit_type(u) else { continue };
+            let Some(t) = h264::nal_unit_type(u) else {
+                continue;
+            };
             match t {
                 nal_type::SPS | nal_type::PPS => Self::param_set(&mut self.sps, &mut self.pps, u)?,
                 nal_type::END_OF_SEQUENCE => self.dpb.end_of_sequence(),
-                nal_type::DPA..=nal_type::DPC => return Err(Error::Unsupported("H.264 data partitioning")),
+                nal_type::DPA..=nal_type::DPC => {
+                    return Err(Error::Unsupported("H.264 data partitioning"));
+                }
                 nal_type::SLICE | nal_type::IDR => {
                     let head = nal::unescape(&u[1..u.len().min(2048)]);
                     let mut b = BitReader::new(&head);
                     let sh = {
                         let (pps, sps) = (&self.pps, &self.sps);
-                        h264::slice_header(&mut b, t, h264::nal_ref_idc(u), |id| pps.get(id as usize).and_then(|p| p.as_ref()), |id| sps.get(id as usize).and_then(|s| s.as_ref()))?
+                        h264::slice_header(
+                            &mut b,
+                            t,
+                            h264::nal_ref_idc(u),
+                            |id| pps.get(id as usize).and_then(|p| p.as_ref()),
+                            |id| sps.get(id as usize).and_then(|s| s.as_ref()),
+                        )?
                     };
                     if sh.redundant_pic_cnt > 0 {
                         continue;
@@ -271,10 +341,21 @@ impl H264Decoder {
                         let done = self.building.take().unwrap();
                         self.queue.push_back(done);
                     }
-                    let pps = self.pps[sh.pps_id as usize].clone().ok_or(Error::Invalid("missing PPS"))?;
-                    let sps = self.sps[pps.sps_id as usize].clone().ok_or(Error::Invalid("missing SPS"))?;
+                    let pps = self.pps[sh.pps_id as usize]
+                        .clone()
+                        .ok_or(Error::Invalid("missing PPS"))?;
+                    let sps = self.sps[pps.sps_id as usize]
+                        .clone()
+                        .ok_or(Error::Invalid("missing SPS"))?;
                     let intra = sh.is_intra();
-                    self.building = Some(Pending { sh, sps, pps, pts, intra, slices: vec![u.to_vec()] });
+                    self.building = Some(Pending {
+                        sh,
+                        sps,
+                        pps,
+                        pts,
+                        intra,
+                        slices: vec![u.to_vec()],
+                    });
                 }
                 _ => {}
             }
@@ -283,7 +364,9 @@ impl H264Decoder {
     }
 
     fn decode(&mut self, p: Pending) -> Result<()> {
-        let Some(started): Option<Started> = self.dpb.start_picture(&p.sh, &p.sps)? else { return Ok(()) };
+        let Some(started): Option<Started> = self.dpb.start_picture(&p.sh, &p.sps)? else {
+            return Ok(());
+        };
         // the second field of a frame is decoded into the surface of the first
         let surface = match started.second_of {
             Some(s) => s,
@@ -291,18 +374,39 @@ impl H264Decoder {
         };
         self.feedback = self.feedback.wrapping_add(1).max(1);
         let refs = self.dpb.ref_pics();
-        let pp = dxva_h264::pic_params(&PicInfo { sps: &p.sps, pps: &p.pps, sh: &p.sh, started: &started, intra: p.intra, surface, refs: &refs, feedback: self.feedback });
+        let pp = dxva_h264::pic_params(&PicInfo {
+            sps: &p.sps,
+            pps: &p.pps,
+            sh: &p.sh,
+            started: &started,
+            intra: p.intra,
+            surface,
+            refs: &refs,
+            feedback: self.feedback,
+        });
         let qm = dxva_h264::qmatrix(&h264::matrices(&p.sps, &p.pps));
 
         let mut bitstream = Vec::with_capacity(p.slices.iter().map(|s| s.len() + 3).sum());
         let mut slices = Vec::with_capacity(p.slices.len());
         for s in &p.slices {
-            slices.push(SliceShort { bs_nal_unit_data_location: bitstream.len() as u32, slice_bytes_in_buffer: s.len() as u32 + 3, bad_slice_chopping: 0 });
+            slices.push(SliceShort {
+                bs_nal_unit_data_location: bitstream.len() as u32,
+                slice_bytes_in_buffer: s.len() as u32 + 3,
+                bad_slice_chopping: 0,
+            });
             bitstream.extend_from_slice(&[0, 0, 1]);
             bitstream.extend_from_slice(s);
         }
         let a = self.active.as_mut().ok_or(Error::Invalid("no decoder"))?;
-        a.hw.decode(&self.gpu, surface, dxva::bytes_of(&pp), Some(dxva::bytes_of(&qm)), &mut slices, &bitstream)?;
-        self.dpb.finish_picture(surface, &started, &p.sh, &p.sps, p.pts)
+        a.hw.decode(
+            &self.gpu,
+            surface,
+            dxva::bytes_of(&pp),
+            Some(dxva::bytes_of(&qm)),
+            &mut slices,
+            &bitstream,
+        )?;
+        self.dpb
+            .finish_picture(surface, &started, &p.sh, &p.sps, p.pts)
     }
 }

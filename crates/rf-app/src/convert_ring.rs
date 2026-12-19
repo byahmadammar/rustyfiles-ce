@@ -141,7 +141,15 @@ pub struct Ring {
 impl Ring {
     pub fn new(center: Point<Pixels>, targets: Vec<Target>, serial: u64, mode: Mode) -> Ring {
         let now = Instant::now();
-        Ring { center, targets, hot: None, hot_since: now, serial, opened: now, mode }
+        Ring {
+            center,
+            targets,
+            hot: None,
+            hot_since: now,
+            serial,
+            opened: now,
+            mode,
+        }
     }
 
     /// Puts the pointer at `(dx, dy)` from the centre; true when the slice under it changed. Far away chooses nothing.
@@ -166,9 +174,17 @@ pub fn targets_of(rows: Vec<Item>) -> Vec<Target> {
     let mut out = Vec::new();
     for row in rows {
         match row {
-            Item::Action { label, enabled: true, run, .. } => out.push(Target { label, run }),
+            Item::Action {
+                label,
+                enabled: true,
+                run,
+                ..
+            } => out.push(Target { label, run }),
             // (a submenu inside the Convert menu: its own rows join the ring)
-            Item::Sub { items: Sub::Items(items), .. } => out.extend(targets_of(items.to_vec())),
+            Item::Sub {
+                items: Sub::Items(items),
+                ..
+            } => out.extend(targets_of(items.to_vec())),
             _ => {}
         }
     }
@@ -178,7 +194,11 @@ pub fn targets_of(rows: Vec<Item>) -> Vec<Target> {
 /// The ring's outer radius for `n` slices: wide enough at its middle for a short name in each slice, between 124 and 170.
 pub fn outer_radius(n: usize) -> f32 {
     // the slice's chord at the middle radius must hold about 52 px of name
-    let mid = if n <= 2 { 0.0 } else { 26.0 / (PI / n as f32).sin() };
+    let mid = if n <= 2 {
+        0.0
+    } else {
+        26.0 / (PI / n as f32).sin()
+    };
     (2.0 * mid - HOLE_R).clamp(HOLE_R + 74.0, 170.0)
 }
 
@@ -193,8 +213,17 @@ pub fn box_half(n: usize) -> f32 {
 /// top layer, so a part of it over the toolbar takes its clicks too.)
 pub fn fit_center(at: Point<Pixels>, size: Size<Pixels>, n: usize) -> Point<Pixels> {
     let m = box_half(n);
-    let fit = |v: f32, len: f32| if len < 2.0 * m { len / 2.0 } else { v.clamp(m, len - m) };
-    point(px(fit(f32::from(at.x), f32::from(size.width))), px(fit(f32::from(at.y), f32::from(size.height))))
+    let fit = |v: f32, len: f32| {
+        if len < 2.0 * m {
+            len / 2.0
+        } else {
+            v.clamp(m, len - m)
+        }
+    };
+    point(
+        px(fit(f32::from(at.x), f32::from(size.width))),
+        px(fit(f32::from(at.y), f32::from(size.height))),
+    )
 }
 
 /// The angle of the middle of slice `i` of `n` (radians, 0 = right, growing clockwise on the screen), the first at the top.
@@ -264,8 +293,16 @@ impl Ring {
         let n = self.targets.len();
         let outer = outer_radius(n);
         let animate = crate::settings::animations();
-        let ms = if animate { self.opened.elapsed().as_secs_f32() * 1000.0 } else { 10_000.0 };
-        let hot_ms = if animate { self.hot_since.elapsed().as_secs_f32() * 1000.0 } else { 10_000.0 };
+        let ms = if animate {
+            self.opened.elapsed().as_secs_f32() * 1000.0
+        } else {
+            10_000.0
+        };
+        let hot_ms = if animate {
+            self.hot_since.elapsed().as_secs_f32() * 1000.0
+        } else {
+            10_000.0
+        };
         let (cx_, cy_) = (f32::from(at.x), f32::from(at.y));
         // the whole ring settles from a little smaller as it opens
         let grow = 0.86 + 0.14 * ease_out_back((ms / OPEN_MS).clamp(0.0, 1.0));
@@ -294,7 +331,10 @@ impl Ring {
         let painter = canvas(
             |_, _, _| {},
             move |bounds, _, window, _| {
-                let o = (f32::from(bounds.origin.x) + cx_, f32::from(bounds.origin.y) + cy_);
+                let o = (
+                    f32::from(bounds.origin.x) + cx_,
+                    f32::from(bounds.origin.y) + cy_,
+                );
                 let step = TAU / n.max(1) as f32;
                 let open = ease_out_cubic(ms / OPEN_MS);
                 if open > 0.0 {
@@ -311,7 +351,12 @@ impl Ring {
                     }
                     let is_hot = hot == Some(i);
                     let r_in = HOLE_R * grow;
-                    let r_out = outer * grow + if is_hot { lift + 6.0 * arm } else { -28.0 * arm };
+                    let r_out = outer * grow
+                        + if is_hot {
+                            lift + 6.0 * arm
+                        } else {
+                            -28.0 * arm
+                        };
                     let t = if is_hot { t } else { t * (1.0 - 0.72 * arm) };
                     let mid_r = (r_in + r_out) / 2.0;
                     let half_gap = (GAP_PX / 2.0) / mid_r;
@@ -323,7 +368,8 @@ impl Ring {
                     arc(o, r_out, a0, a1, &mut pts);
                     arc(o, r_in, a1, a0, &mut pts);
                     // a soft shadow a few px under the slice
-                    let shade: Vec<Point<Pixels>> = pts.iter().map(|q| point(q.x, q.y + px(3.))).collect();
+                    let shade: Vec<Point<Pixels>> =
+                        pts.iter().map(|q| point(q.x, q.y + px(3.))).collect();
                     if let Some(path) = fill(&shade) {
                         window.paint_path(path, shadow.opacity(shadow.a * t));
                     }
@@ -350,8 +396,14 @@ impl Ring {
                     let (nx, ny) = (a1.cos(), a1.sin());
                     let head = [
                         point(px(tip.0 + tx * 6.0), px(tip.1 + ty * 6.0)),
-                        point(px(tip.0 - tx * 2.0 + nx * 5.0), px(tip.1 - ty * 2.0 + ny * 5.0)),
-                        point(px(tip.0 - tx * 2.0 - nx * 5.0), px(tip.1 - ty * 2.0 - ny * 5.0)),
+                        point(
+                            px(tip.0 - tx * 2.0 + nx * 5.0),
+                            px(tip.1 - ty * 2.0 + ny * 5.0),
+                        ),
+                        point(
+                            px(tip.0 - tx * 2.0 - nx * 5.0),
+                            px(tip.1 - ty * 2.0 - ny * 5.0),
+                        ),
                     ];
                     if let Some(path) = fill(&head) {
                         window.paint_path(path, accent.opacity(open));
@@ -370,10 +422,17 @@ impl Ring {
                     }
                     // Lucide's zap on its 24 px grid, as one polygon, drawn 20 px high
                     let s = 20.0 / 24.0 * pop.clamp(0.0, 1.0);
-                    let zap: Vec<Point<Pixels>> = [(13.0, 2.0), (3.0, 14.0), (12.0, 14.0), (11.0, 22.0), (21.0, 10.0), (12.0, 10.0)]
-                        .iter()
-                        .map(|(x, y)| point(px(o.0 + (x - 12.0) * s), px(o.1 + (y - 12.0) * s)))
-                        .collect();
+                    let zap: Vec<Point<Pixels>> = [
+                        (13.0, 2.0),
+                        (3.0, 14.0),
+                        (12.0, 14.0),
+                        (11.0, 22.0),
+                        (21.0, 10.0),
+                        (12.0, 10.0),
+                    ]
+                    .iter()
+                    .map(|(x, y)| point(px(o.0 + (x - 12.0) * s), px(o.1 + (y - 12.0) * s)))
+                    .collect();
                     if let Some(path) = fill(&zap) {
                         window.paint_path(path, accent);
                     }
@@ -393,7 +452,12 @@ impl Ring {
             let is_hot = hot == Some(i);
             let k = if is_hot { k } else { k * (1.0 - 0.72 * arm) };
             let r_in = HOLE_R * grow;
-            let r_out = outer * grow + if is_hot { lift + 6.0 * arm } else { -28.0 * arm };
+            let r_out = outer * grow
+                + if is_hot {
+                    lift + 6.0 * arm
+                } else {
+                    -28.0 * arm
+                };
             let mid = (r_in + r_out) / 2.0;
             let a = angle(i, n);
             let (x, y) = (cx_ + a.cos() * mid, cy_ + a.sin() * mid);
@@ -419,13 +483,24 @@ impl Ring {
                             .text_color(if is_hot { p.accent_text } else { p.text })
                             .child(t.label.clone())
                             .when(is_hot && arm > 0.0, |d| {
-                                d.child(div().opacity(arm).mt(px(2. * arm)).child(Icon::new(L::Settings).size(px(13.)).text_color(p.accent_text)))
+                                d.child(
+                                    div().opacity(arm).mt(px(2. * arm)).child(
+                                        Icon::new(L::Settings)
+                                            .size(px(13.))
+                                            .text_color(p.accent_text),
+                                    ),
+                                )
                             }),
                     ),
             );
         }
 
-        div().absolute().inset_0().child(painter).children(labels).into_any_element()
+        div()
+            .absolute()
+            .inset_0()
+            .child(painter)
+            .children(labels)
+            .into_any_element()
     }
 }
 
@@ -450,7 +525,11 @@ mod tests {
         assert_eq!(hit(5.0, 5.0, 4), Some(None));
         assert_eq!(hit(0.0, -(HOLE_R - 1.0), 4), Some(None));
         assert_eq!(hit(0.0, -(outer_radius(4) + 200.0), 4), None);
-        assert_eq!(hit(80.0, 80.0, 0), Some(None), "no targets, nothing to pick");
+        assert_eq!(
+            hit(80.0, 80.0, 0),
+            Some(None),
+            "no targets, nothing to pick"
+        );
     }
 
     #[test]

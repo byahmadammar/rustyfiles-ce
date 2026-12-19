@@ -4,7 +4,9 @@
 //! never from the UI thread. COM is initialised on the calling thread by the functions that need it.
 
 use windows::Win32::Foundation::HWND;
-use windows::Win32::UI::WindowsAndMessaging::{IsIconic, IsWindow, SW_MINIMIZE, SW_RESTORE, ShowWindowAsync};
+use windows::Win32::UI::WindowsAndMessaging::{
+    IsIconic, IsWindow, SW_MINIMIZE, SW_RESTORE, ShowWindowAsync,
+};
 
 use super::model::{ClickAction, IconSource, Launch};
 
@@ -27,13 +29,21 @@ pub fn open_files(launch: &Launch, files: &[std::path::PathBuf]) -> anyhow::Resu
     anyhow::ensure!(!files.is_empty(), "no files");
     let quoted = quote_all(files);
     match launch {
-        Launch::Exe { path, args } => open_with_shell(path.as_os_str(), &after(args, &quoted), path.parent()),
+        Launch::Exe { path, args } => {
+            open_with_shell(path.as_os_str(), &after(args, &quoted), path.parent())
+        }
         Launch::Packaged(id) => open_packaged(id, files),
         Launch::Link(lnk) => {
             crate::shell::ensure_com();
             match super::pins::read_link(lnk) {
-                Some(f) if f.target.is_file() => open_with_shell(f.target.as_os_str(), &after(&f.args, &quoted), f.target.parent()),
-                Some(f) if f.aumid.as_deref().is_some_and(|a| !a.is_empty()) => open_packaged(f.aumid.as_deref().unwrap_or_default(), files),
+                Some(f) if f.target.is_file() => open_with_shell(
+                    f.target.as_os_str(),
+                    &after(&f.args, &quoted),
+                    f.target.parent(),
+                ),
+                Some(f) if f.aumid.as_deref().is_some_and(|a| !a.is_empty()) => {
+                    open_packaged(f.aumid.as_deref().unwrap_or_default(), files)
+                }
                 _ => open_with_shell(lnk.as_os_str(), &quoted, None),
             }
         }
@@ -43,8 +53,15 @@ pub fn open_files(launch: &Launch, files: &[std::path::PathBuf]) -> anyhow::Resu
 /// The program behind a running window (for an app the dock has no way to start: it is given the files the same way).
 pub fn program_of_window(hwnd: isize) -> Option<std::path::PathBuf> {
     let mut pid = 0u32;
-    unsafe { windows::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId(HWND(hwnd as *mut _), Some(&mut pid)) };
-    (pid != 0).then(|| crate::switcher::source::exe_of(pid)).flatten()
+    unsafe {
+        windows::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId(
+            HWND(hwnd as *mut _),
+            Some(&mut pid),
+        )
+    };
+    (pid != 0)
+        .then(|| crate::switcher::source::exe_of(pid))
+        .flatten()
 }
 
 /// `first`, then `rest`, with one space between when both are there.
@@ -63,7 +80,11 @@ fn quote_all(files: &[std::path::PathBuf]) -> String {
         .iter()
         .map(|f| {
             let s = f.to_string_lossy();
-            if s.ends_with('\\') { format!("\"{s}\\\"") } else { format!("\"{s}\"") }
+            if s.ends_with('\\') {
+                format!("\"{s}\\\"")
+            } else {
+                format!("\"{s}\"")
+            }
         })
         .collect::<Vec<_>>()
         .join(" ")
@@ -73,18 +94,21 @@ fn quote_all(files: &[std::path::PathBuf]) -> String {
 /// return (see `crate::activate`); what it answers is logged.
 fn open_packaged(aumid: &str, files: &[std::path::PathBuf]) -> anyhow::Result<()> {
     let (aumid, files) = (aumid.to_string(), files.to_vec());
-    std::thread::Builder::new().name("dock-open-files".into()).spawn(move || {
-        if let Err(e) = activate_for_files(&aumid, &files) {
-            log::warn!("dock: {aumid} did not take the dropped files: {e:#}");
-        }
-    })?;
+    std::thread::Builder::new()
+        .name("dock-open-files".into())
+        .spawn(move || {
+            if let Err(e) = activate_for_files(&aumid, &files) {
+                log::warn!("dock: {aumid} did not take the dropped files: {e:#}");
+            }
+        })?;
     Ok(())
 }
 
 fn activate_for_files(aumid: &str, files: &[std::path::PathBuf]) -> anyhow::Result<()> {
     use windows::Win32::System::Com::{CLSCTX_LOCAL_SERVER, CoCreateInstance};
     use windows::Win32::UI::Shell::{
-        ApplicationActivationManager, IApplicationActivationManager, ILCreateFromPathW, ILFree, SHCreateShellItemArrayFromIDLists,
+        ApplicationActivationManager, IApplicationActivationManager, ILCreateFromPathW, ILFree,
+        SHCreateShellItemArrayFromIDLists,
     };
     use windows::core::{PCWSTR, w};
     crate::shell::ensure_com();
@@ -102,20 +126,27 @@ fn activate_for_files(aumid: &str, files: &[std::path::PathBuf]) -> anyhow::Resu
         unsafe { ILFree(Some(p)) };
     }
     let array = array?;
-    let manager: IApplicationActivationManager = unsafe { CoCreateInstance(&ApplicationActivationManager, None, CLSCTX_LOCAL_SERVER)? };
+    let manager: IApplicationActivationManager =
+        unsafe { CoCreateInstance(&ApplicationActivationManager, None, CLSCTX_LOCAL_SERVER)? };
     let id = crate::wide::wide(aumid);
     unsafe { manager.ActivateForFile(PCWSTR(id.as_ptr()), &array, w!("open"))? };
     Ok(())
 }
 
-fn open_with_shell(file: &std::ffi::OsStr, args: &str, dir: Option<&std::path::Path>) -> anyhow::Result<()> {
+fn open_with_shell(
+    file: &std::ffi::OsStr,
+    args: &str,
+    dir: Option<&std::path::Path>,
+) -> anyhow::Result<()> {
     use windows::Win32::UI::Shell::{SEE_MASK_NOASYNC, SHELLEXECUTEINFOW, ShellExecuteExW};
     use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
     use windows::core::{PCWSTR, w};
     crate::shell::ensure_com();
     let file = crate::wide::wide(file);
     let args = (!args.is_empty()).then(|| crate::wide::wide(args));
-    let dir = dir.filter(|d| !d.as_os_str().is_empty()).map(crate::wide::wide);
+    let dir = dir
+        .filter(|d| !d.as_os_str().is_empty())
+        .map(crate::wide::wide);
     let (mon_mask, monitor) = crate::shell::launch_monitor();
     let mut info = SHELLEXECUTEINFOW {
         cbSize: size_of::<SHELLEXECUTEINFOW>() as u32,
@@ -152,7 +183,8 @@ pub fn start_packaged_with(aumid: &str, args: &str) -> anyhow::Result<()> {
     };
     // an id the manager does not know (a classic app that sets an id of its own): the shell can start it by the same name
     log::debug!("dock: activation of {aumid} failed ({first}), trying the shell");
-    crate::shellfolder::open(&format!("shell:AppsFolder\\{aumid}")).map_err(|second| anyhow::anyhow!("{first}; the shell: {second}"))
+    crate::shellfolder::open(&format!("shell:AppsFolder\\{aumid}"))
+        .map_err(|second| anyhow::anyhow!("{first}; the shell: {second}"))
 }
 
 /// How a task window is brought forward, once its restore (if it was minimised) has been asked for.
@@ -170,7 +202,11 @@ pub enum Way {
 /// one running as administrator): the restore was refused and the window stayed minimised, `SwitchToThisWindow` restored it and put
 /// it in front.
 pub fn way(minimized: bool, restore_taken: bool) -> Way {
-    if minimized && !restore_taken { Way::AltTab } else { Way::Front }
+    if minimized && !restore_taken {
+        Way::AltTab
+    } else {
+        Way::Front
+    }
 }
 
 /// Turns DWM's minimize/restore animation off (`true`) or back on for one window. `false`: DWM refused (the window is gone).
@@ -182,9 +218,16 @@ fn disable_transitions(h: HWND, disabled: bool) -> bool {
     use windows::Win32::Graphics::Dwm::{DWMWA_TRANSITIONS_FORCEDISABLED, DwmSetWindowAttribute};
     // (a four-byte BOOL)
     let value = u32::from(disabled);
-    unsafe { DwmSetWindowAttribute(h, DWMWA_TRANSITIONS_FORCEDISABLED, &value as *const u32 as *const _, size_of::<u32>() as u32) }
-        .inspect_err(|e| log::debug!("dock: transitions disabled={disabled} for {h:?} refused: {e}"))
-        .is_ok()
+    unsafe {
+        DwmSetWindowAttribute(
+            h,
+            DWMWA_TRANSITIONS_FORCEDISABLED,
+            &value as *const u32 as *const _,
+            size_of::<u32>() as u32,
+        )
+    }
+    .inspect_err(|e| log::debug!("dock: transitions disabled={disabled} for {h:?} refused: {e}"))
+    .is_ok()
 }
 
 /// Brings a task window to the front and gives it the keyboard; a minimised one is restored first. The restore is asked
@@ -197,8 +240,14 @@ pub fn activate(hwnd: isize) {
         }
         let minimized = IsIconic(h).as_bool();
         // Issue 2086: no animation for the restore, and only with no Explorer (beside it the animation works)
-        let disabled = minimized && crate::shellhost::mode::detect() == crate::shellhost::ShellMode::Shell && disable_transitions(h, true);
-        (minimized, minimized && ShowWindowAsync(h, SW_RESTORE).as_bool(), disabled)
+        let disabled = minimized
+            && crate::shellhost::mode::detect() == crate::shellhost::ShellMode::Shell
+            && disable_transitions(h, true);
+        (
+            minimized,
+            minimized && ShowWindowAsync(h, SW_RESTORE).as_bool(),
+            disabled,
+        )
     };
     if taken {
         // Issue 2086: the restore is carried out by the window's own thread, later. Asked for the foreground while it is still
@@ -218,7 +267,9 @@ pub fn activate(hwnd: isize) {
         crate::desktop::cover::reinsert_all();
     }
     match way(minimized, taken) {
-        Way::AltTab => unsafe { windows::Win32::UI::WindowsAndMessaging::SwitchToThisWindow(h, true) },
+        Way::AltTab => unsafe {
+            windows::Win32::UI::WindowsAndMessaging::SwitchToThisWindow(h, true)
+        },
         Way::Front => crate::window::bring_to_front(hwnd),
     }
 }
@@ -226,7 +277,10 @@ pub fn activate(hwnd: isize) {
 /// Waits until `h` is no longer minimised, at most `limit` (a window that hangs is left as it is).
 fn wait_restored(h: HWND, limit: std::time::Duration) {
     let start = std::time::Instant::now();
-    while unsafe { IsIconic(h) }.as_bool() && unsafe { IsWindow(Some(h)) }.as_bool() && start.elapsed() < limit {
+    while unsafe { IsIconic(h) }.as_bool()
+        && unsafe { IsWindow(Some(h)) }.as_bool()
+        && start.elapsed() < limit
+    {
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
 }
@@ -262,7 +316,9 @@ pub fn perform(action: ClickAction, launch: Option<&Launch>) -> anyhow::Result<(
 pub fn friendly_name(icon: &IconSource) -> Option<String> {
     match icon {
         IconSource::Packaged(id) => super::pins::packaged_name(id),
-        IconSource::File(p) | IconSource::Resource { file: p, .. } => file_description(p).or_else(|| p.file_stem().map(|s| s.to_string_lossy().into_owned())),
+        IconSource::File(p) | IconSource::Resource { file: p, .. } => {
+            file_description(p).or_else(|| p.file_stem().map(|s| s.to_string_lossy().into_owned()))
+        }
         IconSource::Shell(_) | IconSource::Window(_) => None,
     }
 }
@@ -271,22 +327,31 @@ pub fn friendly_name(icon: &IconSource) -> Option<String> {
 /// [`crate::sta::call`]): [`known_names`] is the way to ask from anywhere else.
 fn file_description(p: &std::path::Path) -> Option<String> {
     use windows::Win32::System::Com::StructuredStorage::PropVariantToStringAlloc;
-    use windows::Win32::UI::Shell::PropertiesSystem::{GPS_DEFAULT, IPropertyStore, SHGetPropertyStoreFromParsingName};
+    use windows::Win32::UI::Shell::PropertiesSystem::{
+        GPS_DEFAULT, IPropertyStore, SHGetPropertyStoreFromParsingName,
+    };
     crate::shell::ensure_com();
     let w = crate::wide::wide(p);
     unsafe {
-        SHGetPropertyStoreFromParsingName::<_, _, IPropertyStore>(windows::core::PCWSTR(w.as_ptr()), None, GPS_DEFAULT)
-            .ok()
-            .and_then(|store| {
-                // System.FileDescription
-                let key = windows::Win32::Foundation::PROPERTYKEY { fmtid: windows::core::GUID::from_u128(0x0cef7d53_fa64_11d1_a203_0000f81fedee), pid: 3 };
-                let v = store.GetValue(&key).ok()?;
-                let s = PropVariantToStringAlloc(&v).ok()?;
-                let out = s.to_string().ok();
-                windows::Win32::System::Com::CoTaskMemFree(Some(s.0 as *const _));
-                out
-            })
-            .filter(|s| !s.trim().is_empty())
+        SHGetPropertyStoreFromParsingName::<_, _, IPropertyStore>(
+            windows::core::PCWSTR(w.as_ptr()),
+            None,
+            GPS_DEFAULT,
+        )
+        .ok()
+        .and_then(|store| {
+            // System.FileDescription
+            let key = windows::Win32::Foundation::PROPERTYKEY {
+                fmtid: windows::core::GUID::from_u128(0x0cef7d53_fa64_11d1_a203_0000f81fedee),
+                pid: 3,
+            };
+            let v = store.GetValue(&key).ok()?;
+            let s = PropVariantToStringAlloc(&v).ok()?;
+            let out = s.to_string().ok();
+            windows::Win32::System::Com::CoTaskMemFree(Some(s.0 as *const _));
+            out
+        })
+        .filter(|s| !s.trim().is_empty())
     }
 }
 
@@ -303,7 +368,10 @@ pub struct KnownNames {
 /// Asks the shell thread for the names of an app: the display name of a packaged app (`packaged`, its AppUserModelID) and the
 /// description of a classic program (`exe`). Read-only; blocks up to a few seconds: a worker thread only.
 pub fn known_names(packaged: Option<&str>, exe: Option<&std::path::Path>) -> KnownNames {
-    let (packaged, exe) = (packaged.map(str::to_string), exe.map(std::path::Path::to_path_buf));
+    let (packaged, exe) = (
+        packaged.map(str::to_string),
+        exe.map(std::path::Path::to_path_buf),
+    );
     crate::sta::call(std::time::Duration::from_secs(5), move || KnownNames {
         display: packaged.as_deref().and_then(super::pins::packaged_name),
         description: exe.as_deref().and_then(file_description),
@@ -323,7 +391,10 @@ mod name_tests {
 
     #[test]
     fn only_a_packaged_apps_id_is_asked_for_a_display_name() {
-        assert_eq!(packaged_id(Some("Microsoft.Paint_8wekyb3d8bbwe!App")), Some("Microsoft.Paint_8wekyb3d8bbwe!App"));
+        assert_eq!(
+            packaged_id(Some("Microsoft.Paint_8wekyb3d8bbwe!App")),
+            Some("Microsoft.Paint_8wekyb3d8bbwe!App")
+        );
         assert_eq!(packaged_id(Some("Microsoft.VisualStudioCode")), None);
         assert_eq!(packaged_id(None), None);
     }
@@ -341,9 +412,21 @@ mod tests {
 
     #[test]
     fn a_minimised_window_whose_restore_was_refused_is_switched_to_the_alt_tab_way() {
-        assert_eq!(way(true, false), Way::AltTab, "a program that runs as administrator refuses our restore");
-        assert_eq!(way(true, true), Way::Front, "the restore was taken: the usual calls follow");
-        assert_eq!(way(false, false), Way::Front, "not minimised: nothing was asked, nothing was refused");
+        assert_eq!(
+            way(true, false),
+            Way::AltTab,
+            "a program that runs as administrator refuses our restore"
+        );
+        assert_eq!(
+            way(true, true),
+            Way::Front,
+            "the restore was taken: the usual calls follow"
+        );
+        assert_eq!(
+            way(false, false),
+            Way::Front,
+            "not minimised: nothing was asked, nothing was refused"
+        );
         assert_eq!(way(false, true), Way::Front);
     }
 
@@ -359,11 +442,15 @@ mod tests {
     /// Read-only: names come from the file's version information and the shell.
     #[test]
     fn names_of_programs_and_apps() {
-        let n = friendly_name(&IconSource::File(PathBuf::from(r"C:\Windows\explorer.exe"))).unwrap();
+        let n =
+            friendly_name(&IconSource::File(PathBuf::from(r"C:\Windows\explorer.exe"))).unwrap();
         assert!(!n.is_empty());
         eprintln!("explorer.exe is called {n:?}");
         assert_eq!(friendly_name(&IconSource::Window(5)), None);
-        assert_eq!(friendly_name(&IconSource::Shell("shell:RecycleBinFolder".into())), None);
+        assert_eq!(
+            friendly_name(&IconSource::Shell("shell:RecycleBinFolder".into())),
+            None
+        );
     }
 }
 
@@ -375,8 +462,15 @@ mod open_files_tests {
     #[test]
     fn dropped_files_follow_the_programs_own_arguments_each_in_quotes() {
         let files = [PathBuf::from(r"C:\My Files\a.txt"), PathBuf::from(r"D:\")];
-        assert_eq!(quote_all(&files), r#""C:\My Files\a.txt" "D:\\""#, "a root's backslash is doubled before the quote");
-        assert_eq!(after("--profile work", &quote_all(&files[..1])), r#"--profile work "C:\My Files\a.txt""#);
+        assert_eq!(
+            quote_all(&files),
+            r#""C:\My Files\a.txt" "D:\\""#,
+            "a root's backslash is doubled before the quote"
+        );
+        assert_eq!(
+            after("--profile work", &quote_all(&files[..1])),
+            r#"--profile work "C:\My Files\a.txt""#
+        );
         assert_eq!(after("  ", r#""x""#), r#""x""#);
     }
 }

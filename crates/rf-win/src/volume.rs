@@ -3,10 +3,14 @@
 use std::path::{Path, PathBuf};
 
 use windows::Win32::Foundation::HWND;
-use windows::Win32::Storage::FileSystem::{GetDiskFreeSpaceExW, GetDriveTypeW, GetVolumeInformationW};
+use windows::Win32::Storage::FileSystem::{
+    GetDiskFreeSpaceExW, GetDriveTypeW, GetVolumeInformationW,
+};
 use windows::Win32::System::Com::CoTaskMemFree;
 use windows::Win32::UI::Shell::Common::ITEMIDLIST;
-use windows::Win32::UI::Shell::{CMF_NORMAL, CMINVOKECOMMANDINFO, IContextMenu, IShellFolder, SHBindToParent, SHParseDisplayName};
+use windows::Win32::UI::Shell::{
+    CMF_NORMAL, CMINVOKECOMMANDINFO, IContextMenu, IShellFolder, SHBindToParent, SHParseDisplayName,
+};
 use windows::Win32::UI::WindowsAndMessaging::{CreatePopupMenu, DestroyMenu, SW_SHOWNORMAL};
 use windows::core::{PCSTR, PCWSTR, s};
 
@@ -57,12 +61,20 @@ pub fn volume_info(root: &Path) -> anyhow::Result<VolumeInfo> {
     let mut fs = [0u16; 261];
     let mut serial = 0u32;
     let has_vol = unsafe {
-        GetVolumeInformationW(PCWSTR(w.as_ptr()), Some(&mut label), Some(&mut serial), None, None, Some(&mut fs))
+        GetVolumeInformationW(
+            PCWSTR(w.as_ptr()),
+            Some(&mut label),
+            Some(&mut serial),
+            None,
+            None,
+            Some(&mut fs),
+        )
     };
     let (mut free, mut total) = (0u64, 0u64);
     if has_vol.is_ok() {
         unsafe {
-            let _ = GetDiskFreeSpaceExW(PCWSTR(w.as_ptr()), Some(&mut free), Some(&mut total), None);
+            let _ =
+                GetDiskFreeSpaceExW(PCWSTR(w.as_ptr()), Some(&mut free), Some(&mut total), None);
         }
     } else if drive_type != "Optik Sürücü (CD/DVD)" {
         has_vol?; // media-less optical drives are reported with empty details instead of failing
@@ -99,20 +111,28 @@ pub fn set_label(root: &Path, label: &str) -> std::io::Result<()> {
         r.push('\\');
     }
     let (wr, wl) = (crate::wide::wide(&r), crate::wide::wide(label));
-    let label = if label.is_empty() { windows::core::PCWSTR::null() } else { windows::core::PCWSTR(wl.as_ptr()) };
-    unsafe { SetVolumeLabelW(windows::core::PCWSTR(wr.as_ptr()), label) }.map_err(|e| std::io::Error::from_raw_os_error(e.code().0 & 0xffff))
+    let label = if label.is_empty() {
+        windows::core::PCWSTR::null()
+    } else {
+        windows::core::PCWSTR(wl.as_ptr())
+    };
+    unsafe { SetVolumeLabelW(windows::core::PCWSTR(wr.as_ptr()), label) }
+        .map_err(|e| std::io::Error::from_raw_os_error(e.code().0 & 0xffff))
 }
 
 /// BitLocker's state of a drive as the shell gives it (`System.Volume.BitLockerProtection`): 6 is "locked". Read without
 /// administrator rights, from the same property Explorer draws its lock from. `None` when the shell has no value.
 pub fn bitlocker_state(letter: char) -> Option<u32> {
     use windows::Win32::System::Com::StructuredStorage::PropVariantToUInt32;
-    use windows::Win32::UI::Shell::PropertiesSystem::{GPS_DEFAULT, IPropertyStore, PSGetPropertyKeyFromName, SHGetPropertyStoreFromParsingName};
+    use windows::Win32::UI::Shell::PropertiesSystem::{
+        GPS_DEFAULT, IPropertyStore, PSGetPropertyKeyFromName, SHGetPropertyStoreFromParsingName,
+    };
     use windows::core::w;
     ensure_com();
     let root = wide(&format!("{letter}:\\"));
     unsafe {
-        let store: IPropertyStore = SHGetPropertyStoreFromParsingName(PCWSTR(root.as_ptr()), None, GPS_DEFAULT).ok()?;
+        let store: IPropertyStore =
+            SHGetPropertyStoreFromParsingName(PCWSTR(root.as_ptr()), None, GPS_DEFAULT).ok()?;
         let mut key = Default::default();
         PSGetPropertyKeyFromName(w!("System.Volume.BitLockerProtection"), &mut key).ok()?;
         let v = store.GetValue(&key).ok()?;
@@ -128,8 +148,13 @@ pub fn bitlocker_locked(letter: char) -> bool {
 /// Windows' own "enter the password to unlock this drive" window (bdeunlock.exe, what Explorer opens for a locked drive); returns
 /// once it is closed, unlocked or not. Blocking: call it off the UI thread.
 pub fn bitlocker_unlock_prompt(letter: char) -> std::io::Result<()> {
-    let system = std::env::var_os("SystemRoot").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
-    std::process::Command::new(system.join("System32").join("bdeunlock.exe")).arg(format!("{letter}:")).status().map(|_| ())
+    let system = std::env::var_os("SystemRoot")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
+    std::process::Command::new(system.join("System32").join("bdeunlock.exe"))
+        .arg(format!("{letter}:"))
+        .status()
+        .map(|_| ())
 }
 
 /// The removable drives that hold a volume now (a USB stick, a card in a reader, an external hard disk or SSD): letter and label,
@@ -151,7 +176,9 @@ pub fn removable_drives() -> Vec<(char, String)> {
             if t != 2 && !(t == 3 && crate::drives::external_bus(letter)) {
                 return None;
             }
-            volume_info(Path::new(&root)).ok().map(|v| (letter, v.label))
+            volume_info(Path::new(&root))
+                .ok()
+                .map(|v| (letter, v.label))
         })
         .collect()
 }
@@ -170,11 +197,18 @@ pub fn may_eject(drive_type: u32, external: bool) -> bool {
 /// Fails when files are still open on the drive.
 pub fn eject(drive_letter: char) -> anyhow::Result<()> {
     let letter = drive_letter.to_ascii_uppercase();
-    anyhow::ensure!(letter.is_ascii_uppercase(), crate::tr::tr("Geçersiz sürücü harfi"));
+    anyhow::ensure!(
+        letter.is_ascii_uppercase(),
+        crate::tr::tr("Geçersiz sürücü harfi")
+    );
     let root = format!("{letter}:\\");
     let rw = wide(&root);
     let t = unsafe { GetDriveTypeW(PCWSTR(rw.as_ptr())) };
-    anyhow::ensure!(may_eject(t, t == 3 && crate::drives::external_bus(letter)), crate::tr::tr("{letter}: sürücüsü çıkarılabilir değil").replace("{letter}", &letter.to_string()));
+    anyhow::ensure!(
+        may_eject(t, t == 3 && crate::drives::external_bus(letter)),
+        crate::tr::tr("{letter}: sürücüsü çıkarılabilir değil")
+            .replace("{letter}", &letter.to_string())
+    );
     // an external hard disk or SSD: asked of the device manager, which says who refuses; the shell's verb below answered for such
     // a disk with a box of its own and nothing a program can read (see `device_eject`)
     if t == 3 {
@@ -188,7 +222,8 @@ pub fn eject(drive_letter: char) -> anyhow::Result<()> {
         let pidl = Pidl(pidl);
         let mut child: *mut ITEMIDLIST = std::ptr::null_mut();
         let parent: IShellFolder = SHBindToParent(pidl.0, Some(&mut child))?;
-        let cm: IContextMenu = parent.GetUIObjectOf(HWND::default(), &[child as *const ITEMIDLIST], None)?;
+        let cm: IContextMenu =
+            parent.GetUIObjectOf(HWND::default(), &[child as *const ITEMIDLIST], None)?;
         let menu = CreatePopupMenu()?;
         let res = (|| -> anyhow::Result<()> {
             cm.QueryContextMenu(menu, 0, 1, 0x7FFF, CMF_NORMAL).ok()?;
@@ -226,9 +261,15 @@ mod tests {
     fn an_external_disk_may_be_ejected_and_an_internal_one_may_not() {
         assert!(may_eject(2, false), "a USB stick, a card");
         assert!(may_eject(5, false), "a disc drive");
-        assert!(may_eject(3, true), "an external hard disk: fixed, on an outside bus (issue 622)");
+        assert!(
+            may_eject(3, true),
+            "an external hard disk: fixed, on an outside bus (issue 622)"
+        );
         assert!(!may_eject(3, false), "an internal disk");
-        assert!(!may_eject(4, false) && !may_eject(4, true), "a network drive");
+        assert!(
+            !may_eject(4, false) && !may_eject(4, true),
+            "a network drive"
+        );
         assert!(!may_eject(0, true) && !may_eject(1, true));
     }
 
@@ -239,7 +280,10 @@ mod tests {
         for (letter, _) in removable_drives() {
             let rw = wide(&format!("{letter}:\\"));
             let t = unsafe { GetDriveTypeW(PCWSTR(rw.as_ptr())) };
-            assert!(may_eject(t, t == 3 && crate::drives::external_bus(letter)), "{letter}: is offered but eject refuses it");
+            assert!(
+                may_eject(t, t == 3 && crate::drives::external_bus(letter)),
+                "{letter}: is offered but eject refuses it"
+            );
             assert_ne!(letter, 'C', "the system disk is offered for removal");
         }
     }

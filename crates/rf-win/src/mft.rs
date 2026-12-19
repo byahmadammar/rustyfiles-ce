@@ -482,7 +482,12 @@ pub fn read_volume(volume: &str, cancel: &std::sync::atomic::AtomicBool) -> std:
     let cluster = b.bytes_per_cluster as u64;
     // records beyond the table's size are not records yet
     let total = (mft.size / rs as u64) as usize;
-    let mut t = Table { entries: vec![Entry::default(); total], links: Vec::with_capacity(total + total / 8), pool: String::with_capacity(total * 12), dir_security: Vec::new() };
+    let mut t = Table {
+        entries: vec![Entry::default(); total],
+        links: Vec::with_capacity(total + total / 8),
+        pool: String::with_capacity(total * 12),
+        dir_security: Vec::new(),
+    };
     // The disk reads the next piece while the one before is parsed, and a piece is parsed on every core: one thread doing both took
     // 9 s for a C: drive of 5.4 million records, the disk alone can read the table in about two.
     const CHUNK: usize = 16 << 20;
@@ -531,14 +536,18 @@ pub fn read_volume(volume: &str, cancel: &std::sync::atomic::AtomicBool) -> std:
                 .enumerate()
                 .filter_map(|(i, rec)| {
                     let n = first + i;
-                    (n < total && fixup(rec, sector)).then(|| parse_record(rec, n as u64)).flatten()
+                    (n < total && fixup(rec, sector))
+                        .then(|| parse_record(rec, n as u64))
+                        .flatten()
                 })
                 .collect();
             for r in records {
                 t.add(r);
             }
         }
-        reader.join().unwrap_or_else(|e| std::panic::resume_unwind(e))
+        reader
+            .join()
+            .unwrap_or_else(|e| std::panic::resume_unwind(e))
     })?;
     Ok(t)
 }

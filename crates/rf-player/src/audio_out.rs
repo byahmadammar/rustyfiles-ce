@@ -28,7 +28,14 @@ pub struct NullSink {
 
 impl NullSink {
     pub fn new(rate: u32, channels: u16) -> NullSink {
-        NullSink { rate, channels, written: 0, base: 0, since: None, manual: 0 }
+        NullSink {
+            rate,
+            channels,
+            written: 0,
+            base: 0,
+            since: None,
+            manual: 0,
+        }
     }
 
     /// Testler için: saati elle ilerletir.
@@ -37,7 +44,9 @@ impl NullSink {
     }
 
     fn realtime(&self) -> u64 {
-        let run = self.since.map_or(0, |t| (t.elapsed().as_secs_f64() * self.rate as f64) as u64);
+        let run = self
+            .since
+            .map_or(0, |t| (t.elapsed().as_secs_f64() * self.rate as f64) as u64);
         (self.base + run).min(self.written)
     }
 }
@@ -96,10 +105,14 @@ mod wasapi {
     use super::AudioSink;
     use anyhow::Context;
     use windows::Win32::Media::Audio::{
-        AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM, AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY, IAudioClient,
-        IAudioClock, IAudioRenderClient, IMMDeviceEnumerator, MMDeviceEnumerator, WAVEFORMATEX, WAVEFORMATEXTENSIBLE, eConsole, eRender,
+        AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM,
+        AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY, IAudioClient, IAudioClock, IAudioRenderClient,
+        IMMDeviceEnumerator, MMDeviceEnumerator, WAVEFORMATEX, WAVEFORMATEXTENSIBLE, eConsole,
+        eRender,
     };
-    use windows::Win32::System::Com::{CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree};
+    use windows::Win32::System::Com::{
+        CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree,
+    };
 
     const WAVE_FORMAT_IEEE_FLOAT: u16 = 3;
     /// Arabellek süresi (100 ns birimi): 100 ms.
@@ -127,9 +140,13 @@ mod wasapi {
     pub fn wasapi_sink() -> anyhow::Result<Box<dyn AudioSink>> {
         unsafe {
             let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
-            let en: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).context("MMDeviceEnumerator")?;
-            let dev = en.GetDefaultAudioEndpoint(eRender, eConsole).context("default audio endpoint")?;
-            let mut client: IAudioClient = dev.Activate(CLSCTX_ALL, None).context("IAudioClient")?;
+            let en: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)
+                .context("MMDeviceEnumerator")?;
+            let dev = en
+                .GetDefaultAudioEndpoint(eRender, eConsole)
+                .context("default audio endpoint")?;
+            let mut client: IAudioClient =
+                dev.Activate(CLSCTX_ALL, None).context("IAudioClient")?;
             let mix = client.GetMixFormat()?;
             let wf = *mix;
             let rate = wf.nSamplesPerSec;
@@ -138,7 +155,9 @@ mod wasapi {
             // channel mask. A plain WAVEFORMATEX with more than two channels has none, and some devices refuse it with "the parameter
             // is incorrect" (issue 660: a headset whose mix is 7.1 played nothing). Then plain float with conversion, then stereo.
             let float_mix = wf.wBitsPerSample == 32
-                && (wf.wFormatTag == WAVE_FORMAT_IEEE_FLOAT || (wf.wFormatTag == 0xFFFE && (*(mix as *const WAVEFORMATEXTENSIBLE)).SubFormat.data1 == 3));
+                && (wf.wFormatTag == WAVE_FORMAT_IEEE_FLOAT
+                    || (wf.wFormatTag == 0xFFFE
+                        && (*(mix as *const WAVEFORMATEXTENSIBLE)).SubFormat.data1 == 3));
             let plain = |ch: u16| WAVEFORMATEX {
                 wFormatTag: WAVE_FORMAT_IEEE_FLOAT,
                 nChannels: ch,
@@ -148,20 +167,42 @@ mod wasapi {
                 wBitsPerSample: 32,
                 cbSize: 0,
             };
-            let convert = AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY;
+            let convert =
+                AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY;
             let mut result = if float_mix {
                 client.Initialize(AUDCLNT_SHAREMODE_SHARED, 0, BUFFER_HNS, 0, mix, None)
             } else {
-                client.Initialize(AUDCLNT_SHAREMODE_SHARED, convert, BUFFER_HNS, 0, &plain(channels), None)
+                client.Initialize(
+                    AUDCLNT_SHAREMODE_SHARED,
+                    convert,
+                    BUFFER_HNS,
+                    0,
+                    &plain(channels),
+                    None,
+                )
             };
             if result.is_err() && float_mix {
                 client = dev.Activate(CLSCTX_ALL, None).context("IAudioClient")?;
-                result = client.Initialize(AUDCLNT_SHAREMODE_SHARED, convert, BUFFER_HNS, 0, &plain(channels), None);
+                result = client.Initialize(
+                    AUDCLNT_SHAREMODE_SHARED,
+                    convert,
+                    BUFFER_HNS,
+                    0,
+                    &plain(channels),
+                    None,
+                );
             }
             if result.is_err() && channels > 2 {
                 client = dev.Activate(CLSCTX_ALL, None).context("IAudioClient")?;
                 channels = 2;
-                result = client.Initialize(AUDCLNT_SHAREMODE_SHARED, convert, BUFFER_HNS, 0, &plain(2), None);
+                result = client.Initialize(
+                    AUDCLNT_SHAREMODE_SHARED,
+                    convert,
+                    BUFFER_HNS,
+                    0,
+                    &plain(2),
+                    None,
+                );
             }
             CoTaskMemFree(Some(mix as *const _));
             result?;
@@ -211,7 +252,9 @@ mod wasapi {
                 return 0;
             }
             unsafe {
-                let Ok(ptr) = self.render.GetBuffer(n as u32) else { return 0 };
+                let Ok(ptr) = self.render.GetBuffer(n as u32) else {
+                    return 0;
+                };
                 let out = std::slice::from_raw_parts_mut(ptr as *mut f32, n * ch);
                 for (o, i) in out.iter_mut().zip(interleaved) {
                     *o = i * self.volume;

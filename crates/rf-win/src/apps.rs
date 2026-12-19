@@ -5,7 +5,10 @@
 
 use std::path::{Path, PathBuf};
 use windows::Win32::System::Com::CoTaskMemFree;
-use windows::Win32::UI::Shell::{BHID_EnumItems, IEnumShellItems, IShellItem, SHCreateItemFromParsingName, SIGDN, SIGDN_NORMALDISPLAY, SIGDN_PARENTRELATIVEPARSING};
+use windows::Win32::UI::Shell::{
+    BHID_EnumItems, IEnumShellItems, IShellItem, SHCreateItemFromParsingName, SIGDN,
+    SIGDN_NORMALDISPLAY, SIGDN_PARENTRELATIVEPARSING,
+};
 use windows::core::PCWSTR;
 
 use crate::shell::ensure_com;
@@ -30,7 +33,11 @@ impl App {
 
 /// What the shell takes for the entry of id `id` (see [`App::parsing`]): also where its icon is drawn from.
 pub fn parsing_of(id: &str) -> String {
-    if is_link_file(id) { id.to_string() } else { format!("{APPS_FOLDER}\\{id}") }
+    if is_link_file(id) {
+        id.to_string()
+    } else {
+        format!("{APPS_FOLDER}\\{id}")
+    }
 }
 
 /// Whether an entry's id is a shortcut file of the Start menu (an entry the AppsFolder does not list yet), not an AppsFolder id.
@@ -42,12 +49,17 @@ fn is_link_file(id: &str) -> bool {
 /// The Start menu's shortcuts (`(name, file)`) under `roots`, three folders deep.
 fn start_menu_shortcuts(roots: &[PathBuf]) -> Vec<(String, PathBuf)> {
     fn walk(dir: &Path, depth: u32, out: &mut Vec<(String, PathBuf)>) {
-        let Ok(rd) = std::fs::read_dir(dir) else { return };
+        let Ok(rd) = std::fs::read_dir(dir) else {
+            return;
+        };
         for e in rd.flatten() {
             let p = e.path();
             match e.file_type() {
                 Ok(t) if t.is_dir() && depth > 0 => walk(&p, depth - 1, out),
-                Ok(t) if t.is_file() && p.extension().is_some_and(|x| x.eq_ignore_ascii_case("lnk")) => {
+                Ok(t)
+                    if t.is_file()
+                        && p.extension().is_some_and(|x| x.eq_ignore_ascii_case("lnk")) =>
+                {
                     if let Some(stem) = p.file_stem() {
                         out.push((stem.to_string_lossy().into_owned(), p));
                     }
@@ -65,11 +77,16 @@ fn start_menu_shortcuts(roots: &[PathBuf]) -> Vec<(String, PathBuf)> {
 
 /// The shortcuts that "All apps" does not list, by name. Pure.
 fn not_listed(apps: &[App], shortcuts: Vec<(String, PathBuf)>) -> Vec<(String, PathBuf)> {
-    let names: std::collections::HashSet<String> = apps.iter().map(|a| a.name.trim().to_lowercase()).collect();
+    let names: std::collections::HashSet<String> =
+        apps.iter().map(|a| a.name.trim().to_lowercase()).collect();
     let mut seen = std::collections::HashSet::new();
     shortcuts
         .into_iter()
-        .filter(|(name, _)| !name.trim().is_empty() && !is_uninstaller(name) && !names.contains(&name.trim().to_lowercase()))
+        .filter(|(name, _)| {
+            !name.trim().is_empty()
+                && !is_uninstaller(name)
+                && !names.contains(&name.trim().to_lowercase())
+        })
         .filter(|(name, _)| seen.insert(name.trim().to_lowercase()))
         .collect()
 }
@@ -80,11 +97,19 @@ fn not_listed(apps: &[App], shortcuts: Vec<(String, PathBuf)>) -> Vec<(String, P
 /// HyperTask's entries made at 02:27 were still missing from it minutes later (2026-12-16), so a program installed in shell mode
 /// was never found by Start's search. A shortcut to a document or web page is left out, as in [`list`].
 fn unlisted_shortcuts(apps: &[App]) -> Vec<App> {
-    not_listed(apps, start_menu_shortcuts(&crate::apps_direct::start_menu_roots()))
-        .into_iter()
-        .filter(|(_, link)| crate::shortcut::resolve(link).is_ok_and(|i| !is_document(&i.target.to_string_lossy())))
-        .map(|(name, link)| App { name, id: link.to_string_lossy().into_owned() })
-        .collect()
+    not_listed(
+        apps,
+        start_menu_shortcuts(&crate::apps_direct::start_menu_roots()),
+    )
+    .into_iter()
+    .filter(|(_, link)| {
+        crate::shortcut::resolve(link).is_ok_and(|i| !is_document(&i.target.to_string_lossy()))
+    })
+    .map(|(name, link)| App {
+        name,
+        id: link.to_string_lossy().into_owned(),
+    })
+    .collect()
 }
 
 fn display(item: &IShellItem, sigdn: SIGDN) -> Option<String> {
@@ -100,7 +125,12 @@ fn display(item: &IShellItem, sigdn: SIGDN) -> Option<String> {
 /// web page), not something to start.
 fn is_document(id: &str) -> bool {
     let l = id.to_ascii_lowercase();
-    [".url", ".chm", ".pdf", ".txt", ".html", ".htm", ".rtf", ".doc", ".docx", ".hlp", ".ini", ".log"].iter().any(|e| l.ends_with(e))
+    [
+        ".url", ".chm", ".pdf", ".txt", ".html", ".htm", ".rtf", ".doc", ".docx", ".hlp", ".ini",
+        ".log",
+    ]
+    .iter()
+    .any(|e| l.ends_with(e))
         || l.starts_with("http://")
         || l.starts_with("https://")
 }
@@ -108,11 +138,15 @@ fn is_document(id: &str) -> bool {
 /// An "Uninstall X" shortcut: nothing to start from a search.
 fn is_uninstaller(name: &str) -> bool {
     let l = name.to_lowercase();
-    l.starts_with("uninstall") || l.contains("kaldır") || l.ends_with(" uninstall") || l.ends_with(" uninstaller")
+    l.starts_with("uninstall")
+        || l.contains("kaldır")
+        || l.ends_with(" uninstall")
+        || l.ends_with(" uninstaller")
 }
 
 fn is_autogenerated(id: &str) -> bool {
-    id.get(..24).is_some_and(|p| p.eq_ignore_ascii_case("microsoft.autogenerated."))
+    id.get(..24)
+        .is_some_and(|p| p.eq_ignore_ascii_case("microsoft.autogenerated."))
 }
 
 /// Sort apps by display name and merge entries that resolve to the same application.
@@ -123,11 +157,17 @@ fn sort_and_deduplicate(apps: &mut Vec<App>) {
     let mut start = 0;
     while start < sorted.len() {
         let name = sorted[start].name.to_lowercase();
-        let end = sorted[start..].iter().position(|a| a.name.to_lowercase() != name).map_or(sorted.len(), |n| start + n);
+        let end = sorted[start..]
+            .iter()
+            .position(|a| a.name.to_lowercase() != name)
+            .map_or(sorted.len(), |n| start + n);
         let group = &sorted[start..end];
         if group.len() == 1 {
             out.push(group[0].clone());
-        } else if group.iter().all(|a| a.id.eq_ignore_ascii_case(&group[0].id)) {
+        } else if group
+            .iter()
+            .all(|a| a.id.eq_ignore_ascii_case(&group[0].id))
+        {
             out.push(group[0].clone());
         } else {
             let mut unique: Vec<(String, App, (bool, bool, bool))> = Vec::new();
@@ -159,13 +199,28 @@ fn app_identity(app: &App) -> (String, Option<PathBuf>, Option<String>) {
     let args = crate::apps_direct::arguments_of(&parsing);
     if let Some(target) = target.as_deref() {
         if let Some(id) = package_app_id_for_target(target) {
-            return (format!("aumid:{}", id.to_lowercase()), Some(target.to_path_buf()), args);
+            return (
+                format!("aumid:{}", id.to_lowercase()),
+                Some(target.to_path_buf()),
+                args,
+            );
         }
-        if let Some(args) = args.as_deref().and_then(|args| args_without_app_id(args, &app.id)) {
+        if let Some(args) = args
+            .as_deref()
+            .and_then(|args| args_without_app_id(args, &app.id))
+        {
             let path = target.to_string_lossy().replace('/', "\\").to_lowercase();
-            return (format!("launch:{path}|{args}"), Some(target.to_path_buf()), Some(args));
+            return (
+                format!("launch:{path}|{args}"),
+                Some(target.to_path_buf()),
+                Some(args),
+            );
         }
-        return (format!("id:{}", app.id.to_lowercase()), Some(target.to_path_buf()), args);
+        return (
+            format!("id:{}", app.id.to_lowercase()),
+            Some(target.to_path_buf()),
+            args,
+        );
     }
     (format!("id:{}", app.id.to_lowercase()), None, args)
 }
@@ -176,30 +231,47 @@ fn args_without_app_id(args: &str, id: &str) -> Option<String> {
     if !is_guid(&id) {
         return None;
     }
-    args.char_indices().filter(|(start, _)| *start + id.len() <= args.len()).find_map(|(start, _)| {
-        if !args.get(start..start + id.len())?.eq_ignore_ascii_case(&id) {
-            return None;
-        }
-        let end = start + id.len();
-        let boundary = |at: usize| args.as_bytes().get(at).map_or(true, |b| b.is_ascii_whitespace() || *b == b'"');
-        if (start > 0 && !boundary(start - 1)) || !boundary(end) {
-            return None;
-        }
-        let mut normalized = args.to_string();
-        normalized.replace_range(start..end, "");
-        Some(normalized.trim().to_string())
-    })
+    args.char_indices()
+        .filter(|(start, _)| *start + id.len() <= args.len())
+        .find_map(|(start, _)| {
+            if !args.get(start..start + id.len())?.eq_ignore_ascii_case(&id) {
+                return None;
+            }
+            let end = start + id.len();
+            let boundary = |at: usize| {
+                args.as_bytes()
+                    .get(at)
+                    .map_or(true, |b| b.is_ascii_whitespace() || *b == b'"')
+            };
+            if (start > 0 && !boundary(start - 1)) || !boundary(end) {
+                return None;
+            }
+            let mut normalized = args.to_string();
+            normalized.replace_range(start..end, "");
+            Some(normalized.trim().to_string())
+        })
 }
 
 /// Return whether a string has the standard 36-character GUID form.
 fn is_guid(id: &str) -> bool {
-    id.len() == 36 && id.bytes().enumerate().all(|(i, b)| if [8, 13, 18, 23].contains(&i) { b == b'-' } else { b.is_ascii_hexdigit() })
+    id.len() == 36
+        && id.bytes().enumerate().all(|(i, b)| {
+            if [8, 13, 18, 23].contains(&i) {
+                b == b'-'
+            } else {
+                b.is_ascii_hexdigit()
+            }
+        })
 }
 
 /// Convert a package full name to its package family name.
 fn package_family(full_name: &str) -> Option<String> {
     let parts: Vec<_> = full_name.split('_').collect();
-    if parts.len() != 5 || parts[0].is_empty() || parts[4].is_empty() || !parts[1].bytes().all(|b| b.is_ascii_digit() || b == b'.') {
+    if parts.len() != 5
+        || parts[0].is_empty()
+        || parts[4].is_empty()
+        || !parts[1].bytes().all(|b| b.is_ascii_digit() || b == b'.')
+    {
         return None;
     }
     Some(format!("{}_{}", parts[0], parts[4]))
@@ -214,7 +286,12 @@ fn package_app_id_for_target(target: &Path) -> Option<String> {
         }
         Some((root.to_path_buf(), root.file_name()?.to_str()?.to_string()))
     })?;
-    let relative = target.strip_prefix(&root).ok()?.to_string_lossy().replace('/', "\\").to_lowercase();
+    let relative = target
+        .strip_prefix(&root)
+        .ok()?
+        .to_string_lossy()
+        .replace('/', "\\")
+        .to_lowercase();
     let xml = std::fs::read_to_string(root.join("AppxManifest.xml")).ok()?;
     package_app_id(&full_name, &relative, &xml)
 }
@@ -223,15 +300,27 @@ fn package_app_id_for_target(target: &Path) -> Option<String> {
 fn package_app_id(full_name: &str, relative: &str, xml: &str) -> Option<String> {
     let family = package_family(full_name)?;
     let doc = roxmltree::Document::parse(&xml).ok()?;
-    let app_id = doc.descendants().find(|n| {
-        n.is_element() && n.tag_name().name() == "Application" && n.attribute("Executable").is_some_and(|exe| exe.replace('/', "\\").eq_ignore_ascii_case(&relative))
-    })?.attribute("Id")?;
+    let app_id = doc
+        .descendants()
+        .find(|n| {
+            n.is_element()
+                && n.tag_name().name() == "Application"
+                && n.attribute("Executable")
+                    .is_some_and(|exe| exe.replace('/', "\\").eq_ignore_ascii_case(&relative))
+        })?
+        .attribute("Id")?;
     Some(format!("{family}!{app_id}"))
 }
 
 /// Keep one entry per identity, preferring the one with the better icon metadata.
-fn keep_best(unique: &mut Vec<(String, App, (bool, bool, bool))>, identity: String, app: App, preference: (bool, bool, bool)) {
-    if let Some((_, kept, kept_preference)) = unique.iter_mut().find(|(key, _, _)| *key == identity) {
+fn keep_best(
+    unique: &mut Vec<(String, App, (bool, bool, bool))>,
+    identity: String,
+    app: App,
+    preference: (bool, bool, bool),
+) {
+    if let Some((_, kept, kept_preference)) = unique.iter_mut().find(|(key, _, _)| *key == identity)
+    {
         if preference > *kept_preference {
             *kept = app;
             *kept_preference = preference;
@@ -244,14 +333,19 @@ fn keep_best(unique: &mut Vec<(String, App, (bool, bool, bool))>, identity: Stri
 /// Rank an entry by explicit icon availability, package identity, and target availability.
 fn icon_preference(app: &App, target: Option<&Path>, args: Option<&str>) -> (bool, bool, bool) {
     let packaged = app.id.contains('!');
-    let Some((target, args)) = target.zip(args) else { return (false, packaged, false) };
+    let Some((target, args)) = target.zip(args) else {
+        return (false, packaged, false);
+    };
     let roots = crate::apps_direct::start_menu_roots();
     let link = crate::apps_direct::find_shortcut_in(&roots, &app.name, &|path| {
         crate::shortcut::resolve(path).is_ok_and(|info| {
-            crate::apps_direct::same_target(&info.target, target) && info.args.trim().eq_ignore_ascii_case(args.trim())
+            crate::apps_direct::same_target(&info.target, target)
+                && info.args.trim().eq_ignore_ascii_case(args.trim())
         })
     });
-    let icon_file = link.and_then(|path| crate::shortcut::resolve(&path).ok()).is_some_and(|info| !info.icon.is_empty() && Path::new(&info.icon).is_file());
+    let icon_file = link
+        .and_then(|path| crate::shortcut::resolve(&path).ok())
+        .is_some_and(|info| !info.icon.is_empty() && Path::new(&info.icon).is_file());
     (icon_file, packaged, target.is_file())
 }
 
@@ -267,7 +361,12 @@ pub fn list() -> anyhow::Result<Vec<App>> {
         let mut got = 0u32;
         let _ = unsafe { en.Next(&mut buf, Some(&mut got)) };
         for item in buf.iter().take(got as usize).flatten() {
-            let (Some(id), Some(name)) = (display(item, SIGDN_PARENTRELATIVEPARSING), display(item, SIGDN_NORMALDISPLAY)) else { continue };
+            let (Some(id), Some(name)) = (
+                display(item, SIGDN_PARENTRELATIVEPARSING),
+                display(item, SIGDN_NORMALDISPLAY),
+            ) else {
+                continue;
+            };
             if !is_document(&id) && !is_uninstaller(&name) && !name.trim().is_empty() {
                 apps.push(App { name, id });
             }
@@ -278,7 +377,10 @@ pub fn list() -> anyhow::Result<Vec<App>> {
     }
     let extra = unlisted_shortcuts(&apps);
     if !extra.is_empty() {
-        log::info!("apps: {} Start menu shortcut(s) not in All apps yet, listed from the folder", extra.len());
+        log::info!(
+            "apps: {} Start menu shortcut(s) not in All apps yet, listed from the folder",
+            extra.len()
+        );
         apps.extend(extra);
     }
     sort_and_deduplicate(&mut apps);
@@ -313,7 +415,10 @@ pub fn launch(app: &App) -> anyhow::Result<()> {
     };
     match launch_directly(app) {
         Ok(()) => {
-            log::info!("apps: the shell did not start {:?} ({first}); started directly", app.name);
+            log::info!(
+                "apps: the shell did not start {:?} ({first}); started directly",
+                app.name
+            );
             Ok(())
         }
         Err(second) => Err(anyhow::anyhow!("{first}; directly: {second}")),
@@ -327,19 +432,30 @@ pub enum Direct {
     /// AppUserModelID come along). See `apps_direct` for how it is found.
     Shortcut(std::path::PathBuf),
     /// The program the entry points at, with the arguments the entry carries and its own folder as the start folder.
-    File { path: std::path::PathBuf, args: String },
+    File {
+        path: std::path::PathBuf,
+        args: String,
+    },
     Packaged(String),
     Nothing,
 }
 
 /// The pure choice: the entry's shortcut wins (nothing is lost); else the program it names, with the arguments the entry carries;
 /// else an id of the form `family!app` is a packaged app.
-pub fn direct_way(id: &str, target: Option<std::path::PathBuf>, args: Option<String>, shortcut: Option<std::path::PathBuf>) -> Direct {
+pub fn direct_way(
+    id: &str,
+    target: Option<std::path::PathBuf>,
+    args: Option<String>,
+    shortcut: Option<std::path::PathBuf>,
+) -> Direct {
     if let Some(s) = shortcut.filter(|s| !s.as_os_str().is_empty()) {
         return Direct::Shortcut(s);
     }
     match target {
-        Some(t) if !t.as_os_str().is_empty() => Direct::File { path: t, args: args.unwrap_or_default() },
+        Some(t) if !t.as_os_str().is_empty() => Direct::File {
+            path: t,
+            args: args.unwrap_or_default(),
+        },
         _ if id.contains('!') => Direct::Packaged(id.to_string()),
         _ => Direct::Nothing,
     }
@@ -351,7 +467,9 @@ pub fn direct_way_of(app: &App) -> Direct {
     let parsing = app.parsing();
     let target = crate::dock::startapps::target_of(&parsing);
     let args = crate::apps_direct::arguments_of(&parsing);
-    let shortcut = target.as_deref().and_then(|t| crate::apps_direct::find_shortcut(&app.name, t));
+    let shortcut = target
+        .as_deref()
+        .and_then(|t| crate::apps_direct::find_shortcut(&app.name, t));
     direct_way(&app.id, target, args, shortcut)
 }
 
@@ -376,18 +494,44 @@ mod tests {
     #[test]
     fn a_start_menu_shortcut_all_apps_does_not_list_is_added_once() {
         use std::path::PathBuf;
-        let apps = vec![super::App { name: "Sunbird".into(), id: r"C:\x\sunbird.exe".into() }];
+        let apps = vec![super::App {
+            name: "Sunbird".into(),
+            id: r"C:\x\sunbird.exe".into(),
+        }];
         let found = vec![
             ("sunbird".to_string(), PathBuf::from(r"C:\sm\Sunbird.lnk")),
             ("inalterm".to_string(), PathBuf::from(r"C:\sm\inalterm.lnk")),
-            ("inalterm".to_string(), PathBuf::from(r"C:\all\inalterm.lnk")),
-            ("Uninstall Foo".to_string(), PathBuf::from(r"C:\sm\Uninstall Foo.lnk")),
+            (
+                "inalterm".to_string(),
+                PathBuf::from(r"C:\all\inalterm.lnk"),
+            ),
+            (
+                "Uninstall Foo".to_string(),
+                PathBuf::from(r"C:\sm\Uninstall Foo.lnk"),
+            ),
         ];
         let got = super::not_listed(&apps, found);
-        assert_eq!(got, vec![("inalterm".to_string(), PathBuf::from(r"C:\sm\inalterm.lnk"))]);
-        let app = super::App { name: "inalterm".into(), id: r"C:\sm\inalterm.lnk".into() };
-        assert_eq!(app.parsing(), r"C:\sm\inalterm.lnk", "started and drawn from the shortcut itself");
-        assert_eq!(super::App { name: "a".into(), id: "Microsoft.WindowsTerminal_8wekyb3d8bbwe!App".into() }.parsing(), r"shell:AppsFolder\Microsoft.WindowsTerminal_8wekyb3d8bbwe!App");
+        assert_eq!(
+            got,
+            vec![("inalterm".to_string(), PathBuf::from(r"C:\sm\inalterm.lnk"))]
+        );
+        let app = super::App {
+            name: "inalterm".into(),
+            id: r"C:\sm\inalterm.lnk".into(),
+        };
+        assert_eq!(
+            app.parsing(),
+            r"C:\sm\inalterm.lnk",
+            "started and drawn from the shortcut itself"
+        );
+        assert_eq!(
+            super::App {
+                name: "a".into(),
+                id: "Microsoft.WindowsTerminal_8wekyb3d8bbwe!App".into()
+            }
+            .parsing(),
+            r"shell:AppsFolder\Microsoft.WindowsTerminal_8wekyb3d8bbwe!App"
+        );
     }
 
     use super::*;
@@ -398,88 +542,219 @@ mod tests {
         let exe = || PathBuf::from(r"C:\Program Files\Notepad++\notepad++.exe");
         let id = r"{6D809377-6AF0-444B-8957-A3773F02200E}\Notepad++\notepad++.exe";
         // the entry's shortcut wins over its target: the start folder, the show state and the identity come with it
-        assert_eq!(direct_way(id, Some(exe()), Some("-multiInst".into()), Some(PathBuf::from(r"C:\x\Notepad++.lnk"))), Direct::Shortcut(PathBuf::from(r"C:\x\Notepad++.lnk")));
+        assert_eq!(
+            direct_way(
+                id,
+                Some(exe()),
+                Some("-multiInst".into()),
+                Some(PathBuf::from(r"C:\x\Notepad++.lnk"))
+            ),
+            Direct::Shortcut(PathBuf::from(r"C:\x\Notepad++.lnk"))
+        );
         // no shortcut found: the program, with the arguments the entry carries (a shortcut such as "pythonw.exe + a script")
-        assert_eq!(direct_way(id, Some(exe()), Some("-multiInst".into()), None), Direct::File { path: exe(), args: "-multiInst".into() });
-        assert_eq!(direct_way(id, Some(exe()), None, None), Direct::File { path: exe(), args: String::new() });
+        assert_eq!(
+            direct_way(id, Some(exe()), Some("-multiInst".into()), None),
+            Direct::File {
+                path: exe(),
+                args: "-multiInst".into()
+            }
+        );
+        assert_eq!(
+            direct_way(id, Some(exe()), None, None),
+            Direct::File {
+                path: exe(),
+                args: String::new()
+            }
+        );
         // an empty shortcut path is no shortcut
-        assert_eq!(direct_way(id, Some(exe()), None, Some(PathBuf::new())), Direct::File { path: exe(), args: String::new() });
+        assert_eq!(
+            direct_way(id, Some(exe()), None, Some(PathBuf::new())),
+            Direct::File {
+                path: exe(),
+                args: String::new()
+            }
+        );
         // a file the entry names wins over an id that looks packaged
-        assert_eq!(direct_way("Vendor.App!Main", Some(PathBuf::from(r"C:\x\a.exe")), None, None), Direct::File { path: PathBuf::from(r"C:\x\a.exe"), args: String::new() });
+        assert_eq!(
+            direct_way(
+                "Vendor.App!Main",
+                Some(PathBuf::from(r"C:\x\a.exe")),
+                None,
+                None
+            ),
+            Direct::File {
+                path: PathBuf::from(r"C:\x\a.exe"),
+                args: String::new()
+            }
+        );
         // a packaged app has no file: its activation
-        assert_eq!(direct_way("Microsoft.WindowsCalculator_8wekyb3d8bbwe!App", None, None, None), Direct::Packaged("Microsoft.WindowsCalculator_8wekyb3d8bbwe!App".into()));
-        assert_eq!(direct_way("Microsoft.WindowsCalculator_8wekyb3d8bbwe!App", Some(PathBuf::new()), None, None), Direct::Packaged("Microsoft.WindowsCalculator_8wekyb3d8bbwe!App".into()));
+        assert_eq!(
+            direct_way(
+                "Microsoft.WindowsCalculator_8wekyb3d8bbwe!App",
+                None,
+                None,
+                None
+            ),
+            Direct::Packaged("Microsoft.WindowsCalculator_8wekyb3d8bbwe!App".into())
+        );
+        assert_eq!(
+            direct_way(
+                "Microsoft.WindowsCalculator_8wekyb3d8bbwe!App",
+                Some(PathBuf::new()),
+                None,
+                None
+            ),
+            Direct::Packaged("Microsoft.WindowsCalculator_8wekyb3d8bbwe!App".into())
+        );
         // neither: nothing is guessed
-        assert_eq!(direct_way("Some.Classic.Id", None, None, None), Direct::Nothing);
+        assert_eq!(
+            direct_way("Some.Classic.Id", None, None, None),
+            Direct::Nothing
+        );
     }
 
     #[test]
     fn same_name_keeps_distinct_apps_but_merges_case_insensitive_ids() {
         let mut apps = vec![
-            App { name: "Map".into(), id: "Browser.WebApp!Map".into() },
-            App { name: "Map".into(), id: "Store.Map_8wekyb3d8bbwe!App".into() },
-            App { name: "map".into(), id: "browser.webapp!map".into() },
+            App {
+                name: "Map".into(),
+                id: "Browser.WebApp!Map".into(),
+            },
+            App {
+                name: "Map".into(),
+                id: "Store.Map_8wekyb3d8bbwe!App".into(),
+            },
+            App {
+                name: "map".into(),
+                id: "browser.webapp!map".into(),
+            },
         ];
         sort_and_deduplicate(&mut apps);
-        assert_eq!(apps.iter().map(|app| app.id.as_str()).collect::<Vec<_>>(), ["Browser.WebApp!Map", "Store.Map_8wekyb3d8bbwe!App"]);
+        assert_eq!(
+            apps.iter().map(|app| app.id.as_str()).collect::<Vec<_>>(),
+            ["Browser.WebApp!Map", "Store.Map_8wekyb3d8bbwe!App"]
+        );
     }
 
     #[test]
     fn same_name_drops_autogenerated_entries_when_real_app_exists() {
         let mut apps = vec![
-            App { name: "Microsoft Store".into(), id: "Microsoft.AutoGenerated.{AAAA-1111}".into() },
-            App { name: "Microsoft Store".into(), id: "Microsoft.WindowsStore_8wekyb3d8bbwe!App".into() },
-            App { name: "Legacy Tool".into(), id: "Microsoft.AutoGenerated.{BBBB-2222}".into() },
+            App {
+                name: "Microsoft Store".into(),
+                id: "Microsoft.AutoGenerated.{AAAA-1111}".into(),
+            },
+            App {
+                name: "Microsoft Store".into(),
+                id: "Microsoft.WindowsStore_8wekyb3d8bbwe!App".into(),
+            },
+            App {
+                name: "Legacy Tool".into(),
+                id: "Microsoft.AutoGenerated.{BBBB-2222}".into(),
+            },
         ];
         sort_and_deduplicate(&mut apps);
         assert_eq!(
-            apps.iter().map(|app| (app.name.as_str(), app.id.as_str())).collect::<Vec<_>>(),
+            apps.iter()
+                .map(|app| (app.name.as_str(), app.id.as_str()))
+                .collect::<Vec<_>>(),
             [
                 ("Legacy Tool", "Microsoft.AutoGenerated.{BBBB-2222}"),
-                ("Microsoft Store", "Microsoft.WindowsStore_8wekyb3d8bbwe!App"),
+                (
+                    "Microsoft Store",
+                    "Microsoft.WindowsStore_8wekyb3d8bbwe!App"
+                ),
             ]
         );
     }
 
     #[test]
     fn package_folder_names_map_to_package_family_names() {
-        assert_eq!(package_family("Sample.App_1.2.3.4_x64__publisherid").as_deref(), Some("Sample.App_publisherid"));
+        assert_eq!(
+            package_family("Sample.App_1.2.3.4_x64__publisherid").as_deref(),
+            Some("Sample.App_publisherid")
+        );
         assert_eq!(package_family("not-a-package-name"), None);
     }
 
     #[test]
     fn a_package_shortcut_resolves_to_its_manifest_app_id() {
         let manifest = r#"<Package><Applications><Application Id="Main" Executable="app/Main.exe" /><Application Id="Other" Executable="app/Other.exe" /></Applications></Package>"#;
-        assert_eq!(package_app_id("Sample.App_1.2.3.4_x64__publisherid", r"app\Main.exe", manifest).as_deref(), Some("Sample.App_publisherid!Main"));
-        assert_eq!(package_app_id("Sample.App_1.2.3.4_x64__publisherid", r"app\Missing.exe", manifest), None);
+        assert_eq!(
+            package_app_id(
+                "Sample.App_1.2.3.4_x64__publisherid",
+                r"app\Main.exe",
+                manifest
+            )
+            .as_deref(),
+            Some("Sample.App_publisherid!Main")
+        );
+        assert_eq!(
+            package_app_id(
+                "Sample.App_1.2.3.4_x64__publisherid",
+                r"app\Missing.exe",
+                manifest
+            ),
+            None
+        );
     }
 
     #[test]
     fn duplicate_identity_keeps_the_entry_with_the_better_icon() {
         let mut unique = Vec::new();
-        let stale = App { name: "Sample".into(), id: "old-id".into() };
-        let current = App { name: "Sample".into(), id: "new-id".into() };
-        keep_best(&mut unique, "launch:https://example.com".into(), stale, (false, false, true));
-        keep_best(&mut unique, "launch:https://example.com".into(), current.clone(), (true, false, true));
+        let stale = App {
+            name: "Sample".into(),
+            id: "old-id".into(),
+        };
+        let current = App {
+            name: "Sample".into(),
+            id: "new-id".into(),
+        };
+        keep_best(
+            &mut unique,
+            "launch:https://example.com".into(),
+            stale,
+            (false, false, true),
+        );
+        keep_best(
+            &mut unique,
+            "launch:https://example.com".into(),
+            current.clone(),
+            (true, false, true),
+        );
         assert_eq!(unique.len(), 1);
         assert_eq!(unique[0].1, current);
     }
 
     #[test]
     fn generated_ids_do_not_change_a_shortcuts_launch_identity() {
-        let a = args_without_app_id(r#""-generated-id" "426706fb-8f49-4b61-a4f8-98567c08d7a8" "-open" "https://example.com" "-profile" "C:\\Browser Profile""#, "426706fb-8f49-4b61-a4f8-98567c08d7a8");
-        let b = args_without_app_id(r#""-generated-id" "e0c0a11a-628a-4be0-88f4-3c251872dcf8" "-open" "https://example.com" "-profile" "C:\\Browser Profile""#, "e0c0a11a-628a-4be0-88f4-3c251872dcf8");
+        let a = args_without_app_id(
+            r#""-generated-id" "426706fb-8f49-4b61-a4f8-98567c08d7a8" "-open" "https://example.com" "-profile" "C:\\Browser Profile""#,
+            "426706fb-8f49-4b61-a4f8-98567c08d7a8",
+        );
+        let b = args_without_app_id(
+            r#""-generated-id" "e0c0a11a-628a-4be0-88f4-3c251872dcf8" "-open" "https://example.com" "-profile" "C:\\Browser Profile""#,
+            "e0c0a11a-628a-4be0-88f4-3c251872dcf8",
+        );
         assert_eq!(a, b);
         assert!(a.unwrap().contains("https://example.com"));
         assert!(!is_guid("not-an-id"));
-        assert_eq!(args_without_app_id(r#""-url" "https://example.com/Case" "426706fb-8f49-4b61-a4f8-98567c08d7a8""#, "426706fb-8f49-4b61-a4f8-98567c08d7a8").as_deref(), Some(r#""-url" "https://example.com/Case" """#));
+        assert_eq!(
+            args_without_app_id(
+                r#""-url" "https://example.com/Case" "426706fb-8f49-4b61-a4f8-98567c08d7a8""#,
+                "426706fb-8f49-4b61-a4f8-98567c08d7a8"
+            )
+            .as_deref(),
+            Some(r#""-url" "https://example.com/Case" """#)
+        );
     }
 
     #[test]
     fn the_run_dialog_appsfolder_entry_is_recognised() {
         assert!(is_run_dialog_app("Microsoft.Windows.Shell.RunDialog"));
         assert!(is_run_dialog_app("  microsoft.windows.shell.rundialog "));
-        assert!(!is_run_dialog_app("Microsoft.WindowsCalculator_8wekyb3d8bbwe!App"));
+        assert!(!is_run_dialog_app(
+            "Microsoft.WindowsCalculator_8wekyb3d8bbwe!App"
+        ));
         assert!(!is_run_dialog_app(""));
     }
 
@@ -487,8 +762,12 @@ mod tests {
     fn documents_are_not_apps() {
         assert!(is_document(r"C:\Program Files\X\readme.txt"));
         assert!(is_document("https://example.com"));
-        assert!(!is_document("Microsoft.WindowsCalculator_8wekyb3d8bbwe!App"));
-        assert!(!is_document(r"{6D809377-6AF0-444B-8957-A3773F02200E}\Notepad++\notepad++.exe"));
+        assert!(!is_document(
+            "Microsoft.WindowsCalculator_8wekyb3d8bbwe!App"
+        ));
+        assert!(!is_document(
+            r"{6D809377-6AF0-444B-8957-A3773F02200E}\Notepad++\notepad++.exe"
+        ));
         assert!(is_uninstaller("Uninstall Notepad++"));
         assert!(is_uninstaller("WinRAR'ı kaldır"));
         assert!(!is_uninstaller("Notepad++"));
@@ -505,4 +784,3 @@ mod tests {
         assert!(apps.iter().all(|a| !a.id.is_empty() && !a.name.is_empty()));
     }
 }
-

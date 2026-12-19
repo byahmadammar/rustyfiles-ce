@@ -41,7 +41,10 @@ pub fn generation() -> u64 {
 
 /// The entries, newest first.
 pub fn load() -> Vec<Entry> {
-    file().and_then(|f| std::fs::read(f).ok()).and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+    file()
+        .and_then(|f| std::fs::read(f).ok())
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_default()
 }
 
 fn save(list: &[Entry]) {
@@ -50,7 +53,10 @@ fn save(list: &[Entry]) {
         let _ = std::fs::create_dir_all(d);
     }
     let tmp = f.with_extension("json.tmp");
-    if serde_json::to_vec_pretty(list).ok().is_some_and(|b| std::fs::write(&tmp, b).is_ok()) {
+    if serde_json::to_vec_pretty(list)
+        .ok()
+        .is_some_and(|b| std::fs::write(&tmp, b).is_ok())
+    {
         let _ = std::fs::rename(&tmp, &f);
     }
     GENERATION.fetch_add(1, Ordering::Relaxed);
@@ -82,7 +88,9 @@ pub fn clear() {
 }
 
 pub fn now_ms() -> i64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64)
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as i64)
 }
 
 #[cfg(test)]
@@ -90,16 +98,33 @@ mod tests {
     use super::*;
 
     fn e(path: &str, at: i64) -> Entry {
-        Entry { name: path.into(), path: PathBuf::from(path), size: 1, source: String::new(), torrent: false, finished_ms: at }
+        Entry {
+            name: path.into(),
+            path: PathBuf::from(path),
+            size: 1,
+            source: String::new(),
+            torrent: false,
+            finished_ms: at,
+        }
     }
 
     #[test]
     fn the_newest_comes_first_and_a_file_is_listed_once() {
         let list = with_entry(with_entry(Vec::new(), e("a", 1)), e("b", 2));
-        assert_eq!(list.iter().map(|x| x.name.as_str()).collect::<Vec<_>>(), ["b", "a"]);
+        assert_eq!(
+            list.iter().map(|x| x.name.as_str()).collect::<Vec<_>>(),
+            ["b", "a"]
+        );
         let list = with_entry(list, e("a", 3));
-        assert_eq!(list.iter().map(|x| (x.name.as_str(), x.finished_ms)).collect::<Vec<_>>(), [("a", 3), ("b", 2)]);
-        let many = (0..MAX + 10).fold(Vec::new(), |l, i| with_entry(l, e(&i.to_string(), i as i64)));
+        assert_eq!(
+            list.iter()
+                .map(|x| (x.name.as_str(), x.finished_ms))
+                .collect::<Vec<_>>(),
+            [("a", 3), ("b", 2)]
+        );
+        let many = (0..MAX + 10).fold(Vec::new(), |l, i| {
+            with_entry(l, e(&i.to_string(), i as i64))
+        });
         assert_eq!(many.len(), MAX);
         assert_eq!(many[0].name, (MAX + 9).to_string());
     }

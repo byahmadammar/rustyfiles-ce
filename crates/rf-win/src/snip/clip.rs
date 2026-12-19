@@ -48,11 +48,17 @@ pub fn write(api: &mut dyn ClipApi, f: &Formats) -> Result<Written, String> {
     if !f.is_complete() {
         return Err("the picture could not be encoded".to_string());
     }
-    api.open().map_err(|e| format!("the clipboard could not be opened: {e}"))?;
+    api.open()
+        .map_err(|e| format!("the clipboard could not be opened: {e}"))?;
     let result = (|| {
-        api.empty().map_err(|e| format!("the clipboard could not be emptied: {e}"))?;
+        api.empty()
+            .map_err(|e| format!("the clipboard could not be emptied: {e}"))?;
         let mut failed = Vec::new();
-        for (format, bytes) in [(Format::Png, &f.png), (Format::DibV5, &f.dibv5), (Format::Dib, &f.dib)] {
+        for (format, bytes) in [
+            (Format::Png, &f.png),
+            (Format::DibV5, &f.dibv5),
+            (Format::Dib, &f.dib),
+        ] {
             if let Err(e) = api.set(format, bytes) {
                 log::warn!("snip: {format:?} was not put on the clipboard: {e}");
                 failed.push(format);
@@ -83,10 +89,27 @@ pub struct SystemClipboard {
 impl SystemClipboard {
     pub fn new() -> Result<SystemClipboard, String> {
         use windows::Win32::System::DataExchange::RegisterClipboardFormatW;
-        use windows::Win32::UI::WindowsAndMessaging::{CreateWindowExW, HWND_MESSAGE, WINDOW_EX_STYLE, WS_POPUP};
+        use windows::Win32::UI::WindowsAndMessaging::{
+            CreateWindowExW, HWND_MESSAGE, WINDOW_EX_STYLE, WS_POPUP,
+        };
         use windows::core::w;
-        let owner = unsafe { CreateWindowExW(WINDOW_EX_STYLE(0), w!("STATIC"), w!("rustyfiles-snip-clipboard"), WS_POPUP, 0, 0, 0, 0, Some(HWND_MESSAGE), None, None, None) }
-            .map_err(|e| format!("no owner window for the clipboard: {e}"))?;
+        let owner = unsafe {
+            CreateWindowExW(
+                WINDOW_EX_STYLE(0),
+                w!("STATIC"),
+                w!("rustyfiles-snip-clipboard"),
+                WS_POPUP,
+                0,
+                0,
+                0,
+                0,
+                Some(HWND_MESSAGE),
+                None,
+                None,
+                None,
+            )
+        }
+        .map_err(|e| format!("no owner window for the clipboard: {e}"))?;
         let png = unsafe { RegisterClipboardFormatW(w!("PNG")) };
         if png == 0 {
             unsafe {
@@ -94,7 +117,11 @@ impl SystemClipboard {
             }
             return Err("the PNG clipboard format could not be registered".to_string());
         }
-        Ok(SystemClipboard { owner, png, opened: false })
+        Ok(SystemClipboard {
+            owner,
+            png,
+            opened: false,
+        })
     }
 }
 
@@ -131,7 +158,9 @@ impl ClipApi for SystemClipboard {
     fn set(&mut self, format: Format, bytes: &[u8]) -> Result<(), String> {
         use windows::Win32::Foundation::{GlobalFree, HANDLE, HGLOBAL};
         use windows::Win32::System::DataExchange::SetClipboardData;
-        use windows::Win32::System::Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock};
+        use windows::Win32::System::Memory::{
+            GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock,
+        };
         const CF_DIB: u32 = 8;
         const CF_DIBV5: u32 = 17;
         let id = match format {
@@ -197,7 +226,11 @@ mod tests {
         }
         fn empty(&mut self) -> Result<(), String> {
             self.calls.push("empty".into());
-            if self.fail_empty { Err("denied".into()) } else { Ok(()) }
+            if self.fail_empty {
+                Err("denied".into())
+            } else {
+                Ok(())
+            }
         }
         fn set(&mut self, format: Format, bytes: &[u8]) -> Result<(), String> {
             self.calls.push(format!("set {format:?}"));
@@ -215,7 +248,11 @@ mod tests {
     }
 
     fn formats() -> Formats {
-        let f = Frame { width: 2, height: 2, bgra: (0..16).map(|i| i as u8 * 10).collect() };
+        let f = Frame {
+            width: 2,
+            height: 2,
+            bgra: (0..16).map(|i| i as u8 * 10).collect(),
+        };
         Formats::of(&f)
     }
 
@@ -224,7 +261,10 @@ mod tests {
         let mut api = Fake::default();
         let fm = formats();
         assert_eq!(write(&mut api, &fm), Ok(Written::All));
-        assert_eq!(api.calls, ["open", "empty", "set Png", "set DibV5", "set Dib", "close"]);
+        assert_eq!(
+            api.calls,
+            ["open", "empty", "set Png", "set DibV5", "set Dib", "close"]
+        );
         // each format got its own bytes, whole
         assert_eq!(api.stored[0], (Format::Png, fm.png.clone()));
         assert_eq!(api.stored[1], (Format::DibV5, fm.dibv5.clone()));
@@ -233,30 +273,52 @@ mod tests {
 
     #[test]
     fn a_clipboard_that_cannot_be_opened_is_an_error_before_anything_is_emptied() {
-        let mut api = Fake { fail_open: true, ..Default::default() };
+        let mut api = Fake {
+            fail_open: true,
+            ..Default::default()
+        };
         let e = write(&mut api, &formats()).unwrap_err();
-        assert!(e.contains("could not be opened") && e.contains("busy"), "{e}");
-        assert_eq!(api.calls, ["open"], "the old content was not touched, and there is nothing to close");
+        assert!(
+            e.contains("could not be opened") && e.contains("busy"),
+            "{e}"
+        );
+        assert_eq!(
+            api.calls,
+            ["open"],
+            "the old content was not touched, and there is nothing to close"
+        );
     }
 
     #[test]
     fn a_clipboard_that_cannot_be_emptied_is_closed_again() {
-        let mut api = Fake { fail_empty: true, ..Default::default() };
+        let mut api = Fake {
+            fail_empty: true,
+            ..Default::default()
+        };
         assert!(write(&mut api, &formats()).is_err());
         assert_eq!(api.calls, ["open", "empty", "close"]);
     }
 
     #[test]
     fn one_refused_format_leaves_the_others_and_says_which() {
-        let mut api = Fake { fail: vec![Format::Png], ..Default::default() };
-        assert_eq!(write(&mut api, &formats()), Ok(Written::Partly(vec![Format::Png])));
+        let mut api = Fake {
+            fail: vec![Format::Png],
+            ..Default::default()
+        };
+        assert_eq!(
+            write(&mut api, &formats()),
+            Ok(Written::Partly(vec![Format::Png]))
+        );
         assert_eq!(api.stored.len(), 2);
         assert_eq!(api.calls.last().map(String::as_str), Some("close"));
     }
 
     #[test]
     fn when_every_format_is_refused_it_is_an_error_and_the_clipboard_is_closed() {
-        let mut api = Fake { fail: vec![Format::Png, Format::DibV5, Format::Dib], ..Default::default() };
+        let mut api = Fake {
+            fail: vec![Format::Png, Format::DibV5, Format::Dib],
+            ..Default::default()
+        };
         assert!(write(&mut api, &formats()).is_err());
         assert_eq!(api.calls.last().map(String::as_str), Some("close"));
         assert!(!api.is_open);
@@ -266,7 +328,10 @@ mod tests {
     fn nothing_is_opened_for_a_picture_that_was_not_made() {
         let mut api = Fake::default();
         assert!(write(&mut api, &Formats::default()).is_err());
-        assert!(api.calls.is_empty(), "the clipboard is not touched for nothing");
+        assert!(
+            api.calls.is_empty(),
+            "the clipboard is not touched for nothing"
+        );
     }
 
     #[test]
@@ -274,6 +339,9 @@ mod tests {
         // (the needle is built at run time so that this test does not contain it)
         let src = include_str!("clip.rs");
         let tests = src.split("#[cfg(test)]").nth(1).unwrap_or_default();
-        assert!(!tests.contains(&["System", "Clipboard"].concat()), "a test uses the real clipboard");
+        assert!(
+            !tests.contains(&["System", "Clipboard"].concat()),
+            "a test uses the real clipboard"
+        );
     }
 }

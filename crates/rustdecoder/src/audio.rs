@@ -45,7 +45,11 @@ pub struct AudioBlock {
 
 enum Kind_ {
     Flac(Box<FlacDecoder>),
-    Pcm { bits: u16, float: bool, big_endian: bool },
+    Pcm {
+        bits: u16,
+        float: bool,
+        big_endian: bool,
+    },
     #[cfg(windows)]
     Mft(MftCodec, Box<AudioMft>),
 }
@@ -111,19 +115,34 @@ impl AudioDecoder {
         let mut file = File::open(path)?;
         let movie = crate::container::read(&mut file)?;
         let list = movie.audio_tracks();
-        let Some(choice) = Movie::default_audio_track(&list) else { return Ok(None) };
+        let Some(choice) = Movie::default_audio_track(&list) else {
+            return Ok(None);
+        };
         Self::open_choice(path, &movie, &list[choice]).map(Some)
     }
 
     /// Opens one entry of [`Movie::audio_tracks`] (`movie` read from `path`).
     pub fn open_choice(path: &Path, movie: &Movie, choice: &AudioTrack) -> Result<Self> {
-        let first = movie.tracks.get(*choice.members.first().ok_or(Error::Invalid("empty audio choice"))?).ok_or(Error::Invalid("audio choice"))?;
+        let first = movie
+            .tracks
+            .get(
+                *choice
+                    .members
+                    .first()
+                    .ok_or(Error::Invalid("empty audio choice"))?,
+            )
+            .ok_or(Error::Invalid("audio choice"))?;
         let mut d = Self::from_track(File::open(path)?, first.clone())?;
         if choice.members.len() > 1 {
             let mut members = Vec::new();
             for &m in &choice.members {
                 let t = movie.tracks.get(m).ok_or(Error::Invalid("audio choice"))?;
-                members.push(Member { dec: Self::from_track(File::open(path)?, t.clone())?, buf: Vec::new(), start: 0, ended: false });
+                members.push(Member {
+                    dec: Self::from_track(File::open(path)?, t.clone())?,
+                    buf: Vec::new(),
+                    start: 0,
+                    ended: false,
+                });
             }
             d.info.channels = members.len() as u16;
             d.group = Some(Box::new(Group { members }));
@@ -142,18 +161,32 @@ impl AudioDecoder {
         let channels = track.channels.max(1);
         let mut flac_channels = 0;
         let (kind, codec) = match &track.codec {
-            Codec::Pcm { bits, float, big_endian } => {
+            Codec::Pcm {
+                bits,
+                float,
+                big_endian,
+            } => {
                 if !matches!((*bits, *float), (8 | 16 | 24 | 32, false) | (32 | 64, true)) {
                     return Err(Error::Unsupported("PCM sample size"));
                 }
-                (Kind_::Pcm { bits: *bits, float: *float, big_endian: *big_endian }, "PCM")
+                (
+                    Kind_::Pcm {
+                        bits: *bits,
+                        float: *float,
+                        big_endian: *big_endian,
+                    },
+                    "PCM",
+                )
             }
             #[cfg(windows)]
             Codec::Aac { config } => Self::mft(MftCodec::Aac, config, &mut sample_rate, channels)?,
             #[cfg(windows)]
-            Codec::Opus { config } => Self::mft(MftCodec::Opus, config, &mut sample_rate, channels)?,
+            Codec::Opus { config } => {
+                Self::mft(MftCodec::Opus, config, &mut sample_rate, channels)?
+            }
             Codec::Flac { config } => {
-                let si = crate::flac::stream_info(config).ok_or(Error::Invalid("FLAC STREAMINFO"))?;
+                let si =
+                    crate::flac::stream_info(config).ok_or(Error::Invalid("FLAC STREAMINFO"))?;
                 sample_rate = si.sample_rate;
                 flac_channels = si.channels;
                 (Kind_::Flac(Box::new(FlacDecoder::new(si)?)), "FLAC")
@@ -161,14 +194,24 @@ impl AudioDecoder {
             #[cfg(windows)]
             Codec::Mp3 => Self::mft(MftCodec::Mp3, &[], &mut sample_rate, channels)?,
             #[cfg(windows)]
-            Codec::Other if track.fourcc == *b"mp2 " => Self::mft(MftCodec::Mp2, &[], &mut sample_rate, channels)?,
+            Codec::Other if track.fourcc == *b"mp2 " => {
+                Self::mft(MftCodec::Mp2, &[], &mut sample_rate, channels)?
+            }
             #[cfg(windows)]
             Codec::Ac3 { config } => Self::mft(MftCodec::Ac3, config, &mut sample_rate, channels)?,
             #[cfg(windows)]
-            Codec::Eac3 { config } => Self::mft(MftCodec::Eac3, config, &mut sample_rate, channels)?,
+            Codec::Eac3 { config } => {
+                Self::mft(MftCodec::Eac3, config, &mut sample_rate, channels)?
+            }
             #[cfg(windows)]
-            Codec::Vorbis { config } => Self::mft(MftCodec::Vorbis, config, &mut sample_rate, channels)?,
-            _ => return Err(Error::Unsupported("audio codec other than PCM, AAC, Opus, FLAC, MP3, AC-3, E-AC-3 and Vorbis")),
+            Codec::Vorbis { config } => {
+                Self::mft(MftCodec::Vorbis, config, &mut sample_rate, channels)?
+            }
+            _ => {
+                return Err(Error::Unsupported(
+                    "audio codec other than PCM, AAC, Opus, FLAC, MP3, AC-3, E-AC-3 and Vorbis",
+                ));
+            }
         };
         if sample_rate == 0 {
             return Err(Error::Invalid("audio sample rate"));
@@ -184,18 +227,28 @@ impl AudioDecoder {
             match (&kind, last) {
                 // an AES3 element's size is not its sample count: the step to the one before is
                 (Kind_::Pcm { .. }, Some(l)) if track.fourcc == crate::mp4::AES3 => {
-                    let step = track.samples.len().checked_sub(2).map_or(0, |i| l.pts - track.samples[i].pts);
+                    let step = track
+                        .samples
+                        .len()
+                        .checked_sub(2)
+                        .map_or(0, |i| l.pts - track.samples[i].pts);
                     (l.pts.max(0) + step) as f64 / track.timescale.max(1) as f64
                 }
                 (Kind_::Pcm { bits, .. }, Some(l)) => {
                     let fb = (*bits as u64 / 8) * channels as u64;
-                    (l.pts.max(0) as f64 + (l.size as u64 / fb.max(1)) as f64) / track.timescale.max(1) as f64
+                    (l.pts.max(0) as f64 + (l.size as u64 / fb.max(1)) as f64)
+                        / track.timescale.max(1) as f64
                 }
                 (_, Some(l)) => track.seconds(l.pts) + 1024.0 / sample_rate as f64,
                 _ => 0.0,
             }
         };
-        let info = AudioInfo { sample_rate, channels, codec, duration };
+        let info = AudioInfo {
+            sample_rate,
+            channels,
+            codec,
+            duration,
+        };
         let mut d = AudioDecoder {
             group: None,
             file,
@@ -219,7 +272,12 @@ impl AudioDecoder {
     }
 
     #[cfg(windows)]
-    fn mft(codec: MftCodec, config: &[u8], rate: &mut u32, channels: u16) -> Result<(Kind_, &'static str)> {
+    fn mft(
+        codec: MftCodec,
+        config: &[u8],
+        rate: &mut u32,
+        channels: u16,
+    ) -> Result<(Kind_, &'static str)> {
         let m = AudioMft::new(codec, config, *rate, channels)?;
         *rate = m.rate;
         Ok((Kind_::Mft(codec, Box::new(m)), codec.name()))
@@ -244,7 +302,9 @@ impl AudioDecoder {
         let mut buf = Vec::new();
         self.track.read_sample(&mut self.file, 0, &mut buf).ok()?;
         let first = opus_packet_frames(&buf)?;
-        self.track.read_sample(&mut self.file, n - 1, &mut buf).ok()?;
+        self.track
+            .read_sample(&mut self.file, n - 1, &mut buf)
+            .ok()?;
         let last = opus_packet_frames(&buf)?;
         let rate = self.info.sample_rate as i128;
         let delay = (self.track.codec_delay_ns as i128 * rate + 500_000_000) / 1_000_000_000;
@@ -262,7 +322,10 @@ impl AudioDecoder {
 
     /// Time of the first sample in seconds (before trimming to 0 for AAC this is negative).
     pub fn first_pts(&self) -> f64 {
-        self.track.samples.first().map_or(0.0, |s| self.track.seconds(s.pts))
+        self.track
+            .samples
+            .first()
+            .map_or(0.0, |s| self.track.seconds(s.pts))
     }
 
     /// Moves to time `t` seconds: the next block starts at the frame at `t` (or at the first
@@ -283,7 +346,11 @@ impl AudioDecoder {
         let ts = self.track.timescale.max(1) as f64;
         let target = (t * ts).floor() as i64;
         // last packet whose time is not after the target
-        let idx = self.track.samples.partition_point(|s| s.pts <= target).saturating_sub(1);
+        let idx = self
+            .track
+            .samples
+            .partition_point(|s| s.pts <= target)
+            .saturating_sub(1);
         self.next = match self.kind {
             Kind_::Pcm { .. } | Kind_::Flac(_) => idx,
             #[cfg(windows)]
@@ -330,20 +397,37 @@ impl AudioDecoder {
             let n = n - cut;
             let samples = self.pending[from * ch..(from + n) * ch].to_vec();
             self.pending_off = from + n;
-            return Ok(Some(AudioBlock { pts: (start + cut as i64) as f64 / self.info.sample_rate as f64, samples }));
+            return Ok(Some(AudioBlock {
+                pts: (start + cut as i64) as f64 / self.info.sample_rate as f64,
+                samples,
+            }));
         }
     }
 
     /// The next block of a group: up to [`BLOCK_FRAMES`] frames of all members, interleaved.
     fn group_block(&mut self) -> Result<Option<AudioBlock>> {
-        let Some(g) = &mut self.group else { return Ok(None) };
+        let Some(g) = &mut self.group else {
+            return Ok(None);
+        };
         for m in &mut g.members {
             m.fill()?;
         }
-        let Some(at) = g.members.iter().filter(|m| !m.buf.is_empty()).map(|m| m.start).min() else { return Ok(None) };
+        let Some(at) = g
+            .members
+            .iter()
+            .filter(|m| !m.buf.is_empty())
+            .map(|m| m.start)
+            .min()
+        else {
+            return Ok(None);
+        };
         let mut n = BLOCK_FRAMES;
         for m in g.members.iter().filter(|m| !m.buf.is_empty()) {
-            n = n.min(if m.start > at { (m.start - at) as usize } else { m.buf.len() });
+            n = n.min(if m.start > at {
+                (m.start - at) as usize
+            } else {
+                m.buf.len()
+            });
         }
         let ch = g.members.len();
         let mut samples = vec![0.0f32; n * ch];
@@ -357,7 +441,10 @@ impl AudioDecoder {
             m.buf.drain(..n);
             m.start += n as i64;
         }
-        Ok(Some(AudioBlock { pts: at as f64 / self.info.sample_rate as f64, samples }))
+        Ok(Some(AudioBlock {
+            pts: at as f64 / self.info.sample_rate as f64,
+            samples,
+        }))
     }
 
     /// Everything from the current position as one vector, with the time of its first frame.
@@ -378,15 +465,26 @@ impl AudioDecoder {
         let rate = self.info.sample_rate as i128;
         let ts = self.track.timescale.max(1) as i128;
         match &mut self.kind {
-            Kind_::Pcm { bits, float, big_endian } => {
-                let Some(s) = self.track.samples.get(self.next).copied() else { return Ok(false) };
-                self.track.read_sample(&mut self.file, self.next, &mut self.buf)?;
+            Kind_::Pcm {
+                bits,
+                float,
+                big_endian,
+            } => {
+                let Some(s) = self.track.samples.get(self.next).copied() else {
+                    return Ok(false);
+                };
+                self.track
+                    .read_sample(&mut self.file, self.next, &mut self.buf)?;
                 self.next += 1;
                 let derived = ((s.pts as i128 * rate + ts / 2).div_euclid(ts)) as i64;
                 // blocks follow each other; a time rounded to the container's tick (1 ms in
                 // Matroska) must not open a gap or an overlap
                 let slack = (rate / ts) as i64 + 1;
-                self.pending_start = if self.cursor_set && (derived - self.cursor).abs() <= slack { self.cursor } else { derived };
+                self.pending_start = if self.cursor_set && (derived - self.cursor).abs() <= slack {
+                    self.cursor
+                } else {
+                    derived
+                };
                 self.cursor_set = true;
                 convert_pcm(&self.buf, *bits, *float, *big_endian, &mut self.pending);
                 let ch = self.info.channels as usize;
@@ -395,12 +493,19 @@ impl AudioDecoder {
                 Ok(true)
             }
             Kind_::Flac(f) => {
-                let Some(s) = self.track.samples.get(self.next).copied() else { return Ok(false) };
-                self.track.read_sample(&mut self.file, self.next, &mut self.buf)?;
+                let Some(s) = self.track.samples.get(self.next).copied() else {
+                    return Ok(false);
+                };
+                self.track
+                    .read_sample(&mut self.file, self.next, &mut self.buf)?;
                 self.next += 1;
                 let derived = ((s.pts as i128 * rate + ts / 2).div_euclid(ts)) as i64;
                 let slack = (rate / ts) as i64 + 1;
-                self.pending_start = if self.cursor_set && (derived - self.cursor).abs() <= slack { self.cursor } else { derived };
+                self.pending_start = if self.cursor_set && (derived - self.cursor).abs() <= slack {
+                    self.cursor
+                } else {
+                    derived
+                };
                 self.cursor_set = true;
                 let n = f.decode(&self.buf, &mut self.pending)?;
                 self.cursor = self.pending_start + n as i64;
@@ -422,19 +527,24 @@ impl AudioDecoder {
                     self.drained = true;
                     continue;
                 };
-                self.track.read_sample(&mut self.file, self.next, &mut self.buf)?;
+                self.track
+                    .read_sample(&mut self.file, self.next, &mut self.buf)?;
                 if !self.cursor_set {
                     self.cursor = ((s.pts as i128 * rate + ts / 2).div_euclid(ts)) as i64;
                     if self.next == 0 && self.track.codec_delay_ns > 0 {
                         // Matroska: the first packet starts CodecDelay before 0, exactly
-                        self.cursor = -((self.track.codec_delay_ns as i128 * rate + 500_000_000) / 1_000_000_000) as i64;
+                        self.cursor = -((self.track.codec_delay_ns as i128 * rate + 500_000_000)
+                            / 1_000_000_000) as i64;
                     }
                     self.cursor_set = true;
                 }
                 // time and duration in 100 ns; the duration is the gap to the next packet
                 let tick = |v: i64| (v as i128 * 10_000_000 / ts) as i64;
                 let at = self.next;
-                let dur = match (self.track.samples.get(at + 1), at.checked_sub(1).and_then(|p| self.track.samples.get(p))) {
+                let dur = match (
+                    self.track.samples.get(at + 1),
+                    at.checked_sub(1).and_then(|p| self.track.samples.get(p)),
+                ) {
                     (Some(n), _) => n.pts - s.pts,
                     (None, Some(p)) => s.pts - p.pts,
                     _ => 0,
@@ -469,25 +579,45 @@ pub fn convert_pcm(b: &[u8], bits: u16, float: bool, big: bool, out: &mut Vec<f3
     match (bits, float) {
         (8, false) => out.extend(b.iter().map(|&x| x as i8 as f32 / 128.0)),
         (16, false) => out.extend(b.chunks_exact(2).map(|c| {
-            let v = if big { i16::from_be_bytes([c[0], c[1]]) } else { i16::from_le_bytes([c[0], c[1]]) };
+            let v = if big {
+                i16::from_be_bytes([c[0], c[1]])
+            } else {
+                i16::from_le_bytes([c[0], c[1]])
+            };
             v as f32 / 32768.0
         })),
         (24, false) => out.extend(b.chunks_exact(3).map(|c| {
-            let v = if big { (c[0] as i32) << 16 | (c[1] as i32) << 8 | c[2] as i32 } else { (c[2] as i32) << 16 | (c[1] as i32) << 8 | c[0] as i32 };
+            let v = if big {
+                (c[0] as i32) << 16 | (c[1] as i32) << 8 | c[2] as i32
+            } else {
+                (c[2] as i32) << 16 | (c[1] as i32) << 8 | c[0] as i32
+            };
             ((v << 8) >> 8) as f32 / 8_388_608.0
         })),
         (32, false) => out.extend(b.chunks_exact(4).map(|c| {
             let a = [c[0], c[1], c[2], c[3]];
-            let v = if big { i32::from_be_bytes(a) } else { i32::from_le_bytes(a) };
+            let v = if big {
+                i32::from_be_bytes(a)
+            } else {
+                i32::from_le_bytes(a)
+            };
             (v as f64 / 2_147_483_648.0) as f32
         })),
         (32, true) => out.extend(b.chunks_exact(4).map(|c| {
             let a = [c[0], c[1], c[2], c[3]];
-            if big { f32::from_be_bytes(a) } else { f32::from_le_bytes(a) }
+            if big {
+                f32::from_be_bytes(a)
+            } else {
+                f32::from_le_bytes(a)
+            }
         })),
         (64, true) => out.extend(b.chunks_exact(8).map(|c| {
             let a: [u8; 8] = c.try_into().unwrap();
-            (if big { f64::from_be_bytes(a) } else { f64::from_le_bytes(a) }) as f32
+            (if big {
+                f64::from_be_bytes(a)
+            } else {
+                f64::from_le_bytes(a)
+            }) as f32
         })),
         _ => {}
     }
@@ -536,23 +666,44 @@ impl MftCodec {
     /// Said when no decoder for the codec is installed.
     pub fn missing(self) -> &'static str {
         match self {
-            MftCodec::Aac => "AAC audio: no decoder installed (the AAC decoder of Windows is missing)",
-            MftCodec::Opus => "Opus audio: no decoder installed (Windows 10 1809 and later have one)",
+            MftCodec::Aac => {
+                "AAC audio: no decoder installed (the AAC decoder of Windows is missing)"
+            }
+            MftCodec::Opus => {
+                "Opus audio: no decoder installed (Windows 10 1809 and later have one)"
+            }
             MftCodec::Mp3 => "MP3 audio: no decoder installed",
             MftCodec::Mp2 => "MP2 audio: no decoder installed",
-            MftCodec::Ac3 => "AC-3 audio: no decoder installed (Windows has only a passthrough converter, no Dolby Digital decoder)",
-            MftCodec::Eac3 => "E-AC-3 audio: no decoder installed (Windows has only a passthrough converter, no Dolby Digital Plus decoder)",
-            MftCodec::Vorbis => "Vorbis audio: no decoder installed (the Web Media Extensions add one)",
+            MftCodec::Ac3 => {
+                "AC-3 audio: no decoder installed (Windows has only a passthrough converter, no Dolby Digital decoder)"
+            }
+            MftCodec::Eac3 => {
+                "E-AC-3 audio: no decoder installed (Windows has only a passthrough converter, no Dolby Digital Plus decoder)"
+            }
+            MftCodec::Vorbis => {
+                "Vorbis audio: no decoder installed (the Web Media Extensions add one)"
+            }
         }
     }
 
-    const ALL: [MftCodec; 7] = [MftCodec::Aac, MftCodec::Opus, MftCodec::Mp3, MftCodec::Mp2, MftCodec::Ac3, MftCodec::Eac3, MftCodec::Vorbis];
+    const ALL: [MftCodec; 7] = [
+        MftCodec::Aac,
+        MftCodec::Opus,
+        MftCodec::Mp3,
+        MftCodec::Mp2,
+        MftCodec::Ac3,
+        MftCodec::Eac3,
+        MftCodec::Vorbis,
+    ];
 }
 
 /// For each codec, the audio decoders this machine offers (their friendly names).
 #[cfg(windows)]
 pub fn installed_decoders() -> Vec<(&'static str, Vec<String>)> {
-    MftCodec::ALL.iter().map(|c| (c.name(), mft::installed(*c))).collect()
+    MftCodec::ALL
+        .iter()
+        .map(|c| (c.name(), mft::installed(*c)))
+        .collect()
 }
 
 #[cfg(windows)]
@@ -584,7 +735,9 @@ mod mft {
     fn startup() -> bool {
         START.call_once(|| unsafe {
             use windows::Win32::Foundation::FreeLibrary;
-            use windows::Win32::System::LibraryLoader::{LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW};
+            use windows::Win32::System::LibraryLoader::{
+                LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW,
+            };
             let mut all_present = true;
             for dll in [
                 windows::core::w!("mfplat.dll"),
@@ -629,13 +782,28 @@ mod mft {
         if !startup() {
             return Vec::new();
         }
-        let input = MFT_REGISTER_TYPE_INFO { guidMajorType: MFMediaType_Audio, guidSubtype: subtype(c) };
+        let input = MFT_REGISTER_TYPE_INFO {
+            guidMajorType: MFMediaType_Audio,
+            guidSubtype: subtype(c),
+        };
         let mut list: *mut Option<IMFActivate> = std::ptr::null_mut();
         let mut n = 0u32;
-        let flags = MFT_ENUM_FLAG(MFT_ENUM_FLAG_SYNCMFT.0 | MFT_ENUM_FLAG_LOCALMFT.0 | MFT_ENUM_FLAG_SORTANDFILTER.0);
+        let flags = MFT_ENUM_FLAG(
+            MFT_ENUM_FLAG_SYNCMFT.0 | MFT_ENUM_FLAG_LOCALMFT.0 | MFT_ENUM_FLAG_SORTANDFILTER.0,
+        );
         let mut out = Vec::new();
         unsafe {
-            if MFTEnumEx(MFT_CATEGORY_AUDIO_DECODER, flags, Some(&input), None, &mut list, &mut n).is_ok() && !list.is_null() {
+            if MFTEnumEx(
+                MFT_CATEGORY_AUDIO_DECODER,
+                flags,
+                Some(&input),
+                None,
+                &mut list,
+                &mut n,
+            )
+            .is_ok()
+                && !list.is_null()
+            {
                 for i in 0..n as usize {
                     // take ownership of each element so it is released
                     if let Some(a) = std::ptr::read(list.add(i)) {
@@ -652,7 +820,10 @@ mod mft {
         unsafe {
             let mut p = windows::core::PWSTR::null();
             let mut len = 0u32;
-            if a.GetAllocatedString(&MFT_FRIENDLY_NAME_Attribute, &mut p, &mut len).is_ok() && !p.is_null() {
+            if a.GetAllocatedString(&MFT_FRIENDLY_NAME_Attribute, &mut p, &mut len)
+                .is_ok()
+                && !p.is_null()
+            {
                 let s = String::from_utf16_lossy(std::slice::from_raw_parts(p.0, len as usize));
                 CoTaskMemFree(Some(p.0 as *const _));
                 s
@@ -669,7 +840,11 @@ mod mft {
                 startup();
                 CoCreateInstance(&CLSID_AAC_DEC, None, CLSCTX_INPROC_SERVER)
             };
-            return if t.is_ok() { vec!["AAC Decoder MFT".into()] } else { Vec::new() };
+            return if t.is_ok() {
+                vec!["AAC Decoder MFT".into()]
+            } else {
+                Vec::new()
+            };
         }
         activates(c).iter().map(friendly_name).collect()
     }
@@ -750,10 +925,13 @@ mod mft {
             offers
                 .iter()
                 .filter(|o| !same || o.3 == Some(channels))
-                .fold(None::<&(IMFMediaType, u32, bool, Option<u32>)>, |b, o| match b {
-                    Some(b) if b.2 || (!o.2 && o.1 <= b.1) => Some(b),
-                    _ => Some(o),
-                })
+                .fold(
+                    None::<&(IMFMediaType, u32, bool, Option<u32>)>,
+                    |b, o| match b {
+                        Some(b) if b.2 || (!o.2 && o.1 <= b.1) => Some(b),
+                        _ => Some(o),
+                    },
+                )
                 .map(|o| (o.0.clone(), o.1, o.2))
         };
         best(true).or_else(|| best(false))
@@ -783,7 +961,9 @@ mod mft {
             startup();
             let mut cands: Vec<(IMFTransform, String)> = Vec::new();
             if codec == MftCodec::Aac {
-                if let Ok(t) = unsafe { CoCreateInstance::<_, IMFTransform>(&CLSID_AAC_DEC, None, CLSCTX_INPROC_SERVER) } {
+                if let Ok(t) = unsafe {
+                    CoCreateInstance::<_, IMFTransform>(&CLSID_AAC_DEC, None, CLSCTX_INPROC_SERVER)
+                } {
                     cands.push((t, "AAC Decoder MFT".into()));
                 }
             } else {
@@ -806,7 +986,14 @@ mod mft {
             Err(last.unwrap_or(Error::Unsupported(codec.missing())))
         }
 
-        fn start(t: IMFTransform, name: String, codec: MftCodec, config: &[u8], rate: u32, channels: u16) -> Result<Self> {
+        fn start(
+            t: IMFTransform,
+            name: String,
+            codec: MftCodec,
+            config: &[u8],
+            rate: u32,
+            channels: u16,
+        ) -> Result<Self> {
             let bits = 16u32;
             unsafe {
                 let e = |w: &'static str| move |e| gpu_err(w, e);
@@ -814,19 +1001,28 @@ mod mft {
                 let mut last_err = None;
                 for user in user_data_variants(codec, config) {
                     let ty = MFCreateMediaType().map_err(e("media type"))?;
-                    ty.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Audio).map_err(e("major"))?;
-                    ty.SetGUID(&MF_MT_SUBTYPE, &subtype(codec)).map_err(e("subtype"))?;
-                    ty.SetUINT32(&MF_MT_AUDIO_SAMPLES_PER_SECOND, rate).map_err(e("rate"))?;
-                    ty.SetUINT32(&MF_MT_AUDIO_NUM_CHANNELS, channels as u32).map_err(e("channels"))?;
-                    ty.SetUINT32(&MF_MT_AUDIO_BITS_PER_SAMPLE, bits).map_err(e("bits"))?;
+                    ty.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Audio)
+                        .map_err(e("major"))?;
+                    ty.SetGUID(&MF_MT_SUBTYPE, &subtype(codec))
+                        .map_err(e("subtype"))?;
+                    ty.SetUINT32(&MF_MT_AUDIO_SAMPLES_PER_SECOND, rate)
+                        .map_err(e("rate"))?;
+                    ty.SetUINT32(&MF_MT_AUDIO_NUM_CHANNELS, channels as u32)
+                        .map_err(e("channels"))?;
+                    ty.SetUINT32(&MF_MT_AUDIO_BITS_PER_SAMPLE, bits)
+                        .map_err(e("bits"))?;
                     if codec == MftCodec::Aac {
-                        ty.SetUINT32(&MF_MT_AAC_PAYLOAD_TYPE, 0).map_err(e("payload"))?;
-                        ty.SetUINT32(&MF_MT_AAC_AUDIO_PROFILE_LEVEL_INDICATION, 0x29).map_err(e("profile"))?;
+                        ty.SetUINT32(&MF_MT_AAC_PAYLOAD_TYPE, 0)
+                            .map_err(e("payload"))?;
+                        ty.SetUINT32(&MF_MT_AAC_AUDIO_PROFILE_LEVEL_INDICATION, 0x29)
+                            .map_err(e("profile"))?;
                     } else {
-                        ty.SetUINT32(&MF_MT_AUDIO_BLOCK_ALIGNMENT, 1).map_err(e("alignment"))?;
+                        ty.SetUINT32(&MF_MT_AUDIO_BLOCK_ALIGNMENT, 1)
+                            .map_err(e("alignment"))?;
                     }
                     if !user.is_empty() {
-                        ty.SetBlob(&MF_MT_USER_DATA, &user).map_err(e("user data"))?;
+                        ty.SetBlob(&MF_MT_USER_DATA, &user)
+                            .map_err(e("user data"))?;
                     }
                     match t.SetInputType(0, &ty, 0) {
                         Ok(()) => {
@@ -837,39 +1033,61 @@ mod mft {
                     }
                 }
                 if !set {
-                    return Err(gpu_err(&format!("{} input type ({name})", codec.name()), last_err.unwrap()));
+                    return Err(gpu_err(
+                        &format!("{} input type ({name})", codec.name()),
+                        last_err.unwrap(),
+                    ));
                 }
-                let (o, obits, float) = pick_output(&t, channels as u32).ok_or(Error::Unsupported(codec.missing()))?;
+                let (o, obits, float) =
+                    pick_output(&t, channels as u32).ok_or(Error::Unsupported(codec.missing()))?;
                 t.SetOutputType(0, &o, 0).map_err(e("output type"))?;
                 let out_rate = o.GetUINT32(&MF_MT_AUDIO_SAMPLES_PER_SECOND).unwrap_or(rate);
-                let out_ch = o.GetUINT32(&MF_MT_AUDIO_NUM_CHANNELS).unwrap_or(channels as u32);
-                t.ProcessMessage(MFT_MESSAGE_NOTIFY_BEGIN_STREAMING, 0).map_err(e("begin"))?;
-                t.ProcessMessage(MFT_MESSAGE_NOTIFY_START_OF_STREAM, 0).map_err(e("start"))?;
+                let out_ch = o
+                    .GetUINT32(&MF_MT_AUDIO_NUM_CHANNELS)
+                    .unwrap_or(channels as u32);
+                t.ProcessMessage(MFT_MESSAGE_NOTIFY_BEGIN_STREAMING, 0)
+                    .map_err(e("begin"))?;
+                t.ProcessMessage(MFT_MESSAGE_NOTIFY_START_OF_STREAM, 0)
+                    .map_err(e("start"))?;
                 let info = t.GetOutputStreamInfo(0).map_err(e("stream info"))?;
                 let provides = info.dwFlags & MFT_OUTPUT_STREAM_PROVIDES_SAMPLES.0 as u32 != 0;
                 let out_cap = info.cbSize.max(1 << 16);
                 let out_sample = MFCreateSample().map_err(e("sample"))?;
                 let buf = MFCreateMemoryBuffer(out_cap).map_err(e("buffer"))?;
                 out_sample.AddBuffer(&buf).map_err(e("add buffer"))?;
-                Ok(AudioMft { t, out_sample, provides, rate: out_rate, channels: out_ch as u16, bits: obits, float, name })
+                Ok(AudioMft {
+                    t,
+                    out_sample,
+                    provides,
+                    rate: out_rate,
+                    channels: out_ch as u16,
+                    bits: obits,
+                    float,
+                    name,
+                })
             }
         }
 
         /// Gives the decoder one packet.
         pub fn push(&mut self, packet: &[u8], time: i64, duration: i64) -> Result<()> {
             unsafe {
-                let buf = MFCreateMemoryBuffer(packet.len().max(1) as u32).map_err(|e| gpu_err("buffer", e))?;
+                let buf = MFCreateMemoryBuffer(packet.len().max(1) as u32)
+                    .map_err(|e| gpu_err("buffer", e))?;
                 let mut p = std::ptr::null_mut();
-                buf.Lock(&mut p, None, None).map_err(|e| gpu_err("lock", e))?;
+                buf.Lock(&mut p, None, None)
+                    .map_err(|e| gpu_err("lock", e))?;
                 std::ptr::copy_nonoverlapping(packet.as_ptr(), p, packet.len());
                 buf.Unlock().map_err(|e| gpu_err("unlock", e))?;
-                buf.SetCurrentLength(packet.len() as u32).map_err(|e| gpu_err("length", e))?;
+                buf.SetCurrentLength(packet.len() as u32)
+                    .map_err(|e| gpu_err("length", e))?;
                 let s = MFCreateSample().map_err(|e| gpu_err("sample", e))?;
                 s.AddBuffer(&buf).map_err(|e| gpu_err("add buffer", e))?;
                 // some transforms refuse a sample that has no duration
                 let _ = s.SetSampleTime(time);
                 let _ = s.SetSampleDuration(duration);
-                self.t.ProcessInput(0, &s, 0).map_err(|e| gpu_err("input", e))
+                self.t
+                    .ProcessInput(0, &s, 0)
+                    .map_err(|e| gpu_err("input", e))
             }
         }
 
@@ -896,8 +1114,17 @@ mod mft {
                             let _ = b.SetCurrentLength(0);
                         }
                     }
-                    let given = if self.provides { None } else { Some(self.out_sample.clone()) };
-                    let mut out = [MFT_OUTPUT_DATA_BUFFER { dwStreamID: 0, pSample: std::mem::ManuallyDrop::new(given), dwStatus: 0, pEvents: std::mem::ManuallyDrop::new(None) }];
+                    let given = if self.provides {
+                        None
+                    } else {
+                        Some(self.out_sample.clone())
+                    };
+                    let mut out = [MFT_OUTPUT_DATA_BUFFER {
+                        dwStreamID: 0,
+                        pSample: std::mem::ManuallyDrop::new(given),
+                        dwStatus: 0,
+                        pEvents: std::mem::ManuallyDrop::new(None),
+                    }];
                     let mut status = 0u32;
                     let r = self.t.ProcessOutput(0, &mut out, &mut status);
                     // take the references back so they are released
@@ -906,14 +1133,27 @@ mod mft {
                     drop(std::mem::ManuallyDrop::into_inner(o.pEvents));
                     match r {
                         Ok(()) => {
-                            let sample = if self.provides { got.ok_or(Error::Invalid("audio decoder gave no sample"))? } else { self.out_sample.clone() };
-                            let buf = sample.ConvertToContiguousBuffer().map_err(|e| gpu_err("output buffer", e))?;
+                            let sample = if self.provides {
+                                got.ok_or(Error::Invalid("audio decoder gave no sample"))?
+                            } else {
+                                self.out_sample.clone()
+                            };
+                            let buf = sample
+                                .ConvertToContiguousBuffer()
+                                .map_err(|e| gpu_err("output buffer", e))?;
                             let (mut p, mut len) = (std::ptr::null_mut(), 0u32);
-                            buf.Lock(&mut p, None, Some(&mut len)).map_err(|e| gpu_err("lock output", e))?;
+                            buf.Lock(&mut p, None, Some(&mut len))
+                                .map_err(|e| gpu_err("lock output", e))?;
                             let bytes = std::slice::from_raw_parts(p, len as usize).to_vec();
                             buf.Unlock().map_err(|e| gpu_err("unlock output", e))?;
                             let mut pcm = Vec::with_capacity(bytes.len() / 4);
-                            super::convert_pcm(&bytes, self.bits as u16, self.float, false, &mut pcm);
+                            super::convert_pcm(
+                                &bytes,
+                                self.bits as u16,
+                                self.float,
+                                false,
+                                &mut pcm,
+                            );
                             if pcm.is_empty() {
                                 continue;
                             }
@@ -921,12 +1161,22 @@ mod mft {
                         }
                         Err(e) if e.code() == MF_E_TRANSFORM_NEED_MORE_INPUT => return Ok(None),
                         Err(e) if e.code() == MF_E_TRANSFORM_STREAM_CHANGE => {
-                            let Some((c, bits, float)) = pick_output(&self.t, self.channels as u32) else {
-                                return Err(Error::Unsupported("audio decoder offers no PCM output"));
+                            let Some((c, bits, float)) = pick_output(&self.t, self.channels as u32)
+                            else {
+                                return Err(Error::Unsupported(
+                                    "audio decoder offers no PCM output",
+                                ));
                             };
-                            self.t.SetOutputType(0, &c, 0).map_err(|e| gpu_err("output type", e))?;
-                            self.rate = c.GetUINT32(&MF_MT_AUDIO_SAMPLES_PER_SECOND).unwrap_or(self.rate);
-                            self.channels = c.GetUINT32(&MF_MT_AUDIO_NUM_CHANNELS).unwrap_or(self.channels as u32) as u16;
+                            self.t
+                                .SetOutputType(0, &c, 0)
+                                .map_err(|e| gpu_err("output type", e))?;
+                            self.rate = c
+                                .GetUINT32(&MF_MT_AUDIO_SAMPLES_PER_SECOND)
+                                .unwrap_or(self.rate);
+                            self.channels = c
+                                .GetUINT32(&MF_MT_AUDIO_NUM_CHANNELS)
+                                .unwrap_or(self.channels as u32)
+                                as u16;
                             self.bits = bits;
                             self.float = float;
                         }

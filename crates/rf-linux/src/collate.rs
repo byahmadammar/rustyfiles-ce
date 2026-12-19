@@ -153,7 +153,9 @@ mod tests {
 
     #[test]
     fn group_initials_follow_the_language_not_the_code_point() {
-        let Some(es) = named(c"es_ES.UTF-8") else { return };
+        let Some(es) = named(c"es_ES.UTF-8") else {
+            return;
+        };
         // a code point puts "É" and "Ñ" after "Z"; Spanish keeps them by "E" and "N"
         assert_eq!(cmp_in(es, "É", "Z"), Ordering::Less);
         assert_eq!(cmp_in(es, "Ñ", "Z"), Ordering::Less);
@@ -203,8 +205,8 @@ mod tests {
     #[test]
     fn the_order_is_total_over_every_triple_of_a_mixed_alphabet() {
         const ALPHABET: [&str; 22] = [
-            "-", "'", "_", "=", ":", "0", "3", "9", "a", "Z", "é", "ö", "白", "大", "苹", "あ", "。", "a1", "a01", "白1",
-            "白-", "a-",
+            "-", "'", "_", "=", ":", "0", "3", "9", "a", "Z", "é", "ö", "白", "大", "苹", "あ",
+            "。", "a1", "a01", "白1", "白-", "a-",
         ];
         for x in ALPHABET {
             for y in ALPHABET {
@@ -234,8 +236,16 @@ mod tests {
         if zh_locale().is_none() {
             return;
         }
-        let mut names =
-            vec!["苹果.txt", "Zebra.txt", "电脑10.txt", "大米10.txt", "白菜.txt", "火车.txt", "大米9.txt", "电脑2.txt"];
+        let mut names = vec![
+            "苹果.txt",
+            "Zebra.txt",
+            "电脑10.txt",
+            "大米10.txt",
+            "白菜.txt",
+            "火车.txt",
+            "大米9.txt",
+            "电脑2.txt",
+        ];
         names.sort_by(|a, b| rf_core::sort::natural_cmp_with(zh, a, b));
         assert_eq!(
             names,

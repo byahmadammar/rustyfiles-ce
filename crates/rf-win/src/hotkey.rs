@@ -10,11 +10,13 @@ use parking_lot::Mutex;
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    HOT_KEY_MODIFIERS, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT, MOD_WIN, RegisterHotKey, UnregisterHotKey, VkKeyScanW,
+    HOT_KEY_MODIFIERS, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT, MOD_WIN, RegisterHotKey,
+    UnregisterHotKey, VkKeyScanW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW, MSG, PostMessageW, RegisterClassW, TranslateMessage, WINDOW_EX_STYLE,
-    WM_APP, WM_HOTKEY, WNDCLASSW, WS_EX_TOOLWINDOW, WS_POPUP,
+    CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW, MSG, PostMessageW,
+    RegisterClassW, TranslateMessage, WINDOW_EX_STYLE, WM_APP, WM_HOTKEY, WNDCLASSW,
+    WS_EX_TOOLWINDOW, WS_POPUP,
 };
 use windows::core::w;
 
@@ -35,10 +37,20 @@ pub enum HotkeyError {
 struct Hotkey {
     hwnd: isize,
     /// Commands for the hotkey thread: the shortcut to hold (None: none) and where to answer.
-    pending: Mutex<Option<(Option<(HOT_KEY_MODIFIERS, u32)>, Sender<Result<(), HotkeyError>>)>>,
+    pending: Mutex<
+        Option<(
+            Option<(HOT_KEY_MODIFIERS, u32)>,
+            Sender<Result<(), HotkeyError>>,
+        )>,
+    >,
     on_press: Mutex<Option<Box<dyn Fn() + Send>>>,
     /// The same pair for the second hotkey, kept apart so setting one never disturbs the other.
-    pending_second: Mutex<Option<(Option<(HOT_KEY_MODIFIERS, u32)>, Sender<Result<(), HotkeyError>>)>>,
+    pending_second: Mutex<
+        Option<(
+            Option<(HOT_KEY_MODIFIERS, u32)>,
+            Sender<Result<(), HotkeyError>>,
+        )>,
+    >,
     on_press_second: Mutex<Option<Box<dyn Fn() + Send>>>,
 }
 
@@ -51,11 +63,29 @@ fn hotkey() -> &'static Hotkey {
             .spawn(move || unsafe {
                 let inst = GetModuleHandleW(None).unwrap_or_default();
                 let class = w!("rustyfiles.Hotkey");
-                let wc = WNDCLASSW { lpfnWndProc: Some(wndproc), hInstance: inst.into(), lpszClassName: class, ..Default::default() };
+                let wc = WNDCLASSW {
+                    lpfnWndProc: Some(wndproc),
+                    hInstance: inst.into(),
+                    lpszClassName: class,
+                    ..Default::default()
+                };
                 RegisterClassW(&wc);
-                let hwnd = CreateWindowExW(WINDOW_EX_STYLE(WS_EX_TOOLWINDOW.0), class, w!(""), WS_POPUP, 0, 0, 0, 0, None, None, Some(inst.into()), None)
-                    .map(|h| h.0 as isize)
-                    .unwrap_or(0);
+                let hwnd = CreateWindowExW(
+                    WINDOW_EX_STYLE(WS_EX_TOOLWINDOW.0),
+                    class,
+                    w!(""),
+                    WS_POPUP,
+                    0,
+                    0,
+                    0,
+                    0,
+                    None,
+                    None,
+                    Some(inst.into()),
+                    None,
+                )
+                .map(|h| h.0 as isize)
+                .unwrap_or(0);
                 let _ = tx.send(hwnd);
                 let mut msg = MSG::default();
                 while GetMessageW(&mut msg, None, 0, 0).as_bool() {
@@ -75,14 +105,24 @@ fn hotkey() -> &'static Hotkey {
 }
 
 /// Applies one pending "hold this shortcut (or none)" command for hotkey `id`.
-fn apply_pending(hwnd: HWND, id: i32, pending: &Mutex<Option<(Option<(HOT_KEY_MODIFIERS, u32)>, Sender<Result<(), HotkeyError>>)>>) {
+fn apply_pending(
+    hwnd: HWND,
+    id: i32,
+    pending: &Mutex<
+        Option<(
+            Option<(HOT_KEY_MODIFIERS, u32)>,
+            Sender<Result<(), HotkeyError>>,
+        )>,
+    >,
+) {
     if let Some((keys, reply)) = pending.lock().take() {
         unsafe {
             let _ = UnregisterHotKey(Some(hwnd), id);
         }
         let r = match keys {
             None => Ok(()),
-            Some((mods, vk)) => unsafe { RegisterHotKey(Some(hwnd), id, mods | MOD_NOREPEAT, vk) }.map_err(|_| HotkeyError::Taken),
+            Some((mods, vk)) => unsafe { RegisterHotKey(Some(hwnd), id, mods | MOD_NOREPEAT, vk) }
+                .map_err(|_| HotkeyError::Taken),
         };
         let _ = reply.send(r);
     }
@@ -124,7 +164,16 @@ pub fn set_second_handler(f: impl Fn() + Send + 'static) {
     *hotkey().on_press_second.lock() = Some(Box::new(f));
 }
 
-fn set_on(pending: &Mutex<Option<(Option<(HOT_KEY_MODIFIERS, u32)>, Sender<Result<(), HotkeyError>>)>>, wm_set: u32, keys: Option<&str>) -> Result<(), HotkeyError> {
+fn set_on(
+    pending: &Mutex<
+        Option<(
+            Option<(HOT_KEY_MODIFIERS, u32)>,
+            Sender<Result<(), HotkeyError>>,
+        )>,
+    >,
+    wm_set: u32,
+    keys: Option<&str>,
+) -> Result<(), HotkeyError> {
     let parsed = match keys {
         None => None,
         Some(k) => Some(parse(k).ok_or(HotkeyError::Invalid)?),
@@ -138,7 +187,8 @@ fn set_on(pending: &Mutex<Option<(Option<(HOT_KEY_MODIFIERS, u32)>, Sender<Resul
     unsafe {
         let _ = PostMessageW(Some(HWND(h.hwnd as *mut _)), wm_set, WPARAM(0), LPARAM(0));
     }
-    rx.recv_timeout(std::time::Duration::from_secs(2)).unwrap_or(Err(HotkeyError::Taken))
+    rx.recv_timeout(std::time::Duration::from_secs(2))
+        .unwrap_or(Err(HotkeyError::Taken))
 }
 
 /// Makes `keys` (GPUI's syntax, as the shortcut editor records it: "alt-space",
@@ -194,7 +244,12 @@ pub fn parse(keys: &str) -> Option<(HOT_KEY_MODIFIERS, u32)> {
         "up" => 0x26,
         "right" => 0x27,
         "down" => 0x28,
-        k if k.len() >= 2 && k.starts_with('f') && k[1..].parse::<u32>().is_ok_and(|n| (1..=24).contains(&n)) => 0x6F + k[1..].parse::<u32>().ok()?,
+        k if k.len() >= 2
+            && k.starts_with('f')
+            && k[1..].parse::<u32>().is_ok_and(|n| (1..=24).contains(&n)) =>
+        {
+            0x6F + k[1..].parse::<u32>().ok()?
+        }
         k if k.chars().count() == 1 => {
             let c = k.chars().next()?;
             if c.is_ascii_alphanumeric() {

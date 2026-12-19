@@ -9,11 +9,14 @@
 use std::path::{Path, PathBuf};
 
 use rf_core::{Entry, EntryKind};
-use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CLSCTX_LOCAL_SERVER, CoCreateInstance, CoTaskMemFree};
+use windows::Win32::System::Com::{
+    CLSCTX_INPROC_SERVER, CLSCTX_LOCAL_SERVER, CoCreateInstance, CoTaskMemFree,
+};
 use windows::Win32::System::Search::{
-    CSearchManager, DBACCESSOR_ROWDATA, DBBINDING, DBMEMOWNER_CLIENTOWNED, DBPARAMIO_NOTPARAM, DBPART_LENGTH, DBPART_STATUS,
-    DBPART_VALUE, DBSTATUS_S_OK, DBTYPE_FILETIME, DBTYPE_UI4, DBTYPE_UI8, DBTYPE_WSTR, HACCESSOR, IAccessor, ICommandText,
-    IDBCreateCommand, IDBCreateSession, IDBInitialize, IRowset, ISearchManager, ISearchQueryHelper,
+    CSearchManager, DBACCESSOR_ROWDATA, DBBINDING, DBMEMOWNER_CLIENTOWNED, DBPARAMIO_NOTPARAM,
+    DBPART_LENGTH, DBPART_STATUS, DBPART_VALUE, DBSTATUS_S_OK, DBTYPE_FILETIME, DBTYPE_UI4,
+    DBTYPE_UI8, DBTYPE_WSTR, HACCESSOR, IAccessor, ICommandText, IDBCreateCommand,
+    IDBCreateSession, IDBInitialize, IRowset, ISearchManager, ISearchQueryHelper,
 };
 use windows::core::{GUID, Interface, PCWSTR, w};
 
@@ -49,7 +52,8 @@ pub fn is_indexed(root: &Path) -> bool {
 /// The SQL for `query` restricted to `root` (and below).
 fn sql_for(root: &Path, query: &str, max: usize) -> anyhow::Result<String> {
     unsafe {
-        let helper: ISearchQueryHelper = manager()?.GetCatalog(w!("SystemIndex"))?.GetQueryHelper()?;
+        let helper: ISearchQueryHelper =
+            manager()?.GetCatalog(w!("SystemIndex"))?.GetQueryHelper()?;
         helper.SetQuerySelectColumns(w!("System.ItemUrl,System.Size,System.DateModified,System.DateCreated,System.FileAttributes"))?;
         let scope = root.to_string_lossy().replace('\'', "''");
         let restrict = wide(format!("AND SCOPE='file:{scope}'"));
@@ -78,13 +82,21 @@ const OFF_ATTR: usize = OFF_CRE_ST + 8;
 const OFF_ATTR_ST: usize = OFF_ATTR + 4;
 const ROW: usize = OFF_ATTR_ST + 4;
 
-fn binding(ordinal: usize, ty: u16, value: usize, len: Option<usize>, status: usize, max: usize) -> DBBINDING {
+fn binding(
+    ordinal: usize,
+    ty: u16,
+    value: usize,
+    len: Option<usize>,
+    status: usize,
+    max: usize,
+) -> DBBINDING {
     DBBINDING {
         iOrdinal: ordinal,
         obValue: value,
         obLength: len.unwrap_or(0),
         obStatus: status,
-        dwPart: (DBPART_VALUE.0 | DBPART_STATUS.0 | if len.is_some() { DBPART_LENGTH.0 } else { 0 }) as u32,
+        dwPart: (DBPART_VALUE.0 | DBPART_STATUS.0 | if len.is_some() { DBPART_LENGTH.0 } else { 0 })
+            as u32,
         dwMemOwner: DBMEMOWNER_CLIENTOWNED.0 as u32,
         eParamIO: DBPARAMIO_NOTPARAM.0 as u32,
         cbMaxLen: max,
@@ -120,17 +132,43 @@ fn parse_row(buf: &[u8]) -> Option<SearchHit> {
         return None;
     }
     let bytes = rd::<usize>(buf, OFF_PATH_LEN).min(PATH_CHARS * 2 - 2);
-    let units: Vec<u16> = (0..bytes / 2).map(|i| rd::<u16>(buf, OFF_PATH + i * 2)).collect();
+    let units: Vec<u16> = (0..bytes / 2)
+        .map(|i| rd::<u16>(buf, OFF_PATH + i * 2))
+        .collect();
     let path = path_of_item_url(&String::from_utf16_lossy(&units))?;
     let ok = |st: usize| rd::<u32>(buf, st) == DBSTATUS_S_OK.0 as u32;
     let ft = |off: usize, st: usize| if ok(st) { rd::<u64>(buf, off) } else { 0 };
-    let attrs = if ok(OFF_ATTR_ST) { rd::<u32>(buf, OFF_ATTR) } else { 0x20 };
+    let attrs = if ok(OFF_ATTR_ST) {
+        rd::<u32>(buf, OFF_ATTR)
+    } else {
+        0x20
+    };
     let dir = attrs & 0x10 != 0;
-    let size = if ok(OFF_SIZE_ST) && !dir { rd::<u64>(buf, OFF_SIZE) } else { 0 };
-    let ms = |v: u64| if v == 0 { 0 } else { rf_core::format::filetime_to_unix_ms(v) };
+    let size = if ok(OFF_SIZE_ST) && !dir {
+        rd::<u64>(buf, OFF_SIZE)
+    } else {
+        0
+    };
+    let ms = |v: u64| {
+        if v == 0 {
+            0
+        } else {
+            rf_core::format::filetime_to_unix_ms(v)
+        }
+    };
     let name = path.file_name()?.to_string_lossy().into_owned();
     let kind = if dir { EntryKind::Dir } else { EntryKind::File };
-    Some(SearchHit { entry: Entry::new(&name, kind, size, ms(ft(OFF_MOD, OFF_MOD_ST)), ms(ft(OFF_CRE, OFF_CRE_ST)), attrs), path })
+    Some(SearchHit {
+        entry: Entry::new(
+            &name,
+            kind,
+            size,
+            ms(ft(OFF_MOD, OFF_MOD_ST)),
+            ms(ft(OFF_CRE, OFF_CRE_ST)),
+            attrs,
+        ),
+        path,
+    })
 }
 
 /// Runs `query` (AQS or plain words; names and contents) over `root` and its subfolders
@@ -146,9 +184,13 @@ pub fn search(
     let sql = sql_for(root, query, max_results)?;
     let mut n = 0usize;
     unsafe {
-        let init: IDBInitialize = CoCreateInstance(&CLSID_COLLATOR_DSO, None, CLSCTX_INPROC_SERVER)?;
+        let init: IDBInitialize =
+            CoCreateInstance(&CLSID_COLLATOR_DSO, None, CLSCTX_INPROC_SERVER)?;
         init.Initialize()?;
-        let session: IDBCreateCommand = init.cast::<IDBCreateSession>()?.CreateSession(None, &IDBCreateCommand::IID)?.cast()?;
+        let session: IDBCreateCommand = init
+            .cast::<IDBCreateSession>()?
+            .CreateSession(None, &IDBCreateCommand::IID)?
+            .cast()?;
         let cmd: ICommandText = session.CreateCommand(None, &ICommandText::IID)?.cast()?;
         let wsql = wide(&sql);
         cmd.SetCommandText(&DBGUID_DEFAULT, PCWSTR(wsql.as_ptr()))?;
@@ -157,14 +199,28 @@ pub fn search(
         let rowset: IRowset = unk.ok_or_else(|| anyhow::anyhow!("no rowset"))?.cast()?;
         let accessor: IAccessor = rowset.cast()?;
         let bindings = [
-            binding(1, DBTYPE_WSTR.0 as u16, OFF_PATH, Some(OFF_PATH_LEN), OFF_PATH_ST, PATH_CHARS * 2),
+            binding(
+                1,
+                DBTYPE_WSTR.0 as u16,
+                OFF_PATH,
+                Some(OFF_PATH_LEN),
+                OFF_PATH_ST,
+                PATH_CHARS * 2,
+            ),
             binding(2, DBTYPE_UI8.0 as u16, OFF_SIZE, None, OFF_SIZE_ST, 8),
             binding(3, DBTYPE_FILETIME.0 as u16, OFF_MOD, None, OFF_MOD_ST, 8),
             binding(4, DBTYPE_FILETIME.0 as u16, OFF_CRE, None, OFF_CRE_ST, 8),
             binding(5, DBTYPE_UI4.0 as u16, OFF_ATTR, None, OFF_ATTR_ST, 4),
         ];
         let mut hacc = HACCESSOR::default();
-        accessor.CreateAccessor(DBACCESSOR_ROWDATA.0 as u32, bindings.len(), bindings.as_ptr(), ROW, &mut hacc, None)?;
+        accessor.CreateAccessor(
+            DBACCESSOR_ROWDATA.0 as u32,
+            bindings.len(),
+            bindings.as_ptr(),
+            ROW,
+            &mut hacc,
+            None,
+        )?;
         let mut buf = vec![0u8; ROW];
         const CHUNK: usize = 64;
         let mut hrows = [0usize; CHUNK];
@@ -190,7 +246,13 @@ pub fn search(
                     }
                 }
             }
-            let _ = rowset.ReleaseRows(got, hrows.as_ptr(), std::ptr::null(), std::ptr::null_mut(), std::ptr::null_mut());
+            let _ = rowset.ReleaseRows(
+                got,
+                hrows.as_ptr(),
+                std::ptr::null(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+            );
             if batch.len() >= 128 {
                 on_batch(std::mem::take(&mut batch));
             }
@@ -213,9 +275,18 @@ mod tests {
     /// Issue 1100: the index's item URL gives the real path, local or on a share, with its letters as they are.
     #[test]
     fn an_item_url_is_turned_into_the_real_path() {
-        assert_eq!(path_of_item_url("file:C:/Users/ozero/Masaüstü/a b.txt"), Some(PathBuf::from(r"C:\Users\ozero\Masaüstü\a b.txt")));
-        assert_eq!(path_of_item_url("file:///C:/Users/x.txt"), Some(PathBuf::from(r"C:\Users\x.txt")));
-        assert_eq!(path_of_item_url("file://nas/share/x.txt"), Some(PathBuf::from(r"\\nas\share\x.txt")));
+        assert_eq!(
+            path_of_item_url("file:C:/Users/ozero/Masaüstü/a b.txt"),
+            Some(PathBuf::from(r"C:\Users\ozero\Masaüstü\a b.txt"))
+        );
+        assert_eq!(
+            path_of_item_url("file:///C:/Users/x.txt"),
+            Some(PathBuf::from(r"C:\Users\x.txt"))
+        );
+        assert_eq!(
+            path_of_item_url("file://nas/share/x.txt"),
+            Some(PathBuf::from(r"\\nas\share\x.txt"))
+        );
         assert_eq!(path_of_item_url("mapi://something"), None);
         assert_eq!(path_of_item_url("file:"), None);
     }
@@ -245,7 +316,13 @@ mod tests {
         let n = search(&root, &q, 20, &|| false, &mut |b| all.extend(b)).unwrap();
         println!("hits={n}");
         for h in all.iter().take(5) {
-            println!("{} {} {} {:x}", h.path.display(), h.entry.size, h.entry.modified_ms, h.entry.attrs);
+            println!(
+                "{} {} {} {:x}",
+                h.path.display(),
+                h.entry.size,
+                h.entry.modified_ms,
+                h.entry.attrs
+            );
         }
     }
 }

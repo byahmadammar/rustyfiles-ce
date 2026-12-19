@@ -71,19 +71,31 @@ pub fn left_width(weather_text: Option<&str>) -> f32 {
 
 /// [`left_width`] with the condition line under the temperature.
 pub fn left_width_lines(temp: Option<&str>, condition: Option<&str>) -> f32 {
-    left_width_with(shown_search(rf_win::dock::monitors::Search::Field), temp, condition)
+    left_width_with(
+        shown_search(rf_win::dock::monitors::Search::Field),
+        temp,
+        condition,
+    )
 }
 
 /// The left island's width for a search shown as `search` (none: hidden): the padding, the logo, the search with its gap, the
 /// weather with its gap, the padding.
-pub fn left_width_with(search: Option<rf_win::dock::monitors::Search>, temp: Option<&str>, condition: Option<&str>) -> f32 {
+pub fn left_width_with(
+    search: Option<rf_win::dock::monitors::Search>,
+    temp: Option<&str>,
+    condition: Option<&str>,
+) -> f32 {
     use rf_win::dock::monitors::Search;
     let search_part = match search {
         Some(Search::Field) => LOGO_GAP + SEARCH_W,
         Some(Search::Button) => LOGO_GAP + SEARCH_BUTTON,
         None => 0.0,
     };
-    SIDE_PAD + LOGO + search_part + temp.map_or(0.0, |t| WEATHER_GAP + weather_width_lines(t, condition)) + SIDE_PAD
+    SIDE_PAD
+        + LOGO
+        + search_part
+        + temp.map_or(0.0, |t| WEATHER_GAP + weather_width_lines(t, condition))
+        + SIDE_PAD
 }
 
 /// The search setting as the dock process runs it (0 field, 1 icon, 2 hidden; set from the settings by the host).
@@ -91,11 +103,20 @@ static SEARCH_MODE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::n
 
 pub fn set_search_mode(mode: crate::settings::DockSearch) {
     use crate::settings::DockSearch;
-    SEARCH_MODE.store(match mode { DockSearch::Field => 0, DockSearch::Icon => 1, DockSearch::Hidden => 2 }, std::sync::atomic::Ordering::Relaxed);
+    SEARCH_MODE.store(
+        match mode {
+            DockSearch::Field => 0,
+            DockSearch::Icon => 1,
+            DockSearch::Hidden => 2,
+        },
+        std::sync::atomic::Ordering::Relaxed,
+    );
 }
 
 /// How the search shows on a monitor whose room allows `room` (a field, or a button on a narrow secondary monitor), with the setting.
-pub fn shown_search(room: rf_win::dock::monitors::Search) -> Option<rf_win::dock::monitors::Search> {
+pub fn shown_search(
+    room: rf_win::dock::monitors::Search,
+) -> Option<rf_win::dock::monitors::Search> {
     search_for(
         match SEARCH_MODE.load(std::sync::atomic::Ordering::Relaxed) {
             1 => crate::settings::DockSearch::Icon,
@@ -107,7 +128,10 @@ pub fn shown_search(room: rf_win::dock::monitors::Search) -> Option<rf_win::dock
 }
 
 /// [`shown_search`] as a rule: the setting can only make the search smaller than the monitor's room allows.
-pub fn search_for(mode: crate::settings::DockSearch, room: rf_win::dock::monitors::Search) -> Option<rf_win::dock::monitors::Search> {
+pub fn search_for(
+    mode: crate::settings::DockSearch,
+    room: rf_win::dock::monitors::Search,
+) -> Option<rf_win::dock::monitors::Search> {
     use crate::settings::DockSearch;
     use rf_win::dock::monitors::Search;
     match mode {
@@ -159,7 +183,13 @@ pub fn secondary_logo(search: Option<rf_win::dock::monitors::Search>) -> bool {
 /// A secondary left island with its search and no Start button: the padding, the search, the padding.
 fn width_without_logo(search: rf_win::dock::monitors::Search) -> f32 {
     use rf_win::dock::monitors::Search;
-    SIDE_PAD + if search == Search::Field { SEARCH_W } else { SEARCH_BUTTON } + SIDE_PAD
+    SIDE_PAD
+        + if search == Search::Field {
+            SEARCH_W
+        } else {
+            SEARCH_BUTTON
+        }
+        + SIDE_PAD
 }
 
 /// Whether the condition line may be shown on this display: with it, the middle island must still fit, whole, between the left island
@@ -167,7 +197,12 @@ fn width_without_logo(search: rf_win::dock::monitors::Search) -> f32 {
 /// [`MIN_MIDDLE_ROOM`]. All numbers are dock units: the display's width (work area over the monitor's scale times the dock's size), the
 /// right island's width, the middle island's width and the left island's width WITH the line. When the answer is no (a narrow display,
 /// a big dock size, many icons) the weather is the picture and the temperature, as before, and the icons keep their size.
-pub fn condition_line_fits(display_units: f32, right_units: f32, middle_units: f32, left_units_with_line: f32) -> bool {
+pub fn condition_line_fits(
+    display_units: f32,
+    right_units: f32,
+    middle_units: f32,
+    left_units_with_line: f32,
+) -> bool {
     use rf_win::dock::layout::{MARGIN_SIDE, MIN_GAP};
     let others = 2.0 * MARGIN_SIDE + 2.0 * MIN_GAP + right_units + left_units_with_line;
     display_units - others >= middle_units.max(MIN_MIDDLE_ROOM)
@@ -177,8 +212,14 @@ pub fn condition_line_fits(display_units: f32, right_units: f32, middle_units: f
 /// (Windows has no position yet after a wake or a change of network) is common and passes, so the picture does not flicker away; a
 /// typed city keeps the old behaviour (a failed request shows nothing). `since_good` is how long ago the shown reading was fetched
 /// (`None`: nothing is shown). A refusal or an unknown place is not a miss and always clears it.
-pub fn keeps_last_reading(location: bool, outcome: &rf_win::weather::Outcome, since_good: Option<Duration>) -> bool {
-    location && matches!(outcome, rf_win::weather::Outcome::Failed) && since_good.is_some_and(|d| d < STALE_AFTER)
+pub fn keeps_last_reading(
+    location: bool,
+    outcome: &rf_win::weather::Outcome,
+    since_good: Option<Duration>,
+) -> bool {
+    location
+        && matches!(outcome, rf_win::weather::Outcome::Failed)
+        && since_good.is_some_and(|d| d < STALE_AFTER)
 }
 
 // ---- the right island: [network] [volume] | [time / date] [bell]
@@ -198,7 +239,12 @@ pub const CLOCK_PAD: f32 = 8.0;
 pub const CLOCK_H: f32 = 36.0;
 
 pub fn clock_width(lines: &ClockLines) -> f32 {
-    let chars = lines.time.chars().count().max(lines.date.chars().count()).max(CLOCK_MIN_CHARS);
+    let chars = lines
+        .time
+        .chars()
+        .count()
+        .max(lines.date.chars().count())
+        .max(CLOCK_MIN_CHARS);
     chars as f32 * CLOCK_CHAR + CLOCK_PAD
 }
 
@@ -251,11 +297,18 @@ fn pack(text: &str, seps: &[char], time: bool, room: f32) -> Vec<VerticalLine> {
     let mut lines: Vec<VerticalLine> = Vec::new();
     let mut cur = String::new();
     for (sep, piece) in pieces {
-        let joined = if cur.is_empty() { piece.clone() } else { format!("{cur}{sep}{piece}") };
+        let joined = if cur.is_empty() {
+            piece.clone()
+        } else {
+            format!("{cur}{sep}{piece}")
+        };
         if cur.is_empty() || joined.chars().count() as f32 * char_w <= room {
             cur = joined;
         } else {
-            lines.push(VerticalLine { text: std::mem::take(&mut cur), time });
+            lines.push(VerticalLine {
+                text: std::mem::take(&mut cur),
+                time,
+            });
             cur = piece;
         }
     }
@@ -263,7 +316,10 @@ fn pack(text: &str, seps: &[char], time: bool, room: f32) -> Vec<VerticalLine> {
         lines.push(VerticalLine { text: cur, time });
     }
     if lines.is_empty() {
-        lines.push(VerticalLine { text: text.to_string(), time });
+        lines.push(VerticalLine {
+            text: text.to_string(),
+            time,
+        });
     }
     lines
 }
@@ -297,7 +353,13 @@ pub fn vertical_height(lines: &ClockLines, room: f32) -> f32 {
     let scale = vertical_scale(lines, room);
     vertical_lines(lines, room)
         .iter()
-        .map(|l| (if l.time { CLOCK_TIME_LINE } else { CLOCK_DATE_LINE }) * scale)
+        .map(|l| {
+            (if l.time {
+                CLOCK_TIME_LINE
+            } else {
+                CLOCK_DATE_LINE
+            }) * scale
+        })
         .sum()
 }
 
@@ -327,7 +389,15 @@ pub const SHOW_DESKTOP_EXTRA: f32 = RIGHT_GAP + SHOW_DESKTOP_W;
 
 /// What `buttons` of the island's own buttons take, with the separator and its gaps after them. Nothing for none.
 pub fn status_block(buttons: usize) -> f32 {
-    if buttons == 0 { 0.0 } else { buttons as f32 * BUTTON + (buttons - 1) as f32 * RIGHT_GAP + RIGHT_SEP_GAP + SEPARATOR_WIDTH + RIGHT_SEP_GAP }
+    if buttons == 0 {
+        0.0
+    } else {
+        buttons as f32 * BUTTON
+            + (buttons - 1) as f32 * RIGHT_GAP
+            + RIGHT_SEP_GAP
+            + SEPARATOR_WIDTH
+            + RIGHT_SEP_GAP
+    }
 }
 
 /// A secondary monitor's right island: the clock and, when there is room, the bell. The tray strip, the network and the volume buttons
@@ -339,12 +409,27 @@ pub fn right_width_secondary(clock_width: f32, bell: bool) -> f32 {
 /// The lengths along the edge of a secondary monitor's left and right island, with the search as `search` and with the bell or
 /// without (dock units). On the right edge the islands stand: the search is a button under the Start button and the clock is a
 /// block [`CLOCK_H`] high, whatever the words of the horizontal row take (issue 2192).
-pub fn secondary_lengths(vertical: bool, search: rf_win::dock::monitors::Search, clock_width: f32, bell: bool) -> (f32, f32) {
+pub fn secondary_lengths(
+    vertical: bool,
+    search: rf_win::dock::monitors::Search,
+    clock_width: f32,
+    bell: bool,
+) -> (f32, f32) {
     if !vertical {
-        return (left_width_secondary(search), right_width_secondary(clock_width, bell));
+        return (
+            left_width_secondary(search),
+            right_width_secondary(clock_width, bell),
+        );
     }
-    let button = if shown_search(search).is_some() { LOGO_GAP + SEARCH_BUTTON } else { 0.0 };
-    (2.0 * SIDE_PAD + LOGO + button, right_width_secondary(CLOCK_H, bell))
+    let button = if shown_search(search).is_some() {
+        LOGO_GAP + SEARCH_BUTTON
+    } else {
+        0.0
+    };
+    (
+        2.0 * SIDE_PAD + LOGO + button,
+        right_width_secondary(CLOCK_H, bell),
+    )
 }
 
 // ---- the middle island
@@ -377,13 +462,22 @@ pub fn task_widths(slots: &[Slot], running_per_slot: &[bool]) -> Vec<f32> {
         .iter()
         .enumerate()
         .filter(|(_, s)| **s == Slot::Icon)
-        .map(|(ix, _)| if running_per_slot.get(ix).copied().unwrap_or(false) { TASK_RUN_W } else { TASK_PIN_W })
+        .map(|(ix, _)| {
+            if running_per_slot.get(ix).copied().unwrap_or(false) {
+                TASK_RUN_W
+            } else {
+                TASK_PIN_W
+            }
+        })
         .collect()
 }
 
 /// The island's width at rest with task buttons: the same padding, gaps and separators as the icons'.
 pub fn task_width_at_rest(slots: &[Slot], running_per_slot: &[bool]) -> f32 {
-    rf_win::dock::layout::middle_width(&task_widths(slots, running_per_slot), slots.iter().filter(|s| **s == Slot::Separator).count())
+    rf_win::dock::layout::middle_width(
+        &task_widths(slots, running_per_slot),
+        slots.iter().filter(|s| **s == Slot::Separator).count(),
+    )
 }
 
 /// Where each task button lies at rest in an island `width` wide; `magnify::fit` shrinks them in proportion when the room is short.
@@ -416,7 +510,11 @@ pub fn picture(frame: &Frame, slots: &[Slot], margins: [f32; 4], baseline: f32) 
         .map(|(_, &(x, w))| [x, bottom - w, w, w])
         .filter(|b| b[1] < mt)
         .collect();
-    DockPicture { glass, items, out_of_glass }
+    DockPicture {
+        glass,
+        items,
+        out_of_glass,
+    }
 }
 
 /// Logical px to device px for a rectangle (x, y, w, h).
@@ -434,13 +532,21 @@ pub fn whole_pixels(x: f32, w: f32, unit: f32) -> (f32, f32) {
     if unit <= 0.0 {
         return (x, w);
     }
-    ((x * unit).round() / unit, (w * unit).round().max(1.0) / unit)
+    (
+        (x * unit).round() / unit,
+        (w * unit).round().max(1.0) / unit,
+    )
 }
 
 /// A window rectangle in device px as GPUI wants it: logical px (`x`, `y`, `w`, `h`) at this scale.
 pub fn logical(r: Rect, scale: f32) -> (f32, f32, f32, f32) {
     let s = if scale > 0.0 { scale } else { 1.0 };
-    (r.left as f32 / s, r.top as f32 / s, r.width() as f32 / s, r.height() as f32 / s)
+    (
+        r.left as f32 / s,
+        r.top as f32 / s,
+        r.width() as f32 / s,
+        r.height() as f32 / s,
+    )
 }
 
 /// How long the animation setting allows the magnification to come in and go out.
@@ -518,7 +624,9 @@ pub fn next_weather_refresh(outcome: &rf_win::weather::Outcome, failures: u32) -
     match outcome {
         Outcome::Weather(_) => rf_win::weather::REFRESH_EVERY,
         Outcome::UnknownPlace => UNKNOWN_PLACE_RETRY,
-        Outcome::Failed => RETRY_FIRST.saturating_mul(1u32 << failures.saturating_sub(1).min(4)).min(RETRY_LONGEST),
+        Outcome::Failed => RETRY_FIRST
+            .saturating_mul(1u32 << failures.saturating_sub(1).min(4))
+            .min(RETRY_LONGEST),
     }
 }
 
@@ -534,7 +642,10 @@ pub fn icon_key(src: &rf_win::dock::IconSource) -> String {
 /// rest size, the peak size (44 dock units grown by the peak, in device px: the most an icon is ever drawn at, so every picture is
 /// only ever scaled DOWN) and the steps between (`rf_win::dock::iconpick::level_sizes`).
 pub fn icon_sizes(scale: f32, peak: f32) -> Vec<u32> {
-    rf_win::dock::iconpick::level_sizes(rf_win::dock::iconpick::rest_px(scale), rf_win::dock::iconpick::peak_px(scale, peak))
+    rf_win::dock::iconpick::level_sizes(
+        rf_win::dock::iconpick::rest_px(scale),
+        rf_win::dock::iconpick::peak_px(scale, peak),
+    )
 }
 
 /// Logical px of the small picture the hover preview's title row (16) and the app menu's name row (18) draw an app's icon at: the
@@ -546,7 +657,14 @@ pub const SMALL_ICON: f32 = 20.0;
 /// not follow the dock's size). The smallest kept size is the rest size, 37 dock units or more, so the small one is always below it.
 pub fn icon_sizes_with_small(unit: f32, peak: f32, monitor_scale: f32) -> Vec<u32> {
     let mut sizes = icon_sizes(unit, peak);
-    let small = ((SMALL_ICON * if monitor_scale.is_finite() && monitor_scale > 0.0 { monitor_scale } else { 1.0 }).round() as u32).max(rf_win::dock::iconpick::MIN_PX);
+    let small = ((SMALL_ICON
+        * if monitor_scale.is_finite() && monitor_scale > 0.0 {
+            monitor_scale
+        } else {
+            1.0
+        })
+    .round() as u32)
+        .max(rf_win::dock::iconpick::MIN_PX);
     if sizes.first().is_some_and(|&rest| small < rest) {
         sizes.insert(0, small);
     }
@@ -555,7 +673,10 @@ pub fn icon_sizes_with_small(unit: f32, peak: f32, monitor_scale: f32) -> Vec<u3
 
 /// The letter a placeholder shows until (or instead of) the app's icon.
 pub fn initial(name: &str) -> String {
-    name.chars().find(|c| c.is_alphanumeric()).map(|c| c.to_uppercase().to_string()).unwrap_or_else(|| "?".to_string())
+    name.chars()
+        .find(|c| c.is_alphanumeric())
+        .map(|c| c.to_uppercase().to_string())
+        .unwrap_or_else(|| "?".to_string())
 }
 
 #[cfg(test)]
@@ -579,7 +700,11 @@ mod tests {
         let slots = [Slot::Icon, Slot::Icon, Slot::Separator, Slot::Icon];
         let running = [false, true, false, false];
         let width = task_width_at_rest(&slots, &running);
-        assert!((width - rf_win::dock::layout::middle_width(&[TASK_PIN_W, TASK_RUN_W, TASK_PIN_W], 1)).abs() < 0.01);
+        assert!(
+            (width - rf_win::dock::layout::middle_width(&[TASK_PIN_W, TASK_RUN_W, TASK_PIN_W], 1))
+                .abs()
+                < 0.01
+        );
         let spans = task_rest_layout(&slots, &running, width);
         assert_eq!(spans.len(), 4);
         assert!((spans[0].1 - TASK_PIN_W).abs() < 0.01);
@@ -596,7 +721,9 @@ mod tests {
     fn an_icon_sliding_by_parts_of_a_pixel_keeps_its_side_and_a_growing_one_never_shrinks() {
         let unit = 0.75 * 1.25; // a small dock at 125 %
         // the same size at every place: the side drawn never changes
-        let sides: Vec<f32> = (0..40).map(|i| whole_pixels(100.0 + i as f32 * 0.137, 38.3, unit).1 * unit).collect();
+        let sides: Vec<f32> = (0..40)
+            .map(|i| whole_pixels(100.0 + i as f32 * 0.137, 38.3, unit).1 * unit)
+            .collect();
         assert!(sides.iter().all(|s| *s == sides[0]), "{sides:?}");
         // growing while it slides: the side drawn only grows, in whole pixels, and both edges are whole pixels
         let mut last = 0.0;
@@ -613,17 +740,39 @@ mod tests {
     fn a_secondary_islands_are_the_primarys_without_what_stays_on_the_primary() {
         use rf_win::dock::monitors::Search;
         // the left one: logo and field, no weather (the primary's is that plus the weather)
-        assert_eq!(left_width_secondary(Search::Field), left_width(None), "no weather: the same as the primary's without a weather reading");
+        assert_eq!(
+            left_width_secondary(Search::Field),
+            left_width(None),
+            "no weather: the same as the primary's without a weather reading"
+        );
         // the field shrunk to a button: SEARCH_W - SEARCH_BUTTON less, and still room for the logo and the button
-        assert_eq!(left_width_secondary(Search::Field) - left_width_secondary(Search::Button), SEARCH_W - SEARCH_BUTTON);
-        assert_eq!(left_width_secondary(Search::Button), SIDE_PAD + LOGO + LOGO_GAP + SEARCH_BUTTON + SIDE_PAD);
+        assert_eq!(
+            left_width_secondary(Search::Field) - left_width_secondary(Search::Button),
+            SEARCH_W - SEARCH_BUTTON
+        );
+        assert_eq!(
+            left_width_secondary(Search::Button),
+            SIDE_PAD + LOGO + LOGO_GAP + SEARCH_BUTTON + SIDE_PAD
+        );
         // the right one: clock and bell, without the two buttons and the separator
-        let lines = ClockLines { time: "14:05".into(), date: "12.11.2026".into() };
+        let lines = ClockLines {
+            time: "14:05".into(),
+            date: "12.11.2026".into(),
+        };
         let c = clock_width(&lines);
-        assert_eq!(right_width_secondary(c, true), SIDE_PAD + c + RIGHT_GAP + BUTTON + SIDE_PAD);
-        assert_eq!(right_width(&lines) - right_width_secondary(c, true), BUTTON + RIGHT_GAP + BUTTON + RIGHT_SEP_GAP + SEPARATOR_WIDTH + RIGHT_SEP_GAP);
+        assert_eq!(
+            right_width_secondary(c, true),
+            SIDE_PAD + c + RIGHT_GAP + BUTTON + SIDE_PAD
+        );
+        assert_eq!(
+            right_width(&lines) - right_width_secondary(c, true),
+            BUTTON + RIGHT_GAP + BUTTON + RIGHT_SEP_GAP + SEPARATOR_WIDTH + RIGHT_SEP_GAP
+        );
         // without the bell: the bell and its gap are what goes
-        assert_eq!(right_width_secondary(c, true) - right_width_secondary(c, false), RIGHT_GAP + BUTTON);
+        assert_eq!(
+            right_width_secondary(c, true) - right_width_secondary(c, false),
+            RIGHT_GAP + BUTTON
+        );
     }
 
     /// The most device px an icon is drawn at with the strongest magnification, at this dock unit.
@@ -652,16 +801,22 @@ mod tests {
     #[test]
     fn the_weather_block_is_as_wide_as_the_longer_of_its_two_lines() {
         // no condition line: exactly what it always was
-                assert_eq!(left_width_lines(Some("12°"), None), left_width(Some("12°")));
+        assert_eq!(left_width_lines(Some("12°"), None), left_width(Some("12°")));
         // a short word under a temperature: the temperature is the longer line
-        assert_eq!(weather_width_lines("-12°", Some("Açık")), 18.0 + 6.0 + 4.0 * 8.5);
+        assert_eq!(
+            weather_width_lines("-12°", Some("Açık")),
+            18.0 + 6.0 + 4.0 * 8.5
+        );
         // a long word: the word is
         let w = weather_width_lines("6°", Some("Parçalı bulutlu"));
         assert_eq!(w, 18.0 + 6.0 + 15.0 * 6.4);
         assert!(w > weather_width_lines("6°", None));
         // the island is the logo, the field and the block, with nothing shared between them
         let island = left_width_lines(Some("6°"), Some("Parçalı bulutlu"));
-        assert_eq!(island, SIDE_PAD + LOGO + LOGO_GAP + SEARCH_W + WEATHER_GAP + w + SIDE_PAD);
+        assert_eq!(
+            island,
+            SIDE_PAD + LOGO + LOGO_GAP + SEARCH_W + WEATHER_GAP + w + SIDE_PAD
+        );
         assert!(island > left_width_lines(Some("6°"), Some("Açık")));
         // without a temperature there is nothing at all, whatever the line
         assert_eq!(left_width_lines(None, Some("Açık")), left_width(None));
@@ -681,13 +836,25 @@ mod tests {
             for scale in [1.0, 1.25, 1.5, 2.0] {
                 let unit = size::unit(scale, s.factor());
                 let work = Rect::new(0, 0, 2560, 1400);
-                let i = layout::islands(work, unit, Widths { left: units, middle: 400.0, right: 215.0 });
+                let i = layout::islands(
+                    work,
+                    unit,
+                    Widths {
+                        left: units,
+                        middle: 400.0,
+                        right: 215.0,
+                    },
+                );
                 // the island is the width the plan asked for (the side islands are never squeezed) ...
                 assert_eq!(i.left.width(), layout::px(units, unit), "{s:?} at {scale}");
                 // ... and the block starts after the field with the gap, and ends before the island's padding
                 let start = layout::px(field_end + WEATHER_GAP, unit);
                 let end = layout::px(units - SIDE_PAD, unit);
-                assert!(end - start >= layout::px(block, unit) - 2, "{s:?} at {scale}: {start}..{end} for {}", layout::px(block, unit));
+                assert!(
+                    end - start >= layout::px(block, unit) - 2,
+                    "{s:?} at {scale}: {start}..{end} for {}",
+                    layout::px(block, unit)
+                );
                 assert!(start > layout::px(field_end, unit));
             }
         }
@@ -699,16 +866,44 @@ mod tests {
         let right = 215.0;
         let rest = middle_width_at_rest(2, 1);
         // 1920 px at 100 %, the four dock sizes: the display in dock units is 1920 / size
-        for (display, fits) in [(1920.0, true), (1920.0 / 1.2, true), (1366.0, true), (1366.0 / 1.2, true), (1366.0 / 1.4, false), (1024.0, true), (900.0, false), (800.0, false)] {
-            assert_eq!(condition_line_fits(display, right, rest, with), fits, "{display}");
+        for (display, fits) in [
+            (1920.0, true),
+            (1920.0 / 1.2, true),
+            (1366.0, true),
+            (1366.0 / 1.2, true),
+            (1366.0 / 1.4, false),
+            (1024.0, true),
+            (900.0, false),
+            (800.0, false),
+        ] {
+            assert_eq!(
+                condition_line_fits(display, right, rest, with),
+                fits,
+                "{display}"
+            );
         }
         // it goes before the weather itself would: without the line there is more room by exactly the line's width
         let without = left_width_lines(Some("6°"), None);
         let tight = 2.0 * 12.0 + 2.0 * 8.0 + right + without + MIN_MIDDLE_ROOM;
-        assert!(condition_line_fits(tight + (with - without) + 0.01, right, rest, with));
-        assert!(!condition_line_fits(tight + (with - without) - 1.0, right, rest, with));
+        assert!(condition_line_fits(
+            tight + (with - without) + 0.01,
+            right,
+            rest,
+            with
+        ));
+        assert!(!condition_line_fits(
+            tight + (with - without) - 1.0,
+            right,
+            rest,
+            with
+        ));
         // ... and the temperature alone still fits where the line does not
-        assert!(condition_line_fits(tight + (with - without) - 1.0, right, rest, without));
+        assert!(condition_line_fits(
+            tight + (with - without) - 1.0,
+            right,
+            rest,
+            without
+        ));
         // the right island's width counts
         assert!(!condition_line_fits(1366.0, 600.0, rest, with));
     }
@@ -721,23 +916,50 @@ mod tests {
         let with = left_width_lines(Some("6°"), Some("Parçalı bulutlu"));
         let right = 215.0;
         let (ten, fourteen) = (middle_width_at_rest(10, 1), middle_width_at_rest(14, 1));
-        assert!(ten > MIN_MIDDLE_ROOM, "the case needs a middle island wider than the floor: {ten}");
-        assert!(condition_line_fits(1366.0, right, middle_width_at_rest(2, 1), with), "few icons: room for the line");
-        assert!(condition_line_fits(1366.0, right, ten, with), "ten icons: the middle island still fits whole beside the line");
-        assert!(!condition_line_fits(1366.0, right, fourteen, with), "fourteen icons: no room, the line goes");
-        assert!(condition_line_fits(1366.0, right, MIN_MIDDLE_ROOM, with), "the old fixed floor would have kept the line");
+        assert!(
+            ten > MIN_MIDDLE_ROOM,
+            "the case needs a middle island wider than the floor: {ten}"
+        );
+        assert!(
+            condition_line_fits(1366.0, right, middle_width_at_rest(2, 1), with),
+            "few icons: room for the line"
+        );
+        assert!(
+            condition_line_fits(1366.0, right, ten, with),
+            "ten icons: the middle island still fits whole beside the line"
+        );
+        assert!(
+            !condition_line_fits(1366.0, right, fourteen, with),
+            "fourteen icons: no room, the line goes"
+        );
+        assert!(
+            condition_line_fits(1366.0, right, MIN_MIDDLE_ROOM, with),
+            "the old fixed floor would have kept the line"
+        );
         // exactly at the edge: the middle island fits whole
         let edge = 2.0 * 12.0 + 2.0 * 8.0 + right + with + fourteen;
         assert!(condition_line_fits(edge, right, fourteen, with));
         assert!(!condition_line_fits(edge - 0.5, right, fourteen, with));
         // a middle island narrower than the floor still gets the floor
-        assert_eq!(condition_line_fits(edge, right, 10.0, with), condition_line_fits(edge, right, MIN_MIDDLE_ROOM, with));
+        assert_eq!(
+            condition_line_fits(edge, right, 10.0, with),
+            condition_line_fits(edge, right, MIN_MIDDLE_ROOM, with)
+        );
     }
 
     #[test]
     fn the_text_column_is_exactly_what_the_block_is_wider_than_the_picture() {
-        for (t, c) in [("6°", None), ("-12°", Some("Açık")), ("6°", Some("Parçalı bulutlu")), ("21°", Some("Gök gürültülü"))] {
-            assert_eq!(WEATHER_ICON + WEATHER_TEXT_GAP + weather_text_width(t, c), weather_width_lines(t, c), "{t} {c:?}");
+        for (t, c) in [
+            ("6°", None),
+            ("-12°", Some("Açık")),
+            ("6°", Some("Parçalı bulutlu")),
+            ("21°", Some("Gök gürültülü")),
+        ] {
+            assert_eq!(
+                WEATHER_ICON + WEATHER_TEXT_GAP + weather_text_width(t, c),
+                weather_width_lines(t, c),
+                "{t} {c:?}"
+            );
         }
     }
 
@@ -751,7 +973,11 @@ mod tests {
         // ... but not when nothing is shown, and not for ever
         assert!(!keeps_last_reading(true, &Outcome::Failed, None));
         assert!(!keeps_last_reading(true, &Outcome::Failed, stale));
-        assert!(keeps_last_reading(true, &Outcome::Failed, Some(STALE_AFTER - Duration::from_secs(1))));
+        assert!(keeps_last_reading(
+            true,
+            &Outcome::Failed,
+            Some(STALE_AFTER - Duration::from_secs(1))
+        ));
         // a refusal or an unknown place is not a miss
         assert!(!keeps_last_reading(true, &Outcome::UnknownPlace, fresh));
         // a typed city behaves as it always did: a failed request shows nothing
@@ -760,11 +986,20 @@ mod tests {
 
     #[test]
     fn the_right_island_does_not_move_when_the_hour_gets_a_digit() {
-        let nine = ClockLines { time: "9:59".into(), date: "12.11.2026".into() };
-        let ten = ClockLines { time: "10:00".into(), date: "12.11.2026".into() };
+        let nine = ClockLines {
+            time: "9:59".into(),
+            date: "12.11.2026".into(),
+        };
+        let ten = ClockLines {
+            time: "10:00".into(),
+            date: "12.11.2026".into(),
+        };
         assert_eq!(right_width(&nine), right_width(&ten));
         // a long locale pattern widens it
-        let long = ClockLines { time: "10:00:00 PM".into(), date: "12.11.2026".into() };
+        let long = ClockLines {
+            time: "10:00:00 PM".into(),
+            date: "12.11.2026".into(),
+        };
         assert!(right_width(&long) > right_width(&ten));
     }
 
@@ -772,7 +1007,10 @@ mod tests {
     /// column that fits the whole lines keeps the horizontal clock's two lines at the horizontal sizes.
     #[test]
     fn the_vertical_clock_breaks_at_separators_and_rejoins_whole() {
-        let us = ClockLines { time: "10:34:32 am".into(), date: "11/12/2026".into() };
+        let us = ClockLines {
+            time: "10:34:32 am".into(),
+            date: "11/12/2026".into(),
+        };
         // the reporter's machine at rest: a 72-thick island leaves 48 units of room
         let room = vertical_room(72.0);
         assert_eq!(room, 48.0);
@@ -781,42 +1019,96 @@ mod tests {
         assert_eq!(texts, ["10:34", "32 am", "11/12", "2026"], "{lines:?}");
         // joining the time pieces (with whatever separator each break took) and the date pieces gives each line back
         let joined = |time: bool| {
-            lines.iter().filter(|l| l.time == time).map(|l| l.text.clone()).collect::<Vec<_>>().join("|")
+            lines
+                .iter()
+                .filter(|l| l.time == time)
+                .map(|l| l.text.clone())
+                .collect::<Vec<_>>()
+                .join("|")
         };
-        assert_eq!(joined(true).replace('|', ":"), "10:34:32 am", "the space before am is one of the breaks");
+        assert_eq!(
+            joined(true).replace('|', ":"),
+            "10:34:32 am",
+            "the space before am is one of the breaks"
+        );
         assert_eq!(joined(false).replace('|', "/"), "11/12/2026");
         // a wider column keeps the time whole and drops only the AM/PM word and the year
-        let wide: Vec<String> = vertical_lines(&us, 64.0).iter().map(|l| l.text.clone()).collect();
+        let wide: Vec<String> = vertical_lines(&us, 64.0)
+            .iter()
+            .map(|l| l.text.clone())
+            .collect();
         assert_eq!(wide, ["10:34:32", "am", "11/12", "2026"]);
         // a turkish date breaks at its dots the same way
-        let tr = ClockLines { time: "14:05:07".into(), date: "12.11.2026".into() };
-        let tr_lines: Vec<String> = vertical_lines(&tr, 48.0).iter().map(|l| l.text.clone()).collect();
+        let tr = ClockLines {
+            time: "14:05:07".into(),
+            date: "12.11.2026".into(),
+        };
+        let tr_lines: Vec<String> = vertical_lines(&tr, 48.0)
+            .iter()
+            .map(|l| l.text.clone())
+            .collect();
         assert_eq!(tr_lines, ["14:05", "07", "12.11", "2026"]);
         // twelve-hour noon and a one-digit hour: the pieces still rejoin
-        let one = ClockLines { time: "9:05 PM".into(), date: "1/2/2026".into() };
-        assert_eq!(vertical_lines(&one, 48.0).iter().map(|l| l.text.as_str()).collect::<Vec<_>>(), ["9:05", "PM", "1/2", "2026"]);
+        let one = ClockLines {
+            time: "9:05 PM".into(),
+            date: "1/2/2026".into(),
+        };
+        assert_eq!(
+            vertical_lines(&one, 48.0)
+                .iter()
+                .map(|l| l.text.as_str())
+                .collect::<Vec<_>>(),
+            ["9:05", "PM", "1/2", "2026"]
+        );
     }
 
     /// Issue 1932: an unseparated pattern stays whole and the clock shrinks to fit it, never below the readable floor; a
     /// separated one at the usual thickness needs no shrinking.
     #[test]
     fn the_vertical_clock_shrinks_an_unseparated_line_and_no_other() {
-        let plain = ClockLines { time: "140507".into(), date: "20261112".into() };
+        let plain = ClockLines {
+            time: "140507".into(),
+            date: "20261112".into(),
+        };
         let lines = vertical_lines(&plain, 48.0);
-        assert_eq!(lines.iter().map(|l| l.text.as_str()).collect::<Vec<_>>(), ["140507", "20261112"], "whole, unbroken");
+        assert_eq!(
+            lines.iter().map(|l| l.text.as_str()).collect::<Vec<_>>(),
+            ["140507", "20261112"],
+            "whole, unbroken"
+        );
         let scale = vertical_scale(&plain, 48.0);
-        assert!(scale < 1.0 && scale >= 0.55, "shrunk to fit, not past readability: {scale}");
+        assert!(
+            scale < 1.0 && scale >= 0.55,
+            "shrunk to fit, not past readability: {scale}"
+        );
         // the height follows the packed lines at that scale, and every line at that scale fits the room
         let height = vertical_height(&plain, 48.0);
         let want = (CLOCK_TIME_LINE + CLOCK_DATE_LINE) * scale;
         assert!((height - want).abs() < 0.01, "{height} vs {want}");
-        let us = ClockLines { time: "10:34:32 am".into(), date: "11/12/2026".into() };
-        assert_eq!(vertical_scale(&us, 48.0), 1.0, "the separated reporter's clock fits whole at the usual size");
-        assert_eq!(vertical_height(&us, 48.0), 2.0 * CLOCK_TIME_LINE + 2.0 * CLOCK_DATE_LINE);
+        let us = ClockLines {
+            time: "10:34:32 am".into(),
+            date: "11/12/2026".into(),
+        };
+        assert_eq!(
+            vertical_scale(&us, 48.0),
+            1.0,
+            "the separated reporter's clock fits whole at the usual size"
+        );
+        assert_eq!(
+            vertical_height(&us, 48.0),
+            2.0 * CLOCK_TIME_LINE + 2.0 * CLOCK_DATE_LINE
+        );
         // an empty line never divides by zero and keeps the full size
-        let empty = ClockLines { time: String::new(), date: String::new() };
+        let empty = ClockLines {
+            time: String::new(),
+            date: String::new(),
+        };
         assert_eq!(vertical_scale(&empty, 48.0), 1.0);
-        assert_eq!(vertical_room(30.0), CLOCK_PAD, "a thinner-than-padding island still leaves the padding");
+        assert_eq!(
+            vertical_room(30.0),
+            CLOCK_PAD,
+            "a thinner-than-padding island still leaves the padding"
+        );
     }
 
     /// On the right edge the side islands stand: a secondary monitor's are as long as Start over the search button, and the clock
@@ -824,13 +1116,28 @@ mod tests {
     #[test]
     fn a_vertical_secondary_dock_is_measured_along_its_edge() {
         use rf_win::dock::monitors::Search;
-        let clock = clock_width(&ClockLines { time: "8:52 am".into(), date: "13/12/2026".into() });
+        let clock = clock_width(&ClockLines {
+            time: "8:52 am".into(),
+            date: "13/12/2026".into(),
+        });
         // padding, Start, gap, search button, padding; padding, clock block, gap, bell, padding: a field has no room on this edge
-        assert_eq!(secondary_lengths(true, Search::Field, clock, true), (88.0, 88.0));
-        assert_eq!(secondary_lengths(true, Search::Button, clock, true), (88.0, 88.0));
-        assert_eq!(secondary_lengths(true, Search::Button, clock, false).1, 52.0);
+        assert_eq!(
+            secondary_lengths(true, Search::Field, clock, true),
+            (88.0, 88.0)
+        );
+        assert_eq!(
+            secondary_lengths(true, Search::Button, clock, true),
+            (88.0, 88.0)
+        );
+        assert_eq!(
+            secondary_lengths(true, Search::Button, clock, false).1,
+            52.0
+        );
         // the horizontal dock is measured as before
-        assert_eq!(secondary_lengths(false, Search::Field, clock, true).1, right_width_secondary(clock, true));
+        assert_eq!(
+            secondary_lengths(false, Search::Field, clock, true).1,
+            right_width_secondary(clock, true)
+        );
     }
 
     #[test]
@@ -841,7 +1148,10 @@ mod tests {
         let theirs = slot_spans(&s, &[ICON_REST; 5]);
         assert_eq!(mine.len(), theirs.len());
         for (a, b) in mine.iter().zip(&theirs) {
-            assert!((a.0 - b.0).abs() < 0.001 && (a.1 - b.1).abs() < 0.001, "{a:?} vs {b:?}");
+            assert!(
+                (a.0 - b.0).abs() < 0.001 && (a.1 - b.1).abs() < 0.001,
+                "{a:?} vs {b:?}"
+            );
         }
     }
 
@@ -870,7 +1180,10 @@ mod tests {
         let s = slots(8, None);
         let spans = rest_layout(&s, 300.0);
         let (last_x, last_w) = *spans.last().unwrap();
-        assert!(last_x + last_w <= 300.0 - rf_win::dock::layout::DOCK_PADDING + 0.01, "every icon is inside the window: {spans:?}");
+        assert!(
+            last_x + last_w <= 300.0 - rf_win::dock::layout::DOCK_PADDING + 0.01,
+            "every icon is inside the window: {spans:?}"
+        );
     }
 
     /// One picture of the dock: the glass is the rest island plus what the magnification adds on both sides, its height is the
@@ -892,18 +1205,28 @@ mod tests {
         let f = magnify::frame(&s, &rest, w, centre, 1.0, magnify::Strength::Full, w + 80.0);
         let pic = picture(&f, &s, margins, baseline);
         assert!(pic.glass[2] > w && pic.glass[3] == 72.0);
-        assert!((pic.glass[0] + pic.glass[2] / 2.0 - (68.0 + w / 2.0)).abs() < 0.01, "symmetric around the rest island's centre");
+        assert!(
+            (pic.glass[0] + pic.glass[2] / 2.0 - (68.0 + w / 2.0)).abs() < 0.01,
+            "symmetric around the rest island's centre"
+        );
         assert!(!pic.out_of_glass.is_empty());
         for b in &pic.out_of_glass {
             assert!(b[1] < 28.0, "only icons over the glass's top edge");
-            assert_eq!(b[1] + b[3], 28.0 + 72.0 - baseline, "standing on the baseline");
+            assert_eq!(
+                b[1] + b[3],
+                28.0 + 72.0 - baseline,
+                "standing on the baseline"
+            );
             assert!(b[1] >= 0.0, "inside the window's headroom: {b:?}");
         }
         // the biggest icon: 8.2 px over the glass
         let big = pic.out_of_glass.iter().map(|b| b[3]).fold(0.0, f32::max);
         assert!((big - 44.0 * 1.55).abs() < 0.01);
         // the device rectangle at 150 %
-        assert_eq!(to_device([10.0, 20.0, 30.0, 40.0], 1.5), [15.0, 30.0, 45.0, 60.0]);
+        assert_eq!(
+            to_device([10.0, 20.0, 30.0, 40.0], 1.5),
+            [15.0, 30.0, 45.0, 60.0]
+        );
     }
 
     #[test]
@@ -941,16 +1264,33 @@ mod tests {
     #[test]
     fn the_weather_is_asked_again_by_how_the_last_ask_ended() {
         use rf_win::weather::{Observation, Outcome};
-        let ok = Outcome::Weather(Observation { temp_c: 1.0, code: 0, is_day: true });
+        let ok = Outcome::Weather(Observation {
+            temp_c: 1.0,
+            code: 0,
+            is_day: true,
+        });
         assert_eq!(next_weather_refresh(&ok, 0), Duration::from_secs(30 * 60));
         // a failure: sooner, then slower and slower, never beyond the normal rate
-        let waits: Vec<u64> = (1..=8).map(|n| next_weather_refresh(&Outcome::Failed, n).as_secs()).collect();
+        let waits: Vec<u64> = (1..=8)
+            .map(|n| next_weather_refresh(&Outcome::Failed, n).as_secs())
+            .collect();
         assert_eq!(waits, vec![300, 600, 1200, 1800, 1800, 1800, 1800, 1800]);
         assert!(waits[0] < 30 * 60);
-        assert_eq!(next_weather_refresh(&Outcome::Failed, 0), Duration::from_secs(300), "no count yet: the first wait");
-        assert_eq!(next_weather_refresh(&Outcome::Failed, u32::MAX), Duration::from_secs(1800), "no overflow");
+        assert_eq!(
+            next_weather_refresh(&Outcome::Failed, 0),
+            Duration::from_secs(300),
+            "no count yet: the first wait"
+        );
+        assert_eq!(
+            next_weather_refresh(&Outcome::Failed, u32::MAX),
+            Duration::from_secs(1800),
+            "no overflow"
+        );
         // a city nobody knows is not asked about every few minutes
-        assert_eq!(next_weather_refresh(&Outcome::UnknownPlace, 0), Duration::from_secs(3600));
+        assert_eq!(
+            next_weather_refresh(&Outcome::UnknownPlace, 0),
+            Duration::from_secs(3600)
+        );
     }
 
     #[test]
@@ -976,9 +1316,15 @@ mod tests {
         // the kept sizes: rest, peak, a step between; one when the magnification is off; two for the subtle one
         assert_eq!(icon_sizes(1.0, magnify::MAX_PEAK), vec![44, 55, 69]);
         assert_eq!(icon_sizes(1.0, 1.0), vec![44]);
-        assert_eq!(icon_sizes(1.0, magnify::Strength::Subtle.peak()), vec![44, 55]);
+        assert_eq!(
+            icon_sizes(1.0, magnify::Strength::Subtle.peak()),
+            vec![44, 55]
+        );
         assert_eq!(icon_sizes(1.5, magnify::MAX_PEAK), vec![66, 82, 103]);
-        assert_eq!(*icon_sizes(2.0, magnify::MAX_PEAK).last().unwrap(), icon_request_px(2.0));
+        assert_eq!(
+            *icon_sizes(2.0, magnify::MAX_PEAK).last().unwrap(),
+            icon_request_px(2.0)
+        );
     }
 
     #[test]
@@ -986,33 +1332,91 @@ mod tests {
         use rf_win::dock::iconpick::{MAX_STEP, pick_level};
         // The layout (rest widths, the magnification's frames) decides the width an icon is drawn at; the kept sizes are chosen from the
         // unit and the peak alone. This ties the two together, for every dock size x monitor scale a user can have.
-        let slots: Vec<Slot> = vec![Slot::Icon, Slot::Icon, Slot::Separator, Slot::Icon, Slot::Icon, Slot::Icon];
+        let slots: Vec<Slot> = vec![
+            Slot::Icon,
+            Slot::Icon,
+            Slot::Separator,
+            Slot::Icon,
+            Slot::Icon,
+            Slot::Icon,
+        ];
         let rest = rest_layout(&slots, 5.0 * 54.0 + 20.0);
-        for unit in [0.85f32, 1.0, 1.1, 1.2, 1.25, 1.4, 1.5, 1.7, 1.75, 2.0, 2.4, 3.0] {
+        for unit in [
+            0.85f32, 1.0, 1.1, 1.2, 1.25, 1.4, 1.5, 1.7, 1.75, 2.0, 2.4, 3.0,
+        ] {
             for strength in [magnify::Strength::Subtle, magnify::Strength::Full] {
                 let sizes = icon_sizes_with_small(unit, strength.peak(), unit);
                 let pick = |w: f32| sizes[pick_level(&sizes, w * unit)] as f32;
                 // at rest every icon is drawn at 44 units: the rest picture, pixel for pixel (within the rounding of a pixel)
-                for &(_, w) in rest.iter().zip(&slots).filter(|(_, s)| **s == Slot::Icon).map(|(r, _)| r) {
-                    assert!((pick(w) - w * unit).abs() <= 1.0, "rest at {unit}: drawn {} px, picture {} px, {sizes:?}", w * unit, pick(w));
+                for &(_, w) in rest
+                    .iter()
+                    .zip(&slots)
+                    .filter(|(_, s)| **s == Slot::Icon)
+                    .map(|(r, _)| r)
+                {
+                    assert!(
+                        (pick(w) - w * unit).abs() <= 1.0,
+                        "rest at {unit}: drawn {} px, picture {} px, {sizes:?}",
+                        w * unit,
+                        pick(w)
+                    );
                 }
                 // under the pointer at the full height of the bell: the icon is as big as it gets, and the top picture is the one
                 let rest_width = 5.0 * 54.0 + 20.0;
                 let centre_of_third = rest[3].0 + rest[3].1 / 2.0;
-                let top = magnify::frame(&slots, &rest, rest_width, centre_of_third, 1.0, strength, 10_000.0);
-                let biggest = top.spans.iter().zip(&slots).filter(|(_, s)| **s == Slot::Icon).map(|(s, _)| s.1).fold(0.0f32, f32::max);
-                assert!((biggest - ICON_REST * strength.peak()).abs() < 0.01, "{biggest}");
-                assert!((pick(biggest) - biggest * unit).abs() <= 1.0, "peak at {unit}: drawn {} px, picture {} px, {sizes:?}", biggest * unit, pick(biggest));
-                assert_eq!(*sizes.last().unwrap() as f32, pick(biggest), "the peak is drawn with the largest picture");
+                let top = magnify::frame(
+                    &slots,
+                    &rest,
+                    rest_width,
+                    centre_of_third,
+                    1.0,
+                    strength,
+                    10_000.0,
+                );
+                let biggest = top
+                    .spans
+                    .iter()
+                    .zip(&slots)
+                    .filter(|(_, s)| **s == Slot::Icon)
+                    .map(|(s, _)| s.1)
+                    .fold(0.0f32, f32::max);
+                assert!(
+                    (biggest - ICON_REST * strength.peak()).abs() < 0.01,
+                    "{biggest}"
+                );
+                assert!(
+                    (pick(biggest) - biggest * unit).abs() <= 1.0,
+                    "peak at {unit}: drawn {} px, picture {} px, {sizes:?}",
+                    biggest * unit,
+                    pick(biggest)
+                );
+                assert_eq!(
+                    *sizes.last().unwrap() as f32,
+                    pick(biggest),
+                    "the peak is drawn with the largest picture"
+                );
                 // in between, whatever the pointer and the height of the bell: not enlarged by more than a pixel, reduced by a quarter at most
                 for step in 0..=20 {
                     let height = step as f32 / 20.0;
                     for x in (0..=24).map(|i| i as f32 * rest_width / 24.0) {
-                        let f = magnify::frame(&slots, &rest, rest_width, x, height, strength, 10_000.0);
-                        for (&(_, w), _) in f.spans.iter().zip(&slots).filter(|(_, s)| **s == Slot::Icon) {
+                        let f = magnify::frame(
+                            &slots, &rest, rest_width, x, height, strength, 10_000.0,
+                        );
+                        for (&(_, w), _) in f
+                            .spans
+                            .iter()
+                            .zip(&slots)
+                            .filter(|(_, s)| **s == Slot::Icon)
+                        {
                             let (drawn, kept) = (w * unit, pick(w));
-                            assert!(kept + 1.0 >= drawn, "enlarged at {unit}: drawn {drawn}, picture {kept}, {sizes:?}");
-                            assert!(kept / drawn <= MAX_STEP + 0.05, "reduced too much at {unit}: drawn {drawn}, picture {kept}, {sizes:?}");
+                            assert!(
+                                kept + 1.0 >= drawn,
+                                "enlarged at {unit}: drawn {drawn}, picture {kept}, {sizes:?}"
+                            );
+                            assert!(
+                                kept / drawn <= MAX_STEP + 0.05,
+                                "reduced too much at {unit}: drawn {drawn}, picture {kept}, {sizes:?}"
+                            );
                         }
                     }
                 }
@@ -1023,8 +1427,14 @@ mod tests {
     #[test]
     fn the_small_picture_for_the_menus_is_below_the_rest_size_and_only_added_when_it_is() {
         // a 20 px picture at 100 %, 40 at 200 %: the preview's title (16) and the app menu's name row (18) are drawn at about that
-        assert_eq!(icon_sizes_with_small(1.0, magnify::MAX_PEAK, 1.0), vec![20, 44, 55, 69]);
-        assert_eq!(icon_sizes_with_small(2.0, magnify::MAX_PEAK, 2.0), vec![40, 88, 110, 137]);
+        assert_eq!(
+            icon_sizes_with_small(1.0, magnify::MAX_PEAK, 1.0),
+            vec![20, 44, 55, 69]
+        );
+        assert_eq!(
+            icon_sizes_with_small(2.0, magnify::MAX_PEAK, 2.0),
+            vec![40, 88, 110, 137]
+        );
         // a dock size of 0.85 on a 100 % monitor: the rest picture is 37 px, still above it (38 is the peak, rounded up)
         assert_eq!(icon_sizes_with_small(0.85, 1.0, 1.0), vec![20, 37, 38]);
         // nonsense scale of the monitor reads as 100 %
@@ -1039,9 +1449,18 @@ mod tests {
         // (the statics are the process's: this test sets and puts back the switch, and the search's mode is left at its default)
         set_start_main_only(true);
         assert!(!secondary_logo(Some(Search::Field)));
-        assert!(secondary_logo(None), "with the search hidden too the button stays: the island is never empty");
-        assert_eq!(width_without_logo(Search::Field), left_width_with(Some(Search::Field), None, None) - LOGO - LOGO_GAP);
-        assert_eq!(width_without_logo(Search::Button), left_width_with(Some(Search::Button), None, None) - LOGO - LOGO_GAP);
+        assert!(
+            secondary_logo(None),
+            "with the search hidden too the button stays: the island is never empty"
+        );
+        assert_eq!(
+            width_without_logo(Search::Field),
+            left_width_with(Some(Search::Field), None, None) - LOGO - LOGO_GAP
+        );
+        assert_eq!(
+            width_without_logo(Search::Button),
+            left_width_with(Some(Search::Button), None, None) - LOGO - LOGO_GAP
+        );
         set_start_main_only(false);
         assert!(secondary_logo(Some(Search::Field)));
     }
@@ -1076,16 +1495,33 @@ mod search_setting_tests {
     /// The search setting only ever makes the search smaller than the monitor allows, and the island is as wide as what it shows.
     #[test]
     fn the_search_setting_shrinks_the_left_island() {
-        assert_eq!(search_for(DockSearch::Field, Search::Field), Some(Search::Field));
-        assert_eq!(search_for(DockSearch::Field, Search::Button), Some(Search::Button), "a narrow monitor keeps its button");
-        assert_eq!(search_for(DockSearch::Icon, Search::Field), Some(Search::Button));
+        assert_eq!(
+            search_for(DockSearch::Field, Search::Field),
+            Some(Search::Field)
+        );
+        assert_eq!(
+            search_for(DockSearch::Field, Search::Button),
+            Some(Search::Button),
+            "a narrow monitor keeps its button"
+        );
+        assert_eq!(
+            search_for(DockSearch::Icon, Search::Field),
+            Some(Search::Button)
+        );
         assert_eq!(search_for(DockSearch::Hidden, Search::Field), None);
         let field = left_width_with(Some(Search::Field), Some("12°"), None);
         let icon = left_width_with(Some(Search::Button), Some("12°"), None);
         let none = left_width_with(None, Some("12°"), None);
         assert_eq!(field - icon, SEARCH_W - SEARCH_BUTTON);
         assert_eq!(icon - none, LOGO_GAP + SEARCH_BUTTON);
-        assert_eq!(left_width_with(None, None, None), SIDE_PAD + LOGO + SIDE_PAD, "the logo alone");
-        assert_eq!(left_width_with(Some(Search::Field), Some("12°"), None), SEARCH_LEFT + SEARCH_W + WEATHER_GAP + weather_width_lines("12°", None) + SIDE_PAD);
+        assert_eq!(
+            left_width_with(None, None, None),
+            SIDE_PAD + LOGO + SIDE_PAD,
+            "the logo alone"
+        );
+        assert_eq!(
+            left_width_with(Some(Search::Field), Some("12°"), None),
+            SEARCH_LEFT + SEARCH_W + WEATHER_GAP + weather_width_lines("12°", None) + SIDE_PAD
+        );
     }
 }

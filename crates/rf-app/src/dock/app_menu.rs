@@ -72,7 +72,10 @@ pub fn is_open(cx: &App) -> bool {
 
 /// The toolkit's id of the menu's window, when it has been made.
 pub fn window_ids(cx: &App) -> Vec<WindowId> {
-    cx.try_global::<MenuHost>().and_then(|h| h.made.as_ref().map(|m| m.window)).into_iter().collect()
+    cx.try_global::<MenuHost>()
+        .and_then(|h| h.made.as_ref().map(|m| m.window))
+        .into_iter()
+        .collect()
 }
 
 /// The dock ends: the window goes with it.
@@ -135,16 +138,34 @@ fn on_window_close(cx: &mut App) {
 }
 
 /// The window, made now if it was not (the first right click). `None` when it cannot be made.
-fn ensure_window(island: &Rc<RefCell<IslandGlass>>, cx: &mut App) -> Option<(WindowHandle<MenuView>, isize, bool)> {
+fn ensure_window(
+    island: &Rc<RefCell<IslandGlass>>,
+    cx: &mut App,
+) -> Option<(WindowHandle<MenuView>, isize, bool)> {
     if let Some(m) = cx.try_global::<MenuHost>().and_then(|h| h.made.as_ref()) {
         return Some((m.handle, m.hwnd, false));
     }
     let (scale, _, glass) = popup_win::anchor_basis(cx)?;
     let display = cx.primary_display().map(|d| d.id());
     let isl = island.clone();
-    let handle = popup_win::open_hidden((model::WIDTH, 160.0), display, glass, scale, on_window_close, move |window, cx| MenuView::new(isl, window, cx), cx)?;
-    let hwnd = handle.update(cx, |_, window, _| crate::look::window::hwnd_of(window)).ok().filter(|h| *h != 0)?;
-    host_g(cx).made = Some(Made { handle, hwnd, window: handle.window_id() });
+    let handle = popup_win::open_hidden(
+        (model::WIDTH, 160.0),
+        display,
+        glass,
+        scale,
+        on_window_close,
+        move |window, cx| MenuView::new(isl, window, cx),
+        cx,
+    )?;
+    let hwnd = handle
+        .update(cx, |_, window, _| crate::look::window::hwnd_of(window))
+        .ok()
+        .filter(|h| *h != 0)?;
+    host_g(cx).made = Some(Made {
+        handle,
+        hwnd,
+        window: handle.window_id(),
+    });
     Some((handle, hwnd, true))
 }
 
@@ -152,7 +173,9 @@ fn open_now(req: MenuRequest, started: Instant, cx: &mut App) {
     if host::is_fullscreen(cx) {
         return;
     }
-    let Some((scale, work, glass)) = popup_win::anchor_basis(cx) else { return };
+    let Some((scale, work, glass)) = popup_win::anchor_basis(cx) else {
+        return;
+    };
     let Some((handle, hwnd, made_now)) = ensure_window(&req.glass, cx) else {
         log::warn!("dock: cannot make the app menu's window");
         return;
@@ -174,7 +197,11 @@ fn open_now(req: MenuRequest, started: Instant, cx: &mut App) {
         p.opened_at = Some(Instant::now());
         p.been_front = false;
         p.mouse_was_down = geo::any_button_down();
-        p.basis = Some(Basis { scale, work, glass_top: if vertical { glass.left } else { glass.top } });
+        p.basis = Some(Basis {
+            scale,
+            work,
+            glass_top: if vertical { glass.left } else { glass.top },
+        });
         p.anchor_x = anchor_x;
         p.serial
     };
@@ -187,7 +214,25 @@ fn open_now(req: MenuRequest, started: Instant, cx: &mut App) {
             (model::WIDTH, v.height())
         })
         .unwrap_or((model::WIDTH, 160.0));
-    let rect = if vertical { place::beside_icon(anchor_x, glass.left, size, scale, host::size_on(host::active(cx), cx), work) } else { place::above_icon(anchor_x, glass.top, size, scale, host::size_on(host::active(cx), cx), work) };
+    let rect = if vertical {
+        place::beside_icon(
+            anchor_x,
+            glass.left,
+            size,
+            scale,
+            host::size_on(host::active(cx), cx),
+            work,
+        )
+    } else {
+        place::above_icon(
+            anchor_x,
+            glass.top,
+            size,
+            scale,
+            host::size_on(host::active(cx), cx),
+            work,
+        )
+    };
     host_g(cx).rect = rect;
     // show, bring to the front, then glass (in this order: the engine attaches to a window that is on the screen)
     cx.spawn(async move |cx| {
@@ -197,14 +242,25 @@ fn open_now(req: MenuRequest, started: Instant, cx: &mut App) {
         rf_win::window::bring_to_front_quietly(hwnd);
         cx.update(|cx| {
             let _ = handle.update(cx, |v, window, cx| v.on_shown(dark, window, cx));
-            log::info!("dock: app menu shown in {:?} from the click at x={anchor_x}{}", started.elapsed(), if made_now { " (window made for it)" } else { "" });
+            log::info!(
+                "dock: app menu shown in {:?} from the click at x={anchor_x}{}",
+                started.elapsed(),
+                if made_now {
+                    " (window made for it)"
+                } else {
+                    ""
+                }
+            );
         });
     })
     .detach();
     // the jump lists, off the UI thread; the menu is open already
     let named = jump.clone();
     cx.spawn(async move |cx| {
-        let sections = cx.background_executor().spawn(async move { jump_source::sections(&jump) }).await;
+        let sections = cx
+            .background_executor()
+            .spawn(async move { jump_source::sections(&jump) })
+            .await;
         cx.update(|cx| sections_arrived(serial, sections, cx));
     })
     .detach();
@@ -212,7 +268,10 @@ fn open_now(req: MenuRequest, started: Instant, cx: &mut App) {
     // for the other); nothing is asked for a pinned app
     if !named.pinned {
         cx.spawn(async move |cx| {
-            let name = cx.background_executor().spawn(async move { jump_source::display_name(&named) }).await;
+            let name = cx
+                .background_executor()
+                .spawn(async move { jump_source::display_name(&named) })
+                .await;
             if let Some(name) = name {
                 cx.update(|cx| name_arrived(serial, name, cx));
             }
@@ -233,20 +292,51 @@ fn open_now(req: MenuRequest, started: Instant, cx: &mut App) {
 
 /// The sections arrived: the menu gets them and, being anchored by its bottom edge, grows upwards.
 fn sections_arrived(serial: u64, sections: Vec<Section>, cx: &mut App) {
-    let Some(h) = cx.try_global::<MenuHost>() else { return };
-    let (Some(made), true) = (h.made.as_ref(), h.open && h.serial == serial) else { return };
+    let Some(h) = cx.try_global::<MenuHost>() else {
+        return;
+    };
+    let (Some(made), true) = (h.made.as_ref(), h.open && h.serial == serial) else {
+        return;
+    };
     let (handle, hwnd) = (made.handle, made.hwnd);
     let (basis, anchor_x) = (h.basis, h.anchor_x);
     let Some(basis) = basis else { return };
     // (the room above the dock: a long jump list is cut to what fits, so that the fixed rows at the bottom are never cut off)
-    let room = if host::vertical(cx) { basis.work.height() as f32 / basis.scale } else { place::room_above(basis.glass_top, basis.scale, host::size_on(host::active(cx), cx), basis.work) };
+    let room = if host::vertical(cx) {
+        basis.work.height() as f32 / basis.scale
+    } else {
+        place::room_above(
+            basis.glass_top,
+            basis.scale,
+            host::size_on(host::active(cx), cx),
+            basis.work,
+        )
+    };
     let Ok(height) = handle.update(cx, |v, _, cx| {
         v.set_sections(sections, room, cx);
         v.height()
     }) else {
         return;
     };
-    let rect = if host::vertical(cx) { place::beside_icon(anchor_x, basis.glass_top, (model::WIDTH, height), basis.scale, host::size_on(host::active(cx), cx), basis.work) } else { place::above_icon(anchor_x, basis.glass_top, (model::WIDTH, height), basis.scale, host::size_on(host::active(cx), cx), basis.work) };
+    let rect = if host::vertical(cx) {
+        place::beside_icon(
+            anchor_x,
+            basis.glass_top,
+            (model::WIDTH, height),
+            basis.scale,
+            host::size_on(host::active(cx), cx),
+            basis.work,
+        )
+    } else {
+        place::above_icon(
+            anchor_x,
+            basis.glass_top,
+            (model::WIDTH, height),
+            basis.scale,
+            host::size_on(host::active(cx), cx),
+            basis.work,
+        )
+    };
     if cx.global::<MenuHost>().rect == rect {
         return;
     }
@@ -259,8 +349,12 @@ fn sections_arrived(serial: u64, sections: Vec<Section>, cx: &mut App) {
 
 /// The shell named the app: the bold line changes (its width is fixed, so the menu does not move).
 fn name_arrived(serial: u64, name: String, cx: &mut App) {
-    let Some(h) = cx.try_global::<MenuHost>() else { return };
-    let (Some(made), true) = (h.made.as_ref(), h.open && h.serial == serial) else { return };
+    let Some(h) = cx.try_global::<MenuHost>() else {
+        return;
+    };
+    let (Some(made), true) = (h.made.as_ref(), h.open && h.serial == serial) else {
+        return;
+    };
     let handle = made.handle;
     let _ = handle.update(cx, |v, _, cx| v.set_display_name(name, cx));
 }
@@ -272,19 +366,32 @@ fn basis_changed(then: &Basis, now: Option<Basis>) -> bool {
 
 /// One look of the open menu at the foreground and the mouse. False when this watch is over (the menu closed or reopened).
 fn watch_once(serial: u64, cx: &mut App) -> bool {
-    let Some(h) = cx.try_global::<MenuHost>() else { return false };
-    let (Some(made), true) = (h.made.as_ref(), h.open && h.serial == serial) else { return false };
+    let Some(h) = cx.try_global::<MenuHost>() else {
+        return false;
+    };
+    let (Some(made), true) = (h.made.as_ref(), h.open && h.serial == serial) else {
+        return false;
+    };
     if crate::snip::active(cx) {
         cx.global_mut::<MenuHost>().mouse_was_down = geo::any_button_down();
         return true;
     }
     let hwnd = made.hwnd;
-    let (rect, opened_at, been_front, was_down, then) = (h.rect, h.opened_at, h.been_front, h.mouse_was_down, h.basis);
+    let (rect, opened_at, been_front, was_down, then) =
+        (h.rect, h.opened_at, h.been_front, h.mouse_was_down, h.basis);
     if host::is_fullscreen(cx) {
         close(CloseCause::FullScreen, cx);
         return false;
     }
-    let now = popup_win::anchor_basis(cx).map(|(scale, work, glass)| Basis { scale, work, glass_top: if host::vertical(cx) { glass.left } else { glass.top } });
+    let now = popup_win::anchor_basis(cx).map(|(scale, work, glass)| Basis {
+        scale,
+        work,
+        glass_top: if host::vertical(cx) {
+            glass.left
+        } else {
+            glass.top
+        },
+    });
     if then.is_some_and(|t| basis_changed(&t, now)) {
         close(CloseCause::LayoutChanged, cx);
         return false;
@@ -293,7 +400,8 @@ fn watch_once(serial: u64, cx: &mut App) -> bool {
     let front = fg == hwnd;
     let down = geo::any_button_down();
     // (the dock's own island is not exempt: a click on another icon closes this menu, and its mouse-up opens that icon's)
-    let outside = geo::cursor().is_some_and(|c| geo::outside_click(was_down, down, c, rect, Rect::default()));
+    let outside =
+        geo::cursor().is_some_and(|c| geo::outside_click(was_down, down, c, rect, Rect::default()));
     {
         let h = cx.global_mut::<MenuHost>();
         h.been_front |= front;
@@ -318,8 +426,12 @@ fn watch_once(serial: u64, cx: &mut App) -> bool {
 /// Puts the menu away: it eases out over 120 ms (at once with animations off), then the window is hidden and the glass taken off.
 /// Does nothing when none is open.
 pub fn close(cause: CloseCause, cx: &mut App) {
-    let Some(h) = cx.try_global::<MenuHost>() else { return };
-    let (true, Some(made)) = (h.open, h.made.as_ref()) else { return };
+    let Some(h) = cx.try_global::<MenuHost>() else {
+        return;
+    };
+    let (true, Some(made)) = (h.open, h.made.as_ref()) else {
+        return;
+    };
     let (hwnd, handle, previous) = (made.hwnd, made.handle, h.previous);
     let animate = crate::settings::animations();
     {
@@ -332,7 +444,9 @@ pub fn close(cause: CloseCause, cx: &mut App) {
     let restore = cause.restores_foreground();
     cx.spawn(async move |cx| {
         if animate {
-            cx.background_executor().timer(Duration::from_millis(u64::from(geo::ANIM_MS) + 20)).await;
+            cx.background_executor()
+                .timer(Duration::from_millis(u64::from(geo::ANIM_MS) + 20))
+                .await;
         }
         // opened again meanwhile: leave everything as it is
         if cx.update(|cx| is_open(cx)) {
@@ -344,7 +458,8 @@ pub fn close(cause: CloseCause, cx: &mut App) {
             let _ = handle.update(cx, |v, window, cx| v.on_hidden(window, cx));
             super::hover_preview::block(false, cx);
         });
-        if restore && let Some(target) = geo::restore_to(previous, fg, hwnd, geo::exists(previous)) {
+        if restore && let Some(target) = geo::restore_to(previous, fg, hwnd, geo::exists(previous))
+        {
             geo::give_back(target);
         }
     })
@@ -407,23 +522,51 @@ impl MenuView {
     }
 
     /// About to be shown for this app: the fixed part, easing in.
-    fn on_open(&mut self, app: DockApp, icon: Option<Arc<RenderImage>>, jump: JumpApp, _serial: u64, _window: &mut Window, cx: &mut Context<Self>) {
+    fn on_open(
+        &mut self,
+        app: DockApp,
+        icon: Option<Arc<RenderImage>>,
+        jump: JumpApp,
+        _serial: u64,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let windows = winops::refs(&app.windows);
         // (whether there is a process of the app's own to end: a few fast questions about its windows, none of which waits for it)
         let can_end = !winops::end_task_processes(&windows).is_empty();
         let on_disk = app.launch.as_ref().is_some_and(|l| l.file().is_some());
-        let fixed = model::fixed_rows(app.launch.is_some(), on_disk, ownpins::pin_from_app(&app).is_some(), app.pinned, app.windows.len(), can_end);
+        let fixed = model::fixed_rows(
+            app.launch.is_some(),
+            on_disk,
+            ownpins::pin_from_app(&app).is_some(),
+            app.pinned,
+            app.windows.len(),
+            can_end,
+        );
         // (the monitors the window used last is not on: two quick questions of Windows, none of which waits for the program. An app
         // with no window is offered every monitor, if it is started from a file: its new window is told by its program)
         let monitors = match windows.first() {
-            Some(w) => rf_win::dock::winmove::targets(&rf_win::dock::winmove::screens(), rf_win::dock::monitors::monitor_of_window(w.hwnd)),
-            None if on_disk => rf_win::dock::winmove::targets(&rf_win::dock::winmove::screens(), None),
+            Some(w) => rf_win::dock::winmove::targets(
+                &rf_win::dock::winmove::screens(),
+                rf_win::dock::monitors::monitor_of_window(w.hwnd),
+            ),
+            None if on_disk => {
+                rf_win::dock::winmove::targets(&rf_win::dock::winmove::screens(), None)
+            }
             None => Vec::new(),
         };
         // rustyfiles' Start: the app's pin there too, when Start is ours and the app is in its "All apps" (issue 174)
         let fixed = model::with_start_row(fixed, super::start::dock_pin_state(&app, cx));
         let fixed = model::with_window_rows(fixed, &monitors);
-        self.active = Some(Active { app, windows, jump, icon, display_name: None, menu: Menu::new(fixed), sections: Vec::new() });
+        self.active = Some(Active {
+            app,
+            windows,
+            jump,
+            icon,
+            display_name: None,
+            menu: Menu::new(fixed),
+            sections: Vec::new(),
+        });
         self.shown = true;
         self.closing = false;
         // (a menu that moves from one icon to another does not ease in again from nothing)
@@ -436,7 +579,9 @@ impl MenuView {
     fn on_shown(&mut self, dark: bool, window: &mut Window, cx: &mut Context<Self>) {
         if self.popup.is_none() && self.shown {
             self.popup = Some(PopupGlass::start_dock_panel(self.hwnd, dark));
-            self._watch = Some(glass_watch::watch(cx, |this: &mut Self| this.popup.as_mut()));
+            self._watch = Some(glass_watch::watch(cx, |this: &mut Self| {
+                this.popup.as_mut()
+            }));
         }
         window.focus(&self.focus, cx);
         cx.notify();
@@ -465,23 +610,38 @@ impl MenuView {
 
     /// The shell answered with a better name for the bold line.
     fn set_display_name(&mut self, name: String, cx: &mut Context<Self>) {
-        let Some(a) = self.active.as_mut() else { return };
+        let Some(a) = self.active.as_mut() else {
+            return;
+        };
         a.display_name = Some(name);
         cx.notify();
     }
 
     /// The menu's height now, logical px.
     fn height(&self) -> f32 {
-        self.active.as_ref().map_or(2.0 * model::PAD, |a| a.menu.height())
+        self.active
+            .as_ref()
+            .map_or(2.0 * model::PAD, |a| a.menu.height())
     }
 
     /// The sections arrived; `room` is the height the menu may have (logical px). Lines beyond what fits are not shown (`model::fit_entries`).
     fn set_sections(&mut self, sections: Vec<Section>, room: f32, cx: &mut Context<Self>) {
-        let Some(a) = self.active.as_mut() else { return };
-        let mut sections: Vec<Section> = sections.into_iter().filter(|s| !s.entries.is_empty()).collect();
-        let shape = |s: &Section| Shape { titled: s.title.as_deref().is_some_and(|t| !t.trim().is_empty()), entries: s.entries.len() };
+        let Some(a) = self.active.as_mut() else {
+            return;
+        };
+        let mut sections: Vec<Section> = sections
+            .into_iter()
+            .filter(|s| !s.entries.is_empty())
+            .collect();
+        let shape = |s: &Section| Shape {
+            titled: s.title.as_deref().is_some_and(|t| !t.trim().is_empty()),
+            entries: s.entries.len(),
+        };
         let shapes: Vec<Shape> = sections.iter().map(shape).collect();
-        for (s, n) in sections.iter_mut().zip(model::fit_entries(&shapes, a.menu.fixed(), room)) {
+        for (s, n) in sections
+            .iter_mut()
+            .zip(model::fit_entries(&shapes, a.menu.fixed(), room))
+        {
             s.entries.truncate(n);
         }
         sections.retain(|s| !s.entries.is_empty());
@@ -493,7 +653,9 @@ impl MenuView {
 
     /// Asks for the icon of every line that has one, on worker threads.
     fn load_entry_icons(&mut self, cx: &mut Context<Self>) {
-        let Some(a) = self.active.as_ref() else { return };
+        let Some(a) = self.active.as_ref() else {
+            return;
+        };
         let px = (16.0 * host::env_on(host::active(cx), cx).scale).ceil() as u32;
         let wanted: Vec<(String, rf_win::dock::IconSource)> = a
             .sections
@@ -508,7 +670,10 @@ impl MenuView {
                 continue;
             }
             let task = cx.spawn(async move |this, cx| {
-                let bgra = cx.background_executor().spawn(async move { icons::load_bgra(&[src], px) }).await;
+                let bgra = cx
+                    .background_executor()
+                    .spawn(async move { icons::load_bgra(&[src], px) })
+                    .await;
                 let img = bgra.and_then(icons::to_image);
                 let _ = this.update(cx, |me, cx| {
                     match img {
@@ -532,7 +697,9 @@ impl MenuView {
     }
 
     fn hover(&mut self, id: RowId, on: bool, cx: &mut Context<Self>) {
-        let Some(a) = self.active.as_mut() else { return };
+        let Some(a) = self.active.as_mut() else {
+            return;
+        };
         if on {
             a.menu.hover(Some(id));
         } else if a.menu.highlighted() == Some(id) {
@@ -548,7 +715,9 @@ impl MenuView {
         if !self.live() {
             return;
         }
-        let Some(a) = self.active.as_ref() else { return };
+        let Some(a) = self.active.as_ref() else {
+            return;
+        };
         match id {
             RowId::Entry(s, e) => {
                 if let Some(entry) = a.sections.get(s).and_then(|x| x.entries.get(e)) {
@@ -563,7 +732,13 @@ impl MenuView {
             }
             RowId::Fixed(Fixed::Open) => super::actions::middle_click_app(&a.app),
             RowId::Fixed(Fixed::RunAsAdmin) => {
-                if let Some(file) = a.app.launch.as_ref().and_then(|l| l.file()).map(|p| p.to_path_buf()) {
+                if let Some(file) = a
+                    .app
+                    .launch
+                    .as_ref()
+                    .and_then(|l| l.file())
+                    .map(|p| p.to_path_buf())
+                {
                     // Windows shows its consent prompt: the user asked for it with this row. (A shortcut brings its arguments
                     // along; a bare program is started without any.)
                     std::thread::spawn(move || {
@@ -576,13 +751,29 @@ impl MenuView {
                 }
             }
             RowId::Fixed(Fixed::OpenLocation) => {
-                if let Some(file) = a.app.launch.as_ref().and_then(|l| l.file()).map(|p| p.to_path_buf()) {
+                if let Some(file) = a
+                    .app
+                    .launch
+                    .as_ref()
+                    .and_then(|l| l.file())
+                    .map(|p| p.to_path_buf())
+                {
                     // (reading a shortcut asks the shell: not on the UI thread)
-                    std::thread::spawn(move || super::actions::run_rustyfiles(super::actions::show_in_folder_args(&location_of(&file))));
+                    std::thread::spawn(move || {
+                        super::actions::run_rustyfiles(super::actions::show_in_folder_args(
+                            &location_of(&file),
+                        ))
+                    });
                 }
             }
             RowId::Fixed(Fixed::Properties) => {
-                if let Some(file) = a.app.launch.as_ref().and_then(|l| l.file()).map(|p| p.to_path_buf()) {
+                if let Some(file) = a
+                    .app
+                    .launch
+                    .as_ref()
+                    .and_then(|l| l.file())
+                    .map(|p| p.to_path_buf())
+                {
                     // On the shell's STA thread, as the file manager and the desktop open it (issue 1402): Windows' property sheet
                     // stays tied to the thread that asked for it, and a thread that ended at once left only "The properties for
                     // this item are not available" in a window titled Desktop (seen with a probe: the same file opened from such a
@@ -605,7 +796,9 @@ impl MenuView {
                         if rf_win::dock::winmove::move_to_screen(w, number) {
                             rf_win::dock::launch::activate(w.hwnd);
                         } else {
-                            log::info!("dock: the window was not moved to monitor {number} (it is gone, or Windows refused)");
+                            log::info!(
+                                "dock: the window was not moved to monitor {number} (it is gone, or Windows refused)"
+                            );
                         }
                     });
                 } else if let Some(launch) = a.app.launch.clone() {
@@ -619,11 +812,23 @@ impl MenuView {
                             log::warn!("dock: starting the app for monitor {number} failed: {e:#}");
                             return;
                         }
-                        let found = program.and_then(|p| winmove::wait_for_new_window(&p, &known, std::time::Duration::from_secs(20)));
+                        let found = program.and_then(|p| {
+                            winmove::wait_for_new_window(
+                                &p,
+                                &known,
+                                std::time::Duration::from_secs(20),
+                            )
+                        });
                         match found {
-                            Some(w) if winmove::move_to_screen(w, number) => rf_win::dock::launch::activate(w.hwnd),
-                            Some(_) => log::info!("dock: the new window was not moved to monitor {number} (Windows refused)"),
-                            None => log::info!("dock: no new window of the started program was seen; it stays where it opened"),
+                            Some(w) if winmove::move_to_screen(w, number) => {
+                                rf_win::dock::launch::activate(w.hwnd)
+                            }
+                            Some(_) => log::info!(
+                                "dock: the new window was not moved to monitor {number} (Windows refused)"
+                            ),
+                            None => log::info!(
+                                "dock: no new window of the started program was seen; it stays where it opened"
+                            ),
                         }
                     });
                 }
@@ -654,7 +859,9 @@ impl MenuView {
                 let (windows, name) = (a.windows.clone(), a.app.name.clone());
                 std::thread::spawn(move || {
                     let (ended, refused) = winops::end_task(&windows);
-                    log::info!("dock: end task for {name:?}: {ended} process(es) ended, {refused} refused");
+                    log::info!(
+                        "dock: end task for {name:?}: {ended} process(es) ended, {refused} refused"
+                    );
                 });
             }
         }
@@ -680,7 +887,9 @@ impl MenuView {
             }
             _ => {}
         }
-        let Some(a) = self.active.as_mut() else { return };
+        let Some(a) = self.active.as_mut() else {
+            return;
+        };
         match key {
             "down" => a.menu.step(1),
             "up" => a.menu.step(-1),
@@ -695,7 +904,9 @@ impl MenuView {
     // ------------------------------------------------------------------ drawing
 
     fn row_content(&self, id: RowId) -> (Option<Arc<RenderImage>>, Option<L>, SharedString) {
-        let Some(a) = self.active.as_ref() else { return (None, None, SharedString::default()) };
+        let Some(a) = self.active.as_ref() else {
+            return (None, None, SharedString::default());
+        };
         match id {
             RowId::Entry(s, e) => {
                 let entry = a.sections.get(s).and_then(|x| x.entries.get(e));
@@ -707,12 +918,21 @@ impl MenuView {
                     EntryPicture::App => a.icon.clone(),
                     EntryPicture::Waiting => None,
                 };
-                (icon, None, entry.map(|en| en.title.clone()).unwrap_or_default().into())
+                (
+                    icon,
+                    None,
+                    entry.map(|en| en.title.clone()).unwrap_or_default().into(),
+                )
             }
             RowId::Fixed(f) => {
-                let (glyph, label) = fixed_label(f, a.display_name.as_deref().unwrap_or(&a.app.name));
+                let (glyph, label) =
+                    fixed_label(f, a.display_name.as_deref().unwrap_or(&a.app.name));
                 // the name row wears the app's own picture
-                if f == Fixed::Open { (a.icon.clone(), Some(L::Play), label.into()) } else { (None, glyph, label.into()) }
+                if f == Fixed::Open {
+                    (a.icon.clone(), Some(L::Play), label.into())
+                } else {
+                    (None, glyph, label.into())
+                }
             }
         }
     }
@@ -723,13 +943,18 @@ impl MenuView {
         let name_row = id == RowId::Fixed(Fixed::Open);
         let lead: AnyElement = match (image, glyph) {
             (Some(img), _) => gpui_kit::img(img).size(px(18.)).into_any_element(),
-            (None, Some(g)) => Icon::new(g).size(px(16.)).text_color(text).into_any_element(),
+            (None, Some(g)) => Icon::new(g)
+                .size(px(16.))
+                .text_color(text)
+                .into_any_element(),
             (None, None) => div().size(px(16.)).into_any_element(),
         };
         h_flex()
             .id(match id {
                 RowId::Entry(s, e) => ElementId::from(("menu-entry", s * 1000 + e)),
-                RowId::Fixed(_) => ElementId::from(SharedString::from(format!("menu-fixed-{id:?}"))),
+                RowId::Fixed(_) => {
+                    ElementId::from(SharedString::from(format!("menu-fixed-{id:?}")))
+                }
             })
             .h(px(model::ROW_H))
             .flex_shrink_0()
@@ -741,7 +966,15 @@ impl MenuView {
             .text_size(px(13.))
             .when(name_row, |d| d.font_weight(FontWeight::SEMIBOLD))
             .when(hot, move |d| d.bg(hover))
-            .child(div().size(px(18.)).flex_shrink_0().flex().items_center().justify_center().child(lead))
+            .child(
+                div()
+                    .size(px(18.))
+                    .flex_shrink_0()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(lead),
+            )
             .child(div().flex_1().min_w_0().truncate().child(label))
             .on_hover(cx.listener(move |this, on: &bool, _, cx| this.hover(id, *on, cx)))
             .on_click(cx.listener(move |this, _, _, cx| this.choose(id, cx)))
@@ -772,9 +1005,14 @@ fn entry_picture(declared: bool, loaded: bool, failed: bool) -> EntryPicture {
 /// The glyph and the text of a fixed row. The name row's text is the app's name.
 fn fixed_label(f: Fixed, app_name: &str) -> (Option<L>, String) {
     match f {
-        Fixed::Open if app_name.trim().is_empty() => (Some(L::Play), t!("Uygulamayı başlat").to_string()),
+        Fixed::Open if app_name.trim().is_empty() => {
+            (Some(L::Play), t!("Uygulamayı başlat").to_string())
+        }
         Fixed::Open => (Some(L::Play), app_name.to_string()),
-        Fixed::RunAsAdmin => (Some(L::ShieldCheck), t!("Yönetici olarak çalıştır").to_string()),
+        Fixed::RunAsAdmin => (
+            Some(L::ShieldCheck),
+            t!("Yönetici olarak çalıştır").to_string(),
+        ),
         Fixed::OpenLocation => (Some(L::FolderOpen), t!("Dosya konumunu aç").to_string()),
         Fixed::Properties => (Some(L::Wrench), t!("Özellikler").to_string()),
         Fixed::MoveToMonitor(n) => (Some(L::Monitor), format!("{}: {n}", t!("Monitörde aç"))),
@@ -797,21 +1035,42 @@ impl Render for MenuView {
         }
         let (pal, _) = host::frame_palette(&self.island, window);
         let dark = pal.mix < 0.5;
-        let fill = glass_watch::dock_panel_fill(dark, self.popup.as_ref().is_none_or(|g| g.fallback()));
+        let fill =
+            glass_watch::dock_panel_fill(dark, self.popup.as_ref().is_none_or(|g| g.fallback()));
         let frame = match self.anim {
-            Some((t, opening)) => geo::frame(t.elapsed().as_millis() as u32, opening, crate::settings::animations()),
-            None => geo::Frame { opacity: 1.0, drop_px: 0.0, done: true },
+            Some((t, opening)) => geo::frame(
+                t.elapsed().as_millis() as u32,
+                opening,
+                crate::settings::animations(),
+            ),
+            None => geo::Frame {
+                opacity: 1.0,
+                drop_px: 0.0,
+                done: true,
+            },
         };
         if !frame.done {
             window.request_animation_frame();
         }
-        let (items, hi, titles): (Vec<Item>, Option<RowId>, Vec<SharedString>) = match self.active.as_ref() {
-            Some(a) => (a.menu.items(), a.menu.highlighted(), a.sections.iter().map(|s| s.title.clone().unwrap_or_default().into()).collect()),
-            None => (Vec::new(), None, Vec::new()),
-        };
+        let (items, hi, titles): (Vec<Item>, Option<RowId>, Vec<SharedString>) =
+            match self.active.as_ref() {
+                Some(a) => (
+                    a.menu.items(),
+                    a.menu.highlighted(),
+                    a.sections
+                        .iter()
+                        .map(|s| s.title.clone().unwrap_or_default().into())
+                        .collect(),
+                ),
+                None => (Vec::new(), None, Vec::new()),
+            };
         let secondary = pal.text_secondary().hsla();
         let line = pal.separator().hsla();
-        let mut column = v_flex().size_full().p(px(model::PAD)).opacity(frame.opacity).mt(px(frame.drop_px));
+        let mut column = v_flex()
+            .size_full()
+            .p(px(model::PAD))
+            .opacity(frame.opacity)
+            .mt(px(frame.drop_px));
         for item in items {
             column = column.child(match item {
                 Item::Row(id) => self.render_row(id, hi == Some(id), pal, cx),
@@ -846,7 +1105,10 @@ impl Render for MenuView {
             .track_focus(&self.focus)
             .on_key_down(cx.listener(|this, ev: &KeyDownEvent, _, cx| {
                 let key = ev.keystroke.key.as_str();
-                if matches!(key, "escape" | "enter" | "space" | "down" | "up" | "tab" | "home" | "end") {
+                if matches!(
+                    key,
+                    "escape" | "enter" | "space" | "down" | "up" | "tab" | "home" | "end"
+                ) {
                     cx.stop_propagation();
                     this.key(key, ev.keystroke.modifiers.shift, cx);
                 }
@@ -859,8 +1121,14 @@ impl Render for MenuView {
 /// The file "open file location" shows: a shortcut's target when it has one on disk (what the button of a shortcut's Properties
 /// page opens), else the file itself.
 fn location_of(file: &std::path::Path) -> std::path::PathBuf {
-    let is_link = file.extension().is_some_and(|e| e.eq_ignore_ascii_case("lnk"));
-    let target = is_link.then(|| rf_win::shortcut::resolve(file).ok()).flatten().map(|s| s.target).filter(|t| !t.as_os_str().is_empty() && t.exists());
+    let is_link = file
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("lnk"));
+    let target = is_link
+        .then(|| rf_win::shortcut::resolve(file).ok())
+        .flatten()
+        .map(|s| s.target)
+        .filter(|t| !t.as_os_str().is_empty() && t.exists());
     target.unwrap_or_else(|| file.to_path_buf())
 }
 
@@ -870,22 +1138,49 @@ mod tests {
     use rf_win::dock::layout::Rect;
 
     #[test]
-    fn a_line_wears_its_own_icon_the_apps_when_it_has_none_or_it_cannot_be_drawn_and_nothing_while_it_loads() {
+    fn a_line_wears_its_own_icon_the_apps_when_it_has_none_or_it_cannot_be_drawn_and_nothing_while_it_loads()
+     {
         assert_eq!(entry_picture(true, true, false), EntryPicture::Own);
         assert_eq!(entry_picture(true, false, false), EntryPicture::Waiting);
-        assert_eq!(entry_picture(true, false, true), EntryPicture::App, "the reader gave nothing");
-        assert_eq!(entry_picture(false, false, false), EntryPicture::App, "a task of a packaged app names no icon");
-        assert_eq!(entry_picture(true, true, true), EntryPicture::Own, "a picture that arrived after a first failure is used");
+        assert_eq!(
+            entry_picture(true, false, true),
+            EntryPicture::App,
+            "the reader gave nothing"
+        );
+        assert_eq!(
+            entry_picture(false, false, false),
+            EntryPicture::App,
+            "a task of a packaged app names no icon"
+        );
+        assert_eq!(
+            entry_picture(true, true, true),
+            EntryPicture::Own,
+            "a picture that arrived after a first failure is used"
+        );
     }
 
     #[test]
     fn the_menu_is_on_by_default_and_a_file_from_before_it_reads_as_on() {
         assert!(crate::settings::Settings::default().dock_app_menu);
-        assert!(crate::settings::Settings::parse_lenient_pub("theme = \"dark\"\n").unwrap().dock_app_menu);
-        let off = crate::settings::Settings { dock_app_menu: false, ..Default::default() };
-        let back = crate::settings::Settings::parse_lenient_pub(&toml::to_string_pretty(&off).unwrap()).unwrap();
+        assert!(
+            crate::settings::Settings::parse_lenient_pub("theme = \"dark\"\n")
+                .unwrap()
+                .dock_app_menu
+        );
+        let off = crate::settings::Settings {
+            dock_app_menu: false,
+            ..Default::default()
+        };
+        let back =
+            crate::settings::Settings::parse_lenient_pub(&toml::to_string_pretty(&off).unwrap())
+                .unwrap();
         assert!(!back.dock_app_menu);
-        assert!(crate::settings::Settings::parse_lenient_pub("dock_app_menu = 3\n").unwrap().dock_app_menu, "a wrong value falls back to the default");
+        assert!(
+            crate::settings::Settings::parse_lenient_pub("dock_app_menu = 3\n")
+                .unwrap()
+                .dock_app_menu,
+            "a wrong value falls back to the default"
+        );
     }
 
     #[test]
@@ -893,7 +1188,10 @@ mod tests {
         assert_eq!(fixed_label(Fixed::Pin, "x").1, "Dock'a sabitle");
         assert_eq!(fixed_label(Fixed::Unpin, "x").1, "Dock'tan kaldır");
         assert_eq!(fixed_label(Fixed::CloseWindow, "x").1, "Pencereyi kapat");
-        assert_eq!(fixed_label(Fixed::CloseAll(3), "x").1, "Tüm pencereleri kapat (3)");
+        assert_eq!(
+            fixed_label(Fixed::CloseAll(3), "x").1,
+            "Tüm pencereleri kapat (3)"
+        );
         assert_eq!(fixed_label(Fixed::EndTask, "x").1, "Görevi sonlandır");
     }
 
@@ -905,11 +1203,27 @@ mod tests {
 
     #[test]
     fn an_open_menu_is_left_behind_only_when_what_it_was_placed_from_changed() {
-        let b = Basis { scale: 1.0, work: Rect::new(0, 0, 2560, 1392), glass_top: 1334 };
+        let b = Basis {
+            scale: 1.0,
+            work: Rect::new(0, 0, 2560, 1392),
+            glass_top: 1334,
+        };
         assert!(!basis_changed(&b, Some(b)));
-        assert!(basis_changed(&b, Some(Basis { glass_top: 1300, ..b })));
+        assert!(basis_changed(
+            &b,
+            Some(Basis {
+                glass_top: 1300,
+                ..b
+            })
+        ));
         assert!(basis_changed(&b, Some(Basis { scale: 1.25, ..b })));
-        assert!(basis_changed(&b, Some(Basis { work: Rect::new(0, 0, 1920, 1032), ..b })));
+        assert!(basis_changed(
+            &b,
+            Some(Basis {
+                work: Rect::new(0, 0, 1920, 1032),
+                ..b
+            })
+        ));
         assert!(basis_changed(&b, None), "the dock has no layout any more");
     }
 }

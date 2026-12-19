@@ -25,7 +25,14 @@ pub const SWEEP_EVERY: u32 = 20;
 /// The names are the 21 that Explorer's window has on this machine (read-only probe, build 26300). A name this does not know is not
 /// copied: a missing fact is better than a wrong one.
 pub fn should_mirror_prop(name: &str) -> bool {
-    matches!(name, "TaskbandHWND" | "TaskbarMonitor" | "TaskbarVisible" | "IsAutoHideEnabled" | "LastAutoHideBarStuckMonitor") || name.starts_with("TaskbarDPI_")
+    matches!(
+        name,
+        "TaskbandHWND"
+            | "TaskbarMonitor"
+            | "TaskbarVisible"
+            | "IsAutoHideEnabled"
+            | "LastAutoHideBarStuckMonitor"
+    ) || name.starts_with("TaskbarDPI_")
 }
 
 /// Of the properties we copied onto our window (`ours`, names with their NUL), those Explorer's window no longer has: they are removed
@@ -35,7 +42,10 @@ pub fn props_to_remove(ours: &[Vec<u16>], explorer: &[Vec<u16>]) -> Vec<Vec<u16>
     if explorer.is_empty() {
         return Vec::new();
     }
-    ours.iter().filter(|o| !explorer.contains(o)).cloned().collect()
+    ours.iter()
+        .filter(|o| !explorer.contains(o))
+        .cloned()
+        .collect()
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -57,7 +67,13 @@ pub struct Lifecycle<W: TrayWindow, B: Broadcast> {
 
 impl<W: TrayWindow, B: Broadcast> Lifecycle<W, B> {
     pub fn new(window: W, broadcast: B, broadcast_on_start: bool) -> Lifecycle<W, B> {
-        Lifecycle { window, broadcast, started: false, ticks: 0, broadcast_on_start }
+        Lifecycle {
+            window,
+            broadcast,
+            started: false,
+            ticks: 0,
+            broadcast_on_start,
+        }
     }
 
     /// Makes the window, then (unless configured off) asks every program to add its icons again. If the window cannot be made
@@ -105,7 +121,10 @@ impl<W: TrayWindow, B: Broadcast> Lifecycle<W, B> {
             return TickWork::default();
         }
         self.ticks = self.ticks.wrapping_add(1);
-        let mut work = TickWork { raised: self.keep_first(), ..TickWork::default() };
+        let mut work = TickWork {
+            raised: self.keep_first(),
+            ..TickWork::default()
+        };
         if self.ticks.is_multiple_of(MIRROR_EVERY) {
             self.window.mirror(explorer_tray);
             work.mirrored = true;
@@ -150,9 +169,19 @@ mod tests {
     use super::super::fakes::{CallLog, FakeBroadcast, FakeWindow, new_log};
     use super::*;
 
-    fn make(log: &CallLog, broadcast_on_start: bool) -> (Lifecycle<FakeWindow, FakeBroadcast>, FakeWindow) {
+    fn make(
+        log: &CallLog,
+        broadcast_on_start: bool,
+    ) -> (Lifecycle<FakeWindow, FakeBroadcast>, FakeWindow) {
         let w = FakeWindow::new(log.clone());
-        (Lifecycle::new(w.clone(), FakeBroadcast { log: log.clone() }, broadcast_on_start), w)
+        (
+            Lifecycle::new(
+                w.clone(),
+                FakeBroadcast { log: log.clone() },
+                broadcast_on_start,
+            ),
+            w,
+        )
     }
 
     #[test]
@@ -175,12 +204,28 @@ mod tests {
             "WindowOnEdge:03300e5f:3",
             "WindowOnEdge:306b21a5:0",
         ];
-        let copied: Vec<&str> = all.iter().copied().filter(|n| should_mirror_prop(n)).collect();
+        let copied: Vec<&str> = all
+            .iter()
+            .copied()
+            .filter(|n| should_mirror_prop(n))
+            .collect();
         assert_eq!(
             copied,
-            vec!["LastAutoHideBarStuckMonitor", "TaskbarDPI_NotificationArea", "TaskbarDPI_Deskband", "TaskbarDPI_AllTaskbars", "TaskbarMonitor", "TaskbarVisible", "IsAutoHideEnabled", "TaskbandHWND"]
+            vec![
+                "LastAutoHideBarStuckMonitor",
+                "TaskbarDPI_NotificationArea",
+                "TaskbarDPI_Deskband",
+                "TaskbarDPI_AllTaskbars",
+                "TaskbarMonitor",
+                "TaskbarVisible",
+                "IsAutoHideEnabled",
+                "TaskbandHWND"
+            ]
         );
-        assert!(should_mirror_prop("TaskbandHWND"), "the one that matters most");
+        assert!(
+            should_mirror_prop("TaskbandHWND"),
+            "the one that matters most"
+        );
         assert!(!should_mirror_prop("taskbandhwnd"), "names compare exactly");
         assert!(!should_mirror_prop(""));
     }
@@ -189,9 +234,15 @@ mod tests {
     fn a_property_explorer_withdrew_is_removed_from_ours() {
         let n = |t: &str| -> Vec<u16> { t.encode_utf16().chain([0]).collect() };
         let ours = vec![n("TaskbandHWND"), n("TaskbarVisible")];
-        assert_eq!(props_to_remove(&ours, &[n("TaskbandHWND"), n("SysSetRedraw")]), vec![n("TaskbarVisible")]);
+        assert_eq!(
+            props_to_remove(&ours, &[n("TaskbandHWND"), n("SysSetRedraw")]),
+            vec![n("TaskbarVisible")]
+        );
         assert!(props_to_remove(&ours, &[n("TaskbarVisible"), n("TaskbandHWND")]).is_empty());
-        assert!(props_to_remove(&ours, &[]).is_empty(), "an empty list is a failed enumeration, not a withdrawal of everything");
+        assert!(
+            props_to_remove(&ours, &[]).is_empty(),
+            "an empty list is a failed enumeration, not a withdrawal of everything"
+        );
         assert!(props_to_remove(&[], &[n("TaskbandHWND")]).is_empty());
     }
 
@@ -200,7 +251,14 @@ mod tests {
         let log = new_log();
         let (mut l, _w) = make(&log, true);
         l.start(Some(5)).unwrap();
-        assert_eq!(*log.lock(), vec!["window created", "window mirrored Some(5)", "broadcast TaskbarCreated"]);
+        assert_eq!(
+            *log.lock(),
+            vec![
+                "window created",
+                "window mirrored Some(5)",
+                "broadcast TaskbarCreated"
+            ]
+        );
         assert!(l.is_started());
     }
 
@@ -211,7 +269,11 @@ mod tests {
         l.start(None).unwrap();
         log.lock().clear();
         l.stop();
-        assert_eq!(*log.lock(), vec!["window destroyed", "broadcast TaskbarCreated"], "the order is the point");
+        assert_eq!(
+            *log.lock(),
+            vec!["window destroyed", "broadcast TaskbarCreated"],
+            "the order is the point"
+        );
         assert!(!w.exists());
         // a second stop does nothing at all
         log.lock().clear();
@@ -226,7 +288,10 @@ mod tests {
         l.start(None).unwrap();
         log.lock().clear();
         drop(l);
-        assert_eq!(*log.lock(), vec!["window destroyed", "broadcast TaskbarCreated"]);
+        assert_eq!(
+            *log.lock(),
+            vec!["window destroyed", "broadcast TaskbarCreated"]
+        );
         assert!(!w.exists());
     }
 
@@ -239,7 +304,11 @@ mod tests {
         assert!(!l.is_started());
         l.stop();
         drop(l);
-        assert!(log.lock().is_empty(), "no window, no broadcast: {:?}", log.lock());
+        assert!(
+            log.lock().is_empty(),
+            "no window, no broadcast: {:?}",
+            log.lock()
+        );
     }
 
     #[test]
@@ -258,8 +327,20 @@ mod tests {
         let (mut l, _w) = make(&log, true);
         l.start(None).unwrap();
         l.start(None).unwrap();
-        assert_eq!(log.lock().iter().filter(|e| e.as_str() == "window created").count(), 1);
-        assert_eq!(log.lock().iter().filter(|e| e.starts_with("broadcast")).count(), 1);
+        assert_eq!(
+            log.lock()
+                .iter()
+                .filter(|e| e.as_str() == "window created")
+                .count(),
+            1
+        );
+        assert_eq!(
+            log.lock()
+                .iter()
+                .filter(|e| e.starts_with("broadcast"))
+                .count(),
+            1
+        );
     }
 
     #[test]
@@ -274,7 +355,10 @@ mod tests {
         let t = l.tick(None);
         assert!(t.raised);
         assert_eq!(*log.lock(), vec!["window raised"]);
-        assert!(l.tick(None) == TickWork::default(), "raised once, first now");
+        assert!(
+            l.tick(None) == TickWork::default(),
+            "raised once, first now"
+        );
     }
 
     #[test]
@@ -331,6 +415,9 @@ mod tests {
         log.lock().clear();
         w.set_first(false);
         l.on_taskbar_created(Some(3));
-        assert_eq!(*log.lock(), vec!["window raised", "window mirrored Some(3)"]);
+        assert_eq!(
+            *log.lock(),
+            vec!["window raised", "window mirrored Some(3)"]
+        );
     }
 }

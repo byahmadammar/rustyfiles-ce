@@ -21,10 +21,14 @@ pub fn parse(path: &Path) -> Option<(String, String)> {
     if hex.len() % 2 != 0 {
         return None;
     }
-    let bytes: Option<Vec<u8>> = (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(hex.get(i..i + 2)?, 16).ok()).collect();
+    let bytes: Option<Vec<u8>> = (0..hex.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(hex.get(i..i + 2)?, 16).ok())
+        .collect();
     let url = String::from_utf8(bytes?).ok()?;
     // only the add-on's own stream on this machine
-    url.starts_with("http://127.0.0.1:").then(|| (url, name.to_string()))
+    url.starts_with("http://127.0.0.1:")
+        .then(|| (url, name.to_string()))
 }
 
 #[cfg(test)]

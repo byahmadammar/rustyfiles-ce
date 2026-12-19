@@ -26,7 +26,9 @@ use rf_win::handover;
 use rf_win::single_instance::{self, Role};
 
 fn epoch_ms() -> u128 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis())
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis())
 }
 
 fn log_path() -> PathBuf {
@@ -34,7 +36,11 @@ fn log_path() -> PathBuf {
 }
 
 fn log(line: &str) {
-    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(log_path()) {
+    if let Ok(mut f) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(log_path())
+    {
         let _ = f.write_all(format!("{} {line}\n", epoch_ms()).as_bytes());
     }
 }
@@ -74,7 +80,9 @@ fn run_first(proto: Proto, plan: Plan) {
         Proto::Old => single_instance::acquire("first"),
         Proto::New => handover::acquire("first"),
     };
-    let Role::Primary(_guard) = role else { std::process::exit(3) };
+    let Role::Primary(_guard) = role else {
+        std::process::exit(3)
+    };
     let (tx, rx) = mpsc::channel::<Req>();
     let tx = Mutex::new(tx);
     match proto {
@@ -82,7 +90,10 @@ fn run_first(proto: Proto, plan: Plan) {
             let _ = tx.lock().unwrap().send(Req { text: m, ack: None });
         }),
         Proto::New => handover::serve(move |m, ack| {
-            let _ = tx.lock().unwrap().send(Req { text: m, ack: Some(ack) });
+            let _ = tx.lock().unwrap().send(Req {
+                text: m,
+                ack: Some(ack),
+            });
         }),
     }
     let start = Instant::now();
@@ -93,7 +104,11 @@ fn run_first(proto: Proto, plan: Plan) {
     let mut window_open = !plan.windowless;
     let mut stays = plan.windowless;
     let handle = |r: Req, dying: bool, window_open: &mut bool, stays: &mut bool| {
-        log(&format!("HANDLED {} {}", r.text, if dying { "dying" } else { "alive" }));
+        log(&format!(
+            "HANDLED {} {}",
+            r.text,
+            if dying { "dying" } else { "alive" }
+        ));
         if !dying && !*window_open {
             *window_open = true;
             *stays = true;
@@ -198,15 +213,32 @@ struct Row {
     took_ms: Vec<u128>,
 }
 
-fn run_scenario(exe: &Path, proto: Proto, name: &str, plan: Plan, n: usize, spread: (i64, i64)) -> Row {
-    let log = std::env::temp_dir().join(format!("rf-handover-probe-{}-{}.log", std::process::id(), name.replace(|c: char| !c.is_ascii_alphanumeric(), "_")));
+fn run_scenario(
+    exe: &Path,
+    proto: Proto,
+    name: &str,
+    plan: Plan,
+    n: usize,
+    spread: (i64, i64),
+) -> Row {
+    let log = std::env::temp_dir().join(format!(
+        "rf-handover-probe-{}-{}.log",
+        std::process::id(),
+        name.replace(|c: char| !c.is_ascii_alphanumeric(), "_")
+    ));
     let _ = std::fs::remove_file(&log);
     // SAFETY: set before the scenario's threads exist (the scenarios run one after the other)
     unsafe {
         std::env::set_var("HANDOVER_PROBE_LOG", &log);
         // a group of its own for each scenario: nothing of an earlier scenario (a taker still serving its pipe) can answer in this one
         let base = std::env::var("HANDOVER_PROBE_GROUP").unwrap();
-        std::env::set_var("RUSTYFILES_INSTANCE", format!("{base}-{}", name.replace(|c: char| !c.is_ascii_alphanumeric(), "")));
+        std::env::set_var(
+            "RUSTYFILES_INSTANCE",
+            format!(
+                "{base}-{}",
+                name.replace(|c: char| !c.is_ascii_alphanumeric(), "")
+            ),
+        );
     }
     TAKER_HANDLED.lock().unwrap().clear();
     let mut cmd = std::process::Command::new(exe);
@@ -225,10 +257,23 @@ fn run_scenario(exe: &Path, proto: Proto, name: &str, plan: Plan, n: usize, spre
     // ready?
     let begun = Instant::now();
     let ready_at = loop {
-        if let Some(l) = std::fs::read_to_string(&log).ok().and_then(|t| t.lines().find(|l| l.contains(" READY ")).map(str::to_string)) {
-            break l.split_whitespace().next().and_then(|v| v.parse::<u128>().ok()).unwrap_or_else(epoch_ms);
+        if let Some(l) = std::fs::read_to_string(&log).ok().and_then(|t| {
+            t.lines()
+                .find(|l| l.contains(" READY "))
+                .map(str::to_string)
+        }) {
+            break l
+                .split_whitespace()
+                .next()
+                .and_then(|v| v.parse::<u128>().ok())
+                .unwrap_or_else(epoch_ms);
         }
-        assert!(begun.elapsed() < Duration::from_secs(10), "the first instance never got ready (it ended with {:?}; log {})", child.try_wait(), log.display());
+        assert!(
+            begun.elapsed() < Duration::from_secs(10),
+            "the first instance never got ready (it ended with {:?}; log {})",
+            child.try_wait(),
+            log.display()
+        );
         std::thread::sleep(Duration::from_millis(5));
     };
     // second launches, evenly spread over `spread` ms around the first instance's close (or from ready when there is none)
@@ -279,7 +324,9 @@ fn run_scenario(exe: &Path, proto: Proto, name: &str, plan: Plan, n: usize, spre
     let _ = child.kill();
     let _ = child.wait();
     let text = std::fs::read_to_string(&log).unwrap_or_default();
-    if std::env::var_os("HANDOVER_PROBE_SHOW").is_some_and(|v| name.contains(v.to_string_lossy().as_ref())) {
+    if std::env::var_os("HANDOVER_PROBE_SHOW")
+        .is_some_and(|v| name.contains(v.to_string_lossy().as_ref()))
+    {
         let t0 = ready_at;
         eprintln!("--- {name}: the first instance's log (ms after ready)");
         for l in text.lines() {
@@ -293,13 +340,21 @@ fn run_scenario(exe: &Path, proto: Proto, name: &str, plan: Plan, n: usize, spre
         t.sort();
         eprintln!("durations of the second launches: {t:?}");
     }
-    let mut row = Row { scenario: name.to_string(), shown: 0, flicker: 0, lost: 0, double: 0, took_ms: vec![] };
+    let mut row = Row {
+        scenario: name.to_string(),
+        shown: 0,
+        flicker: 0,
+        lost: 0,
+        double: 0,
+        took_ms: vec![],
+    };
     let taker = TAKER_HANDLED.lock().unwrap().clone();
     for (i, _, ms) in &results {
         let id = format!("c{i}");
         let by_first = text.lines().find_map(|l| {
             let mut p = l.split_whitespace();
-            (p.nth(1) == Some("HANDLED") && p.next() == Some(id.as_str())).then(|| l.ends_with("dying"))
+            (p.nth(1) == Some("HANDLED") && p.next() == Some(id.as_str()))
+                .then(|| l.ends_with("dying"))
         });
         let outcome = match by_first {
             Some(_) if taker.contains(&id) => Outcome::Double,
@@ -330,39 +385,137 @@ fn main() {
     unsafe {
         // (the first instance, a child, inherits its scenario's group from the parent)
         if args.first().map(String::as_str) != Some("first") {
-            std::env::set_var("RUSTYFILES_INSTANCE", format!("probe{}", std::process::id()));
+            std::env::set_var(
+                "RUSTYFILES_INSTANCE",
+                format!("probe{}", std::process::id()),
+            );
         }
         if std::env::var_os("RUSTYFILES_CONFIG_DIR").is_none() {
-            std::env::set_var("RUSTYFILES_CONFIG_DIR", std::env::temp_dir().join("rf-handover-probe-config"));
+            std::env::set_var(
+                "RUSTYFILES_CONFIG_DIR",
+                std::env::temp_dir().join("rf-handover-probe-config"),
+            );
         }
     }
     if args.first().map(String::as_str) == Some("first") {
-        let proto = if args[1] == "old" { Proto::Old } else { Proto::New };
+        let proto = if args[1] == "old" {
+            Proto::Old
+        } else {
+            Proto::New
+        };
         let num = |s: &str| s.parse::<u64>().ok();
         let plan = Plan {
             close_at: num(&args[2]),
             save_ms: num(&args[3]).unwrap_or(0),
             teardown_ms: num(&args[4]).unwrap_or(0),
-            busy: args[5].split_once(',').and_then(|(a, b)| Some((a.parse().ok()?, b.parse().ok()?))),
+            busy: args[5]
+                .split_once(',')
+                .and_then(|(a, b)| Some((a.parse().ok()?, b.parse().ok()?))),
             windowless: args[6] == "w",
         };
         run_first(proto, plan);
         return;
     }
-    let proto = if args.first().map(String::as_str) == Some("old") { Proto::Old } else { Proto::New };
+    let proto = if args.first().map(String::as_str) == Some("old") {
+        Proto::Old
+    } else {
+        Proto::New
+    };
     let n: usize = args.get(1).and_then(|v| v.parse().ok()).unwrap_or(40);
     // the group is the same for the parent and the children it starts
-    unsafe { std::env::set_var("HANDOVER_PROBE_GROUP", std::env::var("RUSTYFILES_INSTANCE").unwrap()) };
+    unsafe {
+        std::env::set_var(
+            "HANDOVER_PROBE_GROUP",
+            std::env::var("RUSTYFILES_INSTANCE").unwrap(),
+        )
+    };
     let exe = std::env::current_exe().unwrap();
-    println!("protocol: {}, {n} second launches per scenario", if proto == Proto::Old { "old (0.6.5: write and leave)" } else { "new (acknowledged hand-over)" });
+    println!(
+        "protocol: {}, {n} second launches per scenario",
+        if proto == Proto::Old {
+            "old (0.6.5: write and leave)"
+        } else {
+            "new (acknowledged hand-over)"
+        }
+    );
     let scenarios: Vec<(&str, Plan, (i64, i64))> = vec![
-        ("idle, window open", Plan { close_at: None, save_ms: 0, teardown_ms: 0, busy: None, windowless: false }, (50, 450)),
-        ("no window (tray / helper)", Plan { close_at: None, save_ms: 0, teardown_ms: 0, busy: None, windowless: true }, (50, 450)),
-        ("busy 1.5 s (UI blocked)", Plan { close_at: None, save_ms: 0, teardown_ms: 0, busy: Some((200, 1500)), windowless: false }, (-100, 1000)),
-        ("busy 10 s (past the old 8 s limit)", Plan { close_at: None, save_ms: 0, teardown_ms: 0, busy: Some((200, 10_000)), windowless: false }, (-100, 1000)),
-        ("closing: quit 30+150 ms", Plan { close_at: Some(400), save_ms: 30, teardown_ms: 150, busy: None, windowless: false }, (-150, 450)),
-        ("closing: quit 400+300 ms", Plan { close_at: Some(400), save_ms: 400, teardown_ms: 300, busy: None, windowless: false }, (-150, 900)),
-        ("closing: index stop 2000+300 ms", Plan { close_at: Some(400), save_ms: 2000, teardown_ms: 300, busy: None, windowless: false }, (-150, 2500)),
+        (
+            "idle, window open",
+            Plan {
+                close_at: None,
+                save_ms: 0,
+                teardown_ms: 0,
+                busy: None,
+                windowless: false,
+            },
+            (50, 450),
+        ),
+        (
+            "no window (tray / helper)",
+            Plan {
+                close_at: None,
+                save_ms: 0,
+                teardown_ms: 0,
+                busy: None,
+                windowless: true,
+            },
+            (50, 450),
+        ),
+        (
+            "busy 1.5 s (UI blocked)",
+            Plan {
+                close_at: None,
+                save_ms: 0,
+                teardown_ms: 0,
+                busy: Some((200, 1500)),
+                windowless: false,
+            },
+            (-100, 1000),
+        ),
+        (
+            "busy 10 s (past the old 8 s limit)",
+            Plan {
+                close_at: None,
+                save_ms: 0,
+                teardown_ms: 0,
+                busy: Some((200, 10_000)),
+                windowless: false,
+            },
+            (-100, 1000),
+        ),
+        (
+            "closing: quit 30+150 ms",
+            Plan {
+                close_at: Some(400),
+                save_ms: 30,
+                teardown_ms: 150,
+                busy: None,
+                windowless: false,
+            },
+            (-150, 450),
+        ),
+        (
+            "closing: quit 400+300 ms",
+            Plan {
+                close_at: Some(400),
+                save_ms: 400,
+                teardown_ms: 300,
+                busy: None,
+                windowless: false,
+            },
+            (-150, 900),
+        ),
+        (
+            "closing: index stop 2000+300 ms",
+            Plan {
+                close_at: Some(400),
+                save_ms: 2000,
+                teardown_ms: 300,
+                busy: None,
+                windowless: false,
+            },
+            (-150, 2500),
+        ),
     ];
     let mut rows = vec![];
     for (name, plan, spread) in scenarios {
@@ -370,10 +523,22 @@ fn main() {
     }
     // two launches at the same moment, nobody running
     println!();
-    println!("{:<34} {:>6} {:>8} {:>6} {:>7}   second launch lasted (ms): median / max", "scenario", "SHOWN", "FLICKER", "LOST", "DOUBLE");
+    println!(
+        "{:<34} {:>6} {:>8} {:>6} {:>7}   second launch lasted (ms): median / max",
+        "scenario", "SHOWN", "FLICKER", "LOST", "DOUBLE"
+    );
     for r in &rows {
         let mut t = r.took_ms.clone();
         t.sort();
-        println!("{:<34} {:>6} {:>8} {:>6} {:>7}   {} / {}", r.scenario, r.shown, r.flicker, r.lost, r.double, t.get(t.len() / 2).copied().unwrap_or(0), t.last().copied().unwrap_or(0));
+        println!(
+            "{:<34} {:>6} {:>8} {:>6} {:>7}   {} / {}",
+            r.scenario,
+            r.shown,
+            r.flicker,
+            r.lost,
+            r.double,
+            t.get(t.len() / 2).copied().unwrap_or(0),
+            t.last().copied().unwrap_or(0)
+        );
     }
 }

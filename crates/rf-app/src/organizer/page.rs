@@ -12,7 +12,13 @@ use crate::settings_view::{button, card, card_body, section, shell, switch};
 use crate::t;
 use crate::theme::{self, Palette};
 
-fn small_button(id: (&'static str, usize), icon: L, tip: &'static str, p: &Palette, run: impl Fn(&mut Window, &mut App) + 'static) -> AnyElement {
+fn small_button(
+    id: (&'static str, usize),
+    icon: L,
+    tip: &'static str,
+    p: &Palette,
+    run: impl Fn(&mut Window, &mut App) + 'static,
+) -> AnyElement {
     div()
         .id(id)
         .size(px(32.))
@@ -44,14 +50,30 @@ fn problem_card(p: &Palette, problem: &Problem, blocked: bool) -> AnyElement {
                 .py_3()
                 .gap_4()
                 .items_center()
-                .child(Icon::new(L::TriangleAlert).size(px(18.)).flex_shrink_0().text_color(p.danger))
+                .child(
+                    Icon::new(L::TriangleAlert)
+                        .size(px(18.))
+                        .flex_shrink_0()
+                        .text_color(p.danger),
+                )
                 .child(div().flex_1().min_w_0().text_sm().child(text))
-                .when(!blocked, |d| d.child(button("org-problem-ok", p, t!("Tamam"), |_, cx| super::dismiss_problem(cx)))),
+                .when(!blocked, |d| {
+                    d.child(button("org-problem-ok", p, t!("Tamam"), |_, cx| {
+                        super::dismiss_problem(cx)
+                    }))
+                }),
         )
         .into_any_element()
 }
 
-fn rule_card(p: &Palette, r: &Rule, first: bool, last: bool, refusal: Option<&'static str>, cx: &mut App) -> AnyElement {
+fn rule_card(
+    p: &Palette,
+    r: &Rule,
+    first: bool,
+    last: bool,
+    refusal: Option<&'static str>,
+    cx: &mut App,
+) -> AnyElement {
     let id = r.id;
     let home = super::home();
     let words = summary(r, &super::tr, home.as_deref());
@@ -64,7 +86,13 @@ fn rule_card(p: &Palette, r: &Rule, first: bool, last: bool, refusal: Option<&'s
                 .pt_3()
                 .gap_4()
                 .items_start()
-                .child(Icon::new(L::FolderCog).size(px(18.)).flex_shrink_0().mt(px(2.)).text_color(if on { p.text } else { p.text_tertiary }))
+                .child(
+                    Icon::new(L::FolderCog)
+                        .size(px(18.))
+                        .flex_shrink_0()
+                        .mt(px(2.))
+                        .text_color(if on { p.text } else { p.text_tertiary }),
+                )
                 .child(
                     v_flex()
                         .flex_1()
@@ -74,8 +102,25 @@ fn rule_card(p: &Palette, r: &Rule, first: bool, last: bool, refusal: Option<&'s
                             h_flex()
                                 .gap_2()
                                 .items_center()
-                                .child(div().text_sm().font_weight(FontWeight::MEDIUM).when(!on, |d| d.text_color(p.text_tertiary)).child(r.name.clone()))
-                                .when(r.auto, |d| d.child(div().px_1p5().rounded(px(4.)).border_1().border_color(p.accent).text_xs().text_color(p.accent).child(t!("otomatik")))),
+                                .child(
+                                    div()
+                                        .text_sm()
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .when(!on, |d| d.text_color(p.text_tertiary))
+                                        .child(r.name.clone()),
+                                )
+                                .when(r.auto, |d| {
+                                    d.child(
+                                        div()
+                                            .px_1p5()
+                                            .rounded(px(4.))
+                                            .border_1()
+                                            .border_color(p.accent)
+                                            .text_xs()
+                                            .text_color(p.accent)
+                                            .child(t!("otomatik")),
+                                    )
+                                }),
                         )
                         .child(div().text_xs().text_color(p.text_secondary).child(words))
                         .child(
@@ -85,9 +130,23 @@ fn rule_card(p: &Palette, r: &Rule, first: bool, last: bool, refusal: Option<&'s
                                 .overflow_hidden()
                                 .text_ellipsis()
                                 .whitespace_nowrap()
-                                .child(format!("{}: {}{}", t!("Klasör"), r.folder.display(), if r.subfolders { format!(" · {}", t!("alt klasörler dahil")) } else { String::new() })),
+                                .child(format!(
+                                    "{}: {}{}",
+                                    t!("Klasör"),
+                                    r.folder.display(),
+                                    if r.subfolders {
+                                        format!(" · {}", t!("alt klasörler dahil"))
+                                    } else {
+                                        String::new()
+                                    }
+                                )),
                         )
-                        .children(refusal.map(|why| div().text_xs().text_color(p.danger).child(crate::i18n::td(why)))),
+                        .children(refusal.map(|why| {
+                            div()
+                                .text_xs()
+                                .text_color(p.danger)
+                                .child(crate::i18n::td(why))
+                        })),
                 )
                 .child(switch(("org-en", id as usize), p, on, move |_, cx| {
                     super::update(cx, |f| {
@@ -105,12 +164,43 @@ fn rule_card(p: &Palette, r: &Rule, first: bool, last: bool, refusal: Option<&'s
                 .pl(px(50.))
                 .gap_2()
                 .items_center()
-                .child(button(("org-run", id as usize), p, t!("Şimdi çalıştır"), move |window, cx| super::run_rule_now(id, window, cx)))
-                .child(button(("org-edit", id as usize), p, t!("Kuralı değiştir"), move |window, cx| super::edit_rule(Some(id), None, window, cx)))
-                .child(button(("org-del", id as usize), p, t!("Sil"), move |window, cx| delete_dialog(id, window, cx)))
+                .child(button(
+                    ("org-run", id as usize),
+                    p,
+                    t!("Şimdi çalıştır"),
+                    move |window, cx| super::run_rule_now(id, window, cx),
+                ))
+                .child(button(
+                    ("org-edit", id as usize),
+                    p,
+                    t!("Kuralı değiştir"),
+                    move |window, cx| super::edit_rule(Some(id), None, window, cx),
+                ))
+                .child(button(
+                    ("org-del", id as usize),
+                    p,
+                    t!("Sil"),
+                    move |window, cx| delete_dialog(id, window, cx),
+                ))
                 .child(div().flex_1())
-                .when(!first, |d| d.child(small_button(("org-up", id as usize), L::ChevronUp, t!("Yukarı taşı (önce bu kural denenir)"), p, move |_, cx| super::update(cx, |f| f.shift(id, -1)))))
-                .when(!last, |d| d.child(small_button(("org-down", id as usize), L::ChevronDown, t!("Aşağı taşı"), p, move |_, cx| super::update(cx, |f| f.shift(id, 1))))),
+                .when(!first, |d| {
+                    d.child(small_button(
+                        ("org-up", id as usize),
+                        L::ChevronUp,
+                        t!("Yukarı taşı (önce bu kural denenir)"),
+                        p,
+                        move |_, cx| super::update(cx, |f| f.shift(id, -1)),
+                    ))
+                })
+                .when(!last, |d| {
+                    d.child(small_button(
+                        ("org-down", id as usize),
+                        L::ChevronDown,
+                        t!("Aşağı taşı"),
+                        p,
+                        move |_, cx| super::update(cx, |f| f.shift(id, 1)),
+                    ))
+                }),
         )
         .into_any_element()
 }
@@ -134,8 +224,17 @@ fn delete_dialog(id: u32, window: &mut Window, cx: &mut App) {
 
 pub fn page(p: &Palette, cx: &mut App) -> Vec<AnyElement> {
     super::ensure(cx);
-    let Organizer { file, problem, blocked } = cx.global::<Organizer>();
-    let (rules, auto_on, problem, blocked) = (file.rules.clone(), file.auto_enabled, problem.clone(), *blocked);
+    let Organizer {
+        file,
+        problem,
+        blocked,
+    } = cx.global::<Organizer>();
+    let (rules, auto_on, problem, blocked) = (
+        file.rules.clone(),
+        file.auto_enabled,
+        problem.clone(),
+        *blocked,
+    );
     let protected = super::protected();
 
     let mut out: Vec<AnyElement> = Vec::new();

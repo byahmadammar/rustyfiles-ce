@@ -34,10 +34,12 @@ use windows::Win32::Graphics::Dwm::{DWMWA_EXCLUDED_FROM_PEEK, DwmSetWindowAttrib
 use windows::Win32::Graphics::Gdi::{BLACK_BRUSH, GetStockObject, HBRUSH};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, GWL_EXSTYLE, GetWindowLongPtrW, HWND_TOPMOST, IDC_ARROW, IsWindowVisible, LWA_ALPHA,
-    LoadCursorW, RegisterClassExW, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER,
-    SetLayeredWindowAttributes, SetWindowLongPtrW, SetWindowPos, ShowWindow, WM_LBUTTONDOWN, WM_MBUTTONDOWN, WM_MOUSEACTIVATE, WM_NCDESTROY,
-    WM_RBUTTONDOWN, WM_RBUTTONUP, WM_XBUTTONDOWN, WNDCLASSEXW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, GWL_EXSTYLE, GetWindowLongPtrW, HWND_TOPMOST,
+    IDC_ARROW, IsWindowVisible, LWA_ALPHA, LoadCursorW, RegisterClassExW, SW_SHOWNOACTIVATE,
+    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER,
+    SetLayeredWindowAttributes, SetWindowLongPtrW, SetWindowPos, ShowWindow, WM_LBUTTONDOWN,
+    WM_MBUTTONDOWN, WM_MOUSEACTIVATE, WM_NCDESTROY, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_XBUTTONDOWN,
+    WNDCLASSEXW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
     WS_EX_TRANSPARENT, WS_POPUP,
 };
 use windows::core::{PCWSTR, w};
@@ -63,7 +65,14 @@ pub fn between(glass: &[Rect], edge: DockEdge) -> Vec<Rect> {
     along.sort_by_key(|r| r.left);
     along
         .windows(2)
-        .map(|pair| Rect::new(pair[0].right, pair[0].top.max(pair[1].top), pair[1].left, pair[0].bottom.min(pair[1].bottom)))
+        .map(|pair| {
+            Rect::new(
+                pair[0].right,
+                pair[0].top.max(pair[1].top),
+                pair[1].left,
+                pair[0].bottom.min(pair[1].bottom),
+            )
+        })
         .filter(|r| r.width() > 0 && r.height() > 0)
         .map(|r| edge_axes(r, edge))
         .collect()
@@ -75,7 +84,10 @@ pub fn between(glass: &[Rect], edge: DockEdge) -> Vec<Rect> {
 /// then stops at. None when the glass reaches that edge or there is no island. Pure.
 pub fn under(glass: &[Rect], area: Rect, edge: DockEdge) -> Option<Rect> {
     let along: Vec<Rect> = glass.iter().map(|g| edge_axes(*g, edge)).collect();
-    let (first, last) = (along.iter().map(|r| r.left).min()?, along.iter().map(|r| r.right).max()?);
+    let (first, last) = (
+        along.iter().map(|r| r.left).min()?,
+        along.iter().map(|r| r.right).max()?,
+    );
     // (from the glass that ends furthest from the edge: the strip stands behind the islands, so it may lie under one that ends nearer)
     let top = along.iter().map(|r| r.bottom).min()?;
     let strip = Rect::new(first, top, last, edge_axes(area, edge).bottom);
@@ -133,12 +145,19 @@ pub fn clear_right_click() {
 /// come to stand behind it.
 pub fn sync(want: &[Gap]) {
     let have: Vec<Win> = list().clone();
-    for w in have.iter().filter(|w| !want.iter().any(|g| (g.mon, g.slot) == (w.gap.mon, w.gap.slot))) {
+    for w in have.iter().filter(|w| {
+        !want
+            .iter()
+            .any(|g| (g.mon, g.slot) == (w.gap.mon, w.gap.slot))
+    }) {
         // SAFETY: a window of ours, on the thread that made it (the procedure takes it off the list)
         let _ = unsafe { DestroyWindow(hwnd_of(w.hwnd)) };
     }
     for &gap in want {
-        match have.iter().find(|w| (w.gap.mon, w.gap.slot) == (gap.mon, gap.slot)) {
+        match have
+            .iter()
+            .find(|w| (w.gap.mon, w.gap.slot) == (gap.mon, gap.slot))
+        {
             Some(w) => {
                 let moved = w.gap.rect != gap.rect;
                 let in_front = gap.behind != 0 && island::is_above(w.hwnd, gap.behind);
@@ -152,7 +171,11 @@ pub fn sync(want: &[Gap]) {
             None => {
                 if let Some(hwnd) = create(gap) {
                     list().push(Win { hwnd, gap });
-                    log::info!("dock gaps: a window for gap {} of dock {}", gap.slot, gap.mon);
+                    log::info!(
+                        "dock gaps: a window for gap {} of dock {}",
+                        gap.slot,
+                        gap.mon
+                    );
                 }
             }
         }
@@ -203,7 +226,8 @@ pub fn follow_buttons() {
     if !down && was == Hold::Free {
         return;
     }
-    let over_gap = was == Hold::Free && cursor().is_some_and(|(x, y)| list().iter().any(|w| w.gap.rect.contains(x, y)));
+    let over_gap = was == Hold::Free
+        && cursor().is_some_and(|(x, y)| list().iter().any(|w| w.gap.rect.contains(x, y)));
     let now = hold_next(was, down, PRESSED_HERE.load(Ordering::Relaxed), over_gap);
     *HOLD.lock().unwrap_or_else(|p| p.into_inner()) = now;
     if (now == Hold::Through) != (was == Hold::Through) {
@@ -241,10 +265,24 @@ fn place(hwnd: isize, gap: Gap, moved: bool, lower: bool) {
     if !lower {
         flags |= SWP_NOZORDER;
     }
-    let after = if gap.behind != 0 && crate::window::exists(gap.behind) { hwnd_of(gap.behind) } else { HWND_TOPMOST };
+    let after = if gap.behind != 0 && crate::window::exists(gap.behind) {
+        hwnd_of(gap.behind)
+    } else {
+        HWND_TOPMOST
+    };
     let r = gap.rect;
     // SAFETY: a window of ours, on the thread that made it
-    let _ = unsafe { SetWindowPos(hwnd_of(hwnd), Some(after), r.left, r.top, r.width(), r.height(), flags) };
+    let _ = unsafe {
+        SetWindowPos(
+            hwnd_of(hwnd),
+            Some(after),
+            r.left,
+            r.top,
+            r.width(),
+            r.height(),
+            flags,
+        )
+    };
 }
 
 fn create(gap: Gap) -> Option<isize> {
@@ -266,7 +304,20 @@ fn create(gap: Gap) -> Option<isize> {
             RegisterClassExW(&wc);
         });
         let ex = WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
-        let h = match CreateWindowExW(ex, CLASS, w!(""), WS_POPUP, r.left, r.top, r.width(), r.height(), None, None, Some(hinst.into()), None) {
+        let h = match CreateWindowExW(
+            ex,
+            CLASS,
+            w!(""),
+            WS_POPUP,
+            r.left,
+            r.top,
+            r.width(),
+            r.height(),
+            None,
+            None,
+            Some(hinst.into()),
+            None,
+        ) {
             Ok(h) => h,
             Err(e) => {
                 log::warn!("dock gaps: a window could not be made: {e}");
@@ -275,7 +326,12 @@ fn create(gap: Gap) -> Option<isize> {
         };
         let _ = SetLayeredWindowAttributes(h, COLORREF(0), ALPHA, LWA_ALPHA);
         let on: u32 = 1;
-        let _ = DwmSetWindowAttribute(h, DWMWA_EXCLUDED_FROM_PEEK, &on as *const u32 as *const _, size_of::<u32>() as u32);
+        let _ = DwmSetWindowAttribute(
+            h,
+            DWMWA_EXCLUDED_FROM_PEEK,
+            &on as *const u32 as *const _,
+            size_of::<u32>() as u32,
+        );
         // (shown by a call of its own, as the corners are; then behind the islands, which a new topmost window stands in front of)
         let _ = ShowWindow(h, SW_SHOWNOACTIVATE);
         if !IsWindowVisible(h).as_bool() {
@@ -302,11 +358,16 @@ unsafe extern "system" fn gap_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
     let key = hwnd.0 as isize;
     match msg {
         WM_MOUSEACTIVATE => return LRESULT(MA_NOACTIVATE),
-        WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN | WM_XBUTTONDOWN => PRESSED_HERE.store(true, Ordering::Relaxed),
+        WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN | WM_XBUTTONDOWN => {
+            PRESSED_HERE.store(true, Ordering::Relaxed)
+        }
         WM_RBUTTONUP => {
             let gap = list().iter().find(|w| w.hwnd == key).map(|w| w.gap);
             if let Some(gap) = gap
-                && let Some(handler) = ON_RIGHT_CLICK.lock().unwrap_or_else(|p| p.into_inner()).as_ref()
+                && let Some(handler) = ON_RIGHT_CLICK
+                    .lock()
+                    .unwrap_or_else(|p| p.into_inner())
+                    .as_ref()
             {
                 let (x, y) = screen_point(lp.0, gap.rect);
                 handler(gap.mon, x, y);
@@ -322,7 +383,9 @@ unsafe extern "system" fn gap_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
 
 #[cfg(test)]
 mod tests {
-    use super::super::layout::{MARGIN_BOTTOM, MIDDLE_HEIGHT, SIDE_HEIGHT, Widths, islands_with, px};
+    use super::super::layout::{
+        MARGIN_BOTTOM, MIDDLE_HEIGHT, SIDE_HEIGHT, Widths, islands_with, px,
+    };
     use super::*;
 
     const FULL_HD: Rect = Rect::new(0, 0, 1920, 1080);
@@ -333,7 +396,13 @@ mod tests {
         let middle = Rect::new(660, 1004, 1260, 1076);
         let right = Rect::new(1628, 1028, 1908, 1076);
         let gaps = between(&[left, middle, right], DockEdge::Bottom);
-        assert_eq!(gaps, [Rect::new(342, 1028, 660, 1076), Rect::new(1260, 1028, 1628, 1076)]);
+        assert_eq!(
+            gaps,
+            [
+                Rect::new(342, 1028, 660, 1076),
+                Rect::new(1260, 1028, 1628, 1076)
+            ]
+        );
         // the order the islands are given in does not matter
         assert_eq!(between(&[right, left, middle], DockEdge::Bottom), gaps);
     }
@@ -343,9 +412,15 @@ mod tests {
         // side islands as tall as the dock, while the dock is thin: their glass is drawn 24 px lower
         let left = Rect::new(12, 1028, 342, 1076);
         let middle = Rect::new(660, 1004, 1260, 1076);
-        assert_eq!(between(&[left, middle], DockEdge::Bottom), [Rect::new(342, 1028, 660, 1076)]);
+        assert_eq!(
+            between(&[left, middle], DockEdge::Bottom),
+            [Rect::new(342, 1028, 660, 1076)]
+        );
         let full = Rect::new(12, 1004, 342, 1076);
-        assert_eq!(between(&[full, middle], DockEdge::Bottom), [Rect::new(342, 1004, 660, 1076)]);
+        assert_eq!(
+            between(&[full, middle], DockEdge::Bottom),
+            [Rect::new(342, 1004, 660, 1076)]
+        );
     }
 
     #[test]
@@ -353,9 +428,18 @@ mod tests {
         let a = Rect::new(0, 1000, 500, 1076);
         assert!(between(&[], DockEdge::Bottom).is_empty());
         assert!(between(&[a], DockEdge::Bottom).is_empty());
-        assert!(between(&[a, Rect::new(500, 1000, 900, 1076)], DockEdge::Bottom).is_empty(), "touching");
-        assert!(between(&[a, Rect::new(480, 1000, 900, 1076)], DockEdge::Bottom).is_empty(), "overlapping");
-        assert!(between(&[a, Rect::new(600, 900, 900, 1000)], DockEdge::Bottom).is_empty(), "nothing both cover");
+        assert!(
+            between(&[a, Rect::new(500, 1000, 900, 1076)], DockEdge::Bottom).is_empty(),
+            "touching"
+        );
+        assert!(
+            between(&[a, Rect::new(480, 1000, 900, 1076)], DockEdge::Bottom).is_empty(),
+            "overlapping"
+        );
+        assert!(
+            between(&[a, Rect::new(600, 900, 900, 1000)], DockEdge::Bottom).is_empty(),
+            "nothing both cover"
+        );
     }
 
     #[test]
@@ -365,22 +449,44 @@ mod tests {
         let bottom = Rect::new(1868, 800, 1916, 1068);
         assert_eq!(
             between(&[top, middle, bottom], DockEdge::Right),
-            [Rect::new(1868, 300, 1916, 400), Rect::new(1868, 700, 1916, 800)]
+            [
+                Rect::new(1868, 300, 1916, 400),
+                Rect::new(1868, 700, 1916, 800)
+            ]
         );
     }
 
     #[test]
     fn the_gaps_of_a_real_layout_touch_the_islands_and_cover_none_of_them() {
-        let widths = Widths { left: 330.0, middle: 600.0, right: 280.0 };
+        let widths = Widths {
+            left: 330.0,
+            middle: 600.0,
+            right: 280.0,
+        };
         for unit in [0.85, 1.0, 1.25, 1.5, 2.0] {
             for side in [SIDE_HEIGHT, MIDDLE_HEIGHT] {
                 let i = islands_with(FULL_HD, unit, widths, side);
                 let gaps = between(&[i.left, i.middle, i.right], DockEdge::Bottom);
                 assert_eq!(gaps.len(), 2, "{unit} {side}");
-                assert_eq!((gaps[0].left, gaps[0].right), (i.left.right, i.middle.left), "{unit} {side}");
-                assert_eq!((gaps[1].left, gaps[1].right), (i.middle.right, i.right.left), "{unit} {side}");
+                assert_eq!(
+                    (gaps[0].left, gaps[0].right),
+                    (i.left.right, i.middle.left),
+                    "{unit} {side}"
+                );
+                assert_eq!(
+                    (gaps[1].left, gaps[1].right),
+                    (i.middle.right, i.right.left),
+                    "{unit} {side}"
+                );
                 for g in &gaps {
-                    assert_eq!((g.top, g.bottom), (i.left.top.max(i.middle.top), i.left.bottom.min(i.middle.bottom)), "{unit} {side}");
+                    assert_eq!(
+                        (g.top, g.bottom),
+                        (
+                            i.left.top.max(i.middle.top),
+                            i.left.bottom.min(i.middle.bottom)
+                        ),
+                        "{unit} {side}"
+                    );
                 }
             }
         }
@@ -391,38 +497,80 @@ mod tests {
         let left = Rect::new(12, 1028, 342, 1076);
         let middle = Rect::new(660, 1004, 1260, 1076);
         let right = Rect::new(1628, 1028, 1908, 1076);
-        assert_eq!(under(&[left, middle, right], FULL_HD, DockEdge::Bottom), Some(Rect::new(12, 1076, 1908, 1080)));
-        assert_eq!(under(&[right, left, middle], FULL_HD, DockEdge::Bottom), Some(Rect::new(12, 1076, 1908, 1080)), "in any order");
+        assert_eq!(
+            under(&[left, middle, right], FULL_HD, DockEdge::Bottom),
+            Some(Rect::new(12, 1076, 1908, 1080))
+        );
+        assert_eq!(
+            under(&[right, left, middle], FULL_HD, DockEdge::Bottom),
+            Some(Rect::new(12, 1076, 1908, 1080)),
+            "in any order"
+        );
         // one island alone has its strip too
-        assert_eq!(under(&[middle], FULL_HD, DockEdge::Bottom), Some(Rect::new(660, 1076, 1260, 1080)));
+        assert_eq!(
+            under(&[middle], FULL_HD, DockEdge::Bottom),
+            Some(Rect::new(660, 1076, 1260, 1080))
+        );
         // on the right edge the strip stands between the glass and the screen's right edge
-        let (top, mid, bottom) = (Rect::new(1868, 12, 1916, 300), Rect::new(1844, 400, 1916, 700), Rect::new(1868, 800, 1916, 1068));
-        assert_eq!(under(&[top, mid, bottom], FULL_HD, DockEdge::Right), Some(Rect::new(1916, 12, 1920, 1068)));
+        let (top, mid, bottom) = (
+            Rect::new(1868, 12, 1916, 300),
+            Rect::new(1844, 400, 1916, 700),
+            Rect::new(1868, 800, 1916, 1068),
+        );
+        assert_eq!(
+            under(&[top, mid, bottom], FULL_HD, DockEdge::Right),
+            Some(Rect::new(1916, 12, 1920, 1068))
+        );
     }
 
     #[test]
     fn the_strip_stops_at_the_taskbar_and_is_not_there_without_room() {
         // Windows' taskbar is there: the islands were placed in the work area and float above it
         let work = Rect::new(0, 0, 1920, 1032);
-        let (left, middle) = (Rect::new(12, 980, 342, 1028), Rect::new(660, 956, 1260, 1028));
-        assert_eq!(under(&[left, middle], work, DockEdge::Bottom), Some(Rect::new(12, 1028, 1260, 1032)));
+        let (left, middle) = (
+            Rect::new(12, 980, 342, 1028),
+            Rect::new(660, 956, 1260, 1028),
+        );
+        assert_eq!(
+            under(&[left, middle], work, DockEdge::Bottom),
+            Some(Rect::new(12, 1028, 1260, 1032))
+        );
         assert_eq!(under(&[], FULL_HD, DockEdge::Bottom), None);
-        assert_eq!(under(&[Rect::new(12, 1032, 342, 1080)], FULL_HD, DockEdge::Bottom), None, "the glass reaches the edge");
-        assert_eq!(under(&[Rect::new(12, 1040, 342, 1088)], FULL_HD, DockEdge::Bottom), None, "the glass is past the edge");
+        assert_eq!(
+            under(&[Rect::new(12, 1032, 342, 1080)], FULL_HD, DockEdge::Bottom),
+            None,
+            "the glass reaches the edge"
+        );
+        assert_eq!(
+            under(&[Rect::new(12, 1040, 342, 1088)], FULL_HD, DockEdge::Bottom),
+            None,
+            "the glass is past the edge"
+        );
     }
 
     #[test]
     fn the_strip_of_a_real_layout_closes_the_room_under_the_islands_and_the_gaps() {
-        let widths = Widths { left: 330.0, middle: 600.0, right: 280.0 };
+        let widths = Widths {
+            left: 330.0,
+            middle: 600.0,
+            right: 280.0,
+        };
         for unit in [0.85, 1.0, 1.25, 1.5, 2.0] {
             for side in [SIDE_HEIGHT, MIDDLE_HEIGHT] {
                 let i = islands_with(FULL_HD, unit, widths, side);
                 let glass = [i.left, i.middle, i.right];
                 let strip = under(&glass, FULL_HD, DockEdge::Bottom).expect("a strip");
-                assert_eq!(strip, Rect::new(i.left.left, i.middle.bottom, i.right.right, FULL_HD.bottom), "{unit} {side}");
+                assert_eq!(
+                    strip,
+                    Rect::new(i.left.left, i.middle.bottom, i.right.right, FULL_HD.bottom),
+                    "{unit} {side}"
+                );
                 assert_eq!(strip.height(), px(MARGIN_BOTTOM, unit), "{unit} {side}");
                 for g in between(&glass, DockEdge::Bottom) {
-                    assert_eq!(g.bottom, strip.top, "nothing is left open between a gap and the strip: {unit} {side}");
+                    assert_eq!(
+                        g.bottom, strip.top,
+                        "nothing is left open between a gap and the strip: {unit} {side}"
+                    );
                 }
             }
         }
@@ -456,7 +604,10 @@ mod tests {
         assert_eq!(screen_point(lparam(0, 0), rect), (342, 1028));
         assert_eq!(screen_point(lparam(100, 20), rect), (442, 1048));
         // a monitor left of and above the primary one
-        assert_eq!(screen_point(lparam(5, 7), Rect::new(-2000, -300, -1800, -252)), (-1995, -293));
+        assert_eq!(
+            screen_point(lparam(5, 7), Rect::new(-2000, -300, -1800, -252)),
+            (-1995, -293)
+        );
         // (a pointer that is captured can be told outside the window: the halves are signed)
         assert_eq!(screen_point(lparam(-3, -2), rect), (339, 1026));
     }
@@ -467,7 +618,9 @@ mod tests {
     #[ignore = "makes real windows near the top left corner of the screen it runs on; run by hand"]
     fn a_gap_window_takes_the_pointer_behind_its_island_and_tells_a_right_click() {
         use windows::Win32::Foundation::{POINT, RECT};
-        use windows::Win32::UI::WindowsAndMessaging::{GetWindowRect, IsWindow, SendMessageW, WINDOW_STYLE, WS_VISIBLE, WindowFromPoint};
+        use windows::Win32::UI::WindowsAndMessaging::{
+            GetWindowRect, IsWindow, SendMessageW, WINDOW_STYLE, WS_VISIBLE, WindowFromPoint,
+        };
 
         static HEARD: Mutex<Option<(u32, i32, i32)>> = Mutex::new(None);
         let at = |x: i32, y: i32| unsafe { WindowFromPoint(POINT { x, y }) }.0 as isize;
@@ -476,25 +629,73 @@ mod tests {
         // control without it answers the hit test with "transparent" and the pointer would be told to be on the window behind it.
         const SS_NOTIFY: WINDOW_STYLE = WINDOW_STYLE(0x0100);
         let ex = WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
-        let island = unsafe { CreateWindowExW(ex, w!("STATIC"), w!(""), WS_POPUP | WS_VISIBLE | SS_NOTIFY, 140, 60, 100, 40, None, None, None, None) }.expect("the island").0 as isize;
+        let island = unsafe {
+            CreateWindowExW(
+                ex,
+                w!("STATIC"),
+                w!(""),
+                WS_POPUP | WS_VISIBLE | SS_NOTIFY,
+                140,
+                60,
+                100,
+                40,
+                None,
+                None,
+                None,
+                None,
+            )
+        }
+        .expect("the island")
+        .0 as isize;
 
         on_right_click(|mon, x, y| *HEARD.lock().unwrap() = Some((mon, x, y)));
         let rect = Rect::new(60, 60, 200, 100);
-        sync(&[Gap { mon: 7, slot: 0, rect, behind: island }]);
+        sync(&[Gap {
+            mon: 7,
+            slot: 0,
+            rect,
+            behind: island,
+        }]);
         let hwnd = list().first().expect("a gap window").hwnd;
         assert_eq!(list().len(), 1);
 
-        assert!(super::island::is_above(island, hwnd), "the gap stands behind the island");
-        assert_eq!(at(80, 80), hwnd, "the gap takes the pointer where nothing of ours is in front of it");
-        assert_eq!(at(170, 80), island, "the island takes it where it lies over the gap");
+        assert!(
+            super::island::is_above(island, hwnd),
+            "the gap stands behind the island"
+        );
+        assert_eq!(
+            at(80, 80),
+            hwnd,
+            "the gap takes the pointer where nothing of ours is in front of it"
+        );
+        assert_eq!(
+            at(170, 80),
+            island,
+            "the island takes it where it lies over the gap"
+        );
 
-        unsafe { SendMessageW(hwnd_of(hwnd), WM_RBUTTONUP, None, Some(LPARAM((5 << 16) | 10))) };
+        unsafe {
+            SendMessageW(
+                hwnd_of(hwnd),
+                WM_RBUTTONUP,
+                None,
+                Some(LPARAM((5 << 16) | 10)),
+            )
+        };
         assert_eq!(HEARD.lock().unwrap().take(), Some((7, 70, 65)));
 
         // the same gap somewhere else: the window is moved, not made again
         let moved = Rect::new(60, 110, 200, 150);
-        sync(&[Gap { mon: 7, slot: 0, rect: moved, behind: island }]);
-        assert_eq!(list().first().map(|w| (w.hwnd, w.gap.rect)), Some((hwnd, moved)));
+        sync(&[Gap {
+            mon: 7,
+            slot: 0,
+            rect: moved,
+            behind: island,
+        }]);
+        assert_eq!(
+            list().first().map(|w| (w.hwnd, w.gap.rect)),
+            Some((hwnd, moved))
+        );
         let mut r = RECT::default();
         unsafe { GetWindowRect(hwnd_of(hwnd), &mut r) }.expect("the window's place");
         assert_eq!((r.left, r.top, r.right, r.bottom), (60, 110, 200, 150));
@@ -502,7 +703,11 @@ mod tests {
 
         // let through (a drag from elsewhere is under way), the pointer is on whatever is behind; taken again, it is the gap's
         set_through(hwnd, true);
-        assert_ne!(at(80, 130), hwnd, "a gap that lets the pointer through is not the window under it");
+        assert_ne!(
+            at(80, 130),
+            hwnd,
+            "a gap that lets the pointer through is not the window under it"
+        );
         set_through(hwnd, false);
         assert_eq!(at(80, 130), hwnd);
 

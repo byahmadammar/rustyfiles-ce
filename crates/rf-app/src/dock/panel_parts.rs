@@ -34,16 +34,33 @@ impl Look {
         } else {
             ThemePalette::light()
         };
-        Look { pal, dark, accent: theme.accent, on_accent: theme.accent_text }
+        Look {
+            pal,
+            dark,
+            accent: theme.accent,
+            on_accent: theme.accent_text,
+        }
     }
 }
 
 /// A round button with a glyph. `focus` makes it a keyboard stop (a ring in the accent colour while it has the focus by key), `tip`
 /// names it for the pointer, `enabled` false greys it and makes it inert.
-pub fn round_button(id: impl Into<ElementId>, icon: L, size: f32, look: &Look, focus: Option<&FocusHandle>, tip: Option<&'static str>, enabled: bool) -> Stateful<Div> {
+pub fn round_button(
+    id: impl Into<ElementId>,
+    icon: L,
+    size: f32,
+    look: &Look,
+    focus: Option<&FocusHandle>,
+    tip: Option<&'static str>,
+    enabled: bool,
+) -> Stateful<Div> {
     let (hover, pressed) = (look.pal.hover_fill().hsla(), look.pal.pressed_fill().hsla());
     let ring = look.accent;
-    let glyph = if enabled { look.pal.text().hsla() } else { look.pal.text_secondary().hsla().opacity(0.4) };
+    let glyph = if enabled {
+        look.pal.text().hsla()
+    } else {
+        look.pal.text_secondary().hsla().opacity(0.4)
+    };
     div()
         .id(id)
         .size(px(size))
@@ -58,8 +75,15 @@ pub fn round_button(id: impl Into<ElementId>, icon: L, size: f32, look: &Look, f
             d.cursor_pointer()
                 .hover(move |s| s.bg(hover))
                 .active(move |s| s.bg(pressed))
-                .when_some(focus, |d, f| d.track_focus(f).focus_visible(move |s| s.border_color(ring)))
-                .when_some(tip, |d, tip| d.tooltip(move |w, cx| gpui_kit::component::tooltip::Tooltip::new(tip).build(w, cx)))
+                .when_some(focus, |d, f| {
+                    d.track_focus(f)
+                        .focus_visible(move |s| s.border_color(ring))
+                })
+                .when_some(tip, |d, tip| {
+                    d.tooltip(move |w, cx| {
+                        gpui_kit::component::tooltip::Tooltip::new(tip).build(w, cx)
+                    })
+                })
         })
         .child(Icon::new(icon).size(px(size * 0.5)).text_color(glyph))
 }
@@ -71,7 +95,10 @@ pub fn round_button(id: impl Into<ElementId>, icon: L, size: f32, look: &Look, f
 pub fn open_uri(uri: &'static str) {
     rf_win::look::win::allow_any_foreground();
     std::thread::spawn(move || {
-        let ok = rf_win::sta::call(Duration::from_secs(15), move || rf_win::shell::open(Path::new(uri))).and_then(Result::ok);
+        let ok = rf_win::sta::call(Duration::from_secs(15), move || {
+            rf_win::shell::open(Path::new(uri))
+        })
+        .and_then(Result::ok);
         if ok.is_none() {
             log::warn!("dock panel: cannot open {uri}");
         }

@@ -24,7 +24,13 @@ fn main() {
     let dir = PathBuf::from(std::env::args().nth(1).expect("journal folder"));
     rf_win::fastcopy::set_journal_dir(dir);
     for job in rf_win::fastcopy::interrupted() {
-        println!("found: {} → {} ({} of {} files done)", job.sources[0].display(), job.dest.display(), job.done, job.files);
+        println!(
+            "found: {} → {} ({} of {} files done)",
+            job.sources[0].display(),
+            job.dest.display(),
+            job.done,
+            job.files
+        );
         // the first progress report shows where the copy picked up (0 = from the start)
         let first = std::sync::Mutex::new(None::<u32>);
         let t = Arc::new(Tracker::new(

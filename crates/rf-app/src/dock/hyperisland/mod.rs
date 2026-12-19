@@ -67,12 +67,18 @@ struct Hyper {
 impl Global for Hyper {}
 
 fn hyper_mut(cx: &mut App) -> Option<&mut Hyper> {
-    if cx.has_global::<Hyper>() { Some(cx.global_mut::<Hyper>()) } else { None }
+    if cx.has_global::<Hyper>() {
+        Some(cx.global_mut::<Hyper>())
+    } else {
+        None
+    }
 }
 
 /// The settings were read (at the Dock's start, and whenever the file is read again): HyperIsland starts or stops with its switch.
 pub(crate) fn on_settings(cx: &mut App) {
-    let want = cx.try_global::<crate::settings::Settings>().is_some_and(|s| s.dock_hyperisland);
+    let want = cx
+        .try_global::<crate::settings::Settings>()
+        .is_some_and(|s| s.dock_hyperisland);
     match (want, cx.has_global::<Hyper>()) {
         (true, false) => start(cx),
         (false, true) => stop(cx),
@@ -84,7 +90,9 @@ pub(crate) fn on_settings(cx: &mut App) {
 /// the capsule moves.
 fn frame_size() -> (f32, f32) {
     let w = (rules::MAX_W + rules::GAP + rules::MINIMAL_D).max(rules::EXPANDED_W) + 8.0;
-    let h = rules::expanded_height(rules::Kind::Music).max(rules::expanded_height(rules::Kind::Headset)) + 8.0;
+    let h = rules::expanded_height(rules::Kind::Music)
+        .max(rules::expanded_height(rules::Kind::Headset))
+        + 8.0;
     (w, h)
 }
 
@@ -93,9 +101,19 @@ fn start(cx: &mut App) {
     if cx.has_global::<Hyper>() {
         return;
     }
-    let Some((scale, _)) = host::monitor_work(cx) else { return };
+    let Some((scale, _)) = host::monitor_work(cx) else {
+        return;
+    };
     let near = host::visible_glass_rect(Kind::Middle, cx).unwrap_or(Rect::new(0, 0, 1, 1));
-    let Some(window) = super::popup_win::open_hidden(frame_size(), None, near, scale, |cx| apply(Event::Collapse, cx), |window, cx| HyperView::new(window, cx), cx) else {
+    let Some(window) = super::popup_win::open_hidden(
+        frame_size(),
+        None,
+        near,
+        scale,
+        |cx| apply(Event::Collapse, cx),
+        |window, cx| HyperView::new(window, cx),
+        cx,
+    ) else {
         return;
     };
     let hwnd = window.read_with(cx, |v, _| v.hwnd()).unwrap_or(0);
@@ -156,7 +174,11 @@ pub(crate) fn capsule_now(cx: &App) -> Option<([f32; 4], bool, f32)> {
     let s = h.scale.max(0.1);
     let x = (r.left - h.frame.left) as f32 / s;
     let y = (r.top - h.frame.top) as f32 / s;
-    Some(([x, y, r.width() as f32 / s, r.height() as f32 / s], !h.motion.done(now), s))
+    Some((
+        [x, y, r.width() as f32 / s, r.height() as f32 / s],
+        !h.motion.done(now),
+        s,
+    ))
 }
 
 /// Something happened (from the sources, the islands, the view).
@@ -196,10 +218,22 @@ fn refresh(cx: &mut App) {
     }
     let Some(a) = compact else { return };
     // the monitor the user is looking at: the one of the window in front (unless a panel is open on another monitor's dock)
-    let docks: Vec<(host::MonId, Rect)> = host::dock_monitors(cx).into_iter().map(|(m, info)| (m, info.rect)).collect();
+    let docks: Vec<(host::MonId, Rect)> = host::dock_monitors(cx)
+        .into_iter()
+        .map(|(m, info)| (m, info.rect))
+        .collect();
     let rects: Vec<Rect> = docks.iter().map(|(_, r)| *r).collect();
-    let primary = docks.iter().find(|(m, _)| m.is_home()).or(docks.first()).map(|(_, r)| *r).unwrap_or(Rect::new(0, 0, 1, 1));
-    let target_mon = rules::target_monitor(rf_win::dock::fullscreen::foreground().map(|f| f.rect), &rects, primary);
+    let primary = docks
+        .iter()
+        .find(|(m, _)| m.is_home())
+        .or(docks.first())
+        .map(|(_, r)| *r)
+        .unwrap_or(Rect::new(0, 0, 1, 1));
+    let target_mon = rules::target_monitor(
+        rf_win::dock::fullscreen::foreground().map(|f| f.rect),
+        &rects,
+        primary,
+    );
     if let Some((mon, _)) = docks.iter().find(|(_, r)| *r == target_mon) {
         host::claim_active(*mon, cx);
     }
@@ -210,25 +244,52 @@ fn refresh(cx: &mut App) {
         schedule(cx);
         return;
     }
-    let Some((scale, _)) = host::monitor_work(cx) else { return };
+    let Some((scale, _)) = host::monitor_work(cx) else {
+        return;
+    };
     let anchor = if full_screen {
-        docks.iter().find(|(m, _)| *m == mon).map_or(target_mon, |(_, r)| *r)
+        docks
+            .iter()
+            .find(|(m, _)| *m == mon)
+            .map_or(target_mon, |(_, r)| *r)
     } else {
-        let Some(glass) = host::visible_glass_rect(Kind::Middle, cx) else { return };
+        let Some(glass) = host::visible_glass_rect(Kind::Middle, cx) else {
+            return;
+        };
         glass
     };
-    let target = rules::rect_sized(form, a.kind(), rules::content_width(&a), anchor, scale, full_screen);
+    let target = rules::rect_sized(
+        form,
+        a.kind(),
+        rules::content_width(&a),
+        anchor,
+        scale,
+        full_screen,
+    );
     // the window: centred on the capsule's place, as large as the largest capsule, standing on the same bottom edge
     let (fw, fh) = frame_size();
     let (fw, fh) = ((fw * scale).round() as i32, (fh * scale).round() as i32);
     let mid = (target.left + target.right) / 2;
-    let frame = Rect::new(mid - fw / 2, target.bottom - fh, mid - fw / 2 + fw, target.bottom);
+    let frame = Rect::new(
+        mid - fw / 2,
+        target.bottom - fh,
+        mid - fw / 2 + fw,
+        target.bottom,
+    );
     let animate = crate::settings::animations();
     let Some(h) = hyper_mut(cx) else { return };
     let moved = h.mon.is_some_and(|m| m != mon);
     let rising = !shown || moved || closing;
-    let from = if rising && !(closing && !moved) { seed_of(target, scale) } else { h.motion.at(now) };
-    h.motion = if animate { Motion::new(from, target, now) } else { Motion::instant(from, target) };
+    let from = if rising && !(closing && !moved) {
+        seed_of(target, scale)
+    } else {
+        h.motion.at(now)
+    };
+    h.motion = if animate {
+        Motion::new(from, target, now)
+    } else {
+        Motion::instant(from, target)
+    };
     let place = h.frame != frame || !shown || moved;
     h.frame = frame;
     h.scale = scale;
@@ -265,12 +326,18 @@ fn close(cx: &mut App) {
     let Some(h) = hyper_mut(cx) else { return };
     let from = h.motion.at(now);
     let seed = seed_of(from, h.scale);
-    h.motion = if animate { Motion::new(from, seed, now) } else { Motion::instant(from, seed) };
+    h.motion = if animate {
+        Motion::new(from, seed, now)
+    } else {
+        Motion::instant(from, seed)
+    };
     h.closing = true;
     h.timer = None;
     let wait = h.motion.duration_ms();
     let task = cx.spawn(async move |cx| {
-        cx.background_executor().timer(Duration::from_millis(wait + 20)).await;
+        cx.background_executor()
+            .timer(Duration::from_millis(wait + 20))
+            .await;
         cx.update(hide_now);
     });
     if let Some(h) = hyper_mut(cx) {
@@ -298,7 +365,9 @@ fn hide_now(cx: &mut App) {
 
 /// One timer, to the model's next deadline (none while nothing will change by itself).
 fn schedule(cx: &mut App) {
-    let Some(h) = cx.try_global::<Hyper>() else { return };
+    let Some(h) = cx.try_global::<Hyper>() else {
+        return;
+    };
     let Some(at) = h.model.next_deadline() else {
         if let Some(h) = hyper_mut(cx) {
             h.timer = None;
@@ -307,7 +376,9 @@ fn schedule(cx: &mut App) {
     };
     let wait = at.saturating_sub(backdrop::now_ms()) + 5;
     let task = cx.spawn(async move |cx| {
-        cx.background_executor().timer(Duration::from_millis(wait)).await;
+        cx.background_executor()
+            .timer(Duration::from_millis(wait))
+            .await;
         cx.update(refresh);
     });
     if let Some(h) = hyper_mut(cx) {
@@ -336,17 +407,31 @@ pub struct Motion {
 
 impl Motion {
     pub fn new(from: Rect, to: Rect, start_ms: u64) -> Motion {
-        Motion { from, to, start_ms, instant: false }
+        Motion {
+            from,
+            to,
+            start_ms,
+            instant: false,
+        }
     }
 
     /// With "Animations" off: one step.
     pub fn instant(from: Rect, to: Rect) -> Motion {
-        Motion { from, to, start_ms: 0, instant: true }
+        Motion {
+            from,
+            to,
+            start_ms: 0,
+            instant: true,
+        }
     }
 
     /// How long the motion takes before it lands exactly (the spring is well within a pixel by then).
     pub fn duration_ms(&self) -> u64 {
-        if self.instant { 0 } else { (rf_win::dock::grow::RESIZE_MS * 1.5) as u64 }
+        if self.instant {
+            0
+        } else {
+            (rf_win::dock::grow::RESIZE_MS * 1.5) as u64
+        }
     }
 
     /// The motion has landed.
@@ -359,11 +444,19 @@ impl Motion {
         if self.instant || t >= self.duration_ms() {
             return self.to;
         }
-        let spring = rf_win::dock::spring::Spring::new(rf_win::dock::grow::RESIZE_MS, rf_win::dock::grow::RESIZE_BOUNCE);
+        let spring = rf_win::dock::spring::Spring::new(
+            rf_win::dock::grow::RESIZE_MS,
+            rf_win::dock::grow::RESIZE_BOUNCE,
+        );
         let (left, _) = spring.at(1.0, 0.0, t as f32);
         let s = 1.0 - left;
         let mix = |a: i32, b: i32| (a as f32 + (b - a) as f32 * s).round() as i32;
-        Rect::new(mix(self.from.left, self.to.left), mix(self.from.top, self.to.top), mix(self.from.right, self.to.right), mix(self.from.bottom, self.to.bottom))
+        Rect::new(
+            mix(self.from.left, self.to.left),
+            mix(self.from.top, self.to.top),
+            mix(self.from.right, self.to.right),
+            mix(self.from.bottom, self.to.bottom),
+        )
     }
 }
 
@@ -374,12 +467,18 @@ mod tests {
 
     #[test]
     fn the_full_screen_form_moves_on_the_spring_and_lands_exactly() {
-        let (from, to) = (Rect::new(1170, 1410, 1390, 1410), Rect::new(1170, 1374, 1390, 1410));
+        let (from, to) = (
+            Rect::new(1170, 1410, 1390, 1410),
+            Rect::new(1170, 1374, 1390, 1410),
+        );
         let m = Motion::new(from, to, 0);
         assert_eq!(m.at(0), from);
         assert_eq!(m.at(m.duration_ms() + 1000), to);
         let mid = m.at(m.duration_ms() / 2);
-        assert!(mid.top < from.top && mid.top >= to.top - 12, "on its way, a little past at most: {mid:?}");
+        assert!(
+            mid.top < from.top && mid.top >= to.top - 12,
+            "on its way, a little past at most: {mid:?}"
+        );
     }
 
     #[test]

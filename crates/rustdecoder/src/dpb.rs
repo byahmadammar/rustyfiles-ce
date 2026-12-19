@@ -44,13 +44,19 @@ pub struct PicKind {
 
 impl PicKind {
     pub fn new(n: &NalHeader) -> Self {
-        Self { nal_unit_type: n.nal_unit_type, temporal_id: n.temporal_id }
+        Self {
+            nal_unit_type: n.nal_unit_type,
+            temporal_id: n.temporal_id,
+        }
     }
     pub fn is_irap(&self) -> bool {
         (nal_type::BLA_W_LP..=nal_type::RSV_IRAP_23).contains(&self.nal_unit_type)
     }
     pub fn is_idr(&self) -> bool {
-        matches!(self.nal_unit_type, nal_type::IDR_W_RADL | nal_type::IDR_N_LP)
+        matches!(
+            self.nal_unit_type,
+            nal_type::IDR_W_RADL | nal_type::IDR_N_LP
+        )
     }
     pub fn is_bla(&self) -> bool {
         (nal_type::BLA_W_LP..nal_type::IDR_W_RADL).contains(&self.nal_unit_type)
@@ -97,12 +103,24 @@ pub struct Dpb {
 impl Dpb {
     /// A buffer over `pool` surfaces.
     pub fn new(pool: usize) -> Self {
-        Self { pics: Vec::new(), pool, prev_tid0_poc: 0, started: false, after_eos: false, irap_no_rasl: true, ready: VecDeque::new(), held: None }
+        Self {
+            pics: Vec::new(),
+            pool,
+            prev_tid0_poc: 0,
+            started: false,
+            after_eos: false,
+            irap_no_rasl: true,
+            ready: VecDeque::new(),
+            held: None,
+        }
     }
 
     /// The pictures kept as reference, in a stable order (what DXVA calls RefPicList).
     pub fn ref_pics(&self) -> Vec<&Pic> {
-        self.pics.iter().filter(|p| p.mark != RefMark::Unused).collect()
+        self.pics
+            .iter()
+            .filter(|p| p.mark != RefMark::Unused)
+            .collect()
     }
 
     /// An end of sequence NAL unit was seen: the next picture starts afresh.
@@ -112,7 +130,11 @@ impl Dpb {
 
     /// A surface nothing refers to any more.
     pub fn alloc(&self) -> Option<usize> {
-        (0..self.pool).find(|&s| !self.pics.iter().any(|p| p.surface == s) && !self.ready.iter().any(|f| f.surface == s) && self.held != Some(s))
+        (0..self.pool).find(|&s| {
+            !self.pics.iter().any(|p| p.surface == s)
+                && !self.ready.iter().any(|f| f.surface == s)
+                && self.held != Some(s)
+        })
     }
 
     /// The caller is done with the frame handed out last.
@@ -134,12 +156,23 @@ impl Dpb {
 
     /// Outputs the picture with the lowest order count that waits for output (C.5.2.4).
     fn bump(&mut self) -> bool {
-        let Some(i) = self.pics.iter().enumerate().filter(|(_, p)| p.needed_for_output).min_by_key(|(_, p)| p.poc).map(|(i, _)| i) else {
+        let Some(i) = self
+            .pics
+            .iter()
+            .enumerate()
+            .filter(|(_, p)| p.needed_for_output)
+            .min_by_key(|(_, p)| p.poc)
+            .map(|(i, _)| i)
+        else {
             return false;
         };
         let p = &mut self.pics[i];
         p.needed_for_output = false;
-        let f = OutFrame { surface: p.surface, poc: p.poc, pts: p.pts };
+        let f = OutFrame {
+            surface: p.surface,
+            poc: p.poc,
+            pts: p.pts,
+        };
         if p.mark == RefMark::Unused {
             self.pics.remove(i);
         }
@@ -148,7 +181,8 @@ impl Dpb {
     }
 
     fn remove_unused(&mut self) {
-        self.pics.retain(|p| p.needed_for_output || p.mark != RefMark::Unused);
+        self.pics
+            .retain(|p| p.needed_for_output || p.mark != RefMark::Unused);
     }
 
     /// End of the stream: everything waiting is output.
@@ -166,14 +200,21 @@ impl Dpb {
             return false;
         }
         let limit = sps.max_num_reorder_pics as u32 + sps.max_latency_increase_plus1 - 1;
-        self.pics.iter().any(|p| p.needed_for_output && p.latency >= limit)
+        self.pics
+            .iter()
+            .any(|p| p.needed_for_output && p.latency >= limit)
     }
 
     /// Picture order count, reference picture set and marking, and the output the buffer must
     /// make room with, for a picture about to be decoded. `None` when the picture is not
     /// decoded at all (a RASL picture whose IRAP picture starts the stream, or anything before
     /// the first IRAP picture).
-    pub fn start_picture(&mut self, kind: PicKind, sh: &SliceHeader, sps: &Sps) -> Result<Option<Started>> {
+    pub fn start_picture(
+        &mut self,
+        kind: PicKind,
+        sh: &SliceHeader,
+        sps: &Sps,
+    ) -> Result<Option<Started>> {
         let irap = kind.is_irap();
         if !self.started && !irap {
             return Ok(None);
@@ -202,7 +243,11 @@ impl Dpb {
             }
         };
         let poc = msb + lsb;
-        if kind.temporal_id == 0 && !kind.is_rasl() && !kind.is_radl() && !kind.is_sub_layer_non_ref() {
+        if kind.temporal_id == 0
+            && !kind.is_rasl()
+            && !kind.is_radl()
+            && !kind.is_sub_layer_non_ref()
+        {
             self.prev_tid0_poc = poc;
         }
 
@@ -231,14 +276,24 @@ impl Dpb {
         } else {
             self.remove_unused();
             let max_dec = sps.max_dec_pic_buffering_minus1 as usize + 1;
-            while (self.waiting() > sps.max_num_reorder_pics as usize || self.latency_exceeded(sps) || self.pics.len() >= max_dec) && self.bump() {}
+            while (self.waiting() > sps.max_num_reorder_pics as usize
+                || self.latency_exceeded(sps)
+                || self.pics.len() >= max_dec)
+                && self.bump()
+            {}
         }
         self.started = true;
         self.after_eos = false;
         Ok(Some(Started { poc, sets }))
     }
 
-    fn mark_references(&mut self, sh: &SliceHeader, poc: i32, max_lsb: i32, sets: &mut RefSets) -> Result<()> {
+    fn mark_references(
+        &mut self,
+        sh: &SliceHeader,
+        poc: i32,
+        max_lsb: i32,
+        sets: &mut RefSets,
+    ) -> Result<()> {
         // Which picture each entry names, as indexes into `self.pics` (None: missing).
         let mut keep = vec![false; self.pics.len()];
         let mut lt: Vec<(Option<usize>, bool)> = Vec::new();
@@ -247,7 +302,14 @@ impl Dpb {
             if l.msb_present {
                 v += poc - l.delta_poc_msb_cycle as i32 * max_lsb - (poc & (max_lsb - 1));
             }
-            let found = self.pics.iter().position(|p| p.mark != RefMark::Unused && if l.msb_present { p.poc == v } else { (p.poc & (max_lsb - 1)) == v });
+            let found = self.pics.iter().position(|p| {
+                p.mark != RefMark::Unused
+                    && if l.msb_present {
+                        p.poc == v
+                    } else {
+                        (p.poc & (max_lsb - 1)) == v
+                    }
+            });
             lt.push((found, l.used_by_curr));
             if let Some(i) = found {
                 keep[i] = true;
@@ -262,7 +324,10 @@ impl Dpb {
         let st = &sh.st_rps;
         let find_st = |this: &Self, d: i32, keep: &mut Vec<bool>| {
             let want = poc + d;
-            let f = this.pics.iter().position(|p| p.mark == RefMark::Short && p.poc == want);
+            let f = this
+                .pics
+                .iter()
+                .position(|p| p.mark == RefMark::Short && p.poc == want);
             if let Some(i) = f {
                 keep[i] = true;
             }
@@ -289,14 +354,24 @@ impl Dpb {
         }
         // Pictures that are gone but needed get a surface of their own (undefined content), so
         // a damaged stream still decodes something.
-        let resolve = |this: &mut Self, f: Option<usize>, want: i32, mark: RefMark| -> Result<usize> {
-            if let Some(i) = f {
-                return Ok(this.pics[i].surface);
-            }
-            let surface = this.alloc().ok_or(Error::Invalid("no free surface for a missing reference picture"))?;
-            this.pics.push(Pic { surface, poc: want, pts: 0, mark, needed_for_output: false, latency: 0 });
-            Ok(surface)
-        };
+        let resolve =
+            |this: &mut Self, f: Option<usize>, want: i32, mark: RefMark| -> Result<usize> {
+                if let Some(i) = f {
+                    return Ok(this.pics[i].surface);
+                }
+                let surface = this.alloc().ok_or(Error::Invalid(
+                    "no free surface for a missing reference picture",
+                ))?;
+                this.pics.push(Pic {
+                    surface,
+                    poc: want,
+                    pts: 0,
+                    mark,
+                    needed_for_output: false,
+                    latency: 0,
+                });
+                Ok(surface)
+            };
         for (f, want) in before {
             let s = resolve(self, f, want, RefMark::Short)?;
             sets.st_curr_before.push(s);
@@ -329,8 +404,17 @@ impl Dpb {
                 }
             }
         }
-        self.pics.push(Pic { surface, poc, pts, mark: RefMark::Short, needed_for_output: output, latency: 0 });
-        while (self.waiting() > sps.max_num_reorder_pics as usize || self.latency_exceeded(sps)) && self.bump() {}
+        self.pics.push(Pic {
+            surface,
+            poc,
+            pts,
+            mark: RefMark::Short,
+            needed_for_output: output,
+            latency: 0,
+        });
+        while (self.waiting() > sps.max_num_reorder_pics as usize || self.latency_exceeded(sps))
+            && self.bump()
+        {}
     }
 }
 
@@ -340,7 +424,12 @@ mod tests {
     use crate::hevc::StRps;
 
     fn sps() -> Sps {
-        Sps { log2_max_poc_lsb: 4, max_dec_pic_buffering_minus1: 3, max_num_reorder_pics: 1, ..Default::default() }
+        Sps {
+            log2_max_poc_lsb: 4,
+            max_dec_pic_buffering_minus1: 3,
+            max_num_reorder_pics: 1,
+            ..Default::default()
+        }
     }
 
     fn header(lsb: u32, before: &[i32]) -> SliceHeader {
@@ -351,7 +440,11 @@ mod tests {
             slice_type: 0,
             pic_output: true,
             poc_lsb: lsb,
-            st_rps: StRps { delta_poc_s0: before.to_vec(), used_s0: vec![true; before.len()], ..Default::default() },
+            st_rps: StRps {
+                delta_poc_s0: before.to_vec(),
+                used_s0: vec![true; before.len()],
+                ..Default::default()
+            },
             st_rps_sps_idx: None,
             st_rps_bits: 0,
             st_rps_ref_num_delta_pocs: 0,
@@ -360,7 +453,10 @@ mod tests {
     }
 
     fn kind(t: u8) -> PicKind {
-        PicKind { nal_unit_type: t, temporal_id: 0 }
+        PicKind {
+            nal_unit_type: t,
+            temporal_id: 0,
+        }
     }
 
     #[test]
@@ -370,7 +466,11 @@ mod tests {
         let mut order = Vec::new();
         // IDR, then pictures 1..40 in plain order: the lsb (4 bits) wraps twice.
         for n in 0..40i32 {
-            let (k, sh) = if n == 0 { (kind(nal_type::IDR_W_RADL), header(0, &[])) } else { (kind(1), header((n & 15) as u32, &[-1])) };
+            let (k, sh) = if n == 0 {
+                (kind(nal_type::IDR_W_RADL), header(0, &[]))
+            } else {
+                (kind(1), header((n & 15) as u32, &[-1]))
+            };
             let st = d.start_picture(k, &sh, &sps).unwrap().unwrap();
             assert_eq!(st.poc, n);
             let s = d.alloc().unwrap();
@@ -396,7 +496,11 @@ mod tests {
         // decode order POC 0, 2, 1, 4, 3
         let seq: [(i32, &[i32]); 5] = [(0, &[]), (2, &[-2]), (1, &[-1]), (4, &[-2]), (3, &[-1])];
         for (i, (poc, before)) in seq.iter().enumerate() {
-            let (k, sh) = if i == 0 { (kind(nal_type::IDR_W_RADL), header(0, &[])) } else { (kind(1), header(*poc as u32, before)) };
+            let (k, sh) = if i == 0 {
+                (kind(nal_type::IDR_W_RADL), header(0, &[]))
+            } else {
+                (kind(1), header(*poc as u32, before))
+            };
             let st = d.start_picture(k, &sh, &sps).unwrap().unwrap();
             let s = d.alloc().unwrap();
             d.finish_picture(s, st.poc, 0, true, &sps);
@@ -417,8 +521,20 @@ mod tests {
     fn rasl_after_stream_start_cra_is_skipped() {
         let sps = sps();
         let mut d = Dpb::new(6);
-        assert!(d.start_picture(kind(nal_type::CRA_NUT), &header(8, &[]), &sps).unwrap().is_some());
-        assert!(d.start_picture(kind(nal_type::RASL_N), &header(6, &[-2]), &sps).unwrap().is_none());
-        assert!(d.start_picture(kind(nal_type::RADL_N), &header(7, &[]), &sps).unwrap().is_some());
+        assert!(
+            d.start_picture(kind(nal_type::CRA_NUT), &header(8, &[]), &sps)
+                .unwrap()
+                .is_some()
+        );
+        assert!(
+            d.start_picture(kind(nal_type::RASL_N), &header(6, &[-2]), &sps)
+                .unwrap()
+                .is_none()
+        );
+        assert!(
+            d.start_picture(kind(nal_type::RADL_N), &header(7, &[]), &sps)
+                .unwrap()
+                .is_some()
+        );
     }
 }

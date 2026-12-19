@@ -14,8 +14,8 @@
 
 use std::sync::Arc;
 
-use rf_win::tray_wire::notify::{DataTier, Nim, NotifyIconData, NotifyIconRequest, nif};
 use rf_win::tray_wire::forward::{Method, Outcome};
+use rf_win::tray_wire::notify::{DataTier, Nim, NotifyIconData, NotifyIconRequest, nif};
 use rf_win::tray_wire::rect::{IconRectQuery, RectPacking};
 use rf_win::tray_wire::{DW_APPBAR, DW_ICON_RECT, DW_NOTIFY_ICON, Rect, TRAY_CLASS, WireGuid};
 use rf_win::trayhost::core::{Core, CoreConfig};
@@ -49,7 +49,13 @@ fn data(hwnd: u32, uid: u32, flags: u32) -> NotifyIconData {
 }
 
 fn block(m: Nim, d: NotifyIconData) -> Vec<u8> {
-    NotifyIconRequest { message: m, data: d, trailing_len: 0, trailing_word: None }.encode()
+    NotifyIconRequest {
+        message: m,
+        data: d,
+        trailing_len: 0,
+        trailing_word: None,
+    }
+    .encode()
 }
 
 fn run_fake(target: Option<isize>, packing: Option<RectPacking>) -> serde_json::Value {
@@ -60,8 +66,23 @@ fn run_fake(target: Option<isize>, packing: Option<RectPacking>) -> serde_json::
     owners.add_window(0x10, 4242);
     owners.set_exe(4242, "demo.exe");
     let (shared, _events) = Shared::new();
-    let core = Core::new(Arc::new(shared), CoreConfig { log_only: false, rect_packing: packing, ..Default::default() }, Box::new(relay.clone()), Box::new(pixels), Arc::new(owners), Box::new(ManualClock::default()));
-    let raw = Raw { msg: 0x4A, wparam: 1, lparam: 2 };
+    let core = Core::new(
+        Arc::new(shared),
+        CoreConfig {
+            log_only: false,
+            rect_packing: packing,
+            ..Default::default()
+        },
+        Box::new(relay.clone()),
+        Box::new(pixels),
+        Arc::new(owners),
+        Box::new(ManualClock::default()),
+    );
+    let raw = Raw {
+        msg: 0x4A,
+        wparam: 1,
+        lparam: 2,
+    };
     let mut replies = Vec::new();
     let mut send = |name: &str, dw: usize, bytes: Vec<u8>| {
         let r = core.on_copydata(dw, &bytes, raw);
@@ -74,23 +95,67 @@ fn run_fake(target: Option<isize>, packing: Option<RectPacking>) -> serde_json::
     send("NIM_ADD again", DW_NOTIFY_ICON, block(Nim::Add, add));
     let mut v = data(0x10, 1, 0);
     v.timeout_or_version = 4;
-    send("NIM_SETVERSION 4", DW_NOTIFY_ICON, block(Nim::SetVersion, v));
+    send(
+        "NIM_SETVERSION 4",
+        DW_NOTIFY_ICON,
+        block(Nim::SetVersion, v),
+    );
     let mut balloon = data(0x10, 1, nif::INFO);
     balloon.info = "made-up balloon".into();
-    send("NIM_MODIFY with a balloon", DW_NOTIFY_ICON, block(Nim::Modify, balloon));
-    send("NIM_MODIFY, unknown icon", DW_NOTIFY_ICON, block(Nim::Modify, data(0x99, 9, nif::TIP)));
+    send(
+        "NIM_MODIFY with a balloon",
+        DW_NOTIFY_ICON,
+        block(Nim::Modify, balloon),
+    );
+    send(
+        "NIM_MODIFY, unknown icon",
+        DW_NOTIFY_ICON,
+        block(Nim::Modify, data(0x99, 9, nif::TIP)),
+    );
     send("appbar block", DW_APPBAR, vec![0u8; 64]);
     send("garbage", DW_NOTIFY_ICON, vec![1, 2, 3]);
     let id = core.shared.snapshot().icons.first().map(|i| i.id);
     if let Some(id) = id {
-        core.shared.set_icon_rects(&[(id, Rect { left: 2319, top: 1392, right: 2335, bottom: 1424 })]);
+        core.shared.set_icon_rects(&[(
+            id,
+            Rect {
+                left: 2319,
+                top: 1392,
+                right: 2335,
+                bottom: 1424,
+            },
+        )]);
     }
     for m in [1, 2] {
-        let q = IconRectQuery { magic: 0x3475_3423, message: m, cb_size: 40, hwnd: 0x10, uid: 1, guid: WireGuid::default(), trailing_len: 0 };
-        send(if m == 1 { "rect query 1" } else { "rect query 2" }, DW_ICON_RECT, q.encode());
+        let q = IconRectQuery {
+            magic: 0x3475_3423,
+            message: m,
+            cb_size: 40,
+            hwnd: 0x10,
+            uid: 1,
+            guid: WireGuid::default(),
+            trailing_len: 0,
+        };
+        send(
+            if m == 1 {
+                "rect query 1"
+            } else {
+                "rect query 2"
+            },
+            DW_ICON_RECT,
+            q.encode(),
+        );
     }
-    send("NIM_DELETE", DW_NOTIFY_ICON, block(Nim::Delete, data(0x10, 1, 0)));
-    let passed_on = relay.relayed().iter().filter(|(_, m)| *m == Method::Send).count();
+    send(
+        "NIM_DELETE",
+        DW_NOTIFY_ICON,
+        block(Nim::Delete, data(0x10, 1, 0)),
+    );
+    let passed_on = relay
+        .relayed()
+        .iter()
+        .filter(|(_, m)| *m == Method::Send)
+        .count();
     json!({
         "explorer_present": target.is_some(),
         "rect_packing": packing.map(|p| format!("{p:?}")),

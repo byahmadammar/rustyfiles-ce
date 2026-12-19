@@ -17,7 +17,23 @@ use std::time::SystemTime;
 use image::RgbaImage;
 
 /// Design files whose embedded picture we show (lower case, no dot).
-pub const EXTENSIONS: &[&str] = &["cdr", "cdrt", "ai", "eps", "epsf", "fig", "kra", "ora", "sketch", "xd", "xmind", "pdn", "pip", "pix", "procreate"];
+pub const EXTENSIONS: &[&str] = &[
+    "cdr",
+    "cdrt",
+    "ai",
+    "eps",
+    "epsf",
+    "fig",
+    "kra",
+    "ora",
+    "sketch",
+    "xd",
+    "xmind",
+    "pdn",
+    "pip",
+    "pix",
+    "procreate",
+];
 
 /// DOS EPS: a binary header in front of the PostScript that points to a TIFF or WMF preview.
 const DOS_EPS: [u8; 4] = [0xC5, 0xD0, 0xD3, 0xC6];
@@ -34,7 +50,10 @@ pub fn is_design_ext(ext: &str) -> bool {
 }
 
 fn ext_of(path: &Path) -> String {
-    path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase()
+    path.extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase()
 }
 
 fn contains(hay: &[u8], needle: &[u8]) -> bool {
@@ -45,7 +64,10 @@ fn find(hay: &[u8], needle: &[u8], from: usize) -> Option<usize> {
     if needle.is_empty() || from >= hay.len() {
         return None;
     }
-    hay[from..].windows(needle.len()).position(|w| w == needle).map(|i| i + from)
+    hay[from..]
+        .windows(needle.len())
+        .position(|w| w == needle)
+        .map(|i| i + from)
 }
 
 /// Whether a file with extension `ext` whose first bytes are `head` carries a picture we can
@@ -55,7 +77,10 @@ fn find(hay: &[u8], needle: &[u8], from: usize) -> Option<usize> {
 pub fn sniff(ext: &str, head: &[u8]) -> bool {
     match ext {
         "ai" => head.starts_with(b"%!PS") && contains(head, b"xmpGImg:image"),
-        "eps" | "epsf" => head.starts_with(&DOS_EPS) || (head.starts_with(b"%!PS") && contains(head, b"xmpGImg:image")),
+        "eps" | "epsf" => {
+            head.starts_with(&DOS_EPS)
+                || (head.starts_with(b"%!PS") && contains(head, b"xmpGImg:image"))
+        }
         "pdn" => head.starts_with(b"PDN"),
         // up to CorelDRAW X3 a RIFF file ("RIFF", size, "CDR" + version letter)
         "cdr" if head.starts_with(b"RIFF") && head.get(8..11) == Some(b"CDR") => true,
@@ -69,7 +94,12 @@ pub fn sniff(ext: &str, head: &[u8]) -> bool {
 fn zip_candidates(ext: &str) -> &'static [&'static str] {
     match ext {
         // the whole drawing (the pasteboard too); the X5–X7 bitmap; the page alone, often blank
-        "cdr" | "cdrt" => &["previews/thumbnail.png", "metadata/thumbnails/thumbnail.bmp", "previews/page1.png", "metadata/thumbnails/page1.bmp"],
+        "cdr" | "cdrt" => &[
+            "previews/thumbnail.png",
+            "metadata/thumbnails/thumbnail.bmp",
+            "previews/page1.png",
+            "metadata/thumbnails/page1.bmp",
+        ],
         "fig" => &["thumbnail.png"],
         // the flattened canvas, then the small preview every version writes
         "kra" => &["mergedimage.png", "preview.png"],
@@ -89,11 +119,14 @@ fn may_be_blank(entry: &str) -> bool {
 }
 
 fn is_blank(img: &RgbaImage) -> bool {
-    img.pixels().all(|p| p.0[3] < 8 || (p.0[0] >= 250 && p.0[1] >= 250 && p.0[2] >= 250))
+    img.pixels()
+        .all(|p| p.0[3] < 8 || (p.0[0] >= 250 && p.0[1] >= 250 && p.0[2] >= 250))
 }
 
 fn decode(bytes: &[u8]) -> Option<RgbaImage> {
-    let mut r = image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format().ok()?;
+    let mut r = image::ImageReader::new(std::io::Cursor::new(bytes))
+        .with_guessed_format()
+        .ok()?;
     let mut limits = image::Limits::default();
     limits.max_alloc = Some(PIXELS_MAX * 4);
     r.limits(limits);
@@ -101,7 +134,9 @@ fn decode(bytes: &[u8]) -> Option<RgbaImage> {
     if w as u64 * h as u64 > PIXELS_MAX {
         return None;
     }
-    let mut r = image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format().ok()?;
+    let mut r = image::ImageReader::new(std::io::Cursor::new(bytes))
+        .with_guessed_format()
+        .ok()?;
     let mut limits = image::Limits::default();
     limits.max_alloc = Some(PIXELS_MAX * 4);
     r.limits(limits);
@@ -111,7 +146,10 @@ fn decode(bytes: &[u8]) -> Option<RgbaImage> {
 fn zip_preview(file: File, ext: &str) -> Option<RgbaImage> {
     // the central directory only: a CorelDRAW file can unpack to gigabytes, one entry is read
     let mut zip = zip::ZipArchive::new(BufReader::new(file)).ok()?;
-    let names: Vec<String> = zip.file_names().filter_map(|n| n.ok().map(|n| n.into_owned())).collect();
+    let names: Vec<String> = zip
+        .file_names()
+        .filter_map(|n| n.ok().map(|n| n.into_owned()))
+        .collect();
     for want in zip_candidates(ext) {
         let hit = |n: &&String| {
             let n = n.replace('\\', "/");
@@ -120,14 +158,23 @@ fn zip_preview(file: File, ext: &str) -> Option<RgbaImage> {
                 None => n.eq_ignore_ascii_case(want),
             }
         };
-        let Some(name) = names.iter().find(hit) else { continue };
-        let Ok(mut entry) = zip.by_name(name) else { continue };
+        let Some(name) = names.iter().find(hit) else {
+            continue;
+        };
+        let Ok(mut entry) = zip.by_name(name) else {
+            continue;
+        };
         if entry.size() > ENTRY_MAX {
             continue;
         }
         // read at most the cap, whatever the header claims
         let mut bytes = Vec::with_capacity(entry.size() as usize);
-        if (&mut entry).take(ENTRY_MAX + 1).read_to_end(&mut bytes).is_err() || bytes.len() as u64 > ENTRY_MAX {
+        if (&mut entry)
+            .take(ENTRY_MAX + 1)
+            .read_to_end(&mut bytes)
+            .is_err()
+            || bytes.len() as u64 > ENTRY_MAX
+        {
             continue;
         }
         drop(entry);
@@ -150,7 +197,12 @@ fn dos_eps(mut file: File) -> Option<RgbaImage> {
     let len = file.metadata().ok()?.len();
     let mut h = [0u8; 30];
     file.read_exact(&mut h).ok()?;
-    let (ps_at, ps_len, tiff_at, tiff_len) = (u32_le(&h, 4) as u64, u32_le(&h, 8) as u64, u32_le(&h, 20) as u64, u32_le(&h, 24) as u64);
+    let (ps_at, ps_len, tiff_at, tiff_len) = (
+        u32_le(&h, 4) as u64,
+        u32_le(&h, 8) as u64,
+        u32_le(&h, 20) as u64,
+        u32_le(&h, 24) as u64,
+    );
     if tiff_len > 0 && tiff_len <= ENTRY_MAX && tiff_at + tiff_len <= len {
         let mut tiff = vec![0u8; tiff_len as usize];
         if file.seek(SeekFrom::Start(tiff_at)).is_ok() && file.read_exact(&mut tiff).is_ok() {
@@ -162,7 +214,10 @@ fn dos_eps(mut file: File) -> Option<RgbaImage> {
     if ps_len > 0 && ps_at < len {
         let mut ps = Vec::new();
         file.seek(SeekFrom::Start(ps_at)).ok()?;
-        (&mut file).take(ps_len.min(XMP_SCAN as u64)).read_to_end(&mut ps).ok()?;
+        (&mut file)
+            .take(ps_len.min(XMP_SCAN as u64))
+            .read_to_end(&mut ps)
+            .ok()?;
         return xmp_thumbnail(&ps);
     }
     None
@@ -178,11 +233,19 @@ fn palette_tiff(b: &[u8]) -> Option<RgbaImage> {
     };
     let u16_at = |o: usize| -> Option<u32> {
         let s = b.get(o..o + 2)?;
-        Some(if le { u16::from_le_bytes([s[0], s[1]]) } else { u16::from_be_bytes([s[0], s[1]]) } as u32)
+        Some(if le {
+            u16::from_le_bytes([s[0], s[1]])
+        } else {
+            u16::from_be_bytes([s[0], s[1]])
+        } as u32)
     };
     let u32_at = |o: usize| -> Option<u32> {
         let s = b.get(o..o + 4)?;
-        Some(if le { u32::from_le_bytes([s[0], s[1], s[2], s[3]]) } else { u32::from_be_bytes([s[0], s[1], s[2], s[3]]) })
+        Some(if le {
+            u32::from_le_bytes([s[0], s[1], s[2], s[3]])
+        } else {
+            u32::from_be_bytes([s[0], s[1], s[2], s[3]])
+        })
     };
     if u16_at(2)? != 42 {
         return None;
@@ -200,8 +263,20 @@ fn palette_tiff(b: &[u8]) -> Option<RgbaImage> {
         if n > 1 << 20 {
             return None;
         }
-        let at = if n * size <= 4 { entry + 8 } else { u32_at(entry + 8)? as usize };
-        (0..n).map(|i| if size == 2 { u16_at(at + i * 2) } else { u32_at(at + i * 4) }).collect()
+        let at = if n * size <= 4 {
+            entry + 8
+        } else {
+            u32_at(entry + 8)? as usize
+        };
+        (0..n)
+            .map(|i| {
+                if size == 2 {
+                    u16_at(at + i * 2)
+                } else {
+                    u32_at(at + i * 4)
+                }
+            })
+            .collect()
     };
     let (mut w, mut h, mut bits, mut comp, mut photo, mut spp) = (0, 0, 8, 1, 0, 1);
     let (mut offsets, mut counts, mut map) = (Vec::new(), Vec::new(), Vec::new());
@@ -223,13 +298,22 @@ fn palette_tiff(b: &[u8]) -> Option<RgbaImage> {
             _ => {}
         }
     }
-    if comp != 1 || photo != 3 || bits != 8 || !(1..=2).contains(&spp) || map.len() < 3 * 256 || w == 0 || h == 0 {
+    if comp != 1
+        || photo != 3
+        || bits != 8
+        || !(1..=2).contains(&spp)
+        || map.len() < 3 * 256
+        || w == 0
+        || h == 0
+    {
         return None;
     }
     if w as u64 * h as u64 > PIXELS_MAX || offsets.len() != counts.len() {
         return None;
     }
-    let need = (w as usize).checked_mul(h as usize)?.checked_mul(spp as usize)?;
+    let need = (w as usize)
+        .checked_mul(h as usize)?
+        .checked_mul(spp as usize)?;
     // (strips are taken only up to what the image needs: they may all point at the same bytes, and appending every one
     // first let a small file grow this without end and end the program; reported privately)
     let mut data = Vec::with_capacity(need);
@@ -257,7 +341,9 @@ fn palette_tiff(b: &[u8]) -> Option<RgbaImage> {
 fn xmp_thumbnail(bytes: &[u8]) -> Option<RgbaImage> {
     let start = find(bytes, b"<xmpGImg:image>", 0)? + b"<xmpGImg:image>".len();
     let end = find(bytes, b"</xmpGImg:image>", start)?;
-    let text = String::from_utf8_lossy(&bytes[start..end]).replace("&#xA;", "").replace("&#xD;", "");
+    let text = String::from_utf8_lossy(&bytes[start..end])
+        .replace("&#xA;", "")
+        .replace("&#xD;", "");
     decode(&base64(&text)?)
 }
 
@@ -300,7 +386,10 @@ fn base64(text: &str) -> Option<Vec<u8>> {
 /// Paint.NET: the header's XML carries the thumbnail as `<thumb png="base64">`.
 fn pdn(mut file: File) -> Option<RgbaImage> {
     let mut head = Vec::new();
-    (&mut file).take(XMP_SCAN as u64).read_to_end(&mut head).ok()?;
+    (&mut file)
+        .take(XMP_SCAN as u64)
+        .read_to_end(&mut head)
+        .ok()?;
     let t = find(&head, b"<thumb", 0)?;
     let start = find(&head, b"png=\"", t)? + 5;
     let end = find(&head, b"\"", start)?;
@@ -347,8 +436,18 @@ fn dib(d: &[u8]) -> Option<RgbaImage> {
     let bits = u16::from_le_bytes([d[14], d[15]]) as usize;
     let compression = u32_le(d, 16);
     let used = u32_le(d, 32) as usize;
-    let colors = if used > 0 { used } else if bits <= 8 { 1 << bits } else { 0 };
-    let masks = if compression == 3 && header == 40 { 12 } else { 0 };
+    let colors = if used > 0 {
+        used
+    } else if bits <= 8 {
+        1 << bits
+    } else {
+        0
+    };
+    let masks = if compression == 3 && header == 40 {
+        12
+    } else {
+        0
+    };
     let pixels_at = 14 + header + masks + colors * 4;
     let mut bmp = Vec::with_capacity(14 + d.len());
     bmp.extend_from_slice(b"BM");
@@ -389,7 +488,8 @@ fn read_preview(path: &Path) -> Option<RgbaImage> {
 }
 
 /// The last picture read: a viewer asks for the size first and the picture right after.
-static LAST: std::sync::Mutex<Option<(PathBuf, u64, Option<SystemTime>, RgbaImage)>> = std::sync::Mutex::new(None);
+static LAST: std::sync::Mutex<Option<(PathBuf, u64, Option<SystemTime>, RgbaImage)>> =
+    std::sync::Mutex::new(None);
 
 /// The picture saved inside `path`, at its own size; `None` when the file has none we can read
 /// (or is not a design file).
@@ -421,14 +521,17 @@ mod tests {
     fn png(w: u32, h: u32, rgb: [u8; 3]) -> Vec<u8> {
         let img = RgbaImage::from_pixel(w, h, image::Rgba([rgb[0], rgb[1], rgb[2], 255]));
         let mut out = Vec::new();
-        image::DynamicImage::ImageRgba8(img).write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png).unwrap();
+        image::DynamicImage::ImageRgba8(img)
+            .write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png)
+            .unwrap();
         out
     }
 
     fn zip_file(path: &Path, entries: &[(&str, Vec<u8>)]) {
         let mut z = zip::ZipWriter::new(File::create(path).unwrap());
         for (name, data) in entries {
-            z.start_file(*name, zip::write::SimpleFileOptions::default()).unwrap();
+            z.start_file(*name, zip::write::SimpleFileOptions::default())
+                .unwrap();
             z.write_all(data).unwrap();
         }
         z.finish().unwrap();
@@ -438,7 +541,17 @@ mod tests {
     #[test]
     fn coreldraw_shows_the_drawing() {
         let p = temp("a.cdr");
-        zip_file(&p, &[("mimetype", b"application/x-vnd.corel.zcf.draw.document+zip".to_vec()), ("previews/page1.png", png(18, 25, [255, 255, 255])), ("previews/thumbnail.png", png(34, 25, [200, 30, 30]))]);
+        zip_file(
+            &p,
+            &[
+                (
+                    "mimetype",
+                    b"application/x-vnd.corel.zcf.draw.document+zip".to_vec(),
+                ),
+                ("previews/page1.png", png(18, 25, [255, 255, 255])),
+                ("previews/thumbnail.png", png(34, 25, [200, 30, 30])),
+            ],
+        );
         let img = preview(&p).expect("picture");
         assert_eq!(img.dimensions(), (34, 25));
         assert_eq!(img.get_pixel(3, 3).0, [200, 30, 30, 255]);
@@ -455,10 +568,19 @@ mod tests {
     #[test]
     fn other_zip_formats() {
         let p = temp("a.kra");
-        zip_file(&p, &[("preview.png", png(8, 8, [1, 2, 3])), ("mergedimage.png", png(40, 30, [9, 9, 9]))]);
+        zip_file(
+            &p,
+            &[
+                ("preview.png", png(8, 8, [1, 2, 3])),
+                ("mergedimage.png", png(40, 30, [9, 9, 9])),
+            ],
+        );
         assert_eq!(preview(&p).map(|i| i.dimensions()), Some((40, 30)));
         let q = temp("a.procreate");
-        zip_file(&q, &[("Art/QuickLook/Thumbnail.png", png(12, 16, [9, 9, 9]))]);
+        zip_file(
+            &q,
+            &[("Art/QuickLook/Thumbnail.png", png(12, 16, [9, 9, 9]))],
+        );
         assert_eq!(preview(&q).map(|i| i.dimensions()), Some((12, 16)));
     }
 
@@ -466,18 +588,32 @@ mod tests {
     fn xmp_thumbnail_in_postscript() {
         let jpeg = {
             let mut out = Vec::new();
-            image::DynamicImage::ImageRgb8(image::RgbImage::from_pixel(20, 10, image::Rgb([0, 128, 255])))
-                .write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Jpeg)
-                .unwrap();
+            image::DynamicImage::ImageRgb8(image::RgbImage::from_pixel(
+                20,
+                10,
+                image::Rgb([0, 128, 255]),
+            ))
+            .write_to(
+                &mut std::io::Cursor::new(&mut out),
+                image::ImageFormat::Jpeg,
+            )
+            .unwrap();
             out
         };
         let b64 = {
-            const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+            const T: &[u8; 64] =
+                b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
             let mut s = String::new();
             for (i, c) in jpeg.chunks(3).enumerate() {
-                let n = (c[0] as u32) << 16 | (*c.get(1).unwrap_or(&0) as u32) << 8 | *c.get(2).unwrap_or(&0) as u32;
+                let n = (c[0] as u32) << 16
+                    | (*c.get(1).unwrap_or(&0) as u32) << 8
+                    | *c.get(2).unwrap_or(&0) as u32;
                 for k in 0..4 {
-                    s.push(if k <= c.len() { T[(n >> (18 - 6 * k) & 63) as usize] as char } else { '=' });
+                    s.push(if k <= c.len() {
+                        T[(n >> (18 - 6 * k) & 63) as usize] as char
+                    } else {
+                        '='
+                    });
                 }
                 if i % 19 == 18 {
                     s.push_str("&#xA;");
@@ -486,7 +622,11 @@ mod tests {
             s
         };
         let p = temp("a.eps");
-        std::fs::write(&p, format!("%!PS-Adobe-3.1 EPSF-3.0\r<xmpGImg:image>{b64}</xmpGImg:image>\r%%EOF")).unwrap();
+        std::fs::write(
+            &p,
+            format!("%!PS-Adobe-3.1 EPSF-3.0\r<xmpGImg:image>{b64}</xmpGImg:image>\r%%EOF"),
+        )
+        .unwrap();
         assert!(sniff("eps", &std::fs::read(&p).unwrap()));
         assert_eq!(preview(&p).map(|i| i.dimensions()), Some((20, 10)));
     }
@@ -505,8 +645,17 @@ mod tests {
         for v in &map {
             t.extend_from_slice(&v.to_le_bytes());
         }
-        let tags: [(u16, u16, u32, u32); 9] =
-            [(256, 3, 1, 2), (257, 3, 1, 1), (258, 3, 1, 8), (259, 3, 1, 1), (262, 3, 1, 3), (273, 4, 1, 8), (277, 3, 1, 2), (279, 4, 1, 4), (320, 3, 768, 12)];
+        let tags: [(u16, u16, u32, u32); 9] = [
+            (256, 3, 1, 2),
+            (257, 3, 1, 1),
+            (258, 3, 1, 8),
+            (259, 3, 1, 1),
+            (262, 3, 1, 3),
+            (273, 4, 1, 8),
+            (277, 3, 1, 2),
+            (279, 4, 1, 4),
+            (320, 3, 768, 12),
+        ];
         t.extend_from_slice(&(tags.len() as u16).to_le_bytes());
         for (tag, ty, n, v) in tags {
             t.extend_from_slice(&tag.to_le_bytes());
@@ -518,7 +667,14 @@ mod tests {
         let ps = b"%!PS-Adobe-3.0 EPSF-3.0\n%%EOF\n";
         let mut f = Vec::new();
         f.extend_from_slice(&DOS_EPS);
-        for v in [32u32, ps.len() as u32, 0, 0, 32 + ps.len() as u32, t.len() as u32] {
+        for v in [
+            32u32,
+            ps.len() as u32,
+            0,
+            0,
+            32 + ps.len() as u32,
+            t.len() as u32,
+        ] {
             f.extend_from_slice(&v.to_le_bytes());
         }
         f.extend_from_slice(&[0xFF, 0xFF, 0, 0]);

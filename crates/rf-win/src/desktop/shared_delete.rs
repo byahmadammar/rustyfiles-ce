@@ -27,15 +27,27 @@ pub enum Outcome {
 /// `path` is an item directly inside `dir` (one name below it, not `dir` itself, no `..` or `.`). Compared by components and without
 /// regard to case, as Windows compares names. Pure.
 pub fn is_direct_child(path: &Path, dir: &Path) -> bool {
-    let norm = |p: &Path| p.to_string_lossy().replace('/', "\\").trim_start_matches(r"\\?\").trim_end_matches('\\').to_lowercase();
+    let norm = |p: &Path| {
+        p.to_string_lossy()
+            .replace('/', "\\")
+            .trim_start_matches(r"\\?\")
+            .trim_end_matches('\\')
+            .to_lowercase()
+    };
     let (p, d) = (norm(path), norm(dir));
-    let Some(rest) = p.strip_prefix(&d) else { return false };
-    let Some(name) = rest.strip_prefix('\\') else { return false };
+    let Some(rest) = p.strip_prefix(&d) else {
+        return false;
+    };
+    let Some(name) = rest.strip_prefix('\\') else {
+        return false;
+    };
     if name.is_empty() || name.contains('\\') || name == "." || name == ".." {
         return false;
     }
     // (a path that says `..` or `.` anywhere is not taken at all: the comparison above is of text)
-    !Path::new(&p).components().any(|c| matches!(c, Component::ParentDir | Component::CurDir))
+    !Path::new(&p)
+        .components()
+        .any(|c| matches!(c, Component::ParentDir | Component::CurDir))
 }
 
 /// The command line of the elevated copy: [`ARG`] and every path in quotes. `None` when a path cannot be passed safely (Windows does
@@ -67,9 +79,17 @@ pub fn delete_elevated(paths: &[PathBuf]) -> Outcome {
     if paths.is_empty() {
         return Outcome::Done;
     }
-    let Some(line) = command_line(paths) else { return Outcome::Failed };
-    let Ok(exe) = std::env::current_exe() else { return Outcome::Failed };
-    let wide = |s: &str| s.encode_utf16().chain(std::iter::once(0)).collect::<Vec<u16>>();
+    let Some(line) = command_line(paths) else {
+        return Outcome::Failed;
+    };
+    let Ok(exe) = std::env::current_exe() else {
+        return Outcome::Failed;
+    };
+    let wide = |s: &str| {
+        s.encode_utf16()
+            .chain(std::iter::once(0))
+            .collect::<Vec<u16>>()
+    };
     let (file, args) = (wide(&exe.to_string_lossy()), wide(&line));
     let mut info = SHELLEXECUTEINFOW {
         cbSize: size_of::<SHELLEXECUTEINFOW>() as u32,
@@ -93,10 +113,15 @@ pub fn delete_elevated(paths: &[PathBuf]) -> Outcome {
         }
         let waited = WaitForSingleObject(info.hProcess, 60_000);
         let mut code = 1u32;
-        let ok = waited == WAIT_OBJECT_0 && GetExitCodeProcess(info.hProcess, &mut code).is_ok() && code == 0;
+        let ok = waited == WAIT_OBJECT_0
+            && GetExitCodeProcess(info.hProcess, &mut code).is_ok()
+            && code == 0;
         let _ = CloseHandle(info.hProcess);
         if !ok {
-            log::warn!("shared desktop: the elevated delete ended with {code} (wait {})", waited.0);
+            log::warn!(
+                "shared desktop: the elevated delete ended with {code} (wait {})",
+                waited.0
+            );
         }
         if ok { Outcome::Done } else { Outcome::Failed }
     }
@@ -106,7 +131,9 @@ pub fn delete_elevated(paths: &[PathBuf]) -> Outcome {
 /// and refuses the rest. 0 when every path was deleted, 2 when any was refused or left.
 #[cfg(windows)]
 pub fn helper_main(args: &[String]) -> i32 {
-    let Some(public) = super::items::public_desktop_dir() else { return 2 };
+    let Some(public) = super::items::public_desktop_dir() else {
+        return 2;
+    };
     let mut failed = 0;
     for a in args {
         let p = PathBuf::from(a);
@@ -146,25 +173,64 @@ mod tests {
 
     #[test]
     fn only_items_directly_in_the_public_desktop_are_taken() {
-        assert!(is_direct_child(Path::new(r"C:\Users\Public\Desktop\Steam.lnk"), Path::new(PUB)));
-        assert!(is_direct_child(Path::new(r"c:\users\public\desktop\Tools"), Path::new(PUB)), "names are compared as Windows does");
-        assert!(is_direct_child(Path::new(r"\\?\C:\Users\Public\Desktop\a.lnk"), Path::new(PUB)));
-        assert!(!is_direct_child(Path::new(PUB), Path::new(PUB)), "not the folder itself");
-        assert!(!is_direct_child(Path::new(r"C:\Users\Public\Desktop\Tools\x.lnk"), Path::new(PUB)), "one name below it only");
-        assert!(!is_direct_child(Path::new(r"C:\Users\Public\Desktop2\a.lnk"), Path::new(PUB)), "a sibling folder is not it");
-        assert!(!is_direct_child(Path::new(r"C:\Users\Public\Desktop\..\Documents"), Path::new(PUB)));
-        assert!(!is_direct_child(Path::new(r"C:\Users\Public\Desktop\.."), Path::new(PUB)));
-        assert!(!is_direct_child(Path::new(r"C:\Windows\System32\a.dll"), Path::new(PUB)));
+        assert!(is_direct_child(
+            Path::new(r"C:\Users\Public\Desktop\Steam.lnk"),
+            Path::new(PUB)
+        ));
+        assert!(
+            is_direct_child(Path::new(r"c:\users\public\desktop\Tools"), Path::new(PUB)),
+            "names are compared as Windows does"
+        );
+        assert!(is_direct_child(
+            Path::new(r"\\?\C:\Users\Public\Desktop\a.lnk"),
+            Path::new(PUB)
+        ));
+        assert!(
+            !is_direct_child(Path::new(PUB), Path::new(PUB)),
+            "not the folder itself"
+        );
+        assert!(
+            !is_direct_child(
+                Path::new(r"C:\Users\Public\Desktop\Tools\x.lnk"),
+                Path::new(PUB)
+            ),
+            "one name below it only"
+        );
+        assert!(
+            !is_direct_child(Path::new(r"C:\Users\Public\Desktop2\a.lnk"), Path::new(PUB)),
+            "a sibling folder is not it"
+        );
+        assert!(!is_direct_child(
+            Path::new(r"C:\Users\Public\Desktop\..\Documents"),
+            Path::new(PUB)
+        ));
+        assert!(!is_direct_child(
+            Path::new(r"C:\Users\Public\Desktop\.."),
+            Path::new(PUB)
+        ));
+        assert!(!is_direct_child(
+            Path::new(r"C:\Windows\System32\a.dll"),
+            Path::new(PUB)
+        ));
     }
 
     #[test]
     fn the_command_line_quotes_every_path_and_refuses_what_cannot_be_quoted() {
         let p = |s: &str| PathBuf::from(s);
         assert_eq!(
-            command_line(&[p(r"C:\Users\Public\Desktop\Google Chrome.lnk"), p(r"C:\Users\Public\Desktop\VLC.lnk")]).as_deref(),
-            Some(r#"--delete-shared-desktop "C:\Users\Public\Desktop\Google Chrome.lnk" "C:\Users\Public\Desktop\VLC.lnk""#)
+            command_line(&[
+                p(r"C:\Users\Public\Desktop\Google Chrome.lnk"),
+                p(r"C:\Users\Public\Desktop\VLC.lnk")
+            ])
+            .as_deref(),
+            Some(
+                r#"--delete-shared-desktop "C:\Users\Public\Desktop\Google Chrome.lnk" "C:\Users\Public\Desktop\VLC.lnk""#
+            )
         );
-        assert_eq!(command_line(&[p(r#"C:\Users\Public\Desktop\a" --x"#)]), None);
+        assert_eq!(
+            command_line(&[p(r#"C:\Users\Public\Desktop\a" --x"#)]),
+            None
+        );
         assert_eq!(command_line(&[p(r"C:\Users\Public\Desktop\Tools\")]), None);
         assert_eq!(command_line(&[p("")]), None);
     }

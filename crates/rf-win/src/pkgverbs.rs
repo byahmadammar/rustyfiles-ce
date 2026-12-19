@@ -26,9 +26,13 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CLSCTX_LOCAL_SERVER, CoCreateInstance, CoTaskMemFree};
+use windows::Win32::System::Com::{
+    CLSCTX_INPROC_SERVER, CLSCTX_LOCAL_SERVER, CoCreateInstance, CoTaskMemFree,
+};
 use windows::Win32::UI::Shell::Common::ITEMIDLIST;
-use windows::Win32::UI::Shell::{IExplorerCommand, IShellItemArray, ILCreateFromPathW, ILFree, SHCreateShellItemArrayFromIDLists};
+use windows::Win32::UI::Shell::{
+    IExplorerCommand, ILCreateFromPathW, ILFree, IShellItemArray, SHCreateShellItemArrayFromIDLists,
+};
 use windows::core::{GUID, PCWSTR};
 
 const PACKAGES: &str = r"Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Repository\Packages";
@@ -53,7 +57,9 @@ fn attr<'a>(tag: &'a str, name: &str) -> Option<&'a str> {
     while let Some(i) = rest.find(name) {
         let before = rest[..i].chars().last();
         let after = &rest[i + name.len()..];
-        if before.is_some_and(|c| c.is_whitespace()) && let Some(v) = after.trim_start().strip_prefix('=') {
+        if before.is_some_and(|c| c.is_whitespace())
+            && let Some(v) = after.trim_start().strip_prefix('=')
+        {
             let v = v.trim_start();
             let q = v.chars().next()?;
             if q == '"' || q == '\'' {
@@ -70,7 +76,10 @@ fn attr<'a>(tag: &'a str, name: &str) -> Option<&'a str> {
 fn tag_name(tag: &str) -> (&str, bool) {
     let closing = tag.starts_with('/');
     let t = tag.trim_start_matches('/');
-    let name = t.split(|c: char| c.is_whitespace() || c == '/' || c == '>').next().unwrap_or("");
+    let name = t
+        .split(|c: char| c.is_whitespace() || c == '/' || c == '>')
+        .next()
+        .unwrap_or("");
     (name.rsplit(':').next().unwrap_or(name), closing)
 }
 
@@ -82,12 +91,18 @@ pub fn parse_manifest(xml: &str) -> Vec<Declared> {
     let mut item_type: Option<String> = None;
     let mut rest = xml;
     while let Some(start) = rest.find('<') {
-        let Some(len) = rest[start..].find('>') else { break };
+        let Some(len) = rest[start..].find('>') else {
+            break;
+        };
         let tag = &rest[start + 1..start + len];
         rest = &rest[start + len + 1..];
         let (name, closing) = tag_name(tag);
         match (name, closing) {
-            ("Extension", false) if attr(tag, "Category") == Some("windows.fileExplorerContextMenus") => in_menus = true,
+            ("Extension", false)
+                if attr(tag, "Category") == Some("windows.fileExplorerContextMenus") =>
+            {
+                in_menus = true
+            }
             ("Extension", true) => {
                 in_menus = false;
                 item_type = None;
@@ -95,12 +110,21 @@ pub fn parse_manifest(xml: &str) -> Vec<Declared> {
             ("ItemType", false) if in_menus => item_type = attr(tag, "Type").map(str::to_string),
             ("ItemType", true) => item_type = None,
             ("Verb", false) if in_menus => {
-                let (Some(t), Some(id)) = (item_type.clone(), attr(tag, "Clsid")) else { continue };
-                let Ok(clsid) = GUID::try_from(id.trim_matches(|c| c == '{' || c == '}')) else { continue };
+                let (Some(t), Some(id)) = (item_type.clone(), attr(tag, "Clsid")) else {
+                    continue;
+                };
+                let Ok(clsid) = GUID::try_from(id.trim_matches(|c| c == '{' || c == '}')) else {
+                    continue;
+                };
                 match out.iter_mut().find(|d| d.clsid == clsid) {
                     Some(d) if !d.types.contains(&t) => d.types.push(t),
                     Some(_) => {}
-                    None => out.push(Declared { clsid, types: vec![t], package_full: String::new(), package_root: PathBuf::new() }),
+                    None => out.push(Declared {
+                        clsid,
+                        types: vec![t],
+                        package_full: String::new(),
+                        package_root: PathBuf::new(),
+                    }),
                 }
             }
             _ => {}
@@ -115,7 +139,10 @@ pub fn family_and_version(full: &str) -> Option<(String, Vec<u32>)> {
     if parts.len() != 5 {
         return None;
     }
-    let version = parts[1].split('.').map(|n| n.parse().unwrap_or(0)).collect();
+    let version = parts[1]
+        .split('.')
+        .map(|n| n.parse().unwrap_or(0))
+        .collect();
     Some((format!("{}_{}", parts[0], parts[4]), version))
 }
 
@@ -123,7 +150,9 @@ pub fn family_and_version(full: &str) -> Option<(String, Vec<u32>)> {
 pub fn newest_of_each(full_names: Vec<String>) -> Vec<String> {
     let mut best: Vec<(String, Vec<u32>, String)> = Vec::new();
     for f in full_names {
-        let Some((family, version)) = family_and_version(&f) else { continue };
+        let Some((family, version)) = family_and_version(&f) else {
+            continue;
+        };
         match best.iter_mut().find(|(fam, ..)| *fam == family) {
             Some(b) if version > b.1 => *b = (family, version, f),
             Some(_) => {}
@@ -149,7 +178,9 @@ pub fn applies(types: &[String], items: &[PathBuf], background: bool) -> bool {
             if p.is_dir() {
                 return has("Directory") || has("Folder");
             }
-            has("*") || p.extension().is_some_and(|e| has(&format!(".{}", e.to_string_lossy())))
+            has("*")
+                || p.extension()
+                    .is_some_and(|e| has(&format!(".{}", e.to_string_lossy())))
         })
 }
 
@@ -171,22 +202,37 @@ pub fn declared() -> Vec<Declared> {
         return c.declared.clone();
     }
     let declared = read_packages();
-    *c = Some(Cache { at: Instant::now(), declared: declared.clone() });
+    *c = Some(Cache {
+        at: Instant::now(),
+        declared: declared.clone(),
+    });
     declared
 }
 
 fn read_packages() -> Vec<Declared> {
-    let Ok(key) = windows_registry::CURRENT_USER.open(PACKAGES) else { return Vec::new() };
-    let Ok(names) = key.keys() else { return Vec::new() };
+    let Ok(key) = windows_registry::CURRENT_USER.open(PACKAGES) else {
+        return Vec::new();
+    };
+    let Ok(names) = key.keys() else {
+        return Vec::new();
+    };
     let mut out: Vec<Declared> = Vec::new();
     for full in newest_of_each(names.collect()) {
-        let Ok(root) = key.open(&full).and_then(|k| k.get_string("PackageRootFolder")) else { continue };
+        let Ok(root) = key
+            .open(&full)
+            .and_then(|k| k.get_string("PackageRootFolder"))
+        else {
+            continue;
+        };
         // A package with an external location keeps its manifest in its own folder under WindowsApps, while the registry names the
         // program's folder (issue 1514: Bandizip, QQ, PixPin, PowerRename, OneDrive). Their commands were found only through the
         // classic menu until 1.1.5 asked it with CMF_ASYNCVERBSTATE, as Explorer does, which leaves them out of it.
         let manifest = std::fs::read_to_string(Path::new(&root).join("AppxManifest.xml"))
             .ok()
-            .or_else(|| crate::dock::iconload::package_path(&full).and_then(|p| std::fs::read_to_string(p.join("AppxManifest.xml")).ok()));
+            .or_else(|| {
+                crate::dock::iconload::package_path(&full)
+                    .and_then(|p| std::fs::read_to_string(p.join("AppxManifest.xml")).ok())
+            });
         let Some(xml) = manifest else { continue };
         if !xml.contains("windows.fileExplorerContextMenus") {
             continue;
@@ -282,7 +328,9 @@ fn resolve_mrt_asset(path: &Path, want_px: u32) -> Option<PathBuf> {
     let mut variants = Vec::new();
     for entry in entries.flatten() {
         let p = entry.path();
-        let Some(name) = p.file_name().and_then(|n| n.to_str()) else { continue };
+        let Some(name) = p.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
         if let Some(v) = crate::dock::iconpick::parse_asset(name, stem, ext, 44) {
             files.push(p);
             variants.push(v);
@@ -305,7 +353,10 @@ fn parse_icon_spec(raw: &str, package_full: &str, package_root: Option<&Path>) -
     }
     let resolved = if trimmed.starts_with("@{") {
         load_indirect_string(trimmed)?
-    } else if trimmed.get(..12).is_some_and(|p| p.eq_ignore_ascii_case("ms-resource:")) {
+    } else if trimmed
+        .get(..12)
+        .is_some_and(|p| p.eq_ignore_ascii_case("ms-resource:"))
+    {
         if package_full.is_empty() {
             return None;
         }
@@ -351,7 +402,14 @@ fn decode_raster(path: &Path, size: u32) -> Option<crate::thumbs::Bgra> {
     for px in data.chunks_exact_mut(4) {
         px.swap(0, 2);
     }
-    Some(crate::dock::icons::fit_square(&crate::thumbs::Bgra { width, height, data }, size))
+    Some(crate::dock::icons::fit_square(
+        &crate::thumbs::Bgra {
+            width,
+            height,
+            data,
+        },
+        size,
+    ))
 }
 
 fn decode_svg(path: &Path, size: u32) -> Option<crate::thumbs::Bgra> {
@@ -360,7 +418,8 @@ fn decode_svg(path: &Path, size: u32) -> Option<crate::thumbs::Bgra> {
     // (a package's own file: its `<image href>` must not open other files)
     let mut opt = crate::look::decode::svg_options();
     if bytes.windows(5).any(|w| w == b"<text") {
-        static FONTS: std::sync::OnceLock<std::sync::Arc<usvg::fontdb::Database>> = std::sync::OnceLock::new();
+        static FONTS: std::sync::OnceLock<std::sync::Arc<usvg::fontdb::Database>> =
+            std::sync::OnceLock::new();
         opt.fontdb = FONTS
             .get_or_init(|| {
                 let mut db = usvg::fontdb::Database::new();
@@ -373,9 +432,16 @@ fn decode_svg(path: &Path, size: u32) -> Option<crate::thumbs::Bgra> {
     let tsize = tree.size();
     let (w, h) = (tsize.width().max(1.0), tsize.height().max(1.0));
     let scale = (size as f32 / w.max(h)).max(0.01);
-    let (pw, ph) = ((w * scale).round().max(1.0) as u32, (h * scale).round().max(1.0) as u32);
+    let (pw, ph) = (
+        (w * scale).round().max(1.0) as u32,
+        (h * scale).round().max(1.0) as u32,
+    );
     let mut pix = tiny_skia::Pixmap::new(pw, ph)?;
-    resvg::render(&tree, tiny_skia::Transform::from_scale(scale, scale), &mut pix.as_mut());
+    resvg::render(
+        &tree,
+        tiny_skia::Transform::from_scale(scale, scale),
+        &mut pix.as_mut(),
+    );
     // tiny-skia outputs premultiplied RGBA; convert to straight BGRA
     let mut data = pix.take();
     for px in data.chunks_exact_mut(4) {
@@ -387,7 +453,14 @@ fn decode_svg(path: &Path, size: u32) -> Option<crate::thumbs::Bgra> {
         }
         px.swap(0, 2);
     }
-    Some(crate::dock::icons::fit_square(&crate::thumbs::Bgra { width: pw, height: ph, data }, size))
+    Some(crate::dock::icons::fit_square(
+        &crate::thumbs::Bgra {
+            width: pw,
+            height: ph,
+            data,
+        },
+        size,
+    ))
 }
 
 /// Loads a packaged command's icon as a `size` x `size` straight-alpha BGRA image (issue 397).
@@ -399,7 +472,12 @@ fn decode_svg(path: &Path, size: u32) -> Option<crate::thumbs::Bgra> {
 /// `,index` on binaries.
 pub fn load_icon(spec: &IconSpec, size: u32) -> Option<crate::thumbs::Bgra> {
     let size = size.clamp(16, 256);
-    let ext = spec.path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+    let ext = spec
+        .path
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
     if let Some(index) = spec.index {
         if let Some(bgra) = crate::dock::icons::extract_resource(&spec.path, index, size) {
             return Some(crate::dock::icons::fit_square(&bgra, size));
@@ -413,7 +491,9 @@ pub fn load_icon(spec: &IconSpec, size: u32) -> Option<crate::thumbs::Bgra> {
     }
     match ext.as_str() {
         "svg" => decode_svg(&spec.path, size),
-        "png" | "jpg" | "jpeg" | "bmp" | "webp" | "gif" | "tif" | "tiff" => decode_raster(&spec.path, size),
+        "png" | "jpg" | "jpeg" | "bmp" | "webp" | "gif" | "tif" | "tiff" => {
+            decode_raster(&spec.path, size)
+        }
         "ico" => crate::dock::icons::extract_resource(&spec.path, 0, size)
             .map(|b| crate::dock::icons::fit_square(&b, size))
             .or_else(|| decode_raster(&spec.path, size)),
@@ -452,16 +532,24 @@ fn shown(
     }
     let title = take_string(unsafe { cmd.GetTitle(array) }.ok()?)?;
     let root = (!package_root.as_os_str().is_empty()).then_some(package_root);
-    let icon = unsafe { cmd.GetIcon(array) }.ok().and_then(take_string).and_then(|s| parse_icon_spec(&s, package_full, root));
+    let icon = unsafe { cmd.GetIcon(array) }
+        .ok()
+        .and_then(take_string)
+        .and_then(|s| parse_icon_spec(&s, package_full, root));
     let mut sub = Vec::new();
-    if flags & ECF_HASSUBCOMMANDS != 0 && depth < 2 && let Ok(e) = unsafe { cmd.EnumSubCommands() } {
+    if flags & ECF_HASSUBCOMMANDS != 0
+        && depth < 2
+        && let Ok(e) = unsafe { cmd.EnumSubCommands() }
+    {
         loop {
             let mut got = [None];
             let mut n = 0u32;
             if unsafe { e.Next(&mut got, Some(&mut n)) }.is_err() || n == 0 {
                 break;
             }
-            if let Some(c) = got[0].take() && let Some(s) = shown(&c, array, package_full, package_root, keep, depth + 1) {
+            if let Some(c) = got[0].take()
+                && let Some(s) = shown(&c, array, package_full, package_root, keep, depth + 1)
+            {
                 sub.push(s);
             }
         }
@@ -470,15 +558,27 @@ fn shown(
         }
     }
     keep.push(cmd.clone());
-    Some(Shown { id: keep.len() - 1, title, icon, enabled: state & ECS_DISABLED == 0, sub })
+    Some(Shown {
+        id: keep.len() - 1,
+        title,
+        icon,
+        enabled: state & ECS_DISABLED == 0,
+        sub,
+    })
 }
 
 /// Windows Terminal's "Open in Terminal" (its release, Preview and Canary builds): the menu has its own, which opens the terminal
 /// the user chose, so the packaged one is left out (issue 273: the menu had it twice).
-const TERMINAL_HERE: [&str; 3] = ["9f156763-7844-4dc4-b2b1-901f640f5155", "02db545a-3e20-46de-83a5-1329b1e88b6b", "52065414-e077-47ec-a3ac-1cc5455e1b54"];
+const TERMINAL_HERE: [&str; 3] = [
+    "9f156763-7844-4dc4-b2b1-901f640f5155",
+    "02db545a-3e20-46de-83a5-1329b1e88b6b",
+    "52065414-e077-47ec-a3ac-1cc5455e1b54",
+];
 
 fn is_terminal_here(clsid: &GUID) -> bool {
-    TERMINAL_HERE.iter().any(|t| GUID::try_from(*t).is_ok_and(|g| g == *clsid))
+    TERMINAL_HERE
+        .iter()
+        .any(|t| GUID::try_from(*t).is_ok_and(|g| g == *clsid))
 }
 
 const BLOCKED_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Shell Extensions\Blocked";
@@ -486,14 +586,24 @@ const BLOCKED_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Shell Exte
 /// Classes listed under `Shell Extensions\Blocked` (the user's and the machine's): Explorer leaves them out of its menu, and tools
 /// such as ContextMenuManager hide a packaged command by adding it there (issue 241).
 fn blocked() -> Vec<GUID> {
-    blocked_in(&[windows_registry::CURRENT_USER, windows_registry::LOCAL_MACHINE], BLOCKED_KEY)
+    blocked_in(
+        &[
+            windows_registry::CURRENT_USER,
+            windows_registry::LOCAL_MACHINE,
+        ],
+        BLOCKED_KEY,
+    )
 }
 
 fn blocked_in(hives: &[&windows_registry::Key], path: &str) -> Vec<GUID> {
     hives
         .iter()
         .filter_map(|hive| hive.open(path).ok())
-        .flat_map(|key| key.values().map(|v| v.map(|(name, _)| name).collect::<Vec<_>>()).unwrap_or_default())
+        .flat_map(|key| {
+            key.values()
+                .map(|v| v.map(|(name, _)| name).collect::<Vec<_>>())
+                .unwrap_or_default()
+        })
         .filter_map(|name| parse_clsid(&name))
         .collect()
 }
@@ -507,15 +617,30 @@ pub fn for_items(items: &[PathBuf], background: bool) -> Vec<Shown> {
     let blocked = blocked();
     let wanted: Vec<Declared> = declared()
         .into_iter()
-        .filter(|d| applies(&d.types, items, background) && !is_terminal_here(&d.clsid) && !blocked.contains(&d.clsid))
+        .filter(|d| {
+            applies(&d.types, items, background)
+                && !is_terminal_here(&d.clsid)
+                && !blocked.contains(&d.clsid)
+        })
         .collect();
     let mut keep = Vec::new();
     let mut out = Vec::new();
-    if !wanted.is_empty() && let Ok(array) = item_array(items) {
+    if !wanted.is_empty()
+        && let Ok(array) = item_array(items)
+    {
         for d in wanted {
-            let made: windows::core::Result<IExplorerCommand> = unsafe { CoCreateInstance(&d.clsid, None, CLSCTX_INPROC_SERVER | CLSCTX_LOCAL_SERVER) };
+            let made: windows::core::Result<IExplorerCommand> = unsafe {
+                CoCreateInstance(&d.clsid, None, CLSCTX_INPROC_SERVER | CLSCTX_LOCAL_SERVER)
+            };
             match made {
-                Ok(cmd) => out.extend(shown(&cmd, &array, &d.package_full, &d.package_root, &mut keep, 0)),
+                Ok(cmd) => out.extend(shown(
+                    &cmd,
+                    &array,
+                    &d.package_full,
+                    &d.package_root,
+                    &mut keep,
+                    0,
+                )),
                 Err(e) => log::debug!("packaged menu command {:?}: {e}", d.clsid),
             }
         }
@@ -538,7 +663,9 @@ pub fn invoke(id: usize) -> anyhow::Result<()> {
     // instead, which gets no such right, so the window it opened stayed behind ours.
     // SAFETY: a plain call; it only widens who may take the foreground until the next input.
     unsafe {
-        let _ = windows::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow(windows::Win32::UI::WindowsAndMessaging::ASFW_ANY);
+        let _ = windows::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow(
+            windows::Win32::UI::WindowsAndMessaging::ASFW_ANY,
+        );
     }
     unsafe { cmd.Invoke(&array, None) }?;
     Ok(())
@@ -568,7 +695,10 @@ mod tests {
     #[test]
     fn a_blocked_entry_names_its_class_with_or_without_braces() {
         let t = GUID::try_from("9f156763-7844-4dc4-b2b1-901f640f5155").unwrap();
-        assert_eq!(parse_clsid("{9F156763-7844-4DC4-B2B1-901F640F5155}"), Some(t));
+        assert_eq!(
+            parse_clsid("{9F156763-7844-4DC4-B2B1-901F640F5155}"),
+            Some(t)
+        );
         assert_eq!(parse_clsid("9f156763-7844-4dc4-b2b1-901f640f5155"), Some(t));
         assert_eq!(parse_clsid(""), None);
         assert_eq!(parse_clsid("not a class"), None);
@@ -578,29 +708,57 @@ mod tests {
     fn classes_on_the_blocked_list_are_read_from_the_registry() {
         let path = format!(r"Software\rustyfiles-test\blocked-{}", std::process::id());
         let key = windows_registry::CURRENT_USER.create(&path).unwrap();
-        key.set_string("{9F156763-7844-4DC4-B2B1-901F640F5155}", "Open in Terminal").unwrap();
+        key.set_string("{9F156763-7844-4DC4-B2B1-901F640F5155}", "Open in Terminal")
+            .unwrap();
         key.set_string("junk", "").unwrap();
         let got = blocked_in(&[windows_registry::CURRENT_USER], &path);
         let _ = windows_registry::CURRENT_USER.remove_tree(r"Software\rustyfiles-test");
-        assert_eq!(got, [GUID::try_from("9f156763-7844-4dc4-b2b1-901f640f5155").unwrap()]);
-        assert!(blocked_in(&[windows_registry::CURRENT_USER], r"Software\rustyfiles-test\none").is_empty());
+        assert_eq!(
+            got,
+            [GUID::try_from("9f156763-7844-4dc4-b2b1-901f640f5155").unwrap()]
+        );
+        assert!(
+            blocked_in(
+                &[windows_registry::CURRENT_USER],
+                r"Software\rustyfiles-test\none"
+            )
+            .is_empty()
+        );
     }
 
     #[test]
     fn a_manifests_menu_commands_are_read_with_the_kinds_they_are_for() {
         let d = parse_manifest(TERMINAL);
         assert_eq!(d.len(), 2, "{d:?}");
-        assert_eq!(d[0].clsid, GUID::try_from("9f156763-7844-4dc4-b2b1-901f640f5155").unwrap());
+        assert_eq!(
+            d[0].clsid,
+            GUID::try_from("9f156763-7844-4dc4-b2b1-901f640f5155").unwrap()
+        );
         assert_eq!(d[0].types, ["Directory", "Directory\\Background"]);
-        assert_eq!(d[1].types, ["*"], "single quotes and braces around the class are fine");
+        assert_eq!(
+            d[1].types,
+            ["*"],
+            "single quotes and braces around the class are fine"
+        );
         assert!(!d.iter().any(|x| x.clsid == GUID::try_from("11111111-1111-1111-1111-111111111111").unwrap()), "only the menu extension counts");
     }
 
     #[test]
     fn only_the_newest_version_of_a_package_is_read() {
-        let names = ["5319275A.WhatsAppDesktop_2.2644.101.0_x64__cv1g1gvanyjgm", "5319275A.WhatsAppDesktop_2.2645.101.0_x64__cv1g1gvanyjgm", "Microsoft.Paint_11.2609.441.0_x64__8wekyb3d8bbwe", "odd"];
+        let names = [
+            "5319275A.WhatsAppDesktop_2.2644.101.0_x64__cv1g1gvanyjgm",
+            "5319275A.WhatsAppDesktop_2.2645.101.0_x64__cv1g1gvanyjgm",
+            "Microsoft.Paint_11.2609.441.0_x64__8wekyb3d8bbwe",
+            "odd",
+        ];
         let newest = newest_of_each(names.map(String::from).to_vec());
-        assert_eq!(newest, ["5319275A.WhatsAppDesktop_2.2645.101.0_x64__cv1g1gvanyjgm", "Microsoft.Paint_11.2609.441.0_x64__8wekyb3d8bbwe"]);
+        assert_eq!(
+            newest,
+            [
+                "5319275A.WhatsAppDesktop_2.2645.101.0_x64__cv1g1gvanyjgm",
+                "Microsoft.Paint_11.2609.441.0_x64__8wekyb3d8bbwe"
+            ]
+        );
     }
 
     #[test]
@@ -610,13 +768,29 @@ mod tests {
         std::fs::write(&file, b"x").unwrap();
         let t = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
         assert!(applies(&t(&["*"]), std::slice::from_ref(&file), false));
-        assert!(applies(&t(&[".txt"]), std::slice::from_ref(&file), false), "an extension, whatever its case");
+        assert!(
+            applies(&t(&[".txt"]), std::slice::from_ref(&file), false),
+            "an extension, whatever its case"
+        );
         assert!(!applies(&t(&[".md"]), std::slice::from_ref(&file), false));
-        assert!(!applies(&t(&["*"]), std::slice::from_ref(&dir), false), "a folder is not a file");
-        assert!(applies(&t(&["Directory"]), std::slice::from_ref(&dir), false));
+        assert!(
+            !applies(&t(&["*"]), std::slice::from_ref(&dir), false),
+            "a folder is not a file"
+        );
+        assert!(applies(
+            &t(&["Directory"]),
+            std::slice::from_ref(&dir),
+            false
+        ));
         assert!(applies(&t(&["Directory\\Background"]), &[], true));
-        assert!(!applies(&t(&["Directory"]), &[], true), "the background is its own kind");
-        assert!(!applies(&t(&["*"]), &[file.clone(), dir.clone()], false), "every item must fit");
+        assert!(
+            !applies(&t(&["Directory"]), &[], true),
+            "the background is its own kind"
+        );
+        assert!(
+            !applies(&t(&["*"]), &[file.clone(), dir.clone()], false),
+            "every item must fit"
+        );
         assert!(applies(&t(&["Drive"]), &[PathBuf::from("C:\\")], false));
         let _ = std::fs::remove_file(file);
     }
@@ -627,15 +801,24 @@ mod tests {
         let with_forward_slashes = exe.display().to_string().replace('\\', "/");
         assert_eq!(
             parse_icon_spec(&format!("{with_forward_slashes},-2"), "", None),
-            Some(IconSpec { path: exe.clone(), index: Some(-2) })
+            Some(IconSpec {
+                path: exe.clone(),
+                index: Some(-2)
+            })
         );
         assert_eq!(
             parse_icon_spec(&format!("\"{}\"", exe.display()), "", None),
-            Some(IconSpec { path: exe.clone(), index: None })
+            Some(IconSpec {
+                path: exe.clone(),
+                index: None
+            })
         );
         assert_eq!(
             parse_icon_spec(&format!("@{},0", exe.display()), "", None),
-            Some(IconSpec { path: exe, index: Some(0) })
+            Some(IconSpec {
+                path: exe,
+                index: Some(0)
+            })
         );
         assert_eq!(parse_icon_spec("ms-resource://x/y", "", None), None);
         // Byte 12 lands inside the second 'Ö' (bytes 11..13): must not panic on UTF-8 boundary
@@ -655,8 +838,15 @@ mod tests {
         let scaled_png = assets.join("logo.scale-200.png");
         let img = image::RgbaImage::from_pixel(8, 8, image::Rgba([220, 30, 40, 255]));
         img.save(&scaled_png).unwrap();
-        let spec = parse_icon_spec("Assets/logo.png", "", Some(&dir)).expect("relative MRT asset resolves");
-        assert_eq!(spec, IconSpec { path: scaled_png, index: None });
+        let spec = parse_icon_spec("Assets/logo.png", "", Some(&dir))
+            .expect("relative MRT asset resolves");
+        assert_eq!(
+            spec,
+            IconSpec {
+                path: scaled_png,
+                index: None
+            }
+        );
         let bgra = load_icon(&spec, 32).expect("PNG asset decodes directly");
         assert_eq!((bgra.width, bgra.height), (32, 32));
         // BGRA center pixel should match the red PNG (B=40, G=30, R=220, A=255), not a file-type icon
@@ -666,19 +856,27 @@ mod tests {
         // 2) Pure green SVG rendered directly via resvg (never the user's .svg editor icon)
         let svg_path = assets.join("clip.svg");
         std::fs::write(&svg_path, r##"<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><rect width="32" height="32" fill="#10c020"/></svg>"##).unwrap();
-        let svg_spec = parse_icon_spec(&svg_path.display().to_string().replace('\\', "/"), "", None).expect("SVG path parses");
+        let svg_spec =
+            parse_icon_spec(&svg_path.display().to_string().replace('\\', "/"), "", None)
+                .expect("SVG path parses");
         let svg_bgra = load_icon(&svg_spec, 32).expect("SVG renders directly");
         assert_eq!((svg_bgra.width, svg_bgra.height), (32, 32));
         assert_eq!(&svg_bgra.data[center..center + 4], &[0x20, 0xc0, 0x10, 255]);
 
         // 3) DLL resource icon extraction (shell32.dll,-3 is the standard folder icon on every Windows)
-        let shell32 = PathBuf::from(crate::localized::expand_env(r"%SystemRoot%\System32\shell32.dll"));
+        let shell32 = PathBuf::from(crate::localized::expand_env(
+            r"%SystemRoot%\System32\shell32.dll",
+        ));
         if shell32.exists() {
-            let dll_spec = parse_icon_spec(r"%SystemRoot%/System32/shell32.dll,-3", "", None).expect("DLL resource spec parses");
+            let dll_spec = parse_icon_spec(r"%SystemRoot%/System32/shell32.dll,-3", "", None)
+                .expect("DLL resource spec parses");
             assert_eq!(dll_spec.index, Some(-3));
             let dll_bgra = load_icon(&dll_spec, 32).expect("DLL resource icon extracts");
             assert_eq!((dll_bgra.width, dll_bgra.height), (32, 32));
-            assert!(dll_bgra.data.chunks_exact(4).any(|p| p[3] > 0), "extracted icon is not blank");
+            assert!(
+                dll_bgra.data.chunks_exact(4).any(|p| p[3] > 0),
+                "extracted icon is not blank"
+            );
         }
 
         let _ = std::fs::remove_dir_all(&dir);
@@ -711,13 +909,27 @@ mod manual {
         let file = dir.join("note.txt");
         std::fs::write(&file, b"x").unwrap();
         println!("declared: {}", super::declared().len());
-        for (what, items, bg) in [("folder", vec![dir.clone()], false), ("text file", vec![file.clone()], false), ("background", vec![dir.clone()], true)] {
+        for (what, items, bg) in [
+            ("folder", vec![dir.clone()], false),
+            ("text file", vec![file.clone()], false),
+            ("background", vec![dir.clone()], true),
+        ] {
             let shown = super::for_items(&items, bg);
             let line: Vec<String> = shown
                 .iter()
                 .map(|s| {
-                    let loaded = s.icon.as_ref().and_then(|spec| super::load_icon(spec, 32)).is_some();
-                    format!("{} (spec {}, loaded {}, {} below)", s.title, s.icon.is_some(), loaded, s.sub.len())
+                    let loaded = s
+                        .icon
+                        .as_ref()
+                        .and_then(|spec| super::load_icon(spec, 32))
+                        .is_some();
+                    format!(
+                        "{} (spec {}, loaded {}, {} below)",
+                        s.title,
+                        s.icon.is_some(),
+                        loaded,
+                        s.sub.len()
+                    )
                 })
                 .collect();
             println!("{what}: {line:?}");

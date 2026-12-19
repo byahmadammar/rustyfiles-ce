@@ -45,7 +45,11 @@ pub(crate) fn enabled() -> bool {
 /// Whether a file of this name may carry a preview this module reads (by its extension only: nothing is opened).
 pub fn handles(path: &Path) -> bool {
     ENABLED.load(Ordering::Relaxed)
-        && path.extension().and_then(|e| e.to_str()).is_some_and(|e| ["jpg", "jpeg", "arw", "cr2", "nef", "dng"].iter().any(|k| e.eq_ignore_ascii_case(k)))
+        && path.extension().and_then(|e| e.to_str()).is_some_and(|e| {
+            ["jpg", "jpeg", "arw", "cr2", "nef", "dng"]
+                .iter()
+                .any(|k| e.eq_ignore_ascii_case(k))
+        })
 }
 
 /// The file's embedded preview, its long side at most `size` and turned upright; `None` when the file has none that fits.
@@ -59,14 +63,20 @@ pub fn thumbnail(path: &Path, size: u32) -> Option<Bgra> {
     // each preview's size from its own first bytes; the smallest one that is large enough
     let mut best: Option<(u32, u64, usize)> = None;
     for (at, len) in found.jpegs {
-        if len < 1024 || len > MAX_BYTES || at.checked_add(len as u64).is_none_or(|end| end > total) {
+        if len < 1024 || len > MAX_BYTES || at.checked_add(len as u64).is_none_or(|end| end > total)
+        {
             continue;
         }
         let mut start = vec![0u8; len.min(64 * 1024)];
         if file.seek(SeekFrom::Start(at)).is_err() || file.read_exact(&mut start).is_err() {
             continue;
         }
-        let Ok((w, h)) = image::ImageReader::with_format(std::io::Cursor::new(&start), image::ImageFormat::Jpeg).into_dimensions() else { continue };
+        let Ok((w, h)) =
+            image::ImageReader::with_format(std::io::Cursor::new(&start), image::ImageFormat::Jpeg)
+                .into_dimensions()
+        else {
+            continue;
+        };
         let side = w.max(h);
         // a JPEG's preview has to have the picture's own proportions (see `same_shape`)
         if found.main.is_some_and(|main| !same_shape(main, (w, h))) {
@@ -112,7 +122,10 @@ fn same_shape(main: (u32, u32), preview: (u32, u32)) -> bool {
     if main.0 == 0 || main.1 == 0 || preview.0 == 0 || preview.1 == 0 {
         return false;
     }
-    let (a, b) = (main.0 as f64 / main.1 as f64, preview.0 as f64 / preview.1 as f64);
+    let (a, b) = (
+        main.0 as f64 / main.1 as f64,
+        preview.0 as f64 / preview.1 as f64,
+    );
     ((a - b).abs() / a) < 0.02
 }
 
@@ -133,31 +146,56 @@ fn previews(head: &[u8]) -> Option<Previews> {
             let len = u16::from_be_bytes([head[i + 2], head[i + 3]]) as usize;
             let end = (i + 2 + len).min(head.len());
             // the picture's own size: a start-of-frame segment (all of 0xC0..0xCF but the three that are tables)
-            if (0xC0..=0xCF).contains(&marker) && ![0xC4, 0xC8, 0xCC].contains(&marker) && i + 9 <= head.len() {
-                let (h, w) = (u16::from_be_bytes([head[i + 5], head[i + 6]]), u16::from_be_bytes([head[i + 7], head[i + 8]]));
+            if (0xC0..=0xCF).contains(&marker)
+                && ![0xC4, 0xC8, 0xCC].contains(&marker)
+                && i + 9 <= head.len()
+            {
+                let (h, w) = (
+                    u16::from_be_bytes([head[i + 5], head[i + 6]]),
+                    u16::from_be_bytes([head[i + 7], head[i + 8]]),
+                );
                 main = Some((w as u32, h as u32));
             }
             if marker == 0xE1 && head.get(i + 4..i + 10) == Some(b"Exif\0\0") {
                 let base = i + 10;
                 if let Some(t) = head.get(base..end) {
                     orientation = tiff_orientation(t).unwrap_or(1);
-                    jpegs.extend(tiff_jpegs(t).into_iter().map(|(o, l)| ((base + o) as u64, l)));
+                    jpegs.extend(
+                        tiff_jpegs(t)
+                            .into_iter()
+                            .map(|(o, l)| ((base + o) as u64, l)),
+                    );
                 }
             }
             if marker == 0xE2 && head.get(i + 4..i + 8) == Some(b"MPF\0") {
                 let base = i + 8;
                 if let Some(t) = head.get(base..end) {
-                    jpegs.extend(mp_entries(t).into_iter().map(|(o, l)| ((base + o) as u64, l)));
+                    jpegs.extend(
+                        mp_entries(t)
+                            .into_iter()
+                            .map(|(o, l)| ((base + o) as u64, l)),
+                    );
                 }
             }
             i += 2 + len;
         }
         // (a picture whose size was not found in the head cannot be checked against its previews: left to the shell)
-        return (!jpegs.is_empty() && main.is_some()).then_some(Previews { jpegs, orientation, main });
+        return (!jpegs.is_empty() && main.is_some()).then_some(Previews {
+            jpegs,
+            orientation,
+            main,
+        });
     }
     if head.starts_with(b"II\x2a\0") || head.starts_with(b"MM\0\x2a") {
-        let jpegs: Vec<(u64, usize)> = tiff_jpegs(head).into_iter().map(|(o, l)| (o as u64, l)).collect();
-        return (!jpegs.is_empty()).then(|| Previews { jpegs, orientation: tiff_orientation(head).unwrap_or(1), main: None });
+        let jpegs: Vec<(u64, usize)> = tiff_jpegs(head)
+            .into_iter()
+            .map(|(o, l)| (o as u64, l))
+            .collect();
+        return (!jpegs.is_empty()).then(|| Previews {
+            jpegs,
+            orientation: tiff_orientation(head).unwrap_or(1),
+            main: None,
+        });
     }
     None
 }
@@ -171,31 +209,51 @@ struct Tiff<'a> {
 impl<'a> Tiff<'a> {
     fn new(bytes: &'a [u8]) -> Option<Self> {
         match bytes.get(0..2)? {
-            b"II" => Some(Self { bytes, little: true }),
-            b"MM" => Some(Self { bytes, little: false }),
+            b"II" => Some(Self {
+                bytes,
+                little: true,
+            }),
+            b"MM" => Some(Self {
+                bytes,
+                little: false,
+            }),
             _ => None,
         }
     }
 
     fn u16(&self, at: usize) -> Option<u16> {
         let b = self.bytes.get(at..at.checked_add(2)?)?;
-        Some(if self.little { u16::from_le_bytes([b[0], b[1]]) } else { u16::from_be_bytes([b[0], b[1]]) })
+        Some(if self.little {
+            u16::from_le_bytes([b[0], b[1]])
+        } else {
+            u16::from_be_bytes([b[0], b[1]])
+        })
     }
 
     fn u32(&self, at: usize) -> Option<u32> {
         let b = self.bytes.get(at..at.checked_add(4)?)?;
-        Some(if self.little { u32::from_le_bytes([b[0], b[1], b[2], b[3]]) } else { u32::from_be_bytes([b[0], b[1], b[2], b[3]]) })
+        Some(if self.little {
+            u32::from_le_bytes([b[0], b[1], b[2], b[3]])
+        } else {
+            u32::from_be_bytes([b[0], b[1], b[2], b[3]])
+        })
     }
 
     /// The entries of the directory at `ifd`: (tag, where its 12 bytes begin). Empty for a place that holds none.
     fn entries(&self, ifd: usize) -> Vec<(u16, usize)> {
-        let Some(n) = self.u16(ifd) else { return Vec::new() };
-        (0..n as usize).filter_map(|e| Some((self.u16(ifd + 2 + e * 12)?, ifd + 2 + e * 12))).collect()
+        let Some(n) = self.u16(ifd) else {
+            return Vec::new();
+        };
+        (0..n as usize)
+            .filter_map(|e| Some((self.u16(ifd + 2 + e * 12)?, ifd + 2 + e * 12)))
+            .collect()
     }
 
     /// The directory after the one at `ifd` (0: none).
     fn next(&self, ifd: usize) -> usize {
-        self.u16(ifd).and_then(|n| self.u32(ifd + 2 + n as usize * 12)).unwrap_or(0) as usize
+        self.u16(ifd)
+            .and_then(|n| self.u32(ifd + 2 + n as usize * 12))
+            .unwrap_or(0) as usize
     }
 }
 
@@ -203,14 +261,21 @@ impl<'a> Tiff<'a> {
 pub(crate) fn tiff_orientation(t: &[u8]) -> Option<u8> {
     let tiff = Tiff::new(t)?;
     let ifd = tiff.u32(4)? as usize;
-    let (_, at) = tiff.entries(ifd).into_iter().find(|(tag, _)| *tag == 0x0112)?;
-    tiff.u16(at + 8).map(|v| v as u8).filter(|v| (1..=8).contains(v))
+    let (_, at) = tiff
+        .entries(ifd)
+        .into_iter()
+        .find(|(tag, _)| *tag == 0x0112)?;
+    tiff.u16(at + 8)
+        .map(|v| v as u8)
+        .filter(|v| (1..=8).contains(v))
 }
 
 /// (offset, length) of each JPEG a TIFF block names (tags 0x201 and 0x202), offsets from the block's beginning: through the chain
 /// of directories and the sub-directories they list (tag 0x14A, where some cameras keep their previews), a bounded number of them.
 fn tiff_jpegs(t: &[u8]) -> Vec<(usize, usize)> {
-    let Some(tiff) = Tiff::new(t) else { return Vec::new() };
+    let Some(tiff) = Tiff::new(t) else {
+        return Vec::new();
+    };
     let mut out = Vec::new();
     let mut todo = vec![tiff.u32(4).unwrap_or(0) as usize];
     let mut seen = 0;
@@ -230,7 +295,11 @@ fn tiff_jpegs(t: &[u8]) -> Vec<(usize, usize)> {
                     if count == 1 {
                         todo.extend(tiff.u32(at + 8).map(|v| v as usize));
                     } else if let Some(list) = tiff.u32(at + 8) {
-                        todo.extend((0..count.min(8)).filter_map(|k| tiff.u32(list as usize + k * 4)).map(|v| v as usize));
+                        todo.extend(
+                            (0..count.min(8))
+                                .filter_map(|k| tiff.u32(list as usize + k * 4))
+                                .map(|v| v as usize),
+                        );
                     }
                 }
                 _ => {}
@@ -251,17 +320,25 @@ fn tiff_jpegs(t: &[u8]) -> Vec<(usize, usize)> {
 /// entry of an undefined type (0) that is its gain map: a grey picture of the same shape, which was taken as the thumbnail. Other
 /// types (a panorama's frames, a 3D picture's other view) are not previews either.
 fn mp_entries(t: &[u8]) -> Vec<(usize, usize)> {
-    let Some(tiff) = Tiff::new(t) else { return Vec::new() };
+    let Some(tiff) = Tiff::new(t) else {
+        return Vec::new();
+    };
     let ifd = tiff.u32(4).unwrap_or(0) as usize;
     let mut out = Vec::new();
     for (tag, at) in tiff.entries(ifd) {
         if tag != 0xB002 {
             continue;
         }
-        let (count, list) = (tiff.u32(at + 4).unwrap_or(0) as usize, tiff.u32(at + 8).unwrap_or(0) as usize);
+        let (count, list) = (
+            tiff.u32(at + 4).unwrap_or(0) as usize,
+            tiff.u32(at + 8).unwrap_or(0) as usize,
+        );
         for k in 0..(count / 16).min(16) {
             let kind = tiff.u32(list + k * 16).unwrap_or(0) & 0x00FF_FFFF;
-            let (size, offset) = (tiff.u32(list + k * 16 + 4).unwrap_or(0) as usize, tiff.u32(list + k * 16 + 8).unwrap_or(0) as usize);
+            let (size, offset) = (
+                tiff.u32(list + k * 16 + 4).unwrap_or(0) as usize,
+                tiff.u32(list + k * 16 + 8).unwrap_or(0) as usize,
+            );
             if matches!(kind, 0x01_0001 | 0x01_0002) && offset != 0 && size != 0 {
                 out.push((offset, size));
             }
@@ -276,9 +353,17 @@ mod tests {
 
     /// A JPEG of `w` x `h` whose left half is red and right half green.
     fn halves_jpeg(w: u32, h: u32) -> Vec<u8> {
-        let img = image::RgbImage::from_fn(w, h, |x, _| if x < w / 2 { image::Rgb([230, 20, 20]) } else { image::Rgb([20, 230, 20]) });
+        let img = image::RgbImage::from_fn(w, h, |x, _| {
+            if x < w / 2 {
+                image::Rgb([230, 20, 20])
+            } else {
+                image::Rgb([20, 230, 20])
+            }
+        });
         let mut out = Vec::new();
-        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 92).encode_image(&img).unwrap();
+        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 92)
+            .encode_image(&img)
+            .unwrap();
         out
     }
 
@@ -286,7 +371,11 @@ mod tests {
     fn tiff_naming(orientation: u16, at: u32, len: u32) -> Vec<u8> {
         let mut t = b"II\x2a\0\x08\0\0\0".to_vec();
         t.extend_from_slice(&3u16.to_le_bytes());
-        for (tag, kind, value) in [(0x0112u16, 3u16, orientation as u32), (0x0201, 4, at), (0x0202, 4, len)] {
+        for (tag, kind, value) in [
+            (0x0112u16, 3u16, orientation as u32),
+            (0x0201, 4, at),
+            (0x0202, 4, len),
+        ] {
             t.extend_from_slice(&tag.to_le_bytes());
             t.extend_from_slice(&kind.to_le_bytes());
             t.extend_from_slice(&1u32.to_le_bytes());
@@ -298,7 +387,10 @@ mod tests {
 
     /// (a folder of its own for each test: they run side by side and each removes its folder at the end)
     fn temp(name: &str, bytes: &[u8]) -> std::path::PathBuf {
-        let test = std::thread::current().name().unwrap_or("t").replace("::", "-");
+        let test = std::thread::current()
+            .name()
+            .unwrap_or("t")
+            .replace("::", "-");
         let dir = std::env::temp_dir().join(format!("rf-embedded-{}-{test}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let p = dir.join(name);
@@ -319,14 +411,24 @@ mod tests {
         let p = temp("turned.arw", &file);
         assert!(handles(&p));
         let b = thumbnail(&p, 256).expect("a thumbnail");
-        assert_eq!((b.width, b.height), (171, 256), "1200 x 800 turned a quarter is 800 x 1200, within 256");
+        assert_eq!(
+            (b.width, b.height),
+            (171, 256),
+            "1200 x 800 turned a quarter is 800 x 1200, within 256"
+        );
         let px = |x: u32, y: u32| {
             let i = ((y * b.width + x) * 4) as usize;
             (b.data[i + 2], b.data[i + 1], b.data[i])
         };
         let (top, bottom) = (px(b.width / 2, 20), px(b.width / 2, b.height - 20));
-        assert!(top.0 > 180 && top.1 < 80, "red (the preview's left half) is at the top: {top:?}");
-        assert!(bottom.1 > 180 && bottom.0 < 80, "green is at the bottom: {bottom:?}");
+        assert!(
+            top.0 > 180 && top.1 < 80,
+            "red (the preview's left half) is at the top: {top:?}"
+        );
+        assert!(
+            bottom.1 > 180 && bottom.0 < 80,
+            "green is at the bottom: {bottom:?}"
+        );
         let _ = std::fs::remove_dir_all(p.parent().unwrap());
     }
 
@@ -339,19 +441,28 @@ mod tests {
         file.resize(512, 0);
         file.extend_from_slice(&small);
         let p = temp("small.dng", &file);
-        assert!(thumbnail(&p, 96).is_none(), "the 160 px thumbnail with its black bars is never taken");
+        assert!(
+            thumbnail(&p, 96).is_none(),
+            "the 160 px thumbnail with its black bars is never taken"
+        );
         let medium = halves_jpeg(800, 600);
         let mut file = tiff_naming(1, 512, medium.len() as u32);
         file.resize(512, 0);
         file.extend_from_slice(&medium);
         let p2 = temp("medium.dng", &file);
         assert!(thumbnail(&p2, 256).is_some());
-        assert!(thumbnail(&p2, 1024).is_none(), "800 px is not enough for a 1024 px tile");
+        assert!(
+            thumbnail(&p2, 1024).is_none(),
+            "800 px is not enough for a 1024 px tile"
+        );
         let outside = tiff_naming(1, 9_000_000, 50_000);
         let p3 = temp("outside.nef", &outside);
         assert!(thumbnail(&p3, 256).is_none());
         let p4 = temp("plain.jpg", &halves_jpeg(1200, 800));
-        assert!(thumbnail(&p4, 256).is_none(), "a JPEG with no EXIF and no MPF block names no preview");
+        assert!(
+            thumbnail(&p4, 256).is_none(),
+            "a JPEG with no EXIF and no MPF block names no preview"
+        );
         let _ = std::fs::remove_dir_all(p.parent().unwrap());
     }
 
@@ -372,7 +483,14 @@ mod tests {
         // the preview's offset is counted from the MPF block's TIFF header, which begins 8 bytes into the segment (after SOI)
         let mpf_base = 2 + 8;
         let preview_at = 2 + 2 + seg_len + (main.len() - 2);
-        for (kind, size, offset) in [(0x03_0000u32, main.len() as u32, 0u32), (second_kind, preview.len() as u32, (preview_at - mpf_base) as u32)] {
+        for (kind, size, offset) in [
+            (0x03_0000u32, main.len() as u32, 0u32),
+            (
+                second_kind,
+                preview.len() as u32,
+                (preview_at - mpf_base) as u32,
+            ),
+        ] {
             mpf.extend_from_slice(&kind.to_le_bytes());
             mpf.extend_from_slice(&size.to_le_bytes());
             mpf.extend_from_slice(&offset.to_le_bytes());
@@ -401,24 +519,47 @@ mod tests {
     #[test]
     fn an_ultra_hdr_gain_map_is_not_taken_for_a_preview() {
         let p = temp("ultrahdr.jpg", &multi_picture_jpeg(0));
-        assert!(thumbnail(&p, 256).is_none(), "the shell makes the thumbnail from the picture itself");
+        assert!(
+            thumbnail(&p, 256).is_none(),
+            "the shell makes the thumbnail from the picture itself"
+        );
         let _ = std::fs::remove_dir_all(p.parent().unwrap());
     }
 
     /// A preview of another shape than the picture (left behind by a crop, or drawn with bars) is not the picture's.
     #[test]
     fn a_preview_of_another_shape_than_its_jpeg_is_not_used() {
-        assert!(same_shape((6000, 4000), (1616, 1080)), "a camera's 3:2 picture and its preview");
+        assert!(
+            same_shape((6000, 4000), (1616, 1080)),
+            "a camera's 3:2 picture and its preview"
+        );
         assert!(same_shape((4000, 6000), (1080, 1616)));
-        assert!(!same_shape((4000, 4000), (1616, 1080)), "cropped square, the old preview left in");
-        assert!(!same_shape((6000, 4000), (1080, 1616)), "turned, the old preview left in");
-        assert!(!same_shape((6000, 4000), (160, 120)), "a 4:3 thumbnail with bars for a 3:2 picture");
+        assert!(
+            !same_shape((4000, 4000), (1616, 1080)),
+            "cropped square, the old preview left in"
+        );
+        assert!(
+            !same_shape((6000, 4000), (1080, 1616)),
+            "turned, the old preview left in"
+        );
+        assert!(
+            !same_shape((6000, 4000), (160, 120)),
+            "a 4:3 thumbnail with bars for a 3:2 picture"
+        );
         assert!(!same_shape((0, 0), (1616, 1080)));
     }
 
     #[test]
     fn only_camera_types_are_handled_and_the_switch_turns_it_off() {
-        assert!(handles(Path::new("a.JPG")) && handles(Path::new("b.arw")) && handles(Path::new("c.dng")));
-        assert!(!handles(Path::new("d.png")) && !handles(Path::new("e.mp4")) && !handles(Path::new("noext")));
+        assert!(
+            handles(Path::new("a.JPG"))
+                && handles(Path::new("b.arw"))
+                && handles(Path::new("c.dng"))
+        );
+        assert!(
+            !handles(Path::new("d.png"))
+                && !handles(Path::new("e.mp4"))
+                && !handles(Path::new("noext"))
+        );
     }
 }

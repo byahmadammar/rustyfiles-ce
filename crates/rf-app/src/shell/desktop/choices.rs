@@ -18,12 +18,18 @@ use rf_core::desktop::virtuals::{Choices, IconChoice, VirtualKind};
 
 use crate::settings::Settings;
 
-static SETTINGS: RwLock<Choices> = RwLock::new(Choices { kinds: [IconChoice::Follow; 5], show_icons: IconChoice::Follow });
+static SETTINGS: RwLock<Choices> = RwLock::new(Choices {
+    kinds: [IconChoice::Follow; 5],
+    show_icons: IconChoice::Follow,
+});
 static MENU_HIDDEN: AtomicBool = AtomicBool::new(false);
 
 /// The choices the settings hold.
 pub fn from_settings(s: &Settings) -> Choices {
-    let mut c = Choices { show_icons: s.desktop_show_icons, ..Default::default() };
+    let mut c = Choices {
+        show_icons: s.desktop_show_icons,
+        ..Default::default()
+    };
     c.set(VirtualKind::ThisPc, s.desktop_icon_this_pc);
     c.set(VirtualKind::UserFiles, s.desktop_icon_user_files);
     c.set(VirtualKind::Network, s.desktop_icon_network);
@@ -50,7 +56,14 @@ pub fn set(s: &mut Settings, k: VirtualKind, c: IconChoice) {
 /// What "hide all icons" comes to when the menu's own switch is also considered: hidden by the menu is hidden, whatever the setting
 /// says; otherwise the setting's choice stands. Pure.
 pub fn effective(settings: Choices, menu_hidden: bool) -> Choices {
-    if menu_hidden { Choices { show_icons: IconChoice::Hide, ..settings } } else { settings }
+    if menu_hidden {
+        Choices {
+            show_icons: IconChoice::Hide,
+            ..settings
+        }
+    } else {
+        settings
+    }
 }
 
 /// The choices to apply now.
@@ -95,7 +108,10 @@ mod tests {
     #[test]
     fn the_defaults_follow_windows_everywhere() {
         let c = from_settings(&Settings::default());
-        assert!(c.is_default(), "an untouched profile changes nothing about the desktop");
+        assert!(
+            c.is_default(),
+            "an untouched profile changes nothing about the desktop"
+        );
     }
 
     #[test]
@@ -105,24 +121,45 @@ mod tests {
             set(&mut s, k, IconChoice::Show);
             let c = from_settings(&s);
             for other in VirtualKind::ALL {
-                assert_eq!(c.of(other), if other == k { IconChoice::Show } else { IconChoice::Follow }, "{k:?} changed {other:?}");
+                assert_eq!(
+                    c.of(other),
+                    if other == k {
+                        IconChoice::Show
+                    } else {
+                        IconChoice::Follow
+                    },
+                    "{k:?} changed {other:?}"
+                );
             }
             assert_eq!(get(&s, k), IconChoice::Show);
             assert_eq!(c.show_icons, IconChoice::Follow);
         }
-        let s = Settings { desktop_show_icons: IconChoice::Hide, ..Default::default() };
+        let s = Settings {
+            desktop_show_icons: IconChoice::Hide,
+            ..Default::default()
+        };
         assert_eq!(from_settings(&s).show_icons, IconChoice::Hide);
     }
 
     #[test]
     fn the_menu_can_hide_the_icons_but_never_show_what_the_settings_hide() {
-        let hide = Choices { show_icons: IconChoice::Hide, ..Default::default() };
-        let show = Choices { show_icons: IconChoice::Show, ..Default::default() };
+        let hide = Choices {
+            show_icons: IconChoice::Hide,
+            ..Default::default()
+        };
+        let show = Choices {
+            show_icons: IconChoice::Show,
+            ..Default::default()
+        };
         let follow = Choices::default();
         assert_eq!(effective(follow, false), follow);
         assert_eq!(effective(show, false), show);
         assert_eq!(effective(follow, true).show_icons, IconChoice::Hide);
-        assert_eq!(effective(show, true).show_icons, IconChoice::Hide, "hidden from the menu stays hidden even when the setting says show");
+        assert_eq!(
+            effective(show, true).show_icons,
+            IconChoice::Hide,
+            "hidden from the menu stays hidden even when the setting says show"
+        );
         assert_eq!(effective(hide, false).show_icons, IconChoice::Hide);
         // the kinds are not touched by it
         let mut c = Choices::default();

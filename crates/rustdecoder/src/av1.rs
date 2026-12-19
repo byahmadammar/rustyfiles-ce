@@ -64,15 +64,25 @@ pub fn split_obus(d: &[u8]) -> Result<Vec<Obu<'_>>> {
         let has_size = h & 2 != 0;
         let mut layer = None;
         if ext {
-            let e = *d.get(p).ok_or(Error::Invalid("AV1 OBU extension cut short"))?;
+            let e = *d
+                .get(p)
+                .ok_or(Error::Invalid("AV1 OBU extension cut short"))?;
             p += 1;
             layer = Some((e >> 5, (e >> 3) & 3));
         }
-        let size = if has_size { leb128(d, &mut p)? as usize } else { d.len() - p };
+        let size = if has_size {
+            leb128(d, &mut p)? as usize
+        } else {
+            d.len() - p
+        };
         if size > d.len() - p {
             return Err(Error::Invalid("AV1 OBU runs past the packet"));
         }
-        out.push(Obu { kind, layer, payload: &d[p..p + size] });
+        out.push(Obu {
+            kind,
+            layer,
+            payload: &d[p..p + size],
+        });
         p += size;
     }
     Ok(out)
@@ -146,7 +156,10 @@ fn uvlc(r: &mut BitReader) -> Result<u32> {
 /// `sequence_header_obu` (5.5).
 pub fn parse_sequence(payload: &[u8]) -> Result<Sequence> {
     let mut r = BitReader::new(payload);
-    let mut s = Sequence { profile: r.bits(3)? as u8, ..Default::default() };
+    let mut s = Sequence {
+        profile: r.bits(3)? as u8,
+        ..Default::default()
+    };
     s.still_picture = r.flag()?;
     s.reduced_still_picture_header = r.flag()?;
     if s.reduced_still_picture_header {
@@ -255,7 +268,10 @@ pub fn parse_sequence(payload: &[u8]) -> Result<Sequence> {
         s.full_range = r.flag()?;
         s.subsampling_x = true;
         s.subsampling_y = true;
-    } else if s.color_primaries == 1 && s.transfer_characteristics == 13 && s.matrix_coefficients == 0 {
+    } else if s.color_primaries == 1
+        && s.transfer_characteristics == 13
+        && s.matrix_coefficients == 0
+    {
         s.full_range = true;
     } else {
         s.full_range = r.flag()?;
@@ -322,7 +338,14 @@ pub struct Segmentation {
 
 impl Default for Segmentation {
     fn default() -> Self {
-        Self { enabled: false, update_map: false, temporal_update: false, update_data: false, feature_enabled: [[false; 8]; 8], feature_data: [[0; 8]; 8] }
+        Self {
+            enabled: false,
+            update_map: false,
+            temporal_update: false,
+            update_data: false,
+            feature_enabled: [[false; 8]; 8],
+            feature_data: [[0; 8]; 8],
+        }
     }
 }
 
@@ -550,7 +573,11 @@ fn decode_subexp(r: &mut BitReader, num_syms: i32) -> Result<i32> {
 
 fn decode_unsigned_subexp_with_ref(r: &mut BitReader, mx: i32, rf: i32) -> Result<i32> {
     let v = decode_subexp(r, mx)?;
-    Ok(if (rf << 1) <= mx { inverse_recenter(rf, v) } else { mx - 1 - inverse_recenter(mx - 1 - rf, v) })
+    Ok(if (rf << 1) <= mx {
+        inverse_recenter(rf, v)
+    } else {
+        mx - 1 - inverse_recenter(mx - 1 - rf, v)
+    })
 }
 
 fn decode_signed_subexp_with_ref(r: &mut BitReader, low: i32, high: i32, rf: i32) -> Result<i32> {
@@ -559,7 +586,13 @@ fn decode_signed_subexp_with_ref(r: &mut BitReader, low: i32, high: i32, rf: i32
 
 impl Parser {
     pub fn new() -> Self {
-        Self { seq: None, slots: Default::default(), temporal_id: 0, spatial_id: 0, current_frame_id: 0 }
+        Self {
+            seq: None,
+            slots: Default::default(),
+            temporal_id: 0,
+            spatial_id: 0,
+            current_frame_id: 0,
+        }
     }
 
     pub fn reset(&mut self) {
@@ -578,7 +611,10 @@ impl Parser {
 
     /// Reads a frame header (the payload of a frame header OBU, or the start of a frame OBU).
     pub fn parse_frame_header(&mut self, payload: &[u8]) -> Result<Header> {
-        let seq = self.seq.clone().ok_or(Error::Invalid("AV1 frame before the sequence header"))?;
+        let seq = self
+            .seq
+            .clone()
+            .ok_or(Error::Invalid("AV1 frame before the sequence header"))?;
         let mut r = BitReader::new(payload);
         let id_len = seq.additional_frame_id_length + seq.delta_frame_id_length;
         let mut h = Header {
@@ -702,8 +738,17 @@ impl Parser {
             if h.show_frame && seq.decoder_model_info_present && !seq.equal_picture_interval {
                 r.skip(seq.frame_presentation_time_length as usize)?;
             }
-            h.showable_frame = if h.show_frame { h.frame_type != KEY_FRAME } else { r.flag()? };
-            h.error_resilient_mode = if h.frame_type == SWITCH_FRAME || (h.frame_type == KEY_FRAME && h.show_frame) { true } else { r.flag()? };
+            h.showable_frame = if h.show_frame {
+                h.frame_type != KEY_FRAME
+            } else {
+                r.flag()?
+            };
+            h.error_resilient_mode =
+                if h.frame_type == SWITCH_FRAME || (h.frame_type == KEY_FRAME && h.show_frame) {
+                    true
+                } else {
+                    r.flag()?
+                };
         }
         h.frame_is_intra = h.frame_type == INTRA_ONLY_FRAME || h.frame_type == KEY_FRAME;
         if h.frame_type == KEY_FRAME && h.show_frame {
@@ -713,9 +758,17 @@ impl Parser {
             }
         }
         h.disable_cdf_update = r.flag()?;
-        h.allow_screen_content_tools = if seq.seq_force_screen_content_tools == SELECT { r.flag()? } else { seq.seq_force_screen_content_tools != 0 };
+        h.allow_screen_content_tools = if seq.seq_force_screen_content_tools == SELECT {
+            r.flag()?
+        } else {
+            seq.seq_force_screen_content_tools != 0
+        };
         if h.allow_screen_content_tools {
-            h.force_integer_mv = if seq.seq_force_integer_mv == SELECT { r.flag()? } else { seq.seq_force_integer_mv != 0 };
+            h.force_integer_mv = if seq.seq_force_integer_mv == SELECT {
+                r.flag()?
+            } else {
+                seq.seq_force_integer_mv != 0
+            };
         }
         if seq.frame_id_numbers_present {
             self.current_frame_id = r.bits(id_len)?;
@@ -728,7 +781,11 @@ impl Parser {
             r.flag()?
         };
         h.order_hint = r.bits(seq.order_hint_bits)?;
-        h.primary_ref_frame = if h.frame_is_intra || h.error_resilient_mode { PRIMARY_REF_NONE } else { r.bits(3)? as u8 };
+        h.primary_ref_frame = if h.frame_is_intra || h.error_resilient_mode {
+            PRIMARY_REF_NONE
+        } else {
+            r.bits(3)? as u8
+        };
         if seq.decoder_model_info_present && r.flag()? {
             for op in 0..seq.operating_point_idcs.len() {
                 if seq.decoder_model_present_for_op[op] {
@@ -741,8 +798,16 @@ impl Parser {
                 }
             }
         }
-        h.refresh_frame_flags = if h.frame_type == SWITCH_FRAME || (h.frame_type == KEY_FRAME && h.show_frame) { all_frames } else { r.bits(8)? as u8 };
-        if (!h.frame_is_intra || h.refresh_frame_flags != all_frames) && h.error_resilient_mode && seq.enable_order_hint {
+        h.refresh_frame_flags =
+            if h.frame_type == SWITCH_FRAME || (h.frame_type == KEY_FRAME && h.show_frame) {
+                all_frames
+            } else {
+                r.bits(8)? as u8
+            };
+        if (!h.frame_is_intra || h.refresh_frame_flags != all_frames)
+            && h.error_resilient_mode
+            && seq.enable_order_hint
+        {
             for i in 0..8 {
                 let hint = r.bits(seq.order_hint_bits)?;
                 if hint != self.slots[i].order_hint || !self.slots[i].valid {
@@ -809,12 +874,21 @@ impl Parser {
             h.allow_high_precision_mv = if h.force_integer_mv { false } else { r.flag()? };
             h.interpolation_filter = if r.flag()? { 4 } else { r.bits(2)? as u8 };
             h.is_motion_mode_switchable = r.flag()?;
-            h.use_ref_frame_mvs = if h.error_resilient_mode || !seq.enable_ref_frame_mvs { false } else { r.flag()? };
+            h.use_ref_frame_mvs = if h.error_resilient_mode || !seq.enable_ref_frame_mvs {
+                false
+            } else {
+                r.flag()?
+            };
             for i in 0..7 {
                 h.order_hints[i + 1] = self.slots[h.ref_frame_idx[i] as usize].order_hint;
             }
         }
-        h.disable_frame_end_update_cdf = if seq.reduced_still_picture_header || h.disable_cdf_update { true } else { r.flag()? };
+        h.disable_frame_end_update_cdf = if seq.reduced_still_picture_header || h.disable_cdf_update
+        {
+            true
+        } else {
+            r.flag()?
+        };
 
         // setup_past_independence / load_previous
         let mut prev_gm = identity_gm();
@@ -832,10 +906,15 @@ impl Parser {
         self.tile_info(&seq, &mut h, &mut r)?;
         // quantization_params
         h.base_q_idx = r.bits(8)? as u8;
-        let dq = |r: &mut BitReader| -> Result<i8> { Ok(if r.flag()? { su(r, 7)? as i8 } else { 0 }) };
+        let dq =
+            |r: &mut BitReader| -> Result<i8> { Ok(if r.flag()? { su(r, 7)? as i8 } else { 0 }) };
         h.delta_q_y_dc = dq(&mut r)?;
         if seq.num_planes() > 1 {
-            let diff_uv = if seq.separate_uv_delta_q { r.flag()? } else { false };
+            let diff_uv = if seq.separate_uv_delta_q {
+                r.flag()?
+            } else {
+                false
+            };
             h.delta_q_u_dc = dq(&mut r)?;
             h.delta_q_u_ac = dq(&mut r)?;
             if diff_uv {
@@ -850,7 +929,11 @@ impl Parser {
         if h.using_qmatrix {
             h.qm_y = r.bits(4)? as u8;
             h.qm_u = r.bits(4)? as u8;
-            h.qm_v = if seq.separate_uv_delta_q { r.bits(4)? as u8 } else { h.qm_u };
+            h.qm_v = if seq.separate_uv_delta_q {
+                r.bits(4)? as u8
+            } else {
+                h.qm_u
+            };
         }
         // segmentation_params
         const BITS: [u32; 8] = [8, 6, 6, 6, 6, 3, 0, 0];
@@ -880,7 +963,11 @@ impl Parser {
                         h.seg.feature_enabled[i][j] = en;
                         if en {
                             let limit = MAX[j];
-                            let v = if SIGNED[j] { su(&mut r, 1 + BITS[j])?.clamp(-limit, limit) } else { (r.bits(BITS[j])? as i32).clamp(0, limit) };
+                            let v = if SIGNED[j] {
+                                su(&mut r, 1 + BITS[j])?.clamp(-limit, limit)
+                            } else {
+                                (r.bits(BITS[j])? as i32).clamp(0, limit)
+                            };
                             h.seg.feature_data[i][j] = v as i16;
                         }
                     }
@@ -908,7 +995,12 @@ impl Parser {
         let mut all_lossless_seg = true;
         for seg_id in 0..8 {
             let q = self.qidx(&h, seg_id);
-            let lossless = q == 0 && h.delta_q_y_dc == 0 && h.delta_q_u_ac == 0 && h.delta_q_u_dc == 0 && h.delta_q_v_ac == 0 && h.delta_q_v_dc == 0;
+            let lossless = q == 0
+                && h.delta_q_y_dc == 0
+                && h.delta_q_u_ac == 0
+                && h.delta_q_u_dc == 0
+                && h.delta_q_v_ac == 0
+                && h.delta_q_v_dc == 0;
             all_lossless_seg &= lossless;
         }
         h.coded_lossless = all_lossless_seg;
@@ -922,7 +1014,8 @@ impl Parser {
         } else {
             h.loop_filter_level[0] = r.bits(6)? as u8;
             h.loop_filter_level[1] = r.bits(6)? as u8;
-            if seq.num_planes() > 1 && (h.loop_filter_level[0] != 0 || h.loop_filter_level[1] != 0) {
+            if seq.num_planes() > 1 && (h.loop_filter_level[0] != 0 || h.loop_filter_level[1] != 0)
+            {
                 h.loop_filter_level[2] = r.bits(6)? as u8;
                 h.loop_filter_level[3] = r.bits(6)? as u8;
             }
@@ -985,7 +1078,13 @@ impl Parser {
             }
         }
         // read_tx_mode
-        h.tx_mode = if h.coded_lossless { 0 } else if r.flag()? { 2 } else { 1 };
+        h.tx_mode = if h.coded_lossless {
+            0
+        } else if r.flag()? {
+            2
+        } else {
+            1
+        };
         h.reference_select = if h.frame_is_intra { false } else { r.flag()? };
         // skip_mode_params
         let mut skip_allowed = false;
@@ -999,7 +1098,9 @@ impl Parser {
                         fwd = i as i32;
                         fwd_hint = hint;
                     }
-                } else if self.rel_dist(hint, h.order_hint) > 0 && (bwd < 0 || self.rel_dist(hint, bwd_hint) < 0) {
+                } else if self.rel_dist(hint, h.order_hint) > 0
+                    && (bwd < 0 || self.rel_dist(hint, bwd_hint) < 0)
+                {
                     bwd = i as i32;
                     bwd_hint = hint;
                 }
@@ -1012,7 +1113,9 @@ impl Parser {
                 let (mut second, mut second_hint) = (-1i32, 0u32);
                 for i in 0..7 {
                     let hint = self.slots[h.ref_frame_idx[i] as usize].order_hint;
-                    if self.rel_dist(hint, fwd_hint) < 0 && (second < 0 || self.rel_dist(hint, second_hint) > 0) {
+                    if self.rel_dist(hint, fwd_hint) < 0
+                        && (second < 0 || self.rel_dist(hint, second_hint) > 0)
+                    {
                         second = i as i32;
                         second_hint = hint;
                     }
@@ -1021,7 +1124,12 @@ impl Parser {
             }
         }
         h.skip_mode_present = if skip_allowed { r.flag()? } else { false };
-        h.allow_warped_motion = if h.frame_is_intra || h.error_resilient_mode || !seq.enable_warped_motion { false } else { r.flag()? };
+        h.allow_warped_motion =
+            if h.frame_is_intra || h.error_resilient_mode || !seq.enable_warped_motion {
+                false
+            } else {
+                r.flag()?
+            };
         h.reduced_tx_set = r.flag()?;
         // global_motion_params
         if !h.frame_is_intra {
@@ -1070,7 +1178,11 @@ impl Parser {
     }
 
     fn superres_params(&self, seq: &Sequence, h: &mut Header, r: &mut BitReader) -> Result<()> {
-        h.use_superres = if seq.enable_superres { r.flag()? } else { false };
+        h.use_superres = if seq.enable_superres {
+            r.flag()?
+        } else {
+            false
+        };
         h.superres_denom = if h.use_superres { r.bits(3)? + 9 } else { 8 };
         h.upscaled_width = h.frame_width;
         h.frame_width = (h.upscaled_width * 8 + h.superres_denom / 2) / h.superres_denom;
@@ -1252,7 +1364,11 @@ impl Parser {
                 start += size;
             }
             h.tile_cols_log2 = tile_log2(1, h.tile_widths_sb.len() as u32);
-            max_tile_area_sb = if min_log2_tiles > 0 { (sb_rows * sb_cols) >> (min_log2_tiles + 1) } else { sb_rows * sb_cols };
+            max_tile_area_sb = if min_log2_tiles > 0 {
+                (sb_rows * sb_cols) >> (min_log2_tiles + 1)
+            } else {
+                sb_rows * sb_cols
+            };
             let max_tile_height_sb = (max_tile_area_sb / widest).max(1);
             let mut start = 0;
             while start < sb_rows {
@@ -1275,7 +1391,14 @@ impl Parser {
         Ok(())
     }
 
-    fn read_global_param(&self, r: &mut BitReader, h: &mut Header, prev: &[[i32; 6]; 8], rf: usize, idx: usize) -> Result<()> {
+    fn read_global_param(
+        &self,
+        r: &mut BitReader,
+        h: &mut Header,
+        prev: &[[i32; 6]; 8],
+        rf: usize,
+        idx: usize,
+    ) -> Result<()> {
         let mut abs_bits = 12;
         let mut prec_bits = 15;
         if idx < 2 {
@@ -1292,7 +1415,8 @@ impl Parser {
         let sub = if idx % 3 == 2 { 1 << prec_bits } else { 0 };
         let mx = 1 << abs_bits;
         let rf_val = (prev[rf][idx] >> prec_diff) - sub;
-        h.gm_params[rf][idx] = (decode_signed_subexp_with_ref(r, -mx, mx + 1, rf_val)? << prec_diff) + round;
+        h.gm_params[rf][idx] =
+            (decode_signed_subexp_with_ref(r, -mx, mx + 1, rf_val)? << prec_diff) + round;
         Ok(())
     }
 
@@ -1301,12 +1425,19 @@ impl Parser {
         if !seq.film_grain_params_present || (!h.show_frame && !h.showable_frame) {
             return Ok(());
         }
-        let mut g = FilmGrain { apply_grain: r.flag()?, ..Default::default() };
+        let mut g = FilmGrain {
+            apply_grain: r.flag()?,
+            ..Default::default()
+        };
         if !g.apply_grain {
             return Ok(());
         }
         g.grain_seed = r.bits(16)? as u16;
-        let update = if h.frame_type == INTER_FRAME { r.flag()? } else { true };
+        let update = if h.frame_type == INTER_FRAME {
+            r.flag()?
+        } else {
+            true
+        };
         if !update {
             let idx = r.bits(3)? as usize;
             let seed = g.grain_seed;
@@ -1318,17 +1449,23 @@ impl Parser {
         }
         let n = r.bits(4)?;
         for _ in 0..n {
-            g.scaling_points_y.push((r.bits(8)? as u8, r.bits(8)? as u8));
+            g.scaling_points_y
+                .push((r.bits(8)? as u8, r.bits(8)? as u8));
         }
         g.chroma_scaling_from_luma = if seq.mono_chrome { false } else { r.flag()? };
-        if !(seq.mono_chrome || g.chroma_scaling_from_luma || (seq.subsampling_x && seq.subsampling_y && n == 0)) {
+        if !(seq.mono_chrome
+            || g.chroma_scaling_from_luma
+            || (seq.subsampling_x && seq.subsampling_y && n == 0))
+        {
             let n = r.bits(4)?;
             for _ in 0..n {
-                g.scaling_points_cb.push((r.bits(8)? as u8, r.bits(8)? as u8));
+                g.scaling_points_cb
+                    .push((r.bits(8)? as u8, r.bits(8)? as u8));
             }
             let n = r.bits(4)?;
             for _ in 0..n {
-                g.scaling_points_cr.push((r.bits(8)? as u8, r.bits(8)? as u8));
+                g.scaling_points_cr
+                    .push((r.bits(8)? as u8, r.bits(8)? as u8));
             }
         }
         g.grain_scaling_minus_8 = r.bits(2)? as u8;
@@ -1442,7 +1579,10 @@ pub fn parse_tile_group(h: &Header, body: &[u8]) -> Result<(u32, u32, usize, Vec
     for t in start..=end {
         let size;
         if t == end {
-            size = body.len().checked_sub(pos).ok_or(Error::Invalid("AV1 tile group cut short"))?;
+            size = body
+                .len()
+                .checked_sub(pos)
+                .ok_or(Error::Invalid("AV1 tile group cut short"))?;
         } else {
             let n = h.tile_size_bytes as usize;
             if pos + n > body.len() {
@@ -1458,7 +1598,12 @@ pub fn parse_tile_group(h: &Header, body: &[u8]) -> Result<(u32, u32, usize, Vec
         if pos + size > body.len() {
             return Err(Error::Invalid("AV1 tile runs past the tile group"));
         }
-        tiles.push(TileEntry { offset: pos - data_at, size, row: (t / h.tile_cols) as u16, col: (t % h.tile_cols) as u16 });
+        tiles.push(TileEntry {
+            offset: pos - data_at,
+            size,
+            row: (t / h.tile_cols) as u16,
+            col: (t % h.tile_cols) as u16,
+        });
         pos += size;
     }
     Ok((start, end, data_at, tiles))

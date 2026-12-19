@@ -101,10 +101,15 @@ impl Source {
 
     pub fn kind(self) -> SourceKind {
         match self {
-            Source::PolicyRunMachine | Source::PolicyRunMachine32 | Source::PolicyRunUser | Source::RunMachine | Source::RunMachine32 | Source::RunUser => {
-                SourceKind::Run
+            Source::PolicyRunMachine
+            | Source::PolicyRunMachine32
+            | Source::PolicyRunUser
+            | Source::RunMachine
+            | Source::RunMachine32
+            | Source::RunUser => SourceKind::Run,
+            Source::RunOnceMachine | Source::RunOnceMachine32 | Source::RunOnceUser => {
+                SourceKind::RunOnce
             }
-            Source::RunOnceMachine | Source::RunOnceMachine32 | Source::RunOnceUser => SourceKind::RunOnce,
             Source::StartupFolderUser | Source::StartupFolderCommon => SourceKind::Folder,
         }
     }
@@ -113,7 +118,10 @@ impl Source {
     /// overrides: see `approval_key` and `user_approval_key`).
     pub fn hive(self) -> Hive {
         match self {
-            Source::PolicyRunUser | Source::RunUser | Source::RunOnceUser | Source::StartupFolderUser => Hive::CurrentUser,
+            Source::PolicyRunUser
+            | Source::RunUser
+            | Source::RunOnceUser
+            | Source::StartupFolderUser => Hive::CurrentUser,
             _ => Hive::LocalMachine,
         }
     }
@@ -157,7 +165,8 @@ impl Source {
     /// Windows writes per-user Task Manager overrides here even for machine-wide sources (`RunMachine`, `RunMachine32`,
     /// `StartupFolderCommon`), overlaying any `HKLM` record.
     pub fn user_approval_key(self) -> Option<String> {
-        self.approval_subkey().map(|sub| format!(r"{APPROVED_BASE}\{sub}"))
+        self.approval_subkey()
+            .map(|sub| format!(r"{APPROVED_BASE}\{sub}"))
     }
 
     /// The primary StartupApproved key for this source (`None`: the source has no such key; the policy keys and RunOnce are not
@@ -166,7 +175,8 @@ impl Source {
     /// For machine-wide sources this returns `Hive::LocalMachine`; per-user `HKCU` overrides at [`Self::user_approval_key`] overlay
     /// the machine record when collecting approvals.
     pub fn approval_key(self) -> Option<(Hive, String)> {
-        self.approval_subkey().map(|sub| (self.hive(), format!(r"{APPROVED_BASE}\{sub}")))
+        self.approval_subkey()
+            .map(|sub| (self.hive(), format!(r"{APPROVED_BASE}\{sub}")))
     }
 }
 
@@ -263,7 +273,10 @@ impl StartupEntry {
     /// The user did not switch it off in Task Manager / Settings (no record, an enabled record, or a source that has none). An
     /// `Unknown` record is NOT counted as enabled; see [`StartupEntry::approval_unknown`].
     pub fn enabled(&self) -> bool {
-        matches!(self.approval, Approval::NotApplicable | Approval::NoRecord | Approval::Enabled { .. })
+        matches!(
+            self.approval,
+            Approval::NotApplicable | Approval::NoRecord | Approval::Enabled { .. }
+        )
     }
     pub fn disabled(&self) -> bool {
         matches!(self.approval, Approval::Disabled { .. })

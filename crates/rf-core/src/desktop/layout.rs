@@ -49,11 +49,19 @@ pub struct Listing<'a> {
 impl<'a> Listing<'a> {
     /// Every item that exists is in `shown`; whatever is not in it is gone.
     pub fn complete(shown: &'a [ItemId]) -> Self {
-        Listing { shown, kept: &[], complete: true }
+        Listing {
+            shown,
+            kept: &[],
+            complete: true,
+        }
     }
     /// The listing may be missing items: nothing is forgotten.
     pub fn incomplete(shown: &'a [ItemId]) -> Self {
-        Listing { shown, kept: &[], complete: false }
+        Listing {
+            shown,
+            kept: &[],
+            complete: false,
+        }
     }
     pub fn with_kept(mut self, kept: &'a [ItemId]) -> Self {
         self.kept = kept;
@@ -71,7 +79,11 @@ pub struct OwnedListing {
 
 impl OwnedListing {
     pub fn as_listing(&self) -> Listing<'_> {
-        Listing { shown: &self.shown, kept: &self.kept, complete: self.complete }
+        Listing {
+            shown: &self.shown,
+            kept: &self.kept,
+            complete: self.complete,
+        }
     }
 }
 
@@ -146,7 +158,14 @@ pub struct Resolved {
 /// Primary first, then left to right, top to bottom.
 fn monitor_order(monitors: &[MonitorSpec]) -> Vec<usize> {
     let mut o: Vec<usize> = (0..monitors.len()).collect();
-    o.sort_by_key(|&i| (!monitors[i].primary, monitors[i].rect.left, monitors[i].rect.top, i));
+    o.sort_by_key(|&i| {
+        (
+            !monitors[i].primary,
+            monitors[i].rect.left,
+            monitors[i].rect.top,
+            i,
+        )
+    });
     o
 }
 
@@ -162,13 +181,25 @@ struct Board<'a> {
 
 impl Board<'_> {
     fn free_for_claim(&self, m: usize, c: Cell, dx: i32, dy: i32) -> bool {
-        if self.align { !self.taken[m].contains(&c) } else { !self.exact[m].contains(&(c, dx, dy)) }
+        if self.align {
+            !self.taken[m].contains(&c)
+        } else {
+            !self.exact[m].contains(&(c, dx, dy))
+        }
     }
     fn put(&mut self, id: &ItemId, m: usize, c: Cell, dx: i32, dy: i32) {
         let (dx, dy) = if self.align { (0, 0) } else { (dx, dy) };
         self.taken[m].insert(c);
         self.exact[m].insert((c, dx, dy));
-        self.placed.insert(id.clone(), Placement { monitor: m, cell: c, dx, dy });
+        self.placed.insert(
+            id.clone(),
+            Placement {
+                monitor: m,
+                cell: c,
+                dx,
+                dy,
+            },
+        );
     }
     /// First free cell on `m`, else on the other monitors in order.
     fn put_first_free(&mut self, id: &ItemId, prefer: Option<usize>) -> bool {
@@ -217,7 +248,16 @@ impl Store {
         let area = m.size.w as i64 * m.size.h as i64;
         by_key
             .iter()
-            .filter_map(|(k, l)| parse_layout_key(k).map(|(w, h, p)| ((w as i64 * h as i64 - area).abs(), (p as i64 - m.scale_percent as i64).abs(), k, l)))
+            .filter_map(|(k, l)| {
+                parse_layout_key(k).map(|(w, h, p)| {
+                    (
+                        (w as i64 * h as i64 - area).abs(),
+                        (p as i64 - m.scale_percent as i64).abs(),
+                        k,
+                        l,
+                    )
+                })
+            })
             .min_by(|a, b| (a.0, a.1, a.2).cmp(&(b.0, b.1, b.2)))
             .map(|(_, _, _, l)| (l.clone(), true))
     }
@@ -225,7 +265,12 @@ impl Store {
     /// Gives every item in the listing's `shown` a cell. `shown` is in the order new items are placed in (for a first start: the sort
     /// order; afterwards: the order they appeared in). The store is updated and marked dirty if anything changed; the result is what to
     /// draw. What the listing says about the items it does NOT show decides what is forgotten, see [`Listing`].
-    pub fn resolve<'a>(&mut self, monitors: &[MonitorSpec], listing: impl Into<Listing<'a>>, now_ms: i64) -> Resolved {
+    pub fn resolve<'a>(
+        &mut self,
+        monitors: &[MonitorSpec],
+        listing: impl Into<Listing<'a>>,
+        now_ms: i64,
+    ) -> Resolved {
         let listing: Listing<'a> = listing.into();
         let items = listing.shown;
         let mut out = Resolved::default();
@@ -233,12 +278,22 @@ impl Store {
             out.unplaced = items.to_vec();
             return out;
         }
-        let grids: Vec<Grid> = monitors.iter().map(|m| Grid::new(m.work, self.metrics_at(m.scale_percent))).collect();
+        let grids: Vec<Grid> = monitors
+            .iter()
+            .map(|m| Grid::new(m.work, self.metrics_at(m.scale_percent)))
+            .collect();
         let order = monitor_order(monitors);
         let n = monitors.len();
         let align = self.align_to_grid;
         let mut placed = BTreeMap::new();
-        let mut board = Board { grids, order: order.clone(), taken: vec![HashSet::new(); n], exact: vec![HashSet::new(); n], align, placed: &mut placed };
+        let mut board = Board {
+            grids,
+            order: order.clone(),
+            taken: vec![HashSet::new(); n],
+            exact: vec![HashSet::new(); n],
+            align,
+            placed: &mut placed,
+        };
 
         if self.auto_arrange {
             for id in items {
@@ -252,10 +307,15 @@ impl Store {
         }
 
         let shown: HashSet<&str> = items.iter().map(|i| i.as_str()).collect();
-        let kept: HashSet<&str> = shown.iter().copied().chain(listing.kept.iter().map(|i| i.as_str())).collect();
+        let kept: HashSet<&str> = shown
+            .iter()
+            .copied()
+            .chain(listing.kept.iter().map(|i| i.as_str()))
+            .collect();
 
         // 1. the starting layouts
-        let sources: Vec<Option<(MonitorLayout, bool)>> = monitors.iter().map(|m| self.source_layout(m)).collect();
+        let sources: Vec<Option<(MonitorLayout, bool)>> =
+            monitors.iter().map(|m| self.source_layout(m)).collect();
         for (i, s) in sources.iter().enumerate() {
             if matches!(s, Some((_, true))) {
                 out.inherited.push(i);
@@ -265,15 +325,29 @@ impl Store {
         // 2. claims, one per item: the most recent placement among the connected monitors
         let mut best: HashMap<&str, Claim> = HashMap::new();
         for &mi in &order {
-            let Some((layout, _)) = &sources[mi] else { continue };
+            let Some((layout, _)) = &sources[mi] else {
+                continue;
+            };
             for (key, slot) in &layout.items {
-                let Some(&id) = shown.get(key.as_str()) else { continue };
+                let Some(&id) = shown.get(key.as_str()) else {
+                    continue;
+                };
                 if best.get(id).is_none_or(|c| slot.at > c.slot.at) {
-                    best.insert(id, Claim { id: ItemId::from_stored(id), monitor: mi, slot: *slot });
+                    best.insert(
+                        id,
+                        Claim {
+                            id: ItemId::from_stored(id),
+                            monitor: mi,
+                            slot: *slot,
+                        },
+                    );
                 }
             }
         }
-        let winner: HashMap<String, usize> = best.iter().map(|(k, c)| ((*k).to_string(), c.monitor)).collect();
+        let winner: HashMap<String, usize> = best
+            .iter()
+            .map(|(k, c)| ((*k).to_string(), c.monitor))
+            .collect();
 
         // 3. honour the claims monitor by monitor, the older placement first; the rest are displaced
         let mut by_monitor: Vec<Vec<Claim>> = (0..n).map(|_| Vec::new()).collect();
@@ -287,25 +361,40 @@ impl Store {
             for c in claims.drain(..) {
                 let cell = Cell::new(c.slot.col, c.slot.row);
                 if !board.grids[mi].contains(cell) {
-                    displaced.push(Displaced { id: c.id, at: c.slot.at, monitor: Some(mi), wanted: None });
+                    displaced.push(Displaced {
+                        id: c.id,
+                        at: c.slot.at,
+                        monitor: Some(mi),
+                        wanted: None,
+                    });
                 } else if board.free_for_claim(mi, cell, c.slot.dx, c.slot.dy) {
                     board.put(&c.id, mi, cell, c.slot.dx, c.slot.dy);
                 } else {
-                    displaced.push(Displaced { id: c.id, at: c.slot.at, monitor: Some(mi), wanted: Some(cell) });
+                    displaced.push(Displaced {
+                        id: c.id,
+                        at: c.slot.at,
+                        monitor: Some(mi),
+                        wanted: Some(cell),
+                    });
                 }
             }
         }
 
         // 5a. items nobody claims: a restore (a deleted item came back) gets its old cell first, if it is free
         let claimed: HashSet<&str> = winner.keys().map(|k| k.as_str()).collect();
-        let mut newcomers: Vec<&ItemId> = items.iter().filter(|i| !claimed.contains(i.as_str())).collect();
+        let mut newcomers: Vec<&ItemId> = items
+            .iter()
+            .filter(|i| !claimed.contains(i.as_str()))
+            .collect();
         // real placements made now (new and restored items): the only ones that are written as claims
         let mut new_real: BTreeSet<ItemId> = BTreeSet::new();
         let mut restored: Vec<(&ItemId, usize, Removed)> = Vec::new();
         for &id in &newcomers {
             let mut best_r: Option<(usize, Removed)> = None;
             for &mi in &order {
-                let Some((layout, _)) = &sources[mi] else { continue };
+                let Some((layout, _)) = &sources[mi] else {
+                    continue;
+                };
                 if let Some(r) = layout.removed.get(id.as_str())
                     && recent(now_ms, r.gone_ms)
                     && best_r.is_none_or(|(_, b)| r.at > b.at)
@@ -342,7 +431,12 @@ impl Store {
         let mut fresh_ids: Vec<&ItemId> = Vec::new();
         for id in newcomers {
             if away.contains(id.as_str()) {
-                displaced.push(Displaced { id: id.clone(), at: 0, monitor: None, wanted: None });
+                displaced.push(Displaced {
+                    id: id.clone(),
+                    at: 0,
+                    monitor: None,
+                    wanted: None,
+                });
             } else {
                 fresh_ids.push(id);
             }
@@ -351,15 +445,20 @@ impl Store {
         // 4. the displaced: where they were shown last time if that still works, else the next free cell after the contested one
         //    (a collision), else the first free cell (same monitor first)
         displaced.sort_by(|a, b| (a.at, a.id.as_str()).cmp(&(b.at, b.id.as_str())));
-        let mut provisional_out: Vec<BTreeMap<String, Slot>> = (0..n).map(|_| BTreeMap::new()).collect();
+        let mut provisional_out: Vec<BTreeMap<String, Slot>> =
+            (0..n).map(|_| BTreeMap::new()).collect();
         for d in displaced {
             let mut done = false;
             let mut tries: Vec<usize> = d.monitor.into_iter().collect();
             tries.extend(order.iter().copied().filter(|m| Some(*m) != d.monitor));
             for lm in tries {
                 // only the exact layout of that monitor says where an item was shown (a copy borrowed from another resolution says nothing)
-                let Some((layout, false)) = &sources[lm] else { continue };
-                let Some(s) = layout.provisional.get(d.id.as_str()) else { continue };
+                let Some((layout, false)) = &sources[lm] else {
+                    continue;
+                };
+                let Some(s) = layout.provisional.get(d.id.as_str()) else {
+                    continue;
+                };
                 let cell = Cell::new(s.col, s.row);
                 if board.grids[lm].contains(cell) && board.free_for_claim(lm, cell, s.dx, s.dy) {
                     board.put(&d.id, lm, cell, s.dx, s.dy);
@@ -369,13 +468,15 @@ impl Store {
             }
             if !done {
                 done = match (d.wanted, d.monitor) {
-                    (Some(cell), Some(mi)) => match board.grids[mi].next_free_after(cell, &board.taken[mi]) {
-                        Some(free) => {
-                            board.put(&d.id, mi, free, 0, 0);
-                            true
+                    (Some(cell), Some(mi)) => {
+                        match board.grids[mi].next_free_after(cell, &board.taken[mi]) {
+                            Some(free) => {
+                                board.put(&d.id, mi, free, 0, 0);
+                                true
+                            }
+                            None => board.put_first_free(&d.id, Some(mi)),
                         }
-                        None => board.put_first_free(&d.id, Some(mi)),
-                    },
+                    }
                     _ => board.put_first_free(&d.id, d.monitor),
                 };
                 if done {
@@ -385,7 +486,16 @@ impl Store {
             let at = board.placed.get(&d.id).copied().filter(|_| done);
             match at {
                 Some(p) => {
-                    provisional_out[p.monitor].insert(d.id.as_str().to_string(), Slot { col: p.cell.col, row: p.cell.row, dx: p.dx, dy: p.dy, at: 0 });
+                    provisional_out[p.monitor].insert(
+                        d.id.as_str().to_string(),
+                        Slot {
+                            col: p.cell.col,
+                            row: p.cell.row,
+                            dx: p.dx,
+                            dy: p.dy,
+                            at: 0,
+                        },
+                    );
                 }
                 None => out.unplaced.push(d.id),
             }
@@ -411,7 +521,11 @@ impl Store {
         let mut changed = false;
         for (mi, m) in monitors.iter().enumerate() {
             let key = m.layout_key();
-            let old = self.layouts.get(&m.device).and_then(|k| k.get(&key)).cloned();
+            let old = self
+                .layouts
+                .get(&m.device)
+                .and_then(|k| k.get(&key))
+                .cloned();
             let (src_layout, inherited) = sources[mi].clone().unwrap_or_default();
             let mut layout = MonitorLayout::default();
             for (k, s) in &src_layout.items {
@@ -425,20 +539,48 @@ impl Store {
                 } else if !inherited {
                     // gone from a complete listing: forgotten for a day (only from this resolution's own layout: one borrowed from
                     // another resolution says nothing about what was deleted here)
-                    layout.removed.insert(k.clone(), Removed { col: s.col, row: s.row, dx: s.dx, dy: s.dy, at: s.at, gone_ms: now_ms });
+                    layout.removed.insert(
+                        k.clone(),
+                        Removed {
+                            col: s.col,
+                            row: s.row,
+                            dx: s.dx,
+                            dy: s.dy,
+                            at: s.at,
+                            gone_ms: now_ms,
+                        },
+                    );
                 }
             }
             for id in &new_real {
                 if let Some(p) = out.placed.get(id).filter(|p| p.monitor == mi) {
                     let at = self.tick();
-                    layout.items.insert(id.as_str().to_string(), Slot { col: p.cell.col, row: p.cell.row, dx: p.dx, dy: p.dy, at });
+                    layout.items.insert(
+                        id.as_str().to_string(),
+                        Slot {
+                            col: p.cell.col,
+                            row: p.cell.row,
+                            dx: p.dx,
+                            dy: p.dy,
+                            at,
+                        },
+                    );
                 }
             }
             // memory: tombstones carried over (not the ones restored now, not the expired). A date in the future (a clock set back, a
             // hand-edited file) counts as now, so that it expires like any other.
             for (k, r) in &src_layout.removed {
-                if recent(now_ms, r.gone_ms) && !kept.contains(k.as_str()) && !layout.removed.contains_key(k) {
-                    layout.removed.insert(k.clone(), Removed { gone_ms: r.gone_ms.min(now_ms), ..*r });
+                if recent(now_ms, r.gone_ms)
+                    && !kept.contains(k.as_str())
+                    && !layout.removed.contains_key(k)
+                {
+                    layout.removed.insert(
+                        k.clone(),
+                        Removed {
+                            gone_ms: r.gone_ms.min(now_ms),
+                            ..*r
+                        },
+                    );
                 }
             }
             layout.provisional = std::mem::take(&mut provisional_out[mi]);
@@ -447,7 +589,10 @@ impl Store {
             }
             if old.as_ref() != Some(&layout) {
                 changed = true;
-                self.layouts.entry(m.device.clone()).or_default().insert(key, layout);
+                self.layouts
+                    .entry(m.device.clone())
+                    .or_default()
+                    .insert(key, layout);
             }
         }
         if changed {
@@ -458,27 +603,70 @@ impl Store {
 
     /// The user dropped `id` at the corner (x, y) of monitor `to` (monitor pixels). Snaps, avoids a taken cell with "align to grid" on
     /// (the nearest free one), records it, and removes the item from the other connected monitors' layouts. Returns where it went.
-    pub fn drop_item(&mut self, monitors: &[MonitorSpec], resolved: &mut Resolved, id: &ItemId, to: usize, x: i32, y: i32) -> Option<Placement> {
+    pub fn drop_item(
+        &mut self,
+        monitors: &[MonitorSpec],
+        resolved: &mut Resolved,
+        id: &ItemId,
+        to: usize,
+        x: i32,
+        y: i32,
+    ) -> Option<Placement> {
         let m = monitors.get(to)?;
         let grid = Grid::new(m.work, self.metrics_at(m.scale_percent));
         let (cell, dx, dy) = grid.snap(x, y, self.align_to_grid)?;
-        let taken: HashSet<Cell> = resolved.placed.iter().filter(|(k, p)| *k != id && p.monitor == to).map(|(_, p)| p.cell).collect();
-        let (cell, dx, dy) = if self.align_to_grid && taken.contains(&cell) { (grid.nearest_free(cell, &taken)?, 0, 0) } else { (cell, dx, dy) };
-        let placement = Placement { monitor: to, cell, dx, dy };
+        let taken: HashSet<Cell> = resolved
+            .placed
+            .iter()
+            .filter(|(k, p)| *k != id && p.monitor == to)
+            .map(|(_, p)| p.cell)
+            .collect();
+        let (cell, dx, dy) = if self.align_to_grid && taken.contains(&cell) {
+            (grid.nearest_free(cell, &taken)?, 0, 0)
+        } else {
+            (cell, dx, dy)
+        };
+        let placement = Placement {
+            monitor: to,
+            cell,
+            dx,
+            dy,
+        };
         let at = self.tick();
         for (mi, other) in monitors.iter().enumerate() {
             if mi != to
-                && let Some(l) = self.layouts.get_mut(&other.device).and_then(|k| k.get_mut(&other.layout_key()))
+                && let Some(l) = self
+                    .layouts
+                    .get_mut(&other.device)
+                    .and_then(|k| k.get_mut(&other.layout_key()))
             {
                 l.items.remove(id.as_str());
             }
         }
         // the user's own placement ends any provisional one, wherever it was shown
-        for l in self.layouts.values_mut().flat_map(|by_key| by_key.values_mut()) {
+        for l in self
+            .layouts
+            .values_mut()
+            .flat_map(|by_key| by_key.values_mut())
+        {
             l.provisional.remove(id.as_str());
         }
-        let layout = self.layouts.entry(m.device.clone()).or_default().entry(m.layout_key()).or_default();
-        layout.items.insert(id.as_str().to_string(), Slot { col: cell.col, row: cell.row, dx, dy, at });
+        let layout = self
+            .layouts
+            .entry(m.device.clone())
+            .or_default()
+            .entry(m.layout_key())
+            .or_default();
+        layout.items.insert(
+            id.as_str().to_string(),
+            Slot {
+                col: cell.col,
+                row: cell.row,
+                dx,
+                dy,
+                at,
+            },
+        );
         layout.removed.remove(id.as_str());
         resolved.placed.insert(id.clone(), placement);
         Some(placement)
@@ -517,7 +705,17 @@ impl Store {
                     self.dirty = true;
                 }
                 if let Some(s) = l.items.remove(k) {
-                    l.removed.insert(k.to_string(), Removed { col: s.col, row: s.row, dx: s.dx, dy: s.dy, at: s.at, gone_ms: now_ms });
+                    l.removed.insert(
+                        k.to_string(),
+                        Removed {
+                            col: s.col,
+                            row: s.row,
+                            dx: s.dx,
+                            dy: s.dy,
+                            at: s.at,
+                            gone_ms: now_ms,
+                        },
+                    );
                     self.dirty = true;
                 }
             }
@@ -535,11 +733,22 @@ impl Store {
         for by_key in self.layouts.values_mut() {
             for (key, l) in by_key.iter_mut() {
                 let pct = parse_layout_key(key).map_or(100, |(_, _, p)| p);
-                let (a, b) = (metrics_spaced(old, pct, spacing), metrics_spaced(size, pct, spacing));
-                let remap = |c: u32, o: u32, n: u32| ((c as u64 * o as u64 + o as u64 / 2) / n.max(1) as u64) as u32;
+                let (a, b) = (
+                    metrics_spaced(old, pct, spacing),
+                    metrics_spaced(size, pct, spacing),
+                );
+                let remap = |c: u32, o: u32, n: u32| {
+                    ((c as u64 * o as u64 + o as u64 / 2) / n.max(1) as u64) as u32
+                };
                 let off = |d: i32, o: u32, n: u32| (d as i64 * n as i64 / o.max(1) as i64) as i32;
                 for s in l.items.values_mut().chain(l.provisional.values_mut()) {
-                    *s = Slot { col: remap(s.col, a.pitch_x, b.pitch_x), row: remap(s.row, a.pitch_y, b.pitch_y), dx: off(s.dx, a.pitch_x, b.pitch_x), dy: off(s.dy, a.pitch_y, b.pitch_y), at: s.at };
+                    *s = Slot {
+                        col: remap(s.col, a.pitch_x, b.pitch_x),
+                        row: remap(s.row, a.pitch_y, b.pitch_y),
+                        dx: off(s.dx, a.pitch_x, b.pitch_x),
+                        dy: off(s.dy, a.pitch_y, b.pitch_y),
+                        at: s.at,
+                    };
                 }
                 for r in l.removed.values_mut() {
                     r.col = remap(r.col, a.pitch_x, b.pitch_x);
@@ -553,12 +762,32 @@ impl Store {
 
     /// Turning "auto arrange" off: the arrangement on the screen becomes the stored positions.
     pub fn freeze(&mut self, monitors: &[MonitorSpec], resolved: &Resolved) {
-        let items: Vec<(ItemId, Placement)> = resolved.placed.iter().map(|(k, v)| (k.clone(), *v)).collect();
+        let items: Vec<(ItemId, Placement)> = resolved
+            .placed
+            .iter()
+            .map(|(k, v)| (k.clone(), *v))
+            .collect();
         for (id, p) in items {
-            let Some(m) = monitors.get(p.monitor) else { continue };
+            let Some(m) = monitors.get(p.monitor) else {
+                continue;
+            };
             let at = self.tick();
-            let l = self.layouts.entry(m.device.clone()).or_default().entry(m.layout_key()).or_default();
-            l.items.insert(id.as_str().to_string(), Slot { col: p.cell.col, row: p.cell.row, dx: p.dx, dy: p.dy, at });
+            let l = self
+                .layouts
+                .entry(m.device.clone())
+                .or_default()
+                .entry(m.layout_key())
+                .or_default();
+            l.items.insert(
+                id.as_str().to_string(),
+                Slot {
+                    col: p.cell.col,
+                    row: p.cell.row,
+                    dx: p.dx,
+                    dy: p.dy,
+                    at,
+                },
+            );
             l.provisional.remove(id.as_str());
         }
         self.auto_arrange = false;
@@ -569,15 +798,34 @@ impl Store {
     /// It is ONE time: once `imported_from_explorer` is set, a second call changes nothing and returns `false`, so that a repeated
     /// click (or a replayed first-run path) cannot overwrite what the user has arranged since. `force` is for an explicit "import
     /// again" the user asked for.
-    pub fn import_positions(&mut self, monitors: &[MonitorSpec], assignments: &[(ItemId, usize, Cell)], force: bool) -> bool {
+    pub fn import_positions(
+        &mut self,
+        monitors: &[MonitorSpec],
+        assignments: &[(ItemId, usize, Cell)],
+        force: bool,
+    ) -> bool {
         if self.imported_from_explorer && !force {
             return false;
         }
         for (id, mi, cell) in assignments {
             let Some(m) = monitors.get(*mi) else { continue };
             let at = self.tick();
-            let l = self.layouts.entry(m.device.clone()).or_default().entry(m.layout_key()).or_default();
-            l.items.insert(id.as_str().to_string(), Slot { col: cell.col, row: cell.row, dx: 0, dy: 0, at });
+            let l = self
+                .layouts
+                .entry(m.device.clone())
+                .or_default()
+                .entry(m.layout_key())
+                .or_default();
+            l.items.insert(
+                id.as_str().to_string(),
+                Slot {
+                    col: cell.col,
+                    row: cell.row,
+                    dx: 0,
+                    dy: 0,
+                    at,
+                },
+            );
             l.provisional.remove(id.as_str());
         }
         self.imported_from_explorer = true;
@@ -662,7 +910,9 @@ mod tests {
         let m = [tiny()];
         let mut r = s.resolve(&m, &ids(&["a", "b"]), 0);
         // drop "a" on the far corner: the cell nearest (150, 75) is (2, 1)
-        let p = s.drop_item(&m, &mut r, &ItemId::user("a"), 0, 150, 75).unwrap();
+        let p = s
+            .drop_item(&m, &mut r, &ItemId::user("a"), 0, 150, 75)
+            .unwrap();
         assert_eq!((p.cell.col, p.cell.row), (2, 1));
         // the old cell (0,0) is free: a new item takes it
         let r2 = s.resolve(&m, &ids(&["a", "b", "z"]), 1);
@@ -670,9 +920,15 @@ mod tests {
         assert_eq!(cell(&r2, "z"), (0, 0, 0));
         // dropped on a taken cell with align on: the nearest free one
         let mut r3 = r2.clone();
-        let p = s.drop_item(&m, &mut r3, &ItemId::user("z"), 0, 0, 75).unwrap(); // wants (0,1) where "b" is
+        let p = s
+            .drop_item(&m, &mut r3, &ItemId::user("z"), 0, 0, 75)
+            .unwrap(); // wants (0,1) where "b" is
         assert_ne!((p.cell.col, p.cell.row), (0, 1));
-        assert_eq!((p.cell.col, p.cell.row), (0, 0), "its own cell is free again, and it is as near as it gets");
+        assert_eq!(
+            (p.cell.col, p.cell.row),
+            (0, 0),
+            "its own cell is free again, and it is as near as it gets"
+        );
     }
 
     #[test]
@@ -680,12 +936,41 @@ mod tests {
         let mut s = Store::default();
         let m = [tiny()];
         let mut l = MonitorLayout::default();
-        l.items.insert("u:old".into(), Slot { col: 1, row: 0, dx: 0, dy: 0, at: 1 });
-        l.items.insert("u:new".into(), Slot { col: 1, row: 0, dx: 0, dy: 0, at: 2 });
-        s.layouts.entry("A".into()).or_default().insert("225x150@100".into(), l);
+        l.items.insert(
+            "u:old".into(),
+            Slot {
+                col: 1,
+                row: 0,
+                dx: 0,
+                dy: 0,
+                at: 1,
+            },
+        );
+        l.items.insert(
+            "u:new".into(),
+            Slot {
+                col: 1,
+                row: 0,
+                dx: 0,
+                dy: 0,
+                at: 2,
+            },
+        );
+        s.layouts
+            .entry("A".into())
+            .or_default()
+            .insert("225x150@100".into(), l);
         let r = s.resolve(&m, &ids(&["new", "old"]), 0);
-        assert_eq!(cell(&r, "old"), (0, 1, 0), "the earlier placement keeps the cell");
-        assert_eq!(cell(&r, "new"), (0, 1, 1), "the later one goes to the next free cell after it");
+        assert_eq!(
+            cell(&r, "old"),
+            (0, 1, 0),
+            "the earlier placement keeps the cell"
+        );
+        assert_eq!(
+            cell(&r, "new"),
+            (0, 1, 1),
+            "the later one goes to the next free cell after it"
+        );
         assert_eq!(r.fresh, ids(&["new"]));
         // and the store now holds the resolved state, so a second resolve changes nothing
         let r2 = s.resolve(&m, &ids(&["new", "old"]), 1);
@@ -698,26 +983,90 @@ mod tests {
         let mut s = Store::default();
         let m = [tiny()];
         let mut l = MonitorLayout::default();
-        l.items.insert("u:p".into(), Slot { col: 2, row: 1, dx: 0, dy: 0, at: 1 });
-        l.items.insert("u:q".into(), Slot { col: 2, row: 1, dx: 0, dy: 0, at: 2 });
-        s.layouts.entry("A".into()).or_default().insert("225x150@100".into(), l);
+        l.items.insert(
+            "u:p".into(),
+            Slot {
+                col: 2,
+                row: 1,
+                dx: 0,
+                dy: 0,
+                at: 1,
+            },
+        );
+        l.items.insert(
+            "u:q".into(),
+            Slot {
+                col: 2,
+                row: 1,
+                dx: 0,
+                dy: 0,
+                at: 2,
+            },
+        );
+        s.layouts
+            .entry("A".into())
+            .or_default()
+            .insert("225x150@100".into(), l);
         let r = s.resolve(&m, &ids(&["p", "q"]), 0);
         assert_eq!(cell(&r, "q"), (0, 0, 0));
     }
 
     #[test]
     fn with_align_off_the_same_cell_is_fine_at_different_offsets() {
-        let mut s = Store { align_to_grid: false, ..Store::default() };
+        let mut s = Store {
+            align_to_grid: false,
+            ..Store::default()
+        };
         let m = [tiny()];
         let mut l = MonitorLayout::default();
-        l.items.insert("u:p".into(), Slot { col: 1, row: 0, dx: 5, dy: 5, at: 1 });
-        l.items.insert("u:q".into(), Slot { col: 1, row: 0, dx: 30, dy: 5, at: 2 });
-        l.items.insert("u:r".into(), Slot { col: 1, row: 0, dx: 30, dy: 5, at: 3 });
-        s.layouts.entry("A".into()).or_default().insert("225x150@100".into(), l);
+        l.items.insert(
+            "u:p".into(),
+            Slot {
+                col: 1,
+                row: 0,
+                dx: 5,
+                dy: 5,
+                at: 1,
+            },
+        );
+        l.items.insert(
+            "u:q".into(),
+            Slot {
+                col: 1,
+                row: 0,
+                dx: 30,
+                dy: 5,
+                at: 2,
+            },
+        );
+        l.items.insert(
+            "u:r".into(),
+            Slot {
+                col: 1,
+                row: 0,
+                dx: 30,
+                dy: 5,
+                at: 3,
+            },
+        );
+        s.layouts
+            .entry("A".into())
+            .or_default()
+            .insert("225x150@100".into(), l);
         let r = s.resolve(&m, &ids(&["p", "q", "r"]), 0);
-        assert_eq!((r.placed[&ItemId::user("p")].dx, r.placed[&ItemId::user("q")].dx), (5, 30));
+        assert_eq!(
+            (
+                r.placed[&ItemId::user("p")].dx,
+                r.placed[&ItemId::user("q")].dx
+            ),
+            (5, 30)
+        );
         assert_eq!(cell(&r, "q"), (0, 1, 0));
-        assert_ne!(cell(&r, "r"), (0, 1, 0), "the same cell AND offset is a collision");
+        assert_ne!(
+            cell(&r, "r"),
+            (0, 1, 0),
+            "the same cell AND offset is a collision"
+        );
     }
 
     #[test]
@@ -749,7 +1098,11 @@ mod tests {
         let within = s.clone().resolve(&m, &ids(&["b", "c", "d"]), 2000);
         assert_eq!(cell(&within, "d"), (0, 1, 1));
         let after = s.resolve(&m, &ids(&["b", "c", "d"]), 1000 + REMOVED_GRACE_MS + 1);
-        assert_eq!(cell(&after, "d"), (0, 0, 0), "forgotten: the first free cell");
+        assert_eq!(
+            cell(&after, "d"),
+            (0, 0, 0),
+            "forgotten: the first free cell"
+        );
     }
 
     #[test]
@@ -776,8 +1129,20 @@ mod tests {
         assert_eq!(cell(&r, "b renamed"), (0, 0, 1));
         assert!(r.fresh.is_empty());
         // across the two folders it is a different identity: that is a move, not a rename, and the caller does not call rename
-        let r2 = s.resolve(&m, &ids_of(&[ItemId::user("a"), ItemId::public("b renamed"), ItemId::user("c")]), 2);
-        assert_eq!(r2.placed[&ItemId::public("b renamed")].cell, Cell::new(0, 1), "first free cell: the old one was just freed");
+        let r2 = s.resolve(
+            &m,
+            &ids_of(&[
+                ItemId::user("a"),
+                ItemId::public("b renamed"),
+                ItemId::user("c"),
+            ]),
+            2,
+        );
+        assert_eq!(
+            r2.placed[&ItemId::public("b renamed")].cell,
+            Cell::new(0, 1),
+            "first free cell: the old one was just freed"
+        );
     }
 
     #[test]
@@ -796,10 +1161,40 @@ mod tests {
         let mut s = Store::default();
         let big = [mon("A", 1920, 1080, 100, true, 0)]; // 25 x 14 cells
         let mut l = MonitorLayout::default();
-        l.items.insert("u:fits".into(), Slot { col: 3, row: 2, dx: 0, dy: 0, at: 1 });
-        l.items.insert("u:far-right".into(), Slot { col: 24, row: 0, dx: 0, dy: 0, at: 2 });
-        l.items.insert("u:far-down".into(), Slot { col: 0, row: 13, dx: 0, dy: 0, at: 3 });
-        s.layouts.entry("A".into()).or_default().insert("1920x1080@100".into(), l.clone());
+        l.items.insert(
+            "u:fits".into(),
+            Slot {
+                col: 3,
+                row: 2,
+                dx: 0,
+                dy: 0,
+                at: 1,
+            },
+        );
+        l.items.insert(
+            "u:far-right".into(),
+            Slot {
+                col: 24,
+                row: 0,
+                dx: 0,
+                dy: 0,
+                at: 2,
+            },
+        );
+        l.items.insert(
+            "u:far-down".into(),
+            Slot {
+                col: 0,
+                row: 13,
+                dx: 0,
+                dy: 0,
+                at: 3,
+            },
+        );
+        s.layouts
+            .entry("A".into())
+            .or_default()
+            .insert("1920x1080@100".into(), l.clone());
         let names = ids(&["fits", "far-right", "far-down", "fresh"]);
         let r = s.resolve(&big, &names, 0);
         assert!(r.inherited.is_empty());
@@ -809,13 +1204,25 @@ mod tests {
         let r2 = s.resolve(&small, &names, 1);
         assert_eq!(r2.inherited, vec![0]);
         assert_eq!(cell(&r2, "fits"), (0, 3, 2), "kept");
-        assert!(r2.fresh.contains(&ItemId::user("far-right")) && r2.fresh.contains(&ItemId::user("far-down")));
+        assert!(
+            r2.fresh.contains(&ItemId::user("far-right"))
+                && r2.fresh.contains(&ItemId::user("far-down"))
+        );
         for n in ["far-right", "far-down"] {
             let p = r2.placed[&ItemId::user(n)];
-            assert!(p.cell.col < 17 && p.cell.row < 9, "{n} is placed inside the new grid");
+            assert!(
+                p.cell.col < 17 && p.cell.row < 9,
+                "{n} is placed inside the new grid"
+            );
         }
         // the old layout is exactly as it was
-        assert_eq!(s.layouts["A"]["1920x1080@100"].items.get("u:far-right").map(|x| (x.col, x.row)), Some((24, 0)));
+        assert_eq!(
+            s.layouts["A"]["1920x1080@100"]
+                .items
+                .get("u:far-right")
+                .map(|x| (x.col, x.row)),
+            Some((24, 0))
+        );
         // back to the big resolution: every icon is at its old cell again
         let r3 = s.resolve(&big, &names, 2);
         assert_eq!(cell(&r3, "far-right"), (0, 24, 0));
@@ -827,10 +1234,26 @@ mod tests {
     #[test]
     fn the_nearest_resolution_is_the_starting_point() {
         let mut s = Store::default();
-        for (key, col) in [("1280x720@100", 1), ("3840x2160@100", 2), ("1920x1080@125", 3)] {
+        for (key, col) in [
+            ("1280x720@100", 1),
+            ("3840x2160@100", 2),
+            ("1920x1080@125", 3),
+        ] {
             let mut l = MonitorLayout::default();
-            l.items.insert("u:x".into(), Slot { col, row: 0, dx: 0, dy: 0, at: 1 });
-            s.layouts.entry("A".into()).or_default().insert(key.into(), l);
+            l.items.insert(
+                "u:x".into(),
+                Slot {
+                    col,
+                    row: 0,
+                    dx: 0,
+                    dy: 0,
+                    at: 1,
+                },
+            );
+            s.layouts
+                .entry("A".into())
+                .or_default()
+                .insert(key.into(), l);
         }
         // 1600 x 900 is nearest in pixel count to 1280 x 720 (1.44 M vs 0.92 M; 1920 x 1080 is 2.07 M, 3840 x 2160 is 8.3 M)
         let r = s.resolve(&[mon("A", 1600, 900, 100, true, 0)], &ids(&["x"]), 0);
@@ -850,13 +1273,35 @@ mod tests {
         let at100 = [mon("A", 1920, 1080, 100, true, 0)]; // 25 x 14
         let at125 = [mon("A", 1920, 1080, 125, true, 0)]; // 20 x 11
         let mut l = MonitorLayout::default();
-        l.items.insert("u:edge".into(), Slot { col: 22, row: 0, dx: 0, dy: 0, at: 1 });
-        s.layouts.entry("A".into()).or_default().insert("1920x1080@100".into(), l);
+        l.items.insert(
+            "u:edge".into(),
+            Slot {
+                col: 22,
+                row: 0,
+                dx: 0,
+                dy: 0,
+                at: 1,
+            },
+        );
+        s.layouts
+            .entry("A".into())
+            .or_default()
+            .insert("1920x1080@100".into(), l);
         let r = s.resolve(&at125, &ids(&["edge"]), 0);
         assert_eq!(r.inherited, vec![0]);
-        assert_eq!(cell(&r, "edge"), (0, 0, 0), "column 22 does not exist at 125 %");
-        assert!(s.layouts["A"].contains_key("1920x1080@125") && s.layouts["A"].contains_key("1920x1080@100"));
-        assert_eq!(s.resolve(&at100, &ids(&["edge"]), 1).placed[&ItemId::user("edge")].cell, Cell::new(22, 0));
+        assert_eq!(
+            cell(&r, "edge"),
+            (0, 0, 0),
+            "column 22 does not exist at 125 %"
+        );
+        assert!(
+            s.layouts["A"].contains_key("1920x1080@125")
+                && s.layouts["A"].contains_key("1920x1080@100")
+        );
+        assert_eq!(
+            s.resolve(&at100, &ids(&["edge"]), 1).placed[&ItemId::user("edge")].cell,
+            Cell::new(22, 0)
+        );
     }
 
     #[test]
@@ -868,7 +1313,10 @@ mod tests {
         // 6 cells on the primary (index 1), the 7th spills onto the left monitor
         for (i, n) in ["a", "b", "c", "d", "e", "f"].iter().enumerate() {
             assert_eq!(r.placed[&ItemId::user(n)].monitor, 1, "{n}");
-            assert_eq!(r.placed[&ItemId::user(n)].cell, Cell::new((i / 2) as u32, (i % 2) as u32));
+            assert_eq!(
+                r.placed[&ItemId::user(n)].cell,
+                Cell::new((i / 2) as u32, (i % 2) as u32)
+            );
         }
         assert_eq!(cell(&r, "g"), (0, 0, 0));
     }
@@ -880,8 +1328,20 @@ mod tests {
         let b = mon("B", 225, 150, 100, false, 225);
         // both connected: x on B at (2,1), y on A
         let mut l = MonitorLayout::default();
-        l.items.insert("u:x".into(), Slot { col: 2, row: 1, dx: 0, dy: 0, at: 1 });
-        s.layouts.entry("B".into()).or_default().insert("225x150@100".into(), l);
+        l.items.insert(
+            "u:x".into(),
+            Slot {
+                col: 2,
+                row: 1,
+                dx: 0,
+                dy: 0,
+                at: 1,
+            },
+        );
+        s.layouts
+            .entry("B".into())
+            .or_default()
+            .insert("225x150@100".into(), l);
         let r = s.resolve(&[a.clone(), b.clone()], &ids(&["x", "y"]), 0);
         assert_eq!(cell(&r, "x"), (1, 2, 1));
         let b_before = s.layouts["B"]["225x150@100"].clone();
@@ -889,8 +1349,15 @@ mod tests {
         let r = s.resolve(std::slice::from_ref(&a), &ids(&["x", "y"]), 1);
         assert_eq!(cell(&r, "x").0, 0);
         assert_eq!(s.layouts["B"]["225x150@100"], b_before);
-        assert!(!s.layouts["A"]["225x150@100"].items.contains_key("u:x"), "what was made up for the screen is not a claim");
-        assert!(s.layouts["A"]["225x150@100"].provisional.contains_key("u:x"));
+        assert!(
+            !s.layouts["A"]["225x150@100"].items.contains_key("u:x"),
+            "what was made up for the screen is not a claim"
+        );
+        assert!(
+            s.layouts["A"]["225x150@100"]
+                .provisional
+                .contains_key("u:x")
+        );
         // the same again: x does not move about while B is away
         let again = s.resolve(std::slice::from_ref(&a), &ids(&["x", "y"]), 2);
         assert_eq!(again.placed, r.placed);
@@ -908,14 +1375,38 @@ mod tests {
         let a = tiny();
         let b = mon("B", 225, 150, 100, false, 225);
         let mut l = MonitorLayout::default();
-        l.items.insert("u:x".into(), Slot { col: 2, row: 1, dx: 0, dy: 0, at: 1 });
-        s.layouts.entry("B".into()).or_default().insert("225x150@100".into(), l);
+        l.items.insert(
+            "u:x".into(),
+            Slot {
+                col: 2,
+                row: 1,
+                dx: 0,
+                dy: 0,
+                at: 1,
+            },
+        );
+        s.layouts
+            .entry("B".into())
+            .or_default()
+            .insert("225x150@100".into(), l);
         let mut r = s.resolve(std::slice::from_ref(&a), &ids(&["x"]), 0);
         // the user drags x to a cell of A: that is a real decision
-        s.drop_item(std::slice::from_ref(&a), &mut r, &ItemId::user("x"), 0, 150, 75).unwrap();
+        s.drop_item(
+            std::slice::from_ref(&a),
+            &mut r,
+            &ItemId::user("x"),
+            0,
+            150,
+            75,
+        )
+        .unwrap();
         assert!(s.layouts["A"]["225x150@100"].provisional.is_empty());
         let r = s.resolve(&[a, b], &ids(&["x"]), 1);
-        assert_eq!(cell(&r, "x"), (0, 2, 1), "the later claim, the user's, wins over the one on the returning monitor");
+        assert_eq!(
+            cell(&r, "x"),
+            (0, 2, 1),
+            "the later claim, the user's, wins over the one on the returning monitor"
+        );
         assert!(!s.layouts["B"]["225x150@100"].items.contains_key("u:x"));
     }
 
@@ -944,8 +1435,16 @@ mod tests {
         // one file is hidden (kept), the rest drawn; it is still hidden nine days later and then shown again: the same cell
         let drawn = ids(&["a", "b", "d"]);
         let hidden = ids(&["c"]);
-        s.resolve(&m, Listing::complete(&drawn).with_kept(&hidden), 1000 + 5 * day);
-        s.resolve(&m, Listing::complete(&drawn).with_kept(&hidden), 1000 + 9 * day);
+        s.resolve(
+            &m,
+            Listing::complete(&drawn).with_kept(&hidden),
+            1000 + 5 * day,
+        );
+        s.resolve(
+            &m,
+            Listing::complete(&drawn).with_kept(&hidden),
+            1000 + 9 * day,
+        );
         let r = s.resolve(&m, &all, 1000 + 10 * day);
         assert_eq!(r.placed, before.placed);
     }
@@ -971,7 +1470,11 @@ mod tests {
         let part = ids(&["a", "z"]);
         let r = s.resolve(&m, Listing::incomplete(&part), 5 * REMOVED_GRACE_MS);
         assert_eq!(cell(&r, "a"), (0, 0, 0));
-        assert_eq!(s.layouts["A"]["225x150@100"].items.len(), 4, "a b c and the new z");
+        assert_eq!(
+            s.layouts["A"]["225x150@100"].items.len(),
+            4,
+            "a b c and the new z"
+        );
         assert!(s.layouts["A"]["225x150@100"].items.contains_key("u:b"));
     }
 
@@ -984,17 +1487,35 @@ mod tests {
         docked.work = Rect::new(0, 0, 1920, 980); // 25 x 13 cells
         let mut l = MonitorLayout::default();
         for (n, col, row, at) in [("i0", 0, 0, 1), ("i1", 5, 5, 2), ("i2", 0, 13, 3)] {
-            l.items.insert(format!("u:{n}"), Slot { col, row, dx: 0, dy: 0, at });
+            l.items.insert(
+                format!("u:{n}"),
+                Slot {
+                    col,
+                    row,
+                    dx: 0,
+                    dy: 0,
+                    at,
+                },
+            );
         }
-        s.layouts.entry("A".into()).or_default().insert("1920x1080@100".into(), l.clone());
+        s.layouts
+            .entry("A".into())
+            .or_default()
+            .insert("1920x1080@100".into(), l.clone());
         let names = ids(&["i0", "i1", "i2"]);
-        assert_eq!(cell(&s.resolve(std::slice::from_ref(&full), &names, 0), "i2"), (0, 0, 13));
+        assert_eq!(
+            cell(&s.resolve(std::slice::from_ref(&full), &names, 0), "i2"),
+            (0, 0, 13)
+        );
 
         let r = s.resolve(std::slice::from_ref(&docked), &names, 1);
         let p = r.placed[&ItemId::user("i2")];
         assert!(p.cell.row < 13, "shown inside the smaller grid");
         assert_eq!(r.fresh, ids(&["i2"]));
-        assert_eq!(s.layouts["A"]["1920x1080@100"].items, l.items, "the claims are exactly as they were");
+        assert_eq!(
+            s.layouts["A"]["1920x1080@100"].items, l.items,
+            "the claims are exactly as they were"
+        );
         // and it stays put from pass to pass
         let r2 = s.resolve(std::slice::from_ref(&docked), &names, 2);
         assert_eq!(r2.placed, r.placed);
@@ -1021,11 +1542,17 @@ mod tests {
 
         let r = s.resolve(std::slice::from_ref(&narrow), &names, 1);
         assert_eq!((r.placed.len(), r.unplaced.len()), (2, 4));
-        assert_eq!(s.layouts["A"]["225x150@100"].items, stored, "the four that do not fit are still in the layout, at their cells");
+        assert_eq!(
+            s.layouts["A"]["225x150@100"].items, stored,
+            "the four that do not fit are still in the layout, at their cells"
+        );
 
         let r = s.resolve(std::slice::from_ref(&empty), &names, 2);
         assert_eq!((r.placed.len(), r.unplaced.len()), (0, 6));
-        assert_eq!(s.layouts["A"]["225x150@100"].items, stored, "an empty grid wipes nothing");
+        assert_eq!(
+            s.layouts["A"]["225x150@100"].items, stored,
+            "an empty grid wipes nothing"
+        );
 
         let r = s.resolve(std::slice::from_ref(&full), &names, 3);
         assert_eq!(r.placed, before.placed, "everything is back where it was");
@@ -1039,16 +1566,39 @@ mod tests {
         let mut docked = full.clone();
         docked.work = Rect::new(0, 0, 1920, 980);
         let mut l = MonitorLayout::default();
-        l.items.insert("u:i".into(), Slot { col: 0, row: 13, dx: 0, dy: 0, at: 1 });
-        s.layouts.entry("A".into()).or_default().insert("1920x1080@100".into(), l);
+        l.items.insert(
+            "u:i".into(),
+            Slot {
+                col: 0,
+                row: 13,
+                dx: 0,
+                dy: 0,
+                at: 1,
+            },
+        );
+        s.layouts
+            .entry("A".into())
+            .or_default()
+            .insert("1920x1080@100".into(), l);
         let names = ids(&["i"]);
         let mut r = s.resolve(std::slice::from_ref(&docked), &names, 0);
-        s.drop_item(std::slice::from_ref(&docked), &mut r, &ItemId::user("i"), 0, 300, 300).unwrap();
+        s.drop_item(
+            std::slice::from_ref(&docked),
+            &mut r,
+            &ItemId::user("i"),
+            0,
+            300,
+            300,
+        )
+        .unwrap();
         let l = &s.layouts["A"]["1920x1080@100"];
         assert!(l.provisional.is_empty());
         assert_eq!((l.items["u:i"].col, l.items["u:i"].row), (4, 4));
         // undocking does not move it: the user's decision is newer than the old claim
-        assert_eq!(cell(&s.resolve(std::slice::from_ref(&full), &names, 1), "i"), (0, 4, 4));
+        assert_eq!(
+            cell(&s.resolve(std::slice::from_ref(&full), &names, 1), "i"),
+            (0, 4, 4)
+        );
     }
 
     #[test]
@@ -1056,12 +1606,38 @@ mod tests {
         let mut s = Store::default();
         let m = [tiny()];
         let mut l = MonitorLayout::default();
-        l.items.insert("u:old".into(), Slot { col: 1, row: 0, dx: 0, dy: 0, at: 1 });
-        l.items.insert("u:new".into(), Slot { col: 1, row: 0, dx: 0, dy: 0, at: 2 });
-        s.layouts.entry("A".into()).or_default().insert("225x150@100".into(), l);
+        l.items.insert(
+            "u:old".into(),
+            Slot {
+                col: 1,
+                row: 0,
+                dx: 0,
+                dy: 0,
+                at: 1,
+            },
+        );
+        l.items.insert(
+            "u:new".into(),
+            Slot {
+                col: 1,
+                row: 0,
+                dx: 0,
+                dy: 0,
+                at: 2,
+            },
+        );
+        s.layouts
+            .entry("A".into())
+            .or_default()
+            .insert("225x150@100".into(), l);
         let r = s.resolve(&m, &ids(&["new", "old"]), 0);
         assert_eq!(cell(&r, "new"), (0, 1, 1));
-        assert!(s.layouts["A"]["225x150@100"].items.contains_key("u:new") && s.layouts["A"]["225x150@100"].provisional.contains_key("u:new"));
+        assert!(
+            s.layouts["A"]["225x150@100"].items.contains_key("u:new")
+                && s.layouts["A"]["225x150@100"]
+                    .provisional
+                    .contains_key("u:new")
+        );
         // the winner is deleted: the loser is back at the cell it claimed
         s.remove(&ItemId::user("old"), 5);
         let r = s.resolve(&m, &ids(&["new"]), 6);
@@ -1073,10 +1649,26 @@ mod tests {
     fn rename_delete_and_icon_size_follow_the_provisional_places_too() {
         let mut s = Store::default();
         let mut l = MonitorLayout::default();
-        l.provisional.insert("u:old".into(), Slot { col: 1, row: 1, dx: 0, dy: 0, at: 0 });
-        s.layouts.entry("A".into()).or_default().insert("225x150@100".into(), l);
+        l.provisional.insert(
+            "u:old".into(),
+            Slot {
+                col: 1,
+                row: 1,
+                dx: 0,
+                dy: 0,
+                at: 0,
+            },
+        );
+        s.layouts
+            .entry("A".into())
+            .or_default()
+            .insert("225x150@100".into(), l);
         s.rename(&ItemId::user("old"), &ItemId::user("new"));
-        assert!(s.layouts["A"]["225x150@100"].provisional.contains_key("u:new"));
+        assert!(
+            s.layouts["A"]["225x150@100"]
+                .provisional
+                .contains_key("u:new")
+        );
         s.set_icon_size(IconSize::Small); // 75 -> 64: (1,1) stays (1,1)
         let p = s.layouts["A"]["225x150@100"].provisional["u:new"];
         assert_eq!((p.col, p.row), (1, 1));
@@ -1091,23 +1683,55 @@ mod tests {
         let m = [tiny()];
         s.resolve(&m, &ids(&["a", "b"]), 0);
         let mut l = s.layouts["A"]["225x150@100"].clone();
-        l.removed.insert("u:ghost".into(), Removed { col: 2, row: 1, dx: 0, dy: 0, at: 1, gone_ms: i64::MAX });
-        s.layouts.get_mut("A").unwrap().insert("225x150@100".into(), l);
+        l.removed.insert(
+            "u:ghost".into(),
+            Removed {
+                col: 2,
+                row: 1,
+                dx: 0,
+                dy: 0,
+                at: 1,
+                gone_ms: i64::MAX,
+            },
+        );
+        s.layouts
+            .get_mut("A")
+            .unwrap()
+            .insert("225x150@100".into(), l);
         let now = 1_000_000;
         s.resolve(&m, &ids(&["a", "b"]), now);
-        assert_eq!(s.layouts["A"]["225x150@100"].removed["u:ghost"].gone_ms, now, "counted from now");
+        assert_eq!(
+            s.layouts["A"]["225x150@100"].removed["u:ghost"].gone_ms, now,
+            "counted from now"
+        );
         s.resolve(&m, &ids(&["a", "b"]), now + REMOVED_GRACE_MS + 1);
         assert!(s.layouts["A"]["225x150@100"].removed.is_empty());
         // and the extreme values do not overflow
         let mut l = s.layouts["A"]["225x150@100"].clone();
-        l.removed.insert("u:old".into(), Removed { col: 0, row: 0, dx: 0, dy: 0, at: 1, gone_ms: i64::MIN });
-        s.layouts.get_mut("A").unwrap().insert("225x150@100".into(), l);
+        l.removed.insert(
+            "u:old".into(),
+            Removed {
+                col: 0,
+                row: 0,
+                dx: 0,
+                dy: 0,
+                at: 1,
+                gone_ms: i64::MIN,
+            },
+        );
+        s.layouts
+            .get_mut("A")
+            .unwrap()
+            .insert("225x150@100".into(), l);
         s.resolve(&m, &ids(&["a", "b", "old"]), i64::MAX);
     }
 
     #[test]
     fn the_counter_saturates_instead_of_wrapping() {
-        let mut s = Store { clock: u64::MAX - 1, ..Store::default() };
+        let mut s = Store {
+            clock: u64::MAX - 1,
+            ..Store::default()
+        };
         let m = [tiny()];
         let r = s.resolve(&m, &ids(&["a", "b", "c"]), 0);
         assert_eq!(r.placed.len(), 3);
@@ -1122,7 +1746,8 @@ mod tests {
         assert!(s.import_positions(&m, &[(ItemId::user("a"), 0, Cell::new(2, 1))], false));
         // the user rearranges in the new desktop
         let mut r = s.resolve(&m, &ids(&["a"]), 0);
-        s.drop_item(&m, &mut r, &ItemId::user("a"), 0, 0, 0).unwrap();
+        s.drop_item(&m, &mut r, &ItemId::user("a"), 0, 0, 0)
+            .unwrap();
         let mine = s.clone();
         // a second import (a repeated click, a replayed first-run path) changes nothing
         assert!(!s.import_positions(&m, &[(ItemId::user("a"), 0, Cell::new(2, 1))], false));
@@ -1141,7 +1766,10 @@ mod tests {
         let before = s.layouts.clone();
         s.set_auto_arrange(true);
         let r = s.resolve(&m, &ids(&["c", "a", "b"]), 1);
-        assert_eq!((cell(&r, "c"), cell(&r, "a"), cell(&r, "b")), ((0, 0, 0), (0, 0, 1), (0, 1, 0)));
+        assert_eq!(
+            (cell(&r, "c"), cell(&r, "a"), cell(&r, "b")),
+            ((0, 0, 0), (0, 0, 1), (0, 1, 0))
+        );
         assert_eq!(s.layouts, before, "stored positions are not touched");
         // turning it off keeps what was on the screen
         s.freeze(&m, &r);
@@ -1153,10 +1781,17 @@ mod tests {
     #[test]
     fn more_items_than_cells_leave_the_rest_unplaced() {
         let mut s = Store::default();
-        let r = s.resolve(&[tiny()], &ids(&["1", "2", "3", "4", "5", "6", "7", "8"]), 0);
+        let r = s.resolve(
+            &[tiny()],
+            &ids(&["1", "2", "3", "4", "5", "6", "7", "8"]),
+            0,
+        );
         assert_eq!(r.placed.len(), 6);
         assert_eq!(r.unplaced, ids(&["7", "8"]));
-        assert!(s.resolve(&[], &ids(&["1"]), 0).unplaced.len() == 1, "no monitor, no cells");
+        assert!(
+            s.resolve(&[], &ids(&["1"]), 0).unplaced.len() == 1,
+            "no monitor, no cells"
+        );
     }
 
     #[test]
@@ -1164,9 +1799,30 @@ mod tests {
         let mut s = Store::default();
         let m = [mon("A", 1920, 1080, 100, true, 0)];
         let mut l = MonitorLayout::default();
-        l.items.insert("u:p".into(), Slot { col: 0, row: 0, dx: 0, dy: 0, at: 1 });
-        l.items.insert("u:q".into(), Slot { col: 10, row: 4, dx: 0, dy: 0, at: 2 });
-        s.layouts.entry("A".into()).or_default().insert("1920x1080@100".into(), l);
+        l.items.insert(
+            "u:p".into(),
+            Slot {
+                col: 0,
+                row: 0,
+                dx: 0,
+                dy: 0,
+                at: 1,
+            },
+        );
+        l.items.insert(
+            "u:q".into(),
+            Slot {
+                col: 10,
+                row: 4,
+                dx: 0,
+                dy: 0,
+                at: 2,
+            },
+        );
+        s.layouts
+            .entry("A".into())
+            .or_default()
+            .insert("1920x1080@100".into(), l);
         s.set_icon_size(IconSize::Large); // cell 75 -> 123
         assert_eq!(s.icon_size, 96);
         let l = &s.layouts["A"]["1920x1080@100"];
@@ -1183,9 +1839,19 @@ mod tests {
     fn the_import_writes_into_the_exact_layout_and_marks_it_done() {
         let mut s = Store::default();
         let m = [tiny()];
-        assert!(s.import_positions(&m, &[(ItemId::user("a"), 0, Cell::new(2, 1)), (ItemId::user("b"), 0, Cell::new(0, 0))], false));
+        assert!(s.import_positions(
+            &m,
+            &[
+                (ItemId::user("a"), 0, Cell::new(2, 1)),
+                (ItemId::user("b"), 0, Cell::new(0, 0))
+            ],
+            false
+        ));
         assert!(s.imported_from_explorer && s.is_dirty());
         let r = s.resolve(&m, &ids(&["a", "b", "c"]), 0);
-        assert_eq!((cell(&r, "a"), cell(&r, "b"), cell(&r, "c")), ((0, 2, 1), (0, 0, 0), (0, 0, 1)));
+        assert_eq!(
+            (cell(&r, "a"), cell(&r, "b"), cell(&r, "c")),
+            ((0, 2, 1), (0, 0, 0), (0, 0, 1))
+        );
     }
 }

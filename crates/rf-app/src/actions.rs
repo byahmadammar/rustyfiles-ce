@@ -171,8 +171,17 @@ impl Global for Bound {}
 /// in English and `"` in Russian, so after a switch of layouts the keys were bound to nothing).
 pub fn rebind(cx: &mut App) {
     let all: Vec<KeyBinding> = cx.key_bindings().borrow().bindings().cloned().collect();
-    let ours = cx.try_global::<Bound>().map(|b| b.0.clone()).filter(|r| r.end <= all.len()).unwrap_or(all.len()..all.len());
-    let others: Vec<KeyBinding> = all.into_iter().enumerate().filter(|(i, _)| !ours.contains(i)).map(|(_, b)| b).collect();
+    let ours = cx
+        .try_global::<Bound>()
+        .map(|b| b.0.clone())
+        .filter(|r| r.end <= all.len())
+        .unwrap_or(all.len()..all.len());
+    let others: Vec<KeyBinding> = all
+        .into_iter()
+        .enumerate()
+        .filter(|(i, _)| !ours.contains(i))
+        .map(|(_, b)| b)
+        .collect();
     cx.clear_key_bindings();
     let start = others.len();
     cx.bind_keys(others);
@@ -191,7 +200,11 @@ fn bind_user(cx: &mut App) {
         if crate::keymap_editor::is_cleared(&keys) {
             continue;
         }
-        let name = if action.contains("::") { action.clone() } else { format!("rustyfiles::{action}") };
+        let name = if action.contains("::") {
+            action.clone()
+        } else {
+            format!("rustyfiles::{action}")
+        };
         match cx.build_action(&name, None) {
             Ok(a) => match user_binding(&keys, a, cx) {
                 Ok(b) => bindings.push(b),
@@ -208,9 +221,19 @@ fn bind_user(cx: &mut App) {
 ///
 /// WHY (issue 1031: "I set F as the shortcut for New folder; typing F in the new folder's name creates another one"). A binding is
 /// matched before the text box is asked, and the box has no binding of its own for a letter, so the shortcut took every F typed.
-pub(crate) fn user_binding(keys: &str, action: Box<dyn Action>, cx: &App) -> Result<KeyBinding, InvalidKeystrokeError> {
+pub(crate) fn user_binding(
+    keys: &str,
+    action: Box<dyn Action>,
+    cx: &App,
+) -> Result<KeyBinding, InvalidKeystrokeError> {
     // ("Input" is the component library's context for every text box; a rule with `!` is false when it is anywhere on the focus path)
-    let outside_text = if types_text(keys) { KeyBindingContextPredicate::parse("!Input").ok().map(std::rc::Rc::new) } else { None };
+    let outside_text = if types_text(keys) {
+        KeyBindingContextPredicate::parse("!Input")
+            .ok()
+            .map(std::rc::Rc::new)
+    } else {
+        None
+    };
     KeyBinding::load(keys, action, outside_text, false, None, cx)
 }
 
@@ -218,7 +241,9 @@ pub(crate) fn user_binding(keys: &str, action: Box<dyn Action>, cx: &App) -> Res
 /// with no Ctrl, Alt or Windows key held (Shift only makes another character). Pure.
 pub(crate) fn types_text(keys: &str) -> bool {
     let mut strokes = keys.split_whitespace();
-    let (Some(stroke), None) = (strokes.next(), strokes.next()) else { return false };
+    let (Some(stroke), None) = (strokes.next(), strokes.next()) else {
+        return false;
+    };
     // ("ctrl--" and "-" end with the minus key itself)
     let (mods, key) = if stroke == "-" {
         ("", "-")
@@ -228,7 +253,10 @@ pub(crate) fn types_text(keys: &str) -> bool {
         stroke.rsplit_once('-').unwrap_or(("", stroke))
     };
     let typed = key == "space" || key.chars().count() == 1;
-    typed && mods.split('-').all(|m| m.is_empty() || m.eq_ignore_ascii_case("shift"))
+    typed
+        && mods
+            .split('-')
+            .all(|m| m.is_empty() || m.eq_ignore_ascii_case("shift"))
 }
 
 /// Binds built-in shortcuts, leaving out those of a command the user gave keys of their own in Settings: a custom shortcut
@@ -236,8 +264,12 @@ pub(crate) fn types_text(keys: &str) -> bool {
 /// the built-in one kept working, and in a nearer context such as the file list's it won over a custom one on the same keys.)
 /// A shortcut set or reset in Settings binds everything anew ([`rebind`]), so this holds at once.
 fn bind_defaults(cx: &mut App, bindings: impl IntoIterator<Item = KeyBinding>) {
-    let custom: std::collections::HashSet<String> =
-        cx.global::<crate::settings::Settings>().keybindings.values().map(|a| short_name(a).to_string()).collect();
+    let custom: std::collections::HashSet<String> = cx
+        .global::<crate::settings::Settings>()
+        .keybindings
+        .values()
+        .map(|a| short_name(a).to_string())
+        .collect();
     cx.bind_keys(without_customized(bindings, &custom));
 }
 
@@ -246,20 +278,37 @@ fn short_name(action: &str) -> &str {
     action.rsplit("::").next().unwrap_or(action)
 }
 
-fn without_customized(bindings: impl IntoIterator<Item = KeyBinding>, custom: &std::collections::HashSet<String>) -> Vec<KeyBinding> {
-    bindings.into_iter().filter(|b| !custom.contains(short_name(b.action().name()))).collect()
+fn without_customized(
+    bindings: impl IntoIterator<Item = KeyBinding>,
+    custom: &std::collections::HashSet<String>,
+) -> Vec<KeyBinding> {
+    bindings
+        .into_iter()
+        .filter(|b| !custom.contains(short_name(b.action().name())))
+        .collect()
 }
 
 /// Only the locations that render the file list may use parent Backspace.
 pub(crate) fn parent_backspace_list(location: &rf_core::Location) -> bool {
-    matches!(location, rf_core::Location::Path(_) | rf_core::Location::Search { .. } | rf_core::Location::Tag(_) | rf_core::Location::Library { .. } | rf_core::Location::Shell { .. })
+    matches!(
+        location,
+        rf_core::Location::Path(_)
+            | rf_core::Location::Search { .. }
+            | rf_core::Location::Tag(_)
+            | rf_core::Location::Library { .. }
+            | rf_core::Location::Shell { .. }
+    )
 }
 
 /// The outer FolderView focus also belongs to Settings and other non-list pages.
 /// A shortcut recorder has priority over both eligible targets.
 pub(crate) fn parent_backspace_target(
-    location: &rf_core::Location, recording: bool, filter_empty_if_focused: Option<bool>,
-    list_focused: bool, renaming: bool, query_empty: bool,
+    location: &rf_core::Location,
+    recording: bool,
+    filter_empty_if_focused: Option<bool>,
+    list_focused: bool,
+    renaming: bool,
+    query_empty: bool,
 ) -> bool {
     if recording || !parent_backspace_list(location) || renaming {
         return false;
@@ -282,7 +331,12 @@ pub(crate) enum BackspaceDecision {
 }
 
 impl ParentBackspace {
-    pub(crate) fn press(&mut self, key: &Keystroke, parent_mode: bool, empty_target: bool) -> BackspaceDecision {
+    pub(crate) fn press(
+        &mut self,
+        key: &Keystroke,
+        parent_mode: bool,
+        empty_target: bool,
+    ) -> BackspaceDecision {
         if key.key != "backspace" {
             return BackspaceDecision::Pass;
         }
@@ -292,7 +346,11 @@ impl ParentBackspace {
         if !parent_mode || !empty_target || key.modifiers.modified() {
             return BackspaceDecision::Pass;
         }
-        if was_down { BackspaceDecision::Consume } else { BackspaceDecision::Navigate }
+        if was_down {
+            BackspaceDecision::Consume
+        } else {
+            BackspaceDecision::Navigate
+        }
     }
 
     pub(crate) fn release(&mut self, key: &Keystroke) {
@@ -312,135 +370,150 @@ fn bind(cx: &mut App) {
     // Tab and Shift+Tab walk the window's panes: the address bar, the folder tree, the file list (issue 38: "TAB does not work
     // anywhere"), and in the Open / Save dialog the name box after the list, as in Windows' own dialog. In the list's own
     // context, nearer than the root's Tab; the tree's Shift+Tab goes up to the window's handler.
-    bind_defaults(cx, [
-        KeyBinding::new("tab", FocusNextPane, Some(FOLDER_CTX)),
-        KeyBinding::new("shift-tab", FocusPrevPane, Some(FOLDER_CTX)),
-        KeyBinding::new("shift-tab", FocusPrevPane, Some(TREE_CTX)),
-        KeyBinding::new("tab", FocusNextPane, Some(PICK_NAME_CTX)),
-        KeyBinding::new("shift-tab", FocusPrevPane, Some(PICK_NAME_CTX)),
-    ]);
-    bind_defaults(cx, [KeyBinding::new("tab", DialogNext, Some(DIALOG_CTX)), KeyBinding::new("shift-tab", DialogPrev, Some(DIALOG_CTX))]);
+    bind_defaults(
+        cx,
+        [
+            KeyBinding::new("tab", FocusNextPane, Some(FOLDER_CTX)),
+            KeyBinding::new("shift-tab", FocusPrevPane, Some(FOLDER_CTX)),
+            KeyBinding::new("shift-tab", FocusPrevPane, Some(TREE_CTX)),
+            KeyBinding::new("tab", FocusNextPane, Some(PICK_NAME_CTX)),
+            KeyBinding::new("shift-tab", FocusPrevPane, Some(PICK_NAME_CTX)),
+        ],
+    );
+    bind_defaults(
+        cx,
+        [
+            KeyBinding::new("tab", DialogNext, Some(DIALOG_CTX)),
+            KeyBinding::new("shift-tab", DialogPrev, Some(DIALOG_CTX)),
+        ],
+    );
     // Issue 2037: the library binds Ctrl+C and Ctrl+V in text boxes but not the old Windows chords, so those fell through
     // to the file list and copied or pasted files while the address bar, rename box or search box had the keyboard.
-    bind_defaults(cx, [
-        KeyBinding::new("ctrl-insert", gpui_kit::base::input::Copy, Some("Input")),
-        KeyBinding::new("shift-insert", gpui_kit::base::input::Paste, Some("Input")),
-    ]);
-    bind_defaults(cx, [
-        KeyBinding::new("alt-left", GoBack, None),
-        KeyBinding::new("alt-right", GoForward, None),
-        KeyBinding::new("alt-up", GoUp, None),
-        KeyBinding::new("alt-home", GoHome, None),
-        // Backspace goes back only from the list itself (issue 171: "after deleting letters rustyfiles navigates up"): a text box
-        // in the view (the rename box, the filter) passes Backspace on when its caret is at the start, and that went back
-        // Parent navigation intercepts the keystroke before actions and waits for release, so holding Backspace cannot run
-        // past the last filter character or climb several folders (PR 1248).
-        KeyBinding::new("backspace", BackspaceBack, f),
-        KeyBinding::new("f5", Refresh, None),
-        KeyBinding::new("ctrl-r", Refresh, None),
-        KeyBinding::new("enter", OpenSelected, f),
-        KeyBinding::new("down", SelectNext, f),
-        KeyBinding::new("up", SelectPrev, f),
-        KeyBinding::new("home", SelectFirst, f),
-        KeyBinding::new("end", SelectLast, f),
-        KeyBinding::new("shift-home", ExtendFirst, f),
-        KeyBinding::new("shift-end", ExtendLast, f),
-        KeyBinding::new("shift-pagedown", ExtendPageDown, f),
-        KeyBinding::new("shift-pageup", ExtendPageUp, f),
-        KeyBinding::new("ctrl-a", SelectAll, f),
-        KeyBinding::new("shift-down", ExtendNext, f),
-        KeyBinding::new("shift-up", ExtendPrev, f),
-        KeyBinding::new("pagedown", PageDown, f),
-        KeyBinding::new("pageup", PageUp, f),
-        KeyBinding::new("escape", ClearSelection, f),
-        KeyBinding::new("alt-enter", Properties, f),
-        KeyBinding::new("ctrl-c", CopyItems, f),
-        KeyBinding::new("ctrl-x", CutItems, f),
-        KeyBinding::new("ctrl-v", PasteItems, f),
-        KeyBinding::new("ctrl-shift-v", PasteIntoSelected, f),
-        // the old Windows chords, as in Explorer, Total Commander and FAR (a discussion of 2026-11-30)
-        KeyBinding::new("ctrl-insert", CopyItems, f),
-        KeyBinding::new("shift-insert", PasteItems, f),
-        KeyBinding::new("delete", DeleteItems, f),
-        KeyBinding::new("ctrl-d", DeleteItems, f),
-        // (Ctrl+D deletes, as in Explorer; a copy beside the item has its own chord, issue 161)
-        KeyBinding::new("ctrl-alt-d", DuplicateItems, f),
-        // the selection into the other pane of a split tab (issue 152; F5 and F6 are Refresh and the pane switch here)
-        KeyBinding::new("shift-f5", CopyToOtherPane, f),
-        KeyBinding::new("shift-f6", MoveToOtherPane, f),
-        KeyBinding::new("shift-delete", DeletePermanently, f),
-        KeyBinding::new("f2", RenameItem, f),
-        KeyBinding::new("f4", EditFiles, f),
-        KeyBinding::new("ctrl-shift-n", NewFolder, f),
-        KeyBinding::new("shift-f10", ShowContextMenu, f),
-        KeyBinding::new("menu", ShowContextMenu, f),
-        KeyBinding::new("ctrl-shift-c", CopyPath, f),
-        KeyBinding::new("left", SelectLeft, f),
-        KeyBinding::new("right", SelectRight, f),
-        // (the selection grows sideways in the grid, as Shift+Up / Down grow it by a row: issue 908)
-        KeyBinding::new("shift-left", ExtendLeft, f),
-        KeyBinding::new("shift-right", ExtendRight, f),
-        KeyBinding::new("ctrl-shift-1", ViewDetails, None),
-        KeyBinding::new("ctrl-shift-2", ViewGrid, None),
-        KeyBinding::new("ctrl-shift-3", ViewColumns, None),
-        KeyBinding::new("ctrl-shift-4", ViewCards, None),
-        KeyBinding::new("ctrl-shift-5", ViewList, None),
-        KeyBinding::new("ctrl-shift-6", ViewPhotos, None),
-        KeyBinding::new("ctrl-z", Undo, f),
-        KeyBinding::new("alt-p", TogglePreview, None),
-        KeyBinding::new("ctrl-b", ToggleSidebar, None),
-        KeyBinding::new("ctrl-shift-b", ToggleToolbar, None),
-        KeyBinding::new("ctrl-y", Redo, f),
-        KeyBinding::new("ctrl-shift-k", DuplicateTab, None),
-        KeyBinding::new("ctrl-alt-c", CopyPathQuoted, f),
-        KeyBinding::new("ctrl-alt-t", ToggleTheme, None),
-        KeyBinding::new("ctrl-shift-d", ToggleDualPane, None),
-        KeyBinding::new("shift-f2", ComparePanes, None),
-        KeyBinding::new("f6", SwitchPane, None),
-        KeyBinding::new("ctrl-shift-p", ToggleCommandPalette, None),
-        KeyBinding::new("ctrl-alt-shift-r", RestartApp, None),
-        KeyBinding::new("f1", ToggleCommandPalette, None),
-        KeyBinding::new("ctrl-p", SearchFolderHistory, None),
-        KeyBinding::new("ctrl-shift-a", SearchTabs, None),
-        KeyBinding::new("ctrl-g", QuickJump, None),
-        KeyBinding::new("ctrl-,", GoSettings, None),
-        KeyBinding::new("ctrl-t", NewTab, None),
-        KeyBinding::new("ctrl-n", NewWindow, None),
-        KeyBinding::new("ctrl-shift-s", AddToShelf, f),
-        KeyBinding::new("ctrl-space", ToggleSelection, f),
-        // every group folded, or every group open again (issue 181)
-        KeyBinding::new("ctrl-shift-g", ToggleAllGroups, f),
-        KeyBinding::new("f11", ToggleFullscreen, None),
-        KeyBinding::new("ctrl-=", ZoomIn, f),
-        KeyBinding::new("ctrl-+", ZoomIn, f),
-        KeyBinding::new("ctrl--", ZoomOut, f),
-        KeyBinding::new("ctrl-w", CloseTab, None),
-        KeyBinding::new("ctrl-shift-w", CloseActivePane, None),
-        KeyBinding::new("ctrl-alt-enter", OpenInNewWindow, f),
-        KeyBinding::new("ctrl-tab", NextTab, None),
-        KeyBinding::new("ctrl-shift-tab", PrevTab, None),
-        // as in browsers (discussion 916: "CTRL+PAGE_UP ... CTRL+PAGE_DOWN ... exactly like the behavior we can see on browser tabs")
-        KeyBinding::new("ctrl-pagedown", NextTab, None),
-        KeyBinding::new("ctrl-pageup", PrevTab, None),
-        KeyBinding::new("ctrl-shift-t", ReopenClosedTab, None),
-        KeyBinding::new("ctrl-1", SelectTab1, None),
-        KeyBinding::new("ctrl-2", SelectTab2, None),
-        KeyBinding::new("ctrl-3", SelectTab3, None),
-        KeyBinding::new("ctrl-4", SelectTab4, None),
-        KeyBinding::new("ctrl-5", SelectTab5, None),
-        KeyBinding::new("ctrl-6", SelectTab6, None),
-        KeyBinding::new("ctrl-7", SelectTab7, None),
-        KeyBinding::new("ctrl-8", SelectTab8, None),
-        KeyBinding::new("ctrl-9", SelectTab9, None),
-        KeyBinding::new("ctrl-l", FocusAddress, None),
-        KeyBinding::new("alt-d", FocusAddress, None),
-        KeyBinding::new("ctrl-f", FocusSearch, None),
-        KeyBinding::new("ctrl-e", FocusSearch, None),
-        // the "Filter by" strip, which could only be opened with the mouse before
-        KeyBinding::new("ctrl-shift-f", ToggleFilter, None),
-        KeyBinding::new("ctrl-h", ToggleHidden, None),
-        KeyBinding::new("ctrl-shift-`", OpenTerminal, None),
-    ]);
+    bind_defaults(
+        cx,
+        [
+            KeyBinding::new("ctrl-insert", gpui_kit::base::input::Copy, Some("Input")),
+            KeyBinding::new("shift-insert", gpui_kit::base::input::Paste, Some("Input")),
+        ],
+    );
+    bind_defaults(
+        cx,
+        [
+            KeyBinding::new("alt-left", GoBack, None),
+            KeyBinding::new("alt-right", GoForward, None),
+            KeyBinding::new("alt-up", GoUp, None),
+            KeyBinding::new("alt-home", GoHome, None),
+            // Backspace goes back only from the list itself (issue 171: "after deleting letters rustyfiles navigates up"): a text box
+            // in the view (the rename box, the filter) passes Backspace on when its caret is at the start, and that went back
+            // Parent navigation intercepts the keystroke before actions and waits for release, so holding Backspace cannot run
+            // past the last filter character or climb several folders (PR 1248).
+            KeyBinding::new("backspace", BackspaceBack, f),
+            KeyBinding::new("f5", Refresh, None),
+            KeyBinding::new("ctrl-r", Refresh, None),
+            KeyBinding::new("enter", OpenSelected, f),
+            KeyBinding::new("down", SelectNext, f),
+            KeyBinding::new("up", SelectPrev, f),
+            KeyBinding::new("home", SelectFirst, f),
+            KeyBinding::new("end", SelectLast, f),
+            KeyBinding::new("shift-home", ExtendFirst, f),
+            KeyBinding::new("shift-end", ExtendLast, f),
+            KeyBinding::new("shift-pagedown", ExtendPageDown, f),
+            KeyBinding::new("shift-pageup", ExtendPageUp, f),
+            KeyBinding::new("ctrl-a", SelectAll, f),
+            KeyBinding::new("shift-down", ExtendNext, f),
+            KeyBinding::new("shift-up", ExtendPrev, f),
+            KeyBinding::new("pagedown", PageDown, f),
+            KeyBinding::new("pageup", PageUp, f),
+            KeyBinding::new("escape", ClearSelection, f),
+            KeyBinding::new("alt-enter", Properties, f),
+            KeyBinding::new("ctrl-c", CopyItems, f),
+            KeyBinding::new("ctrl-x", CutItems, f),
+            KeyBinding::new("ctrl-v", PasteItems, f),
+            KeyBinding::new("ctrl-shift-v", PasteIntoSelected, f),
+            // the old Windows chords, as in Explorer, Total Commander and FAR (a discussion of 2026-11-30)
+            KeyBinding::new("ctrl-insert", CopyItems, f),
+            KeyBinding::new("shift-insert", PasteItems, f),
+            KeyBinding::new("delete", DeleteItems, f),
+            KeyBinding::new("ctrl-d", DeleteItems, f),
+            // (Ctrl+D deletes, as in Explorer; a copy beside the item has its own chord, issue 161)
+            KeyBinding::new("ctrl-alt-d", DuplicateItems, f),
+            // the selection into the other pane of a split tab (issue 152; F5 and F6 are Refresh and the pane switch here)
+            KeyBinding::new("shift-f5", CopyToOtherPane, f),
+            KeyBinding::new("shift-f6", MoveToOtherPane, f),
+            KeyBinding::new("shift-delete", DeletePermanently, f),
+            KeyBinding::new("f2", RenameItem, f),
+            KeyBinding::new("f4", EditFiles, f),
+            KeyBinding::new("ctrl-shift-n", NewFolder, f),
+            KeyBinding::new("shift-f10", ShowContextMenu, f),
+            KeyBinding::new("menu", ShowContextMenu, f),
+            KeyBinding::new("ctrl-shift-c", CopyPath, f),
+            KeyBinding::new("left", SelectLeft, f),
+            KeyBinding::new("right", SelectRight, f),
+            // (the selection grows sideways in the grid, as Shift+Up / Down grow it by a row: issue 908)
+            KeyBinding::new("shift-left", ExtendLeft, f),
+            KeyBinding::new("shift-right", ExtendRight, f),
+            KeyBinding::new("ctrl-shift-1", ViewDetails, None),
+            KeyBinding::new("ctrl-shift-2", ViewGrid, None),
+            KeyBinding::new("ctrl-shift-3", ViewColumns, None),
+            KeyBinding::new("ctrl-shift-4", ViewCards, None),
+            KeyBinding::new("ctrl-shift-5", ViewList, None),
+            KeyBinding::new("ctrl-shift-6", ViewPhotos, None),
+            KeyBinding::new("ctrl-z", Undo, f),
+            KeyBinding::new("alt-p", TogglePreview, None),
+            KeyBinding::new("ctrl-b", ToggleSidebar, None),
+            KeyBinding::new("ctrl-shift-b", ToggleToolbar, None),
+            KeyBinding::new("ctrl-y", Redo, f),
+            KeyBinding::new("ctrl-shift-k", DuplicateTab, None),
+            KeyBinding::new("ctrl-alt-c", CopyPathQuoted, f),
+            KeyBinding::new("ctrl-alt-t", ToggleTheme, None),
+            KeyBinding::new("ctrl-shift-d", ToggleDualPane, None),
+            KeyBinding::new("shift-f2", ComparePanes, None),
+            KeyBinding::new("f6", SwitchPane, None),
+            KeyBinding::new("ctrl-shift-p", ToggleCommandPalette, None),
+            KeyBinding::new("ctrl-alt-shift-r", RestartApp, None),
+            KeyBinding::new("f1", ToggleCommandPalette, None),
+            KeyBinding::new("ctrl-p", SearchFolderHistory, None),
+            KeyBinding::new("ctrl-shift-a", SearchTabs, None),
+            KeyBinding::new("ctrl-g", QuickJump, None),
+            KeyBinding::new("ctrl-,", GoSettings, None),
+            KeyBinding::new("ctrl-t", NewTab, None),
+            KeyBinding::new("ctrl-n", NewWindow, None),
+            KeyBinding::new("ctrl-shift-s", AddToShelf, f),
+            KeyBinding::new("ctrl-space", ToggleSelection, f),
+            // every group folded, or every group open again (issue 181)
+            KeyBinding::new("ctrl-shift-g", ToggleAllGroups, f),
+            KeyBinding::new("f11", ToggleFullscreen, None),
+            KeyBinding::new("ctrl-=", ZoomIn, f),
+            KeyBinding::new("ctrl-+", ZoomIn, f),
+            KeyBinding::new("ctrl--", ZoomOut, f),
+            KeyBinding::new("ctrl-w", CloseTab, None),
+            KeyBinding::new("ctrl-shift-w", CloseActivePane, None),
+            KeyBinding::new("ctrl-alt-enter", OpenInNewWindow, f),
+            KeyBinding::new("ctrl-tab", NextTab, None),
+            KeyBinding::new("ctrl-shift-tab", PrevTab, None),
+            // as in browsers (discussion 916: "CTRL+PAGE_UP ... CTRL+PAGE_DOWN ... exactly like the behavior we can see on browser tabs")
+            KeyBinding::new("ctrl-pagedown", NextTab, None),
+            KeyBinding::new("ctrl-pageup", PrevTab, None),
+            KeyBinding::new("ctrl-shift-t", ReopenClosedTab, None),
+            KeyBinding::new("ctrl-1", SelectTab1, None),
+            KeyBinding::new("ctrl-2", SelectTab2, None),
+            KeyBinding::new("ctrl-3", SelectTab3, None),
+            KeyBinding::new("ctrl-4", SelectTab4, None),
+            KeyBinding::new("ctrl-5", SelectTab5, None),
+            KeyBinding::new("ctrl-6", SelectTab6, None),
+            KeyBinding::new("ctrl-7", SelectTab7, None),
+            KeyBinding::new("ctrl-8", SelectTab8, None),
+            KeyBinding::new("ctrl-9", SelectTab9, None),
+            KeyBinding::new("ctrl-l", FocusAddress, None),
+            KeyBinding::new("alt-d", FocusAddress, None),
+            KeyBinding::new("ctrl-f", FocusSearch, None),
+            KeyBinding::new("ctrl-e", FocusSearch, None),
+            // the "Filter by" strip, which could only be opened with the mouse before
+            KeyBinding::new("ctrl-shift-f", ToggleFilter, None),
+            KeyBinding::new("ctrl-h", ToggleHidden, None),
+            KeyBinding::new("ctrl-shift-`", OpenTerminal, None),
+        ],
+    );
     bind_layout_shifted(cx);
 }
 
@@ -466,7 +539,9 @@ fn bind_layout_shifted(cx: &mut App) {
     let mut bindings = Vec::new();
     let mut forms = Vec::new();
     for (vk, action) in wanted {
-        let Some(ch) = rf_win::keys::shifted_char(vk) else { continue };
+        let Some(ch) = rf_win::keys::shifted_char(vk) else {
+            continue;
+        };
         // AZERTY: Shift+& gives "1"; binding ctrl-1 would steal a plain ctrl+digit shortcut
         if ch.chars().any(|c| c.is_alphanumeric()) {
             continue;
@@ -496,9 +571,12 @@ fn bind_layout_shifted(cx: &mut App) {
 #[cfg(test)]
 mod tests {
     // (not `super::*`: gpui's `test` macro would take the place of `#[test]`)
-    use super::{BackspaceDecision, DuplicateItems, FOLDER_CTX, NewTab, ParentBackspace, ZoomIn, parent_backspace_target, short_name, types_text, without_customized};
-    use rf_core::Location;
+    use super::{
+        BackspaceDecision, DuplicateItems, FOLDER_CTX, NewTab, ParentBackspace, ZoomIn,
+        parent_backspace_target, short_name, types_text, without_customized,
+    };
     use gpui_kit::{KeyBinding, Keystroke, OperatingSystem};
+    use rf_core::Location;
 
     fn key(keys: &str) -> Keystroke {
         Keystroke::parse_with_os(keys, OperatingSystem::Windows).unwrap()
@@ -508,28 +586,55 @@ mod tests {
     fn parent_backspace_navigates_once_until_release() {
         let mut state = ParentBackspace::default();
         let backspace = key("backspace");
-        assert_eq!(state.press(&backspace, true, true), BackspaceDecision::Navigate);
+        assert_eq!(
+            state.press(&backspace, true, true),
+            BackspaceDecision::Navigate
+        );
         // Simulate repeat events, even if dispatch no longer carries the held-key flag.
         for _ in 0..5 {
-            assert_eq!(state.press(&backspace, true, true), BackspaceDecision::Consume);
+            assert_eq!(
+                state.press(&backspace, true, true),
+                BackspaceDecision::Consume
+            );
         }
         state.release(&key("a"));
-        assert_eq!(state.press(&backspace, true, true), BackspaceDecision::Consume);
+        assert_eq!(
+            state.press(&backspace, true, true),
+            BackspaceDecision::Consume
+        );
         state.release(&backspace);
-        assert_eq!(state.press(&backspace, true, true), BackspaceDecision::Navigate);
+        assert_eq!(
+            state.press(&backspace, true, true),
+            BackspaceDecision::Navigate
+        );
     }
 
     #[test]
     fn clearing_the_filter_does_not_navigate_until_a_new_press() {
         let mut state = ParentBackspace::default();
         let backspace = key("backspace");
-        assert_eq!(state.press(&backspace, true, false), BackspaceDecision::Pass);
-        assert_eq!(state.press(&backspace, true, false), BackspaceDecision::Pass);
+        assert_eq!(
+            state.press(&backspace, true, false),
+            BackspaceDecision::Pass
+        );
+        assert_eq!(
+            state.press(&backspace, true, false),
+            BackspaceDecision::Pass
+        );
         // The same press is still held after the final character was deleted.
-        assert_eq!(state.press(&backspace, true, true), BackspaceDecision::Consume);
+        assert_eq!(
+            state.press(&backspace, true, true),
+            BackspaceDecision::Consume
+        );
         state.release(&backspace);
-        assert_eq!(state.press(&backspace, true, true), BackspaceDecision::Navigate);
-        assert_eq!(state.press(&backspace, true, true), BackspaceDecision::Consume);
+        assert_eq!(
+            state.press(&backspace, true, true),
+            BackspaceDecision::Navigate
+        );
+        assert_eq!(
+            state.press(&backspace, true, true),
+            BackspaceDecision::Consume
+        );
     }
 
     #[test]
@@ -537,20 +642,35 @@ mod tests {
         let mut state = ParentBackspace::default();
         let backspace = key("backspace");
         for _ in 0..3 {
-            assert_eq!(state.press(&backspace, false, true), BackspaceDecision::Pass);
+            assert_eq!(
+                state.press(&backspace, false, true),
+                BackspaceDecision::Pass
+            );
         }
         state.release(&backspace);
-        assert_eq!(state.press(&backspace, true, false), BackspaceDecision::Pass);
-        assert_eq!(state.press(&backspace, true, true), BackspaceDecision::Consume);
+        assert_eq!(
+            state.press(&backspace, true, false),
+            BackspaceDecision::Pass
+        );
+        assert_eq!(
+            state.press(&backspace, true, true),
+            BackspaceDecision::Consume
+        );
         state.release(&backspace);
         for keys in ["shift-backspace", "ctrl-backspace", "alt-left", "alt-up"] {
             let k = key(keys);
             assert_eq!(state.press(&k, true, true), BackspaceDecision::Pass);
             state.release(&k);
         }
-        assert_eq!(state.press(&backspace, true, true), BackspaceDecision::Navigate);
+        assert_eq!(
+            state.press(&backspace, true, true),
+            BackspaceDecision::Navigate
+        );
         state.reset(); // a window can lose the corresponding key-up when deactivated
-        assert_eq!(state.press(&backspace, true, true), BackspaceDecision::Navigate);
+        assert_eq!(
+            state.press(&backspace, true, true),
+            BackspaceDecision::Navigate
+        );
     }
 
     #[test]
@@ -561,18 +681,32 @@ mod tests {
         for filter in [None, Some(true)] {
             let target = parent_backspace_target(&folder, true, filter, true, false, true);
             assert!(!target);
-            assert_eq!(state.press(&backspace, true, target), BackspaceDecision::Pass);
+            assert_eq!(
+                state.press(&backspace, true, target),
+                BackspaceDecision::Pass
+            );
             state.release(&backspace);
         }
         let target = parent_backspace_target(&folder, false, None, true, false, true);
-        assert_eq!(state.press(&backspace, true, target), BackspaceDecision::Navigate);
+        assert_eq!(
+            state.press(&backspace, true, target),
+            BackspaceDecision::Navigate
+        );
     }
 
     #[test]
     fn parent_backspace_excludes_settings_and_other_non_list_pages() {
-        for page in [Location::Settings, Location::Home, Location::Downloads, Location::RecycleBin, Location::DiskUsage("C:\\test".into())] {
+        for page in [
+            Location::Settings,
+            Location::Home,
+            Location::Downloads,
+            Location::RecycleBin,
+            Location::DiskUsage("C:\\test".into()),
+        ] {
             for filter in [None, Some(true)] {
-                assert!(!parent_backspace_target(&page, false, filter, true, false, true));
+                assert!(!parent_backspace_target(
+                    &page, false, filter, true, false, true
+                ));
             }
         }
     }
@@ -580,12 +714,34 @@ mod tests {
     #[test]
     fn parent_backspace_only_uses_exact_list_or_empty_filter_focus() {
         let folder = Location::Path("C:\\test".into());
-        assert!(parent_backspace_target(&folder, false, None, true, false, true));
-        assert!(parent_backspace_target(&folder, false, Some(true), false, false, true));
-        assert!(!parent_backspace_target(&folder, false, Some(false), true, false, true));
-        assert!(!parent_backspace_target(&folder, false, None, false, false, true));
-        assert!(!parent_backspace_target(&folder, false, None, true, true, true));
-        assert!(!parent_backspace_target(&folder, false, None, true, false, false));
+        assert!(parent_backspace_target(
+            &folder, false, None, true, false, true
+        ));
+        assert!(parent_backspace_target(
+            &folder,
+            false,
+            Some(true),
+            false,
+            false,
+            true
+        ));
+        assert!(!parent_backspace_target(
+            &folder,
+            false,
+            Some(false),
+            true,
+            false,
+            true
+        ));
+        assert!(!parent_backspace_target(
+            &folder, false, None, false, false, true
+        ));
+        assert!(!parent_backspace_target(
+            &folder, false, None, true, true, true
+        ));
+        assert!(!parent_backspace_target(
+            &folder, false, None, true, false, false
+        ));
     }
 
     #[test]
@@ -598,21 +754,55 @@ mod tests {
                 KeyBinding::new("ctrl-t", NewTab, None),
             ]
         };
-        let names = |b: Vec<KeyBinding>| b.iter().map(|b| short_name(b.action().name()).to_string()).collect::<Vec<_>>();
+        let names = |b: Vec<KeyBinding>| {
+            b.iter()
+                .map(|b| short_name(b.action().name()).to_string())
+                .collect::<Vec<_>>()
+        };
         // nothing customized: every built-in binding stays
         assert_eq!(without_customized(defaults(), &Default::default()).len(), 4);
         // settings.toml may name the action with or without its namespace; all of its built-in keys go
-        let custom = ["DuplicateItems".to_string(), short_name("rustyfiles::ZoomIn").to_string()].into_iter().collect();
+        let custom = [
+            "DuplicateItems".to_string(),
+            short_name("rustyfiles::ZoomIn").to_string(),
+        ]
+        .into_iter()
+        .collect();
         assert_eq!(names(without_customized(defaults(), &custom)), ["NewTab"]);
     }
 
     #[test]
     fn a_shortcut_that_types_a_character_is_known_from_one_that_does_not() {
         // (issue 1031: F as the shortcut for a new folder)
-        for keys in ["f", "F", "shift-f", "1", "-", "shift--", "/", "space", "shift-space", "ğ"] {
+        for keys in [
+            "f",
+            "F",
+            "shift-f",
+            "1",
+            "-",
+            "shift--",
+            "/",
+            "space",
+            "shift-space",
+            "ğ",
+        ] {
             assert!(types_text(keys), "{keys}");
         }
-        for keys in ["ctrl-f", "alt-f", "ctrl-shift-n", "win-e", "ctrl--", "f2", "f12", "delete", "enter", "shift-f10", "ctrl-k ctrl-f", "g g", ""] {
+        for keys in [
+            "ctrl-f",
+            "alt-f",
+            "ctrl-shift-n",
+            "win-e",
+            "ctrl--",
+            "f2",
+            "f12",
+            "delete",
+            "enter",
+            "shift-f10",
+            "ctrl-k ctrl-f",
+            "g g",
+            "",
+        ] {
             assert!(!types_text(keys), "{keys}");
         }
     }

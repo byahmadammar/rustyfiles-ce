@@ -28,7 +28,10 @@ pub struct TrustStore {
 impl TrustStore {
     pub fn load(dir: &Path) -> TrustStore {
         let path = dir.join(FILE);
-        let devices = std::fs::read(&path).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+        let devices = std::fs::read(&path)
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default();
         TrustStore { path, devices }
     }
 
@@ -54,7 +57,9 @@ impl TrustStore {
 
     /// Keeps the speed seen with a trusted device. Nothing for a device that is not trusted.
     pub fn set_speed(&mut self, id: &str, bps: u64, measured: bool) -> std::io::Result<()> {
-        let Some(d) = self.devices.iter_mut().find(|d| d.id == id) else { return Ok(()) };
+        let Some(d) = self.devices.iter_mut().find(|d| d.id == id) else {
+            return Ok(());
+        };
         d.speed_bps = bps;
         d.speed_measured = measured;
         self.save()
@@ -75,7 +80,10 @@ impl TrustStore {
             std::fs::create_dir_all(dir)?;
         }
         let tmp = self.path.with_extension("json.tmp");
-        std::fs::write(&tmp, serde_json::to_vec_pretty(&self.devices).unwrap_or_default())?;
+        std::fs::write(
+            &tmp,
+            serde_json::to_vec_pretty(&self.devices).unwrap_or_default(),
+        )?;
         std::fs::rename(&tmp, &self.path)
     }
 }
@@ -88,7 +96,13 @@ mod tests {
     fn trusted_devices_are_kept_and_forgotten() {
         let dir = tempfile::tempdir().unwrap();
         let mut s = TrustStore::load(dir.path());
-        s.add(TrustedDevice { id: "a1".into(), name: "Desk".into(), fingerprint: "ff".into(), ..Default::default() }).unwrap();
+        s.add(TrustedDevice {
+            id: "a1".into(),
+            name: "Desk".into(),
+            fingerprint: "ff".into(),
+            ..Default::default()
+        })
+        .unwrap();
         let s2 = TrustStore::load(dir.path());
         assert!(s2.trusts("ff") && s2.is_trusted_id("a1"));
         assert!(s.remove("a1").unwrap());

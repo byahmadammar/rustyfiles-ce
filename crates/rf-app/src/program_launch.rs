@@ -23,8 +23,11 @@ pub(crate) fn split_arguments(text: &str) -> anyhow::Result<Vec<OsString>> {
         if argv.is_null() {
             return Err(std::io::Error::last_os_error().into());
         }
-        let args = std::slice::from_raw_parts(argv, count as usize).iter().skip(1)
-            .map(|p| OsString::from_wide(p.as_wide())).collect();
+        let args = std::slice::from_raw_parts(argv, count as usize)
+            .iter()
+            .skip(1)
+            .map(|p| OsString::from_wide(p.as_wide()))
+            .collect();
         let _ = LocalFree(Some(HLOCAL(argv.cast())));
         Ok(args)
     }
@@ -52,7 +55,11 @@ fn quoted_for_cmd(path: &OsStr) -> OsString {
 }
 
 pub(crate) fn accepts_program(path: &Path) -> bool {
-    path.extension().is_some_and(|e| ["exe", "com", "bat", "cmd", "lnk"].iter().any(|ext| e.eq_ignore_ascii_case(ext)))
+    path.extension().is_some_and(|e| {
+        ["exe", "com", "bat", "cmd", "lnk"]
+            .iter()
+            .any(|ext| e.eq_ignore_ascii_case(ext))
+    })
 }
 
 /// Whether files dropped on `path` go to its type's drop handler, as Explorer gives them (a Python script runs with them, a zip takes
@@ -63,8 +70,13 @@ pub(crate) fn takes_drops(path: &Path) -> bool {
     use std::sync::{Mutex, OnceLock};
     use std::time::{Duration, Instant};
     static SEEN: OnceLock<Mutex<HashMap<String, (bool, Instant)>>> = OnceLock::new();
-    let Some(ext) = path.extension().map(|e| e.to_string_lossy().to_lowercase()) else { return false };
-    let mut seen = SEEN.get_or_init(Default::default).lock().unwrap_or_else(|p| p.into_inner());
+    let Some(ext) = path.extension().map(|e| e.to_string_lossy().to_lowercase()) else {
+        return false;
+    };
+    let mut seen = SEEN
+        .get_or_init(Default::default)
+        .lock()
+        .unwrap_or_else(|p| p.into_inner());
     if let Some(&(yes, at)) = seen.get(&ext)
         && at.elapsed() < Duration::from_secs(60)
     {
@@ -77,31 +89,51 @@ pub(crate) fn takes_drops(path: &Path) -> bool {
 
 /// Starts an executable or a batch script, or returns the directory a shortcut points to.
 /// Run off the UI thread. Paths are passed as individual arguments.
-pub(crate) fn launch(program: PathBuf, arguments: Vec<Arg>, folder: Option<PathBuf>) -> anyhow::Result<Option<PathBuf>> {
+pub(crate) fn launch(
+    program: PathBuf,
+    arguments: Vec<Arg>,
+    folder: Option<PathBuf>,
+) -> anyhow::Result<Option<PathBuf>> {
     use std::os::windows::process::CommandExt as _;
     let uses_paths = arguments.iter().any(|a| matches!(a, Arg::Path(_)));
-    let (exe, existing, working_dir) = if program.extension().is_some_and(|e| e.eq_ignore_ascii_case("lnk")) {
+    let (exe, existing, working_dir) = if program
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("lnk"))
+    {
         let shortcut = rf_win::shortcut::resolve(&program)?;
         if shortcut.target.is_dir() {
             return Ok(Some(shortcut.target));
         }
-        (shortcut.target, split_arguments(&shortcut.args)?, Some(shortcut.working_dir))
+        (
+            shortcut.target,
+            split_arguments(&shortcut.args)?,
+            Some(shortcut.working_dir),
+        )
     } else {
         (program, Vec::new(), None)
     };
-    anyhow::ensure!(exe.is_absolute() && accepts_program(&exe) && rf_win::runfind::is_program_file(&exe),
-        "{}", tx("Program bulunamadı.", "Program not found."));
+    anyhow::ensure!(
+        exe.is_absolute() && accepts_program(&exe) && rf_win::runfind::is_program_file(&exe),
+        "{}",
+        tx("Program bulunamadı.", "Program not found.")
+    );
     // Command can quote paths for an executable or a batch file. Explicit shell command
     // evaluation has its own syntax and must not interpret characters from filenames: cmd gets
     // the paths in double quotes, and a path with a character that would reach cmd's parsing
     // even there is refused.
-    let to_cmd = exe.file_stem().is_some_and(|s| s.eq_ignore_ascii_case("cmd"));
+    let to_cmd = exe
+        .file_stem()
+        .is_some_and(|s| s.eq_ignore_ascii_case("cmd"));
     if uses_paths && to_cmd {
         anyhow::ensure!(
             !arguments.iter().any(|a| matches!(a, Arg::Path(p) if p.to_string_lossy().contains(['&', '|', '<', '>', '^', '%', '!', '"', '\r', '\n']))),
             "{}", tx("Bu bağımsız değişkenleri doğrudan bir .bat veya .cmd dosyasına verin.", "Pass these arguments directly to a .bat or .cmd file."));
     }
-    if uses_paths && exe.file_stem().is_some_and(|s| s.eq_ignore_ascii_case("powershell") || s.eq_ignore_ascii_case("pwsh")) {
+    if uses_paths
+        && exe
+            .file_stem()
+            .is_some_and(|s| s.eq_ignore_ascii_case("powershell") || s.eq_ignore_ascii_case("pwsh"))
+    {
         let all: Vec<String> = existing
             .iter()
             .cloned()
@@ -110,7 +142,14 @@ pub(crate) fn launch(program: PathBuf, arguments: Vec<Arg>, folder: Option<PathB
             }))
             .map(|a| a.to_string_lossy().into_owned())
             .collect();
-        anyhow::ensure!(powershell_runs_a_file(&all), "{}", tx("Dosya yollarını geçirmek için PowerShell -File kullanın.", "Use PowerShell -File to pass file paths."));
+        anyhow::ensure!(
+            powershell_runs_a_file(&all),
+            "{}",
+            tx(
+                "Dosya yollarını geçirmek için PowerShell -File kullanın.",
+                "Use PowerShell -File to pass file paths."
+            )
+        );
     }
     let mut command = std::process::Command::new(&exe);
     command.args(existing);
@@ -124,7 +163,11 @@ pub(crate) fn launch(program: PathBuf, arguments: Vec<Arg>, folder: Option<PathB
             }
         }
     }
-    if let Some(dir) = working_dir.filter(|p| p.is_dir()).or(folder).or_else(|| exe.parent().map(Path::to_path_buf)) {
+    if let Some(dir) = working_dir
+        .filter(|p| p.is_dir())
+        .or(folder)
+        .or_else(|| exe.parent().map(Path::to_path_buf))
+    {
         command.current_dir(dir);
     }
     command.spawn()?;
@@ -141,11 +184,20 @@ pub(crate) fn powershell_runs_a_file(args: &[String]) -> bool {
         let t = a.trim_start_matches(['-', '/', '\u{2013}', '\u{2014}', '\u{2015}']);
         (t.len() < a.len() && !t.is_empty()).then(|| t.to_ascii_lowercase())
     };
-    let is = |name: &str, full: &str, shortest: usize| name.len() >= shortest && full.starts_with(name);
+    let is =
+        |name: &str, full: &str, shortest: usize| name.len() >= shortest && full.starts_with(name);
     // switches that take a value (the next argument)
     let takes_value = |n: &str| {
-        is(n, "executionpolicy", 2) || n == "ep" || is(n, "windowstyle", 1) || is(n, "workingdirectory", 2) || n == "wd" || is(n, "configurationname", 4)
-            || is(n, "inputformat", 2) || is(n, "outputformat", 2) || is(n, "settingsfile", 2) || is(n, "version", 1)
+        is(n, "executionpolicy", 2)
+            || n == "ep"
+            || is(n, "windowstyle", 1)
+            || is(n, "workingdirectory", 2)
+            || n == "wd"
+            || is(n, "configurationname", 4)
+            || is(n, "inputformat", 2)
+            || is(n, "outputformat", 2)
+            || is(n, "settingsfile", 2)
+            || is(n, "version", 1)
     };
     let mut value_next = false;
     for a in args {
@@ -171,7 +223,12 @@ pub(crate) fn powershell_runs_a_file(args: &[String]) -> bool {
 }
 
 pub(crate) fn launch_error(error: anyhow::Error, window: &mut Window, cx: &mut App) {
-    crate::prompt::notice(tx("Program başlatılamadı", "Could not start the program"), error.to_string(), window, cx);
+    crate::prompt::notice(
+        tx("Program başlatılamadı", "Could not start the program"),
+        error.to_string(),
+        window,
+        cx,
+    );
 }
 
 #[cfg(test)]
@@ -180,11 +237,23 @@ mod tests {
 
     #[test]
     fn powershell_takes_paths_only_after_file() {
-        let ok = |v: &[&str]| super::powershell_runs_a_file(&v.iter().map(|s| s.to_string()).collect::<Vec<_>>());
-        assert!(ok(&["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "C:/s.ps1", "$(calc).txt"]));
+        let ok = |v: &[&str]| {
+            super::powershell_runs_a_file(&v.iter().map(|s| s.to_string()).collect::<Vec<_>>())
+        };
+        assert!(ok(&[
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+            "C:/s.ps1",
+            "$(calc).txt"
+        ]));
         assert!(ok(&["-f", "C:/s.ps1", "x"]));
         assert!(ok(&["/File", "C:/s.ps1"]));
-        assert!(!ok(&["C:/x/$(calc).txt"]), "a plain argument is a command to Windows PowerShell");
+        assert!(
+            !ok(&["C:/x/$(calc).txt"]),
+            "a plain argument is a command to Windows PowerShell"
+        );
         assert!(!ok(&["-Command", "Get-Item", "x"]));
         assert!(!ok(&["/c", "x"]));
         assert!(!ok(&["\u{2013}c", "x"]), "another dash");
@@ -203,9 +272,17 @@ mod tests {
         let input = dir.join("a (bc).txt");
         let output = dir.join("out (1).txt");
         std::fs::write(&input, "paren data").unwrap();
-        let cmd = std::path::PathBuf::from(std::env::var("ComSpec").unwrap_or_else(|_| r"C:\Windows\System32\cmd.exe".into()));
+        let cmd = std::path::PathBuf::from(
+            std::env::var("ComSpec").unwrap_or_else(|_| r"C:\Windows\System32\cmd.exe".into()),
+        );
         let text = |s: &str| Arg::Text(s.into());
-        let args = vec![text("/c"), text("copy"), text("/Y"), Arg::Path(input.clone().into_os_string()), Arg::Path(output.clone().into_os_string())];
+        let args = vec![
+            text("/c"),
+            text("copy"),
+            text("/Y"),
+            Arg::Path(input.clone().into_os_string()),
+            Arg::Path(output.clone().into_os_string()),
+        ];
         assert_eq!(launch(cmd.clone(), args, None).unwrap(), None);
         let until = std::time::Instant::now() + std::time::Duration::from_secs(4);
         let copied = loop {
@@ -214,11 +291,22 @@ mod tests {
             {
                 break c;
             }
-            assert!(std::time::Instant::now() < until, "cmd did not copy the file with parentheses in its name");
+            assert!(
+                std::time::Instant::now() < until,
+                "cmd did not copy the file with parentheses in its name"
+            );
             std::thread::sleep(std::time::Duration::from_millis(20));
         };
         assert_eq!(copied, "paren data");
-        let refused = launch(cmd, vec![text("/c"), text("type"), Arg::Path(dir.join("x & y.txt").into_os_string())], None);
+        let refused = launch(
+            cmd,
+            vec![
+                text("/c"),
+                text("type"),
+                Arg::Path(dir.join("x & y.txt").into_os_string()),
+            ],
+            None,
+        );
         assert!(refused.is_err(), "an ampersand still reaches cmd's parsing");
         let until = std::time::Instant::now() + std::time::Duration::from_secs(4);
         while std::fs::remove_dir_all(&dir).is_err() && std::time::Instant::now() < until {
@@ -237,7 +325,10 @@ mod tests {
         std::fs::write(&input, "test data").unwrap();
         std::fs::write(&batch, b"@copy /Y \"%~1\" \"%~dp0copied.txt\" >nul\r\n").unwrap();
         rf_win::shortcut::create(&shortcut, &batch).unwrap();
-        assert_eq!(launch(shortcut, vec![Arg::Path(input.into_os_string())], None).unwrap(), None);
+        assert_eq!(
+            launch(shortcut, vec![Arg::Path(input.into_os_string())], None).unwrap(),
+            None
+        );
         let until = std::time::Instant::now() + std::time::Duration::from_secs(4);
         let copied = loop {
             if let Ok(contents) = std::fs::read_to_string(&output)
@@ -245,7 +336,10 @@ mod tests {
             {
                 break contents;
             }
-            assert!(std::time::Instant::now() < until, "the batch file did not copy the argument");
+            assert!(
+                std::time::Instant::now() < until,
+                "the batch file did not copy the argument"
+            );
             std::thread::sleep(std::time::Duration::from_millis(20));
         };
         assert_eq!(copied, "test data");

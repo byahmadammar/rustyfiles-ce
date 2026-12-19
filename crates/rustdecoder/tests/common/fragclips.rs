@@ -6,8 +6,22 @@ use std::process::Command;
 
 use super::temp_dir;
 
-pub const FRAG_H264: &[&str] = &["-c:v", "libx264", "-pix_fmt", "yuv420p", "-x264-params", "log-level=error:keyint=15:min-keyint=15:bframes=3:scenecut=0"];
-pub const FRAG_HEVC: &[&str] = &["-c:v", "libx265", "-pix_fmt", "yuv420p", "-x265-params", "log-level=error:keyint=15:min-keyint=15"];
+pub const FRAG_H264: &[&str] = &[
+    "-c:v",
+    "libx264",
+    "-pix_fmt",
+    "yuv420p",
+    "-x264-params",
+    "log-level=error:keyint=15:min-keyint=15:bframes=3:scenecut=0",
+];
+pub const FRAG_HEVC: &[&str] = &[
+    "-c:v",
+    "libx265",
+    "-pix_fmt",
+    "yuv420p",
+    "-x265-params",
+    "log-level=error:keyint=15:min-keyint=15",
+];
 
 /// Makes (once) a 3 s H.264 / HEVC + AAC clip (mono, 48 kHz) with the given muxer arguments.
 pub fn make_frag(name: &str, video: &[&str], mux: &[&str]) -> PathBuf {
@@ -18,9 +32,30 @@ pub fn make_frag(name: &str, video: &[&str], mux: &[&str]) -> PathBuf {
         return out;
     }
     let tmp = out.with_file_name(format!("part-{name}"));
-    let tmp = tmp.with_file_name(format!("{}{:?}-{}", std::process::id(), std::thread::current().id(), tmp.file_name().unwrap().to_string_lossy()));
+    let tmp = tmp.with_file_name(format!(
+        "{}{:?}-{}",
+        std::process::id(),
+        std::thread::current().id(),
+        tmp.file_name().unwrap().to_string_lossy()
+    ));
     let status = Command::new("ffmpeg")
-        .args(["-y", "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=640x360:rate=30", "-f", "lavfi", "-i", "sine=f=440:r=48000:d=3", "-t", "3", "-vf", "noise=alls=6:allf=t"])
+        .args([
+            "-y",
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=size=640x360:rate=30",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=f=440:r=48000:d=3",
+            "-t",
+            "3",
+            "-vf",
+            "noise=alls=6:allf=t",
+        ])
         .args(video)
         .args(["-c:a", "aac", "-b:a", "96k"])
         .args(mux)

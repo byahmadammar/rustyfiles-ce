@@ -26,19 +26,26 @@ use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU8, AtomicU64, Ordering};
 use std::time::Duration;
 
 use rf_core::desktop::geom::Rect;
-use windows::Win32::Foundation::{ERROR_CLASS_ALREADY_EXISTS, GetLastError, HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM};
+use windows::Win32::Foundation::{
+    ERROR_CLASS_ALREADY_EXISTS, GetLastError, HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM,
+};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::GetCurrentProcessId;
-use windows::Win32::UI::HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetThreadDpiAwarenessContext};
+use windows::Win32::UI::HiDpi::{
+    DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetThreadDpiAwarenessContext,
+};
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, EnumChildWindows, FindWindowExW, GetClassNameW, GetMessageW,
-    GetShellWindow, GetSystemMetrics, GetWindow, GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId, GWL_EXSTYLE, HWND_BOTTOM,
-    HWND_TOP, IsWindow, IsWindowVisible, MA_NOACTIVATE, MSG, PostMessageW, PostQuitMessage, RegisterClassExW,
-    SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SMTO_ABORTIFHUNG, SMTO_BLOCK,
-    SWP_HIDEWINDOW, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SendMessageTimeoutW,
-    SetWindowPos, TranslateMessage, UnregisterClassW, WINDOW_EX_STYLE, WINDOW_STYLE, WINDOWPOS, WM_APP, WM_CLOSE,
-    WM_DISPLAYCHANGE, WM_ERASEBKGND, WM_MOUSEACTIVATE, WM_NCDESTROY, WM_WINDOWPOSCHANGING, WNDCLASSEXW, WS_CHILD, WS_CLIPCHILDREN,
-    WS_CLIPSIBLINGS, WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP, WS_VISIBLE,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, EnumChildWindows,
+    FindWindowExW, GWL_EXSTYLE, GetClassNameW, GetMessageW, GetShellWindow, GetSystemMetrics,
+    GetWindow, GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId, HWND_BOTTOM, HWND_TOP,
+    IsWindow, IsWindowVisible, MA_NOACTIVATE, MSG, PostMessageW, PostQuitMessage, RegisterClassExW,
+    SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SMTO_ABORTIFHUNG,
+    SMTO_BLOCK, SWP_HIDEWINDOW, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE,
+    SWP_NOZORDER, SWP_SHOWWINDOW, SendMessageTimeoutW, SetWindowPos, TranslateMessage,
+    UnregisterClassW, WINDOW_EX_STYLE, WINDOW_STYLE, WINDOWPOS, WM_APP, WM_CLOSE, WM_DISPLAYCHANGE,
+    WM_ERASEBKGND, WM_MOUSEACTIVATE, WM_NCDESTROY, WM_WINDOWPOSCHANGING, WNDCLASSEXW, WS_CHILD,
+    WS_CLIPCHILDREN, WS_CLIPSIBLINGS, WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP,
+    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP, WS_VISIBLE,
 };
 use windows::core::{BOOL, PCWSTR, w};
 
@@ -78,7 +85,11 @@ impl HostLayout {
     }
 
     fn from_code(c: u8) -> HostLayout {
-        if c == 1 { HostLayout::ChildWorkerW } else { HostLayout::SiblingWorkerW }
+        if c == 1 {
+            HostLayout::ChildWorkerW
+        } else {
+            HostLayout::SiblingWorkerW
+        }
     }
 }
 
@@ -118,7 +129,9 @@ pub fn worker_sibling_ex_style() -> u32 {
 /// for `ChildWorkerW`, or screen coordinates for `SiblingWorkerW`.
 pub fn worker_rect(layout: HostLayout, virtual_screen: Rect) -> Rect {
     match layout {
-        HostLayout::ChildWorkerW => Rect::new(0, 0, virtual_screen.width(), virtual_screen.height()),
+        HostLayout::ChildWorkerW => {
+            Rect::new(0, 0, virtual_screen.width(), virtual_screen.height())
+        }
         HostLayout::SiblingWorkerW => virtual_screen,
     }
 }
@@ -271,7 +284,9 @@ pub fn active_wallpaper_rects() -> Vec<Rect> {
     // instead of its `WorkerW`; without this the cover stays opaque and hides them.
     if out.is_empty() {
         let shell = unsafe { GetShellWindow() };
-        if !shell.0.is_null() && !is_shell_app_runtime(&crate::shellhost::mode::owner_of(shell.0 as isize).program) {
+        if !shell.0.is_null()
+            && !is_shell_app_runtime(&crate::shellhost::mode::owner_of(shell.0 as isize).program)
+        {
             collect_visible_child_rects(shell, &mut out);
         }
     }
@@ -288,7 +303,9 @@ fn explorer_worker_hwnd() -> Option<HWND> {
         return None;
     }
     // Windows 11 24H2+: wallpaper WorkerW is a child of Explorer's Progman.
-    if let Ok(child_w) = unsafe { FindWindowExW(Some(shell), None, CLASS_WORKERW, PCWSTR::null()) } && !child_w.0.is_null() {
+    if let Ok(child_w) = unsafe { FindWindowExW(Some(shell), None, CLASS_WORKERW, PCWSTR::null()) }
+        && !child_w.0.is_null()
+    {
         return Some(child_w);
     }
     // Windows 10 / 11 <= 23H2: wallpaper WorkerW is the top-level WorkerW directly behind the
@@ -334,9 +351,17 @@ fn collect_visible_child_rects(parent: HWND, out: &mut Vec<Rect>) {
     }
     let mut parent_pid = 0u32;
     unsafe { GetWindowThreadProcessId(parent, Some(&mut parent_pid)) };
-    let mut ctx = Ctx { my_pid: unsafe { GetCurrentProcessId() }, parent_pid, out };
+    let mut ctx = Ctx {
+        my_pid: unsafe { GetCurrentProcessId() },
+        parent_pid,
+        out,
+    };
     unsafe {
-        let _ = EnumChildWindows(Some(parent), Some(each), LPARAM(&mut ctx as *mut Ctx<'_> as isize));
+        let _ = EnumChildWindows(
+            Some(parent),
+            Some(each),
+            LPARAM(&mut ctx as *mut Ctx<'_> as isize),
+        );
     }
 }
 
@@ -367,7 +392,8 @@ pub fn explorer_desktop_anchor(shell_hwnd: isize) -> isize {
 }
 
 fn has_child_defview(parent: HWND) -> bool {
-    unsafe { FindWindowExW(Some(parent), None, CLASS_DEFVIEW, PCWSTR::null()) }.is_ok_and(|h| !h.0.is_null())
+    unsafe { FindWindowExW(Some(parent), None, CLASS_DEFVIEW, PCWSTR::null()) }
+        .is_ok_and(|h| !h.0.is_null())
 }
 
 struct ProgmanScan {
@@ -380,7 +406,10 @@ struct ProgmanScan {
 fn scan_other_progmans() -> ProgmanScan {
     let my_pid = unsafe { GetCurrentProcessId() };
     let mut after: Option<HWND> = None;
-    let mut out = ProgmanScan { blocking: None, shell_app_runtime: None };
+    let mut out = ProgmanScan {
+        blocking: None,
+        shell_app_runtime: None,
+    };
     for _ in 0..32 {
         let Ok(w) = (unsafe { FindWindowExW(None, after, CLASS_PROGMAN, PCWSTR::null()) }) else {
             break;
@@ -413,7 +442,8 @@ pub fn sync(enabled: bool) -> bool {
     // Use shellhost::appcmd::shell_now() rather than raw GetShellWindow(): in RustyFiles shell mode
     // rf-shellguard starts ShellAppRuntime.exe (issue #771), which owns GetShellWindow() without
     // being a desktop shell or providing Progman/WorkerW.
-    let has_shell = crate::shellhost::appcmd::shell_now() != crate::shellhost::appcmd::Shell::Nobody;
+    let has_shell =
+        crate::shellhost::appcmd::shell_now() != crate::shellhost::appcmd::Shell::Nobody;
     let scan = scan_other_progmans();
     let new_floor = scan.shell_app_runtime.unwrap_or(0);
     let prev_floor = FLOOR_HWND.swap(new_floor, Ordering::AcqRel);
@@ -427,8 +457,13 @@ pub fn sync(enabled: bool) -> bool {
             sync_zorder(raised, (after != 0).then_some(after));
         }
     } else {
-        if enabled && !has_shell && let Some((hwnd, pid, visible, prog)) = scan.blocking {
-            log::warn!("wallhost: skipping shell-mode host: foreign Progman {hwnd:#x} owned by {prog} (pid {pid}, visible={visible})");
+        if enabled
+            && !has_shell
+            && let Some((hwnd, pid, visible, prog)) = scan.blocking
+        {
+            log::warn!(
+                "wallhost: skipping shell-mode host: foreign Progman {hwnd:#x} owned by {prog} (pid {pid}, visible={visible})"
+            );
         }
         stop();
     }
@@ -444,9 +479,18 @@ pub fn stop() {
     RAISED.store(false, Ordering::Release);
     RAISED_AFTER.store(0, Ordering::Release);
     if h != 0 {
-        let _ = unsafe { PostMessageW(Some(HWND(h as *mut _)), WM_RF_SHUTDOWN, WPARAM(0), LPARAM(0)) };
+        let _ = unsafe {
+            PostMessageW(
+                Some(HWND(h as *mut _)),
+                WM_RF_SHUTDOWN,
+                WPARAM(0),
+                LPARAM(0),
+            )
+        };
     }
-    if let Some(mut hh) = handle && let Some(join) = hh.join.take() {
+    if let Some(mut hh) = handle
+        && let Some(join) = hh.join.take()
+    {
         let _ = join.join();
     }
 }
@@ -464,7 +508,17 @@ pub fn sync_zorder(raised: bool, lowest_cover: Option<isize>) {
     if !raised {
         // Synchronous (short timeout) when leaving Show Desktop so Progman is already at HWND_BOTTOM
         // before cover windows re-anchor above it.
-        let _ = unsafe { SendMessageTimeoutW(hwnd, WM_RF_SYNC_ZORDER, WPARAM(0), LPARAM(0), SMTO_ABORTIFHUNG | SMTO_BLOCK, 100, None) };
+        let _ = unsafe {
+            SendMessageTimeoutW(
+                hwnd,
+                WM_RF_SYNC_ZORDER,
+                WPARAM(0),
+                LPARAM(0),
+                SMTO_ABORTIFHUNG | SMTO_BLOCK,
+                100,
+                None,
+            )
+        };
     } else {
         let _ = unsafe { PostMessageW(Some(hwnd), WM_RF_SYNC_ZORDER, WPARAM(0), LPARAM(0)) };
     }
@@ -474,7 +528,14 @@ pub fn sync_zorder(raised: bool, lowest_cover: Option<isize>) {
 pub fn sync_geometry() {
     let h = PROGMAN_HWND.load(Ordering::Acquire);
     if h != 0 {
-        let _ = unsafe { PostMessageW(Some(HWND(h as *mut _)), WM_RF_SYNC_GEOM, WPARAM(0), LPARAM(0)) };
+        let _ = unsafe {
+            PostMessageW(
+                Some(HWND(h as *mut _)),
+                WM_RF_SYNC_GEOM,
+                WPARAM(0),
+                LPARAM(0),
+            )
+        };
     }
 }
 
@@ -484,7 +545,9 @@ fn ensure_started() {
         return;
     }
     // Clean up any stale exited handle before starting a new one.
-    if let Some(mut stale) = g.take() && let Some(join) = stale.join.take() {
+    if let Some(mut stale) = g.take()
+        && let Some(join) = stale.join.take()
+    {
         let _ = join.join();
     }
     let build = rf_shellguard::winro::build().and_then(|s| parse_build_number(&s));
@@ -492,9 +555,11 @@ fn ensure_started() {
     LAYOUT_CODE.store(layout.code(), Ordering::Release);
 
     let (ready_tx, ready_rx) = std::sync::mpsc::channel::<Result<isize, String>>();
-    let spawned = std::thread::Builder::new().name("rf-wallhost".into()).spawn(move || {
-        run_thread(layout, ready_tx);
-    });
+    let spawned = std::thread::Builder::new()
+        .name("rf-wallhost".into())
+        .spawn(move || {
+            run_thread(layout, ready_tx);
+        });
     match spawned {
         Ok(join) => match ready_rx.recv_timeout(Duration::from_secs(2)) {
             Ok(Ok(hwnd)) => {
@@ -533,10 +598,18 @@ unsafe extern "system" fn def_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
 }
 
 fn current_hinstance() -> HINSTANCE {
-    unsafe { GetModuleHandleW(None).map(|m| HINSTANCE(m.0)).unwrap_or_default() }
+    unsafe {
+        GetModuleHandleW(None)
+            .map(|m| HINSTANCE(m.0))
+            .unwrap_or_default()
+    }
 }
 
-unsafe fn register_class(hinst: HINSTANCE, name: PCWSTR, proc: unsafe extern "system" fn(HWND, u32, WPARAM, LPARAM) -> LRESULT) -> Result<(), String> {
+unsafe fn register_class(
+    hinst: HINSTANCE,
+    name: PCWSTR,
+    proc: unsafe extern "system" fn(HWND, u32, WPARAM, LPARAM) -> LRESULT,
+) -> Result<(), String> {
     let wc = WNDCLASSEXW {
         cbSize: size_of::<WNDCLASSEXW>() as u32,
         lpfnWndProc: Some(proc),
@@ -615,7 +688,9 @@ fn run_thread(layout: HostLayout, ready_tx: std::sync::mpsc::Sender<Result<isize
             None,
         )
     };
-    if let Ok(dv) = defview && !dv.0.is_null() {
+    if let Ok(dv) = defview
+        && !dv.0.is_null()
+    {
         let lv = unsafe {
             CreateWindowExW(
                 WINDOW_EX_STYLE(0),
@@ -659,14 +734,24 @@ fn run_thread(layout: HostLayout, ready_tx: std::sync::mpsc::Sender<Result<isize
     unsafe {
         // HWND_TOP is rewritten by progman_proc's WM_WINDOWPOSCHANGING into either directly above
         // ShellAppRuntime.exe's bare Progman (so FindWindowW("Progman") finds ours first) or HWND_BOTTOM.
-        let _ = SetWindowPos(progman, Some(HWND_TOP), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_SHOWWINDOW);
+        let _ = SetWindowPos(
+            progman,
+            Some(HWND_TOP),
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_SHOWWINDOW,
+        );
     }
     let _ = ready_tx.send(Ok(progman.0 as isize));
     // Announce the new Progman to already-running live wallpaper apps (Wallpaper Engine, Lively,
     // Sucrose, Rainmeter) on a separate thread so this thread enters GetMessageW immediately and
     // answers incoming 0x052C messages without delay.
     #[cfg(not(test))]
-    let _ = std::thread::Builder::new().name("rf-wallhost-announce".into()).spawn(announce_desktop_ready);
+    let _ = std::thread::Builder::new()
+        .name("rf-wallhost-announce".into())
+        .spawn(announce_desktop_ready);
 
     let mut msg = MSG::default();
     loop {
@@ -683,7 +768,10 @@ fn run_thread(layout: HostLayout, ready_tx: std::sync::mpsc::Sender<Result<isize
     PROGMAN_HWND.store(0, Ordering::Release);
     let w = WORKER_HWND.swap(0, Ordering::AcqRel);
     unsafe {
-        if layout == HostLayout::SiblingWorkerW && w != 0 && IsWindow(Some(HWND(w as *mut _))).as_bool() {
+        if layout == HostLayout::SiblingWorkerW
+            && w != 0
+            && IsWindow(Some(HWND(w as *mut _))).as_bool()
+        {
             let _ = DestroyWindow(HWND(w as *mut _));
         }
         if IsWindow(Some(progman)).as_bool() {
@@ -698,7 +786,9 @@ fn run_thread(layout: HostLayout, ready_tx: std::sync::mpsc::Sender<Result<isize
 
 #[cfg(not(test))]
 fn announce_desktop_ready() {
-    use windows::Win32::UI::WindowsAndMessaging::{HWND_BROADCAST, HWND_MESSAGE, RegisterWindowMessageW, SendNotifyMessageW};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        HWND_BROADCAST, HWND_MESSAGE, RegisterWindowMessageW, SendNotifyMessageW,
+    };
     let tc = unsafe { RegisterWindowMessageW(w!("TaskbarCreated")) };
     if tc == 0 {
         return;
@@ -711,7 +801,9 @@ fn announce_desktop_ready() {
     let my_pid = unsafe { GetCurrentProcessId() };
     let mut after: Option<HWND> = None;
     for _ in 0..4096 {
-        let Ok(h) = (unsafe { FindWindowExW(Some(HWND_MESSAGE), after, PCWSTR::null(), PCWSTR::null()) }) else {
+        let Ok(h) =
+            (unsafe { FindWindowExW(Some(HWND_MESSAGE), after, PCWSTR::null(), PCWSTR::null()) })
+        else {
             break;
         };
         if h.0.is_null() {
@@ -781,14 +873,35 @@ fn ensure_worker(progman: HWND, layout: HostLayout) {
     match layout {
         HostLayout::ChildWorkerW => unsafe {
             // Keep child WorkerW below SHELLDLL_DefView inside Progman, matching Win11 24H2+.
-            let _ = SetWindowPos(worker, Some(HWND_BOTTOM), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+            let _ = SetWindowPos(
+                worker,
+                Some(HWND_BOTTOM),
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+            );
         },
         HostLayout::SiblingWorkerW => unsafe {
-            let _ = SetWindowPos(worker, Some(HWND_TOP), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_SHOWWINDOW);
+            let _ = SetWindowPos(
+                worker,
+                Some(HWND_TOP),
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_SHOWWINDOW,
+            );
             apply_zorder(layout);
         },
     }
-    log::info!("wallhost: spawned WorkerW {:#x} ({layout:?}, {}x{})", worker.0 as isize, wr.width(), wr.height());
+    log::info!(
+        "wallhost: spawned WorkerW {:#x} ({layout:?}, {}x{})",
+        worker.0 as isize,
+        wr.width(),
+        wr.height()
+    );
 }
 
 fn apply_geometry(layout: HostLayout) {
@@ -830,9 +943,14 @@ fn live_floor() -> Option<isize> {
 }
 
 fn prev_of(target: isize) -> Option<(isize, bool)> {
-    let prev = unsafe { GetWindow(HWND(target as *mut _), windows::Win32::UI::WindowsAndMessaging::GW_HWNDPREV) }
-        .ok()
-        .filter(|h| !h.0.is_null())?;
+    let prev = unsafe {
+        GetWindow(
+            HWND(target as *mut _),
+            windows::Win32::UI::WindowsAndMessaging::GW_HWNDPREV,
+        )
+    }
+    .ok()
+    .filter(|h| !h.0.is_null())?;
     let topmost = unsafe { GetWindowLongPtrW(prev, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST.0 != 0 };
     Some((prev.0 as isize, topmost))
 }
@@ -891,7 +1009,10 @@ unsafe extern "system" fn progman_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPA
             PROGMAN_HWND.store(0, Ordering::Release);
             let w = WORKER_HWND.swap(0, Ordering::AcqRel);
             unsafe {
-                if layout == HostLayout::SiblingWorkerW && w != 0 && IsWindow(Some(HWND(w as *mut _))).as_bool() {
+                if layout == HostLayout::SiblingWorkerW
+                    && w != 0
+                    && IsWindow(Some(HWND(w as *mut _))).as_bool()
+                {
                     let _ = DestroyWindow(HWND(w as *mut _));
                 }
                 let _ = DestroyWindow(hwnd);
@@ -910,13 +1031,26 @@ unsafe extern "system" fn progman_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPA
                     let lowest_cover = (after != 0).then_some(after);
                     let below = if layout == HostLayout::SiblingWorkerW {
                         let w = WORKER_HWND.load(Ordering::Acquire);
-                        (w != 0 && unsafe { IsWindow(Some(HWND(w as *mut _))) }.as_bool()).then_some(w).or_else(live_floor)
+                        (w != 0 && unsafe { IsWindow(Some(HWND(w as *mut _))) }.as_bool())
+                            .then_some(w)
+                            .or_else(live_floor)
                     } else {
                         live_floor()
                     };
                     let below_prev = below.and_then(prev_of);
-                    match z_target_progman(raised, lowest_cover, below.is_some(), below_prev, hwnd.0 as isize) {
-                        None => pos.flags = windows::Win32::UI::WindowsAndMessaging::SET_WINDOW_POS_FLAGS(pos.flags.0 | SWP_NOZORDER.0),
+                    match z_target_progman(
+                        raised,
+                        lowest_cover,
+                        below.is_some(),
+                        below_prev,
+                        hwnd.0 as isize,
+                    ) {
+                        None => {
+                            pos.flags =
+                                windows::Win32::UI::WindowsAndMessaging::SET_WINDOW_POS_FLAGS(
+                                    pos.flags.0 | SWP_NOZORDER.0,
+                                )
+                        }
                         Some(target) => pos.hwndInsertAfter = HWND(target as *mut _),
                     }
                 }
@@ -926,7 +1060,9 @@ unsafe extern "system" fn progman_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPA
         WM_ERASEBKGND => return LRESULT(1),
         WM_CLOSE => return LRESULT(0),
         WM_NCDESTROY => {
-            PROGMAN_HWND.compare_exchange(hwnd.0 as isize, 0, Ordering::AcqRel, Ordering::Acquire).ok();
+            PROGMAN_HWND
+                .compare_exchange(hwnd.0 as isize, 0, Ordering::AcqRel, Ordering::Acquire)
+                .ok();
         }
         _ => {}
     }
@@ -946,8 +1082,19 @@ unsafe extern "system" fn worker_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPAR
                     let p = PROGMAN_HWND.load(Ordering::Acquire);
                     let floor = live_floor();
                     let floor_prev = floor.and_then(prev_of);
-                    match z_target_sibling_worker(raised, (p != 0).then_some(p), floor.is_some(), floor_prev, hwnd.0 as isize) {
-                        None => pos.flags = windows::Win32::UI::WindowsAndMessaging::SET_WINDOW_POS_FLAGS(pos.flags.0 | SWP_NOZORDER.0),
+                    match z_target_sibling_worker(
+                        raised,
+                        (p != 0).then_some(p),
+                        floor.is_some(),
+                        floor_prev,
+                        hwnd.0 as isize,
+                    ) {
+                        None => {
+                            pos.flags =
+                                windows::Win32::UI::WindowsAndMessaging::SET_WINDOW_POS_FLAGS(
+                                    pos.flags.0 | SWP_NOZORDER.0,
+                                )
+                        }
                         Some(target) => pos.hwndInsertAfter = HWND(target as *mut _),
                     }
                 }
@@ -957,7 +1104,9 @@ unsafe extern "system" fn worker_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPAR
         WM_ERASEBKGND => return LRESULT(1),
         WM_CLOSE => return LRESULT(0),
         WM_NCDESTROY => {
-            WORKER_HWND.compare_exchange(hwnd.0 as isize, 0, Ordering::AcqRel, Ordering::Acquire).ok();
+            WORKER_HWND
+                .compare_exchange(hwnd.0 as isize, 0, Ordering::AcqRel, Ordering::Acquire)
+                .ok();
         }
         _ => {}
     }
@@ -984,22 +1133,34 @@ pub fn wallpaper_app_of(exe_name: &str) -> Option<&'static str> {
 /// UI thread).
 pub fn wallpaper_app_running() -> Option<&'static str> {
     use windows::Win32::Foundation::CloseHandle;
-    use windows::Win32::System::Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS};
+    use windows::Win32::System::Diagnostics::ToolHelp::{
+        CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW,
+        TH32CS_SNAPPROCESS,
+    };
     use windows::Win32::System::RemoteDesktop::ProcessIdToSessionId;
     let session = |pid: u32| {
         let mut s = 0u32;
         // SAFETY: `s` is a valid out-pointer.
-        unsafe { ProcessIdToSessionId(pid, &mut s) }.is_ok().then_some(s)
+        unsafe { ProcessIdToSessionId(pid, &mut s) }
+            .is_ok()
+            .then_some(s)
     };
     let ours = session(unsafe { GetCurrentProcessId() })?;
     let mut found = None;
     // SAFETY: the snapshot handle is used and closed here; `e.dwSize` is set as the API asks.
     unsafe {
         let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0).ok()?;
-        let mut e = PROCESSENTRY32W { dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
+        let mut e = PROCESSENTRY32W {
+            dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32,
+            ..Default::default()
+        };
         let mut more = Process32FirstW(snap, &mut e).is_ok();
         while more && found.is_none() {
-            let len = e.szExeFile.iter().position(|c| *c == 0).unwrap_or(e.szExeFile.len());
+            let len = e
+                .szExeFile
+                .iter()
+                .position(|c| *c == 0)
+                .unwrap_or(e.szExeFile.len());
             if let Some(app) = wallpaper_app_of(&String::from_utf16_lossy(&e.szExeFile[..len]))
                 && session(e.th32ProcessID) == Some(ours)
             {
@@ -1016,12 +1177,27 @@ pub fn wallpaper_app_running() -> Option<&'static str> {
 mod tests {
     #[test]
     fn the_live_wallpaper_programs_are_known_by_their_files() {
-        assert_eq!(super::wallpaper_app_of("wallpaper64.exe"), Some("Wallpaper Engine"));
-        assert_eq!(super::wallpaper_app_of("Wallpaper32.EXE"), Some("Wallpaper Engine"));
+        assert_eq!(
+            super::wallpaper_app_of("wallpaper64.exe"),
+            Some("Wallpaper Engine")
+        );
+        assert_eq!(
+            super::wallpaper_app_of("Wallpaper32.EXE"),
+            Some("Wallpaper Engine")
+        );
         assert_eq!(super::wallpaper_app_of("Lively.exe"), Some("Lively"));
-        assert_eq!(super::wallpaper_app_of("Lively.PlayerWebView2.exe"), Some("Lively"));
-        assert_eq!(super::wallpaper_app_of("WelpeperLive.exe"), Some("Welpeper Live"));
-        assert_eq!(super::wallpaper_app_of("welpeper-live.EXE"), Some("Welpeper Live"));
+        assert_eq!(
+            super::wallpaper_app_of("Lively.PlayerWebView2.exe"),
+            Some("Lively")
+        );
+        assert_eq!(
+            super::wallpaper_app_of("WelpeperLive.exe"),
+            Some("Welpeper Live")
+        );
+        assert_eq!(
+            super::wallpaper_app_of("welpeper-live.EXE"),
+            Some("Welpeper Live")
+        );
         // the Steam UI of Wallpaper Engine and unrelated names are not players
         assert_eq!(super::wallpaper_app_of("wallpaperui.exe"), None);
         assert_eq!(super::wallpaper_app_of("wallpaper64.dll"), None);
@@ -1050,15 +1226,24 @@ mod tests {
     fn host_runs_only_when_enabled_without_explorer_or_foreign_progman() {
         assert!(should_run(true, false, false));
         assert!(!should_run(false, false, false), "off by default");
-        assert!(!should_run(true, true, false), "Explorer owns GetShellWindow()");
-        assert!(!should_run(true, false, true), "another process owns Progman");
+        assert!(
+            !should_run(true, true, false),
+            "Explorer owns GetShellWindow()"
+        );
+        assert!(
+            !should_run(true, false, true),
+            "another process owns Progman"
+        );
         assert!(!should_run(true, true, true));
     }
 
     #[test]
     fn worker_geometry_uses_client_coords_for_child_and_screen_coords_for_sibling() {
         let vs = Rect::from_size(-5760, 0, 8320, 2160);
-        assert_eq!(worker_rect(HostLayout::ChildWorkerW, vs), Rect::new(0, 0, 8320, 2160));
+        assert_eq!(
+            worker_rect(HostLayout::ChildWorkerW, vs),
+            Rect::new(0, 0, 8320, 2160)
+        );
         assert_eq!(worker_rect(HostLayout::SiblingWorkerW, vs), vs);
     }
 
@@ -1078,22 +1263,53 @@ mod tests {
         let bottom = HWND_BOTTOM.0 as isize;
         let top = HWND_TOP.0 as isize;
         // Without a floor (bare shell): HWND_BOTTOM normally, behind lowest cover when raised
-        assert_eq!(z_target_progman(false, Some(99), false, None, 10), Some(bottom));
+        assert_eq!(
+            z_target_progman(false, Some(99), false, None, 10),
+            Some(bottom)
+        );
         assert_eq!(z_target_progman(true, Some(99), false, None, 10), Some(99));
         assert_eq!(z_target_progman(true, None, false, None, 10), Some(bottom));
 
         // Directly above a floor (sibling WorkerW on Win10, or ShellAppRuntime.exe's bare Progman):
-        assert_eq!(z_target_progman(false, None, true, Some((10, false)), 10), None, "already right above floor");
-        assert_eq!(z_target_progman(false, None, true, Some((50, false)), 10), Some(50));
-        assert_eq!(z_target_progman(false, None, true, Some((50, true)), 10), Some(top));
+        assert_eq!(
+            z_target_progman(false, None, true, Some((10, false)), 10),
+            None,
+            "already right above floor"
+        );
+        assert_eq!(
+            z_target_progman(false, None, true, Some((50, false)), 10),
+            Some(50)
+        );
+        assert_eq!(
+            z_target_progman(false, None, true, Some((50, true)), 10),
+            Some(top)
+        );
         assert_eq!(z_target_progman(false, None, true, None, 10), Some(top));
-        assert_eq!(z_target_progman(true, Some(99), true, Some((50, false)), 10), Some(99));
+        assert_eq!(
+            z_target_progman(true, Some(99), true, Some((50, false)), 10),
+            Some(99)
+        );
 
-        assert_eq!(z_target_sibling_worker(false, Some(10), false, None, 20), Some(bottom));
-        assert_eq!(z_target_sibling_worker(false, Some(10), true, Some((20, false)), 20), None);
-        assert_eq!(z_target_sibling_worker(false, Some(10), true, Some((10, false)), 20), Some(10));
-        assert_eq!(z_target_sibling_worker(true, Some(10), true, Some((50, false)), 20), Some(10));
-        assert_eq!(z_target_sibling_worker(true, None, false, None, 20), Some(bottom));
+        assert_eq!(
+            z_target_sibling_worker(false, Some(10), false, None, 20),
+            Some(bottom)
+        );
+        assert_eq!(
+            z_target_sibling_worker(false, Some(10), true, Some((20, false)), 20),
+            None
+        );
+        assert_eq!(
+            z_target_sibling_worker(false, Some(10), true, Some((10, false)), 20),
+            Some(10)
+        );
+        assert_eq!(
+            z_target_sibling_worker(true, Some(10), true, Some((50, false)), 20),
+            Some(10)
+        );
+        assert_eq!(
+            z_target_sibling_worker(true, None, false, None, 20),
+            Some(bottom)
+        );
 
         assert!(is_shell_app_runtime("ShellAppRuntime.exe"));
         assert!(is_shell_app_runtime("shellappruntime.exe"));
@@ -1108,8 +1324,18 @@ mod tests {
             .filter(|l| !l.trim_start().starts_with("//"))
             .collect::<Vec<_>>()
             .join("\n");
-        for forbidden in ["SetShellWindow", "SetTaskmanWindow", "SetParent", "RegSetValue", "SystemParametersInfo", "TerminateProcess"] {
-            assert!(!code.contains(forbidden), "wallhost.rs must not call {forbidden}");
+        for forbidden in [
+            "SetShellWindow",
+            "SetTaskmanWindow",
+            "SetParent",
+            "RegSetValue",
+            "SystemParametersInfo",
+            "TerminateProcess",
+        ] {
+            assert!(
+                !code.contains(forbidden),
+                "wallhost.rs must not call {forbidden}"
+            );
         }
     }
 
@@ -1126,9 +1352,18 @@ mod tests {
         let m0 = Rect::new(0, 0, 2560, 1440);
         let m1 = Rect::new(-1920, 0, 0, 1200);
         let m2 = Rect::new(-5760, 0, -1920, 2160);
-        assert!(!monitor_has_live_wallpaper(m0, &[]), "no wallpaper child -> keep static wallpaper");
-        assert!(!monitor_has_live_wallpaper(m0, &[Rect::new(0, 0, 0, 0)]), "0x0 helper ignored");
-        assert!(!monitor_has_live_wallpaper(m0, &[Rect::new(0, 0, 300, 300)]), "small overlay ignored");
+        assert!(
+            !monitor_has_live_wallpaper(m0, &[]),
+            "no wallpaper child -> keep static wallpaper"
+        );
+        assert!(
+            !monitor_has_live_wallpaper(m0, &[Rect::new(0, 0, 0, 0)]),
+            "0x0 helper ignored"
+        );
+        assert!(
+            !monitor_has_live_wallpaper(m0, &[Rect::new(0, 0, 300, 300)]),
+            "small overlay ignored"
+        );
         // Wallpaper Engine child on m0 and m1 only: m2 falls back to static wallpaper
         let children = [m0, m1];
         assert!(monitor_has_live_wallpaper(m0, &children));
@@ -1143,7 +1378,8 @@ mod tests {
 
     #[test]
     fn sync_respects_shell_state_and_spawns_workerw_on_0x052c_when_shell_free() {
-        let has_shell = crate::shellhost::appcmd::shell_now() != crate::shellhost::appcmd::Shell::Nobody;
+        let has_shell =
+            crate::shellhost::appcmd::shell_now() != crate::shellhost::appcmd::Shell::Nobody;
         let blocking = scan_other_progmans().blocking.is_some();
         if has_shell || blocking {
             // Beside Explorer (or another real shell): must never create a second Progman.
@@ -1151,21 +1387,38 @@ mod tests {
             assert!(!is_running());
             return;
         }
-        assert!(sync(true), "should start when no shell or foreign Progman exists");
+        assert!(
+            sync(true),
+            "should start when no shell or foreign Progman exists"
+        );
         assert!(is_running());
         let progman = anchor_hwnd().expect("Progman handle");
         let ph = HWND(progman as *mut _);
         assert!(has_child_defview(ph), "SHELLDLL_DefView child created");
         let before_epoch = spawn_epoch();
         // Simulate a live wallpaper app sending 0x052C to Progman.
-        let _ = unsafe { SendMessageTimeoutW(ph, WM_SPAWN_WORKER, WPARAM(0xD), LPARAM(0x1), SMTO_ABORTIFHUNG | SMTO_BLOCK, 1000, None) };
+        let _ = unsafe {
+            SendMessageTimeoutW(
+                ph,
+                WM_SPAWN_WORKER,
+                WPARAM(0xD),
+                LPARAM(0x1),
+                SMTO_ABORTIFHUNG | SMTO_BLOCK,
+                1000,
+                None,
+            )
+        };
         assert!(spawn_epoch() > before_epoch, "0x052C bumps spawn_epoch");
         let worker = WORKER_HWND.load(Ordering::Acquire);
         assert_ne!(worker, 0, "WorkerW spawned on 0x052C");
         assert!(unsafe { IsWindow(Some(HWND(worker as *mut _))) }.as_bool());
-        assert!(active_wallpaper_rects().is_empty(), "empty WorkerW reports no live wallpaper yet");
+        assert!(
+            active_wallpaper_rects().is_empty(),
+            "empty WorkerW reports no live wallpaper yet"
+        );
         // Verify reparented WS_POPUP child detection (Wallpaper Engine's WPEDesktopDX11Window uses WS_POPUP + SetParent).
-        let prev_dpi = unsafe { SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
+        let prev_dpi =
+            unsafe { SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
         let popup = unsafe {
             CreateWindowExW(
                 WINDOW_EX_STYLE(WS_EX_TOOLWINDOW.0 | WS_EX_NOACTIVATE.0),
@@ -1183,21 +1436,38 @@ mod tests {
             )
         }
         .expect("test WS_POPUP window");
-        let sp = unsafe { windows::Win32::UI::WindowsAndMessaging::SetParent(popup, Some(HWND(worker as *mut _))) };
-        assert!(sp.is_ok(), "SetParent of WS_POPUP into WorkerW failed: {sp:?}");
+        let sp = unsafe {
+            windows::Win32::UI::WindowsAndMessaging::SetParent(popup, Some(HWND(worker as *mut _)))
+        };
+        assert!(
+            sp.is_ok(),
+            "SetParent of WS_POPUP into WorkerW failed: {sp:?}"
+        );
         let mut rects = Vec::new();
         unsafe extern "system" fn collect_all(h: HWND, lp: LPARAM) -> BOOL {
             let out = unsafe { &mut *(lp.0 as *mut Vec<Rect>) };
             if unsafe { IsWindowVisible(h) }.as_bool() {
                 let mut r = RECT::default();
-                if unsafe { GetWindowRect(h, &mut r) }.is_ok() && r.right > r.left && r.bottom > r.top {
+                if unsafe { GetWindowRect(h, &mut r) }.is_ok()
+                    && r.right > r.left
+                    && r.bottom > r.top
+                {
                     out.push(Rect::new(r.left, r.top, r.right, r.bottom));
                 }
             }
             BOOL(1)
         }
-        let _ = unsafe { EnumChildWindows(Some(HWND(worker as *mut _)), Some(collect_all), LPARAM(&mut rects as *mut Vec<Rect> as isize)) };
-        assert!(!rects.is_empty(), "EnumChildWindows must see WS_POPUP reparented into WorkerW");
+        let _ = unsafe {
+            EnumChildWindows(
+                Some(HWND(worker as *mut _)),
+                Some(collect_all),
+                LPARAM(&mut rects as *mut Vec<Rect> as isize),
+            )
+        };
+        assert!(
+            !rects.is_empty(),
+            "EnumChildWindows must see WS_POPUP reparented into WorkerW"
+        );
         let _ = unsafe { DestroyWindow(popup) };
         unsafe {
             let _ = SetThreadDpiAwarenessContext(prev_dpi);
@@ -1205,6 +1475,9 @@ mod tests {
         stop();
         assert!(!is_running());
         assert_eq!(anchor_hwnd(), None);
-        assert!(!unsafe { IsWindow(Some(ph)) }.as_bool(), "Progman destroyed on stop");
+        assert!(
+            !unsafe { IsWindow(Some(ph)) }.as_bool(),
+            "Progman destroyed on stop"
+        );
     }
 }

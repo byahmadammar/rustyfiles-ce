@@ -54,7 +54,11 @@ pub fn path_in(dir: &Path) -> PathBuf {
 
 impl ShellStateFile {
     pub fn empty() -> ShellStateFile {
-        ShellStateFile { doc: Json::Obj(vec![("version".into(), Json::num(STATE_VERSION))]), status: LoadStatus::Missing, writable: true }
+        ShellStateFile {
+            doc: Json::Obj(vec![("version".into(), Json::num(STATE_VERSION))]),
+            status: LoadStatus::Missing,
+            writable: true,
+        }
     }
 
     /// Reads the file and never changes anything on disk.
@@ -85,7 +89,10 @@ impl ShellStateFile {
         };
         match Json::parse(text.trim_start_matches('\u{feff}')) {
             Ok(doc) if doc.is_obj() => {
-                let version = doc.get("version").and_then(Json::as_u64).unwrap_or(STATE_VERSION);
+                let version = doc
+                    .get("version")
+                    .and_then(Json::as_u64)
+                    .unwrap_or(STATE_VERSION);
                 f.doc = doc;
                 if version > STATE_VERSION {
                     f.status = LoadStatus::FromNewer(version);
@@ -114,7 +121,9 @@ impl ShellStateFile {
 
     pub fn save(&self, path: &Path) -> io::Result<()> {
         if !self.writable {
-            return Err(io::Error::other("the state file is from a newer version; not rewritten"));
+            return Err(io::Error::other(
+                "the state file is from a newer version; not rewritten",
+            ));
         }
         if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
             std::fs::create_dir_all(dir)?;
@@ -122,7 +131,8 @@ impl ShellStateFile {
         let mut tmp = path.as_os_str().to_owned();
         tmp.push(".tmp");
         let tmp = PathBuf::from(tmp);
-        let result = std::fs::write(&tmp, self.doc.to_pretty()).and_then(|()| std::fs::rename(&tmp, path));
+        let result =
+            std::fs::write(&tmp, self.doc.to_pretty()).and_then(|()| std::fs::rename(&tmp, path));
         if result.is_err() {
             let _ = std::fs::remove_file(&tmp);
         }
@@ -139,7 +149,10 @@ impl ShellStateFile {
 
     /// The shell host program, written by the Settings switch next to the Shell value.
     pub fn host_exe(&self) -> Option<&str> {
-        self.doc.get("host_exe").and_then(Json::as_str).filter(|s| !s.is_empty())
+        self.doc
+            .get("host_exe")
+            .and_then(Json::as_str)
+            .filter(|s| !s.is_empty())
     }
 
     pub fn set_host_exe(&mut self, path: &str) {
@@ -150,7 +163,11 @@ impl ShellStateFile {
     /// guard to hand the job to uses it to end a host that outlived its guard (checked against the host's image
     /// before anything is ended, because a process id can be reused).
     pub fn host_pid(&self) -> Option<u32> {
-        self.doc.get("host_pid").and_then(Json::as_u64).and_then(|p| u32::try_from(p).ok()).filter(|p| *p != 0)
+        self.doc
+            .get("host_pid")
+            .and_then(Json::as_u64)
+            .and_then(|p| u32::try_from(p).ok())
+            .filter(|p| *p != 0)
     }
 
     pub fn set_host_pid(&mut self, pid: Option<u32>) {
@@ -166,13 +183,21 @@ impl ShellStateFile {
 
     /// Plain numbers (the plan's first layout) and `{"t":..,"up":..}` objects are both read.
     pub fn crashes(&self) -> Vec<Crash> {
-        let Some(list) = self.doc.get("crashes").and_then(Json::as_arr) else { return Vec::new() };
+        let Some(list) = self.doc.get("crashes").and_then(Json::as_arr) else {
+            return Vec::new();
+        };
         list.iter()
             .filter_map(|v| match v {
-                Json::Num(_) => v.as_u64().map(|at| Crash { at, uptime_ms: u64::MAX }),
+                Json::Num(_) => v.as_u64().map(|at| Crash {
+                    at,
+                    uptime_ms: u64::MAX,
+                }),
                 Json::Obj(_) => {
                     let at = v.get("t").and_then(Json::as_u64)?;
-                    Some(Crash { at, uptime_ms: v.get("up").and_then(Json::as_u64).unwrap_or(u64::MAX) })
+                    Some(Crash {
+                        at,
+                        uptime_ms: v.get("up").and_then(Json::as_u64).unwrap_or(u64::MAX),
+                    })
                 }
                 _ => None,
             })
@@ -180,7 +205,10 @@ impl ShellStateFile {
     }
 
     pub fn fallback_reason(&self) -> Option<Reason> {
-        self.doc.get("fallback_reason").and_then(Json::as_str).and_then(Reason::parse)
+        self.doc
+            .get("fallback_reason")
+            .and_then(Json::as_str)
+            .and_then(Reason::parse)
     }
 
     pub fn value_cleared(&self) -> Option<bool> {
@@ -197,11 +225,16 @@ impl ShellStateFile {
 
     /// The host sets this before it changes work areas or hides the taskbar, and clears it after it put them back.
     pub fn pending_restore(&self) -> bool {
-        self.doc.get("pending_restore").and_then(Json::as_bool).unwrap_or(false)
+        self.doc
+            .get("pending_restore")
+            .and_then(Json::as_bool)
+            .unwrap_or(false)
     }
 
     pub fn original_work_areas(&self) -> Vec<WorkAreaRec> {
-        let Some(list) = self.doc.get("original_work_areas").and_then(Json::as_arr) else { return Vec::new() };
+        let Some(list) = self.doc.get("original_work_areas").and_then(Json::as_arr) else {
+            return Vec::new();
+        };
         list.iter()
             .filter_map(|v| {
                 let monitor = v.get("monitor")?.as_str()?.to_string();
@@ -210,7 +243,10 @@ impl ShellStateFile {
                     return None;
                 }
                 let n = |i: usize| r[i].as_i64().and_then(|x| i32::try_from(x).ok());
-                Some(WorkAreaRec { monitor, rect: [n(0)?, n(1)?, n(2)?, n(3)?] })
+                Some(WorkAreaRec {
+                    monitor,
+                    rect: [n(0)?, n(1)?, n(2)?, n(3)?],
+                })
             })
             .collect()
     }
@@ -221,7 +257,10 @@ impl ShellStateFile {
             .iter()
             .map(|a| {
                 let rect = a.rect.iter().map(|n| Json::Num(n.to_string())).collect();
-                Json::Obj(vec![("monitor".to_string(), Json::Str(a.monitor.clone())), ("rect".to_string(), Json::Arr(rect))])
+                Json::Obj(vec![
+                    ("monitor".to_string(), Json::Str(a.monitor.clone())),
+                    ("rect".to_string(), Json::Arr(rect)),
+                ])
             })
             .collect();
         self.doc.set("original_work_areas", Json::Arr(list));
@@ -237,7 +276,11 @@ impl ShellStateFile {
     /// that parse, remove the key, and leave the others hidden with nothing left that remembers them.
     pub fn hidden_taskbar(&self) -> Option<HideRecord> {
         let o = self.doc.get("hidden_taskbar")?;
-        let host_pid = o.get("host_pid").and_then(Json::as_u64).and_then(|p| u32::try_from(p).ok()).filter(|p| *p != 0)?;
+        let host_pid = o
+            .get("host_pid")
+            .and_then(Json::as_u64)
+            .and_then(|p| u32::try_from(p).ok())
+            .filter(|p| *p != 0)?;
         let host_start = o.get("host_start").and_then(Json::as_u64).unwrap_or(0);
         let at_ms = o.get("at").and_then(Json::as_u64).unwrap_or(0);
         let windows: Vec<Target> = o
@@ -253,7 +296,16 @@ impl ShellStateFile {
                 })
             })
             .collect::<Option<Vec<Target>>>()?;
-        if windows.is_empty() { None } else { Some(HideRecord { host_pid, host_start, at_ms, windows }) }
+        if windows.is_empty() {
+            None
+        } else {
+            Some(HideRecord {
+                host_pid,
+                host_start,
+                at_ms,
+                windows,
+            })
+        }
     }
 
     pub fn set_hidden_taskbar(&mut self, rec: &HideRecord) {
@@ -313,14 +365,22 @@ impl ShellStateFile {
             }
             Persist::FallbackStart { reason, crashes } => {
                 self.set_crashes(crashes);
-                self.doc.set("fallback_reason", Json::Str(reason.as_str().into()));
+                self.doc
+                    .set("fallback_reason", Json::Str(reason.as_str().into()));
                 // Pessimistic until the value is really gone: a guard that dies in the middle is finished next start.
-                self.doc.set("value_cleared", Json::Bool(!reason.deletes_value()));
+                self.doc
+                    .set("value_cleared", Json::Bool(!reason.deletes_value()));
             }
-            Persist::FallbackEnd { reason, cleared, explorer_up } => {
-                self.doc.set("fallback_reason", Json::Str(reason.as_str().into()));
+            Persist::FallbackEnd {
+                reason,
+                cleared,
+                explorer_up,
+            } => {
+                self.doc
+                    .set("fallback_reason", Json::Str(reason.as_str().into()));
                 self.doc.set("value_cleared", Json::Bool(*cleared));
-                self.doc.set("fallback_explorer_up", Json::Bool(*explorer_up));
+                self.doc
+                    .set("fallback_explorer_up", Json::Bool(*explorer_up));
                 if reason.deletes_value() && *cleared {
                     // The switch is off now; a later enable starts with a clean log.
                     self.set_crashes(&[]);
@@ -357,7 +417,8 @@ mod tests {
     use super::*;
 
     fn temp(tag: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("rf-shellguard-test-{}-{}", std::process::id(), tag));
+        let d =
+            std::env::temp_dir().join(format!("rf-shellguard-test-{}-{}", std::process::id(), tag));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         d
@@ -382,15 +443,42 @@ mod tests {
         let d = temp("roundtrip");
         let p = path_in(&d);
         let mut f = ShellStateFile::empty();
-        f.apply(&Persist::Ready { build: Some("26300.9974".into()), crashes: vec![Crash { at: 5, uptime_ms: 7 }, Crash { at: 9, uptime_ms: u64::MAX }] });
+        f.apply(&Persist::Ready {
+            build: Some("26300.9974".into()),
+            crashes: vec![
+                Crash {
+                    at: 5,
+                    uptime_ms: 7,
+                },
+                Crash {
+                    at: 9,
+                    uptime_ms: u64::MAX,
+                },
+            ],
+        });
         f.set_pending_restore(true);
         f.save(&p).unwrap();
         let back = ShellStateFile::load(&p);
         assert_eq!(back.status, LoadStatus::Ok);
         assert_eq!(back.last_known_good_build(), Some("26300.9974"));
-        assert_eq!(back.crashes(), vec![Crash { at: 5, uptime_ms: 7 }, Crash { at: 9, uptime_ms: u64::MAX }]);
+        assert_eq!(
+            back.crashes(),
+            vec![
+                Crash {
+                    at: 5,
+                    uptime_ms: 7
+                },
+                Crash {
+                    at: 9,
+                    uptime_ms: u64::MAX
+                }
+            ]
+        );
         assert!(back.pending_restore());
-        let names: Vec<String> = std::fs::read_dir(&d).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+        let names: Vec<String> = std::fs::read_dir(&d)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
         assert_eq!(names, vec![FILE_NAME.to_string()]);
         cleanup(&d);
     }
@@ -401,12 +489,30 @@ mod tests {
         let p = path_in(&d);
         std::fs::write(&p, r#"{"version":1,"mode":"shell","host_key":{"x":[1,2,3]},"original_work_areas":[{"monitor":"\\\\.\\DISPLAY1","rect":[0,0,1920,1040]}]}"#).unwrap();
         let mut f = ShellStateFile::load(&p);
-        assert_eq!(f.original_work_areas(), vec![WorkAreaRec { monitor: "\\\\.\\DISPLAY1".into(), rect: [0, 0, 1920, 1040] }]);
-        f.apply(&Persist::Crashes(vec![Crash { at: 1, uptime_ms: 2 }]));
+        assert_eq!(
+            f.original_work_areas(),
+            vec![WorkAreaRec {
+                monitor: "\\\\.\\DISPLAY1".into(),
+                rect: [0, 0, 1920, 1040]
+            }]
+        );
+        f.apply(&Persist::Crashes(vec![Crash {
+            at: 1,
+            uptime_ms: 2,
+        }]));
         f.save(&p).unwrap();
         let text = std::fs::read_to_string(&p).unwrap();
         let doc = Json::parse(&text).unwrap();
-        assert_eq!(doc.get("host_key").unwrap().get("x").unwrap().as_arr().unwrap().len(), 3);
+        assert_eq!(
+            doc.get("host_key")
+                .unwrap()
+                .get("x")
+                .unwrap()
+                .as_arr()
+                .unwrap()
+                .len(),
+            3
+        );
         assert_eq!(doc.get("mode").unwrap().as_str(), Some("shell"));
         assert_eq!(ShellStateFile::peek(&p).crashes().len(), 1);
         cleanup(&d);
@@ -430,7 +536,10 @@ mod tests {
             let f = ShellStateFile::load(&p);
             assert!(f.is_corrupt(), "case {i}: {:?}", f.status);
             assert!(f.crashes().is_empty() && f.unresolved().is_none());
-            assert!(!p.exists(), "case {i}: the corrupt file must be moved aside");
+            assert!(
+                !p.exists(),
+                "case {i}: the corrupt file must be moved aside"
+            );
             assert!(d.join("shell-state.json.corrupt").exists());
             // The next save writes a good file.
             f.save(&p).unwrap();
@@ -454,7 +563,8 @@ mod tests {
     fn newer_version_is_read_but_never_rewritten() {
         let d = temp("newer");
         let p = path_in(&d);
-        let original = r#"{"version":2,"pending_restore":true,"crashes":[{"t":10,"up":20}],"shiny":true}"#;
+        let original =
+            r#"{"version":2,"pending_restore":true,"crashes":[{"t":10,"up":20}],"shiny":true}"#;
         std::fs::write(&p, original).unwrap();
         let mut f = ShellStateFile::load(&p);
         assert_eq!(f.status, LoadStatus::FromNewer(2));
@@ -485,7 +595,10 @@ mod tests {
         let p = path_in(&d);
         std::fs::write(&p, r#"{"version":1,"crashes":[100,200,"x",300]}"#).unwrap();
         let f = ShellStateFile::load(&p);
-        assert_eq!(f.crashes().iter().map(|c| c.at).collect::<Vec<_>>(), vec![100, 200, 300]);
+        assert_eq!(
+            f.crashes().iter().map(|c| c.at).collect::<Vec<_>>(),
+            vec![100, 200, 300]
+        );
         assert!(f.crashes().iter().all(|c| c.uptime_ms == u64::MAX));
         cleanup(&d);
     }
@@ -493,19 +606,50 @@ mod tests {
     #[test]
     fn fallback_bookkeeping_and_unresolved_detection() {
         let mut f = ShellStateFile::empty();
-        f.apply(&Persist::FallbackStart { reason: Reason::CrashLoop, crashes: vec![Crash { at: 1, uptime_ms: 1 }] });
-        assert_eq!(f.unresolved(), Some(Reason::CrashLoop), "pessimistic until the value is gone");
-        f.apply(&Persist::FallbackEnd { reason: Reason::CrashLoop, cleared: true, explorer_up: true });
+        f.apply(&Persist::FallbackStart {
+            reason: Reason::CrashLoop,
+            crashes: vec![Crash {
+                at: 1,
+                uptime_ms: 1,
+            }],
+        });
+        assert_eq!(
+            f.unresolved(),
+            Some(Reason::CrashLoop),
+            "pessimistic until the value is gone"
+        );
+        f.apply(&Persist::FallbackEnd {
+            reason: Reason::CrashLoop,
+            cleared: true,
+            explorer_up: true,
+        });
         assert_eq!(f.unresolved(), None);
-        assert!(f.crashes().is_empty(), "a cleared value resets the crash log");
+        assert!(
+            f.crashes().is_empty(),
+            "a cleared value resets the crash log"
+        );
 
         let mut g = ShellStateFile::empty();
-        g.apply(&Persist::FallbackStart { reason: Reason::SafeMode, crashes: vec![] });
-        assert_eq!(g.unresolved(), None, "safe mode leaves the value on purpose");
+        g.apply(&Persist::FallbackStart {
+            reason: Reason::SafeMode,
+            crashes: vec![],
+        });
+        assert_eq!(
+            g.unresolved(),
+            None,
+            "safe mode leaves the value on purpose"
+        );
 
         let mut h = ShellStateFile::empty();
-        h.apply(&Persist::FallbackStart { reason: Reason::Escape, crashes: vec![] });
-        h.apply(&Persist::FallbackEnd { reason: Reason::Escape, cleared: false, explorer_up: true });
+        h.apply(&Persist::FallbackStart {
+            reason: Reason::Escape,
+            crashes: vec![],
+        });
+        h.apply(&Persist::FallbackEnd {
+            reason: Reason::Escape,
+            cleared: false,
+            explorer_up: true,
+        });
         assert_eq!(h.unresolved(), Some(Reason::Escape));
         h.clear_fallback();
         assert_eq!(h.unresolved(), None);
@@ -513,12 +657,24 @@ mod tests {
 
     #[test]
     fn work_areas_round_trip_with_negative_origins() {
-        let areas = vec![WorkAreaRec { monitor: "A".into(), rect: [0, 0, 1920, 1040] }, WorkAreaRec { monitor: "B".into(), rect: [-1080, -200, 0, 1720] }];
+        let areas = vec![
+            WorkAreaRec {
+                monitor: "A".into(),
+                rect: [0, 0, 1920, 1040],
+            },
+            WorkAreaRec {
+                monitor: "B".into(),
+                rect: [-1080, -200, 0, 1720],
+            },
+        ];
         let mut f = ShellStateFile::empty();
         f.set_original_work_areas(&areas);
         let d = temp("areas");
         f.save(&path_in(&d)).unwrap();
-        assert_eq!(ShellStateFile::load(&path_in(&d)).original_work_areas(), areas);
+        assert_eq!(
+            ShellStateFile::load(&path_in(&d)).original_work_areas(),
+            areas
+        );
         cleanup(&d);
     }
 
@@ -536,7 +692,12 @@ mod tests {
         back.save(&p).unwrap();
         assert_eq!(ShellStateFile::peek(&p).host_pid(), None);
         // Nonsense is no pid: zero, negative, too large, a string.
-        for text in [r#"{"version":1,"host_pid":0}"#, r#"{"version":1,"host_pid":-5}"#, r#"{"version":1,"host_pid":99999999999}"#, r#"{"version":1,"host_pid":"7"}"#] {
+        for text in [
+            r#"{"version":1,"host_pid":0}"#,
+            r#"{"version":1,"host_pid":-5}"#,
+            r#"{"version":1,"host_pid":99999999999}"#,
+            r#"{"version":1,"host_pid":"7"}"#,
+        ] {
             std::fs::write(&p, text).unwrap();
             assert_eq!(ShellStateFile::peek(&p).host_pid(), None, "{text}");
         }
@@ -549,9 +710,19 @@ mod tests {
             host_start: 133_700_000_000_000_000,
             at_ms: 1_731_000_000_000,
             windows: vec![
-                Target { handle: 0x10_0A2E, class: "Shell_TrayWnd".into(), pid: 8800, start: 133_699_000_000_000_001 },
+                Target {
+                    handle: 0x10_0A2E,
+                    class: "Shell_TrayWnd".into(),
+                    pid: 8800,
+                    start: 133_699_000_000_000_001,
+                },
                 // handles are sign-extended 32-bit values: a negative one must survive
-                Target { handle: -65_538, class: "Shell_SecondaryTrayWnd".into(), pid: 8800, start: 133_699_000_000_000_001 },
+                Target {
+                    handle: -65_538,
+                    class: "Shell_SecondaryTrayWnd".into(),
+                    pid: 8800,
+                    start: 133_699_000_000_000_001,
+                },
             ],
         }
     }
@@ -594,11 +765,22 @@ mod tests {
         // sweep shows every hidden window and none is orphaned by a trimmed record being deleted
         std::fs::write(&p, r#"{"version":1,"hidden_taskbar":{"host_pid":5,"windows":[{"hwnd":"x"},{"hwnd":7,"class":"Shell_TrayWnd","pid":9}]}}"#).unwrap();
         let f = ShellStateFile::peek(&p);
-        assert!(f.hidden_taskbar().is_none() && f.has_hidden_taskbar_key(), "a partly unreadable record is garbled as a whole");
+        assert!(
+            f.hidden_taskbar().is_none() && f.has_hidden_taskbar_key(),
+            "a partly unreadable record is garbled as a whole"
+        );
         // the host's start time may be missing from an otherwise good record
         std::fs::write(&p, r#"{"version":1,"hidden_taskbar":{"host_pid":5,"windows":[{"hwnd":7,"class":"Shell_TrayWnd","pid":9}]}}"#).unwrap();
         let r = ShellStateFile::peek(&p).hidden_taskbar().unwrap();
-        assert_eq!((r.host_pid, r.host_start, r.windows.len(), r.windows[0].start), (5, 0, 1, 0));
+        assert_eq!(
+            (
+                r.host_pid,
+                r.host_start,
+                r.windows.len(),
+                r.windows[0].start
+            ),
+            (5, 0, 1, 0)
+        );
         cleanup(&d);
     }
 
@@ -610,7 +792,10 @@ mod tests {
         f.set_hidden_taskbar(&rec());
         f.save(&p).unwrap();
         let mut g = ShellStateFile::load(&p);
-        g.apply(&Persist::Crashes(vec![Crash { at: 1, uptime_ms: 2 }]));
+        g.apply(&Persist::Crashes(vec![Crash {
+            at: 1,
+            uptime_ms: 2,
+        }]));
         g.save(&p).unwrap();
         assert_eq!(ShellStateFile::peek(&p).hidden_taskbar(), Some(rec()));
         cleanup(&d);

@@ -92,7 +92,11 @@ fn last_part(s: &str) -> &str {
 /// The file name `CreateProcess` looks for when it is given `candidate`.
 fn with_default_extension(candidate: &str) -> String {
     let last = last_part(candidate);
-    if last.contains('.') { candidate.to_string() } else { format!("{candidate}.exe") }
+    if last.contains('.') {
+        candidate.to_string()
+    } else {
+        format!("{candidate}.exe")
+    }
 }
 
 fn join(dir: &str, name: &str) -> String {
@@ -102,10 +106,16 @@ fn join(dir: &str, name: &str) -> String {
 /// `X:\...` or `X:/...`, or a UNC / `\\?\` path. Anything else with a folder part is relative to a current folder or drive.
 fn is_absolute(p: &str) -> bool {
     let b = p.as_bytes();
-    (b.len() >= 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && matches!(b[2], b'\\' | b'/')) || p.starts_with(r"\\")
+    (b.len() >= 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && matches!(b[2], b'\\' | b'/'))
+        || p.starts_with(r"\\")
 }
 
-fn resolve(candidate: &str, files: &dyn Files, dirs: &mut Option<Vec<String>>, env: &dyn Environment) -> Option<String> {
+fn resolve(
+    candidate: &str,
+    files: &dyn Files,
+    dirs: &mut Option<Vec<String>>,
+    env: &dyn Environment,
+) -> Option<String> {
     if candidate.is_empty() {
         return None;
     }
@@ -115,11 +125,17 @@ fn resolve(candidate: &str, files: &dyn Files, dirs: &mut Option<Vec<String>>, e
     }
     let dirs = dirs.get_or_insert_with(|| env.search_dirs());
     // a relative entry in PATH ("." or "bin") would again mean the current folder
-    dirs.iter().map(|d| join(d, &name)).find(|p| is_absolute(p) && files.is_file(p))
+    dirs.iter()
+        .map(|d| join(d, &name))
+        .find(|p| is_absolute(p) && files.is_file(p))
 }
 
 /// Splits a command line (already expanded) into program and arguments. See the module comment for the rules.
-pub fn split_command(command: &str, files: &dyn Files, env: &dyn Environment) -> Result<Split, SplitError> {
+pub fn split_command(
+    command: &str,
+    files: &dyn Files,
+    env: &dyn Environment,
+) -> Result<Split, SplitError> {
     // A string in the registry ends at its first NUL for everything that reads it.
     let command = command.split('\0').next().unwrap_or("");
     if command.len() > 4 * MAX_COMMAND_CHARS || command.encode_utf16().count() > MAX_COMMAND_CHARS {
@@ -133,7 +149,11 @@ pub fn split_command(command: &str, files: &dyn Files, env: &dyn Environment) ->
 
     if let Some(rest) = s.strip_prefix('"') {
         let (inner, args, how) = match rest.find('"') {
-            Some(i) => (&rest[..i], rest[i + 1..].trim_matches(is_ws), SplitHow::Quoted),
+            Some(i) => (
+                &rest[..i],
+                rest[i + 1..].trim_matches(is_ws),
+                SplitHow::Quoted,
+            ),
             None => (rest, "", SplitHow::UnterminatedQuote),
         };
         // Not trimmed: CreateProcess takes what is inside the quotes as the file name, spaces included (`" C:\a.exe"` names a file
@@ -142,8 +162,18 @@ pub fn split_command(command: &str, files: &dyn Files, env: &dyn Environment) ->
             return Err(SplitError::Empty);
         }
         return Ok(match resolve(inner, files, &mut dirs, env) {
-            Some(p) => Split { program: p, args: args.to_string(), found: true, how },
-            None => Split { program: inner.to_string(), args: args.to_string(), found: false, how },
+            Some(p) => Split {
+                program: p,
+                args: args.to_string(),
+                found: true,
+                how,
+            },
+            None => Split {
+                program: inner.to_string(),
+                args: args.to_string(),
+                found: false,
+                how,
+            },
         });
     }
 
@@ -166,11 +196,21 @@ pub fn split_command(command: &str, files: &dyn Files, env: &dyn Environment) ->
     ends.dedup();
     for (n, &end) in ends.iter().enumerate() {
         if let Some(p) = resolve(&s[..end], files, &mut dirs, env) {
-            return Ok(Split { program: p, args: s[end..].trim_start_matches(is_ws).to_string(), found: true, how: SplitHow::Candidate(n) });
+            return Ok(Split {
+                program: p,
+                args: s[end..].trim_start_matches(is_ws).to_string(),
+                found: true,
+                how: SplitHow::Candidate(n),
+            });
         }
     }
     let first = ends[0];
-    Ok(Split { program: s[..first].to_string(), args: s[first..].trim_start_matches(is_ws).to_string(), found: false, how: SplitHow::NotFound })
+    Ok(Split {
+        program: s[..first].to_string(),
+        args: s[first..].trim_start_matches(is_ws).to_string(),
+        found: false,
+        how: SplitHow::NotFound,
+    })
 }
 
 /// Replaces `%NAME%` by what `lookup` says, like `ExpandEnvironmentStrings`: a name that `lookup` does not know stays as written
@@ -281,7 +321,10 @@ pub(crate) mod fakes {
 
     impl FakeFiles {
         pub fn with(files: &[&str]) -> FakeFiles {
-            FakeFiles { files: files.iter().map(|f| path_key(f)).collect(), ..Default::default() }
+            FakeFiles {
+                files: files.iter().map(|f| path_key(f)).collect(),
+                ..Default::default()
+            }
         }
     }
 
@@ -309,14 +352,23 @@ pub(crate) mod fakes {
                     ("SystemRoot".into(), r"C:\WINDOWS".into()),
                     ("APPDATA".into(), r"C:\Users\u\AppData\Roaming".into()),
                 ],
-                dirs: vec![r"C:\WINDOWS\system32".into(), r"C:\WINDOWS".into(), r"C:\Tools".into()],
+                dirs: vec![
+                    r"C:\WINDOWS\system32".into(),
+                    r"C:\WINDOWS".into(),
+                    r"C:\Tools".into(),
+                ],
             }
         }
     }
 
     impl Environment for FakeEnv {
         fn expand(&self, s: &str) -> String {
-            expand_with(s, &|name| self.vars.iter().find(|(k, _)| k.eq_ignore_ascii_case(name)).map(|(_, v)| v.clone()))
+            expand_with(s, &|name| {
+                self.vars
+                    .iter()
+                    .find(|(k, _)| k.eq_ignore_ascii_case(name))
+                    .map(|(_, v)| v.clone())
+            })
         }
         fn search_dirs(&self) -> Vec<String> {
             self.dirs.clone()
@@ -335,7 +387,11 @@ mod tests {
 
     #[test]
     fn a_quoted_program_with_arguments() {
-        let s = split(r#""C:\Program Files\App\app.exe" --minimized /x"#, &[r"C:\Program Files\App\app.exe"]).unwrap();
+        let s = split(
+            r#""C:\Program Files\App\app.exe" --minimized /x"#,
+            &[r"C:\Program Files\App\app.exe"],
+        )
+        .unwrap();
         assert_eq!(s.program, r"C:\Program Files\App\app.exe");
         assert_eq!(s.args, "--minimized /x");
         assert!(s.found);
@@ -350,10 +406,18 @@ mod tests {
 
     #[test]
     fn an_unquoted_path_with_spaces_is_found_by_trying_the_candidates() {
-        let s = split(r"C:\Program Files\App\app.exe -x -y", &[r"C:\Program Files\App\app.exe"]).unwrap();
+        let s = split(
+            r"C:\Program Files\App\app.exe -x -y",
+            &[r"C:\Program Files\App\app.exe"],
+        )
+        .unwrap();
         assert_eq!(s.program, r"C:\Program Files\App\app.exe");
         assert_eq!(s.args, "-x -y");
-        assert_eq!(s.how, SplitHow::Candidate(1), "C:\\Program(.exe) was candidate 0, the whole path is candidate 1");
+        assert_eq!(
+            s.how,
+            SplitHow::Candidate(1),
+            "C:\\Program(.exe) was candidate 0, the whole path is candidate 1"
+        );
     }
 
     #[test]
@@ -368,7 +432,11 @@ mod tests {
     #[test]
     fn createprocess_takes_the_shortest_candidate_that_is_a_file() {
         // the well-known hole: with a file C:\Program.exe on the disk, the unquoted line starts that, with the rest as arguments
-        let s = split(r"C:\Program Files\App\app.exe", &[r"C:\Program.exe", r"C:\Program Files\App\app.exe"]).unwrap();
+        let s = split(
+            r"C:\Program Files\App\app.exe",
+            &[r"C:\Program.exe", r"C:\Program Files\App\app.exe"],
+        )
+        .unwrap();
         assert_eq!(s.program, r"C:\Program.exe");
         assert_eq!(s.args, r"Files\App\app.exe");
         assert_eq!(s.how, SplitHow::Candidate(0));
@@ -377,7 +445,10 @@ mod tests {
     #[test]
     fn exe_is_added_to_a_candidate_without_an_extension() {
         let s = split(r"C:\Tools\tool /s", &[r"C:\Tools\tool.exe"]).unwrap();
-        assert_eq!((s.program.as_str(), s.args.as_str()), (r"C:\Tools\tool.exe", "/s"));
+        assert_eq!(
+            (s.program.as_str(), s.args.as_str()),
+            (r"C:\Tools\tool.exe", "/s")
+        );
         // ... and to a quoted one
         let s = split(r#""C:\Tools\tool" /s"#, &[r"C:\Tools\tool.exe"]).unwrap();
         assert_eq!(s.program, r"C:\Tools\tool.exe");
@@ -388,7 +459,14 @@ mod tests {
 
     #[test]
     fn a_name_without_a_folder_is_looked_for_in_the_search_folders_in_order() {
-        let s = split(r"rundll32.exe shell32.dll,Control_RunDLL", &[r"C:\WINDOWS\system32\rundll32.exe", r"C:\Tools\rundll32.exe"]).unwrap();
+        let s = split(
+            r"rundll32.exe shell32.dll,Control_RunDLL",
+            &[
+                r"C:\WINDOWS\system32\rundll32.exe",
+                r"C:\Tools\rundll32.exe",
+            ],
+        )
+        .unwrap();
         assert_eq!(s.program, r"C:\WINDOWS\system32\rundll32.exe");
         assert_eq!(s.args, "shell32.dll,Control_RunDLL");
         // without the extension, and not in the first folder
@@ -400,11 +478,19 @@ mod tests {
     #[test]
     fn rundll32_lines() {
         let rd = r"C:\WINDOWS\system32\rundll32.exe";
-        let s = split(&format!(r#"{rd} C:\WINDOWS\system32\mshtml.dll,PrintHTML "%1""#), &[rd]).unwrap();
+        let s = split(
+            &format!(r#"{rd} C:\WINDOWS\system32\mshtml.dll,PrintHTML "%1""#),
+            &[rd],
+        )
+        .unwrap();
         assert_eq!(s.program, rd);
         assert_eq!(s.args, r#"C:\WINDOWS\system32\mshtml.dll,PrintHTML "%1""#);
         // quoted rundll32 with a quoted dll that has spaces in its path
-        let s = split(&format!(r#""{rd}" "C:\Program Files\X\x.dll",Start"#), &[rd]).unwrap();
+        let s = split(
+            &format!(r#""{rd}" "C:\Program Files\X\x.dll",Start"#),
+            &[rd],
+        )
+        .unwrap();
         assert_eq!(s.program, rd);
         assert_eq!(s.args, r#""C:\Program Files\X\x.dll",Start"#);
     }
@@ -418,7 +504,10 @@ mod tests {
         assert_eq!(s.args, "-x -y");
         let s = split(r#""C:\Gone\app.exe" -x"#, &[]).unwrap();
         assert!(!s.found);
-        assert_eq!((s.program.as_str(), s.args.as_str()), (r"C:\Gone\app.exe", "-x"));
+        assert_eq!(
+            (s.program.as_str(), s.args.as_str()),
+            (r"C:\Gone\app.exe", "-x")
+        );
     }
 
     #[test]
@@ -433,22 +522,52 @@ mod tests {
 
     #[test]
     fn a_program_with_a_relative_folder_part_is_not_found() {
-        let on_disk = [r"sub\x.exe", r"\x.exe", "C:x.exe", "./x.exe", r"..\x.exe", r"C:\WINDOWS\system32\sub\x.exe"];
-        for line in [r"sub\x.exe", r"\x.exe", "C:x.exe", "./x.exe", r"..\x.exe", r#""sub\x.exe" /s"#] {
+        let on_disk = [
+            r"sub\x.exe",
+            r"\x.exe",
+            "C:x.exe",
+            "./x.exe",
+            r"..\x.exe",
+            r"C:\WINDOWS\system32\sub\x.exe",
+        ];
+        for line in [
+            r"sub\x.exe",
+            r"\x.exe",
+            "C:x.exe",
+            "./x.exe",
+            r"..\x.exe",
+            r#""sub\x.exe" /s"#,
+        ] {
             assert!(!split(line, &on_disk).unwrap().found, "{line}");
         }
         // a UNC path is absolute
-        assert!(split(r"\\srv\share\x.exe", &[r"\\srv\share\x.exe"]).unwrap().found);
+        assert!(
+            split(r"\\srv\share\x.exe", &[r"\\srv\share\x.exe"])
+                .unwrap()
+                .found
+        );
         // a relative entry of PATH is not searched
-        let env = FakeEnv { vars: vec![], dirs: vec![".".into(), r"C:\Tools".into()] };
+        let env = FakeEnv {
+            vars: vec![],
+            dirs: vec![".".into(), r"C:\Tools".into()],
+        };
         let f = FakeFiles::with(&[r".\t.exe", r"C:\Tools\t.exe"]);
-        assert_eq!(split_command("t", &f, &env).unwrap().program, r"C:\Tools\t.exe");
+        assert_eq!(
+            split_command("t", &f, &env).unwrap().program,
+            r"C:\Tools\t.exe"
+        );
     }
 
     #[test]
     fn a_path_with_around_the_candidate_limit_of_white_space_runs_is_still_found_whole() {
         // the candidate count is bounded, but the full spelling of the line is always among the candidates
-        for runs in [MAX_CANDIDATES - 2, MAX_CANDIDATES - 1, MAX_CANDIDATES, MAX_CANDIDATES + 1, MAX_CANDIDATES + 40] {
+        for runs in [
+            MAX_CANDIDATES - 2,
+            MAX_CANDIDATES - 1,
+            MAX_CANDIDATES,
+            MAX_CANDIDATES + 1,
+            MAX_CANDIDATES + 40,
+        ] {
             let p = format!(r"C:\{}\app.exe", vec!["d"; runs + 1].join(" "));
             let s = split(&p, &[&p]).unwrap_or_else(|e| panic!("{runs}: {e:?}"));
             assert!(s.found, "{runs} runs of white space inside the path");
@@ -478,7 +597,10 @@ mod tests {
         let env = FakeEnv::standard();
         let files = FakeFiles::with(&[r"C:\Program Files\Foo\foo.exe"]);
         let expanded = env.expand(r#""%ProgramFiles%\Foo\foo.exe" -s %UNKNOWN%"#);
-        assert_eq!(expanded, r#""C:\Program Files\Foo\foo.exe" -s %UNKNOWN%"#, "unknown variables stay as written");
+        assert_eq!(
+            expanded, r#""C:\Program Files\Foo\foo.exe" -s %UNKNOWN%"#,
+            "unknown variables stay as written"
+        );
         let s = split_command(&expanded, &files, &env).unwrap();
         assert_eq!(s.program, r"C:\Program Files\Foo\foo.exe");
         assert_eq!(s.args, "-s %UNKNOWN%");
@@ -488,7 +610,16 @@ mod tests {
 
     #[test]
     fn no_program_at_all() {
-        for cmd in ["", "   ", "\t\r\n", "\"\"", "\"   \"", "\"", "\0", "\0C:\\a.exe"] {
+        for cmd in [
+            "",
+            "   ",
+            "\t\r\n",
+            "\"\"",
+            "\"   \"",
+            "\"",
+            "\0",
+            "\0C:\\a.exe",
+        ] {
             assert_eq!(split(cmd, &[]), Err(SplitError::Empty), "{cmd:?}");
         }
     }
@@ -497,7 +628,10 @@ mod tests {
     fn an_embedded_nul_ends_the_line() {
         let s = split("C:\\a.exe\0 --evil", &[r"C:\a.exe"]).unwrap();
         assert_eq!(s.program, r"C:\a.exe");
-        assert_eq!(s.args, "", "what follows the NUL is not part of the command");
+        assert_eq!(
+            s.args, "",
+            "what follows the NUL is not part of the command"
+        );
         let s = split("\"C:\\a b.exe\0\" x", &[]).unwrap();
         assert!(!s.args.contains("x"));
     }
@@ -506,9 +640,15 @@ mod tests {
     fn a_line_longer_than_createprocess_takes_is_refused_without_probing_the_disk() {
         let files = FakeFiles::default();
         let long = format!("C:\\{}.exe", "a".repeat(40_000));
-        assert_eq!(split_command(&long, &files, &FakeEnv::standard()), Err(SplitError::TooLong));
+        assert_eq!(
+            split_command(&long, &files, &FakeEnv::standard()),
+            Err(SplitError::TooLong)
+        );
         let wide_bytes_many = "𝄞".repeat(20_000); // 40,000 UTF-16 units
-        assert_eq!(split_command(&wide_bytes_many, &files, &FakeEnv::standard()), Err(SplitError::TooLong));
+        assert_eq!(
+            split_command(&wide_bytes_many, &files, &FakeEnv::standard()),
+            Err(SplitError::TooLong)
+        );
         assert_eq!(files.probes.get(), 0);
         // 20,000 characters of two bytes each is within the limit
         let wide = "é".repeat(20_000);
@@ -523,7 +663,11 @@ mod tests {
         assert!(!s.found);
         assert_eq!(s.program, "a");
         // at most MAX_CANDIDATES candidates, each looked for in at most the three search folders
-        assert!(files.probes.get() <= MAX_CANDIDATES * 3, "{} probes", files.probes.get());
+        assert!(
+            files.probes.get() <= MAX_CANDIDATES * 3,
+            "{} probes",
+            files.probes.get()
+        );
     }
 
     #[test]
@@ -548,18 +692,27 @@ mod tests {
         assert_eq!(expand_with("100%", &lookup), "100%");
         assert_eq!(expand_with("%%", &lookup), "%%");
         // percent signs pair up from the left, so the first two here make a name " of " that nothing knows
-        assert_eq!(expand_with("50% of %a% and 5%", &lookup), "50% of %a% and 5%");
+        assert_eq!(
+            expand_with("50% of %a% and 5%", &lookup),
+            "50% of %a% and 5%"
+        );
         assert_eq!(expand_with("", &lookup), "");
         // a value that itself holds a percent sign is not expanded again
         let again = |n: &str| (n == "a").then(|| "%a%".to_string());
         assert_eq!(expand_with("%a%", &again), "%a%");
         // a million lone percent signs cost a linear scan
-        assert_eq!(expand_with(&"%".repeat(1_000_000), &lookup).len(), 1_000_000);
+        assert_eq!(
+            expand_with(&"%".repeat(1_000_000), &lookup).len(),
+            1_000_000
+        );
     }
 
     #[test]
     fn path_keys_compare_spellings() {
-        assert_eq!(path_key(r"C:\Program Files\A\"), path_key(r"c:/program files//a"));
+        assert_eq!(
+            path_key(r"C:\Program Files\A\"),
+            path_key(r"c:/program files//a")
+        );
         assert_eq!(path_key(r"\\?\C:\X\y.EXE"), path_key(r"c:\x\y.exe"));
         assert_ne!(path_key(r"C:\x\y.exe"), path_key(r"C:\x\z.exe"));
         assert_eq!(path_key(r"\\server\share\f"), r"\\server\share\f");
@@ -568,8 +721,12 @@ mod tests {
 
     #[test]
     fn the_running_check_is_meaningful_for_ordinary_programs_only() {
-        assert!(running_check_is_meaningful(r"C:\Program Files\Discord\Update.exe"));
-        assert!(!running_check_is_meaningful(r"C:\WINDOWS\system32\RunDLL32.EXE"));
+        assert!(running_check_is_meaningful(
+            r"C:\Program Files\Discord\Update.exe"
+        ));
+        assert!(!running_check_is_meaningful(
+            r"C:\WINDOWS\system32\RunDLL32.EXE"
+        ));
         assert!(!running_check_is_meaningful(r"C:\x\start.bat"));
         assert!(!running_check_is_meaningful(r"C:\x\a.lnk"));
         assert!(!running_check_is_meaningful(""));

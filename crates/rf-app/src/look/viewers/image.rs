@@ -17,16 +17,18 @@ use rf_win::look::decode::DecodedSource;
 use rf_win::thumbs::Bgra;
 
 use super::zoom;
-use crate::look::viewer::{MoreItem, Prepared, Probe, ThemeChoice, Viewer};
 use crate::look::config::LookSettings;
+use crate::look::viewer::{MoreItem, Prepared, Probe, ThemeChoice, Viewer};
 use crate::settings::LookImageTheme;
 use crate::t;
 
 /// QuickLook'un resim görüntüleyicisinin tanıdığı uzantılar.
 pub const EXTENSIONS: &[&str] = &[
-    "jpg", "jpeg", "jfif", "jpe", "png", "apng", "gif", "bmp", "dib", "ico", "cur", "webp", "avif", "heic", "heif", "tif", "tiff", "svg",
-    "svgz", "tga", "psd", "dds", "exr", "hdr", "jxl", "qoi", "pbm", "pgm", "ppm", "pnm", "wdp", "jxr", "arw", "cr2", "cr3", "crw", "dng",
-    "erf", "kdc", "mef", "mos", "mrw", "nef", "nrw", "orf", "pef", "raf", "raw", "rw2", "rwl", "sr2", "srf", "srw", "x3f",
+    "jpg", "jpeg", "jfif", "jpe", "png", "apng", "gif", "bmp", "dib", "ico", "cur", "webp", "avif",
+    "heic", "heif", "tif", "tiff", "svg", "svgz", "tga", "psd", "dds", "exr", "hdr", "jxl", "qoi",
+    "pbm", "pgm", "ppm", "pnm", "wdp", "jxr", "arw", "cr2", "cr3", "crw", "dng", "erf", "kdc",
+    "mef", "mos", "mrw", "nef", "nrw", "orf", "pef", "raf", "raw", "rw2", "rwl", "sr2", "srf",
+    "srw", "x3f",
 ];
 
 /// Tam görüntünün en uzun kenarı (GPU doku sınırının altında).
@@ -48,12 +50,17 @@ impl Viewer for ImageViewer {
     }
     fn can_handle(&self, f: &Probe) -> bool {
         // design files (CorelDRAW, EPS, Krita…): the picture saved inside them
-        f.is_file() && (EXTENSIONS.contains(&f.ext.as_str()) || rf_win::design::sniff(&f.ext, &f.head))
+        f.is_file()
+            && (EXTENSIONS.contains(&f.ext.as_str()) || rf_win::design::sniff(&f.ext, &f.head))
     }
     fn prepare(&mut self, f: &Probe, cx: &mut App) -> Prepared {
         let name = super::file_name(&f.path);
         let raw = rf_win::look::decode::is_raw(&f.ext);
-        let dims = if raw { None } else { rf_win::look::decode::dimensions(&f.path) };
+        let dims = if raw {
+            None
+        } else {
+            rf_win::look::decode::dimensions(&f.path)
+        };
         let path = f.path.clone();
         self.cleanup();
         let active = Rc::new(Cell::new(true));
@@ -76,14 +83,25 @@ impl Viewer for ImageViewer {
         p
     }
     fn render(&mut self, _window: &mut Window, _cx: &mut App) -> AnyElement {
-        self.view.as_ref().map_or_else(|| div().into_any_element(), |v| v.clone().into_any_element())
+        self.view.as_ref().map_or_else(
+            || div().into_any_element(),
+            |v| v.clone().into_any_element(),
+        )
     }
     fn more_menu(&self) -> Vec<MoreItem> {
-        let Some(v) = self.view.clone() else { return vec![] };
-        let item = |label: &'static str, f: fn(&mut ImageView, &mut Window, &mut Context<ImageView>)| {
-            let v = v.clone();
-            MoreItem { label: label.into(), action: Rc::new(move |window: &mut Window, cx: &mut App| v.update(cx, |iv, cx| f(iv, window, cx))) }
+        let Some(v) = self.view.clone() else {
+            return vec![];
         };
+        let item =
+            |label: &'static str, f: fn(&mut ImageView, &mut Window, &mut Context<ImageView>)| {
+                let v = v.clone();
+                MoreItem {
+                    label: label.into(),
+                    action: Rc::new(move |window: &mut Window, cx: &mut App| {
+                        v.update(cx, |iv, cx| f(iv, window, cx))
+                    }),
+                }
+            };
         vec![
             item(t!("Panoya kopyala"), |v, _, cx| v.copy(cx)),
             item(t!("PNG olarak kaydet…"), |v, _, cx| v.save_png(cx)),
@@ -147,7 +165,10 @@ impl PendingActions {
 fn detail_improves(current: (u32, u32), candidate: (u32, u32)) -> bool {
     let (w, h) = current;
     let (nw, nh) = candidate;
-    candidate != current && nw >= w && nh >= h && rf_win::look::decode::same_raw_aspect(current, candidate)
+    candidate != current
+        && nw >= w
+        && nh >= h
+        && rf_win::look::decode::same_raw_aspect(current, candidate)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -160,7 +181,11 @@ struct FileStamp {
 impl FileStamp {
     fn read(path: &Path) -> Option<Self> {
         let metadata = fs::metadata(path).ok()?;
-        Some(Self { len: metadata.len(), modified: metadata.modified().ok(), created: metadata.created().ok() })
+        Some(Self {
+            len: metadata.len(),
+            modified: metadata.modified().ok(),
+            created: metadata.created().ok(),
+        })
     }
 }
 
@@ -200,7 +225,11 @@ pub struct ImageView {
 }
 
 fn render_image(b: &Bgra) -> Option<Arc<RenderImage>> {
-    render_image_owned(Bgra { width: b.width, height: b.height, data: b.data.clone() })
+    render_image_owned(Bgra {
+        width: b.width,
+        height: b.height,
+        data: b.data.clone(),
+    })
 }
 
 /// [`render_image`] taking the pixels over (no copy: a 24 MP photo is a 96 MB buffer).
@@ -212,7 +241,11 @@ fn render_image_owned(b: Bgra) -> Option<Arc<RenderImage>> {
 /// A frame's pixels back out of the picture the GPU draws.
 fn pixels_of(img: &RenderImage) -> Option<Bgra> {
     let s = img.size(0);
-    Some(Bgra { width: s.width.0 as u32, height: s.height.0 as u32, data: img.as_bytes(0)?.to_vec() })
+    Some(Bgra {
+        width: s.width.0 as u32,
+        height: s.height.0 as u32,
+        data: img.as_bytes(0)?.to_vec(),
+    })
 }
 
 /// The decoded image as the view keeps it, made off the UI thread.
@@ -227,10 +260,25 @@ struct Ready {
 }
 
 fn ready(d: rf_win::look::decode::Decoded) -> Ready {
-    let has_alpha = d.frames.first().is_some_and(|(b, _)| b.data.chunks_exact(4).any(|p| p[3] < 255));
+    let has_alpha = d
+        .frames
+        .first()
+        .is_some_and(|(b, _)| b.data.chunks_exact(4).any(|p| p[3] < 255));
     let delays = d.frames.iter().map(|(_, ms)| *ms).collect();
-    let frames = d.frames.into_iter().filter_map(|(b, _)| render_image_owned(b)).collect();
-    Ready { source: d.source, width: d.width, height: d.height, exif: d.exif, has_alpha, delays, frames }
+    let frames = d
+        .frames
+        .into_iter()
+        .filter_map(|(b, _)| render_image_owned(b))
+        .collect();
+    Ready {
+        source: d.source,
+        width: d.width,
+        height: d.height,
+        exif: d.exif,
+        has_alpha,
+        delays,
+        frames,
+    }
 }
 
 fn invert_pixels(data: &mut [u8]) {
@@ -263,7 +311,15 @@ fn checker_tiles(shown: (f32, f32), dark: bool) -> Vec<AnyElement> {
     let tex = checker(dark);
     (0..rows)
         .flat_map(|r| (0..cols).map(move |c| (r, c)))
-        .map(|(r, c)| gpui_kit::img(tex.clone()).absolute().left(px(c as f32 * TILE)).top(px(r as f32 * TILE)).w(px(TILE)).h(px(TILE)).into_any_element())
+        .map(|(r, c)| {
+            gpui_kit::img(tex.clone())
+                .absolute()
+                .left(px(c as f32 * TILE))
+                .top(px(r as f32 * TILE))
+                .w(px(TILE))
+                .h(px(TILE))
+                .into_any_element()
+        })
         .collect()
 }
 
@@ -281,18 +337,33 @@ fn checker(dark: bool) -> Arc<RenderImage> {
             let mut data = Vec::with_capacity((n * n * 4) as usize);
             for y in 0..n {
                 for x in 0..n {
-                    let v = if ((x / cell) + (y / cell)) % 2 == 0 { a } else { b };
+                    let v = if ((x / cell) + (y / cell)) % 2 == 0 {
+                        a
+                    } else {
+                        b
+                    };
                     data.extend_from_slice(&[v, v, v, 255]);
                 }
             }
-            render_image(&Bgra { width: n, height: n, data }).expect("checker")
+            render_image(&Bgra {
+                width: n,
+                height: n,
+                data,
+            })
+            .expect("checker")
         })
         .clone()
     })
 }
 
 impl ImageView {
-    fn new(path: PathBuf, dims: Option<(u32, u32)>, raw: bool, active: Rc<Cell<bool>>, cx: &mut Context<Self>) -> Self {
+    fn new(
+        path: PathBuf,
+        dims: Option<(u32, u32)>,
+        raw: bool,
+        active: Rc<Cell<bool>>,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let mut v = Self {
             path: path.clone(),
             active,
@@ -332,7 +403,11 @@ impl ImageView {
                 if stamp != FileStamp::read(&path) {
                     return None;
                 }
-                let raw_preview = RawPreview { orientation: preview.orientation, size: (preview.width, preview.height), stamp };
+                let raw_preview = RawPreview {
+                    orientation: preview.orientation,
+                    size: (preview.width, preview.height),
+                    stamp,
+                };
                 Some((ready(preview), raw_preview))
             });
             v._tasks.push(cx.spawn(async move |this, cx| {
@@ -361,8 +436,13 @@ impl ImageView {
 
         // önce kabuk küçük resmi (çoğunlukla önbellekte, anında)
         let p = self.path.clone();
-        let kind = if raw { Kind::ThumbnailOnly } else { Kind::Thumbnail };
-        let thumb = cx.background_spawn(async move { rf_win::thumbs::get_image(&p, 256, kind).ok() });
+        let kind = if raw {
+            Kind::ThumbnailOnly
+        } else {
+            Kind::Thumbnail
+        };
+        let thumb =
+            cx.background_spawn(async move { rf_win::thumbs::get_image(&p, 256, kind).ok() });
         self._tasks.push(cx.spawn(async move |this, cx| {
             if let Some(t) = thumb.await {
                 let _ = this.update(cx, |v, cx| {
@@ -383,21 +463,36 @@ impl ImageView {
         }));
     }
 
-    fn loaded(&mut self, r: anyhow::Result<Ready>, preview: Option<RawPreview>, cx: &mut Context<Self>) {
+    fn loaded(
+        &mut self,
+        r: anyhow::Result<Ready>,
+        preview: Option<RawPreview>,
+        cx: &mut Context<Self>,
+    ) {
         if !self.active.get() {
             return;
         }
         match r {
             Ok(d) => {
-                log::debug!("look image {} ready via {:?}", self.path.display(), d.source);
+                log::debug!(
+                    "look image {} ready via {:?}",
+                    self.path.display(),
+                    d.source
+                );
                 log::debug!("look image display size: {}x{}", d.width, d.height);
                 match d.source {
                     DecodedSource::WindowsCodec => crate::look::trace::mark("windows codec image"),
                     DecodedSource::EmbeddedJpeg => crate::look::trace::mark("embedded JPEG image"),
-                    DecodedSource::ShellThumbnail => crate::look::trace::mark("shell photo thumbnail"),
+                    DecodedSource::ShellThumbnail => {
+                        crate::look::trace::mark("shell photo thumbnail")
+                    }
                     _ => {}
                 }
-                crate::look::trace::mark(if preview.is_some() { "raw embedded preview" } else { "tam resim" });
+                crate::look::trace::mark(if preview.is_some() {
+                    "raw embedded preview"
+                } else {
+                    "tam resim"
+                });
                 self.dims = Some((d.width as f32, d.height as f32));
                 self.exif = d.exif;
                 self.has_alpha = d.has_alpha;
@@ -432,21 +527,30 @@ impl ImageView {
         let path = self.path.clone();
         self.raw_detail = Some(cx.spawn(async move |this, cx| {
             // Let the first image paint and avoid starting a full decode when stepping past this file.
-            cx.background_executor().timer(Duration::from_millis(60)).await;
+            cx.background_executor()
+                .timer(Duration::from_millis(60))
+                .await;
             if !this.read_with(cx, |v, _| v.active.get()).unwrap_or(false) {
                 return;
             }
-            let result = cx.background_spawn(async move {
-                let before = FileStamp::read(&path);
-                if preview.stamp.is_some() && preview.stamp != before {
-                    anyhow::bail!("RAW file changed after the preview was loaded");
-                }
-                let decoded = rf_win::look::decode::decode_raw_detail(&path, MAX_SIDE, preview.orientation, preview.size)?;
-                if before != FileStamp::read(&path) {
-                    anyhow::bail!("RAW file changed while loading detail");
-                }
-                Ok(ready(decoded))
-            }).await;
+            let result = cx
+                .background_spawn(async move {
+                    let before = FileStamp::read(&path);
+                    if preview.stamp.is_some() && preview.stamp != before {
+                        anyhow::bail!("RAW file changed after the preview was loaded");
+                    }
+                    let decoded = rf_win::look::decode::decode_raw_detail(
+                        &path,
+                        MAX_SIDE,
+                        preview.orientation,
+                        preview.size,
+                    )?;
+                    if before != FileStamp::read(&path) {
+                        anyhow::bail!("RAW file changed while loading detail");
+                    }
+                    Ok(ready(decoded))
+                })
+                .await;
             let _ = this.update(cx, |v, cx| {
                 if !v.active.get() {
                     return;
@@ -457,9 +561,11 @@ impl ImageView {
                             let size = f.size(0);
                             (size.width.0 as u32, size.height.0 as u32)
                         };
-                        if v.frames.first().zip(detail.frames.first()).is_some_and(|(preview, image)| {
-                            detail_improves(frame_size(preview), frame_size(image))
-                        }) {
+                        if v.frames.first().zip(detail.frames.first()).is_some_and(
+                            |(preview, image)| {
+                                detail_improves(frame_size(preview), frame_size(image))
+                            },
+                        ) {
                             if let (Some(zoom), Some((width, _))) = (v.zoom, v.dims) {
                                 v.zoom = Some(zoom * width / detail.width as f32);
                             }
@@ -502,7 +608,11 @@ impl ImageView {
         self._tasks.push(cx.spawn(async move |this, cx| {
             let mut i = 0usize;
             loop {
-                cx.background_executor().timer(Duration::from_millis(delays[i % delays.len()].max(20) as u64)).await;
+                cx.background_executor()
+                    .timer(Duration::from_millis(
+                        delays[i % delays.len()].max(20) as u64
+                    ))
+                    .await;
                 i += 1;
                 if this
                     .update(cx, |v, cx| {
@@ -533,11 +643,14 @@ impl ImageView {
         let generation = self.invert_generation;
         let inverted = self.inverted;
         let work = cx.background_spawn(async move {
-            frames.iter().map(|f| {
-                let mut b = pixels_of(f)?;
-                invert_pixels(&mut b.data);
-                render_image_owned(b)
-            }).collect::<Option<Vec<_>>>()
+            frames
+                .iter()
+                .map(|f| {
+                    let mut b = pixels_of(f)?;
+                    invert_pixels(&mut b.data);
+                    render_image_owned(b)
+                })
+                .collect::<Option<Vec<_>>>()
         });
         self.invert_task = Some(cx.spawn(async move |this, cx| {
             let turned = work.await;
@@ -557,7 +670,9 @@ impl ImageView {
     }
 
     fn png_bytes(&self) -> Option<Vec<u8>> {
-        let f = self.frames.get(self.frame.min(self.frames.len().saturating_sub(1)))?;
+        let f = self
+            .frames
+            .get(self.frame.min(self.frames.len().saturating_sub(1)))?;
         encode_png(pixels_of(f)?, self.inverted != self.frames_inverted)
     }
 
@@ -566,7 +681,10 @@ impl ImageView {
             return;
         }
         if let Some(png) = self.png_bytes() {
-            cx.write_to_clipboard(ClipboardItem::new_image(&Image::from_bytes(ImageFormat::Png, png)));
+            cx.write_to_clipboard(ClipboardItem::new_image(&Image::from_bytes(
+                ImageFormat::Png,
+                png,
+            )));
         }
     }
 
@@ -575,13 +693,24 @@ impl ImageView {
             return;
         }
         let Some(png) = self.png_bytes() else { return };
-        let dir = self.path.parent().map(Path::to_path_buf).unwrap_or_default();
-        let stem = self.path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "resim".into());
+        let dir = self
+            .path
+            .parent()
+            .map(Path::to_path_buf)
+            .unwrap_or_default();
+        let stem = self
+            .path
+            .file_stem()
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "resim".into());
         crate::look::app::png_save_started(cx);
         let rx = cx.prompt_for_new_path(&dir, Some(&format!("{stem}.png")));
         cx.spawn(async move |_, cx| {
             if let Ok(Ok(Some(target))) = rx.await {
-                if let Err(e) = cx.background_spawn(async move { std::fs::write(target, png) }).await {
+                if let Err(e) = cx
+                    .background_spawn(async move { std::fs::write(target, png) })
+                    .await
+                {
                     log::warn!("look save png: {e}");
                 }
             }
@@ -593,7 +722,9 @@ impl ImageView {
     fn show_label(&mut self, cx: &mut Context<Self>) {
         self.label_until = Some(Instant::now() + Duration::from_millis(900));
         self.label_task = Some(cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(Duration::from_millis(950)).await;
+            cx.background_executor()
+                .timer(Duration::from_millis(950))
+                .await;
             let _ = this.update(cx, |_, cx| cx.notify());
         }));
     }
@@ -615,15 +746,27 @@ fn area_of(window: &Window) -> (f32, f32) {
 impl Render for ImageView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let light = cx.global::<LookSettings>().look_image_theme == LookImageTheme::Light;
-        let (bg, fg) = if light { (rgb(0xf3f3f3), rgb(0x1a1a1a)) } else { (rgb(0x1c1c1c), rgb(0xf0f0f0)) };
+        let (bg, fg) = if light {
+            (rgb(0xf3f3f3), rgb(0x1a1a1a))
+        } else {
+            (rgb(0x1c1c1c), rgb(0xf0f0f0))
+        };
         let area = area_of(window);
         let layout = self.layout(area);
         if let Some((_, _, shown)) = layout {
             self.offset = zoom::clamp_offset(self.offset, shown, area);
         }
         let (ox, oy) = self.offset;
-        let image = self.frames.get(self.frame).cloned().or_else(|| self.thumb.clone());
-        let label = self.label_until.filter(|t| Instant::now() < *t).and(layout).map(|(z, ..)| format!("{:.0}%", z * 100.0));
+        let image = self
+            .frames
+            .get(self.frame)
+            .cloned()
+            .or_else(|| self.thumb.clone());
+        let label = self
+            .label_until
+            .filter(|t| Instant::now() < *t)
+            .and(layout)
+            .map(|(z, ..)| format!("{:.0}%", z * 100.0));
 
         let mut root = div()
             .id("look-image")
@@ -643,31 +786,49 @@ impl Render for ImageView {
                     return;
                 }
                 let area = area_of(window);
-                let Some((z, fit, _)) = v.layout(area) else { return };
+                let Some((z, fit, _)) = v.layout(area) else {
+                    return;
+                };
                 let nz = zoom::step(z, fit, dy);
                 let cursor = (f32::from(ev.position.x), f32::from(ev.position.y));
                 v.offset = zoom::zoom_offset(v.offset, cursor, z, nz);
-                v.zoom = if (nz - fit).abs() < 1e-6 { None } else { Some(nz) };
+                v.zoom = if (nz - fit).abs() < 1e-6 {
+                    None
+                } else {
+                    Some(nz)
+                };
                 v.show_label(cx);
                 cx.notify();
             }))
-            .on_mouse_down(MouseButton::Left, cx.listener(|v, ev: &MouseDownEvent, _, cx| {
-                if ev.click_count == 2 {
-                    v.zoom = None;
-                    v.show_label(cx);
-                    cx.notify();
-                    return;
-                }
-                v.drag = Some(((f32::from(ev.position.x), f32::from(ev.position.y)), v.offset));
-            }))
-            .on_mouse_up(MouseButton::Left, cx.listener(|v, _: &MouseUpEvent, _, _| v.drag = None))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|v, ev: &MouseDownEvent, _, cx| {
+                    if ev.click_count == 2 {
+                        v.zoom = None;
+                        v.show_label(cx);
+                        cx.notify();
+                        return;
+                    }
+                    v.drag = Some((
+                        (f32::from(ev.position.x), f32::from(ev.position.y)),
+                        v.offset,
+                    ));
+                }),
+            )
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|v, _: &MouseUpEvent, _, _| v.drag = None),
+            )
             .on_mouse_move(cx.listener(|v, ev: &MouseMoveEvent, _, cx| {
                 if let Some((start, from)) = v.drag {
                     if ev.pressed_button != Some(MouseButton::Left) {
                         v.drag = None;
                         return;
                     }
-                    v.offset = (from.0 + f32::from(ev.position.x) - start.0, from.1 + f32::from(ev.position.y) - start.1);
+                    v.offset = (
+                        from.0 + f32::from(ev.position.x) - start.0,
+                        from.1 + f32::from(ev.position.y) - start.1,
+                    );
                     cx.notify();
                 }
             }));
@@ -687,7 +848,15 @@ impl Render for ImageView {
                         .children(checker_tiles(shown, !light)),
                 );
             }
-            root = root.child(gpui_kit::img(img_src).absolute().left(px(ox)).top(px(oy)).w(px(shown.0)).h(px(shown.1)).object_fit(ObjectFit::Fill));
+            root = root.child(
+                gpui_kit::img(img_src)
+                    .absolute()
+                    .left(px(ox))
+                    .top(px(oy))
+                    .w(px(shown.0))
+                    .h(px(shown.1))
+                    .object_fit(ObjectFit::Fill),
+            );
         } else if let State::Failed(e) = &self.state {
             root = root.child(
                 v_flex()
@@ -702,9 +871,22 @@ impl Render for ImageView {
         }
         if let Some(l) = label {
             root = root.child(
-                div().absolute().inset_0().flex().items_center().justify_center().child(
-                    div().px_4().py_2().rounded(px(8.)).bg(hsla(0., 0., 0., 0.6)).text_color(white()).text_lg().child(l),
-                ),
+                div()
+                    .absolute()
+                    .inset_0()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(
+                        div()
+                            .px_4()
+                            .py_2()
+                            .rounded(px(8.))
+                            .bg(hsla(0., 0., 0., 0.6))
+                            .text_color(white())
+                            .text_lg()
+                            .child(l),
+                    ),
             );
         }
         if self.show_exif && !self.exif.is_empty() {
@@ -722,12 +904,30 @@ impl Render for ImageView {
                     .bg(hsla(0., 0., 0., 0.65))
                     .text_color(white())
                     .text_xs()
-                    .children(self.exif.iter().map(|(k, v)| h_flex().gap_2().child(div().opacity(0.7).child(k.clone())).child(v.clone()))),
+                    .children(self.exif.iter().map(|(k, v)| {
+                        h_flex()
+                            .gap_2()
+                            .child(div().opacity(0.7).child(k.clone()))
+                            .child(v.clone())
+                    })),
             );
         }
-        root.when(matches!(self.state, State::Loading) && self.thumb.is_none(), |d| {
-            d.child(div().absolute().inset_0().flex().items_center().justify_center().text_color(fg).opacity(0.6).child(t!("Yükleniyor…")))
-        })
+        root.when(
+            matches!(self.state, State::Loading) && self.thumb.is_none(),
+            |d| {
+                d.child(
+                    div()
+                        .absolute()
+                        .inset_0()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .text_color(fg)
+                        .opacity(0.6)
+                        .child(t!("Yükleniyor…")),
+                )
+            },
+        )
     }
 }
 
@@ -737,7 +937,9 @@ mod tests {
 
     use rf_win::thumbs::Bgra;
 
-    use super::{FileStamp, ImageAction, PendingActions, detail_improves, encode_png, invert_pixels};
+    use super::{
+        FileStamp, ImageAction, PendingActions, detail_improves, encode_png, invert_pixels,
+    };
 
     #[test]
     fn detail_must_add_pixels_without_changing_the_crop() {
@@ -757,7 +959,10 @@ mod tests {
         pending.push(ImageAction::Copy);
         pending.push(ImageAction::SavePng);
         pending.push(ImageAction::Copy);
-        assert_eq!(pending.take(), vec![ImageAction::SavePng, ImageAction::Copy]);
+        assert_eq!(
+            pending.take(),
+            vec![ImageAction::SavePng, ImageAction::Copy]
+        );
         assert!(pending.take().is_empty());
         pending.push(ImageAction::Copy);
         assert_eq!(pending.take(), vec![ImageAction::Copy]);
@@ -775,14 +980,25 @@ mod tests {
 
     #[test]
     fn png_export_applies_an_inversion_that_has_not_been_rendered_yet() {
-        let exported = encode_png(Bgra { width: 1, height: 1, data: vec![11, 37, 199, 127] }, true).unwrap();
-        let pixels = image::load_from_memory_with_format(&exported, image::ImageFormat::Png).unwrap().into_rgba8();
+        let exported = encode_png(
+            Bgra {
+                width: 1,
+                height: 1,
+                data: vec![11, 37, 199, 127],
+            },
+            true,
+        )
+        .unwrap();
+        let pixels = image::load_from_memory_with_format(&exported, image::ImageFormat::Png)
+            .unwrap()
+            .into_rgba8();
         assert_eq!(pixels.as_raw(), &[56, 218, 244, 127]);
     }
 
     #[test]
     fn file_stamp_detects_a_raw_replaced_at_the_same_path() {
-        let path = std::env::temp_dir().join(format!("rf-look-file-stamp-{}.arw", std::process::id()));
+        let path =
+            std::env::temp_dir().join(format!("rf-look-file-stamp-{}.arw", std::process::id()));
         fs::write(&path, b"initial").unwrap();
         let initial = FileStamp::read(&path);
         fs::write(&path, b"replacement").unwrap();

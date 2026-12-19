@@ -26,11 +26,11 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use crate::audio::{AudioDecoder, AudioInfo};
-use crate::mp4::{AudioTrack, Movie};
-use crate::audio_out::{AudioOutput, AudioSink, OutputOptions};
-use crate::player::{Player, Shown, Stats, SystemTime, TimeSource};
 use crate::Result;
+use crate::audio::{AudioDecoder, AudioInfo};
+use crate::audio_out::{AudioOutput, AudioSink, OutputOptions};
+use crate::mp4::{AudioTrack, Movie};
+use crate::player::{Player, Shown, Stats, SystemTime, TimeSource};
 
 /// Seconds of sound the feed thread keeps queued ahead of the device.
 const QUEUE_AHEAD: f64 = 0.4;
@@ -48,7 +48,11 @@ pub struct PlaybackOptions {
 
 impl Default for PlaybackOptions {
     fn default() -> Self {
-        PlaybackOptions { ring: 6, audio: true, output: OutputOptions::default() }
+        PlaybackOptions {
+            ring: 6,
+            audio: true,
+            output: OutputOptions::default(),
+        }
     }
 }
 
@@ -84,10 +88,20 @@ pub struct Playback {
 /// two as left and right (the rest stay in the decoder), anything else as it is.
 fn out_channels(dec: &AudioDecoder) -> (usize, bool) {
     let ch = dec.info().channels as usize;
-    if dec.is_group() && ch > 2 { (2, true) } else { (ch, false) }
+    if dec.is_group() && ch > 2 {
+        (2, true)
+    } else {
+        (ch, false)
+    }
 }
 
-fn feed(mut dec: AudioDecoder, sink: Arc<dyn AudioSink>, rx: std::sync::mpsc::Receiver<Feed>, ended: Arc<AtomicBool>, stop: Arc<AtomicBool>) {
+fn feed(
+    mut dec: AudioDecoder,
+    sink: Arc<dyn AudioSink>,
+    rx: std::sync::mpsc::Receiver<Feed>,
+    ended: Arc<AtomicBool>,
+    stop: Arc<AtomicBool>,
+) {
     let info = dec.info().clone();
     let (mut out_ch, mut pair) = out_channels(&dec);
     let mut in_ch = info.channels as usize;
@@ -129,7 +143,11 @@ fn feed(mut dec: AudioDecoder, sink: Arc<dyn AudioSink>, rx: std::sync::mpsc::Re
         }
         match dec.next_block() {
             Ok(Some(b)) if pair => {
-                let front: Vec<f32> = b.samples.chunks_exact(in_ch).flat_map(|f| [f[0], f[1]]).collect();
+                let front: Vec<f32> = b
+                    .samples
+                    .chunks_exact(in_ch)
+                    .flat_map(|f| [f[0], f[1]])
+                    .collect();
                 sink.push(b.pts, &front);
             }
             Ok(Some(b)) => sink.push(b.pts, &b.samples),
@@ -181,18 +199,28 @@ impl Playback {
 
     /// Opens a clip with a given audio sink (a test's fake, or an [`AudioOutput`] set up by the
     /// caller). `None` plays the video alone on the system clock.
-    pub fn open_with_sink(path: &Path, ring: usize, sink: Option<Arc<dyn AudioSink>>) -> Result<Playback> {
+    pub fn open_with_sink(
+        path: &Path,
+        ring: usize,
+        sink: Option<Arc<dyn AudioSink>>,
+    ) -> Result<Playback> {
         let mut note = String::new();
         let mut decoder = None;
         let mut tracks = Vec::new();
         let mut current = None;
         if sink.is_some() {
-            match std::fs::File::open(path).map_err(crate::Error::Io).and_then(|mut f| crate::container::read(&mut f)) {
+            match std::fs::File::open(path)
+                .map_err(crate::Error::Io)
+                .and_then(|mut f| crate::container::read(&mut f))
+            {
                 Ok(movie) => {
                     tracks = movie.audio_tracks();
                     // the default first, then the others in order: the first that opens plays
                     let first = Movie::default_audio_track(&tracks);
-                    let order: Vec<usize> = first.into_iter().chain((0..tracks.len()).filter(|&i| Some(i) != first)).collect();
+                    let order: Vec<usize> = first
+                        .into_iter()
+                        .chain((0..tracks.len()).filter(|&i| Some(i) != first))
+                        .collect();
                     for i in order {
                         match AudioDecoder::open_choice(path, &movie, &tracks[i]) {
                             Ok(d) => {
@@ -230,12 +258,31 @@ impl Playback {
                 let stop = Arc::new(AtomicBool::new(false));
                 let (tx, rx) = channel();
                 let (s2, e2, st2) = (sink.clone(), ended.clone(), stop.clone());
-                let thread = std::thread::Builder::new().name("rustdecoder-audio-feed".into()).spawn(move || feed(dec, s2, rx, e2, st2)).map_err(crate::Error::Io)?;
-                Some(Audio { sink, info, ended, cmd: tx, stop, thread: Mutex::new(Some(thread)) })
+                let thread = std::thread::Builder::new()
+                    .name("rustdecoder-audio-feed".into())
+                    .spawn(move || feed(dec, s2, rx, e2, st2))
+                    .map_err(crate::Error::Io)?;
+                Some(Audio {
+                    sink,
+                    info,
+                    ended,
+                    cmd: tx,
+                    stop,
+                    thread: Mutex::new(Some(thread)),
+                })
             }
             _ => None,
         };
-        Ok(Playback { player, audio, playing: false, audio_note: note, output: None, path: path.to_path_buf(), tracks, current: if decoder_ok { current } else { None } })
+        Ok(Playback {
+            player,
+            audio,
+            playing: false,
+            audio_note: note,
+            output: None,
+            path: path.to_path_buf(),
+            tracks,
+            current: if decoder_ok { current } else { None },
+        })
     }
 
     /// Output volume 0..1 (with the device output [`Playback::open`] made; otherwise ignored).
@@ -270,7 +317,10 @@ impl Playback {
         if self.audio.is_none() {
             return Err(crate::Error::Unsupported("no audio output to switch"));
         }
-        let choice = self.tracks.get(i).ok_or(crate::Error::Invalid("no such audio track"))?;
+        let choice = self
+            .tracks
+            .get(i)
+            .ok_or(crate::Error::Invalid("no such audio track"))?;
         if self.current == Some(i) {
             return Ok(());
         }
@@ -283,7 +333,9 @@ impl Playback {
         self.pause();
         let t = self.player.clock.time();
         let (tx, rx) = channel();
-        let Some(a) = self.audio.as_mut() else { return Err(crate::Error::Unsupported("no audio output to switch")) };
+        let Some(a) = self.audio.as_mut() else {
+            return Err(crate::Error::Unsupported("no audio output to switch"));
+        };
         if a.cmd.send(Feed::Switch(Box::new(dec), t, tx)).is_err() {
             return Err(crate::Error::Invalid("audio feed stopped"));
         }
@@ -311,7 +363,9 @@ impl Playback {
 
     /// The whole audio track has been queued (nothing more will come until a seek).
     pub fn audio_ended(&self) -> bool {
-        self.audio.as_ref().is_none_or(|a| a.ended.load(Ordering::SeqCst))
+        self.audio
+            .as_ref()
+            .is_none_or(|a| a.ended.load(Ordering::SeqCst))
     }
 
     pub fn sink(&self) -> Option<&Arc<dyn AudioSink>> {
@@ -341,7 +395,10 @@ impl Playback {
     fn preroll(&mut self) {
         let t0 = Instant::now();
         if let Some(a) = &self.audio {
-            while a.sink.buffered() < PREROLL && !a.ended.load(Ordering::SeqCst) && t0.elapsed() < Duration::from_secs(2) {
+            while a.sink.buffered() < PREROLL
+                && !a.ended.load(Ordering::SeqCst)
+                && t0.elapsed() < Duration::from_secs(2)
+            {
                 std::thread::sleep(Duration::from_millis(2));
             }
         }

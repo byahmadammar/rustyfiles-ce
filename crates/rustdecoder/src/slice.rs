@@ -37,7 +37,11 @@ pub struct SliceHeader {
 }
 
 fn ceil_log2(n: usize) -> u32 {
-    if n <= 1 { 0 } else { usize::BITS - (n - 1).leading_zeros() }
+    if n <= 1 {
+        0
+    } else {
+        usize::BITS - (n - 1).leading_zeros()
+    }
 }
 
 /// Reads the slice segment header after the NAL header, with the parameter sets it refers to
@@ -95,15 +99,29 @@ pub fn slice_header<'a>(
         h.st_rps = rps;
     } else {
         if n == 0 {
-            return Err(Error::Invalid("short_term_ref_pic_set_sps_flag without sets"));
+            return Err(Error::Invalid(
+                "short_term_ref_pic_set_sps_flag without sets",
+            ));
         }
-        let idx = if n > 1 { r!(b, u ceil_log2(n), "short_term_ref_pic_set_idx") as usize } else { 0 };
-        h.st_rps = sps.st_rps.get(idx).ok_or(Error::Invalid("short_term_ref_pic_set_idx"))?.clone();
+        let idx = if n > 1 {
+            r!(b, u ceil_log2(n), "short_term_ref_pic_set_idx") as usize
+        } else {
+            0
+        };
+        h.st_rps = sps
+            .st_rps
+            .get(idx)
+            .ok_or(Error::Invalid("short_term_ref_pic_set_idx"))?
+            .clone();
         h.st_rps_sps_idx = Some(idx);
     }
     if sps.long_term_refs_present {
         let cand = sps.lt_ref_pics.len();
-        let num_sps = if cand > 0 { r!(b, ue, "num_long_term_sps") as usize } else { 0 };
+        let num_sps = if cand > 0 {
+            r!(b, ue, "num_long_term_sps") as usize
+        } else {
+            0
+        };
         let num_pics = r!(b, ue, "num_long_term_pics") as usize;
         if num_sps > cand || num_sps + num_pics > 32 {
             return Err(Error::Invalid("long-term picture count"));
@@ -111,19 +129,34 @@ pub fn slice_header<'a>(
         let mut prev_cycle = 0u32;
         for i in 0..num_sps + num_pics {
             let (poc_lsb, used) = if i < num_sps {
-                let idx = if cand > 1 { r!(b, u ceil_log2(cand), "lt_idx_sps[{}]", i) as usize } else { 0 };
-                *sps.lt_ref_pics.get(idx).ok_or(Error::Invalid("lt_idx_sps"))?
+                let idx = if cand > 1 {
+                    r!(b, u ceil_log2(cand), "lt_idx_sps[{}]", i) as usize
+                } else {
+                    0
+                };
+                *sps.lt_ref_pics
+                    .get(idx)
+                    .ok_or(Error::Invalid("lt_idx_sps"))?
             } else {
                 let lsb = r!(b, u sps.log2_max_poc_lsb as u32, "poc_lsb_lt[{}]", i);
                 (lsb, r!(b, flag, "used_by_curr_pic_lt_flag[{}]", i))
             };
             let msb_present = r!(b, flag, "delta_poc_msb_present_flag[{}]", i);
-            let mut cycle = if msb_present { r!(b, ue, "delta_poc_msb_cycle_lt[{}]", i) } else { 0 };
+            let mut cycle = if msb_present {
+                r!(b, ue, "delta_poc_msb_cycle_lt[{}]", i)
+            } else {
+                0
+            };
             if i != 0 && i != num_sps {
                 cycle = cycle.wrapping_add(prev_cycle);
             }
             prev_cycle = cycle;
-            h.long_term.push(LongTermRef { poc_lsb, used_by_curr: used, msb_present, delta_poc_msb_cycle: cycle });
+            h.long_term.push(LongTermRef {
+                poc_lsb,
+                used_by_curr: used,
+                msb_present,
+                delta_poc_msb_cycle: cycle,
+            });
         }
     }
     Ok(h)

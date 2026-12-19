@@ -22,7 +22,9 @@ fn build(src: &std::path::Path) {
         let dir = src.join(format!("klasör {d:03}"));
         std::fs::create_dir_all(&dir).unwrap();
         for f in 0..100 {
-            let body: Vec<u8> = (0..4096u32).map(|i| ((i + f * 7 + d) % 251) as u8).collect();
+            let body: Vec<u8> = (0..4096u32)
+                .map(|i| ((i + f * 7 + d) % 251) as u8)
+                .collect();
             std::fs::write(dir.join(format!("dosya {f:03}.txt")), body).unwrap();
         }
     }
@@ -46,7 +48,10 @@ fn main() {
         rf_win::fastcopy::set_journal_dir(std::env::temp_dir().join("rf-bench-journals"));
     }
     let mut args = std::env::args().skip(1);
-    let work = args.next().map(PathBuf::from).unwrap_or_else(|| std::env::temp_dir().join("rf-copybench"));
+    let work = args
+        .next()
+        .map(PathBuf::from)
+        .unwrap_or_else(|| std::env::temp_dir().join("rf-copybench"));
     let runs: usize = args.next().and_then(|s| s.parse().ok()).unwrap_or(3);
     let src = work.join("kaynak");
     build(&src);
@@ -66,11 +71,17 @@ fn main() {
         let dst = work.join(format!("hedef-{run}"));
         let _ = std::fs::remove_dir_all(&dst);
         std::fs::create_dir_all(&dst).unwrap();
-        let tracker = Arc::new(Tracker::new(Box::new(|_, _, _| {}), Arc::new(AtomicBool::new(false))));
+        let tracker = Arc::new(Tracker::new(
+            Box::new(|_, _, _| {}),
+            Arc::new(AtomicBool::new(false)),
+        ));
         let t = Instant::now();
         let ok = rf_win::fastcopy::transfer(Transfer::Copy, &tops, &dst, tracker).unwrap();
         let secs = t.elapsed().as_secs_f32();
-        println!("run {run}: {secs:.2} s (ok={ok}) — {:.0} MB/s", (20.0 * 50.0 + 20000.0 * 4096.0 / 1048576.0) / secs);
+        println!(
+            "run {run}: {secs:.2} s (ok={ok}) — {:.0} MB/s",
+            (20.0 * 50.0 + 20000.0 * 4096.0 / 1048576.0) / secs
+        );
         let _ = std::fs::remove_dir_all(&dst);
     }
 }

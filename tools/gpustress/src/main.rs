@@ -28,9 +28,9 @@ use windows::{
         System::{
             Console::{CTRL_BREAK_EVENT, CTRL_C_EVENT, SetConsoleCtrlHandler},
             Performance::{
-                PDH_FMT_COUNTERVALUE_ITEM_W, PDH_FMT_DOUBLE, PDH_HCOUNTER, PDH_HQUERY, PDH_MORE_DATA,
-                PdhAddEnglishCounterW, PdhCloseQuery, PdhCollectQueryData, PdhGetFormattedCounterArrayW,
-                PdhOpenQueryW,
+                PDH_FMT_COUNTERVALUE_ITEM_W, PDH_FMT_DOUBLE, PDH_HCOUNTER, PDH_HQUERY,
+                PDH_MORE_DATA, PdhAddEnglishCounterW, PdhCloseQuery, PdhCollectQueryData,
+                PdhGetFormattedCounterArrayW, PdhOpenQueryW,
             },
         },
     },
@@ -93,7 +93,10 @@ fn compile(src: &str, loops: u32, entry: PCSTR, target: PCSTR) -> windows::core:
         return Err(e);
     }
     let blob = blob.unwrap();
-    Ok(unsafe { std::slice::from_raw_parts(blob.GetBufferPointer() as *const u8, blob.GetBufferSize()) }.to_vec())
+    Ok(unsafe {
+        std::slice::from_raw_parts(blob.GetBufferPointer() as *const u8, blob.GetBufferSize())
+    }
+    .to_vec())
 }
 
 struct Args {
@@ -106,13 +109,25 @@ struct Args {
 }
 
 fn parse_args() -> Args {
-    let mut a = Args { seconds: 20.0, intensity: 100.0, mode: "ps".into(), pdh: true, loops: 256, chunk_ms: 4.0 };
+    let mut a = Args {
+        seconds: 20.0,
+        intensity: 100.0,
+        mode: "ps".into(),
+        pdh: true,
+        loops: 256,
+        chunk_ms: 4.0,
+    };
     let mut it = std::env::args().skip(1);
     while let Some(k) = it.next() {
-        let mut val = || it.next().unwrap_or_else(|| usage(&format!("{k} needs a value")));
+        let mut val = || {
+            it.next()
+                .unwrap_or_else(|| usage(&format!("{k} needs a value")))
+        };
         match k.as_str() {
             "--seconds" => a.seconds = val().parse().unwrap_or_else(|_| usage("bad --seconds")),
-            "--intensity" => a.intensity = val().parse().unwrap_or_else(|_| usage("bad --intensity")),
+            "--intensity" => {
+                a.intensity = val().parse().unwrap_or_else(|_| usage("bad --intensity"))
+            }
             "--mode" => a.mode = val(),
             "--loops" => a.loops = val().parse().unwrap_or_else(|_| usage("bad --loops")),
             "--chunk-ms" => a.chunk_ms = val().parse().unwrap_or_else(|_| usage("bad --chunk-ms")),
@@ -133,7 +148,9 @@ fn usage(msg: &str) -> ! {
     if !msg.is_empty() {
         eprintln!("error: {msg}");
     }
-    eprintln!("usage: gpustress [--seconds N (0.5..120, default 20)] [--intensity 0..100] [--mode ps|cs] [--loops N] [--chunk-ms F] [--no-pdh]");
+    eprintln!(
+        "usage: gpustress [--seconds N (0.5..120, default 20)] [--intensity 0..100] [--mode ps|cs] [--loops N] [--chunk-ms F] [--no-pdh]"
+    );
     std::process::exit(if msg.is_empty() { 0 } else { 2 });
 }
 
@@ -153,11 +170,21 @@ impl Pdh {
                 return None;
             }
             let mut counter = PDH_HCOUNTER::default();
-            if PdhAddEnglishCounterW(query, w!("\\GPU Engine(*)\\Utilization Percentage"), 0, &mut counter) != 0 {
+            if PdhAddEnglishCounterW(
+                query,
+                w!("\\GPU Engine(*)\\Utilization Percentage"),
+                0,
+                &mut counter,
+            ) != 0
+            {
                 return None;
             }
             PdhCollectQueryData(query);
-            Some(Self { query, counter, buf: Vec::new() })
+            Some(Self {
+                query,
+                counter,
+                buf: Vec::new(),
+            })
         }
     }
 
@@ -168,14 +195,26 @@ impl Pdh {
                 return None;
             }
             let (mut size, mut count) = (0u32, 0u32);
-            if PdhGetFormattedCounterArrayW(self.counter, PDH_FMT_DOUBLE, &mut size, &mut count, None)
-                != PDH_MORE_DATA
+            if PdhGetFormattedCounterArrayW(
+                self.counter,
+                PDH_FMT_DOUBLE,
+                &mut size,
+                &mut count,
+                None,
+            ) != PDH_MORE_DATA
             {
                 return None;
             }
             self.buf.resize((size as usize).div_ceil(8) + 1, 0);
             let items = self.buf.as_mut_ptr() as *mut PDH_FMT_COUNTERVALUE_ITEM_W;
-            if PdhGetFormattedCounterArrayW(self.counter, PDH_FMT_DOUBLE, &mut size, &mut count, Some(items)) != 0 {
+            if PdhGetFormattedCounterArrayW(
+                self.counter,
+                PDH_FMT_DOUBLE,
+                &mut size,
+                &mut count,
+                Some(items),
+            ) != 0
+            {
                 return None;
             }
             let items = std::slice::from_raw_parts(items, count as usize);
@@ -185,9 +224,15 @@ impl Pdh {
                 if it.FmtValue.CStatus != 0 {
                     continue;
                 }
-                let Ok(name) = it.szName.to_string() else { continue };
-                let Some((_, rest)) = name.split_once("luid_") else { continue };
-                let Some((key, ty)) = rest.split_once("_engtype_") else { continue };
+                let Ok(name) = it.szName.to_string() else {
+                    continue;
+                };
+                let Some((_, rest)) = name.split_once("luid_") else {
+                    continue;
+                };
+                let Some((key, ty)) = rest.split_once("_engtype_") else {
+                    continue;
+                };
                 let v = it.FmtValue.Anonymous.doubleValue;
                 match engines.iter_mut().find(|(k, t, _)| k == key && t == ty) {
                     Some((_, _, acc)) => *acc += v,
@@ -225,13 +270,24 @@ fn pick_adapter() -> windows::core::Result<IDXGIAdapter1> {
             if d.Flags & DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32 != 0 {
                 continue;
             }
-            let name = String::from_utf16_lossy(&d.Description).trim_end_matches('\0').to_owned();
-            println!("adapter {}: {} ({} MiB dedicated)", i - 1, name, d.DedicatedVideoMemory >> 20);
-            if best.as_ref().is_none_or(|(m, _)| d.DedicatedVideoMemory > *m) {
+            let name = String::from_utf16_lossy(&d.Description)
+                .trim_end_matches('\0')
+                .to_owned();
+            println!(
+                "adapter {}: {} ({} MiB dedicated)",
+                i - 1,
+                name,
+                d.DedicatedVideoMemory >> 20
+            );
+            if best
+                .as_ref()
+                .is_none_or(|(m, _)| d.DedicatedVideoMemory > *m)
+            {
                 best = Some((d.DedicatedVideoMemory, a));
             }
         }
-        best.map(|b| b.1).ok_or_else(|| windows::core::Error::from_hresult(windows::core::HRESULT(-1)))
+        best.map(|b| b.1)
+            .ok_or_else(|| windows::core::Error::from_hresult(windows::core::HRESULT(-1)))
     }
 }
 
@@ -260,7 +316,10 @@ fn run(args: &Args) -> windows::core::Result<()> {
             Some(&mut ctx),
         )?;
         let (dev, ctx) = (dev.unwrap(), ctx.unwrap());
-        println!("mode={} intensity={}% seconds={} loops={}", args.mode, args.intensity, args.seconds, args.loops);
+        println!(
+            "mode={} intensity={}% seconds={} loops={}",
+            args.mode, args.intensity, args.seconds, args.loops
+        );
 
         let is_ps = args.mode == "ps";
         let mut rtv: Option<ID3D11RenderTargetView> = None;
@@ -279,7 +338,10 @@ fn run(args: &Args) -> windows::core::Result<()> {
                 MipLevels: 1,
                 ArraySize: 1,
                 Format: DXGI_FORMAT_R8G8B8A8_UNORM,
-                SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+                SampleDesc: DXGI_SAMPLE_DESC {
+                    Count: 1,
+                    Quality: 0,
+                },
                 Usage: D3D11_USAGE_DEFAULT,
                 BindFlags: D3D11_BIND_RENDER_TARGET.0 as u32,
                 ..Default::default()
@@ -315,7 +377,11 @@ fn run(args: &Args) -> windows::core::Result<()> {
                 Format: DXGI_FORMAT_UNKNOWN,
                 ViewDimension: D3D11_UAV_DIMENSION_BUFFER,
                 Anonymous: D3D11_UNORDERED_ACCESS_VIEW_DESC_0 {
-                    Buffer: D3D11_BUFFER_UAV { FirstElement: 0, NumElements: groups * 256, Flags: 0 },
+                    Buffer: D3D11_BUFFER_UAV {
+                        FirstElement: 0,
+                        NumElements: groups * 256,
+                        Flags: 0,
+                    },
                 },
             };
             dev.CreateUnorderedAccessView(&buf.unwrap(), Some(&udesc), Some(&mut uav))?;
@@ -335,12 +401,22 @@ fn run(args: &Args) -> windows::core::Result<()> {
         };
         let mk_query = || -> windows::core::Result<ID3D11Query> {
             let mut q = None;
-            dev.CreateQuery(&D3D11_QUERY_DESC { Query: D3D11_QUERY_EVENT, MiscFlags: 0 }, Some(&mut q))?;
+            dev.CreateQuery(
+                &D3D11_QUERY_DESC {
+                    Query: D3D11_QUERY_EVENT,
+                    MiscFlags: 0,
+                },
+                Some(&mut q),
+            )?;
             Ok(q.unwrap())
         };
         let wait = |q: &ID3D11Query| {
             let mut done = BOOL(0);
-            while ctx.GetData(q, Some(&mut done as *mut _ as *mut _), 4, 0).is_err() || !done.as_bool() {
+            while ctx
+                .GetData(q, Some(&mut done as *mut _ as *mut _), 4, 0)
+                .is_err()
+                || !done.as_bool()
+            {
                 if STOP.load(Ordering::Relaxed) {
                     break;
                 }
@@ -358,7 +434,9 @@ fn run(args: &Args) -> windows::core::Result<()> {
             ctx.Flush();
             wait(&q0);
             let ms = t.elapsed().as_secs_f64() * 1000.0;
-            let next = ((per_chunk as f64) * args.chunk_ms / ms.max(0.05)).round().clamp(1.0, 65536.0) as u32;
+            let next = ((per_chunk as f64) * args.chunk_ms / ms.max(0.05))
+                .round()
+                .clamp(1.0, 65536.0) as u32;
             println!("calibrate: {per_chunk} units took {ms:.2} ms");
             per_chunk = next;
         }
@@ -412,7 +490,11 @@ fn run(args: &Args) -> windows::core::Result<()> {
                 let rate = (chunks - chunks_at_print) as f64 / dt;
                 chunks_at_print = chunks;
                 last_print = Instant::now();
-                let mut line = format!("t={:5.1}s  dispatches/s={:7.1}", start.elapsed().as_secs_f64(), rate);
+                let mut line = format!(
+                    "t={:5.1}s  dispatches/s={:7.1}",
+                    start.elapsed().as_secs_f64(),
+                    rate
+                );
                 if let Some(p) = pdh.as_mut() {
                     if let Some(s) = p.sample() {
                         for (ty, v) in &s {
@@ -445,10 +527,17 @@ fn run(args: &Args) -> windows::core::Result<()> {
             chunks,
             per_chunk,
             chunks as f64 / secs,
-            if STOP.load(Ordering::Relaxed) { " (stopped by Ctrl+C)" } else { "" }
+            if STOP.load(Ordering::Relaxed) {
+                " (stopped by Ctrl+C)"
+            } else {
+                ""
+            }
         );
         for (ty, max, sum, n) in stats {
-            println!("PDH engtype_{ty}: max {max:.1}%  avg {:.1}%", sum / n as f64);
+            println!(
+                "PDH engtype_{ty}: max {max:.1}%  avg {:.1}%",
+                sum / n as f64
+            );
         }
     }
     Ok(())

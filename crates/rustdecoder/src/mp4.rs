@@ -33,21 +33,37 @@ pub struct Movie {
 
 impl Movie {
     pub fn duration_secs(&self) -> f64 {
-        if self.timescale == 0 { 0.0 } else { self.duration as f64 / self.timescale as f64 }
+        if self.timescale == 0 {
+            0.0
+        } else {
+            self.duration as f64 / self.timescale as f64
+        }
     }
 
     /// The first video track.
     pub fn video(&self) -> Option<&Track> {
-        let mut v = self.tracks.iter().filter(|t| t.kind == Kind::Video && !t.samples.is_empty());
+        let mut v = self
+            .tracks
+            .iter()
+            .filter(|t| t.kind == Kind::Video && !t.samples.is_empty());
         let first = v.next()?;
-        if first.default { Some(first) } else { std::iter::once(first).chain(v).find(|t| t.default).or(Some(first)) }
+        if first.default {
+            Some(first)
+        } else {
+            std::iter::once(first)
+                .chain(v)
+                .find(|t| t.default)
+                .or(Some(first))
+        }
     }
 
     /// The audio a player offers: one entry per playable audio track, except that several mono
     /// PCM tracks that belong together (see [`AudioTrack::members`]) are one multichannel entry.
     /// In file order, the entry of a group at the place of its first track.
     pub fn audio_tracks(&self) -> Vec<AudioTrack> {
-        let usable: Vec<usize> = (0..self.tracks.len()).filter(|&i| self.tracks[i].kind == Kind::Audio && !self.tracks[i].samples.is_empty()).collect();
+        let usable: Vec<usize> = (0..self.tracks.len())
+            .filter(|&i| self.tracks[i].kind == Kind::Audio && !self.tracks[i].samples.is_empty())
+            .collect();
         let mut out: Vec<AudioTrack> = Vec::new();
         let mut taken = vec![false; self.tracks.len()];
         for &i in &usable {
@@ -83,14 +99,17 @@ impl Movie {
     /// Which entry of [`Movie::audio_tracks`] to play first: the first the container marks as
     /// default, else the first.
     pub fn default_audio_track(list: &[AudioTrack]) -> Option<usize> {
-        list.iter().position(|a| a.default).or(if list.is_empty() { None } else { Some(0) })
+        list.iter()
+            .position(|a| a.default)
+            .or(if list.is_empty() { None } else { Some(0) })
     }
 
     /// Mono PCM tracks `a` and `b` of the same recording: same format and rate, the same length
     /// (within a millisecond), and no two different languages.
     fn mono_pair(&self, a: usize, b: usize) -> bool {
         let (x, y) = (&self.tracks[a], &self.tracks[b]);
-        let same_lang = |p: &str, q: &str| p == q || p.is_empty() || q.is_empty() || p == "und" || q == "und";
+        let same_lang =
+            |p: &str, q: &str| p == q || p.is_empty() || q.is_empty() || p == "und" || q == "und";
         let end = |t: &Track| t.samples.last().map_or(0.0, |s| t.seconds(s.pts));
         x.channels == 1
             && y.channels == 1
@@ -104,9 +123,19 @@ impl Movie {
 
     /// The first audio track.
     pub fn audio(&self) -> Option<&Track> {
-        let mut v = self.tracks.iter().filter(|t| t.kind == Kind::Audio && !t.samples.is_empty());
+        let mut v = self
+            .tracks
+            .iter()
+            .filter(|t| t.kind == Kind::Audio && !t.samples.is_empty());
         let first = v.next()?;
-        if first.default { Some(first) } else { std::iter::once(first).chain(v).find(|t| t.default).or(Some(first)) }
+        if first.default {
+            Some(first)
+        } else {
+            std::iter::once(first)
+                .chain(v)
+                .find(|t| t.default)
+                .or(Some(first))
+        }
     }
 }
 
@@ -190,7 +219,11 @@ pub enum Codec {
     /// Uncompressed audio. MXF's AES3 elements (4-byte header, 32-bit subframes) are a
     /// `Pcm { float: false, big_endian: false }` track whose fourcc is [`AES3`]: `Track::read_sample`
     /// returns them as plain interleaved PCM of `bits` per sample.
-    Pcm { bits: u16, float: bool, big_endian: bool },
+    Pcm {
+        bits: u16,
+        float: bool,
+        big_endian: bool,
+    },
     /// Anything else, by its sample entry's four letters.
     Other,
 }
@@ -279,17 +312,27 @@ pub struct Sample {
 
 impl Track {
     pub fn seconds(&self, t: i64) -> f64 {
-        if self.timescale == 0 { 0.0 } else { t as f64 / self.timescale as f64 }
+        if self.timescale == 0 {
+            0.0
+        } else {
+            t as f64 / self.timescale as f64
+        }
     }
 
     /// Reads sample `i` into `buf` (replacing its contents).
-    pub fn read_sample<R: Read + Seek>(&self, r: &mut R, i: usize, buf: &mut Vec<u8>) -> Result<()> {
+    pub fn read_sample<R: Read + Seek>(
+        &self,
+        r: &mut R,
+        i: usize,
+        buf: &mut Vec<u8>,
+    ) -> Result<()> {
         let s = self.samples.get(i).ok_or(Error::Invalid("sample index"))?;
         match &self.storage {
             Storage::Plain => {}
             Storage::Ts(l) => return l.read(r, s, i, buf),
             Storage::AnnexB(a) => {
-                let mut raw = vec![0u8; *a.raw.get(i).ok_or(Error::Invalid("sample index"))? as usize];
+                let mut raw =
+                    vec![0u8; *a.raw.get(i).ok_or(Error::Invalid("sample index"))? as usize];
                 r.seek(SeekFrom::Start(s.offset))?;
                 r.read_exact(&mut raw)?;
                 buf.clear();
@@ -357,7 +400,9 @@ pub fn read<R: Read + Seek>(r: &mut R) -> Result<Movie> {
             if moov.is_some() {
                 break;
             }
-            return Err(Error::Invalid("top-level box runs past the end of the file"));
+            return Err(Error::Invalid(
+                "top-level box runs past the end of the file",
+            ));
         }
         match &kind {
             b"moov" => {
@@ -397,7 +442,10 @@ pub fn read<R: Read + Seek>(r: &mut R) -> Result<Movie> {
         // a cut last `mdat`: only whole samples count
         for (t, e) in movie.tracks.iter_mut().zip(&extra) {
             let from = e.moov_samples.min(t.samples.len());
-            let whole = t.samples[from..].iter().take_while(|s| s.offset + s.size as u64 <= end).count();
+            let whole = t.samples[from..]
+                .iter()
+                .take_while(|s| s.offset + s.size as u64 <= end)
+                .count();
             t.samples.truncate(from + whole);
         }
         // `empty_moov` leaves the movie duration 0: the longest track's end
@@ -409,7 +457,11 @@ pub fn read<R: Read + Seek>(r: &mut R) -> Result<Movie> {
                 .map(|t| {
                     let n = t.samples.len();
                     let last = t.samples.iter().map(|s| s.pts).max().unwrap_or(0).max(0);
-                    let step = if n >= 2 { (t.samples[n - 1].dts - t.samples[n - 2].dts).max(0) } else { 0 };
+                    let step = if n >= 2 {
+                        (t.samples[n - 1].dts - t.samples[n - 2].dts).max(0)
+                    } else {
+                        0
+                    };
                     ((last + step) as i128 * movie.timescale as i128 / t.timescale as i128) as u64
                 })
                 .max()
@@ -443,7 +495,12 @@ struct Defaults {
 const NON_SYNC: u32 = 0x0001_0000;
 const DEPENDS_YES: u32 = 0x0100_0000;
 
-fn add_fragment(tracks: &mut [Track], extra: &mut [Extra], moof_pos: u64, moof: &[u8]) -> Result<()> {
+fn add_fragment(
+    tracks: &mut [Track],
+    extra: &mut [Extra],
+    moof_pos: u64,
+    moof: &[u8],
+) -> Result<()> {
     let boxes = children(moof)?;
     let mut prev_end: Option<u64> = None;
     for (k, traf) in &boxes {
@@ -459,7 +516,9 @@ fn add_fragment(tracks: &mut [Track], extra: &mut [Extra], moof_pos: u64, moof: 
         if f & 0x02 != 0 {
             c.skip(4)?;
         }
-        let Some(ti) = tracks.iter().position(|t| t.id == id) else { continue };
+        let Some(ti) = tracks.iter().position(|t| t.id == id) else {
+            continue;
+        };
         let mut d = extra[ti].trex;
         if f & 0x08 != 0 {
             d.duration = c.u32()?;
@@ -472,12 +531,20 @@ fn add_fragment(tracks: &mut [Track], extra: &mut [Extra], moof_pos: u64, moof: 
         }
         // base of the data offsets: named, or the `moof` (default-base-is-moof, and the first
         // `traf` otherwise), or where the previous `traf`'s data ended
-        let base = base_named.unwrap_or(if f & 0x02_0000 != 0 { moof_pos } else { prev_end.unwrap_or(moof_pos) });
+        let base = base_named.unwrap_or(if f & 0x02_0000 != 0 {
+            moof_pos
+        } else {
+            prev_end.unwrap_or(moof_pos)
+        });
 
         if let Some(tfdt) = child(&kids, b"tfdt") {
             let mut c = Cur::new(tfdt);
             let (v, _) = c.full()?;
-            let t = if v == 1 { c.u64()? as i64 } else { c.u32()? as i64 };
+            let t = if v == 1 {
+                c.u64()? as i64
+            } else {
+                c.u32()? as i64
+            };
             extra[ti].next_dts = Some(t + extra[ti].shift);
         }
         let mut data_end = base;
@@ -489,11 +556,25 @@ fn add_fragment(tracks: &mut [Track], extra: &mut [Extra], moof_pos: u64, moof: 
             let mut c = Cur::new(trun);
             let (v, f) = c.full()?;
             let n = c.u32()? as usize;
-            let mut off = if f & 0x01 != 0 { (base as i64 + c.i32()? as i64) as u64 } else if first_run { base } else { data_end };
+            let mut off = if f & 0x01 != 0 {
+                (base as i64 + c.i32()? as i64) as u64
+            } else if first_run {
+                base
+            } else {
+                data_end
+            };
             let first_flags = if f & 0x04 != 0 { Some(c.u32()?) } else { None };
             first_run = false;
-            let per = 4 * ((f & 0x100 != 0) as usize + (f & 0x200 != 0) as usize + (f & 0x400 != 0) as usize + (f & 0x800 != 0) as usize);
-            let n = if per == 0 { n.min(SAMPLES_MAX) } else { n.min(c.left() / per) };
+            let per = 4
+                * ((f & 0x100 != 0) as usize
+                    + (f & 0x200 != 0) as usize
+                    + (f & 0x400 != 0) as usize
+                    + (f & 0x800 != 0) as usize);
+            let n = if per == 0 {
+                n.min(SAMPLES_MAX)
+            } else {
+                n.min(c.left() / per)
+            };
             let t = &mut tracks[ti];
             if t.samples.len() + n > SAMPLES_MAX {
                 return Err(Error::Unsupported("too many samples"));
@@ -502,10 +583,20 @@ fn add_fragment(tracks: &mut [Track], extra: &mut [Extra], moof_pos: u64, moof: 
             for i in 0..n {
                 let dur = if f & 0x100 != 0 { c.u32()? } else { d.duration };
                 let size = if f & 0x200 != 0 { c.u32()? } else { d.size };
-                let flags = if f & 0x400 != 0 { c.u32()? } else if i == 0 { first_flags.unwrap_or(d.flags) } else { d.flags };
+                let flags = if f & 0x400 != 0 {
+                    c.u32()?
+                } else if i == 0 {
+                    first_flags.unwrap_or(d.flags)
+                } else {
+                    d.flags
+                };
                 let cts = if f & 0x800 != 0 {
                     let raw = c.u32()?;
-                    if v == 0 && raw <= i32::MAX as u32 { raw as i64 } else { raw as i32 as i64 }
+                    if v == 0 && raw <= i32::MAX as u32 {
+                        raw as i64
+                    } else {
+                        raw as i32 as i64
+                    }
                 } else {
                     0
                 };
@@ -518,7 +609,13 @@ fn add_fragment(tracks: &mut [Track], extra: &mut [Extra], moof_pos: u64, moof: 
                         [] => extra[ti].shift,
                     },
                 };
-                t.samples.push(Sample { offset: off, size, dts, pts: dts + cts, key: flags & (NON_SYNC | DEPENDS_YES) == 0 });
+                t.samples.push(Sample {
+                    offset: off,
+                    size,
+                    dts,
+                    pts: dts + cts,
+                    key: flags & (NON_SYNC | DEPENDS_YES) == 0,
+                });
                 extra[ti].next_dts = Some(dts + dur as i64);
                 off += size as u64;
             }
@@ -633,7 +730,14 @@ fn parse_moov(b: &[u8]) -> Result<(Movie, Vec<Extra>)> {
                     c.full()?;
                     let id = c.u32()?;
                     c.skip(4)?;
-                    Ok((id, Defaults { duration: c.u32()?, size: c.u32()?, flags: c.u32()? }))
+                    Ok((
+                        id,
+                        Defaults {
+                            duration: c.u32()?,
+                            size: c.u32()?,
+                            flags: c.u32()?,
+                        },
+                    ))
                 })();
                 if let Ok(x) = r {
                     trex.push(x);
@@ -650,7 +754,10 @@ fn parse_moov(b: &[u8]) -> Result<(Movie, Vec<Extra>)> {
                     extra.push(Extra {
                         moov_samples: t.samples.len(),
                         shift,
-                        trex: trex.iter().find(|x| x.0 == t.id).map_or(Defaults::default(), |x| x.1),
+                        trex: trex
+                            .iter()
+                            .find(|x| x.0 == t.id)
+                            .map_or(Defaults::default(), |x| x.1),
                         next_dts: None,
                     });
                     tracks.push(t);
@@ -660,7 +767,14 @@ fn parse_moov(b: &[u8]) -> Result<(Movie, Vec<Extra>)> {
             }
         }
     }
-    Ok((Movie { timescale, duration, tracks }, extra))
+    Ok((
+        Movie {
+            timescale,
+            duration,
+            tracks,
+        },
+        extra,
+    ))
 }
 
 /// Clockwise degrees from a track header's matrix (screen coordinates, y down).
@@ -672,10 +786,13 @@ fn rotation(m: &[i32; 9]) -> u16 {
 
 /// QuickTime language codes 0..=85 as ISO 639-2 (empty where the code has no plain equivalent).
 const MAC_LANGUAGES: [&str; 86] = [
-    "eng", "fra", "deu", "ita", "nld", "swe", "spa", "dan", "por", "nor", "heb", "jpn", "ara", "fin", "ell", "isl", "mlt", "tur", "hrv", "zho", "urd", "hin", "tha", "kor", "lit", "pol", "hun", "est",
-    "lav", "", "fao", "fas", "rus", "zho", "nld", "gle", "sqi", "ron", "ces", "slk", "slv", "yid", "srp", "mkd", "bul", "ukr", "bel", "uzb", "kaz", "aze", "aze", "hye", "kat", "ron", "kir", "tgk",
-    "tuk", "mon", "mon", "pus", "kur", "kas", "snd", "bod", "nep", "san", "mar", "ben", "asm", "guj", "pan", "ori", "mal", "kan", "tam", "tel", "sin", "mya", "khm", "lao", "vie", "ind", "tgl", "msa",
-    "msa", "amh",
+    "eng", "fra", "deu", "ita", "nld", "swe", "spa", "dan", "por", "nor", "heb", "jpn", "ara",
+    "fin", "ell", "isl", "mlt", "tur", "hrv", "zho", "urd", "hin", "tha", "kor", "lit", "pol",
+    "hun", "est", "lav", "", "fao", "fas", "rus", "zho", "nld", "gle", "sqi", "ron", "ces", "slk",
+    "slv", "yid", "srp", "mkd", "bul", "ukr", "bel", "uzb", "kaz", "aze", "aze", "hye", "kat",
+    "ron", "kir", "tgk", "tuk", "mon", "mon", "pus", "kur", "kas", "snd", "bod", "nep", "san",
+    "mar", "ben", "asm", "guj", "pan", "ori", "mal", "kan", "tam", "tel", "sin", "mya", "khm",
+    "lao", "vie", "ind", "tgl", "msa", "msa", "amh",
 ];
 
 fn parse_trak(b: &[u8], movie_timescale: u32, fragmented: bool) -> Result<(Track, i64)> {
@@ -718,18 +835,35 @@ fn parse_trak(b: &[u8], movie_timescale: u32, fragmented: bool) -> Result<(Track
         let l = c.u16()?;
         if l < 0x400 {
             // QuickTime's older numbering (MOV files written by Apple software and ffmpeg)
-            return Ok(MAC_LANGUAGES.get(l as usize).copied().unwrap_or("").to_string());
+            return Ok(MAC_LANGUAGES
+                .get(l as usize)
+                .copied()
+                .unwrap_or("")
+                .to_string());
         }
-        let s: String = (0..3).map(|i| (((l >> (10 - 5 * i)) & 31) as u8 + 0x60) as char).collect();
-        Ok(if s.chars().all(|c| c.is_ascii_lowercase()) { s } else { String::new() })
+        let s: String = (0..3)
+            .map(|i| (((l >> (10 - 5 * i)) & 31) as u8 + 0x60) as char)
+            .collect();
+        Ok(if s.chars().all(|c| c.is_ascii_lowercase()) {
+            s
+        } else {
+            String::new()
+        })
     })()
     .unwrap_or_default();
     let handler_name = child(&mdia, b"hdlr").map(|h| {
         // version / flags, predefined, type, three reserved words, then the name (a C string,
         // or a length-prefixed one in QuickTime files)
         let b = h.get(24..).unwrap_or(&[]);
-        let b = if !b.is_empty() && b[0] as usize == b.len() - 1 { &b[1..] } else { b };
-        String::from_utf8_lossy(b).trim_end_matches('\0').trim().to_string()
+        let b = if !b.is_empty() && b[0] as usize == b.len() - 1 {
+            &b[1..]
+        } else {
+            b
+        };
+        String::from_utf8_lossy(b)
+            .trim_end_matches('\0')
+            .trim()
+            .to_string()
     });
     let handler = child(&mdia, b"hdlr").map(|h| {
         let mut c = Cur::new(h);
@@ -766,10 +900,29 @@ fn parse_trak(b: &[u8], movie_timescale: u32, fragmented: bool) -> Result<(Track
         meta: TrackMeta::default(),
     };
     t.default = tkhd_flags & 1 != 0;
-    t.meta.language = if language == "und" { String::new() } else { language };
+    t.meta.language = if language == "und" {
+        String::new()
+    } else {
+        language
+    };
     // a title: `udta/name`, else the handler's name unless it is the muxer's stock text
-    let udta_name = child(&boxes, b"udta").and_then(|u| children(u).ok()).and_then(|k| child(&k, b"name").map(|n| String::from_utf8_lossy(n).trim_end_matches('\0').trim().to_string()));
-    let stock = |n: &str| n.is_empty() || n.ends_with("Handler") || n.contains("Media Handler") || n == "Core Media Audio" || n == "Core Media Video";
+    let udta_name = child(&boxes, b"udta")
+        .and_then(|u| children(u).ok())
+        .and_then(|k| {
+            child(&k, b"name").map(|n| {
+                String::from_utf8_lossy(n)
+                    .trim_end_matches('\0')
+                    .trim()
+                    .to_string()
+            })
+        });
+    let stock = |n: &str| {
+        n.is_empty()
+            || n.ends_with("Handler")
+            || n.contains("Media Handler")
+            || n == "Core Media Audio"
+            || n == "Core Media Video"
+    };
     t.meta.name = match (udta_name, handler_name) {
         (Some(n), _) if !n.is_empty() => n,
         (_, Some(n)) if !stock(&n) => n,
@@ -778,7 +931,11 @@ fn parse_trak(b: &[u8], movie_timescale: u32, fragmented: bool) -> Result<(Track
     if let Some(stsd) = child(&stbl, b"stsd") {
         parse_stsd(stsd, &mut t)?;
     }
-    let table = if kind == Kind::Audio && matches!(t.codec, Codec::Pcm { .. }) { pcm_chunks(&stbl) } else { samples(&stbl) };
+    let table = if kind == Kind::Audio && matches!(t.codec, Codec::Pcm { .. }) {
+        pcm_chunks(&stbl)
+    } else {
+        samples(&stbl)
+    };
     t.samples = match table {
         Ok(s) => s,
         // a fragmented file may leave the tables out altogether
@@ -799,13 +956,19 @@ fn parse_trak(b: &[u8], movie_timescale: u32, fragmented: bool) -> Result<(Track
 /// skips into it (encoder delay, B-frame reordering).
 fn edit_shift(edts: Option<&[u8]>, movie_timescale: u32, timescale: u32) -> Result<i64> {
     let Some(edts) = edts else { return Ok(0) };
-    let Some(elst) = child(&children(edts)?, b"elst") else { return Ok(0) };
+    let Some(elst) = child(&children(edts)?, b"elst") else {
+        return Ok(0);
+    };
     let mut c = Cur::new(elst);
     let (v, _) = c.full()?;
     let n = c.u32()?;
     let mut delay = 0i64;
     for _ in 0..n.min(64) {
-        let (dur, media_time) = if v == 1 { (c.u64()? as i64, c.u64()? as i64) } else { (c.u32()? as i64, c.i32()? as i64) };
+        let (dur, media_time) = if v == 1 {
+            (c.u64()? as i64, c.u64()? as i64)
+        } else {
+            (c.u32()? as i64, c.i32()? as i64)
+        };
         c.skip(4)?;
         if media_time == -1 {
             // empty edit: nothing shown for `dur` (movie timescale)
@@ -826,7 +989,9 @@ fn parse_stsd(b: &[u8], t: &mut Track) -> Result<()> {
     c.full()?;
     let n = c.u32()?;
     let entries = children(c.rest())?;
-    let Some((fourcc, e)) = entries.into_iter().take(n as usize).next() else { return Ok(()) };
+    let Some((fourcc, e)) = entries.into_iter().take(n as usize).next() else {
+        return Ok(());
+    };
     t.fourcc = fourcc;
     match t.kind {
         Kind::Video => {
@@ -837,15 +1002,21 @@ fn parse_stsd(b: &[u8], t: &mut Track) -> Result<()> {
             c.skip(4 + 4 + 4 + 2 + 32 + 2 + 2)?;
             let kids = children(c.rest())?;
             if let Some(p) = child(&kids, b"pasp").filter(|p| p.len() >= 8) {
-                let (h, v) = (u32::from_be_bytes([p[0], p[1], p[2], p[3]]), u32::from_be_bytes([p[4], p[5], p[6], p[7]]));
+                let (h, v) = (
+                    u32::from_be_bytes([p[0], p[1], p[2], p[3]]),
+                    u32::from_be_bytes([p[4], p[5], p[6], p[7]]),
+                );
                 if h > 0 && v > 0 {
                     t.par = Some((h, v));
                 }
             }
             t.codec = match &fourcc {
-                b"avc1" | b"avc3" => child(&kids, b"avcC").map_or(Codec::Other, |x| Codec::H264 { config: x.to_vec() }),
-                b"hvc1" | b"hev1" => child(&kids, b"hvcC").map_or(Codec::Other, |x| Codec::Hevc { config: x.to_vec() }),
-                b"av01" => child(&kids, b"av1C").map_or(Codec::Other, |x| Codec::Av1 { config: x.to_vec() }),
+                b"avc1" | b"avc3" => child(&kids, b"avcC")
+                    .map_or(Codec::Other, |x| Codec::H264 { config: x.to_vec() }),
+                b"hvc1" | b"hev1" => child(&kids, b"hvcC")
+                    .map_or(Codec::Other, |x| Codec::Hevc { config: x.to_vec() }),
+                b"av01" => child(&kids, b"av1C")
+                    .map_or(Codec::Other, |x| Codec::Av1 { config: x.to_vec() }),
                 _ => Codec::Other,
             };
         }
@@ -883,25 +1054,69 @@ fn parse_stsd(b: &[u8], t: &mut Track) -> Result<()> {
                     _ => Codec::Other,
                 },
                 b".mp3" => Codec::Mp3,
-                b"Opus" => child(&kids, b"dOps").and_then(|d| opus_head(d, channels, rate)).map_or(Codec::Other, |config| Codec::Opus { config }),
-                b"fLaC" => child(&kids, b"dfLa").filter(|d| d.len() > 4).map_or(Codec::Other, |d| {
-                    let mut config = b"fLaC".to_vec();
-                    config.extend_from_slice(&d[4..]);
-                    Codec::Flac { config }
-                }),
-                b"ac-3" => Codec::Ac3 { config: child(&kids, b"dac3").unwrap_or_default().to_vec() },
-                b"ec-3" => Codec::Eac3 { config: child(&kids, b"dec3").unwrap_or_default().to_vec() },
-                b"twos" => Codec::Pcm { bits: if bits == 8 { 8 } else { 16 }, float: false, big_endian: true },
-                b"sowt" => Codec::Pcm { bits: 16, float: false, big_endian: false },
-                b"in24" => Codec::Pcm { bits: 24, float: false, big_endian: !little_endian(&kids) },
-                b"in32" => Codec::Pcm { bits: 32, float: false, big_endian: !little_endian(&kids) },
-                b"fl32" => Codec::Pcm { bits: 32, float: true, big_endian: !little_endian(&kids) },
-                b"fl64" => Codec::Pcm { bits: 64, float: true, big_endian: !little_endian(&kids) },
+                b"Opus" => child(&kids, b"dOps")
+                    .and_then(|d| opus_head(d, channels, rate))
+                    .map_or(Codec::Other, |config| Codec::Opus { config }),
+                b"fLaC" => {
+                    child(&kids, b"dfLa")
+                        .filter(|d| d.len() > 4)
+                        .map_or(Codec::Other, |d| {
+                            let mut config = b"fLaC".to_vec();
+                            config.extend_from_slice(&d[4..]);
+                            Codec::Flac { config }
+                        })
+                }
+                b"ac-3" => Codec::Ac3 {
+                    config: child(&kids, b"dac3").unwrap_or_default().to_vec(),
+                },
+                b"ec-3" => Codec::Eac3 {
+                    config: child(&kids, b"dec3").unwrap_or_default().to_vec(),
+                },
+                b"twos" => Codec::Pcm {
+                    bits: if bits == 8 { 8 } else { 16 },
+                    float: false,
+                    big_endian: true,
+                },
+                b"sowt" => Codec::Pcm {
+                    bits: 16,
+                    float: false,
+                    big_endian: false,
+                },
+                b"in24" => Codec::Pcm {
+                    bits: 24,
+                    float: false,
+                    big_endian: !little_endian(&kids),
+                },
+                b"in32" => Codec::Pcm {
+                    bits: 32,
+                    float: false,
+                    big_endian: !little_endian(&kids),
+                },
+                b"fl32" => Codec::Pcm {
+                    bits: 32,
+                    float: true,
+                    big_endian: !little_endian(&kids),
+                },
+                b"fl64" => Codec::Pcm {
+                    bits: 64,
+                    float: true,
+                    big_endian: !little_endian(&kids),
+                },
                 // QuickTime LPCM: flags 1 = float, 2 = big endian
-                b"lpcm" => Codec::Pcm { bits, float: lpcm_flags & 1 != 0, big_endian: lpcm_flags & 2 != 0 },
+                b"lpcm" => Codec::Pcm {
+                    bits,
+                    float: lpcm_flags & 1 != 0,
+                    big_endian: lpcm_flags & 2 != 0,
+                },
                 b"ipcm" | b"fpcm" => {
-                    let le = child(&kids, b"pcmC").and_then(|p| p.get(4)).is_some_and(|f| f & 1 != 0);
-                    Codec::Pcm { bits, float: &fourcc == b"fpcm", big_endian: !le }
+                    let le = child(&kids, b"pcmC")
+                        .and_then(|p| p.get(4))
+                        .is_some_and(|f| f & 1 != 0);
+                    Codec::Pcm {
+                        bits,
+                        float: &fourcc == b"fpcm",
+                        big_endian: !le,
+                    }
                 }
                 _ => Codec::Other,
             };
@@ -913,7 +1128,10 @@ fn parse_stsd(b: &[u8], t: &mut Track) -> Result<()> {
 
 /// QuickTime keeps byte order in `wave` → `enda`.
 fn little_endian(kids: &[([u8; 4], &[u8])]) -> bool {
-    child(kids, b"wave").and_then(|w| children(w).ok()).and_then(|w| child(&w, b"enda").map(|e| e.get(1) == Some(&1) || e.first() == Some(&1))).unwrap_or(false)
+    child(kids, b"wave")
+        .and_then(|w| children(w).ok())
+        .and_then(|w| child(&w, b"enda").map(|e| e.get(1) == Some(&1) || e.first() == Some(&1)))
+        .unwrap_or(false)
 }
 
 /// An `OpusHead` packet built from `dOps` (the same fields, big endian there, little endian
@@ -988,7 +1206,9 @@ fn esds(kids: &[([u8; 4], &[u8])]) -> Option<(u8, Option<Vec<u8>>)> {
 /// Uncompressed audio lists every sample (one per channel group: 48 000 a second), so its
 /// samples are taken a chunk at a time instead: one entry per chunk, its size the chunk's bytes.
 fn pcm_chunks(stbl: &[([u8; 4], &[u8])]) -> Result<Vec<Sample>> {
-    let Some(stsz) = child(stbl, b"stsz") else { return samples(stbl) };
+    let Some(stsz) = child(stbl, b"stsz") else {
+        return samples(stbl);
+    };
     let mut c = Cur::new(stsz);
     c.full()?;
     let size = c.u32()? as u64;
@@ -1010,7 +1230,9 @@ fn pcm_chunks(stbl: &[([u8; 4], &[u8])]) -> Result<Vec<Sample>> {
         let mut c = Cur::new(stco);
         c.full()?;
         let n = (c.u32()? as usize).min(c.left() / 4);
-        (0..n).map(|_| c.u32().map(|x| x as u64)).collect::<Result<_>>()?
+        (0..n)
+            .map(|_| c.u32().map(|x| x as u64))
+            .collect::<Result<_>>()?
     } else if let Some(co64) = child(stbl, b"co64") {
         let mut c = Cur::new(co64);
         c.full()?;
@@ -1037,7 +1259,11 @@ fn pcm_chunks(stbl: &[([u8; 4], &[u8])]) -> Result<Vec<Sample>> {
         while run + 1 < runs.len() && runs[run + 1].0 <= ci + 1 {
             run += 1;
         }
-        let per = runs.get(run).filter(|r| r.0 <= ci + 1).map_or(0, |r| r.1).min(left);
+        let per = runs
+            .get(run)
+            .filter(|r| r.0 <= ci + 1)
+            .map_or(0, |r| r.1)
+            .min(left);
         if per == 0 {
             if left == 0 {
                 break;
@@ -1058,7 +1284,13 @@ fn pcm_chunks(stbl: &[([u8; 4], &[u8])]) -> Result<Vec<Sample>> {
             }
         }
         let bytes = (per * size).min(u32::MAX as u64) as u32;
-        out.push(Sample { offset, size: bytes, dts, pts: dts, key: true });
+        out.push(Sample {
+            offset,
+            size: bytes,
+            dts,
+            pts: dts,
+            key: true,
+        });
         left -= per;
     }
     Ok(out)
@@ -1094,7 +1326,11 @@ fn samples(stbl: &[([u8; 4], &[u8])]) -> Result<Vec<Sample>> {
                 count = count.min(c.left() * 2);
                 for i in 0..count {
                     let b = c.b[c.p + i / 2];
-                    sizes.push(if i % 2 == 0 { (b >> 4) as u32 } else { (b & 15) as u32 });
+                    sizes.push(if i % 2 == 0 {
+                        (b >> 4) as u32
+                    } else {
+                        (b & 15) as u32
+                    });
                 }
             }
             8 => {
@@ -1150,7 +1386,11 @@ fn samples(stbl: &[([u8; 4], &[u8])]) -> Result<Vec<Sample>> {
         for _ in 0..n {
             let k = c.u32()? as usize;
             let raw = c.u32()?;
-            let off = if v == 0 && raw <= i32::MAX as u32 { raw as i64 } else { raw as i32 as i64 };
+            let off = if v == 0 && raw <= i32::MAX as u32 {
+                raw as i64
+            } else {
+                raw as i32 as i64
+            };
             for _ in 0..k {
                 if i >= count {
                     break;
@@ -1166,7 +1406,9 @@ fn samples(stbl: &[([u8; 4], &[u8])]) -> Result<Vec<Sample>> {
         let mut c = Cur::new(stco);
         c.full()?;
         let n = (c.u32()? as usize).min(c.left() / 4);
-        (0..n).map(|_| c.u32().map(|x| x as u64)).collect::<Result<_>>()?
+        (0..n)
+            .map(|_| c.u32().map(|x| x as u64))
+            .collect::<Result<_>>()?
     } else if let Some(co64) = child(stbl, b"co64") {
         let mut c = Cur::new(co64);
         c.full()?;
@@ -1217,7 +1459,13 @@ fn samples(stbl: &[([u8; 4], &[u8])]) -> Result<Vec<Sample>> {
             if i >= count {
                 break 'chunks;
             }
-            out.push(Sample { offset: off, size: sizes[i], dts: dts[i], pts: dts[i] + cts[i], key: key[i] });
+            out.push(Sample {
+                offset: off,
+                size: sizes[i],
+                dts: dts[i],
+                pts: dts[i] + cts[i],
+                key: key[i],
+            });
             off += sizes[i] as u64;
             i += 1;
         }
@@ -1230,9 +1478,21 @@ mod tests {
     #[test]
     fn rotation_from_the_matrix() {
         let one = 0x10000;
-        assert_eq!(super::rotation(&[one, 0, 0, 0, one, 0, 0, 0, 0x4000_0000]), 0);
-        assert_eq!(super::rotation(&[0, one, 0, -one, 0, 0, 0, 0, 0x4000_0000]), 90);
-        assert_eq!(super::rotation(&[-one, 0, 0, 0, -one, 0, 0, 0, 0x4000_0000]), 180);
-        assert_eq!(super::rotation(&[0, -one, 0, one, 0, 0, 0, 0, 0x4000_0000]), 270);
+        assert_eq!(
+            super::rotation(&[one, 0, 0, 0, one, 0, 0, 0, 0x4000_0000]),
+            0
+        );
+        assert_eq!(
+            super::rotation(&[0, one, 0, -one, 0, 0, 0, 0, 0x4000_0000]),
+            90
+        );
+        assert_eq!(
+            super::rotation(&[-one, 0, 0, 0, -one, 0, 0, 0, 0x4000_0000]),
+            180
+        );
+        assert_eq!(
+            super::rotation(&[0, -one, 0, one, 0, 0, 0, 0, 0x4000_0000]),
+            270
+        );
     }
 }

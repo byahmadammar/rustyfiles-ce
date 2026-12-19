@@ -21,8 +21,16 @@ pub enum T {
 
 #[derive(Clone, Copy, Debug)]
 pub enum Node {
-    Split { prop: u8, val: i32, left: u32, right: u32 },
-    Leaf { pred: u8, id: u32 },
+    Split {
+        prop: u8,
+        val: i32,
+        left: u32,
+        right: u32,
+    },
+    Leaf {
+        pred: u8,
+        id: u32,
+    },
 }
 
 /// The tree with its nodes in the order the format stores them: breadth first, a node's two children one after the
@@ -50,7 +58,12 @@ impl Tree {
                     let left = nodes.len() as u32;
                     nodes.push(Node::Leaf { pred: 0, id: 0 });
                     nodes.push(Node::Leaf { pred: 0, id: 0 });
-                    nodes[at] = Node::Split { prop, val, left, right: left + 1 };
+                    nodes[at] = Node::Split {
+                        prop,
+                        val,
+                        left,
+                        right: left + 1,
+                    };
                     queue.push_back((*l, left as usize));
                     queue.push_back((*r, left as usize + 1));
                 }
@@ -58,8 +71,14 @@ impl Tree {
         }
         // Without a split on a neighbour's value (properties 3 and up) a row of a channel has one leaf, and the
         // tokens can be made without the work of the properties.
-        let simple = !nodes.iter().any(|n| matches!(n, Node::Split { prop, .. } if *prop >= 3));
-        Tree { nodes, num_leaves: leaves as usize, simple }
+        let simple = !nodes
+            .iter()
+            .any(|n| matches!(n, Node::Split { prop, .. } if *prop >= 3));
+        Tree {
+            nodes,
+            num_leaves: leaves as usize,
+            simple,
+        }
     }
 
     #[inline]
@@ -67,8 +86,17 @@ impl Tree {
         let mut at = 0;
         loop {
             match self.nodes[at] {
-                Node::Split { prop, val, left, right } => {
-                    at = if props[prop as usize] > val { left as usize } else { right as usize };
+                Node::Split {
+                    prop,
+                    val,
+                    left,
+                    right,
+                } => {
+                    at = if props[prop as usize] > val {
+                        left as usize
+                    } else {
+                        right as usize
+                    };
                 }
                 Node::Leaf { pred, id } => return (pred, id),
             }
@@ -89,12 +117,21 @@ impl Tree {
         for n in &self.nodes {
             match *n {
                 Node::Split { prop, val, .. } => {
-                    toks.push(Token { ctx: 1, val: prop as u32 + 1 });
-                    toks.push(Token { ctx: 0, val: pack_signed(val) });
+                    toks.push(Token {
+                        ctx: 1,
+                        val: prop as u32 + 1,
+                    });
+                    toks.push(Token {
+                        ctx: 0,
+                        val: pack_signed(val),
+                    });
                 }
                 Node::Leaf { pred, .. } => {
                     toks.push(Token { ctx: 1, val: 0 });
-                    toks.push(Token { ctx: 2, val: pred as u32 });
+                    toks.push(Token {
+                        ctx: 2,
+                        val: pred as u32,
+                    });
                     toks.push(Token { ctx: 3, val: 0 }); // offset
                     toks.push(Token { ctx: 4, val: 0 }); // multiplier, log2
                     toks.push(Token { ctx: 5, val: 0 }); // multiplier, bits
@@ -124,7 +161,13 @@ fn clamped_gradient(l: i32, t: i32, tl: i32) -> i32 {
     let min = l.min(t);
     let max = l.max(t);
     let g = l + t - tl;
-    (if tl < min { max } else if tl > max { min } else { g }) as i32
+    (if tl < min {
+        max
+    } else if tl > max {
+        min
+    } else {
+        g
+    }) as i32
 }
 
 /// Codes the channels of one stream: for each pixel the residual of the tree's prediction, as a token whose context
@@ -137,8 +180,16 @@ pub fn encode_channels(chans: &[Chan], stream: u32, tree: &Tree, out: &mut Vec<T
         props[1] = stream as i32;
         for y in 0..h {
             let row = &ch.data[y * w..(y + 1) * w];
-            let top_row = if y > 0 { Some(&ch.data[(y - 1) * w..y * w]) } else { None };
-            let toptop_row = if y > 1 { Some(&ch.data[(y - 2) * w..(y - 1) * w]) } else { None };
+            let top_row = if y > 0 {
+                Some(&ch.data[(y - 1) * w..y * w])
+            } else {
+                None
+            };
+            let toptop_row = if y > 1 {
+                Some(&ch.data[(y - 2) * w..(y - 1) * w])
+            } else {
+                None
+            };
             if tree.simple {
                 props[2] = y as i32;
                 let (pred, id) = tree.walk(&props);
@@ -157,8 +208,16 @@ pub fn encode_channels(chans: &[Chan], stream: u32, tree: &Tree, out: &mut Vec<T
                     0
                 };
                 let top = top_row.map_or(left, |t| t[x]);
-                let topleft = if x > 0 && y > 0 { top_row.unwrap()[x - 1] } else { left };
-                let topright = if x + 1 < w && y > 0 { top_row.unwrap()[x + 1] } else { top };
+                let topleft = if x > 0 && y > 0 {
+                    top_row.unwrap()[x - 1]
+                } else {
+                    left
+                };
+                let topright = if x + 1 < w && y > 0 {
+                    top_row.unwrap()[x + 1]
+                } else {
+                    top
+                };
                 let leftleft = if x > 1 { row[x - 2] } else { left };
                 let toptop = toptop_row.map_or(top, |t| t[x]);
                 props[2] = y as i32;
@@ -181,7 +240,10 @@ pub fn encode_channels(chans: &[Chan], stream: u32, tree: &Tree, out: &mut Vec<T
                     PRED_GRADIENT => clamped_gradient(left, top, topleft),
                     _ => panic!("predictor {pred} not implemented"),
                 };
-                out.push(Token { ctx: id, val: pack_signed(row[x].wrapping_sub(guess)) });
+                out.push(Token {
+                    ctx: id,
+                    val: pack_signed(row[x].wrapping_sub(guess)),
+                });
             }
         }
     }
@@ -204,17 +266,26 @@ fn gradient_row(data: &[i32], w: usize, y: usize, id: u32, out: &mut Vec<Token>)
     if y == 0 {
         let mut left = 0;
         for &v in row {
-            out.push(Token { ctx: id, val: pack_signed(v.wrapping_sub(left)) });
+            out.push(Token {
+                ctx: id,
+                val: pack_signed(v.wrapping_sub(left)),
+            });
             left = v;
         }
         return;
     }
     let top = &data[(y - 1) * w..y * w];
     // first pixel: left and top-left are the pixel above
-    out.push(Token { ctx: id, val: pack_signed(row[0].wrapping_sub(top[0])) });
+    out.push(Token {
+        ctx: id,
+        val: pack_signed(row[0].wrapping_sub(top[0])),
+    });
     for x in 1..w {
         let guess = clamped_gradient(row[x - 1], top[x], top[x - 1]);
-        out.push(Token { ctx: id, val: pack_signed(row[x].wrapping_sub(guess)) });
+        out.push(Token {
+            ctx: id,
+            val: pack_signed(row[x].wrapping_sub(guess)),
+        });
     }
 }
 

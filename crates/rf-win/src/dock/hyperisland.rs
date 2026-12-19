@@ -19,14 +19,23 @@ pub enum Activity {
     /// A Bluetooth headset connected (its battery when it reports one).
     Headset { name: String, battery: Option<u8> },
     /// The charger was plugged or unplugged, or the battery is low.
-    Power { plugged: bool, percent: Option<u8>, low: bool },
+    Power {
+        plugged: bool,
+        percent: Option<u8>,
+        low: bool,
+    },
     /// The keyboard language changed: its short code (TR, EN...).
     Language { code: String },
     /// A drive may be pulled out now.
     SafeToRemove { letter: char, label: String },
     /// The music changed: a new track, or it was paused or played again (any program with a Windows media session: Spotify, a
     /// browser, the Media Player).
-    Music { title: String, artist: String, app: String, playing: bool },
+    Music {
+        title: String,
+        artist: String,
+        app: String,
+        playing: bool,
+    },
 }
 
 /// The kind of an activity: one of each kind is kept.
@@ -135,7 +144,11 @@ impl Island {
     }
 
     pub fn minimal(&self) -> Option<&Activity> {
-        if self.expanded { None } else { self.live.get(1).map(|(a, _)| a) }
+        if self.expanded {
+            None
+        } else {
+            self.live.get(1).map(|(a, _)| a)
+        }
     }
 
     /// The double click goes round: each activity in turn takes the compact place (with its full time), and after the last one the
@@ -184,7 +197,11 @@ impl Island {
 
     /// When the next activity is over (`None`: nothing will change by itself: empty, or expanded).
     pub fn next_deadline(&self) -> Option<u64> {
-        if self.expanded { None } else { self.live.iter().map(|(_, until)| *until).min() }
+        if self.expanded {
+            None
+        } else {
+            self.live.iter().map(|(_, until)| *until).min()
+        }
     }
 
     /// Everything goes at once (the switch turned off, the Dock closing).
@@ -234,10 +251,18 @@ pub fn content_width(a: &Activity) -> f32 {
     let w = match a {
         Activity::Volume { .. } | Activity::Brightness { .. } => compact_width(a.kind()),
         Activity::Language { code } => chrome + letters(code) * 9.0,
-        Activity::Headset { name, battery } => chrome + letters(name) * 7.5 + battery.map_or(0.0, |_| 44.0),
-        Activity::Power { percent, low, plugged } => chrome + if *plugged || *low { 92.0 } else { 46.0 } + percent.map_or(0.0, |_| 40.0),
+        Activity::Headset { name, battery } => {
+            chrome + letters(name) * 7.5 + battery.map_or(0.0, |_| 44.0)
+        }
+        Activity::Power {
+            percent,
+            low,
+            plugged,
+        } => chrome + if *plugged || *low { 92.0 } else { 46.0 } + percent.map_or(0.0, |_| 40.0),
         Activity::SafeToRemove { label, .. } => chrome + 90.0 + letters(label) * 6.5,
-        Activity::Music { title, artist, .. } => chrome + letters(title) * 7.5 + letters(artist) * 6.5 + 24.0,
+        Activity::Music { title, artist, .. } => {
+            chrome + letters(title) * 7.5 + letters(artist) * 6.5 + 24.0
+        }
     };
     w.clamp(MIN_W, MAX_W)
 }
@@ -255,15 +280,32 @@ pub fn expanded_height(kind: Kind) -> f32 {
 /// centred above it with [`GAP`] between them, so the icons are never under it; in full screen `anchor` is the monitor and the island
 /// stands centred [`FULL_SCREEN_LIFT`] above its bottom edge. `Hidden` is the compact rectangle squeezed to no height on the same
 /// bottom edge: the spring grows the island out of the middle island's top from there.
-pub fn rect_for(form: Form, kind: Option<Kind>, anchor: Rect, unit: f32, full_screen: bool) -> Rect {
+pub fn rect_for(
+    form: Form,
+    kind: Option<Kind>,
+    anchor: Rect,
+    unit: f32,
+    full_screen: bool,
+) -> Rect {
     let kind = kind.unwrap_or(Kind::Volume);
     rect_sized(form, kind, compact_width(kind), anchor, unit, full_screen)
 }
 
 /// [`rect_for`] with the compact width given (from [`content_width`]).
-pub fn rect_sized(form: Form, kind: Kind, compact_w: f32, anchor: Rect, unit: f32, full_screen: bool) -> Rect {
+pub fn rect_sized(
+    form: Form,
+    kind: Kind,
+    compact_w: f32,
+    anchor: Rect,
+    unit: f32,
+    full_screen: bool,
+) -> Rect {
     let px = |v: f32| (v * unit).round() as i32;
-    let bottom = if full_screen { anchor.bottom - px(FULL_SCREEN_LIFT) } else { anchor.top - px(GAP) };
+    let bottom = if full_screen {
+        anchor.bottom - px(FULL_SCREEN_LIFT)
+    } else {
+        anchor.top - px(GAP)
+    };
     let (w, h) = match form {
         Form::Hidden => (px(compact_w), 0),
         Form::Compact => (px(compact_w), px(COMPACT_H)),
@@ -280,7 +322,11 @@ pub fn rect_sized(form: Form, kind: Kind, compact_w: f32, anchor: Rect, unit: f3
 pub fn target_monitor(front: Option<Rect>, monitors: &[Rect], primary: Rect) -> Rect {
     let Some(f) = front else { return primary };
     let (x, y) = ((f.left + f.right) / 2, (f.top + f.bottom) / 2);
-    monitors.iter().copied().find(|m| x >= m.left && x < m.right && y >= m.top && y < m.bottom).unwrap_or(primary)
+    monitors
+        .iter()
+        .copied()
+        .find(|m| x >= m.left && x < m.right && y >= m.top && y < m.bottom)
+        .unwrap_or(primary)
 }
 
 #[cfg(test)]
@@ -290,8 +336,20 @@ mod tests {
     #[test]
     fn a_volume_alert_lasts_a_second_and_a_half_after_the_last_change() {
         let mut i = Island::new();
-        i.push(Activity::Volume { level: 0.5, muted: false }, 0);
-        i.push(Activity::Volume { level: 0.6, muted: false }, 1000);
+        i.push(
+            Activity::Volume {
+                level: 0.5,
+                muted: false,
+            },
+            0,
+        );
+        i.push(
+            Activity::Volume {
+                level: 0.6,
+                muted: false,
+            },
+            1000,
+        );
         assert!(!i.tick(2400));
         assert_eq!(i.form(), Form::Compact);
         assert!(i.tick(2500));
@@ -301,8 +359,21 @@ mod tests {
     #[test]
     fn the_newer_kind_takes_the_compact_place_and_the_older_becomes_minimal() {
         let mut i = Island::new();
-        i.push(Activity::Power { plugged: true, percent: Some(40), low: false }, 0);
-        i.push(Activity::Volume { level: 0.3, muted: false }, 100);
+        i.push(
+            Activity::Power {
+                plugged: true,
+                percent: Some(40),
+                low: false,
+            },
+            0,
+        );
+        i.push(
+            Activity::Volume {
+                level: 0.3,
+                muted: false,
+            },
+            100,
+        );
         assert_eq!(i.form(), Form::CompactAndMinimal);
         assert_eq!(i.compact().map(Activity::kind), Some(Kind::Volume));
         assert_eq!(i.minimal().map(Activity::kind), Some(Kind::Power));
@@ -315,8 +386,21 @@ mod tests {
     fn never_more_than_two_on_screen_and_cycle_brings_the_others() {
         let mut i = Island::new();
         i.push(Activity::Language { code: "TR".into() }, 0);
-        i.push(Activity::Power { plugged: false, percent: Some(80), low: false }, 10);
-        i.push(Activity::Volume { level: 0.2, muted: false }, 20);
+        i.push(
+            Activity::Power {
+                plugged: false,
+                percent: Some(80),
+                low: false,
+            },
+            10,
+        );
+        i.push(
+            Activity::Volume {
+                level: 0.2,
+                muted: false,
+            },
+            20,
+        );
         assert_eq!(i.form(), Form::CompactAndMinimal);
         i.cycle(30);
         assert_eq!(i.compact().map(Activity::kind), Some(Kind::Power));
@@ -338,43 +422,93 @@ mod tests {
     fn a_double_click_goes_round_the_activities_and_closed() {
         let mut i = Island::new();
         i.push(Activity::Language { code: "TR".into() }, 0);
-        i.push(Activity::Volume { level: 0.2, muted: false }, 10);
+        i.push(
+            Activity::Volume {
+                level: 0.2,
+                muted: false,
+            },
+            10,
+        );
         assert_eq!(i.compact().map(Activity::kind), Some(Kind::Volume));
         i.cycle(20);
         assert_eq!(i.compact().map(Activity::kind), Some(Kind::Language));
         i.cycle(30);
         assert_eq!(i.form(), Form::Hidden, "after the last one: closed");
-        assert!(i.has_live(), "closed by the user, the activities are still there");
+        assert!(
+            i.has_live(),
+            "closed by the user, the activities are still there"
+        );
         i.cycle(40);
-        assert_eq!(i.compact().map(Activity::kind), Some(Kind::Volume), "and round again");
+        assert_eq!(
+            i.compact().map(Activity::kind),
+            Some(Kind::Volume),
+            "and round again"
+        );
     }
 
     #[test]
     fn one_activity_closes_and_opens_on_a_double_click_and_news_opens_it() {
         let mut i = Island::new();
-        i.push(Activity::Headset { name: "Buds".into(), battery: None }, 0);
+        i.push(
+            Activity::Headset {
+                name: "Buds".into(),
+                battery: None,
+            },
+            0,
+        );
         i.cycle(10);
         assert_eq!(i.form(), Form::Hidden);
         i.cycle(20);
         assert_eq!(i.form(), Form::Compact);
         i.cycle(30);
-        i.push(Activity::Volume { level: 0.5, muted: false }, 40);
-        assert_eq!(i.form(), Form::CompactAndMinimal, "new news opens a closed island");
+        i.push(
+            Activity::Volume {
+                level: 0.5,
+                muted: false,
+            },
+            40,
+        );
+        assert_eq!(
+            i.form(),
+            Form::CompactAndMinimal,
+            "new news opens a closed island"
+        );
     }
 
     #[test]
     fn the_island_follows_the_monitor_of_the_window_in_front() {
-        let (a, b) = (Rect::new(0, 0, 2560, 1440), Rect::new(2560, -400, 4480, 680));
-        assert_eq!(target_monitor(Some(Rect::new(2700, -300, 3800, 500)), &[a, b], a), b);
-        assert_eq!(target_monitor(Some(Rect::new(100, 100, 900, 700)), &[a, b], a), a);
+        let (a, b) = (
+            Rect::new(0, 0, 2560, 1440),
+            Rect::new(2560, -400, 4480, 680),
+        );
+        assert_eq!(
+            target_monitor(Some(Rect::new(2700, -300, 3800, 500)), &[a, b], a),
+            b
+        );
+        assert_eq!(
+            target_monitor(Some(Rect::new(100, 100, 900, 700)), &[a, b], a),
+            a
+        );
         assert_eq!(target_monitor(None, &[a, b], a), a);
-        assert_eq!(target_monitor(Some(Rect::new(9000, 0, 9100, 100)), &[a, b], a), a, "off every monitor: the primary");
+        assert_eq!(
+            target_monitor(Some(Rect::new(9000, 0, 9100, 100)), &[a, b], a),
+            a,
+            "off every monitor: the primary"
+        );
     }
 
     #[test]
     fn a_new_track_shows_for_three_seconds() {
         let mut i = Island::new();
-        i.push(Activity::Music { title: "Song".into(), artist: "Band".into(), app: "Spotify".into(), playing: true }, 0);
+        i.push(
+            Activity::Music {
+                title: "Song".into(),
+                artist: "Band".into(),
+                app: "Spotify".into(),
+                playing: true,
+            },
+            0,
+        );
         assert_eq!(i.compact().map(Activity::kind), Some(Kind::Music));
         assert!(!i.tick(2999));
         assert!(i.tick(3000));
@@ -384,12 +518,28 @@ mod tests {
     #[test]
     fn the_island_is_as_wide_as_what_it_says() {
         let short = content_width(&Activity::Language { code: "TR".into() });
-        let long = content_width(&Activity::Music { title: "A rather long song title".into(), artist: "Some Band".into(), app: "Spotify".into(), playing: true });
+        let long = content_width(&Activity::Music {
+            title: "A rather long song title".into(),
+            artist: "Some Band".into(),
+            app: "Spotify".into(),
+            playing: true,
+        });
         assert_eq!(short, MIN_W, "a language code: the narrowest island");
         assert!(long > 300.0 && long <= MAX_W, "{long}");
-        let huge = content_width(&Activity::Music { title: "x".repeat(200), artist: String::new(), app: String::new(), playing: true });
+        let huge = content_width(&Activity::Music {
+            title: "x".repeat(200),
+            artist: String::new(),
+            app: String::new(),
+            playing: true,
+        });
         assert_eq!(huge, MAX_W, "never wider than the widest");
-        assert_eq!(content_width(&Activity::Volume { level: 0.5, muted: false }), 220.0);
+        assert_eq!(
+            content_width(&Activity::Volume {
+                level: 0.5,
+                muted: false
+            }),
+            220.0
+        );
     }
 
     #[test]

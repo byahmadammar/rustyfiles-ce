@@ -115,7 +115,11 @@ pub struct SwitcherView {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum CardMenuRow {
-    MoveToMonitor { number: u32, primary: bool, current: bool },
+    MoveToMonitor {
+        number: u32,
+        primary: bool,
+        current: bool,
+    },
     Separator,
     CloseWindow,
 }
@@ -152,7 +156,9 @@ fn effect_while_menu_open(effect: Effect) -> MenuChordAction {
     match effect {
         Effect::Choose => MenuChordAction::ReleaseToSticky,
         Effect::Cancel => MenuChordAction::CloseMenu,
-        Effect::Open { .. } | Effect::Step { .. } | Effect::Move(_) | Effect::Close => MenuChordAction::Ignore,
+        Effect::Open { .. } | Effect::Step { .. } | Effect::Move(_) | Effect::Close => {
+            MenuChordAction::Ignore
+        }
     }
 }
 
@@ -164,7 +170,16 @@ fn should_dismiss_on_deactivation(hooked: bool, been_active: bool, held_open: bo
 
 impl SwitcherView {
     #[allow(clippy::too_many_arguments)]
-    pub fn new(session: Session, layout: Layout, work: rf_win::dock::Rect, previous: isize, dark: bool, hooked: bool, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        session: Session,
+        layout: Layout,
+        work: rf_win::dock::Rect,
+        previous: isize,
+        dark: bool,
+        hooked: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let mut chord = Chord::new();
         chord.open_by_command();
         // losing the activation (the user clicked another window, an app took the foreground) puts the switcher away, once it has
@@ -172,7 +187,11 @@ impl SwitcherView {
         let sub = cx.observe_window_activation(window, |this, window, cx| {
             if window.is_window_active() {
                 this.been_active = true;
-            } else if should_dismiss_on_deactivation(this.hooked, this.been_active, this.hold_open(cx)) {
+            } else if should_dismiss_on_deactivation(
+                this.hooked,
+                this.been_active,
+                this.hold_open(cx),
+            ) {
                 this.finish(Closing::LostForeground, cx);
             }
         });
@@ -207,8 +226,12 @@ impl SwitcherView {
             focus: cx.focus_handle(),
             been_active: false,
             closing: false,
-            hover_selects: cx.try_global::<crate::settings::Settings>().is_some_and(|s| s.dock_switcher_hover_selects),
-            glass: cx.try_global::<crate::settings::Settings>().is_none_or(|s| s.dock_switcher_glass),
+            hover_selects: cx
+                .try_global::<crate::settings::Settings>()
+                .is_some_and(|s| s.dock_switcher_hover_selects),
+            glass: cx
+                .try_global::<crate::settings::Settings>()
+                .is_none_or(|s| s.dock_switcher_glass),
             pointer_rest: rf_win::dock::panel::cursor(),
             pointer_free: false,
             _subs: vec![sub],
@@ -216,7 +239,8 @@ impl SwitcherView {
     }
 
     fn hold_open(&self, cx: &App) -> bool {
-        fluent_menu::is_open_for(self.wid, cx) || self.moving_until.is_some_and(|t| Instant::now() < t)
+        fluent_menu::is_open_for(self.wid, cx)
+            || self.moving_until.is_some_and(|t| Instant::now() < t)
     }
 
     pub fn hwnd(&self) -> isize {
@@ -229,7 +253,13 @@ impl SwitcherView {
 
     /// (cards, live pictures) for the log.
     pub fn counts(&self) -> (usize, usize) {
-        (self.session.items().len(), self.pictures.iter().filter(|p| matches!(p, Some(Picture::Live(_)))).count())
+        (
+            self.session.items().len(),
+            self.pictures
+                .iter()
+                .filter(|p| matches!(p, Some(Picture::Live(_))))
+                .count(),
+        )
     }
 
     /// The window is on the screen: the glass goes on (unless Settings › Dock › "Alt+Tab: glass background" is off, issue 1874),
@@ -243,7 +273,9 @@ impl SwitcherView {
         // Windows 10 every capture leaves the switcher out, and NVIDIA's desktop recording stopped at each Alt+Tab, issue 2249)
         if self.glass {
             self.popup = Some(PopupGlass::start_dock_panel(self.hwnd, self.dark));
-            self._watch = Some(glass_watch::watch(cx, |this: &mut Self| this.popup.as_mut()));
+            self._watch = Some(glass_watch::watch(cx, |this: &mut Self| {
+                this.popup.as_mut()
+            }));
         }
         self.show_pictures();
         if !self.hooked {
@@ -257,8 +289,13 @@ impl SwitcherView {
     /// The live pictures of the session's windows, at the layout's places (the registrations of an earlier set go with it).
     fn show_pictures(&mut self) {
         self.thumbs = None;
-        let cards: Vec<(isize, bool, rf_win::dock::Rect)> =
-            self.session.items().iter().enumerate().map(|(i, it)| (it.hwnd, it.no_live_picture(), self.layout.picture(i))).collect();
+        let cards: Vec<(isize, bool, rf_win::dock::Rect)> = self
+            .session
+            .items()
+            .iter()
+            .enumerate()
+            .map(|(i, it)| (it.hwnd, it.no_live_picture(), self.layout.picture(i)))
+            .collect();
         let mut set = ThumbSet::new(Dwm, self.hwnd);
         self.pictures = set.show(&cards).into_iter().map(Some).collect();
         self.thumbs = Some(set);
@@ -275,7 +312,9 @@ impl SwitcherView {
             let mut been_front = false;
             loop {
                 cx.background_executor().timer(WATCH_EVERY).await;
-                let Ok((hooked, held)) = this.update(cx, |this, cx| (this.hooked, this.hold_open(cx))) else {
+                let Ok((hooked, held)) =
+                    this.update(cx, |this, cx| (this.hooked, this.hold_open(cx)))
+                else {
                     break;
                 };
                 if held {
@@ -323,7 +362,10 @@ impl SwitcherView {
         }
         for (key, stable, chain) in wanted {
             let task = cx.spawn(async move |this, cx| {
-                let bgra = cx.background_executor().spawn(async move { icon_bgra_chain(&chain, side).ok() }).await;
+                let bgra = cx
+                    .background_executor()
+                    .spawn(async move { icon_bgra_chain(&chain, side).ok() })
+                    .await;
                 if let Some(img) = bgra.and_then(to_image) {
                     if stable {
                         remember_icon(key.clone(), img.clone());
@@ -404,11 +446,16 @@ impl SwitcherView {
         if self.closing {
             return;
         }
-        let Some(win) = rf_win::dock::winops::WinRef::of(hwnd) else { return };
+        let Some(win) = rf_win::dock::winops::WinRef::of(hwnd) else {
+            return;
+        };
         let me = self.hwnd;
         self.moving_until = Some(Instant::now() + Duration::from_millis(600));
         let task = cx.spawn(async move |this, cx| {
-            let moved = cx.background_executor().spawn(async move { rf_win::dock::winmove::move_to_screen(win, number) }).await;
+            let moved = cx
+                .background_executor()
+                .spawn(async move { rf_win::dock::winmove::move_to_screen(win, number) })
+                .await;
             let _ = this.update(cx, |this, cx| {
                 this.moving_until = None;
                 if this.closing {
@@ -430,37 +477,66 @@ impl SwitcherView {
         self._tasks.push(task);
     }
 
-    fn right_click(&mut self, i: usize, pos: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+    fn right_click(
+        &mut self,
+        i: usize,
+        pos: Point<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if self.closing {
             return;
         }
-        let Some(hwnd) = self.session.items().get(i).map(|it| it.hwnd) else { return };
+        let Some(hwnd) = self.session.items().get(i).map(|it| it.hwnd) else {
+            return;
+        };
         let screens = rf_win::dock::winmove::screens();
         let current = rf_win::dock::monitors::monitor_of_window(hwnd);
         let me = cx.entity().downgrade();
         let items: Vec<Item> = card_menu_plan(&screens, current)
             .into_iter()
             .map(|row| match row {
-                CardMenuRow::MoveToMonitor { number, primary, current } => {
+                CardMenuRow::MoveToMonitor {
+                    number,
+                    primary,
+                    current,
+                } => {
                     let me2 = me.clone();
                     let label = t!("{n}. ekrana taşı").replace("{n}", &number.to_string());
                     let item = Item::action(label, MenuIcon::Lucide(L::Monitor), move |_, cx| {
-                        let _ = me2.update(cx, |this, cx| this.move_window_to_monitor(hwnd, number, cx));
+                        let _ = me2
+                            .update(cx, |this, cx| this.move_window_to_monitor(hwnd, number, cx));
                     })
                     .checked(current)
                     .enabled(!current);
-                    if primary { item.hint(t!("Ana ekran")) } else { item }
+                    if primary {
+                        item.hint(t!("Ana ekran"))
+                    } else {
+                        item
+                    }
                 }
                 CardMenuRow::Separator => Item::Separator,
                 CardMenuRow::CloseWindow => {
                     let me2 = me.clone();
-                    Item::action(t!("Pencereyi kapat"), MenuIcon::Lucide(L::X), move |_, cx| {
-                        let _ = me2.update(cx, |this, cx| this.close_hwnd(hwnd, cx));
-                    })
+                    Item::action(
+                        t!("Pencereyi kapat"),
+                        MenuIcon::Lucide(L::X),
+                        move |_, cx| {
+                            let _ = me2.update(cx, |this, cx| this.close_hwnd(hwnd, cx));
+                        },
+                    )
                 }
             })
             .collect();
-        fluent_menu::show_on_glass(Menu { quick: Vec::new(), items }, pos, window, cx);
+        fluent_menu::show_on_glass(
+            Menu {
+                quick: Vec::new(),
+                items,
+            },
+            pos,
+            window,
+            cx,
+        );
         let me2 = me;
         fluent_menu::on_dismiss_for(
             self.wid,
@@ -482,7 +558,11 @@ impl SwitcherView {
         if self.session.is_empty() {
             return self.finish(Closing::Cancelled, cx);
         }
-        let plan = rf_win::switcher::layout::plan(self.session.items().len(), self.work, self.layout.scale);
+        let plan = rf_win::switcher::layout::plan(
+            self.session.items().len(),
+            self.work,
+            self.layout.scale,
+        );
         self.session.fit(&plan);
         self.layout = plan;
         self.show_pictures();
@@ -506,7 +586,9 @@ impl SwitcherView {
 
     fn key_down(&mut self, ev: &KeyDownEvent, cx: &mut Context<Self>) {
         let m = &ev.keystroke.modifiers;
-        let reaction = self.chord.feed(keys::key_down(ev.keystroke.key.as_str(), m.shift, m.alt));
+        let reaction = self
+            .chord
+            .feed(keys::key_down(ev.keystroke.key.as_str(), m.shift, m.alt));
         if let Some(effect) = reaction.effect {
             self.apply(effect, cx);
         }
@@ -549,7 +631,11 @@ fn with_alpha(mut c: Hsla, a: f32) -> Hsla {
 
 impl Render for SwitcherView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = if self.dark { ThemePalette::dark() } else { ThemePalette::light() };
+        let theme = if self.dark {
+            ThemePalette::dark()
+        } else {
+            ThemePalette::light()
+        };
         // with the glass off (issue 1874) the plain fill is the whole panel, so it is opaque, not the see-through fallback
         let fill = if self.glass {
             glass_watch::panel_fill(self.dark, self.popup.as_ref().is_none_or(|g| g.fallback()))
@@ -558,8 +644,16 @@ impl Render for SwitcherView {
         };
         let scale = self.layout.scale;
         let lg = move |v: i32| px(v as f32 / scale);
-        let wash = if self.dark { with_alpha(rgb(0xFFFFFF).into(), 0.07) } else { with_alpha(rgb(0x000000).into(), 0.06) };
-        let letterbox = if self.dark { with_alpha(rgb(0x000000).into(), 0.28) } else { with_alpha(rgb(0x000000).into(), 0.10) };
+        let wash = if self.dark {
+            with_alpha(rgb(0xFFFFFF).into(), 0.07)
+        } else {
+            with_alpha(rgb(0x000000).into(), 0.06)
+        };
+        let letterbox = if self.dark {
+            with_alpha(rgb(0x000000).into(), 0.28)
+        } else {
+            with_alpha(rgb(0x000000).into(), 0.10)
+        };
         let selected = self.session.selected();
         let font = (12.0 * self.layout.factor).max(10.0);
 
@@ -579,7 +673,11 @@ impl Render for SwitcherView {
                 .flex()
                 .items_center()
                 .justify_center()
-                .child(div().text_color(theme.text_secondary).child(t!("Açık pencere yok")))
+                .child(
+                    div()
+                        .text_color(theme.text_secondary)
+                        .child(t!("Açık pencere yok")),
+                )
                 .into_any_element();
         }
 
@@ -592,7 +690,11 @@ impl Render for SwitcherView {
             let live = matches!(self.pictures.get(i), Some(Some(Picture::Live(_))));
             let icon_side = self.layout.small_icon();
             let big = self.layout.large_icon();
-            let title: SharedString = if item.title.trim().is_empty() { t!("(adsız)").into() } else { item.title.clone().into() };
+            let title: SharedString = if item.title.trim().is_empty() {
+                t!("(adsız)").into()
+            } else {
+                item.title.clone().into()
+            };
             let picture_box = div()
                 .absolute()
                 .left(lg(pic.left - card.left))
@@ -605,7 +707,11 @@ impl Render for SwitcherView {
                 .items_center()
                 .justify_center()
                 // (a live picture is drawn over this box by DWM; the large icon is for the windows that have none)
-                .when(!live, |d| d.when_some(icon.clone(), |d, img| d.child(gpui_kit::img(img).size(lg(big)))));
+                .when(!live, |d| {
+                    d.when_some(icon.clone(), |d, img| {
+                        d.child(gpui_kit::img(img).size(lg(big)))
+                    })
+                });
             let row = div()
                 .absolute()
                 .left(lg(label.left - card.left))
@@ -615,8 +721,22 @@ impl Render for SwitcherView {
                 .flex()
                 .items_center()
                 .gap(px(6.))
-                .child(div().size(lg(icon_side)).flex_shrink_0().when_some(icon, |d, img| d.child(gpui_kit::img(img).size(lg(icon_side)))))
-                .child(div().flex_1().min_w_0().truncate().text_size(px(font)).child(title))
+                .child(
+                    div()
+                        .size(lg(icon_side))
+                        .flex_shrink_0()
+                        .when_some(icon, |d, img| {
+                            d.child(gpui_kit::img(img).size(lg(icon_side)))
+                        }),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .text_size(px(font))
+                        .child(title),
+                )
                 // The close button, in the card's upper right corner, on the selected card and on the card under the pointer.
                 // Its room is kept on every card, so that a title does not move when the selection does.
                 .child(
@@ -632,7 +752,10 @@ impl Render for SwitcherView {
                         .group_hover("switcher-card", |s| s.opacity(1.0))
                         .text_color(theme.text_secondary)
                         .hover(|s| s.bg(theme.danger).text_color(gpui_kit::white()))
-                        .child(gpui_kit::component::Icon::new(gpui_kit::assets::IconName::X).size(lg((icon_side * 7 / 10).max(8))))
+                        .child(
+                            gpui_kit::component::Icon::new(gpui_kit::assets::IconName::X)
+                                .size(lg((icon_side * 7 / 10).max(8))),
+                        )
                         // (the card's own click chooses the window: the press and the click end here)
                         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                         .on_click(cx.listener(move |this, _, _, cx| {
@@ -649,25 +772,52 @@ impl Render for SwitcherView {
                     .w(lg(card.width()))
                     .h(lg(card.height()))
                     .rounded(px(12.))
-                    .bg(if is_selected { with_alpha(theme.accent, 0.22) } else { wash })
+                    .bg(if is_selected {
+                        with_alpha(theme.accent, 0.22)
+                    } else {
+                        wash
+                    })
                     .group("switcher-card")
                     // by default the pointer only lights a card up; the selection is the keys' (Discord, 2026-12-06: "while switching it
                     // keeps interrupted by the mouse, while default explorer don't do that"), a click chooses. With `hover_selects` the
                     // card under the pointer becomes the selection (Discord, 2026-12-07: pointing at a card and letting go of Alt).
-                    .when(!is_selected, |d| d.hover(|s| s.bg(with_alpha(theme.accent, 0.10))))
-                    .on_mouse_move(cx.listener(move |this, _: &MouseMoveEvent, _, cx| this.hover(i, cx)))
+                    .when(!is_selected, |d| {
+                        d.hover(|s| s.bg(with_alpha(theme.accent, 0.10)))
+                    })
+                    .on_mouse_move(
+                        cx.listener(move |this, _: &MouseMoveEvent, _, cx| this.hover(i, cx)),
+                    )
                     .cursor_pointer()
                     .on_click(cx.listener(move |this, _, _, cx| this.click(i, cx)))
-                    .on_mouse_down(MouseButton::Middle, cx.listener(move |this, _, _, cx| this.close_card(i, cx)))
-                    .on_mouse_down(MouseButton::Right, cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
-                        cx.stop_propagation();
-                        this.right_click(i, ev.position, window, cx);
-                    }))
+                    .on_mouse_down(
+                        MouseButton::Middle,
+                        cx.listener(move |this, _, _, cx| this.close_card(i, cx)),
+                    )
+                    .on_mouse_down(
+                        MouseButton::Right,
+                        cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
+                            cx.stop_propagation();
+                            this.right_click(i, ev.position, window, cx);
+                        }),
+                    )
                     .child(picture_box)
                     .child(row)
                     // (the ring is a layer of its own: a border on the card would move its children, and the live pictures sit at
                     // the layout's positions)
-                    .child(div().absolute().top_0().left_0().size_full().rounded(px(12.)).border_2().border_color(if is_selected { theme.accent } else { transparent_black() })),
+                    .child(
+                        div()
+                            .absolute()
+                            .top_0()
+                            .left_0()
+                            .size_full()
+                            .rounded(px(12.))
+                            .border_2()
+                            .border_color(if is_selected {
+                                theme.accent
+                            } else {
+                                transparent_black()
+                            }),
+                    ),
             );
         }
         root.into_any_element()
@@ -680,7 +830,10 @@ mod tests {
     use rf_win::dock::winmove::Screen;
     use rf_win::switcher::chord::{Dir, Effect, Scope};
 
-    use super::{CardMenuRow, MenuChordAction, card_menu_plan, effect_while_menu_open, should_dismiss_on_deactivation};
+    use super::{
+        CardMenuRow, MenuChordAction, card_menu_plan, effect_while_menu_open,
+        should_dismiss_on_deactivation,
+    };
 
     #[test]
     fn card_menu_lists_monitors_only_with_two_or_more_and_marks_current() {
@@ -691,12 +844,23 @@ mod tests {
             work: Rect::new(0, 0, 1920, 1032),
             primary,
         };
-        assert_eq!(card_menu_plan(&[s(1, 10, true)], Some(10)), vec![CardMenuRow::CloseWindow]);
+        assert_eq!(
+            card_menu_plan(&[s(1, 10, true)], Some(10)),
+            vec![CardMenuRow::CloseWindow]
+        );
         assert_eq!(
             card_menu_plan(&[s(1, 10, true), s(2, 20, false)], Some(20)),
             vec![
-                CardMenuRow::MoveToMonitor { number: 1, primary: true, current: false },
-                CardMenuRow::MoveToMonitor { number: 2, primary: false, current: true },
+                CardMenuRow::MoveToMonitor {
+                    number: 1,
+                    primary: true,
+                    current: false
+                },
+                CardMenuRow::MoveToMonitor {
+                    number: 2,
+                    primary: false,
+                    current: true
+                },
                 CardMenuRow::Separator,
                 CardMenuRow::CloseWindow,
             ]
@@ -705,12 +869,33 @@ mod tests {
 
     #[test]
     fn releasing_alt_while_menu_is_open_transitions_to_sticky_without_choosing() {
-        assert_eq!(effect_while_menu_open(Effect::Choose), MenuChordAction::ReleaseToSticky);
-        assert_eq!(effect_while_menu_open(Effect::Cancel), MenuChordAction::CloseMenu);
-        assert_eq!(effect_while_menu_open(Effect::Step { backwards: false }), MenuChordAction::Ignore);
-        assert_eq!(effect_while_menu_open(Effect::Move(Dir::Right)), MenuChordAction::Ignore);
-        assert_eq!(effect_while_menu_open(Effect::Close), MenuChordAction::Ignore);
-        assert_eq!(effect_while_menu_open(Effect::Open { scope: Scope::AllWindows, backwards: false }), MenuChordAction::Ignore);
+        assert_eq!(
+            effect_while_menu_open(Effect::Choose),
+            MenuChordAction::ReleaseToSticky
+        );
+        assert_eq!(
+            effect_while_menu_open(Effect::Cancel),
+            MenuChordAction::CloseMenu
+        );
+        assert_eq!(
+            effect_while_menu_open(Effect::Step { backwards: false }),
+            MenuChordAction::Ignore
+        );
+        assert_eq!(
+            effect_while_menu_open(Effect::Move(Dir::Right)),
+            MenuChordAction::Ignore
+        );
+        assert_eq!(
+            effect_while_menu_open(Effect::Close),
+            MenuChordAction::Ignore
+        );
+        assert_eq!(
+            effect_while_menu_open(Effect::Open {
+                scope: Scope::AllWindows,
+                backwards: false
+            }),
+            MenuChordAction::Ignore
+        );
     }
 
     #[test]
@@ -738,18 +923,39 @@ mod pointer_tests {
 
     #[test]
     fn a_card_under_a_pointer_that_never_moved_is_not_chosen_by_hovering() {
-        assert!(pointer_rests(Some((800, 500)), Some((800, 500)), 12), "the window appeared under a still pointer");
-        assert!(!pointer_rests(None, Some((800, 500)), 12), "unknown at the start: hovering works as before");
+        assert!(
+            pointer_rests(Some((800, 500)), Some((800, 500)), 12),
+            "the window appeared under a still pointer"
+        );
+        assert!(
+            !pointer_rests(None, Some((800, 500)), 12),
+            "unknown at the start: hovering works as before"
+        );
         assert!(!pointer_rests(Some((800, 500)), None, 12));
     }
 
     /// A hand lying on the mouse moves the pointer a little: that is not a choice. Going on towards a card is.
     #[test]
     fn a_pointer_that_only_trembles_is_resting_and_one_that_goes_somewhere_is_not() {
-        assert!(pointer_rests(Some((800, 500)), Some((803, 498)), 12), "a pixel or two");
-        assert!(pointer_rests(Some((800, 500)), Some((788, 512)), 12), "up to the slack, either way");
-        assert!(!pointer_rests(Some((800, 500)), Some((813, 500)), 12), "past the slack, across");
-        assert!(!pointer_rests(Some((800, 500)), Some((800, 487)), 12), "past the slack, up");
-        assert!(!pointer_rests(Some((800, 500)), Some((801, 500)), 0), "with no slack any move counts");
+        assert!(
+            pointer_rests(Some((800, 500)), Some((803, 498)), 12),
+            "a pixel or two"
+        );
+        assert!(
+            pointer_rests(Some((800, 500)), Some((788, 512)), 12),
+            "up to the slack, either way"
+        );
+        assert!(
+            !pointer_rests(Some((800, 500)), Some((813, 500)), 12),
+            "past the slack, across"
+        );
+        assert!(
+            !pointer_rests(Some((800, 500)), Some((800, 487)), 12),
+            "past the slack, up"
+        );
+        assert!(
+            !pointer_rests(Some((800, 500)), Some((801, 500)), 0),
+            "with no slack any move counts"
+        );
     }
 }

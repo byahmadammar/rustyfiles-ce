@@ -165,16 +165,30 @@ impl AppBarRequest {
     /// as Vista.
     pub fn parse(b: &[u8]) -> Result<AppBarRequest, WireError> {
         if b.len() < VISTA_MIN_LEN {
-            return Err(WireError::Truncated { what: "appbar message", need: VISTA_MIN_LEN, have: b.len() });
+            return Err(WireError::Truncated {
+                what: "appbar message",
+                need: VISTA_MIN_LEN,
+                have: b.len(),
+            });
         }
         // after the length check every read below is inside the block; `?`-free reads return a default only if that were false
         let rd = |o: usize| u32_at(b, o).unwrap_or(0);
         let ri = |o: usize| i32_at(b, o).unwrap_or(0);
         let message = AbMessage::from_u32(rd(0x28));
         let (layout, shared_memory, source_pid, used) = if b.len() >= V3_LEN {
-            (AppBarLayout::V3, i64_at(b, 0x30).unwrap_or(0), rd(0x38), V3_LEN)
+            (
+                AppBarLayout::V3,
+                i64_at(b, 0x30).unwrap_or(0),
+                rd(0x38),
+                V3_LEN,
+            )
         } else {
-            (AppBarLayout::Vista, sign_extend_handle(rd(0x2C)) as i64, rd(0x30), b.len().min(VISTA_LEN))
+            (
+                AppBarLayout::Vista,
+                sign_extend_handle(rd(0x2C)) as i64,
+                rd(0x30),
+                b.len().min(VISTA_LEN),
+            )
         };
         Ok(AppBarRequest {
             layout,
@@ -182,7 +196,12 @@ impl AppBarRequest {
             hwnd: rd(4),
             callback_message: rd(8),
             edge: rd(0x0C),
-            rect: Rect { left: ri(0x10), top: ri(0x14), right: ri(0x18), bottom: ri(0x1C) },
+            rect: Rect {
+                left: ri(0x10),
+                top: ri(0x14),
+                right: ri(0x18),
+                bottom: ri(0x1C),
+            },
             lparam: i64_at(b, 0x20).unwrap_or(0),
             message,
             shared_memory,
@@ -243,7 +262,15 @@ pub fn reply(abd: &[u8]) -> Option<(u32, Rect)> {
     if abd.len() < ABD_LEN {
         return None;
     }
-    Some((u32_at(abd, 0x0C)?, Rect { left: i32_at(abd, 0x10)?, top: i32_at(abd, 0x14)?, right: i32_at(abd, 0x18)?, bottom: i32_at(abd, 0x1C)? }))
+    Some((
+        u32_at(abd, 0x0C)?,
+        Rect {
+            left: i32_at(abd, 0x10)?,
+            top: i32_at(abd, 0x14)?,
+            right: i32_at(abd, 0x18)?,
+            bottom: i32_at(abd, 0x1C)?,
+        },
+    ))
 }
 
 #[cfg(test)]
@@ -321,7 +348,15 @@ mod tests {
         assert_eq!(r.hwnd_handle(), 0x0001_0DEF);
         assert_eq!(r.callback_message, 0x8100);
         assert_eq!(r.edge_kind(), AbEdge::Bottom);
-        assert_eq!(r.rect, Rect { left: -1920, top: 1392, right: 0, bottom: 1440 });
+        assert_eq!(
+            r.rect,
+            Rect {
+                left: -1920,
+                top: 1392,
+                right: 0,
+                bottom: 1440
+            }
+        );
         assert_eq!(r.lparam, 0x1_0000_0001);
         assert_eq!(r.message, AbMessage::SetPos);
         assert_eq!(r.shared_memory, 0x1234_5678_9ABC);
@@ -378,7 +413,10 @@ mod tests {
         a[0x2C..0x30].fill(0);
         b[0x2C..0x30].fill(0xFF);
         b[0x3C..0x40].fill(0xEE);
-        assert_eq!(AppBarRequest::parse(&a).unwrap(), AppBarRequest::parse(&b).unwrap());
+        assert_eq!(
+            AppBarRequest::parse(&a).unwrap(),
+            AppBarRequest::parse(&b).unwrap()
+        );
     }
 
     #[test]
@@ -421,28 +459,63 @@ mod tests {
     /// A request as shell32 really sent it on Windows 11 build 26300 (the spy's log of 2026-12-04, message 162): the dock's band on a
     /// second monitor asking for the bottom edge, while a spy of process 7540 was the first tray window.
     const SEEN: [u8; 0x40] = [
-        0x28, 0x00, 0x00, 0x00, 0x84, 0x04, 0x59, 0x00, 0x01, 0x80, 0x00, 0x00, 0x03, 0x00, 0x00, 0x00, //
-        0x00, 0x0a, 0x00, 0x00, 0x96, 0xfd, 0xff, 0xff, 0xa0, 0x0f, 0x00, 0x00, 0x96, 0x07, 0x00, 0x00, //
-        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, //
-        0xda, 0xc0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x74, 0x1d, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x28, 0x00, 0x00, 0x00, 0x84, 0x04, 0x59, 0x00, 0x01, 0x80, 0x00, 0x00, 0x03, 0x00, 0x00,
+        0x00, //
+        0x00, 0x0a, 0x00, 0x00, 0x96, 0xfd, 0xff, 0xff, 0xa0, 0x0f, 0x00, 0x00, 0x96, 0x07, 0x00,
+        0x00, //
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, //
+        0xda, 0xc0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x74, 0x1d, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00,
     ];
 
     #[test]
     fn a_request_seen_on_windows_11_reads_as_v3_and_is_built_again_byte_for_byte() {
         let r = AppBarRequest::parse(&SEEN).unwrap();
         assert_eq!(r.layout, AppBarLayout::V3);
-        assert_eq!((r.abd_cb_size, r.hwnd, r.callback_message, r.edge), (0x28, 0x0059_0484, 0x8001, 3));
-        assert_eq!(r.rect, Rect { left: 2560, top: -618, right: 4000, bottom: 1942 });
-        assert_eq!((r.message, r.shared_memory, r.source_pid), (AbMessage::QueryPos, 0xc0da, 7540));
-        assert_eq!(r.encode(), SEEN, "what the dock sends itself is what shell32 sends");
+        assert_eq!(
+            (r.abd_cb_size, r.hwnd, r.callback_message, r.edge),
+            (0x28, 0x0059_0484, 0x8001, 3)
+        );
+        assert_eq!(
+            r.rect,
+            Rect {
+                left: 2560,
+                top: -618,
+                right: 4000,
+                bottom: 1942
+            }
+        );
+        assert_eq!(
+            (r.message, r.shared_memory, r.source_pid),
+            (AbMessage::QueryPos, 0xc0da, 7540)
+        );
+        assert_eq!(
+            r.encode(),
+            SEEN,
+            "what the dock sends itself is what shell32 sends"
+        );
     }
 
     #[test]
     fn the_answer_is_the_edge_and_the_rectangle_of_the_shared_block() {
         // (the taskbar's answer to a position query on this PC: the bottom edge, the taskbar's strip)
         let mut abd = SEEN[..ABD_LEN].to_vec();
-        abd[0x10..0x20].copy_from_slice(&[0, 0, 0, 0, 0x70, 0x05, 0, 0, 0x00, 0x0a, 0, 0, 0xa0, 0x05, 0, 0]);
-        assert_eq!(reply(&abd), Some((3, Rect { left: 0, top: 1392, right: 2560, bottom: 1440 })));
+        abd[0x10..0x20].copy_from_slice(&[
+            0, 0, 0, 0, 0x70, 0x05, 0, 0, 0x00, 0x0a, 0, 0, 0xa0, 0x05, 0, 0,
+        ]);
+        assert_eq!(
+            reply(&abd),
+            Some((
+                3,
+                Rect {
+                    left: 0,
+                    top: 1392,
+                    right: 2560,
+                    bottom: 1440
+                }
+            ))
+        );
         assert_eq!(reply(&abd[..ABD_LEN - 1]), None);
     }
 }

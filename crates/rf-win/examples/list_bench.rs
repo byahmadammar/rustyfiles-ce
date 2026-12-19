@@ -7,9 +7,11 @@ use std::time::Instant;
 
 use windows::Win32::Foundation::{CloseHandle, GENERIC_READ};
 use windows::Win32::Storage::FileSystem::{
-    CreateFileW, FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_BACKUP_SEMANTICS, FILE_FULL_DIR_INFO, FILE_SHARE_DELETE,
-    FILE_SHARE_READ, FILE_SHARE_WRITE, FileFullDirectoryInfo, FileFullDirectoryRestartInfo, FindClose, FindExInfoBasic, FindExSearchNameMatch,
-    FindFirstFileExW, FindNextFileW, FIND_FIRST_EX_LARGE_FETCH, GetFileInformationByHandleEx, OPEN_EXISTING, WIN32_FIND_DATAW,
+    CreateFileW, FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_REPARSE_POINT,
+    FILE_FLAG_BACKUP_SEMANTICS, FILE_FULL_DIR_INFO, FILE_SHARE_DELETE, FILE_SHARE_READ,
+    FILE_SHARE_WRITE, FIND_FIRST_EX_LARGE_FETCH, FileFullDirectoryInfo,
+    FileFullDirectoryRestartInfo, FindClose, FindExInfoBasic, FindExSearchNameMatch,
+    FindFirstFileExW, FindNextFileW, GetFileInformationByHandleEx, OPEN_EXISTING, WIN32_FIND_DATAW,
 };
 use windows::core::PCWSTR;
 
@@ -27,7 +29,16 @@ struct T {
 fn find_walk(dir: &Path, t: &mut T) {
     let mut pat = wide(&dir.join("*"));
     let mut d = WIN32_FIND_DATAW::default();
-    let Ok(h) = (unsafe { FindFirstFileExW(PCWSTR(pat.as_mut_ptr()), FindExInfoBasic, &mut d as *mut _ as *mut _, FindExSearchNameMatch, None, FIND_FIRST_EX_LARGE_FETCH) }) else {
+    let Ok(h) = (unsafe {
+        FindFirstFileExW(
+            PCWSTR(pat.as_mut_ptr()),
+            FindExInfoBasic,
+            &mut d as *mut _ as *mut _,
+            FindExSearchNameMatch,
+            None,
+            FIND_FIRST_EX_LARGE_FETCH,
+        )
+    }) else {
         return;
     };
     let mut subs = Vec::new();
@@ -57,23 +68,46 @@ fn find_walk(dir: &Path, t: &mut T) {
 fn info_walk(dir: &Path, t: &mut T, buf: &mut Vec<u64>) {
     let p = wide(dir);
     let Ok(h) = (unsafe {
-        CreateFileW(PCWSTR(p.as_ptr()), GENERIC_READ.0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, None, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, None)
+        CreateFileW(
+            PCWSTR(p.as_ptr()),
+            GENERIC_READ.0,
+            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+            None,
+            OPEN_EXISTING,
+            FILE_FLAG_BACKUP_SEMANTICS,
+            None,
+        )
     }) else {
         return;
     };
     let mut subs = Vec::new();
     let mut first = true;
     loop {
-        let class = if first { FileFullDirectoryRestartInfo } else { FileFullDirectoryInfo };
+        let class = if first {
+            FileFullDirectoryRestartInfo
+        } else {
+            FileFullDirectoryInfo
+        };
         first = false;
-        if unsafe { GetFileInformationByHandleEx(h, class, buf.as_mut_ptr() as *mut _, (buf.len() * 8) as u32) }.is_err() {
+        if unsafe {
+            GetFileInformationByHandleEx(
+                h,
+                class,
+                buf.as_mut_ptr() as *mut _,
+                (buf.len() * 8) as u32,
+            )
+        }
+        .is_err()
+        {
             break;
         }
         let base = buf.as_ptr() as *const u8;
         let mut off = 0usize;
         loop {
             let e = unsafe { &*(base.add(off) as *const FILE_FULL_DIR_INFO) };
-            let name = unsafe { std::slice::from_raw_parts(e.FileName.as_ptr(), e.FileNameLength as usize / 2) };
+            let name = unsafe {
+                std::slice::from_raw_parts(e.FileName.as_ptr(), e.FileNameLength as usize / 2)
+            };
             let dot = name == [46] || name == [46, 46];
             if !dot && e.FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT.0 == 0 {
                 if e.FileAttributes & FILE_ATTRIBUTE_DIRECTORY.0 != 0 {
@@ -102,13 +136,19 @@ fn main() {
         let t0 = Instant::now();
         let mut a = T::default();
         find_walk(&dir, &mut a);
-        println!("round {round} FindFirstFileExW        {:>8.0?} {a:?}", t0.elapsed());
+        println!(
+            "round {round} FindFirstFileExW        {:>8.0?} {a:?}",
+            t0.elapsed()
+        );
         for kb in [64usize, 256, 1024] {
             let mut buf = vec![0u64; kb * 1024 / 8];
             let t0 = Instant::now();
             let mut b = T::default();
             info_walk(&dir, &mut b, &mut buf);
-            println!("round {round} FileFullDirInfo {kb:>4} KB {:>8.0?} {b:?}", t0.elapsed());
+            println!(
+                "round {round} FileFullDirInfo {kb:>4} KB {:>8.0?} {b:?}",
+                t0.elapsed()
+            );
         }
     }
 }

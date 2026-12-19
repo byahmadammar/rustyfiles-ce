@@ -16,28 +16,54 @@ fn main() {
     let sid = rf_elevate::win::user_sid();
     println!("user: {sid:?}");
     println!("this process elevated: {}", rf_elevate::win::is_elevated());
-    println!("installed copy would be: {}", rf_elevate::win::installed_exe().display());
+    println!(
+        "installed copy would be: {}",
+        rf_elevate::win::installed_exe().display()
+    );
     let Some(sid) = sid else { return };
     println!("task there: {}", rf_elevate::win::task_exists(&sid));
-    println!("call without a helper: {:?}", rf_elevate::win::call(&rf_elevate::Request::Version));
+    println!(
+        "call without a helper: {:?}",
+        rf_elevate::win::call(&rf_elevate::Request::Version)
+    );
 
     // a helper from target\debug, as a program squatting on the pipe would be
-    let exe = std::env::current_exe().unwrap().parent().unwrap().parent().unwrap().join(rf_elevate::EXE_NAME);
-    let mut child = std::process::Command::new(&exe).arg("serve").spawn().expect("the helper beside (cargo build -p rf-elevate)");
+    let exe = std::env::current_exe()
+        .unwrap()
+        .parent()
+        .unwrap()
+        .parent()
+        .unwrap()
+        .join(rf_elevate::EXE_NAME);
+    let mut child = std::process::Command::new(&exe)
+        .arg("serve")
+        .spawn()
+        .expect("the helper beside (cargo build -p rf-elevate)");
     std::thread::sleep(std::time::Duration::from_millis(500));
-    println!("call to a helper outside Program Files: {:?}", rf_elevate::win::call(&rf_elevate::Request::Version));
+    println!(
+        "call to a helper outside Program Files: {:?}",
+        rf_elevate::win::call(&rf_elevate::Request::Version)
+    );
     let _ = child.kill();
 }
 
 /// `mft <letter>`: one request for a file table, with the numbers printed.
 fn probe_mft(letter: Option<&str>) {
     // the same strict reading the helper does: one capital letter, nothing else
-    let Some(rf_elevate::Request::Mft(letter)) = letter.and_then(|l| rf_elevate::Request::parse(&format!("mft {l}"))) else {
+    let Some(rf_elevate::Request::Mft(letter)) =
+        letter.and_then(|l| rf_elevate::Request::parse(&format!("mft {l}")))
+    else {
         println!("usage: elevate_probe mft <one capital drive letter>, for example: mft D");
         return;
     };
-    println!("helper version in this build: {}, asking for the file table of {letter}: ...", rf_elevate::HELPER_VERSION);
-    println!("version question first: {:?}", rf_elevate::win::call(&rf_elevate::Request::Version));
+    println!(
+        "helper version in this build: {}, asking for the file table of {letter}: ...",
+        rf_elevate::HELPER_VERSION
+    );
+    println!(
+        "version question first: {:?}",
+        rf_elevate::win::call(&rf_elevate::Request::Version)
+    );
     let (mut links, mut dirs, mut bytes, mut top) = (0u64, 0u64, 0u64, Vec::new());
     // the top folder's folders and how many names came from inside each (a folder the user cannot list comes with none: helper 4+)
     let mut top_dirs: Vec<(u32, String)> = Vec::new();
@@ -63,19 +89,32 @@ fn probe_mft(letter: Option<&str>) {
         },
         |n| {
             if last_report.elapsed().as_secs() >= 2 {
-                println!("  {n} names so far ({:.1} s)", started.elapsed().as_secs_f32());
+                println!(
+                    "  {n} names so far ({:.1} s)",
+                    started.elapsed().as_secs_f32()
+                );
                 last_report = std::time::Instant::now();
             }
         },
     );
     match r {
         Ok(n) => {
-            println!("done in {:.2} s: {n} names, {dirs} of them folders, {:.2} GB in files (a hard-linked file once per name)", started.elapsed().as_secs_f32(), bytes as f64 / 1e9);
+            println!(
+                "done in {:.2} s: {n} names, {dirs} of them folders, {:.2} GB in files (a hard-linked file once per name)",
+                started.elapsed().as_secs_f32(),
+                bytes as f64 / 1e9
+            );
             println!("top folder: {}", top.join("  "));
             for (record, name) in &top_dirs {
-                println!("  {name}\\: {} names directly inside", inside.get(record).copied().unwrap_or(0));
+                println!(
+                    "  {name}\\: {} names directly inside",
+                    inside.get(record).copied().unwrap_or(0)
+                );
             }
         }
-        Err(e) => println!("no table after {:.2} s: {e:?}  (BadMagic = an old helper: turn the switch off and on to replace it; Helper(1) = not a fixed NTFS drive, Helper(2) = could not read it)", started.elapsed().as_secs_f32()),
+        Err(e) => println!(
+            "no table after {:.2} s: {e:?}  (BadMagic = an old helper: turn the switch off and on to replace it; Helper(1) = not a fixed NTFS drive, Helper(2) = could not read it)",
+            started.elapsed().as_secs_f32()
+        ),
     }
 }

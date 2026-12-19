@@ -47,7 +47,10 @@ impl Budget {
     /// May the window come back at `now` (ms on any clock that only goes forward)? Counts the return when it may.
     pub fn allow(&mut self, now: u64) -> bool {
         if now.saturating_sub(self.since) >= WINDOW_MS {
-            *self = Budget { since: now, count: 0 };
+            *self = Budget {
+                since: now,
+                count: 0,
+            };
         }
         if self.count >= MOST {
             return false;
@@ -92,10 +95,21 @@ mod tests {
     #[test]
     fn only_a_minimize_is_a_minimize() {
         assert!(was_minimized(WM_SIZE, 1));
-        assert!(!was_minimized(WM_SIZE, 0) && !was_minimized(WM_SIZE, 2), "restored and maximized are not");
+        assert!(
+            !was_minimized(WM_SIZE, 0) && !was_minimized(WM_SIZE, 2),
+            "restored and maximized are not"
+        );
         assert!(!was_minimized(WM_SYSCOMMAND, 1));
-        assert!(is_minimize_command(WM_SYSCOMMAND, 0xF020) && is_minimize_command(WM_SYSCOMMAND, 0xF022), "the low bits are the system's");
-        assert!(!is_minimize_command(WM_SYSCOMMAND, 0xF030) && !is_minimize_command(WM_SYSCOMMAND, 0xF060) && !is_minimize_command(WM_SIZE, 0xF020));
+        assert!(
+            is_minimize_command(WM_SYSCOMMAND, 0xF020)
+                && is_minimize_command(WM_SYSCOMMAND, 0xF022),
+            "the low bits are the system's"
+        );
+        assert!(
+            !is_minimize_command(WM_SYSCOMMAND, 0xF030)
+                && !is_minimize_command(WM_SYSCOMMAND, 0xF060)
+                && !is_minimize_command(WM_SIZE, 0xF020)
+        );
     }
 
     #[test]
@@ -105,7 +119,10 @@ mod tests {
             assert!(b.allow(100 + i as u64 * 10), "return {i}");
         }
         assert!(!b.allow(500), "a program that keeps minimizing it wins");
-        assert!(!b.allow(WINDOW_MS - 1), "still the same stretch (a new budget's stretch begins at 0)");
+        assert!(
+            !b.allow(WINDOW_MS - 1),
+            "still the same stretch (a new budget's stretch begins at 0)"
+        );
         assert!(b.allow(WINDOW_MS), "a new stretch");
     }
 }

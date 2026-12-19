@@ -25,7 +25,10 @@ pub struct ThemeWallpaper {
 /// The theme file's text: UTF-16 with its byte order mark, or 8-bit (themes Windows ships are plain text).
 pub fn decode(bytes: &[u8]) -> String {
     if bytes.len() >= 2 && bytes[0] == 0xFF && bytes[1] == 0xFE {
-        let units: Vec<u16> = bytes[2..].chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+        let units: Vec<u16> = bytes[2..]
+            .chunks_exact(2)
+            .map(|c| u16::from_le_bytes([c[0], c[1]]))
+            .collect();
         return String::from_utf16_lossy(&units);
     }
     let bytes = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(bytes);
@@ -46,7 +49,9 @@ pub fn wallpaper_of(text: &str) -> Option<ThemeWallpaper> {
         if !inside || line.starts_with(';') {
             continue;
         }
-        let Some((key, value)) = line.split_once('=') else { continue };
+        let Some((key, value)) = line.split_once('=') else {
+            continue;
+        };
         let (key, value) = (key.trim(), value.trim().trim_matches('"').to_string());
         if key.eq_ignore_ascii_case("Wallpaper") {
             w.path = value;
@@ -104,7 +109,9 @@ pub fn current_theme() -> Option<PathBuf> {
 /// picture that was set, or why nothing was.
 pub fn apply(theme: &Path) -> Result<PathBuf, String> {
     let bytes = std::fs::read(theme).map_err(|e| format!("the theme could not be read: {e}"))?;
-    let Some(w) = wallpaper_of(&decode(&bytes)) else { return Err("the theme names no single picture (a slideshow or a colour)".into()) };
+    let Some(w) = wallpaper_of(&decode(&bytes)) else {
+        return Err("the theme names no single picture (a slideshow or a colour)".into());
+    };
     let picture = PathBuf::from(expand(&w.path, &|n| std::env::var(n).ok()));
     if !picture.is_file() {
         return Err("the theme's picture is not there".into());
@@ -117,7 +124,8 @@ pub fn apply(theme: &Path) -> Result<PathBuf, String> {
             let _ = desk.set_string("TileWallpaper", tile);
         }
     }
-    crate::fileactions::set_wallpaper(&picture).map_err(|e| format!("Windows did not take the picture: {e}"))?;
+    crate::fileactions::set_wallpaper(&picture)
+        .map_err(|e| format!("Windows did not take the picture: {e}"))?;
     Ok(picture)
 }
 
@@ -137,8 +145,17 @@ mod tests {
 
     #[test]
     fn a_theme_without_a_picture_gives_none() {
-        assert_eq!(wallpaper_of("[Control Panel\\Desktop]\r\nWallpaper=\r\n[Slideshow]\r\nInterval=60000\r\n"), None);
-        assert_eq!(wallpaper_of("[Theme]\r\nWallpaper=x.jpg\r\n"), None, "only the desktop section counts");
+        assert_eq!(
+            wallpaper_of(
+                "[Control Panel\\Desktop]\r\nWallpaper=\r\n[Slideshow]\r\nInterval=60000\r\n"
+            ),
+            None
+        );
+        assert_eq!(
+            wallpaper_of("[Theme]\r\nWallpaper=x.jpg\r\n"),
+            None,
+            "only the desktop section counts"
+        );
     }
 
     #[test]
@@ -156,8 +173,12 @@ mod tests {
 
     #[test]
     fn variables_are_expanded_and_unknown_ones_kept() {
-        let var = |n: &str| (n.eq_ignore_ascii_case("SystemRoot")).then(|| r"C:\Windows".to_string());
-        assert_eq!(expand(r"%SystemRoot%\web\a.jpg", &var), r"C:\Windows\web\a.jpg");
+        let var =
+            |n: &str| (n.eq_ignore_ascii_case("SystemRoot")).then(|| r"C:\Windows".to_string());
+        assert_eq!(
+            expand(r"%SystemRoot%\web\a.jpg", &var),
+            r"C:\Windows\web\a.jpg"
+        );
         assert_eq!(expand(r"%Nope%\a.jpg", &var), r"%Nope%\a.jpg");
         assert_eq!(expand("100% sure", &var), "100% sure");
         assert_eq!(expand(r"C:\plain.jpg", &var), r"C:\plain.jpg");

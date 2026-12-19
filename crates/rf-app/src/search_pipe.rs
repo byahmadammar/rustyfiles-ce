@@ -102,13 +102,17 @@ pub fn encode_request(r: &Request) -> String {
 
 /// Whether a message on the main app's pipe is this request (cheap: the caller checks it before anything else).
 pub fn is_request(msg: &str) -> bool {
-    msg.strip_prefix(REQUEST).is_some_and(|rest| rest.starts_with('\t'))
+    msg.strip_prefix(REQUEST)
+        .is_some_and(|rest| rest.starts_with('\t'))
 }
 
 pub fn decode_request(msg: &str) -> Option<Request> {
     let rest = msg.strip_prefix(REQUEST)?.strip_prefix('\t')?;
     let (id, query) = rest.split_once('\t')?;
-    Some(Request { id: id.parse().ok()?, query: unescape(query)? })
+    Some(Request {
+        id: id.parse().ok()?,
+        query: unescape(query)?,
+    })
 }
 
 pub fn encode_reply(r: &Reply) -> String {
@@ -145,7 +149,8 @@ pub fn encode_reply(r: &Reply) -> String {
 
 /// Whether a message on the dock's pipe is a reply.
 pub fn is_reply(msg: &str) -> bool {
-    msg.strip_prefix(REPLY).is_some_and(|rest| rest.starts_with('\t'))
+    msg.strip_prefix(REPLY)
+        .is_some_and(|rest| rest.starts_with('\t'))
 }
 
 pub fn decode_reply(msg: &str) -> Option<Reply> {
@@ -170,7 +175,12 @@ pub fn decode_reply(msg: &str) -> Option<Reply> {
             _ => return None,
         };
         let path = PathBuf::from(unescape(f.next()?)?);
-        hits.push(Hit { score, dir, path, from_everything });
+        hits.push(Hit {
+            score,
+            dir,
+            path,
+            from_everything,
+        });
     }
     // anything left over is a message from a newer version: ignored, not an error
     Some(Reply { id, index, hits })
@@ -182,7 +192,9 @@ pub fn decode_reply(msg: &str) -> Option<Reply> {
 /// clock), so the main app can tell a newer request from an older one by comparing.
 pub fn next_id() -> u64 {
     static LAST: AtomicU64 = AtomicU64::new(0);
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |d| d.as_millis() as u64);
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(1, |d| d.as_millis() as u64);
     let mut prev = LAST.load(Ordering::Relaxed);
     loop {
         let next = now.max(prev + 1);
@@ -207,7 +219,10 @@ pub fn ask(r: &Request) -> bool {
 /// Whether a main app is running (its pipe answers). Sends a request with an empty query, which the main app swallows without
 /// searching or answering.
 pub fn main_is_running() -> bool {
-    ask(&Request { id: 0, query: String::new() })
+    ask(&Request {
+        id: 0,
+        query: String::new(),
+    })
 }
 
 /// `rustyfiles.exe --no-window`: the main app without a window, so that the file index is there for the dock's search. Started by the
@@ -243,7 +258,9 @@ const IDLE_CHECK: std::time::Duration = std::time::Duration::from_secs(60);
 static LAST_ACTIVITY: AtomicU64 = AtomicU64::new(0);
 
 fn now_ms() -> u64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as u64)
 }
 
 /// Something asked this process for files (or started it): the idle time begins again.
@@ -309,7 +326,9 @@ pub fn handle_request(msg: &str, index_on: bool) -> bool {
     if !is_request(msg) {
         return false;
     }
-    let Some(req) = decode_request(msg) else { return true };
+    let Some(req) = decode_request(msg) else {
+        return true;
+    };
     if req.query.trim().is_empty() || overtaken(req.id) {
         return true;
     }
@@ -337,14 +356,22 @@ pub fn handle_request(msg: &str, index_on: bool) -> bool {
                         score: i.score,
                         dir,
                         path,
-                        from_everything: i.origin == rf_win::everything::SearchHitOrigin::EverythingIpc,
+                        from_everything: i.origin
+                            == rf_win::everything::SearchHitOrigin::EverythingIpc,
                     }),
                     _ => None,
                 })
                 .collect();
-            let line = encode_reply(&Reply { id: req.id, index, hits });
+            let line = encode_reply(&Reply {
+                id: req.id,
+                index,
+                hits,
+            });
             if !rf_win::single_instance::send_to(crate::dock::control::APP, &line) {
-                log::debug!("dock search: the dock is gone, the answer for {} is dropped", req.id);
+                log::debug!(
+                    "dock search: the dock is gone, the answer for {} is dropped",
+                    req.id
+                );
             }
         })
         .ok();
@@ -366,16 +393,33 @@ mod tests {
     use super::*;
 
     fn req(id: u64, q: &str) -> Request {
-        Request { id, query: q.into() }
+        Request {
+            id,
+            query: q.into(),
+        }
     }
 
     #[test]
     fn a_request_survives_the_wire_with_tabs_lines_slashes_and_turkish_letters() {
-        for q in ["rapor", "Şirket Çıktıları", "a\tb", "satır\nsonu\r", "C:\\Users\\x\\", "\\t literal", "", "tırnak \"çift\" 'tek'", "*.psd", "emoji 😀"] {
+        for q in [
+            "rapor",
+            "Şirket Çıktıları",
+            "a\tb",
+            "satır\nsonu\r",
+            "C:\\Users\\x\\",
+            "\\t literal",
+            "",
+            "tırnak \"çift\" 'tek'",
+            "*.psd",
+            "emoji 😀",
+        ] {
             let r = req(1_700_000_000_123, q);
             let line = encode_request(&r);
             assert!(is_request(&line));
-            assert!(!line.contains('\n') && !line.contains('\r'), "one line: {line:?}");
+            assert!(
+                !line.contains('\n') && !line.contains('\r'),
+                "one line: {line:?}"
+            );
             assert_eq!(decode_request(&line), Some(r), "{q:?}");
         }
     }
@@ -383,18 +427,41 @@ mod tests {
     #[test]
     fn a_reply_survives_the_wire_with_every_state_and_odd_paths() {
         let hits = vec![
-            Hit { score: 812, dir: false, path: PathBuf::from(r"C:\Users\Özgür\Belgeler\rapor 2026.docx"), from_everything: false },
-            Hit { score: -3, dir: true, path: PathBuf::from(r"D:\Proje\Çalışma Klasörü"), from_everything: true },
-            Hit { score: 5, dir: false, path: PathBuf::from("C:\\tab\there\\and\\back\\slash"), from_everything: false },
+            Hit {
+                score: 812,
+                dir: false,
+                path: PathBuf::from(r"C:\Users\Özgür\Belgeler\rapor 2026.docx"),
+                from_everything: false,
+            },
+            Hit {
+                score: -3,
+                dir: true,
+                path: PathBuf::from(r"D:\Proje\Çalışma Klasörü"),
+                from_everything: true,
+            },
+            Hit {
+                score: 5,
+                dir: false,
+                path: PathBuf::from("C:\\tab\there\\and\\back\\slash"),
+                from_everything: false,
+            },
         ];
         for index in [Index::Ready, Index::Building, Index::Off] {
-            let r = Reply { id: 42, index, hits: hits.clone() };
+            let r = Reply {
+                id: 42,
+                index,
+                hits: hits.clone(),
+            };
             let line = encode_reply(&r);
             assert!(is_reply(&line) && !is_request(&line));
             assert!(!line.contains('\n'));
             assert_eq!(decode_reply(&line), Some(r));
         }
-        let empty = Reply { id: 7, index: Index::Building, hits: vec![] };
+        let empty = Reply {
+            id: 7,
+            index: Index::Building,
+            hits: vec![],
+        };
         assert_eq!(decode_reply(&encode_reply(&empty)), Some(empty));
     }
 
@@ -402,16 +469,39 @@ mod tests {
     fn messages_that_are_not_ours_or_are_damaged_are_not_decoded() {
         assert!(!is_request("C:\\Users\\x"));
         assert!(!is_request("\u{1}select-here:C:\\x"));
-        assert!(!is_request("\u{1}qs-files-reply\t1\tok\t0"), "a reply is not a request");
+        assert!(
+            !is_request("\u{1}qs-files-reply\t1\tok\t0"),
+            "a reply is not a request"
+        );
         assert!(!is_reply("\u{1}qs-files\t1\tq"));
-        assert_eq!(decode_request("\u{1}qs-files\tx\tq"), None, "id is a number");
+        assert_eq!(
+            decode_request("\u{1}qs-files\tx\tq"),
+            None,
+            "id is a number"
+        );
         assert_eq!(decode_request("\u{1}qs-files\t5"), None, "no query field");
-        assert_eq!(decode_request("\u{1}qs-files\t5\tbad\\q"), None, "unknown escape");
+        assert_eq!(
+            decode_request("\u{1}qs-files\t5\tbad\\q"),
+            None,
+            "unknown escape"
+        );
         assert_eq!(decode_reply("\u{1}qs-files-reply\t1\tmaybe\t0"), None);
         // (a backslash is written doubled on the wire)
-        assert_eq!(decode_reply("\u{1}qs-files-reply\t1\tok\t2\t5\tf\tC:\\\\a"), None, "two announced, one sent");
-        assert_eq!(decode_reply("\u{1}qs-files-reply\t1\tok\t1\t5\tx\tC:\\\\a"), None, "unknown kind");
-        assert_eq!(decode_reply("\u{1}qs-files-reply\t1\tok\t1\t5\tf\tC:\\a"), None, "a lone backslash is not an escape");
+        assert_eq!(
+            decode_reply("\u{1}qs-files-reply\t1\tok\t2\t5\tf\tC:\\\\a"),
+            None,
+            "two announced, one sent"
+        );
+        assert_eq!(
+            decode_reply("\u{1}qs-files-reply\t1\tok\t1\t5\tx\tC:\\\\a"),
+            None,
+            "unknown kind"
+        );
+        assert_eq!(
+            decode_reply("\u{1}qs-files-reply\t1\tok\t1\t5\tf\tC:\\a"),
+            None,
+            "a lone backslash is not an escape"
+        );
         assert_eq!(decode_reply("ping"), None);
         // extra fields from a newer version are ignored
         let r = decode_reply("\u{1}qs-files-reply\t1\tok\t1\t5\tf\tC:\\\\a\tmore\tstuff").unwrap();
@@ -421,12 +511,40 @@ mod tests {
     #[test]
     fn a_path_too_long_for_the_pipe_is_left_out_not_sent() {
         let long = format!("C:\\{}", "x".repeat(MAX_PATH_CHARS + 10));
-        let r = Reply { id: 1, index: Index::Ready, hits: vec![Hit { score: 1, dir: false, path: long.into(), from_everything: false }, Hit { score: 2, dir: false, path: "C:\\ok".into(), from_everything: false }] };
+        let r = Reply {
+            id: 1,
+            index: Index::Ready,
+            hits: vec![
+                Hit {
+                    score: 1,
+                    dir: false,
+                    path: long.into(),
+                    from_everything: false,
+                },
+                Hit {
+                    score: 2,
+                    dir: false,
+                    path: "C:\\ok".into(),
+                    from_everything: false,
+                },
+            ],
+        };
         let back = decode_reply(&encode_reply(&r)).unwrap();
         assert_eq!(back.hits.len(), 1);
         assert_eq!(back.hits[0].path, PathBuf::from("C:\\ok"));
         // seven full-size hits stay far below the 64 KB the pipe reader takes
-        let seven = Reply { id: 1, index: Index::Ready, hits: (0..7).map(|i| Hit { score: i, dir: false, path: format!("C:\\{}", "ç".repeat(MAX_PATH_CHARS - 10)).into(), from_everything: false }).collect() };
+        let seven = Reply {
+            id: 1,
+            index: Index::Ready,
+            hits: (0..7)
+                .map(|i| Hit {
+                    score: i,
+                    dir: false,
+                    path: format!("C:\\{}", "ç".repeat(MAX_PATH_CHARS - 10)).into(),
+                    from_everything: false,
+                })
+                .collect(),
+        };
         assert!(encode_reply(&seven).len() < 64 * 1024);
     }
 
@@ -435,7 +553,15 @@ mod tests {
         let mut reply = Reply {
             id: u64::MAX,
             index: Index::Building,
-            hits: (0..60).rev().map(|score| Hit { score, dir: false, path: format!("C:\\files\\item-{score}").into(), from_everything: false }).collect(),
+            hits: (0..60)
+                .rev()
+                .map(|score| Hit {
+                    score,
+                    dir: false,
+                    path: format!("C:\\files\\item-{score}").into(),
+                    from_everything: false,
+                })
+                .collect(),
         };
         assert_eq!(decode_reply(&encode_reply(&reply)), Some(reply.clone()));
 
@@ -444,7 +570,10 @@ mod tests {
             hit.path = format!("C:\\{long_parent}item-{}", hit.score).into();
         }
         let encoded = encode_reply(&reply);
-        assert!(encoded.len() < 64 * 1024, "Dock reply exceeded the pipe limit");
+        assert!(
+            encoded.len() < 64 * 1024,
+            "Dock reply exceeded the pipe limit"
+        );
         assert_eq!(decode_reply(&encoded).unwrap().hits, reply.hits[..8]);
     }
 
@@ -470,10 +599,22 @@ mod tests {
 
     #[test]
     fn a_main_app_ignores_blank_requests_and_says_it_handled_requests_only() {
-        assert!(!handle_request("C:\\a\\b", true), "a launch argument is not ours");
-        assert!(handle_request(&encode_request(&req(1, "   ")), true), "ours, nothing to search");
-        assert!(handle_request("\u{1}qs-files\tbroken", true), "ours but unreadable: swallowed, not opened as a path");
-        assert!(handle_private(START_MSG, true), "the greeting of a second window-less start");
+        assert!(
+            !handle_request("C:\\a\\b", true),
+            "a launch argument is not ours"
+        );
+        assert!(
+            handle_request(&encode_request(&req(1, "   ")), true),
+            "ours, nothing to search"
+        );
+        assert!(
+            handle_request("\u{1}qs-files\tbroken", true),
+            "ours but unreadable: swallowed, not opened as a path"
+        );
+        assert!(
+            handle_private(START_MSG, true),
+            "the greeting of a second window-less start"
+        );
         assert!(!handle_private("shell:RecycleBinFolder", true));
     }
 
@@ -518,21 +659,52 @@ mod tests {
             assert!(t.elapsed().as_secs() < 5, "the main pipe never came up");
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
-        let got = main_rx.recv_timeout(std::time::Duration::from_secs(3)).unwrap();
+        let got = main_rx
+            .recv_timeout(std::time::Duration::from_secs(3))
+            .unwrap();
         assert_eq!(decode_request(&got), Some(r));
-        let reply = Reply { id: 9, index: Index::Ready, hits: vec![Hit { score: 700, dir: true, path: r"C:\Çalışma".into(), from_everything: false }] };
+        let reply = Reply {
+            id: 9,
+            index: Index::Ready,
+            hits: vec![Hit {
+                score: 700,
+                dir: true,
+                path: r"C:\Çalışma".into(),
+                from_everything: false,
+            }],
+        };
         while !rf_win::single_instance::send_to(&dock_app, &encode_reply(&reply)) {
             assert!(t.elapsed().as_secs() < 5, "the dock pipe never came up");
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
-        let got = dock_rx.recv_timeout(std::time::Duration::from_secs(3)).unwrap();
+        let got = dock_rx
+            .recv_timeout(std::time::Duration::from_secs(3))
+            .unwrap();
         assert_eq!(decode_reply(&got), Some(reply));
         // the pipes are up now: a second round trip is the cost a keystroke pays
         let t2 = std::time::Instant::now();
-        assert!(rf_win::single_instance::send_to(&main_app, &encode_request(&req(10, "x"))));
-        main_rx.recv_timeout(std::time::Duration::from_secs(3)).unwrap();
-        assert!(rf_win::single_instance::send_to(&dock_app, &encode_reply(&Reply { id: 10, index: Index::Off, hits: vec![] })));
-        dock_rx.recv_timeout(std::time::Duration::from_secs(3)).unwrap();
-        eprintln!("request + reply over two pipes, warm: {:?} (first trip incl. server start-up: {:?})", t2.elapsed(), t.elapsed());
+        assert!(rf_win::single_instance::send_to(
+            &main_app,
+            &encode_request(&req(10, "x"))
+        ));
+        main_rx
+            .recv_timeout(std::time::Duration::from_secs(3))
+            .unwrap();
+        assert!(rf_win::single_instance::send_to(
+            &dock_app,
+            &encode_reply(&Reply {
+                id: 10,
+                index: Index::Off,
+                hits: vec![]
+            })
+        ));
+        dock_rx
+            .recv_timeout(std::time::Duration::from_secs(3))
+            .unwrap();
+        eprintln!(
+            "request + reply over two pipes, warm: {:?} (first trip incl. server start-up: {:?})",
+            t2.elapsed(),
+            t.elapsed()
+        );
     }
 }

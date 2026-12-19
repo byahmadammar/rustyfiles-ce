@@ -8,7 +8,9 @@ use std::time::Duration;
 
 use anyhow::{Context as _, anyhow, bail};
 
-use crate::proto::{self, Answer, Done, FileHeader, Hello, Item, Outcome, PairConfirm, Purpose, SpeedReport};
+use crate::proto::{
+    self, Answer, Done, FileHeader, Hello, Item, Outcome, PairConfirm, Purpose, SpeedReport,
+};
 use crate::{EstimateSource, Inner, Offer, SpeedResult, TransferResult, Visibility};
 
 /// Files sent at once, each on its own stream.
@@ -31,28 +33,54 @@ pub fn collect(paths: &[PathBuf]) -> anyhow::Result<(Vec<Item>, Vec<Option<PathB
     let mut items = Vec::new();
     let mut sources = Vec::new();
     for p in paths {
-        let name = p.file_name().ok_or_else(|| anyhow!("{} has no name", p.display()))?.to_string_lossy().to_string();
+        let name = p
+            .file_name()
+            .ok_or_else(|| anyhow!("{} has no name", p.display()))?
+            .to_string_lossy()
+            .to_string();
         walk(p, &name, &mut items, &mut sources)?;
     }
     Ok((items, sources))
 }
 
-fn walk(path: &Path, rel: &str, items: &mut Vec<Item>, sources: &mut Vec<Option<PathBuf>>) -> anyhow::Result<()> {
+fn walk(
+    path: &Path,
+    rel: &str,
+    items: &mut Vec<Item>,
+    sources: &mut Vec<Option<PathBuf>>,
+) -> anyhow::Result<()> {
     use unicode_normalization::UnicodeNormalization as _;
     // (names go on the wire in NFC: macOS hands out NFD, the others expect NFC)
     let rel: String = rel.nfc().collect();
     // (a link is sent as a link, never followed: a bundle's links must arrive as links, and following one could send half the disk)
-    let meta = std::fs::symlink_metadata(path).with_context(|| format!("cannot read {}", path.display()))?;
-    let mtime = meta.modified().ok().and_then(|m| m.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_millis() as i64);
+    let meta = std::fs::symlink_metadata(path)
+        .with_context(|| format!("cannot read {}", path.display()))?;
+    let mtime = meta
+        .modified()
+        .ok()
+        .and_then(|m| m.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_millis() as i64);
     if meta.file_type().is_symlink() {
-        let target = std::fs::read_link(path)?.to_string_lossy().replace('\\', "/");
-        items.push(Item { path: rel, link: Some(target), mtime, ..Default::default() });
+        let target = std::fs::read_link(path)?
+            .to_string_lossy()
+            .replace('\\', "/");
+        items.push(Item {
+            path: rel,
+            link: Some(target),
+            mtime,
+            ..Default::default()
+        });
         sources.push(None);
     } else if meta.is_dir() {
         let mut children: Vec<_> = std::fs::read_dir(path)?.flatten().collect();
         children.sort_by_key(|e| e.file_name());
         if children.is_empty() {
-            items.push(Item { path: rel.clone(), dir: true, mtime, ..Default::default() });
+            items.push(Item {
+                path: rel.clone(),
+                dir: true,
+                mtime,
+                ..Default::default()
+            });
             sources.push(None);
         }
         for c in children {
@@ -60,7 +88,13 @@ fn walk(path: &Path, rel: &str, items: &mut Vec<Item>, sources: &mut Vec<Option<
             walk(&c.path(), &child_rel, items, sources)?;
         }
     } else {
-        items.push(Item { path: rel, size: meta.len(), mode: mode_of(&meta), mtime, ..Default::default() });
+        items.push(Item {
+            path: rel,
+            size: meta.len(),
+            mode: mode_of(&meta),
+            mtime,
+            ..Default::default()
+        });
         sources.push(Some(path.to_path_buf()));
     }
     Ok(())
@@ -83,7 +117,11 @@ const ADDRESS_WAIT: Duration = Duration::from_secs(10);
 
 /// Connects to a device at one of `addrs`; with none (the device has announced no reachable address yet) it waits up to
 /// [`ADDRESS_WAIT`] for discovery to bring one.
-pub async fn connect(inner: &Inner, addrs: &[SocketAddr], peer_id: &str) -> anyhow::Result<quinn::Connection> {
+pub async fn connect(
+    inner: &Inner,
+    addrs: &[SocketAddr],
+    peer_id: &str,
+) -> anyhow::Result<quinn::Connection> {
     let mut addrs = addrs.to_vec();
     if addrs.is_empty() && !peer_id.is_empty() {
         let until = tokio::time::Instant::now() + ADDRESS_WAIT;
@@ -95,7 +133,10 @@ pub async fn connect(inner: &Inner, addrs: &[SocketAddr], peer_id: &str) -> anyh
     let mut last = anyhow!("the device has announced no address this computer can reach");
     for addr in &addrs {
         let attempt = async {
-            let connecting = inner.endpoint.connect_with(inner.client.clone(), *addr, "rustyfiles")?;
+            let connecting =
+                inner
+                    .endpoint
+                    .connect_with(inner.client.clone(), *addr, "rustyfiles")?;
             anyhow::Ok(connecting.await?)
         };
         match tokio::time::timeout(CONNECT, attempt).await {
@@ -107,16 +148,29 @@ pub async fn connect(inner: &Inner, addrs: &[SocketAddr], peer_id: &str) -> anyh
     Err(last)
 }
 
-pub async fn send(inner: Arc<Inner>, tid: u64, addrs: Vec<SocketAddr>, peer_id: String, paths: Vec<PathBuf>) -> TransferResult {
+pub async fn send(
+    inner: Arc<Inner>,
+    tid: u64,
+    addrs: Vec<SocketAddr>,
+    peer_id: String,
+    paths: Vec<PathBuf>,
+) -> TransferResult {
     let r = send_inner(&inner, tid, &addrs, &peer_id, paths).await;
     inner.forget_transfer(tid);
     result_of(&inner, tid, r.map(|_| Vec::new()))
 }
 
-async fn send_inner(inner: &Arc<Inner>, tid: u64, addrs: &[SocketAddr], peer_id: &str, paths: Vec<PathBuf>) -> anyhow::Result<()> {
+async fn send_inner(
+    inner: &Arc<Inner>,
+    tid: u64,
+    addrs: &[SocketAddr],
+    peer_id: &str,
+    paths: Vec<PathBuf>,
+) -> anyhow::Result<()> {
     let (items, sources) = tokio::task::spawn_blocking(move || collect(&paths)).await??;
     let conn = connect(inner, addrs, peer_id).await?;
-    let fp = crate::tls::peer_fingerprint(&conn).ok_or_else(|| anyhow!("the device showed no certificate"))?;
+    let fp = crate::tls::peer_fingerprint(&conn)
+        .ok_or_else(|| anyhow!("the device showed no certificate"))?;
     // (the device must be the one that was chosen: its certificate proves its id)
     if !peer_id.is_empty() && crate::identity::id_of(&fp) != peer_id {
         conn.close(0u32.into(), b"wrong device");
@@ -124,11 +178,26 @@ async fn send_inner(inner: &Arc<Inner>, tid: u64, addrs: &[SocketAddr], peer_id:
     }
     inner.track(tid, conn.clone());
     let (mut ctl_send, mut ctl_recv) = conn.open_bi().await?;
-    let hello = Hello { proto: proto::PROTOCOL, id: inner.me.id.clone(), name: inner.cfg.name.clone(), os: inner.cfg.os.clone(), purpose: Purpose::Send { items: items.clone() } };
+    let hello = Hello {
+        proto: proto::PROTOCOL,
+        id: inner.me.id.clone(),
+        name: inner.cfg.name.clone(),
+        os: inner.cfg.os.clone(),
+        purpose: Purpose::Send {
+            items: items.clone(),
+        },
+    };
     proto::write_frame(&mut ctl_send, &hello).await?;
-    let answer: Answer = tokio::time::timeout(DECISION, proto::read_frame(&mut ctl_recv)).await.map_err(|_| anyhow!("no answer from the device"))??;
+    let answer: Answer = tokio::time::timeout(DECISION, proto::read_frame(&mut ctl_recv))
+        .await
+        .map_err(|_| anyhow!("no answer from the device"))??;
     if !answer.accept {
-        bail!("{}", answer.reason.unwrap_or_else(|| "the device declined".into()));
+        bail!(
+            "{}",
+            answer
+                .reason
+                .unwrap_or_else(|| "the device declined".into())
+        );
     }
     let total: u64 = items.iter().map(|i| i.size).sum();
     let resumed = answer.resume.iter().sum::<u64>().min(total);
@@ -139,8 +208,15 @@ async fn send_inner(inner: &Arc<Inner>, tid: u64, addrs: &[SocketAddr], peer_id:
     let sem = Arc::new(tokio::sync::Semaphore::new(PARALLEL));
     let mut tasks = Vec::new();
     for (index, (item, source)) in items.iter().zip(&sources).enumerate() {
-        let Some(source) = source.clone() else { continue };
-        let offset = answer.resume.get(index).copied().unwrap_or(0).min(item.size);
+        let Some(source) = source.clone() else {
+            continue;
+        };
+        let offset = answer
+            .resume
+            .get(index)
+            .copied()
+            .unwrap_or(0)
+            .min(item.size);
         let (conn, sem, done) = (conn.clone(), sem.clone(), done.clone());
         tasks.push(tokio::spawn(async move {
             let _permit = sem.acquire_owned().await?;
@@ -148,7 +224,11 @@ async fn send_inner(inner: &Arc<Inner>, tid: u64, addrs: &[SocketAddr], peer_id:
         }));
     }
     let mut hashes = vec![String::new(); items.len()];
-    let mut file_i = sources.iter().enumerate().filter(|(_, s)| s.is_some()).map(|(i, _)| i);
+    let mut file_i = sources
+        .iter()
+        .enumerate()
+        .filter(|(_, s)| s.is_some())
+        .map(|(i, _)| i);
     for t in tasks {
         let h = t.await??;
         if let Some(i) = file_i.next() {
@@ -158,28 +238,52 @@ async fn send_inner(inner: &Arc<Inner>, tid: u64, addrs: &[SocketAddr], peer_id:
     ticker.store(true, Ordering::Relaxed);
     proto::write_frame(&mut ctl_send, &Done { hashes }).await?;
     // (the other side checks every file before it answers: give it time for a big transfer)
-    let outcome: Outcome = tokio::time::timeout(Duration::from_secs(600), proto::read_frame(&mut ctl_recv)).await.map_err(|_| anyhow!("the device did not confirm"))??;
+    let outcome: Outcome =
+        tokio::time::timeout(Duration::from_secs(600), proto::read_frame(&mut ctl_recv))
+            .await
+            .map_err(|_| anyhow!("the device did not confirm"))??;
     let moved = total - resumed;
     if outcome.ok && moved >= SPEED_FROM_TRANSFER_MIN {
-        inner.note_speed(&crate::identity::id_of(&fp), rate(moved, started.elapsed().as_micros() as u64), EstimateSource::Transfer, rtt_ms(&conn));
+        inner.note_speed(
+            &crate::identity::id_of(&fp),
+            rate(moved, started.elapsed().as_micros() as u64),
+            EstimateSource::Transfer,
+            rtt_ms(&conn),
+        );
     }
     let _ = ctl_send.finish();
     conn.close(0u32.into(), b"done");
     inner.listener.progress(tid, total, total);
-    if outcome.ok { Ok(()) } else { Err(anyhow!("{}", outcome.error.unwrap_or_else(|| "the device could not keep the files".into()))) }
+    if outcome.ok {
+        Ok(())
+    } else {
+        Err(anyhow!(
+            "{}",
+            outcome
+                .error
+                .unwrap_or_else(|| "the device could not keep the files".into())
+        ))
+    }
 }
 
 /// Sends one file from `offset` on a stream of its own; returns its BLAKE3 (of the whole file).
 /// Sends one file from `offset` on a stream of its own; returns its BLAKE3 (of the whole file). The file is read and hashed on a thread
 /// of its own in big blocks, a few ahead of the network: reading it through the runtime a megabyte at a time cost a fifth of the speed.
-async fn send_file(conn: &quinn::Connection, index: u32, path: &Path, offset: u64, done: &AtomicU64) -> anyhow::Result<String> {
+async fn send_file(
+    conn: &quinn::Connection,
+    index: u32,
+    path: &Path,
+    offset: u64,
+    done: &AtomicU64,
+) -> anyhow::Result<String> {
     let mut stream = conn.open_uni().await?;
     proto::write_frame(&mut stream, &FileHeader { index, offset }).await?;
     let (tx, mut rx) = tokio::sync::mpsc::channel::<Vec<u8>>(4);
     let path = path.to_path_buf();
     let reader = tokio::task::spawn_blocking(move || -> anyhow::Result<String> {
         use std::io::Read as _;
-        let mut file = std::fs::File::open(&path).with_context(|| format!("cannot open {}", path.display()))?;
+        let mut file = std::fs::File::open(&path)
+            .with_context(|| format!("cannot open {}", path.display()))?;
         let mut hasher = blake3::Hasher::new();
         // (the part the other side already has still counts in the hash)
         if offset > 0 {
@@ -231,7 +335,12 @@ fn read_full(file: &mut std::fs::File, buf: &mut [u8]) -> std::io::Result<usize>
 }
 
 /// Reports `done / total` to the listener at most ten times a second while the transfer runs; stops once the flag it returns is set.
-fn progress_ticker(inner: Arc<Inner>, tid: u64, done: Arc<AtomicU64>, total: u64) -> Arc<AtomicBool> {
+fn progress_ticker(
+    inner: Arc<Inner>,
+    tid: u64,
+    done: Arc<AtomicU64>,
+    total: u64,
+) -> Arc<AtomicBool> {
     let stop = Arc::new(AtomicBool::new(false));
     let s = stop.clone();
     tokio::spawn(async move {
@@ -251,10 +360,20 @@ fn progress_ticker(inner: Arc<Inner>, tid: u64, done: Arc<AtomicU64>, total: u64
 fn result_of(inner: &Inner, tid: u64, r: anyhow::Result<Vec<String>>) -> TransferResult {
     let cancelled = inner.was_cancelled(tid);
     match r {
-        Ok(paths) => TransferResult { ok: true, cancelled: false, error: None, paths },
+        Ok(paths) => TransferResult {
+            ok: true,
+            cancelled: false,
+            error: None,
+            paths,
+        },
         Err(e) => {
             log::warn!("nearby: transfer {tid}: {e:#}");
-            TransferResult { ok: false, cancelled, error: (!cancelled).then(|| format!("{e:#}")), paths: Vec::new() }
+            TransferResult {
+                ok: false,
+                cancelled,
+                error: (!cancelled).then(|| format!("{e:#}")),
+                paths: Vec::new(),
+            }
         }
     }
 }
@@ -262,12 +381,18 @@ fn result_of(inner: &Inner, tid: u64, r: anyhow::Result<Vec<String>>) -> Transfe
 // ------------------------------------------------------------------------------------------------------------------------- incoming
 
 /// One incoming connection: its hello says whether it is an offer or a pairing.
-pub async fn incoming(inner: Arc<Inner>, incoming: quinn::Incoming, before_hello: tokio::sync::OwnedSemaphorePermit) -> anyhow::Result<()> {
+pub async fn incoming(
+    inner: Arc<Inner>,
+    incoming: quinn::Incoming,
+    before_hello: tokio::sync::OwnedSemaphorePermit,
+) -> anyhow::Result<()> {
     let conn = incoming.await?;
     let fp = crate::tls::peer_fingerprint(&conn).ok_or_else(|| anyhow!("no certificate"))?;
-    let (mut ctl_send, mut ctl_recv) = tokio::time::timeout(Duration::from_secs(10), conn.accept_bi()).await??;
+    let (mut ctl_send, mut ctl_recv) =
+        tokio::time::timeout(Duration::from_secs(10), conn.accept_bi()).await??;
     // the hello within a time too (a private security report: a peer that opened a stream and sent nothing kept the connection forever)
-    let hello: Hello = tokio::time::timeout(Duration::from_secs(30), proto::read_frame(&mut ctl_recv)).await??;
+    let hello: Hello =
+        tokio::time::timeout(Duration::from_secs(30), proto::read_frame(&mut ctl_recv)).await??;
     // one of the few connections that may be waiting for their hello at once (`lib.rs`): this one is past it
     drop(before_hello);
     if hello.proto != proto::PROTOCOL || hello.id != crate::identity::id_of(&fp) {
@@ -278,7 +403,17 @@ pub async fn incoming(inner: Arc<Inner>, incoming: quinn::Incoming, before_hello
         Purpose::Send { items } => {
             let tid = inner.next_id();
             inner.track(tid, conn.clone());
-            let r = receive(&inner, tid, &conn, &mut ctl_send, &mut ctl_recv, &hello, &fp, items).await;
+            let r = receive(
+                &inner,
+                tid,
+                &conn,
+                &mut ctl_send,
+                &mut ctl_recv,
+                &hello,
+                &fp,
+                items,
+            )
+            .await;
             inner.forget_transfer(tid);
             let declined = matches!(&r, Err(e) if e.downcast_ref::<Declined>().is_some());
             if !declined {
@@ -286,8 +421,22 @@ pub async fn incoming(inner: Arc<Inner>, incoming: quinn::Incoming, before_hello
             }
             Ok(())
         }
-        Purpose::Pair => pair(&inner, &conn, &mut ctl_send, &mut ctl_recv, &hello.id, &hello.name, &fp, false).await,
-        Purpose::Speed => speed_serve(&inner, &conn, &mut ctl_send, &mut ctl_recv, &hello.id, &fp).await,
+        Purpose::Pair => {
+            pair(
+                &inner,
+                &conn,
+                &mut ctl_send,
+                &mut ctl_recv,
+                &hello.id,
+                &hello.name,
+                &fp,
+                false,
+            )
+            .await
+        }
+        Purpose::Speed => {
+            speed_serve(&inner, &conn, &mut ctl_send, &mut ctl_recv, &hello.id, &fp).await
+        }
     }
 }
 
@@ -312,7 +461,11 @@ async fn receive(
     fp: &str,
     items: Vec<Item>,
 ) -> anyhow::Result<Vec<String>> {
-    let decline = |reason: &str| Answer { accept: false, reason: Some(reason.to_string()), resume: Vec::new() };
+    let decline = |reason: &str| Answer {
+        accept: false,
+        reason: Some(reason.to_string()),
+        resume: Vec::new(),
+    };
     if items.iter().any(|i| proto::safe_parts(&i.path).is_none()) {
         proto::write_frame(ctl_send, &decline("a file name is not allowed")).await?;
         return Err(Declined.into());
@@ -325,7 +478,11 @@ async fn receive(
     };
     let trusted = inner.trusts(fp);
     if inner.visibility() == Visibility::Trusted && !trusted {
-        proto::write_frame(ctl_send, &decline("the device only takes files from its trusted devices")).await?;
+        proto::write_frame(
+            ctl_send,
+            &decline("the device only takes files from its trusted devices"),
+        )
+        .await?;
         return Err(Declined.into());
     }
     // the destination: a trusted device's files go straight to the inbox when the app says so; everything else is asked
@@ -367,7 +524,11 @@ async fn receive(
             return Err(Declined.into());
         }
         let rx = inner.ask(offer);
-        let answer = tokio::time::timeout(DECISION, rx).await.ok().and_then(|r| r.ok()).flatten();
+        let answer = tokio::time::timeout(DECISION, rx)
+            .await
+            .ok()
+            .and_then(|r| r.ok())
+            .flatten();
         inner.end_asking(&hello.id);
         answer
     };
@@ -375,16 +536,36 @@ async fn receive(
         proto::write_frame(ctl_send, &decline("declined")).await?;
         return Err(Declined.into());
     };
-    tokio::fs::create_dir_all(&dest).await.with_context(|| format!("cannot make {}", dest.display()))?;
+    tokio::fs::create_dir_all(&dest)
+        .await
+        .with_context(|| format!("cannot make {}", dest.display()))?;
     let targets = targets(&dest, &items);
     // everything is written at its staging path and takes its real name only once the whole transfer checks out
     let stages: Vec<PathBuf> = targets.iter().map(|t| staging(&dest, t)).collect();
     let resume: Vec<u64> = items
         .iter()
         .zip(&stages)
-        .map(|(i, s)| if !i.is_file() { 0 } else { std::fs::metadata(s).map(|m| m.len()).ok().filter(|&l| l <= i.size).unwrap_or(0) })
+        .map(|(i, s)| {
+            if !i.is_file() {
+                0
+            } else {
+                std::fs::metadata(s)
+                    .map(|m| m.len())
+                    .ok()
+                    .filter(|&l| l <= i.size)
+                    .unwrap_or(0)
+            }
+        })
         .collect();
-    proto::write_frame(ctl_send, &Answer { accept: true, reason: None, resume: resume.clone() }).await?;
+    proto::write_frame(
+        ctl_send,
+        &Answer {
+            accept: true,
+            reason: None,
+            resume: resume.clone(),
+        },
+    )
+    .await?;
     let started = std::time::Instant::now();
 
     let done = Arc::new(AtomicU64::new(resume.iter().sum()));
@@ -396,14 +577,20 @@ async fn receive(
     let mut tasks = Vec::new();
     for _ in 0..files {
         let mut stream = conn.accept_uni().await?;
-        let (stages, sizes, resume, done) = (stages.clone(), sizes.clone(), resume.clone(), done.clone());
+        let (stages, sizes, resume, done) =
+            (stages.clone(), sizes.clone(), resume.clone(), done.clone());
         tasks.push(tokio::spawn(async move {
             let header: FileHeader = proto::read_frame(&mut stream).await?;
             let index = header.index as usize;
-            let stage = stages.get(index).ok_or_else(|| anyhow!("no item {index}"))?;
+            let stage = stages
+                .get(index)
+                .ok_or_else(|| anyhow!("no item {index}"))?;
             // (a stream may start no later than what this side said it already has: a later start made the file that long
             // without its bytes being sent, and the sender can hash zeros as easily as anything; reported privately)
-            anyhow::ensure!(header.offset <= resume[index] && header.offset <= sizes[index], "offset past what was asked for");
+            anyhow::ensure!(
+                header.offset <= resume[index] && header.offset <= sizes[index],
+                "offset past what was asked for"
+            );
             if let Some(dir) = stage.parent() {
                 tokio::fs::create_dir_all(dir).await?;
             }
@@ -414,7 +601,12 @@ async fn receive(
             let path = stage.clone();
             let writer = tokio::task::spawn_blocking(move || -> anyhow::Result<String> {
                 use std::io::{Read as _, Seek as _, Write as _};
-                let mut file = std::fs::OpenOptions::new().create(true).read(true).write(true).truncate(false).open(&path)?;
+                let mut file = std::fs::OpenOptions::new()
+                    .create(true)
+                    .read(true)
+                    .write(true)
+                    .truncate(false)
+                    .open(&path)?;
                 file.set_len(offset)?;
                 let mut hasher = blake3::Hasher::new();
                 // (what an earlier attempt left counts in the hash too)
@@ -457,7 +649,10 @@ async fn receive(
     let mut got_hashes = std::collections::HashMap::new();
     for t in tasks {
         let (index, hash) = t.await??;
-        anyhow::ensure!(got_hashes.insert(index, hash).is_none(), "duplicate file index {index}");
+        anyhow::ensure!(
+            got_hashes.insert(index, hash).is_none(),
+            "duplicate file index {index}"
+        );
     }
     ticker.store(true, Ordering::Relaxed);
     let Done { hashes } = proto::read_frame(ctl_recv).await?;
@@ -488,7 +683,11 @@ async fn receive(
     // links last: none exists while files are written, so no file can be written through one
     let mut tops: Vec<String> = Vec::new();
     if failure.is_none() {
-        let links: std::collections::HashSet<&str> = items.iter().filter(|i| i.link.is_some()).map(|i| i.path.as_str()).collect();
+        let links: std::collections::HashSet<&str> = items
+            .iter()
+            .filter(|i| i.link.is_some())
+            .map(|i| i.path.as_str())
+            .collect();
         for (index, item) in items.iter().enumerate() {
             if let Some(to) = &item.link {
                 make_link(&stages[index], to, &item.path, &links);
@@ -505,7 +704,10 @@ async fn receive(
             if std::fs::symlink_metadata(&stage).is_err() {
                 continue;
             }
-            let name = top.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+            let name = top
+                .file_name()
+                .map(|n| n.to_string_lossy().to_string())
+                .unwrap_or_default();
             let to = dest.join(free_name(&dest, &name));
             if let Err(e) = rename_retrying(&stage, &to).await {
                 failure = Some(format!("cannot name {}: {e}", to.display()));
@@ -514,11 +716,19 @@ async fn receive(
             tops.push(to.to_string_lossy().to_string());
         }
     }
-    let outcome = Outcome { ok: failure.is_none(), error: failure.clone() };
+    let outcome = Outcome {
+        ok: failure.is_none(),
+        error: failure.clone(),
+    };
     proto::write_frame(ctl_send, &outcome).await?;
     let moved = total.saturating_sub(resume.iter().sum());
     if failure.is_none() && moved >= SPEED_FROM_TRANSFER_MIN {
-        inner.note_speed(&hello.id, rate(moved, started.elapsed().as_micros() as u64), EstimateSource::Transfer, rtt_ms(conn));
+        inner.note_speed(
+            &hello.id,
+            rate(moved, started.elapsed().as_micros() as u64),
+            EstimateSource::Transfer,
+            rtt_ms(conn),
+        );
     }
     let _ = ctl_send.finish();
     let _ = tokio::time::timeout(Duration::from_secs(2), conn.closed()).await;
@@ -538,20 +748,32 @@ pub fn targets(dest: &Path, items: &[Item]) -> Vec<PathBuf> {
     items
         .iter()
         .map(|i| {
-            let parts: Vec<String> = proto::safe_parts(&i.path).unwrap_or_default().into_iter().map(proto::local_name).collect();
+            let parts: Vec<String> = proto::safe_parts(&i.path)
+                .unwrap_or_default()
+                .into_iter()
+                .map(proto::local_name)
+                .collect();
             let top = parts.first().cloned().unwrap_or_default();
-            let top_new = renamed.entry(top.to_lowercase()).or_insert_with(|| free_name(dest, &top)).clone();
+            let top_new = renamed
+                .entry(top.to_lowercase())
+                .or_insert_with(|| free_name(dest, &top))
+                .clone();
             let mut p = dest.join(top_new);
             for rest in parts.iter().skip(1) {
                 p.push(rest);
             }
             if !taken.insert(p.to_string_lossy().to_lowercase()) {
                 // (an item whose path only differs in case from an earlier one: number its own name)
-                let name = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+                let name = p
+                    .file_name()
+                    .map(|n| n.to_string_lossy().to_string())
+                    .unwrap_or_default();
                 let parent = p.parent().map(Path::to_path_buf).unwrap_or_default();
                 for n in 2.. {
                     let candidate = parent.join(numbered(&name, n));
-                    if (parts.len() > 1 || !candidate.exists()) && taken.insert(candidate.to_string_lossy().to_lowercase()) {
+                    if (parts.len() > 1 || !candidate.exists())
+                        && taken.insert(candidate.to_string_lossy().to_lowercase())
+                    {
                         p = candidate;
                         break;
                     }
@@ -574,7 +796,10 @@ fn free_name(dest: &Path, name: &str) -> String {
     if !dest.join(name).exists() {
         return name.to_string();
     }
-    (2..).map(|n| numbered(name, n)).find(|n| !dest.join(n).exists()).unwrap_or_else(|| name.to_string())
+    (2..)
+        .map(|n| numbered(name, n))
+        .find(|n| !dest.join(n).exists())
+        .unwrap_or_else(|| name.to_string())
 }
 
 /// A received file keeps the sender's modification time and, on Unix, its permission bits. Failures are only logged.
@@ -606,7 +831,12 @@ fn make_link(target: &Path, to: &str, rel: &str, links: &std::collections::HashS
         // (and on the disk: none of the folders the link is made in may be a link already, or it would be made wherever that
         // one points; `link_stays_inside_of` refuses that by the paths, this is the same rule against what is really there)
         let folders = rel.split('/').count().saturating_sub(1);
-        if target.ancestors().skip(1).take(folders).any(|d| std::fs::symlink_metadata(d).is_ok_and(|m| m.file_type().is_symlink())) {
+        if target
+            .ancestors()
+            .skip(1)
+            .take(folders)
+            .any(|d| std::fs::symlink_metadata(d).is_ok_and(|m| m.file_type().is_symlink()))
+        {
             log::warn!("nearby: the link {rel} would be made through another link; left out");
             return;
         }
@@ -618,7 +848,10 @@ fn make_link(target: &Path, to: &str, rel: &str, links: &std::collections::HashS
         }
     }
     #[cfg(not(unix))]
-    log::info!("nearby: the link {rel} -> {to} was left out (links are not made on this platform); target {}", target.display());
+    log::info!(
+        "nearby: the link {rel} -> {to} was left out (links are not made on this platform); target {}",
+        target.display()
+    );
 }
 
 /// Whether a link at `rel` (a path of the offer) pointing at `to` lands inside the top-level item it came with. A link sent on its
@@ -650,7 +883,10 @@ pub fn link_stays_inside_of(rel: &str, to: &str, links: &std::collections::HashS
     if (1..=at.len()).any(|n| is_link(&at[..n].join("/"))) {
         return false;
     }
-    let parts: Vec<&str> = to.split('/').filter(|p| !p.is_empty() && *p != ".").collect();
+    let parts: Vec<&str> = to
+        .split('/')
+        .filter(|p| !p.is_empty() && *p != ".")
+        .collect();
     for (i, part) in parts.iter().enumerate() {
         match *part {
             ".." => {
@@ -681,7 +917,9 @@ pub fn link_stays_inside_of(rel: &str, to: &str, links: &std::collections::HashS
 fn staging(dest: &Path, target: &Path) -> PathBuf {
     let rel = target.strip_prefix(dest).unwrap_or(target);
     let mut parts = rel.components();
-    let Some(top) = parts.next() else { return part(target) };
+    let Some(top) = parts.next() else {
+        return part(target);
+    };
     let mut name = top.as_os_str().to_owned();
     name.push(PART);
     let mut p = dest.join(name);
@@ -691,7 +929,11 @@ fn staging(dest: &Path, target: &Path) -> PathBuf {
 
 /// The top-level item `target` belongs to (itself, for a top-level file).
 fn top_of(dest: &Path, target: &Path) -> PathBuf {
-    match target.strip_prefix(dest).ok().and_then(|r| r.components().next()) {
+    match target
+        .strip_prefix(dest)
+        .ok()
+        .and_then(|r| r.components().next())
+    {
         Some(top) => dest.join(top),
         None => target.to_path_buf(),
     }
@@ -734,7 +976,11 @@ pub(crate) const SPEED_SPACING: Duration = Duration::from_secs(10);
 pub(crate) const SPEED_AT_ONCE: usize = 2;
 
 fn rate(bytes: u64, micros: u64) -> u64 {
-    if micros == 0 { 0 } else { (u128::from(bytes) * 1_000_000 / u128::from(micros)) as u64 }
+    if micros == 0 {
+        0
+    } else {
+        (u128::from(bytes) * 1_000_000 / u128::from(micros)) as u64
+    }
 }
 
 fn rtt_ms(conn: &quinn::Connection) -> u32 {
@@ -745,48 +991,98 @@ fn rtt_ms(conn: &quinn::Connection) -> u32 {
 /// one counts).
 pub async fn speed_test(inner: Arc<Inner>, addrs: Vec<SocketAddr>, peer_id: String) -> SpeedResult {
     if !inner.begin_measuring(&peer_id) {
-        return SpeedResult { error: Some("a speed test with the device is running".into()), ..Default::default() };
+        return SpeedResult {
+            error: Some("a speed test with the device is running".into()),
+            ..Default::default()
+        };
     }
     let r = speed_client(&inner, &addrs, &peer_id).await;
     inner.end_measuring(&peer_id);
     match r {
         Ok((up, down, rtt, id)) => {
             inner.note_speed(&id, up.min(down), EstimateSource::Measured, rtt);
-            SpeedResult { ok: true, up_bps: up, down_bps: down, rtt_ms: rtt, error: None }
+            SpeedResult {
+                ok: true,
+                up_bps: up,
+                down_bps: down,
+                rtt_ms: rtt,
+                error: None,
+            }
         }
         Err(e) => {
             log::info!("nearby: speed test with {peer_id}: {e:#}");
-            SpeedResult { ok: false, error: Some(format!("{e:#}")), ..Default::default() }
+            SpeedResult {
+                ok: false,
+                error: Some(format!("{e:#}")),
+                ..Default::default()
+            }
         }
     }
 }
 
-async fn speed_client(inner: &Arc<Inner>, addrs: &[SocketAddr], peer_id: &str) -> anyhow::Result<(u64, u64, u32, String)> {
+async fn speed_client(
+    inner: &Arc<Inner>,
+    addrs: &[SocketAddr],
+    peer_id: &str,
+) -> anyhow::Result<(u64, u64, u32, String)> {
     let conn = connect(inner, addrs, peer_id).await?;
-    let fp = crate::tls::peer_fingerprint(&conn).ok_or_else(|| anyhow!("the device showed no certificate"))?;
+    let fp = crate::tls::peer_fingerprint(&conn)
+        .ok_or_else(|| anyhow!("the device showed no certificate"))?;
     let id = crate::identity::id_of(&fp);
-    anyhow::ensure!(peer_id.is_empty() || id == peer_id, "another device answered at that address");
+    anyhow::ensure!(
+        peer_id.is_empty() || id == peer_id,
+        "another device answered at that address"
+    );
     let (mut send, mut recv) = conn.open_bi().await?;
-    let hello = Hello { proto: proto::PROTOCOL, id: inner.me.id.clone(), name: inner.cfg.name.clone(), os: inner.cfg.os.clone(), purpose: Purpose::Speed };
+    let hello = Hello {
+        proto: proto::PROTOCOL,
+        id: inner.me.id.clone(),
+        name: inner.cfg.name.clone(),
+        os: inner.cfg.os.clone(),
+        purpose: Purpose::Speed,
+    };
     proto::write_frame(&mut send, &hello).await?;
-    let answer: Answer = tokio::time::timeout(CONNECT, proto::read_frame(&mut recv)).await.map_err(|_| anyhow!("no answer from the device"))??;
+    let answer: Answer = tokio::time::timeout(CONNECT, proto::read_frame(&mut recv))
+        .await
+        .map_err(|_| anyhow!("no answer from the device"))??;
     if !answer.accept {
-        bail!("{}", answer.reason.unwrap_or_else(|| "the device declined".into()));
+        bail!(
+            "{}",
+            answer
+                .reason
+                .unwrap_or_else(|| "the device declined".into())
+        );
     }
     // the round trip before the load: after it, the queues the test filled make it look several times longer
     let rtt = rtt_ms(&conn);
     blast(conn.open_uni().await?).await;
-    let report: SpeedReport = tokio::time::timeout(SPEED_TIME * 3, proto::read_frame(&mut recv)).await.map_err(|_| anyhow!("the device did not report"))??;
-    let stream = tokio::time::timeout(SPEED_TIME * 2, conn.accept_uni()).await.map_err(|_| anyhow!("the device sent nothing"))??;
+    let report: SpeedReport = tokio::time::timeout(SPEED_TIME * 3, proto::read_frame(&mut recv))
+        .await
+        .map_err(|_| anyhow!("the device did not report"))??;
+    let stream = tokio::time::timeout(SPEED_TIME * 2, conn.accept_uni())
+        .await
+        .map_err(|_| anyhow!("the device sent nothing"))??;
     let (bytes, micros) = measure(stream).await?;
     let _ = send.finish();
     conn.close(0u32.into(), b"done");
-    Ok((rate(report.bytes, report.micros), rate(bytes, micros), rtt, id))
+    Ok((
+        rate(report.bytes, report.micros),
+        rate(bytes, micros),
+        rtt,
+        id,
+    ))
 }
 
 /// The other side of a speed test: nothing is written to disk and nothing is asked; it is taken from the devices this one's
 /// visibility admits, a few at a time.
-async fn speed_serve(inner: &Arc<Inner>, conn: &quinn::Connection, send: &mut quinn::SendStream, recv: &mut quinn::RecvStream, peer_id: &str, fp: &str) -> anyhow::Result<()> {
+async fn speed_serve(
+    inner: &Arc<Inner>,
+    conn: &quinn::Connection,
+    send: &mut quinn::SendStream,
+    recv: &mut quinn::RecvStream,
+    peer_id: &str,
+    fp: &str,
+) -> anyhow::Result<()> {
     let _ = recv;
     let reason = if inner.visibility() == Visibility::Trusted && !inner.trusts(fp) {
         Some("the device only takes files from its trusted devices")
@@ -796,16 +1092,34 @@ async fn speed_serve(inner: &Arc<Inner>, conn: &quinn::Connection, send: &mut qu
         None
     };
     if let Some(reason) = reason {
-        proto::write_frame(send, &Answer { accept: false, reason: Some(reason.to_string()), resume: Vec::new() }).await?;
+        proto::write_frame(
+            send,
+            &Answer {
+                accept: false,
+                reason: Some(reason.to_string()),
+                resume: Vec::new(),
+            },
+        )
+        .await?;
         // (the answer must arrive before the connection goes: the other side closes it once it has read it)
         let _ = send.finish();
         let _ = tokio::time::timeout(Duration::from_secs(2), conn.closed()).await;
         return Ok(());
     }
     let r = async {
-        proto::write_frame(send, &Answer { accept: true, reason: None, resume: Vec::new() }).await?;
+        proto::write_frame(
+            send,
+            &Answer {
+                accept: true,
+                reason: None,
+                resume: Vec::new(),
+            },
+        )
+        .await?;
         inner.note_rtt(peer_id, rtt_ms(conn));
-        let stream = tokio::time::timeout(SPEED_TIME * 2, conn.accept_uni()).await.map_err(|_| anyhow!("nothing came"))??;
+        let stream = tokio::time::timeout(SPEED_TIME * 2, conn.accept_uni())
+            .await
+            .map_err(|_| anyhow!("nothing came"))??;
         let (bytes, micros) = measure(stream).await?;
         proto::write_frame(send, &SpeedReport { bytes, micros }).await?;
         blast(conn.open_uni().await?).await;
@@ -829,7 +1143,9 @@ async fn blast(mut s: quinn::SendStream) {
     }
     let start = std::time::Instant::now();
     let mut sent = 0u64;
-    while sent < SPEED_MAX && start.elapsed() < SPEED_WARMUP + SPEED_TIME + Duration::from_millis(500) {
+    while sent < SPEED_MAX
+        && start.elapsed() < SPEED_WARMUP + SPEED_TIME + Duration::from_millis(500)
+    {
         // (an error: the other side stopped reading, its time is up)
         if s.write_all(&buf).await.is_err() {
             return;
@@ -850,7 +1166,12 @@ async fn measure(mut s: quinn::RecvStream) -> anyhow::Result<(u64, u64)> {
             Some(f) => f + SPEED_WARMUP + SPEED_TIME,
             None => begun + SPEED_TIME * 2,
         };
-        match tokio::time::timeout(until.saturating_duration_since(std::time::Instant::now()), s.read_chunk(1 << 20, false)).await {
+        match tokio::time::timeout(
+            until.saturating_duration_since(std::time::Instant::now()),
+            s.read_chunk(1 << 20, false),
+        )
+        .await
+        {
             Ok(Ok(Some(c))) => {
                 let now = std::time::Instant::now();
                 let f = *first.get_or_insert(now);
@@ -868,9 +1189,13 @@ async fn measure(mut s: quinn::RecvStream) -> anyhow::Result<(u64, u64)> {
         }
     }
     let end = std::time::Instant::now();
-    let Some(f) = first else { bail!("nothing arrived") };
+    let Some(f) = first else {
+        bail!("nothing arrived")
+    };
     Ok(match warm {
-        Some((t, b)) if total > b && end > t => (total - b, end.duration_since(t).as_micros() as u64),
+        Some((t, b)) if total > b && end > t => {
+            (total - b, end.duration_since(t).as_micros() as u64)
+        }
         _ => (total, end.duration_since(f).as_micros().max(1) as u64),
     })
 }
@@ -878,15 +1203,32 @@ async fn measure(mut s: quinn::RecvStream) -> anyhow::Result<(u64, u64)> {
 // ------------------------------------------------------------------------------------------------------------------------- pairing
 
 /// Starts pairing with a device: both sides show the same code and both users confirm it.
-pub async fn pair_with(inner: Arc<Inner>, addrs: Vec<SocketAddr>, peer_id: String, peer_name: String) {
+pub async fn pair_with(
+    inner: Arc<Inner>,
+    addrs: Vec<SocketAddr>,
+    peer_id: String,
+    peer_name: String,
+) {
     let r = async {
         let conn = connect(&inner, &addrs, &peer_id).await?;
         let fp = crate::tls::peer_fingerprint(&conn).ok_or_else(|| anyhow!("no certificate"))?;
-        anyhow::ensure!(crate::identity::id_of(&fp) == peer_id, "another device answered at that address");
+        anyhow::ensure!(
+            crate::identity::id_of(&fp) == peer_id,
+            "another device answered at that address"
+        );
         let (mut send, mut recv) = conn.open_bi().await?;
-        let hello = Hello { proto: proto::PROTOCOL, id: inner.me.id.clone(), name: inner.cfg.name.clone(), os: inner.cfg.os.clone(), purpose: Purpose::Pair };
+        let hello = Hello {
+            proto: proto::PROTOCOL,
+            id: inner.me.id.clone(),
+            name: inner.cfg.name.clone(),
+            os: inner.cfg.os.clone(),
+            purpose: Purpose::Pair,
+        };
         proto::write_frame(&mut send, &hello).await?;
-        pair(&inner, &conn, &mut send, &mut recv, &peer_id, &peer_name, &fp, true).await
+        pair(
+            &inner, &conn, &mut send, &mut recv, &peer_id, &peer_name, &fp, true,
+        )
+        .await
     }
     .await;
     if let Err(e) = r {
@@ -915,7 +1257,9 @@ async fn pair(
     }
     let code = crate::tls::pairing_code(conn).ok_or_else(|| anyhow!("no pairing code"))?;
     let Some((ticket, rx)) = inner.ask_pairing(peer_id, outgoing) else {
-        log::info!("nearby: pairing with {peer_id} started both ways at once; the other one goes on");
+        log::info!(
+            "nearby: pairing with {peer_id} started both ways at once; the other one goes on"
+        );
         conn.close(3u32.into(), b"pairing crossed");
         return Ok(());
     };
@@ -934,7 +1278,9 @@ async fn pair(
         }
     };
     proto::write_frame(send, &PairConfirm { ok: mine }).await?;
-    let theirs: PairConfirm = tokio::time::timeout(DECISION, proto::read_frame(recv)).await.map_err(|_| anyhow!("no answer"))??;
+    let theirs: PairConfirm = tokio::time::timeout(DECISION, proto::read_frame(recv))
+        .await
+        .map_err(|_| anyhow!("no answer"))??;
     let _ = send.finish();
     let ok = mine && theirs.ok;
     if ok {
@@ -955,10 +1301,26 @@ mod tests {
         std::fs::write(dir.path().join("a.txt"), b"x").unwrap();
         std::fs::create_dir(dir.path().join("pics")).unwrap();
         let items = vec![
-            Item { path: "a.txt".into(), size: 1, ..Default::default() },
-            Item { path: "pics/1.jpg".into(), size: 1, ..Default::default() },
-            Item { path: "pics/sub/2.jpg".into(), size: 1, ..Default::default() },
-            Item { path: "new.bin".into(), size: 1, ..Default::default() },
+            Item {
+                path: "a.txt".into(),
+                size: 1,
+                ..Default::default()
+            },
+            Item {
+                path: "pics/1.jpg".into(),
+                size: 1,
+                ..Default::default()
+            },
+            Item {
+                path: "pics/sub/2.jpg".into(),
+                size: 1,
+                ..Default::default()
+            },
+            Item {
+                path: "new.bin".into(),
+                size: 1,
+                ..Default::default()
+            },
         ];
         let t = targets(dir.path(), &items);
         assert_eq!(t[0], dir.path().join("a (2).txt"));
@@ -971,23 +1333,50 @@ mod tests {
     fn paths_that_differ_only_in_case_do_not_land_on_one_file() {
         let dir = tempfile::tempdir().unwrap();
         let items = vec![
-            Item { path: "Docs/Report.txt".into(), size: 1, ..Default::default() },
-            Item { path: "Docs/report.txt".into(), size: 1, ..Default::default() },
-            Item { path: "docs/other.txt".into(), size: 1, ..Default::default() },
+            Item {
+                path: "Docs/Report.txt".into(),
+                size: 1,
+                ..Default::default()
+            },
+            Item {
+                path: "Docs/report.txt".into(),
+                size: 1,
+                ..Default::default()
+            },
+            Item {
+                path: "docs/other.txt".into(),
+                size: 1,
+                ..Default::default()
+            },
         ];
         let t = targets(dir.path(), &items);
         assert_eq!(t[0], dir.path().join("Docs").join("Report.txt"));
         assert_eq!(t[1], dir.path().join("Docs").join("report (2).txt"));
         // (one top-level folder for both spellings of it)
         assert_eq!(t[2], dir.path().join("Docs").join("other.txt"));
-        let top = vec![Item { path: "A.txt".into(), ..Default::default() }, Item { path: "a.txt".into(), ..Default::default() }];
+        let top = vec![
+            Item {
+                path: "A.txt".into(),
+                ..Default::default()
+            },
+            Item {
+                path: "a.txt".into(),
+                ..Default::default()
+            },
+        ];
         let t = targets(dir.path(), &top);
-        assert_eq!(t, vec![dir.path().join("A.txt"), dir.path().join("A (2).txt")]);
+        assert_eq!(
+            t,
+            vec![dir.path().join("A.txt"), dir.path().join("A (2).txt")]
+        );
     }
 
     #[test]
     fn links_must_stay_inside_what_was_sent() {
-        assert!(link_stays_inside("App.app/Contents/Frameworks/Lib", "Versions/Current/Lib"));
+        assert!(link_stays_inside(
+            "App.app/Contents/Frameworks/Lib",
+            "Versions/Current/Lib"
+        ));
         assert!(link_stays_inside("App.app/Contents/x", "../Resources/y"));
         assert!(!link_stays_inside("App.app/x", "../../etc/passwd"));
         assert!(!link_stays_inside("App.app/x", "../Other.app"));
@@ -996,14 +1385,36 @@ mod tests {
         assert!(!link_stays_inside("App.app/x", "C:/Windows"));
         // a private security report: through another link of the same transfer, then up
         let links: std::collections::HashSet<&str> = ["App.app/a/l"].into_iter().collect();
-        assert!(!link_stays_inside_of("App.app/x", "a/l/../../y", &links), "through the link a/l");
-        assert!(!link_stays_inside_of("App.app/x", "a/L/../../y", &links), "case-variant through the link a/l");
-        assert!(link_stays_inside_of("App.app/x", "a/l", &links), "a link to the link itself is fine");
-        assert!(link_stays_inside_of("App.app/x", "a/m/../y", &links), "another folder on the way is fine");
+        assert!(
+            !link_stays_inside_of("App.app/x", "a/l/../../y", &links),
+            "through the link a/l"
+        );
+        assert!(
+            !link_stays_inside_of("App.app/x", "a/L/../../y", &links),
+            "case-variant through the link a/l"
+        );
+        assert!(
+            link_stays_inside_of("App.app/x", "a/l", &links),
+            "a link to the link itself is fine"
+        );
+        assert!(
+            link_stays_inside_of("App.app/x", "a/m/../y", &links),
+            "another folder on the way is fine"
+        );
         // the link's own folder runs through another link: it would be made wherever that one points
-        let chain: std::collections::HashSet<&str> = ["Top/x/l1", "Top/x/l1/l2"].into_iter().collect();
-        assert!(link_stays_inside_of("Top/x/l1", "..", &chain), "the first link itself stays inside");
-        assert!(!link_stays_inside_of("Top/x/l1/l2", "../..", &chain), "made through l1");
-        assert!(!link_stays_inside_of("Top/X/L1/l2/l3", "a", &chain), "case-variant, deeper");
+        let chain: std::collections::HashSet<&str> =
+            ["Top/x/l1", "Top/x/l1/l2"].into_iter().collect();
+        assert!(
+            link_stays_inside_of("Top/x/l1", "..", &chain),
+            "the first link itself stays inside"
+        );
+        assert!(
+            !link_stays_inside_of("Top/x/l1/l2", "../..", &chain),
+            "made through l1"
+        );
+        assert!(
+            !link_stays_inside_of("Top/X/L1/l2/l3", "a", &chain),
+            "case-variant, deeper"
+        );
     }
 }

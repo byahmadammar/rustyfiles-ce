@@ -77,7 +77,13 @@ impl Layout {
     }
 
     /// The sample's elementary stream bytes as they are in the stream (no conversion).
-    pub fn read_raw<R: Read + Seek>(&self, r: &mut R, s: &Sample, i: usize, out: &mut Vec<u8>) -> Result<()> {
+    pub fn read_raw<R: Read + Seek>(
+        &self,
+        r: &mut R,
+        s: &Sample,
+        i: usize,
+        out: &mut Vec<u8>,
+    ) -> Result<()> {
         out.clear();
         if self.packet == 0 {
             return self.read_raw_ps(r, s, i, out);
@@ -103,7 +109,8 @@ impl Layout {
                 }
                 let Some(mut pay) = payload(ts) else { continue };
                 if ts[1] & 0x40 != 0 {
-                    let (h, _, _) = pes_header(pay).ok_or(Error::Invalid("PES header cut short"))?;
+                    let (h, _, _) =
+                        pes_header(pay).ok_or(Error::Invalid("PES header cut short"))?;
                     hdr_skip = h;
                 }
                 let k = hdr_skip.min(pay.len());
@@ -127,7 +134,13 @@ impl Layout {
 
     /// Program stream: walks the PES packets from the sample's first one, keeps those of the
     /// stream, cuts their headers (and the 4-byte private header of AC-3 in private stream 1).
-    fn read_raw_ps<R: Read + Seek>(&self, r: &mut R, s: &Sample, i: usize, out: &mut Vec<u8>) -> Result<()> {
+    fn read_raw_ps<R: Read + Seek>(
+        &self,
+        r: &mut R,
+        s: &Sample,
+        i: usize,
+        out: &mut Vec<u8>,
+    ) -> Result<()> {
         let want = self.raw[i] as usize;
         let mut skip = self.skip[i] as usize;
         let (sid, sub) = ((self.pid & 0xff) as u8, (self.pid >> 8) as u8);
@@ -141,7 +154,11 @@ impl Layout {
             match h[3] {
                 0xBA => {
                     read_full(r, &mut h[6..14])?;
-                    pos += if h[4] >> 6 == 1 { 14 + (h[13] & 7) as u64 } else { 12 };
+                    pos += if h[4] >> 6 == 1 {
+                        14 + (h[13] & 7) as u64
+                    } else {
+                        12
+                    };
                     continue;
                 }
                 0xB9 => return Err(Error::Invalid("program stream sample cut short")),
@@ -152,7 +169,8 @@ impl Layout {
                 let mut pkt = vec![0u8; 6 + len];
                 pkt[..6].copy_from_slice(&h[..6]);
                 r.read_exact(&mut pkt[6..])?;
-                let (hl, _, _) = crate::ps::pes_header(&pkt).ok_or(Error::Invalid("PES header cut short"))?;
+                let (hl, _, _) =
+                    crate::ps::pes_header(&pkt).ok_or(Error::Invalid("PES header cut short"))?;
                 let mut body = pkt.get(hl..).unwrap_or(&[]);
                 if sub != 0 {
                     if body.first() != Some(&sub) {
@@ -175,7 +193,13 @@ impl Layout {
     }
 
     /// Reads sample `i` the way the decoders want it.
-    pub fn read<R: Read + Seek>(&self, r: &mut R, s: &Sample, i: usize, buf: &mut Vec<u8>) -> Result<()> {
+    pub fn read<R: Read + Seek>(
+        &self,
+        r: &mut R,
+        s: &Sample,
+        i: usize,
+        buf: &mut Vec<u8>,
+    ) -> Result<()> {
         match self.annexb {
             None => self.read_raw(r, s, i, buf),
             Some(hevc) => {
@@ -220,7 +244,11 @@ fn payload(ts: &[u8]) -> Option<&[u8]> {
 }
 
 fn ts_time(b: &[u8]) -> i64 {
-    (((b[0] >> 1) & 7) as i64) << 30 | (b[1] as i64) << 22 | ((b[2] >> 1) as i64) << 15 | (b[3] as i64) << 7 | (b[4] >> 1) as i64
+    (((b[0] >> 1) & 7) as i64) << 30
+        | (b[1] as i64) << 22
+        | ((b[2] >> 1) as i64) << 15
+        | (b[3] as i64) << 7
+        | (b[4] >> 1) as i64
 }
 
 /// A PES header at the start of `pay`: its total length (up to the first payload byte), PTS and
@@ -230,7 +258,10 @@ pub(crate) fn pes_header(pay: &[u8]) -> Option<(usize, Option<i64>, Option<i64>)
         return None;
     }
     // stream ids without the optional header (program stream map, padding, private 2, ECM, EMM, …)
-    if matches!(pay[3], 0xBC | 0xBE | 0xBF | 0xF0 | 0xF1 | 0xF2 | 0xF8 | 0xFF) {
+    if matches!(
+        pay[3],
+        0xBC | 0xBE | 0xBF | 0xF0 | 0xF1 | 0xF2 | 0xF8 | 0xFF
+    ) {
         return Some((6, None, None));
     }
     if pay.len() < 9 {
@@ -241,7 +272,11 @@ pub(crate) fn pes_header(pay: &[u8]) -> Option<(usize, Option<i64>, Option<i64>)
     let (mut pts, mut dts) = (None, None);
     if flags & 2 != 0 && pay.len() >= 14 {
         pts = Some(ts_time(&pay[9..14]));
-        dts = if flags == 3 && pay.len() >= 19 { Some(ts_time(&pay[14..19])) } else { pts };
+        dts = if flags == 3 && pay.len() >= 19 {
+            Some(ts_time(&pay[14..19]))
+        } else {
+            pts
+        };
     }
     Some((total, pts, dts))
 }
@@ -370,7 +405,11 @@ fn parse_pmt(s: &[u8]) -> Vec<PmtEntry> {
         let pid = u16::from_be_bytes([s[p + 1] & 0x1f, s[p + 2]]);
         let il = (((s[p + 3] & 0xf) as usize) << 8) | s[p + 4] as usize;
         let d = s.get(p + 5..(p + 5 + il).min(end)).unwrap_or(&[]);
-        out.push(PmtEntry { pid, stype, format: classify(stype, d) });
+        out.push(PmtEntry {
+            pid,
+            stype,
+            format: classify(stype, d),
+        });
         p += 5 + il;
     }
     out
@@ -401,11 +440,17 @@ enum Parse {
     Bad,
 }
 
-const ADTS_RATES: [u32; 13] = [96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000, 7350];
+const ADTS_RATES: [u32; 13] = [
+    96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000, 7350,
+];
 
 fn parse_adts(b: &[u8]) -> Parse {
     if b.len() < 7 {
-        return if b.first().is_some_and(|&x| x != 0xFF) { Parse::Bad } else { Parse::More };
+        return if b.first().is_some_and(|&x| x != 0xFF) {
+            Parse::Bad
+        } else {
+            Parse::More
+        };
     }
     if b[0] != 0xFF || b[1] & 0xF6 != 0xF0 {
         return Parse::Bad;
@@ -422,17 +467,35 @@ fn parse_adts(b: &[u8]) -> Parse {
     let chan = ((b[2] & 1) << 2) | (b[3] >> 6);
     let blocks = (b[6] & 3) as u32 + 1;
     let aot = ((b[2] >> 6) & 3) + 1;
-    Parse::Frame(Frame { len, strip, samples: 1024 * blocks, rate: ADTS_RATES[sf], channels: if chan == 7 { 8 } else { chan as u16 }, info: (aot as u32) << 16 | (sf as u32) << 8 | chan as u32 })
+    Parse::Frame(Frame {
+        len,
+        strip,
+        samples: 1024 * blocks,
+        rate: ADTS_RATES[sf],
+        channels: if chan == 7 { 8 } else { chan as u16 },
+        info: (aot as u32) << 16 | (sf as u32) << 8 | chan as u32,
+    })
 }
 
-const AC3_WORDS_48: [u16; 19] = [64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 384, 448, 512, 640, 768, 896, 1024, 1152, 1280];
-const AC3_WORDS_44: [u16; 19] = [69, 87, 104, 121, 139, 174, 208, 243, 278, 348, 417, 487, 557, 696, 835, 975, 1114, 1253, 1393];
-const AC3_WORDS_32: [u16; 19] = [96, 120, 144, 168, 192, 240, 288, 336, 384, 480, 576, 672, 768, 960, 1152, 1344, 1536, 1728, 1920];
+const AC3_WORDS_48: [u16; 19] = [
+    64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 384, 448, 512, 640, 768, 896, 1024, 1152, 1280,
+];
+const AC3_WORDS_44: [u16; 19] = [
+    69, 87, 104, 121, 139, 174, 208, 243, 278, 348, 417, 487, 557, 696, 835, 975, 1114, 1253, 1393,
+];
+const AC3_WORDS_32: [u16; 19] = [
+    96, 120, 144, 168, 192, 240, 288, 336, 384, 480, 576, 672, 768, 960, 1152, 1344, 1536, 1728,
+    1920,
+];
 const AC3_CHANNELS: [u16; 8] = [2, 1, 2, 3, 3, 4, 4, 5];
 
 fn parse_ac3(b: &[u8]) -> Parse {
     if b.len() < 8 {
-        return if b.first().is_some_and(|&x| x != 0x0B) || b.get(1).is_some_and(|&x| x != 0x77) { Parse::Bad } else { Parse::More };
+        return if b.first().is_some_and(|&x| x != 0x0B) || b.get(1).is_some_and(|&x| x != 0x77) {
+            Parse::Bad
+        } else {
+            Parse::More
+        };
     }
     if b[0] != 0x0B || b[1] != 0x77 {
         return Parse::Bad;
@@ -449,11 +512,21 @@ fn parse_ac3(b: &[u8]) -> Parse {
             }
             ([24000, 22050, 16000][r2 as usize], 6)
         } else {
-            ([48000, 44100, 32000][fscod], [1u32, 2, 3, 6][((b[4] >> 4) & 3) as usize])
+            (
+                [48000, 44100, 32000][fscod],
+                [1u32, 2, 3, 6][((b[4] >> 4) & 3) as usize],
+            )
         };
         let acmod = ((b[4] >> 1) & 7) as usize;
         let lfe = (b[4] & 1) as u16;
-        return Parse::Frame(Frame { len, strip: 0, samples: 256 * blocks, rate, channels: AC3_CHANNELS[acmod] + lfe, info: 0 });
+        return Parse::Frame(Frame {
+            len,
+            strip: 0,
+            samples: 256 * blocks,
+            rate,
+            channels: AC3_CHANNELS[acmod] + lfe,
+            info: 0,
+        });
     }
     if fscod == 3 {
         return Parse::Bad;
@@ -481,13 +554,29 @@ fn parse_ac3(b: &[u8]) -> Parse {
     let lfe = r.bits(1).unwrap_or(0);
     let bsmod = b[5] & 7;
     // dac3: fscod(2) bsid(5) bsmod(3) acmod(3) lfeon(1) bit_rate_code(5) reserved(5)
-    let dac3 = (fscod as u32) << 22 | (bsid as u32) << 17 | (bsmod as u32) << 14 | acmod << 11 | lfe << 10 | ((code / 2) as u32) << 5;
-    Parse::Frame(Frame { len: words * 2, strip: 0, samples: 1536, rate: [48000, 44100, 32000][fscod], channels: AC3_CHANNELS[acmod as usize] + lfe as u16, info: dac3 })
+    let dac3 = (fscod as u32) << 22
+        | (bsid as u32) << 17
+        | (bsmod as u32) << 14
+        | acmod << 11
+        | lfe << 10
+        | ((code / 2) as u32) << 5;
+    Parse::Frame(Frame {
+        len: words * 2,
+        strip: 0,
+        samples: 1536,
+        rate: [48000, 44100, 32000][fscod],
+        channels: AC3_CHANNELS[acmod as usize] + lfe as u16,
+        info: dac3,
+    })
 }
 
 fn parse_mpa(b: &[u8]) -> Parse {
     if b.len() < 4 {
-        return if b.first().is_some_and(|&x| x != 0xFF) { Parse::Bad } else { Parse::More };
+        return if b.first().is_some_and(|&x| x != 0xFF) {
+            Parse::Bad
+        } else {
+            Parse::More
+        };
     }
     if b[0] != 0xFF || b[1] & 0xE0 != 0xE0 {
         return Parse::Bad;
@@ -500,14 +589,34 @@ fn parse_mpa(b: &[u8]) -> Parse {
         return Parse::Bad;
     }
     const V1: [[u32; 14]; 3] = [
-        [32, 64, 96, 128, 160, 192, 224, 256, 288, 320, 352, 384, 416, 448],
-        [32, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 384],
-        [32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320],
+        [
+            32, 64, 96, 128, 160, 192, 224, 256, 288, 320, 352, 384, 416, 448,
+        ],
+        [
+            32, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 384,
+        ],
+        [
+            32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320,
+        ],
     ];
-    const V2: [[u32; 14]; 2] = [[32, 48, 56, 64, 80, 96, 112, 128, 144, 160, 176, 192, 224, 256], [8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160]];
+    const V2: [[u32; 14]; 2] = [
+        [
+            32, 48, 56, 64, 80, 96, 112, 128, 144, 160, 176, 192, 224, 256,
+        ],
+        [8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160],
+    ];
     let l = 3 - layer as usize; // 0 = layer I
-    let kbps = if version == 3 { V1[l][br - 1] } else { V2[(l > 0) as usize][br - 1] };
-    let rate = [[11025, 12000, 8000], [0; 3], [22050, 24000, 16000], [44100, 48000, 32000]][version as usize][sr];
+    let kbps = if version == 3 {
+        V1[l][br - 1]
+    } else {
+        V2[(l > 0) as usize][br - 1]
+    };
+    let rate = [
+        [11025, 12000, 8000],
+        [0; 3],
+        [22050, 24000, 16000],
+        [44100, 48000, 32000],
+    ][version as usize][sr];
     let pad = ((b[2] >> 1) & 1) as u32;
     let (len, samples) = match (l, version) {
         (0, _) => ((12 * kbps * 1000 / rate + pad) * 4, 384),
@@ -515,7 +624,14 @@ fn parse_mpa(b: &[u8]) -> Parse {
         (_, 3) => (144 * kbps * 1000 / rate + pad, 1152),
         _ => (72 * kbps * 1000 / rate + pad, 576),
     };
-    Parse::Frame(Frame { len: len as usize, strip: 0, samples, rate, channels: if b[3] >> 6 == 3 { 1 } else { 2 }, info: layer as u32 })
+    Parse::Frame(Frame {
+        len: len as usize,
+        strip: 0,
+        samples,
+        rate,
+        channels: if b[3] >> 6 == 3 { 1 } else { 2 },
+        info: layer as u32,
+    })
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -573,7 +689,9 @@ fn sei_has_recovery_point(mut b: &[u8]) -> bool {
             t += 255;
             b = &b[1..];
         }
-        let Some((&x, rest)) = b.split_first() else { return false };
+        let Some((&x, rest)) = b.split_first() else {
+            return false;
+        };
         t += x as usize;
         b = rest;
         let mut n = 0usize;
@@ -581,7 +699,9 @@ fn sei_has_recovery_point(mut b: &[u8]) -> bool {
             n += 255;
             b = &b[1..];
         }
-        let Some((&x, rest)) = b.split_first() else { return false };
+        let Some((&x, rest)) = b.split_first() else {
+            return false;
+        };
         n += x as usize;
         b = rest;
         if t == 6 {
@@ -626,8 +746,21 @@ pub(crate) fn hvcc_from(p: &Params) -> Option<(Vec<u8>, u32, u32)> {
     let mut c = vec![1];
     c.extend_from_slice(&ptl[..11]); // profile space .. constraint flags
     c.push(ptl[11]); // level
-    c.extend_from_slice(&[0xF0, 0, 0xFC, 0xFC | s.chroma_format_idc, 0xF8 | (s.bit_depth_luma - 8), 0xF8 | (s.bit_depth_chroma - 8), 0, 0, 0x03]);
-    let arrays: Vec<(u8, &Vec<u8>)> = [(32u8, p.vps.as_ref()), (33, Some(sps)), (34, Some(pps))].into_iter().filter_map(|(t, u)| u.map(|u| (t, u))).collect();
+    c.extend_from_slice(&[
+        0xF0,
+        0,
+        0xFC,
+        0xFC | s.chroma_format_idc,
+        0xF8 | (s.bit_depth_luma - 8),
+        0xF8 | (s.bit_depth_chroma - 8),
+        0,
+        0,
+        0x03,
+    ]);
+    let arrays: Vec<(u8, &Vec<u8>)> = [(32u8, p.vps.as_ref()), (33, Some(sps)), (34, Some(pps))]
+        .into_iter()
+        .filter_map(|(t, u)| u.map(|u| (t, u)))
+        .collect();
     c.push(arrays.len() as u8);
     for (t, u) in arrays {
         c.push(0x80 | t);
@@ -739,11 +872,17 @@ impl Es {
     }
 
     fn is_unit_based(&self) -> bool {
-        matches!(self.format, Format::H264 | Format::Hevc | Format::Mpeg2Video | Format::Lpcm)
+        matches!(
+            self.format,
+            Format::H264 | Format::Hevc | Format::Mpeg2Video | Format::Lpcm
+        )
     }
 
     fn is_frame_based(&self) -> bool {
-        matches!(self.format, Format::Adts | Format::Mpa | Format::Ac3 | Format::Eac3)
+        matches!(
+            self.format,
+            Format::Adts | Format::Mpa | Format::Ac3 | Format::Eac3
+        )
     }
 
     fn unwrap(&mut self, v: i64) -> i64 {
@@ -766,7 +905,9 @@ impl Es {
         }
         let mut body = pay;
         if pusi {
-            let Some((hlen, pts, dts)) = pes_header(pay) else { return };
+            let Some((hlen, pts, dts)) = pes_header(pay) else {
+                return;
+            };
             self.start_pes(slot, pts, dts);
             body = pay.get(hlen..).unwrap_or(&[]);
             self.hdr_skip = hlen.saturating_sub(pay.len());
@@ -832,7 +973,11 @@ impl Es {
         if self.cur.is_empty() || self.samples.len() >= SAMPLES_MAX {
             return;
         }
-        let pts = self.cur_pts.or(self.cur_dts).or(self.last_time).unwrap_or(0);
+        let pts = self
+            .cur_pts
+            .or(self.cur_dts)
+            .or(self.last_time)
+            .unwrap_or(0);
         let dts = self.cur_dts.unwrap_or(pts);
         let (skip, size, key, pts_out) = match self.format {
             Format::H264 | Format::Hevc => {
@@ -850,7 +995,10 @@ impl Es {
                             break;
                         }
                         if c[i + 3] == 0xB3 && self.mpeg2_size.0 == 0 {
-                            self.mpeg2_size = (((c[i + 4] as u32) << 4) | (c[i + 5] >> 4) as u32, (((c[i + 5] & 0xf) as u32) << 8) | c[i + 6] as u32);
+                            self.mpeg2_size = (
+                                ((c[i + 4] as u32) << 4) | (c[i + 5] >> 4) as u32,
+                                (((c[i + 5] & 0xf) as u32) << 8) | c[i + 6] as u32,
+                            );
                         }
                     }
                     i += 1;
@@ -869,7 +1017,8 @@ impl Es {
                         5 => 192000,
                         _ => 0,
                     };
-                    let ch = [0u16, 1, 0, 2, 3, 3, 4, 4, 5, 6, 7, 8][((h[2] >> 4) as usize).min(11)];
+                    let ch =
+                        [0u16, 1, 0, 2, 3, 3, 4, 4, 5, 6, 7, 8][((h[2] >> 4) as usize).min(11)];
                     let bits = match h[3] >> 6 {
                         1 => 16,
                         2 => 24, // 20-bit audio is stored in 24-bit words
@@ -888,8 +1037,18 @@ impl Es {
             }
             _ => return,
         };
-        let dts_out = if self.format == Format::Lpcm { pts_out } else { dts };
-        self.samples.push(Sample { offset: self.cur_off, size, dts: dts_out, pts: pts_out, key });
+        let dts_out = if self.format == Format::Lpcm {
+            pts_out
+        } else {
+            dts
+        };
+        self.samples.push(Sample {
+            offset: self.cur_off,
+            size,
+            dts: dts_out,
+            pts: pts_out,
+            key,
+        });
         self.skip.push(skip);
         self.raw.push(self.cur.len() as u32 - skip);
         self.cur.clear();
@@ -911,8 +1070,15 @@ impl Es {
                 Parse::More => break,
                 Parse::Bad => {
                     // hunt for the next possible header byte
-                    let want = if matches!(self.format, Format::Ac3 | Format::Eac3) { 0x0B } else { 0xFF };
-                    let skip = b[1..].iter().position(|&x| x == want).map_or(b.len(), |p| p + 1);
+                    let want = if matches!(self.format, Format::Ac3 | Format::Eac3) {
+                        0x0B
+                    } else {
+                        0xFF
+                    };
+                    let skip = b[1..]
+                        .iter()
+                        .position(|&x| x == want)
+                        .map_or(b.len(), |p| p + 1);
                     self.fb.pos += skip;
                 }
                 Parse::Frame(f) => {
@@ -934,11 +1100,24 @@ impl Es {
                         }
                     }
                     if self.first_frame.is_none() {
-                        self.first_frame = Some(Frame { len: f.len, strip: f.strip, samples: f.samples, rate: f.rate, channels: f.channels, info: f.info });
+                        self.first_frame = Some(Frame {
+                            len: f.len,
+                            strip: f.strip,
+                            samples: f.samples,
+                            rate: f.rate,
+                            channels: f.channels,
+                            info: f.info,
+                        });
                     }
                     if let Some(pts) = self.next_pts {
                         if self.samples.len() < SAMPLES_MAX {
-                            self.samples.push(Sample { offset: slot, size: (f.len - f.strip) as u32, dts: pts, pts, key: true });
+                            self.samples.push(Sample {
+                                offset: slot,
+                                size: (f.len - f.strip) as u32,
+                                dts: pts,
+                                pts,
+                                key: true,
+                            });
                             self.skip.push((in_packet + f.strip as u64) as u32);
                             self.raw.push((f.len - f.strip) as u32);
                         }
@@ -986,7 +1165,10 @@ pub fn read<R: Read + Seek>(r: &mut R) -> Result<Movie> {
         for (k, p) in block[..whole].chunks_exact(packet).enumerate() {
             let ts = &p[packet - 188..];
             if ts[0] != SYNC {
-                log::warn!("transport stream: sync lost at byte {}, the rest is ignored", offset + (k * packet) as u64);
+                log::warn!(
+                    "transport stream: sync lost at byte {}, the rest is ignored",
+                    offset + (k * packet) as u64
+                );
                 break 'file;
             }
             let pid = pid_of(ts);
@@ -1008,7 +1190,19 @@ pub fn read<R: Read + Seek>(r: &mut R) -> Result<Movie> {
             } else if chosen.is_none() && pmt_pids.contains(&pid) {
                 if let Some(s) = pmt_secs.entry(pid).or_default().push(pusi, pay) {
                     let entries = parse_pmt(&s);
-                    if entries.iter().any(|e| matches!(e.format, Format::H264 | Format::Hevc | Format::Mpeg2Video | Format::Adts | Format::Ac3 | Format::Mpa | Format::Lpcm | Format::Eac3)) {
+                    if entries.iter().any(|e| {
+                        matches!(
+                            e.format,
+                            Format::H264
+                                | Format::Hevc
+                                | Format::Mpeg2Video
+                                | Format::Adts
+                                | Format::Ac3
+                                | Format::Mpa
+                                | Format::Lpcm
+                                | Format::Eac3
+                        )
+                    }) {
                         chosen = Some(pid);
                         for e in &entries {
                             if !by_pid.contains_key(&e.pid) {
@@ -1043,7 +1237,15 @@ pub(crate) fn build_tracks(es: Vec<Es>, packet: usize) -> Vec<Track> {
     let mut seen_video = false;
     let mut seen_audio = false;
     for e in es {
-        let layout_for = |annexb: Option<bool>, e: &Es| Arc::new(Layout { packet, pid: e.pid, annexb, skip: e.skip.clone(), raw: e.raw.clone() });
+        let layout_for = |annexb: Option<bool>, e: &Es| {
+            Arc::new(Layout {
+                packet,
+                pid: e.pid,
+                annexb,
+                skip: e.skip.clone(),
+                raw: e.raw.clone(),
+            })
+        };
         let mut t = Track {
             id: e.pid as u32,
             kind: Kind::Other,
@@ -1069,12 +1271,23 @@ pub(crate) fn build_tracks(es: Vec<Es>, packet: usize) -> Vec<Track> {
                 let hevc = e.format == Format::Hevc;
                 t.kind = Kind::Video;
                 t.fourcc = if hevc { *b"hvc1" } else { *b"avc1" };
-                if let Some((c, w, h)) = if hevc { hvcc_from(&e.params) } else { avcc_from(&e.params) } {
-                    t.codec = if hevc { Codec::Hevc { config: c } } else { Codec::H264 { config: c } };
+                if let Some((c, w, h)) = if hevc {
+                    hvcc_from(&e.params)
+                } else {
+                    avcc_from(&e.params)
+                } {
+                    t.codec = if hevc {
+                        Codec::Hevc { config: c }
+                    } else {
+                        Codec::H264 { config: c }
+                    };
                     t.width = w;
                     t.height = h;
                 } else {
-                    log::warn!("transport stream: no usable parameter sets on PID {}", e.pid);
+                    log::warn!(
+                        "transport stream: no usable parameter sets on PID {}",
+                        e.pid
+                    );
                 }
                 t.samples = e.samples.clone();
                 t.storage = Storage::Ts(layout_for(Some(hevc), &e));
@@ -1090,7 +1303,11 @@ pub(crate) fn build_tracks(es: Vec<Es>, packet: usize) -> Vec<Track> {
                 if let Some((rate, ch, bits)) = e.lpcm {
                     t.kind = Kind::Audio;
                     t.fourcc = *b"lpcm";
-                    t.codec = Codec::Pcm { bits, float: false, big_endian: true };
+                    t.codec = Codec::Pcm {
+                        bits,
+                        float: false,
+                        big_endian: true,
+                    };
                     t.timescale = rate;
                     t.sample_rate = rate;
                     t.channels = ch;
@@ -1110,9 +1327,19 @@ pub(crate) fn build_tracks(es: Vec<Es>, packet: usize) -> Vec<Track> {
                         Format::Adts => {
                             let (aot, sf, ch) = (f.info >> 16, (f.info >> 8) & 0xf, f.info & 0xf);
                             let asc = ((aot << 11) | (sf << 7) | (ch << 3)) as u16;
-                            (*b"mp4a", Codec::Aac { config: asc.to_be_bytes().to_vec() })
+                            (
+                                *b"mp4a",
+                                Codec::Aac {
+                                    config: asc.to_be_bytes().to_vec(),
+                                },
+                            )
                         }
-                        Format::Ac3 => (*b"ac-3", Codec::Ac3 { config: f.info.to_be_bytes()[1..].to_vec() }),
+                        Format::Ac3 => (
+                            *b"ac-3",
+                            Codec::Ac3 {
+                                config: f.info.to_be_bytes()[1..].to_vec(),
+                            },
+                        ),
                         Format::Eac3 => (*b"ec-3", Codec::Eac3 { config: Vec::new() }),
                         _ if f.info == 1 => (*b".mp3", Codec::Mp3),
                         _ => (*b"mp2 ", Codec::Other),
@@ -1126,8 +1353,16 @@ pub(crate) fn build_tracks(es: Vec<Es>, packet: usize) -> Vec<Track> {
                 t.fourcc = *b"latm";
             }
             Format::Other(name) => {
-                t.kind = if matches!(name, "DTS" | "TrueHD") { Kind::Audio } else { Kind::Other };
-                log::debug!("transport stream: PID {} ({}) is listed, not read", e.pid, name);
+                t.kind = if matches!(name, "DTS" | "TrueHD") {
+                    Kind::Audio
+                } else {
+                    Kind::Other
+                };
+                log::debug!(
+                    "transport stream: PID {} ({}) is listed, not read",
+                    e.pid,
+                    name
+                );
             }
         }
         let first_of_kind = match t.kind {
@@ -1145,7 +1380,11 @@ pub(crate) fn build_tracks(es: Vec<Es>, packet: usize) -> Vec<Track> {
 /// The movie of `tracks`: the earliest presentation time of any stream becomes 0.
 pub(crate) fn finish_movie(mut tracks: Vec<Track>) -> Movie {
     let to90 = |t: &Track, v: i64| (v as i128 * 90000 / t.timescale.max(1) as i128) as i64;
-    let base = tracks.iter().filter_map(|t| t.samples.iter().map(|s| to90(t, s.pts)).min()).min().unwrap_or(0);
+    let base = tracks
+        .iter()
+        .filter_map(|t| t.samples.iter().map(|s| to90(t, s.pts)).min())
+        .min()
+        .unwrap_or(0);
     let mut dur = 0i64;
     for t in &mut tracks {
         let b = (base as i128 * t.timescale as i128 / 90000) as i64;
@@ -1163,7 +1402,11 @@ pub(crate) fn finish_movie(mut tracks: Vec<Track>) -> Movie {
             let step = if t.kind == Kind::Video {
                 let mut p: Vec<i64> = t.samples.iter().map(|s| s.pts).collect();
                 p.sort_unstable();
-                p.windows(2).map(|w| w[1] - w[0]).filter(|&d| d > 0).min().unwrap_or(0)
+                p.windows(2)
+                    .map(|w| w[1] - w[0])
+                    .filter(|&d| d > 0)
+                    .min()
+                    .unwrap_or(0)
             } else {
                 t.samples[1].pts - t.samples[0].pts
             };
@@ -1171,5 +1414,9 @@ pub(crate) fn finish_movie(mut tracks: Vec<Track>) -> Movie {
             dur = dur.max(to90(t, end));
         }
     }
-    Movie { timescale: 90000, duration: dur.max(0) as u64, tracks }
+    Movie {
+        timescale: 90000,
+        duration: dur.max(0) as u64,
+        tracks,
+    }
 }

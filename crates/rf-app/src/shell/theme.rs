@@ -36,7 +36,9 @@ pub fn watch() {
             let Some(theme) = now else { return };
             match themewall::apply(&theme) {
                 Ok(_) => log::info!("shell: a theme was chosen, its wallpaper is on the desktop"),
-                Err(why) => log::info!("shell: a theme was chosen, its wallpaper was left as it is: {why}"),
+                Err(why) => {
+                    log::info!("shell: a theme was chosen, its wallpaper was left as it is: {why}")
+                }
             }
         }),
     );

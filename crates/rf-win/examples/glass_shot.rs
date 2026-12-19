@@ -43,7 +43,11 @@ fn load(path: &str) -> Result<(u32, u32, Vec<u8>), Box<dyn Error>> {
     let (w, h) = (info.width, info.height);
     let mut bgra = Vec::with_capacity((w * h * 4) as usize);
     for p in buf[..(w * h) as usize * n].chunks_exact(n) {
-        let (r, g, b) = if n >= 3 { (p[0], p[1], p[2]) } else { (p[0], p[0], p[0]) };
+        let (r, g, b) = if n >= 3 {
+            (p[0], p[1], p[2])
+        } else {
+            (p[0], p[0], p[0])
+        };
         bgra.extend_from_slice(&[b, g, r, 255]);
     }
     Ok((w, h, bgra))
@@ -66,8 +70,12 @@ fn save(path: &str, w: u32, h: u32, bgra: &[u8]) -> Result<(), Box<dyn Error>> {
 
 /// Parses `a,b,c...` into exactly N numbers.
 fn floats<const N: usize>(s: &str) -> Result<[f32; N], Box<dyn Error>> {
-    let v: Vec<f32> = s.split(',').map(|x| x.trim().parse()).collect::<Result<_, _>>()?;
-    v.try_into().map_err(|v: Vec<f32>| format!("{s}: needs {N} numbers, has {}", v.len()).into())
+    let v: Vec<f32> = s
+        .split(',')
+        .map(|x| x.trim().parse())
+        .collect::<Result<_, _>>()?;
+    v.try_into()
+        .map_err(|v: Vec<f32>| format!("{s}: needs {N} numbers, has {}", v.len()).into())
 }
 
 /// Pastes the glass: it is premultiplied, the picture shows through where it is not opaque.
@@ -83,7 +91,8 @@ fn paste(pic: &mut [u8], w: u32, h: u32, glass: &[u8], rect: (i32, i32, u32, u32
             let di = ((py as u32 * w + px as u32) * 4) as usize;
             let inv = 255 - glass[gi + 3] as u32;
             for k in 0..3 {
-                pic[di + k] = ((glass[gi + k] as u32 * 255 + pic[di + k] as u32 * inv + 127) / 255).min(255) as u8;
+                pic[di + k] = ((glass[gi + k] as u32 * 255 + pic[di + k] as u32 * inv + 127) / 255)
+                    .min(255) as u8;
             }
         }
     }
@@ -109,8 +118,10 @@ struct Args {
 }
 
 fn parse() -> Result<Args, Box<dyn Error>> {
-    let (mut src, mut out, mut rect, mut dark, mut scale, mut radius) = (None, None, None, false, 1.0f32, None::<f32>);
-    let (mut lenses, mut clip, mut slide, mut frames, mut hz, mut crop) = (Vec::new(), None, None, 12usize, 120.0f32, (260u32, 240u32));
+    let (mut src, mut out, mut rect, mut dark, mut scale, mut radius) =
+        (None, None, None, false, 1.0f32, None::<f32>);
+    let (mut lenses, mut clip, mut slide, mut frames, mut hz, mut crop) =
+        (Vec::new(), None, None, 12usize, 120.0f32, (260u32, 240u32));
     let (mut shape, mut shadow) = (None, false);
     let (mut params, mut calm) = (LookParams::DEFAULT, true);
     let mut it = std::env::args().skip(1);
@@ -119,7 +130,12 @@ fn parse() -> Result<Args, Box<dyn Error>> {
             "--src" => src = it.next(),
             "--out" => out = it.next(),
             "--rect" => {
-                let v: Vec<i32> = it.next().ok_or("--rect needs X,Y,W,H")?.split(',').map(|s| s.trim().parse()).collect::<Result<_, _>>()?;
+                let v: Vec<i32> = it
+                    .next()
+                    .ok_or("--rect needs X,Y,W,H")?
+                    .split(',')
+                    .map(|s| s.trim().parse())
+                    .collect::<Result<_, _>>()?;
                 if v.len() != 4 || v[2] <= 0 || v[3] <= 0 {
                     return Err("--rect needs X,Y,W,H with a positive size".into());
                 }
@@ -131,17 +147,30 @@ fn parse() -> Result<Args, Box<dyn Error>> {
             "--lens" => lenses.push(floats(&it.next().ok_or("--lens needs X,Y,W,H,R")?)?),
             "--frost" => params.frost = it.next().ok_or("--frost needs 0 to 100")?.parse()?,
             "--tint" => params.tint = it.next().ok_or("--tint needs 0 to 100")?.parse()?,
-            "--refraction" => params.refraction = it.next().ok_or("--refraction needs 0 to 100")?.parse()?,
-            "--saturation" => params.saturation = it.next().ok_or("--saturation needs 0 to 100")?.parse()?,
+            "--refraction" => {
+                params.refraction = it.next().ok_or("--refraction needs 0 to 100")?.parse()?
+            }
+            "--saturation" => {
+                params.saturation = it.next().ok_or("--saturation needs 0 to 100")?.parse()?
+            }
             "--no-calm" => calm = false,
             "--shape" => shape = Some(floats(&it.next().ok_or("--shape needs X,Y,W,H")?)?),
             "--shadow" => shadow = true,
             "--clip" => clip = Some(floats(&it.next().ok_or("--clip needs X,Y,W,H")?)?),
-            "--slide" => slide = Some(floats(&it.next().ok_or("--slide needs X0,Y0,X1,Y1,W,H,R")?)?),
+            "--slide" => {
+                slide = Some(floats(
+                    &it.next().ok_or("--slide needs X0,Y0,X1,Y1,W,H,R")?,
+                )?)
+            }
             "--frames" => frames = it.next().ok_or("--frames needs a number")?.parse()?,
             "--hz" => hz = it.next().ok_or("--hz needs a number")?.parse()?,
             "--crop" => {
-                let v: Vec<u32> = it.next().ok_or("--crop needs W,H")?.split(',').map(|s| s.trim().parse()).collect::<Result<_, _>>()?;
+                let v: Vec<u32> = it
+                    .next()
+                    .ok_or("--crop needs W,H")?
+                    .split(',')
+                    .map(|s| s.trim().parse())
+                    .collect::<Result<_, _>>()?;
                 if v.len() != 2 || v[0] == 0 || v[1] == 0 {
                     return Err("--crop needs W,H with a positive size".into());
                 }
@@ -178,9 +207,36 @@ fn slide_sheet(a: &Args, w: u32, h: u32, pic: &[u8], sl: [f32; 7]) -> Result<(),
     let sim = rf_win::glass::simulate_slide(from, to, a.hz);
     let n = a.frames.clamp(1, sim.len());
     // frame k of n: the simulated refresh nearest to k / (n - 1) of the way through the motion, the first and the last included
-    let pick: Vec<usize> = (0..n).map(|k| if n == 1 { 0 } else { (k * (sim.len() - 1) + (n - 1) / 2) / (n - 1) }).collect();
-    let shots: Vec<Vec<LensShot>> = pick.iter().map(|&i| vec![LensShot { rect: sim[i], clip: a.clip, radius: sl[6], opacity: 1.0 }]).collect();
-    let glasses = rf_win::glass::render_offscreen_look((pic, w, h), a.rect, radius, a.scale, a.dark, &a.params, a.calm, &shots)?;
+    let pick: Vec<usize> = (0..n)
+        .map(|k| {
+            if n == 1 {
+                0
+            } else {
+                (k * (sim.len() - 1) + (n - 1) / 2) / (n - 1)
+            }
+        })
+        .collect();
+    let shots: Vec<Vec<LensShot>> = pick
+        .iter()
+        .map(|&i| {
+            vec![LensShot {
+                rect: sim[i],
+                clip: a.clip,
+                radius: sl[6],
+                opacity: 1.0,
+            }]
+        })
+        .collect();
+    let glasses = rf_win::glass::render_offscreen_look(
+        (pic, w, h),
+        a.rect,
+        radius,
+        a.scale,
+        a.dark,
+        &a.params,
+        a.calm,
+        &shots,
+    )?;
     println!(
         "{n} frames drawn in {:.0} ms; the slide takes {} refreshes at {} Hz = {:.0} ms",
         t.elapsed().as_secs_f64() * 1000.0,
@@ -190,8 +246,14 @@ fn slide_sheet(a: &Args, w: u32, h: u32, pic: &[u8], sl: [f32; 7]) -> Result<(),
     );
     // the crop is centred on the middle of everything the lens covers during the slide, in picture px
     let (ux0, uy0) = (from[0].min(to[0]), from[1].min(to[1]));
-    let (ux1, uy1) = ((from[0] + from[2]).max(to[0] + to[2]), (from[1] + from[3]).max(to[1] + to[3]));
-    let (cx, cy) = (a.rect.0 as f32 + (ux0 + ux1) / 2.0, a.rect.1 as f32 + (uy0 + uy1) / 2.0);
+    let (ux1, uy1) = (
+        (from[0] + from[2]).max(to[0] + to[2]),
+        (from[1] + from[3]).max(to[1] + to[3]),
+    );
+    let (cx, cy) = (
+        a.rect.0 as f32 + (ux0 + ux1) / 2.0,
+        a.rect.1 as f32 + (uy0 + uy1) / 2.0,
+    );
     let (cw, ch) = (a.crop.0.min(w), a.crop.1.min(h));
     let ox = ((cx - cw as f32 / 2.0).round() as i32).clamp(0, (w - cw) as i32) as u32;
     let oy = ((cy - ch as f32 / 2.0).round() as i32).clamp(0, (h - ch) as i32) as u32;
@@ -202,14 +264,22 @@ fn slide_sheet(a: &Args, w: u32, h: u32, pic: &[u8], sl: [f32; 7]) -> Result<(),
     for (k, glass) in glasses.iter().enumerate() {
         let mut frame = pic.to_vec();
         paste(&mut frame, w, h, glass, a.rect);
-        let (tx, ty) = (gap + (k as u32 % cols) * (cw + gap), gap + (k as u32 / cols) * (ch + gap));
+        let (tx, ty) = (
+            gap + (k as u32 % cols) * (cw + gap),
+            gap + (k as u32 / cols) * (ch + gap),
+        );
         for y in 0..ch {
             let si = (((oy + y) * w + ox) * 4) as usize;
             let di = (((ty + y) * sw + tx) * 4) as usize;
             sheet[di..di + (cw * 4) as usize].copy_from_slice(&frame[si..si + (cw * 4) as usize]);
         }
         let r = sim[pick[k]];
-        println!("frame {k:2}: t = {:4.0} ms  lens y {:6.1}  h {:5.1}", pick[k] as f64 * 1000.0 / a.hz as f64, r[1], r[3]);
+        println!(
+            "frame {k:2}: t = {:4.0} ms  lens y {:6.1}  h {:5.1}",
+            pick[k] as f64 * 1000.0 / a.hz as f64,
+            r[1],
+            r[3]
+        );
     }
     save(&a.out, sw, sh, &sheet)?;
     println!("wrote {} (crop {cw}x{ch} at {ox},{oy})", a.out);
@@ -232,15 +302,47 @@ fn run() -> Result<(), Box<dyn Error>> {
             shape: Some(shape),
             shadow: a.shadow.then_some(rf_win::glass::Shadow::SOFT),
         };
-        let glass = rf_win::glass::render_offscreen_shape((&pic, w, h), a.rect, opts, a.scale, &a.params, a.calm)?;
-        println!("shape {shape:?} in a window of {:?} drawn in {:.0} ms ({}{})", a.rect, t.elapsed().as_secs_f64() * 1000.0, if a.dark { "dark" } else { "light" }, if a.shadow { ", with the shadow" } else { "" });
+        let glass = rf_win::glass::render_offscreen_shape(
+            (&pic, w, h),
+            a.rect,
+            opts,
+            a.scale,
+            &a.params,
+            a.calm,
+        )?;
+        println!(
+            "shape {shape:?} in a window of {:?} drawn in {:.0} ms ({}{})",
+            a.rect,
+            t.elapsed().as_secs_f64() * 1000.0,
+            if a.dark { "dark" } else { "light" },
+            if a.shadow { ", with the shadow" } else { "" }
+        );
         paste(&mut pic, w, h, &glass, a.rect);
         save(&a.out, w, h, &pic)?;
         println!("wrote {}", a.out);
         return Ok(());
     }
-    let shots: Vec<LensShot> = a.lenses.iter().map(|l| LensShot { rect: [l[0], l[1], l[2], l[3]], clip: a.clip, radius: l[4], opacity: 1.0 }).collect();
-    let glass = rf_win::glass::render_offscreen_look((&pic, w, h), a.rect, radius, a.scale, a.dark, &a.params, a.calm, &[shots])?.remove(0);
+    let shots: Vec<LensShot> = a
+        .lenses
+        .iter()
+        .map(|l| LensShot {
+            rect: [l[0], l[1], l[2], l[3]],
+            clip: a.clip,
+            radius: l[4],
+            opacity: 1.0,
+        })
+        .collect();
+    let glass = rf_win::glass::render_offscreen_look(
+        (&pic, w, h),
+        a.rect,
+        radius,
+        a.scale,
+        a.dark,
+        &a.params,
+        a.calm,
+        &[shots],
+    )?
+    .remove(0);
     println!(
         "glass drawn in {:.0} ms (rect {:?}, radius {radius} px, scale {}, {}, {} lenses, frost {} tint {} refraction {} saturation {}{})",
         t.elapsed().as_secs_f64() * 1000.0,
@@ -252,7 +354,11 @@ fn run() -> Result<(), Box<dyn Error>> {
         a.params.tint,
         a.params.refraction,
         a.params.saturation,
-        if a.calm { "" } else { ", small pieces without the bounded rim" }
+        if a.calm {
+            ""
+        } else {
+            ", small pieces without the bounded rim"
+        }
     );
     paste(&mut pic, w, h, &glass, a.rect);
     save(&a.out, w, h, &pic)?;

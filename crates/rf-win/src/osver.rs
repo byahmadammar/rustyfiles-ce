@@ -75,11 +75,18 @@ mod tests {
         for new in [22621, 22631, 26100, 26300] {
             assert!(has_system_backdrops(new), "{new}");
         }
-        assert!(has_system_backdrops(0), "an unreadable build is taken for a Windows that has them");
+        assert!(
+            has_system_backdrops(0),
+            "an unreadable build is taken for a Windows that has them"
+        );
     }
 
     #[test]
     fn this_pc_tells_its_build() {
-        assert!(build() >= 10240, "a Windows 10 or later build number: {}", build());
+        assert!(
+            build() >= 10240,
+            "a Windows 10 or later build number: {}",
+            build()
+        );
     }
 }

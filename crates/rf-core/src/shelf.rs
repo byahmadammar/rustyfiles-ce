@@ -65,9 +65,22 @@ mod tests {
     #[test]
     fn unique_ordered() {
         let mut s = Shelf::default();
-        assert_eq!(s.add([PathBuf::from(r"C:\a.txt"), PathBuf::from(r"C:\B")]), 2);
-        assert_eq!(s.add([PathBuf::from(r"c:\A.TXT"), PathBuf::from(r"C:\c")]), 1);
-        assert_eq!(s.items(), &[PathBuf::from(r"C:\a.txt"), PathBuf::from(r"C:\B"), PathBuf::from(r"C:\c")]);
+        assert_eq!(
+            s.add([PathBuf::from(r"C:\a.txt"), PathBuf::from(r"C:\B")]),
+            2
+        );
+        assert_eq!(
+            s.add([PathBuf::from(r"c:\A.TXT"), PathBuf::from(r"C:\c")]),
+            1
+        );
+        assert_eq!(
+            s.items(),
+            &[
+                PathBuf::from(r"C:\a.txt"),
+                PathBuf::from(r"C:\B"),
+                PathBuf::from(r"C:\c")
+            ]
+        );
         s.remove(Path::new(r"c:\b"));
         assert_eq!(s.len(), 2);
         s.relocate(Path::new(r"C:\c"), Path::new(r"D:\c"));

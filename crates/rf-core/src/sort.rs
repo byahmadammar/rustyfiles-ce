@@ -1,6 +1,6 @@
 use std::cmp::Ordering;
-use std::sync::atomic::{AtomicBool, Ordering as AtomicOrdering};
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, Ordering as AtomicOrdering};
 
 use serde::{Deserialize, Serialize};
 
@@ -50,7 +50,12 @@ pub struct SortSpec {
 
 impl Default for SortSpec {
     fn default() -> Self {
-        Self { key: SortKey::Name, dir: SortDir::Asc, dirs_first: true, files_first: false }
+        Self {
+            key: SortKey::Name,
+            dir: SortDir::Asc,
+            dirs_first: true,
+            files_first: false,
+        }
     }
 }
 
@@ -59,7 +64,10 @@ impl SortSpec {
     /// (except dates/size which feel more natural newest/biggest first).
     pub fn toggled(self, key: SortKey) -> Self {
         if self.key == key {
-            Self { dir: self.dir.flip(), ..self }
+            Self {
+                dir: self.dir.flip(),
+                ..self
+            }
         } else {
             let dir = match key {
                 SortKey::Modified | SortKey::Created | SortKey::Size => SortDir::Desc,
@@ -72,10 +80,18 @@ impl SortSpec {
     /// Folders before files (or the reverse), when the spec asks; `None` = decided by the key.
     fn folder_order(&self, a: &Entry, b: &Entry) -> Option<Ordering> {
         if self.dirs_first && a.is_dir() != b.is_dir() {
-            return Some(if a.is_dir() { Ordering::Less } else { Ordering::Greater });
+            return Some(if a.is_dir() {
+                Ordering::Less
+            } else {
+                Ordering::Greater
+            });
         }
         if self.files_first && a.is_dir() != b.is_dir() {
-            return Some(if a.is_dir() { Ordering::Greater } else { Ordering::Less });
+            return Some(if a.is_dir() {
+                Ordering::Greater
+            } else {
+                Ordering::Less
+            });
         }
         None
     }
@@ -87,7 +103,10 @@ impl SortSpec {
             return None;
         }
         use crate::sortkeys::SYNC_NONE;
-        match (crate::sortkeys::sync_rank(a) == SYNC_NONE, crate::sortkeys::sync_rank(b) == SYNC_NONE) {
+        match (
+            crate::sortkeys::sync_rank(a) == SYNC_NONE,
+            crate::sortkeys::sync_rank(b) == SYNC_NONE,
+        ) {
             (true, false) => Some(Ordering::Greater),
             (false, true) => Some(Ordering::Less),
             _ => None,
@@ -157,7 +176,9 @@ impl SortSpec {
             if by_folder != Ordering::Equal {
                 return by_folder;
             }
-            return self.folder_order(a, b).unwrap_or_else(|| self.directed(natural_cmp(a.shown(), b.shown())));
+            return self
+                .folder_order(a, b)
+                .unwrap_or_else(|| self.directed(natural_cmp(a.shown(), b.shown())));
         }
         if let Some(o) = self.folder_order(a, b) {
             return o;
@@ -184,8 +205,15 @@ impl SortSpec {
         if !self.key.needs_ranks() {
             return self.sort_indices(entries, idx);
         }
-        let rank = |i: u32| ranks.get(i as usize).copied().unwrap_or(crate::sortkeys::NO_RANK);
-        idx.sort_unstable_by(|&x, &y| self.compare_ranked(&entries[x as usize], rank(x), &entries[y as usize], rank(y)));
+        let rank = |i: u32| {
+            ranks
+                .get(i as usize)
+                .copied()
+                .unwrap_or(crate::sortkeys::NO_RANK)
+        };
+        idx.sort_unstable_by(|&x, &y| {
+            self.compare_ranked(&entries[x as usize], rank(x), &entries[y as usize], rank(y))
+        });
     }
 }
 
@@ -202,7 +230,9 @@ pub struct SortThen {
 }
 
 impl SortThen {
-    pub const NONE: SortThen = SortThen { keys: [None; MAX_THEN] };
+    pub const NONE: SortThen = SortThen {
+        keys: [None; MAX_THEN],
+    };
 
     /// Builds from a list (a saved layout): keys that cannot be a second key, repeats and the
     /// ones past the limit are dropped. `first` is the spec's own key, which is never repeated.
@@ -232,7 +262,9 @@ impl SortThen {
     }
 
     fn position(&self, key: SortKey) -> Option<usize> {
-        self.keys.iter().position(|k| k.is_some_and(|(x, _)| x == key))
+        self.keys
+            .iter()
+            .position(|k| k.is_some_and(|(x, _)| x == key))
     }
 }
 
@@ -244,7 +276,8 @@ impl SortSpec {
         if self.key == key {
             return Some((0, self.dir));
         }
-        then.position(key).map(|i| (i + 1, then.keys[i].map_or(SortDir::Asc, |(_, d)| d)))
+        then.position(key)
+            .map(|i| (i + 1, then.keys[i].map_or(SortDir::Asc, |(_, d)| d)))
     }
 
     /// Shift+click on a header: a key already sorting flips its direction (the first key too), a new
@@ -256,7 +289,13 @@ impl SortSpec {
             return (self.toggled(key), SortThen::NONE);
         }
         if key == self.key {
-            return (Self { dir: self.dir.flip(), ..self }, then);
+            return (
+                Self {
+                    dir: self.dir.flip(),
+                    ..self
+                },
+                then,
+            );
         }
         let mut then = then;
         if let Some(i) = then.position(key) {
@@ -264,7 +303,11 @@ impl SortSpec {
             return (self, then);
         }
         let dir = self.toggled(key).dir;
-        let slot = then.keys.iter().position(|k| k.is_none()).unwrap_or(MAX_THEN - 1);
+        let slot = then
+            .keys
+            .iter()
+            .position(|k| k.is_none())
+            .unwrap_or(MAX_THEN - 1);
         then.keys[slot] = Some((key, dir));
         (self, then)
     }
@@ -283,7 +326,12 @@ impl SortSpec {
                 return o;
             }
             // (no folder preference here: it was applied by the first comparison)
-            let next = SortSpec { key: *key, dir: *dir, dirs_first: false, files_first: false };
+            let next = SortSpec {
+                key: *key,
+                dir: *dir,
+                dirs_first: false,
+                files_first: false,
+            };
             o = next.compare_key(a, b);
         }
         o.then_with(|| natural_cmp(a.shown(), b.shown()))
@@ -295,7 +343,9 @@ impl SortSpec {
         if then.is_empty() || self.key.needs_ranks() {
             return self.sort_indices(entries, idx);
         }
-        idx.sort_unstable_by(|&x, &y| self.compare_then(then, &entries[x as usize], &entries[y as usize]));
+        idx.sort_unstable_by(|&x, &y| {
+            self.compare_then(then, &entries[x as usize], &entries[y as usize])
+        });
     }
 }
 
@@ -394,7 +444,10 @@ fn digit_end(s: &[u8], mut i: usize) -> usize {
 fn cmp_digits(x: &[u8], y: &[u8]) -> Ordering {
     let tx = &x[x.iter().take_while(|&&c| c == b'0').count()..];
     let ty = &y[y.iter().take_while(|&&c| c == b'0').count()..];
-    tx.len().cmp(&ty.len()).then_with(|| tx.cmp(ty)).then_with(|| x.len().cmp(&y.len()))
+    tx.len()
+        .cmp(&ty.len())
+        .then_with(|| tx.cmp(ty))
+        .then_with(|| x.len().cmp(&y.len()))
 }
 
 fn natural_ascii(a: &[u8], b: &[u8]) -> Ordering {
@@ -451,7 +504,12 @@ pub fn lower(s: &str) -> String {
 }
 
 fn is_turkish_word(w: &str) -> bool {
-    w.chars().any(|c| matches!(c, 'ç' | 'ğ' | 'ı' | 'ö' | 'ş' | 'ü' | 'Ç' | 'Ğ' | 'İ' | 'Ö' | 'Ş' | 'Ü'))
+    w.chars().any(|c| {
+        matches!(
+            c,
+            'ç' | 'ğ' | 'ı' | 'ö' | 'ş' | 'ü' | 'Ç' | 'Ğ' | 'İ' | 'Ö' | 'Ş' | 'Ü'
+        )
+    })
 }
 
 /// Applies `f(word, turkish_rules)` to each alphanumeric run, keeping separators as they are.
@@ -493,11 +551,15 @@ fn lower_char(c: char, tr: bool) -> String {
 }
 
 fn upper_with(s: &str, turkish: bool) -> String {
-    map_words(s, turkish, |w, tr| w.chars().map(|c| upper_char(c, tr)).collect())
+    map_words(s, turkish, |w, tr| {
+        w.chars().map(|c| upper_char(c, tr)).collect()
+    })
 }
 
 fn lower_with(s: &str, turkish: bool) -> String {
-    map_words(s, turkish, |w, tr| w.chars().map(|c| lower_char(c, tr)).collect())
+    map_words(s, turkish, |w, tr| {
+        w.chars().map(|c| lower_char(c, tr)).collect()
+    })
 }
 
 /// "hELLO wORLD-foo" → "Hello World-Foo", with the same per-word Turkish rule.
@@ -532,7 +594,9 @@ fn title_word(w: &str, tr: bool) -> String {
             out.push_str(&upper_char(f, tr));
             out.extend(cs.map(|c| lower_char(c, tr)));
         }
-        let Some(apos) = tail.chars().next() else { break };
+        let Some(apos) = tail.chars().next() else {
+            break;
+        };
         out.push(apos);
         rest = &tail[apos.len_utf8()..];
         first = false;
@@ -554,7 +618,10 @@ fn title_with(s: &str, turkish: bool) -> String {
     while let Some(c) = chars.next() {
         if c.is_alphanumeric() {
             word.push(c);
-        } else if is_apostrophe(c) && !word.is_empty() && chars.peek().is_some_and(|n| n.is_alphanumeric()) {
+        } else if is_apostrophe(c)
+            && !word.is_empty()
+            && chars.peek().is_some_and(|n| n.is_alphanumeric())
+        {
             word.push(c);
         } else {
             flush(&mut word, &mut out);
@@ -585,7 +652,11 @@ fn rank(c: char) -> u32 {
         'İ' => 'i',
         _ => c,
     };
-    let l = if c.is_ascii() { c.to_ascii_lowercase() } else { c.to_lowercase().next().unwrap_or(c) };
+    let l = if c.is_ascii() {
+        c.to_ascii_lowercase()
+    } else {
+        c.to_lowercase().next().unwrap_or(c)
+    };
     match l {
         'a'..='z' => r(l),
         '0'..='9' => DIGITS + l as u32,
@@ -613,21 +684,41 @@ mod tests {
         // non-ASCII path agrees with the ASCII fast path
         let mut t = vec!["dosya10", "Çalışma2", "dosya2", "çalışma10", "Dosya1"];
         t.sort_by(|a, b| natural_cmp(a, b));
-        assert_eq!(t, vec!["Çalışma2", "çalışma10", "Dosya1", "dosya2", "dosya10"]);
-        assert_eq!(natural_cmp("x99999999999999999999999", "x100000000000000000000000"), Ordering::Less);
+        assert_eq!(
+            t,
+            vec!["Çalışma2", "çalışma10", "Dosya1", "dosya2", "dosya10"]
+        );
+        assert_eq!(
+            natural_cmp("x99999999999999999999999", "x100000000000000000000000"),
+            Ordering::Less
+        );
         // Turkish letters next to their base letter, not after z
-        let mut tr = vec!["Zebra", "Çanta", "Dosya", "Ceket", "Şeker", "Su", "Tuz", "Ödev", "Ov", "Üzüm", "Uçak", "Vazo", "ılık", "iki", "hava", "ğ", "h"];
+        let mut tr = vec![
+            "Zebra", "Çanta", "Dosya", "Ceket", "Şeker", "Su", "Tuz", "Ödev", "Ov", "Üzüm", "Uçak",
+            "Vazo", "ılık", "iki", "hava", "ğ", "h",
+        ];
         tr.sort_by(|a, b| natural_cmp(a, b));
-        assert_eq!(tr, vec!["Ceket", "Çanta", "Dosya", "ğ", "h", "hava", "ılık", "iki", "Ov", "Ödev", "Su", "Şeker", "Tuz", "Uçak", "Üzüm", "Vazo", "Zebra"]);
+        assert_eq!(
+            tr,
+            vec![
+                "Ceket", "Çanta", "Dosya", "ğ", "h", "hava", "ılık", "iki", "Ov", "Ödev", "Su",
+                "Şeker", "Tuz", "Uçak", "Üzüm", "Vazo", "Zebra"
+            ]
+        );
         // Turkish case rules only when enabled
         // (explicit flag: tests must not flip the global while others run in parallel)
         // Turkish words get Turkish rules, English-looking words standard ones
         assert_eq!(upper_with("işlem ılık windows", true), "İŞLEM ILIK WINDOWS");
-        assert_eq!(lower_with("İZMİR WINDOWS README", true), "izmir windows readme");
+        assert_eq!(
+            lower_with("İZMİR WINDOWS README", true),
+            "izmir windows readme"
+        );
         assert_eq!(upper_with("istanbul", false), "ISTANBUL");
         assert_eq!(title_with("şİMDİ readME", true), "Şimdi Readme");
         // consistent total order between the ASCII fast path and the general path
-        let words = ["a", "B", "_x", "ç", "c", "I", "ı", "i", "İ", "z", "10", "9", "~", "é", "e"];
+        let words = [
+            "a", "B", "_x", "ç", "c", "I", "ı", "i", "İ", "z", "10", "9", "~", "é", "e",
+        ];
         for x in words {
             for y in words {
                 assert_eq!(natural_cmp(x, y), natural_cmp(y, x).reverse(), "{x} {y}");
@@ -660,21 +751,49 @@ mod tests {
             panic!("an ASCII name must not ask the collation")
         }
         assert_eq!(natural_cmp_with(never, "file2", "file10"), Ordering::Less);
-        assert_eq!(natural_cmp_with(never, "_test.txt", "1_test.txt"), Ordering::Less);
+        assert_eq!(
+            natural_cmp_with(never, "_test.txt", "1_test.txt"),
+            Ordering::Less
+        );
         // in a name that mixes the two, only the pairs the weights cannot place are handed over:
         // a character they place is never compared by the collation, even against one they cannot
         fn placed(_: char, _: char) -> Ordering {
             panic!("a character the weights place must not ask the collation")
         }
-        assert_eq!(natural_cmp_with(placed, "苹.txt", "a.txt"), Ordering::Greater);
-        assert_eq!(natural_cmp_with(placed, "苹.txt", "1.txt"), Ordering::Greater);
+        assert_eq!(
+            natural_cmp_with(placed, "苹.txt", "a.txt"),
+            Ordering::Greater
+        );
+        assert_eq!(
+            natural_cmp_with(placed, "苹.txt", "1.txt"),
+            Ordering::Greater
+        );
     }
 
     #[test]
     fn signs_stand_before_digits_and_digits_before_letters() {
-        let mut v = vec!["2_test.txt", "a.txt", "1_test.txt", "_test.txt", "~x", "[x]", "9"];
+        let mut v = vec![
+            "2_test.txt",
+            "a.txt",
+            "1_test.txt",
+            "_test.txt",
+            "~x",
+            "[x]",
+            "9",
+        ];
         v.sort_by(|a, b| natural_cmp(a, b));
-        assert_eq!(v, vec!["[x]", "_test.txt", "~x", "1_test.txt", "2_test.txt", "9", "a.txt"]);
+        assert_eq!(
+            v,
+            vec![
+                "[x]",
+                "_test.txt",
+                "~x",
+                "1_test.txt",
+                "2_test.txt",
+                "9",
+                "a.txt"
+            ]
+        );
         // the same with a letter that takes the other path
         let mut t = vec!["1_ç", "_ç", "ç"];
         t.sort_by(|a, b| natural_cmp(a, b));
@@ -690,7 +809,9 @@ mod tests {
     fn order(spec: &SortSpec, then: &SortThen, es: &[Entry]) -> Vec<String> {
         let mut idx: Vec<u32> = (0..es.len() as u32).collect();
         spec.sort_indices_then(then, es, &mut idx);
-        idx.iter().map(|&i| es[i as usize].name.to_string()).collect()
+        idx.iter()
+            .map(|&i| es[i as usize].name.to_string())
+            .collect()
     }
 
     /// The chain after a sort by size (what most of these tests sort by).
@@ -707,13 +828,28 @@ mod tests {
             e("d.txt", EntryKind::File, 1, 1),
         ];
         // by size, then by name
-        let spec = SortSpec { key: SortKey::Size, ..SortSpec::default() };
-        assert_eq!(order(&spec, &then_of(&[(SortKey::Name, SortDir::Asc)]), &es), ["d.txt", "b.txt", "c.txt", "a.txt"]);
+        let spec = SortSpec {
+            key: SortKey::Size,
+            ..SortSpec::default()
+        };
+        assert_eq!(
+            order(&spec, &then_of(&[(SortKey::Name, SortDir::Asc)]), &es),
+            ["d.txt", "b.txt", "c.txt", "a.txt"]
+        );
         // the second key has its own direction
-        assert_eq!(order(&spec, &then_of(&[(SortKey::Name, SortDir::Desc)]), &es), ["d.txt", "c.txt", "b.txt", "a.txt"]);
+        assert_eq!(
+            order(&spec, &then_of(&[(SortKey::Name, SortDir::Desc)]), &es),
+            ["d.txt", "c.txt", "b.txt", "a.txt"]
+        );
         // the first key's direction does not touch the second
-        let desc = SortSpec { dir: SortDir::Desc, ..spec };
-        assert_eq!(order(&desc, &then_of(&[(SortKey::Name, SortDir::Asc)]), &es), ["a.txt", "b.txt", "c.txt", "d.txt"]);
+        let desc = SortSpec {
+            dir: SortDir::Desc,
+            ..spec
+        };
+        assert_eq!(
+            order(&desc, &then_of(&[(SortKey::Name, SortDir::Asc)]), &es),
+            ["a.txt", "b.txt", "c.txt", "d.txt"]
+        );
     }
 
     #[test]
@@ -725,21 +861,54 @@ mod tests {
             e("c.png", EntryKind::File, 30, 9),
             e("d.doc", EntryKind::File, 1, 1),
         ];
-        let spec = SortSpec { key: SortKey::Type, ..SortSpec::default() };
-        let then = SortThen::from_list(SortKey::Type, &[(SortKey::Size, SortDir::Desc), (SortKey::Modified, SortDir::Asc)]);
+        let spec = SortSpec {
+            key: SortKey::Type,
+            ..SortSpec::default()
+        };
+        let then = SortThen::from_list(
+            SortKey::Type,
+            &[
+                (SortKey::Size, SortDir::Desc),
+                (SortKey::Modified, SortDir::Asc),
+            ],
+        );
         assert_eq!(then.len(), 2);
-        assert_eq!(order(&spec, &then, &es), ["d.doc", "c.png", "b.png", "a.png"]);
+        assert_eq!(
+            order(&spec, &then, &es),
+            ["d.doc", "c.png", "b.png", "a.png"]
+        );
         // flip the third key
-        let then = SortThen::from_list(SortKey::Type, &[(SortKey::Size, SortDir::Desc), (SortKey::Modified, SortDir::Desc)]);
-        assert_eq!(order(&spec, &then, &es), ["d.doc", "c.png", "a.png", "b.png"]);
+        let then = SortThen::from_list(
+            SortKey::Type,
+            &[
+                (SortKey::Size, SortDir::Desc),
+                (SortKey::Modified, SortDir::Desc),
+            ],
+        );
+        assert_eq!(
+            order(&spec, &then, &es),
+            ["d.doc", "c.png", "a.png", "b.png"]
+        );
         es.reverse();
-        assert_eq!(order(&spec, &then, &es), ["d.doc", "c.png", "a.png", "b.png"], "the input order does not matter");
+        assert_eq!(
+            order(&spec, &then, &es),
+            ["d.doc", "c.png", "a.png", "b.png"],
+            "the input order does not matter"
+        );
     }
 
     #[test]
     fn entries_equal_in_every_key_are_ordered_by_name_each_time() {
-        let es = vec![e("b", EntryKind::File, 1, 1), e("a", EntryKind::File, 1, 1), e("c", EntryKind::File, 1, 1)];
-        let spec = SortSpec { key: SortKey::Size, dir: SortDir::Desc, ..SortSpec::default() };
+        let es = vec![
+            e("b", EntryKind::File, 1, 1),
+            e("a", EntryKind::File, 1, 1),
+            e("c", EntryKind::File, 1, 1),
+        ];
+        let spec = SortSpec {
+            key: SortKey::Size,
+            dir: SortDir::Desc,
+            ..SortSpec::default()
+        };
         let then = then_of(&[(SortKey::Modified, SortDir::Desc)]);
         assert_eq!(order(&spec, &then, &es), ["a", "b", "c"]);
         let mut rev = es.clone();
@@ -755,22 +924,53 @@ mod tests {
             e("adir", EntryKind::Dir, 0, 2),
             e("small.bin", EntryKind::File, 100, 1),
         ];
-        let spec = SortSpec { key: SortKey::Size, dir: SortDir::Desc, ..SortSpec::default() };
-        let then = then_of(&[(SortKey::Modified, SortDir::Desc), (SortKey::Name, SortDir::Desc)]);
+        let spec = SortSpec {
+            key: SortKey::Size,
+            dir: SortDir::Desc,
+            ..SortSpec::default()
+        };
+        let then = then_of(&[
+            (SortKey::Modified, SortDir::Desc),
+            (SortKey::Name, SortDir::Desc),
+        ]);
         // folders by the keys (equal size, newer first), then the files (equal size and date: name, descending)
-        assert_eq!(order(&spec, &then, &es), ["adir", "zdir", "small.bin", "big.bin"]);
+        assert_eq!(
+            order(&spec, &then, &es),
+            ["adir", "zdir", "small.bin", "big.bin"]
+        );
         // files first puts them above, the keys still order each group
-        let files = SortSpec { dirs_first: false, files_first: true, ..spec };
-        assert_eq!(order(&files, &then, &es), ["small.bin", "big.bin", "adir", "zdir"]);
+        let files = SortSpec {
+            dirs_first: false,
+            files_first: true,
+            ..spec
+        };
+        assert_eq!(
+            order(&files, &then, &es),
+            ["small.bin", "big.bin", "adir", "zdir"]
+        );
         // mixed: the keys alone (the files are bigger, so they lead)
-        let mixed = SortSpec { dirs_first: false, ..spec };
-        assert_eq!(order(&mixed, &then, &es), ["small.bin", "big.bin", "adir", "zdir"]);
+        let mixed = SortSpec {
+            dirs_first: false,
+            ..spec
+        };
+        assert_eq!(
+            order(&mixed, &then, &es),
+            ["small.bin", "big.bin", "adir", "zdir"]
+        );
     }
 
     #[test]
     fn an_empty_chain_sorts_as_the_single_key_does() {
-        let es = vec![e("z", EntryKind::File, 3, 1), e("a", EntryKind::File, 3, 1), e("m", EntryKind::File, 1, 1)];
-        let spec = SortSpec { key: SortKey::Size, dir: SortDir::Desc, ..SortSpec::default() };
+        let es = vec![
+            e("z", EntryKind::File, 3, 1),
+            e("a", EntryKind::File, 3, 1),
+            e("m", EntryKind::File, 1, 1),
+        ];
+        let spec = SortSpec {
+            key: SortKey::Size,
+            dir: SortDir::Desc,
+            ..SortSpec::default()
+        };
         let mut one: Vec<u32> = (0..3).collect();
         spec.sort_indices(&es, &mut one);
         let mut chain: Vec<u32> = (0..3).collect();
@@ -789,11 +989,20 @@ mod tests {
         assert_eq!(s.place_of(&t, SortKey::Size), Some((1, SortDir::Desc)));
         assert_eq!(s.place_of(&t, SortKey::Type), None);
         let (s, t) = s.shift_toggled(t, SortKey::Type);
-        assert_eq!(t.to_list(), vec![(SortKey::Size, SortDir::Desc), (SortKey::Type, SortDir::Asc)]);
+        assert_eq!(
+            t.to_list(),
+            vec![
+                (SortKey::Size, SortDir::Desc),
+                (SortKey::Type, SortDir::Asc)
+            ]
+        );
         assert_eq!(s.place_of(&t, SortKey::Type), Some((2, SortDir::Asc)));
         // a key in the list flips; so does the first one, the others stay
         let (s, t) = s.shift_toggled(t, SortKey::Size);
-        assert_eq!(t.to_list(), vec![(SortKey::Size, SortDir::Asc), (SortKey::Type, SortDir::Asc)]);
+        assert_eq!(
+            t.to_list(),
+            vec![(SortKey::Size, SortDir::Asc), (SortKey::Type, SortDir::Asc)]
+        );
         let (s, t) = s.shift_toggled(t, SortKey::Name);
         assert_eq!(s.dir, SortDir::Desc);
         assert_eq!(t.len(), 2);
@@ -814,16 +1023,23 @@ mod tests {
     #[test]
     fn a_saved_chain_is_cleaned_when_read() {
         let list = [
-            (SortKey::Name, SortDir::Desc),  // the first key itself
-            (SortKey::Tag, SortDir::Asc),    // needs ranks
+            (SortKey::Name, SortDir::Desc), // the first key itself
+            (SortKey::Tag, SortDir::Asc),   // needs ranks
             (SortKey::Size, SortDir::Desc),
-            (SortKey::Size, SortDir::Asc),   // a repeat
+            (SortKey::Size, SortDir::Asc), // a repeat
             (SortKey::Type, SortDir::Asc),
             (SortKey::Modified, SortDir::Asc),
             (SortKey::Created, SortDir::Asc), // past the limit
         ];
         let t = SortThen::from_list(SortKey::Name, &list);
-        assert_eq!(t.to_list(), vec![(SortKey::Size, SortDir::Desc), (SortKey::Type, SortDir::Asc), (SortKey::Modified, SortDir::Asc)]);
+        assert_eq!(
+            t.to_list(),
+            vec![
+                (SortKey::Size, SortDir::Desc),
+                (SortKey::Type, SortDir::Asc),
+                (SortKey::Modified, SortDir::Asc)
+            ]
+        );
         // an old file has no chain: it reads as none
         assert!(SortThen::default().is_empty());
     }
@@ -851,17 +1067,34 @@ mod tests {
     #[test]
     fn an_apostrophe_keeps_its_word_together_in_title_case() {
         assert_eq!(title_with("Life's", true), "Life's");
-        assert_eq!(title_with("Life’s", true), "Life’s", "the curly apostrophe too");
-        assert_eq!(title_with("don't we're I'll they've he'd I'm", true), "Don't We're I'll They've He'd I'm");
+        assert_eq!(
+            title_with("Life’s", true),
+            "Life’s",
+            "the curly apostrophe too"
+        );
+        assert_eq!(
+            title_with("don't we're I'll they've he'd I'm", true),
+            "Don't We're I'll They've He'd I'm"
+        );
         assert_eq!(title_with("O'Brien D'Angelo", true), "O'Brien D'Angelo");
     }
 
     /// Issue 1919, the endings the list above does not name yet: "ma'am" is not "Ma'Am".
     #[test]
     fn a_short_ending_after_an_apostrophe_stays_lowercase() {
-        assert_eq!(title_with("ma'am hawai'i rock'n'roll", true), "Ma'am Hawai'i Rock'n'Roll");
-        assert_eq!(title_with("MA'AM HAWAI'I", true), "Ma'am Hawai'i", "any case of the source");
+        assert_eq!(
+            title_with("ma'am hawai'i rock'n'roll", true),
+            "Ma'am Hawai'i Rock'n'Roll"
+        );
+        assert_eq!(
+            title_with("MA'AM HAWAI'I", true),
+            "Ma'am Hawai'i",
+            "any case of the source"
+        );
         // a name is still capitalized
-        assert_eq!(title_with("d'angelo o'brien l'oreal", true), "D'Angelo O'Brien L'Oreal");
+        assert_eq!(
+            title_with("d'angelo o'brien l'oreal", true),
+            "D'Angelo O'Brien L'Oreal"
+        );
     }
 }

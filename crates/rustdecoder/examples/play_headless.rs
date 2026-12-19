@@ -18,8 +18,18 @@ fn main() {
         eprintln!("usage: play_headless <clip> [seconds] [out_w out_h] [--from secs]");
         std::process::exit(2);
     };
-    let from: f64 = args.iter().position(|a| a == "--from").and_then(|i| args.get(i + 1)).and_then(|s| s.parse().ok()).unwrap_or(0.0);
-    let nums: Vec<f64> = args.iter().skip(1).take_while(|a| *a != "--from").filter_map(|s| s.parse().ok()).collect();
+    let from: f64 = args
+        .iter()
+        .position(|a| a == "--from")
+        .and_then(|i| args.get(i + 1))
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(0.0);
+    let nums: Vec<f64> = args
+        .iter()
+        .skip(1)
+        .take_while(|a| *a != "--from")
+        .filter_map(|s| s.parse().ok())
+        .collect();
     let seconds = nums.first().copied().unwrap_or(5.0);
 
     let mut pl = Player::open(std::path::Path::new(path), 6).expect("open");
@@ -31,11 +41,18 @@ fn main() {
         _ => (1920, 1080),
     };
     let (ow, oh) = fit(vw, vh, bw, bh);
-    println!("{}x{} {}-bit coded, rotation {}, {:.2} fps, shown {vw}x{vh} -> output {ow}x{oh}", info.width, info.height, info.bit_depth, info.rotation, info.frame_rate);
+    println!(
+        "{}x{} {}-bit coded, rotation {}, {:.2} fps, shown {vw}x{vh} -> output {ow}x{oh}",
+        info.width, info.height, info.bit_depth, info.rotation, info.frame_rate
+    );
     let mut conv = Converter::new(pl.device(), pl.context()).expect("converter");
     let colour = Colorimetry::from_vui(&info.vui, info.width, info.height);
     println!("colour: {colour:?}");
-    let params = Params { colour, rotation: info.rotation, flip: false };
+    let params = Params {
+        colour,
+        rotation: info.rotation,
+        flip: false,
+    };
     let target = conv.create_target(ow, oh).expect("target");
 
     let (start, end) = pl.range();
@@ -60,7 +77,8 @@ fn main() {
         {
             last_serial = f.serial;
             let t = Instant::now();
-            conv.convert(&f.source(), &params, &target).expect("convert");
+            conv.convert(&f.source(), &params, &target)
+                .expect("convert");
             cpu_convert += t.elapsed();
             converts += 1;
             worst_gap = worst_gap.max(last_new.elapsed().as_secs_f64());
@@ -78,10 +96,23 @@ fn main() {
         }
     }
     let (gpu_ms, n) = conv.gpu_time();
-    println!("played {wall:.2} s of movie time from {begin:.2} s: {converts} frames converted ({:.1} fps), {polls} polls", converts as f64 / wall);
-    println!("shown {}, dropped {}, late {}, decoded {} (ring {}, most slots in use {})", st.shown, st.dropped, st.late, st.decoded, st.ring, st.max_in_flight);
-    println!("longest wait between two new frames {:.1} ms (frame time {:.1} ms)", worst_gap * 1000.0, 1000.0 / info.frame_rate.max(1.0));
-    println!("convert: GPU {gpu_ms:.3} ms per frame ({n} measured), CPU to record the commands {:.3} ms", cpu_convert.as_secs_f64() * 1000.0 / converts.max(1) as f64);
+    println!(
+        "played {wall:.2} s of movie time from {begin:.2} s: {converts} frames converted ({:.1} fps), {polls} polls",
+        converts as f64 / wall
+    );
+    println!(
+        "shown {}, dropped {}, late {}, decoded {} (ring {}, most slots in use {})",
+        st.shown, st.dropped, st.late, st.decoded, st.ring, st.max_in_flight
+    );
+    println!(
+        "longest wait between two new frames {:.1} ms (frame time {:.1} ms)",
+        worst_gap * 1000.0,
+        1000.0 / info.frame_rate.max(1.0)
+    );
+    println!(
+        "convert: GPU {gpu_ms:.3} ms per frame ({n} measured), CPU to record the commands {:.3} ms",
+        cpu_convert.as_secs_f64() * 1000.0 / converts.max(1) as f64
+    );
     if let Some(e) = pl.error() {
         println!("decoder stopped: {e}");
     }

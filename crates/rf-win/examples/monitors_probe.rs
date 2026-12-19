@@ -30,19 +30,43 @@ fn main() {
         );
     }
 
-    println!("secondary docks wanted: switch on {}, switch off {}", monitors::wanted(true, &displays).len(), monitors::wanted(false, &displays).len());
+    println!(
+        "secondary docks wanted: switch on {}, switch off {}",
+        monitors::wanted(true, &displays).len(),
+        monitors::wanted(false, &displays).len()
+    );
     let have: Vec<(String, rf_win::dock::MonitorInfo)> = Vec::new();
-    println!("changes from no secondary docks, switch on: {:?}", monitors::reconcile(&have, &displays, true).iter().map(|c| format!("{c:?}")).collect::<Vec<_>>());
+    println!(
+        "changes from no secondary docks, switch on: {:?}",
+        monitors::reconcile(&have, &displays, true)
+            .iter()
+            .map(|c| format!("{c:?}"))
+            .collect::<Vec<_>>()
+    );
 
     // the widths plan.rs gives, dock units: a secondary left island with the field is 8 + 32 + 8 + 220 + 8, the button 8 + 32 + 8 + 32 + 8;
     // the right island with the bell is 8 + clock (7 x 10 + 8) + 4 + 32 + 8; the middle one is eleven icons here (a made-up but typical dock)
     let middle = rf_win::dock::layout::middle_width(&[44.0; 11], 1);
     for d in displays.iter().filter(|d| !d.primary) {
         let unit = d.info.scale().max(0.5);
-        let w = Wants { area: d.info.work.width() as f32 / unit, left_field: 276.0, left_button: 88.0, right_with_bell: 134.0, middle };
-        println!("  {} holds {:?} at {:.0} units wide (a made-up middle island of {middle:.0})", d.name, monitors::content(false, &w), w.area);
+        let w = Wants {
+            area: d.info.work.width() as f32 / unit,
+            left_field: 276.0,
+            left_button: 88.0,
+            right_with_bell: 134.0,
+            middle,
+        };
+        println!(
+            "  {} holds {:?} at {:.0} units wide (a made-up middle island of {middle:.0})",
+            d.name,
+            monitors::content(false, &w),
+            w.area
+        );
         let narrow = Wants { area: 640.0, ..w };
-        println!("  ... and at 640 units: {:?}", monitors::content(false, &narrow));
+        println!(
+            "  ... and at 640 units: {:?}",
+            monitors::content(false, &narrow)
+        );
     }
 
     // the windows: counts only
@@ -50,15 +74,34 @@ fn main() {
     let tasks = rf_win::tasklist::tasks();
     let listed_us = t1.elapsed().as_micros();
     let t2 = std::time::Instant::now();
-    let on: Vec<Option<isize>> = tasks.iter().map(|t| monitors::monitor_of_window(t.hwnd)).collect();
+    let on: Vec<Option<isize>> = tasks
+        .iter()
+        .map(|t| monitors::monitor_of_window(t.hwnd))
+        .collect();
     let asked_us = t2.elapsed().as_micros();
-    println!("{} task window(s) listed in {listed_us} us; the monitor of each asked in {asked_us} us in all ({} us each)", tasks.len(), asked_us / tasks.len().max(1) as u128);
-    println!("  with no monitor told: {}", on.iter().filter(|m| m.is_none()).count());
+    println!(
+        "{} task window(s) listed in {listed_us} us; the monitor of each asked in {asked_us} us in all ({} us each)",
+        tasks.len(),
+        asked_us / tasks.len().max(1) as u128
+    );
+    println!(
+        "  with no monitor told: {}",
+        on.iter().filter(|m| m.is_none()).count()
+    );
     let groups = rf_win::tasklist::grouped(tasks);
     for d in &displays {
         let there = on.iter().filter(|m| **m == Some(d.info.handle)).count();
         let apps_all = groups.len();
-        let apps_here = monitors::filter_groups(AppsWhere::WindowMonitor, d.info.handle, groups.clone(), |t| monitors::monitor_of_window(t.hwnd)).len();
-        println!("  {}: {there} window(s); apps shown: {apps_all} (every app everywhere), {apps_here} (where the window is)", d.name);
+        let apps_here = monitors::filter_groups(
+            AppsWhere::WindowMonitor,
+            d.info.handle,
+            groups.clone(),
+            |t| monitors::monitor_of_window(t.hwnd),
+        )
+        .len();
+        println!(
+            "  {}: {there} window(s); apps shown: {apps_all} (every app everywhere), {apps_here} (where the window is)",
+            d.name
+        );
     }
 }

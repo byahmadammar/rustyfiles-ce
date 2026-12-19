@@ -13,12 +13,18 @@
 use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
 use std::time::{Duration, Instant};
 
-use windows::UI::Notifications::Management::{UserNotificationListener, UserNotificationListenerAccessStatus};
+use windows::UI::Notifications::Management::{
+    UserNotificationListener, UserNotificationListenerAccessStatus,
+};
 use windows::UI::Notifications::{NotificationKinds, UserNotification};
 use windows::core::HSTRING;
 
 use super::hint::{db_stamp, log_notice, notifications_dir};
-use super::{Access, Fake, HintTimer, MAX_BODY, MAX_TITLE, PanelWait, REMOVE_ENV, RawAccess, RemoveWatch, Snapshot, Toast, access_of, fake_from_env, fake_toasts, now_unix, panel_wait, removal_enabled, take_turn, unix_from_ticks};
+use super::{
+    Access, Fake, HintTimer, MAX_BODY, MAX_TITLE, PanelWait, REMOVE_ENV, RawAccess, RemoveWatch,
+    Snapshot, Toast, access_of, fake_from_env, fake_toasts, now_unix, panel_wait, removal_enabled,
+    take_turn, unix_from_ticks,
+};
 use crate::sysstatus::{Subscription, init_mta};
 use crate::watch::DirWatch;
 
@@ -63,13 +69,20 @@ impl Watch {
 pub fn watch(poll: Duration, callback: impl Fn(&Snapshot) + Send + 'static) -> Watch {
     let (tx, rx) = channel::<Msg>();
     let fake = fake_from_env();
-    let dir = fake.is_none().then(|| notifications_dir().filter(|d| d.is_dir())).flatten();
+    let dir = fake
+        .is_none()
+        .then(|| notifications_dir().filter(|d| d.is_dir()))
+        .flatten();
     let hint_tx = tx.clone();
     let dir_watch = dir.as_ref().and_then(|d| {
         crate::watch::watch_dir(d, Duration::from_millis(300), move || {
             let _ = hint_tx.send(Msg::Hint(Instant::now()));
         })
-        .map_err(|e| log::debug!("notifications (panel): the folder cannot be watched ({e}); falling back to polling"))
+        .map_err(|e| {
+            log::debug!(
+                "notifications (panel): the folder cannot be watched ({e}); falling back to polling"
+            )
+        })
         .ok()
     });
     let hinted = dir_watch.is_some();
@@ -202,7 +215,11 @@ pub fn watch(poll: Duration, callback: impl Fn(&Snapshot) + Send + 'static) -> W
 /// The made-up reading of `RUSTYFILES_TOASTS_FAKE`.
 fn fake_snapshot(f: Fake, list: &[Toast]) -> Snapshot {
     match f {
-        Fake::Many | Fake::Arriving => Snapshot { access: Access::Granted, toasts: list.to_vec(), remove_refused: false },
+        Fake::Many | Fake::Arriving => Snapshot {
+            access: Access::Granted,
+            toasts: list.to_vec(),
+            remove_refused: false,
+        },
         Fake::Empty => Snapshot::empty(Access::Granted),
         Fake::Denied => Snapshot::empty(Access::Denied),
         Fake::NotAsked => Snapshot::empty(Access::NotAsked),
@@ -222,25 +239,46 @@ fn raw_access(l: &UserNotificationListener) -> RawAccess {
 /// One reading of the list. Blocks for the few milliseconds the call takes (this thread is not the UI's). `None` when the list could
 /// not be had this time although access is granted (a passing error of Windows' notification service): that is not an empty list.
 fn read(listener: Option<&UserNotificationListener>) -> Option<Snapshot> {
-    let Some(l) = listener else { return Some(Snapshot::empty(Access::Unavailable)) };
+    let Some(l) = listener else {
+        return Some(Snapshot::empty(Access::Unavailable));
+    };
     let access = access_of(raw_access(l));
     if !access.may_read() {
         return Some(Snapshot::empty(access));
     }
-    let list = l.GetNotificationsAsync(NotificationKinds::Toast).ok().and_then(|op| op.join().ok())?;
+    let list = l
+        .GetNotificationsAsync(NotificationKinds::Toast)
+        .ok()
+        .and_then(|op| op.join().ok())?;
     let n = list.Size().unwrap_or(0);
-    let toasts = (0..n).filter_map(|i| list.GetAt(i).ok()).filter_map(|item| read_toast(&item)).collect();
-    Some(Snapshot { access, toasts, remove_refused: false })
+    let toasts = (0..n)
+        .filter_map(|i| list.GetAt(i).ok())
+        .filter_map(|item| read_toast(&item))
+        .collect();
+    Some(Snapshot {
+        access,
+        toasts,
+        remove_refused: false,
+    })
 }
 
 fn read_toast(n: &UserNotification) -> Option<Toast> {
     let id = n.Id().ok()?;
     // (0 = Windows did not say; the panel shows no age for it)
-    let created = n.CreationTime().map(|t| unix_from_ticks(t.UniversalTime)).unwrap_or(0).max(0);
+    let created = n
+        .CreationTime()
+        .map(|t| unix_from_ticks(t.UniversalTime))
+        .unwrap_or(0)
+        .max(0);
     let (app_id, mut app) = match n.AppInfo() {
         Ok(info) => (
-            info.AppUserModelId().map(|s| s.to_string()).unwrap_or_default(),
-            info.DisplayInfo().and_then(|d| d.DisplayName()).map(|s| s.to_string()).unwrap_or_default(),
+            info.AppUserModelId()
+                .map(|s| s.to_string())
+                .unwrap_or_default(),
+            info.DisplayInfo()
+                .and_then(|d| d.DisplayName())
+                .map(|s| s.to_string())
+                .unwrap_or_default(),
         ),
         Err(_) => (String::new(), String::new()),
     };
@@ -254,14 +292,25 @@ fn read_toast(n: &UserNotification) -> Option<Toast> {
         .and_then(|b| b.GetTextElements())
         .map(|elements| {
             let count = elements.Size().unwrap_or(0);
-            (0..count).filter_map(|i| elements.GetAt(i).ok()).filter_map(|t| t.Text().ok()).map(|s| s.to_string()).collect()
+            (0..count)
+                .filter_map(|i| elements.GetAt(i).ok())
+                .filter_map(|t| t.Text().ok())
+                .map(|s| s.to_string())
+                .collect()
         })
         .unwrap_or_default();
     // the first text of a toast is its title, the rest is the body
     let mut it = texts.into_iter();
     let title = cut(it.next().unwrap_or_default().trim(), MAX_TITLE);
     let body = cut(&it.collect::<Vec<_>>().join("\n"), MAX_BODY);
-    Some(Toast { id, app_id, app, title, body, created })
+    Some(Toast {
+        id,
+        app_id,
+        app,
+        title,
+        body,
+        created,
+    })
 }
 
 fn cut(s: &str, max: usize) -> String {
@@ -281,6 +330,10 @@ pub fn count_now() -> Option<(Access, usize)> {
     if !access.may_read() {
         return Some((access, 0));
     }
-    let list = l.GetNotificationsAsync(NotificationKinds::Toast).ok()?.join().ok()?;
+    let list = l
+        .GetNotificationsAsync(NotificationKinds::Toast)
+        .ok()?
+        .join()
+        .ok()?;
     Some((access, list.Size().ok()? as usize))
 }

@@ -6,17 +6,26 @@ pub enum Location {
     Home,
     Path(PathBuf),
     RecycleBin,
-    Search { root: PathBuf, query: String },
+    Search {
+        root: PathBuf,
+        query: String,
+    },
     Settings,
     /// All files carrying a tag (see `tags::TagStore`).
     Tag(u32),
     /// A Windows library (`.library-ms`), shown as the merged contents of its folders.
-    Library { file: PathBuf, name: String },
+    Library {
+        file: PathBuf,
+        name: String,
+    },
     /// A folder of the shell namespace without a file-system path (an MTP phone under This PC,
     /// Phone Link's mobile devices, Network…). `parsing` is the desktop-absolute parsing name
     /// the shell takes back; `name` is what it shows (may be empty: then the last part of
     /// `parsing` stands in until the shell has been asked).
-    Shell { parsing: String, name: String },
+    Shell {
+        parsing: String,
+        name: String,
+    },
     /// Where the space goes under a folder or drive (the disk usage view).
     DiskUsage(PathBuf),
     /// HyperDownload's page: what is downloading and what was downloaded.
@@ -25,20 +34,29 @@ pub enum Location {
 
 impl Location {
     pub fn this_pc() -> Self {
-        Self::Shell { parsing: THIS_PC_PARSING.into(), name: String::new() }
+        Self::Shell {
+            parsing: THIS_PC_PARSING.into(),
+            name: String::new(),
+        }
     }
 
     pub fn from_shell_name(s: &str) -> Option<Location> {
         if let Some(search) = Location::from_search_ms(s) {
             return Some(search);
         }
-        let s = s.trim().trim_matches('"').trim_end_matches('\\').to_ascii_lowercase();
+        let s = s
+            .trim()
+            .trim_matches('"')
+            .trim_end_matches('\\')
+            .to_ascii_lowercase();
         match s.as_str() {
-            THIS_PC_PARSING | "shell:mycomputerfolder" | "shell:::{20d04fe0-3aea-1069-a2d8-08002b30309d}" => Some(Self::this_pc()),
+            THIS_PC_PARSING
+            | "shell:mycomputerfolder"
+            | "shell:::{20d04fe0-3aea-1069-a2d8-08002b30309d}" => Some(Self::this_pc()),
             HOME_SHELL_PARSING | "::{679f85cb-0220-4080-b29b-5540cc05aab6}" => Some(Self::Home),
-            "::{645ff040-5081-101b-9f08-00aa002f954e}" | "shell:recyclebinfolder" | "shell:::{645ff040-5081-101b-9f08-00aa002f954e}" => {
-                Some(Location::RecycleBin)
-            }
+            "::{645ff040-5081-101b-9f08-00aa002f954e}"
+            | "shell:recyclebinfolder"
+            | "shell:::{645ff040-5081-101b-9f08-00aa002f954e}" => Some(Location::RecycleBin),
             // (HyperDownload's page, as a saved session names it)
             "rustyfiles:downloads" => Some(Location::Downloads),
             _ => None,
@@ -51,7 +69,10 @@ impl Location {
     /// location.
     pub fn from_search_ms(s: &str) -> Option<Location> {
         let s = s.trim().trim_matches('"');
-        let rest = s.get(..10).filter(|p| p.eq_ignore_ascii_case("search-ms:")).map(|_| &s[10..])?;
+        let rest = s
+            .get(..10)
+            .filter(|p| p.eq_ignore_ascii_case("search-ms:"))
+            .map(|_| &s[10..])?;
         let (mut query, mut root) = (None, None);
         for part in rest.split('&') {
             let (k, v) = part.split_once('=').unwrap_or((part, ""));
@@ -59,7 +80,11 @@ impl Location {
             match k.to_ascii_lowercase().as_str() {
                 "query" => query = Some(v),
                 "crumb" if root.is_none() => {
-                    if let Some(loc) = v.get(..9).filter(|p| p.eq_ignore_ascii_case("location:")).map(|_| &v[9..]) {
+                    if let Some(loc) = v
+                        .get(..9)
+                        .filter(|p| p.eq_ignore_ascii_case("location:"))
+                        .map(|_| &v[9..])
+                    {
                         root = Some(PathBuf::from(percent_decode(loc)));
                     }
                 }
@@ -67,14 +92,20 @@ impl Location {
             }
         }
         let query = query.filter(|q| !q.trim().is_empty())?;
-        Some(Location::Search { root: root?, query: query.trim().to_string() })
+        Some(Location::Search {
+            root: root?,
+            query: query.trim().to_string(),
+        })
     }
 
     /// The same place with its path tidied (see [`clean_path`]).
     pub fn cleaned(self) -> Location {
         match self {
             Location::Path(p) => Location::Path(clean_path(&p)),
-            Location::Search { root, query } => Location::Search { root: clean_path(&root), query },
+            Location::Search { root, query } => Location::Search {
+                root: clean_path(&root),
+                query,
+            },
             Location::DiskUsage(p) => Location::DiskUsage(clean_path(&p)),
             other => other,
         }
@@ -93,19 +124,27 @@ impl Location {
     pub fn parent(&self) -> Option<Location> {
         match self {
             // `\\server\share` → `\\server` (lists the server's shares)
-            Location::Path(p) if unc_share_root(p).is_some() => unc_share_root(p).map(Location::Path),
+            Location::Path(p) if unc_share_root(p).is_some() => {
+                unc_share_root(p).map(Location::Path)
+            }
             // the host of an FTP site is its top, however the site is opened (ftp, ftps, sftp)
             Location::Path(p) if is_site_root(p) => Some(Location::Home),
             Location::Path(p) => match p.parent() {
                 Some(par) if !par.as_os_str().is_empty() => Some(Location::Path(par.to_path_buf())),
-                _ if p.has_root() && matches!(p.components().next(), Some(std::path::Component::Prefix(prefix)) if matches!(prefix.kind(), std::path::Prefix::Disk(_) | std::path::Prefix::VerbatimDisk(_))) => Some(Self::this_pc()),
+                _ if p.has_root()
+                    && matches!(p.components().next(), Some(std::path::Component::Prefix(prefix)) if matches!(prefix.kind(), std::path::Prefix::Disk(_) | std::path::Prefix::VerbatimDisk(_))) =>
+                {
+                    Some(Self::this_pc())
+                }
                 _ => Some(Location::Home),
             },
             Location::Search { root, .. } => Some(Location::Path(root.clone())),
             Location::DiskUsage(p) => Some(Location::Path(p.clone())),
-            Location::RecycleBin | Location::Settings | Location::Tag(_) | Location::Library { .. } | Location::Downloads => {
-                Some(Location::Home)
-            }
+            Location::RecycleBin
+            | Location::Settings
+            | Location::Tag(_)
+            | Location::Library { .. }
+            | Location::Downloads => Some(Location::Home),
             Location::Shell { parsing, .. } => Some(shell_parent(parsing)),
             Location::Home => None,
         }
@@ -117,12 +156,22 @@ impl Location {
             Location::RecycleBin => "Geri Dönüşüm Kutusu".into(),
             Location::Settings => "Ayarlar".into(),
             Location::Tag(_) => "Etiket".into(),
-            Location::Search { query, .. } => crate::tr::tr("Arama: {query}").replace("{query}", query),
+            Location::Search { query, .. } => {
+                crate::tr::tr("Arama: {query}").replace("{query}", query)
+            }
             Location::Library { name, .. } => name.clone(),
-            Location::Shell { parsing, name } if name.is_empty() && parsing.eq_ignore_ascii_case(THIS_PC_PARSING) => "Bu bilgisayar".into(),
-            Location::Shell { parsing, name } if name.is_empty() => shell_last_segment(parsing).to_string(),
+            Location::Shell { parsing, name }
+                if name.is_empty() && parsing.eq_ignore_ascii_case(THIS_PC_PARSING) =>
+            {
+                "Bu bilgisayar".into()
+            }
+            Location::Shell { parsing, name } if name.is_empty() => {
+                shell_last_segment(parsing).to_string()
+            }
             Location::Shell { name, .. } => name.clone(),
-            Location::DiskUsage(p) => crate::tr::tr("Disk kullanımı — {name}").replace("{name}", &display_name(p)),
+            Location::DiskUsage(p) => {
+                crate::tr::tr("Disk kullanımı — {name}").replace("{name}", &display_name(p))
+            }
             Location::Downloads => "HyperDownload".into(),
             Location::Path(p) => display_name(p),
         }
@@ -161,7 +210,10 @@ pub fn shell_parent(parsing: &str) -> Location {
     if up.eq_ignore_ascii_case(THIS_PC_PARSING) {
         return Location::this_pc();
     }
-    Location::Shell { parsing: up.to_string(), name: String::new() }
+    Location::Shell {
+        parsing: up.to_string(),
+        name: String::new(),
+    }
 }
 
 /// Whether `p` is the host at the top of a file-transfer site: `ftp://host`, `ftps://host/`,
@@ -170,8 +222,13 @@ pub fn shell_parent(parsing: &str) -> Location {
 fn is_site_root(p: &Path) -> bool {
     let Some(s) = p.to_str() else { return false };
     let s = s.replace('\\', "/");
-    let Some((scheme, rest)) = s.split_once("://") else { return false };
-    if !matches!(scheme.to_ascii_lowercase().as_str(), "ftp" | "ftps" | "sftp") {
+    let Some((scheme, rest)) = s.split_once("://") else {
+        return false;
+    };
+    if !matches!(
+        scheme.to_ascii_lowercase().as_str(),
+        "ftp" | "ftps" | "sftp"
+    ) {
         return false;
     }
     !rest.is_empty() && !rest.trim_end_matches('/').contains('/')
@@ -189,7 +246,8 @@ fn unc_share_root(p: &Path) -> Option<PathBuf> {
     if server.eq_ignore_ascii_case("wsl$") || server.eq_ignore_ascii_case("wsl.localhost") {
         return None;
     }
-    (!server.is_empty() && !share.is_empty() && !share.contains('\\')).then(|| PathBuf::from(format!(r"\\{server}")))
+    (!server.is_empty() && !share.is_empty() && !share.contains('\\'))
+        .then(|| PathBuf::from(format!(r"\\{server}")))
 }
 
 /// A pinned folder's label: [`display_name`], except that a share root (`\\server\docker`) is called by its share's name, the
@@ -201,7 +259,8 @@ pub fn pin_name(p: &Path) -> String {
             return None;
         }
         let (server, share) = rest.split_once('\\')?;
-        (!server.is_empty() && !share.is_empty() && !share.contains('\\')).then(|| share.to_string())
+        (!server.is_empty() && !share.is_empty() && !share.contains('\\'))
+            .then(|| share.to_string())
     });
     share.unwrap_or_else(|| display_name(p))
 }
@@ -250,7 +309,11 @@ pub fn redact_credentials(s: &str) -> String {
 /// opened subfolder"). `None` when `to` is another place, or `from` has no name in it (a drive's root, a place that is no path).
 pub fn came_from(from: &Location, to: &Location) -> Option<String> {
     let (child, parent) = (from.path()?, to.path()?);
-    let spelled = |p: &std::path::Path| p.to_string_lossy().trim_end_matches(['\\', '/']).to_ascii_lowercase();
+    let spelled = |p: &std::path::Path| {
+        p.to_string_lossy()
+            .trim_end_matches(['\\', '/'])
+            .to_ascii_lowercase()
+    };
     if spelled(child.parent()?) != spelled(parent) {
         return None;
     }
@@ -262,9 +325,15 @@ pub fn came_from(from: &Location, to: &Location) -> Option<String> {
 /// is not above `from`.
 pub fn child_toward(from: &Location, to: &Location) -> Option<String> {
     let (from, to) = (from.path()?, to.path()?);
-    let spelled = |p: &std::path::Path| p.to_string_lossy().trim_end_matches(['\\', '/']).to_ascii_lowercase();
+    let spelled = |p: &std::path::Path| {
+        p.to_string_lossy()
+            .trim_end_matches(['\\', '/'])
+            .to_ascii_lowercase()
+    };
     let target = spelled(to);
-    from.ancestors().find(|a| a.parent().is_some_and(|p| spelled(p) == target)).and_then(|a| Some(a.file_name()?.to_string_lossy().into_owned()))
+    from.ancestors()
+        .find(|a| a.parent().is_some_and(|p| spelled(p) == target))
+        .and_then(|a| Some(a.file_name()?.to_string_lossy().into_owned()))
 }
 
 /// Browser-style back/forward history.
@@ -277,7 +346,11 @@ pub struct History {
 
 impl History {
     pub fn new(start: Location) -> Self {
-        Self { back: Vec::new(), current: start.cleaned(), forward: Vec::new() }
+        Self {
+            back: Vec::new(),
+            current: start.cleaned(),
+            forward: Vec::new(),
+        }
     }
     pub fn current(&self) -> &Location {
         &self.current
@@ -343,23 +416,48 @@ mod tests {
 
     #[test]
     fn desktop_icons_open_here() {
-        assert_eq!(Location::from_shell_name("::{20D04FE0-3AEA-1069-A2D8-08002B30309D}"), Some(Location::this_pc()));
-        assert_eq!(Location::from_shell_name("\"::{645FF040-5081-101B-9F08-00AA002F954E}\""), Some(Location::RecycleBin));
-        assert_eq!(Location::from_shell_name("shell:RecycleBinFolder"), Some(Location::RecycleBin));
-        assert_eq!(Location::from_shell_name("shell:MyComputerFolder"), Some(Location::this_pc()));
-        assert_eq!(Location::from_shell_name("::{679F85CB-0220-4080-B29B-5540CC05AAB6}"), Some(Location::Home));
+        assert_eq!(
+            Location::from_shell_name("::{20D04FE0-3AEA-1069-A2D8-08002B30309D}"),
+            Some(Location::this_pc())
+        );
+        assert_eq!(
+            Location::from_shell_name("\"::{645FF040-5081-101B-9F08-00AA002F954E}\""),
+            Some(Location::RecycleBin)
+        );
+        assert_eq!(
+            Location::from_shell_name("shell:RecycleBinFolder"),
+            Some(Location::RecycleBin)
+        );
+        assert_eq!(
+            Location::from_shell_name("shell:MyComputerFolder"),
+            Some(Location::this_pc())
+        );
+        assert_eq!(
+            Location::from_shell_name("::{679F85CB-0220-4080-B29B-5540CC05AAB6}"),
+            Some(Location::Home)
+        );
         // Control Panel etc. stay with Explorer
-        assert_eq!(Location::from_shell_name("::{26EE0668-A00A-44D7-9371-BEB064C98683}"), None);
+        assert_eq!(
+            Location::from_shell_name("::{26EE0668-A00A-44D7-9371-BEB064C98683}"),
+            None
+        );
         assert_eq!(Location::from_shell_name(r"C:\Windows"), None);
     }
 
     #[test]
     fn shell_locations_go_up_the_namespace() {
-        let sh = |p: &str| Location::Shell { parsing: p.into(), name: String::new() };
+        let sh = |p: &str| Location::Shell {
+            parsing: p.into(),
+            name: String::new(),
+        };
         let pc = "::{20D04FE0-3AEA-1069-A2D8-08002B30309D}";
         // a root of the namespace → Home
-        assert_eq!(sh("::{F02C1A0D-BE21-4350-88B0-7367FC96EF3C}").parent(), Some(Location::Home));
-        let dev = format!(r"{pc}\\?\usb#vid_04e8&pid_6860#abc#{{6ac27878-a6fa-4155-ba85-f98f491d4f33}}");
+        assert_eq!(
+            sh("::{F02C1A0D-BE21-4350-88B0-7367FC96EF3C}").parent(),
+            Some(Location::Home)
+        );
+        let dev =
+            format!(r"{pc}\\?\usb#vid_04e8&pid_6860#abc#{{6ac27878-a6fa-4155-ba85-f98f491d4f33}}");
         assert_eq!(sh(&dev).parent(), Some(Location::this_pc()));
         // storage and folders on it go up one level at a time
         let storage = format!(r"{dev}\SID-{{10001,,128}}");
@@ -372,7 +470,10 @@ mod tests {
 
     #[test]
     fn shell_titles() {
-        let l = |name: &str| Location::Shell { parsing: r"::{A}\Foo".into(), name: name.into() };
+        let l = |name: &str| Location::Shell {
+            parsing: r"::{A}\Foo".into(),
+            name: name.into(),
+        };
         assert_eq!(l("Internal storage").title(), "Internal storage");
         assert_eq!(l("").title(), "Foo");
         assert_eq!(l("x").path(), None);
@@ -380,11 +481,16 @@ mod tests {
     }
 
     #[test]
-
-    #[cfg_attr(not(windows), ignore = "Windows paths and APIs; a Unix test comes when the Mac port uses this")]
+    #[cfg_attr(
+        not(windows),
+        ignore = "Windows paths and APIs; a Unix test comes when the Mac port uses this"
+    )]
     fn non_ascii_paths_do_not_panic() {
         let up = |s: &str| Location::Path(PathBuf::from(s)).parent();
-        assert_eq!(up(r"C:\Öğrenci\x"), Some(Location::Path(PathBuf::from(r"C:\Öğrenci"))));
+        assert_eq!(
+            up(r"C:\Öğrenci\x"),
+            Some(Location::Path(PathBuf::from(r"C:\Öğrenci")))
+        );
         assert_eq!(up(r"C:\aaç"), Some(Location::Path(PathBuf::from(r"C:\"))));
         assert_eq!(up(r"\\wsl.localhost\Ubuntu"), Some(Location::Home));
         assert_eq!(up("ftp://host"), Some(Location::Home));
@@ -394,11 +500,26 @@ mod tests {
     fn url_site_roots_go_home() {
         let up = |s: &str| Location::Path(PathBuf::from(s)).parent();
         // FTP sites are opened by more than one scheme: FTP, its TLS form, and SFTP.
-        for root in ["ftp://host", "ftps://host/", "sftp://user@host:22", "SFTP://HOST"] {
-            assert_eq!(up(root), Some(Location::Home), "{root} is the top of a site");
+        for root in [
+            "ftp://host",
+            "ftps://host/",
+            "sftp://user@host:22",
+            "SFTP://HOST",
+        ] {
+            assert_eq!(
+                up(root),
+                Some(Location::Home),
+                "{root} is the top of a site"
+            );
         }
-        assert_eq!(up("ftps://host/dir"), Some(Location::Path(PathBuf::from("ftps://host"))));
-        assert_eq!(up("sftp://host/a/b"), Some(Location::Path(PathBuf::from("sftp://host/a"))));
+        assert_eq!(
+            up("ftps://host/dir"),
+            Some(Location::Path(PathBuf::from("ftps://host")))
+        );
+        assert_eq!(
+            up("sftp://host/a/b"),
+            Some(Location::Path(PathBuf::from("sftp://host/a")))
+        );
     }
 
     #[test]
@@ -410,13 +531,24 @@ mod tests {
     }
 
     #[test]
-
-    #[cfg_attr(not(windows), ignore = "Windows paths and APIs; a Unix test comes when the Mac port uses this")]
+    #[cfg_attr(
+        not(windows),
+        ignore = "Windows paths and APIs; a Unix test comes when the Mac port uses this"
+    )]
     fn unc_up() {
         let up = |s: &str| Location::Path(PathBuf::from(s)).parent();
-        assert_eq!(up(r"\\nas\share"), Some(Location::Path(PathBuf::from(r"\\nas"))));
-        assert_eq!(up(r"\\nas\share\"), Some(Location::Path(PathBuf::from(r"\\nas"))));
-        assert_eq!(up(r"\\nas\share\dir"), Some(Location::Path(PathBuf::from(r"\\nas\share\"))));
+        assert_eq!(
+            up(r"\\nas\share"),
+            Some(Location::Path(PathBuf::from(r"\\nas")))
+        );
+        assert_eq!(
+            up(r"\\nas\share\"),
+            Some(Location::Path(PathBuf::from(r"\\nas")))
+        );
+        assert_eq!(
+            up(r"\\nas\share\dir"),
+            Some(Location::Path(PathBuf::from(r"\\nas\share\")))
+        );
         assert_eq!(up(r"C:\x"), Some(Location::Path(PathBuf::from(r"C:\"))));
     }
 
@@ -435,10 +567,15 @@ mod tests {
     }
 
     #[test]
-
-    #[cfg_attr(not(windows), ignore = "Windows paths and APIs; a Unix test comes when the Mac port uses this")]
+    #[cfg_attr(
+        not(windows),
+        ignore = "Windows paths and APIs; a Unix test comes when the Mac port uses this"
+    )]
     fn parent_of_drive_root_is_this_pc() {
-        assert_eq!(Location::Path("C:\\".into()).parent(), Some(Location::this_pc()));
+        assert_eq!(
+            Location::Path("C:\\".into()).parent(),
+            Some(Location::this_pc())
+        );
         assert_eq!(
             Location::Path("C:\\Users".into()).parent(),
             Some(Location::Path("C:\\".into()))
@@ -452,9 +589,18 @@ mod tests {
         assert_eq!(pin_name(Path::new(r"\\DXP6800PRO-314B\docker")), "docker");
         assert_eq!(pin_name(Path::new(r"\\nas\media\")), "media");
         // deeper folders, drives and device paths keep display_name's answer
-        assert_eq!(pin_name(Path::new(r"\\nas\media\Films")), display_name(Path::new(r"\\nas\media\Films")));
-        assert_eq!(pin_name(Path::new(r"\\?\C:\x")), display_name(Path::new(r"\\?\C:\x")));
-        assert_eq!(pin_name(Path::new(r"\\nas")), display_name(Path::new(r"\\nas")));
+        assert_eq!(
+            pin_name(Path::new(r"\\nas\media\Films")),
+            display_name(Path::new(r"\\nas\media\Films"))
+        );
+        assert_eq!(
+            pin_name(Path::new(r"\\?\C:\x")),
+            display_name(Path::new(r"\\?\C:\x"))
+        );
+        assert_eq!(
+            pin_name(Path::new(r"\\nas")),
+            display_name(Path::new(r"\\nas"))
+        );
     }
 }
 
@@ -465,7 +611,9 @@ mod tests {
 /// as they are.
 pub fn clean_path(p: &Path) -> PathBuf {
     const B: char = '\\';
-    let Some(s) = p.to_str() else { return p.to_path_buf() };
+    let Some(s) = p.to_str() else {
+        return p.to_path_buf();
+    };
     let lower = s.to_ascii_lowercase();
     let verbatim = s.starts_with("\\\\?\\") || s.starts_with("\\\\.\\");
     if s.contains("://") || lower.starts_with("shell:") || s.starts_with("::") || verbatim {
@@ -488,8 +636,13 @@ pub fn clean_path(p: &Path) -> PathBuf {
                 // look for the share after the server: a share whose name is part of the server's
                 // (`\\wsl.localhost\wsl`, `\\nas\a`) would otherwise be found inside the server name
                 let after_server = body.find(server).map_or(body.len(), |i| i + server.len());
-                let after_share = body[after_server..].find(share).map_or(body.len(), |i| after_server + i + share.len());
-                (format!("{B}{B}{server}{B}{share}"), body[after_share..].to_string())
+                let after_share = body[after_server..]
+                    .find(share)
+                    .map_or(body.len(), |i| after_server + i + share.len());
+                (
+                    format!("{B}{B}{server}{B}{share}"),
+                    body[after_share..].to_string(),
+                )
             }
             (Some(server), None) => return PathBuf::from(format!("{B}{B}{server}")),
             _ => return p.to_path_buf(),
@@ -552,22 +705,41 @@ mod clean_tests {
 
     #[test]
     fn clean_paths() {
-        let c = |s: &str| clean_path(Path::new(s)).to_string_lossy().replace('\\', "|");
+        let c = |s: &str| {
+            clean_path(Path::new(s))
+                .to_string_lossy()
+                .replace('\\', "|")
+        };
         assert_eq!(c("C:/Users/x/./y/../z/"), "C:|Users|x|z");
         assert_eq!(c("c:||a||b".replace('|', "\\").as_str()), "C:|a|b");
         assert_eq!(c("d:"), "D:|");
         assert_eq!(c("D:/"), "D:|");
         assert_eq!(c("C:|..|..".replace('|', "\\").as_str()), "C:|");
-        assert_eq!(c("||server|share".replace('|', "\\").as_str()), "||server|share");
+        assert_eq!(
+            c("||server|share".replace('|', "\\").as_str()),
+            "||server|share"
+        );
         assert_eq!(c("||server".replace('|', "\\").as_str()), "||server");
         // a share named like a part of the server: a WSL distro called "wsl", a share "a" on "nas"
-        assert_eq!(c("||wsl.localhost|wsl".replace('|', "\\").as_str()), "||wsl.localhost|wsl");
-        assert_eq!(c("||wsl.localhost|wsl|home|dev".replace('|', "\\").as_str()), "||wsl.localhost|wsl|home|dev");
-        assert_eq!(c("||wsl$|wsl|home".replace('|', "\\").as_str()), "||wsl$|wsl|home");
+        assert_eq!(
+            c("||wsl.localhost|wsl".replace('|', "\\").as_str()),
+            "||wsl.localhost|wsl"
+        );
+        assert_eq!(
+            c("||wsl.localhost|wsl|home|dev".replace('|', "\\").as_str()),
+            "||wsl.localhost|wsl|home|dev"
+        );
+        assert_eq!(
+            c("||wsl$|wsl|home".replace('|', "\\").as_str()),
+            "||wsl$|wsl|home"
+        );
         assert_eq!(c("||nas|a|b".replace('|', "\\").as_str()), "||nas|a|b");
         assert_eq!(c("ftp://host/a/b"), "ftp://host/a/b");
         assert_eq!(c("shell:Downloads"), "shell:Downloads");
-        assert_eq!(c("::{20D04FE0-3AEA-1069-A2D8-08002B30309D}"), "::{20D04FE0-3AEA-1069-A2D8-08002B30309D}");
+        assert_eq!(
+            c("::{20D04FE0-3AEA-1069-A2D8-08002B30309D}"),
+            "::{20D04FE0-3AEA-1069-A2D8-08002B30309D}"
+        );
         assert_eq!(c("||?|C:|a/b".replace('|', "\\").as_str()), "||?|C:|a/b");
         assert_eq!(c("C:/Fotoğraflar/Tatil"), "C:|Fotoğraflar|Tatil");
     }
@@ -577,7 +749,11 @@ mod clean_tests {
     #[test]
     #[cfg(windows)]
     fn clean_paths_windows_slashes() {
-        let c = |s: &str| clean_path(Path::new(s)).to_string_lossy().replace('\\', "|");
+        let c = |s: &str| {
+            clean_path(Path::new(s))
+                .to_string_lossy()
+                .replace('\\', "|")
+        };
         assert_eq!(c("//server/share/a/b/"), "||server|share|a|b");
         assert_eq!(c("klasör/alt"), "klasör|alt");
     }
@@ -595,7 +771,10 @@ mod clean_tests {
         assert_eq!(c("//server/share/a"), "/server/share/a");
         // a backslash is an ordinary character in a Unix name
         assert_eq!(c("/tmp/a\\b"), "/tmp/a\\b");
-        assert_eq!(c("/home/me/Fotoğraflar/Tatil"), "/home/me/Fotoğraflar/Tatil");
+        assert_eq!(
+            c("/home/me/Fotoğraflar/Tatil"),
+            "/home/me/Fotoğraflar/Tatil"
+        );
         // relative paths stay as they are
         assert_eq!(c("klasör/alt"), "klasör/alt");
         assert_eq!(c("a/../b"), "a/../b");
@@ -611,7 +790,9 @@ fn percent_decode(s: &str) -> String {
     while i < b.len() {
         match b[i] {
             b'%' if i + 2 < b.len() => {
-                let hex = std::str::from_utf8(&b[i + 1..i + 3]).ok().and_then(|h| u8::from_str_radix(h, 16).ok());
+                let hex = std::str::from_utf8(&b[i + 1..i + 3])
+                    .ok()
+                    .and_then(|h| u8::from_str_radix(h, 16).ok());
                 match hex {
                     Some(v) => {
                         out.push(v);
@@ -643,15 +824,36 @@ mod search_ms_tests {
 
     #[test]
     fn search_links_open_a_search() {
-        let l = Location::from_search_ms("search-ms:query=rapor&crumb=location:C%3A%5CUsers%5Calex");
-        assert_eq!(l, Some(Location::Search { root: PathBuf::from(r"C:\Users\alex"), query: "rapor".into() }));
+        let l =
+            Location::from_search_ms("search-ms:query=rapor&crumb=location:C%3A%5CUsers%5Calex");
+        assert_eq!(
+            l,
+            Some(Location::Search {
+                root: PathBuf::from(r"C:\Users\alex"),
+                query: "rapor".into()
+            })
+        );
         // plain path, other parameters, a spaced query, the first location wins
-        let l = Location::from_search_ms(r#""search-ms:displayname=Ara&crumb=location:D:\İş Klasörü&query=yıl+sonu%20raporu&crumb=location:E:\""#);
-        assert_eq!(l, Some(Location::Search { root: PathBuf::from(r"D:\İş Klasörü"), query: "yıl sonu raporu".into() }));
+        let l = Location::from_search_ms(
+            r#""search-ms:displayname=Ara&crumb=location:D:\İş Klasörü&query=yıl+sonu%20raporu&crumb=location:E:\""#,
+        );
+        assert_eq!(
+            l,
+            Some(Location::Search {
+                root: PathBuf::from(r"D:\İş Klasörü"),
+                query: "yıl sonu raporu".into()
+            })
+        );
         // through the launch parser too
-        assert!(matches!(Location::from_shell_name("SEARCH-MS:query=x&crumb=location:C:%5C"), Some(Location::Search { .. })));
+        assert!(matches!(
+            Location::from_shell_name("SEARCH-MS:query=x&crumb=location:C:%5C"),
+            Some(Location::Search { .. })
+        ));
         // no query or no location: not a search we can show
-        assert_eq!(Location::from_search_ms("search-ms:crumb=location:C:%5C"), None);
+        assert_eq!(
+            Location::from_search_ms("search-ms:crumb=location:C:%5C"),
+            None
+        );
         assert_eq!(Location::from_search_ms("search-ms:query=x"), None);
         assert_eq!(Location::from_search_ms(r"C:\Users"), None);
     }
@@ -668,33 +870,89 @@ mod came_from_tests {
     }
 
     #[test]
-
-    #[cfg_attr(not(windows), ignore = "Windows paths and APIs; a Unix test comes when the Mac port uses this")]
+    #[cfg_attr(
+        not(windows),
+        ignore = "Windows paths and APIs; a Unix test comes when the Mac port uses this"
+    )]
     fn the_folder_one_came_out_of_is_named_in_the_folder_it_is_in() {
-        assert_eq!(came_from(&at(r"C:\A\B"), &at(r"C:\A")), Some("B".to_string()));
-        assert_eq!(came_from(&at(r"C:\A\B\"), &at(r"c:\a\")), Some("B".to_string()), "however the two are spelled");
-        assert_eq!(came_from(&at(r"C:\A"), &at(r"C:\")), Some("A".to_string()), "out of a folder in a drive's root");
+        assert_eq!(
+            came_from(&at(r"C:\A\B"), &at(r"C:\A")),
+            Some("B".to_string())
+        );
+        assert_eq!(
+            came_from(&at(r"C:\A\B\"), &at(r"c:\a\")),
+            Some("B".to_string()),
+            "however the two are spelled"
+        );
+        assert_eq!(
+            came_from(&at(r"C:\A"), &at(r"C:\")),
+            Some("A".to_string()),
+            "out of a folder in a drive's root"
+        );
         // back to another place: nothing to select
         assert_eq!(came_from(&at(r"C:\A\B"), &at(r"C:\X")), None);
-        assert_eq!(came_from(&at(r"C:\A\B\C"), &at(r"C:\A")), None, "two levels up is not the folder it is in");
-        assert_eq!(came_from(&at(r"C:\A"), &at(r"C:\A\B")), None, "forward into a folder");
+        assert_eq!(
+            came_from(&at(r"C:\A\B\C"), &at(r"C:\A")),
+            None,
+            "two levels up is not the folder it is in"
+        );
+        assert_eq!(
+            came_from(&at(r"C:\A"), &at(r"C:\A\B")),
+            None,
+            "forward into a folder"
+        );
         assert_eq!(came_from(&at(r"C:\A\B"), &Location::Home), None);
         assert_eq!(came_from(&Location::Home, &at(r"C:\A")), None);
-        assert_eq!(came_from(&at(r"C:\"), &at(r"C:\")), None, "a drive's root has no name");
+        assert_eq!(
+            came_from(&at(r"C:\"), &at(r"C:\")),
+            None,
+            "a drive's root has no name"
+        );
     }
 
     #[test]
-    #[cfg_attr(not(windows), ignore = "Windows paths and APIs; a Unix test comes when the Mac port uses this")]
+    #[cfg_attr(
+        not(windows),
+        ignore = "Windows paths and APIs; a Unix test comes when the Mac port uses this"
+    )]
     fn a_folder_above_names_the_one_inside_it_on_the_way() {
-        assert_eq!(child_toward(&at(r"C:\A\B"), &at(r"C:\A")), Some("B".to_string()), "one level up");
-        assert_eq!(child_toward(&at(r"C:\A\B\C\D"), &at(r"C:\A")), Some("B".to_string()), "several levels up");
-        assert_eq!(child_toward(&at(r"C:\A\B\C"), &at(r"C:\")), Some("A".to_string()), "up to the drive's root");
-        assert_eq!(child_toward(&at(r"C:\A\B\"), &at(r"c:\a")), Some("B".to_string()), "however the two are spelled");
+        assert_eq!(
+            child_toward(&at(r"C:\A\B"), &at(r"C:\A")),
+            Some("B".to_string()),
+            "one level up"
+        );
+        assert_eq!(
+            child_toward(&at(r"C:\A\B\C\D"), &at(r"C:\A")),
+            Some("B".to_string()),
+            "several levels up"
+        );
+        assert_eq!(
+            child_toward(&at(r"C:\A\B\C"), &at(r"C:\")),
+            Some("A".to_string()),
+            "up to the drive's root"
+        );
+        assert_eq!(
+            child_toward(&at(r"C:\A\B\"), &at(r"c:\a")),
+            Some("B".to_string()),
+            "however the two are spelled"
+        );
         // not above: an ordinary visit
-        assert_eq!(child_toward(&at(r"C:\A\B"), &at(r"C:\A\B")), None, "the folder itself");
+        assert_eq!(
+            child_toward(&at(r"C:\A\B"), &at(r"C:\A\B")),
+            None,
+            "the folder itself"
+        );
         assert_eq!(child_toward(&at(r"C:\A"), &at(r"C:\A\B")), None, "down");
-        assert_eq!(child_toward(&at(r"C:\AB\C"), &at(r"C:\A")), None, "a name that only starts the same");
-        assert_eq!(child_toward(&at(r"D:\A\B"), &at(r"C:\A")), None, "another drive");
+        assert_eq!(
+            child_toward(&at(r"C:\AB\C"), &at(r"C:\A")),
+            None,
+            "a name that only starts the same"
+        );
+        assert_eq!(
+            child_toward(&at(r"D:\A\B"), &at(r"C:\A")),
+            None,
+            "another drive"
+        );
         assert_eq!(child_toward(&at(r"C:\A\B"), &Location::Home), None);
     }
 }
@@ -706,8 +964,14 @@ mod unix_tests {
     #[test]
     fn going_up_on_unix() {
         assert_eq!(Location::Path("/".into()).parent(), Some(Location::Home));
-        assert_eq!(Location::Path("/Users".into()).parent(), Some(Location::Path("/".into())));
-        assert_eq!(Location::Path("/Users/ali/Belgeler".into()).parent(), Some(Location::Path("/Users/ali".into())));
+        assert_eq!(
+            Location::Path("/Users".into()).parent(),
+            Some(Location::Path("/".into()))
+        );
+        assert_eq!(
+            Location::Path("/Users/ali/Belgeler".into()).parent(),
+            Some(Location::Path("/Users/ali".into()))
+        );
     }
 
     #[test]

@@ -53,7 +53,13 @@ pub struct TipMachine<K> {
 
 impl<K> Default for TipMachine<K> {
     fn default() -> Self {
-        TipMachine { shown: None, dwell: None, on_icon: None, blocked: false, suppressed: None }
+        TipMachine {
+            shown: None,
+            dwell: None,
+            on_icon: None,
+            blocked: false,
+            suppressed: None,
+        }
     }
 }
 
@@ -69,7 +75,11 @@ impl<K: Clone + PartialEq> TipMachine<K> {
 
     fn hide(&mut self) -> TipOutput<K> {
         self.dwell = None;
-        if self.shown.take().is_some() { TipOutput::Hide } else { TipOutput::Nothing }
+        if self.shown.take().is_some() {
+            TipOutput::Hide
+        } else {
+            TipOutput::Nothing
+        }
     }
 
     /// Closes the tip now, whatever the pointer is doing, and forgets what the pointer was doing. A block stays as it is.
@@ -141,7 +151,10 @@ impl<K: Clone + PartialEq> TipMachine<K> {
 
     /// When the next tick is due (ms on the caller's clock), if anything is waiting.
     pub fn deadline(&self) -> Option<u64> {
-        self.dwell.as_ref().filter(|_| !self.blocked).map(|(_, since)| since + DWELL_MS)
+        self.dwell
+            .as_ref()
+            .filter(|_| !self.blocked)
+            .map(|(_, since)| since + DWELL_MS)
     }
 }
 
@@ -164,7 +177,13 @@ pub fn clean(raw: &str) -> String {
     let mut out = String::with_capacity(raw.len().min(MAX_CHARS * 2));
     let mut last_blank = true;
     for c in raw.replace("\r\n", "\n").replace('\r', "\n").chars() {
-        let c = if c == '\n' { c } else if c.is_control() || c.is_whitespace() { ' ' } else { c };
+        let c = if c == '\n' {
+            c
+        } else if c.is_control() || c.is_whitespace() {
+            ' '
+        } else {
+            c
+        };
         if c == ' ' {
             if !last_blank {
                 out.push(' ');
@@ -208,12 +227,23 @@ pub fn lines_in_height(height: f32) -> usize {
 /// The window's rectangle (device px, screen coordinates) for a tip of `size` logical px that sits above an icon whose top edge is
 /// `anchor_top` and whose centre is `anchor_center_x`, kept inside the monitor's `work` area. Where there is no room above (an icon high
 /// on the screen) the tip goes under the icon (`anchor_bottom`).
-pub fn rect(anchor_center_x: i32, anchor_top: i32, anchor_bottom: i32, size: (f32, f32), scale: f32, work: Rect) -> Rect {
+pub fn rect(
+    anchor_center_x: i32,
+    anchor_top: i32,
+    anchor_bottom: i32,
+    size: (f32, f32),
+    scale: f32,
+    work: Rect,
+) -> Rect {
     let w = px(size.0, scale).clamp(1, work.width().max(1));
     let h = px(size.1, scale).clamp(1, work.height().max(1));
     let gap = px(GAP, scale);
     let above = anchor_top - gap - h;
-    let top = if above >= work.top { above } else { (anchor_bottom + gap).min((work.bottom - h).max(work.top)) };
+    let top = if above >= work.top {
+        above
+    } else {
+        (anchor_bottom + gap).min((work.bottom - h).max(work.top))
+    };
     let left = (anchor_center_x - w / 2).clamp(work.left, (work.right - w).max(work.left));
     Rect::from_xywh(left, top, w, h)
 }
@@ -339,7 +369,11 @@ mod tests {
     #[test]
     fn the_window_is_as_wide_as_the_text_up_to_a_limit_and_as_tall_as_its_lines() {
         let (w, h) = size(70.4, 1);
-        assert_eq!(w, 71.0 + 1.0 + 20.0, "the measured width, rounded up, a pixel more and the padding");
+        assert_eq!(
+            w,
+            71.0 + 1.0 + 20.0,
+            "the measured width, rounded up, a pixel more and the padding"
+        );
         assert_eq!(h, 12.0 + 16.0);
         // a long line is wrapped at the widest size
         let (w, h) = size(MAX_TEXT_W, 3);
@@ -366,9 +400,16 @@ mod tests {
         let work = Rect::new(0, 0, 2560, 1400);
         let from_cell = rect(2212, 1346, 1370, (100.0, 28.0), 1.0, work);
         assert_eq!(from_cell.bottom, 1346 - 8);
-        assert!(from_cell.bottom > 1334, "(this overlapped the island's top edge)");
+        assert!(
+            from_cell.bottom > 1334,
+            "(this overlapped the island's top edge)"
+        );
         let from_island = rect(2212, 1334, 1370, (100.0, 28.0), 1.0, work);
-        assert_eq!(from_island.bottom, 1334 - 8, "measured from the island's top");
+        assert_eq!(
+            from_island.bottom,
+            1334 - 8,
+            "measured from the island's top"
+        );
     }
 
     #[test]
@@ -383,7 +424,14 @@ mod tests {
         let r = rect(2555, 1346, 1370, (100.0, 28.0), 1.0, work);
         assert_eq!(r.right, 2560);
         // at 150 % the numbers scale
-        let r = rect(3000, 2000, 2036, (100.0, 28.0), 1.5, Rect::new(0, 0, 3840, 2100));
+        let r = rect(
+            3000,
+            2000,
+            2036,
+            (100.0, 28.0),
+            1.5,
+            Rect::new(0, 0, 3840, 2100),
+        );
         assert_eq!((r.width(), r.height(), r.bottom), (150, 42, 2000 - 12));
     }
 

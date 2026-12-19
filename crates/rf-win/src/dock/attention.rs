@@ -42,14 +42,20 @@ static SUPPRESS_MIN_RECT: AtomicBool = AtomicBool::new(false);
 pub fn apply(set: &mut HashSet<isize>, code: usize, hwnd: isize, foreground: isize) -> bool {
     match code {
         HSHELL_FLASH if hwnd != 0 && hwnd != foreground => set.insert(hwnd),
-        HSHELL_WINDOWACTIVATED | HSHELL_RUDEAPPACTIVATED | HSHELL_WINDOWDESTROYED => set.remove(&hwnd),
+        HSHELL_WINDOWACTIVATED | HSHELL_RUDEAPPACTIVATED | HSHELL_WINDOWDESTROYED => {
+            set.remove(&hwnd)
+        }
         _ => false,
     }
 }
 
 /// Does window `hwnd` want attention?
 pub fn wants(hwnd: isize) -> bool {
-    WANTING.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|s| s.contains(&hwnd))
+    WANTING
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        .is_some_and(|s| s.contains(&hwnd))
 }
 
 /// While Explorer's taskbar is hidden: answer `HSHELL_GETMINRECT` with TRUE so that Windows drops the minimize flight
@@ -65,29 +71,59 @@ pub fn start(changed: impl Fn() + Send + Sync + 'static) {
         return;
     }
     let _ = NOTIFY.set(Box::new(changed));
-    if let Err(e) = std::thread::Builder::new().name("rf-dock-attention".into()).spawn(run) {
+    if let Err(e) = std::thread::Builder::new()
+        .name("rf-dock-attention".into())
+        .spawn(run)
+    {
         log::warn!("dock: cannot listen for windows that ask for attention: {e}");
     }
 }
 
 fn message_id() -> u32 {
     static ID: OnceLock<u32> = OnceLock::new();
-    *ID.get_or_init(|| unsafe { windows::Win32::UI::WindowsAndMessaging::RegisterWindowMessageW(windows::core::w!("SHELLHOOK")) })
+    *ID.get_or_init(|| unsafe {
+        windows::Win32::UI::WindowsAndMessaging::RegisterWindowMessageW(windows::core::w!(
+            "SHELLHOOK"
+        ))
+    })
 }
 
 fn run() {
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows::Win32::UI::WindowsAndMessaging::{
-        CreateWindowExW, DispatchMessageW, GetMessageW, MSG, RegisterClassExW, RegisterShellHookWindow, TranslateMessage, WNDCLASSEXW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_POPUP,
+        CreateWindowExW, DispatchMessageW, GetMessageW, MSG, RegisterClassExW,
+        RegisterShellHookWindow, TranslateMessage, WNDCLASSEXW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+        WS_POPUP,
     };
     use windows::core::w;
     let _ = message_id();
     unsafe {
-        let Ok(hinst) = GetModuleHandleW(None) else { return };
+        let Ok(hinst) = GetModuleHandleW(None) else {
+            return;
+        };
         let class = w!("RustyfilesDockAttention");
-        let wc = WNDCLASSEXW { cbSize: size_of::<WNDCLASSEXW>() as u32, lpfnWndProc: Some(wndproc), hInstance: hinst.into(), lpszClassName: class, ..Default::default() };
+        let wc = WNDCLASSEXW {
+            cbSize: size_of::<WNDCLASSEXW>() as u32,
+            lpfnWndProc: Some(wndproc),
+            hInstance: hinst.into(),
+            lpszClassName: class,
+            ..Default::default()
+        };
         RegisterClassExW(&wc);
-        let hwnd = match CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, class, w!(""), WS_POPUP, 0, 0, 0, 0, None, None, Some(hinst.into()), None) {
+        let hwnd = match CreateWindowExW(
+            WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+            class,
+            w!(""),
+            WS_POPUP,
+            0,
+            0,
+            0,
+            0,
+            None,
+            None,
+            Some(hinst.into()),
+            None,
+        ) {
             Ok(h) => h,
             Err(e) => {
                 log::warn!("dock: the attention window: {e}");
@@ -95,7 +131,9 @@ fn run() {
             }
         };
         if !RegisterShellHookWindow(hwnd).as_bool() {
-            log::warn!("dock: RegisterShellHookWindow failed; no dots for windows that ask for attention");
+            log::warn!(
+                "dock: RegisterShellHookWindow failed; no dots for windows that ask for attention"
+            );
             let _ = windows::Win32::UI::WindowsAndMessaging::DestroyWindow(hwnd);
             return;
         }
@@ -107,13 +145,21 @@ fn run() {
     }
 }
 
-unsafe extern "system" fn wndproc(hwnd: windows::Win32::Foundation::HWND, msg: u32, wp: windows::Win32::Foundation::WPARAM, lp: windows::Win32::Foundation::LPARAM) -> windows::Win32::Foundation::LRESULT {
+unsafe extern "system" fn wndproc(
+    hwnd: windows::Win32::Foundation::HWND,
+    msg: u32,
+    wp: windows::Win32::Foundation::WPARAM,
+    lp: windows::Win32::Foundation::LPARAM,
+) -> windows::Win32::Foundation::LRESULT {
     use windows::Win32::Foundation::LRESULT;
     use windows::Win32::UI::WindowsAndMessaging::{DefWindowProcW, GetForegroundWindow};
     if msg != message_id() {
         return unsafe { DefWindowProcW(hwnd, msg, wp, lp) };
     }
-    if wp.0 == HSHELL_GETMINRECT && SUPPRESS_MIN_RECT.load(Ordering::Relaxed) && shell_now() == Shell::Explorer {
+    if wp.0 == HSHELL_GETMINRECT
+        && SUPPRESS_MIN_RECT.load(Ordering::Relaxed)
+        && shell_now() == Shell::Explorer
+    {
         // Explorer's taskbar is hidden: the rectangle Windows would use is the hidden button's place. Writing an empty
         // 16-bit rectangle (`SMALL_RECT`, not a 32-bit `RECT` — see `shellhook::ShellHookMinRect`) and returning TRUE
         // makes Windows drop the flight cleanly on every monitor instead of flying to the hidden button or, at negative X
@@ -146,16 +192,34 @@ mod tests {
     #[test]
     fn a_window_wants_attention_from_its_flash_until_it_comes_to_the_front_or_goes() {
         let mut s = HashSet::new();
-        assert!(apply(&mut s, HSHELL_FLASH, 10, 99), "a window in the back flashes");
-        assert!(!apply(&mut s, HSHELL_FLASH, 10, 99), "it flashes again: nothing new");
-        assert!(!apply(&mut s, HSHELL_FLASH, 20, 20), "one that flashes while in front is already seen");
+        assert!(
+            apply(&mut s, HSHELL_FLASH, 10, 99),
+            "a window in the back flashes"
+        );
+        assert!(
+            !apply(&mut s, HSHELL_FLASH, 10, 99),
+            "it flashes again: nothing new"
+        );
+        assert!(
+            !apply(&mut s, HSHELL_FLASH, 20, 20),
+            "one that flashes while in front is already seen"
+        );
         assert!(!apply(&mut s, 6, 10, 99), "a plain redraw changes nothing");
         assert!(s.contains(&10) && !s.contains(&20));
-        assert!(!apply(&mut s, HSHELL_WINDOWACTIVATED, 30, 30), "another window to the front");
-        assert!(apply(&mut s, HSHELL_RUDEAPPACTIVATED, 10, 10), "the user switched to it");
+        assert!(
+            !apply(&mut s, HSHELL_WINDOWACTIVATED, 30, 30),
+            "another window to the front"
+        );
+        assert!(
+            apply(&mut s, HSHELL_RUDEAPPACTIVATED, 10, 10),
+            "the user switched to it"
+        );
         assert!(s.is_empty());
         apply(&mut s, HSHELL_FLASH, 11, 99);
-        assert!(apply(&mut s, HSHELL_WINDOWDESTROYED, 11, 99), "a closed window wants nothing");
+        assert!(
+            apply(&mut s, HSHELL_WINDOWDESTROYED, 11, 99),
+            "a closed window wants nothing"
+        );
         assert!(!apply(&mut s, HSHELL_FLASH, 0, 99), "no window, no dot");
     }
 }

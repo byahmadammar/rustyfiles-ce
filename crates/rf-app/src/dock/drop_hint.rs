@@ -34,7 +34,18 @@ pub fn set(on: bool, cx: &mut App) {
 /// The highlight over the island's glass (`glass`: left, top, width, height in the island's window), `None` when no drop is coming.
 /// Drawn under the icons.
 pub fn overlay(cx: &App, pal: Palette, glass: [Pixels; 4], radius: Pixels) -> Option<Div> {
-    is_on(cx).then(|| div().absolute().left(glass[0]).top(glass[1]).w(glass[2]).h(glass[3]).rounded(radius).bg(pal.hover_fill().hsla()).border_1().border_color(pal.separator().hsla()))
+    is_on(cx).then(|| {
+        div()
+            .absolute()
+            .left(glass[0])
+            .top(glass[1])
+            .w(glass[2])
+            .h(glass[3])
+            .rounded(radius)
+            .bg(pal.hover_fill().hsla())
+            .border_1()
+            .border_color(pal.separator().hsla())
+    })
 }
 
 #[cfg(test)]

@@ -26,18 +26,58 @@ fn make_av_clip_codec(name: &str, rate: u32, stereo: bool, acodec: &[&str], h264
         return out;
     }
     let tmp = out.with_file_name(format!("part-{name}"));
-    let tmp = tmp.with_file_name(format!("{}{:?}-{}", std::process::id(), std::thread::current().id(), tmp.file_name().unwrap().to_string_lossy()));
+    let tmp = tmp.with_file_name(format!(
+        "{}{:?}-{}",
+        std::process::id(),
+        std::thread::current().id(),
+        tmp.file_name().unwrap().to_string_lossy()
+    ));
     let mut c = Command::new("ffmpeg");
-    c.args(["-y", "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=640x360:rate=30"]);
-    c.args(["-f", "lavfi", "-i"]).arg(format!("sine=f=440:r={rate}:d=3"));
+    c.args([
+        "-y",
+        "-v",
+        "error",
+        "-f",
+        "lavfi",
+        "-i",
+        "testsrc2=size=640x360:rate=30",
+    ]);
+    c.args(["-f", "lavfi", "-i"])
+        .arg(format!("sine=f=440:r={rate}:d=3"));
     if stereo {
-        c.args(["-f", "lavfi", "-i"]).arg(format!("sine=f=660:r={rate}:d=3"));
-        c.args(["-filter_complex", "[1:a][2:a]amerge=inputs=2[a]", "-map", "0:v", "-map", "[a]"]);
+        c.args(["-f", "lavfi", "-i"])
+            .arg(format!("sine=f=660:r={rate}:d=3"));
+        c.args([
+            "-filter_complex",
+            "[1:a][2:a]amerge=inputs=2[a]",
+            "-map",
+            "0:v",
+            "-map",
+            "[a]",
+        ]);
     }
     let video: &[&str] = if h264 {
-        &["-c:v", "libx264", "-pix_fmt", "yuv420p", "-preset", "veryfast", "-x264-params", "log-level=error:keyint=15:min-keyint=15:bframes=3:scenecut=0"]
+        &[
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+            "-preset",
+            "veryfast",
+            "-x264-params",
+            "log-level=error:keyint=15:min-keyint=15:bframes=3:scenecut=0",
+        ]
     } else {
-        &["-c:v", "libx265", "-pix_fmt", "yuv420p", "-preset", "ultrafast", "-x265-params", "log-level=error:keyint=15:min-keyint=15"]
+        &[
+            "-c:v",
+            "libx265",
+            "-pix_fmt",
+            "yuv420p",
+            "-preset",
+            "ultrafast",
+            "-x265-params",
+            "log-level=error:keyint=15:min-keyint=15",
+        ]
     };
     let status = c
         .args(["-t", "3"])
@@ -57,19 +97,39 @@ fn make_av_clip_codec(name: &str, rate: u32, stereo: bool, acodec: &[&str], h264
 
 /// The first audio stream of `clip` decoded by ffmpeg to interleaved `f32` at its own rate.
 pub fn ffmpeg_audio(clip: &Path) -> Vec<f32> {
-    let o = Command::new("ffmpeg").args(["-v", "error", "-i"]).arg(clip).args(["-map", "0:a:0", "-f", "f32le", "-"]).output().expect("ffmpeg");
+    let o = Command::new("ffmpeg")
+        .args(["-v", "error", "-i"])
+        .arg(clip)
+        .args(["-map", "0:a:0", "-f", "f32le", "-"])
+        .output()
+        .expect("ffmpeg");
     assert!(o.status.success(), "ffmpeg could not decode the audio");
-    o.stdout.chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect()
+    o.stdout
+        .chunks_exact(4)
+        .map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]]))
+        .collect()
 }
 
 /// `start_time` in seconds of the first audio stream, per ffprobe.
 pub fn ffprobe_audio_start(clip: &Path) -> f64 {
     let o = Command::new("ffprobe")
-        .args(["-v", "error", "-select_streams", "a:0", "-show_entries", "stream=start_time", "-of", "csv=p=0"])
+        .args([
+            "-v",
+            "error",
+            "-select_streams",
+            "a:0",
+            "-show_entries",
+            "stream=start_time",
+            "-of",
+            "csv=p=0",
+        ])
         .arg(clip)
         .output()
         .expect("ffprobe");
-    String::from_utf8_lossy(&o.stdout).trim().parse().unwrap_or(0.0)
+    String::from_utf8_lossy(&o.stdout)
+        .trim()
+        .parse()
+        .unwrap_or(0.0)
 }
 
 pub const AAC: &[&str] = &["-c:a", "aac", "-b:a", "128k"];

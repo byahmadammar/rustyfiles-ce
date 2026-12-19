@@ -12,7 +12,9 @@ use std::cell::Cell;
 use parking_lot::Mutex;
 
 use super::traits::{Raw, Relay, Relayed};
-use crate::tray_wire::forward::{Method, Outcome, PickPolicy, SelfIdentity, WindowInfo, pick_real_tray, should_retry};
+use crate::tray_wire::forward::{
+    Method, Outcome, PickPolicy, SelfIdentity, WindowInfo, pick_real_tray, should_retry,
+};
 
 thread_local! {
     /// Whether this thread is inside a send to Explorer. Windows delivers a sent message to a waiting thread, so the
@@ -28,7 +30,9 @@ struct WaitScope {
 
 impl WaitScope {
     fn enter() -> WaitScope {
-        WaitScope { nested: WAITING.with(|w| w.replace(true)) }
+        WaitScope {
+            nested: WAITING.with(|w| w.replace(true)),
+        }
     }
 }
 
@@ -75,7 +79,12 @@ pub struct RelayCore<F: TrayFinder, S: MsgSender> {
 
 impl<F: TrayFinder, S: MsgSender> RelayCore<F, S> {
     pub fn new(finder: F, sender: S, me: SelfIdentity) -> RelayCore<F, S> {
-        RelayCore { finder, sender, policy: PickPolicy::default(), state: Mutex::new(State { me, target: None }) }
+        RelayCore {
+            finder,
+            sender,
+            policy: PickPolicy::default(),
+            state: Mutex::new(State { me, target: None }),
+        }
     }
 
     /// Looks the real tray up now and remembers the answer.
@@ -89,9 +98,15 @@ impl<F: TrayFinder, S: MsgSender> RelayCore<F, S> {
 
 impl<F: TrayFinder, S: MsgSender> Relay for RelayCore<F, S> {
     fn relay(&self, raw: Raw, method: Method) -> Relayed {
-        let Some(target) = self.target() else { return Relayed::NoTarget };
+        let Some(target) = self.target() else {
+            return Relayed::NoTarget;
+        };
         match method {
-            Method::Post => Relayed::Done(if self.sender.post(target, raw) { Outcome::Posted } else { Outcome::TargetGone }),
+            Method::Post => Relayed::Done(if self.sender.post(target, raw) {
+                Outcome::Posted
+            } else {
+                Outcome::TargetGone
+            }),
             // (`Local` never reaches a relay: the window procedure keeps those)
             Method::Send | Method::Local => {
                 let wait = WaitScope::enter();
@@ -142,7 +157,12 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     fn win(hwnd: isize, pid: u32, exe: Option<&str>) -> WindowInfo {
-        WindowInfo { hwnd, class: TRAY_CLASS.into(), pid, exe: exe.map(str::to_string) }
+        WindowInfo {
+            hwnd,
+            class: TRAY_CLASS.into(),
+            pid,
+            exe: exe.map(str::to_string),
+        }
     }
 
     #[derive(Clone, Default)]
@@ -176,7 +196,14 @@ mod tests {
 
     impl FakeSender {
         fn new() -> FakeSender {
-            FakeSender { sent: Default::default(), nowaited: Default::default(), posted: Default::default(), gone: Default::default(), answer: Arc::new(PMutex::new(Outcome::Delivered(1))), hook: Default::default() }
+            FakeSender {
+                sent: Default::default(),
+                nowaited: Default::default(),
+                posted: Default::default(),
+                gone: Default::default(),
+                answer: Arc::new(PMutex::new(Outcome::Delivered(1))),
+                hook: Default::default(),
+            }
         }
 
         fn set_hook(&self, f: Arc<dyn Fn() + Send + Sync>) {
@@ -212,18 +239,32 @@ mod tests {
     }
 
     fn me() -> SelfIdentity {
-        SelfIdentity { hwnd: 100, pid: 5000, exe: "rustyfiles.exe".into() }
+        SelfIdentity {
+            hwnd: 100,
+            pid: 5000,
+            exe: "rustyfiles.exe".into(),
+        }
     }
 
     fn raw() -> Raw {
-        Raw { msg: 0x4A, wparam: 7, lparam: 0x1234 }
+        Raw {
+            msg: 0x4A,
+            wparam: 7,
+            lparam: 0x1234,
+        }
     }
 
     fn raw2() -> Raw {
-        Raw { msg: 0x4B, wparam: 9, lparam: 0x5678 }
+        Raw {
+            msg: 0x4B,
+            wparam: 9,
+            lparam: 0x5678,
+        }
     }
 
-    fn setup(windows: Vec<WindowInfo>) -> (RelayCore<FakeFinder, FakeSender>, FakeFinder, FakeSender) {
+    fn setup(
+        windows: Vec<WindowInfo>,
+    ) -> (RelayCore<FakeFinder, FakeSender>, FakeFinder, FakeSender) {
         let f = FakeFinder::default();
         *f.windows.lock() = windows;
         let s = FakeSender::new();
@@ -232,10 +273,20 @@ mod tests {
 
     #[test]
     fn forwards_to_explorers_window_unchanged_and_returns_its_answer() {
-        let (r, _f, s) = setup(vec![win(100, 5000, Some("rustyfiles.exe")), win(200, 1234, Some("explorer.exe"))]);
+        let (r, _f, s) = setup(vec![
+            win(100, 5000, Some("rustyfiles.exe")),
+            win(200, 1234, Some("explorer.exe")),
+        ]);
         *s.answer.lock() = Outcome::Delivered(42);
-        assert_eq!(r.relay(raw(), Method::Send), Relayed::Done(Outcome::Delivered(42)));
-        assert_eq!(s.sent.lock().as_slice(), &[(200, raw())], "the same message, wParam and lParam as it came");
+        assert_eq!(
+            r.relay(raw(), Method::Send),
+            Relayed::Done(Outcome::Delivered(42))
+        );
+        assert_eq!(
+            s.sent.lock().as_slice(),
+            &[(200, raw())],
+            "the same message, wParam and lParam as it came"
+        );
     }
 
     #[test]
@@ -252,7 +303,11 @@ mod tests {
         for _ in 0..5 {
             r.relay(raw(), Method::Send);
         }
-        assert_eq!(f.lookups.load(Ordering::SeqCst), 1, "one enumeration, then the cache");
+        assert_eq!(
+            f.lookups.load(Ordering::SeqCst),
+            1,
+            "one enumeration, then the cache"
+        );
     }
 
     #[test]
@@ -261,7 +316,10 @@ mod tests {
         r.relay(raw(), Method::Send);
         // Explorer is restarted: the old window is gone, a new one exists
         *f.windows.lock() = vec![win(300, 2222, Some("explorer.exe"))];
-        assert_eq!(r.relay(raw(), Method::Send), Relayed::Done(Outcome::Delivered(1)));
+        assert_eq!(
+            r.relay(raw(), Method::Send),
+            Relayed::Done(Outcome::Delivered(1))
+        );
         assert_eq!(s.sent.lock().last().unwrap().0, 300);
         assert_eq!(r.target(), Some(300));
     }
@@ -272,14 +330,23 @@ mod tests {
         assert_eq!(r.target(), Some(200));
         // the handle is still listed (cache check passes) but sending says it is gone; a new Explorer window is there
         s.gone.lock().push(200);
-        *f.windows.lock() = vec![win(200, 1234, Some("explorer.exe")), win(300, 2222, Some("explorer.exe"))];
+        *f.windows.lock() = vec![
+            win(200, 1234, Some("explorer.exe")),
+            win(300, 2222, Some("explorer.exe")),
+        ];
         // 200 is first and the best: the lookup returns 200 again, and the retry fails the same way
-        assert_eq!(r.relay(raw(), Method::Send), Relayed::Done(Outcome::TargetGone));
+        assert_eq!(
+            r.relay(raw(), Method::Send),
+            Relayed::Done(Outcome::TargetGone)
+        );
         assert_eq!(s.sent.lock().len(), 2, "one retry, no more");
         // now the dead one is no longer listed
         *f.windows.lock() = vec![win(300, 2222, Some("explorer.exe"))];
         r.invalidate();
-        assert_eq!(r.relay(raw(), Method::Send), Relayed::Done(Outcome::Delivered(1)));
+        assert_eq!(
+            r.relay(raw(), Method::Send),
+            Relayed::Done(Outcome::Delivered(1))
+        );
     }
 
     #[test]
@@ -295,8 +362,15 @@ mod tests {
     fn a_timeout_is_reported_and_not_retried() {
         let (r, _f, s) = setup(vec![win(200, 1234, Some("explorer.exe"))]);
         *s.answer.lock() = Outcome::TimedOut;
-        assert_eq!(r.relay(raw(), Method::Send), Relayed::Done(Outcome::TimedOut));
-        assert_eq!(s.sent.lock().len(), 1, "a hung target is not asked twice: the sender is waiting");
+        assert_eq!(
+            r.relay(raw(), Method::Send),
+            Relayed::Done(Outcome::TimedOut)
+        );
+        assert_eq!(
+            s.sent.lock().len(),
+            1,
+            "a hung target is not asked twice: the sender is waiting"
+        );
     }
 
     #[test]
@@ -316,9 +390,16 @@ mod tests {
                 *n2.lock() = Some(v);
             }
         }));
-        assert_eq!(r.relay(raw(), Method::Send), Relayed::Done(Outcome::Delivered(1)));
+        assert_eq!(
+            r.relay(raw(), Method::Send),
+            Relayed::Done(Outcome::Delivered(1))
+        );
         assert_eq!(s.sent.lock().len(), 1, "one wait only, the outer one");
-        assert_eq!(s.nowaited.lock().as_slice(), &[(200, raw2())], "the second message was passed on without waiting");
+        assert_eq!(
+            s.nowaited.lock().as_slice(),
+            &[(200, raw2())],
+            "the second message was passed on without waiting"
+        );
         assert_eq!(*nested.lock(), Some(Relayed::Done(Outcome::Posted)));
     }
 
@@ -329,7 +410,10 @@ mod tests {
         assert_eq!(s.posted.lock().len(), 1);
         assert!(s.sent.lock().is_empty());
         s.gone.lock().push(200);
-        assert_eq!(r.relay(raw(), Method::Post), Relayed::Done(Outcome::TargetGone));
+        assert_eq!(
+            r.relay(raw(), Method::Post),
+            Relayed::Done(Outcome::TargetGone)
+        );
     }
 
     #[test]

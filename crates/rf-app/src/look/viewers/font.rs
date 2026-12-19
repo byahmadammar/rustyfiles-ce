@@ -44,9 +44,20 @@ fn read_info(data: &[u8]) -> Option<FontInfo> {
         }
         None
     };
-    let family = name(&[ttf_parser::name_id::TYPOGRAPHIC_FAMILY, ttf_parser::name_id::FAMILY])?;
-    let style = name(&[ttf_parser::name_id::TYPOGRAPHIC_SUBFAMILY, ttf_parser::name_id::SUBFAMILY]).unwrap_or_default();
-    Some(FontInfo { family: family.into(), style, glyphs: face.number_of_glyphs() })
+    let family = name(&[
+        ttf_parser::name_id::TYPOGRAPHIC_FAMILY,
+        ttf_parser::name_id::FAMILY,
+    ])?;
+    let style = name(&[
+        ttf_parser::name_id::TYPOGRAPHIC_SUBFAMILY,
+        ttf_parser::name_id::SUBFAMILY,
+    ])
+    .unwrap_or_default();
+    Some(FontInfo {
+        family: family.into(),
+        style,
+        glyphs: face.number_of_glyphs(),
+    })
 }
 
 impl Viewer for FontViewer {
@@ -78,15 +89,30 @@ impl Viewer for FontViewer {
     fn render(&mut self, window: &mut Window, _cx: &mut App) -> AnyElement {
         let p = crate::theme::Palette::for_window(window);
         let Some(info) = &self.info else {
-            return div().size_full().p_4().text_color(p.danger).child(self.error.clone().unwrap_or_default()).into_any_element();
+            return div()
+                .size_full()
+                .p_4()
+                .text_color(p.danger)
+                .child(self.error.clone().unwrap_or_default())
+                .into_any_element();
         };
         let mut col = v_flex()
             .gap_3()
             .child(
                 v_flex()
                     .gap_1()
-                    .child(div().text_xl().font_weight(FontWeight::SEMIBOLD).child(info.family.clone()))
-                    .child(div().text_sm().text_color(p.text_secondary).child(format!("{} · {} {}", info.style, info.glyphs, crate::t!("glif")))),
+                    .child(
+                        div()
+                            .text_xl()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(info.family.clone()),
+                    )
+                    .child(div().text_sm().text_color(p.text_secondary).child(format!(
+                        "{} · {} {}",
+                        info.style,
+                        info.glyphs,
+                        crate::t!("glif")
+                    ))),
             )
             .child(
                 div()
@@ -132,7 +158,9 @@ mod tests {
     #[test]
     fn reads_a_system_font() {
         let path = std::path::Path::new(r"C:\Windows\Fonts\segoeui.ttf");
-        let Ok(data) = std::fs::read(path) else { return };
+        let Ok(data) = std::fs::read(path) else {
+            return;
+        };
         let info = super::read_info(&data).expect("Segoe UI parses");
         assert_eq!(&*info.family, "Segoe UI");
         assert!(info.glyphs > 1000);

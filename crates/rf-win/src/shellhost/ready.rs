@@ -30,7 +30,8 @@ pub fn signal(name: &OsStr) -> Result<(), String> {
     use std::os::windows::ffi::OsStrExt;
     let w: Vec<u16> = name.encode_wide().chain(std::iter::once(0)).collect();
     unsafe {
-        let h = OpenEventW(EVENT_MODIFY_STATE, false, PCWSTR(w.as_ptr())).map_err(|e| format!("open {}: {e}", name.to_string_lossy()))?;
+        let h = OpenEventW(EVENT_MODIFY_STATE, false, PCWSTR(w.as_ptr()))
+            .map_err(|e| format!("open {}: {e}", name.to_string_lossy()))?;
         let r = SetEvent(h).map_err(|e| format!("set {}: {e}", name.to_string_lossy()));
         let _ = CloseHandle(h);
         r
@@ -50,7 +51,11 @@ mod tests {
         let w: Vec<u16> = name.encode_utf16().chain(std::iter::once(0)).collect();
         unsafe {
             let ev = CreateEventW(None, true, false, PCWSTR(w.as_ptr())).unwrap();
-            assert_eq!(WaitForSingleObject(ev, 0), WAIT_TIMEOUT, "not signalled yet");
+            assert_eq!(
+                WaitForSingleObject(ev, 0),
+                WAIT_TIMEOUT,
+                "not signalled yet"
+            );
             super::signal(std::ffi::OsStr::new(&name)).unwrap();
             assert_eq!(WaitForSingleObject(ev, 0), WAIT_OBJECT_0, "signalled");
             let _ = CloseHandle(ev);
@@ -60,6 +65,11 @@ mod tests {
     /// An event that does not exist is an error, not a panic.
     #[test]
     fn a_missing_event_is_an_error() {
-        assert!(super::signal(std::ffi::OsStr::new("Local\\rustyfiles-no-such-event-for-a-test")).is_err());
+        assert!(
+            super::signal(std::ffi::OsStr::new(
+                "Local\\rustyfiles-no-such-event-for-a-test"
+            ))
+            .is_err()
+        );
     }
 }

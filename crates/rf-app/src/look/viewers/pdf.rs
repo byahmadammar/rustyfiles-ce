@@ -26,9 +26,16 @@ const GAP: f32 = 12.0;
 const PAD: f32 = 16.0;
 
 enum Out {
-    Page { page: u32, width: u32, img: Bgra },
+    Page {
+        page: u32,
+        width: u32,
+        img: Bgra,
+    },
     /// The real sizes of pages `from..` (until then they are assumed to be the first page's).
-    Sizes { from: usize, sizes: Vec<(f32, f32)> },
+    Sizes {
+        from: usize,
+        sizes: Vec<(f32, f32)>,
+    },
 }
 
 /// Pages whose size is read between two renders (a long PDF opens without reading them all).
@@ -65,7 +72,9 @@ fn open_pdf(path: PathBuf, wait: Duration) -> Opened {
         .name("directlook-pdf".into())
         .spawn(move || worker(path, opened_tx, req_rx, out_tx))
         .ok();
-    let result = opened_rx.recv_timeout(wait).unwrap_or_else(|_| Err(t!("PDF açılamadı.").to_string()));
+    let result = opened_rx
+        .recv_timeout(wait)
+        .unwrap_or_else(|_| Err(t!("PDF açılamadı.").to_string()));
     Opened { result, req, out }
 }
 
@@ -88,7 +97,14 @@ impl Viewer for PdfViewer {
     }
     fn prepare(&mut self, f: &Probe, cx: &mut App) -> Prepared {
         let name = super::file_name(&f.path);
-        let Opened { result, req: req_tx, out: out_rx } = self.opened.take().unwrap_or_else(|| open_pdf(f.path.clone(), Duration::from_secs(5)));
+        let Opened {
+            result,
+            req: req_tx,
+            out: out_rx,
+        } = self
+            .opened
+            .take()
+            .unwrap_or_else(|| open_pdf(f.path.clone(), Duration::from_secs(5)));
         let (sizes, error) = match result {
             Ok(s) if !s.is_empty() => (s, None),
             Ok(_) => (Vec::new(), Some(t!("Bu PDF'te sayfa yok.").to_string())),
@@ -110,7 +126,10 @@ impl Viewer for PdfViewer {
         p
     }
     fn render(&mut self, _window: &mut Window, _cx: &mut App) -> AnyElement {
-        self.view.as_ref().map_or_else(|| div().into_any_element(), |v| v.clone().into_any_element())
+        self.view.as_ref().map_or_else(
+            || div().into_any_element(),
+            |v| v.clone().into_any_element(),
+        )
     }
     fn cleanup(&mut self) {
         // dropping the view closes the request channel: the worker ends
@@ -118,12 +137,19 @@ impl Viewer for PdfViewer {
     }
 }
 
-fn worker(path: PathBuf, opened: mpsc::Sender<Result<Vec<(f32, f32)>, String>>, req: mpsc::Receiver<(u32, u32)>, out: futures::channel::mpsc::UnboundedSender<Out>) {
+fn worker(
+    path: PathBuf,
+    opened: mpsc::Sender<Result<Vec<(f32, f32)>, String>>,
+    req: mpsc::Receiver<(u32, u32)>,
+    out: futures::channel::mpsc::UnboundedSender<Out>,
+) {
     let pdf = match Pdf::open(&path, None) {
         Ok(p) => p,
         Err(e) => {
             let msg = match e.downcast_ref::<PdfError>() {
-                Some(PdfError::Password) => t!("Bu PDF parola ile korunuyor; DirectLook parolalı PDF'leri henüz açmıyor."),
+                Some(PdfError::Password) => {
+                    t!("Bu PDF parola ile korunuyor; DirectLook parolalı PDF'leri henüz açmıyor.")
+                }
                 _ => t!("Bu dosya PDF olarak okunamadı; bozuk olabilir."),
             };
             let _ = opened.send(Err(msg.to_string()));
@@ -132,7 +158,11 @@ fn worker(path: PathBuf, opened: mpsc::Sender<Result<Vec<(f32, f32)>, String>>, 
     };
     // the first page's size now (every page assumed that size), the rest between renders
     let count = pdf.page_count() as usize;
-    let first = if count > 0 { pdf.page_size(0).unwrap_or((794.0, 1123.0)) } else { (794.0, 1123.0) };
+    let first = if count > 0 {
+        pdf.page_size(0).unwrap_or((794.0, 1123.0))
+    } else {
+        (794.0, 1123.0)
+    };
     if opened.send(Ok(vec![first; count])).is_err() {
         return;
     }
@@ -143,8 +173,16 @@ fn worker(path: PathBuf, opened: mpsc::Sender<Result<Vec<(f32, f32)>, String>>, 
                 Ok(r) => r,
                 Err(mpsc::TryRecvError::Empty) => {
                     let to = (next_size + SIZES_AT_ONCE).min(count);
-                    let sizes = (next_size..to).map(|i| pdf.page_size(i as u32).unwrap_or(first)).collect();
-                    if out.unbounded_send(Out::Sizes { from: next_size, sizes }).is_err() {
+                    let sizes = (next_size..to)
+                        .map(|i| pdf.page_size(i as u32).unwrap_or(first))
+                        .collect();
+                    if out
+                        .unbounded_send(Out::Sizes {
+                            from: next_size,
+                            sizes,
+                        })
+                        .is_err()
+                    {
                         return;
                     }
                     next_size = to;
@@ -200,13 +238,18 @@ impl PdfView {
                 let (page, width, img) = match o {
                     Out::Page { page, width, img } => (page, width, img),
                     Out::Sizes { from, sizes } => {
-                        if this.update(cx, |v, cx| v.set_sizes(from, sizes, cx)).is_err() {
+                        if this
+                            .update(cx, |v, cx| v.set_sizes(from, sizes, cx))
+                            .is_err()
+                        {
                             break;
                         }
                         continue;
                     }
                 };
-                let Some(ri) = render_image(img) else { continue };
+                let Some(ri) = render_image(img) else {
+                    continue;
+                };
                 let ok = this.update(cx, |v, cx| {
                     v.pending.remove(&(page, width));
                     if let Some((_, old)) = v.images.insert(page, (width, ri)) {
@@ -220,7 +263,15 @@ impl PdfView {
                 }
             }
         });
-        Self { sizes, error, list, images: HashMap::new(), pending: HashSet::new(), req, _task: task }
+        Self {
+            sizes,
+            error,
+            list,
+            images: HashMap::new(),
+            pending: HashSet::new(),
+            req,
+            _task: task,
+        }
     }
 
     /// Real sizes of pages that were assumed to be the first page's size: only pages that differ
@@ -245,7 +296,12 @@ impl PdfView {
     /// Drops rendered pages far from the one in view.
     fn evict(&mut self, cx: &mut Context<Self>) {
         let top = self.list.logical_scroll_top().item_ix as i64;
-        let far: Vec<u32> = self.images.keys().copied().filter(|&p| (p as i64 - top).abs() > KEEP as i64).collect();
+        let far: Vec<u32> = self
+            .images
+            .keys()
+            .copied()
+            .filter(|&p| (p as i64 - top).abs() > KEEP as i64)
+            .collect();
         for p in far {
             if let Some((_, img)) = self.images.remove(&p) {
                 cx.drop_image(img, None);
@@ -253,8 +309,15 @@ impl PdfView {
         }
     }
 
-    fn render_page(&mut self, ix: usize, window: &mut Window, _cx: &mut Context<Self>) -> AnyElement {
-        let Some(&(pw, ph)) = self.sizes.get(ix) else { return div().into_any_element() };
+    fn render_page(
+        &mut self,
+        ix: usize,
+        window: &mut Window,
+        _cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let Some(&(pw, ph)) = self.sizes.get(ix) else {
+            return div().into_any_element();
+        };
         let avail = (f32::from(window.bounds().size.width) - 2.0 * PAD).max(100.0);
         // shown at the window's width, never larger than 2x the page's own size
         let w = avail.min(pw * 2.0);
@@ -262,8 +325,13 @@ impl PdfView {
         let scale = window.scale_factor();
         let want = (((w * scale) / WIDTH_STEP).ceil() * WIDTH_STEP) as u32;
         let page = ix as u32;
-        let have = self.images.get(&page).map(|(width, img)| (*width, img.clone()));
-        if have.as_ref().is_none_or(|(width, _)| *width != want) && !self.pending.contains(&(page, want)) {
+        let have = self
+            .images
+            .get(&page)
+            .map(|(width, img)| (*width, img.clone()));
+        if have.as_ref().is_none_or(|(width, _)| *width != want)
+            && !self.pending.contains(&(page, want))
+        {
             self.pending.insert((page, want));
             let _ = self.req.send((page, want));
         }
@@ -301,7 +369,13 @@ impl Render for PdfView {
         div()
             .size_full()
             .bg(gpui_kit::rgb(0x2B2B2B))
-            .child(list(self.list.clone(), cx.processor(|this, ix, window, cx| this.render_page(ix, window, cx))).size_full())
+            .child(
+                list(
+                    self.list.clone(),
+                    cx.processor(|this, ix, window, cx| this.render_page(ix, window, cx)),
+                )
+                .size_full(),
+            )
             .into_any_element()
     }
 }

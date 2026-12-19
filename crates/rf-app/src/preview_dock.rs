@@ -29,7 +29,11 @@ const CARD_SIDE: f32 = 10.;
 
 /// [`CARD_SIDE`], or the one border at the card's left with "Compact window" (no margin at the right).
 fn card_side() -> f32 {
-    if crate::settings::compact_window() { 1. } else { CARD_SIDE }
+    if crate::settings::compact_window() {
+        1.
+    } else {
+        CARD_SIDE
+    }
 }
 
 /// Drag payload of the pane's top edge.
@@ -63,12 +67,21 @@ pub struct Dock {
 
 impl Dock {
     pub fn new(stored_height: f32) -> Self {
-        Dock { height: pp::stored_height(stored_height), area_h: Rc::new(Cell::new(0.)), save: None, told_wide: false }
+        Dock {
+            height: pp::stored_height(stored_height),
+            area_h: Rc::new(Cell::new(0.)),
+            save: None,
+            told_wide: false,
+        }
     }
 
     fn area_h(&self, viewport_h: f32) -> f32 {
         let m = self.area_h.get();
-        if m > 0. { m } else { (viewport_h - FALLBACK_CHROME_H).max(0.) }
+        if m > 0. {
+            m
+        } else {
+            (viewport_h - FALLBACK_CHROME_H).max(0.)
+        }
     }
 
     /// The saved height changed somewhere else (another window dragged it, the file was reset): follow it. A drag in this window
@@ -109,12 +122,14 @@ pub(super) fn set_preview_position(cx: &mut App, pos: pp::PreviewPos) {
 impl Workspace {
     /// Whether this window puts the pane at the bottom: the setting says so, and it is not a file dialog's window.
     pub(super) fn preview_at_bottom(&self, cx: &App) -> bool {
-        self.picker.is_none() && cx.global::<crate::settings::Settings>().preview_position == pp::PreviewPos::Bottom
+        self.picker.is_none()
+            && cx.global::<crate::settings::Settings>().preview_position == pp::PreviewPos::Bottom
     }
 
     /// The tab shows two file panes one above the other (the pane at the bottom then has two lists to leave room for).
     pub(super) fn preview_stacked(&self, cx: &App) -> bool {
-        self.tabs[self.active].right.is_some() && !cx.global::<crate::settings::Settings>().dual_pane_vertical
+        self.tabs[self.active].right.is_some()
+            && !cx.global::<crate::settings::Settings>().dual_pane_vertical
     }
 
     /// The saved pane height changed: follow it (called from the settings observer).
@@ -125,9 +140,19 @@ impl Workspace {
 
     /// Whether the pane has room in its place. At the right this is the rule the window always had (the list keeps its width).
     /// `viewport_h` is read only for the bottom position (0 is fine for the right).
-    pub(super) fn preview_room(&self, bottom: bool, stacked: bool, side_w: f32, viewport_h: f32) -> bool {
+    pub(super) fn preview_room(
+        &self,
+        bottom: bool,
+        stacked: bool,
+        side_w: f32,
+        viewport_h: f32,
+    ) -> bool {
         if bottom {
-            pp::bottom_fits(self.viewport_w - side_w - card_side(), self.preview_dock.area_h(viewport_h), stacked)
+            pp::bottom_fits(
+                self.viewport_w - side_w - card_side(),
+                self.preview_dock.area_h(viewport_h),
+                stacked,
+            )
         } else {
             pp::right_fits(self.viewport_w, side_w, self.preview_w)
         }
@@ -135,8 +160,19 @@ impl Workspace {
 
     /// The pane's frame for the bottom position, or None. When the position is the right, the pane is told so once, and then nothing
     /// runs here. Called every frame, after `preview_room` said whether the pane is shown at all.
-    pub(super) fn preview_bottom_pane(&mut self, f: BottomFrame, p: &Palette, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let BottomFrame { bottom, shown, stacked, side_w, viewport_h } = f;
+    pub(super) fn preview_bottom_pane(
+        &mut self,
+        f: BottomFrame,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let BottomFrame {
+            bottom,
+            shown,
+            stacked,
+            side_w,
+            viewport_h,
+        } = f;
         if !bottom {
             if self.preview_dock.told_wide {
                 self.preview_dock.told_wide = false;
@@ -148,7 +184,13 @@ impl Workspace {
             return None;
         }
         let area_w = self.viewport_w - side_w - card_side();
-        let h = pp::bottom_layout(area_w, self.preview_dock.area_h(viewport_h), self.preview_dock.height, stacked).pane_h?;
+        let h = pp::bottom_layout(
+            area_w,
+            self.preview_dock.area_h(viewport_h),
+            self.preview_dock.height,
+            stacked,
+        )
+        .pane_h?;
         // (not while a name is edited: see Workspace::render's side pane, issue 653)
         let renaming = self.active_tab().read(cx).renaming.is_some();
         let target = self.active_tab().read(cx).preview_target();
@@ -178,7 +220,13 @@ impl Workspace {
 
     /// The row under the command bar for the bottom position: the list (and the shelf) above, the pane under them across the whole width.
     /// It also measures its own height for the next frame, which is what the pane's limits are worked out from.
-    pub(super) fn preview_bottom_row(&mut self, list: Div, shelf: Option<Div>, pane: Option<AnyElement>, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn preview_bottom_row(
+        &mut self,
+        list: Div,
+        shelf: Option<Div>,
+        pane: Option<AnyElement>,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let cell = self.preview_dock.area_h.clone();
         let me = cx.entity().downgrade();
         v_flex()
@@ -186,12 +234,19 @@ impl Workspace {
             .flex_1()
             .min_h_0()
             .relative()
-            .on_drag_move(cx.listener(|this, e: &DragMoveEvent<ResizePreviewBottom>, _, cx| {
-                // the pane ends where the row ends: its height is the distance from the pointer to the row's bottom
-                let stacked = this.preview_stacked(cx);
-                let h = pp::height_from_drag(f32::from(e.bounds.bottom()), f32::from(e.event.position.y), f32::from(e.bounds.size.height), stacked);
-                this.set_preview_height(h, cx);
-            }))
+            .on_drag_move(
+                cx.listener(|this, e: &DragMoveEvent<ResizePreviewBottom>, _, cx| {
+                    // the pane ends where the row ends: its height is the distance from the pointer to the row's bottom
+                    let stacked = this.preview_stacked(cx);
+                    let h = pp::height_from_drag(
+                        f32::from(e.bounds.bottom()),
+                        f32::from(e.event.position.y),
+                        f32::from(e.bounds.size.height),
+                        stacked,
+                    );
+                    this.set_preview_height(h, cx);
+                }),
+            )
             .child(h_flex().flex_1().min_h_0().child(list).children(shelf))
             .children(pane)
             .child(
@@ -220,7 +275,9 @@ impl Workspace {
         self.preview_dock.height = h;
         cx.update_global::<crate::settings::Settings, _>(|s, _| s.preview_height = h);
         self.preview_dock.save = Some(cx.spawn(async move |_, cx| {
-            cx.background_executor().timer(std::time::Duration::from_millis(400)).await;
+            cx.background_executor()
+                .timer(std::time::Duration::from_millis(400))
+                .await;
             cx.update(|cx| {
                 let snapshot = cx.global::<crate::settings::Settings>().clone();
                 std::thread::spawn(move || snapshot.save());

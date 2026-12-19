@@ -52,7 +52,11 @@ impl rf_win::convert_video::Reporter for Lines {
 
 /// What the helper agrees to do: a file of a container the converter takes to a full path of the target's extension.
 fn allowed(job: &VideoJob) -> bool {
-    let plain = |p: &Path| p.is_absolute() && !p.to_string_lossy().starts_with(r"\\.\") && !p.to_string_lossy().starts_with(r"\\?\GLOBALROOT");
+    let plain = |p: &Path| {
+        p.is_absolute()
+            && !p.to_string_lossy().starts_with(r"\\.\")
+            && !p.to_string_lossy().starts_with(r"\\?\GLOBALROOT")
+    };
     job.source != job.dest
         && plain(&job.source)
         && plain(&job.dest)
@@ -84,7 +88,9 @@ pub fn run(args: &[String]) -> i32 {
 }
 
 fn lower_priority() {
-    use windows::Win32::System::Threading::{BELOW_NORMAL_PRIORITY_CLASS, GetCurrentProcess, SetPriorityClass};
+    use windows::Win32::System::Threading::{
+        BELOW_NORMAL_PRIORITY_CLASS, GetCurrentProcess, SetPriorityClass,
+    };
     unsafe {
         let _ = SetPriorityClass(GetCurrentProcess(), BELOW_NORMAL_PRIORITY_CLASS);
     }
@@ -98,22 +104,47 @@ mod tests {
     /// The helper refuses what it was not meant to do.
     #[test]
     fn the_helper_does_only_what_it_was_made_for() {
-        let dir = std::env::temp_dir().join(format!("rf-convert-video-helper-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("rf-convert-video-helper-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let (src, dst) = (dir.join("a.mkv"), dir.join("a.mp4"));
         std::fs::write(&src, b"x").unwrap();
         std::fs::write(&dst, b"").unwrap();
-        let job = |s: &Path, d: &Path, t| VideoJob { source: s.into(), dest: d.into(), target: t, options: VideoOptions::default() };
+        let job = |s: &Path, d: &Path, t| VideoJob {
+            source: s.into(),
+            dest: d.into(),
+            target: t,
+            options: VideoOptions::default(),
+        };
         assert!(allowed(&job(&src, &dst, VideoTarget::Mp4H264)));
-        assert!(!allowed(&job(&src, &dst, VideoTarget::Mp3)), "the new file is not of the target's kind");
-        assert!(!allowed(&job(Path::new("a.mkv"), &dst, VideoTarget::Mp4H264)), "not a full path");
-        assert!(!allowed(&job(&dir.join("missing.mkv"), &dst, VideoTarget::Mp4H264)));
+        assert!(
+            !allowed(&job(&src, &dst, VideoTarget::Mp3)),
+            "the new file is not of the target's kind"
+        );
+        assert!(
+            !allowed(&job(Path::new("a.mkv"), &dst, VideoTarget::Mp4H264)),
+            "not a full path"
+        );
+        assert!(!allowed(&job(
+            &dir.join("missing.mkv"),
+            &dst,
+            VideoTarget::Mp4H264
+        )));
         let text = dir.join("a.txt");
         std::fs::write(&text, b"x").unwrap();
-        assert!(!allowed(&job(&text, &dst, VideoTarget::Mp4H264)), "a source that is no video file");
-        assert!(!allowed(&job(&dst, &dst, VideoTarget::Mp4H264)), "onto itself");
+        assert!(
+            !allowed(&job(&text, &dst, VideoTarget::Mp4H264)),
+            "a source that is no video file"
+        );
+        assert!(
+            !allowed(&job(&dst, &dst, VideoTarget::Mp4H264)),
+            "onto itself"
+        );
         std::fs::remove_file(&dst).unwrap();
-        assert!(!allowed(&job(&src, &dst, VideoTarget::Mp4H264)), "the new file must have been made by the caller");
+        assert!(
+            !allowed(&job(&src, &dst, VideoTarget::Mp4H264)),
+            "the new file must have been made by the caller"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

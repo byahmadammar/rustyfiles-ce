@@ -69,7 +69,10 @@ pub fn icon_at_spans(x: f32, slots: &[Slot], spans: &[(f32, f32)]) -> Option<usi
             && x >= r
             && x < nl
         {
-            let sep = spans.iter().zip(slots).any(|(&(sx, sw), s)| *s == Slot::Separator && x >= sx && x < sx + sw);
+            let sep = spans
+                .iter()
+                .zip(slots)
+                .any(|(&(sx, sw), s)| *s == Slot::Separator && x >= sx && x < sx + sw);
             if sep {
                 return None;
             }
@@ -85,7 +88,17 @@ mod tests {
 
     fn row() -> (Vec<Slot>, Vec<f32>) {
         // three apps, a separator, two places
-        (vec![Slot::Icon, Slot::Icon, Slot::Icon, Slot::Separator, Slot::Icon, Slot::Icon], vec![44.0; 5])
+        (
+            vec![
+                Slot::Icon,
+                Slot::Icon,
+                Slot::Icon,
+                Slot::Separator,
+                Slot::Icon,
+                Slot::Icon,
+            ],
+            vec![44.0; 5],
+        )
     }
 
     #[test]
@@ -99,7 +112,10 @@ mod tests {
         assert_eq!(s[4], (185.0, 44.0));
         assert_eq!(s[5], (239.0, 44.0));
         // the island's width is the end of the last span plus the padding
-        assert_eq!(s[5].0 + s[5].1 + 12.0, super::super::layout::middle_width(&sizes, 1));
+        assert_eq!(
+            s[5].0 + s[5].1 + 12.0,
+            super::super::layout::middle_width(&sizes, 1)
+        );
         // grown sizes push the next items
         let g = slot_spans(&slots, &[44.0, 56.0, 44.0, 44.0, 44.0]);
         assert_eq!(g[2].0, 132.0);
@@ -109,9 +125,17 @@ mod tests {
     fn hit_testing_picks_the_icon_under_the_pointer() {
         let (slots, sizes) = row();
         assert_eq!(icon_at(30.0, &slots, &sizes), Some(0));
-        assert_eq!(icon_at(5.0, &slots, &sizes), Some(0), "the padding belongs to the first icon");
+        assert_eq!(
+            icon_at(5.0, &slots, &sizes),
+            Some(0),
+            "the padding belongs to the first icon"
+        );
         assert_eq!(icon_at(80.0, &slots, &sizes), Some(1));
-        assert_eq!(icon_at(500.0, &slots, &sizes), Some(4), "and the padding at the end to the last");
+        assert_eq!(
+            icon_at(500.0, &slots, &sizes),
+            Some(4),
+            "and the padding at the end to the last"
+        );
         // the gap between icon 0 (ends at 56) and icon 1 (starts at 66): the nearer one
         assert_eq!(icon_at(58.0, &slots, &sizes), Some(0));
         assert_eq!(icon_at(64.0, &slots, &sizes), Some(1));

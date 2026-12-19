@@ -32,7 +32,13 @@ pub fn radius_px(scale: f32) -> f32 {
 /// region is expected to clip it away, see `rf_win::dock::hit`), the soft shadow around it. The window is bigger than the glass;
 /// everything outside the shape is transparent.
 pub fn options(dark: bool, scale: f32, shape: [f32; 4]) -> GlassOptions {
-    GlassOptions { dark, radius_px: Some(radius_px(scale)), cut_corners: true, shape: Some(shape), shadow: shadow_on().then_some(Shadow::SOFT) }
+    GlassOptions {
+        dark,
+        radius_px: Some(radius_px(scale)),
+        cut_corners: true,
+        shape: Some(shape),
+        shadow: shadow_on().then_some(Shadow::SOFT),
+    }
 }
 
 fn shadow_on() -> bool {
@@ -90,7 +96,22 @@ fn adaptive() -> bool {
 
 impl IslandGlass {
     pub fn new() -> IslandGlass {
-        IslandGlass { hwnd: 0, machine: Machine::default(), tone: Tone::new(true), scale: 1.0, shape: NO_SHAPE, sent_dark: true, sent_radius: rf_win::dock::layout::DEFAULT_RADIUS, attached: false, hidden: false, plain: super::look::plain(), opacity_zero: super::look::opacity() == Some(0), merged: false, effects: GlassEffects::default(), backdrop_dark: None }
+        IslandGlass {
+            hwnd: 0,
+            machine: Machine::default(),
+            tone: Tone::new(true),
+            scale: 1.0,
+            shape: NO_SHAPE,
+            sent_dark: true,
+            sent_radius: rf_win::dock::layout::DEFAULT_RADIUS,
+            attached: false,
+            hidden: false,
+            plain: super::look::plain(),
+            opacity_zero: super::look::opacity() == Some(0),
+            merged: false,
+            effects: GlassEffects::default(),
+            backdrop_dark: None,
+        }
     }
 
     /// Puts the glass away (`true`) or back: the engine is told at once, and only when something differs. The remembered shape is
@@ -197,7 +218,15 @@ impl IslandGlass {
     /// tint (`poll_tone`, `sync`) and the shape (`set_shape`) change the SAME options value: every change of one is sent with the
     /// current value of the other, so neither can undo the other.
     fn engine_options(&self) -> GlassOptions {
-        options(self.sent_dark, self.scale, if self.hidden || self.plain || self.merged || self.opacity_zero { NO_SHAPE } else { self.shape })
+        options(
+            self.sent_dark,
+            self.scale,
+            if self.hidden || self.plain || self.merged || self.opacity_zero {
+                NO_SHAPE
+            } else {
+                self.shape
+            },
+        )
     }
 
     /// Where the glass is in the window (device px: x, y, w, h). Before the glass runs this is only remembered (it is what the glass
@@ -231,7 +260,9 @@ impl IslandGlass {
     /// The colours the island paints with at `now_ms`: the system's while the glass is not running, otherwise those that suit what
     /// is behind it, eased from one look to the other.
     pub fn palette(&self, now_ms: u64) -> Palette {
-        Palette { mix: self.tone.mix(now_ms) }
+        Palette {
+            mix: self.tone.mix(now_ms),
+        }
     }
 
     /// The tone the island is going to (or is at): true is the dark glass with light text. A panel that opens above the island takes
@@ -275,7 +306,11 @@ impl IslandGlass {
             return changed;
         }
         // a glass that is not running measures nothing: the system's theme decides, as for the fallback fill
-        let luma = if self.attached && !self.machine.fallback() { rf_win::glass::backdrop_luma(self.hwnd) } else { None };
+        let luma = if self.attached && !self.machine.fallback() {
+            rf_win::glass::backdrop_luma(self.hwnd)
+        } else {
+            None
+        };
         let changed = self.tone.feed(luma, now_ms);
         if changed {
             self.send_tint();
@@ -318,7 +353,18 @@ impl IslandGlass {
             return;
         }
         let dark = self.tone.glass_dark();
-        if rf_win::glass::attach_with(self.hwnd, options(dark, self.scale, if self.hidden || self.plain || self.merged || self.opacity_zero { NO_SHAPE } else { self.shape })) {
+        if rf_win::glass::attach_with(
+            self.hwnd,
+            options(
+                dark,
+                self.scale,
+                if self.hidden || self.plain || self.merged || self.opacity_zero {
+                    NO_SHAPE
+                } else {
+                    self.shape
+                },
+            ),
+        ) {
             self.sent_dark = dark;
             self.sent_radius = rf_win::dock::layout::radius();
             self.attached = true;
@@ -342,7 +388,10 @@ impl IslandGlass {
         let scale_changed = (scale - self.scale).abs() > 0.001;
         self.scale = scale;
         let known = self.backdrop_dark.is_some()
-            || (adaptive() && self.attached && !self.machine.fallback() && rf_win::glass::backdrop_luma(self.hwnd).is_some());
+            || (adaptive()
+                && self.attached
+                && !self.machine.fallback()
+                && rf_win::glass::backdrop_luma(self.hwnd).is_some());
         self.tone.set_system(dark, known, now_ms);
         if !self.attached {
             return;
@@ -361,13 +410,23 @@ impl IslandGlass {
     /// One look at the engine. True when the island's picture has to change (its fill appeared or went).
     pub fn tick(&mut self, now_ms: u64) -> bool {
         let before = self.machine.fallback();
-        let engine = if self.attached { rf_win::glass::state(self.hwnd) } else { GlassState::Off };
+        let engine = if self.attached {
+            rf_win::glass::state(self.hwnd)
+        } else {
+            GlassState::Off
+        };
         // a window we never managed to attach is "off" for the machine, but that is a failure it already knows
-        let act = if self.attached || matches!(self.machine.phase, Phase::Failed { .. }) { self.machine.observe(&engine, now_ms) } else { Act::Nothing };
+        let act = if self.attached || matches!(self.machine.phase, Phase::Failed { .. }) {
+            self.machine.observe(&engine, now_ms)
+        } else {
+            Act::Nothing
+        };
         match act {
             Act::Nothing => {}
             Act::GiveUp(why) => {
-                log::warn!("dock glass: giving up on this island for now, it paints its own fill: {why}");
+                log::warn!(
+                    "dock glass: giving up on this island for now, it paints its own fill: {why}"
+                );
                 self.release();
             }
             Act::Retry => {
@@ -412,7 +471,11 @@ mod tests {
         assert!(!options(false, 1.0, NO_SHAPE).dark);
         // its own rectangle inside the window and the dock's shadow: the window is bigger than the glass
         assert_eq!(o.shape, Some([10.0, 10.0, 300.0, 72.0]));
-        assert_eq!(o.shadow, shadow_on().then_some(Shadow::SOFT), "no shadow unless the experiment is on (the region would clip it)");
+        assert_eq!(
+            o.shadow,
+            shadow_on().then_some(Shadow::SOFT),
+            "no shadow unless the experiment is on (the region would clip it)"
+        );
         // a broken scale cannot make the radius zero or negative
         assert!(radius_px(0.0) > 0.0);
         assert!(radius_px(-3.0) > 0.0);
@@ -454,7 +517,12 @@ mod tests {
         let before = g.engine_options();
         g.set_shape([0.0, 28.0, 360.0, 48.0]);
         let after = g.engine_options();
-        assert!(before.dark == after.dark && before.radius_px == after.radius_px && before.cut_corners == after.cut_corners && before.shape != after.shape);
+        assert!(
+            before.dark == after.dark
+                && before.radius_px == after.radius_px
+                && before.cut_corners == after.cut_corners
+                && before.shape != after.shape
+        );
     }
 
     #[test]
@@ -463,7 +531,10 @@ mod tests {
         g.start(0, true, 1.0, 0);
         assert_eq!(g.palette(0).mix, 0.0, "dark system: the dark look");
         assert!(g.tone_settled(0));
-        assert!(!g.poll_tone(10), "nothing is measured without glass: no change, no redraw");
+        assert!(
+            !g.poll_tone(10),
+            "nothing is measured without glass: no change, no redraw"
+        );
         assert!(!g.poll_tone(260));
         // the user switches the system to the light theme: the look turns over 300 ms
         g.sync(false, 1.0, 1_000);
@@ -486,7 +557,11 @@ mod tests {
         g.set_hidden(true);
         assert_eq!(g.engine_options().shape, Some(NO_SHAPE), "nothing is drawn");
         g.set_shape([14.0, 28.0, 340.0, 48.0]);
-        assert_eq!(g.shape(), [14.0, 28.0, 340.0, 48.0], "the layout is remembered");
+        assert_eq!(
+            g.shape(),
+            [14.0, 28.0, 340.0, 48.0],
+            "the layout is remembered"
+        );
         assert_eq!(g.engine_options().shape, Some(NO_SHAPE));
         assert!(!g.poll_tone(10_000), "no tone is measured meanwhile");
         g.set_hidden(true);
@@ -531,7 +606,10 @@ mod tests {
         assert!((g.palette(1_150).mix - 0.5).abs() < 1e-6);
         assert_eq!(g.palette(1_300).mix, 1.0);
         assert!(g.tone_settled(1_300));
-        assert!(!g.set_backdrop_dark(Some(false), 1_400), "same override is a no-op");
+        assert!(
+            !g.set_backdrop_dark(Some(false), 1_400),
+            "same override is a no-op"
+        );
 
         // poll_tone stays locked while backdrop_dark is Some
         assert!(!g.poll_tone(1_500));

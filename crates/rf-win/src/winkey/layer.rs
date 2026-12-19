@@ -26,7 +26,10 @@
 
 use std::sync::Arc;
 
-use super::machine::{VK_D, VK_E, VK_I, VK_LWIN, VK_X, VK_OEM_PERIOD, VK_R, VK_RWIN, VK_S, VK_SPACE, VK_V, WinMachine, WinOutcome};
+use super::machine::{
+    VK_D, VK_E, VK_I, VK_LWIN, VK_OEM_PERIOD, VK_R, VK_RWIN, VK_S, VK_SPACE, VK_V, VK_X,
+    WinMachine, WinOutcome,
+};
 use super::mask::MaskSender;
 use super::queue::Posted;
 use super::service::KeyProbe;
@@ -45,7 +48,10 @@ struct Held {
 
 impl Held {
     fn tracked(&self) -> Tracked {
-        Tracked { win: self.lwin || self.rwin, alt: self.lalt || self.ralt }
+        Tracked {
+            win: self.lwin || self.rwin,
+            alt: self.lalt || self.ralt,
+        }
     }
 }
 
@@ -69,7 +75,12 @@ pub struct KeyLayer {
 
 impl KeyLayer {
     /// A layer for a hook that has just come up; `win_left` and `win_right` say which Windows keys are down at this moment.
-    pub fn new(shared: Arc<Shared>, mask: Arc<dyn MaskSender>, win_left: bool, win_right: bool) -> KeyLayer {
+    pub fn new(
+        shared: Arc<Shared>,
+        mask: Arc<dyn MaskSender>,
+        win_left: bool,
+        win_right: bool,
+    ) -> KeyLayer {
         KeyLayer {
             shared,
             mask,
@@ -77,7 +88,11 @@ impl KeyLayer {
             chord: Chord::new(),
             seq: 0,
             given_up: false,
-            held: Held { lwin: win_left, rwin: win_right, ..Held::default() },
+            held: Held {
+                lwin: win_left,
+                rwin: win_right,
+                ..Held::default()
+            },
             combo_down: [false; 23],
             combo_masked: false,
             probe: None,
@@ -149,8 +164,19 @@ impl KeyLayer {
             let shell_combos = win_key && self.shared.combos_on();
             // About to decide on a chord with a Windows key believed down: ask the keyboard once.
             // If neither Windows key is down, the belief is stale, so let the typing pass.
-            if k.down && !k.injected() && combo_slot(k.vk).is_some() && (shell_combos || !matches!(k.vk, VK_OEM_PERIOD | VK_V | VK_SPACE | super::machine::VK_TAB)) &&
-                self.win.any_down() && let Some(p) = &self.probe && !p.down(VK_LWIN) && !p.down(VK_RWIN) {
+            if k.down
+                && !k.injected()
+                && combo_slot(k.vk).is_some()
+                && (shell_combos
+                    || !matches!(
+                        k.vk,
+                        VK_OEM_PERIOD | VK_V | VK_SPACE | super::machine::VK_TAB
+                    ))
+                && self.win.any_down()
+                && let Some(p) = &self.probe
+                && !p.down(VK_LWIN)
+                && !p.down(VK_RWIN)
+            {
                 self.win.forget_held();
                 self.held.lwin = false;
                 self.held.rwin = false;
@@ -160,17 +186,34 @@ impl KeyLayer {
             let modifier_held = k.mods.shift() || k.mods.ctrl() || alt;
             // (Win+Shift+S needs to know that Shift is the ONLY modifier held)
             let shift_only = k.mods.shift() && !k.mods.ctrl() && !alt;
-            match self.win.feed_ex(k.vk, k.down, k.injected(), modifier_held, shift_only, shell_combos) {
+            match self.win.feed_ex(
+                k.vk,
+                k.down,
+                k.injected(),
+                modifier_held,
+                shift_only,
+                shell_combos,
+            ) {
                 WinOutcome::Tap if win_key => {
                     // the mask goes in BEFORE the release is let through; in log-only mode nothing is sent
                     self.send_mask(log_only);
                     self.shared.post(Posted::StartTap);
                 }
                 WinOutcome::Combo(c)
-                    if (shell_combos && !matches!(c, super::machine::Combo::Search | super::machine::Combo::ControlCentre | super::machine::Combo::Notifications))
+                    if (shell_combos
+                        && !matches!(
+                            c,
+                            super::machine::Combo::Search
+                                | super::machine::Combo::ControlCentre
+                                | super::machine::Combo::Notifications
+                        ))
                         || (c == super::machine::Combo::Explorer && self.shared.win_e_on())
-                        || (matches!(c, super::machine::Combo::App(_)) && win_key && self.shared.digits_on())
-                        || (c == super::machine::Combo::Search && win_key && self.shared.search_on())
+                        || (matches!(c, super::machine::Combo::App(_))
+                            && win_key
+                            && self.shared.digits_on())
+                        || (c == super::machine::Combo::Search
+                            && win_key
+                            && self.shared.search_on())
                         || (win_key && self.shared.panel_on(c)) =>
                 {
                     // one mask for the hold: the system will see the Windows key go down and up with nothing between
@@ -244,7 +287,10 @@ impl KeyLayer {
     }
 
     fn post_effect(&self, effect: Effect) {
-        self.shared.post(Posted::Chord { effect, seq: self.seq });
+        self.shared.post(Posted::Chord {
+            effect,
+            seq: self.seq,
+        });
     }
 
     fn send_mask(&self, log_only: bool) {
@@ -308,7 +354,9 @@ fn combo_slot(vk: u32) -> Option<usize> {
 mod tests {
     use super::*;
     use crate::switcher::chord::Scope;
-    use crate::switcher::hook::{FakeFeed, KeyFeed, LLKHF_INJECTED, VK_LCONTROL, VK_LSHIFT, VK_TAB};
+    use crate::switcher::hook::{
+        FakeFeed, KeyFeed, LLKHF_INJECTED, VK_LCONTROL, VK_LSHIFT, VK_TAB,
+    };
     use crate::winkey::fakes::FakeMask;
     use crate::winkey::shared::{Clock, STALE_AFTER_MS};
 
@@ -334,7 +382,12 @@ mod tests {
     }
 
     /// [`rig_with`] whose layer also asks a fake keyboard whether a Windows key is really down (what the service gives the real layer).
-    fn rig_probing(win: bool, alt: bool, log_only: bool, probe: Option<Arc<crate::winkey::fakes::FakeProbe>>) -> Rig {
+    fn rig_probing(
+        win: bool,
+        alt: bool,
+        log_only: bool,
+        probe: Option<Arc<crate::winkey::fakes::FakeProbe>>,
+    ) -> Rig {
         let clock = Arc::new(Clock::manual());
         clock.set(10_000);
         let shared = Arc::new(Shared::new(clock.clone(), log_only));
@@ -346,8 +399,14 @@ mod tests {
             layer = layer.with_probe(p);
         }
         let mut feed = FakeFeed::default();
-        feed.start_raw(Box::new(move |k| layer.on_event(k))).unwrap();
-        Rig { feed, shared, clock, mask }
+        feed.start_raw(Box::new(move |k| layer.on_event(k)))
+            .unwrap();
+        Rig {
+            feed,
+            shared,
+            clock,
+            mask,
+        }
     }
 
     fn rig() -> Rig {
@@ -356,7 +415,8 @@ mod tests {
 
     impl Rig {
         fn key(&mut self, vk: u32, scan: u32, down: bool, alt: bool) -> bool {
-            self.feed.push_raw(vk, scan, if alt { ALT_DOWN } else { 0 }, down)
+            self.feed
+                .push_raw(vk, scan, if alt { ALT_DOWN } else { 0 }, down)
         }
         fn win_down(&mut self, vk: u32) -> bool {
             self.feed.push_raw(vk, 0x5B, 0, true)
@@ -384,12 +444,17 @@ mod tests {
     // ---------------------------------------------------------------- the Windows key
 
     #[test]
-    fn a_clean_tap_of_the_windows_key_sends_the_mask_once_posts_one_start_toggle_and_lets_both_events_pass() {
+    fn a_clean_tap_of_the_windows_key_sends_the_mask_once_posts_one_start_toggle_and_lets_both_events_pass()
+     {
         let mut r = rig();
         assert!(!r.win_down(VK_LWIN), "the press is never swallowed");
         assert_eq!(r.mask.sent(), 0, "nothing is sent on the press");
         assert!(!r.win_up(VK_LWIN), "the release passes");
-        assert_eq!(r.mask.sent(), 1, "the mask went in during the release's callback, before the release was let through");
+        assert_eq!(
+            r.mask.sent(),
+            1,
+            "the mask went in during the release's callback, before the release was let through"
+        );
         assert_eq!(r.posted(), vec![Posted::StartTap]);
     }
 
@@ -400,7 +465,11 @@ mod tests {
         let mut r = rig();
         r.feed.push_raw_late(VK_LWIN, 0x5B, 0, true);
         r.feed.push_raw_late(VK_LWIN, 0x5B, 0, false);
-        assert_eq!(r.mask.sent(), 0, "a mask after the release has passed would be too late");
+        assert_eq!(
+            r.mask.sent(),
+            0,
+            "a mask after the release has passed would be too late"
+        );
         assert_eq!(r.posted(), vec![]);
         // and the layer's belief is back in step: the next ordinary tap is a tap
         r.win_down(VK_LWIN);
@@ -421,9 +490,18 @@ mod tests {
     #[test]
     fn win_plus_anything_is_never_touched_nothing_swallowed_nothing_sent_nothing_posted() {
         let mut r = rig();
-        for letter in [A, 0x45 /* E */, 0x44 /* D */, 0x4C /* L */, 0x09 /* Tab */, 0x31 /* 1 */] {
+        for letter in [
+            A, 0x45, /* E */
+            0x44, /* D */
+            0x4C, /* L */
+            0x09, /* Tab */
+            0x31, /* 1 */
+        ] {
             assert!(!r.win_down(VK_LWIN));
-            assert!(!r.feed.push_raw(letter, 0x1E, 0, true), "the chord's key passes");
+            assert!(
+                !r.feed.push_raw(letter, 0x1E, 0, true),
+                "the chord's key passes"
+            );
             assert!(!r.feed.push_raw(letter, 0x1E, 0, false));
             assert!(!r.win_up(VK_LWIN));
         }
@@ -468,7 +546,8 @@ mod tests {
         let mask = Arc::new(FakeMask::default());
         let mut layer = KeyLayer::new(shared.clone(), mask.clone(), true, false);
         let mut feed = FakeFeed::default();
-        feed.start_raw(Box::new(move |k| layer.on_event(k))).unwrap();
+        feed.start_raw(Box::new(move |k| layer.on_event(k)))
+            .unwrap();
         assert!(!feed.push_raw(VK_LWIN, 0x5B, 0, false));
         assert_eq!(mask.sent(), 0);
         assert!(shared.pop().is_none());
@@ -498,7 +577,11 @@ mod tests {
         r.win_down(VK_LWIN);
         r.shared.set_wanted(true, false);
         r.win_up(VK_LWIN);
-        assert_eq!(r.posted(), vec![], "its press was not seen with the setting on");
+        assert_eq!(
+            r.posted(),
+            vec![],
+            "its press was not seen with the setting on"
+        );
     }
 
     // ---------------------------------------------------------------- Alt+Tab
@@ -510,12 +593,25 @@ mod tests {
         assert!(r.tab_down(), "the Tab is swallowed");
         assert!(r.tab_up(), "and its release is");
         assert!(!r.alt_up(), "the Alt release passes");
-        assert_eq!(r.mask.sent(), 1, "a lone Alt release would light up the menu bar of the program in front");
+        assert_eq!(
+            r.mask.sent(),
+            1,
+            "a lone Alt release would light up the menu bar of the program in front"
+        );
         assert_eq!(
             r.posted(),
             vec![
-                Posted::Chord { effect: Effect::Open { scope: Scope::AllWindows, backwards: false }, seq: 1 },
-                Posted::Chord { effect: Effect::Choose, seq: 1 },
+                Posted::Chord {
+                    effect: Effect::Open {
+                        scope: Scope::AllWindows,
+                        backwards: false
+                    },
+                    seq: 1
+                },
+                Posted::Chord {
+                    effect: Effect::Choose,
+                    seq: 1
+                },
             ]
         );
     }
@@ -532,7 +628,10 @@ mod tests {
         assert!(r.key(VK_TAB, SCAN_TAB, true, true), "Shift+Tab steps back");
         r.key(VK_TAB, SCAN_TAB, false, true);
         r.feed.push_raw(VK_LSHIFT, 0x2A, ALT_DOWN, false);
-        assert!(r.key(GRAVE, SCAN_GRAVE, true, true), "the key above Tab steps within the app");
+        assert!(
+            r.key(GRAVE, SCAN_GRAVE, true, true),
+            "the key above Tab steps within the app"
+        );
         r.key(GRAVE, SCAN_GRAVE, false, true);
         assert!(r.key(LEFT, 0x4B, true, true), "an arrow moves");
         r.key(LEFT, 0x4B, false, true);
@@ -549,7 +648,10 @@ mod tests {
         assert_eq!(
             effects,
             vec![
-                Effect::Open { scope: Scope::AllWindows, backwards: false },
+                Effect::Open {
+                    scope: Scope::AllWindows,
+                    backwards: false
+                },
                 Effect::Step { backwards: false },
                 Effect::Step { backwards: true },
                 Effect::Step { backwards: false },
@@ -582,7 +684,10 @@ mod tests {
         // Tab typed without Alt passes, and so does its release, wherever the chord is by then
         assert!(!r.key(VK_TAB, SCAN_TAB, true, false));
         r.alt_down();
-        assert!(!r.key(VK_TAB, SCAN_TAB, false, true), "the Tab went down before Alt: its release is not ours");
+        assert!(
+            !r.key(VK_TAB, SCAN_TAB, false, true),
+            "the Tab went down before Alt: its release is not ours"
+        );
         // an arrow pressed with no switcher open passes, and so does its release
         assert!(!r.key(LEFT, 0x4B, true, false));
         assert!(!r.key(LEFT, 0x4B, false, false));
@@ -596,20 +701,30 @@ mod tests {
         assert!(r.tab_down());
         // the interface stops answering
         r.clock.set(10_000 + STALE_AFTER_MS + 500);
-        assert!(r.tab_up(), "the press never reached the program, so its release must not either");
+        assert!(
+            r.tab_up(),
+            "the press never reached the program, so its release must not either"
+        );
         assert!(!r.alt_up());
     }
 
     #[test]
-    fn a_press_while_the_layer_stands_down_passes_and_its_release_passes_after_the_layer_comes_back() {
+    fn a_press_while_the_layer_stands_down_passes_and_its_release_passes_after_the_layer_comes_back()
+     {
         let mut r = rig();
         r.alt_down();
         r.tab_down();
         r.tab_up();
         r.clock.set(10_000 + STALE_AFTER_MS + 500); // stale
-        assert!(!r.key(LEFT, 0x4B, true, true), "the chord was open: the arrow passes now");
+        assert!(
+            !r.key(LEFT, 0x4B, true, true),
+            "the chord was open: the arrow passes now"
+        );
         r.shared.beat(false); // the interface is back
-        assert!(!r.key(LEFT, 0x4B, false, true), "the press passed, so the release passes");
+        assert!(
+            !r.key(LEFT, 0x4B, false, true),
+            "the press passed, so the release passes"
+        );
         r.alt_up();
     }
 
@@ -636,7 +751,8 @@ mod tests {
         let mask = Arc::new(FakeMask::default());
         let mut layer = KeyLayer::new(shared.clone(), mask.clone(), false, false);
         let mut feed = FakeFeed::default();
-        feed.start_raw(Box::new(move |k| layer.on_event(k))).unwrap();
+        feed.start_raw(Box::new(move |k| layer.on_event(k)))
+            .unwrap();
         feed.push_raw(VK_LMENU, SCAN_ALT, ALT_DOWN, true);
         assert!(!feed.push_raw(VK_TAB, SCAN_TAB, ALT_DOWN, true));
         feed.push_raw(VK_LWIN, 0x5B, 0, true);
@@ -690,8 +806,18 @@ mod tests {
         assert!(!r.alt_up());
         assert_eq!(r.mask.sent(), 0, "no mask key in log-only mode");
         let p = r.posted();
-        assert_eq!(p[0], Posted::StartTap, "the decision is posted, so that it can be logged");
-        assert!(matches!(p[1], Posted::Chord { effect: Effect::Open { .. }, .. }));
+        assert_eq!(
+            p[0],
+            Posted::StartTap,
+            "the decision is posted, so that it can be logged"
+        );
+        assert!(matches!(
+            p[1],
+            Posted::Chord {
+                effect: Effect::Open { .. },
+                ..
+            }
+        ));
     }
 
     #[test]
@@ -710,7 +836,11 @@ mod tests {
         assert!(!r.key(GRAVE, SCAN_GRAVE, true, true));
         r.tab_up();
         assert!(!r.alt_up());
-        assert_eq!(r.mask.sent(), 1, "the Tab that was swallowed still needs the Alt release masked");
+        assert_eq!(
+            r.mask.sent(),
+            1,
+            "the Tab that was swallowed still needs the Alt release masked"
+        );
         assert_eq!(r.posted(), vec![], "nothing more is posted");
         // after Alt is let go the next Alt+Tab is ours again
         r.alt_down();
@@ -730,7 +860,16 @@ mod tests {
         r.shared.chord_closed(seq); // a click chose a card
         assert!(r.tab_down(), "still Alt+Tab, and it is a new opening");
         let p = r.posted();
-        assert!(matches!(p[0], Posted::Chord { effect: Effect::Open { .. }, seq: 2 }), "{p:?}");
+        assert!(
+            matches!(
+                p[0],
+                Posted::Chord {
+                    effect: Effect::Open { .. },
+                    seq: 2
+                }
+            ),
+            "{p:?}"
+        );
     }
 
     #[test]
@@ -744,11 +883,15 @@ mod tests {
         r.tab_down(); // a second opening, number 2
         r.tab_up();
         r.shared.chord_closed(1); // the first switcher's "closed" arrives late
-        assert!(r.key(LEFT, 0x4B, true, true), "the second opening is still ours: the arrow moves in it");
+        assert!(
+            r.key(LEFT, 0x4B, true, true),
+            "the second opening is still ours: the arrow moves in it"
+        );
     }
 
     #[test]
-    fn switching_the_setting_off_in_the_middle_of_a_chord_closes_it_tells_the_interface_and_passes_new_keys() {
+    fn switching_the_setting_off_in_the_middle_of_a_chord_closes_it_tells_the_interface_and_passes_new_keys()
+     {
         let mut r = rig();
         r.alt_down();
         r.tab_down();
@@ -758,7 +901,11 @@ mod tests {
         assert!(!r.key(LEFT, 0x4B, true, true));
         assert_eq!(r.posted(), vec![Posted::Lost]);
         assert!(!r.alt_up());
-        assert_eq!(r.mask.sent(), 1, "the Tab that was swallowed still needs the mask");
+        assert_eq!(
+            r.mask.sent(),
+            1,
+            "the Tab that was swallowed still needs the mask"
+        );
     }
 
     #[test]
@@ -767,15 +914,24 @@ mod tests {
         // AltGr: a right Alt with a Ctrl Windows makes up
         r.feed.push_raw(VK_LCONTROL, 0x1D, 0, true);
         r.feed.push_raw(VK_RMENU, SCAN_ALT, ALT_DOWN, true);
-        assert!(!r.key(GRAVE, SCAN_GRAVE, true, true), "AltGr + the key above Tab types its character");
-        assert!(!r.key(VK_TAB, SCAN_TAB, true, true), "Ctrl+Alt+Tab is Windows' own");
+        assert!(
+            !r.key(GRAVE, SCAN_GRAVE, true, true),
+            "AltGr + the key above Tab types its character"
+        );
+        assert!(
+            !r.key(VK_TAB, SCAN_TAB, true, true),
+            "Ctrl+Alt+Tab is Windows' own"
+        );
         assert_eq!(r.posted(), vec![]);
     }
 
     #[test]
     fn injected_alt_tab_is_ignored() {
         let mut r = rig();
-        assert!(!r.feed.push_raw(VK_TAB, SCAN_TAB, ALT_DOWN | LLKHF_INJECTED, true));
+        assert!(
+            !r.feed
+                .push_raw(VK_TAB, SCAN_TAB, ALT_DOWN | LLKHF_INJECTED, true)
+        );
         assert_eq!(r.posted(), vec![]);
         assert_eq!(r.mask.sent(), 0);
     }
@@ -785,11 +941,16 @@ mod tests {
         let mut r = rig();
         r.alt_down();
         assert!(!r.alt_up());
-        assert_eq!(r.mask.sent(), 0, "no Tab was swallowed: the program's own menu-bar behaviour stays");
+        assert_eq!(
+            r.mask.sent(),
+            0,
+            "no Tab was swallowed: the program's own menu-bar behaviour stays"
+        );
     }
 
     #[test]
-    fn a_swallowed_keys_release_is_swallowed_also_when_ctrl_went_down_in_between_and_the_next_plain_press_and_release_pass() {
+    fn a_swallowed_keys_release_is_swallowed_also_when_ctrl_went_down_in_between_and_the_next_plain_press_and_release_pass()
+     {
         // Ctrl pressed in the middle of the chord turns a PRESS into another key for the chord (Ctrl+Alt+Tab is Windows' own), but a
         // release must be found by the key it is: otherwise the release of a swallowed press passes (the system gets a release with
         // no press) and the stale mark swallows the release of a later, plain press (the system believes the key is held).
@@ -799,19 +960,29 @@ mod tests {
             assert!(r.tab_down(), "Alt+Tab opens the chord");
             if vk != VK_TAB {
                 r.tab_up();
-                assert!(r.key(vk, scan, true, true), "the open chord swallows its key");
+                assert!(
+                    r.key(vk, scan, true, true),
+                    "the open chord swallows its key"
+                );
             }
             r.feed.push_raw(VK_LCONTROL, 0x1D, ALT_DOWN, true);
-            assert!(r.key(vk, scan, false, true), "its press never reached the program: neither may its release, Ctrl or not");
+            assert!(
+                r.key(vk, scan, false, true),
+                "its press never reached the program: neither may its release, Ctrl or not"
+            );
             r.feed.push_raw(VK_LCONTROL, 0x1D, ALT_DOWN, false);
             r.alt_up();
             assert!(!r.key(vk, scan, true, false), "a later plain press passes");
-            assert!(!r.key(vk, scan, false, false), "and its release passes: the system must not believe the key is still held");
+            assert!(
+                !r.key(vk, scan, false, false),
+                "and its release passes: the system must not believe the key is still held"
+            );
         }
     }
 
     #[test]
-    fn a_windows_key_held_across_a_stand_down_is_not_a_tap_when_it_is_released_after_the_layer_is_back() {
+    fn a_windows_key_held_across_a_stand_down_is_not_a_tap_when_it_is_released_after_the_layer_is_back()
+     {
         // Win+arrow (snapping) with the key's auto-repeat: the layer stood down in the middle (stale beat), so the arrow was never
         // seen; the first auto-repeat after it came back must not look like a fresh clean press.
         let mut r = rig();
@@ -823,7 +994,11 @@ mod tests {
         r.shared.beat(false); // the interface is back
         r.win_down(VK_LWIN); // auto-repeat
         assert!(!r.win_up(VK_LWIN));
-        assert_eq!(r.mask.sent(), 0, "no mask: Windows' own Start is not ours to touch for a chord");
+        assert_eq!(
+            r.mask.sent(),
+            0,
+            "no mask: Windows' own Start is not ours to touch for a chord"
+        );
         assert_eq!(r.posted(), vec![]);
         // and the layer is usable at once
         r.win_down(VK_LWIN);
@@ -832,7 +1007,8 @@ mod tests {
     }
 
     #[test]
-    fn a_windows_key_pressed_while_the_layer_stands_down_and_released_after_it_is_back_is_not_a_tap() {
+    fn a_windows_key_pressed_while_the_layer_stands_down_and_released_after_it_is_back_is_not_a_tap()
+     {
         let mut r = rig();
         r.clock.set(10_000 + STALE_AFTER_MS + 500); // the interface is stuck: standing down
         r.win_down(VK_LWIN);
@@ -848,7 +1024,13 @@ mod tests {
     fn the_belief_follows_the_keys_that_reached_the_system_and_not_the_swallowed_ones() {
         let mut r = rig();
         r.alt_down();
-        assert_eq!(r.shared.believed(), Tracked { win: false, alt: true });
+        assert_eq!(
+            r.shared.believed(),
+            Tracked {
+                win: false,
+                alt: true
+            }
+        );
         r.tab_down();
         r.tab_up();
         r.alt_up();
@@ -862,7 +1044,8 @@ mod tests {
     #[test]
     fn injected_keys_count_for_the_belief_because_the_keyboards_state_follows_them() {
         let mut r = rig();
-        r.feed.push_raw(VK_LMENU, SCAN_ALT, LLKHF_INJECTED | ALT_DOWN, true);
+        r.feed
+            .push_raw(VK_LMENU, SCAN_ALT, LLKHF_INJECTED | ALT_DOWN, true);
         assert!(r.shared.believed().alt);
         r.feed.push_raw(VK_LMENU, SCAN_ALT, LLKHF_INJECTED, false);
         assert!(!r.shared.believed().alt);
@@ -871,7 +1054,9 @@ mod tests {
     #[test]
     fn a_mask_the_system_refuses_is_counted_and_the_layer_goes_on() {
         let mut r = rig();
-        r.mask.refuse.store(true, std::sync::atomic::Ordering::Relaxed);
+        r.mask
+            .refuse
+            .store(true, std::sync::atomic::Ordering::Relaxed);
         r.win_down(VK_LWIN);
         assert!(!r.win_up(VK_LWIN), "the release still passes");
         assert_eq!(r.shared.mask_failures(), 1);
@@ -905,13 +1090,20 @@ mod tests {
             let mut r = combo_rig(false);
             r.shared.set_combos(shell);
             assert!(!r.win_down(VK_LWIN));
-            assert_eq!(r.feed.push_raw(0x09, 0x0F, 0, true), shell, "the press of Tab is taken in shell mode only");
+            assert_eq!(
+                r.feed.push_raw(0x09, 0x0F, 0, true),
+                shell,
+                "the press of Tab is taken in shell mode only"
+            );
             assert_eq!(r.feed.push_raw(0x09, 0x0F, 0, false), shell);
             assert!(!r.win_up(VK_LWIN));
             if shell {
                 assert_eq!(r.posted(), vec![Posted::WinCombo(Combo::TaskView)]);
             } else {
-                assert!(r.posted().is_empty(), "beside Explorer Win+Tab stays Task View");
+                assert!(
+                    r.posted().is_empty(),
+                    "beside Explorer Win+Tab stays Task View"
+                );
             }
         }
     }
@@ -921,17 +1113,31 @@ mod tests {
         use crate::shellhost::input_panel::View;
         use crate::winkey::Combo;
 
-        for (key, scan, view) in [(VK_OEM_PERIOD, 0x34, View::Emoji), (VK_V, 0x2F, View::Clipboard)] {
+        for (key, scan, view) in [
+            (VK_OEM_PERIOD, 0x34, View::Emoji),
+            (VK_V, 0x2F, View::Clipboard),
+        ] {
             for shell in [false, true] {
                 let mut r = combo_rig(false);
                 r.shared.set_combos(shell);
                 assert!(!r.win_down(VK_LWIN));
                 assert_eq!(r.feed.push_raw(key, scan, 0, true), shell);
-                assert_eq!(r.feed.push_raw(key, scan, 0, true), shell, "repeat follows the press");
-                assert_eq!(r.feed.push_raw(key, scan, 0, false), shell, "release follows the press");
+                assert_eq!(
+                    r.feed.push_raw(key, scan, 0, true),
+                    shell,
+                    "repeat follows the press"
+                );
+                assert_eq!(
+                    r.feed.push_raw(key, scan, 0, false),
+                    shell,
+                    "release follows the press"
+                );
                 if !shell {
                     r.shared.set_digits(true);
-                    assert!(!r.feed.push_raw(0x33, 0x04, 0, true), "the same Windows-key hold cannot start a dock chord");
+                    assert!(
+                        !r.feed.push_raw(0x33, 0x04, 0, true),
+                        "the same Windows-key hold cannot start a dock chord"
+                    );
                     assert!(!r.feed.push_raw(0x33, 0x04, 0, false));
                 }
                 assert!(!r.win_up(VK_LWIN));
@@ -949,12 +1155,29 @@ mod tests {
     fn win_and_e_takes_the_e_posts_the_chord_masks_once_and_never_opens_start() {
         let mut r = combo_rig(false);
         assert!(!r.win_down(VK_LWIN));
-        assert!(r.feed.push_raw(KEY_E, SCAN_E, 0, true), "the press of E is swallowed");
-        assert_eq!(r.mask.sent(), 1, "the mask goes in while the Windows key is down, so Windows' Start does not open on its release");
-        assert!(r.feed.push_raw(KEY_E, SCAN_E, 0, true), "the auto-repeat is swallowed too");
-        assert!(r.feed.push_raw(KEY_E, SCAN_E, 0, false), "the release follows the press");
+        assert!(
+            r.feed.push_raw(KEY_E, SCAN_E, 0, true),
+            "the press of E is swallowed"
+        );
+        assert_eq!(
+            r.mask.sent(),
+            1,
+            "the mask goes in while the Windows key is down, so Windows' Start does not open on its release"
+        );
+        assert!(
+            r.feed.push_raw(KEY_E, SCAN_E, 0, true),
+            "the auto-repeat is swallowed too"
+        );
+        assert!(
+            r.feed.push_raw(KEY_E, SCAN_E, 0, false),
+            "the release follows the press"
+        );
         assert!(!r.win_up(VK_LWIN), "the Windows key itself always passes");
-        assert_eq!(r.posted(), vec![Posted::WinCombo(crate::winkey::machine::Combo::Explorer)], "one chord, and no StartTap");
+        assert_eq!(
+            r.posted(),
+            vec![Posted::WinCombo(crate::winkey::machine::Combo::Explorer)],
+            "one chord, and no StartTap"
+        );
         assert_eq!(r.mask.sent(), 1);
         // the next ordinary tap is a tap again
         r.win_down(VK_LWIN);
@@ -970,11 +1193,21 @@ mod tests {
         let mut r = rig_with(false, false, false);
         r.shared.set_win_e(true);
         r.win_down(VK_LWIN);
-        assert!(r.feed.push_raw(KEY_E, SCAN_E, 0, true), "the press of E is swallowed");
+        assert!(
+            r.feed.push_raw(KEY_E, SCAN_E, 0, true),
+            "the press of E is swallowed"
+        );
         assert!(r.feed.push_raw(KEY_E, SCAN_E, 0, false));
         assert!(!r.win_up(VK_LWIN), "the Windows key itself passes");
-        assert_eq!(r.posted(), vec![Posted::WinCombo(crate::winkey::machine::Combo::Explorer)]);
-        assert_eq!(r.mask.sent(), 1, "masked, so Windows' Start does not open on the release");
+        assert_eq!(
+            r.posted(),
+            vec![Posted::WinCombo(crate::winkey::machine::Combo::Explorer)]
+        );
+        assert_eq!(
+            r.mask.sent(),
+            1,
+            "masked, so Windows' Start does not open on the release"
+        );
         // a tap alone: Windows' Start, untouched (no mask, no post)
         r.win_down(VK_LWIN);
         assert!(!r.win_up(VK_LWIN));
@@ -982,7 +1215,10 @@ mod tests {
         assert_eq!(r.mask.sent(), 1);
         // Win+D is Windows'
         r.win_down(VK_LWIN);
-        assert!(!r.feed.push_raw(KEY_D, SCAN_D, 0, true), "the press of D passes");
+        assert!(
+            !r.feed.push_raw(KEY_D, SCAN_D, 0, true),
+            "the press of D passes"
+        );
         r.feed.push_raw(KEY_D, SCAN_D, 0, false);
         r.win_up(VK_LWIN);
         assert!(r.posted().is_empty());
@@ -997,19 +1233,28 @@ mod tests {
         let mut r = rig_with(true, false, false);
         r.shared.set_digits(true);
         r.win_down(VK_LWIN);
-        assert!(r.feed.push_raw(key_3, scan_3, 0, true), "the press of 3 is swallowed");
+        assert!(
+            r.feed.push_raw(key_3, scan_3, 0, true),
+            "the press of 3 is swallowed"
+        );
         assert!(r.feed.push_raw(key_3, scan_3, 0, false), "and its release");
         r.win_up(VK_LWIN);
         assert_eq!(r.posted(), vec![Posted::WinCombo(Combo::App(2))]);
         // Win+0 is the tenth app (issue 2701)
         r.win_down(VK_LWIN);
-        assert!(r.feed.push_raw(0x30, 0x0B, 0, true), "the press of 0 is swallowed");
+        assert!(
+            r.feed.push_raw(0x30, 0x0B, 0, true),
+            "the press of 0 is swallowed"
+        );
         assert!(r.feed.push_raw(0x30, 0x0B, 0, false));
         r.win_up(VK_LWIN);
         assert_eq!(r.posted(), vec![Posted::WinCombo(Combo::App(9))]);
         r.shared.set_digits(false);
         r.win_down(VK_LWIN);
-        assert!(!r.feed.push_raw(key_3, scan_3, 0, true), "off: the press of 3 passes");
+        assert!(
+            !r.feed.push_raw(key_3, scan_3, 0, true),
+            "off: the press of 3 passes"
+        );
         r.feed.push_raw(key_3, scan_3, 0, false);
         r.win_up(VK_LWIN);
         assert!(r.posted().is_empty());
@@ -1032,11 +1277,20 @@ mod tests {
         r.shared.set_search(true);
         for (key, scan) in [(KEY_S, SCAN_S), (VK_Q, SCAN_Q)] {
             r.win_down(VK_LWIN);
-            assert!(r.feed.push_raw(key, scan, 0, true), "on: the press of {key:#x} is swallowed");
+            assert!(
+                r.feed.push_raw(key, scan, 0, true),
+                "on: the press of {key:#x} is swallowed"
+            );
             assert!(r.feed.push_raw(key, scan, 0, false), "and its release");
             r.win_up(VK_LWIN);
         }
-        assert_eq!(r.posted(), vec![Posted::WinCombo(Combo::Search), Posted::WinCombo(Combo::Search)]);
+        assert_eq!(
+            r.posted(),
+            vec![
+                Posted::WinCombo(Combo::Search),
+                Posted::WinCombo(Combo::Search)
+            ]
+        );
         // Win+Shift+S stays the snip
         r.win_down(VK_LWIN);
         r.feed.push_raw(VK_LSHIFT, SCAN_SHIFT, 0, true);
@@ -1064,11 +1318,17 @@ mod tests {
         assert!(r.posted().is_empty());
         r.shared.set_panels(true, false);
         r.win_down(VK_LWIN);
-        assert!(r.feed.push_raw(VK_A, SCAN_A, 0, true), "the control centre is ours: Win+A is swallowed");
+        assert!(
+            r.feed.push_raw(VK_A, SCAN_A, 0, true),
+            "the control centre is ours: Win+A is swallowed"
+        );
         assert!(r.feed.push_raw(VK_A, SCAN_A, 0, false), "and its release");
         r.win_up(VK_LWIN);
         r.win_down(VK_LWIN);
-        assert!(!r.feed.push_raw(VK_N, SCAN_N, 0, true), "the notifications are not: Win+N passes");
+        assert!(
+            !r.feed.push_raw(VK_N, SCAN_N, 0, true),
+            "the notifications are not: Win+N passes"
+        );
         r.feed.push_raw(VK_N, SCAN_N, 0, false);
         r.win_up(VK_LWIN);
         assert_eq!(r.posted(), vec![Posted::WinCombo(Combo::ControlCentre)]);
@@ -1090,7 +1350,13 @@ mod tests {
         r.feed.push_raw(KEY_D, SCAN_D, 0, false);
         r.win_up(VK_RWIN);
         use crate::winkey::machine::Combo;
-        assert_eq!(r.posted(), vec![Posted::WinCombo(Combo::Explorer), Posted::WinCombo(Combo::Desktop)]);
+        assert_eq!(
+            r.posted(),
+            vec![
+                Posted::WinCombo(Combo::Explorer),
+                Posted::WinCombo(Combo::Desktop)
+            ]
+        );
         assert_eq!(r.mask.sent(), 1, "one mask for the hold");
     }
 
@@ -1100,7 +1366,10 @@ mod tests {
         r.win_down(VK_LWIN);
         assert!(r.feed.push_raw(KEY_E, SCAN_E, 0, true));
         r.clock.set(10_000 + STALE_AFTER_MS + 10);
-        assert!(r.feed.push_raw(KEY_E, SCAN_E, 0, false), "a key that was swallowed down never comes up in the program");
+        assert!(
+            r.feed.push_raw(KEY_E, SCAN_E, 0, false),
+            "a key that was swallowed down never comes up in the program"
+        );
         // the next E is not tracked any more: while standing down it passes
         assert!(!r.feed.push_raw(KEY_E, SCAN_E, 0, true));
         assert!(!r.feed.push_raw(KEY_E, SCAN_E, 0, false));
@@ -1162,13 +1431,18 @@ mod tests {
         assert!(!r.feed.push_raw(KEY_E, SCAN_E, 0, false));
         r.win_up(VK_LWIN);
         assert_eq!(r.mask.sent(), 0);
-        assert_eq!(r.posted(), vec![Posted::WinCombo(crate::winkey::machine::Combo::Explorer)]);
+        assert_eq!(
+            r.posted(),
+            vec![Posted::WinCombo(crate::winkey::machine::Combo::Explorer)]
+        );
     }
 
     #[test]
     fn a_mask_the_system_refused_is_counted_and_the_chord_still_works() {
         let mut r = combo_rig(false);
-        r.mask.refuse.store(true, std::sync::atomic::Ordering::Relaxed);
+        r.mask
+            .refuse
+            .store(true, std::sync::atomic::Ordering::Relaxed);
         r.win_down(VK_LWIN);
         assert!(r.feed.push_raw(KEY_E, SCAN_E, 0, true));
         r.feed.push_raw(KEY_E, SCAN_E, 0, false);
@@ -1183,13 +1457,25 @@ mod tests {
         let mut r = combo_rig(false);
         r.win_down(VK_LWIN);
         assert!(r.feed.push_raw(KEY_E, SCAN_E, 0, true));
-        assert!(r.feed.push_raw(KEY_E, SCAN_E, 0, true), "its auto-repeat is swallowed");
+        assert!(
+            r.feed.push_raw(KEY_E, SCAN_E, 0, true),
+            "its auto-repeat is swallowed"
+        );
         assert!(r.feed.push_raw(KEY_E, SCAN_E, 0, false));
-        assert!(r.feed.push_raw(KEY_E, SCAN_E, 0, true), "the second press is taken, not passed to the focused program");
+        assert!(
+            r.feed.push_raw(KEY_E, SCAN_E, 0, true),
+            "the second press is taken, not passed to the focused program"
+        );
         assert!(r.feed.push_raw(KEY_E, SCAN_E, 0, false));
         r.win_up(VK_LWIN);
         use crate::winkey::machine::Combo;
-        assert_eq!(r.posted(), vec![Posted::WinCombo(Combo::Explorer), Posted::WinCombo(Combo::Explorer)]);
+        assert_eq!(
+            r.posted(),
+            vec![
+                Posted::WinCombo(Combo::Explorer),
+                Posted::WinCombo(Combo::Explorer)
+            ]
+        );
         assert_eq!(r.mask.sent(), 1, "still one mask for the hold");
     }
 
@@ -1201,10 +1487,19 @@ mod tests {
         r.win_down(VK_LWIN);
         assert!(r.feed.push_raw(KEY_E, SCAN_E, 0, true));
         r.feed.push_raw(KEY_E, SCAN_E, LLKHF_INJECTED, false);
-        assert!(r.feed.push_raw(KEY_E, SCAN_E, 0, true), "the real auto-repeat after the synthetic key-up is still swallowed");
-        assert!(r.feed.push_raw(KEY_E, SCAN_E, 0, false), "and the real release");
+        assert!(
+            r.feed.push_raw(KEY_E, SCAN_E, 0, true),
+            "the real auto-repeat after the synthetic key-up is still swallowed"
+        );
+        assert!(
+            r.feed.push_raw(KEY_E, SCAN_E, 0, false),
+            "and the real release"
+        );
         // after the real release the key is free again
-        assert!(!r.feed.push_raw(KEY_E, SCAN_E, 0, false), "a stray release now is nobody's to swallow");
+        assert!(
+            !r.feed.push_raw(KEY_E, SCAN_E, 0, false),
+            "a stray release now is nobody's to swallow"
+        );
         r.win_up(VK_LWIN);
     }
 
@@ -1219,7 +1514,11 @@ mod tests {
         probe.set(VK_LWIN, false); // released where the hook could not see it
         assert!(!r.feed.push_raw(KEY_E, SCAN_E, 0, true), "a typed e passes");
         assert!(!r.feed.push_raw(KEY_E, SCAN_E, 0, false));
-        assert_eq!(r.mask.sent(), 0, "no mask is sent for a chord that never was");
+        assert_eq!(
+            r.mask.sent(),
+            0,
+            "no mask is sent for a chord that never was"
+        );
         assert_eq!(r.posted(), vec![], "nothing is opened");
         // the belief was repaired: the hold is over for the layer, and the next tap is a tap
         r.win_down(VK_LWIN);
@@ -1238,7 +1537,10 @@ mod tests {
         assert!(r.feed.push_raw(KEY_E, SCAN_E, 0, true));
         r.feed.push_raw(KEY_E, SCAN_E, 0, false);
         r.win_up(VK_LWIN);
-        assert_eq!(r.posted(), vec![Posted::WinCombo(crate::winkey::machine::Combo::Explorer)]);
+        assert_eq!(
+            r.posted(),
+            vec![Posted::WinCombo(crate::winkey::machine::Combo::Explorer)]
+        );
     }
 
     // ---------------------------------------------------------------- Win+Shift+S (rule 8)
@@ -1248,18 +1550,39 @@ mod tests {
     const SCAN_SHIFT: u32 = 0x2A;
 
     #[test]
-    fn win_shift_s_takes_the_s_posts_the_snip_masks_once_lets_the_shift_and_the_windows_key_pass_and_never_opens_start() {
+    fn win_shift_s_takes_the_s_posts_the_snip_masks_once_lets_the_shift_and_the_windows_key_pass_and_never_opens_start()
+     {
         use crate::winkey::machine::Combo;
         let mut r = combo_rig(false);
         assert!(!r.win_down(VK_LWIN));
-        assert!(!r.feed.push_raw(VK_LSHIFT, SCAN_SHIFT, 0, true), "the Shift is never swallowed");
-        assert!(r.feed.push_raw(KEY_S, SCAN_S, 0, true), "the press of S is swallowed");
-        assert_eq!(r.mask.sent(), 1, "one mask while the Windows key is down, so Windows' Start does not open on its release");
-        assert!(r.feed.push_raw(KEY_S, SCAN_S, 0, true), "the auto-repeat is swallowed too");
-        assert!(r.feed.push_raw(KEY_S, SCAN_S, 0, false), "the release follows the press");
+        assert!(
+            !r.feed.push_raw(VK_LSHIFT, SCAN_SHIFT, 0, true),
+            "the Shift is never swallowed"
+        );
+        assert!(
+            r.feed.push_raw(KEY_S, SCAN_S, 0, true),
+            "the press of S is swallowed"
+        );
+        assert_eq!(
+            r.mask.sent(),
+            1,
+            "one mask while the Windows key is down, so Windows' Start does not open on its release"
+        );
+        assert!(
+            r.feed.push_raw(KEY_S, SCAN_S, 0, true),
+            "the auto-repeat is swallowed too"
+        );
+        assert!(
+            r.feed.push_raw(KEY_S, SCAN_S, 0, false),
+            "the release follows the press"
+        );
         assert!(!r.feed.push_raw(VK_LSHIFT, SCAN_SHIFT, 0, false));
         assert!(!r.win_up(VK_LWIN), "the Windows key itself always passes");
-        assert_eq!(r.posted(), vec![Posted::WinCombo(Combo::Snip)], "one snip, and no StartTap");
+        assert_eq!(
+            r.posted(),
+            vec![Posted::WinCombo(Combo::Snip)],
+            "one snip, and no StartTap"
+        );
         assert_eq!(r.mask.sent(), 1);
         // the next plain tap is a tap
         r.win_down(VK_LWIN);
@@ -1336,7 +1659,10 @@ mod tests {
         let mut r = combo_rig(true);
         r.win_down(VK_LWIN);
         r.feed.push_raw(VK_LSHIFT, SCAN_SHIFT, 0, true);
-        assert!(!r.feed.push_raw(KEY_S, SCAN_S, 0, true), "log only swallows nothing");
+        assert!(
+            !r.feed.push_raw(KEY_S, SCAN_S, 0, true),
+            "log only swallows nothing"
+        );
         r.feed.push_raw(KEY_S, SCAN_S, 0, false);
         r.feed.push_raw(VK_LSHIFT, SCAN_SHIFT, 0, false);
         r.win_up(VK_LWIN);
@@ -1351,8 +1677,14 @@ mod tests {
         r.feed.push_raw(VK_LSHIFT, SCAN_SHIFT, 0, true);
         assert!(r.feed.push_raw(KEY_S, SCAN_S, 0, true));
         r.clock.set(10_000 + STALE_AFTER_MS + 10);
-        assert!(r.feed.push_raw(KEY_S, SCAN_S, 0, false), "a key that was swallowed down never comes up in the program");
-        assert!(!r.feed.push_raw(KEY_S, SCAN_S, 0, true), "while standing down the next S passes");
+        assert!(
+            r.feed.push_raw(KEY_S, SCAN_S, 0, false),
+            "a key that was swallowed down never comes up in the program"
+        );
+        assert!(
+            !r.feed.push_raw(KEY_S, SCAN_S, 0, true),
+            "while standing down the next S passes"
+        );
         assert!(!r.feed.push_raw(KEY_S, SCAN_S, 0, false));
         r.feed.push_raw(VK_LSHIFT, SCAN_SHIFT, 0, false);
         r.win_up(VK_LWIN);
@@ -1376,9 +1708,18 @@ mod tests {
         const SCAN_I: u32 = 0x17;
         let mut r = combo_rig(false);
         r.win_down(VK_LWIN);
-        assert!(r.feed.push_raw(VK_I, SCAN_I, 0, true), "I press is swallowed");
-        assert!(r.feed.push_raw(VK_I, SCAN_I, 0, true), "I auto-repeat is swallowed");
-        assert!(r.feed.push_raw(VK_I, SCAN_I, 0, false), "I release follows its press");
+        assert!(
+            r.feed.push_raw(VK_I, SCAN_I, 0, true),
+            "I press is swallowed"
+        );
+        assert!(
+            r.feed.push_raw(VK_I, SCAN_I, 0, true),
+            "I auto-repeat is swallowed"
+        );
+        assert!(
+            r.feed.push_raw(VK_I, SCAN_I, 0, false),
+            "I release follows its press"
+        );
         assert!(!r.win_up(VK_LWIN), "the Windows key itself always passes");
         assert_eq!(r.posted(), vec![Posted::WinCombo(Combo::Settings)]);
         assert_eq!(r.mask.sent(), 1);
@@ -1402,8 +1743,14 @@ mod tests {
         const SCAN_X: u32 = 0x2D;
         let mut r = combo_rig(false);
         r.win_down(VK_LWIN);
-        assert!(r.feed.push_raw(VK_X, SCAN_X, 0, true), "X press is swallowed");
-        assert!(r.feed.push_raw(VK_X, SCAN_X, 0, false), "X release follows its press");
+        assert!(
+            r.feed.push_raw(VK_X, SCAN_X, 0, true),
+            "X press is swallowed"
+        );
+        assert!(
+            r.feed.push_raw(VK_X, SCAN_X, 0, false),
+            "X release follows its press"
+        );
         assert!(!r.win_up(VK_LWIN), "the Windows key itself always passes");
         assert_eq!(r.posted(), vec![Posted::WinCombo(Combo::SystemMenu)]);
         assert_eq!(r.mask.sent(), 1);
@@ -1424,9 +1771,18 @@ mod tests {
         const SCAN_R: u32 = 0x13;
         let mut r = combo_rig(false);
         r.win_down(VK_LWIN);
-        assert!(r.feed.push_raw(VK_R, SCAN_R, 0, true), "R press is swallowed");
-        assert!(r.feed.push_raw(VK_R, SCAN_R, 0, true), "R auto-repeat is swallowed");
-        assert!(r.feed.push_raw(VK_R, SCAN_R, 0, false), "R release follows its press");
+        assert!(
+            r.feed.push_raw(VK_R, SCAN_R, 0, true),
+            "R press is swallowed"
+        );
+        assert!(
+            r.feed.push_raw(VK_R, SCAN_R, 0, true),
+            "R auto-repeat is swallowed"
+        );
+        assert!(
+            r.feed.push_raw(VK_R, SCAN_R, 0, false),
+            "R release follows its press"
+        );
         assert!(!r.win_up(VK_LWIN), "the Windows key itself always passes");
         assert_eq!(r.posted(), vec![Posted::WinCombo(Combo::Run)]);
         assert_eq!(r.mask.sent(), 1);
@@ -1447,7 +1803,10 @@ mod tests {
         let mut stale = rig_probing(true, false, false, Some(probe));
         stale.shared.set_combos(true);
         stale.win_down(VK_LWIN);
-        assert!(!stale.feed.push_raw(VK_R, SCAN_R, 0, true), "probe says Win is up: R passes as typing");
+        assert!(
+            !stale.feed.push_raw(VK_R, SCAN_R, 0, true),
+            "probe says Win is up: R passes as typing"
+        );
         assert!(!stale.feed.push_raw(VK_R, SCAN_R, 0, false));
         assert_eq!(stale.posted(), vec![]);
     }

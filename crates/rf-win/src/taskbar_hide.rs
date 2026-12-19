@@ -27,14 +27,19 @@ use std::sync::mpsc::{Receiver, Sender};
 use std::sync::{Arc, Mutex, Once};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use crate::dock::layout::Rect;
 use rf_shellguard::statefile::{self, ShellStateFile};
 use rf_shellguard::tbctl::{Controller, HideWorld, Status};
-use rf_shellguard::tbwork::DockEdge;
 use rf_shellguard::tbmodel::{LiveWindow, MonitorGeom, Refusal, Target};
-use crate::dock::layout::Rect;
+use rf_shellguard::tbwork::DockEdge;
 use rf_shellguard::win::tbwin;
-use windows::Win32::Foundation::{CloseHandle, ERROR_ALREADY_EXISTS, ERROR_SUCCESS, GetLastError, HANDLE, HWND, LPARAM, LRESULT, RECT, SetLastError, WPARAM};
-use windows::Win32::Graphics::Gdi::{EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITORINFOEXW};
+use windows::Win32::Foundation::{
+    CloseHandle, ERROR_ALREADY_EXISTS, ERROR_SUCCESS, GetLastError, HANDLE, HWND, LPARAM, LRESULT,
+    RECT, SetLastError, WPARAM,
+};
+use windows::Win32::Graphics::Gdi::{
+    EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITORINFOEXW,
+};
 use windows::Win32::System::Threading::{CreateEventW, SetEvent, WaitForSingleObject};
 use windows::core::{BOOL, PCWSTR};
 
@@ -50,7 +55,10 @@ const CREATE_BREAKAWAY_FROM_JOB: u32 = 0x0100_0000;
 /// first start then fails with "access denied"; hiding with a guard that is part of the host's job is still better than not
 /// having one, and the next start of the host undoes a record the guard could not).
 fn guard_creation_flag_sets() -> [u32; 2] {
-    [CREATE_NO_WINDOW | CREATE_BREAKAWAY_FROM_JOB, CREATE_NO_WINDOW]
+    [
+        CREATE_NO_WINDOW | CREATE_BREAKAWAY_FROM_JOB,
+        CREATE_NO_WINDOW,
+    ]
 }
 
 /// Counts the guards of THIS PROCESS (not of one `RealWorld`: the world is made again every time the feature is switched on, and
@@ -63,7 +71,10 @@ fn next_guard_seq() -> u32 {
 
 /// The names of the two events of one guard: in the session's own namespace, with the host's process id and the guard's number.
 fn event_names(host_pid: u32, seq: u32) -> (String, String) {
-    (format!("Local\\rustyfiles-ce-beside-ready-{host_pid}-{seq}"), format!("Local\\rustyfiles-ce-beside-done-{host_pid}-{seq}"))
+    (
+        format!("Local\\rustyfiles-ce-beside-ready-{host_pid}-{seq}"),
+        format!("Local\\rustyfiles-ce-beside-done-{host_pid}-{seq}"),
+    )
 }
 
 /// Creates a manual-reset, unsignalled event with this name, and REFUSES one that exists already: `CreateEventW` hands out the
@@ -73,7 +84,8 @@ fn create_new_event(name: &str) -> Result<isize, String> {
     // SAFETY: NUL-terminated name. The last error is cleared first because a success does not reset it.
     unsafe {
         SetLastError(ERROR_SUCCESS);
-        let h = CreateEventW(None, true, false, PCWSTR(w.as_ptr())).map_err(|e| format!("event {name}: {e}"))?;
+        let h = CreateEventW(None, true, false, PCWSTR(w.as_ptr()))
+            .map_err(|e| format!("event {name}: {e}"))?;
         if GetLastError() == ERROR_ALREADY_EXISTS {
             let _ = CloseHandle(h);
             return Err(format!("event {name} exists already"));
@@ -99,11 +111,17 @@ pub struct Config {
 
 /// Where the guard is expected: next to the running program.
 pub fn guard_next_to_exe() -> PathBuf {
-    std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.join(GUARD_FILE))).unwrap_or_else(|| PathBuf::from(GUARD_FILE))
+    std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(|d| d.join(GUARD_FILE)))
+        .unwrap_or_else(|| PathBuf::from(GUARD_FILE))
 }
 
 fn now_ms() -> u64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
 }
 
 fn wide(s: &str) -> Vec<u16> {
@@ -124,7 +142,14 @@ struct RealWorld {
 
 impl RealWorld {
     fn new(cfg: Config) -> RealWorld {
-        RealWorld { cfg, host_pid: std::process::id(), child: None, ready: None, done: None, autohides: None }
+        RealWorld {
+            cfg,
+            host_pid: std::process::id(),
+            child: None,
+            ready: None,
+            done: None,
+            autohides: None,
+        }
     }
 
     fn state_path(&self) -> PathBuf {
@@ -148,10 +173,17 @@ unsafe extern "system" fn mon_cb(hmon: HMONITOR, _dc: HDC, _r: *mut RECT, lparam
         let mut mi = MONITORINFOEXW::default();
         mi.monitorInfo.cbSize = size_of::<MONITORINFOEXW>() as u32;
         if GetMonitorInfoW(hmon, &mut mi.monitorInfo as *mut _ as *mut _).as_bool() {
-            let name = String::from_utf16_lossy(&mi.szDevice).trim_end_matches('\0').to_string();
+            let name = String::from_utf16_lossy(&mi.szDevice)
+                .trim_end_matches('\0')
+                .to_string();
             let (r, w) = (mi.monitorInfo.rcMonitor, mi.monitorInfo.rcWork);
             // MONITORINFOF_PRIMARY = 1
-            list.push(MonitorGeom { id: name, rect: [r.left, r.top, r.right, r.bottom], work: [w.left, w.top, w.right, w.bottom], primary: mi.monitorInfo.dwFlags & 1 != 0 });
+            list.push(MonitorGeom {
+                id: name,
+                rect: [r.left, r.top, r.right, r.bottom],
+                work: [w.left, w.top, w.right, w.bottom],
+                primary: mi.monitorInfo.dwFlags & 1 != 0,
+            });
         }
     }
     BOOL(1)
@@ -260,7 +292,12 @@ impl HideWorld for RealWorld {
         let mut v: Vec<MonitorGeom> = Vec::new();
         // SAFETY: `v` outlives the call. The thread is per-monitor DPI aware (see `run_thread`), so rectangles are physical pixels.
         unsafe {
-            let _ = EnumDisplayMonitors(None, None, Some(mon_cb), LPARAM(&mut v as *mut Vec<MonitorGeom> as isize));
+            let _ = EnumDisplayMonitors(
+                None,
+                None,
+                Some(mon_cb),
+                LPARAM(&mut v as *mut Vec<MonitorGeom> as isize),
+            );
         }
         v
     }
@@ -333,7 +370,9 @@ impl HideWorld for RealWorld {
     }
 
     fn guard_ready(&mut self, wait_ms: u64) -> bool {
-        let Some(ready) = self.ready else { return false };
+        let Some(ready) = self.ready else {
+            return false;
+        };
         let started = std::time::Instant::now();
         loop {
             // SAFETY: the handle is ours and open.
@@ -342,7 +381,11 @@ impl HideWorld for RealWorld {
                 return true;
             }
             // A guard that ended on its way (the events could not be opened, the host was not found) will never confirm.
-            if self.child.as_mut().is_none_or(|c| !matches!(c.try_wait(), Ok(None))) {
+            if self
+                .child
+                .as_mut()
+                .is_none_or(|c| !matches!(c.try_wait(), Ok(None)))
+            {
                 return false;
             }
             if started.elapsed() >= Duration::from_millis(wait_ms) {
@@ -352,7 +395,9 @@ impl HideWorld for RealWorld {
     }
 
     fn guard_alive(&mut self) -> bool {
-        self.child.as_mut().is_some_and(|c| matches!(c.try_wait(), Ok(None)))
+        self.child
+            .as_mut()
+            .is_some_and(|c| matches!(c.try_wait(), Ok(None)))
     }
 
     fn tell_guard_done(&mut self) {
@@ -441,7 +486,11 @@ const FOLLOW_MS: [u32; 2] = [700, 2_500];
 fn taskbar_created_message() -> u32 {
     static ID: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
     // SAFETY: a plain registration of a message name.
-    *ID.get_or_init(|| unsafe { windows::Win32::UI::WindowsAndMessaging::RegisterWindowMessageW(windows::core::w!("TaskbarCreated")) })
+    *ID.get_or_init(|| unsafe {
+        windows::Win32::UI::WindowsAndMessaging::RegisterWindowMessageW(windows::core::w!(
+            "TaskbarCreated"
+        ))
+    })
 }
 
 impl Ctx {
@@ -450,7 +499,10 @@ impl Ctx {
             *s = self.ctl.status();
         }
         // The panic net looks at this: on while we want to hide, while windows are hidden, and while a restore is owed.
-        HIDING.store(self.wanted || (!self.dead && self.ctl.holds_windows()), Ordering::SeqCst);
+        HIDING.store(
+            self.wanted || (!self.dead && self.ctl.holds_windows()),
+            Ordering::SeqCst,
+        );
     }
 
     /// The once-a-second timer is needed while hiding, and while a restore is owed (also after the setting went off).
@@ -463,9 +515,13 @@ impl Ctx {
         if self.dead {
             return;
         }
-        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(&mut self.ctl, &mut self.world)));
+        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            f(&mut self.ctl, &mut self.world)
+        }));
         if r.is_err() {
-            log::error!("taskbar hiding: an internal error; the Windows taskbar is shown again and hiding stops");
+            log::error!(
+                "taskbar hiding: an internal error; the Windows taskbar is shown again and hiding stops"
+            );
             let _ = tbwin::sweep_show_all();
             self.dead = true;
             self.wanted = false;
@@ -493,8 +549,9 @@ unsafe fn sync_timer(hwnd: HWND, ctx: &Ctx) {
 
 unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     use windows::Win32::UI::WindowsAndMessaging::{
-        CREATESTRUCTW, DefWindowProcW, DestroyWindow, GWLP_USERDATA, GetWindowLongPtrW, KillTimer, PostQuitMessage, SetTimer, SetWindowLongPtrW, WM_DESTROY, WM_DISPLAYCHANGE, WM_ENDSESSION, WM_NCCREATE,
-        WM_SETTINGCHANGE, WM_TIMER,
+        CREATESTRUCTW, DefWindowProcW, DestroyWindow, GWLP_USERDATA, GetWindowLongPtrW, KillTimer,
+        PostQuitMessage, SetTimer, SetWindowLongPtrW, WM_DESTROY, WM_DISPLAYCHANGE, WM_ENDSESSION,
+        WM_NCCREATE, WM_SETTINGCHANGE, WM_TIMER,
     };
     const SPI_SETWORKAREA: usize = 0x002F;
     // SAFETY: the Ctx pointer is set in WM_NCCREATE from the creation parameter and freed in WM_DESTROY, on this thread only.
@@ -630,8 +687,13 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
 
 fn run_thread(ctx: Box<Ctx>, tx: Sender<Result<isize, String>>) {
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
-    use windows::Win32::UI::HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetThreadDpiAwarenessContext};
-    use windows::Win32::UI::WindowsAndMessaging::{CreateWindowExW, DispatchMessageW, GetMessageW, MSG, RegisterClassExW, TranslateMessage, WNDCLASSEXW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_POPUP};
+    use windows::Win32::UI::HiDpi::{
+        DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetThreadDpiAwarenessContext,
+    };
+    use windows::Win32::UI::WindowsAndMessaging::{
+        CreateWindowExW, DispatchMessageW, GetMessageW, MSG, RegisterClassExW, TranslateMessage,
+        WNDCLASSEXW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_POPUP,
+    };
     use windows::core::w;
     // SAFETY: standard window-class registration, creation and message loop on this thread.
     unsafe {
@@ -645,11 +707,30 @@ fn run_thread(ctx: Box<Ctx>, tx: Sender<Result<isize, String>>) {
             }
         };
         let class = w!("RustyfilesTaskbarHideWatch");
-        let wc = WNDCLASSEXW { cbSize: size_of::<WNDCLASSEXW>() as u32, lpfnWndProc: Some(wndproc), hInstance: hinst.into(), lpszClassName: class, ..Default::default() };
+        let wc = WNDCLASSEXW {
+            cbSize: size_of::<WNDCLASSEXW>() as u32,
+            lpfnWndProc: Some(wndproc),
+            hInstance: hinst.into(),
+            lpszClassName: class,
+            ..Default::default()
+        };
         RegisterClassExW(&wc);
         let raw = Box::into_raw(ctx);
         // a zero-size pop-up that is never shown: top-level, so that it gets the broadcasts
-        let hwnd = match CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, class, w!(""), WS_POPUP, 0, 0, 0, 0, None, None, Some(hinst.into()), Some(raw as *const _)) {
+        let hwnd = match CreateWindowExW(
+            WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+            class,
+            w!(""),
+            WS_POPUP,
+            0,
+            0,
+            0,
+            0,
+            None,
+            None,
+            Some(hinst.into()),
+            Some(raw as *const _),
+        ) {
             Ok(h) => h,
             Err(e) => {
                 drop(Box::from_raw(raw));
@@ -692,7 +773,11 @@ pub fn fault_of(status: Status) -> Option<Fault> {
         Status::Waiting(Refusal::GuardNotConfirmed) => Some(Fault::GuardNotConfirmed),
         Status::Waiting(Refusal::GuardLost) => Some(Fault::GuardLost),
         Status::Waiting(Refusal::RecordNotSaved) => Some(Fault::RecordNotSaved),
-        Status::Waiting(Refusal::SettingOff | Refusal::NoExplorerShell | Refusal::NothingToHide) | Status::Off | Status::Hidden(_) => None,
+        Status::Waiting(
+            Refusal::SettingOff | Refusal::NoExplorerShell | Refusal::NothingToHide,
+        )
+        | Status::Off
+        | Status::Hidden(_) => None,
     }
 }
 
@@ -717,10 +802,23 @@ impl TaskbarHider {
         let host_pid = std::process::id();
         let host_start = tbwin::process_start_time(host_pid).unwrap_or(0);
         let ctl = Controller::new(host_pid, host_start);
-        let ctl = if cfg.band_known { ctl.with_band_on(cfg.band_px, edge) } else { ctl };
+        let ctl = if cfg.band_known {
+            ctl.with_band_on(cfg.band_px, edge)
+        } else {
+            ctl
+        };
         let (tx, rx) = std::sync::mpsc::channel::<Cmd>();
         let status = Arc::new(Mutex::new(Status::Off));
-        let ctx = Box::new(Ctx { ctl, world: RealWorld::new(cfg), rx, status: status.clone(), wanted: false, dead: false, follow_ups: 0, stopping: false });
+        let ctx = Box::new(Ctx {
+            ctl,
+            world: RealWorld::new(cfg),
+            rx,
+            status: status.clone(),
+            wanted: false,
+            dead: false,
+            follow_ups: 0,
+            stopping: false,
+        });
         let (wtx, wrx) = std::sync::mpsc::channel();
         let (etx, ended) = std::sync::mpsc::channel::<()>();
         let thread = std::thread::Builder::new()
@@ -730,8 +828,16 @@ impl TaskbarHider {
                 let _ = etx.send(());
             })
             .map_err(|e| e.to_string())?;
-        let hwnd = wrx.recv_timeout(Duration::from_secs(5)).map_err(|e| e.to_string())??;
-        Ok(TaskbarHider { tx, hwnd, status, thread: Some(thread), ended })
+        let hwnd = wrx
+            .recv_timeout(Duration::from_secs(5))
+            .map_err(|e| e.to_string())??;
+        Ok(TaskbarHider {
+            tx,
+            hwnd,
+            status,
+            thread: Some(thread),
+            ended,
+        })
     }
 
     fn post(&self, cmd: Cmd) {
@@ -739,7 +845,12 @@ impl TaskbarHider {
         if self.tx.send(cmd).is_ok() {
             // SAFETY: posting to our own window; if it is gone the post fails and nothing happens.
             unsafe {
-                let _ = PostMessageW(Some(HWND(self.hwnd as *mut c_void)), WM_CMD, WPARAM(0), LPARAM(0));
+                let _ = PostMessageW(
+                    Some(HWND(self.hwnd as *mut c_void)),
+                    WM_CMD,
+                    WPARAM(0),
+                    LPARAM(0),
+                );
             }
         }
     }
@@ -804,7 +915,9 @@ impl TaskbarHider {
                 let _ = t.join();
             }
         } else {
-            log::warn!("taskbar hiding: the thread did not finish in time; it goes on with an owed restore, and the guard finishes what it cannot");
+            log::warn!(
+                "taskbar hiding: the thread did not finish in time; it goes on with an owed restore, and the guard finishes what it cannot"
+            );
         }
     }
 }
@@ -840,9 +953,20 @@ mod tests {
     #[test]
     fn this_file_calls_no_window_changing_api_itself() {
         let text = include_str!("taskbar_hide.rs");
-        let code: String = text.lines().filter(|l| !l.trim_start().starts_with("//")).collect::<Vec<_>>().join("\n");
+        let code: String = text
+            .lines()
+            .filter(|l| !l.trim_start().starts_with("//"))
+            .collect::<Vec<_>>()
+            .join("\n");
         // (assembled from parts so that this test does not name them itself)
-        let banned = [["Set", "WindowPos"].concat(), ["Show", "Window("].concat(), ["SHApp", "BarMessage"].concat(), ["ABM", "_SETSTATE"].concat(), ["System", "ParametersInfo"].concat(), ["Reg", "SetValue"].concat()];
+        let banned = [
+            ["Set", "WindowPos"].concat(),
+            ["Show", "Window("].concat(),
+            ["SHApp", "BarMessage"].concat(),
+            ["ABM", "_SETSTATE"].concat(),
+            ["System", "ParametersInfo"].concat(),
+            ["Reg", "SetValue"].concat(),
+        ];
         for b in &banned {
             assert!(!code.contains(b.as_str()), "taskbar_hide.rs names {b}");
         }
@@ -856,24 +980,44 @@ mod tests {
     fn the_guard_counter_belongs_to_the_process_so_a_new_world_never_reuses_a_name() {
         // `RealWorld::new` runs at every switch-on; the counter must not start again from 1 with it
         let a = next_guard_seq();
-        let _world = RealWorld::new(Config { state_dir: PathBuf::new(), guard_exe: PathBuf::new(), band_px: None, band_known: false });
+        let _world = RealWorld::new(Config {
+            state_dir: PathBuf::new(),
+            guard_exe: PathBuf::new(),
+            band_px: None,
+            band_known: false,
+        });
         let b = next_guard_seq();
-        let _another = RealWorld::new(Config { state_dir: PathBuf::new(), guard_exe: PathBuf::new(), band_px: None, band_known: false });
+        let _another = RealWorld::new(Config {
+            state_dir: PathBuf::new(),
+            guard_exe: PathBuf::new(),
+            band_px: None,
+            band_known: false,
+        });
         let c = next_guard_seq();
         assert!(a < b && b < c, "{a} {b} {c}");
         let (r1, d1) = event_names(4242, a);
         let (r2, d2) = event_names(4242, b);
         assert!(r1 != r2 && d1 != d2 && r1 != d1);
-        assert!(r1.starts_with("Local\\") && d1.starts_with("Local\\"), "the session's own namespace");
+        assert!(
+            r1.starts_with("Local\\") && d1.starts_with("Local\\"),
+            "the session's own namespace"
+        );
     }
 
     #[test]
     fn an_event_name_that_is_in_use_is_refused_not_shared() {
         // a real, named, unsignalled event: no window, no process (the guard still ending in the real use holds such an object)
-        let name = format!("Local\rustyfiles-test-event-{}-{}", std::process::id(), next_guard_seq());
+        let name = format!(
+            "Local\rustyfiles-test-event-{}-{}",
+            std::process::id(),
+            next_guard_seq()
+        );
         let first = create_new_event(&name).expect("a fresh name works");
         let second = create_new_event(&name);
-        assert!(second.is_err(), "the existing object must not be handed out again");
+        assert!(
+            second.is_err(),
+            "the existing object must not be handed out again"
+        );
         // SAFETY: the handle was just created here and is closed once.
         unsafe {
             let _ = CloseHandle(HANDLE(first as *mut c_void));
@@ -900,8 +1044,15 @@ mod tests {
         assert!(!stale_record_present(&dir), "no file: nothing to undo");
         std::fs::write(&p, r#"{"version":1,"pending_restore":false}"#).expect("write");
         assert!(!stale_record_present(&dir), "a file without the key");
-        std::fs::write(&p, r#"{"version":1,"hidden_taskbar":{"host_pid":5,"windows":[]}}"#).expect("write");
-        assert!(stale_record_present(&dir), "a record that names nothing usable is still a reason to look");
+        std::fs::write(
+            &p,
+            r#"{"version":1,"hidden_taskbar":{"host_pid":5,"windows":[]}}"#,
+        )
+        .expect("write");
+        assert!(
+            stale_record_present(&dir),
+            "a record that names nothing usable is still a reason to look"
+        );
         std::fs::write(&p, r#"{"version":1,"hidden_taskbar":"???"}"#).expect("write");
         assert!(stale_record_present(&dir), "garbled but there");
         let _ = std::fs::remove_dir_all(&dir);
@@ -909,12 +1060,30 @@ mod tests {
 
     #[test]
     fn only_a_fault_is_a_fault() {
-        assert_eq!(fault_of(Status::Waiting(Refusal::GuardMissing)), Some(Fault::GuardMissing));
-        assert_eq!(fault_of(Status::Waiting(Refusal::GuardNotConfirmed)), Some(Fault::GuardNotConfirmed));
-        assert_eq!(fault_of(Status::Waiting(Refusal::GuardLost)), Some(Fault::GuardLost));
-        assert_eq!(fault_of(Status::Waiting(Refusal::RecordNotSaved)), Some(Fault::RecordNotSaved));
+        assert_eq!(
+            fault_of(Status::Waiting(Refusal::GuardMissing)),
+            Some(Fault::GuardMissing)
+        );
+        assert_eq!(
+            fault_of(Status::Waiting(Refusal::GuardNotConfirmed)),
+            Some(Fault::GuardNotConfirmed)
+        );
+        assert_eq!(
+            fault_of(Status::Waiting(Refusal::GuardLost)),
+            Some(Fault::GuardLost)
+        );
+        assert_eq!(
+            fault_of(Status::Waiting(Refusal::RecordNotSaved)),
+            Some(Fault::RecordNotSaved)
+        );
         // the situation is not a fault: no Explorer taskbar to hide, none visible right now, the setting off, hidden, off
-        for s in [Status::Off, Status::Hidden(2), Status::Waiting(Refusal::NoExplorerShell), Status::Waiting(Refusal::NothingToHide), Status::Waiting(Refusal::SettingOff)] {
+        for s in [
+            Status::Off,
+            Status::Hidden(2),
+            Status::Waiting(Refusal::NoExplorerShell),
+            Status::Waiting(Refusal::NothingToHide),
+            Status::Waiting(Refusal::SettingOff),
+        ] {
             assert_eq!(fault_of(s), None, "{s:?}");
         }
     }
@@ -925,7 +1094,10 @@ mod tests {
         let (tx, rx) = std::sync::mpsc::channel::<Cmd>();
         tx.send(Cmd::Wanted(true)).expect("send");
         assert!(matches!(rx.try_recv(), Ok(Cmd::Wanted(true))));
-        assert_eq!(*Arc::new(Mutex::new(Status::Off)).lock().expect("lock"), Status::Off);
+        assert_eq!(
+            *Arc::new(Mutex::new(Status::Off)).lock().expect("lock"),
+            Status::Off
+        );
         assert_eq!(FOLLOW_MS.len(), 2);
     }
 

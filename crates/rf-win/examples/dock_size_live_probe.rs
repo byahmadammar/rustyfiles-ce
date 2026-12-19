@@ -12,7 +12,11 @@ use rf_win::dock::size_live::{self as live, Act, File, Live, Msg, Outbox};
 
 fn main() {
     let work = Rect::new(0, 0, 1920, 1032);
-    let widths = Widths { left: 330.0, middle: layout::middle_width(&[44.0; 8], 1), right: 280.0 };
+    let widths = Widths {
+        left: 330.0,
+        middle: layout::middle_width(&[44.0; 8], 1),
+        right: 280.0,
+    };
     println!("== the 16 positions (1920 x 1080 at 100 %, work area 1920 x 1032) ==");
     for pos in 0..=live::POSITIONS {
         let pm = live::at_position(pos);
@@ -34,11 +38,27 @@ fn main() {
     for name in ["small", "medium", "large", "xlarge", "gigantic"] {
         println!("name {name:>9} -> {:?}", live::from_legacy_name(name));
     }
-    for v in [1.0, 1.25, 1.23, 0.75, 1.5, 0.7, 0.0, -3.0, 2.0, 1e300, f64::INFINITY, f64::NEG_INFINITY, f64::NAN] {
+    for v in [
+        1.0,
+        1.25,
+        1.23,
+        0.75,
+        1.5,
+        0.7,
+        0.0,
+        -3.0,
+        2.0,
+        1e300,
+        f64::INFINITY,
+        f64::NEG_INFINITY,
+        f64::NAN,
+    ] {
         println!("number {v:>10e} -> {}", live::from_number(v));
     }
 
-    println!("\n== a drag: 0.75 -> 1.5 -> 1.0 over one second, an event every {{1, 4}} ms, released at the end ==");
+    println!(
+        "\n== a drag: 0.75 -> 1.5 -> 1.0 over one second, an event every {{1, 4}} ms, released at the end =="
+    );
     for every in [1u64, 4] {
         let t0 = Instant::now();
         let mut l = Live::new(live::DEFAULT);
@@ -48,7 +68,10 @@ fn main() {
         let mut due: Option<Instant> = None;
         let mut outbox = Outbox::new();
         let mut written = 0u32;
-        let run = |out: live::Out, order: &mut Vec<&'static str>, due: &mut Option<Instant>, now: Instant| {
+        let run = |out: live::Out,
+                   order: &mut Vec<&'static str>,
+                   due: &mut Option<Instant>,
+                   now: Instant| {
             for act in out.acts {
                 match act {
                     Act::Layout(_) => {
@@ -74,10 +97,20 @@ fn main() {
                 run(l.tick(now), &mut order, &mut due, now);
             }
             // a triangle: down to 750, up to 1500, back to 1000
-            let pm = if ms < 333 { 1000 - (250 * ms / 333) } else if ms < 666 { 750 + (750 * (ms - 333) / 333) } else { 1500 - (500 * (ms - 666) / 334) };
+            let pm = if ms < 333 {
+                1000 - (250 * ms / 333)
+            } else if ms < 666 {
+                750 + (750 * (ms - 333) / 333)
+            } else {
+                1500 - (500 * (ms - 666) / 334)
+            };
             stamp += 1;
             events += 1;
-            let m = Msg { stamp, permille: live::clamp(pm as u16), released: false };
+            let m = Msg {
+                stamp,
+                permille: live::clamp(pm as u16),
+                released: false,
+            };
             // (the outbox of the settings window: a burst is one write)
             outbox.push(m);
             if ms.is_multiple_of(8) {
@@ -89,24 +122,52 @@ fn main() {
             ms += every;
         }
         let end = t0 + Duration::from_millis(1000);
-        let layouts_while_dragging = layouts.get();        stamp += 1;
-        outbox.push(Msg { stamp, permille: 1000, released: true });
+        let layouts_while_dragging = layouts.get();
+        stamp += 1;
+        outbox.push(Msg {
+            stamp,
+            permille: 1000,
+            released: true,
+        });
         while outbox.pop().is_some() {
             written += 1;
         }
-        run(l.message(end, Msg { stamp, permille: 1000, released: true }), &mut order, &mut due, end);
+        run(
+            l.message(
+                end,
+                Msg {
+                    stamp,
+                    permille: 1000,
+                    released: true,
+                },
+            ),
+            &mut order,
+            &mut due,
+            end,
+        );
         let settles = settles.get();
         println!(
-            "every {every} ms: {events} pointer events -> {layouts_while_dragging} layouts while dragging (one a frame at most: {} in 1000 ms), then at the release {} more, {settles} settle (reserved band + icons), the last acts in order: {:?}, pipe writes ~{written}",            1000 / live::FRAME.as_millis() + 1,
+            "every {every} ms: {events} pointer events -> {layouts_while_dragging} layouts while dragging (one a frame at most: {} in 1000 ms), then at the release {} more, {settles} settle (reserved band + icons), the last acts in order: {:?}, pipe writes ~{written}",
+            1000 / live::FRAME.as_millis() + 1,
             layouts.get() - layouts_while_dragging,
             &order[order.len().saturating_sub(3)..]
         );
     }
 
-    println!("\n== a drag that is never released: the rest check settles it after {} ms ==", live::IDLE.as_millis());
+    println!(
+        "\n== a drag that is never released: the rest check settles it after {} ms ==",
+        live::IDLE.as_millis()
+    );
     let t0 = Instant::now();
     let mut l = Live::new(live::DEFAULT);
-    let mut out = l.message(t0, Msg { stamp: 1, permille: 1300, released: false });
+    let mut out = l.message(
+        t0,
+        Msg {
+            stamp: 1,
+            permille: 1300,
+            released: false,
+        },
+    );
     let mut now = t0;
     let mut log = vec![format!("t+0: {:?}", out.acts)];
     while let Some(w) = out.wake {
@@ -116,23 +177,67 @@ fn main() {
     }
     println!("{}", log.join("   "));
 
-    println!("\n== the settings file read during and after a drag (it may hold an earlier step) ==");
+    println!(
+        "\n== the settings file read during and after a drag (it may hold an earlier step) =="
+    );
     let mut l = Live::new(live::DEFAULT);
     let t0 = Instant::now();
-    l.message(t0, Msg { stamp: 1, permille: 1300, released: true });
+    l.message(
+        t0,
+        Msg {
+            stamp: 1,
+            permille: 1300,
+            released: true,
+        },
+    );
     for after in [100u64, 1000, 1499, 1500, 4000] {
         let mut copy = Live::new(live::DEFAULT);
-        copy.message(t0, Msg { stamp: 1, permille: 1300, released: true });
+        copy.message(
+            t0,
+            Msg {
+                stamp: 1,
+                permille: 1300,
+                released: true,
+            },
+        );
         let v = copy.file(t0 + Duration::from_millis(after), 1100);
-        println!("file says 1100, {after:4} ms after the release: {}", match v {
-            File::Keep { .. } => "kept the slider's 1300".to_string(),
-            File::Take { settle } => format!("took the file's 1100 (settle: {settle})"),
-        });
+        println!(
+            "file says 1100, {after:4} ms after the release: {}",
+            match v {
+                File::Keep { .. } => "kept the slider's 1300".to_string(),
+                File::Take { settle } => format!("took the file's 1100 (settle: {settle})"),
+            }
+        );
     }
-    println!("\nout of order: a step stamped 1 after a release stamped 2 -> {:?}", {
-        let mut l = Live::new(live::DEFAULT);
-        l.message(t0, Msg { stamp: 2, permille: 1300, released: true });
-        l.message(t0, Msg { stamp: 1, permille: 900, released: false })
-    });
-    println!("wire: {:?} -> {:?}", live::message(Msg { stamp: 7, permille: 1250, released: true }), live::parse_message("size 7 1250 1"));
+    println!(
+        "\nout of order: a step stamped 1 after a release stamped 2 -> {:?}",
+        {
+            let mut l = Live::new(live::DEFAULT);
+            l.message(
+                t0,
+                Msg {
+                    stamp: 2,
+                    permille: 1300,
+                    released: true,
+                },
+            );
+            l.message(
+                t0,
+                Msg {
+                    stamp: 1,
+                    permille: 900,
+                    released: false,
+                },
+            )
+        }
+    );
+    println!(
+        "wire: {:?} -> {:?}",
+        live::message(Msg {
+            stamp: 7,
+            permille: 1250,
+            released: true
+        }),
+        live::parse_message("size 7 1250 1")
+    );
 }

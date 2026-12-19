@@ -28,11 +28,11 @@ pub mod live;
 pub mod lost_guard;
 pub mod probe;
 pub mod startup;
+pub mod switcher;
+pub mod taskbar_hide;
 pub mod theme;
 pub mod timing;
-pub mod switcher;
 pub mod trayhost;
-pub mod taskbar_hide;
 
 use std::sync::OnceLock;
 
@@ -73,10 +73,17 @@ pub fn requested_mode(args: &[String]) -> Option<ShellMode> {
 
 /// Called once by the host at its start: looks at the shell window (read-only), logs what it found and remembers it.
 pub fn note_host_start(args: &[String]) -> HostInfo {
-    let info = HostInfo { mode: rf_win::shellhost::mode::detect(), requested: requested_mode(args) };
+    let info = HostInfo {
+        mode: rf_win::shellhost::mode::detect(),
+        requested: requested_mode(args),
+    };
     if info.requested.is_some_and(|r| r != info.mode) {
         // (the guard says "shell" when it starts us; if Explorer owns the shell window all the same, the look wins: see rf_win::shellhost::mode)
-        log::warn!("shell host: asked to run as {:?}, found {:?}", info.requested.map(ShellMode::name), info.mode.name());
+        log::warn!(
+            "shell host: asked to run as {:?}, found {:?}",
+            info.requested.map(ShellMode::name),
+            info.mode.name()
+        );
     }
     log::info!("shell host: mode {}", info.mode.name());
     live::init(info.mode);
@@ -109,8 +116,14 @@ mod tests {
 
     #[test]
     fn the_requested_mode_is_read_from_the_command_line() {
-        assert_eq!(requested_mode(&args(&["--shell", "--mode", "shell"])), Some(ShellMode::Shell));
-        assert_eq!(requested_mode(&args(&["--shell", "--mode=beside"])), Some(ShellMode::Beside));
+        assert_eq!(
+            requested_mode(&args(&["--shell", "--mode", "shell"])),
+            Some(ShellMode::Shell)
+        );
+        assert_eq!(
+            requested_mode(&args(&["--shell", "--mode=beside"])),
+            Some(ShellMode::Beside)
+        );
         assert_eq!(requested_mode(&args(&["--shell"])), None);
         assert_eq!(requested_mode(&args(&["--shell", "--mode", "both"])), None);
         assert_eq!(requested_mode(&args(&["--shell", "--mode"])), None);

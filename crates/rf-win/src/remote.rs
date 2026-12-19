@@ -37,8 +37,9 @@ pub fn local_handle_stamp(file: &std::fs::File) -> std::io::Result<LocalHandleSt
             BY_HANDLE_FILE_INFORMATION, FILE_ATTRIBUTE_REPARSE_POINT, GetFileInformationByHandle,
         };
         let mut info = BY_HANDLE_FILE_INFORMATION::default();
-        unsafe { GetFileInformationByHandle(HANDLE(file.as_raw_handle()), &mut info) }
-            .map_err(|e| std::io::Error::other(format!("GetFileInformationByHandle failed: {e}")))?;
+        unsafe { GetFileInformationByHandle(HANDLE(file.as_raw_handle()), &mut info) }.map_err(
+            |e| std::io::Error::other(format!("GetFileInformationByHandle failed: {e}")),
+        )?;
         if (info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT.0) != 0 {
             return Err(std::io::Error::new(
                 std::io::ErrorKind::InvalidInput,
@@ -80,11 +81,16 @@ pub fn has_ntfs_ads(path: &Path) -> bool {
     {
         use std::os::windows::ffi::OsStrExt;
         use windows::Win32::Storage::FileSystem::{
-            FindClose, FindFirstStreamW, FindNextStreamW, FindStreamInfoStandard, WIN32_FIND_STREAM_DATA,
+            FindClose, FindFirstStreamW, FindNextStreamW, FindStreamInfoStandard,
+            WIN32_FIND_STREAM_DATA,
         };
         use windows::core::PCWSTR;
 
-        let wide_path: Vec<u16> = path.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
+        let wide_path: Vec<u16> = path
+            .as_os_str()
+            .encode_wide()
+            .chain(std::iter::once(0))
+            .collect();
         let mut data = WIN32_FIND_STREAM_DATA::default();
         let Ok(handle) = (unsafe {
             FindFirstStreamW(
@@ -98,13 +104,19 @@ pub fn has_ntfs_ads(path: &Path) -> bool {
         };
         let mut found = false;
         loop {
-            let len = data.cStreamName.iter().position(|&c| c == 0).unwrap_or(data.cStreamName.len());
+            let len = data
+                .cStreamName
+                .iter()
+                .position(|&c| c == 0)
+                .unwrap_or(data.cStreamName.len());
             let name = String::from_utf16_lossy(&data.cStreamName[..len]);
             if !name.is_empty() && !name.eq_ignore_ascii_case("::$DATA") {
                 found = true;
                 break;
             }
-            if unsafe { FindNextStreamW(handle, (&mut data as *mut WIN32_FIND_STREAM_DATA).cast()) }.is_err() {
+            if unsafe { FindNextStreamW(handle, (&mut data as *mut WIN32_FIND_STREAM_DATA).cast()) }
+                .is_err()
+            {
                 break;
             }
         }
@@ -142,17 +154,29 @@ fn open_local_regular_file(path: &Path) -> std::io::Result<std::fs::File> {
 
 /// Deletes `url`: a file, or a directory with all it holds.
 pub fn delete(url: &str, is_dir: bool) -> std::io::Result<()> {
-    if is_sftp(url) { sftp::delete(url, is_dir) } else { ftp::delete(url, is_dir) }
+    if is_sftp(url) {
+        sftp::delete(url, is_dir)
+    } else {
+        ftp::delete(url, is_dir)
+    }
 }
 
 /// Renames `url` to `new_name` in the same folder.
 pub fn rename(url: &str, new_name: &str) -> std::io::Result<()> {
-    if is_sftp(url) { sftp::rename(url, new_name) } else { ftp::rename(url, new_name) }
+    if is_sftp(url) {
+        sftp::rename(url, new_name)
+    } else {
+        ftp::rename(url, new_name)
+    }
 }
 
 /// Makes the folder `name` inside `dir_url`.
 pub fn make_dir(dir_url: &str, name: &str) -> std::io::Result<()> {
-    if is_sftp(dir_url) { sftp::make_dir(dir_url, name) } else { ftp::make_dir(dir_url, name) }
+    if is_sftp(dir_url) {
+        sftp::make_dir(dir_url, name)
+    } else {
+        ftp::make_dir(dir_url, name)
+    }
 }
 
 /// Makes an empty file `name` in `dir_url`. On SFTP uses exclusive create; on FTP pre-checks
@@ -179,12 +203,20 @@ pub fn new_file(dir_url: &str, name: &str) -> std::io::Result<()> {
 
 /// Checks whether a remote file or folder exists at `url`.
 pub fn exists(url: &str) -> std::io::Result<bool> {
-    if is_sftp(url) { sftp::exists(url) } else { ftp::exists(url) }
+    if is_sftp(url) {
+        sftp::exists(url)
+    } else {
+        ftp::exists(url)
+    }
 }
 
 /// Checks whether a remote directory specifically exists at `url`.
 pub fn dir_exists(url: &str) -> std::io::Result<bool> {
-    if is_sftp(url) { sftp::dir_exists(url) } else { ftp::dir_exists(url) }
+    if is_sftp(url) {
+        sftp::dir_exists(url)
+    } else {
+        ftp::dir_exists(url)
+    }
 }
 
 /// Checks for exact and case-insensitive duplicate target basenames within a single upload batch.
@@ -204,7 +236,10 @@ pub fn find_duplicate_batch_basenames(sources: &[PathBuf]) -> Vec<String> {
 
 /// Pre-checks whether any source leaf name already exists inside `dest_dir_url` so existing remote
 /// files are never silently truncated.
-pub fn find_existing_targets(sources: &[PathBuf], dest_dir_url: &str) -> std::io::Result<Vec<String>> {
+pub fn find_existing_targets(
+    sources: &[PathBuf],
+    dest_dir_url: &str,
+) -> std::io::Result<Vec<String>> {
     let mut existing = Vec::new();
     for s in sources {
         if let Some(name) = s.file_name().and_then(|n| n.to_str()) {
@@ -219,7 +254,10 @@ pub fn find_existing_targets(sources: &[PathBuf], dest_dir_url: &str) -> std::io
 
 /// Joins a child name onto an FTP or SFTP directory URL.
 pub fn child_url(dir_url: &str, name: &str) -> String {
-    format!("{}/{name}", dir_url.replace('\\', "/").trim_end_matches('/'))
+    format!(
+        "{}/{name}",
+        dir_url.replace('\\', "/").trim_end_matches('/')
+    )
 }
 
 /// Maximum per-file size read back for cryptographic SHA-256 verification.
@@ -285,8 +323,13 @@ impl RemoteBatchReport {
 /// Per Override #2 and Codex A04: automatic local deletion after remote Move is disabled in this release track.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RemoteMoveVerification {
-    Verified { files_verified: usize },
-    PreservedLocalSource { reason: String, unverified_files: usize },
+    Verified {
+        files_verified: usize,
+    },
+    PreservedLocalSource {
+        reason: String,
+        unverified_files: usize,
+    },
 }
 
 /// Returns `false` unconditionally in this release track (Codex A04):
@@ -321,7 +364,11 @@ pub trait RemoteTransport {
         file: &mut std::fs::File,
         remote_file_url: &str,
     ) -> std::io::Result<([u8; 32], u64)>;
-    fn remote_file_sha256(&mut self, url: &str, max_bytes: u64) -> std::io::Result<Option<[u8; 32]>>;
+    fn remote_file_sha256(
+        &mut self,
+        url: &str,
+        max_bytes: u64,
+    ) -> std::io::Result<Option<[u8; 32]>>;
 }
 
 struct LiveTransport;
@@ -351,7 +398,11 @@ impl RemoteTransport for LiveTransport {
         }
     }
 
-    fn remote_file_sha256(&mut self, url: &str, max_bytes: u64) -> std::io::Result<Option<[u8; 32]>> {
+    fn remote_file_sha256(
+        &mut self,
+        url: &str,
+        max_bytes: u64,
+    ) -> std::io::Result<Option<[u8; 32]>> {
         if is_sftp(url) {
             sftp::remote_file_sha256(url, max_bytes)
         } else {
@@ -369,12 +420,16 @@ fn upload_and_verify_item_with(
     depth: u32,
 ) -> std::io::Result<()> {
     if depth > 64 {
-        return Err(std::io::Error::other("directory nesting too deep for remote upload"));
+        return Err(std::io::Error::other(
+            "directory nesting too deep for remote upload",
+        ));
     }
-    let name = local
-        .file_name()
-        .and_then(|n| n.to_str())
-        .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidInput, format!("invalid local name: {}", local.display())))?;
+    let name = local.file_name().and_then(|n| n.to_str()).ok_or_else(|| {
+        std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            format!("invalid local name: {}", local.display()),
+        )
+    })?;
     let meta = std::fs::symlink_metadata(local)?;
     if meta.file_type().is_symlink() {
         return Err(std::io::Error::new(
@@ -400,17 +455,30 @@ fn upload_and_verify_item_with(
         if !dups.is_empty() {
             return Err(std::io::Error::new(
                 std::io::ErrorKind::AlreadyExists,
-                format!("duplicate target basename(s) inside '{}': {}", local.display(), dups.join(", ")),
+                format!(
+                    "duplicate target basename(s) inside '{}': {}",
+                    local.display(),
+                    dups.join(", ")
+                ),
             ));
         }
         for cp in child_paths {
-            upload_and_verify_item_with(transport, &cp, &remote_url, max_verify_bytes, report, depth + 1)?;
+            upload_and_verify_item_with(
+                transport,
+                &cp,
+                &remote_url,
+                max_verify_bytes,
+                report,
+                depth + 1,
+            )?;
         }
         if child_count == 0 {
             if !transport.dir_exists(&remote_url)? {
                 return Err(std::io::Error::new(
                     std::io::ErrorKind::NotFound,
-                    format!("empty directory missing on remote server after creation: {remote_url}"),
+                    format!(
+                        "empty directory missing on remote server after creation: {remote_url}"
+                    ),
                 ));
             }
             report.empty_dirs_verified += 1;
@@ -422,7 +490,8 @@ fn upload_and_verify_item_with(
         report.ads_sources_count += 1;
     }
     let mut file = open_local_regular_file(local)?;
-    let (stream_digest, uploaded_len) = transport.upload_file_handle_hashed(&mut file, &remote_url)?;
+    let (stream_digest, uploaded_len) =
+        transport.upload_file_handle_hashed(&mut file, &remote_url)?;
     if uploaded_len > max_verify_bytes {
         report.unverified_large_files.push(name.to_string());
         return Ok(());
@@ -434,7 +503,9 @@ fn upload_and_verify_item_with(
         }
         Some(_) => Err(std::io::Error::new(
             std::io::ErrorKind::InvalidData,
-            format!("remote SHA-256 content mismatch for '{name}' (equal-size or corrupted upload rejected)"),
+            format!(
+                "remote SHA-256 content mismatch for '{name}' (equal-size or corrupted upload rejected)"
+            ),
         )),
         None => Err(std::io::Error::other(format!(
             "remote SHA-256 verification unavailable for '{name}' (size {uploaded_len} <= cap {max_verify_bytes})"
@@ -455,7 +526,10 @@ pub fn upload_and_verify_batch_with(
     if !dups.is_empty() {
         return Err(std::io::Error::new(
             std::io::ErrorKind::AlreadyExists,
-            format!("duplicate target basename(s) in upload batch: {}", dups.join(", ")),
+            format!(
+                "duplicate target basename(s) in upload batch: {}",
+                dups.join(", ")
+            ),
         ));
     }
     let mut existing = Vec::new();
@@ -470,7 +544,10 @@ pub fn upload_and_verify_batch_with(
     if !existing.is_empty() {
         return Err(std::io::Error::new(
             std::io::ErrorKind::AlreadyExists,
-            format!("remote target(s) already exist; refusing silent overwrite: {}", existing.join(", ")),
+            format!(
+                "remote target(s) already exist; refusing silent overwrite: {}",
+                existing.join(", ")
+            ),
         ));
     }
     let mut report = RemoteBatchReport {
@@ -484,9 +561,17 @@ pub fn upload_and_verify_batch_with(
 }
 
 /// Live entry point used by Status Center for both remote `Copy` and remote `Move`.
-pub fn upload_and_verify_batch(sources: &[PathBuf], dest_dir_url: &str) -> std::io::Result<RemoteBatchReport> {
+pub fn upload_and_verify_batch(
+    sources: &[PathBuf],
+    dest_dir_url: &str,
+) -> std::io::Result<RemoteBatchReport> {
     let mut transport = LiveTransport;
-    upload_and_verify_batch_with(&mut transport, sources, dest_dir_url, MAX_REMOTE_VERIFY_BYTES)
+    upload_and_verify_batch_with(
+        &mut transport,
+        sources,
+        dest_dir_url,
+        MAX_REMOTE_VERIFY_BYTES,
+    )
 }
 
 /// Legacy single-tree verified upload helper (always preserves local source under A04 policy).
@@ -496,7 +581,12 @@ pub fn upload_tree_verified(
     max_verify_bytes: u64,
 ) -> std::io::Result<RemoteMoveVerification> {
     let mut transport = LiveTransport;
-    let report = upload_and_verify_batch_with(&mut transport, &[local.to_path_buf()], dir_url, max_verify_bytes)?;
+    let report = upload_and_verify_batch_with(
+        &mut transport,
+        &[local.to_path_buf()],
+        dir_url,
+        max_verify_bytes,
+    )?;
     Ok(RemoteMoveVerification::PreservedLocalSource {
         reason: report
             .user_warning(true, false)
@@ -507,31 +597,54 @@ pub fn upload_tree_verified(
 
 /// Downloads the file `url` to `dest`.
 pub fn download(url: &str, dest: &Path) -> std::io::Result<()> {
-    if is_sftp(url) { sftp::download(url, dest) } else { ftp::download(url, dest) }
+    if is_sftp(url) {
+        sftp::download(url, dest)
+    } else {
+        ftp::download(url, dest)
+    }
 }
 
 /// Downloads `url` into `dest_dir` under its own name: a file, or a folder with all it holds. Returns what was made.
 pub fn download_into(url: &str, is_dir: bool, dest_dir: &Path) -> std::io::Result<PathBuf> {
-    if is_sftp(url) { sftp::download_into(url, is_dir, dest_dir) } else { ftp::download_into(url, is_dir, dest_dir) }
+    if is_sftp(url) {
+        sftp::download_into(url, is_dir, dest_dir)
+    } else {
+        ftp::download_into(url, is_dir, dest_dir)
+    }
 }
 
 /// [`download_into`], saying which server paths inside the item did not come down. Only SFTP knows: on FTP the list is empty.
-pub fn download_checked(url: &str, is_dir: bool, dest_dir: &Path) -> std::io::Result<sftp::Fetched> {
+pub fn download_checked(
+    url: &str,
+    is_dir: bool,
+    dest_dir: &Path,
+) -> std::io::Result<sftp::Fetched> {
     if is_sftp(url) {
         sftp::download_checked(url, is_dir, dest_dir)
     } else {
-        ftp::download_into(url, is_dir, dest_dir).map(|path| sftp::Fetched { path, left_out: Vec::new() })
+        ftp::download_into(url, is_dir, dest_dir).map(|path| sftp::Fetched {
+            path,
+            left_out: Vec::new(),
+        })
     }
 }
 
 /// Uploads a local file into the remote folder `dir_url`.
 pub fn upload(local: &Path, dir_url: &str) -> std::io::Result<()> {
-    if is_sftp(dir_url) { sftp::upload(local, dir_url) } else { ftp::upload(local, dir_url) }
+    if is_sftp(dir_url) {
+        sftp::upload(local, dir_url)
+    } else {
+        ftp::upload(local, dir_url)
+    }
 }
 
 /// Uploads a local file or folder, with all it holds, into the remote folder `dir_url`.
 pub fn upload_tree(local: &Path, dir_url: &str) -> std::io::Result<()> {
-    if is_sftp(dir_url) { sftp::upload_tree(local, dir_url) } else { ftp::upload_tree(local, dir_url) }
+    if is_sftp(dir_url) {
+        sftp::upload_tree(local, dir_url)
+    } else {
+        ftp::upload_tree(local, dir_url)
+    }
 }
 
 #[cfg(test)]
@@ -606,7 +719,11 @@ mod tests {
             Ok((digest, data.len() as u64))
         }
 
-        fn remote_file_sha256(&mut self, url: &str, max_bytes: u64) -> std::io::Result<Option<[u8; 32]>> {
+        fn remote_file_sha256(
+            &mut self,
+            url: &str,
+            max_bytes: u64,
+        ) -> std::io::Result<Option<[u8; 32]>> {
             let Some(bytes) = self.files.get(url) else {
                 return Err(std::io::Error::new(std::io::ErrorKind::NotFound, "missing"));
             };
@@ -626,11 +743,15 @@ mod tests {
 
     #[test]
     fn remote_move_delete_gate_is_hard_disabled_by_a04_policy() {
-        assert!(!may_delete_local_after_remote_move(&RemoteMoveVerification::Verified { files_verified: 99 }));
-        assert!(!may_delete_local_after_remote_move(&RemoteMoveVerification::PreservedLocalSource {
-            reason: "policy".into(),
-            unverified_files: 1,
-        }));
+        assert!(!may_delete_local_after_remote_move(
+            &RemoteMoveVerification::Verified { files_verified: 99 }
+        ));
+        assert!(!may_delete_local_after_remote_move(
+            &RemoteMoveVerification::PreservedLocalSource {
+                reason: "policy".into(),
+                unverified_files: 1,
+            }
+        ));
     }
 
     #[test]
@@ -646,14 +767,27 @@ mod tests {
         std::fs::write(&f2, b"two").unwrap();
 
         let mut mock = MockRemote::new();
-        let err = upload_and_verify_batch_with(&mut mock, &[f1.clone(), f2], "sftp://mock/out", MAX_REMOTE_VERIFY_BYTES)
-            .expect_err("case-insensitive duplicate basenames must abort");
+        let err = upload_and_verify_batch_with(
+            &mut mock,
+            &[f1.clone(), f2],
+            "sftp://mock/out",
+            MAX_REMOTE_VERIFY_BYTES,
+        )
+        .expect_err("case-insensitive duplicate basenames must abort");
         assert_eq!(err.kind(), std::io::ErrorKind::AlreadyExists);
         assert_eq!(mock.upload_calls, 0);
 
-        mock.files.insert("sftp://mock/out/Report.txt".to_string(), b"existing".to_vec());
-        let err2 = upload_and_verify_batch_with(&mut mock, &[f1], "sftp://mock/out", MAX_REMOTE_VERIFY_BYTES)
-            .expect_err("pre-existing remote file must abort without overwrite");
+        mock.files.insert(
+            "sftp://mock/out/Report.txt".to_string(),
+            b"existing".to_vec(),
+        );
+        let err2 = upload_and_verify_batch_with(
+            &mut mock,
+            &[f1],
+            "sftp://mock/out",
+            MAX_REMOTE_VERIFY_BYTES,
+        )
+        .expect_err("pre-existing remote file must abort without overwrite");
         assert_eq!(err2.kind(), std::io::ErrorKind::AlreadyExists);
         assert_eq!(mock.upload_calls, 0);
         assert_eq!(mock.files["sftp://mock/out/Report.txt"], b"existing");
@@ -667,8 +801,13 @@ mod tests {
         std::fs::write(&f, b"ABCDEFGH").unwrap();
         let mut mock = MockRemote::new();
         mock.corrupt_readback = Some(b"ABCDEXYZ".to_vec()); // exact same 8 bytes length!
-        let err = upload_and_verify_batch_with(&mut mock, &[f.clone()], "sftp://mock/out", MAX_REMOTE_VERIFY_BYTES)
-            .expect_err("equal-size corrupted readback must fail");
+        let err = upload_and_verify_batch_with(
+            &mut mock,
+            &[f.clone()],
+            "sftp://mock/out",
+            MAX_REMOTE_VERIFY_BYTES,
+        )
+        .expect_err("equal-size corrupted readback must fail");
         assert!(err.to_string().contains("mismatch"), "{err}");
         assert!(f.exists(), "local source must remain untouched");
         let _ = std::fs::remove_dir_all(&root);
@@ -681,8 +820,13 @@ mod tests {
         std::fs::write(&f, b"initial").unwrap();
         let mut mock = MockRemote::new();
         mock.mutate_source_after_open = Some(f.clone());
-        let err = upload_and_verify_batch_with(&mut mock, &[f.clone()], "sftp://mock/out", MAX_REMOTE_VERIFY_BYTES)
-            .expect_err("mid-upload source mutation must fail");
+        let err = upload_and_verify_batch_with(
+            &mut mock,
+            &[f.clone()],
+            "sftp://mock/out",
+            MAX_REMOTE_VERIFY_BYTES,
+        )
+        .expect_err("mid-upload source mutation must fail");
         assert!(err.to_string().contains("changed"), "{err}");
         let _ = std::fs::remove_dir_all(&root);
     }
@@ -703,8 +847,13 @@ mod tests {
 
         let mut mock = MockRemote::new();
         // Low verification cap simulates > 64 MiB file exceeding readback hash limit.
-        let report = upload_and_verify_batch_with(&mut mock, &[big.clone(), empty.clone()], "sftp://mock/out", 1024)
-            .expect("upload should succeed with honest unverified warning");
+        let report = upload_and_verify_batch_with(
+            &mut mock,
+            &[big.clone(), empty.clone()],
+            "sftp://mock/out",
+            1024,
+        )
+        .expect("upload should succeed with honest unverified warning");
         assert_eq!(report.files_verified, 0);
         assert_eq!(report.unverified_large_files, vec!["big.bin"]);
         assert_eq!(report.empty_dirs_verified, 1);
@@ -712,7 +861,10 @@ mod tests {
         #[cfg(windows)]
         assert_eq!(report.ads_sources_count, 1);
         let warn = report.user_warning(true, false).unwrap();
-        assert!(warn.contains("Copy-only") && warn.contains("big.bin"), "{warn}");
+        assert!(
+            warn.contains("Copy-only") && warn.contains("big.bin"),
+            "{warn}"
+        );
         #[cfg(windows)]
         assert!(warn.contains("alternate data streams"), "{warn}");
         assert!(big.exists(), "local source must be preserved on Move");
@@ -720,15 +872,23 @@ mod tests {
         // Missing empty directory on remote must fail verification.
         let mut mock_drop = MockRemote::new();
         mock_drop.drop_empty_dir = true;
-        let err = upload_and_verify_batch_with(&mut mock_drop, &[empty], "sftp://mock/out", MAX_REMOTE_VERIFY_BYTES)
-            .expect_err("missing remote empty dir must fail verification");
+        let err = upload_and_verify_batch_with(
+            &mut mock_drop,
+            &[empty],
+            "sftp://mock/out",
+            MAX_REMOTE_VERIFY_BYTES,
+        )
+        .expect_err("missing remote empty dir must fail verification");
         assert_eq!(err.kind(), std::io::ErrorKind::NotFound);
         let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
     fn child_url_normalizes_slashes() {
-        assert_eq!(child_url(r"ftp://h:21\dir\", "a.txt"), "ftp://h:21/dir/a.txt");
+        assert_eq!(
+            child_url(r"ftp://h:21\dir\", "a.txt"),
+            "ftp://h:21/dir/a.txt"
+        );
         assert_eq!(child_url("sftp://h/pub", "b.bin"), "sftp://h/pub/b.bin");
     }
 }

@@ -39,8 +39,14 @@ static SLOT: Mutex<Option<Ahead>> = Mutex::new(None);
 fn eligible(path: &Path) -> bool {
     let s = path.as_os_str().to_string_lossy();
     let b = s.as_bytes();
-    let drive_letter = b.len() >= 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && (b[2] == b'\\' || b[2] == b'/');
-    drive_letter && !rf_win::ftp::is_ftp(path) && !rf_win::sftp::is_sftp(path) && crate::archive_view::split(path).is_none()
+    let drive_letter = b.len() >= 3
+        && b[0].is_ascii_alphabetic()
+        && b[1] == b':'
+        && (b[2] == b'\\' || b[2] == b'/');
+    drive_letter
+        && !rf_win::ftp::is_ftp(path)
+        && !rf_win::sftp::is_sftp(path)
+        && crate::archive_view::split(path).is_none()
 }
 
 /// Starts reading `path` for the window about to be made. A reading still waiting from before is stopped and let go.
@@ -52,17 +58,27 @@ pub fn start(path: &Path) {
     let cancel = Arc::new(AtomicBool::new(false));
     let stop = cancel.clone();
     let dir = path.to_path_buf();
-    let spawned = std::thread::Builder::new().name("rf-list-ahead".into()).spawn(move || {
-        let r = rf_win::list_dir(&dir, 512, &|| stop.load(Ordering::Relaxed), &mut |b| {
-            let _ = tx.send(Piece::Batch(b));
-        })
-        .map_err(|e| e.to_string());
-        let _ = tx.send(Piece::Done(r));
-    });
+    let spawned = std::thread::Builder::new()
+        .name("rf-list-ahead".into())
+        .spawn(move || {
+            let r = rf_win::list_dir(&dir, 512, &|| stop.load(Ordering::Relaxed), &mut |b| {
+                let _ = tx.send(Piece::Batch(b));
+            })
+            .map_err(|e| e.to_string());
+            let _ = tx.send(Piece::Done(r));
+        });
     if spawned.is_err() {
         return;
     }
-    let old = SLOT.lock().unwrap_or_else(|e| e.into_inner()).replace(Ahead { path: path.to_path_buf(), started: Instant::now(), rx, cancel });
+    let old = SLOT
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .replace(Ahead {
+            path: path.to_path_buf(),
+            started: Instant::now(),
+            rx,
+            cancel,
+        });
     if let Some(old) = old {
         old.cancel.store(true, Ordering::Relaxed);
     }
@@ -82,7 +98,12 @@ pub fn take(path: &Path) -> Option<(Receiver<Piece>, Arc<AtomicBool>)> {
 
 /// Passes a taken reading on as if it were the view's own `list_dir`: each batch to `on_batch`, and its result. `cancelled` is the
 /// view's: when it says stop (another folder was opened), the reading is stopped too.
-pub fn relay(rx: Receiver<Piece>, ahead_cancel: Arc<AtomicBool>, cancelled: &dyn Fn() -> bool, on_batch: &mut dyn FnMut(Vec<Entry>)) -> Result<usize, String> {
+pub fn relay(
+    rx: Receiver<Piece>,
+    ahead_cancel: Arc<AtomicBool>,
+    cancelled: &dyn Fn() -> bool,
+    on_batch: &mut dyn FnMut(Vec<Entry>),
+) -> Result<usize, String> {
     loop {
         if cancelled() {
             ahead_cancel.store(true, Ordering::Relaxed);
@@ -92,7 +113,9 @@ pub fn relay(rx: Receiver<Piece>, ahead_cancel: Arc<AtomicBool>, cancelled: &dyn
             Ok(Piece::Done(r)) => return r,
             Err(RecvTimeoutError::Timeout) => {}
             // the reading thread is gone without a word (it cannot panic short of a bug): the view says so as an error
-            Err(RecvTimeoutError::Disconnected) => return Err("the folder could not be read".into()),
+            Err(RecvTimeoutError::Disconnected) => {
+                return Err("the folder could not be read".into());
+            }
         }
     }
 }
@@ -119,7 +142,10 @@ mod tests {
             std::fs::write(dir.join(format!("f{i}.txt")), b"x").unwrap();
         }
         start(&dir);
-        assert!(take(&dir.join("other")).is_none(), "another folder takes nothing, and the reading is let go");
+        assert!(
+            take(&dir.join("other")).is_none(),
+            "another folder takes nothing, and the reading is let go"
+        );
         start(&dir);
         let (rx, cancel) = take(&dir).expect("its own folder takes it");
         assert!(take(&dir).is_none(), "taken once");

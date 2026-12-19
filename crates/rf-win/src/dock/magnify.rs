@@ -1,4 +1,4 @@
-﻿//! The magnification of the dock's icons, like the Mac's dock. Pure arithmetic: the pointer, the rest layout, the strength and the clock
+//! The magnification of the dock's icons, like the Mac's dock. Pure arithmetic: the pointer, the rest layout, the strength and the clock
 //! are arguments, so any moment of the animation can be worked out and tested without a window.
 //!
 //! At rest an icon is `ICON_REST` (44) px. With the pointer over the dock every icon grows by a smooth bell of the horizontal distance
@@ -63,7 +63,10 @@ pub fn natural_width(slots: &[Slot], icon_sizes: &[f32]) -> f32 {
         return 2.0 * DOCK_PADDING;
     }
     let seps = slots.iter().filter(|s| **s == Slot::Separator).count();
-    2.0 * DOCK_PADDING + icon_sizes.iter().sum::<f32>() + seps as f32 * SEPARATOR_WIDTH + (slots.len() - 1) as f32 * ICON_GAP
+    2.0 * DOCK_PADDING
+        + icon_sizes.iter().sum::<f32>()
+        + seps as f32 * SEPARATOR_WIDTH
+        + (slots.len() - 1) as f32 * ICON_GAP
 }
 
 /// Where each item lies (`(x, width)`, logical px from the row's left edge, the padding included) while the icons have `icon_sizes`
@@ -80,7 +83,14 @@ pub fn fit(slots: &[Slot], icon_sizes: &[f32], width: f32) -> Vec<(f32, f32)> {
     let gaps = slots.len() - 1;
     let fixed = icon_total + separators as f32 * SEPARATOR_WIDTH;
     let (gap, k) = if gaps == 0 {
-        (0.0, if icon_total > inner && icon_total > 0.0 { inner / icon_total } else { 1.0 })
+        (
+            0.0,
+            if icon_total > inner && icon_total > 0.0 {
+                inner / icon_total
+            } else {
+                1.0
+            },
+        )
     } else {
         let gap = ((inner - fixed) / gaps as f32).min(ICON_GAP);
         if gap >= MIN_GAP {
@@ -88,7 +98,14 @@ pub fn fit(slots: &[Slot], icon_sizes: &[f32], width: f32) -> Vec<(f32, f32)> {
         } else {
             // not even the least gaps fit: all icons give a little
             let room = inner - separators as f32 * SEPARATOR_WIDTH - gaps as f32 * MIN_GAP;
-            (MIN_GAP, if icon_total > 0.0 { (room / icon_total).clamp(0.0, 1.0) } else { 1.0 })
+            (
+                MIN_GAP,
+                if icon_total > 0.0 {
+                    (room / icon_total).clamp(0.0, 1.0)
+                } else {
+                    1.0
+                },
+            )
         }
     };
     let mut x = DOCK_PADDING;
@@ -126,7 +143,11 @@ pub struct Frame {
 impl Frame {
     /// The frame with nothing magnified: the rest layout as it was given.
     pub fn at_rest(rest: &[(f32, f32)], rest_width: f32) -> Frame {
-        Frame { spans: rest.to_vec(), left: 0.0, width: rest_width }
+        Frame {
+            spans: rest.to_vec(),
+            left: 0.0,
+            width: rest_width,
+        }
     }
 }
 
@@ -137,7 +158,15 @@ impl Frame {
 ///
 /// The icons' sizes are their rest sizes times [`factor`] of their rest centre's distance from the pointer. The glass is the rest width
 /// plus what the icons grew (or `max_width`, below which the gaps and then the icons give way), centred on the rest island's centre.
-pub fn frame(slots: &[Slot], rest: &[(f32, f32)], rest_width: f32, pointer_x: f32, presence: f32, strength: Strength, max_width: f32) -> Frame {
+pub fn frame(
+    slots: &[Slot],
+    rest: &[(f32, f32)],
+    rest_width: f32,
+    pointer_x: f32,
+    presence: f32,
+    strength: Strength,
+    max_width: f32,
+) -> Frame {
     if slots.is_empty() || rest.len() != slots.len() {
         return Frame::at_rest(rest, rest_width);
     }
@@ -151,15 +180,31 @@ pub fn frame(slots: &[Slot], rest: &[(f32, f32)], rest_width: f32, pointer_x: f3
 }
 
 /// The glass and the items for these icon sizes (one per icon): the rest width plus what the icons grew, within `max_width`, centred.
-fn frame_with_sizes(slots: &[Slot], rest: &[(f32, f32)], rest_width: f32, sizes: &[f32], max_width: f32) -> Frame {
+fn frame_with_sizes(
+    slots: &[Slot],
+    rest: &[(f32, f32)],
+    rest_width: f32,
+    sizes: &[f32],
+    max_width: f32,
+) -> Frame {
     let max_width = max_width.max(rest_width);
     // The glass widens by what the icons grew, on top of the rest width: the rest layout may already have tighter gaps or smaller icons
     // than the usual (a narrow screen), and the widening must start from that, not from the width the usual gaps would give, or the
     // glass would jump the moment the bell begins.
-    let grown: f32 = slots.iter().zip(rest).filter(|(s, _)| **s == Slot::Icon).map(|(_, &(_, w))| w).zip(sizes).map(|(rest_w, &now)| now - rest_w).sum();
+    let grown: f32 = slots
+        .iter()
+        .zip(rest)
+        .filter(|(s, _)| **s == Slot::Icon)
+        .map(|(_, &(_, w))| w)
+        .zip(sizes)
+        .map(|(rest_w, &now)| now - rest_w)
+        .sum();
     let width = (rest_width + grown.max(0.0)).clamp(rest_width, max_width);
     let left = (rest_width - width) / 2.0;
-    let spans = fit(slots, sizes, width).into_iter().map(|(x, w)| (x + left, w)).collect();
+    let spans = fit(slots, sizes, width)
+        .into_iter()
+        .map(|(x, w)| (x + left, w))
+        .collect();
     Frame { spans, left, width }
 }
 
@@ -201,7 +246,15 @@ pub fn ease_in_out(t: f32) -> f32 {
 impl Presence {
     /// Away. `duration_ms` is [`FADE_MS`], or 0 when animations are off.
     pub fn new(duration_ms: u32) -> Presence {
-        Presence { from: 0.0, vel: 0.0, to: 0.0, started_ms: 0, duration_ms, bounce: 0.0, settle_ms: 0 }
+        Presence {
+            from: 0.0,
+            vel: 0.0,
+            to: 0.0,
+            started_ms: 0,
+            duration_ms,
+            bounce: 0.0,
+            settle_ms: 0,
+        }
     }
 
     /// The animations setting changed (the same value again changes nothing): a motion under way ends where it was going.
@@ -221,7 +274,14 @@ impl Presence {
         let (x, v) = self.state(now_ms);
         self.bounce = bounce;
         (self.from, self.vel, self.started_ms) = (x, v, now_ms);
-        self.settle_ms = if self.duration_ms == 0 { 0 } else { self.spring().settle_ms(x - self.to, v, PRESENCE_EPS).ceil().min(10_000.0) as u32 };
+        self.settle_ms = if self.duration_ms == 0 {
+            0
+        } else {
+            self.spring()
+                .settle_ms(x - self.to, v, PRESENCE_EPS)
+                .ceil()
+                .min(10_000.0) as u32
+        };
     }
 
     fn spring(&self) -> super::spring::Spring {
@@ -235,7 +295,9 @@ impl Presence {
         if self.duration_ms == 0 || elapsed >= u64::from(self.settle_ms) {
             return (self.to, 0.0);
         }
-        let (e, v) = self.spring().at(self.from - self.to, self.vel, elapsed as f32);
+        let (e, v) = self
+            .spring()
+            .at(self.from - self.to, self.vel, elapsed as f32);
         (self.to + e, v)
     }
 
@@ -250,7 +312,14 @@ impl Presence {
         }
         let (x, v) = self.state(now_ms);
         (self.from, self.vel, self.to, self.started_ms) = (x, v, to, now_ms);
-        self.settle_ms = if self.duration_ms == 0 { 0 } else { self.spring().settle_ms(x - to, v, PRESENCE_EPS).ceil().min(10_000.0) as u32 };
+        self.settle_ms = if self.duration_ms == 0 {
+            0
+        } else {
+            self.spring()
+                .settle_ms(x - to, v, PRESENCE_EPS)
+                .ceil()
+                .min(10_000.0) as u32
+        };
     }
 
     /// The pointer is over the dock. The same call again changes nothing.
@@ -304,7 +373,11 @@ mod tests {
     fn icons_only(n: usize) -> (Vec<Slot>, Vec<(f32, f32)>, f32) {
         let slots = vec![Slot::Icon; n];
         let sizes = vec![ICON_REST; n];
-        (slots.clone(), slot_spans(&slots, &sizes), natural_width(&slots, &sizes))
+        (
+            slots.clone(),
+            slot_spans(&slots, &sizes),
+            natural_width(&slots, &sizes),
+        )
     }
 
     #[test]
@@ -331,10 +404,18 @@ mod tests {
         assert_eq!(Strength::Full.peak(), 1.55);
         assert_eq!(Strength::default(), Strength::Full);
         assert_eq!(factor(0.0, Strength::Full, 1.0), 1.55);
-        assert_eq!(factor(0.0, Strength::Full, 0.0), 1.0, "bell at height 0: rest");
+        assert_eq!(
+            factor(0.0, Strength::Full, 0.0),
+            1.0,
+            "bell at height 0: rest"
+        );
         assert_eq!(factor(0.0, Strength::Off, 1.0), 1.0);
         assert!((factor(0.0, Strength::Subtle, 0.5) - 1.125).abs() < 1e-6);
-        assert_eq!(factor(10.0, Strength::Full, 7.0), factor(10.0, Strength::Full, 1.0), "presence is cut to 0..1");
+        assert_eq!(
+            factor(10.0, Strength::Full, 7.0),
+            factor(10.0, Strength::Full, 1.0),
+            "presence is cut to 0..1"
+        );
     }
 
     #[test]
@@ -344,9 +425,15 @@ mod tests {
         let f = frame(&slots, &rest, w, centre, 1.0, Strength::Full, w + 200.0);
         let sizes: Vec<f32> = f.spans.iter().map(|s| s.1).collect();
         assert!((sizes[4] - 44.0 * 1.55).abs() < 1e-3, "{}", sizes[4]);
-        assert!(sizes[3] < sizes[4] && sizes[3] > sizes[2] && sizes[2] > sizes[1] && sizes[1] >= 44.0);
+        assert!(
+            sizes[3] < sizes[4] && sizes[3] > sizes[2] && sizes[2] > sizes[1] && sizes[1] >= 44.0
+        );
         assert_eq!(sizes[0], 44.0, "four slots away: untouched");
-        assert!(sizes[3] > 44.0 * 1.3, "the neighbour is clearly grown: {}", sizes[3]);
+        assert!(
+            sizes[3] > 44.0 * 1.3,
+            "the neighbour is clearly grown: {}",
+            sizes[3]
+        );
     }
 
     #[test]
@@ -359,10 +446,17 @@ mod tests {
             assert!((a.1 - b.1).abs() < 1e-3, "sizes {i}: {a:?} {b:?}");
         }
         let mid = f.left + f.width / 2.0;
-        assert!((mid - w / 2.0).abs() < 1e-3, "the glass widens around the rest island's centre: {mid} vs {}", w / 2.0);
+        assert!(
+            (mid - w / 2.0).abs() < 1e-3,
+            "the glass widens around the rest island's centre: {mid} vs {}",
+            w / 2.0
+        );
         for i in 0..4 {
             let (a, b) = (f.spans[i], f.spans[8 - i]);
-            assert!(((a.0 + a.1 / 2.0 - mid) + (b.0 + b.1 / 2.0 - mid)).abs() < 1e-2, "item {i} and its mirror are not mirrored about the centre");
+            assert!(
+                ((a.0 + a.1 / 2.0 - mid) + (b.0 + b.1 / 2.0 - mid)).abs() < 1e-2,
+                "item {i} and its mirror are not mirrored about the centre"
+            );
         }
     }
 
@@ -374,32 +468,63 @@ mod tests {
             let b = frame(&slots, &rest, w, w - p, 1.0, Strength::Full, w + 120.0);
             assert!((a.width - b.width).abs() < 1e-3 && (a.left - b.left).abs() < 1e-3);
             for i in 0..7 {
-                assert!((a.spans[i].1 - b.spans[6 - i].1).abs() < 1e-3, "pointer {p}, icon {i}");
+                assert!(
+                    (a.spans[i].1 - b.spans[6 - i].1).abs() < 1e-3,
+                    "pointer {p}, icon {i}"
+                );
                 let mirrored_x = w - (b.spans[6 - i].0 + b.spans[6 - i].1);
-                assert!((a.spans[i].0 - mirrored_x).abs() < 1e-2, "pointer {p}, icon {i}: {} vs {mirrored_x}", a.spans[i].0);
+                assert!(
+                    (a.spans[i].0 - mirrored_x).abs() < 1e-2,
+                    "pointer {p}, icon {i}: {} vs {mirrored_x}",
+                    a.spans[i].0
+                );
             }
         }
     }
 
     #[test]
     fn nothing_overlaps_and_the_row_adds_up() {
-        for (slots, rest, w) in [icons_only(1), icons_only(2), icons_only(12), row(5, 2), row(0, 2)] {
+        for (slots, rest, w) in [
+            icons_only(1),
+            icons_only(2),
+            icons_only(12),
+            row(5, 2),
+            row(0, 2),
+        ] {
             let mut p = -80.0;
             while p < w + 80.0 {
                 for room in [0.0f32, 30.0, 80.0, 400.0] {
                     let f = frame(&slots, &rest, w, p, 1.0, Strength::Full, w + room);
                     assert_eq!(f.spans.len(), slots.len());
-                    assert!(f.width >= w - 1e-3 && f.width <= w + room + 1e-3, "width {} (rest {w}, room {room})", f.width);
+                    assert!(
+                        f.width >= w - 1e-3 && f.width <= w + room + 1e-3,
+                        "width {} (rest {w}, room {room})",
+                        f.width
+                    );
                     // padding on both sides, nothing outside the glass
                     assert!((f.spans[0].0 - (f.left + DOCK_PADDING)).abs() < 1e-3);
                     let (lx, lw) = *f.spans.last().unwrap();
-                    assert!(lx + lw <= f.left + f.width - DOCK_PADDING + 1e-3, "last item ends at {} of {}", lx + lw, f.left + f.width);
+                    assert!(
+                        lx + lw <= f.left + f.width - DOCK_PADDING + 1e-3,
+                        "last item ends at {} of {}",
+                        lx + lw,
+                        f.left + f.width
+                    );
                     for pair in f.spans.windows(2) {
-                        assert!(pair[1].0 - (pair[0].0 + pair[0].1) >= MIN_GAP - 1e-3, "overlap or too tight: {pair:?}");
+                        assert!(
+                            pair[1].0 - (pair[0].0 + pair[0].1) >= MIN_GAP - 1e-3,
+                            "overlap or too tight: {pair:?}"
+                        );
                     }
                     // with room enough the row is exactly as wide as its items need
                     if room >= 400.0 {
-                        let sizes: Vec<f32> = f.spans.iter().zip(&slots).filter(|(_, s)| **s == Slot::Icon).map(|(s, _)| s.1).collect();
+                        let sizes: Vec<f32> = f
+                            .spans
+                            .iter()
+                            .zip(&slots)
+                            .filter(|(_, s)| **s == Slot::Icon)
+                            .map(|(s, _)| s.1)
+                            .collect();
                         assert!((f.width - natural_width(&slots, &sizes)).abs() < 1e-2);
                     }
                 }
@@ -419,10 +544,21 @@ mod tests {
             p += step;
             let f = frame(&slots, &rest, w, p, 1.0, Strength::Full, w + room);
             // sizes follow the bell (slope at most about 0.3 px per px), positions add the sizes of the items before
-            assert!((f.width - prev.width).abs() <= 1.0 * step + 1e-3, "width jumps at {p}: {} -> {}", prev.width, f.width);
+            assert!(
+                (f.width - prev.width).abs() <= 1.0 * step + 1e-3,
+                "width jumps at {p}: {} -> {}",
+                prev.width,
+                f.width
+            );
             for (a, b) in prev.spans.iter().zip(&f.spans) {
-                assert!((a.1 - b.1).abs() <= 0.4 * step + 1e-3, "size jumps at {p}: {a:?} -> {b:?}");
-                assert!((a.0 - b.0).abs() <= 1.5 * step + 1e-3, "position jumps at {p}: {a:?} -> {b:?}");
+                assert!(
+                    (a.1 - b.1).abs() <= 0.4 * step + 1e-3,
+                    "size jumps at {p}: {a:?} -> {b:?}"
+                );
+                assert!(
+                    (a.0 - b.0).abs() <= 1.5 * step + 1e-3,
+                    "position jumps at {p}: {a:?} -> {b:?}"
+                );
             }
             prev = f;
         }
@@ -432,11 +568,17 @@ mod tests {
     fn at_rest_the_frame_is_the_rest_layout_exactly() {
         let (slots, rest, w) = row(4, 2);
         for p in [-50.0f32, 0.0, 100.0, 1000.0] {
-            for f in [frame(&slots, &rest, w, p, 0.0, Strength::Full, w + 100.0), frame(&slots, &rest, w, p, 1.0, Strength::Off, w + 100.0)] {
+            for f in [
+                frame(&slots, &rest, w, p, 0.0, Strength::Full, w + 100.0),
+                frame(&slots, &rest, w, p, 1.0, Strength::Off, w + 100.0),
+            ] {
                 assert_eq!(f.left, 0.0);
                 assert!((f.width - w).abs() < 1e-3);
                 for (a, b) in f.spans.iter().zip(&rest) {
-                    assert!((a.0 - b.0).abs() < 1e-3 && (a.1 - b.1).abs() < 1e-3, "{a:?} vs {b:?}");
+                    assert!(
+                        (a.0 - b.0).abs() < 1e-3 && (a.1 - b.1).abs() < 1e-3,
+                        "{a:?} vs {b:?}"
+                    );
                 }
             }
         }
@@ -446,12 +588,28 @@ mod tests {
     fn the_edges_of_the_island() {
         let (slots, rest, w) = icons_only(6);
         // the pointer on the first icon: it grows, the glass widens to both sides and the first icon stays inside it
-        let on_first = frame(&slots, &rest, w, rest[0].0 + 22.0, 1.0, Strength::Full, w + 100.0);
+        let on_first = frame(
+            &slots,
+            &rest,
+            w,
+            rest[0].0 + 22.0,
+            1.0,
+            Strength::Full,
+            w + 100.0,
+        );
         assert!(on_first.spans[0].1 > 60.0);
         assert!(on_first.left < 0.0 && on_first.width > w);
         assert!(on_first.spans[0].0 >= on_first.left + DOCK_PADDING - 1e-3);
         // the same at the right end
-        let on_last = frame(&slots, &rest, w, rest[5].0 + 22.0, 1.0, Strength::Full, w + 100.0);
+        let on_last = frame(
+            &slots,
+            &rest,
+            w,
+            rest[5].0 + 22.0,
+            1.0,
+            Strength::Full,
+            w + 100.0,
+        );
         assert!(on_last.spans[5].1 > 60.0);
         let (x, ww) = on_last.spans[5];
         assert!(x + ww <= on_last.left + on_last.width - DOCK_PADDING + 1e-3);
@@ -476,9 +634,25 @@ mod tests {
         assert!((f.width - (2.0 * DOCK_PADDING + 44.0 * 1.55)).abs() < 1e-3);
         assert!((f.left + f.width / 2.0 - w / 2.0).abs() < 1e-3, "centred");
         // a lone separator, a mismatch between slots and rest: the rest layout, no panic
-        let f = frame(&[Slot::Separator], &[(12.0, 1.0)], 25.0, 0.0, 1.0, Strength::Full, 100.0);
+        let f = frame(
+            &[Slot::Separator],
+            &[(12.0, 1.0)],
+            25.0,
+            0.0,
+            1.0,
+            Strength::Full,
+            100.0,
+        );
         assert_eq!(f.spans, vec![(12.0, 1.0)]);
-        let f = frame(&[Slot::Icon, Slot::Icon], &[(12.0, 44.0)], 70.0, 0.0, 1.0, Strength::Full, 100.0);
+        let f = frame(
+            &[Slot::Icon, Slot::Icon],
+            &[(12.0, 44.0)],
+            70.0,
+            0.0,
+            1.0,
+            Strength::Full,
+            100.0,
+        );
         assert_eq!(f.spans.len(), 1);
     }
 
@@ -508,18 +682,50 @@ mod tests {
         let rest = fit(&slots, &[ICON_REST; 14], rest_width);
         let room = 60.0;
         // presence 0: exactly the rest layout; a hair of presence: a hair of widening, never a step
-        let at0 = frame(&slots, &rest, rest_width, rest_width / 2.0, 0.0, Strength::Full, rest_width + room);
+        let at0 = frame(
+            &slots,
+            &rest,
+            rest_width,
+            rest_width / 2.0,
+            0.0,
+            Strength::Full,
+            rest_width + room,
+        );
         assert_eq!((at0.width, at0.left), (rest_width, 0.0));
         let mut prev = at0.width;
         for step in 1..=100 {
             let presence = step as f32 / 100.0;
-            let f = frame(&slots, &rest, rest_width, rest_width / 2.0, presence, Strength::Full, rest_width + room);
-            assert!(f.width >= prev - 1e-3 && f.width - prev < 1.5, "the glass jumps at presence {presence}: {prev} -> {}", f.width);
+            let f = frame(
+                &slots,
+                &rest,
+                rest_width,
+                rest_width / 2.0,
+                presence,
+                Strength::Full,
+                rest_width + room,
+            );
+            assert!(
+                f.width >= prev - 1e-3 && f.width - prev < 1.5,
+                "the glass jumps at presence {presence}: {prev} -> {}",
+                f.width
+            );
             prev = f.width;
         }
         assert!(prev > rest_width + 20.0, "and it does widen: {prev}");
-        let f = frame(&slots, &rest, rest_width, rest_width / 2.0, 0.01, Strength::Full, rest_width + room);
-        assert!(f.width - rest_width < 1.0, "a hair of presence widens the glass by a hair: {}", f.width - rest_width);
+        let f = frame(
+            &slots,
+            &rest,
+            rest_width,
+            rest_width / 2.0,
+            0.01,
+            Strength::Full,
+            rest_width + room,
+        );
+        assert!(
+            f.width - rest_width < 1.0,
+            "a hair of presence widens the glass by a hair: {}",
+            f.width - rest_width
+        );
     }
 
     #[test]
@@ -542,7 +748,12 @@ mod tests {
             worst = worst.max(f.width - w);
             p += 3.1;
         }
-        assert!(worst / 2.0 <= super::super::layout::MIDDLE_RESERVE, "each side needs {} px, the window keeps {}", worst / 2.0, super::super::layout::MIDDLE_RESERVE);
+        assert!(
+            worst / 2.0 <= super::super::layout::MIDDLE_RESERVE,
+            "each side needs {} px, the window keeps {}",
+            worst / 2.0,
+            super::super::layout::MIDDLE_RESERVE
+        );
     }
 
     #[test]
@@ -590,12 +801,21 @@ mod tests {
         let (before, mid) = (p.value(2059), p.value(2060));
         assert!(mid < before && mid > 0.3 && mid < 0.7);
         p.enter(2060);
-        assert!((p.value(2060) - mid).abs() < 1e-6, "no jump when the direction changes");
+        assert!(
+            (p.value(2060) - mid).abs() < 1e-6,
+            "no jump when the direction changes"
+        );
         // (it was falling: a millisecond later it still falls, a little less; it does not leap up from a standstill)
         let after = p.value(2061);
-        assert!(after < mid && mid - after < before - mid + 1e-4, "it slows before it turns: {before} {mid} {after}");
+        assert!(
+            after < mid && mid - after < before - mid + 1e-4,
+            "it slows before it turns: {before} {mid} {after}"
+        );
         let lowest = (2060..2200).map(|t| p.value(t)).fold(mid, f32::min);
-        assert!(lowest < mid && lowest > 0.0, "and turns before it would have been away: {lowest}");
+        assert!(
+            lowest < mid && lowest > 0.0,
+            "and turns before it would have been away: {lowest}"
+        );
         assert!(p.settled(2600) && p.value(2600) == 1.0);
         // from rest it only rises, within 0..1, and ends on 1
         let mut q = Presence::new(FADE_MS);
@@ -603,27 +823,44 @@ mod tests {
         let mut last = 0.0;
         for t in 0..=500 {
             let v = q.value(t);
-            assert!((0.0..=1.0).contains(&v) && v >= last, "at {t}: {v} after {last}");
+            assert!(
+                (0.0..=1.0).contains(&v) && v >= last,
+                "at {t}: {v} after {last}"
+            );
             last = v;
         }
         assert_eq!(last, 1.0);
         q.leave(500);
-        assert!(!q.at_rest(700) && q.value(700) < 0.1, "the last of the way is soft");
+        assert!(
+            !q.at_rest(700) && q.value(700) < 0.1,
+            "the last of the way is soft"
+        );
         assert!(q.at_rest(1000) && q.value(1000) == 0.0);
     }
 
     #[test]
-    fn a_change_of_the_animations_setting_ends_a_motion_under_way_and_the_same_value_changes_nothing() {
+    fn a_change_of_the_animations_setting_ends_a_motion_under_way_and_the_same_value_changes_nothing()
+     {
         let mut p = Presence::new(FADE_MS);
         p.enter(0);
         let v = p.value(60);
         p.set_duration(FADE_MS);
-        assert_eq!(p.value(60), v, "the same duration again: the motion goes on");
+        assert_eq!(
+            p.value(60),
+            v,
+            "the same duration again: the motion goes on"
+        );
         p.set_duration(0);
-        assert!(p.settled(60) && p.value(60) == 1.0, "animations off: it is where it was going");
+        assert!(
+            p.settled(60) && p.value(60) == 1.0,
+            "animations off: it is where it was going"
+        );
         p.set_duration(FADE_MS);
         p.leave(100);
-        assert!(p.value(100) == 1.0 && !p.settled(150), "and on again: the next change is a spring from where it stands");
+        assert!(
+            p.value(100) == 1.0 && !p.settled(150),
+            "and on again: the next change is a spring from where it stands"
+        );
     }
 
     #[test]
@@ -639,7 +876,14 @@ mod tests {
 
     #[test]
     fn fit_at_rest_is_the_slot_spans() {
-        let slots = vec![Slot::Icon, Slot::Icon, Slot::Icon, Slot::Separator, Slot::Icon, Slot::Icon];
+        let slots = vec![
+            Slot::Icon,
+            Slot::Icon,
+            Slot::Icon,
+            Slot::Separator,
+            Slot::Icon,
+            Slot::Icon,
+        ];
         let sizes = vec![ICON_REST; 5];
         let w = natural_width(&slots, &sizes);
         let a = fit(&slots, &sizes, w);

@@ -46,7 +46,9 @@ pub fn level_sizes(rest: u32, peak: u32) -> Vec<u32> {
     }
     let ratio = peak as f32 / rest as f32;
     let steps = ((ratio.ln() / MAX_STEP.ln()).ceil().max(1.0) as u32).min(5);
-    let mut sizes: Vec<u32> = (0..=steps).map(|i| (rest as f32 * ratio.powf(i as f32 / steps as f32)).round() as u32).collect();
+    let mut sizes: Vec<u32> = (0..=steps)
+        .map(|i| (rest as f32 * ratio.powf(i as f32 / steps as f32)).round() as u32)
+        .collect();
     sizes[0] = rest;
     sizes[steps as usize] = peak;
     sizes.dedup();
@@ -57,7 +59,10 @@ pub fn level_sizes(rest: u32, peak: u32) -> Vec<u32> {
 /// enlarged); the largest when the icon is drawn bigger than all of them. A fraction of a pixel under a size still takes that size
 /// (enlarging by less than a pixel cannot be seen, and the pictures would otherwise swap at every rounding). `sizes` is ascending.
 pub fn pick_level(sizes: &[u32], drawn: f32) -> usize {
-    sizes.iter().position(|&s| s as f32 + 0.75 >= drawn).unwrap_or(sizes.len().saturating_sub(1))
+    sizes
+        .iter()
+        .position(|&s| s as f32 + 0.75 >= drawn)
+        .unwrap_or(sizes.len().saturating_sub(1))
 }
 
 // ---- a packaged app's logo files
@@ -78,16 +83,23 @@ pub fn parse_asset(file_name: &str, stem: &str, ext: &str, base_px: u32) -> Opti
     let lower = file_name.to_ascii_lowercase();
     let stem = stem.to_ascii_lowercase();
     let ext = format!(".{}", ext.to_ascii_lowercase());
-    let middle = lower.strip_prefix(stem.as_str())?.strip_suffix(ext.as_str())?;
+    let middle = lower
+        .strip_prefix(stem.as_str())?
+        .strip_suffix(ext.as_str())?;
     if middle.is_empty() {
-        return Some(AssetVariant { px: base_px, unplated: false });
+        return Some(AssetVariant {
+            px: base_px,
+            unplated: false,
+        });
     }
     let (mut scale, mut target, mut unplated) = (None, None, false);
     for q in middle.strip_prefix('.')?.split('_') {
         let (key, value) = q.split_once('-')?;
         match (key, value) {
             ("scale", v) => scale = Some(v.parse::<u32>().ok().filter(|s| (1..=1000).contains(s))?),
-            ("targetsize", v) => target = Some(v.parse::<u32>().ok().filter(|s| (1..=1024).contains(s))?),
+            ("targetsize", v) => {
+                target = Some(v.parse::<u32>().ok().filter(|s| (1..=1024).contains(s))?)
+            }
             ("altform", "unplated") => unplated = true,
             ("contrast", "standard") => {}
             _ => return None,
@@ -112,13 +124,18 @@ pub const UNPLATED_ENOUGH_PX: u32 = 128;
 /// or more, else the biggest there is. The form depends on the files only, never on `need`. The index into `v`.
 pub fn choose_asset(v: &[AssetVariant], need: u32) -> Option<usize> {
     let best_of = |pool: &[usize]| -> Option<usize> {
-        let enough = pool.iter().copied().filter(|&i| v[i].px >= need).min_by_key(|&i| v[i].px);
+        let enough = pool
+            .iter()
+            .copied()
+            .filter(|&i| v[i].px >= need)
+            .min_by_key(|&i| v[i].px);
         enough.or_else(|| pool.iter().copied().max_by_key(|&i| v[i].px))
     };
     let all: Vec<usize> = (0..v.len()).collect();
     let unplated: Vec<usize> = all.iter().copied().filter(|&i| v[i].unplated).collect();
     let top = |pool: &[usize]| pool.iter().map(|&i| v[i].px).max().unwrap_or(0);
-    if !unplated.is_empty() && (top(&unplated) >= UNPLATED_ENOUGH_PX || top(&unplated) >= top(&all)) {
+    if !unplated.is_empty() && (top(&unplated) >= UNPLATED_ENOUGH_PX || top(&unplated) >= top(&all))
+    {
         return best_of(&unplated);
     }
     let plated: Vec<usize> = all.into_iter().filter(|&i| !v[i].unplated).collect();
@@ -131,7 +148,12 @@ pub fn newest_package(full_names: &[String]) -> Option<usize> {
     let version = |n: &str| -> Option<[u32; 4]> {
         let v = n.split('_').nth(1)?;
         let mut parts = v.split('.').map(|p| p.parse::<u32>().ok());
-        Some([parts.next()??, parts.next()??, parts.next()??, parts.next()??])
+        Some([
+            parts.next()??,
+            parts.next()??,
+            parts.next()??,
+            parts.next()??,
+        ])
     };
     (0..full_names.len()).max_by_key(|&i| version(&full_names[i]))
 }
@@ -148,20 +170,51 @@ pub struct ManifestLogo {
 /// taskbar-sized one (`Square44x44Logo`), else the 30 px one older packages have, else the tile's. An application the manifest does not
 /// list by that id falls back to the first one it lists.
 pub fn manifest_logo(xml: &str, app_id: &str) -> Option<ManifestLogo> {
-    let doc = roxmltree::Document::parse_with_options(xml, roxmltree::ParsingOptions { allow_dtd: true, ..Default::default() }).ok()?;
-    let apps: Vec<_> = doc.descendants().filter(|n| n.is_element() && n.tag_name().name() == "Application").collect();
-    let app = apps.iter().find(|a| a.attribute("Id").is_some_and(|id| id.eq_ignore_ascii_case(app_id))).or(apps.first())?;
-    let visual = app.descendants().find(|n| n.is_element() && n.tag_name().name() == "VisualElements")?;
-    [("Square44x44Logo", 44), ("Square30x30Logo", 30), ("Square150x150Logo", 150)]
-        .into_iter()
-        .find_map(|(attr, base_px)| visual.attribute(attr).filter(|v| !v.trim().is_empty()).map(|v| ManifestLogo { relative: v.trim().to_string(), base_px }))
+    let doc = roxmltree::Document::parse_with_options(
+        xml,
+        roxmltree::ParsingOptions {
+            allow_dtd: true,
+            ..Default::default()
+        },
+    )
+    .ok()?;
+    let apps: Vec<_> = doc
+        .descendants()
+        .filter(|n| n.is_element() && n.tag_name().name() == "Application")
+        .collect();
+    let app = apps
+        .iter()
+        .find(|a| {
+            a.attribute("Id")
+                .is_some_and(|id| id.eq_ignore_ascii_case(app_id))
+        })
+        .or(apps.first())?;
+    let visual = app
+        .descendants()
+        .find(|n| n.is_element() && n.tag_name().name() == "VisualElements")?;
+    [
+        ("Square44x44Logo", 44),
+        ("Square30x30Logo", 30),
+        ("Square150x150Logo", 150),
+    ]
+    .into_iter()
+    .find_map(|(attr, base_px)| {
+        visual
+            .attribute(attr)
+            .filter(|v| !v.trim().is_empty())
+            .map(|v| ManifestLogo {
+                relative: v.trim().to_string(),
+                base_px,
+            })
+    })
 }
 
 /// A manifest's logo path split into its folder, its name without extension and its extension (`Assets\Square44x44Logo.png`).
 pub fn split_logo_path(relative: &str) -> Option<(String, String, String)> {
     let (dir, file) = relative.rsplit_once(['\\', '/']).unwrap_or(("", relative));
     let (stem, ext) = file.rsplit_once('.')?;
-    (!stem.is_empty() && !ext.is_empty()).then(|| (dir.to_string(), stem.to_string(), ext.to_string()))
+    (!stem.is_empty() && !ext.is_empty())
+        .then(|| (dir.to_string(), stem.to_string(), ext.to_string()))
 }
 
 // ---- the frames of a program's icon
@@ -186,7 +239,9 @@ impl FrameInfo {
 /// the same size the one with the most colour depth. The index into `frames`.
 pub fn choose_frame(frames: &[FrameInfo], need: u32) -> Option<usize> {
     let key = |i: usize| (frames[i].side(), frames[i].bpp);
-    let enough = (0..frames.len()).filter(|&i| frames[i].side() >= need).min_by_key(|&i| (frames[i].side(), std::cmp::Reverse(frames[i].bpp)));
+    let enough = (0..frames.len())
+        .filter(|&i| frames[i].side() >= need)
+        .min_by_key(|&i| (frames[i].side(), std::cmp::Reverse(frames[i].bpp)));
     enough.or_else(|| (0..frames.len()).max_by_key(|&i| key(i)))
 }
 
@@ -221,10 +276,18 @@ mod tests {
 
     #[test]
     fn the_peak_is_never_smaller_than_the_rest_size() {
-        for unit in [0.5f32, 0.85, 1.0, 1.1, 1.25, 1.4, 1.5, 1.75, 2.0, 2.5, 3.0, 4.2] {
+        for unit in [
+            0.5f32, 0.85, 1.0, 1.1, 1.25, 1.4, 1.5, 1.75, 2.0, 2.5, 3.0, 4.2,
+        ] {
             for peak in [0.5f32, 1.0, 1.25, 1.55] {
-                assert!(peak_px(unit, peak) >= rest_px(unit), "unit {unit} peak {peak}");
-                assert!(peak_px(unit, peak) as f32 + 1.0 >= ICON_REST * peak.max(1.0) * unit || peak_px(unit, peak) == MAX_PX);
+                assert!(
+                    peak_px(unit, peak) >= rest_px(unit),
+                    "unit {unit} peak {peak}"
+                );
+                assert!(
+                    peak_px(unit, peak) as f32 + 1.0 >= ICON_REST * peak.max(1.0) * unit
+                        || peak_px(unit, peak) == MAX_PX
+                );
             }
         }
     }
@@ -242,13 +305,19 @@ mod tests {
                 assert_eq!(*sizes.last().unwrap(), peak_px(unit, peak));
                 for pair in sizes.windows(2) {
                     assert!(pair[1] > pair[0], "ascending, no duplicates: {sizes:?}");
-                    assert!(pair[1] as f32 / pair[0] as f32 <= MAX_STEP + 0.03, "{sizes:?} at {unit} x {peak}");
+                    assert!(
+                        pair[1] as f32 / pair[0] as f32 <= MAX_STEP + 0.03,
+                        "{sizes:?} at {unit} x {peak}"
+                    );
                 }
             }
         }
         // a wrong order or an absurd request cannot make a long list
         assert_eq!(level_sizes(500, 20), vec![500]);
-        assert!(level_sizes(1, 100000).len() <= 6, "a absurd range stays a short list");
+        assert!(
+            level_sizes(1, 100000).len() <= 6,
+            "a absurd range stays a short list"
+        );
     }
 
     #[test]
@@ -256,7 +325,11 @@ mod tests {
         let sizes = [44, 55, 69];
         assert_eq!(pick_level(&sizes, 44.0), 0);
         assert_eq!(pick_level(&sizes, 30.0), 0, "the smallest, reduced");
-        assert_eq!(pick_level(&sizes, 44.6), 0, "less than a pixel of enlarging is not worth swapping for");
+        assert_eq!(
+            pick_level(&sizes, 44.6),
+            0,
+            "less than a pixel of enlarging is not worth swapping for"
+        );
         assert_eq!(pick_level(&sizes, 46.0), 1);
         assert_eq!(pick_level(&sizes, 55.0), 1);
         assert_eq!(pick_level(&sizes, 60.0), 2);
@@ -276,12 +349,28 @@ mod tests {
         assert_eq!(p("Square44x44Logo.scale-400.png"), v(176, false));
         assert_eq!(p("Square44x44Logo.scale-125.png"), v(55, false));
         assert_eq!(p("Square44x44Logo.targetsize-256.png"), v(256, false));
-        assert_eq!(p("Square44x44Logo.targetsize-48_altform-unplated.png"), v(48, true));
-        assert_eq!(p("Square44x44Logo.altform-unplated_targetsize-256.png"), v(256, true));
-        assert_eq!(p("SQUARE44X44LOGO.TARGETSIZE-24_ALTFORM-UNPLATED.PNG"), v(24, true), "a file system does not care about the case");
-        assert_eq!(p("Square44x44Logo.scale-200_contrast-standard.png"), v(88, false));
+        assert_eq!(
+            p("Square44x44Logo.targetsize-48_altform-unplated.png"),
+            v(48, true)
+        );
+        assert_eq!(
+            p("Square44x44Logo.altform-unplated_targetsize-256.png"),
+            v(256, true)
+        );
+        assert_eq!(
+            p("SQUARE44X44LOGO.TARGETSIZE-24_ALTFORM-UNPLATED.PNG"),
+            v(24, true),
+            "a file system does not care about the case"
+        );
+        assert_eq!(
+            p("Square44x44Logo.scale-200_contrast-standard.png"),
+            v(88, false)
+        );
         // not candidates: other purposes, other logos, other file kinds
-        assert_eq!(p("Square44x44Logo.targetsize-48_altform-lightunplated.png"), None);
+        assert_eq!(
+            p("Square44x44Logo.targetsize-48_altform-lightunplated.png"),
+            None
+        );
         assert_eq!(p("Square44x44Logo.scale-200_contrast-white.png"), None);
         assert_eq!(p("Square44x44Logo.scale-200_theme-light.png"), None);
         assert_eq!(p("Square44x44Logo.scale-200_language-en-us.png"), None);
@@ -292,7 +381,15 @@ mod tests {
         assert_eq!(p("Square44x44Logo2.png"), None);
         assert_eq!(p("Square44x44Logo..png"), None);
         // a logo of another base size
-        assert_eq!(parse_asset("Square150x150Logo.scale-200.png", "Square150x150Logo", "png", 150), v(300, false));
+        assert_eq!(
+            parse_asset(
+                "Square150x150Logo.scale-200.png",
+                "Square150x150Logo",
+                "png",
+                150
+            ),
+            v(300, false)
+        );
     }
 
     fn av(px: u32, unplated: bool) -> AssetVariant {
@@ -302,10 +399,29 @@ mod tests {
     #[test]
     fn the_logo_file_is_the_smallest_that_is_big_enough_and_unplated_when_there_is_one() {
         // a typical Store app: plated scales to 176, unplated target sizes to 256
-        let v = [av(44, false), av(55, false), av(66, false), av(88, false), av(176, false), av(16, true), av(24, true), av(32, true), av(48, true), av(256, true)];
-        assert_eq!(choose_asset(&v, 69), Some(9), "unplated 256 is the only unplated one with 69 px: reduced from it");
+        let v = [
+            av(44, false),
+            av(55, false),
+            av(66, false),
+            av(88, false),
+            av(176, false),
+            av(16, true),
+            av(24, true),
+            av(32, true),
+            av(48, true),
+            av(256, true),
+        ];
+        assert_eq!(
+            choose_asset(&v, 69),
+            Some(9),
+            "unplated 256 is the only unplated one with 69 px: reduced from it"
+        );
         assert_eq!(choose_asset(&v, 40), Some(8), "unplated 48");
-        assert_eq!(choose_asset(&v, 500), Some(9), "nothing is big enough: the biggest");
+        assert_eq!(
+            choose_asset(&v, 500),
+            Some(9),
+            "nothing is big enough: the biggest"
+        );
         // no unplated files: the smallest plated one that is big enough
         let plated = [av(44, false), av(55, false), av(88, false), av(176, false)];
         assert_eq!(choose_asset(&plated, 69), Some(2));
@@ -327,17 +443,45 @@ mod tests {
     fn the_form_of_the_logo_does_not_change_with_the_size_needed() {
         // unplated files up to 48 px and plated ones up to 176: the dock's size, the monitor's scale or the magnification must not
         // swap the glyph for the plate (or back) for the same app
-        let upto48 = [av(16, true), av(24, true), av(48, true), av(44, false), av(88, false), av(176, false)];
+        let upto48 = [
+            av(16, true),
+            av(24, true),
+            av(48, true),
+            av(44, false),
+            av(88, false),
+            av(176, false),
+        ];
         // a typical package made for the taskbar
-        let typical = [av(44, false), av(88, false), av(176, false), av(24, true), av(48, true), av(256, true)];
+        let typical = [
+            av(44, false),
+            av(88, false),
+            av(176, false),
+            av(24, true),
+            av(48, true),
+            av(256, true),
+        ];
         // nothing unplated, and unplated files that are all there is
         let plain = [av(44, false), av(88, false)];
         let only = [av(32, true), av(48, true)];
-        for (name, v) in [("upto48", &upto48[..]), ("typical", &typical[..]), ("plain", &plain[..]), ("only", &only[..])] {
-            let forms: std::collections::HashSet<bool> = (16..=512).map(|need| v[choose_asset(v, need).unwrap()].unplated).collect();
-            assert_eq!(forms.len(), 1, "{name}: one form for every size needed, got {forms:?}");
+        for (name, v) in [
+            ("upto48", &upto48[..]),
+            ("typical", &typical[..]),
+            ("plain", &plain[..]),
+            ("only", &only[..]),
+        ] {
+            let forms: std::collections::HashSet<bool> = (16..=512)
+                .map(|need| v[choose_asset(v, need).unwrap()].unplated)
+                .collect();
+            assert_eq!(
+                forms.len(),
+                1,
+                "{name}: one form for every size needed, got {forms:?}"
+            );
         }
-        assert!(!upto48[choose_asset(&upto48, 40).unwrap()].unplated, "plated files that are bigger win over unplated ones that stop at 48");
+        assert!(
+            !upto48[choose_asset(&upto48, 40).unwrap()].unplated,
+            "plated files that are bigger win over unplated ones that stop at 48"
+        );
         assert!(typical[choose_asset(&typical, 40).unwrap()].unplated);
     }
 
@@ -360,11 +504,24 @@ mod tests {
     #[test]
     fn the_manifest_names_the_logo_of_the_application_asked_for() {
         let m = |id: &str| manifest_logo(MANIFEST, id);
-        let logo = |p: &str, b| Some(ManifestLogo { relative: p.into(), base_px: b });
+        let logo = |p: &str, b| {
+            Some(ManifestLogo {
+                relative: p.into(),
+                base_px: b,
+            })
+        };
         assert_eq!(m("App"), logo(r"Assets\Square44x44Logo.png", 44));
-        assert_eq!(m("app"), logo(r"Assets\Square44x44Logo.png", 44), "an id the dock keeps in lower case");
+        assert_eq!(
+            m("app"),
+            logo(r"Assets\Square44x44Logo.png", 44),
+            "an id the dock keeps in lower case"
+        );
         assert_eq!(m("Other"), logo(r"Assets\Other44.png", 44));
-        assert_eq!(m("Missing"), logo(r"Assets\Other44.png", 44), "an id the manifest does not list: the first application");
+        assert_eq!(
+            m("Missing"),
+            logo(r"Assets\Other44.png", 44),
+            "an id the manifest does not list: the first application"
+        );
         // an older package has only the 30 px and the tile's logo
         let old = r#"<Package><Applications><Application Id="X"><VisualElements Square150x150Logo="a\t150.png" Square30x30Logo="a\s30.png"/></Application></Applications></Package>"#;
         assert_eq!(manifest_logo(old, "x"), logo(r"a\s30.png", 30));
@@ -373,14 +530,29 @@ mod tests {
         // nothing usable: no answer, no panic
         assert_eq!(manifest_logo("<Package/>", "x"), None);
         assert_eq!(manifest_logo("not xml at all <", "x"), None);
-        assert_eq!(manifest_logo(r#"<Package><Applications><Application Id="X"><VisualElements Square44x44Logo=" "/></Application></Applications></Package>"#, "x"), None);
+        assert_eq!(
+            manifest_logo(
+                r#"<Package><Applications><Application Id="X"><VisualElements Square44x44Logo=" "/></Application></Applications></Package>"#,
+                "x"
+            ),
+            None
+        );
     }
 
     #[test]
     fn a_logo_path_splits_into_folder_name_and_extension() {
-        assert_eq!(split_logo_path(r"Assets\Square44x44Logo.png"), Some(("Assets".into(), "Square44x44Logo".into(), "png".into())));
-        assert_eq!(split_logo_path("Assets/Sub/Logo.png"), Some(("Assets/Sub".into(), "Logo".into(), "png".into())));
-        assert_eq!(split_logo_path("Logo.png"), Some((String::new(), "Logo".into(), "png".into())));
+        assert_eq!(
+            split_logo_path(r"Assets\Square44x44Logo.png"),
+            Some(("Assets".into(), "Square44x44Logo".into(), "png".into()))
+        );
+        assert_eq!(
+            split_logo_path("Assets/Sub/Logo.png"),
+            Some(("Assets/Sub".into(), "Logo".into(), "png".into()))
+        );
+        assert_eq!(
+            split_logo_path("Logo.png"),
+            Some((String::new(), "Logo".into(), "png".into()))
+        );
         assert_eq!(split_logo_path("Logo"), None);
         assert_eq!(split_logo_path(r"Assets\.png"), None);
     }
@@ -388,14 +560,22 @@ mod tests {
     #[test]
     fn the_newest_installed_version_of_a_package_is_taken() {
         let n = |s: &[&str]| newest_package(&s.iter().map(|s| s.to_string()).collect::<Vec<_>>());
-        assert_eq!(n(&["A_1.0.0.0_x64__p", "A_1.10.0.0_x64__p", "A_1.9.0.0_x64__p"]), Some(1), "10 is more than 9");
+        assert_eq!(
+            n(&["A_1.0.0.0_x64__p", "A_1.10.0.0_x64__p", "A_1.9.0.0_x64__p"]),
+            Some(1),
+            "10 is more than 9"
+        );
         assert_eq!(n(&["A_2.0.0.0_x64__p"]), Some(0));
         assert_eq!(n(&["broken", "A_1.0.0.0_x64__p"]), Some(1));
         assert_eq!(n(&[]), None);
     }
 
     fn fr(w: u32, bpp: u16) -> FrameInfo {
-        FrameInfo { width: w, height: w, bpp }
+        FrameInfo {
+            width: w,
+            height: w,
+            bpp,
+        }
     }
 
     #[test]

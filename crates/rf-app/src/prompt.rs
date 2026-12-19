@@ -6,8 +6,8 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use gpui_kit::component::input::{InputEvent, InputState, TextareaState};
 use gpui_kit::assets::IconName;
+use gpui_kit::component::input::{InputEvent, InputState, TextareaState};
 use gpui_kit::component::{Icon, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -32,8 +32,16 @@ pub enum Kind {
 }
 
 impl Button {
-    pub fn new(label: impl Into<SharedString>, kind: Kind, run: impl Fn(Option<String>, &mut Window, &mut App) -> Result<(), String> + 'static) -> Self {
-        Self { label: label.into(), kind, run: Rc::new(run) }
+    pub fn new(
+        label: impl Into<SharedString>,
+        kind: Kind,
+        run: impl Fn(Option<String>, &mut Window, &mut App) -> Result<(), String> + 'static,
+    ) -> Self {
+        Self {
+            label: label.into(),
+            kind,
+            run: Rc::new(run),
+        }
     }
     /// A button that just closes.
     pub fn cancel() -> Self {
@@ -73,7 +81,8 @@ pub struct Body {
 }
 
 /// Makes a [`Body`] in the dialog's window, given what presses the main button (for Enter in its fields).
-pub type MakeBody = Box<dyn FnOnce(Rc<dyn Fn(&mut Window, &mut App)>, &mut Window, &mut App) -> Body>;
+pub type MakeBody =
+    Box<dyn FnOnce(Rc<dyn Fn(&mut Window, &mut App)>, &mut Window, &mut App) -> Body>;
 
 pub struct DialogView {
     title: SharedString,
@@ -124,7 +133,14 @@ pub struct Rich {
 }
 
 /// The dialog on show: the window it belongs to, the dialog, the focus to give back, and its own window when it has one.
-struct Host(Option<(AnyWindowHandle, Entity<DialogView>, Option<FocusHandle>, Option<AnyWindowHandle>)>);
+struct Host(
+    Option<(
+        AnyWindowHandle,
+        Entity<DialogView>,
+        Option<FocusHandle>,
+        Option<AnyWindowHandle>,
+    )>,
+);
 impl Global for Host {}
 
 /// Shows a dialog. `input = Some(initial)` adds a text box (Enter = first Primary button).
@@ -149,13 +165,50 @@ pub fn show_with(
     window: &mut Window,
     cx: &mut App,
 ) {
-    show_inner(title, message, input, false, false, choices, Vec::new(), buttons, None, None, None, None, window, cx)
+    show_inner(
+        title,
+        message,
+        input,
+        false,
+        false,
+        choices,
+        Vec::new(),
+        buttons,
+        None,
+        None,
+        None,
+        None,
+        window,
+        cx,
+    )
 }
 
 /// Like [`show`], with a multiline text box instead of a single-line one (several addresses, one per line). Enter adds a line; the
 /// main button saves.
-pub fn show_multiline(title: impl Into<SharedString>, message: Option<String>, input: Option<(String, String)>, buttons: Vec<Button>, window: &mut Window, cx: &mut App) {
-    show_inner(title, message, input, false, true, Vec::new(), Vec::new(), buttons, None, None, None, None, window, cx)
+pub fn show_multiline(
+    title: impl Into<SharedString>,
+    message: Option<String>,
+    input: Option<(String, String)>,
+    buttons: Vec<Button>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    show_inner(
+        title,
+        message,
+        input,
+        false,
+        true,
+        Vec::new(),
+        Vec::new(),
+        buttons,
+        None,
+        None,
+        None,
+        None,
+        window,
+        cx,
+    )
 }
 
 /// `show_with` plus check boxes under the option rows and a side button left of the buttons (a conversion dialog's "keep these as
@@ -171,17 +224,51 @@ pub fn show_with_checks(
     window: &mut Window,
     cx: &mut App,
 ) {
-    show_inner(title, message, None, false, false, choices, checks, buttons, None, side, None, None, window, cx)
+    show_inner(
+        title, message, None, false, false, choices, checks, buttons, None, side, None, None,
+        window, cx,
+    )
 }
 
 /// A dialog whose controls under the message are a view of the caller's ([`Body`]); its buttons read what they need from it.
-pub fn show_form(title: impl Into<SharedString>, message: Option<String>, body: MakeBody, buttons: Vec<Button>, window: &mut Window, cx: &mut App) {
-    show_inner(title, message, None, false, false, Vec::new(), Vec::new(), buttons, None, None, Some(body), None, window, cx)
+pub fn show_form(
+    title: impl Into<SharedString>,
+    message: Option<String>,
+    body: MakeBody,
+    buttons: Vec<Button>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    show_inner(
+        title,
+        message,
+        None,
+        false,
+        false,
+        Vec::new(),
+        Vec::new(),
+        buttons,
+        None,
+        None,
+        Some(body),
+        None,
+        window,
+        cx,
+    )
 }
 
 /// A plain notice with one button.
 pub fn notice(title: impl Into<SharedString>, message: String, window: &mut Window, cx: &mut App) {
-    show(title, Some(message), None, vec![Button::new(crate::t!("Tamam"), Kind::Primary, |_, _, _| Ok(()))], window, cx)
+    show(
+        title,
+        Some(message),
+        None,
+        vec![Button::new(crate::t!("Tamam"), Kind::Primary, |_, _, _| {
+            Ok(())
+        })],
+        window,
+        cx,
+    )
 }
 
 /// A yes/no question. The receiver gets `true` for "Evet" and `false` for "Hayır"; Escape, or a dialog put away some other way,
@@ -190,7 +277,12 @@ pub fn notice(title: impl Into<SharedString>, message: String, window: &mut Wind
 /// For questions that were Windows message boxes shown from the shell thread: those belonged to that thread's hidden window, so
 /// Windows opened them BEHIND the program's own window and without the focus (issue 30: the question about a changed file
 /// extension had to be found with Alt+Tab), and they looked like nothing else in the program.
-pub fn ask(title: impl Into<SharedString>, message: String, window: &mut Window, cx: &mut App) -> futures::channel::oneshot::Receiver<bool> {
+pub fn ask(
+    title: impl Into<SharedString>,
+    message: String,
+    window: &mut Window,
+    cx: &mut App,
+) -> futures::channel::oneshot::Receiver<bool> {
     let (tx, rx) = futures::channel::oneshot::channel::<bool>();
     let tx = Rc::new(std::cell::Cell::new(Some(tx)));
     let answer = |yes: bool| {
@@ -202,7 +294,10 @@ pub fn ask(title: impl Into<SharedString>, message: String, window: &mut Window,
             Ok(())
         }
     };
-    let buttons = vec![Button::new(crate::t!("Evet"), Kind::Primary, answer(true)), Button::new(crate::t!("Hayır"), Kind::Normal, answer(false))];
+    let buttons = vec![
+        Button::new(crate::t!("Evet"), Kind::Primary, answer(true)),
+        Button::new(crate::t!("Hayır"), Kind::Normal, answer(false)),
+    ];
     show(title, Some(message), None, buttons, window, cx);
     rx
 }
@@ -252,21 +347,62 @@ fn pick_rich_inner(
         .enumerate()
         .map(|(ix, (label, kind))| {
             let tx = tx.clone();
-            Button::new(label, kind, move |_: Option<String>, _: &mut Window, _: &mut App| {
-                if let Some(tx) = tx.take() {
-                    let _ = tx.send(ix);
-                }
-                Ok(())
-            })
+            Button::new(
+                label,
+                kind,
+                move |_: Option<String>, _: &mut Window, _: &mut App| {
+                    if let Some(tx) = tx.take() {
+                        let _ = tx.send(ix);
+                    }
+                    Ok(())
+                },
+            )
         })
         .collect();
-    show_inner(title, Some(message), None, false, false, Vec::new(), Vec::new(), buttons, rich, None, None, default, window, cx);
+    show_inner(
+        title,
+        Some(message),
+        None,
+        false,
+        false,
+        Vec::new(),
+        Vec::new(),
+        buttons,
+        rich,
+        None,
+        None,
+        default,
+        window,
+        cx,
+    );
     rx
 }
 
 /// A dialog whose text box hides what is typed (passwords).
-pub fn show_secret(title: impl Into<SharedString>, message: Option<String>, placeholder: String, buttons: Vec<Button>, window: &mut Window, cx: &mut App) {
-    show_inner(title, message, Some((String::new(), placeholder)), true, false, Vec::new(), Vec::new(), buttons, None, None, None, None, window, cx)
+pub fn show_secret(
+    title: impl Into<SharedString>,
+    message: Option<String>,
+    placeholder: String,
+    buttons: Vec<Button>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    show_inner(
+        title,
+        message,
+        Some((String::new(), placeholder)),
+        true,
+        false,
+        Vec::new(),
+        Vec::new(),
+        buttons,
+        None,
+        None,
+        None,
+        None,
+        window,
+        cx,
+    )
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -288,14 +424,28 @@ fn show_inner(
 ) {
     crate::hover_tip::dismiss(cx);
     let restore = window.focused(cx);
-    let parts = Parts { title: title.into(), message, input, masked, multiline, choices, checks, buttons, rich, side, body, default };
+    let parts = Parts {
+        title: title.into(),
+        message,
+        input,
+        masked,
+        multiline,
+        choices,
+        checks,
+        buttons,
+        rich,
+        side,
+        body,
+        default,
+    };
     // on HyperGlass the dialog is a window of its own on the same glass: a dialog drawn inside the window can
     // only be a plain card over it. The same when the window could not hold a card above other programs' windows:
     // the desktop's cover window is below every one of them, so a delete asked there would sink under whatever
     // was opened over the desktop (issue 1026); and a card over a window that is itself always-on-top would go
     // under a normal window brought forward. Both ask as a window of their own, topmost while it is up.
     let owner_hwnd = crate::look::window::hwnd_of(window);
-    let buried = rf_win::desktop::cover::is_cover(owner_hwnd) || rf_win::window::is_topmost(owner_hwnd);
+    let buried =
+        rf_win::desktop::cover::is_cover(owner_hwnd) || rf_win::window::is_topmost(owner_hwnd);
     if (crate::settings::glass_available() && crate::glass::shown(owner_hwnd)) || buried {
         show_windowed(parts, restore, owner_hwnd, buried, window, cx);
         return;
@@ -327,15 +477,32 @@ struct Parts {
 /// HyperGlass, as tall as its content. The owner shows a dim veil that takes the clicks meanwhile (`current`). `topmost` keeps the
 /// window above every other program's window until the question is answered, for an owner that could not hold a card above them
 /// (the desktop's cover window, or a window that is itself always-on-top, issue 1026).
-fn show_windowed(parts: Parts, restore: Option<FocusHandle>, owner_hwnd: isize, topmost: bool, window: &mut Window, cx: &mut App) {
+fn show_windowed(
+    parts: Parts,
+    restore: Option<FocusHandle>,
+    owner_hwnd: isize,
+    topmost: bool,
+    window: &mut Window,
+    cx: &mut App,
+) {
     let owner = window.window_handle();
-    let width = if parts.rich.is_some() { RICH_W } else { PLAIN_W };
+    let width = if parts.rich.is_some() {
+        RICH_W
+    } else {
+        PLAIN_W
+    };
     let height = 220.;
     let ob = window.bounds();
-    let origin = point(ob.origin.x + (ob.size.width - px(width)) / 2., ob.origin.y + (ob.size.height - px(height)) / 2.);
+    let origin = point(
+        ob.origin.x + (ob.size.width - px(width)) / 2.,
+        ob.origin.y + (ob.size.height - px(height)) / 2.,
+    );
     let dark = Palette::for_window(window).dark;
     let opts = WindowOptions {
-        window_bounds: Some(WindowBounds::Windowed(Bounds::new(origin, size(px(width), px(height))))),
+        window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+            origin,
+            size(px(width), px(height)),
+        ))),
         display_id: window.display(cx).map(|d| d.id()),
         titlebar: None,
         focus: true,
@@ -357,7 +524,9 @@ fn show_windowed(parts: Parts, restore: Option<FocusHandle>, owner_hwnd: isize, 
         let view = make_view(parts, Some(owner), w, cx);
         view.update(cx, |v, cx| {
             v.glass = Some(crate::glass_watch::PopupGlass::start_panel(hwnd, dark));
-            v._glass_watch = Some(crate::glass_watch::watch(cx, |t: &mut DialogView| t.glass.as_mut()));
+            v._glass_watch = Some(crate::glass_watch::watch(cx, |t: &mut DialogView| {
+                t.glass.as_mut()
+            }));
         });
         snap_pointer(&view, w, cx);
         focus_view(&view, w, cx);
@@ -391,12 +560,20 @@ fn snap_pointer(view: &Entity<DialogView>, window: &mut Window, cx: &mut App) {
         let at = view.read(cx).snap_at.clone();
         window
             .spawn(cx, async move |cx| {
-                cx.background_executor().timer(std::time::Duration::from_millis(220)).await;
+                cx.background_executor()
+                    .timer(std::time::Duration::from_millis(220))
+                    .await;
                 let _ = cx.update(|window, _| {
-                    let (Some(b), Some(hwnd)) = (at.get(), window_hwnd(window)) else { return };
+                    let (Some(b), Some(hwnd)) = (at.get(), window_hwnd(window)) else {
+                        return;
+                    };
                     let k = window.scale_factor();
                     let c = b.center();
-                    rf_win::sysparams::put_pointer_in(hwnd, (f32::from(c.x) * k).round() as i32, (f32::from(c.y) * k).round() as i32);
+                    rf_win::sysparams::put_pointer_in(
+                        hwnd,
+                        (f32::from(c.x) * k).round() as i32,
+                        (f32::from(c.y) * k).round() as i32,
+                    );
                 });
             })
             .detach();
@@ -421,24 +598,46 @@ fn focus_view(view: &Entity<DialogView>, window: &mut Window, cx: &mut App) {
 const PLAIN_W: f32 = 440.;
 const RICH_W: f32 = 520.;
 
-fn make_view(parts: Parts, owner: Option<AnyWindowHandle>, window: &mut Window, cx: &mut App) -> Entity<DialogView> {
-    let Parts { title, message, input, masked, multiline, choices, checks, buttons, rich, side, body, default } = parts;
+fn make_view(
+    parts: Parts,
+    owner: Option<AnyWindowHandle>,
+    window: &mut Window,
+    cx: &mut App,
+) -> Entity<DialogView> {
+    let Parts {
+        title,
+        message,
+        input,
+        masked,
+        multiline,
+        choices,
+        checks,
+        buttons,
+        rich,
+        side,
+        body,
+        default,
+    } = parts;
     cx.new(|cx| {
         let me: WeakEntity<DialogView> = cx.weak_entity();
         let body = body.map(|make| {
             // deferred: Enter comes from inside the body's update, and the button reads the body
-            let submit: Rc<dyn Fn(&mut Window, &mut App)> = Rc::new(move |window: &mut Window, cx: &mut App| {
-                let me = me.clone();
-                window.defer(cx, move |window, cx| {
-                    let _ = me.update(cx, |d, cx| d.press_primary(window, cx));
+            let submit: Rc<dyn Fn(&mut Window, &mut App)> =
+                Rc::new(move |window: &mut Window, cx: &mut App| {
+                    let me = me.clone();
+                    window.defer(cx, move |window, cx| {
+                        let _ = me.update(cx, |d, cx| d.press_primary(window, cx));
+                    });
                 });
-            });
             make(submit, window, cx)
         });
         let (input, textarea) = if multiline {
             let textarea = input.map(|(initial, placeholder)| {
                 cx.new(|cx| {
-                    let mut s = TextareaState::new(window, cx).auto_grow(2, 8).soft_wrap(true).placeholder(placeholder);
+                    let mut s = TextareaState::new(window, cx)
+                        .auto_grow(2, 8)
+                        .soft_wrap(true)
+                        .placeholder(placeholder);
                     s.set_value(initial, window, cx);
                     s
                 })
@@ -447,7 +646,9 @@ fn make_view(parts: Parts, owner: Option<AnyWindowHandle>, window: &mut Window, 
         } else {
             let input = input.map(|(initial, placeholder)| {
                 cx.new(|cx| {
-                    let mut s = InputState::new(window, cx).placeholder(placeholder).masked(masked);
+                    let mut s = InputState::new(window, cx)
+                        .placeholder(placeholder)
+                        .masked(masked);
                     s.set_value(initial, window, cx);
                     s
                 })
@@ -455,29 +656,42 @@ fn make_view(parts: Parts, owner: Option<AnyWindowHandle>, window: &mut Window, 
             (input, None)
         };
         let sub = if let Some(t) = textarea.as_ref() {
-            Some(cx.subscribe_in(t, window, |this: &mut DialogView, _, ev: &InputEvent, _window, cx| {
-                // (Enter belongs to the box: it starts a new line)
-                if let InputEvent::Change = ev
-                    && this.error.take().is_some()
-                {
-                    cx.notify();
-                }
-            }))
+            Some(cx.subscribe_in(
+                t,
+                window,
+                |this: &mut DialogView, _, ev: &InputEvent, _window, cx| {
+                    // (Enter belongs to the box: it starts a new line)
+                    if let InputEvent::Change = ev
+                        && this.error.take().is_some()
+                    {
+                        cx.notify();
+                    }
+                },
+            ))
         } else {
             input.as_ref().map(|i| {
-                cx.subscribe_in(i, window, |this: &mut DialogView, _, ev: &InputEvent, window, cx| {
-                    if let InputEvent::PressEnter { .. } = ev {
-                        this.press_primary(window, cx);
-                    } else if let InputEvent::Change = ev {
-                        if this.error.take().is_some() {
-                            cx.notify();
+                cx.subscribe_in(
+                    i,
+                    window,
+                    |this: &mut DialogView, _, ev: &InputEvent, window, cx| {
+                        if let InputEvent::PressEnter { .. } = ev {
+                            this.press_primary(window, cx);
+                        } else if let InputEvent::Change = ev {
+                            if this.error.take().is_some() {
+                                cx.notify();
+                            }
                         }
-                    }
-                })
+                    },
+                )
             })
         };
-        let main = default.or_else(|| main_button(&buttons.iter().map(|b| b.kind).collect::<Vec<_>>()));
-        let keyed = if input.is_some() || textarea.is_some() || body.is_some() { None } else { main.or(Some(0)) };
+        let main =
+            default.or_else(|| main_button(&buttons.iter().map(|b| b.kind).collect::<Vec<_>>()));
+        let keyed = if input.is_some() || textarea.is_some() || body.is_some() {
+            None
+        } else {
+            main.or(Some(0))
+        };
         let snap_ix = main.or(if buttons.is_empty() { None } else { Some(0) });
         DialogView {
             title: title.into(),
@@ -542,7 +756,10 @@ pub fn current(window: &Window, cx: &App) -> Option<AnyElement> {
 }
 
 pub fn close(window: &mut Window, cx: &mut App) {
-    let Some(Some((owner, _, restore, popup))) = cx.try_global::<Host>().map(|h| h.0.clone()) else { return };
+    let Some(Some((owner, _, restore, popup))) = cx.try_global::<Host>().map(|h| h.0.clone())
+    else {
+        return;
+    };
     cx.set_global(Host(None));
     let here = window.window_handle();
     if let Some(popup) = popup {
@@ -571,7 +788,9 @@ pub fn close(window: &mut Window, cx: &mut App) {
 impl DialogView {
     /// The buttons, with the side button (if any) at the row's left end.
     fn button_row(&self, buttons: Div, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
-        let Some(side) = self.side.as_ref() else { return buttons.into_any_element() };
+        let Some(side) = self.side.as_ref() else {
+            return buttons.into_any_element();
+        };
         let tip = side.tip.clone();
         let icon = div()
             .id("dlg-side")
@@ -586,16 +805,25 @@ impl DialogView {
             .text_color(p.text)
             .hover(|s| s.opacity(0.9))
             .active(|s| s.opacity(0.8))
-            .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx))
+            .tooltip(move |window, cx| {
+                gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
+            })
             .child(Icon::new(side.icon).size(px(16.)))
             .on_click(cx.listener(|this, _, _, cx| {
-                let Some(run) = this.side.as_ref().map(|s| s.run.clone()) else { return };
+                let Some(run) = this.side.as_ref().map(|s| s.run.clone()) else {
+                    return;
+                };
                 if !run(cx) {
                     this.side = None;
                 }
                 cx.notify();
             }));
-        h_flex().items_center().child(icon).child(div().flex_1()).child(buttons).into_any_element()
+        h_flex()
+            .items_center()
+            .child(icon)
+            .child(div().flex_1())
+            .child(buttons)
+            .into_any_element()
     }
 
     fn value(&self, cx: &App) -> Option<String> {
@@ -606,11 +834,15 @@ impl DialogView {
     }
 
     fn press(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(b) = self.buttons.get(ix) else { return };
+        let Some(b) = self.buttons.get(ix) else {
+            return;
+        };
         let (run, value) = (b.run.clone(), self.value(cx));
         // (the button's work belongs to the window the dialog was asked from, also when the dialog is a window of its own)
         let r = match self.owner {
-            Some(owner) => owner.update(cx, |_, w, cx| run(value, w, cx)).unwrap_or(Ok(())),
+            Some(owner) => owner
+                .update(cx, |_, w, cx| run(value, w, cx))
+                .unwrap_or(Ok(())),
             None => run(value, window, cx),
         };
         match r {
@@ -647,7 +879,10 @@ impl DialogView {
     /// one. WHY (issue 42: "When using Shift + Delete ... pressing Enter does not confirm the action"): Enter looked for `Primary`
     /// only, and the permanent delete's "Delete" is `Danger`, so Enter did nothing there. Explorer's own question takes Enter too.
     fn press_primary(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(ix) = self.default.or_else(|| main_button(&self.buttons.iter().map(|b| b.kind).collect::<Vec<_>>())) {
+        if let Some(ix) = self
+            .default
+            .or_else(|| main_button(&self.buttons.iter().map(|b| b.kind).collect::<Vec<_>>()))
+        {
             self.press(ix, window, cx);
         }
     }
@@ -656,7 +891,14 @@ impl DialogView {
 impl DialogView {
     /// The check boxes, in a list that scrolls past ten rows.
     fn check_list(&self, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
-        let mut list = v_flex().id("dlg-checks").max_h(px(300.)).overflow_y_scroll().rounded(theme::RADIUS_SM).border_1().border_color(p.border).bg(p.content_bg);
+        let mut list = v_flex()
+            .id("dlg-checks")
+            .max_h(px(300.))
+            .overflow_y_scroll()
+            .rounded(theme::RADIUS_SM)
+            .border_1()
+            .border_color(p.border)
+            .bg(p.content_bg);
         for (i, c) in self.checks.iter().enumerate() {
             let on = c.on.get();
             let cell = c.on.clone();
@@ -666,7 +908,13 @@ impl DialogView {
                 .rounded(px(4.))
                 .border_1()
                 .border_color(if on { p.accent } else { p.border })
-                .when(on, |d| d.bg(p.accent).flex().items_center().justify_center().child(gpui_kit::component::Icon::new(gpui_kit::assets::IconName::Check).size(px(12.)).text_color(p.accent_text)));
+                .when(on, |d| {
+                    d.bg(p.accent).flex().items_center().justify_center().child(
+                        gpui_kit::component::Icon::new(gpui_kit::assets::IconName::Check)
+                            .size(px(12.))
+                            .text_color(p.accent_text),
+                    )
+                });
             list = list.child(
                 h_flex()
                     .id(("dlg-check", i))
@@ -678,8 +926,21 @@ impl DialogView {
                     .cursor_pointer()
                     .hover(|s| s.bg(p.hover))
                     .child(mark)
-                    .child(div().flex_1().min_w_0().truncate().text_sm().child(c.label.clone()))
-                    .child(div().flex_shrink_0().text_xs().text_color(p.text_secondary).child(c.note.clone()))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .text_sm()
+                            .child(c.label.clone()),
+                    )
+                    .child(
+                        div()
+                            .flex_shrink_0()
+                            .text_xs()
+                            .text_color(p.text_secondary)
+                            .child(c.note.clone()),
+                    )
                     .on_click(cx.listener(move |_, _, _, cx| {
                         cell.set(!cell.get());
                         cx.notify();
@@ -707,7 +968,9 @@ impl Render for DialogView {
             // (the default button's place, for "Snap To")
             let probe = (self.snap_ix == Some(ix)).then(|| {
                 let at = self.snap_at.clone();
-                canvas(move |b, _, _| at.set(Some(b)), |_, _, _, _| {}).absolute().size_full()
+                canvas(move |b, _, _| at.set(Some(b)), |_, _, _, _| {})
+                    .absolute()
+                    .size_full()
             });
             buttons = buttons.child(
                 div()
@@ -727,17 +990,31 @@ impl Render for DialogView {
                     .cursor_pointer()
                     .bg(bg)
                     .text_color(fg)
-                    .when(b.kind == Kind::Normal && !keyed, |d| d.border_1().border_color(p.border))
-                    .when(b.kind != Kind::Normal && !keyed, |d| d.border_2().border_color(transparent_black()))
-                    .when(b.kind == Kind::Normal, |d| d.hover(|s| s.bg(normal_hover)).active(|s| s.bg(normal_pressed)))
-                    .when(b.kind != Kind::Normal, |d| d.hover(|s| {
-                        if b.kind == Kind::Primary {
-                            p.dialog_primary_hover(s)
-                        } else {
-                            let s = s.bg(p.dialog_colored_button(bg, false));
-                            if keyed { s } else { s.border_color(p.dialog_colored_border()) }
-                        }
-                    }).active(|s| s.bg(p.dialog_colored_button(bg, true))))
+                    .when(b.kind == Kind::Normal && !keyed, |d| {
+                        d.border_1().border_color(p.border)
+                    })
+                    .when(b.kind != Kind::Normal && !keyed, |d| {
+                        d.border_2().border_color(transparent_black())
+                    })
+                    .when(b.kind == Kind::Normal, |d| {
+                        d.hover(|s| s.bg(normal_hover))
+                            .active(|s| s.bg(normal_pressed))
+                    })
+                    .when(b.kind != Kind::Normal, |d| {
+                        d.hover(|s| {
+                            if b.kind == Kind::Primary {
+                                p.dialog_primary_hover(s)
+                            } else {
+                                let s = s.bg(p.dialog_colored_button(bg, false));
+                                if keyed {
+                                    s
+                                } else {
+                                    s.border_color(p.dialog_colored_border())
+                                }
+                            }
+                        })
+                        .active(|s| s.bg(p.dialog_colored_button(bg, true)))
+                    })
                     .child(b.label.clone())
                     .on_click(cx.listener(move |this, _, window, cx| this.press(ix, window, cx))),
             );
@@ -749,17 +1026,31 @@ impl Render for DialogView {
                 cell.set(*oi);
                 cx.notify();
             });
-            let seg = segmented(format!("dlg-ch-{ci}"), &c.options, c.selected.get(), &p, move |oi, window, cx| pick(&oi, window, cx));
+            let seg = segmented(
+                format!("dlg-ch-{ci}"),
+                &c.options,
+                c.selected.get(),
+                &p,
+                move |oi, window, cx| pick(&oi, window, cx),
+            );
             choice_rows.push(
                 v_flex()
                     .gap_1()
-                    .child(div().text_xs().text_color(p.text_secondary).child(c.label.clone()))
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(p.text_secondary)
+                            .child(c.label.clone()),
+                    )
                     .child(seg),
             );
         }
         // see `anchor`; a window of its own is held by `fit_window`
         let held = !windowed && self.body.is_some();
-        let top = held.then(|| self.anchor.get()).flatten().map(|a| a.min(f32::from(window.viewport_size().height) - self.card_h.get() - 12.).max(12.));
+        let top = held.then(|| self.anchor.get()).flatten().map(|a| {
+            a.min(f32::from(window.viewport_size().height) - self.card_h.get() - 12.)
+                .max(12.)
+        });
         let measure = held.then(|| {
             let (anchor, card_h) = (self.anchor.clone(), self.card_h.clone());
             canvas(
@@ -793,13 +1084,27 @@ impl Render for DialogView {
             .when_some(top, |d, t| d.items_start().pt(px(t)))
             .track_focus(&self.focus)
             .key_context(crate::actions::DIALOG_CTX)
-            .on_action(cx.listener(|this, _: &crate::actions::DialogNext, window, cx| this.step(1, window, cx)))
-            .on_action(cx.listener(|this, _: &crate::actions::DialogPrev, window, cx| this.step(-1, window, cx)))
+            .on_action(
+                cx.listener(|this, _: &crate::actions::DialogNext, window, cx| {
+                    this.step(1, window, cx)
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &crate::actions::DialogPrev, window, cx| {
+                    this.step(-1, window, cx)
+                }),
+            )
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
                 // (the text box keeps its own keys while it has the keyboard, and so do a body's fields)
-                let in_box = this.input.as_ref().is_some_and(|i| i.read(cx).focus_handle(cx).is_focused(window))
-                    || this.textarea.as_ref().is_some_and(|t| t.read(cx).focus_handle(cx).is_focused(window))
+                let in_box = this
+                    .input
+                    .as_ref()
+                    .is_some_and(|i| i.read(cx).focus_handle(cx).is_focused(window))
+                    || this
+                        .textarea
+                        .as_ref()
+                        .is_some_and(|t| t.read(cx).focus_handle(cx).is_focused(window))
                     || this.body.as_ref().is_some_and(|b| (b.has_keys)(window, cx));
                 match ev.keystroke.key.as_str() {
                     "escape" => {
@@ -832,50 +1137,134 @@ impl Render for DialogView {
                     .w(px(if self.rich.is_some() { RICH_W } else { PLAIN_W }))
                     // in a small window the body scrolls and the buttons stay in sight
                     .when(held, |d| d.max_h(window.viewport_size().height - px(24.)))
-                    .when(!windowed, |d| d.rounded(theme::RADIUS).bg(p.card_bg).border_1().border_color(p.border).shadow_lg())
+                    .when(!windowed, |d| {
+                        d.rounded(theme::RADIUS)
+                            .bg(p.card_bg)
+                            .border_1()
+                            .border_color(p.border)
+                            .shadow_lg()
+                    })
                     // a window of its own: the glass is its surface, with the popups' wash over it, and it is as tall as this card
                     .when(windowed, |d| {
-                        let fill = self.glass.as_ref().map(|g| crate::glass_watch::panel_fill(p.dark, g.fallback())).unwrap_or(p.card_bg);
+                        let fill = self
+                            .glass
+                            .as_ref()
+                            .map(|g| crate::glass_watch::panel_fill(p.dark, g.fallback()))
+                            .unwrap_or(p.card_bg);
                         let fit = move |b: Bounds<Pixels>, window: &mut Window, cx: &mut App| {
                             if fit_window(b, keep_top && settled.get().is_some(), window, cx) {
                                 settled.set(Some(0.));
                             }
                         };
-                        d.bg(fill).child(canvas(fit, |_, _, _, _| {}).absolute().size_full())
+                        d.bg(fill)
+                            .child(canvas(fit, |_, _, _, _| {}).absolute().size_full())
                     })
                     .children(measure)
                     .overflow_hidden()
                     .text_color(p.text)
-                    .children(self.rich.as_ref().map(|r| rich_body(&self.title, self.message.clone(), r, &p)))
-                    .when(self.rich.is_none(), |d| d.child(
-                        v_flex()
-                            .id("dlg-content")
-                            .when(held, |d| d.min_h_0().overflow_y_scroll())
-                            .p_6()
-                            .gap_3()
-                            .child(div().text_lg().font_weight(FontWeight::SEMIBOLD).child(self.title.clone()))
-                            .children(self.message.clone().map(|m| div().text_sm().text_color(p.text_secondary).child(m)))
-                            .children(self.input.as_ref().map(|i| text_box(i, self.masked, None, if self.error.is_some() { p.danger } else { p.accent }, &p)))
-                            .children(self.textarea.as_ref().map(|t| textarea_box(t, if self.error.is_some() { p.danger } else { p.accent }, &p)))
-                            .children(self.body.as_ref().map(|b| b.view.clone()))
-                            .children(self.error.clone().map(|e| div().text_xs().text_color(p.danger).child(e)))
-                            .children(choice_rows)
-                            .when(!self.checks.is_empty(), |d| d.child(self.check_list(&p, cx))),
-                    ))
-                    .child(div().flex_shrink_0().px_6().py_4().bg(p.hover).border_t_1().border_color(p.divider).child(self.button_row(buttons, &p, cx)))
-                    .with_animation("dialog-in", Animation::new(std::time::Duration::from_millis(160)).with_easing(ease_out_quint()), move |el, t| {
-                        if windowed { el.opacity(t) } else { el.opacity(t).mt(px(10. * (1. - t))) }
-                    }),
+                    .children(
+                        self.rich
+                            .as_ref()
+                            .map(|r| rich_body(&self.title, self.message.clone(), r, &p)),
+                    )
+                    .when(self.rich.is_none(), |d| {
+                        d.child(
+                            v_flex()
+                                .id("dlg-content")
+                                .when(held, |d| d.min_h_0().overflow_y_scroll())
+                                .p_6()
+                                .gap_3()
+                                .child(
+                                    div()
+                                        .text_lg()
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .child(self.title.clone()),
+                                )
+                                .children(
+                                    self.message.clone().map(|m| {
+                                        div().text_sm().text_color(p.text_secondary).child(m)
+                                    }),
+                                )
+                                .children(self.input.as_ref().map(|i| {
+                                    text_box(
+                                        i,
+                                        self.masked,
+                                        None,
+                                        if self.error.is_some() {
+                                            p.danger
+                                        } else {
+                                            p.accent
+                                        },
+                                        &p,
+                                    )
+                                }))
+                                .children(self.textarea.as_ref().map(|t| {
+                                    textarea_box(
+                                        t,
+                                        if self.error.is_some() {
+                                            p.danger
+                                        } else {
+                                            p.accent
+                                        },
+                                        &p,
+                                    )
+                                }))
+                                .children(self.body.as_ref().map(|b| b.view.clone()))
+                                .children(
+                                    self.error
+                                        .clone()
+                                        .map(|e| div().text_xs().text_color(p.danger).child(e)),
+                                )
+                                .children(choice_rows)
+                                .when(!self.checks.is_empty(), |d| {
+                                    d.child(self.check_list(&p, cx))
+                                }),
+                        )
+                    })
+                    .child(
+                        div()
+                            .flex_shrink_0()
+                            .px_6()
+                            .py_4()
+                            .bg(p.hover)
+                            .border_t_1()
+                            .border_color(p.divider)
+                            .child(self.button_row(buttons, &p, cx)),
+                    )
+                    .with_animation(
+                        "dialog-in",
+                        Animation::new(std::time::Duration::from_millis(160))
+                            .with_easing(ease_out_quint()),
+                        move |el, t| {
+                            if windowed {
+                                el.opacity(t)
+                            } else {
+                                el.opacity(t).mt(px(10. * (1. - t)))
+                            }
+                        },
+                    ),
             )
     }
 }
 
 /// A segmented control (a dialog's [`Choice`]): the chosen option is raised, a click gives `pick` its index.
-pub(crate) fn segmented(id: impl Into<SharedString>, options: &[SharedString], selected: usize, p: &Palette, pick: impl Fn(usize, &mut Window, &mut App) + 'static) -> Div {
+pub(crate) fn segmented(
+    id: impl Into<SharedString>,
+    options: &[SharedString],
+    selected: usize,
+    p: &Palette,
+    pick: impl Fn(usize, &mut Window, &mut App) + 'static,
+) -> Div {
     let id: SharedString = id.into();
     let pick = Rc::new(pick);
     let (hover, pressed) = (p.dialog_button_hover(), p.dialog_button_pressed());
-    let mut seg = h_flex().p(px(2.)).gap(px(2.)).rounded(theme::RADIUS_SM).bg(p.content_bg).border_1().border_color(p.border);
+    let mut seg = h_flex()
+        .p(px(2.))
+        .gap(px(2.))
+        .rounded(theme::RADIUS_SM)
+        .bg(p.content_bg)
+        .border_1()
+        .border_color(p.border);
     for (oi, o) in options.iter().enumerate() {
         let on = oi == selected;
         let pick = pick.clone();
@@ -890,9 +1279,19 @@ pub(crate) fn segmented(id: impl Into<SharedString>, options: &[SharedString], s
                 .rounded(px(4.))
                 .text_sm()
                 .cursor_pointer()
-                .border_1().border_color(transparent_black())
-                .when(on, |d| d.bg(p.card_bg).shadow_sm().font_weight(FontWeight::MEDIUM).hover(|s| s.border_color(p.text)))
-                .when(!on, |d| d.text_color(p.text_secondary).hover(|s| s.bg(hover)).active(|s| s.bg(pressed)))
+                .border_1()
+                .border_color(transparent_black())
+                .when(on, |d| {
+                    d.bg(p.card_bg)
+                        .shadow_sm()
+                        .font_weight(FontWeight::MEDIUM)
+                        .hover(|s| s.border_color(p.text))
+                })
+                .when(!on, |d| {
+                    d.text_color(p.text_secondary)
+                        .hover(|s| s.bg(hover))
+                        .active(|s| s.bg(pressed))
+                })
                 .child(o.clone())
                 .on_click(move |_, window, cx| pick(oi, window, cx)),
         );
@@ -901,7 +1300,12 @@ pub(crate) fn segmented(id: impl Into<SharedString>, options: &[SharedString], s
 }
 
 /// The colour of the big symbol: Windows' warning amber.
-const LOCK_AMBER: Hsla = Hsla { h: 38. / 360., s: 0.95, l: 0.52, a: 1. };
+const LOCK_AMBER: Hsla = Hsla {
+    h: 38. / 360.,
+    s: 0.95,
+    l: 0.52,
+    a: 1.,
+};
 
 /// A dialog in a window of its own: the window is made as tall as the dialog, keeping its middle where it was (or its top, with
 /// `keep_top`), after this paint. Whether the window had the dialog's height already.
@@ -909,13 +1313,20 @@ fn fit_window(card: Bounds<Pixels>, keep_top: bool, window: &mut Window, cx: &mu
     let hwnd = crate::look::window::hwnd_of(window);
     let k = window.scale_factor();
     let want = (f32::from(card.size.height) * k).round() as i32;
-    let Some((r, _)) = rf_win::window::rect(hwnd) else { return false };
+    let Some((r, _)) = rf_win::window::rect(hwnd) else {
+        return false;
+    };
     let have = r[3] - r[1];
     if want > 0 && (want - have).abs() > 1 {
-        let top = if keep_top { r[1] } else { r[1] + (have - want) / 2 };
+        let top = if keep_top {
+            r[1]
+        } else {
+            r[1] + (have - want) / 2
+        };
         // from a task, as `toggle_compact` does: GPUI drops a new size that comes while the app is borrowed, as it still is in a
         // deferred call
-        cx.spawn(async move |_| rf_win::window::place_quietly(hwnd, [r[0], top, r[2], top + want])).detach();
+        cx.spawn(async move |_| rf_win::window::place_quietly(hwnd, [r[0], top, r[2], top + want]))
+            .detach();
         return false;
     }
     true
@@ -923,7 +1334,13 @@ fn fit_window(card: Bounds<Pixels>, keep_top: bool, window: &mut Window, cx: &mu
 
 /// A text box as dialogs draw it, with `suffix` at its end. A masked one has the eye button and can't be copied or cut while
 /// hidden (issue 204).
-pub(crate) fn text_box(i: &Entity<InputState>, masked: bool, suffix: Option<AnyElement>, border: Hsla, p: &Palette) -> Div {
+pub(crate) fn text_box(
+    i: &Entity<InputState>,
+    masked: bool,
+    suffix: Option<AnyElement>,
+    border: Hsla,
+    p: &Palette,
+) -> Div {
     let hidden = |i: &Entity<InputState>, cx: &App| i.read(cx).presentation().is_masked();
     let (ic, ix) = (i.clone(), i.clone());
     div()
@@ -947,7 +1364,12 @@ pub(crate) fn text_box(i: &Entity<InputState>, masked: bool, suffix: Option<AnyE
         .bg(p.content_bg)
         .border_1()
         .border_color(border)
-        .child(crate::text_menu::input(i).appearance(false).when(masked, |d| d.mask_toggle()).when_some(suffix, |d, s| d.suffix(s)))
+        .child(
+            crate::text_menu::input(i)
+                .appearance(false)
+                .when(masked, |d| d.mask_toggle())
+                .when_some(suffix, |d, s| d.suffix(s)),
+        )
 }
 
 /// A multiline text box as dialogs draw it (a list of addresses, one per line): it grows with its lines up to a limit.
@@ -964,7 +1386,12 @@ pub(crate) fn textarea_box(i: &Entity<TextareaState>, border: Hsla, p: &Palette)
 
 /// The top of a [`Rich`] dialog: the big symbol in a tinted square on the left; the title, the item, the message and the list on
 /// the right.
-fn rich_body(title: &SharedString, message: Option<SharedString>, r: &Rich, p: &Palette) -> impl IntoElement {
+fn rich_body(
+    title: &SharedString,
+    message: Option<SharedString>,
+    r: &Rich,
+    p: &Palette,
+) -> impl IntoElement {
     let (icon, name, place) = r.item.clone();
     h_flex()
         .p_6()
@@ -978,7 +1405,10 @@ fn rich_body(title: &SharedString, message: Option<SharedString>, r: &Rich, p: &
                 .items_center()
                 .justify_center()
                 .rounded(px(16.))
-                .bg(Hsla { a: 0.14, ..LOCK_AMBER })
+                .bg(Hsla {
+                    a: 0.14,
+                    ..LOCK_AMBER
+                })
                 .child(Icon::new(r.symbol).size(px(34.)).text_color(LOCK_AMBER)),
         )
         .child(
@@ -986,7 +1416,12 @@ fn rich_body(title: &SharedString, message: Option<SharedString>, r: &Rich, p: &
                 .flex_1()
                 .min_w_0()
                 .gap_3()
-                .child(div().text_lg().font_weight(FontWeight::SEMIBOLD).child(title.clone()))
+                .child(
+                    div()
+                        .text_lg()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(title.clone()),
+                )
                 .child(
                     h_flex()
                         .gap_3()
@@ -995,29 +1430,82 @@ fn rich_body(title: &SharedString, message: Option<SharedString>, r: &Rich, p: &
                         .py_2()
                         .rounded(theme::RADIUS_SM)
                         .bg(p.hover)
-                        .child(Icon::new(icon).size(px(28.)).flex_shrink_0().text_color(p.accent))
+                        .child(
+                            Icon::new(icon)
+                                .size(px(28.))
+                                .flex_shrink_0()
+                                .text_color(p.accent),
+                        )
                         .child(
                             v_flex()
                                 .min_w_0()
-                                .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).text_ellipsis().overflow_hidden().whitespace_nowrap().child(name))
-                                .children(place.map(|pl| div().text_xs().text_color(p.text_secondary).text_ellipsis().overflow_hidden().whitespace_nowrap().child(pl))),
+                                .child(
+                                    div()
+                                        .text_sm()
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .text_ellipsis()
+                                        .overflow_hidden()
+                                        .whitespace_nowrap()
+                                        .child(name),
+                                )
+                                .children(place.map(|pl| {
+                                    div()
+                                        .text_xs()
+                                        .text_color(p.text_secondary)
+                                        .text_ellipsis()
+                                        .overflow_hidden()
+                                        .whitespace_nowrap()
+                                        .child(pl)
+                                })),
                         ),
                 )
                 .children(message.map(|m| div().text_sm().text_color(p.text_secondary).child(m)))
                 .children(r.list.clone().map(|(heading, rows)| {
                     v_flex()
                         .gap_1()
-                        .child(div().text_xs().font_weight(FontWeight::SEMIBOLD).text_color(p.text_secondary).child(heading))
+                        .child(
+                            div()
+                                .text_xs()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(p.text_secondary)
+                                .child(heading),
+                        )
                         // (a list that scrolls past ten rows: a long one pushed the buttons off the screen, Discord 2026-12-14)
-                        .child(v_flex().id("dlg-rich-list").max_h(px(300.)).overflow_y_scroll().children(rows.into_iter().map(|(ic, text, end)| {
-                            h_flex()
-                                .gap_2()
-                                .items_center()
-                                .py_1()
-                                .child(Icon::new(ic).size(px(16.)).flex_shrink_0().text_color(p.text_secondary))
-                                .child(div().flex_1().min_w_0().text_sm().text_ellipsis().overflow_hidden().whitespace_nowrap().child(text))
-                                .child(div().flex_shrink_0().text_xs().text_color(p.text_tertiary).child(end))
-                        })))
+                        .child(
+                            v_flex()
+                                .id("dlg-rich-list")
+                                .max_h(px(300.))
+                                .overflow_y_scroll()
+                                .children(rows.into_iter().map(|(ic, text, end)| {
+                                    h_flex()
+                                        .gap_2()
+                                        .items_center()
+                                        .py_1()
+                                        .child(
+                                            Icon::new(ic)
+                                                .size(px(16.))
+                                                .flex_shrink_0()
+                                                .text_color(p.text_secondary),
+                                        )
+                                        .child(
+                                            div()
+                                                .flex_1()
+                                                .min_w_0()
+                                                .text_sm()
+                                                .text_ellipsis()
+                                                .overflow_hidden()
+                                                .whitespace_nowrap()
+                                                .child(text),
+                                        )
+                                        .child(
+                                            div()
+                                                .flex_shrink_0()
+                                                .text_xs()
+                                                .text_color(p.text_tertiary)
+                                                .child(end),
+                                        )
+                                })),
+                        )
                 })),
         )
 }
@@ -1033,7 +1521,10 @@ fn next_button(from: Option<usize>, step: isize, n: usize) -> usize {
 
 /// Which button Enter presses: the first `Primary`, else the first `Danger`, else none.
 fn main_button(kinds: &[Kind]) -> Option<usize> {
-    kinds.iter().position(|k| *k == Kind::Primary).or_else(|| kinds.iter().position(|k| *k == Kind::Danger))
+    kinds
+        .iter()
+        .position(|k| *k == Kind::Primary)
+        .or_else(|| kinds.iter().position(|k| *k == Kind::Danger))
 }
 
 #[cfg(test)]
@@ -1043,15 +1534,33 @@ mod main_button_tests {
     #[test]
     fn the_keyboard_goes_round_the_buttons() {
         use super::next_button;
-        assert_eq!((next_button(Some(0), 1, 2), next_button(Some(1), 1, 2)), (1, 0));
-        assert_eq!((next_button(Some(0), -1, 2), next_button(None, 1, 3), next_button(None, -1, 3)), (1, 0, 2));
+        assert_eq!(
+            (next_button(Some(0), 1, 2), next_button(Some(1), 1, 2)),
+            (1, 0)
+        );
+        assert_eq!(
+            (
+                next_button(Some(0), -1, 2),
+                next_button(None, 1, 3),
+                next_button(None, -1, 3)
+            ),
+            (1, 0, 2)
+        );
     }
 
     #[test]
     fn enter_presses_the_primary_button_else_the_danger_one() {
         assert_eq!(main_button(&[Kind::Normal, Kind::Primary]), Some(1));
-        assert_eq!(main_button(&[Kind::Danger, Kind::Normal]), Some(0), "a permanent delete: Enter confirms it (issue 42)");
-        assert_eq!(main_button(&[Kind::Danger, Kind::Primary]), Some(1), "a primary button wins over a danger one");
+        assert_eq!(
+            main_button(&[Kind::Danger, Kind::Normal]),
+            Some(0),
+            "a permanent delete: Enter confirms it (issue 42)"
+        );
+        assert_eq!(
+            main_button(&[Kind::Danger, Kind::Primary]),
+            Some(1),
+            "a primary button wins over a danger one"
+        );
         assert_eq!(main_button(&[Kind::Normal]), None);
     }
 }

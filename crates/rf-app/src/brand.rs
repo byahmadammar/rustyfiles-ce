@@ -32,15 +32,25 @@ pub fn wordmark_aspect() -> f32 {
 fn view_box(svg: &str) -> Option<(f32, f32)> {
     let start = svg.find("viewBox=\"")? + 9;
     let end = start + svg[start..].find('"')?;
-    let v: Vec<f32> = svg[start..end].split_whitespace().filter_map(|s| s.parse().ok()).collect();
+    let v: Vec<f32> = svg[start..end]
+        .split_whitespace()
+        .filter_map(|s| s.parse().ok())
+        .collect();
     (v.len() == 4).then(|| (v[2], v[3]))
 }
 
 /// The wordmark as an `<svg>` element to put inside another SVG, `height` tall with its top left at (`x`, `y`), "rusty" in `ink`.
 pub fn wordmark_nested(x: f32, y: f32, height: f32, ink: &str) -> String {
-    let body = WORDMARK.find("<svg").map(|i| &WORDMARK[i..]).unwrap_or(WORDMARK);
+    let body = WORDMARK
+        .find("<svg")
+        .map(|i| &WORDMARK[i..])
+        .unwrap_or(WORDMARK);
     let width = height * wordmark_aspect();
-    let body = body.replacen("<svg ", &format!("<svg x=\"{x}\" y=\"{y}\" width=\"{width}\" height=\"{height}\" "), 1);
+    let body = body.replacen(
+        "<svg ",
+        &format!("<svg x=\"{x}\" y=\"{y}\" width=\"{width}\" height=\"{height}\" "),
+        1,
+    );
     body.replace(WORDMARK_INK, ink)
 }
 
@@ -51,7 +61,11 @@ fn render_svg_image(svg: &str, height_px: u32) -> Option<Arc<RenderImage>> {
     let scale = height_px.max(1) as f32 / size.height();
     let width = (size.width() * scale).ceil() as u32;
     let mut pix = tiny_skia::Pixmap::new(width.max(1), height_px.max(1))?;
-    resvg::render(&tree, tiny_skia::Transform::from_scale(scale, scale), &mut pix.as_mut());
+    resvg::render(
+        &tree,
+        tiny_skia::Transform::from_scale(scale, scale),
+        &mut pix.as_mut(),
+    );
     let mut data = pix.take();
     for px in data.chunks_exact_mut(4) {
         // premultiplied RGBA -> straight BGRA
@@ -82,11 +96,16 @@ pub fn small_logo_image(height_px: u32) -> Option<Arc<RenderImage>> {
 mod tests {
     #[test]
     fn the_wordmark_is_whole_and_draws() {
-        assert!(super::WORDMARK.contains(super::WORDMARK_INK), "the ink the app swaps is in the file");
+        assert!(
+            super::WORDMARK.contains(super::WORDMARK_INK),
+            "the ink the app swaps is in the file"
+        );
         let a = super::wordmark_aspect();
         assert!((3.0..4.5).contains(&a), "{a}");
         let nested = super::wordmark_nested(10.0, 20.0, 50.0, "#000000");
-        assert!(nested.starts_with("<svg x=\"10\" y=\"20\"") && !nested.contains(super::WORDMARK_INK));
+        assert!(
+            nested.starts_with("<svg x=\"10\" y=\"20\"") && !nested.contains(super::WORDMARK_INK)
+        );
         let img = super::wordmark_image(40, "#000000").expect("drawn");
         let size = img.size(0);
         assert_eq!(size.height.0, 40);

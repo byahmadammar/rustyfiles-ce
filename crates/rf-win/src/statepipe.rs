@@ -12,14 +12,17 @@
 use std::time::Duration;
 
 use windows::Win32::Foundation::{CloseHandle, HANDLE, HLOCAL, LocalFree};
-use windows::Win32::Security::Authorization::{ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1};
+use windows::Win32::Security::Authorization::{
+    ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
+};
 use windows::Win32::Security::{PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES};
 use windows::Win32::Storage::FileSystem::{
-    CreateFileW, FILE_FLAG_FIRST_PIPE_INSTANCE, FILE_FLAGS_AND_ATTRIBUTES, FILE_GENERIC_READ, FILE_SHARE_NONE, OPEN_EXISTING, PIPE_ACCESS_OUTBOUND, ReadFile, WriteFile,
+    CreateFileW, FILE_FLAG_FIRST_PIPE_INSTANCE, FILE_FLAGS_AND_ATTRIBUTES, FILE_GENERIC_READ,
+    FILE_SHARE_NONE, OPEN_EXISTING, PIPE_ACCESS_OUTBOUND, ReadFile, WriteFile,
 };
 use windows::Win32::System::Pipes::{
-    ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE, PIPE_UNLIMITED_INSTANCES, PIPE_WAIT, PeekNamedPipe,
-    WaitNamedPipeW,
+    ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, PIPE_REJECT_REMOTE_CLIENTS,
+    PIPE_TYPE_BYTE, PIPE_UNLIMITED_INSTANCES, PIPE_WAIT, PeekNamedPipe, WaitNamedPipeW,
 };
 use windows::core::PCWSTR;
 
@@ -29,7 +32,8 @@ use crate::wide::wide;
 /// Portable A, and Portable B never collide.
 pub fn pipe_name() -> String {
     let user = std::env::var("USERNAME").unwrap_or_default().to_lowercase();
-    let dir = std::env::var_os("RUSTYFILES_CONFIG_DIR").or_else(|| crate::portable::data_dir().map(|d| d.into_os_string()));
+    let dir = std::env::var_os("RUSTYFILES_CONFIG_DIR")
+        .or_else(|| crate::portable::data_dir().map(|d| d.into_os_string()));
     let suffix = match dir {
         Some(dir) => {
             use std::hash::{Hash, Hasher};
@@ -39,7 +43,10 @@ pub fn pipe_name() -> String {
         }
         None => String::new(),
     };
-    format!(r"\\.\pipe\rustyfiles-ce-state-{user}-{}{suffix}", crate::single_instance::session_id())
+    format!(
+        r"\\.\pipe\rustyfiles-ce-state-{user}-{}{suffix}",
+        crate::single_instance::session_id()
+    )
 }
 
 /// The security descriptor: full access for the user (by SID), SYSTEM and administrators; nobody else.
@@ -55,10 +62,21 @@ pub fn serve(answer: impl Fn() -> String + Send + 'static) -> bool {
 
 /// [`serve`] under another name (the tests use one of their own: the user's rustyfiles may be serving the real one).
 fn serve_at(name: String, answer: impl Fn() -> String + Send + 'static) -> bool {
-    let Some(sid) = crate::dock::startuser::current_sid() else { return false };
+    let Some(sid) = crate::dock::startuser::current_sid() else {
+        return false;
+    };
     let mut sd = PSECURITY_DESCRIPTOR::default();
     let text = wide(sddl(&sid));
-    if unsafe { ConvertStringSecurityDescriptorToSecurityDescriptorW(PCWSTR(text.as_ptr()), SDDL_REVISION_1, &mut sd, None) }.is_err() {
+    if unsafe {
+        ConvertStringSecurityDescriptorToSecurityDescriptorW(
+            PCWSTR(text.as_ptr()),
+            SDDL_REVISION_1,
+            &mut sd,
+            None,
+        )
+    }
+    .is_err()
+    {
         return false;
     }
     let sd_addr = sd.0 as usize;
@@ -68,7 +86,11 @@ fn serve_at(name: String, answer: impl Fn() -> String + Send + 'static) -> bool 
             let w = wide(&name);
             let mut first = true;
             loop {
-                let attrs = SECURITY_ATTRIBUTES { nLength: size_of::<SECURITY_ATTRIBUTES>() as u32, lpSecurityDescriptor: sd_addr as *mut _, bInheritHandle: false.into() };
+                let attrs = SECURITY_ATTRIBUTES {
+                    nLength: size_of::<SECURITY_ATTRIBUTES>() as u32,
+                    lpSecurityDescriptor: sd_addr as *mut _,
+                    bInheritHandle: false.into(),
+                };
                 let access = if first {
                     first = false;
                     PIPE_ACCESS_OUTBOUND | FILE_FLAG_FIRST_PIPE_INSTANCE
@@ -91,11 +113,14 @@ fn serve_at(name: String, answer: impl Fn() -> String + Send + 'static) -> bool 
                     log::warn!("state pipe: could not be made");
                     break;
                 }
-                let connected = unsafe { ConnectNamedPipe(pipe, None) }.is_ok() || unsafe { windows::Win32::Foundation::GetLastError() } == windows::Win32::Foundation::ERROR_PIPE_CONNECTED;
+                let connected = unsafe { ConnectNamedPipe(pipe, None) }.is_ok()
+                    || unsafe { windows::Win32::Foundation::GetLastError() }
+                        == windows::Win32::Foundation::ERROR_PIPE_CONNECTED;
                 if connected {
                     let text = answer();
                     let mut wrote = 0u32;
-                    let _ = unsafe { WriteFile(pipe, Some(text.as_bytes()), Some(&mut wrote), None) };
+                    let _ =
+                        unsafe { WriteFile(pipe, Some(text.as_bytes()), Some(&mut wrote), None) };
                     let _ = unsafe { windows::Win32::Storage::FileSystem::FlushFileBuffers(pipe) };
                     let _ = unsafe { DisconnectNamedPipe(pipe) };
                 }
@@ -125,8 +150,20 @@ pub fn ask(wait: Duration) -> Option<String> {
 fn ask_at(name: &str, wait: Duration, read_limit: Duration) -> Option<String> {
     let w = wide(name);
     unsafe {
-        let _ = WaitNamedPipeW(PCWSTR(w.as_ptr()), wait.as_millis().min(u32::MAX as u128) as u32);
-        let h: HANDLE = CreateFileW(PCWSTR(w.as_ptr()), FILE_GENERIC_READ.0, FILE_SHARE_NONE, None, OPEN_EXISTING, FILE_FLAGS_AND_ATTRIBUTES(0), None).ok()?;
+        let _ = WaitNamedPipeW(
+            PCWSTR(w.as_ptr()),
+            wait.as_millis().min(u32::MAX as u128) as u32,
+        );
+        let h: HANDLE = CreateFileW(
+            PCWSTR(w.as_ptr()),
+            FILE_GENERIC_READ.0,
+            FILE_SHARE_NONE,
+            None,
+            OPEN_EXISTING,
+            FILE_FLAGS_AND_ATTRIBUTES(0),
+            None,
+        )
+        .ok()?;
         let until = std::time::Instant::now() + read_limit;
         let mut out = Vec::new();
         let mut buf = vec![0u8; 64 * 1024];
@@ -165,12 +202,18 @@ mod tests {
 
     #[test]
     fn the_descriptor_names_only_the_user_system_and_admins() {
-        assert_eq!(sddl("S-1-5-21-1-2-3-1001"), "D:P(A;;GA;;;S-1-5-21-1-2-3-1001)(A;;GA;;;SY)(A;;GA;;;BA)");
+        assert_eq!(
+            sddl("S-1-5-21-1-2-3-1001"),
+            "D:P(A;;GA;;;S-1-5-21-1-2-3-1001)(A;;GA;;;SY)(A;;GA;;;BA)"
+        );
     }
 
     /// A pipe of the test's own: under the real name it would meet the user's rustyfiles if that is running with the state API on.
     fn test_pipe(what: &str) -> String {
-        format!(r"\\.\pipe\rustyfiles-state-test-{what}-{}", std::process::id())
+        format!(
+            r"\\.\pipe\rustyfiles-state-test-{what}-{}",
+            std::process::id()
+        )
     }
 
     #[test]
@@ -204,7 +247,16 @@ mod tests {
         let name = test_pipe("silent");
         let w = wide(&name);
         let pipe = unsafe {
-            CreateNamedPipeW(PCWSTR(w.as_ptr()), PIPE_ACCESS_OUTBOUND, PIPE_TYPE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS, 1, 1 << 16, 0, 0, None)
+            CreateNamedPipeW(
+                PCWSTR(w.as_ptr()),
+                PIPE_ACCESS_OUTBOUND,
+                PIPE_TYPE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS,
+                1,
+                1 << 16,
+                0,
+                0,
+                None,
+            )
         };
         assert!(!pipe.is_invalid());
         let h = pipe.0 as isize;
@@ -212,7 +264,10 @@ mod tests {
             let _ = unsafe { ConnectNamedPipe(HANDLE(h as *mut _), None) };
         });
         let t = std::time::Instant::now();
-        assert_eq!(ask_at(&name, Duration::from_secs(2), Duration::from_millis(300)), None);
+        assert_eq!(
+            ask_at(&name, Duration::from_secs(2), Duration::from_millis(300)),
+            None
+        );
         assert!(t.elapsed() < Duration::from_secs(5), "{:?}", t.elapsed());
         server.join().unwrap();
         let _ = unsafe { CloseHandle(pipe) };

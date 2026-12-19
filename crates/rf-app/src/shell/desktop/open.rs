@@ -41,7 +41,10 @@ pub fn pipe_message(loc: &Location) -> Option<String> {
         Location::Path(p) => Some(p.to_string_lossy().into_owned()),
         Location::Home => Some(rf_core::history::HOME_SHELL_PARSING.to_owned()),
         Location::RecycleBin => Some("shell:RecycleBinFolder".to_string()),
-        Location::Shell { parsing, name } => Some(format!("{}{parsing}\t{name}", crate::workspace::SHELL_PREFIX)),
+        Location::Shell { parsing, name } => Some(format!(
+            "{}{parsing}\t{name}",
+            crate::workspace::SHELL_PREFIX
+        )),
         _ => None,
     }
 }
@@ -59,7 +62,12 @@ pub enum Delivery {
 
 /// Hands a place over: the pipe first (when there is a line for it and pipes are allowed), the command line otherwise. The two ways
 /// are parameters so that the order is tested without a process or a pipe.
-pub fn deliver(message: Option<&str>, pipe_allowed: bool, send: impl FnOnce(&str) -> bool, start: impl FnOnce() -> std::io::Result<()>) -> Delivery {
+pub fn deliver(
+    message: Option<&str>,
+    pipe_allowed: bool,
+    send: impl FnOnce(&str) -> bool,
+    start: impl FnOnce() -> std::io::Result<()>,
+) -> Delivery {
     if pipe_allowed && message.is_some_and(send) {
         return Delivery::Pipe;
     }
@@ -88,7 +96,9 @@ pub(crate) fn tracing() -> bool {
 /// happened.
 pub(crate) fn mark(what: &str) {
     if tracing() {
-        let ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis());
+        let ms = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_millis());
         log::warn!("open-trace: {what} (wall clock {ms} ms)");
     }
 }
@@ -104,7 +114,9 @@ pub fn open_location(parsing_name: Option<&str>, loc: Location, cx: &mut App) {
         crate::open_main_window(Some(loc), None, None, cx);
         return;
     }
-    let Some(arg) = launch_arg(parsing_name, &loc) else { return };
+    let Some(arg) = launch_arg(parsing_name, &loc) else {
+        return;
+    };
     let message = pipe_message(&loc);
     mark("host: the double click is being handled");
     let asked = Instant::now();
@@ -137,25 +149,64 @@ mod tests {
 
     #[test]
     fn a_folder_is_handed_over_by_its_path_and_a_shell_place_by_its_name() {
-        assert_eq!(launch_arg(None, &Location::Path(PathBuf::from(r"C:\Users\x\Desktop\Sub"))).as_deref(), Some(r"C:\Users\x\Desktop\Sub"));
-        assert_eq!(launch_arg(Some("shell:RecycleBinFolder"), &Location::RecycleBin).as_deref(), Some("shell:RecycleBinFolder"));
-        assert_eq!(launch_arg(None, &Location::RecycleBin), None, "a place with no name to hand over is not guessed");
+        assert_eq!(
+            launch_arg(
+                None,
+                &Location::Path(PathBuf::from(r"C:\Users\x\Desktop\Sub"))
+            )
+            .as_deref(),
+            Some(r"C:\Users\x\Desktop\Sub")
+        );
+        assert_eq!(
+            launch_arg(Some("shell:RecycleBinFolder"), &Location::RecycleBin).as_deref(),
+            Some("shell:RecycleBinFolder")
+        );
+        assert_eq!(
+            launch_arg(None, &Location::RecycleBin),
+            None,
+            "a place with no name to hand over is not guessed"
+        );
     }
 
     #[test]
     fn the_pipe_gets_the_line_a_second_launch_would_have_sent() {
-        assert_eq!(pipe_message(&Location::Path(PathBuf::from(r"C:\Users\x"))).as_deref(), Some(r"C:\Users\x"));
-        assert_eq!(pipe_message(&Location::Home).as_deref(), Some(rf_core::history::HOME_SHELL_PARSING));
-        assert_eq!(crate::workspace::parse_launch(&pipe_message(&Location::this_pc()).unwrap()).0, Location::this_pc());
-        assert_eq!(pipe_message(&Location::RecycleBin).as_deref(), Some("shell:RecycleBinFolder"));
-        let shell = Location::Shell { parsing: "::{F02C1A0D-BE21-4350-88B0-7367FC96EF3C}".into(), name: "Ağ".into() };
+        assert_eq!(
+            pipe_message(&Location::Path(PathBuf::from(r"C:\Users\x"))).as_deref(),
+            Some(r"C:\Users\x")
+        );
+        assert_eq!(
+            pipe_message(&Location::Home).as_deref(),
+            Some(rf_core::history::HOME_SHELL_PARSING)
+        );
+        assert_eq!(
+            crate::workspace::parse_launch(&pipe_message(&Location::this_pc()).unwrap()).0,
+            Location::this_pc()
+        );
+        assert_eq!(
+            pipe_message(&Location::RecycleBin).as_deref(),
+            Some("shell:RecycleBinFolder")
+        );
+        let shell = Location::Shell {
+            parsing: "::{F02C1A0D-BE21-4350-88B0-7367FC96EF3C}".into(),
+            name: "Ağ".into(),
+        };
         let m = pipe_message(&shell).unwrap();
         // what the running window reads back is the same place
         let (loc, sel) = crate::workspace::parse_launch(&m);
         assert_eq!((loc, sel), (shell, None));
-        assert_eq!(crate::workspace::parse_launch(&pipe_message(&Location::Home).unwrap()).0, Location::Home);
-        assert_eq!(crate::workspace::parse_launch(&pipe_message(&Location::RecycleBin).unwrap()).0, Location::RecycleBin);
-        assert_eq!(pipe_message(&Location::Settings), None, "a place with no word on the pipe goes by the command line");
+        assert_eq!(
+            crate::workspace::parse_launch(&pipe_message(&Location::Home).unwrap()).0,
+            Location::Home
+        );
+        assert_eq!(
+            crate::workspace::parse_launch(&pipe_message(&Location::RecycleBin).unwrap()).0,
+            Location::RecycleBin
+        );
+        assert_eq!(
+            pipe_message(&Location::Settings),
+            None,
+            "a place with no word on the pipe goes by the command line"
+        );
     }
 
     #[test]
@@ -172,24 +223,51 @@ mod tests {
         );
         assert_eq!((how, sent), (Delivery::Pipe, vec![r"C:\x".to_string()]));
         // This PC is the empty line: still the pipe
-        assert_eq!(deliver(Some(""), true, |_| true, || panic!("no process")), Delivery::Pipe);
+        assert_eq!(
+            deliver(Some(""), true, |_| true, || panic!("no process")),
+            Delivery::Pipe
+        );
     }
 
     #[test]
     fn without_an_answer_on_the_pipe_a_process_is_started() {
         let mut started = 0;
         assert_eq!(
-            deliver(Some(r"C:\x"), true, |_| false, || {
-                started += 1;
-                Ok(())
-            }),
+            deliver(
+                Some(r"C:\x"),
+                true,
+                |_| false,
+                || {
+                    started += 1;
+                    Ok(())
+                }
+            ),
             Delivery::Started
         );
         assert_eq!(started, 1);
         // a place with no line, or a copy that must not use the pipe: never even asked
-        assert_eq!(deliver(None, true, |_| panic!("no line, no pipe"), || Ok(())), Delivery::Started);
-        assert_eq!(deliver(Some("x"), false, |_| panic!("pipes are off for a test copy"), || Ok(())), Delivery::Started);
-        assert_eq!(deliver(Some("x"), true, |_| false, || Err(std::io::Error::other("no exe"))), Delivery::Failed);
+        assert_eq!(
+            deliver(None, true, |_| panic!("no line, no pipe"), || Ok(())),
+            Delivery::Started
+        );
+        assert_eq!(
+            deliver(
+                Some("x"),
+                false,
+                |_| panic!("pipes are off for a test copy"),
+                || Ok(())
+            ),
+            Delivery::Started
+        );
+        assert_eq!(
+            deliver(
+                Some("x"),
+                true,
+                |_| false,
+                || Err(std::io::Error::other("no exe"))
+            ),
+            Delivery::Failed
+        );
     }
 
     #[test]

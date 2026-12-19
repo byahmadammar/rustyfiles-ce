@@ -58,7 +58,13 @@ mod scans {
 
     /// The code of a source: before its tests, comment lines removed.
     fn code_of(text: &str) -> String {
-        text.split("#[cfg(test)]").next().unwrap_or(text).lines().filter(|l| !l.trim_start().starts_with("//")).collect::<Vec<_>>().join("\n")
+        text.split("#[cfg(test)]")
+            .next()
+            .unwrap_or(text)
+            .lines()
+            .filter(|l| !l.trim_start().starts_with("//"))
+            .collect::<Vec<_>>()
+            .join("\n")
     }
 
     /// The text of every `log::` macro call in `code`, from the macro name to its closing `);`.
@@ -83,38 +89,76 @@ mod scans {
             if n > 0 {
                 calls.push((name, n));
             }
-            for other in ["keybd_event", "mouse_event", "PostMessageW", "SendMessageW", "SendNotifyMessage", "PostThreadMessageW(self.thread_id, WM_KEY", "RegisterHotKey"] {
+            for other in [
+                "keybd_event",
+                "mouse_event",
+                "PostMessageW",
+                "SendMessageW",
+                "SendNotifyMessage",
+                "PostThreadMessageW(self.thread_id, WM_KEY",
+                "RegisterHotKey",
+            ] {
                 // (hook.rs posts WM_QUIT to its own thread to stop it: that is the one PostThreadMessageW, and not a key)
                 assert!(!code.contains(other), "{name} uses {other}");
             }
         }
-        assert_eq!(calls, vec![("mask.rs", 1)], "exactly one SendInput call, in mask.rs");
+        assert_eq!(
+            calls,
+            vec![("mask.rs", 1)],
+            "exactly one SendInput call, in mask.rs"
+        );
         let mask = code_of(include_str!("mask.rs"));
         assert_eq!(mask.matches("wVk:").count(), 1, "one key is described");
-        assert!(mask.contains("wVk: VIRTUAL_KEY(MASK_VK)"), "and it is the mask key");
-        assert_eq!(mask.matches("VIRTUAL_KEY(").count(), 1, "no other virtual key is built there");
+        assert!(
+            mask.contains("wVk: VIRTUAL_KEY(MASK_VK)"),
+            "and it is the mask key"
+        );
+        assert_eq!(
+            mask.matches("VIRTUAL_KEY(").count(),
+            1,
+            "no other virtual key is built there"
+        );
     }
 
     #[test]
     fn no_key_code_is_formatted_into_a_log_line() {
-        let banned = ["vk", "scan", "flags", "RawKey", "KeyInput", "Key::", "mods", "input", "tracked", "believed", "Posted"];
+        let banned = [
+            "vk", "scan", "flags", "RawKey", "KeyInput", "Key::", "mods", "input", "tracked",
+            "believed", "Posted",
+        ];
         let mut lines = 0;
         for (name, text) in sources() {
             for stmt in log_statements(&code_of(text)) {
                 lines += 1;
                 for word in banned {
-                    assert!(!stmt.contains(word), "{name}: a log line mentions `{word}`: {stmt}");
+                    assert!(
+                        !stmt.contains(word),
+                        "{name}: a log line mentions `{word}`: {stmt}"
+                    );
                 }
             }
         }
-        assert!(lines > 0, "the scan found the log lines it is meant to check");
+        assert!(
+            lines > 0,
+            "the scan found the log lines it is meant to check"
+        );
     }
 
     #[test]
     fn the_hook_callback_files_do_not_log_at_all() {
         // the callback path: nothing here may call into the logger, which can take a lock and allocate
         for (name, text) in sources() {
-            if ["machine.rs", "layer.rs", "shared.rs", "queue.rs", "mask.rs", "hook.rs", "chord.rs"].contains(&name) {
+            if [
+                "machine.rs",
+                "layer.rs",
+                "shared.rs",
+                "queue.rs",
+                "mask.rs",
+                "hook.rs",
+                "chord.rs",
+            ]
+            .contains(&name)
+            {
                 let code = code_of(text);
                 for banned in ["log::", "println!", "eprintln!", "dbg!"] {
                     assert!(!code.contains(banned), "{name} uses {banned}");
@@ -126,13 +170,43 @@ mod scans {
     #[test]
     fn the_hook_callback_files_have_no_allocation_no_locks_and_nothing_that_waits() {
         for (name, text) in sources() {
-            if !["machine.rs", "layer.rs", "shared.rs", "queue.rs", "mask.rs", "chord.rs"].contains(&name) {
+            if ![
+                "machine.rs",
+                "layer.rs",
+                "shared.rs",
+                "queue.rs",
+                "mask.rs",
+                "chord.rs",
+            ]
+            .contains(&name)
+            {
                 continue;
             }
             let code = code_of(text);
             for banned in [
-                "Vec", "String", "format!", "vec!", "Box::new", "Arc::new", "Rc::new", ".to_string()", ".to_vec()", ".collect", ".clone()", "Mutex", "RwLock", ".lock()",
-                "thread::sleep", ".recv(", ".join(", "thread::park", "Condvar", "Instant::now", "SystemTime", "CoCreateInstance", "CoInitialize",
+                "Vec",
+                "String",
+                "format!",
+                "vec!",
+                "Box::new",
+                "Arc::new",
+                "Rc::new",
+                ".to_string()",
+                ".to_vec()",
+                ".collect",
+                ".clone()",
+                "Mutex",
+                "RwLock",
+                ".lock()",
+                "thread::sleep",
+                ".recv(",
+                ".join(",
+                "thread::park",
+                "Condvar",
+                "Instant::now",
+                "SystemTime",
+                "CoCreateInstance",
+                "CoInitialize",
             ] {
                 // (`Clock::real` and `Shared::new` build their Instant and atoms once, on the interface thread, before the hook exists)
                 if name == "shared.rs" && banned == "Instant::now" {
@@ -160,14 +234,27 @@ mod scans {
             if name == "hook.rs" || name == "mod.rs" {
                 continue;
             }
-            let tests = text.split("#[cfg(test)]").skip(1).collect::<Vec<_>>().join("\n");
-            assert!(!tests.contains(real), "{name}: a test mentions the real hook");
+            let tests = text
+                .split("#[cfg(test)]")
+                .skip(1)
+                .collect::<Vec<_>>()
+                .join("\n");
+            assert!(
+                !tests.contains(real),
+                "{name}: a test mentions the real hook"
+            );
         }
         // and the one test that builds the real service builds it without any setting on
         let svc = include_str!("service.rs");
         let tests = svc.split("#[cfg(test)]").nth(1).unwrap_or_default();
         assert_eq!(tests.matches("KeyService::system(").count(), 1);
-        let after = tests.split("KeyService::system(").nth(1).unwrap_or_default();
-        assert!(!after.contains("set_wanted"), "the real service is never switched on in a test");
+        let after = tests
+            .split("KeyService::system(")
+            .nth(1)
+            .unwrap_or_default();
+        assert!(
+            !after.contains("set_wanted"),
+            "the real service is never switched on in a test"
+        );
     }
 }

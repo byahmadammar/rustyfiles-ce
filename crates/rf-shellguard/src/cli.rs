@@ -82,7 +82,9 @@ pub fn parse<I: IntoIterator<Item = OsString>>(args: I) -> Result<Args, String> 
     let (mut ready, mut done) = (None, None);
     while let Some(raw) = it.next() {
         let s = raw.to_string_lossy().into_owned();
-        let mut value = |flag: &str| -> Result<OsString, String> { it.next().ok_or_else(|| format!("{flag} needs a value")) };
+        let mut value = |flag: &str| -> Result<OsString, String> {
+            it.next().ok_or_else(|| format!("{flag} needs a value"))
+        };
         match s.as_str() {
             "--panic" => a.panic = true,
             "--dry-run" => a.dry_run = true,
@@ -90,7 +92,10 @@ pub fn parse<I: IntoIterator<Item = OsString>>(args: I) -> Result<Args, String> 
             "--test-hotkey" => a.test_hotkey = true,
             "--beside-guard" => {
                 let v = value("--beside-guard")?;
-                let pid: u32 = v.to_string_lossy().parse().map_err(|_| "--beside-guard needs a process id".to_string())?;
+                let pid: u32 = v
+                    .to_string_lossy()
+                    .parse()
+                    .map_err(|_| "--beside-guard needs a process id".to_string())?;
                 if pid == 0 {
                     return Err("--beside-guard needs a process id above 0".into());
                 }
@@ -108,7 +113,11 @@ pub fn parse<I: IntoIterator<Item = OsString>>(args: I) -> Result<Args, String> 
                     "crash-loop" => Simulation::CrashLoop,
                     "escape" => Simulation::Escape,
                     "user-exit" => Simulation::UserExit,
-                    other => return Err(format!("--simulate: unknown scenario {other:?} (crash-loop, escape, user-exit)")),
+                    other => {
+                        return Err(format!(
+                            "--simulate: unknown scenario {other:?} (crash-loop, escape, user-exit)"
+                        ));
+                    }
                 });
             }
             _ => a.ignored.push(s),
@@ -175,7 +184,10 @@ mod tests {
 
     #[test]
     fn beside_guard_takes_a_pid() {
-        assert_eq!(p(&["--beside-guard", "4321"]).unwrap().mode, Mode::Beside(4321));
+        assert_eq!(
+            p(&["--beside-guard", "4321"]).unwrap().mode,
+            Mode::Beside(4321)
+        );
         assert!(p(&["--beside-guard"]).is_err());
         assert!(p(&["--beside-guard", "abc"]).is_err());
         assert!(p(&["--beside-guard", "0"]).is_err());
@@ -186,19 +198,67 @@ mod tests {
 
     #[test]
     fn beside_guard_takes_the_hosts_two_events_or_none() {
-        let a = p(&["--beside-guard", "5", "--ready-event", "Local\\r-1", "--done-event", "Local\\d-1"]).unwrap();
-        assert_eq!(a.link, Some(("Local\\r-1".to_string(), "Local\\d-1".to_string())));
+        let a = p(&[
+            "--beside-guard",
+            "5",
+            "--ready-event",
+            "Local\\r-1",
+            "--done-event",
+            "Local\\d-1",
+        ])
+        .unwrap();
+        assert_eq!(
+            a.link,
+            Some(("Local\\r-1".to_string(), "Local\\d-1".to_string()))
+        );
         assert_eq!(p(&["--beside-guard", "5"]).unwrap().link, None);
-        assert!(p(&["--beside-guard", "5", "--ready-event", "Local\\r"]).is_err(), "one without the other");
+        assert!(
+            p(&["--beside-guard", "5", "--ready-event", "Local\\r"]).is_err(),
+            "one without the other"
+        );
         assert!(p(&["--beside-guard", "5", "--done-event", "Local\\d"]).is_err());
-        assert!(p(&["--beside-guard", "5", "--ready-event", "Global\\r", "--done-event", "Local\\d"]).is_err(), "machine-wide names are refused");
-        assert!(p(&["--beside-guard", "5", "--ready-event", "Local\\x", "--done-event", "Local\\x"]).is_err(), "two different events");
-        assert!(p(&["--ready-event", "Local\\r", "--done-event", "Local\\d"]).is_err(), "not outside the beside role");
+        assert!(
+            p(&[
+                "--beside-guard",
+                "5",
+                "--ready-event",
+                "Global\\r",
+                "--done-event",
+                "Local\\d"
+            ])
+            .is_err(),
+            "machine-wide names are refused"
+        );
+        assert!(
+            p(&[
+                "--beside-guard",
+                "5",
+                "--ready-event",
+                "Local\\x",
+                "--done-event",
+                "Local\\x"
+            ])
+            .is_err(),
+            "two different events"
+        );
+        assert!(
+            p(&["--ready-event", "Local\\r", "--done-event", "Local\\d"]).is_err(),
+            "not outside the beside role"
+        );
     }
 
     #[test]
     fn test_shell_modes() {
-        let a = p(&["--test-shell", "fake.exe", "--test-explorer", "notepad.exe", "--test-hotkey", "--state-dir", "d"]).unwrap();
+        let a = p(&[
+            "--test-shell",
+            "fake.exe",
+            "--test-explorer",
+            "notepad.exe",
+            "--test-hotkey",
+            "--state-dir",
+            "d",
+        ])
+        .unwrap();
         assert_eq!(a.test_shell, Some(PathBuf::from("fake.exe")));
         assert_eq!(a.test_explorer, Some(PathBuf::from("notepad.exe")));
         assert!(a.test_hotkey);
@@ -216,8 +276,18 @@ mod tests {
         assert!(p(&["--simulate", "crash-loop"]).is_err());
         assert!(p(&["--dry-run", "--simulate", "boom"]).is_err());
         assert!(p(&["--dry-run", "--simulate"]).is_err());
-        assert_eq!(p(&["--dry-run", "--simulate", "user-exit"]).unwrap().simulate, Some(Simulation::UserExit));
-        assert_eq!(p(&["--dry-run", "--simulate", "crash-loop"]).unwrap().simulate, Some(Simulation::CrashLoop));
+        assert_eq!(
+            p(&["--dry-run", "--simulate", "user-exit"])
+                .unwrap()
+                .simulate,
+            Some(Simulation::UserExit)
+        );
+        assert_eq!(
+            p(&["--dry-run", "--simulate", "crash-loop"])
+                .unwrap()
+                .simulate,
+            Some(Simulation::CrashLoop)
+        );
     }
 
     #[test]

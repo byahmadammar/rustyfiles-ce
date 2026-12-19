@@ -19,13 +19,16 @@ use std::time::{Duration, Instant};
 
 use rf_core::desktop::geom::Rect;
 use windows::Win32::Foundation::{HWND, LPARAM, RECT};
-use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute};
-use windows::Win32::Graphics::Gdi::{
-    BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BitBlt, CAPTUREBLT, CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDC, HGDIOBJ, ReleaseDC, SRCCOPY,
-    SelectObject,
+use windows::Win32::Graphics::Dwm::{
+    DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute,
 };
-use windows::Win32::UI::WindowsAndMessaging::{InternalGetWindowText, 
-    EnumWindows, GWL_EXSTYLE, GetClassNameW, GetWindowLongW, GetWindowRect, IsIconic, IsWindowVisible, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+use windows::Win32::Graphics::Gdi::{
+    BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BitBlt, CAPTUREBLT, CreateCompatibleDC, CreateDIBSection,
+    DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDC, HGDIOBJ, ReleaseDC, SRCCOPY, SelectObject,
+};
+use windows::Win32::UI::WindowsAndMessaging::{
+    EnumWindows, GWL_EXSTYLE, GetClassNameW, GetWindowLongW, GetWindowRect, InternalGetWindowText,
+    IsIconic, IsWindowVisible, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
 };
 use windows::core::BOOL;
 
@@ -44,7 +47,13 @@ pub struct Captured {
 
 /// The monitors as the overlay needs them: physical rectangle and the scale the toolkit draws that monitor's windows at.
 pub fn monitors() -> Vec<Monitor> {
-    crate::desktop::monitors::list().iter().map(|m| Monitor { rect: m.rect, scale: m.dpi.max(96) as f32 / 96.0 }).collect()
+    crate::desktop::monitors::list()
+        .iter()
+        .map(|m| Monitor {
+            rect: m.rect,
+            scale: m.dpi.max(96) as f32 / 96.0,
+        })
+        .collect()
 }
 
 /// Copies one rectangle of the virtual screen into a [`Frame`].
@@ -80,7 +89,17 @@ fn grab(screen: windows::Win32::Graphics::Gdi::HDC, r: Rect) -> Result<Frame, St
             }
         };
         let old = SelectObject(mem, HGDIOBJ(dib.0));
-        let blit = BitBlt(mem, 0, 0, w, h, Some(screen), r.left, r.top, SRCCOPY | CAPTUREBLT);
+        let blit = BitBlt(
+            mem,
+            0,
+            0,
+            w,
+            h,
+            Some(screen),
+            r.left,
+            r.top,
+            SRCCOPY | CAPTUREBLT,
+        );
         let out = if blit.is_ok() {
             let n = w as usize * h as usize * 4;
             let mut v = std::slice::from_raw_parts(bits as *const u8, n).to_vec();
@@ -88,9 +107,16 @@ fn grab(screen: windows::Win32::Graphics::Gdi::HDC, r: Rect) -> Result<Frame, St
             for px in v.as_chunks_mut::<4>().0.iter_mut() {
                 px[3] = 255;
             }
-            Ok(Frame { width: w as u32, height: h as u32, bgra: v })
+            Ok(Frame {
+                width: w as u32,
+                height: h as u32,
+                bgra: v,
+            })
         } else {
-            Err(format!("BitBlt: {}", blit.err().map(|e| e.to_string()).unwrap_or_default()))
+            Err(format!(
+                "BitBlt: {}",
+                blit.err().map(|e| e.to_string()).unwrap_or_default()
+            ))
         };
         SelectObject(mem, old);
         let _ = DeleteObject(HGDIOBJ(dib.0));
@@ -137,7 +163,12 @@ pub fn capture_screen() -> Result<(Shot, Vec<Monitor>, Duration), String> {
 pub fn capture_all() -> Result<Captured, String> {
     let (shot, monitors, took) = capture_screen()?;
     let windows = list_windows();
-    Ok(Captured { shot, monitors, windows, took })
+    Ok(Captured {
+        shot,
+        monitors,
+        windows,
+        took,
+    })
 }
 
 // ---------------------------------------------------------------- the window list
@@ -179,7 +210,15 @@ fn visible_bounds(hwnd: HWND) -> Option<Rect> {
     unsafe {
         let mut r = RECT::default();
         // (the frame the user sees: without the invisible resize border and the shadow that GetWindowRect includes)
-        if DwmGetWindowAttribute(hwnd, DWMWA_EXTENDED_FRAME_BOUNDS, &mut r as *mut RECT as *mut c_void, size_of::<RECT>() as u32).is_err() && GetWindowRect(hwnd, &mut r).is_err() {
+        if DwmGetWindowAttribute(
+            hwnd,
+            DWMWA_EXTENDED_FRAME_BOUNDS,
+            &mut r as *mut RECT as *mut c_void,
+            size_of::<RECT>() as u32,
+        )
+        .is_err()
+            && GetWindowRect(hwnd, &mut r).is_err()
+        {
             return None;
         }
         Some(Rect::new(r.left, r.top, r.right, r.bottom))
@@ -190,12 +229,19 @@ unsafe extern "system" fn collect(hwnd: HWND, data: LPARAM) -> BOOL {
     let out = unsafe { &mut *(data.0 as *mut Vec<Win>) };
     unsafe {
         let mut cloaked = 0u32;
-        let _ = DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, &mut cloaked as *mut u32 as *mut c_void, size_of::<u32>() as u32);
+        let _ = DwmGetWindowAttribute(
+            hwnd,
+            DWMWA_CLOAKED,
+            &mut cloaked as *mut u32 as *mut c_void,
+            size_of::<u32>() as u32,
+        );
         let mut class = [0u16; 64];
         let n = GetClassNameW(hwnd, &mut class).max(0) as usize;
         let class = String::from_utf16_lossy(&class[..n]);
         let ex = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
-        let Some(rect) = visible_bounds(hwnd) else { return BOOL(1) };
+        let Some(rect) = visible_bounds(hwnd) else {
+            return BOOL(1);
+        };
         let probe = Probe {
             visible: IsWindowVisible(hwnd).as_bool(),
             minimized: IsIconic(hwnd).as_bool(),
@@ -204,13 +250,19 @@ unsafe extern "system" fn collect(hwnd: HWND, data: LPARAM) -> BOOL {
             no_activate: ex & WS_EX_NOACTIVATE.0 != 0,
             // (InternalGetWindowText reads the title Windows keeps and sends the window nothing: GetWindowTextLength asked each window,
             // and one window of a hung program held the whole list until the snip gave up after 10 s and did not open)
-            has_title: { let mut t = [0u16; 2]; InternalGetWindowText(hwnd, &mut t) > 0 },
+            has_title: {
+                let mut t = [0u16; 2];
+                InternalGetWindowText(hwnd, &mut t) > 0
+            },
             class: &class,
             rect,
             is_cover: crate::desktop::cover::is_cover(hwnd.0 as isize),
         };
         if accept(&probe) {
-            out.push(Win { hwnd: hwnd.0 as isize, rect });
+            out.push(Win {
+                hwnd: hwnd.0 as isize,
+                rect,
+            });
         }
     }
     BOOL(1)
@@ -230,7 +282,17 @@ mod tests {
     use super::*;
 
     fn probe(class: &str) -> Probe<'_> {
-        Probe { visible: true, minimized: false, cloaked: false, tool_window: false, no_activate: false, has_title: true, class, rect: Rect::new(0, 0, 800, 600), is_cover: false }
+        Probe {
+            visible: true,
+            minimized: false,
+            cloaked: false,
+            tool_window: false,
+            no_activate: false,
+            has_title: true,
+            class,
+            rect: Rect::new(0, 0, 800, 600),
+            is_cover: false,
+        }
     }
 
     #[test]

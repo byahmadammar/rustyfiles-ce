@@ -38,7 +38,13 @@ pub fn is_guid_in_braces(s: &str) -> bool {
     if b.len() != 38 || b[0] != b'{' || b[37] != b'}' {
         return false;
     }
-    b[1..37].iter().enumerate().all(|(i, c)| if matches!(i, 8 | 13 | 18 | 23) { *c == b'-' } else { c.is_ascii_hexdigit() })
+    b[1..37].iter().enumerate().all(|(i, c)| {
+        if matches!(i, 8 | 13 | 18 | 23) {
+            *c == b'-'
+        } else {
+            c.is_ascii_hexdigit()
+        }
+    })
 }
 
 fn volume_id(root: &str) -> Option<String> {
@@ -53,7 +59,13 @@ fn volumes() -> Vec<(String, String, u64)> {
     list_drives()
         .into_iter()
         .filter(|d| d.kind == DriveKind::Fixed)
-        .filter_map(|d| Some((volume_id(&d.root.to_string_lossy())?, format!("{}:", d.letter), d.total / (1024 * 1024))))
+        .filter_map(|d| {
+            Some((
+                volume_id(&d.root.to_string_lossy())?,
+                format!("{}:", d.letter),
+                d.total / (1024 * 1024),
+            ))
+        })
         .collect()
 }
 
@@ -64,13 +76,19 @@ fn confirm_state() -> bool {
 }
 
 fn confirm_forced_by_policy() -> bool {
-    CURRENT_USER.open(POLICY_KEY).and_then(|k| k.get_u32("ConfirmFileDelete")).is_ok_and(|v| v == 1)
+    CURRENT_USER
+        .open(POLICY_KEY)
+        .and_then(|k| k.get_u32("ConfirmFileDelete"))
+        .is_ok_and(|v| v == 1)
 }
 
 /// What the registry holds for one drive, read only: (MaxCapacity, NukeOnDelete).
 fn read_volume(id: &str) -> (Option<u32>, bool) {
     match CURRENT_USER.open(format!(r"{VOLUME_KEYS}\{id}")) {
-        Ok(k) => (k.get_u32("MaxCapacity").ok(), k.get_u32("NukeOnDelete").is_ok_and(|v| v != 0)),
+        Ok(k) => (
+            k.get_u32("MaxCapacity").ok(),
+            k.get_u32("NukeOnDelete").is_ok_and(|v| v != 0),
+        ),
         Err(_) => (None, false),
     }
 }
@@ -84,11 +102,21 @@ impl BinSettingsStore for SystemBinSettings {
             .into_iter()
             .map(|(id, label, capacity_mb)| {
                 let (max_mb, remove_immediately) = read_volume(&id);
-                VolumeBin { id, label, capacity_mb, max_mb, remove_immediately }
+                VolumeBin {
+                    id,
+                    label,
+                    capacity_mb,
+                    max_mb,
+                    remove_immediately,
+                }
             })
             .collect();
         let locked = confirm_forced_by_policy();
-        Ok(BinSettings { volumes, confirm_delete: locked || confirm_state(), confirm_locked: locked })
+        Ok(BinSettings {
+            volumes,
+            confirm_delete: locked || confirm_state(),
+            confirm_locked: locked,
+        })
     }
 
     /// Writes the differences. UNRUN. A drive the system does not list, or an id that is not a volume GUID, is refused before
@@ -98,7 +126,13 @@ impl BinSettingsStore for SystemBinSettings {
         crate::shell::ensure_com();
         let known = volumes();
         for v in &changes.volumes {
-            anyhow::ensure!(is_guid_in_braces(&v.id) && known.iter().any(|(id, _, _)| id.eq_ignore_ascii_case(&v.id)), "unknown drive");
+            anyhow::ensure!(
+                is_guid_in_braces(&v.id)
+                    && known
+                        .iter()
+                        .any(|(id, _, _)| id.eq_ignore_ascii_case(&v.id)),
+                "unknown drive"
+            );
             if let Some(mb) = v.max_mb {
                 anyhow::ensure!(mb >= 1, "size below 1 MB");
             }
@@ -113,7 +147,10 @@ impl BinSettingsStore for SystemBinSettings {
             }
         }
         if let Some(confirm) = changes.confirm_delete {
-            anyhow::ensure!(!confirm_forced_by_policy(), "the delete confirmation is set by a policy");
+            anyhow::ensure!(
+                !confirm_forced_by_policy(),
+                "the delete confirmation is set by a policy"
+            );
             let mut ss = SHELLSTATEA::default();
             if !confirm {
                 ss._bitfield1 |= NO_CONFIRM_BIT;
@@ -121,7 +158,10 @@ impl BinSettingsStore for SystemBinSettings {
             unsafe { SHGetSetSettings(Some(&mut ss), SSF_NOCONFIRMRECYCLE, true) };
             // The call gives no answer of its own and the API is documented as no longer supported: read it back, and say so when the
             // system did not take it (the drives above are already written; the dialog reads the settings again after a failure).
-            anyhow::ensure!(confirm_state() == confirm, crate::tr::tr("Windows silme onayı ayarını kabul etmedi"));
+            anyhow::ensure!(
+                confirm_state() == confirm,
+                crate::tr::tr("Windows silme onayı ayarını kabul etmedi")
+            );
         }
         Ok(())
     }
@@ -137,12 +177,26 @@ mod tests {
             volume_id_from_name(r"\\?\Volume{0d54cb8d-1f2a-4c3b-9a8e-0123456789ab}\").as_deref(),
             Some("{0D54CB8D-1F2A-4C3B-9A8E-0123456789AB}")
         );
-        assert_eq!(volume_id_from_name(r"\\?\Volume{0d54cb8d-1f2a-4c3b-9a8e-0123456789ab}").as_deref(), Some("{0D54CB8D-1F2A-4C3B-9A8E-0123456789AB}"));
-        for bad in ["", r"C:\", r"\\?\Volume{}\", r"\\?\Volume{0d54cb8d-1f2a-4c3b-9a8e-0123456789a}\", r"\\?\Volume{zd54cb8d-1f2a-4c3b-9a8e-0123456789ab}\", r"\\?\C:\"] {
+        assert_eq!(
+            volume_id_from_name(r"\\?\Volume{0d54cb8d-1f2a-4c3b-9a8e-0123456789ab}").as_deref(),
+            Some("{0D54CB8D-1F2A-4C3B-9A8E-0123456789AB}")
+        );
+        for bad in [
+            "",
+            r"C:\",
+            r"\\?\Volume{}\",
+            r"\\?\Volume{0d54cb8d-1f2a-4c3b-9a8e-0123456789a}\",
+            r"\\?\Volume{zd54cb8d-1f2a-4c3b-9a8e-0123456789ab}\",
+            r"\\?\C:\",
+        ] {
             assert_eq!(volume_id_from_name(bad), None, "{bad}");
         }
-        assert!(!is_guid_in_braces(r"{0D54CB8D-1F2A-4C3B-9A8E-0123456789AB}\..\x"));
-        assert!(!is_guid_in_braces("{0D54CB8D1F2A-4C3B-9A8E-0123456789AB--}"));
+        assert!(!is_guid_in_braces(
+            r"{0D54CB8D-1F2A-4C3B-9A8E-0123456789AB}\..\x"
+        ));
+        assert!(!is_guid_in_braces(
+            "{0D54CB8D1F2A-4C3B-9A8E-0123456789AB--}"
+        ));
     }
 
     /// Reads the real settings (a read-only registry and shell-setting read, nothing is written) and checks they are consistent.
@@ -153,6 +207,10 @@ mod tests {
             assert!(is_guid_in_braces(&v.id) && v.label.ends_with(':'));
             assert!(v.max_mb.is_none_or(|m| m > 0));
         }
-        println!("bin settings: {} drives, confirmation {}", s.volumes.len(), s.confirm_delete);
+        println!(
+            "bin settings: {} drives, confirmation {}",
+            s.volumes.len(),
+            s.confirm_delete
+        );
     }
 }

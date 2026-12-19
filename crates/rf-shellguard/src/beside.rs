@@ -32,7 +32,9 @@ pub enum BState {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum BEvent {
-    Boot { host_alive: bool },
+    Boot {
+        host_alive: bool,
+    },
     HostGone,
     Taskbar(TaskbarResult),
     Delayed,
@@ -45,10 +47,14 @@ pub enum BEvent {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum BAction {
     ShowTaskbar,
-    Delay { ms: u64 },
+    Delay {
+        ms: u64,
+    },
     /// Put the saved work areas back and clear `pending_restore` in the state file: the taskbar is visible again.
     ClearPending,
-    Exit { code: i32 },
+    Exit {
+        code: i32,
+    },
 }
 
 impl BAction {
@@ -56,7 +62,9 @@ impl BAction {
         match self {
             BAction::ShowTaskbar => "show the Windows taskbar again".into(),
             BAction::Delay { ms } => format!("wait {ms} ms (Explorer may be restarting)"),
-            BAction::ClearPending => "restore the saved work areas and clear pending_restore in the state file".into(),
+            BAction::ClearPending => {
+                "restore the saved work areas and clear pending_restore in the state file".into()
+            }
             BAction::Exit { code } => format!("exit with code {code}"),
         }
     }
@@ -73,16 +81,31 @@ pub fn step(st: BState, ev: BEvent) -> (BState, Vec<BAction>) {
         (S::Watching, BEvent::Told) => (S::Done { code: 0 }, vec![A::Exit { code: 0 }]),
         (S::Init, BEvent::Boot { host_alive: true }) => (S::Watching, vec![]),
         // The host was already gone when we started: the taskbar may be hidden with nobody to show it.
-        (S::Init, BEvent::Boot { host_alive: false }) | (S::Watching, BEvent::HostGone) => (S::Showing { attempt: 1 }, vec![A::ShowTaskbar]),
+        (S::Init, BEvent::Boot { host_alive: false }) | (S::Watching, BEvent::HostGone) => {
+            (S::Showing { attempt: 1 }, vec![A::ShowTaskbar])
+        }
         (S::Showing { attempt }, BEvent::Taskbar(r)) => match r {
             TaskbarResult::Shown => (S::Clearing { code: 0 }, vec![A::ClearPending]),
-            _ if attempt < RETRIES => (S::Retrying { attempt, last_failed: r == TaskbarResult::Failed }, vec![A::Delay { ms: RETRY_MS }]),
+            _ if attempt < RETRIES => (
+                S::Retrying {
+                    attempt,
+                    last_failed: r == TaskbarResult::Failed,
+                },
+                vec![A::Delay { ms: RETRY_MS }],
+            ),
             // Out of tries. Found none: nothing was hidden that we can reach, finish. Failed: keep the flag, report it.
             TaskbarResult::NoneFound => (S::Clearing { code: 0 }, vec![A::ClearPending]),
             TaskbarResult::Failed => (S::Done { code: 1 }, vec![A::Exit { code: 1 }]),
         },
-        (S::Retrying { attempt, .. }, BEvent::Delayed) => (S::Showing { attempt: attempt + 1 }, vec![A::ShowTaskbar]),
-        (S::Clearing { code }, BEvent::PendingCleared) => (S::Done { code }, vec![A::Exit { code }]),
+        (S::Retrying { attempt, .. }, BEvent::Delayed) => (
+            S::Showing {
+                attempt: attempt + 1,
+            },
+            vec![A::ShowTaskbar],
+        ),
+        (S::Clearing { code }, BEvent::PendingCleared) => {
+            (S::Done { code }, vec![A::Exit { code }])
+        }
         (st, _) => (st, vec![]),
     }
 }
@@ -102,7 +125,9 @@ fn restore_now(sys: &mut Sys, rec: &tbmodel::HideRecord, log: &mut dyn FnMut(&st
     match sys.taskbar.show_recorded(rec) {
         Ok(n) => log(&format!("beside-guard: {n} recorded window(s) are visible")),
         Err(e) => {
-            log(&format!("beside-guard: the recorded windows were not all shown: {e}"));
+            log(&format!(
+                "beside-guard: the recorded windows were not all shown: {e}"
+            ));
             return false;
         }
     }
@@ -136,33 +161,48 @@ fn clear_pending(sys: &mut Sys, log: &mut dyn FnMut(&str)) {
 /// A record left by another host (it crashed, the power went) is undone before this guard says it is armed.
 fn undo_stale_record(sys: &mut Sys, host_pid: u32, log: &mut dyn FnMut(&str)) {
     let f = sys.store.load();
-    let Some(rec) = f.hidden_taskbar() else { return };
+    let Some(rec) = f.hidden_taskbar() else {
+        return;
+    };
     let start = sys.procs.start_time(host_pid);
     if !tbmodel::is_stale(&rec, host_pid, start) {
         return;
     }
-    log("beside-guard: a record of hidden windows from an earlier host was found; showing them first");
+    log(
+        "beside-guard: a record of hidden windows from an earlier host was found; showing them first",
+    );
     restore_now(sys, &rec, log);
 }
 
 /// Runs the beside-guard to its end and returns the exit code. With a `link` (the named events of the dock host) it first opens
 /// them, undoes a stale record, and only then tells the host it is armed; the host hides nothing before that.
-pub fn run_beside_linked(sys: &mut Sys, mut link: Option<&mut dyn HostLink>, pid: u32, log: &mut dyn FnMut(&str)) -> i32 {
+pub fn run_beside_linked(
+    sys: &mut Sys,
+    mut link: Option<&mut dyn HostLink>,
+    pid: u32,
+    log: &mut dyn FnMut(&str),
+) -> i32 {
     if let Some(l) = link.as_deref_mut()
         && let Err(e) = l.arm()
     {
         // Not confirmed, so the host will hide nothing.
-        log(&format!("beside-guard: the host's events could not be opened: {e}"));
+        log(&format!(
+            "beside-guard: the host's events could not be opened: {e}"
+        ));
         return EXIT_NOT_ARMED;
     }
     let alive = sys.procs.wait_pid(pid, 0, Some(0)) != PidWait::Gone;
-    log(&format!("beside-guard: host pid {pid} alive at start: {alive}"));
+    log(&format!(
+        "beside-guard: host pid {pid} alive at start: {alive}"
+    ));
     if alive {
         undo_stale_record(sys, pid, log);
         if let Some(l) = link.as_deref_mut()
             && let Err(e) = l.confirm_ready()
         {
-            log(&format!("beside-guard: could not say that it is armed: {e}"));
+            log(&format!(
+                "beside-guard: could not say that it is armed: {e}"
+            ));
             return EXIT_NOT_CONFIRMED;
         }
         log("beside-guard: armed");
@@ -269,13 +309,19 @@ mod tests {
 
     #[test]
     fn no_taskbar_found_after_all_tries_is_a_clean_finish() {
-        let (s, a) = step(S::Showing { attempt: RETRIES }, BEvent::Taskbar(TaskbarResult::NoneFound));
+        let (s, a) = step(
+            S::Showing { attempt: RETRIES },
+            BEvent::Taskbar(TaskbarResult::NoneFound),
+        );
         assert_eq!((s, a), (S::Clearing { code: 0 }, vec![A::ClearPending]));
     }
 
     #[test]
     fn a_taskbar_that_appears_on_a_retry_ends_it() {
-        let (s, _) = step(S::Showing { attempt: 1 }, BEvent::Taskbar(TaskbarResult::NoneFound));
+        let (s, _) = step(
+            S::Showing { attempt: 1 },
+            BEvent::Taskbar(TaskbarResult::NoneFound),
+        );
         let (s, _) = step(s, BEvent::Delayed);
         let (_, a) = step(s, BEvent::Taskbar(TaskbarResult::Shown));
         assert_eq!(a, vec![A::ClearPending]);
@@ -283,7 +329,16 @@ mod tests {
 
     #[test]
     fn session_end_exits_without_touching_anything_from_any_state() {
-        for s in [S::Init, S::Watching, S::Showing { attempt: 2 }, S::Retrying { attempt: 2, last_failed: true }, S::Clearing { code: 0 }] {
+        for s in [
+            S::Init,
+            S::Watching,
+            S::Showing { attempt: 2 },
+            S::Retrying {
+                attempt: 2,
+                last_failed: true,
+            },
+            S::Clearing { code: 0 },
+        ] {
             let (n, a) = step(s, BEvent::SessionEnding);
             assert_eq!((n, a), (S::Done { code: 0 }, vec![A::Exit { code: 0 }]));
         }
@@ -291,8 +346,14 @@ mod tests {
 
     #[test]
     fn done_is_final_and_stale_events_are_ignored() {
-        assert_eq!(step(S::Done { code: 1 }, BEvent::HostGone), (S::Done { code: 1 }, vec![]));
+        assert_eq!(
+            step(S::Done { code: 1 }, BEvent::HostGone),
+            (S::Done { code: 1 }, vec![])
+        );
         assert_eq!(step(S::Watching, BEvent::Delayed), (S::Watching, vec![]));
-        assert_eq!(step(S::Watching, BEvent::PendingCleared), (S::Watching, vec![]));
+        assert_eq!(
+            step(S::Watching, BEvent::PendingCleared),
+            (S::Watching, vec![])
+        );
     }
 }

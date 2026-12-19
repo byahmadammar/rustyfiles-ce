@@ -97,7 +97,11 @@ impl Group {
     /// others keep its content: such a copy is the one kept, and it is never counted.
     pub fn wasted(&self) -> u64 {
         let plain = self.files.iter().filter(|d| d.links.is_empty()).count() as u64;
-        let keep = if plain as usize == self.files.len() { 1 } else { 0 };
+        let keep = if plain as usize == self.files.len() {
+            1
+        } else {
+            0
+        };
         self.size * plain.saturating_sub(keep)
     }
 }
@@ -122,7 +126,12 @@ pub struct Candidate {
 /// The files under `under` (a folder of `tree`, or the root) whose size another of them has too, grouped by size. Files of
 /// `min` bytes or more count (and never empty ones). Paths are made only for those: a drive's million files cost one pass and a
 /// map of sizes.
-pub fn size_groups(tree: &DiskTree, under: u32, min: u64, cancel: &AtomicBool) -> Vec<Vec<Candidate>> {
+pub fn size_groups(
+    tree: &DiskTree,
+    under: u32,
+    min: u64,
+    cancel: &AtomicBool,
+) -> Vec<Vec<Candidate>> {
     let min = min.max(1);
     let mut files = Vec::new();
     let mut stack = vec![under];
@@ -145,7 +154,14 @@ pub fn size_groups(tree: &DiskTree, under: u32, min: u64, cancel: &AtomicBool) -
     files.retain(|&f| tree.size(f) >= min);
     group_sizes(files.into_iter().map(|f| (f, tree.size(f))))
         .into_iter()
-        .map(|g| g.into_iter().map(|(f, size)| Candidate { path: tree.path(f), size }).collect())
+        .map(|g| {
+            g.into_iter()
+                .map(|(f, size)| Candidate {
+                    path: tree.path(f),
+                    size,
+                })
+                .collect()
+        })
         .collect()
 }
 
@@ -202,22 +218,41 @@ fn order(groups: &mut [Group]) {
     for g in groups.iter_mut() {
         g.files.sort_by(|a, b| a.path.cmp(&b.path));
     }
-    groups.sort_by(|a, b| b.wasted().cmp(&a.wasted()).then(b.size.cmp(&a.size)).then_with(|| a.files[0].path.cmp(&b.files[0].path)));
+    groups.sort_by(|a, b| {
+        b.wasted()
+            .cmp(&a.wasted())
+            .then(b.size.cmp(&a.size))
+            .then_with(|| a.files[0].path.cmp(&b.files[0].path))
+    });
 }
 
 /// Attributes that rule a file out before it is opened: a placeholder whose content is elsewhere (opening or reading it
 /// would download it), and any reparse point.
-const SKIP_ATTRS: u32 = attrs::OFFLINE | attrs::RECALL_ON_OPEN | attrs::RECALL_ON_DATA_ACCESS | attrs::REPARSE_POINT | attrs::DIRECTORY;
+const SKIP_ATTRS: u32 = attrs::OFFLINE
+    | attrs::RECALL_ON_OPEN
+    | attrs::RECALL_ON_DATA_ACCESS
+    | attrs::REPARSE_POINT
+    | attrs::DIRECTORY;
 
 /// Size, last write time and attributes, without opening the file (no recall of a placeholder).
 fn look(path: &Path) -> Option<(u64, u64, u32)> {
-    use windows::Win32::Storage::FileSystem::{GetFileAttributesExW, GetFileExInfoStandard, WIN32_FILE_ATTRIBUTE_DATA};
+    use windows::Win32::Storage::FileSystem::{
+        GetFileAttributesExW, GetFileExInfoStandard, WIN32_FILE_ATTRIBUTE_DATA,
+    };
     let w = crate::wide::wide(path.as_os_str());
     let mut d = WIN32_FILE_ATTRIBUTE_DATA::default();
     // SAFETY: `w` is NUL-terminated and outlives the call; `d` is the struct GetFileExInfoStandard fills.
-    unsafe { GetFileAttributesExW(windows::core::PCWSTR(w.as_ptr()), GetFileExInfoStandard, (&mut d as *mut WIN32_FILE_ATTRIBUTE_DATA).cast()) }.ok()?;
+    unsafe {
+        GetFileAttributesExW(
+            windows::core::PCWSTR(w.as_ptr()),
+            GetFileExInfoStandard,
+            (&mut d as *mut WIN32_FILE_ATTRIBUTE_DATA).cast(),
+        )
+    }
+    .ok()?;
     let size = ((d.nFileSizeHigh as u64) << 32) | d.nFileSizeLow as u64;
-    let modified = ((d.ftLastWriteTime.dwHighDateTime as u64) << 32) | d.ftLastWriteTime.dwLowDateTime as u64;
+    let modified =
+        ((d.ftLastWriteTime.dwHighDateTime as u64) << 32) | d.ftLastWriteTime.dwLowDateTime as u64;
     Some((size, modified, d.dwFileAttributes))
 }
 
@@ -231,9 +266,17 @@ pub fn unchanged(path: &Path, size: u64, modified: u64) -> bool {
 /// where they are now (`SHGetKnownFolderPath`) plus the environment's names for them; lower case, trailing backslash (#3251).
 pub fn protected_roots() -> Vec<String> {
     use windows::Win32::System::Com::CoTaskMemFree;
-    use windows::Win32::UI::Shell::{FOLDERID_ProgramData, FOLDERID_ProgramFiles, FOLDERID_ProgramFilesX86, FOLDERID_Windows, KF_FLAG_DEFAULT, SHGetKnownFolderPath};
+    use windows::Win32::UI::Shell::{
+        FOLDERID_ProgramData, FOLDERID_ProgramFiles, FOLDERID_ProgramFilesX86, FOLDERID_Windows,
+        KF_FLAG_DEFAULT, SHGetKnownFolderPath,
+    };
     let mut out: Vec<String> = Vec::new();
-    for id in [&FOLDERID_Windows, &FOLDERID_ProgramFiles, &FOLDERID_ProgramFilesX86, &FOLDERID_ProgramData] {
+    for id in [
+        &FOLDERID_Windows,
+        &FOLDERID_ProgramFiles,
+        &FOLDERID_ProgramFilesX86,
+        &FOLDERID_ProgramData,
+    ] {
         // SAFETY: the returned string is freed with CoTaskMemFree after it is copied.
         if let Ok(p) = unsafe { SHGetKnownFolderPath(id, KF_FLAG_DEFAULT, None) } {
             let s = unsafe { p.to_string() }.ok();
@@ -241,10 +284,21 @@ pub fn protected_roots() -> Vec<String> {
             out.extend(s);
         }
     }
-    for v in ["windir", "SystemRoot", "ProgramFiles", "ProgramFiles(x86)", "ProgramW6432", "ProgramData"] {
+    for v in [
+        "windir",
+        "SystemRoot",
+        "ProgramFiles",
+        "ProgramFiles(x86)",
+        "ProgramW6432",
+        "ProgramData",
+    ] {
         out.extend(std::env::var(v).ok());
     }
-    let mut out: Vec<String> = out.into_iter().filter(|r| !r.is_empty()).map(|r| format!("{}\\", r.trim_end_matches('\\').to_lowercase())).collect();
+    let mut out: Vec<String> = out
+        .into_iter()
+        .filter(|r| !r.is_empty())
+        .map(|r| format!("{}\\", r.trim_end_matches('\\').to_lowercase()))
+        .collect();
     out.sort();
     out.dedup();
     out
@@ -266,14 +320,24 @@ pub fn is_protected(path: &Path, attributes: u32, roots: &[String]) -> bool {
     let bytes = p.as_bytes();
     if bytes.len() > 3 && bytes[1] == b':' && bytes[2] == b'\\' {
         let first = p[3..].split('\\').next().unwrap_or("");
-        return matches!(first, "windows" | "program files" | "program files (x86)" | "programdata" | "$recycle.bin" | "system volume information");
+        return matches!(
+            first,
+            "windows"
+                | "program files"
+                | "program files (x86)"
+                | "programdata"
+                | "$recycle.bin"
+                | "system volume information"
+        );
     }
     false
 }
 
 /// Opens a file for reading, letting others read, write and delete it meanwhile (a search must not lock anyone out).
 fn open(path: &Path) -> Option<File> {
-    use windows::Win32::Storage::FileSystem::{FILE_FLAG_SEQUENTIAL_SCAN, FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE};
+    use windows::Win32::Storage::FileSystem::{
+        FILE_FLAG_SEQUENTIAL_SCAN, FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE,
+    };
     std::fs::OpenOptions::new()
         .read(true)
         .share_mode((FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE).0)
@@ -284,11 +348,16 @@ fn open(path: &Path) -> Option<File> {
 
 fn file_id(f: &File) -> Option<(u32, u64)> {
     use windows::Win32::Foundation::HANDLE;
-    use windows::Win32::Storage::FileSystem::{BY_HANDLE_FILE_INFORMATION, GetFileInformationByHandle};
+    use windows::Win32::Storage::FileSystem::{
+        BY_HANDLE_FILE_INFORMATION, GetFileInformationByHandle,
+    };
     let mut info = BY_HANDLE_FILE_INFORMATION::default();
     // SAFETY: the handle is the open file's own and stays open for the call.
     unsafe { GetFileInformationByHandle(HANDLE(f.as_raw_handle()), &mut info) }.ok()?;
-    Some((info.dwVolumeSerialNumber, ((info.nFileIndexHigh as u64) << 32) | info.nFileIndexLow as u64))
+    Some((
+        info.dwVolumeSerialNumber,
+        ((info.nFileIndexHigh as u64) << 32) | info.nFileIndexLow as u64,
+    ))
 }
 
 /// Hashes up to `limit` bytes of `f` from where it stands. `None`: cancelled, a read failed, or the file ended early (it changed).
@@ -313,7 +382,12 @@ fn hash(f: &mut File, limit: u64, cancel: &AtomicBool, progress: &Progress) -> O
 }
 
 /// The first read of a candidate: rules out what must not be opened or changed, then who the file is and the hash of its start.
-fn read_start(c: &Candidate, roots: &[String], cancel: &AtomicBool, progress: &Progress) -> Option<Read1> {
+fn read_start(
+    c: &Candidate,
+    roots: &[String],
+    cancel: &AtomicBool,
+    progress: &Progress,
+) -> Option<Read1> {
     let (size, modified, a) = look(&c.path)?;
     if a & SKIP_ATTRS != 0 || size != c.size {
         return None;
@@ -321,7 +395,14 @@ fn read_start(c: &Candidate, roots: &[String], cancel: &AtomicBool, progress: &P
     let mut f = open(&c.path)?;
     let id = file_id(&f)?;
     let head = hash(&mut f, size.min(HEAD), cancel, progress)?;
-    Some(Read1 { path: c.path.clone(), size, modified, protected: is_protected(&c.path, a, roots), id, head })
+    Some(Read1 {
+        path: c.path.clone(),
+        size,
+        modified,
+        protected: is_protected(&c.path, a, roots),
+        id,
+        head,
+    })
 }
 
 /// The whole-content hash of a file whose start was read. The file must still be the one read then.
@@ -334,12 +415,19 @@ fn read_whole(r: &Read1, cancel: &AtomicBool, progress: &Progress) -> Option<[u8
 }
 
 /// Steps 2 and 3 over the size groups (see the module's comment). Blocking; `threads` readers.
-pub fn find(groups: Vec<Vec<Candidate>>, threads: usize, cancel: &AtomicBool, progress: &Progress) -> Outcome {
+pub fn find(
+    groups: Vec<Vec<Candidate>>,
+    threads: usize,
+    cancel: &AtomicBool,
+    progress: &Progress,
+) -> Outcome {
     let pool = match rayon::ThreadPoolBuilder::new()
         .num_threads(threads.max(1))
         .thread_name(|i| format!("rf-duplicates-{i}"))
         .start_handler(|_| unsafe {
-            use windows::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL};
+            use windows::Win32::System::Threading::{
+                GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL,
+            };
             let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
         })
         .build()
@@ -357,7 +445,11 @@ fn find_in(groups: Vec<Vec<Candidate>>, cancel: &AtomicBool, progress: &Progress
     let skipped = AtomicU32::new(0);
     let roots = protected_roots();
     let all: Vec<Candidate> = groups.into_iter().flatten().collect();
-    progress.start(Phase::Starts, all.len() as u64, all.iter().map(|c| c.size.min(HEAD)).sum());
+    progress.start(
+        Phase::Starts,
+        all.len() as u64,
+        all.iter().map(|c| c.size.min(HEAD)).sum(),
+    );
     // step 2: the starts, every file once
     let read: Vec<Read1> = all
         .par_iter()
@@ -371,7 +463,10 @@ fn find_in(groups: Vec<Vec<Candidate>>, cancel: &AtomicBool, progress: &Progress
         })
         .collect();
     if cancel.load(Ordering::Relaxed) {
-        return Outcome { cancelled: true, ..Outcome::default() };
+        return Outcome {
+            cancelled: true,
+            ..Outcome::default()
+        };
     }
     // the same size and start, hard links of one file made one (a file whose start is unlike the others' is out)
     let mut pending: Vec<Vec<(Read1, Vec<PathBuf>)>> = Vec::new();
@@ -385,7 +480,11 @@ fn find_in(groups: Vec<Vec<Candidate>>, cancel: &AtomicBool, progress: &Progress
     let mut out: Vec<Group> = done.into_iter().map(to_group).collect();
     // step 3: whole files, where the start was not all of them
     let todo: Vec<&(Read1, Vec<PathBuf>)> = whole.iter().flatten().collect();
-    progress.start(Phase::Whole, todo.len() as u64, todo.iter().map(|(r, _)| r.size).sum());
+    progress.start(
+        Phase::Whole,
+        todo.len() as u64,
+        todo.iter().map(|(r, _)| r.size).sum(),
+    );
     let hashed: Mutex<HashMap<PathBuf, [u8; 32]>> = Mutex::default();
     todo.par_iter().for_each(|(r, _)| {
         let h = read_whole(r, cancel, progress);
@@ -401,22 +500,44 @@ fn find_in(groups: Vec<Vec<Candidate>>, cancel: &AtomicBool, progress: &Progress
         }
     });
     if cancel.load(Ordering::Relaxed) {
-        return Outcome { cancelled: true, ..Outcome::default() };
+        return Outcome {
+            cancelled: true,
+            ..Outcome::default()
+        };
     }
     let hashed = hashed.into_inner();
     for g in whole {
-        let known: Vec<_> = g.into_iter().filter_map(|e| hashed.get(&e.0.path).map(|h| (*h, e))).collect();
-        out.extend(split_by(known, |(h, _)| *h).into_iter().map(|g| to_group(g.into_iter().map(|(_, e)| e).collect())));
+        let known: Vec<_> = g
+            .into_iter()
+            .filter_map(|e| hashed.get(&e.0.path).map(|h| (*h, e)))
+            .collect();
+        out.extend(
+            split_by(known, |(h, _)| *h)
+                .into_iter()
+                .map(|g| to_group(g.into_iter().map(|(_, e)| e).collect())),
+        );
     }
     order(&mut out);
     progress.phase.store(Phase::Done as u8, Ordering::Relaxed);
-    Outcome { groups: out, skipped: skipped.into_inner(), cancelled: false }
+    Outcome {
+        groups: out,
+        skipped: skipped.into_inner(),
+        cancelled: false,
+    }
 }
 
 fn to_group(g: Vec<(Read1, Vec<PathBuf>)>) -> Group {
     Group {
         size: g[0].0.size,
-        files: g.into_iter().map(|(r, links)| Dup { path: r.path, modified: r.modified, links, protected: r.protected }).collect(),
+        files: g
+            .into_iter()
+            .map(|(r, links)| Dup {
+                path: r.path,
+                modified: r.modified,
+                links,
+                protected: r.protected,
+            })
+            .collect(),
     }
 }
 
@@ -438,15 +559,32 @@ pub struct DupScan {
 impl DupScan {
     /// Searches the files under `under` in `tree` of at least `min` bytes.
     pub fn start(tree: Arc<DiskTree>, under: u32, min: u64) -> DupScan {
-        let scan = DupScan { cancel: Arc::default(), progress: Arc::default(), result: Arc::default() };
-        let (cancel, progress, result) = (scan.cancel.clone(), scan.progress.clone(), scan.result.clone());
-        let _ = std::thread::Builder::new().name("rf-duplicates".into()).spawn(move || {
-            let groups = size_groups(&tree, under, min, &cancel);
-            let threads = readers_for(tree.root_path());
-            drop(tree);
-            let out = if cancel.load(Ordering::Relaxed) { Outcome { cancelled: true, ..Outcome::default() } } else { find(groups, threads, &cancel, &progress) };
-            *result.lock() = Some(out);
-        });
+        let scan = DupScan {
+            cancel: Arc::default(),
+            progress: Arc::default(),
+            result: Arc::default(),
+        };
+        let (cancel, progress, result) = (
+            scan.cancel.clone(),
+            scan.progress.clone(),
+            scan.result.clone(),
+        );
+        let _ = std::thread::Builder::new()
+            .name("rf-duplicates".into())
+            .spawn(move || {
+                let groups = size_groups(&tree, under, min, &cancel);
+                let threads = readers_for(tree.root_path());
+                drop(tree);
+                let out = if cancel.load(Ordering::Relaxed) {
+                    Outcome {
+                        cancelled: true,
+                        ..Outcome::default()
+                    }
+                } else {
+                    find(groups, threads, &cancel, &progress)
+                };
+                *result.lock() = Some(out);
+            });
         scan
     }
 
@@ -484,18 +622,26 @@ mod tests {
     }
 
     fn search(dir: &Path, min: u64) -> Outcome {
-        let tree = DiskTree::build(dir, &AtomicBool::new(false), &crate::diskusage::Progress::default());
+        let tree = DiskTree::build(
+            dir,
+            &AtomicBool::new(false),
+            &crate::diskusage::Progress::default(),
+        );
         let groups = size_groups(&tree, 0, min, &AtomicBool::new(false));
         find(groups, 2, &AtomicBool::new(false), &Progress::default())
     }
 
     fn names(g: &Group) -> Vec<String> {
-        g.files.iter().map(|d| d.path.file_name().unwrap().to_string_lossy().into_owned()).collect()
+        g.files
+            .iter()
+            .map(|d| d.path.file_name().unwrap().to_string_lossy().into_owned())
+            .collect()
     }
 
     #[test]
     fn sizes_only_one_file_has_are_dropped() {
-        let g = group_sizes([("a", 5), ("b", 7), ("c", 5), ("d", 9), ("e", 9), ("f", 9)].into_iter());
+        let g =
+            group_sizes([("a", 5), ("b", 7), ("c", 5), ("d", 9), ("e", 9), ("f", 9)].into_iter());
         let mut lens: Vec<usize> = g.iter().map(Vec::len).collect();
         lens.sort();
         assert_eq!(lens, vec![2, 3]);
@@ -504,19 +650,39 @@ mod tests {
     #[test]
     fn a_split_keeps_order_and_drops_lone_keys() {
         // keys 1 2 3 0 1 2: 3 and 4 are alone
-        assert_eq!(split_by(vec![1, 2, 3, 4, 5, 6], |n| n % 4), vec![vec![1, 5], vec![2, 6]]);
+        assert_eq!(
+            split_by(vec![1, 2, 3, 4, 5, 6], |n| n % 4),
+            vec![vec![1, 5], vec![2, 6]]
+        );
     }
 
     #[test]
     fn the_biggest_waste_comes_first() {
-        let d = |p: &str| Dup { path: p.into(), modified: 0, links: Vec::new(), protected: false };
+        let d = |p: &str| Dup {
+            path: p.into(),
+            modified: 0,
+            links: Vec::new(),
+            protected: false,
+        };
         let mut g = vec![
-            Group { size: 10, files: vec![d("b"), d("a")] },
-            Group { size: 4, files: vec![d("x"), d("y"), d("z"), d("w")] },
-            Group { size: 100, files: vec![d("m"), d("n")] },
+            Group {
+                size: 10,
+                files: vec![d("b"), d("a")],
+            },
+            Group {
+                size: 4,
+                files: vec![d("x"), d("y"), d("z"), d("w")],
+            },
+            Group {
+                size: 100,
+                files: vec![d("m"), d("n")],
+            },
         ];
         order(&mut g);
-        assert_eq!(g.iter().map(Group::wasted).collect::<Vec<_>>(), vec![100, 12, 10]);
+        assert_eq!(
+            g.iter().map(Group::wasted).collect::<Vec<_>>(),
+            vec![100, 12, 10]
+        );
         assert_eq!(g[2].files[0].path, PathBuf::from("a"));
     }
 
@@ -577,15 +743,29 @@ mod tests {
 
     #[test]
     fn a_copy_with_other_names_frees_nothing() {
-        let d = |p: &str, links: usize| Dup { path: p.into(), modified: 0, links: vec![PathBuf::from("other"); links], protected: false };
+        let d = |p: &str, links: usize| Dup {
+            path: p.into(),
+            modified: 0,
+            links: vec![PathBuf::from("other"); links],
+            protected: false,
+        };
         // three plain copies: two can go
-        let g = Group { size: 10, files: vec![d("a", 0), d("b", 0), d("c", 0)] };
+        let g = Group {
+            size: 10,
+            files: vec![d("a", 0), d("b", 0), d("c", 0)],
+        };
         assert_eq!(g.wasted(), 20);
         // one of them has another name: it is the one kept, the two plain ones free their size
-        let g = Group { size: 10, files: vec![d("a", 1), d("b", 0), d("c", 0)] };
+        let g = Group {
+            size: 10,
+            files: vec![d("a", 1), d("b", 0), d("c", 0)],
+        };
         assert_eq!(g.wasted(), 20);
         // every copy has other names: putting a name away frees nothing
-        let g = Group { size: 10, files: vec![d("a", 1), d("b", 2)] };
+        let g = Group {
+            size: 10,
+            files: vec![d("a", 1), d("b", 2)],
+        };
         assert_eq!(g.wasted(), 0);
     }
 
@@ -595,7 +775,11 @@ mod tests {
         for n in ["x", "y", "z"] {
             fs::write(dir.join(n), b"twelve bytes").unwrap();
         }
-        let tree = DiskTree::build(&dir, &AtomicBool::new(false), &crate::diskusage::Progress::default());
+        let tree = DiskTree::build(
+            &dir,
+            &AtomicBool::new(false),
+            &crate::diskusage::Progress::default(),
+        );
         fs::remove_file(dir.join("z")).unwrap();
         let groups = size_groups(&tree, 0, 1, &AtomicBool::new(false));
         let out = find(groups, 1, &AtomicBool::new(false), &Progress::default());
@@ -610,7 +794,11 @@ mod tests {
         let dir = temp("cancel");
         fs::write(dir.join("a"), b"0123456789").unwrap();
         fs::write(dir.join("b"), b"0123456789").unwrap();
-        let tree = DiskTree::build(&dir, &AtomicBool::new(false), &crate::diskusage::Progress::default());
+        let tree = DiskTree::build(
+            &dir,
+            &AtomicBool::new(false),
+            &crate::diskusage::Progress::default(),
+        );
         let groups = size_groups(&tree, 0, 1, &AtomicBool::new(false));
         let out = find(groups, 1, &AtomicBool::new(true), &Progress::default());
         assert!(out.cancelled);
@@ -638,7 +826,11 @@ mod tests {
         fs::write(dir.join("in").join("a"), b"same").unwrap();
         fs::write(dir.join("in").join("b"), b"same").unwrap();
         fs::write(dir.join("c"), b"same").unwrap();
-        let tree = DiskTree::build(&dir, &AtomicBool::new(false), &crate::diskusage::Progress::default());
+        let tree = DiskTree::build(
+            &dir,
+            &AtomicBool::new(false),
+            &crate::diskusage::Progress::default(),
+        );
         let under = tree.find(&dir.join("in")).unwrap();
         let groups = size_groups(&tree, under, 1, &AtomicBool::new(false));
         assert_eq!(groups.len(), 1);
@@ -648,9 +840,16 @@ mod tests {
 
     #[test]
     fn what_windows_and_programs_keep_is_protected() {
-        let roots = vec![r"c:\windows\".to_string(), r"c:\program files\".to_string(), r"c:\programdata\".to_string()];
+        let roots = vec![
+            r"c:\windows\".to_string(),
+            r"c:\program files\".to_string(),
+            r"c:\programdata\".to_string(),
+        ];
         let p = |path: &str, a: u32| is_protected(Path::new(path), a, &roots);
-        assert!(p(r"C:\Windows\System32\DriverStore\FileRepository\nv\a.sys", 0));
+        assert!(p(
+            r"C:\Windows\System32\DriverStore\FileRepository\nv\a.sys",
+            0
+        ));
         assert!(p(r"c:\WINDOWS\WinSxS\Backup\a.dll", 0));
         assert!(p(r"C:\Program Files\App\b.dll", 0));
         assert!(p(r"C:\ProgramData\NVIDIA Corporation\x.bin", 0));
@@ -675,8 +874,16 @@ mod tests {
     fn the_real_system_folders_are_listed() {
         let roots = protected_roots();
         assert!(!roots.is_empty());
-        assert!(roots.iter().all(|r| r.ends_with('\\') && *r == r.to_lowercase()));
+        assert!(
+            roots
+                .iter()
+                .all(|r| r.ends_with('\\') && *r == r.to_lowercase())
+        );
         let windir = std::env::var("windir").unwrap();
-        assert!(is_protected(&Path::new(&windir).join("System32").join("kernel32.dll"), 0, &roots));
+        assert!(is_protected(
+            &Path::new(&windir).join("System32").join("kernel32.dll"),
+            0,
+            &roots
+        ));
     }
 }

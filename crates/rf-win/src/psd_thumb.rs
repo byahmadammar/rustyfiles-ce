@@ -34,7 +34,11 @@ const SIDE_MAX: u32 = 300_000;
 const CHANNELS_MAX: u16 = 56;
 
 pub fn handles(path: &Path) -> bool {
-    let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
     matches!(ext.as_str(), "psd" | "psb" | "pdd")
 }
 
@@ -85,8 +89,21 @@ fn read(file: File, size: u32) -> Option<RgbaImage> {
     if version != 1 && version != 2 {
         return None;
     }
-    let hd = Header { psb: version == 2, channels: be16(&h[12..14]), height: be32(&h[14..18]), width: be32(&h[18..22]), depth: be16(&h[22..24]), mode: be16(&h[24..26]) };
-    if hd.width == 0 || hd.height == 0 || hd.width > SIDE_MAX || hd.height > SIDE_MAX || hd.channels > CHANNELS_MAX || hd.width as u64 * hd.height as u64 > PIXELS_MAX {
+    let hd = Header {
+        psb: version == 2,
+        channels: be16(&h[12..14]),
+        height: be32(&h[14..18]),
+        width: be32(&h[18..22]),
+        depth: be16(&h[22..24]),
+        mode: be16(&h[24..26]),
+    };
+    if hd.width == 0
+        || hd.height == 0
+        || hd.width > SIDE_MAX
+        || hd.height > SIDE_MAX
+        || hd.channels > CHANNELS_MAX
+        || hd.width as u64 * hd.height as u64 > PIXELS_MAX
+    {
         return None;
     }
     // colour mode data
@@ -104,7 +121,11 @@ fn read(file: File, size: u32) -> Option<RgbaImage> {
     };
     let res = res.as_deref().map(resources).unwrap_or_default();
     // layer and mask information
-    let len = if hd.psb { read_u64(&mut r)? } else { read_u32(&mut r)? as u64 };
+    let len = if hd.psb {
+        read_u64(&mut r)?
+    } else {
+        read_u32(&mut r)? as u64
+    };
     r.seek_relative(i64::try_from(len).ok()?).ok()?;
     if res.merged != Some(false) {
         let start = r.stream_position().ok()?;
@@ -134,7 +155,9 @@ fn resources(mut b: &[u8]) -> Resources {
         }
         let size = be32(&b[at..at + 4]) as usize;
         at += 4;
-        let Some(data) = b.get(at..at + size) else { break };
+        let Some(data) = b.get(at..at + size) else {
+            break;
+        };
         match id {
             1057 if data.len() >= 5 => out.merged = Some(data[4] != 0),
             1036 | 1033 => {
@@ -155,7 +178,9 @@ fn thumbnail_resource(d: &[u8], bgr: bool) -> Option<RgbaImage> {
     if d.len() < 28 || be32(&d[0..4]) != 1 {
         return None;
     }
-    let mut img = image::load_from_memory_with_format(&d[28..], image::ImageFormat::Jpeg).ok()?.to_rgba8();
+    let mut img = image::load_from_memory_with_format(&d[28..], image::ImageFormat::Jpeg)
+        .ok()?
+        .to_rgba8();
     if bgr {
         for px in img.pixels_mut() {
             px.0.swap(0, 2);
@@ -203,7 +228,10 @@ fn merged(f: &mut File, start: u64, hd: &Header, size: u32) -> Option<RgbaImage>
             let mut table = vec![0u8; table_len];
             let mut br = BufReader::with_capacity(256 << 10, &mut *f);
             br.read_exact(&mut table).ok()?;
-            let lens: Vec<u32> = table.chunks_exact(entry).map(|e| if entry == 4 { be32(e) } else { be16(e) as u32 }).collect();
+            let lens: Vec<u32> = table
+                .chunks_exact(entry)
+                .map(|e| if entry == 4 { be32(e) } else { be16(e) as u32 })
+                .collect();
             let mut offsets = Vec::with_capacity(planes * h);
             let mut at = data_at + table.len() as u64;
             for &l in lens.iter().take(planes * h) {
@@ -248,7 +276,12 @@ fn merged(f: &mut File, start: u64, hd: &Header, size: u32) -> Option<RgbaImage>
             // CMYK is stored inverted (255 = no ink): naive conversion without a profile
             _ => {
                 let k = s[3] as u32;
-                [(s[0] as u32 * k / 255) as u8, (s[1] as u32 * k / 255) as u8, (s[2] as u32 * k / 255) as u8, 255]
+                [
+                    (s[0] as u32 * k / 255) as u8,
+                    (s[1] as u32 * k / 255) as u8,
+                    (s[2] as u32 * k / 255) as u8,
+                    255,
+                ]
             }
         };
     }
@@ -287,8 +320,14 @@ mod tests {
     #[test]
     fn packbits() {
         // Apple's example: FE AA 02 80 00 2A FD AA 03 80 00 2A 22 F7 AA
-        let src = [0xFE, 0xAA, 0x02, 0x80, 0x00, 0x2A, 0xFD, 0xAA, 0x03, 0x80, 0x00, 0x2A, 0x22, 0xF7, 0xAA];
-        let want = [0xAA, 0xAA, 0xAA, 0x80, 0x00, 0x2A, 0xAA, 0xAA, 0xAA, 0xAA, 0x80, 0x00, 0x2A, 0x22, 0xAA, 0xAA, 0xAA, 0xAA, 0xAA, 0xAA, 0xAA, 0xAA, 0xAA, 0xAA];
+        let src = [
+            0xFE, 0xAA, 0x02, 0x80, 0x00, 0x2A, 0xFD, 0xAA, 0x03, 0x80, 0x00, 0x2A, 0x22, 0xF7,
+            0xAA,
+        ];
+        let want = [
+            0xAA, 0xAA, 0xAA, 0x80, 0x00, 0x2A, 0xAA, 0xAA, 0xAA, 0xAA, 0x80, 0x00, 0x2A, 0x22,
+            0xAA, 0xAA, 0xAA, 0xAA, 0xAA, 0xAA, 0xAA, 0xAA, 0xAA, 0xAA,
+        ];
         let mut dst = [0u8; 24];
         assert!(unpack_bits(&src, &mut dst).is_some());
         assert_eq!(dst, want);
@@ -318,7 +357,11 @@ mod tests {
         v.extend_from_slice(&res);
         v.extend_from_slice(&0u32.to_be_bytes()); // layers
         v.extend_from_slice(&1u16.to_be_bytes()); // RLE
-        let planes: [[[u8; 3]; 2]; 3] = [[[255, 0, 0], [10, 20, 30]], [[0, 255, 0], [40, 50, 60]], [[0, 0, 255], [70, 80, 90]]];
+        let planes: [[[u8; 3]; 2]; 3] = [
+            [[255, 0, 0], [10, 20, 30]],
+            [[0, 255, 0], [40, 50, 60]],
+            [[0, 0, 255], [70, 80, 90]],
+        ];
         for _ in 0..6 {
             v.extend_from_slice(&4u16.to_be_bytes());
         }
@@ -344,7 +387,11 @@ mod tests {
     #[test]
     fn a_header_asking_for_huge_buffers_is_refused() {
         // RGB, RLE, 8-bit; the header's numbers ask for tables of gigabytes, and the file holds a few dozen bytes
-        for (channels, height, width) in [(65_535u16, 1_000_000u32, 1u32), (56, 300_000, 300_000), (3, 1, 4_000_000_000)] {
+        for (channels, height, width) in [
+            (65_535u16, 1_000_000u32, 1u32),
+            (56, 300_000, 300_000),
+            (3, 1, 4_000_000_000),
+        ] {
             let mut v = Vec::new();
             v.extend_from_slice(b"8BPS");
             v.extend_from_slice(&2u16.to_be_bytes());

@@ -6,14 +6,21 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use windows::Win32::Foundation::{HWND, LPARAM, TRUE};
-use windows::core::BOOL;
 use windows::Win32::System::Com::{CoTaskMemFree, IDataObject};
 use windows::Win32::System::Ole::{DROPEFFECT, DROPEFFECT_COPY, DROPEFFECT_LINK, DROPEFFECT_MOVE};
-use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentProcessId, GetCurrentThreadId};
-use windows::Win32::UI::WindowsAndMessaging::{EnumWindows, GetClassNameW, GetSystemMetrics, GetWindowThreadProcessId, IsWindowVisible, SM_SWAPBUTTON, SW_HIDE, ShowWindow};
+use windows::Win32::System::Threading::{
+    AttachThreadInput, GetCurrentProcessId, GetCurrentThreadId,
+};
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_RBUTTON};
 use windows::Win32::UI::Shell::Common::ITEMIDLIST;
-use windows::Win32::UI::Shell::{ILFindLastID, SHCreateDataObject, SHDoDragDrop, SHParseDisplayName};
+use windows::Win32::UI::Shell::{
+    ILFindLastID, SHCreateDataObject, SHDoDragDrop, SHParseDisplayName,
+};
+use windows::Win32::UI::WindowsAndMessaging::{
+    EnumWindows, GetClassNameW, GetSystemMetrics, GetWindowThreadProcessId, IsWindowVisible,
+    SM_SWAPBUTTON, SW_HIDE, ShowWindow,
+};
+use windows::core::BOOL;
 use windows::core::PCWSTR;
 
 use std::sync::Mutex;
@@ -46,26 +53,61 @@ pub(crate) fn parse(path: &Path) -> anyhow::Result<Pidl> {
 pub fn data_object(items: &[PathBuf]) -> anyhow::Result<IDataObject> {
     use windows::Win32::UI::Shell::{IShellFolder, SHGetDesktopFolder};
     anyhow::ensure!(!items.is_empty(), "no items");
-    let parent = items[0].parent().ok_or_else(|| anyhow::anyhow!("no parent"))?;
+    let parent = items[0]
+        .parent()
+        .ok_or_else(|| anyhow::anyhow!("no parent"))?;
     let folder = parse(parent)?;
     // Same-folder items only (child pidls are relative to `folder`).
-    let items: Vec<&PathBuf> = items.iter().filter(|p| p.parent() == Some(parent)).collect();
-    let shell_folder: Option<IShellFolder> = unsafe { SHGetDesktopFolder().and_then(|d| d.BindToObject(folder.0, None)).ok() };
+    let items: Vec<&PathBuf> = items
+        .iter()
+        .filter(|p| p.parent() == Some(parent))
+        .collect();
+    let shell_folder: Option<IShellFolder> = unsafe {
+        SHGetDesktopFolder()
+            .and_then(|d| d.BindToObject(folder.0, None))
+            .ok()
+    };
     // (each kept whole: relative ones are the child itself, full ones give their last part)
     let mut kept: Vec<(Pidl, bool)> = Vec::with_capacity(items.len());
     for p in &items {
-        let by_name = shell_folder.as_ref().zip(p.file_name()).and_then(|(sf, name)| {
-            let w: Vec<u16> = name.to_string_lossy().encode_utf16().chain(Some(0)).collect();
-            let mut child: *mut ITEMIDLIST = std::ptr::null_mut();
-            unsafe { sf.ParseDisplayName(HWND::default(), None, PCWSTR(w.as_ptr()), None, &mut child, std::ptr::null_mut()) }.ok()?;
-            (!child.is_null()).then_some(Pidl(child))
-        });
+        let by_name = shell_folder
+            .as_ref()
+            .zip(p.file_name())
+            .and_then(|(sf, name)| {
+                let w: Vec<u16> = name
+                    .to_string_lossy()
+                    .encode_utf16()
+                    .chain(Some(0))
+                    .collect();
+                let mut child: *mut ITEMIDLIST = std::ptr::null_mut();
+                unsafe {
+                    sf.ParseDisplayName(
+                        HWND::default(),
+                        None,
+                        PCWSTR(w.as_ptr()),
+                        None,
+                        &mut child,
+                        std::ptr::null_mut(),
+                    )
+                }
+                .ok()?;
+                (!child.is_null()).then_some(Pidl(child))
+            });
         kept.push(match by_name {
             Some(c) => (c, true),
             None => (parse(p)?, false),
         });
     }
-    let children: Vec<*const ITEMIDLIST> = kept.iter().map(|(p, relative)| if *relative { p.0 as *const _ } else { unsafe { ILFindLastID(p.0) as *const _ } }).collect();
+    let children: Vec<*const ITEMIDLIST> = kept
+        .iter()
+        .map(|(p, relative)| {
+            if *relative {
+                p.0 as *const _
+            } else {
+                unsafe { ILFindLastID(p.0) as *const _ }
+            }
+        })
+        .collect();
     Ok(unsafe { SHCreateDataObject(Some(folder.0), Some(&children), None)? })
 }
 
@@ -73,12 +115,21 @@ pub fn data_object(items: &[PathBuf]) -> anyhow::Result<IDataObject> {
 /// `ui_thread` is the id of the thread that owns the window where the drag started; its input
 /// state is attached so this thread can take mouse capture while the button is still down.
 pub fn drag_out(owner: HWND, ui_thread: u32, items: &[PathBuf]) -> anyhow::Result<DROPEFFECT> {
-    drag_out_allowing(owner, ui_thread, items, DROPEFFECT_COPY | DROPEFFECT_MOVE | DROPEFFECT_LINK)
+    drag_out_allowing(
+        owner,
+        ui_thread,
+        items,
+        DROPEFFECT_COPY | DROPEFFECT_MOVE | DROPEFFECT_LINK,
+    )
 }
 
 /// [`drag_out`] for files that must not be MOVED by the target: a copy or a link only (the Start panel's recommended files and the
 /// copies of its apps' shortcuts). The target still decides between the two by its own rules.
-pub fn drag_out_copy_only(owner: HWND, ui_thread: u32, items: &[PathBuf]) -> anyhow::Result<DROPEFFECT> {
+pub fn drag_out_copy_only(
+    owner: HWND,
+    ui_thread: u32,
+    items: &[PathBuf],
+) -> anyhow::Result<DROPEFFECT> {
     // The allowed-effects mask binds the OLE targets of other programs, but our own windows take a drop as a plain list of paths and ask
     // `default_transfer`, which moves on the same drive. So the paths are also remembered here, and `default_transfer` copies them.
     mark_copy_only(items, DRAG_LIMIT);
@@ -115,7 +166,9 @@ fn deferred_data_object(
     resolved: std::sync::Arc<std::sync::OnceLock<Result<Vec<PathBuf>, String>>>,
 ) -> IDataObject {
     let preferred_fmt = unsafe {
-        windows::Win32::System::DataExchange::RegisterClipboardFormatW(windows::core::w!("Preferred DropEffect")) as u16
+        windows::Win32::System::DataExchange::RegisterClipboardFormatW(windows::core::w!(
+            "Preferred DropEffect"
+        )) as u16
     };
     DeferredDrop {
         ready: Mutex::new(Some(ready)),
@@ -188,7 +241,10 @@ fn hdrop_bytes(paths: &[PathBuf]) -> Vec<u8> {
     };
     let mut bytes = Vec::new();
     bytes.extend_from_slice(unsafe {
-        std::slice::from_raw_parts(&header as *const _ as *const u8, std::mem::size_of::<DROPFILES>())
+        std::slice::from_raw_parts(
+            &header as *const _ as *const u8,
+            std::mem::size_of::<DROPFILES>(),
+        )
     });
     for p in paths {
         for c in crate::wide::wide(p) {
@@ -201,7 +257,10 @@ fn hdrop_bytes(paths: &[PathBuf]) -> Vec<u8> {
 
 #[allow(non_snake_case)]
 impl windows::Win32::System::Com::IDataObject_Impl for DeferredDrop_Impl {
-    fn GetData(&self, f: *const windows::Win32::System::Com::FORMATETC) -> windows::core::Result<windows::Win32::System::Com::STGMEDIUM> {
+    fn GetData(
+        &self,
+        f: *const windows::Win32::System::Com::FORMATETC,
+    ) -> windows::core::Result<windows::Win32::System::Com::STGMEDIUM> {
         use windows::Win32::Foundation::{DV_E_FORMATETC, E_FAIL};
         use windows::Win32::System::Com::TYMED_HGLOBAL;
         use windows::Win32::System::Ole::CF_HDROP;
@@ -213,43 +272,84 @@ impl windows::Win32::System::Com::IDataObject_Impl for DeferredDrop_Impl {
             return hglobal_medium(&DROPEFFECT_COPY.0.to_le_bytes());
         }
         if f.cfFormat == CF_HDROP.0 {
-            let paths = self.paths().map_err(|_| windows::core::Error::from(E_FAIL))?;
+            let paths = self
+                .paths()
+                .map_err(|_| windows::core::Error::from(E_FAIL))?;
             return hglobal_medium(&hdrop_bytes(paths));
         }
         Err(DV_E_FORMATETC.into())
     }
-    fn GetDataHere(&self, _: *const windows::Win32::System::Com::FORMATETC, _: *mut windows::Win32::System::Com::STGMEDIUM) -> windows::core::Result<()> {
+    fn GetDataHere(
+        &self,
+        _: *const windows::Win32::System::Com::FORMATETC,
+        _: *mut windows::Win32::System::Com::STGMEDIUM,
+    ) -> windows::core::Result<()> {
         Err(windows::Win32::Foundation::E_NOTIMPL.into())
     }
-    fn QueryGetData(&self, f: *const windows::Win32::System::Com::FORMATETC) -> windows::core::HRESULT {
+    fn QueryGetData(
+        &self,
+        f: *const windows::Win32::System::Com::FORMATETC,
+    ) -> windows::core::HRESULT {
         use windows::Win32::Foundation::{DV_E_FORMATETC, S_OK};
         use windows::Win32::System::Com::TYMED_HGLOBAL;
         use windows::Win32::System::Ole::CF_HDROP;
         let f = unsafe { &*f };
-        if f.tymed & (TYMED_HGLOBAL.0 as u32) != 0 && (f.cfFormat == CF_HDROP.0 || f.cfFormat == self.preferred_fmt) {
+        if f.tymed & (TYMED_HGLOBAL.0 as u32) != 0
+            && (f.cfFormat == CF_HDROP.0 || f.cfFormat == self.preferred_fmt)
+        {
             S_OK
         } else {
             DV_E_FORMATETC
         }
     }
-    fn GetCanonicalFormatEtc(&self, _: *const windows::Win32::System::Com::FORMATETC, _: *mut windows::Win32::System::Com::FORMATETC) -> windows::core::HRESULT {
+    fn GetCanonicalFormatEtc(
+        &self,
+        _: *const windows::Win32::System::Com::FORMATETC,
+        _: *mut windows::Win32::System::Com::FORMATETC,
+    ) -> windows::core::HRESULT {
         windows::Win32::Foundation::E_NOTIMPL
     }
-    fn SetData(&self, _: *const windows::Win32::System::Com::FORMATETC, _: *const windows::Win32::System::Com::STGMEDIUM, _: BOOL) -> windows::core::Result<()> {
+    fn SetData(
+        &self,
+        _: *const windows::Win32::System::Com::FORMATETC,
+        _: *const windows::Win32::System::Com::STGMEDIUM,
+        _: BOOL,
+    ) -> windows::core::Result<()> {
         Err(windows::Win32::Foundation::E_NOTIMPL.into())
     }
     /// Lists what `GetData` serves (issue 2365): a program that lists a drag's formats before it takes a drop (browsers, mail, Office)
     /// saw none and refused it. The paths are not asked for here: listing must not wait for the extraction.
-    fn EnumFormatEtc(&self, direction: u32) -> windows::core::Result<windows::Win32::System::Com::IEnumFORMATETC> {
-        use windows::Win32::System::Com::{DATADIR_GET, DVASPECT_CONTENT, FORMATETC, TYMED_HGLOBAL};
+    fn EnumFormatEtc(
+        &self,
+        direction: u32,
+    ) -> windows::core::Result<windows::Win32::System::Com::IEnumFORMATETC> {
+        use windows::Win32::System::Com::{
+            DATADIR_GET, DVASPECT_CONTENT, FORMATETC, TYMED_HGLOBAL,
+        };
         use windows::Win32::System::Ole::CF_HDROP;
         if direction != DATADIR_GET.0 as u32 {
             return Err(windows::Win32::Foundation::E_NOTIMPL.into());
         }
-        let fmt = |cf: u16| FORMATETC { cfFormat: cf, ptd: std::ptr::null_mut(), dwAspect: DVASPECT_CONTENT.0, lindex: -1, tymed: TYMED_HGLOBAL.0 as u32 };
-        unsafe { windows::Win32::UI::Shell::SHCreateStdEnumFmtEtc(&[fmt(CF_HDROP.0), fmt(self.preferred_fmt)]) }
+        let fmt = |cf: u16| FORMATETC {
+            cfFormat: cf,
+            ptd: std::ptr::null_mut(),
+            dwAspect: DVASPECT_CONTENT.0,
+            lindex: -1,
+            tymed: TYMED_HGLOBAL.0 as u32,
+        };
+        unsafe {
+            windows::Win32::UI::Shell::SHCreateStdEnumFmtEtc(&[
+                fmt(CF_HDROP.0),
+                fmt(self.preferred_fmt),
+            ])
+        }
     }
-    fn DAdvise(&self, _: *const windows::Win32::System::Com::FORMATETC, _: u32, _: windows::core::Ref<windows::Win32::System::Com::IAdviseSink>) -> windows::core::Result<u32> {
+    fn DAdvise(
+        &self,
+        _: *const windows::Win32::System::Com::FORMATETC,
+        _: u32,
+        _: windows::core::Ref<windows::Win32::System::Com::IAdviseSink>,
+    ) -> windows::core::Result<u32> {
         Err(windows::Win32::Foundation::OLE_E_ADVISENOTSUPPORTED.into())
     }
     fn DUnadvise(&self, _: u32) -> windows::core::Result<()> {
@@ -275,7 +375,9 @@ fn key(p: &Path) -> String {
 /// Marks `items` as the subject of a copy-only drag for `for_how_long` (replacing an earlier mark of the same path).
 pub fn mark_copy_only(items: &[PathBuf], for_how_long: Duration) {
     let now = Instant::now();
-    let Ok(mut marks) = COPY_ONLY.lock() else { return };
+    let Ok(mut marks) = COPY_ONLY.lock() else {
+        return;
+    };
     marks.retain(|(_, until)| *until > now);
     for p in items {
         let k = key(p);
@@ -286,22 +388,40 @@ pub fn mark_copy_only(items: &[PathBuf], for_how_long: Duration) {
 
 /// Whether every one of `sources` belongs to a copy-only drag that is going on or has just ended at `now`.
 fn copy_only_at(sources: &[PathBuf], now: Instant) -> bool {
-    let Ok(marks) = COPY_ONLY.lock() else { return false };
-    !sources.is_empty() && sources.iter().all(|s| marks.iter().any(|(m, until)| *until > now && *m == key(s)))
+    let Ok(marks) = COPY_ONLY.lock() else {
+        return false;
+    };
+    !sources.is_empty()
+        && sources
+            .iter()
+            .all(|s| marks.iter().any(|(m, until)| *until > now && *m == key(s)))
 }
 
-fn drag_out_allowing(owner: HWND, ui_thread: u32, items: &[PathBuf], allowed: DROPEFFECT) -> anyhow::Result<DROPEFFECT> {
+fn drag_out_allowing(
+    owner: HWND,
+    ui_thread: u32,
+    items: &[PathBuf],
+    allowed: DROPEFFECT,
+) -> anyhow::Result<DROPEFFECT> {
     drag_data(owner, ui_thread, data_object(items)?, allowed)
 }
 
 /// The drag loop of [`drag_out`] for a data object made elsewhere (the Recycle Bin's own, `recycle::drag_out`).
-pub(crate) fn drag_data(owner: HWND, ui_thread: u32, data: IDataObject, allowed: DROPEFFECT) -> anyhow::Result<DROPEFFECT> {
+pub(crate) fn drag_data(
+    owner: HWND,
+    ui_thread: u32,
+    data: IDataObject,
+    allowed: DROPEFFECT,
+) -> anyhow::Result<DROPEFFECT> {
     let waited = asked_ms_ago();
     unsafe {
         // The button may already be up (very short drags) — don't start a drag then.
         let down = |vk: i32| (GetAsyncKeyState(vk) as u16 & 0x8000) != 0;
         if !down(VK_LBUTTON.0 as i32) && !down(VK_RBUTTON.0 as i32) {
-            log::warn!("drag: not begun, the button was up again {} after the drag was asked for", ms(waited));
+            log::warn!(
+                "drag: not begun, the button was up again {} after the drag was asked for",
+                ms(waited)
+            );
             return Ok(DROPEFFECT(0));
         }
         if waited.is_some_and(|w| w >= 200) {
@@ -317,7 +437,14 @@ pub(crate) fn drag_data(owner: HWND, ui_thread: u32, data: IDataObject, allowed:
         // (a drag that Windows ends at once never showed: it took the button for up, or could not take the mouse)
         let took = began.elapsed().as_millis();
         if took < 60 {
-            log::warn!("drag: Windows ended it after {took} ms ({r:?}); the thread's input was {}", if attached { "joined to the window's" } else { "NOT joined to the window's" });
+            log::warn!(
+                "drag: Windows ended it after {took} ms ({r:?}); the thread's input was {}",
+                if attached {
+                    "joined to the window's"
+                } else {
+                    "NOT joined to the window's"
+                }
+            );
         }
         if attached {
             let _ = AttachThreadInput(me, ui_thread, false);
@@ -343,20 +470,32 @@ pub(crate) fn drag_data(owner: HWND, ui_thread: u32, data: IDataObject, allowed:
 static SAID_KEY_STATE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 fn buttons_into_key_state() {
-    use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyboardState, SetKeyboardState, VK_CONTROL, VK_MENU, VK_SHIFT};
+    use windows::Win32::UI::Input::KeyboardAndMouse::{
+        GetKeyboardState, SetKeyboardState, VK_CONTROL, VK_MENU, VK_SHIFT,
+    };
     let mut state = [0u8; 256];
     unsafe {
         if GetKeyboardState(&mut state).is_err() {
             return;
         }
         let swapped = GetSystemMetrics(SM_SWAPBUTTON) != 0;
-        for vk in [VK_LBUTTON.0, VK_RBUTTON.0, VK_CONTROL.0, VK_SHIFT.0, VK_MENU.0] {
+        for vk in [
+            VK_LBUTTON.0,
+            VK_RBUTTON.0,
+            VK_CONTROL.0,
+            VK_SHIFT.0,
+            VK_MENU.0,
+        ] {
             let held = (GetAsyncKeyState(physical_button(vk, swapped) as i32) as u16 & 0x8000) != 0;
             let was = state[vk as usize] & 0x80 != 0;
             // (said once a run: on the first PC it was tried on with a real mouse, 2026-12-04, the left button read "up" at the
             // start of every one of 26 drags, so this is the rule after the join, not an accident worth a line each time)
             if held != was && !SAID_KEY_STATE.swap(true, Ordering::Relaxed) {
-                log::warn!("drag: the key state of the drag's thread had key {vk:#04x} {} while it is {} (written back; said once a run)", if was { "down" } else { "up" }, if held { "down" } else { "up" });
+                log::warn!(
+                    "drag: the key state of the drag's thread had key {vk:#04x} {} while it is {} (written back; said once a run)",
+                    if was { "down" } else { "up" },
+                    if held { "down" } else { "up" }
+                );
             }
             state[vk as usize] = (state[vk as usize] & !0x80) | if held { 0x80 } else { 0 };
         }
@@ -396,7 +535,11 @@ pub fn drag_asked() {
 }
 
 fn asked_ms_ago() -> Option<u128> {
-    ASKED.lock().unwrap_or_else(|p| p.into_inner()).take().map(|t| t.elapsed().as_millis())
+    ASKED
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .take()
+        .map(|t| t.elapsed().as_millis())
 }
 
 fn ms(waited: Option<u128>) -> String {
@@ -443,7 +586,9 @@ fn put_away_drag_images(serial: u32) {
             }
             let n = hide_drag_images();
             if n > 0 {
-                log::info!("dnd: hid {n} drag picture(s) still on the screen {wait} ms into the clean-up");
+                log::info!(
+                    "dnd: hid {n} drag picture(s) still on the screen {wait} ms into the clean-up"
+                );
             }
         }
     });
@@ -485,11 +630,23 @@ pub fn set_plain_drag(kind: u8) {
 }
 
 pub fn default_transfer(sources: &[PathBuf], dest_dir: &Path, ctrl: bool, shift: bool) -> Transfer {
-    transfer_with(sources, dest_dir, ctrl, shift, PLAIN_DRAG.load(std::sync::atomic::Ordering::Relaxed))
+    transfer_with(
+        sources,
+        dest_dir,
+        ctrl,
+        shift,
+        PLAIN_DRAG.load(std::sync::atomic::Ordering::Relaxed),
+    )
 }
 
 /// [`default_transfer`] with the plain-drag setting given (`plain`, see [`PLAIN_DRAG`]).
-fn transfer_with(sources: &[PathBuf], dest_dir: &Path, ctrl: bool, shift: bool, plain: u8) -> Transfer {
+fn transfer_with(
+    sources: &[PathBuf],
+    dest_dir: &Path,
+    ctrl: bool,
+    shift: bool,
+    plain: u8,
+) -> Transfer {
     // (a drag that was started copy-only, the Start panel's recommended files, is copied by our own windows as well: not even Shift moves it)
     if copy_only_at(sources, Instant::now()) {
         return Transfer::Copy;
@@ -505,7 +662,11 @@ fn transfer_with(sources: &[PathBuf], dest_dir: &Path, ctrl: bool, shift: bool, 
         2 => return Transfer::Copy,
         _ => {}
     }
-    let vol = |p: &Path| p.components().next().map(|c| c.as_os_str().to_string_lossy().to_lowercase());
+    let vol = |p: &Path| {
+        p.components()
+            .next()
+            .map(|c| c.as_os_str().to_string_lossy().to_lowercase())
+    };
     match sources.first() {
         Some(s) if vol(s) == vol(dest_dir) => Transfer::Move,
         _ => Transfer::Copy,
@@ -520,7 +681,9 @@ pub fn is_invalid_drop(sources: &[PathBuf], dest_dir: &Path) -> bool {
 /// [`is_invalid_drop`] for a drop that is known to be a `kind`: a COPY into the folder the items are in makes "x - Copy" beside them,
 /// as in Explorer (issue 219: Ctrl and a drop in the same folder did nothing).
 pub fn is_invalid_drop_as(sources: &[PathBuf], dest_dir: &Path, kind: Transfer) -> bool {
-    sources.iter().any(|s| dest_dir == s || dest_dir.starts_with(s))
+    sources
+        .iter()
+        .any(|s| dest_dir == s || dest_dir.starts_with(s))
         || (kind == Transfer::Move && sources.iter().all(|s| s.parent() == Some(dest_dir)))
 }
 
@@ -531,29 +694,74 @@ mod tests {
     #[test]
     fn transfer_rules() {
         let src = vec![PathBuf::from(r"C:\a\x.txt")];
-        assert_eq!(default_transfer(&src, Path::new(r"C:\b"), false, false), Transfer::Move);
-        assert_eq!(default_transfer(&src, Path::new(r"D:\b"), false, false), Transfer::Copy);
-        assert_eq!(default_transfer(&src, Path::new(r"D:\b"), false, true), Transfer::Move);
-        assert_eq!(default_transfer(&src, Path::new(r"C:\b"), true, false), Transfer::Copy);
+        assert_eq!(
+            default_transfer(&src, Path::new(r"C:\b"), false, false),
+            Transfer::Move
+        );
+        assert_eq!(
+            default_transfer(&src, Path::new(r"D:\b"), false, false),
+            Transfer::Copy
+        );
+        assert_eq!(
+            default_transfer(&src, Path::new(r"D:\b"), false, true),
+            Transfer::Move
+        );
+        assert_eq!(
+            default_transfer(&src, Path::new(r"C:\b"), true, false),
+            Transfer::Copy
+        );
         // the setting for a plain drag (issue 466); Ctrl and Shift still win
-        assert_eq!(transfer_with(&src, Path::new(r"C:"), false, false, 2), Transfer::Copy);
-        assert_eq!(transfer_with(&src, Path::new(r"C:"), false, true, 2), Transfer::Move);
-        assert_eq!(transfer_with(&src, Path::new(r"D:"), false, false, 1), Transfer::Move);
-        assert_eq!(transfer_with(&src, Path::new(r"D:"), true, false, 1), Transfer::Copy);
-        assert_eq!(transfer_with(&src, Path::new(r"D:"), false, false, 0), Transfer::Copy);
+        assert_eq!(
+            transfer_with(&src, Path::new(r"C:"), false, false, 2),
+            Transfer::Copy
+        );
+        assert_eq!(
+            transfer_with(&src, Path::new(r"C:"), false, true, 2),
+            Transfer::Move
+        );
+        assert_eq!(
+            transfer_with(&src, Path::new(r"D:"), false, false, 1),
+            Transfer::Move
+        );
+        assert_eq!(
+            transfer_with(&src, Path::new(r"D:"), true, false, 1),
+            Transfer::Copy
+        );
+        assert_eq!(
+            transfer_with(&src, Path::new(r"D:"), false, false, 0),
+            Transfer::Copy
+        );
         assert!(is_invalid_drop(&src, Path::new(r"C:\a")));
-        assert!(is_invalid_drop(&[PathBuf::from(r"C:\a")], Path::new(r"C:\a\sub")));
+        assert!(is_invalid_drop(
+            &[PathBuf::from(r"C:\a")],
+            Path::new(r"C:\a\sub")
+        ));
         assert!(!is_invalid_drop(&src, Path::new(r"C:\b")));
         // a copy into the items' own folder is a duplicate; a folder still cannot go into itself or its own child
-        assert!(!is_invalid_drop_as(&src, Path::new(r"C:\a"), Transfer::Copy));
-        assert!(is_invalid_drop_as(&[PathBuf::from(r"C:\a")], Path::new(r"C:\a"), Transfer::Copy));
-        assert!(is_invalid_drop_as(&[PathBuf::from(r"C:\a")], Path::new(r"C:\a\sub"), Transfer::Copy));
+        assert!(!is_invalid_drop_as(
+            &src,
+            Path::new(r"C:\a"),
+            Transfer::Copy
+        ));
+        assert!(is_invalid_drop_as(
+            &[PathBuf::from(r"C:\a")],
+            Path::new(r"C:\a"),
+            Transfer::Copy
+        ));
+        assert!(is_invalid_drop_as(
+            &[PathBuf::from(r"C:\a")],
+            Path::new(r"C:\a\sub"),
+            Transfer::Copy
+        ));
     }
-
 
     #[test]
     fn with_the_buttons_swapped_the_held_primary_button_is_read_from_the_right_one() {
-        let (l, r, ctrl) = (VK_LBUTTON.0, VK_RBUTTON.0, windows::Win32::UI::Input::KeyboardAndMouse::VK_CONTROL.0);
+        let (l, r, ctrl) = (
+            VK_LBUTTON.0,
+            VK_RBUTTON.0,
+            windows::Win32::UI::Input::KeyboardAndMouse::VK_CONTROL.0,
+        );
         assert_eq!(physical_button(l, false), l);
         assert_eq!(physical_button(r, false), r);
         // (issue 1159: before, the physical left button stood for the logical left one even with the buttons swapped)
@@ -566,19 +774,46 @@ mod tests {
     fn a_file_dragged_copy_only_is_copied_by_our_own_windows_even_on_the_same_drive() {
         let mine = PathBuf::from("C:/rf-copy-only-test/mine.txt");
         let other = PathBuf::from("C:/rf-copy-only-test/other.txt");
-        let one = |p: &PathBuf, shift: bool| default_transfer(std::slice::from_ref(p), Path::new("C:/rf-copy-only-dest"), false, shift);
+        let one = |p: &PathBuf, shift: bool| {
+            default_transfer(
+                std::slice::from_ref(p),
+                Path::new("C:/rf-copy-only-dest"),
+                false,
+                shift,
+            )
+        };
         // (before the fix a same-volume drop was a Move whatever the drag allowed)
         assert_eq!(one(&mine, false), Transfer::Move);
         mark_copy_only(std::slice::from_ref(&mine), Duration::from_secs(60));
         assert_eq!(one(&mine, false), Transfer::Copy);
         assert_eq!(one(&mine, true), Transfer::Copy, "Shift does not move it");
-        assert_eq!(default_transfer(&[PathBuf::from("c:/RF-COPY-ONLY-TEST/MINE.TXT")], Path::new("C:/rf-copy-only-dest"), false, false), Transfer::Copy, "case does not matter");
+        assert_eq!(
+            default_transfer(
+                &[PathBuf::from("c:/RF-COPY-ONLY-TEST/MINE.TXT")],
+                Path::new("C:/rf-copy-only-dest"),
+                false,
+                false
+            ),
+            Transfer::Copy,
+            "case does not matter"
+        );
         // another file, or a list that is not all marked, keeps the ordinary rule
         assert_eq!(one(&other, false), Transfer::Move);
-        assert_eq!(default_transfer(&[mine.clone(), other], Path::new("C:/rf-copy-only-dest"), false, false), Transfer::Move);
+        assert_eq!(
+            default_transfer(
+                &[mine.clone(), other],
+                Path::new("C:/rf-copy-only-dest"),
+                false,
+                false
+            ),
+            Transfer::Move
+        );
         // the mark ends
         assert!(copy_only_at(std::slice::from_ref(&mine), Instant::now()));
-        assert!(!copy_only_at(std::slice::from_ref(&mine), Instant::now() + Duration::from_secs(61)));
+        assert!(!copy_only_at(
+            std::slice::from_ref(&mine),
+            Instant::now() + Duration::from_secs(61)
+        ));
         mark_copy_only(std::slice::from_ref(&mine), Duration::ZERO);
         assert_eq!(one(&mine, false), Transfer::Move);
     }
@@ -588,16 +823,40 @@ mod tests {
         use windows::Win32::System::LibraryLoader::GetModuleHandleW;
         use windows::Win32::UI::WindowsAndMessaging::*;
         use windows::core::{PCWSTR, w};
-        unsafe extern "system" fn proc_(h: HWND, m: u32, wp: windows::Win32::Foundation::WPARAM, lp: LPARAM) -> windows::Win32::Foundation::LRESULT {
+        unsafe extern "system" fn proc_(
+            h: HWND,
+            m: u32,
+            wp: windows::Win32::Foundation::WPARAM,
+            lp: LPARAM,
+        ) -> windows::Win32::Foundation::LRESULT {
             unsafe { DefWindowProcW(h, m, wp, lp) }
         }
         unsafe {
             let hinst = GetModuleHandleW(None).unwrap();
             let make = |class: PCWSTR| {
-                let wc = WNDCLASSW { lpfnWndProc: Some(proc_), hInstance: hinst.into(), lpszClassName: class, ..Default::default() };
+                let wc = WNDCLASSW {
+                    lpfnWndProc: Some(proc_),
+                    hInstance: hinst.into(),
+                    lpszClassName: class,
+                    ..Default::default()
+                };
                 RegisterClassW(&wc);
                 // (1 px, far off every screen, never activated)
-                let h = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, class, w!(""), WS_POPUP, -32000, -32000, 1, 1, None, None, Some(hinst.into()), None).unwrap();
+                let h = CreateWindowExW(
+                    WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+                    class,
+                    w!(""),
+                    WS_POPUP,
+                    -32000,
+                    -32000,
+                    1,
+                    1,
+                    None,
+                    None,
+                    Some(hinst.into()),
+                    None,
+                )
+                .unwrap();
                 let _ = ShowWindow(h, SW_SHOWNOACTIVATE);
                 h
             };
@@ -605,8 +864,14 @@ mod tests {
             let other = make(w!("rustyfiles.NotADragImage"));
             assert!(IsWindowVisible(picture).as_bool());
             assert!(hide_drag_images() >= 1);
-            assert!(!IsWindowVisible(picture).as_bool(), "the drag picture is hidden");
-            assert!(IsWindowVisible(other).as_bool(), "another window is left alone");
+            assert!(
+                !IsWindowVisible(picture).as_bool(),
+                "the drag picture is hidden"
+            );
+            assert!(
+                IsWindowVisible(other).as_bool(),
+                "another window is left alone"
+            );
             assert_eq!(hide_drag_images(), 0, "nothing more to hide");
             let _ = DestroyWindow(picture);
             let _ = DestroyWindow(other);
@@ -650,16 +915,23 @@ mod tests {
         };
         // QueryGetData succeeds immediately even while extraction is still blocked.
         assert_eq!(unsafe { obj.QueryGetData(&fmt) }, S_OK);
-        assert!(resolved.get().is_none(), "QueryGetData must not block on extraction");
+        assert!(
+            resolved.get().is_none(),
+            "QueryGetData must not block on extraction"
+        );
 
         // The formats are listed at once too (issue 2365: a target that lists them saw none): the file list and the drop effect.
-        let en = unsafe { obj.EnumFormatEtc(windows::Win32::System::Com::DATADIR_GET.0 as u32) }.expect("formats are listed");
+        let en = unsafe { obj.EnumFormatEtc(windows::Win32::System::Com::DATADIR_GET.0 as u32) }
+            .expect("formats are listed");
         let mut listed = [FORMATETC::default(); 4];
         let mut got = 0u32;
         let _ = unsafe { en.Next(&mut listed, Some(&mut got)) };
         assert_eq!(got, 2);
         assert_eq!(listed[0].cfFormat, CF_HDROP.0);
-        assert!(resolved.get().is_none(), "EnumFormatEtc must not block on extraction");
+        assert!(
+            resolved.get().is_none(),
+            "EnumFormatEtc must not block on extraction"
+        );
 
         // Unblock extraction and read CF_HDROP via GetData.
         tx.send(()).unwrap();
@@ -669,8 +941,14 @@ mod tests {
         assert_eq!(count, 1);
         let mut buf = vec![0u16; 260];
         let len = unsafe { DragQueryFileW(hdrop, 0, Some(&mut buf)) } as usize;
-        assert_eq!(PathBuf::from(String::from_utf16_lossy(&buf[..len])), want[0]);
+        assert_eq!(
+            PathBuf::from(String::from_utf16_lossy(&buf[..len])),
+            want[0]
+        );
         unsafe { ReleaseStgMedium(&mut medium) };
-        assert!(copy_only_at(&want, Instant::now()), "extracted paths are marked copy-only");
+        assert!(
+            copy_only_at(&want, Instant::now()),
+            "extracted paths are marked copy-only"
+        );
     }
 }

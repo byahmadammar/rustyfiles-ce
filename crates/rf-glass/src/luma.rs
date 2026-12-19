@@ -19,12 +19,27 @@
 /// padding to it), so the brightness and the "has it changed" answer never look at different parts of the backdrop. The rectangle is
 /// the shape's bounding box: the four rounded corners are not cut out of the average (a corner texel is a few percent of a dock island
 /// and the backdrop there is what the glass shows next to it).
-pub(super) fn glass_texels(level: u32, pad: u32, glass: [f32; 4], level_w: u32, level_h: u32) -> (u32, u32, u32, u32) {
+pub(super) fn glass_texels(
+    level: u32,
+    pad: u32,
+    glass: [f32; 4],
+    level_w: u32,
+    level_h: u32,
+) -> (u32, u32, u32, u32) {
     let s = 1u32 << level.min(31);
     // the glass in region px (the region starts `pad` px up and left of the window), rounded to whole pixels at both ends
-    let edge = |v: f32| if v.is_finite() { v.max(0.0).round() as u32 } else { 0 };
+    let edge = |v: f32| {
+        if v.is_finite() {
+            v.max(0.0).round() as u32
+        } else {
+            0
+        }
+    };
     let (gx0, gy0) = (edge(glass[0]), edge(glass[1]));
-    let (gx1, gy1) = (edge(glass[0] + glass[2].max(0.0)), edge(glass[1] + glass[3].max(0.0)));
+    let (gx1, gy1) = (
+        edge(glass[0] + glass[2].max(0.0)),
+        edge(glass[1] + glass[3].max(0.0)),
+    );
     if gx1 <= gx0 || gy1 <= gy0 {
         return (0, 0, 0, 0);
     }
@@ -57,7 +72,12 @@ pub(super) fn texel_luma(v: u32) -> f32 {
 /// The mean brightness of the texels `rect` (`x0, y0, x1, y1`, end exclusive) of a block of `R10G10B10A2` texels whose rows are `pitch`
 /// bytes apart. `None` when the rectangle is empty or reaches beyond `bytes`.
 pub(super) fn mean_luma(bytes: &[u8], pitch: usize, rect: (u32, u32, u32, u32)) -> Option<f32> {
-    let (x0, y0, x1, y1) = (rect.0 as usize, rect.1 as usize, rect.2 as usize, rect.3 as usize);
+    let (x0, y0, x1, y1) = (
+        rect.0 as usize,
+        rect.1 as usize,
+        rect.2 as usize,
+        rect.3 as usize,
+    );
     if x1 <= x0 || y1 <= y0 {
         return None;
     }
@@ -67,7 +87,11 @@ pub(super) fn mean_luma(bytes: &[u8], pitch: usize, rect: (u32, u32, u32, u32)) 
         let row = bytes.get(from..from + (x1 - x0) * 4)?;
         for px in row.as_chunks::<4>().0 {
             let v = u32::from_le_bytes(*px);
-            let (r, g, b) = ((v & 0x3ff) as u64, ((v >> 10) & 0x3ff) as u64, ((v >> 20) & 0x3ff) as u64);
+            let (r, g, b) = (
+                (v & 0x3ff) as u64,
+                ((v >> 10) & 0x3ff) as u64,
+                ((v >> 20) & 0x3ff) as u64,
+            );
             sum += 2126 * r + 7152 * g + 722 * b;
         }
     }
@@ -116,7 +140,13 @@ mod tests {
     fn a_known_block_has_the_expected_mean() {
         // 4 x 2 texels, the left half white and the right half black: the mean of the whole block is one half
         let pitch = 32; // wider than the 16 bytes of a row: the bytes after a row must not be read
-        let b = block(4, 2, pitch, |x, _| if x < 2 { texel(1023, 1023, 1023) } else { texel(0, 0, 0) });
+        let b = block(4, 2, pitch, |x, _| {
+            if x < 2 {
+                texel(1023, 1023, 1023)
+            } else {
+                texel(0, 0, 0)
+            }
+        });
         let m = mean_luma(&b, pitch, (0, 0, 4, 2)).unwrap();
         assert!((m - 0.5).abs() < 1e-6, "{m}");
         // a rectangle inside it only sees its own texels
@@ -130,7 +160,11 @@ mod tests {
         let b = block(2, 2, 8, |_, _| texel(100, 100, 100));
         assert_eq!(mean_luma(&b, 8, (1, 1, 1, 2)), None);
         assert_eq!(mean_luma(&b, 8, (0, 0, 3, 2)), None, "wider than the bytes");
-        assert_eq!(mean_luma(&b, 8, (0, 0, 2, 3)), None, "taller than the bytes");
+        assert_eq!(
+            mean_luma(&b, 8, (0, 0, 2, 3)),
+            None,
+            "taller than the bytes"
+        );
         assert_eq!(mean_luma(&[], 0, (0, 0, 1, 1)), None);
     }
 
@@ -141,14 +175,21 @@ mod tests {
         assert_eq!((x0, x1), (24, 99));
         assert_eq!((y0, y1), (24, 74));
         // level 0: exactly the glass rectangle
-        assert_eq!(glass_texels(0, 96, [0.0, 0.0, 300.0, 200.0], 512, 512), (96, 96, 396, 296));
+        assert_eq!(
+            glass_texels(0, 96, [0.0, 0.0, 300.0, 200.0], 512, 512),
+            (96, 96, 396, 296)
+        );
     }
 
     #[test]
     fn a_texel_counts_when_its_centre_is_inside_the_glass() {
         // 16 px texels, pad 100, glass 40 px wide: the glass is [100, 140); centres are at 8, 24, ..., 88, 104, 120, 136, 152
         let (x0, _, x1, _) = glass_texels(4, 100, [0.0, 0.0, 40.0, 40.0], 64, 64);
-        assert_eq!((x0, x1), (6, 9), "the centres 104, 120 and 136 are inside; 88 and 152 are not");
+        assert_eq!(
+            (x0, x1),
+            (6, 9),
+            "the centres 104, 120 and 136 are inside; 88 and 152 are not"
+        );
     }
 
     #[test]
@@ -163,8 +204,12 @@ mod tests {
         for level in 0..8 {
             for (gw, gh) in [(1u32, 1u32), (48, 48), (300, 200), (4000, 3000)] {
                 let (lw, lh) = (((1024u32) >> level).max(1), ((768u32) >> level).max(1));
-                let (x0, y0, x1, y1) = glass_texels(level, 96, [0.0, 0.0, gw as f32, gh as f32], lw, lh);
-                assert!(x0 < x1 && y0 < y1 && x1 <= lw && y1 <= lh, "level {level} glass {gw}x{gh}: {x0},{y0},{x1},{y1} in {lw}x{lh}");
+                let (x0, y0, x1, y1) =
+                    glass_texels(level, 96, [0.0, 0.0, gw as f32, gh as f32], lw, lh);
+                assert!(
+                    x0 < x1 && y0 < y1 && x1 <= lw && y1 <= lh,
+                    "level {level} glass {gw}x{gh}: {x0},{y0},{x1},{y1} in {lw}x{lh}"
+                );
             }
         }
     }

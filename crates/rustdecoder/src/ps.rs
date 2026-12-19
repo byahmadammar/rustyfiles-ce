@@ -25,7 +25,11 @@ pub fn is_ps(head: &[u8]) -> bool {
 }
 
 fn time(b: &[u8]) -> i64 {
-    (((b[0] >> 1) & 7) as i64) << 30 | (b[1] as i64) << 22 | ((b[2] >> 1) as i64) << 15 | (b[3] as i64) << 7 | (b[4] >> 1) as i64
+    (((b[0] >> 1) & 7) as i64) << 30
+        | (b[1] as i64) << 22
+        | ((b[2] >> 1) as i64) << 15
+        | (b[3] as i64) << 7
+        | (b[4] >> 1) as i64
 }
 
 /// The header of a PES packet in `pkt` (starting `00 00 01 sid length`), MPEG-2 or MPEG-1 style:
@@ -48,7 +52,9 @@ pub(crate) fn pes_header(pkt: &[u8]) -> Option<(usize, Option<i64>, Option<i64>)
     let b = *pkt.get(p)?;
     match b & 0xF0 {
         0x20 if pkt.len() >= p + 5 => Some((p + 5, Some(time(&pkt[p..])), Some(time(&pkt[p..])))),
-        0x30 if pkt.len() >= p + 10 => Some((p + 10, Some(time(&pkt[p..])), Some(time(&pkt[p + 5..])))),
+        0x30 if pkt.len() >= p + 10 => {
+            Some((p + 10, Some(time(&pkt[p..])), Some(time(&pkt[p + 5..]))))
+        }
         _ => Some((p + 1, None, None)),
     }
 }
@@ -61,7 +67,10 @@ fn sequence_header(b: &[u8]) -> Option<(u32, u32, bool, u8)> {
         if b[i..i + 4] == [0, 0, 1, 0xB3] {
             let w = ((b[i + 4] as u32) << 4) | (b[i + 5] >> 4) as u32;
             let h = (((b[i + 5] & 0xf) as u32) << 8) | b[i + 6] as u32;
-            let mpeg2 = b[i + 7..].windows(4).take(120).any(|x| x == [0, 0, 1, 0xB5]);
+            let mpeg2 = b[i + 7..]
+                .windows(4)
+                .take(120)
+                .any(|x| x == [0, 0, 1, 0xB5]);
             return Some((w, h, mpeg2, b[i + 7] & 0xf));
         }
         i += 1;
@@ -99,11 +108,26 @@ fn video_samples(v: &mut VideoState, key: u16) -> (Vec<Sample>, std::sync::Arc<c
     for ((u, size), (pts, dts)) in units.iter().zip(times) {
         let k = v.map.partition_point(|m| m.0 <= u.start).saturating_sub(1);
         let (es0, off) = v.map.get(k).copied().unwrap_or((0, 0));
-        samples.push(Sample { offset: off, size: *size as u32, dts, pts, key: u.coding_type == PicType::I });
+        samples.push(Sample {
+            offset: off,
+            size: *size as u32,
+            dts,
+            pts,
+            key: u.coding_type == PicType::I,
+        });
         skip.push((u.start - es0) as u32);
         raw.push(*size as u32);
     }
-    (samples, std::sync::Arc::new(crate::ts::Layout { packet: 0, pid: key, annexb: None, skip, raw }))
+    (
+        samples,
+        std::sync::Arc::new(crate::ts::Layout {
+            packet: 0,
+            pid: key,
+            annexb: None,
+            skip,
+            raw,
+        }),
+    )
 }
 
 /// Reads the structure of a program stream.
@@ -179,12 +203,16 @@ pub fn read<R: Read + Seek>(r: &mut R) -> Result<Movie> {
                 pkt[4..6].copy_from_slice(&l);
                 br.read_exact(&mut pkt[6..])?;
                 pos += plen as u64;
-                let Some((hl, pts, dts)) = pes_header(&pkt) else { continue };
+                let Some((hl, pts, dts)) = pes_header(&pkt) else {
+                    continue;
+                };
                 let body = pkt.get(hl..).unwrap_or(&[]);
                 // which stream: the id, plus the substream for private stream 1
                 let (key, strip) = if id == 0xBD {
                     match body.first() {
-                        Some(&sub) if (0x80..=0x87).contains(&sub) => (id as u16 | (sub as u16) << 8, 4),
+                        Some(&sub) if (0x80..=0x87).contains(&sub) => {
+                            (id as u16 | (sub as u16) << 8, 4)
+                        }
                         _ => continue,
                     }
                 } else {
@@ -193,16 +221,30 @@ pub fn read<R: Read + Seek>(r: &mut R) -> Result<Movie> {
                 if !streams.contains_key(&key) {
                     let kind = if id >= 0xE0 {
                         video_order.push(key);
-                        Stream::Video(Box::new(VideoState { w: 0, h: 0, mpeg2: false, rate_code: 0, split: crate::mpeg2::Splitter::new(), es_pos: 0, map: Vec::new() }))
+                        Stream::Video(Box::new(VideoState {
+                            w: 0,
+                            h: 0,
+                            mpeg2: false,
+                            rate_code: 0,
+                            split: crate::mpeg2::Splitter::new(),
+                            es_pos: 0,
+                            map: Vec::new(),
+                        }))
                     } else {
                         let format = if id == 0xBD { Format::Ac3 } else { Format::Mpa };
-                        es.push(Es::new(&PmtEntry { pid: key, stype: 0, format }));
+                        es.push(Es::new(&PmtEntry {
+                            pid: key,
+                            stype: 0,
+                            format,
+                        }));
                         Stream::Audio(es.len() - 1)
                     };
                     streams.insert(key, kind);
                 }
                 match streams.get_mut(&key) {
-                    Some(Stream::Audio(i)) => es[*i].pes(start, pts, dts, body.get(strip..).unwrap_or(&[])),
+                    Some(Stream::Audio(i)) => {
+                        es[*i].pes(start, pts, dts, body.get(strip..).unwrap_or(&[]))
+                    }
                     Some(Stream::Video(v)) => {
                         if v.w == 0 {
                             if let Some((sw, sh, m2, rc)) = sequence_header(body) {
@@ -225,7 +267,9 @@ pub fn read<R: Read + Seek>(r: &mut R) -> Result<Movie> {
     }
     let mut tracks = build_tracks(es, 0);
     for key in video_order {
-        let Some(Stream::Video(v)) = streams.get_mut(&key) else { continue };
+        let Some(Stream::Video(v)) = streams.get_mut(&key) else {
+            continue;
+        };
         let (samples, layout) = video_samples(v, key);
         tracks.insert(
             0,

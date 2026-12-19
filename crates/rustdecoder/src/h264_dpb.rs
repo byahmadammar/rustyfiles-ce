@@ -141,7 +141,11 @@ impl Dpb {
 
     /// A surface nothing refers to any more.
     pub fn alloc(&self) -> Option<usize> {
-        (0..self.pool).find(|&s| !self.pics.iter().any(|p| p.surface == s) && !self.ready.iter().any(|f| f.surface == s) && self.held != Some(s))
+        (0..self.pool).find(|&s| {
+            !self.pics.iter().any(|p| p.surface == s)
+                && !self.ready.iter().any(|f| f.surface == s)
+                && self.held != Some(s)
+        })
     }
 
     pub fn release_held(&mut self) {
@@ -162,12 +166,23 @@ impl Dpb {
     pub fn end_of_sequence(&mut self) {}
 
     fn bump(&mut self) -> bool {
-        let Some(i) = self.pics.iter().enumerate().filter(|(_, p)| p.needed_for_output).min_by_key(|(_, p)| p.poc()).map(|(i, _)| i) else {
+        let Some(i) = self
+            .pics
+            .iter()
+            .enumerate()
+            .filter(|(_, p)| p.needed_for_output)
+            .min_by_key(|(_, p)| p.poc())
+            .map(|(i, _)| i)
+        else {
             return false;
         };
         let p = &mut self.pics[i];
         p.needed_for_output = false;
-        let f = OutFrame { surface: p.surface, poc: p.poc(), pts: p.pts };
+        let f = OutFrame {
+            surface: p.surface,
+            poc: p.poc(),
+            pts: p.pts,
+        };
         if !p.is_ref() {
             self.pics.remove(i);
         }
@@ -222,7 +237,9 @@ impl Dpb {
         let mut second_of = None;
         if let Some(surface) = self.open {
             let parity = 1 + sh.bottom_field as u8;
-            let pairs = self.pics.iter().any(|p| p.surface == surface && p.fields == 3 - parity && p.frame_num == sh.frame_num);
+            let pairs = self.pics.iter().any(|p| {
+                p.surface == surface && p.fields == 3 - parity && p.frame_num == sh.frame_num
+            });
             if pairs && sh.field_pic && !idr && (sh.nal_ref_idc != 0) == self.open_ref {
                 second_of = Some(surface);
             } else {
@@ -230,8 +247,14 @@ impl Dpb {
             }
         }
         let max_frame_num = 1i32 << sps.log2_max_frame_num;
-        if self.started && !idr && sh.frame_num != self.prev_ref_frame_num && sh.frame_num != (self.prev_ref_frame_num + 1) % max_frame_num as u32 {
-            return Err(Error::Unsupported("H.264 frame_num gap (lost or dropped pictures)"));
+        if self.started
+            && !idr
+            && sh.frame_num != self.prev_ref_frame_num
+            && sh.frame_num != (self.prev_ref_frame_num + 1) % max_frame_num as u32
+        {
+            return Err(Error::Unsupported(
+                "H.264 frame_num gap (lost or dropped pictures)",
+            ));
         }
         let frame_num_offset = if idr {
             0
@@ -242,7 +265,11 @@ impl Dpb {
         };
         let (top, bottom, msb) = match sps.poc_type {
             0 => {
-                let (prev_msb, prev_lsb) = if idr || !self.started { (0, 0) } else { (self.prev_poc_msb, self.prev_poc_lsb) };
+                let (prev_msb, prev_lsb) = if idr || !self.started {
+                    (0, 0)
+                } else {
+                    (self.prev_poc_msb, self.prev_poc_lsb)
+                };
                 let max_lsb = 1i32 << sps.log2_max_poc_lsb;
                 let lsb = sh.poc_lsb as i32;
                 let msb = if lsb < prev_lsb && prev_lsb - lsb >= max_lsb / 2 {
@@ -254,11 +281,23 @@ impl Dpb {
                 };
                 let top = msb + lsb;
                 // a field picture has the count of its own parity only (8.2.1.1)
-                (top, if sh.field_pic { top } else { top + sh.delta_poc_bottom }, msb)
+                (
+                    top,
+                    if sh.field_pic {
+                        top
+                    } else {
+                        top + sh.delta_poc_bottom
+                    },
+                    msb,
+                )
             }
             1 => {
                 let n = sps.offset_for_ref_frame.len() as i32;
-                let mut abs = if n != 0 { frame_num_offset + sh.frame_num as i32 } else { 0 };
+                let mut abs = if n != 0 {
+                    frame_num_offset + sh.frame_num as i32
+                } else {
+                    0
+                };
                 if sh.nal_ref_idc == 0 && abs > 0 {
                     abs -= 1;
                 }
@@ -267,14 +306,19 @@ impl Dpb {
                     let per_cycle: i32 = sps.offset_for_ref_frame.iter().sum();
                     let cycle = (abs - 1) / n;
                     let in_cycle = ((abs - 1) % n) as usize;
-                    expected = cycle * per_cycle + sps.offset_for_ref_frame[..=in_cycle].iter().sum::<i32>();
+                    expected = cycle * per_cycle
+                        + sps.offset_for_ref_frame[..=in_cycle].iter().sum::<i32>();
                 }
                 if sh.nal_ref_idc == 0 {
                     expected += sps.offset_for_non_ref_pic;
                 }
                 if !sh.field_pic {
                     let top = expected + sh.delta_poc[0];
-                    (top, top + sps.offset_for_top_to_bottom_field + sh.delta_poc[1], 0)
+                    (
+                        top,
+                        top + sps.offset_for_top_to_bottom_field + sh.delta_poc[1],
+                        0,
+                    )
                 } else if sh.bottom_field {
                     let b = expected + sps.offset_for_top_to_bottom_field + sh.delta_poc[0];
                     (b, b, 0)
@@ -300,13 +344,27 @@ impl Dpb {
                 p.marks = [RefMark::Unused; 2];
             }
         }
-        Ok(Some(Started { top_poc: top, bottom_poc: bottom, field: sh.field_pic, bottom: sh.bottom_field, second_of, frame_num_offset, poc_msb: msb }))
+        Ok(Some(Started {
+            top_poc: top,
+            bottom_poc: bottom,
+            field: sh.field_pic,
+            bottom: sh.bottom_field,
+            second_of,
+            frame_num_offset,
+            poc_msb: msb,
+        }))
     }
 
     /// Resolves a picNumX of a short-term picture to what it names (8.2.4.1, 8.2.5.4): a field
     /// (picNum 2 * FrameNumWrap + 1 for the parity of the current field, 2 * FrameNumWrap for the
     /// other) or a frame whose fields are both short-term.
-    fn find_short(&self, x: i32, field: bool, cur: usize, wrap: &dyn Fn(&Pic) -> i32) -> Option<(usize, Sel)> {
+    fn find_short(
+        &self,
+        x: i32,
+        field: bool,
+        cur: usize,
+        wrap: &dyn Fn(&Pic) -> i32,
+    ) -> Option<(usize, Sel)> {
         for (i, p) in self.pics.iter().enumerate() {
             if field {
                 for f in 0..2 {
@@ -339,7 +397,14 @@ impl Dpb {
 
     /// The picture is decoded into `surface`: it is marked, joins the buffer, and the pictures
     /// that are due come out.
-    pub fn finish_picture(&mut self, surface: usize, st: &Started, sh: &SliceHeader, sps: &Sps, pts: i64) -> Result<()> {
+    pub fn finish_picture(
+        &mut self,
+        surface: usize,
+        st: &Started,
+        sh: &SliceHeader,
+        sps: &Sps,
+        pts: i64,
+    ) -> Result<()> {
         let idr = sh.is_idr();
         let is_ref = sh.nal_ref_idc != 0;
         let field = sh.field_pic;
@@ -347,7 +412,11 @@ impl Dpb {
         let second = st.second_of.is_some();
         let max_frame_num = 1i32 << sps.log2_max_frame_num;
         let wrap = |p: &Pic| -> i32 {
-            if p.frame_num > sh.frame_num { p.frame_num as i32 - max_frame_num } else { p.frame_num as i32 }
+            if p.frame_num > sh.frame_num {
+                p.frame_num as i32 - max_frame_num
+            } else {
+                p.frame_num as i32
+            }
         };
         let (mut top, mut bottom) = (st.top_poc, st.bottom_poc);
         let mut mmco5 = false;
@@ -360,16 +429,41 @@ impl Dpb {
             } else if !sh.adaptive_marking {
                 // sliding window (8.2.5.3); the second field of a frame whose first field is a
                 // short-term reference joins it without removing anything
-                let first_short = second && self.pics.iter().any(|p| p.surface == surface && p.marks[1 - cur] == RefMark::Short);
+                let first_short = second
+                    && self
+                        .pics
+                        .iter()
+                        .any(|p| p.surface == surface && p.marks[1 - cur] == RefMark::Short);
                 if !first_short {
                     let max_refs = (sps.max_num_ref_frames as usize).max(1);
-                    while self.pics.iter().filter(|p| p.surface != surface && p.is_ref()).count() >= max_refs {
-                        let Some(i) = self.pics.iter().enumerate().filter(|(_, p)| p.surface != surface && p.marks.contains(&RefMark::Short)).min_by_key(|(_, p)| wrap(p)).map(|(i, _)| i) else { break };
+                    while self
+                        .pics
+                        .iter()
+                        .filter(|p| p.surface != surface && p.is_ref())
+                        .count()
+                        >= max_refs
+                    {
+                        let Some(i) = self
+                            .pics
+                            .iter()
+                            .enumerate()
+                            .filter(|(_, p)| {
+                                p.surface != surface && p.marks.contains(&RefMark::Short)
+                            })
+                            .min_by_key(|(_, p)| wrap(p))
+                            .map(|(i, _)| i)
+                        else {
+                            break;
+                        };
                         self.pics[i].drop_marked(RefMark::Short);
                     }
                 }
             } else {
-                let curr_pic_num = if field { 2 * sh.frame_num as i32 + 1 } else { sh.frame_num as i32 };
+                let curr_pic_num = if field {
+                    2 * sh.frame_num as i32 + 1
+                } else {
+                    sh.frame_num as i32
+                };
                 for op in &sh.mmco {
                     match *op {
                         Mmco::ShortUnused { diff_minus1 } => {
@@ -383,13 +477,18 @@ impl Dpb {
                                 self.pics[i].set_marks(sel, RefMark::Unused);
                             }
                         }
-                        Mmco::ShortToLong { diff_minus1, long_term_frame_idx } => {
+                        Mmco::ShortToLong {
+                            diff_minus1,
+                            long_term_frame_idx,
+                        } => {
                             let x = curr_pic_num - (diff_minus1 as i32 + 1);
                             let target = self.find_short(x, field, cur, &wrap);
                             // an index in use by another frame (or by a field that is not the
                             // sibling of the target) is freed
                             for (i, p) in self.pics.iter_mut().enumerate() {
-                                if p.long_idx == long_term_frame_idx && Some(i) != target.map(|t| t.0) {
+                                if p.long_idx == long_term_frame_idx
+                                    && Some(i) != target.map(|t| t.0)
+                                {
                                     p.drop_marked(RefMark::Long);
                                 }
                             }
@@ -411,7 +510,9 @@ impl Dpb {
                             }
                             mmco5 = true;
                         }
-                        Mmco::CurrentToLong { long_term_frame_idx } => {
+                        Mmco::CurrentToLong {
+                            long_term_frame_idx,
+                        } => {
                             for p in &mut self.pics {
                                 // the first field of the current frame may share the index
                                 if p.surface != surface && p.long_idx == long_term_frame_idx {
@@ -501,16 +602,36 @@ impl Dpb {
             marks = [mark; 2];
             fields = 3;
         }
-        let cur_pic = Pic { surface, frame_num: if mmco5 { 0 } else { sh.frame_num }, top_poc: top, bottom_poc: bottom, pts, marks, fields, long_idx: cur_long.unwrap_or(0), needed_for_output: true };
+        let cur_pic = Pic {
+            surface,
+            frame_num: if mmco5 { 0 } else { sh.frame_num },
+            top_poc: top,
+            bottom_poc: bottom,
+            pts,
+            marks,
+            fields,
+            long_idx: cur_long.unwrap_or(0),
+            needed_for_output: true,
+        };
         let size = sps.dpb_size();
         while self.pics.len() >= size {
-            if !is_ref && self.pics.iter().filter(|p| p.needed_for_output).all(|p| cur_pic.poc() < p.poc()) {
+            if !is_ref
+                && self
+                    .pics
+                    .iter()
+                    .filter(|p| p.needed_for_output)
+                    .all(|p| cur_pic.poc() < p.poc())
+            {
                 if field {
                     // inserted below; it goes out once its frame is complete
                     break;
                 }
                 // a non-reference picture that comes before everything waiting goes straight out
-                self.ready.push_back(OutFrame { surface, poc: cur_pic.poc(), pts });
+                self.ready.push_back(OutFrame {
+                    surface,
+                    poc: cur_pic.poc(),
+                    pts,
+                });
                 return Ok(());
             }
             if !self.bump() {
@@ -538,11 +659,28 @@ mod tests {
     use crate::h264::nal_type;
 
     fn sps() -> Sps {
-        Sps { log2_max_frame_num: 4, log2_max_poc_lsb: 4, max_num_ref_frames: 2, width_mbs: 40, height_mbs: 23, level_idc: 30, max_dec_frame_buffering: Some(3), max_num_reorder_frames: Some(1), ..Default::default() }
+        Sps {
+            log2_max_frame_num: 4,
+            log2_max_poc_lsb: 4,
+            max_num_ref_frames: 2,
+            width_mbs: 40,
+            height_mbs: 23,
+            level_idc: 30,
+            max_dec_frame_buffering: Some(3),
+            max_num_reorder_frames: Some(1),
+            ..Default::default()
+        }
     }
 
     fn hdr(idr: bool, ref_idc: u8, frame_num: u32, lsb: u32) -> SliceHeader {
-        SliceHeader { nal_unit_type: if idr { nal_type::IDR } else { 1 }, nal_ref_idc: ref_idc, frame_num, poc_lsb: lsb, slice_type: if idr { 2 } else { 0 }, ..Default::default() }
+        SliceHeader {
+            nal_unit_type: if idr { nal_type::IDR } else { 1 },
+            nal_ref_idc: ref_idc,
+            frame_num,
+            poc_lsb: lsb,
+            slice_type: if idr { 2 } else { 0 },
+            ..Default::default()
+        }
     }
 
     fn run(d: &mut Dpb, sps: &Sps, sh: &SliceHeader, out: &mut Vec<i32>) {
@@ -565,15 +703,27 @@ mod tests {
         let mut frame_num = 0;
         for n in 1..40u32 {
             frame_num = (frame_num + 1) % 16;
-            run(&mut d, &sps, &hdr(false, 2, frame_num, (4 * n) & 15), &mut out);
-            run(&mut d, &sps, &hdr(false, 0, (frame_num + 1) % 16, (4 * n - 2) & 15), &mut out);
+            run(
+                &mut d,
+                &sps,
+                &hdr(false, 2, frame_num, (4 * n) & 15),
+                &mut out,
+            );
+            run(
+                &mut d,
+                &sps,
+                &hdr(false, 0, (frame_num + 1) % 16, (4 * n - 2) & 15),
+                &mut out,
+            );
         }
         d.flush();
         while let Some(f) = d.next_output() {
             out.push(f.poc);
             d.release_held();
         }
-        let want: Vec<i32> = std::iter::once(0).chain((1..40).flat_map(|n| [4 * n - 2, 4 * n])).collect();
+        let want: Vec<i32> = std::iter::once(0)
+            .chain((1..40).flat_map(|n| [4 * n - 2, 4 * n]))
+            .collect();
         assert_eq!(out, want);
     }
 
@@ -603,23 +753,37 @@ mod tests {
     #[test]
     fn poc_type_1_follows_the_cycle() {
         // one reference frame per cycle, 2 apart; non-reference pictures sit 1 before
-        let sps = Sps { poc_type: 1, offset_for_ref_frame: vec![2], offset_for_non_ref_pic: -1, ..sps() };
+        let sps = Sps {
+            poc_type: 1,
+            offset_for_ref_frame: vec![2],
+            offset_for_non_ref_pic: -1,
+            ..sps()
+        };
         let mut d = Dpb::new(8);
         let mut out = Vec::new();
         run(&mut d, &sps, &hdr(true, 3, 0, 0), &mut out);
-        let st = d.start_picture(&hdr(false, 2, 1, 0), &sps).unwrap().unwrap();
+        let st = d
+            .start_picture(&hdr(false, 2, 1, 0), &sps)
+            .unwrap()
+            .unwrap();
         assert_eq!((st.top_poc, st.bottom_poc), (2, 2));
         let sh = hdr(false, 2, 1, 0);
         let s = d.alloc().unwrap();
         d.finish_picture(s, &st, &sh, &sps, 0).unwrap();
         // a non-reference picture with frame_num 2: absFrameNum 1 after the decrement
-        let st = d.start_picture(&hdr(false, 0, 2, 0), &sps).unwrap().unwrap();
+        let st = d
+            .start_picture(&hdr(false, 0, 2, 0), &sps)
+            .unwrap()
+            .unwrap();
         assert_eq!(st.top_poc, 2 - 1);
     }
 
     #[test]
     fn long_term_marking_and_mmco5() {
-        let sps = Sps { max_num_ref_frames: 3, ..sps() };
+        let sps = Sps {
+            max_num_ref_frames: 3,
+            ..sps()
+        };
         let mut d = Dpb::new(8);
         let mut out = Vec::new();
         run(&mut d, &sps, &hdr(true, 3, 0, 0), &mut out);
@@ -627,9 +791,22 @@ mod tests {
         // frame 2 turns the IDR picture (CurrPicNum 2 - 2) into long-term index 0 and itself too
         let mut sh = hdr(false, 2, 2, 4);
         sh.adaptive_marking = true;
-        sh.mmco = vec![Mmco::MaxLongIdx { plus1: 2 }, Mmco::ShortToLong { diff_minus1: 1, long_term_frame_idx: 0 }, Mmco::CurrentToLong { long_term_frame_idx: 1 }];
+        sh.mmco = vec![
+            Mmco::MaxLongIdx { plus1: 2 },
+            Mmco::ShortToLong {
+                diff_minus1: 1,
+                long_term_frame_idx: 0,
+            },
+            Mmco::CurrentToLong {
+                long_term_frame_idx: 1,
+            },
+        ];
         run(&mut d, &sps, &sh, &mut out);
-        let marks: Vec<(u32, RefMark, u32)> = d.ref_pics().iter().map(|p| (p.frame_num, p.mark(), p.long_idx)).collect();
+        let marks: Vec<(u32, RefMark, u32)> = d
+            .ref_pics()
+            .iter()
+            .map(|p| (p.frame_num, p.mark(), p.long_idx))
+            .collect();
         assert!(marks.contains(&(0, RefMark::Long, 0)), "{marks:?}");
         assert!(marks.contains(&(1, RefMark::Short, 0)), "{marks:?}");
         assert!(marks.contains(&(2, RefMark::Long, 1)), "{marks:?}");
@@ -638,7 +815,11 @@ mod tests {
         sh.adaptive_marking = true;
         sh.mmco = vec![Mmco::MaxLongIdx { plus1: 1 }];
         run(&mut d, &sps, &sh, &mut out);
-        assert!(!d.ref_pics().iter().any(|p| p.mark() == RefMark::Long && p.long_idx == 1));
+        assert!(
+            !d.ref_pics()
+                .iter()
+                .any(|p| p.mark() == RefMark::Long && p.long_idx == 1)
+        );
         // MMCO 5: everything out, the picture itself restarts at order count 0 and frame number 0
         let mut sh = hdr(false, 2, 4, 8);
         sh.adaptive_marking = true;
@@ -652,7 +833,11 @@ mod tests {
     }
 
     fn field(idr: bool, ref_idc: u8, frame_num: u32, lsb: u32, bottom: bool) -> SliceHeader {
-        SliceHeader { field_pic: true, bottom_field: bottom, ..hdr(idr, ref_idc, frame_num, lsb) }
+        SliceHeader {
+            field_pic: true,
+            bottom_field: bottom,
+            ..hdr(idr, ref_idc, frame_num, lsb)
+        }
     }
 
     /// Decodes a field; returns the surface it went into.
@@ -669,7 +854,10 @@ mod tests {
 
     #[test]
     fn a_frame_comes_out_once_both_fields_are_decoded() {
-        let sps = Sps { max_num_reorder_frames: Some(0), ..sps() };
+        let sps = Sps {
+            max_num_reorder_frames: Some(0),
+            ..sps()
+        };
         let mut d = Dpb::new(8);
         let mut out = Vec::new();
         // IDR: top field poc 0, bottom field poc 1 (POC type 0, no delta for fields)
@@ -688,7 +876,10 @@ mod tests {
 
     #[test]
     fn a_lone_field_comes_out_when_the_next_picture_is_not_its_second_field() {
-        let sps = Sps { max_num_reorder_frames: Some(0), ..sps() };
+        let sps = Sps {
+            max_num_reorder_frames: Some(0),
+            ..sps()
+        };
         let mut d = Dpb::new(8);
         let mut out = Vec::new();
         run_field(&mut d, &sps, &field(true, 3, 0, 0, false), &mut out);
@@ -725,7 +916,10 @@ mod tests {
 
     #[test]
     fn a_memory_management_operation_can_drop_one_field() {
-        let sps = Sps { max_num_ref_frames: 3, ..sps() };
+        let sps = Sps {
+            max_num_ref_frames: 3,
+            ..sps()
+        };
         let mut d = Dpb::new(8);
         let mut out = Vec::new();
         run_field(&mut d, &sps, &field(true, 3, 0, 0, false), &mut out);
@@ -737,7 +931,12 @@ mod tests {
         sh.adaptive_marking = true;
         sh.mmco = vec![Mmco::ShortUnused { diff_minus1: 1 }];
         run_field(&mut d, &sps, &sh, &mut out);
-        let f0 = d.ref_pics().into_iter().find(|p| p.frame_num == 0).unwrap().marks;
+        let f0 = d
+            .ref_pics()
+            .into_iter()
+            .find(|p| p.frame_num == 0)
+            .unwrap()
+            .marks;
         assert_eq!(f0, [RefMark::Short, RefMark::Unused]);
         // a top field of frame 2 (CurrPicNum 5): picNumX 1 is the top field of frame 0 (same parity)
         let mut sh = field(false, 2, 2, 8, false);

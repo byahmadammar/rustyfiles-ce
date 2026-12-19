@@ -7,5 +7,12 @@ fn main() {
     let first = f.line(0).unwrap();
     let ready = t.elapsed();
     f.index_all();
-    println!("ilk satır {:?} sonra hazır ({} bayt), tüm dizin {:?}, {} satır, {}", ready, first.len(), t.elapsed(), f.line_count(), f.encoding_name());
+    println!(
+        "ilk satır {:?} sonra hazır ({} bayt), tüm dizin {:?}, {} satır, {}",
+        ready,
+        first.len(),
+        t.elapsed(),
+        f.line_count(),
+        f.encoding_name()
+    );
 }

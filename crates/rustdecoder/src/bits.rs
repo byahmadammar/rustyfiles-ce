@@ -14,12 +14,20 @@ pub struct BitReader<'a> {
 impl<'a> BitReader<'a> {
     /// Reads `rbsp` (emulation prevention already removed: see [`crate::nal::unescape`]).
     pub fn new(rbsp: &'a [u8]) -> Self {
-        Self { data: rbsp, pos: 0, trace: None }
+        Self {
+            data: rbsp,
+            pos: 0,
+            trace: None,
+        }
     }
 
     /// Like [`BitReader::new`], recording every named element.
     pub fn traced(rbsp: &'a [u8]) -> Self {
-        Self { data: rbsp, pos: 0, trace: Some(Vec::new()) }
+        Self {
+            data: rbsp,
+            pos: 0,
+            trace: Some(Vec::new()),
+        }
     }
 
     pub fn take_trace(&mut self) -> Vec<(String, i64)> {
@@ -112,7 +120,9 @@ impl<'a> BitReader<'a> {
             return false;
         }
         // the last set bit in the data is the stop bit
-        let Some(last) = self.data.iter().rposition(|&b| b != 0) else { return false };
+        let Some(last) = self.data.iter().rposition(|&b| b != 0) else {
+            return false;
+        };
         let stop = last * 8 + 7 - self.data[last].trailing_zeros() as usize;
         self.pos < stop
     }

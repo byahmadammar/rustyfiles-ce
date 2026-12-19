@@ -56,13 +56,21 @@ pub struct StreamInfo {
 /// [`StreamInfo::display`]: `container` is the pixel aspect ratio the container states (MP4
 /// `pasp`, Matroska display size), `sar` the stream's own (VUI; `(0, 0)` = not stated). The
 /// container wins, as it does in ffmpeg.
-pub fn display_size(width: u32, height: u32, container: Option<(u32, u32)>, sar: (u32, u32)) -> (u32, u32) {
+pub fn display_size(
+    width: u32,
+    height: u32,
+    container: Option<(u32, u32)>,
+    sar: (u32, u32),
+) -> (u32, u32) {
     let (n, d) = match container {
         Some((n, d)) if n > 0 && d > 0 => (n, d),
         _ if sar.0 > 0 && sar.1 > 0 => sar,
         _ => (1, 1),
     };
-    (((width as u64 * n as u64 + d as u64 / 2) / d as u64).max(1) as u32, height)
+    (
+        ((width as u64 * n as u64 + d as u64 / 2) / d as u64).max(1) as u32,
+        height,
+    )
 }
 
 struct Pending {
@@ -102,18 +110,43 @@ impl HevcDecoder {
     pub fn open(path: &Path) -> Result<Self> {
         let mut file = File::open(path)?;
         let movie = crate::container::read(&mut file)?;
-        let track = movie.video().ok_or(Error::Invalid("no video track"))?.clone();
-        let Codec::Hevc { config } = &track.codec else { return Err(Error::Unsupported("not an HEVC track")) };
+        let track = movie
+            .video()
+            .ok_or(Error::Invalid("no video track"))?
+            .clone();
+        let Codec::Hevc { config } = &track.codec else {
+            return Err(Error::Unsupported("not an HEVC track"));
+        };
         let cfg = nal::hvcc(config)?;
         let mut d = Self::params_from(&cfg)?;
-        let first = d.0.iter().flatten().next().ok_or(Error::Invalid("no SPS in hvcC"))?.clone();
+        let first =
+            d.0.iter()
+                .flatten()
+                .next()
+                .ok_or(Error::Invalid("no SPS in hvcC"))?
+                .clone();
         if first.chroma_format_idc != 1 {
             return Err(Error::Unsupported("HEVC other than 4:2:0"));
         }
         let (profile, format) = hevc_profile(first.bit_depth_luma)?;
         let gpu = Gpu::open(&profile, format)?;
         let (w, h) = first.display_size();
-        let info = StreamInfo { width: w, height: h, bit_depth: first.bit_depth_luma, frame_count: track.samples.len(), frame_rate: track.frame_rate(), timescale: track.timescale, rotation: track.rotation, display: display_size(w, h, track.par, (first.vui.sar.0 as u32, first.vui.sar.1 as u32)), vui: first.vui.clone() };
+        let info = StreamInfo {
+            width: w,
+            height: h,
+            bit_depth: first.bit_depth_luma,
+            frame_count: track.samples.len(),
+            frame_rate: track.frame_rate(),
+            timescale: track.timescale,
+            rotation: track.rotation,
+            display: display_size(
+                w,
+                h,
+                track.par,
+                (first.vui.sar.0 as u32, first.vui.sar.1 as u32),
+            ),
+            vui: first.vui.clone(),
+        };
         Ok(Self {
             file,
             len_size: cfg.len_size,
@@ -144,7 +177,9 @@ impl HevcDecoder {
     }
 
     fn param_set(sps: &mut [Option<Sps>], pps: &mut [Option<Pps>], unit: &[u8]) -> Result<()> {
-        let Some(t) = hevc::nal_unit_type(unit) else { return Ok(()) };
+        let Some(t) = hevc::nal_unit_type(unit) else {
+            return Ok(());
+        };
         if t != nal_type::SPS && t != nal_type::PPS {
             return Ok(());
         }
@@ -212,14 +247,30 @@ impl HevcDecoder {
         self.dpb.release_held();
         loop {
             if let Some(f) = self.dpb.next_output() {
-                let a = self.active.as_ref().ok_or(Error::Invalid("frame without decoder"))?;
+                let a = self
+                    .active
+                    .as_ref()
+                    .ok_or(Error::Invalid("frame without decoder"))?;
                 let (w, h) = a.sps.display_size();
-                return Ok(Some(Frame { index: f.surface as u32, texture: a.hw.texture.clone(), poc: f.poc, pts: f.pts, width: w, height: h, crop: a.sps.crop, bit_depth: a.sps.bit_depth_luma }));
+                return Ok(Some(Frame {
+                    index: f.surface as u32,
+                    texture: a.hw.texture.clone(),
+                    poc: f.poc,
+                    pts: f.pts,
+                    width: w,
+                    height: h,
+                    crop: a.sps.crop,
+                    bit_depth: a.sps.bit_depth_luma,
+                }));
             }
             if let Some(mut p) = self.pending.take() {
                 if p.started.is_none() {
-                    let pps = self.pps[p.sh.pps_id as usize].clone().ok_or(Error::Invalid("missing PPS"))?;
-                    let sps = self.sps[pps.sps_id as usize].clone().ok_or(Error::Invalid("missing SPS"))?;
+                    let pps = self.pps[p.sh.pps_id as usize]
+                        .clone()
+                        .ok_or(Error::Invalid("missing PPS"))?;
+                    let sps = self.sps[pps.sps_id as usize]
+                        .clone()
+                        .ok_or(Error::Invalid("missing SPS"))?;
                     if !self.matches(&sps) {
                         if self.active.is_some() {
                             self.dpb.flush();
@@ -274,7 +325,9 @@ impl HevcDecoder {
 
     fn init(&mut self, sps: &Sps) -> Result<()> {
         if sps.chroma_format_idc != 1 || sps.bit_depth_luma != sps.bit_depth_chroma {
-            return Err(Error::Unsupported("HEVC other than 4:2:0 with equal luma and chroma depth"));
+            return Err(Error::Unsupported(
+                "HEVC other than 4:2:0 with equal luma and chroma depth",
+            ));
         }
         let (profile, format) = hevc_profile(sps.bit_depth_luma)?;
         if profile != self.profile || format != self.format {
@@ -283,9 +336,19 @@ impl HevcDecoder {
         // the buffer holds max_dec_pic_buffering pictures, one is out with the caller, one spare
         let pool = (sps.max_dec_pic_buffering_minus1 as usize + 1 + 3).min(16);
         let hw = HwDecoder::new(&self.gpu, &profile, format, sps.width, sps.height, pool)?;
-        log::debug!("HEVC decoder on {}: {}x{}, {} surfaces, ConfigBitstreamRaw {}", self.gpu.adapter_name, sps.width, sps.height, pool, hw.config_bitstream_raw);
+        log::debug!(
+            "HEVC decoder on {}: {}x{}, {} surfaces, ConfigBitstreamRaw {}",
+            self.gpu.adapter_name,
+            sps.width,
+            sps.height,
+            pool,
+            hw.config_bitstream_raw
+        );
         self.dpb = Dpb::new(pool);
-        self.active = Some(Active { hw, sps: sps.clone() });
+        self.active = Some(Active {
+            hw,
+            sps: sps.clone(),
+        });
         Ok(())
     }
 
@@ -307,7 +370,9 @@ impl HevcDecoder {
             if u.len() < 3 {
                 continue;
             }
-            let Some(t) = hevc::nal_unit_type(u) else { continue };
+            let Some(t) = hevc::nal_unit_type(u) else {
+                continue;
+            };
             match t {
                 nal_type::SPS | nal_type::PPS => Self::param_set(&mut self.sps, &mut self.pps, u)?,
                 nal_type::EOS | nal_type::EOB => self.dpb.end_of_sequence(),
@@ -329,9 +394,17 @@ impl HevcDecoder {
                     };
                     if sh.first_slice_segment_in_pic {
                         if self.pending.is_some() {
-                            return Err(Error::Invalid("a picture was not decoded before the next one began"));
+                            return Err(Error::Invalid(
+                                "a picture was not decoded before the next one began",
+                            ));
                         }
-                        self.pending = Some(Pending { kind: PicKind::new(&nh), sh, pts, slices: vec![u.to_vec()], started: None });
+                        self.pending = Some(Pending {
+                            kind: PicKind::new(&nh),
+                            sh,
+                            pts,
+                            slices: vec![u.to_vec()],
+                            started: None,
+                        });
                     } else if let Some(p) = &mut self.pending {
                         p.slices.push(u.to_vec());
                     }
@@ -343,27 +416,56 @@ impl HevcDecoder {
     }
 
     fn decode(&mut self, p: Pending) -> Result<()> {
-        let started = p.started.as_ref().ok_or(Error::Invalid("picture not started"))?;
-        let pps = self.pps[p.sh.pps_id as usize].as_ref().ok_or(Error::Invalid("missing PPS"))?;
-        let sps = self.sps[pps.sps_id as usize].as_ref().ok_or(Error::Invalid("missing SPS"))?;
+        let started = p
+            .started
+            .as_ref()
+            .ok_or(Error::Invalid("picture not started"))?;
+        let pps = self.pps[p.sh.pps_id as usize]
+            .as_ref()
+            .ok_or(Error::Invalid("missing PPS"))?;
+        let sps = self.sps[pps.sps_id as usize]
+            .as_ref()
+            .ok_or(Error::Invalid("missing SPS"))?;
         let surface = self.dpb.alloc().ok_or(Error::Invalid("no free surface"))?;
         self.feedback = self.feedback.wrapping_add(1).max(1);
         let refs = self.dpb.ref_pics();
-        let pp = dxva::pic_params(&PicInfo { sps, pps, kind: p.kind, sh: &p.sh, poc: started.poc, surface, refs: &refs, sets: &started.sets, feedback: self.feedback });
+        let pp = dxva::pic_params(&PicInfo {
+            sps,
+            pps,
+            kind: p.kind,
+            sh: &p.sh,
+            poc: started.poc,
+            surface,
+            refs: &refs,
+            sets: &started.sets,
+            feedback: self.feedback,
+        });
         let qm = dxva::qmatrix(sps, pps);
 
         let mut bitstream = Vec::with_capacity(p.slices.iter().map(|s| s.len() + 3).sum());
         let mut slices = Vec::with_capacity(p.slices.len());
         for s in &p.slices {
-            slices.push(SliceShort { bs_nal_unit_data_location: bitstream.len() as u32, slice_bytes_in_buffer: s.len() as u32 + 3, bad_slice_chopping: 0 });
+            slices.push(SliceShort {
+                bs_nal_unit_data_location: bitstream.len() as u32,
+                slice_bytes_in_buffer: s.len() as u32 + 3,
+                bad_slice_chopping: 0,
+            });
             bitstream.extend_from_slice(&[0, 0, 1]);
             bitstream.extend_from_slice(s);
         }
         let a = self.active.as_mut().ok_or(Error::Invalid("no decoder"))?;
-        a.hw.decode(&self.gpu, surface, dxva::bytes_of(&pp), qm.as_ref().map(dxva::bytes_of), &mut slices, &bitstream)?;
+        a.hw.decode(
+            &self.gpu,
+            surface,
+            dxva::bytes_of(&pp),
+            qm.as_ref().map(dxva::bytes_of),
+            &mut slices,
+            &bitstream,
+        )?;
         // RASL pictures that reach decoding belong to an IRAP picture that decodes normally
         let sps = sps.clone();
-        self.dpb.finish_picture(surface, started.poc, p.pts, p.sh.pic_output, &sps);
+        self.dpb
+            .finish_picture(surface, started.poc, p.pts, p.sh.pic_output, &sps);
         Ok(())
     }
 }

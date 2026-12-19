@@ -25,7 +25,10 @@ pub fn par_map<T: Send>(n: usize, threads: usize, f: impl Fn(usize) -> T + Sync)
                 })
             })
             .collect();
-        handles.into_iter().map(|h| h.join().expect("an encoder thread panicked")).collect()
+        handles
+            .into_iter()
+            .map(|h| h.join().expect("an encoder thread panicked"))
+            .collect()
     });
     let mut out: Vec<Option<T>> = (0..n).map(|_| None).collect();
     for (i, v) in parts.into_iter().flatten() {

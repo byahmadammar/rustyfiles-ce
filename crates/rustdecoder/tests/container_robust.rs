@@ -11,7 +11,10 @@ use common::*;
 struct Lcg(u64);
 impl Lcg {
     fn next(&mut self) -> u64 {
-        self.0 = self.0.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        self.0 = self
+            .0
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
         self.0 >> 33
     }
 }
@@ -30,13 +33,54 @@ fn exercise(bytes: Vec<u8>) {
 }
 
 fn clips() -> Vec<(&'static str, std::path::PathBuf)> {
-    let h264 = ["-c:v", "libx264", "-pix_fmt", "yuv420p", "-preset", "veryfast", "-x264-params", "keyint=30:bframes=3"];
+    let h264 = [
+        "-c:v",
+        "libx264",
+        "-pix_fmt",
+        "yuv420p",
+        "-preset",
+        "veryfast",
+        "-x264-params",
+        "keyint=30:bframes=3",
+    ];
     let mpeg2 = ["-c:v", "mpeg2video", "-pix_fmt", "yuv420p", "-g", "12"];
     vec![
-        ("ts", make_av("t_h264_aac.ts", &h264, &["-c:a", "aac", "-b:a", "96k"], &["-f", "mpegts"])),
-        ("m2ts", make_av("t_h264_ac3.m2ts", &h264, &["-c:a", "ac3", "-b:a", "192k"], &["-f", "mpegts", "-mpegts_m2ts_mode", "1"])),
-        ("avi", make_av("a_h264_mp3_b.avi", &h264, &["-c:a", "libmp3lame", "-b:a", "128k"], &["-f", "avi"])),
-        ("vob", make_av("p_mpeg2_ac3.vob", &mpeg2, &["-c:a", "ac3", "-b:a", "192k"], &["-f", "vob"])),
+        (
+            "ts",
+            make_av(
+                "t_h264_aac.ts",
+                &h264,
+                &["-c:a", "aac", "-b:a", "96k"],
+                &["-f", "mpegts"],
+            ),
+        ),
+        (
+            "m2ts",
+            make_av(
+                "t_h264_ac3.m2ts",
+                &h264,
+                &["-c:a", "ac3", "-b:a", "192k"],
+                &["-f", "mpegts", "-mpegts_m2ts_mode", "1"],
+            ),
+        ),
+        (
+            "avi",
+            make_av(
+                "a_h264_mp3_b.avi",
+                &h264,
+                &["-c:a", "libmp3lame", "-b:a", "128k"],
+                &["-f", "avi"],
+            ),
+        ),
+        (
+            "vob",
+            make_av(
+                "p_mpeg2_ac3.vob",
+                &mpeg2,
+                &["-c:a", "ac3", "-b:a", "192k"],
+                &["-f", "vob"],
+            ),
+        ),
     ]
 }
 
@@ -61,7 +105,11 @@ fn damaged_files_do_not_panic() {
             let mut b = original.clone();
             let flips = if round < 60 { 3 } else { 200 };
             for _ in 0..flips {
-                let span = if rng.next() % 2 == 0 { 8192.min(b.len()) } else { b.len() };
+                let span = if rng.next() % 2 == 0 {
+                    8192.min(b.len())
+                } else {
+                    b.len()
+                };
                 let at = rng.next() as usize % span;
                 b[at] = rng.next() as u8;
             }

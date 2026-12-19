@@ -34,7 +34,10 @@ fn on() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     // the shell host alone: the main app the guard starts beside it (`--background`) carries the same variable, and its "main" made
     // the file anew after the host's steps were in it (the first sign-in with this log, 2026-12-11: one line left)
-    *ON.get_or_init(|| std::env::var_os(rf_win::shellhost::ready::VAR).is_some() && std::env::args().any(|a| a == "--shell"))
+    *ON.get_or_init(|| {
+        std::env::var_os(rf_win::shellhost::ready::VAR).is_some()
+            && std::env::args().any(|a| a == "--shell")
+    })
 }
 
 /// Writes `step` with the process's age, once per process (a step already written is skipped).
@@ -49,12 +52,17 @@ pub fn mark(step: &str) {
         return;
     }
     written.push(step.to_string());
-    let Some(dir) = crate::settings::local_data_dir() else { return };
+    let Some(dir) = crate::settings::local_data_dir() else {
+        return;
+    };
     let line = format!("{:>7} ms  {step}\r\n", rf_win::process_age_ms());
     let file = if first {
         std::fs::File::create(dir.join(FILE))
     } else {
-        std::fs::OpenOptions::new().append(true).create(true).open(dir.join(FILE))
+        std::fs::OpenOptions::new()
+            .append(true)
+            .create(true)
+            .open(dir.join(FILE))
     };
     if let Ok(mut f) = file {
         let _ = f.write_all(line.as_bytes());
@@ -65,7 +73,10 @@ pub fn mark(step: &str) {
 pub fn frame_begin() {
     PENDING.store(0, Ordering::Relaxed);
     if on() {
-        PENDING_NAMES.lock().unwrap_or_else(|e| e.into_inner()).clear();
+        PENDING_NAMES
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clear();
     }
 }
 
@@ -88,17 +99,26 @@ pub fn frame_done(items: usize) {
     }
     // one desktop window per monitor, each told apart by its number of icons (the first sign-in with this log: the small second
     // desktop's "every icon" line was read as the main one's, which still waited for 109 of its 124)
-    mark(&format!("desktop of {items} icons: first frame with its icons laid out"));
+    mark(&format!(
+        "desktop of {items} icons: first frame with its icons laid out"
+    ));
     let pending = PENDING.load(Ordering::Relaxed);
     if pending == 0 {
-        mark(&format!("desktop of {items} icons: every icon has its picture"));
+        mark(&format!(
+            "desktop of {items} icons: every icon has its picture"
+        ));
     } else if rf_win::process_age_ms() >= LATE_MS {
         let mut written = LATE_WRITTEN.lock().unwrap_or_else(|e| e.into_inner());
         if !written.contains(&items) {
             written.push(items);
             drop(written);
-            let names = PENDING_NAMES.lock().unwrap_or_else(|e| e.into_inner()).join(", ");
-            mark(&format!("desktop of {items} icons: {pending} still without their picture after {LATE_MS} ms: {names}"));
+            let names = PENDING_NAMES
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .join(", ");
+            mark(&format!(
+                "desktop of {items} icons: {pending} still without their picture after {LATE_MS} ms: {names}"
+            ));
         }
     }
 }

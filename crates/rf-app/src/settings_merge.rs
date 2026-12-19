@@ -53,13 +53,19 @@ fn diff(base: &Table, mine: &Table, path: &mut Vec<String>, out: &mut Vec<Change
         match (base.get(k), v) {
             (Some(Value::Table(b)), Value::Table(m)) => diff(b, m, path, out),
             (Some(b), m) if b == m => {}
-            _ => out.push(Change { path: path.clone(), value: Some(v.clone()) }),
+            _ => out.push(Change {
+                path: path.clone(),
+                value: Some(v.clone()),
+            }),
         }
         path.pop();
     }
     for k in base.keys().filter(|k| !mine.contains_key(*k)) {
         path.push(k.clone());
-        out.push(Change { path: path.clone(), value: None });
+        out.push(Change {
+            path: path.clone(),
+            value: None,
+        });
         path.pop();
     }
 }
@@ -73,7 +79,9 @@ pub fn apply(mut file: Table, changes: &[Change]) -> Table {
 }
 
 fn set(table: &mut Table, path: &[String], value: Option<Value>) {
-    let Some((first, rest)) = path.split_first() else { return };
+    let Some((first, rest)) = path.split_first() else {
+        return;
+    };
     if rest.is_empty() {
         match value {
             Some(v) => {
@@ -134,7 +142,11 @@ pub fn plan(baseline: &Table, mine: &Table, file: FileState) -> Plan {
         FileState::Table(t) => {
             let merged = apply(t.clone(), &ch);
             // the other writer already put the same values there: no write
-            if merged == t { Plan::Nothing } else { Plan::Write(merged) }
+            if merged == t {
+                Plan::Nothing
+            } else {
+                Plan::Write(merged)
+            }
         }
     }
 }
@@ -183,7 +195,13 @@ pub fn save_with(path: &Path, baseline: &Table, mine: &Table) -> Saved {
     let state = read_state(path);
     let unreadable = matches!(state, FileState::Unreadable);
     let (table, replaced) = match plan(baseline, mine, state) {
-        Plan::Nothing => return if unreadable { Saved::Unreadable } else { Saved::Nothing },
+        Plan::Nothing => {
+            return if unreadable {
+                Saved::Unreadable
+            } else {
+                Saved::Nothing
+            };
+        }
         Plan::Write(t) => (t, false),
         Plan::ReplaceBroken(t) => (t, true),
     };
@@ -197,7 +215,10 @@ pub fn save_with(path: &Path, baseline: &Table, mine: &Table) -> Saved {
     if replaced {
         log::warn!("settings: the file cannot be understood; backing it up before replacing");
         if let Err(e) = rf_core::backup_corrupt_checked(path) {
-            log::error!("settings save ABORTED: failed backing up corrupt file '{}': {e}", path.display());
+            log::error!(
+                "settings save ABORTED: failed backing up corrupt file '{}': {e}",
+                path.display()
+            );
             return Saved::Failed;
         }
     }
@@ -209,7 +230,11 @@ pub fn save_with(path: &Path, baseline: &Table, mine: &Table) -> Saved {
     let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let tmp = path.with_extension(format!("toml.{}.{}.tmp", std::process::id(), n));
     if std::fs::write(&tmp, text).is_ok() && std::fs::rename(&tmp, path).is_ok() {
-        if replaced { Saved::ReplacedBroken } else { Saved::Wrote }
+        if replaced {
+            Saved::ReplacedBroken
+        } else {
+            Saved::Wrote
+        }
     } else {
         let _ = std::fs::remove_file(&tmp);
         Saved::Failed
@@ -230,7 +255,12 @@ pub fn follow(cell: &BaselineCell, file: Table) {
 
 /// [`save_with`] against the baseline in `cell` (`default_base` stands in when none was taken yet), and the baseline moves to what was
 /// saved when the save went through (or needed no write); a save that did not happen keeps it, so the next one carries the same changes.
-pub fn save_tracked(cell: &BaselineCell, path: &Path, mine: Table, default_base: impl FnOnce() -> Table) -> Saved {
+pub fn save_tracked(
+    cell: &BaselineCell,
+    path: &Path,
+    mine: Table,
+    default_base: impl FnOnce() -> Table,
+) -> Saved {
     let baseline = cell.lock().clone().unwrap_or_else(default_base);
     let saved = save_with(path, &baseline, &mine);
     match saved {
@@ -301,7 +331,11 @@ mod tests {
         let file_after_a = table("a = 2\nb = 1\nc = 1\n");
         let b_mine = table("a = 1\nb = 2\nc = 1\n");
         let merged = written(plan(&base, &b_mine, FileState::Table(file_after_a)));
-        assert_eq!(merged, table("a = 2\nb = 2\nc = 1\n"), "B did not undo A's change to `a`");
+        assert_eq!(
+            merged,
+            table("a = 2\nb = 2\nc = 1\n"),
+            "B did not undo A's change to `a`"
+        );
     }
 
     #[test]
@@ -309,24 +343,39 @@ mod tests {
         let base = table("a = 1\n");
         let file_after_a = table("a = 2\n");
         let b_mine = table("a = 3\n");
-        assert_eq!(written(plan(&base, &b_mine, FileState::Table(file_after_a))), table("a = 3\n"));
+        assert_eq!(
+            written(plan(&base, &b_mine, FileState::Table(file_after_a))),
+            table("a = 3\n")
+        );
     }
 
     #[test]
     fn a_key_this_build_does_not_know_survives_its_save() {
         // the file has a key of a newer build, at the top and inside a nested table
         let base = table("a = 1\n[columns]\nsize = true\n");
-        let file = table("a = 1\nfuture_switch = true\n[columns]\nsize = true\nfuture_column = \"x\"\n[future_table]\nk = 1\n");
+        let file = table(
+            "a = 1\nfuture_switch = true\n[columns]\nsize = true\nfuture_column = \"x\"\n[future_table]\nk = 1\n",
+        );
         let mine = table("a = 2\n[columns]\nsize = false\n");
         let merged = written(plan(&base, &mine, FileState::Table(file)));
-        assert_eq!(merged, table("a = 2\nfuture_switch = true\n[columns]\nsize = false\nfuture_column = \"x\"\n[future_table]\nk = 1\n"));
+        assert_eq!(
+            merged,
+            table(
+                "a = 2\nfuture_switch = true\n[columns]\nsize = false\nfuture_column = \"x\"\n[future_table]\nk = 1\n"
+            )
+        );
     }
 
     #[test]
     fn a_process_that_changed_nothing_never_writes_whatever_the_file_holds() {
         let base = table("a = 1\nb = 1\n");
         let mine = base.clone();
-        for file in [FileState::Table(table("a = 9\nb = 9\n")), FileState::Missing, FileState::Broken, FileState::Unreadable] {
+        for file in [
+            FileState::Table(table("a = 9\nb = 9\n")),
+            FileState::Missing,
+            FileState::Broken,
+            FileState::Unreadable,
+        ] {
             assert_eq!(plan(&base, &mine, file), Plan::Nothing);
         }
     }
@@ -337,7 +386,10 @@ mod tests {
         let base = table("a = 1\npos = \"bottom\"\n");
         let mine = table("a = 1\n");
         let file = table("a = 5\npos = \"bottom\"\nother = 2\n");
-        assert_eq!(written(plan(&base, &mine, FileState::Table(file))), table("a = 5\nother = 2\n"));
+        assert_eq!(
+            written(plan(&base, &mine, FileState::Table(file))),
+            table("a = 5\nother = 2\n")
+        );
     }
 
     #[test]
@@ -346,20 +398,44 @@ mod tests {
         // A added `y`; B added `z`
         let file_after_a = table("[keys]\nx = \"1\"\ny = \"A\"\n");
         let b_mine = table("[keys]\nx = \"1\"\nz = \"B\"\n");
-        assert_eq!(written(plan(&base, &b_mine, FileState::Table(file_after_a))), table("[keys]\nx = \"1\"\ny = \"A\"\nz = \"B\"\n"));
+        assert_eq!(
+            written(plan(&base, &b_mine, FileState::Table(file_after_a))),
+            table("[keys]\nx = \"1\"\ny = \"A\"\nz = \"B\"\n")
+        );
         // a table that did not exist in the file is made
         let b_mine = table("[keys]\nz = \"B\"\n");
-        assert_eq!(written(plan(&table(""), &b_mine, FileState::Table(table("a = 1\n")))), table("a = 1\n[keys]\nz = \"B\"\n"));
+        assert_eq!(
+            written(plan(
+                &table(""),
+                &b_mine,
+                FileState::Table(table("a = 1\n"))
+            )),
+            table("a = 1\n[keys]\nz = \"B\"\n")
+        );
         // a value where we have a table: ours replaces it
-        assert_eq!(written(plan(&table(""), &b_mine, FileState::Table(table("keys = 3\n")))), table("[keys]\nz = \"B\"\n"));
+        assert_eq!(
+            written(plan(
+                &table(""),
+                &b_mine,
+                FileState::Table(table("keys = 3\n"))
+            )),
+            table("[keys]\nz = \"B\"\n")
+        );
     }
 
     #[test]
-    fn a_missing_file_gets_the_whole_of_this_processs_settings_and_a_broken_one_is_set_aside_first() {
+    fn a_missing_file_gets_the_whole_of_this_processs_settings_and_a_broken_one_is_set_aside_first()
+    {
         let base = table("a = 1\n");
         let mine = table("a = 2\nb = 3\n");
-        assert_eq!(plan(&base, &mine, FileState::Missing), Plan::Write(mine.clone()));
-        assert_eq!(plan(&base, &mine, FileState::Broken), Plan::ReplaceBroken(mine.clone()));
+        assert_eq!(
+            plan(&base, &mine, FileState::Missing),
+            Plan::Write(mine.clone())
+        );
+        assert_eq!(
+            plan(&base, &mine, FileState::Broken),
+            Plan::ReplaceBroken(mine.clone())
+        );
         // a file nobody can read now: nothing is written, the caller keeps its baseline
         assert_eq!(plan(&base, &mine, FileState::Unreadable), Plan::Nothing);
     }
@@ -368,7 +444,10 @@ mod tests {
     fn a_file_that_already_has_the_values_is_not_written_again() {
         let base = table("a = 1\n");
         let mine = table("a = 2\n");
-        assert_eq!(plan(&base, &mine, FileState::Table(table("a = 2\n"))), Plan::Nothing);
+        assert_eq!(
+            plan(&base, &mine, FileState::Table(table("a = 2\n"))),
+            Plan::Nothing
+        );
     }
 
     #[test]
@@ -380,11 +459,22 @@ mod tests {
         file.insert("shell_desktop_cover".into(), Value::Boolean(true));
         file.insert("a_key_from_the_future".into(), Value::String("kept".into()));
         // the old process, on exit, has only its session
-        let old = Settings { session_tabs: vec!["C:\\x".into()], session_active: 0, ..Default::default() };
+        let old = Settings {
+            session_tabs: vec!["C:\\x".into()],
+            session_active: 0,
+            ..Default::default()
+        };
         let mine = Table::try_from(&old).unwrap();
         let merged = written(plan(&old_base, &mine, FileState::Table(file)));
-        assert_eq!(merged.get("shell_desktop_cover"), Some(&Value::Boolean(true)), "the other writer's switch is still on");
-        assert_eq!(merged.get("a_key_from_the_future"), Some(&Value::String("kept".into())));
+        assert_eq!(
+            merged.get("shell_desktop_cover"),
+            Some(&Value::Boolean(true)),
+            "the other writer's switch is still on"
+        );
+        assert_eq!(
+            merged.get("a_key_from_the_future"),
+            Some(&Value::String("kept".into()))
+        );
         let text = toml::to_string_pretty(&merged).unwrap();
         let back = Settings::parse_lenient_pub(&text).unwrap();
         assert!(back.shell_desktop_cover);
@@ -415,7 +505,10 @@ mod tests {
         std::fs::write(&p, "a = 7\nb = 1\nfuture = true\n").unwrap();
         // this process changed `b`
         assert_eq!(save_with(&p, &base, &table("a = 1\nb = 2\n")), Saved::Wrote);
-        assert_eq!(table(&std::fs::read_to_string(&p).unwrap()), table("a = 7\nb = 2\nfuture = true\n"));
+        assert_eq!(
+            table(&std::fs::read_to_string(&p).unwrap()),
+            table("a = 7\nb = 2\nfuture = true\n")
+        );
         // unchanged: not even looked at
         let stamp = std::fs::metadata(&p).unwrap().modified().unwrap();
         assert_eq!(save_with(&p, &base, &base.clone()), Saved::Nothing);
@@ -428,9 +521,19 @@ mod tests {
         let p = scratch("broken");
         std::fs::write(&p, "this is = = not toml [").unwrap();
         let base = table("a = 1\n");
-        assert_eq!(save_with(&p, &base, &table("a = 2\n")), Saved::ReplacedBroken);
-        assert_eq!(table(&std::fs::read_to_string(&p).unwrap()), table("a = 2\n"));
-        let kept = std::fs::read_dir(p.parent().unwrap()).unwrap().filter_map(Result::ok).filter(|e| e.file_name().to_string_lossy().contains(".bozuk-")).count();
+        assert_eq!(
+            save_with(&p, &base, &table("a = 2\n")),
+            Saved::ReplacedBroken
+        );
+        assert_eq!(
+            table(&std::fs::read_to_string(&p).unwrap()),
+            table("a = 2\n")
+        );
+        let kept = std::fs::read_dir(p.parent().unwrap())
+            .unwrap()
+            .filter_map(Result::ok)
+            .filter(|e| e.file_name().to_string_lossy().contains(".bozuk-"))
+            .count();
         assert_eq!(kept, 1, "the broken file is kept for repair");
         let _ = std::fs::remove_dir_all(p.parent().unwrap());
     }
@@ -440,68 +543,142 @@ mod tests {
         // The dock process: starts with a=0; another writer sets a=1; the dock reloads (memory a=1). Then the file moves on to a=2.
         // The dock's slider (key `size`) is saved afterwards.
         let p = scratch("follow");
-        let cell: BaselineCell = parking_lot::Mutex::new(Some(table("a = 0
+        let cell: BaselineCell = parking_lot::Mutex::new(Some(table(
+            "a = 0
 size = 5
-")));
+",
+        )));
         // the reload: the dock's memory is now what the file held (a = 1)
-        follow(&cell, table("a = 1
+        follow(
+            &cell,
+            table(
+                "a = 1
 size = 5
-"));
-        std::fs::write(&p, "a = 2
+",
+            ),
+        );
+        std::fs::write(
+            &p,
+            "a = 2
 size = 5
-").unwrap();
-        let mine = table("a = 1
+",
+        )
+        .unwrap();
+        let mine = table(
+            "a = 1
 size = 9
-");
+",
+        );
         assert_eq!(save_tracked(&cell, &p, mine, || table("")), Saved::Wrote);
-        assert_eq!(table(&std::fs::read_to_string(&p).unwrap()), table("a = 2
+        assert_eq!(
+            table(&std::fs::read_to_string(&p).unwrap()),
+            table(
+                "a = 2
 size = 9
-"), "the file's newer `a` survived the dock's slider");
+"
+            ),
+            "the file's newer `a` survived the dock's slider"
+        );
         // and the baseline moved to what this process holds: the same save again changes nothing
-        assert_eq!(save_tracked(&cell, &p, table("a = 1
+        assert_eq!(
+            save_tracked(
+                &cell,
+                &p,
+                table(
+                    "a = 1
 size = 9
-"), || table("")), Saved::Nothing);
+"
+                ),
+                || table("")
+            ),
+            Saved::Nothing
+        );
 
         // without following (the old behaviour): the stale baseline made `a` look like the dock's own change
-        let stale: BaselineCell = parking_lot::Mutex::new(Some(table("a = 0
+        let stale: BaselineCell = parking_lot::Mutex::new(Some(table(
+            "a = 0
 size = 5
-")));
-        std::fs::write(&p, "a = 2
+",
+        )));
+        std::fs::write(
+            &p,
+            "a = 2
 size = 5
-").unwrap();
-        assert_eq!(save_tracked(&stale, &p, table("a = 1
+",
+        )
+        .unwrap();
+        assert_eq!(
+            save_tracked(
+                &stale,
+                &p,
+                table(
+                    "a = 1
 size = 9
-"), || table("")), Saved::Wrote);
-        assert_eq!(table(&std::fs::read_to_string(&p).unwrap()), table("a = 1
+"
+                ),
+                || table("")
+            ),
+            Saved::Wrote
+        );
+        assert_eq!(
+            table(&std::fs::read_to_string(&p).unwrap()),
+            table(
+                "a = 1
 size = 9
-"), "this is the loss `follow` prevents");
+"
+            ),
+            "this is the loss `follow` prevents"
+        );
         let _ = std::fs::remove_dir_all(p.parent().unwrap());
     }
 
     #[test]
     fn a_save_that_did_not_happen_keeps_the_baseline_so_the_next_one_carries_the_change() {
         let p = scratch("keep");
-        let cell: BaselineCell = parking_lot::Mutex::new(Some(table("a = 0
-")));
+        let cell: BaselineCell = parking_lot::Mutex::new(Some(table(
+            "a = 0
+",
+        )));
         // a directory where the file should be: the file cannot be read as a file, the write fails
         std::fs::create_dir_all(&p).unwrap();
-        let first = save_tracked(&cell, &p, table("a = 1
-"), || table(""));
-        assert!(matches!(first, Saved::Failed | Saved::Unreadable), "{first:?}");
-        assert_eq!(cell.lock().clone(), Some(table("a = 0
-")), "the change is still this process's to save");
+        let first = save_tracked(
+            &cell,
+            &p,
+            table(
+                "a = 1
+",
+            ),
+            || table(""),
+        );
+        assert!(
+            matches!(first, Saved::Failed | Saved::Unreadable),
+            "{first:?}"
+        );
+        assert_eq!(
+            cell.lock().clone(),
+            Some(table(
+                "a = 0
+"
+            )),
+            "the change is still this process's to save"
+        );
         let _ = std::fs::remove_dir_all(p.parent().unwrap());
     }
 
     #[test]
     fn many_writers_at_once_each_changing_its_own_key_lose_nothing() {
         let p = scratch("threads");
-        std::fs::write(&p, (0..8).map(|i| format!("k{i} = 0\n")).collect::<String>()).unwrap();
+        std::fs::write(
+            &p,
+            (0..8).map(|i| format!("k{i} = 0\n")).collect::<String>(),
+        )
+        .unwrap();
         let handles: Vec<_> = (0..8)
             .map(|i| {
                 let p = p.clone();
                 std::thread::spawn(move || {
-                    let mut base = table(&(0..8).map(|j| format!("k{j} = 0\n")).collect::<String>());
+                    let mut base =
+                        table(&(0..8).map(|j| format!("k{j} = 0\n")).collect::<String>());
                     for round in 1..=25 {
                         let mut mine = base.clone();
                         mine.insert(format!("k{i}"), Value::Integer(round));
@@ -516,7 +693,11 @@ size = 9
         }
         let end = table(&std::fs::read_to_string(&p).unwrap());
         for i in 0..8 {
-            assert_eq!(end.get(&format!("k{i}")), Some(&Value::Integer(25)), "writer {i}'s last value");
+            assert_eq!(
+                end.get(&format!("k{i}")),
+                Some(&Value::Integer(25)),
+                "writer {i}'s last value"
+            );
         }
         let _ = std::fs::remove_dir_all(p.parent().unwrap());
     }

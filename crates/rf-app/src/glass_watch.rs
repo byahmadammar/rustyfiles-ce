@@ -44,7 +44,10 @@ pub struct Machine {
 
 impl Default for Machine {
     fn default() -> Self {
-        Machine { phase: Phase::Starting, retries: 0 }
+        Machine {
+            phase: Phase::Starting,
+            retries: 0,
+        }
     }
 }
 
@@ -109,7 +112,11 @@ pub fn panel_fill(dark: bool, fallback: bool) -> gpui_kit::Hsla {
     };
     let mut c: gpui_kit::Hsla = gpui_kit::rgb(rgb).into();
     // when glass is disabled via `RUSTYFILES_NO_BACKDROP` the plain panel is all there ever is: opaque, so that it reads
-    c.a = if fallback && !crate::settings::glass_available() { 1.0 } else { a };
+    c.a = if fallback && !crate::settings::glass_available() {
+        1.0
+    } else {
+        a
+    };
     c
 }
 
@@ -121,7 +128,11 @@ pub fn dock_panel_fill(dark: bool, fallback: bool) -> gpui_kit::Hsla {
         let p = crate::dock::look::app_theme(dark);
         let (rgb, _) = crate::dock::look::solid_bar_rgb(&p);
         let mut c: gpui_kit::Hsla = gpui_kit::rgb(rgb).into();
-        c.a = if crate::dock::look::plain() || !crate::settings::glass_available() { 1.0 } else { 0.94 };
+        c.a = if crate::dock::look::plain() || !crate::settings::glass_available() {
+            1.0
+        } else {
+            0.94
+        };
         return c;
     }
     flat_panel_fill(dark, fallback, flat)
@@ -173,8 +184,19 @@ impl PopupGlass {
     /// `grow_host.rs`): the glass is `shape` (x, y, w, h in the window's device px) with `radius_px`, cuts its own corners, and the
     /// caller moves both with `rf_win::glass::set_options`. The system's rounding is not asked for here: the caller has put it away
     /// (`rf_win::dock::grow::set_frameless`).
-    pub fn start_panel_shaped(hwnd: isize, dark: bool, shape: [f32; 4], radius_px: f32) -> PopupGlass {
-        let opts = rf_win::glass::GlassOptions { dark, radius_px: Some(radius_px), cut_corners: true, shape: Some(shape), shadow: None };
+    pub fn start_panel_shaped(
+        hwnd: isize,
+        dark: bool,
+        shape: [f32; 4],
+        radius_px: f32,
+    ) -> PopupGlass {
+        let opts = rf_win::glass::GlassOptions {
+            dark,
+            radius_px: Some(radius_px),
+            cut_corners: true,
+            shape: Some(shape),
+            shadow: None,
+        };
         Self::start_with_options(hwnd, dark, true, Some(opts))
     }
 
@@ -190,8 +212,15 @@ impl PopupGlass {
     }
 
     /// [`start_panel_shaped`](Self::start_panel_shaped) for a popup of the dock, see [`start_dock_panel`](Self::start_dock_panel).
-    pub fn start_dock_panel_shaped(hwnd: isize, dark: bool, shape: [f32; 4], radius_px: f32) -> PopupGlass {
-        Self::flat_or(hwnd, || Self::start_panel_shaped(hwnd, dark, shape, radius_px))
+    pub fn start_dock_panel_shaped(
+        hwnd: isize,
+        dark: bool,
+        shape: [f32; 4],
+        radius_px: f32,
+    ) -> PopupGlass {
+        Self::flat_or(hwnd, || {
+            Self::start_panel_shaped(hwnd, dark, shape, radius_px)
+        })
     }
 
     fn flat_or(hwnd: isize, glassy: impl FnOnce() -> PopupGlass) -> PopupGlass {
@@ -211,7 +240,13 @@ impl PopupGlass {
         }
         // (a window kept from an earlier glass may still carry its capture exclusion: issue 2125)
         rf_win::glass::lift_leftover_exclusion(hwnd);
-        let mut g = PopupGlass { hwnd, machine: Machine::default(), started: Instant::now(), attached: false, gave_up: true };
+        let mut g = PopupGlass {
+            hwnd,
+            machine: Machine::default(),
+            started: Instant::now(),
+            attached: false,
+            gave_up: true,
+        };
         g.machine.attach_failed(0);
         g
     }
@@ -220,8 +255,19 @@ impl PopupGlass {
         Self::start_with_options(hwnd, dark, round, None)
     }
 
-    fn start_with_options(hwnd: isize, dark: bool, round: bool, shaped: Option<rf_win::glass::GlassOptions>) -> PopupGlass {
-        let mut g = PopupGlass { hwnd, machine: Machine::default(), started: Instant::now(), attached: false, gave_up: false };
+    fn start_with_options(
+        hwnd: isize,
+        dark: bool,
+        round: bool,
+        shaped: Option<rf_win::glass::GlassOptions>,
+    ) -> PopupGlass {
+        let mut g = PopupGlass {
+            hwnd,
+            machine: Machine::default(),
+            started: Instant::now(),
+            attached: false,
+            gave_up: false,
+        };
         // (respect `RUSTYFILES_NO_BACKDROP` without tying HyperGlass to Windows 11's `DWMWA_SYSTEMBACKDROP_TYPE`, see `dock/backdrop.rs`)
         if hwnd == 0 || !crate::settings::glass_available() {
             g.machine.attach_failed(0);
@@ -277,7 +323,10 @@ impl PopupGlass {
         }
         let before = self.machine.fallback();
         let now_ms = self.started.elapsed().as_millis() as u64;
-        match self.machine.observe(&rf_win::glass::state(self.hwnd), now_ms) {
+        match self
+            .machine
+            .observe(&rf_win::glass::state(self.hwnd), now_ms)
+        {
             Act::GiveUp(why) => {
                 log::warn!("popup glass: giving up, the popup keeps its own fill: {why}");
                 self.release_glass();
@@ -318,7 +367,10 @@ pub fn poll_every(settled: bool) -> Duration {
 
 /// A background task of a popup's view that watches its glass and redraws the view when its fill appears or goes. It ends when the
 /// glass is given up or the view is gone (dropping the task stops it too).
-pub fn watch<T: 'static>(cx: &mut Context<T>, glass: fn(&mut T) -> Option<&mut PopupGlass>) -> Task<()> {
+pub fn watch<T: 'static>(
+    cx: &mut Context<T>,
+    glass: fn(&mut T) -> Option<&mut PopupGlass>,
+) -> Task<()> {
     cx.spawn(async move |this, cx| {
         loop {
             let Ok((more, settled)) = this.update(cx, |t, cx| match glass(t) {
@@ -347,7 +399,10 @@ mod tests {
     #[test]
     fn it_starts_with_the_fallback_fill_and_loses_it_when_the_glass_runs() {
         let mut m = Machine::default();
-        assert!(m.fallback(), "while starting the surface paints its own fill");
+        assert!(
+            m.fallback(),
+            "while starting the surface paints its own fill"
+        );
         assert_eq!(m.observe(&GlassState::Starting, 10), Act::Nothing);
         assert!(m.fallback());
         assert_eq!(m.observe(&GlassState::Running, 60), Act::Nothing);
@@ -383,12 +438,21 @@ mod tests {
         assert_eq!(m.observe(&GlassState::Off, 5_000), Act::Retry);
         assert!(m.fallback(), "still no glass until the engine says so");
         // fails again
-        assert!(matches!(m.observe(&GlassState::Failed("x".into()), 5_100), Act::GiveUp(_)));
+        assert!(matches!(
+            m.observe(&GlassState::Failed("x".into()), 5_100),
+            Act::GiveUp(_)
+        ));
         assert_eq!(m.observe(&GlassState::Off, 5_100 + 29_999), Act::Nothing);
         assert_eq!(m.observe(&GlassState::Off, 5_100 + 30_000), Act::Retry);
-        assert!(matches!(m.observe(&GlassState::Failed("y".into()), 40_000), Act::GiveUp(_)));
+        assert!(matches!(
+            m.observe(&GlassState::Failed("y".into()), 40_000),
+            Act::GiveUp(_)
+        ));
         assert_eq!(m.observe(&GlassState::Off, 40_000 + 120_000), Act::Retry);
-        assert!(matches!(m.observe(&GlassState::Failed("z".into()), 170_000), Act::GiveUp(_)));
+        assert!(matches!(
+            m.observe(&GlassState::Failed("z".into()), 170_000),
+            Act::GiveUp(_)
+        ));
         // three retries are all there are
         assert_eq!(m.observe(&GlassState::Off, 10_000_000), Act::Nothing);
         assert!(m.fallback());
@@ -413,7 +477,14 @@ mod tests {
         assert!(near(d, 0.82) && near(l, 0.86));
         let (d, l) = (gpui_kit::Rgba::from(d), gpui_kit::Rgba::from(l));
         let ch = |v: u32| v as f32 / 255.0;
-        for (got, want) in [(d.r, ch(0x1C)), (d.g, ch(0x1C)), (d.b, ch(0x1E)), (l.r, ch(0xF5)), (l.g, ch(0xF5)), (l.b, ch(0xF7))] {
+        for (got, want) in [
+            (d.r, ch(0x1C)),
+            (d.g, ch(0x1C)),
+            (d.b, ch(0x1E)),
+            (l.r, ch(0xF5)),
+            (l.g, ch(0xF5)),
+            (l.b, ch(0xF7)),
+        ] {
             assert!((got - want).abs() < 0.004, "{got} vs {want}");
         }
         // over the glass: black at 28 % (dark), white at 45 % (light)
@@ -421,7 +492,10 @@ mod tests {
         assert!(near(d, 0.28) && near(l, 0.45));
         assert_eq!((d.l, l.l), (0.0, 1.0));
         // the fallback is always the denser one: a popup is never see-through with nothing behind it
-        assert!(panel_fill(true, true).a > panel_fill(true, false).a && panel_fill(false, true).a > panel_fill(false, false).a);
+        assert!(
+            panel_fill(true, true).a > panel_fill(true, false).a
+                && panel_fill(false, true).a > panel_fill(false, false).a
+        );
     }
 
     #[test]

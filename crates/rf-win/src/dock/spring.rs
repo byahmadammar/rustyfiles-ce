@@ -33,9 +33,20 @@ pub struct Spring {
 impl Spring {
     /// `duration_ms`: the time the motion is felt to take (at least 1); `bounce`: 0 (none) to [`MAX_BOUNCE`].
     pub fn new(duration_ms: f32, bounce: f32) -> Spring {
-        let d = if duration_ms.is_finite() { duration_ms.max(1.0) } else { 1.0 };
-        let b = if bounce.is_finite() { bounce.clamp(0.0, MAX_BOUNCE) } else { 0.0 };
-        Spring { omega: TAU / d, zeta: 1.0 - b }
+        let d = if duration_ms.is_finite() {
+            duration_ms.max(1.0)
+        } else {
+            1.0
+        };
+        let b = if bounce.is_finite() {
+            bounce.clamp(0.0, MAX_BOUNCE)
+        } else {
+            0.0
+        };
+        Spring {
+            omega: TAU / d,
+            zeta: 1.0 - b,
+        }
     }
 
     /// No bounce: it never swings past its target.
@@ -58,7 +69,10 @@ impl Spring {
         let decay = (-z * w * t).exp();
         let (s, c) = (wd * t).sin_cos();
         let b = (v0 + z * w * e0) / wd;
-        (decay * (e0 * c + b * s), decay * (v0 * c - (w * w * e0 + z * w * v0) / wd * s))
+        (
+            decay * (e0 * c + b * s),
+            decay * (v0 * c - (w * w * e0 + z * w * v0) / wd * s),
+        )
     }
 
     /// A time (ms) after which the spring stays within `eps` of its target, from the size its swing can still have: never too
@@ -86,7 +100,11 @@ impl Spring {
         }
         let wd = w * (1.0 - z * z).sqrt();
         let amp = (e0 * e0 + ((v0 + z * w * e0) / wd).powi(2)).sqrt();
-        if amp <= eps { 0.0 } else { (amp / eps).ln() / (z * w) }
+        if amp <= eps {
+            0.0
+        } else {
+            (amp / eps).ln() / (z * w)
+        }
     }
 }
 
@@ -121,7 +139,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_spring_without_bounce_arrives_without_swinging_past_and_is_nearly_there_after_its_duration() {
+    fn a_spring_without_bounce_arrives_without_swinging_past_and_is_nearly_there_after_its_duration()
+     {
         let s = Spring::smooth(240.0);
         // released one unit away, at rest: the distance only shrinks, the sign never changes
         let mut last = 1.0f32;
@@ -132,9 +151,18 @@ mod tests {
         }
         assert_eq!(s.at(1.0, 0.0, 0.0), (1.0, 0.0));
         let (half, _) = s.at(1.0, 0.0, 64.0);
-        assert!((half - 0.5).abs() < 0.02, "half way after about a quarter of the duration: {half}");
-        assert!(s.at(1.0, 0.0, 240.0).0 < 0.015, "within 1.4 % after the duration");
-        assert!(s.at(1.0, 0.0, 360.0).0 < 0.001, "within 0.1 % after one and a half");
+        assert!(
+            (half - 0.5).abs() < 0.02,
+            "half way after about a quarter of the duration: {half}"
+        );
+        assert!(
+            s.at(1.0, 0.0, 240.0).0 < 0.015,
+            "within 1.4 % after the duration"
+        );
+        assert!(
+            s.at(1.0, 0.0, 360.0).0 < 0.001,
+            "within 0.1 % after one and a half"
+        );
         // it starts gently: after a tenth of the duration it has gone less than a fifth of the way
         assert!(s.at(1.0, 0.0, 24.0).0 > 0.8);
     }
@@ -149,7 +177,10 @@ mod tests {
             for _ in 0..300 {
                 (e, v) = s.at(e, v, 1.0);
             }
-            assert!((e - whole.0).abs() < 2e-4 && (v - whole.1).abs() < 2e-5, "bounce {bounce}: {e} {v} vs {whole:?}");
+            assert!(
+                (e - whole.0).abs() < 2e-4 && (v - whole.1).abs() < 2e-5,
+                "bounce {bounce}: {e} {v} vs {whole:?}"
+            );
         }
     }
 
@@ -165,7 +196,10 @@ mod tests {
         assert!((x1 - x).abs() < 0.02, "no jump");
         assert!(v1 > 0.0 && v1 < v, "still going up, already slowing");
         let peak = (0..200).map(|t| s.at(x, v, t as f32).0).fold(x, f32::max);
-        assert!(peak > x && peak < 1.0, "it turns before it would have arrived: {peak}");
+        assert!(
+            peak > x && peak < 1.0,
+            "it turns before it would have arrived: {peak}"
+        );
         assert!(s.at(x, v, 600.0).0.abs() < 1e-3);
         // and it never goes below its target on the way back
         assert!((0..800).all(|t| s.at(x, v, t as f32).0 > -1e-6));
@@ -176,7 +210,9 @@ mod tests {
         // the first swing past is e^(-pi z / sqrt(1 - z^2)) of the way
         for (bounce, past) in [(0.15f32, 0.0063f32), (0.3, 0.046)] {
             let s = Spring::new(300.0, bounce);
-            let lowest = (0..2000).map(|t| s.at(1.0, 0.0, t as f32).0).fold(1.0, f32::min);
+            let lowest = (0..2000)
+                .map(|t| s.at(1.0, 0.0, t as f32).0)
+                .fold(1.0, f32::min);
             assert!((-lowest - past).abs() < 0.003, "bounce {bounce}: {lowest}");
             assert!(s.at(1.0, 0.0, 2000.0).0.abs() < 1e-4);
         }
@@ -190,14 +226,29 @@ mod tests {
     fn the_settle_time_is_never_too_early() {
         for bounce in [0.0f32, 0.15, 0.4] {
             let s = Spring::new(240.0, bounce);
-            for (e0, v0) in [(1.0f32, 0.0f32), (-1.0, 0.0), (0.5, 0.004), (0.2, -0.01), (0.0, 0.01), (-0.7, 0.008)] {
+            for (e0, v0) in [
+                (1.0f32, 0.0f32),
+                (-1.0, 0.0),
+                (0.5, 0.004),
+                (0.2, -0.01),
+                (0.0, 0.01),
+                (-0.7, 0.008),
+            ] {
                 let t = s.settle_ms(e0, v0, 0.001);
                 assert!(t.is_finite() && t >= 0.0 && t < 2_000.0, "{t}");
                 for later in [0.0f32, 1.0, 10.0, 50.0, 200.0, 1_000.0] {
-                    assert!(s.at(e0, v0, t + later).0.abs() <= 0.001 + 1e-6, "bounce {bounce}, from {e0} at {v0}: {} at +{later}", s.at(e0, v0, t + later).0);
+                    assert!(
+                        s.at(e0, v0, t + later).0.abs() <= 0.001 + 1e-6,
+                        "bounce {bounce}, from {e0} at {v0}: {} at +{later}",
+                        s.at(e0, v0, t + later).0
+                    );
                 }
             }
-            assert_eq!(s.settle_ms(0.0, 0.0, 0.001), 0.0, "at rest on the target: nothing to wait for");
+            assert_eq!(
+                s.settle_ms(0.0, 0.0, 0.001),
+                0.0,
+                "at rest on the target: nothing to wait for"
+            );
         }
         // a smooth spring of 240 ms released one unit away is done (to a thousandth) in under 400 ms
         assert!(Spring::smooth(240.0).settle_ms(1.0, 0.0, 0.001) < 400.0);
@@ -217,14 +268,19 @@ mod tests {
         assert!(curve(0.5) > 0.88 && curve(0.25) > 0.55);
         // and unlike it, a start that picks up speed: the first twentieth of the time is under a twentieth of the way
         assert!(curve(0.05) < 0.07);
-        assert!(1.0 - (1.0f32 - 0.05).powi(3) > 0.14, "(the cubic ease-out leaves at full speed)");
+        assert!(
+            1.0 - (1.0f32 - 0.05).powi(3) > 0.14,
+            "(the cubic ease-out leaves at full speed)"
+        );
         // nothing is left to jump at the end
         assert!(1.0 - curve(0.999) < 1e-3);
     }
 
     #[test]
     fn a_curve_with_bounce_swings_past_1_and_ends_on_it() {
-        let top = (0..=1000).map(|i| curve_with(i as f32 / 1000.0, 0.3)).fold(0.0, f32::max);
+        let top = (0..=1000)
+            .map(|i| curve_with(i as f32 / 1000.0, 0.3))
+            .fold(0.0, f32::max);
         assert!(top > 1.02 && top < 1.08, "{top}");
         assert_eq!(curve_with(1.0, 0.3), 1.0);
         assert!((curve_with(0.999, 0.3) - 1.0).abs() < 0.01);

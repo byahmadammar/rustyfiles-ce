@@ -56,7 +56,12 @@ pub struct OpenRequest {
 
 impl Default for OpenRequest {
     fn default() -> Self {
-        OpenRequest { scope: Scope::AllWindows, backwards: false, hooked: false, on_closed: None }
+        OpenRequest {
+            scope: Scope::AllWindows,
+            backwards: false,
+            hooked: false,
+            on_closed: None,
+        }
     }
 }
 
@@ -103,7 +108,12 @@ pub fn open(req: OpenRequest, cx: &mut App) -> bool {
     let listing = rf_win::switcher::list(ComRoute::ShellThread, Options::default());
     let listed_at = started.elapsed();
     let previous = rf_win::dock::foreground_root();
-    let mut session = Session::open_from(listing.items, req.scope, req.backwards, listing.front_listed);
+    let mut session = Session::open_from(
+        listing.items,
+        req.scope,
+        req.backwards,
+        listing.front_listed,
+    );
     let plan = layout::plan(session.items().len(), mon.work, mon.scale());
     session.fit(&plan);
     let dark = rf_win::accent::system_is_dark();
@@ -125,7 +135,9 @@ pub fn open(req: OpenRequest, cx: &mut App) -> bool {
         ..Default::default()
     };
     let hooked = req.hooked;
-    let opened = cx.open_window_sync(opts, move |window, cx| cx.new(|cx| SwitcherView::new(session, plan, mon.work, previous, dark, hooked, window, cx)));
+    let opened = cx.open_window_sync(opts, move |window, cx| {
+        cx.new(|cx| SwitcherView::new(session, plan, mon.work, previous, dark, hooked, window, cx))
+    });
     let handle = match opened {
         Ok(h) => h,
         Err(e) => {
@@ -134,8 +146,13 @@ pub fn open(req: OpenRequest, cx: &mut App) -> bool {
         }
     };
     let created_at = started.elapsed();
-    let Ok(hwnd) = handle.update(cx, |v, _, _| v.hwnd()) else { return false };
-    cx.set_global(Active { handle, on_closed: req.on_closed });
+    let Ok(hwnd) = handle.update(cx, |v, _, _| v.hwnd()) else {
+        return false;
+    };
+    cx.set_global(Active {
+        handle,
+        on_closed: req.on_closed,
+    });
     let counts = listing.counts;
     let took = listing.took;
     // (showing, ordering and focusing a window send it messages: from a task, with nothing borrowed, like the dock's panels)
@@ -181,7 +198,9 @@ pub fn open(req: OpenRequest, cx: &mut App) -> bool {
 /// An effect of the chord, from the shell host's keyboard feed (the keys never reach the switcher's window then: the hook swallowed
 /// them). Does nothing when the switcher is closed.
 pub fn apply_effect(effect: Effect, cx: &mut App) {
-    let Some(active) = cx.try_global::<Active>().map(|a| a.handle) else { return };
+    let Some(active) = cx.try_global::<Active>().map(|a| a.handle) else {
+        return;
+    };
     let _ = active.update(cx, |v, _, cx| v.apply(effect, cx));
 }
 
@@ -189,7 +208,12 @@ pub fn apply_effect(effect: Effect, cx: &mut App) {
 /// unregistered, the glass is let go and the window removed; then the request's `on_closed` is called. Does nothing when it is
 /// closed.
 pub fn close(how: Closing, cx: &mut App) {
-    let Some((active, on_closed)) = cx.try_global::<Active>().map(|a| (a.handle, a.on_closed.clone())) else { return };
+    let Some((active, on_closed)) = cx
+        .try_global::<Active>()
+        .map(|a| (a.handle, a.on_closed.clone()))
+    else {
+        return;
+    };
     // from here on the switcher counts as closed: a second close, a key or a click does nothing
     cx.remove_global::<Active>();
     cx.spawn(async move |cx| {
@@ -197,7 +221,10 @@ pub fn close(how: Closing, cx: &mut App) {
         // runs off the interface thread. The switcher window is removed only after it ends so the switcher still holds
         // the foreground while the chosen window is brought forward.
         let outcome = match how {
-            Closing::Chosen(hwnd) => Some(cx.background_spawn(async move { activate::activate(&mut Win32Ops, hwnd) }).await),
+            Closing::Chosen(hwnd) => Some(
+                cx.background_spawn(async move { activate::activate(&mut Win32Ops, hwnd) })
+                    .await,
+            ),
             _ => None,
         };
         let gone = cx.update(|cx| {
@@ -223,7 +250,9 @@ pub fn close(how: Closing, cx: &mut App) {
         match outcome {
             Some(Outcome::Done) | None => {}
             Some(Outcome::Gone) => log::debug!("switcher: the chosen window is gone"),
-            Some(Outcome::Flashed) => log::info!("switcher: the chosen window would not come forward; its button flashes"),
+            Some(Outcome::Flashed) => {
+                log::info!("switcher: the chosen window would not come forward; its button flashes")
+            }
         }
         if let Some(f) = on_closed {
             cx.update(|cx| f(how, cx));

@@ -17,30 +17,62 @@ use crate::theme::{self, Palette};
 /// (six layout tiles of 68 px since Photos came: the five of 76 px did not leave room for a sixth)
 const WIDTH: f32 = 476.;
 
-pub fn open(view: WeakEntity<FolderView>, dual: bool, shelf: bool, pos: Point<Pixels>, window: &mut Window, cx: &mut App) {
+pub fn open(
+    view: WeakEntity<FolderView>,
+    dual: bool,
+    shelf: bool,
+    pos: Point<Pixels>,
+    window: &mut Window,
+    cx: &mut App,
+) {
     let owner = window.window_handle();
     let dual = Rc::new(Cell::new(dual));
     let shelf = Rc::new(Cell::new(shelf));
     let body: crate::flyout::Body = Rc::new(move |p, window, cx| {
-        let Some(v) = view.upgrade() else { return div().into_any_element() };
+        let Some(v) = view.upgrade() else {
+            return div().into_any_element();
+        };
         render(&v, owner, dual.clone(), shelf.clone(), p, window, cx)
     });
-    let explorer_style = cx.global::<crate::settings::Settings>().windows_file_explorer_theme;
+    let explorer_style = cx
+        .global::<crate::settings::Settings>()
+        .windows_file_explorer_theme;
     crate::flyout::toggle("layout", pos, WIDTH, body, explorer_style, window, cx);
 }
 
 fn section(p: &Palette, title: &str) -> Div {
-    div().px_4().pt_3().pb_2().text_sm().font_weight(FontWeight::SEMIBOLD).text_color(p.text).child(title.to_string())
+    div()
+        .px_4()
+        .pt_3()
+        .pb_2()
+        .text_sm()
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(p.text)
+        .child(title.to_string())
 }
 
 fn divider(p: &Palette) -> Div {
     div().mt_2().h(px(1.)).w_full().bg(p.divider)
 }
 
-fn render(v: &Entity<FolderView>, owner: AnyWindowHandle, dual: Rc<Cell<bool>>, shelf: Rc<Cell<bool>>, p: &Palette, _window: &mut Window, cx: &mut App) -> AnyElement {
+fn render(
+    v: &Entity<FolderView>,
+    owner: AnyWindowHandle,
+    dual: Rc<Cell<bool>>,
+    shelf: Rc<Cell<bool>>,
+    p: &Palette,
+    _window: &mut Window,
+    cx: &mut App,
+) -> AnyElement {
     let (mode, style, size, hidden, compared) = {
         let r = v.read(cx);
-        (r.view_mode, r.grid_style, r.layout_size(), r.filter.show_hidden, r.is_compared())
+        (
+            r.view_mode,
+            r.grid_style,
+            r.layout_size(),
+            r.filter.show_hidden,
+            r.is_compared(),
+        )
     };
     let s = cx.global::<crate::settings::Settings>().clone();
     let weak = v.downgrade();
@@ -71,13 +103,49 @@ fn render(v: &Entity<FolderView>, owner: AnyWindowHandle, dual: Rc<Cell<bool>>, 
         .px_4()
         .gap_2()
         .justify_between()
-        .child(tile("lt-details", L::List, t!("Ayrıntılar"), ViewMode::Details, GridStyle::Tiles))
-        .child(tile("lt-list", L::TextAlignJustify, t!("Liste"), ViewMode::Grid, GridStyle::List))
-        .child(tile("lt-cards", L::LayoutList, t!("Kartlar"), ViewMode::Grid, GridStyle::Cards))
-        .child(tile("lt-grid", L::LayoutGrid, t!("Izgara"), ViewMode::Grid, GridStyle::Tiles))
+        .child(tile(
+            "lt-details",
+            L::List,
+            t!("Ayrıntılar"),
+            ViewMode::Details,
+            GridStyle::Tiles,
+        ))
+        .child(tile(
+            "lt-list",
+            L::TextAlignJustify,
+            t!("Liste"),
+            ViewMode::Grid,
+            GridStyle::List,
+        ))
+        .child(tile(
+            "lt-cards",
+            L::LayoutList,
+            t!("Kartlar"),
+            ViewMode::Grid,
+            GridStyle::Cards,
+        ))
+        .child(tile(
+            "lt-grid",
+            L::LayoutGrid,
+            t!("Izgara"),
+            ViewMode::Grid,
+            GridStyle::Tiles,
+        ))
         // (Photos after the grid and Columns last, the order Ctrl+wheel goes through them, issue 1710)
-        .child(tile("lt-photos", L::Images, t!("Fotoğraflar"), ViewMode::Grid, GridStyle::Photos))
-        .child(tile("lt-cols", L::Columns3, t!("Sütunlar"), ViewMode::Columns, GridStyle::Tiles));
+        .child(tile(
+            "lt-photos",
+            L::Images,
+            t!("Fotoğraflar"),
+            ViewMode::Grid,
+            GridStyle::Photos,
+        ))
+        .child(tile(
+            "lt-cols",
+            L::Columns3,
+            t!("Sütunlar"),
+            ViewMode::Columns,
+            GridStyle::Tiles,
+        ));
 
     // ---- size slider (Details row height / grid tile size)
     let enabled = size.is_some();
@@ -115,7 +183,13 @@ fn render(v: &Entity<FolderView>, owner: AnyWindowHandle, dual: Rc<Cell<bool>>, 
                 .h(px(4.))
                 .rounded_full()
                 .bg(p.pressed)
-                .child(div().h_full().rounded_full().bg(track_color).w(relative(frac))),
+                .child(
+                    div()
+                        .h_full()
+                        .rounded_full()
+                        .bg(track_color)
+                        .w(relative(frac)),
+                ),
         )
         .child(
             div()
@@ -135,38 +209,53 @@ fn render(v: &Entity<FolderView>, owner: AnyWindowHandle, dual: Rc<Cell<bool>>, 
         .mx_4()
         .mt_1()
         .h(px(MAX_ICON_SIZE))
-        .text_color(if enabled { p.text_secondary } else { p.text_tertiary })
-        .children(size_stop_specs(stops_count).into_iter().enumerate().map(|(i, (center_x, icon_size))| {
-            // The icons are what the eye aims at, so a click on one selects its stop too (they used to
-            // do nothing: the leftmost, the smallest size, read as unselectable), and the stop the
-            // knob sits on is drawn in the accent so it reads as selected, stop 0 included.
-            let w = weak.clone();
-            div()
-                .id(("lt-size-icon", i))
-                .absolute()
-                .left(px(center_x - icon_size / 2.))
-                .top(px((MAX_ICON_SIZE - icon_size) / 2.))
-                .text_color(if stop_selected(i, cur, enabled) {
-                    p.accent
-                } else if enabled {
-                    p.text_secondary
-                } else {
-                    p.text_tertiary
-                })
-                .when(enabled, |d| d.cursor_pointer())
-                .on_click(move |_, window, cx| {
-                    let _ = w.update(cx, |v, cx| v.set_layout_size(stop_value(i), cx));
-                    window.refresh();
-                })
-                .child(
-                    Icon::new(if mode == ViewMode::Details { L::Rows3 } else { L::Image })
+        .text_color(if enabled {
+            p.text_secondary
+        } else {
+            p.text_tertiary
+        })
+        .children(size_stop_specs(stops_count).into_iter().enumerate().map(
+            |(i, (center_x, icon_size))| {
+                // The icons are what the eye aims at, so a click on one selects its stop too (they used to
+                // do nothing: the leftmost, the smallest size, read as unselectable), and the stop the
+                // knob sits on is drawn in the accent so it reads as selected, stop 0 included.
+                let w = weak.clone();
+                div()
+                    .id(("lt-size-icon", i))
+                    .absolute()
+                    .left(px(center_x - icon_size / 2.))
+                    .top(px((MAX_ICON_SIZE - icon_size) / 2.))
+                    .text_color(if stop_selected(i, cur, enabled) {
+                        p.accent
+                    } else if enabled {
+                        p.text_secondary
+                    } else {
+                        p.text_tertiary
+                    })
+                    .when(enabled, |d| d.cursor_pointer())
+                    .on_click(move |_, window, cx| {
+                        let _ = w.update(cx, |v, cx| v.set_layout_size(stop_value(i), cx));
+                        window.refresh();
+                    })
+                    .child(
+                        Icon::new(if mode == ViewMode::Details {
+                            L::Rows3
+                        } else {
+                            L::Image
+                        })
                         .size(px(icon_size)),
-                )
-        }));
+                    )
+            },
+        ));
 
     // ---- switches
     let row = |label: &str, control: AnyElement| {
-        h_flex().px_4().h(px(44.)).items_center().child(div().flex_1().text_sm().child(label.to_string())).child(control)
+        h_flex()
+            .px_4()
+            .h(px(44.))
+            .items_center()
+            .child(div().flex_1().text_sm().child(label.to_string()))
+            .child(control)
     };
     let w_hidden = weak.clone();
     let ext = s.show_extensions;
@@ -224,7 +313,11 @@ fn render(v: &Entity<FolderView>, owner: AnyWindowHandle, dual: Rc<Cell<bool>>, 
             t!("Uyarlanabilir düzen"),
             crate::settings_view::switch("lt-adaptive", p, adaptive, move |window, cx| {
                 crate::settings::update(cx, |s| {
-                    s.default_view = if adaptive { crate::settings::DefaultView::Details } else { crate::settings::DefaultView::Adaptive }
+                    s.default_view = if adaptive {
+                        crate::settings::DefaultView::Details
+                    } else {
+                        crate::settings::DefaultView::Adaptive
+                    }
                 });
                 window.refresh();
             }),
@@ -233,7 +326,9 @@ fn render(v: &Entity<FolderView>, owner: AnyWindowHandle, dual: Rc<Cell<bool>>, 
             t!("Çift panel"),
             crate::settings_view::switch("lt-dual", p, d, move |window, cx| {
                 dual2.set(!dual2.get());
-                let _ = owner.update(cx, |_, w, cx| w.dispatch_action(Box::new(crate::actions::ToggleDualPane), cx));
+                let _ = owner.update(cx, |_, w, cx| {
+                    w.dispatch_action(Box::new(crate::actions::ToggleDualPane), cx)
+                });
                 window.refresh();
             }),
         ))
@@ -242,7 +337,9 @@ fn render(v: &Entity<FolderView>, owner: AnyWindowHandle, dual: Rc<Cell<bool>>, 
             el.child(row(
                 t!("Panelleri karşılaştır"),
                 crate::settings_view::switch("lt-compare", p, compared, move |window, cx| {
-                    let _ = owner.update(cx, |_, w, cx| w.dispatch_action(Box::new(crate::actions::ComparePanes), cx));
+                    let _ = owner.update(cx, |_, w, cx| {
+                        w.dispatch_action(Box::new(crate::actions::ComparePanes), cx)
+                    });
                     window.refresh();
                 }),
             ))
@@ -251,7 +348,9 @@ fn render(v: &Entity<FolderView>, owner: AnyWindowHandle, dual: Rc<Cell<bool>>, 
             t!("Raf"),
             crate::settings_view::switch("lt-shelf", p, sh, move |window, cx| {
                 shelf2.set(!shelf2.get());
-                let _ = owner.update(cx, |_, w, cx| w.dispatch_action(Box::new(crate::actions::ToggleShelf), cx));
+                let _ = owner.update(cx, |_, w, cx| {
+                    w.dispatch_action(Box::new(crate::actions::ToggleShelf), cx)
+                });
                 window.refresh();
             }),
         ))
@@ -297,7 +396,9 @@ fn stop_selected(i: usize, cur: usize, enabled: bool) -> bool {
 #[cfg(test)]
 mod tests {
     // Explicit imports: `use super::*` pulls in `gpui`'s own `test` macro and shadows `#[test]`.
-    use super::{KNOB_R, MAX_ICON_SIZE, MIN_ICON_SIZE, knob_left, size_stop_specs, stop_selected, stop_value};
+    use super::{
+        KNOB_R, MAX_ICON_SIZE, MIN_ICON_SIZE, knob_left, size_stop_specs, stop_selected, stop_value,
+    };
 
     #[test]
     fn stop_icons_match_stop_count_and_align_with_knob_centers() {
@@ -327,13 +428,27 @@ mod tests {
         for stops in [5usize, 8usize] {
             // stop 0 selects (and applies) the smallest size of either layout that has sizes
             assert_eq!(stop_value(0), 0, "stop 0 of {stops} must select a size");
-            assert_eq!(crate::folder_view::ROW_SIZES[stop_value(0) as usize], 22., "Details row height at stop 0");
-            assert_eq!(crate::folder_view::GRID_SIZES[stop_value(0) as usize].0, 76., "Grid tile width at stop 0");
+            assert_eq!(
+                crate::folder_view::ROW_SIZES[stop_value(0) as usize],
+                22.,
+                "Details row height at stop 0"
+            );
+            assert_eq!(
+                crate::folder_view::GRID_SIZES[stop_value(0) as usize].0,
+                76.,
+                "Grid tile width at stop 0"
+            );
             // ...and draws as selected when the slider sits on it, and only then
-            assert!(stop_selected(0, 0, true), "stop 0 of {stops} must show as selected at size 0");
+            assert!(
+                stop_selected(0, 0, true),
+                "stop 0 of {stops} must show as selected at size 0"
+            );
             assert!(!stop_selected(1, 0, true));
             assert!(!stop_selected(0, 1, true));
-            assert!(!stop_selected(0, 0, false), "a layout without sizes shows no selected stop");
+            assert!(
+                !stop_selected(0, 0, false),
+                "a layout without sizes shows no selected stop"
+            );
             // the leftmost icon sits under the knob's stop-0 position, at the smallest icon size
             let specs = size_stop_specs(stops);
             assert!((specs[0].0 - (knob_left(0.) + KNOB_R)).abs() < 1e-4);

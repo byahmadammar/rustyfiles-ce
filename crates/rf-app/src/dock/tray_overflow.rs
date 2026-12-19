@@ -51,7 +51,11 @@ pub struct OverflowView {
 }
 
 impl OverflowView {
-    pub fn new(island: Rc<RefCell<IslandGlass>>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        island: Rc<RefCell<IslandGlass>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         // the strip's state changed (an icon arrived, went, was dragged): the cells and the window's size follow
         // (a hidden window is not drawn again for it: nothing is notified while the panel is closed)
         let obs = cx.observe_global::<TrayState>(|this: &mut Self, cx| {
@@ -94,7 +98,10 @@ impl OverflowView {
         let count = tray_strip::overflow_data(cx).count;
         if let Some(c) = self.cursor {
             // the ring stays on its icon; when the icon is gone it stays at the nearest cell
-            self.cursor = match self.cursor_key.and_then(|key| tray_strip::overflow_position(key, cx)) {
+            self.cursor = match self
+                .cursor_key
+                .and_then(|key| tray_strip::overflow_position(key, cx))
+            {
                 Some(k) => Some(k),
                 None => (count > 0).then(|| c.min(count - 1)),
             };
@@ -132,11 +139,17 @@ impl OverflowView {
     pub fn on_shown(&mut self, dark: bool, window: &mut Window, cx: &mut Context<Self>) {
         if self.popup.is_none() && self.shown {
             // an island growing into this panel: its glass is a shape in the window that the growth moves (grow_host.rs)
-            self.popup = Some(match super::grow_host::shape_for_attach(super::panel::OVERFLOW, cx) {
-                Some((shape, radius)) => PopupGlass::start_dock_panel_shaped(self.hwnd, dark, shape, radius),
-                None => PopupGlass::start_dock_panel(self.hwnd, dark),
-            });
-            self._watch = Some(glass_watch::watch(cx, |this: &mut Self| this.popup.as_mut()));
+            self.popup = Some(
+                match super::grow_host::shape_for_attach(super::panel::OVERFLOW, cx) {
+                    Some((shape, radius)) => {
+                        PopupGlass::start_dock_panel_shaped(self.hwnd, dark, shape, radius)
+                    }
+                    None => PopupGlass::start_dock_panel(self.hwnd, dark),
+                },
+            );
+            self._watch = Some(glass_watch::watch(cx, |this: &mut Self| {
+                this.popup.as_mut()
+            }));
         }
         window.focus(&self.focus, cx);
         cx.notify();
@@ -167,9 +180,14 @@ impl OverflowView {
             return;
         }
         let m = ev.keystroke.modifiers;
-        let Some(key) = ts::nav_key(&ev.keystroke.key, m.shift, m.control, m.alt) else { return };
+        let Some(key) = ts::nav_key(&ev.keystroke.key, m.shift, m.control, m.alt) else {
+            return;
+        };
         cx.stop_propagation();
-        let (count, cols) = (tray_strip::overflow_data(cx).count, tray_strip::overflow_cols(cx));
+        let (count, cols) = (
+            tray_strip::overflow_data(cx).count,
+            tray_strip::overflow_cols(cx),
+        );
         match ts::grid_nav(key, self.cursor, count, cols) {
             ts::GridOutcome::Stay => {}
             ts::GridOutcome::Moved(c) => {
@@ -180,7 +198,9 @@ impl OverflowView {
             ts::GridOutcome::Click(kind, k) => {
                 // the icon the ring is on, by its key: whatever happens to the cells before the deferred call below runs, the click goes
                 // to that icon or to none
-                let Some(key) = self.cursor_key.or_else(|| tray_strip::overflow_key(k, cx)) else { return };
+                let Some(key) = self.cursor_key.or_else(|| tray_strip::overflow_key(k, cx)) else {
+                    return;
+                };
                 self.closing = true;
                 // (the click closes the panel, which updates this view: not from inside its own update. It closes the panel on every
                 // path, because `closing` makes this view deaf to keys, Escape included.)
@@ -201,10 +221,24 @@ impl Render for OverflowView {
         let look = Look::of(pal);
         // The island's glass is growing into this panel (`grow_host.rs`): the motion decides what is seen, the 120 ms easing stays out of it.
         let grown = super::grow_host::view_frame(super::panel::OVERFLOW, cx);
-        let fill = glass_watch::dock_panel_fill(look.dark, grown.map_or_else(|| self.popup.as_ref().is_none_or(|g| g.fallback()), |g| g.plain));
+        let fill = glass_watch::dock_panel_fill(
+            look.dark,
+            grown.map_or_else(
+                || self.popup.as_ref().is_none_or(|g| g.fallback()),
+                |g| g.plain,
+            ),
+        );
         let frame = match (self.anim, grown) {
-            (_, Some(_)) | (None, None) => geo::Frame { opacity: 1.0, drop_px: 0.0, done: true },
-            (Some((t, opening)), None) => geo::frame(t.elapsed().as_millis() as u32, opening, crate::settings::animations()),
+            (_, Some(_)) | (None, None) => geo::Frame {
+                opacity: 1.0,
+                drop_px: 0.0,
+                done: true,
+            },
+            (Some((t, opening)), None) => geo::frame(
+                t.elapsed().as_millis() as u32,
+                opening,
+                crate::settings::animations(),
+            ),
         };
         if !frame.done || grown.is_some_and(|g| g.moving) {
             window.request_animation_frame();
@@ -214,14 +248,29 @@ impl Render for OverflowView {
         let (hover, ring) = (look.pal.hover_fill().hsla(), look.accent);
         let press_bg = look.pal.press_plate().hsla();
 
-        let mut body = div().relative().size_full().opacity(frame.opacity).mt(px(frame.drop_px));
+        let mut body = div()
+            .relative()
+            .size_full()
+            .opacity(frame.opacity)
+            .mt(px(frame.drop_px));
         if data.count == 0 {
             // The two texts are broken into lines by the same rule that gave the window its height (`ts::ovf_empty`, which counts a little
             // wide), and each line is drawn on its own without wrapping again, so the text can neither run out at the side nor be cut at
             // the bottom, in either language.
             let empty = tray_strip::empty_panel();
-            let line = |text: &str, size: f32, height: f32, color: Hsla| div().w_full().h(px(height)).flex().justify_center().text_size(px(size)).text_color(color).whitespace_nowrap().child(text.to_string());
-            let (title_color, hint_color) = (look.pal.text().hsla(), look.pal.text_secondary().hsla());
+            let line = |text: &str, size: f32, height: f32, color: Hsla| {
+                div()
+                    .w_full()
+                    .h(px(height))
+                    .flex()
+                    .justify_center()
+                    .text_size(px(size))
+                    .text_color(color)
+                    .whitespace_nowrap()
+                    .child(text.to_string())
+            };
+            let (title_color, hint_color) =
+                (look.pal.text().hsla(), look.pal.text_secondary().hsla());
             body = body.child(
                 div()
                     .size_full()
@@ -230,9 +279,19 @@ impl Render for OverflowView {
                     .items_center()
                     .justify_center()
                     .px(px(ts::OVF_PAD))
-                    .children(empty.title.iter().map(|l| line(l, ts::OVF_TITLE_PX, ts::OVF_TITLE_LINE, title_color)))
+                    .children(
+                        empty
+                            .title
+                            .iter()
+                            .map(|l| line(l, ts::OVF_TITLE_PX, ts::OVF_TITLE_LINE, title_color)),
+                    )
                     .child(div().h(px(ts::OVF_EMPTY_GAP)))
-                    .children(empty.hint.iter().map(|l| line(l, ts::OVF_HINT_PX, ts::OVF_HINT_LINE, hint_color))),
+                    .children(
+                        empty
+                            .hint
+                            .iter()
+                            .map(|l| line(l, ts::OVF_HINT_PX, ts::OVF_HINT_LINE, hint_color)),
+                    ),
             );
         }
         for k in 0..data.count {
@@ -248,7 +307,11 @@ impl Render for OverflowView {
                 .justify_center()
                 .rounded(px(8.))
                 .border_2()
-                .border_color(if self.cursor == Some(k) { ring } else { transparent_black() })
+                .border_color(if self.cursor == Some(k) {
+                    ring
+                } else {
+                    transparent_black()
+                })
                 .cursor_pointer()
                 .when(data.hover == Some(k), |d| d.bg(hover))
                 .when(data.pressed == Some(k), |d| d.bg(press_bg))
@@ -260,7 +323,14 @@ impl Render for OverflowView {
         if data.drop_into {
             let mut edge = ring;
             edge.a = 0.8;
-            body = body.child(div().absolute().inset_0().rounded(px(8.)).border_2().border_color(edge));
+            body = body.child(
+                div()
+                    .absolute()
+                    .inset_0()
+                    .rounded(px(8.))
+                    .border_2()
+                    .border_color(edge),
+            );
         }
         div()
             .id("tray-overflow-panel")

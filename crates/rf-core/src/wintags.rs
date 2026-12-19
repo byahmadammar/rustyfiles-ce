@@ -19,7 +19,9 @@ pub fn folder_tags(ini: &str) -> Vec<String> {
         if !inside {
             continue;
         }
-        let Some((key, value)) = line.split_once('=') else { continue };
+        let Some((key, value)) = line.split_once('=') else {
+            continue;
+        };
         if !key.trim().eq_ignore_ascii_case("Prop5") {
             continue;
         }
@@ -49,12 +51,18 @@ pub fn folder_note(ini: &str) -> Option<String> {
         if !inside {
             continue;
         }
-        let Some((key, value)) = line.split_once('=') else { continue };
+        let Some((key, value)) = line.split_once('=') else {
+            continue;
+        };
         if !key.trim().eq_ignore_ascii_case("InfoTip") {
             continue;
         }
         let value = value.trim();
-        let value = value.strip_prefix('"').and_then(|v| v.strip_suffix('"')).unwrap_or(value).trim();
+        let value = value
+            .strip_prefix('"')
+            .and_then(|v| v.strip_suffix('"'))
+            .unwrap_or(value)
+            .trim();
         return (!value.is_empty()).then(|| value.to_string());
     }
     None
@@ -64,7 +72,10 @@ pub fn folder_note(ini: &str) -> Option<String> {
 /// code page (read here as UTF-8, which the tags' ASCII letters are).
 pub fn ini_text(bytes: &[u8]) -> String {
     if let Some(rest) = bytes.strip_prefix(&[0xFF, 0xFE]) {
-        let units: Vec<u16> = rest.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+        let units: Vec<u16> = rest
+            .chunks_exact(2)
+            .map(|c| u16::from_le_bytes([c[0], c[1]]))
+            .collect();
         return String::from_utf16_lossy(&units);
     }
     String::from_utf8_lossy(bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(bytes)).into_owned()
@@ -78,7 +89,10 @@ mod tests {
     fn a_folders_windows_tags_are_read() {
         let ini = "[.ShellClassInfo]\r\nIconResource=x.ico,0\r\n[{F29F85E0-4FF9-1068-AB91-08002B27B3D9}]\r\nProp5=31,Games; Work ;games\r\n";
         assert_eq!(folder_tags(ini), ["Games", "Work"]);
-        assert!(folder_tags("[.ShellClassInfo]\nProp5=31,NotHere\n").is_empty(), "only in the property set's section");
+        assert!(
+            folder_tags("[.ShellClassInfo]\nProp5=31,NotHere\n").is_empty(),
+            "only in the property set's section"
+        );
         assert!(folder_tags("").is_empty());
     }
 

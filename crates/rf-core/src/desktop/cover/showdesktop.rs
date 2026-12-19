@@ -31,7 +31,13 @@ pub struct Win {
 /// does: a game in borderless full screen or a launcher that draws its own frame has none, and stayed in front of the desktop (a
 /// Discord report, 2026-12-13). Minimize All (Win+M) leaves such a window, as Explorer's does.
 pub fn is_candidate(w: &Win, kind: Kind) -> bool {
-    w.visible && !w.cloaked && !w.tool_window && (w.minimizable || kind == Kind::ShowDesktop) && !w.minimized && !w.ours && !w.shell
+    w.visible
+        && !w.cloaked
+        && !w.tool_window
+        && (w.minimizable || kind == Kind::ShowDesktop)
+        && !w.minimized
+        && !w.ours
+        && !w.shell
 }
 
 /// What is true of a remembered window now.
@@ -53,9 +59,15 @@ pub enum Kind {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Action {
     /// Minimize these (topmost first) and, for Show Desktop, raise the desktop windows above the rest.
-    Minimize { windows: Vec<Hwnd>, raise_desktop: bool },
+    Minimize {
+        windows: Vec<Hwnd>,
+        raise_desktop: bool,
+    },
     /// Restore these in this order (bottom first) and lower the desktop windows back into their place.
-    Restore { windows: Vec<Hwnd>, lower_desktop: bool },
+    Restore {
+        windows: Vec<Hwnd>,
+        lower_desktop: bool,
+    },
     Nothing,
 }
 
@@ -85,7 +97,11 @@ impl State {
     /// Minimizes. `z`: the top-level windows from the top of the z-order to the bottom. Called again while windows are remembered,
     /// the new ones are added (a window that was brought back and is in the way again, or one that appeared).
     pub fn minimize(&mut self, kind: Kind, z: &[Win]) -> Action {
-        let fresh: Vec<Hwnd> = z.iter().filter(|w| is_candidate(w, kind)).map(|w| w.hwnd).collect();
+        let fresh: Vec<Hwnd> = z
+            .iter()
+            .filter(|w| is_candidate(w, kind))
+            .map(|w| w.hwnd)
+            .collect();
         let raise_desktop = kind == Kind::ShowDesktop;
         match &mut self.current {
             Some(r) => {
@@ -97,7 +113,12 @@ impl State {
                     r.kind = Kind::ShowDesktop;
                 }
             }
-            None => self.current = Some(Remembered { kind, windows: fresh.clone() }),
+            None => {
+                self.current = Some(Remembered {
+                    kind,
+                    windows: fresh.clone(),
+                })
+            }
         }
         if fresh.is_empty() && !raise_desktop {
             // nothing to minimize and nothing to raise: no state to undo either
@@ -106,13 +127,18 @@ impl State {
             }
             return Action::Nothing;
         }
-        Action::Minimize { windows: fresh, raise_desktop }
+        Action::Minimize {
+            windows: fresh,
+            raise_desktop,
+        }
     }
 
     /// Brings back what was minimized. `now`: what the system says about the remembered windows (one entry per window; a window
     /// not listed is taken as gone).
     pub fn undo(&mut self, now: &[Now]) -> Action {
-        let Some(r) = self.current.take() else { return Action::Nothing };
+        let Some(r) = self.current.take() else {
+            return Action::Nothing;
+        };
         let windows: Vec<Hwnd> = r
             .windows
             .iter()
@@ -120,7 +146,10 @@ impl State {
             .copied()
             .filter(|h| now.iter().any(|n| n.hwnd == *h && n.exists && n.minimized))
             .collect();
-        Action::Restore { windows, lower_desktop: r.kind == Kind::ShowDesktop }
+        Action::Restore {
+            windows,
+            lower_desktop: r.kind == Kind::ShowDesktop,
+        }
     }
 
     /// Win+D: shows the desktop, or brings the windows back when it is shown. When the user has brought every window back by hand,
@@ -128,7 +157,10 @@ impl State {
     pub fn toggle_show_desktop(&mut self, z: &[Win], now: &[Now]) -> Action {
         match &self.current {
             Some(r) if r.kind == Kind::ShowDesktop => {
-                let any_minimized = r.windows.iter().any(|h| now.iter().any(|n| n.hwnd == *h && n.exists && n.minimized));
+                let any_minimized = r
+                    .windows
+                    .iter()
+                    .any(|h| now.iter().any(|n| n.hwnd == *h && n.exists && n.minimized));
                 if any_minimized || r.windows.is_empty() {
                     return self.undo(now);
                 }
@@ -150,15 +182,40 @@ mod tests {
     use super::*;
 
     fn win(h: Hwnd) -> Win {
-        Win { hwnd: h, visible: true, cloaked: false, tool_window: false, minimizable: true, minimized: false, ours: false, shell: false }
+        Win {
+            hwnd: h,
+            visible: true,
+            cloaked: false,
+            tool_window: false,
+            minimizable: true,
+            minimized: false,
+            ours: false,
+            shell: false,
+        }
     }
     fn now(list: &[(Hwnd, bool, bool)]) -> Vec<Now> {
-        list.iter().map(|(hwnd, exists, minimized)| Now { hwnd: *hwnd, exists: *exists, minimized: *minimized }).collect()
+        list.iter()
+            .map(|(hwnd, exists, minimized)| Now {
+                hwnd: *hwnd,
+                exists: *exists,
+                minimized: *minimized,
+            })
+            .collect()
     }
 
     #[test]
     fn only_windows_that_can_and_should_be_minimized_are() {
-        let mut z = vec![win(1), win(2), win(3), win(4), win(5), win(6), win(7), win(8), win(9)];
+        let mut z = vec![
+            win(1),
+            win(2),
+            win(3),
+            win(4),
+            win(5),
+            win(6),
+            win(7),
+            win(8),
+            win(9),
+        ];
         z[1].visible = false;
         z[2].cloaked = true;
         z[3].tool_window = true;
@@ -167,7 +224,13 @@ mod tests {
         z[6].ours = true;
         z[7].shell = true;
         let mut s = State::default();
-        assert_eq!(s.minimize(Kind::MinimizeAll, &z), Action::Minimize { windows: vec![1, 9], raise_desktop: false });
+        assert_eq!(
+            s.minimize(Kind::MinimizeAll, &z),
+            Action::Minimize {
+                windows: vec![1, 9],
+                raise_desktop: false
+            }
+        );
         assert_eq!(s.remembered(), [1, 9]);
     }
 
@@ -178,20 +241,44 @@ mod tests {
         let mut z = vec![win(1), win(2)];
         z[1].minimizable = false;
         let mut s = State::default();
-        assert_eq!(s.minimize(Kind::ShowDesktop, &z), Action::Minimize { windows: vec![1, 2], raise_desktop: true });
+        assert_eq!(
+            s.minimize(Kind::ShowDesktop, &z),
+            Action::Minimize {
+                windows: vec![1, 2],
+                raise_desktop: true
+            }
+        );
         let mut m = State::default();
-        assert_eq!(m.minimize(Kind::MinimizeAll, &z), Action::Minimize { windows: vec![1], raise_desktop: false });
+        assert_eq!(
+            m.minimize(Kind::MinimizeAll, &z),
+            Action::Minimize {
+                windows: vec![1],
+                raise_desktop: false
+            }
+        );
     }
 
     #[test]
     fn show_desktop_minimizes_and_raises_and_the_second_press_restores_bottom_first() {
         let z = [win(10), win(20), win(30)];
         let mut s = State::default();
-        assert_eq!(s.toggle_show_desktop(&z, &[]), Action::Minimize { windows: vec![10, 20, 30], raise_desktop: true });
+        assert_eq!(
+            s.toggle_show_desktop(&z, &[]),
+            Action::Minimize {
+                windows: vec![10, 20, 30],
+                raise_desktop: true
+            }
+        );
         assert!(s.showing());
         // the second press: all three are minimized now
         let n = now(&[(10, true, true), (20, true, true), (30, true, true)]);
-        assert_eq!(s.toggle_show_desktop(&[], &n), Action::Restore { windows: vec![30, 20, 10], lower_desktop: true });
+        assert_eq!(
+            s.toggle_show_desktop(&[], &n),
+            Action::Restore {
+                windows: vec![30, 20, 10],
+                lower_desktop: true
+            }
+        );
         assert!(!s.showing());
         assert_eq!(s.undo(&n), Action::Nothing, "nothing left to undo");
     }
@@ -200,9 +287,21 @@ mod tests {
     fn minimize_all_does_not_raise_the_desktop_and_undo_does_not_lower_it() {
         let z = [win(10), win(20)];
         let mut s = State::default();
-        assert_eq!(s.minimize_all(&z), Action::Minimize { windows: vec![10, 20], raise_desktop: false });
+        assert_eq!(
+            s.minimize_all(&z),
+            Action::Minimize {
+                windows: vec![10, 20],
+                raise_desktop: false
+            }
+        );
         let n = now(&[(10, true, true), (20, true, true)]);
-        assert_eq!(s.undo(&n), Action::Restore { windows: vec![20, 10], lower_desktop: false });
+        assert_eq!(
+            s.undo(&n),
+            Action::Restore {
+                windows: vec![20, 10],
+                lower_desktop: false
+            }
+        );
     }
 
     #[test]
@@ -211,8 +310,19 @@ mod tests {
         let mut s = State::default();
         s.minimize(Kind::MinimizeAll, &z);
         // 20 was restored by hand, 30 was closed, 40 is still minimized
-        let n = now(&[(10, true, true), (20, true, false), (30, false, false), (40, true, true)]);
-        assert_eq!(s.undo(&n), Action::Restore { windows: vec![40, 10], lower_desktop: false });
+        let n = now(&[
+            (10, true, true),
+            (20, true, false),
+            (30, false, false),
+            (40, true, true),
+        ]);
+        assert_eq!(
+            s.undo(&n),
+            Action::Restore {
+                windows: vec![40, 10],
+                lower_desktop: false
+            }
+        );
     }
 
     #[test]
@@ -233,16 +343,35 @@ mod tests {
         s.toggle_show_desktop(&[win(10), win(20)], &[]);
         // the user restored both by hand: the press must not "undo" nothing
         let n = now(&[(10, true, false), (20, true, false)]);
-        assert_eq!(s.toggle_show_desktop(&[win(10), win(20)], &n), Action::Minimize { windows: vec![10, 20], raise_desktop: true });
+        assert_eq!(
+            s.toggle_show_desktop(&[win(10), win(20)], &n),
+            Action::Minimize {
+                windows: vec![10, 20],
+                raise_desktop: true
+            }
+        );
         assert!(s.showing());
     }
 
     #[test]
-    fn show_desktop_with_nothing_to_minimize_still_raises_the_desktop_and_the_next_press_lowers_it() {
+    fn show_desktop_with_nothing_to_minimize_still_raises_the_desktop_and_the_next_press_lowers_it()
+    {
         let mut s = State::default();
-        assert_eq!(s.toggle_show_desktop(&[], &[]), Action::Minimize { windows: vec![], raise_desktop: true });
+        assert_eq!(
+            s.toggle_show_desktop(&[], &[]),
+            Action::Minimize {
+                windows: vec![],
+                raise_desktop: true
+            }
+        );
         assert!(s.showing());
-        assert_eq!(s.toggle_show_desktop(&[], &[]), Action::Restore { windows: vec![], lower_desktop: true });
+        assert_eq!(
+            s.toggle_show_desktop(&[], &[]),
+            Action::Restore {
+                windows: vec![],
+                lower_desktop: true
+            }
+        );
         assert!(!s.showing());
     }
 
@@ -258,9 +387,21 @@ mod tests {
         let mut s = State::default();
         s.minimize_all(&[win(10), win(20)]);
         // a window (30) was opened and is in the way; Win+D now
-        assert_eq!(s.toggle_show_desktop(&[win(30)], &now(&[(10, true, true), (20, true, true)])), Action::Minimize { windows: vec![30], raise_desktop: true });
+        assert_eq!(
+            s.toggle_show_desktop(&[win(30)], &now(&[(10, true, true), (20, true, true)])),
+            Action::Minimize {
+                windows: vec![30],
+                raise_desktop: true
+            }
+        );
         assert_eq!(s.remembered(), [30, 10, 20]);
         let n = now(&[(10, true, true), (20, true, true), (30, true, true)]);
-        assert_eq!(s.undo(&n), Action::Restore { windows: vec![20, 10, 30], lower_desktop: true });
+        assert_eq!(
+            s.undo(&n),
+            Action::Restore {
+                windows: vec![20, 10, 30],
+                lower_desktop: true
+            }
+        );
     }
 }

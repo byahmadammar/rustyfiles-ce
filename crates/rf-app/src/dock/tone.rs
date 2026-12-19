@@ -51,7 +51,13 @@ impl Tone {
     /// An island that has not looked at anything yet: the system's theme, at rest.
     pub fn new(system_dark: bool) -> Tone {
         let to = if system_dark { 0.0 } else { 1.0 };
-        Tone { system_dark, light: !system_dark, from: to, to, since_ms: 0 }
+        Tone {
+            system_dark,
+            light: !system_dark,
+            from: to,
+            to,
+            since_ms: 0,
+        }
     }
 
     /// The glass tint the engine is asked for: dark glass goes with light text.
@@ -128,7 +134,10 @@ mod tests {
 
     #[test]
     fn it_starts_from_the_system_theme() {
-        assert!(!Tone::new(true).wants_light(), "a dark system: dark glass, light text");
+        assert!(
+            !Tone::new(true).wants_light(),
+            "a dark system: dark glass, light text"
+        );
         assert!(Tone::new(true).glass_dark());
         assert!(Tone::new(false).wants_light());
         assert!(!Tone::new(false).glass_dark());
@@ -146,7 +155,10 @@ mod tests {
 
     #[test]
     fn a_bright_page_turns_the_text_dark_only_above_the_upper_line() {
-        assert!(!wants_light_glass(false, 0.58), "exactly on the line is not above it");
+        assert!(
+            !wants_light_glass(false, 0.58),
+            "exactly on the line is not above it"
+        );
         assert!(wants_light_glass(false, 0.5801));
         assert!(!wants_light_glass(false, 0.0));
         assert!(wants_light_glass(false, 1.0));
@@ -154,7 +166,10 @@ mod tests {
 
     #[test]
     fn it_turns_back_only_below_the_lower_line() {
-        assert!(wants_light_glass(true, 0.46), "exactly on the line is not below it");
+        assert!(
+            wants_light_glass(true, 0.46),
+            "exactly on the line is not below it"
+        );
         assert!(!wants_light_glass(true, 0.4599));
         assert!(wants_light_glass(true, 1.0));
     }
@@ -162,8 +177,14 @@ mod tests {
     #[test]
     fn between_the_lines_it_stays_as_it_is() {
         for l in [0.47, 0.5, 0.52, 0.57] {
-            assert!(!wants_light_glass(false, l), "dark text is not wanted at {l} when it was light text");
-            assert!(wants_light_glass(true, l), "light text is not wanted at {l} when it was dark text");
+            assert!(
+                !wants_light_glass(false, l),
+                "dark text is not wanted at {l} when it was light text"
+            );
+            assert!(
+                wants_light_glass(true, l),
+                "light text is not wanted at {l} when it was dark text"
+            );
         }
     }
 
@@ -172,7 +193,12 @@ mod tests {
         let mut t = Tone::new(true);
         let mut changes = 0;
         // up from dark through the band to bright, wobbling around the middle of the band, then down again
-        for (i, l) in [0.30, 0.50, 0.56, 0.52, 0.59, 0.55, 0.50, 0.47, 0.57, 0.50, 0.45, 0.50, 0.55].into_iter().enumerate() {
+        for (i, l) in [
+            0.30, 0.50, 0.56, 0.52, 0.59, 0.55, 0.50, 0.47, 0.57, 0.50, 0.45, 0.50, 0.55,
+        ]
+        .into_iter()
+        .enumerate()
+        {
             changes += usize::from(t.feed(Some(l), i as u64 * 250));
         }
         assert_eq!(changes, 2, "to dark text at 0.59, back at 0.45");
@@ -205,7 +231,10 @@ mod tests {
     #[test]
     fn a_new_system_theme_matters_only_while_the_backdrop_is_not_known() {
         let mut t = Tone::new(true);
-        assert!(t.set_system(false, false, 10), "no glass: the island follows the theme");
+        assert!(
+            t.set_system(false, false, 10),
+            "no glass: the island follows the theme"
+        );
         assert!(t.wants_light());
         // with a brightness known the backdrop decides; the theme is only remembered for later
         let mut t = Tone::new(true);
@@ -214,7 +243,10 @@ mod tests {
         assert!(t.wants_light(), "the bright page still decides");
         assert!(t.feed(Some(0.1), 20));
         assert!(!t.wants_light());
-        assert!(t.feed(None, 30), "and without a brightness the new theme (light) decides");
+        assert!(
+            t.feed(None, 30),
+            "and without a brightness the new theme (light) decides"
+        );
         assert!(t.wants_light());
     }
 
@@ -225,7 +257,10 @@ mod tests {
         assert_eq!(t.mix(1_000), 0.0, "it starts where it was");
         let mid = t.mix(1_150);
         assert!((mid - 0.5).abs() < 1e-6, "half way at half the time: {mid}");
-        assert!(t.mix(1_075) < 0.25 && t.mix(1_225) > 0.75, "slow at both ends");
+        assert!(
+            t.mix(1_075) < 0.25 && t.mix(1_225) > 0.75,
+            "slow at both ends"
+        );
         assert_eq!(t.mix(1_300), 1.0);
         assert_eq!(t.mix(9_999), 1.0);
         assert!(!t.settled(1_000) && !t.settled(1_299));

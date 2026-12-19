@@ -17,9 +17,28 @@ pub fn make_av(name: &str, video: &[&str], audio: &[&str], mux: &[&str]) -> Path
         return out;
     }
     let tmp = out.with_file_name(format!("part-{name}"));
-    let tmp = tmp.with_file_name(format!("{}{:?}-{}", std::process::id(), std::thread::current().id(), tmp.file_name().unwrap().to_string_lossy()));
+    let tmp = tmp.with_file_name(format!(
+        "{}{:?}-{}",
+        std::process::id(),
+        std::thread::current().id(),
+        tmp.file_name().unwrap().to_string_lossy()
+    ));
     let mut c = Command::new("ffmpeg");
-    c.args(["-y", "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=640x360:rate=30", "-f", "lavfi", "-i", "sine=f=440:r=48000:d=3", "-t", "3"]);
+    c.args([
+        "-y",
+        "-v",
+        "error",
+        "-f",
+        "lavfi",
+        "-i",
+        "testsrc2=size=640x360:rate=30",
+        "-f",
+        "lavfi",
+        "-i",
+        "sine=f=440:r=48000:d=3",
+        "-t",
+        "3",
+    ]);
     c.args(video);
     if audio.is_empty() {
         c.arg("-an");
@@ -51,7 +70,18 @@ pub struct Pkt {
 /// Missing times are `i64::MIN`.
 pub fn ffprobe_full(clip: &Path, stream: &str) -> Vec<Pkt> {
     let o = Command::new("ffprobe")
-        .args(["-v", "error", "-select_streams", stream, "-show_entries", "packet=pts,dts,size,flags,data_hash", "-show_data_hash", "CRC32", "-of", "compact"])
+        .args([
+            "-v",
+            "error",
+            "-select_streams",
+            stream,
+            "-show_entries",
+            "packet=pts,dts,size,flags,data_hash",
+            "-show_data_hash",
+            "CRC32",
+            "-of",
+            "compact",
+        ])
         .arg(clip)
         .output()
         .expect("ffprobe");
@@ -60,13 +90,18 @@ pub fn ffprobe_full(clip: &Path, stream: &str) -> Vec<Pkt> {
         .lines()
         .filter(|l| l.starts_with("packet"))
         .map(|l| {
-            let get = |k: &str| l.split('|').find_map(|f| f.strip_prefix(&format!("{k}="))).unwrap_or("");
+            let get = |k: &str| {
+                l.split('|')
+                    .find_map(|f| f.strip_prefix(&format!("{k}=")))
+                    .unwrap_or("")
+            };
             Pkt {
                 pts: get("pts").parse().unwrap_or(i64::MIN),
                 dts: get("dts").parse().unwrap_or(i64::MIN),
                 size: get("size").parse().unwrap(),
                 key: get("flags").starts_with('K'),
-                crc: u32::from_str_radix(get("data_hash").trim_start_matches("CRC32:"), 16).unwrap_or(0),
+                crc: u32::from_str_radix(get("data_hash").trim_start_matches("CRC32:"), 16)
+                    .unwrap_or(0),
             }
         })
         .collect()

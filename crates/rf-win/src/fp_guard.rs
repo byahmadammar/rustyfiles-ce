@@ -53,7 +53,9 @@ mod imp {
     use std::sync::Once;
     use std::sync::atomic::{AtomicU32, Ordering};
 
-    use windows::Win32::System::Diagnostics::Debug::{AddVectoredExceptionHandler, EXCEPTION_POINTERS};
+    use windows::Win32::System::Diagnostics::Debug::{
+        AddVectoredExceptionHandler, EXCEPTION_POINTERS,
+    };
 
     pub(super) static HITS: AtomicU32 = AtomicU32::new(0);
 
@@ -77,19 +79,38 @@ mod imp {
     unsafe extern "system" fn handler(info: *mut EXCEPTION_POINTERS) -> i32 {
         // SAFETY: Windows hands valid pointers for the time of the call; each is checked for null all the same.
         unsafe {
-            let Some(info) = info.as_ref() else { return CONTINUE_SEARCH };
-            let (Some(record), Some(ctx)) = (info.ExceptionRecord.as_ref(), info.ContextRecord.as_mut()) else { return CONTINUE_SEARCH };
+            let Some(info) = info.as_ref() else {
+                return CONTINUE_SEARCH;
+            };
+            let (Some(record), Some(ctx)) =
+                (info.ExceptionRecord.as_ref(), info.ContextRecord.as_mut())
+            else {
+                return CONTINUE_SEARCH;
+            };
             let code = record.ExceptionCode.0 as u32;
             if !super::is_float_exception(code) {
                 return CONTINUE_SEARCH;
             }
-            let before = (ctx.MxCsr, ctx.Anonymous.FltSave.MxCsr, ctx.Anonymous.FltSave.ControlWord, ctx.Anonymous.FltSave.StatusWord);
+            let before = (
+                ctx.MxCsr,
+                ctx.Anonymous.FltSave.MxCsr,
+                ctx.Anonymous.FltSave.ControlWord,
+                ctx.Anonymous.FltSave.StatusWord,
+            );
             ctx.MxCsr = super::masked_csr(ctx.MxCsr);
             ctx.Anonymous.FltSave.MxCsr = super::masked_csr(ctx.Anonymous.FltSave.MxCsr);
-            let (control, status) = super::masked_x87(ctx.Anonymous.FltSave.ControlWord, ctx.Anonymous.FltSave.StatusWord);
+            let (control, status) = super::masked_x87(
+                ctx.Anonymous.FltSave.ControlWord,
+                ctx.Anonymous.FltSave.StatusWord,
+            );
             ctx.Anonymous.FltSave.ControlWord = control;
             ctx.Anonymous.FltSave.StatusWord = status;
-            let after = (ctx.MxCsr, ctx.Anonymous.FltSave.MxCsr, ctx.Anonymous.FltSave.ControlWord, ctx.Anonymous.FltSave.StatusWord);
+            let after = (
+                ctx.MxCsr,
+                ctx.Anonymous.FltSave.MxCsr,
+                ctx.Anonymous.FltSave.ControlWord,
+                ctx.Anonymous.FltSave.StatusWord,
+            );
             // Everything was masked already and it still happened: not a case this handler can cure, and saying "carry on" would
             // come back here for ever. The next handler (and Windows' crash record) gets it.
             if before == after {
@@ -115,17 +136,35 @@ mod tests {
 
     #[test]
     fn only_the_floating_point_codes_are_taken() {
-        assert!(is_float_exception(0xC000_0090), "invalid operation: the reported crash");
-        assert!(is_float_exception(0xC000_008E) && is_float_exception(0xC000_0093) && is_float_exception(0xC000_02B4) && is_float_exception(0xC000_02B5));
-        assert!(!is_float_exception(0xC000_0005), "an access violation is a real fault");
-        assert!(!is_float_exception(0xC000_00FD) && !is_float_exception(0xC000_0094), "a stack overflow and an integer division by zero too");
+        assert!(
+            is_float_exception(0xC000_0090),
+            "invalid operation: the reported crash"
+        );
+        assert!(
+            is_float_exception(0xC000_008E)
+                && is_float_exception(0xC000_0093)
+                && is_float_exception(0xC000_02B4)
+                && is_float_exception(0xC000_02B5)
+        );
+        assert!(
+            !is_float_exception(0xC000_0005),
+            "an access violation is a real fault"
+        );
+        assert!(
+            !is_float_exception(0xC000_00FD) && !is_float_exception(0xC000_0094),
+            "a stack overflow and an integer division by zero too"
+        );
     }
 
     #[test]
     fn masking_keeps_the_rounding_and_clears_the_marks() {
         // (0x1F80 is how a thread starts; 0x6000 is "round towards zero")
         assert_eq!(masked_csr(0x1F80), 0x1F80);
-        assert_eq!(masked_csr(0x1D00 | 0x6000 | 0x01), 0x1F80 | 0x6000, "the invalid-operation mask is back, its mark is gone, the rounding stays");
+        assert_eq!(
+            masked_csr(0x1D00 | 0x6000 | 0x01),
+            0x1F80 | 0x6000,
+            "the invalid-operation mask is back, its mark is gone, the rounding stays"
+        );
         assert_eq!(masked_x87(0x0372, 0x8081), (0x037F, 0x0000));
     }
 

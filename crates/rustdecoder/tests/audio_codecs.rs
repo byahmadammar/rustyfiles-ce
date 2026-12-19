@@ -27,7 +27,10 @@ fn diff(a: &[f32], b: &[f32]) -> Diff {
         max = max.max(d);
         sum += (d as f64) * (d as f64);
     }
-    Diff { max, rms: (sum / n.max(1) as f64).sqrt() }
+    Diff {
+        max,
+        rms: (sum / n.max(1) as f64).sqrt(),
+    }
 }
 
 /// Shift (in frames, positive: ours is late) of `ours` against `theirs` that makes channel 0
@@ -68,28 +71,71 @@ fn make(name: &str, rate: u32, channels: u32, acodec: &[&str]) -> PathBuf {
         return out;
     }
     let tmp = out.with_file_name(format!("part-{name}"));
-    let tmp = tmp.with_file_name(format!("{}{:?}-{}", std::process::id(), std::thread::current().id(), tmp.file_name().unwrap().to_string_lossy()));
+    let tmp = tmp.with_file_name(format!(
+        "{}{:?}-{}",
+        std::process::id(),
+        std::thread::current().id(),
+        tmp.file_name().unwrap().to_string_lossy()
+    ));
     let mut c = Command::new("ffmpeg");
-    c.args(["-y", "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=640x360:rate=30"]);
+    c.args([
+        "-y",
+        "-v",
+        "error",
+        "-f",
+        "lavfi",
+        "-i",
+        "testsrc2=size=640x360:rate=30",
+    ]);
     match channels {
         6 => {
             c.args(["-f", "lavfi", "-i"]).arg(format!("aevalsrc=0.5*sin(2*PI*220*t)|0.5*sin(2*PI*330*t)|0.5*sin(2*PI*440*t)|0.3*sin(2*PI*100*t)|0.5*sin(2*PI*550*t)|0.5*sin(2*PI*660*t):s={rate}:d=3:c=5.1"));
         }
         2 => {
-            c.args(["-f", "lavfi", "-i"]).arg(format!("sine=f=440:r={rate}:d=3"));
-            c.args(["-f", "lavfi", "-i"]).arg(format!("sine=f=660:r={rate}:d=3"));
-            c.args(["-filter_complex", "[1:a][2:a]amerge=inputs=2[a]", "-map", "0:v", "-map", "[a]"]);
+            c.args(["-f", "lavfi", "-i"])
+                .arg(format!("sine=f=440:r={rate}:d=3"));
+            c.args(["-f", "lavfi", "-i"])
+                .arg(format!("sine=f=660:r={rate}:d=3"));
+            c.args([
+                "-filter_complex",
+                "[1:a][2:a]amerge=inputs=2[a]",
+                "-map",
+                "0:v",
+                "-map",
+                "[a]",
+            ]);
         }
         _ => {
-            c.args(["-f", "lavfi", "-i"]).arg(format!("sine=f=440:r={rate}:d=3"));
+            c.args(["-f", "lavfi", "-i"])
+                .arg(format!("sine=f=440:r={rate}:d=3"));
         }
     }
     let video: &[&str] = if name.ends_with(".webm") {
-        &["-c:v", "libvpx-vp9", "-pix_fmt", "yuv420p", "-b:v", "500k", "-deadline", "realtime", "-cpu-used", "8"]
+        &[
+            "-c:v",
+            "libvpx-vp9",
+            "-pix_fmt",
+            "yuv420p",
+            "-b:v",
+            "500k",
+            "-deadline",
+            "realtime",
+            "-cpu-used",
+            "8",
+        ]
     } else {
-        &["-c:v", "libx264", "-pix_fmt", "yuv420p", "-preset", "veryfast"]
+        &[
+            "-c:v", "libx264", "-pix_fmt", "yuv420p", "-preset", "veryfast",
+        ]
     };
-    let ok = c.args(["-t", "3"]).args(video).args(acodec).arg(&tmp).status().expect("ffmpeg").success();
+    let ok = c
+        .args(["-t", "3"])
+        .args(video)
+        .args(acodec)
+        .arg(&tmp)
+        .status()
+        .expect("ffmpeg")
+        .success();
     assert!(ok, "ffmpeg could not make {name}");
     // (another test making the same clip at the same time may have put it there first)
     if std::fs::rename(&tmp, &out).is_err() {
@@ -114,7 +160,9 @@ fn compare(clip: &Path, label: &str) -> Option<Result_> {
     let mut dec = match AudioDecoder::open(clip) {
         Ok(Some(d)) => d,
         Ok(None) => panic!("no audio track in {clip:?}"),
-        Err(rustdecoder::Error::Unsupported(m)) if m.contains("no ") && m.contains("decoder installed") => {
+        Err(rustdecoder::Error::Unsupported(m))
+            if m.contains("no ") && m.contains("decoder installed") =>
+        {
             eprintln!("skipped {label}: {m}");
             return None;
         }
@@ -129,7 +177,11 @@ fn compare(clip: &Path, label: &str) -> Option<Result_> {
     let shift = best_shift(&ours, &theirs, ch, 3000);
     // ours[i] is theirs[i - shift]
     let off = shift.unsigned_abs() as usize * ch;
-    let d = if shift >= 0 { diff(&ours[off..n], &theirs[..n - off]) } else { diff(&ours[..n - off], &theirs[off..n]) };
+    let d = if shift >= 0 {
+        diff(&ours[off..n], &theirs[..n - off])
+    } else {
+        diff(&ours[..n - off], &theirs[off..n])
+    };
     println!(
         "{label}: {} {} Hz {ch} ch; ours {} frames from {first:.6} s, ffmpeg {} frames (start {start:.6} s); max abs diff {:.3e}, rms {:.3e}; best alignment shift {shift} frames",
         info.codec,
@@ -139,23 +191,55 @@ fn compare(clip: &Path, label: &str) -> Option<Result_> {
         d.max,
         d.rms
     );
-    Some(Result_ { d, ours: ours.len() / ch, theirs: theirs.len() / ch, first, shift, ch, rate: info.sample_rate })
+    Some(Result_ {
+        d,
+        ours: ours.len() / ch,
+        theirs: theirs.len() / ch,
+        first,
+        shift,
+        ch,
+        rate: info.sample_rate,
+    })
 }
 
 /// `shift`: how many frames the OS decoder's output is ahead of ffmpeg's (its own delay
 /// compensation, see the design document), 0 when they agree.
-fn lossy(name: &str, rate: u32, channels: u32, acodec: &[&str], max: f32, rms: f64, len_tol: usize, shift: i64) {
+fn lossy(
+    name: &str,
+    rate: u32,
+    channels: u32,
+    acodec: &[&str],
+    max: f32,
+    rms: f64,
+    len_tol: usize,
+    shift: i64,
+) {
     if !have_ffmpeg() {
         eprintln!("skipped: ffmpeg not found");
         return;
     }
     let clip = make(name, rate, channels, acodec);
-    let Some(r) = compare(&clip, name) else { return };
+    let Some(r) = compare(&clip, name) else {
+        return;
+    };
     assert_eq!(r.rate, rate);
     assert_eq!(r.ch, channels as usize);
-    assert!(r.first.abs() < 1.0 / rate as f64, "first sample at {}", r.first);
-    assert!(r.ours.abs_diff(r.theirs) <= len_tol, "length {} vs {}", r.ours, r.theirs);
-    assert_eq!(r.shift, shift, "decoded audio is shifted by {} frames", r.shift);
+    assert!(
+        r.first.abs() < 1.0 / rate as f64,
+        "first sample at {}",
+        r.first
+    );
+    assert!(
+        r.ours.abs_diff(r.theirs) <= len_tol,
+        "length {} vs {}",
+        r.ours,
+        r.theirs
+    );
+    assert_eq!(
+        r.shift, shift,
+        "decoded audio is shifted by {} frames",
+        r.shift
+    );
     assert!(r.d.max < max, "max diff {}", r.d.max);
     assert!(r.d.rms < rms, "rms {}", r.d.rms);
 }
@@ -189,7 +273,9 @@ fn flac_mkv_is_bit_exact() {
         return;
     }
     let clip = make("cd_flac.mkv", 48000, 2, FLAC);
-    let Some(r) = compare(&clip, "flac mkv") else { return };
+    let Some(r) = compare(&clip, "flac mkv") else {
+        return;
+    };
     assert_eq!((r.ours, r.d.max), (r.theirs, 0.0));
     assert_eq!(r.first, 0.0);
 }
@@ -200,7 +286,9 @@ fn flac_mp4_is_bit_exact() {
         return;
     }
     let clip = make("cd_flac.mp4", 48000, 2, &["-c:a", "flac", "-strict", "-2"]);
-    let Some(r) = compare(&clip, "flac mp4") else { return };
+    let Some(r) = compare(&clip, "flac mp4") else {
+        return;
+    };
     assert_eq!((r.ours, r.d.max), (r.theirs, 0.0));
     assert_eq!(r.first, 0.0);
 }
@@ -211,7 +299,9 @@ fn flac_44k_mono_is_bit_exact() {
         return;
     }
     let clip = make("cd_flac_mono44.mkv", 44100, 1, FLAC);
-    let Some(r) = compare(&clip, "flac mono 44.1k") else { return };
+    let Some(r) = compare(&clip, "flac mono 44.1k") else {
+        return;
+    };
     assert_eq!((r.ours, r.d.max), (r.theirs, 0.0));
 }
 

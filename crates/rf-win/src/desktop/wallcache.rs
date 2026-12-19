@@ -29,7 +29,10 @@ pub struct DiskCache {
 impl DiskCache {
     /// `max_entries`: how many bitmaps are kept (a 2560 x 1440 one is 14 MB); the least recently used are deleted by [`prune`](Self::prune).
     pub fn new(dir: PathBuf, max_entries: usize) -> Self {
-        DiskCache { dir, max_entries: max_entries.max(1) }
+        DiskCache {
+            dir,
+            max_entries: max_entries.max(1),
+        }
     }
 
     pub fn dir(&self) -> &std::path::Path {
@@ -87,15 +90,27 @@ impl DiskCache {
 
     /// Keeps the `max_entries` most recently used bitmaps; removes the rest and any leftover temporary files.
     pub fn prune(&self) {
-        let Ok(rd) = std::fs::read_dir(&self.dir) else { return };
+        let Ok(rd) = std::fs::read_dir(&self.dir) else {
+            return;
+        };
         let mut files: Vec<(std::time::SystemTime, PathBuf)> = Vec::new();
         for e in rd.flatten() {
             let p = e.path();
             match p.extension().and_then(|x| x.to_str()) {
-                Some("rfwall") => files.push((e.metadata().and_then(|m| m.modified()).unwrap_or(std::time::UNIX_EPOCH), p)),
+                Some("rfwall") => files.push((
+                    e.metadata()
+                        .and_then(|m| m.modified())
+                        .unwrap_or(std::time::UNIX_EPOCH),
+                    p,
+                )),
                 Some(x) if x.starts_with("tmp") => {
                     // a temporary file of a writer that died; one being written right now is younger than a minute
-                    let old = e.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|d| d.as_secs() > 60);
+                    let old = e
+                        .metadata()
+                        .and_then(|m| m.modified())
+                        .ok()
+                        .and_then(|t| t.elapsed().ok())
+                        .is_some_and(|d| d.as_secs() > 60);
                     if old {
                         let _ = std::fs::remove_file(&p);
                     }
@@ -121,7 +136,11 @@ fn parse(bytes: &[u8]) -> Option<Bgra> {
         return None;
     }
     let data = bytes[HEADER..].to_vec();
-    (crc32fast::hash(&data) == crc).then_some(Bgra { width: w, height: h, data })
+    (crc32fast::hash(&data) == crc).then_some(Bgra {
+        width: w,
+        height: h,
+        data,
+    })
 }
 
 #[cfg(test)]
@@ -133,16 +152,38 @@ mod tests {
     use std::path::Path;
 
     fn temp(tag: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("rf-wallcache-{tag}-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0)));
+        let d = std::env::temp_dir().join(format!(
+            "rf-wallcache-{tag}-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
         std::fs::create_dir_all(&d).unwrap();
         d
     }
     fn key(path: &str, mtime: i64, size: u64, mode: Position) -> CacheKey {
         let m = Rect::new(0, 0, 4, 2);
-        CacheKey::new(Path::new(path), FileStamp { modified_ms: mtime, size }, m, m, mode, Rgb(1, 2, 3), TileAnchor::Monitor)
+        CacheKey::new(
+            Path::new(path),
+            FileStamp {
+                modified_ms: mtime,
+                size,
+            },
+            m,
+            m,
+            mode,
+            Rgb(1, 2, 3),
+            TileAnchor::Monitor,
+        )
     }
     fn bmp(seed: u8) -> Bgra {
-        Bgra { width: 4, height: 2, data: (0..32).map(|i| (i as u8).wrapping_mul(seed)).collect() }
+        Bgra {
+            width: 4,
+            height: 2,
+            data: (0..32).map(|i| (i as u8).wrapping_mul(seed)).collect(),
+        }
     }
 
     #[test]
@@ -166,12 +207,20 @@ mod tests {
         let c = DiskCache::new(dir.clone(), 16);
         let k = key(r"D:\a.png", 1, 2, Position::Fill);
         c.put(&k, &bmp(1)).unwrap();
-        for other in [key(r"D:\b.png", 1, 2, Position::Fill), key(r"D:\a.png", 9, 2, Position::Fill), key(r"D:\a.png", 1, 3, Position::Fill), key(r"D:\a.png", 1, 2, Position::Fit)] {
+        for other in [
+            key(r"D:\b.png", 1, 2, Position::Fill),
+            key(r"D:\a.png", 9, 2, Position::Fill),
+            key(r"D:\a.png", 1, 3, Position::Fill),
+            key(r"D:\a.png", 1, 2, Position::Fit),
+        ] {
             assert!(c.get(&other).is_none());
             assert_ne!(c.file_for(&other), c.file_for(&k));
         }
         // the same key spelt differently is the same file
-        assert_eq!(c.file_for(&key(r"d:/A.PNG", 1, 2, Position::Fill)), c.file_for(&k));
+        assert_eq!(
+            c.file_for(&key(r"d:/A.PNG", 1, 2, Position::Fill)),
+            c.file_for(&k)
+        );
         assert!(c.get(&key(r"d:/A.PNG", 1, 2, Position::Fill)).is_some());
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -226,13 +275,19 @@ mod tests {
     fn only_the_most_recently_used_entries_are_kept() {
         let dir = temp("prune");
         let c = DiskCache::new(dir.clone(), 2);
-        let keys: Vec<CacheKey> = (0..4).map(|i| key(&format!(r"D:\{i}.png"), 1, 1, Position::Fill)).collect();
+        let keys: Vec<CacheKey> = (0..4)
+            .map(|i| key(&format!(r"D:\{i}.png"), 1, 1, Position::Fill))
+            .collect();
         let base = std::time::SystemTime::now() - std::time::Duration::from_secs(1000);
         for (i, k) in keys.iter().enumerate() {
             c.put(k, &bmp(i as u8 + 1)).unwrap();
             // spread the times out so "newest" is unambiguous (file systems round)
-            let f = std::fs::OpenOptions::new().write(true).open(c.file_for(k)).unwrap();
-            f.set_modified(base + std::time::Duration::from_secs(i as u64 * 10)).unwrap();
+            let f = std::fs::OpenOptions::new()
+                .write(true)
+                .open(c.file_for(k))
+                .unwrap();
+            f.set_modified(base + std::time::Duration::from_secs(i as u64 * 10))
+                .unwrap();
         }
         // put() pruned as it went; make the order explicit and prune once more
         c.prune();
@@ -252,7 +307,12 @@ mod tests {
         let c = DiskCache::new(dir.clone(), 2);
         let old = dir.join("x.tmp123");
         std::fs::write(&old, b"half").unwrap();
-        std::fs::OpenOptions::new().write(true).open(&old).unwrap().set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(3600)).unwrap();
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(&old)
+            .unwrap()
+            .set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(3600))
+            .unwrap();
         let fresh = dir.join("y.tmp456");
         std::fs::write(&fresh, b"being written").unwrap();
         c.prune();
